@@ -9,6 +9,7 @@ import { classifyAgentTaskFailure } from '../../config/agent-task-failure-class'
 import { LOCAL_BRIDGE } from '../../config/local-bridge';
 import { reclaimableOrphanSql } from './agent-task-lease-sql';
 import { withTransitionEventSql } from './agent-task-event-sql';
+import { lockActiveTaskOwner } from '../active-account-lock';
 
 /** claimForExecute 가 잡은 실행 시작 claim — 디스패치가 거절되면 revertClaim 이 이것으로 되돌린다. */
 export interface ExecuteClaim {
@@ -59,6 +60,16 @@ export const RECOVERY_CLAIM_REASON = 'boot recovery claim';
 /** 복구 횟수를 처음부터 다시 세게 하는 이벤트 — 이전 중단, 사용자의 재실행·이어하기 */
 export const RECOVERY_COUNT_RESET_REASONS: readonly string[] = [AGENT_TASK_RECOVERY_LIMIT_ERROR, 'execute claim', 'resume claim'];
 
+interface ClaimedRow {
+    prev: string;
+    claimed_at: string;
+    prev_error?: string | null;
+    prev_failure_class?: string | null;
+    prev_completed_at?: string | null;
+    prev_progress?: number;
+    prev_checkpoint?: unknown;
+}
+
 export class AgentTaskRunRepository extends BaseRepository {
     /**
      * 실행 시작 claim(2026-10-09 점검 ①) — /execute·/resume 가 디스패치 직전에 부른다. pending/failed/cancelled 에서만
@@ -71,18 +82,21 @@ export class AgentTaskRunRepository extends BaseRepository {
      *
      * 이전 종료 기록(error·failure_class·completed_at)은 두 claim 모두 여기서 지운다 — 서비스가 running 으로 올릴 때는 failure_class 만
      * 지워져(updateAgentTask), 취소된 작업을 다시 실행하면 running 인데 error='aborted' 가 그대로 조회됐다.
+     *
+     * 같은 트랜잭션에서 주인의 계정을 먼저 잠근다 — 계정을 닫으며 취소한 작업을 그 직전에 인증된 요청이 되살리지 못하게(data/active-account-lock).
+     * @throws AccountInactiveError 주인의 계정이 꺼졌을 때
      */
     async claimForExecute(taskId: string, opts: { resetProgress: boolean; reason: 'execute claim' | 'resume claim' }): Promise<ExecuteClaim | null> {
-        const r = await this.query<{ prev: string; claimed_at: string; prev_error?: string | null; prev_failure_class?: string | null; prev_completed_at?: string | null; prev_progress?: number; prev_checkpoint?: unknown }>(
-            `UPDATE agent_tasks t SET status = 'queued', error = NULL, failure_class = NULL, completed_at = NULL, updated_at = NOW()${opts.resetProgress ? ', progress = 0, checkpoint = NULL' : ''}
+        const sql = `UPDATE agent_tasks t SET status = 'queued', error = NULL, failure_class = NULL, completed_at = NULL, updated_at = NOW()${opts.resetProgress ? ', progress = 0, checkpoint = NULL' : ''}
              FROM (SELECT id, status AS prev, error AS prev_error, failure_class AS prev_failure_class, completed_at::text AS prev_completed_at,
                           progress AS prev_progress, checkpoint AS prev_checkpoint FROM agent_tasks WHERE id = $1 FOR UPDATE) o
              WHERE t.id = o.id AND o.prev IN ('pending', 'failed', 'cancelled')
-             RETURNING o.prev, t.updated_at::text AS claimed_at, o.prev_error, o.prev_failure_class, o.prev_completed_at${opts.resetProgress ? ', o.prev_progress, o.prev_checkpoint' : ''}`,
-            [taskId],
-        );
-        const row = r.rows[0];
-        if ((r.rowCount ?? 0) === 0 || !row) return null;
+             RETURNING o.prev, t.updated_at::text AS claimed_at, o.prev_error, o.prev_failure_class, o.prev_completed_at${opts.resetProgress ? ', o.prev_progress, o.prev_checkpoint' : ''}`;
+        const row = await this.inTransaction('claimForExecute', async (tx) => {
+            await lockActiveTaskOwner(tx, taskId);
+            return (await tx.query(sql, [taskId])).rows[0] as ClaimedRow | undefined;
+        });
+        if (!row) return null;
         // 전이 이벤트(124) — agent-task-repository.recordEvent 와 같은 fail-open 1행
         await this.recordEvent(taskId, row.prev, 'queued', opts.reason);
         return {

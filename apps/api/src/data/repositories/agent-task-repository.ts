@@ -13,6 +13,7 @@ import { historyEvent } from '../../utils/harness-history';
  */
 import { QueryParam } from './base-repository';
 import { withTransaction } from '../retry-wrapper';
+import { lockActiveAccount } from '../active-account-lock';
 import type { AgentTask, AgentTaskStatus, AgentTaskStep } from '../models/unified-database.types';
 import { allowedSources, AgentTaskTransitionError } from '../../services/agent-task/task-state';
 import type { AgentTaskStepDenial } from '../../services/agent-task/step-denial';
@@ -109,19 +110,27 @@ function createColumns(params: AgentTaskCreateParams): { cols: string[]; values:
 }
 
 export class AgentTaskRepository extends AgentTaskLifecycleRepository {
+    /**
+     * 작업을 만든다. 같은 트랜잭션에서 주인의 계정을 잠가, 닫히는 계정에 작업이 남지 않게 한다(data/active-account-lock).
+     * @returns 같은 멱등 키의 작업이 이미 있으면 false
+     * @throws AccountInactiveError 주인의 계정이 꺼졌거나 없을 때
+     */
     async createAgentTask(params: AgentTaskCreateParams): Promise<boolean> {
         const { cols, values } = createColumns(params);
         const insert = `INSERT INTO agent_tasks (${cols.join(', ')}) VALUES (${values.map((_, i) => `$${i + 1}`).join(', ')})`;
-        if (params.idempotencyKey === undefined) {
-            await this.query(insert, values);
-            return true;
-        }
-        // 같은 (user_id, key) 가 이미 있으면 아무것도 넣지 않는다 — 반환 행이 없으면 중복(호출부가 기존 작업을 돌려준다).
-        const result = await this.query<{ id: string }>(
-            `${insert} ON CONFLICT (user_id, create_idempotency_key) WHERE create_idempotency_key IS NOT NULL DO NOTHING RETURNING id`,
-            values
-        );
-        return result.rows.length > 0;
+        return this.inTransaction('createAgentTask', async (tx) => {
+            if (params.userId !== undefined) await lockActiveAccount(tx, params.userId);
+            if (params.idempotencyKey === undefined) {
+                await tx.query(insert, values);
+                return true;
+            }
+            // 같은 (user_id, key) 가 이미 있으면 아무것도 넣지 않는다 — 반환 행이 없으면 중복(호출부가 기존 작업을 돌려준다).
+            const result = await tx.query(
+                `${insert} ON CONFLICT (user_id, create_idempotency_key) WHERE create_idempotency_key IS NOT NULL DO NOTHING RETURNING id`,
+                values,
+            );
+            return result.rows.length > 0;
+        });
     }
 
     /**
@@ -129,6 +138,7 @@ export class AgentTaskRepository extends AgentTaskLifecycleRepository {
      * (체크포인트·plan·fork 표시·실효 승인 정책·추론 수준·실행 소유권)를 한 트랜잭션에 저장한다. 어느 문장이 실패하거나
      * 커밋 전에 프로세스가 죽으면 둘 다 남지 않는다 — 부모 링크가 없는 후속·불완전한 후속을 가리키는 일이 없다.
      * false 면 다른 실행이 먼저 이었다(아무것도 쓰지 않았다). 네트워크·모델·작업 공간 준비는 호출부가 트랜잭션 밖에서 끝낸다.
+     * 주인의 계정을 먼저 잠근다 — 닫힌 계정이면 AccountInactiveError(createAgentTask 와 같다).
      */
     async createContinuationSuccessor(seed: ContinuationSuccessorSeed): Promise<boolean> {
         const { cols, values } = createColumns(seed.create);
@@ -150,6 +160,7 @@ export class AgentTaskRepository extends AgentTaskLifecycleRepository {
         }
         const insert = `INSERT INTO agent_tasks (${cols.join(', ')}) VALUES (${placeholders.join(', ')})`;
         return withTransaction(this.pool, async (client) => {
+            if (seed.create.userId !== undefined) await lockActiveAccount(client, seed.create.userId);
             const claim = await client.query(CLAIM_CONTINUATION_SQL, [seed.parentTaskId, seed.create.id]);
             if ((claim.rowCount ?? 0) !== 1) return false;
             await client.query(insert, values);

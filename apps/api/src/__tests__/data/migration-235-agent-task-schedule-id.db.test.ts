@@ -13,6 +13,7 @@ import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
 import { AgentTaskRepository } from '../../data/repositories/agent-task-repository';
+import { clientAsPool } from '../helpers/client-as-pool';
 import { AgentTaskScheduleRepository } from '../../data/repositories/agent-task-schedule-repository';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -32,7 +33,7 @@ describeIfDatabase('migration 235 — 에이전트 작업의 예약 id', () => {
         `SELECT 1 FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'agent_tasks' AND column_name = 'schedule_id'`,
         [SCHEMA])).rows.length === 1;
     /** 같은 트랜잭션(일회용 스키마)에서 도는 실제 저장소 */
-    const db = { query: (sql: string, params?: unknown[]) => client.query(sql, params) } as unknown as Pool;
+    const db = clientAsPool(() => client);
     const taskRepo = () => new AgentTaskRepository(db);
     const scheduleRepo = () => new AgentTaskScheduleRepository(db);
 
@@ -42,7 +43,9 @@ describeIfDatabase('migration 235 — 에이전트 작업의 예약 id', () => {
         await client.query('BEGIN');
         await client.query(`CREATE SCHEMA ${SCHEMA}`);
         await client.query(`SET LOCAL search_path TO ${SCHEMA}`);
-        // 235 이전 배포의 모양 — 저장소의 생성 INSERT·판정 질의가 쓰는 열만
+        // 235 이전 배포의 모양 — 저장소의 생성(주인 계정 잠금 + INSERT)·판정 질의가 쓰는 열만
+        await client.query(`CREATE TABLE users (id TEXT PRIMARY KEY, is_active BOOLEAN)`);
+        await client.query(`INSERT INTO users VALUES ('u1', TRUE)`);
         await client.query(`CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, user_id TEXT, goal TEXT NOT NULL, max_turns INT, model TEXT,
             unattended_origin TEXT, chain_root_task_id TEXT, created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW())`);
         await client.query(`CREATE TABLE agent_task_schedules (id TEXT PRIMARY KEY, user_id TEXT, goal TEXT NOT NULL, next_run_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

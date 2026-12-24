@@ -10,6 +10,7 @@ import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
 import { AgentTaskRepository } from '../../data/repositories/agent-task-repository';
+import { clientAsPool } from '../helpers/client-as-pool';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeIfDatabase = databaseUrl ? describe : describe.skip;
@@ -38,7 +39,7 @@ describeIfDatabase('migration 233 — 에이전트 작업 무인 출처', () => 
         `SELECT 1 FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'agent_tasks' AND column_name = 'unattended_origin'`,
         [SCHEMA])).rows.length === 1;
     /** 같은 트랜잭션(일회용 스키마)에서 도는 실제 저장소 */
-    const repo = () => new AgentTaskRepository({ query: (sql: string, params?: unknown[]) => client.query(sql, params) } as unknown as Pool);
+    const repo = () => new AgentTaskRepository(clientAsPool(() => client));
 
     beforeAll(async () => {
         pool = new Pool({ connectionString: databaseUrl });
@@ -46,7 +47,9 @@ describeIfDatabase('migration 233 — 에이전트 작업 무인 출처', () => 
         await client.query('BEGIN');
         await client.query(`CREATE SCHEMA ${SCHEMA}`);
         await client.query(`SET LOCAL search_path TO ${SCHEMA}`);
-        // 저장소의 생성 INSERT 가 쓰는 열만 — 233 이전 배포의 행 하나
+        // 저장소의 생성(주인 계정 잠금 + INSERT)이 쓰는 열만 — 233 이전 배포의 행 하나
+        await client.query(`CREATE TABLE users (id TEXT PRIMARY KEY, is_active BOOLEAN)`);
+        await client.query(`INSERT INTO users VALUES ('u1', TRUE)`);
         await client.query(`CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, user_id TEXT, goal TEXT NOT NULL, max_turns INT, model TEXT)`);
         await client.query(`INSERT INTO agent_tasks (id, goal) VALUES ('old', 'g')`);
     });

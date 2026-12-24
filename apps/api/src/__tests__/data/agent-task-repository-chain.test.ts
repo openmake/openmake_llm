@@ -1,8 +1,17 @@
 import { AgentTaskRepository } from '../../data/repositories/agent-task-repository';
 import { AgentTaskChainRepository } from '../../data/repositories/agent-task-chain-repository';
 
+/** 트랜잭션 제어와 계정 잠금은 query 에 남기지 않는다 — query.mock.calls 는 작업 표 문장만 */
 function poolWith(query: jest.Mock) {
-    return { query } as unknown as import('pg').Pool;
+    const client = {
+        query: async (sql: string, params?: unknown[]) => {
+            if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return { rows: [], rowCount: null };
+            if (sql.includes('FROM users')) return { rows: [{ is_active: true }], rowCount: 1 };
+            return query(sql, params);
+        },
+        release: () => undefined,
+    };
+    return { query, connect: async () => client } as unknown as import('pg').Pool;
 }
 function repoWith(query: jest.Mock) {
     return new AgentTaskRepository(poolWith(query));
@@ -52,14 +61,15 @@ describe('AgentTaskRepository — 체인 열(188)', () => {
         expect(params).toContain(JSON.stringify(continuation));
     });
 
-    // 원자적 후속 생성(#1473) — 한 연결에서 BEGIN → 선점 → 완전한 INSERT → COMMIT. 실제 PG 의 롤백·경합은 continuation-atomicity.db.test.ts
-    function txPool(claimRows: number, failInsert = false) {
+    // 원자적 후속 생성(#1473) — 한 연결에서 BEGIN → 계정 잠금 → 선점 → 완전한 INSERT → COMMIT. 실제 PG 의 롤백·경합은 continuation-atomicity.db.test.ts
+    function txPool(claimRows: number, failInsert = false, ownerActive = true) {
         const sqls: string[] = [];
         const params: unknown[][] = [];
         const client = {
             query: jest.fn(async (sql: string, p: unknown[] = []) => {
                 sqls.push(sql); params.push(p);
                 if (failInsert && sql.startsWith('INSERT')) throw new Error('insert failed');
+                if (sql.includes('FROM users')) return { rows: [{ is_active: ownerActive }], rowCount: 1 };
                 return { rows: [], rowCount: sql.startsWith('UPDATE') ? claimRows : 1 };
             }),
             release: jest.fn(),
@@ -76,12 +86,20 @@ describe('AgentTaskRepository — 체인 열(188)', () => {
         const { pool, sqls, params } = txPool(1);
         await expect(new AgentTaskRepository(pool).createContinuationSuccessor(seed)).resolves.toBe(true);
         expect(sqls[0]).toBe('BEGIN');
-        expect(sqls[1]).toMatch(/continued_by_task_id IS NULL/);
-        expect(params[1]).toEqual(['a', 'b']);
-        expect(sqls[2]).toMatch(/^INSERT INTO agent_tasks \(.*checkpoint, forked_from_task_id, forked_from_turn, plan, approval_policy, thinking_level, lease_owner, lease_until\)/);
-        expect(sqls[2]).toMatch(/NOW\(\) \+ make_interval\(secs => \$\d+\)\)$/);
-        expect(params[2]).toEqual(expect.arrayContaining(['b', 'a', 7, 'none', 'high', 'h:0', 60]));
-        expect(sqls[3]).toBe('COMMIT');
+        expect(sqls[1]).toMatch(/FROM users WHERE id = \$1 FOR SHARE$/); // 사용자 행 → 작업 행 순서(계정 닫기와 같다)
+        expect(params[1]).toEqual(['u']);
+        expect(sqls[2]).toMatch(/continued_by_task_id IS NULL/);
+        expect(params[2]).toEqual(['a', 'b']);
+        expect(sqls[3]).toMatch(/^INSERT INTO agent_tasks \(.*checkpoint, forked_from_task_id, forked_from_turn, plan, approval_policy, thinking_level, lease_owner, lease_until\)/);
+        expect(sqls[3]).toMatch(/NOW\(\) \+ make_interval\(secs => \$\d+\)\)$/);
+        expect(params[3]).toEqual(expect.arrayContaining(['b', 'a', 7, 'none', 'high', 'h:0', 60]));
+        expect(sqls[4]).toBe('COMMIT');
+    });
+
+    it('주인의 계정이 꺼졌으면 선점도 INSERT 도 하지 않고 던진다', async () => {
+        const { pool, sqls } = txPool(1, false, false);
+        await expect(new AgentTaskRepository(pool).createContinuationSuccessor(seed)).rejects.toMatchObject({ code: 'ACCOUNT_INACTIVE' });
+        expect(sqls.map((s) => s.split(' ')[0])).toEqual(['BEGIN', 'SELECT', 'ROLLBACK']);
     });
 
     it('선점을 놓치면 INSERT 없이 false', async () => {
@@ -100,7 +118,8 @@ describe('AgentTaskRepository — 체인 열(188)', () => {
     it('소유권을 끄면 소유권 열 없이 INSERT 한다', async () => {
         const { pool, sqls } = txPool(1);
         await new AgentTaskRepository(pool).createContinuationSuccessor({ ...seed, lease: undefined });
-        expect(sqls[2]).not.toMatch(/lease_/);
+        expect(sqls[3]).toMatch(/^INSERT/);
+        expect(sqls[3]).not.toMatch(/lease_/);
     });
 
     it('resetContinuation 은 그 후속 id 일 때만 continued_by_task_id 를 비운다', async () => {
