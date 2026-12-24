@@ -177,6 +177,21 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         expect(history.slice(2).map((h: { event: string; by: string; canary_stage: string; reason: string }) => [h.event, h.by, h.canary_stage])).toEqual([['paused', 'system:canary', 'admin'], ['resumed', 'root', 'admin'], ['paused', 'system:canary', 'admin']]);
     });
 
+    it('본 때를 마이크로초까지 적는다 — 같은 밀리초에 먼저 기록된 안전 이벤트를 재개한 뒤 다시 세지 않는다', async () => {
+        const { id } = await canary();
+        await ends(1, { guided: id, policy: 'ssrf' });
+        await watchCanaries(pool);
+        expect((await observedOf(id))?.observed_at).toMatch(/\.\d{6}Z$/);
+        await pool.query(`UPDATE rsi_promotions SET observed = jsonb_set(observed, '{observed_at}', '"2026-12-01T00:00:00.123700Z"')`);
+        await pool.query(`UPDATE rsi_evidence SET recorded_at = '2026-12-01T00:00:00.123400Z'`);
+        await resumePromotion(pool, { id, by: 'root' });
+        await watchCanaries(pool);
+        expect(await observedOf(id)).toMatchObject({ state: 'collecting', safety_events: 0 });
+        await pool.query(`UPDATE rsi_evidence SET recorded_at = '2026-12-01T00:00:00.123800Z'`);
+        await watchCanaries(pool);
+        expect(await observedOf(id)).toMatchObject({ state: 'breached', safety_events: 1 });
+    });
+
     it('안전 이벤트가 서로 다른 사용자 둘에게서 났으면 내린다 — 멈춰 둔 사이에 늦게 기록된 것도 본다', async () => {
         const { id } = await canary();
         await ends(3, { guided: id, policy: 'ssrf' });

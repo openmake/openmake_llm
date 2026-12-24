@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "887605bb5ca475fe02cd47985cebe14de3085909ca8e11299bb2535948a22325",
+  "ring0Hash": "31ba5623a1cc4d293273b6f20f524535c4a7c7c3391770407d0df4103d59d01d",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -9,7 +9,7 @@
     },
     "apps/api/src/data/repositories/rsi-canary-watch-repository.ts": {
       "role": "control",
-      "sha256": "09fe35ca119158aecaa8f59443ce2006f0c4aeca830964406353dfc19cb1a6b8"
+      "sha256": "26f3e217b103b5ef62b9bd1278988e926529822bbf6d33f41427bdfef94b7b63"
     },
     "apps/api/src/data/repositories/rsi-editor-repository.ts": {
       "role": "grader",
@@ -383,7 +383,7 @@
     },
     "apps/api/src/rsi/canary-watch.ts": {
       "role": "control",
-      "sha256": "c1e89501529f39e89fcec461e1868cadc6b6f98fe2dffe90a1030f2bf776a94f"
+      "sha256": "fc1477c713c1c57d93f01a8471bfb9abefbc55602f4b6c8872901494faa68e10"
     },
     "apps/api/src/rsi/expiry.ts": {
       "role": "control",
@@ -526,6 +526,11 @@
       "date": "2026-12-24",
       "reason": "평가 후속(dev)을 합침 — 재평가를 다시 열 때 끝내지 못한 앞 실행을 사유와 함께 무효로 적고, 재평가 기간을 한 곳(config/rsi-gate)에서 읽는다",
       "ring0Hash": "887605bb5ca475fe02cd47985cebe14de3085909ca8e11299bb2535948a22325"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "카나리 감시가 본 때를 마이크로초까지 적는다 — 같은 밀리초에 기록된 안전 이벤트를 재개한 뒤 다시 세지 않는다",
+      "ring0Hash": "31ba5623a1cc4d293273b6f20f524535c4a7c7c3391770407d0df4103d59d01d"
     }
   ]
 }

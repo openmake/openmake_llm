@@ -43,11 +43,11 @@ async function baselineOf(repo: RsiCanaryWatchRepository, p: WatchedPromotion, n
 async function watchOne(pool: Pool, repo: RsiCanaryWatchRepository, p: WatchedPromotion): Promise<boolean> {
     const guided = await repo.tallyGuided(p, { windowDays: RSI_CANARY_LIMITS.WINDOW_DAYS, safetyPolicies: RSI_CANARY_LIMITS.SAFETY_POLICIES });
     if (guided.runs === 0 && guided.safety_events === 0) return false;
-    const now = p.checked_at.getTime();
+    const now = Date.parse(p.checked_at);
     const base = await baselineOf(repo, p, now);
     const { violations, comparable, action } = judgeCanary(guided, base.baseline_tally);
     const observed: Observed = {
-        since: p.stage_changed_at.toISOString(), observed_at: new Date(now).toISOString(), state: violations.length > 0 ? 'breached' : comparable ? 'ok' : 'collecting',
+        since: p.stage_changed_at.toISOString(), observed_at: p.checked_at, state: violations.length > 0 ? 'breached' : comparable ? 'ok' : 'collecting',
         ...ratesOf(guided), baseline: base.baseline_tally && base.baseline_tally.runs > 0 ? ratesOf(base.baseline_tally) : null,
         audience: audienceOf(p), safety_events: guided.safety_events, safety_users: guided.safety_users, violations, ...base,
     };

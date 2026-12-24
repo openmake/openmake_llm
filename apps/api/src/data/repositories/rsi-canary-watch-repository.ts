@@ -24,9 +24,9 @@ export interface WatchedPromotion {
     canary_since: Date;
     paused_at: Date | null;
     /** 관리자가 마지막으로 재개하며 확인한 때 — 이때까지 기록된 안전 이벤트는 다시 세지 않는다 */
-    safety_seen_at: Date | null;
-    /** 이 조회를 한 때(DB 시계) — 증거의 recorded_at 과 견줄 수 있다 */
-    checked_at: Date;
+    safety_seen_at: string | null;
+    /** 이 조회를 한 때(DB 시계) — 증거의 recorded_at 과 견준다. Date 로 받으면 마이크로초가 잘려, 같은 밀리초에 먼저 기록된 것이 나중 것이 된다 */
+    checked_at: string;
     observed: Observed | null;
 }
 
@@ -52,6 +52,9 @@ const ENDS = `e.signal_type IN ('task_outcome', 'turn_interrupted', 'reasoning_o
 const QUESTION = `COALESCE(e.masked_payload->>'question', '')`;
 const LAST_OUTCOME = '(array_agg(e.outcome ORDER BY e.ts DESC, e.id DESC))[1]';
 const GUIDED = (id: string): string => `(e.masked_payload ? 'guidance_ids' AND e.masked_payload->'guidance_ids' ? ${id}::text)`;
+
+/** 마이크로초까지 적은 시각(UTC) */
+const PRECISE = (at: string): string => `to_char(${at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 /** 표면마다 한 건이 쓴 토큰 — 코드 에이전트는 토큰을 올리지 않는다 */
 const TOKENS: Record<EvidenceSurface, string> = {
@@ -85,8 +88,8 @@ export class RsiCanaryWatchRepository extends BaseRepository {
     /** 지금 적용 중인 지침(멈춘 것도 — 늦게 기록된 것을 마저 본다) — 없으면 감시는 여기서 끝난다(부분 인덱스 하나만 읽는다) */
     async listWatched(): Promise<WatchedPromotion[]> {
         const result = await this.query<WatchedPromotion>(
-            `SELECT p.id::text, p.candidate_id::text, c.surface, c.scope_type, c.scope_id, p.stage, p.canary_stage, p.stage_changed_at, p.observed, p.paused_at, NOW() AS checked_at,
-                    (SELECT MAX((h->>'seen_at')::timestamptz) FROM jsonb_array_elements(p.history) h WHERE h->>'event' = 'resumed') AS safety_seen_at,
+            `SELECT p.id::text, p.candidate_id::text, c.surface, c.scope_type, c.scope_id, p.stage, p.canary_stage, p.stage_changed_at, p.observed, p.paused_at, ${PRECISE('NOW()')} AS checked_at,
+                    (SELECT ${PRECISE("MAX((h->>'seen_at')::timestamptz)")} FROM jsonb_array_elements(p.history) h WHERE h->>'event' = 'resumed') AS safety_seen_at,
                     COALESCE((SELECT MIN((h->>'at')::timestamptz) FROM jsonb_array_elements(p.history) h WHERE h->>'stage' = 'canary'), p.approved_at) AS canary_since
                FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id WHERE p.stage IN ('canary', 'active') AND c.status = p.stage ORDER BY p.id`);
         return result.rows;
@@ -102,7 +105,7 @@ export class RsiCanaryWatchRepository extends BaseRepository {
              AND (e.source = 'server' OR ${IN_AUDIENCE('e.user_id', '$6', '$7')})
            GROUP BY 1, 2`;
         const result = await this.query<Tally>(tallySql(p.surface, ends, '$8'),
-            [p.surface, [...o.safetyPolicies], p.id, o.windowDays, p.stage_changed_at.toISOString(), p.stage, p.canary_stage, p.safety_seen_at?.toISOString() ?? null]);
+            [p.surface, [...o.safetyPolicies], p.id, o.windowDays, p.stage_changed_at.toISOString(), p.stage, p.canary_stage, p.safety_seen_at]);
         return result.rows[0];
     }
 
