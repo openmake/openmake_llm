@@ -185,6 +185,20 @@ describe('실패 보고의 상한', () => {
         expect(report.length).toBeLessThanOrEqual(2000);
         for (const i of [1, 2, 3]) expect(report).toContain(`Error: 까닭${i}`);
     });
+
+    it.each([8, 9, 19, 200])('실패가 %i건이어도 전체가 상한 안이고, 다 적지 못한 것은 건수로 알린다', async (count) => {
+        let n = 0;
+        const { runtime } = fakeRuntime(() => ({ stdout: '', stderr: `${'x'.repeat(50_000)}\nError: 까닭${++n}.`, exitCode: 1, timedOut: false }) as ExecResult);
+        const { report } = await verifyCodeArtifacts(runtime, Array.from({ length: count }, (_, i) => artifact({ id: `a${i}`, title: '가'.repeat(200), lang: 'javascript' })));
+        expect(report.length).toBeLessThanOrEqual(2000);
+        const told = (report.match(/Error: 까닭\d+\./g) ?? []).length;
+        expect(told).toBeGreaterThan(0);
+        expect(told + Number(/외 (\d+)건도 실패했습니다/.exec(report)?.[1] ?? 0)).toBe(count);
+    });
+
+    it('남는 자리가 없을 만큼 짧은 상한에도 전문을 돌려주지 않는다', () => {
+        for (const max of [-50, 0, 1, 12]) expect(failureReport({ stdout: '', stderr: 'x'.repeat(50_000), exitCode: 1 }, max).length).toBeLessThan(20);
+    });
 });
 
 describe('workspaceResultFiles', () => {

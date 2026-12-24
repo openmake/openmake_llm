@@ -3,6 +3,8 @@
  */
 import { sandboxEnvironment } from '../sandbox-environment';
 import { getTaskSandboxGuidance } from '../../../prompts/agent-task-prompt';
+import { getTaskSandboxConfig } from '../../../config/task-sandbox';
+import { buildRunArgs } from '../../task-sandbox/sandbox-docker-cli';
 import type { TaskRuntime } from '../../task-sandbox/runtime';
 
 const INVENTORY = '명령: git, soffice\n파이썬: python-pptx 1.0.2, verovio 6.5.0\n없음: lilypond, music21';
@@ -39,6 +41,12 @@ describe('작업환경 안내 — 네트워크·설치 목록', () => {
         const text = getTaskSandboxGuidance();
         expect(text).not.toContain('설치된 도구는 아래와 같습니다');
         expect(text).toContain('네트워크가 없습니다');
+    });
+
+    it.each(['none', 'restricted'] as const)('TASK_SANDBOX_NETWORK=%s 여도 컨테이너에는 네트워크가 없고, 안내도 그렇게 말한다', (network) => {
+        const args = buildRunArgs('n', '/w', { ...getTaskSandboxConfig(), network });
+        expect({ network: args[args.indexOf('--network') + 1], noNetworkNotice: getTaskSandboxGuidance().includes('네트워크가 없습니다') })
+            .toEqual({ network: 'none', noNetworkNotice: true });
     });
 
     it('파일이 목표면 스크립트가 아니라 파일이 산출물이라고 알린다', () => {
