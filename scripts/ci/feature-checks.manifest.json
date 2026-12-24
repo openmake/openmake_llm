@@ -24,6 +24,10 @@
     "apps/desktop-native/": "openmake/openmake_code 의 상주 앱(crates/omk-app)으로 대체(2026-12) — 대체 시험은 그 저장소의 CI(ci.yml)가 돌린다",
     "apps/desktop-windows/": "openmake/openmake_code 의 상주 앱(crates/omk-app)으로 대체(2026-12) — 대체 시험은 그 저장소의 CI(ci.yml)가 돌린다"
   },
+  "localOnlyTests": {
+    "apps/api/src/services/local-bridge/local-browser.integration.test.ts": "실제 Chrome 이 필요해 CI 에서 스스로 건너뛴다 — 바꾸면 Chrome 이 있는 장비에서 직접 돌려 확인한다",
+    "apps/api/src/__tests__/redis-store.test.ts": "TEST_REDIS_URL 로 준 실제 Redis 가 필요해 CI 에서 스스로 건너뛴다 — 바꾸면 Redis 를 띄워 직접 돌려 확인한다"
+  },
   "deletedTests": {
     "apps/api/src/services/task-sandbox/browser-session-write.test.ts": "일회성 세션 스크립트 쓰기를 제거했다. 공유 데몬 입력은 browser-handover.test.ts와 shared-browser-flow.db.test.ts가 검증한다",
     "apps/api/src/services/task-sandbox/browser-session.test.ts": "세션 명령 검증은 browser-session-request.test.ts로 옮기고 인계 동작은 shared-browser-flow.db.test.ts에서 확인한다",
