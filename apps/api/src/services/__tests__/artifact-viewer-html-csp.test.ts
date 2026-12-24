@@ -2,6 +2,7 @@
  * html 게시 문서의 보안 정책 자리 — 본문이 어떤 모양이든 CSP `<meta>` 가 문서 맨 앞에 오고 그 앞에 게시자의 내용이 없다.
  * 종전에는 본문에서 `<head>` 를 찾아 끼워, 주석 속 `<head>` 나 `<header>` 에 걸리면 정책이 사라졌다.
  */
+import { createHash } from 'crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -20,8 +21,8 @@ afterAll(() => {
     if (before.origin === undefined) delete process.env.ARTIFACT_VIEWER_ORIGIN; else process.env.ARTIFACT_VIEWER_ORIGIN = before.origin;
 });
 
-async function publish(content: string, over: { title?: string; kind?: string } = {}): Promise<string> {
-    await exportPublication({ pubId: 'p', kind: over.kind ?? 'html', lang: null, content, title: over.title ?? '제목', icon: null, version: 1 });
+async function publish(content: string, over: { title?: string; kind?: string; lang?: string } = {}): Promise<string> {
+    await exportPublication({ pubId: 'p', kind: over.kind ?? 'html', lang: over.lang ?? null, content, title: over.title ?? '제목', icon: null, version: 1 });
     return readFileSync(join(dataDir, 'a', 'p', 'index.html'), 'utf8');
 }
 
@@ -54,6 +55,49 @@ it('인라인 스크립트는 해시로만 허용하고, 샌드박스 문서에�
     expect(scriptSrc).toMatch(/^script-src 'self' https:\/\/viewer\.example\.com 'sha256-[A-Za-z0-9+/=]+'/);
     expect(scriptSrc).not.toContain('unsafe');
     for (const name of ['style-src', 'img-src', 'font-src']) expect(csp).toContain(`${name} 'self' https://viewer.example.com `);
+});
+
+/** 게시 문서의 script-src 소스 목록 */
+async function scriptSources(content: string, over: { kind?: string } = {}): Promise<string[]> {
+    const csp = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(await publish(content, over))?.[1] ?? '';
+    return (csp.split('; ').find((directive) => directive.startsWith('script-src ')) ?? '').split(' ').slice(1);
+}
+/** 브라우저가 재는 해시 — 시험이 구현의 함수를 되쓰지 않게 따로 계산한다 */
+const sha256 = (code: string): string => `'sha256-${createHash('sha256').update(code, 'utf8').digest('base64')}'`;
+
+it('태그에 적힌 이벤트 핸들러는 그 글자의 해시로만 허용한다 — unsafe-inline 을 열지 않는다', async () => {
+    const sources = await scriptSources('<button onclick="go(&quot;a&quot;)">a</button><select onchange=\'pick()\'></select>');
+    expect(sources).toEqual(expect.arrayContaining(["'unsafe-hashes'", sha256('go("a")'), sha256('pick()')]));
+    expect(sources).not.toContain("'unsafe-inline'");
+    expect(sources).not.toContain("'unsafe-eval'");
+});
+
+it('핸들러가 없으면 unsafe-hashes 를 넣지 않는다', async () => {
+    expect(await scriptSources('<button id="b">a</button><script>b.onclick = () => go()</script>')).not.toContain("'unsafe-hashes'");
+});
+
+it('svg 도 적힌 핸들러를 허용하고, markdown 은 허용하지 않는다', async () => {
+    const svg = '<svg viewBox="0 0 1 1"><rect onclick="go()"/></svg>';
+    expect(await scriptSources(svg, { kind: 'svg' })).toEqual(expect.arrayContaining(["'unsafe-hashes'", sha256('go()')]));
+    expect(await scriptSources(svg, { kind: 'markdown' })).not.toContain("'unsafe-hashes'");
+});
+
+it('CRLF 문서의 스크립트·핸들러는 브라우저가 읽는 대로 LF 로 바꿔 해시한다', async () => {
+    const sources = await scriptSources('<button onclick="a();\r\nb()">a</button>\r\n<script>\r\nrun()\r\n</script>');
+    expect(sources).toEqual(expect.arrayContaining([sha256('a();\nb()'), sha256('\nrun()\n')]));
+});
+
+it('<meta> 로 주면 무시되는 frame-ancestors·sandbox 는 문서에 넣지 않는다(nginx 응답 헤더가 준다)', async () => {
+    for (const kind of ['html', 'markdown']) expect(await publish('<p>본문</p>', { kind })).not.toMatch(/frame-ancestors|sandbox/);
+});
+
+it.each([
+    ['html', 'html', '· html · v1'],
+    ['svg', 'SVG', '· svg · v1'],
+    ['code', 'html', '· code·html · v1'],
+    ['code', 'python', '· code·python · v1'],
+])('제목 바의 형식 — 종류 %s, 언어 %s', async (kind, lang, label) => {
+    expect(await publish('<p>본문</p>', { kind, lang })).toContain(`<span class="m">${label}</span>`);
 });
 
 it('템플릿 종류도 뷰어 주소를 함께 적고, eval 은 react 만 허용한다', async () => {

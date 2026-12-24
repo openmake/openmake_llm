@@ -9,14 +9,14 @@ publish 된 artifact 를 **self-contained HTML** 로 export → **별도 오리�
 | 파일 | 역할 |
 |---|---|
 | `docker-compose.yml` | 하드닝 nginx(`read_only`/`cap_drop`/`no-new-privileges`), `:8088` 노출, data 디렉토리 read-only 서빙 |
-| `nginx.conf` | strict CSP 헤더(frame-ancestors 등) + `/a/<pubId>/` auth_request + `/vendor/` 공개. 서빙하는 주소는 `/a/<pubId>/`(`index.html`)와 `/vendor/` 뿐이다 |
+| `nginx.conf` | strict CSP 헤더(frame-ancestors 등) + `/a/<pubId>/` auth_request + `/vendor/` 공개. 서빙하는 주소는 `/a/<pubId>/`(`index.html`)와 `/vendor/` 뿐이다(`/favicon.ico` 는 빈 답) |
 | `nginx-conf.test.mjs` | 인가를 묻는 경로와 파일을 찾는 경로가 같은지 등 `nginx.conf` 의 보안 규칙 (`npm run test:infra`) |
 | `vendor/bootstrap.js` | 데이터 아일랜드 → 종류별 렌더 (svg/mermaid/chart/react/markdown/csv/code). 라이브러리 캐시 키 자리(`/*@vendor-v@*/`)는 fetch-vendor.sh 가 채운다 |
 | `fetch-vendor.sh` | 라이브러리(mermaid/chart/react/babel/marked) + bootstrap 을 `data/vendor` 에 준비 — 라이브러리는 전부 판·sha256 고정, 이미 맞으면 받지 않음, `--check` 는 확인만. 디자인 시스템 런타임(`astryx-runtime.js`·`.css`)은 받지 않고 `infra/artifact-runtime/build.mjs` 로 저장소의 node_modules 에서 빌드한다(같으면 그대로) |
 | `fetch-vendor.test.mjs` | 고정 목록이 bootstrap.js 가 부르는 파일과 같은지, 맞으면 받지 않는지, 실패 때 있던 파일을 두고 bootstrap.js 는 맞추는지, 캐시 키(`?v=`)가 남은 파일의 sha256 에서 나오는지 (`npm run test:infra`) |
 | `viewer-markdown.test.mjs` | 고정한 marked 로 markdown 을 그려 `~~두 개~~` 만 취소선인지, marked 고정 판·sha256 이 devDependency 와 맞는지 확인 (`npm run test:infra`) |
 
-페이지별 `script-src`(해시 / `'self'` / react `'unsafe-eval'`)는 각 `index.html` 의 `<meta>` CSP 가
+페이지별 `script-src`(해시 / `'self'` / 핸들러가 있을 때 `'unsafe-hashes'` / react `'unsafe-eval'`)는 각 `index.html` 의 `<meta>` CSP 가
 전담하므로 nginx 는 종류별 분기가 필요 없다.
 
 ## 백엔드 env (.env)
@@ -102,6 +102,7 @@ Dependabot 은 marked 를 올리지 않는다 — 이 셋을 한 PR 에서 사�
 - **이미 게시된 페이지**: `index.html` 은 게시·재게시·(최신 노출이면) 새 버전 저장 때만 다시 만든다. 그 밖의 페이지는
   적힌 옛 주소(`bootstrap.js?v=7` 같은)로 지금의 bootstrap.js 를 받으므로, 그 주소를 이미 캐시한 브라우저에는 캐시가
   끝난 뒤(받은 때부터 최대 7일) 새 렌더러·새 라이브러리가 닿는다. 캐시하지 않은 브라우저는 바로 받는다.
+  페이지에 적힌 보안 정책(`<meta>` CSP)도 게시한 때의 것이다 — 핸들러 허용 같은 정책 변경은 다시 게시해야 닿는다.
 
 Docker 엔진을 옮긴 뒤에는 `docker inspect openmake-artifact-viewer` 의 `/srv`
 마운트 원본이 백엔드의 `ARTIFACT_VIEWER_DATA_DIR` 과 같은지 확인한다. 미설정 시
@@ -135,6 +136,12 @@ git 에 두지 않는다(운영 호스트 로컬 보관).
   받으므로 `Cross-Origin-Resource-Policy: cross-origin`·`Access-Control-Allow-Origin: *` 를 보낸다
 - **strict CSP**(meta — 문서 맨 앞, 게시자의 내용보다 먼저): `default-src 'none'; connect-src 'none'; script-src 'self' <뷰어 주소> [+sha256 / +'unsafe-eval'(react)]; img-src 'self' <뷰어 주소> data:`.
   모든 종류에서 값이 같은 `connect-src`·`object-src`·`base-uri`·`form-action` 은 nginx header 로도 보낸다
-- **frame-ancestors 'none'**(nginx header): clickjacking 차단
+- **인라인 핸들러**: html·svg 의 태그에 적힌 `onclick="…"` 은 게시할 때 그 글자의 sha256 과 `'unsafe-hashes'` 로 허용한다
+  (`'unsafe-inline'` 은 열지 않는다). 스크립트가 `innerHTML` 로 만든 요소의 핸들러는 글자를 미리 알 수 없고 아티팩트가 담은
+  데이터에서 왔을 수도 있어 막힌 채다 — 채팅 안 미리보기는 `'unsafe-inline'` 이라 동작하므로 두 곳이 다르다. 모델에는
+  `addEventListener` 를 쓰라고 안내한다(`apps/api/src/prompts/artifact-guide.ts`)
+- **frame-ancestors 'none'**(nginx header — `<meta>` 로는 무시된다): clickjacking 차단
+- **no-transform**(nginx header `Cache-Control`): Cloudflare 가 게시 문서에 분석 스크립트를 끼워 넣지 않게 한다(넣어도 CSP 가
+  막아 콘솔 오류만 남는다)
 - **외부요청 0**: 라이브러리 self-host(`/vendor`), 이미지 data: URI
 - **접근제어**: `link`=share_token, `authenticated/private`=백엔드 발급 HMAC 단기토큰 (nginx auth_request 검증)
