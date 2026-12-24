@@ -65,6 +65,9 @@ async function shouldFallbackToLocal(err: unknown, req: ChatMessageRequest): Pro
 /**
  * 채팅 provider dispatch 진입점 (로컬 포함 단일 경로).
  * 외부 실패 시 위 조건에서 로컬 기본 모델로 1회 재시도한다.
+ *
+ * 실패 기록은 요청이 실패로 끝날 때만 남긴다 — 시도마다 남기면 같은 request_id 의 첫 행만 저장돼
+ * 폴백이 답한 요청이 SLO 에 실패로 잡힌다(2026-12-17 운영 37건).
  */
 export async function streamFromExternalProvider(
     deps: ExternalProviderDeps,
@@ -72,6 +75,21 @@ export async function streamFromExternalProvider(
     req: ChatMessageRequest,
     onToken: (token: string, thinking?: string) => void,
     ctx: StreamFromExternalContext = {},
+): Promise<string> {
+    try {
+        return await streamWithLocalFallback(deps, resolved, req, onToken, ctx);
+    } catch (err) {
+        ctx.recordFailure?.();
+        throw err;
+    }
+}
+
+async function streamWithLocalFallback(
+    deps: ExternalProviderDeps,
+    resolved: ResolvedProvider,
+    req: ChatMessageRequest,
+    onToken: (token: string, thinking?: string) => void,
+    ctx: StreamFromExternalContext,
 ): Promise<string> {
     let emittedVisibleToken = false;
     const startedAt = Date.now();
