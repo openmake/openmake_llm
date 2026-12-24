@@ -7,6 +7,7 @@
 
 import crypto from 'node:crypto';
 import { getUserManager, PublicUser, USER_ROLES } from '../data/user-manager';
+import { findOAuthIdentityUserId, linkOAuthIdentity, type OAuthProvider } from '../data/oauth-identities';
 import { generateToken, clearSessionsForUser } from '../auth';
 import { reauthRequired, requireReauth, type ReauthMethod } from '../auth/reauth';
 import { createLogger } from '../utils/logger';
@@ -336,50 +337,53 @@ export class AuthService {
     }
 
     /**
-     * OAuth 사용자 생성 또는 반환
+     * OAuth 사용자 생성 또는 반환. 이 신원(제공자의 사용자 번호)으로 로그인한 적이 있으면 그 계정이다 — 제공자 쪽 이메일이 바뀌었거나
+     * 그 이메일의 다른 계정이 있어도 옮겨 가거나 합치지 않는다. 처음 온 신원만 이메일로 계정을 찾고, 찾은 계정에 적어 둔다.
+     * @param email 제공자가 확인한 이메일(카카오는 회원번호로 만든 주소일 수 있다)
+     * @param subject 제공자의 사용자 번호
+     * @throws OAuthIdentityConflictError 이메일로 찾은 계정에 같은 제공자의 다른 신원이 있을 때
      */
-    async findOrCreateOAuthUser(email: string, provider: 'google' | 'github' | 'kakao'): Promise<AuthResult> {
-        const user = await this.userManager.getUserByEmail(email);
-        let publicUser = user ? await this.userManager.getUserById(user.id) : null;
+    async findOrCreateOAuthUser(email: string, provider: OAuthProvider, subject: string): Promise<AuthResult> {
+        const isAdminEmail = getConfig().adminEmails
+            .split(',')
+            .map(e => e.toLowerCase().trim())
+            .filter(e => e)
+            .includes(email.toLowerCase());
+        const linkedUserId = await findOAuthIdentityUserId(provider, subject);
+        let publicUser = linkedUserId ? await this.userManager.getUserById(linkedUserId) : null;
 
         if (!publicUser) {
-            // OAuth 사용자는 암호학적으로 안전한 랜덤 비밀번호로 생성
-            const randomPassword = crypto.randomBytes(32).toString('base64url');
-
-            // 관리자 이메일 목록 확인
-            const adminEmails = getConfig().adminEmails
-                .split(',')
-                .map(e => e.toLowerCase().trim())
-                .filter(e => e);
-            const role = adminEmails.includes(email.toLowerCase()) ? USER_ROLES.ADMIN : USER_ROLES.USER;
-
-            publicUser = await this.userManager.createUser({
-                email,
-                password: randomPassword,
-                role,
-                emailVerified: true
-            });
+            const existing = await this.userManager.getUserByEmail(email);
+            publicUser = existing ? await this.userManager.getUserById(existing.id) : null;
 
             if (!publicUser) {
-                return { success: false, error: '사용자 생성 실패' };
+                // OAuth 사용자는 암호학적으로 안전한 랜덤 비밀번호로 생성
+                publicUser = await this.userManager.createUser({
+                    email,
+                    password: crypto.randomBytes(32).toString('base64url'),
+                    role: isAdminEmail ? USER_ROLES.ADMIN : USER_ROLES.USER,
+                    emailVerified: true
+                });
+
+                if (!publicUser) {
+                    return { success: false, error: '사용자 생성 실패' };
+                }
+
+                log.info(`[OAuth] ${provider} 신규 사용자 생성: ${email}`);
+            } else if (!existing?.emailVerified) {
+                // 보안 점검 A1-1·G-1 — 셀프 가입은 이메일 소유를 확인하지 않는다. 미확인 계정이면 먼저 심어 둔 자격증명과 실행 통로를
+                // 폐기한 뒤에만 신원 연결·승격·토큰 발급으로 넘어간다(폐기가 실패하면 던져서 로그인 자체를 거절한다).
+                await this.revokeUnverifiedCredentials(publicUser, provider);
             }
 
-            log.info(`[OAuth] ${provider} 신규 사용자 생성: ${email}`);
-        } else {
-            // 보안 점검 A1-1·G-1 — 셀프 가입은 이메일 소유를 확인하지 않는다. 미확인 계정이면 먼저 심어 둔 자격증명과 실행 통로를
-            // 폐기한 뒤에만 승격·토큰 발급으로 넘어간다(폐기가 실패하면 던져서 로그인 자체를 거절한다).
-            if (!user?.emailVerified) await this.revokeUnverifiedCredentials(publicUser, provider);
+            // 폐기 뒤에 적는다 — 폐기는 그 계정에 적혀 있던 신원도 지운다
+            await linkOAuthIdentity(provider, subject, { userId: publicUser.id, email });
+        }
 
-            // 기존 계정 관리자 승격 체크
-            const adminEmails = getConfig().adminEmails
-                .split(',')
-                .map(e => e.toLowerCase().trim())
-                .filter(e => e);
-
-            if (adminEmails.includes(email.toLowerCase()) && publicUser.role !== USER_ROLES.ADMIN) {
-                await this.userManager.changeRole(publicUser.id, USER_ROLES.ADMIN);
-                publicUser.role = USER_ROLES.ADMIN;
-            }
+        // 관리자 승격 체크 — 제공자가 확인한 이메일로 판정한다
+        if (isAdminEmail && publicUser.role !== USER_ROLES.ADMIN) {
+            await this.userManager.changeRole(publicUser.id, USER_ROLES.ADMIN);
+            publicUser.role = USER_ROLES.ADMIN;
         }
 
         await this.userManager.updateLastLogin(publicUser.id);

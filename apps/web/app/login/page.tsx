@@ -68,7 +68,7 @@ export default function LoginPage() {
   // 소셜 로그인 콜백이 실패하면 ?error=<코드> 로 돌아온다 — 코드 원문은 주소에서 온 값이라 화면에 싣지 않는다.
   useEffect(() => {
     const code = new URLSearchParams(window.location.search).get("error");
-    if (code) setError(t(code === "email_required" ? "oauthEmailRequired" : "oauthFailed"));
+    if (code) setError(t(code === "email_required" ? "oauthEmailRequired" : code === "account_conflict" ? "oauthAccountConflict" : "oauthFailed"));
   }, [t]);
   useEffect(() => {
     setReturnPath(safeReturnPath(new URLSearchParams(window.location.search).get("next")));

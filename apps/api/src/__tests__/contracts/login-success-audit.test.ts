@@ -114,7 +114,7 @@ describe('성공 로그인 감사 기록 (login.succeeded)', () => {
     function mockGoogleFetch(): void {
         global.fetch = jest.fn()
             .mockResolvedValueOnce({ json: async () => ({ access_token: 'SECRET-PROVIDER-TOKEN' }) })
-            .mockResolvedValueOnce({ json: async () => ({ email: sampleUser.email, email_verified: true }) }) as unknown as typeof fetch;
+            .mockResolvedValueOnce({ json: async () => ({ sub: '1001', email: sampleUser.email, email_verified: true }) }) as unknown as typeof fetch;
     }
 
     describe('비밀번호 로그인', () => {
