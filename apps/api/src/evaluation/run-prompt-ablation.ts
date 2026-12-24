@@ -31,6 +31,7 @@ import { randomUUID } from 'crypto';
 require('dotenv').config({ path: path.resolve(__dirname, '../../../../.env') });
 
 import { ablatePrompt, summarizeAblation, gateAgentTaskSuite, selectCases, compareAblationVariants, type AblationRun } from './prompt-ablation';
+import { evalTaskKey } from '../config/evaluation-run';
 import { formatPaired } from './paired-comparison';
 import { judgeExpectedAnswer } from './agent-task-dataset';
 import { evaluateTrajectory, parseTrajectorySpec, stepsToTrajectory, type TrajectorySpec, type TrajectoryStepRow } from './trajectory-evaluator';
@@ -97,7 +98,7 @@ async function main(): Promise<void> {
                 dropRules = v.dropRules;
                 const taskId = randomUUID();
                 const started = Date.now();
-                await db.createAgentTask({ id: taskId, userId, goal: c.goal, maxTurns: c.maxTurns });
+                await db.createAgentTask({ id: taskId, userId, goal: c.goal, maxTurns: c.maxTurns, idempotencyKey: evalTaskKey(taskId) });
                 try {
                     await new AgentTaskService().execute({ taskId, goal: c.goal, userId, userRole: 'admin', maxTurns: c.maxTurns, approvalPolicy: 'none', ...(c.files ? { files: c.files } : {}) });
                 } catch (e) {

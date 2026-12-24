@@ -275,6 +275,7 @@
     "ecosystem.config.js": "pipeline",
     "infra/task-runtime/__fixtures__/browser-flow-cases.json": ["infra", "bridge"],
     "eslint.config.mjs": "pipeline",
+    "scripts/lint/rsi-sealed-boundary.test.mjs": "infra",
     "install_linux.sh": "pipeline",
     "install_mac.sh": "pipeline",
     "openmake_llm.sh": "pipeline",

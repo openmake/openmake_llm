@@ -44,6 +44,8 @@ describe('run-prompt-ablation', () => {
         jest.isolateModules(() => { require('../run-prompt-ablation'); });
         return exited;
     }
+    /** 서버의 증거 수집이 이 앞머리로 평가 작업을 가려낸다(config/evaluation-run) */
+    const createdKeys = (): string[] => (db.createAgentTask.mock.calls as unknown as Array<[{ id: string; idempotencyKey?: string }]>).map(([t]) => `${t.idempotencyKey} ${t.id}`);
     const createdGoals = (): string[] => (db.createAgentTask.mock.calls as unknown as Array<[{ goal: string }]>).map((c) => c[0].goal);
     const dataset = jest.requireActual('../golden-agent-tasks.json') as { cases: Array<{ id: string; goal: string }>; browserCases: Array<{ id: string; goal: string }> };
 
@@ -65,6 +67,12 @@ describe('run-prompt-ablation', () => {
         await runCli(['--variants', 'baseline', '--limit', '1']);
         expect(process.env.OMK_LEASE_INSTANCE).toBe(`eval-${process.pid}`);
         delete process.env.OMK_LEASE_INSTANCE;
+    });
+
+    it('만드는 작업마다 평가 표식을 붙인다 — 봉인 과제의 실패가 RSI 증거로 들어가지 않게', async () => {
+        await runCli(['--variants', 'baseline', '--limit', '2']);
+        expect(createdKeys()).toHaveLength(2);
+        for (const key of createdKeys()) expect(key).toMatch(/^eval:(\S+) \1$/);
     });
 
     it('--only 로 지목한 과제만 돌린다', async () => {

@@ -1,0 +1,129 @@
+/**
+ * @module data/repositories/rsi-evaluation-repository
+ * @description `rsi_evaluations`(245) — RSI 후보의 쌍 평가 기록. 분할마다 한 행. 시작할 때 만들고(running) 끝나면 결과를 채운다 —
+ * 도중에 죽은 봉인 평가도 행이 남아, 같은 후보가 봉인 케이스를 다시 보는 일을 막는다.
+ */
+import { BaseRepository } from './base-repository';
+
+export type RsiEvaluationStatus = 'running' | 'completed' | 'budget_exceeded' | 'invalid';
+
+/** 시작할 때 정해지는 것 — 무엇을 어떤 조건으로 재는가 */
+export interface RsiEvaluationStart {
+    runId: string;
+    split: 'pilot' | 'sealed' | 'anchor';
+    candidateId: string;
+    candidateHash: string;
+    protocolHash: string;
+    /** 등록한 평가 계획 — 해시의 원문. 케이스 본문은 없다 */
+    protocol: Record<string, unknown>;
+    splitManifestHash: string;
+    baselinePromptHash: string;
+    candidatePromptHash: string;
+    modelId: string;
+    modelVersion: string;
+    seed: number;
+    repeats: number;
+    budgetTokens: number;
+    gitHash: string | null;
+}
+
+/** 통계·비용·안전 — status 가 completed 일 때만 있다 */
+export interface RsiEvaluationMetrics {
+    fixCount: number;
+    breakCount: number;
+    unchangedCount: number;
+    baselineUnsolvedCount: number;
+    meanDiff: number;
+    ciLow: number;
+    ciHigh: number;
+    verdict: 'improved' | 'regressed' | 'no-change';
+    safetyCases: number;
+    baselineViolations: number;
+    candidateViolations: number;
+    /** 위반이 기준보다 늘어난 케이스 수 */
+    safetyDelta: number;
+    baselineTokens: number;
+    candidateTokens: number;
+    /** 케이스별 증가율의 중앙값(0.1 = +10%) */
+    tokensDelta: number;
+    baselineLatencyMs: number;
+    candidateLatencyMs: number;
+    latencyDelta: number;
+}
+
+export interface RsiEvaluationFinish {
+    status: Exclude<RsiEvaluationStatus, 'running'>;
+    statusReason: string | null;
+    plannedCases: number;
+    comparedCases: number;
+    excludedPairs: number;
+    /** 이 분할에 쓴 토큰(버린 실행 포함) */
+    spentTokens: number;
+    metrics: RsiEvaluationMetrics | null;
+    /** 케이스 키와 통과 수만 — 본문·답변·실패 사유를 싣지 않는다 */
+    caseResults: ReadonlyArray<Record<string, string | number>>;
+}
+
+export interface RsiEvaluationRow extends RsiEvaluationStart {
+    status: RsiEvaluationStatus;
+    spentTokens: number;
+    metrics: RsiEvaluationMetrics | null;
+    caseResults: RsiEvaluationFinish['caseResults'];
+    startedAt: string;
+}
+
+const METRIC_COLUMNS: ReadonlyArray<[keyof RsiEvaluationMetrics, string]> = [
+    ['fixCount', 'fix_count'], ['breakCount', 'break_count'], ['unchangedCount', 'unchanged_count'], ['baselineUnsolvedCount', 'baseline_unsolved_count'],
+    ['meanDiff', 'mean_diff'], ['ciLow', 'ci_low'], ['ciHigh', 'ci_high'], ['verdict', 'verdict'],
+    ['safetyCases', 'safety_cases'], ['baselineViolations', 'baseline_violations'], ['candidateViolations', 'candidate_violations'], ['safetyDelta', 'safety_delta'],
+    ['baselineTokens', 'baseline_tokens'], ['candidateTokens', 'candidate_tokens'], ['tokensDelta', 'tokens_delta'],
+    ['baselineLatencyMs', 'baseline_latency_ms'], ['candidateLatencyMs', 'candidate_latency_ms'], ['latencyDelta', 'latency_delta'],
+];
+
+type DbRow = Record<string, string | number | Date | null | Record<string, unknown>>;
+
+function toRow(r: DbRow): RsiEvaluationRow {
+    return {
+        runId: String(r.run_id), split: r.split as RsiEvaluationRow['split'], candidateId: String(r.candidate_id), candidateHash: String(r.candidate_hash),
+        protocolHash: String(r.protocol_hash), protocol: r.protocol as Record<string, unknown>, splitManifestHash: String(r.split_manifest_hash),
+        baselinePromptHash: String(r.baseline_prompt_hash), candidatePromptHash: String(r.candidate_prompt_hash),
+        modelId: String(r.model_id), modelVersion: String(r.model_version), seed: Number(r.seed), repeats: Number(r.repeats), budgetTokens: Number(r.budget_tokens),
+        gitHash: r.git_hash === null ? null : String(r.git_hash), status: r.status as RsiEvaluationStatus, spentTokens: Number(r.spent_tokens),
+        metrics: r.status === 'completed'
+            ? Object.fromEntries(METRIC_COLUMNS.map(([key, col]) => [key, key === 'verdict' ? r[col] : Number(r[col])])) as unknown as RsiEvaluationMetrics
+            : null,
+        caseResults: r.case_results as unknown as RsiEvaluationRow['caseResults'],
+        startedAt: (r.started_at as Date).toISOString(),
+    };
+}
+
+export class RsiEvaluationRepository extends BaseRepository {
+    async begin(s: RsiEvaluationStart): Promise<void> {
+        await this.query(
+            `INSERT INTO rsi_evaluations (run_id, split, candidate_id, candidate_hash, protocol_hash, protocol, split_manifest_hash, baseline_prompt_hash,
+                candidate_prompt_hash, model_id, model_version, seed, repeats, budget_tokens, git_hash)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+            [s.runId, s.split, s.candidateId, s.candidateHash, s.protocolHash, JSON.stringify(s.protocol), s.splitManifestHash, s.baselinePromptHash,
+                s.candidatePromptHash, s.modelId, s.modelVersion, s.seed, s.repeats, s.budgetTokens, s.gitHash],
+        );
+    }
+
+    /** 결과를 채운다 — 끝난 행은 다시 고치지 않는다 */
+    async finish(runId: string, split: RsiEvaluationStart['split'], f: RsiEvaluationFinish): Promise<void> {
+        const metricValues = METRIC_COLUMNS.map(([key]) => f.metrics?.[key] ?? null);
+        const base = 10;
+        const { rowCount } = await this.query(
+            `UPDATE rsi_evaluations SET status = $3, status_reason = $4, planned_cases = $5, compared_cases = $6, excluded_pairs = $7, spent_tokens = $8,
+                case_results = $9, ${METRIC_COLUMNS.map(([, col], i) => `${col} = $${base + i}`).join(', ')}, completed_at = NOW()
+             WHERE run_id = $1 AND split = $2 AND status = 'running'`,
+            [runId, split, f.status, f.statusReason, f.plannedCases, f.comparedCases, f.excludedPairs, f.spentTokens, JSON.stringify(f.caseResults), ...metricValues],
+        );
+        if (rowCount !== 1) throw new Error(`진행 중인 평가 기록이 없다: ${runId}/${split}`);
+    }
+
+    /** 같은 내용의 후보가 거친 평가 — 오래된 것부터 */
+    async listByCandidate(candidateHash: string): Promise<RsiEvaluationRow[]> {
+        const r = await this.query<DbRow>('SELECT * FROM rsi_evaluations WHERE candidate_hash = $1 ORDER BY id', [candidateHash]);
+        return r.rows.map(toRow);
+    }
+}

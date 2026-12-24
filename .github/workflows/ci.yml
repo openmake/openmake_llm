@@ -333,6 +333,13 @@ jobs:
         working-directory: apps/api
         run: npm run eval:memory-rank
 
+      # ─── Gate 13: RSI Paired Evaluation Controls (mock) ───
+      # 자가개선 후보를 재는 평가기 자체를 검증한다: 효과를 아는 후보(좋음·나쁨·효과 없음·비쌈·안전 악화)를 가상 모델로 재서 옳게 가르는지.
+      # 비교 방향·집계·안전 분리·봉인 여는 조건이 틀어지는 회귀를 잡는다. LLM·DB 를 쓰지 않는다.
+      - name: "Gate 13: RSI Paired Evaluation Controls (mock)"
+        working-directory: apps/api
+        run: npm run eval:rsi
+
       # 평가 결과 아티팩트 업로드 (PR 회귀 추적용)
       - name: Upload evaluation artifacts
         if: always()

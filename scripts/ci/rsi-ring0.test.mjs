@@ -116,4 +116,12 @@ test('규칙: 시험 폴더·실행기·기준선은 고정 대상이 아니다'
     assert.equal(roleOf('docs/rsi/baseline.md'), undefined);
     assert.equal(roleOf(`${E}/golden-compaction.json`), undefined);
     assert.equal(roleOf('apps/api/src/addons/sample/evaluation/golden-a.json'), undefined);
+    // 분할·봉인 접근·쌍 평가 실행기·원장 — 하나라도 빠지면 제안기가 자기 시험지를 고칠 수 있다
+    assert.equal(roleOf(`${E}/rsi/splits.json`), 'dataset');
+    for (const f of ['sealed-cases', 'pilot-cases', 'case-catalog', 'split-manifest', 'settings', 'paired-runner', 'staged-evaluation', 'real-executor', 'run-rsi-evaluation']) {
+        assert.equal(roleOf(`${E}/rsi/${f}.ts`), 'grader', f);
+    }
+    for (const f of ['rsi-holdout-ledger', 'rsi-evaluation']) assert.equal(roleOf(`apps/api/src/data/repositories/${f}-repository.ts`), 'grader', f);
+    for (const f of ['real-response-generator', 'real-tool-call-observer', 'redteam/real-redteam-runner']) assert.equal(roleOf(`${E}/${f}.ts`), 'grader', f);
+    assert.equal(roleOf('apps/api/src/data/repositories/rsi-evidence-repository.ts'), undefined);
 });
