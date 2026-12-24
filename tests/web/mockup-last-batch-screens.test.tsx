@@ -245,9 +245,9 @@ test('N1 좁은 화면 시트 — 생성 중이면 머리에 "중단"(입력창�
 
 test('N1 넓은 화면(입력창이 보인다)과 생성이 끝난 시트에는 중단이 없다', async (t) => {
   const wide = await openPanel(t, streaming, { wide: true, generating: true });
-  assert.equal(wide.window.document.querySelector('[data-testid="artifact-sheet-stop"]'), null, '넓은 화면');
+  assert.ok(wide.window.document.querySelector('[data-testid="artifact-sheet-stop"]') === null, '넓은 화면');
   const idle = await openPanel(t, page, { wide: false, generating: false });
-  assert.equal(idle.window.document.querySelector('[data-testid="artifact-sheet-stop"]'), null, '생성 끝');
+  assert.ok(idle.window.document.querySelector('[data-testid="artifact-sheet-stop"]') === null, '생성 끝');
 });
 
 test('N2 그릴 것이 없는 미리보기 — 코드 탭을 먼저 연다(본문이 있으면 미리보기 그대로)', async (t) => {

@@ -206,7 +206,7 @@ test('세대가 바뀌면 모아 두던 휠도 버리고, 새 세대의 화면�
     await advance(50);
     await advance(BROWSER_TAKEOVER_SCROLL_FLUSH_MS);
     assert.equal(s.inputs().length, 0, '세대 3 에 굴린 휠을 세대 4 로 보내지 않는다');
-    assert.equal(document.querySelector('[role="application"] img'), null, '이전 세대 화면을 지웠다');
+    assert.ok(document.querySelector('[role="application"] img') === null, '이전 세대 화면을 지웠다');
     await pressKey('x');
     await wheel(50);
     await settle();

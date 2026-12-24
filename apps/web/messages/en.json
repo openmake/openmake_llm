@@ -4564,6 +4564,8 @@
     "views": {
       "queue": "Candidates",
       "rubrics": "Rubrics",
+      "suggestions": "Cleanup suggestions",
+      "issues": "Issue drafts",
       "cycles": "Proposal cycles",
       "canary": "Canary",
       "metrics": "Metrics",
@@ -4606,6 +4608,7 @@
       "released": "The stop is released."
     },
     "queue": {
+      "outdated": "Outdated · measure again",
       "status": "Status",
       "allStatuses": "All statuses",
       "withCount": "{name} ({count})",
@@ -4750,6 +4753,11 @@
       "cancel": "Cancel",
       "failed": "Couldn't complete this."
     },
+    "refused": {
+      "rubric_has_candidate": "This rubric already became a candidate. Decide on the candidate instead.",
+      "cycle_running": "A cycle is already running. Start another when it finishes.",
+      "suggestion_decided": "This was already decided, or its guidance is no longer in use. The list has been reloaded."
+    },
     "blocked": {
       "unknown": "Not available right now.",
       "not_judged": "Run the gate first.",
@@ -4789,6 +4797,8 @@
       "avgTokens": "Average tokens",
       "safetyEvents": "Safety events",
       "notObserved": "Nothing observed yet.",
+      "feedback": "likes: {liked} · dislikes: {disliked}",
+      "noBaseline": "{surface}: request logging is off, so there is no baseline to compare with. A drop in success rate won't demote guidance automatically. Only calls blocked by safety rules are watched.",
       "demotions": "Demotions (last {days} days)",
       "noDemotions": "No guidance was demoted.",
       "candidate": "Candidate",
@@ -4832,6 +4842,8 @@
       "judged": "Candidates judged",
       "approved": "Approved",
       "waiting": "Waiting for approval now",
+      "openSuggestions": "Cleanup suggestions waiting",
+      "openIssues": "Issue drafts waiting",
       "finishedTasks": "Finished agent tasks",
       "evaluationRuns": "Evaluation runs",
       "evaluationTokens": "Evaluation tokens",
@@ -5009,6 +5021,12 @@
       "admin": "Started by an admin"
     },
     "reasons": {
+      "answer_schema": "Answer had the wrong format",
+      "merge_schema": "Merged text had the wrong format",
+      "review_schema": "Overlap check answer had the wrong format",
+      "not_code": "Not a code defect",
+      "code_location": "Contains a code location",
+      "protected": "Asks to change a safeguard",
       "not_evaluated": "Not evaluated",
       "evaluation_running": "Evaluation hasn't finished",
       "evaluation_budget_exceeded": "Evaluation stopped over budget",
@@ -5097,6 +5115,70 @@
       "accepted": "Accepted",
       "rejected": "Rejected",
       "retired": "Retired"
+    },
+    "suggestions": {
+      "help": "When guidance in use overlaps, conflicts or goes unused, a cycle suggests a cleanup. Nothing changes until you decide here.",
+      "empty": "No cleanup suggestions to decide.",
+      "emptyFiltered": "No cleanup suggestions with this status.",
+      "statuses": {
+        "open": "Waiting for a decision",
+        "accepted": "Accepted",
+        "dismissed": "Rejected"
+      },
+      "kinds": {
+        "merge": "Merge guidance",
+        "conflict": "Conflicting guidance",
+        "retire": "Demote guidance"
+      },
+      "reasons": {
+        "duplicate": "These say the same thing.",
+        "crowded": "Guidance in this scope often overflows and some is left out. Merging makes room.",
+        "conflict": "These can be applied together but contradict each other. One has to be demoted.",
+        "superseded": "Newer guidance merged from this one now covers the same scope.",
+        "paused": "Paused for more than {days} days.",
+        "unused": "Not applied once in {days} days."
+      },
+      "manyScopes": "Several scopes",
+      "originals": "Guidance in use now",
+      "draft": "Merged text",
+      "merge": "Create merged candidate",
+      "mergeConfirm": "This creates a draft candidate from the merged text. The original guidance stays in use. It is dropped only once the new candidate has been evaluated, approved and applied.",
+      "mergeDone": "New candidate created.",
+      "merged": "A new candidate was created from the merged text. It applies only after evaluation and approval.",
+      "demote": "Demote #{id}",
+      "demoteConfirm": "This guidance is no longer applied. This can't be undone. It isn't judged bad, so it isn't added to the rejection ledger.",
+      "demoteDone": "Guidance demoted.",
+      "dismiss": "Reject",
+      "dismissConfirm": "The guidance stays as it is. The same suggestion won't come back for a while.",
+      "dismissDone": "Suggestion rejected.",
+      "decidedAt": "Decided {time}"
+    },
+    "issues": {
+      "help": "A model wrote these up as issues because they look like code defects that guidance can't fix. The server doesn't send them anywhere. Read them and copy them to your issue tracker yourself.",
+      "empty": "No issue drafts to copy.",
+      "emptyFiltered": "No issue drafts with this status.",
+      "statuses": {
+        "open": "Waiting for a decision",
+        "accepted": "Filed",
+        "dismissed": "Rejected"
+      },
+      "reasons": {
+        "proposal_failed": "Several attempts to write guidance against this failure didn't work.",
+        "guidance_failed": "Guidance written against this failure was dropped in evaluation or canary.",
+        "widespread_error": "The same tool error occurred for several users and models."
+      },
+      "untitled": "Issue draft",
+      "readFirst": "A model wrote this and the cause isn't confirmed. Before posting it publicly, check that it contains no customer or internal names.",
+      "copyTitle": "Copy title",
+      "copyBody": "Copy body",
+      "copied": "Copied.",
+      "copyFailed": "Couldn't copy. Select the text and copy it yourself.",
+      "accept": "Filed as an issue",
+      "acceptConfirm": "This only records that you filed it. Nothing else changes. Put the issue number or link in the reason so it's easy to find later.",
+      "acceptDone": "Recorded as filed.",
+      "dismissConfirm": "The draft text is deleted. This can't be undone. A draft for the same failure won't come back for a while.",
+      "dismissDone": "Draft rejected.",
+      "erased": "This draft was rejected, so its text was deleted."
     },
     "cycles": {
       "run": "Run a cycle now",

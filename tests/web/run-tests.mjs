@@ -23,7 +23,10 @@ try {
     tsconfig: resolve(web, 'tsconfig.json'),
     logLevel: 'warning',
   }));
-  const result = spawnSync(process.execPath, ['--test', ...outputs], {
+  // 힙 상한은 새는 시험 하나가 장비를 다 쓰지 않게, dom-assert-guard 는 힙 밖에서 느는 요소 출력을 막으려고 건다.
+  // 덧붙인 인자는 node 에 그대로 넘긴다: npm run test:web -- --test-concurrency=2
+  const guard = new URL('./dom-assert-guard.mjs', import.meta.url).href;
+  const result = spawnSync(process.execPath, ['--max-old-space-size=1024', '--import', guard, '--test', ...process.argv.slice(2), ...outputs], {
     cwd: root,
     stdio: 'inherit',
     // 임시 디렉터리의 번들도 웹 워크스페이스와 같은 순서로 패키지를 찾는다.

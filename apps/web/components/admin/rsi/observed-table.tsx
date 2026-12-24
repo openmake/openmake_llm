@@ -60,7 +60,8 @@ export function ObservedTable({ rows, headLabel, tailLabel }: { rows: ObservedRo
                   {o.audience && <span className="block text-xs text-muted">{label("canary.audiences", o.audience)}</span>}
                   <ReasonList codes={o.violations} />
                 </Td>
-                <Td className="text-right font-mono text-xs">{int(o.samples)}{o.baseline && <span className="block whitespace-nowrap text-muted">{t("canary.baseline", { value: int(o.baseline.samples) })}</span>}</Td>
+                <Td className="text-right font-mono text-xs">{int(o.samples)}{o.baseline && <span className="block whitespace-nowrap text-muted">{t("canary.baseline", { value: int(o.baseline.samples) })}</span>}
+                  {Boolean(o.liked || o.disliked) && <span className="block whitespace-nowrap text-muted">{t("canary.feedback", { liked: int(o.liked), disliked: int(o.disliked) })}</span>}</Td>
                 <Td className="text-right font-mono text-xs">{versus(o.success_rate, o.baseline?.success_rate, pct, gap)}</Td>
                 <Td className="text-right font-mono text-xs">{versus(o.denial_rate, o.baseline?.denial_rate, pct, gap)}</Td>
                 <Td className="text-right font-mono text-xs">{versus(o[tokenKey] ?? null, o.baseline?.[tokenKey], tokens, (v, b) => (b > 0 ? change(v / b - 1) : "—"))}</Td>

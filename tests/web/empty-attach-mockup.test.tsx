@@ -114,7 +114,7 @@ test('첨부 줄 — 파일은 44 카드(파일 칸 · 이름 · 형식 · 크�
 test('첨부가 없으면 첨부 줄을 그리지 않는다', async () => {
   const view = await mount(<ComposerAttachments images={[]} files={[]} onRemoveImage={() => {}} onRemoveFile={() => {}} />);
   try {
-    assert.equal(view.window.document.querySelector('[data-composer-attachments]'), null);
+    assert.ok(view.window.document.querySelector('[data-composer-attachments]') === null);
   } finally {
     await view.cleanup();
   }

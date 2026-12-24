@@ -33,7 +33,7 @@ test('승인 화면: 증거·루브릭·더해지는 글·평가·게이트 여�
     assert.match(text, /2027/, '만료일');
     // 더해지는 글 — 줄마다 +, 프롬프트에 들어가는 글은 그대로
     assert.equal(doc.querySelectorAll('[data-diff="added"] > div').length, 2);
-    assert.equal(doc.querySelector('[data-diff="removed"]'), null);
+    assert.ok(doc.querySelector('[data-diff="removed"]') === null);
     assert.equal(testId(v, 'rsi-prompt-block')!.textContent, detail().diff.prompt_block);
     // 평가 — 95% 구간, 토큰·지연·안전 변화, 고친·깨진 케이스(깨진 것은 펼쳐 둔다)
     for (const part of ['+9%p', '+2%p ~ +16%p', '+4%', '-2%', '기준 1 → 후보 0 (안전 5건)', '43 / 44', '6 / 1 / 36']) assert.ok(text.includes(part), `평가: ${part}`);
@@ -51,7 +51,7 @@ test('승인: 사유가 없으면 막히고, 적으면 보내고 상세를 다�
   const v = await open(() => ok(approved ? promoted() : detail()), { [`POST ${PATH}/approve`]: () => { approved = true; return ok({ id: '12', status: 'approved', step: 'approved' }); } });
   try {
     assert.equal(action(v, 'approve')!.disabled, false);
-    assert.equal(action(v, 'judge'), null, '판정이 끝났으면 판정 단추를 두지 않는다');
+    assert.ok(action(v, 'judge') === null, '판정이 끝났으면 판정 단추를 두지 않는다');
     await v.click(action(v, 'approve')!);
     assert.ok(dialog(v)!.textContent!.includes(t.actions.approveConfirm), '아직 아무에게도 적용되지 않는다고 알린다');
     const submit = dialog(v)!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
@@ -63,7 +63,7 @@ test('승인: 사유가 없으면 막히고, 적으면 보내고 상세를 다�
     await v.until(() => action(v, 'advance') !== null, '승인 뒤 단추');
     assert.deepEqual(posts(v), [{ path: `${PATH}/approve`, body: { reason: '근거가 충분함', review_hash: detail().candidate.review_hash } }]);
     assert.ok(reads(v) > before, '상세를 다시 읽는다');
-    assert.equal(action(v, 'approve'), null);
+    assert.ok(action(v, 'approve') === null);
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });
@@ -77,7 +77,7 @@ test('게이트를 통과하지 못한 후보: 승인이 꺼져 있고 까닭과
     assert.equal(action(v, 'approve')!.disabled, true);
     assert.equal(v.window.document.getElementById(action(v, 'approve')!.getAttribute('aria-describedby')!)!.textContent, t.blocked.gate_not_passed);
     await v.click(action(v, 'approve')!);
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
     assert.equal(action(v, 'reject')!.disabled, false);
     const failed = v.window.document.querySelector('[data-condition="preregistration"]')!;
     assert.equal(failed.getAttribute('data-result'), 'fail');
@@ -93,13 +93,13 @@ test('누출 확인: 증거와 더해지는 글이 나란히 있고, 승인 확�
     const side = testId(v, 'rsi-side-by-side')!;
     assert.equal(side.children.length, 2);
     assert.ok(side.children[0].textContent!.includes('tool=edit_file') && side.children[1].querySelector('[data-diff="added"]'));
-    assert.equal(testId(v, 'rsi-narrow-evidence'), null, '여러 조직에서 나온 근거');
+    assert.ok(testId(v, 'rsi-narrow-evidence') === null, '여러 조직에서 나온 근거');
     await v.click(action(v, 'approve')!);
     const check = testId(v, 'rsi-leak-check')!;
     assert.ok(dialog(v)!.contains(check) && check.textContent!.includes(t.leak.check) && check.textContent!.includes(detail().diff.added));
     await v.click(v.button(t.dialog.cancel));
     await v.click(action(v, 'reject')!);
-    assert.equal(testId(v, 'rsi-leak-check'), null, '거부할 때는 묻지 않는다');
+    assert.ok(testId(v, 'rsi-leak-check') === null, '거부할 때는 묻지 않는다');
   } finally { await v.cleanup(); }
 });
 
@@ -119,7 +119,7 @@ test('승인은 본 내용에 묶인다 — 창을 연 뒤 상세가 바뀌어�
     await confirmWith(v, '근거가 충분함');
     await v.until(() => testId(v, 'rsi-actions')!.querySelector('[role="alert"]') !== null, '까닭');
     assert.deepEqual(posts(v), [{ path: `${PATH}/approve`, body: { reason: '근거가 충분함', review_hash: 'a'.repeat(64) } }]);
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
   } finally { await v.cleanup(); }
 });
 
@@ -232,7 +232,7 @@ test('그사이 상태가 바뀌었으면(409): 대화상자를 닫고 서버의
     await confirmWith(v, '넓힘');
     await v.until(() => testId(v, 'rsi-actions')!.querySelector('[role="alert"]') !== null, '까닭');
     assert.match(testId(v, 'rsi-actions')!.querySelector('[role="alert"]')!.textContent!, /이미 다른 단계로 바뀌었습니다/);
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
     assert.ok(reads(v) > before);
   } finally { await v.cleanup(); }
 });
@@ -247,11 +247,11 @@ test('창을 연 사이 다른 관리자가 승인했으면: 말없이 닫지 �
     shown = promoted();
     await act(async () => { await client.invalidateQueries(); });
     await v.until(() => action(v, 'advance') !== null, '승인된 상태');
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
     assert.equal(alert()?.textContent, t.actions.changed);
     assert.deepEqual(posts(v), []);
     await v.click(action(v, 'advance')!);
-    assert.equal(alert(), null);
+    assert.ok(alert() === null);
     assert.ok(dialog(v), '새 상태에서 연 창은 그대로 열린다');
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
@@ -270,7 +270,7 @@ test('내 승인의 답보다 새 상태가 먼저 읽혀도: 성공하면 상�
     await v.until(() => action(v, 'advance') !== null, '승인된 상태');
     await act(async () => { answer(ok({})); });
     await v.settle(20);
-    assert.equal(testId(v, 'rsi-actions')!.querySelector('[role="alert"]'), null);
+    assert.ok(testId(v, 'rsi-actions')!.querySelector('[role="alert"]') === null);
     assert.equal(posts(v).length, 1);
   } finally { await v.cleanup(); }
 });
@@ -377,7 +377,7 @@ test('신뢰할 수 없는 글: 지침·루브릭·증거의 HTML 과 주소를 
     assert.equal(doc.querySelectorAll('script, a[href*="evil"]').length, 0);
     assert.ok(doc.querySelectorAll('[data-hidden-char]').length >= 5, '태그 글자(U+E0041)를 드러낸다');
     assert.ok(doc.querySelector('[data-diff="removed"]') && v.text().includes(t.detail.diffReplace));
-    assert.equal(testId(v, 'rsi-prompt-block'), null);
+    assert.ok(testId(v, 'rsi-prompt-block') === null);
   } finally { await v.cleanup(); }
 });
 
@@ -385,13 +385,13 @@ test('없는 후보는 찾을 수 없다고, 읽지 못하면 오류로 보인�
   const v = await open(() => fail(404, 'NOT_FOUND', 'x'));
   try {
     await v.until(() => v.text().includes(t.detail.notFound), '없음');
-    assert.equal(v.window.document.querySelector('[role="alert"]'), null);
+    assert.ok(v.window.document.querySelector('[role="alert"]') === null);
     assert.equal(v.window.document.querySelector('a[href="/admin/rsi"]')!.textContent!.trim(), t.detail.back);
   } finally { await v.cleanup(); }
   const broken = await open(() => fail(500, 'INTERNAL', '읽지 못함'));
   try {
     await broken.until(() => broken.window.document.querySelector('[role="alert"]') !== null, '오류');
-    assert.equal(action(broken, 'approve'), null);
+    assert.ok(action(broken, 'approve') === null);
   } finally { await broken.cleanup(); }
 });
 

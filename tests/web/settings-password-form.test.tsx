@@ -71,7 +71,7 @@ async function mount(get: Reply, puts: Reply[] = []) {
 test('비밀번호가 있는 계정은 종전대로 현재 비밀번호를 묻는다', async () => {
   const h = await mount(options(true), [saved]);
   try {
-    assert.equal(h.link(t.verify), undefined);
+    assert.ok(h.link(t.verify) === undefined);
     await h.type(t.new, NEW);
     await h.type(t.confirm, NEW);
     assert.equal(h.button(CHANGE)!.disabled, true, '현재 비밀번호가 비면 보낼 수 없다');
@@ -107,7 +107,7 @@ test('확인되지 않을 뿐 비밀번호를 아는 사람은 현재 비밀번�
 test('방금 소셜 로그인했으면 새 비밀번호만 묻고, 정한 뒤에는 현재 비밀번호를 묻는 화면이 된다', async () => {
   const h = await mount(options(false, true), [saved]);
   try {
-    assert.equal(h.input(t.current), null);
+    assert.ok(h.input(t.current) === null);
     assert.ok(h.text().includes(t.verified));
     await h.type(t.new, NEW);
     await h.type(t.confirm, `${NEW}x`);

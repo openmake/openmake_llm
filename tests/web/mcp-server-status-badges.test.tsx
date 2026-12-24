@@ -85,8 +85,8 @@ test('구 API(노출 정보 없음)·단독 설치 서버에는 배지를 그리
   const v = await render();
   try {
     const row = v.rowOf('legacy-api');
-    assert.equal(row.querySelector('[data-testid="mcp-exposure-badge"]'), null);
-    assert.equal(row.querySelector('[data-testid="mcp-permission-badge"]'), null);
+    assert.ok(row.querySelector('[data-testid="mcp-exposure-badge"]') === null);
+    assert.ok(row.querySelector('[data-testid="mcp-permission-badge"]') === null);
   } finally { v.cleanup(); }
 });
 
@@ -95,6 +95,6 @@ test('확장 목록 조회가 실패해도 서버 목록·노출 배지는 그�
   try {
     const row = v.rowOf('ext-files');
     assert.ok(row.querySelector('[data-testid="mcp-exposure-badge"]'));
-    assert.equal(row.querySelector('[data-testid="mcp-permission-badge"]'), null);
+    assert.ok(row.querySelector('[data-testid="mcp-permission-badge"]') === null);
   } finally { v.cleanup(); }
 });

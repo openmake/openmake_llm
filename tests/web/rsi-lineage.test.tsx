@@ -42,7 +42,7 @@ test('후보 상세: 나온 곳 → 이 후보 → 거친 단계를 순서대로
 test('후보 상세: 간선을 주지 않는 서버면 그림만 뺀다', async () => {
   const v = await mount(frame(<CandidateDetail id="12" />), routes());
   try {
-    assert.equal(testId(v, 'rsi-lineage'), null);
+    assert.ok(testId(v, 'rsi-lineage') === null);
     assert.ok(v.text().includes(t.detail.budgetUsed), '나머지 출처는 그대로');
   } finally { await v.cleanup(); }
 });
@@ -82,7 +82,7 @@ test('계보의 이름은 글자로만 그리고, 모르는 종류도 코드 그
   const v = await mount(frame(<CandidateDetail id="12" />), routes({ [DETAIL]: () => ok(detail(withEdges(edges))) }));
   try {
     const graph = testId(v, 'rsi-lineage')!;
-    assert.equal(graph.querySelector('b'), null);
+    assert.ok(graph.querySelector('b') === null);
     assert.equal(graph.querySelector('[data-hidden-char]')!.textContent, 'U+202E');
     assert.ok(levels(v)[2].includes('new:step · brand_new'), levels(v)[2]);
     assert.deepEqual(v.intlErrors, []);
