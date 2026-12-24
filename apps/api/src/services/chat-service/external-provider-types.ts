@@ -44,7 +44,7 @@ export interface ExternalProviderDeps {
  * 호출부가 구간을 계산하도록 한다 — external-provider 는 상위 시작 시각을 모르므로.
  */
 export interface ChatTimings {
-    /** external-provider 진입 시각 */
+    /** external-provider 진입 시각 — 폴백 시도는 첫 시도의 시각을 이어받는다(사용자는 그때부터 기다렸다) */
     enteredAt: number;
     /** 첫 LLM 호출 직전 시각 (이 앞은 프롬프트 조립·도구 계획) */
     firstLlmCallAt: number;
@@ -91,6 +91,8 @@ export interface StreamFromExternalContext {
     sourceContextText?: string;
     /** 이번 턴에 delegate_agent_task 로 위임한 백그라운드 작업 — 도구 배치가 채워 되돌려준다(REST 응답 agent_tasks). */
     delegatedTasks?: import('./delegated-task-record').DelegatedTaskRecord[];
+    /** 실패한 시도의 요청 기록 — 폴백이 답하면 버리고, 요청이 실패로 끝날 때 external-fallback 이 부른다(요청당 1행) */
+    recordFailure?: () => void;
     /** 모델 폴백의 도구 실행 기록(하네스 C2) — 폴백 시도가 앞 시도에서 실행한 부작용 호출을 다시 실행하지 않는다(fallback-tool-ledger). */
     toolLedger?: import('./fallback-tool-ledger').FallbackToolLedger;
     /** 외부 도구 판정 요약(하네스 P1) — 마지막 외부 시도의 필수 여부·판정·경로. 관측 기록이 읽는다(본문·인자·비밀 없음) */

@@ -56,8 +56,12 @@ export function buildChatProvenance(p: {
 /** 모델이 재요청까지 본문 없이 끝나 안내문으로 답한 요청의 오류 코드(하네스 C3) — 사용자는 답을 받지 못했으니 status 는 error. */
 export const CHAT_EMPTY_ANSWER_CODE = 'EMPTY_ANSWER';
 
-/** 중단(사용자 취소·연결 종료)을 오류와 구분 — SLI 가용성 분모에서 빼기 위해. */
-export function classifyChatOutcome(err: unknown): 'error' | 'aborted' {
+/**
+ * 중단(사용자 취소·연결 종료)을 오류와 구분 — SLI 가용성 분모에서 빼기 위해.
+ * provider 가 중단을 UPSTREAM_ERROR 로 던지기도 하므로 신호를 먼저 본다(errorCode 의 CLIENT_ABORTED 와 같은 기준).
+ */
+export function classifyChatOutcome(err: unknown, signal?: AbortSignal): 'error' | 'aborted' {
+    if (signal?.aborted) return 'aborted';
     const name = err && typeof err === 'object' && 'name' in err ? String((err as { name: unknown }).name) : '';
     const msg = err instanceof Error ? err.message : String(err ?? '');
     return name === 'AbortError' || /\baborted\b/i.test(msg) ? 'aborted' : 'error';
