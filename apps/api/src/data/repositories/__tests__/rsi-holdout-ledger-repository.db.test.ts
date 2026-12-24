@@ -80,9 +80,9 @@ describeWithDb('rsi_holdout_ledger (실제 Postgres)', () => {
         await evaluations.finish(id('same-content'), 'sealed', { status: 'invalid', statusReason: '끊김', plannedCases: 1, comparedCases: 0, excludedPairs: 1, spentTokens: 0, metrics: null, caseResults: [] });
 
         expect(await repo.listOpenings({ contentKey: id('k'), rubricId: id('r'), parentVersion: id('v') })).toEqual([
-            { runId: id('same-content'), split: 'sealed', status: 'invalid', sameContent: true },
-            { runId: id('same-rubric'), split: 'anchor', status: 'running', sameContent: false },
-            { runId: id('same-parent'), split: 'sealed', status: 'running', sameContent: false },
+            { runId: id('same-content'), split: 'sealed', status: 'invalid', sameContent: true, protocolHash: 'p', modelId: 'm' },
+            { runId: id('same-rubric'), split: 'anchor', status: 'running', sameContent: false, protocolHash: 'p', modelId: 'm' },
+            { runId: id('same-parent'), split: 'sealed', status: 'running', sameContent: false, protocolHash: 'p', modelId: 'm' },
         ]);
         // 부모가 없는 후보끼리는 부모가 같은 것이 아니다
         expect(await repo.listOpenings({ contentKey: id('none'), rubricId: id('none'), parentVersion: null })).toEqual([]);

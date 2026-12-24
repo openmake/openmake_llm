@@ -10,6 +10,7 @@
  * @see config/model-slots.ts
  */
 import { BaseRepository } from './base-repository';
+import { GLOBAL_CAPABILITY_SCOPE } from '../../config/capabilities';
 
 export interface ModelAssignmentRow {
     scope: string;
@@ -18,6 +19,9 @@ export interface ModelAssignmentRow {
     params: Record<string, string>;
     updatedAt: Date;
 }
+
+/** 슬롯에 배정된 모델 하나 — systemWide 는 서버 전체 배정이 있으면 참 */
+export interface AssignedModelRow { slot: string; fullId: string; systemWide: boolean }
 
 interface DbRow {
     scope: string;
@@ -45,6 +49,16 @@ export class ModelAssignmentsRepository extends BaseRepository {
             [scope],
         );
         return result.rows.map(toRow);
+    }
+
+    /** 슬롯마다 배정된 모델의 목록 — 누가 배정했는지는 돌려주지 않는다 */
+    async listAssignedModels(slots: readonly string[]): Promise<AssignedModelRow[]> {
+        const result = await this.query<{ slot: string; full_id: string; system_wide: boolean }>(
+            `SELECT slot, full_id, bool_or(scope = $2) AS system_wide FROM model_assignments
+             WHERE slot = ANY($1) GROUP BY slot, full_id ORDER BY slot, full_id`,
+            [[...slots], GLOBAL_CAPABILITY_SCOPE],
+        );
+        return result.rows.map((r) => ({ slot: r.slot, fullId: r.full_id, systemWide: r.system_wide }));
     }
 
     async get(scope: string, slot: string): Promise<ModelAssignmentRow | null> {

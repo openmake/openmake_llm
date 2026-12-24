@@ -22,7 +22,7 @@ export interface PairedComparison {
     cases: number;
     /** 케이스별 (후보 − 기준) 통과 비율 차이의 평균 (−1~1) */
     meanDiff: number;
-    /** 평균 차의 부트스트랩 95% 구간 [하한, 상한] */
+    /** 평균 차의 부트스트랩 구간 [하한, 상한] — tail 을 주지 않으면 95% */
     ci: [number, number];
     verdict: PairedVerdict;
     /** 한쪽에만 있어 비교에서 뺀 케이스 id (정렬) */
@@ -53,9 +53,12 @@ const mean = (xs: readonly number[]): number => xs.reduce((s, x) => s + x, 0) / 
 export function comparePaired(
     baseline: Readonly<Record<string, number>>,
     candidate: Readonly<Record<string, number>>,
-    opts: { iterations?: number; seed?: number } = {},
+    /** tail 은 한쪽 꼬리 확률 — 여러 비교를 한꺼번에 할 때 좁혀 쓴다. 생략하면 95% 구간이다 */
+    opts: { iterations?: number; seed?: number; tail?: number } = {},
 ): PairedComparison {
     if (opts.iterations !== undefined && opts.iterations < 1) throw new Error(`iterations 는 1 이상이어야 합니다: ${opts.iterations}`);
+    const tail = opts.tail ?? CI_TAIL;
+    if (!(tail > 0 && tail < 0.5)) throw new Error(`tail 은 0 과 0.5 사이여야 합니다: ${tail}`);
     const shared = Object.keys(baseline).filter((id) => id in candidate).sort();
     const excluded = [...Object.keys(baseline).filter((id) => !(id in candidate)), ...Object.keys(candidate).filter((id) => !(id in baseline))].sort();
     if (shared.length === 0) return { cases: 0, meanDiff: 0, ci: [0, 0], verdict: 'no-change', excluded, note: '공통 케이스가 없어 비교할 수 없습니다' };
@@ -71,8 +74,8 @@ export function comparePaired(
         means.push(sum / diffs.length);
     }
     means.sort((a, b) => a - b);
-    const lo = means[Math.floor(CI_TAIL * iterations)];
-    const hi = means[Math.max(0, Math.ceil((1 - CI_TAIL) * iterations) - 1)];
+    const lo = means[Math.floor(tail * iterations)];
+    const hi = means[Math.max(0, Math.ceil((1 - tail) * iterations) - 1)];
     const verdict: PairedVerdict = lo > 0 ? 'improved' : hi < 0 ? 'regressed' : 'no-change';
     return { cases: shared.length, meanDiff: mean(diffs), ci: [lo, hi], verdict, excluded, ...(note ? { note } : {}) };
 }
