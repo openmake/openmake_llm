@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.206.0](https://github.com/openmake/openmake_llm/compare/v1.205.2...v1.206.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **auth:** 비밀번호가 폐기된 사용자가 소셜 로그인으로 확인하고 새 비밀번호를 정할 수 있게 한다 ([bcd106d](https://github.com/openmake/openmake_llm/commit/bcd106d93daba86695cba6f61c9b1b05eafc14d0))
+* **auth:** 비밀번호가 폐기된 사용자가 소셜 로그인으로 확인하고 새 비밀번호를 정할 수 있게 한다 ([aae74c4](https://github.com/openmake/openmake_llm/commit/aae74c45fe2bd13922178f5bbe4e0038b0c484b4))
+* **ios:** 확인하지 않은 계정 보호 알림을 닫을 때까지 보인다 ([c6186ab](https://github.com/openmake/openmake_llm/commit/c6186ab9dc85b98e8a818fde725494c6885ff51b))
+* **ios:** 확인하지 않은 계정 보호 알림을 닫을 때까지 보인다 ([a8ad447](https://github.com/openmake/openmake_llm/commit/a8ad447fdf1375275d3c81f13730049377dd3e34))
+
 ## [1.205.2](https://github.com/openmake/openmake_llm/compare/v1.205.1...v1.205.2) (2026-12-24)
 
 
