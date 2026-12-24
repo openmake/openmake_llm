@@ -58,6 +58,8 @@ export interface EvaluationPlan {
     budgetTokens: number;
     bootstrapIterations: number;
     maxExcludedRatio: number;
+    /** 같은 케이스를 함께 잴 모델군 — 봉인을 열기 전에 등록한 것만 잴 수 있다. 한 모델만 재면 없다 */
+    group?: PlannedModel[];
 }
 
 export interface PlanInput {
@@ -71,6 +73,7 @@ export interface PlanInput {
     pilotCasesPerTaskType?: number;
     holdoutRepeats?: number;
     budgetTokens?: number;
+    group?: readonly PlannedModel[];
 }
 
 /** 후보가 바꾸는 표면의 상한을 더한다 — 표면마다 케이스를 따로 돌린다 */
@@ -79,7 +82,18 @@ function defaultBudgetTokens(candidate: RsiCandidate): number {
     return candidate.surfaces.reduce((n, s) => n + evalBudgetTokens[s], 0);
 }
 
+/** 모델군은 봉인 모델을 포함하고 id 가 겹치지 않아야 한다. 한 모델뿐이면 모델군이 아니다 */
+function plannedGroup(input: PlanInput): PlannedModel[] | null {
+    const group = [...(input.group ?? [])].sort((a, b) => (a.id < b.id ? -1 : 1));
+    if (group.length < 2) return null;
+    if (new Set(group.map((m) => m.id)).size !== group.length) throw new Error('모델군에 같은 모델이 두 번 있다');
+    const { id, version } = input.models.holdout;
+    if (!group.some((m) => m.id === id && m.version === version)) throw new Error(`모델군에 봉인 모델 ${id}(${version})이 없다`);
+    return group.map((m) => ({ id: m.id, version: m.version }));
+}
+
 export function createPlan(candidate: RsiCandidate, input: PlanInput): EvaluationPlan {
+    const group = plannedGroup(input);
     const plan: EvaluationPlan = {
         version: PLAN_VERSION,
         candidateHash: candidateHash(candidate),
@@ -106,6 +120,7 @@ export function createPlan(candidate: RsiCandidate, input: PlanInput): Evaluatio
         budgetTokens: input.budgetTokens ?? defaultBudgetTokens(candidate),
         bootstrapIterations: RSI_EVAL_DEFAULTS.bootstrapIterations,
         maxExcludedRatio: RSI_EVAL_DEFAULTS.maxExcludedRatio,
+        ...(group ? { group } : {}),
     };
     for (const [name, value, min] of [
         ['탐색 반복', plan.pilot.repeats, 1], ['탐색 케이스 수', plan.pilot.casesPerTaskType, 1], ['봉인 반복', plan.holdout.repeats, RSI_MIN_HOLDOUT_REPEATS],
@@ -145,6 +160,8 @@ export interface EvaluationDeps {
     gitHash: string | null;
     /** 대조 시험의 가상 케이스 — 주면 평가셋의 본문을 읽지 않고 이것으로 돈다. 실제 모델 평가에는 주지 않는다 */
     virtualCases?: (split: RsiSplit, filter: RsiCaseFilter) => RsiEvalCase[];
+    /** 이번에 돌릴 모델 — 생략하면 계획의 탐색·봉인 모델. 계획에 등록한 모델군 안에서만 고를 수 있다 */
+    runModelId?: string;
 }
 
 export interface StageResult extends PairedRunResult { split: RsiSplit }
@@ -205,15 +222,25 @@ function toMetrics(r: PairedRunResult): RsiEvaluationMetrics | null {
     };
 }
 
+/** 이 분할을 돌릴 모델 */
+function runningModel(split: RsiSplit, plan: EvaluationPlan, deps: Pick<EvaluationDeps, 'runModelId'>): PlannedModel {
+    const registered = split === 'pilot' ? plan.pilot.model : plan.holdout.model;
+    if (deps.runModelId === undefined || deps.runModelId === registered.id) return registered;
+    const model = plan.group?.find((m) => m.id === deps.runModelId);
+    if (!model) throw new Error(`계획에 등록하지 않은 모델이다: ${deps.runModelId} — 모델군을 넣어 계획을 다시 등록해야 한다`);
+    return model;
+}
+
 const toCaseResults = (r: PairedRunResult): RsiEvaluationFinish['caseResults'] => r.outcomes.map((o) => ({ ...o }));
 
 /** 한 분할을 돌리고 기록한다. 케이스는 기록을 만든 뒤에 연다 — 연 뒤에 죽어도 흔적이 남는다 */
 async function runStage(split: RsiSplit, candidate: RsiCandidate, plan: EvaluationPlan, budget: TokenBudget, deps: EvaluationDeps, open: () => Promise<RsiEvalCase[]>): Promise<StageResult> {
-    const stage = split === 'pilot' ? plan.pilot : plan.holdout;
+    const { repeats } = split === 'pilot' ? plan.pilot : plan.holdout;
+    const model = runningModel(split, plan, deps);
     await deps.store.begin({
         runId: deps.runId, split, candidateId: candidate.id, candidateHash: plan.candidateHash, protocolHash: planHash(plan), protocol: { ...plan },
         splitManifestHash: plan.splitManifestHash, baselinePromptHash: plan.baselinePromptHash, candidatePromptHash: plan.candidatePromptHash,
-        modelId: stage.model.id, modelVersion: stage.model.version, seed: plan.seed, repeats: stage.repeats, budgetTokens: plan.budgetTokens, gitHash: deps.gitHash,
+        modelId: model.id, modelVersion: model.version, seed: plan.seed, repeats, budgetTokens: plan.budgetTokens, gitHash: deps.gitHash,
     });
     let cases: RsiEvalCase[];
     try {
@@ -227,7 +254,7 @@ async function runStage(split: RsiSplit, candidate: RsiCandidate, plan: Evaluati
         throw e;
     }
     const result = await runPairedEvaluation({
-        cases, split, instruction: candidate.instruction, execute: deps.execute, model: stage.model.id, repeats: stage.repeats, seed: plan.seed, budget,
+        cases, split, instruction: candidate.instruction, execute: deps.execute, model: model.id, repeats, seed: plan.seed, budget,
         bootstrapIterations: plan.bootstrapIterations, maxExcludedRatio: plan.maxExcludedRatio, retestFlakyDrops: split === 'anchor' && plan.holdout.retestAnchorDrops,
     });
     await deps.store.finish(deps.runId, split, {
@@ -259,13 +286,35 @@ function assertPlan(candidate: RsiCandidate, plan: EvaluationPlan): void {
     if (plan.splitManifestHash !== splitManifestHash(loadSplitManifest())) throw new Error('평가 계획을 만든 뒤 분할 매니페스트가 바뀌었다 — 계획을 다시 등록해야 한다');
 }
 
-/** 후보 하나에 쓴 토큰은 실행을 나눠 돌려도 이어서 센다 */
-const budgetFor = (plan: EvaluationPlan, rows: readonly RsiEvaluationRow[]): TokenBudget => new TokenBudget(plan.budgetTokens, rows.reduce((n, r) => n + r.spentTokens, 0));
+/** 예산만 올려 다시 등록한 계획은 같은 계획으로 본다 */
+const isSamePlan = (row: RsiEvaluationRow, plan: EvaluationPlan): boolean => row.protocolHash === planHash({ ...plan, budgetTokens: row.budgetTokens });
+
+/** 같은 계획에 등록한 모델군의 다른 모델이 남긴 기록인가. 계획의 탐색 모델이 남긴 탐색 기록은 모두가 함께 쓴다 */
+function isSiblingRow(row: RsiEvaluationRow, plan: EvaluationPlan, running: PlannedModel): boolean {
+    return row.modelId !== running.id && isSamePlan(row, plan) && !(row.split === 'pilot' && row.modelId === plan.pilot.model.id);
+}
+
+/** 후보 하나에 쓴 토큰은 실행을 나눠 돌려도 이어서 센다. 모델군의 다른 모델이 쓴 것은 그 모델의 예산이다 */
+const budgetFor = (plan: EvaluationPlan, rows: readonly RsiEvaluationRow[], running: PlannedModel): TokenBudget =>
+    new TokenBudget(plan.budgetTokens, rows.filter((r) => !isSiblingRow(r, plan, running)).reduce((n, r) => n + r.spentTokens, 0));
+
+/**
+ * PURE: 봉인을 연 횟수. 한 계획에 등록한 모델군이 모델마다 한 번씩 연 것은 한 번이다 — 게이트는 그중 등록한 봉인 모델의 결과만 본다.
+ * 같은 모델로 다시 연 것(재실행)은 따로 센다.
+ */
+export function countSealedOpenings(openings: readonly HoldoutOpening[]): number {
+    const byPlan = new Map<string, Map<string, number>>();
+    for (const o of openings.filter((x) => x.split === 'sealed')) {
+        const models = byPlan.get(o.protocolHash) ?? new Map<string, number>();
+        byPlan.set(o.protocolHash, models.set(o.modelId, (models.get(o.modelId) ?? 0) + 1));
+    }
+    return [...byPlan.values()].reduce((n, models) => n + Math.max(...models.values()), 0);
+}
 
 /** 탐색 소표본 평가 */
 export async function runPilot(candidate: RsiCandidate, plan: EvaluationPlan, deps: EvaluationDeps): Promise<EvaluationReport> {
     assertPlan(candidate, plan);
-    const budget = budgetFor(plan, await deps.store.listByCandidate(plan.candidateHash));
+    const budget = budgetFor(plan, await deps.store.listByCandidate(plan.candidateHash), runningModel('pilot', plan, deps));
     const filter = candidateFilter(candidate, plan.excludeStrata);
     const pilot = await runStage('pilot', candidate, plan, budget, deps, async () => samplePilotCases(
         deps.virtualCases?.('pilot', filter) ?? loadPilotCases(filter), plan.pilot.casesPerTaskType, plan.seed));
@@ -277,7 +326,7 @@ export async function runPilot(candidate: RsiCandidate, plan: EvaluationPlan, de
 
 /**
  * 봉인 → 앵커 평가. 같은 계획으로 탐색을 통과한 기록이 있어야 하고(예산만 올려 다시 등록한 계획은 같은 계획으로 본다), 봉인을 이미 거친 후보는
- * 받지 않는다. 남은 예산으로 끝내지 못할 것 같으면 열지 않는다 — 도중에 멈추면 판정 없이 봉인만 본 셈이 된다.
+ * 받지 않는다. 모델군을 등록한 계획은 모델마다 한 번씩 연다. 남은 예산으로 끝내지 못할 것 같으면 열지 않는다 — 도중에 멈추면 판정 없이 봉인만 본 셈이 된다.
  * 봉인을 마친 뒤 앵커만 못 쟀으면 앵커부터 잇는다.
  *
  * invalid(재지 못함)로 끝난 평가는 판정을 내지 않았지만 케이스는 봤고 케이스별 수도 남았다. 다시 돌리려면 사람이 사유(rerunReason)를 적어야 하고,
@@ -286,20 +335,23 @@ export async function runPilot(candidate: RsiCandidate, plan: EvaluationPlan, de
 export async function runHoldout(candidate: RsiCandidate, plan: EvaluationPlan, deps: EvaluationDeps, opts: { rerunReason?: string } = {}): Promise<EvaluationReport> {
     assertPlan(candidate, plan);
     const protocolHash = planHash(plan);
+    const running = runningModel('sealed', plan, deps);
     const rows = await deps.store.listByCandidate(plan.candidateHash);
-    const pilot = rows.filter((r) => r.split === 'pilot' && r.protocolHash === planHash({ ...plan, budgetTokens: r.budgetTokens }) && r.status === 'completed').at(-1);
+    const pilot = rows.filter((r) => r.split === 'pilot' && r.modelId === plan.pilot.model.id && isSamePlan(r, plan) && r.status === 'completed').at(-1);
     if (!pilot) throw new Error('같은 계획으로 끝낸 탐색 평가가 없다 — 봉인을 열지 않는다');
     const pilotStop = pilotStopReason(pilot.metrics, plan.pilot);
     if (pilotStop) throw new Error(`탐색을 통과하지 못한 후보다(${pilotStop}) — 봉인을 열지 않는다`);
-    const used = (split: HoldoutSplit): RsiEvaluationRow | undefined => rows.find((r) => r.split === split && r.status !== 'invalid');
+    const used = (split: HoldoutSplit): RsiEvaluationRow | undefined => rows.find((r) => r.split === split && r.status !== 'invalid' && !isSiblingRow(r, plan, running));
     const sealedBefore = used('sealed');
-    const openings = await deps.ledger.listOpenings({ contentKey: plan.contentKey, rubricId: plan.rubricId, parentVersion: plan.parentVersion });
+    // 모델군의 다른 모델이 연 것은 이 모델의 열람이 아니다
+    const siblings = new Set(rows.filter((r) => isSiblingRow(r, plan, running)).map((r) => r.runId));
+    const openings = (await deps.ledger.listOpenings({ contentKey: plan.contentKey, rubricId: plan.rubricId, parentVersion: plan.parentVersion })).filter((o) => !siblings.has(o.runId));
     const sameContent = openings.filter((o) => o.sameContent);
     if (used('anchor') || (sealedBefore && (sealedBefore.status !== 'completed' || sealedBefore.protocolHash !== protocolHash))
         || sameContent.some((o) => o.status !== 'invalid' && o.runId !== sealedBefore?.runId)) {
         throw new Error('이 후보(또는 띄어쓰기·문장부호·범위만 다른 같은 글)는 봉인 평가를 이미 거쳤다 — 고친 후보는 새 후보로 탐색부터 다시 한다');
     }
-    const sealedOpenings = openings.filter((o) => o.split === 'sealed').length;
+    const sealedOpenings = countSealedOpenings(openings);
     if (!sealedBefore && sealedOpenings >= RSI_MAX_SEALED_OPENINGS) {
         throw new Error(`같은 루브릭이나 같은 부모에서 나온 후보들이 봉인을 이미 ${sealedOpenings}번 열었다(상한 ${RSI_MAX_SEALED_OPENINGS}번) — 더 열면 효과가 없어도 통과하는 후보가 나온다`);
     }
@@ -309,7 +361,7 @@ export async function runHoldout(candidate: RsiCandidate, plan: EvaluationPlan, 
         throw new Error(`재지 못하고 끝난 봉인·앵커 평가가 있다 — 다시 열려면 사람이 사유를 ${RSI_RERUN_REASON_MIN_CHARS}자 이상 적어야 한다(원장에 남는다)`);
     }
 
-    const budget = budgetFor(plan, rows);
+    const budget = budgetFor(plan, rows, running);
     const needed = estimateHoldoutTokens(pilot.caseResults, plan, candidate, sealedBefore ? ['anchor'] : HOLDOUT_SPLITS);
     if (needed > budget.remaining) {
         throw new Error(`남은 예산 ${budget.remaining} 토큰으로는 봉인·앵커(약 ${needed})를 끝낼 수 없다 — 봉인을 열지 않는다. 예산을 올린 계획을 다시 등록해야 한다`);

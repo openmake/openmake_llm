@@ -97,6 +97,15 @@ function toRow(r: DbRow): RsiEvaluationRow {
     };
 }
 
+/**
+ * PURE: 계획에 등록한 탐색·봉인 모델로 잰 기록인가. 모델군의 다른 모델이 남긴 기록은 모델 정렬(evaluation/rsi/model-alignment)만 읽고 승격 판정에는
+ * 쓰지 않는다. 모델군이 없는 기록은 모두 참이다.
+ */
+export function isRegisteredModelRow(r: Pick<RsiEvaluationRow, 'protocol' | 'split' | 'modelId'>): boolean {
+    const plan = r.protocol as { group?: unknown } & Partial<Record<'pilot' | 'holdout', { model?: { id?: string } }>>;
+    return !plan.group || r.modelId === (r.split === 'pilot' ? plan.pilot : plan.holdout)?.model?.id;
+}
+
 export class RsiEvaluationRepository extends BaseRepository {
     async begin(s: RsiEvaluationStart): Promise<void> {
         await this.query(

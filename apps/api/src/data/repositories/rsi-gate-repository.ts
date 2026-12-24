@@ -5,7 +5,7 @@
 import { JUDGEABLE_STATUSES } from '../../rsi/candidate-types';
 import type { GateInput, GateReport, Preregistration } from '../../rsi/gate';
 import { BaseRepository } from './base-repository';
-import { RsiEvaluationRepository } from './rsi-evaluation-repository';
+import { isRegisteredModelRow, RsiEvaluationRepository } from './rsi-evaluation-repository';
 import { RsiHoldoutLedgerRepository } from './rsi-holdout-ledger-repository';
 
 /** 판정이 후보를 옮기는 상태 — 보류는 그대로 둔다. 승인된 상태로 옮기는 값은 없다 */
@@ -35,7 +35,10 @@ export class RsiGateRepository extends BaseRepository {
         return row ? { ...row.registration, candidateHash: row.candidate_hash, registeredAt: row.registered_at.toISOString() } : null;
     }
 
-    /** 이 후보의 평가 기록(오래된 것부터)과 노출 기록. 다른 후보로 적힌 평가는 같은 글을 쟀어도 넣지 않는다. */
+    /**
+     * 이 후보의 평가 기록(오래된 것부터)과 노출 기록. 다른 후보로 적힌 평가는 같은 글을 쟀어도 넣지 않는다.
+     * 모델군으로 잰 후보는 등록한 모델의 기록과 실행만 넣는다 — 다른 모델이 한 번씩 연 것을 봉인을 되풀이해 연 것으로 세지 않는다.
+     */
     async getEvidence(candidateId: string): Promise<Pick<GateInput, 'evaluations' | 'ledger'>> {
         const evaluations = new RsiEvaluationRepository(this.pool);
         const [hashes, runs, disclosedCases] = await Promise.all([
@@ -43,10 +46,11 @@ export class RsiGateRepository extends BaseRepository {
             this.query<{ run_id: string }>(`SELECT DISTINCT run_id FROM rsi_holdout_ledger WHERE candidate_id = $1 AND split = 'sealed' AND run_id IS NOT NULL`, [candidateId]),
             new RsiHoldoutLedgerRepository(this.pool).listDisclosed(),
         ]);
-        const rows = (await Promise.all(hashes.rows.map((h) => evaluations.listByCandidate(h.candidate_hash)))).flat();
+        const own = (await Promise.all(hashes.rows.map((h) => evaluations.listByCandidate(h.candidate_hash)))).flat().filter((r) => r.candidateId === candidateId);
+        const otherModelRuns = new Set(own.filter((r) => !isRegisteredModelRow(r)).map((r) => r.runId));
         return {
-            evaluations: rows.filter((r) => r.candidateId === candidateId).sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt)),
-            ledger: { disclosedCases, sealedRunIds: runs.rows.map((r) => r.run_id) },
+            evaluations: own.filter(isRegisteredModelRow).sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt)),
+            ledger: { disclosedCases, sealedRunIds: runs.rows.map((r) => r.run_id).filter((id) => !otherModelRuns.has(id)) },
         };
     }
 

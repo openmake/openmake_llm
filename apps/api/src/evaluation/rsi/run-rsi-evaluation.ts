@@ -8,6 +8,11 @@
  *   npm run eval:rsi -- --real --candidate 후보.json --model <id> --model-version <판> --stage holdout --expect-protocol <해시>
  *                                          # 봉인 → 앵커. 탐색을 통과한 기록과 위에서 찍은 해시가 있어야 하고, 열기 직전에 후보 표에 사전 등록한다
  *
+ *   npm run eval:rsi -- --real --assigned-models   # 지금 작업 역할에 배정된 모델
+ *   … --group "<id>=<판>,<id>=<판>" [--run-model <id>]   # 모델군을 계획에 등록하고, 그 가운데 이번에 돌릴 모델을 고른다(생략하면 --model)
+ *   npm run eval:rsi -- --real --candidate 후보.json --align pilot|sealed|anchor
+ *                                          # 모델마다 잰 기록을 맞춰 coverage·joint 와 범위 권고를 찍는다(모델을 부르지 않는다)
+ *
  * 후보 파일: { "id": "…", "rubricId": "근거 루브릭", "parentVersion": "고쳐 쓴 원본의 판(없으면 생략)", "surfaces": ["agent_task" | "chat"],
  *             "taskTypes": [생략 가능], "instruction": "시스템 프롬프트에 더할 지침" }
  * 봉인을 열 후보는 후보 표(rsi_candidates)에 있어야 한다 — id·rubricId 는 그 표의 값, instruction 은 그 표의 글 그대로다.
@@ -18,6 +23,7 @@
  *
  * 모델: --model 은 봉인에 쓸 배정 모델, --pilot-model·--pilot-model-version 은 탐색에 쓸 모델(생략하면 같은 모델). 실제로 답한 모델이 등록한 모델과
  *       다르면 그 짝을 빼고, 많으면 결과 전체를 쓰지 않는다. 채팅은 이 값으로 모델을 고르고, 에이전트 작업은 실행 계정에 배정된 모델을 쓴다.
+ *       --run-model 을 주면 에이전트 작업도 이 프로세스 안에서만 그 모델로 돌린다(배정 표는 고치지 않는다).
  * 조건: --seed · --pilot-repeats · --pilot-cases · --repeats(봉인, 3 이상) · --budget(토큰) · --timeout-ms · --max-tokens-per-case.
  * 브라우저 과제는 외부 사이트가 필요해 --browser 를 줄 때만 넣는다. 실행 계정은 OMK_EVAL_ABLATION_USER_ID(기본 관리자 시드 계정)다.
  *
@@ -31,6 +37,7 @@ import * as path from 'path';
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const isMain = require.main === module;
 const useReal = process.argv.includes('--real');
+const readsAssignments = process.argv.includes('--align') || process.argv.includes('--assigned-models');
 
 function argValue(flag: string): string | undefined {
     const i = process.argv.indexOf(flag);
@@ -44,8 +51,9 @@ function argValue(flag: string): string | undefined {
 if (isMain) {
     if (useReal) {
         require('dotenv').config({ path: path.join(REPO_ROOT, '.env'), quiet: true });
-        const model = argValue('--stage') === 'pilot' ? argValue('--pilot-model') ?? argValue('--model') : argValue('--model');
-        if (model) process.env.LLM_DEFAULT_MODEL = model;
+        const model = argValue('--run-model') ?? (argValue('--stage') === 'pilot' ? argValue('--pilot-model') ?? argValue('--model') : argValue('--model'));
+        // 배정을 읽기만 하는 명령에서는 환경변수의 모델도 배정이다 — 덮어쓰지 않는다
+        if (model && !readsAssignments) process.env.LLM_DEFAULT_MODEL = model;
         // 평가 과제가 증거로 쌓이거나 승격된 지침이 기준에 섞이지 않게 이 프로세스에서는 끈다
         process.env.RSI_ENABLED = 'false';
         process.env.RSI_INJECTION_ENABLED = 'false';
@@ -59,11 +67,15 @@ if (isMain) {
 }
 
 import { createHash, randomUUID } from 'crypto';
+import type { Pool } from 'pg';
 import { currentGitHash } from '../eval-run-recorder';
 import { formatPaired } from '../paired-comparison';
-import { parseCandidate, type RsiCandidate } from './candidate';
+import { candidateHash, parseCandidate, type RsiCandidate } from './candidate';
 import { CONTROL_NAMES, runControl, runControlChecks, type ControlName } from './controls';
+import { alignModels, renderAlignment } from './model-alignment';
 import { RSI_MIN_SEALED_CASES } from './settings';
+import { loadSplitManifest, splitManifestHash } from './split-manifest';
+import { RSI_SPLITS, type RsiSplit } from './split-types';
 import { createPlan, planHash, runHoldout, runPilot, type EvaluationPlan, type EvaluationReport, type PlannedModel, type StageResult } from './staged-evaluation';
 
 const LOGS_DIR = path.resolve(__dirname, '../../../logs');
@@ -155,7 +167,52 @@ function readCandidate(control: string | undefined): RsiCandidate {
     return parseCandidate({ id: `control-${control}`, rubricId: `control-${control}`, surfaces, instruction });
 }
 
+/** PURE: `<id>=<판>,<id>=<판>` → 모델군. 이름에 `=` 이 들어가지 않는다고 본다 */
+export function parseGroup(raw: string | undefined): PlannedModel[] {
+    return (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean).map((item) => {
+        const [id, version, ...rest] = item.split('=').map((s) => s.trim());
+        if (!id || !version || rest.length) throw new Error(`--group 은 "<모델 id>=<판>" 을 쉼표로 이은 것이어야 합니다: ${item}`);
+        return { id, version };
+    });
+}
+
+/** 배정된 모델을 읽는다. --align 이면 이 후보의 기록을 모델끼리 맞춰 보인다 */
+async function runModelReport(): Promise<boolean> {
+    const split = argValue('--align');
+    if (split !== undefined && !(RSI_SPLITS as readonly string[]).includes(split)) throw new Error(`--align 은 ${RSI_SPLITS.join('|')} 중 하나입니다: ${split}`);
+    const candidate = split === undefined ? null : readCandidate(argValue('--control'));
+    if (!process.env.DATABASE_URL) throw new Error('배정과 평가 기록을 읽으려면 DATABASE_URL 이 필요합니다');
+    const { Pool } = await import('pg');
+    const { ModelAssignmentsRepository } = await import('../../data/repositories/model-assignments-repo');
+    const { RsiEvaluationRepository } = await import('../../data/repositories/rsi-evaluation-repository');
+    const { readAssignedModels } = await import('./model-group');
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+    try {
+        const assigned = await readAssignedModels(new ModelAssignmentsRepository(pool));
+        if (!candidate) {
+            for (const m of assigned) console.log(`${m.modelId} — ${m.roles.join('·')}${m.systemWide ? '' : ' (일부 사용자의 배정)'}`);
+            return true;
+        }
+        const rows = await new RsiEvaluationRepository(pool).listByCandidate(candidateHash(candidate));
+        const report = alignModels(rows, assigned, { split: split as RsiSplit, splitManifestHash: splitManifestHash(loadSplitManifest()) });
+        for (const line of renderAlignment(report)) console.log(line);
+        return true;
+    } finally {
+        await pool.end();
+    }
+}
+
+/** 이번에 돌릴 모델을 에이전트 작업에 건다 — 배정에 적힌 이름(provider 앞머리)을 찾아 쓴다 */
+async function pinRunModel(pool: Pool, modelId: string, candidate: RsiCandidate): Promise<() => void> {
+    const { ModelAssignmentsRepository } = await import('../../data/repositories/model-assignments-repo');
+    const { canRunChat, pinAgentModel, readAssignedModels } = await import('./model-group');
+    const fullId = (await readAssignedModels(new ModelAssignmentsRepository(pool))).find((m) => m.modelId === modelId)?.fullId ?? modelId;
+    if (candidate.surfaces.includes('chat') && !canRunChat({ fullId })) throw new Error(`${fullId} 은 외부 모델이라 채팅 케이스를 돌릴 수 없습니다 — 에이전트 작업만 바꾸는 후보로 재야 합니다`);
+    return pinAgentModel(fullId);
+}
+
 async function runReal(): Promise<boolean> {
+    if (readsAssignments) return runModelReport();
     const control = argValue('--control');
     const candidate = readCandidate(control);
     const { basePromptTexts, createCaseRunner, createRealExecutor, promptHashes } = await import('./real-executor');
@@ -167,7 +224,7 @@ async function runReal(): Promise<boolean> {
         protocolDocHash: fileHash(PROTOCOL_DOC), ring0Hash: readRing0Hash(),
         excludeStrata: process.argv.includes('--browser') ? [] : [BROWSER_STRATUM],
         seed: intArg('--seed'), pilotRepeats: intArg('--pilot-repeats'), pilotCasesPerTaskType: intArg('--pilot-cases'),
-        holdoutRepeats: intArg('--repeats'), budgetTokens: intArg('--budget'),
+        holdoutRepeats: intArg('--repeats'), budgetTokens: intArg('--budget'), group: parseGroup(argValue('--group')),
     });
     const hash = planHash(plan);
     if (process.argv.includes('--plan')) {
@@ -190,9 +247,12 @@ async function runReal(): Promise<boolean> {
     const { RsiGateRepository } = await import('../../data/repositories/rsi-gate-repository');
     const { createPreregistration } = await import('./preregistration');
     const { installArmProbe } = await import('./arm-probe');
+    const runModelId = argValue('--run-model');
     const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
     const probe = installArmProbe();
+    let unpin: (() => void) | undefined;
     try {
+        if (runModelId) unpin = await pinRunModel(pool, runModelId, candidate);
         const runCase = await createCaseRunner({
             timeoutMs: intArg('--timeout-ms') ?? TIMEOUT_MS_DEFAULT,
             maxTokensPerCase: intArg('--max-tokens-per-case') ?? MAX_TOKENS_PER_CASE_DEFAULT,
@@ -202,9 +262,9 @@ async function runReal(): Promise<boolean> {
         const deps = {
             execute: createRealExecutor(probe, runCase), store: new RsiEvaluationRepository(pool), ledger: new RsiHoldoutLedgerRepository(pool),
             preregister: createPreregistration({ candidates: new RsiCandidateRepository(pool), gate: new RsiGateRepository(pool) }, 'admin'),
-            runId, gitHash: currentGitHash(),
+            runId, gitHash: currentGitHash(), ...(runModelId ? { runModelId } : {}),
         };
-        console.log(`RSI 쌍 평가 — 후보 ${candidate.id}, ${stage}, 실행 ${runId}\n프로토콜 해시: ${hash}`);
+        console.log(`RSI 쌍 평가 — 후보 ${candidate.id}, ${stage}${runModelId ? `, 모델 ${runModelId}` : ''}, 실행 ${runId}\n프로토콜 해시: ${hash}`);
         const report = stage === 'pilot' ? await runPilot(candidate, plan, deps) : await runHoldout(candidate, plan, deps, { rerunReason: argValue('--rerun-reason') });
         printReport(report);
         fs.mkdirSync(LOGS_DIR, { recursive: true });
@@ -213,6 +273,7 @@ async function runReal(): Promise<boolean> {
         console.log(`→ ${path.relative(process.cwd(), out)}`);
         return report.stages.every((s) => s.status === 'completed');
     } finally {
+        unpin?.();
         probe.uninstall();
         await pool.end();
     }
