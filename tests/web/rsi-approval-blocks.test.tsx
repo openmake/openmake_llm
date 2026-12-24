@@ -16,6 +16,7 @@ const PATH = `${BASE}/candidates/12`;
 const open = (data: RsiCandidateDetail | (() => Response)) =>
   mount(frame(<CandidateDetail id="12" />), routes({ [`GET ${PATH}`]: typeof data === 'function' ? data : () => ok(data) }));
 const action = (v: View, name: string) => v.window.document.querySelector<HTMLButtonElement>(`button[data-action="${name}"]`);
+const needsStep = (v: View) => v.window.document.getElementById('rsi-blocked-approve')!.classList.contains('text-warn');
 const posts = (v: View) => v.calls.filter((c) => c.method === 'POST').map((c) => ({ path: c.path, body: c.body }));
 
 test('앵커가 되풀이해 깨진 후보: 게이트 맨 위에서 승인할 수 없다고 알리고 깨진 케이스를 적는다. 한 번 깨진 것만으로는 알리지 않는다', async () => {
@@ -32,10 +33,17 @@ test('앵커가 되풀이해 깨진 후보: 게이트 맨 위에서 승인할 �
     assert.ok(notice.compareDocumentPosition(first) & v.window.Node.DOCUMENT_POSITION_FOLLOWING, '여섯 조건보다 위');
     assert.match(v.window.document.querySelector('[data-condition="anchor"]')!.textContent!, new RegExp(`${t.results.hold}.*${t.reasons.anchor_repeated_break}`));
     assert.equal(action(v, 'approve')!.disabled, true);
+    assert.equal(needsStep(v), false, '관리자가 풀 수 있는 까닭이 아니다');
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
   const once = await open(detail({ gate: gate({ breaks: { sealed: [], anchor: ['agent-task/case-c'], anchor_repeated: [] } }) }));
   try { assert.equal(testId(once, 'rsi-anchor-repeated'), null); } finally { await once.cleanup(); }
+  // 규칙이 바뀌기 전에 난 판정에는 되풀이해 깨진 케이스가 있어도 보류가 아니다
+  const older = await open(detail({ gate: gate({ breaks: { sealed: [], anchor: ['agent-task/case-c'], anchor_repeated: ['agent-task/case-c'] } }) }));
+  try {
+    const notice = testId(older, 'rsi-anchor-repeated')!.textContent!;
+    assert.ok(notice.includes('agent-task/case-c') && !notice.includes(t.detail.anchorBlocked), notice);
+  } finally { await older.cleanup(); }
 });
 
 test('판정한 뒤에 규칙이 바뀐 후보: 통과라고 적혀 있어도 낡은 판정이라고 알리고, 승인을 막고 다음에 할 일을 적는다', async () => {
@@ -44,6 +52,7 @@ test('판정한 뒤에 규칙이 바뀐 후보: 통과라고 적혀 있어도 �
     assert.equal(testId(v, 'rsi-outdated')!.textContent, t.detail.judgmentOutdated);
     assert.equal(action(v, 'approve')!.disabled, true);
     assert.equal(v.window.document.getElementById('rsi-blocked-approve')!.textContent, t.blocked.judgment_outdated);
+    assert.equal(needsStep(v), true, '다음에 할 일이 있는 까닭은 눈에 띄게');
     assert.equal(action(v, 'reject')!.disabled, false, '물릴 수는 있다');
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
