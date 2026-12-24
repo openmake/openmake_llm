@@ -21,7 +21,7 @@ import { loadOwnedTask } from './agent-task.helpers';
 
 export const agentTaskAuditRouter = Router();
 
-agentTaskAuditRouter.get('/:taskId/audit', requireAuthOrApiKeyScope(API_KEY_ACCESS.agentTasks), asyncHandler(async (req: Request, res: Response) => {
+agentTaskAuditRouter.get('/:taskId/audit', requireAuthOrApiKeyScope(API_KEY_ACCESS.agentTasksOther), asyncHandler(async (req: Request, res: Response) => {
     const task = await loadOwnedTask(req, res, req.params.taskId);
     if (!task) return;
     const sources = await new AgentTaskAuditRepository(getUnifiedDatabase().getPool()).loadSources(req.params.taskId);

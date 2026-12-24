@@ -40,6 +40,11 @@ describe('authenticateWebSocket — API key 재연결', () => {
         expect(r.tokenExpiresAtMs).toBe(new Date(at).getTime());
     });
 
+    it.each([['빈 목록', []], ['없음', undefined], ['NULL', null]])('스코프가 %s 인 키는 권한 없음([])을 싣는다 — 전체 권한도, 스코프를 묻지 않는 쿠키 로그인(undefined)도 아니다', async (_name, scopes) => {
+        mockGetApiKeyByHash.mockResolvedValue({ ...KEY, scopes });
+        expect((await authenticateWebSocket(req, logger)).apiKeyScopes).toEqual([]);
+    });
+
     it('비활성화된 계정의 키는 게스트로 떨어진다', async () => {
         mockGetUserById.mockResolvedValue({ id: 'u-1', role: 'user', is_active: false });
         const r = await authenticateWebSocket(req, logger);

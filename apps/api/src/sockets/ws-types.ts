@@ -122,8 +122,8 @@ export interface ExtendedWebSocket extends WebSocket {
     _authTokenJti?: string | null;
     _authTokenFingerprint?: string | null;
     _authMethod?: 'cookie' | 'bearer' | 'none';
-    /** API key 인증 시 그 키의 스코프(브리지 등록 게이트). JWT/쿠키 인증은 undefined. */
-    _apiKeyScopes?: string[] | null;
+    /** API key 인증 시 그 키의 스코프(브리지 등록 게이트) — 빈 키는 []. JWT/쿠키 인증은 undefined. */
+    _apiKeyScopes?: string[];
     /** API key 인증 시 그 키의 id — 키를 폐기하면 이 키로 등록한 브리지 연결을 닫는다. */
     _apiKeyId?: string;
     /** API key 인증 실패 사유(ws-auth) — 게스트로 떨어진 브리지 연결을 닫을 때 쓴다. */

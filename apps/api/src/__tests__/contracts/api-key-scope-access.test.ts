@@ -7,7 +7,7 @@
 import express from 'express';
 import request from 'supertest';
 
-const mockKeys: Record<string, string[]> = { bridge: ['bridge'], chat: ['chat'], full: ['*'], both: ['chat', 'bridge'] };
+const mockKeys: Record<string, string[]> = { bridge: ['bridge'], chat: ['chat'], full: ['*'], both: ['chat', 'bridge'], empty: [] };
 const mockDb = {
     getApiKeyByHash: async (hash: string) => (mockKeys[hash] ? { id: `key-${hash}`, user_id: 'u1', is_active: true, scopes: mockKeys[hash] } : undefined),
     getUserById: async () => ({ id: 'u1', username: 'u', email: 'u@example.com', role: 'user', is_active: true }),
@@ -108,6 +108,14 @@ describe('chat 키', () => {
         expect((await create('chat')).status).toBe(403);
         expect((await create('both')).status).toBe(403);
         expect((await create('full')).status).not.toBe(403);
+    });
+});
+
+describe('스코프가 빈 키 — 전체 권한이 아니라 권한 없음이다', () => {
+    const OTHER_CALLS: readonly Call[] = [['get', '/api/v1/models'], ['get', '/api/v1/usage'], ['post', '/api/v1/chat/completions'], ['post', '/api/v1/api-keys']];
+    test.each(label([...CHAT_CALLS, ...BRIDGE_CLIENT_CALLS, ...SCREEN_CALLS, ...OTHER_CALLS]))('%s — 403 이고 감사에 남는다', async (_name, c) => {
+        expect((await call(c, 'empty')).status).toBe(403);
+        expect(mockAudit).toHaveBeenCalledWith(expect.anything(), 'api_key_scope', { details: expect.objectContaining({ apiKeyId: 'key-empty' }) });
     });
 });
 

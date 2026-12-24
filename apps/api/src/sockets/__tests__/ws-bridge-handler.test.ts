@@ -83,8 +83,8 @@ describe('handleBridgeMessage — 연결 방식 게이트', () => {
         expect(mockRegister).toHaveBeenCalledTimes(1);
     });
 
-    it('bridge 스코프가 없는 API key 는 bridge_scope_required 로 닫는다', async () => {
-        const { ws, raw } = fakeWs(['chat']);
+    it.each([['chat 스코프뿐인', ['chat']], ['스코프가 빈', []]])('%s API key 는 bridge_scope_required 로 닫는다', async (_name, scopes) => {
+        const { ws, raw } = fakeWs(scopes);
         await handleBridgeMessage(ws, hello);
         expect(mockRegister).not.toHaveBeenCalled();
         expect(raw.close).toHaveBeenCalledWith(1008, 'bridge_scope_required');

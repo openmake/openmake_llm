@@ -27,8 +27,8 @@ import { Router, Request, Response } from 'express';
 import { createLogger } from '../utils/logger';
 import { success, badRequest, conflict } from '../utils/api-response';
 import { asyncHandler } from '../utils/error-handler';
-import { requireAuthOrApiKeyScope, requireScope } from '../middlewares/api-key-auth';
-import { API_KEY_ACCESS } from '../config/api-key-scopes';
+import { requireAuthOrApiKeyScope } from '../middlewares/api-key-auth';
+import { agentTaskRouteScope } from '../config/api-key-scopes';
 import { validate } from '../middlewares/validation';
 import { getUnifiedDatabase } from '../data/models/unified-database';
 import { AgentTaskRepository } from '../data/repositories/agent-task-repository';
@@ -78,10 +78,8 @@ import { notifyApprovalChange } from '../services/agent-task/approval-change-not
 const logger = createLogger('AgentTaskRoutes');
 const router = Router();
 
-// 모든 엔드포인트 인증 필요
-router.use(requireAuthOrApiKeyScope(API_KEY_ACCESS.agentTasks));
-// 브라우저 넘겨받기·화면 보기는 bridge 키로 열지 않는다 — 사용자가 로그인해 둔 화면이다(CLI·데스크톱 앱은 부르지 않는다)
-router.use(['/:taskId/browser-session', '/:taskId/live'], requireScope(API_KEY_ACCESS.browserSession));
+// 모든 엔드포인트 인증 필요. API 키는 경로마다 스코프가 다르다 — 앱이 부르는 경로만 bridge 키로 열리고 나머지는 전체 권한 키가 필요하다
+router.use(requireAuthOrApiKeyScope((req) => agentTaskRouteScope(req.method, req.path)));
 
 type UserRole = 'admin' | 'user' | 'guest';
 
