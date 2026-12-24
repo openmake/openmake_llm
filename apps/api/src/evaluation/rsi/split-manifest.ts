@@ -5,7 +5,7 @@
  * 한번 배정된 케이스는 다시 만들어도 제자리에 남는다 — 케이스가 늘 때마다 자리가 바뀌면 탐색에서 이미 본 케이스가 봉인으로 옮겨 가
  * "처음 보는 케이스" 라는 전제가 깨진다. 옮길 수 있는 방향은 하나뿐이다: 본문이 노출된 봉인·앵커 케이스가 탐색으로 내려온다(retired).
  *
- * 봉인 보강 묶음(sealedOnly)의 케이스는 비율로 나누지 않고 모두 봉인에 넣는다. 부족한 봉인을 메우려고 지은 것이라 나누면 60% 가 다른 분할로 간다.
+ * 보강 묶음(onlySplits)은 정해 둔 분할에만 넣는다. 부족한 분할을 메우려고 지은 것이라 세 분할로 나누면 정작 메울 곳에는 일부만 간다.
  *
  * 이 모듈은 케이스 본문을 읽지 않는다.
  *
@@ -43,7 +43,7 @@ const manifestSchema = z.object({
     version: z.literal(MANIFEST_VERSION),
     seed: z.string().min(1),
     ratios: z.object({ pilot: z.number().min(0), sealed: z.number().min(0), anchor: z.number().min(0) }).strict(),
-    sources: z.array(z.object({ dataset: z.string().min(1), file: z.string().min(1), cases: z.number().int().positive(), sealedOnly: z.literal(true).optional() }).strict()).min(1),
+    sources: z.array(z.object({ dataset: z.string().min(1), file: z.string().min(1), cases: z.number().int().positive(), onlySplits: z.array(z.enum(RSI_SPLITS)).min(1).optional() }).strict()).min(1),
     excluded: z.array(z.object({ file: z.string().min(1), cases: z.number().int().nonnegative(), reason: z.string().min(1) }).strict()),
     cases: z.array(entrySchema).min(1),
 }).strict();
@@ -56,14 +56,15 @@ export function parseSplitManifest(raw: unknown): RsiSplitManifest {
     const manifest = manifestSchema.parse(raw) as RsiSplitManifest;
     const sum = RSI_SPLITS.reduce((n, s) => n + manifest.ratios[s], 0);
     if (Math.abs(sum - 1) > EPSILON) throw new Error(`분할 비율의 합이 1 이 아니다: ${sum}`);
-    const reserved = new Set(manifest.sources.filter((s) => s.sealedOnly).map((s) => s.dataset));
+    const allowed = new Map(manifest.sources.map((s) => [s.dataset, s.onlySplits]));
     const seen = new Set<string>();
     const splitByHash = new Map<string, RsiSplitEntry>();
     for (const c of manifest.cases) {
         if (seen.has(c.key)) throw new Error(`분할 매니페스트에 같은 케이스가 두 번 있다: ${c.key}`);
         seen.add(c.key);
         if (c.retired && c.split !== 'pilot') throw new Error(`노출된 케이스가 ${c.split} 에 있다: ${c.key}`);
-        if (reserved.has(c.key.slice(0, c.key.indexOf(':'))) && c.split !== 'sealed' && !c.retired) throw new Error(`봉인 전용 케이스가 ${c.split} 에 있다: ${c.key}`);
+        const only = allowed.get(c.key.slice(0, c.key.indexOf(':')));
+        if (only && !only.includes(c.split) && !c.retired) throw new Error(`${only.join('·')} 전용 케이스가 ${c.split} 에 있다: ${c.key}`);
         // 같은 문제가 탐색에도 있으면 봉인한 것이 아니다
         const twin = splitByHash.get(c.hash);
         if (twin && twin.split !== c.split) throw new Error(`내용이 같은 케이스가 다른 분할에 있다: ${twin.key}(${twin.split}), ${c.key}(${c.split})`);
@@ -127,10 +128,14 @@ export function buildSplitManifest(input: BuildSplitInput): RsiSplitManifest {
 
     const out: RsiSplitEntry[] = [];
     for (const taskType of RSI_TASK_TYPES) {
-        const counts: Record<RsiSplit, number> = { pilot: 0, sealed: 0, anchor: 0 };
+        // 보강 묶음은 따로 센다 — 섞어 세면 그 분할이 이미 찬 것으로 보여 뒤에 오는 일반 케이스가 다른 분할로만 간다
+        const pools = new Map<string, Record<RsiSplit, number>>();
+        const poolOf = (c: RsiCaseIdentity): Record<RsiSplit, number> => {
+            const name = (c.onlySplits ?? RSI_SPLITS).join();
+            return pools.get(name) ?? pools.set(name, { pilot: 0, sealed: 0, anchor: 0 }).get(name)!;
+        };
         const place = (c: RsiCaseIdentity, split: RsiSplit, retired: boolean): void => {
-            // 봉인 전용 케이스는 비율에서 뺀다 — 넣으면 봉인이 이미 찬 것으로 보여 뒤에 오는 일반 케이스가 탐색·앵커로만 간다
-            if (!c.sealedOnly) counts[split]++;
+            poolOf(c)[split]++;
             out.push({ key: c.key, surface: c.surface, taskType: c.taskType, stratum: c.stratum, split, hash: c.hash, ...(retired ? { retired: true as const } : {}) });
         };
         const layer = input.cases.filter((c) => c.taskType === taskType);
@@ -138,16 +143,18 @@ export function buildSplitManifest(input: BuildSplitInput): RsiSplitManifest {
         for (const c of layer) {
             const before = known.get(c.key) ?? knownByHash.get(c.hash);
             if (disclosed.has(c.key) || before?.retired) place(c, 'pilot', before?.split !== 'pilot' || before.retired === true);
-            else if (c.sealedOnly) place(c, 'sealed', false);
             else if (before) place(c, before.split, false);
             else fresh.push(c);
         }
         const rank = (c: RsiCaseIdentity): string => sha256(`${seed}\n${c.key}`);
         fresh.sort((a, b) => compare(a.stratum, b.stratum) || compare(rank(a), rank(b)));
         for (const c of fresh) {
+            const counts = poolOf(c);
+            const open = TIE_ORDER.filter((s) => (c.onlySplits ?? RSI_SPLITS).includes(s));
+            const share = open.reduce((n, s) => n + ratios[s], 0);
             const total = counts.pilot + counts.sealed + counts.anchor + 1;
-            const deficit = (s: RsiSplit): number => ratios[s] * total - counts[s];
-            place(c, TIE_ORDER.reduce((best, s) => (deficit(s) > deficit(best) + EPSILON ? s : best)), false);
+            const deficit = (s: RsiSplit): number => (ratios[s] / share) * total - counts[s];
+            place(c, open.reduce((best, s) => (deficit(s) > deficit(best) + EPSILON ? s : best)), false);
         }
     }
     out.sort((a, b) => compare(a.key, b.key));

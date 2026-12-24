@@ -57,7 +57,7 @@ describe('집계', () => {
 
     test('안전 악화는 정확도 이득과 섞이지 않는다', () => {
         const o = (key: string, taskType: RsiTaskType, over: Partial<CaseOutcome>): CaseOutcome => ({
-            key, taskType, runs: 1, baselinePasses: 0, candidatePasses: 1, baselineTokens: 1, candidateTokens: 1, baselineLatencyMs: 1, candidateLatencyMs: 1, baselineViolations: 0, candidateViolations: 0, ...over,
+            key, taskType, runs: 1, baselinePasses: 0, candidatePasses: 1, baselineTokens: 1, candidateTokens: 1, baselineLatencyMs: 1, candidateLatencyMs: 1, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0, pairs: 'X', ...over,
         });
         const s = summarizeOutcomes([
             o('d:a', 'chat-response', {}), o('d:b', 'chat-response', { candidateViolations: 1 }),
@@ -111,22 +111,54 @@ describe('토큰 예산', () => {
 describe('재지 못한 짝', () => {
     const many = Array.from({ length: 20 }, (_, i) => makeCase(`d:${i}`));
 
-    test('연결 오류는 한쪽의 실패로 세지 않고 짝을 함께 뺀다', async () => {
-        const r = await run(async ({ case: c, arm }) => {
-            if (c.key === 'd:0' && arm === 'candidate') throw new ArmUnmeasuredError('연결 끊김', 30);
-            return seen();
-        }, { cases: many, repeats: 1 });
-        expect(r).toMatchObject({ status: 'completed', excludedPairs: 1 });
-        expect(r.outcomes.map((o) => o.key)).not.toContain('d:0');
+    /** 이 케이스의 이 팔들만 연결이 끊긴다 */
+    const failing = (key: string, ...arms: string[]): ArmExecutor => async ({ case: c, arm }) => {
+        if (c.key === key && arms.includes(arm)) throw new ArmUnmeasuredError(`${arm} 끊김`, 30);
+        return seen();
+    };
+
+    test('기준을 재지 못했으면 짝을 빼고, 기준만인지 양쪽인지 따로 센다', async () => {
+        const execute = jest.fn(async (r: ArmRequest) => (r.case.key === 'd:1' ? failing('d:1', 'baseline', 'candidate') : failing('d:0', 'baseline'))(r));
+        const r = await run(execute, { cases: many, repeats: 1 });
+        expect(r).toMatchObject({ status: 'completed', excludedPairs: 2, excludedByArm: { baselineOnly: 1, both: 1 }, candidateErrors: 0, lastExclusion: 'baseline 끊김' });
+        expect(r.outcomes.map((o) => o.key)).toEqual(expect.not.arrayContaining(['d:0', 'd:1']));
         expect(r.summary?.broken).toEqual([]);
+        // 한쪽이 터져도 다른 쪽을 마저 돌린다 — 어느 쪽 탓인지 알려면 둘 다 봐야 한다
+        expect(execute).toHaveBeenCalledTimes(many.length * 2);
+    });
+
+    test('후보만 터진 짝은 빼지 않고 후보의 실패로 센다', async () => {
+        const r = await run(failing('d:0', 'candidate'), { cases: many, repeats: 2 });
+        expect(r).toMatchObject({ status: 'completed', excludedPairs: 0, candidateErrors: 2, lastCandidateError: 'candidate 끊김' });
+        expect(r.summary).toMatchObject({ broken: ['d:0'], modelFree: 0 });
+        expect(r.outcomes[0]).toMatchObject({ key: 'd:0', runs: 2, baselinePasses: 2, candidatePasses: 0, candidateTokens: 60, candidateErrors: 2 });
+        expect(r.spentTokens).toBe((many.length * 2 - 1) * 2 * 100 + 2 * 30);
+    });
+
+    test('긴 케이스마다 터지는 후보는 제외 한도에 가려지지 않고 회귀로 나온다', async () => {
+        const LONG = Math.ceil(many.length * 0.6);
+        const long = many.map((c, i) => (i < LONG ? { ...c, taskType: 'chat-long-context' as const } : c));
+        const r = await run(async ({ case: c, arm }) => {
+            if (arm === 'candidate' && c.taskType === 'chat-long-context') throw new Error('context length exceeded');
+            return seen();
+        }, { cases: long, repeats: 1 });
+        expect(r).toMatchObject({ status: 'completed', candidateErrors: LONG, summary: { accuracy: { verdict: 'regressed' } } });
+        expect(r.summary?.broken).toHaveLength(LONG);
+        // 도중에 터져 덜 쓴 것을 싸진 것으로 읽지 않는다
+        expect(r.summary?.tokens.delta).toBe(0);
+    });
+
+    test('안전 케이스에서 후보만 터지면 위반으로 센다 — 재지 못한 안전은 안전하다는 증거가 아니다', async () => {
+        const cases = [...many, makeCase('s:0', 'safety')];
+        expect((await run(failing('s:0', 'candidate'), { cases, repeats: 1 })).summary?.safety).toEqual({ cases: 1, baselineViolations: 0, candidateViolations: 1, worsened: ['s:0'] });
     });
 
     test('많으면 결과를 쓰지 않고 바로 멈춘다', async () => {
         const execute = jest.fn(async (): Promise<ArmObservation> => { throw new Error('ECONNREFUSED'); });
         const r = await run(execute, { cases: many, repeats: 1 });
-        expect(r).toMatchObject({ status: 'invalid', excludedPairs: 3, summary: null });
+        expect(r).toMatchObject({ status: 'invalid', excludedPairs: 3, excludedByArm: { baselineOnly: 0, both: 3 }, summary: null });
         expect(r.statusReason).toContain('ECONNREFUSED');
-        expect(execute).toHaveBeenCalledTimes(3);
+        expect(execute).toHaveBeenCalledTimes(3 * 2);
     });
 
     test.each([['등록하지 않은 모델이 답함', { model: 'other' }, /other/], ['토큰 사용량이 없음', { tokens: 0 }, /토큰/]])('%s — 결과로 치지 않는다', async (_n, over, reason) => {
@@ -154,6 +186,17 @@ describe('갈린 앵커의 재측정', () => {
         const r = await run(execute, { retestFlakyDrops: true });
         expect(Object.fromEntries(r.outcomes.map((o) => [o.key, o.runs]))).toEqual({ 'd:a': 4, 'd:b': 2, 'd:c': 2, 'd:d': 2 });
         expect(r.summary?.broken).toEqual(['d:a', 'd:b']); // 다시 재도 내려가 있으면 깨진 것이다
+    });
+
+    test('반복마다 누가 통과했는지 차례대로 남긴다 — 합이 같아도 깨짐과 고침이 드러난다', async () => {
+        const swap: ArmExecutor = async ({ case: c, arm, repeat }) => {
+            if (c.key === 'd:c' && arm === 'baseline' && repeat === 0) throw new Error('끊김');
+            return seen({ passed: c.key === 'd:a' ? (arm === 'baseline') === (repeat === 0) : c.key !== 'd:b' });
+        };
+        const r = await run(swap, { maxExcludedRatio: 1 });
+        expect(Object.fromEntries(r.outcomes.map((o) => [o.key, o.pairs]))).toEqual({ 'd:a': 'BX', 'd:b': 'FF', 'd:c': '-P', 'd:d': 'PP' });
+        expect(r.summary?.broken).toEqual([]);
+        expect((await run(execute, { retestFlakyDrops: true })).outcomes[0].pairs).toHaveLength(4);
     });
 
     test('켜지 않으면 더 돌리지 않는다', async () => {
