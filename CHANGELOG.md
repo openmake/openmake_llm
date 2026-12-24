@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.210.0](https://github.com/openmake/openmake_llm/compare/v1.209.2...v1.210.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **rsi:** RSI 플래그와 전체 주입을 멈추는 kill-switch 를 넣는다 ([157e73f](https://github.com/openmake/openmake_llm/commit/157e73fe73ad51192d8ac9a1c331645e72418bf3))
+* **rsi:** 데스크톱 앱과 CLI 가 증거를 올리고 승격된 지침을 받는 경로를 연다 ([abce607](https://github.com/openmake/openmake_llm/commit/abce607e3250dd271670d7356616aab567292aa2))
+* **rsi:** 되풀이된 실패에서 근거 있는 행동 규칙 초안을 만드는 루브릭 생성기를 넣는다 ([52617ab](https://github.com/openmake/openmake_llm/commit/52617abe6f54a980ea26d5838b5f61808c32dae6))
+* **rsi:** 작업과 채팅의 실패 신호를 본문 없이 모으는 증거 원장을 넣는다 ([dd295ef](https://github.com/openmake/openmake_llm/commit/dd295ef65a16a865e59c1da69c815e4cfd55108e))
+
+
+### 🐛 버그 수정
+
+* **rsi:** 검토 지적과 클라이언트 계약 v0.1 을 반영한다 ([bc72fe7](https://github.com/openmake/openmake_llm/commit/bc72fe7cfb2a549146349f2f3e1e69f5427bb33d))
+
 ## [1.209.2](https://github.com/openmake/openmake_llm/compare/v1.209.1...v1.209.2) (2026-12-24)
 
 
