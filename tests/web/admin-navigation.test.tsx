@@ -13,7 +13,7 @@ const groups = {
   overview: ['/admin'],
   usage: ['/admin/analytics', '/admin/conversations'],
   health: ['/admin/metrics', '/admin/slo', '/admin/alerts', '/admin/mcp-monitoring'],
-  ai: ['/admin/model-roles', '/admin/evaluations', '/admin/mcp-catalog', '/admin/mcp-registry', '/admin/extensions'],
+  ai: ['/admin/model-roles', '/admin/evaluations', '/admin/mcp-catalog', '/admin/mcp-registry', '/admin/extensions', '/admin/rsi'],
   tasks: ['/admin/agent-task-metrics', '/admin/schedules'],
   accounts: ['/admin/organizations', '/admin/users', '/admin/quota-requests', '/admin/cost-rates'],
   system: ['/admin/system-settings', '/admin/addons', '/admin/audit', '/admin/bridge-devices'],
@@ -44,7 +44,7 @@ function groupNav(view: View, group: keyof typeof groups) {
   return view.window.document.querySelector('nav[aria-label="' + ko.adminNavigation.groups[group] + '"]');
 }
 
-test('관리자 22개 경로에서 일곱 그룹을 표시하고 현재 그룹의 페이지만 보여 준다', async () => {
+test('관리자 23개 경로에서 일곱 그룹을 표시하고 현재 그룹의 페이지만 보여 준다', async () => {
   identity('admin');
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
   const v = await mount(screen('/admin', client), {
@@ -80,7 +80,7 @@ test('꺼진 add-on은 관리자 링크에 표시하지 않는다(확장 현황�
     'GET /api/addons': () => addonState(false),
   });
   try {
-    assert.deepEqual(hrefs(groupNav(v, 'ai')!), ['/admin/model-roles', '/admin/evaluations', '/admin/extensions']);
+    assert.deepEqual(hrefs(groupNav(v, 'ai')!), ['/admin/model-roles', '/admin/evaluations', '/admin/extensions', '/admin/rsi']);
     await v.rerender(screen('/admin/metrics', client));
     assert.deepEqual(hrefs(groupNav(v, 'health')!), ['/admin/metrics', '/admin/slo', '/admin/alerts']);
   } finally { await v.cleanup(); }

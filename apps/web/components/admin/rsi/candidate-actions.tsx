@@ -1,0 +1,112 @@
+"use client";
+
+/**
+ * 후보 결정 — 판정·승인·거부, 승인 뒤에는 넓히기·좁히기·강등. 무엇을 할 수 있는지는 서버의 `actions` 만 따른다.
+ * `actions` 가 없는 응답이면 모두 꺼 둔다(모르는 상태에서 승인하지 않는다).
+ */
+import type { Dispatch, SetStateAction } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
+import { useErrorText } from "@/lib/error-text";
+import { isRsiConflict, RsiAdminApi, rsiKeys, type RsiAction, type RsiActionState, type RsiCandidateDetail } from "@/lib/rsi-admin";
+import { notify } from "@/lib/toast";
+import { LeakCheck } from "./review-parts";
+import { ReasonDialog, ReasonList, useRsiFormat } from "./rsi-ui";
+
+const BEFORE_APPROVAL: readonly RsiAction[] = ["approve", "reject", "judge"];
+const AFTER_APPROVAL: readonly RsiAction[] = ["advance", "rollback", "demote"];
+/** 되돌릴 수 없거나 적용을 멈추는 일 */
+const DANGER: readonly RsiAction[] = ["reject", "demote"];
+/** 이 단계부터는 참여하지 않은 사용자에게도 실린다 */
+const EVERYONE_STEPS: readonly string[] = ["canary:all", "active"];
+
+/** 연 순간의 동작과 상세 — 뒤에서 다시 읽혀도 창에 보인 글과 보내는 지문이 어긋나지 않는다. 그사이 바뀌었으면 서버가 409 로 막는다 */
+export interface Asking { action: RsiAction; to: string | null; seen: RsiCandidateDetail }
+
+export function CandidateActions({ detail, asking, onAsk, conflict, onConflict }: {
+  detail: RsiCandidateDetail;
+  asking: Asking | null;
+  onAsk: Dispatch<SetStateAction<Asking | null>>;
+  /** 그사이 상태가 바뀌어 하지 못한 까닭 */
+  conflict: string | null;
+  onConflict: (message: string | null) => void;
+}) {
+  const { t, label } = useRsiFormat();
+  const errorText = useErrorText();
+  const client = useQueryClient();
+  const { actions } = detail;
+  const stateOf = (action: RsiAction): RsiActionState => actions?.[action] ?? { allowed: false, blocked_by: null };
+  // 판정이 이미 끝난 후보에 "이미 결정됨"인 판정 단추를 두면 승인까지 끝난 것으로 읽힌다
+  const group = detail.promotion ? AFTER_APPROVAL : BEFORE_APPROVAL.filter((a) => a !== "judge" || stateOf(a).blocked_by !== "already_decided");
+  const nameOf = (action: RsiAction, to: string | null | undefined) =>
+    to ? t(`actions.${action}To`, { step: label("steps", to) }) : t(`actions.${action}`);
+
+  /** 어기지는 않았지만 사람이 보아야 할 것 — 비용 상한 초과, 되풀이해 깨진 앵커 */
+  const toReview = asking?.seen.gate?.conditions.flatMap((c) => (c.result === "review" ? c.reasons.map((r) => `${c.id}:${r}`) : [])) ?? [];
+
+  const run = async (reason: string) => {
+    if (!asking) return;
+    const { action, to, seen: { candidate } } = asking;
+    /** 답을 기다리는 사이 새로 연 창은 닫지 않는다 */
+    const close = () => onAsk((now) => (now === asking ? null : now));
+    onConflict(null);
+    try {
+      await RsiAdminApi.act(candidate.id, action, { reason, ...(to ? { to } : {}), ...(action === "approve" && candidate.review_hash ? { review_hash: candidate.review_hash } : {}) });
+      close();
+      onConflict(null);
+      notify({ tone: "success", message: t(`actions.${action}Done`) });
+    } catch (e) {
+      // 그사이 상태가 바뀌었다 — 같은 물음을 다시 보내도 되지 않으므로 닫고, 새 상태와 까닭을 보인다
+      if (!isRsiConflict(e)) throw e;
+      close();
+      onConflict(errorText(e, t("dialog.failed")) || t("dialog.failed"));
+    }
+    await client.invalidateQueries({ queryKey: rsiKeys.all });
+  };
+
+  return (
+    <Card data-testid="rsi-actions">
+      <CardHeader><CardTitle>{t("actions.title")}</CardTitle></CardHeader>
+      <CardContent className="space-y-3">
+        {conflict && <p role="alert" className="break-words rounded-md bg-danger-soft px-3 py-2 text-xs text-danger">{conflict}</p>}
+        {group.map((action) => {
+          const state = stateOf(action);
+          return (
+            <div key={action}>
+              <Button
+                className="w-full pointer-coarse:h-11"
+                data-action={action}
+                variant={DANGER.includes(action) ? "danger" : action === "approve" || action === "advance" ? "default" : "outline"}
+                disabled={!state.allowed}
+                aria-describedby={state.allowed ? undefined : `rsi-blocked-${action}`}
+                onClick={() => { onConflict(null); onAsk({ action, to: state.to ?? null, seen: detail }); }}
+              >
+                {nameOf(action, state.to)}
+              </Button>
+              {!state.allowed && (
+                <p id={`rsi-blocked-${action}`} className="mt-1 text-xs text-muted">{state.blocked_by ? label("blocked", state.blocked_by) : t("blocked.unknown")}</p>
+              )}
+            </div>
+          );
+        })}
+      </CardContent>
+      {asking && (
+        <ReasonDialog
+          title={nameOf(asking.action, asking.to)}
+          description={
+            <>
+              <p>{t(`actions.${asking.action}Confirm`)}</p>
+              {asking.action === "approve" && toReview.length > 0 && <div><p className="text-warn">{t("actions.approveReview")}</p><ReasonList codes={toReview} /></div>}
+              {asking.action === "approve" && <LeakCheck text={asking.seen.diff.added} evidence={asking.seen.evidence} />}
+              {asking.action === "advance" && asking.to && EVERYONE_STEPS.includes(asking.to) && <p className="text-warn">{t("actions.advanceEveryone")}</p>}
+            </>
+          }
+          confirmLabel={nameOf(asking.action, asking.to)}
+          danger={DANGER.includes(asking.action)}
+          onClose={() => onAsk(null)}
+          onConfirm={run}
+        />
+      )}
+    </Card>
+  );
+}
