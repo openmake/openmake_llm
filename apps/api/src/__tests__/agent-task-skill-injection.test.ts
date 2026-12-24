@@ -74,6 +74,8 @@ jest.mock('../runtime-ports/skill-runtime', () => ({
 }));
 
 import { AgentTaskService } from '../services/AgentTaskService';
+import { setGuidanceSource } from '../rsi/guidance';
+import * as killSwitch from '../rsi/kill-switch';
 
 // 이 테스트는 스킬 주입을 검증 — Manus 영속 샌드박스(task 도구 합류)는 격리(OFF).
 process.env.TASK_SANDBOX_ENABLED = 'false';
@@ -140,6 +142,25 @@ describe('AgentTaskService 스킬 연결', () => {
 
         await expect(new AgentTaskService().execute(baseInput)).resolves.toBeUndefined();
         expect(mockChat).toHaveBeenCalledTimes(1);
+    });
+
+    it('승격된 지침(RSI)은 주입이 열려 있을 때만 본 루프의 system 에 실린다', async () => {
+        buildManifestPrompt.mockResolvedValue(null);
+        getActiveSkillBindings.mockResolvedValue([]);
+        const source = jest.fn(async () => [{ id: '3', kind: 'prompt' as const, scope: { type: 'task_type' as const, id: 'sandbox:interactive' }, text: 'GUIDANCE_MARK', expires_at: '2099-01-01T00:00:00Z', stage: 'active' as const }]);
+        setGuidanceSource(source);
+        const system = () => capturedConversation.find((m) => m.role === 'system')?.content ?? '';
+        try {
+            await new AgentTaskService().execute(baseInput);
+            expect(source).not.toHaveBeenCalled();
+            const off = system();
+            expect(off).not.toContain('reference_guidance');
+
+            jest.spyOn(killSwitch, 'isRsiInjectionAllowed').mockResolvedValue(true);
+            await new AgentTaskService().execute(baseInput);
+            expect(system().startsWith(off)).toBe(true);
+            expect(system().slice(off.length)).toContain('GUIDANCE_MARK');
+        } finally { setGuidanceSource(); jest.restoreAllMocks(); }
     });
 
     it('allowedSkills 지정 시 해당 skill_id 바인딩만 적용(스킬 범위 제한)', async () => {

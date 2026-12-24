@@ -62,6 +62,8 @@ jest.mock('../../services/agent-task/chunk-store', () => ({ cleanupStaleChunkUpl
 jest.mock('../../services/agent-task/task-retention', () => ({ sweepAgentTaskRetention: async () => undefined }));
 const mockEvidenceTick = jest.fn(async () => undefined);
 jest.mock('../../rsi/evidence-scheduler', () => ({ createEvidenceTick: () => mockEvidenceTick }));
+const mockCycleSync = jest.fn();
+jest.mock('../../rsi/cycle', () => ({ createCycleTimer: () => ({ sync: mockCycleSync }) }));
 jest.mock('../../data/repositories/artifact-execution-repository', () => ({
     ArtifactExecutionRepository: class { deleteOlderThan = async () => 0; },
 }));

@@ -104,7 +104,7 @@ export function recordChatRequestFireAndForget(p: {
 }): void {
     recordChatTurnEvidence({
         requestId: p.provenance.requestId, userId: p.req.userId, agentId: p.ctx.agentId, model: p.resolved.fullId,
-        status: p.status, errorCode: p.errorCode, reasoningOnly: p.reasoningOnly, toolTurns: p.ctx.timings?.turns,
+        status: p.status, errorCode: p.errorCode, reasoningOnly: p.reasoningOnly, toolTurns: p.ctx.timings?.turns, guidanceIds: p.ctx.guidance?.ids,
     });
     if (!CHAT_REQUESTS.ENABLED) return;
     const now = Date.now();

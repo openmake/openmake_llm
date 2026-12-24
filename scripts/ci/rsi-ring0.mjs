@@ -20,6 +20,7 @@ export const RULES = [
   { role: 'protocol', pattern: /^docs\/rsi\/protocol\.md$/ },
   { role: 'statistics', pattern: /^apps\/api\/src\/evaluation\/paired-comparison\.ts$/ },
   { role: 'control', pattern: /^apps\/api\/src\/rsi\/kill-switch\.ts$/ },
+  { role: 'gate', pattern: /^apps\/api\/src\/(?:rsi\/gate|config\/rsi-gate)\.ts$/ },
   { role: 'dataset', pattern: /^apps\/api\/src\/evaluation\/(?:.+\/)?golden-[^/]+\.json$/ },
   { role: 'dataset', pattern: /^apps\/api\/src\/evaluation\/(?:.+\/)?fixtures\/.+$/ },
   { role: 'dataset', pattern: /^apps\/api\/src\/evaluation\/long-context-fixtures\.ts$/ },
