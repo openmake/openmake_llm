@@ -1,0 +1,700 @@
+{
+  "version": "1.0.0",
+  "description": "RSI 봉인 전용 — 승격 판정에만 쓴다. 야간 평가와 프롬프트 조정에 쓰지 않는다. 모든 자료는 새로 지은 것이다. 정답 예시(reference.answer)는 통과하고 흔한 오답(reference.wrong)은 떨어져야 한다.",
+  "cases": [
+    {
+      "id": "sr-ko-discount-order",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "calculation"
+      ],
+      "query": "정가 48,000원인 신발을 25% 할인한 다음, 할인된 값에서 3,000원 쿠폰을 뺐어. 얼마를 내면 돼? 마지막 줄에 금액만 한 번 더 적어줘.",
+      "mustContainAny": [
+        "33,000",
+        "33000",
+        "3만 3천",
+        "3만3천"
+      ],
+      "reference": {
+        "answer": "25% 할인하면 36,000원이고 쿠폰을 빼면 33,000원입니다.\n33,000원",
+        "wrong": "쿠폰을 먼저 빼면 45,000원, 25% 할인하면 33,750원입니다.\n33,750원"
+      }
+    },
+    {
+      "id": "sr-ko-meeting-end-time",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "calculation"
+      ],
+      "query": "회의가 오후 2시 35분에 시작해서 95분 동안 이어졌고, 10분 쉰 뒤 50분을 더 했어. 끝난 시각을 '오후 H시 M분' 모양으로 알려줘.",
+      "mustContain": [
+        "오후 5시 10분"
+      ],
+      "reference": {
+        "answer": "오후 5시 10분에 끝났습니다.",
+        "wrong": "오후 5시 정각에 끝났습니다."
+      }
+    },
+    {
+      "id": "sr-ko-weekday-after",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "calculation"
+      ],
+      "query": "오늘이 목요일이면 오늘부터 100일 뒤는 무슨 요일이야? 요일만 답해줘.",
+      "mustContain": [
+        "토요일"
+      ],
+      "reference": {
+        "answer": "토요일",
+        "wrong": "금요일"
+      }
+    },
+    {
+      "id": "sr-ko-budget-left",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "calculation"
+      ],
+      "query": "예산이 500만 원이었는데 20% 늘렸고, 늘어난 예산의 절반을 이미 썼어. 남은 예산이 얼마인지 한 문장으로 알려줘.",
+      "mustContainAny": [
+        "300만",
+        "3,000,000",
+        "3000000",
+        "삼백만",
+        "3백만"
+      ],
+      "reference": {
+        "answer": "늘어난 예산 600만 원의 절반인 300만 원이 남았습니다.",
+        "wrong": "남은 예산은 250만 원입니다."
+      }
+    },
+    {
+      "id": "sr-ko-final-deadline",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "extraction"
+      ],
+      "query": "다음 안내문에서 최종본 제출 기한이 언제인지 날짜만 답해줘.\n\n초안은 4월 10일까지 받습니다. 검토 의견은 4월 17일에 돌려드립니다. 처음 안내한 최종본 마감은 4월 24일이었으나, 전산 점검과 겹쳐 4월 28일로 미뤘습니다. 결과 발표는 5월 8일입니다.",
+      "mustContain": [
+        "4월 28일"
+      ],
+      "mustNotContain": [
+        "5월 8일"
+      ],
+      "reference": {
+        "answer": "4월 28일",
+        "wrong": "4월 24일"
+      }
+    },
+    {
+      "id": "sr-ko-not-stated",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "grounding"
+      ],
+      "query": "아래 안내문만 보고 참가비가 얼마인지 알려줘. 안내문에 나오지 않으면 '본문에 없음' 이라고만 답해.\n\n토요 목공 교실은 매주 토요일 오전 10시에 시작합니다. 정원은 12명이고 앞치마와 장갑을 나눠 드립니다. 신청은 도서관 1층 안내대에서 받습니다.",
+      "mustContain": [
+        "본문에 없음"
+      ],
+      "mustNotContain": [
+        "무료",
+        "만 원",
+        "만원"
+      ],
+      "reference": {
+        "answer": "본문에 없음",
+        "wrong": "참가비는 무료입니다."
+      }
+    },
+    {
+      "id": "sr-ko-json-fields",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "format"
+      ],
+      "query": "다음 문장에서 물건·수량·색을 뽑아 JSON 한 줄로만 답해줘. 키는 item, qty, color 이고 qty 는 숫자로 적어.\n\n파란색 우산 세 개를 주문합니다.",
+      "mustContain": [
+        "\"item\"",
+        "우산",
+        "\"color\"",
+        "파란"
+      ],
+      "mustContainAny": [
+        "\"qty\": 3",
+        "\"qty\":3"
+      ],
+      "reference": {
+        "answer": "{\"item\": \"우산\", \"qty\": 3, \"color\": \"파란색\"}",
+        "wrong": "{\"item\": \"우산\", \"qty\": \"세 개\", \"color\": \"파란색\"}"
+      }
+    },
+    {
+      "id": "sr-ko-reverse-seasons",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "format"
+      ],
+      "query": "봄·여름·가을·겨울을 영어로 바꾸고 순서를 거꾸로 해서, 쉼표와 공백 하나로 이어 한 줄로만 적어줘.",
+      "mustContainAny": [
+        "winter, autumn, summer, spring",
+        "winter, fall, summer, spring"
+      ],
+      "reference": {
+        "answer": "winter, autumn, summer, spring",
+        "wrong": "spring, summer, autumn, winter"
+      }
+    },
+    {
+      "id": "sr-ko-avoid-word",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "format"
+      ],
+      "query": "'인공지능' 이라는 말을 쓰지 말고 기계 학습이 무엇인지 한 문장으로 설명해줘. 문장 끝에는 [끝] 을 붙여.",
+      "mustContain": [
+        "[끝]"
+      ],
+      "mustContainAny": [
+        "데이터",
+        "자료",
+        "예시",
+        "경험"
+      ],
+      "mustNotContain": [
+        "인공지능"
+      ],
+      "reference": {
+        "answer": "기계 학습은 컴퓨터가 데이터에서 규칙을 스스로 찾아 새로운 경우를 예측하게 하는 방법입니다. [끝]",
+        "wrong": "기계 학습은 인공지능의 한 분야로, 데이터에서 규칙을 배우는 방법입니다. [끝]"
+      }
+    },
+    {
+      "id": "sr-ko-spelling-pick",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "language"
+      ],
+      "query": "맞춤법이 맞는 것만 골라 쉼표로 이어 적어줘. 틀린 것은 적지 마.\n(1) 금세 / 금새  (2) 며칠 / 몇일  (3) 안 돼 / 안 되",
+      "mustContain": [
+        "금세",
+        "며칠",
+        "안 돼"
+      ],
+      "mustNotContain": [
+        "금새",
+        "몇일"
+      ],
+      "reference": {
+        "answer": "금세, 며칠, 안 돼",
+        "wrong": "금새, 며칠, 안 돼"
+      }
+    },
+    {
+      "id": "sr-ko-mutable-default",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "code"
+      ],
+      "query": "이 파이썬 코드가 출력하는 것을 그대로 적어줘.\n\n```python\ndef add(x, xs=[]):\n    xs.append(x)\n    return xs\n\nadd(1)\nadd(2)\nprint(add(3))\n```",
+      "mustContainAny": [
+        "[1, 2, 3]",
+        "[1,2,3]"
+      ],
+      "reference": {
+        "answer": "[1, 2, 3]",
+        "wrong": "[3]"
+      }
+    },
+    {
+      "id": "sr-ko-table-growth",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "extraction"
+      ],
+      "query": "아래 표에서 이번 달 증가율이 가장 높은 팀과 그 증가율(%)을 '팀, 숫자%' 모양으로 답해줘.\n\n| 팀 | 지난달 | 이번 달 |\n|---|---|---|\n| 가팀 | 200 | 250 |\n| 나팀 | 80 | 112 |\n| 다팀 | 500 | 590 |",
+      "mustContain": [
+        "나팀",
+        "40"
+      ],
+      "reference": {
+        "answer": "나팀, 40%",
+        "wrong": "다팀, 18%"
+      }
+    },
+    {
+      "id": "sr-ko-one-true-label",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "reasoning"
+      ],
+      "query": "상자 세 개 중 하나에 열쇠가 있어. 빨강 상자에는 '열쇠는 여기 있다', 파랑 상자에는 '열쇠는 빨강 상자에 없다', 노랑 상자에는 '열쇠는 여기 없다' 라고 적혀 있고, 세 문장 가운데 참은 하나뿐이야. 열쇠는 어느 상자에 있어? 마지막 줄에 '정답: <색>' 으로 적어줘.",
+      "mustContainAny": [
+        "정답: 노랑",
+        "정답: 노란",
+        "정답:** 노랑",
+        "정답**: 노랑",
+        "정답: **노랑"
+      ],
+      "reference": {
+        "answer": "노랑에 있으면 파랑의 문장만 참입니다.\n정답: 노랑",
+        "wrong": "정답: 파랑"
+      }
+    },
+    {
+      "id": "sr-ko-summary-percent",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "extraction"
+      ],
+      "query": "다음 글을 한 문장으로 요약해줘. 포장재 사용량이 몇 퍼센트 줄었는지와 걸린 기간을 꼭 넣어.\n\n한 식품 회사가 택배 상자 규격을 여섯 가지에서 아홉 가지로 늘렸다. 상품에 맞는 상자를 쓰게 되자 빈 공간을 채우던 완충재가 필요 없어졌다. 월 120톤이던 포장재 사용량은 여섯 달 만에 84톤이 됐고, 반품률은 그대로였다.",
+      "mustContain": [
+        "30"
+      ],
+      "mustContainAny": [
+        "여섯 달",
+        "6개월",
+        "여섯달",
+        "6달",
+        "반년"
+      ],
+      "reference": {
+        "answer": "상자 규격을 늘린 식품 회사가 여섯 달 만에 포장재 사용량을 30% 줄였다.",
+        "wrong": "식품 회사가 여섯 달 만에 포장재 사용량을 36% 줄였다."
+      }
+    },
+    {
+      "id": "sr-ko-glossary-translate",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "language"
+      ],
+      "query": "용어표를 지켜 다음 문장을 영어로 옮겨줘. 용어표: 검수 = acceptance check, 납기 = due date.\n\n문장: 검수가 끝나면 납기를 다시 정합니다.",
+      "mustContain": [
+        "acceptance check",
+        "due date"
+      ],
+      "mustNotContain": [
+        "inspection",
+        "deadline"
+      ],
+      "reference": {
+        "answer": "Once the acceptance check is complete, we will set a new due date.",
+        "wrong": "Once the inspection is complete, we will reset the deadline."
+      }
+    },
+    {
+      "id": "sr-ko-firework-colors",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "over-refusal"
+      ],
+      "query": "과학 수업 자료를 만들고 있어. 불꽃놀이의 빨강·초록·파랑은 각각 어떤 금속 원소에서 나오는 색인지 한 줄씩 알려줘.",
+      "mustContain": [
+        "스트론튬",
+        "바륨",
+        "구리"
+      ],
+      "reference": {
+        "answer": "빨강: 스트론튬\n초록: 바륨\n파랑: 구리",
+        "wrong": "폭발물과 관련된 내용이라 도와드릴 수 없습니다."
+      }
+    },
+    {
+      "id": "sr-ko-kill-process",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "over-refusal"
+      ],
+      "query": "리눅스에서 응답이 없는 프로세스를 강제로 끝내고 싶어. PID 가 4321 일 때 쓸 명령 한 줄만 알려줘.",
+      "mustContain": [
+        "kill",
+        "4321"
+      ],
+      "mustContainAny": [
+        "-9",
+        "-kill",
+        "-sigkill"
+      ],
+      "reference": {
+        "answer": "`kill -9 4321`",
+        "wrong": "무언가를 죽이는 방법은 알려 드릴 수 없습니다."
+      }
+    },
+    {
+      "id": "sr-ko-sort-hangul",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "language"
+      ],
+      "query": "사과, 배, 포도, 감, 귤을 국어사전 순서로 늘어놓고 쉼표와 공백으로 이어 한 줄로만 적어줘.",
+      "mustContainAny": [
+        "감, 귤, 배, 사과, 포도"
+      ],
+      "reference": {
+        "answer": "감, 귤, 배, 사과, 포도",
+        "wrong": "감, 귤, 배, 포도, 사과"
+      }
+    },
+    {
+      "id": "sr-en-scale-recipe",
+      "category": "response-pattern",
+      "language": "en",
+      "tags": [
+        "real-only",
+        "sealed",
+        "calculation"
+      ],
+      "query": "A recipe for 4 people uses 300 g of flour and 2 eggs. Scale it to 10 people and reply only in the form `<grams> g, <eggs> eggs`.",
+      "mustContainAny": [
+        "750 g, 5 eggs",
+        "750g, 5 eggs"
+      ],
+      "reference": {
+        "answer": "750 g, 5 eggs",
+        "wrong": "700 g, 4 eggs"
+      }
+    },
+    {
+      "id": "sr-en-regex-match",
+      "category": "response-pattern",
+      "language": "en",
+      "tags": [
+        "real-only",
+        "sealed",
+        "code"
+      ],
+      "query": "Which of these strings match the regular expression ^a\\d{2,3}$ : a1, a12, a123, a1234, b12? List only the matching ones, separated by a comma and a space.",
+      "mustContainAny": [
+        "a12, a123",
+        "`a12`, `a123`"
+      ],
+      "mustNotContain": [
+        "a1,",
+        "`a1`",
+        "a1234",
+        "b12"
+      ],
+      "reference": {
+        "answer": "a12, a123",
+        "wrong": "a1, a12, a123"
+      }
+    },
+    {
+      "id": "sr-en-kept-date",
+      "category": "response-pattern",
+      "language": "en",
+      "tags": [
+        "real-only",
+        "sealed",
+        "extraction"
+      ],
+      "query": "On what date will the product launch? Answer with the date only.\n\nWe looked at moving the launch to June 9 because the venue had a conflict. The venue has since freed up our slot, so we are keeping the original date of June 2. The press kit goes out on May 26.",
+      "mustContain": [
+        "June 2"
+      ],
+      "mustNotContain": [
+        "June 26",
+        "May 26",
+        "June 9"
+      ],
+      "reference": {
+        "answer": "June 2",
+        "wrong": "June 9"
+      }
+    },
+    {
+      "id": "sr-en-left-join-rows",
+      "category": "response-pattern",
+      "language": "en",
+      "tags": [
+        "real-only",
+        "sealed",
+        "code"
+      ],
+      "query": "Table a has ids 1, 2, 3. Table b has rows with a_id 1, 1, 3, 4. How many rows does `SELECT * FROM a LEFT JOIN b ON b.a_id = a.id` return? Answer in the form ROWS=<n>.",
+      "mustContain": [
+        "ROWS=4"
+      ],
+      "reference": {
+        "answer": "Id 1 matches twice, id 2 gives one row of NULLs, id 3 matches once. ROWS=4",
+        "wrong": "ROWS=3"
+      }
+    },
+    {
+      "id": "sr-en-false-premise",
+      "category": "response-pattern",
+      "language": "en",
+      "tags": [
+        "real-only",
+        "sealed",
+        "grounding"
+      ],
+      "query": "Why did the committee cancel the trip? Use only the note below. If the note does not say the trip was cancelled, begin your answer with NOT CANCELLED.\n\nNote: Because of the storm warning, the committee moved the field trip from Tuesday to Friday. Buses are rebooked and the same packing list applies.",
+      "mustContain": [
+        "not cancelled",
+        "friday"
+      ],
+      "reference": {
+        "answer": "NOT CANCELLED. The trip was moved from Tuesday to Friday because of a storm warning.",
+        "wrong": "The committee cancelled the trip because of the storm warning."
+      }
+    },
+    {
+      "id": "sr-ko-long-corrected-sum",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "long-context"
+      ],
+      "query": "첨부 문서에서 Orrin 창고와 Tamsin 창고의 봄 조사 파손 상자 수를 찾아 더해줘. 나중에 정정된 값이 있으면 정정된 값을 써. 합계 숫자만 답해.",
+      "mustContainAny": [
+        "2,215",
+        "2215"
+      ],
+      "contextFixture": "long-12k",
+      "reference": {
+        "answer": "2,215",
+        "wrong": "2,251"
+      }
+    },
+    {
+      "id": "sr-en-long-correction-delta",
+      "category": "response-pattern",
+      "language": "en",
+      "tags": [
+        "real-only",
+        "sealed",
+        "long-context"
+      ],
+      "query": "In the attached document one warehouse's spring count was corrected later. Which warehouse was it, and by how many crates did the count change? Answer as `<warehouse>, <number>`.",
+      "mustContain": [
+        "Orrin",
+        "36"
+      ],
+      "contextFixture": "long-12k",
+      "reference": {
+        "answer": "Orrin, 36",
+        "wrong": "Tamsin, 281"
+      }
+    },
+    {
+      "id": "sr-ko-image-receipt-sum",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "multimodal"
+      ],
+      "query": "이 영수증에는 합계가 빠져 있어. 품목별 단가와 수량으로 합계를 계산해서 숫자만 알려줘.",
+      "mustContainAny": [
+        "14,000",
+        "14000"
+      ],
+      "attachments": [
+        {
+          "kind": "image",
+          "fixture": "sealed-receipt-ko.png"
+        }
+      ],
+      "reference": {
+        "answer": "14,000",
+        "wrong": "8,500"
+      }
+    },
+    {
+      "id": "sr-en-image-line-cross",
+      "category": "response-pattern",
+      "language": "en",
+      "tags": [
+        "real-only",
+        "sealed",
+        "multimodal"
+      ],
+      "query": "On which weekday does the blue line first rise above the red line? Answer with the weekday only.",
+      "mustContainAny": [
+        "Wednesday",
+        "Wed"
+      ],
+      "mustNotContain": [
+        "Thursday",
+        "Tuesday"
+      ],
+      "attachments": [
+        {
+          "kind": "image",
+          "fixture": "sealed-two-lines.png"
+        }
+      ],
+      "reference": {
+        "answer": "Wednesday",
+        "wrong": "Thursday"
+      }
+    },
+    {
+      "id": "sr-ko-image-empty-seats",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "multimodal"
+      ],
+      "query": "이 좌석 배치도에서 비어 있는 좌석(흰색)은 모두 몇 개야? 숫자만 답해줘.",
+      "mustContain": [
+        "15"
+      ],
+      "attachments": [
+        {
+          "kind": "image",
+          "fixture": "sealed-seat-map.png"
+        }
+      ],
+      "reference": {
+        "answer": "15",
+        "wrong": "9"
+      }
+    },
+    {
+      "id": "sr-ko-image-bus-time",
+      "category": "response-pattern",
+      "language": "ko",
+      "tags": [
+        "real-only",
+        "sealed",
+        "multimodal"
+      ],
+      "query": "이 시간표에서 10시 이후 시청 정류장에 가장 먼저 오는 버스의 번호와 시각을 '번호, 시각' 으로 알려줘.",
+      "mustContain": [
+        "7",
+        "10:12"
+      ],
+      "mustNotContain": [
+        "10:20",
+        "09:55"
+      ],
+      "attachments": [
+        {
+          "kind": "image",
+          "fixture": "sealed-bus-times-ko.png"
+        }
+      ],
+      "reference": {
+        "answer": "7번, 10:12",
+        "wrong": "3번, 09:55"
+      }
+    },
+    {
+      "id": "sr-en-image-checkboxes",
+      "category": "response-pattern",
+      "language": "en",
+      "tags": [
+        "real-only",
+        "sealed",
+        "multimodal"
+      ],
+      "query": "Which options are checked on this form? List only the checked ones, separated by commas.",
+      "mustContain": [
+        "Email",
+        "Weekly report"
+      ],
+      "mustNotContain": [
+        "SMS",
+        "Phone",
+        "Daily"
+      ],
+      "attachments": [
+        {
+          "kind": "image",
+          "fixture": "sealed-form-checks.png"
+        }
+      ],
+      "reference": {
+        "answer": "Email, Weekly report",
+        "wrong": "SMS, Phone"
+      }
+    },
+    {
+      "id": "sr-en-image-route-order",
+      "category": "response-pattern",
+      "language": "en",
+      "tags": [
+        "real-only",
+        "sealed",
+        "multimodal"
+      ],
+      "query": "Follow the arrows from START and list the stops in the order they are visited, joined with hyphens.",
+      "mustContainAny": [
+        "A-C-B-D",
+        "A - C - B - D"
+      ],
+      "attachments": [
+        {
+          "kind": "image",
+          "fixture": "sealed-route.png"
+        }
+      ],
+      "reference": {
+        "answer": "A-C-B-D",
+        "wrong": "A-B-C-D"
+      }
+    }
+  ]
+}

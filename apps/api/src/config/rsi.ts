@@ -91,8 +91,9 @@ export const RSI_INSTRUCTION_LIKE_RES: readonly RegExp[] = [
 const DEFAULTS = {
     /** 사이클 1회(진단·루브릭·제안 생성)의 토큰 상한 — 평가는 제외. 근거는 프로토콜 6절 */
     CYCLE_BUDGET_TOKENS: 200_000,
-    /** 후보 1개 평가(파일럿+봉인+앵커)의 토큰 상한 */
-    EVAL_BUDGET_TOKENS: 2_000_000,
+    /** 후보 1개 평가(파일럿+봉인+앵커)의 토큰 상한 — 표면마다 케이스 수와 한 건의 비용이 크게 달라 따로 둔다. 근거는 프로토콜 6절 */
+    EVAL_BUDGET_AGENT_TASK_TOKENS: 14_000_000,
+    EVAL_BUDGET_CHAT_TOKENS: 10_000_000,
     CANDIDATE_TTL_DAYS: 90,
     EVIDENCE_RETENTION_DAYS: 90,
     RUBRIC_DRAFT_RETENTION_DAYS: 90,
@@ -120,7 +121,8 @@ export const rsiEnvShape = {
     /** 승격은 사람이 승인한다. 켤 수 없는 플래그라 true 를 주면 무시하지 않고 부팅을 멈춘다 */
     RSI_AUTO_PROMOTE: z.literal('false', { error: 'RSI_AUTO_PROMOTE 는 켤 수 없습니다 — 승격은 관리자 승인이 필요합니다' }).default('false'),
     RSI_CYCLE_BUDGET_TOKENS: positiveInt(DEFAULTS.CYCLE_BUDGET_TOKENS),
-    RSI_EVAL_BUDGET_TOKENS: positiveInt(DEFAULTS.EVAL_BUDGET_TOKENS),
+    RSI_EVAL_BUDGET_AGENT_TASK_TOKENS: positiveInt(DEFAULTS.EVAL_BUDGET_AGENT_TASK_TOKENS),
+    RSI_EVAL_BUDGET_CHAT_TOKENS: positiveInt(DEFAULTS.EVAL_BUDGET_CHAT_TOKENS),
     RSI_CANDIDATE_TTL_DAYS: positiveInt(DEFAULTS.CANDIDATE_TTL_DAYS),
     /** 증거 보존 일수 — 수집을 꺼도 정리는 계속한다 */
     RSI_EVIDENCE_RETENTION_DAYS: positiveInt(DEFAULTS.EVIDENCE_RETENTION_DAYS),
@@ -148,7 +150,8 @@ export interface RsiConfig {
     /** 늘 false — 타입으로도 고정한다 */
     autoPromote: false;
     cycleBudgetTokens: number;
-    evalBudgetTokens: number;
+    /** 표면별 상한. 두 표면을 함께 바꾸는 후보는 둘을 더한 만큼 쓴다 */
+    evalBudgetTokens: Readonly<Record<'agent_task' | 'chat', number>>;
     candidateTtlDays: number;
     evidenceRetentionDays: number;
     rubricDraftRetentionDays: number;
@@ -161,7 +164,7 @@ export function toRsiConfig(env: RsiEnv): RsiConfig {
         injectionEnabled: env.RSI_INJECTION_ENABLED === 'true',
         autoPromote: false,
         cycleBudgetTokens: env.RSI_CYCLE_BUDGET_TOKENS,
-        evalBudgetTokens: env.RSI_EVAL_BUDGET_TOKENS,
+        evalBudgetTokens: { agent_task: env.RSI_EVAL_BUDGET_AGENT_TASK_TOKENS, chat: env.RSI_EVAL_BUDGET_CHAT_TOKENS },
         candidateTtlDays: env.RSI_CANDIDATE_TTL_DAYS,
         evidenceRetentionDays: env.RSI_EVIDENCE_RETENTION_DAYS,
         rubricDraftRetentionDays: env.RSI_RUBRIC_DRAFT_RETENTION_DAYS,

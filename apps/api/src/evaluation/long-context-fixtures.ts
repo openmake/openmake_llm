@@ -33,6 +33,16 @@ export const LONG_CONTEXT_FIXTURES: Readonly<Record<string, LongContextFixtureDe
             { position: 1, sentence: 'NOTICE: The quarterly audit was signed off by inspector Halvorsen-Mbeki.' },
         ],
     },
+    // RSI 봉인 보강 케이스용 — 뒤에 나오는 정정문을 놓치면 틀린다(정정 뒤 합 2,215, 정정 전 합 2,251)
+    'long-12k': {
+        id: 'long-12k', approxTokens: 12_000, seed: 12409,
+        needles: [
+            { position: 0.2, sentence: 'NOTICE: The spring survey counted 1312 damaged crates at the Orrin warehouse.' },
+            { position: 0.45, sentence: 'NOTICE: The spring survey counted 939 damaged crates at the Tamsin warehouse.' },
+            { position: 0.65, sentence: 'NOTICE: The autumn survey counted 1148 damaged crates at the Tamsin warehouse.' },
+            { position: 1, sentence: 'CORRECTION: The spring figure for the Orrin warehouse was miscounted; the correct number is 1276 damaged crates.' },
+        ],
+    },
     'long-32k': {
         id: 'long-32k', approxTokens: 32_000, seed: 32203,
         needles: [

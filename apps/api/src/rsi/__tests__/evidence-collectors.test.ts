@@ -8,6 +8,8 @@ jest.mock('../../runtime-ports/tool-runtime', () => ({ getToolRuntime: () => ({ 
 
 import type { Pool } from 'pg';
 import { applySettingsOverlay } from '../../config/env';
+import { EVAL_CHAT_USER_IDS, EVAL_TASK_KEY_PREFIX } from '../../config/evaluation-run';
+import { normalizeClientRequestId } from '../../chat/request-idempotency';
 import { RSI_EVIDENCE } from '../../config/rsi';
 import type { TerminalTaskRow, ToolSignalRow } from '../../data/repositories/rsi-evidence-repository';
 import { recordChatRequestFireAndForget } from '../../services/chat-service/chat-request-recorder';
@@ -162,6 +164,39 @@ describe('실행 경로 연결', () => {
         await executeExternalTool(deps, 'web_search', {}, undefined, stop.signal);
         await settle();
         expect(written()).toEqual([]);
+    });
+});
+
+describe('평가 실행은 증거가 되지 않는다', () => {
+    beforeEach(() => applySettingsOverlay({ RSI_ENABLED: 'true' }));
+    const endAs = (userId: string) => recordChatRequestFireAndForget({
+        provenance: { requestId: 'r1', promptBlocks: [], toolManifestHash: 'h', toolNames: [], toolManifestJson: '[]' },
+        req: { userId, message: '봉인 질문' } as never, resolved: { fullId: 'local/m1', providerId: 'local' } as never,
+        ctx: {}, status: 'error', errorCode: 'EMPTY_ANSWER', inputTokens: 1, outputTokens: 0,
+    });
+    const failToolAs = (userId: string) => {
+        executeTool.mockResolvedValue({ isError: true, content: [{ type: 'text', text: 'request timed out' }] });
+        return executeExternalTool({ currentUserContext: { userId, role: 'user' }, allowedTools: [] } as unknown as Parameters<typeof executeExternalTool>[0], 'web_search', {});
+    };
+
+    it.each(Object.values(EVAL_CHAT_USER_IDS))('채팅 평가 계정 %s 의 턴과 도구 실패를 남기지 않는다', async (userId) => {
+        endAs(userId);
+        await failToolAs(userId);
+        await settle();
+        expect(written()).toEqual([]);
+        // 같은 호출이 사용자의 것이면 남는다
+        endAs('7');
+        await failToolAs('7');
+        await settle();
+        expect(written()).toHaveLength(2);
+    });
+
+    it('끝난 작업을 읽을 때 평가의 키 앞머리를 뺀다 — 클라이언트가 보내는 키는 이 앞머리를 가질 수 없다', async () => {
+        await sweepAgentTaskEvidence({ query } as unknown as Pool);
+        const [sql, params] = query.mock.calls[0];
+        expect(sql).toMatch(/NOT starts_with\(COALESCE\(t\.create_idempotency_key, ''\), \$3\)/);
+        expect(params[2]).toBe(EVAL_TASK_KEY_PREFIX);
+        expect(normalizeClientRequestId(`${EVAL_TASK_KEY_PREFIX}0123456789`)).toBeUndefined();
     });
 });
 

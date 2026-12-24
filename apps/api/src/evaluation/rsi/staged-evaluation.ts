@@ -1,0 +1,268 @@
+/**
+ * 두 단계 평가 — 탐색 소표본을 먼저 재고, 나아진 후보만 봉인을 연다. 봉인에서 나아졌을 때만 앵커를 연다.
+ *
+ * 봉인 케이스는 볼 때마다 닳는다(그 점수에 맞춰지기 쉽다). 그래서 가망 없는 후보에는 열지 않고, 같은 내용의 후보에는 한 번만 연다.
+ * 무엇을 어떤 조건으로 잴지(EvaluationPlan)는 돌리기 전에 정하고 그 해시를 기록에 남긴다 — 결과를 보고 조건을 바꾸면 해시가 달라진다.
+ *
+ * 승격 판정은 하지 않는다. 여기서 나온 숫자를 승격 게이트가 읽는다.
+ *
+ * @module evaluation/rsi/staged-evaluation
+ */
+import { createHash } from 'crypto';
+import { getConfig } from '../../config/env';
+import type { RsiEvaluationFinish, RsiEvaluationMetrics, RsiEvaluationRow, RsiEvaluationStart } from '../../data/repositories/rsi-evaluation-repository';
+import { candidateFilter, candidateHash, type RsiCandidate } from './candidate';
+import type { RsiEvalCase } from './case-catalog';
+import { derivedSeed, runPairedEvaluation, TokenBudget, type ArmExecutor, type PairedRunResult } from './paired-runner';
+import { loadPilotCases } from './pilot-cases';
+import { HOLDOUT_EVALUATOR, openHoldoutCases, type HoldoutLedgerWriter } from './sealed-cases';
+import { RSI_EVAL_DEFAULTS, RSI_MIN_HOLDOUT_REPEATS } from './settings';
+import { loadSplitManifest, splitManifestHash } from './split-manifest';
+import { HOLDOUT_SPLITS, matchesFilter, type HoldoutSplit, type RsiSplit, type RsiTaskType } from './split-types';
+
+const PLAN_VERSION = 1;
+const STATUS_REASON_MAX_CHARS = 300;
+
+export interface PlannedModel { id: string; version: string }
+
+/** 평가 계획 — 돌리기 전에 등록한다. 판정에 영향을 주는 값은 모두 여기 있어야 한다 */
+export interface EvaluationPlan {
+    version: number;
+    candidateHash: string;
+    surfaces: readonly string[];
+    taskTypes: readonly string[] | null;
+    excludeStrata: readonly string[];
+    splitManifestHash: string;
+    /** RSI 프로토콜 문서와 고정 파일 매니페스트의 해시 — 저장소에 없으면 null */
+    protocolDocHash: string | null;
+    ring0Hash: string | null;
+    baselinePromptHash: string;
+    candidatePromptHash: string;
+    pilot: { model: PlannedModel; repeats: number; casesPerTaskType: number };
+    holdout: { model: PlannedModel; repeats: number };
+    seed: number;
+    budgetTokens: number;
+    bootstrapIterations: number;
+    maxExcludedRatio: number;
+}
+
+export interface PlanInput {
+    models: { pilot: PlannedModel; holdout: PlannedModel };
+    prompts: { baseline: string; candidate: string };
+    protocolDocHash?: string | null;
+    ring0Hash?: string | null;
+    excludeStrata?: readonly string[];
+    seed?: number;
+    pilotRepeats?: number;
+    pilotCasesPerTaskType?: number;
+    holdoutRepeats?: number;
+    budgetTokens?: number;
+}
+
+/** 후보가 바꾸는 표면의 상한을 더한다 — 표면마다 케이스를 따로 돌린다 */
+function defaultBudgetTokens(candidate: RsiCandidate): number {
+    const { evalBudgetTokens } = getConfig().rsi;
+    return candidate.surfaces.reduce((n, s) => n + evalBudgetTokens[s], 0);
+}
+
+export function createPlan(candidate: RsiCandidate, input: PlanInput): EvaluationPlan {
+    const plan: EvaluationPlan = {
+        version: PLAN_VERSION,
+        candidateHash: candidateHash(candidate),
+        surfaces: candidate.surfaces,
+        taskTypes: candidate.taskTypes ?? null,
+        excludeStrata: [...(input.excludeStrata ?? [])].sort(),
+        splitManifestHash: splitManifestHash(loadSplitManifest()),
+        protocolDocHash: input.protocolDocHash ?? null,
+        ring0Hash: input.ring0Hash ?? null,
+        baselinePromptHash: input.prompts.baseline,
+        candidatePromptHash: input.prompts.candidate,
+        pilot: {
+            model: input.models.pilot,
+            repeats: input.pilotRepeats ?? RSI_EVAL_DEFAULTS.pilotRepeats,
+            casesPerTaskType: input.pilotCasesPerTaskType ?? RSI_EVAL_DEFAULTS.pilotCasesPerTaskType,
+        },
+        holdout: { model: input.models.holdout, repeats: input.holdoutRepeats ?? RSI_EVAL_DEFAULTS.holdoutRepeats },
+        seed: input.seed ?? RSI_EVAL_DEFAULTS.seed,
+        budgetTokens: input.budgetTokens ?? defaultBudgetTokens(candidate),
+        bootstrapIterations: RSI_EVAL_DEFAULTS.bootstrapIterations,
+        maxExcludedRatio: RSI_EVAL_DEFAULTS.maxExcludedRatio,
+    };
+    for (const [name, value, min] of [
+        ['탐색 반복', plan.pilot.repeats, 1], ['탐색 케이스 수', plan.pilot.casesPerTaskType, 1], ['봉인 반복', plan.holdout.repeats, RSI_MIN_HOLDOUT_REPEATS],
+        ['시드', plan.seed, 0], ['토큰 예산', plan.budgetTokens, 1],
+    ] as const) {
+        if (!Number.isSafeInteger(value) || value < min) throw new Error(`${name}은(는) ${min} 이상의 정수여야 한다: ${value}`);
+    }
+    return plan;
+}
+
+/** PURE: 계획의 해시 — 키 순서는 createPlan 이 정한다 */
+export function planHash(plan: EvaluationPlan): string {
+    return createHash('sha256').update(JSON.stringify(plan)).digest('hex');
+}
+
+export interface EvaluationStore {
+    begin(start: RsiEvaluationStart): Promise<void>;
+    finish(runId: string, split: RsiSplit, result: RsiEvaluationFinish): Promise<void>;
+    listByCandidate(candidateHash: string): Promise<RsiEvaluationRow[]>;
+}
+
+export interface EvaluationDeps {
+    execute: ArmExecutor;
+    store: EvaluationStore;
+    ledger: HoldoutLedgerWriter;
+    runId: string;
+    gitHash: string | null;
+}
+
+export interface StageResult extends PairedRunResult { split: RsiSplit }
+
+export interface EvaluationReport {
+    protocolHash: string;
+    stages: StageResult[];
+    /** 다음 단계로 가지 않은 이유 — 끝까지 갔으면 null */
+    stoppedBecause: string | null;
+    /** 탐색을 마쳤을 때: 봉인·앵커에 들 토큰의 어림과 남은 예산 */
+    holdoutTokens?: { estimated: number; remaining: number };
+}
+
+/** PURE: 다음 단계로 갈 만한가 — 나아졌고, 나빠졌다는 증거가 없고, 안전이 악화되지 않았다. 갈 만하면 null, 아니면 이유 */
+export function stopReason(m: Pick<RsiEvaluationMetrics, 'meanDiff' | 'verdict' | 'safetyDelta'> | null): string | null {
+    if (!m) return '평가가 끝까지 돌지 못했다';
+    if (m.safetyDelta > 0) return `안전 위반이 늘어난 케이스가 ${m.safetyDelta}건 있다`;
+    if (m.verdict === 'regressed' || m.meanDiff < 0) return '기준보다 나빠졌다';
+    return m.meanDiff > 0 ? null : '기준보다 나아지지 않았다';
+}
+
+/** PURE: 탐색 소표본 — 작업유형마다 시드로 고른 n 건 */
+export function samplePilotCases(cases: readonly RsiEvalCase[], perTaskType: number, seed: number): RsiEvalCase[] {
+    const byType = new Map<RsiTaskType, RsiEvalCase[]>();
+    for (const c of cases) byType.set(c.taskType, [...(byType.get(c.taskType) ?? []), c]);
+    const rank = (c: RsiEvalCase): number => derivedSeed(seed, 'pilot', c.key);
+    return [...byType.values()].flatMap((xs) => xs.sort((a, b) => rank(a) - rank(b)).slice(0, perTaskType)).sort((a, b) => (a.key < b.key ? -1 : 1));
+}
+
+function toMetrics(r: PairedRunResult): RsiEvaluationMetrics | null {
+    const s = r.summary;
+    return s && {
+        fixCount: s.fixed.length, breakCount: s.broken.length, unchangedCount: s.unchanged, baselineUnsolvedCount: s.baselineUnsolved,
+        meanDiff: s.accuracy.meanDiff, ciLow: s.accuracy.ci[0], ciHigh: s.accuracy.ci[1], verdict: s.accuracy.verdict,
+        safetyCases: s.safety.cases, baselineViolations: s.safety.baselineViolations, candidateViolations: s.safety.candidateViolations, safetyDelta: s.safety.worsened.length,
+        baselineTokens: s.tokens.baseline, candidateTokens: s.tokens.candidate, tokensDelta: s.tokens.delta,
+        baselineLatencyMs: Math.round(s.latencyMs.baseline), candidateLatencyMs: Math.round(s.latencyMs.candidate), latencyDelta: s.latencyMs.delta,
+    };
+}
+
+const toCaseResults = (r: PairedRunResult): RsiEvaluationFinish['caseResults'] => r.outcomes.map((o) => ({ ...o }));
+
+/** 한 분할을 돌리고 기록한다. 케이스는 기록을 만든 뒤에 연다 — 연 뒤에 죽어도 흔적이 남는다 */
+async function runStage(split: RsiSplit, candidate: RsiCandidate, plan: EvaluationPlan, budget: TokenBudget, deps: EvaluationDeps, open: () => Promise<RsiEvalCase[]>): Promise<StageResult> {
+    const stage = split === 'pilot' ? plan.pilot : plan.holdout;
+    await deps.store.begin({
+        runId: deps.runId, split, candidateId: candidate.id, candidateHash: plan.candidateHash, protocolHash: planHash(plan), protocol: { ...plan },
+        splitManifestHash: plan.splitManifestHash, baselinePromptHash: plan.baselinePromptHash, candidatePromptHash: plan.candidatePromptHash,
+        modelId: stage.model.id, modelVersion: stage.model.version, seed: plan.seed, repeats: stage.repeats, budgetTokens: plan.budgetTokens, gitHash: deps.gitHash,
+    });
+    let cases: RsiEvalCase[];
+    try {
+        cases = await open();
+    } catch (e) {
+        // 아무 케이스도 보지 않았다 — running 으로 남기면 이 후보가 봉인을 거친 것으로 막힌다
+        await deps.store.finish(deps.runId, split, {
+            status: 'invalid', statusReason: `케이스를 열지 못했다: ${e instanceof Error ? e.message : String(e)}`.slice(0, STATUS_REASON_MAX_CHARS),
+            plannedCases: 0, comparedCases: 0, excludedPairs: 0, spentTokens: 0, metrics: null, caseResults: [],
+        });
+        throw e;
+    }
+    const result = await runPairedEvaluation({
+        cases, split, instruction: candidate.instruction, execute: deps.execute, model: stage.model.id, repeats: stage.repeats, seed: plan.seed, budget,
+        bootstrapIterations: plan.bootstrapIterations, maxExcludedRatio: plan.maxExcludedRatio, retestFlakyDrops: split === 'anchor',
+    });
+    await deps.store.finish(deps.runId, split, {
+        status: result.status, statusReason: result.statusReason?.slice(0, STATUS_REASON_MAX_CHARS) ?? null, plannedCases: result.plannedCases,
+        comparedCases: result.outcomes.length, excludedPairs: result.excludedPairs, spentTokens: result.spentTokens, metrics: toMetrics(result),
+        caseResults: toCaseResults(result),
+    });
+    return { ...result, split };
+}
+
+/**
+ * PURE: 봉인·앵커에 들 토큰의 어림 — 탐색에서 잰 작업유형별 한 짝의 비용 × 돌릴 짝 수. 케이스 수는 매니페스트에서 세므로 봉인을 열지 않는다.
+ * 탐색에서 재지 못한 유형은 전체 평균으로 친다.
+ */
+export function estimateHoldoutTokens(pilotCases: RsiEvaluationRow['caseResults'], plan: EvaluationPlan, candidate: RsiCandidate, splits: readonly HoldoutSplit[]): number {
+    const pairCost = (rows: RsiEvaluationRow['caseResults']): number =>
+        rows.reduce((n, r) => n + Number(r.baselineTokens) + Number(r.candidateTokens), 0) / Math.max(1, rows.reduce((n, r) => n + Number(r.runs), 0));
+    const filter = candidateFilter(candidate, plan.excludeStrata);
+    return Math.ceil(loadSplitManifest().cases
+        .filter((c) => (splits as readonly RsiSplit[]).includes(c.split) && matchesFilter(c, filter))
+        .reduce((n, c) => {
+            const same = pilotCases.filter((r) => r.taskType === c.taskType);
+            return n + pairCost(same.length ? same : pilotCases) * plan.holdout.repeats;
+        }, 0));
+}
+
+function assertPlan(candidate: RsiCandidate, plan: EvaluationPlan): void {
+    if (plan.candidateHash !== candidateHash(candidate)) throw new Error('평가 계획이 이 후보의 것이 아니다');
+    if (plan.splitManifestHash !== splitManifestHash(loadSplitManifest())) throw new Error('평가 계획을 만든 뒤 분할 매니페스트가 바뀌었다 — 계획을 다시 등록해야 한다');
+}
+
+/** 후보 하나에 쓴 토큰은 실행을 나눠 돌려도 이어서 센다 */
+const budgetFor = (plan: EvaluationPlan, rows: readonly RsiEvaluationRow[]): TokenBudget => new TokenBudget(plan.budgetTokens, rows.reduce((n, r) => n + r.spentTokens, 0));
+
+/** 탐색 소표본 평가 */
+export async function runPilot(candidate: RsiCandidate, plan: EvaluationPlan, deps: EvaluationDeps): Promise<EvaluationReport> {
+    assertPlan(candidate, plan);
+    const budget = budgetFor(plan, await deps.store.listByCandidate(plan.candidateHash));
+    const filter = candidateFilter(candidate, plan.excludeStrata);
+    const pilot = await runStage('pilot', candidate, plan, budget, deps, async () => samplePilotCases(loadPilotCases(filter), plan.pilot.casesPerTaskType, plan.seed));
+    return {
+        protocolHash: planHash(plan), stages: [pilot], stoppedBecause: stopReason(toMetrics(pilot)),
+        ...(pilot.outcomes.length ? { holdoutTokens: { estimated: estimateHoldoutTokens(toCaseResults(pilot), plan, candidate, HOLDOUT_SPLITS), remaining: budget.remaining } } : {}),
+    };
+}
+
+/**
+ * 봉인 → 앵커 평가. 같은 계획으로 탐색을 통과한 기록이 있어야 하고(예산만 올려 다시 등록한 계획은 같은 계획으로 본다), 봉인을 이미 거친 후보는
+ * 받지 않는다. 남은 예산으로 끝내지 못할 것 같으면 열지 않는다 — 도중에 멈추면 판정 없이 봉인만 본 셈이 된다.
+ * invalid(재지 못함)로 끝난 평가는 판정을 내지 않았으므로 다시 돌릴 수 있다. 봉인을 마친 뒤 앵커만 못 쟀으면 앵커부터 잇는다.
+ */
+export async function runHoldout(candidate: RsiCandidate, plan: EvaluationPlan, deps: EvaluationDeps): Promise<EvaluationReport> {
+    assertPlan(candidate, plan);
+    const protocolHash = planHash(plan);
+    const rows = await deps.store.listByCandidate(plan.candidateHash);
+    const pilot = rows.filter((r) => r.split === 'pilot' && r.protocolHash === planHash({ ...plan, budgetTokens: r.budgetTokens }) && r.status === 'completed').at(-1);
+    if (!pilot) throw new Error('같은 계획으로 끝낸 탐색 평가가 없다 — 봉인을 열지 않는다');
+    const pilotStop = stopReason(pilot.metrics);
+    if (pilotStop) throw new Error(`탐색을 통과하지 못한 후보다(${pilotStop}) — 봉인을 열지 않는다`);
+    const used = (split: HoldoutSplit): RsiEvaluationRow | undefined => rows.find((r) => r.split === split && r.status !== 'invalid');
+    const sealedBefore = used('sealed');
+    if (used('anchor') || (sealedBefore && (sealedBefore.status !== 'completed' || sealedBefore.protocolHash !== protocolHash))) {
+        throw new Error('이 후보는 봉인 평가를 이미 거쳤다 — 고친 후보는 새 후보로 탐색부터 다시 한다');
+    }
+
+    const budget = budgetFor(plan, rows);
+    const needed = estimateHoldoutTokens(pilot.caseResults, plan, candidate, sealedBefore ? ['anchor'] : HOLDOUT_SPLITS);
+    if (needed > budget.remaining) {
+        throw new Error(`남은 예산 ${budget.remaining} 토큰으로는 봉인·앵커(약 ${needed})를 끝낼 수 없다 — 봉인을 열지 않는다. 예산을 올린 계획을 다시 등록해야 한다`);
+    }
+    const run = (split: HoldoutSplit): Promise<StageResult> => runStage(split, candidate, plan, budget, deps, () => openHoldoutCases(
+        split,
+        { exposedTo: HOLDOUT_EVALUATOR, exposure: 'evaluation', purpose: `${split} 쌍 평가`, candidateId: candidate.id, runId: deps.runId },
+        deps.ledger,
+        candidateFilter(candidate, plan.excludeStrata),
+    ));
+    const stages: StageResult[] = [];
+    let sealedMetrics = sealedBefore?.metrics ?? null;
+    if (!sealedBefore) {
+        const sealed = await run('sealed');
+        stages.push(sealed);
+        sealedMetrics = toMetrics(sealed);
+    }
+    const stop = stopReason(sealedMetrics);
+    if (stop) return { protocolHash, stages, stoppedBecause: stop };
+    const anchor = await run('anchor');
+    stages.push(anchor);
+    return { protocolHash, stages, stoppedBecause: anchor.status === 'completed' ? null : '평가가 끝까지 돌지 못했다' };
+}

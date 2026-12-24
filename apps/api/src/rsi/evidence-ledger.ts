@@ -3,12 +3,14 @@
  *
  * - RSI_ENABLED 가 꺼져 있으면 아무것도 쓰지 않고, 부르는 쪽이 넘긴 조립 함수도 실행하지 않는다.
  * - 실행 중인 작업·채팅에서는 recordEvidence 를 쓴다: 기다리지 않고, 어떤 실패도 밖으로 던지지 않는다.
+ * - 평가 실행의 채팅은 받지 않는다(config/evaluation-run). 평가가 만든 에이전트 작업은 수집 질의가 뺀다.
  * - 본문은 저장하지 않는다. 원본은 task_ref 가 가리키는 기존 표에 있다.
  *
  * @module rsi/evidence-ledger
  */
 import { createHash } from 'node:crypto';
 import { getConfig } from '../config/env';
+import { isEvalChatUserId } from '../config/evaluation-run';
 import { RSI_EVIDENCE } from '../config/rsi';
 import { getPool } from '../data/models/unified-database';
 import { RsiEvidenceRepository } from '../data/repositories/rsi-evidence-repository';
@@ -64,8 +66,10 @@ export function toEvidenceRow(event: EvidenceEvent, now: Date = new Date()): Evi
 
 /** 증거를 저장하고 새로 들어간 행 수를 돌려준다. 꺼져 있으면 0. DB 오류는 던진다 — 기다리는 쪽(수집기·API)이 처리한다. */
 export async function appendEvidence(events: readonly EvidenceEvent[], repo?: RsiEvidenceRepository): Promise<number> {
-    if (!getConfig().rsi.enabled || events.length === 0) return 0;
-    return (repo ?? new RsiEvidenceRepository(getPool())).insertMany(events.map((e) => toEvidenceRow(e)));
+    if (!getConfig().rsi.enabled) return 0;
+    const kept = events.filter((e) => !isEvalChatUserId(e.userId));
+    if (kept.length === 0) return 0;
+    return (repo ?? new RsiEvidenceRepository(getPool())).insertMany(kept.map((e) => toEvidenceRow(e)));
 }
 
 /** 실행 경로에서 부르는 기록 — 기다리지 않고 던지지 않는다. 이벤트 조립도 꺼져 있으면 하지 않는다. */

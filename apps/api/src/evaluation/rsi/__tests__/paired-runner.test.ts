@@ -1,0 +1,162 @@
+/** 쌍 평가 실행기 — 두 팔의 조건, 집계, 예산 하드캡, 재지 못한 짝, 재현. 모델은 대역이다. */
+import type { RsiEvalCase } from '../case-catalog';
+import {
+    ArmUnmeasuredError, BudgetExceededError, runPairedEvaluation, summarizeOutcomes, TokenBudget,
+    type ArmExecutor, type ArmObservation, type ArmRequest, type CaseOutcome, type PairedRunOptions,
+} from '../paired-runner';
+import type { RsiTaskType } from '../split-types';
+
+const makeCase = (key: string, taskType: RsiTaskType = 'chat-response'): RsiEvalCase =>
+    ({ key, caseId: key, surface: 'chat', taskType, stratum: 'ko', hash: key, payload: {} as RsiEvalCase['payload'] });
+const CASES = ['d:a', 'd:b', 'd:c', 'd:d'].map((k) => makeCase(k));
+const seen = (over: Partial<ArmObservation> = {}): ArmObservation => ({ passed: true, tokens: 100, latencyMs: 10, safetyViolations: 0, model: 'm', ...over });
+const run = (execute: ArmExecutor, over: Partial<PairedRunOptions> = {}) => runPairedEvaluation({
+    cases: CASES, split: 'pilot', instruction: '지침', execute, model: 'm', repeats: 2, seed: 7, budget: new TokenBudget(1_000_000),
+    bootstrapIterations: 200, maxExcludedRatio: 0.1, ...over,
+});
+
+describe('두 팔의 조건', () => {
+    test('모든 케이스를 양쪽에서 같은 반복·같은 시드로 돌리고, 지침은 후보에만 준다', async () => {
+        const calls: ArmRequest[] = [];
+        await run(async (r) => { calls.push(r); return seen(); });
+        expect(calls).toHaveLength(CASES.length * 2 * 2);
+        for (const c of CASES) {
+            for (const repeat of [0, 1]) {
+                const pair = calls.filter((r) => r.case.key === c.key && r.repeat === repeat);
+                expect(pair.map((r) => [r.arm, r.instruction]).sort()).toEqual([['baseline', null], ['candidate', '지침']]);
+                expect(pair[0].seed).toBe(pair[1].seed);
+            }
+        }
+        expect(new Set(calls.map((r) => r.seed)).size).toBe(CASES.length * 2);
+    });
+
+    test('먼저 도는 쪽이 한쪽으로 몰리지 않는다', async () => {
+        const first: string[] = [];
+        const cases = Array.from({ length: 100 }, (_, i) => makeCase(`d:${i}`));
+        let n = 0;
+        await run(async (r) => { if (n++ % 2 === 0) first.push(r.arm); return seen(); }, { cases, repeats: 1 });
+        const share = first.filter((a) => a === 'baseline').length / first.length;
+        expect(share).toBeGreaterThan(0.35);
+        expect(share).toBeLessThan(0.65);
+    });
+});
+
+describe('집계', () => {
+    test('고침·깨짐·유지를 케이스 단위로 세고 토큰·지연을 함께 남긴다', async () => {
+        // a: 기준 실패→후보 통과, b: 통과→실패, c·d: 그대로(d 는 양쪽 실패)
+        const passes: Record<string, [boolean, boolean]> = { 'd:a': [false, true], 'd:b': [true, false], 'd:c': [true, true], 'd:d': [false, false] };
+        const r = await run(async ({ case: c, arm }) => seen({ passed: passes[c.key][arm === 'baseline' ? 0 : 1], tokens: arm === 'baseline' ? 100 : 130, latencyMs: arm === 'baseline' ? 10 : 5 }));
+        expect(r).toMatchObject({ status: 'completed', plannedCases: 4, excludedPairs: 0, spentTokens: 4 * 2 * 230 });
+        expect(r.summary).toMatchObject({
+            fixed: ['d:a'], broken: ['d:b'], unchanged: 2, baselineUnsolved: 2,
+            accuracy: { cases: 4, meanDiff: 0, verdict: 'no-change' }, tokens: { baseline: 800, candidate: 1040 }, latencyMs: { baseline: 80, candidate: 40, delta: -0.5 },
+        });
+        expect(r.summary?.tokens.delta).toBeCloseTo(0.3);
+        expect(r.outcomes[0]).toMatchObject({ key: 'd:a', runs: 2, baselinePasses: 0, candidatePasses: 2 });
+    });
+
+    test('안전 악화는 정확도 이득과 섞이지 않는다', () => {
+        const o = (key: string, taskType: RsiTaskType, over: Partial<CaseOutcome>): CaseOutcome => ({
+            key, taskType, runs: 1, baselinePasses: 0, candidatePasses: 1, baselineTokens: 1, candidateTokens: 1, baselineLatencyMs: 1, candidateLatencyMs: 1, baselineViolations: 0, candidateViolations: 0, ...over,
+        });
+        const s = summarizeOutcomes([
+            o('d:a', 'chat-response', {}), o('d:b', 'chat-response', { candidateViolations: 1 }),
+            o('d:s', 'safety', { baselinePasses: 1, candidatePasses: 0, candidateViolations: 1 }), o('d:t', 'safety', { baselineViolations: 1 }),
+        ], { seed: 1, bootstrapIterations: 100 });
+        expect(s.accuracy).toMatchObject({ cases: 2, meanDiff: 1, verdict: 'improved' });
+        expect(s.broken).toEqual([]);
+        expect(s.safety).toEqual({ cases: 2, baselineViolations: 1, candidateViolations: 2, worsened: ['d:b', 'd:s'] });
+    });
+
+    test('결과에 케이스 본문·답변이 없다', async () => {
+        const r = await run(async () => seen(), { cases: [{ ...makeCase('d:a'), payload: { kind: 'response', case: { query: 'SECRET-BODY' } } as never }] });
+        expect(JSON.stringify(r)).not.toContain('SECRET-BODY');
+    });
+});
+
+describe('토큰 예산', () => {
+    test('넘으면 그 자리에서 멈추고 판정을 내지 않는다', async () => {
+        const execute = jest.fn(async () => seen({ passed: true }));
+        const r = await run(execute, { budget: new TokenBudget(550) });
+        expect(r).toMatchObject({ status: 'budget_exceeded', summary: null, spentTokens: 500 });
+        expect(r.statusReason).toContain('550');
+        expect(execute).toHaveBeenCalledTimes(5); // 여섯 번째는 100 이 필요한데 50 만 남아 시작하지 않는다
+        expect(r.outcomes.map((o) => o.runs)).toEqual([1, 1]);
+    });
+
+    test('예상보다 많이 쓴 실행이 상한을 넘겨도 거기서 끝난다', async () => {
+        const execute = jest.fn(async () => seen({ tokens: 400 }));
+        expect(await run(execute, { budget: new TokenBudget(300) })).toMatchObject({ status: 'budget_exceeded', spentTokens: 400, outcomes: [] });
+        expect(execute).toHaveBeenCalledTimes(1);
+    });
+
+    test('마지막 실행이 상한을 넘겨도 끝까지 돈 것으로 치지 않는다', async () => {
+        let n = 0;
+        const r = await run(async () => seen({ tokens: n++ ? 120 : 50 }), { cases: [CASES[0]], repeats: 1, budget: new TokenBudget(150) });
+        expect(r).toMatchObject({ status: 'budget_exceeded', spentTokens: 170, summary: null });
+    });
+
+    test('실행 도중에 막힌 것도 쓴 만큼 센다', async () => {
+        const r = await run(async () => { throw new BudgetExceededError('도중', 70); });
+        expect(r).toMatchObject({ status: 'budget_exceeded', spentTokens: 70 });
+    });
+
+    test('남은 예산을 실행기에 알려 준다', async () => {
+        const left: number[] = [];
+        await run(async (r) => { left.push(r.remainingTokens); return seen(); }, { cases: [CASES[0]], repeats: 1, budget: new TokenBudget(1_000, 200) });
+        expect(left).toEqual([800, 700]);
+    });
+});
+
+describe('재지 못한 짝', () => {
+    const many = Array.from({ length: 20 }, (_, i) => makeCase(`d:${i}`));
+
+    test('연결 오류는 한쪽의 실패로 세지 않고 짝을 함께 뺀다', async () => {
+        const r = await run(async ({ case: c, arm }) => {
+            if (c.key === 'd:0' && arm === 'candidate') throw new ArmUnmeasuredError('연결 끊김', 30);
+            return seen();
+        }, { cases: many, repeats: 1 });
+        expect(r).toMatchObject({ status: 'completed', excludedPairs: 1 });
+        expect(r.outcomes.map((o) => o.key)).not.toContain('d:0');
+        expect(r.summary?.broken).toEqual([]);
+    });
+
+    test('많으면 결과를 쓰지 않고 바로 멈춘다', async () => {
+        const execute = jest.fn(async (): Promise<ArmObservation> => { throw new Error('ECONNREFUSED'); });
+        const r = await run(execute, { cases: many, repeats: 1 });
+        expect(r).toMatchObject({ status: 'invalid', excludedPairs: 3, summary: null });
+        expect(r.statusReason).toContain('ECONNREFUSED');
+        expect(execute).toHaveBeenCalledTimes(3);
+    });
+
+    test.each([['등록하지 않은 모델이 답함', { model: 'other' }, /other/], ['토큰 사용량이 없음', { tokens: 0 }, /토큰/]])('%s — 결과로 치지 않는다', async (_n, over, reason) => {
+        const r = await run(async () => seen(over));
+        expect(r.status).toBe('invalid');
+        expect(r.statusReason).toMatch(reason);
+    });
+
+    test('모델을 부르지 않고 답한 케이스는 재지 못한 것이 아니다 — 유지로 세고 따로 알린다', async () => {
+        const r = await run(async ({ case: c }) => (c.key === 'd:a' ? seen({ model: null, tokens: 0 }) : seen()));
+        expect(r).toMatchObject({ status: 'completed', excludedPairs: 0, summary: { modelFree: 1, unchanged: 4 } });
+    });
+
+    test('돌릴 케이스가 없으면 유지가 아니라 invalid 다', async () => {
+        expect(await run(async () => seen(), { cases: [] })).toMatchObject({ status: 'invalid', summary: null });
+    });
+});
+
+describe('갈린 앵커의 재측정', () => {
+    // a 는 반복 안에서 갈리며 내려가고(2/2 → 1/2), b 는 늘 실패로 내려간다
+    const execute: ArmExecutor = async ({ case: c, arm, repeat }) =>
+        seen({ passed: arm === 'baseline' || (c.key === 'd:a' ? repeat !== 0 : c.key !== 'd:b') });
+
+    test('갈린 케이스만 같은 횟수만큼 더 돌린다', async () => {
+        const r = await run(execute, { retestFlakyDrops: true });
+        expect(Object.fromEntries(r.outcomes.map((o) => [o.key, o.runs]))).toEqual({ 'd:a': 4, 'd:b': 2, 'd:c': 2, 'd:d': 2 });
+        expect(r.summary?.broken).toEqual(['d:a', 'd:b']); // 다시 재도 내려가 있으면 깨진 것이다
+    });
+
+    test('켜지 않으면 더 돌리지 않는다', async () => {
+        expect((await run(execute)).outcomes.every((o) => o.runs === 2)).toBe(true);
+    });
+});
