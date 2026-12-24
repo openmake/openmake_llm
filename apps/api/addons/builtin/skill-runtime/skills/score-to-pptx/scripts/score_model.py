@@ -218,6 +218,8 @@ def where(measure):
 def load_score(data):
     """score.json 을 풀어 쓴다 — 마디마다 그 자리의 조성·박자·음표를 붙인다. 문제는 모아서 돌려준다."""
     errors, warnings, questions = [], [], []
+    if not isinstance(data, dict):
+        raise ScoreError('score.json 은 {"title": …, "measures": […]} 모양으로 적으세요')
     measures = data.get('measures')
     if not isinstance(measures, list) or not measures:
         raise ScoreError('measures 가 비어 있습니다')
@@ -241,9 +243,13 @@ def load_score(data):
                 _whole(raw[name], name, at)
         for number in raw['ending'] if isinstance(raw.get('ending'), list) else [raw['ending']] if raw.get('ending') is not None else []:
             _whole(number, 'ending', at)
-        if not isinstance(raw.get('lyrics') or '', (str, dict)):
+        texts = raw.get('lyrics') or ''
+        if not isinstance(texts, (str, dict)) or (isinstance(texts, dict) and not all(isinstance(t or '', str) for t in texts.values())):
             raise ScoreError(f'{at}: lyrics 는 {{"1": "…"}} 이나 "…" 로 적으세요 — 지금은 {raw["lyrics"]!r}')
-        for mark in raw.get('marks') or []:
+        marks = raw.get('marks') or []
+        if not isinstance(marks, list) or not all(isinstance(mark, str) for mark in marks):
+            raise ScoreError(f'{at}: marks 는 ["repeat-end"] 처럼 목록으로 적으세요 — 지금은 {marks!r}')
+        for mark in marks:
             if mark not in MARKS:
                 errors.append(f"{at}: 모르는 표시 {mark!r} — {', '.join(sorted(MARKS))} 중에서 적으세요")
         if raw.get('unsure'):
@@ -359,7 +365,7 @@ def unfold(score):
             raise ScoreError('order 는 [{"from": 1, "to": 8, "verse": 1}] 처럼 적으세요')
         for item in score['order']:
             first, last, verse = item.get('from'), item.get('to'), item.get('verse')
-            if first not in index or last not in index or index[first] > index[last]:
+            if not (isinstance(first, int) and isinstance(last, int)) or first not in index or last not in index or index[first] > index[last]:
                 raise ScoreError(f'order 의 {item!r} 를 마디에서 찾을 수 없습니다')
             if verse is not None and verse not in verses:
                 raise ScoreError(f'order 의 {item!r} — {verse}절이 verses {verses} 에 없습니다')
@@ -431,7 +437,11 @@ def verse_faults(score, played):
     for n, texts in written.items():
         lost = [f'"{text}"' if k == 'all' else f'{k}절 "{text}"' for k, text in texts.items() if k in expected and (n, k) not in sung]
         if lost:
-            (notes if score['order'] else errors).append(f"{where(by_n[n])}: 적어 둔 가사를 한 번도 부르지 않습니다 — {', '.join(lost)}")
+            fault = f"{where(by_n[n])}: 적어 둔 가사를 한 번도 부르지 않습니다 — {', '.join(lost)}"
+            if score['order']:
+                notes.append(fault)
+            else:
+                errors.append(fault + '. 다음 절의 첫 음절이 도돌이표 앞에 걸린 것이면 score-format.md 의 "못갖춘마디와 도돌이표" 대로 적으세요')
     notes += [f'{v}절은 부르지 않습니다(omit)' for v in score['omit']]
     return list(dict.fromkeys(errors)), questions, notes
 
