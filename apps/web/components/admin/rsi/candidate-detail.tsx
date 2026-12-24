@@ -132,14 +132,14 @@ function PromotionSection({ promotion }: { promotion: NonNullable<RsiCandidateDe
         : <p className="text-xs text-muted">{t("canary.notObserved")}</p>}
       <h4 className="mt-4 text-xs font-medium text-muted">{t("detail.history")}</h4>
       <Table>
-        <thead><tr><Th>{t("detail.at")}</Th><Th>{t("detail.step")}</Th><Th>{t("detail.by")}</Th><Th>{t("detail.reason")}</Th></tr></thead>
+        <thead><tr><Th>{t("detail.at")}</Th><Th>{t("detail.step")}</Th><Th className="whitespace-nowrap">{t("detail.by")}</Th><Th>{t("detail.reason")}</Th></tr></thead>
         <tbody>
           {promotion.history.map((h, i) => (
             <tr key={i}>
               <Td className="whitespace-nowrap text-xs">{date(h.at)}</Td>
               <Td className="whitespace-nowrap text-xs">{label("steps", h.step)}{h.event && <span className="block font-medium">{label("lineage.kinds", h.event)}</span>}</Td>
-              <Td className="text-xs"><Actor by={h.by} /></Td>
-              <Td className="text-xs">{h.reason ? <UntrustedText text={h.reason} /> : "—"}</Td>
+              <Td className="min-w-16 text-xs"><Actor by={h.by} /></Td>
+              <Td className="min-w-48 text-xs">{h.reason ? <UntrustedText text={h.reason} /> : "—"}</Td>
             </tr>
           ))}
         </tbody>
@@ -191,8 +191,9 @@ function GateSection({ gate, outdated }: { gate: RsiGate | null; outdated: boole
       {outdated && <p data-testid="rsi-outdated" className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-xs font-medium text-warn">{t("detail.judgmentOutdated")}</p>}
       {gate && gate.breaks.anchor_repeated.length > 0 && (
         <div data-testid="rsi-anchor-repeated" className="mt-2 rounded-md border border-danger/40 bg-danger-soft px-3 py-2 text-xs">
-          <p className="text-xs font-semibold text-danger">{t("detail.anchorBlocked")}</p>
-          <p className="mt-1.5 text-xs text-fg-2">{t("detail.anchorRepeated")}</p>
+          {/* 규칙이 바뀌기 전에 난 판정은 보류가 아닐 수 있다 */}
+          {byId.get("anchor")?.result === "hold" && <p className="mb-1.5 text-xs font-semibold text-danger">{t("detail.anchorBlocked")}</p>}
+          <p className="text-xs text-fg-2">{t("detail.anchorRepeated")}</p>
           <ul className="mt-0.5 space-y-0.5">{gate.breaks.anchor_repeated.map((name) => <li key={name}><UntrustedText text={name} className="font-mono text-fg" /></li>)}</ul>
         </div>
       )}

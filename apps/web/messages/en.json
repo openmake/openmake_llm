@@ -4679,7 +4679,7 @@
       "oneOrganization": "This evidence comes from users of a single organization. Terms used only there could leak to other organizations.",
       "noKinds": "This server doesn't report signal types yet. Only the number of signals and users is available.",
       "anchorRepeated": "Cases that broke repeatedly",
-      "anchorBlocked": "On hold: anchor cases that used to work broke repeatedly. It can't be approved as is.",
+      "anchorBlocked": "On hold: cases that used to work broke repeatedly. It can't be approved as is.",
       "judgmentOutdated": "The rules changed after this was judged, so this result is out of date and can't be used to approve it."
     },
     "evaluation": {
@@ -4732,7 +4732,6 @@
       "demoteConfirm": "Stops applying it at every stage and records it in the rejection ledger. This can't be undone.",
       "demoteDone": "Demoted.",
       "changed": "The status changed in the meantime, so the dialog was closed. Check the current status and decide again.",
-      "refresh": "Refresh",
       "resume": "Resume",
       "resumeConfirm": "Applies it again at the stage it was in. The safety events below count as reviewed and aren't counted again. It pauses again if a new one occurs.",
       "resumeDone": "Resumed."

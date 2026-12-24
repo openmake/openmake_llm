@@ -105,7 +105,7 @@ export function CandidateActions({ detail, asking, onAsk, conflict, onConflict }
                   {state.blocked_by ? label("blocked", state.blocked_by) : t("blocked.unknown")}
                 </p>
               )}
-              {state.blocked_by === NO_REVIEW_HASH && <Button size="sm" variant="outline" className="mt-1.5 pointer-coarse:h-11" onClick={() => void refresh()}>{t("actions.refresh")}</Button>}
+              {state.blocked_by === NO_REVIEW_HASH && <Button size="sm" variant="outline" className="mt-1.5 pointer-coarse:h-11" onClick={() => void refresh()}>{t("refresh")}</Button>}
             </div>
           );
         })}

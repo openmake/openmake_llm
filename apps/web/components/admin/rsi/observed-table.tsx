@@ -70,7 +70,7 @@ export function ObservedTable({ rows, headLabel, tailLabel }: { rows: ObservedRo
                 </Td>
               </>
             ) : <Td colSpan={columns} className="text-xs text-muted">{t("canary.notObserved")}</Td>}
-            {tailLabel && <Td className="whitespace-nowrap text-xs">{tail}</Td>}
+            {tailLabel && <Td className="min-w-24 text-xs">{tail}</Td>}
           </tr>
         ))}
       </tbody>

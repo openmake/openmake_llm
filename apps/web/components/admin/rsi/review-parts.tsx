@@ -71,8 +71,8 @@ export function PauseFacts({ promotion: { paused_at, history, observed } }: { pr
     <dl data-testid="rsi-pause-facts">
       <RsiFact name={t("paused.at")}>{date(paused_at)}</RsiFact>
       <RsiFact name={t("canary.safetyEvents")}>
-        {observed ? t("paused.eventsValue", { events: int(observed.safety_events), users: int(observed.safety_users) }) : t("canary.notObserved")}
-        {observed?.observed_at && <span className="block text-xs text-muted">{t("canary.observedAt", { time: date(observed.observed_at) })}</span>}
+        <span className="block text-right">{observed ? t("paused.eventsValue", { events: int(observed.safety_events), users: int(observed.safety_users) }) : t("canary.notObserved")}</span>
+        {observed?.observed_at && <span className="block text-right text-xs text-muted">{t("canary.observedAt", { time: date(observed.observed_at) })}</span>}
       </RsiFact>
       {pause?.reason && <RsiFact name={t("paused.reason")}><UntrustedText text={pause.reason} /></RsiFact>}
     </dl>

@@ -4679,7 +4679,7 @@
       "oneOrganization": "Diese Belege stammen nur von Personen einer einzigen Organisation. Begriffe, die nur dort üblich sind, könnten an andere Organisationen gelangen.",
       "noKinds": "Dieser Server nennt die Signalarten noch nicht. Sichtbar sind nur die Zahl der Signale und Personen.",
       "anchorRepeated": "Wiederholt verschlechterte Fälle",
-      "anchorBlocked": "Zurückgestellt: Zuvor bestandene Anker-Fälle sind wiederholt fehlgeschlagen. So ist keine Genehmigung möglich.",
+      "anchorBlocked": "Zurückgestellt: Bisher gelöste Fälle haben sich wiederholt verschlechtert. So ist keine Genehmigung möglich.",
       "judgmentOutdated": "Nach dem Urteil haben sich die Regeln geändert. Dieses Ergebnis ist veraltet und reicht für eine Genehmigung nicht aus."
     },
     "evaluation": {
@@ -4732,7 +4732,6 @@
       "demoteConfirm": "Beendet die Anwendung in allen Stufen und vermerkt dies im Ablehnungsregister. Dies lässt sich nicht rückgängig machen.",
       "demoteDone": "Zurückgestuft.",
       "changed": "Der Status hat sich inzwischen geändert, daher wurde der Dialog geschlossen. Prüfen Sie den aktuellen Status und entscheiden Sie erneut.",
-      "refresh": "Aktualisieren",
       "resume": "Fortsetzen",
       "resumeConfirm": "Wendet die Hinweise wieder in derselben Stufe an. Die Sicherheitsereignisse unten gelten als geprüft und zählen nicht mehr. Bei einem neuen Ereignis wird erneut pausiert.",
       "resumeDone": "Fortgesetzt."

@@ -43,7 +43,7 @@ export function RsiCanaryOptIn() {
         <FieldRow inline title={t("title")} description={t("description")}>
           <Switch label={t("title")} isLabelHidden value={data.opted_in} isDisabled={saving || (!data.available && !data.opted_in)} onChange={(next) => void change(next)} />
         </FieldRow>
-        {notice && <p className="pb-3 text-xs text-muted">{t(notice)}</p>}
+        {notice && <p className="pb-3 pt-2.5 text-xs text-muted">{t(notice)}</p>}
         {error && <p role="alert" className="pb-3 text-xs text-danger">{error}</p>}
       </CardContent>
     </Card>

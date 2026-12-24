@@ -48,7 +48,7 @@ export function RsiCollectionSetting() {
         <FieldRow inline title={t("title")} description={t("description")}>
           <Switch label={t("title")} isLabelHidden value={data.collecting} isDisabled={saving} onChange={(next) => void change(next)} />
         </FieldRow>
-        {data.active === false && <p className="pb-3 text-xs text-muted">{t("inactive")}</p>}
+        {data.active === false && <p className="pb-3 pt-2.5 text-xs text-muted">{t("inactive")}</p>}
         {error && <p role="alert" className="pb-3 text-xs text-danger">{error}</p>}
       </CardContent>
     </Card>

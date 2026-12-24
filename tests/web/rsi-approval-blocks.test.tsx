@@ -60,9 +60,9 @@ test('본 내용의 지문이 없으면: 승인을 보내지 않고 새로 고�
     assert.equal(v.window.document.getElementById('rsi-blocked-approve')!.textContent, t.blocked.no_review_hash);
     assert.equal(action(v, 'reject')!.disabled, false, '다른 결정에는 지문이 필요 없다');
     shown = detail();
-    await v.click(v.byText('button', t.actions.refresh)!);
+    await v.click(v.byText('button', t.refresh)!);
     await v.until(() => !action(v, 'approve')!.disabled, '승인할 수 있음');
-    assert.equal(v.byText('button', t.actions.refresh), undefined);
+    assert.equal(v.byText('button', t.refresh), undefined);
     assert.deepEqual(posts(v), []);
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }

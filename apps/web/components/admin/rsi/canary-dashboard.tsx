@@ -71,7 +71,7 @@ function ScopeLoad({ scopes, days }: { scopes: RsiMetrics["canary"]["scopes"]; d
       </CardHeader>
       <CardContent>
         <Table>
-          <thead><tr><Th>{t("queue.th.scope")}</Th><Th>{t("queue.surface")}</Th><Th className="text-right">{t("canary.scopeLive")}</Th><Th className="text-right">{t("canary.scopeOverflow")}</Th></tr></thead>
+          <thead><tr><Th>{t("queue.th.scope")}</Th><Th>{t("queue.surface")}</Th><Th className="whitespace-nowrap text-right">{t("canary.scopeLive")}</Th><Th className="whitespace-nowrap text-right">{t("canary.scopeOverflow")}</Th></tr></thead>
           <tbody>
             {scopes.map((s, i) => (
               <tr key={i}>
@@ -136,15 +136,15 @@ function Demotions({ demotions, days }: { demotions: RsiMetrics["canary"]["demot
       <CardContent>
         {demotions.length === 0 ? <p className="text-xs text-muted">{t("canary.noDemotions")}</p> : (
           <Table>
-            <thead><tr><Th>{t("detail.at")}</Th><Th>{t("canary.candidate")}</Th><Th>{t("canary.from")}</Th><Th>{t("detail.by")}</Th><Th>{t("detail.reason")}</Th></tr></thead>
+            <thead><tr><Th>{t("detail.at")}</Th><Th className="whitespace-nowrap">{t("canary.candidate")}</Th><Th>{t("canary.from")}</Th><Th className="whitespace-nowrap">{t("detail.by")}</Th><Th>{t("detail.reason")}</Th></tr></thead>
             <tbody>
               {demotions.map((d, i) => (
                 <tr key={i}>
                   <Td className="whitespace-nowrap text-xs">{date(d.at)}</Td>
                   <Td className="text-xs"><Link href={candidateHref(d.candidate_id)} className="text-accent hover:underline">#{d.candidate_id}</Link></Td>
                   <Td className="whitespace-nowrap text-xs">{label("steps", d.from)}</Td>
-                  <Td className="text-xs">{d.by?.startsWith("system:") ? <StatusBadge tone="warning" label={<Actor by={d.by} />} /> : <Actor by={d.by} />}</Td>
-                  <Td className="text-xs"><ReasonList codes={d.reasons} />{d.note && <UntrustedText text={d.note} />}</Td>
+                  <Td className="min-w-16 text-xs">{d.by?.startsWith("system:") ? <StatusBadge tone="warning" label={<Actor by={d.by} />} /> : <Actor by={d.by} />}</Td>
+                  <Td className="min-w-48 text-xs"><ReasonList codes={d.reasons} />{d.note && <UntrustedText text={d.note} />}</Td>
                 </tr>
               ))}
             </tbody>
