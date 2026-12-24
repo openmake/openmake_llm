@@ -4,6 +4,7 @@
  */
 import { EVAL_TASK_KEY_PREFIX } from '../../config/evaluation-run';
 import type { EvidenceRow } from '../../rsi/evidence-types';
+import { GUIDANCE_STEP_TYPE } from '../../rsi/guidance-note';
 import type { AgentTaskStepDenial } from '../../services/agent-task/step-denial';
 import { BaseRepository } from './base-repository';
 
@@ -27,9 +28,10 @@ export interface TerminalTaskRow {
 
 export interface ToolSignalRow {
     task_id: string;
+    step_type: string;
     tool_name: string | null;
     denial: AgentTaskStepDenial | null;
-    /** 분류에만 쓰는 오류 글 앞부분 — 저장하지 않는다 */
+    /** 분류에만 쓰는 오류 글 앞부분(지침 스텝이면 그 글) — 저장하지 않는다 */
     error_head: string | null;
     created_at: Date;
 }
@@ -69,20 +71,19 @@ export class RsiEvidenceRepository extends BaseRepository {
         return result.rows;
     }
 
-    /** 작업들의 도구 오류·거절 스텝 — 같은 작업이 이미 옮긴 앞선 종료까지의 스텝은 뺀다. */
+    /** 작업들의 도구 오류·거절 스텝과 지침을 넣었다는 스텝 — 같은 작업이 이미 옮긴 앞선 종료까지의 스텝은 뺀다. */
     async listToolSignals(taskIds: readonly string[]): Promise<ToolSignalRow[]> {
         if (taskIds.length === 0) return [];
         const result = await this.query<ToolSignalRow>(
-            `SELECT s.task_id, s.tool_name, s.denial, CASE WHEN s.denial IS NULL THEN LEFT(s.content, 500) END AS error_head, s.created_at
+            `SELECT s.task_id, s.step_type, s.tool_name, s.denial, CASE WHEN s.denial IS NULL THEN LEFT(s.content, 500) END AS error_head, s.created_at
                FROM agent_task_steps s
                JOIN agent_tasks t ON t.id = s.task_id
-              WHERE s.task_id = ANY($1::text[]) AND s.step_type = 'tool_result'
-                AND (s.denial IS NOT NULL OR s.content LIKE 'Error:%')
+              WHERE s.task_id = ANY($1::text[]) AND (s.step_type = $2 OR (s.step_type = 'tool_result' AND (s.denial IS NOT NULL OR s.content LIKE 'Error:%')))
                 AND s.created_at <= t.completed_at
                 AND s.created_at > COALESCE((SELECT MAX(e.ts) FROM rsi_evidence e
                                               WHERE e.task_ref = s.task_id AND e.surface = 'agent_task' AND e.signal_type = 'task_outcome'), '-infinity'::timestamptz)
               ORDER BY s.created_at`,
-            [[...taskIds]],
+            [[...taskIds], GUIDANCE_STEP_TYPE],
         );
         return result.rows;
     }

@@ -5,6 +5,8 @@
  * 증거는 믿을 수 없는 입력이다 — 클라이언트가 올린 요약에는 누구든 문장을 심을 수 있다. 그래서 증거는 사용자 메시지의
  * <evidence_data> 안에 JSON 으로만 싣고 `<` `>` `&` 를 이스케이프해 구획을 닫거나 새 구획을 열 수 없게 한다.
  */
+import { dataBlock, dataLine } from './rsi-data-block';
+
 export interface RubricPromptItem {
     /** 모델이 근거로 인용할 이름(E1, E2 …) */
     ref: string;
@@ -13,8 +15,6 @@ export interface RubricPromptItem {
     occurrences: number;
     detail: Record<string, unknown>;
 }
-
-const escapeForBlock = (json: string): string => json.replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 export function getRubricMessages(p: {
     surface: string;
@@ -44,11 +44,9 @@ export function getRubricMessages(p: {
         '- {"rubrics": [...]} 모양의 JSON 만 출력하세요.',
     ].join('\n');
     const user = [
-        `대상: ${escapeForBlock(JSON.stringify({ surface: p.surface, scope: p.scope }))}`,
+        `대상: ${dataLine({ surface: p.surface, scope: p.scope })}`,
         '',
-        '<evidence_data>',
-        ...p.items.map((item) => escapeForBlock(JSON.stringify(item))),
-        '</evidence_data>',
+        dataBlock('evidence_data', p.items),
         '',
         '위 데이터에서 되풀이된 실패를 막을 루브릭 초안을 JSON 으로 답하세요.',
     ].join('\n');

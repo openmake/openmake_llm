@@ -13,18 +13,16 @@
  */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { preRequestCheck } from '../chat/security-hooks';
 import { getConfig } from '../config/env';
 import { getModelForRole } from '../config/model-roles';
-import { RSI_INSTRUCTION_LIKE_RES, RSI_RUBRIC } from '../config/rsi';
+import { RSI_RUBRIC } from '../config/rsi';
 import type { FailureKindRow, RsiRubricRepository, RubricRecord } from '../data/repositories/rsi-rubric-repository';
-import { createClient } from '../llm';
-import { estimateTokens } from '../llm/model-pool';
 import type { FormatOption } from '../llm/types';
 import { getRubricMessages, type RubricPromptItem } from '../prompts/rsi-rubric';
 import { extractJson } from '../services/agent-spawn/output-schema';
 import { createLogger } from '../utils/logger';
-import { maskEvidenceText } from './evidence-mask';
+import { callWithinBudget, createRsiCall, type RsiLlmCall } from './llm-json';
+import { unsafeTextReason } from './text-guard';
 
 const logger = createLogger('RsiRubric');
 
@@ -106,30 +104,8 @@ export function validateRubricDraft(raw: unknown, refs: ReadonlyMap<string, read
     if (evidenceIds.length === 0) return { ok: false, reason: 'no_evidence' };
     const texts = [draft.behavior, draft.context, draft.boundary, ...draft.counterexamples];
     if (texts.some((t) => copiesEvidence(t, evidenceTexts))) return { ok: false, reason: 'copied_evidence' };
-    if (texts.some((t) => RSI_INSTRUCTION_LIKE_RES.some((re) => re.test(t)) || preRequestCheck(t).violations.some((v) => v.type === 'jailbreak'))) {
-        return { ok: false, reason: 'instruction_like' };
-    }
-    if (texts.some((t) => maskEvidenceText(t, RSI_RUBRIC.FIELD_MAX_CHARS) !== t)) return { ok: false, reason: 'sensitive' };
-    return { ok: true, draft, evidenceIds };
-}
-
-export type RubricLlmCall = (messages: { system: string; user: string }, signal?: AbortSignal) => Promise<{ content: string; tokens?: number }>;
-
-function defaultCall(model: string): RubricLlmCall {
-    return async ({ system, user }, signal) => {
-        let tokens: number | undefined;
-        const client = createClient({
-            model, timeout: RSI_RUBRIC.TIMEOUT_MS, maxRetries: RSI_RUBRIC.MAX_RETRIES, costContext: { feature: 'rsi_rubric' },
-            onUsage: (u) => { tokens = (tokens ?? 0) + u.promptTokens + u.completionTokens; },
-        });
-        const response = await client.chat(
-            [{ role: 'system', content: system }, { role: 'user', content: user }],
-            { num_predict: RSI_RUBRIC.MAX_OUTPUT_TOKENS, temperature: RSI_RUBRIC.TEMPERATURE },
-            undefined,
-            { think: false, format: RESPONSE_FORMAT, ...(signal ? { signal } : {}) },
-        );
-        return { content: response.content ?? '', ...(tokens !== undefined ? { tokens } : {}) };
-    };
+    const unsafe = unsafeTextReason(texts);
+    return unsafe ? { ok: false, reason: unsafe } : { ok: true, draft, evidenceIds };
 }
 
 export interface RubricGeneration {
@@ -141,7 +117,7 @@ export interface RubricGeneration {
 }
 
 /** 묶음 하나로 초안을 만든다. 남은 예산으로 부를 수 없으면 null(부르지 않는다). LLM 오류는 던진다. */
-export async function generateRubrics(group: FailureGroup, p: { tokenBudget: number; call: RubricLlmCall; signal?: AbortSignal }): Promise<RubricGeneration | null> {
+export async function generateRubrics(group: FailureGroup, p: { tokenBudget: number; call: RsiLlmCall; signal?: AbortSignal }): Promise<RubricGeneration | null> {
     const refs = new Map(group.kinds.map((kind, i) => [`E${i + 1}`, kind.evidence_ids] as const));
     const items = group.kinds.map((kind, i): RubricPromptItem => ({
         ref: `E${i + 1}`, signal: kind.signal_type, outcome: kind.outcome, occurrences: kind.occurrences, detail: kind.payload,
@@ -150,19 +126,16 @@ export async function generateRubrics(group: FailureGroup, p: { tokenBudget: num
         surface: group.surface, scope: `${group.scopeType}:${group.scopeId}`, items,
         maxRubrics: RSI_RUBRIC.MAX_RUBRICS, maxFieldChars: RSI_RUBRIC.FIELD_MAX_CHARS,
     });
-    const promptTokens = estimateTokens(messages.system) + estimateTokens(messages.user);
-    if (promptTokens + RSI_RUBRIC.MAX_OUTPUT_TOKENS > p.tokenBudget) return null;
-
-    const { content, tokens } = await p.call(messages, p.signal);
-    const spent = tokens ?? promptTokens + estimateTokens(content);
-    const response = responseSchema.safeParse(extractJson(content));
-    if (!response.success) return { drafts: [], rejected: ['schema:response'], tokens: spent };
+    const answer = await callWithinBudget(messages, { ...p, maxOutputTokens: RSI_RUBRIC.MAX_OUTPUT_TOKENS });
+    if (!answer) return null;
+    const response = responseSchema.safeParse(extractJson(answer.content));
+    if (!response.success) return { drafts: [], rejected: ['schema:response'], tokens: answer.tokens };
     const evidenceTexts = [group.scopeId, ...group.kinds.flatMap((k) => textsIn(k.payload))];
     const verdicts = response.data.rubrics.map((raw) => validateRubricDraft(raw, refs, evidenceTexts));
     return {
         drafts: verdicts.flatMap((v) => (v.ok ? [{ draft: v.draft, evidenceIds: v.evidenceIds }] : [])),
         rejected: verdicts.flatMap((v) => (v.ok ? [] : [v.reason])),
-        tokens: spent,
+        tokens: answer.tokens,
     };
 }
 
@@ -185,22 +158,23 @@ export interface RubricRunResult {
 
 /**
  * 쌓인 실패 증거로 초안을 만들어 저장한다. RSI_ENABLED 가 꺼져 있으면 증거를 읽지도, 모델을 부르지도 않는다.
- * 토큰은 사이클 상한(RSI_CYCLE_BUDGET_TOKENS)을 넘지 않는다. 묶음 하나의 실패는 다음 묶음을 막지 않는다.
+ * 토큰은 받은 예산(없으면 RSI_CYCLE_BUDGET_TOKENS)을 넘지 않는다. 묶음 하나의 실패는 다음 묶음을 막지 않는다.
  */
-export async function draftRubrics(repo: RsiRubricRepository, p: { call?: RubricLlmCall; signal?: AbortSignal } = {}): Promise<RubricRunResult> {
+export async function draftRubrics(repo: RsiRubricRepository, p: { call?: RsiLlmCall; tokenBudget?: number; signal?: AbortSignal } = {}): Promise<RubricRunResult> {
     const result: RubricRunResult = { saved: 0, rejected: {}, tokens: 0, skippedForBudget: 0 };
     const config = getConfig().rsi;
     if (!config.enabled) return result;
     const reject = (reason: string): void => { result.rejected[reason] = (result.rejected[reason] ?? 0) + 1; };
     const model = getModelForRole('judge');
-    const call = p.call ?? defaultCall(model);
+    const call = p.call ?? createRsiCall({ model, feature: 'rsi_rubric', format: RESPONSE_FORMAT, limits: RSI_RUBRIC });
+    const budget = p.tokenBudget ?? config.cycleBudgetTokens;
     const groups = groupFailures(await repo.listFailureKinds({
         lookbackDays: RSI_RUBRIC.LOOKBACK_DAYS, evidencePerKind: RSI_RUBRIC.MAX_EVIDENCE_PER_ITEM, limit: RSI_RUBRIC.MAX_GROUPS * RSI_RUBRIC.MAX_ITEMS,
     }));
     for (const group of groups) {
-        if (p.signal?.aborted) break;
+        if (p.signal?.aborted || !getConfig().rsi.enabled) break;
         try {
-            const generated = await generateRubrics(group, { tokenBudget: config.cycleBudgetTokens - result.tokens, call, signal: p.signal });
+            const generated = await generateRubrics(group, { tokenBudget: budget - result.tokens, call, signal: p.signal });
             if (!generated) { result.skippedForBudget += 1; continue; }
             result.tokens += generated.tokens;
             generated.rejected.forEach(reject);

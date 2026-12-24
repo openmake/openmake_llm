@@ -27,6 +27,8 @@ const KEPT: Readonly<Record<string, string>> = {
     'alert_history.acknowledged_by': '운영 알림을 확인한 관리자',
     'prompt_template_versions.changed_by': '프롬프트 변경 이력',
     'user_extensions.permissions_reviewed_by': '남의 확장에 남은 검토 표시',
+    'rsi_promotions.approved_by': 'RSI 지침을 승인한 관리자 — 지침은 승인한 계정이 지워져도 유효해 승인 이력을 남긴다(249)',
+    'rsi_preregistrations.registered_by': "사용자 id 가 아니라 등록한 역할이다('admin' | 'scheduler', 248)",
 };
 
 const USER_REFERENCE = /(^|_)(user|owner|actor|subject|caller|assignee)(_user)?_(id|key)$|_by$|_by_user_id$|^scope$/;

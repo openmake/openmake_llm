@@ -1,0 +1,34 @@
+/**
+ * 에이전트 작업의 본 루프에 승격된 지침을 싣는다 — 턴을 시작할 때마다 부른다.
+ *
+ *   · 첫 턴(새 작업·재개·후속 세그먼트)에 지침을 고른다. 체크포인트에서 온 옛 구획은 지금 것으로 바꾼다.
+ *   · 그 뒤로는 더하지 않는다. kill-switch 가 켜졌거나 강등·만료된 것만 다음 턴부터 뺀다.
+ *   · 주입이 꺼져 있고 옛 구획도 없으면 대화를 건드리지 않는다.
+ *
+ * @module services/agent-task/rsi-guidance
+ */
+import type { ChatMessage } from '../../llm/types';
+import { withGuidanceBlock } from '../../prompts/rsi-guidance';
+import { agentTaskType } from '../../rsi/agent-task-evidence';
+import { selectGuidance, type GuidanceItem } from '../../rsi/guidance';
+import { GUIDANCE_STEP_TYPE, guidanceNote } from '../../rsi/guidance-note';
+
+export function createTaskGuidance(p: {
+    conversation: readonly ChatMessage[];
+    userId: string;
+    /** 작업 행 — 증거와 같은 작업 유형을 쓴다 */
+    task: Parameters<typeof agentTaskType>[0];
+    modelId: () => string;
+    onNote: (stepType: string, note: string) => void;
+}): () => Promise<void> {
+    let applied: readonly GuidanceItem[] | null = null;
+    return async () => {
+        const first = p.conversation[0];
+        if (first?.role !== 'system' || typeof first.content !== 'string' || applied?.length === 0) return;
+        const current = await selectGuidance({ userId: p.userId, surface: 'agent_task', agentId: null, taskType: agentTaskType(p.task), modelId: p.modelId() });
+        const next: readonly GuidanceItem[] = applied ? applied.filter((a) => current.some((c) => c.id === a.id)) : current;
+        if (next.length !== applied?.length) first.content = withGuidanceBlock(first.content, next.map((item) => item.text));
+        if (!applied && next.length > 0) p.onNote(GUIDANCE_STEP_TYPE, guidanceNote(next.map((item) => item.id)));
+        applied = next;
+    };
+}
