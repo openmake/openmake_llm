@@ -8,7 +8,8 @@ jest.mock('../../config/runtime-limits', () => {
     };
 });
 
-import { verifyCodeArtifacts } from './deliverable-verify';
+import { failureReport, verifyCodeArtifacts } from './deliverable-verify';
+import { workspaceResultFiles } from './workspace-result-files';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 import type { ExtractedArtifact } from '../../llm/artifact-parser';
 import type { ExecResult } from '../task-sandbox/sandbox';
@@ -140,5 +141,48 @@ describe('verifyCodeArtifacts', () => {
         const r = await verifyCodeArtifacts(runtime, [artifact({ lang: 'python' })], ac.signal);
         expect(r.ok).toBe(true);
         expect(cmds).toHaveLength(0);
+    });
+});
+
+describe('failureReport — 진짜 오류가 환경 경고에 가리지 않는다', () => {
+    const NOISE = Array.from({ length: 60 }, () => 'Fontconfig error: No writable cache directories').join('\n');
+
+    it('읽기 전용 홈의 경고를 빼고, 끝에 있는 오류와 종료 코드를 남긴다', async () => {
+        const { runtime } = fakeRuntime(() => ({ ...FAIL, exitCode: 77, stderr: `${NOISE}\n(process:9): dconf-CRITICAL **: unable to create file\nUser installation could not be completed` }));
+        const r = await verifyCodeArtifacts(runtime, [artifact({ lang: 'python' })]);
+        expect(r.report).toContain('종료 코드 77');
+        expect(r.report).toContain('User installation could not be completed');
+        expect(r.report).not.toMatch(/Fontconfig|dconf/);
+    });
+
+    it('긴 출력은 앞이 아니라 끝을 남긴다 — 오류의 까닭은 맨 뒤에 있다', () => {
+        const text = failureReport({ stdout: '', stderr: `${'x'.repeat(5000)}\nValueError: 마디 7`, exitCode: 1 });
+        expect(text).toContain('ValueError: 마디 7');
+        expect(text.length).toBeLessThan(2100);
+    });
+
+    it('stderr 가 경고뿐이면 표준 출력을, 둘 다 없으면 없다고 적는다', () => {
+        expect(failureReport({ stdout: '검사 실패: 3장', stderr: NOISE, exitCode: 1 })).toContain('검사 실패: 3장');
+        expect(failureReport({ stdout: '', stderr: NOISE, exitCode: 1 })).toContain('(출력 없음)');
+        expect(failureReport({ stdout: '', stderr: '', exitCode: null, timedOut: true })).toContain('시간 초과');
+    });
+
+    it('경고만 있고 종료 코드가 0 이면 통과다', async () => {
+        const { runtime } = fakeRuntime(() => ({ ...OK, stderr: NOISE }));
+        expect((await verifyCodeArtifacts(runtime, [artifact({ lang: 'python' })])).status).toBe('passed');
+    });
+});
+
+describe('workspaceResultFiles', () => {
+    const list = (files: string[]): TaskRuntime => ({ listWorkspace: async () => files }) as unknown as TaskRuntime;
+
+    it('문서·이미지만 고르고 코드·중간 자료·올린 파일은 뺀다', async () => {
+        expect(await workspaceResultFiles(list(['deck.PPTX', 'build.py', 'data.json', 'uploads/score.pdf', 'out/preview.png', 'README'])))
+            .toEqual(['deck.PPTX', 'out/preview.png']);
+    });
+
+    it('목록을 못 읽으면 빈 목록', async () => {
+        const broken = { listWorkspace: async () => { throw new Error('gone'); } } as unknown as TaskRuntime;
+        expect(await workspaceResultFiles(broken)).toEqual([]);
     });
 });
