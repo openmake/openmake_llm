@@ -2,6 +2,7 @@
  * @module data/repositories/rsi-evidence-repository
  * @description `rsi_evidence`(242) 적재·보존 정리와, 증거로 옮길 끝난 에이전트 작업 읽기. 정규화·마스킹은 rsi/evidence-ledger 가 한다.
  */
+import { EVAL_TASK_KEY_PREFIX } from '../../config/evaluation-run';
 import type { EvidenceRow } from '../../rsi/evidence-types';
 import type { AgentTaskStepDenial } from '../../services/agent-task/step-denial';
 import { BaseRepository } from './base-repository';
@@ -34,6 +35,8 @@ export interface ToolSignalRow {
 }
 
 const END_KEY_SQL = `'agent_task:' || t.id || ':' || (EXTRACT(EPOCH FROM t.completed_at) * 1000000)::bigint`;
+/** 평가가 만든 작업은 사용자의 작업이 아니다 — 증거에도, 커버리지의 분모에도 넣지 않는다 */
+const notEvalSql = (param: string): string => `NOT starts_with(COALESCE(t.create_idempotency_key, ''), ${param})`;
 
 export class RsiEvidenceRepository extends BaseRepository {
     /** 한 문장으로 넣는다 — 일부만 들어가는 일이 없다. 이미 있는 dedupe_key 는 건너뛴다. */
@@ -50,7 +53,7 @@ export class RsiEvidenceRepository extends BaseRepository {
         return result.rowCount ?? 0;
     }
 
-    /** 아직 증거로 옮기지 않은 끝난 작업 — 오래된 것부터. */
+    /** 아직 증거로 옮기지 않은 끝난 작업 — 오래된 것부터. 평가가 만든 작업은 뺀다. */
     async listUnrecordedTerminalTasks(p: { lookbackHours: number; limit: number }): Promise<TerminalTaskRow[]> {
         const result = await this.query<TerminalTaskRow>(
             `SELECT t.id, t.user_id, t.status, t.model, t.error, t.failure_class, t.completion_path, t.judge_verdict, t.verification_status,
@@ -58,9 +61,10 @@ export class RsiEvidenceRepository extends BaseRepository {
                FROM agent_tasks t
               WHERE t.status IN ('completed', 'failed', 'cancelled')
                 AND t.completed_at > NOW() - make_interval(hours => $1)
+                AND ${notEvalSql('$3')}
                 AND NOT EXISTS (SELECT 1 FROM rsi_evidence e WHERE e.dedupe_key = encode(sha256(convert_to(${END_KEY_SQL}, 'UTF8')), 'hex'))
               ORDER BY t.completed_at LIMIT $2`,
-            [p.lookbackHours, p.limit],
+            [p.lookbackHours, p.limit, EVAL_TASK_KEY_PREFIX],
         );
         return result.rows;
     }
@@ -90,8 +94,9 @@ export class RsiEvidenceRepository extends BaseRepository {
                     COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM rsi_evidence e
                                                     WHERE e.dedupe_key = encode(sha256(convert_to(${END_KEY_SQL}, 'UTF8')), 'hex')))::text AS recorded
                FROM agent_tasks t
-              WHERE t.status IN ('completed', 'failed', 'cancelled') AND t.completed_at > NOW() - make_interval(hours => $1)`,
-            [hours],
+              WHERE t.status IN ('completed', 'failed', 'cancelled') AND t.completed_at > NOW() - make_interval(hours => $1)
+                AND ${notEvalSql('$2')}`,
+            [hours, EVAL_TASK_KEY_PREFIX],
         );
         return { terminal: Number(result.rows[0]?.terminal ?? 0), recorded: Number(result.rows[0]?.recorded ?? 0) };
     }
