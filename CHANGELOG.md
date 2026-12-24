@@ -1,5 +1,38 @@
 # Changelog
 
+## [1.211.0](https://github.com/openmake/openmake_llm/compare/v1.210.0...v1.211.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **eval:** RSI 평가 분할 매니페스트와 봉인 케이스 노출 원장을 추가한다 ([c6bcc20](https://github.com/openmake/openmake_llm/commit/c6bcc20098f38b15c8d1fcc5d9880cb4f6d8d540))
+* **eval:** RSI 후보를 기준과 짝지어 재는 쌍 평가 실행기를 추가한다 ([568fdf0](https://github.com/openmake/openmake_llm/commit/568fdf06f22543215133e5540982cc99a8b2894c))
+* **eval:** 봉인 전용 케이스 96건을 더해 봉인을 151건으로 늘린다 ([5db4d20](https://github.com/openmake/openmake_llm/commit/5db4d2021e1cc653f3d5c3c9ed03c33a1554dd25))
+* **rsi:** 쌍 평가를 코어 설정과 Ring 0 에 잇고 평가 실행을 증거에서 뺀다 ([e89b7db](https://github.com/openmake/openmake_llm/commit/e89b7db6364f2267520d2c982c244b06a97432af))
+
+
+### 🐛 버그 수정
+
+* **chat:** "첨부한 악보를 바탕으로 … 파일을 만들어 줘"를 다시 확정 위임한다 ([fde3d42](https://github.com/openmake/openmake_llm/commit/fde3d428f2addc6aaa71a21cfa08324016620bd2))
+* **chat:** 도구 호출이 시작되면 생각 길이를 더 세지 않고 상한을 넉넉히 둔다 ([6e1ddd8](https://github.com/openmake/openmake_llm/commit/6e1ddd8ee7baf1bbe6926b71ae32a0534f98f86b))
+* **chat:** 맡기지 못해 다시 답하는 턴이 앞 차례의 일을 되풀이하지 않는다 ([457df98](https://github.com/openmake/openmake_llm/commit/457df989bdf408e51e8754820d0713ad1925ff98))
+* **chat:** 문서 파일 제작 요청은 모델의 선택에 맡기지 않고 에이전트 작업으로 보낸다 ([0a189c1](https://github.com/openmake/openmake_llm/commit/0a189c1df797089311940c7182e96565ba8eeac3))
+* **chat:** 본문 없이 추론만 이어지는 호출에 상한을 둔다 ([755846f](https://github.com/openmake/openmake_llm/commit/755846f3e42fe1d64e2f1349cc5f58c250b698ed))
+* **chat:** 사용자가 지금 그 파일을 만들라고 한 말만 확정 위임한다 ([0ed78fc](https://github.com/openmake/openmake_llm/commit/0ed78fc1f25c067c856f586067216ad479033883))
+* **chat:** 위임 답변의 승인 대기 문구를 작업 카드 배지와 같게 쓴다 ([9c9a53d](https://github.com/openmake/openmake_llm/commit/9c9a53d307b2895efe0237f0a2694514709b62c0))
+* **chat:** 작업 카드를 보여 주는 화면에서 위임 도구를 쓸 수 있을 때만 확정 위임한다 ([d829d5a](https://github.com/openmake/openmake_llm/commit/d829d5ab966fba9b983804405be31685019dd961))
+* **chat:** 중단된 턴의 답을 "중단됨" 상태로 남긴다 ([f2d3572](https://github.com/openmake/openmake_llm/commit/f2d35724b7f489e0982cbae690db94540b54d207))
+* **chat:** 채팅에서 맡긴 작업을 카드로 보이고, 이미지만 붙인 파일 제작 요청도 위임한다 ([6618f74](https://github.com/openmake/openmake_llm/commit/6618f7407199be9598d472efc56daa5fda8cf687))
+* **chat:** 파일을 만들라는 말이 분명할 때만 채팅에서 작업으로 확정한다 ([f615512](https://github.com/openmake/openmake_llm/commit/f6155121d2f74eb4e0c3248be1cd31200eebd058))
+* **data:** 글 없이 중단된 답을 집계에서 빼고, 같은 시각이면 다음 질문보다 앞에 둔다 ([3b5d666](https://github.com/openmake/openmake_llm/commit/3b5d66649e29c52189d62103854e24b5c78857e5))
+* **data:** 세션마다 최근 메시지만 자를 때도 중단된 답의 순서를 지킨다 ([f9148a4](https://github.com/openmake/openmake_llm/commit/f9148a4a9f361eb268cdd4727bcf6b0bd1fef8a6))
+
+
+### ♻️ 리팩터링
+
+* **chat:** 채팅 오류 코드 판정을 요청 기록 쪽으로 옮긴다 ([ffa872e](https://github.com/openmake/openmake_llm/commit/ffa872e789d573833df0864b2beab1b74841283f))
+* **config:** 추론 상한 설정을 따로 두어 파일을 600줄 안으로 줄인다 ([e02cf63](https://github.com/openmake/openmake_llm/commit/e02cf632803f2fb532452beefc31b11af8a938e7))
+
 ## [1.210.0](https://github.com/openmake/openmake_llm/compare/v1.209.2...v1.210.0) (2026-12-24)
 
 
