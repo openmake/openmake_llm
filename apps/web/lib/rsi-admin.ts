@@ -126,6 +126,8 @@ export interface RsiRates { samples: number; success_rate: number | null; denial
 
 export interface RsiObserved extends RsiRates {
   since: string;
+  /** 감시가 마지막으로 본 때 */
+  observed_at?: string | null;
   state: "collecting" | "ok" | "breached";
   baseline: RsiRates | null;
   safety_events: number;
@@ -239,6 +241,7 @@ export interface RsiMetrics {
   };
   expiry: {
     expired: number; demoted: number; auto_demoted: number;
+    /** `reevaluated` 는 재평가를 **통과했는지**다 — 재 봤지만 넘지 못한 것도 `false` */
     expiring: Array<{ candidate_id: string; step: string; expires_at: string; reevaluated: boolean }>;
   };
 }

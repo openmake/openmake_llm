@@ -59,6 +59,23 @@ test('카나리: 어긴 기준을 적고, 서버가 주면 자동 강등이 견�
   } finally { await v.cleanup(); }
 });
 
+test('카나리: 감시가 마지막으로 본 때를 적는다 — 주지 않는 서버면 비워 둔다', async () => {
+  const base = metrics();
+  const at = '2026-12-25T03:05:00.000Z';
+  const live = base.canary.live.map((l) => (l.candidate_id === '12' ? { ...l, observed: observed({ observed_at: at }) } : l));
+  const label = t.canary.observedAt.replace('{time}', '').trim();
+  const state = (v: Awaited<ReturnType<typeof mount>>) => v.window.document.querySelector('[data-observed="12"]')!.textContent!;
+  const v = await mount(frame(<CanaryDashboard config={config()} />), routes({ [METRICS]: () => ok({ ...base, canary: { ...base.canary, live } }) }));
+  try {
+    assert.ok(state(v).includes(label), state(v));
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+  const old = await mount(frame(<CanaryDashboard config={config()} />), routes());
+  try {
+    assert.ok(!state(old).includes(label), state(old));
+  } finally { await old.cleanup(); }
+});
+
 test('카나리: 열어 두면 주기적으로 다시 읽는다', async () => {
   const timing = CLIENT_TIMING as { RSI_CANARY_REFRESH_MS: number };
   const before = timing.RSI_CANARY_REFRESH_MS;
@@ -98,6 +115,26 @@ test('지표: 승격률·거부 사유·평가 비용·승인 소요·만료를 
     for (const part of ['+2%p ~ +16%p', t.metrics.reevaluatedNo, `#7 · ${t.cycleStatuses.completed}`, '41,000 / 200,000']) assert.ok(v.text().includes(part), part);
     await choose(v, byLabel(v, 'select', t.metrics.period), '90');
     await v.until(() => v.calls.at(-1)!.path === `${BASE}/metrics?days=90`, '90일로 다시 물음');
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+test('지표: 재평가는 "통과했는지"로 적는다 — 재 봤지만 넘지 못한 것을 안 한 것으로 적지 않고, 만료로 강등된 까닭을 우리말로 보인다', async () => {
+  const base = metrics();
+  const expiring = [
+    { candidate_id: '15', step: 'active', expires_at: '2027-01-01T00:00:00.000Z', reevaluated: false },
+    { candidate_id: '16', step: 'canary:all', expires_at: '2027-01-02T00:00:00.000Z', reevaluated: true },
+  ];
+  const by_reason = [{ reason: 'reevaluation_failed', count: 2 }, { reason: 'not_reevaluated', count: 1 }];
+  const v = await mount(frame(<MetricsView />), routes({ [METRICS]: () => ok({ ...base, rejections: { ...base.rejections, by_reason }, expiry: { ...base.expiry, expiring } }) }));
+  try {
+    const row = (id: string) => [...v.window.document.querySelectorAll('tr')].find((r) => r.textContent!.startsWith(`#${id}`))!.textContent!;
+    assert.match(row('15'), /통과한 기록 없음.*자동 강등/);
+    assert.match(row('16'), /통과.*자동 연장/);
+    assert.ok(!row('15').includes('안 함'), row('15'));
+    const rejections = testId(v, 'rsi-rejections')!.textContent!;
+    assert.ok(!rejections.includes('reevaluation_failed') && rejections.includes(t.reasons.reevaluation_failed), rejections);
+    assert.ok(rejections.includes(t.reasons.not_reevaluated), rejections);
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });

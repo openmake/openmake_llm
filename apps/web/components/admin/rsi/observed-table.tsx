@@ -52,6 +52,7 @@ export function ObservedTable({ rows, headLabel, tailLabel }: { rows: ObservedRo
                 <Td className="min-w-32">
                   <StatusBadge tone={STATE_TONE[o.state] ?? "neutral"} label={t.has(`canary.states.${o.state}`) ? t(`canary.states.${o.state}`) : o.state} />
                   <span className="mt-1 block text-xs text-muted">{t("canary.since", { time: date(o.since) })}</span>
+                  {o.observed_at && <span className="block text-xs text-muted">{t("canary.observedAt", { time: date(o.observed_at) })}</span>}
                   <ReasonList codes={o.violations} />
                 </Td>
                 <Td className="text-right font-mono text-xs">{int(o.samples)}{o.baseline && <span className="block whitespace-nowrap text-muted">{t("canary.baseline", { value: int(o.baseline.samples) })}</span>}</Td>
