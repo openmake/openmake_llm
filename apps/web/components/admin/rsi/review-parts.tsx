@@ -5,7 +5,7 @@
  * 지침은 다른 사용자에게도 실린다. 한 사용자나 조직의 말이 섞였는지는 자동 검사가 놓칠 수 있어, 사람이 견주도록 근거와 글을 나란히 둔다.
  */
 import type { RsiCandidateDetail, RsiEvidence, RsiRubric } from "@/lib/rsi-admin";
-import { RsiFact, UntrustedText, useRsiFormat } from "./rsi-ui";
+import { RsiFact, StageCause, UntrustedText, useRsiFormat } from "./rsi-ui";
 
 /** 서버가 건수와 사용자 수만 주는 목록(루브릭)에서도 쓴다 */
 type Evidence = Pick<RsiEvidence, "total" | "users"> & Partial<RsiEvidence>;
@@ -74,7 +74,7 @@ export function PauseFacts({ promotion: { paused_at, history, observed } }: { pr
         <span className="block text-right">{observed ? t("paused.eventsValue", { events: int(observed.safety_events), users: int(observed.safety_users) }) : t("canary.notObserved")}</span>
         {observed?.observed_at && <span className="block text-right text-xs text-muted">{t("canary.observedAt", { time: date(observed.observed_at) })}</span>}
       </RsiFact>
-      {pause?.reason && <RsiFact name={t("paused.reason")}><UntrustedText text={pause.reason} /></RsiFact>}
+      {pause?.reason && <RsiFact name={t("paused.reason")}><span className="block text-right"><StageCause {...pause}><UntrustedText text={pause.reason} /></StageCause></span></RsiFact>}
     </dl>
   );
 }

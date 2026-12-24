@@ -8,12 +8,11 @@ import type { Dispatch, SetStateAction } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
-import { useErrorText } from "@/lib/error-text";
-import { isKillSwitchConflict, isRsiConflict, RsiAdminApi, rsiKeys, type RsiAction, type RsiActionState, type RsiCandidateDetail } from "@/lib/rsi-admin";
+import { isRsiConflict, RsiAdminApi, rsiKeys, type RsiAction, type RsiActionState, type RsiCandidateDetail } from "@/lib/rsi-admin";
 import { notify } from "@/lib/toast";
 import { candidateHref } from "./candidate-queue";
 import { LeakCheck, PauseFacts } from "./review-parts";
-import { ReasonDialog, ReasonList, useRsiFormat } from "./rsi-ui";
+import { ReasonDialog, ReasonList, useRefusalText, useRsiFormat } from "./rsi-ui";
 
 const BEFORE_APPROVAL: readonly RsiAction[] = ["approve", "remeasure", "reject", "judge"];
 const AFTER_APPROVAL: readonly RsiAction[] = ["resume", "advance", "rollback", "demote"];
@@ -40,7 +39,7 @@ export function CandidateActions({ detail, next, asking, onAsk, conflict, onConf
   onConflict: (message: string | null) => void;
 }) {
   const { t, label } = useRsiFormat();
-  const errorText = useErrorText();
+  const refusal = useRefusalText();
   const client = useQueryClient();
   const { actions } = detail;
   const stateOf = (action: RsiAction): RsiActionState => {
@@ -77,7 +76,7 @@ export function CandidateActions({ detail, next, asking, onAsk, conflict, onConf
       // 그사이 상태가 바뀌었다 — 같은 물음을 다시 보내도 되지 않으므로 닫고, 새 상태와 까닭을 보인다
       if (!isRsiConflict(e)) throw e;
       close();
-      onConflict(isKillSwitchConflict(e) ? t("actions.stoppedMeanwhile") : errorText(e, t("dialog.failed")) || t("dialog.failed"));
+      onConflict(refusal(e));
     }
     await client.invalidateQueries({ queryKey: rsiKeys.all });
   };

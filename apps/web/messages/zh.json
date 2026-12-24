@@ -4564,6 +4564,8 @@
     "views": {
       "queue": "候选",
       "rubrics": "评分准则",
+      "suggestions": "整理建议",
+      "issues": "Issue 草稿",
       "cycles": "提议周期",
       "canary": "金丝雀",
       "metrics": "指标",
@@ -4606,6 +4608,7 @@
       "released": "已解除停止。"
     },
     "queue": {
+      "outdated": "判定已过时 · 需重新测量",
       "status": "状态",
       "allStatuses": "全部状态",
       "withCount": "{name}（{count}）",
@@ -4750,6 +4753,11 @@
       "cancel": "取消",
       "failed": "处理失败。"
     },
+    "refused": {
+      "rubric_has_candidate": "此评分准则已转为候选。请在候选中作出决定。",
+      "cycle_running": "已有周期正在运行。请在其结束后再启动。",
+      "suggestion_decided": "此建议已有决定，或其指引已不再应用。列表已重新加载。"
+    },
     "blocked": {
       "unknown": "目前无法执行。",
       "not_judged": "请先运行关卡判定。",
@@ -4789,6 +4797,8 @@
       "avgTokens": "平均令牌",
       "safetyEvents": "安全事件",
       "notObserved": "尚无观测数据。",
+      "feedback": "赞 {liked} · 踩 {disliked}",
+      "noBaseline": "{surface}：请求记录已关闭，没有可比较的基线。成功率下降时不会自动降级，仅监视被安全规则拦截的调用。",
       "demotions": "降级记录（最近 {days} 天）",
       "noDemotions": "没有被降级的指引。",
       "candidate": "候选",
@@ -4832,6 +4842,8 @@
       "judged": "已判定的候选",
       "approved": "已批准",
       "waiting": "当前待批准",
+      "openSuggestions": "待决定的整理建议",
+      "openIssues": "待决定的 Issue 草稿",
       "finishedTasks": "已完成的智能体任务",
       "evaluationRuns": "评估运行",
       "evaluationTokens": "评估所用令牌",
@@ -5009,6 +5021,12 @@
       "admin": "由管理员启动"
     },
     "reasons": {
+      "answer_schema": "回答格式错误",
+      "merge_schema": "合并文本格式错误",
+      "review_schema": "重复检查的回答格式错误",
+      "not_code": "不是代码缺陷",
+      "code_location": "包含代码位置",
+      "protected": "要求更改保护机制",
       "not_evaluated": "未评估",
       "evaluation_running": "评估尚未结束",
       "evaluation_budget_exceeded": "评估因超出预算而停止",
@@ -5096,6 +5114,70 @@
       "accepted": "已接受",
       "rejected": "已拒绝",
       "retired": "已停用"
+    },
+    "suggestions": {
+      "help": "当应用中的指引重复、相互矛盾或长期未使用时，周期会建议整理。在此作出决定之前不会有任何变化。",
+      "empty": "没有待决定的整理建议。",
+      "emptyFiltered": "没有此状态的整理建议。",
+      "statuses": {
+        "open": "待决定",
+        "accepted": "已接受",
+        "dismissed": "已拒绝"
+      },
+      "kinds": {
+        "merge": "合并指引",
+        "conflict": "相互矛盾的指引",
+        "retire": "降级指引"
+      },
+      "reasons": {
+        "duplicate": "这些指引内容重复。",
+        "crowded": "此范围的指引经常超量，部分未被带入。合并后可腾出空间。",
+        "conflict": "这些指引可能同时生效，但相互矛盾。需要降级其中一个。",
+        "superseded": "由此指引合并而成的新指引已应用到相同范围。",
+        "paused": "已暂停超过 {days} 天。",
+        "unused": "{days} 天内一次也未使用。"
+      },
+      "manyScopes": "多个范围",
+      "originals": "当前应用中的指引",
+      "draft": "合并后的文本",
+      "merge": "创建合并候选",
+      "mergeConfirm": "将用合并后的文本创建草稿候选。原指引继续应用。新候选经过评估和批准并应用后，原指引才会移除。",
+      "mergeDone": "已创建新候选。",
+      "merged": "已用合并后的文本创建新候选。经过评估和批准后才会应用。",
+      "demote": "降级 #{id}",
+      "demoteConfirm": "此指引将不再应用。此操作无法撤销。这并非判定其不好，因此不会记入拒绝台账。",
+      "demoteDone": "已降级指引。",
+      "dismiss": "拒绝",
+      "dismissConfirm": "指引保持不变。相同的建议在一段时间内不会再次出现。",
+      "dismissDone": "已拒绝建议。",
+      "decidedAt": "决定于 {time}"
+    },
+    "issues": {
+      "help": "这些失败无法通过指引解决，看起来是代码缺陷，由模型写成 Issue 文本。服务器不会将其发送到外部。请阅读后自行转到 Issue 管理工具。",
+      "empty": "没有待转出的 Issue 草稿。",
+      "emptyFiltered": "没有此状态的 Issue 草稿。",
+      "statuses": {
+        "open": "待决定",
+        "accepted": "已提交",
+        "dismissed": "已拒绝"
+      },
+      "reasons": {
+        "proposal_failed": "多次尝试都未能写出防止此失败的指引。",
+        "guidance_failed": "为防止此失败而写的指引在评估或金丝雀阶段被撤下。",
+        "widespread_error": "多个用户和多个模型出现了相同的工具错误。"
+      },
+      "untitled": "Issue 草稿",
+      "readFirst": "此文本由模型撰写，原因尚未确认。公开发布前，请确认其中没有客户或内部名称。",
+      "copyTitle": "复制标题",
+      "copyBody": "复制正文",
+      "copied": "已复制。",
+      "copyFailed": "无法复制。请手动选择文本复制。",
+      "accept": "已提交为 Issue",
+      "acceptConfirm": "只会记录您已提交，其他不变。在理由中写下 Issue 编号或链接，便于以后查找。",
+      "acceptDone": "已记录为提交。",
+      "dismissConfirm": "将删除草稿文本。此操作无法撤销。相同失败的草稿在一段时间内不会再次出现。",
+      "dismissDone": "已拒绝草稿。",
+      "erased": "此草稿已被拒绝，文本已删除。"
     },
     "cycles": {
       "run": "立即运行周期",
