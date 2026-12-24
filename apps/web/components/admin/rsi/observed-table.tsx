@@ -11,10 +11,13 @@ import { ReasonList, useRsiFormat } from "./rsi-ui";
 
 const STATE_TONE: Record<string, StatusTone> = { ok: "success", breached: "danger", collecting: "neutral" };
 
-export interface ObservedRow { id: string; head?: ReactNode; tail?: ReactNode; observed: RsiObserved | null }
+/** 임계를 넘은 뒤에 일어난 일 — 관측의 `breached` 만으로는 멈춘 것인지 내린 것인지 알 수 없다 */
+const AFTER_BREACH = { paused: "breachedPaused", demoted: "breachedDemoted" } as const;
+
+export interface ObservedRow { id: string; head?: ReactNode; tail?: ReactNode; observed: RsiObserved | null; outcome?: keyof typeof AFTER_BREACH }
 
 export function ObservedTable({ rows, headLabel, tailLabel }: { rows: ObservedRow[]; headLabel?: string; tailLabel?: string }) {
-  const { t, int, pct, points, change, tokens, date } = useRsiFormat();
+  const { t, label, int, pct, points, change, tokens, date } = useRsiFormat();
   const columns = 6;
   /** 자동 강등이 견주는 중앙값을 보인다 — 중앙값을 주지 않는 서버면 평균 */
   const median = rows.some((r) => typeof r.observed?.median_tokens === "number");
@@ -29,6 +32,7 @@ export function ObservedTable({ rows, headLabel, tailLabel }: { rows: ObservedRo
     </>
   );
   const gap = (v: number, b: number) => points(v - b);
+  const stateOf = (o: RsiObserved, outcome: ObservedRow["outcome"]) => label("canary.states", o.state === "breached" && outcome ? AFTER_BREACH[outcome] : o.state);
   return (
     <Table>
       <thead>
@@ -44,22 +48,26 @@ export function ObservedTable({ rows, headLabel, tailLabel }: { rows: ObservedRo
         </tr>
       </thead>
       <tbody>
-        {rows.map(({ id, head, tail, observed: o }) => (
+        {rows.map(({ id, head, tail, observed: o, outcome }) => (
           <tr key={id} data-observed={id}>
             {headLabel && <Td className="min-w-56">{head}</Td>}
             {o ? (
               <>
                 <Td className="min-w-32">
-                  <StatusBadge tone={STATE_TONE[o.state] ?? "neutral"} label={t.has(`canary.states.${o.state}`) ? t(`canary.states.${o.state}`) : o.state} />
+                  <StatusBadge tone={STATE_TONE[o.state] ?? "neutral"} label={stateOf(o, outcome)} />
                   <span className="mt-1 block text-xs text-muted">{t("canary.since", { time: date(o.since) })}</span>
                   {o.observed_at && <span className="block text-xs text-muted">{t("canary.observedAt", { time: date(o.observed_at) })}</span>}
+                  {o.audience && <span className="block text-xs text-muted">{label("canary.audiences", o.audience)}</span>}
                   <ReasonList codes={o.violations} />
                 </Td>
                 <Td className="text-right font-mono text-xs">{int(o.samples)}{o.baseline && <span className="block whitespace-nowrap text-muted">{t("canary.baseline", { value: int(o.baseline.samples) })}</span>}</Td>
                 <Td className="text-right font-mono text-xs">{versus(o.success_rate, o.baseline?.success_rate, pct, gap)}</Td>
                 <Td className="text-right font-mono text-xs">{versus(o.denial_rate, o.baseline?.denial_rate, pct, gap)}</Td>
                 <Td className="text-right font-mono text-xs">{versus(o[tokenKey] ?? null, o.baseline?.[tokenKey], tokens, (v, b) => (b > 0 ? change(v / b - 1) : "—"))}</Td>
-                <Td className={`text-right font-mono text-xs ${o.safety_events > 0 ? "font-semibold text-danger" : ""}`}>{int(o.safety_events)}</Td>
+                <Td className={`text-right font-mono text-xs ${o.safety_events > 0 ? "font-semibold text-danger" : ""}`}>
+                  {int(o.safety_events)}
+                  {Boolean(o.safety_users) && <span className="block whitespace-nowrap font-normal">{t("canary.safetyUsers", { count: int(o.safety_users) })}</span>}
+                </Td>
               </>
             ) : <Td colSpan={columns} className="text-xs text-muted">{t("canary.notObserved")}</Td>}
             {tailLabel && <Td className="whitespace-nowrap text-xs">{tail}</Td>}

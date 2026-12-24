@@ -4666,7 +4666,9 @@
       "oneUser": "This evidence comes from a single user. Take extra care that their name or internal terms aren't in the text.",
       "oneOrganization": "This evidence comes from users of a single organization. Terms used only there could leak to other organizations.",
       "noKinds": "This server doesn't report signal types yet. Only the number of signals and users is available.",
-      "anchorRepeated": "Cases that broke repeatedly"
+      "anchorRepeated": "Cases that broke repeatedly",
+      "anchorBlocked": "On hold: anchor cases that used to work broke repeatedly. It can't be approved as is.",
+      "judgmentOutdated": "The rules changed after this was judged, so this result is out of date and can't be used to approve it."
     },
     "evaluation": {
       "title": "Evaluation",
@@ -4717,7 +4719,11 @@
       "demote": "Demote",
       "demoteConfirm": "Stops applying it at every stage and records it in the rejection ledger. This can't be undone.",
       "demoteDone": "Demoted.",
-      "changed": "The status changed in the meantime, so the dialog was closed. Check the current status and decide again."
+      "changed": "The status changed in the meantime, so the dialog was closed. Check the current status and decide again.",
+      "refresh": "Refresh",
+      "resume": "Resume",
+      "resumeConfirm": "Applies it again at the stage it was in. The safety events below count as reviewed and aren't counted again. It pauses again if a new one occurs.",
+      "resumeDone": "Resumed."
     },
     "dialog": {
       "reason": "Reason",
@@ -4736,18 +4742,25 @@
       "already_decided": "Already decided.",
       "not_approved": "It isn't approved.",
       "widest": "It is at the widest configured stage.",
-      "narrowest": "There is no narrower stage."
+      "narrowest": "There is no narrower stage.",
+      "judgment_outdated": "The gate rules or evaluation set changed after this was judged, so it can't be approved on this result. Reject it and measure a new proposal under the current rules.",
+      "paused": "Paused guidance can't be widened. Resume or demote it first.",
+      "not_paused": "It isn't paused, so there is nothing to resume.",
+      "kill_switch": "All guidance is stopped, so this isn't available. Release the stop at the top of the page first.",
+      "no_review_hash": "The server didn't send the value that ties an approval to what you see, so this can't be approved. Refresh, then review it again."
     },
     "canary": {
       "empty": "No approved guidance.",
       "emptyHint": "Approve a candidate to follow its stage and metrics here.",
       "injectionOff": "Applying guidance is off (RSI_INJECTION_ENABLED), so approved guidance is not used.",
-      "limits": "Demoted automatically if success moves {success} or denials move {denial} against the baseline (from {samples} samples), or on any safety event.",
+      "limits": "Demoted automatically if success moves {success} or denials move {denial} against the baseline (from {samples} samples).",
       "state": "Monitoring",
       "states": {
         "collecting": "Collecting samples",
         "ok": "Healthy",
-        "breached": "Over limit · automatic demotion"
+        "breached": "Over limit",
+        "breachedPaused": "Over limit · paused",
+        "breachedDemoted": "Over limit · automatic demotion"
       },
       "since": "Since {time}",
       "observedAt": "Last checked {time}",
@@ -4769,7 +4782,19 @@
       "user": "User",
       "optedInAt": "Joined",
       "limitTokens": "Also demoted if median tokens move {tokens}.",
-      "medianTokens": "Median tokens"
+      "medianTokens": "Median tokens",
+      "limitErrors": "The gap must also exceed {times} standard errors.",
+      "limitSafety": "One safety event pauses it. Events from {users} or more different users, or clearly more often than the baseline, demote it.",
+      "audiences": {
+        "admin": "Compared among admins",
+        "opt_in": "Compared among participants",
+        "all": "Compared with everyone"
+      },
+      "safetyUsers": "users: {count}",
+      "scopes": "Guidance per scope (last {days} days)",
+      "scopesHelp": "When guidance exceeds what fits in one turn, some of it is left out. A turn can carry several scopes at once, so even a scope with little guidance can overflow.",
+      "scopeLive": "Applied",
+      "scopeOverflow": "Times left out"
     },
     "metrics": {
       "period": "Period",
@@ -4826,8 +4851,10 @@
         "evidenceRetention": "Evidence retention",
         "draftRetention": "Rubric draft retention",
         "canaryStages": "Canary stages",
-        "canaryLimits": "Automatic demotion",
-        "proposalLimits": "Proposal limits"
+        "canaryLimits": "Automatic demotion and pause",
+        "proposalLimits": "Proposal limits",
+        "singleOrgEvidence": "Proposals from a single organization's evidence",
+        "skillRevisions": "Skill revision proposals"
       }
     },
     "lineage": {
@@ -4840,7 +4867,9 @@
         "skill_version": "Skill version to revise"
       },
       "kinds": {
-        "renewed": "Expiry extended"
+        "renewed": "Expiry extended",
+        "paused": "Paused",
+        "resumed": "Resumed"
       }
     },
     "statuses": {
@@ -5072,6 +5101,15 @@
     "pending": {
       "notice": "Self-improvement candidates waiting for approval: {count}",
       "open": "Decide in Self-improvement"
+    },
+    "paused": {
+      "badge": "Paused",
+      "title": "Paused. It isn't applied to anyone right now.",
+      "help": "Its stage is kept. Check what happened, then resume or demote it.",
+      "at": "Paused at",
+      "eventsValue": "{events} · users: {users}",
+      "reason": "Why it paused",
+      "notice": "Paused guidance: {count}. It isn't applied to anyone. Decide whether to resume or demote it."
     }
   }
 }

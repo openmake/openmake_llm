@@ -9,7 +9,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Card, Input, NativeSelect, Table, Td, Th } from "@/components/ui/primitives";
 import { RSI_SCOPE_TYPES, RSI_STATUSES, RSI_SURFACES, RsiAdminApi, rsiKeys, type RsiCandidate, type RsiCandidateFilter } from "@/lib/rsi-admin";
 import { cn } from "@/lib/utils";
-import { CandidateStatusBadge, RsiEmpty, RsiQuery, ScopeLabel, UntrustedText, useRsiFormat, VerdictBadge } from "./rsi-ui";
+import { CandidateStatusBadge, PausedBadge, RsiEmpty, RsiQuery, ScopeLabel, UntrustedText, useRsiFormat, VerdictBadge } from "./rsi-ui";
 
 /** 후보 상세 주소 — 뒤로 가기와 링크 공유가 되게 주소에 둔다 */
 export const candidateHref = (id: string): string => `/admin/rsi?candidate=${encodeURIComponent(id)}`;
@@ -77,7 +77,7 @@ function QueueTable({ candidates }: { candidates: RsiCandidate[] }) {
               </Td>
               <Td><ScopeLabel scope={c.scope} /></Td>
               <Td className="whitespace-nowrap">
-                <CandidateStatusBadge status={c.status} />
+                <CandidateStatusBadge status={c.status} /> <PausedBadge at={c.paused_at} />
                 {c.status === "canary" && c.step && <span className="mt-1 block text-xs text-muted">{label("steps", c.step)}</span>}
               </Td>
               <Td className="whitespace-nowrap">{c.verdict ? <VerdictBadge value={c.verdict} group="verdicts" /> : <span className="text-xs text-muted">{t("queue.notJudged")}</span>}</Td>

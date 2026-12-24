@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 후보 결정 — 판정·승인·거부, 승인 뒤에는 넓히기·좁히기·강등. 무엇을 할 수 있는지는 서버의 `actions` 만 따른다.
+ * 후보 결정 — 판정·승인·거부, 승인 뒤에는 넓히기·좁히기·강등, 멈춘 것은 재개. 무엇을 할 수 있는지는 서버의 `actions` 만 따른다.
  * `actions` 가 없는 응답이면 모두 꺼 둔다(모르는 상태에서 승인하지 않는다).
  */
 import type { Dispatch, SetStateAction } from "react";
@@ -10,13 +10,17 @@ import { Button, Card, CardContent, CardHeader, CardTitle } from "@/components/u
 import { useErrorText } from "@/lib/error-text";
 import { isRsiConflict, RsiAdminApi, rsiKeys, type RsiAction, type RsiActionState, type RsiCandidateDetail } from "@/lib/rsi-admin";
 import { notify } from "@/lib/toast";
-import { LeakCheck } from "./review-parts";
+import { LeakCheck, PauseFacts } from "./review-parts";
 import { ReasonDialog, ReasonList, useRsiFormat } from "./rsi-ui";
 
 const BEFORE_APPROVAL: readonly RsiAction[] = ["approve", "reject", "judge"];
-const AFTER_APPROVAL: readonly RsiAction[] = ["advance", "rollback", "demote"];
+const AFTER_APPROVAL: readonly RsiAction[] = ["resume", "advance", "rollback", "demote"];
 /** 되돌릴 수 없거나 적용을 멈추는 일 */
 const DANGER: readonly RsiAction[] = ["reject", "demote"];
+/** 본 내용의 지문을 받지 못했다 — 서버의 코드가 아니라 화면이 막는 까닭이다 */
+const NO_REVIEW_HASH = "no_review_hash";
+/** 관리자가 먼저 할 일이 있는 까닭 — 눈에 띄게 적는다 */
+const NEEDS_STEP: readonly (string | null)[] = ["judgment_outdated", "paused", "kill_switch", NO_REVIEW_HASH];
 /** 이 단계부터는 참여하지 않은 사용자에게도 실린다 */
 const EVERYONE_STEPS: readonly string[] = ["canary:all", "active"];
 
@@ -35,13 +39,21 @@ export function CandidateActions({ detail, asking, onAsk, conflict, onConflict }
   const errorText = useErrorText();
   const client = useQueryClient();
   const { actions } = detail;
-  const stateOf = (action: RsiAction): RsiActionState => actions?.[action] ?? { allowed: false, blocked_by: null };
-  // 판정이 이미 끝난 후보에 "이미 결정됨"인 판정 단추를 두면 승인까지 끝난 것으로 읽힌다
-  const group = detail.promotion ? AFTER_APPROVAL : BEFORE_APPROVAL.filter((a) => a !== "judge" || stateOf(a).blocked_by !== "already_decided");
+  const stateOf = (action: RsiAction): RsiActionState => {
+    const state = actions?.[action] ?? { allowed: false, blocked_by: null };
+    // 승인은 본 내용의 지문에 묶인다 — 없으면 보내 봐야 400 이다
+    return action === "approve" && state.allowed && !detail.candidate.review_hash ? { allowed: false, blocked_by: NO_REVIEW_HASH } : state;
+  };
+  const refresh = () => client.invalidateQueries({ queryKey: rsiKeys.candidate(detail.candidate.id) });
+  const group = detail.promotion
+    // 멈추지 않은 지침에 꺼진 재개 단추를 두면 멈춘 적이 있는 것으로 읽힌다
+    ? AFTER_APPROVAL.filter((a) => a !== "resume" || detail.promotion?.paused_at)
+    // 판정이 이미 끝난 후보에 "이미 결정됨"인 판정 단추를 두면 승인까지 끝난 것으로 읽힌다
+    : BEFORE_APPROVAL.filter((a) => a !== "judge" || stateOf(a).blocked_by !== "already_decided");
   const nameOf = (action: RsiAction, to: string | null | undefined) =>
     to ? t(`actions.${action}To`, { step: label("steps", to) }) : t(`actions.${action}`);
 
-  /** 어기지는 않았지만 사람이 보아야 할 것 — 비용 상한 초과, 되풀이해 깨진 앵커 */
+  /** 어기지는 않았지만 사람이 보아야 할 것 — 비용 상한 초과 */
   const toReview = asking?.seen.gate?.conditions.flatMap((c) => (c.result === "review" ? c.reasons.map((r) => `${c.id}:${r}`) : [])) ?? [];
 
   const run = async (reason: string) => {
@@ -51,7 +63,7 @@ export function CandidateActions({ detail, asking, onAsk, conflict, onConflict }
     const close = () => onAsk((now) => (now === asking ? null : now));
     onConflict(null);
     try {
-      await RsiAdminApi.act(candidate.id, action, { reason, ...(to ? { to } : {}), ...(action === "approve" && candidate.review_hash ? { review_hash: candidate.review_hash } : {}) });
+      await RsiAdminApi.act(candidate.id, action, { reason, ...(to ? { to } : {}), ...(action === "approve" ? { review_hash: candidate.review_hash } : {}) });
       close();
       onConflict(null);
       notify({ tone: "success", message: t(`actions.${action}Done`) });
@@ -79,13 +91,21 @@ export function CandidateActions({ detail, asking, onAsk, conflict, onConflict }
                 variant={DANGER.includes(action) ? "danger" : action === "approve" || action === "advance" ? "default" : "outline"}
                 disabled={!state.allowed}
                 aria-describedby={state.allowed ? undefined : `rsi-blocked-${action}`}
-                onClick={() => { onConflict(null); onAsk({ action, to: state.to ?? null, seen: detail }); }}
+                onClick={() => {
+                  onConflict(null);
+                  onAsk({ action, to: state.to ?? null, seen: detail });
+                  // 재개하면 그때까지의 안전 이벤트를 확인한 것으로 본다 — 멈춘 뒤에 더 나온 것까지 보고 정하게 한다
+                  if (action === "resume") void refresh();
+                }}
               >
                 {nameOf(action, state.to)}
               </Button>
               {!state.allowed && (
-                <p id={`rsi-blocked-${action}`} className="mt-1 text-xs text-muted">{state.blocked_by ? label("blocked", state.blocked_by) : t("blocked.unknown")}</p>
+                <p id={`rsi-blocked-${action}`} className={`mt-1 text-xs ${NEEDS_STEP.includes(state.blocked_by) ? "text-warn" : "text-muted"}`}>
+                  {state.blocked_by ? label("blocked", state.blocked_by) : t("blocked.unknown")}
+                </p>
               )}
+              {state.blocked_by === NO_REVIEW_HASH && <Button size="sm" variant="outline" className="mt-1.5 pointer-coarse:h-11" onClick={() => void refresh()}>{t("actions.refresh")}</Button>}
             </div>
           );
         })}
@@ -98,7 +118,8 @@ export function CandidateActions({ detail, asking, onAsk, conflict, onConflict }
               <p>{t(`actions.${asking.action}Confirm`)}</p>
               {asking.action === "approve" && toReview.length > 0 && <div><p className="text-warn">{t("actions.approveReview")}</p><ReasonList codes={toReview} /></div>}
               {asking.action === "approve" && <LeakCheck text={asking.seen.diff.added} evidence={asking.seen.evidence} />}
-              {asking.action === "advance" && asking.to && EVERYONE_STEPS.includes(asking.to) && <p className="text-warn">{t("actions.advanceEveryone")}</p>}
+              {asking.action === "resume" && detail.promotion && <PauseFacts promotion={detail.promotion} />}
+              {asking.action === "advance" && asking.to &&EVERYONE_STEPS.includes(asking.to) && <p className="text-warn">{t("actions.advanceEveryone")}</p>}
             </>
           }
           confirmLabel={nameOf(asking.action, asking.to)}

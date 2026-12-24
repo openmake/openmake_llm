@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 카나리 — 단계별 지침과 관측 지표(기준선 대비), 강등 내역, 참여자. 열어 두면 주기적으로 다시 읽는다.
+ * 카나리 — 멈춘 지침, 단계별 지침과 관측 지표(기준선 대비), 범위별 적용량, 강등 내역, 참여자. 열어 두면 주기적으로 다시 읽는다.
  */
 import { useState } from "react";
 import Link from "next/link";
@@ -11,7 +11,7 @@ import { CLIENT_TIMING } from "@/lib/config";
 import { RSI_LIVE_STEPS, RSI_METRICS_DEFAULT_DAYS, RsiAdminApi, rsiKeys, type RsiConfig, type RsiMetrics } from "@/lib/rsi-admin";
 import { candidateHref } from "./candidate-queue";
 import { ObservedTable } from "./observed-table";
-import { Actor, ReasonList, RsiEmpty, RsiQuery, ScopeLabel, UntrustedText, useRsiFormat } from "./rsi-ui";
+import { Actor, PausedBadge, ReasonList, RsiEmpty, RsiQuery, ScopeLabel, UntrustedText, useRsiFormat } from "./rsi-ui";
 
 export function CanaryDashboard({ config }: { config: RsiConfig | null | undefined }) {
   const { t, canaryLimits } = useRsiFormat();
@@ -31,13 +31,60 @@ export function CanaryDashboard({ config }: { config: RsiConfig | null | undefin
       <RsiQuery query={query}>
         {({ canary, days }) => (
           <>
+            <PausedNotice canary={canary} />
             <LiveSteps live={canary.live} />
+            <ScopeLoad scopes={canary.scopes} days={days} />
             <Demotions demotions={canary.demotions} days={days} />
             <Participants count={canary.participants} />
           </>
         )}
       </RsiQuery>
     </div>
+  );
+}
+
+/** 멈춘 지침이 있으면 맨 위에 — 관리자가 재개나 강등을 정할 때까지 아무에게도 실리지 않는다. 지표 화면도 쓴다 */
+export function PausedNotice({ canary: { paused, live } }: { canary: RsiMetrics["canary"] }) {
+  const { t, int } = useRsiFormat();
+  if (paused === 0) return null;
+  return (
+    <div role="status" data-testid="rsi-paused-notice" className="rounded-lg border border-danger/40 bg-danger-soft px-4 py-3 text-sm">
+      <p className="font-medium text-danger">{t("paused.notice", { count: int(paused) })}</p>
+      <ul className="mt-1 space-y-0.5">
+        {live.filter((l) => l.paused_at).map((l) => (
+          <li key={l.candidate_id}><Link href={candidateHref(l.candidate_id)} className="text-fg underline hover:text-accent">#{l.candidate_id} <UntrustedText text={l.hypothesis} /></Link></li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** 양이 넘치는 범위를 찾는다 — 지침이 적은 범위도 다른 범위의 것과 함께 실리면 넘칠 수 있다 */
+function ScopeLoad({ scopes, days }: { scopes: RsiMetrics["canary"]["scopes"]; days: number }) {
+  const { t, label, int } = useRsiFormat();
+  if (scopes.length === 0) return null;
+  return (
+    <Card data-testid="rsi-scopes">
+      <CardHeader>
+        <CardTitle>{t("canary.scopes", { days })}</CardTitle>
+        <p className="mt-0.5 text-xs text-muted">{t("canary.scopesHelp")}</p>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <thead><tr><Th>{t("queue.th.scope")}</Th><Th>{t("queue.surface")}</Th><Th className="text-right">{t("canary.scopeLive")}</Th><Th className="text-right">{t("canary.scopeOverflow")}</Th></tr></thead>
+          <tbody>
+            {scopes.map((s, i) => (
+              <tr key={i}>
+                <Td><ScopeLabel scope={s.scope} /></Td>
+                <Td className="whitespace-nowrap text-xs">{label("surfaces", s.surface)}</Td>
+                <Td className="text-right font-mono text-xs">{int(s.live)}</Td>
+                <Td className={`text-right font-mono text-xs ${s.overflow > 0 ? "font-semibold text-warn" : ""}`}>{int(s.overflow)}</Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -63,9 +110,10 @@ function LiveSteps({ live }: { live: RsiMetrics["canary"]["live"] }) {
                 headLabel={t("queue.th.proposal")}
                 tailLabel={t("queue.th.expires")}
                 rows={items.map((l) => ({
-                  id: l.candidate_id, observed: l.observed, tail: date(l.expires_at),
+                  id: l.candidate_id, observed: l.observed, outcome: l.paused_at ? "paused" : undefined, tail: date(l.expires_at),
                   head: (
                     <>
+                      {l.paused_at && <span className="mb-1 block"><PausedBadge at={l.paused_at} /></span>}
                       <Link href={candidateHref(l.candidate_id)} className="font-medium text-fg hover:text-accent hover:underline"><UntrustedText text={l.hypothesis} /></Link>
                       <span className="mt-0.5 block text-xs text-muted">{label("surfaces", l.surface)} · <ScopeLabel scope={l.scope} /></span>
                     </>
