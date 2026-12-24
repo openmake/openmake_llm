@@ -25,6 +25,7 @@ import { createLogger } from '../../utils/logger';
 import { withLiveTerminal } from './live-terminal';
 import { sanitizeId, buildRunArgs, buildWriteArgs, EXEC_ID_ENV, buildKillExecArgs, runProcess } from './sandbox-docker-cli';
 import { withHeldDir } from './held-dir';
+import { forceRemoveContainer } from '../one-shot-container';
 import { safeRealWorkspacePath, dirSizeBytes, listWorkspaceDir, listWorkspaceFilesAt, readWorkspaceFileBounded, removeWorkspaceEntry } from './sandbox-workspace-fs';
 import { writeFileAtomicNoFollow, copyFileNoFollow, ensurePrivateRoot } from './sandbox-host-write';
 import { clearLegacyBrowser } from './browser-legacy-cleanup';
@@ -247,13 +248,15 @@ export class TaskSandbox implements TaskExecutor {
         }
         await runProcess(this.cfg.dockerPath, ['stop', '-t', '5', this.containerName],
             { timeoutMs: 15_000, outputCap: 4096 });
-        await runProcess(this.cfg.dockerPath, ['rm', '-f', this.containerName],
-            { timeoutMs: 10_000, outputCap: 4096 });
-        if (removeWorkspace) {
+        const left = await removeTaskContainer(this.cfg.dockerPath, this.containerName);
+        // 컨테이너가 살아 있으면 작업 폴더에 계속 쓸 수 있다 — 지우는 도중에 폴더를 바꿔치기하지 못하게 남긴다.
+        // 컨테이너는 다음 부팅의 고아 청소가, 폴더는 그 뒤 TTL 스윕이 지운다.
+        if (left) logger.warn(`[${this.taskId}] 컨테이너를 지우지 못했습니다${removeWorkspace ? ' — 작업 폴더를 남깁니다' : ''}: ${left}`);
+        else if (removeWorkspace) {
             try { await rm(this.hostWorkdir, { recursive: true, force: true }); } catch { /* best-effort */ }
         }
         this.created = false;
-        logger.info(`[${this.taskId}] 샌드박스 정리 (workspace ${removeWorkspace ? '삭제' : '보존'})`);
+        logger.info(`[${this.taskId}] 샌드박스 정리 (workspace ${removeWorkspace && !left ? '삭제' : '보존'})`);
     }
 
     private assertCreated(): void {
@@ -261,9 +264,23 @@ export class TaskSandbox implements TaskExecutor {
     }
 }
 
+/** 컨테이너를 지우고, 남아 있으면 그 까닭을 돌려준다. docker 가 잠깐 답하지 않은 것일 수 있어 한 번 더 해 본다. */
+async function removeTaskContainer(dockerPath: string, ref: string): Promise<string | null> {
+    let outcome = await forceRemoveContainer(dockerPath, ref);
+    if (outcome !== 'removed' && outcome !== 'missing') outcome = await forceRemoveContainer(dockerPath, ref);
+    return outcome === 'removed' || outcome === 'missing' ? null : outcome;
+}
+
+/** 이 이름의 컨테이너가 있는가 — docker 가 답하지 않아 알 수 없으면 있는 것으로 본다(다음 스윕에 다시 본다). */
+async function mayHaveContainer(dockerPath: string, name: string): Promise<boolean> {
+    const r = await runProcess(dockerPath, ['inspect', '-f', '{{.Id}}', name], { timeoutMs: 10_000, outputCap: 4096 });
+    return r.exitCode === 0 || !/no such (object|container)/i.test(r.stderr);
+}
+
 /**
  * workspace 보존 TTL 스윕 — workspaceRoot 하위에서 mtime 이 TTL 초과한 디렉토리를 삭제.
  * 완료 task 의 산출물 workspace 가 무한 누적되는 것을 막는다(now 는 호출부가 주입 — 결정성).
+ * 컨테이너가 아직 있는 작업의 폴더는 지우지 않는다(cleanup 과 같은 이유).
  */
 export async function reapStaleWorkspaces(
     nowMs: number,
@@ -277,7 +294,7 @@ export async function reapStaleWorkspaces(
         const dir = join(cfg.workspaceRoot, e.name);
         try {
             const s = await stat(dir);
-            if (nowMs - s.mtimeMs > cfg.workspaceTtlMs) {
+            if (nowMs - s.mtimeMs > cfg.workspaceTtlMs && !(await mayHaveContainer(cfg.dockerPath, `${CONTAINER_PREFIX}${e.name}`))) {
                 await rm(dir, { recursive: true, force: true });
                 removed++;
                 await removeLoginState(e.name, cfg);
@@ -302,9 +319,12 @@ export async function reapOrphanTaskSandboxes(cfg: TaskSandboxConfig = getTaskSa
             ['ps', '-aq', '--filter', `name=${prefix}`], { timeoutMs: 10_000, outputCap: 65536 });
         ids.push(...list.stdout.split('\n').map((s) => s.trim()).filter(Boolean));
     }
+    let removed = 0;
     for (const id of ids) {
-        await runProcess(cfg.dockerPath, ['rm', '-f', id], { timeoutMs: 10_000, outputCap: 4096 });
+        const left = await removeTaskContainer(cfg.dockerPath, id);
+        if (left) logger.warn(`고아 task 샌드박스 제거 실패(${id}): ${left}`);
+        else removed++;
     }
-    if (ids.length) logger.info(`고아 task 샌드박스 ${ids.length}개 청소`);
-    return ids.length;
+    if (removed) logger.info(`고아 task 샌드박스 ${removed}개 청소`);
+    return removed;
 }
