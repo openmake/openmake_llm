@@ -1,4 +1,5 @@
 /** 실제 모델 실행기 — 무엇을 오답으로, 무엇을 재지 못한 것으로 치는지(모델·DB 는 대역). */
+import { evalTaskKey } from '../../../config/evaluation-run';
 import type { RsiEvalCase } from '../case-catalog';
 import type { ArmProbe, ArmUsage } from '../arm-probe';
 import { ArmUnmeasuredError, BudgetExceededError, type ArmRequest } from '../paired-runner';
@@ -62,6 +63,8 @@ describe('케이스 채점', () => {
             expect((await runCase(task, { keepTrace: true })).passed).toBe(false);
             expect(execute).toHaveBeenCalledWith(expect.objectContaining({ goal: '봉인 목표', approvalPolicy: 'none', userId: 'u' }));
             expect(db.deleteAgentTask).not.toHaveBeenCalled();
+            // 도는 동안에도 서버의 증거 수집이 평가 작업을 알아본다
+            for (const [t] of db.createAgentTask.mock.calls) expect(t.idempotencyKey).toBe(evalTaskKey(t.id));
         });
 
         test('봉인 과제는 끝나면 작업 기록을 지운다 — 실행이 던져도', async () => {

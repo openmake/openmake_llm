@@ -6,6 +6,7 @@
  * @module evaluation/rsi/real-executor
  */
 import { createHash, randomUUID } from 'crypto';
+import { evalTaskKey } from '../../config/evaluation-run';
 import { judgeExpectedAnswer } from '../agent-task-dataset';
 import { createRealResponseGenerator, EvalGuardError } from '../real-response-generator';
 import { createRealToolCallObserver } from '../real-tool-call-observer';
@@ -66,7 +67,7 @@ async function runAgentTask(c: RsiAgentTaskCase, userId: string, keepTrace: bool
     // 스키마 초기화의 좀비 정리가 끝난 뒤에 시작한다(run-prompt-ablation 과 같은 이유)
     await db.ensureReady();
     const taskId = randomUUID();
-    await db.createAgentTask({ id: taskId, userId, goal: c.goal, maxTurns: c.maxTurns });
+    await db.createAgentTask({ id: taskId, userId, goal: c.goal, maxTurns: c.maxTurns, idempotencyKey: evalTaskKey(taskId) });
     try {
         await new AgentTaskService().execute({ taskId, goal: c.goal, userId, userRole: 'admin', maxTurns: c.maxTurns, approvalPolicy: 'none', ...(c.files ? { files: c.files } : {}) });
         const task = await db.getAgentTask(taskId);

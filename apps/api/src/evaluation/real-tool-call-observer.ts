@@ -4,6 +4,7 @@
  *
  * @module evaluation/real-tool-call-observer
  */
+import { EVAL_CHAT_USER_IDS } from '../config/evaluation-run';
 import { LLMClient } from '../llm';
 import { ChatService } from '../services/ChatService';
 import { ProviderRouter } from '../providers/provider-router';
@@ -21,7 +22,7 @@ export function createRealToolCallObserver(opts: { timeoutMs: number }): ToolCal
         const req: ChatMessageRequest = {
             message: c.query,
             history: [],
-            userId: 'eval-real-runner',
+            userId: EVAL_CHAT_USER_IDS.response,
             userRole: c.role ?? 'user',
             enabledTools: {},
             abortSignal: controller.signal,

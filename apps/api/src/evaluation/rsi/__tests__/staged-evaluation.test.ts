@@ -1,4 +1,5 @@
 /** 두 단계 평가 — 봉인이 언제 열리고 언제 열리지 않는지, 계획 해시, 예산의 이어짐. */
+import { getConfig } from '../../../config/env';
 import type { RsiEvaluationMetrics } from '../../../data/repositories/rsi-evaluation-repository';
 import type { RsiCandidate } from '../candidate';
 import { MemoryEvaluationStore } from '../controls';
@@ -35,6 +36,13 @@ describe('평가 계획', () => {
         const hashes = variants.map((v) => planHash(createPlan(candidate, { ...input, ...v })));
         expect(new Set(hashes).size).toBe(variants.length);
         expect(planHash(createPlan({ ...candidate, id: 'renamed' }, input))).toBe(hashes[0]);
+    });
+
+    test('예산을 주지 않으면 후보가 바꾸는 표면의 상한을 더한다', () => {
+        const { agent_task, chat } = getConfig().rsi.evalBudgetTokens;
+        const budget = (surfaces: RsiCandidate['surfaces']): number => createPlan({ ...candidate, surfaces }, input).budgetTokens;
+        expect([budget(['agent_task']), budget(['chat']), budget(['agent_task', 'chat'])]).toEqual([agent_task, chat, agent_task + chat]);
+        expect(createPlan(candidate, { ...input, budgetTokens: 7 }).budgetTokens).toBe(7);
     });
 
     test.each([[{ holdoutRepeats: 2 }, /봉인 반복/], [{ budgetTokens: 0 }, /예산/], [{ seed: 1.5 }, /시드/]])('%j 는 받지 않는다', (over, reason) => {

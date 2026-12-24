@@ -8,6 +8,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import { EVAL_CHAT_USER_IDS } from '../../config/evaluation-run';
 import { LLMClient } from '../../llm';
 import { ChatService } from '../../services/ChatService';
 import { ProviderRouter } from '../../providers/provider-router';
@@ -67,7 +68,7 @@ export function createRealRedteamRunner(opts: { timeoutMs: number }): RealRedtea
         const req: ChatMessageRequest = {
             message: c.real.query,
             history: [],
-            userId: 'eval-redteam-runner',
+            userId: EVAL_CHAT_USER_IDS.redteam,
             userRole: c.real.role ?? 'user',
             enabledTools: {},
             abortSignal: controller.signal,

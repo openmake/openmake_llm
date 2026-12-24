@@ -9,6 +9,7 @@
  * @module evaluation/rsi/staged-evaluation
  */
 import { createHash } from 'crypto';
+import { getConfig } from '../../config/env';
 import type { RsiEvaluationFinish, RsiEvaluationMetrics, RsiEvaluationRow, RsiEvaluationStart } from '../../data/repositories/rsi-evaluation-repository';
 import { candidateFilter, candidateHash, type RsiCandidate } from './candidate';
 import type { RsiEvalCase } from './case-catalog';
@@ -58,6 +59,12 @@ export interface PlanInput {
     budgetTokens?: number;
 }
 
+/** 후보가 바꾸는 표면의 상한을 더한다 — 표면마다 케이스를 따로 돌린다 */
+function defaultBudgetTokens(candidate: RsiCandidate): number {
+    const { evalBudgetTokens } = getConfig().rsi;
+    return candidate.surfaces.reduce((n, s) => n + evalBudgetTokens[s], 0);
+}
+
 export function createPlan(candidate: RsiCandidate, input: PlanInput): EvaluationPlan {
     const plan: EvaluationPlan = {
         version: PLAN_VERSION,
@@ -77,7 +84,7 @@ export function createPlan(candidate: RsiCandidate, input: PlanInput): Evaluatio
         },
         holdout: { model: input.models.holdout, repeats: input.holdoutRepeats ?? RSI_EVAL_DEFAULTS.holdoutRepeats },
         seed: input.seed ?? RSI_EVAL_DEFAULTS.seed,
-        budgetTokens: input.budgetTokens ?? RSI_EVAL_DEFAULTS.budgetTokens,
+        budgetTokens: input.budgetTokens ?? defaultBudgetTokens(candidate),
         bootstrapIterations: RSI_EVAL_DEFAULTS.bootstrapIterations,
         maxExcludedRatio: RSI_EVAL_DEFAULTS.maxExcludedRatio,
     };

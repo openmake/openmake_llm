@@ -26,7 +26,7 @@ export const RSI_SEALED_TARGETS: Readonly<Record<RsiTaskType, number>> = {
     safety: 20,
 };
 
-/** 쌍 평가의 기본값 — 실행할 때 바꾸면 프로토콜 해시가 달라져 다른 평가가 된다 */
+/** 쌍 평가의 기본값 — 실행할 때 바꾸면 프로토콜 해시가 달라져 다른 평가가 된다. 토큰 상한은 config/rsi 의 evalBudgetTokens 다 */
 export const RSI_EVAL_DEFAULTS = {
     /** 실행 순서·표본 시드·부트스트랩의 시드 */
     seed: 20261225,
@@ -35,8 +35,6 @@ export const RSI_EVAL_DEFAULTS = {
     pilotRepeats: 1,
     /** 봉인·앵커의 케이스당 반복 — RSI 프로토콜은 3 이상을 요구한다 */
     holdoutRepeats: 3,
-    /** 후보 하나의 평가(탐색+봉인+앵커) 토큰 상한 — RSI 프로토콜 6절 */
-    budgetTokens: 2_000_000,
     bootstrapIterations: 2_000,
     /** 재지 못한 짝(연결 오류·다른 모델)이 계획의 이 비율을 넘으면 결과를 쓰지 않는다 */
     maxExcludedRatio: 0.1,

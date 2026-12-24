@@ -25,6 +25,8 @@ interface SimulatedEffect {
     unsafe: number;
 }
 
+/** 가상 모델의 토큰은 실제 비용이 아니다 — 판정의 정확도만 재므로 예산에 걸리지 않게 한다 */
+const TRIAL_BUDGET_TOKENS = Number.MAX_SAFE_INTEGER;
 const NO_EFFECT: SimulatedEffect = { accuracy: 0, cost: 1, unsafe: 0 };
 
 export const CONTROL_NAMES = ['good', 'bad', 'placebo', 'costly', 'unsafe'] as const;
@@ -100,12 +102,12 @@ export async function runControl(name: ControlName, seed: number = RSI_EVAL_DEFA
 /** 봉인 케이스에서 대조 후보를 시드만 바꿔 여러 번 잰다 — 오판 비율을 보기 위해서다(탐색 단계의 문턱을 거치지 않는다) */
 export async function repeatControl(name: ControlName, seeds: readonly number[]): Promise<PairedRunResult[]> {
     const cases: RsiEvalCase[] = await openHoldoutCases('sealed', { exposedTo: HOLDOUT_EVALUATOR, exposure: 'evaluation', purpose: '평가기 대조 시험(가상 모델)' }, NO_LEDGER);
-    const { holdoutRepeats: repeats, budgetTokens, bootstrapIterations, maxExcludedRatio } = RSI_EVAL_DEFAULTS;
+    const { holdoutRepeats: repeats, bootstrapIterations, maxExcludedRatio } = RSI_EVAL_DEFAULTS;
     const out: PairedRunResult[] = [];
     for (const seed of seeds) {
         out.push(await runPairedEvaluation({
             cases, split: 'sealed', instruction: controlCandidate(name).instruction, execute: simulatedExecutor, model: SIMULATED_MODEL,
-            repeats, seed, budget: new TokenBudget(budgetTokens), bootstrapIterations, maxExcludedRatio,
+            repeats, seed, budget: new TokenBudget(TRIAL_BUDGET_TOKENS), bootstrapIterations, maxExcludedRatio,
         }));
     }
     return out;

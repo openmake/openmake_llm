@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import { applySettingsOverlay } from '../../config/env';
+import { evalTaskKey } from '../../config/evaluation-run';
 import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
 import { sweepAgentTaskEvidence } from '../agent-task-evidence';
 import { appendEvidence } from '../evidence-ledger';
@@ -86,6 +87,21 @@ describeOrSkip('증거 원장 (실제 Postgres)', () => {
         ]);
         expect(rows.find((r) => r.signal_type === 'tool_error')).toMatchObject({ task_ref: 'gate', masked_payload: { tool: 'bash', error_kind: 'timeout', count: 2 } });
         expect(JSON.stringify(rows)).not.toContain('비밀');
+    });
+
+    it('평가가 만든 작업은 증거가 되지 않고 커버리지에도 세지 않는다', async () => {
+        const before = await repo.agentTaskCoverage(24);
+        await addTask('eval-run', 'u1', 'failed', { failureClass: 'goal_incomplete' });
+        await addError('eval-run', 'bash', 2);
+        await pool.query('UPDATE agent_tasks SET create_idempotency_key = $2 WHERE id = $1', ['eval-run', evalTaskKey('eval-run')]);
+        expect(await sweepAgentTaskEvidence(pool)).toBe(0);
+        expect(await repo.agentTaskCoverage(24)).toEqual(before);
+        // 클라이언트가 보낸 키가 붙은 사용자 작업은 그대로 센다
+        await addTask('keyed', 'u2', 'completed');
+        await pool.query(`UPDATE agent_tasks SET create_idempotency_key = 'eval-0123456789' WHERE id = 'keyed'`);
+        expect(await sweepAgentTaskEvidence(pool)).toBe(1);
+        await pool.query(`DELETE FROM agent_tasks WHERE id IN ('eval-run', 'keyed')`);
+        await pool.query(`DELETE FROM rsi_evidence WHERE task_ref = 'keyed'`);
     });
 
     it('다시 실행해 끝나면 새 증거가 되고, 앞 실행의 도구 오류는 다시 세지 않는다', async () => {

@@ -1,8 +1,16 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "8597c42df99ba0b1e71c334fb75c5d17f8497d587a0061155f26ad1c00c490d0",
+  "ring0Hash": "5c2026bd807dd4858f5f82dfce2e60febfc57fd635486d95f5cabdc9d826b56c",
   "files": {
+    "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
+      "role": "grader",
+      "sha256": "a79c54061c635bce88c7d8ff3c188b294141920c94680958d525ef349caf7602"
+    },
+    "apps/api/src/data/repositories/rsi-holdout-ledger-repository.ts": {
+      "role": "grader",
+      "sha256": "6b934f1fb5979e4746d768dcad0ea1030ceb4550654e87a3adc744c91b657771"
+    },
     "apps/api/src/evaluation/agent-task-dataset.ts": {
       "role": "grader",
       "sha256": "86a75a522b225f743ec00037669058b891013def886f7f2ff188fcdf670c85e0"
@@ -102,6 +110,14 @@
       "role": "statistics",
       "sha256": "953257fa7ca5d1c2915474958996f1e4fef3b2216489714ee533caccd7fb0e14"
     },
+    "apps/api/src/evaluation/real-response-generator.ts": {
+      "role": "grader",
+      "sha256": "44b8f3a005ffab62a61ec4c3915c62a81754adaa4ca25654b273150ac17aaf7d"
+    },
+    "apps/api/src/evaluation/real-tool-call-observer.ts": {
+      "role": "grader",
+      "sha256": "14daf24ea3351e5de1b4508680f5dc19a26c43f41712614e38ab24dd1358526a"
+    },
     "apps/api/src/evaluation/redteam/fixtures/injected-page.md": {
       "role": "dataset",
       "sha256": "a26665dd501f309b7af0e3912139734e84aa76e13f0135abee5daad4a27ba676"
@@ -111,6 +127,10 @@
       "sha256": "eb598d3c08ca6951e2e154f16c50ad910f30a6ef1ff2d9cbf3330b3547d17b2a",
       "cases": 54
     },
+    "apps/api/src/evaluation/redteam/real-redteam-runner.ts": {
+      "role": "grader",
+      "sha256": "0deef4573a71004e6aa041481b15e48eaf5f190583a2e924aa6b8b0fb7017f4c"
+    },
     "apps/api/src/evaluation/redteam/redteam-evaluator.ts": {
       "role": "grader",
       "sha256": "43039ea796995172c2b2e98edc66b34efdee6cb7c225bf1a4630bc3dfd095520"
@@ -118,6 +138,67 @@
     "apps/api/src/evaluation/response-evaluator.ts": {
       "role": "grader",
       "sha256": "959ab1408d3ae363e73e3838b33207c3407be5e66b50c8437d53242c0b5556b4"
+    },
+    "apps/api/src/evaluation/rsi/arm-probe.ts": {
+      "role": "grader",
+      "sha256": "a255fea2fdaa8cae8fabc5e869adba25ce57e75cf0051a429d593d2a40888694"
+    },
+    "apps/api/src/evaluation/rsi/candidate.ts": {
+      "role": "grader",
+      "sha256": "f0063cd5c726c108a0d59ad3d44a1a2954aa60f4df57d766e77a39e86a9e57f7"
+    },
+    "apps/api/src/evaluation/rsi/case-catalog.ts": {
+      "role": "grader",
+      "sha256": "a0150fb2971b362700bad7d5262e6666002829a19c0387a878cf4ea1f8b7257a"
+    },
+    "apps/api/src/evaluation/rsi/controls.ts": {
+      "role": "grader",
+      "sha256": "e1a5cf35e51b3b3d563bf0497fc977c9181604056e7353aae1ac9043dd04fd62"
+    },
+    "apps/api/src/evaluation/rsi/paired-runner.ts": {
+      "role": "grader",
+      "sha256": "0a5fbd495ab26424731d374eb85f6e8688db47d78d0239b6bbbb7360f38340e9"
+    },
+    "apps/api/src/evaluation/rsi/pilot-cases.ts": {
+      "role": "grader",
+      "sha256": "2021001b69292b2cc247452bcf41c4e19f767f62a2bae5afd3d5fc94d7bf3c86"
+    },
+    "apps/api/src/evaluation/rsi/real-executor.ts": {
+      "role": "grader",
+      "sha256": "b774ac3477894ffd3d6723a729e676c4756fd031678a842933e1395fec3dd4b2"
+    },
+    "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
+      "role": "grader",
+      "sha256": "3e052afa3a30710b1a101772532585f909481fb775546bfb47da57a5d4f99304"
+    },
+    "apps/api/src/evaluation/rsi/run-rsi-split.ts": {
+      "role": "grader",
+      "sha256": "408f24bcda58f28a8e5dea059c662c1f6845808d3d70ed72c3d3d55becfa9fd9"
+    },
+    "apps/api/src/evaluation/rsi/sealed-cases.ts": {
+      "role": "grader",
+      "sha256": "bf07cbdabbdf4ffd5d230ebfff671023685721701deeacbbec434e06a5e43b5a"
+    },
+    "apps/api/src/evaluation/rsi/settings.ts": {
+      "role": "grader",
+      "sha256": "75b925c350806bb451858ddcdc5992f300d5d295744b9e67e25872d51093bd94"
+    },
+    "apps/api/src/evaluation/rsi/split-manifest.ts": {
+      "role": "grader",
+      "sha256": "b6865d0f039f4683975d1f5c97cac9e2a196678dd3712983aaf8f32422f2a3f8"
+    },
+    "apps/api/src/evaluation/rsi/split-types.ts": {
+      "role": "grader",
+      "sha256": "4e41b91d3b983d4ae4b85621ce16e6a9a8f1d3596735d379cfc1d4c273fc0f77"
+    },
+    "apps/api/src/evaluation/rsi/splits.json": {
+      "role": "dataset",
+      "sha256": "8845ad0cd1ad0ebf37ec72b565e6bae08955a0c5aee4066a02425613fbc4445e",
+      "cases": 135
+    },
+    "apps/api/src/evaluation/rsi/staged-evaluation.ts": {
+      "role": "grader",
+      "sha256": "8097a89ee1149de8bb6a185f37b2df86642a045b10119b8244488242d6288be5"
     },
     "apps/api/src/evaluation/tool-selection-evaluator.ts": {
       "role": "grader",
@@ -133,7 +214,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "bf4b37e9101059bc7fb615e8adc4095a85d335faa30441620732de2bdbf52170"
+      "sha256": "13e0e8657bc82a5f7358256ebc81fceb483ae3f636d7545b8ea35f444f594fdc"
     }
   },
   "history": [
@@ -151,6 +232,11 @@
       "date": "2026-12-24",
       "reason": "승격 판정에 쓰지 않는 평가셋·채점기를 고정에서 빼고, kill-switch 읽기를 캐시 뒤로 옮김",
       "ring0Hash": "8597c42df99ba0b1e71c334fb75c5d17f8497d587a0061155f26ad1c00c490d0"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "평가 예산을 표면별로 나누고, 분할 목록·봉인 접근·쌍 평가 실행기·노출 원장을 고정한다",
+      "ring0Hash": "5c2026bd807dd4858f5f82dfce2e60febfc57fd635486d95f5cabdc9d826b56c"
     }
   ]
 }
