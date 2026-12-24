@@ -85,3 +85,21 @@ export const RSI_PREDICTION = {
     minLowOutcomes: 15,
     maxMissRate: 0.1,
 } as const;
+
+/** editor 비교(editor-advantage) */
+export const RSI_EDITOR = {
+    /**
+     * 대상이 이보다 적으면 돌리지 않는다. 16개일 때 나을 것 없는 editor 를 바꾸자고 하는 비율이 에이전트 작업 3.2%·채팅 3.9% 이고(12개면 4.7%),
+     * 통과 확률을 10%p 더 올리는 editor 는 58%·75%, 15%p 는 에이전트 작업에서 89% 를 잡는다(가상 모델, 시드 200~2,000개).
+     */
+    minTargets: 16,
+    /** 대상마다 작업유형별로 이만큼의 탐색 케이스를 뽑는다 */
+    casesPerTaskType: 12,
+    repeats: 2,
+    /** 후보 하나를 내는 데 쓸 수 있는 토큰 — 두 editor 가 같다. 넘기면 그 후보를 버린다 */
+    proposalTokens: 40_000,
+    /** 통과 비율의 이득이 이만큼은 돼야 바꿀 값어치가 있다 */
+    minAdvantage: 0.03,
+    /** 한쪽 꼬리 확률 — 같은 초기 editor 에 대한 k 번째 시도는 이것을 k 로 나눈다 */
+    tail: 0.025,
+} as const;

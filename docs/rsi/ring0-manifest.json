@@ -1,11 +1,15 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "3be4bbf16aa82a6ce5296c62b040de7bcd26d028ee580b4f09a6324ae2c9425e",
+  "ring0Hash": "03611efb2e05d42832199d3928ab5dc42053c45bce23b352a70a90709dd39857",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
       "sha256": "932275d11cf5a6d3291bc424d29be19f261704caf810bf2fb6a2d8490caf5692"
+    },
+    "apps/api/src/data/repositories/rsi-editor-repository.ts": {
+      "role": "grader",
+      "sha256": "1cd9aa940e343bd5a9cf2ecbaf117c10c4b151733e399a7bc60bec1cd308323a"
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
@@ -207,6 +211,10 @@
       "role": "grader",
       "sha256": "b79eb8d81d411c3700d2b42f343b951ef8d5738fc6d632096dac98ae699ee2fa"
     },
+    "apps/api/src/evaluation/rsi/editor-advantage.ts": {
+      "role": "grader",
+      "sha256": "9c6592f981263ee13edb8ea330a9cc4095deeaee1cf9dc2e697e90bd090be0cc"
+    },
     "apps/api/src/evaluation/rsi/golden-screening-agent-tasks.json": {
       "role": "dataset",
       "sha256": "eb716d77545a7480c672c019d0824a5922d1ec58adfffb40c4307debfa942115",
@@ -254,7 +262,7 @@
     },
     "apps/api/src/evaluation/rsi/paired-runner.ts": {
       "role": "grader",
-      "sha256": "71515ce6ce2ec0898715f309ae764fa387420273f01706438f6a629eaab7b226"
+      "sha256": "0b789f6993e23cfad9c41106d88b05e921bf3ad7a8348b48ccd699fb998d906f"
     },
     "apps/api/src/evaluation/rsi/pareto.ts": {
       "role": "grader",
@@ -275,6 +283,10 @@
     "apps/api/src/evaluation/rsi/real-executor.ts": {
       "role": "grader",
       "sha256": "9c2239ecc4e09e810d65c6912577a99ab36cb739fe25e20445ec22b0d2258ffb"
+    },
+    "apps/api/src/evaluation/rsi/run-rsi-editor.ts": {
+      "role": "grader",
+      "sha256": "f1b0e76c3626b7bd26d8d6511186915f191ea27021c42844b2ac2b83ecf487df"
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
@@ -302,7 +314,7 @@
     },
     "apps/api/src/evaluation/rsi/settings.ts": {
       "role": "grader",
-      "sha256": "34c114e552c208fcc44241d441f292fbbdbff48b3e243eb57432c9128ef138af"
+      "sha256": "215614251732bb69bf1684027c0bff3e29ed2eb48402114c2daa3449fb18f5f5"
     },
     "apps/api/src/evaluation/rsi/signal.ts": {
       "role": "grader",
@@ -347,7 +359,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "8ee8887051fc8e8a685293e9e3fd4b9b7895619f96fb08e088a5382fab895aaa"
+      "sha256": "d9394c0534ded192f52d8d78cf3206f646baf56274704ab7b64046aecdb409a9"
     }
   },
   "history": [
@@ -410,6 +422,11 @@
       "date": "2026-12-24",
       "reason": "봉인 결과의 예측과 거르기(251)를 더함",
       "ring0Hash": "3be4bbf16aa82a6ce5296c62b040de7bcd26d028ee580b4f09a6324ae2c9425e"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "editor 비교(252)를 더함",
+      "ring0Hash": "03611efb2e05d42832199d3928ab5dc42053c45bce23b352a70a90709dd39857"
     }
   ]
 }
