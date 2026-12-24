@@ -33,16 +33,16 @@ export const queue = (candidates: RsiCandidate[]) => ({
   counts: candidates.reduce((sum, c) => ({ ...sum, [c.status]: sum[c.status] + 1 }), { ...COUNTS }), candidates,
 });
 
-const blocked = (blocked_by: string, to?: null): RsiActionState => ({ allowed: false, blocked_by, ...(to === null ? { to } : {}) });
+export const blocked = (blocked_by: string, to?: null): RsiActionState => ({ allowed: false, blocked_by, ...(to === null ? { to } : {}) });
 const allowed = (to?: string): RsiActionState => ({ allowed: true, blocked_by: null, ...(to ? { to } : {}) });
 /** 승인 대기 — 게이트를 통과한 후보 */
 export const GATED_ACTIONS: Record<RsiAction, RsiActionState> = {
-  judge: blocked('already_decided'), approve: allowed(), reject: allowed(),
+  judge: blocked('already_decided'), approve: allowed(), reject: allowed(), remeasure: blocked('judgment_current'),
   advance: blocked('not_approved', null), rollback: blocked('not_approved', null), resume: blocked('not_approved'), demote: blocked('not_approved'),
 };
 /** 카나리 · 관리자 단계 */
 export const CANARY_ACTIONS: Record<RsiAction, RsiActionState> = {
-  judge: blocked('already_decided'), approve: blocked('already_decided'), reject: blocked('already_decided'),
+  judge: blocked('already_decided'), approve: blocked('already_decided'), reject: blocked('already_decided'), remeasure: blocked('already_decided'),
   advance: allowed('canary:opt_in'), rollback: allowed('approved'), resume: blocked('not_paused'), demote: allowed(),
 };
 /** 카나리 · 관리자 단계에서 안전 이벤트로 멈췄다 */

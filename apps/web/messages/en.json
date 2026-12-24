@@ -312,7 +312,8 @@
     },
     "rsiCollection": {
       "title": "Improvement signals",
-      "description": "Collects signals from your chats and agent tasks to write guidance that reduces past failures. The text of your conversations and code is not collected. Only outcomes such as success, failure or cancellation, tool names, error types and counts are kept, for a set period (90 days by default). Turning this off also deletes the signals already collected.",
+      "description": "Collects signals from your chats and agent tasks to write guidance that reduces past failures. The text of your conversations and code is not collected. Only outcomes such as success, failure or cancellation, tool names, error types and counts are kept, for a set period. Turning this off also deletes the signals already collected.",
+      "retention": "Signals are kept for {days} days.",
       "inactive": "This server isn't collecting signals right now. You can still set this in advance.",
       "confirmTitle": "Turn off signal collection?",
       "confirm": "The signals collected so far are deleted. This can't be undone.\nGuidance based only on your signals is deleted within an hour, and you stop receiving guidance that is still being tested.\nIf you turn this back on, signals from the time it was off are not collected.",
@@ -4679,6 +4680,7 @@
       "oneOrganization": "This evidence comes from users of a single organization. Terms used only there could leak to other organizations.",
       "noKinds": "This server doesn't report signal types yet. Only the number of signals and users is available.",
       "anchorRepeated": "Cases that broke repeatedly",
+      "remeasured": "This candidate was closed because its result was outdated. The same text is being measured again as a new candidate:",
       "anchorBlocked": "On hold: cases that used to work broke repeatedly. It can't be approved as is.",
       "judgmentOutdated": "The rules changed after this was judged, so this result is out of date and can't be used to approve it."
     },
@@ -4732,6 +4734,9 @@
       "demoteConfirm": "Stops applying it at every stage and records it in the rejection ledger. This can't be undone.",
       "demoteDone": "Demoted.",
       "changed": "The status changed in the meantime, so the dialog was closed. Check the current status and decide again.",
+      "remeasure": "Measure again under current rules",
+      "remeasureConfirm": "Closes this candidate and creates a new one with the same text. The new candidate goes through evaluation, the gate and approval from the start. This isn't a rejection, so nothing is added to the rejection ledger.",
+      "remeasureDone": "New candidate created. Start again from evaluation.",
       "resume": "Resume",
       "resumeConfirm": "Applies it again at the stage it was in. The safety events below count as reviewed and aren't counted again. It pauses again if a new one occurs.",
       "resumeDone": "Resumed."
@@ -4754,7 +4759,7 @@
       "not_approved": "It isn't approved.",
       "widest": "It is at the widest configured stage.",
       "narrowest": "There is no narrower stage.",
-      "judgment_outdated": "The gate rules or evaluation set changed after this was judged, so it can't be approved on this result. Reject it and measure a new proposal under the current rules.",
+      "judgment_outdated": "The gate rules or evaluation set changed after this was judged. It can't be approved on this result and has to be measured again under the current rules.",
       "paused": "Paused guidance can't be widened. Resume or demote it first.",
       "not_paused": "It isn't paused, so there is nothing to resume.",
       "kill_switch": "All guidance is stopped, so this isn't available. Release the stop at the top of the page first.",
@@ -4874,6 +4879,14 @@
       "none": "This server doesn't provide lineage for this candidate.",
       "self": "This candidate #{id}",
       "siblings": "Other candidates from the same rubric",
+      "before": {
+        "remeasured": "Closed as outdated",
+        "consolidated": "Merged from"
+      },
+      "after": {
+        "remeasured": "Measured again as",
+        "consolidated": "Merged into"
+      },
       "nodes": {
         "skill_version": "Skill version to revise"
       },

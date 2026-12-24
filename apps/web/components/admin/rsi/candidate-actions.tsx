@@ -13,7 +13,7 @@ import { notify } from "@/lib/toast";
 import { LeakCheck, PauseFacts } from "./review-parts";
 import { ReasonDialog, ReasonList, useRsiFormat } from "./rsi-ui";
 
-const BEFORE_APPROVAL: readonly RsiAction[] = ["approve", "reject", "judge"];
+const BEFORE_APPROVAL: readonly RsiAction[] = ["approve", "remeasure", "reject", "judge"];
 const AFTER_APPROVAL: readonly RsiAction[] = ["resume", "advance", "rollback", "demote"];
 /** 되돌릴 수 없거나 적용을 멈추는 일 */
 const DANGER: readonly RsiAction[] = ["reject", "demote"];
@@ -48,8 +48,8 @@ export function CandidateActions({ detail, asking, onAsk, conflict, onConflict }
   const group = detail.promotion
     // 멈추지 않은 지침에 꺼진 재개 단추를 두면 멈춘 적이 있는 것으로 읽힌다
     ? AFTER_APPROVAL.filter((a) => a !== "resume" || detail.promotion?.paused_at)
-    // 판정이 이미 끝난 후보에 "이미 결정됨"인 판정 단추를 두면 승인까지 끝난 것으로 읽힌다
-    : BEFORE_APPROVAL.filter((a) => a !== "judge" || stateOf(a).blocked_by !== "already_decided");
+    // 다시 재기는 판정이 낡았을 때만 뜻이 있다. 판정이 이미 끝난 후보에 "이미 결정됨"인 판정 단추를 두면 승인까지 끝난 것으로 읽힌다
+    : BEFORE_APPROVAL.filter((a) => (a === "remeasure" ? stateOf(a).allowed : a !== "judge" || stateOf(a).blocked_by !== "already_decided"));
   const nameOf = (action: RsiAction, to: string | null | undefined) =>
     to ? t(`actions.${action}To`, { step: label("steps", to) }) : t(`actions.${action}`);
 

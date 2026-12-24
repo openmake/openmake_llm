@@ -498,11 +498,13 @@
   },
   "collection": {
     "collecting": true,
-    "active": false
+    "active": false,
+    "retention_days": 90
   },
   "collectionOff": {
     "collecting": false,
     "active": false,
+    "retention_days": 90,
     "deleted": 12
   }
 }

@@ -34,7 +34,7 @@ export const RSI_LIVE_STEPS = ["active", "canary:all", "canary:opt_in", "canary:
 
 export type RsiVerdict = "pass" | "review" | "hold" | "reject";
 export type RsiConditionResult = "pass" | "review" | "hold" | "fail";
-export type RsiAction = "judge" | "approve" | "reject" | "advance" | "rollback" | "resume" | "demote";
+export type RsiAction = "judge" | "approve" | "reject" | "remeasure" | "advance" | "rollback" | "resume" | "demote";
 export interface RsiScope { type: string; id: string }
 
 export interface RsiKillSwitch {
@@ -277,7 +277,7 @@ export interface RsiParticipants { total: number; participants: Array<{ user_id:
 /** `blocked_by` 는 켤 수 없는 까닭 — `not_open`(지금 받지 않음) `collection_off`(본인이 신호 수집을 껐다) */
 export interface RsiCanaryOptIn { opted_in: boolean; available: boolean; blocked_by?: string | null }
 /** `active` 는 서버가 지금 신호를 모으는가 — 아니어도 설정은 미리 바꿀 수 있다. `deleted` 는 끌 때 지운 수다 */
-export interface RsiCollection { collecting: boolean; active: boolean; deleted?: number }
+export interface RsiCollection { collecting: boolean; active: boolean; retention_days?: number; deleted?: number }
 
 /* ── 빠진 필드 채우기 ─────────────────────────────────────── */
 
