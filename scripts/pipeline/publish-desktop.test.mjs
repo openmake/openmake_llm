@@ -28,7 +28,7 @@ function setup(t) {
         writeFileSync(file, body);
         return { path: file, sha256: createHash('sha256').update(body).digest('hex') };
     };
-    const run = (script, file) => spawnSync('bash', [script, file], { env: { ...process.env, DESKTOP_UPDATE_DIR: dir }, encoding: 'utf8' });
+    const run = (script, ...args) => spawnSync('bash', [script, ...args], { env: { ...process.env, DESKTOP_UPDATE_DIR: dir }, encoding: 'utf8' });
     const setManifest = (value) => {
         spawnSync('mkdir', ['-p', dir]);
         writeFileSync(latest, typeof value === 'string' ? value : JSON.stringify(value));
@@ -159,7 +159,7 @@ test('옆에 SIGNATURES.json 이 있으면 자기 항목의 size·signatures 를
     }
 });
 
-test('SIGNATURES.json 이 없으면 서명 없음을 알리고 게시한다 — 전 판의 서명은 남지 않는다', (t) => {
+test('0.9.0 까지는 SIGNATURES.json 이 없으면 서명 없음을 알리고 게시한다 — 전 판의 서명은 남지 않는다', (t) => {
     for (const [script, name, block] of SIGNED_CASES) {
         const s = setup(t);
         const file = s.artifact(name);
@@ -177,23 +177,92 @@ test('SIGNATURES.json 이 이 파일과 맞지 않으면 1 — latest.json 도 �
         const s = setup(t);
         const file = s.artifact(name), entry = entryOf(file, block);
         s.setManifest(before);
-        const bad = {
+        const missing = {
             '항목 없음': { 'other.dmg': entry },
+            '서명 빈 배열': { [name]: { ...entry, signatures: [] } },
+            'signatures 없음': { [name]: { ...entry, signatures: undefined } },
+            'null': 'null',
+        };
+        const mismatched = {
             'sha256 다름': { [name]: { ...entry, sha256: 'f'.repeat(64) } },
             'version 다름': { [name]: { ...entry, version: '0.8.9' } },
             'size 다름': { [name]: { ...entry, size: entry.size + 1 } },
             '서명 꼴 틀림': { [name]: { ...entry, signatures: ['xyz'] } },
-            '서명 빈 배열': { [name]: { ...entry, signatures: [] } },
             'JSON 아님': '{',
-            'null': 'null',
         };
-        for (const [why, value] of Object.entries(bad)) {
+        // --allow-unsigned 는 없는 서명만 넘긴다 — 있는 서명이 이 파일과 다르면 플래그가 있어도 멈춘다
+        const runs = [
+            ...Object.entries({ ...missing, ...mismatched }).map(([why, value]) => [why, value, []]),
+            ...Object.entries(mismatched).map(([why, value]) => [`${why}(--allow-unsigned)`, value, ['--allow-unsigned']]),
+        ];
+        for (const [why, value, flags] of runs) {
             s.sign(value);
-            const r = s.run(script, file.path);
+            const r = s.run(script, ...flags, file.path);
             assert.equal(r.status, 1, `${name} ${why}: ${r.stdout}${r.stderr}`);
             assert.match(r.stderr, /게시하지 않았습니다/, why);
             assert.equal(readFileSync(s.latest, 'utf8'), before, why);
             assert.ok(!existsSync(path.join(s.dir, name)), why);
+        }
+    }
+});
+
+// 0.9.0 보다 높은 앱에는 공개 키가 들어 있다 — 서명 없이 게시하면 그 앱에 업데이트가 닿지 않는다.
+const unsignedCase = (version) => [
+    [MAC_SCRIPT, `OpenMake-Code-${version}-arm64.dmg`, 'macos'],
+    [WIN_SCRIPT, `OpenMake-Companion-Setup-${version}.exe`, 'windows'],
+];
+
+test('0.9.0 보다 높은 판은 SIGNATURES.json 이 없으면 1 — latest.json 도 게시 폴더도 그대로다', (t) => {
+    const before = JSON.stringify({ native: NATIVE }) + '\n';
+    // 0.10.0 은 글자로 견주면 0.9.0 보다 낮다. 판을 읽을 수 없는 이름(0.9.0-rc 같은 exe)도 서명이 필요한 쪽으로 본다
+    for (const [script, name] of ['0.9.1', '0.10.0', '1.0.0', '0.9.0.1'].flatMap(unsignedCase).concat([[WIN_SCRIPT, 'OpenMake-Companion-Setup-0.9.0-rc.exe']])) {
+        const s = setup(t);
+        s.setManifest(before);
+        const r = s.run(script, s.artifact(name).path);
+        assert.equal(r.status, 1, `${name}: ${r.stdout}${r.stderr}`);
+        assert.match(r.stderr, /게시하지 않았습니다.*--allow-unsigned/, name);
+        assert.equal(readFileSync(s.latest, 'utf8'), before, name);
+        assert.ok(!existsSync(path.join(s.dir, name)), name);
+    }
+});
+
+test('--allow-unsigned 를 앞에 붙이면 서명이 없어도 알리고 게시한다', (t) => {
+    for (const [script, name, block] of unsignedCase('0.9.1')) {
+        for (const signatures of [undefined, { 'other.dmg': {} }, 'empty']) {
+            const s = setup(t);
+            const file = s.artifact(name);
+            if (signatures === 'empty') s.sign({ [name]: { ...entryOf(file, block), version: '0.9.1', signatures: [] } });
+            else if (signatures) s.sign(signatures);
+            const r = s.run(script, '--allow-unsigned', file.path);
+            assert.equal(r.status, 0, r.stdout + r.stderr);
+            assert.match(r.stderr, /서명 없음/);
+            assert.deepEqual(s.manifest(), { [block]: { version: '0.9.1', file: name, sha256: file.sha256 } });
+        }
+    }
+});
+
+test('0.9.0 보다 높은 판도 서명이 있으면 플래그 없이 게시한다. 플래그를 붙여도 있는 서명은 싣는다', (t) => {
+    for (const [script, name, block] of unsignedCase('0.10.0')) {
+        for (const flags of [[], ['--allow-unsigned']]) {
+            const s = setup(t);
+            const file = s.artifact(name), entry = { ...entryOf(file, block), version: '0.10.0' };
+            s.sign({ [name]: entry });
+            const r = s.run(script, ...flags, file.path);
+            assert.equal(r.status, 0, r.stdout + r.stderr);
+            assert.deepEqual(s.manifest()[block].signatures, entry.signatures);
+        }
+    }
+});
+
+test('플래그만 주거나 모르는 플래그를 주면 사용법을 알리고 1', (t) => {
+    for (const [script, name] of unsignedCase('0.9.1')) {
+        const s = setup(t);
+        const file = s.artifact(name);
+        for (const args of [['--allow-unsigned'], ['--unsigned', file.path], [file.path, '--allow-unsigned']]) {
+            const r = s.run(script, ...args);
+            assert.equal(r.status, 1, args.join(' '));
+            assert.match(r.stdout, /사용법: .*\[--allow-unsigned\]/);
+            assert.ok(!existsSync(s.dir), args.join(' '));
         }
     }
 });
