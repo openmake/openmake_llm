@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.216.0](https://github.com/openmake/openmake_llm/compare/v1.215.0...v1.216.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **eval:** RSI 평가의 사전 점검·연기 시험·이어 돌리기를 넣는다 ([272e4c5](https://github.com/openmake/openmake_llm/commit/272e4c50fb7a2b3bc750144245b0dd30b8a46682))
+* **web:** RSI 정리 제안과 이슈 초안을 화면에서 결정할 수 있게 한다 ([299522d](https://github.com/openmake/openmake_llm/commit/299522dbcc6924087c0c472f1d64d11667c9af3f))
+* **web:** 카나리 관측에 답의 좋아요·싫어요와 기준이 없는 표면을 보인다 ([4e672c9](https://github.com/openmake/openmake_llm/commit/4e672c9450d407b7881ff8053305fa23eaf686cf))
+
+
+### 🐛 버그 수정
+
+* **eval:** 끊긴 RSI 평가를 다른 조건으로 잇거나 고쳐 재지 못하게 한다 ([44f01a6](https://github.com/openmake/openmake_llm/commit/44f01a6382a69410ba7fd969feae9972244327a1))
+* **web:** RSI 거절과 자동 조치의 까닭을 화면 언어로 보인다 ([284ba54](https://github.com/openmake/openmake_llm/commit/284ba54846a6bc62c8d9d7622056795e5c562b3e))
+
 ## [1.215.0](https://github.com/openmake/openmake_llm/compare/v1.214.0...v1.215.0) (2026-12-24)
 
 
