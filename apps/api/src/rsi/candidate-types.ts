@@ -18,6 +18,9 @@ export const PENDING_STATUSES = ['draft', 'pilot', 'sealed', 'gated'] as const;
 export const JUDGEABLE_STATUSES = ['draft', 'pilot', 'sealed'] as const;
 /** 관리자가 승인해 적용 중인 후보 */
 export const LIVE_STATUSES = ['approved', 'canary', 'active'] as const;
+/** 끝난 후보 */
+export const CLOSED_STATUSES = ['demoted', 'rejected', 'expired'] as const;
+export const CANDIDATE_STATUSES = [...PENDING_STATUSES, ...LIVE_STATUSES, ...CLOSED_STATUSES] as const;
 
 export interface CandidateContent {
     kind: CandidateKind;
@@ -39,6 +42,14 @@ export interface CandidateRecord extends CandidateContent {
     generatorModel: string | null;
     budgetUsed: number;
     candidateHash: string;
+}
+
+/**
+ * PURE: 짝 평가에 넘길 후보 — 평가 실행기(evaluation/rsi/candidate)가 읽는 모양이다. 계보(루브릭·부모)를 함께 넘겨야 실행기가 같은 계보의
+ * 봉인 열람 횟수를 세고, 게이트는 평가 기록의 계보가 후보와 같은지 확인한다.
+ */
+export function evaluationInput(c: Pick<CandidateRecord, 'rubricId' | 'parentVersion' | 'surface' | 'content'> & { id: string }) {
+    return { id: c.id, rubricId: c.rubricId, ...(c.parentVersion ? { parentVersion: c.parentVersion } : {}), surfaces: [c.surface], instruction: c.content };
 }
 
 /** 글을 견줄 때의 모양 — 띄어쓰기·문장부호·대소문자만 다른 글은 같은 글이다 */

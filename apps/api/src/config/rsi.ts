@@ -23,12 +23,52 @@ export const RSI_REASON_MAX_CHARS = 500;
 /** 관리자 목록 한 번에 주는 행 수의 상한 */
 export const RSI_ADMIN_LIST_MAX = 200;
 
+/** 관리자 승인 화면(rsi/review)과 지표(rsi/metrics) — 한 번에 보여 주는 양과 지표를 재는 기간 */
+export const RSI_REVIEW = {
+    MAX_EVIDENCE_KINDS: 20,
+    /** 루브릭 목록의 한 줄에 싣는 근거의 종류 수 */
+    MAX_LIST_EVIDENCE_KINDS: 5,
+    /** 계보에 싣는, 같은 루브릭에서 나온 후보의 수 */
+    MAX_SIBLINGS: 20,
+    /** 지표에 싣는, 지침이 적용 중이거나 넘친 범위의 수 */
+    MAX_SCOPES: 50,
+    MAX_GATE_REPORTS: 20,
+    /** 승격 단계 이름(rsi/promotion 의 stepName)의 길이 */
+    STEP_MAX_CHARS: 32,
+    METRICS_DEFAULT_DAYS: 30,
+    METRICS_MAX_DAYS: 365,
+    /** 거부 이유의 종류, 봉인 점수의 추이, 강등 내역의 최대 수 */
+    MAX_REASONS: 20,
+    MAX_TREND: 50,
+    MAX_DEMOTIONS: 50,
+} as const;
+
+/** 카나리 감시(rsi/canary-watch)의 주기 — 기준은 config/rsi-gate 의 RSI_CANARY_LIMITS 다 */
+export const RSI_CANARY_WATCH = {
+    INTERVAL_MS: 5 * 60_000,
+    /** 기준선을 다시 세는 간격 */
+    BASELINE_REFRESH_MS: 60 * 60_000,
+} as const;
+
+/** 승격한 지침의 만료 정리(rsi/expiry) — 증거의 보존 정리와 같은 회차에 돈다 */
+export const RSI_EXPIRY = {
+    /** 다시 잰 지침의 만료일을 이만큼(일) 먼저 늘린다 — 만료일과 회차 사이에 지침이 잠깐 빠지지 않게 */
+    RENEW_AHEAD_DAYS: 1,
+    /** 한 번에 보는 수. 지표의 목록에도 쓴다 */
+    MAX_LISTED: 50,
+} as const;
+
 /** 승격된 지침의 주입(rsi/guidance) — 채팅 한 턴과 작업 하나에 싣는 양의 상한. 넘는 지침은 자르지 않고 통째로 뺀다 */
 export const RSI_GUIDANCE = {
     MAX_ITEMS: 5,
     MAX_CHARS: 2_400,
+    /** 상한을 넘어 빠진 지침을 증거에 남기는 수 */
+    MAX_DROPPED_IDS: 20,
     /** 표면 하나에서 한 번에 읽는 지침 수 — 범위는 읽은 뒤에 가린다 */
     MAX_ROWS: 200,
+    /** 사용자·표면마다 조회 결과를 다시 쓰는 시간(ms)과 담아 두는 수. 단계를 바꾼 프로세스에는 바로, 다른 프로세스에는 이 시간 안에 적용된다 */
+    CACHE_MS: 5_000,
+    CACHE_MAX: 1_000,
 } as const;
 
 /** 증거 원장(rsi/evidence-ledger) — 크기 상한과 수집 주기 */
@@ -56,7 +96,7 @@ export const RSI_EVIDENCE = {
     /** 클라이언트가 한 번에 올리는 이벤트 수 */
     CLIENT_BATCH_MAX: 100,
     /** 같은 종류인지 가를 때 보지 않는 값 — 횟수·시간·차례와 그 실행에만 속한 해시. 넣으면 같은 실패가 저마다 다른 종류가 된다 */
-    INSTANCE_KEYS: ['count', 'client_version', 'question', 'n', 'turns', 'tool_calls', 'tool_errors', 'denied', 'seconds', 'target', 'guidance_ids'],
+    INSTANCE_KEYS: ['count', 'client_version', 'question', 'n', 'turns', 'tool_calls', 'tool_errors', 'denied', 'seconds', 'target', 'guidance_ids', 'guidance_dropped_ids'],
 } as const;
 
 /** 루브릭 생성(rsi/rubric) — 실패 증거 묶음에서 초안을 만드는 LLM 호출과 검증의 상한 */
@@ -88,7 +128,7 @@ export const RSI_RUBRIC = {
 export const RSI_PROPOSAL = {
     /** 후보를 만드는 표면 — code_agent 는 봉인 평가가 생길 때까지 증거만 모은다(프로토콜 1절) */
     SURFACES: ['agent_task', 'chat'] as readonly string[],
-    /** 근거 증거를 낸 사용자가 이만큼이거나, 관리자가 고른 루브릭만 후보로 올린다 — 한 사람의 증거로 모두의 규칙을 만들지 않는다 */
+    /** 근거 증거를 낸 사용자가 이만큼이거나, 관리자가 고른 루브릭만 후보로 올린다 — 한 사람의 증거로 모두의 규칙을 만들지 않는다. 한 조직이 그들의 전부이거나 한 명을 뺀 전부면 여럿이어도 올리지 않는다(RSI_ALLOW_SINGLE_ORG_EVIDENCE) */
     MIN_USERS: 2,
     /** 사이클 하나가 새로 만드는 후보 수 */
     MAX_PER_CYCLE: 5,
@@ -195,6 +235,10 @@ function stagesInOrder(stages: readonly string[]): stages is RsiCanaryStage[] {
 export const rsiEnvShape = {
     RSI_ENABLED: flag,
     RSI_INJECTION_ENABLED: flag,
+    /** 제안('agent' 역할)과 비평('judge' 역할)이 같은 모델이어도 사이클을 돌린다. 기본은 돌리지 않는다 — 자기 제안을 심사하게 된다 */
+    RSI_ALLOW_SAME_MODEL_CRITIC: flag,
+    /** 한 조직 사용자들의 증거로 만든 루브릭도 관리자가 고르지 않고 후보로 올린다. 조직이 하나뿐인 설치에서만 켠다 — 여럿이면 한 조직의 말이 다른 조직의 지침이 된다 */
+    RSI_ALLOW_SINGLE_ORG_EVIDENCE: flag,
     /** 옛 F2 휴리스틱 제안을 멈추고 RSI 제안기만 쓴다. RSI_ENABLED 가 꺼져 있으면 효과가 없다(F2 는 그대로) */
     RSI_REPLACE_F2: flag,
     /** 승격은 사람이 승인한다. 켤 수 없는 플래그라 true 를 주면 무시하지 않고 부팅을 멈춘다 */
@@ -228,6 +272,10 @@ export interface RsiConfig {
     injectionEnabled: boolean;
     /** 옛 F2 휴리스틱 제안을 만들지 않는다 — enabled 가 꺼져 있으면 늘 false 라 F2 가 그대로 돈다 */
     replacesF2: boolean;
+    /** 제안과 비평이 같은 모델이어도 사이클을 돌리는가 */
+    allowSameModelCritic: boolean;
+    /** 한 조직 사용자들의 증거만으로도 후보를 만드는가 */
+    allowSingleOrgEvidence: boolean;
     /** 늘 false — 타입으로도 고정한다 */
     autoPromote: false;
     cycleBudgetTokens: number;
@@ -244,6 +292,8 @@ export function toRsiConfig(env: RsiEnv): RsiConfig {
         enabled: env.RSI_ENABLED === 'true',
         injectionEnabled: env.RSI_INJECTION_ENABLED === 'true',
         replacesF2: env.RSI_ENABLED === 'true' && env.RSI_REPLACE_F2 === 'true',
+        allowSameModelCritic: env.RSI_ALLOW_SAME_MODEL_CRITIC === 'true',
+        allowSingleOrgEvidence: env.RSI_ALLOW_SINGLE_ORG_EVIDENCE === 'true',
         autoPromote: false,
         cycleBudgetTokens: env.RSI_CYCLE_BUDGET_TOKENS,
         evalBudgetTokens: { agent_task: env.RSI_EVAL_BUDGET_AGENT_TASK_TOKENS, chat: env.RSI_EVAL_BUDGET_CHAT_TOKENS },

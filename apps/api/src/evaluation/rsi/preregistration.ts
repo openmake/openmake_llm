@@ -32,7 +32,10 @@ export function registrationTerms(plan: EvaluationPlan): RegisteredTerms {
         protocolHash: planHash(plan), splitManifestHash: plan.splitManifestHash,
         baselinePromptHash: plan.baselinePromptHash, candidatePromptHash: plan.candidatePromptHash,
         modelId: plan.holdout.model.id, modelVersion: plan.holdout.model.version, seed: plan.seed, repeats: plan.holdout.repeats, ring0Hash: plan.ring0Hash,
-        thresholds: { margin: RSI_GATE.MARGIN, minSealedCases: RSI_GATE.MIN_SEALED_CASES, maxTokensDelta: RSI_GATE.MAX_TOKENS_DELTA, maxLatencyDelta: RSI_GATE.MAX_LATENCY_DELTA },
+        thresholds: {
+            margin: RSI_GATE.MARGIN, anchorMargin: RSI_GATE.MAX_ANCHOR_MARGIN, minSealedCases: RSI_GATE.MIN_SEALED_CASES,
+            maxTokensDelta: RSI_GATE.MAX_TOKENS_DELTA, maxLatencyDelta: RSI_GATE.MAX_LATENCY_DELTA,
+        },
     };
 }
 

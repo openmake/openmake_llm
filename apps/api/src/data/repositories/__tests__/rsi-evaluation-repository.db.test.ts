@@ -37,9 +37,9 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
 
     test('시작하면 running, 끝나면 적은 대로 돌아온다(32비트를 넘는 값도)', async () => {
         await repo.begin(start());
-        expect(await repo.listByCandidate(HASH)).toEqual([{ ...start(), status: 'running', spentTokens: 0, metrics: null, caseResults: [], startedAt: expect.any(String) }]);
+        expect(await repo.listByCandidate(HASH)).toEqual([{ ...start(), status: 'running', statusReason: null, spentTokens: 0, metrics: null, caseResults: [], startedAt: expect.any(String) }]);
         await repo.finish(`${HASH}-1`, 'pilot', finish());
-        expect(await repo.listByCandidate(HASH)).toEqual([{ ...start(), status: 'completed', spentTokens: 6_100_000_000, metrics, caseResults: finish().caseResults, startedAt: expect.any(String) }]);
+        expect(await repo.listByCandidate(HASH)).toEqual([{ ...start(), status: 'completed', statusReason: null, spentTokens: 6_100_000_000, metrics, caseResults: finish().caseResults, startedAt: expect.any(String) }]);
         const { rows } = await pool.query('SELECT case_results, completed_at, excluded_pairs FROM rsi_evaluations WHERE candidate_hash = $1', [HASH]);
         expect(rows[0]).toMatchObject({ case_results: finish().caseResults, excluded_pairs: 1 });
         expect(rows[0].completed_at).toBeInstanceOf(Date);
@@ -48,7 +48,7 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
     test('예산을 넘겨 멈춘 평가는 판정 없이 남는다', async () => {
         await repo.begin(start({ split: 'sealed' }));
         await repo.finish(`${HASH}-1`, 'sealed', finish({ status: 'budget_exceeded', statusReason: '토큰 예산', metrics: null }));
-        expect((await repo.listByCandidate(HASH))[0]).toMatchObject({ status: 'budget_exceeded', metrics: null, spentTokens: 6_100_000_000 });
+        expect((await repo.listByCandidate(HASH))[0]).toMatchObject({ status: 'budget_exceeded', statusReason: '토큰 예산', metrics: null, spentTokens: 6_100_000_000 });
     });
 
     test('끝난 행은 다시 고칠 수 없고, 같은 실행의 같은 분할은 한 번뿐이며, 판정 없는 completed 는 거절된다', async () => {

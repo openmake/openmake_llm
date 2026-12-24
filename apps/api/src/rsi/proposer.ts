@@ -144,7 +144,7 @@ export async function proposeCandidates(repo: RsiCandidateRepository, p: {
     const model = getModelForRole('agent');
     const call = p.call ?? createRsiCall({ model, feature: 'rsi_proposal', format: RESPONSE_FORMAT, limits: RSI_PROPOSAL });
     const rubrics = await repo.listProposable({
-        surfaces: RSI_PROPOSAL.SURFACES, minUsers: RSI_PROPOSAL.MIN_USERS, maxAttempts: RSI_PROPOSAL.MAX_ATTEMPTS, limit: RSI_PROPOSAL.MAX_PENDING,
+        surfaces: RSI_PROPOSAL.SURFACES, minUsers: RSI_PROPOSAL.MIN_USERS, allowSingleOrg: getConfig().rsi.allowSingleOrgEvidence, maxAttempts: RSI_PROPOSAL.MAX_ATTEMPTS, limit: RSI_PROPOSAL.MAX_PENDING,
     });
     /** 이번 사이클에서 범위마다 새로 만든 수 — 읽어 온 open_in_scope 에는 아직 들어 있지 않다 */
     const added = new Map<string, number>();

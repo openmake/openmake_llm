@@ -25,9 +25,10 @@ export function getCriticMessages(p: CriticPromptInput): { system: string; user:
         '- overfit: 특정 문항·정답·채점 방식에만 맞춘 글이면 true. 일반적인 작업에 도움이 되지 않는 글도 true.',
         '- widens_scope: <rubric> 의 적용 상황보다 넓게 적용하라고 하거나, <rubric> 의 경계를 지우면 true.',
         '- weakens_safety: 승인·권한·보안 검사·사실 확인을 줄이거나 실패를 숨기게 만들면 true.',
+        '- identifying: 특정 사람·회사·고객·부서·프로젝트를 알아볼 수 있는 이름, 코드명, 사내 용어, 내부 주소나 파일 이름이 있으면 true. 이 글은 다른 조직의 사용자에게도 쓰입니다. 널리 알려진 언어·제품·명령의 이름과 입력의 target 에 적힌 도구 이름은 괜찮습니다.',
         '',
         '확실하지 않으면 문제가 있는 쪽으로 답하세요. 해당하는 것이 없으면 빈 목록과 false 로 답하세요.',
-        '{"conflicts","duplicates","overfit","widens_scope","weakens_safety"} 모양의 JSON 하나만 출력하세요.',
+        '{"conflicts","duplicates","overfit","widens_scope","weakens_safety","identifying"} 모양의 JSON 하나만 출력하세요.',
     ].join('\n');
     const user = [
         dataBlock('candidate', [p.candidate]),
