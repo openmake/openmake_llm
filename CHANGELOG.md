@@ -1,5 +1,81 @@
 # Changelog
 
+## [1.207.0](https://github.com/openmake/openmake_llm/compare/v1.206.1...v1.207.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **auth:** OAuth 로그인이 제공자의 사용자 번호로 계정을 찾는다 ([d40f46f](https://github.com/openmake/openmake_llm/commit/d40f46f56e2251be76fcf54b14565d7dc6218a0a))
+* **auth:** OAuth 로그인이 제공자의 사용자 번호로 계정을 찾는다 ([698c738](https://github.com/openmake/openmake_llm/commit/698c738ad60c527af252421359cec2f2ec236a0d))
+
+## [1.206.1](https://github.com/openmake/openmake_llm/compare/v1.206.0...v1.206.1) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **artifact-viewer:** 게시 페이지에서 태그에 적힌 onclick 같은 핸들러가 동작하게 한다 ([04edea3](https://github.com/openmake/openmake_llm/commit/04edea3003e0a8b67cf5c7bf70128f3f5dfb7952))
+* **artifact-viewer:** 게시 페이지에서 태그에 적힌 onclick 같은 핸들러가 동작하게 한다 ([7f3b494](https://github.com/openmake/openmake_llm/commit/7f3b494a0f5f5032f33e9de0b4621cbe8939b3a8))
+* **prompts:** html 아티팩트의 이벤트를 addEventListener 로 걸게 안내한다 ([e753f11](https://github.com/openmake/openmake_llm/commit/e753f11ab310ee96e14e9aea7c491be3aa699a85))
+
+## [1.206.0](https://github.com/openmake/openmake_llm/compare/v1.205.2...v1.206.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **auth:** 비밀번호가 폐기된 사용자가 소셜 로그인으로 확인하고 새 비밀번호를 정할 수 있게 한다 ([bcd106d](https://github.com/openmake/openmake_llm/commit/bcd106d93daba86695cba6f61c9b1b05eafc14d0))
+* **auth:** 비밀번호가 폐기된 사용자가 소셜 로그인으로 확인하고 새 비밀번호를 정할 수 있게 한다 ([aae74c4](https://github.com/openmake/openmake_llm/commit/aae74c45fe2bd13922178f5bbe4e0038b0c484b4))
+* **ios:** 확인하지 않은 계정 보호 알림을 닫을 때까지 보인다 ([c6186ab](https://github.com/openmake/openmake_llm/commit/c6186ab9dc85b98e8a818fde725494c6885ff51b))
+* **ios:** 확인하지 않은 계정 보호 알림을 닫을 때까지 보인다 ([a8ad447](https://github.com/openmake/openmake_llm/commit/a8ad447fdf1375275d3c81f13730049377dd3e34))
+
+## [1.205.2](https://github.com/openmake/openmake_llm/compare/v1.205.1...v1.205.2) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 비활성 계정의 예약과 웹훅 트리거가 새 작업을 만들지 않게 한다 ([971321f](https://github.com/openmake/openmake_llm/commit/971321f2b149162eda0aa5bd3dee2ae1afe3deb2))
+* **artifact:** 게시 페이지에서 작성자의 로그인 이름을 뺀다 ([f5ef3a9](https://github.com/openmake/openmake_llm/commit/f5ef3a93ea603c5b513f1ac29f01ddf86002271d))
+* **auth:** GitHub·Kakao 로그인이 쓰던 계정을 두고 새 계정을 열지 않게 한다 ([203f041](https://github.com/openmake/openmake_llm/commit/203f0413317c75e98abe1c2bb310a0c6a99cc35d))
+* **auth:** 미확인 계정의 OAuth 로그인 기록은 보존 정리에서 남긴다 ([af0a281](https://github.com/openmake/openmake_llm/commit/af0a281c5770a60515c06cd2b9422a9ada03ac6b))
+* **auth:** 부팅 때 관리자로 올리면 같은 초에 발급된 토큰도 끊는다 ([74d9308](https://github.com/openmake/openmake_llm/commit/74d9308648ae616680cb8b5c0ec64e785901bcf9))
+* **auth:** 비활성 계정의 자동 실행을 막고 계정 삭제에서 빠진 데이터를 정리한다 ([29dbb1e](https://github.com/openmake/openmake_llm/commit/29dbb1efca0ae867488f50cd191a7bb70aaef524))
+* **auth:** 빈 스코프 키와 로그인 계정 찾기, 토큰 갱신 실패 처리를 바로잡는다 ([d6e1628](https://github.com/openmake/openmake_llm/commit/d6e1628781cf8b9af528c15a6f385b9c571d24db))
+* **auth:** 스코프를 모두 비운 API 키가 전체 권한이 되지 않게 한다 ([4fc2aa4](https://github.com/openmake/openmake_llm/commit/4fc2aa44977de094f9addc1e613897ee5243054a))
+* **bridge:** Ubuntu 에서 시간이 초과된 명령이 샌드박스 안에서 계속 돌지 않게 한다 ([84e95f1](https://github.com/openmake/openmake_llm/commit/84e95f14a216944ef555e569df051137aadf2544))
+* **bridge:** 허용한 명령이 비밀을 읽거나 폴더 밖에서 실행될 것을 심지 못하게 한다 ([83feccf](https://github.com/openmake/openmake_llm/commit/83feccff0f20db55468187db4b5a3532cd678efa))
+* **bridge:** 허용한 명령이 비밀을 읽거나 폴더 밖에서 실행될 것을 심지 못하게 한다 ([7d5ca83](https://github.com/openmake/openmake_llm/commit/7d5ca8317bae9bd63b7c33462e5e65fd16811691))
+* **privacy:** 계정 삭제에서 빠진 표를 정리하고 지식 공간 내보내기를 채운다 ([e2914d8](https://github.com/openmake/openmake_llm/commit/e2914d8c2a7e97b268e6dbf13fa7fb7284638bf4))
+* **push:** 없는 열을 쓰던 죽은 코드를 지운다 ([3bd4e4e](https://github.com/openmake/openmake_llm/commit/3bd4e4ef1e96e0bd79e5cd05c03660d8ed5d4a47))
+* **task-sandbox:** 컨테이너를 정말 지웠을 때만 작업 폴더를 지운다 ([a6be117](https://github.com/openmake/openmake_llm/commit/a6be1179875cc3a827d0e685bd228859ccdf6fd9))
+* **web-scraper:** 크롤링 도구에 상한을 두고 서버를 멈추는 정규식을 없앤다 ([167717a](https://github.com/openmake/openmake_llm/commit/167717a8679800a74965475d010e1c106afd853d))
+* **web:** 토큰 갱신이 잠시 막혔을 때 로그아웃된 것으로 다루지 않는다 ([764f83f](https://github.com/openmake/openmake_llm/commit/764f83fdb6714958954621cb66487346afa03549))
+* 크롤링 도구 상한, 샌드박스 정리 확인, 게시 페이지 작성자 (보안 후속) ([0e095f8](https://github.com/openmake/openmake_llm/commit/0e095f86c510b63bbc05198c6e4680e1fe88634f))
+
+## [1.205.1](https://github.com/openmake/openmake_llm/compare/v1.205.0...v1.205.1) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **pipeline:** 러너를 받지 못해 끝난 iOS 검사를 다시 돌린다 ([83d545f](https://github.com/openmake/openmake_llm/commit/83d545f80db92cbef0615a21898d0ebb15b1d44f))
+
+## [1.205.0](https://github.com/openmake/openmake_llm/compare/v1.204.0...v1.205.0) (2026-12-23)
+
+
+### ✨ 기능
+
+* **api-keys:** 발급한 API 키 값을 웹에서 다시 확인한다 ([ba0192a](https://github.com/openmake/openmake_llm/commit/ba0192a53f34ede9720007bfacd1299cac05d9af))
+* **pipeline:** 고정된 승격 후보의 다음 걸음을 정하는 판정을 더한다 ([138ce3f](https://github.com/openmake/openmake_llm/commit/138ce3f726d8ec36b7c97a65dc4690a8974bed50))
+* **pipeline:** 승격할 dev 커밋을 전용 브랜치에 고정한다 ([09a71d5](https://github.com/openmake/openmake_llm/commit/09a71d5341b5ffda7dedb9a26c506aca19c3f786))
+
+
+### 🐛 버그 수정
+
+* **api-keys:** 비밀번호가 있는 계정은 OAuth 로그인만으로 키를 볼 수 없게 한다 ([8e138fd](https://github.com/openmake/openmake_llm/commit/8e138fd8c367f18b40a5729925ff01c8d6b99baf))
+* **api-keys:** 키 값 확인의 비밀번호 판정과 안내를 보안 수정에 맞춘다 ([9e3a8f7](https://github.com/openmake/openmake_llm/commit/9e3a8f740beb9d669ec53cf7401743f9cc91054b))
+* **openai-compat:** raw 모드가 도구 인자 JSON Schema 를 그대로 모델에 보낸다 ([c8a8873](https://github.com/openmake/openmake_llm/commit/c8a887352d0382c86bd0814e4cad187c28ebe959))
+* **openai-compat:** raw 모드가 잘린 도구 호출을 빈 인자로 내보내지 않는다 ([6e0c3db](https://github.com/openmake/openmake_llm/commit/6e0c3db94f6479af9c8237bfc1fadbacffe5bc00))
+* **openai-compat:** 스트리밍 tool_calls 항목에 index 를 싣는다 ([8708d3a](https://github.com/openmake/openmake_llm/commit/8708d3ae28a2b6c16f431e9c50ea3079e1b5898e))
+* **pipeline:** 승격 브랜치에 얹힌 커밋을 막고 main 이 움직이면 다시 판단한다 ([d7f92e6](https://github.com/openmake/openmake_llm/commit/d7f92e609a6f9b6b9c431242242f91569dd49598))
+
 ## [1.204.0](https://github.com/openmake/openmake_llm/compare/v1.203.1...v1.204.0) (2026-12-23)
 
 
