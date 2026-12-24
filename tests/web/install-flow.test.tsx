@@ -218,7 +218,7 @@ test('서버가 빈 필수 칸을 되돌려 주면 그 칸을 표시한다', asy
     assert.equal(field(v, 'REGION').getAttribute('aria-invalid'), 'true');
     assert.equal(field(v, 'REGION').type, 'text');
     assert.equal(field(v, 'REGION').closest('details')!.open, true, '접힌 칸이면 펼친다');
-    assert.equal(v.byText('button', m.replan), undefined, '다시 만들 일이 아니다');
+    assert.ok(v.byText('button', m.replan) === undefined, '다시 만들 일이 아니다');
   } finally { await v.cleanup(); }
 });
 
@@ -250,7 +250,7 @@ test('비공개일 수 있는 오류면 토큰 칸이 열리고, 토큰은 그 �
     [`POST ${PLANS}`]: (call) => (call.body?.accessToken ? ok({ plan: readyPlan() }) : fail(404, 'REPO_NOT_FOUND', '저장소를 찾지 못했습니다.')),
   });
   try {
-    assert.equal(v.window.document.querySelector('input[type="password"]'), null);
+    assert.ok(v.window.document.querySelector('input[type="password"]') === null);
     await check(v);
     assert.ok(v.text().includes('저장소를 찾지 못했습니다.'));
     assert.equal(areaOf(v).value, ADDRESS, '주소는 그대로 남아 있다');
@@ -336,7 +336,7 @@ test('본문 보기 — 설치하기 전에 스킬 내용과 딸린 파일을 �
   try {
     await v.click(v.button(m.component.showContent));
     assert.ok(v.text().includes('# 검토 <img src=x>'), '글자 그대로 보인다');
-    assert.equal(v.window.document.querySelector('img'), null);
+    assert.ok(v.window.document.querySelector('img') === null);
     assert.ok(v.text().includes('딸린 내용'));
     await v.click(v.button(m.component.hideContent));
     assert.ok(!v.text().includes('딸린 내용'));
@@ -363,7 +363,7 @@ test('로그인이 필요하면 로그인 주소로 보내고, 실패하면 사�
     await v.click(v.button(m.connection.reconnect));
     assert.equal(apiCalls(v, 'POST', `${PLANS}/${PLAN_ID}/reconnect`).length, 1);
     assert.ok(!v.text().includes('패키지를 찾지 못했습니다.'));
-    assert.equal(v.byText('button', m.connection.reconnect), undefined);
+    assert.ok(v.byText('button', m.connection.reconnect) === undefined);
   } finally { await v.cleanup(); }
 });
 
@@ -411,7 +411,7 @@ test('꺼 둔 서버는 켜는 화면을 알리고, 다시 연결을 권하지 �
   try {
     assert.ok(v.text().includes(m.connection.disabledHint));
     assert.equal(v.byText<HTMLAnchorElement>('a', m.connection.manage)?.getAttribute('href'), '/settings?tab=connectors');
-    assert.equal(v.byText('button', m.connection.reconnect), undefined);
+    assert.ok(v.byText('button', m.connection.reconnect) === undefined);
     assert.ok(!v.text().includes(m.connection.offHint));
   } finally { await v.cleanup(); }
 });
@@ -442,7 +442,7 @@ test('계획을 못 읽으면 다시 시도한다 — 만료·없음이면 다�
   } finally { await v.cleanup(); }
   for (const [status, code] of [[410, 'INSTALL_PLAN_EXPIRED'], [404, 'INSTALL_PLAN_NOT_FOUND']] as const) {
     const w = await mount(<InstallFlow planId={PLAN_ID} />, { [`GET ${PLANS}/${PLAN_ID}`]: () => fail(status, code, '없음') });
-    try { assert.equal(w.byText('button', m.retry), undefined); } finally { await w.cleanup(); }
+    try { assert.ok(w.byText('button', m.retry) === undefined); } finally { await w.cleanup(); }
   }
 });
 
@@ -544,7 +544,7 @@ test('같은 안내가 많으면 한 줄로 묶고, 내용이 저마다 다르�
   const e = await mount(<InstallFlow planId={PLAN_ID} />, routes, { locale: 'en', messages: en });
   try {
     assert.ok(e.text().includes(`${en.install.codes.ASSET_BINARY_SKIPPED} (3)`));
-    assert.equal(e.window.document.querySelector('details'), null, '펼칠 것이 없다');
+    assert.ok(e.window.document.querySelector('details') === null, '펼칠 것이 없다');
     assert.ok(!/[가-힣]/.test(e.window.document.querySelector('ul')!.textContent!), '영어 화면에 한국어 안내가 섞이지 않는다');
   } finally { await e.cleanup(); }
 });

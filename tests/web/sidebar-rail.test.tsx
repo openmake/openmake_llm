@@ -136,7 +136,7 @@ test('레일 — 메뉴·승인 대기 수·관리자·add-on 구역·대화 기
     assert.equal(account.getAttribute('title'), '유저 · admin', '접힌 계정은 이름·역할을 title 로');
     assert.ok(labeled(v, ko.sidebarRail.activity), '지금 하는 일');
     // 레일에서는 글자 줄(최근 대화·사용량)을 그리지 않는다
-    assert.equal(aside(v).querySelector('h2'), null);
+    assert.ok(aside(v).querySelector('h2') === null);
     // 로고 — 캐릭터 Mark(svg, 이름 "OpenMake")만 남기고 옆 글자는 윗줄의 `[&>a>span:last-child]:hidden` 으로 숨긴다
     const logo = aside(v).querySelector<HTMLAnchorElement>('a svg[role="img"][aria-label="OpenMake"]')!.closest('a')!;
     assert.match(logo.parentElement!.className, /\[&>a>span:last-child\]:hidden/);
@@ -166,7 +166,7 @@ test('일반 사용자의 레일에는 관리자 항목이 없다', async () => 
   const v = await view({ role: 'user' });
   try {
     await v.until(() => !!labeled(v, ko.nav.items.agentTasks), '레일');
-    assert.equal(labeled(v, ko.nav.items.admin), null);
+    assert.ok(labeled(v, ko.nav.items.admin) === null);
   } finally {
     await v.cleanup();
   }
@@ -194,7 +194,7 @@ test('모바일 드로어는 접힘과 상관없이 늘 펼친다', async () => 
   try {
     await v.until(() => !!v.byText('aside button', ko.sidebarRail.search), '검색 행');
     assert.equal(isRail(v), false);
-    assert.equal(labeled(v, ko.sidebarRail.collapse), null, '드로어에는 접기 단추가 없다');
+    assert.ok(labeled(v, ko.sidebarRail.collapse) === null, '드로어에는 접기 단추가 없다');
   } finally {
     await v.cleanup();
   }

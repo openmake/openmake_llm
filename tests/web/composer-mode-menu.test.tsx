@@ -43,27 +43,27 @@ test('모드 메뉴 — 키보드로 열고 옮겨 다니고 닫는다', async (
 
     const thinking = switchFor(h, ko.composer.toggle.thinking)!;
     const agent = switchFor(h, ko.composer.toggle.agent)!;
-    assert.equal(active(h), thinking, '열리면 첫 항목(Thinking)에 포커스');
+    assert.ok(active(h) === thinking, '열리면 첫 항목(Thinking)에 포커스');
     await h.view.press(thinking, 'ArrowDown');
-    assert.equal(active(h), agent, '↓ 다음 항목');
+    assert.ok(active(h) === agent, '↓ 다음 항목');
     await h.view.press(agent, 'ArrowUp');
-    assert.equal(active(h), thinking, '↑ 이전 항목');
+    assert.ok(active(h) === thinking, '↑ 이전 항목');
     await h.view.press(thinking, 'ArrowUp');
     const items = focusables(h);
-    assert.equal(active(h), items[items.length - 1], '처음에서 ↑ 는 마지막으로 돈다');
+    assert.ok(active(h) === items[items.length - 1], '처음에서 ↑ 는 마지막으로 돈다');
     await h.view.press(active(h)!, 'Home');
-    assert.equal(active(h), items[0], 'Home 첫 항목');
+    assert.ok(active(h) === items[0], 'Home 첫 항목');
     await h.view.press(active(h)!, 'End');
-    assert.equal(active(h), items[items.length - 1], 'End 마지막 항목');
+    assert.ok(active(h) === items[items.length - 1], 'End 마지막 항목');
 
     await h.view.press(active(h)!, 'Escape');
-    assert.equal(panel(h), null, 'Esc 로 닫힌다');
+    assert.ok(panel(h) === null, 'Esc 로 닫힌다');
     assert.equal(pill.getAttribute('aria-expanded'), 'false');
-    assert.equal(active(h), pill, '닫히면 알약으로 돌아간다');
+    assert.ok(active(h) === pill, '닫히면 알약으로 돌아간다');
 
     await h.view.press(pill, 'ArrowDown');
     assert.ok(panel(h), '닫힌 알약에서 ↓ 로 연다');
-    assert.equal(active(h), switchFor(h, ko.composer.toggle.thinking));
+    assert.ok(active(h) === switchFor(h, ko.composer.toggle.thinking));
   });
 });
 
@@ -135,7 +135,7 @@ test('모델 칩 → 모델 팝오버(시안 v2, E7) — 찾기 · 자동 · 공
     const chip = doc(h).querySelector<HTMLButtonElement>('button[data-model-chip]')!;
     await h.view.until(() => chip.textContent?.includes('qwen3.8-flash-next') ?? false, '자동 · 서버 기본 모델 이름');
     assert.equal(chip.getAttribute('aria-label'), ko.composer.modelChipLabel.replace('{model}', `${ko.composer.modelAuto} · qwen3.8-flash-next`));
-    assert.equal(doc(h).querySelector('a[data-model-chip]'), null, '설정으로 넘어가는 링크가 아니다');
+    assert.ok(doc(h).querySelector('a[data-model-chip]') === null, '설정으로 넘어가는 링크가 아니다');
 
     await h.view.click(chip);
     await h.view.until(() => chip.getAttribute('aria-expanded') === 'true', '팝오버 열림');
@@ -201,7 +201,7 @@ test('모델 칩 → 모델 팝오버(시안 v2, E7) — 찾기 · 자동 · 공
 test('모델 칩 — 게스트는 누를 수 없는 표시(잠금)이고 팝오버가 없다', async () => {
   resetModes();
   await withComposer(async (h) => {
-    assert.equal(doc(h).querySelector('[data-model-chip]'), null);
+    assert.ok(doc(h).querySelector('[data-model-chip]') === null);
     const label = doc(h).querySelector(`[aria-label="${ko.composer.modelLabel}"]`);
     assert.ok(label, '모델 표시');
     assert.equal(label.getAttribute('title'), ko.settings.guestModelNotice);
@@ -212,10 +212,10 @@ test('생성 중에만 입력창 테두리 빛이 돈다', async () => {
   resetModes();
   await withComposer(async (h) => {
     const glow = () => doc(h).querySelector('[class*="animate-[spin"]');
-    assert.equal(glow(), null, '쉬는 중에는 없다');
+    assert.ok(glow() === null, '쉬는 중에는 없다');
     await act(async () => { useAppStore.setState({ isGenerating: true }); });
     assert.ok(glow(), '생성 중');
     await act(async () => { useAppStore.setState({ isGenerating: false }); });
-    assert.equal(glow(), null);
+    assert.ok(glow() === null);
   });
 });

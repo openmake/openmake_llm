@@ -23,7 +23,7 @@ test('계획 링크는 카드 — 무엇이 몇 개인지 보이고, 대화상�
   try {
     assert.equal(card(v)!.dataset.status, 'ready');
     for (const s of ['acme-tools', '1.2.0', `${m.kinds.skill} 2`, m.mode.install]) assert.ok(card(v)!.textContent!.includes(s), s);
-    assert.equal(dialog(v), null, '저절로 열리지 않는다');
+    assert.ok(dialog(v) === null, '저절로 열리지 않는다');
 
     await v.click(v.button(m.card.review.install));
     assert.ok(dialog(v)!.textContent!.includes('a 설명'), '확인 화면');
@@ -34,7 +34,7 @@ test('계획 링크는 카드 — 무엇이 몇 개인지 보이고, 대화상�
     assert.ok(card(v)!.textContent!.includes(m.connection.state.connected));
 
     await v.click(v.button(m.close));
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
     await v.click(v.button(m.card.showResult));
     assert.ok(dialog(v)!.textContent!.includes(m.done.install.replace('{name}', 'acme-tools')));
     assert.deepEqual(v.intlErrors, []);
@@ -70,7 +70,7 @@ test('취소해도 채팅이 만든 계획은 남아 다시 열 수 있다', asy
   try {
     await v.click(v.button(m.card.review.install));
     await v.click(v.button(m.cancel));
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
     assert.ok(!v.calls.some((c) => c.method === 'DELETE'));
     await v.click(v.button(m.card.review.install));
     assert.ok(dialog(v));
@@ -117,7 +117,7 @@ test('같은 자리의 답변이 다른 계획으로 바뀌면 앞 계획을 남
     await v.click(v.button(m.card.review.install));
     assert.ok(dialog(v));
     await v.rerender(<Markdown content={LINK.replace(PLAN_ID, PLAN_ID_2)} />);
-    assert.deepEqual([card(v), dialog(v)], [null, null], '다음 계획을 읽는 동안 앞 계획을 설치할 수 없다');
+    assert.ok(card(v) === null && dialog(v) === null, '다음 계획을 읽는 동안 앞 계획을 설치할 수 없다');
     release();
     await v.settle();
     assert.ok(card(v)!.textContent!.includes('other-kit'));
@@ -130,8 +130,8 @@ for (const [status, code] of [[404, 'INSTALL_PLAN_NOT_FOUND'], [403, 'FORBIDDEN'
     const v = await mount(<Markdown content={LINK} />, { [`GET ${PLANS}/${PLAN_ID}`]: () => fail(status, code, 'x') }, { url: 'http://localhost/chat' });
     try {
       assert.equal(v.text(), '설치 내용 확인');
-      assert.equal(card(v), null);
-      assert.equal(v.window.document.querySelector('a'), null);
+      assert.ok(card(v) === null);
+      assert.ok(v.window.document.querySelector('a') === null);
       assert.equal(v.navigations(), 0);
     } finally { await v.cleanup(); }
   });

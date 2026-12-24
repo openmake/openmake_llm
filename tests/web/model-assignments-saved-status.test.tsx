@@ -95,7 +95,7 @@ for (const scope of ['user', 'global'] as const) {
     const server: { putResult: () => Promise<Response> | Response } = { putResult: () => Response.json({ success: true, data: {} }) };
     const m = await mount(scope, server);
     try {
-      assert.equal(m.row().querySelector('[role="status"]'), null, '저장하기 전엔 표시가 없다');
+      assert.ok(m.row().querySelector('[role="status"]') === null, '저장하기 전엔 표시가 없다');
 
       await m.choose(other.modelId);
       await m.flush();
@@ -109,14 +109,14 @@ for (const scope of ['user', 'global'] as const) {
         await m.choose(local.modelId);
         const status = m.row().querySelector('[role="status"]');
         assert.equal(status?.textContent, k.saving, '저장 중엔 "저장됨" 대신 저장 중 문구');
-        assert.equal(status, saved, '같은 상태 요소의 문구가 바뀐다(화면 읽기 프로그램이 새 문구를 읽는다)');
+        assert.ok(status === saved, '같은 상태 요소의 문구가 바뀐다(화면 읽기 프로그램이 새 문구를 읽는다)');
 
         await act(async () => release(Response.json({ success: false, error: { message: '저장 거부' } }, { status: 400 })));
         await m.flush();
       } finally {
         release(Response.json({ success: true, data: {} }));
       }
-      assert.equal(m.row().querySelector('[role="status"]'), null, '실패하면 "저장됨" 을 지운다');
+      assert.ok(m.row().querySelector('[role="status"]') === null, '실패하면 "저장됨" 을 지운다');
       assert.ok(m.row().querySelector('[role="alert"]')?.textContent?.includes('저장 거부'));
       assert.equal(m.select().value, other.modelId, '저장된 값으로 돌아간다');
     } finally {

@@ -49,7 +49,7 @@ test('a new version saved by the finished answer shows the version picker in the
       await flush();
     });
     assert.equal(versionCalls, 1);
-    assert.equal(picker(), null, 'v1 only — no picker');
+    assert.ok(picker() === null, 'v1 only — no picker');
 
     // 다음 턴: 같은 id 로 v2 가 스트리밍되고, 답변이 끝날 때 저장된다
     await act(async () => {

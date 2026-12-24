@@ -180,7 +180,7 @@ test('줄바꿈 토글 — 탭 줄(복사 옆)에 있고 기본 끔, 켜면 긴 
   const ui = await openCodeTab(t, long);
   const toggle = ui.button(/^줄바꿈$/);
   assert.ok(toggle, 'wrap toggle in the tab bar');
-  assert.equal(toggle.nextElementSibling, ui.button(/^복사$/), 'right before the copy button');
+  assert.ok(toggle.nextElementSibling === ui.button(/^복사$/), 'right before the copy button');
   for (const c of ['h-[26px]', 'px-2.5', 'whitespace-nowrap', 'pointer-coarse:min-h-11', 'pointer-coarse:min-w-11']) assert.ok(classes(toggle).includes(c), `toggle ${c}`);
   // 좁은 탭 줄(패널 최소 360 · 모바일 390)에서는 아이콘만 — 이름은 화면 낭독기용으로 남는다. 탭 글자는 꺾지 않고, 모자라면 단추 묶음이 다음 줄로
   const bar = toggle.parentElement?.parentElement;
