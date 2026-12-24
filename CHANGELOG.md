@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.212.0](https://github.com/openmake/openmake_llm/compare/v1.211.0...v1.212.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **rsi:** 루브릭 하나를 후보 하나로 옮기는 제안기와 하루 한 번의 진단·제안 사이클을 넣는다 ([ab44604](https://github.com/openmake/openmake_llm/commit/ab446048867e6badd07595ebc20be0cbcaeb3c9e))
+* **rsi:** 승인된 지침을 채팅과 에이전트 작업 본 루프에 싣고 승격 단계를 기록한다 ([6a75282](https://github.com/openmake/openmake_llm/commit/6a752828f85bfb87eeddf03963e649e86fe38fb7))
+* **rsi:** 평가 결과를 여섯 조건으로 판정하는 승격 게이트를 넣고 Ring 0 에 고정한다 ([8d83292](https://github.com/openmake/openmake_llm/commit/8d83292eff72066e27a39d8cd13dac86c8ec9ace))
+* **rsi:** 후보를 저장하기 전에 비평하고, 물린 제안을 원장에 남겨 다시 올라오지 않게 한다 ([8bbccc3](https://github.com/openmake/openmake_llm/commit/8bbccc34cce00d0657d50c089cffe7982a8eaf45))
+
+
+### 🐛 버그 수정
+
+* **chat:** 이번 턴에 새로 붙인 이미지만 위임 판정과 작업 입력에 쓴다 ([2e5975d](https://github.com/openmake/openmake_llm/commit/2e5975d7ffd3358e8358c81ae79ed184bdfaa932))
+* **chat:** 프로그램의 어디에서 만들라는 말은 파일 제작 요청으로 확정하지 않는다 ([a918867](https://github.com/openmake/openmake_llm/commit/a918867a0c9a546f59ac5f6dccd10c8979a41a52))
+* **rsi:** 계정을 지울 때 RSI 승인 이력을 남기는 이유를 정리 대조 시험에 적는다 ([f9908e9](https://github.com/openmake/openmake_llm/commit/f9908e975516f5794ed0f19b1ae2c6a710b8229b))
+* **web:** 이미지만 붙인 파일 제작 요청은 서버가 맡길지 정한다 ([488f9d8](https://github.com/openmake/openmake_llm/commit/488f9d8f12492417efa8ef26b201a6c260d35847))
+
 ## [1.211.0](https://github.com/openmake/openmake_llm/compare/v1.210.0...v1.211.0) (2026-12-24)
 
 
