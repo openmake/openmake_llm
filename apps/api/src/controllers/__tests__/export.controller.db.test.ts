@@ -67,7 +67,9 @@ describeOrSkip('export controller — 실제 스키마에서 Base 조회 (일회
             `INSERT INTO conversation_sessions (id, user_id, title, folder_id, tags)
              VALUES ($1, $2, '내 대화', $3, ARRAY['gdpr','export']), ($4, $5, '남의 대화', $6, '{}')`,
             [id('s-own'), OWNER, id('f-own'), id('s-oth'), OTHER, id('f-oth')]);
-        await pool.query(`INSERT INTO conversation_messages (session_id, role, content) VALUES ($1, 'user', '안녕')`, [id('s-own')]);
+        // 답이 시작되기 전에 중단된 턴 — 질문과 같은 시각이면 저장 순서와 무관하게 중단된 답이 먼저다(새 질문이 앞 답을 중단시킨다)
+        await pool.query(`INSERT INTO conversation_messages (session_id, role, content, created_at, interrupted)
+            VALUES ($1, 'user', '안녕', '2026-12-24T00:00:00Z', FALSE), ($1, 'assistant', '', '2026-12-24T00:00:00Z', TRUE)`, [id('s-own')]);
 
         // Custom Agent — 남의 것은 인스턴스 공개·같은 조직 공개 둘 다
         await pool.query(
@@ -137,7 +139,11 @@ describeOrSkip('export controller — 실제 스키마에서 Base 조회 (일회
 
         expect(body.conversationSessions).toHaveLength(1);
         expect(body.conversationSessions[0]).toMatchObject({ id: id('s-own'), folder_id: id('f-own'), tags: ['gdpr', 'export'] });
-        expect(body.conversationSessions[0].messages).toEqual([expect.objectContaining({ role: 'user', content: '안녕' })]);
+        // 본인 데이터라 글 없이 중단된 답도 싣되, 중단됐음이 함께 나간다
+        expect(body.conversationSessions[0].messages).toEqual([
+            expect.objectContaining({ role: 'assistant', content: '', interrupted: true }),
+            expect.objectContaining({ role: 'user', content: '안녕', interrupted: false }),
+        ]);
 
         expect(body.conversationFolders).toEqual([
             { id: id('f-own'), name: '업무', position: 0, created_at: expect.any(String), updated_at: expect.any(String) },

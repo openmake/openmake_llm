@@ -107,6 +107,8 @@ export async function streamChat(
     onActivity?: () => void,
     /** SSE 청크를 받을 때마다 호출 — 호출자의 무응답(청크 간격) 감시용. 본문 없이 도구 호출 인자만 오는 동안에도 발화한다. */
     onChunk?: () => void,
+    /** 첫 도구 호출 조각이 왔을 때 1회 호출 — 추론만 이어지는 호출의 상한(chat-service/thinking-cap)이 세기를 멈춘다. */
+    onToolCallStart?: () => void,
 ): Promise<ChatMessage & { metrics?: UsageMetrics; aborted?: true }> {
     // `server::tool` 은 OpenAI 함수 이름 규약 밖 — 이 요청의 wire 에서만 인코딩하고 받은 호출 이름은 되돌린다(로컬·게이트웨이·외부 직결 공통).
     const codec = new ToolNameCodec();
@@ -245,6 +247,7 @@ export async function streamChat(
         }
         if (Array.isArray(choice?.delta?.reasoning_details)) reasoningDetails.push(...choice.delta.reasoning_details);
         if (choice?.delta?.tool_calls) {
+            if (toolBuffers.size === 0 && choice.delta.tool_calls.length > 0) onToolCallStart?.();
             for (const tc of choice.delta.tool_calls) {
                 let buf = toolBuffers.get(tc.index);
                 if (!buf) {

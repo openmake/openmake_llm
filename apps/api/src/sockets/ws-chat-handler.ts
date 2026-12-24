@@ -26,11 +26,12 @@ import { createSkillsActivatedEmitter } from './ws-skills-activated';
 import { FILE_ATTACH_LIMITS } from '../config/runtime-limits';
 import { validateHistoryImages } from './ws-chat-history-images';
 import { detectInstallIntent } from '../services/chat-service/install-intent';
+import { confirmedDelegationOf, type TurnDelegation } from '../services/chat-service/confirmed-delegation';
 import { buildFileContext, buildUrlContext, composeAttachContext, getCachedAttachContext, appendCachedAttachContext, collectMediaFiles } from '../services/chat-service/attach-context';
 import type { PdfVisionResult } from '../services/chat-service/pdf-vision';
 import { buildTurnAttachments } from '../services/chat-service/turn-attachments';
 import { saveAssistantMessage } from '../chat/request-persistence';
-import { buildWebSearchContext } from '../tools/web-search/build-search-context';
+import { NO_PRE_SEARCH, buildWebSearchContext } from '../tools/web-search/build-search-context';
 import { createTurnSearchCounter, createTurnSourceEmitter, parseUserLocation } from './ws-chat-sources';
 import { createServedModelEmitter, getInFlightStreamRegistry, resolveStreamKey } from './ws-stream-registry';
 import { isAutoModel } from '../services/chat-service/agent-model-override';
@@ -201,27 +202,38 @@ export async function handleChatMessage(
         // 모델의 web_scrape 도구 호출에만 맡기면 비결정적(미호출 시 환각) — 사전 주입으로 보장.
         // 자체 검색·스크래핑으로 URL 을 다루는 모드는 사전 분석을 생략한다(입력 정책 urlPreanalysis=false).
         // 주소를 설치해 달라는 말뿐이면 설치 엔진이 그 주소를 읽는다 — 페이지를 긁지 않는다.
-        const urlContextPromise = inputPolicy.urlPreanalysis && !detectInstallIntent(rawMessage).only
+        // 에이전트 작업으로 보낼 것이 정해진 턴은 자료 읽기·검색을 그 작업이 한다 — 여기서 미리 하지 않고, 맡기지 못했을 때만 한다(delegation.prepare).
+        // 맡긴 작업의 카드를 그리는 클라이언트(웹 채팅)만 — API 키로 붙은 연결은 그렇다고 해도 믿지 않는다(작업 화면에 닿지 못한다).
+        const taskCards = msg.taskCards === true && extWs._apiKeyId === undefined;
+        const delegated = confirmedDelegationOf({
+            taskCards, message, originalMessage: rawMessage, userId: slashUserId, modes: activeModes, imageMode: msg.imageMode === true,
+            artifactMode: msg.artifactMode === true, enabledTools: msg.enabledTools, history, contextRefs, images, attachments: { files: msg.files },
+        });
+        const readUrls = (): Promise<string> => inputPolicy.urlPreanalysis && !detectInstallIntent(rawMessage).only
             ? buildUrlContext(rawMessage)
             : Promise.resolve('');
+        const urlContextPromise = delegated ? Promise.resolve('') : readUrls();
 
         // 웹 검색: 사용자가 명시적으로 활성화했거나, 시사 관련 질문이 감지된 경우 수행.
         // 구조화(/structured) 경로와 동일 헬퍼를 공유해 "한 경로만 검색되는" 분기 누락·로직 드리프트를 방지한다.
         // (WS 는 기존 동작 보존을 위해 signal 미전달 — 중단 시 진행 중 검색은 메인 LLM 루프에서 정리.)
-        const { webSearchContext, sources: injectedSources, searched: preSearched, evidence: preSearch } = await buildWebSearchContext({
+        const searchBefore = (numberOffset: number) => buildWebSearchContext({
             message: rawMessage,
             userLang,
             webSearchEnabled: msg.webSearch === true,
             explicitlyDisabled: msg.enabledTools?.web_search === false,
             userId: extWs._authenticatedUserId ?? undefined,
+            hasAttachments: hasFiles || hasImages,
+            numberOffset,
         });
+        const { webSearchContext, sources: injectedSources, searched: preSearched, evidence: preSearch } = delegated ? NO_PRE_SEARCH : await searchBefore(0);
 
         // URL 사전 분석 결과 합류 (위에서 웹검색과 병렬 시작) — 본문을 fileContext 채널에 합류.
         const urlContext = await urlContextPromise;
         if (urlContext) {
             log.info(`[Chat] URL 사전 분석 주입: ${urlContext.length}자`);
         }
-        const attachContext = fileContext + urlContext;
+        let attachContext = fileContext + urlContext;
 
         // WS 고유: 세션 생성 시 length < 10 체크 (노드 ID와 구별)
         validSessionId = (sessionId && sessionId.length >= 10) ? sessionId : undefined;
@@ -235,7 +247,6 @@ export async function handleChatMessage(
         if (cachedAttachContext) {
             log.info(`[Chat] 이전 턴 첨부 컨텍스트 재주입: ${cachedAttachContext.length}자`);
         }
-        const effectiveAttachContext = composeAttachContext(cachedAttachContext, attachContext, msg.files?.length ?? 0);
 
         // 채팅 통합의 턴 전 컨텍스트(세션에 연결된 문서 검색 등) — 이 턴에만 싣고 첨부 캐시에 넣지 않는다.
         // 출처 번호는 사전 주입 웹검색 출처 뒤로 이어 붙는다.
@@ -246,6 +257,9 @@ export async function handleChatMessage(
             userLang,
             sourceOffset: injectedSources?.length ?? 0,
         });
+
+        const turnFileContext = (): string | undefined =>
+            [composeAttachContext(cachedAttachContext, attachContext, msg.files?.length ?? 0) + pdfVision.note, turnContexts.contextBlock].filter(Boolean).join('\n\n') || undefined;
 
         // messageId 생성 (WS 고유: 토큰 스트리밍에 사용) — 같은 clientRequestId 재전송이면 이전 messageId 로 done 만 다시 보낸다(멱등 140)
         const messageId = crypto.randomUUID
@@ -258,6 +272,21 @@ export async function handleChatMessage(
         const turnStartSources = [...(injectedSources ?? []), ...turnContexts.sources]; // 도구 출처는 이 뒤 번호로 이어 붙는다
         const emitToolSources = createTurnSourceEmitter(out, messageId, turnStartSources); // 사전 주입 검색·통합 출처 발행(F19.4) + 도구 출처 누적
         const countToolSearch = createTurnSearchCounter(out, messageId, preSearched === true); // 검색 횟수(D12) — 사전 검색 1회 + 검색 도구 호출마다
+
+        const delegation: TurnDelegation | undefined = delegated ? {
+            ...delegated,
+            webSearchOn: msg.webSearch === true && msg.enabledTools?.web_search !== false,
+            prepare: async () => {
+                const [lateUrls, late] = await Promise.all([readUrls(), searchBefore(turnStartSources.length)]);
+                attachContext += lateUrls; // 다음 턴에 다시 싣는 첨부 캐시에도 들어간다
+                emitToolSources(late.sources);
+                if (late.searched) countToolSearch('web_search');
+                return {
+                    webSearchContext: late.webSearchContext, fileContext: turnFileContext(), sourceNumberBase: turnStartSources.length + late.sources.length || undefined,
+                    ...(late.sources.length > 0 ? { injectedSearchResultUrls: late.sources.map((s) => s.url) } : {}), ...(late.evidence ? { preSearch: late.evidence } : {}),
+                };
+            },
+        } : undefined;
 
         // 토큰 생성 메트릭 추적 (tokenCount, partialAssistantResponse 는 catch 접근을 위해 try 외부 선언)
         tokenCount = 0;
@@ -309,7 +338,7 @@ export async function handleChatMessage(
             ...(injectedSources?.length ? { injectedSearchResultUrls: injectedSources.map((s) => s.url) } : {}),
             // 사전 검색 근거(결과를 실은 경우만) — 첫 턴 web_search 강제를 이미 충족했는지 외부 경로가 판정한다(같은 검색 중복 방지)
             ...(preSearch ? { preSearch } : {}),
-            fileContext: [effectiveAttachContext + pdfVision.note, turnContexts.contextBlock].filter(Boolean).join('\n\n') || undefined,
+            fileContext: turnFileContext(),
             sourceNumberBase: turnStartSources.length || undefined,
             turnSystemPromptPart: turnContexts.systemPromptPart || undefined,
             ...(mediaFiles.length > 0 ? { mediaFiles } : {}), attachments: buildTurnAttachments(msg.files, images, fileDataBeforeExtract), // attachments: 위임 작업 첨부
@@ -328,6 +357,7 @@ export async function handleChatMessage(
             client: msg.client === 'ios' ? 'ios' : undefined,
             // 채팅 도구 승인 카드를 그리는 클라이언트(W3 S3) — 명시 true 만. 아니면 승인이 필요한 호출은 기다리지 않고 거절된다
             approvalCards: msg.approvalCards === true,
+            taskCards, ...(delegation ? { delegation } : {}), // 맡긴 작업의 카드를 그리는 클라이언트와 위임이 확정된 턴(confirmed-delegation)
             // Phase 3.4 (2026-05-26): 메시지 편집 분기 — 새 session 생성 시 부모 추적
             branchFromSessionId: typeof msg.branchFromSessionId === 'string' ? msg.branchFromSessionId : undefined,
             branchFromMessageId: typeof msg.branchFromMessageId === 'string' ? msg.branchFromMessageId : undefined,
@@ -455,13 +485,14 @@ export async function handleChatMessage(
         });
 
     } catch (error: unknown) {
-        historyEvent(abortController.signal.aborted || (error instanceof Error && error.message === 'ABORTED')
-            ? 'chat_cancelled' : 'chat_error', { requestId: historyId });
+        // 공급자는 중단을 자기 오류로 바꿔 던지기도 하므로 신호를 함께 본다 — 중단된 턴에 오류 안내·부분 응답을 또 남기지 않게
+        const cancelled = abortController.signal.aborted || (error instanceof Error && error.message === 'ABORTED');
+        historyEvent(cancelled ? 'chat_cancelled' : 'chat_error', { requestId: historyId });
         // 중단 컨트롤러 정리 — 자기 것일 때만(중단 뒤 시작한 다음 요청의 컨트롤러를 지우지 않는다)
         if (extWs._abortController === abortController) extWs._abortController = null;
 
-        // 중단된 경우
-        if (error instanceof Error && error.message === 'ABORTED') {
+        // 중단된 경우 — 받은 데까지의 답은 request-handler 가 "중단됨" 상태로 저장했다(chat/interrupted-answer)
+        if (cancelled) {
             log.info('[Chat] 사용자에 의해 중단됨');
             // aborted 메시지는 handleAbort에서 이미 전송됨
             return;

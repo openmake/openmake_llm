@@ -15,3 +15,4 @@ export * from './runtime-limits-tools';
 export * from './runtime-limits-external-tools';
 export * from './runtime-limits-agent-task';
 export * from './runtime-limits-services';
+export * from './runtime-limits-thinking';

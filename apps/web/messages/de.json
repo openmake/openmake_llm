@@ -582,6 +582,7 @@
       "cancelled": "Abgebrochen"
     },
     "agentTask": {
+      "parkedHint": "Die Aufgabe wartet auf dich und ist angehalten. Gib sie unten frei oder antworte, dann läuft sie an derselben Stelle weiter.",
       "title": "Agentenaufgabe",
       "queuePosition": "Position {position} in der Warteschlange — startet automatisch, sobald frühere Aufgaben fertig sind",
       "turn": "Runde {turn}",

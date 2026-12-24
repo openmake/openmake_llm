@@ -475,6 +475,7 @@ export class OpenAICompatProvider implements IProvider {
                 }
                 if (Array.isArray(choice?.delta?.reasoning_details)) reasoningDetails.push(...choice.delta.reasoning_details);
                 if (choice?.delta?.tool_calls) {
+                    if (toolBuffers.size === 0 && choice.delta.tool_calls.length > 0) callbacks.onToolCallStart?.();
                     for (const tc of choice.delta.tool_calls) {
                         let buf = toolBuffers.get(tc.index);
                         if (!buf) {

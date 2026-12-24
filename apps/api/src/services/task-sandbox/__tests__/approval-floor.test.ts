@@ -178,6 +178,32 @@ describe('ApprovalRegistry — 자동승인보다 바닥이 먼저', () => {
         expect(rows.get('old_env')?.status).toBe('pending');
         expect(rows.get('old_mcp')?.status).toBe('pending');
     });
+
+    it('주차된 작업(살아 있는 대기 없음)은 저장된 승인을 닫고, 계속 물어야 하는 호출이 남으면 재개하지 않는다', async () => {
+        const rows: ApprovalRow[] = [];
+        const add = (id: string, task: string, tool: string, args: Record<string, unknown>) => rows.push({
+            approval_id: id, task_id: task, user_id: 'u1', tool_name: tool, args, args_hash: id, risk_class: null, status: 'pending', answer_text: null,
+            created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 60_000).toISOString(), decided_at: null, consumed_at: null,
+        });
+        const store: ApprovalStore = {
+            insertPending: async () => undefined,
+            markDecided: async (id, status) => { const r = rows.find((x) => x.approval_id === id && x.status === 'pending'); if (r) r.status = status; return !!r; },
+            listPending: async (userId) => rows.filter((r) => r.user_id === userId && r.status === 'pending'),
+            getPending: async () => undefined, takeoverForCall: async () => undefined, expirePendingForTask: async () => undefined,
+        };
+        const status = (id: string) => rows.find((r) => r.approval_id === id)?.status;
+        const reg = new ApprovalRegistry(store);
+        add('bash', 'parked', 'bash', { command: 'ls' });
+        add('other', 'other-task', 'bash', { command: 'ls' });
+        await expect(reg.approveParked('parked', 'u1')).resolves.toBe(true);
+        expect([status('bash'), status('other')]).toEqual(['approved', 'pending']);
+        await expect(reg.approveParked('parked', 'u1')).resolves.toBe(false); // 닫을 것이 없다
+
+        add('bash2', 'mixed', 'bash', { command: 'ls' });
+        add('ask', 'mixed', 'ask_human', { question: '?' });
+        await expect(reg.approveParked('mixed', 'u1')).resolves.toBe(false);
+        expect([status('bash2'), status('ask')]).toEqual(['approved', 'pending']);
+    });
 });
 
 describe('메모리 쓰기 — 어느 모드에서도 묻는 바닥', () => {

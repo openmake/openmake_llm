@@ -154,6 +154,10 @@ export interface ChatMessageRequest {
     client?: 'ios';
     /** 클라이언트가 채팅 도구 승인 카드를 그린다(W3 S3, WS approvalCards) — 아니면 승인이 필요한 호출은 기다리지 않고 거절된다 */
     approvalCards?: boolean;
+    /** 클라이언트가 맡긴 에이전트 작업의 카드를 그린다(WS taskCards) — 아니면 맡긴 턴도 종전대로 모델이 답한다 */
+    taskCards?: boolean;
+    /** 위임이 확정된 턴 — 카드를 그리는 웹 채팅만 싣는다(sockets/ws-chat-handler). 못 맡기면 message-pipeline 이 미룬 사전 작업을 하고 일반 경로로 간다 */
+    delegation?: import('./chat-service/confirmed-delegation').TurnDelegation;
     /**
      * 평가 전용 도구 호출 관찰(F26.2, nightly 도구 선택 평가) — 모델이 낸 tool_calls 를 턴마다 통지한다.
      * dryRun 이면 도구를 실행하지 않고 고정 문구를 결과로 돌려준다(비용·부작용 차단). 운영 경로는 설정하지 않는다.

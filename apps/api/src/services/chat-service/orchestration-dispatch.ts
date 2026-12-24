@@ -29,6 +29,8 @@ import { dispatchAgentTask } from '../agent-task/task-queue';
 import { claimDelegatedTaskDurable, releaseDelegatedTask } from '../agent-task/create-idempotency';
 import { resolveDefaultMaxTurns } from '../agent-task/task-inputs';
 import { withOrgApprovalFloor } from '../agent-task/org-approval-floor';
+import { DELEGATE_AGENT_TASK_TOOL_NAME } from './confirmed-delegation';
+import { getTaskSandboxConfig } from '../../config/task-sandbox';
 import type { ChatTurnAttachments } from '../chat-service-types';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
@@ -39,7 +41,7 @@ import { resolveDelegateAttachments, delegateAttachmentsResult, delegateAttachme
 
 const logger = createLogger('OrchestrationDispatch');
 
-export const DELEGATE_AGENT_TASK_TOOL_NAME = 'delegate_agent_task';
+export { DELEGATE_AGENT_TASK_TOOL_NAME };
 
 /** add-on 이 기여한 오케스트레이션 도구 (예: 인라인 토론) — turn-integrations 의 orchestrationTool. 노출·의도·가이드용이라 꺼진 add-on 은 뺀다(상태 캐시) */
 export function contributedOrchestrationTools(): ContributedOrchestrationTool[] {
@@ -120,9 +122,13 @@ async function runDelegateAgentTask(params: {
         const taskId = randomUUID();
         const db = getUnifiedDatabase();
         const requestId = params.requestId ?? getRequestId();
+        // 위임은 정책을 받지 않는다 — 조직 승인 하한(129)만 건다(채팅 사용자 = 작업 소유자의 활성 조직). 하한이 없으면 종전대로 실행기 기본값.
+        const approvalPolicy = await withOrgApprovalFloor(userId, undefined);
+        // 도구 실행에 사용자 승인이 필요한 작업인가 — 위임 안내문(chat-delegated-answer)이 사용자가 할 일을 말하는 근거
+        const needsApproval = (approvalPolicy ?? getTaskSandboxConfig().approvalPolicy) !== 'none';
         const duplicate = (id: string): string => {
             historyEvent('task_duplicate', { requestId, taskId: id });
-            return JSON.stringify({ task_id: id, status: 'duplicate', note: '같은 목표의 작업을 방금 위임했습니다 — 새로 만들지 않고 기존 작업을 사용합니다.' });
+            return JSON.stringify({ task_id: id, status: 'duplicate', needs_approval: needsApproval, note: '같은 목표의 작업을 방금 위임했습니다 — 새로 만들지 않고 기존 작업을 사용합니다.' });
         };
         // 모델이 한 턴에 같은 위임을 반복 호출해도 작업은 한 번만 만든다 — 메모리 + DB 키(재시작 뒤·다른 서버)
         const { priorTaskId, createKey } = await claimDelegatedTaskDurable({
@@ -138,8 +144,6 @@ async function runDelegateAgentTask(params: {
             throw new Error('작업을 저장하지 못했습니다');
         }
         historyEvent('task_delegated', { requestId, taskId });
-        // 위임은 정책을 받지 않는다 — 조직 승인 하한(129)만 건다(채팅 사용자 = 작업 소유자의 활성 조직). 하한이 없으면 종전대로 실행기 기본값.
-        const approvalPolicy = await withOrgApprovalFloor(userId, undefined);
         const service = new AgentTaskService();
         const outcome = await dispatchAgentTask({
             taskId,
@@ -160,6 +164,7 @@ async function runDelegateAgentTask(params: {
         return JSON.stringify({
             task_id: taskId,
             status: outcome,
+            needs_approval: needsApproval,
             note: '백그라운드 에이전트 작업으로 위임되었습니다. 위험 도구 사용 시 채팅/작업 페이지에 승인 요청이 표시됩니다. '
                 + '진행 상황은 agent_task_get 도구 또는 "에이전트 작업" 페이지에서 확인할 수 있습니다.',
             attachments: delegateAttachmentsResult(picked),

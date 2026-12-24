@@ -582,6 +582,7 @@
       "cancelled": "Cancelled"
     },
     "agentTask": {
+      "parkedHint": "Parked while waiting for you. Approve or answer below and the task continues from where it stopped.",
       "title": "Agent task",
       "queuePosition": "Position {position} in the queue — starts automatically when earlier tasks finish",
       "turn": "Turn {turn}",

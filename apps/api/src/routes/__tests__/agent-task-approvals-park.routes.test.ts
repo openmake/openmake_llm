@@ -8,11 +8,14 @@ const registry = {
     answer: jest.fn(async () => true),
     approve: jest.fn(async () => true),
     reject: jest.fn(async () => true),
+    approveParked: jest.fn(async (_taskId: string, _userId: string) => true),
+    setAutoApprove: jest.fn(),
 };
 jest.mock('../../services/task-sandbox/approval-gate', () => ({ getApprovalRegistry: () => registry }));
 const resumeParkedTask = jest.fn();
 jest.mock('../../services/agent-task/hitl-park', () => ({ resumeParkedTask: (id: string) => resumeParkedTask(id) }));
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({}) }));
+jest.mock('../agent-task.helpers', () => ({ ...jest.requireActual('../agent-task.helpers'), loadOwnedTask: async () => ({ id: 't1', user_id: 'owner-1' }) }));
 const answerHandoffQuestion = jest.fn();
 jest.mock('../../services/task-sandbox/browser-handoff-answer', () => ({ answerHandoffQuestion: (input: unknown) => answerHandoffQuestion(input) }));
 
@@ -112,5 +115,29 @@ describe('브라우저 조작을 부탁한 질문의 글 답(고칠 것 5)', () 
             await handler('/approvals/:approvalId/answer')({ params: { approvalId: 'apv1' }, body: { text: '다시' }, user }, res, jest.fn());
             expect(res.statusCode).toBe(status);
         }
+    });
+});
+
+describe('이 작업 계속 허용(auto-approve) — 승인을 기다리다 주차된 작업', () => {
+    const press = async (body: Record<string, unknown> = {}) => {
+        const res = mockRes();
+        await handler('/:taskId/approvals/auto-approve')({ params: { taskId: 't1' }, body, user }, res, jest.fn());
+        return res.body.data;
+    };
+
+    it('저장된 승인을 작업 소유자 것으로 닫고, 자동승인을 켠 뒤 재개한다', async () => {
+        registry.approveParked.mockResolvedValue(true);
+        resumeParkedTask.mockResolvedValue(true);
+        expect(await press()).toEqual({ taskId: 't1', autoApprove: true, resumed: true });
+        expect(registry.approveParked).toHaveBeenCalledWith('t1', 'owner-1');
+        expect(registry.setAutoApprove.mock.invocationCallOrder[0]).toBeLessThan(resumeParkedTask.mock.invocationCallOrder[0]);
+    });
+
+    it('닫을 승인이 없거나 질문이 남았거나 끄는 요청이면 재개하지 않는다', async () => {
+        registry.approveParked.mockResolvedValue(false);
+        expect(await press()).toEqual({ taskId: 't1', autoApprove: true, resumed: false });
+        expect(await press({ enabled: false })).toEqual({ taskId: 't1', autoApprove: false, resumed: false });
+        expect(registry.approveParked).toHaveBeenCalledTimes(1);
+        expect(resumeParkedTask).not.toHaveBeenCalled();
     });
 });

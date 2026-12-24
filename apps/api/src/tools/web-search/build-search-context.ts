@@ -8,7 +8,7 @@
  * 다른 경로는 안 되는" 분기 누락 버그를 방지한다.
  *
  * 동작(원본과 동일):
- *  1. 시사(current-events) 질의 감지 — 언어별 + 영어 키워드.
+ *  1. 시사(current-events) 질의 감지 — 언어별 + 영어 키워드(첨부로 결과물을 만드는 요청은 때를 가리키는 말을 빼고 본다).
  *  2. 사용자가 명시적으로 끄지 않았고 (webSearchEnabled || 시사질의) 이면 검색 수행.
  *  3. 결과를 WEB_SEARCH_INJECTION 캡으로 포맷해 컨텍스트 문자열 생성.
  *  4. 시사질의인데 외부 데이터 0건이면 환각 방지 안전망 문구 주입.
@@ -25,10 +25,11 @@ import { performWebSearch } from './search-orchestrator';
 import { cleanSearchQuery } from './query-cleaner';
 import { formatSearchSources, toSourceRefs } from './format-sources';
 import type { SearchSourceRef } from './types';
-import { WEB_SEARCH_INJECTION } from '../../config/runtime-limits';
+import { ARTIFACT_INTENT_PATTERNS, REPORT_INTENT_PATTERNS, TASK_DELEGATE_INTENT_PATTERNS, WEB_SEARCH_INJECTION } from '../../config/runtime-limits';
 import { getStaleDataWarning } from '../../config/stale-data-warning';
 import {
     CURRENT_EVENTS_KEYWORDS,
+    CURRENT_EVENTS_TIME_WORDS,
     WEB_SEARCH_TEMPLATES,
     getLocalizedTemplate,
 } from '../../sockets/ws-chat-locales';
@@ -50,6 +51,11 @@ function preSearchQuery(message: string, hasUserUrls: boolean): string | undefin
     return query.length >= URL_STRIPPED_QUERY_MIN_CHARS ? query : undefined;
 }
 
+/** PURE: 결과물(파일·문서·아티팩트·보고서)을 만들어 달라는 말인가 — 채팅이 이미 쓰는 산출물 의도 목록 그대로 */
+function asksForDeliverable(message: string): boolean {
+    return [TASK_DELEGATE_INTENT_PATTERNS, ARTIFACT_INTENT_PATTERNS, REPORT_INTENT_PATTERNS].some((list) => list.some((re) => re.test(message)));
+}
+
 interface BuildWebSearchContextResult {
     /** system 채널에 주입할 웹검색 컨텍스트 문자열 (없으면 ''). */
     webSearchContext: string;
@@ -66,6 +72,9 @@ interface BuildWebSearchContextResult {
     evidence?: PreSearchEvidence;
 }
 
+/** 사전 검색을 하지 않는 턴의 결과 */
+export const NO_PRE_SEARCH: BuildWebSearchContextResult = { webSearchContext: '', isCurrentEventsQuery: false, sources: [], searched: false };
+
 /**
  * 웹검색을 수행하고 LLM 주입용 컨텍스트 문자열을 만든다.
  */
@@ -79,8 +88,12 @@ export async function buildWebSearchContext(opts: {
     signal?: AbortSignal;
     /** 원장 귀속 사용자(F25 PR-4) */
     userId?: string;
+    /** 이번 메시지에 첨부(파일·이미지)가 있는가 — 첨부로 결과물을 만드는 요청은 때를 가리키는 말만으로 시사 질의가 되지 않는다 */
+    hasAttachments?: boolean;
+    /** 이 턴에 먼저 붙은 출처 수 — 결과 번호를 그 뒤부터 매긴다(기본 0) */
+    numberOffset?: number;
 }): Promise<BuildWebSearchContextResult> {
-    const { message, userLang, webSearchEnabled, signal } = opts;
+    const { message, userLang, webSearchEnabled, signal, numberOffset = 0 } = opts;
     // 사용자가 이 턴의 웹 검색을 메시지로 막았다 — 웹 토글을 끈 턴과 같다(사전 검색·시사 자동 검색을 하지 않는다, 2026-12-19)
     const userBlockedSearch = prohibitsWebSearch(message);
     if (userBlockedSearch && opts.explicitlyDisabled !== true) logger.info('[WebSearch] 사용자가 이 턴의 웹 검색을 막았다 — 사전 검색 건너뜀');
@@ -89,8 +102,10 @@ export async function buildWebSearchContext(opts: {
     const langKeywords = getLocalizedTemplate(CURRENT_EVENTS_KEYWORDS, userLang);
     const allKeywords = [...langKeywords, ...(CURRENT_EVENTS_KEYWORDS['en'] || [])];
     const lowerMessage = message?.toLowerCase() ?? '';
+    // 첨부로 결과물을 만드는 요청의 재료는 첨부다 — "현재·지금·최근" 한 낱말로 무관한 검색을 돌리지 않는다. 뉴스·선거 같은 주제어는 종전대로 본다.
+    const timeWordsAlone = opts.hasAttachments === true && asksForDeliverable(message ?? '');
     const isCurrentEventsQuery = allKeywords.some(
-        (keyword) => lowerMessage.includes(keyword.toLowerCase()),
+        (keyword) => lowerMessage.includes(keyword.toLowerCase()) && !(timeWordsAlone && CURRENT_EVENTS_TIME_WORDS.has(keyword)),
     );
 
     let webSearchContext = '';
@@ -131,10 +146,11 @@ export async function buildWebSearchContext(opts: {
                     sourceWord: tpl.sourceLabel,
                     contentWord: tpl.contentLabel,
                     separator: '\n',
+                    numberOffset,
                 });
                 webSearchContext = `\n\n## 🔍 ${tpl.header} (${new Date().toLocaleDateString(tpl.locale)} )\n` +
                     `${tpl.instruction}\n\n${body}\n`;
-                sources = toSourceRefs(searchResults, { maxResults: WEB_SEARCH_INJECTION.MAX_RESULTS, maxSnippetChars: WEB_SEARCH_INJECTION.MAX_SNIPPET_CHARS });
+                sources = toSourceRefs(searchResults, { maxResults: WEB_SEARCH_INJECTION.MAX_RESULTS, maxSnippetChars: WEB_SEARCH_INJECTION.MAX_SNIPPET_CHARS, numberOffset });
                 if (sources.length > 0) evidence = { messageDigest: preSearchMessageDigest(message), block: webSearchContext, resultCount: sources.length };
             }
         } catch (e) {
