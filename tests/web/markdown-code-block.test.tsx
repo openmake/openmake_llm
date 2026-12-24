@@ -40,7 +40,7 @@ test('언어가 없으면 "코드", 인라인 코드는 머리 없이 그대로'
   assert.equal(blocks.length, 1);
   assert.match(blocks[0].textContent ?? '', /^코드줄바꿈복사/);
   const inline = [...doc.querySelectorAll('code')].find((c) => c.textContent === 'inline')!;
-  assert.equal(inline.closest('[data-code-block]'), null);
+  assert.ok(inline.closest('[data-code-block]') === null);
 });
 
 test('원시 HTML 은 코드 블록 밖에서도 요소가 되지 않는다(rehype-raw 금지 유지)', () => {

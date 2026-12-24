@@ -64,7 +64,7 @@ test('로그인하지 않았으면 설치 화면은 로그인을 안내하고, �
   const link = () => v.byText<HTMLAnchorElement>('a', m.connection.signIn);
   try {
     assert.ok(v.text().includes(m.signInFirst));
-    assert.equal(v.window.document.querySelector('textarea'), null, '적어도 보낼 수 없는 칸은 보이지 않는다');
+    assert.ok(v.window.document.querySelector('textarea') === null, '적어도 보낼 수 없는 칸은 보이지 않는다');
     assert.equal(link()?.getAttribute('href'), loginHref(installAddressPath(ADDRESS)));
     assert.deepEqual(v.calls, []);
     await v.rerender(<InstallPage planId={PLAN_ID} />);
@@ -73,7 +73,7 @@ test('로그인하지 않았으면 설치 화면은 로그인을 안내하고, �
     assert.equal(link()?.getAttribute('href'), loginHref('/install'));
     // 로그인이 확인되면 설치 화면
     await act(async () => { useAppStore.setState({ auth: { currentUser: { id: '7', email: 'u@example.com', role: 'user' }, isGuestMode: false } }); });
-    assert.equal(link(), undefined);
+    assert.ok(link() === undefined);
     assert.ok(v.window.document.querySelector('textarea'));
   } finally {
     await v.cleanup();
@@ -123,7 +123,7 @@ function oauthLinks(view: View) {
 
 function assertPasswordLoginWithoutOAuth(view: View) {
   assert.deepEqual(oauthLinks(view), []);
-  assert.equal(view.byText('span', ko.auth.login.or), undefined);
+  assert.ok(view.byText('span', ko.auth.login.or) === undefined);
   assert.ok(view.window.document.querySelector('form input[type="email"]'));
   assert.ok(view.window.document.querySelector('form input[type="password"]'));
   assert.equal(view.button(ko.auth.login.submit).disabled, false);

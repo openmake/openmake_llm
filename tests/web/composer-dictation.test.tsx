@@ -67,7 +67,7 @@ async function startListening(h: Harness) {
 test('지원하지 않는 브라우저 — 단추가 없다 · 서버 그림은 늘 "지원 안 함"(하이드레이션 그림과 같다)', async () => {
   await withComposer(async (h) => {
     assert.ok(h.textarea(), '입력창');
-    assert.equal(micButton(h), null);
+    assert.ok(micButton(h) === null);
   });
   // 서버 렌더는 창에 생성자가 있어도 false — 하이드레이션 그림과 같고, 그 뒤 클라이언트 값으로 다시 그린다
   const Probe = () => <i>{String(useDictationSupported())}</i>;
@@ -107,7 +107,7 @@ test('처음 켤 때 — 소리가 브라우저 회사 서버로 간다는 안�
     // 다음부터는 묻지 않는다
     await h.view.click(mic);
     await h.view.until(() => mic.getAttribute('aria-pressed') === 'true', '다시 듣는 중');
-    assert.equal(dialog(), null);
+    assert.ok(dialog() === null);
     assert.equal(FakeRecognition.all.length, 2);
   }, {}, { withHosts: true, beforeRender: supported(false) });
 });

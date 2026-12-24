@@ -71,7 +71,7 @@ test('본 내용의 지문이 없으면: 승인을 보내지 않고 새로 고�
     shown = detail();
     await v.click(v.byText('button', t.refresh)!);
     await v.until(() => !action(v, 'approve')!.disabled, '승인할 수 있음');
-    assert.equal(v.byText('button', t.refresh), undefined);
+    assert.ok(v.byText('button', t.refresh) === undefined);
     assert.deepEqual(posts(v), []);
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }

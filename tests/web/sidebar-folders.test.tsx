@@ -110,7 +110,7 @@ test('폴더 묶음 — ＋ 로 새 폴더를 만든다(POST 후 목록을 다�
     await v.press(input, 'Enter');
     await v.until(() => !!folderButton(v, '여행'), '새 폴더');
     assert.deepEqual(v.calls.find((c) => c.method === 'POST' && c.path === '/api/chat/folders')?.body, { name: '여행' });
-    assert.equal(v.window.document.querySelector(`aside input[aria-label="${ko.sidebar.folders.namePlaceholder}"]`), null);
+    assert.ok(v.window.document.querySelector(`aside input[aria-label="${ko.sidebar.folders.namePlaceholder}"]`) === null);
   } finally {
     await v.cleanup();
   }
@@ -137,7 +137,7 @@ test('대화 행 ⋯ 메뉴 — 키보드로 열고(Enter) 화살표로 하위 �
     await v.until(() => doc.activeElement === menuItem(menu, ko.sidebar.rowMenu.rename), '첫 항목 포커스');
     await v.press(doc.activeElement!, 'ArrowDown');
     const move = menuItem(menu, ko.sidebar.rowMenu.moveToFolder)!;
-    assert.equal(doc.activeElement, move);
+    assert.ok(doc.activeElement === move);
     // → 로 하위 메뉴(폴더 목록)를 열고 첫 폴더에 들어간다
     await v.press(move, 'ArrowRight');
     await v.until(() => doc.activeElement === menuItem(menu, '업무'), '하위 메뉴 첫 폴더');
@@ -215,7 +215,7 @@ test('이름 바꾸기 — 행이 입력칸이 되고 Enter 로 PATCH {title}, �
     assert.equal(input.value, A.title);
     // 메뉴가 닫히며 포커스를 ⋯ 로 돌려도 입력칸이 포커스를 지키고 편집이 이어진다
     await v.settle(50);
-    assert.equal(doc.activeElement, input);
+    assert.ok(doc.activeElement === input);
     // 한글 조합 중 Enter 는 저장하지 않는다
     await v.type(input, '분기 보고서 최종');
     await v.press(input, 'Enter', { isComposing: true });
@@ -233,7 +233,7 @@ test('게스트 — 폴더 묶음과 "폴더로 옮기기"가 없다(서버가 �
   const v = await view(baseRoutes(), { loggedIn: false });
   try {
     await v.until(() => !!findSidebarRow(v, A.title), '목록');
-    assert.equal(v.byText('aside h2', ko.sidebar.folders.heading), undefined);
+    assert.ok(v.byText('aside h2', ko.sidebar.folders.heading) === undefined);
     const trigger = rowMenuTrigger(v, A.title);
     await v.click(trigger);
     await v.until(() => trigger.getAttribute('aria-expanded') === 'true', '메뉴');
@@ -261,7 +261,7 @@ test('사용량 요약 — 주간 한도가 있으면 비율 막대, 무제한�
     await unlimited.until(() => unlimited.calls.some((c) => c.path === '/api/usage/quota'), '사용량 요청');
     await unlimited.settle(20);
     // 계정 메뉴의 "사용량" 항목(닫힌 메뉴라도 DOM 에 있다)과 달리 요약 링크는 aria-label 을 가진다
-    assert.equal(unlimited.window.document.querySelector('aside a[href="/usage"][aria-label]'), null);
+    assert.ok(unlimited.window.document.querySelector('aside a[href="/usage"][aria-label]') === null);
   } finally {
     await unlimited.cleanup();
   }

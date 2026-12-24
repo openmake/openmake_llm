@@ -78,7 +78,7 @@ test('토글로 시작한 작업에는 까닭·버튼을 그리지 않는다', a
     await delegate(h);
     assert.equal(card()?.agentTask?.autoDelegated, undefined);
     assert.ok(!h.view.text().includes(L.autoDelegatedReport));
-    assert.equal(rerouteButton(h), undefined, '버튼이 없다');
+    assert.ok(rerouteButton(h) === undefined, '버튼이 없다');
   }, routes(), { withMessages: true });
 });
 
@@ -102,7 +102,7 @@ for (const status of ['running', 'paused'] as const) {
       assert.equal(users()[0].content, REPORT);
       assert.equal(card(), undefined, '작업 카드는 걷었다');
       assert.equal(useAppStore.getState().chatReroute, null);
-      assert.equal(h.view.window.document.activeElement, h.textarea(), '포커스는 입력창으로');
+      assert.ok(h.view.window.document.activeElement === h.textarea(), '포커스는 입력창으로');
       // 채팅 답변이 끝나도 다시 위임되지 않는다
       await h.serverSays({ type: 'token', token: '답변' });
       await h.serverSays({ type: 'done' });
@@ -131,7 +131,7 @@ test('취소에 실패하면 채팅으로 보내지 않고 까닭을 알린다 �
     await h.view.until(() => h.ws().chats().length === 1, '다시 누르면 보낸다');
     assert.equal(cancels(h).length, 2);
     assert.equal(users().length, 1);
-    assert.equal(h.view.window.document.querySelector('[role="alert"]'), null, '실패 안내는 사라졌다');
+    assert.ok(h.view.window.document.querySelector('[role="alert"]') === null, '실패 안내는 사라졌다');
   }, routes({
     [`POST /api/agent-tasks/${TASK_ID}/cancel`]: () => (cancelFails ? fail(409, 'CONFLICT', '작업 상태가 바뀌었습니다. 다시 취소해 주세요.') : ok({ taskId: TASK_ID })),
   }), { withMessages: true });
@@ -160,7 +160,7 @@ test('완료된 작업에는 버튼을 그리지 않는다(결과 카드를 지�
     await progress(h, 'completed');
     await h.view.until(() => card()?.agentTask?.result === '끝난 보고서', '결과를 받는다');
     assert.ok(h.view.text().includes(L.autoDelegatedReport));
-    assert.equal(rerouteButton(h), undefined);
+    assert.ok(rerouteButton(h) === undefined);
   }, routes(), { withMessages: true });
 });
 
@@ -232,7 +232,7 @@ test('실행 요청이 아직 가는 중이면 끝난 뒤에 취소한다 — �
     assert.equal(useAppStore.getState().chatReroute?.phase, 'working');
     const busy = h.view.byText('button', L.rerouting);
     assert.equal(busy?.getAttribute('aria-disabled'), 'true', '진행 중 표시');
-    assert.equal(h.view.window.document.activeElement, busy, '누른 버튼에 포커스가 남는다');
+    assert.ok(h.view.window.document.activeElement === busy, '누른 버튼에 포커스가 남는다');
     assert.ok([...h.view.window.document.querySelectorAll('[role="status"]')].some((el) => el.textContent === L.rerouting), '진행을 알린다');
     releaseExecute();
     await h.view.until(() => h.ws().chats().length === 1, '실행 요청이 끝난 뒤 취소하고 보낸다');

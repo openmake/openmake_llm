@@ -20,7 +20,7 @@ import { mount, ok, type View } from './install-harness';
 const LOOPING = ['om-spin', 'om-spin-fast', 'om-spin-rev', 'om-halo', 'om-breath', 'om-look', 'om-blink'];
 
 function assertNoRepeatingMotion(svg: Element, what: string) {
-  for (const cls of LOOPING) assert.equal(svg.querySelector(`.${cls}`), null, `${what}: ${cls}`);
+  for (const cls of LOOPING) assert.ok(svg.querySelector(`.${cls}`) === null, `${what}: ${cls}`);
   for (const ping of svg.querySelectorAll('.om-ping')) assert.ok(ping.classList.contains('om-once'), `${what}: 끝없는 파동`);
 }
 
@@ -94,7 +94,7 @@ test('답 머리 — 다시 연 대화의 답은 파동 없이 done, 끊긴 답�
     });
     const marks = [...doc.querySelectorAll('svg.om')].filter((svg) => svg.getAttribute('aria-label') === 'OpenMake');
     assert.deepEqual(marks.map(stateOf), ['done', 'idle', 'idle'], '끝난 답 · 멈춘 답 · 시작 전 오류');
-    assert.equal(marks[0].querySelector('.om-ping'), null, '처음부터 끝나 있던 답은 파동이 없다');
+    assert.ok(marks[0].querySelector('.om-ping') === null, '처음부터 끝나 있던 답은 파동이 없다');
     marks.forEach((svg, i) => assertNoRepeatingMotion(svg, `답 ${i + 1}`));
   });
 });
@@ -129,7 +129,7 @@ test('에이전트 작업 — 지금 단계의 활동 줄은 실행 중에만 �
     assert.equal(stateOf(mark), 'thinking');
     assert.equal(mark.getAttribute('aria-hidden'), 'true');
     assert.equal(mark.getAttribute('width'), '16');
-    assert.equal(now.querySelector('.animate-spin'), null, '회전 아이콘은 캐릭터로 바뀌었다');
+    assert.ok(now.querySelector('.animate-spin') === null, '회전 아이콘은 캐릭터로 바뀌었다');
     assert.equal(running.window.document.querySelectorAll('svg.om').length, 1, '지금 단계에만');
   } finally {
     await running.cleanup();
@@ -137,7 +137,7 @@ test('에이전트 작업 — 지금 단계의 활동 줄은 실행 중에만 �
 
   const paused = await stepper('paused');
   try {
-    assert.equal(paused.window.document.querySelector('svg.om'), null, '멈춘 작업은 캐릭터를 붙이지 않는다');
+    assert.ok(paused.window.document.querySelector('svg.om') === null, '멈춘 작업은 캐릭터를 붙이지 않는다');
   } finally {
     await paused.cleanup();
   }

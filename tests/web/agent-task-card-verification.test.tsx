@@ -44,7 +44,7 @@ test('끝난 작업 카드에 판정 불가 뱃지 — 성공 색이 아니다',
   await withComposer(async (h) => {
     await start(h);
     await progress(h, 'running');
-    assert.equal(badge(h), null, '진행 중에는 그리지 않는다');
+    assert.ok(badge(h) === null, '진행 중에는 그리지 않는다');
     await progress(h, 'completed');
     await h.view.until(() => !!badge(h), '종료 재조회 뒤 뱃지');
     assert.equal(badge(h)!.textContent, V.inconclusive);
@@ -61,7 +61,7 @@ test('검증 통과·검증 실패도 그대로 보이고, 다시 실행 중이�
     await h.view.until(() => !!badge(h), '종료 재조회 뒤 뱃지');
     assert.equal(badge(h)!.textContent, V.passed);
     await progress(h, 'running');
-    assert.equal(badge(h), null, '재실행 중 — 지난 실행의 값은 숨긴다');
+    assert.ok(badge(h) === null, '재실행 중 — 지난 실행의 값은 숨긴다');
   }, routes({ status: 'completed', verification_status: 'passed' }), { withMessages: true });
   await withComposer(async (h) => {
     await start(h);
@@ -77,7 +77,7 @@ test('응답에 값이 없으면(옛 서버·옛 기록) 뱃지를 그리지 않
       await start(h);
       await progress(h, 'completed');
       await h.view.until(() => card()?.agentTask?.result === '끝난 결과', '종료 재조회가 끝난다');
-      assert.equal(badge(h), null);
+      assert.ok(badge(h) === null);
     }, routes(task), { withMessages: true });
   }
 });

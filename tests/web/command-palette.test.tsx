@@ -89,14 +89,14 @@ test('사이드바 검색 행이 팔레트를 연다 — combobox·listbox, 대�
     assert.equal(row.getAttribute('aria-haspopup'), 'dialog');
     assert.equal(row.getAttribute('aria-keyshortcuts'), isMacPlatform() ? 'Meta+K' : 'Control+K');
     // 예전 사이드바 안 제목 거르기 입력칸은 없어졌다 — 검색은 팔레트가 맡는다
-    assert.equal(doc(v).querySelector('aside input[type="search"]'), null);
+    assert.ok(doc(v).querySelector('aside input[type="search"]') === null);
     await v.until(() => !!v.byText('aside li > button', A.title), '최근 대화');
 
     await v.click(row);
     await v.until(() => !!dialog(v), '팔레트 열림');
     assert.equal(dialog(v)!.getAttribute('aria-modal'), 'true');
     const box = input(v);
-    assert.equal(doc(v).activeElement, box, '검색칸에 포커스');
+    assert.ok(doc(v).activeElement === box, '검색칸에 포커스');
     assert.equal(box.getAttribute('aria-autocomplete'), 'list');
     const listbox = doc(v).getElementById(box.getAttribute('aria-controls')!)!;
     assert.equal(listbox.getAttribute('role'), 'listbox');
@@ -125,9 +125,9 @@ test('사이드바 검색 행이 팔레트를 연다 — combobox·listbox, 대�
     // 팔레트는 가둠에 onClose 를 주지 않고 스스로 Esc 를 받아 닫는다
     assert.equal(box.getAttribute('aria-expanded'), 'true');
     await v.press(box, 'Escape');
-    assert.equal(dialog(v), null, '닫힘');
+    assert.ok(dialog(v) === null, '닫힘');
     assert.equal(useAppStore.getState().commandPaletteOpen, false);
-    assert.equal(doc(v).activeElement, row, '연 자리로 포커스 복귀');
+    assert.ok(doc(v).activeElement === row, '연 자리로 포커스 복귀');
     assert.deepEqual(v.intlErrors, []);
   } finally {
     await v.cleanup();
@@ -141,7 +141,7 @@ test('⌘K / Ctrl+K 로 열고 닫는다 — 다른 대화상자가 떠 있으�
     await v.press(doc(v).body, 'k', { code: 'KeyK', ...MOD });
     await v.until(() => !!dialog(v), '단축키로 열림');
     await v.press(input(v), 'k', { code: 'KeyK', ...MOD });
-    assert.equal(dialog(v), null, '같은 단축키로 닫힘');
+    assert.ok(dialog(v) === null, '같은 단축키로 닫힘');
 
     // 한글 자판이면 key 가 'ㅏ' — 물리 키(code)로 알아본다
     await v.press(doc(v).body, 'ㅏ', { code: 'KeyK', ...MOD });
@@ -154,7 +154,7 @@ test('⌘K / Ctrl+K 로 열고 닫는다 — 다른 대화상자가 떠 있으�
     other.setAttribute('aria-modal', 'true');
     doc(v).body.appendChild(other);
     await v.press(doc(v).body, 'k', { code: 'KeyK', ...MOD });
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
     other.remove();
   } finally {
     await v.cleanup();
@@ -197,7 +197,7 @@ test('↑↓ 로 고르고(끝에서 돌아간다) Enter 로 실행 — 한글 �
     v.window.open = ((url?: string | URL) => { opened.push(String(url)); return null; }) as typeof v.window.open;
     await v.press(box, 'Enter', MOD);
     assert.deepEqual(opened, ['/approvals'], '⌘↵ 는 새 창');
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
     assert.deepEqual(pushed, []);
 
     await v.click(searchRow(v));
@@ -207,7 +207,7 @@ test('↑↓ 로 고르고(끝에서 돌아간다) Enter 로 실행 — 한글 �
     await v.until(() => optionTexts(v).length === 1, '거른 결과');
     await v.press(input(v), 'Enter');
     assert.deepEqual(pushed, ['/approvals']);
-    assert.equal(dialog(v), null, '고르면 닫힌다');
+    assert.ok(dialog(v) === null, '고르면 닫힌다');
   } finally {
     await v.cleanup();
   }
@@ -245,7 +245,7 @@ test('대화 검색 — 두 글자부터 대화 기록 화면과 같은 ?q= 검�
     await v.press(input(v), 'Enter');
     await v.until(() => useAppStore.getState().currentSessionId === C.id, '대화 열림');
     assert.ok(v.calls.some((c) => c.path.startsWith(`/api/chat/sessions/${C.id}/messages`)));
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
     assert.deepEqual(v.intlErrors, []);
   } finally {
     await v.cleanup();
@@ -294,7 +294,7 @@ test('명령 — 새 대화 · 채팅 모드로 새 대화(그 모드를 켠다)
     await v.click(searchRow(v));
     await v.until(() => !!dialog(v), '열림');
     await v.click(option(v, ko.commandPalette.newChatWithMode.replace('{mode}', labelOf(mode.labelKey)))!);
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
     assert.equal(useAppStore.getState().activeChatMode, mode.id, '그 모드가 켜진다');
     assert.ok(useAppStore.getState().chatEpoch > epoch, '새 대화');
 
@@ -324,7 +324,7 @@ test('원격 브라우저 화면처럼 키를 먼저 가져간 곳(preventDefaul
     screen.addEventListener('keydown', (e) => e.preventDefault());
     doc(v).body.appendChild(screen);
     await v.press(screen, 'k', { code: 'KeyK', ...MOD });
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
   } finally {
     await v.cleanup();
   }
@@ -337,12 +337,12 @@ test('Esc — 팔레트가 스스로 닫는다(펼친 combobox 에 포커스가 
     await v.press(doc(v).body, 'k', { code: 'KeyK', ...MOD });
     await v.until(() => !!dialog(v), '열림');
     const box = input(v);
-    assert.equal(doc(v).activeElement, box);
+    assert.ok(doc(v).activeElement === box);
     assert.equal(box.getAttribute('aria-expanded'), 'true');
     await v.press(box, 'Escape', { isComposing: true });
     assert.ok(dialog(v), '조합 중 Esc 는 입력기 몫');
     await v.press(box, 'Escape');
-    assert.equal(dialog(v), null, 'Esc 로 닫힌다');
+    assert.ok(dialog(v) === null, 'Esc 로 닫힌다');
     assert.equal(useAppStore.getState().commandPaletteOpen, false);
 
     // 검색어가 아무것에도 맞지 않아 목록이 닫힌 combobox(aria-expanded=false)여도 닫힌다
@@ -352,7 +352,7 @@ test('Esc — 팔레트가 스스로 닫는다(펼친 combobox 에 포커스가 
     await v.until(() => options(v).length === 0, '빈 목록');
     assert.equal(input(v).getAttribute('aria-expanded'), 'false');
     await v.press(input(v), 'Escape');
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
   } finally {
     await v.cleanup();
   }

@@ -111,5 +111,5 @@ test('이력이 없으면 안내, 볼 권한이 없으면(403) 패널을 숨긴�
   const empty = await render({ list: [] });
   try { assert.match(empty.text(), /아직 이전 버전이 없어요/); } finally { empty.cleanup(); }
   const denied = await render({ listStatus: 403 });
-  try { assert.equal(denied.panel(), null); } finally { denied.cleanup(); }
+  try { assert.ok(denied.panel() === null); } finally { denied.cleanup(); }
 });

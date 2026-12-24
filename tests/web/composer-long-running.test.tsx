@@ -155,7 +155,7 @@ for (const [name, route] of [
       await openAgentMenu(h);
       await h.view.settle(50);
       assert.ok(h.view.calls.some((c) => c.method === 'GET' && c.path === '/api/agent-tasks/long-running/options'), '서버에 물었다');
-      assert.equal(longGroup(h), null, '토글 없음');
+      assert.ok(longGroup(h) === null, '토글 없음');
       assert.equal(panel(h)!.textContent?.includes(T.label), false);
       await act(async () => useAppStore.setState({ agentLongRunning: true }));
       await sendTask(h, '작업');

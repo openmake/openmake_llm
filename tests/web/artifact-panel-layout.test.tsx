@@ -84,7 +84,7 @@ test('markdown shows preview · code · doc tabs and switches the view by click 
 
   await ui.key(ui.tabs()[1], 'ArrowRight');
   assert.equal(ui.selectedTab(), '문서');
-  assert.equal(ui.dom.window.document.activeElement, ui.tabs()[2], 'arrow keys move focus with the selection');
+  assert.ok(ui.dom.window.document.activeElement === ui.tabs()[2], 'arrow keys move focus with the selection');
   assert.ok(ui.$('[role="tabpanel"] article h2')?.textContent?.includes(doc.title), 'doc tab shows the reading layout');
 
   await ui.key(ui.tabs()[2], 'ArrowRight');
@@ -119,11 +119,11 @@ test('the version menu lists versions, marks the shown one and loads the picked 
   // 최신이 위 — 시안 버전 메뉴(v3 → v1)
   assert.deepEqual(radios.map((item) => item.dataset.value), ['3', '2', '1']);
   assert.deepEqual(radios.map((item) => item.getAttribute('aria-checked')), ['true', 'false', 'false']);
-  assert.equal(ui.dom.window.document.activeElement, radios[0], 'focus starts on the shown version');
+  assert.ok(ui.dom.window.document.activeElement === radios[0], 'focus starts on the shown version');
 
   await ui.click(radios[2]);
   assert.equal(menu.hidden, true);
-  assert.equal(ui.dom.window.document.activeElement, trigger, 'focus returns to the trigger');
+  assert.ok(ui.dom.window.document.activeElement === trigger, 'focus returns to the trigger');
   assert.ok(ui.requested.includes('/api/sessions/s1/artifacts/doc/v/1'));
   assert.equal(trigger.dataset.value, '1');
   assert.match(ui.panelText(), /이전 판 1/);
@@ -159,24 +159,24 @@ test('the export menu works by keyboard: open, move, escape back, activate', asy
   trigger.focus();
   await ui.key(trigger, 'ArrowDown');
   assert.equal(menu.hidden, false);
-  assert.equal(ui.dom.window.document.activeElement, items()[0]);
+  assert.ok(ui.dom.window.document.activeElement === items()[0]);
   await ui.key(items()[0], 'ArrowDown');
-  assert.equal(ui.dom.window.document.activeElement, items()[1]);
+  assert.ok(ui.dom.window.document.activeElement === items()[1]);
   await ui.key(items()[1], 'End');
-  assert.equal(ui.dom.window.document.activeElement, items()[4]);
+  assert.ok(ui.dom.window.document.activeElement === items()[4]);
   await ui.key(items()[4], 'ArrowDown');
-  assert.equal(ui.dom.window.document.activeElement, items()[0], 'wraps to the first item');
+  assert.ok(ui.dom.window.document.activeElement === items()[0], 'wraps to the first item');
 
   let panelClosed = false;
   const unsubscribe = useAppStore.subscribe((s) => { if (!s.artifactPanelOpen) panelClosed = true; });
   await ui.key(items()[0], 'Escape');
   unsubscribe();
   assert.equal(menu.hidden, true);
-  assert.equal(ui.dom.window.document.activeElement, trigger, 'escape returns focus to the trigger');
+  assert.ok(ui.dom.window.document.activeElement === trigger, 'escape returns focus to the trigger');
   assert.equal(panelClosed, false, 'escape closes only the menu');
 
   await ui.key(trigger, 'ArrowUp');
-  assert.equal(ui.dom.window.document.activeElement, items()[4], 'arrow up opens on the last item');
+  assert.ok(ui.dom.window.document.activeElement === items()[4], 'arrow up opens on the last item');
   let copied = '';
   Object.defineProperty(globalThis.navigator, 'clipboard', { value: { writeText: async (text: string) => { copied = text; } }, configurable: true });
   t.after(() => { delete (globalThis.navigator as { clipboard?: unknown }).clipboard; });
@@ -206,7 +206,7 @@ test('fullscreen toggles between split and full view and escape returns to split
   assert.ok(ui.aside().className.includes('lg:absolute'));
   assert.ok(!ui.aside().className.includes('lg:relative'));
   assert.ok(ui.aside().hasAttribute('data-fullscreen'));
-  assert.equal(ui.$('[role="separator"][aria-orientation="vertical"]'), null, 'no resize handle in full view');
+  assert.ok(ui.$('[role="separator"][aria-orientation="vertical"]') === null, 'no resize handle in full view');
 
   await ui.key(toggle, 'Escape');
   assert.equal(toggle.getAttribute('aria-pressed'), 'false');
@@ -233,7 +233,7 @@ test('the comments rail opens beside the view, widens the panel and is hidden fo
   assert.ok(ui.requested.some((p) => p.includes('/comments')));
 
   await act(async () => useAppStore.setState({ artifacts: [{ ...page, taskId: 'task-1' }] }));
-  assert.equal(ui.$('section[aria-label="댓글"]'), null, 'task artifacts have no comments');
+  assert.ok(ui.$('section[aria-label="댓글"]') === null, 'task artifacts have no comments');
   assert.equal(ui.aside().style.getPropertyValue('--panel-extra'), '0px');
 });
 
