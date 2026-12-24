@@ -51,6 +51,7 @@ import { decideEgress } from '../../config/egress-policy';
 import { getEgressModeBlockedNotice } from '../../prompts/egress-notices';
 import { enforceInternalOnlyModel } from './chat-egress';
 import { routeAroundUnhealthyModel } from './chat-health-route';
+import { rsiTurnContext } from './rsi-guidance';
 
 const logger = createLogger('MessagePipeline');
 
@@ -490,8 +491,8 @@ export async function runMessagePipeline(svc: ChatService,
 
     // 명명된 ctx — external-provider 가 orchestrationTelemetry(Stage 2)를 여기에 되돌려준다.
     const extStreamCtx: import('./external-provider').StreamFromExternalContext = {
-        agentId: extAgentSelection.primaryAgent, agentSystemMessage: agentSysMsgForExternal,
-        enhancedMessage: orchestratedMessage,
+        ...(await rsiTurnContext({ userId, agentId: agentSysMsgForExternal === industryAgentSysMsg ? extAgentSelection.primaryAgent : undefined, modelId: externalResolved.fullId })),
+        agentSystemMessage: agentSysMsgForExternal, enhancedMessage: orchestratedMessage,
         ...(orchestratorMedia ? { orchestratorMedia } : {}),
         ...orchestratorFields,
         // 출처 번호표 원문 — 오케스트레이터 블록을 붙이기 전 문자열(블록의 검색 출처는 orchestratorSources 로만 든다)
@@ -525,8 +526,7 @@ export async function runMessagePipeline(svc: ChatService,
         recordOrchestrationDispatch({
             ...(routingLog.requestId ? { requestId: routingLog.requestId } : {}),
             userId, queryLength: (message || '').length,
-            telemetry: extStreamCtx.orchestrationTelemetry,
-            userMode: 'none',
+            telemetry: extStreamCtx.orchestrationTelemetry, userMode: 'none',
             ...(message ? { message } : {}),
         });
     }

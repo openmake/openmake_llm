@@ -23,6 +23,14 @@ export const RSI_REASON_MAX_CHARS = 500;
 /** 관리자 목록 한 번에 주는 행 수의 상한 */
 export const RSI_ADMIN_LIST_MAX = 200;
 
+/** 승격된 지침의 주입(rsi/guidance) — 채팅 한 턴과 작업 하나에 싣는 양의 상한. 넘는 지침은 자르지 않고 통째로 뺀다 */
+export const RSI_GUIDANCE = {
+    MAX_ITEMS: 5,
+    MAX_CHARS: 2_400,
+    /** 표면 하나에서 한 번에 읽는 지침 수 — 범위는 읽은 뒤에 가린다 */
+    MAX_ROWS: 200,
+} as const;
+
 /** 증거 원장(rsi/evidence-ledger) — 크기 상한과 수집 주기 */
 export const RSI_EVIDENCE = {
     /** 끝난 에이전트 작업을 읽어 오는 주기(ms) */

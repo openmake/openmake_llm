@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "069e2cd120afbec9918744bf8f0a6b4edc4b5db484fadd91d8a6b5a81671ce3d",
+  "ring0Hash": "09e89a40223efde45713147b71c8f0d6b15d74f7b8d232a7b2a53a2d92f2a5b2",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -286,7 +286,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "d504f841a3fc8dcd6c4b14c887b9fac53c36a4812f0b1f4c9a8cf298f91ca26f"
+      "sha256": "37060fbb66c96b5920ebf57d2357210585aa37ee723dd33d4ce6f41dc26d9af6"
     }
   },
   "history": [
@@ -319,6 +319,11 @@
       "date": "2026-12-24",
       "reason": "승격 게이트 규칙(rsi/gate.ts, config/rsi-gate.ts)을 등록하고 프로토콜 5절에 판정의 종류를 적음",
       "ring0Hash": "069e2cd120afbec9918744bf8f0a6b4edc4b5db484fadd91d8a6b5a81671ce3d"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "프로토콜 5절에 승격의 단계와 지침을 싣는 방식을 적음(기준 수치는 그대로)",
+      "ring0Hash": "09e89a40223efde45713147b71c8f0d6b15d74f7b8d232a7b2a53a2d92f2a5b2"
     }
   ]
 }
