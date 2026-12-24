@@ -28,6 +28,7 @@ import { configExposed, exposedGitArgs, type GitArea } from './git-config-guard'
 import { readRegularFile, type GitPaths } from './git-trust';
 import { SandboxProfileMissingError, SandboxSpawnError, sandboxExecError, sandboxExecFailed, wrapInSandbox } from './sandbox';
 import { safeFrom, safeFromAsync } from './scope';
+import { deleteScoped, mkdirScoped, type FileScope } from './scoped-file';
 import { redactDiff, worktreeDiffArgs } from './worktree-diff';
 import { REMOVE_STATUS_ARGS, removeVerdict } from './worktree-status';
 import type { BridgeMsg, BridgeResult } from './types';
@@ -220,9 +221,10 @@ async function scopeError(base: string, rel: string): Promise<string | null> {
  * 등록(분리된 볼륨의 worktree 등)을 즉시 지웠다(리뷰 F8). `worktree remove --force` 는 폴더가 없는 등록도 지운다(실측).
  * 브랜치는 이번 add 가 만든 것만 지운다(이미 있던 같은 이름 브랜치는 사용자 것일 수 있다).
  */
-async function cleanupFailedAdd(git: Git, base: string, rel: string, abs: string, branch: string, hadBranch: boolean): Promise<void> {
+async function cleanupFailedAdd(git: Git, scope: FileScope, rel: string, abs: string, branch: string, hadBranch: boolean): Promise<void> {
+    const { base } = scope;
     await git(['worktree', 'remove', '--force', abs], base);
-    if (fs.existsSync(abs) && !(await scopeError(base, rel))) fs.rmSync(abs, { recursive: true, force: true });
+    if (fs.existsSync(abs) && !(await scopeError(base, rel))) await deleteScoped(scope, rel, null);
     if (!hadBranch) await git(['branch', '-D', branch], base);
 }
 
@@ -256,22 +258,22 @@ export async function handleWorktree(m: BridgeMsg, done: (r: BridgeResult) => vo
         // 해당 경로가 없어 exec cwd 가 ENOENT 로 실패한다 — 빈 디렉토리로 보장한다.
         // (worktree 는 어차피 tracked 내용만 담으므로 격리 의미는 동일: 빈 폴더에서 시작.)
         // worktree 안은 에이전트가 쓸 수 있다 — 하위 경로가 폴더 밖 심링크면 만들지 않는다(스코프 거부도 exec 가 드러낸다).
-        const ensureSub = (): void => {
-            if (sub) { try { fs.mkdirSync(safeFrom(base, workRel), { recursive: true }); } catch { /* exec 가 후속 실패로 노출 */ } }
+        const ensureSub = async (): Promise<void> => {
+            if (sub) { try { await mkdirScoped({ root: ctx.root, base }, workRel); } catch { /* exec 가 후속 실패로 노출 */ } }
         };
         excludeWorktreeDir(repo.commonDir);
-        if (fs.existsSync(abs)) { ensureSub(); done({ ok: true, worktreeRel: workRel, branch }); return; } // 재개 시 재사용
+        if (fs.existsSync(abs)) { await ensureSub(); done({ ok: true, worktreeRel: workRel, branch }); return; } // 재개 시 재사용
         const hadBranch = (await git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], base)).code === 0;
         // 첫 검사 뒤 git 여러 번·exclude 쓰기가 끼었다 — 바로 앞에서 다시 본다.
         const late = await scopeError(base, rel);
         if (late) { done({ ok: false, error: late }); return; }
         const r = await git(['worktree', 'add', abs, '-b', branch], base);
         if (r.code !== 0) {
-            await cleanupFailedAdd(git, base, rel, abs, branch, hadBranch);
+            await cleanupFailedAdd(git, { root: ctx.root, base }, rel, abs, branch, hadBranch);
             done({ ok: false, error: `worktree 생성 실패: ${(r.stderr || r.stdout).trim().slice(0, 300)}` }); return;
         }
         await writeBaseSha(git, abs, repo);
-        ensureSub();
+        await ensureSub();
         done({ ok: true, worktreeRel: workRel, branch });
         return;
     }

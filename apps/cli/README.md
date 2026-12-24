@@ -144,13 +144,21 @@ CLI 를 다시 시작할 필요가 없다. 연결 루트 자체는 보안 경계
 - **셸 실행 3단** — ① 위험 패턴(`sudo`, pipe-to-shell, 자격증명 파일 접근 등)은 확인 없이 즉시 차단
   ② 나머지는 **실행 전 터미널 확인**(y=실행 / a=이 작업 동안 모두 / n=거부) — 서버 설정으로 우회 불가.
   답하기 전에 요청이 만료되거나 작업·연결이 끝났으면 허용해도 실행하지 않고 그렇게 알린다
-  ③ macOS 에서는 `sandbox-exec` 로 감싸 폴더 밖 쓰기와 비밀 파일(`.ssh`·`.aws`, 이 CLI 의 API 키가 든 `~/.openmake/config.json`, 데스크톱 앱의 `~/.openmake/agent.json`·`sessions` 등) 읽기를 커널이 차단.
-  홈에서는 npm·cargo·gradle·maven 같은 도구의 캐시 데이터만 쓸 수 있다 — `~/.cargo`·`~/.gradle`·`~/.m2`·`~/.yarn` 이 아직 없으면 그 도구를
-  터미널에서 한 번 실행해 두어야 한다(`cargo install` 처럼 그 폴더의 `bin`·설정을 바꾸는 명령도 터미널에서).
-  캐시 안이라도 나중에 내가 켤 때 실행되는 자리에는 쓰지 못한다. 그래서 두 가지가 달라진다:
-  - `npx <설치 안 된 패키지>` 는 `~/.npm/_npx` 에 쓰지 못해 실패한다(npm 이 "root-owned files" 라고 안내하지만 권한 문제가 아니다 — `sudo chown` 을
-    하지 않는다). `npx --cache "$TMPDIR/npx-cache" <패키지>` 로 실행하거나 프로젝트에 설치해 쓴다. 이미 설치된 패키지의 `npx` 는 그대로 된다
-  - corepack 이 처음 받는 yarn·pnpm 판은 터미널에서 한 번 실행해 두어야 한다(받아 둔 판은 그대로 된다)
+  ③ OS 샌드박스로 감싸 폴더 밖 쓰기와 비밀 파일(`.ssh`·`.aws`, `~/.openmake` 의 토큰·대화 기록·설치본 `.env` 등) 읽기를 커널이 차단.
+  macOS 는 `sandbox-exec`, Linux 는 bubblewrap(`bwrap`) — 아래 "격리가 없는 기기"
+- **도구 캐시는 연결 폴더마다 따로** — 샌드박스 안의 npm·pnpm·yarn·corepack·pip·uv·cargo·go·gradle·maven 등은 `~/.openmake/exec-cache/<폴더>` 를
+  쓴다. 내가 터미널에서 쓰는 `~/.npm`·`~/.cargo` 같은 공용 캐시에는 **쓰지 못한다**(거기 심은 파일은 나중에 샌드박스 밖에서 실행된다). 그래서:
+  - 폴더마다 첫 설치는 패키지를 다시 받는다. `npx <설치 안 된 패키지>` 와 corepack 의 첫 내려받기도 그대로 된다
+  - `npx playwright install` 처럼 정해진 공용 자리에 쓰는 명령과 `cargo install`·`npm i -g` 는 터미널에서 실행한다
+  - 30일 쓰지 않은 폴더의 캐시는 지운다. 다른 자리에 두려면 `OMK_BRIDGE_EXEC_CACHE=<폴더>`
+- **다른 앱을 거쳐 나가지 못한다** — 허용한 명령도 macOS 에서 `open`(앱·주소 열기)·다른 앱에 보내는 AppleScript·`defaults write` 는 막힌다.
+  브라우저를 열려면 로컬 브라우저 도구를 쓰거나 직접 연다
+- **격리가 없는 기기** — Windows, bwrap 을 쓸 수 없는 Linux, `OMK_BRIDGE_SANDBOX=0` 에서는 허용한 명령이 **내 권한 그대로** 돈다: 로그인 토큰·대화
+  기록·SSH 키도 읽을 수 있다. 확인 창이 제목 아래에 "격리 없이 실행됩니다" 라고 알린다.
+  Linux 는 연결할 때 `bwrap` 을 실제로 띄워 보고 되면 쓴다. 설치했는데도 경고가 보이면 배포판이 일반 사용자의 네임스페이스를 막은 것이다
+  (`sysctl kernel.apparmor_restrict_unprivileged_userns` 가 1 이면 bwrap 용 AppArmor 프로파일이 필요하다). `/tmp` 는 폴더마다 따로 보인다
+- **남는 위험** — 샌드박스 **밖에서 이미 돌고 있는** 서버에 유닉스 소켓으로 붙을 수 있으면 그 서버를 거쳐 나갈 수 있다: macOS 에서 띄워 둔 tmux 와
+  docker(Linux 의 bwrap 은 `/run`·`/tmp` 의 소켓을 가린다). 네트워크는 막지 않는다. 홈 폴더 전체를 연결하면 공용 캐시와 셸 설정도 연결한 폴더라 쓸 수 있다.
 - **도구 자식** — 편집 후 진단(`tsc`·`python3`)과 테스트 러너 탐지는 폴더의 코드를 실행할 수 있다. macOS 는 네트워크까지 막은
   샌드박스 안에서 묻지 않고 돌리고, 샌드박스가 없는 기기(Linux·Windows, `OMK_BRIDGE_SANDBOX=0`)는 띄울 파일과 인자를 보이고 묻는다.
 - **본 것이 실행되는 것** — 서버·에이전트가 준 글의 제어 문자와 방향 바꿈·폭 없는 글자는 `\x1b`·`\r`·`\t`·`\u{202e}` 꼴로
@@ -170,7 +178,7 @@ CLI 를 다시 시작할 필요가 없다. 연결 루트 자체는 보안 경계
 
 | 변수 | 효과 |
 |---|---|
-| `OMK_BRIDGE_SANDBOX=0` | `sandbox-exec` 격리 해제 (미설정 시 프로파일 준비 실패하면 실행을 거부) |
+| `OMK_BRIDGE_SANDBOX=0` | OS 샌드박스 해제 — 확인 창에 경고가 뜬다 (미설정 시 macOS 는 프로파일 준비에 실패하면 실행을 거부) |
 | `OMK_BRIDGE_AUTO_APPROVE=1` | 셸 실행 확인을 자동 승인 |
 
 ---

@@ -29,14 +29,14 @@ type Answer = 'yes' | 'all' | 'no';
 type Asked = { command: string; taskId: unknown; base: string };
 type ReqStep = {
     msg: BridgeMsg; confirm?: Answer; asked: boolean; askedWith?: Asked; expect: Record<string, unknown>; compare?: string;
-    after?: After[]; autoApproved?: number; divergence?: string; rustExpect?: unknown;
+    after?: After[]; autoApproved?: number; divergence?: string; rustExpect?: unknown; bwrapExitCode?: number;
 };
 type GateStep = ReqStep | { clearAutoApprove: true; autoApproved: number } | { parallel: ReqStep[]; answerOrder: number[]; autoApproved: number };
 type GateCase = { id: string; setup: Setup[]; root: string; autoApproveAll?: boolean; sandbox?: boolean; steps: GateStep[]; changes: number[] };
 type Case<I, E> = { id: string; input: I; expect: E };
 
 const REQ_KEYS = ['msg', 'asked', 'expect'];
-const REQ_OPTIONAL = ['confirm', 'askedWith', 'compare', 'after', 'divergence', 'rustExpect'];
+const REQ_OPTIONAL = ['confirm', 'askedWith', 'compare', 'after', 'divergence', 'rustExpect', 'bwrapExitCode'];
 
 function shapeSetup(setup: unknown, at: string): void {
     expect({ at, setupArray: Array.isArray(setup) }).toEqual({ at, setupArray: true });
@@ -201,7 +201,10 @@ async function runGateCase(c: GateCase): Promise<void> {
                     expect({ at, asked: script.calls.length, answered: s.confirm !== undefined || script.calls.length === 0 })
                         .toEqual({ at, asked: s.asked ? 1 : 0, answered: true });
                     if (s.askedWith) expect({ at, askedWith: script.calls[0] }).toEqual({ at, askedWith: fill(s.askedWith, tmp) });
-                    expect({ at, result: stepView(s, got, tmp) }).toStrictEqual({ at, result: fill(s.expect, tmp) });
+                    const want = fill(s.expect, tmp);
+                    // bwrap 은 신호로 끝난 셸을 128+신호로 알린다 — sandbox-exec 는 자신을 셸로 바꿔 신호가 그대로 온다
+                    if (s.bwrapExitCode !== undefined && core.usesBwrap()) want.exitCode = s.bwrapExitCode;
+                    expect({ at, result: stepView(s, got, tmp) }).toStrictEqual({ at, result: want });
                     if (s.after) checkAfter(tmp, s.after, at);
                 }
                 expect({ at, autoApproved: core.autoApprovedCount() }).toEqual({ at, autoApproved: s.autoApproved });

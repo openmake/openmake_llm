@@ -55,6 +55,9 @@ function run(core: BridgeCore, m: BridgeMsg): Promise<BridgeResult> {
 
     it('직접 자식이 신호로 끝난 뒤의 시간 초과(손자가 파이프를 쥠) — 시간 제한 문구, timedOut, 종료 코드 1', async () => {
         const r = await run(core, { kind: 'exec', command: 'sleep 5 & echo fg; kill -9 $$' });
-        expect(r).toStrictEqual({ ok: true, stdout: 'fg\n', stderr: TIMEOUT, exitCode: 1, timedOut: true });
+        // bwrap 은 신호로 끝난 셸을 종료 코드 128+9 로 알린다 — 위의 "직접 자식이 끝난 뒤" 와 같은 갈래가 된다
+        expect(r).toStrictEqual(core.usesBwrap()
+            ? { ok: true, stdout: 'fg\n', stderr: '', exitCode: 137 }
+            : { ok: true, stdout: 'fg\n', stderr: TIMEOUT, exitCode: 1, timedOut: true });
     });
 });

@@ -20,7 +20,7 @@ import * as path from 'path';
 import { execFile } from 'child_process';
 import {
     BRIDGE_KINDS, BROWSER_KIND, BROWSER_UPLOAD_CAPABILITY, WORKTREE_KEEP_IGNORED_CAPABILITY, DIAG_CONFIRM_TITLE, DIAG_MAX_TOTAL, EXEC_TIMEOUT_MS, execStopNotice, FOLDERS_MAX_ENTRIES, FS_OP_TIMEOUT_MS, LIST_ALL_MAX, MAX_BUFFER,
-    EXEC_NO_COMMAND_ERROR, SANDBOX_BIN, SANDBOX_ENABLED, SANDBOX_PROFILE_MISSING_ERROR, TEST_RUNNER_CONFIRM_TITLE, UPLOAD_FILES_CHANGED_ERROR,
+    EXEC_NO_COMMAND_ERROR, FOLDER_MOVED_ERROR, LINUX_SANDBOX_REQUESTED, SANDBOX_ENABLED, SANDBOX_PROFILE_MISSING_ERROR, TEST_RUNNER_CONFIRM_TITLE, UPLOAD_FILES_CHANGED_ERROR,
 } from './constants';
 import { collectDiagnostics } from './diagnostics';
 import { isReadRestricted, runCodeNav } from './code-nav';
@@ -29,9 +29,11 @@ import { matchDenylist } from './denylist';
 import { resolveExecPath, unsandboxedExecPath } from './exec-path';
 import { buildExecEnv } from './exec-env';
 import { detectGitTop, gitConfigReads, protectedGitDirs, type GitGuard, type GitPaths } from './git-trust';
-import { buildSandboxProfiles, ensureCacheDirs, miseEnvDirs, SandboxProfileMissingError, SandboxSpawnError, type ReadScope } from './sandbox';
+import { execCacheEnv, locateExecCache, pruneExecCaches, readyExecCache } from './exec-cache';
+import { bwrapArgs, findLinuxSandbox, type LinuxSandboxSpec } from './linux-sandbox';
+import { buildSandboxProfiles, miseEnvDirs, realOrNull, SandboxProfileMissingError, SandboxSpawnError, wrapInSandbox, type ReadScope } from './sandbox';
 import { safeFromAsync } from './scope';
-import { deleteScoped, readScoped, writeScoped } from './scoped-file';
+import { deleteScoped, readScoped, writeScoped, type FileScope } from './scoped-file';
 import { ToolRefusedError, toolConfirmText, uploadConfirmText, type ToolGate } from './tool-gate';
 import { handleWorktree } from './worktree';
 import { findChrome } from './browser/chrome';
@@ -70,6 +72,12 @@ export class BridgeCore {
     /** 금지 줄·파일 kind 가드를 걸 git 디렉터리 — 믿는 git 과 연결 폴더의 `.git`(디렉터리, 또는 폴더 안을 가리키는 gitfile·심링크의 대상)(리뷰 F2·N2). */
     private protect: GitPaths[] = [];
     private execPathCache: string | null = null;
+    /** 허용한 명령의 전용 도구 캐시(exec-cache.ts) — 샌드박스가 꺼졌으면 없다(홈 캐시를 그대로 쓴다). */
+    private cacheDir: string | null = null;
+    /** Linux 에서 exec 를 가두는 bwrap(linux-sandbox.ts) — 연결할 때 실제로 띄워 본 것. 없으면 확인 창이 그렇게 알리고 가두지 않은 채 돈다. */
+    private bwrap: string | null = null;
+    /** 오래된 전용 캐시를 이번 연결에서 치웠는가 — 첫 exec 때 한 번 뒤에서 치운다. */
+    private cachePruned = false;
     private readonly autoApproveTasks = new Set<string>();
     private readonly pendingExecs = new Set<PendingExec>();
 
@@ -104,13 +112,16 @@ export class BridgeCore {
         const found = detectGitTop(this.folderRoot);
         this.git = found?.git ?? null;
         this.protect = protectedGitDirs(this.git, this.folderRoot);
-        if (SANDBOX_ENABLED) ensureCacheDirs(os.homedir());
+        this.cacheDir = SANDBOX_ENABLED || LINUX_SANDBOX_REQUESTED ? locateExecCache(os.homedir(), this.folderRoot) : null;
+        this.cachePruned = false;
+        this.bwrap = this.cacheDir ? findLinuxSandbox(this.linuxSpec(this.cacheDir)) : null;
+        if (!SANDBOX_ENABLED && !this.bwrap) this.cacheDir = null; // 가두지 못하면 전용 캐시도 쓰지 않는다
         // 도구 프로파일 홈 읽기 입력(설계 2026-11-16 D-18·D-19·§8 M2) — git 설정 탐지는 믿는 git 이 있을 때만.
         const built = SANDBOX_ENABLED ? buildSandboxProfiles(this.folderRoot, this.git, this.protect, {
             top: found?.top ?? null,
             envDirs: miseEnvDirs(process.env),
             gitConfig: this.git ? gitConfigReads(this.folderRoot, os.homedir()) : [],
-        }) : null;
+        }, os.homedir(), this.cacheDir ?? undefined) : null;
         this.sandboxProfile = built?.exec ?? null;
         this.toolProfile = built?.tool ?? null;
         this.toolReach = built?.scope ?? null;
@@ -120,6 +131,8 @@ export class BridgeCore {
     private get gitGuard(): GitGuard {
         return { root: this.folderRoot, dirs: this.protect };
     }
+
+    private fileScope(base: string): FileScope { return { root: this.folderRoot, base }; }
 
     /** 확인 없이 뜨는 자식을 감쌀 도구 프로파일 — 샌드박스 꺼짐이면 undefined, 켜졌는데 없으면 null(fail-closed). */
     private toolSandbox(): string | null | undefined {
@@ -155,6 +168,8 @@ export class BridgeCore {
     }
 
     /** 일괄 승인 중인 작업 수 — 호스트 UI(메뉴 등) 표시용. */
+    /** 이 PC 에서 exec 를 bubblewrap 으로 가두는가(Linux, 연결 뒤에 안다). */
+    usesBwrap(): boolean { return this.bwrap !== null; }
     autoApprovedCount(): number { return this.autoApproveTasks.size; }
 
     /** 일괄 승인 전체 회수 — 연결 해제·사용자 명시 해제 시 호출. */
@@ -179,7 +194,7 @@ export class BridgeCore {
         if (this.opts.autoApproveAll || process.env.OMK_BRIDGE_AUTO_APPROVE === '1') return 'unasked';
         if (taskId && this.autoApproveTasks.has(taskId)) return 'unasked';
         // 확인 창엔 유효 실행 폴더(base)를 보여준다 — 어느 폴더에서 도는지 투명하게.
-        const ans = await this.opts.confirm(command, taskId, base, kind);
+        const ans = await this.opts.confirm(command, taskId, base, kind, kind === 'upload' || SANDBOX_ENABLED || (kind === 'exec' && this.bwrap !== null));
         // 일괄 승인은 exec 샌드박스가 실제로 켜져 있을 때만 받는다(아래 ③ 과 같은 SANDBOX_ENABLED) — 꺼져 있으면(Linux·Windows,
         // OMK_BRIDGE_SANDBOX=0 인 macOS) 이번 명령만 허용으로 낮춘다. 다음 명령은 다시 묻는다.
         if (ans === 'all' && !bulkApprovalAllowed(process.platform, SANDBOX_ENABLED)) return 'allowed';
@@ -246,6 +261,10 @@ export class BridgeCore {
      * 서버는 디바이스가 folders 로 보고한 값만 에코하지만, 여기서 다시 스코프를 강제한다(2중 방어).
      */
     private async resolveBase(m: BridgeMsg): Promise<string> {
+        // 연결 폴더 자신이 심링크로 바뀌었으면 어느 kind 도 처리하지 않는다. 없어졌거나 읽지 못하면 그 요청의 오류로 드러난다.
+        // task_end 는 폴더를 쓰지 않는다 — 일괄 승인 회수가 막히지 않게 지나간다.
+        const now = await fsp.realpath(this.folderRoot).catch(() => this.folderRoot);
+        if (now !== this.folderRoot && m.kind !== 'task_end') throw new Error(FOLDER_MOVED_ERROR);
         if (!m.folder) return this.folderRoot;
         const base = await safeFromAsync(this.folderRoot, m.folder);
         const st = await fsp.stat(base).catch(() => null);
@@ -271,6 +290,26 @@ export class BridgeCore {
         try { await this.dispatch(m, done, pending); } finally { this.pendingExecs.delete(pending); }
     }
 
+    private linuxSpec(cache: string): LinuxSandboxSpec {
+        return { root: this.folderRoot, protect: this.protect, home: realOrNull(os.homedir()) ?? os.homedir(), cache };
+    }
+
+    /** exec 로 띄울 것 — 이 PC 의 샌드박스로 감싼 채. 샌드박스가 없으면 셸 그대로(Windows 는 cmd.exe, 그 밖은 bash — platform.ts). */
+    private execCommand(command: string, base: string): { file: string; args: string[] } {
+        if (SANDBOX_ENABLED) return wrapInSandbox('/bin/bash', ['-c', command], this.sandboxProfile);
+        const sh = shellInvocation(command);
+        if (!this.bwrap || !this.cacheDir) return sh;
+        return { file: this.bwrap, args: [...bwrapArgs(this.linuxSpec(this.cacheDir), base), sh.file, ...sh.args] };
+    }
+
+    /** 전용 캐시를 갖추고, 이번 연결의 첫 exec 이면 오래된 것을 뒤에서 치운다(못 치우면 다음 연결이 다시 한다). */
+    private async readyCache(dir: string): Promise<void> {
+        await readyExecCache(os.homedir(), dir).catch(() => undefined);
+        if (this.cachePruned) return;
+        this.cachePruned = true;
+        void pruneExecCaches(dir).catch(() => undefined);
+    }
+
     private async dispatch(m: BridgeMsg, done: (r: BridgeResult) => void, pending: PendingExec): Promise<void> {
         // 폴더 선택(folder 필드) — 유효 base 를 먼저 확정. 미지정은 연결 루트(현행 동작).
         const base = await this.timedFs('실행 폴더 확인', () => this.resolveBase(m));
@@ -282,6 +321,8 @@ export class BridgeCore {
                 // ① 명백히 위험한 패턴은 확인 없이 즉시 거부 (guardrail).
                 const denied = matchDenylist(command);
                 if (denied) { done({ ok: false, error: `위험 명령으로 차단됨: ${denied}`, exitCode: 126 }); return; }
+                // 전용 캐시는 묻기 전에 갖춘다(허용과 실행 사이에 기다림을 두지 않는다). 못 갖춰도 명령은 돈다 — 그 캐시를 쓰는 도구만 실패한다.
+                if (this.cacheDir) await this.readyCache(this.cacheDir);
                 // ② 나머지는 실행 전 사용자 확인 (비우회). 같은 작업 안에서는 사용자가 일괄 승인할 수 있다.
                 const refused = await this.approve(command, m, pending, base, 'exec');
                 if (refused) { done(refused); return; }
@@ -295,7 +336,7 @@ export class BridgeCore {
                 const opts = {
                     cwd: base, timeout: EXEC_TIMEOUT_MS, maxBuffer: MAX_BUFFER, encoding: 'utf8' as const,
                     // allowlist(exec-env) — 비밀 상속 차단
-                    env: buildExecEnv(process.env, this.execPath()),
+                    env: { ...buildExecEnv(process.env, this.execPath()), ...(this.cacheDir ? execCacheEnv(this.cacheDir) : {}) },
                 };
                 const cb = (err: import('child_process').ExecFileException | null, stdout: string, stderr: string): void => {
                     const exitCode = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
@@ -314,21 +355,16 @@ export class BridgeCore {
                         ...(stop === 'timeout' ? { timedOut: true } : {}), ...(stop === 'overflow' ? { truncated: true } : {}),
                     });
                 };
-                if (SANDBOX_ENABLED && this.sandboxProfile) {
-                    execFile(SANDBOX_BIN, ['-p', this.sandboxProfile, '/bin/bash', '-c', command], opts, cb);
-                } else {
-                    // 샌드박스가 없는 OS — Windows 는 cmd.exe, 그 밖은 bash (platform.ts)
-                    const sh = shellInvocation(command);
-                    execFile(sh.file, sh.args, { ...opts, windowsVerbatimArguments: process.platform === 'win32' }, cb);
-                }
+                const child = this.execCommand(command, base);
+                execFile(child.file, child.args, { ...opts, windowsVerbatimArguments: process.platform === 'win32' }, cb);
                 return;
             }
             case 'read': {
-                const content = await this.timedFs('read', () => readScoped(base, m.path));
+                const content = await this.timedFs('read', () => readScoped(this.fileScope(base), m.path));
                 done({ ok: true, content }); return;
             }
             case 'write': {
-                await this.timedFs('write', () => writeScoped(base, m.path, Buffer.from(m.contentB64 || '', 'base64'), this.gitGuard, true));
+                await this.timedFs('write', () => writeScoped(this.fileScope(base), m.path, Buffer.from(m.contentB64 || '', 'base64'), this.gitGuard, true));
                 done({ ok: true }); return;
             }
             case 'list': {
@@ -344,7 +380,7 @@ export class BridgeCore {
                 done({ ok: true, entries, ...skippedField(skipped) }); return;
             }
             case 'delete': {
-                await this.timedFs('delete', () => deleteScoped(base, m.path, this.gitGuard));
+                await this.timedFs('delete', () => deleteScoped(this.fileScope(base), m.path, this.gitGuard));
                 done({ ok: true }); return;
             }
             case 'folders': {
@@ -401,7 +437,7 @@ export class BridgeCore {
                     {
                         ...(m.taskId ? { taskId: m.taskId } : {}),
                         // 폴더 안 심링크로 .git/config 를 가리켜 두면 덮어쓰므로 write 와 같은 git 가드를 지난다(리뷰 F7).
-                        saveFile: (name, data) => writeScoped(base, name, data, this.gitGuard, false),
+                        saveFile: (name, data) => writeScoped(this.fileScope(base), name, data, this.gitGuard, false),
                         // 다운로드도 같은 가드 — Chrome 은 폴더 밖 대기 폴더에 guid 이름으로 받고, 완료 뒤 이 함수가 이름을 판정해 옮긴다(덮어쓰지 않는다).
                         placeDownload: (name, staged) => placeDownload(base, this.gitGuard, name, staged),
                         // 업로드는 실행 폴더 안의 파일만(폴더 밖·숨김·크기·개수 거절), 그리고 사용자가 이 기기에서 허용한 것만

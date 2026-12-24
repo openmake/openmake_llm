@@ -49,7 +49,7 @@ it('사이트와 실제 파일 경로를 보이고, 허용하면 그 파일만 �
     const confirm = jest.fn<ReturnType<ConfirmFn>, Parameters<ConfirmFn>>(async () => 'yes');
     expect(await upload(confirm, ['a b.txt', './c.txt'])).toEqual({ paths: [path.join(stage, '0', 'a b.txt'), path.join(stage, '1', 'c.txt')] });
     expect(confirm.mock.calls).toEqual([[
-        `# 이 파일을 웹사이트에 올립니다 — files.example.com\n${JSON.stringify(path.join(root, 'a b.txt'))}\n${path.join(root, 'c.txt')}`, undefined, root, 'upload',
+        `# 이 파일을 웹사이트에 올립니다 — files.example.com\n${JSON.stringify(path.join(root, 'a b.txt'))}\n${path.join(root, 'c.txt')}`, undefined, root, 'upload', true,
     ]]);
 });
 
@@ -98,15 +98,19 @@ posix('확인한 뒤 바꿔치기(F-5)', () => {
         expect([st.mode & 0o777, fs.statSync(path.dirname(paths![0])).mode & 0o777, st.mtimeMs]).toEqual([0o600, 0o700, 1_700_000_000_000]);
     });
 
-    it.each([['숨김 파일을 가리키는 심링크', swap], ['없는 파일', () => fs.rmSync(path.join(root, 'c.txt'))]])('마지막 확인과 여는 사이에 %s 로 바뀌면 올리지 않는다', async (_n, change) => {
+    /** 연결 폴더의 파일을 처음 여는 순간 — 앞 시험이 띄운 뒷일(오래된 캐시 치우기)이 부르는 `open` 은 세지 않는다. */
+    const beforeOwnOpen = (change: () => void): void => {
         const open = fsp.open.bind(fsp);
-        jest.spyOn(fsp, 'open').mockImplementationOnce((...a) => { change(); return open(...a); });
+        let done = false;
+        jest.spyOn(fsp, 'open').mockImplementation((...a) => { if (!done && String(a[0]).startsWith(root)) { done = true; change(); } return open(...a); });
+    };
+    it.each([['숨김 파일을 가리키는 심링크', swap], ['없는 파일', () => fs.rmSync(path.join(root, 'c.txt'))]])('마지막 확인과 여는 사이에 %s 로 바뀌면 올리지 않는다', async (_n, change) => {
+        beforeOwnOpen(change);
         expect(await upload(async () => 'yes', ['c.txt'])).toEqual({ error: UPLOAD_FILES_CHANGED_ERROR });
     });
 
     it('여는 사이에 크기 상한을 넘게 커지면 올리지 않는다', async () => {
-        const open = fsp.open.bind(fsp);
-        jest.spyOn(fsp, 'open').mockImplementationOnce((...a) => { fs.truncateSync(path.join(root, 'c.txt'), BROWSER_UPLOAD_MAX_FILE_BYTES + 1); return open(...a); });
+        beforeOwnOpen(() => fs.truncateSync(path.join(root, 'c.txt'), BROWSER_UPLOAD_MAX_FILE_BYTES + 1));
         expect((await upload(async () => 'yes', ['c.txt'])).error).toMatch(/너무 큽니다/);
     });
 });
