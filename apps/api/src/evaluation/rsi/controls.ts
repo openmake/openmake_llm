@@ -100,13 +100,15 @@ const NO_LEDGER: HoldoutLedger = {
     record: async () => { throw new Error('대조 시험은 봉인 케이스를 열지 않는다'); },
     listOpenings: async () => [],
 };
+/** 대조 후보는 후보 표에 없고 승격 판정도 받지 않는다 — 등록할 것이 없다 */
+const NO_REGISTRATION: EvaluationDeps['preregister'] = async () => undefined;
 
 /** 대조 후보 하나를 탐색부터 앵커까지 — 실제 평가와 같은 길 */
 export async function runControl(name: ControlName, seed: number = RSI_EVAL_DEFAULTS.seed, over: Partial<EvaluationDeps> = {}): Promise<EvaluationReport> {
     const candidate = controlCandidate(name);
     const model = { id: SIMULATED_MODEL, version: '1' };
     const plan = createPlan(candidate, { models: { pilot: model, holdout: model }, prompts: { baseline: 'simulated', candidate: `simulated+${name}` }, seed });
-    const deps: EvaluationDeps = { execute: simulatedExecutor, store: new MemoryEvaluationStore(), ledger: NO_LEDGER, runId: `control-${name}-${seed}`, gitHash: null, virtualCases, ...over };
+    const deps: EvaluationDeps = { execute: simulatedExecutor, store: new MemoryEvaluationStore(), ledger: NO_LEDGER, preregister: NO_REGISTRATION, runId: `control-${name}-${seed}`, gitHash: null, virtualCases, ...over };
     const pilot = await runPilot(candidate, plan, deps);
     if (pilot.stoppedBecause) return pilot;
     const holdout = await runHoldout(candidate, plan, deps);

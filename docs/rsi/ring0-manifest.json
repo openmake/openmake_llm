@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "8e135e42bb916ee944537ff0b9e693e8b18c9eac9cb227cedfcd7cee9337e61e",
+  "ring0Hash": "0440140924fbb5ff9b17cc37b921886927b8c0d6e2bd1553a2d2f793f17d0640",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -185,7 +185,7 @@
     },
     "apps/api/src/evaluation/rsi/arm-probe.ts": {
       "role": "grader",
-      "sha256": "a255fea2fdaa8cae8fabc5e869adba25ce57e75cf0051a429d593d2a40888694"
+      "sha256": "76944e709f9e2349f5e791badd1bb105812e6a98d529063d483937010ab644f5"
     },
     "apps/api/src/evaluation/rsi/candidate.ts": {
       "role": "grader",
@@ -197,7 +197,7 @@
     },
     "apps/api/src/evaluation/rsi/controls.ts": {
       "role": "grader",
-      "sha256": "7f7603d507c06f4d97a7972fac903df3bc327d9202682eca224e8a07004a49b4"
+      "sha256": "b79eb8d81d411c3700d2b42f343b951ef8d5738fc6d632096dac98ae699ee2fa"
     },
     "apps/api/src/evaluation/rsi/golden-screening-agent-tasks.json": {
       "role": "dataset",
@@ -226,19 +226,23 @@
     },
     "apps/api/src/evaluation/rsi/paired-runner.ts": {
       "role": "grader",
-      "sha256": "35501135eccb354db639caf1ca28798d88011191cc9f4d3d9f7b49dce766df97"
+      "sha256": "71515ce6ce2ec0898715f309ae764fa387420273f01706438f6a629eaab7b226"
     },
     "apps/api/src/evaluation/rsi/pilot-cases.ts": {
       "role": "grader",
       "sha256": "2021001b69292b2cc247452bcf41c4e19f767f62a2bae5afd3d5fc94d7bf3c86"
     },
+    "apps/api/src/evaluation/rsi/preregistration.ts": {
+      "role": "grader",
+      "sha256": "e330358215b0d3bad2c2261d7d402d0a85af862d8eaa63899bebcecf527a060a"
+    },
     "apps/api/src/evaluation/rsi/real-executor.ts": {
       "role": "grader",
-      "sha256": "ceb67df84f63d2ce3fb38d7ec658119b075fc906541cd88665fc4636153118e2"
+      "sha256": "9c2239ecc4e09e810d65c6912577a99ab36cb739fe25e20445ec22b0d2258ffb"
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
-      "sha256": "a4060e71923812b61122028350414a81acd04120eff2a6212e9c1dea3c732767"
+      "sha256": "d687d98b1e270fb851190b7a70a2c7b907b085bfce550444d1da9195f066dba0"
     },
     "apps/api/src/evaluation/rsi/run-rsi-split.ts": {
       "role": "grader",
@@ -271,7 +275,7 @@
     },
     "apps/api/src/evaluation/rsi/staged-evaluation.ts": {
       "role": "grader",
-      "sha256": "54c968c202c53152471cb83bb1a60bdf97871f37b2a8d16b0b979db4aa412efe"
+      "sha256": "f544721abe3c214b8ac6f5229fa9bbe60e89fefd93386b31bd5b5893549ac9cf"
     },
     "apps/api/src/evaluation/rsi/strict-answer.ts": {
       "role": "grader",
@@ -295,7 +299,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "fff8ec2749707a8f4ce52be571cb511a68185f8d692455c6fa15bde17d9cdcb7"
+      "sha256": "fe7edea8f9efbec9cf2eac896445c0fd84e2463c48d686d32cf909d5797af01d"
     }
   },
   "history": [
@@ -338,6 +342,11 @@
       "date": "2026-12-24",
       "reason": "후보만 터진 실행을 실패로 세고 정답 판정·탐색 통과 조건·계보별 봉인 횟수·재실행 사유를 정함, 애매한 봉인 케이스 4건을 고치고 탐색·앵커용 정답 있는 과제 18건을 더함",
       "ring0Hash": "8e135e42bb916ee944537ff0b9e693e8b18c9eac9cb227cedfcd7cee9337e61e"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "평가가 승격 뒤와 같은 길로 지침을 싣게 하고, 봉인을 열기 직전의 사전 등록과 반복별 기록을 더함",
+      "ring0Hash": "0440140924fbb5ff9b17cc37b921886927b8c0d6e2bd1553a2d2f793f17d0640"
     }
   ]
 }

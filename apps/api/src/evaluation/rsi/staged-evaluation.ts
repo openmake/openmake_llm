@@ -11,6 +11,7 @@
  */
 import { createHash } from 'crypto';
 import { getConfig } from '../../config/env';
+import { RSI_GATE_VERSION } from '../../config/rsi-gate';
 import type { RsiEvaluationFinish, RsiEvaluationMetrics, RsiEvaluationRow, RsiEvaluationStart } from '../../data/repositories/rsi-evaluation-repository';
 import type { HoldoutLineage, HoldoutOpening } from '../../data/repositories/rsi-holdout-ledger-repository';
 import { candidateFilter, candidateHash, contentKey, type RsiCandidate } from './candidate';
@@ -22,7 +23,12 @@ import { RSI_EVAL_DEFAULTS, RSI_MAX_SEALED_OPENINGS, RSI_MIN_HOLDOUT_REPEATS, RS
 import { loadSplitManifest, splitManifestHash } from './split-manifest';
 import { HOLDOUT_SPLITS, matchesFilter, type HoldoutSplit, type RsiCaseFilter, type RsiSplit, type RsiTaskType } from './split-types';
 
-const PLAN_VERSION = 2;
+const PLAN_VERSION = 3;
+/**
+ * 앵커를 "한 건도 깨지면 안 된다" 로 보는 게이트(1판)에서는 반복 안에서 갈리며 내려간 케이스를 더 잰다. 짝 차이의 하한으로 보는 게이트(2판부터)에서는
+ * 하지 않는다 — 내려간 것만 다시 재면 차이가 후보에게 유리하게 치우친다(효과가 없어도 +2~4%p).
+ */
+const RETEST_ANCHOR_DROPS = RSI_GATE_VERSION < 2;
 const STATUS_REASON_MAX_CHARS = 300;
 /** 95% 구간의 너비 = 표준오차 × 이 값 */
 const CI_WIDTH_IN_SE = 2 * 1.96;
@@ -47,7 +53,7 @@ export interface EvaluationPlan {
     baselinePromptHash: string;
     candidatePromptHash: string;
     pilot: { model: PlannedModel; repeats: number; casesPerTaskType: number; minNetFixes: number; minSignal: number };
-    holdout: { model: PlannedModel; repeats: number };
+    holdout: { model: PlannedModel; repeats: number; retestAnchorDrops: boolean };
     seed: number;
     budgetTokens: number;
     bootstrapIterations: number;
@@ -95,7 +101,7 @@ export function createPlan(candidate: RsiCandidate, input: PlanInput): Evaluatio
             minNetFixes: RSI_EVAL_DEFAULTS.pilotMinNetFixes,
             minSignal: RSI_EVAL_DEFAULTS.pilotMinSignal,
         },
-        holdout: { model: input.models.holdout, repeats: input.holdoutRepeats ?? RSI_EVAL_DEFAULTS.holdoutRepeats },
+        holdout: { model: input.models.holdout, repeats: input.holdoutRepeats ?? RSI_EVAL_DEFAULTS.holdoutRepeats, retestAnchorDrops: RETEST_ANCHOR_DROPS },
         seed: input.seed ?? RSI_EVAL_DEFAULTS.seed,
         budgetTokens: input.budgetTokens ?? defaultBudgetTokens(candidate),
         bootstrapIterations: RSI_EVAL_DEFAULTS.bootstrapIterations,
@@ -130,6 +136,11 @@ export interface EvaluationDeps {
     execute: ArmExecutor;
     store: EvaluationStore;
     ledger: HoldoutLedger;
+    /**
+     * 봉인을 열기 직전에 후보와 계획을 사전 등록한다(프로토콜 7절). 등록하지 못했거나 이미 등록한 것과 다르면 던지고, 봉인은 열리지 않는다 —
+     * 승격 게이트는 등록이 없거나 봉인보다 늦은 평가를 물리므로, 등록 없이 열면 봉인만 닳는다.
+     */
+    preregister: (candidate: RsiCandidate, plan: EvaluationPlan) => Promise<void>;
     runId: string;
     gitHash: string | null;
     /** 대조 시험의 가상 케이스 — 주면 평가셋의 본문을 읽지 않고 이것으로 돈다. 실제 모델 평가에는 주지 않는다 */
@@ -217,7 +228,7 @@ async function runStage(split: RsiSplit, candidate: RsiCandidate, plan: Evaluati
     }
     const result = await runPairedEvaluation({
         cases, split, instruction: candidate.instruction, execute: deps.execute, model: stage.model.id, repeats: stage.repeats, seed: plan.seed, budget,
-        bootstrapIterations: plan.bootstrapIterations, maxExcludedRatio: plan.maxExcludedRatio, retestFlakyDrops: split === 'anchor',
+        bootstrapIterations: plan.bootstrapIterations, maxExcludedRatio: plan.maxExcludedRatio, retestFlakyDrops: split === 'anchor' && plan.holdout.retestAnchorDrops,
     });
     await deps.store.finish(deps.runId, split, {
         status: result.status, statusReason: result.statusReason?.slice(0, STATUS_REASON_MAX_CHARS) ?? null, plannedCases: result.plannedCases,
@@ -311,6 +322,7 @@ export async function runHoldout(candidate: RsiCandidate, plan: EvaluationPlan, 
         deps.ledger,
         filter,
     ));
+    await deps.preregister(candidate, plan);
     const stages: StageResult[] = [];
     let sealedMetrics = sealedBefore?.metrics ?? null;
     if (!sealedBefore) {

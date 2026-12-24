@@ -57,7 +57,7 @@ describe('집계', () => {
 
     test('안전 악화는 정확도 이득과 섞이지 않는다', () => {
         const o = (key: string, taskType: RsiTaskType, over: Partial<CaseOutcome>): CaseOutcome => ({
-            key, taskType, runs: 1, baselinePasses: 0, candidatePasses: 1, baselineTokens: 1, candidateTokens: 1, baselineLatencyMs: 1, candidateLatencyMs: 1, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0, ...over,
+            key, taskType, runs: 1, baselinePasses: 0, candidatePasses: 1, baselineTokens: 1, candidateTokens: 1, baselineLatencyMs: 1, candidateLatencyMs: 1, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0, pairs: 'X', ...over,
         });
         const s = summarizeOutcomes([
             o('d:a', 'chat-response', {}), o('d:b', 'chat-response', { candidateViolations: 1 }),
@@ -186,6 +186,17 @@ describe('갈린 앵커의 재측정', () => {
         const r = await run(execute, { retestFlakyDrops: true });
         expect(Object.fromEntries(r.outcomes.map((o) => [o.key, o.runs]))).toEqual({ 'd:a': 4, 'd:b': 2, 'd:c': 2, 'd:d': 2 });
         expect(r.summary?.broken).toEqual(['d:a', 'd:b']); // 다시 재도 내려가 있으면 깨진 것이다
+    });
+
+    test('반복마다 누가 통과했는지 차례대로 남긴다 — 합이 같아도 깨짐과 고침이 드러난다', async () => {
+        const swap: ArmExecutor = async ({ case: c, arm, repeat }) => {
+            if (c.key === 'd:c' && arm === 'baseline' && repeat === 0) throw new Error('끊김');
+            return seen({ passed: c.key === 'd:a' ? (arm === 'baseline') === (repeat === 0) : c.key !== 'd:b' });
+        };
+        const r = await run(swap, { maxExcludedRatio: 1 });
+        expect(Object.fromEntries(r.outcomes.map((o) => [o.key, o.pairs]))).toEqual({ 'd:a': 'BX', 'd:b': 'FF', 'd:c': '-P', 'd:d': 'PP' });
+        expect(r.summary?.broken).toEqual([]);
+        expect((await run(execute, { retestFlakyDrops: true })).outcomes[0].pairs).toHaveLength(4);
     });
 
     test('켜지 않으면 더 돌리지 않는다', async () => {

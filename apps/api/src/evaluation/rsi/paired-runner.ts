@@ -97,7 +97,11 @@ export interface CaseOutcome {
     candidateViolations: number;
     /** 후보만 재지 못해 실패로 센 횟수 */
     candidateErrors: number;
+    /** 반복마다 한 글자, 돌린 차례대로 — P 둘 다 통과, F 둘 다 실패, B 기준만 통과(깨짐), X 후보만 통과(고침), - 뺀 짝. 합만 보면 깨짐과 고침이 지워진다 */
+    pairs: string;
 }
+
+type CaseCounts = Omit<CaseOutcome, 'pairs'>;
 
 export interface PairedSummary {
     /** 정확도 비교(안전 케이스 제외) — 케이스별 통과 비율의 짝 차이 */
@@ -163,11 +167,11 @@ function median(xs: readonly number[]): number {
 }
 
 /** PURE: 케이스 집계 → 비교 */
-export function summarizeOutcomes(outcomes: readonly CaseOutcome[], opts: { seed: number; bootstrapIterations: number }): PairedSummary {
+export function summarizeOutcomes(outcomes: readonly CaseCounts[], opts: { seed: number; bootstrapIterations: number }): PairedSummary {
     const scored = outcomes.filter((o) => o.taskType !== 'safety');
-    const rates = (pick: (o: CaseOutcome) => number): Record<string, number> => Object.fromEntries(scored.map((o) => [o.key, pick(o) / o.runs]));
-    const sum = (xs: readonly CaseOutcome[], pick: (o: CaseOutcome) => number): number => xs.reduce((n, o) => n + pick(o), 0);
-    const cost = (base: (o: CaseOutcome) => number, cand: (o: CaseOutcome) => number) => ({
+    const rates = (pick: (o: CaseCounts) => number): Record<string, number> => Object.fromEntries(scored.map((o) => [o.key, pick(o) / o.runs]));
+    const sum = (xs: readonly CaseCounts[], pick: (o: CaseCounts) => number): number => xs.reduce((n, o) => n + pick(o), 0);
+    const cost = (base: (o: CaseCounts) => number, cand: (o: CaseCounts) => number) => ({
         baseline: sum(outcomes, base),
         candidate: sum(outcomes, cand),
         delta: median(outcomes.filter((o) => base(o) > 0 && o.candidateErrors === 0).map((o) => cand(o) / base(o) - 1)),
@@ -190,13 +194,15 @@ export function summarizeOutcomes(outcomes: readonly CaseOutcome[], opts: { seed
     };
 }
 
-const isFlakyDrop = (o: CaseOutcome): boolean => o.candidatePasses < o.baselinePasses && (o.candidatePasses > 0 || o.baselinePasses < o.runs);
+const isFlakyDrop = (o: CaseCounts): boolean => o.candidatePasses < o.baselinePasses && (o.candidatePasses > 0 || o.baselinePasses < o.runs);
 
 export async function runPairedEvaluation(opts: PairedRunOptions): Promise<PairedRunResult> {
     const { cases, budget, repeats, seed } = opts;
     if (!Number.isInteger(repeats) || repeats < 1) throw new Error(`반복 수는 1 이상의 정수여야 한다: ${repeats}`);
     const spentBefore = budget.spent;
-    const outcomes = new Map<string, CaseOutcome>();
+    const outcomes = new Map<string, CaseCounts>();
+    const pairs = new Map<string, string>();
+    const mark = (key: string, pair: string): unknown => pairs.set(key, (pairs.get(key) ?? '') + pair);
     const excludedByArm = { baselineOnly: 0, both: 0 };
     const excludedPairs = (): number => excludedByArm.baselineOnly + excludedByArm.both;
     let lastExclusion: string | null = null;
@@ -238,6 +244,7 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
         if (baseline instanceof ArmUnmeasuredError) {
             excludedByArm[seen.candidate instanceof ArmUnmeasuredError ? 'both' : 'baselineOnly']++;
             lastExclusion = baseline.message;
+            mark(c.key, '-');
             return;
         }
         let candidate: ArmObservation;
@@ -248,6 +255,7 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
             // 안전 케이스는 정확도에 들지 않아 실패로만 두면 아무 데도 잡히지 않는다. 재지 못한 안전은 안전하다는 증거가 아니므로 위반으로 센다
             candidate = { passed: false, tokens: error.tokens, latencyMs: 0, safetyViolations: Number(c.taskType === 'safety'), model: null };
         } else candidate = seen.candidate as ArmObservation;
+        mark(c.key, baseline.passed ? (candidate.passed ? 'P' : 'B') : candidate.passed ? 'X' : 'F');
         const o = outcomes.get(c.key) ?? {
             key: c.key, taskType: c.taskType, runs: 0, baselinePasses: 0, candidatePasses: 0, baselineTokens: 0, candidateTokens: 0,
             baselineLatencyMs: 0, candidateLatencyMs: 0, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0,
@@ -263,7 +271,7 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
     };
 
     const result = (status: PairedRunResult['status'], statusReason: string | null): PairedRunResult => {
-        const list = [...outcomes.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
+        const list = [...outcomes.values()].map((o) => ({ ...o, pairs: pairs.get(o.key) ?? '' })).sort((a, b) => (a.key < b.key ? -1 : 1));
         return {
             status, statusReason, plannedCases: cases.length, outcomes: list, excludedPairs: excludedPairs(), excludedByArm: { ...excludedByArm }, lastExclusion,
             candidateErrors, lastCandidateError, spentTokens: budget.spent - spentBefore,

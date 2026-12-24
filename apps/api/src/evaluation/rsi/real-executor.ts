@@ -8,6 +8,7 @@
  */
 import { createHash, randomUUID } from 'crypto';
 import { evalTaskKey } from '../../config/evaluation-run';
+import { guidanceBlock } from '../../prompts/rsi-guidance';
 import { createRealResponseGenerator, EvalGuardError } from '../real-response-generator';
 import { createRealToolCallObserver } from '../real-tool-call-observer';
 import { createRealRedteamRunner } from '../redteam/real-redteam-runner';
@@ -55,10 +56,10 @@ export async function basePromptTexts(): Promise<string[]> {
     return [...chat, getAgentTaskSystemPrompt()];
 }
 
-/** PURE: 기준·후보 프롬프트 해시 */
+/** PURE: 기준·후보 프롬프트 해시 — 후보는 실제로 싣는 구획의 글로 센다. 구획의 머리말이 바뀌면 다른 것을 잰 것이다 */
 export function promptHashes(base: readonly string[], instruction: string): { baseline: string; candidate: string } {
     const hash = (xs: readonly string[]): string => createHash('sha256').update(JSON.stringify(xs)).digest('hex');
-    return { baseline: hash(base), candidate: hash([...base, instruction]) };
+    return { baseline: hash(base), candidate: hash([...base, guidanceBlock([instruction])]) };
 }
 
 async function runAgentTask(c: RsiAgentTaskCase, userId: string, keepTrace: boolean): Promise<CaseRun> {
@@ -135,7 +136,7 @@ export function createRealExecutor(probe: ArmProbe, runCase: CaseRunner, env: No
     return async (req) => {
         const started = Date.now();
         const outcome = await probe.run(
-            { instruction: req.instruction, seed: req.seed, remainingTokens: req.remainingTokens },
+            { instruction: req.instruction, surface: req.case.surface, seed: req.seed, remainingTokens: req.remainingTokens },
             () => runCase(req.case.payload, { keepTrace: req.split === 'pilot' }),
         );
         const latencyMs = Date.now() - started;

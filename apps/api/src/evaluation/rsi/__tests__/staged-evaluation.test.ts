@@ -35,7 +35,7 @@ function setup(over: Partial<EvaluationDeps> = {}) {
         }),
     };
     let n = 0;
-    const deps = (more: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, runId: `r${++n}`, gitHash: 'g', ...over, ...more });
+    const deps = (more: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, gitHash: 'g', ...over, ...more });
     /** 탐색부터 봉인까지 — 후보마다 계획을 새로 등록한다 */
     const full = async (c: RsiCandidate, opts?: { rerunReason?: string }, more: Partial<EvaluationDeps> = {}) => {
         const p = createPlan(c, input);
@@ -221,6 +221,30 @@ describe('봉인이 열리는 조건', () => {
         expect(store.rows.at(-1)).toMatchObject({ split: 'sealed', status: 'invalid' });
         // 본 케이스가 없으니 사유도 필요 없다
         expect((await runHoldout(candidate, plan, deps())).stoppedBecause).toBeNull();
+    });
+
+    test('사전 등록은 봉인을 열기 직전에 한다 — 탐색에서는 하지 않고, 등록하지 못하면 봉인도 열지 않고 기록도 남기지 않는다', async () => {
+        const { store, opened, deps } = setup();
+        const seen: Array<[string, string, number]> = [];
+        const preregister: EvaluationDeps['preregister'] = async (c, p) => { seen.push([c.id, planHash(p), opened.length]); };
+        await runPilot(candidate, plan, deps({ preregister }));
+        expect(seen).toEqual([]);
+        await expect(runHoldout(candidate, plan, deps({ preregister: async () => { throw new Error('후보 표에 없는 후보다'); } }))).rejects.toThrow(/후보 표에 없는/);
+        expect([opened.length, store.rows.map((r) => r.split)]).toEqual([0, ['pilot']]);
+        await runHoldout(candidate, plan, deps({ preregister }));
+        expect(seen).toEqual([['c1', planHash(plan), 0]]);
+    });
+
+    test('앵커의 재측정은 계획이 정한다 — 짝 차이로 판정하는 게이트에서는 내려간 것만 다시 재지 않는다', async () => {
+        const [flaky] = loadSplitManifest().cases.filter((c) => c.split === 'anchor' && c.surface === 'agent_task' && c.taskType === 'agent-task').map((c) => c.key);
+        const execute: ArmExecutor = async (r) => (r.split === 'anchor' ? { ...(await better(r)), passed: r.case.key !== flaky || r.arm === 'baseline' || r.repeat > 0 } : better(r));
+        const runs = async (retestAnchorDrops: boolean): Promise<number | undefined> => {
+            const { deps } = setup({ execute });
+            const p = { ...plan, holdout: { ...plan.holdout, retestAnchorDrops } };
+            await runPilot(candidate, p, deps());
+            return (await runHoldout(candidate, p, deps())).stages.at(-1)?.outcomes.find((o) => o.key === flaky)?.runs;
+        };
+        expect([await runs(true), await runs(false)]).toEqual([6, 3]);
     });
 
     test('다른 후보의 계획이나 옛 분할로 만든 계획은 받지 않는다', async () => {

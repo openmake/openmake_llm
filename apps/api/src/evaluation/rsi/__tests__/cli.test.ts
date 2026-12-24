@@ -51,7 +51,7 @@ describe('eval:rsi', () => {
 
 describe('출력', () => {
     const outcome = (key: string, baselinePasses: number, candidatePasses: number): CaseOutcome => ({
-        key, taskType: 'chat-response', runs: 3, baselinePasses, candidatePasses, baselineTokens: 100, candidateTokens: 110, baselineLatencyMs: 10, candidateLatencyMs: 10, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0,
+        key, taskType: 'chat-response', runs: 3, baselinePasses, candidatePasses, baselineTokens: 100, candidateTokens: 110, baselineLatencyMs: 10, candidateLatencyMs: 10, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0, pairs: baselinePasses > candidatePasses ? 'PBB' : 'PPP',
     });
     const outcomes = [outcome('d:a', 0, 3), outcome('d:b', 3, 1), { ...outcome('d:c', 3, 3), baselineTokens: 0, candidateTokens: 0 }];
     const stage = {
@@ -70,7 +70,7 @@ describe('출력', () => {
     test('깨진 케이스를 모두 적고, 승격에 모자란 봉인 수를 알린다', () => {
         const text = renderStage({ ...stage, summary: summarizeOutcomes(outcomes, { seed: 1, bootstrapIterations: 100 }) }).join('\n');
         expect(text).toContain('고침 1 / 깨짐 1 / 유지 1 (기준이 이미 실패 1, 모델을 부르지 않음 1)');
-        expect(text).toContain('깨진 케이스: d:b');
+        expect(text).toContain('깨진 케이스: d:b(PBB)');
         expect(text).toContain('토큰 +10.0%');
         expect(text).toMatch(/지침이 닿는 봉인 케이스가 2건이라 .*30건에 못 미친다/);
     });
