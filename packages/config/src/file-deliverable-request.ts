@@ -7,6 +7,7 @@
  *  2. 메시지의 **첫 부탁**이 파일 제작이다. 그 앞에는 인사나 첨부했다는 말만 올 수 있다 — 다른 부탁·설명·콜론이 앞서면 그 뒤는
  *     붙여 넣은 글이거나 여러 요구 중 하나일 수 있다. 목록의 한 항목도 같다.
  *  3. 그 문장이 제작 명령으로 끝난다. 도구·제품 이름이나 프로그램의 자료(배열·DB·API 응답)가 끼면 사용법이나 코딩 이야기라 뺀다.
+ *     **어디에서 만들라는 말**(핸들러에서·in the nightly batch)도 뺀다 — 파일을 받을 사람은 만들 장소를 말하지 않는다.
  *     csv 와 저장·내보내기·변환은 그런 이야기에서 흔한 말이라 **이번 턴에 첨부가 있을 때만** 받는다.
  *  4. 뒤따르는 말이 **그 파일의 조건이나 자료로 읽힌다**(목록·자료 줄·모양과 내용을 정하는 말). 다른 이야기로 넘어가면 앞의 부탁은
  *     옮겨 적은 문장이거나 거둔 말일 수 있다. 목록이 이어지는 긴 지시문은 받아들인다.
@@ -14,7 +15,7 @@
  * @module file-deliverable-request
  */
 import {
-  EN_DOCUMENT_FORMATS, TASK_DELEGATE_INTENT_PATTERNS, detectPresentationChatIntent,
+  EN_DOCUMENT_FORMATS, EN_FILE_VERBS, EN_MODIFIERS, TASK_DELEGATE_INTENT_PATTERNS, detectPresentationChatIntent,
 } from "./task-delegate-intent";
 
 /** 부탁 한 문장의 길이 상한 — 이보다 길면 부탁이 아니라 붙여 넣은 글로 본다(긴 글에서 오래 걸리지 않게 하는 상한이기도 하다) */
@@ -29,6 +30,12 @@ const CODING_RES: readonly RegExp[] = [
   // 코드에나 나오는 글자 — 변수(df·to_excel·saveFile), 호출, 태그. "sales_data.csv" 같은 파일 이름은 아니다
   /(?<![\w.])(?:df\d?|[a-z]+(?:_[a-z0-9]+)+|[a-z]{2,}[A-Z][a-z]\w*)(?!\w|\.\w)|\w\(\)|=>|<\/?[a-z]+>|\bSELECT\s.{1,80}\sFROM\s/,
 ];
+
+/** 코드의 자리를 부르는 이름 — 다른 뜻으로 거의 쓰지 않아 메시지 어디에 있어도 코딩 이야기다. 일상 뜻도 있는 이름은 CODE_PLACE_RE 가 본다 */
+const CODE_PLACE_NAME_RE = new RegExp(
+  "핸들러|컨트롤러|라우터|백\\s*엔드|프론트\\s*엔드|미들웨어|엔드\\s*포인트|리졸버|리듀서|웹\\s*훅|인터셉터|레포지토리|리포지토리|메서드|메소드|서블릿|뷰\\s*모델|트랜잭션|스케줄러|디스패처|로직(?!\\s*트리)"
+  + "|(?<![a-z0-9])(?:handlers?|controllers?|routers?|back-?\\s?end|front-?\\s?end|middlewares?|endpoints?|resolvers?|reducers?|web\\s?hooks?|interceptors?|servlets?|view\\s?models?|cron(?:\\s?jobs?)?|schedulers?|dispatchers?|microservices?)(?![a-z0-9])", "i",
+);
 
 /** 파일 이야기가 프로그램의 요구사항이 되는 부탁 */
 const PROGRAM_REQUEST_RE = /(?:코드|함수|스크립트|쿼리|클래스|프로그램|앱|어플|사이트|웹\s*페이지|홈페이지|기능|api|서버|봇|플러그인|모듈|컴포넌트|버튼)\s*(?:을|를|도|하나|좀)?\s*(?:짜|작성|만들|제작|구현|개발|추가|완성|고쳐|수정)/i;
@@ -77,6 +84,14 @@ const EN_PRODUCTS_IN_PLACE = "(?:on|in|with|using|from|via)\\s+(?:an?\\s+|my\\s+
 const KO_PROGRAM_DATA = "배열|튜플|반환\\s*값|리턴|콘솔|위젯|크롤링|스크래핑|스크랩핑|디비|데이터\\s*베이스|테이블(?=[을를의로에]|\\s*(?:데이터|내용))|^리스트(?=[를의로에])";
 const EN_PROGRAM_DATA = "arrays?|dict(?:s|ionary|ionaries)?|tuples?|widgets?|databases?|db|(?:web\\s*)?(?:scrap(?:ed?|ing)|crawl(?:ed|ing|er)?)|lists?\\s+of\\s+(?:dict|tuple|list|object|string)\\w*|from\\s+(?:a|the)\\s+list$";
 const TOOL_OR_PROGRAM_DATA_RE = new RegExp(`${KO_PRODUCTS}|${KO_PROGRAM_DATA}|(?<![a-z0-9])(?:${EN_PRODUCTS}|${EN_PRODUCTS_IN_PLACE}|${EN_PROGRAM_DATA}|api)(?![a-z0-9])`, "i");
+
+/** 일상 뜻도 있는 자리 이름 — "우리 서비스 소개서"·"a delivery route" 는 아니고 "서비스에서"·"in the route" 처럼 자리를 말할 때만 본다 */
+const KO_CODE_PLACES = "서비스|프론트|워커|콜백|배치|잡|큐|훅|모듈|컴포넌트|레이어|계층|파이프라인|어댑터|팩토리|퍼사드|픽스처|클라이언트|스레드|데몬|컨슈머|리스너|트리거|게이트웨이|컨테이너|런타임|객체|엔티티|모달|팝업|화면";
+const EN_CODE_PLACES = "routes?|services?|workers?|callbacks?|event\\s+bus|message\\s+broker|bucket(?!\\s+list)|batch|jobs?|queue|hooks?|modules?|components?|(?:service|data|domain|storage|persistence|business|presentation)\\s+layer|adapters?|factory|facade|fixtures?|daemon|thread|consumer|listener|lambda|gateway|repository|repo|transaction|server|pipeline|dialog|modal|interactor|use\\s?case|saga|mapper|decorator|wrapper|serializer|(?:test|build|set-?up|deploy(?:ment)?|release|ci)\\s+(?:steps?|stages?|phase|suite|run)";
+const CODE_PLACE_RE = new RegExp(
+  `(?:${KO_CODE_PLACES})\\s*(?:(?:안|내부|쪽|단)\\s*)?(?:에서|에다가?|(?:안|쪽|단)에)|서비스\\s*(?:레이어|계층|단|클래스|객체)|(?<!예산|기간|범위|한도|시간)\\s(?:안|내부)에서`
+  + `|\\b(?:in|inside|within|from|at|on|by|via|during|after)\\s+(?:(?:the|an?|our|my|this|that|each|every)\\s+)?(?:[\\w'’-]+\\s+){0,3}?(?:${EN_CODE_PLACES})(?![a-z0-9])`, "i",
+);
 
 // ── 3. 한국어 제작 명령 ──────────────────────────────────────────
 
@@ -133,8 +148,18 @@ const TOOL_BEFORE_PARTICLE_RE = /(?:^|\s)(?:구글|맥|엑셀|워드|파워포�
 /** 영문 낱말에 조사가 붙은 것 — 변수나 모르는 도구 이름일 수 있다. 문서 형식과 용지(a4), 대문자 줄임말(KPI·IR)은 아니다 */
 const LATIN_NAME_RE = new RegExp(`(?<![\\w.])(?!(?:${EN_DOCUMENT_FORMATS}|word|excel|[ab]\\d)(?![a-z])|[\\w.-]+\\.[a-z]{2,4}(?![a-z0-9]))[A-Za-z]*[a-z][\\w.+#-]*\\s?(?:을|를|은|는|이|가|의|으로|로|에서)(?=[\\s,])`, "i");
 
+/** "X에서" 가 만들 장소가 아닌 경우 — 자료에서 뽑거나, 범위이거나("2시에서 4시까지"), 뒤의 이름을 꾸민다("매장에서 쓸 가격표") */
+const ADNOMINAL_VERB = "[가-힣]+(?:하는|한|할|되는|된|될|있는|있던|있을)|쓰는|쓴|쓸|나온|나오는|나올|(?:나눠\\s*)?(?:주는|줄)|볼|보는|찍은|파는|팔|받은|받는|받을|배운|배우는|들은|만난|열리는|열린|열릴|모은|모인|돌릴|붙일|읽을|먹는|먹을";
+const NOT_A_PLACE_RE = new RegExp(
+  `^(?:\\S*(?:${MATERIAL}|\\d[^\\s\\d]*)에서|첨부\\S*에서|\\S*에서(?:만|는|도)?\\s+(?:\\S+(?:까지|사이)|(?:[^\\s,]+\\s+){0,3}?(?:${ADNOMINAL_VERB}))(?=\\s))`,
+);
+/** 만들 장소를 말하는가("야간 배치에서 엑셀 파일을 …") — 프로그램의 어느 자리에서 만들라는 말이다. 자리 이름은 끝이 없어 이름이 아니라 모양으로 본다 */
+function namesMakingPlace(before: string): boolean {
+  return [...before.matchAll(/\S*에서(?=\S*\s)/g)].some(({ index }) => !NOT_A_PLACE_RE.test(before.slice(index)));
+}
+
 function leadsToOwnFile(before: string): boolean {
-  return ![BROKEN_LEAD_RE, CONDITION_RE, TOOL_BEFORE_PARTICLE_RE].some((re) => re.test(before))
+  return !namesMakingPlace(before) && ![BROKEN_LEAD_RE, CONDITION_RE, TOOL_BEFORE_PARTICLE_RE].some((re) => re.test(before))
     && !LATIN_NAME_RE.test(before.replace(/\b[A-Z]{2,5}\b/g, ""));
 }
 
@@ -150,15 +175,15 @@ const KO_NEEDS_ATTACHMENT_RE = /저장|변환|내보내/;
 
 /** 판정에 쓰는 턴의 사정 */
 export interface FileRequestTurn {
-  /** 이번 메시지에 파일이나 이미지를 붙였는가 */
-  hasAttachment: boolean;
+  /** 이번 메시지에 파일이나 이미지를 새로 붙였는가 — 모르면 붙이지 않은 것으로 본다 */
+  hasAttachment?: boolean;
 }
 
 type KoreanTail = "order" | "order-or-short" | "spec";
 
 /** 이 문장이 문서 파일을 만들라는 말로 끝나는가 */
 function koreanOrdersFile(sentence: string, kind: KoreanTail, turn: FileRequestTurn): boolean {
-  if (NOT_ORDER_RE.test(sentence) || TOOL_OR_PROGRAM_DATA_RE.test(sentence)) return false;
+  if ([NOT_ORDER_RE, TOOL_OR_PROGRAM_DATA_RE, CODE_PLACE_RE].some((re) => re.test(sentence))) return false;
   for (const format of sentence.matchAll(FORMAT_WORD_RE)) {
     const before = sentence.slice(0, format.index);
     if (EXISTING_FILE_BEFORE_RE.test(before)) continue;
@@ -189,18 +214,15 @@ const EN_FILE_NOUN = "(?:\\s*\\(\\.?(?:xlsx|csv|pdf|pptx?|docx?)\\)|\\s+(?:files
 const EN_PDF_KIND = "(?:pdf|docx)\\s+(?:resume|cv|invoice|report|(?:cover\\s+)?letter|handout|flyer|brochure|certificate|worksheet|schedule|checklist|booklet)";
 /** 만들 파일 — 파일이라고 말했거나, 형식 낱말만으로 파일인 것 */
 const EN_FORMAT = `\\.?(?<![a-z0-9_-])(?=(?<csv>csv)?)(?:(?:${EN_FILE_ONLY}|${EN_AMBIGUOUS})(?<noun>${EN_FILE_NOUN})|(?<kind>${EN_PDF_KIND})|(?:${EN_FILE_ONLY}))(?![a-z0-9-])`;
-/** 만드는 동사와 형식 사이의 꾸밈말 — 전치사가 끼면 형식 낱말은 만들 것이 아니라 주제·재료다("a summary of the attached pdf") */
-const EN_MODIFIERS = "(?:(?!(?:about|of|for|from|on|with|to|in|into|as|that|which|who|this|these|those|attached|existing|uploaded|using|and|or|by|via|between)\\b)[\\w&-]+(?::\\d+)?\\s+){0,6}?";
 /** 글 속에서 남이 할 일("an email asking them to send it as a pdf file", "a guide on opening it as an Excel file") — 만들 것은 그 글이다 */
 const EN_NO_INNER_TASK = "(?!\\b(?:who|that|which|asking|telling|saying|saving|sending|exporting|converting|printing|(?:of|on|about|for|by|to)\\s+[a-z]+ing|to\\s+(?:save|send|submit|upload|export|convert|turn|print|share|open))\\b)";
 const EN_OBJECT = `(?:${EN_NO_INNER_TASK}[^\\n.?!:;]|\\.(?=\\S)){0,120}?`;
 const EN_ARTICLES = "(?:(?:an?|one|single|new|separate|editable|clean|nice|proper)\\s+)";
-const EN_VERBS = "create|generate|build|write|make|prepare|produce";
 /** 만들 것의 재료가 문장에 들어 있는 꼴("this … as a docx file", "turn these notes into …")은 물음이어도 부탁이다 */
 const EN_ORDER_RES: readonly { re: RegExp; hasObject: boolean; needsAttachment?: boolean }[] = [
-  { re: new RegExp(`^(?:${EN_VERBS})\\s+(?:me\\s+|us\\s+)?${EN_MODIFIERS}${EN_FORMAT}(?<tail>.*)$`, "i"), hasObject: false },
+  { re: new RegExp(`^(?:${EN_FILE_VERBS})\\s+(?:me\\s+|us\\s+)?${EN_MODIFIERS}${EN_FORMAT}(?<tail>.*)$`, "i"), hasObject: false },
   { re: new RegExp(`^give\\s+(?:me|us)\\s+${EN_MODIFIERS}${EN_FORMAT}(?<tail>\\s+(?:of|with|from|containing)\\s.*)$`, "i"), hasObject: false },
-  { re: new RegExp(`^(?:${EN_VERBS}|give\\s+(?:me|us))\\b${EN_OBJECT}\\sas\\s+${EN_ARTICLES}{1,3}${EN_FORMAT}(?<tail>.*)$`, "i"), hasObject: true },
+  { re: new RegExp(`^(?:${EN_FILE_VERBS}|give\\s+(?:me|us))\\b${EN_OBJECT}\\sas\\s+${EN_ARTICLES}{1,3}${EN_FORMAT}(?<tail>.*)$`, "i"), hasObject: true },
   { re: new RegExp(`^(?:turn\\b${EN_OBJECT}|(?:make|put)\\s+(?:this|these|that|it|them|my|the|our)\\b${EN_OBJECT})\\s(?:as|to|into)\\s+${EN_ARTICLES}{0,3}${EN_FORMAT}(?<tail>.*)$`, "i"), hasObject: true },
   { re: new RegExp(`^(?:convert|export|save)\\b${EN_OBJECT}\\s(?:as|to|into)\\s+${EN_ARTICLES}{0,3}${EN_FORMAT}(?<tail>.*)$`, "i"), hasObject: true, needsAttachment: true },
   { re: new RegExp(`^make\\s+(?:this|these|it|them)\\s+${EN_ARTICLES}{1,3}${EN_FORMAT}(?<tail>.*)$`, "i"), hasObject: true },
@@ -219,8 +241,12 @@ const EN_BARE_TAIL_START_RE = /^(?:\s*$|[\s,]+(?:with|from|of|for|containing|bas
 const EN_IN_OK_RE = /^(?:the|this|my|our|a|an|each|one|two|three|\d+|korean|english|japanese|chinese|spanish|french|german|landscape|portrait|colou?r|black|bold|alphabetical|chronological|date|descending|ascending|order|a[345]|usd|krw|euros?|dollars?)$/i;
 const EN_OWN_THING_RE = /^(?:the|this|that|these|those|it|them|my|our|your|a|an|all|only|each|every|one|two|three|four|five|\d+|attached|same|following|data|numbers|images?|photos?|charts?|tables?|columns?|rows?|headers?|formulas?|slides?)$/i;
 
+/** "a PDF file in the <자리>" — 파일 바로 뒤의 장소는 만들 곳이다. 모양이나 차례를 말하는 것("in the same order", "in a clean layout")은 아니다 */
+const EN_MAKING_PLACE_RE = /^\s+(?:in|inside|within)\s+(?:the|an?|our|my|this|that|each|every)\s+(?!(?:[\w-]+,?\s+){0,4}?(?:same|following|attached|background|formats?|styles?|layouts?|order|tone|fonts?|languages?|design|size|tables?|grid|columns?|colou?rs?|way|manner|theme|template|orientation)\b)/i;
+
 function englishTailFits(tail: string, isFileNamed: boolean): boolean {
   const t = tail.replace(/(?:[\s.!?~)"'”’:,]|\b(?:please|pls|plz|thx|thanks?(?:\s+you)?))+$/iu, "");
+  if (EN_MAKING_PLACE_RE.test(t)) return false;
   if (!(isFileNamed ? EN_TAIL_START_RE : EN_BARE_TAIL_START_RE).test(t)) {
     const terms = /^\s*,\s*(\S.*)$/.exec(t)?.[1]; // 쉼표 뒤에 조건이 이어진다("…cover letter, keep it under one page")
     if (!terms || !readsAsTerms([{ text: terms, listed: false }])) return false;
@@ -235,7 +261,7 @@ function englishTailFits(tail: string, isFileNamed: boolean): boolean {
 }
 
 function englishOrdersFile(sentence: string, turn: FileRequestTurn): boolean {
-  if (EN_NOT_ORDER_RE.test(sentence) || TOOL_OR_PROGRAM_DATA_RE.test(sentence)) return false;
+  if ([EN_NOT_ORDER_RE, TOOL_OR_PROGRAM_DATA_RE, CODE_PLACE_RE].some((re) => re.test(sentence))) return false;
   const opened = sentence.replace(EN_GREETING_RE, "").replace(EN_MATERIAL_LEAD_RE, "");
   const polite = EN_POLITE_RE.exec(opened);
   const order = opened.slice(polite?.[0].length ?? 0).replace(EN_FIRST_STEP_RE, "");
@@ -327,9 +353,9 @@ function namesDeliverable(sentences: readonly Sentence[], turn: FileRequestTurn)
 }
 
 /** 만들 것이 문서 파일임이 분명한 요청인가 — 맞으면 채팅 모델의 선택에 맡기지 않고 작업으로 보낸다. 규칙은 파일 머리말 */
-export function isFileDeliverableRequest(text: string, turn: FileRequestTurn): boolean {
+export function isFileDeliverableRequest(text: string, turn: FileRequestTurn = {}): boolean {
   if (detectPresentationChatIntent(text) || !TASK_DELEGATE_INTENT_PATTERNS.some((re) => re.test(text))) return false;
-  if (CODING_RES.some((re) => re.test(text)) || PROGRAM_REQUEST_RE.test(text)) return false;
+  if ([...CODING_RES, CODE_PLACE_NAME_RE, PROGRAM_REQUEST_RE].some((re) => re.test(text))) return false;
   const sentences = sentencesOf(text);
   const at = sentences.findIndex((s) => s.listed || !NEUTRAL_LEAD_RES.some((re) => re.test(s.text)));
   const first = sentences[at];

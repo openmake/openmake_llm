@@ -35,7 +35,7 @@ import { NO_PRE_SEARCH, buildWebSearchContext } from '../tools/web-search/build-
 import { createTurnSearchCounter, createTurnSourceEmitter, parseUserLocation } from './ws-chat-sources';
 import { createServedModelEmitter, getInFlightStreamRegistry, resolveStreamKey } from './ws-stream-registry';
 import { isAutoModel } from '../services/chat-service/agent-model-override';
-import { countInlineImages } from '../data/message-image-refs';
+import { countInlineImages, isStoredMessageImageUrl } from '../data/message-image-refs';
 
 /**
  * AI 채팅 메시지를 처리합니다.
@@ -89,7 +89,8 @@ export async function handleChatMessage(
     }
 
     const { model, nodeId, history, sessionId, anonSessionId } = msg;
-    const { images } = msg;
+    // 이번 턴에 새로 붙인 이미지만 — 저장 이미지 경로는 모델에도 작업에도 가지 않으므로, 여기서 빼지 않으면 위임 판정이 첨부로 세고 작업 입력에 깨진 이미지가 실린다
+    const images = Array.isArray(msg.images) ? msg.images.filter((img) => !isStoredMessageImageUrl(img)) : undefined;
     // 슬래시 명령(P-4): `/skill-slug ...` 가 active 스킬과 매칭되면 스킬 컨텍스트를 주입.
     // 비슬래시/미매칭/비활성은 원문 그대로(무영향·무비용), 오류는 graceful(원문 유지).
     const slashUserId = extWs._authenticatedUserId !== undefined ? String(extWs._authenticatedUserId) : undefined;
@@ -205,9 +206,10 @@ export async function handleChatMessage(
         // 에이전트 작업으로 보낼 것이 정해진 턴은 자료 읽기·검색을 그 작업이 한다 — 여기서 미리 하지 않고, 맡기지 못했을 때만 한다(delegation.prepare).
         // 맡긴 작업의 카드를 그리는 클라이언트(웹 채팅)만 — API 키로 붙은 연결은 그렇다고 해도 믿지 않는다(작업 화면에 닿지 못한다).
         const taskCards = msg.taskCards === true && extWs._apiKeyId === undefined;
+        const attachments = buildTurnAttachments(msg.files, images, fileDataBeforeExtract); // 위임 작업에 넘길 첨부 — 위임 판정도 이것만 센다
         const delegated = confirmedDelegationOf({
             taskCards, message, originalMessage: rawMessage, userId: slashUserId, modes: activeModes, imageMode: msg.imageMode === true,
-            artifactMode: msg.artifactMode === true, enabledTools: msg.enabledTools, history, contextRefs, images, attachments: { files: msg.files },
+            artifactMode: msg.artifactMode === true, enabledTools: msg.enabledTools, history, contextRefs, attachments,
         });
         const readUrls = (): Promise<string> => inputPolicy.urlPreanalysis && !detectInstallIntent(rawMessage).only
             ? buildUrlContext(rawMessage)
@@ -341,7 +343,7 @@ export async function handleChatMessage(
             fileContext: turnFileContext(),
             sourceNumberBase: turnStartSources.length || undefined,
             turnSystemPromptPart: turnContexts.systemPromptPart || undefined,
-            ...(mediaFiles.length > 0 ? { mediaFiles } : {}), attachments: buildTurnAttachments(msg.files, images, fileDataBeforeExtract), // attachments: 위임 작업 첨부
+            ...(mediaFiles.length > 0 ? { mediaFiles } : {}), attachments,
             modes: activeModes,
             imageMode: msg.imageMode === true,
             artifactMode: msg.artifactMode === true,
