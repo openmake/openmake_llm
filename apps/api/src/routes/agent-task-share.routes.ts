@@ -166,7 +166,7 @@ agentTaskShareRouter.post('/agent-tasks/:taskId/share', requireOwner, asyncHandl
     }
     // 격리 오리진에 산출물 뷰어를 export 하고 viewerId 를 스냅샷에 심는다(fail-open).
     if (toggles.includeArtifacts && snapshot.artifacts.length > 0) {
-        await exportShareArtifactViewers(shareId, String(req.user!.id), snapshot.artifacts, await artifactContentsFor(req.params.taskId));
+        await exportShareArtifactViewers(shareId, snapshot.artifacts, await artifactContentsFor(req.params.taskId));
     }
 
     const row = await repo().upsert({

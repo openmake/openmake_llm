@@ -431,11 +431,12 @@ export async function mapSiteUrls(url: string, options: MapOptions = {}): Promis
 
         if (response.ok) {
             const xml = await readResponseText(response, SCRAPER_CONFIG.MAX_BODY_BYTES);
-            const locRegex = /<loc>(.*?)<\/loc>/gi;
+            // 닫는 태그까지 찾지 않는다 — 닫히지 않은 <loc> 가 이어지면 자리마다 끝까지 훑어 서버가 멈춘다
+            const locRegex = /<loc>\s*(?:<!\[CDATA\[)?([^<\]]+)/gi;
             let match;
             while ((match = locRegex.exec(xml)) !== null && urls.size < limit) {
                 const loc = match[1].trim();
-                if (!options.search || loc.includes(options.search)) {
+                if (loc && (!options.search || loc.includes(options.search))) {
                     urls.add(loc);
                 }
             }
@@ -478,17 +479,36 @@ export async function mapSiteUrls(url: string, options: MapOptions = {}): Promis
 // crawlSite — BFS 크롤러
 // ============================================
 
+export interface CrawlResult {
+    pages: { url: string; markdown: string; title: string }[];
+    /** 더 읽을 페이지가 있는데 멈춘 까닭 — 시간이 다 됐거나 실패가 너무 많다 */
+    stoppedBy?: 'time' | 'failures';
+}
+
+/**
+ * PURE: 경로에 glob 이 들어 있는가(`*` 만 특별하다) — 조각을 앞에서부터 차례로 찾는다.
+ * 정규식으로 바꾸지 않는다: `*` 가 몇 개만 이어져도 되추적으로 서버가 멈춘다.
+ */
+export function pathMatchesGlob(pathname: string, glob: string): boolean {
+    let from = 0;
+    for (const part of glob.split('*')) {
+        const at = pathname.indexOf(part, from);
+        if (at < 0) return false;
+        from = at + part.length;
+    }
+    return true;
+}
+
 /**
  * 웹사이트를 BFS로 크롤링하여 여러 페이지의 콘텐츠를 수집
  *
  * @param url - 크롤링 시작 URL
  * @param options - 크롤링 옵션
- * @returns 크롤링된 페이지 목록
  */
 export async function crawlSite(
     url: string,
     options: CrawlOptions = {}
-): Promise<{ url: string; markdown: string; title: string }[]> {
+): Promise<CrawlResult> {
     checkCircuitBreaker();
     await validateOutboundUrl(url);
 
@@ -501,11 +521,15 @@ export async function crawlSite(
     const baseOrigin = parsedUrl.origin;
 
     const visited = new Set<string>();
-    const results: { url: string; markdown: string; title: string }[] = [];
+    const results: CrawlResult['pages'] = [];
+    const deadline = Date.now() + SCRAPER_CONFIG.CRAWL_TIME_BUDGET_MS;
+    let failures = 0;
     const queue: { url: string; depth: number }[] = [{ url, depth: 0 }];
 
     while (queue.length > 0 && results.length < limit) {
         if (options.signal?.aborted) break;
+        if (Date.now() >= deadline) return { pages: results, stoppedBy: 'time' };
+        if (failures >= SCRAPER_CONFIG.CRAWL_FAILURES_MAX) return { pages: results, stoppedBy: 'failures' };
 
         const current = queue.shift()!;
         // G4: 트래킹 파라미터·fragment 변형이 같은 페이지를 중복 방문하지 않도록 정규화 후 dedup
@@ -514,16 +538,9 @@ export async function crawlSite(
         if (visited.has(normalizedUrl)) continue;
         visited.add(normalizedUrl);
 
-        // 제외 경로 체크
-        // excludePaths는 MCP web_crawl 도구 인자(LLM/사용자 유래) — regex 특수문자를 escape해 ReDoS 차단.
-        // 지원 문법: glob `*` 만. (a+)+, (.*)*, 역참조 등 catastrophic backtracking 패턴 무력화.
-        const shouldExclude = excludePaths.some(pattern => {
-            if (typeof pattern !== 'string' || pattern.length > 200) return false;
-            const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
-            const regex = new RegExp(escaped.replace(/\*/g, '.*'));
-            return regex.test(new URL(current.url).pathname);
-        });
-        if (shouldExclude) continue;
+        // 제외 경로 체크 — 모델이 준 인자라 문자열이 아닐 수 있다
+        const { pathname } = new URL(current.url);
+        if (excludePaths.some((pattern) => typeof pattern === 'string' && pathMatchesGlob(pathname, pattern))) continue;
 
         try {
             const result = await scrapePage(current.url, { timeoutMs, signal: options.signal });
@@ -543,9 +560,10 @@ export async function crawlSite(
                 }
             }
         } catch (error) {
+            failures++;
             logger.warn(`크롤링 실패 (${current.url}): ${error instanceof Error ? error.message : String(error)}`);
         }
     }
 
-    return results;
+    return { pages: results };
 }

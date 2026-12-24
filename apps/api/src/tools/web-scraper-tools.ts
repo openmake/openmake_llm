@@ -58,6 +58,18 @@ function requestTimeoutMs(requested: unknown): number {
     return Math.min(Math.max(value, SCRAPER_CONFIG.REQUEST_TIMEOUT_MIN_MS), SCRAPER_CONFIG.REQUEST_TIMEOUT_MAX_MS);
 }
 
+/** 모델이 준 개수·깊이를 1 이상 상한 이하의 정수로 자른다 — 숫자가 아니거나 0 이하면 기본값. */
+function boundedCount(requested: unknown, fallback: number, max: number): number {
+    const value = Math.floor(Number(requested));
+    return Math.min(value >= 1 ? value : fallback, max);
+}
+
+/** 크롤링이 다 읽지 못하고 멈춘 까닭 — 모델이 사이트 전체로 읽지 않게 결과에 적는다 */
+const CRAWL_STOP_NOTES = {
+    time: '시간 제한에 걸려 여기서 멈췄습니다. 읽지 않은 페이지가 더 있습니다.',
+    failures: '읽지 못한 페이지가 많아 여기서 멈췄습니다. 읽지 않은 페이지가 더 있습니다.',
+} as const;
+
 // ============================================
 // web_scrape — 웹 페이지 스크래핑
 // ============================================
@@ -140,7 +152,7 @@ export const webMapTool: MCPToolDefinition = {
                 },
                 limit: {
                     type: 'number',
-                    description: '최대 URL 수. 기본값: 100'
+                    description: `최대 URL 수. 기본값: ${WEB_SCRAPER_TOOL_DEFAULTS.MAP_URL_LIMIT}, 상한: ${SCRAPER_CONFIG.MAP_URLS_MAX}`
                 }
             },
             required: ['url']
@@ -153,7 +165,7 @@ export const webMapTool: MCPToolDefinition = {
 
             const urls = await mapSiteUrls(url, {
                 search: args.search as string,
-                limit: (args.limit as number) || WEB_SCRAPER_TOOL_DEFAULTS.MAP_URL_LIMIT,
+                limit: boundedCount(args.limit, WEB_SCRAPER_TOOL_DEFAULTS.MAP_URL_LIMIT, SCRAPER_CONFIG.MAP_URLS_MAX),
             });
 
             let output = `**${url}** URL 매핑 결과 (${urls.length}개 발견)\n\n`;
@@ -193,11 +205,11 @@ export const webCrawlTool: MCPToolDefinition = {
                 },
                 limit: {
                     type: 'number',
-                    description: '최대 크롤링 페이지 수. 기본값: 10'
+                    description: `최대 크롤링 페이지 수. 기본값: ${WEB_SCRAPER_TOOL_DEFAULTS.CRAWL_PAGE_LIMIT}, 상한: ${SCRAPER_CONFIG.CRAWL_PAGES_MAX}`
                 },
                 maxDepth: {
                     type: 'number',
-                    description: '최대 크롤링 깊이. 기본값: 2'
+                    description: `최대 크롤링 깊이. 기본값: ${WEB_SCRAPER_TOOL_DEFAULTS.CRAWL_MAX_DEPTH}, 상한: ${SCRAPER_CONFIG.CRAWL_DEPTH_MAX}`
                 },
                 excludePaths: {
                     type: 'array',
@@ -208,15 +220,16 @@ export const webCrawlTool: MCPToolDefinition = {
             required: ['url']
         }
     },
-    async handler(args: Record<string, unknown>, context): Promise<MCPToolResult> {
+    async handler(args: Record<string, unknown>, context, opts): Promise<MCPToolResult> {
         try {
             const url = args.url as string;
             await validateOutboundUrl(url);
 
-            const pages = await crawlSite(url, {
-                limit: (args.limit as number) || WEB_SCRAPER_TOOL_DEFAULTS.CRAWL_PAGE_LIMIT,
-                maxDepth: (args.maxDepth as number) || WEB_SCRAPER_TOOL_DEFAULTS.CRAWL_MAX_DEPTH,
-                excludePaths: args.excludePaths as string[],
+            const { pages, stoppedBy } = await crawlSite(url, {
+                limit: boundedCount(args.limit, WEB_SCRAPER_TOOL_DEFAULTS.CRAWL_PAGE_LIMIT, SCRAPER_CONFIG.CRAWL_PAGES_MAX),
+                maxDepth: boundedCount(args.maxDepth, WEB_SCRAPER_TOOL_DEFAULTS.CRAWL_MAX_DEPTH, SCRAPER_CONFIG.CRAWL_DEPTH_MAX),
+                excludePaths: Array.isArray(args.excludePaths) ? args.excludePaths as string[] : undefined,
+                signal: opts?.signal,
             });
 
             let output = `**${url}** 크롤링 완료 (${pages.length}개 페이지)\n\n`;
@@ -229,6 +242,7 @@ export const webCrawlTool: MCPToolDefinition = {
                 }
                 output += '\n\n---\n\n';
             }
+            if (stoppedBy) output += CRAWL_STOP_NOTES[stoppedBy];
 
             return {
                 content: [{ type: 'text', text: output }],

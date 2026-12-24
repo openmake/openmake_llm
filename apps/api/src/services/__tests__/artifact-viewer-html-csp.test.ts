@@ -21,7 +21,7 @@ afterAll(() => {
 });
 
 async function publish(content: string, over: { title?: string; kind?: string } = {}): Promise<string> {
-    await exportPublication({ pubId: 'p', kind: over.kind ?? 'html', lang: null, content, title: over.title ?? '제목', icon: null, author: 'tester', version: 1 });
+    await exportPublication({ pubId: 'p', kind: over.kind ?? 'html', lang: null, content, title: over.title ?? '제목', icon: null, version: 1 });
     return readFileSync(join(dataDir, 'a', 'p', 'index.html'), 'utf8');
 }
 

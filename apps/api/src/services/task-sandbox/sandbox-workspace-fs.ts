@@ -4,7 +4,7 @@
  *
  * @module services/task-sandbox/sandbox-workspace-fs
  */
-import { readdir, stat, lstat, realpath, open, rmdir, unlink, constants, type FileHandle } from 'fs/promises';
+import { readdir, lstat, realpath, open, rmdir, unlink, constants, type FileHandle } from 'fs/promises';
 import { resolve, sep, join, dirname, basename, relative } from 'path';
 import { stripWorkspacePrefix } from './workspace-path';
 import { WorkspaceFileReadError, WorkspacePathEscapeError } from './executor';
@@ -154,26 +154,24 @@ export async function listWorkspaceDir(hostWorkdir: string, userPath: string): P
 /**
  * 디렉토리 사용량(byte) 재귀 합산 — workspace 디스크 쿼터 검사용.
  * cap 초과가 확정되면 조기 중단한다(반환값은 "cap 이상" 판정에만 유효).
- * 심링크는 따라가지 않는다(Dirent 는 심링크를 file/dir 로 분류하지 않음). 경로로 내려가므로 도중에 폴더가 바꿔치기되면
- * 밖의 크기가 섞일 수 있다 — 이름·내용은 나가지 않고 쿼터 판정만 어긋난다. 쓸 때마다 전체를 훑어 폴더마다 여는 비용을 들이지 않는다.
+ * 폴더를 하나씩 연 채로 내려가 심링크를 따라가지 않는다 — 도중에 폴더가 바꿔치기돼도 밖의 크기가 섞이지 않는다.
+ * 사라졌거나 심링크로 바뀐 폴더는 세지 않고, 너무 깊어 끝까지 셀 수 없으면 cap 을 넘은 것으로 본다. 없는 root 는 0.
  */
 export async function dirSizeBytes(root: string, cap = Number.MAX_SAFE_INTEGER): Promise<number> {
     let total = 0;
-    async function walk(dir: string): Promise<void> {
-        if (total >= cap) return;
-        let entries;
-        try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
-        for (const e of entries) {
+    async function walk(dir: HeldDir, depth: number): Promise<void> {
+        if (depth >= MAX_DEPTH) { total = cap; return; }
+        for (const e of await readdir(dir.path, { withFileTypes: true }).catch(() => [])) {
             if (total >= cap) return;
-            const full = join(dir, e.name);
-            if (e.isDirectory()) {
-                await walk(full);
-            } else if (e.isFile()) {
-                try { total += (await stat(full)).size; } catch { /* 삭제 경합 등 — 무시 */ }
-            }
+            if (e.isFile()) total += await lstat(dir.at(e.name)).then((st) => st.size, () => 0);
+            if (!e.isDirectory()) continue;
+            const child = await dir.child(e.name).catch(() => null);
+            if (!child) continue;
+            try { await walk(child, depth + 1); } finally { await child.close(); }
         }
     }
-    await walk(resolve(root));
+    const real = await realpath(resolve(root)).catch(ignoreMissing);
+    if (real) await withHeldDir(real, real, (dir) => walk(dir, 0));
     return total;
 }
 

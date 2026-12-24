@@ -72,7 +72,7 @@ function renderHnComments(items: HnItem[] | undefined, depth: number, budget: { 
         if (!c.text) continue;
         budget.left -= 1;
         const indent = '  '.repeat(depth);
-        const text = c.text.replace(/<[^>]+>/g, '').slice(0, 800);
+        const text = c.text.replace(/<[^<>]+>/g, '').slice(0, 800);
         out += `${indent}- **${c.author || '익명'}:** ${text}\n`;
         out += renderHnComments(c.children, depth + 1, budget);
     }
@@ -87,7 +87,7 @@ async function hnHandler(url: string): Promise<ScrapeResult | null> {
     if (text === null) return null;
     const item = JSON.parse(text) as HnItem;
     if (!item.title) return null;
-    const body = (item.text || '').replace(/<[^>]+>/g, '');
+    const body = (item.text || '').replace(/<[^<>]+>/g, '');
     const comments = renderHnComments(item.children, 0, { left: 30 });
     const markdown = `# ${item.title}\n\n` +
         (item.url ? `링크: ${item.url}\n\n` : '') +
@@ -339,7 +339,7 @@ function parseFeed(xml: string): ScrapeResult | null {
         const link = it.querySelector('link')?.textContent?.trim()
             || it.querySelector('link')?.getAttribute('href') || '';
         const desc = (it.querySelector('description, summary, content')?.textContent || '')
-            .replace(/<[^>]+>/g, '').trim().slice(0, 300);
+            .replace(/<[^<>]+>/g, '').trim().slice(0, 300);
         markdown += `## ${t}\n${link ? link + '\n' : ''}${desc ? desc + '\n' : ''}\n`;
     }
     return { markdown, title: channelTitle, links: [] };
