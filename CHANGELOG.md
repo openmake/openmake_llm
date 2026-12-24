@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.209.0](https://github.com/openmake/openmake_llm/compare/v1.208.0...v1.209.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **skills:** 악보로 찬양 PPTX 를 만드는 스킬을 함께 싣는다 ([d5e588e](https://github.com/openmake/openmake_llm/commit/d5e588e026bdd33a8931a2a3ee6a5d8e221c3241))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 샌드박스에 무엇이 있는지 첫 턴에 알리고, 슬라이드를 그려 볼 수 있게 한다 ([fb2d549](https://github.com/openmake/openmake_llm/commit/fb2d549b22464f055768e28c3192b68792980028))
+
 ## [1.208.0](https://github.com/openmake/openmake_llm/compare/v1.207.2...v1.208.0) (2026-12-24)
 
 
