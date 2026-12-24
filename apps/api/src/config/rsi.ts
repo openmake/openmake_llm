@@ -107,7 +107,7 @@ export const RSI_RUBRIC = {
     LOOKBACK_DAYS: 14,
     /** 같은 범위에서 이만큼은 되풀이돼야 루브릭을 만든다 — 한 번 난 실패로 규칙을 만들지 않는다 */
     MIN_OCCURRENCES: 3,
-    /** 한 번에 보는 범위(묶음) 수 */
+    /** 한 번에 보는 범위(묶음) 수 — 표면끼리 돌아가며 나눈다 */
     MAX_GROUPS: 10,
     /** 프롬프트에 싣는 실패 종류 수와, 종류마다 링크로 남기는 증거 수 */
     MAX_ITEMS: 20,
@@ -128,7 +128,7 @@ export const RSI_RUBRIC = {
 
 /** 후보 제안(rsi/proposer) — 대상·편집 예산·LLM 호출의 상한. 사이클당 5건·대기 20건은 프로토콜 6절 */
 export const RSI_PROPOSAL = {
-    /** 후보를 만드는 표면 — code_agent 는 봉인 평가가 생길 때까지 증거만 모은다(프로토콜 1절) */
+    /** 루브릭과 후보를 만드는 표면 — code_agent 는 봉인 평가가 생길 때까지 증거만 모은다(프로토콜 1절) */
     SURFACES: ['agent_task', 'chat'] as readonly string[],
     /** 근거 증거를 낸 사용자가 이만큼이거나, 관리자가 고른 루브릭만 후보로 올린다 — 한 사람의 증거로 모두의 규칙을 만들지 않는다. 한 조직이 그들의 전부이거나 한 명을 뺀 전부면 여럿이어도 올리지 않는다(RSI_ALLOW_SINGLE_ORG_EVIDENCE) */
     MIN_USERS: 2,

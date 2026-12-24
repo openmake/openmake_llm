@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "6e2898e57f0096bc6f9399e16b1c3f430667cf0fc2ea0d7006fef8088711267e",
+  "ring0Hash": "9047dadb5eecdb906909bee14b6f9471c2b1aeb95ef1796bcf19963499863a0d",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -411,7 +411,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "66c8f084c65e87d98b29497d96e3606a71f128c86697189ab2ffdbec7453a324"
+      "sha256": "f14c9009d158532a9fe4942bca1df2837bc4f41097450ee9cd490a12ce740f00"
     }
   },
   "history": [
@@ -589,6 +589,11 @@
       "date": "2026-12-24",
       "reason": "받아들인 은퇴·충돌이 어느 후보를 내렸는지 제안에 남긴다",
       "ring0Hash": "6e2898e57f0096bc6f9399e16b1c3f430667cf0fc2ea0d7006fef8088711267e"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "한 표면이나 한 사용자의 실패가 사이클의 자리를 다 채우지 못하게 표면끼리 나눈다(프로토콜 1.16)",
+      "ring0Hash": "9047dadb5eecdb906909bee14b6f9471c2b1aeb95ef1796bcf19963499863a0d"
     }
   ]
 }

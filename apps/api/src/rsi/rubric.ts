@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { getConfig } from '../config/env';
 import { getModelForRole } from '../config/model-roles';
-import { RSI_RUBRIC } from '../config/rsi';
+import { RSI_PROPOSAL, RSI_RUBRIC } from '../config/rsi';
 import type { FailureKindRow, RsiRubricRepository, RubricRecord } from '../data/repositories/rsi-rubric-repository';
 import type { FormatOption } from '../llm/types';
 import { getRubricMessages, type RubricPromptItem } from '../prompts/rsi-rubric';
@@ -48,22 +48,22 @@ export interface FailureGroup {
     surface: FailureKindRow['surface'];
     scopeType: FailureKindRow['scope_type'];
     scopeId: string;
+    /** 그 표면에서의 차례 */
+    place: number;
     kinds: FailureKindRow[];
 }
 
-/** PURE: 실패 종류를 범위별로 묶고, 되풀이가 모자란 범위는 버린다. */
+/** PURE: 실패 종류를 범위별로 묶고, 표면을 돌아가며 한 자리씩 준다 — 앞의 묶음일수록 토큰을 먼저 쓴다. 다 쓰지 않은 몫은 다른 표면이 쓴다. */
 export function groupFailures(kinds: readonly FailureKindRow[]): FailureGroup[] {
     const groups = new Map<string, FailureGroup>();
     for (const kind of kinds) {
         const key = JSON.stringify([kind.surface, kind.scope_type, kind.scope_id]);
-        const group = groups.get(key) ?? { surface: kind.surface, scopeType: kind.scope_type, scopeId: kind.scope_id, kinds: [] };
+        const group = groups.get(key) ?? { surface: kind.surface, scopeType: kind.scope_type, scopeId: kind.scope_id, place: kind.place, kinds: [] };
         group.kinds.push(kind);
         groups.set(key, group);
     }
     const total = (g: FailureGroup): number => g.kinds.reduce((sum, k) => sum + k.occurrences, 0);
-    return [...groups.values()].filter((g) => total(g) >= RSI_RUBRIC.MIN_OCCURRENCES)
-        .sort((a, b) => total(b) - total(a)).slice(0, RSI_RUBRIC.MAX_GROUPS)
-        .map((g) => ({ ...g, kinds: [...g.kinds].sort((a, b) => b.occurrences - a.occurrences).slice(0, RSI_RUBRIC.MAX_ITEMS) }));
+    return [...groups.values()].sort((a, b) => a.place - b.place || total(b) - total(a)).slice(0, RSI_RUBRIC.MAX_GROUPS);
 }
 
 const squash = (text: string): string => text.toLowerCase().replace(/\s+/g, '');
@@ -169,7 +169,8 @@ export async function draftRubrics(repo: RsiRubricRepository, p: { call?: RsiLlm
     const call = p.call ?? createRsiCall({ model, feature: 'rsi_rubric', format: RESPONSE_FORMAT, limits: RSI_RUBRIC });
     const budget = p.tokenBudget ?? config.cycleBudgetTokens;
     const groups = groupFailures(await repo.listFailureKinds({
-        lookbackDays: RSI_RUBRIC.LOOKBACK_DAYS, evidencePerKind: RSI_RUBRIC.MAX_EVIDENCE_PER_ITEM, limit: RSI_RUBRIC.MAX_GROUPS * RSI_RUBRIC.MAX_ITEMS,
+        surfaces: RSI_PROPOSAL.SURFACES, lookbackDays: RSI_RUBRIC.LOOKBACK_DAYS, minOccurrences: RSI_RUBRIC.MIN_OCCURRENCES, minUsers: RSI_PROPOSAL.MIN_USERS,
+        scopesPerSurface: RSI_RUBRIC.MAX_GROUPS, kindsPerScope: RSI_RUBRIC.MAX_ITEMS, evidencePerKind: RSI_RUBRIC.MAX_EVIDENCE_PER_ITEM,
     }));
     for (const group of groups) {
         if (p.signal?.aborted || !getConfig().rsi.enabled) break;

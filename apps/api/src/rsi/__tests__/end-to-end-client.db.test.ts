@@ -143,7 +143,7 @@ const repoOf = (user: User, n = 0): { type: 'repo'; id: string } => ({ type: 're
         expect((await evidence(`task_ref = 'over'`))[0].masked_payload).toEqual({ oversized: true, bytes: expect.any(Number) });
     }, 30_000);
 
-    it('실패는 채팅의 실패와 나란히 루브릭이 되지만, 표면을 열기 전에는 후보가 되지 않는다', async () => {
+    it('표면을 열기 전에는 실패를 모으기만 한다 — 채팅의 실패만 루브릭과 후보가 된다', async () => {
         for (const user of [ann, ben]) {
             await upload(user, repeat(2, (i) => ({ task_ref: `edit-${i}` })));
             // 실제 클라이언트가 올리는 모양 — 범위는 언제나 저장소다
@@ -151,9 +151,9 @@ const repoOf = (user: User, n = 0): { type: 'repo'; id: string } => ({ type: 're
             for (let i = 0; i < 2; i++) await chat(user, FAILS);
         }
         await until(() => evidence(`surface = 'chat'`), (r) => r.length === 4, '채팅의 증거');
-        expect(await runCycle()).toMatchObject({ status: 'completed', result: { rubrics: { saved: 4 }, proposals: { saved: 1 } } });
+        expect(await runCycle()).toMatchObject({ status: 'completed', result: { rubrics: { saved: 1 }, proposals: { saved: 1 } } });
         const { rubrics } = await get('/api/admin/rsi/rubrics');
-        expect(rubrics.map((r: { surface: string; scope_type: string }) => `${r.surface} ${r.scope_type}`).sort()).toEqual(['chat agent', 'code_agent agent', 'code_agent repo', 'code_agent repo']);
+        expect(rubrics.map((r: { surface: string; scope_type: string }) => `${r.surface} ${r.scope_type}`)).toEqual(['chat agent']);
         const { candidates } = await get('/api/admin/rsi/candidates');
         expect(candidates.map((c: { surface: string }) => c.surface)).toEqual(['chat']);
         candidate.chat = candidates[0].id;
@@ -183,7 +183,7 @@ const repoOf = (user: User, n = 0): { type: 'repo'; id: string } => ({ type: 're
         (RSI_PROPOSAL.SURFACES as string[]).push('code_agent');
     }
 
-    it('표면을 열면 앞서 모은 루브릭이 후보가 되고, 재서 통과하면 승인된다', async () => {
+    it('표면을 열면 앞서 모은 실패가 루브릭과 후보가 되고, 재서 통과하면 승인된다', async () => {
         await openSurface();
         expect((await runCycle()).result.proposals.saved).toBe(1);
         const { candidates } = await get('/api/admin/rsi/candidates?surface=code_agent');
@@ -274,7 +274,7 @@ const repoOf = (user: User, n = 0): { type: 'repo'; id: string } => ({ type: 're
         expect((await runCycle()).status).toBe('completed');
     }, 60_000);
 
-    it.failing('끊긴 곳: 한 사용자의 코드 에이전트 실패가 많아도 여러 사용자의 에이전트 작업 실패는 같은 사이클에서 루브릭이 된다', async () => {
+    it('한 사용자의 코드 에이전트 실패가 많아도 여러 사용자의 에이전트 작업 실패는 같은 사이클에서 루브릭이 된다', async () => {
         const { rubrics } = await get('/api/admin/rsi/rubrics');
         expect(rubrics.map((r: { surface: string }) => r.surface)).toContain('agent_task');
     });

@@ -125,8 +125,14 @@ async function scheduledCycle(): Promise<boolean> {
     return started !== null;
 }
 
+/** 다른 프로세스가 바꾼 관리자 설정을 한 번 확인한다. 따라갔으면 true */
+async function followSettings(): Promise<boolean> {
+    const { getSystemSettingsService } = await import('../../../services/system-settings-service');
+    return getSystemSettingsService().followOthers();
+}
+
 /** 진입점이 없는 주기 작업 — 이 프로세스에서 부른다 */
-export const JOBS = { round: schedulerRound, cycle: scheduledCycle };
+export const JOBS = { round: schedulerRound, cycle: scheduledCycle, settings: followSettings };
 
 /** env 가 가리키는 DB 에 붙어 서버를 띄운다 — server.ts 가 부팅할 때와 같은 순서 */
 export async function bootServer(): Promise<{ host: string; stop: () => Promise<void> }> {

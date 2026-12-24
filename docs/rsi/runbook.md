@@ -37,6 +37,7 @@
 | `RSI_CANARY_STAGES` | `admin,opt_in` | 넓힐 수 있는 단계. 전체 공개는 `admin,opt_in,all` 로 적어야 한다 |
 
 - ★ 는 재시작 없이 바뀐다: `PUT /api/admin/system-settings`. kill-switch 는 `/admin/rsi` 의 단추나 `POST /api/admin/rsi/kill-switch` 로 바꾼다.
+- API 서버를 여러 프로세스로 띄웠으면 `RSI_ENABLED`·`RSI_INJECTION_ENABLED` 는 바꾼 프로세스에 바로, 다른 프로세스에는 30초쯤 안에 적용된다. **급히 멈출 때는 kill-switch 를 쓴다**(5초).
 - `RSI_ENABLED` 는 되도록 관리자 설정으로 켠다. 켠 때가 남아 그 뒤에 끝난 일부터 빠짐없이 모은다. `.env` 로 켜면 켠 때를 알 수 없어 서버가 뜬 때부터 모으고, 다시 띄울 때마다 그 직전 1분쯤의 작업을 놓칠 수 있다.
 - 나머지는 `.env` 를 고치고 서버를 다시 띄운다. 지금 값은 `GET /api/admin/rsi/config` 로 본다.
 - `AGENT_IMPROVEMENT_INJECTION_ENABLED` 는 켜지 않는다. 평가를 거치지 않은 옛 제안을 싣는 설정이다.

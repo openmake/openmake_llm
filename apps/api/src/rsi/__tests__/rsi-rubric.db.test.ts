@@ -31,7 +31,9 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         surface: 'agent_task', scopeType: 'task_type', scopeId: 's', behavior: 'b', context: 'c', boundary: 'd', counterexamples: ['e'],
         evidenceIds: [], contentHash: randomUUID().replace(/-/g, '').padEnd(64, '0'), generatorModel: 'm', ...over,
     });
-    const list = () => rubrics.listFailureKinds({ lookbackDays: 14, evidencePerKind: 20, limit: 50 });
+    const list = (over: Partial<Parameters<RsiRubricRepository['listFailureKinds']>[0]> = {}) => rubrics.listFailureKinds({
+        surfaces: ['agent_task', 'chat', 'code_agent'], lookbackDays: 14, minOccurrences: 1, minUsers: 2, scopesPerSurface: 10, kindsPerScope: 20, evidencePerKind: 20, ...over,
+    });
     const ids = async (table: string) => (await pool.query(`SELECT id::text FROM ${table} ORDER BY id`)).rows.map((r) => r.id);
 
     beforeAll(async () => {
@@ -71,6 +73,22 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         ]));
         expect(kinds.filter((k) => k.payload.tool === 'web').reduce((n, k) => n + k.occurrences, 0)).toBe(2);
         expect(kinds.some((k) => ['success', 'cancelled'].includes(k.outcome))).toBe(false);
+    });
+
+    it('차례는 표면마다 매긴다 — 두 명 이상이 겪은 범위가 먼저이고, 한 사용자의 실패가 아무리 많아도 다른 표면과 다른 사용자를 밀어내지 못한다', async () => {
+        const at = (surface: EvidenceEvent['surface'], id: string, userId: string, count: number) => add({ surface, scope: { type: 'task_type', id }, userId, payload: { tool: id, count } });
+        for (let i = 0; i < 4; i++) await at('agent_task', `alone-${i}`, 'u1', 90 - i);
+        for (const user of ['u1', 'u2']) await at('agent_task', 'shared', user, 2);
+        await at('chat', 'few', 'u2', 3);
+        await at('chat', 'once', 'u2', 1);
+        await at('code_agent', 'closed', 'u1', 100);
+        const places = (await list({ surfaces: ['agent_task', 'chat'], minOccurrences: 3, scopesPerSurface: 3 })).map((k) => [k.place, k.surface, k.scope_id, k.occurrences]);
+        expect(places).toEqual([[1, 'agent_task', 'shared', 4], [1, 'chat', 'few', 3], [2, 'agent_task', 'alone-0', 90], [3, 'agent_task', 'alone-1', 89]]);
+    });
+
+    it('한 범위에서 보는 종류에도 상한이 있다 — 많이 난 것부터', async () => {
+        for (let i = 1; i <= 4; i++) await add({ payload: { tool: `t${i}`, count: i } });
+        expect((await list({ kindsPerScope: 2 })).map((k) => k.payload.tool)).toEqual(['t4', 't3']);
     });
 
     it('클라이언트 증거는 다시 올려도 한 번만 남고, 차례·시간이 달라도 같은 실패는 한 종류로 묶인다', async () => {

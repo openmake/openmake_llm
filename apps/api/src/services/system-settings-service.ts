@@ -7,6 +7,8 @@
  * getConfig() 라 overlay 교체(=resetConfig)만으로 반영되고, AlertSystem 만
  * 싱글톤 생성자에서 1회 읽으므로 reloadWebhookChannels() 훅을 함께 호출한다.
  *
+ * 다른 프로세스가 바꾼 것은 주기 작업이 판을 견줘 따라간다(followOthers, SETTINGS_FOLLOW_MS).
+ *
  * 부팅 배선: server.ts 가 마이그레이션 자동 적용 직후 loadAndApply() 를 호출
  * (fail-open — DB 조회 실패 시 env 만으로 부팅 지속).
  *
@@ -49,6 +51,8 @@ export class SystemSettingsService {
     private repo: SystemSettingsRepository;
     /** 마지막 적용 overlay 스냅샷 — describe() 출처 판별용 (시크릿 값 포함, 외부 미노출) */
     private snapshot: Record<string, string> = {};
+    /** 마지막으로 따라간 저장소의 판(followOthers) */
+    private followed: string | null = null;
 
     constructor(repo?: SystemSettingsRepository) {
         this.repo = repo ?? new SystemSettingsRepository(getPool());
@@ -73,6 +77,18 @@ export class SystemSettingsService {
         applySettingsOverlay(overlay);
         await this.refreshConsumers();
         logger.info(`시스템 설정 적용됨 — DB 설정 ${Object.keys(overlay).length}건`);
+    }
+
+    /**
+     * 다른 프로세스가 바꾼 설정을 따라간다 — 판이 달라졌을 때만 다시 적용하고 true. 주기 작업(schedulers)이 부른다.
+     * 판을 먼저 읽는다 — 읽는 사이에 바뀐 것은 다음 회차에 한 번 더 적용된다.
+     */
+    async followOthers(): Promise<boolean> {
+        const version = await this.repo.version();
+        if (version === this.followed) return false;
+        await this.loadAndApply();
+        this.followed = version;
+        return true;
     }
 
     /**

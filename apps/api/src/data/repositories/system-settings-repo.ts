@@ -53,6 +53,12 @@ export class SystemSettingsRepository extends BaseRepository {
         return result.rows.map(toRow);
     }
 
+    /** 저장된 설정의 판 — 어느 프로세스가 고치거나 지워도 달라진다. 값을 읽거나 복호화하지 않는다 */
+    async version(): Promise<string> {
+        const result = await this.query<{ version: string }>(`SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at)::text, '') AS version FROM system_settings`);
+        return result.rows[0].version;
+    }
+
     /** 키 하나 조회 — overlay 를 거치지 않고 지금 저장된 값을 봐야 하는 소비자용 */
     async findByKey(key: string): Promise<SystemSettingRow | null> {
         const result = await this.query<DbRow>(`SELECT * FROM system_settings WHERE key = $1`, [key]);
