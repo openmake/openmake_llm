@@ -18,8 +18,8 @@ export interface ThinkingCap {
     signal: AbortSignal | undefined;
     /** 추론 조각이 왔다 */
     onThinking(chunk: string): void;
-    /** 본문이 시작됐다 — 이 호출은 더 세지 않는다 */
-    onText(): void;
+    /** 본문이나 도구 호출이 시작됐다 — 이 호출은 더 세지 않는다 */
+    onOutput(): void;
     /** 이 상한이 끊은 호출이면 본문 없이 끝난 결과, 아니면 null(사용자 중단 포함) */
     cut(): ChatStreamResult | null;
 }
@@ -30,19 +30,19 @@ export function createThinkingCap(p: { thinkingRequested: boolean; model: string
     const controller = new AbortController();
     const startedAt = Date.now();
     let thinking = '';
-    let textStarted = false;
+    let outputStarted = false;
     let tripped = false;
     return {
         signal: max <= 0 ? p.callerSignal : p.callerSignal ? AbortSignal.any([p.callerSignal, controller.signal]) : controller.signal,
         onThinking(chunk) {
-            if (max <= 0 || textStarted || tripped) return;
+            if (max <= 0 || outputStarted || tripped) return;
             thinking += chunk;
             if (thinking.length < max) return;
             tripped = true;
             logger.warn(`[ThinkingCap] 본문 없이 추론만 ${thinking.length}자(상한 ${max}자, ${Date.now() - startedAt}ms) — 호출을 끊고 답변을 다시 요청 (model=${p.model})`);
             controller.abort();
         },
-        onText() { textStarted = true; },
+        onOutput() { outputStarted = true; },
         cut: () => (tripped && p.callerSignal?.aborted !== true ? { content: '', thinking, toolCalls: [], usage: {}, finishReason: 'stop' } : null),
     };
 }

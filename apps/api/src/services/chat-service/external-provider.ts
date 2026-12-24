@@ -290,7 +290,7 @@ export async function runExternalStream(
                         // 첫 청크는 content·thinking 중 먼저 오는 쪽 — 모델 큐잉+prefill 종료점.
                         onToken: (token) => {
                             if (!timings.firstChunkAt) timings.firstChunkAt = Date.now();
-                            if (token) cap.onText();
+                            if (token) cap.onOutput();
                             if (forced) forced.emit(token); else onToken(token, undefined); // 강제 턴(enforce)은 확인 전까지 붙잡는다
                         },
                         onThinking: (thinking) => {
@@ -298,6 +298,7 @@ export async function runExternalStream(
                             onToken('', thinking);
                             cap.onThinking(thinking);
                         },
+                        onToolCallStart: cap.onOutput,
                         onUsage: (usage) => {
                             deps.onUsage?.(usage);
                             inputTokensTotal += usage.prompt_tokens ?? 0;
