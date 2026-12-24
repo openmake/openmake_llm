@@ -39,7 +39,7 @@ function AuthSync() {
         // refresh 실패(세션 수명 종료) — 서버 판정으로 store 를 갱신한다(게스트면 currentUser 해제 →
         // 배지 폴링 등 로그인 전제 타이머가 멈춘다). 종전엔 무시해 만료 탭이 영원히 폴링했다.
         if (!ok) void syncAuthFromServer();
-      });
+      }).catch(() => { /* 지금 갱신하지 못했다 — 세션은 그대로이니 다음 주기에 다시 한다 */ });
     }, CLIENT_TIMING.TOKEN_REFRESH_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [isLoggedIn]);
