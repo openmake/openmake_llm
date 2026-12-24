@@ -80,6 +80,38 @@ test('Jest success with skipped or missing assertions is not feature coverage', 
   assert.doesNotThrow(() => assertExecuted(related, { testResults: [{ name: '/apps/api/src/a.test.ts', assertionResults: [{ status: 'passed' }] }] }));
 });
 
+// A test that needs something CI does not have (a real Chrome, a Redis) skips itself there. Changing it must not block
+// every later promotion, but only a file the manifest names with a reason is excused — and only for itself.
+test('a skipped test file is excused only when the manifest "localOnlyTests" names it with a reason', () => {
+  const file = 'apps/api/src/a.integration.test.ts';
+  const path = `/repo/${file}`;
+  const report = (...statuses) => ({ testResults: [{ name: path, assertionResults: statuses.map(status => ({ status })) }] });
+  const related = new Map([[file, [path]]]);
+  const localOnly = { [file]: 'needs a real Chrome' };
+  assert.deepEqual(assertExecuted(related, report('pending', 'pending'), localOnly), [{ file, reason: 'needs a real Chrome' }]);
+  // Where the dependency exists the test runs: nothing is excused.
+  assert.deepEqual(assertExecuted(related, report('passed', 'pending'), localOnly), []);
+  // Not listed, no reason, never loaded by Jest, or loaded without a single test: still a failure.
+  assert.throws(() => assertExecuted(related, report('pending'), {}), /No executed related tests for .*a\.integration\.test\.ts.*localOnlyTests/);
+  assert.throws(() => assertExecuted(related, report('pending'), { [file]: '' }), /No executed/);
+  assert.throws(() => assertExecuted(related, { testResults: [] }, localOnly), /No executed/);
+  assert.throws(() => assertExecuted(related, report(), localOnly), /No executed/);
+  // Product source covered only by a local-only test has no executed coverage: listing the test does not excuse the source.
+  assert.throws(() => assertExecuted(new Map([['apps/api/src/a.ts', [path]]]), report('pending'), localOnly), /No executed related tests for apps\/api\/src\/a\.ts/);
+});
+test('every manifest localOnlyTests entry is an existing test file that skips itself, with a reason', async () => {
+  const { existsSync, readFileSync } = await import('node:fs');
+  const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const { localOnlyTests } = JSON.parse(read('scripts/ci/feature-checks.manifest.json'));
+  assert.ok(localOnlyTests['apps/api/src/services/local-bridge/local-browser.integration.test.ts']);
+  for (const [file, reason] of Object.entries(localOnlyTests)) {
+    assert.match(file, /^apps\/api\/src\/.*\.test\.ts$/);
+    assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), file);
+    assert.match(read(file), /\? describe : describe\.skip/, `${file} no longer skips itself — remove it from localOnlyTests`);
+    assert.ok(reason.trim(), file);
+  }
+});
+
 test('pipeline mapping requires all five fixed environment shell suites', async () => {
   const { environmentTests } = await import('../../scripts/ci/feature-checks.mjs');
   assert.deepEqual(environmentTests().map(path => path.split('/').pop()), ['approve.test.sh', 'omk.test.sh', 'pipeline-distribution.test.sh', 'pipeline-errexit.test.sh', 'pipeline.test.sh']);
