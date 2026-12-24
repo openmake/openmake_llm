@@ -22,6 +22,7 @@ jest.mock('../../auth', () => ({
 const mockAudit = jest.fn();
 jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: mockAudit }) }));
 
+import { RSI_CYCLE } from '../../config/rsi';
 import { expectContract } from '../../__tests__/contracts/contract-validator';
 import { RsiEvaluationRepository } from '../../data/repositories/rsi-evaluation-repository';
 import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
@@ -205,6 +206,11 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         const { cycles } = await read('/cycles');
         expect(cycles.map((c: { id: string; status: string }) => [c.id, c.status])).toEqual([['2', 'running'], ['1', 'completed']]);
         expect((await read('/cycles?limit=1')).cycles).toEqual([(await read('/cycles/2', '/cycles/{id}')).cycle]);
+        // 프로세스가 죽어 닫히지 않은 것은, 다음 사이클이 없어도 실패로 보인다. 행은 그대로다
+        await mockPool.query(`UPDATE rsi_cycles SET started_at = NOW() - make_interval(secs => $1) WHERE id = 2`, [RSI_CYCLE.STALE_SECONDS + 60]);
+        expect((await read('/cycles')).cycles[0]).toMatchObject({ id: '2', status: 'failed', result: { error: 'stale' }, completed_at: null });
+        expect((await read('/cycles/2', '/cycles/{id}')).cycle.status).toBe('failed');
+        expect((await mockPool.query('SELECT status FROM rsi_cycles WHERE id = 2')).rows[0].status).toBe('running');
     });
 
     it('계보는 같은 루브릭에서 나온 후보와, 이 후보가 거친 단계를 잇는다', async () => {

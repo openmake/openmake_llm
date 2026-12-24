@@ -2,6 +2,7 @@
  * @module data/repositories/rsi-cycle-repository
  * @description `rsi_cycles`(246) — 진단·제안 사이클의 시작·끝 기록. 돌고 있는 사이클은 하나뿐이다(부분 고유 인덱스).
  */
+import { RSI_CYCLE } from '../../config/rsi';
 import { BaseRepository } from './base-repository';
 
 export type CycleTrigger = 'schedule' | 'admin';
@@ -30,7 +31,14 @@ export interface CycleRow {
     completed_at: Date | null;
 }
 
-const COLUMNS = 'id::text, trigger, status, budget_tokens, tokens_used, result, started_at, completed_at';
+/**
+ * 너무 오래 도는 것(프로세스가 죽은 것)은 읽을 때부터 실패로 보인다. 행을 닫는 것은 다음 begin 인데, RSI 를 끄면 다음이 없어 화면에 계속 도는 것으로 남는다.
+ * $1 은 그 시간(초)
+ */
+const STALE = `status = 'running' AND started_at < NOW() - make_interval(secs => $1)`;
+const STALE_ERROR = `result || '{"error":"stale"}'::jsonb`;
+const COLUMNS = `id::text, trigger, CASE WHEN ${STALE} THEN 'failed' ELSE status END AS status, budget_tokens, tokens_used,
+                 CASE WHEN ${STALE} THEN ${STALE_ERROR} ELSE result END AS result, started_at, completed_at`;
 
 export class RsiCycleRepository extends BaseRepository {
     /**
@@ -39,9 +47,7 @@ export class RsiCycleRepository extends BaseRepository {
      */
     async begin(p: { trigger: CycleTrigger; budgetTokens: number; minIntervalSeconds: number; staleSeconds: number }): Promise<string | null> {
         await this.query(
-            `UPDATE rsi_cycles SET status = 'failed', completed_at = NOW(), result = result || '{"error":"stale"}'::jsonb
-              WHERE status = 'running' AND started_at < NOW() - make_interval(secs => $1)`,
-            [p.staleSeconds],
+            `UPDATE rsi_cycles SET status = 'failed', completed_at = NOW(), result = ${STALE_ERROR} WHERE ${STALE}`, [p.staleSeconds],
         );
         const result = await this.query<{ id: string }>(
             `INSERT INTO rsi_cycles (trigger, budget_tokens)
@@ -61,12 +67,12 @@ export class RsiCycleRepository extends BaseRepository {
     }
 
     async get(id: string): Promise<CycleRow | null> {
-        const result = await this.query<CycleRow>(`SELECT ${COLUMNS} FROM rsi_cycles WHERE id = $1`, [id]);
+        const result = await this.query<CycleRow>(`SELECT ${COLUMNS} FROM rsi_cycles WHERE id = $2`, [RSI_CYCLE.STALE_SECONDS, id]);
         return result.rows[0] ?? null;
     }
 
     /** 최근 것부터 */
     async list(limit: number): Promise<CycleRow[]> {
-        return (await this.query<CycleRow>(`SELECT ${COLUMNS} FROM rsi_cycles ORDER BY id DESC LIMIT $1`, [limit])).rows;
+        return (await this.query<CycleRow>(`SELECT ${COLUMNS} FROM rsi_cycles ORDER BY id DESC LIMIT $2`, [RSI_CYCLE.STALE_SECONDS, limit])).rows;
     }
 }
