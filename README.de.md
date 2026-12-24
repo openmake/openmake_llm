@@ -249,7 +249,7 @@ flowchart TB
 | Daten | PostgreSQL über rohes, parametrisiertes SQL (kein ORM), Redis |
 | LLM | vLLM, LiteLLM-Gateway, `openai` SDK |
 | Agenten & Tools | Model Context Protocol Client v2, Docker-isolierte Sandboxes |
-| Native Clients | Die Desktop-App OpenMake Code für macOS und Windows (Rust, Tauri 2) wird in [openmake/openmake_code](https://github.com/openmake/openmake_code) entwickelt. Die Node-CLI in `apps/cli` verwendet `packages/local-bridge-core`. Der SwiftUI-Client für iOS ist in Entwicklung. |
+| Native Clients | Die Desktop-App OpenMake Code für macOS und Windows (Rust, Tauri 2) wird in [openmake/openmake_code](https://github.com/openmake/openmake_code) entwickelt. Ab Version 0.9.0 deaktiviert OpenMake Code die lokale Browsersteuerung unter Windows. Die Node-CLI in `apps/cli` verwendet `packages/local-bridge-core` und ist davon nicht betroffen. Der SwiftUI-Client für iOS ist in Entwicklung. |
 
 ### Designprinzipien
 

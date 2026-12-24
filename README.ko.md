@@ -249,7 +249,7 @@ flowchart TB
 | 데이터 | 파라미터화 raw SQL 로 쓰는 PostgreSQL(ORM 없음), Redis |
 | LLM | vLLM, LiteLLM 게이트웨이, `openai` SDK |
 | 에이전트·도구 | Model Context Protocol 클라이언트 v2, Docker 격리 샌드박스 |
-| 네이티브 클라이언트 | macOS·Windows용 OpenMake Code 데스크톱 앱(Rust, Tauri 2)은 [openmake/openmake_code](https://github.com/openmake/openmake_code)에서 개발합니다. `apps/cli`의 Node CLI는 `packages/local-bridge-core`를 사용합니다. SwiftUI iOS 클라이언트는 개발 중입니다. |
+| 네이티브 클라이언트 | macOS·Windows용 OpenMake Code 데스크톱 앱(Rust, Tauri 2)은 [openmake/openmake_code](https://github.com/openmake/openmake_code)에서 개발합니다. OpenMake Code는 0.9.0부터 Windows에서 로컬 브라우저 제어를 끕니다. `apps/cli`의 Node CLI는 `packages/local-bridge-core`를 사용하며 이 변경의 영향을 받지 않습니다. SwiftUI iOS 클라이언트는 개발 중입니다. |
 
 ### 설계 원칙
 

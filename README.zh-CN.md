@@ -248,7 +248,7 @@ flowchart TB
 | 数据 | 通过参数化原生 SQL 访问 PostgreSQL（不使用 ORM）、Redis |
 | LLM | vLLM、LiteLLM 网关、`openai` SDK |
 | 智能体与工具 | Model Context Protocol 客户端 v2、Docker 隔离沙箱 |
-| 原生客户端 | macOS 和 Windows 版 OpenMake Code 桌面应用（Rust、Tauri 2）在 [openmake/openmake_code](https://github.com/openmake/openmake_code) 中开发。`apps/cli` 中的 Node CLI 使用 `packages/local-bridge-core`。SwiftUI iOS 客户端仍在开发中。 |
+| 原生客户端 | macOS 和 Windows 版 OpenMake Code 桌面应用（Rust、Tauri 2）在 [openmake/openmake_code](https://github.com/openmake/openmake_code) 中开发。从 0.9.0 版起，OpenMake Code 在 Windows 上关闭本地浏览器控制功能。`apps/cli` 中的 Node CLI 使用 `packages/local-bridge-core`，不受此变更影响。SwiftUI iOS 客户端仍在开发中。 |
 
 ### 设计原则
 
