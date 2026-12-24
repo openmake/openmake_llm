@@ -111,6 +111,27 @@ test('카나리: 범위별로 적용 중인 수와 넘쳐서 빠진 횟수를 �
   try { assert.equal(testId(none, 'rsi-scopes'), null); } finally { await none.cleanup(); }
 });
 
+test('카나리: 지침이 걸린 횟수와 자주 넘치는 범위 — 몇 번 넘친 것만으로 강조하지 않고, 이 수를 모르는 서버면 칸을 두지 않는다', async () => {
+  const base = metrics();
+  const [often, rare] = base.canary.scopes;
+  const scopes = [{ ...often, turns: 40, overflow: 17, crowded: true }, { ...rare, turns: 900, overflow: 2, crowded: false }];
+  const v = await mount(frame(<CanaryDashboard config={config()} />), routes({ [METRICS]: () => ok({ ...base, canary: { ...base.canary, scopes } }) }));
+  try {
+    const table = testId(v, 'rsi-scopes')!;
+    assert.ok([...table.querySelectorAll('th')].some((th) => th.textContent === t.canary.scopeTurns));
+    const rows = [...table.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('td')].slice(3));
+    assert.deepEqual(rows.map((r) => r.map((td) => td.textContent)), [['40', `17${t.canary.scopeCrowded}`], ['900', '2']]);
+    assert.deepEqual(rows.map((r) => r[1].className.includes('text-warn')), [true, false]);
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+  const older = await mount(frame(<CanaryDashboard config={config()} />), routes());
+  try {
+    const table = testId(older, 'rsi-scopes')!;
+    assert.equal(table.textContent!.includes(t.canary.scopeTurns), false);
+    assert.ok(table.querySelector('tbody td:last-child')!.className.includes('text-warn'), '넘침이 잦은지 모르면 넘친 것을 강조한다');
+  } finally { await older.cleanup(); }
+});
+
 test('카나리: 열어 두면 주기적으로 다시 읽는다', async () => {
   const timing = CLIENT_TIMING as { RSI_CANARY_REFRESH_MS: number };
   const before = timing.RSI_CANARY_REFRESH_MS;

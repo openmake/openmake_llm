@@ -2,6 +2,7 @@
  * RSI 전 구간 시험의 서버 — 모듈을 바꿔 끼우지 않고, 서버가 부팅할 때와 같은 순서로 실제 라우터·add-on·DB 를 띄운다. 바깥은 둘뿐이다:
  *   · 모델: OpenAI 호환 HTTP 로 답하는 가짜 서버(LLM_BASE_URL 이 가리킨다)
  *   · DB: 이 시험만 쓰는 일회용 데이터베이스(TEST_DATABASE_URL 의 서버에 새로 만들고 끝나면 지운다)
+ * 같은 DB 에 붙는 서버를 다른 프로세스로 하나 더 띄울 수 있다(end-to-end-process).
  *
  * 설정 상수는 모듈을 읽는 때에 env 를 보므로, 서버 코드는 env 를 채운 뒤에 불러온다. 그래서 이 파일과 시험 파일은 서버 모듈을 정적으로 import 하지 않는다.
  */
@@ -68,19 +69,24 @@ export class FakeModel {
     }
 }
 
-export interface ApiReply { status: number; data: any; error?: { message?: string; code?: string } }
+export interface ApiReply { status: number; data: any; error?: { message?: string; code?: string }; etag: string | null }
 export interface ChatEnd { messageId?: string; error?: string }
 
-export interface E2eServer {
-    api(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, token: string, body?: object): Promise<ApiReply>;
+/** 바깥에서 서버를 모는 길 — HTTP 와 WebSocket 뿐이라 서버가 어느 프로세스에 있든 같다 */
+export interface E2eClient {
+    /** token 은 로그인 토큰이나 API 키 */
+    api(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, token: string, body?: object, headers?: Record<string, string>): Promise<ApiReply>;
     /** 화면이 쓰는 WebSocket 으로 채팅 한 턴 — 끝나거나 실패할 때까지 */
     chat(token: string, message: string, more?: Record<string, unknown>): Promise<ChatEnd>;
+    /** 에이전트 작업 하나를 만들어 끝날 때까지 돌린다 */
+    runTask(token: string, goal: string): Promise<{ id: string; status: string }>;
+}
+
+export interface E2eServer extends E2eClient {
     /** 서버가 쓰는 풀 — 시험은 결과를 읽는 데만 쓴다 */
     pool: Pool;
     /** 그 계정의 Bearer 토큰. 계정은 서버의 계정 관리로 만든다 */
     createUser(name: string, role: 'admin' | 'user'): Promise<{ id: string; token: string }>;
-    /** 에이전트 작업 하나를 만들어 끝날 때까지 돌린다 */
-    runTask(token: string, goal: string): Promise<{ id: string; status: string }>;
     /** DB 의 시계(NOW 와 DEFAULT NOW())를 처음보다 이만큼 앞으로 맞춘다 — 행은 고치지 않는다 */
     setClock(hoursAhead: number): Promise<void>;
     /** 앞서 부른 뒤로 rsi_* 표에 쓴 것 — `표 동작` 의 목록(행마다 하나) */
@@ -95,23 +101,35 @@ const TURN_TIMEOUT_MS = 15_000;
 /** 화면의 주소 — WebSocket 은 허용한 Origin 만 받는다 */
 const ORIGIN = 'http://localhost:3000';
 
-export async function startE2eServer(p: { testDatabaseUrl: string; database: string; env: Record<string, string> }): Promise<E2eServer> {
-    const admin = new Client({ connectionString: p.testDatabaseUrl });
-    await admin.connect();
-    await admin.query(`CREATE DATABASE ${p.database}`);
-    const url = new URL(p.testDatabaseUrl);
-    url.pathname = `/${p.database}`;
-    const lab = new Client({ connectionString: url.toString() });
-    await lab.connect();
-    const setClock = async (hoursAhead: number): Promise<void> => {
-        await lab.query(`CREATE OR REPLACE FUNCTION ${LAB}.now() RETURNS timestamptz LANGUAGE sql STABLE AS 'SELECT pg_catalog.now() + interval ''${Number(hoursAhead)} hours'''`);
-    };
-    // 표를 만들기 전에 둔다 — 열의 기본값(DEFAULT NOW())도 이 시계를 쓴다. pg_catalog 를 뒤에 적으면 LAB 의 now() 가 먼저 잡힌다
-    await lab.query(`CREATE SCHEMA ${LAB}`);
-    await setClock(0);
-    url.searchParams.set('options', `-c search_path=public,${LAB},pg_catalog`);
-    Object.assign(process.env, { DATABASE_URL: url.toString(), CORS_ORIGINS: ORIGIN, ...p.env });
+/** 주기 작업의 한 회차 — schedulers/index 와 같은 순서. 새로 만들어 부르므로 한 시간·5분에 한 번 도는 것도 함께 돈다 */
+async function schedulerRound(): Promise<void> {
+    const { getPool } = await import('../../../data/models/unified-database');
+    const { createEvidenceTick } = await import('../../evidence-scheduler');
+    const { createCycleTimer } = await import('../../cycle');
+    const { createCanaryTick } = await import('../../canary-watch');
+    const stop = new AbortController();
+    const cycle = createCycleTimer(getPool, stop.signal);
+    cycle.sync();
+    await createEvidenceTick(getPool)();
+    await createCanaryTick(getPool)();
+    stop.abort();
+    cycle.sync();
+}
 
+/** 자동 사이클의 타이머가 한 번 울렸을 때 — 시작했으면 끝날 때까지 기다리고 true */
+async function scheduledCycle(): Promise<boolean> {
+    const { getPool } = await import('../../../data/models/unified-database');
+    const { startRsiCycle } = await import('../../cycle');
+    const started = await startRsiCycle(getPool(), { trigger: 'schedule' });
+    await started?.done;
+    return started !== null;
+}
+
+/** 진입점이 없는 주기 작업 — 이 프로세스에서 부른다 */
+export const JOBS = { round: schedulerRound, cycle: scheduledCycle };
+
+/** env 가 가리키는 DB 에 붙어 서버를 띄운다 — server.ts 가 부팅할 때와 같은 순서 */
+export async function bootServer(): Promise<{ host: string; stop: () => Promise<void> }> {
     const { getUnifiedDatabase, getPool, closeDatabase } = await import('../../../data/models/unified-database');
     const { getConversationDB } = await import('../../../data/conversation-db');
     const { applyPendingWithLock } = await import('../../../data/migrations/runner');
@@ -122,7 +140,6 @@ export async function startE2eServer(p: { testDatabaseUrl: string; database: str
     const { setupErrorHandling, setupParsersAndLimiting } = await import('../../../middlewares/setup');
     const { setupApiRoutes } = await import('../../../routes/setup');
     const { WebSocketHandler } = await import('../../../sockets/handler');
-    const { generateToken } = await import('../../../auth');
 
     const cluster = getClusterManager();
     await cluster.start();
@@ -132,10 +149,6 @@ export async function startE2eServer(p: { testDatabaseUrl: string; database: str
     await getUserManager().ensureReady();
     await getSystemSettingsService().loadAndApply();
     await startAddonHost();
-    await lab.query(`CREATE TABLE ${LAB}.writes (id bigserial, what text);
-        CREATE FUNCTION ${LAB}.note() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO ${LAB}.writes (what) VALUES (TG_TABLE_NAME || ' ' || TG_OP); RETURN NULL; END $$;
-        DO $$ DECLARE t text; BEGIN FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'rsi\\_%' LOOP
-            EXECUTE format('CREATE TRIGGER e2e_note AFTER INSERT OR UPDATE OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION ${LAB}.note()', t); END LOOP; END $$;`);
     const app = express();
     setupParsersAndLimiting(app);
     setupApiRoutes(app, cluster, () => undefined);
@@ -144,16 +157,28 @@ export async function startE2eServer(p: { testDatabaseUrl: string; database: str
     const wss = new WebSocketServer({ server: http });
     const sockets = new WebSocketHandler(wss, cluster);
     await new Promise<void>((resolve) => { http.listen(0, '127.0.0.1', resolve); });
-    const host = `127.0.0.1:${(http.address() as AddressInfo).port}`;
-
-    const api: E2eServer['api'] = async (method, path, token, body) => {
-        const res = await fetch(`http://${host}${path}`, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
-        const json = await res.json().catch(() => ({})) as { data?: unknown; error?: { message?: string } };
-        return { status: res.status, data: json.data, error: json.error };
-    };
-
     return {
-        pool: getPool(),
+        host: `127.0.0.1:${(http.address() as AddressInfo).port}`,
+        async stop() {
+            sockets.stopHeartbeat();
+            wss.clients.forEach((c) => c.terminate());
+            wss.close();
+            http.closeAllConnections();
+            await new Promise<void>((resolve) => { http.close(() => resolve()); });
+            cluster.stop();
+            await closeDatabase();
+        },
+    };
+}
+
+export function clientOf(host: string): E2eClient {
+    const api: E2eClient['api'] = async (method, path, token, body, headers = {}) => {
+        // fetch 는 If-None-Match 를 직접 주면 no-store 로 바꿔 서버가 304 로 답하지 않게 한다 — 되묻는 방식을 정해 둔다
+        const res = await fetch(`http://${host}${path}`, { method, cache: 'no-cache', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) });
+        const json = await res.json().catch(() => ({})) as { data?: unknown; error?: { message?: string; code?: string } };
+        return { status: res.status, data: json.data, error: json.error, etag: res.headers.get('etag') };
+    };
+    return {
         api,
         async chat(token, message, more = {}) {
             const ws = new WebSocket(`ws://${host}`, { origin: ORIGIN, headers: { Authorization: `Bearer ${token}` } });
@@ -178,11 +203,6 @@ export async function startE2eServer(p: { testDatabaseUrl: string; database: str
                 ws.close();
             }
         },
-        async createUser(name, role) {
-            const user = await getUserManager().createUser({ username: name, email: `${name}@example.com`, password: `Pw-${name}-0000!`, role });
-            if (!user) throw new Error(`계정을 만들지 못했다: ${name}`);
-            return { id: String(user.id), token: generateToken(user) };
-        },
         async runTask(token, goal) {
             const created = await api('POST', '/api/agent-tasks', token, { goal, maxTurns: 6 });
             const id = String(created.data?.task?.id);
@@ -194,18 +214,49 @@ export async function startE2eServer(p: { testDatabaseUrl: string; database: str
             }
             throw new Error(`작업이 끝나지 않았다: ${goal}`);
         },
+    };
+}
+
+export async function startE2eServer(p: { testDatabaseUrl: string; database: string; env: Record<string, string> }): Promise<E2eServer> {
+    const admin = new Client({ connectionString: p.testDatabaseUrl });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${p.database}`);
+    const url = new URL(p.testDatabaseUrl);
+    url.pathname = `/${p.database}`;
+    const lab = new Client({ connectionString: url.toString() });
+    await lab.connect();
+    const setClock = async (hoursAhead: number): Promise<void> => {
+        await lab.query(`CREATE OR REPLACE FUNCTION ${LAB}.now() RETURNS timestamptz LANGUAGE sql STABLE AS 'SELECT pg_catalog.now() + interval ''${Number(hoursAhead)} hours'''`);
+    };
+    // 표를 만들기 전에 둔다 — 열의 기본값(DEFAULT NOW())도 이 시계를 쓴다. pg_catalog 를 뒤에 적으면 LAB 의 now() 가 먼저 잡힌다
+    await lab.query(`CREATE SCHEMA ${LAB}`);
+    await setClock(0);
+    url.searchParams.set('options', `-c search_path=public,${LAB},pg_catalog`);
+    Object.assign(process.env, { DATABASE_URL: url.toString(), CORS_ORIGINS: ORIGIN, ...p.env });
+
+    const { getPool } = await import('../../../data/models/unified-database');
+    const { getUserManager } = await import('../../../data/user-manager');
+    const { generateToken } = await import('../../../auth');
+    const { host, stop } = await bootServer();
+    await lab.query(`CREATE TABLE ${LAB}.writes (id bigserial, what text);
+        CREATE FUNCTION ${LAB}.note() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO ${LAB}.writes (what) VALUES (TG_TABLE_NAME || ' ' || TG_OP); RETURN NULL; END $$;
+        DO $$ DECLARE t text; BEGIN FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'rsi\\_%' LOOP
+            EXECUTE format('CREATE TRIGGER e2e_note AFTER INSERT OR UPDATE OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION ${LAB}.note()', t); END LOOP; END $$;`);
+
+    return {
+        ...clientOf(host),
+        pool: getPool(),
+        async createUser(name, role) {
+            const user = await getUserManager().createUser({ username: name, email: `${name}@example.com`, password: `Pw-${name}-0000!`, role });
+            if (!user) throw new Error(`계정을 만들지 못했다: ${name}`);
+            return { id: String(user.id), token: generateToken(user) };
+        },
         setClock,
         async takeRsiWrites() {
             return (await lab.query<{ what: string }>(`WITH gone AS (DELETE FROM ${LAB}.writes RETURNING id, what) SELECT what FROM gone ORDER BY id`)).rows.map((r) => r.what);
         },
         async stop() {
-            sockets.stopHeartbeat();
-            wss.clients.forEach((c) => c.terminate());
-            wss.close();
-            http.closeAllConnections();
-            await new Promise<void>((resolve) => { http.close(() => resolve()); });
-            cluster.stop();
-            await closeDatabase();
+            await stop();
             await lab.end();
             await admin.query(`DROP DATABASE IF EXISTS ${p.database} WITH (FORCE)`);
             await admin.end();
