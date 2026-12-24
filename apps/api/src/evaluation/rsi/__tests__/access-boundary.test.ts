@@ -38,8 +38,12 @@ describe('검사기 — 경계를 어긴 코드를 잡는다', () => {
     });
     afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-    test('허용된 통로(pilot-cases)만 쓰면 위반이 없다 — 통로 안쪽은 따라가지 않는다', () => {
-        write({ 'rsi/proposer.ts': "import { pilot } from '../evaluation/rsi/pilot-cases';\nexport const x = pilot;\n" });
+    test('허용된 통로(pilot-cases, pilot-direction)만 쓰면 위반이 없다 — 통로 안쪽은 따라가지 않는다', () => {
+        write({
+            'data/repositories/rsi-pareto-repository.ts': 'export const list = 1;\n',
+            'evaluation/rsi/pilot-direction.ts': "import { list } from '../../data/repositories/rsi-pareto-repository';\nexport const direction = list;\n",
+            'rsi/proposer.ts': "import { pilot } from '../evaluation/rsi/pilot-cases';\nimport { direction } from '../evaluation/rsi/pilot-direction';\nexport const x = [pilot, direction];\n",
+        });
         expect(findHoldoutAccess(root)).toEqual([]);
     });
 
@@ -57,6 +61,11 @@ describe('검사기 — 경계를 어긴 코드를 잡는다', () => {
         const found = findHoldoutAccess(root);
         expect(found.length).toBeGreaterThan(0);
         expect(found.join('\n')).toMatch(expected);
+    });
+
+    test('봉인 결과가 섞인 저장소를 통로 없이 읽는 것도 잡는다', () => {
+        write({ 'data/repositories/rsi-pareto-repository.ts': 'export const list = 1;\n', 'rsi/proposer.ts': "import { list } from '../data/repositories/rsi-pareto-repository';\nexport const x = list;\n" });
+        expect(findHoldoutAccess(root)).toEqual([expect.stringContaining('봉인 결과가 섞인 저장소')]);
     });
 
     test('다른 모듈을 거쳐 닿는 길도 잡고, 지나온 순서를 보여 준다', () => {
