@@ -87,6 +87,52 @@ test('게이트를 통과하지 못한 후보: 승인이 꺼져 있고 까닭과
   } finally { await v.cleanup(); }
 });
 
+test('누출 확인: 증거와 더해지는 글이 나란히 있고, 승인 확인 창이 그 글을 다시 보이며 남의 정보가 없는지 묻는다', async () => {
+  const v = await open(detail());
+  try {
+    const side = testId(v, 'rsi-side-by-side')!;
+    assert.equal(side.children.length, 2);
+    assert.ok(side.children[0].textContent!.includes('tool=edit_file') && side.children[1].querySelector('[data-diff="added"]'));
+    assert.equal(testId(v, 'rsi-narrow-evidence'), null, '여러 조직에서 나온 근거');
+    await v.click(action(v, 'approve')!);
+    const check = testId(v, 'rsi-leak-check')!;
+    assert.ok(dialog(v)!.contains(check) && check.textContent!.includes(t.leak.check) && check.textContent!.includes(detail().diff.added));
+    await v.click(v.button(t.dialog.cancel));
+    await v.click(action(v, 'reject')!);
+    assert.equal(testId(v, 'rsi-leak-check'), null, '거부할 때는 묻지 않는다');
+  } finally { await v.cleanup(); }
+});
+
+test('한 사람이나 한 조직에서만 나온 근거는 상세와 승인 확인 창에서 눈에 띄게 알린다', async () => {
+  for (const [over, message] of [[{ one_organization: true }, t.detail.oneOrganization], [{ users: 1 }, t.detail.oneUser]] as const) {
+    const v = await open(detail({ evidence: { ...detail().evidence!, ...over } }));
+    try {
+      assert.equal(testId(v, 'rsi-narrow-evidence')!.textContent, message);
+      await v.click(action(v, 'approve')!);
+      assert.equal(dialog(v)!.querySelector('[data-testid="rsi-narrow-evidence"]')!.textContent, message);
+    } finally { await v.cleanup(); }
+  }
+});
+
+test('되풀이해 깨진 앵커 케이스의 이름을 앵커 조건 아래에 보인다', async () => {
+  const v = await open(detail({ gate: gate({ breaks: { sealed: [], anchor: ['agent-task/case-c'], anchor_repeated: ['agent-task/case-c'] } }) }));
+  try {
+    assert.match(v.window.document.querySelector('[data-condition="anchor"] [data-testid="rsi-anchor-repeated"]')!.textContent!, /agent-task\/case-c/);
+  } finally { await v.cleanup(); }
+});
+
+test('평가 명령에 넘길 파일을 받은 그대로 복사한다', async () => {
+  const v = await open(detail());
+  const copied: string[] = [];
+  Object.defineProperty(globalThis.navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied.push(text); } } });
+  try {
+    await v.click(v.button(t.evaluation.copyInput));
+    assert.deepEqual(copied.map((text) => JSON.parse(text)), [detail().evaluation_input]);
+  } finally { await v.cleanup(); }
+  const without = await open(detail({ evaluation_input: null }));
+  try { assert.ok(!without.text().includes(t.evaluation.copyInput)); } finally { await without.cleanup(); }
+});
+
 test('판정 전 후보와 `actions` 가 없는 응답: 승인할 수 없다', async () => {
   const v = await open(detail({ gate: null, evaluations: [], actions: { ...GATED_ACTIONS, judge: { allowed: true, blocked_by: null }, approve: { allowed: false, blocked_by: 'not_judged' } } }, { status: 'draft', verdict: null }),
     { [`POST ${PATH}/judge`]: () => ok({ id: '12', status: 'gated', step: null, verdict: 'pass' }) });

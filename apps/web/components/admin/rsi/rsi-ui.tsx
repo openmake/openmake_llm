@@ -81,6 +81,8 @@ export function RsiQuery<T>({ query, missing, children }: {
 const PERCENT = 100;
 const CONDITION_IDS: readonly string[] = RSI_GATE_CONDITIONS;
 /** 서버 코드 → 문구 키. 단계 이름의 `:` 은 키에 쓰지 않는다 */
+/** `<코드>:<필드>` 로 오는 이유 */
+const FIELD_REASONS: readonly string[] = ["mismatch", "schema"];
 const keyOf = (value: string): string => value.replace(/:/g, "_");
 
 /** 이름표·형식 — 모르는 코드는 코드 그대로 보이고(서버가 먼저 늘어날 수 있다), 없는 값은 "—" 다 */
@@ -96,12 +98,12 @@ export function useRsiFormat() {
     const key = `${group}.${keyOf(value)}`;
     return /^\w+$/.test(keyOf(value)) && t.has(key) ? t(key) : value;
   };
-  /** 거부·게이트 이유 — `봉인:코드` 처럼 조건이 앞에 붙은 것과 `mismatch:<필드>` 를 푼다 */
+  /** 거부·게이트 이유 — `봉인:코드` 처럼 조건이 앞에 붙은 것과 `mismatch:<필드>`·`schema:<필드>` 를 푼다 */
   const reason = (code: string | null | undefined): string => {
     if (!code) return "—";
     const [head, ...rest] = code.split(":");
     if (CONDITION_IDS.includes(head) && rest.length > 0) return `${label("conditions", head)}: ${reason(rest.join(":"))}`;
-    if (head === "mismatch" && rest.length > 0) return t("reasons.mismatch", { field: rest.join(":") });
+    if (FIELD_REASONS.includes(head) && rest.length > 0) return t(`reasons.${head}`, { field: rest.join(":") });
     return label("reasons", code);
   };
 
@@ -203,7 +205,8 @@ export function ReasonDialog({ title, description, confirmLabel, danger = false,
   };
 
   return (
-    <Dialog open onClose={close} title={title}>
+    // 확인할 글과 경고가 함께 들어가면 낮은 화면을 넘는다 — 단추까지 닿게 창 안에서 굴린다
+    <Dialog open onClose={close} title={title} className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
       <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <div className="space-y-2 text-sm leading-relaxed text-fg-2">{description}</div>
         <label htmlFor={id} className="mt-4 block text-xs font-medium text-fg">{t("reason")}</label>

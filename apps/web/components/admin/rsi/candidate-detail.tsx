@@ -1,11 +1,11 @@
 "use client";
 
 /**
- * 후보 상세 — 승인에 필요한 것을 한 화면에: 증거 → 루브릭 → 더해지는 글 → 평가, 옆에 결정·게이트 여섯 조건·범위·만료일.
- * 승인한 뒤에는 넓힐지 내릴지를 가르는 적용 기록(관측·단계 변경)이 맨 위로 온다.
+ * 후보 상세 — 승인에 필요한 것을 한 화면에. 맨 위에는 증거와 더해지는 글을 나란히 두고(누출을 사람이 가려낸다), 아래에 루브릭·평가와
+ * 결정·게이트 여섯 조건·범위·만료일을 둔다. 승인한 뒤에는 넓힐지 내릴지를 가르는 적용 기록(관측·단계 변경)과 결정이 맨 위로 온다.
  * 글은 모두 `UntrustedText` 로 그린다.
  */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
@@ -14,6 +14,7 @@ import { RSI_GATE_CONDITIONS, RsiAdminApi, rsiKeys, type RsiCandidateDetail, typ
 import { CandidateActions } from "./candidate-actions";
 import { EvaluationSection } from "./evaluation-section";
 import { ObservedTable } from "./observed-table";
+import { EvidenceSummary, RubricFields } from "./review-parts";
 import { Actor, CandidateStatusBadge, ReasonList, RsiEmpty, RsiFact, RsiQuery, ScopeLabel, UntrustedText, useRsiFormat, VerdictBadge } from "./rsi-ui";
 
 export function CandidateDetail({ id }: { id: string }) {
@@ -40,9 +41,22 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   );
 }
 
+/** 넓은 화면에서 본문과 옆 기둥 */
+function Split({ children, aside }: { children: ReactNode; aside: ReactNode }) {
+  return (
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="min-w-0 space-y-5">{children}</div>
+      <div className="min-w-0 space-y-5">{aside}</div>
+    </div>
+  );
+}
+
 function Detail({ detail }: { detail: RsiCandidateDetail }) {
   const { t, label, date } = useRsiFormat();
-  const { candidate: c, rubric, evaluations, gate, promotion, rejection } = detail;
+  const { candidate: c, rubric, evidence, evaluations, evaluation_input, gate, promotion, rejection } = detail;
+  /** 결정이 막힌 까닭(409) — 다시 읽은 상태에서 결정 칸의 자리가 바뀌어도 남게 여기에 둔다 */
+  const [conflict, setConflict] = useState<string | null>(null);
+  const actions = <CandidateActions detail={detail} conflict={conflict} onConflict={setConflict} />;
   return (
     <>
       <header>
@@ -51,98 +65,68 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
           <CandidateStatusBadge status={c.status} /> <span>{label("kinds", c.kind)} · {label("surfaces", c.surface)} · #{c.id}</span>
         </div>
       </header>
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="min-w-0 space-y-5">
-          {rejection && (
-            <Section title={t("detail.rejection")}>
-              <p className="text-sm text-fg">{label("rejectionStages", rejection.stage)} · {date(rejection.created_at)}</p>
-              <ReasonList codes={rejection.reasons} />
-              {rejection.note && <p className="mt-2 text-sm"><UntrustedText text={rejection.note} /></p>}
-            </Section>
-          )}
-          {promotion && (
-            <Section title={t("detail.promotion")}>
-              {promotion.observed
-                ? <ObservedTable rows={[{ id: promotion.id, observed: promotion.observed }]} />
-                : <p className="text-xs text-muted">{t("canary.notObserved")}</p>}
-              <h4 className="mt-4 text-xs font-medium text-muted">{t("detail.history")}</h4>
-              <Table>
-                <thead><tr><Th>{t("detail.at")}</Th><Th>{t("detail.step")}</Th><Th>{t("detail.by")}</Th><Th>{t("detail.reason")}</Th></tr></thead>
-                <tbody>
-                  {promotion.history.map((h, i) => (
-                    <tr key={i}>
-                      <Td className="whitespace-nowrap text-xs">{date(h.at)}</Td>
-                      <Td className="whitespace-nowrap text-xs">{label("steps", h.step)}</Td>
-                      <Td className="text-xs"><Actor by={h.by} /></Td>
-                      <Td className="text-xs">{h.reason ? <UntrustedText text={h.reason} /> : "—"}</Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
-            </Section>
-          )}
-          <EvidenceSection detail={detail} />
-          <Section title={t("detail.rubric")}>
-            {rubric ? (
-              <dl className="space-y-3 text-sm">
-                {(["behavior", "context", "boundary"] as const).map((field) => (
-                  <div key={field}>
-                    <dt className="text-xs font-medium text-muted">{t(`detail.${field}`)}</dt>
-                    <dd className="mt-0.5 text-fg"><UntrustedText text={rubric[field]} /></dd>
-                  </div>
-                ))}
-                <div>
-                  <dt className="text-xs font-medium text-muted">{t("detail.counterexamples")}</dt>
-                  <dd className="mt-0.5 text-fg"><ul className="list-disc space-y-1 pl-5">{rubric.counterexamples.map((x, i) => <li key={i}><UntrustedText text={x} /></li>)}</ul></dd>
-                </div>
-              </dl>
-            ) : <p className="text-xs text-muted">{t("detail.noRubric")}</p>}
-          </Section>
-          <DiffSection detail={detail} />
-          <EvaluationSection evaluations={evaluations} />
-        </div>
-        <div className="min-w-0 space-y-5">
-          <CandidateActions detail={detail} />
-          <Section title={t("detail.applies")}>
-            <dl>
-              <RsiFact name={t("detail.scope")}><ScopeLabel scope={c.scope} /></RsiFact>
-              <RsiFact name={t("detail.surface")}>{label("surfaces", c.surface)}</RsiFact>
-              {c.target && <RsiFact name={t("detail.target")}><UntrustedText text={c.target} className="font-mono text-xs" /></RsiFact>}
-              <RsiFact name={t("detail.step")}>{c.step ? label("steps", c.step) : t("detail.notApplied")}</RsiFact>
-              <RsiFact name={t("detail.expires")}>{date(c.expires_at)}</RsiFact>
-            </dl>
-          </Section>
-          <GateSection gate={gate} />
-          <LineageFacts detail={detail} />
-        </div>
+      {rejection && (
+        <Section title={t("detail.rejection")}>
+          <p className="text-sm text-fg">{label("rejectionStages", rejection.stage)} · {date(rejection.created_at)}</p>
+          <ReasonList codes={rejection.reasons} />
+          {rejection.note && <p className="mt-2 text-sm"><UntrustedText text={rejection.note} /></p>}
+        </Section>
+      )}
+      {promotion && <Split aside={actions}><PromotionSection promotion={promotion} /></Split>}
+      <div data-testid="rsi-side-by-side" className="grid items-start gap-5 md:grid-cols-2">
+        <Section title={t("detail.evidence")}>
+          {evidence ? <EvidenceSummary evidence={evidence} /> : <p className="text-xs text-muted">{t("detail.noEvidence")}</p>}
+        </Section>
+        <DiffSection detail={detail} />
       </div>
+      <Split
+        aside={
+          <>
+            {!promotion && actions}
+            <Section title={t("detail.applies")}>
+              <dl>
+                <RsiFact name={t("detail.scope")}><ScopeLabel scope={c.scope} /></RsiFact>
+                <RsiFact name={t("detail.surface")}>{label("surfaces", c.surface)}</RsiFact>
+                {c.target && <RsiFact name={t("detail.target")}><UntrustedText text={c.target} className="font-mono text-xs" /></RsiFact>}
+                <RsiFact name={t("detail.step")}>{c.step ? label("steps", c.step) : t("detail.notApplied")}</RsiFact>
+                <RsiFact name={t("detail.expires")}>{date(c.expires_at)}</RsiFact>
+              </dl>
+            </Section>
+            <GateSection gate={gate} />
+            <LineageFacts detail={detail} />
+          </>
+        }
+      >
+        <Section title={t("detail.rubric")}>
+          {rubric ? <RubricFields rubric={rubric} /> : <p className="text-xs text-muted">{t("detail.noRubric")}</p>}
+        </Section>
+        <EvaluationSection evaluations={evaluations} input={evaluation_input} />
+      </Split>
     </>
   );
 }
 
-function EvidenceSection({ detail: { evidence } }: { detail: RsiCandidateDetail }) {
-  const { t, label, int, date } = useRsiFormat();
+function PromotionSection({ promotion }: { promotion: NonNullable<RsiCandidateDetail["promotion"]> }) {
+  const { t, label, date } = useRsiFormat();
   return (
-    <Section title={t("detail.evidence")}>
-      {!evidence || evidence.total === 0 ? <p className="text-xs text-muted">{t("detail.noEvidence")}</p> : (
-        <>
-          <p className="text-sm text-fg">{t("detail.evidenceSummary", { total: int(evidence.total), users: int(evidence.users) })}</p>
-          <p className="mb-2 text-xs text-muted">{date(evidence.first_at)} – {date(evidence.last_at)} · {t("detail.evidenceMasked")}</p>
-          <Table>
-            <thead><tr><Th className="whitespace-nowrap">{t("detail.signal")}</Th><Th className="whitespace-nowrap">{t("detail.outcome")}</Th><Th>{t("detail.signalDetail")}</Th><Th className="whitespace-nowrap text-right">{t("detail.count")}</Th></tr></thead>
-            <tbody>
-              {evidence.kinds.map((k, i) => (
-                <tr key={i}>
-                  <Td className="whitespace-nowrap text-xs">{label("signals", k.signal_type)}</Td>
-                  <Td className="whitespace-nowrap text-xs">{label("outcomes", k.outcome)}</Td>
-                  <Td className="text-xs"><UntrustedText className="font-mono" text={Object.entries(k.detail ?? {}).map(([name, v]) => `${name}=${typeof v === "string" ? v : JSON.stringify(v)}`).join(" ") || "—"} /></Td>
-                  <Td className="text-right font-mono text-xs">{int(k.count)}</Td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        </>
-      )}
+    <Section title={t("detail.promotion")}>
+      {promotion.observed
+        ? <ObservedTable rows={[{ id: promotion.id, observed: promotion.observed }]} />
+        : <p className="text-xs text-muted">{t("canary.notObserved")}</p>}
+      <h4 className="mt-4 text-xs font-medium text-muted">{t("detail.history")}</h4>
+      <Table>
+        <thead><tr><Th>{t("detail.at")}</Th><Th>{t("detail.step")}</Th><Th>{t("detail.by")}</Th><Th>{t("detail.reason")}</Th></tr></thead>
+        <tbody>
+          {promotion.history.map((h, i) => (
+            <tr key={i}>
+              <Td className="whitespace-nowrap text-xs">{date(h.at)}</Td>
+              <Td className="whitespace-nowrap text-xs">{label("steps", h.step)}</Td>
+              <Td className="text-xs"><Actor by={h.by} /></Td>
+              <Td className="text-xs">{h.reason ? <UntrustedText text={h.reason} /> : "—"}</Td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
     </Section>
   );
 }
@@ -196,6 +180,12 @@ function GateSection({ gate }: { gate: RsiGate | null }) {
                 {condition ? <VerdictBadge value={condition.result} group="results" /> : <span className="text-xs text-muted">{t("detail.notMeasured")}</span>}
               </div>
               {condition && <ReasonList codes={condition.reasons} />}
+              {id === "anchor" && gate && gate.breaks.anchor_repeated.length > 0 && (
+                <div data-testid="rsi-anchor-repeated" className="mt-1 text-xs">
+                  <p className="text-warn">{t("detail.anchorRepeated")}</p>
+                  <ul className="mt-0.5 space-y-0.5">{gate.breaks.anchor_repeated.map((name) => <li key={name}><UntrustedText text={name} className="font-mono text-fg-2" /></li>)}</ul>
+                </div>
+              )}
             </li>
           );
         })}

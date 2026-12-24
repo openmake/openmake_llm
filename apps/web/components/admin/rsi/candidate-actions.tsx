@@ -7,10 +7,10 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
-import { ApiError } from "@/lib/api-client";
 import { useErrorText } from "@/lib/error-text";
-import { RsiAdminApi, rsiKeys, type RsiAction, type RsiActionState, type RsiCandidateDetail } from "@/lib/rsi-admin";
+import { isRsiConflict, RsiAdminApi, rsiKeys, type RsiAction, type RsiActionState, type RsiCandidateDetail } from "@/lib/rsi-admin";
 import { notify } from "@/lib/toast";
+import { LeakCheck } from "./review-parts";
 import { ReasonDialog, ReasonList, useRsiFormat } from "./rsi-ui";
 
 const BEFORE_APPROVAL: readonly RsiAction[] = ["approve", "reject", "judge"];
@@ -19,15 +19,18 @@ const AFTER_APPROVAL: readonly RsiAction[] = ["advance", "rollback", "demote"];
 const DANGER: readonly RsiAction[] = ["reject", "demote"];
 /** 이 단계부터는 참여하지 않은 사용자에게도 실린다 */
 const EVERYONE_STEPS: readonly string[] = ["canary:all", "active"];
-const HTTP_CONFLICT = 409;
 
-export function CandidateActions({ detail }: { detail: RsiCandidateDetail }) {
+export function CandidateActions({ detail, conflict, onConflict }: {
+  detail: RsiCandidateDetail;
+  /** 그사이 상태가 바뀌어 하지 못한 까닭 */
+  conflict: string | null;
+  onConflict: (message: string | null) => void;
+}) {
   const { t, label } = useRsiFormat();
   const errorText = useErrorText();
   const client = useQueryClient();
   /** 연 순간의 동작과 단계 — 그사이 단계가 바뀌면 서버가 409 로 막는다 */
   const [asking, setAsking] = useState<{ action: RsiAction; to: string | null } | null>(null);
-  const [conflict, setConflict] = useState<string | null>(null);
   const { candidate, actions, gate } = detail;
   const stateOf = (action: RsiAction): RsiActionState => actions?.[action] ?? { allowed: false, blocked_by: null };
   // 판정이 이미 끝난 후보에 "이미 결정됨"인 판정 단추를 두면 승인까지 끝난 것으로 읽힌다
@@ -41,16 +44,16 @@ export function CandidateActions({ detail }: { detail: RsiCandidateDetail }) {
   const run = async (reason: string) => {
     if (!asking) return;
     const { action, to } = asking;
-    setConflict(null);
+    onConflict(null);
     try {
       await RsiAdminApi.act(candidate.id, action, { reason, ...(to ? { to } : {}) });
       setAsking(null);
       notify({ tone: "success", message: t(`actions.${action}Done`) });
     } catch (e) {
       // 그사이 상태가 바뀌었다 — 같은 물음을 다시 보내도 되지 않으므로 닫고, 새 상태와 까닭을 보인다
-      if (!(e instanceof ApiError && e.status === HTTP_CONFLICT)) throw e;
+      if (!isRsiConflict(e)) throw e;
       setAsking(null);
-      setConflict(errorText(e, t("dialog.failed")) || t("dialog.failed"));
+      onConflict(errorText(e, t("dialog.failed")) || t("dialog.failed"));
     }
     await client.invalidateQueries({ queryKey: rsiKeys.all });
   };
@@ -70,7 +73,7 @@ export function CandidateActions({ detail }: { detail: RsiCandidateDetail }) {
                 variant={DANGER.includes(action) ? "danger" : action === "approve" || action === "advance" ? "default" : "outline"}
                 disabled={!state.allowed}
                 aria-describedby={state.allowed ? undefined : `rsi-blocked-${action}`}
-                onClick={() => { setConflict(null); setAsking({ action, to: state.to ?? null }); }}
+                onClick={() => { onConflict(null); setAsking({ action, to: state.to ?? null }); }}
               >
                 {nameOf(action, state.to)}
               </Button>
@@ -88,6 +91,7 @@ export function CandidateActions({ detail }: { detail: RsiCandidateDetail }) {
             <>
               <p>{t(`actions.${asking.action}Confirm`)}</p>
               {asking.action === "approve" && toReview.length > 0 && <div><p className="text-warn">{t("actions.approveReview")}</p><ReasonList codes={toReview} /></div>}
+              {asking.action === "approve" && <LeakCheck text={detail.diff.added} evidence={detail.evidence} />}
               {asking.action === "advance" && asking.to && EVERYONE_STEPS.includes(asking.to) && <p className="text-warn">{t("actions.advanceEveryone")}</p>}
             </>
           }

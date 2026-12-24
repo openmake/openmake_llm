@@ -1,13 +1,13 @@
 /**
- * RSI 화면 시험 공용 — 서버 응답 견본(관리자 API v1)과 화면을 감싸는 틀. rsi-*.test.tsx 가 함께 쓴다(단독으로 돌지 않는다).
+ * RSI 화면 시험 공용 — 서버 응답 견본(관리자 API v1.1)과 화면을 감싸는 틀. rsi-*.test.tsx 가 함께 쓴다(단독으로 돌지 않는다).
  */
 import './dom-before-react';
 import React, { act, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
-import { ok, type Routes, type View } from './install-harness';
-import type { RsiAction, RsiActionState, RsiCandidate, RsiCandidateDetail, RsiConfig, RsiGate, RsiMetrics, RsiObserved } from '../../apps/web/lib/rsi-admin';
+import { fail, ok, type Routes, type View } from './install-harness';
+import type { RsiAction, RsiActionState, RsiCandidate, RsiCandidateDetail, RsiConfig, RsiCycle, RsiGate, RsiMetrics, RsiObserved, RsiRubric } from '../../apps/web/lib/rsi-admin';
 
 export const BASE = '/api/admin/rsi';
 const AT = '2026-12-25T01:00:00.000Z';
@@ -50,7 +50,7 @@ export const gate = (over: Partial<RsiGate> = {}, results: Record<string, RsiGat
   verdict: 'pass', judged_at: AT, version: 1,
   conditions: CONDITIONS.map((id) => ({ id, result: results[id] ? 'fail' : 'pass', reasons: results[id] ?? [] })),
   numbers: { sealed_cases: 44, fixes: 6, breaks: 1, mean_diff: 0.09, ci_low: 0.02, ci_high: 0.16, tokens_delta: 0.04, latency_delta: -0.02 },
-  breaks: { sealed: ['agent-task/case-b'], anchor: [] }, exchange: null, history: [{ verdict: 'pass', judged_at: AT }], ...over,
+  breaks: { sealed: ['agent-task/case-b'], anchor: [], anchor_repeated: [] }, exchange: null, history: [{ verdict: 'pass', judged_at: AT }], ...over,
 });
 
 export const detail = (over: Partial<RsiCandidateDetail> = {}, row: Partial<RsiCandidate> = {}): RsiCandidateDetail => ({
@@ -60,8 +60,9 @@ export const detail = (over: Partial<RsiCandidateDetail> = {}, row: Partial<RsiC
     generator_model: 'model-a', editor_id: 'editor-1', budget_used: 5200,
   },
   rubric: { id: '4', behavior: '고칠 파일을 먼저 읽는다', context: '있는 파일을 고칠 때', boundary: '새 파일을 만들 때는 아니다', counterexamples: ['빈 폴더에서 시작', '사용자가 덮어쓰라고 함'], status: 'accepted', created_at: AT },
-  evidence: { total: 14, users: 3, first_at: AT, last_at: AT, kinds: [{ signal_type: 'tool_error', outcome: 'failure', count: 9, detail: { tool: 'edit_file', error_kind: 'not_found' } }] },
+  evidence: { total: 14, users: 3, one_organization: false, first_at: AT, last_at: AT, kinds: [{ signal_type: 'tool_error', outcome: 'failure', count: 9, detail: { tool: 'edit_file', error_kind: 'not_found' } }] },
   diff: { mode: 'add', removed: null, added: '파일을 고치기 전에 먼저 읽는다.\n적용하지 않는 경우: 새 파일을 만들 때', prompt_block: '<reference_guidance>\n[1]\n파일을 고치기 전에 먼저 읽는다.\n</reference_guidance>' },
+  evaluation_input: { id: '12', rubricId: '4', surfaces: ['agent_task'], instruction: '파일을 고치기 전에 먼저 읽는다.' },
   evaluations: [{
     run_id: 'run-1', split: 'sealed', status: 'completed', status_reason: null, model_id: 'model-b', model_version: '1', repeats: 3, seed: 1,
     planned_cases: 44, compared_cases: 43, excluded_pairs: 1, spent_tokens: 9800000, budget_tokens: 14000000, started_at: AT, completed_at: AT,
@@ -90,7 +91,7 @@ export const emptyMetrics = (days = 30): RsiMetrics => ({
   rejections: { total: 0, by_stage: { critic: 0, gate: 0, admin: 0, canary: 0, expiry: 0 }, by_reason: [] },
   evaluation: { runs: 0, spent_tokens: 0, tokens_per_approval: null, fixes: 0, breaks: 0, sealed_trend: [] },
   load: { proposals_per_task: null, finished_tasks: 0, decision_hours_median: null, decided: 0, waiting: 0 },
-  last_cycle: null, canary: { participants: 0, live: [], demotions: [] }, expiry: { expired: 0, demoted: 0, auto_demoted: 0, expiring: [] },
+  last_cycle: null, cycle_blocked: null, canary: { participants: 0, live: [], demotions: [] }, expiry: { expired: 0, demoted: 0, auto_demoted: 0, expiring: [] },
 });
 
 export const metrics = (): RsiMetrics => ({
@@ -99,6 +100,7 @@ export const metrics = (): RsiMetrics => ({
   evaluation: { runs: 9, spent_tokens: 61000000, tokens_per_approval: 30500000, fixes: 31, breaks: 6, sealed_trend: [{ candidate_id: '12', completed_at: AT, mean_diff: 0.09, ci_low: 0.02, ci_high: 0.16 }] },
   load: { proposals_per_task: 0.02, finished_tasks: 610, decision_hours_median: 6.5, decided: 5, waiting: 1 },
   last_cycle: { id: '7', trigger: 'schedule', status: 'completed', budget_tokens: 200000, tokens_used: 41000, started_at: AT, completed_at: AT },
+  cycle_blocked: null,
   canary: {
     participants: 4,
     live: [
@@ -113,6 +115,16 @@ export const metrics = (): RsiMetrics => ({
   expiry: { expired: 3, demoted: 2, auto_demoted: 1, expiring: [{ candidate_id: '15', step: 'active', expires_at: EXPIRES, reevaluated: false }] },
 });
 
+export const rubric = (id: string, over: Partial<RsiRubric> = {}): RsiRubric => ({
+  id, surface: 'agent_task', scope_type: 'task_type', scope_id: 'sandbox:interactive', behavior: `행동 ${id}`, context: '있는 파일을 고칠 때', boundary: '새 파일은 아니다',
+  counterexamples: ['빈 폴더에서 시작'], status: 'draft', created_at: AT, evidence: 9, users: 3, has_candidate: false, ...over,
+});
+
+export const cycle = (id: string, over: Partial<RsiCycle> = {}): RsiCycle => ({
+  id, trigger: 'schedule', status: 'completed', budget_tokens: 200000, tokens_used: 41000, started_at: AT, completed_at: AT,
+  result: { rubrics: { saved: 2, rejected: {}, skipped_for_budget: 0 }, proposals: { saved: 1, rejected: {}, skipped_for_budget: 0 }, critic_independent: true, failed_rubrics: [] }, ...over,
+});
+
 export const killSwitch = (over: object = {}) => ({ killSwitch: { engaged: false, source: 'db', updatedAt: AT, ...over } });
 
 /** 화면이 여는 경로를 모두 채운다 — 시험은 다른 것만 바꿔 끼운다 */
@@ -122,6 +134,9 @@ export const routes = (over: Routes = {}): Routes => ({
   [`GET ${BASE}/candidates`]: () => ok(queue([candidate('12')])),
   [`GET ${BASE}/candidates/12`]: () => ok(detail()),
   [`GET ${BASE}/metrics`]: () => ok(metrics()),
+  [`GET ${BASE}/rubrics`]: () => ok({ rubrics: [rubric('4')] }),
+  [`GET ${BASE}/cycles/7`]: () => ok({ cycle: cycle('7') }),
+  ...Object.fromEntries(['6', '5', '4', '3'].map((id) => [`GET ${BASE}/cycles/${id}`, () => fail(404, 'NOT_FOUND', '사이클 을(를) 찾을 수 없습니다')])),
   'GET /api/addons': () => ok({ addons: [] }),
   ...over,
 });
