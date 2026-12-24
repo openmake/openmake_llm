@@ -35,7 +35,7 @@ describe('WebSocketHandler 앱 수준 ping (실제 소켓)', () => {
     const clients: WebSocket[] = [];
 
     beforeEach(async () => {
-        wss = new WebSocketServer({ port: 0 });
+        wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
         await new Promise<void>((r) => wss.once('listening', r));
         port = (wss.address() as { port: number }).port;
         wss.on('connection', (ws) => serverSockets.push(ws as ExtendedWebSocket));

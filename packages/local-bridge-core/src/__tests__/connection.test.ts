@@ -29,7 +29,8 @@ class FakeServer {
     constructor(private readonly autoPong = true) {}
 
     async start(): Promise<void> {
-        this.wss = new WebSocketServer({ port: 0, autoPong: this.autoPong });
+        // 주소를 비우면 macOS 가 다른 프로세스가 127.0.0.1 에서 쓰는 포트를 줄 수 있고, 그때 접속은 그 프로세스로 간다(12-24 staging 실패).
+        this.wss = new WebSocketServer({ host: '127.0.0.1', port: 0, autoPong: this.autoPong });
         await new Promise<void>((r) => this.wss.once('listening', r));
         this.port = (this.wss.address() as { port: number }).port;
         this.wss.on('connection', (ws) => {
