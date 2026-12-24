@@ -15,7 +15,8 @@
  *   6. agent_task_templates (작업 템플릿 — 조직 공유여도 본인이 만든 것만, 응답 키 agentTaskTemplates)
  *   7. user_memories (user_id 본인)
  *   8. agent_tasks (에이전트 작업의 목표·상태·결과 요약, 응답 키 agentTasks)
- *   9. add-on 소유 데이터 — 각 add-on 의 데이터 모듈(예: 스킬 add-on 의 skillManifests·agentSkills, 응답 키 동일).
+ *   9. user_oauth_identities (연결된 로그인 — 제공자·제공자의 사용자 번호·연결 시각, 응답 키 oauthIdentities)
+ *  10. add-on 소유 데이터 — 각 add-on 의 데이터 모듈(예: 스킬 add-on 의 skillManifests·agentSkills, 응답 키 동일).
  *      add-on 키가 Base 키(위 응답 키·user·timestamp·version·_meta)와 겹치면 Base 가 이기고 경고 로그를 남긴다.
  *
  * ⚠️ 비밀값은 싣지 않는다 — 비밀번호 해시·API 키 해시(user_api_keys)·암호화된 provider 키(user_external_api_keys)·
@@ -164,7 +165,7 @@ async function collectUserData(userId: string): Promise<Record<string, unknown>>
         }
     };
 
-    const [user, sessions, folders, customAgents, modelAssignments, taskTemplates, memories, agentTasks, addonParts] = await Promise.all([
+    const [user, sessions, folders, customAgents, modelAssignments, taskTemplates, memories, agentTasks, oauthIdentities, addonParts] = await Promise.all([
         safeQuery<Record<string, unknown>>('user',
             // 사용자가 쓴 값·설정만 더한다. password_hash 와 계정 보안 상태(failed_login_count·locked_until·
             // tokens_valid_after), 시스템이 정하는 minor_status 는 싣지 않는다.
@@ -215,6 +216,11 @@ async function collectUserData(userId: string): Promise<Record<string, unknown>>
                     LEFT(result, $2::int) AS result_summary, COALESCE(length(result) > $2::int, FALSE) AS result_truncated
              FROM agent_tasks WHERE user_id = $1 ORDER BY created_at DESC`,
             [userId, DATA_EXPORT_LIMITS.TASK_RESULT_SUMMARY_CHARS]),
+        safeQuery<Record<string, unknown>>('user_oauth_identities',
+            // 연결된 로그인 — 제공자가 준 토큰은 이 표에 없다(로그인할 때 쓰고 저장하지 않는다)
+            `SELECT provider, subject, created_at
+             FROM user_oauth_identities WHERE user_id = $1 ORDER BY created_at, provider`,
+            [userId]),
         collectAddonUserData(userId, failed),
     ]);
 
@@ -227,6 +233,7 @@ async function collectUserData(userId: string): Promise<Record<string, unknown>>
         agentTaskTemplates: taskTemplates,
         userMemories: memories,
         agentTasks,
+        oauthIdentities,
     };
     // Base 가 이긴다 — 응답의 모든 Base 키(봉투·카테고리·_meta)를 예약해 add-on 이 덮어쓰지 못하게 한다.
     const addonCategories = mergeAddonCategories(addonParts, new Set([...Object.keys(envelope), ...Object.keys(baseCategories), '_meta']));

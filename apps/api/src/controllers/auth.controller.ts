@@ -24,6 +24,7 @@ import { validate } from '../middlewares/validation';
 import { refreshLimiter } from '../middlewares/refresh-limiter';
 import { loginSchema, registerSchema, changePasswordSchema } from '../schemas';
 import { createAuthOAuthController } from './auth-oauth.controller';
+import { createAuthIdentitiesController } from './auth-identities.controller';
 import { auditLoginSucceeded } from './auth-login-audit';
 
 // OAuth cleanup 재수출 (server.ts에서 import하는 경로 유지)
@@ -65,6 +66,9 @@ class AuthController {
         this.router.get('/me', optionalAuth, this.getCurrentUser.bind(this));
         this.router.get('/password', requireAuth, this.getPasswordOptions.bind(this));
         this.router.put('/password', requireAuth, validate(changePasswordSchema), this.changePassword.bind(this));
+
+        // ===== 연결된 로그인 (auth-identities.controller.ts) =====
+        this.router.use('/identities', createAuthIdentitiesController());
 
         // ===== Token Refresh =====
         this.router.post('/refresh', refreshLimiter, this.refresh.bind(this));

@@ -208,7 +208,7 @@ describe('ApiKeyService', () => {
             mockCountUserApiKeys.mockResolvedValue(0);
             mockCreateApiKey.mockResolvedValue(makeDbKey());
 
-            await service.createKey({ userId: 'user-001', name: '키' });
+            await service.createKey({ userId: 'user-001', name: '키', scopes: ['*'] });
 
             const callArg = mockCreateApiKey.mock.calls[0][0];
             expect(callArg.expiresAt).toBeUndefined();
@@ -229,7 +229,7 @@ describe('ApiKeyService', () => {
             mockCountUserApiKeys.mockResolvedValue(0);
             mockCreateApiKey.mockResolvedValue(makeDbKey());
 
-            await service.createKey({ userId: 'user-001', name: '키 이름' });
+            await service.createKey({ userId: 'user-001', name: '키 이름', scopes: ['*'] });
 
             expect(mockCreateApiKey).toHaveBeenCalledWith(
                 expect.objectContaining({

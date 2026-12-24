@@ -461,7 +461,7 @@ export class UnifiedDatabase {
         last4: string;
         name: string;
         description?: string;
-        scopes?: string[];
+        scopes: string[];
         allowedModels?: string[];
         expiresAt?: string;
     }): Promise<UserApiKey> {

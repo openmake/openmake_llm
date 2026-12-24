@@ -63,10 +63,20 @@ export function isTypeOnlySource(file, text) {
   if (diagnostics?.length) return false;
   return outputText.split('\n').every(line => !line.trim() || COMMONJS_PREAMBLE.has(line.trim()));
 }
-export function assertExecuted(related, report) {
+// Every changed file needs a related test that really ran. The one exception is a changed test file that skips itself where
+// its dependency is missing (a real Chrome, a Redis): the manifest "localOnlyTests" names it with a reason, Jest must still
+// have loaded it, and it excuses only itself — product source covered by nothing else still fails. Returns what was excused.
+export function assertExecuted(related, report, localOnlyTests = manifest.localOnlyTests ?? {}) {
+  const results = report.testResults || [];
+  const notExecuted = [];
   for (const [source, paths] of related) {
-    if (!(report.testResults || []).some(result => paths.includes(result.name) && (result.assertionResults || []).some(assertion => assertion.status === 'passed'))) throw new Error(`No executed related tests for ${source} (all skipped or missing)`);
+    if (results.some(result => paths.includes(result.name) && (result.assertionResults || []).some(assertion => assertion.status === 'passed'))) continue;
+    const reason = localOnlyTests[source];
+    const own = results.find(result => paths.includes(result.name) && result.name.endsWith(`/${source}`));
+    if (!reason || !own?.assertionResults?.length || !own.assertionResults.every(assertion => assertion.status === 'pending')) throw new Error(`No executed related tests for ${source} (all skipped or missing); a test file that cannot run in CI needs a reason in scripts/ci/feature-checks.manifest.json "localOnlyTests"`);
+    notExecuted.push({ file: source, reason });
   }
+  return notExecuted;
 }
 function execute(command, args, options = {}) {
   const result = spawnSync(command, args, { cwd: repoRoot, stdio: 'inherit', ...options });
@@ -172,6 +182,7 @@ export function runFeatures(files, options = {}) {
   const root = options.cwd || repoRoot;
   const run = (command, args, config = {}) => execute(command, args, { cwd: root, env: options.env || process.env, ...(options.stdio ? { stdio: options.stdio } : {}), ...config });
   const { selection, related, tests, typeOnly } = selectRelatedTests(files, { cwd: root, env: options.env, log: options.log });
+  let notExecuted = [];
   if (tests.size) {
     const temporary = mkdtempSync(resolve(tmpdir(), 'omk-feature-jest-'));
     try {
@@ -179,7 +190,8 @@ export function runFeatures(files, options = {}) {
       // Serial (the files share one test database), but in a worker that jest.config's workerIdleMemoryLimit replaces:
       // in band, the memory of 1000+ suites piles up in one process until the heap limit kills it.
       run(process.execPath, [resolve(root, 'node_modules/jest/bin/jest.js'), '--config', 'apps/api/jest.config.js', '--maxWorkers=1', '--json', '--outputFile', report, '--runTestsByPath', ...tests]);
-      assertExecuted(related, JSON.parse(readFileSync(report)));
+      notExecuted = assertExecuted(related, JSON.parse(readFileSync(report)));
+      for (const { file, reason } of notExecuted) (options.log || console.error)(`Local-only test NOT run here (${reason}): ${file}`);
     } finally { rmSync(temporary, { recursive: true, force: true }); }
   }
   if (selection.web) run('npm', ['run', 'test:web']);
@@ -220,7 +232,7 @@ export function runFeatures(files, options = {}) {
     for (const file of executed) run('bash', [file]);
     iosScripts = { platform, executed, delegatedToMacJob: [...(platform === 'darwin' ? [] : macOnly), ...macJobOnly] };
   }
-  return { selection, relatedTests: [...tests].map(path => relative(root, path)), typeOnly, ...(hostSetup ? { hostSetup } : {}), ...(iosScripts ? { iosScripts } : {}) };
+  return { selection, relatedTests: [...tests].map(path => relative(root, path)), typeOnly, ...(notExecuted.length ? { notExecuted } : {}), ...(hostSetup ? { hostSetup } : {}), ...(iosScripts ? { iosScripts } : {}) };
 }
 const isMain = isEntrypoint(import.meta.url);
 if (isMain && process.argv[2] === '--select-only') {

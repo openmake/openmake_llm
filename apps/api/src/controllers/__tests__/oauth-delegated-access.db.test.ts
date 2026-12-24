@@ -420,10 +420,14 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
 
     it('⑤ 폐기 전에 인증을 통과한 요청이 도중에 만든 키·트리거도 닫는다', async () => {
         const { id, email } = await signUp('in-flight');
-        const pending = oauth(email);
-        await untilCut(id);
-        await plant(id);
-        await pending;
+        await q(`INSERT INTO agent_tasks (id, user_id, goal, status) VALUES ($1, $2, 'g', 'running')`, [`${id}-before`, id]);
+        // 첫 정리가 취소한 작업을 멈추는 자리에서 만든다 — 마지막 정리는 그 뒤에 온다. 시간으로 맞추면 두 정리 사이가
+        // 최소 200ms 라, 느린 CI 에서는 다 만들기 전에 마지막 정리가 끝난다.
+        const planted = jest.fn(() => plant(id));
+        mockStopTasks.mockImplementationOnce(planted);
+        await oauth(email);
+        await planted.mock.results[0].value; // 만들다 실패하면 서비스가 삼킨다 — 여기서 드러낸다
+        expect(revokedDetails()).toEqual([expect.objectContaining({ revokedApiKeys: 1 })]);
         expect(await apiKeys(id)).toBe(0);
         expect(await openCounts(id)).toEqual(ALL_CLOSED);
     });

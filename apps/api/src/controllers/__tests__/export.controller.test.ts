@@ -72,6 +72,8 @@ const TEMPLATE_ROWS = [
     },
 ];
 
+const IDENTITY_ROWS = [{ provider: 'google', subject: 'g-123', user_id: 'u1', created_at: '2026-03-04T00:00:00Z', access_token: SECRET }];
+
 /** `SELECT a, b, c FROM` 의 컬럼만 남긴다(`*` 면 전부) — 쿼리가 고른 컬럼만 응답에 나가는지 보려고. */
 function pickSelected(sql: string, row: Record<string, unknown>): Record<string, unknown> {
     const list = /^\s*SELECT\s+([\s\S]+?)\s+FROM\s/i.exec(sql)?.[1] ?? '*';
@@ -89,6 +91,7 @@ function armPool(failTable?: string) {
         if (sql.includes('FROM conversation_folders')) return { rows: FOLDER_ROWS.map((r) => pickSelected(sql, r)) };
         if (sql.includes('FROM model_assignments')) return { rows: ASSIGNMENT_ROWS.map((r) => pickSelected(sql, r)) };
         if (sql.includes('FROM agent_task_templates')) return { rows: TEMPLATE_ROWS.map((r) => pickSelected(sql, r)) };
+        if (sql.includes('FROM user_oauth_identities')) return { rows: IDENTITY_ROWS.map((r) => pickSelected(sql, r)) };
         if (sql.includes('FROM users ')) return { rows: [pickSelected(sql, USER_ROW)] };
         return { rows: [] };
     });
@@ -168,6 +171,20 @@ describe('export controller — user_memories', () => {
         expect(body._meta.counts.userMemories).toBe(0);
         expect(body._meta.failedCategories).toContain('user_memories');
         expect(body._meta.partial).toBe(true);
+    });
+});
+
+describe('export controller — 연결된 로그인', () => {
+    it('본인의 신원 행만(user_id = $1) 싣고, 이름으로 고르지 않은 열은 나가지 않는다', async () => {
+        armPool();
+        const res = await request(app).get('/api/users/me/export').expect(200);
+        const [sql, params] = callFor('user_oauth_identities');
+        expect(whereOf(sql)).toBe('user_id = $1');
+        expect(params).toEqual(['u1']);
+        const body = JSON.parse(res.text);
+        expect(body.oauthIdentities).toEqual([{ provider: 'google', subject: 'g-123', created_at: '2026-03-04T00:00:00Z' }]);
+        expect(body._meta.counts.oauthIdentities).toBe(1);
+        expect(res.text).not.toContain(SECRET);
     });
 });
 

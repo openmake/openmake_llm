@@ -39,7 +39,7 @@ describe('API 키 소켓의 스코프 (실제 소켓)', () => {
 
     beforeEach(async () => {
         jest.clearAllMocks();
-        wss = new WebSocketServer({ port: 0 });
+        wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
         await new Promise<void>((r) => wss.once('listening', r));
         const cluster = Object.assign(new EventEmitter(), { clusterName: 'test', getStats: () => ({}), getNodes: () => [] }) as unknown as ClusterManager;
         handler = new WebSocketHandler(wss, cluster);

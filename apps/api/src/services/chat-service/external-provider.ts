@@ -190,7 +190,7 @@ export async function runExternalStream(
     const startedAt = Date.now();
     // TTFT 분해 계측 — 구간 계산은 호출부(ws-chat-handler)가 상위 시작 시각과 함께 수행.
     const timings: ChatTimings = {
-        enteredAt: enteredAtMs, firstLlmCallAt: 0, firstChunkAt: 0, toolMs: 0, turns: 0,
+        enteredAt: ctx.timings?.enteredAt ?? enteredAtMs, firstLlmCallAt: 0, firstChunkAt: 0, toolMs: 0, turns: 0,
     };
     ctx.timings = timings;
     let errorCode: string | null = null;
@@ -523,7 +523,7 @@ export async function runExternalStream(
             errorCode,
             ...(directCostUsdMicrosTotal !== undefined ? { directCostUsdMicros: directCostUsdMicrosTotal } : {}),
         });
-        recordChatRequestFireAndForget({ provenance, req, resolved, ctx, status: classifyChatOutcome(err), errorCode, inputTokens: inputTokensTotal, outputTokens: outputTokensTotal, costUsdMicros: directCostUsdMicrosTotal });
+        ctx.recordFailure = () => recordChatRequestFireAndForget({ provenance, req, resolved, ctx, status: classifyChatOutcome(err, req.abortSignal), errorCode, inputTokens: inputTokensTotal, outputTokens: outputTokensTotal, costUsdMicros: directCostUsdMicrosTotal });
         throw err;
     }
 

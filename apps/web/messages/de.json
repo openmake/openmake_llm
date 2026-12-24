@@ -223,6 +223,18 @@
       "title": "Langzeit-Erinnerungen verwenden",
       "description": "Wenn diese Option deaktiviert ist, werden gespeicherte Erinnerungen nicht mehr angewendet und keine neuen automatisch gelernt. Bestehende Erinnerungen können unten verwaltet werden."
     },
+    "linkedLogins": {
+      "title": "Verknüpfte Anmeldungen",
+      "connectedAt": "Verknüpft: {date}.",
+      "lastMethod": "Dies ist die einzige Möglichkeit, sich bei Ihrem Konto anzumelden, und kann daher nicht getrennt werden. Legen Sie zuerst ein Passwort fest.",
+      "disconnect": "Trennen",
+      "disconnectAria": "{provider} trennen",
+      "confirm": "{provider} trennen?\n\nSie bleiben hier angemeldet. Wenn Sie sich später mit einem {provider}-Konto anmelden, das dieselbe E-Mail-Adresse wie dieses Konto verwendet, wird es wieder verknüpft.",
+      "disconnected": "{provider} wurde getrennt.",
+      "failed": "Trennen fehlgeschlagen. Versuchen Sie es später erneut.",
+      "empty": "Keine sozialen Anmeldungen verknüpft. Sie erscheinen hier, sobald Sie sich mit einer anmelden.",
+      "loadFailed": "Verknüpfte Anmeldungen konnten nicht geladen werden. Laden Sie die Seite in Kürze neu."
+    },
     "passwordChange": {
       "title": "Passwort ändern"
     },

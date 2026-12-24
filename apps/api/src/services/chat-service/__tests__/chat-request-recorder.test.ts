@@ -21,6 +21,13 @@ describe('classifyChatOutcome', () => {
         expect(classifyChatOutcome(new Error('Request was aborted.'))).toBe('aborted');
         expect(classifyChatOutcome(new Error('500 upstream'))).toBe('error');
     });
+
+    it('신호가 중단이면 오류 문구와 상관없이 중단이고, 중단되지 않은 신호는 결과를 바꾸지 않는다', () => {
+        const controller = new AbortController();
+        expect(classifyChatOutcome(new Error('500 upstream'), controller.signal)).toBe('error');
+        controller.abort();
+        expect(classifyChatOutcome(new Error('500 upstream'), controller.signal)).toBe('aborted');
+    });
 });
 
 describe('recordChatRequestFireAndForget', () => {

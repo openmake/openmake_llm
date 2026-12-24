@@ -65,7 +65,7 @@ export class ApiKeyRepository extends BaseRepository {
         last4: string;
         name: string;
         description?: string;
-        scopes?: string[];
+        scopes: string[];
         allowedModels?: string[];
         expiresAt?: string;
     }): Promise<UserApiKey> {
@@ -82,7 +82,7 @@ export class ApiKeyRepository extends BaseRepository {
                 params.last4,
                 params.name,
                 params.description || null,
-                JSON.stringify(params.scopes || ['*']),
+                JSON.stringify(params.scopes),
                 JSON.stringify(params.allowedModels || ['*']),
                 params.expiresAt || null,
                 params.encryptedKey
