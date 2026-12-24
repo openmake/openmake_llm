@@ -6,7 +6,7 @@ import React, { act, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
-import { fail, ok, type Routes, type View } from './install-harness';
+import { ok, type Routes, type View } from './install-harness';
 import type { RsiAction, RsiActionState, RsiCandidate, RsiCandidateDetail, RsiConfig, RsiCycle, RsiGate, RsiMetrics, RsiObserved, RsiRubric } from '../../apps/web/lib/rsi-admin';
 
 export const BASE = '/api/admin/rsi';
@@ -135,8 +135,7 @@ export const routes = (over: Routes = {}): Routes => ({
   [`GET ${BASE}/candidates/12`]: () => ok(detail()),
   [`GET ${BASE}/metrics`]: () => ok(metrics()),
   [`GET ${BASE}/rubrics`]: () => ok({ rubrics: [rubric('4')] }),
-  [`GET ${BASE}/cycles/7`]: () => ok({ cycle: cycle('7') }),
-  ...Object.fromEntries(['6', '5', '4', '3'].map((id) => [`GET ${BASE}/cycles/${id}`, () => fail(404, 'NOT_FOUND', '사이클 을(를) 찾을 수 없습니다')])),
+  [`GET ${BASE}/cycles`]: () => ok({ cycles: [cycle('7')] }),
   'GET /api/addons': () => ok({ addons: [] }),
   ...over,
 });

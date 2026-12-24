@@ -16,8 +16,8 @@ export const RSI_REASON_MAX = 500;
 /** 지표 기간(일) — 서버는 1~365 를 받는다 */
 export const RSI_METRICS_DAYS = [7, 30, 90] as const;
 export const RSI_METRICS_DEFAULT_DAYS = 30;
-/** 실행 내역에 보이는 사이클 수 — 하나씩 읽으므로 적게 둔다 */
-export const RSI_RECENT_CYCLES = 5;
+/** 실행 내역에 보이는 사이클 수 */
+export const RSI_RECENT_CYCLES = 10;
 
 /** 승인 대기가 맨 앞 — 서버의 목록 순서와 같다 */
 export const RSI_STATUSES = ["gated", "draft", "pilot", "sealed", "approved", "canary", "active", "demoted", "rejected", "expired"] as const;
@@ -341,7 +341,7 @@ export const RsiAdminApi = {
   reviewRubric: (id: string, body: { decision: "accept" | "reject"; reason: string; review_hash?: string }) =>
     ApiClient.post(`${BASE}/rubrics/${encodeURIComponent(id)}/review`, body),
   runCycle: async (budgetTokens: number) => (await ApiClient.post<ApiSuccess<{ id: string }>>(`${BASE}/cycles/run`, { budget_tokens: budgetTokens })).data.id,
-  cycle: async (id: string) => (await read<{ cycle: RsiCycle }>(`${BASE}/cycles/${encodeURIComponent(id)}`, "cycle", ({ cycle }) => ({ cycle: completeCycle(cycle) })))?.cycle ?? null,
+  cycles: () => read<{ cycles: RsiCycle[] }>(`${BASE}/cycles${queryOf({ limit: String(RSI_RECENT_CYCLES) })}`, "cycles", ({ cycles }) => ({ cycles: list(cycles).map(completeCycle) })),
   metrics: (days: number) => read<RsiMetrics>(`${BASE}/metrics${queryOf({ days: String(days) })}`, "candidates", completeMetrics),
   participants: () => read<RsiParticipants>(`${BASE}/canary/participants`, "participants"),
 };
@@ -361,7 +361,7 @@ export const rsiKeys = {
   candidate: (id: string) => ["rsi", "candidate", id] as const,
   waiting: ["rsi", "waiting"] as const,
   rubrics: (status: string) => ["rsi", "rubrics", status] as const,
-  cycle: (id: string) => ["rsi", "cycle", id] as const,
+  cycles: ["rsi", "cycles"] as const,
   metrics: (days: number) => ["rsi", "metrics", days] as const,
   participants: ["rsi", "participants"] as const,
   canary: ["rsi", "canary-opt-in"] as const,

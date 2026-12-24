@@ -49,7 +49,7 @@ const SCREENS: Array<[string, ReactNode, string, object]> = [
   ['지표', <MetricsView key="m" />, 'metrics', metrics()],
   ['루브릭', <RubricReview key="r" />, 'rubrics', { rubrics: [rubric('4', { evidence_summary: detail().evidence })] }],
   ['사이클의 예산', <Cycles key="b" />, 'config', config()],
-  ['사이클', <Cycles key="y" />, 'cycles/7', { cycle: cycle('7', { result: { ...cycle('7').result, proposals: { saved: 0, rejected: { duplicate: 2 }, skipped_for_budget: 1 }, proposals_blocked: 'pending_full', failed_rubrics: ['4'], error: 'error' } }) }],
+  ['사이클', <Cycles key="y" />, 'cycles', { cycles: [cycle('7', { result: { ...cycle('7').result, proposals: { saved: 0, rejected: { duplicate: 2 }, skipped_for_budget: 1 }, proposals_blocked: 'pending_full', failed_rubrics: ['4'], error: 'error' } })] }],
   ['후보 큐', <CandidateQueue key="q" filter={{}} onFilter={() => {}} />, 'candidates', queue([candidate('12')])],
   ['승인 전 상세', <CandidateDetail key="d" id="12" />, 'candidates/12', detail({ gate: review, rejection })],
   ['승인 뒤 상세', <CandidateDetail key="p" id="12" />, 'candidates/12', promoted({ promotion: { ...promoted().promotion!, observed: observed({ median_tokens: 30000, violations: ['success_drop'] }) } })],
