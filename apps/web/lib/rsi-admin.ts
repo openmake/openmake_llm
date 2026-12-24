@@ -248,7 +248,7 @@ export interface RsiMetrics {
     runs: number; spent_tokens: number; tokens_per_approval: number | null; fixes: number; breaks: number;
     sealed_trend: Array<{ candidate_id: string; completed_at: string; mean_diff: number; ci_low: number; ci_high: number }>;
   };
-  load: { proposals_per_task: number | null; finished_tasks: number; decision_hours_median: number | null; decided: number; waiting: number; /** 결정을 기다리는 정리 제안(v2.8) */ open_suggestions?: number };
+  load: { proposals_per_task: number | null; finished_tasks: number; decision_hours_median: number | null; decided: number; waiting: number; /** 결정을 기다리는 정리 제안(v2.8)과 이슈 초안(v2.9) */ open_suggestions?: number; open_issues?: number };
   last_cycle: {
     id: string; trigger: string; status: string; budget_tokens: number; tokens_used: number; started_at: string; completed_at: string | null;
   } | null;
