@@ -29,7 +29,7 @@ const SCORE = {
         { n: 1, src: '1-1-1', pickup: true, notes: 'D4/4', lyrics: { 1: '봄-' } },
         { n: 2, src: '1-1-2', marks: ['repeat-start'], notes: 'G4/8 A4/8 B4/8. C5/16 D5/4 B4/4', lyrics: { 1: '이 오는 길 따라', 2: '산에 오는 비를' } },
         { n: 3, src: '1-1-3', notes: 'A4/4t B4/4t C5/4t B4/2', lyrics: { 1: '꽃이 핀', 2: '새가 운' } },
-        { n: 4, src: '1-1-4', ending: [1], marks: ['repeat-end'], notes: 'F#4/2. R/4', lyrics: { 1: '다' } },
+        { n: 4, src: '1-1-4', ending: [1], marks: ['repeat-end'], notes: 'F#4/2. D4/4', lyrics: { 1: '다 뒷-' } }, // 2절의 첫 음절은 1절 차례의 끝 박에서 부른다
         { n: 5, src: '1-2-1', ending: [2], notes: 'G4/2. R/4', lyrics: { 2: '다' } },
         { n: 6, src: '1-2-2', marks: ['segno'], notes: 'E5/4 D5/4 D5/4 C#5/4!', lyrics: '노래하자' },
         { n: 7, src: '1-2-3', marks: ['to-coda'], notes: 'D5/2 B4/2', lyrics: '다 함' },
@@ -85,7 +85,7 @@ describe('악보 → PPTX 실증', { skip: !ENABLED && 'OMK_SCORE_LIVE_TEST=1 �
         const lyrics = await sh(`python3 -c "
 from pptx import Presentation
 print(''.join(s.text_frame.text for p in Presentation('시험.pptx').slides for s in p.shapes if s.has_text_frame).replace(' ', ''))"`);
-        assert.equal(lyrics.stdout.trim(), '봄이오는길따라꽃이핀다산에오는비를새가운다노래하자다함께노래하자다함끝');
+        assert.equal(lyrics.stdout.trim(), '봄이오는길따라꽃이핀다뒷산에오는비를새가운다노래하자다함께노래하자다함끝');
     });
 
     it("'-' 로 시작하는 곡명도 파일 이름과 옵션이 섞이지 않는다", async () => {
