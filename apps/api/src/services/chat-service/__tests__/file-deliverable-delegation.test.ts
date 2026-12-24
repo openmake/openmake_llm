@@ -198,6 +198,19 @@ describe('작업 카드를 그리지 않는 클라이언트(iOS·REST·디스코
     });
 });
 
+it('작성창에서 고른 승인 모드를 위임에 넘긴다 — 확정한 위임인지 함께 알리고, 고르지 않았으면 넘기지 않는다', async () => {
+    const approvalOf = async (req: Parameters<typeof chat>[0], o?: Parameters<typeof chat>[1]) => {
+        mockRunOrchestrationTool.mockClear();
+        await chat(req, o);
+        return (mockRunOrchestrationTool.mock.calls[0][0] as { approval?: unknown }).approval;
+    };
+    const attached = { message: MAKE_PPTX, attachments: { images: [IMAGE] } };
+    expect(await approvalOf({ ...attached, taskApprovalPolicy: 'none' })).toEqual({ chosen: 'none', confirmed: true });
+    expect(await approvalOf(attached)).toBeUndefined();
+    const own = { message: '파일 분석해서 정리한 다음 파일로 저장해둬', taskApprovalPolicy: 'none' as const };
+    expect(await approvalOf(own, { replies: [{ goal: '분석' }] })).toEqual({ chosen: 'none', confirmed: false });
+});
+
 describe('맡겨도 할 수 없는 턴에는 위임 도구를 보이지 않는다 — 위임 확정과 같은 조건', () => {
     const offers = async (req: Parameters<typeof chat>[0]) => {
         const { calls } = await chat({ taskCards: undefined, ...req });

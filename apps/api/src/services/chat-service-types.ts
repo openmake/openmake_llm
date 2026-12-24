@@ -156,6 +156,8 @@ export interface ChatMessageRequest {
     approvalCards?: boolean;
     /** 클라이언트가 맡긴 에이전트 작업의 카드를 그린다(WS taskCards) — 아니면 맡긴 턴도 종전대로 모델이 답한다 */
     taskCards?: boolean;
+    /** 작성창에서 사용자가 고른 에이전트 작업 승인 모드(WS taskApprovalPolicy) — 고른 적 없으면 없음(서버 기본값) */
+    taskApprovalPolicy?: TaskSandboxApprovalPolicy;
     /** 위임이 확정된 턴 — 카드를 그리는 웹 채팅만 싣는다(sockets/ws-chat-handler). 못 맡기면 message-pipeline 이 미룬 사전 작업을 하고 일반 경로로 간다 */
     delegation?: import('./chat-service/confirmed-delegation').TurnDelegation;
     /**
@@ -166,4 +168,5 @@ export interface ChatMessageRequest {
         onToolCalls: (calls: Array<{ name: string; args: Record<string, unknown> }>, turn: number) => void;
         dryRun?: boolean;
     };
-}
+}import type { TaskSandboxApprovalPolicy } from '../config/task-sandbox';
+

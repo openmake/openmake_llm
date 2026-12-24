@@ -99,6 +99,21 @@ describe('processChat — 위임 작업 첨부', () => {
 describe('processChat — 위임이 확정된 턴의 작업 게이트', () => {
     const delegation = () => ({ goalFrom: 'message', webSearchOn: false, prepare: jest.fn(async () => ({ webSearchContext: '미룬 검색' })) });
 
+    it('사용자 메시지를 붙인 이미지와 함께 대화에 저장한 뒤에 맡긴다', async () => {
+        const order: string[] = [];
+        mockSaveUser.mockImplementationOnce(async () => { order.push('저장'); });
+        mockProcessMessage.mockImplementationOnce(async () => { order.push('맡김'); return '맡겼습니다'; });
+        const asked = params({ delegation: delegation(), message: '이 이미지로 pptx 파일을 만들어줘', images: [PNG_DATA_URL], taskApprovalPolicy: 'none' });
+        await ChatRequestHandler.processChat(asked);
+        expect(order).toEqual(['저장', '맡김']);
+        expect(mockSaveUser).toHaveBeenCalledTimes(1);
+        const saved = mockSaveUser.mock.calls[0];
+        expect(saved[2]).toBe('이 이미지로 pptx 파일을 만들어줘');
+        expect(saved.at(-1)).toEqual({ images: [PNG_DATA_URL] });
+        expect(mockProcessMessage.mock.calls[0][0]).toMatchObject({ taskApprovalPolicy: 'none', delegation: { goalFrom: 'message' } });
+        expect(mockSaveAssistant).toHaveBeenCalledTimes(1);
+    });
+
     it('맡겼으면 작업을 제안하지 않는다', async () => {
         const result = await ChatRequestHandler.processChat(params({ delegation: delegation() }));
         expect(mockStartTaskGate.mock.calls.map(([input]) => input.delegated)).toEqual([true]);

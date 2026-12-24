@@ -420,6 +420,7 @@ export async function runToolCallBatch(params: {
                     ...(req.userLanguagePreference ? { userLanguage: req.userLanguagePreference } : {}),
                     ...(req.abortSignal ? { signal: req.abortSignal } : {}),
                     attachments: req.attachments,
+                    ...(req.taskApprovalPolicy ? { approval: { chosen: req.taskApprovalPolicy, confirmed: req.delegation !== undefined } } : {}),
                     ...(req.clientRequestId ? { requestId: req.clientRequestId } : {}),
                     // 요청 세션(접근 검사를 지난 것) — 위임이 이번 턴 첨부가 없을 때 이전 메시지 이미지를 찾는 범위
                     ...(req.sessionId ? { sessionId: req.sessionId } : {}),

@@ -1,6 +1,6 @@
 /**
  * delegate_agent_task — 위임 작업도 조직 승인 하한(129)을 지난다(종전엔 서버 기본값으로만 돌아 하한보다 느슨할 수 있었다).
- * 위임은 정책을 받지 않으므로 정하지 않은 값으로 withOrgApprovalFloor 를 부르고(채팅 사용자 = 작업 소유자), 그 결과를 실행에 싣는다.
+ * 사용자가 승인 모드를 고르지 않았으면 정하지 않은 값으로 withOrgApprovalFloor 를 부르고(채팅 사용자 = 작업 소유자), 그 결과를 실행에 싣는다.
  * 하한 계산 자체는 services/agent-task/__tests__/org-approval-floor.test.ts 가 본다.
  */
 const createAgentTask = jest.fn();
@@ -56,6 +56,40 @@ describe('runOrchestrationTool(delegate_agent_task) — 조직 승인 하한', (
         expect((await run('승인 2')).needs_approval).toBe(true);
         withOrgApprovalFloor.mockResolvedValue('none');
         expect((await run('승인 3')).needs_approval).toBe(false);
+    });
+
+    describe('작성창에서 고른 승인 모드', () => {
+        const before = process.env.TASK_SANDBOX_APPROVAL_POLICY;
+        afterEach(() => {
+            if (before === undefined) delete process.env.TASK_SANDBOX_APPROVAL_POLICY;
+            else process.env.TASK_SANDBOX_APPROVAL_POLICY = before;
+        });
+        const requested = async (approval: { chosen: 'all' | 'high-risk' | 'none'; confirmed: boolean }) => {
+            withOrgApprovalFloor.mockClear();
+            withOrgApprovalFloor.mockImplementation(async (_user: string, policy: unknown) => policy);
+            execute.mockClear();
+            await runOrchestrationTool({ name: 'delegate_agent_task', args: { goal: '보고서' }, userCtx, approval });
+            expect(execute.mock.calls[0][0].approvalPolicy).toBe(withOrgApprovalFloor.mock.calls[0][1]);
+            return withOrgApprovalFloor.mock.calls[0][1];
+        };
+
+        it('서버가 요청을 보고 확정한 위임은 고른 모드 그대로 맡긴다', async () => {
+            process.env.TASK_SANDBOX_APPROVAL_POLICY = 'high-risk';
+            for (const chosen of ['all', 'high-risk', 'none'] as const) expect(await requested({ chosen, confirmed: true })).toBe(chosen);
+        });
+
+        it('모델이 스스로 고른 위임은 서버 기본값보다 느슨해지지 않는다', async () => {
+            process.env.TASK_SANDBOX_APPROVAL_POLICY = 'high-risk';
+            expect(await requested({ chosen: 'none', confirmed: false })).toBe('high-risk');
+            expect(await requested({ chosen: 'all', confirmed: false })).toBe('all');
+        });
+
+        it('조직 하한이 더 엄격하면 하한이 이긴다', async () => {
+            withOrgApprovalFloor.mockResolvedValue('all');
+            await runOrchestrationTool({ name: 'delegate_agent_task', args: { goal: '보고서' }, userCtx, approval: { chosen: 'none', confirmed: true } });
+            expect(withOrgApprovalFloor).toHaveBeenCalledWith('3', 'none');
+            expect(execute.mock.calls[0][0].approvalPolicy).toBe('all');
+        });
     });
 
     it('게스트는 하한을 묻기 전에 거절한다', async () => {
