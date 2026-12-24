@@ -48,6 +48,35 @@ describe('eval:rsi', () => {
         expect(wrong).toMatchObject({ status: 1, output: expect.stringContaining('등록한 계획과 다릅니다') });
     }, CLI_TIMEOUT_MS);
 
+    test('--stage preflight 는 DB 없이도 표를 내고, 막힌 것이 있으면 1 로 끝난다. 접속 정보는 있고 없음만 나온다', async () => {
+        const { status, output } = await runCli(SCRIPT, [...real, '--stage', 'preflight'], { ...env, LLM_API_KEY: 'cli-test-key-never-printed' });
+        expect(status).toBe(1);
+        expect(output).toMatch(/✗ 환경 변수\(모든 단계를 막는다\): 필수 — DATABASE_URL 없음, JWT_SECRET 있음.*LLM_API_KEY 있음/);
+        expect(output).toMatch(/✗ DB·마이그레이션.*확인하지 못했다: DATABASE_URL 이 없다/);
+        expect(output).toMatch(/✓ 케이스: 봉인 \d+건/);
+        expect(output).toMatch(/봉인\s+케이스 \d+건 · 실행 [\d,]+번 · 약 [\d,]+토큰/);
+        expect(output).toMatch(/막힌 것 \d+개: 환경 변수, .*봉인을 열 수 없다/);
+        expect(output).toMatch(/프로토콜 해시: [0-9a-f]{64}/);
+        expect(output).not.toContain('cli-test-key-never-printed');
+        expect(output).not.toContain(env.JWT_SECRET);
+    }, CLI_TIMEOUT_MS);
+
+    test('연기 시험은 해시부터 다른 계획이고, 막히면 모델을 부르기 전에 끝난다', async () => {
+        const unreachable = { ...env, DATABASE_URL: 'postgresql://127.0.0.1:1/none', LLM_BASE_URL: 'http://127.0.0.1:1/v1' };
+        const [plan, smoke, noDb, blocked] = await Promise.all([
+            runCli(SCRIPT, [...real, '--plan'], env),
+            runCli(SCRIPT, [...real, '--stage', 'smoke', '--plan'], env),
+            runCli(SCRIPT, [...real, '--stage', 'smoke'], env),
+            runCli(SCRIPT, [...real, '--stage', 'smoke'], unreachable),
+        ]);
+        const hash = (output: string): string | undefined => /프로토콜 해시: ([0-9a-f]{64})/.exec(output)?.[1];
+        expect(hash(smoke.output)).toBeDefined();
+        expect(hash(smoke.output)).not.toBe(hash(plan.output));
+        expect(noDb).toMatchObject({ status: 1, output: expect.stringContaining('DATABASE_URL 이 필요합니다') });
+        expect(blocked).toMatchObject({ status: 1, output: expect.stringMatching(/막힌 것 \d+개: .*DB·마이그레이션.*돌리지 않는다/) });
+        expect(blocked.output).not.toContain('RSI 쌍 평가');
+    }, CLI_TIMEOUT_MS);
+
     test('모델군을 넣으면 해시가 달라지고, 배정과 정렬은 DB 가 있어야 읽는다', async () => {
         const [single, group, align, badSplit] = await Promise.all([
             runCli(SCRIPT, [...real, '--plan'], env),
@@ -75,7 +104,7 @@ describe('출력', () => {
     });
     const outcomes = [outcome('d:a', 0, 3), outcome('d:b', 3, 1), { ...outcome('d:c', 3, 3), baselineTokens: 0, candidateTokens: 0 }];
     const stage = {
-        split: 'sealed' as const, status: 'completed' as const, statusReason: null, plannedCases: 3, outcomes, spentTokens: 1234,
+        split: 'sealed' as const, runId: 'r1', status: 'completed' as const, statusReason: null, plannedCases: 3, outcomes, spentTokens: 1234,
         excludedPairs: 0, excludedByArm: { baselineOnly: 0, both: 0 }, lastExclusion: null, candidateErrors: 0, lastCandidateError: null,
     };
 

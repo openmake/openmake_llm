@@ -1,8 +1,9 @@
 /**
  * @module data/repositories/rsi-evaluation-repository
- * @description `rsi_evaluations`(245) — RSI 후보의 쌍 평가 기록. 분할마다 한 행. 시작할 때 만들고(running) 끝나면 결과를 채운다 —
- * 도중에 죽은 봉인 평가도 행이 남아, 같은 후보가 봉인 케이스를 다시 보는 일을 막는다.
+ * @description `rsi_evaluations`(245) — RSI 후보의 쌍 평가 기록. 분할마다 한 행. 시작할 때 만들고(running), 도는 동안 잰 데까지를 적고, 끝나면 결과를 채운다 —
+ * 도중에 죽은 봉인 평가도 행이 남아, 같은 후보가 봉인 케이스를 다시 보는 일을 막는다. 이어 돌리는 실행은 그 행을 이어받는다.
  */
+import { evalOwnedTaskId, evalTaskKey } from '../../config/evaluation-run';
 import { BaseRepository } from './base-repository';
 
 export type RsiEvaluationStatus = 'running' | 'completed' | 'budget_exceeded' | 'invalid';
@@ -64,6 +65,16 @@ export interface RsiEvaluationFinish {
     caseResults: ReadonlyArray<Record<string, string | number>>;
 }
 
+/** 도는 동안 적는 것 — 판정에 쓰는 수치는 없다. case_results 에는 뺀 짝만 있는 케이스(runs 0)도 들어간다 */
+export type RsiEvaluationProgress = Pick<RsiEvaluationFinish, 'plannedCases' | 'comparedCases' | 'excludedPairs' | 'spentTokens' | 'caseResults'>;
+
+/** 한 후보를 한 모델로 재는 실행이 하나뿐이게 하는 잠금 — 프로세스가 죽으면 연결과 함께 풀린다 */
+export interface RsiRunLock {
+    /** 연결이 끊겨 잠금을 잃었으면 던진다 — 다른 실행이 같은 기록을 이어받았을 수 있다 */
+    assertHeld(): void;
+    release(): Promise<void>;
+}
+
 export interface RsiEvaluationRow extends RsiEvaluationStart {
     status: RsiEvaluationStatus;
     statusReason?: string | null;
@@ -112,6 +123,52 @@ export class RsiEvaluationRepository extends BaseRepository {
         );
     }
 
+    /** 잰 데까지 적는다 — 끝난 행은 고치지 않는다 */
+    async progress(runId: string, split: RsiEvaluationStart['split'], p: RsiEvaluationProgress): Promise<void> {
+        const { rowCount } = await this.query(
+            `UPDATE rsi_evaluations SET planned_cases = $3, compared_cases = $4, excluded_pairs = $5, spent_tokens = $6, case_results = $7
+             WHERE run_id = $1 AND split = $2 AND status = 'running'`,
+            [runId, split, p.plannedCases, p.comparedCases, p.excludedPairs, p.spentTokens, JSON.stringify(p.caseResults)],
+        );
+        if (rowCount !== 1) throw new Error(`진행 중인 평가 기록이 없다: ${runId}/${split}`);
+    }
+
+    /** 잠금을 잡는다 — 다른 실행이 쥐고 있으면 null. 잠금은 연결에 묶이므로 풀 때까지 연결 하나를 따로 쓴다 */
+    async tryLock(key: string): Promise<RsiRunLock | null> {
+        const client = await this.pool.connect();
+        let lost: Error | null = null;
+        const onError = (e: Error): void => { lost = e; };
+        client.on('error', onError);
+        const giveBack = (): void => { client.off('error', onError); client.release(lost ?? undefined); };
+        try {
+            const r = await client.query<{ locked: boolean }>('SELECT pg_try_advisory_lock(hashtext($1)) AS locked', [`rsi-eval:${key}`]);
+            if (!r.rows[0].locked) { giveBack(); return null; }
+        } catch (e) {
+            giveBack();
+            throw e;
+        }
+        return {
+            assertHeld: () => { if (lost) throw new Error(`DB 연결이 끊겨 평가의 잠금을 잃었다: ${lost.message}`); },
+            release: async () => {
+                if (!lost) await client.query('SELECT pg_advisory_unlock(hashtext($1))', [`rsi-eval:${key}`]).catch((e: Error) => { lost = e; });
+                giveBack();
+            },
+        };
+    }
+
+    /**
+     * 강제로 끝난 평가가 치우지 못한 에이전트 작업 — 봉인 과제의 목표 글이 작업 목록에 남아 있고, 서버가 이어 돌릴 수도 있다.
+     * 봉인 과제는 상태와 관계없이, 탐색 과제는 끝나지 않은 것만 돌려준다(끝난 탐색 작업은 들여다보라고 남긴 것이다).
+     */
+    async listLeftoverTasks(owner: string): Promise<string[]> {
+        const r = await this.query<{ id: string }>(
+            `SELECT id FROM agent_tasks
+              WHERE starts_with(create_idempotency_key, $1) OR (starts_with(create_idempotency_key, $2) AND status NOT IN ('completed', 'failed', 'cancelled'))`,
+            [evalTaskKey(evalOwnedTaskId(owner, 'holdout', '')), evalTaskKey(evalOwnedTaskId(owner, 'pilot', ''))],
+        );
+        return r.rows.map((x) => x.id);
+    }
+
     /** 결과를 채운다 — 끝난 행은 다시 고치지 않는다 */
     async finish(runId: string, split: RsiEvaluationStart['split'], f: RsiEvaluationFinish): Promise<void> {
         const metricValues = METRIC_COLUMNS.map(([key]) => f.metrics?.[key] ?? null);
@@ -138,6 +195,19 @@ export class RsiEvaluationRepository extends BaseRepository {
     async listByCandidate(candidateHash: string): Promise<RsiEvaluationRow[]> {
         const r = await this.query<RsiEvaluationDbRow>('SELECT * FROM rsi_evaluations WHERE candidate_hash = $1 ORDER BY id', [candidateHash]);
         return r.rows.map(toEvaluationRow);
+    }
+
+    /** 후보를 제안한 모델 — 사람이 쓴 후보거나 표에 없으면 null */
+    async getProposalModel(candidateId: string): Promise<string | null> {
+        if (!/^\d+$/.test(candidateId)) return null;
+        const r = await this.query<{ generator_model: string | null }>('SELECT generator_model FROM rsi_candidates WHERE id = $1', [candidateId]);
+        return r.rows[0]?.generator_model ?? null;
+    }
+
+    /** 적용된 마이그레이션 번호 — add-on 의 것(addon:…)은 빼고 */
+    async listMigrations(): Promise<string[]> {
+        const r = await this.query<{ version: string }>(`SELECT version FROM migration_versions WHERE version NOT LIKE 'addon:%' ORDER BY version`);
+        return r.rows.map((x) => x.version);
     }
 
     /** 승격돼 적용 중인(카나리·전체) 후보와 만료일 — 적용 중이 아니면 null. 재평가를 열 수 있는지 정하는 데 쓴다 */

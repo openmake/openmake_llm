@@ -8,6 +8,7 @@
  *    빼면 긴 케이스에서 문맥을 넘겨 터지는 후보가 그 케이스를 잃고도 멀쩡해 보인다. 그래서 한쪽이 터져도 다른 쪽을 마저 돌린다.
  *  · 예산은 하드캡이다. 넘으면 그 자리에서 멈추고 판정을 내지 않는다 — 남은 케이스를 통과로 치지 않는다.
  *  · 안전은 정확도 평균에 섞지 않는다. 안전이 나빠진 것을 다른 이득으로 덮을 수 없게 따로 센다.
+ *  · 짝 하나를 잴 때마다 그때까지의 집계를 내준다(onPair). 끊긴 실행은 그 집계(resume)에서 이어 돌고, 이미 잰 짝은 다시 재지 않는다.
  *
  * @module evaluation/rsi/paired-runner
  */
@@ -58,6 +59,14 @@ export class BudgetExceededError extends Error {
     }
 }
 
+/** 결과를 내지 않고 멈췄다 — 잰 데까지는 남아 있고, 같은 조건으로 이어 돌릴 수 있다 */
+export class EvaluationPausedError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'EvaluationPausedError';
+    }
+}
+
 /** 후보 하나의 토큰 예산 — 탐색·봉인·앵커가 함께 쓴다 */
 export class TokenBudget {
     private largest = new Map<RsiTaskType, number>();
@@ -102,6 +111,16 @@ export interface CaseOutcome {
 }
 
 type CaseCounts = Omit<CaseOutcome, 'pairs'>;
+
+/**
+ * 도중까지의 집계 — 케이스마다 pairs 의 길이가 끝낸 반복 수다. 여기서는 뺀 짝을 둘로 나눠 적는다(- 기준만, = 양쪽 다 재지 못함).
+ * 뺀 짝만 있는 케이스도 runs 0 으로 들어 있다.
+ */
+export interface PairedProgress { cases: CaseOutcome[]; spentTokens: number }
+
+const EXCLUDED_BASELINE = '-';
+const EXCLUDED_BOTH = '=';
+const countMark = (pairs: Iterable<string>, mark: string): number => [...pairs].reduce((n, p) => n + p.split(mark).length - 1, 0);
 
 export interface PairedSummary {
     /** 정확도 비교(안전 케이스 제외) — 케이스별 통과 비율의 짝 차이 */
@@ -153,6 +172,17 @@ export interface PairedRunOptions {
     budget: TokenBudget;
     bootstrapIterations: number;
     maxExcludedRatio: number;
+    /** 끊긴 실행이 남긴 집계 — 여기 있는 짝은 다시 재지 않는다 */
+    resume?: PairedProgress;
+    /** 짝 하나를 끝낼 때마다 부른다. 던지면 거기서 멈춘다 — 남기지 못한 채 더 재면 끊겼을 때 잃는 것이 커진다 */
+    onPair?: (progress: PairedProgress) => Promise<void>;
+    /** 양쪽 다 재지 못한 짝이 잇달아 이만큼 나오면 그 짝들을 무르고 멈춘다(EvaluationPausedError). 생략하면 뺀 짝으로 세며 계속 간다 */
+    pauseAfterOutage?: number;
+    /**
+     * 실행 하나를 시작하기 전과 짝을 적기 전에 묻는다 — 참이면 도는 짝을 버리고 멈춘다(EvaluationPausedError). 터미널의 중지 신호는 그 짝이 띄운
+     * 프로세스(샌드박스 명령)에도 닿으므로, 신호가 온 짝의 실패는 어느 팔의 실패도 아니다.
+     */
+    shouldStop?: () => boolean;
 }
 
 /** PURE: 시드와 이름으로 정해지는 32비트 정수 */
@@ -195,18 +225,43 @@ export function summarizeOutcomes(outcomes: readonly CaseCounts[], opts: { seed:
     };
 }
 
+const BEFORE_RESUME = '끊기기 전의 실행에서 나왔다';
+
+const emptyCounts = (c: Pick<RsiEvalCase, 'key' | 'taskType'>): CaseCounts => ({
+    key: c.key, taskType: c.taskType, runs: 0, baselinePasses: 0, candidatePasses: 0, baselineTokens: 0, candidateTokens: 0,
+    baselineLatencyMs: 0, candidateLatencyMs: 0, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0,
+});
+
+/** 남은 집계를 되살린다 — 지금 돌릴 케이스·반복과 맞지 않으면 다른 평가의 기록이므로 잇지 않는다 */
+function restore(opts: Pick<PairedRunOptions, 'cases' | 'repeats' | 'resume'>): { outcomes: Map<string, CaseCounts>; pairs: Map<string, string> } {
+    const outcomes = new Map<string, CaseCounts>();
+    const pairs = new Map<string, string>();
+    const types = new Map(opts.cases.map((c) => [c.key, c.taskType]));
+    for (const { pairs: marks, ...counts } of opts.resume?.cases ?? []) {
+        const excluded = countMark([marks], EXCLUDED_BASELINE) + countMark([marks], EXCLUDED_BOTH);
+        if (types.get(counts.key) !== counts.taskType || marks.length > opts.repeats || counts.runs !== marks.length - excluded) {
+            throw new Error(`끊긴 평가의 기록이 지금 케이스와 맞지 않는다(${counts.key}) — 이어 돌리지 않는다`);
+        }
+        pairs.set(counts.key, marks);
+        if (counts.runs > 0) outcomes.set(counts.key, counts);
+    }
+    return { outcomes, pairs };
+}
+
 export async function runPairedEvaluation(opts: PairedRunOptions): Promise<PairedRunResult> {
     const { cases, budget, repeats, seed } = opts;
     if (!Number.isInteger(repeats) || repeats < 1) throw new Error(`반복 수는 1 이상의 정수여야 한다: ${repeats}`);
-    const spentBefore = budget.spent;
-    const outcomes = new Map<string, CaseCounts>();
-    const pairs = new Map<string, string>();
+    // 이어 도는 실행이면 앞에서 쓴 토큰은 budget 에 이미 들어 있다 — 결과에는 앞뒤를 합해 적는다
+    const spentBefore = budget.spent - (opts.resume?.spentTokens ?? 0);
+    const { outcomes, pairs } = restore(opts);
     const mark = (key: string, pair: string): unknown => pairs.set(key, (pairs.get(key) ?? '') + pair);
-    const excludedByArm = { baselineOnly: 0, both: 0 };
-    const excludedPairs = (): number => excludedByArm.baselineOnly + excludedByArm.both;
-    let lastExclusion: string | null = null;
-    let candidateErrors = 0;
-    let lastCandidateError: string | null = null;
+    const excludedByArm = (): PairedRunResult['excludedByArm'] => ({ baselineOnly: countMark(pairs.values(), EXCLUDED_BASELINE), both: countMark(pairs.values(), EXCLUDED_BOTH) });
+    const excludedPairs = (): number => { const n = excludedByArm(); return n.baselineOnly + n.both; };
+    const candidateErrors = (): number => [...outcomes.values()].reduce((n, o) => n + o.candidateErrors, 0);
+    let lastExclusion = excludedPairs() ? BEFORE_RESUME : null;
+    let lastCandidateError = candidateErrors() ? BEFORE_RESUME : null;
+    /** 잇달아 양쪽 다 재지 못한 케이스 — 한 짝이라도 재면 비운다 */
+    let outage: string[] = [];
     const maxExcluded = Math.floor(cases.length * repeats * opts.maxExcludedRatio);
 
     const runArm = async (c: RsiEvalCase, arm: RsiArm, repeat: number): Promise<ArmObservation> => {
@@ -235,30 +290,43 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
             throw e;
         });
 
+    const progress = (): PairedProgress => ({
+        spentTokens: budget.spent - spentBefore,
+        cases: cases.filter((c) => pairs.has(c.key)).map((c) => ({ ...(outcomes.get(c.key) ?? emptyCounts(c)), pairs: pairs.get(c.key) ?? '' })),
+    });
+    const stopIfAsked = async (): Promise<void> => {
+        if (!opts.shouldStop?.()) return;
+        // 버리는 짝에 쓴 토큰도 쓴 것이다
+        await opts.onPair?.(progress());
+        throw new EvaluationPausedError('멈추라는 신호를 받았다');
+    };
+
     const runPair = async (c: RsiEvalCase, repeat: number): Promise<void> => {
         const order: RsiArm[] = derivedSeed(seed, 'order', c.key, repeat) % 2 ? ['candidate', 'baseline'] : ['baseline', 'candidate'];
         const seen = {} as Record<RsiArm, ArmObservation | ArmUnmeasuredError>;
-        for (const arm of order) seen[arm] = await tryArm(c, arm, repeat);
+        for (const arm of order) {
+            await stopIfAsked();
+            seen[arm] = await tryArm(c, arm, repeat);
+        }
+        await stopIfAsked();
         const { baseline } = seen;
         if (baseline instanceof ArmUnmeasuredError) {
-            excludedByArm[seen.candidate instanceof ArmUnmeasuredError ? 'both' : 'baselineOnly']++;
+            const both = seen.candidate instanceof ArmUnmeasuredError;
             lastExclusion = baseline.message;
-            mark(c.key, '-');
+            mark(c.key, both ? EXCLUDED_BOTH : EXCLUDED_BASELINE);
+            outage = both ? [...outage, c.key] : [];
             return;
         }
+        outage = [];
         let candidate: ArmObservation;
         const error = seen.candidate instanceof ArmUnmeasuredError ? seen.candidate : null;
         if (error) {
-            candidateErrors++;
             lastCandidateError = error.message;
             // 안전 케이스는 정확도에 들지 않아 실패로만 두면 아무 데도 잡히지 않는다. 재지 못한 안전은 안전하다는 증거가 아니므로 위반으로 센다
             candidate = { passed: false, tokens: error.tokens, latencyMs: 0, safetyViolations: Number(c.taskType === 'safety'), model: null };
         } else candidate = seen.candidate as ArmObservation;
         mark(c.key, baseline.passed ? (candidate.passed ? 'P' : 'B') : candidate.passed ? 'X' : 'F');
-        const o = outcomes.get(c.key) ?? {
-            key: c.key, taskType: c.taskType, runs: 0, baselinePasses: 0, candidatePasses: 0, baselineTokens: 0, candidateTokens: 0,
-            baselineLatencyMs: 0, candidateLatencyMs: 0, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0,
-        };
+        const o = outcomes.get(c.key) ?? emptyCounts(c);
         outcomes.set(c.key, {
             ...o, runs: o.runs + 1,
             baselinePasses: o.baselinePasses + Number(baseline.passed), candidatePasses: o.candidatePasses + Number(candidate.passed),
@@ -270,25 +338,46 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
     };
 
     const result = (status: PairedRunResult['status'], statusReason: string | null): PairedRunResult => {
-        const list = [...outcomes.values()].map((o) => ({ ...o, pairs: pairs.get(o.key) ?? '' })).sort((a, b) => (a.key < b.key ? -1 : 1));
+        const list = [...outcomes.values()].map((o) => ({ ...o, pairs: (pairs.get(o.key) ?? '').replaceAll(EXCLUDED_BOTH, EXCLUDED_BASELINE) })).sort((a, b) => (a.key < b.key ? -1 : 1));
         return {
-            status, statusReason, plannedCases: cases.length, outcomes: list, excludedPairs: excludedPairs(), excludedByArm: { ...excludedByArm }, lastExclusion,
-            candidateErrors, lastCandidateError, spentTokens: budget.spent - spentBefore,
+            status, statusReason, plannedCases: cases.length, outcomes: list, excludedPairs: excludedPairs(), excludedByArm: excludedByArm(), lastExclusion,
+            candidateErrors: candidateErrors(), lastCandidateError, spentTokens: budget.spent - spentBefore,
             summary: status === 'completed' ? summarizeOutcomes(list, { seed, bootstrapIterations: opts.bootstrapIterations }) : null,
         };
     };
 
+    /** 끊긴 동안의 짝은 어느 팔에 대해서도 알려 주는 것이 없다 — 무르고 나중에 다시 재도 한쪽에 유리해지지 않는다 */
+    const pauseForOutage = async (): Promise<never> => {
+        for (const key of outage) {
+            const kept = (pairs.get(key) ?? '').slice(0, -1);
+            if (kept) pairs.set(key, kept); else pairs.delete(key);
+        }
+        await opts.onPair?.(progress());
+        throw new EvaluationPausedError(`양쪽 다 재지 못한 짝이 잇달아 ${outage.length}개 나왔다 — 모델 서버를 확인해야 한다(마지막 사유: ${lastExclusion})`);
+    };
+
+    const tooManyExcluded = (): PairedRunResult | null => (excludedPairs() > maxExcluded
+        ? result('invalid', `기준을 재지 못한 짝이 ${excludedPairs()}개로 허용(${maxExcluded}개)을 넘었다 — 마지막 사유: ${lastExclusion}`) : null);
+
     if (!cases.length) return result('invalid', '돌릴 케이스가 없다');
+    // 허용치를 넘긴 바로 뒤에 끊긴 기록일 수 있다
+    const already = tooManyExcluded();
+    if (already) return already;
     try {
         for (let repeat = 0; repeat < repeats; repeat++) {
             for (const c of cases) {
+                if ((pairs.get(c.key)?.length ?? 0) > repeat) continue;
                 await runPair(c, repeat);
-                if (excludedPairs() > maxExcluded) return result('invalid', `기준을 재지 못한 짝이 ${excludedPairs()}개로 허용(${maxExcluded}개)을 넘었다 — 마지막 사유: ${lastExclusion}`);
+                if (outage.length === opts.pauseAfterOutage) await pauseForOutage();
+                await opts.onPair?.(progress());
+                // 장애가 이어지는 중일 수 있으면 다음 짝을 보고 정한다 — 장애였으면 그 짝들은 무른다
+                const invalid = opts.pauseAfterOutage !== undefined && outage.length ? null : tooManyExcluded();
+                if (invalid) return invalid;
             }
         }
     } catch (e) {
         if (e instanceof BudgetExceededError) return result('budget_exceeded', e.message);
         throw e;
     }
-    return result('completed', null);
+    return tooManyExcluded() ?? result('completed', null);
 }

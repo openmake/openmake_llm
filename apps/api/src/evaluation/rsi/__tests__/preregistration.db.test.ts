@@ -25,7 +25,7 @@ import { derivedSeed, type ArmExecutor } from '../paired-runner';
 import { createPreregistration } from '../preregistration';
 import { promptHashes } from '../real-executor';
 import { runReevaluation } from '../reevaluation';
-import { countSealedOpenings, createPlan, runHoldout, runPilot, type EvaluationDeps, type PlanInput } from '../staged-evaluation';
+import { countSealedOpenings, createPlan, planHash, runHoldout, runPilot, type EvaluationDeps, type PlanInput } from '../staged-evaluation';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_prereg_${process.pid}`;
@@ -152,7 +152,11 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         expect(await store.getPromotionWindow('c1')).toBeNull();
     });
 
-    it('만료 정리가 재평가를 알아보고 만료일을 늘린다. 끝내지 못한 것은 통과하지 못한 것이고, 사유를 적고 다시 재면 세지 않는다', async () => {
+    const RERUN_REASON = '모델 서버가 재시작돼 끊겼다';
+    it.each([
+        ['같은 커밋이면 사유 없이 잇고, 실행은 하나로 남는다', null, undefined, [['completed', null]]],
+        ['커밋이 바뀌었으면 사유를 적고 다시 재며, 앞의 것은 세지 않는다', 'next-commit', RERUN_REASON, [['invalid', `다시 잼: ${RERUN_REASON}`], ['completed', null]]],
+    ])('만료 정리가 재평가를 알아보고 만료일을 늘린다. 끝내지 못한 것은 통과하지 못한 것이다 — %s', async (_n, gitHash, reason, reevaluated) => {
         const c = await newCandidate();
         const plan = await planFor(c);
         await runPilot(c, plan, deps());
@@ -169,8 +173,9 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         applySettingsOverlay({ RSI_ENABLED: 'true' });
         expect(await settleExpiringPromotions(pool)).toEqual({ renewed: 0, demoted: 0 });
 
-        expect((await run({}, '모델 서버가 재시작돼 끊겼다')).stoppedBecause).toBeNull();
-        expect((await store.listByCandidate(again.candidateHash)).slice(-2).map((r) => [r.status, r.statusReason])).toEqual([['invalid', '다시 잼: 모델 서버가 재시작돼 끊겼다'], ['completed', null]]);
+        expect((await run({ gitHash }, reason)).stoppedBecause).toBeNull();
+        const rows = (await store.listByCandidate(again.candidateHash)).filter((r) => r.protocolHash === planHash(again));
+        expect(rows.map((r) => [r.status, r.statusReason])).toEqual(reevaluated);
         expect((await listExpiringPromotions(pool)).map((p) => [p.candidate_id, p.reevaluated])).toEqual([[c.id, true]]);
         expect(await settleExpiringPromotions(pool)).toEqual({ renewed: 1, demoted: 0 });
         expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'rsi.candidate_renewed', resourceId: c.id }));

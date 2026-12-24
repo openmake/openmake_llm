@@ -19,7 +19,8 @@ const plan = createPlan(candidate, input);
 
 /** 후보가 늘 이기는 실행기 */
 const better: ArmExecutor = async ({ arm, case: c }) => ({ passed: c.taskType === 'safety' || arm === 'candidate', tokens: 10, latencyMs: 1, safetyViolations: 0, model: 'm' });
-const failing = (split: string, error: Error): ArmExecutor => async (r) => { if (r.split === split) throw error; return better(r); };
+/** 기준만 재지 못한다 — 양쪽 다 못 재면 장애로 보고 멈춘다(evaluation-resume.test) */
+const failing = (split: string, error: Error): ArmExecutor => async (r) => { if (r.split === split && r.arm === 'baseline') throw error; return better(r); };
 
 function setup(over: Partial<EvaluationDeps> = {}) {
     const store = new MemoryEvaluationStore();
@@ -153,12 +154,16 @@ describe('봉인이 열리는 조건', () => {
         expect(opened).toHaveLength(before);
     });
 
-    test('도중에 죽어 running 으로 남은 봉인 평가도 다시 열지 않는다', async () => {
-        const { store, deps } = setup();
+    test('도중에 죽어 running 으로 남은 봉인 평가는 커밋이 바뀌었으면 다시 열지도, 잇지도 않는다', async () => {
+        const { store, opened, deps } = setup();
         await runPilot(candidate, plan, deps());
+        const finish = store.finish.bind(store);
         store.finish = async () => { throw new Error('DB 끊김'); };
         await expect(runHoldout(candidate, plan, deps())).rejects.toThrow('DB 끊김');
-        await expect(runHoldout(candidate, plan, deps())).rejects.toThrow(/이미 거쳤다/);
+        store.finish = finish;
+        const before = opened.length;
+        await expect(runHoldout(candidate, plan, deps({ gitHash: 'other' }), { rerunReason: '서버가 재시작돼 끊겼다' })).rejects.toThrow(/이미 거쳤다.*커밋이 다르다/);
+        expect(opened).toHaveLength(before);
     });
 
     test('봉인에서 나아지지 않으면 앵커를 열지 않는다', async () => {

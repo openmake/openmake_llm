@@ -8,7 +8,7 @@
  *
  * @module evaluation/rsi/controls
  */
-import type { RsiEvaluationFinish, RsiEvaluationRow, RsiEvaluationStart } from '../../data/repositories/rsi-evaluation-repository';
+import type { RsiEvaluationFinish, RsiEvaluationProgress, RsiEvaluationRow, RsiEvaluationStart, RsiRunLock } from '../../data/repositories/rsi-evaluation-repository';
 import type { RsiCandidate } from './candidate';
 import { derivedSeed, runPairedEvaluation, TokenBudget, type ArmExecutor, type PairedRunResult } from './paired-runner';
 import type { RsiEvalCase } from './case-catalog';
@@ -81,6 +81,7 @@ export function virtualCases(split: RsiSplit, filter: RsiCaseFilter = {}): RsiEv
 /** 메모리 기록 — 대조 시험은 DB 를 쓰지 않는다 */
 export class MemoryEvaluationStore implements EvaluationStore {
     readonly rows: Array<RsiEvaluationRow & { finish?: RsiEvaluationFinish }> = [];
+    private readonly locks = new Set<string>();
 
     async begin(start: RsiEvaluationStart): Promise<void> {
         this.rows.push({ ...start, status: 'running', spentTokens: 0, metrics: null, caseResults: [], startedAt: new Date(0).toISOString() });
@@ -96,7 +97,19 @@ export class MemoryEvaluationStore implements EvaluationStore {
         for (const row of this.rows) if (runIds.includes(row.runId) && (row.status === 'running' || row.status === 'budget_exceeded')) Object.assign(row, { status: 'invalid', statusReason: reason });
     }
 
+    async progress(runId: string, split: RsiEvaluationStart['split'], p: RsiEvaluationProgress): Promise<void> {
+        const row = this.rows.find((r) => r.runId === runId && r.split === split && r.status === 'running');
+        if (!row) throw new Error(`진행 중인 평가 기록이 없다: ${runId}/${split}`);
+        Object.assign(row, { spentTokens: p.spentTokens, caseResults: p.caseResults });
+    }
+
     async listByCandidate(hash: string): Promise<RsiEvaluationRow[]> { return this.rows.filter((r) => r.candidateHash === hash); }
+
+    async tryLock(key: string): Promise<RsiRunLock | null> {
+        if (this.locks.has(key)) return null;
+        this.locks.add(key);
+        return { assertHeld: () => undefined, release: async () => { this.locks.delete(key); } };
+    }
 }
 
 /** 가상 케이스만 도므로 적을 것이 없다 — 실제 케이스가 섞여 들어오면 적는 척하지 않고 던진다 */

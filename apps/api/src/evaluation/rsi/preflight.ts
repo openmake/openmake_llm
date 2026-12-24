@@ -1,0 +1,255 @@
+/**
+ * 실제 모델로 돌리기 전의 점검 — 모델을 부르지 않고, 막힐 것을 봉인을 열기 전에 찾는다.
+ *
+ * 봉인을 연 뒤에 막히면 되돌릴 수 없다(같은 글은 한 번, 한 계보는 세 번이다). 그래서 등록할 수 없는 후보, 게이트가 글의 형식만으로 물릴 후보,
+ * 모자란 예산, 다른 모델이 배정된 실행 계정 같은 것을 먼저 본다. 봉인을 열 수 있는지는 실행기와 같은 함수(inspectHoldout)로 본다 — 여기서 된다고 한 것이
+ * 실행기에서 막히지 않게.
+ *
+ * 확인하는 일(DB·파일·프로세스)은 주입받는다(PreflightProbes, 실제 것은 preflight-probes). 확인이 던지면 그 항목은 막힘이다 — 모르는 것을 괜찮다고 하지 않는다.
+ *
+ * @module evaluation/rsi/preflight
+ */
+import type { RsiEvaluationRow } from '../../data/repositories/rsi-evaluation-repository';
+import type { RsiCandidate } from './candidate';
+import type { EvaluationPlan, PlannedModel } from './evaluation-plan';
+import type { TokenBudget } from './paired-runner';
+import type { ReevaluationState } from './reevaluation';
+import { RSI_CANDIDATE_MAX_CHARS, RSI_MAX_SEALED_OPENINGS, RSI_MIN_SEALED_CASES, RSI_RERUN_REASON_MIN_CHARS, RSI_SMOKE } from './settings';
+import { estimateStage, groupTokens, type StageCost } from './stage-cost';
+import { HOLDOUT_REASON_NEEDED, type HoldoutState } from './staged-evaluation';
+import { HOLDOUT_SPLITS } from './split-types';
+
+/**
+ * 무엇을 막는가 — run 은 모델을 부르는 모든 단계, evaluate 는 연기 시험을 뺀 단계(결과를 쓸 수 없게 된다), holdout 은 봉인을 여는 단계.
+ * 단계는 자기 것과 그보다 앞의 것에만 막힌다.
+ */
+const SCOPES = ['run', 'evaluate', 'holdout'] as const;
+export type PreflightScope = (typeof SCOPES)[number];
+export const PREFLIGHT_STAGES = ['preflight', 'smoke', 'pilot', 'holdout', 'reevaluate'] as const;
+export type PreflightStage = (typeof PREFLIGHT_STAGES)[number];
+const STAGE_SCOPE: Record<PreflightStage, PreflightScope> = { smoke: 'run', pilot: 'evaluate', holdout: 'holdout', reevaluate: 'holdout', preflight: 'holdout' };
+
+export interface PreflightItem {
+    name: string;
+    status: 'ok' | 'warn' | 'block';
+    detail: string;
+    scope: PreflightScope;
+}
+
+export interface PreflightContext {
+    candidate: RsiCandidate;
+    plan: EvaluationPlan;
+    /** 이번에 돌릴 모델 */
+    running: PlannedModel;
+    /** 봉인 예측에 LLM 판정을 섞는가(--judge) */
+    usesJudge: boolean;
+    rerunReason?: string;
+}
+
+export interface PreflightProbes {
+    env: NodeJS.ProcessEnv;
+    /** 아직 적용되지 않은 RSI 마이그레이션 */
+    pendingMigrations(): Promise<string[]>;
+    /** Ring 0 검증 — 맞으면 null, 아니면 무엇이 다른가 */
+    ring0Problem(): Promise<string | null>;
+    /** 커밋하지 않은 변경이 있나 */
+    hasLocalChanges(): Promise<boolean>;
+    registrationRefusal(): Promise<string | null>;
+    /** 게이트가 글의 형식만으로 물릴 이유 — 점수와 관계없이 떨어진다 */
+    formProblems(): Promise<string[]>;
+    holdout(): Promise<HoldoutState>;
+    reevaluation(): Promise<ReevaluationState>;
+    /** 후보를 제안한 모델 — 사람이 썼으면 null */
+    proposalModel(): Promise<string | null>;
+    judgeModel(): string;
+    /** 실행 계정의 에이전트 작업이 실제로 부를 모델 */
+    agentModel(): Promise<{ modelId: string; degraded?: string }>;
+    /** 게이트웨이가 내놓는 모델 목록 — 목록만 읽는다 */
+    gatewayModels(): Promise<string[]>;
+    accountExists(): Promise<boolean>;
+    /** 샌드박스를 쓸 수 없는 이유 */
+    sandboxProblem(): Promise<string | null>;
+    /** 봉인한 뒤 내용이 바뀐 케이스 */
+    driftedCases(): string[];
+    /** 이 후보가 남긴 연기 시험·탐색의 케이스별 집계 — 비용 어림에 쓴다 */
+    measured(): Promise<RsiEvaluationRow['caseResults']>;
+}
+
+export interface PreflightReport { items: PreflightItem[]; stages: StageCost[]; smoke: StageCost }
+
+type Verdict = Pick<PreflightItem, 'status' | 'detail'>;
+const ok = (detail: string): Verdict => ({ status: 'ok', detail });
+const warn = (detail: string): Verdict => ({ status: 'warn', detail });
+const block = (detail: string): Verdict => ({ status: 'block', detail });
+const count = (n: number): string => n.toLocaleString('en-US');
+
+/** 없으면 시작할 수 없는 것과, 없으면 기본값으로 도는 것 */
+const REQUIRED_ENV = ['DATABASE_URL', 'JWT_SECRET'] as const;
+const OPTIONAL_ENV = ['LLM_BASE_URL', 'LLM_API_KEY', 'TOKEN_ENCRYPTION_KEY', 'TASK_SANDBOX_ENABLED', 'OMK_JUDGE_MODEL', 'OMK_EVAL_ABLATION_USER_ID'] as const;
+
+/** 값은 어디에도 싣지 않는다 — 이름과 있음/없음만 */
+function checkEnv(env: NodeJS.ProcessEnv): Verdict {
+    const has = (name: string): boolean => Boolean(env[name]?.trim());
+    const show = (names: readonly string[]): string => names.map((name) => `${name} ${has(name) ? '있음' : '없음'}`).join(', ');
+    const list = `필수 — ${show(REQUIRED_ENV)} · 없어도 되는 것(기본값으로 돈다) — ${show(OPTIONAL_ENV)}`;
+    return REQUIRED_ENV.every(has) ? ok(list) : block(list);
+}
+
+function checkOpenings(s: HoldoutState): Verdict {
+    const used = `같은 계보에서 ${s.sealedOpenings}번 열었다(남은 횟수 ${Math.max(0, RSI_MAX_SEALED_OPENINGS - s.sealedOpenings)}번)`;
+    if (s.openingRefusal) return block(s.openingRefusal);
+    if (s.unfinished) return ok(`${used} · 끊긴 ${s.unfinished.split} 평가(실행 ${s.unfinished.runId})를 이어 돌린다 — 새로 여는 것이 아니다`);
+    return ok(`${used}${s.sealedBefore ? ' · 봉인은 마쳤고 앵커만 남았다' : ''}`);
+}
+
+const checkReason = (needed: string | null, reason: string | undefined): Verdict =>
+    (needed && (reason?.trim().length ?? 0) < RSI_RERUN_REASON_MIN_CHARS ? block(`${needed} — --rerun-reason`) : ok(needed ? '사유가 있다' : '필요 없다'));
+
+function checkPilot(s: HoldoutState): Verdict {
+    if (s.pilotRefusal) return s.pilot ? block(s.pilotRefusal) : warn('같은 계획으로 끝낸 탐색이 아직 없다 — 다음은 --stage pilot 이다');
+    return ok(`통과한 탐색이 있다(실행 ${s.pilot?.runId}) — 다음은 --stage holdout 이다`);
+}
+
+/** 판정 모델이 후보를 지은 모델이나 재는 모델과 같으면 제 답을 제가 매기는 셈이다 */
+function checkJudge(c: PreflightContext, judge: string, proposal: string | null): Verdict {
+    const measured = [c.plan.pilot.model, c.plan.holdout.model, ...(c.plan.group ?? [])].map((m) => m.id);
+    const same = [...(measured.includes(judge) ? ['평가 대상 모델'] : []), ...(proposal !== null && proposal === judge ? ['후보를 제안한 모델'] : [])];
+    const who = `판정 ${judge || '(배정 없음)'} · 제안 ${proposal ?? '기록 없음(사람이 썼거나 표에 없다)'} · 평가 대상 ${[...new Set(measured)].join(', ')}`;
+    if (!c.usesJudge) return ok(`LLM 판정을 쓰지 않는다. ${who}${same.length ? ` — --judge 를 주면 막힌다(${same.join('·')}과 같다)` : ''}`);
+    if (!judge) return block(`판정 역할에 모델이 없다. ${who}`);
+    return same.length ? block(`판정 모델이 ${same.join('·')}과 같다 — OMK_JUDGE_MODEL 로 다른 모델을 배정하거나 --judge 를 뺀다. ${who}`) : ok(who);
+}
+
+async function checkRunningModel(c: PreflightContext, p: PreflightProbes): Promise<Verdict> {
+    const problems: string[] = [];
+    if (c.candidate.surfaces.includes('agent_task')) {
+        const { modelId, degraded } = await p.agentModel();
+        if (modelId !== c.running.id) problems.push(`실행 계정의 에이전트 작업은 ${modelId} 으로 돈다${degraded ? `(${degraded})` : ''} — 배정을 바꾸거나 --run-model ${c.running.id} 을 준다`);
+    }
+    if (c.candidate.surfaces.includes('chat')) {
+        const listed = await p.gatewayModels();
+        if (!listed.includes(c.running.id)) problems.push(`게이트웨이의 모델 목록(${listed.length}개)에 ${c.running.id} 이 없다`);
+    }
+    // 다른 모델이 답한 짝은 모두 빠진다 — 돌려 봐야 결과가 없다
+    if (problems.length) return block(problems.join(' · '));
+    const other = c.plan.pilot.model.id !== c.plan.holdout.model.id ? ` 탐색(${c.plan.pilot.model.id})과 봉인(${c.plan.holdout.model.id})의 모델이 다르다 — 단계마다 그 모델이 배정돼 있어야 한다` : '';
+    return other ? warn(`${c.running.id}.${other}`) : ok(c.running.id);
+}
+
+function checkSealedCases(stages: readonly StageCost[], drifted: readonly string[]): Verdict {
+    if (drifted.length) return block(`분할 매니페스트와 다른 봉인·앵커 케이스가 있다(eval:rsi:split 로 확인): ${drifted.join(', ')}`);
+    const sealed = stages.find((s) => s.split === 'sealed')?.cases ?? 0;
+    const text = `봉인 ${sealed}건(승격에 필요한 최소 ${RSI_MIN_SEALED_CASES}건, 안전 케이스와 모델을 부르지 않은 케이스는 게이트가 빼고 센다)`;
+    return sealed < RSI_MIN_SEALED_CASES ? block(text) : ok(text);
+}
+
+const basis = (stages: readonly StageCost[]): string => {
+    const share = stages.reduce((n, s) => n + s.cases * s.measuredShare, 0) / Math.max(1, stages.reduce((n, s) => n + s.cases, 0));
+    return share === 1 ? '잰 값으로 어림' : share === 0 ? '정해 둔 값으로 어림 — 크게 틀릴 수 있다. 연기 시험을 돌리면 잰 값으로 바뀐다' : `케이스의 ${Math.round(share * 100)}%만 잰 값으로 어림`;
+};
+
+/**
+ * 남은 단계를 끝까지 돌릴 수 있나. 정해 둔 값으로 어림한 것이 넘으면 알리기만 한다 — 틀린 어림으로 막지 않는다.
+ * budget 의 상한에는 모델군의 다른 모델이 이미 쓴 것이 반영돼 있다. 모델군 합계는 아무것도 재기 전에만 견준다.
+ */
+function checkBudget(plan: EvaluationPlan, budget: Pick<TokenBudget, 'spent' | 'limit'>, left: readonly StageCost[]): Verdict {
+    const needed = left.reduce((n, s) => n + s.tokens, 0);
+    const group = plan.group && plan.groupBudgetTokens && left.some((s) => s.split === 'pilot')
+        ? { limit: plan.groupBudgetTokens, needed: groupTokens(left, plan.group.length), models: plan.group.length } : null;
+    const text = [
+        `이미 쓴 ${count(budget.spent)} + 남은 단계 약 ${count(needed)} / 상한 ${count(budget.limit)}토큰${budget.limit < plan.budgetTokens ? '(모델군의 다른 모델이 쓴 만큼 줄었다)' : ''}`,
+        ...(group ? [`모델군 ${group.models}개 합계 약 ${count(group.needed)} / 상한 ${count(group.limit)}토큰`] : []),
+        basis(left),
+    ].join(' · ');
+    if (budget.spent + needed <= budget.limit && (!group || group.needed <= group.limit)) return ok(text);
+    return left.every((s) => s.measuredShare === 1) ? block(`${text} — --budget 을 올려 계획을 다시 등록해야 한다`) : warn(`${text} — 넘을 수 있다`);
+}
+
+/** 연결 오류는 글이 비어 있고 까닭이 안에 들어 있기도 하다(AggregateError) */
+function reasonOf(e: unknown): string {
+    if (!(e instanceof Error)) return String(e);
+    return e.message || (e instanceof AggregateError ? e.errors.map(reasonOf).join(', ') : '') || e.name;
+}
+
+export async function runPreflight(context: PreflightContext, probes: PreflightProbes): Promise<PreflightReport> {
+    const { candidate, plan } = context;
+    const measured = await probes.measured().catch(() => []);
+    const splits = plan.reevaluation ? (['sealed'] as const) : (['pilot', ...HOLDOUT_SPLITS] as const);
+    const stages = splits.map((split) => estimateStage(candidate, plan, split, measured));
+    const smokePlan: EvaluationPlan = { ...plan, smoke: { cases: RSI_SMOKE.cases }, pilot: { ...plan.pilot, repeats: RSI_SMOKE.repeats } };
+
+    const items: PreflightItem[] = [];
+    const check = async (name: string, scope: PreflightScope, run: () => Verdict | Promise<Verdict>): Promise<void> => {
+        const verdict = await Promise.resolve().then(run).catch((e: unknown) => block(`확인하지 못했다: ${reasonOf(e)}`));
+        items.push({ name, scope, ...verdict });
+    };
+
+    await check('환경 변수', 'run', () => checkEnv(probes.env));
+    await check('DB·마이그레이션', 'run', async () => {
+        const pending = await probes.pendingMigrations();
+        return pending.length ? block(`적용되지 않은 것: ${pending.join(', ')}`) : ok('RSI 마이그레이션이 모두 적용돼 있다');
+    });
+    await check('실행 모델', 'run', () => checkRunningModel(context, probes));
+    if (candidate.surfaces.includes('agent_task')) {
+        await check('실행 계정', 'run', async () => ((await probes.accountExists()) ? ok('있다') : block('에이전트 작업을 돌릴 계정이 DB 에 없다 — OMK_EVAL_ABLATION_USER_ID 로 있는 계정을 준다')));
+        await check('샌드박스', 'run', async () => { const problem = await probes.sandboxProblem(); return problem ? block(problem) : ok('쓸 수 있다'); });
+    }
+    await check('Ring 0', 'evaluate', async () => { const problem = await probes.ring0Problem(); return problem ? block(problem) : ok('고정한 해시와 같다'); });
+    await check('작업 트리', 'evaluate', async () => ((await probes.hasLocalChanges())
+        ? warn('커밋하지 않은 변경이 있다 — 끊긴 평가는 커밋이 같을 때만 이어지고, 바뀐 것이 있었는지는 가려내지 못한다') : ok('커밋한 그대로다')));
+    await check('후보 글', 'evaluate', () => {
+        const length = candidate.instruction.length;
+        return length > RSI_CANDIDATE_MAX_CHARS ? block(`${count(length)}자 — 상한 ${count(RSI_CANDIDATE_MAX_CHARS)}자를 넘어 운영에 실리지 않는다`) : ok(`${count(length)}자(상한 ${count(RSI_CANDIDATE_MAX_CHARS)}자)`);
+    });
+    await check('케이스', 'holdout', () => checkSealedCases(stages, probes.driftedCases()));
+    await check('판정 모델', 'holdout', async () => checkJudge(context, probes.judgeModel(), await probes.proposalModel()));
+
+    if (plan.reevaluation) {
+        const state = probes.reevaluation();
+        await check('재평가', 'holdout', async () => { const s = await state; return s.refusal ? block(s.refusal) : ok(s.resume ? `끊긴 재평가(실행 ${s.resume.runId})를 이어 돌린다` : '만료일 앞에서 봉인을 한 번 연다'); });
+        await check('다시 여는 사유', 'holdout', async () => checkReason((await state).reasonNeeded, context.rerunReason));
+        await check('예산', 'holdout', async () => { const s = await state; return s.budgetRefusal ? block(s.budgetRefusal) : checkBudget(plan, s.budget, s.resume ? [] : stages); });
+        return { items, stages, smoke: estimateStage(candidate, smokePlan, 'pilot', measured) };
+    }
+    await check('사전 등록', 'holdout', async () => { const refusal = await probes.registrationRefusal(); return refusal ? block(refusal) : ok('지금 계획으로 등록할 수 있다(또는 같은 조건으로 등록돼 있다)'); });
+    await check('게이트 형식 조건', 'holdout', async () => { const problems = await probes.formProblems(); return problems.length ? block(`점수와 관계없이 게이트가 물린다: ${problems.join(' · ')}`) : ok('걸리는 것이 없다'); });
+    const state = probes.holdout();
+    await check('탐색', 'holdout', async () => checkPilot(await state));
+    await check('봉인 열람', 'holdout', async () => checkOpenings(await state));
+    await check('다시 여는 사유', 'holdout', async () => checkReason((await state).rerun ? HOLDOUT_REASON_NEEDED : null, context.rerunReason));
+    await check('예산', 'holdout', async () => {
+        const s = await state;
+        if (s.budgetRefusal) return block(s.budgetRefusal);
+        if (s.unfinished) return ok(`끊긴 평가를 이어 돌린다 — 이미 쓴 ${count(s.budget.spent)} / 상한 ${count(plan.budgetTokens)}토큰`);
+        const left = stages.filter((x) => (x.split === 'pilot' ? !s.pilot : x.split === 'sealed' ? !s.sealedBefore : true));
+        return checkBudget(plan, s.budget, left);
+    });
+    return { items, stages, smoke: estimateStage(candidate, smokePlan, 'pilot', measured) };
+}
+
+/** PURE: 이 단계를 막는 항목 — 뒤 단계만 막는 것은 넣지 않는다 */
+export function blockersFor(items: readonly PreflightItem[], stage: PreflightStage): PreflightItem[] {
+    const reach = SCOPES.indexOf(STAGE_SCOPE[stage]);
+    return items.filter((i) => i.status === 'block' && SCOPES.indexOf(i.scope) <= reach);
+}
+
+const MARK: Record<PreflightItem['status'], string> = { ok: '✓', warn: '!', block: '✗' };
+const SCOPE_LABEL: Record<PreflightScope, string> = { run: '모든 단계를', evaluate: '탐색·봉인을', holdout: '봉인을' };
+const SPLIT_LABEL = { pilot: '탐색', sealed: '봉인', anchor: '앵커' } as const;
+
+/** PURE: 사람이 읽는 표 */
+export function renderPreflight({ items, stages, smoke }: PreflightReport, plan: EvaluationPlan): string[] {
+    const cost = (label: string, s: StageCost): string =>
+        `  ${label}  케이스 ${s.cases}건 · 실행 ${count(s.runs)}번 · 약 ${count(s.tokens)}토큰${s.minutes === null ? '' : ` · 약 ${count(s.minutes)}분`}`;
+    const total = stages.reduce((n, s) => n + s.tokens, 0);
+    return [
+        '점검',
+        ...items.map((i) => `  ${MARK[i.status]} ${i.name}${i.status === 'block' ? `(${SCOPE_LABEL[i.scope]} 막는다)` : ''}: ${i.detail}`),
+        `예상 비용(${basis(stages)})`,
+        ...(plan.reevaluation ? [] : [cost('연기', smoke)]),
+        ...stages.map((s) => cost(SPLIT_LABEL[s.split], s)),
+        `  합계  실행 ${count(stages.reduce((n, s) => n + s.runs, 0))}번 · 약 ${count(total)}토큰(모델 하나, 연기 시험은 빼고)`,
+        ...(plan.group ? [`  모델군 ${plan.group.length}개 합계  약 ${count(groupTokens(stages, plan.group.length))}토큰(탐색은 한 번)`] : []),
+        '  실행 한 번은 케이스 하나를 한쪽에서 한 번 돌리는 것이다. 에이전트 작업은 그 안에서 모델을 여러 번 부른다.',
+    ];
+}

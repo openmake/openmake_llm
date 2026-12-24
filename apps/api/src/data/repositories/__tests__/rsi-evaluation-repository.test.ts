@@ -30,4 +30,65 @@ test('판정이 없는 평가는 통계를 비워 둔다', async () => {
 
 test('진행 중인 행이 없으면 던진다 — 끝난 평가를 덮어쓰지 않는다', async () => {
     await expect(repoWith({ rowCount: 0 }).repo.finish('r1', 'sealed', finish)).rejects.toThrow('r1/sealed');
+    await expect(repoWith({ rowCount: 0 }).repo.progress('r1', 'sealed', finish)).rejects.toThrow('r1/sealed');
+});
+
+test('잰 데까지 적을 때도 값마다 자리 번호와 열이 맞고, 상태는 건드리지 않는다', async () => {
+    const { query, repo } = repoWith({});
+    await repo.progress('r1', 'sealed', finish);
+    const [sql, params] = query.mock.calls[0] as [string, unknown[]];
+    const at = (column: string): unknown => params[Number(new RegExp(`\\b${column} = \\$(\\d+)`).exec(sql)?.[1]) - 1];
+    expect([at('run_id'), at('split'), at('planned_cases'), at('compared_cases'), at('excluded_pairs'), at('spent_tokens'), at('case_results')])
+        .toEqual(['r1', 'sealed', 6, 6, 0, 19, JSON.stringify(finish.caseResults)]);
+    expect(sql).toMatch(/AND status = 'running'$/);
+    expect(sql).not.toMatch(/SET[^]*status = [^]*WHERE/);
+});
+
+describe('실행의 잠금', () => {
+    const lockable = (locked: boolean) => {
+        const handlers: Array<(e: Error) => void> = [];
+        const client = { query: jest.fn().mockResolvedValue({ rows: [{ locked }] }), release: jest.fn(), on: (_: string, h: (e: Error) => void) => handlers.push(h), off: jest.fn() };
+        return { client, drop: () => handlers.forEach((h) => h(new Error('ECONNRESET'))), repo: new RsiEvaluationRepository({ connect: async () => client } as unknown as Pool) };
+    };
+
+    test('다른 실행이 쥐고 있으면 null 이고 연결을 돌려준다', async () => {
+        const { client, repo } = lockable(false);
+        expect(await repo.tryLock('k')).toBeNull();
+        expect(client.release).toHaveBeenCalledTimes(1);
+    });
+
+    test('쥔 동안 연결을 놓지 않고, 풀면 돌려준다', async () => {
+        const { client, repo } = lockable(true);
+        const lock = await repo.tryLock('k');
+        expect(() => lock?.assertHeld()).not.toThrow();
+        expect(client.release).not.toHaveBeenCalled();
+        await lock?.release();
+        expect(client.query.mock.calls.map(([sql]) => /pg_\w+/.exec(sql)?.[0])).toEqual(['pg_try_advisory_lock', 'pg_advisory_unlock']);
+        expect(client.release).toHaveBeenCalledWith(undefined);
+    });
+
+    test('연결이 끊기면 잠금을 잃은 것이다 — 풀라고 하지 않고 그 연결을 버린다', async () => {
+        const { client, drop, repo } = lockable(true);
+        const lock = await repo.tryLock('k');
+        drop();
+        expect(() => lock?.assertHeld()).toThrow(/잠금을 잃었다: ECONNRESET/);
+        await lock?.release();
+        expect(client.query).toHaveBeenCalledTimes(1);
+        expect(client.release).toHaveBeenCalledWith(expect.any(Error));
+    });
+});
+
+test('남은 작업은 실행의 이름으로 찾고, 탐색 과제는 끝나지 않은 것만 찾는다', async () => {
+    const { query, repo } = repoWith({ rows: [{ id: 't1' }] });
+    expect(await repo.listLeftoverTasks('own')).toEqual(['t1']);
+    const [sql, params] = query.mock.calls[0] as [string, string[]];
+    expect(params.map((p) => p.split(':').slice(-3))).toEqual([['own', 'holdout', ''], ['own', 'pilot', '']]);
+    expect(sql).toMatch(/\$1\) OR \(starts_with\(create_idempotency_key, \$2\) AND status NOT IN/);
+});
+
+test('후보 표의 id 가 아니면 제안 모델을 찾지 않는다', async () => {
+    const { query, repo } = repoWith({ rows: [{ generator_model: 'p/m' }] });
+    expect([await repo.getProposalModel('placebo'), query.mock.calls.length]).toEqual([null, 0]);
+    expect(await repo.getProposalModel('7')).toBe('p/m');
+    expect(await repoWith({ rows: [{ version: '244' }] }).repo.listMigrations()).toEqual(['244']);
 });

@@ -13,8 +13,10 @@ import { withBoundary } from '../../../prompts/rsi-proposal';
 import { RsiCandidateRepository } from '../../../data/repositories/rsi-candidate-repository';
 import { evaluationInput } from '../../../rsi/candidate-types';
 import { judgeCandidate, readRing0Hash } from '../../../rsi/gate-runner';
-import { candidateHash } from '../candidate';
-import { summarizeOutcomes } from '../paired-runner';
+import { candidateHash, parseCandidate } from '../candidate';
+import { createPlan } from '../evaluation-plan';
+import { summarizeOutcomes, type ArmExecutor } from '../paired-runner';
+import { runSmoke } from '../smoke';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_handoff_${process.pid}`;
@@ -98,6 +100,25 @@ const SEED = 20261225;
         await evaluate(id, 'run-1', 'anchor', 0, 12);
         expect(await problems(id)).toEqual(['pass', []]);
         expect(await statusOf(id)).toBe('gated');
+    });
+
+    it('연기 시험의 기록은 증거가 아니다 — 그것만 있으면 재지 않은 후보이고, 나쁘게 나왔어도 판정을 바꾸지 않는다', async () => {
+        const id = await newCandidate();
+        await register(id);
+        const candidate = parseCandidate({ id, rubricId: 'rubric', surfaces: ['agent_task'], instruction: content });
+        const model = { id: 'm', version: '1' };
+        const plan = createPlan(candidate, { models: { pilot: model, holdout: model }, prompts: { baseline: H3, candidate: H4 }, ring0Hash: await readRing0Hash(), smoke: true });
+        const execute: ArmExecutor = async ({ arm }) => ({ passed: arm === 'baseline', tokens: 10, latencyMs: 1, safetyViolations: Number(arm === 'candidate'), model: 'm' });
+        const report = await runSmoke(candidate, plan, { store: new RsiEvaluationRepository(pool), execute, runId: 'smoke-1', gitHash: null });
+        expect(report).toMatchObject({ stoppedBecause: null, stages: [{ status: 'completed' }] });
+        const opened = async () => (await pool.query('SELECT COUNT(*)::int AS n FROM rsi_holdout_ledger')).rows[0].n;
+        expect(await opened()).toBe(0);
+        expect(await problems(id)).toEqual(['hold', expect.arrayContaining(['sealed:not_evaluated'])]);
+        expect(await statusOf(id)).toBe('draft');
+
+        await evaluate(id, 'run-1', 'sealed', 6, 26);
+        await evaluate(id, 'run-1', 'anchor', 0, 12);
+        expect(await problems(id)).toEqual(['pass', []]);
     });
 
     it('효과가 없는 후보와, 봉인을 두 번 연 후보는 물린다', async () => {

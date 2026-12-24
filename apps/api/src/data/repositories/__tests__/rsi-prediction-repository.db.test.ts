@@ -71,6 +71,7 @@ describeWithDb('rsi_outcome_predictions (실제 Postgres)', () => {
         await evaluate('a', 'anchor');
         await evaluate('group', 'sealed', { modelId: 'another-model' });
         await evaluate('a', 'sealed', { meanDiff: 0.9, run: `${TAG}-again`, protocol: plan('a', { reevaluation: { expiresAt: '2027-03-25T00:00:00.000Z' } }) });
+        await evaluate('a', 'pilot', { meanDiff: 1, run: `${TAG}-smoke`, protocol: plan('a', { smoke: { cases: 3 } }) });
         await evaluate('broken', 'pilot', { status: 'invalid' });
         await evaluate('elsewhere', 'pilot', { protocol: plan('elsewhere', { surfaces: ['chat', TAG] }) });
         await evaluate('child', 'pilot', { protocol: plan('child', { parentVersion: 'v1' }), meanDiff: -0.1 });
@@ -90,6 +91,8 @@ describeWithDb('rsi_outcome_predictions (실제 Postgres)', () => {
         await evaluate('unsafe', 'anchor');
         // 승격 뒤의 재평가는 후보를 찾는 비용이 아니다
         await evaluate('ready', 'sealed', { run: `${TAG}-ready-again`, protocol: plan('ready', { reevaluation: { expiresAt: '2027-03-25T00:00:00.000Z' } }) });
+        // 연기 시험은 후보를 잰 것이 아니다
+        await evaluate('only-smoke', 'pilot', { protocol: plan('only-smoke', { smoke: { cases: 3 } }) });
         const after = await repo.cost();
         expect(after.candidates).toEqual({ pilot: before.candidates.pilot + 4, sealed: before.candidates.sealed + 4, ready: before.candidates.ready + 1 });
         expect(after.tokens).toEqual({ pilot: before.tokens.pilot + 400, sealed: before.tokens.sealed + 400, anchor: before.tokens.anchor + 300 });

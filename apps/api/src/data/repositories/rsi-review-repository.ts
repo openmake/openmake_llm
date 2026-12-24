@@ -197,13 +197,13 @@ export class RsiReviewRepository extends BaseRepository {
         return result.rows;
     }
 
-    /** 이 후보의 평가 기록 — 오래된 것부터 */
+    /** 이 후보의 평가 기록 — 오래된 것부터. 배관만 본 연기 시험은 점수가 아니라 뺀다 */
     async listEvaluations(candidateId: string): Promise<EvaluationRow[]> {
         const result = await this.query<EvaluationRow>(
             `SELECT run_id, split, status, status_reason, model_id, model_version, repeats, seed::float8 AS seed, planned_cases, compared_cases, excluded_pairs,
                     spent_tokens::float8 AS spent_tokens, budget_tokens::float8 AS budget_tokens, started_at, completed_at, fix_count, break_count, unchanged_count,
                     mean_diff, ci_low, ci_high, safety_cases, baseline_violations, candidate_violations, safety_delta, tokens_delta, latency_delta, case_results
-               FROM rsi_evaluations WHERE candidate_id = $1 ORDER BY id`, [candidateId]);
+               FROM rsi_evaluations WHERE candidate_id = $1 AND protocol->'smoke' IS NULL ORDER BY id`, [candidateId]);
         return result.rows;
     }
 

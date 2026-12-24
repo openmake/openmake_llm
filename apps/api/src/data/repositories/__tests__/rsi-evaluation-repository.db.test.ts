@@ -1,8 +1,11 @@
 /** rsi_evaluations(245) — 실제 Postgres 에서 시작·완료·조회와 표의 제약, 마이그레이션의 멱등·되돌리기를 본다. */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Pool } from 'pg';
+import { evalOwnedTaskId, evalTaskKey } from '../../../config/evaluation-run';
+import { pendingRsiMigrations } from '../../../evaluation/rsi/preflight-probes';
 import { RsiEvaluationRepository, type RsiEvaluationFinish, type RsiEvaluationMetrics, type RsiEvaluationStart } from '../rsi-evaluation-repository';
+import { RsiReviewRepository } from '../rsi-review-repository';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 const describeWithDb = connectionString ? describe : describe.skip;
@@ -57,6 +60,74 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
         await expect(repo.finish(`${HASH}-1`, 'pilot', finish({ metrics: null }))).rejects.toThrow(/check constraint/i);
         await repo.finish(`${HASH}-1`, 'pilot', finish());
         await expect(repo.finish(`${HASH}-1`, 'pilot', finish())).rejects.toThrow(/진행 중인/);
+    });
+
+    test('도는 동안 잰 데까지 적고, 끝난 행에는 더 적지 않는다', async () => {
+        const saved = { plannedCases: 20, comparedCases: 2, excludedPairs: 1, spentTokens: 5_000_000_001, caseResults: [{ key: 'd:a', runs: 1, pairs: '10-' }] };
+        await repo.begin(start({ split: 'sealed' }));
+        await repo.progress(`${HASH}-1`, 'sealed', { ...saved, spentTokens: 1, caseResults: [] });
+        await repo.progress(`${HASH}-1`, 'sealed', saved);
+        expect((await repo.listByCandidate(HASH))[0]).toMatchObject({ status: 'running', spentTokens: 5_000_000_001, caseResults: saved.caseResults, metrics: null });
+        await repo.finish(`${HASH}-1`, 'sealed', finish());
+        await expect(repo.progress(`${HASH}-1`, 'sealed', saved)).rejects.toThrow(/진행 중인/);
+        expect((await repo.listByCandidate(HASH))[0].caseResults).toEqual(finish().caseResults);
+    });
+
+    test('잠금은 한 실행만 잡고, 풀거나 그 실행이 죽으면 다음 실행이 잡는다', async () => {
+        const first = await repo.tryLock(HASH);
+        expect(first).not.toBeNull();
+        first?.assertHeld();
+        expect(await repo.tryLock(HASH)).toBeNull();
+        const other = await repo.tryLock(`${HASH}-other`);
+        expect(other).not.toBeNull();
+        await other?.release();
+        await first?.release();
+
+        // 강제로 끝난 프로세스 — 연결이 끊기면 서버가 잠금을 푼다
+        const dying = new Pool({ connectionString, max: 1, application_name: HASH });
+        dying.on('error', () => undefined);
+        const held = await new RsiEvaluationRepository(dying).tryLock(HASH);
+        expect(await repo.tryLock(HASH)).toBeNull();
+        await pool.query('SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1', [HASH]);
+        let next = await repo.tryLock(HASH);
+        for (let i = 0; !next && i < 50; i++) { await new Promise((r) => setTimeout(r, 20)); next = await repo.tryLock(HASH); }
+        expect(next).not.toBeNull();
+        expect(() => held?.assertHeld()).toThrow(/잠금을 잃었다/);
+        await held?.release();
+        await next?.release();
+        await dying.end();
+    });
+
+    test('강제로 끝난 실행이 남긴 작업 — 제 것만, 봉인 과제는 모두, 탐색 과제는 끝나지 않은 것만', async () => {
+        const tasks: Array<[string, string | null, string]> = [
+            ['holdout-done', evalOwnedTaskId('own', 'holdout', '1'), 'completed'], ['holdout-paused', evalOwnedTaskId('own', 'holdout', '2'), 'paused'],
+            ['pilot-done', evalOwnedTaskId('own', 'pilot', '3'), 'completed'], ['pilot-running', evalOwnedTaskId('own', 'pilot', '4'), 'running'],
+            ['other', evalOwnedTaskId('own2', 'holdout', '5'), 'paused'], ['plain', '6', 'running'], ['user', null, 'running'],
+        ];
+        await pool.query(`INSERT INTO users (id, username, password_hash) VALUES ($1, $1, 'x') ON CONFLICT DO NOTHING`, [HASH]);
+        try {
+            for (const [id, mark, status] of tasks) {
+                await pool.query('INSERT INTO agent_tasks (id, user_id, goal, status, create_idempotency_key) VALUES ($1, $2, $3, $4, $5)', [`${HASH}-${id}`, HASH, 'g', status, mark === null ? null : evalTaskKey(mark)]);
+            }
+            expect((await repo.listLeftoverTasks('own')).sort()).toEqual(['holdout-done', 'holdout-paused', 'pilot-running'].map((id) => `${HASH}-${id}`));
+            expect(await repo.listLeftoverTasks('nobody')).toEqual([]);
+        } finally {
+            await pool.query('DELETE FROM agent_tasks WHERE user_id = $1', [HASH]);
+            await pool.query('DELETE FROM users WHERE id = $1', [HASH]);
+        }
+    });
+
+    test('승인 화면에 내는 평가 기록에는 연기 시험이 없다', async () => {
+        await repo.begin(start({ candidateId: HASH }));
+        await repo.begin(start({ candidateId: HASH, runId: `${HASH}-smoke`, protocol: { smoke: { cases: 3 } } }));
+        expect((await new RsiReviewRepository(pool).listEvaluations(HASH)).map((r) => r.run_id)).toEqual([`${HASH}-1`]);
+    });
+
+    test('점검이 읽는 것 — 적용된 마이그레이션 번호와 후보를 제안한 모델', async () => {
+        const applied = await repo.listMigrations();
+        expect(pendingRsiMigrations(readdirSync(MIGRATIONS), applied)).toEqual([]);
+        expect(await repo.getProposalModel('0')).toBeNull();
+        expect(await repo.getProposalModel('placebo')).toBeNull();
     });
 
     test('마이그레이션은 두 번 돌려도 되고, 되돌리면 표가 사라진다', async () => {
