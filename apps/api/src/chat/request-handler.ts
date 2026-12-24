@@ -338,12 +338,14 @@ export class ChatRequestHandler {
         }
 
         // 작업 게이트(A형 예외 — chat/task-gate-session.ts): 답과 나란히 판정한다. 답은 기다리지 않는다.
-        const taskGate = startTaskGateSession(buildTaskGateSessionInput({
+        const startTaskGate = (delegated: boolean) => startTaskGateSession(buildTaskGateSessionInput({
             message: userFacingMessage, images, mediaFiles, fastPathMatched: fastPath.matched,
             authenticatedUserId: userContext.authenticatedUserId, apiKeyId: params.apiKeyId, imageMode, modes,
-            delegated: params.delegation !== undefined,
+            delegated,
             hasTools: !!tools?.length, suggestable: params.taskSuggestionDeliverable === true, signal: abortSignal,
         }));
+        const { delegation } = params;
+        let taskGate = startTaskGate(delegation !== undefined);
 
         // 사전 요약 캐시 조회: 이전 턴 종료 후 백그라운드로 미리 요약된 결과가 있으면 사용.
         // hit 조건은 (sessionId, history.length) 정확 일치. mismatch 시 ChatService 가
@@ -388,7 +390,8 @@ export class ChatRequestHandler {
             contextRefs: params.contextRefs,
             ...(params.approvalCards ? { approvalCards: true } : {}),
             ...(params.taskCards ? { taskCards: true } : {}),
-            ...(params.delegation ? { delegation: params.delegation } : {}),
+            // 맡기지 못해 일반 경로로 답하게 되면 그때부터는 보통 턴이다 — 작업 게이트도 그때 판정한다
+            ...(delegation ? { delegation: { ...delegation, prepare: () => { taskGate = startTaskGate(false); return delegation.prepare(); } } } : {}),
             abortSignal,
             userLanguagePreference,
             // 언어 감지용 원문 — WS 는 확장 전 원문을 넘기고, REST 는 여기서 확장하므로 입력이 곧 원문

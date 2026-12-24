@@ -12,7 +12,7 @@ import type { ChatService } from '../ChatService';
 import { resolveActiveMode } from './chat-modes';
 import { createLogger } from '../../utils/logger';
 import { getConfig } from '../../config/env';
-import { AGENTS, getAgentById, type AgentSelection } from '../../agents';
+import { AGENTS, getAgentById } from '../../agents';
 import { detectFastPath } from '../../chat/fast-path-detector';
 import { classifyQuery } from '../../chat/query-classifier';
 import { generateImageInline } from './image-mode';
@@ -47,6 +47,7 @@ import { recordOrchestrationDispatch } from './orchestration-shadow-recorder';
 import { detectOrchestrationIntents, isArtifactIntentTurn } from './external-tool-plan';
 import { detectInstallIntent, installTalkOf } from './install-intent';
 import { DelegationNotMadeError } from './confirmed-delegation';
+import { answerWithDelegationFallback, type AgentResolution, type TurnPass } from './delegation-fallback';
 import { CHAT_RESULT_PROCESSORS, runResultProcessors } from '../../chat/processors';
 import { decideEgress } from '../../config/egress-policy';
 import { getEgressModeBlockedNotice } from '../../prompts/egress-notices';
@@ -60,17 +61,10 @@ const logger = createLogger('MessagePipeline');
  * 채팅 메시지 파이프라인 — 위임이 확정된 턴이 맡기지 못했으면 미뤄 둔 사전 작업(주소 읽기·웹 검색)을 하고 일반 경로로 한 번 다시 답한다.
  */
 export async function runMessagePipeline(svc: ChatService, req: ChatMessageRequest, ...rest: PipelineCallbacks): Promise<string> {
-    const { delegation, ...plain } = req;
-    try {
-        return await runPipeline(svc, req, ...rest);
-    } catch (err) {
-        if (!(err instanceof DelegationNotMadeError) || !delegation) throw err;
-        logger.warn(`[Orchestration] ${err.message} — 사전 작업을 하고 일반 경로로 답한다`);
-        return runPipeline(svc, { ...plain, ...(err.thinkingCut ? { thinkingMode: false } : {}), ...await delegation.prepare() }, ...rest);
-    }
+    return answerWithDelegationFallback(req, (r, pass) => runPipeline(svc, pass, r, ...rest));
 }
 
-type PipelineCallbacks = Parameters<typeof runPipeline> extends [unknown, unknown, ...infer R] ? R : never;
+type PipelineCallbacks = Parameters<typeof runPipeline> extends [unknown, unknown, unknown, ...infer R] ? R : never;
 
 /**
  * 채팅 메시지 파이프라인 본체 — 단일 실행 경로.
@@ -83,6 +77,7 @@ type PipelineCallbacks = Parameters<typeof runPipeline> extends [unknown, unknow
  * adapter 가 담당. 상세는 CLAUDE.md Phase 용어집.)
  */
 async function runPipeline(svc: ChatService,
+    pass: TurnPass,
     req: ChatMessageRequest,
     onToken: (token: string) => void,
     onAgentSelected?: (agent: { type: string; name: string; nameEn?: string; emoji?: string; phase?: string; reason?: string; confidence?: number }) => void,
@@ -90,8 +85,9 @@ async function runPipeline(svc: ChatService,
     executionPlan?: ExecutionPlan,
     onSkillsActivated?: (skillNames: string[]) => void,
     onThinking?: (thinking: string) => void,
-    _onSystemEvent?: SystemEventCallback,
+    systemEvent?: SystemEventCallback,
 ): Promise<string> {
+    const onSystemEvent = pass.once(systemEvent);
     // add-on 상태 캐시를 턴 시작에 적재한다(TTL 안이면 즉시) — 순수 동기 훅의 `isAddonEnabledSync` 가 이 턴 동안 최신 캐시를 본다.
     // REST(/api/v1)·Discord 경로에는 이 밖에 적재하는 호출이 없다(WS 의 collectTurnContexts 는 Knowledge 가 있을 때만 적재).
     await ensureAddonStates();
@@ -139,10 +135,10 @@ async function runPipeline(svc: ChatService,
     // Custom Agent 모델 배정 (Phase C) + 게이트 — 상세는 agent-model-override (요청 model 자동일 때만 배정 적용, 거절 시 고지 후 기본)
     let externalResolved = await runGateWithAgentModel(svc.providerRouter, {
         requestedModel: executionPlan?.requestedModel, userAgentId: req.userAgentId, userId: req.userId,
-        userRole: req.userRole, fallbackModel: svc.client.model, onSystemEvent: _onSystemEvent,
+        userRole: req.userRole, fallbackModel: svc.client.model, onSystemEvent,
     });
     // 내부 전용 턴은 외부 모델 → 내부 기본 모델(chat-egress), 그 밖엔 최근 비정상인 모델 → 대체 후보(chat-health-route, 기본 켜짐).
-    const gateCtx = { fallbackModel: svc.client.model, userId: req.userId, userRole: req.userRole, lang: req.userLanguagePreference, onSystemEvent: _onSystemEvent };
+    const gateCtx = { fallbackModel: svc.client.model, userId: req.userId, userRole: req.userRole, lang: req.userLanguagePreference, onSystemEvent };
     externalResolved = reqCtx.egressInternalOnly
         ? await enforceInternalOnlyModel(svc.providerRouter, externalResolved, { ...gateCtx, egress })
         : await routeAroundUnhealthyModel(svc.providerRouter, externalResolved, gateCtx);
@@ -162,7 +158,7 @@ async function runPipeline(svc: ChatService,
             }
             if (!degraded || degraded.fullId === externalResolved.fullId) throw err;
             logger.info(`쿼터 초과 강등: ${externalResolved.fullId} → ${degraded.fullId} (${err.quotaType})`);
-            _onSystemEvent?.({
+            onSystemEvent?.({
                 type: 'model_fallback',
                 message: `사용량 한도 초과로 ${degraded.fullId} 모델로 답변합니다.`,
                 metadata: { from: externalResolved.fullId, to: degraded.fullId, reason: err.message, code: 'QUOTA_EXCEEDED' },
@@ -303,7 +299,7 @@ async function runPipeline(svc: ChatService,
                 reqCtx.tailWebGround = true;
                 logger.info('[TailGate] Stage 2B factual tail 판정 — web_search 그라운딩 활성');
             }
-            if (tailCfg.tailRoutingShadowEnabled) {
+            if (tailCfg.tailRoutingShadowEnabled && !pass.again) {
                 recordTailShadow({
                     requestId: routingLog.requestId,
                     userId,
@@ -336,12 +332,6 @@ async function runPipeline(svc: ChatService,
     // 일반 경로: resolveAgent() 를 await 없이 시작하여 Step 3-4 와 동시 실행.
     // 합류 지점: externalResolved 분기 또는 combinedSystemPrompt 조립 직전.
     // 이득: max(LLM 라우팅, buildContext + resolveModel) 만큼 TTFB 단축.
-    type AgentResolution = {
-        agentSelection: AgentSelection;
-        agentSystemMessage: string;
-        selectedAgent: (typeof AGENTS)[string];
-    };
-
     const fastPath = req.apiKeyId ? null : detectFastPath(message || '');
     // 2026-05-26: Custom Agent 명시 시 산업 agent 라우팅 + skill manifest fetch
     // 모두 스킵 — agentBypass 와 동일 흐름. 결과적으로 LLMRouter 호출 1회 절감 +
@@ -371,7 +361,7 @@ async function runPipeline(svc: ChatService,
             agentSystemMessage: '',
             selectedAgent: bypassAgent,
         });
-        if (onAgentSelected && bypassAgent && !req.apiKeyId) {
+        if (onAgentSelected && bypassAgent && !req.apiKeyId && !pass.again) {
             onAgentSelected({
                 type: 'general',
                 name: bypassAgent.name,
@@ -382,7 +372,7 @@ async function runPipeline(svc: ChatService,
             });
         }
     } else {
-        agentPromise = svc.resolveAgent(
+        agentPromise = pass.agent ??= svc.resolveAgent(
             message || '', userId, languagePolicy?.resolvedLanguage || 'en',
             onAgentSelected, onSkillsActivated,
         );
@@ -501,7 +491,7 @@ async function runPipeline(svc: ChatService,
         const outcome = await runOrchestrator({
             req, lang: extLang, userId, signal: req.abortSignal, sourceNumberBase: reqCtx.userContext.sourceNumberBase,
             artifactTurn: reqCtx.artifactTurn, chatModelCallsTools: () => chatModelCallsTools(externalResolved, userId, svc.providerRouter?.getExternalKeysRepo()),
-            onProgress: (event) => _onSystemEvent?.({ type: event.type, message: '', metadata: event as unknown as Record<string, unknown> }),
+            onProgress: (event) => onSystemEvent?.({ type: event.type, message: '', metadata: event as unknown as Record<string, unknown> }),
         });
         if (outcome.mode === 'cancelled') throw new Error('ABORTED');
         if (outcome.contextBlock) orchestratedMessage = `${finalEnhancedMessage || message || ''}\n\n${outcome.contextBlock}`;

@@ -22,6 +22,17 @@ jest.mock('../memory-extraction', () => ({ ...jest.requireActual('../memory-extr
 // 능력 정보가 없는 가짜 모델은 실제 함수가 false 를 낸다 — 위임 시험만 값을 바꾼다
 const chatModelCallsTools = jest.fn();
 jest.mock('../model-capabilities', () => ({ ...jest.requireActual('../model-capabilities'), chatModelCallsTools: (...a: unknown[]) => chatModelCallsTools(...a) }));
+// 모델을 다른 것으로 돌렸다는 알림 — 값을 주면 모델 확인 단계가 그 알림을 낸다
+const gateNotice = jest.fn();
+jest.mock('../chat-health-route', () => ({
+    routeAroundUnhealthyModel: async (_r: unknown, resolved: unknown, ctx: { onSystemEvent?: (e: unknown) => void }) => {
+        const notice = gateNotice();
+        if (notice) ctx.onSystemEvent?.(notice);
+        return resolved;
+    },
+}));
+const recordTailShadow = jest.fn();
+jest.mock('../tail-shadow-recorder', () => ({ recordTailShadow: (p: unknown) => recordTailShadow(p) }));
 jest.mock('../user-context-blocks', () => ({ buildUserContextBlocks: async () => ({ memoryBlock: '', customInstructionsBlock: '' }) }));
 jest.mock('../artifact-guide-block', () => ({ buildArtifactGuideBlock: async () => '' }));
 jest.mock('../turn-integrations', () => ({
@@ -33,6 +44,7 @@ jest.mock('../turn-integrations', () => ({
 import { runMessagePipeline } from '../message-pipeline';
 import { DelegationNotMadeError } from '../confirmed-delegation';
 import { ORCHESTRATOR } from '../../../config/capabilities';
+import { getConfig } from '../../../config/env';
 import { choicesAnswer } from '../../../install/answer';
 import type { StreamFromExternalContext } from '../external-provider-types';
 import type { RequestContext } from '../request-context';
@@ -67,6 +79,7 @@ describe('runMessagePipeline — 오케스트레이터 출처 배선', () => {
     beforeEach(() => {
         runOrchestrator.mockReset();
         memoryLearning.mockReset().mockResolvedValue(false);
+        gateNotice.mockReset();
         chatModelCallsTools.mockReset().mockImplementation(jest.requireActual('../model-capabilities').chatModelCallsTools);
     });
 
@@ -115,6 +128,42 @@ describe('runMessagePipeline — 오케스트레이터 출처 배선', () => {
             expect(r.seen[1]).toMatchObject({ ...PREPARED, message: ASK.message, images: ASK.images, thinkingMode: true });
             expect(runOrchestrator).toHaveBeenCalledTimes(1);
             expect(autoFormMemories).toHaveBeenCalledTimes(1);
+        });
+
+        it('다시 답할 때 에이전트 선택·모델 대체 알림·턴 기록을 되풀이하지 않는다', async () => {
+            const resolveAgent = jest.fn(async (_m: unknown, _u: unknown, _l: unknown, onAgentSelected?: (a: unknown) => void) => {
+                onAgentSelected?.({ type: 'general', name: '일반' });
+                return { agentSelection: { primaryAgent: 'general' }, agentSystemMessage: '', selectedAgent: { id: 'general' } };
+            });
+            const outcomes: Array<string | Error> = [new DelegationNotMadeError('작업 저장 실패'), '모델 답'];
+            const svc = {
+                ...(fakeService({}) as Record<string, unknown>), resolveAgent,
+                streamFromExternalProvider: async () => { const next = outcomes.shift(); if (next instanceof Error) throw next; return next; },
+            } as never;
+            gateNotice.mockReturnValue({ type: 'model_fallback', message: '다른 모델로 답합니다' });
+            jest.replaceProperty(getConfig(), 'tailRoutingShadowEnabled', true);
+            const [onAgentSelected, onSystemEvent] = [jest.fn(), jest.fn()];
+            const out = await runMessagePipeline(svc, { ...ASK, delegation: { goalFrom: 'message', webSearchOn: false, prepare } } as never, () => undefined,
+                onAgentSelected, undefined, undefined, undefined, undefined, onSystemEvent);
+            expect(out).toBe('모델 답');
+            expect(gateNotice).toHaveBeenCalledTimes(2); // 모델 확인은 차례마다 한다
+            expect(onSystemEvent).toHaveBeenCalledTimes(1);
+            expect(resolveAgent).toHaveBeenCalledTimes(1);
+            expect(onAgentSelected).toHaveBeenCalledTimes(1);
+            expect(recordTailShadow).toHaveBeenCalledTimes(1);
+            jest.restoreAllMocks();
+        });
+
+        it('사용자 지정 에이전트 턴도 에이전트 알림은 한 번만 낸다', async () => {
+            const outcomes: Array<string | Error> = [new DelegationNotMadeError('작업 저장 실패'), '모델 답'];
+            const svc = {
+                ...(fakeService({}) as Record<string, unknown>),
+                streamFromExternalProvider: async () => { const next = outcomes.shift(); if (next instanceof Error) throw next; return next; },
+            } as never;
+            const onAgentSelected = jest.fn();
+            const out = await runMessagePipeline(svc, { ...ASK, userAgentId: 'agent-1', delegation: { goalFrom: 'message', webSearchOn: false, prepare } } as never, () => undefined, onAgentSelected);
+            expect(out).toBe('모델 답');
+            expect(onAgentSelected).toHaveBeenCalledTimes(1);
         });
 
         it('추론만 이어져 끊은 턴이면 다시 답할 때 추론을 끈다', async () => {
