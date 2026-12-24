@@ -7,6 +7,7 @@
  *
  * @module services/chat-service-types
  */
+import type { TaskSandboxApprovalPolicy } from '../config/task-sandbox';
 
 /**
  * 시스템 이벤트 (사용자에게 시스템 상태 변경을 알리는 메타 이벤트)
@@ -168,5 +169,4 @@ export interface ChatMessageRequest {
         onToolCalls: (calls: Array<{ name: string; args: Record<string, unknown> }>, turn: number) => void;
         dryRun?: boolean;
     };
-}import type { TaskSandboxApprovalPolicy } from '../config/task-sandbox';
-
+}

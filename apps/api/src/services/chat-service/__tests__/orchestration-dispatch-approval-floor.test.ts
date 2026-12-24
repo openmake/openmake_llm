@@ -19,6 +19,8 @@ jest.mock('../../agent-task/create-idempotency', () => ({
     claimDelegatedTaskDurable: jest.fn(async () => ({ priorTaskId: undefined, createKey: undefined })),
     releaseDelegatedTask: jest.fn(),
 }));
+const mockInfo = jest.fn();
+jest.mock('../../../utils/logger', () => ({ createLogger: () => ({ info: (...a: unknown[]) => mockInfo(...a), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }) }));
 const withOrgApprovalFloor = jest.fn();
 jest.mock('../../agent-task/org-approval-floor', () => ({ withOrgApprovalFloor: (...a: unknown[]) => withOrgApprovalFloor(...a) }));
 
@@ -64,7 +66,7 @@ describe('runOrchestrationTool(delegate_agent_task) — 조직 승인 하한', (
             if (before === undefined) delete process.env.TASK_SANDBOX_APPROVAL_POLICY;
             else process.env.TASK_SANDBOX_APPROVAL_POLICY = before;
         });
-        const requested = async (approval: { chosen: 'all' | 'high-risk' | 'none'; confirmed: boolean }) => {
+        const requested = async (approval: { chosen: 'all' | 'high-risk' | 'none'; typedGoal: boolean }) => {
             withOrgApprovalFloor.mockClear();
             withOrgApprovalFloor.mockImplementation(async (_user: string, policy: unknown) => policy);
             execute.mockClear();
@@ -73,23 +75,45 @@ describe('runOrchestrationTool(delegate_agent_task) — 조직 승인 하한', (
             return withOrgApprovalFloor.mock.calls[0][1];
         };
 
-        it('서버가 요청을 보고 확정한 위임은 고른 모드 그대로 맡긴다', async () => {
+        it('사용자가 친 글이 그대로 목표면 고른 모드 그대로 맡긴다', async () => {
             process.env.TASK_SANDBOX_APPROVAL_POLICY = 'high-risk';
-            for (const chosen of ['all', 'high-risk', 'none'] as const) expect(await requested({ chosen, confirmed: true })).toBe(chosen);
+            for (const chosen of ['all', 'high-risk', 'none'] as const) expect(await requested({ chosen, typedGoal: true })).toBe(chosen);
         });
 
-        it('모델이 스스로 고른 위임은 서버 기본값보다 느슨해지지 않는다', async () => {
+        it('모델이 목표를 쓴 위임은 서버 기본값보다 느슨해지지 않는다', async () => {
             process.env.TASK_SANDBOX_APPROVAL_POLICY = 'high-risk';
-            expect(await requested({ chosen: 'none', confirmed: false })).toBe('high-risk');
-            expect(await requested({ chosen: 'all', confirmed: false })).toBe('all');
+            expect(await requested({ chosen: 'none', typedGoal: false })).toBe('high-risk');
+            expect(await requested({ chosen: 'all', typedGoal: false })).toBe('all');
         });
 
         it('조직 하한이 더 엄격하면 하한이 이긴다', async () => {
             withOrgApprovalFloor.mockResolvedValue('all');
-            await runOrchestrationTool({ name: 'delegate_agent_task', args: { goal: '보고서' }, userCtx, approval: { chosen: 'none', confirmed: true } });
+            await runOrchestrationTool({ name: 'delegate_agent_task', args: { goal: '보고서' }, userCtx, approval: { chosen: 'none', typedGoal: true } });
             expect(withOrgApprovalFloor).toHaveBeenCalledWith('3', 'none');
             expect(execute.mock.calls[0][0].approvalPolicy).toBe('all');
         });
+    });
+
+    it('쓴 승인 정책과 그 출처를 위임 로그에 남긴다 — 고른 값을 쓰지 않았으면 그 값도', async () => {
+        const before = process.env.TASK_SANDBOX_APPROVAL_POLICY;
+        process.env.TASK_SANDBOX_APPROVAL_POLICY = 'high-risk';
+        const logged = async (approval?: { chosen: 'all' | 'none'; typedGoal: boolean }, floor?: 'all') => {
+            withOrgApprovalFloor.mockImplementation(async (_user: string, policy: unknown) => floor ?? policy);
+            mockInfo.mockClear();
+            await runOrchestrationTool({ name: 'delegate_agent_task', args: { goal: '보고서' }, userCtx, approval });
+            return /승인 (.+)$/.exec(String(mockInfo.mock.calls.find(([line]) => String(line).includes('작업 위임:'))?.[0]))?.[1];
+        };
+        try {
+            expect(await logged()).toBe('high-risk(서버 기본값)');
+            expect(await logged({ chosen: 'none', typedGoal: true })).toBe('none(클라이언트)');
+            expect(await logged({ chosen: 'all', typedGoal: false })).toBe('all(클라이언트)');
+            expect(await logged({ chosen: 'none', typedGoal: false })).toBe('high-risk(서버 기본값, 고른 값 none)');
+            expect(await logged({ chosen: 'none', typedGoal: true }, 'all')).toBe('all(조직 하한, 고른 값 none)');
+            expect(await logged(undefined, 'all')).toBe('all(조직 하한)');
+        } finally {
+            if (before === undefined) delete process.env.TASK_SANDBOX_APPROVAL_POLICY;
+            else process.env.TASK_SANDBOX_APPROVAL_POLICY = before;
+        }
     });
 
     it('게스트는 하한을 묻기 전에 거절한다', async () => {

@@ -26,6 +26,7 @@ jest.mock('../../services/chat-service/attach-context', () => ({
 import { handleChatMessage } from '../ws-chat-handler';
 import type { ExtendedWebSocket, WSMessage } from '../ws-types';
 import type { TurnDelegation } from '../../services/chat-service/confirmed-delegation';
+import { appendCachedAttachContext, clearAttachContextCache } from '../../services/chat-service/attach-context';
 
 const IMAGE = 'data:image/png;base64,aGVsbG8=';
 const MAKE = 'https://example.com 을 참고해서 이 이미지로 pptx 파일을 만들어줘. 현재 비율은 유지해줘';
@@ -117,6 +118,19 @@ it('작성창에서 고른 승인 모드를 넘긴다 — 모르는 값과 작�
     for (const other of [undefined, 'auto', 1, { all: true }]) expect(await policyOf({ taskApprovalPolicy: other })).toBeUndefined();
     expect(await policyOf({ taskApprovalPolicy: 'none', taskCards: undefined })).toBeUndefined();
     expect(await policyOf({ taskApprovalPolicy: 'none' }, { apiKeyId: 'k1' })).toBeUndefined();
+});
+
+it('앞 턴에서 읽은 주소의 글이 다시 실린 턴 — 확정하되 목표는 모델이 쓴다고 알린다(승인 모드를 그대로 쓰지 않는 근거)', async () => {
+    const sessionId = '00000000-0000-4000-8000-000000000006';
+    appendCachedAttachContext(sessionId, '\n앞 턴에서 읽은 외부 글');
+    try {
+        const history = [{ role: 'user', content: 'https://example.com/post 이 글 요약해줘' }, { role: 'assistant', content: '요약했습니다' }];
+        const sent = await send({ message: '위 내용을 pdf 파일로 만들어줘', history, sessionId, taskApprovalPolicy: 'none' });
+        expect(sent.fileContext).toContain('앞 턴에서 읽은 외부 글');
+        expect(sent).toMatchObject({ taskApprovalPolicy: 'none', delegation: { goalFrom: 'model' } });
+    } finally {
+        clearAttachContextCache();
+    }
 });
 
 it('확정되지 않은 턴은 종전대로 검색하고 첨부 여부를 넘긴다', async () => {

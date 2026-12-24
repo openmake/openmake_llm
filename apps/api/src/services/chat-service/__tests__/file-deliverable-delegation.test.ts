@@ -198,17 +198,22 @@ describe('작업 카드를 그리지 않는 클라이언트(iOS·REST·디스코
     });
 });
 
-it('작성창에서 고른 승인 모드를 위임에 넘긴다 — 확정한 위임인지 함께 알리고, 고르지 않았으면 넘기지 않는다', async () => {
+it('작성창에서 고른 승인 모드를 위임에 넘긴다 — 목표가 사용자가 친 글 그대로인지 함께 알리고, 고르지 않았으면 넘기지 않는다', async () => {
     const approvalOf = async (req: Parameters<typeof chat>[0], o?: Parameters<typeof chat>[1]) => {
         mockRunOrchestrationTool.mockClear();
         await chat(req, o);
         return (mockRunOrchestrationTool.mock.calls[0][0] as { approval?: unknown }).approval;
     };
     const attached = { message: MAKE_PPTX, attachments: { images: [IMAGE] } };
-    expect(await approvalOf({ ...attached, taskApprovalPolicy: 'none' })).toEqual({ chosen: 'none', confirmed: true });
+    expect(await approvalOf({ ...attached, taskApprovalPolicy: 'none' })).toEqual({ chosen: 'none', typedGoal: true });
     expect(await approvalOf(attached)).toBeUndefined();
     const own = { message: '파일 분석해서 정리한 다음 파일로 저장해둬', taskApprovalPolicy: 'none' as const };
-    expect(await approvalOf(own, { replies: [{ goal: '분석' }] })).toEqual({ chosen: 'none', confirmed: false });
+    expect(await approvalOf(own, { replies: [{ goal: '분석' }] })).toEqual({ chosen: 'none', typedGoal: false });
+    // 확정한 위임이어도 앞 대화를 가리키면 모델이 목표를 쓴다 — 모델이 메시지를 그대로 옮겨 적어도 같다
+    const above = { message: '위 내용을 엑셀 파일로 만들어줘', history: HISTORY, taskApprovalPolicy: 'none' as const };
+    for (const goal of ['매출을 xlsx 로', above.message]) {
+        expect(await approvalOf(above, { replies: [{ goal }] })).toEqual({ chosen: 'none', typedGoal: false });
+    }
 });
 
 describe('맡겨도 할 수 없는 턴에는 위임 도구를 보이지 않는다 — 위임 확정과 같은 조건', () => {

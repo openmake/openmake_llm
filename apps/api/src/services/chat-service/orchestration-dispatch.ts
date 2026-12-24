@@ -90,15 +90,26 @@ export function buildDelegateAgentTaskTool(): ToolDefinition {
     };
 }
 
-/** 사용자가 작성창에서 고른 승인 모드. confirmed — 서버가 사용자의 요청을 보고 확정한 위임인가 */
+/** 사용자가 작성창에서 고른 승인 모드. typedGoal — 작업 목표가 사용자가 친 글 그대로인가(confirmed-delegation.isTypedGoal) */
 export interface DelegateApproval {
     chosen: TaskSandboxApprovalPolicy;
-    confirmed: boolean;
+    typedGoal: boolean;
 }
 
-/** 이 위임이 요청하는 승인 정책 — 모델이 스스로 고른 위임은 사용자가 맡기라고 한 일이 아니라서, 고른 값이 서버 기본값보다 엄격할 때만 쓴다 */
+/**
+ * 이 위임이 요청하는 승인 정책 — 목표가 사용자가 친 글 그대로일 때만 고른 값을 그대로 쓴다.
+ * 모델이 목표를 썼으면(서버가 확정한 위임이어도) 앞에서 읽은 외부 글이 목표를 빚었을 수 있어, 서버 기본값보다 엄격할 때만 쓴다.
+ */
 const requestedApproval = (approval: DelegateApproval | undefined): TaskSandboxApprovalPolicy | undefined =>
-    approval && !approval.confirmed ? strictestApprovalPolicy(approval.chosen, getTaskSandboxConfig().approvalPolicy) : approval?.chosen;
+    approval && !approval.typedGoal ? strictestApprovalPolicy(approval.chosen, getTaskSandboxConfig().approvalPolicy) : approval?.chosen;
+
+/** 로그에 남길 승인 정책과 그 출처 — 고른 값이 쓰이지 않았으면 그 값도 적는다 */
+function approvalLogLabel(approval: DelegateApproval | undefined, applied: TaskSandboxApprovalPolicy | undefined): string {
+    const serverDefault = getTaskSandboxConfig().approvalPolicy;
+    const policy = applied ?? serverDefault;
+    const source = policy !== (requestedApproval(approval) ?? serverDefault) ? '조직 하한' : policy === approval?.chosen ? '클라이언트' : '서버 기본값';
+    return `${policy}(${source}${approval && approval.chosen !== policy ? `, 고른 값 ${approval.chosen}` : ''})`;
+}
 
 /** delegate_agent_task 실행 — 작업 생성 + 백그라운드 디스패치(즉시 반환, HITL·큐는 기존 경로). */
 async function runDelegateAgentTask(params: {
@@ -172,7 +183,7 @@ async function runDelegateAgentTask(params: {
                 approvalPolicy,
             }),
         });
-        logger.info(`[delegate_agent_task] 작업 위임: ${taskId} (${outcome}) 첨부 파일 ${inputFiles?.length ?? 0}·이미지 ${inputImages?.length ?? 0} — 출처 ${delegateAttachmentSourceLabel(picked)}`);
+        logger.info(`[delegate_agent_task] 작업 위임: ${taskId} (${outcome}) 첨부 파일 ${inputFiles?.length ?? 0}·이미지 ${inputImages?.length ?? 0} — 출처 ${delegateAttachmentSourceLabel(picked)}, 승인 ${approvalLogLabel(params.approval, approvalPolicy)}`);
         return JSON.stringify({
             task_id: taskId,
             status: outcome,

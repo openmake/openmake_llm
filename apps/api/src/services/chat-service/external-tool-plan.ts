@@ -29,7 +29,7 @@ import { buildAskUserTool } from './ask-user';
 import { buildSpawnAgentsTool } from '../agent-spawn/spawn-agents';
 import { buildDelegateAgentTaskTool, contributedOrchestrationTools, DELEGATE_AGENT_TASK_TOOL_NAME } from './orchestration-dispatch';
 import { isArtifactIntentTurn } from './artifact-intent-turn';
-import type { ConfirmedDelegation } from './confirmed-delegation';
+import { typedGoalOf, type ConfirmedDelegation } from './confirmed-delegation';
 export { isArtifactIntentTurn } from './artifact-intent-turn';
 import { webSearchDirectiveOf } from '../../tools/web-search/search-directive';
 import type { ToolDefinition } from '../../llm';
@@ -186,7 +186,7 @@ export function buildExternalToolPlan(params: {
     const delegation = !installFirst && tools.some((t) => t.function.name === DELEGATE_AGENT_TASK_TOOL_NAME) ? params.delegation ?? null : null;
     const delegatePreset = delegation?.goalFrom === 'message';
     const presetToolCalls: PresetToolCalls = delegatePreset
-        ? [{ name: DELEGATE_AGENT_TASK_TOOL_NAME, args: { goal: (req.originalMessage ?? req.message ?? '').trim() } }]
+        ? [{ name: DELEGATE_AGENT_TASK_TOOL_NAME, args: { goal: typedGoalOf(req) } }]
         : installPresets;
     const presetOnly = install.only || delegatePreset;
     if (delegation) logger.info(`[Orchestration] 문서 파일 제작 요청 — 위임 확정(목표: ${delegatePreset ? '메시지 그대로' : '모델이 작성'})`);
