@@ -47,6 +47,12 @@ describe('getArtifactGuide', () => {
         expect(g).toMatch(lang === 'ko' ? /\*\*전부\*\*/ : /\*\*all\*\*/);
     });
 
+    it.each(LANGS)('%s: 이벤트는 addEventListener 로 걸게 한다(스크립트가 만든 요소의 인라인 핸들러는 공유 뷰어가 막는다)', (lang) => {
+        const g = getArtifactGuide(lang);
+        expect(g).toContain('`addEventListener`');
+        expect(g).toMatch(/innerHTML.*`onclick`|`onclick`.*innerHTML/);
+    });
+
     it.each(LANGS)('%s: html 최종 점검은 가이드 맨 끝이다(코드 작성 직전에 가장 가까이 읽히도록)', (lang) => {
         for (const deliverableClause of [true, false]) {
             const g = getArtifactGuide(lang, { deliverableClause });

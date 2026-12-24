@@ -10,7 +10,7 @@
  *   - 별도 오리진 + 샌드박스(nginx 응답 헤더 `sandbox`, allow-same-origin 없음) = 문서가 불투명 출처라 앱과
  *     같은 상위 도메인에 있어도 쿠키를 심지 못하고, 게시물끼리 저장소를 읽지 못한다
  *   - strict CSP: default-src 'none'; connect-src 'none' (네트워크 차단);
- *     script-src 'self' + (html 자체 인라인 스크립트는 sha256 해시 화이트리스트)
+ *     script-src 'self' + (html 자체 인라인 스크립트와 태그에 적힌 onclick 같은 핸들러는 sha256 해시 화이트리스트)
  *   - 라이브러리(mermaid/chart/react)는 뷰어 오리진에 self-host(/vendor) → 외부 CDN 0
  *   - react(JSX) 만 babel 런타임 변환 위해 'unsafe-eval' 추가 (해당 종류 한정)
  *   - 디자인 시스템(Astryx)을 import 하는 react 는 vendor 의 디자인 시스템 런타임(JS·CSS — fetch-vendor.sh 가
@@ -25,6 +25,7 @@ import { ARTIFACT_VIEWER, viewerArtifactDir, viewerVendorFile } from '../config/
 import { getPool } from '../data/models/unified-database';
 import type { ArtifactVisibility, ArtifactPublicationRow } from '../data/repositories/artifact-publication-repository';
 import type { ArtifactRow } from '../data/repositories/artifact-repository';
+import { cspHash, inlineHandlerSources } from './artifact-inline-csp';
 import { createLogger } from '../utils/logger';
 
 const logger = createLogger('ArtifactViewer');
@@ -46,10 +47,6 @@ function escHtml(s: string): string {
 function escJson(s: string): string {
     // </script> 조기 종료 + U+2028/2029 방지 (data island 안전 삽입)
     return s.replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-}
-/** CSP 해시 소스 — 스크립트 본문(소스 그대로)의 sha256-base64. */
-function cspHash(scriptBody: string): string {
-    return `'sha256-${createHash('sha256').update(scriptBody, 'utf8').digest('base64')}'`;
 }
 
 const CHROME_CSS = `
@@ -73,7 +70,9 @@ body{font-family:system-ui,-apple-system,'Apple SD Gothic Neo',sans-serif;backgr
  * 가입 때 이메일로 채워진다).
  */
 function chromeBar(input: BuildInput): string {
-    const badge = input.lang ? `${escHtml(input.kind)}·${escHtml(input.lang)}` : escHtml(input.kind);
+    // html·svg·mermaid 는 언어가 종류와 같은 이름으로 저장된다 — 같은 말을 두 번 적지 않는다
+    const lang = input.lang && input.lang.toLowerCase() !== input.kind.toLowerCase() ? input.lang : null;
+    const badge = lang ? `${escHtml(input.kind)}·${escHtml(lang)}` : escHtml(input.kind);
     const dl = `data:text/plain;charset=utf-8,` ; // 다운로드는 뷰어 페이지 자체 저장으로 안내(별도 raw 링크 생략)
     void dl;
     return `<div id="__av_bar">
@@ -165,7 +164,7 @@ function buildHtmlKind(input: BuildInput): BuiltViewer {
     const prologue = [
         '<!doctype html>',
         '<meta charset="utf-8">',
-        `<meta http-equiv="Content-Security-Policy" content="${cspContent(hashes)}">`,
+        `<meta http-equiv="Content-Security-Policy" content="${cspContent([...hashes, ...inlineHandlerSources(raw)])}">`,
         `<style>${CHROME_CSS}</style>`,
     ].join('\n');
     const body = raw.replace(LEADING_BOM_AND_DOCTYPE, '');
@@ -185,7 +184,8 @@ function withChromeBar(html: string, bar: string): string {
 /** 그 외 종류 — 템플릿 + data island + vendored bootstrap. */
 function buildTemplatedKind(input: BuildInput, bootstrap: string, runtimeTags = ''): BuiltViewer {
     const needsUnsafeEval = input.kind === 'react' && ARTIFACT_VIEWER.reactNeedsUnsafeEval;
-    const csp = cspContent(needsUnsafeEval ? ["'unsafe-eval'"] : []);
+    // svg 는 마크업이 그대로 문서에 들어가므로 html 처럼 적힌 핸들러를 허용한다(채팅 안 미리보기에서도 동작한다)
+    const csp = cspContent(needsUnsafeEval ? ["'unsafe-eval'"] : input.kind === 'svg' ? inlineHandlerSources(input.content) : []);
 
     const dataIsland = `<script type="application/json" id="__av_data">${escJson(JSON.stringify({
         kind: input.kind,
@@ -213,12 +213,13 @@ ${runtimeTags}<script src="${escHtml(bootstrap)}"></script>
 }
 
 /**
- * strict CSP 본문 — 허용 스크립트(인라인 해시·'unsafe-eval')만 종류별로 다름.
+ * strict CSP 본문 — 허용 스크립트(인라인 해시·'unsafe-hashes'·'unsafe-eval')만 종류별로 다름.
  * 신뢰 CDN(안 B)을 script/style/img/font 에 허용하되 connect-src 는 'none' 유지
  * (데이터 유출·임의 호스트 fetch 차단). Three.js 등 CDN 라이브러리 렌더 가능.
  *
  * 문서는 샌드박스(불투명 출처)로 열린다 — 'self' 를 문서 주소로 볼지 출처로 볼지가 브라우저마다 다를 수 있어
  * 뷰어 주소를 함께 적는다. connect-src·object-src·base-uri·form-action 은 뷰어 nginx 의 응답 헤더에도 같은 값으로 있다.
+ * frame-ancestors·sandbox 는 <meta> 로 주면 브라우저가 무시하고 오류를 남기므로 응답 헤더에만 둔다.
  */
 function cspContent(extraScriptSources: string[]): string {
     const viewer = `'self' ${ARTIFACT_VIEWER.origin}`;
@@ -234,7 +235,6 @@ function cspContent(extraScriptSources: string[]): string {
         "object-src 'none'",
         "base-uri 'none'",
         "form-action 'none'",
-        "frame-ancestors 'none'",
     ].join('; ');
 }
 

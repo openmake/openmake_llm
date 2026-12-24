@@ -35,12 +35,19 @@ test('게시 문서는 불투명 출처로 샌드박스한다 — allow-same-ori
   assert.equal(header(location(DOCUMENT), 'Cross-Origin-Opener-Policy'), undefined);
 });
 
-test('헤더에 함께 둔 지시문은 게시 문서의 <meta> CSP 와 값이 같다', () => {
+test('헤더에 함께 둔 지시문은 게시 문서의 <meta> CSP 와 값이 같다 — <meta> 가 무시되는 둘은 헤더에만 있다', () => {
   const service = readFileSync(new URL('../../apps/api/src/services/artifact-viewer-service.ts', import.meta.url), 'utf8');
   for (const directive of header(location(DOCUMENT), 'Content-Security-Policy').split('; ')) {
-    if (directive.startsWith('sandbox')) continue;
-    assert.ok(service.includes(`"${directive}"`), `cspContent 에 없는 지시문: ${directive}`);
+    const headerOnly = /^(?:sandbox|frame-ancestors) /.test(directive);
+    assert.equal(service.includes(`"${directive}"`), !headerOnly, `cspContent 와 어긋난 지시문: ${directive}`);
   }
+});
+
+test('게시 문서는 앞단이 고치지 못하게 보내고, 아이콘 요청에는 샌드박스 문서가 받을 수 있는 빈 답을 준다', () => {
+  assert.equal(header(location(DOCUMENT), 'Cache-Control'), 'no-store, no-transform');
+  assert.match(location(DOCUMENT), /gzip on;/);
+  assert.match(location('= /favicon.ico'), /return 204;/);
+  assert.equal(header(location('= /favicon.ico'), 'Cross-Origin-Resource-Policy'), 'cross-origin');
 });
 
 test('라이브러리는 샌드박스 문서(교차 출처)가 받을 수 있게 연다', () => {
@@ -52,6 +59,6 @@ test('라이브러리는 샌드박스 문서(교차 출처)가 받을 수 있게
 test('게시 문서는 인가를 거치고, 라이브러리와 게시 문서가 아닌 주소는 내지 않는다', () => {
   assert.match(location(DOCUMENT), /auth_request \/_authz;/);
   const heads = [...conf.matchAll(/location ([^{]+) \{/g)].map((m) => m[1]);
-  assert.deepEqual(heads.sort(), ['/', '/vendor/', '= /_authz', DOCUMENT].sort());
+  assert.deepEqual(heads.sort(), ['/', '/vendor/', '= /_authz', '= /favicon.ico', DOCUMENT].sort());
   assert.match(conf, /location \/ \{ return 404; \}/);
 });
