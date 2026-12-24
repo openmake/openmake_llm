@@ -23,9 +23,11 @@ test('설치 화면으로는 돌아가고, 그 밖의 값은 받지 않는다', 
     assert.equal(safeReturnPath(path), path);
     assert.equal(new URLSearchParams(loginHref(path).split('?')[1]).get('next'), path);
   }
+  // 설정은 보안 탭만 — 소셜 로그인으로 본인을 확인한 뒤 새 비밀번호를 정하러 돌아온다
+  assert.equal(safeReturnPath('/settings?tab=security'), '/settings?tab=security');
   for (const bad of [
     '/install/', '/install/x', `${PLAN_PATH}/x`, `${PLAN_PATH}?token=a`, '/install/../admin', '/install?address=', '/install?address=a&client=b', '/install?address=a#b',
-    '/install?address=a b', '/install?next=//evil.example', '//install', '/installx', 'https://evil.example/install', '/install\n', '/settings', '', null, undefined,
+    '/install?address=a b', '/install?next=//evil.example', '//install', '/installx', 'https://evil.example/install', '/install\n', '/settings', '/settings?tab=model', '/settings?tab=security&x=1', '/settings?tab=security#a', '', null, undefined,
   ]) assert.equal(safeReturnPath(bad), null, String(bad));
   assert.equal(loginHref('/settings'), '/login');
 });

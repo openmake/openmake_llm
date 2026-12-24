@@ -10,7 +10,7 @@
  *
  * @module auth/reauth
  */
-import { verifyToken } from './auth-core';
+import { verifyToken } from './index';
 import { hasKnownPassword, verifyUserPassword } from '../data/user-password-check';
 import { REAUTH } from '../config/rate-limits';
 import { STORAGE_POLICY } from '../config/security';
@@ -18,6 +18,12 @@ import { getKeyValueStore } from '../storage';
 import { AppError } from '../utils/error-handler';
 
 export type ReauthMethod = 'password' | 'recent_oauth_login';
+
+export interface Reauth {
+    method: ReauthMethod;
+    /** 확인이 유효한 기준 시각 — 계정의 토큰 무효화 시각(tokens_valid_after)이 이보다 뒤면 그 사이 끊긴 것이라 이 확인으로 저장하지 않는다 */
+    verifiedAt: Date;
+}
 
 const HTTP_FORBIDDEN = 403;
 const HTTP_TOO_MANY = 429;
@@ -37,29 +43,43 @@ async function reservePasswordAttempt(userId: string): Promise<string> {
     return key;
 }
 
-async function hasRecentOAuthLogin(userId: string, token: string | undefined): Promise<boolean> {
-    if (!token) return false;
-    const payload = await verifyToken(token);
-    if (!payload || String(payload.userId) !== userId || typeof payload.oauth_at !== 'number') return false;
-    const ageMs = Date.now() - payload.oauth_at * 1000;
-    return ageMs <= REAUTH.OAUTH_LOGIN_WINDOW_MS;
+/** 본인 확인을 다시 받아야 한다는 거절 — 확인한 뒤 저장하기 전에 세션이 끊긴 경우에도 쓴다 */
+export function reauthRequired(): AppError {
+    return new AppError('본인 확인이 필요합니다. 비밀번호를 입력하거나 소셜 로그인으로 다시 로그인하세요.', HTTP_FORBIDDEN, true, 'REAUTH_REQUIRED');
 }
 
-/** 재인증을 통과하면 쓴 수단을, 아니면 AppError(403 REAUTH_REQUIRED·PASSWORD_REQUIRED·REAUTH_FAILED / 429 REAUTH_LOCKED)를 던진다. */
-export async function requireReauth(params: { userId: string; password?: string; token?: string }): Promise<ReauthMethod> {
+/** 창 안의 OAuth 로그인이면 그 토큰이 유효한 마지막 시각(발급한 초의 끝, 지금을 넘지 않는다), 아니면 null. 초 단위 비교는 token-invalidation 과 같다. */
+async function recentOAuthLogin(userId: string, token: string | undefined): Promise<Date | null> {
+    if (!token) return null;
+    const payload = await verifyToken(token);
+    if (!payload || String(payload.userId) !== userId || typeof payload.oauth_at !== 'number' || payload.iat === undefined) return null;
+    const ageMs = Date.now() - payload.oauth_at * 1000;
+    return ageMs <= REAUTH.OAUTH_LOGIN_WINDOW_MS ? new Date(Math.min(Date.now(), payload.iat * 1000 + 999)) : null;
+}
+
+/** 재인증을 통과하면 쓴 수단과 기준 시각을, 아니면 AppError(403 REAUTH_REQUIRED·PASSWORD_REQUIRED·REAUTH_FAILED / 429 REAUTH_LOCKED)를 던진다. */
+export async function requireReauth(params: { userId: string; password?: string; token?: string }): Promise<Reauth> {
     const { userId, password, token } = params;
     if (password) {
+        const verifiedAt = new Date();
         const attemptKey = await reservePasswordAttempt(userId);
         // 401 이 아니라 403 — 웹 클라이언트는 401 이면 토큰을 갱신하고 같은 요청을 다시 보내 시도를 두 번 쓴다.
         if (!(await verifyUserPassword(userId, password))) {
             throw new AppError('비밀번호가 올바르지 않습니다.', HTTP_FORBIDDEN, true, 'REAUTH_FAILED');
         }
         await getKeyValueStore().del(attemptKey);
-        return 'password';
+        return { method: 'password', verifiedAt };
     }
     if (await hasKnownPassword(userId)) {
         throw new AppError('비밀번호를 입력하세요.', HTTP_FORBIDDEN, true, 'PASSWORD_REQUIRED');
     }
-    if (await hasRecentOAuthLogin(userId, token)) return 'recent_oauth_login';
-    throw new AppError('본인 확인이 필요합니다. 비밀번호를 입력하거나 소셜 로그인으로 다시 로그인하세요.', HTTP_FORBIDDEN, true, 'REAUTH_REQUIRED');
+    const verifiedAt = await recentOAuthLogin(userId, token);
+    if (verifiedAt) return { method: 'recent_oauth_login', verifiedAt };
+    throw reauthRequired();
+}
+
+/** 이 세션이 지금 쓸 수 있는 수단 — 화면이 보일 칸을 고르는 데만 쓴다. 허용 판정은 늘 requireReauth 가 한다. */
+export async function getReauthOptions(params: { userId: string; token?: string }): Promise<{ passwordRequired: boolean; recentOAuthLogin: boolean }> {
+    if (await hasKnownPassword(params.userId)) return { passwordRequired: true, recentOAuthLogin: false };
+    return { passwordRequired: false, recentOAuthLogin: (await recentOAuthLogin(params.userId, params.token)) !== null };
 }

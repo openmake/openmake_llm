@@ -360,7 +360,7 @@ describe('AuthService', () => {
             mockAuthenticate.mockResolvedValue(makePublicUser());
             mockChangePassword.mockResolvedValue(CUT_AT);
             mockGetUserById.mockResolvedValue(makePublicUser({ tokens_valid_after: new Date(CUT_AT + 1).toISOString() }));
-            expect(await service.changePassword(baseData)).toEqual({ success: true });
+            expect(await service.changePassword(baseData)).toEqual({ success: true, reauthMethod: 'password' });
         });
 
         test('userManager.changePassword에 userId와 새 비밀번호를 전달한다', async () => {
