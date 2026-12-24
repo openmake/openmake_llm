@@ -26,11 +26,12 @@ import { createSkillsActivatedEmitter } from './ws-skills-activated';
 import { FILE_ATTACH_LIMITS } from '../config/runtime-limits';
 import { validateHistoryImages } from './ws-chat-history-images';
 import { detectInstallIntent } from '../services/chat-service/install-intent';
+import { confirmedDelegationOf } from '../services/chat-service/confirmed-delegation';
 import { buildFileContext, buildUrlContext, composeAttachContext, getCachedAttachContext, appendCachedAttachContext, collectMediaFiles } from '../services/chat-service/attach-context';
 import type { PdfVisionResult } from '../services/chat-service/pdf-vision';
 import { buildTurnAttachments } from '../services/chat-service/turn-attachments';
 import { saveAssistantMessage } from '../chat/request-persistence';
-import { buildWebSearchContext } from '../tools/web-search/build-search-context';
+import { NO_PRE_SEARCH, buildWebSearchContext } from '../tools/web-search/build-search-context';
 import { createTurnSearchCounter, createTurnSourceEmitter, parseUserLocation } from './ws-chat-sources';
 import { createServedModelEmitter, getInFlightStreamRegistry, resolveStreamKey } from './ws-stream-registry';
 import { isAutoModel } from '../services/chat-service/agent-model-override';
@@ -201,19 +202,25 @@ export async function handleChatMessage(
         // 모델의 web_scrape 도구 호출에만 맡기면 비결정적(미호출 시 환각) — 사전 주입으로 보장.
         // 자체 검색·스크래핑으로 URL 을 다루는 모드는 사전 분석을 생략한다(입력 정책 urlPreanalysis=false).
         // 주소를 설치해 달라는 말뿐이면 설치 엔진이 그 주소를 읽는다 — 페이지를 긁지 않는다.
-        const urlContextPromise = inputPolicy.urlPreanalysis && !detectInstallIntent(rawMessage).only
+        // 에이전트 작업으로 보낼 것이 정해진 턴은 자료 읽기·검색을 그 작업이 한다 — 여기서 미리 하지 않는다.
+        const delegated = confirmedDelegationOf({
+            message, originalMessage: rawMessage, userId: slashUserId, modes: activeModes, imageMode: msg.imageMode === true, artifactMode: msg.artifactMode === true,
+            enabledTools: msg.enabledTools, history, contextRefs, images, attachments: { files: msg.files },
+        }) !== null;
+        const urlContextPromise = inputPolicy.urlPreanalysis && !delegated && !detectInstallIntent(rawMessage).only
             ? buildUrlContext(rawMessage)
             : Promise.resolve('');
 
         // 웹 검색: 사용자가 명시적으로 활성화했거나, 시사 관련 질문이 감지된 경우 수행.
         // 구조화(/structured) 경로와 동일 헬퍼를 공유해 "한 경로만 검색되는" 분기 누락·로직 드리프트를 방지한다.
         // (WS 는 기존 동작 보존을 위해 signal 미전달 — 중단 시 진행 중 검색은 메인 LLM 루프에서 정리.)
-        const { webSearchContext, sources: injectedSources, searched: preSearched, evidence: preSearch } = await buildWebSearchContext({
+        const { webSearchContext, sources: injectedSources, searched: preSearched, evidence: preSearch } = delegated ? NO_PRE_SEARCH : await buildWebSearchContext({
             message: rawMessage,
             userLang,
             webSearchEnabled: msg.webSearch === true,
             explicitlyDisabled: msg.enabledTools?.web_search === false,
             userId: extWs._authenticatedUserId ?? undefined,
+            hasAttachments: hasFiles || hasImages,
         });
 
         // URL 사전 분석 결과 합류 (위에서 웹검색과 병렬 시작) — 본문을 fileContext 채널에 합류.

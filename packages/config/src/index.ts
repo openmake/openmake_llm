@@ -89,3 +89,9 @@ export { SEARCH_TOOL_NAMES, TOOL_NAME_SEPARATOR, bareToolName, isSearchToolName 
 export * from "./browser-site-policy";
 /** 브라우저 제한된 제어 흐름(if·repeat) 검사·평탄화 (서버·기기 공용). */
 export * from "./browser-flow";
+/** 백그라운드 작업 위임 의도 (웹 자동 위임·서버 위임 도구 공용 판정). */
+export {
+  TASK_DELEGATE_INTENT_PATTERNS,
+  detectPresentationChatIntent,
+  isFileDeliverableRequest,
+} from "./task-delegate-intent";

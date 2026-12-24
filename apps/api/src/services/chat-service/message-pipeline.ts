@@ -46,6 +46,7 @@ import { resolveSourceNumberBase } from '../../tools/web-search/format-sources';
 import { recordOrchestrationDispatch } from './orchestration-shadow-recorder';
 import { detectOrchestrationIntents, isArtifactIntentTurn } from './external-tool-plan';
 import { detectInstallIntent, installTalkOf } from './install-intent';
+import { confirmedDelegationOf } from './confirmed-delegation';
 import { CHAT_RESULT_PROCESSORS, runResultProcessors } from '../../chat/processors';
 import { decideEgress } from '../../config/egress-policy';
 import { getEgressModeBlockedNotice } from '../../prompts/egress-notices';
@@ -472,8 +473,8 @@ export async function runMessagePipeline(svc: ChatService,
     let orchestratorMedia: string[] | undefined;
     let orchestratorFields: Partial<import('./external-provider').StreamFromExternalContext> = {};
     // 내부 전용 턴은 오케스트레이터를 건너뛴다 — Planner·capability 배정이 외부 모델일 수 있다(반출 관문).
-    // 설치만 요청한 턴도 건너뛴다 — 할 일이 이미 정해져 있다.
-    if (ORCHESTRATOR.ENABLED && !reqCtx.egressInternalOnly && !detectInstallIntent(req.message, reqCtx.installTalk).only) {
+    // 설치만 요청한 턴·위임이 확정된 턴도 건너뛴다 — 할 일이 이미 정해져 있다.
+    if (ORCHESTRATOR.ENABLED && !reqCtx.egressInternalOnly && !detectInstallIntent(req.message, reqCtx.installTalk).only && !confirmedDelegationOf(req)) {
         const { runOrchestrator, orchestratorStreamFields } = await import('../orchestrator/orchestrate');
         const outcome = await runOrchestrator({
             req, lang: extLang, userId, signal: req.abortSignal, sourceNumberBase: reqCtx.userContext.sourceNumberBase,

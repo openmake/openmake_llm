@@ -39,6 +39,8 @@ import { recordExternalUsageFireAndForget } from './external-tool-exec';
 import { resolveModelCapabilities } from './model-capabilities';
 import { markModelUnusableFireAndForget } from './external-model-availability';
 import { appendDeterministicBlocks } from './external-deterministic-append';
+import { confirmedDelegationOf } from './confirmed-delegation';
+import { delegatedResult } from './delegated-turn';
 import { withoutAnsweredChoices } from './install-intent';
 
 const logger = createLogger('ChatExternalProvider');
@@ -151,6 +153,7 @@ export async function runExternalStream(
         ...(ctx.tailWebGround !== undefined ? { tailWebGround: ctx.tailWebGround } : {}),
         orchestration,
         ...(deps.skillRequiredToolNames ? { skillRequiredToolNames: deps.skillRequiredToolNames } : {}),
+        delegation: confirmedDelegationOf(req),
     });
     // 통합(add-on)의 사용자별 고정 조각(연결된 서버 목록 등) — 이 턴에 실리는 도구 이름을 넘겨, 부를 수 없는 것은 알리지 않게 한다.
     const userPromptParts = req.userId ? await collectUserSystemPromptParts({
@@ -420,6 +423,13 @@ export async function runExternalStream(
             // 승인 대기는 도구 시간이 아니다(W3 S3) — 이 배치에서 기다린 몫을 뺀다.
             timings.toolMs += Date.now() - toolBatchStartedAt - (state.approvalWaitMs - approvalWaitBefore);
 
+            // 작업을 맡겼으면 이 턴은 끝이다 — 모델이 이어 쓰면 아직 하지 않은 일을 했다고 적는다. 답변은 서버가 정한 글이다.
+            if (state.delegatedAnswer) {
+                if (!timings.firstChunkAt) timings.firstChunkAt = Date.now();
+                result = delegatedResult(result, state.delegatedAnswer, onToken);
+                break;
+            }
+
             // 다른 말이 섞인 요청 — 나머지가 방금 읽은 것에서 고르는 말이면 마저 부르고 끝난다. 아니면 모델이 결과를 받아 이어 간다
             if (presets.length > 0 && !presetsEnd) {
                 nextPresets = presetsAfter(state.answers[answersBefore]);
@@ -554,6 +564,7 @@ export async function runExternalStream(
         odArtifact: state.odArtifact,
         toolSources: state.toolSources,
         answers: withoutAnsweredChoices(state.answers, said),
+        noSources: state.delegatedAnswer !== undefined,
         req,
         ctx,
     });

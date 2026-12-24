@@ -16,8 +16,7 @@
  */
 import { getActiveChatTurnIntegrations } from './turn-integrations';
 import {
-    ARTIFACT_REQUEST_SUPPRESSED_TOOLS, ARTIFACT_INTENT_PATTERNS,
-    REPORT_INTENT_PATTERNS,
+    ARTIFACT_REQUEST_SUPPRESSED_TOOLS,
     TASK_DELEGATE_INTENT_PATTERNS,
     SPAWN_INTENT_PATTERNS, CHAT_TOOL_INTENT_GATE_ENABLED,
     PLAN_INTENT_PATTERNS, CHAT_ASK_USER,
@@ -27,7 +26,10 @@ import { detectInstallIntent, installTalkOf, picksAfterReading, type InstallInte
 import { buildChatDelegateTool } from './chat-delegate';
 import { buildAskUserTool } from './ask-user';
 import { buildSpawnAgentsTool } from '../agent-spawn/spawn-agents';
-import { buildDelegateAgentTaskTool, contributedOrchestrationTools } from './orchestration-dispatch';
+import { buildDelegateAgentTaskTool, contributedOrchestrationTools, DELEGATE_AGENT_TASK_TOOL_NAME } from './orchestration-dispatch';
+import { isArtifactIntentTurn } from './artifact-intent-turn';
+import type { ConfirmedDelegation } from './confirmed-delegation';
+export { isArtifactIntentTurn } from './artifact-intent-turn';
 import { webSearchDirectiveOf } from '../../tools/web-search/search-directive';
 import type { ToolDefinition } from '../../llm';
 import type { ToolRequirement } from '../../llm/external-tool-policy';
@@ -54,16 +56,6 @@ export function detectOrchestrationIntents(message: string | undefined): Orchest
         contributedTools: contributedOrchestrationTools().filter((t) => t.detectIntent(msg)).map((t) => t.name),
         taskDelegate: TASK_DELEGATE_INTENT_PATTERNS.some((re) => re.test(msg)),
     };
-}
-
-/**
- * PURE: 명시적 아티팩트(또는 보고서) 의도 턴인가 — 사용자 아티팩트 토글 또는 메시지 패턴.
- * 도구 억제(아래 플랜)와 배정 안내의 위임 절 제외(external-system-prompt)가 공유한다.
- */
-export function isArtifactIntentTurn(req: Pick<ChatMessageRequest, 'message' | 'artifactMode'>): boolean {
-    const msg = req.message ?? '';
-    const wantsReport = REPORT_INTENT_PATTERNS.some((re) => re.test(msg));
-    return req.artifactMode === true || wantsReport || ARTIFACT_INTENT_PATTERNS.some((re) => re.test(msg));
 }
 
 type PresetToolCalls = ReadonlyArray<{ name: string; args: Record<string, unknown> }>;
@@ -109,6 +101,8 @@ export function buildExternalToolPlan(params: {
     orchestration: OrchestrationIntents;
     /** 활성 스킬이 required 로 바인딩한 도구 이름 — distractor 억제에서 면제. */
     skillRequiredToolNames?: readonly string[];
+    /** 위임이 확정된 턴(confirmed-delegation) — 위임 도구를 모델의 선택에 맡기지 않는다 */
+    delegation?: ConfirmedDelegation | null;
 }): ExternalToolPlan {
     const { allowedTools, req, toolCalling, tailWebGround, orchestration } = params;
     const skillRequired = new Set(params.skillRequiredToolNames ?? []);
@@ -148,7 +142,8 @@ export function buildExternalToolPlan(params: {
     // 아티팩트 의도가 위임 의도보다 우선 — "html 파일 하나로 만들어줘" 가 `파일…만들` 위임 패턴에도
     // 걸려 백그라운드 위임으로 새면, 결과 통로(WS 이벤트·웹 푸시)가 없는 REST 클라이언트(Discord 봇)는
     // 산출물을 영영 못 받는다(2026-10-14 운영). 응답 아티팩트만이 모든 클라이언트에 도달한다.
-    if (orchestration.taskDelegate && toolCalling) {
+    // 사용자가 위임 도구를 끈 턴(작업 카드의 "채팅으로 다시 보내기")은 노출하지 않는다 — 같은 문장이 다시 위임되지 않게.
+    if (orchestration.taskDelegate && toolCalling && req.enabledTools?.[DELEGATE_AGENT_TASK_TOOL_NAME] !== false) {
         if (wantsArtifact) {
             logger.info('[Orchestration] 작업 위임 의도 감지 — 아티팩트 의도 턴이라 delegate_agent_task 억제');
         } else {
@@ -169,18 +164,27 @@ export function buildExternalToolPlan(params: {
     // 설치뿐이면 그 결과가 답이고, 다른 말이 섞였으면 이 턴에 그 도구를 쓰는 모델이 결과를 받아 이어 간다.
     // 아래의 강제보다 먼저 본다 — 주소 속 단어(…-websearch)가 다른 도구를 부르지 않게.
     const install = detectInstallIntent(req.message, installTalkOf(req.history));
-    const presetToolCalls = (install.only ? allowedTools : tools).some((t) => t.function.name === INSTALL_TOOL_NAME)
+    const installPresets = (install.only ? allowedTools : tools).some((t) => t.function.name === INSTALL_TOOL_NAME)
         ? installCalls(install.calls)
         : [];
-    const installFirst = presetToolCalls.length > 0;
+    const installFirst = installPresets.length > 0;
+    // 문서 파일 제작 요청 — 이 메시지가 그대로 목표면 서버가 바로 위임하고, 앞 대화를 봐야 하면 모델이 목표를 쓰되 도구는 강제한다
+    // (도구를 모르는 모델은 목표도 쓸 수 없어 메시지로 위임한다).
+    const delegation = installFirst ? null : params.delegation ?? null;
+    const delegatePreset = delegation !== null && (delegation.goalFrom === 'message' || !toolCalling);
+    const presetToolCalls: PresetToolCalls = delegatePreset
+        ? [{ name: DELEGATE_AGENT_TASK_TOOL_NAME, args: { goal: (req.originalMessage ?? req.message ?? '').trim() } }]
+        : installPresets;
+    const presetOnly = install.only || delegatePreset;
+    if (delegation) logger.info(`[Orchestration] 문서 파일 제작 요청 — 위임 확정(목표: ${delegatePreset ? '메시지 그대로' : '모델이 작성'})`);
     if (installFirst) {
-        logger.info(`[Install] ${install.only ? '설치만 요청한 턴' : '주소 설치 요청'} — ${INSTALL_TOOL_NAME} 을 먼저 부른다 (${presetToolCalls.length}건)`);
+        logger.info(`[Install] ${install.only ? '설치만 요청한 턴' : '주소 설치 요청'} — ${INSTALL_TOOL_NAME} 을 먼저 부른다 (${installPresets.length}건)`);
     }
     // 통합(add-on) 의도 시 첫 턴에 그 통합의 도구를 강제 호출(tool_choice)한다 — 넛지만으론 qwen 이
     // web_search/자체아티팩트로 이탈한다. 등록 순서대로 첫 건이 이긴다.
     const toolNames = tools.map((t) => t.function.name);
     let forcedIntegrationToolName: string | undefined;
-    if (toolCalling && !installFirst) {
+    if (toolCalling && !installFirst && !delegation) {
         for (const integration of getActiveChatTurnIntegrations()) {
             forcedIntegrationToolName = integration.forcedFirstTurnTool?.(req.message ?? '', toolNames);
             if (forcedIntegrationToolName) {
@@ -195,7 +199,7 @@ export function buildExternalToolPlan(params: {
     // "웹 검색은 하지 마" 는 요청이 아니다(search-directive) — 사용자가 메시지 전체로 막은 턴은 사실 꼬리 근거로도 강제하지 않는다
     // (웹 토글을 끈 턴처럼 선별 단계가 이미 빼지만, 토글·스킬로 실린 web_search 를 여기서 강제하지 않게 한 번 더 본다).
     const searchDirective = webSearchDirectiveOf(req.message);
-    const forcedWebSearchToolName = !installFirst && !forcedIntegrationToolName
+    const forcedWebSearchToolName = !installFirst && !delegation && !forcedIntegrationToolName
         && (searchDirective === 'requested' || (tailWebGround === true && searchDirective !== 'prohibited'))
         ? tools.find((t) => t.function.name === 'web_search')?.function.name
         : undefined;
@@ -209,22 +213,25 @@ export function buildExternalToolPlan(params: {
     // 명시적 계획수립 요청이면 첫 턴에 create_plan 을 강제한다 — 넛지만으론 qwen 이
     // 도구 대신 자체 계획 텍스트로 이탈해 review role(계획 모델 배정)이 발동하지 않는다
     // (web_search tool_choice 강제와 동일 선례). 도구는 getAllowedTools 강제 포함으로 실려온다.
-    const forcedPlanToolName = !installFirst && !forcedIntegrationToolName && !forcedWebSearchToolName
+    const forcedPlanToolName = !installFirst && !delegation && !forcedIntegrationToolName && !forcedWebSearchToolName
         && PLAN_INTENT_PATTERNS.some((re) => re.test(req.message ?? ''))
         ? tools.find((t) => t.function.name === 'create_plan')?.function.name
         : undefined;
     if (forcedPlanToolName) {
         logger.info('[PlanMode] 계획수립 의도 — 첫 턴 tool_choice 강제: create_plan');
     }
-    const forcedFirstTurnToolName = forcedIntegrationToolName ?? forcedWebSearchToolName ?? forcedPlanToolName;
+    const forcedDelegateToolName = delegation && !delegatePreset
+        ? tools.find((t) => t.function.name === DELEGATE_AGENT_TASK_TOOL_NAME)?.function.name
+        : undefined;
+    const forcedFirstTurnToolName = forcedDelegateToolName ?? forcedIntegrationToolName ?? forcedWebSearchToolName ?? forcedPlanToolName;
 
     return {
         tools,
         ...(forcedFirstTurnToolName ? { forcedFirstTurnToolName } : {}),
         forcedWebSearch: forcedWebSearchToolName !== undefined,
         presetToolCalls,
-        presetOnly: install.only,
+        presetOnly,
         presetsAfter: (answer) => installCalls(picksAfterReading(req.message, answer)),
-        requirement: toolRequirementOf({ tools, forcedFirstTurnToolName, presetOnly: install.only, presetCount: presetToolCalls.length, skillRequiredToolNames: params.skillRequiredToolNames }),
+        requirement: toolRequirementOf({ tools, forcedFirstTurnToolName, presetOnly, presetCount: presetToolCalls.length, skillRequiredToolNames: params.skillRequiredToolNames }),
     };
 }

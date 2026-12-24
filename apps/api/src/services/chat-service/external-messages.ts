@@ -9,6 +9,7 @@ import { INSTALL_TOOL_NAME } from '../../config/install';
 import { splitInstallAnswer } from '../../install/answer';
 import { buildExternalSystemPromptParts } from './external-system-prompt';
 import { isEmptyAnswerNotice } from '../../prompts/chat-empty-answer';
+import { delegatedTurn } from './delegated-turn';
 import type { ChatMessage } from '../../llm';
 import type { ChatMessageRequest } from '../chat-service-types';
 import type { ResolvedProvider } from '../../providers/provider-router';
@@ -74,8 +75,11 @@ export function buildExternalMessages(params: {
         // 본문 없이 끝난 턴의 안내문은 모델이 쓴 글이 아니다 — 이력에 두면 흉내 낸다(하네스 C3, #2136)
         if (role === 'assistant' && isEmptyAnswerNotice(h.content)) continue;
         const installed = params.toolCalling && role === 'assistant' && typeof h.content === 'string' ? installTurn(h.content, at) : null;
-        if (installed) {
-            messages.push(...installed);
+        const restored = installed ?? (role === 'assistant' && typeof h.content === 'string'
+            ? delegatedTurn({ answer: h.content, at, asked: req.history?.[at - 1], toolCalling: params.toolCalling })
+            : null);
+        if (restored) {
+            messages.push(...restored);
             continue;
         }
         messages.push({

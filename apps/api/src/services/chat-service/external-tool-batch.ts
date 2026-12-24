@@ -18,7 +18,7 @@ import { SPAWN_AGENTS_TOOL_NAME, runChatSpawnAgents } from '../agent-spawn/spawn
 import { isOrchestrationTool, runOrchestrationTool } from './orchestration-dispatch';
 import { executeExternalTool } from './external-tool-exec';
 import { abortedToolResult, isToolErrorResult, notifyToolCallDenied, runToolCallWithNotice, type AllowedServer } from './tool-call-notice';
-import { recordDelegatedTask } from './delegated-task-record';
+import { settleDelegation } from './delegated-turn';
 import { captureOdArtifactHtml, normalizeOdToolCall, type OdArtifactCapture } from './external-deterministic-append';
 import { prefetchReadOnlyCalls } from '../tool-parallel';
 import type { ChatMessage, ToolDefinition } from '../../llm';
@@ -81,6 +81,8 @@ interface ToolBatchState {
     toolSources: SearchSourceRef[][];
     /** 도구가 사용자에게 그대로 보이라고 낸 답변 조각 — 최종 답변에 빠져 있으면 끝에 붙인다 */
     answers: string[];
+    /** 작업을 맡긴 턴의 답변(prompts/chat-delegated-answer) — 있으면 모델에게 답을 쓰게 하지 않고 이것으로 턴을 끝낸다 */
+    delegatedAnswer?: string;
     /**
      * 외부 내용(검색·MCP·브라우저 결과)이 대화에 들어왔는가(W3 S3) — 켜지면 승인 정책이 읽기·제어 아닌 호출도 묻는다
      * (CHAT_TOOL_APPROVAL.TAINT_ENABLED). 한 번 켜지면 요청 끝까지 유지.
@@ -422,8 +424,9 @@ export async function runToolCallBatch(params: {
                     // 요청 세션(접근 검사를 지난 것) — 위임이 이번 턴 첨부가 없을 때 이전 메시지 이미지를 찾는 범위
                     ...(req.sessionId ? { sessionId: req.sessionId } : {}),
                 }));
-            // 위임한 백그라운드 작업을 ctx 에 남긴다 — REST 응답의 agent_tasks 로 나가 클라이언트가 지켜본다.
-            recordDelegatedTask(ctx, tc.name, tc.args as Record<string, unknown>, toolResult);
+            // 위임한 백그라운드 작업 — REST 응답(agent_tasks)·채팅 작업 카드에 알리고 이 턴의 답변을 정한다.
+            const delegatedAnswer = settleDelegation({ ctx, name: tc.name, args: tc.args as Record<string, unknown>, result: toolResult, lang: ctx.resolvedLanguage || req.userLanguagePreference, onSystemEvent: deps.onSystemEvent }) ?? state.delegatedAnswer;
+            if (delegatedAnswer) state.delegatedAnswer = [state.delegatedAnswer, delegatedAnswer].filter(Boolean).join('\n\n');
             // Stage 2 셰도우 계측 — 첫 호출의 도구명·성공 여부 기록. 성공 판정은 도구 카드와 같은 규칙(isToolErrorResult).
             if (ctx.orchestrationTelemetry && !ctx.orchestrationTelemetry.called) {
                 ctx.orchestrationTelemetry.called = tc.name;

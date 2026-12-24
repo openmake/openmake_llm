@@ -59,6 +59,15 @@ describe('runMessagePipeline — 오케스트레이터 출처 배선', () => {
     afterAll(() => { (ORCHESTRATOR as { ENABLED: boolean }).ENABLED = enabled; });
     beforeEach(() => runOrchestrator.mockReset());
 
+    it('문서 파일 제작으로 위임이 확정된 턴은 오케스트레이터를 돌리지 않는다', async () => {
+        runOrchestrator.mockResolvedValue({ mode: 'direct', mediaMarkdowns: [], plannerMs: 1 });
+        const run = (over: Record<string, unknown>) => runMessagePipeline(fakeService({}), { userId: 'u1', userRole: 'user', ...over } as never, () => undefined);
+        await run({ message: '이 이미지로 pptx 파일을 만들어줘', images: ['data:image/png;base64,aGVsbG8='] });
+        expect(runOrchestrator).not.toHaveBeenCalled();
+        await run({ message: '이 이미지로 pptx 파일을 만들어줘', images: ['data:image/png;base64,aGVsbG8='], enabledTools: { delegate_agent_task: false } });
+        expect(runOrchestrator).toHaveBeenCalledTimes(1);
+    });
+
     it('턴 번호 기준을 넘기고, 출처 수만큼 민 기준·출처·블록 앞 번호표 원문을 스트림에 싣는다', async () => {
         runOrchestrator.mockResolvedValue({ mode: 'executed', contextBlock: BLOCK, mediaMarkdowns: [], sources: orchSources, plannerMs: 1, execMs: 1 });
         const captured: { ctx?: StreamFromExternalContext; reqCtx?: RequestContext } = {};
