@@ -50,6 +50,17 @@ describe('matchesSkillTriggers', () => {
     });
 });
 
+describe('matchesSkillTriggers — 기호는 글자 그대로다', () => {
+    it.each([
+        [['React + Vite'], 'Vite 로 React 앱 만들어줘', false],
+        [['React + Vite'], 'react + vite 앱 만들어줘', true],
+        [['C++'], 'c 코드 리뷰', false],
+        [['a|b'], 'b 만 있음', false],
+    ])('%j · %s → %s', (triggers, query, expected) => {
+        expect(matchesSkillTriggers(triggers, query)).toBe(expected);
+    });
+});
+
 describe('readMetaTriggers', () => {
     it('문자열 배열만 추려낸다', () => {
         expect(readMetaTriggers({ triggers: ['a', '', 3, ' b '] })).toEqual(['a', 'b']);

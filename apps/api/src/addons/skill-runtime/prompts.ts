@@ -48,3 +48,17 @@ export const SKILL_AUTHOR_GUIDE_CONTENT = `# 스킬 생성 도구 사용 안내
 \`target='system'\` 은 admin 만 가능 (그 외는 자동 'user' 로 강등됨).
 
 도구 응답은 draft 상태이며, 사용자가 검토 카드에서 [저장] 클릭해야 활성화됨.`;
+
+
+/** 작업 목표에 맞는 함께 싣는 스킬을 먼저 부르게 하는 안내 — 작업 시스템 프롬프트 끝에 붙는다 */
+export function getBundledSkillBlock(skills: ReadonlyArray<{ name: string; description: string }>): string {
+    return [
+        '',
+        '',
+        '## 이 목표에 준비된 절차',
+        ...skills.map((s) => `- "${s.name}": ${s.description}`),
+        `목표가 위 설명과 맞으면 다른 도구를 부르기 전에 load_skill(skill_names: ${JSON.stringify(skills.map((s) => s.name))}) 로 불러, 함께 놓이는 스크립트로 그 절차를 따르세요.`,
+        '같은 일을 하는 스크립트를 새로 짜거나, 도구를 찾고 설치하는 데 턴을 쓰지 마세요. 맞지 않으면 부르지 않아도 됩니다.',
+        '',
+    ].join('\n');
+}
