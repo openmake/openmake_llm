@@ -24,7 +24,8 @@ interface CreateApiKeyParams {
     userId: string;
     name: string;
     description?: string;
-    scopes?: string[];
+    /** 전체 권한은 `['*']` */
+    scopes: string[];
     allowedModels?: string[];
     expiresAt?: string;
 }
