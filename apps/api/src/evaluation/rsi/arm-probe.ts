@@ -15,7 +15,7 @@
 import { LLMClient } from '../../llm';
 import type { GuidanceAudience, GuidanceItem, selectGuidance, setGuidanceSource } from '../../rsi/guidance';
 import type { isRsiInjectionAllowed } from '../../rsi/kill-switch';
-import type { Companions } from './companion-guidance';
+import { besideCandidate, type Companions } from './companion-guidance';
 import { BudgetExceededError } from './paired-runner';
 import type { RsiSurface } from './split-types';
 
@@ -68,7 +68,7 @@ const candidateText = (arm: ActiveArm, surface: GuidanceAudience['surface']): st
 const guidanceOf = (arm: ActiveArm) => async (audience: GuidanceAudience): Promise<GuidanceItem[]> => {
     const companions = audience.surface === 'code_agent' ? [] : arm.companions?.[audience.surface] ?? [];
     const text = candidateText(arm, audience.surface);
-    return [...companions.map((item) => ({ ...item, expires_at: NEVER })), ...(text === null ? [] : [asGuidance(text, audience)])];
+    return [...(text === null ? companions : besideCandidate(companions)).map((item) => ({ ...item, expires_at: NEVER })), ...(text === null ? [] : [asGuidance(text, audience)])];
 };
 
 export function installArmProbe(): ArmProbe {

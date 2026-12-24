@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "c91d1220f293c7c8803df1fdc27d18c0626632cc04d83756c190fef28e4b9edb",
+  "ring0Hash": "a32b697056c5c3e5f196c4efa1f8bbaed7193735e61b7959e76982287b6a2799",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -45,7 +45,7 @@
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
-      "sha256": "54d071f6f450fd63eee851827396bbab1bb6ad6b7b172ca68be19558c95ede18"
+      "sha256": "e140df08bf4acc1d6c4ccb0f9597113e68e10aec646194d62be5fc598b79537d"
     },
     "apps/api/src/data/repositories/rsi-suggestion-repository.ts": {
       "role": "gate",
@@ -221,7 +221,7 @@
     },
     "apps/api/src/evaluation/rsi/arm-probe.ts": {
       "role": "grader",
-      "sha256": "db6e6652266852c0cb2c7bcb5274534f33aec37c884742e0985d3c70bc109535"
+      "sha256": "d5b00e638491734df6e01900d69b0b2bc21b43ef5b07b18f7e784a6750b46c7a"
     },
     "apps/api/src/evaluation/rsi/candidate.ts": {
       "role": "grader",
@@ -233,7 +233,7 @@
     },
     "apps/api/src/evaluation/rsi/companion-guidance.ts": {
       "role": "grader",
-      "sha256": "3a78fb089cbe9df716557aeec7fe2749b9858778db3f15e5b4837ffb46c2dd04"
+      "sha256": "8ce8bd49023b6cf2da047afc27fc4499823e67dadbec6ff2d1d7bceb781365ce"
     },
     "apps/api/src/evaluation/rsi/controls.ts": {
       "role": "grader",
@@ -310,7 +310,7 @@
     },
     "apps/api/src/evaluation/rsi/real-executor.ts": {
       "role": "grader",
-      "sha256": "3dbabdabeb5ab0a637440cda23db2dd44f80b60c88758bf25becc4cc9232ecd7"
+      "sha256": "888e559cd25f8420b02c832f5633dd8d23144aac49e971be1f60afa5b47dca23"
     },
     "apps/api/src/evaluation/rsi/reevaluation.ts": {
       "role": "grader",
@@ -411,7 +411,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "99278c698285ccd7b10c6d69c77877f962bdc5cf4e7b40abc2290aa701030067"
+      "sha256": "abad368e5ba408357f76282446477ebd19111de0fd486ce09102457a57f95dd5"
     }
   },
   "history": [
@@ -554,6 +554,11 @@
       "date": "2026-12-24",
       "reason": "통과한 뒤에 규칙이 바뀐 후보를 닫고 같은 글을 새 후보로 다시 재는 길을 둔다 — 그 후보의 평가와 봉인 열람은 같은 글로 치지 않되 계보의 횟수에는 센다(프로토콜 1.14)",
       "ring0Hash": "c91d1220f293c7c8803df1fdc27d18c0626632cc04d83756c190fef28e4b9edb"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "합친 후보를 적용 중인 지침과 함께 잴 때 그 원본을 후보 쪽에서 뺀다 — 운영이 싣는 모습과 같게",
+      "ring0Hash": "a32b697056c5c3e5f196c4efa1f8bbaed7193735e61b7959e76982287b6a2799"
     }
   ]
 }

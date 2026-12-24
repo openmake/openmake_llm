@@ -166,6 +166,13 @@ export class RsiPromotionRepository extends BaseRepository {
         return result.rows.length > 0;
     }
 
+    /** 이 후보가 합쳐서 대신하는 원본들의 승격 id — 합친 후보가 아니면 빈 목록. 평가의 후보 id 는 숫자가 아닐 수 있어 글로 견준다 */
+    async listMergedOriginals(candidateId: string): Promise<string[]> {
+        const result = await this.query<{ id: string }>(
+            'SELECT o.id::text FROM rsi_suggestions s JOIN rsi_promotions o ON o.candidate_id = ANY(s.member_ids) WHERE s.result_candidate_id::text = $1 ORDER BY o.id', [candidateId]);
+        return result.rows.map((r) => r.id);
+    }
+
     /**
      * 이 사용자에게 적용 중인 지침 — 전체 적용이거나, 사용자가 그 카나리 단계의 대상일 때. 멈춘 것은 뺀다. 먼저 승인된 것부터.
      * 신호 수집을 끈 사용자에게는 카나리의 지침을 주지 않는다 — 나빠져도 감시가 볼 수 없다.

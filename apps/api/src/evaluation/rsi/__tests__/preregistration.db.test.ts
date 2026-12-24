@@ -146,8 +146,13 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
 
         // 이미 승격된 후보를 함께 재기로 다시 재도 기준에 자기 글이 섞이지 않는다
         const promotions = new RsiPromotionRepository(pool);
-        expect((await readCompanions(promotions, { instruction: '다른 글' })).agent_task.map((i) => i.text)).toEqual([content]);
+        expect((await readCompanions(promotions, { id: 'c1', instruction: '다른 글' })).agent_task.map((i) => i.text)).toEqual([content]);
         expect(await readCompanions(promotions, c)).toEqual({ agent_task: [], chat: [] });
+        // 이 지침을 합쳐 만든 후보라면, 후보를 싣는 팔에서 빠질 것으로 표시한다
+        const merged = await newCandidate();
+        await pool.query(`INSERT INTO rsi_suggestions (kind, surface, member_ids, reasons, fingerprint, status, decided_at, result_candidate_id)
+            VALUES ('merge', 'agent_task', ARRAY[$1]::bigint[], '{duplicate}', $2, 'accepted', NOW(), $3)`, [c.id, hash(), merged.id]);
+        expect((await readCompanions(promotions, { id: merged.id, instruction: '합친 글' })).agent_task).toEqual([expect.objectContaining({ text: content, replaced: true })]);
         await pool.query(`UPDATE rsi_candidates SET status = 'demoted' WHERE id = $1`, [c.id]);
         expect(await store.getPromotionWindow(c.id)).toBeNull();
         expect(await store.getPromotionWindow('c1')).toBeNull();

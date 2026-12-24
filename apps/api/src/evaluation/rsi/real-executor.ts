@@ -18,7 +18,7 @@ import { judgeObservedCalls } from '../tool-selection-evaluator';
 import { evaluateTrajectory, stepsToTrajectory, type TrajectoryStepRow } from '../trajectory-evaluator';
 import type { ArmProbe } from './arm-probe';
 import type { RsiAgentTaskCase, RsiCasePayload } from './case-catalog';
-import type { Companions } from './companion-guidance';
+import { besideCandidate, type Companions } from './companion-guidance';
 import { ArmUnmeasuredError, BudgetExceededError, type ArmExecutor } from './paired-runner';
 import { RSI_SURFACES, type RsiSurface } from './split-types';
 import { hasExpectedValues, judgeStrictAnswer } from './strict-answer';
@@ -67,8 +67,10 @@ export function promptHashes(
 ): { baseline: string; candidate: string } {
     const hash = (xs: readonly string[]): string => createHash('sha256').update(JSON.stringify(xs)).digest('hex');
     if (!together) return { baseline: hash(base), candidate: hash([...base, guidanceBlock([instruction])]) };
-    const blocks = (candidateSurfaces: readonly RsiSurface[]): string[] => RSI_SURFACES.map((s) =>
-        guidanceBlock([...together.companions[s].map((item) => item.text), ...(candidateSurfaces.includes(s) ? [instruction] : [])]));
+    const blocks = (candidateSurfaces: readonly RsiSurface[]): string[] => RSI_SURFACES.map((s) => {
+        const mine = candidateSurfaces.includes(s);
+        return guidanceBlock([...(mine ? besideCandidate(together.companions[s]) : together.companions[s]).map((item) => item.text), ...(mine ? [instruction] : [])]);
+    });
     return { baseline: hash([...base, ...blocks([])]), candidate: hash([...base, ...blocks(together.surfaces)]) };
 }
 
