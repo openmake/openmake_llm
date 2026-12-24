@@ -176,7 +176,7 @@ test('kill-switch 가 켜져 있으면: 승인·넓히기·재개를 누르기 �
   }
 });
 
-test('창을 연 사이 kill-switch 가 켜졌으면(409): 창을 닫고 서버의 까닭을 보이며, 다시 읽은 상태로 막는다', async () => {
+test('창을 연 사이 kill-switch 가 켜졌으면(409): 창을 닫고 까닭을 화면의 말로 보이며, 다시 읽은 상태로 막는다', async () => {
   let shown = paused();
   const v = await open(() => ok(shown), {
     [`POST ${PATH}/resume`]: () => { shown = paused({ actions: { ...PAUSED_ACTIONS, resume: { allowed: false, blocked_by: 'kill_switch' } } }); return fail(409, 'RSI_KILL_SWITCH_ENGAGED', 'kill-switch 가 켜져 있습니다'); },
@@ -186,7 +186,7 @@ test('창을 연 사이 kill-switch 가 켜졌으면(409): 창을 닫고 서버�
     await confirmWith(v, '확인함');
     await v.until(() => why(v, 'resume') === t.blocked.kill_switch, '막힘');
     assert.equal(dialog(v), null);
-    assert.match(testId(v, 'rsi-actions')!.querySelector('[role="alert"]')!.textContent!, /kill-switch 가 켜져 있습니다/);
+    assert.equal(testId(v, 'rsi-actions')!.querySelector('[role="alert"]')!.textContent, t.actions.stoppedMeanwhile);
   } finally { await v.cleanup(); }
 });
 

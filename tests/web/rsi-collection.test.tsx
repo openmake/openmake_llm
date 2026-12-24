@@ -67,6 +67,18 @@ test('확인을 취소하면 아무것도 보내지 않고 켜진 채로 둔다'
   });
 });
 
+test('보관 기간은 서버가 준 값을 적고, 주지 않으면 숫자를 지어내지 않는다', async () => {
+  for (const [state, shown] of [[{ collecting: true, active: true, retention_days: 30 }, t.retention.replace('{days}', '30')], [{ collecting: true, active: true }, null]] as const) {
+    const v = await open(state);
+    try {
+      assert.ok(v.text().includes(t.description));
+      assert.deepEqual(v.text().match(/보관 기간은[^.]*\./g), shown === null ? null : [shown]);
+      assert.equal(v.text().includes('90일'), false);
+      assert.deepEqual(v.intlErrors, []);
+    } finally { await v.cleanup(); }
+  }
+});
+
 test('서버가 지금 모으지 않으면 그렇다고 적는다 — 그래도 미리 끌 수 있다', async () => {
   await watching(true, async () => {
     const v = await open({ collecting: true, active: false }, { [`PUT ${PATH}`]: () => ok({ collecting: false, active: false, deleted: 0 }) });

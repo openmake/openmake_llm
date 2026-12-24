@@ -19,6 +19,10 @@ const ORIGIN_KINDS: readonly string[] = ["proposed", "revised"];
 /** 단계 이름만으로 무슨 일인지 아는 간선 */
 const PLAIN_KINDS: readonly string[] = ["approved", "moved", "demoted"];
 
+/** 후보가 다른 후보로 이어진 간선(낡은 판정을 다시 재기, 여러 지침 합치기) — 승인 단계가 아니다 */
+const isSuccession = (e: RsiLineageEdge) => e.from.type === "candidate" && e.to.type === "candidate";
+export const successorsOf = (id: string, edges: RsiLineageEdge[]) => edges.filter((e) => isSuccession(e) && e.from.id === id);
+
 const distinct = (nodes: RsiLineageNode[]): RsiLineageNode[] => [...new Map(nodes.map((n) => [`${n.type} ${n.id}`, n])).values()];
 
 /** 그림의 한 칸 — 첫 칸이 아니면 위 칸에서 내려오는 화살표가 붙는다 */
@@ -31,14 +35,34 @@ function Level({ first = false, current = false, children }: { first?: boolean; 
   );
 }
 
+/** 이 후보의 앞이나 뒤에 있는 후보 */
+function Succession({ side, edge: e }: { side: "before" | "after"; edge: RsiLineageEdge }) {
+  const { label, date } = useRsiFormat();
+  const other = side === "before" ? e.from : e.to;
+  return (
+    <div data-testid={`rsi-lineage-${side}`}>
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+        <span>{label(`lineage.${side}`, e.kind)}</span>
+        <Link href={candidateHref(other.id)} className="text-accent hover:underline">#{other.id}</Link>
+        {other.status && <CandidateStatusBadge status={other.status} />}
+      </p>
+      <p className="text-xs text-muted">{date(e.at)} · <Actor by={e.by} /></p>
+    </div>
+  );
+}
+
 export function LineageGraph({ id, edges }: { id: string; edges: RsiLineageEdge[] }) {
   const { t, label, date } = useRsiFormat();
   if (edges.length === 0) return null;
   const isSelf = (n: RsiLineageNode) => n.type === "candidate" && n.id === id;
   const origins = distinct(edges.filter((e) => ORIGIN_KINDS.includes(e.kind)).map((e) => e.from));
-  const siblings = distinct(edges.filter((e) => e.kind === "proposed" && !isSelf(e.to)).map((e) => e.to));
   const self = edges.flatMap((e) => [e.from, e.to]).find(isSelf);
-  const steps = edges.filter((e) => !ORIGIN_KINDS.includes(e.kind));
+  const before = edges.filter((e) => isSuccession(e) && isSelf(e.to));
+  const after = successorsOf(id, edges);
+  // 앞뒤로 이어진 후보도 같은 루브릭에서 나왔다 — 두 번 적지 않는다
+  const linked = new Set([id, ...before.map((e) => e.from.id), ...after.map((e) => e.to.id)]);
+  const siblings = distinct(edges.filter((e) => e.kind === "proposed" && !linked.has(e.to.id)).map((e) => e.to));
+  const steps = edges.filter((e) => !ORIGIN_KINDS.includes(e.kind) && !isSuccession(e));
   return (
     <ol data-testid="rsi-lineage" className="text-xs text-fg">
       {origins.length > 0 && (
@@ -67,7 +91,12 @@ export function LineageGraph({ id, edges }: { id: string; edges: RsiLineageEdge[
           )}
         </Level>
       )}
-      <Level first={origins.length === 0} current>
+      {before.length > 0 && (
+        <Level first={origins.length === 0}>
+          <div className="space-y-2">{before.map((e) => <Succession key={`${e.kind} ${e.from.id}`} side="before" edge={e} />)}</div>
+        </Level>
+      )}
+      <Level first={origins.length + before.length === 0} current>
         <span aria-current="true" className="flex flex-wrap items-center gap-2 font-medium">
           {t("lineage.self", { id })} {self?.status && <CandidateStatusBadge status={self.status} />}
         </span>
@@ -78,6 +107,7 @@ export function LineageGraph({ id, edges }: { id: string; edges: RsiLineageEdge[
           <p className="text-xs text-muted">{date(e.at)} · <Actor by={e.by} /></p>
         </Level>
       ))}
+      {after.map((e) => <Level key={`${e.kind} ${e.to.id}`}><Succession side="after" edge={e} /></Level>)}
     </ol>
   );
 }

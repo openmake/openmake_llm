@@ -45,7 +45,7 @@ export function RsiCollectionSetting() {
   return (
     <Card>
       <CardContent className="px-[17px] py-0">
-        <FieldRow inline title={t("title")} description={t("description")}>
+        <FieldRow inline title={t("title")} description={data.retention_days ? `${t("description")} ${t("retention", { days: data.retention_days })}` : t("description")}>
           <Switch label={t("title")} isLabelHidden value={data.collecting} isDisabled={saving} onChange={(next) => void change(next)} />
         </FieldRow>
         {data.active === false && <p className="pb-3 pt-2.5 text-xs text-muted">{t("inactive")}</p>}
