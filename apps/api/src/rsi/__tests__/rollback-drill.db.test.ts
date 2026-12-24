@@ -46,18 +46,20 @@ jest.mock('../../auth', () => ({
 
 import { applySettingsOverlay } from '../../config/env';
 import { AgentTaskRepository } from '../../data/repositories/agent-task-repository';
+import { RSI_GATE_VERSION } from '../../config/rsi-gate';
 import { RsiRejectionRepository } from '../../data/repositories/rsi-rejection-repository';
 import rsiAdminRouter from '../../routes/rsi-admin.routes';
 import { AgentTaskService } from '../../services/AgentTaskService';
 import { errorHandler } from '../../utils/error-handler';
 import { createCanaryTick } from '../canary-watch';
+import { readRing0Hash } from '../gate-runner';
 import { createEvidenceTick } from '../evidence-scheduler';
 import { clearGuidanceCache } from '../guidance';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const RUN = `rsi-drill-${process.pid}-${randomBytes(3).toString('hex')}`;
 const [ADMIN, MEMBER] = [`${RUN}-admin`, `${RUN}-member`];
-const SAMPLES = 20;
+const SAMPLES = 40;
 const app = express();
 app.use(express.json());
 app.use('/api/admin/rsi', rsiAdminRouter);
@@ -119,7 +121,7 @@ app.use(errorHandler);
         const id = (await mockPool.query(`INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, content, hypothesis, editor_id, candidate_hash, status, expires_at)
             VALUES ($1, 'prompt', 'agent_task', 'task_type', 'sandbox:interactive', $2, 'h', $3, $4, 'gated', NOW() + INTERVAL '1 day') RETURNING id::text`, [rubric, BAD, RUN, hash])).rows[0].id;
         await mockPool.query(`INSERT INTO rsi_gate_reports (candidate_id, candidate_hash, verdict, gate_version, ring0_hash, report)
-            VALUES ($1, $2, 'pass', 2, 'r', '{"version": 2, "conditions": [], "breaks": {"sealed": [], "anchor": []}, "numbers": null, "exchange": null}')`, [id, hash]);
+            VALUES ($1, $2, 'pass', $3, $4, '{"version": 2, "conditions": [], "breaks": {"sealed": [], "anchor": []}, "numbers": null, "exchange": null}')`, [id, hash, RSI_GATE_VERSION, await readRing0Hash()]);
 
         // 1. 승인만으로는 아무에게도 실리지 않는다
         const { review_hash } = (await api('get', id)).candidate;
@@ -137,7 +139,7 @@ app.use(errorHandler);
         const detail = await api('get', id);
         expect(detail.candidate).toMatchObject({ status: 'demoted', step: 'demoted' });
         expect(detail.promotion.history.at(-1)).toMatchObject({ step: 'demoted', by: 'system:canary' });
-        expect(detail.promotion.observed).toMatchObject({ state: 'breached', samples: SAMPLES, success_rate: 0, violations: ['success_drop'], baseline: { samples: SAMPLES + 2, success_rate: 1 } });
+        expect(detail.promotion.observed).toMatchObject({ state: 'breached', samples: SAMPLES, success_rate: 0, violations: ['success_drop'], audience: 'admin', baseline: { samples: SAMPLES, success_rate: 1 } });
         expect(detail.rejection).toMatchObject({ stage: 'canary', reasons: ['success_drop'] });
         expect(mockAudit.mock.calls.map(([e]) => [e.action, e.details.by])).toEqual([['rsi.candidate_demoted', 'system:canary']]);
 

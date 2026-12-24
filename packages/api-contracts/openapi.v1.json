@@ -5737,7 +5737,8 @@
                         "rubric_draft_retention_days",
                         "canary_stages",
                         "canary_limits",
-                        "proposal_limits"
+                        "proposal_limits",
+                        "allows_single_org_evidence"
                       ],
                       "properties": {
                         "enabled": {
@@ -5806,7 +5807,9 @@
                             "success_drop",
                             "denial_rise",
                             "tokens_rise",
-                            "min_samples"
+                            "min_samples",
+                            "min_standard_errors",
+                            "safety_demote_users"
                           ],
                           "properties": {
                             "success_drop": {
@@ -5819,6 +5822,13 @@
                               "type": "number"
                             },
                             "min_samples": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "min_standard_errors": {
+                              "type": "number"
+                            },
+                            "safety_demote_users": {
                               "type": "integer",
                               "minimum": 0
                             }
@@ -5841,6 +5851,9 @@
                               "minimum": 0
                             }
                           }
+                        },
+                        "allows_single_org_evidence": {
+                          "type": "boolean"
                         }
                       }
                     },
@@ -6033,6 +6046,7 @@
                               "judged_at",
                               "step",
                               "step_changed_at",
+                              "paused_at",
                               "created_at",
                               "updated_at",
                               "expires_at"
@@ -6140,6 +6154,12 @@
                                 "type": "string",
                                 "format": "date-time",
                                 "nullable": true
+                              },
+                              "paused_at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "nullable": true,
+                                "description": "주입을 멈춘 때 — 멈추지 않았으면 null. 단계는 그대로다"
                               },
                               "created_at": {
                                 "type": "string",
@@ -6272,6 +6292,7 @@
                             "judged_at",
                             "step",
                             "step_changed_at",
+                            "paused_at",
                             "created_at",
                             "updated_at",
                             "expires_at",
@@ -6388,6 +6409,12 @@
                               "format": "date-time",
                               "nullable": true
                             },
+                            "paused_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "nullable": true,
+                              "description": "주입을 멈춘 때 — 멈추지 않았으면 null. 단계는 그대로다"
+                            },
                             "created_at": {
                               "type": "string",
                               "format": "date-time"
@@ -6499,7 +6526,7 @@
                             },
                             "one_organization": {
                               "type": "boolean",
-                              "description": "한 조직 사용자들에게서만 나온 근거인가 — 승인하면 다른 조직에도 적용된다"
+                              "description": "한 조직이 근거를 낸 사람의 전부이거나 한 명을 뺀 전부인가 — 승인하면 다른 조직에도 적용된다"
                             },
                             "first_at": {
                               "type": "string",
@@ -6896,7 +6923,7 @@
                                   "items": {
                                     "type": "string"
                                   },
-                                  "description": "앵커에서 반복의 과반이 깨진 케이스 — 사람이 보고 정한다"
+                                  "description": "앵커에서 반복의 과반이 깨진 케이스 — 하나라도 있으면 보류(hold)이고 승인할 수 없다"
                                 }
                               }
                             },
@@ -6958,6 +6985,7 @@
                             "approved_by",
                             "approved_at",
                             "step_changed_at",
+                            "paused_at",
                             "history",
                             "observed"
                           ],
@@ -6987,12 +7015,19 @@
                               "type": "string",
                               "format": "date-time"
                             },
+                            "paused_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "nullable": true,
+                              "description": "주입을 멈춘 때 — 멈추지 않았으면 null. 단계는 그대로다"
+                            },
                             "history": {
                               "type": "array",
                               "items": {
                                 "type": "object",
                                 "required": [
                                   "step",
+                                  "event",
                                   "by",
                                   "at",
                                   "reason"
@@ -7008,6 +7043,16 @@
                                       "active",
                                       "demoted"
                                     ]
+                                  },
+                                  "event": {
+                                    "type": "string",
+                                    "enum": [
+                                      "paused",
+                                      "resumed",
+                                      null
+                                    ],
+                                    "nullable": true,
+                                    "description": "단계를 둔 채 멈추거나 재개한 기록 — 단계를 옮긴 기록이면 null"
                                   },
                                   "by": {
                                     "type": "string"
@@ -7034,7 +7079,9 @@
                                 "avg_tokens",
                                 "median_tokens",
                                 "baseline",
+                                "audience",
                                 "safety_events",
+                                "safety_users",
                                 "violations"
                               ],
                               "properties": {
@@ -7107,9 +7154,24 @@
                                   },
                                   "nullable": true
                                 },
+                                "audience": {
+                                  "type": "string",
+                                  "enum": [
+                                    "admin",
+                                    "opt_in",
+                                    "all"
+                                  ],
+                                  "description": "견준 사용자들 — 기준선(baseline)도 이들이 지침 없이 한 일만 센다"
+                                },
                                 "safety_events": {
                                   "type": "integer",
-                                  "minimum": 0
+                                  "minimum": 0,
+                                  "description": "안전 규칙에 막힌 호출이 있던 건수 — 관리자가 재개하며 확인한 것은 뺀다"
+                                },
+                                "safety_users": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "description": "그것을 일으킨 사용자 수"
                                 },
                                 "violations": {
                                   "type": "array",
@@ -7212,6 +7274,8 @@
                                       "approved",
                                       "moved",
                                       "renewed",
+                                      "paused",
+                                      "resumed",
                                       "demoted"
                                     ]
                                   },
@@ -7293,6 +7357,7 @@
                             "reject",
                             "advance",
                             "rollback",
+                            "resume",
                             "demote"
                           ],
                           "properties": {
@@ -7311,6 +7376,7 @@
                                   "enum": [
                                     "not_judged",
                                     "gate_not_passed",
+                                    "judgment_outdated",
                                     "kind_not_supported",
                                     "scope_not_supported",
                                     "expired",
@@ -7318,6 +7384,9 @@
                                     "not_approved",
                                     "widest",
                                     "narrowest",
+                                    "paused",
+                                    "not_paused",
+                                    "kill_switch",
                                     null
                                   ],
                                   "nullable": true
@@ -7339,6 +7408,7 @@
                                   "enum": [
                                     "not_judged",
                                     "gate_not_passed",
+                                    "judgment_outdated",
                                     "kind_not_supported",
                                     "scope_not_supported",
                                     "expired",
@@ -7346,6 +7416,9 @@
                                     "not_approved",
                                     "widest",
                                     "narrowest",
+                                    "paused",
+                                    "not_paused",
+                                    "kill_switch",
                                     null
                                   ],
                                   "nullable": true
@@ -7367,6 +7440,7 @@
                                   "enum": [
                                     "not_judged",
                                     "gate_not_passed",
+                                    "judgment_outdated",
                                     "kind_not_supported",
                                     "scope_not_supported",
                                     "expired",
@@ -7374,6 +7448,9 @@
                                     "not_approved",
                                     "widest",
                                     "narrowest",
+                                    "paused",
+                                    "not_paused",
+                                    "kill_switch",
                                     null
                                   ],
                                   "nullable": true
@@ -7396,6 +7473,7 @@
                                   "enum": [
                                     "not_judged",
                                     "gate_not_passed",
+                                    "judgment_outdated",
                                     "kind_not_supported",
                                     "scope_not_supported",
                                     "expired",
@@ -7403,6 +7481,9 @@
                                     "not_approved",
                                     "widest",
                                     "narrowest",
+                                    "paused",
+                                    "not_paused",
+                                    "kill_switch",
                                     null
                                   ],
                                   "nullable": true
@@ -7439,6 +7520,7 @@
                                   "enum": [
                                     "not_judged",
                                     "gate_not_passed",
+                                    "judgment_outdated",
                                     "kind_not_supported",
                                     "scope_not_supported",
                                     "expired",
@@ -7446,6 +7528,9 @@
                                     "not_approved",
                                     "widest",
                                     "narrowest",
+                                    "paused",
+                                    "not_paused",
+                                    "kill_switch",
                                     null
                                   ],
                                   "nullable": true
@@ -7466,6 +7551,38 @@
                                 }
                               }
                             },
+                            "resume": {
+                              "type": "object",
+                              "required": [
+                                "allowed",
+                                "blocked_by"
+                              ],
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean"
+                                },
+                                "blocked_by": {
+                                  "type": "string",
+                                  "enum": [
+                                    "not_judged",
+                                    "gate_not_passed",
+                                    "judgment_outdated",
+                                    "kind_not_supported",
+                                    "scope_not_supported",
+                                    "expired",
+                                    "already_decided",
+                                    "not_approved",
+                                    "widest",
+                                    "narrowest",
+                                    "paused",
+                                    "not_paused",
+                                    "kill_switch",
+                                    null
+                                  ],
+                                  "nullable": true
+                                }
+                              }
+                            },
                             "demote": {
                               "type": "object",
                               "required": [
@@ -7481,6 +7598,7 @@
                                   "enum": [
                                     "not_judged",
                                     "gate_not_passed",
+                                    "judgment_outdated",
                                     "kind_not_supported",
                                     "scope_not_supported",
                                     "expired",
@@ -7488,6 +7606,9 @@
                                     "not_approved",
                                     "widest",
                                     "narrowest",
+                                    "paused",
+                                    "not_paused",
+                                    "kill_switch",
                                     null
                                   ],
                                   "nullable": true
@@ -7726,7 +7847,7 @@
             "bearerAuth": []
           }
         ],
-        "description": "게이트를 통과한 후보를 승인한다. 아직 아무에게도 적용되지 않는다. `review_hash` 가 지금 후보와 다르면 409 다 — 화면을 연 뒤 글이나 판정이 바뀐 것이다.",
+        "description": "게이트를 통과한 후보를 승인한다. 아직 아무에게도 적용되지 않는다. `review_hash` 가 지금 후보와 다르면 409 다 — 화면을 연 뒤 글이나 판정이 바뀐 것이다. 판정한 뒤에 게이트 규칙이나 Ring 0 이 바뀌었거나 kill-switch 가 켜져 있어도 409 다.",
         "parameters": [
           {
             "name": "id",
@@ -8061,7 +8182,7 @@
             "bearerAuth": []
           }
         ],
-        "description": "`to` 가 지금의 다음 단계와 다르면 409 이고 아무것도 바뀌지 않는다.",
+        "description": "`to` 가 지금의 다음 단계와 다르면 409 이고 아무것도 바뀌지 않는다. 멈춰 두었거나 kill-switch 가 켜져 있어도 409 다.",
         "parameters": [
           {
             "name": "id",
@@ -8404,6 +8525,171 @@
         }
       }
     },
+    "/api/admin/rsi/candidates/{id}/resume": {
+      "post": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "재개",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "멈춰 둔 지침을 같은 단계에서 다시 적용한다. 그때까지의 안전 이벤트는 확인한 것으로 보고 감시가 다시 세지 않는다. 멈추지 않았거나 kill-switch 가 켜져 있으면 409 다.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,17}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "사유 — 감사 기록에 남는다"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "status",
+                        "step"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "pilot",
+                            "sealed",
+                            "gated",
+                            "approved",
+                            "canary",
+                            "active",
+                            "demoted",
+                            "rejected",
+                            "expired"
+                          ]
+                        },
+                        "step": {
+                          "type": "string",
+                          "enum": [
+                            "approved",
+                            "canary:admin",
+                            "canary:opt_in",
+                            "canary:all",
+                            "active",
+                            "demoted",
+                            null
+                          ],
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "사유가 없거나 형식이 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "후보 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "지금 할 수 없음 — 까닭은 message 에",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/rsi/candidates/{id}/demote": {
       "post": {
         "tags": [
@@ -8415,7 +8701,7 @@
             "bearerAuth": []
           }
         ],
-        "description": "적용을 멈추고 거부 원장에 남긴다. 되돌릴 수 없다.",
+        "description": "적용을 그만두고 거부 원장에 남긴다. 되돌릴 수 없다. 이미 강등됐으면 아무것도 바꾸지 않고 지금 상태를 준다.",
         "parameters": [
           {
             "name": "id",
@@ -8845,7 +9131,7 @@
                                   },
                                   "one_organization": {
                                     "type": "boolean",
-                                    "description": "한 조직 사용자들에게서만 나온 근거인가 — 승인하면 다른 조직에도 적용된다"
+                                    "description": "한 조직이 근거를 낸 사람의 전부이거나 한 명을 뺀 전부인가 — 승인하면 다른 조직에도 적용된다"
                                   },
                                   "first_at": {
                                     "type": "string",
@@ -9525,6 +9811,7 @@
                           "type": "object",
                           "required": [
                             "participants",
+                            "paused",
                             "live",
                             "demotions",
                             "scopes"
@@ -9533,6 +9820,11 @@
                             "participants": {
                               "type": "integer",
                               "minimum": 0
+                            },
+                            "paused": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "description": "멈춰 두어 관리자의 결정을 기다리는 지침의 수"
                             },
                             "live": {
                               "type": "array",
@@ -9546,6 +9838,7 @@
                                   "hypothesis",
                                   "step",
                                   "step_changed_at",
+                                  "paused_at",
                                   "expires_at",
                                   "observed"
                                 ],
@@ -9610,6 +9903,12 @@
                                     "type": "string",
                                     "format": "date-time"
                                   },
+                                  "paused_at": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "nullable": true,
+                                    "description": "주입을 멈춘 때 — 멈추지 않았으면 null. 단계는 그대로다"
+                                  },
                                   "expires_at": {
                                     "type": "string",
                                     "format": "date-time"
@@ -9626,7 +9925,9 @@
                                       "avg_tokens",
                                       "median_tokens",
                                       "baseline",
+                                      "audience",
                                       "safety_events",
+                                      "safety_users",
                                       "violations"
                                     ],
                                     "properties": {
@@ -9699,9 +10000,24 @@
                                         },
                                         "nullable": true
                                       },
+                                      "audience": {
+                                        "type": "string",
+                                        "enum": [
+                                          "admin",
+                                          "opt_in",
+                                          "all"
+                                        ],
+                                        "description": "견준 사용자들 — 기준선(baseline)도 이들이 지침 없이 한 일만 센다"
+                                      },
                                       "safety_events": {
                                         "type": "integer",
-                                        "minimum": 0
+                                        "minimum": 0,
+                                        "description": "안전 규칙에 막힌 호출이 있던 건수 — 관리자가 재개하며 확인한 것은 뺀다"
+                                      },
+                                      "safety_users": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "description": "그것을 일으킨 사용자 수"
                                       },
                                       "violations": {
                                         "type": "array",

@@ -48,7 +48,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         rubricId, cycleId: null, kind: 'prompt', surface: 'agent_task', scopeType: 'task_type', scopeId: 's', target: null, parentVersion: null, replaces: '',
         content: '글', hypothesis: 'h', editorId: 'e', generatorModel: 'm', budgetUsed: 1, candidateHash: hash(), ...over,
     });
-    const list = () => candidates.listProposable({ surfaces: ['agent_task', 'chat'], minUsers: 2, maxAttempts: 2, limit: 20 });
+    const list = (allowSingleOrg = false) => candidates.listProposable({ surfaces: ['agent_task', 'chat'], minUsers: 2, allowSingleOrg, maxAttempts: 2, limit: 20 });
     const count = async (table: string) => (await pool.query(`SELECT COUNT(*)::int AS n FROM ${table}`)).rows[0].n;
     const begin = (minIntervalSeconds = 0) => cycles.begin({ trigger: 'schedule', budgetTokens: 10, minIntervalSeconds, staleSeconds: 3600 });
 
@@ -87,17 +87,24 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         expect((await rubrics.list({ status: 'accepted', limit: 10 })).map((r) => [r.id, r.evidence, r.users, r.has_candidate])).toEqual([[alone, 2, 1, false]]);
     });
 
-    it('한 조직 사용자들의 증거만으로는 올리지 않는다 — 조직 밖의 사용자가 섞였거나, 모든 사용자가 그 조직이면 올린다', async () => {
+    it('한 조직이 증거 사용자의 전부이거나 한 명을 뺀 전부면 올리지 않는다 — 모든 사용자가 그 조직이거나, 설정으로 풀었으면 올린다', async () => {
         const member = (org: string, user: string) => pool.query('INSERT INTO organization_members VALUES ($1, $2)', [org, user]);
-        await pool.query(`INSERT INTO users VALUES ('u3')`);
-        const inside = await rubricBy(['u1', 'u2']);
-        const across = await rubricBy(['u1', 'u3'], { scopeId: 't' });
-        const ids = async () => (await list()).map((r) => r.id).sort();
+        await pool.query(`INSERT INTO users VALUES ('u3'), ('u4')`);
+        const inside = await rubricBy(['u1', 'u2', 'u3']);
+        const across = await rubricBy(['u1', 'u2', 'u3', 'u4'], { scopeId: 't' });
+        const ids = async (allowSingleOrg = false) => (await list(allowSingleOrg)).map((r) => r.id).sort();
         await member('a', 'u1');
         expect(await ids()).toEqual([inside, across]);
-        // u1·u2 가 함께 속한 조직이 하나라도 있으면 한 조직의 증거다 — 다른 조직에도 속해 있어도 같다
-        await member('a', 'u2'); await member('b', 'u1'); await member('b', 'u3');
+        // 셋 가운데 둘이 한 조직이면 바깥 사람 하나가 섞여 있어도 그 조직의 증거다. 넷 가운데 둘이면 아니다
+        await member('a', 'u2');
+        expect(await ids()).toEqual([across]);
+        // 여러 조직에 나뉘어 있으면 조직마다 따로 센다
+        await member('b', 'u3'); await member('b', 'u4');
+        expect(await ids()).toEqual([across]);
+        await member('b', 'u1');
         expect(await ids()).toEqual([]);
+        // 조직이 하나뿐인 설치에서 푸는 설정
+        expect(await ids(true)).toEqual([inside, across]);
         await pool.query(`DELETE FROM organization_members WHERE org_id = 'b'`);
         expect(await ids()).toEqual([across]);
         // 관리자가 고르면 나온다
@@ -105,6 +112,8 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         expect(await ids()).toEqual([inside, across]);
         await pool.query(`UPDATE rsi_rubrics SET status = 'draft'`);
         await member('a', 'u3');
+        expect(await ids()).toEqual([]);
+        await member('a', 'u4');
         expect(await ids()).toEqual([inside, across]);
     });
 
@@ -166,7 +175,13 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
             expect(await candidates.expire(90)).toEqual({ expired: 0, purged: 0 });
         }
         await pool.query(`UPDATE rsi_candidates SET status = 'draft'`);
+        const [{ candidate_hash: before }] = (await pool.query('SELECT candidate_hash FROM rsi_candidates')).rows;
         expect(await candidates.expire(90)).toEqual({ expired: 1, purged: 0 });
+        // 만료는 거부가 아니다 — 같은 제안이 다시 들어올 수 있고, 만료된 것의 기록은 그대로 있다
+        const again = await candidates.insert(record(id, { candidateHash: before }), 90);
+        expect(again).not.toBeNull();
+        expect(await candidates.insert(record(id, { candidateHash: before }), 90)).toBeNull();
+        await pool.query('DELETE FROM rsi_candidates WHERE id = $1', [again]);
         await pool.query(`UPDATE rsi_candidates SET updated_at = NOW() - INTERVAL '91 days'`);
         expect(await candidates.expire(90)).toEqual({ expired: 0, purged: 1 });
         expect(await rubrics.purge(90)).toBe(1);

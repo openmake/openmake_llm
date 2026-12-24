@@ -1,5 +1,6 @@
 /**
  * 승격한 지침의 만료·재검증 — 만료 전에 봉인 평가를 다시 통과했으면 만료일을 늘리고, 아니면 만료일에 강등한다(docs/rsi/protocol.md 5절).
+ * 재평가에 실패한 것만 원장에 남긴다. 재평가를 하지 않은 것은 나빠졌다는 증거가 없으므로 같은 제안이 다시 올라올 수 있게 둔다.
  *
  * 평가를 돌리지 않는다. 평가는 저장소 체크아웃에서 사람이 돌리고, 여기서는 rsi_evaluations 에 결과가 있는지만 본다.
  * RSI_ENABLED 가 꺼져 있으면 아무것도 하지 않는다 — 만료된 지침은 그동안에도 실리지 않고(조회가 만료일을 본다), 다시 켜면 그때 정리한다.
@@ -61,7 +62,7 @@ async function settle(pool: Pool, p: ExpiringPromotion): Promise<'renewed' | 'de
     const failed = result === 'failed';
     const reason = failed ? `만료 전 봉인 재평가를 통과하지 못했습니다(${reasons.join(', ')})` : '만료 전에 봉인 재평가를 하지 않았습니다';
     const code = failed ? 'reevaluation_failed' : 'not_reevaluated';
-    if (!(await demotePromotion(pool, { id: p.id, by: EXPIRY_ACTOR, reason, ledger: { stage: 'expiry', reasons: [code] } }))) return null;
+    if (!(await demotePromotion(pool, { id: p.id, by: EXPIRY_ACTOR, reason, ledger: { stage: 'expiry', reasons: [code] }, mayReturn: !failed }))) return null;
     await getAuditService().logAudit({ ...audit, action: 'rsi.candidate_demoted', details: { by: EXPIRY_ACTOR, reason, reasons: [code], from: step, step: 'demoted', run_ids: runIds } });
     return 'demoted';
 }

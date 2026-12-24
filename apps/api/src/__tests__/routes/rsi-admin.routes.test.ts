@@ -37,7 +37,7 @@ const candidates = { getForGate: jest.fn(), currentStep: jest.fn(), reject: jest
 jest.mock('../../data/repositories/rsi-candidate-repository', () => ({ RsiCandidateRepository: jest.fn().mockImplementation(() => candidates), WITHIN_ONE_ORG: () => '' }));
 const promotionIdOf = jest.fn();
 jest.mock('../../data/repositories/rsi-review-repository', () => ({ RsiReviewRepository: jest.fn().mockImplementation(() => ({ promotionIdOf })) }));
-const promotion = { approveCandidate: jest.fn(), advancePromotion: jest.fn(), rollbackPromotion: jest.fn(), demotePromotion: jest.fn() };
+const promotion = { approveCandidate: jest.fn(), advancePromotion: jest.fn(), rollbackPromotion: jest.fn(), resumePromotion: jest.fn(), demotePromotion: jest.fn() };
 jest.mock('../../rsi/promotion', () => promotion);
 const judgeCandidate = jest.fn();
 jest.mock('../../rsi/gate-runner', () => ({ judgeCandidate }));
@@ -219,11 +219,11 @@ describe('사이클 실행', () => {
 
 describe('후보의 결정', () => {
     const base = '/api/admin/rsi/candidates';
-    const ACTIONS = ['judge', 'approve', 'reject', 'advance', 'rollback', 'demote'] as const;
+    const ACTIONS = ['judge', 'approve', 'reject', 'advance', 'rollback', 'resume', 'demote'] as const;
     const HASH = 'a'.repeat(64);
     const bodyOf = (what: string, reason: unknown = '확인함') => ({ reason, ...(what === 'approve' ? { review_hash: HASH } : {}), ...(what === 'advance' || what === 'rollback' ? { to: 'canary:admin' } : {}) });
     const calls: Record<(typeof ACTIONS)[number], jest.Mock> = {
-        judge: judgeCandidate, approve: promotion.approveCandidate, reject: candidates.reject, advance: promotion.advancePromotion, rollback: promotion.rollbackPromotion, demote: promotion.demotePromotion,
+        judge: judgeCandidate, approve: promotion.approveCandidate, reject: candidates.reject, advance: promotion.advancePromotion, rollback: promotion.rollbackPromotion, resume: promotion.resumePromotion, demote: promotion.demotePromotion,
     };
     beforeEach(() => {
         role = 'admin';
@@ -235,6 +235,7 @@ describe('후보의 결정', () => {
         promotionIdOf.mockResolvedValue('3');
         judgeCandidate.mockResolvedValue({ verdict: 'pass' });
         for (const f of Object.values(promotion)) f.mockReset().mockResolvedValue(undefined);
+        promotion.demotePromotion.mockResolvedValue(true);
     });
 
     it.each(ACTIONS)('%s: 사유와 함께 실행하고 감사 기록을 남긴 뒤 바뀐 상태를 준다', async (what) => {
@@ -271,9 +272,17 @@ describe('후보의 결정', () => {
         promotion.advancePromotion.mockRejectedValue(new AppError('그사이 단계가 바뀌었습니다', 409));
         expect((await request(app).post(`${base}/12/advance`).send(bodyOf('advance'))).body.error.message).toBe('그사이 단계가 바뀌었습니다');
         promotionIdOf.mockResolvedValue(null);
-        for (const what of ['advance', 'rollback', 'demote']) expect((await request(app).post(`${base}/12/${what}`).send(bodyOf(what))).status).toBe(409);
+        for (const what of ['advance', 'rollback', 'resume', 'demote']) expect((await request(app).post(`${base}/12/${what}`).send(bodyOf(what))).status).toBe(409);
         candidates.reject.mockResolvedValue(false);
         expect((await request(app).post(`${base}/12/reject`).send(bodyOf('reject'))).status).toBe(409);
+        expect(logAudit).not.toHaveBeenCalled();
+    });
+
+    it('이미 내려간 것을 다시 강등하면 지금 상태만 주고, 감사 기록도 알림도 내지 않는다', async () => {
+        promotion.demotePromotion.mockResolvedValue(false);
+        candidates.currentStep.mockResolvedValue({ status: 'demoted', step: 'demoted' });
+        const res = await request(app).post(`${base}/12/demote`).send(bodyOf('demote'));
+        expect([res.status, res.body.data]).toEqual([200, { id: '12', status: 'demoted', step: 'demoted' }]);
         expect(logAudit).not.toHaveBeenCalled();
     });
 

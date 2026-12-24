@@ -20,11 +20,11 @@ const stepOf = (r: StageRecord): string => stepName({ stage: r.stage, canaryStag
 
 const liveItem = (r: LiveRow) => ({
     candidate_id: r.id, kind: r.kind, surface: r.surface, scope: { type: r.scope_type, id: r.scope_id }, hypothesis: r.hypothesis,
-    step: r.stage && stepName({ stage: r.stage, canaryStage: r.canary_stage }), step_changed_at: r.stage_changed_at, expires_at: r.expires_at, observed: publicObserved(r.observed),
+    step: r.stage && stepName({ stage: r.stage, canaryStage: r.canary_stage }), step_changed_at: r.stage_changed_at, paused_at: r.paused_at, expires_at: r.expires_at, observed: publicObserved(r.observed),
 });
 
 const demotionItem = (r: DemotionRow) => ({
-    candidate_id: r.candidate_id, at: r.at, from: r.previous && stepOf(r.previous), by: r.last.by, reasons: r.reasons ?? [], note: r.last.reason ?? null,
+    candidate_id: r.candidate_id, at: r.at, from: r.previous && stepOf(r.previous), by: r.last.by, reasons: r.last.reasons ?? r.reasons ?? [], note: r.last.reason ?? null,
 });
 
 export async function rsiMetrics(pool: Pool, days: number) {
@@ -46,7 +46,7 @@ export async function rsiMetrics(pool: Pool, days: number) {
         evaluation: { ...evaluation, tokens_per_approval: ratio(evaluation.spent_tokens, approved), sealed_trend: trend },
         load: { proposals_per_task: ratio(proposed, load.finished_tasks), finished_tasks: load.finished_tasks, decision_hours_median: load.decision_hours_median, decided: load.decided, waiting },
         last_cycle: lastCycle, cycle_blocked: cycleBlockedBy(),
-        canary: { participants, live: live.map(liveItem), demotions: demotions.map(demotionItem),
+        canary: { participants, paused: live.filter((r) => r.paused_at).length, live: live.map(liveItem), demotions: demotions.map(demotionItem),
             scopes: scopes.map((s) => ({ surface: s.surface, scope: { type: s.scope_type, id: s.scope_id }, live: s.live, overflow: s.overflow })),
         },
         expiry: { expired, demoted, auto_demoted, expiring },

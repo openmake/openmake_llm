@@ -118,10 +118,17 @@ describe('제안 실행', () => {
     it('초안으로 저장하고 근거·사이클·판·모델·쓴 토큰을 남긴다. 사용자 두 명 규칙과 평가할 수 있는 표면만 읽는다', async () => {
         const { repo, listProposable, insert } = setup([rubric()]);
         expect(await run(repo, reply())).toEqual({ saved: 1, rejected: {}, tokens: 100, skippedForBudget: 0, failedRubrics: [] });
-        expect(listProposable).toHaveBeenCalledWith(expect.objectContaining({ surfaces: ['agent_task', 'chat'], minUsers: 2, maxAttempts: 2 }));
+        expect(listProposable).toHaveBeenCalledWith(expect.objectContaining({ surfaces: ['agent_task', 'chat'], minUsers: 2, allowSingleOrg: false, maxAttempts: 2 }));
         expect(insert).toHaveBeenCalledWith(expect.objectContaining({
             rubricId: '1', cycleId: '5', budgetUsed: 100, scopeId: 'sandbox', editorId: expect.stringMatching(/^proposer:[0-9a-f]{16}$/), candidateHash: expect.stringMatching(/^[0-9a-f]{64}$/),
         }), 90);
+    });
+
+    it('한 조직의 증거를 막는 조건은 설정으로만 끈다', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_ALLOW_SINGLE_ORG_EVIDENCE: 'true' });
+        const { repo, listProposable } = setup([]);
+        await run(repo, reply());
+        expect(listProposable).toHaveBeenCalledWith(expect.objectContaining({ allowSingleOrg: true }));
     });
 
     it('받은 수만큼만 만들고, 한 범위에 몰리지 않게 하고, 범위 없는 루브릭은 모델에 보내지 않는다', async () => {

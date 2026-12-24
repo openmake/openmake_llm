@@ -57,6 +57,8 @@ it('담아 둔 동안에도 만료와 kill-switch 는 바로 지킨다', async (
     clearKillSwitchCache();
     expect(await turn()).toEqual([]);
     expect(RSI_KILL_SWITCH_CACHE_MS).toBeLessThanOrEqual(RSI_GUIDANCE.CACHE_MS);
+    // 승인·강등이 다른 프로세스에 늦게 퍼지는 시간의 상한 — 프로토콜 5절
+    expect(RSI_GUIDANCE.CACHE_MS).toBeLessThanOrEqual(5_000);
 });
 
 it('DB 가 실패하는 동안에도 턴마다 다시 묻지 않고, 지침 없이 돈다', async () => {

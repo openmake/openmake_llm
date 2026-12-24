@@ -24,3 +24,8 @@ it('승격 이력은 거친 순서대로 이어지고, 같은 단계를 다시 �
     ]);
     expect(edges.at(-1)).toMatchObject({ by: 'b5', at: 't5', reason: 'r5' });
 });
+
+it('멈춤과 재개는 단계를 옮긴 것이나 기간을 늘린 것과 구분한다', () => {
+    const history = ([['approved', null], ['canary:admin', null], ['canary:admin', 'paused'], ['canary:admin', 'resumed'], ['canary:admin', null]] as const).map(([step, event], i) => ({ step, event, by: 'b', at: `t${i}`, reason: null }));
+    expect(lineageEdges({ rubric, candidate: own, siblings: [], history }).map((e) => e.kind)).toEqual(['approved', 'moved', 'paused', 'resumed', 'renewed']);
+});

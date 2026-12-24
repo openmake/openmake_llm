@@ -69,6 +69,14 @@ export async function setKillSwitch(engaged: boolean, updatedBy: string | null):
     return readKillSwitch();
 }
 
+/** 적용을 새로 시작하거나 넓히는 결정 앞에서 부른다 — 켜져 있으면 409. 멈춰 둔 사이에 쌓인 승인이 풀리는 순간 한꺼번에 적용되지 않게. 캐시를 쓰지 않는다 */
+export async function assertKillSwitchReleased(): Promise<void> {
+    clearKillSwitchCache();
+    if ((await readKillSwitch()).engaged) {
+        throw new AppError('RSI kill-switch 가 켜져 있어(또는 상태를 읽지 못해) 승인하거나 넓히거나 재개할 수 없습니다. 되돌리기·강등·물리기는 할 수 있습니다', 409, true, 'RSI_KILL_SWITCH_ENGAGED');
+    }
+}
+
 /** 승격된 지침을 주입해도 되는가 — 두 플래그가 모두 켜져 있고 kill-switch 가 꺼져 있을 때만. 플래그가 꺼져 있으면 DB 를 읽지 않는다 */
 export async function isRsiInjectionAllowed(): Promise<boolean> {
     const { enabled, injectionEnabled } = getConfig().rsi;

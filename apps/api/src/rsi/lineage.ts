@@ -4,17 +4,17 @@
  * @module rsi/lineage
  */
 export const LINEAGE_NODES = ['rubric', 'skill_version', 'candidate', 'step'] as const;
-export const LINEAGE_KINDS = ['proposed', 'revised', 'approved', 'moved', 'renewed', 'demoted'] as const;
+export const LINEAGE_KINDS = ['proposed', 'revised', 'approved', 'moved', 'renewed', 'paused', 'resumed', 'demoted'] as const;
 
 /** status 는 루브릭·후보의 지금 상태나 단계의 이름. 스킬 판에는 없다 */
 export interface LineageNode { type: (typeof LINEAGE_NODES)[number]; id: string; status: string | null }
 export interface LineageEdge { kind: (typeof LINEAGE_KINDS)[number]; from: LineageNode; to: LineageNode; at: Date | string; by: string | null; reason: string | null }
 
 interface CandidateNode { id: string; status: string; created_at: Date }
-interface HistoryItem { step: string; by: string; at: string; reason: string | null }
+interface HistoryItem { step: string; by: string; at: string; reason: string | null; event?: 'paused' | 'resumed' | null }
 
 const kindOf = (item: HistoryItem, previous: HistoryItem | undefined): LineageEdge['kind'] =>
-    item.step === 'demoted' ? 'demoted' : !previous ? 'approved' : previous.step === item.step ? 'renewed' : 'moved';
+    item.event ? item.event : item.step === 'demoted' ? 'demoted' : !previous ? 'approved' : previous.step === item.step ? 'renewed' : 'moved';
 
 /**
  * PURE: 간선 목록. 루브릭 → 그 루브릭에서 나온 후보들(이 후보 말고도), 고칠 스킬 판 → 이 후보, 이 후보 → 승격 단계 순서다.

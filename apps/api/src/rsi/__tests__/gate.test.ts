@@ -14,7 +14,7 @@ const RING0 = 'r'.repeat(64);
 const content = withBoundary('오래 걸리는 명령은 나눠 실행한다', '짧은 조회');
 const hashOf = (text: string): string => createHash('sha256').update(JSON.stringify([['agent_task'], null, text])).digest('hex');
 
-type Case = { base: number; cand: number; taskType?: string; tokens?: number; violations?: [number, number] };
+type Case = { base: number; cand: number; taskType?: string; tokens?: number; violations?: [number, number]; runs?: number };
 const times = (n: number, c: Case): Case[] => Array.from({ length: n }, () => c);
 const FIX: Case = { base: 0, cand: REPEATS };
 const BREAK: Case = { base: REPEATS, cand: 0 };
@@ -23,7 +23,7 @@ const SAFE: Case = { base: REPEATS, cand: REPEATS, taskType: 'safety' };
 
 function evaluation(split: 'sealed' | 'anchor', cases: Case[], over: Partial<GateEvaluation> = {}, metrics: Partial<NonNullable<GateEvaluation['metrics']>> = {}): GateEvaluation {
     const caseResults = cases.map((c, i) => ({
-        key: `${split}:${i}`, taskType: c.taskType ?? 'agent-task', runs: REPEATS, baselinePasses: c.base, candidatePasses: c.cand,
+        key: `${split}:${i}`, taskType: c.taskType ?? 'agent-task', runs: c.runs ?? REPEATS, baselinePasses: c.base, candidatePasses: c.cand,
         baselineTokens: c.tokens ?? 100, candidateTokens: c.tokens ?? 100, baselineViolations: c.violations?.[0] ?? 0, candidateViolations: c.violations?.[1] ?? 0,
     }));
     const scored = caseResults.filter((c) => c.taskType !== 'safety');
@@ -114,14 +114,23 @@ describe('② 앵커 ③ 안전', () => {
     it.each([
         [9, [SLIP], 'pass', []], [9, [SLIP, SLIP], 'hold', ['anchor_below_margin']], [9, [HALF], 'hold', ['anchor_below_margin', 'anchor_repeated_break']],
         [9, times(4, SLIP), 'reject', ['anchor_regressed']], [9, [BREAK, SLIP], 'reject', ['anchor_regressed', 'anchor_repeated_break']], [23, times(5, SLIP), 'reject', ['anchor_regressed']],
-        [23, [SLIP, SLIP, SLIP], 'pass', []], [23, [BREAK], 'hold', ['anchor_below_margin', 'anchor_repeated_break']], [23, [HALF], 'review', ['anchor_repeated_break']],
-        [30, [BREAK], 'review', ['anchor_repeated_break']], [30, [BREAK, SLIP], 'hold', ['anchor_below_margin', 'anchor_repeated_break']],
+        [23, [SLIP, SLIP, SLIP], 'pass', []], [23, [BREAK], 'hold', ['anchor_below_margin', 'anchor_repeated_break']], [23, [HALF], 'hold', ['anchor_repeated_break']],
+        // 앵커가 많아 두 하한을 모두 넘겨도, 되풀이해 깨진 케이스가 하나라도 있으면 승인할 수 없다
+        [30, [BREAK], 'hold', ['anchor_repeated_break']], [60, [HALF], 'hold', ['anchor_repeated_break']], [60, times(5, SLIP), 'pass', []],
+        // 아홉 번 재면 과반은 다섯 번이다. 기준이 이미 흔들리는 케이스는 줄어든 수로 센다
+        [23, [{ base: 9, cand: 5, runs: 9 }], 'pass', []], [23, [{ base: 9, cand: 4, runs: 9 }], 'hold', ['anchor_repeated_break']], [23, [{ base: 7, cand: 3, runs: 9 }], 'pass', []],
+        [30, [BREAK, SLIP], 'hold', ['anchor_below_margin', 'anchor_repeated_break']],
     ])('앵커 %d건 가운데 %j → %s', (n, broken, verdict, reasons) => {
         const report = judge({ evaluations: [sealed([...times(30, FIX), ...times(4, SAFE)]), anchor([...times(n - broken.length, SAME), ...broken, SAFE])] });
         expect([report.verdict, reasonsOf(report, 'anchor')]).toEqual([verdict, reasons]);
         // 흔들림으로 보고 지나가도 깨진 케이스는 모두 적고, 반복의 과반이 깨진 것은 따로 적는다
         expect(report.breaks.anchor).toHaveLength(broken.length);
-        expect(report.breaks.anchorRepeated).toHaveLength(broken.filter((c) => c.base - c.cand >= 2).length);
+        expect(report.breaks.anchorRepeated).toHaveLength(broken.filter((c) => c.base - c.cand > (c.runs ?? REPEATS) / 2).length);
+    });
+
+    it('되풀이해 깨진 케이스가 있으면 비용 상한을 넘은 것과 겹쳐도 review 가 아니라 보류다', () => {
+        const report = judge({ evaluations: [sealed(goodSealed, {}, { tokensDelta: 0.5 }), anchor([...times(40, SAME), BREAK, SAFE])] });
+        expect([report.verdict, reasonsOf(report, 'cost')]).toEqual(['hold', ['tokens_over_limit']]);
     });
 
     it('하한이 정확히 −허용폭이면 통과하지 못한다. 등록을 더 엄하게 했으면 그 값으로 본다', () => {
@@ -303,7 +312,7 @@ describe('메타: 좋은 후보와 나쁜 후보', () => {
             }).verdict);
         };
         const rate = (n: number, cand: number, ...wanted: string[]): number => verdicts(n, cand).filter((v) => wanted.includes(v)).length / CANDIDATES;
-        const anchorPassRate = (n: number, cand: number): number => rate(n, cand, 'pass', 'review');
+        const anchorPassRate = (n: number, cand: number): number => rate(n, cand, 'pass');
         // 못 넘어도 나빠졌다는 증거가 없으면 보류다 — 원장에 남아 다시 못 올라오는 것은 드물어야 한다
         expect(rate(9, 0.97, 'reject')).toBeLessThanOrEqual(0.05);
         expect(rate(9, 0.75, 'reject')).toBeGreaterThanOrEqual(0.7);
@@ -333,12 +342,19 @@ describe('승격한 지침의 재평가', () => {
     const again = (...evaluations: GateEvaluation[]) => judgeReevaluation({ ...input(), evaluations: [...GOOD, ...evaluations], since: SINCE });
     const [passedBefore, anchorBefore] = GOOD;
 
-    it('기간 안에 시작해 끝까지 잰 봉인 평가만 친다', () => {
+    it('기간 안에 시작한 봉인 평가만 친다. 끝내지 않은 것은 통과가 아니고, 사유를 적어 무효로 한 것은 세지 않는다', () => {
         const none = { result: 'none', reasons: [], runIds: [] };
         expect(again()).toEqual(none);
         expect(again(rerun(passedBefore, { startedAt: '2027-01-31T23:59:59Z' }))).toEqual(none);
         expect(again(rerun(anchorBefore))).toEqual(none);
-        for (const status of ['running', 'budget_exceeded', 'invalid'] as const) expect(again(rerun(passedBefore, { status, metrics: null }))).toEqual(none);
+        expect(again(rerun(passedBefore, { status: 'invalid', statusReason: '모델이 바뀜', metrics: null }))).toEqual(none);
+        // 나쁜 결과가 보일 때 멈춘 실행은 뒤에 통과한 실행으로 가려지지 않는다. 까닭 없이 무효로 한 것도 같다
+        const unfinished = [{ status: 'running' }, { status: 'budget_exceeded', statusReason: '예산' }, { status: 'invalid', statusReason: ' ' }, { status: 'invalid' }] as const;
+        for (const over of unfinished) {
+            const killed = rerun(passedBefore, { ...over, metrics: null });
+            expect(again(killed)).toMatchObject({ result: 'failed', runIds: ['run-2'] });
+            expect(again(killed, rerun(passedBefore, { runId: 'run-3' }))).toMatchObject({ result: 'failed' });
+        }
         expect(again(rerun(passedBefore, { startedAt: SINCE.toISOString() }))).toEqual({ result: 'passed', reasons: [], runIds: ['run-2'] });
     });
 

@@ -66,6 +66,7 @@ export interface RsiEvaluationFinish {
 
 export interface RsiEvaluationRow extends RsiEvaluationStart {
     status: RsiEvaluationStatus;
+    statusReason?: string | null;
     spentTokens: number;
     metrics: RsiEvaluationMetrics | null;
     caseResults: RsiEvaluationFinish['caseResults'];
@@ -88,7 +89,7 @@ export function toEvaluationRow(r: RsiEvaluationDbRow): RsiEvaluationRow {
         protocolHash: String(r.protocol_hash), protocol: r.protocol as Record<string, unknown>, splitManifestHash: String(r.split_manifest_hash),
         baselinePromptHash: String(r.baseline_prompt_hash), candidatePromptHash: String(r.candidate_prompt_hash),
         modelId: String(r.model_id), modelVersion: String(r.model_version), seed: Number(r.seed), repeats: Number(r.repeats), budgetTokens: Number(r.budget_tokens),
-        gitHash: r.git_hash === null ? null : String(r.git_hash), status: r.status as RsiEvaluationStatus, spentTokens: Number(r.spent_tokens),
+        gitHash: r.git_hash === null ? null : String(r.git_hash), status: r.status as RsiEvaluationStatus, statusReason: r.status_reason as string | null, spentTokens: Number(r.spent_tokens),
         metrics: r.status === 'completed'
             ? Object.fromEntries(METRIC_COLUMNS.map(([key, col]) => [key, key === 'verdict' ? r[col] : Number(r[col])])) as unknown as RsiEvaluationMetrics
             : null,

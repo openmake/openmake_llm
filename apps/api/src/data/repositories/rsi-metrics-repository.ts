@@ -15,6 +15,7 @@ export interface FunnelCounts {
     judged: number;
     approved: number;
     waiting: number;
+    /** 승인되지 못하고 만료된 것 — 승인됐던 것은 만료로 내려가도 demoted 에서 센다 */
     expired: number;
     demoted: number;
     auto_demoted: number;
@@ -24,7 +25,7 @@ export interface EvaluationTotals { runs: number; spent_tokens: number; fixes: n
 export interface TrendPoint { candidate_id: string; completed_at: Date; mean_diff: number; ci_low: number; ci_high: number }
 export interface LoadCounts { finished_tasks: number; decided: number; decision_hours_median: number | null }
 export interface DemotionRow { candidate_id: string; at: Date; previous: StageRecord | null; last: StageRecord; reasons: string[] | null }
-export type LiveRow = Pick<QueueRow, 'id' | 'kind' | 'surface' | 'scope_type' | 'scope_id' | 'hypothesis' | 'stage' | 'canary_stage' | 'stage_changed_at' | 'expires_at'> & { observed: Observed | null };
+export type LiveRow = Pick<QueueRow, 'id' | 'kind' | 'surface' | 'scope_type' | 'scope_id' | 'hypothesis' | 'stage' | 'canary_stage' | 'stage_changed_at' | 'paused_at' | 'expires_at'> & { observed: Observed | null };
 
 const WITHIN = (column: string): string => `${column} > NOW() - make_interval(days => $1)`;
 
@@ -39,7 +40,7 @@ export class RsiMetricsRepository extends BaseRepository {
                     (SELECT COUNT(*)::int FROM judged) AS judged,
                     (SELECT COUNT(*)::int FROM judged JOIN rsi_promotions USING (candidate_id)) AS approved,
                     (SELECT COUNT(*)::int FROM rsi_candidates WHERE status = 'gated') AS waiting,
-                    (SELECT COUNT(*)::int FROM rsi_candidates WHERE status = 'expired' AND ${WITHIN('updated_at')}) AS expired,
+                    (SELECT COUNT(*)::int FROM rsi_candidates c WHERE status = 'expired' AND ${WITHIN('updated_at')} AND NOT EXISTS (SELECT 1 FROM rsi_promotions p WHERE p.candidate_id = c.id)) AS expired,
                     (SELECT COUNT(*)::int FROM down) AS demoted,
                     (SELECT COUNT(*)::int FROM down WHERE by LIKE 'system:%') AS auto_demoted`, [days]);
         return result.rows[0];
@@ -102,7 +103,7 @@ export class RsiMetricsRepository extends BaseRepository {
     /** 승인됐거나 적용 중인 지침 — 넓은 것부터 */
     async listLive(): Promise<LiveRow[]> {
         const result = await this.query<LiveRow>(
-            `SELECT c.id::text, c.kind, c.surface, c.scope_type, c.scope_id, c.hypothesis, p.stage, p.canary_stage, p.stage_changed_at, c.expires_at, p.observed
+            `SELECT c.id::text, c.kind, c.surface, c.scope_type, c.scope_id, c.hypothesis, p.stage, p.canary_stage, p.stage_changed_at, p.paused_at, c.expires_at, p.observed
                FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id
               WHERE p.stage = ANY($1::text[]) AND c.status = p.stage
               ORDER BY array_position($1::text[], p.stage) DESC, p.stage_changed_at DESC, p.id DESC`, [[...LIVE_STATUSES]]);

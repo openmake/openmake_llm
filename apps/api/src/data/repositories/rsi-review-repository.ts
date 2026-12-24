@@ -39,10 +39,21 @@ export interface QueueRow {
     stage: PromotionStage | null;
     canary_stage: RsiCanaryStage | null;
     stage_changed_at: Date | null;
+    paused_at: Date | null;
 }
 
 /** 단계를 옮긴 기록 한 줄(rsi_promotions.history) */
-export interface StageRecord { stage: PromotionStage; canary_stage?: RsiCanaryStage; by: string; at: string; reason?: string }
+export interface StageRecord {
+    stage: PromotionStage;
+    canary_stage?: RsiCanaryStage;
+    /** 단계를 둔 채 멈추거나 재개한 기록이면 있다 */
+    event?: 'paused' | 'resumed';
+    by: string;
+    at: string;
+    reason?: string;
+    /** 강등한 까닭의 코드 */
+    reasons?: string[];
+}
 
 export interface CandidateRow extends QueueRow {
     candidate_hash: string;
@@ -54,6 +65,9 @@ export interface CandidateRow extends QueueRow {
     generator_model: string | null;
     editor_id: string;
     budget_used: number;
+    /** 마지막 판정을 낸 게이트 판과 Ring 0 해시 */
+    gate_version: number | null;
+    ring0_hash: string | null;
     promotion_id: string | null;
     approved_by: string | null;
     approved_at: Date | null;
@@ -74,7 +88,7 @@ export interface RubricRow {
 export interface EvidenceSummary {
     total: number;
     users: number;
-    /** 근거를 낸 사람이 모두 한 조직 사용자이고, 그 조직 밖에도 사용자가 있는가 — 승인하면 다른 조직에도 적용된다 */
+    /** 한 조직이 근거를 낸 사람의 전부이거나 한 명을 뺀 전부이고, 그 조직 밖에도 사용자가 있는가 — 승인하면 다른 조직에도 적용된다 */
     one_organization: boolean;
     first_at: Date | null;
     last_at: Date | null;
@@ -116,9 +130,9 @@ export interface EvaluationRow {
 export interface RejectionNote { stage: RejectionStage; reasons: string[]; note: string | null; created_at: Date }
 
 const QUEUE_COLUMNS = `c.id::text, c.rubric_id::text, c.kind, c.surface, c.scope_type, c.scope_id, c.target, c.status, c.hypothesis,
-    c.created_at, c.updated_at, c.expires_at, g.verdict, g.created_at AS judged_at, p.stage, p.canary_stage, p.stage_changed_at`;
+    c.created_at, c.updated_at, c.expires_at, g.verdict, g.created_at AS judged_at, p.stage, p.canary_stage, p.stage_changed_at, p.paused_at`;
 const QUEUE_FROM = `FROM rsi_candidates c
-    LEFT JOIN LATERAL (SELECT id, verdict, created_at FROM rsi_gate_reports WHERE candidate_id = c.id ORDER BY id DESC LIMIT 1) g ON TRUE
+    LEFT JOIN LATERAL (SELECT id, verdict, created_at, gate_version, ring0_hash FROM rsi_gate_reports WHERE candidate_id = c.id ORDER BY id DESC LIMIT 1) g ON TRUE
     LEFT JOIN rsi_promotions p ON p.candidate_id = c.id`;
 const FILTER = `($1::text IS NULL OR c.surface = $1) AND ($2::text IS NULL OR c.scope_type = $2) AND ($3::text IS NULL OR c.scope_id = $3)`;
 
@@ -141,7 +155,7 @@ export class RsiReviewRepository extends BaseRepository {
 
     async getCandidate(id: string): Promise<CandidateRow | null> {
         const result = await this.query<CandidateRow>(
-            `SELECT ${QUEUE_COLUMNS}, ${REVIEW_HASH('g.id')} AS review_hash, c.candidate_hash, c.content, c.replaces, c.cycle_id::text, c.parent_version, c.generator_model, c.editor_id, c.budget_used,
+            `SELECT ${QUEUE_COLUMNS}, ${REVIEW_HASH('g.id')} AS review_hash, g.gate_version, g.ring0_hash, c.candidate_hash, c.content, c.replaces, c.cycle_id::text, c.parent_version, c.generator_model, c.editor_id, c.budget_used,
                     p.id::text AS promotion_id, p.approved_by, p.approved_at, p.history, p.observed ${QUEUE_FROM} WHERE c.id = $1`, [id]);
         return result.rows[0] ?? null;
     }

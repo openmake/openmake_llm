@@ -67,7 +67,7 @@ export const RSI_GUIDANCE = {
     /** 표면 하나에서 한 번에 읽는 지침 수 — 범위는 읽은 뒤에 가린다 */
     MAX_ROWS: 200,
     /** 사용자·표면마다 조회 결과를 다시 쓰는 시간(ms)과 담아 두는 수. 단계를 바꾼 프로세스에는 바로, 다른 프로세스에는 이 시간 안에 적용된다 */
-    CACHE_MS: 10_000,
+    CACHE_MS: 5_000,
     CACHE_MAX: 1_000,
 } as const;
 
@@ -128,7 +128,7 @@ export const RSI_RUBRIC = {
 export const RSI_PROPOSAL = {
     /** 후보를 만드는 표면 — code_agent 는 봉인 평가가 생길 때까지 증거만 모은다(프로토콜 1절) */
     SURFACES: ['agent_task', 'chat'] as readonly string[],
-    /** 근거 증거를 낸 사용자가 이만큼이거나, 관리자가 고른 루브릭만 후보로 올린다 — 한 사람의 증거로 모두의 규칙을 만들지 않는다. 모두 한 조직의 사용자면 여럿이어도 올리지 않는다 */
+    /** 근거 증거를 낸 사용자가 이만큼이거나, 관리자가 고른 루브릭만 후보로 올린다 — 한 사람의 증거로 모두의 규칙을 만들지 않는다. 한 조직이 그들의 전부이거나 한 명을 뺀 전부면 여럿이어도 올리지 않는다(RSI_ALLOW_SINGLE_ORG_EVIDENCE) */
     MIN_USERS: 2,
     /** 사이클 하나가 새로 만드는 후보 수 */
     MAX_PER_CYCLE: 5,
@@ -237,6 +237,8 @@ export const rsiEnvShape = {
     RSI_INJECTION_ENABLED: flag,
     /** 제안('agent' 역할)과 비평('judge' 역할)이 같은 모델이어도 사이클을 돌린다. 기본은 돌리지 않는다 — 자기 제안을 심사하게 된다 */
     RSI_ALLOW_SAME_MODEL_CRITIC: flag,
+    /** 한 조직 사용자들의 증거로 만든 루브릭도 관리자가 고르지 않고 후보로 올린다. 조직이 하나뿐인 설치에서만 켠다 — 여럿이면 한 조직의 말이 다른 조직의 지침이 된다 */
+    RSI_ALLOW_SINGLE_ORG_EVIDENCE: flag,
     /** 옛 F2 휴리스틱 제안을 멈추고 RSI 제안기만 쓴다. RSI_ENABLED 가 꺼져 있으면 효과가 없다(F2 는 그대로) */
     RSI_REPLACE_F2: flag,
     /** 승격은 사람이 승인한다. 켤 수 없는 플래그라 true 를 주면 무시하지 않고 부팅을 멈춘다 */
@@ -272,6 +274,8 @@ export interface RsiConfig {
     replacesF2: boolean;
     /** 제안과 비평이 같은 모델이어도 사이클을 돌리는가 */
     allowSameModelCritic: boolean;
+    /** 한 조직 사용자들의 증거만으로도 후보를 만드는가 */
+    allowSingleOrgEvidence: boolean;
     /** 늘 false — 타입으로도 고정한다 */
     autoPromote: false;
     cycleBudgetTokens: number;
@@ -289,6 +293,7 @@ export function toRsiConfig(env: RsiEnv): RsiConfig {
         injectionEnabled: env.RSI_INJECTION_ENABLED === 'true',
         replacesF2: env.RSI_ENABLED === 'true' && env.RSI_REPLACE_F2 === 'true',
         allowSameModelCritic: env.RSI_ALLOW_SAME_MODEL_CRITIC === 'true',
+        allowSingleOrgEvidence: env.RSI_ALLOW_SINGLE_ORG_EVIDENCE === 'true',
         autoPromote: false,
         cycleBudgetTokens: env.RSI_CYCLE_BUDGET_TOKENS,
         evalBudgetTokens: { agent_task: env.RSI_EVAL_BUDGET_AGENT_TASK_TOKENS, chat: env.RSI_EVAL_BUDGET_CHAT_TOKENS },

@@ -1,15 +1,15 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "071701207595557fecd7a92f1082f36b97ea3c16a58a23f165c762f35d3efe48",
+  "ring0Hash": "0d20bd8226b135674eb9784fd98572ae9e6b4db0f7a50105563dd2322dc6efca",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
-      "sha256": "284bf40468cba56e4e691f97e3217fbdf136a1ab5aaf813bbb00223718d7664c"
+      "sha256": "fee5cda2818c04c3b8a60c699a3709ce7290483b2ca4fea509d0febc05309dcf"
     },
     "apps/api/src/data/repositories/rsi-canary-watch-repository.ts": {
       "role": "control",
-      "sha256": "b08f202000ce9de79f65e25f39756b0a22893c25971e744664ec57e6466d1aa8"
+      "sha256": "09fe35ca119158aecaa8f59443ce2006f0c4aeca830964406353dfc19cb1a6b8"
     },
     "apps/api/src/data/repositories/rsi-editor-repository.ts": {
       "role": "grader",
@@ -17,7 +17,7 @@
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
-      "sha256": "8aa022b718c9f0c452a13c2e311f806141e1e5f8654e003a2e5384bd3a7e6fc9"
+      "sha256": "51487ff81ca87af7db6d48ae0bee5497db2d70c4ef60707a35697beb6db673c0"
     },
     "apps/api/src/data/repositories/rsi-expiry-repository.ts": {
       "role": "control",
@@ -37,7 +37,7 @@
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
-      "sha256": "98b0d169d73e350f40427d03ae82dc0bf2c0b62881c0717fc609f4d099c4c26b"
+      "sha256": "0fee0f2d20abf02bdeb56f853f97125c46e066e057dfc5daa69bd74f567f0e55"
     },
     "apps/api/src/evaluation/agent-task-dataset.ts": {
       "role": "grader",
@@ -363,15 +363,15 @@
     },
     "apps/api/src/rsi/canary-rules.ts": {
       "role": "control",
-      "sha256": "4fea57307498b711518cfdd36d9519b81e923698a4ee8061e1ee70c8e3aada15"
+      "sha256": "c3c5bc6535fe7c422b9edc6035fd142c9db6a2c36ee2131a3b562c69600db9a4"
     },
     "apps/api/src/rsi/canary-watch.ts": {
       "role": "control",
-      "sha256": "3912b969b471c1d54ef773c9abc6e900460cce92f46464d059dda74d2ab787e6"
+      "sha256": "c1e89501529f39e89fcec461e1868cadc6b6f98fe2dffe90a1030f2bf776a94f"
     },
     "apps/api/src/rsi/expiry.ts": {
       "role": "control",
-      "sha256": "23c233095c0939be51e7626a5d81f04f9e2c05f46386a70ee7b50a4c1da45d11"
+      "sha256": "36adaa3913cc08091b2444199e13f353d4ad0894298bcc0623b888a167c7a111"
     },
     "apps/api/src/rsi/gate-runner.ts": {
       "role": "gate",
@@ -379,15 +379,15 @@
     },
     "apps/api/src/rsi/gate.ts": {
       "role": "gate",
-      "sha256": "47f91f37e0b436cf42644b92cb318012e06d46076ef36078aefc70c0f791114d"
+      "sha256": "865662ad0d27e23cfe7f8abda6bed1481b3bdddc58eecdecaa30fa71fb2bec1f"
     },
     "apps/api/src/rsi/kill-switch.ts": {
       "role": "control",
-      "sha256": "c4affaa14b67cfbbcce1f3dfa2971d5d465223a9e6b9f7a1c66c903f8a500d6a"
+      "sha256": "c5112e6e1d605553d93d2ace9f5b01d65cda06c34c5365330270e45ccbba205e"
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "0726423250ba0f46402a2a3c354c6de02084ae78249488ac9407d3eff0d6a96a"
+      "sha256": "afc1965160f425c298b722615578bc4a286930d2f7e64493c767e4078d23ec6e"
     }
   },
   "history": [
@@ -495,6 +495,11 @@
       "date": "2026-12-24",
       "reason": "평가 묶음 3 을 합치고, 승격·카나리 감시·만료의 저장소와 규칙을 함께 고정",
       "ring0Hash": "071701207595557fecd7a92f1082f36b97ea3c16a58a23f165c762f35d3efe48"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "검토 반영 — 되풀이해 깨진 앵커는 보류, 낡은 판정·kill-switch 중 승인 금지, 안전 이벤트 한 건은 일시 중지, 카나리 기준선을 같은 사용자로, 끝내지 않은 재평가는 실패로, 재평가하지 않은 만료는 원장에 남기지 않음",
+      "ring0Hash": "0d20bd8226b135674eb9784fd98572ae9e6b4db0f7a50105563dd2322dc6efca"
     }
   ]
 }

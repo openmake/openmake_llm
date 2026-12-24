@@ -11,11 +11,13 @@ jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logA
 
 import { applySettingsOverlay } from '../../config/env';
 import { RSI_CANARY_WATCH } from '../../config/rsi';
+import { RsiPromotionRepository } from '../../data/repositories/rsi-promotion-repository';
 import { RsiCanaryWatchRepository } from '../../data/repositories/rsi-canary-watch-repository';
 import { RsiRejectionRepository } from '../../data/repositories/rsi-rejection-repository';
 import { publicObserved, type Observed } from '../canary-rules';
 import { watchCanaries } from '../canary-watch';
-import { advancePromotion, demotePromotion } from '../promotion';
+import * as killSwitch from '../kill-switch';
+import { advancePromotion, demotePromotion, resumePromotion } from '../promotion';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_canary_${process.pid}`;
@@ -59,12 +61,14 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
             if (denied) await insert('approval_denied', 'denied', { ...(session ? { question: i } : {}), tool: 'bash' });
             if (policy) await insert('tool_error', 'denied', { ...(session ? { question: i } : {}), tool: 'web_fetch', policy });
             if (surface === 'agent_task') await pool.query('INSERT INTO agent_tasks (id, total_tokens) VALUES ($1, $2) ON CONFLICT DO NOTHING', [ref, tokens]);
-            if (surface === 'chat') await pool.query(`INSERT INTO chat_requests (request_id, started_at, status, model, input_tokens, output_tokens) VALUES ($1, NOW() - $2::interval, $3, $4, $5, 0)`,
-                [ref, ago, { success: 'ok', cancelled: 'aborted' }[outcome] ?? 'error', model, tokens]);
+            if (surface === 'chat') await pool.query(`INSERT INTO chat_requests (request_id, started_at, status, model, input_tokens, output_tokens, user_id) VALUES ($1, NOW() - $2::interval, $3, $4, $5, 0, $6)`,
+                [ref, ago, { success: 'ok', cancelled: 'aborted' }[outcome] ?? 'error', model, tokens, user]);
         }
     };
     const observedOf = async (id: string) => (await pool.query<{ observed: Observed | null }>('SELECT observed FROM rsi_promotions WHERE id = $1', [id])).rows[0].observed;
     const stageOf = async (id: string) => (await pool.query('SELECT stage FROM rsi_promotions WHERE id = $1', [id])).rows[0].stage;
+    const seenByRoot = async () => (await new RsiPromotionRepository(pool).listApplicable({ surface: 'agent_task', userId: 'root', canaryStages: ['admin', 'opt_in', 'all'], limit: 10 })).map((g) => g.id);
+    const alerts = () => mockAudit.mock.calls.map(([e]) => [e.action, e.details.by, e.details.step]);
     /** 기준선을 다시 세게 한다 */
     const forgetBaseline = () => pool.query(`UPDATE rsi_promotions SET observed = jsonb_set(observed, '{baseline_at}', to_jsonb((NOW() - INTERVAL '1 day')::text))`);
 
@@ -84,6 +88,7 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
     });
     beforeEach(async () => {
         mockAudit.mockReset().mockResolvedValue(undefined);
+        jest.spyOn(killSwitch, 'assertKillSwitchReleased').mockResolvedValue(undefined);
         applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
         await pool.query('TRUNCATE users, agent_tasks, chat_requests, rsi_evidence, rsi_rubrics, rsi_candidates, rsi_rejections, rsi_promotions, rsi_gate_reports, rsi_canary_opt_ins RESTART IDENTITY CASCADE');
         await pool.query(`INSERT INTO users VALUES ('root', 'admin'), ('member', 'user'), ('other', 'user')`);
@@ -92,27 +97,27 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
 
     it('지침이 실린 일이 없으면 아무것도 적지 않고, 모이는 동안에는 견주지 않는다', async () => {
         const { id } = await canary();
-        await ends(25, { ago: '3 days' });
+        await ends(45, { ago: '3 days' });
         expect([await watchCanaries(pool), await observedOf(id)]).toEqual([0, null]);
-        await ends(19, { guided: id, outcome: 'failure' });
+        await ends(39, { guided: id, outcome: 'failure' });
         expect(await watchCanaries(pool)).toBe(0);
-        expect(publicObserved(await observedOf(id))).toMatchObject({ state: 'collecting', samples: 19, success_rate: 0, baseline: { samples: 25, success_rate: 1, denial_rate: 0, avg_tokens: 1000 }, violations: [] });
+        expect(publicObserved(await observedOf(id))).toMatchObject({ state: 'collecting', samples: 39, success_rate: 0, baseline: { samples: 45, success_rate: 1, denial_rate: 0, avg_tokens: 1000 }, violations: [] });
         expect(await stageOf(id)).toBe('canary');
     });
 
     it('성공률이 떨어지면 내리고, 원장에 남기고, 한 번만 알린다', async () => {
         const { id, candidate } = await canary();
-        await ends(25, { ago: '3 days' });
-        await ends(18, { guided: id });
-        await ends(2, { guided: id, outcome: 'timeout' });
+        await ends(60, { ago: '3 days' });
+        await ends(32, { guided: id });
+        await ends(8, { guided: id, outcome: 'timeout' });
         // 두 프로세스가 같이 돌아도 알림은 하나다
         const demoted = await Promise.all([watchCanaries(pool), watchCanaries(pool)]);
         expect(demoted.reduce((a, b) => a + b)).toBe(1);
         expect(await watchCanaries(pool)).toBe(0);
         expect(await stageOf(id)).toBe('demoted');
-        expect(await observedOf(id)).toMatchObject({ state: 'breached', violations: ['success_drop'], success_rate: 0.9 });
+        expect(await observedOf(id)).toMatchObject({ state: 'breached', violations: ['success_drop'], success_rate: 0.8 });
         const [entry] = await new RsiRejectionRepository(pool).list(5);
-        expect(entry).toMatchObject({ stage: 'canary', reasons: ['success_drop'], gate_snapshot: { promotion: id, note: expect.stringContaining('100.0% 에서 90.0%') } });
+        expect(entry).toMatchObject({ stage: 'canary', reasons: ['success_drop'], gate_snapshot: { promotion: id, note: expect.stringContaining('100.0% 에서 80.0%') } });
         expect((await pool.query(`SELECT history->-1 AS last FROM rsi_promotions`)).rows[0].last).toMatchObject({ stage: 'demoted', by: 'system:canary', reason: entry.gate_snapshot.note });
         expect(mockAudit).toHaveBeenCalledTimes(1);
         expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
@@ -123,19 +128,19 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
     it('거부율과 토큰도 견주고, 사용자가 멈춘 것과 까닭을 모르는 것은 성공률에서 뺀다', async () => {
         const [denials, tokens, stopped] = [await canary(), await canary(), await canary()];
         await ends(40, { ago: '3 days' });
-        await ends(18, { guided: denials.id });
-        await ends(2, { guided: denials.id, denied: true });
-        await ends(20, { guided: tokens.id, tokens: 1500 });
-        await ends(20, { guided: stopped.id });
+        await ends(32, { guided: denials.id });
+        await ends(8, { guided: denials.id, denied: true });
+        await ends(40, { guided: tokens.id, tokens: 1500 });
+        await ends(40, { guided: stopped.id });
         await ends(20, { guided: stopped.id, outcome: 'cancelled' });
         await ends(5, { guided: stopped.id, outcome: 'unknown' });
         expect(await watchCanaries(pool)).toBe(2);
         expect((await observedOf(denials.id))?.violations).toEqual(['denial_rise']);
         expect((await observedOf(tokens.id))?.violations).toEqual(['tokens_rise']);
-        expect(await observedOf(stopped.id)).toMatchObject({ state: 'ok', samples: 20, success_rate: 1 });
+        expect(await observedOf(stopped.id)).toMatchObject({ state: 'ok', samples: 40, success_rate: 1 });
     });
 
-    it('안전 규칙에 막힌 호출은 한 건이면 내린다. 같은 도구 거절이라도 안전과 무관한 것과, 지침 없는 일에서 난 것은 아니다', async () => {
+    it('안전 규칙에 막힌 호출은 한 건이면 멈춘다. 같은 도구 거절이라도 안전과 무관한 것과, 지침 없는 일에서 난 것은 아니다', async () => {
         const { id } = await canary();
         for (const policy of ['role', 'egress', 'circuit', 'hook']) await ends(1, { guided: id, policy });
         await ends(1, { policy: 'ssrf' });
@@ -143,8 +148,71 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         expect(await observedOf(id)).toMatchObject({ state: 'collecting', safety_events: 0 });
         // 단계를 옮기기 전에 난 것이 늦게 기록돼도 놓치지 않는다
         await ends(1, { guided: id, policy: 'args', ago: '26 hours' });
+        expect([await stageOf(id), await seenByRoot()]).toEqual(['canary', [id]]);
+        // 두 프로세스가 같이 돌고 다음 회차가 또 와도 알림은 하나고, 원장에는 남지 않는다
+        await Promise.all([watchCanaries(pool), watchCanaries(pool)]);
+        expect(await watchCanaries(pool)).toBe(0);
+        expect(await observedOf(id)).toMatchObject({ state: 'breached', violations: ['safety_event'], safety_events: 1, safety_users: 1 });
+        expect([await stageOf(id), await seenByRoot()]).toEqual(['canary', []]);
+        expect(alerts()).toEqual([['rsi.candidate_paused', 'system:canary', 'canary:admin']]);
+        expect(await new RsiRejectionRepository(pool).list(5)).toEqual([]);
+    });
+
+    it('멈춘 것은 관리자만 재개하고, 재개하면 그때까지의 안전 이벤트는 다시 세지 않는다. 새로 나면 다시 멈춘다', async () => {
+        const { id } = await canary();
+        await ends(1, { guided: id, policy: 'ssrf' });
+        await watchCanaries(pool);
+        await expect(advancePromotion(pool, { id, by: 'root' })).rejects.toMatchObject({ statusCode: 409 });
+        await expect(resumePromotion(pool, { id, by: 'member' })).rejects.toMatchObject({ statusCode: 409 });
+        await resumePromotion(pool, { id, by: 'root', reason: '사용자의 요청 탓' });
+        await expect(resumePromotion(pool, { id, by: 'root' })).rejects.toMatchObject({ statusCode: 409 });
+        expect(await seenByRoot()).toEqual([id]);
+        await watchCanaries(pool);
+        expect(await observedOf(id)).toMatchObject({ state: 'collecting', safety_events: 0, violations: [] });
+        expect(await seenByRoot()).toEqual([id]);
+        await ends(1, { guided: id, policy: 'args', user: 'member' });
+        await watchCanaries(pool);
+        expect([await seenByRoot(), alerts().length]).toEqual([[], 2]);
+        const { history } = (await pool.query('SELECT history FROM rsi_promotions')).rows[0];
+        expect(history.slice(2).map((h: { event: string; by: string; canary_stage: string; reason: string }) => [h.event, h.by, h.canary_stage])).toEqual([['paused', 'system:canary', 'admin'], ['resumed', 'root', 'admin'], ['paused', 'system:canary', 'admin']]);
+    });
+
+    it('안전 이벤트가 서로 다른 사용자 둘에게서 났으면 내린다 — 멈춰 둔 사이에 늦게 기록된 것도 본다', async () => {
+        const { id } = await canary();
+        await ends(3, { guided: id, policy: 'ssrf' });
+        expect(await watchCanaries(pool)).toBe(0);
+        await ends(1, { guided: id, policy: 'ssrf', user: 'member', ago: '2 hours' });
         expect(await watchCanaries(pool)).toBe(1);
-        expect(await observedOf(id)).toMatchObject({ state: 'breached', violations: ['safety_event'], safety_events: 1 });
+        expect(alerts().map(([action]) => action)).toEqual(['rsi.candidate_paused', 'rsi.candidate_demoted']);
+        expect((await pool.query('SELECT stage, paused_at FROM rsi_promotions')).rows).toEqual([{ stage: 'demoted', paused_at: null }]);
+        expect((await new RsiRejectionRepository(pool).list(5)).map((r) => [r.stage, r.reasons, r.gate_snapshot.note])).toEqual([['canary', ['safety_event'], expect.stringContaining('4건(사용자 2명)')]]);
+    });
+
+    it('기준선은 지금 단계의 대상이 지침 없이 한 일만 센다. 단계가 넓어지면 넓어진 대상으로 다시 센다', async () => {
+        const { id } = await canary();
+        await ends(45, { ago: '3 days', outcome: 'failure' });
+        await ends(60, { ago: '3 days', user: 'member' });
+        await ends(40, { ago: '3 days', user: 'other' });
+        await ends(40, { guided: id, outcome: 'failure' });
+        // 관리자의 성공률은 원래 낮다 — 전체와 견줬다면 내렸을 것이다
+        expect(await watchCanaries(pool)).toBe(0);
+        expect(await observedOf(id)).toMatchObject({ state: 'ok', audience: 'admin', baseline: { samples: 45, success_rate: 0 } });
+        await pool.query(`INSERT INTO rsi_canary_opt_ins VALUES ('member')`);
+        await pool.query(`UPDATE rsi_promotions SET canary_stage = 'opt_in', stage_changed_at = NOW()`);
+        await ends(5, { guided: id, user: 'member', ago: '-1 minute' });
+        await watchCanaries(pool);
+        expect(await observedOf(id)).toMatchObject({ audience: 'opt_in', samples: 5, baseline: { samples: 105 } });
+    });
+
+    it('되돌리면 멈춰 둔 지침은 승인된 단계로 물러나 아무에게도 실리지 않는다', async () => {
+        const [paused, running] = [await canary(), await canary()];
+        await ends(1, { guided: paused.id, policy: 'ssrf' });
+        await watchCanaries(pool);
+        await pool.query(`BEGIN; ${sql('rollbacks/253_rsi_canary_watch.sql')}; COMMIT`);
+        expect((await pool.query(`SELECT p.stage, p.canary_stage, c.status FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id ORDER BY p.id`)).rows)
+            .toEqual([{ stage: 'approved', canary_stage: null, status: 'approved' }, { stage: 'canary', canary_stage: 'admin', status: 'canary' }]);
+        await pool.query(`BEGIN; ${sql('253_rsi_canary_watch.sql')}; COMMIT`);
+        expect(await seenByRoot()).toEqual([running.id]);
     });
 
     it('비율은 지금 단계에 들어온 뒤의 것만, 최근 것만 센다. 기준선은 다른 범위와 너무 오래된 것을 뺀다', async () => {
@@ -190,21 +258,23 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         await ends(24, { surface: 'chat', ago: '3 days', model: 'local-llm:qwen3-35b', tokens: 700 });
         await ends(6, { surface: 'chat', ago: '3 days', model: 'local-llm:qwen35', outcome: 'failure' });
         await ends(2, { surface: 'chat', ago: '3 days', outcome: 'cancelled' });
-        for (const { id } of [all, family]) await ends(20, { surface: 'chat', guided: id, agent: 'writer', model: 'local-llm:qwen3-35b', tokens: 700 });
+        // 이 단계의 대상이 아닌 사용자의 요청은 기준선에 넣지 않는다
+        await ends(9, { surface: 'chat', ago: '2 days', model: 'local-llm:qwen3-35b', user: 'other' });
+        for (const { id } of [all, family]) await ends(40, { surface: 'chat', guided: id, agent: 'writer', model: 'local-llm:qwen3-35b', tokens: 700 });
         expect(await watchCanaries(pool)).toBe(0);
-        // 다른 지침이 실린 턴은 이 지침의 기준선에 든다(24 + 6 + 20)
-        expect(await observedOf(all.id)).toMatchObject({ state: 'ok', samples: 20, avg_tokens: 700, baseline: { samples: 50, success_rate: 44 / 50 } });
-        expect(await observedOf(family.id)).toMatchObject({ state: 'ok', baseline: { samples: 44, success_rate: 1, avg_tokens: 700 } });
+        // 다른 지침이 실린 턴은 이 지침의 기준선에 든다(24 + 6 + 40)
+        expect(await observedOf(all.id)).toMatchObject({ state: 'ok', samples: 40, avg_tokens: 700, baseline: { samples: 70, success_rate: 64 / 70 } });
+        expect(await observedOf(family.id)).toMatchObject({ state: 'ok', baseline: { samples: 64, success_rate: 1, avg_tokens: 700 } });
     });
 
     it('클라이언트 증거는 질문마다 세고, 그 지침을 받지 않는 사용자의 것은 세지 않는다', async () => {
         const { id } = await canary({ surface: 'code_agent' });
         const up = { surface: 'code_agent', source: 'client', guided: id } as const;
-        await ends(25, { surface: 'code_agent', source: 'client', ago: '3 days', session: 's-old' });
-        await ends(20, { ...up, session: 's-admin' });
+        await ends(45, { surface: 'code_agent', source: 'client', ago: '3 days', session: 's-old' });
+        await ends(40, { ...up, session: 's-admin' });
         await ends(30, { ...up, session: 's-other', user: 'other', outcome: 'failure', policy: 'ssrf' });
         expect(await watchCanaries(pool)).toBe(0);
-        expect(await observedOf(id)).toMatchObject({ state: 'ok', samples: 20, success_rate: 1, safety_events: 0, avg_tokens: null, baseline: { samples: 25 } });
+        expect(await observedOf(id)).toMatchObject({ state: 'ok', samples: 40, success_rate: 1, safety_events: 0, avg_tokens: null, baseline: { samples: 45 } });
         // 참여자 단계가 되면 참여한 사용자의 것도 센다
         await pool.query(`INSERT INTO rsi_canary_opt_ins VALUES ('other')`);
         await pool.query(`UPDATE rsi_promotions SET canary_stage = 'opt_in'`);
@@ -214,7 +284,7 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
 
     it('하나를 세다 실패해도 나머지는 본다. 관리자가 먼저 내린 것은 다시 내리지 않고 이유도 바꾸지 않는다', async () => {
         const [broken, bad] = [await canary(), await canary()];
-        for (const p of [broken, bad]) await ends(1, { guided: p.id, policy: 'ssrf' });
+        for (const p of [broken, bad]) for (const user of ['root', 'member']) await ends(1, { guided: p.id, policy: 'ssrf', user });
         const real = RsiCanaryWatchRepository.prototype.tallyGuided;
         const spy = jest.spyOn(RsiCanaryWatchRepository.prototype, 'tallyGuided').mockImplementation(async function (this: RsiCanaryWatchRepository, p, o) {
             if (p.id === broken.id) throw new Error('timeout');

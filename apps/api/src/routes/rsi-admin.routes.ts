@@ -14,8 +14,9 @@
  *   GET  /config — 지금 적용 중인 플래그·예산·만료·카나리 단계(읽기 전용)
  *   GET  /candidates?status=&scope=&surface=&limit= — 후보 큐. status 는 쉼표 목록, scope 는 `<종류>` 나 `<종류>:<id>`
  *   GET  /candidates/:id — 승인에 필요한 것 한 묶음(루브릭·근거 요약·바뀌는 글·평가·판정·승격 기록·할 수 있는 일)
- *   POST /candidates/:id/judge|approve|reject|demote { reason } — 게이트 판정, 승인, 물리기, 강등. 할 수 없으면 409. 감사 기록
+ *   POST /candidates/:id/judge|approve|reject|resume|demote { reason } — 게이트 판정, 승인, 물리기, 멈춘 것 재개, 강등. 할 수 없으면 409. 감사 기록
  *   POST /candidates/:id/advance|rollback { reason, to } — 한 단계 넓히기·좁히기. to 는 화면이 보여 준 다음 단계. 감사 기록
+ *        kill-switch 가 켜져 있으면 approve·advance·resume 은 409
  *   GET  /metrics?days= — 승격률·거부 이유·평가 비용·사람이 들인 시간·카나리 상태
  *   GET  /canary/participants?limit= — 카나리에 참여한 사용자
  *
@@ -43,7 +44,7 @@ import { EVIDENCE_SCOPE_TYPES, EVIDENCE_SURFACES } from '../rsi/evidence-types';
 import { judgeCandidate } from '../rsi/gate-runner';
 import { readKillSwitch, setKillSwitch } from '../rsi/kill-switch';
 import { rsiMetrics } from '../rsi/metrics';
-import { advancePromotion, approveCandidate, demotePromotion, rollbackPromotion } from '../rsi/promotion';
+import { advancePromotion, approveCandidate, demotePromotion, resumePromotion, rollbackPromotion } from '../rsi/promotion';
 import { listCandidates, listRubrics, reviewCandidate } from '../rsi/review';
 import { getAuditService } from '../services/AuditService';
 import { success } from '../utils/api-response';
@@ -172,8 +173,9 @@ router.get('/config', asyncHandler(async (_req: Request, res: Response) => {
         enabled: c.enabled, injection_enabled: c.injectionEnabled, replaces_f2: c.replacesF2, auto_promote: c.autoPromote, kill_switch: (await readKillSwitch()).engaged,
         cycle_budget_tokens: c.cycleBudgetTokens, eval_budget_tokens: c.evalBudgetTokens, candidate_ttl_days: c.candidateTtlDays,
         evidence_retention_days: c.evidenceRetentionDays, rubric_draft_retention_days: c.rubricDraftRetentionDays, canary_stages: c.canaryStages,
-        canary_limits: { success_drop: RSI_CANARY_LIMITS.SUCCESS_DROP, denial_rise: RSI_CANARY_LIMITS.DENIAL_RISE, tokens_rise: RSI_CANARY_LIMITS.TOKENS_RISE, min_samples: RSI_CANARY_LIMITS.MIN_SAMPLES },
-        proposal_limits: { max_per_cycle: RSI_PROPOSAL.MAX_PER_CYCLE, max_pending: RSI_PROPOSAL.MAX_PENDING },
+        canary_limits: { success_drop: RSI_CANARY_LIMITS.SUCCESS_DROP, denial_rise: RSI_CANARY_LIMITS.DENIAL_RISE, tokens_rise: RSI_CANARY_LIMITS.TOKENS_RISE, min_samples: RSI_CANARY_LIMITS.MIN_SAMPLES,
+            min_standard_errors: RSI_CANARY_LIMITS.MIN_STANDARD_ERRORS, safety_demote_users: RSI_CANARY_LIMITS.SAFETY_DEMOTE_USERS },
+        proposal_limits: { max_per_cycle: RSI_PROPOSAL.MAX_PER_CYCLE, max_pending: RSI_PROPOSAL.MAX_PENDING }, allows_single_org_evidence: c.allowSingleOrgEvidence,
     }));
 }));
 
@@ -190,7 +192,8 @@ router.get('/candidates/:id', asyncHandler(async (req: Request, res: Response) =
 }));
 
 interface Decision { candidateId: string; by: string; reason: string; to?: string; reviewHash?: string }
-type DecisionResult = Record<string, unknown> | void;
+/** 응답에 더할 것. null 이면 바꾼 것이 없어 감사 기록을 남기지 않는다 */
+type DecisionResult = Record<string, unknown> | null | void;
 const promotionOf = async (candidateId: string): Promise<string> => {
     const id = await new RsiReviewRepository(getPool()).promotionIdOf(candidateId);
     if (!id) throw new AppError('아직 승인하지 않은 후보입니다', 409);
@@ -204,9 +207,10 @@ function decision(path: string, schema: typeof decisionSchema | typeof stepSchem
         const candidates = new RsiCandidateRepository(getPool());
         if (!(await candidates.getForGate(candidateId))) throw notFound('후보');
         const { reason: why, to, review_hash: reviewHash } = req.body as { reason: string; to?: string; review_hash?: string };
-        const extra = (await run({ candidateId, by: actorOf(req) ?? '', reason: why, to, reviewHash })) ?? {};
+        const result = await run({ candidateId, by: actorOf(req) ?? '', reason: why, to, reviewHash });
+        const extra = result ?? {};
         const now = await candidates.currentStep(candidateId);
-        await audit(req, { action, resourceId: candidateId, details: { reason: why, ...(reviewHash ? { review_hash: reviewHash } : {}), ...extra, ...now } });
+        if (result !== null) await audit(req, { action, resourceId: candidateId, details: { reason: why, ...(reviewHash ? { review_hash: reviewHash } : {}), ...extra, ...now } });
         res.json(success({ id: candidateId, ...now, ...extra }));
     }));
 }
@@ -220,7 +224,8 @@ decision('reject', decisionSchema, 'rsi.candidate_rejected', async (d) => {
 });
 decision('advance', stepSchema, 'rsi.candidate_advanced', async (d) => { await advancePromotion(getPool(), { ...d, id: await promotionOf(d.candidateId) }); });
 decision('rollback', stepSchema, 'rsi.candidate_rolled_back', async (d) => { await rollbackPromotion(getPool(), { ...d, id: await promotionOf(d.candidateId) }); });
-decision('demote', decisionSchema, 'rsi.candidate_demoted', async (d) => { await demotePromotion(getPool(), { ...d, id: await promotionOf(d.candidateId) }); });
+decision('resume', decisionSchema, 'rsi.candidate_resumed', async (d) => { await resumePromotion(getPool(), { ...d, id: await promotionOf(d.candidateId) }); });
+decision('demote', decisionSchema, 'rsi.candidate_demoted', async (d) => ((await demotePromotion(getPool(), { ...d, id: await promotionOf(d.candidateId) })) ? {} : null));
 
 router.get('/metrics', validateQuery(metricsQuerySchema), asyncHandler(async (req: Request, res: Response) => {
     res.json(success(await rsiMetrics(getPool(), metricsQuerySchema.parse(req.query).days)));

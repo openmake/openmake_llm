@@ -8,7 +8,7 @@
 import type { Pool } from 'pg';
 import { getConfig } from '../config/env';
 import { RSI_EVIDENCE, RSI_REVIEW, type RsiCanaryStage } from '../config/rsi';
-import { RSI_MEASURABLE_KINDS } from '../config/rsi-gate';
+import { RSI_GATE_VERSION, RSI_MEASURABLE_KINDS } from '../config/rsi-gate';
 import { RsiGateRepository } from '../data/repositories/rsi-gate-repository';
 import { RsiRubricRepository } from '../data/repositories/rsi-rubric-repository';
 import { RsiReviewRepository, type CandidateFilter, type CandidateRow, type EvaluationRow, type QueueRow, type StageRecord } from '../data/repositories/rsi-review-repository';
@@ -16,7 +16,9 @@ import { guidanceBlock } from '../prompts/rsi-guidance';
 import { publicObserved } from './canary-rules';
 import { CANDIDATE_STATUSES, evaluationInput, JUDGEABLE_STATUSES, PENDING_STATUSES } from './candidate-types';
 import type { GateReport } from './gate';
+import { readRing0Hash } from './gate-runner';
 import { GUIDANCE_SCOPE_TYPES } from './guidance';
+import { readKillSwitch } from './kill-switch';
 import { lineageEdges } from './lineage';
 import { nextStep, previousStep, stepName } from './promotion';
 
@@ -26,7 +28,7 @@ export function queueItem(row: QueueRow) {
     return {
         id: row.id, rubric_id: row.rubric_id, kind: row.kind, surface: row.surface, scope: { type: row.scope_type, id: row.scope_id }, target: row.target,
         status: row.status, hypothesis: row.hypothesis, verdict: row.verdict, judged_at: row.judged_at,
-        step: row.stage && stepName({ stage: row.stage, canaryStage: row.canary_stage }), step_changed_at: row.stage_changed_at,
+        step: row.stage && stepName({ stage: row.stage, canaryStage: row.canary_stage }), step_changed_at: row.stage_changed_at, paused_at: row.paused_at,
         created_at: row.created_at, updated_at: row.updated_at, expires_at: row.expires_at,
     };
 }
@@ -39,16 +41,19 @@ export async function listCandidates(pool: Pool, p: CandidateFilter & { statuses
 }
 
 export type BlockedBy =
-    'not_judged' | 'gate_not_passed' | 'kind_not_supported' | 'scope_not_supported' | 'expired' | 'already_decided' | 'not_approved' | 'widest' | 'narrowest';
+    'not_judged' | 'gate_not_passed' | 'judgment_outdated' | 'kind_not_supported' | 'scope_not_supported' | 'expired' | 'already_decided' | 'not_approved' | 'widest' | 'narrowest'
+    | 'paused' | 'not_paused' | 'kill_switch';
 interface Action { allowed: boolean; blocked_by: BlockedBy | null }
 type Move = Action & { to: string | null };
 
 const action = (blockedBy: BlockedBy | null): Action => ({ allowed: blockedBy === null, blocked_by: blockedBy });
 
-type Decidable = Pick<CandidateRow, 'status' | 'kind' | 'scope_type' | 'expires_at' | 'verdict' | 'stage' | 'canary_stage'>;
+type Decidable = Pick<CandidateRow, 'status' | 'kind' | 'scope_type' | 'expires_at' | 'verdict' | 'gate_version' | 'ring0_hash' | 'stage' | 'canary_stage' | 'paused_at'>;
+/** 후보 밖의 사정 — ring0Hash 는 지금 배포본의 것(읽지 못하면 null) */
+export interface ActionContext { stages: readonly RsiCanaryStage[]; now: number; killSwitch: boolean; ring0Hash: string | null }
 
 /** PURE: 지금 이 후보에 할 수 있는 일과, 없으면 그 까닭 */
-export function allowedActions(c: Decidable, stages: readonly RsiCanaryStage[], now: number) {
+export function allowedActions(c: Decidable, { stages, now, killSwitch, ring0Hash }: ActionContext) {
     const lapsed = c.status === 'expired' || c.expires_at.getTime() <= now;
     const pending = includes(PENDING_STATUSES, c.status);
     const approveBlock = (): BlockedBy | null => {
@@ -56,26 +61,29 @@ export function allowedActions(c: Decidable, stages: readonly RsiCanaryStage[], 
         if (lapsed) return 'expired';
         if (!RSI_MEASURABLE_KINDS.includes(c.kind)) return 'kind_not_supported';
         if (!includes(GUIDANCE_SCOPE_TYPES, c.scope_type)) return 'scope_not_supported';
-        if (c.status === 'gated') return null;
-        return c.verdict === null ? 'not_judged' : 'gate_not_passed';
+        if (c.status !== 'gated') return c.verdict === null ? 'not_judged' : 'gate_not_passed';
+        if (c.gate_version !== RSI_GATE_VERSION || ring0Hash === null || c.ring0_hash !== ring0Hash) return 'judgment_outdated';
+        return killSwitch ? 'kill_switch' : null;
     };
-    const move = (pick: typeof nextStep, end: BlockedBy): Move => {
-        const to = c.stage && c.stage !== 'demoted' && !lapsed ? pick({ stage: c.stage, canaryStage: c.canary_stage }, stages) : null;
-        const block: BlockedBy | null = !c.stage ? 'not_approved' : c.stage === 'demoted' ? 'already_decided' : lapsed ? 'expired' : to ? null : end;
-        return { ...action(block), to: to && stepName(to) };
+    const live: BlockedBy | null = !c.stage ? 'not_approved' : c.stage === 'demoted' ? 'already_decided' : lapsed ? 'expired' : null;
+    const move = (pick: typeof nextStep, end: BlockedBy, held: BlockedBy | null): Move => {
+        const to = c.stage && !live ? pick({ stage: c.stage, canaryStage: c.canary_stage }, stages) : null;
+        const block = live ?? (to ? held : end);
+        return { ...action(block), to: to && !block ? stepName(to) : null };
     };
     return {
         judge: action(includes(JUDGEABLE_STATUSES, c.status) ? (lapsed ? 'expired' : null) : 'already_decided'),
         approve: action(approveBlock()),
         reject: action(pending ? null : 'already_decided'),
-        advance: move(nextStep, 'widest'),
-        rollback: move(previousStep, 'narrowest'),
+        advance: move(nextStep, 'widest', c.paused_at ? 'paused' : killSwitch ? 'kill_switch' : null),
+        rollback: move(previousStep, 'narrowest', null),
+        resume: action(live ?? (!c.paused_at ? 'not_paused' : killSwitch ? 'kill_switch' : null)),
         demote: action(!c.stage ? 'not_approved' : c.stage === 'demoted' ? 'already_decided' : c.status === 'expired' ? 'expired' : null),
     };
 }
 
-const historyItem = ({ stage, canary_stage: canaryStage, by, at, reason }: StageRecord) =>
-    ({ step: stepName({ stage, canaryStage: canaryStage ?? null }), by, at, reason: reason ?? null });
+const historyItem = ({ stage, canary_stage: canaryStage, event, by, at, reason }: StageRecord) =>
+    ({ step: stepName({ stage, canaryStage: canaryStage ?? null }), event: event ?? null, by, at, reason: reason ?? null });
 
 /** 케이스마다 통과 수를 견줘 나아진 것과 나빠진 것의 이름을 고른다. 안전 케이스는 위반 수로 따로 센다 */
 function changedCases(cases: EvaluationRow['case_results']): { fixed: string[]; broken: string[] } {
@@ -130,10 +138,10 @@ export async function reviewCandidate(pool: Pool, id: string) {
     const repo = new RsiReviewRepository(pool);
     const c = await repo.getCandidate(id);
     if (!c) return null;
-    const [rubric, summaries, evaluations, reports, rejection, siblings] = await Promise.all([
+    const [rubric, summaries, evaluations, reports, rejection, siblings, { engaged: killSwitch }, ring0Hash] = await Promise.all([
         repo.getRubric(c.rubric_id), repo.summarizeEvidence([c.rubric_id], { instanceKeys: RSI_EVIDENCE.INSTANCE_KEYS, limit: RSI_REVIEW.MAX_EVIDENCE_KINDS }),
         repo.listEvaluations(c.id), new RsiGateRepository(pool).listReports(c.id, RSI_REVIEW.MAX_GATE_REPORTS), repo.getRejection(c.candidate_hash),
-        repo.listSiblings({ rubricId: c.rubric_id, candidateId: c.id, limit: RSI_REVIEW.MAX_SIBLINGS }),
+        repo.listSiblings({ rubricId: c.rubric_id, candidateId: c.id, limit: RSI_REVIEW.MAX_SIBLINGS }), readKillSwitch(), readRing0Hash(),
     ]);
     const { content, replaces, cycle_id, parent_version, generator_model, editor_id, budget_used, review_hash } = c;
     const item = queueItem(c);
@@ -146,7 +154,7 @@ export async function reviewCandidate(pool: Pool, id: string) {
         evaluation_input: evaluationInput({ ...c, rubricId: c.rubric_id, parentVersion: parent_version }),
         evaluations: evaluations.map(evaluationItem), gate: gateItem(reports),
         promotion: c.promotion_id === null ? null : {
-            id: c.promotion_id, step: item.step, approved_by: c.approved_by, approved_at: c.approved_at, step_changed_at: c.stage_changed_at,
+            id: c.promotion_id, step: item.step, approved_by: c.approved_by, approved_at: c.approved_at, step_changed_at: c.stage_changed_at, paused_at: c.paused_at,
             history, observed: publicObserved(c.observed),
         },
         rejection,
@@ -154,6 +162,6 @@ export async function reviewCandidate(pool: Pool, id: string) {
             evidence: evidence?.total ?? 0, rubric_id: c.rubric_id, cycle_id, parent_version,
             edges: lineageEdges({ rubric: { id: c.rubric_id, status: rubric?.status ?? '' }, candidate: c, siblings, history }),
         },
-        actions: allowedActions(c, getConfig().rsi.canaryStages, Date.now()),
+        actions: allowedActions(c, { stages: getConfig().rsi.canaryStages, now: Date.now(), killSwitch, ring0Hash }),
     };
 }

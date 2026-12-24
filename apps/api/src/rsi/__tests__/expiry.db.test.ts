@@ -11,6 +11,8 @@ const mockAudit = jest.fn();
 jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: mockAudit }) }));
 
 import { applySettingsOverlay } from '../../config/env';
+import type { CandidateRecord } from '../candidate-types';
+import { RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
 import { RsiEvaluationRepository } from '../../data/repositories/rsi-evaluation-repository';
 import { RsiExpiryRepository } from '../../data/repositories/rsi-expiry-repository';
 import { RsiPromotionRepository } from '../../data/repositories/rsi-promotion-repository';
@@ -104,7 +106,10 @@ it('재평가로 치는 기간은 만료일 앞 30일이고, 승인 전과 앞�
         expect(await settleExpiringPromotions(pool)).toEqual({ renewed: 0, demoted: 1 });
         expect([(await last(soon.id)).stage, (await last(late.id)).stage]).toEqual(['canary', 'canary']);
         expect((await last(past.id))).toMatchObject({ stage: 'demoted', last: { stage: 'demoted', by: 'system:expiry' } });
-        expect((await new RsiRejectionRepository(pool).list(5)).map((r) => [r.stage, r.reasons])).toEqual([['expiry', ['not_reevaluated']]]);
+        // 나빠졌다는 증거가 없으므로 거부로 남기지 않고, 후보는 만료로 닫는다. 이유는 이력에 있다
+        expect(await new RsiRejectionRepository(pool).list(5)).toEqual([]);
+        expect((await pool.query('SELECT status FROM rsi_candidates WHERE id = $1', [past.candidate])).rows).toEqual([{ status: 'expired' }]);
+        expect((await last(past.id)).last.reasons).toEqual(['not_reevaluated']);
         expect(mockAudit.mock.calls.map(([e]) => [e.action, e.resourceId, e.details.by, e.details.reasons, e.details.from])).toEqual([['rsi.candidate_demoted', past.candidate, 'system:expiry', ['not_reevaluated'], 'canary:opt_in']]);
         expect(await settleExpiringPromotions(pool)).toEqual({ renewed: 0, demoted: 0 });
     });
@@ -152,11 +157,42 @@ it('재평가로 치는 기간은 만료일 앞 30일이고, 승인 전과 앞�
         await reevaluate(early.candidate, 'early', '40 days');
         await reevaluate(half.candidate, 'half', '5 days', 0);
         expect(await settleExpiringPromotions(pool)).toEqual({ renewed: 0, demoted: 2 });
-        const reasons = Object.fromEntries((await new RsiRejectionRepository(pool).list(5)).map((r) => [r.gate_snapshot.promotion, r.reasons]));
-        expect(reasons).toEqual({ [flat.id]: ['reevaluation_failed'], [early.id]: ['not_reevaluated'] });
+        // 재고도 통과하지 못한 것만 거부 원장에 남는다
+        expect((await new RsiRejectionRepository(pool).list(5)).map((r) => [r.gate_snapshot.promotion, r.reasons])).toEqual([[flat.id, ['reevaluation_failed']]]);
+        expect((await last(early.id)).last.reasons).toEqual(['not_reevaluated']);
         expect((await last(flat.id)).last.reason).toContain('no_gain');
         // 만료일까지는 다시 잴 수 있다
         expect((await last(half.id)).stage).toBe('canary');
+    });
+
+    it('시작하고 끝내지 않은 재평가는 통과하지 못한 것이다. 사유를 적어 무효로 한 것은 세지 않는다', async () => {
+        const [killed, voided] = [await promoted('-1 minute'), await promoted('-1 minute')];
+        await reevaluate(killed.candidate, 'good', '5 days');
+        await reevaluate(killed.candidate, 'killed', '4 days');
+        await reevaluate(voided.candidate, 'again', '5 days');
+        await reevaluate(voided.candidate, 'voided', '4 days');
+        await pool.query(`UPDATE rsi_evaluations SET status = 'running', verdict = NULL WHERE run_id = 'killed'`);
+        await pool.query(`UPDATE rsi_evaluations SET status = 'invalid', status_reason = '모델이 바뀜', verdict = NULL WHERE run_id = 'voided'`);
+        expect(await settleExpiringPromotions(pool)).toEqual({ renewed: 1, demoted: 1 });
+        expect([(await last(killed.id)).stage, (await last(voided.id)).stage]).toEqual(['demoted', 'canary']);
+        expect((await new RsiRejectionRepository(pool).list(5)).map((r) => r.reasons)).toEqual([['reevaluation_failed']]);
+    });
+
+    it('재평가하지 않아 내려간 것과 같은 제안은 다시 들어온다. 재평가에 실패한 것은 원장이 막는다', async () => {
+        const [idle, failed] = [await promoted('-1 minute'), await promoted('-1 minute')];
+        await reevaluate(failed.candidate, 'flat', '5 days', 0);
+        const hashOf = async (id: string) => (await pool.query('SELECT rubric_id::text, candidate_hash FROM rsi_candidates WHERE id = $1', [id])).rows[0];
+        const [first, second] = [await hashOf(idle.candidate), await hashOf(failed.candidate)];
+        await settleExpiringPromotions(pool);
+        const again = (row: { rubric_id: string; candidate_hash: string }) => new RsiCandidateRepository(pool).insert({
+            rubricId: row.rubric_id, cycleId: null, kind: 'prompt', surface: 'agent_task', scopeType: 'task_type', scopeId: 's', target: null, parentVersion: null, replaces: '',
+            content: CONTENT, hypothesis: 'h', editorId: 'e', generatorModel: 'm', budgetUsed: 1, candidateHash: row.candidate_hash,
+        } satisfies CandidateRecord, 90);
+        const rejections = new RsiRejectionRepository(pool);
+        expect([await rejections.has(first.candidate_hash), await rejections.has(second.candidate_hash)]).toEqual([false, true]);
+        expect([typeof (await again(first)), await again(second)]).toEqual(['string', null]);
+        // 내려간 지침의 기록은 그대로 있다
+        expect((await last(idle.id)).stage).toBe('demoted');
     });
 
     it('꺼 둔 사이에 만료일이 한참 지났어도 다시 잰 것이면 지금부터 센다', async () => {

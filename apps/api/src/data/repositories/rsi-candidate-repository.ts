@@ -48,20 +48,24 @@ export interface JudgedCandidate {
     evidenceCount: number;
 }
 
-/** 이 사용자들이 모두 한 조직에 속하고, 그 조직 밖의 사용자가 이 설치에 있는가 */
+/** 한 조직이 이 사용자들의 전부이거나 한 명을 뺀 전부이고, 그 조직 밖의 사용자가 이 설치에 있는가. 한 명까지 봐 주면 바깥 사람 하나가 섞인 것만으로 그 조직의 말이 새어 나간다 */
 export const WITHIN_ONE_ORG = (userIds: string): string => `EXISTS (
     SELECT 1 FROM organization_members m WHERE m.user_id = ANY(${userIds}) GROUP BY m.org_id
-    HAVING COUNT(*) = cardinality(${userIds})
+    HAVING COUNT(*) >= cardinality(${userIds}) - 1
        AND EXISTS (SELECT 1 FROM users u WHERE NOT EXISTS (SELECT 1 FROM organization_members o WHERE o.org_id = m.org_id AND o.user_id = u.id)))`;
+
+/** 만료로 닫는 후보가 내놓는 해시 — 물린 것이 아니므로 같은 제안이 다시 들어올 수 있어야 한다(candidate_hash 는 하나뿐이다). 후보의 기록은 그대로 남는다 */
+export const RELEASED_HASH = `encode(sha256(convert_to(rsi_candidates.candidate_hash || ':' || rsi_candidates.id, 'UTF8')), 'hex')`;
 
 export class RsiCandidateRepository extends BaseRepository {
     /**
      * 아직 후보가 없는 루브릭 — 관리자가 고른 것이 먼저, 그다음은 근거가 많은 순서.
-     * 관리자가 고르지 않은 초안은 근거를 낸 사용자가 minUsers 명 이상이고, 그들이 모두 한 조직에 속하지 않을 때만 나온다 —
+     * 관리자가 고르지 않은 초안은 근거를 낸 사용자가 minUsers 명 이상이고, 한 조직이 그들의 거의 전부가 아닐 때만 나온다(WITHIN_ONE_ORG) —
      * 한 조직 안에서만 쓰는 말이 다른 조직의 지침이 되지 않게. 모든 사용자가 그 조직에 속한 설치라면 새어 나갈 곳이 없으므로 막지 않는다.
+     * 조직이 하나뿐인데 조직 밖의 계정(처음 만든 관리자 등)이 있는 설치는 allowSingleOrg 로 이 조건을 끈다.
      * 제안에 maxAttempts 번 실패한 것은 나오지 않는다.
      */
-    async listProposable(p: { surfaces: readonly string[]; minUsers: number; maxAttempts: number; limit: number }): Promise<ProposableRubric[]> {
+    async listProposable(p: { surfaces: readonly string[]; minUsers: number; allowSingleOrg: boolean; maxAttempts: number; limit: number }): Promise<ProposableRubric[]> {
         const result = await this.query<ProposableRubric>(
             `WITH ready AS (
              SELECT r.id, r.status, r.surface, r.scope_type, r.scope_id, r.behavior, r.context, r.boundary, r.counterexamples,
@@ -78,9 +82,9 @@ export class RsiCandidateRepository extends BaseRepository {
                 AND (SELECT COUNT(*) FROM rsi_cycles y WHERE y.result->'failed_rubrics' ? r.id::text) < $3
               GROUP BY r.id)
              SELECT id::text, surface, scope_type, scope_id, behavior, context, boundary, counterexamples, tools, open_in_scope FROM ready
-              WHERE status = 'accepted' OR (cardinality(user_ids) >= $2 AND NOT ${WITHIN_ONE_ORG('user_ids')})
+              WHERE status = 'accepted' OR (cardinality(user_ids) >= $2 AND ($6::boolean OR NOT ${WITHIN_ONE_ORG('user_ids')}))
               ORDER BY (status = 'accepted') DESC, evidence DESC, id LIMIT $4`,
-            [[...p.surfaces], p.minUsers, p.maxAttempts, p.limit, [...PENDING_STATUSES, ...LIVE_STATUSES]],
+            [[...p.surfaces], p.minUsers, p.maxAttempts, p.limit, [...PENDING_STATUSES, ...LIVE_STATUSES], p.allowSingleOrg],
         );
         return result.rows;
     }
@@ -129,7 +133,7 @@ export class RsiCandidateRepository extends BaseRepository {
         return result.rows[0]?.n ?? 0;
     }
 
-    /** 후보를 초안으로 넣는다. 같은 범위의 같은 제안이 이미 있으면(끝난 것도) null. */
+    /** 후보를 초안으로 넣는다. 같은 범위의 같은 제안이 이미 있으면(물린 것도) null — 만료로 닫힌 것은 세지 않는다. */
     async insert(c: CandidateRecord, ttlDays: number): Promise<string | null> {
         const result = await this.query<{ id: string }>(
             `INSERT INTO rsi_candidates (rubric_id, cycle_id, kind, surface, scope_type, scope_id, target, parent_version, replaces, content,
@@ -161,7 +165,7 @@ export class RsiCandidateRepository extends BaseRepository {
     /** 만료일이 지난 결정 전 후보를 닫고(승인된 것은 rsi/expiry 가 정한다), 끝난 지 retentionDays 가 지난 후보를 지운다. */
     async expire(retentionDays: number): Promise<{ expired: number; purged: number }> {
         const expired = await this.query(
-            `UPDATE rsi_candidates SET status = 'expired', updated_at = NOW() WHERE status = ANY($1::text[]) AND expires_at <= NOW()`,
+            `UPDATE rsi_candidates SET status = 'expired', candidate_hash = ${RELEASED_HASH}, updated_at = NOW() WHERE status = ANY($1::text[]) AND expires_at <= NOW()`,
             [[...PENDING_STATUSES]],
         );
         const purged = await this.query(

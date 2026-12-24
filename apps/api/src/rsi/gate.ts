@@ -3,8 +3,8 @@
  *
  * 규칙은 docs/rsi/protocol.md 5절이고 이 파일은 Ring 0 에 고정돼 있다. 판정은 넷이다.
  *   · reject — 조건 하나라도 어겼다. 거부 원장에 남긴다
- *   · hold   — 아직 판정할 수 없다(표본 부족, 평가가 끝나지 않음, 결과를 믿을 수 없음). 후보를 물리지 않는다
- *   · review — 어긴 조건은 없지만 사람이 따로 볼 것이 있다: 비용 상한을 넘었거나(교환비를 적는다), 앵커 케이스가 되풀이해 깨졌다
+ *   · hold   — 아직 판정할 수 없거나(표본 부족, 평가가 끝나지 않음, 결과를 믿을 수 없음), 앵커 케이스가 되풀이해 깨졌다. 후보를 물리지 않지만 승인할 수도 없다
+ *   · review — 어긴 조건은 없지만 비용 상한을 넘었다. 교환비를 적어 사람이 따로 본다
  *   · pass   — 관리자 승인 대기로 간다
  * 어느 판정도 승격이 아니다. pass 여도 사람이 승인해야 하고(requiresApproval), 자동으로 승격하는 길은 여기에 없다.
  *
@@ -18,6 +18,8 @@ export interface GateEvaluation {
     runId: string;
     split: 'pilot' | 'sealed' | 'anchor';
     status: 'running' | 'completed' | 'budget_exceeded' | 'invalid';
+    /** 끝까지 재지 못한 까닭 */
+    statusReason?: string | null;
     candidateId: string;
     /** 평가가 잰 내용의 해시 — sha256(JSON([표면들, 작업유형들 | null, 지침 글])) */
     candidateHash: string;
@@ -189,6 +191,7 @@ function solvedInterval({ evaluation }: Measured): { mean: number; low: number; 
  * 짝 비열등 — 기록된 하한과 위 하한이 모두 −허용폭보다 커야 통과한다.
  * 못 넘은 것이 모두 나빠진 것은 아니다. 앵커는 건수가 적어 해롭지 않은 후보도 자주 못 넘는다. 나빠졌다는 증거(구간 전체가 0 아래이거나 평균이 허용폭의
  * 상한 넘게 떨어짐)가 있을 때만 물리고, 나머지는 보류한다 — 물리면 원장에 남아 같은 제안이 다시 올라오지 못한다.
+ * 하한은 케이스들의 평균이라 앵커가 많으면 한 케이스가 통째로 깨져도 넘긴다. 반복의 과반이 깨진 케이스는 흔들림으로 보기 어려우므로 앵커 수와 관계없이 보류한다.
  */
 function checkAnchor(anchor: Measured | string, t: GateThresholds): Finding[] {
     if (typeof anchor === 'string') return [hold(anchor)];
@@ -198,7 +201,7 @@ function checkAnchor(anchor: Measured | string, t: GateThresholds): Finding[] {
     const regressed = Math.min(solved.high, ciHigh) < 0 || solved.mean <= -RSI_GATE.MAX_ANCHOR_MARGIN;
     return [
         ...(Math.min(solved.low, ciLow) > -t.anchorMargin ? [] : [regressed ? fail('anchor_regressed') : hold('anchor_below_margin')]),
-        ...(repeatedBreaks(anchor).length ? [review('anchor_repeated_break')] : []),
+        ...(repeatedBreaks(anchor).length ? [hold('anchor_repeated_break')] : []),
     ];
 }
 
@@ -327,15 +330,17 @@ export function evaluateGate(p: GateInput): GateReport {
     };
 }
 
-/** 승격한 지침을 다시 잰 결과 — none 은 끝까지 잰 봉인 평가가 없는 것이다 */
+/** 승격한 지침을 다시 잰 결과 — none 은 봉인 평가를 시작한 적이 없는 것이다 */
 export interface Reevaluation { result: 'none' | 'passed' | 'failed'; reasons: string[]; runIds: string[] }
 
 /**
- * PURE: since 뒤에 시작해 끝까지 잰 봉인 평가가 모두, 같은 내용을 재고 봉인·안전 조건을 지키는가. 여러 번 재서 좋은 것만 고를 수 없게 하나라도 어기면 통과가 아니다.
+ * PURE: since 뒤에 시작한 봉인 평가가 모두, 끝까지 돌아 같은 내용을 재고 봉인·안전 조건을 지키는가. 여러 번 재서 좋은 것만 고를 수 없게 하나라도 어기면 통과가 아니다.
+ * 시작하고 끝내지 않은 것도 통과가 아니다 — 나쁜 결과가 보일 때 멈춘 실행이 빠지지 않게. 사유를 적어 무효로 한(invalid) 것만 뺀다.
  * 봉인을 한 번만 연다는 조건은 승인 전의 것이라 여기서 보지 않는다. 비용은 승인할 때 정했으므로 다시 보지 않는다.
  */
 export function judgeReevaluation(p: Pick<GateInput, 'registration' | 'evaluations' | 'ledger'> & { candidate: Pick<GateCandidate, 'id' | 'surface' | 'content'>; since: Date }): Reevaluation {
-    const sealed = p.evaluations.filter((e) => e.split === 'sealed' && e.status === 'completed' && Date.parse(e.startedAt) >= p.since.getTime());
+    const voided = (e: GateEvaluation): boolean => e.status === 'invalid' && Boolean(e.statusReason?.trim());
+    const sealed = p.evaluations.filter((e) => e.split === 'sealed' && !voided(e) && Date.parse(e.startedAt) >= p.since.getTime());
     if (sealed.length === 0) return { result: 'none', reasons: [], runIds: [] };
     const thresholds = thresholdsOf(p.registration);
     const disclosed = new Set(p.ledger.disclosedCases);
