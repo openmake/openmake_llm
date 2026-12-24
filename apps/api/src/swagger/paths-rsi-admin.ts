@@ -169,7 +169,8 @@ const suggestion = object({
     draft: described(orNull(object({ content: text, hypothesis: text, generator_model: orNull(text) })), '합친 글 — 열려 있는 합치기에만 있다'),
     rubric_id: described(orNull(text), '이슈 초안의 근거 루브릭 — 이슈가 아니면 null'),
     issue: described(orNull(object({ title: text, body: described(text, '마크다운'), generator_model: orNull(text) })), '사람이 옮겨 적을 이슈 초안 — 열려 있거나 받아들인 이슈에만 있다. 서버는 어디에도 보내지 않는다'),
-    decided_by: orNull(text), decided_at: orNull(time), note: orNull(text), result_candidate_id: described(orNull(text), '합치기를 받아들여 만든 후보'), created_at: time,
+    decided_by: orNull(text), decided_at: orNull(time), note: orNull(text), result_candidate_id: described(orNull(text), '합치기를 받아들여 만든 후보'),
+    retired_candidate_id: described(orNull(text), '은퇴나 충돌을 받아들여 강등한 후보'), created_at: time,
 });
 const suggestionOutcome = object({
     id: text, kind: oneOf(V.suggestionKinds), status: oneOf(V.suggestionStatuses), result_candidate_id: orNull(text), retired_candidate_id: described(orNull(text), '강등한 후보'),
@@ -259,7 +260,7 @@ export const rsiAdminPaths = {
         }), { parameters: [pathId], errors: { '404': failureResponse('사이클 없음') } }),
     },
     [`${base}/suggestions`]: {
-        get: operation('정리 제안 목록', object({ suggestions: list(suggestion) }), {
+        get: operation('정리 제안 목록', object({ idle_days: described(count, '은퇴의 까닭 `unused`·`paused` 가 보는 기간(일) — 이만큼 실리지 않았거나 멈춰 있었다'), suggestions: list(suggestion) }), {
             description: '적용 중인 지침의 합치기·충돌·은퇴 제안과, 코드 결함으로 보이는 것의 이슈 초안. 사이클이 만들고, 관리자가 결정하기 전에는 아무것도 바뀌지 않는다. 열린 것 먼저, 같은 묶음에서는 새 것부터.',
             parameters: [query('status', oneOf(V.suggestionStatuses), '상태'), query('kind', oneOf(V.suggestionKinds), '종류'), limit], errors: { '400': failureResponse('질의가 틀림') },
         }),

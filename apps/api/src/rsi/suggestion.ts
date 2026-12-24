@@ -10,7 +10,7 @@
 import type { Pool } from 'pg';
 import { getConfig } from '../config/env';
 import { RsiReviewRepository } from '../data/repositories/rsi-review-repository';
-import { RsiSuggestionRepository, type IssueDraft, type MergeDraft, type SuggestionRow } from '../data/repositories/rsi-suggestion-repository';
+import { RsiSuggestionRepository, type IssueDraft, type MergeDraft, type RetiredDetail, type SuggestionRow } from '../data/repositories/rsi-suggestion-repository';
 import { AppError, ValidationError } from '../utils/error-handler';
 import { rsiConflict } from './conflict';
 import { demotePromotion } from './promotion';
@@ -22,12 +22,13 @@ const decided = (): AppError => rsiConflict('suggestion_decided', '이미 결정
 export function suggestionItem(row: SuggestionRow) {
     const { content, hypothesis, generator_model } = row.detail as Partial<MergeDraft>;
     const { title, body } = row.detail as Partial<IssueDraft>;
+    const { retired_candidate_id: retired } = row.detail as Partial<RetiredDetail>;
     return {
         id: row.id, kind: row.kind, surface: row.surface, scope: row.scope_type && { type: row.scope_type, id: row.scope_id }, reasons: row.reasons, status: row.status,
         members: row.members.map((m) => ({ candidate_id: m.candidate_id, kind: m.kind, scope: { type: m.scope_type, id: m.scope_id }, target: m.target, content: m.content, status: m.status })),
         draft: content === undefined ? null : { content, hypothesis: hypothesis ?? '', generator_model: generator_model ?? null },
         rubric_id: row.rubric_id, issue: title === undefined ? null : { title, body: body ?? '', generator_model: generator_model ?? null },
-        decided_by: row.decided_by, decided_at: row.decided_at, note: row.note, result_candidate_id: row.result_candidate_id, created_at: row.created_at,
+        decided_by: row.decided_by, decided_at: row.decided_at, note: row.note, result_candidate_id: row.result_candidate_id, retired_candidate_id: retired ?? null, created_at: row.created_at,
     };
 }
 
@@ -71,7 +72,7 @@ export async function acceptSuggestion(pool: Pool, p: SuggestionDecision): Promi
     const promotionId = await new RsiReviewRepository(pool).promotionIdOf(retired);
     // 먼저 내린다 — 내린 뒤 기록에 실패하면 이 제안은 대상이 없어져 보존 정리가 지운다
     if (!promotionId || !(await demotePromotion(pool, { id: promotionId, by: p.by, reason: p.reason, ledger: { stage: 'admin', reasons: row.reasons }, mayReturn: true }))) throw decided();
-    await repo.decide({ id: row.id, status: 'accepted', by: p.by, note: p.reason });
+    await repo.decide({ id: row.id, status: 'accepted', by: p.by, note: p.reason, retired });
     return { ...outcome, retired_candidate_id: retired };
 }
 

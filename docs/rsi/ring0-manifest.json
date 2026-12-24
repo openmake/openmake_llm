@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "1adc03bf4f4581dea776fbf06823a22bdf0ad972a74ff9b5aea648da3431425c",
+  "ring0Hash": "6e2898e57f0096bc6f9399e16b1c3f430667cf0fc2ea0d7006fef8088711267e",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -49,7 +49,7 @@
     },
     "apps/api/src/data/repositories/rsi-suggestion-repository.ts": {
       "role": "gate",
-      "sha256": "0f55e1f149317969b6220cace89677284a79cce87f75d668264f2dce6eb3f120"
+      "sha256": "ea54a8d940d486f651ad40b429c4753060ddd59ba7bda57a21bf3d58914f0607"
     },
     "apps/api/src/evaluation/agent-task-dataset.ts": {
       "role": "grader",
@@ -584,6 +584,11 @@
       "date": "2026-12-24",
       "reason": "싣는 것이 꺼져 있으면 지침을 넓히지 않고, 평가를 시작하면 후보의 상태를 올린다(프로토콜 1.16)",
       "ring0Hash": "1adc03bf4f4581dea776fbf06823a22bdf0ad972a74ff9b5aea648da3431425c"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "받아들인 은퇴·충돌이 어느 후보를 내렸는지 제안에 남긴다",
+      "ring0Hash": "6e2898e57f0096bc6f9399e16b1c3f430667cf0fc2ea0d7006fef8088711267e"
     }
   ]
 }

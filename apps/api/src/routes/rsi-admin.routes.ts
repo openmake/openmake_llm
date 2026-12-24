@@ -28,7 +28,7 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireAdmin } from '../auth';
-import { RSI_ADMIN_LIST_MAX, RSI_EVIDENCE, RSI_PROPOSAL, RSI_REASON_MAX_CHARS, RSI_REVIEW } from '../config/rsi';
+import { RSI_ADMIN_LIST_MAX, RSI_EVIDENCE, RSI_PROPOSAL, RSI_REASON_MAX_CHARS, RSI_REVIEW, RSI_SLEEP } from '../config/rsi';
 import { RSI_CANARY_LIMITS } from '../config/rsi-gate';
 import type { AuditAction } from '../config/audit-actions';
 import { getConfig } from '../config/env';
@@ -242,7 +242,7 @@ decision('demote', decisionSchema, 'rsi.candidate_demoted', async (d) => ((await
 
 router.get('/suggestions', validateQuery(suggestionsQuerySchema), asyncHandler(async (req: Request, res: Response) => {
     const { status, kind, limit } = suggestionsQuerySchema.parse(req.query);
-    res.json(success({ suggestions: await listSuggestions(getPool(), { status: status ?? null, kind: kind ?? null, limit }) }));
+    res.json(success({ idle_days: RSI_SLEEP.IDLE_DAYS, suggestions: await listSuggestions(getPool(), { status: status ?? null, kind: kind ?? null, limit }) }));
 }));
 
 router.post('/suggestions/:id/accept', validate(acceptSuggestionSchema), asyncHandler(async (req: Request, res: Response) => {

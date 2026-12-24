@@ -545,7 +545,8 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         const conflict = await suggest('conflict', ids.slice(1));
         const retire = await suggest('retire', ids.slice(0, 1), {}, 'unused');
         expect((await read('/metrics')).load.open_suggestions).toBe(3);
-        const { suggestions } = await read('/suggestions?status=open');
+        const { suggestions, idle_days: idleDays } = await read('/suggestions?status=open');
+        expect([idleDays, suggestions[1].retired_candidate_id]).toEqual([30, null]);
         expect(suggestions.map((s: { id: string }) => s.id)).toEqual([retire, conflict, merge]);
         expect(suggestions[2]).toMatchObject({ draft: { content: CONTENT, generator_model: 'm' }, members: [{ candidate_id: ids[0], status: 'canary' }, { candidate_id: ids[1] }] });
         expect((await read('/suggestions?kind=merge')).suggestions).toHaveLength(1);
@@ -560,6 +561,10 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         expect(await decide(retire, 'dismiss')).toMatchObject([200, { status: 'dismissed' }]);
         expect(mockAudit.mock.calls.map(([e]) => [e.action, e.resourceId, e.details.kind])).toEqual([['rsi.suggestion_accepted', merge, 'merge'], ['rsi.suggestion_accepted', conflict, 'conflict'], ['rsi.suggestion_dismissed', retire, 'retire']]);
         expect((await detail(ids[2])).candidate.step).toBe('demoted');
+        // 남은 쪽이 나중에 내려가도 목록이 어느 쪽을 내렸는지 안다. 물린 것과 합친 것에는 없다
+        await act(ids[1], 'demote');
+        expect((await read('/suggestions')).suggestions.map((s: { id: string; retired_candidate_id: string | null }) => [s.id, s.retired_candidate_id]))
+            .toEqual([[retire, null], [conflict, ids[2]], [merge, null]]);
 
         for (const [id, what, body, status] of [[retire, 'dismiss', {}, 409], ['999', 'accept', {}, 404], ['x', 'accept', {}, 404], [retire, 'accept', { retire: 'x' }, 400], [retire, 'dismiss', { reason: '' }, 400]] as const) {
             const [got, code] = await decide(id, what, body);

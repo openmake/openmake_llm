@@ -13,6 +13,9 @@ export interface MergeDraft { content: string; hypothesis: string; editor_id: st
 /** 이슈 초안 — 사람이 이슈 관리 도구에 옮길 글. 서버는 어디에도 보내지 않는다 */
 export interface IssueDraft { title: string; body: string; generator_model: string }
 
+/** 받아들인 은퇴·충돌이 내린 후보 — 대상이 나중에 모두 닫히면 상태로는 어느 쪽을 내렸는지 알 수 없다 */
+export interface RetiredDetail { retired_candidate_id: string }
+
 export interface NewIssue {
     rubricId: string;
     surface: EvidenceSurface;
@@ -57,8 +60,8 @@ export interface SuggestionRow {
     /** 이슈 초안의 근거 루브릭 */
     rubric_id: string | null;
     reasons: SuggestionReason[];
-    /** 열려 있는 합치기의 글, 물리지 않은 이슈의 초안 */
-    detail: Partial<MergeDraft> | IssueDraft;
+    /** 열려 있는 합치기의 글, 물리지 않은 이슈의 초안, 받아들인 은퇴·충돌이 내린 후보 */
+    detail: Partial<MergeDraft> | IssueDraft | RetiredDetail;
     status: SuggestionStatus;
     decided_by: string | null;
     decided_at: Date | null;
@@ -157,10 +160,11 @@ export class RsiSuggestionRepository extends BaseRepository {
     }
 
     /** 결정을 남긴다 — 관리자만, 열려 있을 때만. 글은 비우되, 받아들인 이슈의 초안은 나중에도 옮겨 적을 수 있게 보존 기간 동안 둔다. 아니면 false */
-    async decide(p: { id: string; status: 'accepted' | 'dismissed'; by: string; note: string }): Promise<boolean> {
+    async decide(p: { id: string; status: 'accepted' | 'dismissed'; by: string; note: string; retired?: string }): Promise<boolean> {
+        const retired: RetiredDetail | null = p.retired === undefined ? null : { retired_candidate_id: p.retired };
         const result = await this.query(
-            `UPDATE rsi_suggestions SET status = $2, decided_by = $3, decided_at = NOW(), note = $4, detail = CASE WHEN kind = 'issue' AND $2::text = 'accepted' THEN detail ELSE '{}' END
-              WHERE id = $1 AND status = 'open' AND ${IS_ADMIN('$3')} RETURNING id`, [p.id, p.status, p.by, p.note]);
+            `UPDATE rsi_suggestions SET status = $2, decided_by = $3, decided_at = NOW(), note = $4, detail = CASE WHEN kind = 'issue' AND $2::text = 'accepted' THEN detail ELSE COALESCE($5::jsonb, '{}') END
+              WHERE id = $1 AND status = 'open' AND ${IS_ADMIN('$3')} RETURNING id`, [p.id, p.status, p.by, p.note, retired && JSON.stringify(retired)]);
         return result.rows.length > 0;
     }
 
