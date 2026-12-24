@@ -30,11 +30,11 @@ test('후보 상세: 나온 곳 → 이 후보 → 거친 단계를 순서대로
     assert.deepEqual(siblings.map((li) => [li.textContent, li.querySelector('a')!.getAttribute('href')]), [[`#11${t.statuses.rejected}`, '/admin/rsi?candidate=11']], '이 후보는 빼고');
     assert.equal(self, `이 후보 #12 ${t.statuses.demoted}`);
     assert.equal(testId(v, 'rsi-lineage')!.querySelectorAll('[aria-current="true"]').length, 1);
-    assert.equal(steps.length, 4);
-    // 단계 이름만으로 모자란 만료 연장에만 종류를 붙인다
+    assert.equal(steps.length, 6);
+    // 단계 이름만으로 모자란 만료 연장·일시 중지·재개에만 종류를 붙인다
     const names = [...testId(v, 'rsi-lineage')!.children].slice(2).map((li) => li.querySelector('p')!.textContent);
-    assert.deepEqual(names, [t.steps.approved, t.steps.canary_admin, `${t.steps.canary_admin} · ${t.lineage.kinds.renewed}`, t.steps.demoted]);
-    assert.deepEqual(steps.map((text) => text.endsWith(` · ${t.actorSystem}`)), [false, false, true, true]);
+    assert.deepEqual(names, [t.steps.approved, t.steps.canary_admin, ...(['renewed', 'paused', 'resumed'] as const).map((kind) => `${t.steps.canary_admin} · ${t.lineage.kinds[kind]}`), t.steps.demoted]);
+    assert.deepEqual(steps.map((text) => text.endsWith(` · ${t.actorSystem}`)), [false, false, true, true, false, true]);
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });
