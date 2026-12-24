@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.205.1](https://github.com/openmake/openmake_llm/compare/v1.205.0...v1.205.1) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **pipeline:** 러너를 받지 못해 끝난 iOS 검사를 다시 돌린다 ([83d545f](https://github.com/openmake/openmake_llm/commit/83d545f80db92cbef0615a21898d0ebb15b1d44f))
+
 ## [1.205.0](https://github.com/openmake/openmake_llm/compare/v1.204.0...v1.205.0) (2026-12-23)
 
 
