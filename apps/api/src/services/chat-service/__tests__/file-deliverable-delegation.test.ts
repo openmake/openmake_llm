@@ -2,6 +2,9 @@
  * 문서 파일을 만들어 달라는 턴 — 모델의 선택에 맡기지 않고 에이전트 작업으로 보내고, 답변은 서버가 정한 글로 끝낸다.
  * 모델이 생각만 하다 본문 0자·도구 0회로 끝난 운영 사례와, 맡긴 뒤 하지 않은 일을 했다고 적고 무관한 출처를 붙인 사례의 회귀.
  */
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
+
 const mockRunOrchestrationTool = jest.fn();
 jest.mock('../orchestration-dispatch', () => ({
     ...jest.requireActual('../orchestration-dispatch'),
@@ -19,6 +22,10 @@ import { streamFromExternalProvider } from '../external-fallback';
 const MAKE_PPTX = '첨부한 악보 이미지로 16:9 파워포인트(.pptx) 파일을 만들어줘. 현재 조성은 유지해줘.';
 const IMAGE = 'data:image/png;base64,aGVsbG8=';
 const made = (over: Record<string, unknown> = {}) => JSON.stringify({ task_id: 'task-1', status: 'started', needs_approval: true, attachments: { files: ['image_1.png'] }, ...over });
+
+/** 웹 작업 카드가 승인 대기 때 보이는 배지 문구 — 답변이 같은 말로 가리켜야 찾을 수 있다 */
+const cardLabel = (lang: string): string =>
+    JSON.parse(readFileSync(resolve(__dirname, `../../../../../web/messages/${lang}.json`), 'utf8')).chat.status.paused;
 
 interface Call { messages: ChatMessage[]; tools?: Array<{ function: { name: string } }>; tool_choice?: unknown }
 /** 모델이 하는 답 — 글이거나 위임 호출의 목표 */
@@ -70,9 +77,14 @@ it('이미지만 첨부한 파일 제작 요청은 모델을 부르지 않고 �
     expect(r.streamed).toBe(r.content);
 });
 
+it.each(['ko', 'en'])('답변의 승인 대기 문구는 작업 카드 배지와 같다(%s)', (lang) => {
+    const answer = getDelegatedAnswer({ taskId: 'task-1', goal: MAKE_PPTX, status: 'started', attachments: [], needsApproval: true }, lang);
+    expect(answer).toContain(`"${cardLabel(lang)}"`);
+});
+
 it('답변은 맡긴 일·상태·할 일만 적는다 — 승인이 필요하면 승인 대기와 승인함 주소를 적는다', async () => {
     const { content } = await chat({ message: MAKE_PPTX, attachments: { images: [IMAGE] } });
-    expect(content).toContain('승인 대기 중');
+    expect(content).toContain(`"${cardLabel('ko')}"`);
     expect(content).toContain('/approvals');
     expect(content).toContain('/agent-tasks?task=task-1');
     mockRunOrchestrationTool.mockResolvedValue(made({ needs_approval: false }));
