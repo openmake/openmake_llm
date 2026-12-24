@@ -1,8 +1,8 @@
 /**
- * API Key 스코프 헬퍼 — apiKeyHasScope (2026-08-21 하드닝).
- * 와일드카드·빈 배열(하위호환)·정확 매칭·미보유 케이스를 검증한다.
+ * API Key 스코프 헬퍼 — apiKeyHasScope (2026-08-21 하드닝), 작업 경로별 스코프(agentTaskRouteScope).
+ * 와일드카드·빈 목록(권한 없음)·정확 매칭·미보유 케이스를 검증한다.
  */
-import { apiKeyHasScope, API_KEY_SCOPES, ALLOWED_API_KEY_SCOPES } from '../api-key-scopes';
+import { agentTaskRouteScope, apiKeyHasScope, API_KEY_SCOPES, ALLOWED_API_KEY_SCOPES } from '../api-key-scopes';
 
 describe('apiKeyHasScope', () => {
     test('와일드카드(*)는 모든 스코프를 허용', () => {
@@ -10,10 +10,12 @@ describe('apiKeyHasScope', () => {
         expect(apiKeyHasScope(['*'], API_KEY_SCOPES.CHAT)).toBe(true);
     });
 
-    test('빈 배열·undefined 는 기존 전권 키로 간주해 허용(하위호환)', () => {
-        expect(apiKeyHasScope([], API_KEY_SCOPES.BRIDGE)).toBe(true);
-        expect(apiKeyHasScope(undefined, API_KEY_SCOPES.BRIDGE)).toBe(true);
-        expect(apiKeyHasScope(null, API_KEY_SCOPES.CHAT)).toBe(true);
+    test('스코프가 비었거나 없는 키는 아무 권한이 없다', () => {
+        for (const scopes of [[], undefined, null]) {
+            expect(apiKeyHasScope(scopes, API_KEY_SCOPES.BRIDGE)).toBe(false);
+            expect(apiKeyHasScope(scopes, API_KEY_SCOPES.CHAT)).toBe(false);
+            expect(apiKeyHasScope(scopes, '*')).toBe(false);
+        }
     });
 
     test('정확한 스코프 매칭', () => {
@@ -35,5 +37,24 @@ describe('apiKeyHasScope', () => {
         expect(ALLOWED_API_KEY_SCOPES.has('bridge')).toBe(true);
         expect(ALLOWED_API_KEY_SCOPES.has('chat')).toBe(true);
         expect(ALLOWED_API_KEY_SCOPES.has('admin')).toBe(false);
+    });
+});
+
+describe('agentTaskRouteScope — 앱이 부르는 작업 경로만 bridge, 나머지는 전체 권한', () => {
+    test.each([
+        ['GET', '/'], ['POST', '/'], ['GET', '/t1'], ['GET', '/t1/'], ['GET', '/t1/Steps'], ['POST', '/t1/execute'], ['POST', '/t1/resume'],
+        ['POST', '/t1/approvals/auto-approve'], ['GET', '/approvals/pending'],
+        ['POST', '/approvals/a1/approve'], ['POST', '/approvals/a1/reject'], ['POST', '/approvals/a1/answer'],
+    ])('%s %s → bridge', (method, path) => {
+        expect(agentTaskRouteScope(method, path)).toBe('bridge');
+    });
+
+    test.each([
+        ['GET', '/t1/files'], ['GET', '/t1/files/download'], ['GET', '/t1/audit'], ['POST', '/t1/cancel'], ['DELETE', '/t1'], ['PUT', '/t1/plan'],
+        // 결재 이관·취소는 `/approvals/:id/:decision` 과 모양이 같다 — 글자를 % 로 적어도 열리지 않는다
+        ['POST', '/approvals/a1/reassign'], ['POST', '/approvals/a1/escalate'], ['POST', '/approvals/a1/revoke'], ['POST', '/approvals/a1/re%76oke'],
+        ['GET', '/approvals/recent'], ['GET', '/t1/live'], ['GET', '/t1/some-new-route'], ['PATCH', '/t1'],
+    ])('%s %s → 전체 권한', (method, path) => {
+        expect(agentTaskRouteScope(method, path)).toBe('*');
     });
 });

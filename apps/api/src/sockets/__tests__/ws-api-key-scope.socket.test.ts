@@ -102,6 +102,18 @@ describe('API 키 소켓의 스코프 (실제 소켓)', () => {
         expect(chat.received.some((e) => e.type === 'agent_task_progress')).toBe(false);
     });
 
+    test('스코프가 빈 키는 채팅하지 못하고 작업 이벤트도 받지 못한다', async () => {
+        const empty = await open([]);
+        const web = await open();
+        handler.sendToUser('u1', { type: 'agent_task_progress', taskId: 't1' });
+        await until(() => web.received.some((e) => e.type === 'agent_task_progress'));
+        empty.send({ type: 'chat', message: 'hi' });
+        await until(() => empty.errors().length === 1);
+        expect(empty.errors()).toEqual([DENIED]);
+        expect(handleChatMessage).not.toHaveBeenCalled();
+        expect(empty.received.some((e) => e.type === 'agent_task_progress')).toBe(false);
+    });
+
     test('모르는 종류의 메시지는 종전처럼 조용히 버린다', async () => {
         const c = await open(['bridge']);
         c.send({ type: 'bridge_future' });

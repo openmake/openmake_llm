@@ -14,11 +14,14 @@ import type { UserApiKey } from '../models/unified-database.types';
 /** 표의 행 — 암호문(encrypted_key)은 toApiKey 에서 떼어 낸다 */
 type ApiKeyRow = UserApiKey & { encrypted_key?: string | null };
 
-/** 행 → 엔티티. 암호문은 "있는가"만 남긴다 — 인증 문맥(req.apiKeyRecord)·목록으로 흘러가지 않게 한다. */
+/**
+ * 행 → 엔티티. 암호문은 "있는가"만 남긴다 — 인증 문맥(req.apiKeyRecord)·목록으로 흘러가지 않게 한다.
+ * 스코프가 비었거나 배열이 아닌 행은 빈 목록(권한 없음)이다 — 없는 값을 전체 권한으로 채우지 않는다.
+ */
 function toApiKey({ encrypted_key, ...row }: ApiKeyRow): UserApiKey {
     return {
         ...row,
-        scopes: row.scopes || ['*'],
+        scopes: Array.isArray(row.scopes) ? row.scopes : [],
         allowed_models: row.allowed_models || ['*'],
         is_active: !!row.is_active,
         has_encrypted_key: !!encrypted_key,

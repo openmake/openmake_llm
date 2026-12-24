@@ -28,8 +28,8 @@ interface WebSocketAuthResult {
     tokenJti?: string | null;
     tokenFingerprint?: string | null;
     authMethod?: 'cookie' | 'bearer' | 'none';
-    /** API key 인증 시 그 키의 스코프(브리지 등록 게이트용). JWT/쿠키 인증은 undefined. */
-    apiKeyScopes?: string[] | null;
+    /** API key 인증 시 그 키의 스코프(브리지 등록 게이트용) — 스코프가 빈 키는 []. JWT/쿠키 인증은 undefined. */
+    apiKeyScopes?: string[];
     /** API key 인증 시 그 키의 id(키 폐기 시 브리지 연결 끊기용). */
     apiKeyId?: string;
     /** 인증 실패 사유 — API key 경로는 브리지 닫기 사유, JWT 경로는 'inactive'·'auth_unavailable'(인증 성공은 undefined). */
@@ -89,7 +89,7 @@ async function resolveAuthFromApiKey(
             tokenJti: null,
             tokenFingerprint: tokenFingerprint(plainKey),
             authMethod: 'bearer',
-            apiKeyScopes: (key.scopes as string[] | undefined) ?? ['*'],
+            apiKeyScopes: key.scopes ?? [],
             apiKeyId: key.id,
         };
     } catch (e) {

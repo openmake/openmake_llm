@@ -1,16 +1,14 @@
 /**
  * 좁힌 API 키(bridge·chat)로 열리는 경로를 못박는다(보안 점검 후속) — 실제 라우터와 키 인증 미들웨어를 쓰고 DB 경계만 막는다.
  *
- * /api/agent-tasks 는 라우터 전체를 bridge 스코프로 연다. 그래서 새 경로를 더하면 아무도 정하지 않아도 bridge 키에 열린다(작업
- * 화면 보기가 그렇게 열려 있었다). 이 시험은 라우터에 등록된 경로를 모두 세어, 목록에 없는 경로가 열리면 실패한다.
- *
- * 새 경로 때문에 실패했으면: CLI·데스크톱 앱이 부르지 않는 경로는 `requireScope(API_KEY_ACCESS.browserSession)` 처럼 전체 권한
- * 키에만 열고, 부르는 경로만 아래 목록에 더한다.
+ * /api/agent-tasks 는 앱이 부르는 경로만 bridge 키로 열고(config/api-key-scopes 의 BRIDGE_TASK_ROUTES) 나머지는 전체 권한 키를
+ * 요구한다. 이 시험은 라우터에 등록된 경로를 모두 세어, 목록과 다르게 열리거나 닫히면 실패한다. 새 경로는 저절로 닫혀 있다 —
+ * CLI·데스크톱 앱이 부르게 될 때만 두 목록에 함께 더한다.
  */
 import express from 'express';
 import request from 'supertest';
 
-const mockKeys: Record<string, string[]> = { bridge: ['bridge'], chat: ['chat'] };
+const mockKeys: Record<string, string[]> = { bridge: ['bridge'], chat: ['chat'], full: ['*'], empty: [] };
 jest.mock('../../data/models/unified-database', () => ({
     ...jest.requireActual('../../data/models/unified-database'),
     getUnifiedDatabase: () => ({
@@ -60,14 +58,14 @@ const USED_BY_APPS = [
     'GET /', 'POST /', 'GET /:taskId', 'GET /:taskId/steps', 'GET /:taskId/subagents', 'POST /:taskId/execute', 'POST /:taskId/resume',
     'POST /:taskId/approvals/auto-approve', 'GET /approvals/pending', 'POST /approvals/:approvalId/:decision', 'POST /approvals/:approvalId/answer',
 ];
-/** 앱은 부르지 않지만 열려 있는 경로 — 좁힐 후보다. 이 목록은 줄이기만 한다 */
-const OPEN_BUT_UNUSED = [
+/** 앱이 부르지 않아 닫은 경로(2026-12-24) — 전체 권한 키와 웹 로그인으로는 종전대로 열린다 */
+const CLOSED_TO_BRIDGE = [
     'DELETE /:taskId', 'GET /:taskId/audit', 'GET /:taskId/checkpoints', 'GET /:taskId/files', 'GET /:taskId/files/download',
     'GET /approvals/recent', 'GET /long-running/options', 'POST /:taskId/cancel', 'POST /:taskId/fork', 'POST /:taskId/steer',
     'POST /approvals/:approvalId/escalate', 'POST /approvals/:approvalId/reassign', 'POST /approvals/:approvalId/revoke', 'PUT /:taskId/plan',
 ];
 
-describe('bridge 키로 열리는 작업 경로', () => {
+describe('작업 경로는 키의 스코프만큼만 열린다', () => {
     const app = express();
     beforeAll(() => {
         TASK_ROUTERS.forEach(stopBeforeHandlers);
@@ -75,14 +73,28 @@ describe('bridge 키로 열리는 작업 경로', () => {
         for (const router of TASK_ROUTERS) app.use('/api/agent-tasks', router);
     });
 
-    it('목록에 적은 경로뿐이다', async () => {
+    /** 그 키로 열리는 경로 — 결정(:decision)은 앱이 보내는 값으로 부른다 */
+    async function openRoutes(key: string): Promise<string[]> {
         const open: string[] = [];
         for (const route of new Set(TASK_ROUTERS.flatMap(routesOf))) {
             const [method, path] = route.split(' ');
-            const r = await request(app)[method.toLowerCase() as 'get'](`/api/agent-tasks${path.replace(/:\w+/g, 'x1')}`).set('X-API-Key', 'omk_live_bridge');
+            const url = path.replace(':decision', 'approve').replace(/:\w+/g, 'x1');
+            const r = await request(app)[method.toLowerCase() as 'get'](`/api/agent-tasks${url}`).set('X-API-Key', `omk_live_${key}`);
             if (r.status !== 401 && r.status !== 403) open.push(route);
         }
-        expect(open.sort()).toEqual([...USED_BY_APPS, ...OPEN_BUT_UNUSED].sort());
+        return open.sort();
+    }
+
+    it('bridge 키는 앱이 부르는 경로뿐이다', async () => {
+        expect(await openRoutes('bridge')).toEqual([...USED_BY_APPS].sort());
+    });
+
+    it('전체 권한 키는 닫은 경로도 종전대로 쓴다', async () => {
+        expect(await openRoutes('full')).toEqual(expect.arrayContaining([...USED_BY_APPS, ...CLOSED_TO_BRIDGE]));
+    });
+
+    it('스코프가 빈 키는 어디에도 닿지 못한다', async () => {
+        expect(await openRoutes('empty')).toEqual([]);
     });
 });
 

@@ -159,8 +159,7 @@ async function requireAuthOrApiKey(req: Request, res: Response, next: NextFuncti
 /** 인증 통과한 요청이 API Key 라면 요구 스코프를 가졌는지 검사(JWT/쿠키 인증은 스코프 무관 통과). */
 function enforceApiKeyScope(req: Request, res: Response, scope: ApiKeyScope): boolean {
     if (req.authMethod !== 'api-key') return true; // JWT/쿠키 유저는 스코프 개념 없음
-    const scopes = req.apiKeyRecord?.scopes as string[] | undefined;
-    if (apiKeyHasScope(scopes, scope)) return true;
+    if (apiKeyHasScope(req.apiKeyRecord?.scopes, scope)) return true;
     auditHttpDenied(req, 'api_key_scope', { details: { scope, apiKeyId: req.apiKeyId } });
     res.status(403).json(apiError(
         ErrorCodes.FORBIDDEN,
@@ -184,11 +183,12 @@ export function requireScope(scope: ApiKeyScope) {
 /**
  * JWT 또는 (요구 스코프를 가진) API Key 병용 인증 (2026-08-21). 로컬 브리지·에이전트 작업
  * REST 에 사용 — 웹(JWT)은 그대로, CLI(API Key)는 bridge 스코프를 요구한다.
+ * 한 라우터 안에서 경로마다 스코프가 다르면 요청을 받아 스코프를 정하는 함수를 넘긴다.
  */
-export function requireAuthOrApiKeyScope(scope: ApiKeyScope) {
+export function requireAuthOrApiKeyScope(scope: ApiKeyScope | ((req: Request) => ApiKeyScope)) {
     return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
         await requireAuthOrApiKey(req, res, () => {
-            if (enforceApiKeyScope(req, res, scope)) next();
+            if (enforceApiKeyScope(req, res, typeof scope === 'function' ? scope(req) : scope)) next();
         });
     };
 }
