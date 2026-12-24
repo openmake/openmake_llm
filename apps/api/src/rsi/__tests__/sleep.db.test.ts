@@ -286,8 +286,9 @@ const PASS = { conflicts: [], duplicates: [], overfit: false, widens_scope: fals
         await pool.query('UPDATE rsi_promotions SET paused_at = NOW() - make_interval(days => $2) WHERE id = $1', [promotion, RSI_SLEEP.IDLE_DAYS + 1]);
         await pool.query(`INSERT INTO rsi_suggestions (kind, surface, reasons, fingerprint) SELECT 'conflict', 'chat', '{conflict}', encode(sha256(n::text::bytea), 'hex') FROM generate_series(1, $1::int) n`, [RSI_SLEEP.MAX_OPEN]);
         expect((await run()).suggested.retire).toBe(0);
-        expect(await new RsiSuggestionRepository(pool).countOpen()).toBe(RSI_SLEEP.MAX_OPEN);
-        await pool.query('DELETE FROM rsi_suggestions WHERE id = 1');
+        expect(await new RsiSuggestionRepository(pool).countOpen()).toEqual({ guidance: RSI_SLEEP.MAX_OPEN, issues: 0 });
+        // 이슈 초안은 자리를 차지하지 않는다
+        await pool.query(`UPDATE rsi_suggestions SET kind = 'issue', rubric_id = (SELECT MIN(id) FROM rsi_rubrics) WHERE id = 1`);
         expect((await run()).suggested.retire).toBe(1);
     });
 });

@@ -4,14 +4,26 @@
  * 받아들이는 것을 관리자만 할 수 있게 막는 SQL 이 여기 있고, 게이트가 "합친 것의 원본" 을 여기서 읽으므로 Ring 0 에 고정한다.
  */
 import type { EvidenceScopeType, EvidenceSurface } from '../../rsi/evidence-types';
-import type { LiveGuidance, SuggestionKind, SuggestionReason, SuggestionStatus } from '../../rsi/sleep-rules';
+import type { GuidanceSuggestionKind, LiveGuidance, SuggestionKind, SuggestionReason, SuggestionStatus } from '../../rsi/sleep-rules';
 import { BaseRepository } from './base-repository';
 
 /** 합친 글 — 받아들이면 이대로 새 후보가 된다 */
 export interface MergeDraft { content: string; hypothesis: string; editor_id: string; generator_model: string; budget_used: number; candidate_hash: string }
 
+/** 이슈 초안 — 사람이 이슈 관리 도구에 옮길 글. 서버는 어디에도 보내지 않는다 */
+export interface IssueDraft { title: string; body: string; generator_model: string }
+
+export interface NewIssue {
+    rubricId: string;
+    surface: EvidenceSurface;
+    scope: { type: EvidenceScopeType; id: string };
+    reasons: readonly SuggestionReason[];
+    detail: IssueDraft;
+    fingerprint: string;
+}
+
 export interface NewSuggestion {
-    kind: SuggestionKind;
+    kind: GuidanceSuggestionKind;
     surface: EvidenceSurface;
     /** 구성원이 여러 범위에 걸치면 null */
     scope: { type: EvidenceScopeType; id: string } | null;
@@ -42,9 +54,11 @@ export interface SuggestionRow {
     scope_type: EvidenceScopeType | null;
     scope_id: string | null;
     member_ids: string[];
+    /** 이슈 초안의 근거 루브릭 */
+    rubric_id: string | null;
     reasons: SuggestionReason[];
-    /** 열려 있는 합치기에만 있다 */
-    detail: Partial<MergeDraft>;
+    /** 열려 있는 합치기의 글, 물리지 않은 이슈의 초안 */
+    detail: Partial<MergeDraft> | IssueDraft;
     status: SuggestionStatus;
     decided_by: string | null;
     decided_at: Date | null;
@@ -59,7 +73,7 @@ const IS_ADMIN = (param: string): string => `EXISTS (SELECT 1 FROM users u WHERE
 /** 대상이 모두 아직 적용 중인가 */
 const MEMBERS_LIVE = `NOT EXISTS (SELECT 1 FROM unnest(s.member_ids) AS m(id) WHERE NOT EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.id = m.id AND c.status IN ${APPLIED}))`;
 
-const COLUMNS = `s.id::text, s.kind, s.surface, s.scope_type, s.scope_id, s.member_ids::text[] AS member_ids, s.reasons, s.detail, s.status, s.decided_by, s.decided_at, s.note,
+const COLUMNS = `s.id::text, s.kind, s.surface, s.scope_type, s.scope_id, s.member_ids::text[] AS member_ids, s.rubric_id::text, s.reasons, s.detail, s.status, s.decided_by, s.decided_at, s.note,
     s.result_candidate_id::text, s.created_at,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('candidate_id', c.id::text, 'kind', c.kind, 'scope_type', c.scope_type, 'scope_id', c.scope_id, 'target', c.target, 'content', c.content,
                                'status', c.status, 'promotion_id', p.id::text) ORDER BY c.id)
@@ -93,8 +107,11 @@ export class RsiSuggestionRepository extends BaseRepository {
         return result.rows[0]?.checked ?? {};
     }
 
-    async countOpen(): Promise<number> {
-        return (await this.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM rsi_suggestions WHERE status = 'open'`)).rows[0]?.n ?? 0;
+    /** 결정을 기다리는 제안의 수 — 지침의 정리와 이슈 초안은 서로의 자리를 차지하지 않게 따로 센다 */
+    async countOpen(): Promise<{ guidance: number; issues: number }> {
+        const result = await this.query<{ guidance: number; issues: number }>(
+            `SELECT COUNT(*) FILTER (WHERE kind <> 'issue')::int AS guidance, COUNT(*) FILTER (WHERE kind = 'issue')::int AS issues FROM rsi_suggestions WHERE status = 'open'`);
+        return result.rows[0] ?? { guidance: 0, issues: 0 };
     }
 
     async has(fingerprint: string): Promise<boolean> {
@@ -107,6 +124,16 @@ export class RsiSuggestionRepository extends BaseRepository {
             `INSERT INTO rsi_suggestions (kind, surface, scope_type, scope_id, member_ids, reasons, detail, fingerprint)
              VALUES ($1, $2, $3, $4, $5::bigint[], $6::text[], $7::jsonb, $8) ON CONFLICT (fingerprint) DO NOTHING RETURNING id`,
             [s.kind, s.surface, s.scope?.type ?? null, s.scope?.id ?? null, [...s.memberIds], [...s.reasons], JSON.stringify(s.detail ?? {}), s.fingerprint],
+        );
+        return result.rows.length > 0;
+    }
+
+    /** 이슈 초안을 넣는다 — 같은 실패의 초안이 이미 있으면(결정한 것도) 넣지 않고 false */
+    async insertIssue(i: NewIssue): Promise<boolean> {
+        const result = await this.query(
+            `INSERT INTO rsi_suggestions (kind, surface, scope_type, scope_id, rubric_id, reasons, detail, fingerprint)
+             VALUES ('issue', $1, $2, $3, $4, $5::text[], $6::jsonb, $7) ON CONFLICT (fingerprint) DO NOTHING RETURNING id`,
+            [i.surface, i.scope.type, i.scope.id, i.rubricId, [...i.reasons], JSON.stringify(i.detail), i.fingerprint],
         );
         return result.rows.length > 0;
     }
@@ -129,10 +156,10 @@ export class RsiSuggestionRepository extends BaseRepository {
             'SELECT r.behavior, r.context, r.boundary, r.counterexamples FROM rsi_candidates c JOIN rsi_rubrics r ON r.id = c.rubric_id WHERE c.id = ANY($1::bigint[]) ORDER BY c.id', [[...candidateIds]])).rows;
     }
 
-    /** 결정을 남긴다 — 관리자만, 열려 있을 때만. 글은 비운다. 아니면 false */
+    /** 결정을 남긴다 — 관리자만, 열려 있을 때만. 글은 비우되, 받아들인 이슈의 초안은 나중에도 옮겨 적을 수 있게 보존 기간 동안 둔다. 아니면 false */
     async decide(p: { id: string; status: 'accepted' | 'dismissed'; by: string; note: string }): Promise<boolean> {
         const result = await this.query(
-            `UPDATE rsi_suggestions SET status = $2, decided_by = $3, decided_at = NOW(), note = $4, detail = '{}'
+            `UPDATE rsi_suggestions SET status = $2, decided_by = $3, decided_at = NOW(), note = $4, detail = CASE WHEN kind = 'issue' AND $2::text = 'accepted' THEN detail ELSE '{}' END
               WHERE id = $1 AND status = 'open' AND ${IS_ADMIN('$3')} RETURNING id`, [p.id, p.status, p.by, p.note]);
         return result.rows.length > 0;
     }

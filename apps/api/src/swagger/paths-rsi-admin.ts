@@ -24,9 +24,9 @@ export const SWAGGER_RSI_ADMIN = {
     rubricStatuses: ['draft', 'accepted', 'rejected', 'retired'],
     lineageNodes: ['rubric', 'skill_version', 'candidate', 'step'],
     lineageKinds: ['proposed', 'revised', 'approved', 'moved', 'renewed', 'paused', 'resumed', 'demoted', 'consolidated', 'remeasured'],
-    suggestionKinds: ['merge', 'conflict', 'retire'],
+    suggestionKinds: ['merge', 'conflict', 'retire', 'issue'],
     suggestionStatuses: ['open', 'accepted', 'dismissed'],
-    suggestionReasons: ['duplicate', 'crowded', 'conflict', 'superseded', 'paused', 'unused'],
+    suggestionReasons: ['duplicate', 'crowded', 'conflict', 'superseded', 'paused', 'unused', 'proposal_failed', 'guidance_failed', 'widespread_error'],
     promotionEvents: ['paused', 'resumed'],
     listMax: 200,
     reasonMaxChars: 500,
@@ -135,7 +135,7 @@ const metrics = object({
         runs: count, spent_tokens: number, fixes: count, breaks: count, tokens_per_approval: orNull(number),
         sealed_trend: list(object({ candidate_id: text, completed_at: time, mean_diff: number, ci_low: number, ci_high: number })),
     }),
-    load: object({ proposals_per_task: orNull(number), finished_tasks: count, decision_hours_median: orNull(number), decided: count, waiting: count, open_suggestions: described(count, '결정을 기다리는 정리 제안의 수') }),
+    load: object({ proposals_per_task: orNull(number), finished_tasks: count, decision_hours_median: orNull(number), decided: count, waiting: count, open_suggestions: described(count, '결정을 기다리는 정리 제안의 수'), open_issues: described(count, '결정을 기다리는 이슈 초안의 수') }),
     last_cycle: orNull(object({
         id: text, trigger: text, status: text, budget_tokens: number, tokens_used: number, started_at: time, completed_at: orNull(time),
     })),
@@ -157,6 +157,8 @@ const suggestion = object({
     id: text, kind: oneOf(V.suggestionKinds), surface: oneOf(V.surfaces), scope: described(orNull(scope), '대상이 여러 범위에 걸치면 null'), reasons: list(oneOf(V.suggestionReasons)), status: oneOf(V.suggestionStatuses),
     members: described(list(object({ candidate_id: text, kind: oneOf(V.kinds), scope, target: orNull(text), content: text, status: oneOf(V.statuses) })), '대상 지침. 충돌이면 둘이고, 은퇴면 하나다. 지워진 것은 빠진다'),
     draft: described(orNull(object({ content: text, hypothesis: text, generator_model: orNull(text) })), '합친 글 — 열려 있는 합치기에만 있다'),
+    rubric_id: described(orNull(text), '이슈 초안의 근거 루브릭 — 이슈가 아니면 null'),
+    issue: described(orNull(object({ title: text, body: described(text, '마크다운'), generator_model: orNull(text) })), '사람이 옮겨 적을 이슈 초안 — 열려 있거나 받아들인 이슈에만 있다. 서버는 어디에도 보내지 않는다'),
     decided_by: orNull(text), decided_at: orNull(time), note: orNull(text), result_candidate_id: described(orNull(text), '합치기를 받아들여 만든 후보'), created_at: time,
 });
 const suggestionOutcome = object({
@@ -248,11 +250,11 @@ export const rsiAdminPaths = {
     },
     [`${base}/suggestions`]: {
         get: operation('정리 제안 목록', object({ suggestions: list(suggestion) }), {
-            description: '적용 중인 지침의 합치기·충돌·은퇴 제안. 사이클이 만들고, 관리자가 결정하기 전에는 아무것도 바뀌지 않는다. 열린 것 먼저, 같은 묶음에서는 새 것부터.',
+            description: '적용 중인 지침의 합치기·충돌·은퇴 제안과, 코드 결함으로 보이는 것의 이슈 초안. 사이클이 만들고, 관리자가 결정하기 전에는 아무것도 바뀌지 않는다. 열린 것 먼저, 같은 묶음에서는 새 것부터.',
             parameters: [query('status', oneOf(V.suggestionStatuses), '상태'), query('kind', oneOf(V.suggestionKinds), '종류'), limit], errors: { '400': failureResponse('질의가 틀림') },
         }),
     },
-    [`${base}/suggestions/{id}/accept`]: suggestionDecision('정리 제안 받아들이기', '합치기는 합친 글로 초안 후보를 만든다(`result_candidate_id`) — 원본은 그대로이고 평가와 승인을 처음부터 거친다. 은퇴와 충돌은 지침 하나를 강등하며, 충돌이면 내릴 쪽을 `retire` 로 고른다. 거부 원장에는 남지 않는다.', {
+    [`${base}/suggestions/{id}/accept`]: suggestionDecision('정리 제안 받아들이기', '합치기는 합친 글로 초안 후보를 만든다(`result_candidate_id`) — 원본은 그대로이고 평가와 승인을 처음부터 거친다. 은퇴와 충돌은 지침 하나를 강등하며, 충돌이면 내릴 쪽을 `retire` 로 고른다. 이슈 초안은 옮겨 적었다는 기록만 남고 아무것도 바뀌지 않는다. 거부 원장에는 남지 않는다.', {
         retire: { type: 'string', pattern: '^[1-9]\\d{0,17}$', description: '충돌에서 내릴 쪽의 후보 id — 충돌일 때만, 꼭 보낸다' },
     }),
     [`${base}/suggestions/{id}/dismiss`]: suggestionDecision('정리 제안 물리기', '아무것도 바꾸지 않고, 같은 제안을 한동안 다시 올리지 않는다.'),

@@ -28,7 +28,7 @@ import { candidateHash, type ProposableKind } from './candidate-types';
 import { createCritic } from './critic';
 import { callWithinBudget, createRsiCall, type RsiLlmCall } from './llm-json';
 import { validateProposal } from './proposer';
-import { coApplies, isCrowded, mergeGroups, retireReason, scopeKey, suggestionFingerprint, surfaceState, type LiveGuidance, type MergeGroup, type SuggestionKind } from './sleep-rules';
+import { coApplies, isCrowded, mergeGroups, retireReason, scopeKey, suggestionFingerprint, surfaceState, type GuidanceSuggestionKind, type LiveGuidance, type MergeGroup } from './sleep-rules';
 
 const logger = createLogger('RsiSleep');
 
@@ -40,7 +40,7 @@ const formatOf = (schema: z.ZodType): FormatOption => z.toJSONSchema(schema) as 
 export const MERGE_EDITOR_ID = `merger:${createHash('sha256').update(getSleepMergeMessages({ kind: '', scope: '', maxChars: 0, maxLines: 0, members: [] }).system).digest('hex').slice(0, 16)}`;
 
 export interface SleepRunResult {
-    suggested: Record<SuggestionKind, number>;
+    suggested: Record<GuidanceSuggestionKind, number>;
     /** 합친 글을 버린 까닭과 수 */
     rejected: Record<string, number>;
     skippedForBudget: number;
@@ -64,7 +64,7 @@ export async function consolidateGuidance(pool: Pool, p: { tokenBudget: number; 
     const repo = new RsiSuggestionRepository(pool);
     const live = await repo.listLive({ idleDays: RSI_SLEEP.IDLE_DAYS, limit: RSI_SLEEP.MAX_LIVE });
     if (live.length === 0) return result;
-    let room = RSI_SLEEP.MAX_OPEN - await repo.countOpen();
+    let room = RSI_SLEEP.MAX_OPEN - (await repo.countOpen()).guidance;
     const suggest = async (s: NewSuggestion): Promise<void> => {
         if (room <= 0 || !(await repo.insert(s))) return;
         result.suggested[s.kind] += 1;

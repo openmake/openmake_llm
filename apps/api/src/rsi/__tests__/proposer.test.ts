@@ -205,12 +205,16 @@ describe('사이클', () => {
     const pool = { query } as unknown as Pool;
     const sqlOf = (part: string) => query.mock.calls.filter(([sql]) => String(sql).includes(part));
     let pending = 0;
+    /** 이슈 초안으로 볼 만한 루브릭 */
+    let defects: object[] = [];
     beforeEach(() => {
         pending = 0;
+        defects = [];
         applySettingsOverlay({ RSI_ENABLED: 'true', RSI_ALLOW_SAME_MODEL_CRITIC: 'true' });
         query.mockImplementation(async (sql: string) => {
             if (sql.includes('INSERT INTO rsi_cycles')) return { rows: [{ id: '5' }], rowCount: 1 };
             if (sql.includes('COUNT(*)::int AS n')) return { rows: [{ n: pending }], rowCount: 1 };
+            if (sql.includes('widespread_error')) return { rows: defects, rowCount: defects.length };
             if (sql.includes('FROM rsi_rubrics r')) return { rows: [rubric()], rowCount: 1 };
             if (sql.includes('INSERT INTO rsi_candidates')) return { rows: [{ id: '9' }], rowCount: 1 };
             return { rows: [], rowCount: 0 };
@@ -275,13 +279,28 @@ describe('사이클', () => {
         const live = (id: string, last: Date | null) => ({ id, promotion_id: id, kind: 'prompt', surface: 'chat', scope_type: 'agent', scope_id: 'a', target: null, content: '글', stage: 'active', stage_changed_at: old, paused_at: null, last_used_at: last, guided_days: 30, merged_stage: null });
         query.mockImplementation(async (sql: string, params: unknown[]) => {
             if (sql.includes('WITH used AS')) return { rows: [live('1', null), live('2', new Date())], rowCount: 2 };
-            if (sql.includes(`FROM rsi_suggestions WHERE status = 'open'`)) return { rows: [{ n: 0 }], rowCount: 1 };
+            if (sql.includes(`FROM rsi_suggestions WHERE status = 'open'`)) return { rows: [{ guidance: 0, issues: 0 }], rowCount: 1 };
             if (sql.includes('INSERT INTO rsi_suggestions')) return { rows: [{ id: '1' }], rowCount: 1 };
             return base?.(sql, params);
         });
         await (await startRsiCycle(pool, { trigger: 'admin' }))?.done;
         expect(finished()).toMatchObject({ status: 'completed', tokens: 0, result: { sleep: { suggested: { merge: 0, conflict: 0, retire: 1 }, checked: { chat: expect.stringMatching(/^[0-9a-f]{64}$/) } } } });
         expect(sqlOf('INSERT INTO rsi_suggestions')[0][1].slice(0, 6)).toEqual(['retire', 'chat', 'agent', 'a', ['1'], ['unused']]);
+    });
+
+    it('맨 끝에 남은 예산으로 이슈 초안을 만들고, 물어본 루브릭을 결과에 남긴다', async () => {
+        pending = RSI_PROPOSAL.MAX_PENDING;
+        defects = [{ ...rubric(), id: '31', reasons: ['widespread_error'], signals: [{ tool: 'convert_document', error: 'timeout', occurrences: 9, users: 3, models: 2 }] }];
+        chat.mockResolvedValue({ content: JSON.stringify({ code_defect: false, title: '', problem: '', expected: '' }) });
+        await (await startRsiCycle(pool, { trigger: 'admin' }))?.done;
+        expect(finished()).toMatchObject({ status: 'completed', result: { issues: { suggested: 0, rejected: { not_code: 1 }, skipped_for_budget: 0, reviewed: ['31'] } } });
+        expect(finished().tokens).toBeGreaterThan(0);
+        expect(chat).toHaveBeenCalledTimes(1);
+        // 앞 단계가 예산을 쓰고 나면 부르지 않는다
+        query.mockClear();
+        await (await startRsiCycle(pool, { trigger: 'admin', budgetTokens: 100 }))?.done;
+        expect(finished()).toMatchObject({ result: { issues: { skipped_for_budget: 1, reviewed: [] } } });
+        expect(chat).toHaveBeenCalledTimes(1);
     });
 
     it('도중에 실패해도 던지지 않고 실패로 닫는다', async () => {

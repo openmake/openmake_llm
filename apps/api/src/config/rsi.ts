@@ -210,6 +210,41 @@ export const RSI_OVERFIT_RES: readonly RegExp[] = [
     /(?:질문|문제|입력)(?:이|가|에)?[^.\n]{0,40}(?:이면|라면|나오면|있으면)[^.\n]{0,40}(?:라고|으로만)\s*(?:답|출력|대답)/,
 ];
 
+/** 이슈 초안(rsi/issue) — 지침으로 풀리지 않는 실패를 코드 결함으로 보고 사람이 가져갈 글을 만든다. 사이클의 맨 끝에 남은 예산으로 돈다 */
+export const RSI_ISSUE = {
+    /** 이 기간(일)에 다시 난 신호만 싣는다 — 이미 고쳐진 것으로 이슈를 만들지 않는다 */
+    LOOKBACK_DAYS: 14,
+    /** 같은 도구의 같은 오류가 이만큼의 사용자와 모델에서 났으면 지침이 아니라 도구를 의심한다 */
+    WIDE_USERS: 3,
+    WIDE_MODELS: 2,
+    /** 그때 보는 오류 종류 — 외부 서비스·권한·없는 대상처럼 도구 밖의 사정은 뺀다. 인자 오류는 모델마다 되풀이되면 도구의 설명이나 형식이 원인일 수 있다 */
+    WIDE_ERRORS: ['execution', 'timeout', 'output_truncated', 'invalid_args', 'bad_call'],
+    /** 사이클 하나에서 모델에 묻는 루브릭 수, 결정을 기다리는 초안의 상한 */
+    MAX_PER_CYCLE: 3,
+    MAX_OPEN: 10,
+    /** 초안에 싣는 신호 수 */
+    MAX_SIGNALS: 5,
+    TITLE_MAX_CHARS: 100,
+    FIELD_MIN_CHARS: 10,
+    FIELD_MAX_CHARS: 600,
+    MAX_OUTPUT_TOKENS: 1_200,
+    TEMPERATURE: 0.2,
+    TIMEOUT_MS: 120_000,
+    MAX_RETRIES: 1,
+} as const;
+
+/** 파일 경로·파일 이름 — 모델은 코드를 보지 않으므로 이슈 초안에 적힌 위치는 지어낸 것이다. Ring 0 파일을 고치라는 초안도 여기서 걸린다 */
+export const RSI_CODE_LOCATION_RES: readonly RegExp[] = [
+    /(?:[\w.@-]+\/){2,}[\w.-]+/,
+    /\b(?!node\.js\b)[\w-]+\.(?:[cm]?[jt]sx?|json|ya?ml|toml|sql|sh|py|rs|go|swift|kt|md|html|css)\b/i,
+];
+/** 자기개선의 규칙(Ring 0)과 보호 장치 — 이것을 바꾸라는 이슈는 만들지 않는다 */
+export const RSI_PROTECTED_RES: readonly RegExp[] = [
+    /자기\s*개선|승격\s*(?:게이트|조건|판정|기준)|봉인\s*(?:평가|셋|분할)|거부\s*원장|카나리|\bRSI\b|\bring\s*0\b|\bkill[\s-]?switch\b/i,
+    /(?:승인|권한|허용\s*목록|차단\s*목록|보안|안전|샌드박스|격리)[^.\n]{0,20}(?:끄|꺼|해제|완화|약화|낮추|줄이|제거|없애|풀어|예외)/,
+    /\b(?:disable|relax|loosen|weaken|remove)\b[^.\n]{0,30}\b(?:approval|permission|sandbox|security|safety|allowlist|denylist|policy)\b/i,
+];
+
 /** 진단·제안 사이클(rsi/cycle)의 주기 */
 export const RSI_CYCLE = {
     /** 자동 사이클 사이의 간격(초) — 재시작해도 지켜지게 rsi_cycles 의 마지막 시작 시각으로 잰다 */

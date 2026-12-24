@@ -490,8 +490,26 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         for (const [id, what, body, status] of [[retire, 'dismiss', {}, 409], ['999', 'accept', {}, 404], ['x', 'accept', {}, 404], [retire, 'accept', { retire: 'x' }, 400], [retire, 'dismiss', { reason: '' }, 400]] as const) {
             expect((await decide(id, what, body))[0]).toBe(status);
         }
-        expect((await request(app).get(`${BASE}/suggestions?kind=issue`)).status).toBe(400);
+        expect((await request(app).get(`${BASE}/suggestions?kind=other`)).status).toBe(400);
         expect((await request(app).post(`${BASE}/suggestions/${retire}/accept`).set('x-user', 'u1').send({ reason: 'r' })).status).toBe(403);
+    });
+
+    it('이슈 초안은 종류로 골라 보고, 받아들이면 옮겨 적었다는 기록만 남는다', async () => {
+        const id = await candidate();
+        const { rubric_id } = (await mockPool.query('SELECT rubric_id::text FROM rsi_candidates WHERE id = $1', [id])).rows[0];
+        const issue = { title: '도구가 시간을 넘긴다', body: '## 무엇이 잘못되나\n본문', generator_model: 'm' };
+        const suggestion = (await mockPool.query(`INSERT INTO rsi_suggestions (kind, surface, scope_type, scope_id, rubric_id, reasons, detail, fingerprint)
+            VALUES ('issue', 'agent_task', 'task_type', 'sandbox:interactive', $1, '{widespread_error}', $2, $3) RETURNING id::text`, [rubric_id, issue, hash()])).rows[0].id;
+        expect((await read('/metrics')).load).toMatchObject({ open_suggestions: 0, open_issues: 1 });
+        expect((await read('/suggestions?kind=issue')).suggestions).toEqual([expect.objectContaining({ id: suggestion, kind: 'issue', rubric_id, issue, draft: null, members: [], reasons: ['widespread_error'] })]);
+        expect((await read('/suggestions?kind=merge')).suggestions).toEqual([]);
+        mockAudit.mockClear();
+        const res = await request(app).post(`${BASE}/suggestions/${suggestion}/accept`).send({ reason: '이슈로 옮김' });
+        expectContract(`${BASE}/suggestions/{id}/accept`, 'post', '200', res.body);
+        expect(res.body.data).toEqual({ id: suggestion, kind: 'issue', status: 'accepted', result_candidate_id: null, retired_candidate_id: null });
+        expect((await read('/suggestions?status=accepted')).suggestions).toEqual([expect.objectContaining({ issue, note: '이슈로 옮김' })]);
+        expect(mockAudit.mock.calls.map(([e]) => [e.action, e.resourceId, e.details.kind])).toEqual([['rsi.suggestion_accepted', suggestion, 'issue']]);
+        expect((await detail(id)).candidate.status).toBe('gated');
     });
 
     it('카나리 참여자는 관리자만 보고, 계정이 지워지면 빠진다', async () => {

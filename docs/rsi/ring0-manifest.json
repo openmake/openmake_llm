@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "a32b697056c5c3e5f196c4efa1f8bbaed7193735e61b7959e76982287b6a2799",
+  "ring0Hash": "f283d8a2197653e1f12db8aa99a826e23164b870057de085bfe6a178e83b0db5",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -49,7 +49,7 @@
     },
     "apps/api/src/data/repositories/rsi-suggestion-repository.ts": {
       "role": "gate",
-      "sha256": "5aa0136bb809964eb85630818b6766fad6d06bb388bd183b25f9b23715c83ccf"
+      "sha256": "0f55e1f149317969b6220cace89677284a79cce87f75d668264f2dce6eb3f120"
     },
     "apps/api/src/evaluation/agent-task-dataset.ts": {
       "role": "grader",
@@ -411,7 +411,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "abad368e5ba408357f76282446477ebd19111de0fd486ce09102457a57f95dd5"
+      "sha256": "02cfcd0d40296ebaf086d2ed86e52829fdcc6dca05229e008fd60a4ad2f2aa19"
     }
   },
   "history": [
@@ -559,6 +559,11 @@
       "date": "2026-12-24",
       "reason": "합친 후보를 적용 중인 지침과 함께 잴 때 그 원본을 후보 쪽에서 뺀다 — 운영이 싣는 모습과 같게",
       "ring0Hash": "a32b697056c5c3e5f196c4efa1f8bbaed7193735e61b7959e76982287b6a2799"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "이슈 초안(PR 19): 코드 결함으로 보이는 실패를 초안으로만 내놓는 규칙을 적고(프로토콜 1.15), 제안 저장소가 초안을 담는다",
+      "ring0Hash": "f283d8a2197653e1f12db8aa99a826e23164b870057de085bfe6a178e83b0db5"
     }
   ]
 }

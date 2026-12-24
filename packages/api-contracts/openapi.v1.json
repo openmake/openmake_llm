@@ -9956,7 +9956,7 @@
             "bearerAuth": []
           }
         ],
-        "description": "적용 중인 지침의 합치기·충돌·은퇴 제안. 사이클이 만들고, 관리자가 결정하기 전에는 아무것도 바뀌지 않는다. 열린 것 먼저, 같은 묶음에서는 새 것부터.",
+        "description": "적용 중인 지침의 합치기·충돌·은퇴 제안과, 코드 결함으로 보이는 것의 이슈 초안. 사이클이 만들고, 관리자가 결정하기 전에는 아무것도 바뀌지 않는다. 열린 것 먼저, 같은 묶음에서는 새 것부터.",
         "parameters": [
           {
             "name": "status",
@@ -9981,7 +9981,8 @@
               "enum": [
                 "merge",
                 "conflict",
-                "retire"
+                "retire",
+                "issue"
               ]
             },
             "description": "종류"
@@ -10037,6 +10038,8 @@
                               "status",
                               "members",
                               "draft",
+                              "rubric_id",
+                              "issue",
                               "decided_by",
                               "decided_at",
                               "note",
@@ -10052,7 +10055,8 @@
                                 "enum": [
                                   "merge",
                                   "conflict",
-                                  "retire"
+                                  "retire",
+                                  "issue"
                                 ]
                               },
                               "surface": {
@@ -10096,7 +10100,10 @@
                                     "conflict",
                                     "superseded",
                                     "paused",
-                                    "unused"
+                                    "unused",
+                                    "proposal_failed",
+                                    "guidance_failed",
+                                    "widespread_error"
                                   ]
                                 }
                               },
@@ -10203,6 +10210,34 @@
                                 "nullable": true,
                                 "description": "합친 글 — 열려 있는 합치기에만 있다"
                               },
+                              "rubric_id": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "이슈 초안의 근거 루브릭 — 이슈가 아니면 null"
+                              },
+                              "issue": {
+                                "type": "object",
+                                "required": [
+                                  "title",
+                                  "body",
+                                  "generator_model"
+                                ],
+                                "properties": {
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "body": {
+                                    "type": "string",
+                                    "description": "마크다운"
+                                  },
+                                  "generator_model": {
+                                    "type": "string",
+                                    "nullable": true
+                                  }
+                                },
+                                "nullable": true,
+                                "description": "사람이 옮겨 적을 이슈 초안 — 열려 있거나 받아들인 이슈에만 있다. 서버는 어디에도 보내지 않는다"
+                              },
                               "decided_by": {
                                 "type": "string",
                                 "nullable": true
@@ -10282,7 +10317,7 @@
             "bearerAuth": []
           }
         ],
-        "description": "합치기는 합친 글로 초안 후보를 만든다(`result_candidate_id`) — 원본은 그대로이고 평가와 승인을 처음부터 거친다. 은퇴와 충돌은 지침 하나를 강등하며, 충돌이면 내릴 쪽을 `retire` 로 고른다. 거부 원장에는 남지 않는다.",
+        "description": "합치기는 합친 글로 초안 후보를 만든다(`result_candidate_id`) — 원본은 그대로이고 평가와 승인을 처음부터 거친다. 은퇴와 충돌은 지침 하나를 강등하며, 충돌이면 내릴 쪽을 `retire` 로 고른다. 이슈 초안은 옮겨 적었다는 기록만 남고 아무것도 바뀌지 않는다. 거부 원장에는 남지 않는다.",
         "parameters": [
           {
             "name": "id",
@@ -10357,7 +10392,8 @@
                           "enum": [
                             "merge",
                             "conflict",
-                            "retire"
+                            "retire",
+                            "issue"
                           ]
                         },
                         "status": {
@@ -10521,7 +10557,8 @@
                           "enum": [
                             "merge",
                             "conflict",
-                            "retire"
+                            "retire",
+                            "issue"
                           ]
                         },
                         "status": {
@@ -10830,7 +10867,8 @@
                             "decision_hours_median",
                             "decided",
                             "waiting",
-                            "open_suggestions"
+                            "open_suggestions",
+                            "open_issues"
                           ],
                           "properties": {
                             "proposals_per_task": {
@@ -10857,6 +10895,11 @@
                               "type": "integer",
                               "minimum": 0,
                               "description": "결정을 기다리는 정리 제안의 수"
+                            },
+                            "open_issues": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "description": "결정을 기다리는 이슈 초안의 수"
                             }
                           }
                         },

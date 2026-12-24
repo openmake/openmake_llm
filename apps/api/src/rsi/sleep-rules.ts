@@ -9,12 +9,16 @@ import type { CandidateKind } from './candidate-types';
 import type { EvidenceScopeType, EvidenceSurface } from './evidence-types';
 import { modelInScope } from './guidance';
 
-export const SUGGESTION_KINDS = ['merge', 'conflict', 'retire'] as const;
+/** issue 는 지침의 정리가 아니라 코드 결함으로 보이는 것의 이슈 초안이다(rsi/issue) */
+export const SUGGESTION_KINDS = ['merge', 'conflict', 'retire', 'issue'] as const;
 export type SuggestionKind = (typeof SUGGESTION_KINDS)[number];
+/** 적용 중인 지침을 다루는 제안 */
+export type GuidanceSuggestionKind = Exclude<SuggestionKind, 'issue'>;
 export const SUGGESTION_STATUSES = ['open', 'accepted', 'dismissed'] as const;
 export type SuggestionStatus = (typeof SUGGESTION_STATUSES)[number];
-/** 제안의 까닭 — 합치기: duplicate·crowded, 충돌: conflict, 은퇴: superseded·paused·unused */
-export const SUGGESTION_REASONS = ['duplicate', 'crowded', 'conflict', 'superseded', 'paused', 'unused'] as const;
+/** 제안의 까닭 — 합치기: duplicate·crowded, 충돌: conflict, 은퇴: superseded·paused·unused,
+ * 이슈: proposal_failed(지침을 만들지 못함)·guidance_failed(만든 지침이 평가나 카나리에서 물러남)·widespread_error(여러 사용자와 모델에서 같은 도구 오류) */
+export const SUGGESTION_REASONS = ['duplicate', 'crowded', 'conflict', 'superseded', 'paused', 'unused', 'proposal_failed', 'guidance_failed', 'widespread_error'] as const;
 export type SuggestionReason = (typeof SUGGESTION_REASONS)[number];
 
 /** 적용 중인 지침 하나 */

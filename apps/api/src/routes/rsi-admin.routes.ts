@@ -17,8 +17,8 @@
  *   POST /candidates/:id/judge|approve|reject|resume|demote { reason } — 게이트 판정, 승인, 물리기, 멈춘 것 재개, 강등. 할 수 없으면 409. 감사 기록
  *   POST /candidates/:id/advance|rollback { reason, to } — 한 단계 넓히기·좁히기. to 는 화면이 보여 준 다음 단계. 감사 기록
  *        kill-switch 가 켜져 있으면 approve·advance·resume 은 409
- *   GET  /suggestions?status=&kind=&limit= — 쌓인 지침의 정리 제안(합치기·충돌·은퇴)
- *   POST /suggestions/:id/accept { reason, retire? } — 합치기는 새 초안 후보를 만들고, 은퇴·충돌은 지침 하나를 강등한다. 감사 기록
+ *   GET  /suggestions?status=&kind=&limit= — 쌓인 지침의 정리 제안(합치기·충돌·은퇴)과 코드 결함으로 보이는 것의 이슈 초안
+ *   POST /suggestions/:id/accept { reason, retire? } — 합치기는 새 초안 후보를 만들고, 은퇴·충돌은 지침 하나를 강등한다. 이슈는 옮겨 적었다는 기록뿐이다. 감사 기록
  *   POST /suggestions/:id/dismiss { reason } — 물린다. 감사 기록
  *   GET  /metrics?days= — 승격률·거부 이유·평가 비용·사람이 들인 시간·카나리 상태
  *   GET  /canary/participants?limit= — 카나리에 참여한 사용자
