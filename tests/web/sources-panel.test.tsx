@@ -97,7 +97,7 @@ test('"출처 N" 단추가 그 답의 출처 패널을 열고 닫는다 — 목�
   const [mine, other] = p.buttons();
   assert.equal(mine.textContent, '출처 3');
   assert.equal(mine.getAttribute('aria-expanded'), 'false');
-  assert.equal(p.panel(), null);
+  assert.ok(p.panel() === null);
   assert.deepEqual([...mine.querySelectorAll('[data-initial]')].map((m) => m.getAttribute('data-initial')), ['D', 'A', 'C'], '겹친 글자 원(도메인 첫 글자)');
 
   await p.click(mine);
@@ -117,7 +117,7 @@ test('"출처 N" 단추가 그 답의 출처 패널을 열고 닫는다 — 목�
   assert.match(cards[0].textContent ?? '', /docs\.vllm\.ai.*Automatic Prefix Caching — vLLM.*같은 앞부분의 KV 캐시 블록을 재사용한다\./);
   assert.match(cards[1].textContent ?? '', /arxiv\.org2PagedAttention$/, '발췌가 비면 발췌 줄이 없다');
   assert.match(cards[2].textContent ?? '', /^chosun\.com3/, '중계 주소는 언론사 도메인으로 보인다(sourceDomain 규칙)');
-  assert.equal(document.querySelector('img'), null, '원격 파비콘을 받지 않는다');
+  assert.ok(document.querySelector('img') === null, '원격 파비콘을 받지 않는다');
 
   // 다른 답의 단추는 그 답의 출처로 바꾼다
   await p.click(other);
@@ -127,7 +127,7 @@ test('"출처 N" 단추가 그 답의 출처 패널을 열고 닫는다 — 목�
 
   // 같은 단추를 다시 누르면 닫는다
   await p.click(other);
-  assert.equal(p.panel(), null);
+  assert.ok(p.panel() === null);
   await act(async () => p.root.unmount());
 });
 
@@ -138,7 +138,7 @@ test('넓은 화면은 옆 칸(complementary), 좁은 화면은 드로어(dialog
   assert.equal(wide.panel()!.getAttribute('role'), 'complementary');
   assert.equal(wide.panel()!.getAttribute('aria-modal'), null);
   await act(async () => { wide.panel()!.dispatchEvent(new wide.dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
-  assert.equal(wide.panel(), null, '옆 칸도 Escape 로 닫힌다');
+  assert.ok(wide.panel() === null, '옆 칸도 Escape 로 닫힌다');
   await act(async () => wide.root.unmount());
 
   resetStore();
@@ -150,11 +150,11 @@ test('넓은 화면은 옆 칸(complementary), 좁은 화면은 드로어(dialog
   assert.ok(drawer.contains(document.activeElement), '드로어가 열리면 포커스가 안으로 들어간다');
   const close = drawer.querySelector<HTMLButtonElement>('button[aria-label="출처 패널 닫기"]')!;
   await narrow.click(close);
-  assert.equal(narrow.panel(), null);
+  assert.ok(narrow.panel() === null);
   assert.equal(useAppStore.getState().sourcesPanel, null);
 
   await narrow.click(narrow.buttons()[0]);
   await act(async () => { narrow.panel()!.dispatchEvent(new narrow.dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
-  assert.equal(narrow.panel(), null, '드로어는 Escape 로 닫힌다(useFocusTrap)');
+  assert.ok(narrow.panel() === null, '드로어는 Escape 로 닫힌다(useFocusTrap)');
   await act(async () => narrow.root.unmount());
 });

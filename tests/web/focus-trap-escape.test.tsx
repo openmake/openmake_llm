@@ -70,7 +70,7 @@ test('모바일 드로어 — ⋯ 메뉴를 연 채 Escape 는 메뉴만 닫고,
     await v.until(() => doc.activeElement === trigger, '포커스가 ⋯ 단추로 돌아온다');
 
     await v.press(doc.activeElement!, 'Escape');
-    assert.equal(drawerOf(v), null, '두 번째 Escape 는 드로어를 닫는다');
+    assert.ok(drawerOf(v) === null, '두 번째 Escape 는 드로어를 닫는다');
   } finally {
     await v.cleanup();
   }
@@ -101,7 +101,7 @@ test('모바일 드로어 — 펼친 폴더 단추(팝업 아님)에서 Escape �
     await v.until(() => folder.getAttribute('aria-expanded') === 'true', '폴더 펼침');
 
     await v.press(folder, 'Escape');
-    assert.equal(drawerOf(v), null);
+    assert.ok(drawerOf(v) === null);
   } finally {
     await v.cleanup();
   }

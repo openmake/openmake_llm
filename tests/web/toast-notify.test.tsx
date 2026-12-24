@@ -103,7 +103,7 @@ test('폴더로 옮기면 "되돌리기" 토스트 — 누르면 원래 폴더�
     assert.ok(region, '알림 영역 이름은 앱 번역');
     assert.ok(region!.querySelector(`button[aria-label="${ko.toast.dismiss}"]`), '닫기 단추 이름도 앱 번역');
     // 사이드바의 sr-only 알림은 없앴다 — 토스트가 스스로 알린다(같은 말을 두 번 읽지 않게)
-    assert.equal(v.window.document.querySelector('aside [role="status"]'), null);
+    assert.ok(v.window.document.querySelector('aside [role="status"]') === null);
 
     const undo = toast.buttons.find((b) => b.textContent === ko.toast.undo)!;
     assert.ok(undo, '되돌리기 단추');

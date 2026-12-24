@@ -56,9 +56,9 @@ test('관리자 23개 경로에서 일곱 그룹을 표시하고 현재 그룹�
     // 그룹 탭은 폭과 상관없이 한 줄의 가로 탭이다(시안 v2 관리자 모바일 .x-tabs) — 좁은 폭의 선택 상자(드롭다운)는 없다
     assert.deepEqual(hrefs(primary), Object.values(groups).map(([first]) => first));
     assert.equal(primary.querySelectorAll('[class~="sm:hidden"], [class~="sm:block"]').length, 0, '폭에 따라 다른 모양으로 바꾸지 않는다');
-    assert.equal(primary.querySelector('button[aria-haspopup]'), null, '선택 상자 단추 없음');
+    assert.ok(primary.querySelector('button[aria-haspopup]') === null, '선택 상자 단추 없음');
     for (const a of primary.querySelectorAll('a[href]')) assert.ok(a.getAttribute('class')?.split(/\s+/).includes('pointer-coarse:min-h-11'), `터치 높이 44: ${a.getAttribute('href')}`);
-    assert.equal(groupNav(v, 'overview'), null);
+    assert.ok(groupNav(v, 'overview') === null);
     const entries = Object.entries(groups) as [keyof typeof groups, readonly string[]][];
     for (const [group, paths] of entries.filter(([key]) => key !== 'overview')) {
       for (const path of paths) {
@@ -91,6 +91,6 @@ test('일반 사용자에게 관리 메뉴를 표시하지 않는다', async () 
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
   const v = await mount(screen('/admin', client));
   try {
-    assert.equal(v.window.document.querySelector('nav'), null);
+    assert.ok(v.window.document.querySelector('nav') === null);
   } finally { await v.cleanup(); }
 });

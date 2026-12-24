@@ -88,19 +88,19 @@ test('빈 화면 ↔ 대화 중 — 입력창은 같은 노드로 남고 쓰던 
     await act(async () => { useAppStore.getState().setChatHistory(() => [{ role: 'user', content: '안녕' }, { role: 'assistant', content: '반가워요' }]); });
     await view.settle();
     assert.equal(stage(view).getAttribute('data-chat-stage'), 'conversation');
-    assert.equal(quickStarts(view), null, '대화가 시작되면 빠른 시작이 사라진다');
-    assert.equal(recentWork(view), null);
-    assert.equal(doc.querySelector('textarea'), textarea, '같은 textarea 노드 — 다시 마운트하지 않았다');
+    assert.ok(quickStarts(view) === null, '대화가 시작되면 빠른 시작이 사라진다');
+    assert.ok(recentWork(view) === null);
+    assert.ok(doc.querySelector('textarea') === textarea, '같은 textarea 노드 — 다시 마운트하지 않았다');
     assert.equal(textarea.value, '쓰던 글');
     assert.deepEqual(chips(view), [removeLabel('notes.txt')], '첨부가 남아 있다');
-    assert.equal(doc.querySelector('[data-composer-hero]'), null, '입력창은 아래 배치');
+    assert.ok(doc.querySelector('[data-composer-hero]') === null, '입력창은 아래 배치');
     assert.ok(view.text().includes(ko.composer.disclaimer), '대화 중에는 안내 문구');
     assert.equal(FakeWebSocket.all.length, sockets, '소켓을 새로 열지 않았다');
 
     await act(async () => { useAppStore.getState().setChatHistory(() => []); });
     await view.settle();
     assert.equal(stage(view).getAttribute('data-chat-stage'), 'empty');
-    assert.equal(doc.querySelector('textarea'), textarea, '돌아와도 같은 노드');
+    assert.ok(doc.querySelector('textarea') === textarea, '돌아와도 같은 노드');
     assert.equal(textarea.value, '쓰던 글');
     assert.equal(FakeWebSocket.all.length, sockets);
   });
@@ -136,8 +136,8 @@ test('이어서 하기 — 사이드바가 받아 둔 최근 대화에서 최근
     await view.until(() => useAppStore.getState().chatHistory.length === 2, '대화를 연다');
     assert.equal(opened, 's-new');
     assert.equal(useAppStore.getState().currentSessionId, 's-new');
-    assert.equal(recentWork(view), null, '대화가 열리면 이어서 하기가 사라진다');
-    assert.equal(view.window.document.querySelector('textarea'), textarea, '입력창은 그대로');
+    assert.ok(recentWork(view) === null, '대화가 열리면 이어서 하기가 사라진다');
+    assert.ok(view.window.document.querySelector('textarea') === textarea, '입력창은 그대로');
   }, {
     rows,
     routes: {
@@ -151,7 +151,7 @@ test('이어서 하기 — 사이드바가 받아 둔 최근 대화에서 최근
 
 test('이어서 하기 — 대화가 없으면 영역을 그리지 않는다(가짜 카드 없음)', async () => {
   await withStage(async (view) => {
-    assert.equal(recentWork(view), null);
+    assert.ok(recentWork(view) === null);
     assert.ok(quickStarts(view));
   }, { rows: [] });
 });

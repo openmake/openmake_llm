@@ -168,7 +168,7 @@ test('카나리: 아무것도 없으면 빈 상태, 주입이 꺼져 있으면 �
   const empty = await mount(frame(<CanaryDashboard config={config({ injection_enabled: false })} />), routes({ [METRICS]: () => ok(emptyMetrics()) }));
   try {
     for (const part of [t.canary.empty, t.canary.noDemotions, t.canary.injectionOff]) assert.ok(empty.text().includes(part), part);
-    assert.equal(empty.byText('button', t.canary.showParticipants), undefined, '참여자가 없으면 펼칠 것도 없다');
+    assert.ok(empty.byText('button', t.canary.showParticipants) === undefined, '참여자가 없으면 펼칠 것도 없다');
   } finally { await empty.cleanup(); }
 
   const v = await mount(frame(<CanaryDashboard config={config()} />), routes({
