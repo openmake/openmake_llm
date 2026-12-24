@@ -306,6 +306,19 @@
       "title": "Get new guidance early",
       "description": "Applies guidance learned from past failures to your chats and agent tasks before everyone gets it. It is still being tested, so answers may change or get worse. To evaluate it, we use only signals such as success or failure, error types and tool names, and do not store the text of your conversations. You can turn this off at any time.",
       "notAccepting": "New participants are not being accepted right now. If you turn this off, you can't turn it back on until they are.",
+      "failed": "Couldn't change this. Try again in a moment.",
+      "collectionOff": "Turn on improvement signals to take part.",
+      "collectionOffJoined": "Improvement signals are off, so you aren't receiving guidance that is still being tested. You will again once you turn them on."
+    },
+    "rsiCollection": {
+      "title": "Improvement signals",
+      "description": "Collects signals from your chats and agent tasks to write guidance that reduces past failures. The text of your conversations and code is not collected. Only outcomes such as success, failure or cancellation, tool names, error types and counts are kept, for a set period. Turning this off also deletes the signals already collected.",
+      "retention": "Signals are kept for {days} days.",
+      "inactive": "This server isn't collecting signals right now. You can still set this in advance.",
+      "confirmTitle": "Turn off signal collection?",
+      "confirm": "The signals collected so far are deleted. This can't be undone.\nGuidance based only on your signals is deleted within an hour, and you stop receiving guidance that is still being tested.\nIf you turn this back on, signals from the time it was off are not collected.",
+      "turnOff": "Turn off and delete",
+      "turnedOff": "Signal collection is off. Signals deleted: {count}.",
       "failed": "Couldn't change this. Try again in a moment."
     }
   },
@@ -4551,6 +4564,8 @@
     "views": {
       "queue": "Candidates",
       "rubrics": "Rubrics",
+      "suggestions": "Cleanup suggestions",
+      "issues": "Issue drafts",
       "cycles": "Proposal cycles",
       "canary": "Canary",
       "metrics": "Metrics",
@@ -4593,6 +4608,7 @@
       "released": "The stop is released."
     },
     "queue": {
+      "outdated": "Outdated · measure again",
       "status": "Status",
       "allStatuses": "All statuses",
       "withCount": "{name} ({count})",
@@ -4666,7 +4682,10 @@
       "oneUser": "This evidence comes from a single user. Take extra care that their name or internal terms aren't in the text.",
       "oneOrganization": "This evidence comes from users of a single organization. Terms used only there could leak to other organizations.",
       "noKinds": "This server doesn't report signal types yet. Only the number of signals and users is available.",
-      "anchorRepeated": "Cases that broke repeatedly"
+      "anchorRepeated": "Cases that broke repeatedly",
+      "remeasured": "This candidate was closed because its result was outdated. The same text is being measured again as a new candidate:",
+      "anchorBlocked": "On hold: cases that used to work broke repeatedly. It can't be approved as is.",
+      "judgmentOutdated": "The rules changed after this was judged, so this result is out of date and can't be used to approve it."
     },
     "evaluation": {
       "title": "Evaluation",
@@ -4717,7 +4736,15 @@
       "demote": "Demote",
       "demoteConfirm": "Stops applying it at every stage and records it in the rejection ledger. This can't be undone.",
       "demoteDone": "Demoted.",
-      "changed": "The status changed in the meantime, so the dialog was closed. Check the current status and decide again."
+      "changed": "The status changed in the meantime, so the dialog was closed. Check the current status and decide again.",
+      "remeasure": "Measure again under current rules",
+      "remeasureConfirm": "Closes this candidate and creates a new one with the same text. The new candidate goes through evaluation, the gate and approval from the start. This isn't a rejection, so nothing is added to the rejection ledger.",
+      "remeasureDone": "New candidate created. Start again from evaluation.",
+      "openNext": "Open new candidate #{id}",
+      "stoppedMeanwhile": "All guidance was stopped in the meantime, so this decision was not applied.",
+      "resume": "Resume",
+      "resumeConfirm": "Applies it again at the stage it was in. The safety events below count as reviewed and aren't counted again. It pauses again if a new one occurs.",
+      "resumeDone": "Resumed."
     },
     "dialog": {
       "reason": "Reason",
@@ -4725,6 +4752,11 @@
       "reasonHint": "Required. It is kept in the audit log.",
       "cancel": "Cancel",
       "failed": "Couldn't complete this."
+    },
+    "refused": {
+      "rubric_has_candidate": "This rubric already became a candidate. Decide on the candidate instead.",
+      "cycle_running": "A cycle is already running. Start another when it finishes.",
+      "suggestion_decided": "This was already decided, or its guidance is no longer in use. The list has been reloaded."
     },
     "blocked": {
       "unknown": "Not available right now.",
@@ -4736,18 +4768,25 @@
       "already_decided": "Already decided.",
       "not_approved": "It isn't approved.",
       "widest": "It is at the widest configured stage.",
-      "narrowest": "There is no narrower stage."
+      "narrowest": "There is no narrower stage.",
+      "judgment_outdated": "The gate rules or evaluation set changed after this was judged. It can't be approved on this result and has to be measured again under the current rules.",
+      "paused": "Paused guidance can't be widened. Resume or demote it first.",
+      "not_paused": "It isn't paused, so there is nothing to resume.",
+      "kill_switch": "All guidance is stopped, so this isn't available. Release the stop at the top of the page first.",
+      "no_review_hash": "The server didn't send the value that ties an approval to what you see, so this can't be approved. Refresh, then review it again."
     },
     "canary": {
       "empty": "No approved guidance.",
       "emptyHint": "Approve a candidate to follow its stage and metrics here.",
       "injectionOff": "Applying guidance is off (RSI_INJECTION_ENABLED), so approved guidance is not used.",
-      "limits": "Demoted automatically if success moves {success} or denials move {denial} against the baseline (from {samples} samples), or on any safety event.",
+      "limits": "Demoted automatically if success moves {success} or denials move {denial} against the baseline (from {samples} samples).",
       "state": "Monitoring",
       "states": {
         "collecting": "Collecting samples",
         "ok": "Healthy",
-        "breached": "Over limit · automatic demotion"
+        "breached": "Over limit",
+        "breachedPaused": "Over limit · paused",
+        "breachedDemoted": "Over limit · automatic demotion"
       },
       "since": "Since {time}",
       "observedAt": "Last checked {time}",
@@ -4758,6 +4797,8 @@
       "avgTokens": "Average tokens",
       "safetyEvents": "Safety events",
       "notObserved": "Nothing observed yet.",
+      "feedback": "likes: {liked} · dislikes: {disliked}",
+      "noBaseline": "{surface}: request logging is off, so there is no baseline to compare with. A drop in success rate won't demote guidance automatically. Only calls blocked by safety rules are watched.",
       "demotions": "Demotions (last {days} days)",
       "noDemotions": "No guidance was demoted.",
       "candidate": "Candidate",
@@ -4769,7 +4810,21 @@
       "user": "User",
       "optedInAt": "Joined",
       "limitTokens": "Also demoted if median tokens move {tokens}.",
-      "medianTokens": "Median tokens"
+      "medianTokens": "Median tokens",
+      "limitErrors": "The gap must also exceed {times} standard errors.",
+      "limitSafety": "One safety event pauses it. Events from {users} or more different users, or clearly more often than the baseline, demote it.",
+      "audiences": {
+        "admin": "Compared among admins",
+        "opt_in": "Compared among participants",
+        "all": "Compared with everyone"
+      },
+      "safetyUsers": "users: {count}",
+      "scopes": "Guidance per scope (last {days} days)",
+      "scopesHelp": "When guidance exceeds what fits in one turn, some of it is left out. A turn can carry several scopes at once, so even a scope with little guidance can overflow.",
+      "scopeLive": "Applied",
+      "scopeTurns": "Times it applied",
+      "scopeCrowded": "Often overflows",
+      "scopeOverflow": "Times left out"
     },
     "metrics": {
       "period": "Period",
@@ -4781,12 +4836,14 @@
       "decisionHours": "Time to decision (median)",
       "expired": "Expired",
       "demoted": "Demoted",
-      "autoDemoted": "Of those, automatic",
+      "autoDemoted": "Demoted automatically",
       "flow": "Candidates and evaluation",
       "proposed": "New proposals",
       "judged": "Candidates judged",
       "approved": "Approved",
       "waiting": "Waiting for approval now",
+      "openSuggestions": "Cleanup suggestions waiting",
+      "openIssues": "Issue drafts waiting",
       "finishedTasks": "Finished agent tasks",
       "evaluationRuns": "Evaluation runs",
       "evaluationTokens": "Evaluation tokens",
@@ -4826,8 +4883,10 @@
         "evidenceRetention": "Evidence retention",
         "draftRetention": "Rubric draft retention",
         "canaryStages": "Canary stages",
-        "canaryLimits": "Automatic demotion",
-        "proposalLimits": "Proposal limits"
+        "canaryLimits": "Automatic demotion and pause",
+        "proposalLimits": "Proposal limits",
+        "singleOrgEvidence": "Proposals from a single organization's evidence",
+        "skillRevisions": "Skill revision proposals"
       }
     },
     "lineage": {
@@ -4836,11 +4895,21 @@
       "none": "This server doesn't provide lineage for this candidate.",
       "self": "This candidate #{id}",
       "siblings": "Other candidates from the same rubric",
+      "before": {
+        "remeasured": "Closed as outdated",
+        "consolidated": "Merged from"
+      },
+      "after": {
+        "remeasured": "Measured again as",
+        "consolidated": "Merged into"
+      },
       "nodes": {
         "skill_version": "Skill version to revise"
       },
       "kinds": {
-        "renewed": "Expiry extended"
+        "renewed": "Expiry extended",
+        "paused": "Paused",
+        "resumed": "Resumed"
       }
     },
     "statuses": {
@@ -4952,6 +5021,12 @@
       "admin": "Started by an admin"
     },
     "reasons": {
+      "answer_schema": "Answer had the wrong format",
+      "merge_schema": "Merged text had the wrong format",
+      "review_schema": "Overlap check answer had the wrong format",
+      "not_code": "Not a code defect",
+      "code_location": "Contains a code location",
+      "protected": "Asks to change a safeguard",
       "not_evaluated": "Not evaluated",
       "evaluation_running": "Evaluation hasn't finished",
       "evaluation_budget_exceeded": "Evaluation stopped over budget",
@@ -5040,6 +5115,70 @@
       "rejected": "Rejected",
       "retired": "Retired"
     },
+    "suggestions": {
+      "help": "When guidance in use overlaps, conflicts or goes unused, a cycle suggests a cleanup. Nothing changes until you decide here.",
+      "empty": "No cleanup suggestions to decide.",
+      "emptyFiltered": "No cleanup suggestions with this status.",
+      "statuses": {
+        "open": "Waiting for a decision",
+        "accepted": "Accepted",
+        "dismissed": "Rejected"
+      },
+      "kinds": {
+        "merge": "Merge guidance",
+        "conflict": "Conflicting guidance",
+        "retire": "Demote guidance"
+      },
+      "reasons": {
+        "duplicate": "These say the same thing.",
+        "crowded": "Guidance in this scope often overflows and some is left out. Merging makes room.",
+        "conflict": "These can be applied together but contradict each other. One has to be demoted.",
+        "superseded": "Newer guidance merged from this one now covers the same scope.",
+        "paused": "Paused for more than {days} days.",
+        "unused": "Not applied once in {days} days."
+      },
+      "manyScopes": "Several scopes",
+      "originals": "Guidance in use now",
+      "draft": "Merged text",
+      "merge": "Create merged candidate",
+      "mergeConfirm": "This creates a draft candidate from the merged text. The original guidance stays in use. It is dropped only once the new candidate has been evaluated, approved and applied.",
+      "mergeDone": "New candidate created.",
+      "merged": "A new candidate was created from the merged text. It applies only after evaluation and approval.",
+      "demote": "Demote #{id}",
+      "demoteConfirm": "This guidance is no longer applied. This can't be undone. It isn't judged bad, so it isn't added to the rejection ledger.",
+      "demoteDone": "Guidance demoted.",
+      "dismiss": "Reject",
+      "dismissConfirm": "The guidance stays as it is. The same suggestion won't come back for a while.",
+      "dismissDone": "Suggestion rejected.",
+      "decidedAt": "Decided {time}"
+    },
+    "issues": {
+      "help": "A model wrote these up as issues because they look like code defects that guidance can't fix. The server doesn't send them anywhere. Read them and copy them to your issue tracker yourself.",
+      "empty": "No issue drafts to copy.",
+      "emptyFiltered": "No issue drafts with this status.",
+      "statuses": {
+        "open": "Waiting for a decision",
+        "accepted": "Filed",
+        "dismissed": "Rejected"
+      },
+      "reasons": {
+        "proposal_failed": "Several attempts to write guidance against this failure didn't work.",
+        "guidance_failed": "Guidance written against this failure was dropped in evaluation or canary.",
+        "widespread_error": "The same tool error occurred for several users and models."
+      },
+      "untitled": "Issue draft",
+      "readFirst": "A model wrote this and the cause isn't confirmed. Before posting it publicly, check that it contains no customer or internal names.",
+      "copyTitle": "Copy title",
+      "copyBody": "Copy body",
+      "copied": "Copied.",
+      "copyFailed": "Couldn't copy. Select the text and copy it yourself.",
+      "accept": "Filed as an issue",
+      "acceptConfirm": "This only records that you filed it. Nothing else changes. Put the issue number or link in the reason so it's easy to find later.",
+      "acceptDone": "Recorded as filed.",
+      "dismissConfirm": "The draft text is deleted. This can't be undone. A draft for the same failure won't come back for a while.",
+      "dismissDone": "Draft rejected.",
+      "erased": "This draft was rejected, so its text was deleted."
+    },
     "cycles": {
       "run": "Run a cycle now",
       "runHelp": "Creates rubric drafts and candidates from the collected evidence without waiting for the scheduled cycle.",
@@ -5072,6 +5211,15 @@
     "pending": {
       "notice": "Self-improvement candidates waiting for approval: {count}",
       "open": "Decide in Self-improvement"
+    },
+    "paused": {
+      "badge": "Paused",
+      "title": "Paused. It isn't applied to anyone right now.",
+      "help": "Its stage is kept. Check what happened, then resume or demote it.",
+      "at": "Paused at",
+      "eventsValue": "{events} · users: {users}",
+      "reason": "Why it paused",
+      "notice": "Paused guidance: {count}. It isn't applied to anyone. Decide whether to resume or demote it."
     }
   }
 }

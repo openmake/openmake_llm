@@ -107,7 +107,7 @@ test('사이드바 — 색 있는 폴더는 색 점, 색 없는 폴더는 폴더
     assert.equal(dots[0].getAttribute('aria-hidden'), 'true', '점은 꾸밈 — 이름이 뜻을 전한다');
     const study = [...doc(v).querySelectorAll<HTMLButtonElement>('aside button[aria-expanded]')].find((b) => b.textContent?.includes('공부'))!;
     assert.ok(study.querySelector('svg'), '색 없는 폴더는 아이콘');
-    assert.equal(study.querySelector('[data-folder-color]'), null);
+    assert.ok(study.querySelector('[data-folder-color]') === null);
   } finally { await v.cleanup(); }
 });
 
@@ -128,7 +128,7 @@ test('사이드바 — 새 폴더에 색을 고른다(라디오 · 방향키) �
     await v.press(radios[0], 'ArrowRight');
     const blue = () => group.querySelector<HTMLButtonElement>(`[aria-label="${ko.folderColors.blue}"]`)!;
     assert.equal(blue().getAttribute('aria-checked'), 'true');
-    assert.equal(doc(v).activeElement, blue());
+    assert.ok(doc(v).activeElement === blue());
     assert.ok(blue().querySelector('svg'), '고른 칸에 ✓');
     // 색 칸으로 포커스가 옮겨 가도 입력 칸은 닫히지 않는다 · 누르면 그 색
     await v.click(group.querySelector(`[aria-label="${ko.folderColors.green}"]`)!);
@@ -185,7 +185,7 @@ test('행 메뉴 "고정" → PATCH {pinned:true}, 줄이 고정됨으로 · "�
     let trigger = rowMenuTrigger(v, A.title);
     await v.click(trigger);
     await v.until(() => trigger.getAttribute('aria-expanded') === 'true', '메뉴');
-    assert.equal(menuItem(menuOf(v, trigger), ko.sidebar.rowMenu.unpin), undefined);
+    assert.ok(menuItem(menuOf(v, trigger), ko.sidebar.rowMenu.unpin) === undefined);
     await v.click(menuItem(menuOf(v, trigger), ko.sidebar.rowMenu.pin)!);
     await v.until(() => patches(v).length === 1, 'PATCH');
     assert.deepEqual(patches(v).map((c) => [c.path.split('?')[0], c.body]), [['/api/chat/sessions/s-a', { pinned: true }]]);
@@ -239,7 +239,7 @@ test('폴더로 옮기기 하위 메뉴 — 색 있는 폴더 이름 앞에 색 
     await v.until(() => trigger.getAttribute('aria-expanded') === 'true', '메뉴');
     const work = menuItem(menuOf(v, trigger), '업무')!;
     assert.equal(work.querySelector('[data-folder-color]')?.getAttribute('data-folder-color'), 'green');
-    assert.equal(menuItem(menuOf(v, trigger), '공부')!.querySelector('[data-folder-color]'), null);
+    assert.ok(menuItem(menuOf(v, trigger), '공부')!.querySelector('[data-folder-color]') === null);
   } finally { await v.cleanup(); }
 });
 

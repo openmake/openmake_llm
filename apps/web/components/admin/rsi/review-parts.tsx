@@ -1,11 +1,11 @@
 "use client";
 
 /**
- * 승인하기 전에 사람이 보는 것 — 근거 요약, 루브릭 네 항목, 누출 확인. 후보 상세와 루브릭 검토가 함께 쓴다.
+ * 결정하기 전에 사람이 보는 것 — 근거 요약, 루브릭 네 항목, 누출 확인, 멈춘 까닭. 후보 상세와 루브릭 검토가 함께 쓴다.
  * 지침은 다른 사용자에게도 실린다. 한 사용자나 조직의 말이 섞였는지는 자동 검사가 놓칠 수 있어, 사람이 견주도록 근거와 글을 나란히 둔다.
  */
-import type { RsiEvidence, RsiRubric } from "@/lib/rsi-admin";
-import { UntrustedText, useRsiFormat } from "./rsi-ui";
+import type { RsiCandidateDetail, RsiEvidence, RsiRubric } from "@/lib/rsi-admin";
+import { RsiFact, StageCause, UntrustedText, useRsiFormat } from "./rsi-ui";
 
 /** 서버가 건수와 사용자 수만 주는 목록(루브릭)에서도 쓴다 */
 type Evidence = Pick<RsiEvidence, "total" | "users"> & Partial<RsiEvidence>;
@@ -59,6 +59,22 @@ export function RubricFields({ rubric }: { rubric: Pick<RsiRubric, "behavior" | 
         <dt className="text-xs font-medium text-muted">{t("detail.counterexamples")}</dt>
         <dd className="mt-0.5 text-fg"><ul className="list-disc space-y-1 pl-5">{rubric.counterexamples.map((x, i) => <li key={i}><UntrustedText text={x} /></li>)}</ul></dd>
       </div>
+    </dl>
+  );
+}
+
+/** 왜 멈췄는가 — 멈춘 때와 까닭, 안전 규칙에 막힌 호출의 수. 재개하면 이것을 확인한 것으로 본다 */
+export function PauseFacts({ promotion: { paused_at, history, observed } }: { promotion: NonNullable<RsiCandidateDetail["promotion"]> }) {
+  const { t, int, date } = useRsiFormat();
+  const pause = history.findLast((h) => h.event === "paused");
+  return (
+    <dl data-testid="rsi-pause-facts">
+      <RsiFact name={t("paused.at")}>{date(paused_at)}</RsiFact>
+      <RsiFact name={t("canary.safetyEvents")}>
+        <span className="block text-right">{observed ? t("paused.eventsValue", { events: int(observed.safety_events), users: int(observed.safety_users) }) : t("canary.notObserved")}</span>
+        {observed?.observed_at && <span className="block text-right text-xs text-muted">{t("canary.observedAt", { time: date(observed.observed_at) })}</span>}
+      </RsiFact>
+      {pause?.reason && <RsiFact name={t("paused.reason")}><span className="block text-right"><StageCause {...pause}><UntrustedText text={pause.reason} /></StageCause></span></RsiFact>}
     </dl>
   );
 }

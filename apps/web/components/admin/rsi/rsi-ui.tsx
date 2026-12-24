@@ -12,7 +12,7 @@ import { toBcp47 } from "@/i18n/config";
 import { formatFull } from "@/lib/date-format";
 import { useErrorText } from "@/lib/error-text";
 import { cn } from "@/lib/utils";
-import { RSI_GATE_CONDITIONS, RSI_REASON_MAX, type RsiConfig, type RsiScope } from "@/lib/rsi-admin";
+import { RSI_GATE_CONDITIONS, RSI_REASON_MAX, rsiConflictCode, type RsiConfig, type RsiObserved, type RsiScope } from "@/lib/rsi-admin";
 
 /* ── 신뢰할 수 없는 글 ───────────────────────────────────── */
 
@@ -84,6 +84,8 @@ const CONDITION_IDS: readonly string[] = RSI_GATE_CONDITIONS;
 /** 서버 코드 → 문구 키. 단계 이름의 `:` 은 키에 쓰지 않는다 */
 /** `<코드>:<필드>` 로 오는 이유 */
 const FIELD_REASONS: readonly string[] = ["mismatch", "schema"];
+/** 비평이 물린 이유 앞에 붙는다 */
+const CRITIC = "critic";
 const keyOf = (value: string): string => value.replace(/:/g, "_");
 
 /** 이름표·형식 — 모르는 코드는 코드 그대로 보이고(서버가 먼저 늘어날 수 있다), 없는 값은 "—" 다 */
@@ -104,7 +106,10 @@ export function useRsiFormat() {
     if (!code) return "—";
     const [head, ...rest] = code.split(":");
     if (CONDITION_IDS.includes(head) && rest.length > 0) return `${label("conditions", head)}: ${reason(rest.join(":"))}`;
+    if (head === CRITIC && rest.length > 0) return `${label("rejectionStages", CRITIC)}: ${reason(rest.join(":"))}`;
     if (FIELD_REASONS.includes(head) && rest.length > 0) return t(`reasons.${head}`, { field: rest.join(":") });
+    // 이슈 초안은 어느 필드인지 없이 `schema` 만 준다
+    if (code === "schema") return t("reasons.answer_schema");
     return label("reasons", code);
   };
 
@@ -120,10 +125,12 @@ export function useRsiFormat() {
     tokens: (v: number | null | undefined) => or(v, (n) => num(n, 1, { notation: "compact" })),
     pct: (v: number | null | undefined) => or(v, (n) => `${num(n * PERCENT, 1)}%`),
     date: (at: string | null | undefined) => (at ? formatFull(at, locale) || "—" : "—"),
-    /** 카나리 자동 강등의 기준 — 토큰 기준은 서버가 줄 때만 */
+    /** 카나리가 자동으로 내리거나 멈추는 기준 — 서버가 준 것만 적는다 */
     canaryLimits: (l: NonNullable<RsiConfig["canary_limits"]>) => [
       t("canary.limits", { success: points(-l.success_drop), denial: points(l.denial_rise), samples: int(l.min_samples) }),
+      ...(typeof l.min_standard_errors === "number" ? [t("canary.limitErrors", { times: num(l.min_standard_errors, 1) })] : []),
       ...(typeof l.tokens_rise === "number" ? [t("canary.limitTokens", { tokens: change(l.tokens_rise) })] : []),
+      ...(typeof l.safety_demote_users === "number" ? [t("canary.limitSafety", { users: int(l.safety_demote_users) })] : []),
     ].join(" "),
     /** 자동으로 바꾼 기록은 `system:…` 이다 */
     actor: (by: string | null | undefined) => (by?.startsWith("system:") ? t("actorSystem") : by || "—"),
@@ -138,6 +145,11 @@ const VERDICT_TONE: Record<string, StatusTone> = { pass: "success", review: "war
 export function CandidateStatusBadge({ status }: { status: string }) {
   const { label } = useRsiFormat();
   return <StatusBadge tone={STATUS_TONE[status] ?? "neutral"} label={label("statuses", status)} />;
+}
+/** 일시 중지 — 단계 이름만 보면 적용 중인 것으로 읽히므로 그 옆에 붙인다 */
+export function PausedBadge({ at }: { at: string | null | undefined }) {
+  const { t } = useRsiFormat();
+  return at ? <StatusBadge tone="danger" label={t("paused.badge")} /> : null;
 }
 /** 게이트 판정과 조건별 결과 */
 export function VerdictBadge({ value, group }: { value: string; group: "verdicts" | "results" }) {
@@ -167,6 +179,42 @@ export function RsiFact({ name, children }: { name: string; children: ReactNode 
 export function Actor({ by }: { by: string | null | undefined }) {
   const { actor } = useRsiFormat();
   return <UntrustedText text={actor(by)} />;
+}
+
+/** 거절된 까닭 가운데 다른 자리에 이미 글이 있는 것 */
+const REFUSED_KEYS: Record<string, string> = {
+  changed: "actions.changed", kill_switch_engaged: "actions.stoppedMeanwhile",
+  cycle_disabled: "cycleBlocked.disabled", cycle_same_model_critic: "cycleBlocked.same_model_critic",
+};
+
+/** 실패한 요청의 까닭 — 거절(409)이면 서버의 코드를 화면의 말로 푼다. 코드가 없거나 모르는 코드면 서버의 문장 그대로다 */
+export function useRefusalText(): (e: unknown) => string {
+  const { t } = useRsiFormat();
+  const errorText = useErrorText();
+  return (e) => {
+    const code = rsiConflictCode(e);
+    const key = code && [REFUSED_KEYS[code], `refused.${code}`, `blocked.${code}`].find((k) => k && t.has(k));
+    return key ? t(key) : errorText(e, t("dialog.failed")) || t("dialog.failed");
+  };
+}
+
+/** 단계를 바꾼 까닭 — 감시가 바꾼 것은 코드와 그때의 수치로 화면의 말로 적는다. 사람이 바꿨거나 수치가 없는 기록이면 `children` */
+export function StageCause({ by, reasons = [], observed, children }: { by: string | null; reasons?: string[]; observed?: RsiObserved | null; children: ReactNode }) {
+  const { t, reason, int, pct, tokens } = useRsiFormat();
+  if (!by?.startsWith("system:") || !observed || reasons.length === 0 || reasons.some((code) => reason(code) === code)) return <>{children}</>;
+  const { baseline: base } = observed;
+  const numbers: Record<string, string> = {
+    safety_event: t("paused.eventsValue", { events: int(observed.safety_events), users: int(observed.safety_users) }),
+    success_drop: `${pct(base?.success_rate)} → ${pct(observed.success_rate)}`,
+    denial_rise: `${pct(base?.denial_rate)} → ${pct(observed.denial_rate)}`,
+    tokens_rise: `${tokens(base?.median_tokens)} → ${tokens(observed.median_tokens)}`,
+  };
+  return (
+    <span data-testid="rsi-stage-cause">
+      {reasons.map((code) => <span key={code} className="block">{reason(code)}{numbers[code] && ` (${numbers[code]})`}</span>)}
+      <span className="block text-muted">{t("canary.samples")} {int(observed.samples)}</span>
+    </span>
+  );
 }
 
 export function ReasonList({ codes }: { codes: string[] }) {

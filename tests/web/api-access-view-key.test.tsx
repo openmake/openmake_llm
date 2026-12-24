@@ -71,7 +71,7 @@ test('비밀번호를 확인하면 값을 가린 채 보이고, 보기·복사 �
     assert.ok(!document.body.innerHTML.includes('secret'), '처음에는 가린다');
     await h.click(t.view.show);
     assert.equal(value().textContent, KEY);
-    assert.equal(document.querySelector('img'), null, '값은 글자로만 넣는다');
+    assert.ok(document.querySelector('img') === null, '값은 글자로만 넣는다');
     await h.click(t.reveal.copyKey);
     assert.deepEqual(h.copied, [KEY]);
     await h.click(t.reveal.dismiss);

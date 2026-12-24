@@ -55,8 +55,8 @@ test('알약의 접근 가능한 이름은 `출처 N: 제목`, 화면 글자는 
   assert.equal(mark?.getAttribute('data-initial'), 'D');
   assert.equal(mark?.getAttribute('aria-hidden'), 'true');
   assert.ok(SOURCE_MARK_TONES.some((tone) => mark?.className.split(/\s+/).includes(tone)), '글자 원 바탕은 모델 색 토큰 클래스');
-  assert.equal(pill.querySelector('[data-more]'), null, '혼자인 인용엔 +N 이 없다');
-  assert.equal(doc.querySelector('img'), null, '원격 파비콘을 받지 않는다');
+  assert.ok(pill.querySelector('[data-more]') === null, '혼자인 인용엔 +N 이 없다');
+  assert.ok(doc.querySelector('img') === null, '원격 파비콘을 받지 않는다');
 });
 
 test('복사 결과 — 도메인·글자 원 글자는 섞이지 않고 번호만 남는다(앞 0폭 공백 규칙 유지)', () => {
@@ -149,10 +149,10 @@ test('미리보기 — 마우스를 올리면 열리고 벗어나면 닫힌다(�
   const p = await mount('근거 [출처 2].');
   await p.pointer('pointerover', 'touch', p.pill());
   await p.wait(CITATION_HOVER_OPEN_MS + 30);
-  assert.equal(p.dialog(), null, '터치는 누르기로만 연다');
+  assert.ok(p.dialog() === null, '터치는 누르기로만 연다');
 
   await p.pointer('pointerover', 'mouse', p.pill());
-  assert.equal(p.dialog(), null, '스쳐 지나가면 열지 않게 잠깐 기다린다');
+  assert.ok(p.dialog() === null, '스쳐 지나가면 열지 않게 잠깐 기다린다');
   await p.wait(CITATION_HOVER_OPEN_MS + 30);
   assert.ok(p.dialog(), '올려 두면 열린다');
   assert.equal(p.pill().getAttribute('aria-expanded'), 'true');
@@ -160,7 +160,7 @@ test('미리보기 — 마우스를 올리면 열리고 벗어나면 닫힌다(�
 
   await p.pointer('pointerout', 'mouse', p.pill());
   await p.wait(CITATION_HOVER_CLOSE_MS + 30);
-  assert.equal(p.dialog(), null, '벗어나면 닫힌다');
+  assert.ok(p.dialog() === null, '벗어나면 닫힌다');
   await act(async () => p.root.unmount());
 });
 
@@ -173,12 +173,12 @@ test('미리보기 — 누르기(터치·키보드)는 종전처럼 열고 닫�
   await p.wait(CITATION_HOVER_CLOSE_MS + 30);
   assert.ok(p.dialog(), '누른 미리보기는 남는다');
   await p.click(p.pill());
-  assert.equal(p.dialog(), null);
+  assert.ok(p.dialog() === null);
 
   // Escape 로 닫힌다
   await p.click(p.pill());
   await act(async () => { document.dispatchEvent(new p.dom.window.KeyboardEvent('keydown', { key: 'Escape' })); });
-  assert.equal(p.dialog(), null);
+  assert.ok(p.dialog() === null);
   await act(async () => p.root.unmount());
 });
 

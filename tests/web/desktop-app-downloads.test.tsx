@@ -141,7 +141,7 @@ test('sha256 이 null 이면 SHA-256 줄과 복사 버튼을 그리지 않는다
   await withPage([ok({ windows: { ...win, sha256: null } })], async ({ text, downloads, button }) => {
     assert.equal(downloads().length, 1);
     assert.ok(!text().includes(messages.desktopApp.sha256));
-    assert.equal(button(copyLabel('Windows')), undefined);
+    assert.ok(button(copyLabel('Windows')) === undefined);
   });
 });
 
@@ -150,7 +150,7 @@ test('404: 게시본 없음 문구만, 받기 링크·설치 안내·다시 시�
     assert.ok(text().includes(messages.desktopApp.notPublished));
     assert.equal(downloads().length, 0);
     assert.ok(!text().includes(messages.desktopApp.install.title));
-    assert.equal(button(messages.desktopApp.retry), undefined);
+    assert.ok(button(messages.desktopApp.retry) === undefined);
     assert.equal(requests(), 1);
   });
 });
@@ -166,7 +166,7 @@ test('500: 오류 문구와 다시 시도 — 재요청 중엔 로딩만 보이�
     assert.ok(retry);
     await click(retry);
     assert.ok(text().includes(messages.desktopApp.loading));
-    assert.equal(button(messages.desktopApp.retry), undefined);
+    assert.ok(button(messages.desktopApp.retry) === undefined);
     assert.equal(requests(), 2);
     await act(async () => { release(); });
     for (let i = 0; i < 5; i += 1) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });

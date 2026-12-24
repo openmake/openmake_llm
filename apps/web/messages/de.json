@@ -306,6 +306,19 @@
       "title": "Neue Hinweise vorab erhalten",
       "description": "Wendet aus früheren Fehlern gelernte Hinweise auf Ihre Chats und Agentenaufgaben an, bevor alle sie erhalten. Sie werden noch getestet: Antworten können sich ändern oder schlechter werden. Zur Bewertung nutzen wir nur Signale wie Erfolg oder Fehlschlag, Fehlerarten und Werkzeugnamen und speichern den Text Ihrer Gespräche nicht. Sie können dies jederzeit ausschalten.",
       "notAccepting": "Derzeit werden keine neuen Teilnehmenden aufgenommen. Wenn Sie dies ausschalten, können Sie es bis dahin nicht wieder einschalten.",
+      "failed": "Änderung nicht möglich. Versuchen Sie es gleich noch einmal.",
+      "collectionOff": "Schalten Sie die Signale zur Verbesserung ein, um teilzunehmen.",
+      "collectionOffJoined": "Die Signale zur Verbesserung sind ausgeschaltet, daher erhalten Sie derzeit keine Hinweise, die noch getestet werden. Nach dem Einschalten erhalten Sie sie wieder."
+    },
+    "rsiCollection": {
+      "title": "Signale zur Verbesserung",
+      "description": "Sammelt Signale aus Ihren Chats und Agentenaufgaben, um Hinweise zu erstellen, die frühere Fehler verringern. Der Text Ihrer Gespräche und Ihr Code werden nicht gesammelt. Gespeichert werden nur Ergebnisse wie Erfolg, Fehlschlag oder Abbruch, Werkzeugnamen, Fehlerarten und Häufigkeiten, und zwar für einen festgelegten Zeitraum. Beim Ausschalten werden auch bereits gesammelte Signale gelöscht.",
+      "retention": "Die Aufbewahrungsdauer beträgt {days} Tage.",
+      "inactive": "Dieser Server sammelt derzeit keine Signale. Sie können die Einstellung trotzdem im Voraus ändern.",
+      "confirmTitle": "Signalerfassung ausschalten?",
+      "confirm": "Die bisher gesammelten Signale werden gelöscht. Dies lässt sich nicht rückgängig machen.\nHinweise, die nur auf Ihren Signalen beruhen, werden innerhalb einer Stunde gelöscht, und Sie erhalten keine Hinweise mehr, die noch getestet werden.\nWenn Sie dies wieder einschalten, werden Signale aus der Zwischenzeit nicht nachträglich gesammelt.",
+      "turnOff": "Ausschalten und löschen",
+      "turnedOff": "Die Signalerfassung ist ausgeschaltet. Gelöschte Signale: {count}.",
       "failed": "Änderung nicht möglich. Versuchen Sie es gleich noch einmal."
     }
   },
@@ -4551,6 +4564,8 @@
     "views": {
       "queue": "Kandidaten",
       "rubrics": "Rubriken",
+      "suggestions": "Aufräumvorschläge",
+      "issues": "Issue-Entwürfe",
       "cycles": "Vorschlagszyklen",
       "canary": "Canary",
       "metrics": "Kennzahlen",
@@ -4593,6 +4608,7 @@
       "released": "Der Stopp ist aufgehoben."
     },
     "queue": {
+      "outdated": "Veraltet · neu messen",
       "status": "Status",
       "allStatuses": "Alle Status",
       "withCount": "{name} ({count})",
@@ -4666,7 +4682,10 @@
       "oneUser": "Diese Belege stammen von einer einzigen Person. Achten Sie besonders darauf, dass weder ihr Name noch interne Begriffe im Text stehen.",
       "oneOrganization": "Diese Belege stammen nur von Personen einer einzigen Organisation. Begriffe, die nur dort üblich sind, könnten an andere Organisationen gelangen.",
       "noKinds": "Dieser Server nennt die Signalarten noch nicht. Sichtbar sind nur die Zahl der Signale und Personen.",
-      "anchorRepeated": "Wiederholt verschlechterte Fälle"
+      "anchorRepeated": "Wiederholt verschlechterte Fälle",
+      "remeasured": "Dieser Kandidat wurde geschlossen, weil sein Ergebnis veraltet war. Derselbe Text wird als neuer Kandidat erneut gemessen:",
+      "anchorBlocked": "Zurückgestellt: Bisher gelöste Fälle haben sich wiederholt verschlechtert. So ist keine Genehmigung möglich.",
+      "judgmentOutdated": "Nach dem Urteil haben sich die Regeln geändert. Dieses Ergebnis ist veraltet und reicht für eine Genehmigung nicht aus."
     },
     "evaluation": {
       "title": "Bewertung",
@@ -4717,7 +4736,15 @@
       "demote": "Zurückstufen",
       "demoteConfirm": "Beendet die Anwendung in allen Stufen und vermerkt dies im Ablehnungsregister. Dies lässt sich nicht rückgängig machen.",
       "demoteDone": "Zurückgestuft.",
-      "changed": "Der Status hat sich inzwischen geändert, daher wurde der Dialog geschlossen. Prüfen Sie den aktuellen Status und entscheiden Sie erneut."
+      "changed": "Der Status hat sich inzwischen geändert, daher wurde der Dialog geschlossen. Prüfen Sie den aktuellen Status und entscheiden Sie erneut.",
+      "remeasure": "Nach aktuellen Regeln neu messen",
+      "remeasureConfirm": "Schließt diesen Kandidaten und legt einen neuen mit demselben Text an. Der neue Kandidat durchläuft Bewertung, Gate und Genehmigung von vorn. Das ist keine Ablehnung und wird nicht im Ablehnungsregister vermerkt.",
+      "remeasureDone": "Neuer Kandidat angelegt. Beginnen Sie wieder mit der Bewertung.",
+      "openNext": "Neuen Kandidaten #{id} öffnen",
+      "stoppedMeanwhile": "Inzwischen wurden alle Hinweise gestoppt, daher wurde diese Entscheidung nicht übernommen.",
+      "resume": "Fortsetzen",
+      "resumeConfirm": "Wendet die Hinweise wieder in derselben Stufe an. Die Sicherheitsereignisse unten gelten als geprüft und zählen nicht mehr. Bei einem neuen Ereignis wird erneut pausiert.",
+      "resumeDone": "Fortgesetzt."
     },
     "dialog": {
       "reason": "Grund",
@@ -4725,6 +4752,11 @@
       "reasonHint": "Erforderlich. Wird im Audit-Protokoll gespeichert.",
       "cancel": "Abbrechen",
       "failed": "Vorgang nicht möglich."
+    },
+    "refused": {
+      "rubric_has_candidate": "Aus dieser Rubrik ist bereits ein Kandidat entstanden. Entscheiden Sie beim Kandidaten.",
+      "cycle_running": "Es läuft bereits ein Zyklus. Starten Sie den nächsten, wenn er beendet ist.",
+      "suggestion_decided": "Darüber wurde bereits entschieden oder der Hinweis ist nicht mehr aktiv. Die Liste wurde neu geladen."
     },
     "blocked": {
       "unknown": "Derzeit nicht möglich.",
@@ -4736,18 +4768,25 @@
       "already_decided": "Bereits entschieden.",
       "not_approved": "Nicht genehmigt.",
       "widest": "Weiteste konfigurierte Stufe erreicht.",
-      "narrowest": "Es gibt keine engere Stufe."
+      "narrowest": "Es gibt keine engere Stufe.",
+      "judgment_outdated": "Nach dem Urteil haben sich die Gate-Regeln oder der Testsatz geändert. Auf dieser Grundlage ist keine Genehmigung möglich; der Kandidat muss nach den aktuellen Regeln erneut gemessen werden.",
+      "paused": "Pausierte Hinweise lassen sich nicht erweitern. Setzen Sie sie zuerst fort oder stufen Sie sie zurück.",
+      "not_paused": "Nicht pausiert, daher gibt es nichts fortzusetzen.",
+      "kill_switch": "Alle Hinweise sind gestoppt, daher ist dies nicht möglich. Heben Sie zuerst oben auf der Seite den Stopp auf.",
+      "no_review_hash": "Der Wert, der die Genehmigung an den angezeigten Inhalt bindet, fehlt. Daher ist keine Genehmigung möglich. Aktualisieren Sie und prüfen Sie den Inhalt erneut."
     },
     "canary": {
       "empty": "Keine genehmigten Hinweise.",
       "emptyHint": "Nach einer Genehmigung sehen Sie hier Stufe und Kennzahlen.",
       "injectionOff": "Das Anwenden von Hinweisen ist aus (RSI_INJECTION_ENABLED), daher werden auch genehmigte Hinweise nicht verwendet.",
-      "limits": "Automatische Rückstufung, wenn sich gegenüber der Basis die Erfolgsquote um {success} oder die Ablehnungsquote um {denial} verändert (ab {samples} Stichproben), oder bei jedem Sicherheitsereignis.",
+      "limits": "Automatische Rückstufung, wenn sich gegenüber der Basis die Erfolgsquote um {success} oder die Ablehnungsquote um {denial} verändert (ab {samples} Stichproben).",
       "state": "Überwachung",
       "states": {
         "collecting": "Sammelt Stichproben",
         "ok": "In Ordnung",
-        "breached": "Über der Grenze · automatische Rückstufung"
+        "breached": "Über der Grenze",
+        "breachedPaused": "Über der Grenze · pausiert",
+        "breachedDemoted": "Über der Grenze · automatische Rückstufung"
       },
       "since": "Seit {time}",
       "observedAt": "Zuletzt geprüft {time}",
@@ -4758,6 +4797,8 @@
       "avgTokens": "Tokens im Schnitt",
       "safetyEvents": "Sicherheitsereignisse",
       "notObserved": "Noch nichts beobachtet.",
+      "feedback": "Gefällt: {liked} · Gefällt nicht: {disliked}",
+      "noBaseline": "{surface}: Die Anfrageprotokollierung ist aus, daher fehlt eine Vergleichsbasis. Sinkt die Erfolgsquote, wird ein Hinweis nicht automatisch zurückgestuft. Überwacht werden nur von Sicherheitsregeln blockierte Aufrufe.",
       "demotions": "Rückstufungen (letzte {days} Tage)",
       "noDemotions": "Kein Hinweis wurde zurückgestuft.",
       "candidate": "Kandidat",
@@ -4769,7 +4810,21 @@
       "user": "Person",
       "optedInAt": "Teilnahme seit",
       "limitTokens": "Auch bei einer Veränderung des Token-Medians um {tokens}.",
-      "medianTokens": "Token-Median"
+      "medianTokens": "Token-Median",
+      "limitErrors": "Der Unterschied muss zudem das {times}-Fache des Standardfehlers übersteigen.",
+      "limitSafety": "Ein Sicherheitsereignis pausiert die Hinweise. Bei Ereignissen von {users} oder mehr verschiedenen Benutzern oder deutlich häufiger als in der Basis folgt die Rückstufung.",
+      "audiences": {
+        "admin": "Vergleich unter Administratoren",
+        "opt_in": "Vergleich unter Teilnehmenden",
+        "all": "Vergleich mit allen Benutzern"
+      },
+      "safetyUsers": "Benutzer: {count}",
+      "scopes": "Hinweise je Geltungsbereich (letzte {days} Tage)",
+      "scopesHelp": "Passt nicht alles in einen Durchgang, entfällt ein Teil der Hinweise. Ein Durchgang kann mehrere Geltungsbereiche umfassen, daher kann auch ein Bereich mit wenigen Hinweisen überlaufen.",
+      "scopeLive": "Angewendet",
+      "scopeTurns": "Betroffene Durchgänge",
+      "scopeCrowded": "Läuft oft über",
+      "scopeOverflow": "Überläufe"
     },
     "metrics": {
       "period": "Zeitraum",
@@ -4781,12 +4836,14 @@
       "decisionHours": "Zeit bis zur Entscheidung (Median)",
       "expired": "Abgelaufen",
       "demoted": "Zurückgestuft",
-      "autoDemoted": "Davon automatisch",
+      "autoDemoted": "Automatisch zurückgestuft",
       "flow": "Kandidaten und Bewertung",
       "proposed": "Neue Vorschläge",
       "judged": "Beurteilte Kandidaten",
       "approved": "Genehmigt",
       "waiting": "Warten auf Genehmigung",
+      "openSuggestions": "Offene Aufräumvorschläge",
+      "openIssues": "Offene Issue-Entwürfe",
       "finishedTasks": "Beendete Agentenaufgaben",
       "evaluationRuns": "Bewertungsläufe",
       "evaluationTokens": "Tokens für Bewertungen",
@@ -4826,8 +4883,10 @@
         "evidenceRetention": "Aufbewahrung der Belege",
         "draftRetention": "Aufbewahrung der Rubrikentwürfe",
         "canaryStages": "Canary-Stufen",
-        "canaryLimits": "Automatische Rückstufung",
-        "proposalLimits": "Grenzen für Vorschläge"
+        "canaryLimits": "Automatische Rückstufung und Pause",
+        "proposalLimits": "Grenzen für Vorschläge",
+        "singleOrgEvidence": "Vorschläge aus Belegen nur einer Organisation",
+        "skillRevisions": "Vorschläge für Skill-Überarbeitungen"
       }
     },
     "lineage": {
@@ -4836,11 +4895,21 @@
       "none": "Dieser Server liefert keine Herkunft für diesen Kandidaten.",
       "self": "Dieser Kandidat #{id}",
       "siblings": "Weitere Kandidaten aus derselben Rubrik",
+      "before": {
+        "remeasured": "Als veraltet geschlossen",
+        "consolidated": "Zusammengeführt aus"
+      },
+      "after": {
+        "remeasured": "Erneut gemessen als",
+        "consolidated": "Zusammengeführt in"
+      },
       "nodes": {
         "skill_version": "Zu ändernde Skill-Version"
       },
       "kinds": {
-        "renewed": "Ablauf verlängert"
+        "renewed": "Ablauf verlängert",
+        "paused": "Pausiert",
+        "resumed": "Fortgesetzt"
       }
     },
     "statuses": {
@@ -4952,6 +5021,12 @@
       "admin": "Von Admin gestartet"
     },
     "reasons": {
+      "answer_schema": "Antwort im falschen Format",
+      "merge_schema": "Zusammengeführter Text im falschen Format",
+      "review_schema": "Antwort der Überschneidungsprüfung im falschen Format",
+      "not_code": "Kein Codefehler",
+      "code_location": "Enthält eine Codestelle",
+      "protected": "Will eine Schutzvorrichtung ändern",
       "not_evaluated": "Nicht bewertet",
       "evaluation_running": "Bewertung noch nicht beendet",
       "evaluation_budget_exceeded": "Bewertung wegen Budget gestoppt",
@@ -5040,6 +5115,70 @@
       "rejected": "Abgelehnt",
       "retired": "Nicht mehr verwendet"
     },
+    "suggestions": {
+      "help": "Wenn sich aktive Hinweise überschneiden, widersprechen oder lange ungenutzt bleiben, schlägt ein Zyklus vor, aufzuräumen. Bis Sie hier entscheiden, ändert sich nichts.",
+      "empty": "Keine Aufräumvorschläge zu entscheiden.",
+      "emptyFiltered": "Keine Aufräumvorschläge mit diesem Status.",
+      "statuses": {
+        "open": "Entscheidung offen",
+        "accepted": "Angenommen",
+        "dismissed": "Abgelehnt"
+      },
+      "kinds": {
+        "merge": "Hinweise zusammenführen",
+        "conflict": "Widersprüchliche Hinweise",
+        "retire": "Hinweis zurückstufen"
+      },
+      "reasons": {
+        "duplicate": "Diese Hinweise sagen dasselbe.",
+        "crowded": "In diesem Geltungsbereich passen oft nicht alle Hinweise hinein und einige entfallen. Zusammenführen schafft Platz.",
+        "conflict": "Diese Hinweise können gemeinsam gelten, widersprechen sich aber. Einer muss zurückgestuft werden.",
+        "superseded": "Ein neuerer, aus diesem zusammengeführter Hinweis gilt inzwischen für denselben Bereich.",
+        "paused": "Seit mehr als {days} Tagen pausiert.",
+        "unused": "Seit {days} Tagen kein einziges Mal angewendet."
+      },
+      "manyScopes": "Mehrere Geltungsbereiche",
+      "originals": "Derzeit aktive Hinweise",
+      "draft": "Zusammengeführter Text",
+      "merge": "Zusammengeführten Kandidaten anlegen",
+      "mergeConfirm": "Aus dem zusammengeführten Text entsteht ein Kandidat im Entwurf. Die ursprünglichen Hinweise bleiben aktiv. Sie entfallen erst, wenn der neue Kandidat bewertet, genehmigt und angewendet ist.",
+      "mergeDone": "Neuer Kandidat angelegt.",
+      "merged": "Aus dem zusammengeführten Text wurde ein neuer Kandidat angelegt. Er gilt erst nach Bewertung und Genehmigung.",
+      "demote": "#{id} zurückstufen",
+      "demoteConfirm": "Dieser Hinweis wird nicht mehr angewendet. Das lässt sich nicht rückgängig machen. Er gilt nicht als schlecht und kommt daher nicht ins Ablehnungsregister.",
+      "demoteDone": "Hinweis zurückgestuft.",
+      "dismiss": "Ablehnen",
+      "dismissConfirm": "Die Hinweise bleiben unverändert. Derselbe Vorschlag erscheint eine Zeit lang nicht wieder.",
+      "dismissDone": "Vorschlag abgelehnt.",
+      "decidedAt": "Entschieden am {time}"
+    },
+    "issues": {
+      "help": "Ein Modell hat diese Fehler als Issue beschrieben, weil sie nach Codefehlern aussehen, die Hinweise nicht beheben. Der Server sendet sie nirgendwohin. Lesen Sie sie und übertragen Sie sie selbst in Ihren Issue-Tracker.",
+      "empty": "Keine Issue-Entwürfe zu übertragen.",
+      "emptyFiltered": "Keine Issue-Entwürfe mit diesem Status.",
+      "statuses": {
+        "open": "Entscheidung offen",
+        "accepted": "Übertragen",
+        "dismissed": "Abgelehnt"
+      },
+      "reasons": {
+        "proposal_failed": "Mehrere Versuche, einen Hinweis gegen diesen Fehler zu schreiben, sind gescheitert.",
+        "guidance_failed": "Ein Hinweis gegen diesen Fehler ist in der Bewertung oder im Canary ausgeschieden.",
+        "widespread_error": "Derselbe Tool-Fehler trat bei mehreren Nutzern und Modellen auf."
+      },
+      "untitled": "Issue-Entwurf",
+      "readFirst": "Ein Modell hat diesen Text geschrieben, die Ursache ist nicht bestätigt. Prüfen Sie vor einer Veröffentlichung, dass keine Kundennamen oder internen Namen darin stehen.",
+      "copyTitle": "Titel kopieren",
+      "copyBody": "Text kopieren",
+      "copied": "Kopiert.",
+      "copyFailed": "Kopieren fehlgeschlagen. Markieren und kopieren Sie den Text selbst.",
+      "accept": "Als Issue übertragen",
+      "acceptConfirm": "Es wird nur vermerkt, dass Sie den Entwurf übertragen haben. Sonst ändert sich nichts. Mit der Issue-Nummer oder dem Link in der Begründung finden Sie ihn später leichter.",
+      "acceptDone": "Als übertragen vermerkt.",
+      "dismissConfirm": "Der Text des Entwurfs wird gelöscht. Das lässt sich nicht rückgängig machen. Ein Entwurf zum selben Fehler erscheint eine Zeit lang nicht wieder.",
+      "dismissDone": "Entwurf abgelehnt.",
+      "erased": "Der Entwurf wurde abgelehnt, sein Text ist gelöscht."
+    },
     "cycles": {
       "run": "Zyklus jetzt starten",
       "runHelp": "Erstellt aus den gesammelten Belegen Rubrikentwürfe und Kandidaten, ohne auf den geplanten Zyklus zu warten.",
@@ -5072,6 +5211,15 @@
     "pending": {
       "notice": "Kandidaten zur Selbstverbesserung, die auf Genehmigung warten: {count}",
       "open": "In Selbstverbesserung entscheiden"
+    },
+    "paused": {
+      "badge": "Pausiert",
+      "title": "Pausiert. Derzeit wird es bei niemandem angewendet.",
+      "help": "Die Stufe bleibt erhalten. Prüfen Sie, was passiert ist, und setzen Sie fort oder stufen Sie zurück.",
+      "at": "Pausiert am",
+      "eventsValue": "{events} · Benutzer: {users}",
+      "reason": "Grund",
+      "notice": "Pausierte Hinweise: {count}. Sie werden bei niemandem angewendet. Entscheiden Sie, ob sie fortgesetzt oder zurückgestuft werden."
     }
   }
 }

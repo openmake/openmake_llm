@@ -114,7 +114,7 @@ test('New Chat closes the mobile drawer and clears an unsent message on the same
       assert.ok(newChat);
       await view.click(newChat);
 
-      assert.equal(drawer(), null);
+      assert.ok(drawer() === null);
       assert.equal(composer.value, '');
       assert.equal(useAppStore.getState().currentSessionId, null);
       assert.equal(useAppStore.getState().inputDraft, '');

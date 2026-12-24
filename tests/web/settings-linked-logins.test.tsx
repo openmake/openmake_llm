@@ -112,7 +112,7 @@ test('그 사이 마지막 수단이 됐으면 거절을 화면 언어로 알리
     await h.click('Google');
     assert.equal(document.querySelector('[role="alert"]')!.textContent, t.lastMethod);
     assert.equal(h.button('Google')!.disabled, true);
-    assert.equal(h.button('GitHub'), null);
+    assert.ok(h.button('GitHub') === null);
   } finally { await h.cleanup(); }
 });
 
