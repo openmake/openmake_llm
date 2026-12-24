@@ -5063,6 +5063,7 @@
       "registered_late": "Erst nach Beginn der Bewertung registriert",
       "sealed_reused": "Versiegelte Fälle zweimal geöffnet",
       "case_disclosed": "Ein Fall wurde außerhalb der Bewertung gelesen",
+      "interrupted_too_often": "Zu oft unterbrochen oder zu viele Paare während der Messung verworfen, um dem Ergebnis zu vertrauen",
       "ring0_unverified": "Hash der Bewertungsregeln nicht prüfbar",
       "ring0_changed": "Bewertungsregeln nach der Registrierung geändert",
       "overfit": "Auf die Bewertungsfragen zugeschnitten",

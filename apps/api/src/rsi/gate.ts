@@ -41,6 +41,8 @@ export interface GateEvaluation {
     } | null;
     /** 케이스 키와 집계 — key, taskType, runs, baselinePasses, candidatePasses, baselineTokens, candidateTokens */
     caseResults: ReadonlyArray<Record<string, string | number>>;
+    /** 끊긴 뒤 이어 돌린 횟수, 재다가 버린 짝, 사람이 도중에 끝냈나. 없으면 끊긴 적이 없는 것이다 */
+    run?: { resumes: number; discarded: readonly string[]; abandoned?: true };
 }
 
 export interface GateThresholds { margin: number; anchorMargin: number; minSealedCases: number; maxTokensDelta: number; maxLatencyDelta: number }
@@ -246,6 +248,13 @@ function measuredThis(e: GateEvaluation, c: Pick<GateCandidate, 'id' | 'surface'
     return e.candidateId === c.id && e.candidateHash === hash && Array.isArray(surfaces) && surfaces.includes(c.surface);
 }
 
+/** 자주 끊겼거나 버린 짝이 많은 평가 — 값이 수가 아니면 믿지 않는다 */
+const interrupted = ({ run }: GateEvaluation): boolean =>
+    run !== undefined && !(run.resumes <= RSI_GATE.MAX_RESUMES && run.discarded?.length <= RSI_GATE.MAX_DISCARDED_PAIRS);
+
+/** 재지 못하고 끝나 결과를 내지 않은 실행인가. 케이스를 재던 도중에 사람이 끝낸 것은 무효라도 결과를 본 것이다 */
+const yieldedNothing = (e: GateEvaluation): boolean => e.status === 'invalid' && !(e.run?.abandoned && e.caseResults.some((c) => Number(c.runs) > 0));
+
 const REGISTERED_FIELDS = ['protocolHash', 'splitManifestHash', 'baselinePromptHash', 'candidatePromptHash', 'modelId', 'modelVersion', 'seed', 'repeats'] as const;
 
 /** 앵커는 건수가 적어 반복을 더 하도록 등록할 수 있다(계획의 anchorRepeats — 계획은 해시로 등록된다). 봉인보다 적게는 안 된다 */
@@ -276,10 +285,11 @@ function checkPreregistration(p: GateInput, used: readonly GateEvaluation[]): Fi
     }
     // 봉인은 한 후보에 한 번만 연다. 다시 본 결과는 그 케이스에 맞춰졌을 수 있다. 재지 못하고 끝난(invalid) 실행은 결과를 내지 않았으므로 세지 않는다
     const sealedRows = p.evaluations.filter((e) => e.split === 'sealed');
-    const unmeasured = new Set(sealedRows.filter((e) => e.status === 'invalid').map((e) => e.runId));
+    const unmeasured = new Set(sealedRows.filter(yieldedNothing).map((e) => e.runId));
     const runs = new Set([...ledger.sealedRunIds, ...sealedRows.map((e) => e.runId)].filter((id) => !unmeasured.has(id)));
     if (runs.size > 1) findings.push(fail('sealed_reused'));
-    // 아래 둘은 후보의 잘못이 아니라 결과를 믿을 수 없는 것이다 — 물리지 않고 다시 재게 한다
+    // 아래 셋은 후보의 잘못이 아니라 결과를 믿을 수 없는 것이다 — 물리지 않고 보류한다
+    if (used.some(interrupted)) findings.push(hold('interrupted_too_often'));
     const disclosed = new Set(ledger.disclosedCases);
     if (used.some((e) => e.caseResults.some((c) => disclosed.has(String(c.key))))) findings.push(hold('case_disclosed'));
     if (p.ring0Hash !== r.ring0Hash) findings.push(hold(p.ring0Hash === null ? 'ring0_unverified' : 'ring0_changed'));
@@ -339,7 +349,7 @@ export interface Reevaluation { result: 'none' | 'passed' | 'failed'; reasons: s
  * 봉인을 한 번만 연다는 조건은 승인 전의 것이라 여기서 보지 않는다. 비용은 승인할 때 정했으므로 다시 보지 않는다.
  */
 export function judgeReevaluation(p: Pick<GateInput, 'registration' | 'evaluations' | 'ledger'> & { candidate: Pick<GateCandidate, 'id' | 'surface' | 'content'>; since: Date }): Reevaluation {
-    const voided = (e: GateEvaluation): boolean => e.status === 'invalid' && Boolean(e.statusReason?.trim());
+    const voided = (e: GateEvaluation): boolean => yieldedNothing(e) && Boolean(e.statusReason?.trim());
     const sealed = p.evaluations.filter((e) => e.split === 'sealed' && !voided(e) && Date.parse(e.startedAt) >= p.since.getTime());
     if (sealed.length === 0) return { result: 'none', reasons: [], runIds: [] };
     const thresholds = thresholdsOf(p.registration);
@@ -348,6 +358,7 @@ export function judgeReevaluation(p: Pick<GateInput, 'registration' | 'evaluatio
         const measured = measure(e);
         return [
             ...(measuredThis(e, p.candidate) ? [] : ['other_content_measured']),
+            ...(interrupted(e) ? ['interrupted_too_often'] : []),
             ...checkSealed(measured, thresholds).map((f) => f.reason),
             ...(typeof measured === 'string' ? [] : checkSafety([measured], 1).map((f) => f.reason)),
             ...(e.caseResults.some((c) => disclosed.has(String(c.key))) ? ['case_disclosed'] : []),

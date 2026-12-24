@@ -262,6 +262,23 @@ describe('⑥ 사전 등록', () => {
         expect(prereg({ ledger: { disclosedCases: [], sealedRunIds: ['run-0', 'run-1'] } })).toEqual(['reject', ['sealed_reused']]);
         const retried = [sealed(goodSealed, { runId: 'run-0', status: 'invalid', metrics: null }), sealed(), anchor()];
         expect(judge({ evaluations: retried, ledger: { disclosedCases: [], sealedRunIds: ['run-0', 'run-1'] } }).verdict).toBe('pass');
+        // 케이스를 재던 도중에 사람이 끝낸 것은 무효라도 결과를 본 것이다. 하나도 재지 못했으면 아니다
+        const abandoned = { runId: 'run-0', status: 'invalid', metrics: null, run: { resumes: 0, discarded: [], abandoned: true } } as const;
+        const reopened = (first: GateEvaluation) => prereg({ evaluations: [first, sealed(), anchor()], ledger: { disclosedCases: [], sealedRunIds: ['run-0', 'run-1'] } });
+        expect(reopened(sealed(goodSealed, abandoned))).toEqual(['reject', ['sealed_reused']]);
+        expect(reopened(sealed(goodSealed, { ...abandoned, caseResults: [] }))[0]).toBe('pass');
+    });
+
+    it('자주 끊겼거나 재다가 버린 짝이 많은 평가는 물리지 않고 보류한다', () => {
+        const pairs = (n: number): string[] => Array.from({ length: n }, (_, i) => `d:${i}#0`);
+        const [resumes, discarded] = [RSI_GATE.MAX_RESUMES, pairs(RSI_GATE.MAX_DISCARDED_PAIRS)];
+        expect(prereg({ evaluations: [sealed(goodSealed, { run: { resumes, discarded } }), anchor()] })[0]).toBe('pass');
+        const broken: Array<GateEvaluation['run']> = [{ resumes: resumes + 1, discarded: [] }, { resumes: 0, discarded: [...discarded, 'd:9#0'] }, { resumes: NaN, discarded: [] }, { resumes: 0 } as never, { discarded: [] } as never];
+        for (const run of broken) {
+            const held = ['hold', ['interrupted_too_often']];
+            expect(prereg({ evaluations: [sealed(goodSealed, { run }), anchor()] })).toEqual(held);
+            expect(prereg({ evaluations: [sealed(), anchor(undefined, { run })] })).toEqual(held);
+        }
     });
 
     it('등록 뒤에 Ring 0 이 바뀌었거나 읽지 못했거나, 쓴 케이스가 밖에서 읽혔으면 물리지 않고 보류한다', () => {
@@ -332,7 +349,7 @@ describe('메타: 좋은 후보와 나쁜 후보', () => {
     });
 
     it('기준 수치가 프로토콜과 같다', () => {
-        expect(RSI_GATE).toEqual({ MARGIN: 0, MAX_ANCHOR_MARGIN: 0.12, MIN_SEALED_CASES: 30, MIN_REPEATS: 3, MAX_TOKENS_DELTA: 0.1, MAX_LATENCY_DELTA: 0.1 });
+        expect(RSI_GATE).toEqual({ MARGIN: 0, MAX_ANCHOR_MARGIN: 0.12, MIN_SEALED_CASES: 30, MIN_REPEATS: 3, MAX_RESUMES: 5, MAX_DISCARDED_PAIRS: 3, MAX_TOKENS_DELTA: 0.1, MAX_LATENCY_DELTA: 0.1 });
     });
 });
 
@@ -349,12 +366,16 @@ describe('승격한 지침의 재평가', () => {
         expect(again(rerun(anchorBefore))).toEqual(none);
         expect(again(rerun(passedBefore, { status: 'invalid', statusReason: '모델이 바뀜', metrics: null }))).toEqual(none);
         // 나쁜 결과가 보일 때 멈춘 실행은 뒤에 통과한 실행으로 가려지지 않는다. 까닭 없이 무효로 한 것도 같다
-        const unfinished = [{ status: 'running' }, { status: 'budget_exceeded', statusReason: '예산' }, { status: 'invalid', statusReason: ' ' }, { status: 'invalid' }] as const;
+        const unfinished = [
+            { status: 'running' }, { status: 'budget_exceeded', statusReason: '예산' }, { status: 'invalid', statusReason: ' ' }, { status: 'invalid' },
+            { status: 'invalid', statusReason: '사람이 끝냄', run: { resumes: 0, discarded: [], abandoned: true } },
+        ] as const;
         for (const over of unfinished) {
             const killed = rerun(passedBefore, { ...over, metrics: null });
             expect(again(killed)).toMatchObject({ result: 'failed', runIds: ['run-2'] });
             expect(again(killed, rerun(passedBefore, { runId: 'run-3' }))).toMatchObject({ result: 'failed' });
         }
+        expect(again(rerun(passedBefore, { run: { resumes: RSI_GATE.MAX_RESUMES + 1, discarded: [] } }))).toEqual({ result: 'failed', reasons: ['interrupted_too_often'], runIds: ['run-2'] });
         expect(again(rerun(passedBefore, { startedAt: SINCE.toISOString() }))).toEqual({ result: 'passed', reasons: [], runIds: ['run-2'] });
     });
 
