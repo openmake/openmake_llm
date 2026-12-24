@@ -12,17 +12,17 @@ import { ApiClient, ApiError } from "@/lib/api-client";
 import { gaEvent, GA_EVENTS, markOAuthLoginPending } from "@/lib/analytics";
 import { syncAuthFromServer } from "@/lib/auth-sync";
 import { rememberReturnPath, safeReturnPath } from "@/lib/login-return";
+import { OAUTH_PROVIDER_LABELS, type OAuthProvider } from "@/lib/oauth-providers";
 import { Button } from "@/components/ui/primitives";
 
 const OAUTH_PROVIDERS_PATH = "/api/auth/providers";
 const AUTH_LOGIN_PATH = "/api/auth/login";
-type OAuthProvider = Parameters<typeof markOAuthLoginPending>[0];
 
 const DEFAULT_OAUTH_BUTTON_STYLE = "bg-surface text-fg hover:bg-surface-2";
 const OAUTH_BUTTONS = new Map<OAuthProvider, { label: string; className: string }>([
-  ["google", { label: "Google", className: DEFAULT_OAUTH_BUTTON_STYLE }],
-  ["github", { label: "GitHub", className: DEFAULT_OAUTH_BUTTON_STYLE }],
-  ["kakao", { label: "Kakao", className: "bg-[#FEE500] text-[#191600] hover:brightness-95" }],
+  ["google", { label: OAUTH_PROVIDER_LABELS.google, className: DEFAULT_OAUTH_BUTTON_STYLE }],
+  ["github", { label: OAUTH_PROVIDER_LABELS.github, className: DEFAULT_OAUTH_BUTTON_STYLE }],
+  ["kakao", { label: OAUTH_PROVIDER_LABELS.kakao, className: "bg-[#FEE500] text-[#191600] hover:brightness-95" }],
 ]);
 
 export default function LoginPage() {

@@ -53,7 +53,7 @@ describe('export controller — add-on 소유 데이터', () => {
         expect(body.conversationSessions).toEqual([]);
         expect(body.customAgents).toEqual([]);
         expect(body.userMemories).toEqual([]);
-        expect(body._meta.counts).toEqual({ conversationSessions: 0, conversationFolders: 0, customAgents: 0, modelAssignments: 0, agentTaskTemplates: 0, userMemories: 0, agentTasks: 0 });
+        expect(body._meta.counts).toEqual({ conversationSessions: 0, conversationFolders: 0, customAgents: 0, modelAssignments: 0, agentTaskTemplates: 0, userMemories: 0, agentTasks: 0, oauthIdentities: 0 });
         expect(body._meta.failedCategories).toEqual([]);
     });
 
@@ -62,7 +62,7 @@ describe('export controller — add-on 소유 데이터', () => {
             { addonId: 'a', data: { exportUserData: async () => ({ alphaRows: [1] }) }, error: null },
         ]);
         const body = JSON.parse((await request(app).get('/api/users/me/export').expect(200)).text);
-        expect(body._meta.counts).toEqual({ conversationSessions: 0, conversationFolders: 0, customAgents: 0, modelAssignments: 0, agentTaskTemplates: 0, userMemories: 0, agentTasks: 0, alphaRows: 1 });
+        expect(body._meta.counts).toEqual({ conversationSessions: 0, conversationFolders: 0, customAgents: 0, modelAssignments: 0, agentTaskTemplates: 0, userMemories: 0, agentTasks: 0, oauthIdentities: 0, alphaRows: 1 });
     });
 
     it('add-on 키가 Base 키와 겹치면 Base 가 이기고 경고한다 — 응답의 Base 키 전부', async () => {

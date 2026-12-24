@@ -34,6 +34,8 @@ const BASE_AUDIT_ACTION_SEVERITY = {
     'user.register': 'info',
     // 이메일 미확인 계정에 OAuth 로그인이 붙어 기존 비밀번호·토큰·API 키를 폐기함(보안 점검 A1-1) — 선점 가입 탈취 시도일 수 있다
     'user.unverified_credentials_revoked': 'warning',
+    // 본인이 설정 화면에서 연결된 로그인(OAuth 신원)을 끊음 — details.provider
+    'user.oauth_identity_unlinked': 'info',
     // GDPR Phase D — 14세 미만 가입 대기 (operator 의 guardian verify 필요)
     'minor_pending_registered': 'warning',
     // 보안 변화

@@ -223,6 +223,18 @@
       "title": "Use long-term memory",
       "description": "Turning this off stops applying saved memories to conversations and learning new memories automatically. You can still manage existing memories below."
     },
+    "linkedLogins": {
+      "title": "Connected sign-ins",
+      "connectedAt": "Connected: {date}.",
+      "lastMethod": "This is the only way to sign in to your account, so it can't be disconnected. Set a password first.",
+      "disconnect": "Disconnect",
+      "disconnectAria": "Disconnect {provider}",
+      "confirm": "Disconnect {provider}?\n\nYou'll stay signed in here. If you later sign in with a {provider} account that uses the same email as this account, it will be connected again.",
+      "disconnected": "{provider} disconnected.",
+      "failed": "Couldn't disconnect. Try again later.",
+      "empty": "No social sign-ins are connected. They appear here after you sign in with one.",
+      "loadFailed": "Couldn't load your connected sign-ins. Refresh the page in a moment."
+    },
     "passwordChange": {
       "title": "Change password"
     },

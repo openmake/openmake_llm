@@ -44,6 +44,7 @@ import { ModelPicker } from "@/components/model-picker";
 import { FieldRow } from "@/components/settings/field-row";
 import { MemorySection } from "@/components/settings/memory-section";
 import { OrganizationSection } from "@/components/settings/organization-section";
+import { LinkedLogins } from "@/components/settings/linked-logins";
 import { PasswordForm } from "@/components/settings/password-form";
 import { ProviderKeysSection } from "@/components/settings/provider-keys-section";
 import { ModelAssignmentsSection } from "@/components/settings/model-assignments-section";
@@ -987,6 +988,16 @@ export default function SettingsPage() {
                 </CardHeader>
                 <CardContent className={FIELD_CARD_CONTENT}>
                   <PasswordForm />
+                </CardContent>
+              </Card>
+            )}
+            {activeTab === "security" && !isGuest && (
+              <Card>
+                <CardHeader className="px-[17px]">
+                  <CardTitle>{tSettings("linkedLogins.title")}</CardTitle>
+                </CardHeader>
+                <CardContent className={FIELD_CARD_CONTENT}>
+                  <LinkedLogins />
                 </CardContent>
               </Card>
             )}

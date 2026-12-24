@@ -223,6 +223,18 @@
       "title": "使用长期记忆",
       "description": "关闭后，聊天将停止应用已有记忆，也不会自动学习新记忆。仍可在下方管理已有记忆。"
     },
+    "linkedLogins": {
+      "title": "已关联的登录方式",
+      "connectedAt": "关联时间：{date}。",
+      "lastMethod": "这是登录此账号的唯一方式，无法解除关联。请先设置密码。",
+      "disconnect": "解除关联",
+      "disconnectAria": "解除 {provider} 关联",
+      "confirm": "要解除 {provider} 关联吗？\n\n当前登录状态会保留。以后如果使用与此账号邮箱相同的 {provider} 账号登录，会重新关联。",
+      "disconnected": "已解除 {provider} 关联。",
+      "failed": "解除关联失败。请稍后重试。",
+      "empty": "没有已关联的社交登录。使用社交账号登录后会显示在这里。",
+      "loadFailed": "无法加载已关联的登录方式。请稍后刷新页面。"
+    },
     "passwordChange": {
       "title": "修改密码"
     },

@@ -8,6 +8,7 @@
  */
 import * as bcrypt from 'bcryptjs';
 import { getPool } from './models/unified-database';
+import type { TransactionClient } from './retry-wrapper';
 
 export async function verifyUserPassword(userId: string, password: string): Promise<boolean> {
     const result = await getPool().query<{ password_hash: string }>(
@@ -31,9 +32,10 @@ const PASSWORD_REVOKED_ACTION = 'user.unverified_credentials_revoked';
  * 쓸 수 있는 비밀번호가 있다고 **감사 기록으로 확인되는** 계정인가.
  * users 에는 이를 알려 주는 열이 없다(OAuth 계정도 임의 비밀번호의 해시를 가진다).
  * false 는 "없다"가 아니라 "확인되지 않는다" — 기록 없이 만든 계정(관리자가 만든 뒤 비밀번호로 로그인한 적 없음)이 여기 든다.
+ * @param db 트랜잭션 안에서 부를 때 그 연결
  */
-export async function hasKnownPassword(userId: string): Promise<boolean> {
-    const result = await getPool().query<{ known: boolean }>(
+export async function hasKnownPassword(userId: string, db: Pick<TransactionClient, 'query'> = getPool()): Promise<boolean> {
+    const result = await db.query(
         `SELECT EXISTS (
              SELECT 1 FROM audit_logs
               WHERE ((user_id = $1 AND (action = ANY($2) OR (action = ANY($3) AND details->>'method' = 'password')))
@@ -43,5 +45,5 @@ export async function hasKnownPassword(userId: string): Promise<boolean> {
          ) AS known`,
         [userId, PASSWORD_SET_ACTIONS, PASSWORD_USED_ACTIONS, PASSWORD_REVOKED_ACTION, PASSWORD_CHANGED_ACTION],
     );
-    return result.rows[0].known;
+    return (result.rows[0] as { known: boolean }).known;
 }
