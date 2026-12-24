@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Pool } from 'pg';
+import { CONTROL_CONDITIONS } from '../../../evaluation/rsi/controls';
 import { placeOnFront, toParetoPoint } from '../../../evaluation/rsi/pareto';
 import { readPilotDirections } from '../../../evaluation/rsi/pilot-direction';
 import { loadSplitManifest, splitManifestHash } from '../../../evaluation/rsi/split-manifest';
@@ -26,7 +27,7 @@ describeWithDb('rsi_pareto_archive (실제 Postgres)', () => {
     const evaluate = async (name: string, m: Partial<RsiEvaluationMetrics>, over: Partial<RsiEvaluationStart> = {}, status: 'completed' | 'invalid' = 'completed'): Promise<void> => {
         const start: RsiEvaluationStart = {
             runId: `${HASH}-${name}`, split: 'pilot', candidateId: name, candidateHash: HASH, protocolHash: 'p', protocol: { surfaces: ['chat'], taskTypes: null, excludeStrata: ['browser'] },
-            splitManifestHash: splitManifestHash(loadSplitManifest()), baselinePromptHash: 'b', candidatePromptHash: 'c', modelId: MODEL, modelVersion: '1', seed: 1, repeats: 2, budgetTokens: 1, gitHash: null, ...over,
+            splitManifestHash: splitManifestHash(loadSplitManifest()), baselinePromptHash: 'b', candidatePromptHash: 'c', modelId: MODEL, modelVersion: '1', seed: 1, repeats: 2, budgetTokens: 1, gitHash: null, conditions: CONTROL_CONDITIONS, ...over,
         };
         await evaluations.begin(start);
         const metrics: RsiEvaluationMetrics = {
@@ -54,6 +55,7 @@ describeWithDb('rsi_pareto_archive (실제 Postgres)', () => {
         await evaluate('first', {});
         await evaluate('broken', {}, {}, 'invalid');
         await evaluate('anchor', {}, { split: 'anchor' });
+        await evaluate('smoke', { meanDiff: 1 }, { protocol: { surfaces: ['chat'], taskTypes: null, excludeStrata: ['browser'], smoke: { cases: 3 } } });
         await evaluate('again', { meanDiff: 0.9 }, { split: 'sealed', protocol: { surfaces: ['chat'], taskTypes: null, excludeStrata: ['browser'], reevaluation: { expiresAt: '2027-03-25T00:00:00.000Z' } } });
         expect(await archive()).toBe(1);
         await evaluate('better', { meanDiff: 0.4, ciLow: 0.3, ciHigh: 0.5, tokensDelta: -0.2 });

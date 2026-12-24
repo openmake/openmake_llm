@@ -5063,6 +5063,7 @@
       "registered_late": "평가를 시작한 뒤에 등록함",
       "sealed_reused": "봉인 케이스를 두 번 엶",
       "case_disclosed": "평가 밖에서 읽힌 케이스가 있음",
+      "interrupted_too_often": "자주 끊겼거나 재다가 버린 짝이 많아 결과를 믿을 수 없음",
       "ring0_unverified": "평가 규칙의 해시를 확인하지 못함",
       "ring0_changed": "등록한 뒤 평가 규칙이 바뀜",
       "overfit": "평가 문제에 맞춘 글",

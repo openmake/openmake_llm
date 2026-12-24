@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Pool } from 'pg';
+import { CONTROL_CONDITIONS } from '../../../evaluation/rsi/controls';
 import { RsiEvaluationRepository, type RsiEvaluationMetrics, type RsiEvaluationStart } from '../rsi-evaluation-repository';
 import { RsiPredictionRepository, type OutcomePrediction } from '../rsi-prediction-repository';
 
@@ -27,7 +28,7 @@ describeWithDb('rsi_outcome_predictions (실제 Postgres)', () => {
         const { meanDiff = 0.2, status = 'completed', run = `${TAG}-${name}` } = over;
         await evaluations.begin({
             runId: run, split, candidateId: TAG, candidateHash: `${TAG}-${name}`, protocolHash: 'p', protocol: over.protocol ?? plan(name), splitManifestHash: 's', baselinePromptHash: 'b', candidatePromptHash: 'c',
-            modelId: over.modelId ?? (split === 'pilot' ? 'pilot-m' : 'sealed-m'), modelVersion: '1', seed: 1, repeats: 2, budgetTokens: 1, gitHash: null,
+            modelId: over.modelId ?? (split === 'pilot' ? 'pilot-m' : 'sealed-m'), modelVersion: '1', seed: 1, repeats: 2, budgetTokens: 1, gitHash: null, conditions: CONTROL_CONDITIONS,
         });
         const metrics: RsiEvaluationMetrics = {
             fixCount: 1, breakCount: 0, unchangedCount: 1, baselineUnsolvedCount: 1, meanDiff, ciLow: meanDiff - 0.1, ciHigh: meanDiff + 0.1, verdict: meanDiff > 0.1 ? 'improved' : 'no-change', safetyCases: 0,
@@ -71,6 +72,7 @@ describeWithDb('rsi_outcome_predictions (실제 Postgres)', () => {
         await evaluate('a', 'anchor');
         await evaluate('group', 'sealed', { modelId: 'another-model' });
         await evaluate('a', 'sealed', { meanDiff: 0.9, run: `${TAG}-again`, protocol: plan('a', { reevaluation: { expiresAt: '2027-03-25T00:00:00.000Z' } }) });
+        await evaluate('a', 'pilot', { meanDiff: 1, run: `${TAG}-smoke`, protocol: plan('a', { smoke: { cases: 3 } }) });
         await evaluate('broken', 'pilot', { status: 'invalid' });
         await evaluate('elsewhere', 'pilot', { protocol: plan('elsewhere', { surfaces: ['chat', TAG] }) });
         await evaluate('child', 'pilot', { protocol: plan('child', { parentVersion: 'v1' }), meanDiff: -0.1 });
@@ -90,6 +92,8 @@ describeWithDb('rsi_outcome_predictions (실제 Postgres)', () => {
         await evaluate('unsafe', 'anchor');
         // 승격 뒤의 재평가는 후보를 찾는 비용이 아니다
         await evaluate('ready', 'sealed', { run: `${TAG}-ready-again`, protocol: plan('ready', { reevaluation: { expiresAt: '2027-03-25T00:00:00.000Z' } }) });
+        // 연기 시험은 후보를 잰 것이 아니다
+        await evaluate('only-smoke', 'pilot', { protocol: plan('only-smoke', { smoke: { cases: 3 } }) });
         const after = await repo.cost();
         expect(after.candidates).toEqual({ pilot: before.candidates.pilot + 4, sealed: before.candidates.sealed + 4, ready: before.candidates.ready + 1 });
         expect(after.tokens).toEqual({ pilot: before.tokens.pilot + 400, sealed: before.tokens.sealed + 400, anchor: before.tokens.anchor + 300 });

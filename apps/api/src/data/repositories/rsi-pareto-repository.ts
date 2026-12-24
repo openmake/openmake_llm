@@ -63,7 +63,7 @@ export class RsiParetoRepository extends BaseRepository {
             await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [ARCHIVE_LOCK]);
             const pending = await tx.query(
                 `SELECT e.* FROM rsi_evaluations e
-                  WHERE e.status = 'completed' AND e.split IN ('pilot', 'sealed') AND e.protocol->'reevaluation' IS NULL
+                  WHERE e.status = 'completed' AND e.split IN ('pilot', 'sealed') AND e.protocol->'reevaluation' IS NULL AND e.protocol->'smoke' IS NULL
                     AND NOT EXISTS (SELECT 1 FROM rsi_pareto_archive a WHERE a.run_id = e.run_id AND a.split = e.split)
                   ORDER BY e.id`,
             );

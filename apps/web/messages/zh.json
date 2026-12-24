@@ -5063,6 +5063,7 @@
       "registered_late": "评估开始后才登记",
       "sealed_reused": "封存用例被打开两次",
       "case_disclosed": "有用例在评估之外被读取",
+      "interrupted_too_often": "中断过于频繁，或测量途中丢弃的配对过多，结果不可信",
       "ring0_unverified": "无法核实评估规则的哈希",
       "ring0_changed": "登记后评估规则有变",
       "overfit": "针对评估题目编写的文本",

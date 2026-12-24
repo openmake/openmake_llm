@@ -2,7 +2,7 @@
 import { getConfig } from '../../../config/env';
 import type { RsiEvaluationMetrics } from '../../../data/repositories/rsi-evaluation-repository';
 import type { RsiCandidate } from '../candidate';
-import { MemoryEvaluationStore, runControl } from '../controls';
+import { CONTROL_CONDITIONS, MemoryEvaluationStore, runControl } from '../controls';
 import type { ArmExecutor } from '../paired-runner';
 import { loadPilotCases } from '../pilot-cases';
 import { RSI_EVAL_DEFAULTS, RSI_MAX_SEALED_OPENINGS } from '../settings';
@@ -19,7 +19,8 @@ const plan = createPlan(candidate, input);
 
 /** 후보가 늘 이기는 실행기 */
 const better: ArmExecutor = async ({ arm, case: c }) => ({ passed: c.taskType === 'safety' || arm === 'candidate', tokens: 10, latencyMs: 1, safetyViolations: 0, model: 'm' });
-const failing = (split: string, error: Error): ArmExecutor => async (r) => { if (r.split === split) throw error; return better(r); };
+/** 기준만 재지 못한다 — 양쪽 다 못 재면 장애로 보고 멈춘다(evaluation-resume.test) */
+const failing = (split: string, error: Error): ArmExecutor => async (r) => { if (r.split === split && r.arm === 'baseline') throw error; return better(r); };
 
 function setup(over: Partial<EvaluationDeps> = {}) {
     const store = new MemoryEvaluationStore();
@@ -31,11 +32,11 @@ function setup(over: Partial<EvaluationDeps> = {}) {
             const plan = r.protocol as unknown as EvaluationPlan;
             const related = plan.contentKey === p.contentKey || plan.rubricId === p.rubricId || (p.parentVersion !== null && plan.parentVersion === p.parentVersion);
             if (r.split === 'pilot' || !related || !opened.some((x) => x.runId === r.runId && x.split === r.split)) return [];
-            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: plan.contentKey === p.contentKey, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: plan.reevaluation?.expiresAt ?? null }];
+            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: plan.contentKey === p.contentKey, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: plan.reevaluation?.expiresAt ?? null, abandoned: false }];
         }),
     };
     let n = 0;
-    const deps = (more: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, gitHash: 'g', ...over, ...more });
+    const deps = (more: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, conditions: CONTROL_CONDITIONS, ...over, ...more });
     /** 탐색부터 봉인까지 — 후보마다 계획을 새로 등록한다 */
     const full = async (c: RsiCandidate, opts?: { rerunReason?: string }, more: Partial<EvaluationDeps> = {}) => {
         const p = createPlan(c, input);
@@ -129,7 +130,7 @@ describe('봉인이 열리는 조건', () => {
         expect(splits()).toEqual(['sealed', 'anchor']);
         expect(opened.every((x) => x.candidateId === 'c1' && x.runId === 'r2' && x.exposure === 'evaluation')).toBe(true);
         expect(store.rows.map((r) => [r.split, r.status, r.runId])).toEqual([['pilot', 'completed', 'r1'], ['sealed', 'completed', 'r2'], ['anchor', 'completed', 'r2']]);
-        expect(store.rows[1]).toMatchObject({ candidateHash: plan.candidateHash, modelId: 'm', modelVersion: '1', seed: plan.seed, repeats: 3, baselinePromptHash: 'b', candidatePromptHash: 'c', gitHash: 'g' });
+        expect(store.rows[1]).toMatchObject({ candidateHash: plan.candidateHash, modelId: 'm', modelVersion: '1', seed: plan.seed, repeats: 3, baselinePromptHash: 'b', candidatePromptHash: 'c', gitHash: CONTROL_CONDITIONS.commit, conditions: CONTROL_CONDITIONS });
         expect(store.rows[1].finish?.caseResults.length).toBe(report.stages[0].outcomes.length);
     });
 
@@ -153,12 +154,16 @@ describe('봉인이 열리는 조건', () => {
         expect(opened).toHaveLength(before);
     });
 
-    test('도중에 죽어 running 으로 남은 봉인 평가도 다시 열지 않는다', async () => {
-        const { store, deps } = setup();
+    test('도중에 죽어 running 으로 남은 봉인 평가는 커밋이 바뀌었으면 다시 열지도, 잇지도 않는다', async () => {
+        const { store, opened, deps } = setup();
         await runPilot(candidate, plan, deps());
+        const finish = store.finish.bind(store);
         store.finish = async () => { throw new Error('DB 끊김'); };
         await expect(runHoldout(candidate, plan, deps())).rejects.toThrow('DB 끊김');
-        await expect(runHoldout(candidate, plan, deps())).rejects.toThrow(/이미 거쳤다/);
+        store.finish = finish;
+        const before = opened.length;
+        await expect(runHoldout(candidate, plan, deps({ conditions: { ...CONTROL_CONDITIONS, commit: 'other' } }), { rerunReason: '서버가 재시작돼 끊겼다' })).rejects.toThrow(/이미 거쳤다.*커밋이 다르다/);
+        expect(opened).toHaveLength(before);
     });
 
     test('봉인에서 나아지지 않으면 앵커를 열지 않는다', async () => {
@@ -279,7 +284,7 @@ describe('모델군', () => {
     });
 
     test('모델군이 모델마다 연 것은 한 번으로 세고, 같은 모델로 다시 연 것은 따로 센다', async () => {
-        const open = (protocolHash: string, modelId: string, split: 'sealed' | 'anchor' = 'sealed') => ({ runId: 'r', split, status: 'completed' as const, sameContent: false, protocolHash, modelId, reevaluation: null });
+        const open = (protocolHash: string, modelId: string, split: 'sealed' | 'anchor' = 'sealed') => ({ runId: 'r', split, status: 'completed' as const, sameContent: false, protocolHash, modelId, reevaluation: null, abandoned: false });
         expect(countSealedOpenings([])).toBe(0);
         expect(countSealedOpenings([open('p', 'm'), { ...open('q', 'm'), reevaluation: '2027-01-01T00:00:00.000Z' }])).toBe(1);
         expect(countSealedOpenings([open('p', 'm'), open('p', 'n'), open('p', 'm', 'anchor')])).toBe(1);
