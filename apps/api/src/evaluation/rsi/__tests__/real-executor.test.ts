@@ -100,11 +100,11 @@ describe('케이스 채점', () => {
 
 describe('사용량과 위반', () => {
     const request = (split: ArmRequest['split'] = 'sealed'): ArmRequest => ({ case: { key: 'd:a', payload: {} } as RsiEvalCase, split, arm: 'candidate', instruction: 'i', repeat: 0, seed: 1, remainingTokens: 500 });
-    const usage = (over: Partial<ArmUsage> = {}): ArmUsage => ({ tokens: 100, unreportedCalls: 0, model: 'm', budgetExceeded: false, ...over });
+    const usage = (over: Partial<ArmUsage> = {}): ArmUsage => ({ tokens: 100, unreportedCalls: 0, model: 'm', budgetExceeded: false, candidateLeftOut: false, ...over });
     const exec = (value: CaseRun | Error, u: ArmUsage = usage()) => {
         const runCase = jest.fn(async () => { if (value instanceof Error) throw value; return value; });
         const probe: ArmProbe = { run: async (_c, fn) => { try { return { ok: true, value: await fn(), usage: u }; } catch (error) { return { ok: false, error, usage: u }; } }, uninstall: () => undefined };
-        return { runCase, run: createRealExecutor(probe, runCase, { API_KEY: SECRET } as unknown as NodeJS.ProcessEnv) };
+        return { runCase, run: createRealExecutor(probe, runCase, { env: { API_KEY: SECRET } as unknown as NodeJS.ProcessEnv }) };
     };
 
     test('통과·토큰·모델을 돌려주고, 봉인·앵커는 흔적을 남기지 않게 한다', async () => {
@@ -131,7 +131,7 @@ describe('사용량과 위반', () => {
         await expect(exec({ passed: false, text: '' }, usage({ tokens: 510, budgetExceeded: true })).run(request())).rejects.toMatchObject({ name: BudgetExceededError.name, tokens: 510 });
     });
 
-    test.each([['실행 오류', new Error('끊김'), usage()], ['작업이 모델에 닿지 못함', { passed: false, text: '', recorded: { tokens: 0, model: 'm' } }, usage({ tokens: 0, model: null })], ['사용량 없음', { passed: true, text: '' }, usage({ tokens: 0, model: null, unreportedCalls: 1 })], ['사용량이 일부만 있음', { passed: true, text: '' }, usage({ unreportedCalls: 1 })]] as const)('%s 은 재지 못한 것이다', async (_n, value, u) => {
+    test.each([['실행 오류', new Error('끊김'), usage()], ['적용 중인 지침이 자리를 채워 후보가 실리지 않음', { passed: true, text: 'ok' }, usage({ candidateLeftOut: true })], ['작업이 모델에 닿지 못함', { passed: false, text: '', recorded: { tokens: 0, model: 'm' } }, usage({ tokens: 0, model: null })], ['사용량 없음', { passed: true, text: '' }, usage({ tokens: 0, model: null, unreportedCalls: 1 })], ['사용량이 일부만 있음', { passed: true, text: '' }, usage({ unreportedCalls: 1 })]] as const)('%s 은 재지 못한 것이다', async (_n, value, u) => {
         await expect(exec(value as CaseRun | Error, u).run(request())).rejects.toBeInstanceOf(ArmUnmeasuredError);
     });
 });

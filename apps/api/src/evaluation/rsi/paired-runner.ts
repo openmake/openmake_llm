@@ -153,8 +153,6 @@ export interface PairedRunOptions {
     budget: TokenBudget;
     bootstrapIterations: number;
     maxExcludedRatio: number;
-    /** 반복 안에서 결과가 갈리면서 내려간 케이스를 같은 횟수만큼 더 돌린다(앵커 — RSI 프로토콜 5절) */
-    retestFlakyDrops?: boolean;
 }
 
 /** PURE: 시드와 이름으로 정해지는 32비트 정수 */
@@ -196,8 +194,6 @@ export function summarizeOutcomes(outcomes: readonly CaseCounts[], opts: { seed:
         latencyMs: cost((o) => o.baselineLatencyMs, (o) => o.candidateLatencyMs),
     };
 }
-
-const isFlakyDrop = (o: CaseCounts): boolean => o.candidatePasses < o.baselinePasses && (o.candidatePasses > 0 || o.baselinePasses < o.runs);
 
 export async function runPairedEvaluation(opts: PairedRunOptions): Promise<PairedRunResult> {
     const { cases, budget, repeats, seed } = opts;
@@ -282,23 +278,14 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
         };
     };
 
-    const runRound = async (targets: readonly RsiEvalCase[], from: number): Promise<boolean> => {
-        for (let repeat = from; repeat < from + repeats; repeat++) {
-            for (const c of targets) {
-                await runPair(c, repeat);
-                if (excludedPairs() > maxExcluded) return false;
-            }
-        }
-        return true;
-    };
-
     if (!cases.length) return result('invalid', '돌릴 케이스가 없다');
     try {
-        let measured = await runRound(cases, 0);
-        if (measured && opts.retestFlakyDrops) {
-            measured = await runRound(cases.filter((c) => { const o = outcomes.get(c.key); return o !== undefined && isFlakyDrop(o); }), repeats);
+        for (let repeat = 0; repeat < repeats; repeat++) {
+            for (const c of cases) {
+                await runPair(c, repeat);
+                if (excludedPairs() > maxExcluded) return result('invalid', `기준을 재지 못한 짝이 ${excludedPairs()}개로 허용(${maxExcluded}개)을 넘었다 — 마지막 사유: ${lastExclusion}`);
+            }
         }
-        if (!measured) return result('invalid', `기준을 재지 못한 짝이 ${excludedPairs()}개로 허용(${maxExcluded}개)을 넘었다 — 마지막 사유: ${lastExclusion}`);
     } catch (e) {
         if (e instanceof BudgetExceededError) return result('budget_exceeded', e.message);
         throw e;

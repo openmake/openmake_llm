@@ -123,5 +123,9 @@ test('규칙: 시험 폴더·실행기·기준선은 고정 대상이 아니다'
     }
     for (const f of ['rsi-holdout-ledger', 'rsi-evaluation', 'rsi-pareto', 'rsi-prediction', 'rsi-editor']) assert.equal(roleOf(`apps/api/src/data/repositories/${f}-repository.ts`), 'grader', f);
     for (const f of ['real-response-generator', 'real-tool-call-observer', 'redteam/real-redteam-runner']) assert.equal(roleOf(`${E}/${f}.ts`), 'grader', f);
+    // 게이트에 보일 기록을 고르는 곳과, 봉인을 열지 정하는 판정의 글
+    assert.equal(roleOf('apps/api/src/data/repositories/rsi-gate-repository.ts'), 'gate');
+    assert.equal(roleOf('apps/api/src/prompts/rsi-outcome.ts'), 'grader');
     assert.equal(roleOf('apps/api/src/data/repositories/rsi-evidence-repository.ts'), undefined);
+    assert.equal(roleOf('apps/api/src/prompts/rsi-critic.ts'), undefined);
 });

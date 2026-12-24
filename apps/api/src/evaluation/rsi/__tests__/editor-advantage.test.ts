@@ -8,7 +8,7 @@ import { RSI_EDITOR } from '../settings';
 
 const cases = virtualCases('pilot', { excludeStrata: ['browser'] });
 const targets: EditorTarget[] = Array.from({ length: RSI_EDITOR.minTargets }, (_, i) => ({ id: `t${i}`, surfaces: ['agent_task'], brief: `자료 ${i}` }));
-const editor = (id: string, propose: Editor['propose']): Editor => ({ id, propose });
+const editor = (id: string, propose: Editor['propose']): Editor => ({ id, content: `${id} 의 글`, propose });
 const says = (id: string, instruction: string | null, tokens = 10): Editor => editor(id, async () => ({ instruction, tokens }));
 
 /** 지침에 "맞힌다" 가 있으면 늘 통과, 없으면 케이스마다 정해진 절반만 통과 */
@@ -78,7 +78,7 @@ describe('판정', () => {
         const { run, started, finished } = setup();
         const report = await run();
         expect(report).toMatchObject({ status: 'completed', decision: 'adopt_candidate', attempt: 1, plannedTargets: 16, comparedTargets: 16, editorTokens: { initial: 160, revised: 160 } });
-        expect(started[0]).toMatchObject({ initialEditor: 'v1', revisedEditor: 'v2', plan: { targets: targets.map((t) => t.id), model: { id: 'm', version: '1' } } });
+        expect(started[0]).toMatchObject({ initial: { name: 'v1', key: expect.stringMatching(/^[0-9a-f]{64}$/) }, revised: { name: 'v2', key: expect.any(String) }, plan: { targets: targets.map((t) => t.id), model: { id: 'm', version: '1' } } });
         expect(finished).toHaveLength(1);
         expect(JSON.stringify(finished[0].targets)).not.toContain('맞힌다');
         expect(renderEditorReport(report)[1]).toMatch(/바꿀 만함.*사람이 정한다/);
@@ -145,7 +145,7 @@ describe('재지 못한 것', () => {
     });
 
     test.each([
-        ['같은 판', { revised: says('v1', 'x') }, /판이 같다/], ['대상이 모자람', { targets: targets.slice(1) }, /16개 이상/], ['겹치는 대상', { targets: [...targets, targets[0]] }, /겹친다/],
+        ['같은 판', { revised: says('v1', 'x') }, /판이 같다/], ['이름만 다른 같은 글', { revised: { ...says('v2', 'x'), content: ' v1 의 글.' } }, /글이 같다/], ['글이 없음', { revised: { ...says('v2', 'x'), content: ' ' } }, /글\(content\)이 없다/], ['대상이 모자람', { targets: targets.slice(1) }, /16개 이상/], ['겹치는 대상', { targets: [...targets, targets[0]] }, /겹친다/],
         ['채점할 케이스가 없음', { targets: targets.map((t) => ({ ...t, shownCaseKeys: cases.map((c) => c.key) })) }, /채점할 탐색 케이스가 없다/],
     ])('%s — 시도로 적기 전에 거절한다', async (_n, over, message) => {
         const { run, started } = setup(over);

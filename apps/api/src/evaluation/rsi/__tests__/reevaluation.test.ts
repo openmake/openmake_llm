@@ -1,0 +1,139 @@
+/** 승격된 후보의 만료 전 재평가 — 언제 봉인이 다시 열리고 언제 안 열리는지, 처음 평가의 횟수·예산과 섞이지 않는지. */
+import type { HoldoutExposure } from '../../../data/repositories/rsi-holdout-ledger-repository';
+import type { RsiCandidate } from '../candidate';
+import { MemoryEvaluationStore } from '../controls';
+import { ArmUnmeasuredError, type ArmExecutor } from '../paired-runner';
+import { reevaluationRefusal, runReevaluation, type ReevaluationDeps } from '../reevaluation';
+import { RSI_REEVALUATION_DAYS } from '../settings';
+import { countSealedOpenings, createPlan, planHash, runHoldout, runPilot, type EvaluationDeps, type EvaluationPlan, type HoldoutLedger, type PlanInput } from '../staged-evaluation';
+
+const DAY = 86_400_000;
+const EXPIRES = '2027-03-25T00:00:00.000Z';
+const daysBefore = (days: number, expiresAt = EXPIRES): Date => new Date(Date.parse(expiresAt) - days * DAY);
+
+const candidate: RsiCandidate = { id: '7', rubricId: '3', surfaces: ['agent_task'], instruction: '확인하고 답한다' };
+const model = { id: 'm', version: '1' };
+const input: PlanInput = { models: { pilot: model, holdout: model }, prompts: { baseline: 'b', candidate: 'c' } };
+const first = createPlan(candidate, input);
+const again = createPlan(candidate, { ...input, reevaluation: { expiresAt: EXPIRES } });
+const live = { content: candidate.instruction, surface: 'agent_task', rubricId: '3', expiresAt: EXPIRES };
+const better: ArmExecutor = async ({ arm, case: c }) => ({ passed: c.taskType === 'safety' || arm === 'candidate', tokens: 10, latencyMs: 1, safetyViolations: 0, model: 'm' });
+const broken: ArmExecutor = async () => { throw new ArmUnmeasuredError('끊김'); };
+
+/** 처음 평가를 마치고 승격된 후보 */
+async function promoted() {
+    const store = new MemoryEvaluationStore();
+    const opened: HoldoutExposure[] = [];
+    const ledger: HoldoutLedger = {
+        record: async (xs) => { opened.push(...xs); },
+        listOpenings: async (p) => store.rows.flatMap((r) => {
+            const plan = r.protocol as unknown as EvaluationPlan;
+            if (r.split === 'pilot' || !opened.some((x) => x.runId === r.runId && x.split === r.split)) return [];
+            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: plan.contentKey === p.contentKey, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: plan.reevaluation?.expiresAt ?? null }];
+        }),
+    };
+    let n = 0;
+    const common = () => ({ execute: better, store, ledger, runId: `r${++n}`, gitHash: null });
+    const initial = (): EvaluationDeps => ({ ...common(), preregister: async () => undefined });
+    const deps = (over: Partial<ReevaluationDeps> = {}): ReevaluationDeps => ({ ...common(), promotionWindow: async () => live, now: () => daysBefore(10), ...over });
+    await runPilot(candidate, first, initial());
+    await runHoldout(candidate, first, initial());
+    opened.length = 0;
+    // 원장에는 처음 평가도 남아 있다
+    opened.push(...store.rows.filter((r) => r.split !== 'pilot').map((r) => ({ split: r.split, runId: r.runId, exposure: 'evaluation' }) as HoldoutExposure));
+    const already = opened.length;
+    return { store, ledger, initial, deps, added: () => opened.slice(already) };
+}
+
+describe('언제 열 수 있나', () => {
+    test.each([
+        ['승격돼 있지 않음', null, 10, /적용 중인 후보가 아니다/], ['아직 이름', live, RSI_REEVALUATION_DAYS + 0.01, /만료 30일 전/], ['이미 만료됨', live, 0, /이미 만료됐다/],
+        ['기간이 시작되는 때', live, RSI_REEVALUATION_DAYS, null], ['만료 직전', live, 0.01, null],
+    ])('%s', (_n, window, days, message) => {
+        const refusal = reevaluationRefusal(window, daysBefore(days));
+        if (message) expect(refusal).toMatch(message); else expect(refusal).toBeNull();
+    });
+
+    test('기간 밖이거나 적용 중인 글과 다르면 봉인을 열지도, 기록을 남기지도 않는다', async () => {
+        const { store, deps, added } = await promoted();
+        const before = store.rows.length;
+        const refused: Array<[Partial<ReevaluationDeps>, RegExp]> = [
+            [{ now: () => daysBefore(60) }, /만료 30일 전/], [{ promotionWindow: async () => null }, /적용 중인 후보가 아니다/],
+            [{ promotionWindow: async () => ({ ...live, content: '다른 글' }) }, /글이 다르다/], [{ promotionWindow: async () => ({ ...live, rubricId: '4' }) }, /루브릭/],
+            [{ promotionWindow: async () => ({ ...live, expiresAt: daysBefore(-1).toISOString() }) }, /만료일이 바뀌었다/], [{ runModelId: 'm' }, /모델 하나로만/],
+        ];
+        for (const [over, message] of refused) await expect(runReevaluation(candidate, again, deps(over))).rejects.toThrow(message);
+        await expect(runReevaluation(candidate, first, deps())).rejects.toThrow(/재평가로 등록한 계획이 아니다/);
+        const group = createPlan(candidate, { ...input, reevaluation: { expiresAt: EXPIRES }, group: [model, { id: 'n', version: '1' }] });
+        await expect(runReevaluation(candidate, group, deps())).rejects.toThrow(/모델 하나로만/);
+        expect([store.rows.length, added()]).toEqual([before, []]);
+    });
+
+    test('처음 평가한 봉인 기록이 없으면 재평가가 아니다', async () => {
+        const { deps } = await promoted();
+        await expect(runReevaluation(candidate, again, deps({ store: new MemoryEvaluationStore() }))).rejects.toThrow(/처음 평가한 봉인 기록이 없다/);
+    });
+});
+
+describe('봉인만 한 번 더', () => {
+    test('봉인만 재고, 계획을 열기 전에 남기고, 원장에는 재평가라고 적는다', async () => {
+        const { store, deps, added } = await promoted();
+        const seen: string[] = [];
+        const spying: ArmExecutor = async (r) => { seen.push(store.rows.at(-1)!.status); return better(r); };
+        const report = await runReevaluation(candidate, again, deps({ execute: spying }));
+        expect(report).toMatchObject({ protocolHash: planHash(again), stoppedBecause: null, stages: [{ split: 'sealed', status: 'completed' }] });
+        expect(new Set(seen)).toEqual(new Set(['running']));
+        expect(store.rows.at(-1)).toMatchObject({ split: 'sealed', protocolHash: planHash(again), protocol: { reevaluation: { expiresAt: EXPIRES } }, candidateHash: first.candidateHash, repeats: 3 });
+        expect(new Set(added().map((x) => [x.split, x.purpose, x.exposure].join('|')))).toEqual(new Set([`sealed|sealed 재평가(만료 ${EXPIRES})|evaluation`]));
+    });
+
+    test('만료일 하나에 한 번이다 — 결과가 나빠도 다시 열지 않고, 만료일이 늘면 그때 다시 연다', async () => {
+        const { store, deps } = await promoted();
+        const worse: ArmExecutor = async (r) => ({ ...(await better(r)), passed: r.arm === 'baseline' });
+        await runReevaluation(candidate, again, deps({ execute: worse }));
+        expect(store.rows.at(-1)?.metrics?.verdict).toBe('regressed');
+        await expect(runReevaluation(candidate, again, deps())).rejects.toThrow(/이미 했다/);
+        // 시드나 예산만 바꾼 계획도 같은 만료일이면 막힌다
+        await expect(runReevaluation(candidate, createPlan(candidate, { ...input, seed: 7, reevaluation: { expiresAt: EXPIRES } }), deps())).rejects.toThrow(/이미 했다/);
+        const later = '2027-06-23T00:00:00.000Z';
+        const next = createPlan(candidate, { ...input, reevaluation: { expiresAt: later } });
+        const report = await runReevaluation(candidate, next, deps({ promotionWindow: async () => ({ ...live, expiresAt: later }), now: () => daysBefore(10, later) }));
+        expect(report.stoppedBecause).toBeNull();
+    });
+
+    test.each([['재지 못하고 끝남', 'invalid'], ['도중에 죽음', 'running'], ['예산에 걸림', 'budget_exceeded']] as const)('%s — 사유를 적어야 다시 열리고 사유가 원장에 남는다', async (_n, status) => {
+        const { store, deps, added } = await promoted();
+        await runReevaluation(candidate, again, deps({ execute: broken }));
+        Object.assign(store.rows.at(-1)!, { status });
+        await expect(runReevaluation(candidate, again, deps())).rejects.toThrow(/사유를 10자 이상/);
+        const rerunReason = '모델 서버가 재시작돼 끊겼다';
+        expect((await runReevaluation(candidate, again, deps(), { rerunReason })).stoppedBecause).toBeNull();
+        expect(added().at(-1)?.purpose).toContain(`재실행 사유: ${rerunReason}`);
+    });
+});
+
+describe('처음 평가와 따로 센다', () => {
+    test('계보의 봉인 횟수에 들지 않고, 처음 평가의 길은 여전히 닫혀 있다', async () => {
+        const { ledger, initial, deps } = await promoted();
+        const lineage = { contentKey: first.contentKey, rubricId: first.rubricId, parentVersion: null };
+        const before = countSealedOpenings(await ledger.listOpenings(lineage));
+        await runReevaluation(candidate, again, deps());
+        const openings = await ledger.listOpenings(lineage);
+        expect(openings.filter((o) => o.reevaluation !== null)).toHaveLength(1);
+        expect([before, countSealedOpenings(openings)]).toEqual([1, 1]);
+        await expect(runHoldout(candidate, first, initial())).rejects.toThrow(/이미 거쳤다/);
+    });
+
+    test('예산은 새로 받고, 이 만료일의 재평가에 쓴 것만 이어서 센다', async () => {
+        const { store, deps } = await promoted();
+        const sealed = store.rows.find((r) => r.split === 'sealed')!.spentTokens;
+        const spentBefore = store.rows.reduce((sum, r) => sum + r.spentTokens, 0);
+        expect(spentBefore).toBeGreaterThan(sealed);
+        const plan = (budgetTokens: number) => createPlan(candidate, { ...input, budgetTokens, reevaluation: { expiresAt: EXPIRES } });
+        await expect(runReevaluation(candidate, plan(sealed - 1), deps())).rejects.toThrow(/봉인을 열지 않는다/);
+        // 처음 평가가 쓴 것까지 세면 이 예산으로는 열리지 않는다
+        await runReevaluation(candidate, plan(sealed), deps());
+        Object.assign(store.rows.at(-1)!, { status: 'invalid' });
+        await expect(runReevaluation(candidate, plan(sealed), deps(), { rerunReason: '모델 서버가 재시작돼 끊겼다' })).rejects.toThrow(/남은 예산 0 토큰/);
+    });
+});
