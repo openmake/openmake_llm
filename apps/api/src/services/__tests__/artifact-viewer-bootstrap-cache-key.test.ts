@@ -33,7 +33,7 @@ const vendorBootstrap = (body: string) => {
 const cacheKey = (body: string) => createHash('sha256').update(body).digest('hex').slice(0, 12);
 
 async function publish(pubId: string, kind: string, lang: string | null = null): Promise<string> {
-    await svc.exportPublication({ pubId, kind, lang, content: '# 제목', title: '제목', icon: null, author: 'tester', version: 1 });
+    await svc.exportPublication({ pubId, kind, lang, content: '# 제목', title: '제목', icon: null, version: 1 });
     return readFileSync(join(dataDir, 'a', pubId, 'index.html'), 'utf8');
 }
 const bootstrapTags = (html: string) => html.match(/<script src="[^"]*bootstrap\.js[^"]*"><\/script>/g) ?? [];

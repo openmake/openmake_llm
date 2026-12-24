@@ -31,7 +31,7 @@ const vendor = (files: Record<string, string>) => {
 };
 const key = (body: string) => createHash('sha256').update(body).digest('hex').slice(0, 12);
 async function publish(pubId: string, kind: string, content: string, lang: string | null = null): Promise<string> {
-    await svc.exportPublication({ pubId, kind, lang, content, title: '제목', icon: null, author: 'tester', version: 1 });
+    await svc.exportPublication({ pubId, kind, lang, content, title: '제목', icon: null, version: 1 });
     return readFileSync(join(dataDir, 'a', pubId, 'index.html'), 'utf8');
 }
 const ASTRYX = 'import { Button } from "@astryxdesign/core";\nexport default function App(){ return <Button label="저장" /> }';

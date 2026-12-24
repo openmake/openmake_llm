@@ -315,7 +315,8 @@ router.get('/published/:pubId', optionalAuth, asyncHandler(async (req: Request, 
         ? versions.find(v => v.version === pub.shared_version)
         : versions[versions.length - 1]) ?? versions[versions.length - 1];
 
-    const author = await resolveAuthorLabel(pub.owner_user_id);
+    // 링크로 여는 비로그인 열람자에게는 게시한 사람을 알리지 않는다
+    const author = userId ? await resolveAuthorLabel(pub.owner_user_id) : null;
     res.json(success({
         publicationId: pub.publication_id,
         artifactId: pub.artifact_id,
