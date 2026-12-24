@@ -19,6 +19,9 @@ export const SWAGGER_RSI_ADMIN = {
     rejectionStages: ['critic', 'gate', 'admin'],
     blockedBy: ['not_judged', 'gate_not_passed', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved', 'widest', 'narrowest'],
     cycleBlockedBy: ['disabled', 'same_model_critic'],
+    rubricStatuses: ['draft', 'accepted', 'rejected', 'retired'],
+    lineageNodes: ['rubric', 'skill_version', 'candidate', 'step'],
+    lineageKinds: ['proposed', 'revised', 'approved', 'moved', 'renewed', 'demoted'],
     listMax: 200,
     reasonMaxChars: 500,
     metricsMaxDays: 365,
@@ -70,17 +73,27 @@ const gate = object({
     history: list(object({ verdict: oneOf(V.verdicts), judged_at: time })),
 });
 
+const evidence = object({
+    total: count, users: count, one_organization: described(flag, '한 조직 사용자들에게서만 나온 근거인가 — 승인하면 다른 조직에도 적용된다'),
+    first_at: orNull(time), last_at: orNull(time),
+    kinds: list(object({ signal_type: oneOf(SWAGGER_RSI.signalTypes), outcome: oneOf(SWAGGER_RSI.outcomes), count, detail: { type: 'object' } })),
+}, '근거의 요약 — 정해진 코드와 도구 이름만 있고, 글과 사용자 id 는 없다');
+
+const rubricFields = { id: text, behavior: text, context: text, boundary: text, counterexamples: list(text), status: oneOf(V.rubricStatuses), created_at: time };
+
+const lineageNode = object({ type: oneOf(V.lineageNodes), id: text, status: orNull(text) });
+
+const cycle = object({
+    id: text, trigger: text, status: text, budget_tokens: number, tokens_used: number, result: orNull({ type: 'object' }), started_at: time, completed_at: orNull(time),
+});
+
 const detail = object({
     candidate: object({
         ...queueFields, content: text, replaces: text, cycle_id: orNull(text), parent_version: orNull(text), generator_model: orNull(text), editor_id: text, budget_used: count,
         review_hash: described(reviewHash, '지금 보고 있는 글·범위·마지막 판정의 지문 — 승인할 때 그대로 보낸다'),
     }),
-    rubric: orNull(object({ id: text, behavior: text, context: text, boundary: text, counterexamples: list(text), status: text, created_at: time })),
-    evidence: object({
-        total: count, users: count, one_organization: described(flag, '한 조직 사용자들에게서만 나온 근거인가 — 승인하면 다른 조직에도 적용된다'),
-        first_at: orNull(time), last_at: orNull(time),
-        kinds: list(object({ signal_type: oneOf(SWAGGER_RSI.signalTypes), outcome: oneOf(SWAGGER_RSI.outcomes), count, detail: { type: 'object' } })),
-    }, '근거의 요약 — 정해진 코드와 도구 이름만 있고, 글과 사용자 id 는 없다'),
+    rubric: orNull(object(rubricFields)),
+    evidence,
     diff: object({
         mode: oneOf(['add', 'replace']), removed: orNull(text), added: text, prompt_block: described(orNull(text), '프롬프트에 들어가는 글 그대로 — replace 면 null'),
     }),
@@ -92,7 +105,9 @@ const detail = object({
         history: list(object({ step, by: text, at: text, reason: orNull(text) })), observed: orNull({ type: 'object' }),
     })),
     rejection: orNull(object({ stage: oneOf(V.rejectionStages), reasons: list(text), note: orNull(text), created_at: time })),
-    lineage: object({ evidence: count, rubric_id: text, cycle_id: orNull(text), parent_version: orNull(text), edges: list({ type: 'object' }) }),
+    lineage: object({ evidence: count, rubric_id: text, cycle_id: orNull(text), parent_version: orNull(text), edges: described(list(object({
+        kind: oneOf(V.lineageKinds), from: lineageNode, to: lineageNode, at: time, by: orNull(text), reason: orNull(text),
+    })), '루브릭 → 그 루브릭에서 나온 후보들, 고칠 스킬 판 → 이 후보, 이 후보 → 거친 단계(순서대로)') }),
     actions: object({ judge: action, approve: action, reject: action, advance: move, rollback: move, demote: action }, '지금 할 수 있는 일 — 단추는 이것으로 켜고 끈다'),
 });
 
@@ -182,11 +197,18 @@ export const rsiAdminPaths = {
             errors: { '400': failureResponse('예산이 없거나 상한을 넘음'), '409': failureResponse('꺼져 있거나, 제안과 비평이 같은 모델이거나, 이미 돌고 있음') },
         }),
     },
+    [`${base}/rubrics`]: {
+        get: operation('루브릭 목록', object({ rubrics: list(object({
+            ...rubricFields, surface: oneOf(V.surfaces), scope_type: text, scope_id: text, evidence: count, users: count, has_candidate: flag,
+            evidence_summary: described(evidence, '후보 상세의 `evidence` 와 같은 모양 — 종류는 많은 것부터 몇 개만'),
+        })) }), { parameters: [query('status', oneOf(V.rubricStatuses), '상태'), limit], errors: { '400': failureResponse('질의가 틀림') } }),
+    },
+    [`${base}/cycles`]: {
+        get: operation('사이클 목록', object({ cycles: list(cycle) }), { description: '최근 것부터.', parameters: [limit], errors: { '400': failureResponse('질의가 틀림') } }),
+    },
     [`${base}/cycles/{id}`]: {
         get: operation('사이클 보기', object({
-            cycle: object({
-                id: text, trigger: text, status: text, budget_tokens: number, tokens_used: number, result: orNull({ type: 'object' }), started_at: time, completed_at: orNull(time),
-            }),
+            cycle,
         }), { parameters: [pathId], errors: { '404': failureResponse('사이클 없음') } }),
     },
     [`${base}/metrics`]: {

@@ -155,19 +155,30 @@ export class RsiReviewRepository extends BaseRepository {
         return result.rows[0] ?? null;
     }
 
-    /** 근거를 종류(지문)별로 센다. 그 실행에만 속한 값(instanceKeys)은 뺀다 — 사용자 id 와 원본을 가리키는 값은 내주지 않는다 */
-    async summarizeEvidence(rubricId: string, p: { instanceKeys: readonly string[]; limit: number }): Promise<EvidenceSummary> {
-        const linked = 'FROM rsi_rubric_evidence l JOIN rsi_evidence e ON e.id = l.evidence_id WHERE l.rubric_id = $1';
+    /** 루브릭마다 근거를 종류(지문)별로 센다. 그 실행에만 속한 값(instanceKeys)은 뺀다 — 사용자 id 와 원본을 가리키는 값은 내주지 않는다 */
+    async summarizeEvidence(rubricIds: readonly string[], p: { instanceKeys: readonly string[]; limit: number }): Promise<Map<string, EvidenceSummary>> {
         const [totals, kinds] = await Promise.all([
-            this.query<Omit<EvidenceSummary, 'kinds'>>(
-                `WITH u AS (SELECT COUNT(*)::int AS total, COALESCE(ARRAY_AGG(DISTINCT e.user_id) FILTER (WHERE e.user_id IS NOT NULL), '{}') AS ids,
-                                   MIN(e.ts) AS first_at, MAX(e.ts) AS last_at ${linked})
-                 SELECT total, cardinality(ids) AS users, ${WITHIN_ONE_ORG('u.ids')} AS one_organization, first_at, last_at FROM u`, [rubricId]),
-            this.query<EvidenceSummary['kinds'][number]>(
-                `SELECT e.signal_type, e.outcome, COUNT(*)::int AS count, (ARRAY_AGG(e.masked_payload - $2::text[] ORDER BY e.id DESC))[1] AS detail
-                   ${linked} GROUP BY e.signal_type, e.outcome, e.hash ORDER BY COUNT(*) DESC, MAX(e.id) DESC LIMIT $3`, [rubricId, [...p.instanceKeys], p.limit]),
+            this.query<Omit<EvidenceSummary, 'kinds'> & { rubric_id: string }>(
+                `WITH u AS (SELECT r.id AS rubric_id, COUNT(e.id)::int AS total, COALESCE(ARRAY_AGG(DISTINCT e.user_id) FILTER (WHERE e.user_id IS NOT NULL), '{}') AS ids,
+                                   MIN(e.ts) AS first_at, MAX(e.ts) AS last_at
+                              FROM unnest($1::bigint[]) AS r(id) LEFT JOIN rsi_rubric_evidence l ON l.rubric_id = r.id LEFT JOIN rsi_evidence e ON e.id = l.evidence_id GROUP BY r.id)
+                 SELECT rubric_id::text, total, cardinality(ids) AS users, ${WITHIN_ONE_ORG('u.ids')} AS one_organization, first_at, last_at FROM u`, [[...rubricIds]]),
+            this.query<EvidenceSummary['kinds'][number] & { rubric_id: string }>(
+                `SELECT rubric_id::text, signal_type, outcome, count, detail FROM (
+                    SELECT l.rubric_id, e.signal_type, e.outcome, COUNT(*)::int AS count, (ARRAY_AGG(e.masked_payload - $2::text[] ORDER BY e.id DESC))[1] AS detail,
+                           ROW_NUMBER() OVER (PARTITION BY l.rubric_id ORDER BY COUNT(*) DESC, MAX(e.id) DESC) AS n
+                      FROM rsi_rubric_evidence l JOIN rsi_evidence e ON e.id = l.evidence_id WHERE l.rubric_id = ANY($1::bigint[])
+                     GROUP BY l.rubric_id, e.signal_type, e.outcome, e.hash) k WHERE n <= $3 ORDER BY rubric_id, n`, [[...rubricIds], [...p.instanceKeys], p.limit]),
         ]);
-        return { ...totals.rows[0], kinds: kinds.rows };
+        return new Map(totals.rows.map(({ rubric_id: id, ...total }) =>
+            [id, { ...total, kinds: kinds.rows.filter((k) => k.rubric_id === id).map(({ signal_type, outcome, count, detail }) => ({ signal_type, outcome, count, detail })) }]));
+    }
+
+    /** 같은 루브릭에서 나온 후보 — 이 후보는 늘 들어 있고, 나머지는 최근 것부터 */
+    async listSiblings(p: { rubricId: string; candidateId: string; limit: number }): Promise<Array<{ id: string; status: string; created_at: Date }>> {
+        const result = await this.query<{ id: string; status: string; created_at: Date }>(
+            'SELECT id::text, status, created_at FROM rsi_candidates WHERE rubric_id = $1 ORDER BY (id = $2) DESC, id DESC LIMIT $3', [p.rubricId, p.candidateId, p.limit]);
+        return result.rows;
     }
 
     /** 이 후보의 평가 기록 — 오래된 것부터 */

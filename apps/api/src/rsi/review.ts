@@ -10,11 +10,13 @@ import { getConfig } from '../config/env';
 import { RSI_EVIDENCE, RSI_REVIEW, type RsiCanaryStage } from '../config/rsi';
 import { RSI_MEASURABLE_KINDS } from '../config/rsi-gate';
 import { RsiGateRepository } from '../data/repositories/rsi-gate-repository';
+import { RsiRubricRepository } from '../data/repositories/rsi-rubric-repository';
 import { RsiReviewRepository, type CandidateFilter, type CandidateRow, type EvaluationRow, type QueueRow, type StageRecord } from '../data/repositories/rsi-review-repository';
 import { guidanceBlock } from '../prompts/rsi-guidance';
 import { CANDIDATE_STATUSES, evaluationInput, JUDGEABLE_STATUSES, PENDING_STATUSES } from './candidate-types';
 import type { GateReport } from './gate';
 import { GUIDANCE_SCOPE_TYPES } from './guidance';
+import { lineageEdges } from './lineage';
 import { nextStep, previousStep, stepName } from './promotion';
 
 const includes = (list: readonly string[], value: string): boolean => list.includes(value);
@@ -115,17 +117,27 @@ function diffOf({ replaces, content }: Pick<CandidateRow, 'replaces' | 'content'
         : { mode: 'replace' as const, removed: replaces, added: content, prompt_block: null };
 }
 
+/** 루브릭 목록 — 고르기 전에 볼 근거의 요약을 함께 준다(상세의 evidence 와 같은 모양, 종류는 더 적게) */
+export async function listRubrics(pool: Pool, p: { status: string | null; limit: number }) {
+    const rubrics = await new RsiRubricRepository(pool).list(p);
+    const summaries = await new RsiReviewRepository(pool).summarizeEvidence(rubrics.map((r) => r.id), { instanceKeys: RSI_EVIDENCE.INSTANCE_KEYS, limit: RSI_REVIEW.MAX_LIST_EVIDENCE_KINDS });
+    return rubrics.map((r) => ({ ...r, evidence_summary: summaries.get(r.id) }));
+}
+
 /** 후보 하나를 승인하는 데 필요한 것 전부. 없으면 null */
 export async function reviewCandidate(pool: Pool, id: string) {
     const repo = new RsiReviewRepository(pool);
     const c = await repo.getCandidate(id);
     if (!c) return null;
-    const [rubric, evidence, evaluations, reports, rejection] = await Promise.all([
-        repo.getRubric(c.rubric_id), repo.summarizeEvidence(c.rubric_id, { instanceKeys: RSI_EVIDENCE.INSTANCE_KEYS, limit: RSI_REVIEW.MAX_EVIDENCE_KINDS }),
+    const [rubric, summaries, evaluations, reports, rejection, siblings] = await Promise.all([
+        repo.getRubric(c.rubric_id), repo.summarizeEvidence([c.rubric_id], { instanceKeys: RSI_EVIDENCE.INSTANCE_KEYS, limit: RSI_REVIEW.MAX_EVIDENCE_KINDS }),
         repo.listEvaluations(c.id), new RsiGateRepository(pool).listReports(c.id, RSI_REVIEW.MAX_GATE_REPORTS), repo.getRejection(c.candidate_hash),
+        repo.listSiblings({ rubricId: c.rubric_id, candidateId: c.id, limit: RSI_REVIEW.MAX_SIBLINGS }),
     ]);
     const { content, replaces, cycle_id, parent_version, generator_model, editor_id, budget_used, review_hash } = c;
     const item = queueItem(c);
+    const history = (c.history ?? []).map(historyItem);
+    const evidence = summaries.get(c.rubric_id);
     return {
         candidate: { ...item, content, replaces, cycle_id, parent_version, generator_model, editor_id, budget_used, review_hash },
         rubric, evidence, diff: diffOf(c),
@@ -134,10 +146,13 @@ export async function reviewCandidate(pool: Pool, id: string) {
         evaluations: evaluations.map(evaluationItem), gate: gateItem(reports),
         promotion: c.promotion_id === null ? null : {
             id: c.promotion_id, step: item.step, approved_by: c.approved_by, approved_at: c.approved_at, step_changed_at: c.stage_changed_at,
-            history: (c.history ?? []).map(historyItem), observed: null,
+            history, observed: null,
         },
         rejection,
-        lineage: { evidence: evidence.total, rubric_id: c.rubric_id, cycle_id, parent_version, edges: [] },
+        lineage: {
+            evidence: evidence?.total ?? 0, rubric_id: c.rubric_id, cycle_id, parent_version,
+            edges: lineageEdges({ rubric: { id: c.rubric_id, status: rubric?.status ?? '' }, candidate: c, siblings, history }),
+        },
         actions: allowedActions(c, getConfig().rsi.canaryStages, Date.now()),
     };
 }

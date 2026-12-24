@@ -26,6 +26,10 @@ export const RSI_ADMIN_LIST_MAX = 200;
 /** 관리자 승인 화면(rsi/review)과 지표(rsi/metrics) — 한 번에 보여 주는 양과 지표를 재는 기간 */
 export const RSI_REVIEW = {
     MAX_EVIDENCE_KINDS: 20,
+    /** 루브릭 목록의 한 줄에 싣는 근거의 종류 수 */
+    MAX_LIST_EVIDENCE_KINDS: 5,
+    /** 계보에 싣는, 같은 루브릭에서 나온 후보의 수 */
+    MAX_SIBLINGS: 20,
     MAX_GATE_REPORTS: 20,
     /** 승격 단계 이름(rsi/promotion 의 stepName)의 길이 */
     STEP_MAX_CHARS: 32,

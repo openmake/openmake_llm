@@ -5,9 +5,10 @@
  *   GET  /kill-switch — 현재 상태
  *   POST /kill-switch — 전체 주입 중단·재개 { engaged, reason }. 사유 필수, 감사 기록
  *   GET  /evidence/coverage?hours= — 끝난 에이전트 작업 가운데 증거로 남은 비율(Phase 1 기준 95%)
- *   GET  /rubrics?status=&limit= — 루브릭 목록(근거는 건수와 사용자 수만)
+ *   GET  /rubrics?status=&limit= — 루브릭 목록(근거는 건수·사용자 수와 종류별 요약)
  *   POST /rubrics/:id/review — 초안을 고르거나 물린다 { decision, reason }. 후보가 된 뒤에는 409. 감사 기록
  *   POST /cycles/run — 진단·제안 한 바퀴 { budget_tokens }. 꺼져 있거나 도는 중이면 409, 시작하면 202. 감사 기록
+ *   GET  /cycles?limit= — 최근 사이클 목록
  *   GET  /cycles/:id — 사이클의 상태와 결과
  *   GET  /rejections?limit= — 물린 후보의 이유(글은 싣지 않는다)
  *   GET  /config — 지금 적용 중인 플래그·예산·만료·카나리 단계(읽기 전용)
@@ -43,7 +44,7 @@ import { judgeCandidate } from '../rsi/gate-runner';
 import { readKillSwitch, setKillSwitch } from '../rsi/kill-switch';
 import { rsiMetrics } from '../rsi/metrics';
 import { advancePromotion, approveCandidate, demotePromotion, rollbackPromotion } from '../rsi/promotion';
-import { listCandidates, reviewCandidate } from '../rsi/review';
+import { listCandidates, listRubrics, reviewCandidate } from '../rsi/review';
 import { getAuditService } from '../services/AuditService';
 import { success } from '../utils/api-response';
 import { AppError, asyncHandler, ValidationError } from '../utils/error-handler';
@@ -123,7 +124,7 @@ router.get('/evidence/coverage', validateQuery(coverageQuerySchema), asyncHandle
 
 router.get('/rubrics', validateQuery(rubricsQuerySchema), asyncHandler(async (req: Request, res: Response) => {
     const { status, limit } = rubricsQuerySchema.parse(req.query);
-    res.json(success({ rubrics: await new RsiRubricRepository(getPool()).list({ status: status ?? null, limit }) }));
+    res.json(success({ rubrics: await listRubrics(getPool(), { status: status ?? null, limit }) }));
 }));
 
 router.post('/rubrics/:id/review', validate(reviewSchema), asyncHandler(async (req: Request, res: Response) => {
@@ -147,6 +148,11 @@ router.post('/cycles/run', validate(runCycleSchema), asyncHandler(async (req: Re
     if (!cycle) throw new AppError('이미 돌고 있는 사이클이 있습니다', 409);
     await audit(req, { action: 'rsi.cycle_started', resourceId: cycle.id, details: { budgetTokens } });
     res.status(202).json(success({ id: cycle.id }));
+}));
+
+router.get('/cycles', validateQuery(listQuerySchema), asyncHandler(async (req: Request, res: Response) => {
+    const { limit } = listQuerySchema.parse(req.query);
+    res.json(success({ cycles: await new RsiCycleRepository(getPool()).list(limit) }));
 }));
 
 router.get('/cycles/:id', asyncHandler(async (req: Request, res: Response) => {

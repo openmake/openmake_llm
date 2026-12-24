@@ -178,6 +178,49 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         expect(skill.actions.approve).toEqual({ allowed: false, blocked_by: 'kind_not_supported' });
     });
 
+    it('루브릭 목록은 고르기 전에 볼 근거의 요약을 준다 — 상세와 같은 값이고, 루브릭끼리 섞이지 않는다', async () => {
+        await mockPool.query(`INSERT INTO organization_members VALUES ('org', 'u1'), ('org', 'u2')`);
+        const [one, mixed, none] = [await candidate(), await candidate({ scope: 'other', users: ['u2', 'u3', 'u3'] }), await candidate({ scope: 'bare', users: [] })];
+        const { rubrics } = await read('/rubrics?limit=10');
+        const of = Object.fromEntries(rubrics.map((r: { id: string; evidence_summary: object }) => [r.id, r.evidence_summary]));
+        for (const id of [one, mixed, none]) {
+            const d = await detail(id);
+            expect(of[d.rubric.id]).toEqual(d.evidence);
+        }
+        expect(rubrics.map((r: { evidence_summary: { total: number; users: number; one_organization: boolean } }) => [r.evidence_summary.total, r.evidence_summary.users, r.evidence_summary.one_organization]))
+            .toEqual([[0, 0, false], [3, 2, false], [2, 2, true]]);
+        expect(JSON.stringify(rubrics)).not.toMatch(/"u[123]"|task-of/);
+        expect(await read('/rubrics?status=rejected')).toEqual({ rubrics: [] });
+        // 종류가 많아도 목록에는 많은 것부터 다섯 개만 싣는다
+        const rubric = (await detail(one)).rubric.id;
+        await mockPool.query(`WITH e AS (INSERT INTO rsi_evidence (ts, surface, signal_type, outcome, scope_type, scope_id, masked_payload, hash)
+            SELECT NOW(), 'agent_task', 'tool_error', 'failure', 'task_type', 's', jsonb_build_object('tool', 't' || n), md5(n::text) || md5(n::text) FROM generate_series(1, 7) n RETURNING id)
+            INSERT INTO rsi_rubric_evidence (rubric_id, evidence_id) SELECT $1, id FROM e`, [rubric]);
+        const listed = (await read('/rubrics')).rubrics.find((r: { id: string }) => r.id === rubric).evidence_summary;
+        expect([listed.total, listed.kinds.length, (await detail(one)).evidence.kinds.length]).toEqual([9, 5, 9]);
+    });
+
+    it('사이클 목록은 최근 것부터 준다', async () => {
+        await mockPool.query(`INSERT INTO rsi_cycles (trigger, status, budget_tokens, completed_at) VALUES ('admin', 'completed', 10, NOW()), ('schedule', 'running', 20, NULL)`);
+        const { cycles } = await read('/cycles');
+        expect(cycles.map((c: { id: string; status: string }) => [c.id, c.status])).toEqual([['2', 'running'], ['1', 'completed']]);
+        expect((await read('/cycles?limit=1')).cycles).toEqual([(await read('/cycles/2', '/cycles/{id}')).cycle]);
+    });
+
+    it('계보는 같은 루브릭에서 나온 후보와, 이 후보가 거친 단계를 잇는다', async () => {
+        const id = await candidate();
+        const { rubric } = await detail(id);
+        const other = (await mockPool.query(`INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, content, hypothesis, editor_id, candidate_hash, status, expires_at)
+            VALUES ($1, 'prompt', 'agent_task', 'task_type', 's', 'x', 'h', 'e', $2, 'rejected', NOW()) RETURNING id::text`, [rubric.id, hash()])).rows[0].id;
+        await act(id, 'approve');
+        await act(id, 'advance', { to: 'canary:admin' });
+        const { lineage } = await detail(id);
+        expect(lineage.edges.map((e: { kind: string; from: { type: string; id: string }; to: { type: string; id: string; status: string }; by: string | null }) => [e.kind, `${e.from.type}:${e.from.id}`, `${e.to.type}:${e.to.id}`, e.to.status, e.by])).toEqual([
+            ['proposed', `rubric:${rubric.id}`, `candidate:${id}`, 'canary', null], ['proposed', `rubric:${rubric.id}`, `candidate:${other}`, 'rejected', null],
+            ['approved', `candidate:${id}`, 'step:0', 'approved', 'root'], ['moved', 'step:0', 'step:1', 'canary:admin', 'root'],
+        ]);
+    });
+
     it('승인 → 넓히기 → 좁히기 → 강등: 화면이 알려 준 단계로만 옮기고, 사유와 감사 기록이 남는다', async () => {
         const id = await candidate();
         expect((await act(id, 'approve', { review_hash: '0'.repeat(64) })).status).toBe(409);

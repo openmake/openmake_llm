@@ -6459,7 +6459,13 @@
                               }
                             },
                             "status": {
-                              "type": "string"
+                              "type": "string",
+                              "enum": [
+                                "draft",
+                                "accepted",
+                                "rejected",
+                                "retired"
+                              ]
                             },
                             "created_at": {
                               "type": "string",
@@ -7081,8 +7087,94 @@
                             "edges": {
                               "type": "array",
                               "items": {
-                                "type": "object"
-                              }
+                                "type": "object",
+                                "required": [
+                                  "kind",
+                                  "from",
+                                  "to",
+                                  "at",
+                                  "by",
+                                  "reason"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "proposed",
+                                      "revised",
+                                      "approved",
+                                      "moved",
+                                      "renewed",
+                                      "demoted"
+                                    ]
+                                  },
+                                  "from": {
+                                    "type": "object",
+                                    "required": [
+                                      "type",
+                                      "id",
+                                      "status"
+                                    ],
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "rubric",
+                                          "skill_version",
+                                          "candidate",
+                                          "step"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "status": {
+                                        "type": "string",
+                                        "nullable": true
+                                      }
+                                    }
+                                  },
+                                  "to": {
+                                    "type": "object",
+                                    "required": [
+                                      "type",
+                                      "id",
+                                      "status"
+                                    ],
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "rubric",
+                                          "skill_version",
+                                          "candidate",
+                                          "step"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "status": {
+                                        "type": "string",
+                                        "nullable": true
+                                      }
+                                    }
+                                  },
+                                  "at": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "by": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "nullable": true
+                                  }
+                                }
+                              },
+                              "description": "루브릭 → 그 루브릭에서 나온 후보들, 고칠 스킬 판 → 이 후보, 이 후보 → 거친 단계(순서대로)"
                             }
                           }
                         },
@@ -8472,6 +8564,413 @@
           },
           "409": {
             "description": "꺼져 있거나, 제안과 비평이 같은 모델이거나, 이미 돌고 있음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/rubrics": {
+      "get": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "루브릭 목록",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "accepted",
+                "rejected",
+                "retired"
+              ]
+            },
+            "description": "상태"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 200
+            },
+            "description": "최대 개수"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "rubrics"
+                      ],
+                      "properties": {
+                        "rubrics": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "behavior",
+                              "context",
+                              "boundary",
+                              "counterexamples",
+                              "status",
+                              "created_at",
+                              "surface",
+                              "scope_type",
+                              "scope_id",
+                              "evidence",
+                              "users",
+                              "has_candidate",
+                              "evidence_summary"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "behavior": {
+                                "type": "string"
+                              },
+                              "context": {
+                                "type": "string"
+                              },
+                              "boundary": {
+                                "type": "string"
+                              },
+                              "counterexamples": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "draft",
+                                  "accepted",
+                                  "rejected",
+                                  "retired"
+                                ]
+                              },
+                              "created_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "surface": {
+                                "type": "string",
+                                "enum": [
+                                  "agent_task",
+                                  "chat",
+                                  "code_agent"
+                                ]
+                              },
+                              "scope_type": {
+                                "type": "string"
+                              },
+                              "scope_id": {
+                                "type": "string"
+                              },
+                              "evidence": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "users": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "has_candidate": {
+                                "type": "boolean"
+                              },
+                              "evidence_summary": {
+                                "type": "object",
+                                "required": [
+                                  "total",
+                                  "users",
+                                  "one_organization",
+                                  "first_at",
+                                  "last_at",
+                                  "kinds"
+                                ],
+                                "properties": {
+                                  "total": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "users": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "one_organization": {
+                                    "type": "boolean",
+                                    "description": "한 조직 사용자들에게서만 나온 근거인가 — 승인하면 다른 조직에도 적용된다"
+                                  },
+                                  "first_at": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "nullable": true
+                                  },
+                                  "last_at": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "nullable": true
+                                  },
+                                  "kinds": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "required": [
+                                        "signal_type",
+                                        "outcome",
+                                        "count",
+                                        "detail"
+                                      ],
+                                      "properties": {
+                                        "signal_type": {
+                                          "type": "string",
+                                          "enum": [
+                                            "task_outcome",
+                                            "tool_error",
+                                            "approval_denied",
+                                            "user_feedback",
+                                            "turn_interrupted",
+                                            "reasoning_only"
+                                          ]
+                                        },
+                                        "outcome": {
+                                          "type": "string",
+                                          "enum": [
+                                            "success",
+                                            "failure",
+                                            "cancelled",
+                                            "denied",
+                                            "timeout",
+                                            "unknown"
+                                          ]
+                                        },
+                                        "count": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "detail": {
+                                          "type": "object"
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                "description": "후보 상세의 `evidence` 와 같은 모양 — 종류는 많은 것부터 몇 개만"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "질의가 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/cycles": {
+      "get": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "사이클 목록",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "최근 것부터.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 200
+            },
+            "description": "최대 개수"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "cycles"
+                      ],
+                      "properties": {
+                        "cycles": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "trigger",
+                              "status",
+                              "budget_tokens",
+                              "tokens_used",
+                              "result",
+                              "started_at",
+                              "completed_at"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "trigger": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string"
+                              },
+                              "budget_tokens": {
+                                "type": "number"
+                              },
+                              "tokens_used": {
+                                "type": "number"
+                              },
+                              "result": {
+                                "type": "object",
+                                "nullable": true
+                              },
+                              "started_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "completed_at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "nullable": true
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "질의가 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
             "content": {
               "application/json": {
                 "schema": {

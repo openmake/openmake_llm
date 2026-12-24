@@ -30,6 +30,8 @@ export interface CycleRow {
     completed_at: Date | null;
 }
 
+const COLUMNS = 'id::text, trigger, status, budget_tokens, tokens_used, result, started_at, completed_at';
+
 export class RsiCycleRepository extends BaseRepository {
     /**
      * 사이클을 연다. 이미 도는 것이 있거나, minIntervalSeconds 안에 시작한 것이 있으면 null.
@@ -59,10 +61,12 @@ export class RsiCycleRepository extends BaseRepository {
     }
 
     async get(id: string): Promise<CycleRow | null> {
-        const result = await this.query<CycleRow>(
-            'SELECT id::text, trigger, status, budget_tokens, tokens_used, result, started_at, completed_at FROM rsi_cycles WHERE id = $1',
-            [id],
-        );
+        const result = await this.query<CycleRow>(`SELECT ${COLUMNS} FROM rsi_cycles WHERE id = $1`, [id]);
         return result.rows[0] ?? null;
+    }
+
+    /** 최근 것부터 */
+    async list(limit: number): Promise<CycleRow[]> {
+        return (await this.query<CycleRow>(`SELECT ${COLUMNS} FROM rsi_cycles ORDER BY id DESC LIMIT $1`, [limit])).rows;
     }
 }

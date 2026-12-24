@@ -22,15 +22,16 @@ const logAudit = jest.fn();
 jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logAudit }) }));
 
 const agentTaskCoverage = jest.fn();
-const rubrics = { list: jest.fn(), review: jest.fn() };
+const rubrics = { review: jest.fn() };
 const getCycle = jest.fn();
+const listCycles = jest.fn();
 const listRejections = jest.fn();
 jest.mock('../../data/repositories/rsi-rejection-repository', () => ({ RsiRejectionRepository: jest.fn().mockImplementation(() => ({ list: listRejections })) }));
 const startRsiCycle = jest.fn();
 const cycleBlockedBy = jest.fn();
 jest.mock('../../rsi/cycle', () => ({ startRsiCycle, cycleBlockedBy }));
 jest.mock('../../data/repositories/rsi-rubric-repository', () => ({ RsiRubricRepository: jest.fn().mockImplementation(() => rubrics) }));
-jest.mock('../../data/repositories/rsi-cycle-repository', () => ({ RsiCycleRepository: jest.fn().mockImplementation(() => ({ get: getCycle })) }));
+jest.mock('../../data/repositories/rsi-cycle-repository', () => ({ RsiCycleRepository: jest.fn().mockImplementation(() => ({ get: getCycle, list: listCycles })) }));
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({}) }));
 const candidates = { getForGate: jest.fn(), currentStep: jest.fn(), reject: jest.fn() };
 jest.mock('../../data/repositories/rsi-candidate-repository', () => ({ RsiCandidateRepository: jest.fn().mockImplementation(() => candidates), WITHIN_ONE_ORG: () => '' }));
@@ -42,7 +43,8 @@ const judgeCandidate = jest.fn();
 jest.mock('../../rsi/gate-runner', () => ({ judgeCandidate }));
 const listCandidates = jest.fn();
 const reviewCandidate = jest.fn();
-jest.mock('../../rsi/review', () => ({ listCandidates, reviewCandidate }));
+const listRubrics = jest.fn();
+jest.mock('../../rsi/review', () => ({ listCandidates, reviewCandidate, listRubrics }));
 const rsiMetrics = jest.fn();
 jest.mock('../../rsi/metrics', () => ({ rsiMetrics }));
 jest.mock('../../data/repositories/rsi-evidence-repository', () => ({
@@ -132,13 +134,13 @@ describe('증거 커버리지', () => {
 
 describe('루브릭 검토', () => {
     const base = '/api/admin/rsi/rubrics';
-    beforeEach(() => { role = 'admin'; jest.clearAllMocks(); logAudit.mockResolvedValue(undefined); rubrics.list.mockResolvedValue([{ id: '3' }]); rubrics.review.mockResolvedValue('updated'); });
+    beforeEach(() => { role = 'admin'; jest.clearAllMocks(); logAudit.mockResolvedValue(undefined); listRubrics.mockResolvedValue([{ id: '3' }]); rubrics.review.mockResolvedValue('updated'); });
 
     it('상태로 걸러 목록을 준다 — 모르는 상태는 400', async () => {
         expect((await request(app).get(`${base}?status=draft&limit=10`)).body.data).toEqual({ rubrics: [{ id: '3' }] });
-        expect(rubrics.list).toHaveBeenCalledWith({ status: 'draft', limit: 10 });
+        expect(listRubrics).toHaveBeenCalledWith({}, { status: 'draft', limit: 10 });
         await request(app).get(base);
-        expect(rubrics.list).toHaveBeenLastCalledWith({ status: null, limit: 200 });
+        expect(listRubrics).toHaveBeenLastCalledWith({}, { status: null, limit: 200 });
         expect((await request(app).get(`${base}?status=any`)).status).toBe(400);
     });
 
@@ -194,6 +196,15 @@ describe('사이클 실행', () => {
         expect(listRejections).toHaveBeenCalledWith(5);
         role = 'user';
         expect((await request(app).get('/api/admin/rsi/rejections')).status).toBe(403);
+    });
+
+    it('최근 사이클을 준다 — 관리자만, 수의 상한을 지킨다', async () => {
+        listCycles.mockResolvedValue([{ id: '7' }]);
+        expect((await request(app).get(`${base}?limit=5`)).body.data).toEqual({ cycles: [{ id: '7' }] });
+        expect(listCycles).toHaveBeenCalledWith(5);
+        expect((await request(app).get(`${base}?limit=201`)).status).toBe(400);
+        role = 'user';
+        expect((await request(app).get(base)).status).toBe(403);
     });
 
     it('일반 사용자는 돌리지 못하고, 결과는 id 로 읽는다', async () => {

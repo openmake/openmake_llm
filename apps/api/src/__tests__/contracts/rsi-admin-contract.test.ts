@@ -7,6 +7,7 @@ import rsiAdminRouter from '../../routes/rsi-admin.routes';
 import { CANDIDATE_KINDS, CANDIDATE_STATUSES } from '../../rsi/candidate-types';
 import { EVIDENCE_SURFACES } from '../../rsi/evidence-types';
 import { GATE_CONDITIONS } from '../../rsi/gate';
+import { LINEAGE_KINDS, LINEAGE_NODES } from '../../rsi/lineage';
 import { nextStep, stepName, type PromotionStep } from '../../rsi/promotion';
 import { rsiAdminPaths, SWAGGER_RSI_ADMIN } from '../../swagger/paths-rsi-admin';
 
@@ -15,13 +16,13 @@ it('값 목록과 상한은 코드의 것과 같다', () => {
     for (let step: PromotionStep | null = { stage: 'approved', canaryStage: null }; step; step = nextStep(step, RSI_CANARY_STAGE_ORDER)) steps.push(stepName(step));
     expect(SWAGGER_RSI_ADMIN).toMatchObject({
         kinds: [...CANDIDATE_KINDS], surfaces: [...EVIDENCE_SURFACES], statuses: [...CANDIDATE_STATUSES], steps: [...steps, 'demoted'], conditions: [...GATE_CONDITIONS],
-        rejectionStages: [...REJECTION_STAGES], listMax: RSI_ADMIN_LIST_MAX, reasonMaxChars: RSI_REASON_MAX_CHARS, metricsMaxDays: RSI_REVIEW.METRICS_MAX_DAYS,
+        rejectionStages: [...REJECTION_STAGES], lineageNodes: [...LINEAGE_NODES], lineageKinds: [...LINEAGE_KINDS], listMax: RSI_ADMIN_LIST_MAX, reasonMaxChars: RSI_REASON_MAX_CHARS, metricsMaxDays: RSI_REVIEW.METRICS_MAX_DAYS,
     });
 });
 
 it('라우터의 경로는 계약에 있거나, 싣지 않는 것으로 적혀 있다', () => {
     // 관리자 화면이 쓰지 않거나 형식이 다른 옛 경로
-    const NOT_IN_CONTRACT = ['get /kill-switch', 'post /kill-switch', 'get /evidence/coverage', 'get /rubrics', 'post /rubrics/{id}/review', 'get /rejections'];
+    const NOT_IN_CONTRACT = ['get /kill-switch', 'post /kill-switch', 'get /evidence/coverage', 'post /rubrics/{id}/review', 'get /rejections'];
     const layers = (rsiAdminRouter as unknown as { stack: Array<{ route?: { path: string; methods: Record<string, boolean> } }> }).stack;
     const routes = layers.flatMap(({ route }) => (route ? Object.keys(route.methods).map((m) => `${m} ${route.path.replace(/:(\w+)/g, '{$1}')}`) : []));
     const documented = Object.entries(rsiAdminPaths).flatMap(([path, ops]) => Object.keys(ops).map((m) => `${m} ${path.replace('/api/admin/rsi', '')}`));
