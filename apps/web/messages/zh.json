@@ -306,6 +306,18 @@
       "title": "抢先获得改进指引",
       "description": "在向所有人启用之前，先把从过去的失败中总结出的指引用于你的聊天和智能体任务。指引仍在测试中，回答可能会变化或变差。评估时不保存对话正文，只使用成功或失败、错误类型、工具名称等信号。你可以随时关闭。",
       "notAccepting": "目前不接受新的参与者。关闭后，在重新开放之前无法再次开启。",
+      "failed": "未能更改，请稍后重试。",
+      "collectionOff": "需要先开启“收集改进信号”才能参与。",
+      "collectionOffJoined": "“收集改进信号”已关闭，因此目前不会收到仍在测试的指引。开启后会重新收到。"
+    },
+    "rsiCollection": {
+      "title": "收集改进信号",
+      "description": "收集你的聊天和智能体任务产生的信号，用来编写减少以往失败的指引。不收集对话和代码正文，只在规定期限内（默认 90 天）保存成功、失败、取消等结果，以及工具名称、错误类型和次数。关闭后，已收集的信号也会被删除。",
+      "inactive": "此服务器目前不收集信号。你可以提前更改此设置。",
+      "confirmTitle": "要关闭信号收集吗？",
+      "confirm": "将删除目前已收集的信号，且无法撤销。\n仅依据你的信号生成的指引也会在一小时内删除，你也不再收到仍在测试的指引。\n重新开启后，不会补收关闭期间的信号。",
+      "turnOff": "关闭并删除",
+      "turnedOff": "已关闭信号收集，并删除了 {count} 条已收集的信号。",
       "failed": "未能更改，请稍后重试。"
     }
   },
@@ -4666,7 +4678,9 @@
       "oneUser": "证据只来自一位用户。请特别留意文字中是否混入该用户的姓名或内部用语。",
       "oneOrganization": "证据只来自同一组织的用户。仅在该组织内使用的说法可能会泄露给其他组织。",
       "noKinds": "此服务器尚不提供信号类型，只能查看信号数和用户数。",
-      "anchorRepeated": "反复被破坏的用例"
+      "anchorRepeated": "反复被破坏的用例",
+      "anchorBlocked": "因原本成功的用例反复被破坏而暂缓。目前不能批准。",
+      "judgmentOutdated": "判定之后规则已更改，此结果已过时，不能据此批准。"
     },
     "evaluation": {
       "title": "评估",
@@ -4717,7 +4731,10 @@
       "demote": "降级",
       "demoteConfirm": "在所有阶段停止启用并记入拒绝台账，无法撤销。",
       "demoteDone": "已降级。",
-      "changed": "状态已在此期间改变，对话框已关闭。请确认当前状态后重新决定。"
+      "changed": "状态已在此期间改变，对话框已关闭。请确认当前状态后重新决定。",
+      "resume": "恢复",
+      "resumeConfirm": "将以暂停前的阶段重新应用。以下安全事件视为已确认，不再计数。若再次发生则会再次暂停。",
+      "resumeDone": "已恢复。"
     },
     "dialog": {
       "reason": "原因",
@@ -4736,18 +4753,25 @@
       "already_decided": "已作出决定。",
       "not_approved": "尚未批准。",
       "widest": "已是配置中最大的阶段。",
-      "narrowest": "没有更小的阶段。"
+      "narrowest": "没有更小的阶段。",
+      "judgment_outdated": "判定之后关卡规则或评估集已更改，不能凭此判定批准。请拒绝该候选，并按当前规则重新测量新的提议。",
+      "paused": "已暂停的指引不能扩大。请先恢复或降级。",
+      "not_paused": "未暂停，无需恢复。",
+      "kill_switch": "全部指引已停止，目前无法执行。请先在页面顶部解除停止。",
+      "no_review_hash": "未收到用于确认当前所见内容的值，因此无法批准。请刷新后重新查看内容。"
     },
     "canary": {
       "empty": "没有已批准的指引。",
       "emptyHint": "批准候选后，可在此查看阶段和指标。",
       "injectionOff": "启用指引已关闭（RSI_INJECTION_ENABLED），已批准的指引也不会使用。",
-      "limits": "与基线相比，成功率变化达到 {success} 或拒绝率变化达到 {denial}（样本满 {samples} 个起），或发生任何安全事件时，自动降级。",
+      "limits": "与基线相比，成功率变化达到 {success} 或拒绝率变化达到 {denial} 时自动降级（样本满 {samples} 个起）。",
       "state": "监控",
       "states": {
         "collecting": "正在收集样本",
         "ok": "正常",
-        "breached": "超出阈值 · 自动降级"
+        "breached": "超出阈值",
+        "breachedPaused": "超出阈值 · 已暂停",
+        "breachedDemoted": "超出阈值 · 自动降级"
       },
       "since": "自 {time}",
       "observedAt": "上次检查 {time}",
@@ -4769,7 +4793,19 @@
       "user": "用户",
       "optedInAt": "参与时间",
       "limitTokens": "令牌中位数变化达到 {tokens} 时也会降级。",
-      "medianTokens": "令牌中位数"
+      "medianTokens": "令牌中位数",
+      "limitErrors": "该差异还须超过标准误差的 {times} 倍。",
+      "limitSafety": "发生一次安全事件即暂停；若来自 {users} 名及以上不同用户，或明显多于基线，则降级。",
+      "audiences": {
+        "admin": "在管理员之间比较",
+        "opt_in": "在参与者之间比较",
+        "all": "与所有用户比较"
+      },
+      "safetyUsers": "{count} 名用户",
+      "scopes": "各范围的指引量（最近 {days} 天）",
+      "scopesHelp": "超过单次可携带的量时，部分指引不会被带入。一次可能同时携带多个范围的指引，因此指引较少的范围也可能超出。",
+      "scopeLive": "应用中",
+      "scopeOverflow": "因超量未带入的次数"
     },
     "metrics": {
       "period": "期间",
@@ -4826,8 +4862,10 @@
         "evidenceRetention": "证据保留",
         "draftRetention": "评分准则草稿保留",
         "canaryStages": "金丝雀阶段",
-        "canaryLimits": "自动降级条件",
-        "proposalLimits": "提议数量上限"
+        "canaryLimits": "自动降级与暂停条件",
+        "proposalLimits": "提议数量上限",
+        "singleOrgEvidence": "仅凭单一组织的证据提议",
+        "skillRevisions": "技能修订提议"
       }
     },
     "lineage": {
@@ -4840,7 +4878,9 @@
         "skill_version": "要修改的技能版本"
       },
       "kinds": {
-        "renewed": "延长到期日"
+        "renewed": "延长到期日",
+        "paused": "已暂停",
+        "resumed": "已恢复"
       }
     },
     "statuses": {
@@ -5072,6 +5112,15 @@
     "pending": {
       "notice": "有 {count} 个自我改进候选等待批准。",
       "open": "在自我改进中决定"
+    },
+    "paused": {
+      "badge": "已暂停",
+      "title": "已暂停，目前不对任何人生效。",
+      "help": "所处阶段保持不变。请查看发生了什么，然后恢复或降级。",
+      "at": "暂停时间",
+      "eventsValue": "{events} 次 · {users} 名用户",
+      "reason": "暂停原因",
+      "notice": "有 {count} 条指引已暂停，目前不对任何人生效。请决定恢复还是降级。"
     }
   }
 }

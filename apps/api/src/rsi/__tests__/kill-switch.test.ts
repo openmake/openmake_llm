@@ -12,7 +12,7 @@ jest.mock('../../utils/logger', () => ({ createLogger: () => ({ error: logError,
 import fs from 'node:fs';
 import { applySettingsOverlay, resetConfig } from '../../config/env';
 import { RSI_KILL_SWITCH_CACHE_MS } from '../../config/rsi';
-import { clearKillSwitchCache, isRsiInjectionAllowed, readKillSwitch, setKillSwitch } from '../kill-switch';
+import { assertKillSwitchReleased, clearKillSwitchCache, isRsiInjectionAllowed, readKillSwitch, setKillSwitch } from '../kill-switch';
 
 const updatedAt = new Date('2026-12-25T00:00:00Z');
 const row = (value: string) => ({ rows: [{ key: 'RSI_KILL_SWITCH', value, is_secret: false, updated_at: updatedAt }], rowCount: 1 });
@@ -101,6 +101,17 @@ describe('RSI kill-switch', () => {
         expect(query).toHaveBeenCalledTimes(1);
         jest.advanceTimersByTime(RSI_KILL_SWITCH_CACHE_MS);
         expect((await readKillSwitch()).engaged).toBe(true);
+    });
+
+    it('결정 앞의 확인은 캐시를 쓰지 않는다 — 다른 프로세스가 방금 켠 것도, 읽지 못한 것도 막는다', async () => {
+        query.mockResolvedValue(none);
+        await expect(assertKillSwitchReleased()).resolves.toBeUndefined();
+        query.mockResolvedValue(row('true'));
+        await expect(assertKillSwitchReleased()).rejects.toMatchObject({ statusCode: 409 });
+        query.mockRejectedValue(new Error('db down'));
+        await expect(assertKillSwitchReleased()).rejects.toMatchObject({ statusCode: 409 });
+        query.mockResolvedValue(none);
+        await expect(assertKillSwitchReleased()).resolves.toBeUndefined();
     });
 
     it('전환은 이 프로세스에 바로 적용된다', async () => {

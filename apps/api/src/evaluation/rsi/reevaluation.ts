@@ -2,7 +2,7 @@
  * 승격된 후보의 만료 전 재평가(docs/rsi/protocol.md 5절) — 봉인을 한 번 더 열어 지금도 나은지 본다.
  *
  * 처음 평가(runHoldout)는 같은 글에 봉인을 다시 열지 않는다. 승격된 지침은 만료일이 가까워지면 다시 재야 유지되므로 그때만 따로 연다.
- *  · 만료일 앞의 정해진 기간 안에서, 만료일 하나에 한 번이다. 끝까지 재지 못했을 때만 사유를 적고 다시 돌린다.
+ *  · 만료일 앞의 정해진 기간 안에서, 만료일 하나에 한 번이다. 끝까지 재지 못했을 때만 사유를 적고 다시 돌리며, 앞의 것은 그 사유와 함께 무효로 적는다.
  *  · 봉인만 잰다. 탐색은 후보를 고르는 단계라 필요 없고, 만료 정리는 봉인의 결과만 읽는다.
  *  · 원장에는 남기지만 계보의 봉인 횟수로는 세지 않는다. 그 상한은 고쳐 가며 통과할 때까지 여는 것을 막는 것이고, 재평가는 같은 글을 그대로 잰다.
  *  · 사전 등록은 다시 하지 않는다(후보마다 한 번이다). 계획은 봉인을 열기 전에 평가 기록에 해시와 함께 남는다.
@@ -11,17 +11,22 @@
  *
  * @module evaluation/rsi/reevaluation
  */
+import { RSI_REEVALUATION_DAYS } from '../../config/rsi-gate';
 import type { PromotionWindow, RsiEvaluationRow } from '../../data/repositories/rsi-evaluation-repository';
 import { candidateFilter, type RsiCandidate } from './candidate';
 import { TokenBudget } from './paired-runner';
 import { storedCandidateMismatch } from './preregistration';
 import { HOLDOUT_EVALUATOR, openHoldoutCases } from './sealed-cases';
-import { RSI_REEVALUATION_DAYS, RSI_RERUN_REASON_MIN_CHARS } from './settings';
-import { assertPlan, estimateHoldoutTokens, planHash, runStage, type EvaluationDeps, type EvaluationPlan, type EvaluationReport, type StageDeps } from './staged-evaluation';
+import { RSI_RERUN_REASON_MIN_CHARS } from './settings';
+import { assertPlan, estimateHoldoutTokens, planHash, runStage, type EvaluationDeps, type EvaluationPlan, type EvaluationReport, type EvaluationStore, type StageDeps } from './staged-evaluation';
 
 const DAY_MS = 86_400_000;
 
 export interface ReevaluationDeps extends StageDeps {
+    store: EvaluationStore & {
+        /** 끝까지 재지 못한 평가를 사유와 함께 무효로 적는다 */
+        voidUnfinished: (runIds: readonly string[], reason: string) => Promise<void>;
+    };
     ledger: EvaluationDeps['ledger'];
     /** 승격돼 적용 중인 후보와 만료일 — 적용 중이 아니면 null */
     promotionWindow: (candidateId: string) => Promise<PromotionWindow | null>;
@@ -68,6 +73,10 @@ export async function runReevaluation(candidate: RsiCandidate, plan: EvaluationP
     const budget = new TokenBudget(plan.budgetTokens, rows.filter(samePeriod).reduce((n, r) => n + r.spentTokens, 0));
     const needed = estimateHoldoutTokens(before.caseResults, plan, candidate, ['sealed']);
     if (needed > budget.remaining) throw new Error(`남은 예산 ${budget.remaining} 토큰으로는 봉인(약 ${needed})을 끝낼 수 없다 — 봉인을 열지 않는다`);
+
+    // 만료 정리는 끝내지 않은 실행도 통과하지 못한 것으로 센다 — 무효로 적지 않으면 다시 재서 통과해도 내려간다
+    const unfinished = rows.filter((r) => samePeriod(r) && (r.status === 'running' || r.status === 'budget_exceeded')).map((r) => r.runId);
+    if (unfinished.length > 0) await deps.store.voidUnfinished(unfinished, `다시 잼: ${reason || '케이스를 열기 전에 끝남'}`);
 
     const filter = candidateFilter(candidate, plan.excludeStrata);
     const sealed = await runStage('sealed', candidate, plan, budget, deps, async () => deps.virtualCases?.('sealed', filter) ?? openHoldoutCases(

@@ -49,6 +49,9 @@ describe('에이전트 작업 → 증거', () => {
         const events = agentTaskEvents(task(), [step({ step_type: 'rsi_guidance', tool_name: null, error_head: guidanceNote(['3', '5']) })]);
         expect(events).toHaveLength(1);
         expect(events[0].payload).toMatchObject({ guidance_ids: ['3', '5'] });
+        expect(events[0].payload).not.toHaveProperty('guidance_dropped_ids');
+        const over = agentTaskEvents(task(), [step({ step_type: 'rsi_guidance', tool_name: null, error_head: guidanceNote(['3'], ['8', '9']) })]);
+        expect(over[0].payload).toMatchObject({ guidance_ids: ['3'], guidance_dropped_ids: ['8', '9'] });
         expect(agentTaskEvents(task(), [])[0].payload).not.toHaveProperty('guidance_ids');
     });
 
@@ -123,7 +126,7 @@ describe('채팅 → 증거', () => {
 
 describe('실행 경로 연결', () => {
     const deps = { currentUserContext: { userId: 7, role: 'user' }, allowedTools: [] } as unknown as Parameters<typeof executeExternalTool>[0];
-    const endTurn = (status: 'ok' | 'error' | 'aborted', guidance?: { block: string; ids: string[] }) => recordChatRequestFireAndForget({
+    const endTurn = (status: 'ok' | 'error' | 'aborted', guidance?: { block: string; ids: string[]; dropped?: string[] }) => recordChatRequestFireAndForget({
         provenance: { requestId: 'r1', promptBlocks: [], toolManifestHash: 'h', toolNames: [], toolManifestJson: '[]' },
         req: { userId: '7', message: '비밀 질문' } as never, resolved: { fullId: 'local/m1', providerId: 'local' } as never,
         ctx: { agentId: 'writer', ...(guidance ? { guidance } : {}) }, status, errorCode: status === 'ok' ? null : 'CLIENT_ABORTED', inputTokens: 1, outputTokens: 0,
@@ -144,9 +147,9 @@ describe('실행 경로 연결', () => {
 
     it('지침을 넣은 턴은 성공해도 지침의 id 를 남긴다 — 글은 싣지 않는다', async () => {
         applySettingsOverlay({ RSI_ENABLED: 'true' });
-        endTurn('ok', { block: '지침 글', ids: ['3'] });
+        endTurn('ok', { block: '지침 글', ids: ['3'], dropped: ['8'] });
         await settle();
-        expect(written()).toEqual([expect.objectContaining({ outcome: 'success', masked_payload: { guidance_ids: ['3'] } })]);
+        expect(written()).toEqual([expect.objectContaining({ outcome: 'success', masked_payload: { guidance_ids: ['3'], guidance_dropped_ids: ['8'] } })]);
         expect(JSON.stringify(written())).not.toContain('지침 글');
     });
 

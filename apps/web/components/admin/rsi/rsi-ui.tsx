@@ -120,10 +120,12 @@ export function useRsiFormat() {
     tokens: (v: number | null | undefined) => or(v, (n) => num(n, 1, { notation: "compact" })),
     pct: (v: number | null | undefined) => or(v, (n) => `${num(n * PERCENT, 1)}%`),
     date: (at: string | null | undefined) => (at ? formatFull(at, locale) || "—" : "—"),
-    /** 카나리 자동 강등의 기준 — 토큰 기준은 서버가 줄 때만 */
+    /** 카나리가 자동으로 내리거나 멈추는 기준 — 서버가 준 것만 적는다 */
     canaryLimits: (l: NonNullable<RsiConfig["canary_limits"]>) => [
       t("canary.limits", { success: points(-l.success_drop), denial: points(l.denial_rise), samples: int(l.min_samples) }),
+      ...(typeof l.min_standard_errors === "number" ? [t("canary.limitErrors", { times: num(l.min_standard_errors, 1) })] : []),
       ...(typeof l.tokens_rise === "number" ? [t("canary.limitTokens", { tokens: change(l.tokens_rise) })] : []),
+      ...(typeof l.safety_demote_users === "number" ? [t("canary.limitSafety", { users: int(l.safety_demote_users) })] : []),
     ].join(" "),
     /** 자동으로 바꾼 기록은 `system:…` 이다 */
     actor: (by: string | null | undefined) => (by?.startsWith("system:") ? t("actorSystem") : by || "—"),
@@ -138,6 +140,11 @@ const VERDICT_TONE: Record<string, StatusTone> = { pass: "success", review: "war
 export function CandidateStatusBadge({ status }: { status: string }) {
   const { label } = useRsiFormat();
   return <StatusBadge tone={STATUS_TONE[status] ?? "neutral"} label={label("statuses", status)} />;
+}
+/** 일시 중지 — 단계 이름만 보면 적용 중인 것으로 읽히므로 그 옆에 붙인다 */
+export function PausedBadge({ at }: { at: string | null | undefined }) {
+  const { t } = useRsiFormat();
+  return at ? <StatusBadge tone="danger" label={t("paused.badge")} /> : null;
 }
 /** 게이트 판정과 조건별 결과 */
 export function VerdictBadge({ value, group }: { value: string; group: "verdicts" | "results" }) {

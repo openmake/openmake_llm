@@ -1,10 +1,10 @@
 /** 승격된 후보의 만료 전 재평가 — 언제 봉인이 다시 열리고 언제 안 열리는지, 처음 평가의 횟수·예산과 섞이지 않는지. */
+import { RSI_REEVALUATION_DAYS } from '../../../config/rsi-gate';
 import type { HoldoutExposure } from '../../../data/repositories/rsi-holdout-ledger-repository';
 import type { RsiCandidate } from '../candidate';
 import { MemoryEvaluationStore } from '../controls';
 import { ArmUnmeasuredError, type ArmExecutor } from '../paired-runner';
 import { reevaluationRefusal, runReevaluation, type ReevaluationDeps } from '../reevaluation';
-import { RSI_REEVALUATION_DAYS } from '../settings';
 import { countSealedOpenings, createPlan, planHash, runHoldout, runPilot, type EvaluationDeps, type EvaluationPlan, type HoldoutLedger, type PlanInput } from '../staged-evaluation';
 
 const DAY = 86_400_000;
@@ -101,14 +101,17 @@ describe('봉인만 한 번 더', () => {
         expect(report.stoppedBecause).toBeNull();
     });
 
-    test.each([['재지 못하고 끝남', 'invalid'], ['도중에 죽음', 'running'], ['예산에 걸림', 'budget_exceeded']] as const)('%s — 사유를 적어야 다시 열리고 사유가 원장에 남는다', async (_n, status) => {
+    test.each([['재지 못하고 끝남', 'invalid'], ['도중에 죽음', 'running'], ['예산에 걸림', 'budget_exceeded']] as const)('%s — 사유를 적어야 다시 열리고, 사유가 원장에 남고, 앞의 것은 무효가 된다', async (_n, status) => {
         const { store, deps, added } = await promoted();
         await runReevaluation(candidate, again, deps({ execute: broken }));
-        Object.assign(store.rows.at(-1)!, { status });
+        const cut = Object.assign(store.rows.at(-1)!, { status });
         await expect(runReevaluation(candidate, again, deps())).rejects.toThrow(/사유를 10자 이상/);
+        expect(cut.status).toBe(status);
         const rerunReason = '모델 서버가 재시작돼 끊겼다';
         expect((await runReevaluation(candidate, again, deps(), { rerunReason })).stoppedBecause).toBeNull();
         expect(added().at(-1)?.purpose).toContain(`재실행 사유: ${rerunReason}`);
+        expect(cut.status).toBe('invalid');
+        if (status !== 'invalid') expect(cut.statusReason).toBe(`다시 잼: ${rerunReason}`);
     });
 });
 

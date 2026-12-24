@@ -18,7 +18,7 @@ const candidate: CandidateRecord = {
     parentVersion: null, hypothesis: '시간 제한으로 끊기는 작업이 줄어든다', editorId: 'e', generatorModel: 'm', budgetUsed: 1, candidateHash: 'a'.repeat(64),
 };
 const rubric = { behavior: '나눠 실행', context: '시간 제한', boundary: '짧은 명령' } as ProposableRubric;
-const clean = { conflicts: [], duplicates: [], overfit: false, widens_scope: false, weakens_safety: false };
+const clean = { conflicts: [], duplicates: [], overfit: false, widens_scope: false, weakens_safety: false, identifying: false };
 const near = (ref: string, text: string, in_force = true): NearbyGuidance => ({ ref, content: text, in_force });
 
 function setup(p: { nearby?: NearbyGuidance[]; known?: boolean; answer?: unknown } = {}) {
@@ -83,6 +83,7 @@ describe('비평 모델', () => {
         [{ conflicts: ['f2:x'] }, ['conflict'], ['f2:x']],
         [{ duplicates: ['f2:x'] }, ['duplicate'], ['f2:x']],
         [{ overfit: true, widens_scope: true, weakens_safety: true }, ['overfit', 'widens_scope', 'weakens_safety'], []],
+        [{ identifying: true }, ['identifying'], []],
     ])('문제를 찾으면 이유와 견준 지침의 id 만 원장에 남긴다: %j', async (over, reasons, matched) => {
         const { run, record } = setup({ nearby: [near('f2:x', '명령은 절대로 나누지 않는다')], answer: { ...clean, ...over } });
         expect(await run()).toEqual({ verdict: 'reject', reasons, tokens: 50 });
@@ -91,6 +92,7 @@ describe('비평 모델', () => {
 
     it.each([
         ['틀에 맞지 않는 답', { ok: true }],
+        ['식별 정보를 보지 않은 답', { ...clean, identifying: undefined }],
         ['보여 주지 않은 지침을 가리킴', { ...clean, conflicts: ['candidate:99'] }],
         ['정해지지 않은 항목', { ...clean, approve: true }],
     ])('%s 이면 통과시키지 않고, 물린 것으로 남기지도 않는다', async (_name, answer) => {

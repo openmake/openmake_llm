@@ -23,7 +23,7 @@ let recorded: object[];
 
 function verdict(v: GateReport['verdict'], reasons: string[] = []) {
     const report: GateReport = {
-        version: 1, verdict: v, requiresApproval: true, breaks: { sealed: [], anchor: [] }, numbers: null, exchange: null,
+        version: 1, verdict: v, requiresApproval: true, breaks: { sealed: [], anchor: [], anchorRepeated: [] }, numbers: null, exchange: null,
         conditions: [{ id: 'sealed', result: reasons.length ? 'fail' : 'pass', reasons }, { id: 'cost', result: 'hold', reasons: ['not_evaluated'] }],
     };
     return jest.spyOn(gate, 'evaluateGate').mockReturnValue(report);

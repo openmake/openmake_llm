@@ -8,7 +8,8 @@ import type { ProposableRubric, RsiCandidateRepository } from '../../data/reposi
 import { getProposalMessages } from '../../prompts/rsi-proposal';
 import { registerSkillRuntime, resetSkillRuntime, type SkillRuntime } from '../../runtime-ports/skill-runtime';
 import { candidateHash, type CandidateRecord } from '../candidate-types';
-import { createCycleTimer, startRsiCycle } from '../cycle';
+import * as modelRoles from '../../config/model-roles';
+import { createCycleTimer, cycleBlockedBy, startRsiCycle } from '../cycle';
 import type { CandidateReview } from '../critic';
 import type { RsiLlmCall } from '../llm-json';
 import { proposeCandidates, validateProposal, type ProposalContext } from '../proposer';
@@ -117,10 +118,17 @@ describe('제안 실행', () => {
     it('초안으로 저장하고 근거·사이클·판·모델·쓴 토큰을 남긴다. 사용자 두 명 규칙과 평가할 수 있는 표면만 읽는다', async () => {
         const { repo, listProposable, insert } = setup([rubric()]);
         expect(await run(repo, reply())).toEqual({ saved: 1, rejected: {}, tokens: 100, skippedForBudget: 0, failedRubrics: [] });
-        expect(listProposable).toHaveBeenCalledWith(expect.objectContaining({ surfaces: ['agent_task', 'chat'], minUsers: 2, maxAttempts: 2 }));
+        expect(listProposable).toHaveBeenCalledWith(expect.objectContaining({ surfaces: ['agent_task', 'chat'], minUsers: 2, allowSingleOrg: false, maxAttempts: 2 }));
         expect(insert).toHaveBeenCalledWith(expect.objectContaining({
             rubricId: '1', cycleId: '5', budgetUsed: 100, scopeId: 'sandbox', editorId: expect.stringMatching(/^proposer:[0-9a-f]{16}$/), candidateHash: expect.stringMatching(/^[0-9a-f]{64}$/),
         }), 90);
+    });
+
+    it('한 조직의 증거를 막는 조건은 설정으로만 끈다', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_ALLOW_SINGLE_ORG_EVIDENCE: 'true' });
+        const { repo, listProposable } = setup([]);
+        await run(repo, reply());
+        expect(listProposable).toHaveBeenCalledWith(expect.objectContaining({ allowSingleOrg: true }));
     });
 
     it('받은 수만큼만 만들고, 한 범위에 몰리지 않게 하고, 범위 없는 루브릭은 모델에 보내지 않는다', async () => {
@@ -189,7 +197,7 @@ describe('사이클', () => {
     let pending = 0;
     beforeEach(() => {
         pending = 0;
-        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_ALLOW_SAME_MODEL_CRITIC: 'true' });
         query.mockImplementation(async (sql: string) => {
             if (sql.includes('INSERT INTO rsi_cycles')) return { rows: [{ id: '5' }], rowCount: 1 };
             if (sql.includes('COUNT(*)::int AS n')) return { rows: [{ n: pending }], rowCount: 1 };
@@ -197,7 +205,7 @@ describe('사이클', () => {
             if (sql.includes('INSERT INTO rsi_candidates')) return { rows: [{ id: '9' }], rowCount: 1 };
             return { rows: [], rowCount: 0 };
         });
-        const clean = { conflicts: [], duplicates: [], overfit: false, widens_scope: false, weakens_safety: false };
+        const clean = { conflicts: [], duplicates: [], overfit: false, widens_scope: false, weakens_safety: false, identifying: false };
         // 비평은 후보를 데이터 구획에 싣는다 — 그 모양으로 제안 호출과 가른다
         chat.mockImplementation(async (messages: Array<{ content: string }>) => ({ content: JSON.stringify(messages[1].content.includes('<candidate>') ? clean : answer) }));
     });
@@ -211,6 +219,19 @@ describe('사이클', () => {
         applySettingsOverlay({});
         expect(await startRsiCycle(pool, { trigger: 'admin', budgetTokens: 1000 })).toBeNull();
         expect(query).not.toHaveBeenCalled();
+    });
+
+    it('제안과 비평이 같은 모델이면 돌리지 않는다 — 까닭을 알려 주고, 역할을 나누거나 설정으로 풀면 돈다', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        expect([cycleBlockedBy(), await startRsiCycle(pool, { trigger: 'admin', budgetTokens: 1000 })]).toEqual(['same_model_critic', null]);
+        expect(query).not.toHaveBeenCalled();
+        const roles = jest.spyOn(modelRoles, 'getModelForRole').mockImplementation((role) => `model-${role}`);
+        expect(cycleBlockedBy()).toBeNull();
+        roles.mockRestore();
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_ALLOW_SAME_MODEL_CRITIC: 'true' });
+        expect(cycleBlockedBy()).toBeNull();
+        applySettingsOverlay({ RSI_ALLOW_SAME_MODEL_CRITIC: 'true' });
+        expect(cycleBlockedBy()).toBe('disabled');
     });
 
     it('루브릭 다음에 후보를 만들고 결과를 남긴다 — 예산은 설정한 상한을 넘지 않는다', async () => {

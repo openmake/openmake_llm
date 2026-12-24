@@ -75,6 +75,42 @@ test('카나리: 감시가 마지막으로 본 때를 적는다 — 주지 않�
   } finally { await old.cleanup(); }
 });
 
+test('카나리: 언제 멈추고 언제 내리는지 서버가 준 값으로 적는다 — 주지 않은 기준은 적지 않는다', async () => {
+  const v = await mount(frame(<CanaryDashboard config={config()} />), routes());
+  try {
+    assert.match(v.text(), /\(표본 40건부터\).*표준오차의 2\.5배도.*안전 이벤트는 한 건이면 일시 중지하고, 서로 다른 사용자 3명 이상/);
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+  const { min_standard_errors: _, safety_demote_users: __, ...early } = config().canary_limits!;
+  const old = await mount(frame(<CanaryDashboard config={config({ canary_limits: early })} />), routes());
+  try {
+    assert.ok(!old.text().includes('표준오차') && !old.text().includes('서로 다른 사용자'), old.text());
+  } finally { await old.cleanup(); }
+});
+
+test('카나리: 누구의 일과 견준 기준선인지 적는다', async () => {
+  const base = metrics();
+  for (const audience of ['admin', 'opt_in', 'all'] as const) {
+    const live = base.canary.live.map((l) => ({ ...l, observed: observed({ audience }) }));
+    const v = await mount(frame(<CanaryDashboard config={config()} />), routes({ [METRICS]: () => ok({ ...base, canary: { ...base.canary, live } }) }));
+    try { assert.ok(v.text().includes(t.canary.audiences[audience]), audience); } finally { await v.cleanup(); }
+  }
+});
+
+test('카나리: 범위별로 적용 중인 수와 넘쳐서 빠진 횟수를 보인다 — 없으면 칸도 없다', async () => {
+  const v = await mount(frame(<CanaryDashboard config={config()} />), routes());
+  try {
+    const rows = [...testId(v, 'rsi-scopes')!.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('td')].map((td) => td.textContent));
+    assert.deepEqual(rows, [
+      [`${t.scopeTypes.task_type} sandbox:interactive`, t.surfaces.agent_task, '6', '17'],
+      [`${t.scopeTypes.model} model-a`, t.surfaces.chat, '1', '0'],
+    ]);
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+  const none = await mount(frame(<CanaryDashboard config={config()} />), routes({ [METRICS]: () => ok(emptyMetrics()) }));
+  try { assert.equal(testId(none, 'rsi-scopes'), null); } finally { await none.cleanup(); }
+});
+
 test('카나리: 열어 두면 주기적으로 다시 읽는다', async () => {
   const timing = CLIENT_TIMING as { RSI_CANARY_REFRESH_MS: number };
   const before = timing.RSI_CANARY_REFRESH_MS;
@@ -165,9 +201,22 @@ test('설정: 지금 값과 환경변수 이름을 읽기 전용으로 보인다
     for (const [env, value] of [
       ['RSI_ENABLED', t.on], ['RSI_AUTO_PROMOTE', t.off], ['RSI_KILL_SWITCH', t.off], ['RSI_CYCLE_BUDGET_TOKENS', '200,000 토큰'], ['RSI_EVAL_BUDGET_CHAT_TOKENS', '10,000,000 토큰'],
       ['RSI_CANDIDATE_TTL_DAYS', '90일'], ['RSI_EVIDENCE_RETENTION_DAYS', '60일'], ['RSI_RUBRIC_DRAFT_RETENTION_DAYS', '30일'], ['RSI_CANARY_STAGES', `${t.steps.canary_admin} → ${t.steps.canary_opt_in}`],
+      ['RSI_ALLOW_SINGLE_ORG_EVIDENCE', t.off], ['RSI_PROPOSE_SKILL_REVISIONS', t.on],
     ]) assert.ok(row(env).includes(value), `${env}: ${row(env)}`);
     assert.equal(table.querySelector('a')!.getAttribute('href'), '/admin/system-settings');
     assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+test('설정: 서버가 주지 않은 스위치를 꺼짐으로 적지 않는다', async () => {
+  const { allows_single_org_evidence: _, proposes_skill_revisions: __, ...early } = config();
+  const v = await mount(frame(<Settings />), routes({ [`GET ${BASE}/config`]: () => ok(early) }));
+  try {
+    const rows = [...testId(v, 'rsi-settings')!.querySelectorAll('tbody tr')].map((r) => r.textContent!);
+    for (const env of ['RSI_ALLOW_SINGLE_ORG_EVIDENCE', 'RSI_PROPOSE_SKILL_REVISIONS']) {
+      const text = rows.find((r) => r.includes(env))!;
+      assert.ok(text.includes('—') && !text.includes(t.off), text);
+    }
   } finally { await v.cleanup(); }
 });
 

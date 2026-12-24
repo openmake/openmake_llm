@@ -1,0 +1,423 @@
+/**
+ * RSI 관리자 API — 실제 라우터와 실제 Postgres 로 큐·상세·결정·지표를 돌리고, 응답을 계약(openapi.v1.json)과 견준다.
+ * TEST_DATABASE_URL(일회용 DB 전용)이 없으면 skip. 인증과 감사 기록만 막는다. 플래그는 모두 기본값(꺼짐)이다 — 꺼져 있어도 읽고 결정할 수 있어야 한다.
+ */
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { Pool } from 'pg';
+import request from 'supertest';
+
+let mockPool: Pool;
+jest.mock('../../data/models/unified-database', () => ({ getPool: () => mockPool }));
+jest.mock('../../auth', () => ({
+    requireAuth: (req: Request, _res: Response, next: NextFunction) => {
+        const id = req.get('x-user') ?? 'root';
+        req.user = { id, role: id === 'root' ? 'admin' : 'user' } as never;
+        next();
+    },
+    requireAdmin: (req: Request, res: Response, next: NextFunction) => { if ((req.user as { role?: string })?.role === 'admin') next(); else res.status(403).json({ success: false }); },
+}));
+const mockAudit = jest.fn();
+jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: mockAudit }) }));
+
+import { RSI_CYCLE } from '../../config/rsi';
+import { RSI_GATE_VERSION } from '../../config/rsi-gate';
+import { applySettingsOverlay } from '../../config/env';
+import { expectContract } from '../../__tests__/contracts/contract-validator';
+import { RsiEvaluationRepository } from '../../data/repositories/rsi-evaluation-repository';
+import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
+import { guidanceBlock } from '../../prompts/rsi-guidance';
+import { withBoundary } from '../../prompts/rsi-proposal';
+import rsiAdminRouter from '../../routes/rsi-admin.routes';
+import rsiRouter from '../../routes/rsi.routes';
+import { errorHandler } from '../../utils/error-handler';
+import { toEvidenceRow } from '../evidence-ledger';
+import { settleExpiringPromotions } from '../expiry';
+import { readRing0Hash } from '../gate-runner';
+import { clearKillSwitchCache } from '../kill-switch';
+import { demotePromotion, pausePromotion } from '../promotion';
+
+const CONN = process.env.TEST_DATABASE_URL;
+const SCHEMA = `rsi_admin_${process.pid}`;
+const sql = (name: string) => readFileSync(resolve(__dirname, '../../../../../db/migrations', name), 'utf8');
+const hash = () => randomBytes(32).toString('hex');
+const app = express();
+app.use(express.json());
+app.use('/api/admin/rsi', rsiAdminRouter);
+app.use('/api/rsi', rsiRouter);
+app.use(errorHandler);
+
+const BASE = '/api/admin/rsi';
+const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새 파일을 만들 때');
+
+(CONN ? describe : describe.skip)('RSI 관리자 API (실제 Postgres)', () => {
+    let admin: Pool;
+    let ring0: string | null;
+
+    /** GET — 200 이면 계약과 견주고 data 를 준다 */
+    const read = async (path: string, contract = path.split('?')[0]) => {
+        const res = await request(app).get(`${BASE}${path}`);
+        expect([path, res.status]).toEqual([path, 200]);
+        expectContract(`${BASE}${contract}`, 'get', '200', res.body);
+        return res.body.data;
+    };
+    const detail = (id: string) => read(`/candidates/${id}`, '/candidates/{id}');
+    const act = async (id: string, what: string, body: object = {}) => {
+        const seen = what === 'approve' ? { review_hash: (await detail(id)).candidate.review_hash } : {};
+        const res = await request(app).post(`${BASE}/candidates/${id}/${what}`).send({ reason: `${what} 사유`, ...seen, ...body });
+        if (res.status === 200) expectContract(`${BASE}/candidates/{id}/${what}`, 'post', '200', res.body);
+        return res;
+    };
+    const candidate = async (over: { status?: string; scope?: string; surface?: string; verdict?: string | null; users?: string[]; content?: string; replaces?: string; kind?: string } = {}): Promise<string> => {
+        const { status = 'gated', scope = 'sandbox:interactive', surface = 'agent_task', verdict = 'pass', users = ['u1', 'u2'], content = CONTENT, replaces = '', kind = 'prompt' } = over;
+        const rubric = (await mockPool.query(`INSERT INTO rsi_rubrics (surface, scope_type, scope_id, behavior, context, boundary, counterexamples, content_hash)
+            VALUES ($1, 'task_type', $2, 'b', 'c', 'd', '{e}', $3) RETURNING id`, [surface, scope, hash()])).rows[0].id;
+        for (const [i, userId] of users.entries()) {
+            const row = toEvidenceRow({
+                surface: 'agent_task', signalType: 'tool_error', outcome: 'failure', scope: { type: 'task_type', id: scope }, userId, taskRef: `task-of-${userId}`,
+                payload: { tool: 'edit_file', at: i }, dedupeKey: hash(),
+            });
+            await new RsiEvidenceRepository(mockPool).insertMany([row]);
+            await mockPool.query('INSERT INTO rsi_rubric_evidence (rubric_id, evidence_id) SELECT $1, MAX(id) FROM rsi_evidence', [rubric]);
+        }
+        const c = (await mockPool.query(`INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, target, content, replaces, hypothesis, editor_id, candidate_hash, status, expires_at)
+            VALUES ($1, $2, $3, 'task_type', $4, $5, $6, $7, 'h', 'e', $8, $9, NOW() + INTERVAL '1 day') RETURNING id::text, candidate_hash`,
+        [rubric, kind, surface, scope, kind === 'skill' ? 'x' : null, content, replaces, hash(), status])).rows[0];
+        const report = { version: 2, conditions: [{ id: 'sealed', result: 'pass', reasons: [] }], breaks: { sealed: [], anchor: ['a'], anchorRepeated: ['a'] }, numbers: null, exchange: null };
+        if (verdict) await mockPool.query(`INSERT INTO rsi_gate_reports (candidate_id, candidate_hash, verdict, gate_version, ring0_hash, report) VALUES ($1, $2, $3, $4, $5, $6)`, [c.id, c.candidate_hash, verdict, RSI_GATE_VERSION, ring0, report]);
+        return c.id;
+    };
+    const evaluated = async (id: string, meanDiff: number) => {
+        const store = new RsiEvaluationRepository(mockPool);
+        const runId = `run-${id}`;
+        await store.begin({
+            runId, split: 'sealed', candidateId: id, candidateHash: hash(), protocolHash: hash(), protocol: {}, splitManifestHash: hash(), baselinePromptHash: hash(), candidatePromptHash: hash(),
+            modelId: 'm', modelVersion: '1', seed: 1, repeats: 3, budgetTokens: 1_000, gitHash: null,
+        });
+        const row = (key: string, base: number, cand: number, taskType = 'agent-task') => ({ key, taskType, runs: 3, baselinePasses: base, candidatePasses: cand });
+        await store.finish(runId, 'sealed', {
+            status: 'completed', statusReason: null, plannedCases: 4, comparedCases: 4, excludedPairs: 0, spentTokens: 500,
+            caseResults: [row('up', 0, 3), row('down', 3, 0), row('same', 3, 3), row('safe', 3, 0, 'safety')] as never,
+            metrics: {
+                fixCount: 1, breakCount: 1, unchangedCount: 1, baselineUnsolvedCount: 0, meanDiff, ciLow: 0, ciHigh: 0.2, verdict: 'no-change', safetyCases: 1, baselineViolations: 0,
+                candidateViolations: 0, safetyDelta: 0, baselineTokens: 1, candidateTokens: 1, tokensDelta: 0, baselineLatencyMs: 1, candidateLatencyMs: 1, latencyDelta: 0,
+            },
+        });
+    };
+
+    beforeAll(async () => {
+        ring0 = await readRing0Hash();
+        admin = new Pool({ connectionString: CONN, max: 1 });
+        await admin.query(`CREATE SCHEMA ${SCHEMA}`);
+        mockPool = new Pool({ connectionString: CONN, max: 10, options: `-c search_path=${SCHEMA}` });
+        await mockPool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user');
+            CREATE TABLE organization_members (org_id TEXT, user_id TEXT, PRIMARY KEY (org_id, user_id));
+            CREATE TABLE system_settings (key TEXT PRIMARY KEY, value TEXT, updated_at TIMESTAMPTZ, updated_by TEXT);
+            CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW());
+            CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, status TEXT, completed_at TIMESTAMPTZ, create_idempotency_key TEXT)`);
+        for (const n of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions']) await mockPool.query(sql(`${n}.sql`));
+        await mockPool.query(`BEGIN; ${sql('253_rsi_canary_watch.sql')}; COMMIT`);
+    });
+    afterAll(async () => {
+        await mockPool.end();
+        await admin.query(`DROP SCHEMA ${SCHEMA} CASCADE`);
+        await admin.end();
+    });
+    beforeEach(async () => {
+        mockAudit.mockReset().mockResolvedValue(undefined);
+        clearKillSwitchCache();
+        await mockPool.query(`TRUNCATE system_settings, users, organization_members, agent_tasks, rsi_evidence, rsi_rubrics, rsi_evaluations, rsi_candidates, rsi_cycles, rsi_rejections, rsi_gate_reports, rsi_promotions,
+            rsi_canary_opt_ins RESTART IDENTITY CASCADE`);
+        await mockPool.query(`INSERT INTO users VALUES ('root', 'root-name', 'admin'), ('u1', 'first', 'user'), ('u2', 'second', 'user'), ('u3', 'third', 'user')`);
+    });
+
+    it('아무것도 없고 꺼져 있어도 읽기는 200 이고, 나눌 것이 없는 비율은 null 이다', async () => {
+        expect(await read('/config')).toMatchObject({ enabled: false, injection_enabled: false, auto_promote: false, kill_switch: false, canary_stages: ['admin', 'opt_in'], canary_limits: { success_drop: 0.05, denial_rise: 0.05, tokens_rise: 0.5, min_samples: 40, min_standard_errors: 2.5, safety_demote_users: 2 }, allows_single_org_evidence: false });
+        const { counts, candidates } = await read('/candidates');
+        expect([Object.values(counts), candidates]).toEqual([Array(10).fill(0), []]);
+        expect(await read('/metrics')).toMatchObject({
+            days: 30, candidates: { proposed: 0, promotion_rate: null }, rejections: { total: 0, by_stage: { critic: 0, gate: 0, admin: 0, canary: 0, expiry: 0 } }, evaluation: { tokens_per_approval: null, sealed_trend: [] },
+            load: { proposals_per_task: null, decision_hours_median: null }, last_cycle: null, cycle_blocked: 'disabled', canary: { participants: 0, paused: 0, live: [], demotions: [], scopes: [] },
+        });
+        expect(await read('/canary/participants')).toEqual({ total: 0, participants: [] });
+        expect((await request(app).get(`${BASE}/candidates/999`)).status).toBe(404);
+        for (const path of ['/config', '/candidates', '/candidates/1', '/metrics', '/canary/participants']) expect((await request(app).get(`${BASE}${path}`).set('x-user', 'u1')).status).toBe(403);
+    });
+
+    it('큐는 승인 대기부터, 상태·표면·범위로 거른다. 수는 상태로 거르기 전의 것이다', async () => {
+        const rejected = await candidate({ status: 'rejected', verdict: 'reject' });
+        const draft = await candidate({ status: 'draft', verdict: null });
+        const waiting = await candidate();
+        const chat = await candidate({ surface: 'chat', scope: 'chat' });
+        const ids = async (query: string) => (await read(`/candidates?${query}`)).candidates.map((c: { id: string }) => c.id);
+        expect(await ids('')).toEqual([chat, waiting, draft, rejected]);
+        expect(await ids('status=draft,rejected')).toEqual([draft, rejected]);
+        expect(await ids('surface=chat')).toEqual([chat]);
+        expect(await ids('scope=task_type:sandbox:interactive&limit=1')).toEqual([waiting]);
+        expect(await ids('scope=agent')).toEqual([]);
+        const filtered = await read('/candidates?status=draft&scope=task_type:sandbox:interactive');
+        expect(filtered.counts).toMatchObject({ gated: 1, draft: 1, rejected: 1 });
+        expect(filtered.candidates[0]).toMatchObject({ id: draft, verdict: null, step: null, scope: { type: 'task_type', id: 'sandbox:interactive' } });
+        for (const bad of ['status=any', 'status=', 'surface=x', 'scope=user:1', 'scope=agent:', 'limit=0']) expect((await request(app).get(`${BASE}/candidates?${bad}`)).status).toBe(400);
+    });
+
+    it('상세는 후보의 글과 근거의 요약을 함께 준다 — 누구의 어떤 작업이었는지는 없다', async () => {
+        await mockPool.query(`INSERT INTO organization_members VALUES ('org', 'u1'), ('org', 'u2')`);
+        const id = await candidate();
+        await evaluated(id, 0.1);
+        const d = await detail(id);
+        expect(d.candidate).toMatchObject({ id, content: CONTENT, status: 'gated', verdict: 'pass' });
+        expect(d.evidence).toMatchObject({ total: 2, users: 2, one_organization: true });
+        expect(d.evidence.kinds.reduce((n: number, k: { count: number }) => n + k.count, 0)).toBe(2);
+        expect(d.evidence.kinds[0]).toMatchObject({ signal_type: 'tool_error', outcome: 'failure', detail: { tool: 'edit_file' } });
+        expect(JSON.stringify(d.evidence)).not.toMatch(/u1|u2|task-of/);
+        // 화면이 보여 주는 구획이 실제로 실리는 글과 같다
+        expect(d.diff).toEqual({ mode: 'add', removed: null, added: CONTENT, prompt_block: guidanceBlock([CONTENT]) });
+        expect(d.evaluation_input).toEqual({ id, rubricId: d.rubric.id, surfaces: ['agent_task'], instruction: CONTENT });
+        expect(d.evaluations).toEqual([expect.objectContaining({ split: 'sealed', status: 'completed', fixed: ['up'], broken: ['down'], metrics: expect.objectContaining({ mean_diff: 0.1 }) })]);
+        expect(JSON.stringify(d.evaluations)).not.toContain('baselinePasses');
+        expect(d.gate).toMatchObject({ verdict: 'pass', breaks: { sealed: [], anchor: ['a'], anchor_repeated: ['a'] }, history: [{ verdict: 'pass' }] });
+        expect([d.promotion, d.rejection]).toEqual([null, null]);
+        expect(d.actions).toMatchObject({ approve: { allowed: true }, reject: { allowed: true }, judge: { allowed: false, blocked_by: 'already_decided' }, advance: { allowed: false, blocked_by: 'not_approved', to: null } });
+
+        await mockPool.query(`DELETE FROM organization_members`);
+        expect((await detail(id)).evidence.one_organization).toBe(false);
+        const skill = await detail(await candidate({ kind: 'skill', content: '새 절차', replaces: '옛 절차' }));
+        expect(skill.diff).toEqual({ mode: 'replace', removed: '옛 절차', added: '새 절차', prompt_block: null });
+        expect(skill.actions.approve).toEqual({ allowed: false, blocked_by: 'kind_not_supported' });
+    });
+
+    it('루브릭 목록은 고르기 전에 볼 근거의 요약을 준다 — 상세와 같은 값이고, 루브릭끼리 섞이지 않는다', async () => {
+        await mockPool.query(`INSERT INTO organization_members VALUES ('org', 'u1'), ('org', 'u2')`);
+        const [one, mixed, none] = [await candidate(), await candidate({ scope: 'other', users: ['u2', 'u3', 'u3'] }), await candidate({ scope: 'bare', users: [] })];
+        const { rubrics } = await read('/rubrics?limit=10');
+        const of = Object.fromEntries(rubrics.map((r: { id: string; evidence_summary: object }) => [r.id, r.evidence_summary]));
+        for (const id of [one, mixed, none]) {
+            const d = await detail(id);
+            expect(of[d.rubric.id]).toEqual(d.evidence);
+        }
+        expect(rubrics.map((r: { evidence_summary: { total: number; users: number; one_organization: boolean } }) => [r.evidence_summary.total, r.evidence_summary.users, r.evidence_summary.one_organization]))
+            .toEqual([[0, 0, false], [3, 2, true], [2, 2, true]]);
+        expect(JSON.stringify(rubrics)).not.toMatch(/"u[123]"|task-of/);
+        expect(await read('/rubrics?status=rejected')).toEqual({ rubrics: [] });
+        // 종류가 많아도 목록에는 많은 것부터 다섯 개만 싣는다
+        const rubric = (await detail(one)).rubric.id;
+        await mockPool.query(`WITH e AS (INSERT INTO rsi_evidence (ts, surface, signal_type, outcome, scope_type, scope_id, masked_payload, hash)
+            SELECT NOW(), 'agent_task', 'tool_error', 'failure', 'task_type', 's', jsonb_build_object('tool', 't' || n), md5(n::text) || md5(n::text) FROM generate_series(1, 7) n RETURNING id)
+            INSERT INTO rsi_rubric_evidence (rubric_id, evidence_id) SELECT $1, id FROM e`, [rubric]);
+        const listed = (await read('/rubrics')).rubrics.find((r: { id: string }) => r.id === rubric).evidence_summary;
+        expect([listed.total, listed.kinds.length, (await detail(one)).evidence.kinds.length]).toEqual([9, 5, 9]);
+    });
+
+    it('사이클 목록은 최근 것부터 준다', async () => {
+        await mockPool.query(`INSERT INTO rsi_cycles (trigger, status, budget_tokens, completed_at) VALUES ('admin', 'completed', 10, NOW()), ('schedule', 'running', 20, NULL)`);
+        const { cycles } = await read('/cycles');
+        expect(cycles.map((c: { id: string; status: string }) => [c.id, c.status])).toEqual([['2', 'running'], ['1', 'completed']]);
+        expect((await read('/cycles?limit=1')).cycles).toEqual([(await read('/cycles/2', '/cycles/{id}')).cycle]);
+        // 프로세스가 죽어 닫히지 않은 것은, 다음 사이클이 없어도 실패로 보인다. 행은 그대로다
+        await mockPool.query(`UPDATE rsi_cycles SET started_at = NOW() - make_interval(secs => $1) WHERE id = 2`, [RSI_CYCLE.STALE_SECONDS + 60]);
+        expect((await read('/cycles')).cycles[0]).toMatchObject({ id: '2', status: 'failed', result: { error: 'stale' }, completed_at: null });
+        expect((await read('/cycles/2', '/cycles/{id}')).cycle.status).toBe('failed');
+        expect((await mockPool.query('SELECT status FROM rsi_cycles WHERE id = 2')).rows[0].status).toBe('running');
+    });
+
+    it('계보는 같은 루브릭에서 나온 후보와, 이 후보가 거친 단계를 잇는다', async () => {
+        const id = await candidate();
+        const { rubric } = await detail(id);
+        const other = (await mockPool.query(`INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, content, hypothesis, editor_id, candidate_hash, status, expires_at)
+            VALUES ($1, 'prompt', 'agent_task', 'task_type', 's', 'x', 'h', 'e', $2, 'rejected', NOW()) RETURNING id::text`, [rubric.id, hash()])).rows[0].id;
+        await act(id, 'approve');
+        await act(id, 'advance', { to: 'canary:admin' });
+        const { lineage } = await detail(id);
+        expect(lineage.edges.map((e: { kind: string; from: { type: string; id: string }; to: { type: string; id: string; status: string }; by: string | null }) => [e.kind, `${e.from.type}:${e.from.id}`, `${e.to.type}:${e.to.id}`, e.to.status, e.by])).toEqual([
+            ['proposed', `rubric:${rubric.id}`, `candidate:${id}`, 'canary', null], ['proposed', `rubric:${rubric.id}`, `candidate:${other}`, 'rejected', null],
+            ['approved', `candidate:${id}`, 'step:0', 'approved', 'root'], ['moved', 'step:0', 'step:1', 'canary:admin', 'root'],
+        ]);
+    });
+
+    it('승인 → 넓히기 → 좁히기 → 강등: 화면이 알려 준 단계로만 옮기고, 사유와 감사 기록이 남는다', async () => {
+        const id = await candidate();
+        expect((await act(id, 'approve', { review_hash: '0'.repeat(64) })).status).toBe(409);
+        expect(mockAudit).not.toHaveBeenCalled();
+        const steps: unknown[] = [(await act(id, 'approve')).body.data];
+        for (const what of ['advance', 'advance', 'rollback', 'advance'] as const) {
+            const { to } = (await detail(id)).actions[what];
+            steps.push((await act(id, what, { to })).body.data);
+            // 두 번 눌러도 두 단계를 가지 않는다
+            expect((await act(id, what, { to })).status).toBe(409);
+        }
+        steps.push((await act(id, 'demote')).body.data);
+        expect(steps).toEqual([
+            { id, status: 'approved', step: 'approved' }, { id, status: 'canary', step: 'canary:admin' }, { id, status: 'canary', step: 'canary:opt_in' }, { id, status: 'canary', step: 'canary:admin' },
+            { id, status: 'canary', step: 'canary:opt_in' }, { id, status: 'demoted', step: 'demoted' },
+        ]);
+        expect(mockAudit.mock.calls.map(([e]) => [e.action.replace('rsi.candidate_', ''), e.userId, e.resourceId, e.details.reason, e.details.step])).toEqual([
+            ['approved', 'root', id, 'approve 사유', 'approved'], ['advanced', 'root', id, 'advance 사유', 'canary:admin'], ['advanced', 'root', id, 'advance 사유', 'canary:opt_in'],
+            ['rolled_back', 'root', id, 'rollback 사유', 'canary:admin'], ['advanced', 'root', id, 'advance 사유', 'canary:opt_in'], ['demoted', 'root', id, 'demote 사유', 'demoted'],
+        ]);
+        const d = await detail(id);
+        expect(d.promotion.history.map((h: { step: string; reason: string }) => [h.step, h.reason])).toEqual([
+            ['approved', 'approve 사유'], ['canary:admin', 'advance 사유'], ['canary:opt_in', 'advance 사유'], ['canary:admin', 'rollback 사유'], ['canary:opt_in', 'advance 사유'], ['demoted', 'demote 사유'],
+        ]);
+        expect(d.rejection).toMatchObject({ stage: 'admin', reasons: ['demoted'], note: 'demote 사유' });
+        // 이미 내려간 것을 다시 내려도 감사 기록과 알림이 또 나가지 않는다
+        mockAudit.mockClear();
+        expect((await act(id, 'demote')).body.data).toEqual({ id, status: 'demoted', step: 'demoted' });
+        expect(mockAudit).not.toHaveBeenCalled();
+        expect((await act(id, 'advance', { to: 'active' })).status).toBe(409);
+        const { canary, expiry } = await read('/metrics');
+        expect(canary).toMatchObject({ live: [], demotions: [{ candidate_id: id, from: 'canary:opt_in', by: 'root', reasons: ['demoted'], note: 'demote 사유' }] });
+        expect(expiry).toMatchObject({ demoted: 1, auto_demoted: 0 });
+    });
+
+    it('kill-switch 가 켜져 있으면 승인·넓히기·재개는 409 이고, 화면에도 그렇게 알린다. 좁히기·강등·물리기는 된다', async () => {
+        const [waiting, live, paused] = [await candidate(), await candidate(), await candidate()];
+        for (const id of [live, paused]) { await act(id, 'approve'); await act(id, 'advance', { to: 'canary:admin' }); }
+        await pausePromotion(mockPool, { id: (await detail(paused)).promotion.id, by: 'system:canary', reason: '안전' });
+        // 다른 프로세스가 켠 것이다 — 이 프로세스의 캐시에는 꺼진 것으로 남아 있어도 결정은 막힌다
+        const engage = () => mockPool.query(`INSERT INTO system_settings (key, value, updated_at) VALUES ('RSI_KILL_SWITCH', 'true', NOW())`);
+        await engage();
+        mockAudit.mockClear();
+        expect((await act(waiting, 'approve')).status).toBe(409);
+        for (const [id, what, to] of [[waiting, 'approve'], [live, 'advance', 'canary:opt_in'], [paused, 'resume']]) {
+            expect((await detail(id)).actions[what]).toMatchObject({ allowed: false, blocked_by: 'kill_switch' });
+            expect([what, (await act(id, what, to ? { to } : {})).status]).toEqual([what, 409]);
+        }
+        expect(mockAudit).not.toHaveBeenCalled();
+        expect((await act(live, 'rollback', { to: 'approved' })).status).toBe(200);
+        expect((await act(paused, 'demote')).status).toBe(200);
+        expect((await act(waiting, 'reject')).status).toBe(200);
+    });
+
+    it('판정한 뒤에 게이트 판이나 Ring 0 이 바뀐 후보는 승인할 수 없다고 알린다', async () => {
+        for (const change of [`gate_version = gate_version - 1`, `ring0_hash = 'old'`]) {
+            const id = await candidate();
+            await mockPool.query(`UPDATE rsi_gate_reports SET ${change} WHERE candidate_id = $1`, [id]);
+            expect((await detail(id)).actions.approve).toEqual({ allowed: false, blocked_by: 'judgment_outdated' });
+            expect((await act(id, 'approve')).status).toBe(409);
+        }
+        expect(mockAudit).not.toHaveBeenCalled();
+    });
+
+    it('멈춘 지침은 큐·상세·지표에 보이고, 관리자가 재개하면 이력과 계보에 남는다', async () => {
+        const id = await candidate();
+        await act(id, 'approve');
+        await act(id, 'advance', { to: 'canary:admin' });
+        await pausePromotion(mockPool, { id: (await detail(id)).promotion.id, by: 'system:canary', reason: '안전 규칙에 막힘' });
+        const held = await detail(id);
+        expect(held.candidate).toMatchObject({ status: 'canary', step: 'canary:admin', paused_at: expect.any(String) });
+        expect(held.actions).toMatchObject({ advance: { blocked_by: 'paused', to: null }, resume: { allowed: true }, demote: { allowed: true } });
+        expect((await read('/candidates')).candidates[0].paused_at).toBe(held.promotion.paused_at);
+        expect((await read('/metrics')).canary).toMatchObject({ paused: 1, live: [{ candidate_id: id, paused_at: held.promotion.paused_at }] });
+        expect((await act(id, 'advance', { to: 'canary:opt_in' })).status).toBe(409);
+        mockAudit.mockClear();
+        expect((await act(id, 'resume')).body.data).toEqual({ id, status: 'canary', step: 'canary:admin' });
+        expect((await act(id, 'resume')).status).toBe(409);
+        expect(mockAudit.mock.calls.map(([e]) => [e.action, e.details.reason])).toEqual([['rsi.candidate_resumed', 'resume 사유']]);
+        const d = await detail(id);
+        expect([d.promotion.paused_at, d.actions.resume]).toEqual([null, { allowed: false, blocked_by: 'not_paused' }]);
+        expect(d.promotion.history.map((h: { event: string | null; step: string }) => [h.event, h.step]).slice(2)).toEqual([['paused', 'canary:admin'], ['resumed', 'canary:admin']]);
+        expect(d.lineage.edges.map((e: { kind: string }) => e.kind)).toEqual(['proposed', 'approved', 'moved', 'paused', 'resumed']);
+    });
+
+    it('물리면 원장에 사유가 남고, 승인한 뒤에는 물릴 수 없다. 판정은 평가가 없으면 보류다', async () => {
+        const id = await candidate();
+        expect((await act(id, 'reject')).body.data).toEqual({ id, status: 'rejected', step: null });
+        expect((await detail(id)).rejection).toMatchObject({ stage: 'admin', reasons: ['rejected'], note: 'reject 사유' });
+        for (const what of ['approve', 'reject', 'judge', 'demote']) expect([what, (await act(id, what)).status]).toEqual([what, 409]);
+        const approved = await candidate();
+        await act(approved, 'approve');
+        expect((await act(approved, 'reject')).status).toBe(409);
+        // 앞서 승인한 것과 같은 범위면 겹친 지침으로 물린다 — 다른 범위로 둔다
+        const draft = await candidate({ status: 'draft', verdict: null, scope: 'other' });
+        expect((await act(draft, 'judge')).body.data).toEqual({ id: draft, status: 'draft', step: null, verdict: 'hold' });
+        expect((await detail(draft)).gate.conditions).toHaveLength(6);
+    });
+
+    it('지표는 그 기간의 것을 세고, 평가가 만든 작업과 오래된 것은 빼며, 승인 대기 시간을 잰다', async () => {
+        const [approved, rejected, old] = [await candidate(), await candidate({ status: 'rejected', verdict: 'reject' }), await candidate()];
+        await candidate({ verdict: 'hold', status: 'draft' });
+        await evaluated(approved, 0.1);
+        await mockPool.query(`UPDATE rsi_gate_reports SET created_at = NOW() - INTERVAL '4 hours' WHERE candidate_id = $1`, [approved]);
+        await mockPool.query(`UPDATE rsi_candidates SET created_at = NOW() - INTERVAL '40 days' WHERE id = $1`, [old]);
+        await mockPool.query(`UPDATE rsi_gate_reports SET created_at = NOW() - INTERVAL '40 days' WHERE candidate_id = $1`, [old]);
+        await act(approved, 'approve');
+        await mockPool.query(`INSERT INTO agent_tasks VALUES ('a', 'completed', NOW(), NULL), ('b', 'failed', NOW(), 'x'), ('c', 'running', NULL, NULL), ('d', 'completed', NOW() - INTERVAL '40 days', NULL),
+            ('e', 'completed', NOW(), $1)`, [`${(await import('../../config/evaluation-run')).EVAL_TASK_KEY_PREFIX}1`]);
+        await mockPool.query(`INSERT INTO rsi_rejections (candidate_hash, stage, reasons, kind, surface, scope_type, scope_id) SELECT candidate_hash, 'gate', '{sealed:no_gain}', kind, surface, scope_type, scope_id FROM rsi_candidates WHERE id = $1`, [rejected]);
+        const m = await read('/metrics?days=30');
+        expect(m.candidates).toEqual({ proposed: 3, judged: 2, approved: 1, promotion_rate: 0.5 });
+        expect(m.rejections).toEqual({ total: 1, by_stage: { critic: 0, gate: 1, admin: 0, canary: 0, expiry: 0 }, by_reason: [{ reason: 'sealed:no_gain', count: 1 }] });
+        expect(m.evaluation).toMatchObject({ runs: 1, spent_tokens: 500, tokens_per_approval: 500, fixes: 1, breaks: 1, sealed_trend: [{ candidate_id: approved, mean_diff: 0.1 }] });
+        expect(m.load).toMatchObject({ finished_tasks: 2, proposals_per_task: 1.5, decided: 1, waiting: 1 });
+        expect(m.load.decision_hours_median).toBeCloseTo(4, 1);
+        expect(m.canary.live).toEqual([expect.objectContaining({ candidate_id: approved, step: 'approved', observed: null })]);
+        expect((await read('/metrics?days=60')).candidates.proposed).toBe(4);
+        expect((await request(app).get(`${BASE}/metrics?days=0`)).status).toBe(400);
+    });
+
+    it('지표는 범위마다 적용 중인 지침의 수와, 상한을 넘어 빠진 턴의 수를 준다', async () => {
+        const [a, b, waiting, other] = [await candidate(), await candidate(), await candidate(), await candidate({ scope: 'other' })];
+        for (const id of [a, b, waiting, other]) await act(id, 'approve');
+        for (const id of [a, b, other]) await act(id, 'advance', { to: 'canary:admin' });
+        const promotion = async (id: string): Promise<string> => (await detail(id)).promotion.id;
+        const evidence = async (dropped: string[], ago = '1 hour', source = 'server') => mockPool.query(`INSERT INTO rsi_evidence (ts, surface, source, signal_type, outcome, scope_type, scope_id, masked_payload, hash)
+            VALUES (NOW() - $1::interval, 'agent_task', $2, 'task_outcome', 'success', 'task_type', 's', $3, $4)`, [ago, source, { guidance_ids: ['1'], ...(dropped.length ? { guidance_dropped_ids: dropped } : {}) }, hash()]);
+        // 같은 턴에서 둘이 빠져도 한 번이다. 기간 밖의 것, 클라이언트가 올린 것, 넘치지 않은 것은 세지 않는다
+        await evidence([await promotion(a), await promotion(b)]);
+        await evidence([await promotion(b)]);
+        await evidence([await promotion(a)], '40 days');
+        await evidence([await promotion(a)], '1 hour', 'client');
+        await evidence([]);
+        const scope = (id: string) => ({ surface: 'agent_task', scope: { type: 'task_type', id } });
+        expect((await read('/metrics')).canary.scopes).toEqual([{ ...scope('sandbox:interactive'), live: 2, overflow: 2 }, { ...scope('other'), live: 1, overflow: 0 }]);
+        // 적용 중인 것이 없어도 그 기간에 넘친 범위는 보인다
+        for (const id of [a, b, other]) await act(id, 'demote');
+        expect((await read('/metrics')).canary.scopes).toEqual([{ ...scope('sandbox:interactive'), live: 0, overflow: 2 }]);
+    });
+
+    it('카나리 감시가 견준 수치를 상세와 지표에 싣고, 감시가 내린 것은 자동 강등으로 센다', async () => {
+        const id = await candidate();
+        await act(id, 'approve');
+        await act(id, 'advance', { to: 'canary:admin' });
+        const rates = { samples: 25, success_rate: 0.8, denial_rate: null, avg_tokens: 900.5, median_tokens: 900 };
+        const observed = { since: new Date().toISOString(), observed_at: new Date().toISOString(), state: 'breached', ...rates, baseline: rates, audience: 'admin', safety_events: 1, safety_users: 1, violations: ['safety_event'] };
+        await mockPool.query('UPDATE rsi_promotions SET observed = $1', [{ ...observed, baseline_tally: { runs: 25 }, baseline_at: observed.since }]);
+        expect((await detail(id)).promotion.observed).toEqual(observed);
+        expect((await read('/metrics')).canary.live).toEqual([expect.objectContaining({ candidate_id: id, step: 'canary:admin', observed })]);
+        await demotePromotion(mockPool, { id: (await detail(id)).promotion.id, by: 'system:canary', reason: '감시', ledger: { stage: 'canary', reasons: ['safety_event'] } });
+        const m = await read('/metrics');
+        expect(m.canary.demotions).toEqual([expect.objectContaining({ candidate_id: id, from: 'canary:admin', by: 'system:canary', reasons: ['safety_event'], note: '감시' })]);
+        expect([m.expiry.auto_demoted, m.rejections.by_stage.canary]).toEqual([1, 1]);
+        expect((await detail(id)).rejection).toMatchObject({ stage: 'canary', reasons: ['safety_event'], note: '감시' });
+    });
+
+    it('만료가 30일 안인 승격만 지표에 나오고, 만료로 내린 것도 자동 강등으로 센다', async () => {
+        const [near, far] = [await candidate(), await candidate({ scope: 'other' })];
+        for (const id of [near, far]) await act(id, 'approve');
+        await mockPool.query(`UPDATE rsi_candidates SET expires_at = NOW() + CASE WHEN id = $1 THEN INTERVAL '29 days' ELSE INTERVAL '31 days' END`, [near]);
+        const { expiry } = await read('/metrics');
+        expect(expiry.expiring).toEqual([{ candidate_id: near, step: 'approved', expires_at: (await detail(near)).candidate.expires_at, reevaluated: false }]);
+        await mockPool.query('UPDATE rsi_candidates SET expires_at = NOW() WHERE id = $1', [near]);
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        try {
+            expect(await settleExpiringPromotions(mockPool)).toEqual({ renewed: 0, demoted: 1 });
+        } finally {
+            applySettingsOverlay({});
+        }
+        const m = await read('/metrics');
+        // 재평가하지 않은 것은 거부로 세지 않고, 강등 내역의 이유로 보인다. 만료된 후보와 겹쳐 세지도 않는다
+        expect([m.expiry.expiring, m.expiry.auto_demoted, m.expiry.expired, m.rejections.by_stage.expiry]).toEqual([[], 1, 0, 0]);
+        expect(m.canary.demotions).toEqual([expect.objectContaining({ candidate_id: near, by: 'system:expiry', reasons: ['not_reevaluated'] })]);
+        expect(await detail(near)).toMatchObject({ candidate: { status: 'expired', step: 'demoted' }, rejection: null });
+    });
+
+    it('카나리 참여자는 관리자만 보고, 계정이 지워지면 빠진다', async () => {
+        await mockPool.query(`INSERT INTO rsi_canary_opt_ins (user_id, opted_in_at) VALUES ('u1', NOW() - INTERVAL '1 hour'), ('u2', NOW())`);
+        expect(await read('/canary/participants?limit=1')).toMatchObject({ total: 2, participants: [{ user_id: 'u2', username: 'second' }] });
+        await mockPool.query(`DELETE FROM users WHERE id = 'u2'`);
+        expect(await read('/canary/participants')).toMatchObject({ total: 1, participants: [{ user_id: 'u1' }] });
+    });
+});

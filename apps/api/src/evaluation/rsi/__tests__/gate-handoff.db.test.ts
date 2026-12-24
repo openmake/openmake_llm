@@ -10,8 +10,10 @@ import { RsiEvaluationRepository } from '../../../data/repositories/rsi-evaluati
 import { RsiGateRepository } from '../../../data/repositories/rsi-gate-repository';
 import { RsiHoldoutLedgerRepository } from '../../../data/repositories/rsi-holdout-ledger-repository';
 import { withBoundary } from '../../../prompts/rsi-proposal';
+import { RsiCandidateRepository } from '../../../data/repositories/rsi-candidate-repository';
+import { evaluationInput } from '../../../rsi/candidate-types';
 import { judgeCandidate, readRing0Hash } from '../../../rsi/gate-runner';
-import { candidateHash, parseCandidate } from '../candidate';
+import { candidateHash } from '../candidate';
 import { summarizeOutcomes } from '../paired-runner';
 
 const CONN = process.env.TEST_DATABASE_URL;
@@ -52,12 +54,14 @@ const SEED = 20261225;
     };
     const register = async (id: string) => new RsiGateRepository(pool).register(id, {
         protocolHash: H1, splitManifestHash: H2, baselinePromptHash: H3, candidatePromptHash: H4, modelId: 'm', modelVersion: '1', seed: SEED, repeats: 3,
-        ring0Hash: String(await readRing0Hash()), thresholds: { margin: 0, minSealedCases: 30, maxTokensDelta: 0.1, maxLatencyDelta: 0.1 },
+        ring0Hash: String(await readRing0Hash()), thresholds: { margin: 0, anchorMargin: 0.1, minSealedCases: 30, maxTokensDelta: 0.1, maxLatencyDelta: 0.1 },
     }, 'admin');
 
     /** 실행기처럼 한 분할을 재고 남긴다 — 고친 케이스 fixes 건, 그대로인 케이스 same 건, 안전 케이스 2건 */
-    const evaluate = async (id: string, runId: string, split: 'sealed' | 'anchor', fixes: number, same: number, taskTypes?: string[]) => {
-        const c = parseCandidate({ id, rubricId: 'rubric', surfaces: ['agent_task'], instruction: content, ...(taskTypes ? { taskTypes } : {}) });
+    const evaluate = async (id: string, runId: string, split: 'sealed' | 'anchor', fixes: number, same: number, taskTypes: string[] | null = null, rubricId?: string) => {
+        const candidate = await new RsiCandidateRepository(pool).getForGate(id);
+        const c = { parentVersion: null, ...evaluationInput(candidate!), ...(rubricId ? { rubricId } : {}) };
+        const measured = { ...c, taskTypes: taskTypes ?? undefined } as unknown as Parameters<typeof candidateHash>[0];
         const outcome = (i: number, baselinePasses: number, taskType: string) => ({
             key: `golden:${split}-${i}`, taskType: taskType as never, runs: 3, baselinePasses, candidatePasses: 3, baselineTokens: 100, candidateTokens: 104,
             baselineLatencyMs: 10, candidateLatencyMs: 10, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0,
@@ -67,7 +71,8 @@ const SEED = 20261225;
         await new RsiHoldoutLedgerRepository(pool).record(cases.map((k) => ({ split, caseId: k.key, caseHash: 'h', exposedTo: 'evaluator', exposure: 'evaluation' as const, purpose: 'p', candidateId: id, runId })));
         const store = new RsiEvaluationRepository(pool);
         await store.begin({
-            runId, split, candidateId: id, candidateHash: candidateHash(c), protocolHash: H1, protocol: { surfaces: c.surfaces, taskTypes: c.taskTypes ?? null, ring0Hash: await readRing0Hash() },
+            runId, split, candidateId: id, candidateHash: candidateHash(measured), protocolHash: H1,
+            protocol: { surfaces: c.surfaces, taskTypes, rubricId: c.rubricId, parentVersion: c.parentVersion, ring0Hash: await readRing0Hash() },
             splitManifestHash: H2, baselinePromptHash: H3, candidatePromptHash: H4, modelId: 'm', modelVersion: '1', seed: SEED, repeats: 3, budgetTokens: 1_000_000, gitHash: null,
         });
         await store.finish(runId, split, {
@@ -110,6 +115,14 @@ const SEED = 20261225;
         await evaluate(again, 'run-3', 'anchor', 0, 12);
         expect(await problems(again)).toEqual(['reject', ['preregistration:sealed_reused']]);
         expect(await statusOf(again)).toBe('rejected');
+    });
+
+    it('다른 루브릭의 후보라고 적고 잰 평가로는 통과하지 못한다', async () => {
+        const id = await newCandidate();
+        await register(id);
+        await evaluate(id, 'run-1', 'sealed', 6, 26, null, '999');
+        await evaluate(id, 'run-1', 'anchor', 0, 12, null, '999');
+        expect(await problems(id)).toEqual(['reject', ['preregistration:mismatch:lineage']]);
     });
 
     it('쓴 케이스가 평가 밖에서 읽혔으면 보류하고 상태를 바꾸지 않는다', async () => {

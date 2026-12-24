@@ -1,0 +1,240 @@
+/**
+ * OpenAPI Paths: RSI 관리자 — 후보 큐·상세·결정, 사이클, 지표, 설정, 카나리 참여자
+ *
+ * @module swagger/paths-rsi-admin
+ * @description `routes/rsi-admin.routes.ts`(마운트 `/api/admin/rsi`). 값 목록의 출처는 `rsi/candidate-types`·`rsi/review`·`rsi/gate` 이고,
+ * 같은지는 `__tests__/contracts/rsi-admin-contract.test.ts` 가 고정한다. 응답 모양은 실제 Postgres 로 `rsi/__tests__/rsi-admin.db.test.ts` 가 확인한다.
+ */
+import { SWAGGER_RSI } from './paths-rsi';
+import { envelope, failureResponse } from './schemas-core';
+
+export const SWAGGER_RSI_ADMIN = {
+    kinds: ['prompt', 'skill', 'procedural', 'tool_guide', 'code_patch'],
+    surfaces: ['agent_task', 'chat', 'code_agent'],
+    statuses: ['draft', 'pilot', 'sealed', 'gated', 'approved', 'canary', 'active', 'demoted', 'rejected', 'expired'],
+    steps: ['approved', 'canary:admin', 'canary:opt_in', 'canary:all', 'active', 'demoted'],
+    verdicts: ['pass', 'review', 'hold', 'reject'],
+    conditions: ['sealed', 'anchor', 'safety', 'cost', 'form', 'preregistration'],
+    conditionResults: ['pass', 'review', 'hold', 'fail'],
+    rejectionStages: ['critic', 'gate', 'admin', 'canary', 'expiry'],
+    canaryViolations: ['safety_event', 'success_drop', 'denial_rise', 'tokens_rise'],
+    blockedBy: ['not_judged', 'gate_not_passed', 'judgment_outdated', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved', 'widest', 'narrowest',
+        'paused', 'not_paused', 'kill_switch'],
+    cycleBlockedBy: ['disabled', 'same_model_critic'],
+    rubricStatuses: ['draft', 'accepted', 'rejected', 'retired'],
+    lineageNodes: ['rubric', 'skill_version', 'candidate', 'step'],
+    lineageKinds: ['proposed', 'revised', 'approved', 'moved', 'renewed', 'paused', 'resumed', 'demoted'],
+    promotionEvents: ['paused', 'resumed'],
+    listMax: 200,
+    reasonMaxChars: 500,
+    metricsMaxDays: 365,
+};
+
+type Schema = Record<string, unknown>;
+const text: Schema = { type: 'string' };
+const time: Schema = { type: 'string', format: 'date-time' };
+const flag: Schema = { type: 'boolean' };
+const number: Schema = { type: 'number' };
+const count: Schema = { type: 'integer', minimum: 0 };
+const oneOf = (values: string[]): Schema => ({ type: 'string', enum: values });
+const orNull = (schema: Schema): Schema => ({ ...schema, nullable: true, ...(Array.isArray(schema.enum) ? { enum: [...schema.enum, null] } : {}) });
+const list = (items: Schema): Schema => ({ type: 'array', items });
+/** 적은 필드가 늘 다 있는 객체 */
+const object = (properties: Record<string, Schema>, description?: string): Schema =>
+    ({ type: 'object', required: Object.keys(properties), properties, ...(description ? { description } : {}) });
+const described = (schema: Schema, description: string): Schema => ({ ...schema, description });
+
+const V = SWAGGER_RSI_ADMIN;
+const step = oneOf(V.steps);
+const reviewHash: Schema = { type: 'string', pattern: '^[0-9a-f]{64}$' };
+const pausedAt = described(orNull(time), '주입을 멈춘 때 — 멈추지 않았으면 null. 단계는 그대로다');
+const scope = object({ type: oneOf(SWAGGER_RSI.scopeTypes), id: text });
+const queueFields: Record<string, Schema> = {
+    id: text, rubric_id: text, kind: oneOf(V.kinds), surface: oneOf(V.surfaces), scope, target: orNull(text), status: oneOf(V.statuses), hypothesis: text,
+    verdict: described(orNull(oneOf(V.verdicts)), '마지막 판정 — 판정한 적이 없으면 null'), judged_at: orNull(time),
+    step: described(orNull(step), '승격 단계 — 승인된 뒤에만 있다'), step_changed_at: orNull(time), paused_at: pausedAt, created_at: time, updated_at: time, expires_at: time,
+};
+const action = object({ allowed: flag, blocked_by: orNull(oneOf(V.blockedBy)) });
+const move = object({ allowed: flag, blocked_by: orNull(oneOf(V.blockedBy)), to: described(orNull(step), '옮겨 갈 단계 — 요청의 `to` 로 그대로 보낸다') });
+
+const rates = { samples: count, success_rate: orNull(number), denial_rate: orNull(number), avg_tokens: orNull(number), median_tokens: orNull(number) };
+const observed = described(orNull(object({
+    since: time, observed_at: time, state: oneOf(['collecting', 'ok', 'breached']), ...rates, baseline: orNull(object(rates)),
+    audience: described(oneOf(['admin', 'opt_in', 'all']), '견준 사용자들 — 기준선(baseline)도 이들이 지침 없이 한 일만 센다'),
+    safety_events: described(count, '안전 규칙에 막힌 호출이 있던 건수 — 관리자가 재개하며 확인한 것은 뺀다'), safety_users: described(count, '그것을 일으킨 사용자 수'), violations: list(oneOf(V.canaryViolations)),
+})), '카나리 감시가 마지막으로 견준 수치 — 지침이 실린 일이 아직 없으면 null');
+
+const evaluation = object({
+    run_id: text, split: oneOf(['pilot', 'sealed', 'anchor']), status: oneOf(['running', 'completed', 'budget_exceeded', 'invalid']), status_reason: orNull(text),
+    model_id: text, model_version: text, repeats: count, seed: number, planned_cases: count, compared_cases: count, excluded_pairs: count,
+    spent_tokens: number, budget_tokens: number, started_at: time, completed_at: orNull(time),
+    metrics: orNull(object({
+        fix_count: count, break_count: count, unchanged_count: count, mean_diff: number, ci_low: number, ci_high: number,
+        safety_cases: count, baseline_violations: count, candidate_violations: count, safety_delta: count, tokens_delta: number, latency_delta: number,
+    })),
+    fixed: described(list(text), '나아진 케이스의 이름 — 본문은 싣지 않는다'), broken: list(text),
+});
+
+const gate = object({
+    verdict: oneOf(V.verdicts), judged_at: time, version: count,
+    conditions: list(object({ id: oneOf(V.conditions), result: oneOf(V.conditionResults), reasons: list(text) })),
+    numbers: orNull(object({ sealed_cases: count, fixes: count, breaks: count, mean_diff: number, ci_low: number, ci_high: number, tokens_delta: number, latency_delta: number })),
+    breaks: object({ sealed: list(text), anchor: list(text), anchor_repeated: described(list(text), '앵커에서 반복의 과반이 깨진 케이스 — 하나라도 있으면 보류(hold)이고 승인할 수 없다') }),
+    exchange: orNull(object({ success_gain_pp: number, pp_per_token_percent: orNull(number), pp_per_latency_percent: orNull(number) })),
+    history: list(object({ verdict: oneOf(V.verdicts), judged_at: time })),
+});
+
+const evidence = object({
+    total: count, users: count, one_organization: described(flag, '한 조직이 근거를 낸 사람의 전부이거나 한 명을 뺀 전부인가 — 승인하면 다른 조직에도 적용된다'),
+    first_at: orNull(time), last_at: orNull(time),
+    kinds: list(object({ signal_type: oneOf(SWAGGER_RSI.signalTypes), outcome: oneOf(SWAGGER_RSI.outcomes), count, detail: { type: 'object' } })),
+}, '근거의 요약 — 정해진 코드와 도구 이름만 있고, 글과 사용자 id 는 없다');
+
+const rubricFields = { id: text, behavior: text, context: text, boundary: text, counterexamples: list(text), status: oneOf(V.rubricStatuses), created_at: time };
+
+const lineageNode = object({ type: oneOf(V.lineageNodes), id: text, status: orNull(text) });
+
+const cycle = object({
+    id: text, trigger: text, status: text, budget_tokens: number, tokens_used: number, result: orNull({ type: 'object' }), started_at: time, completed_at: orNull(time),
+});
+
+const detail = object({
+    candidate: object({
+        ...queueFields, content: text, replaces: text, cycle_id: orNull(text), parent_version: orNull(text), generator_model: orNull(text), editor_id: text, budget_used: count,
+        review_hash: described(reviewHash, '지금 보고 있는 글·범위·마지막 판정의 지문 — 승인할 때 그대로 보낸다'),
+    }),
+    rubric: orNull(object(rubricFields)),
+    evidence,
+    diff: object({
+        mode: oneOf(['add', 'replace']), removed: orNull(text), added: text, prompt_block: described(orNull(text), '프롬프트에 들어가는 글 그대로 — replace 면 null'),
+    }),
+    evaluation_input: described({ type: 'object' }, '평가 명령에 넘길 후보 파일 — 계보(루브릭·부모)를 담고 있다'),
+    evaluations: list(evaluation),
+    gate: orNull(gate),
+    promotion: orNull(object({
+        id: text, step, approved_by: text, approved_at: time, step_changed_at: time, paused_at: pausedAt,
+        history: list(object({ step, event: described(orNull(oneOf(V.promotionEvents)), '단계를 둔 채 멈추거나 재개한 기록 — 단계를 옮긴 기록이면 null'), by: text, at: text, reason: orNull(text) })), observed,
+    })),
+    rejection: orNull(object({ stage: oneOf(V.rejectionStages), reasons: list(text), note: orNull(text), created_at: time })),
+    lineage: object({ evidence: count, rubric_id: text, cycle_id: orNull(text), parent_version: orNull(text), edges: described(list(object({
+        kind: oneOf(V.lineageKinds), from: lineageNode, to: lineageNode, at: time, by: orNull(text), reason: orNull(text),
+    })), '루브릭 → 그 루브릭에서 나온 후보들, 고칠 스킬 판 → 이 후보, 이 후보 → 거친 단계(순서대로)') }),
+    actions: object({ judge: action, approve: action, reject: action, advance: move, rollback: move, resume: action, demote: action }, '지금 할 수 있는 일 — 단추는 이것으로 켜고 끈다'),
+});
+
+const metrics = object({
+    days: count,
+    candidates: object({ proposed: count, judged: count, approved: count, promotion_rate: orNull(number) }),
+    rejections: object({
+        total: count, by_stage: object(Object.fromEntries(V.rejectionStages.map((s) => [s, count]))), by_reason: list(object({ reason: text, count })),
+    }),
+    evaluation: object({
+        runs: count, spent_tokens: number, fixes: count, breaks: count, tokens_per_approval: orNull(number),
+        sealed_trend: list(object({ candidate_id: text, completed_at: time, mean_diff: number, ci_low: number, ci_high: number })),
+    }),
+    load: object({ proposals_per_task: orNull(number), finished_tasks: count, decision_hours_median: orNull(number), decided: count, waiting: count }),
+    last_cycle: orNull(object({
+        id: text, trigger: text, status: text, budget_tokens: number, tokens_used: number, started_at: time, completed_at: orNull(time),
+    })),
+    cycle_blocked: described(orNull(oneOf(V.cycleBlockedBy)), '지금 사이클을 돌릴 수 없는 까닭'),
+    canary: object({
+        participants: count, paused: described(count, '멈춰 두어 관리자의 결정을 기다리는 지침의 수'),
+        live: list(object({
+            candidate_id: text, kind: oneOf(V.kinds), surface: oneOf(V.surfaces), scope, hypothesis: text, step, step_changed_at: time, paused_at: pausedAt, expires_at: time, observed,
+        })),
+        demotions: list(object({ candidate_id: text, at: time, from: described(orNull(step), '강등 직전의 단계 — 이력에 없으면 null'), by: text, reasons: list(text), note: orNull(text) })),
+        scopes: described(list(object({ surface: oneOf(V.surfaces), scope, live: count, overflow: count })), '범위마다 적용 중인 지침의 수(live)와, 양이 넘쳐 그 범위의 지침을 싣지 못한 채팅 턴·작업의 수(overflow). 많이 넘친 것부터'),
+    }),
+    expiry: object({ expired: count, demoted: count, auto_demoted: count, expiring: list(object({
+        candidate_id: text, step, expires_at: time, reevaluated: described(flag, '만료일을 늘릴 봉인 재평가가 있는가 — false 면 만료일에 강등된다'),
+    })) }),
+});
+
+const config = object({
+    enabled: flag, injection_enabled: flag, replaces_f2: flag, auto_promote: described(flag, '언제나 false'), kill_switch: flag,
+    cycle_budget_tokens: count, eval_budget_tokens: object({ agent_task: count, chat: count }), candidate_ttl_days: count,
+    evidence_retention_days: count, rubric_draft_retention_days: count, canary_stages: list(oneOf(['admin', 'opt_in', 'all'])),
+    canary_limits: object({ success_drop: number, denial_rise: number, tokens_rise: number, min_samples: count, min_standard_errors: number, safety_demote_users: count }, '카나리 감시의 기준'),
+    proposal_limits: object({ max_per_cycle: count, max_pending: count }), allows_single_org_evidence: flag,
+});
+
+const query = (name: string, schema: Schema, description: string) => ({ name, in: 'query', required: false, schema, description });
+const limit = query('limit', { type: 'integer', minimum: 1, maximum: V.listMax, default: V.listMax }, '최대 개수');
+const pathId = { name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: '^[1-9]\\d{0,17}$' } };
+const denied = { '401': failureResponse('인증 필요'), '403': failureResponse('관리자만') };
+const json = (schema: Schema) => ({ content: { 'application/json': { schema } } });
+const operation = (summary: string, data: Schema, over: { description?: string; parameters?: unknown[]; body?: Schema; status?: string; errors?: Record<string, unknown> } = {}) => ({
+    tags: ['RSI'], summary, security: [{ bearerAuth: [] }],
+    ...(over.description ? { description: over.description } : {}),
+    ...(over.parameters ? { parameters: over.parameters } : {}),
+    ...(over.body ? { requestBody: { required: true, ...json(over.body) } } : {}),
+    responses: { [over.status ?? '200']: { description: '성공', ...json(envelope(data)) }, ...over.errors, ...denied },
+});
+
+const reason = { type: 'string', minLength: 1, maxLength: V.reasonMaxChars, description: '사유 — 감사 기록에 남는다' };
+const decide = (summary: string, description: string, fields: Record<string, Schema> = {}, extra: Record<string, Schema> = {}) => ({
+    post: operation(summary, object({ id: text, status: oneOf(V.statuses), step: orNull(step), ...extra }), {
+        description, parameters: [pathId], body: object({ reason, ...fields }),
+        errors: { '400': failureResponse('사유가 없거나 형식이 틀림'), '404': failureResponse('후보 없음'), '409': failureResponse('지금 할 수 없음 — 까닭은 message 에') },
+    }),
+});
+const base = '/api/admin/rsi';
+
+export const rsiAdminPaths = {
+    [`${base}/config`]: { get: operation('RSI 설정 보기', config, { description: '지금 적용 중인 플래그·예산·만료·카나리 단계. 읽기 전용이다.' }) },
+    [`${base}/candidates`]: {
+        get: operation('후보 큐', object({ counts: object(Object.fromEntries(V.statuses.map((s) => [s, count]))), candidates: list(object(queueFields)) }), {
+            description: '승인 대기 → 평가 전·중 → 승인됨 → 끝남 순서, 같은 묶음에서는 새 것부터. `counts` 는 `status` 로 거르기 전의 수다.',
+            parameters: [
+                query('status', text, '상태 — 쉼표로 여러 개'), query('surface', oneOf(V.surfaces), '표면'),
+                query('scope', text, '`<종류>` 또는 `<종류>:<id>` — 첫 쌍점 뒤가 모두 id 다'), limit,
+            ],
+            errors: { '400': failureResponse('질의가 틀림') },
+        }),
+    },
+    [`${base}/candidates/{id}`]: {
+        get: operation('후보 상세', detail, {
+            description: '승인에 필요한 것 한 묶음. 후보의 글과 그 근거의 요약을 함께 준다 — 한 사용자의 증거로 만든 규칙을 모두에게 적용해도 되는지 사람이 본다.',
+            parameters: [pathId], errors: { '404': failureResponse('후보 없음') },
+        }),
+    },
+    [`${base}/candidates/{id}/judge`]: decide('게이트 판정', '쌓인 평가 기록으로 게이트를 돌린다. 평가를 돌리지는 않는다.', {}, { verdict: oneOf(V.verdicts) }),
+    [`${base}/candidates/{id}/approve`]: decide('승인', '게이트를 통과한 후보를 승인한다. 아직 아무에게도 적용되지 않는다. `review_hash` 가 지금 후보와 다르면 409 다 — 화면을 연 뒤 글이나 판정이 바뀐 것이다. 판정한 뒤에 게이트 규칙이나 Ring 0 이 바뀌었거나 kill-switch 가 켜져 있어도 409 다.', { review_hash: reviewHash }),
+    [`${base}/candidates/{id}/reject`]: decide('물리기', '결정 전 후보를 물리고 거부 원장에 남긴다. 같은 제안은 다시 올라오지 않는다.'),
+    [`${base}/candidates/{id}/advance`]: decide('한 단계 넓히기', '`to` 가 지금의 다음 단계와 다르면 409 이고 아무것도 바뀌지 않는다. 멈춰 두었거나 kill-switch 가 켜져 있어도 409 다.', { to: step }),
+    [`${base}/candidates/{id}/rollback`]: decide('한 단계 좁히기', '거부 원장에 남지 않고 다시 넓힐 수 있다.', { to: step }),
+    [`${base}/candidates/{id}/resume`]: decide('재개', '멈춰 둔 지침을 같은 단계에서 다시 적용한다. 그때까지의 안전 이벤트는 확인한 것으로 보고 감시가 다시 세지 않는다. 멈추지 않았거나 kill-switch 가 켜져 있으면 409 다.'),
+    [`${base}/candidates/{id}/demote`]: decide('강등', '적용을 그만두고 거부 원장에 남긴다. 되돌릴 수 없다. 이미 강등됐으면 아무것도 바꾸지 않고 지금 상태를 준다.'),
+    [`${base}/cycles/run`]: {
+        post: operation('사이클 시작', object({ id: text }), {
+            description: '진단·루브릭·제안을 한 바퀴 돌린다. 끝을 기다리지 않는다.', status: '202',
+            body: object({ budget_tokens: { type: 'integer', minimum: 1, description: '토큰 예산 — 설정한 상한을 넘을 수 없다' } }),
+            errors: { '400': failureResponse('예산이 없거나 상한을 넘음'), '409': failureResponse('꺼져 있거나, 제안과 비평이 같은 모델이거나, 이미 돌고 있음') },
+        }),
+    },
+    [`${base}/rubrics`]: {
+        get: operation('루브릭 목록', object({ rubrics: list(object({
+            ...rubricFields, surface: oneOf(V.surfaces), scope_type: text, scope_id: text, evidence: count, users: count, has_candidate: flag,
+            evidence_summary: described(evidence, '후보 상세의 `evidence` 와 같은 모양 — 종류는 많은 것부터 몇 개만'),
+        })) }), { parameters: [query('status', oneOf(V.rubricStatuses), '상태'), limit], errors: { '400': failureResponse('질의가 틀림') } }),
+    },
+    [`${base}/cycles`]: {
+        get: operation('사이클 목록', object({ cycles: list(cycle) }), { description: '최근 것부터.', parameters: [limit], errors: { '400': failureResponse('질의가 틀림') } }),
+    },
+    [`${base}/cycles/{id}`]: {
+        get: operation('사이클 보기', object({
+            cycle,
+        }), { parameters: [pathId], errors: { '404': failureResponse('사이클 없음') } }),
+    },
+    [`${base}/metrics`]: {
+        get: operation('지표', metrics, {
+            description: '나눌 것이 없는 비율은 0 이 아니라 null 이다.',
+            parameters: [query('days', { type: 'integer', minimum: 1, maximum: V.metricsMaxDays, default: 30 }, '돌아볼 날 수')], errors: { '400': failureResponse('질의가 틀림') },
+        }),
+    },
+    [`${base}/canary/participants`]: {
+        get: operation('카나리 참여자', object({ total: count, participants: list(object({ user_id: text, username: text, opted_in_at: time })) }), {
+            parameters: [limit], errors: { '400': failureResponse('질의가 틀림') },
+        }),
+    },
+};
