@@ -11,6 +11,7 @@ import { BASE, byLabel, candidate, choose, config, confirmWith, dialog, frame, k
 import { CandidateQueue } from '../../apps/web/components/admin/rsi/candidate-queue';
 import { KillSwitchCard } from '../../apps/web/components/admin/rsi/kill-switch-card';
 import { RsiAdminApi, rsiKeys, type RsiCandidateFilter } from '../../apps/web/lib/rsi-admin';
+import { UntrustedText } from '../../apps/web/components/admin/rsi/rsi-ui';
 import en from '../../apps/web/messages/en.json';
 import ko from '../../apps/web/messages/ko.json';
 
@@ -101,6 +102,18 @@ test('신뢰할 수 없는 글: HTML·마크다운·주소를 글자로만 그�
     assert.deepEqual([...row.querySelectorAll('a')].map((a) => a.getAttribute('href')), ['/admin/rsi?candidate=12'], '글 안의 주소는 링크가 아니다');
     assert.ok(row.textContent!.includes('<img src=x onerror=alert(1)>') && row.textContent!.includes('<b>x</b>'));
     assert.deepEqual([...row.querySelectorAll('[data-hidden-char]')].map((m) => m.textContent), ['U+202E', 'U+200B']);
+  } finally { await v.cleanup(); }
+});
+
+test('숨은 글자: 이형 선택자·채움 글자·특수 공백·줄 구분자는 드러내고, 보통 공백·줄바꿈·탭과 보이는 글자는 그대로 둔다', async () => {
+  const hidden = ['\u00A0', '\u00AD', '\u034F', '\u115F', '\u2000', '\u2003', '\u200A', '\u200D', '\u2028', '\u2029', '\u202F', '\u205F', '\u2060', '\u2066', '\u2800', '\u3000', '\u3164', '\uFE00', '\uFE0F', '\uFEFF', '\u{E0041}', '\u{E0101}'];
+  const plain = '보통 글 a b\n둘째 줄\t탭 é か 中 🙂 — “따옴표”';
+  const v = await mount(frame(<><p id="hidden"><UntrustedText text={hidden.join('가')} /></p><p id="plain"><UntrustedText text={plain} /></p></>), {});
+  try {
+    const marks = (id: string) => [...v.window.document.querySelectorAll(`#${id} [data-hidden-char]`)].map((m) => m.textContent);
+    assert.deepEqual(marks('hidden'), hidden.map((ch) => `U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`));
+    assert.deepEqual(marks('plain'), []);
+    assert.equal(v.window.document.querySelector('#plain')!.textContent, plain);
   } finally { await v.cleanup(); }
 });
 

@@ -303,8 +303,8 @@
     "saveFailed": "Geänderte Einstellungen konnten nicht gespeichert werden.",
     "usageLink": "Nutzung",
     "rsiCanary": {
-      "title": "Verbesserungen vorab erhalten",
-      "description": "Wendet aus früheren Fehlern gelernte Hinweise auf Ihre Chats und Agentenaufgaben an, bevor alle sie erhalten. Sie werden noch getestet: Antworten können sich ändern oder schlechter werden, und ob etwas gelungen oder gescheitert ist, fließt in die Bewertung ein. Ihre Gespräche werden nicht erfasst. Sie können dies jederzeit ausschalten.",
+      "title": "Neue Hinweise vorab erhalten",
+      "description": "Wendet aus früheren Fehlern gelernte Hinweise auf Ihre Chats und Agentenaufgaben an, bevor alle sie erhalten. Sie werden noch getestet: Antworten können sich ändern oder schlechter werden. Zur Bewertung nutzen wir nur Signale wie Erfolg oder Fehlschlag, Fehlerarten und Werkzeugnamen und speichern den Text Ihrer Gespräche nicht. Sie können dies jederzeit ausschalten.",
       "notAccepting": "Derzeit werden keine neuen Teilnehmenden aufgenommen. Wenn Sie dies ausschalten, können Sie es bis dahin nicht wieder einschalten.",
       "failed": "Änderung nicht möglich. Versuchen Sie es gleich noch einmal."
     }
@@ -4751,7 +4751,7 @@
       "candidate": "Kandidat",
       "from": "Stufe davor",
       "participants": "Canary-Teilnehmende: {count}",
-      "participantsHelp": "Personen, die „Verbesserungen vorab erhalten“ in den Einstellungen eingeschaltet haben.",
+      "participantsHelp": "Personen, die „Neue Hinweise vorab erhalten“ in den Einstellungen eingeschaltet haben.",
       "showParticipants": "Anzeigen",
       "hideParticipants": "Ausblenden",
       "user": "Person",

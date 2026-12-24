@@ -3,6 +3,7 @@
  *
  * 응답 필드는 서버 이름(snake_case) 그대로 쓴다. id 는 문자열, 비율은 0~1, 없는 값은 null 이다(kill-switch 응답만 예전 camelCase).
  * 아직 배포되지 않은 서버는 404 를 준다 — 조회는 오류 대신 null 을 돌려주고 화면은 빈 상태를 그린다.
+ * 서버가 먼저 또는 늦게 나가 필드가 빠질 수 있다 — 목록과 묶음은 여기서 한 번 채우고(`complete*`), 화면은 없는 값을 "—" 로 그린다.
  * 지침·루브릭·범위 id·사유는 신뢰할 수 없는 글이다. 화면은 `UntrustedText`(components/admin/rsi/rsi-ui)로만 그린다.
  */
 import type { ApiSuccess } from "@openmake/shared-types";
@@ -49,8 +50,9 @@ export interface RsiConfig {
   evidence_retention_days: number;
   rubric_draft_retention_days: number;
   canary_stages: string[];
-  canary_limits: { success_drop: number; denial_rise: number; min_samples: number };
-  proposal_limits: { max_per_cycle: number; max_pending: number };
+  /** 카나리 감시가 없는 서버는 주지 않는다 */
+  canary_limits: { success_drop: number; denial_rise: number; min_samples: number } | null;
+  proposal_limits: { max_per_cycle: number; max_pending: number } | null;
 }
 
 export interface RsiCandidate {
@@ -172,7 +174,7 @@ export interface RsiMetrics {
       candidate_id: string; kind: string; surface: string; scope: RsiScope; hypothesis: string;
       step: string; step_changed_at: string; expires_at: string; observed: RsiObserved | null;
     }>;
-    demotions: Array<{ candidate_id: string; at: string; from: string; by: string; reasons: string[]; note: string | null }>;
+    demotions: Array<{ candidate_id: string; at: string; from: string | null; by: string | null; reasons: string[]; note: string | null }>;
   };
   expiry: {
     expired: number; demoted: number; auto_demoted: number;
@@ -183,11 +185,57 @@ export interface RsiMetrics {
 export interface RsiParticipants { total: number; participants: Array<{ user_id: string; username: string | null; opted_in_at: string }> }
 export interface RsiCanaryOptIn { opted_in: boolean; available: boolean }
 
-/** 조회 — 경로가 없으면(404) null. `key` 는 그 응답이 꼭 갖는 필드로, 없으면 다른 모양의 응답이라 역시 null 이다 */
-async function read<T extends object>(path: string, key: keyof T & string): Promise<T | null> {
+/* ── 빠진 필드 채우기 ─────────────────────────────────────── */
+
+const list = <T>(v: T[] | null | undefined): T[] => (Array.isArray(v) ? v : []);
+const NO_SCOPE: RsiScope = { type: "", id: "" };
+
+const completeConfig = (c: RsiConfig): RsiConfig => ({
+  ...c, eval_budget_tokens: c.eval_budget_tokens ?? {}, canary_stages: list(c.canary_stages),
+  canary_limits: c.canary_limits ?? null, proposal_limits: c.proposal_limits ?? null,
+});
+const completeCandidate = <T extends RsiCandidate>(c: T): T => ({ ...c, scope: c.scope ?? NO_SCOPE });
+const completeList = (l: RsiCandidateList): RsiCandidateList => ({ counts: l.counts ?? {}, candidates: list(l.candidates).map(completeCandidate) });
+
+const completeDetail = (d: RsiCandidateDetail): RsiCandidateDetail => ({
+  ...d,
+  candidate: completeCandidate(d.candidate),
+  rubric: d.rubric ? { ...d.rubric, counterexamples: list(d.rubric.counterexamples) } : null,
+  evidence: d.evidence ? { ...d.evidence, kinds: list(d.evidence.kinds) } : null,
+  diff: { ...d.diff, mode: d.diff?.mode ?? "add", removed: d.diff?.removed ?? null, added: d.diff?.added ?? d.candidate.content ?? "", prompt_block: d.diff?.prompt_block ?? null },
+  evaluations: list(d.evaluations).map((e) => ({ ...e, metrics: e.metrics ?? null, fixed: list(e.fixed), broken: list(e.broken) })),
+  gate: d.gate ? {
+    ...d.gate, numbers: d.gate.numbers ?? null, exchange: d.gate.exchange ?? null, history: list(d.gate.history),
+    conditions: list(d.gate.conditions).map((c) => ({ ...c, reasons: list(c.reasons) })),
+    breaks: { ...d.gate.breaks, sealed: list(d.gate.breaks?.sealed), anchor: list(d.gate.breaks?.anchor) },
+  } : null,
+  promotion: d.promotion ? { ...d.promotion, history: list(d.promotion.history), observed: d.promotion.observed ?? null } : null,
+  rejection: d.rejection ? { ...d.rejection, reasons: list(d.rejection.reasons) } : null,
+  lineage: d.lineage ?? null,
+});
+
+const completeMetrics = (m: RsiMetrics): RsiMetrics => ({
+  ...m,
+  rejections: { ...m.rejections, total: m.rejections?.total ?? 0, by_stage: m.rejections?.by_stage ?? {}, by_reason: list(m.rejections?.by_reason) },
+  evaluation: { ...m.evaluation, sealed_trend: list(m.evaluation?.sealed_trend) },
+  load: { ...m.load },
+  last_cycle: m.last_cycle ?? null,
+  canary: {
+    participants: m.canary?.participants ?? 0,
+    live: list(m.canary?.live).map((l) => ({ ...l, scope: l.scope ?? NO_SCOPE, observed: l.observed ?? null })),
+    demotions: list(m.canary?.demotions).map((d) => ({ ...d, reasons: list(d.reasons) })),
+  },
+  expiry: { ...m.expiry, expiring: list(m.expiry?.expiring) },
+});
+
+/**
+ * 조회 — 경로가 없으면(404) null. `key` 는 그 응답이 꼭 갖는 필드로, 없으면 다른 모양의 응답이라 역시 null 이다.
+ * `complete` 는 그 밖의 빠진 필드를 채운다.
+ */
+async function read<T extends object>(path: string, key: keyof T & string, complete: (data: T) => T = (data) => data): Promise<T | null> {
   try {
     const data = (await ApiClient.get<ApiSuccess<T>>(path))?.data;
-    return data && typeof data === "object" && key in data ? data : null;
+    return data && typeof data === "object" && data[key] !== undefined && data[key] !== null ? complete(data) : null;
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return null;
     throw e;
@@ -200,16 +248,16 @@ const queryOf = (params: Record<string, string | undefined>): string => {
 };
 
 export const RsiAdminApi = {
-  config: () => read<RsiConfig>(`${BASE}/config`, "enabled"),
+  config: () => read<RsiConfig>(`${BASE}/config`, "enabled", completeConfig),
   killSwitch: async () => (await read<{ killSwitch: RsiKillSwitch }>(`${BASE}/kill-switch`, "killSwitch"))?.killSwitch ?? null,
   setKillSwitch: (engaged: boolean, reason: string) => ApiClient.post(`${BASE}/kill-switch`, { engaged, reason }),
   candidates: ({ status, scope, surface }: RsiCandidateFilter) =>
-    read<RsiCandidateList>(`${BASE}/candidates${queryOf({ status, scope, surface })}`, "candidates"),
-  candidate: (id: string) => read<RsiCandidateDetail>(`${BASE}/candidates/${encodeURIComponent(id)}`, "candidate"),
+    read<RsiCandidateList>(`${BASE}/candidates${queryOf({ status, scope, surface })}`, "candidates", completeList),
+  candidate: (id: string) => read<RsiCandidateDetail>(`${BASE}/candidates/${encodeURIComponent(id)}`, "candidate", completeDetail),
   /** `to` 는 화면이 보여 준 다음 단계 — 그사이 단계가 바뀌었으면 서버가 409 로 막는다 */
   act: (id: string, action: RsiAction, body: { reason: string; to?: string }) =>
     ApiClient.post(`${BASE}/candidates/${encodeURIComponent(id)}/${action}`, body),
-  metrics: (days: number) => read<RsiMetrics>(`${BASE}/metrics${queryOf({ days: String(days) })}`, "candidates"),
+  metrics: (days: number) => read<RsiMetrics>(`${BASE}/metrics${queryOf({ days: String(days) })}`, "candidates", completeMetrics),
   participants: () => read<RsiParticipants>(`${BASE}/canary/participants`, "participants"),
 };
 

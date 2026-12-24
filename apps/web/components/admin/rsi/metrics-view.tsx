@@ -34,7 +34,7 @@ function Metrics({ data }: { data: RsiMetrics }) {
         <StatCard label={t("metrics.promotionRate")} value={pct(candidates.promotion_rate)} />
         <StatCard label={t("metrics.tokensPerApproval")} value={tokens(evaluation.tokens_per_approval)} />
         <StatCard label={t("metrics.proposalsPerTask")} value={dec(load.proposals_per_task, 3)} />
-        <StatCard label={t("metrics.decisionHours")} value={load.decision_hours_median === null ? "—" : t("metrics.hours", { hours: dec(load.decision_hours_median, 1) })} />
+        <StatCard label={t("metrics.decisionHours")} value={typeof load.decision_hours_median === "number" ? t("metrics.hours", { hours: dec(load.decision_hours_median, 1) }) : "—"} />
         <StatCard label={t("metrics.expired")} value={int(expiry.expired)} />
         <StatCard label={t("metrics.demoted")} value={int(expiry.demoted)} />
       </div>

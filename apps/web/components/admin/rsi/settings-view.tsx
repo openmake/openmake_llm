@@ -19,6 +19,7 @@ function Settings({ config: c }: { config: RsiConfig }) {
   const flag = (on: boolean) => <StatusBadge tone={on ? "success" : "neutral"} label={t(on ? "on" : "off")} />;
   const days = (n: number) => t("settings.days", { days: int(n) });
   const count = (n: number) => t("settings.tokens", { count: int(n) });
+  const { canary_limits: limits, proposal_limits: proposals } = c;
   /** [문구 키, 환경변수(없으면 코드에 고정된 값), 값] */
   const rows: Array<[string, string | null, ReactNode]> = [
     ["enabled", "RSI_ENABLED", flag(c.enabled)],
@@ -32,9 +33,9 @@ function Settings({ config: c }: { config: RsiConfig }) {
     ["ttl", "RSI_CANDIDATE_TTL_DAYS", days(c.candidate_ttl_days)],
     ["evidenceRetention", "RSI_EVIDENCE_RETENTION_DAYS", days(c.evidence_retention_days)],
     ["draftRetention", "RSI_RUBRIC_DRAFT_RETENTION_DAYS", days(c.rubric_draft_retention_days)],
-    ["canaryStages", "RSI_CANARY_STAGES", c.canary_stages.map((s) => label("steps", `canary:${s}`)).join(" → ")],
-    ["canaryLimits", null, t("canary.limits", { success: points(-c.canary_limits.success_drop), denial: points(c.canary_limits.denial_rise), samples: int(c.canary_limits.min_samples) })],
-    ["proposalLimits", null, t("settings.proposals", { cycle: int(c.proposal_limits.max_per_cycle), pending: int(c.proposal_limits.max_pending) })],
+    ["canaryStages", "RSI_CANARY_STAGES", c.canary_stages.map((s) => label("steps", `canary:${s}`)).join(" → ") || "—"],
+    ["canaryLimits", null, limits ? t("canary.limits", { success: points(-limits.success_drop), denial: points(limits.denial_rise), samples: int(limits.min_samples) }) : "—"],
+    ["proposalLimits", null, proposals ? t("settings.proposals", { cycle: int(proposals.max_per_cycle), pending: int(proposals.max_pending) }) : "—"],
   ];
   return (
     <Card data-testid="rsi-settings">

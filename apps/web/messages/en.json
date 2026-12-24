@@ -303,8 +303,8 @@
     "saveFailed": "Could not save the changed settings.",
     "usageLink": "Usage",
     "rsiCanary": {
-      "title": "Get improvements early",
-      "description": "Applies guidance learned from past failures to your chats and agent tasks before everyone gets it. It is still being tested, so answers may change or get worse, and whether a run succeeded or failed is used to evaluate it. Your conversations are not collected. You can turn this off at any time.",
+      "title": "Get new guidance early",
+      "description": "Applies guidance learned from past failures to your chats and agent tasks before everyone gets it. It is still being tested, so answers may change or get worse. To evaluate it, we use only signals such as success or failure, error types and tool names, and do not store the text of your conversations. You can turn this off at any time.",
       "notAccepting": "New participants are not being accepted right now. If you turn this off, you can't turn it back on until they are.",
       "failed": "Couldn't change this. Try again in a moment."
     }
@@ -4751,7 +4751,7 @@
       "candidate": "Candidate",
       "from": "Stage before",
       "participants": "Canary participants: {count}",
-      "participantsHelp": "Users who turned on “Get improvements early” in settings.",
+      "participantsHelp": "Users who turned on “Get new guidance early” in settings.",
       "showParticipants": "Show",
       "hideParticipants": "Hide",
       "user": "User",

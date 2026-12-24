@@ -56,7 +56,7 @@ function LiveSteps({ live }: { live: RsiMetrics["canary"]["live"] }) {
           <Card key={step} data-step={step}>
             <CardHeader>
               <CardTitle>{label("steps", step)} · {items.length}</CardTitle>
-              {t.has(`stepHelp.${step.replace(":", "_")}`) && <p className="mt-0.5 text-xs text-muted">{t(`stepHelp.${step.replace(":", "_")}`)}</p>}
+              {known.includes(step) && <p className="mt-0.5 text-xs text-muted">{t(`stepHelp.${step.replace(":", "_")}`)}</p>}
             </CardHeader>
             <CardContent>
               <ObservedTable
@@ -95,7 +95,7 @@ function Demotions({ demotions, days }: { demotions: RsiMetrics["canary"]["demot
                   <Td className="whitespace-nowrap text-xs">{date(d.at)}</Td>
                   <Td className="text-xs"><Link href={candidateHref(d.candidate_id)} className="text-accent hover:underline">#{d.candidate_id}</Link></Td>
                   <Td className="whitespace-nowrap text-xs">{label("steps", d.from)}</Td>
-                  <Td className="text-xs">{d.by.startsWith("system:") ? <StatusBadge tone="warning" label={<Actor by={d.by} />} /> : <Actor by={d.by} />}</Td>
+                  <Td className="text-xs">{d.by?.startsWith("system:") ? <StatusBadge tone="warning" label={<Actor by={d.by} />} /> : <Actor by={d.by} />}</Td>
                   <Td className="text-xs"><ReasonList codes={d.reasons} />{d.note && <UntrustedText text={d.note} />}</Td>
                 </tr>
               ))}

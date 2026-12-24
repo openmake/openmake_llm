@@ -4,10 +4,11 @@
 import './dom-before-react';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import React from 'react';
+import React, { act } from 'react';
 import { fail, mount, ok, type Routes, type View } from './install-harness';
 import { BASE, confirmWith, detail, dialog, frame, GATED_ACTIONS, gate, observed, promoted, routes, testId } from './rsi-fixtures';
 import { CandidateDetail } from '../../apps/web/components/admin/rsi/candidate-detail';
+import { connectToastHost } from '../../apps/web/lib/toast';
 import type { RsiCandidateDetail } from '../../apps/web/lib/rsi-admin';
 import en from '../../apps/web/messages/en.json';
 import ko from '../../apps/web/messages/ko.json';
@@ -158,6 +159,41 @@ test('그사이 상태가 바뀌었으면(409): 대화상자를 닫고 서버의
     assert.match(testId(v, 'rsi-actions')!.querySelector('[role="alert"]')!.textContent!, /이미 다른 단계로 바뀌었습니다/);
     assert.equal(dialog(v), null);
     assert.ok(reads(v) > before);
+  } finally { await v.cleanup(); }
+});
+
+test('그 밖의 실패(500): 성공했다고 하지 않고, 대화상자와 적은 사유를 남긴 채 까닭을 보인다', async () => {
+  let failing = true;
+  const toasts: unknown[] = [];
+  const release = connectToastHost((toast) => { toasts.push([toast.tone, toast.message]); });
+  const v = await open(detail(), { [`POST ${PATH}/approve`]: () => (failing ? fail(500, 'INTERNAL', '저장하지 못했습니다') : ok({})) });
+  try {
+    await v.click(action(v, 'approve')!);
+    await confirmWith(v, '근거가 충분함');
+    await v.until(() => dialog(v)?.querySelector('[role="alert"]') != null, '까닭');
+    assert.deepEqual(toasts, []);
+    assert.equal(dialog(v)!.querySelector('textarea')!.value, '근거가 충분함');
+    failing = false;
+    await v.click(dialog(v)!.querySelector('button[type="submit"]')!);
+    await v.until(() => dialog(v) === null, '닫힘');
+    assert.deepEqual(toasts, [['success', t.actions.approveDone]]);
+  } finally { release(); await v.cleanup(); }
+});
+
+test('답을 기다리는 동안에는 단추로도 Enter 로도 다시 보내지 않는다', async () => {
+  let answer = (_: Response) => {};
+  const v = await open(detail(), { [`POST ${PATH}/approve`]: () => new Promise<Response>((resolve) => { answer = resolve; }) });
+  try {
+    await v.click(action(v, 'approve')!);
+    await confirmWith(v, '근거가 충분함');
+    const submit = dialog(v)!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    assert.equal(submit.disabled, true);
+    await act(async () => { dialog(v)!.querySelector('form')!.dispatchEvent(new v.window.Event('submit', { bubbles: true, cancelable: true })); });
+    await v.settle();
+    assert.equal(posts(v).length, 1);
+    await act(async () => { answer(ok({})); });
+    await v.until(() => dialog(v) === null, '닫힘');
+    assert.equal(posts(v).length, 1);
   } finally { await v.cleanup(); }
 });
 
