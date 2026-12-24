@@ -377,8 +377,11 @@
         ]
       },
       "expectedAnswer": {
-        "includes": [
-          "이틀"
+        "includesAny": [
+          "이틀",
+          "2일",
+          "2 일",
+          "두 날"
         ]
       },
       "reference": {

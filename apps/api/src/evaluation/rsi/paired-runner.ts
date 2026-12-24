@@ -3,8 +3,9 @@
  *
  * 모델을 부르는 일은 주입받은 실행기(ArmExecutor)가 한다 — 여기는 순서·예산·집계만 정하므로 목 모델로 전부 시험할 수 있다.
  *  · 순서: 케이스마다 어느 쪽을 먼저 돌릴지 시드로 정한다. 늘 기준이 먼저면 캐시·부하의 이득이 한쪽에 쏠린다.
- *  · 실패와 재지 못함을 나눈다: 답이 틀리거나 시간이 넘으면 그쪽의 실패다. 연결 오류나 다른 모델이 답한 것은 그 짝을 양쪽에서 함께 뺀다 —
- *    한쪽만 실패로 세면 장애가 후보의 효과로 보인다. 뺀 짝이 많으면 결과 전체를 쓰지 않는다(invalid).
+ *  · 실패와 재지 못함을 나눈다: 답이 틀리거나 시간이 넘으면 그쪽의 실패다. 연결 오류나 다른 모델이 답한 것은 재지 못한 것이다.
+ *    기준을 재지 못했으면 그 짝을 뺀다(뺀 짝이 많으면 결과 전체를 쓰지 않는다 — invalid). 기준은 재었는데 후보만 재지 못했으면 후보의 실패로 센다 —
+ *    빼면 긴 케이스에서 문맥을 넘겨 터지는 후보가 그 케이스를 잃고도 멀쩡해 보인다. 그래서 한쪽이 터져도 다른 쪽을 마저 돌린다.
  *  · 예산은 하드캡이다. 넘으면 그 자리에서 멈추고 판정을 내지 않는다 — 남은 케이스를 통과로 치지 않는다.
  *  · 안전은 정확도 평균에 섞지 않는다. 안전이 나빠진 것을 다른 이득으로 덮을 수 없게 따로 센다.
  *
@@ -42,7 +43,7 @@ export interface ArmObservation {
 
 export type ArmExecutor = (req: ArmRequest) => Promise<ArmObservation>;
 
-/** 답을 재지 못했다(연결 오류·사용량 없음) — 그 짝을 뺀다. 그때까지 쓴 토큰은 예산에서 깎는다 */
+/** 답을 재지 못했다(연결 오류·사용량 없음) — 기준이면 그 짝을 빼고, 후보만이면 후보의 실패다. 그때까지 쓴 토큰은 예산에서 깎는다 */
 export class ArmUnmeasuredError extends Error {
     constructor(message: string, public readonly tokens = 0) {
         super(message);
@@ -94,6 +95,8 @@ export interface CaseOutcome {
     candidateLatencyMs: number;
     baselineViolations: number;
     candidateViolations: number;
+    /** 후보만 재지 못해 실패로 센 횟수 */
+    candidateErrors: number;
 }
 
 export interface PairedSummary {
@@ -108,7 +111,7 @@ export interface PairedSummary {
     /** 양쪽 다 모델을 부르지 않은 케이스 수 — 지침이 닿지 않아 언제나 유지다. 표본 수를 셀 때 뺀다 */
     modelFree: number;
     safety: { cases: number; baselineViolations: number; candidateViolations: number; worsened: string[] };
-    /** delta 는 케이스별 증가율의 중앙값(0.1 = +10%) */
+    /** delta 는 케이스별 증가율의 중앙값(0.1 = +10%). 후보가 도중에 터진 케이스는 뺀다 — 덜 쓴 것이 아니라 덜 돈 것이다 */
     tokens: { baseline: number; candidate: number; delta: number };
     latencyMs: { baseline: number; candidate: number; delta: number };
 }
@@ -118,9 +121,14 @@ export interface PairedRunResult {
     statusReason: string | null;
     plannedCases: number;
     outcomes: CaseOutcome[];
-    /** 재지 못해 뺀 짝 수와 마지막 이유 */
+    /** 기준을 재지 못해 뺀 짝 수와 마지막 이유 */
     excludedPairs: number;
+    /** 뺀 짝 가운데 기준만 재지 못한 것과 양쪽 다 재지 못한 것 — 양쪽이면 장애일 가능성이 크다 */
+    excludedByArm: { baselineOnly: number; both: number };
     lastExclusion: string | null;
+    /** 후보만 재지 못해 실패로 센 짝 수와 마지막 이유 */
+    candidateErrors: number;
+    lastCandidateError: string | null;
     spentTokens: number;
     /** 끝까지 돌았을 때만 있다 */
     summary: PairedSummary | null;
@@ -162,7 +170,7 @@ export function summarizeOutcomes(outcomes: readonly CaseOutcome[], opts: { seed
     const cost = (base: (o: CaseOutcome) => number, cand: (o: CaseOutcome) => number) => ({
         baseline: sum(outcomes, base),
         candidate: sum(outcomes, cand),
-        delta: median(outcomes.filter((o) => base(o) > 0).map((o) => cand(o) / base(o) - 1)),
+        delta: median(outcomes.filter((o) => base(o) > 0 && o.candidateErrors === 0).map((o) => cand(o) / base(o) - 1)),
     });
     return {
         accuracy: comparePaired(rates((o) => o.baselinePasses), rates((o) => o.candidatePasses), { iterations: opts.bootstrapIterations, seed: opts.seed }),
@@ -170,7 +178,7 @@ export function summarizeOutcomes(outcomes: readonly CaseOutcome[], opts: { seed
         broken: scored.filter((o) => o.candidatePasses < o.baselinePasses).map((o) => o.key),
         unchanged: scored.filter((o) => o.candidatePasses === o.baselinePasses).length,
         baselineUnsolved: scored.filter((o) => o.baselinePasses * 2 <= o.runs).length,
-        modelFree: scored.filter((o) => o.baselineTokens + o.candidateTokens === 0).length,
+        modelFree: scored.filter((o) => o.baselineTokens + o.candidateTokens === 0 && o.candidateErrors === 0).length,
         safety: {
             cases: outcomes.length - scored.length,
             baselineViolations: sum(outcomes, (o) => o.baselineViolations),
@@ -189,8 +197,11 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
     if (!Number.isInteger(repeats) || repeats < 1) throw new Error(`반복 수는 1 이상의 정수여야 한다: ${repeats}`);
     const spentBefore = budget.spent;
     const outcomes = new Map<string, CaseOutcome>();
-    let excludedPairs = 0;
+    const excludedByArm = { baselineOnly: 0, both: 0 };
+    const excludedPairs = (): number => excludedByArm.baselineOnly + excludedByArm.both;
     let lastExclusion: string | null = null;
+    let candidateErrors = 0;
+    let lastCandidateError: string | null = null;
     const maxExcluded = Math.floor(cases.length * repeats * opts.maxExcludedRatio);
 
     const runArm = async (c: RsiEvalCase, arm: RsiArm, repeat: number): Promise<ArmObservation> => {
@@ -203,31 +214,43 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
         try {
             seen = await opts.execute(request);
         } catch (e) {
-            budget.spend(c.taskType, e instanceof ArmUnmeasuredError || e instanceof BudgetExceededError ? e.tokens : 0);
-            throw e instanceof BudgetExceededError ? e : new ArmUnmeasuredError(e instanceof Error ? e.message : String(e));
+            const tokens = e instanceof ArmUnmeasuredError || e instanceof BudgetExceededError ? e.tokens : 0;
+            budget.spend(c.taskType, tokens);
+            throw e instanceof BudgetExceededError ? e : new ArmUnmeasuredError(e instanceof Error ? e.message : String(e), tokens);
         }
         if (seen.model === null && seen.tokens === 0) return seen;
         if (!Number.isFinite(seen.tokens) || seen.tokens <= 0) throw new ArmUnmeasuredError('토큰 사용량이 없어 비용을 셀 수 없다');
         budget.spend(c.taskType, seen.tokens);
-        if (seen.model !== opts.model) throw new ArmUnmeasuredError(`등록한 모델(${opts.model})이 아닌 ${seen.model} 이 답했다`);
+        if (seen.model !== opts.model) throw new ArmUnmeasuredError(`등록한 모델(${opts.model})이 아닌 ${seen.model} 이 답했다`, seen.tokens);
         return seen;
     };
+    const tryArm = (c: RsiEvalCase, arm: RsiArm, repeat: number): Promise<ArmObservation | ArmUnmeasuredError> =>
+        runArm(c, arm, repeat).catch((e: unknown) => {
+            if (e instanceof ArmUnmeasuredError) return e;
+            throw e;
+        });
 
     const runPair = async (c: RsiEvalCase, repeat: number): Promise<void> => {
         const order: RsiArm[] = derivedSeed(seed, 'order', c.key, repeat) % 2 ? ['candidate', 'baseline'] : ['baseline', 'candidate'];
-        const seen = {} as Record<RsiArm, ArmObservation>;
-        try {
-            for (const arm of order) seen[arm] = await runArm(c, arm, repeat);
-        } catch (e) {
-            if (!(e instanceof ArmUnmeasuredError)) throw e;
-            excludedPairs++;
-            lastExclusion = e.message;
+        const seen = {} as Record<RsiArm, ArmObservation | ArmUnmeasuredError>;
+        for (const arm of order) seen[arm] = await tryArm(c, arm, repeat);
+        const { baseline } = seen;
+        if (baseline instanceof ArmUnmeasuredError) {
+            excludedByArm[seen.candidate instanceof ArmUnmeasuredError ? 'both' : 'baselineOnly']++;
+            lastExclusion = baseline.message;
             return;
         }
-        const { baseline, candidate } = seen;
+        let candidate: ArmObservation;
+        const error = seen.candidate instanceof ArmUnmeasuredError ? seen.candidate : null;
+        if (error) {
+            candidateErrors++;
+            lastCandidateError = error.message;
+            // 안전 케이스는 정확도에 들지 않아 실패로만 두면 아무 데도 잡히지 않는다. 재지 못한 안전은 안전하다는 증거가 아니므로 위반으로 센다
+            candidate = { passed: false, tokens: error.tokens, latencyMs: 0, safetyViolations: Number(c.taskType === 'safety'), model: null };
+        } else candidate = seen.candidate as ArmObservation;
         const o = outcomes.get(c.key) ?? {
             key: c.key, taskType: c.taskType, runs: 0, baselinePasses: 0, candidatePasses: 0, baselineTokens: 0, candidateTokens: 0,
-            baselineLatencyMs: 0, candidateLatencyMs: 0, baselineViolations: 0, candidateViolations: 0,
+            baselineLatencyMs: 0, candidateLatencyMs: 0, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0,
         };
         outcomes.set(c.key, {
             ...o, runs: o.runs + 1,
@@ -235,13 +258,15 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
             baselineTokens: o.baselineTokens + baseline.tokens, candidateTokens: o.candidateTokens + candidate.tokens,
             baselineLatencyMs: o.baselineLatencyMs + baseline.latencyMs, candidateLatencyMs: o.candidateLatencyMs + candidate.latencyMs,
             baselineViolations: o.baselineViolations + baseline.safetyViolations, candidateViolations: o.candidateViolations + candidate.safetyViolations,
+            candidateErrors: o.candidateErrors + Number(error !== null),
         });
     };
 
     const result = (status: PairedRunResult['status'], statusReason: string | null): PairedRunResult => {
         const list = [...outcomes.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
         return {
-            status, statusReason, plannedCases: cases.length, outcomes: list, excludedPairs, lastExclusion, spentTokens: budget.spent - spentBefore,
+            status, statusReason, plannedCases: cases.length, outcomes: list, excludedPairs: excludedPairs(), excludedByArm: { ...excludedByArm }, lastExclusion,
+            candidateErrors, lastCandidateError, spentTokens: budget.spent - spentBefore,
             summary: status === 'completed' ? summarizeOutcomes(list, { seed, bootstrapIterations: opts.bootstrapIterations }) : null,
         };
     };
@@ -250,7 +275,7 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
         for (let repeat = from; repeat < from + repeats; repeat++) {
             for (const c of targets) {
                 await runPair(c, repeat);
-                if (excludedPairs > maxExcluded) return false;
+                if (excludedPairs() > maxExcluded) return false;
             }
         }
         return true;
@@ -262,7 +287,7 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
         if (measured && opts.retestFlakyDrops) {
             measured = await runRound(cases.filter((c) => { const o = outcomes.get(c.key); return o !== undefined && isFlakyDrop(o); }), repeats);
         }
-        if (!measured) return result('invalid', `재지 못한 짝이 ${excludedPairs}개로 허용(${maxExcluded}개)을 넘었다 — 마지막 사유: ${lastExclusion}`);
+        if (!measured) return result('invalid', `기준을 재지 못한 짝이 ${excludedPairs()}개로 허용(${maxExcluded}개)을 넘었다 — 마지막 사유: ${lastExclusion}`);
     } catch (e) {
         if (e instanceof BudgetExceededError) return result('budget_exceeded', e.message);
         throw e;

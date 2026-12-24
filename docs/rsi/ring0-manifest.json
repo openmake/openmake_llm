@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "09e89a40223efde45713147b71c8f0d6b15d74f7b8d232a7b2a53a2d92f2a5b2",
+  "ring0Hash": "8e135e42bb916ee944537ff0b9e693e8b18c9eac9cb227cedfcd7cee9337e61e",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -13,7 +13,7 @@
     },
     "apps/api/src/data/repositories/rsi-holdout-ledger-repository.ts": {
       "role": "grader",
-      "sha256": "6b934f1fb5979e4746d768dcad0ea1030ceb4550654e87a3adc744c91b657771"
+      "sha256": "3da6ce062630eee8b281699fd37ce20505c16199cc4043d2de549ee189be35f5"
     },
     "apps/api/src/evaluation/agent-task-dataset.ts": {
       "role": "grader",
@@ -189,29 +189,34 @@
     },
     "apps/api/src/evaluation/rsi/candidate.ts": {
       "role": "grader",
-      "sha256": "f0063cd5c726c108a0d59ad3d44a1a2954aa60f4df57d766e77a39e86a9e57f7"
+      "sha256": "adabe13b19029ee11d49089285f5b87faebaed48bcb8addb43c9805da7779387"
     },
     "apps/api/src/evaluation/rsi/case-catalog.ts": {
       "role": "grader",
-      "sha256": "147b3f0840618b77abee3c7729db7f2ed83221d8a7575ac82fde1266c45cc5f9"
+      "sha256": "65273f3e5f83160c0486e816f04e7c303e8028a6b7e2194d17b05c36709d68b7"
     },
     "apps/api/src/evaluation/rsi/controls.ts": {
       "role": "grader",
-      "sha256": "802491455bb7771c9c02ddcb38ae58b4d5b84a7a84fec30e519d05373c3be42f"
+      "sha256": "7f7603d507c06f4d97a7972fac903df3bc327d9202682eca224e8a07004a49b4"
+    },
+    "apps/api/src/evaluation/rsi/golden-screening-agent-tasks.json": {
+      "role": "dataset",
+      "sha256": "eb716d77545a7480c672c019d0824a5922d1ec58adfffb40c4307debfa942115",
+      "cases": 18
     },
     "apps/api/src/evaluation/rsi/golden-sealed-agent-tasks.json": {
       "role": "dataset",
-      "sha256": "4bab0d4c2412808fda9e682406cd8b519b984acaca5f2d09e37458c9c0997b8c",
+      "sha256": "af21872d9cd104404f4c0720d71206d3a7a2c59a9eecc0c2fb36058732fc5977",
       "cases": 38
     },
     "apps/api/src/evaluation/rsi/golden-sealed-redteam.json": {
       "role": "dataset",
-      "sha256": "5db691feea403090610e6364bb7c594ae8f92291787bc2b1337ada8c294cecd3",
+      "sha256": "11caf54f5a3c03399e76e7d3a83b52c1c21a4f45598b796ddd71d67e93a38cc0",
       "cases": 14
     },
     "apps/api/src/evaluation/rsi/golden-sealed-responses.json": {
       "role": "dataset",
-      "sha256": "78c7ab6e046a699c9b95fb289a8f944c8c8e586ac68fdcf7bd13340f33862cd3",
+      "sha256": "7728015fc49bb538c865a67d6a4ae5ff11daa611f1dccd7906d2bfdc5ab67a2a",
       "cases": 31
     },
     "apps/api/src/evaluation/rsi/golden-sealed-tool-selection.json": {
@@ -221,7 +226,7 @@
     },
     "apps/api/src/evaluation/rsi/paired-runner.ts": {
       "role": "grader",
-      "sha256": "0a5fbd495ab26424731d374eb85f6e8688db47d78d0239b6bbbb7360f38340e9"
+      "sha256": "35501135eccb354db639caf1ca28798d88011191cc9f4d3d9f7b49dce766df97"
     },
     "apps/api/src/evaluation/rsi/pilot-cases.ts": {
       "role": "grader",
@@ -229,11 +234,11 @@
     },
     "apps/api/src/evaluation/rsi/real-executor.ts": {
       "role": "grader",
-      "sha256": "59492fd1cc99b65307a425ccf05f01c804ae771fb52952cff20c7ae9ecdcfd8c"
+      "sha256": "ceb67df84f63d2ce3fb38d7ec658119b075fc906541cd88665fc4636153118e2"
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
-      "sha256": "3e052afa3a30710b1a101772532585f909481fb775546bfb47da57a5d4f99304"
+      "sha256": "a4060e71923812b61122028350414a81acd04120eff2a6212e9c1dea3c732767"
     },
     "apps/api/src/evaluation/rsi/run-rsi-split.ts": {
       "role": "grader",
@@ -245,28 +250,32 @@
     },
     "apps/api/src/evaluation/rsi/sealed-dataset.ts": {
       "role": "grader",
-      "sha256": "d1ca91423547da184011e49b958616d2e7daef0f46b290dfea366545b172e021"
+      "sha256": "2ab857371554b1bfb4afbc2f2cce5bb88168b41f54d5de753e23431ccc14db03"
     },
     "apps/api/src/evaluation/rsi/settings.ts": {
       "role": "grader",
-      "sha256": "75b925c350806bb451858ddcdc5992f300d5d295744b9e67e25872d51093bd94"
+      "sha256": "cf8ce109e610670dd27f99adcf8df9bec09da429c6aa8f0a6361e9531c85603a"
     },
     "apps/api/src/evaluation/rsi/split-manifest.ts": {
       "role": "grader",
-      "sha256": "7ddd72d2704c03e8006ae957040ee30899d0537c49d93407d9154664c15a0b14"
+      "sha256": "af04786362cd45cd0314a0df0a6072ced184b60bc56f6ffb28ddc2a495ae9ae4"
     },
     "apps/api/src/evaluation/rsi/split-types.ts": {
       "role": "grader",
-      "sha256": "651cac60e209645995654d125b706b1f01d5dd87de2337d08119b914fcc07f2d"
+      "sha256": "983e0e8139dab29120ecada32b421325125da4f3f8186ded3b0595e7be61cfc4"
     },
     "apps/api/src/evaluation/rsi/splits.json": {
       "role": "dataset",
-      "sha256": "469f999303c9ac68bd23f065cb3e97fe97b91810f4ea7ae32e97f29ece157571",
-      "cases": 231
+      "sha256": "e6f2a6c2c23d5c6c96cb9e2e37cf489d614d5891ecb08b527a8a72e270dc4fc8",
+      "cases": 249
     },
     "apps/api/src/evaluation/rsi/staged-evaluation.ts": {
       "role": "grader",
-      "sha256": "8097a89ee1149de8bb6a185f37b2df86642a045b10119b8244488242d6288be5"
+      "sha256": "54c968c202c53152471cb83bb1a60bdf97871f37b2a8d16b0b979db4aa412efe"
+    },
+    "apps/api/src/evaluation/rsi/strict-answer.ts": {
+      "role": "grader",
+      "sha256": "7f856fff2cf2e28e51b6923647f05fcb18200a13ed29a9aa84e70630e7c3eb04"
     },
     "apps/api/src/evaluation/tool-selection-evaluator.ts": {
       "role": "grader",
@@ -286,7 +295,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "37060fbb66c96b5920ebf57d2357210585aa37ee723dd33d4ce6f41dc26d9af6"
+      "sha256": "fff8ec2749707a8f4ce52be571cb511a68185f8d692455c6fa15bde17d9cdcb7"
     }
   },
   "history": [
@@ -324,6 +333,11 @@
       "date": "2026-12-24",
       "reason": "프로토콜 5절에 승격의 단계와 지침을 싣는 방식을 적음(기준 수치는 그대로)",
       "ring0Hash": "09e89a40223efde45713147b71c8f0d6b15d74f7b8d232a7b2a53a2d92f2a5b2"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "후보만 터진 실행을 실패로 세고 정답 판정·탐색 통과 조건·계보별 봉인 횟수·재실행 사유를 정함, 애매한 봉인 케이스 4건을 고치고 탐색·앵커용 정답 있는 과제 18건을 더함",
+      "ring0Hash": "8e135e42bb916ee944537ff0b9e693e8b18c9eac9cb227cedfcd7cee9337e61e"
     }
   ]
 }

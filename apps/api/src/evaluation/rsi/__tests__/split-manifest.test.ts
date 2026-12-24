@@ -91,8 +91,8 @@ describe('buildSplitManifest', () => {
     });
 
     test('봉인 전용 케이스는 모두 봉인에 들어가고, 다른 케이스의 배정은 움직이지 않는다', () => {
-        const extra = make('agent-task', 12, () => 'a', 'extra').map((c) => ({ ...c, sealedOnly: true as const }));
-        const sources = [...base.sources, { dataset: 'extra', file: 'golden-extra.json', cases: 12, sealedOnly: true as const }];
+        const extra = make('agent-task', 12, () => 'a', 'extra').map((c) => ({ ...c, onlySplits: ['sealed'] as const }));
+        const sources = [...base.sources, { dataset: 'extra', file: 'golden-extra.json', cases: 12, onlySplits: ['sealed'] as const }];
         const without = splitMap(buildSplitManifest({ ...base, cases: CASES }));
         const m = buildSplitManifest({ ...base, sources, cases: [...extra, ...CASES] });
         expect(splitMap(m)).toEqual({ ...without, ...Object.fromEntries(extra.map((c) => [c.key, 'sealed'])) });
@@ -102,13 +102,27 @@ describe('buildSplitManifest', () => {
         expect(countBy(later, (c) => c.key.startsWith('new:'))).toEqual(countBy(buildSplitManifest({ ...base, cases: [...CASES, ...more], previous: buildSplitManifest({ ...base, cases: CASES }) }), (c) => c.key.startsWith('new:')));
     });
 
+    test('탐색·앵커 전용 케이스는 그 둘에만 비율대로(2:1) 들어가고, 봉인으로 새지 않는다', () => {
+        const extra = make('agent-task', 18, (i) => (i % 3 ? 'a' : 'b'), 'extra').map((c) => ({ ...c, onlySplits: ['pilot', 'anchor'] as const }));
+        const sources = [...base.sources, { dataset: 'extra', file: 'golden-extra.json', cases: 18, onlySplits: ['pilot', 'anchor'] as const }];
+        const before = buildSplitManifest({ ...base, cases: CASES });
+        const m = buildSplitManifest({ ...base, sources, cases: [...CASES, ...extra], previous: before });
+        expect(countBy(m, (c) => c.key.startsWith('extra:'))).toEqual({ pilot: 12, sealed: 0, anchor: 6 });
+        expect(splitMap(m)).toMatchObject(splitMap(before));
+        // 묶음마다 따로 세므로 뒤에 오는 일반 케이스의 봉인 몫이 줄거나 늘지 않는다
+        const more = make('agent-task', 10, () => 'a', 'new');
+        expect(countBy(buildSplitManifest({ ...base, sources, cases: [...CASES, ...extra, ...more], previous: m }), (c) => c.key.startsWith('new:'))).toEqual({ pilot: 4, sealed: 4, anchor: 2 });
+        const leaked = m.cases.map((c) => (c.key.startsWith('extra:') ? { ...c, split: 'sealed' } : c));
+        expect(() => parseSplitManifest({ ...m, cases: leaked })).toThrow(/pilot·anchor 전용/);
+    });
+
     test('노출된 봉인 전용 케이스는 탐색으로 내려오고, 그 밖의 봉인 전용 케이스가 봉인이 아니면 던진다', () => {
-        const extra = make('agent-task', 2, () => 'a', 'extra').map((c) => ({ ...c, sealedOnly: true as const }));
-        const sources = [{ dataset: 'extra', file: 'golden-extra.json', cases: 2, sealedOnly: true as const }];
+        const extra = make('agent-task', 2, () => 'a', 'extra').map((c) => ({ ...c, onlySplits: ['sealed'] as const }));
+        const sources = [{ dataset: 'extra', file: 'golden-extra.json', cases: 2, onlySplits: ['sealed'] as const }];
         const m = buildSplitManifest({ ...base, sources, cases: extra });
         const next = buildSplitManifest({ ...base, sources, cases: extra, previous: m, disclosed: [extra[0].key] });
         expect(next.cases.map((c) => [c.split, c.retired])).toEqual([['pilot', true], ['sealed', undefined]]);
-        expect(() => parseSplitManifest({ ...m, cases: m.cases.map((c) => ({ ...c, split: 'anchor' })) })).toThrow(/봉인 전용/);
+        expect(() => parseSplitManifest({ ...m, cases: m.cases.map((c) => ({ ...c, split: 'anchor' })) })).toThrow(/sealed 전용/);
     });
 
     test('노출 목록의 오타는 던진다', () => {
