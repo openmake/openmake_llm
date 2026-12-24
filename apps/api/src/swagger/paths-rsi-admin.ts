@@ -55,6 +55,7 @@ const scope = object({ type: oneOf(SWAGGER_RSI.scopeTypes), id: text });
 const queueFields: Record<string, Schema> = {
     id: text, rubric_id: text, kind: oneOf(V.kinds), surface: oneOf(V.surfaces), scope, target: orNull(text), status: oneOf(V.statuses), hypothesis: text,
     verdict: described(orNull(oneOf(V.verdicts)), '마지막 판정 — 판정한 적이 없으면 null'), judged_at: orNull(time),
+    judgment_outdated: described(flag, '통과했지만 그 뒤에 게이트 규칙이나 Ring 0 이 바뀌어 승인할 수 없다 — 다시 재야 한다'),
     step: described(orNull(step), '승격 단계 — 승인된 뒤에만 있다'), step_changed_at: orNull(time), paused_at: pausedAt, created_at: time, updated_at: time, expires_at: time,
 };
 const action = object({ allowed: flag, blocked_by: orNull(oneOf(V.blockedBy)) });
@@ -66,6 +67,9 @@ const observed = described(orNull(object({
     audience: described(oneOf(['admin', 'opt_in', 'all']), '견준 사용자들 — 기준선(baseline)도 이들이 지침 없이 한 일만 센다'),
     safety_events: described(count, '안전 규칙에 막힌 호출이 있던 건수 — 관리자가 재개하며 확인한 것은 뺀다'), safety_users: described(count, '그것을 일으킨 사용자 수'), violations: list(oneOf(V.canaryViolations)),
 })), '카나리 감시가 마지막으로 견준 수치 — 지침이 실린 일이 아직 없으면 null');
+
+const reasonCodes = described(list(text), '까닭의 코드 — 사람이 적은 사유와 달리 화면이 제 말로 옮길 수 있다');
+const atThatTime = { ...observed, description: '카나리 감시가 내리거나 멈춘 때의 수치. 사람이 한 것과 옛 기록은 null' };
 
 const evaluation = object({
     run_id: text, split: oneOf(['pilot', 'sealed', 'anchor']), status: oneOf(['running', 'completed', 'budget_exceeded', 'invalid']), status_reason: orNull(text),
@@ -116,7 +120,7 @@ const detail = object({
     gate: orNull(gate),
     promotion: orNull(object({
         id: text, step, approved_by: text, approved_at: time, step_changed_at: time, paused_at: pausedAt,
-        history: list(object({ step, event: described(orNull(oneOf(V.promotionEvents)), '단계를 둔 채 멈추거나 재개한 기록 — 단계를 옮긴 기록이면 null'), by: text, at: text, reason: orNull(text) })), observed,
+        history: list(object({ step, event: described(orNull(oneOf(V.promotionEvents)), '단계를 둔 채 멈추거나 재개한 기록 — 단계를 옮긴 기록이면 null'), by: text, at: text, reason: orNull(text), reasons: reasonCodes, observed: atThatTime })), observed,
     })),
     rejection: orNull(object({ stage: oneOf(V.rejectionStages), reasons: list(text), note: orNull(text), created_at: time })),
     lineage: object({ evidence: count, rubric_id: text, cycle_id: orNull(text), parent_version: orNull(text), edges: described(list(object({
@@ -145,7 +149,7 @@ const metrics = object({
         live: list(object({
             candidate_id: text, kind: oneOf(V.kinds), surface: oneOf(V.surfaces), scope, hypothesis: text, step, step_changed_at: time, paused_at: pausedAt, expires_at: time, observed,
         })),
-        demotions: list(object({ candidate_id: text, at: time, from: described(orNull(step), '강등 직전의 단계 — 이력에 없으면 null'), by: text, reasons: list(text), note: orNull(text) })),
+        demotions: list(object({ candidate_id: text, at: time, from: described(orNull(step), '강등 직전의 단계 — 이력에 없으면 null'), by: text, reasons: reasonCodes, note: orNull(text), observed: atThatTime })),
         scopes: described(list(object({ surface: oneOf(V.surfaces), scope, live: count, overflow: count, turns: count, crowded: described(flag, '넘침이 잦은가 — 정리(합치기)를 먼저 제안할 범위') })), '범위마다 적용 중인 지침의 수(live), 그 범위의 지침이 걸린 채팅 턴·작업의 수(turns), 그 가운데 양이 넘쳐 싣지 못한 것이 있는 수(overflow). 많이 넘친 것부터'),
     }),
     expiry: object({ expired: count, demoted: count, auto_demoted: count, expiring: list(object({
@@ -190,13 +194,13 @@ const reason = { type: 'string', minLength: 1, maxLength: V.reasonMaxChars, desc
 const decide = (summary: string, description: string, fields: Record<string, Schema> = {}, extra: Record<string, Schema> = {}) => ({
     post: operation(summary, object({ id: text, status: oneOf(V.statuses), step: orNull(step), ...extra }), {
         description, parameters: [pathId], body: object({ reason, ...fields }),
-        errors: { '400': failureResponse('사유가 없거나 형식이 틀림'), '404': failureResponse('후보 없음'), '409': failureResponse('지금 할 수 없음 — 까닭은 message 에') },
+        errors: { '400': failureResponse('사유가 없거나 형식이 틀림'), '404': failureResponse('후보 없음'), '409': failureResponse('지금 할 수 없음 — `error.code` 는 `RSI_` 에 `blocked_by` 의 값을 대문자로 붙인 것이다(`RSI_JUDGMENT_OUTDATED`). 화면을 연 뒤에 바뀌었으면 `RSI_CHANGED`, kill-switch 때문이면 `RSI_KILL_SWITCH_ENGAGED`') },
     }),
 });
 const suggestionDecision = (summary: string, description: string, optional: Record<string, Schema> = {}) => ({
     post: operation(summary, suggestionOutcome, {
         description, parameters: [pathId], body: { type: 'object', required: ['reason'], properties: { reason, ...optional } },
-        errors: { '400': failureResponse('사유가 없거나 형식이 틀림'), '404': failureResponse('제안 없음'), '409': failureResponse('이미 결정됐거나 대상 지침이 그사이 내려감') },
+        errors: { '400': failureResponse('사유가 없거나 형식이 틀림'), '404': failureResponse('제안 없음'), '409': failureResponse('RSI_SUGGESTION_DECIDED — 이미 결정됐거나 대상 지침이 그사이 내려감') },
     }),
 });
 const base = '/api/admin/rsi';
@@ -231,7 +235,7 @@ export const rsiAdminPaths = {
         post: operation('사이클 시작', object({ id: text }), {
             description: '진단·루브릭·제안을 한 바퀴 돌린다. 끝을 기다리지 않는다.', status: '202',
             body: object({ budget_tokens: { type: 'integer', minimum: 1, description: '토큰 예산 — 설정한 상한을 넘을 수 없다' } }),
-            errors: { '400': failureResponse('예산이 없거나 상한을 넘음'), '409': failureResponse('꺼져 있거나, 제안과 비평이 같은 모델이거나, 이미 돌고 있음') },
+            errors: { '400': failureResponse('예산이 없거나 상한을 넘음'), '409': failureResponse('RSI_CYCLE_DISABLED(꺼져 있음) · RSI_CYCLE_SAME_MODEL_CRITIC(제안과 비평이 같은 모델) · RSI_CYCLE_RUNNING(이미 돌고 있음)') },
         }),
     },
     [`${base}/rubrics`]: {

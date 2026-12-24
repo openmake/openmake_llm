@@ -4,6 +4,7 @@
  * 승인·넓히기를 관리자만 할 수 있게 막는 SQL 이 여기 있어 Ring 0 에 고정한다. 화면용 조회와 참여자 목록은 다른 저장소에 둔다.
  */
 import type { RsiCanaryStage } from '../../config/rsi';
+import type { PublicObserved } from '../../rsi/canary-rules';
 import type { EvidenceSurface } from '../../rsi/evidence-types';
 import type { GuidanceItem, SourcedGuidance } from '../../rsi/guidance';
 import type { PromotionStage, PromotionStep } from '../../rsi/promotion';
@@ -23,6 +24,7 @@ export interface PromotionRow {
     paused_at: Date | null;
 }
 
+const jsonOrNull = (value: unknown): string | null => (value ? JSON.stringify(value) : null);
 const IS_ADMIN = (param: string): string => `EXISTS (SELECT 1 FROM users u WHERE u.id = ${param} AND u.role = 'admin')`;
 
 /**
@@ -121,11 +123,12 @@ export class RsiPromotionRepository extends BaseRepository {
     }
 
     /** 주입을 멈춘다 — 단계는 그대로 두고 원장에도 남기지 않는다. 적용 중이 아니거나 이미 멈췄으면 false */
-    async pause(p: { id: string; by: string; reason: string }): Promise<boolean> {
+    async pause(p: { id: string; by: string; reason: string; reasons?: readonly string[]; observed?: PublicObserved | null }): Promise<boolean> {
         const result = await this.query(
             `UPDATE rsi_promotions SET paused_at = NOW(),
-                    history = history || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('stage', stage, 'canary_stage', canary_stage, 'event', 'paused', 'by', $2::text, 'at', NOW(), 'reason', $3::text)))
-              WHERE id = $1 AND stage IN ('canary', 'active') AND paused_at IS NULL RETURNING id`, [p.id, p.by, p.reason]);
+                    history = history || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('stage', stage, 'canary_stage', canary_stage, 'event', 'paused', 'by', $2::text, 'at', NOW(), 'reason', $3::text))
+                        || jsonb_build_object('reasons', to_jsonb($4::text[]), 'observed', $5::jsonb))
+              WHERE id = $1 AND stage IN ('canary', 'active') AND paused_at IS NULL RETURNING id`, [p.id, p.by, p.reason, [...(p.reasons ?? [])], jsonOrNull(p.observed)]);
         return result.rows.length > 0;
     }
 
@@ -147,11 +150,11 @@ export class RsiPromotionRepository extends BaseRepository {
      * 적용을 그만두고, 같은 제안이 다시 올라오지 않게 원장에 남긴다 — 한 문장이라 하나만 되는 일이 없다. 관리자가 아니어도 되고(자동 강등), 만료됐어도 된다.
      * mayReturn 이면 원장에 남기지 않고 후보를 만료로 닫는다. 그사이 단계가 바뀌었으면 false.
      */
-    async demote(p: { id: string; from: PromotionStep; by: string; reason: string; ledger: { stage: RejectionStage; reasons: readonly string[] }; mayReturn: boolean }): Promise<boolean> {
+    async demote(p: { id: string; from: PromotionStep; by: string; reason: string; ledger: { stage: RejectionStage; reasons: readonly string[] }; mayReturn: boolean; observed?: PublicObserved | null }): Promise<boolean> {
         const result = await this.query(
             `WITH p AS (
                 UPDATE rsi_promotions SET stage = 'demoted', canary_stage = NULL, paused_at = NULL, stage_changed_at = NOW(),
-                       history = history || jsonb_build_array(jsonb_build_object('stage', 'demoted', 'by', $4::text, 'at', NOW(), 'reason', $5::text, 'reasons', to_jsonb($7::text[])))
+                       history = history || jsonb_build_array(jsonb_build_object('stage', 'demoted', 'by', $4::text, 'at', NOW(), 'reason', $5::text, 'reasons', to_jsonb($7::text[]), 'observed', $9::jsonb))
                  WHERE id = $1 AND stage = $2 AND canary_stage IS NOT DISTINCT FROM $3 RETURNING id, candidate_id),
              c AS (
                 UPDATE rsi_candidates SET status = CASE WHEN $8::boolean THEN 'expired' ELSE 'demoted' END, candidate_hash = CASE WHEN $8 THEN ${RELEASED_HASH} ELSE candidate_hash END, updated_at = NOW() FROM p WHERE rsi_candidates.id = p.candidate_id
@@ -161,7 +164,7 @@ export class RsiPromotionRepository extends BaseRepository {
                 SELECT candidate_hash, $6, $7::text[], rubric_id, kind, surface, scope_type, scope_id, jsonb_build_object('promotion', promotion_id::text, 'note', $5::text) FROM c WHERE NOT $8
                     ON CONFLICT (candidate_hash) DO NOTHING)
              SELECT id FROM c`,
-            [p.id, p.from.stage, p.from.canaryStage, p.by, p.reason, p.ledger.stage, [...p.ledger.reasons], p.mayReturn],
+            [p.id, p.from.stage, p.from.canaryStage, p.by, p.reason, p.ledger.stage, [...p.ledger.reasons], p.mayReturn, jsonOrNull(p.observed)],
         );
         return result.rows.length > 0;
     }

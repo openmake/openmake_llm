@@ -118,7 +118,7 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         expect(await observedOf(id)).toMatchObject({ state: 'breached', violations: ['success_drop'], success_rate: 0.8 });
         const [entry] = await new RsiRejectionRepository(pool).list(5);
         expect(entry).toMatchObject({ stage: 'canary', reasons: ['success_drop'], gate_snapshot: { promotion: id, note: expect.stringContaining('100.0% 에서 80.0%') } });
-        expect((await pool.query(`SELECT history->-1 AS last FROM rsi_promotions`)).rows[0].last).toMatchObject({ stage: 'demoted', by: 'system:canary', reason: entry.gate_snapshot.note });
+        expect((await pool.query(`SELECT history->-1 AS last FROM rsi_promotions`)).rows[0].last).toMatchObject({ stage: 'demoted', by: 'system:canary', reason: entry.gate_snapshot.note, reasons: ['success_drop'], observed: { violations: ['success_drop'], samples: expect.any(Number), baseline: { success_rate: expect.any(Number) } } });
         expect(mockAudit).toHaveBeenCalledTimes(1);
         expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
             action: 'rsi.candidate_demoted', resourceId: candidate, details: expect.objectContaining({ by: 'system:canary', reasons: ['success_drop'], from: 'canary:admin', step: 'demoted' }),
@@ -174,6 +174,9 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         await watchCanaries(pool);
         expect([await seenByRoot(), alerts().length]).toEqual([[], 2]);
         const { history } = (await pool.query('SELECT history FROM rsi_promotions')).rows[0];
+        // 멈춘 때의 수치는 그 뒤에 다시 센 것으로 바뀌지 않는다. 없는 비율도 null 로 남는다
+        expect(history[2]).toMatchObject({ reasons: ['safety_event'], observed: { safety_events: 1, violations: ['safety_event'], baseline: null } });
+        expect(history[2].observed).not.toHaveProperty('baseline_tally');
         expect(history.slice(2).map((h: { event: string; by: string; canary_stage: string; reason: string }) => [h.event, h.by, h.canary_stage])).toEqual([['paused', 'system:canary', 'admin'], ['resumed', 'root', 'admin'], ['paused', 'system:canary', 'admin']]);
     });
 

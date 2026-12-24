@@ -6,6 +6,7 @@ import { REJECTION_STAGES } from '../../data/repositories/rsi-rejection-reposito
 import rsiAdminRouter from '../../routes/rsi-admin.routes';
 import type { CanaryViolation } from '../../rsi/canary-rules';
 import { CANDIDATE_KINDS, CANDIDATE_STATUSES } from '../../rsi/candidate-types';
+import { BLOCKED_BY } from '../../rsi/conflict';
 import { EVIDENCE_SURFACES } from '../../rsi/evidence-types';
 import { GATE_CONDITIONS } from '../../rsi/gate';
 import { LINEAGE_KINDS, LINEAGE_NODES } from '../../rsi/lineage';
@@ -19,7 +20,7 @@ it('값 목록과 상한은 코드의 것과 같다', () => {
     expect(SWAGGER_RSI_ADMIN).toMatchObject({
         kinds: [...CANDIDATE_KINDS], surfaces: [...EVIDENCE_SURFACES], statuses: [...CANDIDATE_STATUSES], steps: [...steps, 'demoted'], conditions: [...GATE_CONDITIONS],
         rejectionStages: [...REJECTION_STAGES], canaryViolations: ['safety_event', 'success_drop', 'denial_rise', 'tokens_rise'] satisfies CanaryViolation[],
-        lineageNodes: [...LINEAGE_NODES], lineageKinds: [...LINEAGE_KINDS],
+        lineageNodes: [...LINEAGE_NODES], lineageKinds: [...LINEAGE_KINDS], blockedBy: [...BLOCKED_BY],
         suggestionKinds: [...SUGGESTION_KINDS], suggestionStatuses: [...SUGGESTION_STATUSES], suggestionReasons: [...SUGGESTION_REASONS],
         listMax: RSI_ADMIN_LIST_MAX, reasonMaxChars: RSI_REASON_MAX_CHARS, metricsMaxDays: RSI_REVIEW.METRICS_MAX_DAYS,
     });

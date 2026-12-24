@@ -129,7 +129,7 @@ export const rsiPaths = {
             description: '본인의 참여만 바꾼다. API 키로는 바꿀 수 없다. 지금 참여를 받지 않거나 신호 수집을 껐으면 켤 수 없고, 끄기는 언제나 된다.',
             security: [{ bearerAuth: [] }],
             requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['opted_in'], properties: { opted_in: { type: 'boolean' } } } } } },
-            responses: { '200': canaryResponse, '400': failureResponse('형식이 틀림'), '401': failureResponse('인증 필요'), '409': failureResponse('지금은 참여를 받지 않음') },
+            responses: { '200': canaryResponse, '400': failureResponse('형식이 틀림'), '401': failureResponse('인증 필요'), '409': failureResponse('RSI_CANARY_NOT_OPEN(지금은 참여를 받지 않음) · RSI_CANARY_COLLECTION_OFF(신호 수집을 꺼 둠) — 켤 때만') },
         },
     },
     '/api/rsi/collection': {

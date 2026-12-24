@@ -44,7 +44,8 @@ jest.mock('../../rsi/gate-runner', () => ({ judgeCandidate }));
 const listCandidates = jest.fn();
 const reviewCandidate = jest.fn();
 const listRubrics = jest.fn();
-jest.mock('../../rsi/review', () => ({ listCandidates, reviewCandidate, listRubrics }));
+const explainConflict = jest.fn(async (_pool: unknown, _id: string, _action: string, e: unknown) => e);
+jest.mock('../../rsi/review', () => ({ listCandidates, reviewCandidate, listRubrics, explainConflict }));
 const rsiMetrics = jest.fn();
 jest.mock('../../rsi/metrics', () => ({ rsiMetrics }));
 jest.mock('../../data/repositories/rsi-evidence-repository', () => ({
@@ -159,7 +160,8 @@ describe('루브릭 검토', () => {
         expect(rubrics.review).not.toHaveBeenCalled();
         rubrics.review.mockResolvedValueOnce('not_found').mockResolvedValueOnce('conflict');
         expect((await request(app).post(`${base}/9/review`).send({ decision: 'accept', reason: '확인' })).status).toBe(404);
-        expect((await request(app).post(`${base}/3/review`).send({ decision: 'accept', reason: '확인' })).status).toBe(409);
+        const taken = await request(app).post(`${base}/3/review`).send({ decision: 'accept', reason: '확인' });
+        expect([taken.status, taken.body.error.code]).toEqual([409, 'RSI_RUBRIC_HAS_CANDIDATE']);
         expect(logAudit).not.toHaveBeenCalled();
     });
 });
@@ -178,15 +180,16 @@ describe('사이클 실행', () => {
 
     it('예산이 없거나 상한을 넘으면 400, 꺼져 있거나 이미 돌고 있으면 409', async () => {
         for (const body of [{}, { budget_tokens: 0 }, { budget_tokens: '100' }, { budget_tokens: 200_001 }]) expect((await run(body)).status).toBe(400);
-        for (const [why, message] of [['disabled', '꺼져 있어'], ['same_model_critic', '같은 모델']]) {
+        for (const [why, message, code] of [['disabled', '꺼져 있어', 'RSI_CYCLE_DISABLED'], ['same_model_critic', '같은 모델', 'RSI_CYCLE_SAME_MODEL_CRITIC']]) {
             cycleBlockedBy.mockReturnValue(why);
             const res = await run({ budget_tokens: 1000 });
-            expect([res.status, res.body.error.message]).toEqual([409, expect.stringContaining(message)]);
+            expect([res.status, res.body.error]).toEqual([409, expect.objectContaining({ code, message: expect.stringContaining(message) })]);
         }
         expect(startRsiCycle).not.toHaveBeenCalled();
         cycleBlockedBy.mockReturnValue(null);
         startRsiCycle.mockResolvedValue(null);
-        expect((await run({ budget_tokens: 1000 })).status).toBe(409);
+        const busy = await run({ budget_tokens: 1000 });
+        expect([busy.status, busy.body.error.code]).toEqual([409, 'RSI_CYCLE_RUNNING']);
         expect(logAudit).not.toHaveBeenCalled();
     });
 
@@ -271,10 +274,12 @@ describe('후보의 결정', () => {
         for (const what of ['advance', 'rollback']) expect((await request(app).post(`${base}/12/${what}`).send({ reason: '확인' })).status).toBe(400);
         promotion.advancePromotion.mockRejectedValue(new AppError('그사이 단계가 바뀌었습니다', 409));
         expect((await request(app).post(`${base}/12/advance`).send(bodyOf('advance'))).body.error.message).toBe('그사이 단계가 바뀌었습니다');
+        expect(explainConflict).toHaveBeenLastCalledWith(expect.anything(), '12', 'advance', expect.any(AppError));
         promotionIdOf.mockResolvedValue(null);
-        for (const what of ['advance', 'rollback', 'resume', 'demote']) expect((await request(app).post(`${base}/12/${what}`).send(bodyOf(what))).status).toBe(409);
+        const codeOf = async (what: string) => { const { status, body } = await request(app).post(`${base}/12/${what}`).send(bodyOf(what)); return [status, body.error.code]; };
+        for (const what of ['advance', 'rollback', 'resume', 'demote']) expect(await codeOf(what)).toEqual([409, 'RSI_NOT_APPROVED']);
         candidates.reject.mockResolvedValue(false);
-        expect((await request(app).post(`${base}/12/reject`).send(bodyOf('reject'))).status).toBe(409);
+        expect(await codeOf('reject')).toEqual([409, 'RSI_ALREADY_DECIDED']);
         expect(logAudit).not.toHaveBeenCalled();
     });
 

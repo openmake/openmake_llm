@@ -35,6 +35,7 @@ import rsiRouter from '../../routes/rsi.routes';
 import { errorHandler } from '../../utils/error-handler';
 import { toEvidenceRow } from '../evidence-ledger';
 import { settleExpiringPromotions } from '../expiry';
+import { BLOCKED_BY } from '../conflict';
 import { readRing0Hash } from '../gate-runner';
 import { clearKillSwitchCache } from '../kill-switch';
 import { RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
@@ -303,6 +304,55 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         expect(mockAudit).not.toHaveBeenCalled();
     });
 
+    it('할 수 없는 일은 화면의 blocked_by 와 같은 코드로 거절한다 — 화면을 연 뒤에 바뀐 것만 RSI_CHANGED 다', async () => {
+        const approved = async (...steps: string[]) => {
+            const id = await candidate();
+            await act(id, 'approve');
+            for (const to of steps) await act(id, 'advance', { to });
+            return id;
+        };
+        const promotionOf = async (id: string) => (await detail(id)).promotion.id;
+        const [draft, held, ready, outdated, rejected, skill, first, widest, paused, demoted, lapsed] = [
+            await candidate({ status: 'draft', verdict: null }), await candidate({ status: 'draft', verdict: 'hold' }), await candidate(), await candidate(), await candidate(), await candidate({ kind: 'skill' }),
+            await approved(), await approved('canary:admin', 'canary:opt_in'), await approved('canary:admin'), await approved(), await approved('canary:admin'),
+        ];
+        await mockPool.query(`UPDATE rsi_gate_reports SET ring0_hash = 'old' WHERE candidate_id = $1`, [outdated]);
+        await act(rejected, 'reject');
+        await pausePromotion(mockPool, { id: await promotionOf(paused), by: 'system:canary', reason: '안전' });
+        await act(demoted, 'demote');
+        await mockPool.query(`UPDATE rsi_candidates SET expires_at = NOW() - INTERVAL '1 hour' WHERE id = $1`, [lapsed]);
+        mockAudit.mockClear();
+
+        const seen = new Set<string>();
+        for (const id of [draft, held, ready, outdated, rejected, skill, first, widest, paused, demoted, lapsed]) {
+            for (const [what, { blocked_by: why }] of Object.entries((await detail(id)).actions as Record<string, { blocked_by: string | null }>)) {
+                // 이미 내린 것을 또 내리는 것은 오류가 아니다
+                if (!why || (what === 'demote' && id === demoted)) continue;
+                const { status, body } = await act(id, what, what === 'advance' ? { to: 'canary:opt_in' } : what === 'rollback' ? { to: 'approved' } : {});
+                expect([id, what, status, body.error?.code]).toEqual([id, what, 409, `RSI_${why.toUpperCase()}`]);
+                seen.add(why);
+            }
+        }
+        expect([...seen].sort()).toEqual(BLOCKED_BY.filter((why) => why !== 'kill_switch' && why !== 'scope_not_supported').sort());
+        expect(mockAudit).not.toHaveBeenCalled();
+
+        // 할 수 있는 상태인데 화면이 본 것과 다르다
+        expect((await act(ready, 'approve', { review_hash: '0'.repeat(64) })).body.error.code).toBe('RSI_CHANGED');
+        expect((await act(first, 'advance', { to: 'canary:opt_in' })).body.error.code).toBe('RSI_CHANGED');
+        await mockPool.query(`INSERT INTO system_settings (key, value, updated_at) VALUES ('RSI_KILL_SWITCH', 'true', NOW())`);
+        clearKillSwitchCache();
+        expect((await act(ready, 'approve')).body.error.code).toBe('RSI_KILL_SWITCH_ENGAGED');
+    });
+
+    it('큐는 통과했지만 승인할 수 없게 된 후보를 상세를 열지 않아도 알린다', async () => {
+        const [fresh, oldGate, oldRing0, draft, gone] = [await candidate(), await candidate(), await candidate(), await candidate({ status: 'draft', verdict: 'hold' }), await candidate({ status: 'rejected' })];
+        await mockPool.query('UPDATE rsi_gate_reports SET gate_version = gate_version - 1 WHERE candidate_id = ANY($1)', [[oldGate, draft, gone]]);
+        await mockPool.query(`UPDATE rsi_gate_reports SET ring0_hash = 'old' WHERE candidate_id = $1`, [oldRing0]);
+        const listed = (await read('/candidates')).candidates.map((c: { id: string; judgment_outdated: boolean }) => [c.id, c.judgment_outdated]);
+        expect(new Map(listed)).toEqual(new Map([[fresh, false], [oldGate, true], [oldRing0, true], [draft, false], [gone, false]]));
+        expect((await detail(oldGate)).candidate.judgment_outdated).toBe(true);
+    });
+
     it('판정이 낡은 후보만 닫고 같은 글의 초안을 새로 만든다 — 원장에 남기지 않고, 합쳐 만든 후보면 원본과의 관계를 잇는다', async () => {
         const id = await candidate();
         expect((await act(id, 'remeasure')).status).toBe(409);
@@ -427,11 +477,13 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         await mockPool.query('UPDATE rsi_promotions SET observed = $1', [{ ...observed, baseline_tally: { runs: 25 }, baseline_at: observed.since }]);
         expect((await detail(id)).promotion.observed).toEqual(observed);
         expect((await read('/metrics')).canary.live).toEqual([expect.objectContaining({ candidate_id: id, step: 'canary:admin', observed })]);
-        await demotePromotion(mockPool, { id: (await detail(id)).promotion.id, by: 'system:canary', reason: '감시', ledger: { stage: 'canary', reasons: ['safety_event'] } });
+        await demotePromotion(mockPool, { id: (await detail(id)).promotion.id, by: 'system:canary', reason: '감시', ledger: { stage: 'canary', reasons: ['safety_event'] }, observed: observed as never });
         const m = await read('/metrics');
-        expect(m.canary.demotions).toEqual([expect.objectContaining({ candidate_id: id, from: 'canary:admin', by: 'system:canary', reasons: ['safety_event'], note: '감시' })]);
+        expect(m.canary.demotions).toEqual([expect.objectContaining({ candidate_id: id, from: 'canary:admin', by: 'system:canary', reasons: ['safety_event'], note: '감시', observed })]);
         expect([m.expiry.auto_demoted, m.rejections.by_stage.canary]).toEqual([1, 1]);
-        expect((await detail(id)).rejection).toMatchObject({ stage: 'canary', reasons: ['safety_event'], note: '감시' });
+        const { rejection, promotion } = await detail(id);
+        expect(rejection).toMatchObject({ stage: 'canary', reasons: ['safety_event'], note: '감시' });
+        expect(promotion.history.map((h: { reasons: string[]; observed: object | null }) => [h.reasons, h.observed])).toEqual([[[], null], [[], null], [['safety_event'], observed]]);
     });
 
     it('만료가 30일 안인 승격만 지표에 나오고, 만료로 내린 것도 자동 강등으로 센다', async () => {
@@ -465,7 +517,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         const decide = async (id: string, what: 'accept' | 'dismiss', body: object = {}) => {
             const res = await request(app).post(`${BASE}/suggestions/${id}/${what}`).send({ reason: '사유', ...body });
             if (res.status === 200) expectContract(`${BASE}/suggestions/{id}/${what}`, 'post', '200', res.body);
-            return [res.status, res.body.data];
+            return [res.status, res.body.data ?? res.body.error.code];
         };
         const merge = await suggest('merge', ids.slice(0, 2), { content: CONTENT, hypothesis: '합친다', editor_id: 'merger:x', generator_model: 'm', budget_used: 10, candidate_hash: hash() });
         const conflict = await suggest('conflict', ids.slice(1));
@@ -488,7 +540,9 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         expect((await detail(ids[2])).candidate.step).toBe('demoted');
 
         for (const [id, what, body, status] of [[retire, 'dismiss', {}, 409], ['999', 'accept', {}, 404], ['x', 'accept', {}, 404], [retire, 'accept', { retire: 'x' }, 400], [retire, 'dismiss', { reason: '' }, 400]] as const) {
-            expect((await decide(id, what, body))[0]).toBe(status);
+            const [got, code] = await decide(id, what, body);
+            expect(got).toBe(status);
+            if (status === 409) expect(code).toBe('RSI_SUGGESTION_DECIDED');
         }
         expect((await request(app).get(`${BASE}/suggestions?kind=other`)).status).toBe(400);
         expect((await request(app).post(`${BASE}/suggestions/${retire}/accept`).set('x-user', 'u1').send({ reason: 'r' })).status).toBe(403);

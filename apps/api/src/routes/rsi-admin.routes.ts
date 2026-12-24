@@ -45,10 +45,11 @@ import { CANDIDATE_STATUSES } from '../rsi/candidate-types';
 import { cycleBlockedBy, startRsiCycle } from '../rsi/cycle';
 import { EVIDENCE_SCOPE_TYPES, EVIDENCE_SURFACES } from '../rsi/evidence-types';
 import { judgeCandidate } from '../rsi/gate-runner';
+import { rsiConflict } from '../rsi/conflict';
 import { readKillSwitch, setKillSwitch } from '../rsi/kill-switch';
 import { rsiMetrics } from '../rsi/metrics';
 import { advancePromotion, approveCandidate, demotePromotion, remeasureCandidate, resumePromotion, rollbackPromotion } from '../rsi/promotion';
-import { listCandidates, listRubrics, reviewCandidate } from '../rsi/review';
+import { explainConflict, listCandidates, listRubrics, reviewCandidate, type CandidateAction } from '../rsi/review';
 import { SUGGESTION_KINDS, SUGGESTION_STATUSES } from '../rsi/sleep-rules';
 import { acceptSuggestion, dismissSuggestion, listSuggestions } from '../rsi/suggestion';
 import { getAuditService } from '../services/AuditService';
@@ -142,7 +143,7 @@ router.post('/rubrics/:id/review', validate(reviewSchema), asyncHandler(async (r
     const status = decision === 'accept' ? 'accepted' : 'rejected';
     const outcome = await new RsiRubricRepository(getPool()).review(id, status);
     if (outcome === 'not_found') throw notFound('루브릭');
-    if (outcome === 'conflict') throw new AppError('이미 후보로 옮겨진 루브릭입니다. 후보에서 결정하세요', 409);
+    if (outcome === 'conflict') throw rsiConflict('rubric_has_candidate', '이미 후보로 옮겨진 루브릭입니다. 후보에서 결정하세요');
     await audit(req, { action: 'rsi.rubric_reviewed', resourceId: id, details: { decision, reason: why } });
     res.json(success({ id, status }));
 }));
@@ -151,10 +152,10 @@ router.post('/cycles/run', validate(runCycleSchema), asyncHandler(async (req: Re
     const { budget_tokens: budgetTokens } = req.body as z.infer<typeof runCycleSchema>;
     const { cycleBudgetTokens } = getConfig().rsi;
     const blocked = cycleBlockedBy();
-    if (blocked) throw new AppError(CYCLE_BLOCKED[blocked], 409);
+    if (blocked) throw rsiConflict(`cycle_${blocked}`, CYCLE_BLOCKED[blocked]);
     if (budgetTokens > cycleBudgetTokens) throw new ValidationError(`예산은 ${cycleBudgetTokens} 토큰을 넘을 수 없습니다`);
     const cycle = await startRsiCycle(getPool(), { trigger: 'admin', budgetTokens });
-    if (!cycle) throw new AppError('이미 돌고 있는 사이클이 있습니다', 409);
+    if (!cycle) throw rsiConflict('cycle_running', '이미 돌고 있는 사이클이 있습니다');
     await audit(req, { action: 'rsi.cycle_started', resourceId: cycle.id, details: { budgetTokens } });
     res.status(202).json(success({ id: cycle.id }));
 }));
@@ -204,18 +205,19 @@ interface Decision { candidateId: string; by: string; reason: string; to?: strin
 type DecisionResult = Record<string, unknown> | null | void;
 const promotionOf = async (candidateId: string): Promise<string> => {
     const id = await new RsiReviewRepository(getPool()).promotionIdOf(candidateId);
-    if (!id) throw new AppError('아직 승인하지 않은 후보입니다', 409);
+    if (!id) throw rsiConflict('not_approved', '아직 승인하지 않은 후보입니다');
     return id;
 };
 
 /** 결정 하나 — 후보가 있는지 보고, 실행하고, 감사 기록을 남기고, 바뀐 상태를 돌려준다 */
-function decision(path: string, schema: typeof decisionSchema | typeof stepSchema | typeof approveSchema, action: AuditAction, run: (d: Decision) => Promise<DecisionResult>): void {
+function decision(path: CandidateAction, schema: typeof decisionSchema | typeof stepSchema | typeof approveSchema, action: AuditAction, run: (d: Decision) => Promise<DecisionResult>): void {
     router.post(`/candidates/:id/${path}`, validate(schema), asyncHandler(async (req: Request, res: Response) => {
         const candidateId = rowId(req, '후보');
         const candidates = new RsiCandidateRepository(getPool());
         if (!(await candidates.getForGate(candidateId))) throw notFound('후보');
         const { reason: why, to, review_hash: reviewHash } = req.body as { reason: string; to?: string; review_hash?: string };
-        const result = await run({ candidateId, by: actorOf(req) ?? '', reason: why, to, reviewHash });
+        const result = await run({ candidateId, by: actorOf(req) ?? '', reason: why, to, reviewHash })
+            .catch(async (e: unknown) => { throw await explainConflict(getPool(), candidateId, path, e); });
         const extra = result ?? {};
         const now = await candidates.currentStep(candidateId);
         if (result !== null) await audit(req, { action, resourceId: candidateId, details: { reason: why, ...(reviewHash ? { review_hash: reviewHash } : {}), ...extra, ...now } });
@@ -228,7 +230,7 @@ decision('approve', approveSchema, 'rsi.candidate_approved', async (d) => {
     await approveCandidate(getPool(), { candidateId: d.candidateId, approver: d.by, reviewHash: d.reviewHash ?? '', reason: d.reason });
 });
 decision('reject', decisionSchema, 'rsi.candidate_rejected', async (d) => {
-    if (!(await new RsiCandidateRepository(getPool()).reject(d.candidateId, d.reason))) throw new AppError('이미 결정된 후보입니다 — 승인한 뒤에는 강등하세요', 409);
+    if (!(await new RsiCandidateRepository(getPool()).reject(d.candidateId, d.reason))) throw rsiConflict('already_decided', '이미 결정된 후보입니다 — 승인한 뒤에는 강등하세요');
 });
 decision('remeasure', decisionSchema, 'rsi.candidate_remeasured', async (d) => ({ result_candidate_id: await remeasureCandidate(getPool(), d) }));
 decision('advance', stepSchema, 'rsi.candidate_advanced', async (d) => { await advancePromotion(getPool(), { ...d, id: await promotionOf(d.candidateId) }); });

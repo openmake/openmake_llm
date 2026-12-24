@@ -75,8 +75,9 @@ export function violationNote(o: Observed): string {
     return `카나리 감시: ${o.violations.map((v) => parts[v]).join(', ')} (표본 ${o.samples}건)`;
 }
 
+export type PublicObserved = Omit<Observed, 'baseline_tally' | 'baseline_at'>;
 /** PURE: 화면에 줄 것 — 다시 쓰려고 둔 기준선의 집계는 뺀다 */
-export function publicObserved(o: Observed | null): Omit<Observed, 'baseline_tally' | 'baseline_at'> | null {
+export function publicObserved(o: Observed | null): PublicObserved | null {
     if (!o) return null;
     const { baseline_tally: _tally, baseline_at: _at, ...shown } = o;
     return shown;

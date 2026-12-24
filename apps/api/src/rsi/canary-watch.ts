@@ -15,7 +15,7 @@ import { RSI_CANARY_LIMITS } from '../config/rsi-gate';
 import { RsiCanaryWatchRepository, type WatchedPromotion } from '../data/repositories/rsi-canary-watch-repository';
 import { getAuditService } from '../services/AuditService';
 import { createLogger } from '../utils/logger';
-import { judgeCanary, ratesOf, violationNote, type Observed } from './canary-rules';
+import { judgeCanary, publicObserved, ratesOf, violationNote, type Observed } from './canary-rules';
 import { modelInScope } from './guidance';
 import { demotePromotion, pausePromotion, stepName } from './promotion';
 
@@ -57,8 +57,8 @@ async function watchOne(pool: Pool, repo: RsiCanaryWatchRepository, p: WatchedPr
     const demotes = action === 'demote';
     // 다른 프로세스가 먼저 내렸거나 멈췄으면 false — 알림은 바꾼 쪽만 보낸다
     const changed = demotes
-        ? await demotePromotion(pool, { id: p.id, by: CANARY_ACTOR, reason: note, ledger: { stage: 'canary', reasons: violations } })
-        : await pausePromotion(pool, { id: p.id, by: CANARY_ACTOR, reason: note });
+        ? await demotePromotion(pool, { id: p.id, by: CANARY_ACTOR, reason: note, ledger: { stage: 'canary', reasons: violations }, observed: publicObserved(observed) })
+        : await pausePromotion(pool, { id: p.id, by: CANARY_ACTOR, reason: note, reasons: violations, observed: publicObserved(observed) });
     if (!changed) return false;
     const step = stepName({ stage: p.stage, canaryStage: p.canary_stage });
     await getAuditService().logAudit({

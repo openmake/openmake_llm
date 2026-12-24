@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "f283d8a2197653e1f12db8aa99a826e23164b870057de085bfe6a178e83b0db5",
+  "ring0Hash": "01787452a56c29d0eb18235aa3d4af953441597f5d61e73018ac181ae981dc0a",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -45,7 +45,7 @@
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
-      "sha256": "e140df08bf4acc1d6c4ccb0f9597113e68e10aec646194d62be5fc598b79537d"
+      "sha256": "f3c1d6f5a1f6dc85c25f98113c6918577c930870eda3bf6fd50cf2c01e3a105e"
     },
     "apps/api/src/data/repositories/rsi-suggestion-repository.ts": {
       "role": "gate",
@@ -387,11 +387,11 @@
     },
     "apps/api/src/rsi/canary-rules.ts": {
       "role": "control",
-      "sha256": "c3c5bc6535fe7c422b9edc6035fd142c9db6a2c36ee2131a3b562c69600db9a4"
+      "sha256": "11aab0ca37c509502d63e25cc6d4e3d7a2c3066f5c220ddf08dc633c4cb57837"
     },
     "apps/api/src/rsi/canary-watch.ts": {
       "role": "control",
-      "sha256": "fc1477c713c1c57d93f01a8471bfb9abefbc55602f4b6c8872901494faa68e10"
+      "sha256": "d7c3c914b4847c7ce5dcf687e378cfeb34bbdd42b68b3b2a7d92c3f41ac27853"
     },
     "apps/api/src/rsi/expiry.ts": {
       "role": "control",
@@ -399,7 +399,7 @@
     },
     "apps/api/src/rsi/gate-runner.ts": {
       "role": "gate",
-      "sha256": "ab5ef0fdf51cb1fe7726ef6d527563c29d85a43f487f33400df280fa2ba08ebc"
+      "sha256": "bed96bba3d21f9bbc9ad35cbf95b6b2c37e83b5cabcd1d8d31b9cbaeb2b55715"
     },
     "apps/api/src/rsi/gate.ts": {
       "role": "gate",
@@ -564,6 +564,11 @@
       "date": "2026-12-24",
       "reason": "이슈 초안(PR 19): 코드 결함으로 보이는 실패를 초안으로만 내놓는 규칙을 적고(프로토콜 1.15), 제안 저장소가 초안을 담는다",
       "ring0Hash": "f283d8a2197653e1f12db8aa99a826e23164b870057de085bfe6a178e83b0db5"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "RSI API 의 거절에 고유 코드를 주고, 자동으로 내리거나 멈춘 때의 까닭과 수치를 이력에 함께 남긴다",
+      "ring0Hash": "01787452a56c29d0eb18235aa3d4af953441597f5d61e73018ac181ae981dc0a"
     }
   ]
 }

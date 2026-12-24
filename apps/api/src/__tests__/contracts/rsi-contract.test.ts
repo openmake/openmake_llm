@@ -63,7 +63,8 @@ describe('/api/rsi/canary', () => {
     it('참여를 받지 않으면 켤 수 없고, 끄기는 언제나 된다', async () => {
         for (const overlay of [{}, { RSI_ENABLED: 'true' }, { RSI_INJECTION_ENABLED: 'true' }] as Array<Record<string, string>>) {
             applySettingsOverlay(overlay);
-            expect((await put({ opted_in: true })).status).toBe(409);
+            const closed = await put({ opted_in: true });
+            expect([closed.status, closed.body.error.code]).toEqual([409, 'RSI_CANARY_NOT_OPEN']);
         }
         expect(mockQuery).not.toHaveBeenCalled();
         const off = await put({ opted_in: false });
@@ -121,7 +122,7 @@ describe('/api/rsi/collection', () => {
         preference(false);
         const canary = (body: object) => request(app).put('/api/rsi/canary').send(body);
         const refused = await canary({ opted_in: true });
-        expect([refused.status, refused.body.error.message]).toEqual([409, expect.stringContaining('신호 수집')]);
+        expect([refused.status, refused.body.error]).toEqual([409, expect.objectContaining({ code: 'RSI_CANARY_COLLECTION_OFF', message: expect.stringContaining('신호 수집') })]);
         expect((await canary({ opted_in: false })).body.data).toEqual({ opted_in: false, available: false, blocked_by: 'collection_off' });
     });
 });

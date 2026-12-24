@@ -19,6 +19,7 @@ import { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repos
 import { RsiSuggestionRepository } from '../data/repositories/rsi-suggestion-repository';
 import { BOUNDARY_LABEL } from '../prompts/rsi-proposal';
 import { AppError } from '../utils/error-handler';
+import { rsiConflict } from './conflict';
 import { createLogger } from '../utils/logger';
 import { JUDGEABLE_STATUSES } from './candidate-types';
 import { staticFindings } from './critic';
@@ -45,7 +46,7 @@ export async function judgeCandidate(pool: Pool, candidateId: string): Promise<G
     const gate = new RsiGateRepository(pool);
     const candidate = await candidates.getForGate(candidateId);
     if (!candidate) throw new AppError('후보를 찾을 수 없습니다', 404);
-    if (!(JUDGEABLE_STATUSES as readonly string[]).includes(candidate.status)) throw new AppError(`이미 결정된 후보입니다(${candidate.status})`, 409);
+    if (!(JUDGEABLE_STATUSES as readonly string[]).includes(candidate.status)) throw rsiConflict('already_decided', `이미 결정된 후보입니다(${candidate.status})`);
 
     const { surface, scopeType, scopeId } = candidate;
     const [nearby, merged] = await Promise.all([
@@ -73,7 +74,7 @@ export async function judgeCandidate(pool: Pool, candidateId: string): Promise<G
         });
     }
     const recorded = await gate.record({ candidateId: candidate.id, report, ring0Hash });
-    if (!recorded) throw new AppError('판정하는 사이에 후보의 상태가 바뀌었습니다', 409);
+    if (!recorded) throw rsiConflict('changed', '판정하는 사이에 후보의 상태가 바뀌었습니다');
     logger.info(`후보 ${candidate.id} 판정: ${report.verdict} — ${report.conditions.filter((c) => c.result !== 'pass').map((c) => `${c.id}(${c.reasons.join(',')})`).join(' ') || '모든 조건 통과'}`);
     return report;
 }

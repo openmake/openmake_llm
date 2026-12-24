@@ -26,7 +26,7 @@ const liveItem = (r: LiveRow) => ({
 });
 
 const demotionItem = (r: DemotionRow) => ({
-    candidate_id: r.candidate_id, at: r.at, from: r.previous && stepOf(r.previous), by: r.last.by, reasons: r.last.reasons ?? r.reasons ?? [], note: r.last.reason ?? null,
+    candidate_id: r.candidate_id, at: r.at, from: r.previous && stepOf(r.previous), by: r.last.by, reasons: r.last.reasons ?? r.reasons ?? [], note: r.last.reason ?? null, observed: r.last.observed ?? null,
 });
 
 export async function rsiMetrics(pool: Pool, days: number) {
