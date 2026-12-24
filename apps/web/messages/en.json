@@ -234,7 +234,14 @@
       "mismatch": "The new passwords do not match.",
       "tooShort": "The new password must be at least 8 characters.",
       "changed": "Password changed.",
-      "changeFailed": "Failed to change password."
+      "changeFailed": "Failed to change password.",
+      "verifyHint": "We can't confirm a usable password for this account. You may have signed up with a social account, or your old password was removed as a security measure. Confirm with social sign-in to set a new password.",
+      "verify": "Confirm with social sign-in",
+      "useCurrent": "I know my current password",
+      "verified": "Your identity was confirmed with social sign-in. For a short time you can set a new password without the current one. Your other devices will be signed out.",
+      "set": "Set new password",
+      "verifyExpired": "Your confirmation has expired. Confirm with social sign-in again.",
+      "currentRequired": "This account has a password. Enter your current password."
     },
     "modelPicker": {
       "providerAria": "Select provider",

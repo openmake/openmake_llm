@@ -53,7 +53,7 @@ export async function revealApiKey(params: RevealApiKeyParams): Promise<string |
     if (isApiKeyExpired(key.expires_at)) throw new AppError('만료된 키는 확인할 수 없습니다.', 409, true, 'KEY_EXPIRED');
     if (!key.has_encrypted_key) throw notRevealable();
 
-    const method = await requireReauth({ userId, password: params.password, token: params.token });
+    const { method } = await requireReauth({ userId, password: params.password, token: params.token });
 
     // 재인증하는 사이 비활성화·만료·재발급됐을 수 있어 같은 조건을 SQL 에 걸어 다시 읽는다.
     const secret = await db.getRevealableApiKeySecret(keyId, userId);

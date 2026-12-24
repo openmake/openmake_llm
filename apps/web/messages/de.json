@@ -234,7 +234,14 @@
       "mismatch": "Die neuen Passwörter stimmen nicht überein.",
       "tooShort": "Das neue Passwort muss mindestens 8 Zeichen lang sein.",
       "changed": "Passwort geändert.",
-      "changeFailed": "Passwort konnte nicht geändert werden."
+      "changeFailed": "Passwort konnte nicht geändert werden.",
+      "verifyHint": "Für dieses Konto lässt sich kein nutzbares Passwort bestätigen. Sie haben sich über ein soziales Konto registriert, oder Ihr altes Passwort wurde aus Sicherheitsgründen entfernt. Bestätigen Sie Ihre Identität über die Anmeldung mit einem sozialen Konto, um ein neues Passwort festzulegen.",
+      "verify": "Über soziales Konto bestätigen",
+      "useCurrent": "Ich kenne mein aktuelles Passwort",
+      "verified": "Ihre Identität wurde über Ihr soziales Konto bestätigt. Für kurze Zeit können Sie ohne das aktuelle Passwort ein neues festlegen. Ihre anderen Geräte werden abgemeldet.",
+      "set": "Neues Passwort festlegen",
+      "verifyExpired": "Die Bestätigung ist abgelaufen. Bestätigen Sie Ihre Identität erneut über Ihr soziales Konto.",
+      "currentRequired": "Dieses Konto hat ein Passwort. Geben Sie Ihr aktuelles Passwort ein."
     },
     "modelPicker": {
       "providerAria": "Anbieter auswählen",
