@@ -1,5 +1,6 @@
 /**
- * 계정 삭제·내보내기의 Knowledge 몫 — 개인 Space 만 다룬다. 조직 Space 와 그 안의 문서는 조직의 자료라 올린 사람이 떠나도 남긴다.
+ * 계정 삭제·내보내기의 Knowledge 몫. 삭제는 개인 Space 만 다룬다 — 조직 Space 와 그 안의 문서는 조직의 자료라 올린 사람이 떠나도 남긴다.
+ * 내보내기에는 지금 속한 조직의 Space 에 본인이 올린 문서의 목록도 싣는다(무엇을 남기고 떠나는지 알 수 있게).
  *
  * 삭제는 앱의 Space 삭제(spaces/service `deleteSpace`)와 같은 절차다: tombstone + deleted_at 으로 커밋 즉시 목록·검색에서 빠지고,
  * 문서·청크·원본 파일은 유예 뒤 정리 작업(jobs/cleanup)이 지운다. 정리 작업은 Space 행을 `purged` 로 남기므로, 행에 남는 글
@@ -12,6 +13,7 @@
  */
 import type { PoolClient } from 'pg';
 import type { KnowledgeScopeType } from '@openmake/shared-types';
+import { baseDataPort } from '../../runtime-ports/base-data-port';
 import { getDefaultLimits } from './config/profiles';
 import { kdb } from './db';
 import { enqueueSpaceCleanups } from './jobs/queue';
@@ -19,6 +21,7 @@ import { enqueueSpaceCleanups } from './jobs/queue';
 type Tx = Pick<PoolClient, 'query'>;
 
 const PERSONAL_SCOPE: KnowledgeScopeType = 'user';
+const ORGANIZATION_SCOPE: KnowledgeScopeType = 'organization';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface SchemaState {
@@ -65,20 +68,29 @@ export async function erasePersonalSpaces(tx: Tx, userId: string): Promise<void>
 }
 
 /**
- * 내보내기 — 개인 Space 와 그 문서의 목록(메타데이터). 문서 원본·추출 텍스트는 싣지 않는다(앱에서 문서별로 받는다).
+ * 내보내기 — 개인 Space 와 그 메모리, 문서의 목록(메타데이터), 속한 조직의 Space 에 본인이 올린 문서의 목록. 문서 원본·추출 텍스트는 싣지 않는다(앱에서 문서별로 받는다).
  * 지운 뒤 정리를 기다리는 행도 아직 보관 중인 본인 데이터라 deleted_at 으로 구분해 싣는다.
  */
-export async function exportPersonalSpaces(userId: string): Promise<Record<string, unknown[]>> {
+export async function exportSpaces(userId: string): Promise<Record<string, unknown[]>> {
     const schema = await readSchemaState(kdb());
-    if (!schema.spaces) return { knowledgeSpaces: [], knowledgeDocuments: [] };
+    if (!schema.spaces) return { knowledgeSpaces: [], knowledgeSpaceMemories: [], knowledgeDocuments: [], knowledgeOrganizationDocuments: [] };
     const scope = [PERSONAL_SCOPE, userId];
-    const [spaces, documents] = await Promise.all([
+    const orgIds = await baseDataPort.organizations.idsOfMember(userId);
+    const [spaces, memories, documents, organizationDocuments] = await Promise.all([
         kdb().query(
             `SELECT s.id, s.name, s.description, to_jsonb(s)->>'instructions' AS instructions, s.status,
                     s.created_at, s.updated_at, s.last_used_at, s.deleted_at
              FROM knowledge_spaces s WHERE s.scope_type = $1 AND s.scope_id = $2 ORDER BY s.created_at DESC`,
             scope,
         ),
+        schema.spaceContent
+            ? kdb().query(
+                `SELECT m.id, m.space_id, m.content, m.created_at, m.updated_at
+                 FROM knowledge_space_memories m JOIN knowledge_spaces s ON s.id = m.space_id
+                 WHERE s.scope_type = $1 AND s.scope_id = $2 ORDER BY m.created_at DESC`,
+                scope,
+            )
+            : { rows: [] },
         kdb().query(
             `SELECT d.id, d.space_id, d.logical_name AS name, v.mime_type, v.source_size, v.page_count, d.status,
                     d.created_at, d.updated_at, d.deleted_at
@@ -88,6 +100,20 @@ export async function exportPersonalSpaces(userId: string): Promise<Record<strin
              WHERE s.scope_type = $1 AND s.scope_id = $2 ORDER BY d.created_at DESC`,
             scope,
         ),
+        // 떠난 조직의 것은 싣지 않는다 — 앱에서도 볼 수 없다. Space 이름은 조직의 자료라 id 만 싣는다
+        kdb().query(
+            `SELECT d.id, d.space_id, s.scope_id AS organization_id, d.logical_name AS name, v.mime_type, v.source_size, v.page_count,
+                    d.status, d.created_at, d.updated_at
+             FROM knowledge_documents d
+             JOIN knowledge_spaces s ON s.id = d.space_id
+             LEFT JOIN knowledge_document_versions v ON v.id = d.current_version_id
+             WHERE s.scope_type = $1 AND s.scope_id = ANY($3::text[]) AND d.created_by = $2 AND s.deleted_at IS NULL AND d.deleted_at IS NULL
+             ORDER BY d.created_at DESC`,
+            [ORGANIZATION_SCOPE, userId, orgIds],
+        ),
     ]);
-    return { knowledgeSpaces: spaces.rows, knowledgeDocuments: documents.rows };
+    return {
+        knowledgeSpaces: spaces.rows, knowledgeSpaceMemories: memories.rows,
+        knowledgeDocuments: documents.rows, knowledgeOrganizationDocuments: organizationDocuments.rows,
+    };
 }

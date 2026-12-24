@@ -18,20 +18,14 @@ import { Pool } from 'pg';
 import { getPool } from '../models/unified-database';
 import { getUserManager } from '../user-manager';
 import { LAST_ADMIN_ERROR_CODE } from '../last-admin-guard';
+import { USER_ROW_STATEMENTS } from '../user-manager-row-cleanup';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const describeOrSkip = CONN ? describe : describe.skip;
 const SCHEMA = `t_last_admin_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
 
-/** deleteUser 가 정리하는 표 — 조건 열만 둔다 */
-const CLEANUP_TABLES: Array<[string, string]> = [
-    ['user_memories', 'user_id'], ['model_assignments', 'scope'],
-    ['orchestrator_runs', 'user_id'], ['orchestrator_jobs', 'user_id'], ['external_connections', 'user_id'],
-    ['user_api_keys', 'user_id'], ['message_feedback', 'user_id'], ['agent_feedback', 'user_id'], ['agent_usage_logs', 'user_id'],
-    ['research_sessions', 'user_id'],
-    ['conversation_debug_queue', 'user_id'], ['chat_requests', 'user_id'], ['push_subscriptions_store', 'user_id'],
-    ['conversation_sessions', 'user_id'],
-];
+/** deleteUser 가 정리하는 표 — 정리 문장에서 뽑는다(목록을 따로 적으면 표를 더할 때마다 이 시험이 어긋난다) */
+const CLEANUP_TABLES = [...new Set(USER_ROW_STATEMENTS.map((sql) => /(?:DELETE FROM|UPDATE)\s+(\w+)/.exec(sql)?.[1] ?? ''))];
 
 describeOrSkip('UserManager.deleteUser — 마지막 활성 관리자 동시 삭제 차단 (일회용 스키마)', () => {
     let admin: Pool;
@@ -52,11 +46,9 @@ describeOrSkip('UserManager.deleteUser — 마지막 활성 관리자 동시 삭
             role TEXT DEFAULT 'user' CHECK(role IN ('admin', 'user', 'guest')),
             created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW(),
             last_login TIMESTAMPTZ, is_active BOOLEAN DEFAULT TRUE, tokens_valid_after TIMESTAMPTZ)`);
-        for (const [table, col] of CLEANUP_TABLES) await admin.query(`CREATE TABLE ${SCHEMA}.${table} (${col} TEXT)`);
+        for (const table of CLEANUP_TABLES) await admin.query(`CREATE TABLE ${SCHEMA}.${table} (LIKE public.${table})`);
         // 삭제 대신 삭제 표시하는 표 — 조건 열·표시 열·돌려받는 파일명(COMMIT 뒤 디스크에서 지운다)
         await admin.query(`CREATE TABLE ${SCHEMA}.generated_artifacts (file_name TEXT, owner_user_id TEXT, deleted_at TIMESTAMPTZ)`);
-        // 지우지 않고 사용자 참조만 떼는 표(비용 원장)
-        await admin.query(`CREATE TABLE ${SCHEMA}.cost_ledger (id BIGSERIAL, user_id TEXT, idempotency_key TEXT)`);
         // 행이 지워지기 전에 멈출 작업을 모으는 표
         await admin.query(`CREATE TABLE ${SCHEMA}.agent_tasks (id TEXT, user_id TEXT, status TEXT, chain_root_task_id TEXT, completed_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)`);
         // 예약 리포트 게시 slug 를 모으는 표(사용자 행과 함께 CASCADE 로 지워지기 전에 읽는다)

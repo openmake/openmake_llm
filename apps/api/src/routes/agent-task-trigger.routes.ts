@@ -10,7 +10,7 @@
  *
  * 수신(무인증, mount `/api/triggers` — 원문 본문 파서·CSRF 예외는 middlewares/setup·config/security):
  *   POST   /:triggerId          X-Openmake-Timestamp + X-Openmake-Signature(sha256=HMAC) [+ X-Openmake-Delivery]
- *     202 { taskId, queued } · 같은 전달 id 재전송 200 { duplicate } · 서명·만료·없음·비활성 모두 401(구분 안 함) · 발화 실패 422
+ *     202 { taskId, queued } · 같은 전달 id 재전송 200 { duplicate } · 서명·만료·없음·비활성(트리거·소유자 계정) 모두 401(구분 안 함) · 발화 실패 422
  *
  * @module routes/agent-task-trigger.routes
  */
@@ -26,6 +26,7 @@ import { success } from '../utils/api-response';
 import { createLogger } from '../utils/logger';
 import { encryptToken, tryDecryptToken } from '../utils/token-crypto';
 import { getPool } from '../data/models/unified-database';
+import { isAccountActive } from '../data/account-active';
 import { AgentTaskTriggerRepository, type AgentTaskTrigger } from '../data/repositories/agent-task-trigger-repository';
 import { AgentTaskTemplateRepository } from '../data/repositories/agent-task-template-repository';
 import { TRIGGER_LIMITS } from '../config/runtime-limits';
@@ -133,6 +134,11 @@ triggerReceiverRouter.post('/:triggerId', receiverLimiter, asyncHandler(async (r
         : 'bad';
     if (verdict !== 'ok') {
         logger.warn(`[Trigger] 수신 거부(${trigger ? (trigger.enabled ? verdict : 'disabled') : 'unknown'}): ${req.params.triggerId}`);
+        throw UNAUTHORIZED();
+    }
+    // 전달 id 를 선점하기 전에 본다 — 다시 활성화한 뒤 같은 전달을 재전송하면 처리된다. 실패로도 세지 않는다(설정은 그대로 남긴다)
+    if (!(await isAccountActive(trigger!.user_id))) {
+        logger.warn(`[Trigger] 수신 거부(소유자 계정 비활성): ${trigger!.id}`);
         throw UNAUTHORIZED();
     }
     const deliveryId = req.get('X-Openmake-Delivery')?.slice(0, 200) || undefined;

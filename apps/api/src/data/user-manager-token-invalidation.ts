@@ -81,18 +81,24 @@ export async function invalidateReusedTokenFamily(userId: string, issuedAtSec: n
 }
 
 /**
- * 부팅 관리자 승격·비밀번호 덮어쓰기 UPDATE(보안 점검 A11) — 같은 UPDATE 에서 tokens_valid_after 를 지금으로 올려 이전 토큰을 끊는다.
+ * 부팅 관리자 승격·비밀번호 덮어쓰기 UPDATE(보안 점검 A11) — 같은 UPDATE 에서 이전 토큰을 끊는다. 다른 폐기와 같이 다음 초 경계까지
+ * 올린다: 토큰의 iat 는 초 단위라 "지금"으로 적으면 같은 초에 발급된 토큰이 살아남는다.
  * server.ts 는 마이그레이션 자동 적용 뒤에 UserManager 를 초기화하지만, DB_AUTO_MIGRATE=false 이고 194 를 수동 적용하지
  * 않았으면 열이 없다. 그때(42703 undefined_column)는 열 없이 같은 UPDATE 를 다시 실행한다 — 열이 없으면 무효화 검사도 없고,
  * 부팅을 막을 이유가 없다. 다른 오류는 그대로 던진다(부팅 Fail-Fast).
+ * @param columns 바꿀 열과 값 — 열 이름은 코드에 적힌 것만 넘긴다
  */
-export async function updateUsersInvalidatingTokens(setSql: string, whereSql: string, params: unknown[]): Promise<void> {
+export async function updateUserInvalidatingTokens(userId: string, columns: Readonly<Record<string, unknown>>): Promise<void> {
     const pool = getPool();
+    const setSql = Object.keys(columns).map((column, i) => `${column} = $${i + 2}`).join(', ');
+    const params = [userId, ...Object.values(columns)];
     try {
-        await pool.query(`UPDATE users SET ${setSql}, ${raiseTokensValidAfter('NOW()')} WHERE ${whereSql}`, params);
+        await cutTokensWith(userId, async (at) => (await pool.query(
+            `UPDATE users SET ${setSql}, ${raiseTokensValidAfter(`$${params.length + 1}`)} WHERE id = $1`, [...params, at],
+        )).rowCount);
     } catch (err) {
         if ((err as { code?: string }).code !== '42703') throw err;
         logger.warn(`users.tokens_valid_after 없음(마이그레이션 194 미적용, DB_AUTO_MIGRATE=false?) — 토큰 무효화 없이 갱신: ${(err as Error).message}`);
-        await pool.query(`UPDATE users SET ${setSql} WHERE ${whereSql}`, params);
+        await pool.query(`UPDATE users SET ${setSql} WHERE id = $1`, params);
     }
 }

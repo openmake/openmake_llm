@@ -145,10 +145,17 @@ async function countReviewItems(tx: Tx, userId: string): Promise<AccountReviewIt
     };
 }
 
+/** 교환 코드를 만든 방식 — 비밀번호 세션으로 받은 SSO 코드('sso:<client>:session')는 이메일 소유의 근거가 아니라 여기 들지 않는다 */
+const OAUTH_ORIGIN_SQL = `'^(sso:[^:]+:)?(google|github|kakao)$'`;
+
+/** audit_logs 의 로그인 성공 행이 OAuth 로그인인지 — 보존 정리(data/db-retention)도 같은 조건으로 근거를 남긴다 */
+export const OAUTH_LOGIN_SUCCEEDED_SQL = `(action = 'login.succeeded' AND (details->>'method' = 'oauth'
+    OR (details->>'method' = 'exchange' AND details->>'provider' ~ ${OAUTH_ORIGIN_SQL})))`;
+
 /**
  * 이 계정에 OAuth 로 로그인한 기록이 있는가 — 있으면 주인이 이미 쓰던 계정으로 보고 통로를 끄지 않는다(예약·도구 서버가 돌고 있다).
- * 교환 코드 로그인은 코드를 만든 방식을 본다: 비밀번호 세션으로 받은 SSO 코드('sso:<client>:session')는 이메일 소유의 근거가 아니다.
- * login.succeeded 는 보존 기간이 지나면 지워지므로 남아 있는 auth.mobile_exchange 도 함께 본다.
+ * login.succeeded 는 보존 기간이 지나면 지워지지만 미확인 계정의 OAuth 로그인은 남긴다(purgeLoginAudit). 그 규칙이 생기기 전에
+ * 지워진 기록은 되살릴 수 없어, 지우지 않는 auth.mobile_exchange 도 함께 본다.
  * 조회가 실패하면 false — 기록이 없는 것과 같게 다뤄 통로를 닫는다.
  */
 export async function hasPriorOAuthLogin(userId: string): Promise<boolean> {
@@ -156,11 +163,10 @@ export async function hasPriorOAuthLogin(userId: string): Promise<boolean> {
         const r = await getPool().query(
             `SELECT 1 FROM audit_logs
               WHERE user_id = $1
-                AND ((action = 'login.succeeded' AND (details->>'method' = 'oauth'
-                        OR (details->>'method' = 'exchange' AND details->>'provider' ~ $2)))
-                  OR (action = 'auth.mobile_exchange' AND details->>'detail' ~ $2))
+                AND (${OAUTH_LOGIN_SUCCEEDED_SQL}
+                  OR (action = 'auth.mobile_exchange' AND details->>'detail' ~ ${OAUTH_ORIGIN_SQL}))
               LIMIT 1`,
-            [userId, '^(sso:[^:]+:)?(google|github|kakao)$'],
+            [userId],
         );
         return r.rows.length > 0;
     } catch (err) {

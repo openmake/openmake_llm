@@ -3,7 +3,7 @@
  *
  *  ① 계정을 지우면 개인 Space 는 tombstone 되고(글·메모리는 바로 삭제) 정리 작업이 유예 뒤로 걸린다. 조직 Space·남의 Space 는 그대로다
  *  ② 그 정리 작업이 하는 일(runCleanup)이 문서·청크·원본 파일을 실제로 지운다
- *  ③ 내보내기는 본인의 개인 Space 와 그 문서만 싣는다
+ *  ③ 내보내기는 본인의 개인 Space(메모리·문서 목록 포함)와, 지금 속한 조직에 본인이 올린 문서의 목록만 싣는다
  *  ④ add-on 을 한 번도 켜지 않았거나(표 없음) 옛 스키마(001)인 채 꺼져 있어도 계정 삭제를 막지 않는다
  */
 import { readFileSync } from 'node:fs';
@@ -30,7 +30,8 @@ const TAG = randomUUID().slice(0, 8);
 const OWNER = `kacct-own-${TAG}`;
 const OTHER = `kacct-oth-${TAG}`;
 const ORG = `kacct-org-${TAG}`;
-const space = { own: `s-own-${TAG}`, gone: `s-gone-${TAG}`, org: `s-org-${TAG}`, other: `s-oth-${TAG}` };
+const LEFT_ORG = `kacct-left-${TAG}`;
+const space = { left: `s-left-${TAG}`, own: `s-own-${TAG}`, gone: `s-gone-${TAG}`, org: `s-org-${TAG}`, other: `s-oth-${TAG}` };
 
 async function addSpace(id: string, scopeType: string, scopeId: string, createdBy: string): Promise<void> {
     await mockPool.query(
@@ -61,18 +62,23 @@ describeOrSkip('계정 삭제·내보내기의 Knowledge 몫 (실제 Postgres)',
         await addSpace(space.gone, 'user', OWNER, OWNER);
         await addSpace(space.org, 'organization', ORG, OWNER);
         await addSpace(space.other, 'user', OTHER, OTHER);
+        // 지금 속한 조직(ORG)과 이미 떠난 조직(LEFT_ORG) — 둘 다 문서는 OWNER 가 올렸다
+        for (const id of [ORG, LEFT_ORG]) await mockPool.query('INSERT INTO organizations (id, name, slug) VALUES ($1, $1, $1)', [id]);
+        for (const id of [OWNER, OTHER]) await mockPool.query(`INSERT INTO organization_members (org_id, user_id, role) VALUES ($1, $2, 'member')`, [ORG, id]);
+        await addSpace(space.left, 'organization', LEFT_ORG, OWNER);
         // 앱에서 이미 지우고 정리까지 끝난 Space — 행(이름·지침)과 메모리가 남아 있다
         await mockPool.query(`UPDATE knowledge_spaces SET status = 'purged', deleted_at = NOW() WHERE id = $1`, [space.gone]);
     }, KNOWLEDGE_DB_LOCK_HOOK_TIMEOUT_MS);
 
     afterAll(async () => {
         await mockPool.query('DELETE FROM knowledge_spaces WHERE id = ANY($1::text[])', [Object.values(space)]);
+        await mockPool.query('DELETE FROM organizations WHERE id = ANY($1::text[])', [[ORG, LEFT_ORG]]);
         await mockPool.query('DELETE FROM users WHERE id = ANY($1::text[])', [[OWNER, OTHER]]);
         await unlock();
         await mockPool.end();
     });
 
-    it('③ 내보내기 — 본인의 개인 Space 와 그 문서의 메타데이터만', async () => {
+    it('③ 내보내기 — 본인의 개인 Space 와 그 메모리·문서의 메타데이터만', async () => {
         const out = await knowledgeDataModule.exportUserData!(OWNER);
         const byId = (key: string): string[] => (out[key] as { id: string }[]).map((r) => r.id).sort();
         expect(byId('knowledgeSpaces')).toEqual([space.gone, space.own].sort());
@@ -83,6 +89,16 @@ describeOrSkip('계정 삭제·내보내기의 Knowledge 몫 (실제 Postgres)',
         const doc = (out.knowledgeDocuments as { id: string }[]).find((d) => d.id === `d-${space.own}`);
         expect(doc).toMatchObject({ space_id: space.own, name: '문서.txt', mime_type: 'text/plain', status: 'ready' });
         expect(doc).not.toHaveProperty('storage_ref');
+        expect(byId('knowledgeSpaceMemories')).toEqual([`m-${space.gone}`, `m-${space.own}`].sort());
+        expect((out.knowledgeSpaceMemories as { id: string }[])[0]).toMatchObject({ content: '메모' });
+    });
+
+    it('③ 내보내기 — 조직 Space 의 문서는 본인이 올렸고 지금 속한 조직의 것만', async () => {
+        const uploads = async (userId: string) => (await knowledgeDataModule.exportUserData!(userId)).knowledgeOrganizationDocuments;
+        expect(await uploads(OWNER)).toEqual([expect.objectContaining({
+            id: `d-${space.org}`, space_id: space.org, organization_id: ORG, name: '문서.txt', status: 'ready',
+        })]);
+        expect(await uploads(OTHER)).toEqual([]);
     });
 
     it('① 계정 삭제 — 개인 Space 는 tombstone, 조직·남의 Space 는 그대로 ② 정리 작업이 문서와 원본 파일을 지운다', async () => {
@@ -96,7 +112,7 @@ describeOrSkip('계정 삭제·내보내기의 Knowledge 몫 (실제 Postgres)',
         const erased = { name: '', description: null, instructions: null, deleted: true, memories: 0 };
         expect(of(space.own)).toEqual({ id: space.own, status: 'tombstoned', ...erased });
         expect(of(space.gone)).toEqual({ id: space.gone, status: 'purged', ...erased });
-        for (const id of [space.org, space.other]) {
+        for (const id of [space.org, space.left, space.other]) {
             expect(of(id)).toEqual({ id, status: 'active', name: `이름 ${id}`, description: '설명', instructions: '지침', deleted: false, memories: 1 });
         }
 

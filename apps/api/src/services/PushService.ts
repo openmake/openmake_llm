@@ -45,11 +45,6 @@ class PushService {
         await pool.query('DELETE FROM push_subscriptions_store WHERE user_key = $1', [`${userId}:${endpoint}`]);
     }
 
-    async markUsed(endpoint: string): Promise<void> {
-        const pool = getPool();
-        await pool.query('UPDATE push_subscriptions_store SET last_used = NOW() WHERE endpoint = $1', [endpoint]);
-    }
-
     async getActiveSubscriptions(userId: string): Promise<PushSubscription[]> {
         const pool = getPool();
         const result = await pool.query(

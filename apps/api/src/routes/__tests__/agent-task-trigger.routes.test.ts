@@ -14,6 +14,7 @@ jest.mock('../../data/repositories/agent-task-trigger-repository', () => ({ Agen
 const getTemplate = jest.fn();
 jest.mock('../../data/repositories/agent-task-template-repository', () => ({ AgentTaskTemplateRepository: jest.fn().mockImplementation(() => ({ get: getTemplate })) }));
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({}), getUnifiedDatabase: () => ({}) }));
+jest.mock('../../data/account-active', () => ({ isAccountActive: async () => true }));
 jest.mock('../../utils/token-crypto', () => ({ encryptToken: (s: string) => `enc:${s}`, decryptToken: (s: string) => s.replace(/^enc:/, ''), isDecryptionFailure: () => false, tryDecryptToken: (s: string) => (s.startsWith('v1:') ? null : s.replace(/^enc:/, '')) }));
 jest.mock('../../auth', () => ({ requireAuth: (req: Request, _res: Response, next: NextFunction) => { (req as any).user = { id: 'u1', role: 'user' }; next(); } }));
 const fireTrigger = jest.fn();
