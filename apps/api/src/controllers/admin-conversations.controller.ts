@@ -15,6 +15,7 @@ import { containsPattern, LIKE_ESCAPE } from '../utils/sql-like';
 import { success, internalError } from '../utils/api-response';
 import { CAPACITY } from '../config/runtime-limits';
 import { PAGINATION } from '../config/http-data-limits';
+import { notBlankInterrupted } from '../data/interrupted-rows';
 
 const log = createLogger('AdminController');
 
@@ -33,7 +34,7 @@ export async function getConversations(req: Request, res: Response): Promise<voi
         const role = req.query.role as string | undefined;
         const search = typeof req.query.search === 'string' ? req.query.search : undefined;
 
-        const conditions: string[] = [];
+        const conditions: string[] = [notBlankInterrupted('cm')];
         const params: unknown[] = [];
         let paramIdx = 1;
         // Date range filter (startDate/endDate takes precedence)
@@ -59,7 +60,7 @@ export async function getConversations(req: Request, res: Response): Promise<voi
             params.push(containsPattern(search));
         }
 
-        const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+        const where = `WHERE ${conditions.join(' AND ')}`;
 
         const countResult = await pool.query(
             `SELECT COUNT(*) as total FROM conversation_messages cm ${where}`,
@@ -75,6 +76,7 @@ export async function getConversations(req: Request, res: Response): Promise<voi
                 cm.content,
                 cm.model,
                 cm.created_at,
+                cm.interrupted,
                 cs.title AS session_title,
                 u.email AS user_email
              FROM conversation_messages cm
@@ -93,6 +95,7 @@ export async function getConversations(req: Request, res: Response): Promise<voi
             content: row['content'] as string,
             model: (row['model'] as string | null) ?? null,
             created_at: row['created_at'] as string,
+            interrupted: row['interrupted'] === true, // 끝까지 받지 못한 답(241) — 본문은 그때까지 받은 글
             session_title: (row['session_title'] as string | null) ?? null,
             user_email: (row['user_email'] as string | null) ?? null
         }));
@@ -137,7 +140,7 @@ export async function getStats(req: Request, res: Response): Promise<void> {
                  WHERE role = 'user' AND created_at >= $1) AS today_queries,
                 (SELECT COUNT(*) FROM conversation_messages
                  WHERE role = 'user' AND created_at >= $2 AND created_at < $3) AS today_queries_prev_week,
-                (SELECT COUNT(*) FROM conversation_messages) AS total_messages,
+                (SELECT COUNT(*) FROM conversation_messages WHERE ${notBlankInterrupted()}) AS total_messages,
                 (SELECT COUNT(*) FROM conversation_sessions) AS total_sessions`,
             [todayStart.toISOString(), prevWeekStart.toISOString(), prevWeekNow.toISOString()]
         );
@@ -169,17 +172,19 @@ export async function exportConversations(req: Request, res: Response): Promise<
                 cm.content,
                 cm.model,
                 cs.title AS session_title,
-                u.email AS user_email
+                u.email AS user_email,
+                cm.interrupted
              FROM conversation_messages cm
              LEFT JOIN conversation_sessions cs ON cs.id = cm.session_id
              LEFT JOIN users u ON u.id = cs.user_id
+             WHERE ${notBlankInterrupted('cm')}
              ORDER BY cm.created_at DESC
              LIMIT $1`,
             [CAPACITY.ADMIN_EXPORT_LIMIT]
         );
 
         if (format === 'csv') {
-            const headers = ['created_at', 'role', 'content', 'model', 'session_title', 'user_email'];
+            const headers = ['created_at', 'role', 'content', 'model', 'session_title', 'user_email', 'interrupted'];
             const csvLines = [
                 headers.join(','),
                 ...result.rows.map((row: Record<string, unknown>) =>

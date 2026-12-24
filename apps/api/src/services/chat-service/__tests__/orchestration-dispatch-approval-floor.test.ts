@@ -22,6 +22,7 @@ jest.mock('../../agent-task/create-idempotency', () => ({
 const withOrgApprovalFloor = jest.fn();
 jest.mock('../../agent-task/org-approval-floor', () => ({ withOrgApprovalFloor: (...a: unknown[]) => withOrgApprovalFloor(...a) }));
 
+import { getTaskSandboxConfig } from '../../../config/task-sandbox';
 import { runOrchestrationTool } from '../orchestration-dispatch';
 
 const userCtx = { userId: '3', role: 'user' } as never;
@@ -45,6 +46,16 @@ describe('runOrchestrationTool(delegate_agent_task) — 조직 승인 하한', (
         withOrgApprovalFloor.mockResolvedValue(undefined);
         await runOrchestrationTool({ name: 'delegate_agent_task', args: { goal: '보고서' }, userCtx });
         expect(execute.mock.calls[0][0].approvalPolicy).toBeUndefined();
+    });
+
+    it('도구 실행에 승인이 필요한 작업인지 결과에 싣는다 — 실제로 쓸 정책 기준', async () => {
+        const run = async (goal: string) => JSON.parse(await runOrchestrationTool({ name: 'delegate_agent_task', args: { goal }, userCtx })) as { needs_approval: boolean };
+        withOrgApprovalFloor.mockResolvedValue(undefined);
+        expect((await run('승인 1')).needs_approval).toBe(getTaskSandboxConfig().approvalPolicy !== 'none');
+        withOrgApprovalFloor.mockResolvedValue('high-risk');
+        expect((await run('승인 2')).needs_approval).toBe(true);
+        withOrgApprovalFloor.mockResolvedValue('none');
+        expect((await run('승인 3')).needs_approval).toBe(false);
     });
 
     it('게스트는 하한을 묻기 전에 거절한다', async () => {

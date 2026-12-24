@@ -22,11 +22,20 @@ const logAudit = jest.fn();
 jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logAudit }) }));
 
 const agentTaskCoverage = jest.fn();
+const rubrics = { list: jest.fn(), review: jest.fn() };
+const getCycle = jest.fn();
+const listRejections = jest.fn();
+jest.mock('../../data/repositories/rsi-rejection-repository', () => ({ RsiRejectionRepository: jest.fn().mockImplementation(() => ({ list: listRejections })) }));
+const startRsiCycle = jest.fn();
+jest.mock('../../rsi/cycle', () => ({ startRsiCycle }));
+jest.mock('../../data/repositories/rsi-rubric-repository', () => ({ RsiRubricRepository: jest.fn().mockImplementation(() => rubrics) }));
+jest.mock('../../data/repositories/rsi-cycle-repository', () => ({ RsiCycleRepository: jest.fn().mockImplementation(() => ({ get: getCycle })) }));
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({}) }));
 jest.mock('../../data/repositories/rsi-evidence-repository', () => ({
     RsiEvidenceRepository: jest.fn().mockImplementation(() => ({ agentTaskCoverage })),
 }));
 
+import { applySettingsOverlay } from '../../config/env';
 import { AppError, errorHandler } from '../../utils/error-handler';
 import rsiAdminRouter from '../../routes/rsi-admin.routes';
 
@@ -105,5 +114,79 @@ describe('증거 커버리지', () => {
         role = 'user';
         expect((await request(app).get(coverage)).status).toBe(403);
         expect(agentTaskCoverage).not.toHaveBeenCalled();
+    });
+});
+
+describe('루브릭 검토', () => {
+    const base = '/api/admin/rsi/rubrics';
+    beforeEach(() => { role = 'admin'; jest.clearAllMocks(); logAudit.mockResolvedValue(undefined); rubrics.list.mockResolvedValue([{ id: '3' }]); rubrics.review.mockResolvedValue('updated'); });
+
+    it('상태로 걸러 목록을 준다 — 모르는 상태는 400', async () => {
+        expect((await request(app).get(`${base}?status=draft&limit=10`)).body.data).toEqual({ rubrics: [{ id: '3' }] });
+        expect(rubrics.list).toHaveBeenCalledWith({ status: 'draft', limit: 10 });
+        await request(app).get(base);
+        expect(rubrics.list).toHaveBeenLastCalledWith({ status: null, limit: 200 });
+        expect((await request(app).get(`${base}?status=any`)).status).toBe(400);
+    });
+
+    it('고르거나 물리고, 사유와 함께 감사 기록을 남긴다', async () => {
+        const res = await request(app).post(`${base}/3/review`).send({ decision: 'accept', reason: '자주 난다' });
+        expect(res.body.data).toEqual({ id: '3', status: 'accepted' });
+        expect(rubrics.review).toHaveBeenCalledWith('3', 'accepted');
+        expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'rsi.rubric_reviewed', resourceId: '3', details: { decision: 'accept', reason: '자주 난다' } }));
+        await request(app).post(`${base}/3/review`).send({ decision: 'reject', reason: '근거 부족' });
+        expect(rubrics.review).toHaveBeenLastCalledWith('3', 'rejected');
+    });
+
+    it('사유가 없거나, 숫자가 아닌 id, 없는 루브릭, 이미 후보가 된 루브릭은 바꾸지 않는다', async () => {
+        expect((await request(app).post(`${base}/3/review`).send({ decision: 'accept' })).status).toBe(400);
+        expect((await request(app).post(`${base}/abc/review`).send({ decision: 'accept', reason: '확인' })).status).toBe(404);
+        expect(rubrics.review).not.toHaveBeenCalled();
+        rubrics.review.mockResolvedValueOnce('not_found').mockResolvedValueOnce('conflict');
+        expect((await request(app).post(`${base}/9/review`).send({ decision: 'accept', reason: '확인' })).status).toBe(404);
+        expect((await request(app).post(`${base}/3/review`).send({ decision: 'accept', reason: '확인' })).status).toBe(409);
+        expect(logAudit).not.toHaveBeenCalled();
+    });
+});
+
+describe('사이클 실행', () => {
+    const base = '/api/admin/rsi/cycles';
+    const run = (body: object) => request(app).post(`${base}/run`).send(body);
+    beforeEach(() => { role = 'admin'; jest.clearAllMocks(); logAudit.mockResolvedValue(undefined); applySettingsOverlay({ RSI_ENABLED: 'true' }); startRsiCycle.mockResolvedValue({ id: '7', done: new Promise(() => undefined) }); });
+    afterEach(() => applySettingsOverlay({}));
+
+    it('예산과 함께 시작하면 끝을 기다리지 않고 202 로 id 를 준다', async () => {
+        const res = await run({ budget_tokens: 50_000 });
+        expect([res.status, res.body.data]).toEqual([202, { id: '7' }]);
+        expect(startRsiCycle).toHaveBeenCalledWith(expect.anything(), { trigger: 'admin', budgetTokens: 50_000 });
+        expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'rsi.cycle_started', resourceId: '7', details: { budgetTokens: 50_000 } }));
+    });
+
+    it('예산이 없거나 상한을 넘으면 400, 꺼져 있거나 이미 돌고 있으면 409', async () => {
+        for (const body of [{}, { budget_tokens: 0 }, { budget_tokens: '100' }, { budget_tokens: 200_001 }]) expect((await run(body)).status).toBe(400);
+        applySettingsOverlay({});
+        expect((await run({ budget_tokens: 1000 })).status).toBe(409);
+        expect(startRsiCycle).not.toHaveBeenCalled();
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        startRsiCycle.mockResolvedValue(null);
+        expect((await run({ budget_tokens: 1000 })).status).toBe(409);
+        expect(logAudit).not.toHaveBeenCalled();
+    });
+
+    it('물린 후보의 이유를 준다', async () => {
+        listRejections.mockResolvedValue([{ id: '1', reasons: ['overfit'] }]);
+        expect((await request(app).get('/api/admin/rsi/rejections?limit=5')).body.data).toEqual({ rejections: [{ id: '1', reasons: ['overfit'] }] });
+        expect(listRejections).toHaveBeenCalledWith(5);
+        role = 'user';
+        expect((await request(app).get('/api/admin/rsi/rejections')).status).toBe(403);
+    });
+
+    it('일반 사용자는 돌리지 못하고, 결과는 id 로 읽는다', async () => {
+        getCycle.mockResolvedValueOnce({ id: '7', status: 'completed' }).mockResolvedValueOnce(null);
+        expect((await request(app).get(`${base}/7`)).body.data).toEqual({ cycle: { id: '7', status: 'completed' } });
+        expect((await request(app).get(`${base}/8`)).status).toBe(404);
+        role = 'user';
+        expect((await run({ budget_tokens: 1000 })).status).toBe(403);
+        expect((await request(app).get('/api/admin/rsi/rubrics')).status).toBe(403);
     });
 });

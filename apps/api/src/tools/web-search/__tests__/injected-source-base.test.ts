@@ -12,6 +12,7 @@ jest.mock('../search-orchestrator', () => ({
 }));
 
 import { formatSearchSources, parseInjectedSources, resolveSourceNumberBase } from '../format-sources';
+import { buildWebSearchContext } from '../build-search-context';
 import { webSearchTools } from '../tools';
 import { WEB_SEARCH_TEMPLATES } from '../../../sockets/ws-chat-locales';
 
@@ -34,6 +35,14 @@ describe('parseInjectedSources', () => {
         expect(parseInjectedSources('').size).toBe(0);
         expect(parseInjectedSources('\n\n## ⚠️ 최신 정보 확인 불가\n학습 지식만으로 답하세요 [1].\n').size).toBe(0);
     });
+});
+
+it('이미 붙은 출처가 있는 턴의 검색(미룬 사전 검색)은 그 뒤 번호부터 — 본문 번호표와 출처 목록이 같다', async () => {
+    const search = (numberOffset?: number) => buildWebSearchContext({ message: '오늘 환율', userLang: 'ko', webSearchEnabled: true, numberOffset });
+    const late = await search(3);
+    expect(late.sources.map((s) => s.n)).toEqual([4, 5]);
+    expect([...parseInjectedSources(late.webSearchContext).entries()]).toEqual([['4', { title: 'A', url: 'https://a.example' }], ['5', { title: 'B', url: 'https://b.example' }]]);
+    expect((await search()).sources.map((s) => s.n)).toEqual([1, 2]);
 });
 
 describe('resolveSourceNumberBase', () => {

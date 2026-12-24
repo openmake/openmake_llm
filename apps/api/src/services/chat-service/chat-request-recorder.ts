@@ -58,6 +58,20 @@ export function buildChatProvenance(p: {
 export const CHAT_EMPTY_ANSWER_CODE = 'EMPTY_ANSWER';
 
 /**
+ * PURE: 실패한 채팅 호출의 오류 코드.
+ * 컨텍스트 초과는 **재시도해도 같다** — UPSTREAM_ERROR("잠시 후 다시 시도") 로 안내하면 사용자가 같은 실패를 반복한다.
+ * upstream 이 code 를 주지 않으므로 메시지로 판정한다(LiteLLM: `ContextWindowExceededError` / OpenAI 호환: `maximum context length`).
+ * 클라이언트 중단은 provider 오류가 아니다 — 'ABORTED'(코드 없음)·provider 의 중단 ProviderError(UPSTREAM_ERROR) 모두 신호 기준으로
+ * CLIENT_ABORTED 로 남겨 업스트림 장애와 구분한다.
+ */
+export function chatErrorCodeOf(err: unknown, signal?: AbortSignal): string {
+    if (signal?.aborted) return 'CLIENT_ABORTED';
+    if (err && typeof err === 'object' && 'code' in err) return String((err as { code: unknown }).code);
+    const message = err instanceof Error ? err.message : String(err ?? '');
+    return /ContextWindowExceeded|maximum context length|context_length_exceeded|too many tokens/i.test(message) ? 'CONTEXT_TOO_LARGE' : 'UPSTREAM_ERROR';
+}
+
+/**
  * 중단(사용자 취소·연결 종료)을 오류와 구분 — SLI 가용성 분모에서 빼기 위해.
  * provider 가 중단을 UPSTREAM_ERROR 로 던지기도 하므로 신호를 먼저 본다(errorCode 의 CLIENT_ABORTED 와 같은 기준).
  */
@@ -90,7 +104,7 @@ export function recordChatRequestFireAndForget(p: {
 }): void {
     recordChatTurnEvidence({
         requestId: p.provenance.requestId, userId: p.req.userId, agentId: p.ctx.agentId, model: p.resolved.fullId,
-        status: p.status, errorCode: p.errorCode, reasoningOnly: p.reasoningOnly, toolTurns: p.ctx.timings?.turns,
+        status: p.status, errorCode: p.errorCode, reasoningOnly: p.reasoningOnly, toolTurns: p.ctx.timings?.turns, guidanceIds: p.ctx.guidance?.ids,
     });
     if (!CHAT_REQUESTS.ENABLED) return;
     const now = Date.now();

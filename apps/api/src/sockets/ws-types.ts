@@ -89,6 +89,8 @@ export interface WSMessage {
     client?: 'ios';
     /** 채팅 도구 승인 카드를 그리는 클라이언트(W3 S3) — 웹 채팅만 true 를 보낸다 */
     approvalCards?: boolean;
+    /** 맡긴 에이전트 작업의 카드를 그리는 클라이언트 — 웹 채팅만 true 를 보낸다(confirmed-delegation) */
+    taskCards?: boolean;
     /** 비교 모드(두 모델 동시 답변) 패널 식별자. 같은 사용자의 스트림 키에 접미사로 붙어 레인별로 독립 스트림을 가진다. 형식 `^[a-z0-9_-]{1,16}$`, 그 외는 무시(레인 없음). (2026-09-09) */
     lane?: string;
     /**

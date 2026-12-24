@@ -16,6 +16,7 @@ import { RSI_EVIDENCE } from '../config/rsi';
 import { RsiEvidenceRepository, type TerminalTaskRow, type ToolSignalRow } from '../data/repositories/rsi-evidence-repository';
 import { classifyToolError } from '../tool-contract/tool-error-classifier';
 import { appendEvidence } from './evidence-ledger';
+import { GUIDANCE_STEP_TYPE, guidanceIdsFromNote } from './guidance-note';
 import type { EvidenceEvent, EvidenceOutcome, EvidenceSignalType } from './evidence-types';
 
 function taskOutcome(task: TerminalTaskRow): EvidenceOutcome {
@@ -26,9 +27,9 @@ function taskOutcome(task: TerminalTaskRow): EvidenceOutcome {
     return task.failure_class === 'interrupted' ? 'unknown' : 'failure';
 }
 
-/** 작업에는 담당 에이전트가 없다 — 실행 방식(실행 위치와 사람이 시켰는지·예약인지)으로 범위를 잡는다 */
-function taskScope(task: TerminalTaskRow): EvidenceEvent['scope'] {
-    return { type: 'task_type', id: `${task.executor ?? 'sandbox'}:${task.unattended_origin ?? 'interactive'}` };
+/** 작업에는 담당 에이전트가 없다 — 실행 방식(실행 위치와 사람이 시켰는지·예약인지)으로 범위를 잡는다. 지침을 넣을 때도 같은 값으로 가린다 */
+export function agentTaskType(task: { executor?: string | null; unattended_origin?: string | null } | null | undefined): string {
+    return `${task?.executor ?? 'sandbox'}:${task?.unattended_origin ?? 'interactive'}`;
 }
 
 interface ToolSignal { signalType: EvidenceSignalType; outcome: EvidenceOutcome; payload: Record<string, string> }
@@ -50,10 +51,11 @@ function toolSignal(step: ToolSignalRow): ToolSignal {
 /** PURE: 끝난 작업 하나와 그 도구 신호 → 증거. 같은 도구·같은 사유는 한 건으로 묶고 횟수를 적는다. */
 export function agentTaskEvents(task: TerminalTaskRow, steps: readonly ToolSignalRow[]): EvidenceEvent[] {
     const common = {
-        surface: 'agent_task', scope: taskScope(task), userId: task.user_id, modelId: task.model, taskRef: task.id,
+        surface: 'agent_task', scope: { type: 'task_type', id: agentTaskType(task) }, userId: task.user_id, modelId: task.model, taskRef: task.id,
     } as const;
     const groups = new Map<string, { signal: ToolSignal; count: number; last: Date }>();
-    for (const step of steps) {
+    const guidanceIds = steps.filter((s) => s.step_type === GUIDANCE_STEP_TYPE).flatMap((s) => guidanceIdsFromNote(s.error_head ?? ''));
+    for (const step of steps.filter((s) => s.step_type !== GUIDANCE_STEP_TYPE)) {
         const signal = toolSignal(step);
         const key = [signal.signalType, ...Object.values(signal.payload)].join('|');
         const group = groups.get(key);
@@ -70,6 +72,7 @@ export function agentTaskEvents(task: TerminalTaskRow, steps: readonly ToolSigna
                 ...(task.completion_path ? { completion_path: task.completion_path } : {}),
                 ...(task.judge_verdict ? { judge_verdict: task.judge_verdict } : {}),
                 ...(task.verification_status ? { verification_status: task.verification_status } : {}),
+                ...(guidanceIds.length > 0 ? { guidance_ids: [...new Set(guidanceIds)] } : {}),
             },
         },
         ...kept.map(([key, { signal, count, last }]): EvidenceEvent => ({

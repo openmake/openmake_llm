@@ -31,6 +31,22 @@ export interface RubricRecord {
     generatorModel: string | null;
 }
 
+export interface RubricListRow {
+    id: string;
+    surface: EvidenceSurface;
+    scope_type: EvidenceScopeType;
+    scope_id: string;
+    behavior: string;
+    context: string;
+    boundary: string;
+    counterexamples: string[];
+    status: 'draft' | 'accepted' | 'rejected' | 'retired';
+    created_at: Date;
+    evidence: number;
+    users: number;
+    has_candidate: boolean;
+}
+
 export class RsiRubricRepository extends BaseRepository {
     /** 아직 루브릭의 근거가 되지 않은 실패 증거를 범위·지문별로 묶는다 — 많이 난 순서. 횟수(count)는 클라이언트 값일 수 있어 범위를 자른다. */
     async listFailureKinds(p: { lookbackDays: number; evidencePerKind: number; limit: number }): Promise<FailureKindRow[]> {
@@ -68,13 +84,40 @@ export class RsiRubricRepository extends BaseRepository {
         return result.rows[0]?.rubric_id ?? null;
     }
 
-    /** 만료된 초안과, 근거가 하나도 남지 않은 루브릭(계정 삭제로 증거가 사라진 것)을 지운다. */
-    async purge(draftTtlDays: number): Promise<number> {
+    /** 관리자 화면의 목록 — 근거는 건수와 사용자 수만 준다. */
+    async list(p: { status: string | null; limit: number }): Promise<RubricListRow[]> {
+        const result = await this.query<RubricListRow>(
+            `SELECT r.id::text, r.surface, r.scope_type, r.scope_id, r.behavior, r.context, r.boundary, r.counterexamples, r.status, r.created_at,
+                    COUNT(l.evidence_id)::int AS evidence, COUNT(DISTINCT e.user_id)::int AS users,
+                    EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.rubric_id = r.id) AS has_candidate
+               FROM rsi_rubrics r
+               LEFT JOIN rsi_rubric_evidence l ON l.rubric_id = r.id
+               LEFT JOIN rsi_evidence e ON e.id = l.evidence_id
+              WHERE $1::text IS NULL OR r.status = $1
+              GROUP BY r.id ORDER BY r.created_at DESC, r.id DESC LIMIT $2`,
+            [p.status, p.limit],
+        );
+        return result.rows;
+    }
+
+    /** 관리자가 초안을 고르거나 물린다. 이미 후보가 된 루브릭은 바꾸지 않는다(conflict). */
+    async review(id: string, status: 'accepted' | 'rejected'): Promise<'updated' | 'conflict' | 'not_found'> {
+        const updated = await this.query(
+            `UPDATE rsi_rubrics r SET status = $2, updated_at = NOW()
+              WHERE r.id = $1 AND r.status <> 'retired' AND NOT EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.rubric_id = r.id)`,
+            [id, status],
+        );
+        if ((updated.rowCount ?? 0) > 0) return 'updated';
+        return (await this.query('SELECT 1 FROM rsi_rubrics WHERE id = $1', [id])).rows.length > 0 ? 'conflict' : 'not_found';
+    }
+
+    /** 후보로 이어지지 않은 채 보존 일수가 지난 루브릭과, 근거가 하나도 남지 않은 루브릭(계정 삭제로 증거가 사라진 것)을 지운다. */
+    async purge(retentionDays: number): Promise<number> {
         const result = await this.query(
             `DELETE FROM rsi_rubrics r
-              WHERE (r.status = 'draft' AND r.created_at < NOW() - make_interval(days => $1))
+              WHERE (r.created_at < NOW() - make_interval(days => $1) AND NOT EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.rubric_id = r.id))
                  OR NOT EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.rubric_id = r.id)`,
-            [draftTtlDays],
+            [retentionDays],
         );
         return result.rowCount ?? 0;
     }

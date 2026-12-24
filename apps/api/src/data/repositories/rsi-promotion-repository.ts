@@ -1,0 +1,89 @@
+/**
+ * @module data/repositories/rsi-promotion-repository
+ * @description `rsi_promotions`·`rsi_canary_opt_ins`(249) — 승인된 후보의 단계와 카나리 참여자. 단계는 rsi_candidates.status 와 한 문장으로 옮긴다.
+ */
+import type { RsiCanaryStage } from '../../config/rsi';
+import type { EvidenceSurface } from '../../rsi/evidence-types';
+import type { GuidanceItem } from '../../rsi/guidance';
+import type { PromotionStage, PromotionStep } from '../../rsi/promotion';
+import { BaseRepository } from './base-repository';
+
+export interface PromotionRow {
+    id: string;
+    candidate_id: string;
+    candidate_hash: string;
+    stage: PromotionStage;
+    canary_stage: RsiCanaryStage | null;
+    approved_by: string;
+    stage_changed_at: Date;
+}
+
+const IS_ADMIN = (param: string): string => `EXISTS (SELECT 1 FROM users u WHERE u.id = ${param} AND u.role = 'admin')`;
+
+export class RsiPromotionRepository extends BaseRepository {
+    /**
+     * 승인 — 승인자가 관리자이고, 후보가 승인 대기이며, 마지막 판정이 지금 내용에 대한 pass·review 일 때만. 아니면 null.
+     * 만료는 승인한 때부터 다시 센다.
+     */
+    async approve(p: { candidateId: string; approver: string; kinds: readonly string[]; scopeTypes: readonly string[]; ttlDays: number }): Promise<string | null> {
+        const result = await this.query<{ id: string }>(
+            `WITH ready AS (
+                SELECT c.id, g.id AS report_id FROM rsi_candidates c
+                  JOIN LATERAL (SELECT id, verdict, candidate_hash FROM rsi_gate_reports WHERE candidate_id = c.id ORDER BY id DESC LIMIT 1) g ON TRUE
+                 WHERE c.id = $1 AND c.status = 'gated' AND c.expires_at > NOW() AND c.kind = ANY($3::text[]) AND c.scope_type = ANY($4::text[])
+                   AND g.verdict IN ('pass', 'review') AND g.candidate_hash = c.candidate_hash AND ${IS_ADMIN('$2')}
+             ), moved AS (
+                UPDATE rsi_candidates SET status = 'approved', expires_at = NOW() + make_interval(days => $5), updated_at = NOW()
+                 WHERE id IN (SELECT id FROM ready) AND status = 'gated' RETURNING id)
+             INSERT INTO rsi_promotions (candidate_id, gate_report_id, approved_by, history)
+             SELECT ready.id, ready.report_id, $2::text, jsonb_build_array(jsonb_build_object('stage', 'approved', 'by', $2::text, 'at', NOW()))
+               FROM ready JOIN moved USING (id) RETURNING id::text`,
+            [p.candidateId, p.approver, [...p.kinds], [...p.scopeTypes], p.ttlDays],
+        );
+        return result.rows[0]?.id ?? null;
+    }
+
+    async get(id: string): Promise<PromotionRow | null> {
+        const result = await this.query<PromotionRow>(
+            `SELECT p.id::text, p.candidate_id::text, c.candidate_hash, p.stage, p.canary_stage, p.approved_by, p.stage_changed_at
+               FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id WHERE p.id = $1`,
+            [id],
+        );
+        return result.rows[0] ?? null;
+    }
+
+    /** 단계를 옮긴다. 그사이 바뀌었거나 만료됐거나, 넓히는 사람이 관리자가 아니면 아무것도 하지 않고 false. 강등은 관리자가 아니어도 된다(자동 강등). */
+    async move(p: { id: string; from: PromotionStep; to: PromotionStep; by: string; reason?: string }): Promise<boolean> {
+        const result = await this.query(
+            `WITH p AS (
+                UPDATE rsi_promotions SET stage = $4, canary_stage = $5, stage_changed_at = NOW(),
+                       history = history || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('stage', $4::text, 'canary_stage', $5::text, 'by', $6::text, 'at', NOW(), 'reason', $7::text)))
+                 WHERE id = $1 AND stage = $2 AND canary_stage IS NOT DISTINCT FROM $3
+                   AND EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.id = candidate_id AND c.status = $2 AND ($4 = 'demoted' OR c.expires_at > NOW()))
+                   AND ($4 = 'demoted' OR ${IS_ADMIN('$6')})
+             RETURNING candidate_id)
+             UPDATE rsi_candidates c SET status = $4, updated_at = NOW() FROM p WHERE c.id = p.candidate_id RETURNING c.id`,
+            [p.id, p.from.stage, p.from.canaryStage, p.to.stage, p.to.canaryStage, p.by, p.reason ?? null],
+        );
+        return result.rows.length > 0;
+    }
+
+    /** 이 사용자에게 적용 중인 지침 — 전체 적용이거나, 사용자가 그 카나리 단계의 대상일 때. 먼저 승인된 것부터 */
+    async listApplicable(p: { surface: EvidenceSurface; userId: string; canaryStages: readonly RsiCanaryStage[]; limit: number }): Promise<GuidanceItem[]> {
+        const result = await this.query<Omit<GuidanceItem, 'expires_at' | 'scope'> & { scope_type: GuidanceItem['scope']['type']; scope_id: string; expires_at: Date }>(
+            `SELECT p.id::text, c.kind, c.scope_type, c.scope_id, c.content AS text, c.expires_at, p.stage
+               FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id
+              WHERE c.surface = $1 AND c.status = p.stage AND c.expires_at > NOW()
+                AND (p.stage = 'active' OR (p.stage = 'canary' AND p.canary_stage = ANY($3::text[]) AND (
+                        p.canary_stage = 'all' OR ${IS_ADMIN('$2')}
+                        OR (p.canary_stage = 'opt_in' AND EXISTS (SELECT 1 FROM rsi_canary_opt_ins o WHERE o.user_id = $2)))))
+              ORDER BY (p.stage = 'active') DESC, p.id LIMIT $4`,
+            [p.surface, p.userId, [...p.canaryStages], p.limit],
+        );
+        return result.rows.map(({ scope_type, scope_id, expires_at, ...row }) => ({ ...row, scope: { type: scope_type, id: scope_id }, expires_at: expires_at.toISOString() }));
+    }
+
+    async setCanaryOptIn(userId: string, optIn: boolean): Promise<void> {
+        await this.query(optIn ? 'INSERT INTO rsi_canary_opt_ins (user_id) VALUES ($1) ON CONFLICT DO NOTHING' : 'DELETE FROM rsi_canary_opt_ins WHERE user_id = $1', [userId]);
+    }
+}

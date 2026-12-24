@@ -589,6 +589,7 @@
       "cancelled": "已取消"
     },
     "agentTask": {
+      "parkedHint": "等待批准期间任务已暂时停下。在下方批准或回答后，会从停下的地方继续。",
       "title": "智能体任务",
       "queuePosition": "排队第 {position} 位 — 前面的任务结束后自动开始",
       "turn": "第 {turn} 轮",

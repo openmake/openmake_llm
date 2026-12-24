@@ -79,6 +79,8 @@ const BASE_AUDIT_ACTION_SEVERITY = {
     'system_settings.reset': 'warning',
     // RSI 주입 중단·재개 (routes/rsi-admin)
     'rsi.kill_switch_changed': 'warning',
+    'rsi.rubric_reviewed': null,
+    'rsi.cycle_started': null,
     // 쿼터 초과 승인·수동 부여 (F25 PR-3b)
     'quota.overage_decided': 'warning',
     'quota.grant_manual': 'warning',

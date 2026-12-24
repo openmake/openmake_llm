@@ -5,7 +5,8 @@ import { applySettingsOverlay } from '../../config/env';
 import { RSI_RUBRIC } from '../../config/rsi';
 import type { FailureKindRow, RsiRubricRepository } from '../../data/repositories/rsi-rubric-repository';
 import { getRubricMessages } from '../../prompts/rsi-rubric';
-import { draftRubrics, generateRubrics, groupFailures, validateRubricDraft, type RubricLlmCall } from '../rubric';
+import type { RsiLlmCall } from '../llm-json';
+import { draftRubrics, generateRubrics, groupFailures, validateRubricDraft } from '../rubric';
 
 const chat = jest.fn();
 const createClient = jest.fn((_config: { onUsage?: (u: object) => void }) => ({ chat }));
@@ -22,8 +23,8 @@ const kind = (over: Partial<FailureKindRow> = {}): FailureKindRow => ({
     surface: 'agent_task', scope_type: 'task_type', scope_id: 'sandbox:interactive', signal_type: 'tool_error', outcome: 'timeout',
     occurrences: 4, payload: { tool: 'bash', error_kind: 'timeout' }, evidence_ids: ['11', '12'], ...over,
 });
-const answer = (...rubrics: unknown[]): RubricLlmCall => async () => ({ content: JSON.stringify({ rubrics }), tokens: 100 });
-const generate = (kinds: FailureKindRow[], call: RubricLlmCall) => generateRubrics(groupFailures(kinds)[0], { tokenBudget: 100_000, call });
+const answer = (...rubrics: unknown[]): RsiLlmCall => async () => ({ content: JSON.stringify({ rubrics }), tokens: 100 });
+const generate = (kinds: FailureKindRow[], call: RsiLlmCall) => generateRubrics(groupFailures(kinds)[0], { tokenBudget: 100_000, call });
 const repoWith = (kinds: FailureKindRow[], insertDraft = jest.fn(async () => '1' as string | null)) => {
     const listFailureKinds = jest.fn(async () => kinds);
     return { repo: { listFailureKinds, insertDraft } as unknown as RsiRubricRepository, listFailureKinds, insertDraft };

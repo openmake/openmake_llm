@@ -36,7 +36,7 @@ describeOrSkip('관리자 오늘 요청 추세 — 일회용 스키마', () => {
         await admin.query(`CREATE TABLE ${SCHEMA}.conversation_sessions (id TEXT PRIMARY KEY, created_at TIMESTAMPTZ DEFAULT NOW())`);
         await admin.query(`CREATE TABLE ${SCHEMA}.conversation_messages (
             id SERIAL PRIMARY KEY, session_id TEXT NOT NULL REFERENCES ${SCHEMA}.conversation_sessions(id) ON DELETE CASCADE,
-            role TEXT NOT NULL, content TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())`);
+            role TEXT NOT NULL, content TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW(), interrupted BOOLEAN NOT NULL DEFAULT FALSE)`);
         await admin.query(`INSERT INTO ${SCHEMA}.conversation_sessions (id) VALUES ('s1')`);
         pool = new Pool({ connectionString: CONN, max: 4, options: `-c search_path=${SCHEMA},public` });
         (getPool as jest.Mock).mockReturnValue(pool);
