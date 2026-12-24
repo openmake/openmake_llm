@@ -6,6 +6,8 @@ const RETURN_PATHS: readonly RegExp[] = [
   /^\/shared\/conversation\/[A-Za-z0-9-]{1,64}$/,
   // API 키 — 소셜 로그인 계정이 다시 로그인한 뒤 "키 보기" 로 돌아온다
   /^\/api-access$/,
+  // 설정 → 보안 — 소셜 로그인으로 본인을 확인한 뒤 새 비밀번호를 정하러 돌아온다
+  /^\/settings\?tab=security$/,
   // 설치 — 만들어 둔 계획이거나, 칸에 채워 두는 주소(열기만 해서는 아무것도 하지 않는다)
   /^\/install(?:\/[0-9A-Fa-f-]{36}|\?address=[^\s&#]{1,2048})?$/,
 ];
