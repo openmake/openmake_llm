@@ -14,14 +14,13 @@ describe('confirmedDelegationOf', () => {
 
     it('첫 메시지이거나 이번 턴에 첨부(이미지만이어도)가 있으면 메시지가 곧 목표다', () => {
         expect(of()).toEqual({ goalFrom: 'message' });
-        expect(of({ history: HISTORY, images: ['x'] })).toEqual({ goalFrom: 'message' });
         expect(of({ history: HISTORY, attachments: { images: ['x'] } })).toEqual({ goalFrom: 'message' });
         expect(of({ history: HISTORY, attachments: { files: [{ name: 'a.csv' }] as never } })).toEqual({ goalFrom: 'message' });
     });
 
     it('앞 대화나 고정한 자료를 가리킬 수 있으면 모델이 목표를 쓴다', () => {
         expect(of({ history: HISTORY })).toEqual({ goalFrom: 'model' });
-        expect(of({ images: ['x'], contextRefs: { notebook: 'n1' } as never })).toEqual({ goalFrom: 'model' });
+        expect(of({ attachments: { images: ['x'] }, contextRefs: { notebook: 'n1' } as never })).toEqual({ goalFrom: 'model' });
     });
 
     it.each<[string, Partial<ConfirmedDelegationInput>]>([
@@ -42,7 +41,6 @@ describe('confirmedDelegationOf', () => {
     it.each(['표를 csv 파일로 만들어줘', '표를 엑셀 파일로 저장해줘'])('csv 와 저장 요청은 이번 턴에 첨부가 있을 때만 확정한다 — %s', (message) => {
         expect(of({ message })).toBeNull();
         expect(of({ message, history: HISTORY })).toBeNull();
-        expect(of({ message, images: ['x'] })).toEqual({ goalFrom: 'message' });
         expect(of({ message, attachments: { images: ['x'] } })).toEqual({ goalFrom: 'message' });
         expect(of({ message, attachments: { files: [{ name: 'a.xlsx' }] as never } })).toEqual({ goalFrom: 'message' });
     });

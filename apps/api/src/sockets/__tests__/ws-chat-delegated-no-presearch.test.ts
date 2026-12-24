@@ -30,7 +30,7 @@ import type { TurnDelegation } from '../../services/chat-service/confirmed-deleg
 const IMAGE = 'data:image/png;base64,aGVsbG8=';
 const MAKE = 'https://example.com 을 참고해서 이 이미지로 pptx 파일을 만들어줘. 현재 비율은 유지해줘';
 
-type Sent = { webSearchContext?: string; fileContext?: string; taskCards?: boolean; delegation?: TurnDelegation };
+type Sent = { webSearchContext?: string; fileContext?: string; taskCards?: boolean; delegation?: TurnDelegation; attachments?: { images?: string[] } };
 
 /** duringChat — 요청 처리 중에 할 일(맡기지 못해 prepare 를 부르는 경우) */
 async function send(msg: Record<string, unknown>, o: { apiKeyId?: string; duringChat?: (p: Sent) => Promise<void> } = {}): Promise<Sent & { out: Array<Record<string, unknown>> }> {
@@ -86,6 +86,20 @@ it.each<[string, Record<string, unknown>, { apiKeyId?: string }]>([
     expect(sent.taskCards).toBe(false);
     expect(buildWebSearchContext).toHaveBeenCalledTimes(1);
     expect(buildUrlContext).toHaveBeenCalledTimes(1);
+});
+
+it('이번 턴에 새로 붙인 이미지만 첨부로 세고 작업에 넘긴다 — 다시 연 대화의 저장 이미지 경로는 뺀다', async () => {
+    const STORED = '/api/chat/sessions/00000000-0000-4000-8000-000000000001/messages/12/images/0';
+    const SAVE = '이 표를 엑셀 파일로 저장해줘'; // 저장은 이번 턴에 첨부가 있을 때만 확정한다
+    const stored = await send({ message: SAVE, images: [STORED] });
+    expect(stored.delegation).toBeUndefined();
+    expect(stored.attachments).toBeUndefined();
+    const mixed = await send({ message: SAVE, images: [STORED, IMAGE] });
+    expect(mixed.delegation).toMatchObject({ goalFrom: 'message' });
+    expect(mixed.attachments).toEqual({ images: [IMAGE] });
+    // 앞 대화가 있으면 저장 이미지만으로는 이 메시지가 목표가 되지 않는다 — 모델이 앞 대화를 보고 목표를 쓴다
+    const history = [{ role: 'user', content: '이 표 봐줘' }, { role: 'assistant', content: '네' }];
+    expect((await send({ message: '엑셀 파일을 만들어줘', images: [STORED], history })).delegation).toMatchObject({ goalFrom: 'model' });
 });
 
 it('확정되지 않은 턴은 종전대로 검색하고 첨부 여부를 넘긴다', async () => {
