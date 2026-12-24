@@ -19,8 +19,7 @@ import {
     SessionRow,
     SessionMeta,
     MessageRow,
-    rowToMessage,
-    rowToSession
+    rowToMessage, rowToSession
 } from './conversation-types';
 import { loadMessagesForSessions } from './conversation-messages';
 import { linkClonedMessageImages, removeSessionImages } from './message-images';

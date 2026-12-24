@@ -78,7 +78,7 @@ it('도구 호출이 시작된 뒤에 추론이 상한을 넘어도 끊지 않�
 it('기본 상한은 실측한 실패 턴(1만 8천~2만 7천 자)보다 넉넉하고 환경 변수로 바꿀 수 있다', () => {
     const load = (): { MAX_CHARS: number; MAX_CHARS_REQUESTED: number } => {
         let limits: { MAX_CHARS: number; MAX_CHARS_REQUESTED: number } | undefined;
-        jest.isolateModules(() => { limits = jest.requireActual('../../../config/runtime-limits-services').CHAT_THINKING_ONLY; });
+        jest.isolateModules(() => { limits = jest.requireActual('../../../config/runtime-limits-thinking').CHAT_THINKING_ONLY; });
         return limits!;
     };
     const names = ['CHAT_THINKING_ONLY_MAX_CHARS', 'CHAT_THINKING_ONLY_MAX_CHARS_REQUESTED'] as const;
