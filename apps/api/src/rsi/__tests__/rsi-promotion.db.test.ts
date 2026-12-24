@@ -128,6 +128,18 @@ const hash = () => randomBytes(32).toString('hex');
         await expect(demotePromotion(pool, { id: '999', by: 'system', reason: '' })).rejects.toMatchObject({ statusCode: 404 });
     });
 
+    it('승인한 관리자의 계정을 지워도 지침과 승인 기록은 남고, 카나리 참여는 계정과 함께 지워진다', async () => {
+        const id = await approveCandidate(pool, { candidateId: await candidate(), approver: 'root' });
+        await advancePromotion(pool, { id, by: 'root' });
+        await advancePromotion(pool, { id, by: 'root' });
+        await promotions.setCanaryOptIn('root', true);
+        await promotions.setCanaryOptIn('member', true);
+        await pool.query(`DELETE FROM users WHERE id = 'root'`);
+        expect(await promotions.get(id)).toMatchObject({ stage: 'canary', approved_by: 'root' });
+        expect([await seenBy('member'), await seenBy('root')]).toEqual([[id], []]);
+        expect((await pool.query('SELECT user_id FROM rsi_canary_opt_ins')).rows).toEqual([{ user_id: 'member' }]);
+    });
+
     it('만료되면 적용되지 않고 넓힐 수도 없다', async () => {
         const c = await candidate();
         const id = await approveCandidate(pool, { candidateId: c, approver: 'root' });
