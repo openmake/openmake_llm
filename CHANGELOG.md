@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.212.1](https://github.com/openmake/openmake_llm/compare/v1.212.0...v1.212.1) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **eval:** 쌍 평가의 느슨한 판정과 봉인 재열람을 막는다 ([30de00b](https://github.com/openmake/openmake_llm/commit/30de00b3fe59dc6c9cb73866f74b3bde29e94081))
+* **eval:** 평가가 재는 글을 실제로 싣는 글과 맞추고 봉인 전에 사전 등록한다 ([78c5c97](https://github.com/openmake/openmake_llm/commit/78c5c974ad5d5176bc590b6365a5f07d1611e3f9))
+
 ## [1.212.0](https://github.com/openmake/openmake_llm/compare/v1.211.0...v1.212.0) (2026-12-24)
 
 
