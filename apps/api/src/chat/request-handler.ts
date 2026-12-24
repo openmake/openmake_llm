@@ -390,6 +390,7 @@ export class ChatRequestHandler {
             contextRefs: params.contextRefs,
             ...(params.approvalCards ? { approvalCards: true } : {}),
             ...(params.taskCards ? { taskCards: true } : {}),
+            ...(params.taskApprovalPolicy ? { taskApprovalPolicy: params.taskApprovalPolicy } : {}),
             // 맡기지 못해 일반 경로로 답하게 되면 그때부터는 보통 턴이다 — 작업 게이트도 그때 판정한다
             ...(delegation ? { delegation: { ...delegation, prepare: () => { taskGate = startTaskGate(false); return delegation.prepare(); } } } : {}),
             abortSignal,

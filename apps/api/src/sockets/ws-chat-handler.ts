@@ -24,6 +24,7 @@ import { detectLanguage, normalizeLanguagePreference } from '../chat/language-po
 import { applySlashCommand, languageDetectionInput } from '../chat/slash-command';
 import { createSkillsActivatedEmitter } from './ws-skills-activated';
 import { FILE_ATTACH_LIMITS } from '../config/runtime-limits';
+import { parseTaskApprovalPolicy } from '../config/task-sandbox';
 import { validateHistoryImages } from './ws-chat-history-images';
 import { detectInstallIntent } from '../services/chat-service/install-intent';
 import { confirmedDelegationOf, type TurnDelegation } from '../services/chat-service/confirmed-delegation';
@@ -359,7 +360,7 @@ export async function handleChatMessage(
             client: msg.client === 'ios' ? 'ios' : undefined,
             // 채팅 도구 승인 카드를 그리는 클라이언트(W3 S3) — 명시 true 만. 아니면 승인이 필요한 호출은 기다리지 않고 거절된다
             approvalCards: msg.approvalCards === true,
-            taskCards, ...(delegation ? { delegation } : {}), // 맡긴 작업의 카드를 그리는 클라이언트와 위임이 확정된 턴(confirmed-delegation)
+            taskCards, ...(taskCards ? { taskApprovalPolicy: parseTaskApprovalPolicy(msg.taskApprovalPolicy) } : {}), ...(delegation ? { delegation } : {}), // 맡긴 작업의 카드를 그리는 클라이언트와 위임이 확정된 턴(confirmed-delegation)
             // Phase 3.4 (2026-05-26): 메시지 편집 분기 — 새 session 생성 시 부모 추적
             branchFromSessionId: typeof msg.branchFromSessionId === 'string' ? msg.branchFromSessionId : undefined,
             branchFromMessageId: typeof msg.branchFromMessageId === 'string' ? msg.branchFromMessageId : undefined,
