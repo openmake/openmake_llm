@@ -4,10 +4,21 @@
 import type { Pool } from 'pg';
 import { AgentTaskRunRepository, nothingExecutedSql, recoverableRestartCondition } from '../agent-task-run-repository';
 
-function fakePool(results: Array<{ rows: unknown[]; rowCount?: number }>) {
+/** calls 는 트랜잭션 제어·계정 잠금을 뺀 문장, tx 는 연결에서 돈 문장 전부(순서 그대로) */
+function fakePool(results: Array<{ rows: unknown[]; rowCount?: number }>, ownerActive = true) {
     const calls: Array<{ sql: string; params: unknown[] }> = [];
-    const pool = { query: jest.fn(async (sql: string, params: unknown[] = []) => { calls.push({ sql, params }); return results.shift() ?? { rows: [], rowCount: 0 }; }) };
-    return { pool: pool as unknown as Pool, calls };
+    const tx: string[] = [];
+    const query = jest.fn(async (sql: string, params: unknown[] = []) => { calls.push({ sql, params }); return results.shift() ?? { rows: [], rowCount: 0 }; });
+    const client = {
+        query: async (sql: string, params?: unknown[]) => {
+            tx.push(sql);
+            if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return { rows: [], rowCount: null };
+            if (sql.includes('JOIN users')) return { rows: [{ is_active: ownerActive }], rowCount: 1 };
+            return query(sql, params);
+        },
+        release: () => undefined,
+    };
+    return { pool: { query, connect: async () => client } as unknown as Pool, calls, tx };
 }
 
 const NO_END = { error: null, failureClass: null, completedAt: null };
@@ -38,6 +49,20 @@ describe('AgentTaskRunRepository.claimForExecute', () => {
         const { pool, calls } = fakePool([{ rows: [], rowCount: 0 }]);
         await expect(new AgentTaskRunRepository(pool).claimForExecute('t1', { resetProgress: true, reason: 'execute claim' })).resolves.toBeNull();
         expect(calls).toHaveLength(1);
+    });
+
+    // 계정 닫기는 사용자 행 → 작업 행 순서로 잠근다 — 반대로 잡으면 교착한다. 실제 경합은 data/__tests__/user-manager-close-running.db.test.ts
+    it('주인의 계정을 먼저 잠그고 같은 트랜잭션에서 claim 한다 — 꺼진 계정이면 403 으로 던지고 작업을 건드리지 않는다', async () => {
+        const open = fakePool([{ rows: [{ prev: 'cancelled' }], rowCount: 1 }, { rows: [], rowCount: 1 }]);
+        await new AgentTaskRunRepository(open.pool).claimForExecute('t1', { resetProgress: false, reason: 'resume claim' });
+        expect(open.tx.map((sql) => sql.trim().split(/\s+/)[0])).toEqual(['BEGIN', 'SELECT', 'UPDATE', 'COMMIT']);
+        expect(open.tx[1]).toMatch(/FOR SHARE OF u$/);
+
+        const closed = fakePool([], false);
+        await expect(new AgentTaskRunRepository(closed.pool).claimForExecute('t1', { resetProgress: false, reason: 'resume claim' }))
+            .rejects.toMatchObject({ statusCode: 403, code: 'ACCOUNT_INACTIVE' });
+        expect(closed.calls).toHaveLength(0);
+        expect(closed.tx.at(-1)).toBe('ROLLBACK');
     });
 
     // 처음부터 재실행 직후 재시작 — 이전 체크포인트가 남으면 부팅 복구가 queued 행을 이어하기로 처리한다
