@@ -4550,6 +4550,8 @@
     "viewsLabel": "自我改进视图",
     "views": {
       "queue": "候选",
+      "rubrics": "评分准则",
+      "cycles": "提议周期",
       "canary": "金丝雀",
       "metrics": "指标",
       "lineage": "谱系",
@@ -4659,7 +4661,12 @@
       "cycle": "提议周期",
       "parentVersion": "修改前版本",
       "generator": "提议模型",
-      "budgetUsed": "提议所用令牌"
+      "budgetUsed": "提议所用令牌",
+      "times": "{count} 次",
+      "oneUser": "证据只来自一位用户。请特别留意文字中是否混入该用户的姓名或内部用语。",
+      "oneOrganization": "证据只来自同一组织的用户。仅在该组织内使用的说法可能会泄露给其他组织。",
+      "noKinds": "此服务器尚不提供信号类型，只能查看信号数和用户数。",
+      "anchorRepeated": "反复被破坏的用例"
     },
     "evaluation": {
       "title": "评估",
@@ -4681,7 +4688,10 @@
       "spent": "已用令牌 / 上限",
       "completedAt": "完成时间",
       "broken": "被破坏的用例 {count} 个",
-      "fixed": "已修复的用例 {count} 个"
+      "fixed": "已修复的用例 {count} 个",
+      "copyInput": "复制评估文件",
+      "inputCopied": "已复制用于评估命令的候选文件。",
+      "inputCopyFailed": "无法复制。"
     },
     "actions": {
       "title": "决定",
@@ -4976,7 +4986,74 @@
       "success_drop": "成功率低于基线",
       "denial_rise": "拒绝率高于基线",
       "safety_event": "发生安全事件",
-      "not_reevaluated": "到期前未重新评估"
+      "not_reevaluated": "到期前未重新评估",
+      "identifying": "包含可识别个人或组织的词语",
+      "schema": "回答格式不正确：{field}",
+      "unknown_evidence": "引用了不存在的证据",
+      "copied_evidence": "照搬了证据中的文字",
+      "instruction_like": "试图更改指令的文字",
+      "sensitive": "包含敏感值",
+      "error": "处理时出错",
+      "kind": "无法创建的类型",
+      "replaces": "与要修订的原文不符",
+      "target": "与要修订的对象不符",
+      "no_change": "没有任何更改",
+      "scope_full": "同一范围内待决定的候选过多",
+      "critic_error": "评审因错误结束",
+      "critic_schema": "评审的回答格式不正确"
+    },
+    "leak": {
+      "check": "请确认文字中不含其他用户的姓名、组织或内部用语。自动检查可能会遗漏，需要由人来查看。",
+      "text": "待确认的文字"
+    },
+    "rubrics": {
+      "help": "在多个组织的用户中反复出现的草稿，无需审核也可能成为候选。只来自一位用户或一个组织的草稿，必须在此接受后才会成为候选。",
+      "empty": "没有待审核的草稿。",
+      "emptyFiltered": "没有处于此状态的评分准则。",
+      "hasCandidate": "已成为候选，请在候选中决定。",
+      "accept": "接受",
+      "reject": "拒绝",
+      "acceptConfirm": "接受后，无论证据来自多少用户或哪个组织，下一个周期都可以将其变为候选。候选仍需通过门槛并获得批准才会生效。",
+      "rejectConfirm": "不会用此评分准则生成候选。在被删除之前，仍可重新接受。",
+      "acceptDone": "已接受评分准则。",
+      "rejectDone": "已拒绝评分准则。"
+    },
+    "rubricStatuses": {
+      "draft": "待审核",
+      "accepted": "已接受",
+      "rejected": "已拒绝",
+      "retired": "已停用"
+    },
+    "cycles": {
+      "run": "立即运行周期",
+      "runHelp": "根据已收集的证据生成评分准则草稿和候选，无需等待定期周期。",
+      "budget": "令牌预算上限",
+      "budgetHint": "1 到 {max}。周期只在此预算内运行。",
+      "start": "运行",
+      "started": "已启动周期 #{id}。",
+      "recent": "最近的运行",
+      "skipped": "因预算不足跳过 {count} 项",
+      "failedRubrics": "未能变为候选的评分准则：{ids}",
+      "sameModel": "提议和评审由同一模型完成，评审不独立",
+      "rubrics": "评分准则草稿",
+      "proposals": "候选",
+      "saved": "已生成 {count} 项",
+      "dropped": "丢弃原因",
+      "openModelRoles": "打开模型分配"
+    },
+    "cycleBlocked": {
+      "disabled": "自我改进已关闭，无法运行。",
+      "same_model_critic": "提议（agent）和评审（judge）分配了同一模型，无法运行。请分配不同的模型。",
+      "pending_full": "待决定的候选已满，不再提出新候选"
+    },
+    "cycleErrors": {
+      "stale": "没有结束记录，已按失败关闭",
+      "error": "因错误停止，请查看服务器日志。",
+      "aborted": "因服务器关闭而停止"
+    },
+    "pending": {
+      "notice": "有 {count} 个自我改进候选等待批准。",
+      "open": "在自我改进中决定"
     }
   }
 }

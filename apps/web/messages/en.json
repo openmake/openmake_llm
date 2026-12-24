@@ -4550,6 +4550,8 @@
     "viewsLabel": "Self-improvement views",
     "views": {
       "queue": "Candidates",
+      "rubrics": "Rubrics",
+      "cycles": "Proposal cycles",
       "canary": "Canary",
       "metrics": "Metrics",
       "lineage": "Lineage",
@@ -4659,7 +4661,12 @@
       "cycle": "Proposal cycle",
       "parentVersion": "Previous version",
       "generator": "Proposed by model",
-      "budgetUsed": "Tokens used to propose"
+      "budgetUsed": "Tokens used to propose",
+      "times": "×{count}",
+      "oneUser": "This evidence comes from a single user. Take extra care that their name or internal terms aren't in the text.",
+      "oneOrganization": "This evidence comes from users of a single organization. Terms used only there could leak to other organizations.",
+      "noKinds": "This server doesn't report signal types yet. Only the number of signals and users is available.",
+      "anchorRepeated": "Cases that broke repeatedly"
     },
     "evaluation": {
       "title": "Evaluation",
@@ -4681,7 +4688,10 @@
       "spent": "Tokens used / limit",
       "completedAt": "Finished",
       "broken": "Broken cases: {count}",
-      "fixed": "Fixed cases: {count}"
+      "fixed": "Fixed cases: {count}",
+      "copyInput": "Copy evaluation file",
+      "inputCopied": "Copied the candidate file for the evaluation command.",
+      "inputCopyFailed": "Couldn't copy."
     },
     "actions": {
       "title": "Decision",
@@ -4976,7 +4986,74 @@
       "success_drop": "Success rate fell below the baseline",
       "denial_rise": "Denial rate rose above the baseline",
       "safety_event": "A safety event occurred",
-      "not_reevaluated": "Not re-evaluated before expiry"
+      "not_reevaluated": "Not re-evaluated before expiry",
+      "identifying": "Contains words that identify a person or organization",
+      "schema": "Malformed answer: {field}",
+      "unknown_evidence": "Cites evidence that doesn't exist",
+      "copied_evidence": "Copies text from the evidence",
+      "instruction_like": "Tries to change instructions",
+      "sensitive": "Contains sensitive values",
+      "error": "An error occurred while processing",
+      "kind": "This kind can't be created",
+      "replaces": "Doesn't match the text to revise",
+      "target": "Doesn't match the target to revise",
+      "no_change": "Changes nothing",
+      "scope_full": "Too many undecided candidates in the same scope",
+      "critic_error": "The critique ended in an error",
+      "critic_schema": "The critique's answer was malformed"
+    },
+    "leak": {
+      "check": "Check that the text contains no other user's name, organization or internal terms. Automatic checks can miss them, so a person has to look.",
+      "text": "Text to check"
+    },
+    "rubrics": {
+      "help": "Drafts that recur across users of different organizations can become candidates without review. Drafts from a single user or a single organization become candidates only if you accept them here.",
+      "empty": "There are no drafts to review.",
+      "emptyFiltered": "There are no rubrics with this status.",
+      "hasCandidate": "This is already a candidate. Decide on the candidate instead.",
+      "accept": "Accept",
+      "reject": "Reject",
+      "acceptConfirm": "Once accepted, the next cycle can turn it into a candidate regardless of how many users or organizations the evidence came from. The candidate still has to pass the gate and be approved.",
+      "rejectConfirm": "No candidate will be created from this rubric. You can still accept it later, until it is deleted.",
+      "acceptDone": "Rubric accepted.",
+      "rejectDone": "Rubric rejected."
+    },
+    "rubricStatuses": {
+      "draft": "Waiting for review",
+      "accepted": "Accepted",
+      "rejected": "Rejected",
+      "retired": "Retired"
+    },
+    "cycles": {
+      "run": "Run a cycle now",
+      "runHelp": "Creates rubric drafts and candidates from the collected evidence without waiting for the scheduled cycle.",
+      "budget": "Token budget limit",
+      "budgetHint": "From 1 to {max}. The cycle stays within this budget.",
+      "start": "Run",
+      "started": "Cycle #{id} started.",
+      "recent": "Recent runs",
+      "skipped": "Skipped {count} because the budget ran out",
+      "failedRubrics": "Rubrics that couldn't be turned into candidates: {ids}",
+      "sameModel": "The same model proposed and critiqued, so the critique is not independent",
+      "rubrics": "Rubric drafts",
+      "proposals": "Candidates",
+      "saved": "{count} created",
+      "dropped": "Why others were dropped",
+      "openModelRoles": "Open model assignments"
+    },
+    "cycleBlocked": {
+      "disabled": "Self-improvement is off, so a cycle can't run.",
+      "same_model_critic": "The same model is assigned to propose (agent) and to critique (judge), so a cycle can't run. Assign different models.",
+      "pending_full": "No new proposals because too many candidates are waiting for a decision"
+    },
+    "cycleErrors": {
+      "stale": "Closed as failed because it never reported finishing",
+      "error": "Stopped by an error. Check the server log.",
+      "aborted": "Stopped because the server shut down"
+    },
+    "pending": {
+      "notice": "Self-improvement candidates waiting for approval: {count}",
+      "open": "Decide in Self-improvement"
     }
   }
 }

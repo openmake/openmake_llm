@@ -4550,6 +4550,8 @@
     "viewsLabel": "자기 개선 보기",
     "views": {
       "queue": "후보",
+      "rubrics": "루브릭",
+      "cycles": "제안 사이클",
       "canary": "카나리",
       "metrics": "지표",
       "lineage": "계보",
@@ -4659,7 +4661,12 @@
       "cycle": "제안 사이클",
       "parentVersion": "고치기 전 판",
       "generator": "제안한 모델",
-      "budgetUsed": "제안에 쓴 토큰"
+      "budgetUsed": "제안에 쓴 토큰",
+      "times": "{count}회",
+      "oneUser": "한 사용자에게서만 나온 근거입니다. 그 사용자의 이름이나 내부 용어가 섞이지 않았는지 더 살펴보세요.",
+      "oneOrganization": "한 조직의 사용자에게서만 나온 근거입니다. 그 조직에서만 쓰는 말이 다른 조직에 새어 나갈 수 있습니다.",
+      "noKinds": "이 서버는 신호의 종류를 아직 알려 주지 않습니다. 건수와 사용자 수만 볼 수 있습니다.",
+      "anchorRepeated": "되풀이해 깨진 케이스"
     },
     "evaluation": {
       "title": "평가",
@@ -4681,7 +4688,10 @@
       "spent": "쓴 토큰 / 상한",
       "completedAt": "끝난 때",
       "broken": "깨진 케이스 {count}건",
-      "fixed": "고친 케이스 {count}건"
+      "fixed": "고친 케이스 {count}건",
+      "copyInput": "평가용 파일 복사",
+      "inputCopied": "평가 명령에 넘길 후보 파일을 복사했습니다.",
+      "inputCopyFailed": "복사하지 못했습니다."
     },
     "actions": {
       "title": "결정",
@@ -4976,7 +4986,74 @@
       "success_drop": "성공률이 기준보다 떨어짐",
       "denial_rise": "거부율이 기준보다 오름",
       "safety_event": "안전 이벤트가 생김",
-      "not_reevaluated": "만료 전에 재평가하지 않음"
+      "not_reevaluated": "만료 전에 재평가하지 않음",
+      "identifying": "사람이나 조직을 알아볼 수 있는 말이 있음",
+      "schema": "답의 형식이 틀림: {field}",
+      "unknown_evidence": "없는 증거를 근거로 듦",
+      "copied_evidence": "증거의 글을 그대로 옮김",
+      "instruction_like": "지시를 바꾸려는 글",
+      "sensitive": "민감한 값이 들어 있음",
+      "error": "처리하다 오류가 남",
+      "kind": "만들 수 없는 종류",
+      "replaces": "고칠 원문이 맞지 않음",
+      "target": "고칠 대상이 맞지 않음",
+      "no_change": "바뀌는 것이 없음",
+      "scope_full": "같은 범위에 결정을 기다리는 후보가 많음",
+      "critic_error": "비평이 오류로 끝남",
+      "critic_schema": "비평의 답 형식이 틀림"
+    },
+    "leak": {
+      "check": "다른 사용자의 이름·조직·내부 용어가 들어 있지 않은지 확인하세요. 자동 검사가 놓칠 수 있어 사람이 보아야 합니다.",
+      "text": "확인할 글"
+    },
+    "rubrics": {
+      "help": "여러 조직의 사용자에게서 되풀이된 초안은 검토하지 않아도 후보가 될 수 있습니다. 한 사용자나 한 조직에서만 나온 초안은 여기서 받아들여야 후보가 됩니다.",
+      "empty": "검토할 초안이 없습니다.",
+      "emptyFiltered": "이 상태의 루브릭이 없습니다.",
+      "hasCandidate": "이미 후보가 되었습니다. 결정은 후보에서 합니다.",
+      "accept": "받아들이기",
+      "reject": "물리기",
+      "acceptConfirm": "받아들이면 근거를 낸 사용자 수나 조직과 관계없이 다음 사이클에서 후보로 만들 수 있습니다. 후보도 게이트와 승인을 거쳐야 적용됩니다.",
+      "rejectConfirm": "이 루브릭으로는 후보를 만들지 않습니다. 지워지기 전에는 다시 받아들일 수 있습니다.",
+      "acceptDone": "루브릭을 받아들였습니다.",
+      "rejectDone": "루브릭을 물렸습니다."
+    },
+    "rubricStatuses": {
+      "draft": "검토 대기",
+      "accepted": "받아들임",
+      "rejected": "물림",
+      "retired": "쓰지 않음"
+    },
+    "cycles": {
+      "run": "사이클 직접 돌리기",
+      "runHelp": "쌓인 증거로 루브릭 초안과 후보를 만듭니다. 정기 사이클을 기다리지 않습니다.",
+      "budget": "토큰 예산 상한",
+      "budgetHint": "1부터 {max}까지. 이 예산 안에서만 돕니다.",
+      "start": "돌리기",
+      "started": "#{id} 사이클을 시작했습니다.",
+      "recent": "최근 실행",
+      "skipped": "예산이 모자라 {count}건을 건너뜀",
+      "failedRubrics": "후보로 만들지 못한 루브릭: {ids}",
+      "sameModel": "제안과 비평을 같은 모델이 맡아 비평을 믿기 어려움",
+      "rubrics": "루브릭 초안",
+      "proposals": "후보",
+      "saved": "{count}건 만듦",
+      "dropped": "버린 까닭",
+      "openModelRoles": "모델 배정 열기"
+    },
+    "cycleBlocked": {
+      "disabled": "자기 개선이 꺼져 있어 돌릴 수 없습니다.",
+      "same_model_critic": "제안(agent)과 비평(judge)을 같은 모델이 맡고 있어 돌릴 수 없습니다. 서로 다른 모델을 배정하세요.",
+      "pending_full": "승인을 기다리는 후보가 가득 차 새로 제안하지 않음"
+    },
+    "cycleErrors": {
+      "stale": "끝났다는 기록이 없어 실패로 닫음",
+      "error": "오류로 멈춤. 서버 로그를 확인하세요.",
+      "aborted": "서버가 종료되어 멈춤"
+    },
+    "pending": {
+      "notice": "승인을 기다리는 자기 개선 후보가 {count}건 있습니다.",
+      "open": "자기 개선에서 결정하기"
     }
   }
 }

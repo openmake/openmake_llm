@@ -16,10 +16,15 @@ export const RSI_REASON_MAX = 500;
 /** 지표 기간(일) — 서버는 1~365 를 받는다 */
 export const RSI_METRICS_DAYS = [7, 30, 90] as const;
 export const RSI_METRICS_DEFAULT_DAYS = 30;
+/** 실행 내역에 보이는 사이클 수 — 하나씩 읽으므로 적게 둔다 */
+export const RSI_RECENT_CYCLES = 5;
 
 /** 승인 대기가 맨 앞 — 서버의 목록 순서와 같다 */
 export const RSI_STATUSES = ["gated", "draft", "pilot", "sealed", "approved", "canary", "active", "demoted", "rejected", "expired"] as const;
 export type RsiStatus = (typeof RSI_STATUSES)[number];
+/** 검토할 초안이 맨 앞 */
+export const RSI_RUBRIC_STATUSES = ["draft", "accepted", "rejected", "retired"] as const;
+export type RsiRubricStatus = (typeof RSI_RUBRIC_STATUSES)[number];
 export const RSI_SCOPE_TYPES = ["agent", "task_type", "repo", "model"] as const;
 export const RSI_SURFACES = ["agent_task", "chat"] as const;
 export const RSI_GATE_CONDITIONS = ["sealed", "anchor", "safety", "cost", "form", "preregistration"] as const;
@@ -110,7 +115,8 @@ export interface RsiGate {
     sealed_cases: number; fixes: number; breaks: number; mean_diff: number; ci_low: number; ci_high: number;
     tokens_delta: number; latency_delta: number;
   } | null;
-  breaks: { sealed: string[]; anchor: string[] };
+  /** anchor_repeated — 앵커에서 반복의 과반이 깨진 케이스. 사람이 보고 정한다 */
+  breaks: { sealed: string[]; anchor: string[]; anchor_repeated: string[] };
   exchange: { success_gain_pp: number; pp_per_token_percent: number | null; pp_per_latency_percent: number | null } | null;
   history: Array<{ verdict: RsiVerdict; judged_at: string }>;
 }
@@ -129,16 +135,66 @@ export interface RsiObserved {
 /** 서버가 정한 "지금 할 수 있는 일" — 화면은 규칙을 다시 계산하지 않는다 */
 export interface RsiActionState { allowed: boolean; blocked_by: string | null; to?: string | null }
 
+/** 근거의 요약 — 정해진 코드와 도구 이름만 있다(글·사용자 id 없음) */
+export interface RsiEvidence {
+  total: number;
+  users: number;
+  /** 근거를 낸 사람이 모두 한 조직이고, 그 조직 밖에도 사용자가 있다 — 그 조직의 말이 새어 나갈 수 있다 */
+  one_organization: boolean;
+  first_at: string | null;
+  last_at: string | null;
+  kinds: Array<{ signal_type: string; outcome: string; count: number; detail: Record<string, unknown> }>;
+}
+
+export interface RsiRubric {
+  id: string;
+  surface: string;
+  scope_type: string;
+  scope_id: string;
+  behavior: string;
+  context: string;
+  boundary: string;
+  counterexamples: string[];
+  status: RsiRubricStatus;
+  created_at: string;
+  evidence: number;
+  users: number;
+  /** 후보가 된 루브릭은 여기서 바꿀 수 없다(서버가 409) */
+  has_candidate: boolean;
+  /** 후보 상세의 `evidence` 와 같은 요약 — 형식 v1.1 의 루브릭 목록에는 아직 없다. 없으면 건수와 사용자 수만 보인다 */
+  evidence_summary?: RsiEvidence | null;
+}
+
+export interface RsiCycle {
+  id: string;
+  trigger: string;
+  status: string;
+  budget_tokens: number;
+  tokens_used: number;
+  /** 도는 중에는 비어 있다 */
+  result: {
+    rubrics?: RsiCycleStage;
+    proposals?: RsiCycleStage;
+    /** 거짓이면 제안한 모델이 자기 제안을 비평했다 */
+    critic_independent?: boolean;
+    proposals_blocked?: string;
+    failed_rubrics: string[];
+    error?: string;
+  };
+  started_at: string;
+  completed_at: string | null;
+}
+export interface RsiCycleStage { saved: number; rejected: Record<string, number>; skipped_for_budget: number }
+
 export interface RsiCandidateDetail {
   candidate: RsiCandidate & {
     content: string; replaces: string; cycle_id: string | null; parent_version: string | null;
     generator_model: string | null; editor_id: string; budget_used: number;
   };
   rubric: { id: string; behavior: string; context: string; boundary: string; counterexamples: string[]; status: string; created_at: string } | null;
-  evidence: {
-    total: number; users: number; first_at: string | null; last_at: string | null;
-    kinds: Array<{ signal_type: string; outcome: string; count: number; detail: Record<string, unknown> }>;
-  } | null;
+  evidence: RsiEvidence | null;
+  /** 평가 명령에 넘길 후보 파일 그대로 — 화면은 복사만 한다 */
+  evaluation_input: Record<string, unknown> | null;
   diff: { mode: "add" | "replace"; removed: string | null; added: string; prompt_block: string | null };
   evaluations: RsiEvaluation[];
   gate: RsiGate | null;
@@ -168,6 +224,8 @@ export interface RsiMetrics {
   last_cycle: {
     id: string; trigger: string; status: string; budget_tokens: number; tokens_used: number; started_at: string; completed_at: string | null;
   } | null;
+  /** 지금 사이클을 돌릴 수 없는 까닭(`disabled`·`same_model_critic`). 돌릴 수 있으면 null */
+  cycle_blocked: string | null;
   canary: {
     participants: number;
     live: Array<{
@@ -197,17 +255,24 @@ const completeConfig = (c: RsiConfig): RsiConfig => ({
 const completeCandidate = <T extends RsiCandidate>(c: T): T => ({ ...c, scope: c.scope ?? NO_SCOPE });
 const completeList = (l: RsiCandidateList): RsiCandidateList => ({ counts: l.counts ?? {}, candidates: list(l.candidates).map(completeCandidate) });
 
+const completeEvidence = (e: RsiEvidence | null | undefined): RsiEvidence | null =>
+  (e ? { ...e, one_organization: e.one_organization ?? false, kinds: list(e.kinds) } : null);
+const completeRubric = (r: RsiRubric): RsiRubric => ({ ...r, counterexamples: list(r.counterexamples), evidence_summary: completeEvidence(r.evidence_summary) });
+
+const completeCycle = (c: RsiCycle): RsiCycle => ({ ...c, result: { ...c.result, failed_rubrics: list(c.result?.failed_rubrics) } });
+
 const completeDetail = (d: RsiCandidateDetail): RsiCandidateDetail => ({
   ...d,
   candidate: completeCandidate(d.candidate),
   rubric: d.rubric ? { ...d.rubric, counterexamples: list(d.rubric.counterexamples) } : null,
-  evidence: d.evidence ? { ...d.evidence, kinds: list(d.evidence.kinds) } : null,
+  evidence: completeEvidence(d.evidence),
+  evaluation_input: d.evaluation_input ?? null,
   diff: { ...d.diff, mode: d.diff?.mode ?? "add", removed: d.diff?.removed ?? null, added: d.diff?.added ?? d.candidate.content ?? "", prompt_block: d.diff?.prompt_block ?? null },
   evaluations: list(d.evaluations).map((e) => ({ ...e, metrics: e.metrics ?? null, fixed: list(e.fixed), broken: list(e.broken) })),
   gate: d.gate ? {
     ...d.gate, numbers: d.gate.numbers ?? null, exchange: d.gate.exchange ?? null, history: list(d.gate.history),
     conditions: list(d.gate.conditions).map((c) => ({ ...c, reasons: list(c.reasons) })),
-    breaks: { ...d.gate.breaks, sealed: list(d.gate.breaks?.sealed), anchor: list(d.gate.breaks?.anchor) },
+    breaks: { ...d.gate.breaks, sealed: list(d.gate.breaks?.sealed), anchor: list(d.gate.breaks?.anchor), anchor_repeated: list(d.gate.breaks?.anchor_repeated) },
   } : null,
   promotion: d.promotion ? { ...d.promotion, history: list(d.promotion.history), observed: d.promotion.observed ?? null } : null,
   rejection: d.rejection ? { ...d.rejection, reasons: list(d.rejection.reasons) } : null,
@@ -220,6 +285,7 @@ const completeMetrics = (m: RsiMetrics): RsiMetrics => ({
   evaluation: { ...m.evaluation, sealed_trend: list(m.evaluation?.sealed_trend) },
   load: { ...m.load },
   last_cycle: m.last_cycle ?? null,
+  cycle_blocked: m.cycle_blocked ?? null,
   canary: {
     participants: m.canary?.participants ?? 0,
     live: list(m.canary?.live).map((l) => ({ ...l, scope: l.scope ?? NO_SCOPE, observed: l.observed ?? null })),
@@ -227,6 +293,9 @@ const completeMetrics = (m: RsiMetrics): RsiMetrics => ({
   },
   expiry: { ...m.expiry, expiring: list(m.expiry?.expiring) },
 });
+
+/** 그사이 상태가 바뀌어 할 수 없게 된 요청 — 같은 물음을 다시 보내도 되지 않는다 */
+export const isRsiConflict = (e: unknown): boolean => e instanceof ApiError && e.status === 409;
 
 /**
  * 조회 — 경로가 없으면(404) null. `key` 는 그 응답이 꼭 갖는 필드로, 없으면 다른 모양의 응답이라 역시 null 이다.
@@ -257,6 +326,13 @@ export const RsiAdminApi = {
   /** `to` 는 화면이 보여 준 다음 단계 — 그사이 단계가 바뀌었으면 서버가 409 로 막는다 */
   act: (id: string, action: RsiAction, body: { reason: string; to?: string }) =>
     ApiClient.post(`${BASE}/candidates/${encodeURIComponent(id)}/${action}`, body),
+  /** 승인을 기다리는 후보 수 — 세지 못하면 null */
+  waiting: async () => (await read<RsiCandidateList>(`${BASE}/candidates${queryOf({ status: "gated", limit: "1" })}`, "counts"))?.counts.gated ?? null,
+  rubrics: (status: string) => read<{ rubrics: RsiRubric[] }>(`${BASE}/rubrics${queryOf({ status })}`, "rubrics", ({ rubrics }) => ({ rubrics: list(rubrics).map(completeRubric) })),
+  reviewRubric: (id: string, decision: "accept" | "reject", reason: string) =>
+    ApiClient.post(`${BASE}/rubrics/${encodeURIComponent(id)}/review`, { decision, reason }),
+  runCycle: async (budgetTokens: number) => (await ApiClient.post<ApiSuccess<{ id: string }>>(`${BASE}/cycles/run`, { budget_tokens: budgetTokens })).data.id,
+  cycle: async (id: string) => (await read<{ cycle: RsiCycle }>(`${BASE}/cycles/${encodeURIComponent(id)}`, "cycle", ({ cycle }) => ({ cycle: completeCycle(cycle) })))?.cycle ?? null,
   metrics: (days: number) => read<RsiMetrics>(`${BASE}/metrics${queryOf({ days: String(days) })}`, "candidates", completeMetrics),
   participants: () => read<RsiParticipants>(`${BASE}/canary/participants`, "participants"),
 };
@@ -274,6 +350,9 @@ export const rsiKeys = {
   killSwitch: ["rsi", "kill-switch"] as const,
   candidates: (filter: RsiCandidateFilter) => ["rsi", "candidates", filter] as const,
   candidate: (id: string) => ["rsi", "candidate", id] as const,
+  waiting: ["rsi", "waiting"] as const,
+  rubrics: (status: string) => ["rsi", "rubrics", status] as const,
+  cycle: (id: string) => ["rsi", "cycle", id] as const,
   metrics: (days: number) => ["rsi", "metrics", days] as const,
   participants: ["rsi", "participants"] as const,
   canary: ["rsi", "canary-opt-in"] as const,
