@@ -39,6 +39,14 @@ describe('confirmedDelegationOf', () => {
         expect(of(over)).toBeNull();
     });
 
+    it.each(['표를 csv 파일로 만들어줘', '표를 엑셀 파일로 저장해줘'])('csv 와 저장 요청은 이번 턴에 첨부가 있을 때만 확정한다 — %s', (message) => {
+        expect(of({ message })).toBeNull();
+        expect(of({ message, history: HISTORY })).toBeNull();
+        expect(of({ message, images: ['x'] })).toEqual({ goalFrom: 'message' });
+        expect(of({ message, attachments: { images: ['x'] } })).toEqual({ goalFrom: 'message' });
+        expect(of({ message, attachments: { files: [{ name: 'a.xlsx' }] as never } })).toEqual({ goalFrom: 'message' });
+    });
+
     it('파일을 만들 샌드박스가 없는 서버에서는 확정하지 않는다', () => {
         process.env.TASK_SANDBOX_ENABLED = 'false';
         expect(of()).toBeNull();

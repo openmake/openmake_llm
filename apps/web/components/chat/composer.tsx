@@ -468,7 +468,7 @@ export function Composer() {
       !activeChatMode && (
         (files.length > 0 && detectFileTaskIntent(text, files.map((f) => f.name)) && !detectPresentationChatIntent(text))
         // 이미지만 붙인 요청 — 문서 파일(pptx·xlsx 등)을 만들어 달라는 말일 때만. "이 사진 분석해줘" 는 채팅이 이미지를 직접 본다
-        || (files.length === 0 && images.length > 0 && isFileDeliverableRequest(text))
+        || (files.length === 0 && images.length > 0 && isFileDeliverableRequest(text, { hasAttachment: true }))
       )
     ) {
       // 발표자료 제작 요청은 위임하지 않고 채팅 유지 — presentation-designer 스킬

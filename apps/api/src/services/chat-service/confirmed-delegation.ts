@@ -51,14 +51,14 @@ export type ConfirmedDelegationInput = Pick<ChatMessageRequest,
 export function confirmedDelegationOf(req: ConfirmedDelegationInput): ConfirmedDelegation | null {
     const said = (req.originalMessage ?? req.message ?? '').trim();
     if (req.taskCards !== true || !getTaskSandboxConfig().enabled) return null; // 카드를 못 그리는 클라이언트·파일을 만들 샌드박스가 없는 서버
-    if (!req.userId || req.userId === 'guest' || !isFileDeliverableRequest(said)) return null;
+    const hasAttachment = !!(req.attachments?.files?.length || req.attachments?.images?.length || req.images?.length);
+    if (!req.userId || req.userId === 'guest' || !isFileDeliverableRequest(said, { hasAttachment })) return null;
     // 사용자가 다른 길을 직접 골랐다 — 위임 도구를 껐거나("채팅으로 다시 보내기"), 모드·스킬(`/이름`)을 켰다
     if (req.enabledTools?.[DELEGATE_AGENT_TASK_TOOL_NAME] === false) return null;
     if (req.imageMode === true || Object.values(req.modes ?? {}).some(Boolean)) return null;
     if ((req.message ?? '').trim() !== said) return null;
     // 아티팩트·보고서 의도가 위임보다 먼저다(external-tool-plan 의 노출 규칙과 같다). 설치 요청은 설치 턴이 맡는다.
     if (isArtifactIntentTurn(req) || detectInstallIntent(req.message, installTalkOf(req.history)).calls.length > 0) return null;
-    const hasAttachments = !!(req.attachments?.files?.length || req.attachments?.images?.length || req.images?.length);
-    const pointsElsewhere = Object.keys(req.contextRefs ?? {}).length > 0 || (!hasAttachments && (req.history?.length ?? 0) > 0);
+    const pointsElsewhere = Object.keys(req.contextRefs ?? {}).length > 0 || (!hasAttachment && (req.history?.length ?? 0) > 0);
     return { goalFrom: pointsElsewhere ? 'model' : 'message' };
 }

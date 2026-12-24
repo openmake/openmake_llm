@@ -7,6 +7,11 @@ import { TASK_DELEGATE_INTENT_PATTERNS, detectPresentationChatIntent, isFileDeli
 import { TASK_DELEGATE_INTENT_PATTERNS as API_PATTERNS } from '../runtime-limits';
 import sentences from './fixtures/file-deliverable-sentences.json';
 
+const ATTACHED = { hasAttachment: true };
+const NOT_ATTACHED = { hasAttachment: false };
+/** 첨부가 없을 때와 있을 때의 판정 */
+const verdicts = (text: string) => [NOT_ATTACHED, ATTACHED].map((turn) => isFileDeliverableRequest(text, turn));
+
 const REQUESTS = [
     '첨부한 악보를 16:9 PowerPoint(.pptx) 파일로 만들어 주세요',
     '첨부한 악보로 PowerPoint 파일을 만들어 줘',
@@ -15,20 +20,13 @@ const REQUESTS = [
     '엑셀 파일 만들어',
     '엑셀로 만들어줘',
     '매출 통계 엑셀 파일 생성',
-    '결과를 pdf로 저장해줘',
-    '결과를 결과.pdf 로 저장해줘',
-    '이 표를 엑셀로 변환해줘',
     '위 내용을 docx 로 작성해 주실 수 있나요?',
     '워드 파일로 만들어 주세요',
     '표를 xlsx 파일로 만들어서 보내줘',
-    '표를 xlsx 파일로 저장하고 합계도 알려줘',
     '회의록을 정리해서 pdf 파일로 보기 좋게 만들어줘',
     '- 최종 결과: pptx 파일 생성',
     '현재 가사를 유지하고 16:9 pptx 로 만들어줘',
-    '악보를 옮겨 줘.\n결과물은 편집 가능한 pptx 파일로 저장한다.',
     '악보를 옮겨 줘.\n최종 산출물은 pptx 파일로 만들어야 합니다.',
-    'csv 파일을 읽지 말고 새 csv 로 저장해줘',
-    '아래 표를 csv 파일로 만들어줘',
     'PDF 파일 작성 부탁드립니다',
     '회의록을 pdf 파일로 만들어 줄 수 있어?',
     'pptx 슬라이드 10장을 만들어줘',
@@ -38,14 +36,24 @@ const REQUESTS = [
     'Please generate an xlsx file with these numbers',
     'Can you write a pdf file that lists them?',
     'Create a pdf of the minutes.',
-    'Convert this table to a .xlsx file',
     'Turn these notes into a Word document',
     'Create a quarterly summary as a PowerPoint deck',
     'Create a summary of this pdf as a docx file',
     'Read the attached image and create a pptx file.',
-    'Export the table to Excel.',
     'Write a cover letter and save it as a docx file',
     '표로 정리하고 엑셀 파일로도 만들어줘',
+];
+/** csv 와 저장·내보내기·변환 — 첨부가 없으면 코딩 이야기나 다른 프로그램의 사용법일 때가 많아 모델에게 맡긴다 */
+const REQUESTS_WITH_ATTACHMENT = [
+    '결과를 pdf로 저장해줘',
+    '결과를 결과.pdf 로 저장해줘',
+    '이 표를 엑셀로 변환해줘',
+    '표를 xlsx 파일로 저장하고 합계도 알려줘',
+    '악보를 옮겨 줘.\n결과물은 편집 가능한 pptx 파일로 저장한다.',
+    'csv 파일을 읽지 말고 새 csv 로 저장해줘',
+    '아래 표를 csv 파일로 만들어줘',
+    'Convert this table to a .xlsx file',
+    'Export the table to Excel.',
 ];
 const NOT_REQUESTS = [
     // 검토에서 나온 표본 — 형식 낱말이 주제·입력·기능 이름·글의 모양이다
@@ -132,21 +140,23 @@ const NOT_REQUESTS = [
     'Translate this: please create a pdf file',
 ];
 
-it.each(REQUESTS)('파일 제작 요청 — %s', (text) => {
-    expect(isFileDeliverableRequest(text)).toBe(true);
+it.each([...REQUESTS, ...sentences.requests])('파일 제작 요청 — %j', (text) => {
+    expect(verdicts(text)).toEqual([true, true]);
 });
-
-it.each(NOT_REQUESTS)('파일 제작 요청이 아니다 — %s', (text) => {
-    expect(isFileDeliverableRequest(text)).toBe(false);
+it.each([...REQUESTS_WITH_ATTACHMENT, ...sentences.requestsWithAttachment])('첨부가 있을 때만 파일 제작 요청 — %j', (text) => {
+    expect(verdicts(text)).toEqual([false, true]);
+});
+it.each([...NOT_REQUESTS, ...sentences.notRequests])('파일 제작 요청이 아니다 — %j', (text) => {
+    expect(verdicts(text)).toEqual([false, false]);
 });
 
 it('확정(2단계)은 도구 노출(1단계)의 부분집합이다 — 확정한 턴에 위임 도구가 빠지지 않는다', () => {
-    for (const text of [...REQUESTS, ...NOT_REQUESTS]) {
-        if (isFileDeliverableRequest(text)) expect([text, TASK_DELEGATE_INTENT_PATTERNS.some((re) => re.test(text))]).toEqual([text, true]);
+    for (const text of [...REQUESTS, ...REQUESTS_WITH_ATTACHMENT, ...sentences.requests, ...sentences.requestsWithAttachment]) {
+        expect([text, TASK_DELEGATE_INTENT_PATTERNS.some((re) => re.test(text))]).toEqual([text, true]);
     }
     // 1단계에 걸리지 않는 말은 모양이 요청이어도 확정하지 않는다
     expect(TASK_DELEGATE_INTENT_PATTERNS.some((re) => re.test('파워포인트로 저장해줘'))).toBe(false);
-    expect(isFileDeliverableRequest('파워포인트로 저장해줘')).toBe(false);
+    expect(verdicts('파워포인트로 저장해줘')).toEqual([false, false]);
 });
 
 it('검토에서 나온 영어 표본은 1단계에도 새로 걸리지 않는다', () => {
@@ -155,27 +165,46 @@ it('검토에서 나온 영어 표본은 1단계에도 새로 걸리지 않는�
     }
 });
 
-// 재검토에서 나온 문장(코드 질문·옮긴 글·뒤집는 말)과, 규칙을 모르는 사람이 써서 나눠 붙인 문장. 규칙을 고칠 때 이 표가 함께 움직이지 않게 자료로 둔다
-it.each(sentences.requests)('파일 제작 요청(표본) — %j', (text) => {
-    expect(isFileDeliverableRequest(text)).toBe(true);
-    expect(TASK_DELEGATE_INTENT_PATTERNS.some((re) => re.test(text))).toBe(true);
-});
-it.each(sentences.notRequests)('파일 제작 요청이 아니다(표본) — %j', (text) => {
-    expect(isFileDeliverableRequest(text)).toBe(false);
+describe('"~로" 앞의 말은 도구 이름일 때만 거절한다', () => {
+    // 처음 신고된 요청과 같은 짜임(대괄호 제목·번호 목록·콜론·점검 물음)으로 새로 지은 글
+    const brief = (basis: string) => [
+        `첨부한 악보를 ${basis} 16:9 PowerPoint 파일(.pptx)을 만들어 줘.`,
+        '', '[목표]', '합창 연습 때 화면에 띄워 놓고 함께 보며 부를 수 있는 악보 슬라이드를 만든다. 원본 악보의 음과 가사를 그대로 옮긴다.',
+        '', '[슬라이드 구성]',
+        '1. 첫 슬라이드에는 곡 제목과 작곡가만 가운데에 크게 적는다.',
+        '2. 두 번째 슬라이드부터 한 장에 악보 두 줄씩 넣는다.',
+        '3. 줄이 바뀌는 곳은 원본의 마디 경계를 따른다.',
+        '4. 마지막 슬라이드에는 후렴을 한 번 더 넣는다.',
+        '', '[악보 표시]',
+        ...Array.from({ length: 12 }, (_, i) => `- ${i + 1}번째 단: 음표, 쉼표, 박자표를 빠짐없이 옮기고 가사는 해당 음표 바로 아래에 맞춘다.`),
+        '- 원본에 없는 음이나 가사는 새로 만들지 않는다.',
+        '', '[디자인]', '- 배경: 흰색', '- 글꼴: 고딕, 가사 28pt 이상', '- 장식 그림과 전환 효과는 넣지 않는다.',
+        '', '[완성 전 점검]', '1. 모든 마디가 들어갔는가?', '2. 가사와 음표의 위치가 맞는가?', '3. 화면 비율이 16:9 인가?',
+        '', '설명은 쓰지 말고 완성된 파일만 전달해 줘.',
+    ].join('\n');
+
+    it.each(['바탕으로', '기반으로', '참고로', '근거로', '중심으로', '토대로'])('재료를 가리키는 말 — %s', (basis) => {
+        expect(brief(basis).length).toBeGreaterThan(1000);
+        expect(verdicts(brief(basis))).toEqual([true, true]);
+        expect(verdicts(brief(basis).split('\n')[0])).toEqual([true, true]);
+    });
+    it.each(['구글 시트로', '엑셀로', '줄리아로', 'calamine으로', '맥에서', '아파치 포이로', '캔바로'])('도구 이름 — %s', (tool) => {
+        expect(verdicts(`${tool} pdf 파일 만들어줘`)).toEqual([false, false]);
+    });
 });
 
 it('부탁 뒤에 조건 목록이 길게 이어져도 알아본다 — 하지 말라는 조건과 점검 물음은 부탁을 거두지 않는다', () => {
     const rules = ['- 한 슬라이드에 두 줄씩 넣는다', '- 설명은 작성하지 마세요', '- 원본에 없는 내용은 만들지 말 것', '', '완성 전 점검:', '1. 빠진 마디가 없는가?', '2. 글자가 잘리지 않았나요?'].join('\n');
     for (const ask of ['첨부한 악보로 16:9 PowerPoint(.pptx)를 만들어 줘.', '파워포인트 파일을 만들어 주세요.']) {
-        expect(isFileDeliverableRequest(`${ask}\n\n${rules}`)).toBe(true);
-        expect(isFileDeliverableRequest(`${ask}\n\n${rules}\n\n이 문장 자연스러운지 봐줘`)).toBe(false);
+        expect(verdicts(`${ask}\n\n${rules}`)).toEqual([true, true]);
+        expect(verdicts(`${ask}\n\n${rules}\n\n이 문장 자연스러운지 봐줘`)).toEqual([false, false]);
     }
 });
 
 it('긴 지시문에서도 만들어 달라는 문장 하나로 알아본다', () => {
     const rules = Array.from({ length: 40 }, (_, i) => `${i + 1}. 가사는 원문 그대로 유지하고 줄 간격은 현재 이미지와 같게 한다.`).join('\n');
-    expect(isFileDeliverableRequest(`첨부한 악보 이미지를 16:9 PowerPoint(.pptx) 파일로 만들어 주세요.\n${rules}`)).toBe(true);
-    expect(isFileDeliverableRequest(rules)).toBe(false);
+    expect(verdicts(`첨부한 악보 이미지를 16:9 PowerPoint(.pptx) 파일로 만들어 주세요.\n${rules}`)).toEqual([true, true]);
+    expect(verdicts(rules)).toEqual([false, false]);
 });
 
 it('붙여 넣은 긴 글에서도 오래 걸리지 않는다', () => {
@@ -187,7 +216,7 @@ it('붙여 넣은 긴 글에서도 오래 걸리지 않는다', () => {
         ...['가'.repeat(100_000), 'abc '.repeat(25_000), '1 2 3 '.repeat(16_000)].flatMap((paste) => [`엑셀 파일로 만들어줘\n${paste}`, `Create an Excel file from this.\n${paste}`]),
     ];
     const startedAt = Date.now();
-    for (const text of long) isFileDeliverableRequest(text);
+    for (const text of long) verdicts(text);
     expect(Date.now() - startedAt).toBeLessThan(3000);
 });
 
@@ -197,5 +226,5 @@ it('서버의 도구 노출 목록과 공용 목록은 같은 것이다', () => 
 
 it('파일 형식을 말하지 않은 발표자료 요청은 채팅에서 만든다', () => {
     expect(detectPresentationChatIntent('이 내용으로 발표자료 만들어줘')).toBe(true);
-    expect(isFileDeliverableRequest('이 내용으로 발표자료 만들어줘')).toBe(false);
+    expect(verdicts('이 내용으로 발표자료 만들어줘')).toEqual([false, false]);
 });
