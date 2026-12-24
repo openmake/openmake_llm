@@ -116,6 +116,17 @@ describe('task-sandbox pure functions', () => {
             await rm(base, { recursive: true, force: true });
         });
 
+        it('dirSizeBytes 는 끝까지 셀 수 없게 깊은 폴더가 있으면 상한을 넘은 것으로 본다', async () => {
+            const deep = join(base, 'deep');
+            await mkdir(join(deep, ...Array.from({ length: 260 }, () => 'd')), { recursive: true });
+            expect(await dirSizeBytes(deep, 1_000)).toBe(1_000);
+            await rm(deep, { recursive: true });
+        });
+
+        it('dirSizeBytes 는 없는 폴더를 0 으로 센다', async () => {
+            expect(await dirSizeBytes(join(base, 'none'))).toBe(0);
+        });
+
         it('dirSizeBytes 는 재귀 합산', async () => {
             expect(await dirSizeBytes(base)).toBe(150);
         });

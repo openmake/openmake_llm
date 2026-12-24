@@ -157,10 +157,10 @@ describe('web-scraper MCP tools', () => {
     // ==============================
 
     it('webCrawlTool returns crawled pages on success', async () => {
-        mockCrawlSite.mockResolvedValueOnce([
+        mockCrawlSite.mockResolvedValueOnce({ pages: [
             { url: 'https://example.com', markdown: 'Home page content', title: 'Home' },
             { url: 'https://example.com/about', markdown: 'About page content', title: 'About' },
-        ]);
+        ] });
 
         const result = await webCrawlTool.handler({ url: 'https://example.com' });
 
@@ -177,5 +177,29 @@ describe('web-scraper MCP tools', () => {
 
         expect(result.isError).toBe(true);
         expect(result.content[0].text).toContain('크롤링 실패');
+    });
+
+    it.each([
+        [{ limit: 100_000, maxDepth: 99 }, { limit: SCRAPER_CONFIG.CRAWL_PAGES_MAX, maxDepth: SCRAPER_CONFIG.CRAWL_DEPTH_MAX }],
+        [{ limit: 3, maxDepth: 1 }, { limit: 3, maxDepth: 1 }],
+        [{ limit: -5, maxDepth: 'x' }, { limit: 10, maxDepth: 2 }],
+        [{}, { limit: 10, maxDepth: 2 }],
+    ])('모델이 준 크롤링 범위 %j 는 설정 상한 안으로 자른다', async (args, expected) => {
+        mockCrawlSite.mockResolvedValueOnce({ pages: [] });
+        const { signal } = new AbortController();
+        await webCrawlTool.handler({ url: 'https://example.com', ...args }, undefined, { signal });
+        expect(mockCrawlSite).toHaveBeenCalledWith('https://example.com', expect.objectContaining({ ...expected, signal }));
+    });
+
+    it('web_map 의 URL 수도 상한 안으로 자른다', async () => {
+        mockMapSiteUrls.mockResolvedValueOnce([]);
+        await webMapTool.handler({ url: 'https://example.com', limit: 1e9 });
+        expect(mockMapSiteUrls).toHaveBeenCalledWith('https://example.com', expect.objectContaining({ limit: SCRAPER_CONFIG.MAP_URLS_MAX }));
+    });
+
+    it('다 읽지 못하고 멈췄으면 결과에 적는다', async () => {
+        mockCrawlSite.mockResolvedValueOnce({ pages: [], stoppedBy: 'time' });
+        const result = await webCrawlTool.handler({ url: 'https://example.com' });
+        expect(result.content[0].text).toContain('시간 제한에 걸려 여기서 멈췄습니다');
     });
 });

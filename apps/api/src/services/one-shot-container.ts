@@ -30,8 +30,8 @@ export function oneShotContainer(kind: string, timeoutMs: number): OneShotContai
     return { name, args: ['--name', name, '--label', C.ROLE_LABEL, '--label', `${C.DEADLINE_LABEL_KEY}=${deadline}`] };
 }
 
-/** docker 가 이름을 되돌려 주면 지운 것이다 — 없는 컨테이너에 `rm -f` 는 판에 따라 종료 코드 0 을 낸다. */
-async function forceRemove(dockerPath: string, ref: string): Promise<'removed' | 'missing' | string> {
+/** 컨테이너를 지우고 결과를 돌려준다. docker 가 이름을 되돌려 주면 지운 것이다 — 없는 컨테이너에 `rm -f` 는 판에 따라 종료 코드 0 을 낸다. 그 밖의 값은 지우지 못한 까닭. */
+export async function forceRemoveContainer(dockerPath: string, ref: string): Promise<'removed' | 'missing' | string> {
     const r = await runProcess(dockerPath, ['rm', '-f', ref], { timeoutMs: C.DOCKER_TIMEOUT_MS, outputCap: 4096 });
     if (r.stdout.includes(ref)) return 'removed';
     const why = (r.stderr || r.stdout).trim();
@@ -45,7 +45,7 @@ async function forceRemove(dockerPath: string, ref: string): Promise<'removed' |
 export async function removeOneShotContainer(dockerPath: string, name: string): Promise<void> {
     let last = '';
     for (let attempt = 1; attempt <= C.REMOVE_ATTEMPTS; attempt++) {
-        last = await forceRemove(dockerPath, name);
+        last = await forceRemoveContainer(dockerPath, name);
         if (last === 'removed') return;
         if (attempt < C.REMOVE_ATTEMPTS) await new Promise((r) => setTimeout(r, C.REMOVE_RETRY_MS));
     }
@@ -67,7 +67,7 @@ export async function reapExpiredOneShotContainers(dockerPath: string, nowMs: nu
         const [id, deadline] = line.trim().split(' ');
         // 기한을 읽지 못하면 건드리지 않는다
         if (!id || !/^\d+$/.test(deadline ?? '') || Number(deadline) > nowMs) continue;
-        const outcome = await forceRemove(dockerPath, id);
+        const outcome = await forceRemoveContainer(dockerPath, id);
         if (outcome === 'removed') removed++;
         else if (outcome !== 'missing') logger.warn(`기한 지난 일회성 컨테이너 제거 실패(${id.slice(0, 12)}): ${outcome}`);
     }

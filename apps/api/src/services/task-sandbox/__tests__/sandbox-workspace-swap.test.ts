@@ -9,6 +9,7 @@ import { getTaskSandboxConfig } from '../../../config/task-sandbox';
 import { LIVE_VIEW } from '../../../config/agent-task-live-view';
 import { readLiveView } from '../live-view';
 import { TaskSandbox } from '../sandbox';
+import { dirSizeBytes } from '../sandbox-workspace-fs';
 import { race, startSwapping, stopSwapping } from './swap-support';
 
 let base: string;
@@ -61,6 +62,14 @@ it('삭제 — 지우는 폴더 안의 하위 폴더를 바꿔 놓아도 밖으�
         return true;
     });
     expect(r.escapes).toBe(0);
+    expect(r.succeeded).toBeGreaterThan(0);
+});
+
+it('사용량 합산 — 밖의 크기가 섞이지 않는다', async () => {
+    await fsp.writeFile(path.join(outside, 'secret'), 'H'.repeat(100_000));
+    await swap('d');
+    const r = await race(() => dirSizeBytes(ws), async (size) => (size as number) > 50_000);
+    expect(r).toEqual({ escapes: 0, succeeded: expect.any(Number) });
     expect(r.succeeded).toBeGreaterThan(0);
 });
 

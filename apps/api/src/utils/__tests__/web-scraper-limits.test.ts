@@ -99,3 +99,12 @@ it('HN 항목은 종전처럼 제목과 댓글로 바꾼다', async () => {
     expect(result?.markdown).toContain('# T');
     expect(result?.markdown).toContain('**a:** 댓글');
 });
+
+it('닫히지 않은 꺾쇠가 이어진 HN 글도 바로 끝난다', async () => {
+    const text = `<p>본문</p> 1 < 2 <i>강조</i>${'<'.repeat(200_000)}`;
+    safeFetch.mockResolvedValueOnce(new Response(JSON.stringify({ title: '글', text })));
+    const started = performance.now();
+    const result = await resolveStructuredSource('https://news.ycombinator.com/item?id=3');
+    expect(result?.markdown).toContain('본문 1 < 2 강조<<');
+    expect(performance.now() - started).toBeLessThan(2_000);
+});
