@@ -65,8 +65,10 @@ export interface OAuthTokenResponse {
  * @interface GoogleUserInfo
  */
 export interface GoogleUserInfo {
-    /** Google 사용자 고유 ID */
-    sub: string;
+    /** Google 사용자 고유 ID — v2 userinfo(GOOGLE_OAUTH.USERINFO_URL)가 주는 이름 */
+    id?: string;
+    /** Google 사용자 고유 ID — OIDC(v3 userinfo·id_token)의 이름, 값은 같다 */
+    sub?: string;
     /** 이메일 주소 */
     email: string;
     /** 표시 이름 */

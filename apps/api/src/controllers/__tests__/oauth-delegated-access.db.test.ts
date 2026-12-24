@@ -71,7 +71,7 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
         created.push(r.user!.id);
         return { id: r.user!.id, email };
     };
-    const oauth = (email: string) => getAuthService().findOrCreateOAuthUser(email, 'google');
+    const oauth = (email: string) => getAuthService().findOrCreateOAuthUser(email, 'google', email);
     const recordLogin = (userId: string, details: object, action = 'login.succeeded') =>
         q('INSERT INTO audit_logs (action, user_id, details) VALUES ($1, $2, $3)', [action, userId, JSON.stringify(details)]);
     const revokedDetails = () => mockLogAudit.mock.calls.map(([a]) => a).filter((a) => a.action === 'user.unverified_credentials_revoked').map((a) => a.details);

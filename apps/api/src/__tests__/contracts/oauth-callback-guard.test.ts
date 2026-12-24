@@ -42,6 +42,7 @@ jest.mock('../../config/env', () => ({ getConfig: () => testConfig }));
 jest.mock('../../config', () => ({ getConfig: () => testConfig }));
 
 import { createAuthController } from '../../controllers/auth.controller';
+import { OAuthIdentityConflictError } from '../../data/oauth-identities';
 
 type Provider = 'google' | 'github' | 'kakao';
 const realFetch = global.fetch;
@@ -67,9 +68,9 @@ function stubProvider(userInfo: unknown): void {
 }
 
 /** GitHub — 주소마다 답한다. 공개 프로필 이메일(/user)은 확인 여부를 알려 주지 않는다 */
-function stubGithub(profileEmail: string | null, emails: unknown): void {
+function stubGithub(profileEmail: string | null, emails: unknown, id: number | null = 7): void {
     global.fetch = jest.fn(async (url: string) => ({
-        json: async () => (url.endsWith('/user/emails') ? emails : url.endsWith('/user') ? { id: 7, login: 'octo', email: profileEmail } : { access_token: 'provider-token' }),
+        json: async () => (url.endsWith('/user/emails') ? emails : url.endsWith('/user') ? { id, login: 'octo', email: profileEmail } : { access_token: 'provider-token' }),
     })) as unknown as typeof fetch;
 }
 
@@ -86,20 +87,20 @@ async function loginThrough(provider: Provider, userInfo: unknown) {
 
 describe('제공자가 검증한 이메일만 계정에 붙는다', () => {
     test.each([
-        ['v2 userinfo — verified_email:true', { email: sampleUser.email, verified_email: true }],
-        ['OIDC — email_verified:true', { email: sampleUser.email, email_verified: true }],
+        ['v2 userinfo — verified_email:true', { id: '1001', email: sampleUser.email, verified_email: true }],
+        ['OIDC — email_verified:true', { sub: '1001', email: sampleUser.email, email_verified: true }],
     ])('google %s → 통과', async (_name, info) => {
         const r = await loginThrough('google', info);
         expect(r.status).toBe(200);
-        expect(mockFindOrCreate).toHaveBeenCalledWith(sampleUser.email, 'google');
+        expect(mockFindOrCreate).toHaveBeenCalledWith(sampleUser.email, 'google', '1001');
     });
 
     test.each([
-        ['verified_email:false', { email: sampleUser.email, verified_email: false }],
-        ['email_verified:false', { email: sampleUser.email, email_verified: false }],
-        ['필드 없음', { email: sampleUser.email }],
-        ['문자열 "true"', { email: sampleUser.email, verified_email: 'true' }],
-        ['두 필드가 어긋나면 v2 값을 따른다', { email: sampleUser.email, verified_email: false, email_verified: true }],
+        ['verified_email:false', { id: '1001', email: sampleUser.email, verified_email: false }],
+        ['email_verified:false', { id: '1001', email: sampleUser.email, email_verified: false }],
+        ['필드 없음', { id: '1001', email: sampleUser.email }],
+        ['문자열 "true"', { id: '1001', email: sampleUser.email, verified_email: 'true' }],
+        ['두 필드가 어긋나면 v2 값을 따른다', { id: '1001', email: sampleUser.email, verified_email: false, email_verified: true }],
     ])('google %s → 거절', async (_name, info) => {
         const r = await loginThrough('google', info);
         expect(r.status).toBe(302);
@@ -113,7 +114,7 @@ describe('제공자가 검증한 이메일만 계정에 붙는다', () => {
         ]));
         expect(r.status).toBe(200);
         expect(r.text).toContain('content="0;url=/?auth=callback"');
-        expect(mockFindOrCreate.mock.calls).toEqual([[sampleUser.email, 'github']]);
+        expect(mockFindOrCreate.mock.calls).toEqual([[sampleUser.email, 'github', '7']]);
     });
 
     test.each([
@@ -130,9 +131,33 @@ describe('제공자가 검증한 이메일만 계정에 붙는다', () => {
 
     test('kakao 는 유효·인증이 모두 true 인 이메일만 쓰고, 아니면 회원번호 계정으로 격리한다', async () => {
         await loginThrough('kakao', { id: 77, kakao_account: { email: sampleUser.email, is_email_valid: true, is_email_verified: true } });
-        expect(mockFindOrCreate).toHaveBeenLastCalledWith(sampleUser.email, 'kakao');
+        expect(mockFindOrCreate).toHaveBeenLastCalledWith(sampleUser.email, 'kakao', '77');
         await loginThrough('kakao', { id: 77, kakao_account: { email: sampleUser.email, is_email_valid: true } });
-        expect(mockFindOrCreate).toHaveBeenLastCalledWith('kakao_77@kakao.local', 'kakao');
+        expect(mockFindOrCreate).toHaveBeenLastCalledWith('kakao_77@kakao.local', 'kakao', '77');
+    });
+});
+
+describe('제공자의 사용자 번호를 함께 넘긴다', () => {
+    test.each([
+        ['google', { email: sampleUser.email, verified_email: true }],
+        ['kakao', { kakao_account: { email: sampleUser.email, is_email_valid: true, is_email_verified: true } }],
+        ['github', () => stubGithub(null, [{ email: sampleUser.email, primary: true, verified: true }], null)],
+    ] as Array<[Provider, unknown]>)('%s 응답에 번호가 없으면 이메일만으로 붙지 않고 실패한다', async (provider, info) => {
+        const r = await loginThrough(provider, info);
+        expect(r.headers.location).toBe('/login?error=oauth_failed');
+        expect(mockFindOrCreate).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        ['google', { id: '1001', email: sampleUser.email, verified_email: true }],
+        ['kakao', { id: 77 }],
+        ['github', () => stubGithub(null, [{ email: sampleUser.email, primary: true, verified: true }])],
+    ] as Array<[Provider, unknown]>)('%s 같은 이메일의 계정에 다른 신원이 있어 거절되면 그 이유로 돌려보낸다', async (provider, info) => {
+        mockFindOrCreate.mockRejectedValue(new OAuthIdentityConflictError(provider, 'u1'));
+        const r = await loginThrough(provider, info);
+        expect(r.status).toBe(302);
+        expect(r.headers.location).toBe('/login?error=account_conflict');
+        expect(r.headers['set-cookie']?.toString() ?? '').not.toMatch(/auth_token|refresh/);
     });
 });
 
@@ -145,7 +170,7 @@ describe('확인된 주소가 여럿이면 이미 쓰던 계정으로 들어간�
     test('github 공개 이메일이 확인된 주소이고 그 계정이 있으면 그 계정이다 — 기본 이메일의 계정이 따로 있어도', async () => {
         mockAccounts.add(PUBLIC).add(sampleUser.email);
         await github('Public@example.com');
-        expect(mockFindOrCreate.mock.calls).toEqual([[PUBLIC, 'github']]);
+        expect(mockFindOrCreate.mock.calls).toEqual([[PUBLIC, 'github', '7']]);
     });
 
     test.each([
@@ -155,7 +180,7 @@ describe('확인된 주소가 여럿이면 이미 쓰던 계정으로 들어간�
     ])('github 공개 이메일이라도 %s 기본 이메일이다', async (_name, profileEmail, verified, exists) => {
         if (exists) mockAccounts.add(PUBLIC);
         await github(profileEmail, verified);
-        expect(mockFindOrCreate.mock.calls).toEqual([[sampleUser.email, 'github']]);
+        expect(mockFindOrCreate.mock.calls).toEqual([[sampleUser.email, 'github', '7']]);
     });
 
     test('github 프로필 조회가 거절되면 새 계정을 만들지 않고 실패한다', async () => {
@@ -174,18 +199,18 @@ describe('확인된 주소가 여럿이면 이미 쓰던 계정으로 들어간�
     test('kakao 회원번호 계정을 쓰던 사람이 이메일을 인증해도 쓰던 계정이다', async () => {
         mockAccounts.add('kakao_77@kakao.local');
         await kakao();
-        expect(mockFindOrCreate).toHaveBeenLastCalledWith('kakao_77@kakao.local', 'kakao');
+        expect(mockFindOrCreate).toHaveBeenLastCalledWith('kakao_77@kakao.local', 'kakao', '77');
     });
 
     test('kakao 인증된 이메일의 계정이 이미 있으면 그 계정이다', async () => {
         mockAccounts.add('kakao_77@kakao.local').add(sampleUser.email);
         await kakao();
-        expect(mockFindOrCreate).toHaveBeenLastCalledWith(sampleUser.email, 'kakao');
+        expect(mockFindOrCreate).toHaveBeenLastCalledWith(sampleUser.email, 'kakao', '77');
     });
 });
 
 describe('state 는 로그인을 시작한 브라우저에서만 통한다', () => {
-    const VERIFIED = { email: sampleUser.email, verified_email: true };
+    const VERIFIED = { id: '1001', email: sampleUser.email, verified_email: true };
 
     /** 시작만 하고 콜백 직전에 멈춘다 */
     async function begin(query = ''): Promise<{ state: string; cookie: string; setCookie: string }> {

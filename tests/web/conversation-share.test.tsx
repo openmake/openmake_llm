@@ -333,6 +333,7 @@ test('소셜 로그인이 거절돼 돌아오면(?error=) 이유를 알리고, �
   const text = messages.auth.login;
   const cases: Array<[string, string | null]> = [
     ['?error=email_required', text.oauthEmailRequired],
+    ['?error=account_conflict', text.oauthAccountConflict],
     ['?error=invalid_state', text.oauthFailed],
     [`?error=${encodeURIComponent('<b>injected</b>')}`, text.oauthFailed],
     ['', null],
@@ -344,7 +345,7 @@ test('소셜 로그인이 거절돼 돌아오면(?error=) 이유를 알리고, �
       await s.render(<LoginPage />);
       await s.flush();
       const shown = document.body.textContent ?? '';
-      for (const line of [text.oauthEmailRequired, text.oauthFailed]) assert.equal(shown.includes(line), line === expected, `${search} ${line}`);
+      for (const line of [text.oauthEmailRequired, text.oauthAccountConflict, text.oauthFailed]) assert.equal(shown.includes(line), line === expected, `${search} ${line}`);
       assert.ok(!shown.includes('injected'));
     } finally {
       await s.cleanup();

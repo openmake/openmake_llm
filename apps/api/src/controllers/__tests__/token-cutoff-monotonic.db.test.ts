@@ -95,7 +95,7 @@ describeOrSkip('토큰 무효화 시각은 앞으로만 간다 (실제 Postgres)
         const live = (await refresh(first.refreshToken)).body.data as { token: string; refreshToken: string };
         afterCut(async () => { expect((await refresh(first.refreshToken)).status).toBe(401); });
 
-        const owner = await getAuthService().findOrCreateOAuthUser(email, 'google');
+        const owner = await getAuthService().findOrCreateOAuthUser(email, 'google', email);
 
         expect((await refresh(live.refreshToken)).status).toBe(401);
         expect(await works(live.token)).toBe(false);
@@ -141,7 +141,7 @@ describeOrSkip('토큰 무효화 시각은 앞으로만 간다 (실제 Postgres)
     it('확인됨으로 적기 전에 무효화 시각이 앞당겨져 있으면 로그인을 거절하고 미확인으로 남긴다', async () => {
         const { id, email } = await signUp('lowered');
         afterCut(() => mockPool.query('UPDATE users SET tokens_valid_after = NOW() - INTERVAL \'1 minute\' WHERE id = $1', [id]));
-        await expect(getAuthService().findOrCreateOAuthUser(email, 'google')).rejects.toThrow('무효화');
+        await expect(getAuthService().findOrCreateOAuthUser(email, 'google', email)).rejects.toThrow('무효화');
         expect((await mockPool.query('SELECT email_verified_at FROM users WHERE id = $1', [id])).rows[0].email_verified_at).toBeNull();
     });
 
@@ -199,7 +199,7 @@ describeOrSkip('토큰 무효화 시각은 앞으로만 간다 (실제 Postgres)
         await startOfNextSecond();
         await refresh(first.refreshToken);
         expect((await refresh(first.refreshToken)).status).toBe(401);
-        const owner = await getAuthService().findOrCreateOAuthUser(email, 'google');
+        const owner = await getAuthService().findOrCreateOAuthUser(email, 'google', email);
         expect(await works(owner.token!)).toBe(true);
     });
 

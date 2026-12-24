@@ -1886,7 +1886,8 @@
       "loginFailed": "로그인에 실패했어요.",
       "socialLoginHint": "아래 {providers} 버튼으로 로그인한 적이 있다면 그 방법으로 로그인해 주세요. 가입할 때 정한 비밀번호는 더 이상 쓸 수 없을 수 있어요.",
       "oauthFailed": "소셜 로그인을 마치지 못했어요. 다시 시도해 주세요.",
-      "oauthEmailRequired": "GitHub 계정에 확인된 기본 이메일이 없어 로그인할 수 없어요. GitHub 설정에서 기본 이메일을 확인한 뒤 다시 시도해 주세요."
+      "oauthEmailRequired": "GitHub 계정에 확인된 기본 이메일이 없어 로그인할 수 없어요. GitHub 설정에서 기본 이메일을 확인한 뒤 다시 시도해 주세요.",
+      "oauthAccountConflict": "이 이메일의 계정에는 같은 서비스의 다른 로그인이 이미 연결돼 있어 로그인할 수 없어요. 전에 쓰던 소셜 계정이나 비밀번호로 로그인하거나 관리자에게 문의하세요."
     },
     "register": {
       "subtitle": "계정을 만들고 시작하세요",
