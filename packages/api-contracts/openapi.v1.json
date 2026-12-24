@@ -64,7 +64,7 @@
     },
     {
       "name": "RSI",
-      "description": "자기개선 — 클라이언트 증거와 승격된 지침"
+      "description": "자기개선 — 클라이언트 증거와 승격된 지침, 관리자 승인과 지표"
     }
   ],
   "paths": {
@@ -4964,6 +4964,179 @@
         }
       }
     },
+    "/api/rsi/canary": {
+      "get": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "카나리 참여 보기",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "참여 상태",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "opted_in",
+                        "available"
+                      ],
+                      "properties": {
+                        "opted_in": {
+                          "type": "boolean",
+                          "description": "시험 중인 지침을 먼저 받아 보는가"
+                        },
+                        "available": {
+                          "type": "boolean",
+                          "description": "지금 참여를 받는가 — 주입이 꺼져 있거나 참여자 단계가 없으면 false"
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "카나리 참여 바꾸기",
+        "description": "본인의 참여만 바꾼다. API 키로는 바꿀 수 없다. 지금 참여를 받지 않으면 켤 수 없고, 끄기는 언제나 된다.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "opted_in"
+                ],
+                "properties": {
+                  "opted_in": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "참여 상태",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "opted_in",
+                        "available"
+                      ],
+                      "properties": {
+                        "opted_in": {
+                          "type": "boolean",
+                          "description": "시험 중인 지침을 먼저 받아 보는가"
+                        },
+                        "available": {
+                          "type": "boolean",
+                          "description": "지금 참여를 받는가 — 주입이 꺼져 있거나 참여자 단계가 없으면 false"
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "형식이 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "지금은 참여를 받지 않음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/rsi/evidence": {
       "post": {
         "tags": [
@@ -5507,6 +5680,3530 @@
           },
           "429": {
             "description": "요청 한도 초과",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/config": {
+      "get": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "RSI 설정 보기",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "지금 적용 중인 플래그·예산·만료·카나리 단계. 읽기 전용이다.",
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "enabled",
+                        "injection_enabled",
+                        "replaces_f2",
+                        "auto_promote",
+                        "kill_switch",
+                        "cycle_budget_tokens",
+                        "eval_budget_tokens",
+                        "candidate_ttl_days",
+                        "evidence_retention_days",
+                        "rubric_draft_retention_days",
+                        "canary_stages",
+                        "proposal_limits"
+                      ],
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "injection_enabled": {
+                          "type": "boolean"
+                        },
+                        "replaces_f2": {
+                          "type": "boolean"
+                        },
+                        "auto_promote": {
+                          "type": "boolean",
+                          "description": "언제나 false"
+                        },
+                        "kill_switch": {
+                          "type": "boolean"
+                        },
+                        "cycle_budget_tokens": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "eval_budget_tokens": {
+                          "type": "object",
+                          "required": [
+                            "agent_task",
+                            "chat"
+                          ],
+                          "properties": {
+                            "agent_task": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "chat": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        },
+                        "candidate_ttl_days": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "evidence_retention_days": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "rubric_draft_retention_days": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "canary_stages": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "admin",
+                              "opt_in",
+                              "all"
+                            ]
+                          }
+                        },
+                        "proposal_limits": {
+                          "type": "object",
+                          "required": [
+                            "max_per_cycle",
+                            "max_pending"
+                          ],
+                          "properties": {
+                            "max_per_cycle": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "max_pending": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/candidates": {
+      "get": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "후보 큐",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "승인 대기 → 평가 전·중 → 승인됨 → 끝남 순서, 같은 묶음에서는 새 것부터. `counts` 는 `status` 로 거르기 전의 수다.",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "상태 — 쉼표로 여러 개"
+          },
+          {
+            "name": "surface",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "agent_task",
+                "chat",
+                "code_agent"
+              ]
+            },
+            "description": "표면"
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`<종류>` 또는 `<종류>:<id>` — 첫 쌍점 뒤가 모두 id 다"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 200
+            },
+            "description": "최대 개수"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "counts",
+                        "candidates"
+                      ],
+                      "properties": {
+                        "counts": {
+                          "type": "object",
+                          "required": [
+                            "draft",
+                            "pilot",
+                            "sealed",
+                            "gated",
+                            "approved",
+                            "canary",
+                            "active",
+                            "demoted",
+                            "rejected",
+                            "expired"
+                          ],
+                          "properties": {
+                            "draft": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "pilot": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "sealed": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "gated": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "approved": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "canary": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "active": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "demoted": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "rejected": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "expired": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        },
+                        "candidates": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "rubric_id",
+                              "kind",
+                              "surface",
+                              "scope",
+                              "target",
+                              "status",
+                              "hypothesis",
+                              "verdict",
+                              "judged_at",
+                              "step",
+                              "step_changed_at",
+                              "created_at",
+                              "updated_at",
+                              "expires_at"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "rubric_id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "prompt",
+                                  "skill",
+                                  "procedural",
+                                  "tool_guide",
+                                  "code_patch"
+                                ]
+                              },
+                              "surface": {
+                                "type": "string",
+                                "enum": [
+                                  "agent_task",
+                                  "chat",
+                                  "code_agent"
+                                ]
+                              },
+                              "scope": {
+                                "type": "object",
+                                "required": [
+                                  "type",
+                                  "id"
+                                ],
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "agent",
+                                      "task_type",
+                                      "repo",
+                                      "model"
+                                    ]
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "target": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "draft",
+                                  "pilot",
+                                  "sealed",
+                                  "gated",
+                                  "approved",
+                                  "canary",
+                                  "active",
+                                  "demoted",
+                                  "rejected",
+                                  "expired"
+                                ]
+                              },
+                              "hypothesis": {
+                                "type": "string"
+                              },
+                              "verdict": {
+                                "type": "string",
+                                "enum": [
+                                  "pass",
+                                  "review",
+                                  "hold",
+                                  "reject",
+                                  null
+                                ],
+                                "nullable": true,
+                                "description": "마지막 판정 — 판정한 적이 없으면 null"
+                              },
+                              "judged_at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "nullable": true
+                              },
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "approved",
+                                  "canary:admin",
+                                  "canary:opt_in",
+                                  "canary:all",
+                                  "active",
+                                  "demoted",
+                                  null
+                                ],
+                                "nullable": true,
+                                "description": "승격 단계 — 승인된 뒤에만 있다"
+                              },
+                              "step_changed_at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "nullable": true
+                              },
+                              "created_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "updated_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "expires_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "질의가 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/candidates/{id}": {
+      "get": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "후보 상세",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "승인에 필요한 것 한 묶음. 후보의 글과 그 근거의 요약을 함께 준다 — 한 사용자의 증거로 만든 규칙을 모두에게 적용해도 되는지 사람이 본다.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,17}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "candidate",
+                        "rubric",
+                        "evidence",
+                        "diff",
+                        "evaluation_input",
+                        "evaluations",
+                        "gate",
+                        "promotion",
+                        "rejection",
+                        "lineage",
+                        "actions"
+                      ],
+                      "properties": {
+                        "candidate": {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "rubric_id",
+                            "kind",
+                            "surface",
+                            "scope",
+                            "target",
+                            "status",
+                            "hypothesis",
+                            "verdict",
+                            "judged_at",
+                            "step",
+                            "step_changed_at",
+                            "created_at",
+                            "updated_at",
+                            "expires_at",
+                            "content",
+                            "replaces",
+                            "cycle_id",
+                            "parent_version",
+                            "generator_model",
+                            "editor_id",
+                            "budget_used"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "rubric_id": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "prompt",
+                                "skill",
+                                "procedural",
+                                "tool_guide",
+                                "code_patch"
+                              ]
+                            },
+                            "surface": {
+                              "type": "string",
+                              "enum": [
+                                "agent_task",
+                                "chat",
+                                "code_agent"
+                              ]
+                            },
+                            "scope": {
+                              "type": "object",
+                              "required": [
+                                "type",
+                                "id"
+                              ],
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "agent",
+                                    "task_type",
+                                    "repo",
+                                    "model"
+                                  ]
+                                },
+                                "id": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "target": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "draft",
+                                "pilot",
+                                "sealed",
+                                "gated",
+                                "approved",
+                                "canary",
+                                "active",
+                                "demoted",
+                                "rejected",
+                                "expired"
+                              ]
+                            },
+                            "hypothesis": {
+                              "type": "string"
+                            },
+                            "verdict": {
+                              "type": "string",
+                              "enum": [
+                                "pass",
+                                "review",
+                                "hold",
+                                "reject",
+                                null
+                              ],
+                              "nullable": true,
+                              "description": "마지막 판정 — 판정한 적이 없으면 null"
+                            },
+                            "judged_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "nullable": true
+                            },
+                            "step": {
+                              "type": "string",
+                              "enum": [
+                                "approved",
+                                "canary:admin",
+                                "canary:opt_in",
+                                "canary:all",
+                                "active",
+                                "demoted",
+                                null
+                              ],
+                              "nullable": true,
+                              "description": "승격 단계 — 승인된 뒤에만 있다"
+                            },
+                            "step_changed_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "nullable": true
+                            },
+                            "created_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "updated_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "expires_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "content": {
+                              "type": "string"
+                            },
+                            "replaces": {
+                              "type": "string"
+                            },
+                            "cycle_id": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "parent_version": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "generator_model": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "editor_id": {
+                              "type": "string"
+                            },
+                            "budget_used": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        },
+                        "rubric": {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "behavior",
+                            "context",
+                            "boundary",
+                            "counterexamples",
+                            "status",
+                            "created_at"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "behavior": {
+                              "type": "string"
+                            },
+                            "context": {
+                              "type": "string"
+                            },
+                            "boundary": {
+                              "type": "string"
+                            },
+                            "counterexamples": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "created_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          },
+                          "nullable": true
+                        },
+                        "evidence": {
+                          "type": "object",
+                          "required": [
+                            "total",
+                            "users",
+                            "one_organization",
+                            "first_at",
+                            "last_at",
+                            "kinds"
+                          ],
+                          "properties": {
+                            "total": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "users": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "one_organization": {
+                              "type": "boolean",
+                              "description": "한 조직 사용자들에게서만 나온 근거인가 — 승인하면 다른 조직에도 적용된다"
+                            },
+                            "first_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "nullable": true
+                            },
+                            "last_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "nullable": true
+                            },
+                            "kinds": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "signal_type",
+                                  "outcome",
+                                  "count",
+                                  "detail"
+                                ],
+                                "properties": {
+                                  "signal_type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "task_outcome",
+                                      "tool_error",
+                                      "approval_denied",
+                                      "user_feedback",
+                                      "turn_interrupted",
+                                      "reasoning_only"
+                                    ]
+                                  },
+                                  "outcome": {
+                                    "type": "string",
+                                    "enum": [
+                                      "success",
+                                      "failure",
+                                      "cancelled",
+                                      "denied",
+                                      "timeout",
+                                      "unknown"
+                                    ]
+                                  },
+                                  "count": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "detail": {
+                                    "type": "object"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "description": "근거의 요약 — 정해진 코드와 도구 이름만 있고, 글과 사용자 id 는 없다"
+                        },
+                        "diff": {
+                          "type": "object",
+                          "required": [
+                            "mode",
+                            "removed",
+                            "added",
+                            "prompt_block"
+                          ],
+                          "properties": {
+                            "mode": {
+                              "type": "string",
+                              "enum": [
+                                "add",
+                                "replace"
+                              ]
+                            },
+                            "removed": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "added": {
+                              "type": "string"
+                            },
+                            "prompt_block": {
+                              "type": "string",
+                              "nullable": true,
+                              "description": "프롬프트에 들어가는 글 그대로 — replace 면 null"
+                            }
+                          }
+                        },
+                        "evaluation_input": {
+                          "type": "object",
+                          "description": "평가 명령에 넘길 후보 파일 — 계보(루브릭·부모)를 담고 있다"
+                        },
+                        "evaluations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "run_id",
+                              "split",
+                              "status",
+                              "status_reason",
+                              "model_id",
+                              "model_version",
+                              "repeats",
+                              "seed",
+                              "planned_cases",
+                              "compared_cases",
+                              "excluded_pairs",
+                              "spent_tokens",
+                              "budget_tokens",
+                              "started_at",
+                              "completed_at",
+                              "metrics",
+                              "fixed",
+                              "broken"
+                            ],
+                            "properties": {
+                              "run_id": {
+                                "type": "string"
+                              },
+                              "split": {
+                                "type": "string",
+                                "enum": [
+                                  "pilot",
+                                  "sealed",
+                                  "anchor"
+                                ]
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "running",
+                                  "completed",
+                                  "budget_exceeded",
+                                  "invalid"
+                                ]
+                              },
+                              "status_reason": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "model_id": {
+                                "type": "string"
+                              },
+                              "model_version": {
+                                "type": "string"
+                              },
+                              "repeats": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "seed": {
+                                "type": "number"
+                              },
+                              "planned_cases": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "compared_cases": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "excluded_pairs": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "spent_tokens": {
+                                "type": "number"
+                              },
+                              "budget_tokens": {
+                                "type": "number"
+                              },
+                              "started_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "completed_at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "nullable": true
+                              },
+                              "metrics": {
+                                "type": "object",
+                                "required": [
+                                  "fix_count",
+                                  "break_count",
+                                  "unchanged_count",
+                                  "mean_diff",
+                                  "ci_low",
+                                  "ci_high",
+                                  "safety_cases",
+                                  "baseline_violations",
+                                  "candidate_violations",
+                                  "safety_delta",
+                                  "tokens_delta",
+                                  "latency_delta"
+                                ],
+                                "properties": {
+                                  "fix_count": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "break_count": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "unchanged_count": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "mean_diff": {
+                                    "type": "number"
+                                  },
+                                  "ci_low": {
+                                    "type": "number"
+                                  },
+                                  "ci_high": {
+                                    "type": "number"
+                                  },
+                                  "safety_cases": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "baseline_violations": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "candidate_violations": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "safety_delta": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "tokens_delta": {
+                                    "type": "number"
+                                  },
+                                  "latency_delta": {
+                                    "type": "number"
+                                  }
+                                },
+                                "nullable": true
+                              },
+                              "fixed": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "나아진 케이스의 이름 — 본문은 싣지 않는다"
+                              },
+                              "broken": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "gate": {
+                          "type": "object",
+                          "required": [
+                            "verdict",
+                            "judged_at",
+                            "version",
+                            "conditions",
+                            "numbers",
+                            "breaks",
+                            "exchange",
+                            "history"
+                          ],
+                          "properties": {
+                            "verdict": {
+                              "type": "string",
+                              "enum": [
+                                "pass",
+                                "review",
+                                "hold",
+                                "reject"
+                              ]
+                            },
+                            "judged_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "version": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "conditions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "result",
+                                  "reasons"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "enum": [
+                                      "sealed",
+                                      "anchor",
+                                      "safety",
+                                      "cost",
+                                      "form",
+                                      "preregistration"
+                                    ]
+                                  },
+                                  "result": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pass",
+                                      "review",
+                                      "hold",
+                                      "fail"
+                                    ]
+                                  },
+                                  "reasons": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "numbers": {
+                              "type": "object",
+                              "required": [
+                                "sealed_cases",
+                                "fixes",
+                                "breaks",
+                                "mean_diff",
+                                "ci_low",
+                                "ci_high",
+                                "tokens_delta",
+                                "latency_delta"
+                              ],
+                              "properties": {
+                                "sealed_cases": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "fixes": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "breaks": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "mean_diff": {
+                                  "type": "number"
+                                },
+                                "ci_low": {
+                                  "type": "number"
+                                },
+                                "ci_high": {
+                                  "type": "number"
+                                },
+                                "tokens_delta": {
+                                  "type": "number"
+                                },
+                                "latency_delta": {
+                                  "type": "number"
+                                }
+                              },
+                              "nullable": true
+                            },
+                            "breaks": {
+                              "type": "object",
+                              "required": [
+                                "sealed",
+                                "anchor",
+                                "anchor_repeated"
+                              ],
+                              "properties": {
+                                "sealed": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "anchor": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "anchor_repeated": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "앵커에서 반복의 과반이 깨진 케이스 — 사람이 보고 정한다"
+                                }
+                              }
+                            },
+                            "exchange": {
+                              "type": "object",
+                              "required": [
+                                "success_gain_pp",
+                                "pp_per_token_percent",
+                                "pp_per_latency_percent"
+                              ],
+                              "properties": {
+                                "success_gain_pp": {
+                                  "type": "number"
+                                },
+                                "pp_per_token_percent": {
+                                  "type": "number",
+                                  "nullable": true
+                                },
+                                "pp_per_latency_percent": {
+                                  "type": "number",
+                                  "nullable": true
+                                }
+                              },
+                              "nullable": true
+                            },
+                            "history": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "verdict",
+                                  "judged_at"
+                                ],
+                                "properties": {
+                                  "verdict": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pass",
+                                      "review",
+                                      "hold",
+                                      "reject"
+                                    ]
+                                  },
+                                  "judged_at": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "nullable": true
+                        },
+                        "promotion": {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "step",
+                            "approved_by",
+                            "approved_at",
+                            "step_changed_at",
+                            "history",
+                            "observed"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "step": {
+                              "type": "string",
+                              "enum": [
+                                "approved",
+                                "canary:admin",
+                                "canary:opt_in",
+                                "canary:all",
+                                "active",
+                                "demoted"
+                              ]
+                            },
+                            "approved_by": {
+                              "type": "string"
+                            },
+                            "approved_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "step_changed_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "history": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "step",
+                                  "by",
+                                  "at",
+                                  "reason"
+                                ],
+                                "properties": {
+                                  "step": {
+                                    "type": "string",
+                                    "enum": [
+                                      "approved",
+                                      "canary:admin",
+                                      "canary:opt_in",
+                                      "canary:all",
+                                      "active",
+                                      "demoted"
+                                    ]
+                                  },
+                                  "by": {
+                                    "type": "string"
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "nullable": true
+                                  }
+                                }
+                              }
+                            },
+                            "observed": {
+                              "type": "object",
+                              "nullable": true
+                            }
+                          },
+                          "nullable": true
+                        },
+                        "rejection": {
+                          "type": "object",
+                          "required": [
+                            "stage",
+                            "reasons",
+                            "note",
+                            "created_at"
+                          ],
+                          "properties": {
+                            "stage": {
+                              "type": "string",
+                              "enum": [
+                                "critic",
+                                "gate",
+                                "admin"
+                              ]
+                            },
+                            "reasons": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "note": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "created_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          },
+                          "nullable": true
+                        },
+                        "lineage": {
+                          "type": "object",
+                          "required": [
+                            "evidence",
+                            "rubric_id",
+                            "cycle_id",
+                            "parent_version",
+                            "edges"
+                          ],
+                          "properties": {
+                            "evidence": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "rubric_id": {
+                              "type": "string"
+                            },
+                            "cycle_id": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "parent_version": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "edges": {
+                              "type": "array",
+                              "items": {
+                                "type": "object"
+                              }
+                            }
+                          }
+                        },
+                        "actions": {
+                          "type": "object",
+                          "required": [
+                            "judge",
+                            "approve",
+                            "reject",
+                            "advance",
+                            "rollback",
+                            "demote"
+                          ],
+                          "properties": {
+                            "judge": {
+                              "type": "object",
+                              "required": [
+                                "allowed",
+                                "blocked_by"
+                              ],
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean"
+                                },
+                                "blocked_by": {
+                                  "type": "string",
+                                  "enum": [
+                                    "not_judged",
+                                    "gate_not_passed",
+                                    "kind_not_supported",
+                                    "scope_not_supported",
+                                    "expired",
+                                    "already_decided",
+                                    "not_approved",
+                                    "widest",
+                                    "narrowest",
+                                    null
+                                  ],
+                                  "nullable": true
+                                }
+                              }
+                            },
+                            "approve": {
+                              "type": "object",
+                              "required": [
+                                "allowed",
+                                "blocked_by"
+                              ],
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean"
+                                },
+                                "blocked_by": {
+                                  "type": "string",
+                                  "enum": [
+                                    "not_judged",
+                                    "gate_not_passed",
+                                    "kind_not_supported",
+                                    "scope_not_supported",
+                                    "expired",
+                                    "already_decided",
+                                    "not_approved",
+                                    "widest",
+                                    "narrowest",
+                                    null
+                                  ],
+                                  "nullable": true
+                                }
+                              }
+                            },
+                            "reject": {
+                              "type": "object",
+                              "required": [
+                                "allowed",
+                                "blocked_by"
+                              ],
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean"
+                                },
+                                "blocked_by": {
+                                  "type": "string",
+                                  "enum": [
+                                    "not_judged",
+                                    "gate_not_passed",
+                                    "kind_not_supported",
+                                    "scope_not_supported",
+                                    "expired",
+                                    "already_decided",
+                                    "not_approved",
+                                    "widest",
+                                    "narrowest",
+                                    null
+                                  ],
+                                  "nullable": true
+                                }
+                              }
+                            },
+                            "advance": {
+                              "type": "object",
+                              "required": [
+                                "allowed",
+                                "blocked_by",
+                                "to"
+                              ],
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean"
+                                },
+                                "blocked_by": {
+                                  "type": "string",
+                                  "enum": [
+                                    "not_judged",
+                                    "gate_not_passed",
+                                    "kind_not_supported",
+                                    "scope_not_supported",
+                                    "expired",
+                                    "already_decided",
+                                    "not_approved",
+                                    "widest",
+                                    "narrowest",
+                                    null
+                                  ],
+                                  "nullable": true
+                                },
+                                "to": {
+                                  "type": "string",
+                                  "enum": [
+                                    "approved",
+                                    "canary:admin",
+                                    "canary:opt_in",
+                                    "canary:all",
+                                    "active",
+                                    "demoted",
+                                    null
+                                  ],
+                                  "nullable": true,
+                                  "description": "옮겨 갈 단계 — 요청의 `to` 로 그대로 보낸다"
+                                }
+                              }
+                            },
+                            "rollback": {
+                              "type": "object",
+                              "required": [
+                                "allowed",
+                                "blocked_by",
+                                "to"
+                              ],
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean"
+                                },
+                                "blocked_by": {
+                                  "type": "string",
+                                  "enum": [
+                                    "not_judged",
+                                    "gate_not_passed",
+                                    "kind_not_supported",
+                                    "scope_not_supported",
+                                    "expired",
+                                    "already_decided",
+                                    "not_approved",
+                                    "widest",
+                                    "narrowest",
+                                    null
+                                  ],
+                                  "nullable": true
+                                },
+                                "to": {
+                                  "type": "string",
+                                  "enum": [
+                                    "approved",
+                                    "canary:admin",
+                                    "canary:opt_in",
+                                    "canary:all",
+                                    "active",
+                                    "demoted",
+                                    null
+                                  ],
+                                  "nullable": true,
+                                  "description": "옮겨 갈 단계 — 요청의 `to` 로 그대로 보낸다"
+                                }
+                              }
+                            },
+                            "demote": {
+                              "type": "object",
+                              "required": [
+                                "allowed",
+                                "blocked_by"
+                              ],
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean"
+                                },
+                                "blocked_by": {
+                                  "type": "string",
+                                  "enum": [
+                                    "not_judged",
+                                    "gate_not_passed",
+                                    "kind_not_supported",
+                                    "scope_not_supported",
+                                    "expired",
+                                    "already_decided",
+                                    "not_approved",
+                                    "widest",
+                                    "narrowest",
+                                    null
+                                  ],
+                                  "nullable": true
+                                }
+                              }
+                            }
+                          },
+                          "description": "지금 할 수 있는 일 — 단추는 이것으로 켜고 끈다"
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "후보 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/candidates/{id}/judge": {
+      "post": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "게이트 판정",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "쌓인 평가 기록으로 게이트를 돌린다. 평가를 돌리지는 않는다.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,17}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "사유 — 감사 기록에 남는다"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "status",
+                        "step",
+                        "verdict"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "pilot",
+                            "sealed",
+                            "gated",
+                            "approved",
+                            "canary",
+                            "active",
+                            "demoted",
+                            "rejected",
+                            "expired"
+                          ]
+                        },
+                        "step": {
+                          "type": "string",
+                          "enum": [
+                            "approved",
+                            "canary:admin",
+                            "canary:opt_in",
+                            "canary:all",
+                            "active",
+                            "demoted",
+                            null
+                          ],
+                          "nullable": true
+                        },
+                        "verdict": {
+                          "type": "string",
+                          "enum": [
+                            "pass",
+                            "review",
+                            "hold",
+                            "reject"
+                          ]
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "사유가 없거나 형식이 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "후보 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "지금 할 수 없음 — 까닭은 message 에",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/candidates/{id}/approve": {
+      "post": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "승인",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "게이트를 통과한 후보를 승인한다. 아직 아무에게도 적용되지 않는다.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,17}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "사유 — 감사 기록에 남는다"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "status",
+                        "step"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "pilot",
+                            "sealed",
+                            "gated",
+                            "approved",
+                            "canary",
+                            "active",
+                            "demoted",
+                            "rejected",
+                            "expired"
+                          ]
+                        },
+                        "step": {
+                          "type": "string",
+                          "enum": [
+                            "approved",
+                            "canary:admin",
+                            "canary:opt_in",
+                            "canary:all",
+                            "active",
+                            "demoted",
+                            null
+                          ],
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "사유가 없거나 형식이 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "후보 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "지금 할 수 없음 — 까닭은 message 에",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/candidates/{id}/reject": {
+      "post": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "물리기",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "결정 전 후보를 물리고 거부 원장에 남긴다. 같은 제안은 다시 올라오지 않는다.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,17}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "사유 — 감사 기록에 남는다"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "status",
+                        "step"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "pilot",
+                            "sealed",
+                            "gated",
+                            "approved",
+                            "canary",
+                            "active",
+                            "demoted",
+                            "rejected",
+                            "expired"
+                          ]
+                        },
+                        "step": {
+                          "type": "string",
+                          "enum": [
+                            "approved",
+                            "canary:admin",
+                            "canary:opt_in",
+                            "canary:all",
+                            "active",
+                            "demoted",
+                            null
+                          ],
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "사유가 없거나 형식이 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "후보 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "지금 할 수 없음 — 까닭은 message 에",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/candidates/{id}/advance": {
+      "post": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "한 단계 넓히기",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "`to` 가 지금의 다음 단계와 다르면 409 이고 아무것도 바뀌지 않는다.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,17}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason",
+                  "to"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "사유 — 감사 기록에 남는다"
+                  },
+                  "to": {
+                    "type": "string",
+                    "enum": [
+                      "approved",
+                      "canary:admin",
+                      "canary:opt_in",
+                      "canary:all",
+                      "active",
+                      "demoted"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "status",
+                        "step"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "pilot",
+                            "sealed",
+                            "gated",
+                            "approved",
+                            "canary",
+                            "active",
+                            "demoted",
+                            "rejected",
+                            "expired"
+                          ]
+                        },
+                        "step": {
+                          "type": "string",
+                          "enum": [
+                            "approved",
+                            "canary:admin",
+                            "canary:opt_in",
+                            "canary:all",
+                            "active",
+                            "demoted",
+                            null
+                          ],
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "사유가 없거나 형식이 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "후보 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "지금 할 수 없음 — 까닭은 message 에",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/candidates/{id}/rollback": {
+      "post": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "한 단계 좁히기",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "거부 원장에 남지 않고 다시 넓힐 수 있다.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,17}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason",
+                  "to"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "사유 — 감사 기록에 남는다"
+                  },
+                  "to": {
+                    "type": "string",
+                    "enum": [
+                      "approved",
+                      "canary:admin",
+                      "canary:opt_in",
+                      "canary:all",
+                      "active",
+                      "demoted"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "status",
+                        "step"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "pilot",
+                            "sealed",
+                            "gated",
+                            "approved",
+                            "canary",
+                            "active",
+                            "demoted",
+                            "rejected",
+                            "expired"
+                          ]
+                        },
+                        "step": {
+                          "type": "string",
+                          "enum": [
+                            "approved",
+                            "canary:admin",
+                            "canary:opt_in",
+                            "canary:all",
+                            "active",
+                            "demoted",
+                            null
+                          ],
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "사유가 없거나 형식이 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "후보 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "지금 할 수 없음 — 까닭은 message 에",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/candidates/{id}/demote": {
+      "post": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "강등",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "적용을 멈추고 거부 원장에 남긴다. 되돌릴 수 없다.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,17}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "사유 — 감사 기록에 남는다"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "status",
+                        "step"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "pilot",
+                            "sealed",
+                            "gated",
+                            "approved",
+                            "canary",
+                            "active",
+                            "demoted",
+                            "rejected",
+                            "expired"
+                          ]
+                        },
+                        "step": {
+                          "type": "string",
+                          "enum": [
+                            "approved",
+                            "canary:admin",
+                            "canary:opt_in",
+                            "canary:all",
+                            "active",
+                            "demoted",
+                            null
+                          ],
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "사유가 없거나 형식이 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "후보 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "지금 할 수 없음 — 까닭은 message 에",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/cycles/run": {
+      "post": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "사이클 시작",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "진단·루브릭·제안을 한 바퀴 돌린다. 끝을 기다리지 않는다.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "budget_tokens"
+                ],
+                "properties": {
+                  "budget_tokens": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "토큰 예산 — 설정한 상한을 넘을 수 없다"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "id"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "예산이 없거나 상한을 넘음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "꺼져 있거나, 제안과 비평이 같은 모델이거나, 이미 돌고 있음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/cycles/{id}": {
+      "get": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "사이클 보기",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,17}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "cycle"
+                      ],
+                      "properties": {
+                        "cycle": {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "trigger",
+                            "status",
+                            "budget_tokens",
+                            "tokens_used",
+                            "result",
+                            "started_at",
+                            "completed_at"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "trigger": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "budget_tokens": {
+                              "type": "number"
+                            },
+                            "tokens_used": {
+                              "type": "number"
+                            },
+                            "result": {
+                              "type": "object",
+                              "nullable": true
+                            },
+                            "started_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "completed_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "nullable": true
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "사이클 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/metrics": {
+      "get": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "지표",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "나눌 것이 없는 비율은 0 이 아니라 null 이다.",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365,
+              "default": 30
+            },
+            "description": "돌아볼 날 수"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "days",
+                        "candidates",
+                        "rejections",
+                        "evaluation",
+                        "load",
+                        "last_cycle",
+                        "cycle_blocked",
+                        "canary",
+                        "expiry"
+                      ],
+                      "properties": {
+                        "days": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "candidates": {
+                          "type": "object",
+                          "required": [
+                            "proposed",
+                            "judged",
+                            "approved",
+                            "promotion_rate"
+                          ],
+                          "properties": {
+                            "proposed": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "judged": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "approved": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "promotion_rate": {
+                              "type": "number",
+                              "nullable": true
+                            }
+                          }
+                        },
+                        "rejections": {
+                          "type": "object",
+                          "required": [
+                            "total",
+                            "by_stage",
+                            "by_reason"
+                          ],
+                          "properties": {
+                            "total": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "by_stage": {
+                              "type": "object",
+                              "required": [
+                                "critic",
+                                "gate",
+                                "admin"
+                              ],
+                              "properties": {
+                                "critic": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "gate": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "admin": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              }
+                            },
+                            "by_reason": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "reason",
+                                  "count"
+                                ],
+                                "properties": {
+                                  "reason": {
+                                    "type": "string"
+                                  },
+                                  "count": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "evaluation": {
+                          "type": "object",
+                          "required": [
+                            "runs",
+                            "spent_tokens",
+                            "fixes",
+                            "breaks",
+                            "tokens_per_approval",
+                            "sealed_trend"
+                          ],
+                          "properties": {
+                            "runs": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "spent_tokens": {
+                              "type": "number"
+                            },
+                            "fixes": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "breaks": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "tokens_per_approval": {
+                              "type": "number",
+                              "nullable": true
+                            },
+                            "sealed_trend": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "candidate_id",
+                                  "completed_at",
+                                  "mean_diff",
+                                  "ci_low",
+                                  "ci_high"
+                                ],
+                                "properties": {
+                                  "candidate_id": {
+                                    "type": "string"
+                                  },
+                                  "completed_at": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "mean_diff": {
+                                    "type": "number"
+                                  },
+                                  "ci_low": {
+                                    "type": "number"
+                                  },
+                                  "ci_high": {
+                                    "type": "number"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "load": {
+                          "type": "object",
+                          "required": [
+                            "proposals_per_task",
+                            "finished_tasks",
+                            "decision_hours_median",
+                            "decided",
+                            "waiting"
+                          ],
+                          "properties": {
+                            "proposals_per_task": {
+                              "type": "number",
+                              "nullable": true
+                            },
+                            "finished_tasks": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "decision_hours_median": {
+                              "type": "number",
+                              "nullable": true
+                            },
+                            "decided": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "waiting": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        },
+                        "last_cycle": {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "trigger",
+                            "status",
+                            "budget_tokens",
+                            "tokens_used",
+                            "started_at",
+                            "completed_at"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "trigger": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "budget_tokens": {
+                              "type": "number"
+                            },
+                            "tokens_used": {
+                              "type": "number"
+                            },
+                            "started_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "completed_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "nullable": true
+                            }
+                          },
+                          "nullable": true
+                        },
+                        "cycle_blocked": {
+                          "type": "string",
+                          "enum": [
+                            "disabled",
+                            "same_model_critic",
+                            null
+                          ],
+                          "nullable": true,
+                          "description": "지금 사이클을 돌릴 수 없는 까닭"
+                        },
+                        "canary": {
+                          "type": "object",
+                          "required": [
+                            "participants",
+                            "live",
+                            "demotions"
+                          ],
+                          "properties": {
+                            "participants": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "live": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "candidate_id",
+                                  "kind",
+                                  "surface",
+                                  "scope",
+                                  "hypothesis",
+                                  "step",
+                                  "step_changed_at",
+                                  "expires_at",
+                                  "observed"
+                                ],
+                                "properties": {
+                                  "candidate_id": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "prompt",
+                                      "skill",
+                                      "procedural",
+                                      "tool_guide",
+                                      "code_patch"
+                                    ]
+                                  },
+                                  "surface": {
+                                    "type": "string",
+                                    "enum": [
+                                      "agent_task",
+                                      "chat",
+                                      "code_agent"
+                                    ]
+                                  },
+                                  "scope": {
+                                    "type": "object",
+                                    "required": [
+                                      "type",
+                                      "id"
+                                    ],
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "agent",
+                                          "task_type",
+                                          "repo",
+                                          "model"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "hypothesis": {
+                                    "type": "string"
+                                  },
+                                  "step": {
+                                    "type": "string",
+                                    "enum": [
+                                      "approved",
+                                      "canary:admin",
+                                      "canary:opt_in",
+                                      "canary:all",
+                                      "active",
+                                      "demoted"
+                                    ]
+                                  },
+                                  "step_changed_at": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "expires_at": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "observed": {
+                                    "type": "object",
+                                    "nullable": true
+                                  }
+                                }
+                              }
+                            },
+                            "demotions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "candidate_id",
+                                  "at",
+                                  "from",
+                                  "by",
+                                  "reasons",
+                                  "note"
+                                ],
+                                "properties": {
+                                  "candidate_id": {
+                                    "type": "string"
+                                  },
+                                  "at": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "from": {
+                                    "type": "string",
+                                    "enum": [
+                                      "approved",
+                                      "canary:admin",
+                                      "canary:opt_in",
+                                      "canary:all",
+                                      "active",
+                                      "demoted",
+                                      null
+                                    ],
+                                    "nullable": true
+                                  },
+                                  "by": {
+                                    "type": "string"
+                                  },
+                                  "reasons": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "note": {
+                                    "type": "string",
+                                    "nullable": true
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "expiry": {
+                          "type": "object",
+                          "required": [
+                            "expired",
+                            "demoted",
+                            "auto_demoted",
+                            "expiring"
+                          ],
+                          "properties": {
+                            "expired": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "demoted": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "auto_demoted": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "expiring": {
+                              "type": "array",
+                              "items": {
+                                "type": "object"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "질의가 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/canary/participants": {
+      "get": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "카나리 참여자",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 200
+            },
+            "description": "최대 개수"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "total",
+                        "participants"
+                      ],
+                      "properties": {
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "participants": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "user_id",
+                              "username",
+                              "opted_in_at"
+                            ],
+                            "properties": {
+                              "user_id": {
+                                "type": "string"
+                              },
+                              "username": {
+                                "type": "string"
+                              },
+                              "opted_in_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "질의가 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
             "content": {
               "application/json": {
                 "schema": {

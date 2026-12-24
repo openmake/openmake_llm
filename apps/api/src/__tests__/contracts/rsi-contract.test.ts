@@ -7,6 +7,7 @@ import { expectContract } from './contract-validator';
 
 const mockQuery = jest.fn();
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({ query: mockQuery }) }));
+jest.mock('../../auth', () => ({ requireAuth: (req: Request, _res: Response, next: NextFunction) => { req.user = { id: 'u1' } as never; next(); } }));
 jest.mock('../../middlewares/api-key-auth', () => ({
     requireAuthOrApiKeyScope: () => (req: Request, _res: Response, next: NextFunction) => { req.user = { id: 'u1' } as never; next(); },
 }));
@@ -52,6 +53,38 @@ test('계약의 값 목록과 상한은 코드의 것과 같다', () => {
     });
     expect(Object.keys(evidenceDetail.properties)).toEqual(Object.keys(clientDetailSchema.shape));
     expect(evidenceDetail.properties.guidance_ids.maxItems).toBe(RSI_EVIDENCE.MAX_ENTRIES);
+});
+
+describe('/api/rsi/canary', () => {
+    const put = (body: object) => request(app).put('/api/rsi/canary').send(body);
+    const writes = () => mockQuery.mock.calls.filter(([sql]) => /^(INSERT|DELETE)/.test(String(sql))).map(([sql, params]) => [String(sql).split(' ')[0], params]);
+
+    it('참여를 받지 않으면 켤 수 없고, 끄기는 언제나 된다', async () => {
+        for (const overlay of [{}, { RSI_ENABLED: 'true' }, { RSI_INJECTION_ENABLED: 'true' }] as Array<Record<string, string>>) {
+            applySettingsOverlay(overlay);
+            expect((await put({ opted_in: true })).status).toBe(409);
+        }
+        expect(mockQuery).not.toHaveBeenCalled();
+        const off = await put({ opted_in: false });
+        expect([off.status, off.body.data]).toEqual([200, { opted_in: false, available: false }]);
+        expectContract('/api/rsi/canary', 'put', '200', off.body);
+        const state = await request(app).get('/api/rsi/canary');
+        expect(state.body.data).toEqual({ opted_in: false, available: false });
+        expectContract('/api/rsi/canary', 'get', '200', state.body);
+    });
+
+    it('켜져 있으면 본인의 참여만 바꾼다. 참여자 단계가 설정에 없으면 받지 않는다', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
+        expect((await put({ opted_in: true })).body.data).toEqual({ opted_in: true, available: true });
+        expect((await put({ opted_in: true, user_id: 'other' })).status).toBe(400);
+        expect((await put({ opted_in: 'yes' })).status).toBe(400);
+        expect(writes()).toEqual([['INSERT', ['u1']]]);
+        process.env.RSI_CANARY_STAGES = 'admin';
+        try {
+            applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
+            expect((await put({ opted_in: true })).status).toBe(409);
+        } finally { delete process.env.RSI_CANARY_STAGES; }
+    });
 });
 
 describe('POST /api/rsi/evidence', () => {

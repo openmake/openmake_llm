@@ -18,6 +18,7 @@ import { userAgentPaths } from './paths-user-agents';
 import { agentTaskPaths } from './paths-agent-tasks';
 import { conversationSharePaths } from './paths-conversation-shares';
 import { rsiPaths } from './paths-rsi';
+import { rsiAdminPaths } from './paths-rsi-admin';
 import { coreSchemas } from './schemas-core';
 
 /** API 설명 — Swagger UI 와 계약 산출물 공통 */
@@ -55,7 +56,7 @@ export const specTags = [
     { name: 'Model Assignments', description: '통합 모델 배정 (슬롯 — 역할·기능)' },
     { name: 'User Agents', description: '커스텀 에이전트 (user_agents)' },
     { name: 'Conversation Shares', description: '대화 읽기 전용 공유 (198)' },
-    { name: 'RSI', description: '자기개선 — 클라이언트 증거와 승격된 지침' }
+    { name: 'RSI', description: '자기개선 — 클라이언트 증거와 승격된 지침, 관리자 승인과 지표' }
 ];
 
 export const specPaths = {
@@ -69,6 +70,7 @@ export const specPaths = {
     ...agentTaskPaths,
     ...conversationSharePaths,
     ...rsiPaths,
+    ...rsiAdminPaths,
 };
 
 export const specComponents = {

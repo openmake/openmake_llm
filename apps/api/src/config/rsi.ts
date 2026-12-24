@@ -23,6 +23,20 @@ export const RSI_REASON_MAX_CHARS = 500;
 /** 관리자 목록 한 번에 주는 행 수의 상한 */
 export const RSI_ADMIN_LIST_MAX = 200;
 
+/** 관리자 승인 화면(rsi/review)과 지표(rsi/metrics) — 한 번에 보여 주는 양과 지표를 재는 기간 */
+export const RSI_REVIEW = {
+    MAX_EVIDENCE_KINDS: 20,
+    MAX_GATE_REPORTS: 20,
+    /** 승격 단계 이름(rsi/promotion 의 stepName)의 길이 */
+    STEP_MAX_CHARS: 32,
+    METRICS_DEFAULT_DAYS: 30,
+    METRICS_MAX_DAYS: 365,
+    /** 거부 이유의 종류, 봉인 점수의 추이, 강등 내역의 최대 수 */
+    MAX_REASONS: 20,
+    MAX_TREND: 50,
+    MAX_DEMOTIONS: 50,
+} as const;
+
 /** 승격된 지침의 주입(rsi/guidance) — 채팅 한 턴과 작업 하나에 싣는 양의 상한. 넘는 지침은 자르지 않고 통째로 뺀다 */
 export const RSI_GUIDANCE = {
     MAX_ITEMS: 5,

@@ -18,6 +18,9 @@ export const PENDING_STATUSES = ['draft', 'pilot', 'sealed', 'gated'] as const;
 export const JUDGEABLE_STATUSES = ['draft', 'pilot', 'sealed'] as const;
 /** 관리자가 승인해 적용 중인 후보 */
 export const LIVE_STATUSES = ['approved', 'canary', 'active'] as const;
+/** 끝난 후보 */
+export const CLOSED_STATUSES = ['demoted', 'rejected', 'expired'] as const;
+export const CANDIDATE_STATUSES = [...PENDING_STATUSES, ...LIVE_STATUSES, ...CLOSED_STATUSES] as const;
 
 export interface CandidateContent {
     kind: CandidateKind;

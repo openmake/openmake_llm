@@ -113,6 +113,16 @@ export class RsiCandidateRepository extends BaseRepository {
         return result.rows[0] ?? null;
     }
 
+    /** 결정한 뒤의 상태와 승격 단계 */
+    async currentStep(id: string): Promise<{ status: string; step: string | null }> {
+        const result = await this.query<{ status: string; step: string | null }>(
+            `SELECT c.status, CASE WHEN p.canary_stage IS NULL THEN p.stage ELSE p.stage || ':' || p.canary_stage END AS step
+               FROM rsi_candidates c LEFT JOIN rsi_promotions p ON p.candidate_id = c.id WHERE c.id = $1`, [id]);
+        const row = result.rows[0];
+        if (!row) throw new Error(`후보 ${id} 이(가) 사라졌습니다`);
+        return row;
+    }
+
     /** 아직 결정되지 않은 후보 수 */
     async countPending(): Promise<number> {
         const result = await this.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM rsi_candidates WHERE status = ANY($1::text[])', [[...PENDING_STATUSES]]);
@@ -130,6 +140,22 @@ export class RsiCandidateRepository extends BaseRepository {
                 c.hypothesis, c.editorId, c.generatorModel, c.budgetUsed, c.candidateHash, ttlDays],
         );
         return result.rows[0]?.id ?? null;
+    }
+
+    /** 관리자가 결정 전 후보를 물린다 — 상태와 거부 원장을 한 문장으로 바꾼다. 이미 결정됐거나 없으면 false. */
+    async reject(id: string, note: string): Promise<boolean> {
+        const result = await this.query(
+            `WITH c AS (
+                UPDATE rsi_candidates SET status = 'rejected', updated_at = NOW() WHERE id = $1 AND status = ANY($2::text[])
+                RETURNING id, candidate_hash, rubric_id, kind, surface, scope_type, scope_id
+             ), ledger AS (
+                INSERT INTO rsi_rejections (candidate_hash, stage, reasons, rubric_id, kind, surface, scope_type, scope_id, gate_snapshot)
+                SELECT candidate_hash, 'admin', ARRAY['rejected'], rubric_id, kind, surface, scope_type, scope_id, jsonb_build_object('note', $3::text) FROM c
+                ON CONFLICT (candidate_hash) DO NOTHING)
+             SELECT id FROM c`,
+            [id, [...PENDING_STATUSES], note],
+        );
+        return result.rows.length > 0;
     }
 
     /** 만료일이 지난 후보를 닫고, 끝난 지 retentionDays 가 지난 후보를 지운다. */

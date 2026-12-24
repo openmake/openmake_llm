@@ -26,7 +26,7 @@ export class RsiPromotionRepository extends BaseRepository {
      * 승인 — 승인자가 관리자이고, 후보가 승인 대기이며, 마지막 판정이 지금 내용에 대한 pass·review 일 때만. 아니면 null.
      * 만료는 승인한 때부터 다시 센다.
      */
-    async approve(p: { candidateId: string; approver: string; kinds: readonly string[]; scopeTypes: readonly string[]; ttlDays: number }): Promise<string | null> {
+    async approve(p: { candidateId: string; approver: string; reason?: string; kinds: readonly string[]; scopeTypes: readonly string[]; ttlDays: number }): Promise<string | null> {
         const result = await this.query<{ id: string }>(
             `WITH ready AS (
                 SELECT c.id, g.id AS report_id FROM rsi_candidates c
@@ -37,9 +37,9 @@ export class RsiPromotionRepository extends BaseRepository {
                 UPDATE rsi_candidates SET status = 'approved', expires_at = NOW() + make_interval(days => $5), updated_at = NOW()
                  WHERE id IN (SELECT id FROM ready) AND status = 'gated' RETURNING id)
              INSERT INTO rsi_promotions (candidate_id, gate_report_id, approved_by, history)
-             SELECT ready.id, ready.report_id, $2::text, jsonb_build_array(jsonb_build_object('stage', 'approved', 'by', $2::text, 'at', NOW()))
+             SELECT ready.id, ready.report_id, $2::text, jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('stage', 'approved', 'by', $2::text, 'at', NOW(), 'reason', $6::text)))
                FROM ready JOIN moved USING (id) RETURNING id::text`,
-            [p.candidateId, p.approver, [...p.kinds], [...p.scopeTypes], p.ttlDays],
+            [p.candidateId, p.approver, [...p.kinds], [...p.scopeTypes], p.ttlDays, p.reason ?? null],
         );
         return result.rows[0]?.id ?? null;
     }

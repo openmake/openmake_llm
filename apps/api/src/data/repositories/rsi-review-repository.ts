@@ -1,0 +1,187 @@
+/**
+ * @module data/repositories/rsi-review-repository
+ * @description 관리자 승인 화면의 조회 — 후보 큐와, 후보 하나의 근거·평가·판정·승격 기록. 읽기만 한다. 응답의 모양은 rsi/review 가 만든다.
+ */
+import type { RsiCanaryStage } from '../../config/rsi';
+import { LIVE_STATUSES, PENDING_STATUSES, type CandidateKind } from '../../rsi/candidate-types';
+import type { EvidenceScopeType, EvidenceSurface } from '../../rsi/evidence-types';
+import type { GateReport } from '../../rsi/gate';
+import type { PromotionStage } from '../../rsi/promotion';
+import { BaseRepository } from './base-repository';
+import { WITHIN_ONE_ORG } from './rsi-candidate-repository';
+import type { RejectionStage } from './rsi-rejection-repository';
+
+export interface CandidateFilter {
+    surface: EvidenceSurface | null;
+    scopeType: EvidenceScopeType | null;
+    scopeId: string | null;
+}
+
+/** 큐의 한 줄 */
+export interface QueueRow {
+    id: string;
+    rubric_id: string;
+    kind: CandidateKind;
+    surface: EvidenceSurface;
+    scope_type: EvidenceScopeType;
+    scope_id: string;
+    target: string | null;
+    status: string;
+    hypothesis: string;
+    created_at: Date;
+    updated_at: Date;
+    expires_at: Date;
+    /** 마지막 판정 */
+    verdict: GateReport['verdict'] | null;
+    judged_at: Date | null;
+    stage: PromotionStage | null;
+    canary_stage: RsiCanaryStage | null;
+    stage_changed_at: Date | null;
+}
+
+/** 단계를 옮긴 기록 한 줄(rsi_promotions.history) */
+export interface StageRecord { stage: PromotionStage; canary_stage?: RsiCanaryStage; by: string; at: string; reason?: string }
+
+export interface CandidateRow extends QueueRow {
+    candidate_hash: string;
+    content: string;
+    replaces: string;
+    cycle_id: string | null;
+    parent_version: string | null;
+    generator_model: string | null;
+    editor_id: string;
+    budget_used: number;
+    promotion_id: string | null;
+    approved_by: string | null;
+    approved_at: Date | null;
+    history: StageRecord[] | null;
+}
+
+export interface RubricRow {
+    id: string;
+    behavior: string;
+    context: string;
+    boundary: string;
+    counterexamples: string[];
+    status: string;
+    created_at: Date;
+}
+
+export interface EvidenceSummary {
+    total: number;
+    users: number;
+    /** 근거를 낸 사람이 모두 한 조직 사용자이고, 그 조직 밖에도 사용자가 있는가 — 승인하면 다른 조직에도 적용된다 */
+    one_organization: boolean;
+    first_at: Date | null;
+    last_at: Date | null;
+    kinds: Array<{ signal_type: string; outcome: string; count: number; detail: Record<string, unknown> }>;
+}
+
+/** 분할 하나의 평가 — 수치는 completed 일 때만 있다 */
+export interface EvaluationRow {
+    run_id: string;
+    split: string;
+    status: string;
+    status_reason: string | null;
+    model_id: string;
+    model_version: string;
+    repeats: number;
+    seed: number;
+    planned_cases: number;
+    compared_cases: number;
+    excluded_pairs: number;
+    spent_tokens: number;
+    budget_tokens: number;
+    started_at: Date;
+    completed_at: Date | null;
+    fix_count: number | null;
+    break_count: number | null;
+    unchanged_count: number | null;
+    mean_diff: number | null;
+    ci_low: number | null;
+    ci_high: number | null;
+    safety_cases: number | null;
+    baseline_violations: number | null;
+    candidate_violations: number | null;
+    safety_delta: number | null;
+    tokens_delta: number | null;
+    latency_delta: number | null;
+    case_results: Array<Record<string, string | number>>;
+}
+
+export interface RejectionNote { stage: RejectionStage; reasons: string[]; note: string | null; created_at: Date }
+
+const QUEUE_COLUMNS = `c.id::text, c.rubric_id::text, c.kind, c.surface, c.scope_type, c.scope_id, c.target, c.status, c.hypothesis,
+    c.created_at, c.updated_at, c.expires_at, g.verdict, g.created_at AS judged_at, p.stage, p.canary_stage, p.stage_changed_at`;
+const QUEUE_FROM = `FROM rsi_candidates c
+    LEFT JOIN LATERAL (SELECT verdict, created_at FROM rsi_gate_reports WHERE candidate_id = c.id ORDER BY id DESC LIMIT 1) g ON TRUE
+    LEFT JOIN rsi_promotions p ON p.candidate_id = c.id`;
+const FILTER = `($1::text IS NULL OR c.surface = $1) AND ($2::text IS NULL OR c.scope_type = $2) AND ($3::text IS NULL OR c.scope_id = $3)`;
+
+export class RsiReviewRepository extends BaseRepository {
+    /** 승인 대기 → 평가 전·중 → 승인됨 → 끝남 순서, 같은 묶음에서는 새 것부터 */
+    async listQueue(p: CandidateFilter & { statuses: readonly string[] | null; limit: number }): Promise<QueueRow[]> {
+        const result = await this.query<QueueRow>(
+            `SELECT ${QUEUE_COLUMNS} ${QUEUE_FROM} WHERE ${FILTER} AND ($4::text[] IS NULL OR c.status = ANY($4))
+              ORDER BY CASE WHEN c.status = 'gated' THEN 0 WHEN c.status = ANY($5::text[]) THEN 1 WHEN c.status = ANY($6::text[]) THEN 2 ELSE 3 END, c.id DESC LIMIT $7`,
+            [p.surface, p.scopeType, p.scopeId, p.statuses && [...p.statuses], [...PENDING_STATUSES], [...LIVE_STATUSES], p.limit],
+        );
+        return result.rows;
+    }
+
+    async countByStatus(p: CandidateFilter): Promise<Record<string, number>> {
+        const result = await this.query<{ status: string; n: number }>(
+            `SELECT c.status, COUNT(*)::int AS n FROM rsi_candidates c WHERE ${FILTER} GROUP BY c.status`, [p.surface, p.scopeType, p.scopeId]);
+        return Object.fromEntries(result.rows.map((r) => [r.status, r.n]));
+    }
+
+    async getCandidate(id: string): Promise<CandidateRow | null> {
+        const result = await this.query<CandidateRow>(
+            `SELECT ${QUEUE_COLUMNS}, c.candidate_hash, c.content, c.replaces, c.cycle_id::text, c.parent_version, c.generator_model, c.editor_id, c.budget_used,
+                    p.id::text AS promotion_id, p.approved_by, p.approved_at, p.history ${QUEUE_FROM} WHERE c.id = $1`, [id]);
+        return result.rows[0] ?? null;
+    }
+
+    /** 이 후보의 승격 id. 승인된 적이 없으면 null */
+    async promotionIdOf(candidateId: string): Promise<string | null> {
+        return (await this.query<{ id: string }>('SELECT id::text FROM rsi_promotions WHERE candidate_id = $1', [candidateId])).rows[0]?.id ?? null;
+    }
+
+    async getRubric(id: string): Promise<RubricRow | null> {
+        const result = await this.query<RubricRow>(
+            'SELECT id::text, behavior, context, boundary, counterexamples, status, created_at FROM rsi_rubrics WHERE id = $1', [id]);
+        return result.rows[0] ?? null;
+    }
+
+    /** 근거를 종류(지문)별로 센다. 그 실행에만 속한 값(instanceKeys)은 뺀다 — 사용자 id 와 원본을 가리키는 값은 내주지 않는다 */
+    async summarizeEvidence(rubricId: string, p: { instanceKeys: readonly string[]; limit: number }): Promise<EvidenceSummary> {
+        const linked = 'FROM rsi_rubric_evidence l JOIN rsi_evidence e ON e.id = l.evidence_id WHERE l.rubric_id = $1';
+        const [totals, kinds] = await Promise.all([
+            this.query<Omit<EvidenceSummary, 'kinds'>>(
+                `WITH u AS (SELECT COUNT(*)::int AS total, COALESCE(ARRAY_AGG(DISTINCT e.user_id) FILTER (WHERE e.user_id IS NOT NULL), '{}') AS ids,
+                                   MIN(e.ts) AS first_at, MAX(e.ts) AS last_at ${linked})
+                 SELECT total, cardinality(ids) AS users, ${WITHIN_ONE_ORG('u.ids')} AS one_organization, first_at, last_at FROM u`, [rubricId]),
+            this.query<EvidenceSummary['kinds'][number]>(
+                `SELECT e.signal_type, e.outcome, COUNT(*)::int AS count, (ARRAY_AGG(e.masked_payload - $2::text[] ORDER BY e.id DESC))[1] AS detail
+                   ${linked} GROUP BY e.signal_type, e.outcome, e.hash ORDER BY COUNT(*) DESC, MAX(e.id) DESC LIMIT $3`, [rubricId, [...p.instanceKeys], p.limit]),
+        ]);
+        return { ...totals.rows[0], kinds: kinds.rows };
+    }
+
+    /** 이 후보의 평가 기록 — 오래된 것부터 */
+    async listEvaluations(candidateId: string): Promise<EvaluationRow[]> {
+        const result = await this.query<EvaluationRow>(
+            `SELECT run_id, split, status, status_reason, model_id, model_version, repeats, seed::float8 AS seed, planned_cases, compared_cases, excluded_pairs,
+                    spent_tokens::float8 AS spent_tokens, budget_tokens::float8 AS budget_tokens, started_at, completed_at, fix_count, break_count, unchanged_count,
+                    mean_diff, ci_low, ci_high, safety_cases, baseline_violations, candidate_violations, safety_delta, tokens_delta, latency_delta, case_results
+               FROM rsi_evaluations WHERE candidate_id = $1 ORDER BY id`, [candidateId]);
+        return result.rows;
+    }
+
+    /** 물리거나 강등한 이유 — 사람이 적은 사유는 note 에 있다 */
+    async getRejection(candidateHash: string): Promise<RejectionNote | null> {
+        const result = await this.query<RejectionNote>(
+            `SELECT stage, reasons, gate_snapshot->>'note' AS note, created_at FROM rsi_rejections WHERE candidate_hash = $1`, [candidateHash]);
+        return result.rows[0] ?? null;
+    }
+}
