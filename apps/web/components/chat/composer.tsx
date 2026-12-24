@@ -29,7 +29,7 @@ import { canQueueFollowup, FOLLOWUP_QUEUE_MAX } from "@/lib/followup-queue";
 import { ModelChipMenu } from "./model-menu";
 import { DictationButton, useComposerDictation } from "./composer-dictation";
 import { mergeRestoredAttachments, mergeRestoredText } from "@/lib/composer-restore";
-import { detectFileTaskIntent, detectPresentationChatIntent, isFileDeliverableRequest } from "@/lib/file-task-intent";
+import { detectFileTaskIntent, detectPresentationChatIntent } from "@/lib/file-task-intent";
 import { detectReportTaskIntent } from "@/lib/report-task-intent";
 import { autoDelegationApprovalPolicy } from "@/lib/auto-delegation-approval";
 import { rerouteTaskToChat } from "@/lib/agent-task-chat-reroute";
@@ -465,12 +465,11 @@ export function Composer() {
       // 장기 실행은 작업 하나에만 — 보내면 끈다(다른 에이전트 옵션은 보낸 뒤에도 그대로 남는다).
       if (agentLongRunning) setAgentLongRunning(false);
     } else if (
-      !activeChatMode && (
-        (files.length > 0 && detectFileTaskIntent(text, files.map((f) => f.name)) && !detectPresentationChatIntent(text))
-        // 이미지만 붙인 요청 — 문서 파일(pptx·xlsx 등)을 만들어 달라는 말일 때만. "이 사진 분석해줘" 는 채팅이 이미지를 직접 본다
-        || (files.length === 0 && images.length > 0 && isFileDeliverableRequest(text, { hasAttachment: true }))
-      )
+      !activeChatMode &&
+      files.length > 0 && detectFileTaskIntent(text, files.map((f) => f.name)) && !detectPresentationChatIntent(text)
     ) {
+      // 이미지만 붙인 제작 요청("이 악보로 pptx 파일 만들어줘")은 여기서 정하지 않고 채팅으로 보낸다 — 서버가 로그인·샌드박스·아티팩트
+      // 의도까지 보고 맡긴다(services/chat-service/confirmed-delegation). 맡기지 못하는 턴은 채팅이 이미지를 보고 답한다.
       // 발표자료 제작 요청은 위임하지 않고 채팅 유지 — presentation-designer 스킬
       // (open-design 디자인 워크플로우)이 채팅 경로에 배선되어 있다. 단 명시적 pptx
       // 파일 요청은 detectPresentationChatIntent 가 false 라 기존대로 위임된다.
