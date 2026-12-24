@@ -15,6 +15,7 @@ import { parseEnvFile } from './env-file';
 import { validateConfig } from './env-validate';
 import { RELAXED_ENV_HINT } from './secure-defaults';
 import { DEFAULT_CONFIG } from './env-defaults';
+import { rsiEnvInput, toRsiConfig, type RsiConfig } from './rsi';
 import { isRoleModelFallbackMode, type RoleModelFallbackMode } from './role-model-fallback';
 import type { SupportedLanguageCode } from '../chat/language-policy';
 
@@ -201,6 +202,9 @@ export interface EnvConfig {
     knowledgeWorkerMode: 'inprocess' | 'external';
     /** 별도 worker 프로세스의 /health 포트(127.0.0.1) — 0 이면 열지 않는다 */
     knowledgeWorkerHealthPort: number;
+
+    /** RSI(자기개선) — 플래그·예산·카나리(config/rsi) */
+    rsi: RsiConfig;
 }
 
 /**
@@ -356,6 +360,7 @@ export function loadConfig(): EnvConfig {
         // Knowledge 수집 worker 모드
         KNOWLEDGE_WORKER_MODE: env('KNOWLEDGE_WORKER_MODE'),
         KNOWLEDGE_WORKER_HEALTH_PORT: env('KNOWLEDGE_WORKER_HEALTH_PORT'),
+        ...rsiEnvInput(env),
     });
 
     if (!parsedResult.success) {
@@ -521,6 +526,7 @@ export function loadConfig(): EnvConfig {
         // Knowledge 수집 worker 모드
         knowledgeWorkerMode: parsed.KNOWLEDGE_WORKER_MODE ?? DEFAULT_CONFIG.knowledgeWorkerMode,
         knowledgeWorkerHealthPort: parsed.KNOWLEDGE_WORKER_HEALTH_PORT ?? DEFAULT_CONFIG.knowledgeWorkerHealthPort,
+        rsi: toRsiConfig(parsed),
     };
 }
 

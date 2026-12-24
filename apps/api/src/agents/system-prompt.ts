@@ -25,6 +25,7 @@ const logger = createLogger('AgentSystem');
  * Harness 자가개선 주입 게이트 (기본 OFF).
  * ON 시에만 관리자가 승인한 프롬프트 개선 제안을 시스템 프롬프트에 추가한다.
  * 프로덕션 무변경 — 활성화는 승인된 제안 존재 + 이 플래그 둘 다 필요.
+ * RSI kill-switch(rsi/kill-switch)가 켜지면 이 플래그와 관계없이 넣지 않는다.
  */
 const AGENT_IMPROVEMENT_INJECTION_ENABLED = process.env.AGENT_IMPROVEMENT_INJECTION_ENABLED === 'true';
 
@@ -266,8 +267,9 @@ ${applyPromptPlaceholders(promptTemplate.workingOn, { phase: getPhaseLabel(selec
     // 2. Harness 자가개선 주입 (flag OFF 기본) — 관리자 승인된 개선 지침만 just-in-time 으로 추가.
     if (AGENT_IMPROVEMENT_INJECTION_ENABLED) {
         try {
+            const { readKillSwitch } = await import('../rsi/kill-switch');
             const { getAgentLearningSystem } = await import('./learning');
-            const additions = await getAgentLearningSystem().getApprovedPromptAdditions(agent.id);
+            const additions = (await readKillSwitch()).engaged ? [] : await getAgentLearningSystem().getApprovedPromptAdditions(agent.id);
             if (additions.length > 0) {
                 result += `\n\n## 개선 지침 (운영 피드백 반영)\n${additions.map(a => `- ${a}`).join('\n')}\n`;
                 logger.info(`자기개선 지침 ${additions.length}건 주입됨: ${agent.name} (${agent.id})`);

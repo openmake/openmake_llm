@@ -26,8 +26,9 @@ OpenMake 의 자기개선 루프(RSI)가 지키는 규칙이다. 무엇을 바�
 | `statistics` | 짝지은 비교(`evaluation/paired-comparison.ts`) |
 | `dataset` | 골든셋과 그 첨부 자료 |
 | `grader` | 골든셋을 읽고 채점하는 코드 |
+| `control` | 주입을 멈추는 kill-switch(`rsi/kill-switch.ts`) |
 
-목록과 sha256 은 [`ring0-manifest.json`](./ring0-manifest.json) 에 있다. 승격 게이트, 봉인 분할 목록, 노출 원장, kill-switch 가 만들어지면 같은 매니페스트에 넣는다.
+목록과 sha256 은 [`ring0-manifest.json`](./ring0-manifest.json) 에 있다. 승격 게이트, 봉인 분할 목록, 노출 원장이 만들어지면 같은 매니페스트에 넣는다.
 
 - RSI 코드는 Ring 0 을 **읽기만** 한다. 매니페스트를 갱신하는 명령도 부르지 않는다.
 - 검증: `node scripts/ci/rsi-ring0.mjs`. 같은 검사가 `npm run test:infra` 에 들어 있어 CI 가 PR 마다 돈다. 바뀐 파일, 없어진 파일, 등록되지 않은 새 골든셋이 있으면 실패한다.
@@ -152,4 +153,7 @@ registered_by:           # 등록한 역할(사람 | 스케줄러)
 - 제안을 만드는 쪽과 평가·판정하는 쪽은 코드와 역할을 나눈다.
 - 한 사용자의 증거로 만든 후보를 다른 사용자에게 적용하려면 이 문서의 승격 절차를 모두 거쳐야 한다.
 - 거부·실패한 후보도 원장에 남겨 같은 제안이 다시 올라오지 않게 한다.
-- kill-switch 가 켜지면 단계와 관계없이 모든 RSI 주입을 멈춘다.
+- kill-switch 가 켜지면 단계와 관계없이 모든 RSI 주입과 옛 F2 지침 주입을 멈춘다.
+  - 켜고 끄기: 관리자 `POST /api/admin/rsi/kill-switch` `{ "engaged": true, "reason": "…" }`. 감사 기록 `rsi.kill_switch_changed` 가 남고 운영 알림이 간다.
+  - 환경변수 `RSI_KILL_SWITCH=true` 로 켜면 API 로 풀 수 없다.
+  - 상태를 읽지 못하면 켜진 것으로 본다. 바꾼 프로세스에는 바로, 다른 프로세스에는 5초 안에 적용된다.

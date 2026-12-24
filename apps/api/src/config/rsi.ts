@@ -1,0 +1,98 @@
+/**
+ * RSI(측정 가능한 자기개선) 설정 — 플래그·예산·만료·카나리 단계. 규칙은 docs/rsi/protocol.md.
+ *
+ * 기본값은 전부 안전측이다: 수집·주입은 꺼짐, 예산은 하드캡, 카나리는 전체 공개를 포함하지 않는다.
+ * 값의 우선순위는 다른 운영 설정과 같다(DB `system_settings` > env > 기본값). 읽는 쪽은 `getConfig().rsi` 를 쓴다.
+ * env.schema 가 이 모듈의 스키마를 쓰므로 여기서 config/env 를 import 하지 않는다(순환).
+ *
+ * @module config/rsi
+ */
+import { z } from 'zod';
+
+/** 카나리 단계 — 좁은 곳에서 넓은 곳 순서. 설정은 이 순서를 지킨 부분집합이어야 한다 */
+export const RSI_CANARY_STAGE_ORDER = ['admin', 'opt_in', 'all'] as const;
+export type RsiCanaryStage = (typeof RSI_CANARY_STAGE_ORDER)[number];
+
+/** kill-switch 설정 키 — 전환 API 와 관리자 설정 화면이 같은 행을 쓴다 */
+export const RSI_KILL_SWITCH_KEY = 'RSI_KILL_SWITCH';
+/** 다른 프로세스가 바꾼 kill-switch 를 알아채는 데 걸리는 최대 시간(ms). 바꾼 프로세스에는 바로 적용된다 */
+export const RSI_KILL_SWITCH_CACHE_MS = 5_000;
+/** kill-switch 전환 사유 최대 글자 수 */
+export const RSI_REASON_MAX_CHARS = 500;
+
+const DEFAULTS = {
+    /** 사이클 1회(진단·루브릭·제안 생성)의 토큰 상한 — 평가는 제외. 근거는 프로토콜 6절 */
+    CYCLE_BUDGET_TOKENS: 200_000,
+    /** 후보 1개 평가(파일럿+봉인+앵커)의 토큰 상한 */
+    EVAL_BUDGET_TOKENS: 2_000_000,
+    CANDIDATE_TTL_DAYS: 90,
+    /** 전체 공개(all)는 명시해야 켜진다 — 데이터가 쌓이기 전까지 opt-in 을 유지한다 */
+    CANARY_STAGES: 'admin,opt_in',
+} as const;
+
+const TRUE_FALSE = ['true', 'false'] as const;
+const flag = z.enum(TRUE_FALSE).default('false');
+const positiveInt = (fallback: number) => z.coerce.number().int().positive().default(fallback);
+
+function parseStages(raw: string): string[] {
+    return raw.split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+function stagesInOrder(stages: readonly string[]): stages is RsiCanaryStage[] {
+    const ranks = stages.map((s) => RSI_CANARY_STAGE_ORDER.indexOf(s as RsiCanaryStage));
+    return ranks.length > 0 && ranks.every((rank, i) => rank >= 0 && (i === 0 || rank > ranks[i - 1]));
+}
+
+/** env.schema 에 펼쳐 넣는 조각 — 잘못된 값은 부팅에서 막는다 */
+export const rsiEnvShape = {
+    RSI_ENABLED: flag,
+    RSI_INJECTION_ENABLED: flag,
+    /** 승격은 사람이 승인한다. 켤 수 없는 플래그라 true 를 주면 무시하지 않고 부팅을 멈춘다 */
+    RSI_AUTO_PROMOTE: z.literal('false', { error: 'RSI_AUTO_PROMOTE 는 켤 수 없습니다 — 승격은 관리자 승인이 필요합니다' }).default('false'),
+    RSI_CYCLE_BUDGET_TOKENS: positiveInt(DEFAULTS.CYCLE_BUDGET_TOKENS),
+    RSI_EVAL_BUDGET_TOKENS: positiveInt(DEFAULTS.EVAL_BUDGET_TOKENS),
+    RSI_CANDIDATE_TTL_DAYS: positiveInt(DEFAULTS.CANDIDATE_TTL_DAYS),
+    RSI_CANARY_STAGES: z.string().default(DEFAULTS.CANARY_STAGES)
+        .transform(parseStages)
+        .refine(stagesInOrder, `RSI_CANARY_STAGES 는 ${RSI_CANARY_STAGE_ORDER.join(' → ')} 순서의 쉼표 목록이어야 합니다`),
+    [RSI_KILL_SWITCH_KEY]: flag,
+};
+
+const rsiEnvSchema = z.object(rsiEnvShape);
+type RsiEnv = z.output<typeof rsiEnvSchema>;
+
+/** 설정 원값에서 RSI 키만 뽑는다 — config/env 가 envSchema 에 넘길 때 쓴다 */
+export function rsiEnvInput(read: (key: string) => string | undefined): Record<string, string | undefined> {
+    return Object.fromEntries(Object.keys(rsiEnvShape).map((key) => [key, read(key)]));
+}
+
+export interface RsiConfig {
+    /** 증거 수집과 제안 생성 */
+    enabled: boolean;
+    /** 승격된 지침의 주입 — enabled 와 함께 켜져 있어야 한다. 평가를 거치지 않은 옛 F2 지침은 이 플래그로 켜지지 않는다 */
+    injectionEnabled: boolean;
+    /** 늘 false — 타입으로도 고정한다 */
+    autoPromote: false;
+    cycleBudgetTokens: number;
+    evalBudgetTokens: number;
+    candidateTtlDays: number;
+    canaryStages: readonly RsiCanaryStage[];
+}
+
+export function toRsiConfig(env: RsiEnv): RsiConfig {
+    return {
+        enabled: env.RSI_ENABLED === 'true',
+        injectionEnabled: env.RSI_INJECTION_ENABLED === 'true',
+        autoPromote: false,
+        cycleBudgetTokens: env.RSI_CYCLE_BUDGET_TOKENS,
+        evalBudgetTokens: env.RSI_EVAL_BUDGET_TOKENS,
+        candidateTtlDays: env.RSI_CANDIDATE_TTL_DAYS,
+        canaryStages: env.RSI_CANARY_STAGES as RsiCanaryStage[],
+    };
+}
+
+/** 아무것도 설정하지 않았을 때의 값 — 전부 꺼짐 */
+export const DEFAULT_RSI_CONFIG: RsiConfig = toRsiConfig(rsiEnvSchema.parse({}));
+
+/** 관리자가 재시작 없이 바꿀 수 있는 키 — system-settings-registry 가 등록한다. RSI_AUTO_PROMOTE 는 넣지 않는다 */
+export const RSI_LIVE_FLAG_KEYS = ['RSI_ENABLED', 'RSI_INJECTION_ENABLED', RSI_KILL_SWITCH_KEY] as const;

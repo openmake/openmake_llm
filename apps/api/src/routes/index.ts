@@ -50,6 +50,7 @@ export { adminAgentTaskSchedulesRouter } from './admin-agent-task-schedules.rout
 export { default as agentTaskTemplateRouter } from './agent-task-template.routes';
 export { agentTaskTriggerRouter, triggerReceiverRouter } from './agent-task-trigger.routes';
 export { default as agentSuggestionsRouter } from './agent-suggestions.routes';
+export { default as rsiAdminRouter } from './rsi-admin.routes';
 export { default as externalRouter } from './external.routes';
 // 🆕 Artifacts (2026-05-26 Phase 1): claude.ai-style 산출물 영속화
 export { default as artifactsRouter } from './artifacts.routes';

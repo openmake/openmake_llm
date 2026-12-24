@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "2f54f7794f40ea7c244e718267c40df8d7e205f6cb926bcf2262aec818802ee6",
+  "ring0Hash": "a0c1099ab051f4df3dd8cd6a6b688005a662a06ec51663de7e1dac729473f823",
   "files": {
     "apps/api/src/addons/deep-research/evaluation/citation-evaluator.ts": {
       "role": "grader",
@@ -193,9 +193,13 @@
       "role": "grader",
       "sha256": "ce32ce5cd6025fbfc99f20d33b7edc86877d315a9d282f1c151b60cb9a4b3375"
     },
+    "apps/api/src/rsi/kill-switch.ts": {
+      "role": "control",
+      "sha256": "d3f10b1dc939370d3b49af0d6b32c707e3071a757d6ab3969d7ac31732e8bc44"
+    },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "c2aae0575d9c3d0c9231090aaffa8bb8252a9d04489bdfad3f187110e96aad4c"
+      "sha256": "392a817a1445570e530cee044b45d6d3c31c98f744af91750f5d92bb854b64c6"
     }
   },
   "history": [
@@ -203,6 +207,11 @@
       "date": "2026-12-24",
       "reason": "최초 고정 — 평가셋·채점기·승격 통계·프로토콜 1.0",
       "ring0Hash": "2f54f7794f40ea7c244e718267c40df8d7e205f6cb926bcf2262aec818802ee6"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "kill-switch 를 Ring 0 에 추가하고 프로토콜 8절에 운영 방법을 적음",
+      "ring0Hash": "a0c1099ab051f4df3dd8cd6a6b688005a662a06ec51663de7e1dac729473f823"
     }
   ]
 }

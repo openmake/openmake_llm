@@ -18,6 +18,7 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', '__tests__']);
 export const RULES = [
   { role: 'protocol', pattern: /^docs\/rsi\/protocol\.md$/ },
   { role: 'statistics', pattern: /^apps\/api\/src\/evaluation\/paired-comparison\.ts$/ },
+  { role: 'control', pattern: /^apps\/api\/src\/rsi\/kill-switch\.ts$/ },
   { role: 'dataset', pattern: /^apps\/api\/src\/(?:.+\/)?evaluation\/(?:.+\/)?golden-[^/]+\.json$/ },
   { role: 'dataset', pattern: /^apps\/api\/src\/(?:.+\/)?evaluation\/(?:dataset|eval-profile)\.json$/ },
   { role: 'dataset', pattern: /^apps\/api\/src\/(?:.+\/)?evaluation\/(?:.+\/)?fixtures\/.+$/ },
