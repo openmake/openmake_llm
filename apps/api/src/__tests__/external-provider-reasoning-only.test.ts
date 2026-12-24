@@ -127,6 +127,8 @@ describe('External Provider — 추론만 온 턴', () => {
         expect(streamed).toBe(getEmptyAnswerNotice('ko'));
         expect(result).not.toContain('The user1');
         expect(streamed).not.toContain('두 번째');
+        // RSI 증거가 "생각만 하다 끝난 턴" 을 그냥 빈 답과 구분한다
+        expect(recordChatRequest).toHaveBeenLastCalledWith(expect.objectContaining({ errorCode: 'EMPTY_ANSWER', reasoningOnly: true }));
     });
 
     it('추론도 없이 두 번 다 빈 본문이면 빈 답변 대신 안내문으로 답하고, 요청 기록은 정상 완료와 구분한다(EMPTY_ANSWER)', async () => {
@@ -134,7 +136,7 @@ describe('External Provider — 추론만 온 턴', () => {
         const { result, calls } = await run([{ content: '' }, { content: '' }]);
         expect(calls.length).toBe(2);
         expect(result).toBe(getEmptyAnswerNotice('ko'));
-        expect(recordChatRequest).toHaveBeenCalledWith(expect.objectContaining({ status: 'error', errorCode: 'EMPTY_ANSWER' }));
+        expect(recordChatRequest).toHaveBeenCalledWith(expect.objectContaining({ status: 'error', errorCode: 'EMPTY_ANSWER', reasoningOnly: false }));
     });
 
     it('정상 답변은 종전처럼 ok 로 기록한다', async () => {

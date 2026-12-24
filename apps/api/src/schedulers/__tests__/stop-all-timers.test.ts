@@ -60,6 +60,8 @@ jest.mock('../../services/agent-task/schedule-runner', () => ({ startAgentTaskSc
 jest.mock('../../services/agent-task/upload-retention', () => ({ sweepExpiredTaskUploads: async () => ({ sweptTasks: 0, orphanDirs: 0, tmpFiles: 0 }) }));
 jest.mock('../../services/agent-task/chunk-store', () => ({ cleanupStaleChunkUploads: async () => undefined }));
 jest.mock('../../services/agent-task/task-retention', () => ({ sweepAgentTaskRetention: async () => undefined }));
+const mockEvidenceTick = jest.fn(async () => undefined);
+jest.mock('../../rsi/evidence-scheduler', () => ({ createEvidenceTick: () => mockEvidenceTick }));
 jest.mock('../../data/repositories/artifact-execution-repository', () => ({
     ArtifactExecutionRepository: class { deleteOlderThan = async () => 0; },
 }));
@@ -165,5 +167,23 @@ describe('메시지 이미지 고아 스윕 — 겹쳐 돌지 않고, 종료 때
         fireAll(); // 타이머를 멈춘 뒤 남은 발화가 와도 시작하지 않는다
         await flush();
         expect(mockSweepRuns).toHaveLength(2);
+    });
+});
+
+describe('RSI 증거 수집 — 플래그와 관계없이 등록하고(회차마다 읽는다) 종료 뒤에는 돌지 않는다', () => {
+    afterEach(() => { stopAllSchedulers(); jest.restoreAllMocks(); });
+
+    test('정한 주기로 등록하고, 멈춘 뒤 남은 발화는 새 회차를 열지 않는다', async () => {
+        const { RSI_EVIDENCE } = jest.requireActual('../../config/rsi');
+        const setIntervalSpy = jest.spyOn(global, 'setInterval');
+        mockEvidenceTick.mockClear();
+        await startAllSchedulers();
+        const fire = () => { for (const [fn, ms] of setIntervalSpy.mock.calls) if (ms === RSI_EVIDENCE.SWEEP_MS) (fn as () => void)(); };
+        fire();
+        await new Promise((r) => setImmediate(r));
+        expect(mockEvidenceTick).toHaveBeenCalledTimes(1);
+        stopAllSchedulers();
+        fire();
+        expect(mockEvidenceTick).toHaveBeenCalledTimes(1);
     });
 });

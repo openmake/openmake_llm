@@ -503,7 +503,7 @@ async function runPipeline(svc: ChatService,
 
     // 명명된 ctx — external-provider 가 orchestrationTelemetry(Stage 2)를 여기에 되돌려준다.
     const extStreamCtx: import('./external-provider').StreamFromExternalContext = {
-        agentSystemMessage: agentSysMsgForExternal,
+        agentId: extAgentSelection.primaryAgent, agentSystemMessage: agentSysMsgForExternal,
         enhancedMessage: orchestratedMessage,
         ...(orchestratorMedia ? { orchestratorMedia } : {}),
         ...orchestratorFields,

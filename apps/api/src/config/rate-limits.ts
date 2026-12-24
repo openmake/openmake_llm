@@ -295,6 +295,16 @@ export const RL_ADMIN = {
 } as const;
 
 /**
+ * RSI 클라이언트 레이트 리밋 — 증거는 묶음(최대 100건)으로 올리므로 따로 더 좁힌다. 한 사용자가 15분에 3,000건까지다.
+ */
+export const RL_RSI = {
+    windowMs: WINDOW_15M,
+    ipLimit: Number(process.env.RL_RSI_IP) || 240,
+    userLimit: Number(process.env.RL_RSI_USER) || 120,
+    evidenceLimit: Number(process.env.RL_RSI_EVIDENCE) || 30,
+} as const;
+
+/**
  * GET /metrics 스크레이프 레이트 리밋(#1477) — IP 당 1분 창. 스크레이퍼는 보통 15~60초 주기라 60회면 정상 scrape 를
  * 막지 않고, 인증 실패 반복도 같은 예산을 쓴다. 신원(JWT·API 키)은 보지 않는다 — 블랙리스트 DB 조회가 없게.
  */
@@ -363,6 +373,7 @@ const _windowMsInvariant = [
     { name: 'RL_INSTALL', cfg: RL_INSTALL },
     { name: 'RL_PUSH', cfg: RL_PUSH },
     { name: 'RL_ADMIN', cfg: RL_ADMIN },
+    { name: 'RL_RSI', cfg: RL_RSI },
     { name: 'RL_METRICS', cfg: RL_METRICS },
     { name: 'RL_CSP_REPORT', cfg: RL_CSP_REPORT },
     { name: 'RL_GDPR_EXPORT', cfg: RL_GDPR_EXPORT },

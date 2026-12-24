@@ -201,7 +201,7 @@ export async function runExternalStream(
     ctx.timings = timings;
     let errorCode: string | null = null;
     /** 본문 없이 끝나 안내문으로 답했는가(하네스 C3) — 요청 기록을 정상 완료와 구분한다 */
-    let emptyAnswer = false;
+    let emptyAnswer: { reasoningOnly: boolean } | null = null;
     let result: import('../../providers/i-provider').ChatStreamResult | undefined;
     let inputTokensTotal = 0;
     let outputTokensTotal = 0;
@@ -528,7 +528,7 @@ export async function runExternalStream(
             const notice = getEmptyAnswerNotice(ctx.resolvedLanguage || req.userLanguagePreference);
             onToken(notice, undefined);
             result = { ...result, content: notice };
-            emptyAnswer = true;
+            emptyAnswer = { reasoningOnly: !!result.thinking?.trim() };
         }
     } catch (err) {
         // 맡기지 못해 일반 경로로 다시 가는 요청은 실패가 아니다 — 요청 기록은 다시 간 쪽이 남긴다. 모델을 불렀으면 그 사용량만 남긴다.
@@ -555,7 +555,7 @@ export async function runExternalStream(
         `외부 provider 호출 완료: ${resolved.fullId} ` +
         `(in=${inputTokensTotal}, out=${outputTokensTotal}, tools=${tools.length}, prompt=${provenance.promptStaticHash?.slice(0, 12) ?? '-'}, toolset=${provenance.toolManifestHash.slice(0, 12)})`,
     );
-    recordChatRequestFireAndForget({ provenance, req, resolved, ctx, status: emptyAnswer ? 'error' : 'ok', ...(emptyAnswer ? { errorCode: CHAT_EMPTY_ANSWER_CODE } : {}), inputTokens: inputTokensTotal, outputTokens: outputTokensTotal, costUsdMicros: directCostUsdMicrosTotal });
+    recordChatRequestFireAndForget({ provenance, req, resolved, ctx, status: emptyAnswer ? 'error' : 'ok', ...(emptyAnswer ? { errorCode: CHAT_EMPTY_ANSWER_CODE, ...emptyAnswer } : {}), inputTokens: inputTokensTotal, outputTokens: outputTokensTotal, costUsdMicros: directCostUsdMicrosTotal });
 
     // 모델을 부르지 않은 턴(정해진 호출만으로 끝남)은 사용량이 없다
     if (timings.turns > 0) recordUsage({ finishReason: result.finishReason });

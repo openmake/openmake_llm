@@ -42,6 +42,12 @@ const PATTERNS: ReadonlyArray<readonly [RegExp, AgentTaskFailureClass]> = [
     [/aborted|connection error|internalservererror|^[45]\d\d\s/i, 'llm_error'],
 ];
 
+/** PURE: error 가 미리 정한 실패 코드면 그 코드. 예외 문구처럼 정해지지 않은 글은 돌려주지 않는다(증거 원장이 본문 없이 사유를 남길 때 쓴다). */
+export function knownAgentTaskFailureCode(error: string | null | undefined): string | undefined {
+    const e = (error ?? '').trim();
+    return Object.hasOwn(EXACT, e) ? e : undefined;
+}
+
 /** PURE: failed 작업의 error → 분류. 비어 있거나 모르는 문구는 unknown. */
 export function classifyAgentTaskFailure(error: string | null | undefined): AgentTaskFailureClass {
     const e = (error ?? '').trim();

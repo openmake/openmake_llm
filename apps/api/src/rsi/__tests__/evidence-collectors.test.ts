@@ -1,0 +1,219 @@
+/**
+ * 증거 수집기 — 에이전트 작업·채팅 신호를 정해진 어휘로 옮기고, 본문은 옮기지 않는지. 실행 경로의 연결도 여기서 본다.
+ */
+const query = jest.fn();
+jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({ query }) }));
+const executeTool = jest.fn();
+jest.mock('../../runtime-ports/tool-runtime', () => ({ getToolRuntime: () => ({ executeTool }) }));
+
+import type { Pool } from 'pg';
+import { applySettingsOverlay } from '../../config/env';
+import { RSI_EVIDENCE } from '../../config/rsi';
+import type { TerminalTaskRow, ToolSignalRow } from '../../data/repositories/rsi-evidence-repository';
+import { recordChatRequestFireAndForget } from '../../services/chat-service/chat-request-recorder';
+import { executeExternalTool } from '../../services/chat-service/external-tool-exec';
+import { agentTaskEvents, sweepAgentTaskEvidence } from '../agent-task-evidence';
+import { chatTurnEvents } from '../chat-evidence';
+import { createEvidenceTick } from '../evidence-scheduler';
+
+const at = new Date('2026-12-25T01:00:00Z');
+const task = (over: Partial<TerminalTaskRow> = {}): TerminalTaskRow => ({
+    id: 't1', user_id: '7', status: 'completed', model: 'm1', error: null, failure_class: null, completion_path: 'final_answer',
+    judge_verdict: 'achieved', verification_status: 'passed', executor: 'sandbox', unattended_origin: null,
+    completed_at: at, end_key: 'agent_task:t1:1', ...over,
+});
+const step = (over: Partial<ToolSignalRow>): ToolSignalRow => ({ task_id: 't1', tool_name: 'bash', denial: null, error_head: 'Error: boom', created_at: at, ...over });
+const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+/** rsi_evidence 에 넣으려 한 행 */
+const written = () => query.mock.calls.filter(([sql]) => String(sql).includes('INSERT INTO rsi_evidence')).flatMap(([, params]) => JSON.parse(params[0]));
+
+beforeEach(() => { jest.clearAllMocks(); query.mockReset(); query.mockResolvedValue({ rows: [], rowCount: 0 }); });
+afterEach(() => applySettingsOverlay({}));
+
+describe('에이전트 작업 → 증거', () => {
+    it.each([
+        [{ status: 'completed' }, 'success'],
+        [{ status: 'cancelled' }, 'cancelled'],
+        [{ status: 'failed', failure_class: 'goal_incomplete' }, 'failure'],
+        [{ status: 'failed', failure_class: 'timeout' }, 'timeout'],
+        [{ status: 'failed', failure_class: 'interrupted' }, 'unknown'],
+        [{ status: 'failed', failure_class: null }, 'failure'],
+    ] as const)('%j → %s', (over, outcome) => {
+        expect(agentTaskEvents(task(over), [])[0]).toMatchObject({ signalType: 'task_outcome', outcome, taskRef: 't1', dedupeKey: 'agent_task:t1:1' });
+    });
+
+    it('판정 결과를 싣고, 정해진 실패 코드가 아닌 오류 글은 싣지 않는다', () => {
+        const [known] = agentTaskEvents(task({ status: 'failed', failure_class: 'goal_incomplete', error: 'verification_failed', judge_verdict: 'not_achieved' }), []);
+        expect(known.payload).toEqual({
+            failure_class: 'goal_incomplete', failure_code: 'verification_failed', completion_path: 'final_answer',
+            judge_verdict: 'not_achieved', verification_status: 'passed',
+        });
+        const [free] = agentTaskEvents(task({ status: 'failed', failure_class: 'llm_error', error: '500 고객 명단.xlsx 처리 중 오류' }), []);
+        expect(JSON.stringify(free)).not.toContain('고객 명단');
+    });
+
+    it('도구 오류·승인 거부·정책 거절을 나누고, 같은 것은 묶어 센다', () => {
+        const events = agentTaskEvents(task(), [
+            step({ error_head: 'Error: request timed out after 30s' }), step({ error_head: 'Error: request timed out after 30s' }),
+            step({ tool_name: 'write_file', denial: { deniedReason: 'user' }, error_head: null }),
+            step({ tool_name: 'write_file', denial: { deniedReason: 'timeout' }, error_head: null }),
+            step({ tool_name: 'fetch', denial: { deniedPolicy: 'ssrf' }, error_head: null }),
+            step({ tool_name: 'fetch', denial: { deniedPolicy: 'circuit' }, error_head: null }),
+        ]).slice(1).map((e) => [e.signalType, e.outcome, e.payload]);
+        expect(events).toEqual([
+            ['tool_error', 'timeout', { tool: 'bash', error_kind: 'timeout', count: 2 }],
+            ['approval_denied', 'denied', { tool: 'write_file', reason: 'user', count: 1 }],
+            ['approval_denied', 'timeout', { tool: 'write_file', reason: 'timeout', count: 1 }],
+            ['tool_error', 'denied', { tool: 'fetch', policy: 'ssrf', count: 1 }],
+            ['tool_error', 'failure', { tool: 'fetch', policy: 'circuit', count: 1 }],
+        ]);
+    });
+
+    it('도구 신호 묶음은 상한까지만 남긴다 — 많이 난 것부터', () => {
+        const steps = Array.from({ length: 40 }, (_, i) => step({ tool_name: `tool${i}` }));
+        const events = agentTaskEvents(task(), [...steps, step({ tool_name: 'tool39' })]);
+        expect(events).toHaveLength(1 + RSI_EVIDENCE.MAX_TOOL_GROUPS);
+        expect(events[1].payload).toMatchObject({ tool: 'tool39', count: 2 });
+    });
+
+    it('범위는 실행 방식이다', () => {
+        expect(agentTaskEvents(task(), [])[0].scope).toEqual({ type: 'task_type', id: 'sandbox:interactive' });
+        expect(agentTaskEvents(task({ unattended_origin: 'schedule' }), [])[0].scope).toEqual({ type: 'task_type', id: 'sandbox:schedule' });
+    });
+
+    it('꺼져 있으면 끝난 작업을 읽지도 않는다', async () => {
+        expect(await sweepAgentTaskEvidence({ query } as unknown as Pool)).toBe(0);
+        expect(query).not.toHaveBeenCalled();
+    });
+});
+
+describe('채팅 → 증거', () => {
+    const turn = { requestId: 'r1', userId: '7', agentId: 'writer', model: 'm1' };
+    it.each([
+        [{ status: 'aborted', errorCode: 'CLIENT_ABORTED' }, 'turn_interrupted', 'cancelled'],
+        [{ status: 'error', errorCode: 'EMPTY_ANSWER', reasoningOnly: true }, 'reasoning_only', 'failure'],
+        [{ status: 'error', errorCode: 'EMPTY_ANSWER', reasoningOnly: false }, 'task_outcome', 'failure'],
+        [{ status: 'error', errorCode: 'UPSTREAM_ERROR' }, 'task_outcome', 'failure'],
+    ] as const)('%j → %s/%s', (end, signalType, outcome) => {
+        expect(chatTurnEvents({ ...turn, ...end })).toEqual([expect.objectContaining({
+            surface: 'chat', signalType, outcome, scope: { type: 'agent', id: 'writer' }, taskRef: 'r1', payload: { error_code: end.errorCode },
+        })]);
+    });
+    it('정상으로 끝난 턴은 남기지 않는다', () => {
+        expect(chatTurnEvents({ ...turn, status: 'ok' })).toEqual([]);
+    });
+});
+
+describe('실행 경로 연결', () => {
+    const deps = { currentUserContext: { userId: 7, role: 'user' }, allowedTools: [] } as unknown as Parameters<typeof executeExternalTool>[0];
+    const endTurn = (status: 'ok' | 'error' | 'aborted') => recordChatRequestFireAndForget({
+        provenance: { requestId: 'r1', promptBlocks: [], toolManifestHash: 'h', toolNames: [], toolManifestJson: '[]' },
+        req: { userId: '7', message: '비밀 질문' } as never, resolved: { fullId: 'local/m1', providerId: 'local' } as never,
+        ctx: { agentId: 'writer' }, status, errorCode: status === 'ok' ? null : 'CLIENT_ABORTED', inputTokens: 1, outputTokens: 0,
+    });
+    const failTool = (signal?: AbortSignal) => {
+        executeTool.mockResolvedValue({ isError: true, content: [{ type: 'text', text: 'request timed out: 고객 명단 검색' }] });
+        return executeExternalTool(deps, 'web_search', { query: '고객 명단' }, undefined, signal);
+    };
+
+    it('꺼져 있으면 채팅 턴·도구 실패가 증거를 남기지 않고 결과도 같다', async () => {
+        endTurn('aborted');
+        const off = await failTool();
+        await settle();
+        expect(written()).toEqual([]);
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        expect(await failTool()).toBe(off);
+    });
+
+    it('켜져 있으면 중단된 턴을 남긴다 — 질문은 싣지 않는다', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        endTurn('aborted');
+        endTurn('ok');
+        await settle();
+        expect(written()).toEqual([expect.objectContaining({ signal_type: 'turn_interrupted', outcome: 'cancelled', user_id: '7', scope_id: 'writer', task_ref: 'r1' })]);
+        expect(JSON.stringify(written())).not.toContain('비밀 질문');
+    });
+
+    it('켜져 있으면 도구 실패를 종류로만 남긴다 — 도구가 던져도 같다', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        await failTool();
+        executeTool.mockRejectedValue(new Error('connect ECONNREFUSED 고객 명단'));
+        await executeExternalTool(deps, 'web_search', {});
+        await settle();
+        expect(written().map((r) => [r.signal_type, r.outcome, r.masked_payload])).toEqual([
+            ['tool_error', 'timeout', { tool: 'web_search', error_kind: 'timeout' }],
+            ['tool_error', 'failure', { tool: 'web_search', error_kind: 'provider' }],
+        ]);
+        expect(JSON.stringify(written())).not.toContain('고객 명단');
+    });
+
+    it('정책이 막은 호출은 거절로 남긴다', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        executeTool.mockResolvedValue({ isError: true, content: [{ type: 'text', text: 'blocked' }], denial: { kind: 'egress' } });
+        await executeExternalTool(deps, 'web_search', {});
+        await settle();
+        expect(written()).toEqual([expect.objectContaining({ outcome: 'denied', masked_payload: { tool: 'web_search', policy: 'egress' } })]);
+    });
+
+    it('사용자가 멈춘 도구 호출은 도구 오류로 세지 않는다', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        const stop = new AbortController();
+        executeTool.mockImplementation(async () => { stop.abort(); throw new Error('aborted'); });
+        await executeExternalTool(deps, 'web_search', {}, undefined, stop.signal);
+        await settle();
+        expect(written()).toEqual([]);
+    });
+});
+
+describe('주기 작업', () => {
+    const pool = { query } as unknown as Pool;
+    const purges = () => query.mock.calls.filter(([sql]) => String(sql).startsWith('DELETE FROM')).map(([sql, params]) => [/FROM (\w+)/.exec(sql)?.[1], params]);
+
+    const stored = (value: boolean) => query.mockImplementation(async (sql: string) => ({ rows: sql.includes('AS stored') ? [{ stored: value }] : [], rowCount: 0 }));
+    const hour = RSI_EVIDENCE.PURGE_MS;
+    afterEach(() => jest.useRealTimers());
+
+    it('켠 적 없는 설치에서는 남은 것이 있는지 한 번만 확인하고, 그 뒤로 DB 를 건드리지 않는다', async () => {
+        jest.useFakeTimers();
+        stored(false);
+        const tick = createEvidenceTick(() => pool);
+        for (let i = 0; i < 5; i++) { await tick(); jest.advanceTimersByTime(hour); }
+        expect(query).toHaveBeenCalledTimes(1);
+        expect(purges()).toEqual([]);
+    });
+
+    it('켰다가 끈 설치에 남은 증거는 주기마다 한 번 정리한다 — 루브릭 초안과 증거의 보존 일수는 따로다', async () => {
+        jest.useFakeTimers();
+        process.env.RSI_RUBRIC_DRAFT_RETENTION_DAYS = '30';
+        try {
+            applySettingsOverlay({});
+            stored(true);
+            const tick = createEvidenceTick(() => pool);
+            await tick();
+            await tick();
+            expect(purges()).toEqual([['rsi_rubrics', [30]], ['rsi_evidence', [90]]]);
+            jest.advanceTimersByTime(hour);
+            await tick();
+            expect(purges()).toHaveLength(4);
+        } finally { delete process.env.RSI_RUBRIC_DRAFT_RETENTION_DAYS; }
+    });
+
+    it('쉬고 있다가도 켜면 다시 수집하고 정리한다', async () => {
+        jest.useFakeTimers();
+        stored(false);
+        const tick = createEvidenceTick(() => pool);
+        await tick();
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        jest.advanceTimersByTime(hour);
+        await tick();
+        expect(query.mock.calls.some(([sql]) => String(sql).includes('FROM agent_tasks'))).toBe(true);
+        expect(purges()).toHaveLength(2);
+    });
+
+    it('수집이 실패해도 정리는 하고, 밖으로 던지지 않는다', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        query.mockImplementation(async (sql: string) => { if (sql.includes('FROM agent_tasks')) throw new Error('syntax'); return { rows: [], rowCount: 0 }; });
+        await expect(createEvidenceTick(() => pool)()).resolves.toBeUndefined();
+        expect(purges()).toHaveLength(2);
+    });
+});
