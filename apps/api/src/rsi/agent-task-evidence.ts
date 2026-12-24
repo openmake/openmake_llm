@@ -16,7 +16,7 @@ import { RSI_EVIDENCE } from '../config/rsi';
 import { RsiEvidenceRepository, type TerminalTaskRow, type ToolSignalRow } from '../data/repositories/rsi-evidence-repository';
 import { classifyToolError } from '../tool-contract/tool-error-classifier';
 import { appendEvidence } from './evidence-ledger';
-import { GUIDANCE_STEP_TYPE, guidanceIdsFromNote } from './guidance-note';
+import { droppedIdsFromNote, GUIDANCE_STEP_TYPE, guidanceIdsFromNote } from './guidance-note';
 import type { EvidenceEvent, EvidenceOutcome, EvidenceSignalType } from './evidence-types';
 
 function taskOutcome(task: TerminalTaskRow): EvidenceOutcome {
@@ -54,7 +54,8 @@ export function agentTaskEvents(task: TerminalTaskRow, steps: readonly ToolSigna
         surface: 'agent_task', scope: { type: 'task_type', id: agentTaskType(task) }, userId: task.user_id, modelId: task.model, taskRef: task.id,
     } as const;
     const groups = new Map<string, { signal: ToolSignal; count: number; last: Date }>();
-    const guidanceIds = steps.filter((s) => s.step_type === GUIDANCE_STEP_TYPE).flatMap((s) => guidanceIdsFromNote(s.error_head ?? ''));
+    const notes = steps.filter((s) => s.step_type === GUIDANCE_STEP_TYPE).map((s) => s.error_head ?? '');
+    const [guidanceIds, droppedIds] = [notes.flatMap(guidanceIdsFromNote), notes.flatMap(droppedIdsFromNote)];
     for (const step of steps.filter((s) => s.step_type !== GUIDANCE_STEP_TYPE)) {
         const signal = toolSignal(step);
         const key = [signal.signalType, ...Object.values(signal.payload)].join('|');
@@ -73,6 +74,7 @@ export function agentTaskEvents(task: TerminalTaskRow, steps: readonly ToolSigna
                 ...(task.judge_verdict ? { judge_verdict: task.judge_verdict } : {}),
                 ...(task.verification_status ? { verification_status: task.verification_status } : {}),
                 ...(guidanceIds.length > 0 ? { guidance_ids: [...new Set(guidanceIds)] } : {}),
+                ...(droppedIds.length > 0 ? { guidance_dropped_ids: [...new Set(droppedIds)] } : {}),
             },
         },
         ...kept.map(([key, { signal, count, last }]): EvidenceEvent => ({

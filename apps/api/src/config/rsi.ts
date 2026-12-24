@@ -30,6 +30,8 @@ export const RSI_REVIEW = {
     MAX_LIST_EVIDENCE_KINDS: 5,
     /** 계보에 싣는, 같은 루브릭에서 나온 후보의 수 */
     MAX_SIBLINGS: 20,
+    /** 지표에 싣는, 지침이 적용 중이거나 넘친 범위의 수 */
+    MAX_SCOPES: 50,
     MAX_GATE_REPORTS: 20,
     /** 승격 단계 이름(rsi/promotion 의 stepName)의 길이 */
     STEP_MAX_CHARS: 32,
@@ -60,6 +62,8 @@ export const RSI_EXPIRY = {
 export const RSI_GUIDANCE = {
     MAX_ITEMS: 5,
     MAX_CHARS: 2_400,
+    /** 상한을 넘어 빠진 지침을 증거에 남기는 수 */
+    MAX_DROPPED_IDS: 20,
     /** 표면 하나에서 한 번에 읽는 지침 수 — 범위는 읽은 뒤에 가린다 */
     MAX_ROWS: 200,
     /** 사용자·표면마다 조회 결과를 다시 쓰는 시간(ms)과 담아 두는 수. 단계를 바꾼 프로세스에는 바로, 다른 프로세스에는 이 시간 안에 적용된다 */
@@ -92,7 +96,7 @@ export const RSI_EVIDENCE = {
     /** 클라이언트가 한 번에 올리는 이벤트 수 */
     CLIENT_BATCH_MAX: 100,
     /** 같은 종류인지 가를 때 보지 않는 값 — 횟수·시간·차례와 그 실행에만 속한 해시. 넣으면 같은 실패가 저마다 다른 종류가 된다 */
-    INSTANCE_KEYS: ['count', 'client_version', 'question', 'n', 'turns', 'tool_calls', 'tool_errors', 'denied', 'seconds', 'target', 'guidance_ids'],
+    INSTANCE_KEYS: ['count', 'client_version', 'question', 'n', 'turns', 'tool_calls', 'tool_errors', 'denied', 'seconds', 'target', 'guidance_ids', 'guidance_dropped_ids'],
 } as const;
 
 /** 루브릭 생성(rsi/rubric) — 실패 증거 묶음에서 초안을 만드는 LLM 호출과 검증의 상한 */

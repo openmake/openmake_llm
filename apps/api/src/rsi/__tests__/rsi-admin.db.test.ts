@@ -133,7 +133,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         expect([Object.values(counts), candidates]).toEqual([Array(10).fill(0), []]);
         expect(await read('/metrics')).toMatchObject({
             days: 30, candidates: { proposed: 0, promotion_rate: null }, rejections: { total: 0, by_stage: { critic: 0, gate: 0, admin: 0, canary: 0, expiry: 0 } }, evaluation: { tokens_per_approval: null, sealed_trend: [] },
-            load: { proposals_per_task: null, decision_hours_median: null }, last_cycle: null, cycle_blocked: 'disabled', canary: { participants: 0, live: [], demotions: [] },
+            load: { proposals_per_task: null, decision_hours_median: null }, last_cycle: null, cycle_blocked: 'disabled', canary: { participants: 0, live: [], demotions: [], scopes: [] },
         });
         expect(await read('/canary/participants')).toEqual({ total: 0, participants: [] });
         expect((await request(app).get(`${BASE}/candidates/999`)).status).toBe(404);
@@ -297,6 +297,26 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         expect(m.canary.live).toEqual([expect.objectContaining({ candidate_id: approved, step: 'approved', observed: null })]);
         expect((await read('/metrics?days=60')).candidates.proposed).toBe(4);
         expect((await request(app).get(`${BASE}/metrics?days=0`)).status).toBe(400);
+    });
+
+    it('지표는 범위마다 적용 중인 지침의 수와, 상한을 넘어 빠진 턴의 수를 준다', async () => {
+        const [a, b, waiting, other] = [await candidate(), await candidate(), await candidate(), await candidate({ scope: 'other' })];
+        for (const id of [a, b, waiting, other]) await act(id, 'approve');
+        for (const id of [a, b, other]) await act(id, 'advance', { to: 'canary:admin' });
+        const promotion = async (id: string): Promise<string> => (await detail(id)).promotion.id;
+        const evidence = async (dropped: string[], ago = '1 hour', source = 'server') => mockPool.query(`INSERT INTO rsi_evidence (ts, surface, source, signal_type, outcome, scope_type, scope_id, masked_payload, hash)
+            VALUES (NOW() - $1::interval, 'agent_task', $2, 'task_outcome', 'success', 'task_type', 's', $3, $4)`, [ago, source, { guidance_ids: ['1'], ...(dropped.length ? { guidance_dropped_ids: dropped } : {}) }, hash()]);
+        // 같은 턴에서 둘이 빠져도 한 번이다. 기간 밖의 것, 클라이언트가 올린 것, 넘치지 않은 것은 세지 않는다
+        await evidence([await promotion(a), await promotion(b)]);
+        await evidence([await promotion(b)]);
+        await evidence([await promotion(a)], '40 days');
+        await evidence([await promotion(a)], '1 hour', 'client');
+        await evidence([]);
+        const scope = (id: string) => ({ surface: 'agent_task', scope: { type: 'task_type', id } });
+        expect((await read('/metrics')).canary.scopes).toEqual([{ ...scope('sandbox:interactive'), live: 2, overflow: 2 }, { ...scope('other'), live: 1, overflow: 0 }]);
+        // 적용 중인 것이 없어도 그 기간에 넘친 범위는 보인다
+        for (const id of [a, b, other]) await act(id, 'demote');
+        expect((await read('/metrics')).canary.scopes).toEqual([{ ...scope('sandbox:interactive'), live: 0, overflow: 2 }]);
     });
 
     it('카나리 감시가 견준 수치를 상세와 지표에 싣고, 감시가 내린 것은 자동 강등으로 센다', async () => {

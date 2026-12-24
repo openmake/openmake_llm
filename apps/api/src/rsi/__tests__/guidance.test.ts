@@ -7,7 +7,7 @@ import { guidanceBlock, withGuidanceBlock } from '../../prompts/rsi-guidance';
 import { rsiTurnContext } from '../../services/chat-service/rsi-guidance';
 import { createTaskGuidance } from '../../services/agent-task/rsi-guidance';
 import { modelInScope, resolveGuidance, selectGuidance, setGuidanceSource, type GuidanceItem } from '../guidance';
-import { guidanceIdsFromNote, guidanceNote } from '../guidance-note';
+import { droppedIdsFromNote, guidanceIdsFromNote, guidanceNote } from '../guidance-note';
 import * as killSwitch from '../kill-switch';
 import { nextStep } from '../promotion';
 
@@ -53,12 +53,23 @@ describe('범위', () => {
     });
 });
 
-it('상한을 넘는 지침은 자르지 않고 통째로 뺀다', async () => {
+it('상한을 넘는 지침은 자르지 않고 통째로 빼고, 뺀 것을 알린다', async () => {
+    const onDropped = jest.fn();
     const long = '가'.repeat(RSI_GUIDANCE.MAX_CHARS - 10);
     source.mockResolvedValue([item({ id: 'a', text: long }), item({ id: 'b', text: '나'.repeat(11) }), item({ id: 'c', text: '다'.repeat(10) })]);
-    expect((await selectGuidance({ userId: 'u', surface: 'chat', taskType: 'chat' })).map((i) => i.id)).toEqual(['a', 'c']);
+    expect((await selectGuidance({ userId: 'u', surface: 'chat', taskType: 'chat' }, onDropped)).map((i) => i.id)).toEqual(['a', 'c']);
+    expect(onDropped.mock.calls).toEqual([[['b']]]);
     source.mockResolvedValue(Array.from({ length: RSI_GUIDANCE.MAX_ITEMS + 3 }, (_, i) => item({ id: String(i) })));
-    expect(await selectGuidance({ userId: 'u', surface: 'chat', taskType: 'chat' })).toHaveLength(RSI_GUIDANCE.MAX_ITEMS);
+    expect(await selectGuidance({ userId: 'u', surface: 'chat', taskType: 'chat' }, onDropped)).toHaveLength(RSI_GUIDANCE.MAX_ITEMS);
+    expect(onDropped).toHaveBeenLastCalledWith(['5', '6', '7']);
+    // 많이 넘쳐도 남기는 수에는 상한이 있다. 넘치지 않으면 부르지 않는다
+    source.mockResolvedValue(Array.from({ length: 100 }, (_, i) => item({ id: String(i) })));
+    await selectGuidance({ userId: 'u', surface: 'chat', taskType: 'chat' }, onDropped);
+    expect(onDropped.mock.lastCall[0]).toHaveLength(RSI_GUIDANCE.MAX_DROPPED_IDS);
+    onDropped.mockClear();
+    source.mockResolvedValue([item({ id: 'a' })]);
+    await selectGuidance({ userId: 'u', surface: 'chat', taskType: 'chat' }, onDropped);
+    expect(onDropped).not.toHaveBeenCalled();
 });
 
 describe('프롬프트 구획', () => {
@@ -93,6 +104,8 @@ describe('프롬프트 구획', () => {
 
     it('작업 기록에 남긴 글에서 지침 id 를 되찾는다', () => {
         expect(guidanceIdsFromNote(guidanceNote(['12', '7']))).toEqual(['12', '7']);
+        const note = guidanceNote(['12'], ['8', '9']);
+        expect([guidanceIdsFromNote(note), droppedIdsFromNote(note), droppedIdsFromNote(guidanceNote(['12']))]).toEqual([['12'], ['8', '9'], []]);
     });
 });
 
@@ -106,6 +119,8 @@ describe('채팅', () => {
     it('구획과 id 를 함께 준다. 조회가 실패하면 없는 것으로 본다', async () => {
         source.mockResolvedValue([item({ id: '9' })]);
         expect(await rsiTurnContext({ agentId: undefined, modelId: 'm' })).toEqual({ agentId: undefined, guidance: { block: guidanceBlock(['짧게 나눠 실행한다']), ids: ['9'] } });
+        source.mockResolvedValue(Array.from({ length: RSI_GUIDANCE.MAX_ITEMS + 1 }, (_, i) => item({ id: String(i) })));
+        expect((await rsiTurnContext({ agentId: undefined, modelId: 'm' })).guidance).toMatchObject({ ids: ['0', '1', '2', '3', '4'], dropped: ['5'] });
         source.mockRejectedValue(new Error('no table'));
         expect(await rsiTurnContext({ userId: 'u', agentId: 'writer', modelId: 'm' })).toEqual({ agentId: 'writer' });
     });
@@ -119,6 +134,13 @@ describe('에이전트 작업', () => {
         const sync = createTaskGuidance({ conversation, userId: 'u', task: null, modelId: () => 'm', onNote });
         return { system: () => conversation[0].content, onNote, sync };
     };
+
+    it('상한을 넘어 싣지 못한 지침도 기록에 남긴다', async () => {
+        source.mockResolvedValue(Array.from({ length: RSI_GUIDANCE.MAX_ITEMS + 2 }, (_, i) => item({ ...live, id: String(i) })));
+        const t = start('원래 글');
+        await t.sync();
+        expect(t.onNote.mock.calls).toEqual([['rsi_guidance', guidanceNote(['0', '1', '2', '3', '4'], ['5', '6'])]]);
+    });
 
     it('막혀 있으면 대화를 건드리지 않고 기록도 남기지 않는다', async () => {
         allowed.mockResolvedValue(false);

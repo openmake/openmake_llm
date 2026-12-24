@@ -25,10 +25,11 @@ export function createTaskGuidance(p: {
     return async () => {
         const first = p.conversation[0];
         if (first?.role !== 'system' || typeof first.content !== 'string' || applied?.length === 0) return;
-        const current = await selectGuidance({ userId: p.userId, surface: 'agent_task', agentId: null, taskType: agentTaskType(p.task), modelId: p.modelId() });
+        let dropped: readonly string[] = [];
+        const current = await selectGuidance({ userId: p.userId, surface: 'agent_task', agentId: null, taskType: agentTaskType(p.task), modelId: p.modelId() }, (ids) => { dropped = ids; });
         const next: readonly GuidanceItem[] = applied ? applied.filter((a) => current.some((c) => c.id === a.id)) : current;
         if (next.length !== applied?.length) first.content = withGuidanceBlock(first.content, next.map((item) => item.text));
-        if (!applied && next.length > 0) p.onNote(GUIDANCE_STEP_TYPE, guidanceNote(next.map((item) => item.id)));
+        if (!applied && next.length > 0) p.onNote(GUIDANCE_STEP_TYPE, guidanceNote(next.map((item) => item.id), dropped));
         applied = next;
     };
 }

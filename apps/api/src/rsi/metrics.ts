@@ -29,9 +29,10 @@ const demotionItem = (r: DemotionRow) => ({
 
 export async function rsiMetrics(pool: Pool, days: number) {
     const repo = new RsiMetricsRepository(pool);
-    const [funnel, rejections, evaluation, trend, load, lastCycle, participants, live, demotions, expiring] = await Promise.all([
+    const [funnel, rejections, evaluation, trend, load, lastCycle, participants, live, demotions, expiring, scopes] = await Promise.all([
         repo.funnel(days), repo.rejections(days, RSI_REVIEW.MAX_REASONS), repo.evaluationTotals(days), repo.sealedTrend(days, RSI_REVIEW.MAX_TREND), repo.load(days),
         repo.lastCycle(), repo.canaryParticipants(), repo.listLive(), repo.listDemotions(days, RSI_REVIEW.MAX_DEMOTIONS), listExpiringPromotions(pool),
+        repo.guidanceScopes(days, RSI_REVIEW.MAX_SCOPES),
     ]);
     const { proposed, judged, approved, waiting, expired, demoted, auto_demoted } = funnel;
     return {
@@ -45,7 +46,9 @@ export async function rsiMetrics(pool: Pool, days: number) {
         evaluation: { ...evaluation, tokens_per_approval: ratio(evaluation.spent_tokens, approved), sealed_trend: trend },
         load: { proposals_per_task: ratio(proposed, load.finished_tasks), finished_tasks: load.finished_tasks, decision_hours_median: load.decision_hours_median, decided: load.decided, waiting },
         last_cycle: lastCycle, cycle_blocked: cycleBlockedBy(),
-        canary: { participants, live: live.map(liveItem), demotions: demotions.map(demotionItem) },
+        canary: { participants, live: live.map(liveItem), demotions: demotions.map(demotionItem),
+            scopes: scopes.map((s) => ({ surface: s.surface, scope: { type: s.scope_type, id: s.scope_id }, live: s.live, overflow: s.overflow })),
+        },
         expiry: { expired, demoted, auto_demoted, expiring },
     };
 }

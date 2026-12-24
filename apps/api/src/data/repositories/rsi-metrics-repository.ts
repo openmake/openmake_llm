@@ -28,6 +28,8 @@ export type LiveRow = Pick<QueueRow, 'id' | 'kind' | 'surface' | 'scope_type' | 
 
 const WITHIN = (column: string): string => `${column} > NOW() - make_interval(days => $1)`;
 
+export interface ScopeLoadRow { surface: string; scope_type: string; scope_id: string; live: number; overflow: number }
+
 export class RsiMetricsRepository extends BaseRepository {
     async funnel(days: number): Promise<FunnelCounts> {
         const result = await this.query<FunnelCounts>(
@@ -104,6 +106,23 @@ export class RsiMetricsRepository extends BaseRepository {
                FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id
               WHERE p.stage = ANY($1::text[]) AND c.status = p.stage
               ORDER BY array_position($1::text[], p.stage) DESC, p.stage_changed_at DESC, p.id DESC`, [[...LIVE_STATUSES]]);
+        return result.rows;
+    }
+
+    /**
+     * 범위마다 적용 중인 지침의 수와, 상한을 넘어 그 범위의 지침이 빠진 채팅 턴·작업의 수. 많이 넘친 것부터.
+     * 넘침은 지침이 실린 증거에만 있다 — 그 조건을 함께 적어 부분 인덱스(253)를 쓴다.
+     */
+    async guidanceScopes(days: number, limit: number): Promise<ScopeLoadRow[]> {
+        const result = await this.query<ScopeLoadRow>(
+            `WITH dropped AS (SELECT e.id, d.promotion_id FROM rsi_evidence e CROSS JOIN LATERAL jsonb_array_elements_text(e.masked_payload->'guidance_dropped_ids') AS d(promotion_id)
+                               WHERE e.masked_payload ? 'guidance_ids' AND e.masked_payload ? 'guidance_dropped_ids' AND e.source = 'server' AND e.ts > NOW() - make_interval(days => $1))
+             SELECT c.surface, c.scope_type, c.scope_id, (COUNT(DISTINCT p.id) FILTER (WHERE p.stage IN ('canary', 'active') AND c.status = p.stage AND c.expires_at > NOW()))::int AS live,
+                    COUNT(DISTINCT d.id)::int AS overflow
+               FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id LEFT JOIN dropped d ON d.promotion_id = p.id::text
+              GROUP BY c.surface, c.scope_type, c.scope_id
+             HAVING COUNT(DISTINCT d.id) > 0 OR COUNT(*) FILTER (WHERE p.stage IN ('canary', 'active') AND c.status = p.stage AND c.expires_at > NOW()) > 0
+              ORDER BY overflow DESC, live DESC, c.surface, c.scope_type, c.scope_id LIMIT $2`, [days, limit]);
         return result.rows;
     }
 

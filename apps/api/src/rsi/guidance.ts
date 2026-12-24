@@ -120,17 +120,22 @@ export async function resolveGuidance(audience: GuidanceAudience): Promise<Guida
     return { revision: createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 32), ...body };
 }
 
-/** 서버가 프롬프트에 실을 지침 — 앞에서부터 상한까지만. 넘는 것은 자르지 않고 뺀다(경계 문장이 잘리면 뜻이 달라진다). */
-export async function selectGuidance(audience: Omit<GuidanceAudience, 'client'>): Promise<readonly GuidanceItem[]> {
+/**
+ * 서버가 프롬프트에 실을 지침 — 앞에서부터 상한까지만. 넘는 것은 자르지 않고 뺀다(경계 문장이 잘리면 뜻이 달라진다).
+ * 뺀 것은 onDropped 로 알린다 — 승격했는데 실리지 않는 지침은 카나리의 수치에도 잡히지 않아, 남기지 않으면 아무도 모른다.
+ */
+export async function selectGuidance(audience: Omit<GuidanceAudience, 'client'>, onDropped?: (ids: readonly string[]) => void): Promise<readonly GuidanceItem[]> {
     const picked: GuidanceItem[] = [];
+    const dropped: string[] = [];
     let chars = 0;
     for (const item of await allowedItems({ ...audience, client: 'server' })) {
         if (picked.length >= RSI_GUIDANCE.MAX_ITEMS || chars + item.text.length > RSI_GUIDANCE.MAX_CHARS) {
-            logger.debug(`지침 ${item.id} 은 상한을 넘어 싣지 않는다`);
+            dropped.push(item.id);
             continue;
         }
         picked.push(item);
         chars += item.text.length;
     }
+    if (dropped.length > 0) onDropped?.(dropped.slice(0, RSI_GUIDANCE.MAX_DROPPED_IDS));
     return picked;
 }

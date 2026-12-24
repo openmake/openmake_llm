@@ -9526,7 +9526,8 @@
                           "required": [
                             "participants",
                             "live",
-                            "demotions"
+                            "demotions",
+                            "scopes"
                           ],
                           "properties": {
                             "participants": {
@@ -9770,6 +9771,58 @@
                                   }
                                 }
                               }
+                            },
+                            "scopes": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "surface",
+                                  "scope",
+                                  "live",
+                                  "overflow"
+                                ],
+                                "properties": {
+                                  "surface": {
+                                    "type": "string",
+                                    "enum": [
+                                      "agent_task",
+                                      "chat",
+                                      "code_agent"
+                                    ]
+                                  },
+                                  "scope": {
+                                    "type": "object",
+                                    "required": [
+                                      "type",
+                                      "id"
+                                    ],
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "agent",
+                                          "task_type",
+                                          "repo",
+                                          "model"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "live": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "overflow": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  }
+                                }
+                              },
+                              "description": "범위마다 적용 중인 지침의 수(live)와, 양이 넘쳐 그 범위의 지침을 싣지 못한 채팅 턴·작업의 수(overflow). 많이 넘친 것부터"
                             }
                           }
                         },

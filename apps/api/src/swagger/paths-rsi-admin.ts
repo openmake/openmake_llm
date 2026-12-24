@@ -138,6 +138,7 @@ const metrics = object({
             candidate_id: text, kind: oneOf(V.kinds), surface: oneOf(V.surfaces), scope, hypothesis: text, step, step_changed_at: time, expires_at: time, observed,
         })),
         demotions: list(object({ candidate_id: text, at: time, from: described(orNull(step), '강등 직전의 단계 — 이력에 없으면 null'), by: text, reasons: list(text), note: orNull(text) })),
+        scopes: described(list(object({ surface: oneOf(V.surfaces), scope, live: count, overflow: count })), '범위마다 적용 중인 지침의 수(live)와, 양이 넘쳐 그 범위의 지침을 싣지 못한 채팅 턴·작업의 수(overflow). 많이 넘친 것부터'),
     }),
     expiry: object({ expired: count, demoted: count, auto_demoted: count, expiring: list(object({
         candidate_id: text, step, expires_at: time, reevaluated: described(flag, '만료일을 늘릴 봉인 재평가가 있는가 — false 면 만료일에 강등된다'),
