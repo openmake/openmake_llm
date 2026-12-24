@@ -77,17 +77,19 @@ const router = approvalsRouter;
 /**
  * POST /api/agent-tasks/:taskId/approvals/auto-approve  { enabled?: boolean }
  * task 자동승인(4-2) — 이후 이 task 의 도구 승인 요청을 즉시 approved 처리("나머지 모두 승인").
- * ask_human 은 제외(질문은 항상 사람에게). 현재 대기 중인 승인들도 즉시 해소.
+ * ask_human 은 제외(질문은 항상 사람에게). 현재 대기 중인 승인들도 즉시 해소하고, 승인을 기다리다 주차된 작업이면 이어서 실행한다.
  * task 종료 시 자동 해제. owner/admin 만 가능.
  */
 router.post('/:taskId/approvals/auto-approve', asyncHandler(async (req: Request, res: Response) => {
     const task = await loadOwnedTask(req, res, req.params.taskId);
     if (!task) return;
     const enabled = (req.body as { enabled?: unknown })?.enabled !== false;
+    // 승인을 기다리다 주차된 작업은 대기자가 없다 — 저장된 승인을 닫고 아래에서 재개한다(닫지 않으면 눌러도 계속 멈춰 있다)
+    const parkedSettled = enabled && await getApprovalRegistry().approveParked(task.id, String(task.user_id));
     getApprovalRegistry().setAutoApprove(task.id, enabled);
     await new AgentTaskRepository(getPool()).setAutoApprove(task.id, enabled).catch(() => { /* 영속 실패(124)는 메모리 플래그로 fail-open */ });
     logger.info(`[AgentTaskApprovalRoutes] 자동승인 ${enabled ? '활성' : '해제'}: ${task.id} (user ${req.user!.id})`);
-    res.json(success({ taskId: task.id, autoApprove: enabled }));
+    res.json(success({ taskId: task.id, autoApprove: enabled, resumed: parkedSettled ? await resumeIfParked(task.id) : false }));
 }));
 
 /**

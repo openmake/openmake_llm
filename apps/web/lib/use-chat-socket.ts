@@ -4,9 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { WEB_CHAT_MODES } from "@/addons/registry";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
-import type { AgentTaskIsolation, WsChatRequest, WsServerEvent, WsAttachedFile, WsStreamEnvelope } from "@openmake/shared-types";
-import { isolationFromEvent, isolationFromTask, isIsolationOnlyUpdate, startTerminalFetch, isLatestTerminalFetch } from "./agent-task-isolation";
-import { verificationFromTask, type AgentTaskVerificationExtra } from "./agent-task-verification";
+import type { WsChatRequest, WsServerEvent, WsAttachedFile, WsStreamEnvelope } from "@openmake/shared-types";
+import { AGENT_TASK_STARTED_EVENT, applyAgentTaskProgress, openAgentTaskCard, startedTaskOf, syncAgentTaskCard, type StartedAgentTask } from "./agent-task-progress";
 import { WS_CONNECT_QUERY, WS_STREAM_ABORT_SUPERSEDED } from "@openmake/config";
 import { wsBaseUrlFor } from "./ws-url";
 import { nextFollowup } from "./followup-queue";
@@ -15,7 +14,7 @@ import { createWsLiveness } from "./ws-liveness";
 import { wsErrorText } from "./ws-error-text";
 import { clearsPendingAbort, messagesOnReopen } from "./ws-pending-abort";
 import { discardOnReset, discardOnSend, filterStreamEvent, EMPTY_DISCARD, type StreamDiscardState } from "./stream-discard";
-import { useAppStore, type PendingApproval, type AgentTaskState, type AgentTaskAutoDelegation } from "./store";
+import { useAppStore, type AgentTaskAutoDelegation } from "./store";
 import { ApiClient, csrfHeaders, refreshOnce } from "./api-client";
 
 import { gaEvent, GA_EVENTS } from "./analytics";
@@ -205,6 +204,8 @@ export function useChatSocket() {
   const lastTaskSeqRef = useRef<number | null>(null);
   // 작업별 종료 재조회 세대(200) — 재조회가 겹치면 나중에 시작한 것만 카드에 병합한다(앞 응답이 늦게 와도 덮지 않게).
   const terminalFetchGenRef = useRef(new Map<string, number>());
+  /** 답변이 흐르는 중에 시작 알림을 받은 에이전트 작업 — 답변이 끝나면 카드를 연다 */
+  const startedTasksRef = useRef<StartedAgentTask[]>([]);
   // 답변이 정상 종료되면 대기열(답변 중에 보낸 후속 메시지)의 첫 항목을 보낸다 — sendChat 은 아래에서 정의되므로 ref 경유.
   // 전송에 성공했을 때만 대기열에서 뺀다(소켓이 닫혀 실패하면 남는다).
   const sendChatRef = useRef<(message: string, images?: string[], files?: AttachedFileUI[], contextRefs?: Record<string, { id: string; title: string }>) => boolean>(() => false);
@@ -241,7 +242,6 @@ export function useChatSocket() {
 
   const {
     appendMessage,
-    setChatHistory,
     appendToken,
     resumeAssistant,
     setModelFallback,
@@ -261,7 +261,6 @@ export function useChatSocket() {
     startArtifact,
     appendArtifactDelta,
     endArtifact,
-    registerArtifacts,
   } = useAppStore();
 
   const connect = useCallback(() => {
@@ -455,6 +454,8 @@ export function useChatSocket() {
       // 대화 목록 캐시 무효화 — 이번 턴이 만든/갱신한 세션이 사이드바 "최근 대화"에
       // 즉시 반영되게 한다(게스트 포함). 실패해도 다음 마운트 fetch 가 복구하므로 fire-and-forget.
       void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      // 이번 턴이 맡긴 에이전트 작업의 카드 — 답변 아래에 연다
+      for (const started of startedTasksRef.current.splice(0)) openAgentTaskCard(started, terminalFetchGenRef.current);
       if (moduleReloadPending) {
         moduleReloadPending = false;
         location.reload();
@@ -687,6 +688,11 @@ export function useChatSocket() {
           // 백엔드 메타 알림 — 모델 폴백 고지 + 멀티모달 오케스트레이터 진행(orchestrator_*).
           if (data.payload?.type?.startsWith("orchestrator_")) {
             applyOrchestratorEvent(data.payload.type, data.payload.metadata);
+          } else if (data.payload?.type === AGENT_TASK_STARTED_EVENT) {
+            // 답변이 흐르는 중에는 카드를 끼워 넣지 않는다(마지막 메시지가 답변이어야 이어 붙는다) — 끝나면 답변 아래에 연다
+            const started = startedTaskOf(data.payload.metadata);
+            if (started && useAppStore.getState().isGenerating) startedTasksRef.current.push(started);
+            else if (started) openAgentTaskCard(started, terminalFetchGenRef.current);
           } else if (data.payload?.type === "model_fallback") {
             const md = (data.payload.metadata ?? {}) as { from?: string; to?: string; reason?: string; code?: string; toolRouteReason?: unknown };
             setModelFallback({
@@ -726,17 +732,7 @@ export function useChatSocket() {
           const open = useAppStore.getState().chatHistory.filter(
             (m) => m.taskId && !["completed", "failed", "cancelled"].includes(m.agentTask?.status ?? ""),
           );
-          for (const m of open) {
-            void ApiClient.get<{ data: { task: { status: string; progress: number; current_turn: number; waitReason?: string; isolation?: AgentTaskIsolation | null; verification_status?: string | null } } }>(`/api/agent-tasks/${m.taskId}`)
-              .then((r) => {
-                const task = r?.data?.task;
-                if (!task) return;
-                setChatHistory((prev) => prev.map((x) => (x.taskId === m.taskId
-                  ? { ...x, agentTask: { goal: x.agentTask?.goal ?? "", ...(x.agentTask ?? {}), status: task.status, progress: task.progress, currentTurn: task.current_turn, waitReason: task.waitReason, ...isolationFromTask(task), ...verificationFromTask(task) } as AgentTaskState }
-                  : x)));
-              })
-              .catch(() => { /* 조회 실패 — 다음 이벤트가 맞춘다 */ });
-          }
+          for (const m of open) void syncAgentTaskCard(m.taskId!, terminalFetchGenRef.current);
           break;
         }
         case "agent_task_progress": {
@@ -745,98 +741,7 @@ export function useChatSocket() {
             if (lastTaskSeqRef.current !== null && data.seq <= lastTaskSeqRef.current) break;
             lastTaskSeqRef.current = data.seq;
           }
-          // 에이전트 작업 진행을 구조화 상태(agentTask)로 갱신 → AgentTaskCard 가 벡터 아이콘으로 렌더.
-          const { taskId, status, progress, currentTurn, step } = data;
-          // 승인 이관·에스컬레이션·철회·계획 편집 알림 — 승인함·배지·작업 상세가 다시 읽는다.
-          if (data.reason) announceAgentTaskChange({ taskId, approvalId: data.approvalId, reason: data.reason });
-          const terminal =
-            status === "completed" || status === "failed" || status === "cancelled";
-          // 격리 상태(200) — 실린 이벤트(시작·종료 정리 뒤)면 카드에 넣는다.
-          const isolationExtra = isolationFromEvent(data);
-          // 스텝 실시간 스트림(4-5) — 있으면 "현재 단계"로 반영(터미널에선 정리).
-          // at: 서버가 알림을 낸 시각(ts, 없으면 받은 시각) — 서킷 차단의 남은 시간을 지금 기준으로 다시 셈하는 기준(재연결 재생으로 늦게 받아도 맞게)
-          const stepExtra: Partial<AgentTaskState> = step
-            ? { lastStep: { ...step, at: typeof data.ts === "number" ? data.ts : Date.now() } as AgentTaskState["lastStep"] }
-            : {};
-          const merge = (extra: Partial<AgentTaskState> & AgentTaskVerificationExtra, approvals: PendingApproval[] | undefined) =>
-            setChatHistory((prev) =>
-              prev.map((m) =>
-                m.taskId === taskId
-                  ? {
-                      ...m,
-                      approvals,
-                      agentTask: {
-                        goal: m.agentTask?.goal ?? "",
-                        ...(m.agentTask ?? {}),
-                        status, currentTurn, progress,
-                        // 대기 사유는 그 이벤트의 것만 — 다시 돌기 시작하면 지운다
-                        waitReason: status === "paused" ? (data.waitReason ?? m.agentTask?.waitReason) : undefined,
-                        ...isolationExtra,
-                        ...extra,
-                      } as AgentTaskState,
-                    }
-                  : m,
-              ),
-            );
-
-          // 종료 뒤 정리 결과 알림(reason "isolation")이고 카드가 이미 끝났으면 격리 표시만 바꾼다 — 결과 재조회를 다시 돌리지 않는다.
-          const cardStatus = useAppStore.getState().chatHistory.find((m) => m.taskId === taskId)?.agentTask?.status;
-          if (isIsolationOnlyUpdate(data.reason, cardStatus)) {
-            setChatHistory((prev) => prev.map((m) => (m.taskId === taskId && m.agentTask ? { ...m, agentTask: { ...m.agentTask, ...isolationExtra } } : m)));
-          } else if (terminal) {
-            const fetchGen = startTerminalFetch(terminalFetchGenRef.current, taskId);
-            void (async () => {
-              let result = "";
-              const artifactIds: string[] = [];
-              let files: string[] = [];
-              let diff: string | undefined;
-              let failure: Pick<AgentTaskState, "error" | "failureClass"> = {};
-              let isolation: Pick<AgentTaskState, "isolation"> = {};
-              let verification: AgentTaskVerificationExtra = {};
-              try {
-                const r = await ApiClient.get<{
-                  data: { task: { result?: string; error?: string; failure_class?: string | null; isolation?: AgentTaskIsolation | null; verification_status?: string | null }; steps?: Array<{ step_type: string; content?: string }> };
-                }>(`/api/agent-tasks/${taskId}`);
-                result = r?.data?.task?.result ?? "";
-                if (status === "failed" && r?.data?.task?.error) failure = { error: r.data.task.error, failureClass: r.data.task.failure_class ?? null };
-                if (r?.data?.task) isolation = isolationFromTask(r.data.task);
-                if (r?.data?.task) verification = verificationFromTask(r.data.task);
-                // 코드 작업 diff 스텝 — 채팅 카드에 DiffView 로 인라인 렌더(마지막 diff 사용).
-                diff = (r?.data?.steps ?? []).filter((s) => s.step_type === "diff").pop()?.content || undefined;
-                // deliverable 아티팩트 — store 등록 후 카드가 칩으로 렌더.
-                const arts = (r?.data?.steps ?? [])
-                  .filter((s) => s.step_type === "artifact")
-                  .map((s) => { try { return JSON.parse(s.content ?? ""); } catch { return null; } })
-                  .filter((a): a is { id: string; kind: string; title?: string; lang?: string | null; content?: string } => !!a?.id);
-                if (arts.length > 0) {
-                  registerArtifacts(arts.map((a) => ({
-                    // taskId: task 산출물은 artifacts 테이블이 아닌 스텝 저장분 — 패널의
-                    // pdf/docx export 가 task 전용 엔드포인트로 라우팅하는 판별자.
-                    id: a.id, kind: a.kind, title: a.title ?? a.id, lang: a.lang ?? null, content: a.content ?? "", streaming: false, taskId,
-                  })));
-                  for (const a of arts) artifactIds.push(a.id);
-                }
-              } catch { /* 결과 조회 실패 — 상태만 */ }
-              try {
-                const f = await ApiClient.get<{ data: { files: string[] } }>(`/api/agent-tasks/${taskId}/files`);
-                files = f?.data?.files ?? [];
-              } catch { /* 파일 없음 */ }
-              if (!isLatestTerminalFetch(terminalFetchGenRef.current, taskId, fetchGen)) return;
-              merge({ result, artifactIds, files, diff, lastStep: undefined, ...failure, ...isolation, ...verification }, undefined);
-            })();
-          } else if (status === "paused") {
-            // 승인 대기 — 해당 task 의 pending approval 조회 → 카드에 인라인 승인 버튼.
-            void (async () => {
-              let mine: PendingApproval[] = [];
-              try {
-                const r = await ApiClient.get<{ data: { pending: PendingApproval[] } }>(`/api/agent-tasks/approvals/pending`);
-                mine = (r?.data?.pending ?? []).filter((p) => p.taskId === taskId);
-              } catch { /* 조회 실패 — 상태만 */ }
-              merge(stepExtra, mine);
-            })();
-          } else {
-            merge(stepExtra, undefined);
-          }
+          applyAgentTaskProgress(data, terminalFetchGenRef.current);
           break;
         }
         default:
@@ -964,7 +869,7 @@ export function useChatSocket() {
       // onUnsent: 소켓이 열리기를 기다리다 보내지 않고 끝났을 때(WS_SEND_WAIT_MS 시간 초과·그 사이 중단·다른 대화로 전환) 부른다 — 호출부가 입력(본문·첨부)을 되돌린다.
       //   주지 않으면 본문만 inputDraft 로 되돌린다(입력창의 글을 덮어쓴다).
       // model: 이번 요청만 이 모델로(오류 안내의 "다른 모델로", L14) — selectedModel · 저장한 기본 모델은 바꾸지 않는다
-      opts?: { failIfDisconnected?: boolean; onUnsent?: () => void; model?: string },
+      opts?: { failIfDisconnected?: boolean; onUnsent?: () => void; model?: string; /** 이 턴은 에이전트 작업으로 보내지 않는다("채팅으로 다시 보내기") */ noDelegation?: boolean },
     ): boolean => {
       const s = useAppStore.getState();
       const hasFiles = Array.isArray(files) && files.length > 0;
@@ -1023,7 +928,7 @@ export function useChatSocket() {
         // 추론 강도 — 토글이 켜진 경우에만 의미(서버가 thinkingMode=false 면 무시).
         ...(s.thinkingEnabled ? { thinkingLevel: s.thinkingLevel } : {}),
         style: s.style,
-        enabledTools: s.mcpToolsEnabled,
+        enabledTools: opts?.noDelegation ? { ...s.mcpToolsEnabled, delegate_agent_task: false } : s.mcpToolsEnabled,
         // add-on 컨텍스트 참조 — 접두 주입은 백엔드(그 add-on 의 채팅 통합) 담당
         contextRefs: contextRefs && Object.keys(contextRefs).length > 0 ? contextRefs : undefined,
         // 개인정보 설정 — 백엔드(ws-chat-handler)가 존중: false 면 기록 저장/메모리 학습 생략.
@@ -1136,7 +1041,8 @@ export function useChatSocket() {
       const goal = message.trim();
       const s = useAppStore.getState();
       if (!goal || s.isGenerating) return;
-      appendMessage({ role: "user", content: goal });
+      // 붙인 이미지는 채팅으로 보낼 때처럼 말풍선에 남긴다
+      appendMessage({ role: "user", content: goal, ...(images?.length ? { images } : {}) });
       try {
         // 바이너리 원본(rawFile)이 있으면 multipart 로 스트리밍 업로드 — base64-in-JSON 의
         // 크기/메모리 한계를 피하는 근본 경로. 텍스트 첨부·이미지는 payload JSON 에 동승.

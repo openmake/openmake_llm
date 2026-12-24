@@ -29,7 +29,7 @@ import { canQueueFollowup, FOLLOWUP_QUEUE_MAX } from "@/lib/followup-queue";
 import { ModelChipMenu } from "./model-menu";
 import { DictationButton, useComposerDictation } from "./composer-dictation";
 import { mergeRestoredAttachments, mergeRestoredText } from "@/lib/composer-restore";
-import { detectFileTaskIntent, detectPresentationChatIntent } from "@/lib/file-task-intent";
+import { detectFileTaskIntent, detectPresentationChatIntent, isFileDeliverableRequest } from "@/lib/file-task-intent";
 import { detectReportTaskIntent } from "@/lib/report-task-intent";
 import { autoDelegationApprovalPolicy } from "@/lib/auto-delegation-approval";
 import { rerouteTaskToChat } from "@/lib/agent-task-chat-reroute";
@@ -418,14 +418,15 @@ export function Composer() {
   }, [resendRequest, sendChat]);
 
   // "채팅으로 다시 보내기"(자동 위임 작업 카드) — 소켓은 이 컴포넌트만 가지므로 여기서 처리한다(lib/agent-task-chat-reroute).
-  // sendChat 으로 바로 보내 아래 submit() 의 자동 위임 판정을 거치지 않는다 — 같은 문장이 다시 위임되지 않는다.
+  // sendChat 으로 바로 보내 아래 submit() 의 자동 위임 판정을 거치지 않고, 이 턴의 위임 도구를 꺼 서버의 위임 확정(파일 제작 요청)도
+  // 막는다 — 같은 문장이 다시 위임되지 않는다.
   // 카드(와 버튼)가 사라지므로 보냈으면 포커스를 입력창으로 옮긴다.
   const chatReroute = useAppStore((s) => s.chatReroute);
   useEffect(() => {
     if (chatReroute?.phase !== "requested") return;
     void rerouteTaskToChat(chatReroute.taskId, (message, rerouteImages, rerouteFiles) => {
       const s = useAppStore.getState();
-      return sendChat(message, rerouteImages, rerouteFiles, s.activeChatMode ? undefined : s.contextRefs, { failIfDisconnected: true });
+      return sendChat(message, rerouteImages, rerouteFiles, s.activeChatMode ? undefined : s.contextRefs, { failIfDisconnected: true, noDelegation: true });
     }).then((outcome) => {
       if (outcome === "sent") taRef.current?.focus();
     });
@@ -464,8 +465,11 @@ export function Composer() {
       // 장기 실행은 작업 하나에만 — 보내면 끈다(다른 에이전트 옵션은 보낸 뒤에도 그대로 남는다).
       if (agentLongRunning) setAgentLongRunning(false);
     } else if (
-      !activeChatMode &&
-      files.length > 0 && detectFileTaskIntent(text, files.map((f) => f.name)) && !detectPresentationChatIntent(text)
+      !activeChatMode && (
+        (files.length > 0 && detectFileTaskIntent(text, files.map((f) => f.name)) && !detectPresentationChatIntent(text))
+        // 이미지만 붙인 요청 — 문서 파일(pptx·xlsx 등)을 만들어 달라는 말일 때만. "이 사진 분석해줘" 는 채팅이 이미지를 직접 본다
+        || (files.length === 0 && images.length > 0 && isFileDeliverableRequest(text))
+      )
     ) {
       // 발표자료 제작 요청은 위임하지 않고 채팅 유지 — presentation-designer 스킬
       // (open-design 디자인 워크플로우)이 채팅 경로에 배선되어 있다. 단 명시적 pptx
@@ -481,7 +485,7 @@ export function Composer() {
         "file",
         text.trim(),
         autoDelegationApprovalPolicy(agentApprovalMode, agentApprovalModeChosen),
-        files,
+        files.length ? files : undefined,
         images.length ? images.map((i) => i.dataUrl) : undefined,
       );
     } else if (

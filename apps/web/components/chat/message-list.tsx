@@ -525,6 +525,8 @@ const BROWSER_TAKEOVER_REASON = "browser_takeover";
 /** 멈춘 사유별 배지 문구(없으면 상태 기본 문구) */
 /** 모델 서버가 응답하지 않아 멈춘 작업 — 모델이 돌아오면 서버가 이어서 실행한다 */
 const MODEL_WAIT_REASON = "model_wait";
+/** 승인·답이 정해진 시간 안에 없어 실행 자리를 내주고 멈춘 작업 — 승인하거나 답하면 서버가 멈춘 곳부터 이어서 실행한다 */
+const HITL_PARKED_REASON = "hitl_parked";
 const WAIT_REASON_BADGE: Readonly<Record<string, string>> = { [DEVICE_WAIT_REASON]: "status.waitingDevice", [BROWSER_TAKEOVER_REASON]: "status.waitingBrowserTakeover", [MODEL_WAIT_REASON]: "status.waitingModel" };
 
 /** 대기 순번 — 줄을 선 동안만 작업 상세를 주기적으로 읽어 "몇 번째"인지 보인다. 순번이 없으면(곧 시작) 아무것도 그리지 않는다. */
@@ -644,6 +646,9 @@ function AgentTaskCard({ task, approvals, taskId }: { task: AgentTaskState; appr
         )}
         {/* 코드 작업(openmake_code) diff — 채팅에서 위임한 코드 변경을 인라인으로 검토·다운로드. */}
         {task.diff && <DiffView text={task.diff} />}
+        {task.status === "paused" && task.waitReason === HITL_PARKED_REASON && (
+          <p data-task-parked="" className="break-words text-xs text-fg-2">{t("agentTask.parkedHint")}</p>
+        )}
         {approvals && approvals.length > 0 && <InlineApprovals approvals={approvals} />}
         {/* 실행 중/일시정지 시 방향 지시(steering) 입력 — 취소·재시작 없이 교정. */}
         {(task.status === "running" || task.status === "paused") && <SteeringInput taskId={taskId} />}
