@@ -4,7 +4,7 @@
 
 보내기 전에 이 서버에 맞게 고친다.
 
-- **보관 기간**: 글에는 기본값 90일로 적었다. `RSI_EVIDENCE_RETENTION_DAYS` 나 `RSI_CANDIDATE_TTL_DAYS`(쓰기를 그친 뒤의 90일)를 바꿨으면 그 값으로 고친다.
+- **보관 기간**: 글에는 기본값 90일로 적었다. `RSI_EVIDENCE_RETENTION_DAYS` 를 바꿨으면 그 값으로 고친다.
 - **모델**: `agent`·`judge` 역할의 모델이 외부 서비스면 그 이름을 적는다. 서버 안에서 돌면 그렇게 적는다.
 - **메뉴 이름**: 설정 화면의 지금 이름과 같은지 본다.
 - 법률 검토를 거친 글이 아니다. 개인정보 처리방침을 고쳐야 하는지는 따로 확인한다.
@@ -34,15 +34,22 @@
 >
 > **보관 기간**
 >
-> 90일 뒤에 지웁니다. 지침의 근거로 쓰인 신호는 그 지침을 쓰는 동안과, 쓰기를 그친 뒤 90일까지 남을 수 있습니다. 수집을 끄거나 계정을 지우면 근거로 쓰인 것까지 모두 지웁니다. 그 신호만으로 만든 지침은 한 시간 안에 적용에서 빠집니다. 지침의 글과 승인 기록은 남지만 누구의 신호였는지는 남지 않습니다.
+> 90일 뒤에 지웁니다. 승인된 지침의 근거로 쓰인 신호만 그 지침을 쓰는 동안 더 남습니다.
+>
+> 수집을 끄거나 계정을 지우면 신호는 근거로 쓰인 것까지 바로 지웁니다. 그 신호로 만든 글은 이렇게 됩니다.
+>
+> - 내 신호만으로 만든 글: 승인되지 않은 것은 한 시간 안에 지웁니다. 승인된 지침은 한 시간 안에 적용에서 빠집니다. 승인된 글과 승인 기록은 남지만 누구의 신호였는지는 남지 않습니다.
+> - 다른 사용자의 신호도 근거가 된 글: 남고, 계속 적용될 수 있습니다.
 >
 > **끄는 법**
 >
-> 설정 → 일반 → "개선용 신호 수집" 을 끕니다. 지금 바로 끌 수 있습니다. 끄면 이미 모은 신호도 지우고, 다시 켜도 꺼 둔 동안의 것은 모으지 않습니다. 꺼도 다른 기능은 그대로 쓸 수 있습니다. 모두에게 적용된 지침은 계속 적용됩니다.
+> 설정 → 일반 → "개선용 신호 수집" 을 끕니다. 지금 바로 끌 수 있습니다. 끄면 이미 모은 신호도 지우고, 다시 켜도 꺼 둔 동안의 것은 모으지 않습니다. 꺼도 다른 기능은 그대로 쓸 수 있습니다. 시험 중인 지침은 더 적용되지 않고, 시험이 끝난 지침은 계속 적용됩니다.
 >
 > **미리 받기**
 >
-> 설정 → 일반 → "개선 지침 미리 받기" 를 켜면 아직 시험 중인 지침을 먼저 받습니다. 답변이 달라지거나 나빠질 수 있습니다. 켜지 않으면 시험 중인 지침은 적용되지 않습니다. 언제든 끌 수 있습니다.
+> 설정 → 일반 → "개선 지침 미리 받기" 를 켜면 아직 시험 중인 지침을 먼저 받습니다. 답변이 달라지거나 나빠질 수 있습니다. 언제든 끌 수 있습니다.
+>
+> 켜지 않아도 시험의 마지막 단계에서는 모든 사용자에게 적용됩니다. 시험 중인 지침을 전혀 받지 않으려면 "개선용 신호 수집" 을 끄세요.
 
 관리자는 "미리 받기" 를 켜지 않아도 시험 중인 지침을 가장 먼저 받는다. 관리자에게는 이 문장을 더해 보낸다.
 
@@ -73,15 +80,22 @@
 >
 > **How long it is kept**
 >
-> Signals are deleted after 90 days. Signals used as the basis for a piece of guidance may be kept while that guidance is in use and for up to 90 days after it stops being used. If you turn collection off or delete your account, all of them are deleted, including those. Guidance based only on your signals stops being applied within an hour. Its text and approval record are kept, but not whose signals it came from.
+> Signals are deleted after 90 days. Only signals behind approved guidance are kept longer, for as long as that guidance is in use.
+>
+> If you turn collection off or delete your account, all your signals are deleted right away, including those. What happens to text written from them:
+>
+> - Text based only on your signals: if it was not approved, it is deleted within an hour. Approved guidance stops being applied within an hour. Its text and approval record are kept, but not whose signals it came from.
+> - Text that is also based on other users' signals: it is kept and may still be applied.
 >
 > **How to turn it off**
 >
-> Go to Settings → General and turn off "Improvement signals". You can do this now. Signals already collected are deleted, and if you turn it back on, signals from the time it was off are not collected. Everything else keeps working. Guidance that applies to everyone still applies to you.
+> Go to Settings → General and turn off "Improvement signals". You can do this now. Signals already collected are deleted, and if you turn it back on, signals from the time it was off are not collected. Everything else keeps working. Guidance that is still being tested stops applying to you. Guidance that has finished testing still applies.
 >
 > **Getting guidance early**
 >
-> If you turn on "Get new guidance early" in Settings → General, you receive guidance that is still being tested. Answers may change or get worse. If you leave it off, guidance that is still being tested is not applied to you. You can turn it off at any time.
+> If you turn on "Get new guidance early" in Settings → General, you receive guidance that is still being tested. Answers may change or get worse. You can turn it off at any time.
+>
+> Even if you leave it off, guidance in its final stage of testing is applied to all users. To receive no guidance that is still being tested, turn off "Improvement signals".
 
 For administrators, add:
 

@@ -158,13 +158,13 @@ export interface RubricRunResult {
 }
 
 /**
- * 쌓인 실패 증거로 초안을 만들어 저장한다. RSI_ENABLED 가 꺼져 있으면 증거를 읽지도, 모델을 부르지도 않는다.
+ * 쌓인 실패 증거로 초안을 만들어 저장한다. 사이클이 꺼져 있으면(RSI_CYCLE_ENABLED) 증거를 읽지도, 모델을 부르지도 않는다.
  * 토큰은 받은 예산(없으면 RSI_CYCLE_BUDGET_TOKENS)을 넘지 않는다. 묶음 하나의 실패는 다음 묶음을 막지 않는다.
  */
 export async function draftRubrics(repo: RsiRubricRepository, p: { call?: RsiLlmCall; tokenBudget?: number; signal?: AbortSignal } = {}): Promise<RubricRunResult> {
     const result: RubricRunResult = { saved: 0, rejected: {}, tokens: 0, skippedForBudget: 0 };
     const config = getConfig().rsi;
-    if (!config.enabled) return result;
+    if (!config.cycleEnabled) return result;
     const reject = (reason: string): void => { result.rejected[reason] = (result.rejected[reason] ?? 0) + 1; };
     const model = getModelForRole('judge');
     const call = p.call ?? createRsiCall({ model, feature: 'rsi_rubric', format: RESPONSE_FORMAT, limits: RSI_RUBRIC });
@@ -174,7 +174,7 @@ export async function draftRubrics(repo: RsiRubricRepository, p: { call?: RsiLlm
         scopesPerSurface: RSI_RUBRIC.MAX_GROUPS, kindsPerScope: RSI_RUBRIC.MAX_ITEMS, evidencePerKind: RSI_RUBRIC.MAX_EVIDENCE_PER_ITEM,
     }));
     for (const group of groups) {
-        if (p.signal?.aborted || !getConfig().rsi.enabled) break;
+        if (p.signal?.aborted || !getConfig().rsi.cycleEnabled) break;
         try {
             const generated = await generateRubrics(group, { tokenBudget: budget - result.tokens, call, signal: p.signal });
             if (!generated) { result.skippedForBudget += 1; continue; }

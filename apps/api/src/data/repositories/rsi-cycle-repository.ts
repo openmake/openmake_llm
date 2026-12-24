@@ -15,8 +15,8 @@ export interface CycleResult {
     critic_independent?: boolean;
     /** 제안 단계를 건너뛴 이유 */
     proposals_blocked?: 'pending_full';
-    /** 쌓인 지침의 정리(rsi/sleep) — checked 는 표면마다 훑은 모습의 지문이고, 다음 사이클이 읽는다 */
-    sleep?: { suggested: Record<string, number>; rejected: Record<string, number>; skipped_for_budget: number; checked: Record<string, string> };
+    /** 쌓인 지침의 정리(rsi/sleep) — checked 는 표면마다 훑은 모습의 지문이고, 다음 사이클이 읽는다. skipped_for_limit 은 열린 제안이 가득 차 올리지 못한 수다 */
+    sleep?: { suggested: Record<string, number>; rejected: Record<string, number>; skipped_for_budget: number; skipped_for_limit: number; checked: Record<string, string> };
     /** 코드 결함으로 보이는 것의 이슈 초안(rsi/issue) — reviewed 는 모델에 물어본 루브릭이고, 다시 묻지 않는다 */
     issues?: { suggested: number; rejected: Record<string, number>; skipped_for_budget: number; reviewed: string[] };
     /** 이번에 제안에 실패한 루브릭 — 되풀이해 실패하면 더 시도하지 않는다 */

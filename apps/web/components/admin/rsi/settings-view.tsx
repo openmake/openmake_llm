@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 설정 보기(읽기 전용) — 지금 서버가 쓰는 값과 그 환경변수 이름. 플래그 둘은 시스템 설정에서, 나머지는 서버 환경변수로 바꾼다.
+ * 설정 보기(읽기 전용) — 지금 서버가 쓰는 값과 그 환경변수 이름. 켜고 끄는 플래그 셋과 kill-switch 는 시스템 설정에서, 나머지는 서버 환경변수로 바꾼다.
  */
 import type { ReactNode } from "react";
 import Link from "next/link";
@@ -24,6 +24,7 @@ function Settings({ config: c }: { config: RsiConfig }) {
   /** [문구 키, 환경변수(없으면 코드에 고정된 값), 값] */
   const rows: Array<[string, string | null, ReactNode]> = [
     ["enabled", "RSI_ENABLED", flag(c.enabled)],
+    ["cycle", "RSI_CYCLE_ENABLED", flag(c.cycle_enabled)],
     ["injection", "RSI_INJECTION_ENABLED", flag(c.injection_enabled)],
     ["killSwitch", "RSI_KILL_SWITCH", flag(c.kill_switch)],
     ["replacesF2", "RSI_REPLACE_F2", flag(c.replaces_f2)],

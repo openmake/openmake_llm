@@ -20,7 +20,7 @@ export const SWAGGER_RSI_ADMIN = {
     canaryViolations: ['safety_event', 'success_drop', 'denial_rise', 'tokens_rise'],
     blockedBy: ['not_judged', 'gate_not_passed', 'judgment_outdated', 'judgment_current', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved', 'widest', 'narrowest',
         'paused', 'not_paused', 'kill_switch', 'injection_off'],
-    cycleBlockedBy: ['disabled', 'same_model_critic'],
+    cycleBlockedBy: ['disabled', 'switched_off', 'same_model_critic'],
     rubricStatuses: ['draft', 'accepted', 'rejected', 'retired'],
     lineageNodes: ['rubric', 'skill_version', 'candidate', 'step'],
     lineageKinds: ['proposed', 'revised', 'approved', 'moved', 'renewed', 'paused', 'resumed', 'demoted', 'consolidated', 'remeasured'],
@@ -147,7 +147,7 @@ const metrics = object({
     last_cycle: orNull(object({
         id: text, trigger: text, status: text, budget_tokens: number, tokens_used: number, started_at: time, completed_at: orNull(time),
     })),
-    cycle_blocked: described(orNull(oneOf(V.cycleBlockedBy)), '지금 사이클을 돌릴 수 없는 까닭'),
+    cycle_blocked: described(orNull(oneOf(V.cycleBlockedBy)), '지금 사이클을 돌릴 수 없는 까닭 — disabled 는 RSI_ENABLED, switched_off 는 RSI_CYCLE_ENABLED 가 꺼진 것이다'),
     canary: object({
         participants: count,
         no_baseline: described(list(oneOf(['chat'])), '기준선을 낼 수 없는 표면 — 채팅 요청 기록(CHAT_REQUESTS_ENABLED)이 꺼져 있으면 chat 이다. 그 표면의 지침은 성공률을 견주지 못하고 안전 규칙에 막힌 호출만 본다'),
@@ -177,7 +177,7 @@ const suggestionOutcome = object({
 });
 
 const config = object({
-    enabled: flag, injection_enabled: flag, replaces_f2: flag, proposes_skill_revisions: flag, auto_promote: described(flag, '언제나 false'), kill_switch: flag,
+    enabled: described(flag, '신호를 모으는가(RSI_ENABLED)'), cycle_enabled: described(flag, '제안을 만드는 사이클이 도는가 — RSI_ENABLED 와 RSI_CYCLE_ENABLED 가 모두 켜져 있어야 true'), injection_enabled: flag, replaces_f2: flag, proposes_skill_revisions: flag, auto_promote: described(flag, '언제나 false'), kill_switch: flag,
     cycle_budget_tokens: count, eval_budget_tokens: object({ agent_task: count, chat: count }), candidate_ttl_days: count,
     evidence_retention_days: count, rubric_draft_retention_days: count, canary_stages: list(oneOf(['admin', 'opt_in', 'all'])),
     canary_limits: object({ success_drop: number, denial_rise: number, tokens_rise: number, min_samples: count, min_standard_errors: number, safety_demote_users: count }, '카나리 감시의 기준'),

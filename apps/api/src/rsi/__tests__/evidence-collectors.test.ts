@@ -238,6 +238,8 @@ describe('주기 작업', () => {
 
     const stored = (value: boolean) => query.mockImplementation(async (sql: string) => ({ rows: rowsFor(sql, value), rowCount: 0 }));
     const hour = RSI_EVIDENCE.PURGE_MS;
+    /** 근거를 잃은 지침을 찾는 조회 */
+    const UNSUPPORTED = /p\.stage <> 'demoted' AND NOT EXISTS \(SELECT 1 FROM rsi_rubric_evidence/;
     afterEach(() => jest.useRealTimers());
 
     it('켠 적 없는 설치에서는 남은 것이 있는지 한 번만 확인하고, 그 뒤로 DB 를 건드리지 않는다', async () => {
@@ -258,11 +260,38 @@ describe('주기 작업', () => {
             const tick = createEvidenceTick(() => pool);
             await tick();
             await tick();
-            expect(purges()).toEqual([['rsi_evidence', undefined], ['rsi_candidates', [90]], ['rsi_rubric_evidence', [90]], ['rsi_rubrics', [30]], ['rsi_candidates', [PENDING_STATUSES]], ['rsi_suggestions', [90]], ['rsi_evidence', [90]]]);
+            expect(purges()).toEqual([['rsi_evidence', undefined], ['rsi_candidates', [90]], ['rsi_evidence', [90]], ['rsi_rubrics', [30]], ['rsi_candidates', [PENDING_STATUSES]], ['rsi_suggestions', [90]]]);
             jest.advanceTimersByTime(hour);
             await tick();
-            expect(purges()).toHaveLength(14);
+            expect(purges()).toHaveLength(12);
         } finally { delete process.env.RSI_RUBRIC_DRAFT_RETENTION_DAYS; }
+    });
+
+    it('정리하다 실패한 단계가 있으면 한 시간을 기다리지 않고 다음 회차에 다시 한다. 근거를 잃은 지침을 내리는 것은 하루에 한 번이다', async () => {
+        jest.useFakeTimers();
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        let broken = true;
+        query.mockImplementation(async (sql: string) => { if (broken && /DELETE FROM rsi_suggestions/.test(sql)) throw new Error('db'); return { rows: rowsFor(sql, true), rowCount: 0 }; });
+        const count = (re: RegExp) => query.mock.calls.filter(([sql]) => re.test(sql)).length;
+        const seen = () => [count(/DELETE FROM rsi_evidence e WHERE/), count(UNSUPPORTED)];
+        const tick = createEvidenceTick(() => pool);
+        await tick();
+        expect(seen()).toEqual([1, 1]);
+        jest.advanceTimersByTime(RSI_EVIDENCE.SWEEP_MS);
+        broken = false;
+        await tick();
+        expect(seen()).toEqual([2, 2]);
+        jest.advanceTimersByTime(RSI_EVIDENCE.SWEEP_MS);
+        await tick();
+        expect(seen()).toEqual([2, 2]);
+        // 끈 사용자의 것을 지우는 정리는 한 시간 안에 다시 돌지만, 내렸다는 기록은 하루치를 모은다
+        jest.advanceTimersByTime(hour);
+        await tick();
+        expect(seen()).toEqual([3, 2]);
+        expect(hour + RSI_EVIDENCE.SWEEP_MS).toBeLessThan(60 * 60_000);
+        jest.advanceTimersByTime(RSI_EVIDENCE.WITHDRAW_MS);
+        await tick();
+        expect(seen()).toEqual([4, 3]);
     });
 
     it('쉬고 있다가도 켜면 다시 수집하고 정리한다', async () => {
@@ -274,13 +303,13 @@ describe('주기 작업', () => {
         jest.advanceTimersByTime(hour);
         await tick();
         expect(query.mock.calls.some(([sql]) => String(sql).includes('FROM agent_tasks'))).toBe(true);
-        expect(purges()).toHaveLength(7);
+        expect(purges()).toHaveLength(6);
     });
 
     it('수집이 실패해도 정리는 하고, 밖으로 던지지 않는다', async () => {
         applySettingsOverlay({ RSI_ENABLED: 'true' });
         query.mockImplementation(async (sql: string) => { if (sql.includes('FROM agent_tasks')) throw new Error('syntax'); return { rows: rowsFor(sql, true), rowCount: 0 }; });
         await expect(createEvidenceTick(() => pool)()).resolves.toBeUndefined();
-        expect(purges()).toHaveLength(7);
+        expect(purges()).toHaveLength(6);
     });
 });

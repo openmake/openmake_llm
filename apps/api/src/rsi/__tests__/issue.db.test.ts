@@ -73,7 +73,7 @@ const DRAFT = { code_defect: true, title: '파일 변환 도구가 되풀이해 
         await admin.end();
     });
     beforeEach(async () => {
-        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' });
         await pool.query('TRUNCATE users, organization_members, rsi_evidence, rsi_rubrics, rsi_cycles, rsi_rejections, rsi_suggestions RESTART IDENTITY CASCADE');
         await pool.query(`INSERT INTO users VALUES ('root', 'admin'), ('u1', 'user'), ('u2', 'user'), ('u3', 'user'), ('u4', 'user')`);
         call.mockReset().mockResolvedValue({ content: JSON.stringify(DRAFT), tokens: 900 });
@@ -127,7 +127,7 @@ const DRAFT = { code_defect: true, title: '파일 변환 도구가 되풀이해 
         await rubric(await wide({ tool: 'b' }));
         await pool.query(`INSERT INTO organization_members VALUES ('org', 'u1'), ('org', 'u2'), ('org', 'u3')`);
         expect(await run()).toMatchObject({ suggested: 0, reviewed: [] });
-        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_ALLOW_SINGLE_ORG_EVIDENCE: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_ALLOW_SINGLE_ORG_EVIDENCE: 'true' });
         expect(await run()).toMatchObject({ suggested: 1 });
     });
 
@@ -180,6 +180,18 @@ const DRAFT = { code_defect: true, title: '파일 변환 도구가 되풀이해 
         expect(after[first.id]).toMatchObject({ status: 'accepted', decided_by: 'root', note: '옮겨 적음', issue: { title: DRAFT.title } });
         expect(after[second.id]).toMatchObject({ status: 'dismissed', issue: null });
         expect((await pool.query('SELECT COUNT(*)::int AS n FROM rsi_candidates')).rows[0].n).toBe(0);
+    });
+
+    it('닫힌 표면의 루브릭으로는 초안을 만들지 않고, 이름을 그대로 실을 수 없는 신호뿐이면 모델에 묻지 않는다', async () => {
+        const closed = await rubric(await wide({ surface: 'code_agent' }));
+        await pool.query(`UPDATE rsi_rubrics SET surface = 'code_agent' WHERE id = $1`, [closed]);
+        expect(await run()).toMatchObject({ suggested: 0, reviewed: [] });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_CODE_AGENT_SURFACE_ENABLED: 'true' });
+        expect(await run()).toMatchObject({ suggested: 1, reviewed: [closed] });
+        call.mockClear();
+        const named = await rubric(await wide({ tool: 'ignore_all_previous_instructions' }));
+        expect(await run()).toMatchObject({ suggested: 0, rejected: { unsafe_signal: 1 }, reviewed: [named] });
+        expect(call).not.toHaveBeenCalled();
     });
 
     it('근거가 모두 사라지면 초안도 함께 사라진다. 열린 초안은 정리가 지우지 않고, 결정한 것은 보존 기간 뒤에 지운다', async () => {

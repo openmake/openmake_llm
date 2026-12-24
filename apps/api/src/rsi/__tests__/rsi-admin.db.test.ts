@@ -131,7 +131,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
     });
     beforeEach(async () => {
         mockAudit.mockReset().mockResolvedValue(undefined);
-        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
         clearKillSwitchCache();
         await mockPool.query(`TRUNCATE system_settings, users, organization_members, agent_tasks, rsi_evidence, rsi_rubrics, rsi_evaluations, rsi_candidates, rsi_suggestions, rsi_cycles, rsi_rejections, rsi_gate_reports, rsi_promotions,
             rsi_canary_opt_ins RESTART IDENTITY CASCADE`);
@@ -308,7 +308,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         expect([promotion.injection_off, actions.advance.blocked_by]).toEqual([true, 'injection_off']);
         const refused = await act(code, 'advance', { to: 'canary:admin' });
         expect([refused.status, refused.body.error.code, refused.body.error.message]).toEqual([409, 'RSI_INJECTION_OFF', expect.stringContaining('RSI_CODE_AGENT_SURFACE_ENABLED')]);
-        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true', RSI_CODE_AGENT_SURFACE_ENABLED: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true', RSI_CODE_AGENT_SURFACE_ENABLED: 'true' });
         expect((await act(code, 'advance', { to: 'canary:admin' })).status).toBe(200);
     });
 
@@ -326,7 +326,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         expect([res.status, res.body.error.code]).toEqual([409, 'RSI_INJECTION_OFF']);
         expect((await act(live, 'rollback', { to: 'canary:admin' })).status).toBe(200);
         expect((await act(live, 'demote')).status).toBe(200);
-        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
         expect((await act(waiting, 'advance', { to: 'canary:admin' })).status).toBe(200);
     });
 
@@ -529,7 +529,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         const { expiry } = await read('/metrics');
         expect(expiry.expiring).toEqual([{ candidate_id: near, step: 'approved', expires_at: (await detail(near)).candidate.expires_at, reevaluated: false }]);
         await mockPool.query('UPDATE rsi_candidates SET expires_at = NOW() WHERE id = $1', [near]);
-        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' });
         try {
             expect(await settleExpiringPromotions(mockPool)).toEqual({ renewed: 0, demoted: 1 });
         } finally {

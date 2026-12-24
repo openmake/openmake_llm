@@ -80,7 +80,7 @@ export function labEnv(modelUrl: string): Record<string, string> {
     return {
         LLM_BASE_URL: modelUrl, LLM_API_KEY: 'x', LLM_DEFAULT_MODEL: 'e2e-chat', OMK_AGENT_MODEL: 'e2e-agent', OMK_JUDGE_MODEL: 'e2e-judge',
         LLM_MODEL_CAPABILITIES_JSON: JSON.stringify({ 'e2e-': { toolCalling: true } }),
-        RSI_ENABLED: 'false', RSI_INJECTION_ENABLED: 'false', RSI_CANARY_STAGES: 'admin,opt_in,all', RSI_CANDIDATE_TTL_DAYS: String(TTL_DAYS), TASK_SANDBOX_ENABLED: 'false',
+        RSI_ENABLED: 'false', RSI_CYCLE_ENABLED: 'false', RSI_INJECTION_ENABLED: 'false', RSI_CANARY_STAGES: 'admin,opt_in,all', RSI_CANDIDATE_TTL_DAYS: String(TTL_DAYS), TASK_SANDBOX_ENABLED: 'false',
         ...Object.fromEntries(unlimited.map((name) => [name, '10000'])),
     };
 }
@@ -117,7 +117,7 @@ export function createLab(now: () => { server: E2eServer; model: FakeModel; admi
     }
     const detail = (id: string): Promise<ApiReply['data']> => get(`/api/admin/rsi/candidates/${id}`);
     const setFlags = (enabled: boolean, injection: boolean = enabled): Promise<ApiReply['data']> =>
-        ok(now().server.api('PUT', '/api/admin/system-settings', now().admin.token, { entries: { RSI_ENABLED: String(enabled), RSI_INJECTION_ENABLED: String(injection) } }));
+        ok(now().server.api('PUT', '/api/admin/system-settings', now().admin.token, { entries: { RSI_ENABLED: String(enabled), RSI_CYCLE_ENABLED: String(enabled), RSI_INJECTION_ENABLED: String(injection) } }));
     const setKillSwitch = (engaged: boolean): Promise<ApiReply['data']> =>
         ok(now().server.api('POST', '/api/admin/rsi/kill-switch', now().admin.token, { engaged, reason: '전 구간 시험' }));
     async function runCycle(): Promise<ApiReply['data']> {

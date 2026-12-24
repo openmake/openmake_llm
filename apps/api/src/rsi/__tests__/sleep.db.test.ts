@@ -93,7 +93,7 @@ const PASS = { conflicts: [], duplicates: [], overfit: false, widens_scope: fals
         await admin.end();
     });
     beforeEach(async () => {
-        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
         clearKillSwitchCache();
         await pool.query('TRUNCATE users, rsi_evidence, rsi_rubrics, rsi_cycles, rsi_rejections, rsi_suggestions RESTART IDENTITY CASCADE');
         await pool.query(`INSERT INTO users VALUES ('root', 'admin'), ('user', 'user')`);
@@ -194,6 +194,24 @@ const PASS = { conflicts: [], duplicates: [], overfit: false, widens_scope: fals
         expect(review).toHaveBeenCalledTimes(1);
     });
 
+    it('다른 표면의 신호가 이 지침의 번호를 적어 보내도 쓰이는 중으로 보지 않는다', async () => {
+        const [idle, used] = [await guidance(FIRST, { days: RSI_SLEEP.IDLE_DAYS + 1 }), await guidance(SECOND, { days: RSI_SLEEP.IDLE_DAYS + 1, scope: ['agent', 'writer'] })];
+        for (let day = 0; day < RSI_SLEEP.IDLE_GUIDED_DAYS; day += 1) await turn([used.promotion], [], day);
+        await pool.query(`INSERT INTO rsi_evidence (ts, user_id, surface, source, signal_type, outcome, scope_type, scope_id, masked_payload, hash)
+            VALUES (NOW(), 'user', 'code_agent', 'client', 'task_outcome', 'success', 'repo', 'x', jsonb_build_object('guidance_ids', jsonb_build_array($1::text)), $2)`, [idle.promotion, hash()]);
+        expect((await run()).suggested.retire).toBe(1);
+        expect(await open()).toMatchObject([{ kind: 'retire', members: [{ candidate_id: idle.candidate }] }]);
+    });
+
+    it('닫힌 표면의 지침은 정리하지 않는다 — 열면 정리한다', async () => {
+        for (const g of await pair()) await pool.query(`UPDATE rsi_candidates SET surface = 'code_agent' WHERE id = $1`, [g.candidate]);
+        expect(await run()).toMatchObject({ suggested: { merge: 0, conflict: 0, retire: 0 }, checked: {} });
+        expect(review).not.toHaveBeenCalled();
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_CODE_AGENT_SURFACE_ENABLED: 'true' });
+        await run();
+        expect(review).toHaveBeenCalledTimes(1);
+    });
+
     it('넘침이 잦은 범위는 겹치지 않아도 합치자고 하고, 지표에 표시한다', async () => {
         const [a, b] = await pair();
         for (let i = 0; i < RSI_SLEEP.CROWDED_MIN_TURNS; i += 1) await turn([a.promotion], [b.promotion]);
@@ -285,10 +303,22 @@ const PASS = { conflicts: [], duplicates: [], overfit: false, widens_scope: fals
         const { promotion } = await guidance(FIRST);
         await pool.query('UPDATE rsi_promotions SET paused_at = NOW() - make_interval(days => $2) WHERE id = $1', [promotion, RSI_SLEEP.IDLE_DAYS + 1]);
         await pool.query(`INSERT INTO rsi_suggestions (kind, surface, reasons, fingerprint) SELECT 'conflict', 'chat', '{conflict}', encode(sha256(n::text::bytea), 'hex') FROM generate_series(1, $1::int) n`, [RSI_SLEEP.MAX_OPEN]);
-        expect((await run()).suggested.retire).toBe(0);
+        expect(await run()).toMatchObject({ suggested: { retire: 0 }, skippedForLimit: 1 });
         expect(await new RsiSuggestionRepository(pool).countOpen()).toEqual({ guidance: RSI_SLEEP.MAX_OPEN, issues: 0 });
         // 이슈 초안은 자리를 차지하지 않는다
         await pool.query(`UPDATE rsi_suggestions SET kind = 'issue', rubric_id = (SELECT MIN(id) FROM rsi_rubrics) WHERE id = 1`);
         expect((await run()).suggested.retire).toBe(1);
+        // 이미 올린 것은 자리가 없어도 못 올린 것으로 세지 않는다
+        expect((await run()).skippedForLimit).toBe(0);
+    });
+
+    it('도중에 자리가 차서 올리지 못한 것이 있으면 그 표면을 살핀 것으로 치지 않는다 — 자리가 나면 다시 찾아 올린다', async () => {
+        const [a, b, c] = [await guidance(FIRST), await guidance(SECOND), await guidance('모델마다 다른 지침이다', { scope: ['model', 'qwen3'] })];
+        review.mockImplementation(answer({ pairs: [b, c].map((x) => ({ a: a.candidate, b: x.candidate, relation: 'conflict' })) }));
+        await pool.query(`INSERT INTO rsi_suggestions (kind, surface, reasons, fingerprint) SELECT 'conflict', 'chat', '{conflict}', encode(sha256(n::text::bytea), 'hex') FROM generate_series(1, $1::int) n`, [RSI_SLEEP.MAX_OPEN - 1]);
+        expect(await cycle()).toMatchObject({ suggested: { conflict: 1 }, checked: {}, skippedForLimit: 1 });
+        await pool.query('DELETE FROM rsi_suggestions WHERE id = 1');
+        expect(await cycle()).toMatchObject({ suggested: { conflict: 1 }, checked: { chat: expect.any(String) }, skippedForLimit: 0 });
+        expect(review).toHaveBeenCalledTimes(2);
     });
 });

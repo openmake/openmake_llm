@@ -135,12 +135,12 @@ export interface ProposalRunResult {
     failedRubrics: string[];
 }
 
-/** 후보가 될 수 있는 루브릭을 차례로 옮긴다. RSI_ENABLED 가 꺼져 있으면 아무것도 읽지 않는다. 하나의 실패는 다음 것을 막지 않는다. */
+/** 후보가 될 수 있는 루브릭을 차례로 옮긴다. 사이클이 꺼져 있으면(RSI_CYCLE_ENABLED) 아무것도 읽지 않는다. 하나의 실패는 다음 것을 막지 않는다. */
 export async function proposeCandidates(repo: RsiCandidateRepository, p: {
     cycleId: string | null; tokenBudget: number; limit: number; review: CandidateReview; call?: RsiLlmCall; signal?: AbortSignal;
 }): Promise<ProposalRunResult> {
     const result: ProposalRunResult = { saved: 0, rejected: {}, tokens: 0, skippedForBudget: 0, failedRubrics: [] };
-    if (!getConfig().rsi.enabled || p.limit <= 0) return result;
+    if (!getConfig().rsi.cycleEnabled || p.limit <= 0) return result;
     const reject = (reason: string): void => { result.rejected[reason] = (result.rejected[reason] ?? 0) + 1; };
     const model = getModelForRole('agent');
     const call = p.call ?? createRsiCall({ model, feature: 'rsi_proposal', format: RESPONSE_FORMAT, limits: RSI_PROPOSAL });
@@ -150,7 +150,7 @@ export async function proposeCandidates(repo: RsiCandidateRepository, p: {
     /** 이번 사이클에서 범위마다 새로 만든 수 — 읽어 온 open_in_scope 에는 아직 들어 있지 않다 */
     const added = new Map<string, number>();
     for (const rubric of rubrics) {
-        if (result.saved >= p.limit || p.signal?.aborted || !getConfig().rsi.enabled) break;
+        if (result.saved >= p.limit || p.signal?.aborted || !getConfig().rsi.cycleEnabled) break;
         const scope = JSON.stringify([rubric.surface, rubric.scope_type, rubric.scope_id]);
         if (!isScoped(rubric)) { reject('unscoped'); continue; }
         if (rubric.open_in_scope + (added.get(scope) ?? 0) >= RSI_PROPOSAL.MAX_OPEN_PER_SCOPE) { reject('scope_full'); continue; }

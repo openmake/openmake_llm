@@ -122,11 +122,12 @@ export class RsiEvidenceRepository extends BaseRepository {
         return result.rows[0]?.stored ?? false;
     }
 
-    /** 보존 기간이 지난 증거를 지운다. 신호 시각은 클라이언트가 정하므로 기록한 때를 기준으로 하고, 루브릭이 근거로 인용한 것은 남긴다. */
+    /** 보존 기간이 지난 증거를 지운다. 신호 시각은 클라이언트가 정하므로 기록한 때를 기준으로 한다. 승인됐거나 적용 중인 지침의 근거만 그 지침이 끝날 때까지 남긴다 — 초안이나 끝난 지침의 근거는 남기지 않는다. */
     async purge(retentionDays: number): Promise<number> {
         const result = await this.query(
             `DELETE FROM rsi_evidence e WHERE e.recorded_at < NOW() - make_interval(days => $1)
-                AND NOT EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.evidence_id = e.id)`, [retentionDays]);
+                AND NOT EXISTS (SELECT 1 FROM rsi_rubric_evidence l JOIN rsi_candidates c ON c.rubric_id = l.rubric_id JOIN rsi_promotions p ON p.candidate_id = c.id
+                                 WHERE l.evidence_id = e.id AND p.stage <> 'demoted')`, [retentionDays]);
         return result.rowCount ?? 0;
     }
 }

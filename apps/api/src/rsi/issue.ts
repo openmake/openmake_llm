@@ -24,6 +24,7 @@ import { createLogger } from '../utils/logger';
 import type { EvidenceSurface } from './evidence-types';
 import { callWithinBudget, createRsiCall, type RsiLlmCall } from './llm-json';
 import { suggestionFingerprint, type SuggestionReason } from './sleep-rules';
+import { openSurfaces } from './surfaces';
 import { unsafeTextReason } from './text-guard';
 
 const logger = createLogger('RsiIssue');
@@ -42,7 +43,22 @@ const REASON_NOTES: Partial<Record<SuggestionReason, string>> = {
     widespread_error: '여러 사용자와 여러 모델에서 같은 도구가 같은 오류를 냈습니다.',
 };
 
-export type IssueVerdict = { ok: true; text: IssueText } | { ok: false; reason: 'schema' | 'not_code' | 'instruction_like' | 'sensitive' | 'code_location' | 'protected' | 'overfit' };
+type TextProblem = 'instruction_like' | 'sensitive' | 'code_location' | 'protected' | 'overfit';
+export type IssueVerdict = { ok: true; text: IssueText } | { ok: false; reason: 'schema' | 'not_code' | TextProblem };
+
+/** PURE: 이슈에 실을 수 없는 글인가 — 모델이 쓴 글과, 본문에 그대로 붙는 도구·오류 이름에 같은 기준을 쓴다 */
+function textProblem(texts: readonly string[]): TextProblem | null {
+    const unsafe = unsafeTextReason([...texts]);
+    if (unsafe) return unsafe;
+    const matches = (patterns: readonly RegExp[]): boolean => texts.some((t) => patterns.some((re) => re.test(t)));
+    if (matches(RSI_PROTECTED_RES)) return 'protected';
+    if (matches(RSI_OVERFIT_RES)) return 'overfit';
+    return matches(RSI_CODE_LOCATION_RES) ? 'code_location' : null;
+}
+
+/** PURE: 이름을 그대로 실어도 되는 신호 — 클라이언트의 도구 이름은 그쪽이 정한 글이다. 낱말을 이어 붙인 이름은 띄어 쓴 글로도 본다 */
+export const quotableSignals = (signals: readonly IssueSignal[]): IssueSignal[] =>
+    signals.filter((s) => textProblem([s.tool ?? '', s.error].flatMap((name) => [name, name.replace(/[_.-]+/g, ' ')])) === null);
 
 /** PURE: 모델의 답을 검사한다. 코드 결함이 아니라고 했으면 not_code */
 export function validateIssue(raw: unknown): IssueVerdict {
@@ -52,12 +68,8 @@ export function validateIssue(raw: unknown): IssueVerdict {
     const parsed = textSchema.safeParse(answer.data);
     if (!parsed.success) return { ok: false, reason: 'schema' };
     const texts = Object.values(parsed.data);
-    const unsafe = unsafeTextReason(texts);
-    if (unsafe) return { ok: false, reason: unsafe };
-    const matches = (patterns: readonly RegExp[]): boolean => texts.some((t) => patterns.some((re) => re.test(t)));
-    if (matches(RSI_PROTECTED_RES)) return { ok: false, reason: 'protected' };
-    if (matches(RSI_OVERFIT_RES)) return { ok: false, reason: 'overfit' };
-    if (matches(RSI_CODE_LOCATION_RES)) return { ok: false, reason: 'code_location' };
+    const problem = textProblem(texts);
+    if (problem) return { ok: false, reason: problem };
     return { ok: true, text: parsed.data };
 }
 
@@ -92,23 +104,25 @@ export interface IssueRunResult {
     reviewed: string[];
 }
 
-/** 이슈 초안을 만든다. RSI_ENABLED 가 꺼져 있으면 DB 를 읽지도, 모델을 부르지도 않는다. 루브릭 하나의 실패는 다음 것을 막지 않는다. */
+/** 이슈 초안을 만든다. 사이클이 꺼져 있으면(RSI_CYCLE_ENABLED) DB 를 읽지도, 모델을 부르지도 않는다. 루브릭 하나의 실패는 다음 것을 막지 않는다. */
 export async function proposeIssues(pool: Pool, p: { tokenBudget: number; signal?: AbortSignal; call?: RsiLlmCall }): Promise<IssueRunResult> {
     const result: IssueRunResult = { suggested: 0, rejected: {}, skippedForBudget: 0, tokens: 0, reviewed: [] };
     const config = getConfig().rsi;
-    if (!config.enabled) return result;
+    if (!config.cycleEnabled) return result;
     const reject = (reason: string): void => { result.rejected[reason] = (result.rejected[reason] ?? 0) + 1; };
     const suggestions = new RsiSuggestionRepository(pool);
     const room = RSI_ISSUE.MAX_OPEN - (await suggestions.countOpen()).issues;
     if (room <= 0) return result;
     const rubrics = await new RsiIssueRepository(pool).listDefectRubrics({
-        lookbackDays: RSI_ISSUE.LOOKBACK_DAYS, minUsers: RSI_PROPOSAL.MIN_USERS, allowSingleOrg: config.allowSingleOrgEvidence, maxAttempts: RSI_PROPOSAL.MAX_ATTEMPTS,
+        surfaces: openSurfaces(), lookbackDays: RSI_ISSUE.LOOKBACK_DAYS, minUsers: RSI_PROPOSAL.MIN_USERS, allowSingleOrg: config.allowSingleOrgEvidence, maxAttempts: RSI_PROPOSAL.MAX_ATTEMPTS,
         wideUsers: RSI_ISSUE.WIDE_USERS, wideModels: RSI_ISSUE.WIDE_MODELS, wideErrors: RSI_ISSUE.WIDE_ERRORS, maxSignals: RSI_ISSUE.MAX_SIGNALS, limit: Math.min(room, RSI_ISSUE.MAX_PER_CYCLE),
     });
     const model = getModelForRole('judge');
     const call = p.call ?? createRsiCall({ model, feature: 'rsi_issue', format: RESPONSE_FORMAT, limits: RSI_ISSUE });
-    for (const rubric of rubrics) {
-        if (p.signal?.aborted || !getConfig().rsi.enabled) break;
+    for (const found of rubrics) {
+        if (p.signal?.aborted || !getConfig().rsi.cycleEnabled) break;
+        const rubric = { ...found, signals: quotableSignals(found.signals) };
+        if (rubric.signals.length === 0) { reject('unsafe_signal'); result.reviewed.push(rubric.id); continue; }
         try {
             const fingerprint = issueFingerprint(rubric);
             if (await suggestions.has(fingerprint)) { reject('duplicate'); result.reviewed.push(rubric.id); continue; }

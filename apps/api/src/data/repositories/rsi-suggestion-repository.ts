@@ -83,22 +83,22 @@ const COLUMNS = `s.id::text, s.kind, s.surface, s.scope_type, s.scope_id, s.memb
                 FROM rsi_candidates c LEFT JOIN rsi_promotions p ON p.candidate_id = c.id WHERE c.id = ANY(s.member_ids)), '[]') AS members`;
 
 export class RsiSuggestionRepository extends BaseRepository {
-    /** 적용 중인 지침과, 마지막으로 실린 때, 이것을 합쳐 만든 지침의 단계. 먼저 승인된 것부터 */
-    async listLive(p: { idleDays: number; limit: number }): Promise<LiveGuidance[]> {
+    /** 그 표면에 적용 중인 지침과, 같은 표면에서 마지막으로 실린 때, 이것을 합쳐 만든 지침의 단계. 먼저 승인된 것부터 */
+    async listLive(p: { surfaces: readonly EvidenceSurface[]; idleDays: number; limit: number }): Promise<LiveGuidance[]> {
         const result = await this.query<LiveGuidance>(
             `WITH used AS (
-                SELECT g.id, MAX(e.ts) AS last_used_at FROM rsi_evidence e CROSS JOIN LATERAL jsonb_array_elements_text(e.masked_payload->'guidance_ids') AS g(id)
-                 WHERE e.masked_payload ? 'guidance_ids' AND e.ts > NOW() - make_interval(days => $1) GROUP BY g.id),
+                SELECT e.surface, g.id, MAX(e.ts) AS last_used_at FROM rsi_evidence e CROSS JOIN LATERAL jsonb_array_elements_text(e.masked_payload->'guidance_ids') AS g(id)
+                 WHERE e.masked_payload ? 'guidance_ids' AND e.ts > NOW() - make_interval(days => $1) GROUP BY e.surface, g.id),
              guided AS (
                 SELECT e.surface, COUNT(DISTINCT e.ts::date)::int AS days FROM rsi_evidence e
                  WHERE e.masked_payload ? 'guidance_ids' AND e.masked_payload->'guidance_ids' <> '[]' AND e.ts > NOW() - make_interval(days => $1) GROUP BY e.surface)
              SELECT c.id::text, p.id::text AS promotion_id, c.rubric_id::text, c.kind, c.surface, c.scope_type, c.scope_id, c.target, c.content, r.behavior, r.context, r.boundary, r.counterexamples,
                     p.stage, p.canary_stage, p.stage_changed_at, p.paused_at, used.last_used_at, COALESCE(guided.days, 0) AS guided_days, merged.stage AS merged_stage, merged.canary_stage AS merged_canary_stage
-               FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id AND c.status = p.stage JOIN rsi_rubrics r ON r.id = c.rubric_id LEFT JOIN used ON used.id = p.id::text LEFT JOIN guided ON guided.surface = c.surface
+               FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id AND c.status = p.stage JOIN rsi_rubrics r ON r.id = c.rubric_id LEFT JOIN used ON used.id = p.id::text AND used.surface = c.surface LEFT JOIN guided ON guided.surface = c.surface
                LEFT JOIN LATERAL (SELECT mp.stage, mp.canary_stage FROM rsi_suggestions s JOIN rsi_candidates mc ON mc.id = s.result_candidate_id JOIN rsi_promotions mp ON mp.candidate_id = mc.id
                                    WHERE c.id = ANY(s.member_ids) AND mp.stage IN ${APPLIED} AND mp.paused_at IS NULL AND mc.expires_at > NOW() ORDER BY mp.id DESC LIMIT 1) merged ON TRUE
-              WHERE p.stage IN ${APPLIED} AND c.expires_at > NOW() ORDER BY p.id LIMIT $2`,
-            [p.idleDays, p.limit],
+              WHERE p.stage IN ${APPLIED} AND c.surface = ANY($3::text[]) AND c.expires_at > NOW() ORDER BY p.id LIMIT $2`,
+            [p.idleDays, p.limit, [...p.surfaces]],
         );
         return result.rows;
     }

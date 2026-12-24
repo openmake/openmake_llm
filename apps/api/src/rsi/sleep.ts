@@ -6,7 +6,7 @@
  *   · 합치기: 겹치는 것과, 넘침이 잦은 범위의 것. 같은 범위·종류끼리만 합친다. 합친 글은 새 후보와 같은 검증과 비평을 거친 뒤에만 제안한다
  *
  * 아무것도 바꾸지 않는다. 결정은 관리자가 하고(rsi/suggestion), 합친 글은 받아들여도 초안 후보가 될 뿐이라 평가와 승인을 처음부터 거친다.
- * 지침이나 넘침이 지난번과 같은 표면은 모델에 다시 묻지 않는다. RSI_ENABLED 가 꺼져 있으면 DB 를 읽지 않는다.
+ * 지침이나 넘침이 지난번과 같은 표면은 모델에 다시 묻지 않는다. 사이클이 꺼져 있으면(RSI_CYCLE_ENABLED) DB 를 읽지 않는다.
  *
  * @module rsi/sleep
  */
@@ -29,6 +29,7 @@ import { createCritic } from './critic';
 import { callWithinBudget, createRsiCall, type RsiLlmCall } from './llm-json';
 import { validateProposal } from './proposer';
 import { coApplies, isCrowded, mergeGroups, retireReason, scopeKey, suggestionFingerprint, surfaceState, type GuidanceSuggestionKind, type LiveGuidance, type MergeGroup } from './sleep-rules';
+import { openSurfaces } from './surfaces';
 
 const logger = createLogger('RsiSleep');
 
@@ -44,8 +45,10 @@ export interface SleepRunResult {
     /** 합친 글을 버린 까닭과 수 */
     rejected: Record<string, number>;
     skippedForBudget: number;
+    /** 찾았지만 결정을 기다리는 제안이 가득 차 올리지 못한 수 — 자리가 나면 다음 사이클이 다시 찾는다 */
+    skippedForLimit: number;
     tokens: number;
-    /** 표면마다 훑은 모습 — 다음 사이클이 그대로면 건너뛴다. 예산이나 장애로 다 보지 못한 표면은 넣지 않는다 */
+    /** 표면마다 훑은 모습 — 다음 사이클이 그대로면 건너뛴다. 예산·장애·상한으로 다 올리지 못한 표면은 넣지 않는다 */
     checked: Record<string, string>;
 }
 
@@ -59,16 +62,20 @@ export const mergedRubric = (members: ReadonlyArray<Pick<LiveGuidance, 'behavior
 });
 
 export async function consolidateGuidance(pool: Pool, p: { tokenBudget: number; signal?: AbortSignal; calls?: Calls }): Promise<SleepRunResult> {
-    const result: SleepRunResult = { suggested: { merge: 0, conflict: 0, retire: 0 }, rejected: {}, skippedForBudget: 0, tokens: 0, checked: {} };
-    if (!getConfig().rsi.enabled) return result;
+    const result: SleepRunResult = { suggested: { merge: 0, conflict: 0, retire: 0 }, rejected: {}, skippedForBudget: 0, skippedForLimit: 0, tokens: 0, checked: {} };
+    if (!getConfig().rsi.cycleEnabled) return result;
     const repo = new RsiSuggestionRepository(pool);
-    const live = await repo.listLive({ idleDays: RSI_SLEEP.IDLE_DAYS, limit: RSI_SLEEP.MAX_LIVE });
+    const live = await repo.listLive({ surfaces: openSurfaces(), idleDays: RSI_SLEEP.IDLE_DAYS, limit: RSI_SLEEP.MAX_LIVE });
     if (live.length === 0) return result;
     let room = RSI_SLEEP.MAX_OPEN - (await repo.countOpen()).guidance;
-    const suggest = async (s: NewSuggestion): Promise<void> => {
-        if (room <= 0 || !(await repo.insert(s))) return;
+    /** 상한에 걸려 올리지 못했으면 false. 이미 있는 제안이면 올린 것으로 친다 */
+    const suggest = async (s: NewSuggestion): Promise<boolean> => {
+        if (await repo.has(s.fingerprint)) return true;
+        if (room <= 0) { result.skippedForLimit += 1; return false; }
+        if (!(await repo.insert(s))) return true;
         result.suggested[s.kind] += 1;
         room -= 1;
+        return true;
     };
     const scopeOf = (g: LiveGuidance) => ({ type: g.scope_type, id: g.scope_id });
 
@@ -97,17 +104,22 @@ export async function consolidateGuidance(pool: Pool, p: { tokenBudget: number; 
         if (room <= 0 || p.signal?.aborted) continue;
         const pairs = await findPairs(surface, shown);
         if (!pairs) continue;
+        let done = true;
         for (const { a, b } of pairs.filter((x) => x.relation === 'conflict' && coApplies(x.a, x.b))) {
-            await suggest({
+            const kept = await suggest({
                 kind: 'conflict', surface, scope: scopeKey(a) === scopeKey(b) ? scopeOf(a) : null, memberIds: [a.id, b.id], reasons: ['conflict'],
                 fingerprint: suggestionFingerprint('conflict', [a.id, b.id]),
             });
+            if (!kept) done = false;
         }
-        let done = true;
         for (const group of mergeGroups(shown, pairs.filter((x) => x.relation === 'duplicate').map((x) => [x.a.id, x.b.id] as const), crowded)) {
             const fingerprint = suggestionFingerprint('merge', group.members.map((g) => g.id));
             if (await repo.has(fingerprint)) continue;
-            if (merges >= RSI_SLEEP.MAX_MERGES || room <= 0 || p.signal?.aborted) { done = false; break; }
+            if (merges >= RSI_SLEEP.MAX_MERGES || room <= 0 || p.signal?.aborted) {
+                if (room <= 0) result.skippedForLimit += 1;
+                done = false;
+                break;
+            }
             merges += 1;
             if (!(await draftMerge(group, fingerprint))) done = false;
         }

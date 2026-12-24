@@ -2,6 +2,7 @@
   "version": "2.9",
   "config": {
     "enabled": true,
+    "cycle_enabled": false,
     "injection_enabled": false,
     "replaces_f2": false,
     "auto_promote": false,

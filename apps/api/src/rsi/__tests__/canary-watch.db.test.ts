@@ -37,6 +37,9 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         const { surface = 'agent_task', scopeType = 'task_type', scopeId = SCOPE } = over;
         const rubric = (await pool.query(`INSERT INTO rsi_rubrics (surface, scope_type, scope_id, behavior, context, boundary, counterexamples, content_hash)
             VALUES ($1, 'task_type', 's', 'b', 'c', 'd', '{e}', $2) RETURNING id`, [surface, hash()])).rows[0].id;
+        // 근거가 없는 지침은 실리지 않는다 — 감시가 세지 않는 오래된 신호 하나를 근거로 둔다
+        await pool.query(`WITH e AS (INSERT INTO rsi_evidence (ts, surface, signal_type, outcome, scope_type, scope_id, hash)
+            VALUES (NOW() - INTERVAL '60 days', $2, 'tool_error', 'failure', 'task_type', 's', $3) RETURNING id) INSERT INTO rsi_rubric_evidence SELECT $1, id FROM e`, [rubric, surface, hash()]);
         const c = (await pool.query(`INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, content, hypothesis, editor_id, candidate_hash, status, expires_at)
             VALUES ($1, 'prompt', $2, $3, $4, '글', 'h', 'e', $5, 'canary', NOW() + INTERVAL '1 day') RETURNING id::text, candidate_hash`, [rubric, surface, scopeType, scopeId, hash()])).rows[0];
         const report = (await pool.query(`INSERT INTO rsi_gate_reports (candidate_id, candidate_hash, verdict, gate_version, ring0_hash, report) VALUES ($1, $2, 'pass', 2, 'r', '{}') RETURNING id`, [c.id, c.candidate_hash])).rows[0].id;

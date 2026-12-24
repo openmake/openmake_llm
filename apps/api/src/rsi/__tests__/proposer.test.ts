@@ -104,7 +104,7 @@ describe('제안 실행', () => {
     const reply = (over: object = {}) => jest.fn<ReturnType<RsiLlmCall>, Parameters<RsiLlmCall>>(async () => ({ content: JSON.stringify({ ...answer, ...over }), tokens: 100 }));
     const pass: CandidateReview = async () => ({ verdict: 'pass', tokens: 0 });
     const run = (repo: RsiCandidateRepository, call: RsiLlmCall, over: object = {}) => proposeCandidates(repo, { cycleId: '5', tokenBudget: 100_000, limit: 5, call, review: pass, ...over });
-    beforeEach(() => applySettingsOverlay({ RSI_ENABLED: 'true' }));
+    beforeEach(() => applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' }));
 
     it('꺼져 있으면 루브릭을 읽지도, 모델을 부르지도 않는다', async () => {
         applySettingsOverlay({});
@@ -125,7 +125,7 @@ describe('제안 실행', () => {
     });
 
     it('한 조직의 증거를 막는 조건은 설정으로만 끈다', async () => {
-        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_ALLOW_SINGLE_ORG_EVIDENCE: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_ALLOW_SINGLE_ORG_EVIDENCE: 'true' });
         const { repo, listProposable } = setup([]);
         await run(repo, reply());
         expect(listProposable).toHaveBeenCalledWith(expect.objectContaining({ allowSingleOrg: true }));
@@ -188,7 +188,7 @@ describe('제안 실행', () => {
         expect(call.mock.calls[0][0].system).not.toContain('- skill:');
         call.mockClear();
         process.env.RSI_PROPOSE_SKILL_REVISIONS = 'true';
-        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' });
         await run(writer(), call);
         delete process.env.RSI_PROPOSE_SKILL_REVISIONS;
         expect(getSkillsForAgent).toHaveBeenCalledWith('writer');
@@ -210,7 +210,7 @@ describe('사이클', () => {
     beforeEach(() => {
         pending = 0;
         defects = [];
-        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_ALLOW_SAME_MODEL_CRITIC: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_ALLOW_SAME_MODEL_CRITIC: 'true' });
         query.mockImplementation(async (sql: string) => {
             if (sql.includes('INSERT INTO rsi_cycles')) return { rows: [{ id: '5' }], rowCount: 1 };
             if (sql.includes('COUNT(*)::int AS n')) return { rows: [{ n: pending }], rowCount: 1 };
@@ -235,14 +235,41 @@ describe('사이클', () => {
         expect(query).not.toHaveBeenCalled();
     });
 
+    it('수집만 켜면 돌지 않는다 — 손으로 눌러도 돌지 않고, 타이머도 생기지 않는다', async () => {
+        jest.useFakeTimers();
+        const roles = jest.spyOn(modelRoles, 'getModelForRole').mockImplementation((role) => `model-${role}`);
+        const { sync } = createCycleTimer(() => pool, new AbortController().signal);
+        try {
+            applySettingsOverlay({ RSI_ENABLED: 'true' });
+            sync();
+            expect([cycleBlockedBy(), await startRsiCycle(pool, { trigger: 'admin', budgetTokens: 1000 }), jest.getTimerCount()]).toEqual(['switched_off', null, 0]);
+            // 수집이 꺼져 있으면 사이클만 켜도 돌지 않는다
+            applySettingsOverlay({ RSI_CYCLE_ENABLED: 'true' });
+            sync();
+            expect([cycleBlockedBy(), jest.getTimerCount()]).toEqual(['disabled', 0]);
+            expect(query).not.toHaveBeenCalled();
+            expect(chat).not.toHaveBeenCalled();
+            // 도는 타이머는 사이클만 꺼도 멈춘다
+            applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' });
+            sync();
+            expect([cycleBlockedBy(), jest.getTimerCount()]).toEqual([null, 1]);
+            applySettingsOverlay({ RSI_ENABLED: 'true' });
+            sync();
+            expect(jest.getTimerCount()).toBe(0);
+        } finally {
+            roles.mockRestore();
+            jest.useRealTimers();
+        }
+    });
+
     it('제안과 비평이 같은 모델이면 돌리지 않는다 — 까닭을 알려 주고, 역할을 나누거나 설정으로 풀면 돈다', async () => {
-        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' });
         expect([cycleBlockedBy(), await startRsiCycle(pool, { trigger: 'admin', budgetTokens: 1000 })]).toEqual(['same_model_critic', null]);
         expect(query).not.toHaveBeenCalled();
         const roles = jest.spyOn(modelRoles, 'getModelForRole').mockImplementation((role) => `model-${role}`);
         expect(cycleBlockedBy()).toBeNull();
         roles.mockRestore();
-        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_ALLOW_SAME_MODEL_CRITIC: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_ALLOW_SAME_MODEL_CRITIC: 'true' });
         expect(cycleBlockedBy()).toBeNull();
         applySettingsOverlay({ RSI_ALLOW_SAME_MODEL_CRITIC: 'true' });
         expect(cycleBlockedBy()).toBe('disabled');
@@ -320,14 +347,14 @@ describe('사이클', () => {
         const { sync } = createCycleTimer(() => pool, stop.signal);
         sync();
         expect(jest.getTimerCount()).toBe(0);
-        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' });
         sync();
         sync();
         expect(jest.getTimerCount()).toBe(1);
         applySettingsOverlay({});
         sync();
         expect(jest.getTimerCount()).toBe(0);
-        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' });
         sync();
         stop.abort();
         expect(jest.getTimerCount()).toBe(0);

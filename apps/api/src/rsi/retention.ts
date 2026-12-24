@@ -25,38 +25,60 @@ const logger = createLogger('RsiRetention');
 /** 보존 정리가 한 일의 이름 — 감사 기록에 남는다 */
 export const RETENTION_ACTOR = 'system:retention';
 
-/** 근거가 모두 사라진 지침을 내린다. 같은 실패가 다른 사용자에게서 다시 모이면 새로 제안될 수 있다. 하나가 실패해도 나머지는 내린다 */
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** 근거가 모두 사라진 지침을 내린다. 같은 실패가 다른 사용자에게서 다시 모이면 새로 제안될 수 있다. 하나가 실패해도 나머지는 내리고, 다 본 뒤에 던진다 */
 async function withdrawUnsupported(pool: Pool): Promise<number> {
     const reasons = ['evidence_withdrawn'];
     const reason = '근거가 된 신호가 모두 지워져 적용을 그만둡니다 — 신호를 남긴 사용자가 떠났거나 수집을 껐습니다';
     let withdrawn = 0;
+    let failed = 0;
     for (const p of await new RsiPromotionRepository(pool).listUnsupported()) {
         const from = stepName({ stage: p.stage, canaryStage: p.canary_stage });
+        let demoted = false;
         try {
-            if (!(await demotePromotion(pool, { id: p.id, by: RETENTION_ACTOR, reason, ledger: { stage: 'expiry', reasons }, mayReturn: true }))) continue;
+            demoted = await demotePromotion(pool, { id: p.id, by: RETENTION_ACTOR, reason, ledger: { stage: 'expiry', reasons }, mayReturn: true });
+            if (!demoted) continue;
             withdrawn++;
             await getAuditService().logAudit({
                 action: 'rsi.candidate_demoted', resourceType: 'rsi', resourceId: p.candidate_id, details: { by: RETENTION_ACTOR, reason, reasons, from, step: 'demoted' },
             });
         } catch (e) {
+            // 내린 뒤 감사 기록만 실패한 것은 다시 불러도 할 일이 없다
+            if (!demoted) failed++;
             logger.error(`근거가 사라진 승격 ${p.id}(${from}) 을 내리거나 알리지 못했습니다:`, e);
         }
     }
+    if (failed > 0) throw new Error(`${failed}건을 내리지 못했습니다`);
     return withdrawn;
 }
 
-/** 적용 중인 것을 먼저 내리고, 후보 → 루브릭 → 증거 순서로 지운다 — 앞의 것이 잡고 있던 것까지 같은 회차에 정리된다. */
-export async function purgeStored(pool: Pool): Promise<void> {
+/**
+ * 적용 중인 것을 먼저 내리고, 후보 → 증거 → 루브릭 순서로 지운다 — 근거가 사라진 루브릭과 그 후보까지 같은 회차에 정리된다.
+ * 단계 하나가 실패해도 나머지는 한다 — 한 곳의 장애가 보존 기간을 어기게 하지 않는다. 실패한 단계의 이름을 돌려주니 부르는 쪽이 곧 다시 부른다.
+ * withdraw 를 끄면 근거를 잃은 지침을 내리는 기록은 다음으로 미룬다. 그 지침은 이미 실리지 않는다(listApplicable).
+ */
+export async function purgeStored(pool: Pool, { withdraw = true }: { withdraw?: boolean } = {}): Promise<string[]> {
     const { candidateTtlDays, rubricDraftRetentionDays, evidenceRetentionDays } = getConfig().rsi;
-    const turnedOff = await new RsiCollectionRepository(pool).purgeTurnedOff();
-    const withdrawn = await withdrawUnsupported(pool);
-    const candidates = await new RsiCandidateRepository(pool).expire(candidateTtlDays);
-    const rubrics = await new RsiRubricRepository(pool).purge(rubricDraftRetentionDays);
-    const forgotten = await new RsiPromotionRepository(pool).forgetAccounts();
-    const suggestions = await new RsiSuggestionRepository(pool).purge(candidateTtlDays);
-    const compacted = await new RsiRejectionRepository(pool).compact(RSI_SLEEP.LEDGER_DETAIL_DAYS, RSI_SLEEP.LEDGER_BATCH);
-    const evidence = turnedOff + await new RsiEvidenceRepository(pool).purge(evidenceRetentionDays);
-    if (withdrawn + candidates.expired + candidates.purged + rubrics + suggestions + compacted + evidence + forgotten > 0) {
-        logger.info(`보존 정리 — 근거가 사라진 지침 ${withdrawn}건 강등, 후보 ${candidates.expired}건 만료·${candidates.purged}건 삭제, 루브릭 ${rubrics}건, 정리 제안 ${suggestions}건, 증거 ${evidence}건 삭제, 거부 원장 ${compacted}건 줄임, 지워진 계정 ${forgotten}건 비움`);
-    }
+    const failed: string[] = [];
+    const counts: string[] = [];
+    const step = async (name: string, run: () => Promise<number>): Promise<void> => {
+        try {
+            const n = await run();
+            if (n > 0) counts.push(`${name} ${n}건`);
+        } catch (e) {
+            failed.push(name);
+            logger.warn(`보존 정리의 "${name}" 단계 실패(다음 회차에 재시도): ${messageOf(e)}`);
+        }
+    };
+    await step('수집을 끈 사용자의 신호 삭제', () => new RsiCollectionRepository(pool).purgeTurnedOff());
+    if (withdraw) await step('근거가 사라진 지침 강등', () => withdrawUnsupported(pool));
+    await step('후보 만료·삭제', async () => { const { expired, purged } = await new RsiCandidateRepository(pool).expire(candidateTtlDays); return expired + purged; });
+    await step('증거 삭제', () => new RsiEvidenceRepository(pool).purge(evidenceRetentionDays));
+    await step('루브릭 삭제', () => new RsiRubricRepository(pool).purge(rubricDraftRetentionDays));
+    await step('지워진 계정 비움', () => new RsiPromotionRepository(pool).forgetAccounts());
+    await step('정리 제안 삭제', () => new RsiSuggestionRepository(pool).purge(candidateTtlDays));
+    await step('거부 원장 줄임', () => new RsiRejectionRepository(pool).compact(RSI_SLEEP.LEDGER_DETAIL_DAYS, RSI_SLEEP.LEDGER_BATCH));
+    if (counts.length > 0) logger.info(`보존 정리 — ${counts.join(', ')}`);
+    return failed;
 }

@@ -82,7 +82,9 @@ export const RSI_EVIDENCE = {
     /** 작업 하나에서 남기는 도구 신호 묶음(도구·오류 종류별) 최대 수 */
     MAX_TOOL_GROUPS: 20,
     /** 보존 정리 주기(ms) */
-    PURGE_MS: 60 * 60_000,
+    PURGE_MS: 55 * 60_000,
+    /** 근거를 잃은 지침을 내렸다고 적는 간격(ms). 실리지 않는 것은 바로다 — 기록만 하루치를 모아 남겨, 누가 언제 수집을 껐는지 시각으로 알 수 없게 한다 */
+    WITHDRAW_MS: 24 * 60 * 60_000,
     /** payload 전체 크기 상한(바이트) — 넘으면 내용을 버리고 넘쳤다는 표시만 남긴다 */
     PAYLOAD_MAX_BYTES: 2_048,
     /** 상한을 넘어도 남기는 값 — 카나리 감시가 세는 데 쓴다. 버리면 지침을 받은 질문이 받지 않은 것으로 세진다. 저마다 개수와 길이의 상한이 있다 */
@@ -300,7 +302,10 @@ function stagesInOrder(stages: readonly string[]): stages is RsiCanaryStage[] {
 
 /** env.schema 에 펼쳐 넣는 조각 — 잘못된 값은 부팅에서 막는다 */
 export const rsiEnvShape = {
+    /** 신호 수집. 제안(RSI_CYCLE_ENABLED)과 주입(RSI_INJECTION_ENABLED)은 이것이 켜져 있어야 켜진다 */
     RSI_ENABLED: flag,
+    /** 모은 신호로 루브릭·후보·정리 제안·이슈 초안을 만드는 사이클. 모델을 부른다 */
+    RSI_CYCLE_ENABLED: flag,
     RSI_INJECTION_ENABLED: flag,
     /** 제안('agent' 역할)과 비평('judge' 역할)이 같은 모델이어도 사이클을 돌린다. 기본은 돌리지 않는다 — 자기 제안을 심사하게 된다 */
     RSI_ALLOW_SAME_MODEL_CRITIC: flag,
@@ -310,7 +315,7 @@ export const rsiEnvShape = {
     RSI_CODE_AGENT_SURFACE_ENABLED: flag,
     /** 스킬 개정도 제안한다. 봉인 평가가 스킬 본문의 변경을 재지 못해 게이트에서 늘 보류되므로 기본은 제안하지 않는다 */
     RSI_PROPOSE_SKILL_REVISIONS: flag,
-    /** 옛 F2 휴리스틱 제안을 멈추고 RSI 제안기만 쓴다. RSI_ENABLED 가 꺼져 있으면 효과가 없다(F2 는 그대로) */
+    /** 옛 F2 휴리스틱 제안을 멈추고 RSI 제안기만 쓴다. RSI_CYCLE_ENABLED 가 꺼져 있으면 효과가 없다(F2 는 그대로) */
     RSI_REPLACE_F2: flag,
     /** 승격은 사람이 승인한다. 켤 수 없는 플래그라 true 를 주면 무시하지 않고 부팅을 멈춘다 */
     RSI_AUTO_PROMOTE: z.literal('false', { error: 'RSI_AUTO_PROMOTE 는 켤 수 없습니다 — 승격은 관리자 승인이 필요합니다' }).default('false'),
@@ -337,11 +342,13 @@ export function rsiEnvInput(read: (key: string) => string | undefined): Record<s
 }
 
 export interface RsiConfig {
-    /** 증거 수집과 제안 생성 */
+    /** 증거 수집 */
     enabled: boolean;
+    /** 제안을 만드는 사이클 — enabled 가 꺼져 있으면 늘 false */
+    cycleEnabled: boolean;
     /** 승격된 지침의 주입 — enabled 와 함께 켜져 있어야 한다. 평가를 거치지 않은 옛 F2 지침은 이 플래그로 켜지지 않는다 */
     injectionEnabled: boolean;
-    /** 옛 F2 휴리스틱 제안을 만들지 않는다 — enabled 가 꺼져 있으면 늘 false 라 F2 가 그대로 돈다 */
+    /** 옛 F2 휴리스틱 제안을 만들지 않는다 — RSI 사이클이 꺼져 있으면 늘 false 라 F2 가 그대로 돈다 */
     replacesF2: boolean;
     /** 제안과 비평이 같은 모델이어도 사이클을 돌리는가 */
     allowSameModelCritic: boolean;
@@ -363,10 +370,12 @@ export interface RsiConfig {
 }
 
 export function toRsiConfig(env: RsiEnv): RsiConfig {
+    const cycleEnabled = env.RSI_ENABLED === 'true' && env.RSI_CYCLE_ENABLED === 'true';
     return {
         enabled: env.RSI_ENABLED === 'true',
+        cycleEnabled,
         injectionEnabled: env.RSI_INJECTION_ENABLED === 'true',
-        replacesF2: env.RSI_ENABLED === 'true' && env.RSI_REPLACE_F2 === 'true',
+        replacesF2: cycleEnabled && env.RSI_REPLACE_F2 === 'true',
         allowSameModelCritic: env.RSI_ALLOW_SAME_MODEL_CRITIC === 'true',
         allowSingleOrgEvidence: env.RSI_ALLOW_SINGLE_ORG_EVIDENCE === 'true',
         codeAgentSurface: env.RSI_CODE_AGENT_SURFACE_ENABLED === 'true',
@@ -385,4 +394,4 @@ export function toRsiConfig(env: RsiEnv): RsiConfig {
 export const DEFAULT_RSI_CONFIG: RsiConfig = toRsiConfig(rsiEnvSchema.parse({}));
 
 /** 관리자가 재시작 없이 바꿀 수 있는 키 — system-settings-registry 가 등록한다. RSI_AUTO_PROMOTE 는 넣지 않는다 */
-export const RSI_LIVE_FLAG_KEYS = ['RSI_ENABLED', 'RSI_INJECTION_ENABLED', RSI_KILL_SWITCH_KEY] as const;
+export const RSI_LIVE_FLAG_KEYS = ['RSI_ENABLED', 'RSI_CYCLE_ENABLED', 'RSI_INJECTION_ENABLED', RSI_KILL_SWITCH_KEY] as const;

@@ -252,11 +252,11 @@ test('설정: 지금 값과 환경변수 이름을 읽기 전용으로 보인다
 });
 
 test('설정: 서버가 주지 않은 스위치를 꺼짐으로 적지 않는다', async () => {
-  const { allows_single_org_evidence: _, proposes_skill_revisions: __, ...early } = config();
+  const { allows_single_org_evidence: _, proposes_skill_revisions: __, cycle_enabled: ___, ...early } = config();
   const v = await mount(frame(<Settings />), routes({ [`GET ${BASE}/config`]: () => ok(early) }));
   try {
     const rows = [...testId(v, 'rsi-settings')!.querySelectorAll('tbody tr')].map((r) => r.textContent!);
-    for (const env of ['RSI_ALLOW_SINGLE_ORG_EVIDENCE', 'RSI_PROPOSE_SKILL_REVISIONS']) {
+    for (const env of ['RSI_ALLOW_SINGLE_ORG_EVIDENCE', 'RSI_PROPOSE_SKILL_REVISIONS', 'RSI_CYCLE_ENABLED']) {
       const text = rows.find((r) => r.includes(env))!;
       assert.ok(text.includes('—') && !text.includes(t.off), text);
     }

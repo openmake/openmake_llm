@@ -150,15 +150,13 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         expect(await ids('rsi_rubrics')).toEqual([]);
     });
 
-    it('인용된 증거는 보존 기간이 지나도 남고, 초안이 만료되면 함께 정리된다', async () => {
+    it('초안이 인용한 증거도 보존 기간이 지나면 지워지고, 근거를 모두 잃은 초안도 함께 정리된다', async () => {
         await add({});
         await add({});
         await rubrics.insertDraft(record({ evidenceIds: ['1'] }));
         await pool.query(`UPDATE rsi_evidence SET recorded_at = NOW() - interval '91 days'`);
-        expect([await rubrics.purge(90), await evidence.purge(90)]).toEqual([0, 1]);
-        expect(await ids('rsi_evidence')).toEqual(['1']);
-        await pool.query(`UPDATE rsi_rubrics SET created_at = NOW() - interval '91 days'`);
-        expect([await rubrics.purge(90), await evidence.purge(90)]).toEqual([1, 1]);
+        expect(await rubrics.purge(90)).toBe(0);
+        expect([await evidence.purge(90), await rubrics.purge(90)]).toEqual([2, 1]);
     });
 
     it('계정을 지우면 그 사람의 증거로만 만든 루브릭은 정리되고, 다른 근거가 남은 것은 남는다', async () => {

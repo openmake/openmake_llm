@@ -61,6 +61,10 @@ const SETTLE_MS = 300;
         await chat(cat, INTERNAL);
         const { messageId } = await chat(cat);
         await ok(server.api('POST', '/api/chat/feedback', cat.token, { messageId, sessionId: await sessionOf(messageId!), signal: 'thumbs_down' }));
+        // 꺼져 있어도 달라지는 것 — REST 로 받은 답도 저장된 답을 가리키는 id 를 갖는다(docs/rsi/runbook.md 2절)
+        const rest = await ok(server.api('POST', '/api/chat', cat.token, { message: PLAIN }));
+        const { rows: saved } = await server.pool.query('SELECT client_message_id, content FROM conversation_messages WHERE session_id = $1 AND role = $2', [rest.sessionId, 'assistant']);
+        expect(saved).toEqual([{ client_message_id: rest.messageId, content: rest.response }]);
         await round();
         expect((await server.api('POST', '/api/admin/rsi/cycles/run', admin.token, { budget_tokens: 200_000 })).status).toBe(409);
         expect((await server.api('PUT', '/api/rsi/canary', cat.token, { opted_in: true })).status).toBe(409);
@@ -219,6 +223,15 @@ const SETTLE_MS = 300;
         await setFlags(true);
         expect(await guided(admin)).toEqual([true, true]);
     }, 60_000);
+
+    it('작업이 실제로 쓴 모델은 증거를 위해 적어 두지만 작업 화면의 단계에는 나오지 않는다', async () => {
+        const { id } = await task(ann);
+        const stored = (await server.pool.query<{ step_type: string }>('SELECT step_type FROM agent_task_steps WHERE task_id = $1 ORDER BY step_number', [id])).rows.map((r) => r.step_type);
+        const shown = (await ok(server.api('GET', `/api/agent-tasks/${id}/steps`, ann.token))).steps.map((s: { step_type: string }) => s.step_type);
+        expect(stored).toContain('rsi_model');
+        expect(shown).toEqual(stored.filter((type) => type !== 'rsi_model'));
+        expect(shown.length).toBeGreaterThan(0);
+    });
 
     it('주입이 꺼져 있으면 넓히기를 받지 않는다', async () => {
         await setFlags(true, false);

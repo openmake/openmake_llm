@@ -145,7 +145,7 @@ describe('초안 만들기', () => {
     });
 
     describe('켜져 있으면', () => {
-        beforeEach(() => applySettingsOverlay({ RSI_ENABLED: 'true' }));
+        beforeEach(() => applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' }));
 
         it('범위와 근거를 붙여 저장하고, 버린 이유를 센다', async () => {
             const { repo, insertDraft } = repoWith([kind()]);

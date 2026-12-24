@@ -316,7 +316,7 @@
       "retention": "Die Aufbewahrungsdauer beträgt {days} Tage.",
       "inactive": "Dieser Server sammelt derzeit keine Signale. Sie können die Einstellung trotzdem im Voraus ändern.",
       "confirmTitle": "Signalerfassung ausschalten?",
-      "confirm": "Die bisher gesammelten Signale werden gelöscht. Dies lässt sich nicht rückgängig machen.\nHinweise, die nur auf Ihren Signalen beruhen, werden innerhalb einer Stunde gelöscht, und Sie erhalten keine Hinweise mehr, die noch getestet werden.\nWenn Sie dies wieder einschalten, werden Signale aus der Zwischenzeit nicht nachträglich gesammelt.",
+      "confirm": "Die bisher gesammelten Signale werden gelöscht. Dies lässt sich nicht rückgängig machen.\nHinweise, die nur auf Ihren Signalen beruhen, werden nicht mehr angewendet, und Sie erhalten keine Hinweise mehr, die noch getestet werden.\nWenn Sie dies wieder einschalten, werden Signale aus der Zwischenzeit nicht nachträglich gesammelt.",
       "turnOff": "Ausschalten und löschen",
       "turnedOff": "Die Signalerfassung ist ausgeschaltet. Gelöschte Signale: {count}.",
       "failed": "Änderung nicht möglich. Versuchen Sie es gleich noch einmal."
@@ -4871,6 +4871,7 @@
       "tokens": "{count} Tokens",
       "proposals": "Bis zu {cycle} je Zyklus, bis zu {pending} wartend",
       "rows": {
+        "cycle": "Zyklen (Vorschläge erstellen)",
         "enabled": "Belege sammeln und vorschlagen",
         "injection": "Genehmigte Hinweise anwenden",
         "killSwitch": "Alle Hinweise stoppen",
@@ -5201,6 +5202,7 @@
     },
     "cycleBlocked": {
       "disabled": "Die Selbstverbesserung ist ausgeschaltet, daher kann kein Zyklus laufen.",
+      "switched_off": "Es werden nur Signale gesammelt, daher kann kein Zyklus laufen. Schalten Sie RSI_CYCLE_ENABLED in den Systemeinstellungen ein.",
       "same_model_critic": "Vorschlag (agent) und Kritik (judge) ist dasselbe Modell zugewiesen, daher kann kein Zyklus laufen. Weisen Sie verschiedene Modelle zu.",
       "pending_full": "Keine neuen Vorschläge, weil zu viele Kandidaten auf eine Entscheidung warten"
     },

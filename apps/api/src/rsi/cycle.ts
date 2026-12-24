@@ -27,9 +27,10 @@ const logger = createLogger('RsiCycle');
 export interface StartedCycle { id: string; /** 끝까지 돌면 풀린다 — 던지지 않는다 */ done: Promise<void> }
 
 /** 사이클을 돌릴 수 없는 까닭 — 관리자 지표와 실행 API 가 보여 준다. 돌릴 수 있으면 null */
-export function cycleBlockedBy(): 'disabled' | 'same_model_critic' | null {
-    const { enabled, allowSameModelCritic } = getConfig().rsi;
+export function cycleBlockedBy(): 'disabled' | 'switched_off' | 'same_model_critic' | null {
+    const { enabled, cycleEnabled, allowSameModelCritic } = getConfig().rsi;
     if (!enabled) return 'disabled';
+    if (!cycleEnabled) return 'switched_off';
     return allowSameModelCritic || criticIsIndependent() ? null : 'same_model_critic';
 }
 
@@ -74,7 +75,7 @@ async function run(pool: Pool, cycles: RsiCycleRepository, p: { id: string; budg
         if (!p.signal?.aborted) {
             const sleep = await consolidateGuidance(pool, { tokenBudget: p.budget - tokensUsed, signal: p.signal });
             tokensUsed += sleep.tokens;
-            result.sleep = { suggested: sleep.suggested, rejected: sleep.rejected, skipped_for_budget: sleep.skippedForBudget, checked: sleep.checked };
+            result.sleep = { suggested: sleep.suggested, rejected: sleep.rejected, skipped_for_budget: sleep.skippedForBudget, skipped_for_limit: sleep.skippedForLimit, checked: sleep.checked };
         }
         if (!p.signal?.aborted) {
             const issues = await proposeIssues(pool, { tokenBudget: p.budget - tokensUsed, signal: p.signal });
@@ -97,7 +98,7 @@ async function run(pool: Pool, cycles: RsiCycleRepository, p: { id: string; budg
 }
 
 /**
- * 자동 사이클의 타이머. 증거 수집의 회차가 sync 를 부르면 RSI_ENABLED 에 맞춰 타이머를 만들거나 없앤다 — 꺼져 있는 동안에는 타이머가 없다.
+ * 자동 사이클의 타이머. 증거 수집의 회차가 sync 를 부르면 RSI_ENABLED·RSI_CYCLE_ENABLED 에 맞춰 타이머를 만들거나 없앤다 — 꺼져 있는 동안에는 타이머가 없다.
  * signal 이 중단되면(종료) 타이머를 없애고 다시 만들지 않는다.
  */
 export function createCycleTimer(getPool: () => Pool, signal: AbortSignal): { sync: () => void } {
@@ -119,7 +120,7 @@ export function createCycleTimer(getPool: () => Pool, signal: AbortSignal): { sy
         (e: unknown) => logger.warn(`사이클을 시작하지 못했습니다(다음 확인에 재시도): ${e instanceof Error ? e.message : String(e)}`));
     return {
         sync: () => {
-            if (!getConfig().rsi.enabled || signal.aborted) stop();
+            if (!getConfig().rsi.cycleEnabled || signal.aborted) stop();
             else if (!timer) {
                 timer = setInterval(tick, RSI_CYCLE.CHECK_MS);
                 timer.unref();

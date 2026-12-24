@@ -125,7 +125,7 @@ describe('증거 커버리지', () => {
     });
 
     it('켜져 있으면 모으기 시작한 뒤에 끝난 작업만 센다 — 그 앞의 것은 기록하지 않는 것이 맞다', async () => {
-        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' });
         try { await request(app).get(coverage); } finally { applySettingsOverlay({}); }
         expect(agentTaskCoverage).toHaveBeenCalledWith(24, SINCE);
     });
@@ -190,7 +190,7 @@ describe('사이클 실행', () => {
 
     it('예산이 없거나 상한을 넘으면 400, 꺼져 있거나 이미 돌고 있으면 409', async () => {
         for (const body of [{}, { budget_tokens: 0 }, { budget_tokens: '100' }, { budget_tokens: 200_001 }]) expect((await run(body)).status).toBe(400);
-        for (const [why, message, code] of [['disabled', '꺼져 있어', 'RSI_CYCLE_DISABLED'], ['same_model_critic', '같은 모델', 'RSI_CYCLE_SAME_MODEL_CRITIC']]) {
+        for (const [why, message, code] of [['disabled', '꺼져 있어', 'RSI_CYCLE_DISABLED'], ['switched_off', 'RSI_CYCLE_ENABLED', 'RSI_CYCLE_SWITCHED_OFF'], ['same_model_critic', '같은 모델', 'RSI_CYCLE_SAME_MODEL_CRITIC']]) {
             cycleBlockedBy.mockReturnValue(why);
             const res = await run({ budget_tokens: 1000 });
             expect([res.status, res.body.error]).toEqual([409, expect.objectContaining({ code, message: expect.stringContaining(message) })]);

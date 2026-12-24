@@ -94,6 +94,7 @@ function rowId(req: Request, what: string): string {
 
 const CYCLE_BLOCKED = {
     disabled: 'RSI 가 꺼져 있어 사이클을 돌릴 수 없습니다',
+    switched_off: '사이클이 꺼져 있어 돌릴 수 없습니다 — 신호만 모으는 상태입니다. RSI_CYCLE_ENABLED 를 켜세요',
     same_model_critic: "제안('agent')과 비평('judge') 역할이 같은 모델이라 사이클을 돌릴 수 없습니다 — 역할에 다른 모델을 배정하세요",
 } as const;
 
@@ -181,7 +182,7 @@ router.get('/rejections', validateQuery(listQuerySchema), asyncHandler(async (re
 router.get('/config', asyncHandler(async (_req: Request, res: Response) => {
     const c = getConfig().rsi;
     res.json(success({
-        enabled: c.enabled, injection_enabled: c.injectionEnabled, replaces_f2: c.replacesF2, proposes_skill_revisions: c.proposesSkillRevisions, code_agent_surface: c.codeAgentSurface, auto_promote: c.autoPromote, kill_switch: (await readKillSwitch()).engaged,
+        enabled: c.enabled, cycle_enabled: c.cycleEnabled, injection_enabled: c.injectionEnabled, replaces_f2: c.replacesF2, proposes_skill_revisions: c.proposesSkillRevisions, code_agent_surface: c.codeAgentSurface, auto_promote: c.autoPromote, kill_switch: (await readKillSwitch()).engaged,
         cycle_budget_tokens: c.cycleBudgetTokens, eval_budget_tokens: c.evalBudgetTokens, candidate_ttl_days: c.candidateTtlDays,
         evidence_retention_days: c.evidenceRetentionDays, rubric_draft_retention_days: c.rubricDraftRetentionDays, canary_stages: c.canaryStages,
         canary_limits: { success_drop: RSI_CANARY_LIMITS.SUCCESS_DROP, denial_rise: RSI_CANARY_LIMITS.DENIAL_RISE, tokens_rise: RSI_CANARY_LIMITS.TOKENS_RISE, min_samples: RSI_CANARY_LIMITS.MIN_SAMPLES,

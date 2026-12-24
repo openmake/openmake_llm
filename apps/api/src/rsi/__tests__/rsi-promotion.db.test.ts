@@ -38,6 +38,9 @@ const hash = () => randomBytes(32).toString('hex');
         const { status = 'gated', kind = 'prompt', scopeType = 'task_type', verdict = 'pass' } = over;
         const rubric = (await pool.query(`INSERT INTO rsi_rubrics (surface, scope_type, scope_id, behavior, context, boundary, counterexamples, content_hash)
             VALUES ('agent_task', 'task_type', 's', 'b', 'c', 'd', '{e}', $1) RETURNING id`, [hash()])).rows[0].id;
+        // 근거가 없는 지침은 실리지 않는다 — 감시가 세지 않는 오래된 신호 하나를 근거로 둔다
+        await pool.query(`WITH e AS (INSERT INTO rsi_evidence (ts, surface, signal_type, outcome, scope_type, scope_id, hash)
+            VALUES (NOW() - INTERVAL '60 days', $2, 'tool_error', 'failure', 'task_type', 's', $3) RETURNING id) INSERT INTO rsi_rubric_evidence SELECT $1, id FROM e`, [rubric, 'agent_task', hash()]);
         const { id, candidate_hash: candidateHash } = (await pool.query(`INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, target, content, hypothesis, editor_id, candidate_hash, status, expires_at)
             VALUES ($1, $2, 'agent_task', $3, 's', $4, '글', 'h', 'e', $5, $6, NOW() + INTERVAL '1 day') RETURNING id::text, candidate_hash`,
         [rubric, kind, scopeType, kind === 'skill' ? 'x' : null, hash(), status])).rows[0];
@@ -69,7 +72,7 @@ const hash = () => randomBytes(32).toString('hex');
         applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
         released = jest.spyOn(killSwitch, 'assertKillSwitchReleased').mockResolvedValue(undefined);
         jest.spyOn(gateRunner, 'readRing0Hash').mockResolvedValue('r');
-        await pool.query('TRUNCATE users, rsi_rubrics, rsi_candidates, rsi_rejections, rsi_promotions, rsi_gate_reports, rsi_canary_opt_ins RESTART IDENTITY CASCADE');
+        await pool.query('TRUNCATE users, rsi_evidence, rsi_rubrics, rsi_candidates, rsi_rejections, rsi_promotions, rsi_gate_reports, rsi_canary_opt_ins RESTART IDENTITY CASCADE');
         await pool.query(`INSERT INTO users VALUES ('root', 'admin'), ('member', 'user'), ('other', 'user')`);
     });
     afterEach(() => { delete process.env.RSI_CANARY_STAGES; applySettingsOverlay({}); jest.restoreAllMocks(); });

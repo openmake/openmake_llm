@@ -14,6 +14,8 @@ import { agentTaskType } from '../../rsi/agent-task-evidence';
 import { selectGuidance, type GuidanceItem } from '../../rsi/guidance';
 import { GUIDANCE_STEP_TYPE, guidanceNote, MODEL_STEP_TYPE, modelNote } from '../../rsi/guidance-note';
 
+export { MODEL_STEP_TYPE };
+
 export function createTaskGuidance(p: {
     conversation: readonly ChatMessage[];
     userId: string;

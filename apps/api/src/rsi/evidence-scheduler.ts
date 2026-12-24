@@ -18,11 +18,39 @@ import { purgeStored } from './retention';
 
 const logger = createLogger('RsiEvidence');
 
-/** 한 회차를 도는 함수 — 정리는 PURGE_MS 마다 한 번만 한다. 두 일은 서로의 실패에 영향받지 않는다. */
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** 한 회차를 도는 함수 — 정리는 PURGE_MS 마다 한 번만 한다. 어느 일도 다른 일의 실패에 영향받지 않고, 정리하다 실패한 것이 있으면 다음 회차에 다시 한다. */
 export function createEvidenceTick(getPool: () => Pool): () => Promise<void> {
     let nextPurgeAt = 0;
+    let nextWithdrawAt = 0;
     /** 꺼져 있고 지울 것도 없다 — 다시 켜질 때까지 아무것도 하지 않는다 */
     let idle = false;
+
+    /** 하나라도 실패했으면 false */
+    const settle = async (): Promise<boolean> => {
+        try {
+            const { renewed, demoted } = await settleExpiringPromotions(getPool());
+            if (renewed + demoted > 0) logger.info(`만료 정리 — 지침 ${renewed}건 연장, ${demoted}건 강등`);
+            return true;
+        } catch (e) {
+            logger.warn(`만료 정리 실패(다음 회차에 재시도): ${messageOf(e)}`);
+            return false;
+        }
+    };
+    const purge = async (enabled: boolean, now: number): Promise<boolean> => {
+        try {
+            if (!enabled && !(await new RsiEvidenceRepository(getPool()).hasStored())) { idle = true; return true; }
+            const withdraw = now >= nextWithdrawAt;
+            const done = (await purgeStored(getPool(), { withdraw })).length === 0;
+            if (withdraw && done) nextWithdrawAt = now + RSI_EVIDENCE.WITHDRAW_MS;
+            return done;
+        } catch (e) {
+            logger.warn(`증거·루브릭 보존 정리 실패(다음 회차에 재시도): ${messageOf(e)}`);
+            return false;
+        }
+    };
+
     return async () => {
         const { enabled } = getConfig().rsi;
         if (enabled) idle = false;
@@ -34,21 +62,11 @@ export function createEvidenceTick(getPool: () => Pool): () => Promise<void> {
             const added = await sweepAgentTaskEvidence(getPool());
             if (added > 0) logger.info(`에이전트 작업 증거 ${added}건 기록`);
         } catch (e) {
-            logger.warn(`에이전트 작업 증거 수집 실패(다음 회차에 재시도): ${e instanceof Error ? e.message : String(e)}`);
+            logger.warn(`에이전트 작업 증거 수집 실패(다음 회차에 재시도): ${messageOf(e)}`);
         }
-        if (Date.now() < nextPurgeAt) return;
-        nextPurgeAt = Date.now() + RSI_EVIDENCE.PURGE_MS;
-        try {
-            const { renewed, demoted } = await settleExpiringPromotions(getPool());
-            if (renewed + demoted > 0) logger.info(`만료 정리 — 지침 ${renewed}건 연장, ${demoted}건 강등`);
-        } catch (e) {
-            logger.warn(`만료 정리 실패(다음 주기에 재시도): ${e instanceof Error ? e.message : String(e)}`);
-        }
-        try {
-            if (!enabled && !(await new RsiEvidenceRepository(getPool()).hasStored())) { idle = true; return; }
-            await purgeStored(getPool());
-        } catch (e) {
-            logger.warn(`증거·루브릭 보존 정리 실패(다음 주기에 재시도): ${e instanceof Error ? e.message : String(e)}`);
-        }
+        const now = Date.now();
+        if (now < nextPurgeAt) return;
+        const settled = await settle();
+        if ((await purge(enabled, now)) && settled) nextPurgeAt = now + RSI_EVIDENCE.PURGE_MS;
     };
 }

@@ -12,7 +12,7 @@ import { proposeCandidates } from '../proposer';
 import { draftRubrics } from '../rubric';
 import { openSurfaces } from '../surfaces';
 
-const ON = { RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' };
+const ON = { RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' };
 const OPEN = { ...ON, RSI_CODE_AGENT_SURFACE_ENABLED: 'true' };
 
 const source = jest.fn().mockImplementation(async () => [{ id: '7', kind: 'prompt', scope: { type: 'agent', id: 'build' }, text: '글', expires_at: '2099-01-01T00:00:00Z', stage: 'active' }]);

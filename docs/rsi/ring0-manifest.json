@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "c8ab9be90cf010d9976b57cc844029e0daaeb149058ed2a708c244bbcbea3fad",
+  "ring0Hash": "e3c45a9bbaee98868518a0e1ca18c24b7caa2486d5673f2d1b4ccf36f61e4ad0",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -45,11 +45,11 @@
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
-      "sha256": "f7dc4edae4f7b58433db257931632c64bc6418bcd4e311e8509b285383833535"
+      "sha256": "bb7a5df89c8158da1c631f1f2ed07d5803539377092d61d8cd7366d01e4325bd"
     },
     "apps/api/src/data/repositories/rsi-suggestion-repository.ts": {
       "role": "gate",
-      "sha256": "ea54a8d940d486f651ad40b429c4753060ddd59ba7bda57a21bf3d58914f0607"
+      "sha256": "64179be90488073cbc0ab32570406159d63beb9fc9c7b33f0032642f6bbf5116"
     },
     "apps/api/src/evaluation/agent-task-dataset.ts": {
       "role": "grader",
@@ -437,9 +437,17 @@
       "role": "control",
       "sha256": "9cb8028dec4ef6475ea3121a40d34cfc72b424ff556d0ef588e028c059cfc3f7"
     },
+    "apps/api/src/rsi/retention.ts": {
+      "role": "control",
+      "sha256": "e64ec4d52c62d26bf8fc73edfe0dc08c8cbd9e28c801a513cfb836857efd8841"
+    },
+    "apps/api/src/rsi/surfaces.ts": {
+      "role": "control",
+      "sha256": "c925fb15f25c667cc44fcdf12b59466eb9d207df9aee36870ba0a1b4a440eebd"
+    },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "606fca6d663e5083306636f14e5251818e77128fa5b006027db5c2a8ef575beb"
+      "sha256": "7f9371eab593c91fe069361d3fb03e22b536196465f839afe9cef0ff2b91268e"
     }
   },
   "history": [
@@ -642,6 +650,11 @@
       "date": "2026-12-24",
       "reason": "dev 의 평가 사전 점검·이어 돌리기(#2903, 게이트 3판)와 합친다 — 연기 시험은 후보의 상태를 올리지 않게 하고, 다시 재기로 한 후보의 봉인 열람은 사람이 끝낸 것이라도 같은 글로 치지 않는다. 이쪽의 프로토콜 판은 1.14~1.19 로 옮긴다",
       "ring0Hash": "c8ab9be90cf010d9976b57cc844029e0daaeb149058ed2a708c244bbcbea3fad"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "프로토콜 1.20: 신호 수집과 제안 사이클을 따로 켜고, 보존 일수를 넘겨 남기는 신호를 승인된 지침의 근거로 좁힘. 보존 정리와 표면 목록도 고정",
+      "ring0Hash": "e3c45a9bbaee98868518a0e1ca18c24b7caa2486d5673f2d1b4ccf36f61e4ad0"
     }
   ]
 }

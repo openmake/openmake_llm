@@ -37,12 +37,12 @@ export class RsiIssueRepository extends BaseRepository {
      * 신호는 요즘(lookbackDays) minUsers 명 이상에게서 난 것만 싣고, 하나도 없으면 루브릭을 내지 않는다. 사용자가 붙인 MCP 도구는 우리 코드가 아니므로 뺀다.
      * 다른 조직의 말이 새어 나가지 않게 후보와 같은 조건으로 거른다(WITHIN_ONE_ORG). 이미 물어본 루브릭은 나오지 않는다.
      */
-    async listDefectRubrics(p: { lookbackDays: number; minUsers: number; allowSingleOrg: boolean; maxAttempts: number; wideUsers: number; wideModels: number; wideErrors: readonly string[]; maxSignals: number; limit: number }): Promise<IssueRubric[]> {
+    async listDefectRubrics(p: { surfaces: readonly EvidenceSurface[]; lookbackDays: number; minUsers: number; allowSingleOrg: boolean; maxAttempts: number; wideUsers: number; wideModels: number; wideErrors: readonly string[]; maxSignals: number; limit: number }): Promise<IssueRubric[]> {
         const result = await this.query<IssueRubric>(
             `WITH base AS (
                 SELECT r.id, r.surface, r.scope_type, r.scope_id, r.behavior, r.context, r.boundary, r.status, COALESCE(ARRAY_AGG(DISTINCT e.user_id) FILTER (WHERE e.user_id IS NOT NULL), '{}') AS user_ids
                   FROM rsi_rubrics r JOIN rsi_rubric_evidence l ON l.rubric_id = r.id JOIN rsi_evidence e ON e.id = l.evidence_id
-                 WHERE r.status IN ('draft', 'accepted') AND NOT EXISTS (SELECT 1 FROM rsi_suggestions s WHERE s.rubric_id = r.id)
+                 WHERE r.status IN ('draft', 'accepted') AND r.surface = ANY($11::text[]) AND NOT EXISTS (SELECT 1 FROM rsi_suggestions s WHERE s.rubric_id = r.id)
                    AND NOT EXISTS (SELECT 1 FROM rsi_cycles y WHERE y.result->'issues'->'reviewed' ? r.id::text)
                  GROUP BY r.id),
              kinds AS (
@@ -68,7 +68,7 @@ export class RsiIssueRepository extends BaseRepository {
                   FROM base b WHERE EXISTS (SELECT 1 FROM recent x WHERE x.rubric_id = b.id))
              SELECT id::text, surface, scope_type, scope_id, behavior, context, boundary, signals, reasons FROM judged
               WHERE cardinality(reasons) > 0 ORDER BY cardinality(reasons) DESC, total DESC, id LIMIT $10`,
-            [p.lookbackDays, p.minUsers, p.allowSingleOrg, p.maxSignals, p.maxAttempts, [...PENDING_STATUSES, ...LIVE_STATUSES], [...p.wideErrors], p.wideUsers, p.wideModels, p.limit],
+            [p.lookbackDays, p.minUsers, p.allowSingleOrg, p.maxSignals, p.maxAttempts, [...PENDING_STATUSES, ...LIVE_STATUSES], [...p.wideErrors], p.wideUsers, p.wideModels, p.limit, [...p.surfaces]],
         );
         return result.rows;
     }

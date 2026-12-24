@@ -5951,6 +5951,7 @@
                       "type": "object",
                       "required": [
                         "enabled",
+                        "cycle_enabled",
                         "injection_enabled",
                         "replaces_f2",
                         "proposes_skill_revisions",
@@ -5969,7 +5970,12 @@
                       ],
                       "properties": {
                         "enabled": {
-                          "type": "boolean"
+                          "type": "boolean",
+                          "description": "신호를 모으는가(RSI_ENABLED)"
+                        },
+                        "cycle_enabled": {
+                          "type": "boolean",
+                          "description": "제안을 만드는 사이클이 도는가 — RSI_ENABLED 와 RSI_CYCLE_ENABLED 가 모두 켜져 있어야 true"
                         },
                         "injection_enabled": {
                           "type": "boolean"
@@ -11151,11 +11157,12 @@
                           "type": "string",
                           "enum": [
                             "disabled",
+                            "switched_off",
                             "same_model_critic",
                             null
                           ],
                           "nullable": true,
-                          "description": "지금 사이클을 돌릴 수 없는 까닭"
+                          "description": "지금 사이클을 돌릴 수 없는 까닭 — disabled 는 RSI_ENABLED, switched_off 는 RSI_CYCLE_ENABLED 가 꺼진 것이다"
                         },
                         "canary": {
                           "type": "object",

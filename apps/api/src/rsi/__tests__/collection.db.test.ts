@@ -13,7 +13,9 @@ import { applySettingsOverlay } from '../../config/env';
 import { RsiCollectionRepository } from '../../data/repositories/rsi-collection-repository';
 import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
 import { RsiPromotionRepository } from '../../data/repositories/rsi-promotion-repository';
+import { SystemSettingsRepository } from '../../data/repositories/system-settings-repo';
 import { sweepAgentTaskEvidence } from '../agent-task-evidence';
+import { collectingSince } from '../collecting-since';
 import { appendEvidence } from '../evidence-ledger';
 import { purgeStored } from '../retention';
 
@@ -180,29 +182,80 @@ const hash = () => randomBytes(32).toString('hex');
         expect([hashes.content_hash === rubric, hashes.candidate_hash === lost.hash]).toEqual([false, false]);
     });
 
-    it('끝난 지 오래된 지침은 기록만 남기고 붙들고 있던 증거를 놓아준다. 끝나지 않았거나 막 끝난 것은 증거도 남는다', async () => {
-        const [old, recent, live] = [await guidance(['on'], 'demoted'), await guidance(['on'], 'demoted'), await guidance(['on'], 'active')];
-        await pool.query(`UPDATE rsi_evidence SET recorded_at = NOW() - INTERVAL '400 days'`);
-        await pool.query(`UPDATE rsi_candidates SET updated_at = NOW() - INTERVAL '400 days' WHERE id = ANY($1::bigint[])`, [[old.candidate, live.candidate]]);
-        await purgeStored(pool);
+    it('보존 일수가 지난 신호는 승인됐거나 적용 중인 지침의 근거만 남는다. 끝난 지침은 기록만 남고, 승인되지 않은 루브릭과 후보는 함께 지워진다', async () => {
+        const [ended, live, approved] = [await guidance(['on'], 'demoted'), await guidance(['on'], 'active'), await guidance(['on'], 'approved')];
+        // 신호를 인용한 초안과, 그 초안에서 나와 결정을 기다리는 후보
+        const draft = await guidance(['on'], 'demoted');
+        await pool.query(`DELETE FROM rsi_promotions WHERE id = $1`, [draft.id]);
+        await pool.query(`UPDATE rsi_candidates SET status = 'gated' WHERE id = $1`, [draft.candidate]);
+        await pool.query(`UPDATE rsi_evidence SET recorded_at = NOW() - INTERVAL '91 days'`);
+        await signal('on');
+        expect(await purgeStored(pool)).toEqual([]);
         expect((await pool.query(`SELECT p.id::text, (SELECT COUNT(*)::int FROM rsi_rubric_evidence l WHERE l.rubric_id = c.rubric_id) AS cited, r.status
-            FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id JOIN rsi_rubrics r ON r.id = c.rubric_id ORDER BY p.id`)).rows)
-            .toEqual([{ id: old.id, cited: 0, status: 'retired' }, { id: recent.id, cited: 1, status: 'draft' }, { id: live.id, cited: 1, status: 'draft' }]);
-        expect(await owners()).toEqual(['on', 'on']);
+            FROM rsi_candidates c LEFT JOIN rsi_promotions p ON p.candidate_id = c.id JOIN rsi_rubrics r ON r.id = c.rubric_id ORDER BY c.id`)).rows)
+            .toEqual([{ id: ended.id, cited: 0, status: 'retired' }, { id: live.id, cited: 1, status: 'draft' }, { id: approved.id, cited: 1, status: 'draft' }]);
+        expect(await owners()).toEqual(['on', 'on', 'on']);
+        expect((await pool.query('SELECT 1 FROM rsi_rubrics')).rows).toHaveLength(3);
         expect(mockAudit).not.toHaveBeenCalled();
     });
 
-    it('지워진 관리자 계정의 id 는 승인·이력·정리 결정에서 비운다. 주기 작업의 이름과 남아 있는 관리자는 그대로다', async () => {
+    it('근거를 잃은 지침은 내렸다고 적기 전에도 아무에게도 실리지 않는다 — 기록은 다음으로 미룰 수 있다', async () => {
+        const [lost, kept] = [await guidance(['off'], 'active'), await guidance(['off', 'on'], 'active')];
+        expect(await applicable('root')).toEqual([lost.id, kept.id]);
+        await collection.turnOff('off');
+        expect(await applicable('root')).toEqual([kept.id]);
+        const stage = async () => (await pool.query('SELECT stage FROM rsi_promotions WHERE id = $1', [lost.id])).rows[0].stage;
+        expect(await purgeStored(pool, { withdraw: false })).toEqual([]);
+        expect([await stage(), mockAudit.mock.calls.length, await applicable('root')]).toEqual(['active', 0, [kept.id]]);
+        expect(await purgeStored(pool)).toEqual([]);
+        expect([await stage(), mockAudit.mock.calls.length]).toEqual(['demoted', 1]);
+    });
+
+    it('여러 단계가 실패해도 나머지는 하고, 실패한 단계를 돌려준다', async () => {
+        const lost = [await guidance(['off'], 'active'), await guidance(['off'], 'active')];
+        await collection.turnOff('off');
+        await signal('on');
+        await pool.query(`UPDATE rsi_evidence SET recorded_at = NOW() - INTERVAL '91 days'`);
+        const run = (refuse: RegExp): Promise<string[]> => {
+            const broken = Object.create(pool) as Pool;
+            broken.query = ((sql: string, params?: unknown[]) => (refuse.test(sql) ? Promise.reject(new Error('db')) : pool.query(sql, params))) as Pool['query'];
+            return purgeStored(broken);
+        };
+        expect(await run(/USING rsi_collection_prefs|expires_at <= NOW\(\)|DELETE FROM rsi_suggestions/)).toEqual(['수집을 끈 사용자의 신호 삭제', '후보 만료·삭제', '정리 제안 삭제']);
+        expect(await owners()).toEqual([]);
+        expect((await pool.query('SELECT stage FROM rsi_promotions')).rows).toEqual(lost.map(() => ({ stage: 'demoted' })));
+        expect(await purgeStored(pool)).toEqual([]);
+    });
+
+    it('수집 설정을 같은 값으로 다시 저장해도 모으기 시작한 때는 그대로다. 껐다 켜면 그때부터다', async () => {
+        const settings = new SystemSettingsRepository(pool);
+        const read = async () => (await pool.query(`SELECT updated_at, updated_by FROM system_settings WHERE key = 'RSI_ENABLED'`)).rows[0];
+        await settings.upsert('RSI_ENABLED', 'false', false, 'root');
+        await settings.upsert('RSI_ENABLED', 'true', false, 'root');
+        const [since, row] = [await collectingSince(pool), await read()];
+        await settings.upsert('RSI_ENABLED', 'true', false, 'on');
+        expect([await collectingSince(pool), await read()]).toEqual([since, row]);
+        await settings.upsert('RSI_ENABLED', 'false', false, 'on');
+        await settings.upsert('RSI_ENABLED', 'true', false, 'on');
+        expect((await collectingSince(pool)).getTime()).toBeGreaterThan(since.getTime());
+        expect((await read()).updated_by).toBe('on');
+    });
+
+    it('지워진 관리자 계정의 id 는 승인·이력·정리 결정·다시 재기에서 비운다. 주기 작업의 이름과 남아 있는 관리자는 그대로다', async () => {
         const { id } = await guidance(['on'], 'active');
         await pool.query(`INSERT INTO users VALUES ('gone', 'admin')`);
         const step = (by: string) => ({ stage: 'canary', by, at: '2026-12-01T00:00:00Z', reason: '넓힘' });
         await pool.query('UPDATE rsi_promotions SET approved_by = $2, history = $3 WHERE id = $1', [id, 'gone', JSON.stringify(['gone', 'root', 'system:canary'].map(step))]);
+        await pool.query(`UPDATE rsi_gate_reports SET report = '{"remeasured":{"candidate_id":"9","by":"gone","reason":"판이 바뀜"}}'`);
         await purgeStored(pool);
         const read = async () => (await pool.query('SELECT approved_by, history FROM rsi_promotions')).rows[0];
+        const remeasured = async () => (await pool.query('SELECT report FROM rsi_gate_reports')).rows[0].report.remeasured;
+        expect(await remeasured()).toMatchObject({ by: 'gone' });
         expect((await read()).approved_by).toBe('gone');
         await pool.query(`DELETE FROM users WHERE id = 'gone'`);
         for (let i = 0; i < 2; i++) await purgeStored(pool);
         expect(await read()).toEqual({ approved_by: 'deleted-account', history: ['deleted-account', 'root', 'system:canary'].map(step) });
+        expect(await remeasured()).toEqual({ candidate_id: '9', by: 'deleted-account', reason: '판이 바뀜' });
     });
 
     it('감사 기록에 실패해도 정리는 끝까지 한다', async () => {
@@ -211,7 +264,7 @@ const hash = () => randomBytes(32).toString('hex');
         await collection.turnOff('off');
         await signal('on');
         await pool.query(`UPDATE rsi_evidence SET recorded_at = NOW() - INTERVAL '91 days'`);
-        await expect(purgeStored(pool)).resolves.toBeUndefined();
+        expect(await purgeStored(pool)).toEqual([]);
         expect(mockAudit).toHaveBeenCalledTimes(2);
         expect(await owners()).toEqual([]);
     });

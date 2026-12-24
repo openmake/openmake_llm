@@ -181,7 +181,7 @@ export class RsiPromotionRepository extends BaseRepository {
         return result.rows;
     }
 
-    /** 계정이 지워진 관리자의 id 를 승인·이력·정리 결정에서 비운다 — 언제 어떻게 정했는지는 남는다. 주기 작업(system:…)은 계정이 아니다 */
+    /** 계정이 지워진 관리자의 id 를 승인·이력·정리 결정·다시 재기에서 비운다 — 언제 어떻게 정했는지는 남는다. 주기 작업(system:…)은 계정이 아니다 */
     async forgetAccounts(): Promise<number> {
         const gone = (id: string): string => `(${id} IS NOT NULL AND ${id} NOT LIKE 'system:%' AND ${id} <> $1 AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = ${id}))`;
         const promotions = await this.query(
@@ -189,7 +189,9 @@ export class RsiPromotionRepository extends BaseRepository {
                     history = (SELECT jsonb_agg(CASE WHEN ${gone("h->>'by'")} THEN jsonb_set(h, '{by}', to_jsonb($1::text)) ELSE h END ORDER BY n) FROM jsonb_array_elements(p.history) WITH ORDINALITY t(h, n))
               WHERE ${gone('p.approved_by')} OR EXISTS (SELECT 1 FROM jsonb_array_elements(p.history) h WHERE ${gone("h->>'by'")})`, [DELETED_ACCOUNT]);
         const suggestions = await this.query(`UPDATE rsi_suggestions s SET decided_by = $1 WHERE ${gone('s.decided_by')}`, [DELETED_ACCOUNT]);
-        return (promotions.rowCount ?? 0) + (suggestions.rowCount ?? 0);
+        const by = "g.report #>> '{remeasured,by}'";
+        const remeasured = await this.query(`UPDATE rsi_gate_reports g SET report = jsonb_set(g.report, '{remeasured,by}', to_jsonb($1::text)) WHERE ${gone(`(${by})`)}`, [DELETED_ACCOUNT]);
+        return (promotions.rowCount ?? 0) + (suggestions.rowCount ?? 0) + (remeasured.rowCount ?? 0);
     }
 
     /** 이 후보가 합쳐서 대신하는 원본들의 승격 id — 합친 후보가 아니면 빈 목록. 평가의 후보 id 는 숫자가 아닐 수 있어 글로 견준다 */
@@ -202,6 +204,7 @@ export class RsiPromotionRepository extends BaseRepository {
     /**
      * 이 사용자에게 적용 중인 지침 — 전체 적용이거나, 사용자가 그 카나리 단계의 대상일 때. 멈춘 것은 뺀다. 먼저 승인된 것부터.
      * 신호 수집을 끈 사용자에게는 카나리의 지침을 주지 않는다 — 나빠져도 감시가 볼 수 없다.
+     * 근거가 하나도 남지 않은 지침은 아무에게도 주지 않는다. 내렸다는 기록은 보존 정리가 하루에 한 번 남긴다(rsi/retention).
      * 여러 지침을 합쳐 만든 것이면 그 원본의 승격 id 를 replaces 로 준다(255). 원본을 빼는 것은 범위를 가린 뒤에 rsi/guidance 가 한다.
      */
     async listApplicable(p: { surface: EvidenceSurface; userId: string; canaryStages: readonly RsiCanaryStage[]; limit: number }): Promise<SourcedGuidance[]> {
@@ -210,6 +213,7 @@ export class RsiPromotionRepository extends BaseRepository {
                     ARRAY(SELECT o.id::text FROM rsi_suggestions s JOIN rsi_promotions o ON o.candidate_id = ANY(s.member_ids) WHERE s.result_candidate_id = c.id) AS replaces
                FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id
               WHERE c.surface = $1 AND c.status = p.stage AND c.expires_at > NOW() AND p.paused_at IS NULL
+                AND EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.rubric_id = c.rubric_id)
                 AND (p.stage = 'active' OR (p.stage = 'canary' AND p.canary_stage = ANY($3::text[])
                     AND NOT EXISTS (SELECT 1 FROM rsi_collection_prefs cp WHERE cp.user_id = $2 AND NOT cp.collecting) AND (
                         p.canary_stage = 'all' OR ${IS_ADMIN('$2')}

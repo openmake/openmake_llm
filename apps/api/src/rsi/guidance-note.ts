@@ -4,8 +4,10 @@
  * @module rsi/guidance-note
  */
 export const GUIDANCE_STEP_TYPE = 'rsi_guidance';
-/** 사용자가 모델을 고르지 않은 작업이 실제로 쓴 모델 — 작업 행에는 고른 것만 있다 */
+/** 사용자가 모델을 고르지 않은 작업이 실제로 쓴 모델 — 작업 행에는 고른 것만 있다. 증거 수집만 읽는 내부 기록이라 작업 화면에 보내지 않는다 */
 export const MODEL_STEP_TYPE = 'rsi_model';
+/** 사용자에게 보일 단계만. 저장소에서 거르지 않는다 — 재개는 단계의 수를 다음 번호로 쓴다 */
+export const shownSteps = <T extends { step_type: string }>(steps: readonly T[]): T[] => steps.filter((s) => s.step_type !== MODEL_STEP_TYPE);
 
 /** dropped 는 상한을 넘어 싣지 못한 것 */
 export const guidanceNote = (ids: readonly string[], dropped: readonly string[] = []): string =>
