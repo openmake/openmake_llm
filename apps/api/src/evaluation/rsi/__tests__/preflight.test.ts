@@ -1,4 +1,5 @@
 /** 사전 점검 — 무엇이 어느 단계를 막는지, 모르는 것을 괜찮다고 하지 않는지, 비용을 무엇으로 어림하는지(환경은 대역). */
+import { candidateRan } from '../../../rsi/gate';
 import type { RsiEvaluationRow } from '../../../data/repositories/rsi-evaluation-repository';
 import type { RsiCandidate } from '../candidate';
 import { CONTROL_CONDITIONS, MemoryEvaluationStore } from '../controls';
@@ -8,7 +9,7 @@ import { pendingRsiMigrations } from '../preflight-probes';
 import { registrationRefusal } from '../preregistration';
 import { RSI_CANDIDATE_MAX_CHARS, RSI_TOKENS_PER_RUN } from '../settings';
 import { estimateStage, groupTokens } from '../stage-cost';
-import { createPlan, hasMeasured, inspectHoldout, runHoldout, runPilot, type EvaluationDeps, type PlanInput } from '../staged-evaluation';
+import { createPlan, inspectHoldout, runHoldout, runPilot, type EvaluationDeps, type PlanInput } from '../staged-evaluation';
 
 const SECRET = 'postgres://someone:very-secret@db/x';
 const candidate: RsiCandidate = { id: '7', rubricId: '3', surfaces: ['agent_task'], instruction: '확인하고 답한다' };
@@ -24,9 +25,9 @@ function world() {
     const ledger: EvaluationDeps['ledger'] = {
         record: async (xs) => { opened.push(...xs); },
         listOpenings: async () => [
-            ...Array.from({ length: extra }, (_, i) => ({ runId: `x${i}`, split: 'sealed' as const, status: 'completed' as const, sameContent: false, protocolHash: `p${i}`, modelId: 'm', reevaluation: null, measured: true })),
+            ...Array.from({ length: extra }, (_, i) => ({ runId: `x${i}`, split: 'sealed' as const, status: 'completed' as const, sameContent: false, protocolHash: `p${i}`, modelId: 'm', reevaluation: null, candidateRan: true })),
             ...store.rows.filter((r) => r.split !== 'pilot' && opened.some((o) => o.runId === r.runId && o.split === r.split)).map((r) => ({
-                runId: r.runId, split: r.split as 'sealed' | 'anchor', status: r.status, sameContent: true, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: null, measured: hasMeasured(r),
+                runId: r.runId, split: r.split as 'sealed' | 'anchor', status: r.status, sameContent: true, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: null, candidateRan: candidateRan(r),
             })),
         ],
     };
@@ -160,7 +161,8 @@ describe('봉인', () => {
 
         const failed = world();
         await runPilot(candidate, plan, failed.deps());
-        await runHoldout(candidate, plan, failed.deps({ execute: async (r) => { if (r.arm === 'baseline') throw new Error('끊김'); return better(r); } }));
+        await expect(runHoldout(candidate, plan, failed.deps({ execute: async () => { throw new Error('끊김'); } }))).rejects.toThrow(EvaluationPausedError);
+        Object.assign(failed.store.rows.at(-1)!, { status: 'invalid' });
         expect(names(await runPreflight(context(), failed.probes()), 'holdout')).toEqual(['다시 여는 사유']);
         expect(names(await runPreflight(context({ rerunReason: '모델 서버가 재시작돼 끊겼다' }), failed.probes()), 'holdout')).toEqual([]);
     });

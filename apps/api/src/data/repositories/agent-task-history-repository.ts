@@ -11,7 +11,8 @@ import type { AgentTask } from '../models/unified-database.types';
 import { TASK_HISTORY_TOOL } from '../../config/agent-task-skill-memory';
 import { EVAL_TASK_KEY_PREFIX } from '../../config/evaluation-run';
 
-const NOT_EVALUATION = `starts_with(t.create_idempotency_key, '${EVAL_TASK_KEY_PREFIX}') IS NOT TRUE`;
+/** 평가가 만든 작업은 사용자의 작업이 아니다. starts_with() 는 PostgreSQL 11 부터라 쓰지 않는다. 앞머리에는 LIKE 의 특수 글자(%·_·\\)가 없다 */
+const NOT_EVALUATION = `COALESCE(t.create_idempotency_key, '') NOT LIKE '${EVAL_TASK_KEY_PREFIX}%'`;
 
 export type LessonCandidate = Pick<AgentTask, 'id' | 'goal' | 'status' | 'error' | 'current_turn'>;
 

@@ -42,7 +42,7 @@ async function reevaluationOf(pool: Pool, p: ExpiringPromotion): Promise<Reevalu
     if (!candidate) return { result: 'none', reasons: [], runIds: [] };
     const { candidateTtlDays: ttlDays } = getConfig().rsi;
     const since = reevaluationSince(p, ttlDays);
-    return judgeReevaluation({ candidate, registration, ...evidence, since, ...(p.held ? { carriedFrom: reevaluationSince({ approved_at: p.approved_at, expires_at: since }, ttlDays) } : {}) });
+    return judgeReevaluation({ candidate, registration, ...evidence, since, ...(p.held_from ? { carriedFrom: reevaluationSince({ approved_at: p.approved_at, expires_at: p.held_from }, ttlDays) } : {}) });
 }
 
 /** 만료가 가까운 승격과, 만료일을 늘릴 재평가가 있는지 — 관리자 지표 */
@@ -58,17 +58,18 @@ async function settle(pool: Pool, p: ExpiringPromotion): Promise<'renewed' | 'de
     const audit = { resourceType: 'rsi', resourceId: p.candidate_id };
     const step = stepName({ stage: p.stage, canaryStage: p.canary_stage });
     const { candidateTtlDays: ttlDays } = getConfig().rsi;
+    const target = { id: p.id, stage: p.stage, expires_exact: p.expires_exact, by: EXPIRY_ACTOR };
     if (result === 'passed') {
         const reason = `봉인 재평가를 통과해 만료일을 ${ttlDays}일 늘림(${runIds.join(', ')})`;
-        if (!(await new RsiExpiryRepository(pool).renew({ ...p, ttlDays, by: EXPIRY_ACTOR, reason }))) return null;
+        if (!(await new RsiExpiryRepository(pool).renew({ ...target, ttlDays, reason, held: false }))) return null;
         await getAuditService().logAudit({ ...audit, action: 'rsi.candidate_renewed', details: { by: EXPIRY_ACTOR, reason, step, run_ids: runIds } });
         return 'renewed';
     }
     if (!p.lapsed) return null;
-    if (result === 'held' && !p.held) {
+    if (result === 'held' && !p.held_from) {
         const days = windowDays(ttlDays);
         const reason = `봉인 재평가를 판정할 수 없어(${reasons.join(', ')}) 만료일을 ${days}일 미룸 — 한 번만 미룬다(${runIds.join(', ')})`;
-        if (!(await new RsiExpiryRepository(pool).renew({ ...p, ttlDays: days, by: EXPIRY_ACTOR, reason, held: true }))) return null;
+        if (!(await new RsiExpiryRepository(pool).renew({ ...target, ttlDays: days, reason, held: true }))) return null;
         await getAuditService().logAudit({ ...audit, action: 'rsi.candidate_held', details: { by: EXPIRY_ACTOR, reason, step, run_ids: runIds } });
         return 'held';
     }

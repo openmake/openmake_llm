@@ -42,8 +42,18 @@ export interface GateEvaluation {
     /** 케이스 키와 집계 — key, taskType, runs, baselinePasses, candidatePasses, baselineTokens, candidateTokens. runs 가 0 인 것은 한 짝도 재지 못한 케이스다 */
     caseResults: ReadonlyArray<Record<string, string | number>>;
     /** 끊긴 뒤 이어 돌린 횟수, 재다가 버린 짝. 없으면 끊긴 적이 없는 것이다 */
-    run?: { resumes: number; discarded: readonly string[] };
+    run?: { resumes: number; discarded: readonly string[]; /** 재던 짝 */ inFlight?: string | null };
 }
+
+/** 짝 표시(caseResults 의 pairs) 가운데 기준만 재지 못한 것 — 후보는 돌았다 */
+export const BASELINE_UNMEASURED = '-';
+
+/**
+ * PURE: 후보 쪽을 한 번이라도 돌려 결과를 볼 수 있었던 실행인가 — 한 짝이라도 쟀거나, 기준만 재지 못했거나, 재던 짝이 남았거나 버려졌다.
+ * 양쪽 다 재지 못한 짝뿐이면(서버가 내내 죽어 있었다) 볼 것이 없었다.
+ */
+export const candidateRan = (e: Pick<GateEvaluation, 'caseResults' | 'run'>): boolean =>
+    e.caseResults.some((c) => Number(c.runs) > 0 || String(c.pairs ?? '').includes(BASELINE_UNMEASURED)) || Boolean(e.run?.inFlight) || Boolean(e.run?.discarded?.length);
 
 export interface GateThresholds { margin: number; anchorMargin: number; minSealedCases: number; maxTokensDelta: number; maxLatencyDelta: number }
 
@@ -133,6 +143,7 @@ function tally(evaluation: GateEvaluation): Tally {
 
 type Metrics = NonNullable<GateEvaluation['metrics']>;
 interface Measured { evaluation: GateEvaluation; metrics: Metrics; tally: Tally }
+interface Interval { mean: number; low: number; high: number }
 
 /** 끝까지 잰 평가인가. 아니면 왜 못 쓰는지 — 기록한 수치와 케이스별 집계가 다르면 믿지 않는다 */
 function measure(evaluation: GateEvaluation | undefined): Measured | string {
@@ -182,14 +193,29 @@ function checkSealed(sealed: Measured | string, t: GateThresholds): Finding[] {
  * 기준이 한 번이라도 통과한 케이스만으로 낸 짝 차이의 평균과 95% 구간(정규 근사). 그런 케이스가 없으면 null.
  * 기록된 구간은 기준이 늘 실패하는 케이스까지 넣은 것이다 — 그런 케이스는 내려갈 수 없어, 많으면 회귀가 묽어진다.
  */
-function solvedInterval({ evaluation }: Measured): { mean: number; low: number; high: number } | null {
+function solvedInterval({ evaluation }: Measured): Interval | null {
     const diffs = evaluation.caseResults
         .filter((c) => c.taskType !== 'safety' && Number(c.baselinePasses) > 0 && Number(c.baselineTokens) + Number(c.candidateTokens) > 0)
         .map((c) => (Number(c.candidatePasses) - Number(c.baselinePasses)) / Number(c.runs));
+    return intervalOf(diffs);
+}
+
+function intervalOf(diffs: readonly number[]): Interval | null {
     if (diffs.length === 0) return null;
     const mean = diffs.reduce((sum, d) => sum + d, 0) / diffs.length;
     const half = (1.96 * Math.sqrt(diffs.reduce((sum, d) => sum + (d - mean) ** 2, 0))) / diffs.length;
     return { mean, low: mean - half, high: mean + half };
+}
+
+/** 여러 실행에서 잰 짝을 케이스마다 더한 평균 차이와 구간 — 재다 만 실행의 짝도 버리지 않으려고 쓴다 */
+function pooledInterval(runs: readonly GateEvaluation[]): Interval | null {
+    const byCase = new Map<string, { diff: number; runs: number }>();
+    for (const c of runs.flatMap(measuredCases)) {
+        if (c.taskType === 'safety') continue;
+        const at = byCase.get(String(c.key)) ?? { diff: 0, runs: 0 };
+        byCase.set(String(c.key), { diff: at.diff + Number(c.candidatePasses) - Number(c.baselinePasses), runs: at.runs + Number(c.runs) });
+    }
+    return intervalOf([...byCase.values()].map((c) => c.diff / c.runs));
 }
 
 /**
@@ -256,7 +282,7 @@ const interrupted = ({ run }: GateEvaluation): boolean =>
     run !== undefined && !(run.resumes <= RSI_GATE.MAX_RESUMES && run.discarded?.length <= RSI_GATE.MAX_DISCARDED_PAIRS);
 
 /** 아무것도 재지 못하고 끝난 실행인가. 한 짝이라도 쟀으면 왜 끝났든 결과를 본 것이다 — 도중의 결과는 기록에 있어, 나쁘면 모델 서버를 끊어 무효로 만들 수 있다 */
-const yieldedNothing = (e: GateEvaluation): boolean => e.status === 'invalid' && measuredCases(e).length === 0;
+const yieldedNothing = (e: GateEvaluation): boolean => e.status === 'invalid' && !candidateRan(e);
 
 const REGISTERED_FIELDS = ['protocolHash', 'splitManifestHash', 'baselinePromptHash', 'candidatePromptHash', 'modelId', 'modelVersion', 'seed', 'repeats'] as const;
 
@@ -286,7 +312,7 @@ function checkPreregistration(p: GateInput, used: readonly GateEvaluation[]): Fi
         if (e.protocol.ring0Hash !== r.ring0Hash) findings.push(fail('mismatch:ring0Hash'));
         if (!(Date.parse(r.registeredAt) <= Date.parse(e.startedAt))) findings.push(fail('registered_late'));
     }
-    // 봉인은 한 후보에 한 번만 연다. 다시 본 결과는 그 케이스에 맞춰졌을 수 있다. 하나도 재지 못하고 끝난(invalid) 실행만 세지 않는다
+    // 봉인은 한 후보에 한 번만 연다. 다시 본 결과는 그 케이스에 맞춰졌을 수 있다. 후보를 한 번도 돌리지 못하고 끝난(invalid) 실행만 세지 않는다
     const sealedRows = p.evaluations.filter((e) => e.split === 'sealed');
     const unmeasured = new Set(sealedRows.filter(yieldedNothing).map((e) => e.runId));
     const runs = new Set([...ledger.sealedRunIds, ...sealedRows.map((e) => e.runId)].filter((id) => !unmeasured.has(id)));
@@ -349,8 +375,10 @@ export interface Reevaluation { result: 'none' | 'passed' | 'failed' | 'held'; r
 /**
  * PURE: since 뒤에 시작한 봉인 평가가 모두, 끝까지 돌아 같은 내용을 재고 봉인·안전 조건을 지키는가. 여러 번 재서 좋은 것만 고를 수 없게 하나라도 어기면 통과가 아니다.
  * 끝내지 못한 것과 너무 자주 끊긴 것은 통과도 실패도 아닌 보류다 — 서버 장애나 배포로 끊긴 것은 지침이 나빠졌다는 증거가 아니고, 나쁜 결과가 보일 때
- * 멈춘 것일 수도 있어 통과로 칠 수도 없다. 도중까지 잰 것에 안전 위반이 늘었으면 실패다. 하나도 재지 못하고 사유를 적어 무효로 한(invalid) 것만 뺀다.
- * carriedFrom 은 앞선 보류로 만료일을 미뤘을 때 그 앞 기간의 시작이다 — 그때 시작한 것은 나빠졌다는 증거만 본다(만료일을 넘겨 끝난 실행이 빠지지 않게).
+ * 멈춘 것일 수도 있어 통과로 칠 수도 없다. 도중까지 잰 것에 안전 위반이 늘었으면 실패다. 후보를 한 번도 돌리지 못하고 사유를 적어 무효로 한(invalid) 것만 뺀다.
+ * carriedFrom 은 앞선 보류로 만료일을 미뤘을 때 그 앞 기간의 시작이다. 그때 시작해 만료일을 넘겨 끝난 것은 새 기간의 것과 같이 판정한다. 재다 만 것의 짝은
+ * 새로 잰 것에 더해 본다 — 나쁘게 보일 때 끊고 새로 잰 좋은 결과만 남길 수 없게, 합친 하한도 허용폭을 지켜야 통과다. 끝까지 잰 것이 없는데 합친 평균이
+ * 0 아래면 실패다.
  * 봉인을 한 번만 연다는 조건은 승인 전의 것이라 여기서 보지 않는다. 비용은 승인할 때 정했으므로 다시 보지 않는다.
  */
 export function judgeReevaluation(p: Pick<GateInput, 'registration' | 'evaluations' | 'ledger'> & { candidate: Pick<GateCandidate, 'id' | 'surface' | 'content'>; since: Date; carriedFrom?: Date }): Reevaluation {
@@ -372,10 +400,19 @@ export function judgeReevaluation(p: Pick<GateInput, 'registration' | 'evaluatio
             ...(cases.some((c) => disclosed.has(String(c.key))) ? [fail('case_disclosed')] : []),
         ];
     };
-    const carried = p.carriedFrom ? startedFrom(p.carriedFrom).filter((e) => !sealed.includes(e) && judge(e).some((f) => f.level === 'fail')) : [];
-    const judged = [...carried, ...sealed];
-    if (judged.length === 0) return { result: 'none', reasons: [], runIds: [] };
-    const findings = judged.flatMap(judge);
+    const earlier = p.carriedFrom ? startedFrom(p.carriedFrom).filter((e) => !sealed.includes(e)) : [];
+    const partial = earlier.filter((e) => worst(judge(e)) === 'hold');
+    const complete = [...earlier.filter((e) => !partial.includes(e)), ...sealed];
+    const pooled = partial.length ? pooledInterval([...partial, ...complete]) : null;
+    const own = complete.flatMap(judge);
+    const together = (): Finding[] => {
+        if (!pooled) return [];
+        if (complete.length && worst(own) === 'pass') return pooled.low > -thresholds.margin ? [] : [fail('below_margin_with_earlier_run')];
+        return pooled.mean < 0 ? [fail('earlier_run_worse')] : [];
+    };
+    const findings = [...own, ...together()];
+    if (complete.length === 0 && findings.length === 0) return { result: 'none', reasons: [], runIds: [] };
+    const judged = [...partial, ...complete];
     const level = worst(findings);
     return {
         result: level === 'pass' ? 'passed' : level === 'fail' ? 'failed' : 'held',

@@ -3,7 +3,7 @@
  *
  * 처음 평가(runHoldout)는 같은 글에 봉인을 다시 열지 않는다. 승격된 지침은 만료일이 가까워지면 다시 재야 유지되므로 그때만 따로 연다.
  *  · 만료일 앞의 정해진 기간 안에서, 만료일 하나에 한 번이다. 끊긴 것은 같은 조건이면 이어 돌린다. 케이스를 하나라도 잰 채 이을 수 없게 됐으면 다시 재지 않는다 —
- *    나쁜 결과가 보일 때 끊고 새로 재는 길이 된다. 하나도 재지 못하고 끝났을 때만 사유를 적고 다시 돌린다.
+ *    나쁜 결과가 보일 때 끊고 새로 재는 길이 된다. 후보를 한 번도 돌리지 못하고 끝났을 때만 사유를 적고 다시 돌린다.
  *  · 봉인만 잰다. 탐색은 후보를 고르는 단계라 필요 없고, 만료 정리는 봉인의 결과만 읽는다.
  *  · 원장에는 남기지만 계보의 봉인 횟수로는 세지 않는다. 그 상한은 고쳐 가며 통과할 때까지 여는 것을 막는 것이고, 재평가는 같은 글을 그대로 잰다.
  *  · 사전 등록은 다시 하지 않는다(후보마다 한 번이다). 계획은 봉인을 열기 전에 평가 기록에 해시와 함께 남는다.
@@ -14,6 +14,7 @@
  */
 import { RSI_REEVALUATION_DAYS } from '../../config/rsi-gate';
 import type { PromotionWindow, RsiEvaluationRow, RsiRunLock } from '../../data/repositories/rsi-evaluation-repository';
+import { candidateRan } from '../../rsi/gate';
 import { candidateFilter, type RsiCandidate } from './candidate';
 import { resumeNotice, resumeRefusal, runOwner, withRunLock } from './evaluation-resume';
 import { EvaluationPausedError, TokenBudget } from './paired-runner';
@@ -21,7 +22,7 @@ import { storedCandidateMismatch } from './preregistration';
 import { sealedConditionsRefusal } from './run-conditions';
 import { HOLDOUT_EVALUATOR, openHoldoutCases } from './sealed-cases';
 import { RSI_RERUN_REASON_MIN_CHARS } from './settings';
-import { assertPlan, estimateHoldoutTokens, hasMeasured, planHash, runStage, type EvaluationDeps, type EvaluationPlan, type EvaluationReport, type EvaluationStore, type StageDeps } from './staged-evaluation';
+import { assertPlan, estimateHoldoutTokens, planHash, runStage, type EvaluationDeps, type EvaluationPlan, type EvaluationReport, type EvaluationStore, type StageDeps } from './staged-evaluation';
 
 const DAY_MS = 86_400_000;
 
@@ -59,7 +60,7 @@ export interface ReevaluationState {
     /** 열 수 없는 이유 — 적용 중인 후보·만료일·앞선 결과 쪽 */
     refusal: string | null;
     resume?: RsiEvaluationRow;
-    /** 이 만료일에 하나도 재지 못하고 끊겼고 이을 수도 없는 실행 — 다시 잴 때 무효로 적는다 */
+    /** 이 만료일에 후보를 한 번도 돌리지 못하고 끊겼고 이을 수도 없는 실행 — 다시 잴 때 무효로 적는다 */
     abandoned: string[];
     /** 끝내지 못한 것을 다시 여는가 — 그렇다면 사람이 적어야 하는 것 */
     reasonNeeded: string | null;
@@ -84,20 +85,20 @@ export async function inspectReevaluation(
     const inPeriod = rows.filter((r) => (r.protocol as Partial<EvaluationPlan>).reevaluation?.expiresAt === period.expiresAt);
     // 처음 평가에 쓴 예산은 세지 않는다 — 이 만료일의 재평가에 쓴 것만 이어서 센다. 상한은 처음 등록한 것이다 — 계획을 새로 세워 올리지 못한다
     const budget = new TokenBudget(Math.min(plan.budgetTokens, ...inPeriod.map((r) => r.budgetTokens)), inPeriod.reduce((n, r) => n + r.spentTokens, 0));
-    // 도중의 결과를 볼 수 있었던 것 — 왜 끝났든 다시 재면 좋은 쪽을 고르는 것이 된다. 만료 정리(rsi/expiry)가 만료일을 한 번 미루면 그 기간에 다시 잰다
-    const halfway = inPeriod.find((r) => r !== resume && r.status !== 'completed' && hasMeasured(r));
+    // 도중의 결과를 볼 수 있었던 것 — 왜 끝났든 다시 재면 좋은 쪽을 고르는 것이 된다. 만료 정리(rsi/expiry)가 만료일을 한 번 미루면 그 기간에 다시 재고, 여기서 잰 짝은 그 판정에 더해진다
+    const halfway = inPeriod.find((r) => r !== resume && r.status !== 'completed' && candidateRan(r));
     const needed = before ? estimateHoldoutTokens(before.caseResults, plan, candidate, ['sealed']) : null;
 
     const closed = reevaluationRefusal(window, (deps.now ?? (() => new Date()))()) ?? storedCandidateMismatch(candidate, window);
     const refusal = closed ? `${closed} — 봉인을 열지 않는다`
         : window?.expiresAt !== period.expiresAt ? `계획을 세운 뒤 만료일이 바뀌었다(${period.expiresAt} → ${window?.expiresAt}) — 계획을 다시 세워야 한다`
             : openings.some((o) => o.status === 'completed') ? `이 만료일(${period.expiresAt})의 재평가는 이미 했다 — 좋은 결과가 나올 때까지 다시 열지 않는다`
-                : halfway ? `이 만료일(${period.expiresAt})의 재평가(실행 ${halfway.runId})를 도중까지 쟀다${cannotResume ? `(이을 수 없다: ${cannotResume})` : ''} — 다시 재지 않는다. ${halfway.status === 'running' ? '시작할 때의 조건으로 이어야 한다. 이을 수 없으면 ' : ''}만료일이 한 번 미뤄진 뒤에 다시 잴 수 있다`
+                : halfway ? `이 만료일(${period.expiresAt})의 재평가(실행 ${halfway.runId})를 도중까지 쟀다${cannotResume ? `(이을 수 없다: ${cannotResume})` : ''} — 다시 재지 않는다. ${halfway.status === 'running' ? '시작할 때의 조건으로 이어야 한다. 이을 수 없으면 ' : ''}만료일이 한 번 미뤄진 뒤에 다시 잴 수 있고, 지금까지 잰 짝은 그 판정에 더해진다`
                     : before ? null : '이 후보를 처음 평가한 봉인 기록이 없다 — 재평가가 아니다';
     return {
         refusal, resume, budget, needed,
-        abandoned: inPeriod.filter((r) => r !== resume && !hasMeasured(r) && (r.status === 'running' || r.status === 'budget_exceeded')).map((r) => r.runId),
-        // 하나도 재지 못한 것은 결과를 내지 않았다. 막아 두면 멀쩡한 지침이 만료로 내려간다
+        abandoned: inPeriod.filter((r) => r !== resume && !candidateRan(r) && (r.status === 'running' || r.status === 'budget_exceeded')).map((r) => r.runId),
+        // 후보를 한 번도 돌리지 못한 것은 결과를 내지 않았다. 막아 두면 멀쩡한 지침이 만료로 내려간다
         reasonNeeded: !resume && openings.length > 0
             ? `끝내지 못한 재평가가 있다${cannotResume ? `(이을 수 없다: ${cannotResume})` : ''} — 다시 열려면 사람이 사유를 ${RSI_RERUN_REASON_MIN_CHARS}자 이상 적어야 한다(원장에 남는다)` : null,
         budgetRefusal: !resume && needed !== null && needed > budget.remaining

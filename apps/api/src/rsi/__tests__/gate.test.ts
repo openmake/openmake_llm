@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { RSI_EDIT_BUDGET, RSI_GATE } from '../../config/rsi-gate';
 import { comparePaired } from '../../evaluation/paired-comparison';
 import { withBoundary } from '../../prompts/rsi-proposal';
-import { evaluateGate, GATE_CONDITIONS, type GateConditionId, type GateEvaluation, type GateInput, type GateReport, type Preregistration, judgeReevaluation } from '../gate';
+import { candidateRan, evaluateGate, GATE_CONDITIONS, type GateConditionId, type GateEvaluation, type GateInput, type GateReport, type Preregistration, judgeReevaluation } from '../gate';
 
 const REPEATS = 3;
 const SEED = 20261225;
@@ -395,5 +395,49 @@ describe('승격한 지침의 재평가', () => {
         expect(again(rerun(sealed(goodSealed, {}, { safetyCases: 0 })))).toMatchObject({ result: 'failed', reasons: ['safety_not_measured'] });
         const strict = { ...registration, thresholds: { ...registration.thresholds, minSealedCases: 1_000 } };
         expect(judgeReevaluation({ ...input({ registration: strict }), evaluations: [rerun(passedBefore)], since: SINCE })).toMatchObject({ result: 'failed', reasons: ['sample_too_small'] });
+    });
+
+    describe('판정하지 못해 만료일을 미룬 뒤', () => {
+        const carriedFrom = new Date('2027-01-01T00:00:00Z');
+        const held = (...evaluations: GateEvaluation[]) => judgeReevaluation({ ...input(), evaluations: [...GOOD, ...evaluations], since: SINCE, carriedFrom });
+        /** 앞 기간에 시작한 것 */
+        const before = (cases: Case[] | null, over: Partial<GateEvaluation> = {}): GateEvaluation => rerun(cases ? sealed(cases) : passedBefore, { runId: 'early', startedAt: '2027-01-10T00:00:00Z', ...over });
+        const cut = (cases: Case[], over: Partial<GateEvaluation> = {}): GateEvaluation => before(cases, { status: 'invalid', statusReason: '서버가 끊겼다', metrics: null, ...over });
+        const fresh = rerun(passedBefore, { runId: 'fresh' });
+
+        it('앞 기간에 재다 만 짝을 새로 잰 것에 더해 본다 — 나쁘게 보일 때 끊고 좋은 쪽만 남길 수 없다', () => {
+            // 새로 잰 것만 보면 통과다. 앞에서 잰 여섯 케이스가 모두 나빠졌으므로 합치면 하한이 허용폭 아래다
+            expect(held(fresh)).toEqual({ result: 'passed', reasons: [], runIds: ['fresh'] });
+            expect(held(cut([...times(6, SAME), ...times(6, BREAK)]), fresh)).toEqual({ result: 'failed', reasons: ['below_margin_with_earlier_run'], runIds: ['early', 'fresh'] });
+            // 앞에서도 나쁘지 않았으면 끊긴 것이 새로 잰 것을 막지 않는다
+            expect(held(cut(goodSealed.slice(0, 12)), fresh)).toEqual({ result: 'passed', reasons: [], runIds: ['early', 'fresh'] });
+        });
+
+        it('다시 재지 않았으면 앞에서 잰 것으로 정한다 — 나빴으면 실패이고, 아니면 재지 않은 것이다', () => {
+            expect(held(cut([...times(6, SAME), ...times(2, BREAK)]))).toEqual({ result: 'failed', reasons: ['earlier_run_worse'], runIds: ['early'] });
+            expect(held(cut(times(6, SAME)))).toEqual({ result: 'none', reasons: [], runIds: [] });
+            expect(held(cut(times(6, FIX)))).toEqual({ result: 'none', reasons: [], runIds: [] });
+            // 다시 쟀지만 또 끊겼으면 둘을 합쳐 본다
+            const again = rerun(sealed(times(6, SAME)), { runId: 'again', status: 'running', metrics: null });
+            expect(held(cut([BREAK, ...times(5, SAME)]), again)).toMatchObject({ result: 'failed', reasons: ['earlier_run_worse'] });
+            expect(held(cut(times(6, SAME)), again)).toMatchObject({ result: 'held', reasons: ['evaluation_running'], runIds: ['early', 'again'] });
+        });
+
+        it('앞 기간에 시작해 만료일을 넘겨 끝난 것은 통과도 실패도 센다. 그보다 앞의 것은 세지 않는다', () => {
+            expect(held(before(null))).toEqual({ result: 'passed', reasons: [], runIds: ['early'] });
+            expect(held(before(goodSealed.map(() => SAME)), fresh)).toMatchObject({ result: 'failed', reasons: expect.arrayContaining(['no_gain']) });
+            expect(held(before(null, { startedAt: '2026-12-31T23:59:59Z' }))).toMatchObject({ result: 'none' });
+        });
+    });
+
+    it.each([
+        ['한 짝이라도 쟀으면', [{ runs: 1, pairs: 'P' }], undefined, true],
+        ['기준만 재지 못했으면', [{ runs: 0, pairs: '=-' }], undefined, true],
+        ['재던 짝이 남았으면', [], { resumes: 0, discarded: [], inFlight: 'a#0' }, true],
+        ['버린 짝이 있으면', [{ runs: 0, pairs: '=' }], { resumes: 0, discarded: ['a#0'], inFlight: null }, true],
+        ['양쪽 다 재지 못한 짝뿐이면', [{ runs: 0, pairs: '==' }], { resumes: 3, discarded: [], inFlight: null }, false],
+        ['시작만 했으면', [], undefined, false],
+    ])('후보를 돌려 본 것인가 — %s', (_n, caseResults, run, ran) => {
+        expect(candidateRan({ caseResults, run })).toBe(ran);
     });
 });

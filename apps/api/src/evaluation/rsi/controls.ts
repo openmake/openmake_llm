@@ -9,13 +9,14 @@
  * @module evaluation/rsi/controls
  */
 import { FRESH_RUN_STATE, type AbandonedEvaluation, type RsiEvaluationFinish, type RsiEvaluationProgress, type RsiEvaluationRow, type RsiEvaluationStart, type RsiRunConditions, type RsiRunLock } from '../../data/repositories/rsi-evaluation-repository';
+import { candidateRan } from '../../rsi/gate';
 import type { RsiCandidate } from './candidate';
 import { derivedSeed, runPairedEvaluation, TokenBudget, type ArmExecutor, type PairedRunResult } from './paired-runner';
 import type { RsiEvalCase } from './case-catalog';
 import { RSI_EVAL_DEFAULTS } from './settings';
 import { loadSplitManifest } from './split-manifest';
 import { matchesFilter, type RsiCaseFilter, type RsiSplit } from './split-types';
-import { createPlan, hasMeasured, runHoldout, runPilot, type EvaluationDeps, type EvaluationReport, type EvaluationStore, type HoldoutLedger } from './staged-evaluation';
+import { createPlan, runHoldout, runPilot, type EvaluationDeps, type EvaluationReport, type EvaluationStore, type HoldoutLedger } from './staged-evaluation';
 
 export const SIMULATED_MODEL = 'simulated-model';
 /** 가상 모델은 코드·환경에 기대지 않는다 — 봉인이 요구하는 모양만 갖춘다 */
@@ -99,14 +100,14 @@ export class MemoryEvaluationStore implements EvaluationStore {
 
     async voidUnfinished(runIds: readonly string[], reason: string): Promise<void> {
         for (const row of this.rows) {
-            if (runIds.includes(row.runId) && !hasMeasured(row) && (row.status === 'running' || row.status === 'budget_exceeded')) Object.assign(row, { status: 'invalid', statusReason: reason });
+            if (runIds.includes(row.runId) && !candidateRan(row) && (row.status === 'running' || row.status === 'budget_exceeded')) Object.assign(row, { status: 'invalid', statusReason: reason });
         }
     }
 
     async abandon(hash: string, modelId: string, reason: string): Promise<AbandonedEvaluation[]> {
         return this.rows.filter((r) => r.candidateHash === hash && r.modelId === modelId && r.status === 'running').map((row) => {
             Object.assign(row, { status: 'invalid', statusReason: reason, run: { ...(row.run ?? FRESH_RUN_STATE), abandoned: true } });
-            return { runId: row.runId, split: row.split, measured: hasMeasured(row) };
+            return { runId: row.runId, split: row.split, candidateRan: candidateRan(row) };
         });
     }
 

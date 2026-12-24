@@ -8,6 +8,8 @@
  */
 import { execFile, spawn } from 'child_process';
 import { createHash } from 'crypto';
+import { readFile, readlink } from 'fs/promises';
+import { join } from 'path';
 import { promisify } from 'util';
 import { envFilePath, parseEnvFile } from '../../config/env-file';
 import type { RsiRunConditions } from '../../data/repositories/rsi-evaluation-repository';
@@ -47,8 +49,45 @@ export function envFingerprint(env: NodeJS.ProcessEnv, fileEnv: Readonly<Record<
         }));
 }
 
+const SYMLINK_MODE = '120000';
+/** 한꺼번에 여는 파일 수 */
+const READ_BATCH = 64;
+
+/** 커밋의 blob id 와 같은 방법으로 낸 해시 — 저장소의 필터(clean)·줄 끝 변환을 거치지 않는다 */
+function blobId(content: Buffer, like: string): string {
+    return createHash(like.length === 40 ? 'sha1' : 'sha256').update(`blob ${content.length}\0`).update(content).digest('hex');
+}
+
+/**
+ * 디스크의 바이트가 커밋한 것과 다른 추적 파일 — 처음 몇 개의 이름. git 에게 묻지 않고 직접 견준다: 로컬 clean 필터(.git/info/attributes)나
+ * 인덱스 표시를 쓰면 바뀐 파일을 git diff 가 바뀌지 않았다고 답하게 할 수 있다.
+ */
+async function unlikeHead(repoRoot: string): Promise<string[]> {
+    const { stdout } = await promisify(execFile)('git', ['--no-replace-objects', 'ls-tree', '-r', '-z', 'HEAD'], { cwd: repoRoot, maxBuffer: 64 * 1024 * 1024 });
+    const files = stdout.split('\0').filter(Boolean).flatMap((line) => {
+        const at = line.indexOf('\t');
+        const [mode, type, id] = line.slice(0, at).split(' ');
+        return type === 'blob' ? [{ mode, id, name: line.slice(at + 1) }] : [];
+    });
+    const differs = async ({ mode, id, name }: (typeof files)[number]): Promise<boolean> => {
+        const file = join(repoRoot, name);
+        try {
+            return blobId(mode === SYMLINK_MODE ? Buffer.from(await readlink(file)) : await readFile(file), id) !== id;
+        } catch {
+            return true;
+        }
+    };
+    const found: string[] = [];
+    for (let i = 0; i < files.length && found.length < HIDDEN_FILES_LISTED; i += READ_BATCH) {
+        const batch = files.slice(i, i + READ_BATCH);
+        const changed = await Promise.all(batch.map(differs));
+        found.push(...batch.filter((_, k) => changed[k]).map((f) => f.name));
+    }
+    return found.slice(0, HIDDEN_FILES_LISTED);
+}
+
 /** git 이 변경을 보지 않게 표시해 둔 추적 파일 — 처음 몇 개의 이름 */
-async function hiddenFilesOf(repoRoot: string): Promise<string[]> {
+async function markedFiles(repoRoot: string): Promise<string[]> {
     const { stdout } = await promisify(execFile)('git', ['ls-files', '-v', '-z'], { cwd: repoRoot, maxBuffer: 64 * 1024 * 1024 });
     return stdout.split('\0').filter((line) => line && line[0] !== TRACKED_MARK).slice(0, HIDDEN_FILES_LISTED).map((line) => line.slice(2));
 }
@@ -85,7 +124,9 @@ export async function readRunConditions(o: { repoRoot: string; env: NodeJS.Proce
     const given = [...new Set([...Object.keys(o.env), ...Object.keys(fileEnv)])].filter((n) => ENV_NAME_RE.test(n));
     try {
         const { stdout } = await promisify(execFile)('git', ['rev-parse', 'HEAD'], { cwd: o.repoRoot });
-        const [localChanges, hiddenFiles, names] = await Promise.all([localChangesOf(o.repoRoot), hiddenFilesOf(o.repoRoot), namesInSource(o.repoRoot, given)]);
+        const [localChanges, marked, names] = await Promise.all([localChangesOf(o.repoRoot), markedFiles(o.repoRoot), namesInSource(o.repoRoot, given)]);
+        // git 이 변경을 알아챘으면 그것으로 이미 드러난 것이다 — 바뀐 것이 없다고 할 때만 직접 견준다
+        const hiddenFiles = marked.length || localChanges !== null ? marked : await unlikeHead(o.repoRoot);
         return { commit: stdout.trim() || null, localChanges, hiddenFiles, ...limits, env: envFingerprint(o.env, fileEnv, names) };
     } catch {
         return { commit: null, localChanges: null, hiddenFiles: [], ...limits, env: {} };
@@ -93,7 +134,7 @@ export async function readRunConditions(o: { repoRoot: string; env: NodeJS.Proce
 }
 
 const hiddenProblem = ({ hiddenFiles }: Pick<RsiRunConditions, 'hiddenFiles'>): string | null => (hiddenFiles.length
-    ? `git 이 변경을 보지 않게 표시한 파일이 있어(${hiddenFiles.join(', ')}) 커밋한 그대로인지 알 수 없다 — git update-index --no-skip-worktree --no-assume-unchanged 로 푼다` : null);
+    ? `git 이 변경을 알려 주지 않는 파일이 있다(${hiddenFiles.join(', ')}) — 표시한 것이면 git update-index --no-skip-worktree --no-assume-unchanged 로 풀고, 내용이 커밋과 다르면 로컬 필터(.git/info/attributes)를 지운다` : null);
 
 /** PURE: 봉인·앵커를 이 조건으로 열거나 이을 수 없는 이유 — 무엇으로 쟀는지 나중에 확인할 수 있어야 한다 */
 export function sealedConditionsRefusal(c: Pick<RsiRunConditions, 'commit' | 'localChanges' | 'hiddenFiles'>): string | null {

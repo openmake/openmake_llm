@@ -103,7 +103,7 @@ test('남은 작업을 치우지 못했으면, 막히지 않았어도 시작하�
 test('끝내기는 계획과 점검 없이 되고, 사유가 있어야 한다', async () => {
     mockProbes = {};
     await expect(run('--stage', 'abandon')).rejects.toThrow(/--rerun-reason/);
-    stages.abandon.mockResolvedValueOnce([{ runId: 'r2', split: 'sealed', measured: true }]).mockResolvedValueOnce([]);
+    stages.abandon.mockResolvedValueOnce([{ runId: 'r2', split: 'sealed', candidateRan: true }]).mockResolvedValueOnce([]);
     expect(await run('--stage', 'abandon', '--rerun-reason', '커밋을 되돌릴 수 없다')).toBe(true);
     expect(stages.abandon).toHaveBeenLastCalledWith({ candidateHash: expect.any(String) }, { id: 'm' }, '커밋을 되돌릴 수 없다', expect.anything());
     expect(logs.join('\n')).toMatch(/r2.*다시 열 수 없다/);

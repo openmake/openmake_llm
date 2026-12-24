@@ -36,7 +36,7 @@ describe('AgentTaskHistoryRepository — 평가 실행이 만든 작업', () => 
         await repo.getLessonCandidates('u1', 30, { skipScheduled: false, skipFailureClasses: [] });
         await repo.searchTasks('u1', [], { limit: 5 });
         await repo.getTaskSummary('u1', 't1', 10);
-        for (const { sql } of calls) expect(sql).toContain("starts_with(t.create_idempotency_key, 'eval:') IS NOT TRUE");
+        for (const { sql } of calls) expect(sql).toContain("COALESCE(t.create_idempotency_key, '') NOT LIKE 'eval:%'");
         expect(calls).toHaveLength(3);
     });
 });

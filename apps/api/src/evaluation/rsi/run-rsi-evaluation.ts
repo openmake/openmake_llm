@@ -307,7 +307,7 @@ async function runAbandon(candidate: RsiCandidate): Promise<boolean> {
     const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 3 });
     try {
         const ended = await abandonEvaluation({ candidateHash: candidateHash(candidate) }, { id: argValue('--run-model') ?? required('--model') }, required('--rerun-reason'), { store: new RsiEvaluationRepository(pool) });
-        for (const e of ended) console.log(`${e.split} 평가(실행 ${e.runId})를 끝냈다 — ${e.measured ? '케이스를 잰 것이라 결과를 본 것으로 센다. 봉인이면 같은 글로 다시 열 수 없다' : '하나도 재지 못했다. 봉인이면 사유를 적고 다시 열 수 있다'}`);
+        for (const e of ended) console.log(`${e.split} 평가(실행 ${e.runId})를 끝냈다 — ${e.candidateRan ? '후보를 돌려 본 것이라 결과를 본 것으로 센다. 봉인이면 같은 글로 다시 열 수 없다' : '후보를 한 번도 돌리지 못했다. 봉인이면 사유를 적고 다시 열 수 있다'}`);
         if (!ended.length) console.log('끝낼 평가가 없다 — 이 후보와 모델에 끊긴 평가가 없다');
         return ended.length > 0;
     } finally {

@@ -4,6 +4,7 @@
  * 도중에 죽은 봉인 평가도 행이 남아, 같은 후보가 봉인 케이스를 다시 보는 일을 막는다. 이어 돌리는 실행은 그 행을 이어받는다.
  */
 import { evalOwnedTaskId, evalTaskKey } from '../../config/evaluation-run';
+import { BASELINE_UNMEASURED } from '../../rsi/gate';
 import type { QueryConfig } from 'pg';
 import { BaseRepository } from './base-repository';
 
@@ -128,15 +129,17 @@ const METRIC_COLUMNS: ReadonlyArray<[keyof RsiEvaluationMetrics, string]> = [
 
 export type RsiEvaluationDbRow = Record<string, string | number | Date | null | Record<string, unknown>>;
 
-export interface AbandonedEvaluation { runId: string; split: RsiEvaluationStart['split']; measured: boolean }
+export interface AbandonedEvaluation { runId: string; split: RsiEvaluationStart['split']; candidateRan: boolean }
 
 export const FRESH_RUN_STATE: Readonly<RsiRunState> = { resumes: 0, discarded: [], inFlight: null, outages: {} };
 
 /** 잠금 연결이 이 안에 답하지 않으면 잃은 것으로 본다 */
 const LOCK_CHECK_TIMEOUT_MS = 10_000;
 
-/** 케이스를 하나라도 잰 기록인가 — 뺀 짝만 있으면 본 것이 없다 */
-const MEASURED_SQL = `jsonb_path_exists(case_results, '$[*] ? (@.runs > 0)')`;
+/** 후보 쪽을 한 번이라도 돌린 기록인가 — 판정 쪽의 candidateRan(rsi/gate)과 같은 기준이다. row 는 rsi_evaluations 의 이름 */
+export const candidateRanSql = (row: string): string => `(EXISTS (SELECT 1 FROM jsonb_array_elements(${row}.case_results) c
+                             WHERE (c->>'runs')::numeric > 0 OR POSITION('${BASELINE_UNMEASURED}' IN COALESCE(c->>'pairs', '')) > 0)
+                    OR ${row}.protocol->'run'->>'inFlight' IS NOT NULL OR COALESCE(${row}.protocol->'run'->'discarded', '[]') <> '[]')`;
 
 export function toEvaluationRow(r: RsiEvaluationDbRow): RsiEvaluationRow {
     // 실행 조건과 상태는 계획과 같은 열에 담지만 계획(해시의 원문)은 아니다
@@ -261,21 +264,21 @@ export class RsiEvaluationRepository extends BaseRepository {
     async voidUnfinished(runIds: readonly string[], reason: string): Promise<void> {
         await this.query(
             `UPDATE rsi_evaluations SET status = 'invalid', status_reason = concat_ws(' — ', status_reason, $2::text), completed_at = COALESCE(completed_at, NOW())
-              WHERE run_id = ANY($1::text[]) AND split = 'sealed' AND status IN ('running', 'budget_exceeded') AND NOT ${MEASURED_SQL}`,
+              WHERE run_id = ANY($1::text[]) AND split = 'sealed' AND status IN ('running', 'budget_exceeded') AND NOT ${candidateRanSql('rsi_evaluations')}`,
             [[...runIds], reason],
         );
     }
 
     /** 이 후보를 이 모델로 재다 끊긴 평가를 사람이 끝낸다 — 잰 것이 있으면 결과를 본 평가로 남는다(run.abandoned) */
     async abandon(candidateHash: string, modelId: string, reason: string): Promise<AbandonedEvaluation[]> {
-        const r = await this.query<{ run_id: string; split: RsiEvaluationStart['split']; measured: boolean }>(
+        const r = await this.query<{ run_id: string; split: RsiEvaluationStart['split']; candidate_ran: boolean }>(
             `UPDATE rsi_evaluations SET status = 'invalid', status_reason = $3, completed_at = NOW(),
                     protocol = jsonb_set(protocol, '{run}', COALESCE(protocol->'run', $4::jsonb) || '{"abandoned": true}')
               WHERE candidate_hash = $1 AND model_id = $2 AND status = 'running'
-              RETURNING run_id, split, ${MEASURED_SQL} AS measured`,
+              RETURNING run_id, split, ${candidateRanSql('rsi_evaluations')} AS candidate_ran`,
             [candidateHash, modelId, reason, JSON.stringify(FRESH_RUN_STATE)],
         );
-        return r.rows.map((x) => ({ runId: x.run_id, split: x.split, measured: x.measured }));
+        return r.rows.map((x) => ({ runId: x.run_id, split: x.split, candidateRan: x.candidate_ran }));
     }
 
     /** 같은 내용의 후보가 거친 평가 — 오래된 것부터 */

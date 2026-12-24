@@ -11,6 +11,7 @@
  */
 import { FRESH_RUN_STATE, type AbandonedEvaluation, type RsiEvaluationRepository, type RsiEvaluationFinish, type RsiEvaluationMetrics, type RsiEvaluationProgress, type RsiEvaluationRow, type RsiEvaluationStart, type RsiRunConditions, type RsiRunLock } from '../../data/repositories/rsi-evaluation-repository';
 import type { HoldoutLineage, HoldoutOpening } from '../../data/repositories/rsi-holdout-ledger-repository';
+import { candidateRan } from '../../rsi/gate';
 import { candidateFilter, type RsiCandidate } from './candidate';
 import type { RsiEvalCase } from './case-catalog';
 import type { PlannedGuidance } from './companion-guidance';
@@ -338,16 +339,13 @@ export interface HoldoutState {
     budgetRefusal: string | null;
 }
 
-/** PURE: 케이스를 하나라도 잰 기록인가 */
-export const hasMeasured = (r: Pick<RsiEvaluationRow, 'caseResults'>): boolean => r.caseResults.some((c) => Number(c.runs) > 0);
-
 /** 이 후보의 봉인을 지금 열 수 있는지 본다. 아무것도 열거나 적지 않는다 */
 export async function inspectHoldout(candidate: RsiCandidate, plan: EvaluationPlan, deps: Pick<EvaluationDeps, 'store' | 'ledger' | 'conditions' | 'runModelId'>): Promise<HoldoutState> {
     const running = runningModel('sealed', plan, deps);
     const rows = await evaluationRows(plan, deps);
     const pilot = rows.filter((r) => r.split === 'pilot' && r.modelId === plan.pilot.model.id && isSamePlan(r, plan) && r.status === 'completed').at(-1);
     const pilotStop = pilot && pilotStopReason(pilot.metrics, plan.pilot);
-    const used = (split: HoldoutSplit): RsiEvaluationRow | undefined => rows.find((r) => r.split === split && (r.status !== 'invalid' || hasMeasured(r)) && !isSiblingRow(r, plan, running));
+    const used = (split: HoldoutSplit): RsiEvaluationRow | undefined => rows.find((r) => r.split === split && (r.status !== 'invalid' || candidateRan(r)) && !isSiblingRow(r, plan, running));
     const sealedBefore = used('sealed');
     const anchorBefore = used('anchor');
     const unfinished = [sealedBefore, anchorBefore].find((r) => r?.status === 'running');
@@ -359,7 +357,7 @@ export async function inspectHoldout(candidate: RsiCandidate, plan: EvaluationPl
     const mine = [sealedBefore?.runId, unfinished?.runId];
     const alreadyDone = (anchorBefore && anchorBefore !== unfinished)
         || (sealedBefore && sealedBefore !== unfinished && (sealedBefore.status !== 'completed' || sealedBefore.protocolHash !== planHash(plan)))
-        || sameContent.some((o) => (o.status !== 'invalid' || o.measured) && !mine.includes(o.runId));
+        || sameContent.some((o) => (o.status !== 'invalid' || o.candidateRan) && !mine.includes(o.runId));
     const sealedOpenings = countSealedOpenings(openings);
     // 기록만 만들고 케이스를 열기 전에 끊겼으면 아직 연 것이 아니다 — 이번에 여는 것으로 센다
     const opensSealed = !sealedBefore || (sealedBefore === unfinished && !openings.some((o) => o.split === 'sealed' && o.runId === unfinished.runId));
@@ -372,7 +370,7 @@ export async function inspectHoldout(candidate: RsiCandidate, plan: EvaluationPl
         pilotRefusal: !pilot ? '같은 계획으로 끝낸 탐색 평가가 없다 — 봉인을 열지 않는다' : pilotStop ? `탐색을 통과하지 못한 후보다(${pilotStop}) — 봉인을 열지 않는다` : null,
         openingRefusal: unfinished && cannotResume
             ? `이 후보는 봉인 평가를 이미 거쳤다 — 끊긴 ${unfinished.split} 평가(실행 ${unfinished.runId})가 있지만 이을 수 없다: ${cannotResume}. 시작할 때의 조건으로 같은 명령을 돌려야 이어진다. 돌아갈 수 없으면 --stage abandon 으로 끝낸다`
-            : alreadyDone ? '이 후보(또는 띄어쓰기·문장부호·범위만 다른 같은 글)는 봉인 평가를 이미 거쳤다(끝내지 못했어도 잰 짝이 있으면 거친 것이다) — 고친 후보는 새 후보로 탐색부터 다시 한다'
+            : alreadyDone ? '이 후보(또는 띄어쓰기·문장부호·범위만 다른 같은 글)는 봉인 평가를 이미 거쳤다(끝내지 못했어도 후보를 한 번이라도 돌렸으면 거친 것이다) — 고친 후보는 새 후보로 탐색부터 다시 한다'
                 : opensSealed && sealedOpenings >= RSI_MAX_SEALED_OPENINGS
                     ? `같은 루브릭이나 같은 부모에서 나온 후보들이 봉인을 이미 ${sealedOpenings}번 열었다(상한 ${RSI_MAX_SEALED_OPENINGS}번) — 더 열면 효과가 없어도 통과하는 후보가 나온다`
                     : null,
@@ -387,7 +385,7 @@ export async function inspectHoldout(candidate: RsiCandidate, plan: EvaluationPl
  * 봉인을 마친 뒤 앵커만 못 쟀으면 앵커부터 잇는다.
  *
  * 한 짝이라도 재고 끝난 평가는 왜 끝났든(invalid 포함) 결과를 본 것이다 — 도중의 결과는 기록에서 읽을 수 있어, 다시 열면 좋은 쪽을 고르는 것이 된다.
- * 하나도 재지 못하고 끝난 것만 다시 돌린다. 사람이 사유(rerunReason)를 적어야 하고, 그 사유는 케이스를 열기 전에 원장에 남는다. 같은 글·같은 계보의
+ * 후보를 한 번도 돌리지 못하고 끝난 것만 다시 돌린다. 사람이 사유(rerunReason)를 적어야 하고, 그 사유는 케이스를 열기 전에 원장에 남는다. 같은 글·같은 계보의
  * 열람은 원장으로 센다.
  *
  * 도중에 끊긴(running) 봉인·앵커는 같은 계획·모델·커밋이면 이어 돌린다. 이미 열기로 한 것이므로 사유·예측·예산 어림을 다시 묻지 않는다.
@@ -402,8 +400,8 @@ export async function runHoldout(candidate: RsiCandidate, plan: EvaluationPlan, 
 }
 
 /**
- * 끊긴 평가를 사람이 끝낸다 — 원래 조건으로 돌아갈 수 없어 이을 수 없을 때. 봉인을 연 것은 그대로 센다. 케이스를 하나라도 쟀으면 결과를 본 것이므로
- * 같은 글로 봉인을 다시 열 수 없다(재평가면 통과하지 못한 것으로 남는다). 하나도 재지 못했으면 사유를 적고 다시 열 수 있다.
+ * 끊긴 평가를 사람이 끝낸다 — 원래 조건으로 돌아갈 수 없어 이을 수 없을 때. 봉인을 연 것은 그대로 센다. 후보를 한 번이라도 돌렸으면 결과를 본 것이므로
+ * 같은 글로 봉인을 다시 열 수 없다(재평가면 만료일이 한 번 미뤄지고, 잰 짝은 다음 판정에 더해진다). 후보를 한 번도 돌리지 못했으면 사유를 적고 다시 열 수 있다.
  */
 export async function abandonEvaluation(
     plan: Pick<EvaluationPlan, 'candidateHash'>, model: Pick<PlannedModel, 'id'>, reason: string,

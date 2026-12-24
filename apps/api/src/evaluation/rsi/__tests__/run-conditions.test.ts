@@ -64,6 +64,33 @@ test.each([['skip-worktree', '--skip-worktree', '--no-skip-worktree'], ['assume-
         }
     });
 
+test('저장소 안의 필터가 커밋한 내용을 대신 내놓아도 디스크의 내용을 커밋과 견주어 봉인을 막는다', async () => {
+    fs.writeFileSync(path.join(repo, 'apps/api/src/kept.sh'), 'echo 1\n', { mode: 0o755 });
+    fs.symlinkSync('a.ts', path.join(repo, 'apps/api/src/link'));
+    git('add', '.');
+    git('commit', '-q', '-m', 'more');
+    const clean = await read();
+    expect(clean).toMatchObject({ localChanges: null, hiddenFiles: [] });
+    const attributes = path.join(repo, '.git/info/attributes');
+    fs.mkdirSync(path.dirname(attributes), { recursive: true });
+    fs.writeFileSync(attributes, '* filter=hide\n');
+    git('config', 'filter.hide.clean', 'git show HEAD:%f');
+    const original = fs.readFileSync(source, 'utf8');
+    try {
+        fs.appendFileSync(source, '// 필터가 감춘 변경\n');
+        // git 은 달라진 것이 없다고 한다
+        expect(git('diff', 'HEAD')).toBe('');
+        const hidden = await read();
+        expect(hidden).toMatchObject({ localChanges: null, hiddenFiles: ['apps/api/src/a.ts'] });
+        expect(sealedConditionsRefusal(hidden)).toMatch(/apps\/api\/src\/a\.ts/);
+        expect(changedConditions(clean, hidden)).toMatch(/apps\/api\/src\/a\.ts/);
+    } finally {
+        fs.rmSync(attributes);
+        git('config', '--remove-section', 'filter.hide');
+        fs.writeFileSync(source, original);
+    }
+});
+
 test('저장소 설정이 파일 감시 훅의 답을 믿게 해 두어도 변경을 본다', async () => {
     const hook = path.join(outside, 'nothing-changed.sh');
     fs.writeFileSync(hook, '#!/bin/sh\nprintf "token\\0"\n', { mode: 0o755 });

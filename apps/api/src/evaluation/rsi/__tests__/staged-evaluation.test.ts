@@ -1,14 +1,15 @@
 /** 두 단계 평가 — 봉인이 언제 열리고 언제 열리지 않는지, 계획 해시, 예산의 이어짐. */
+import { candidateRan } from '../../../rsi/gate';
 import { getConfig } from '../../../config/env';
 import type { RsiEvaluationMetrics } from '../../../data/repositories/rsi-evaluation-repository';
 import type { RsiCandidate } from '../candidate';
 import { CONTROL_CONDITIONS, MemoryEvaluationStore, runControl } from '../controls';
-import type { ArmExecutor } from '../paired-runner';
+import { EvaluationPausedError, type ArmExecutor } from '../paired-runner';
 import { loadPilotCases } from '../pilot-cases';
 import { RSI_EVAL_DEFAULTS, RSI_MAX_SEALED_OPENINGS } from '../settings';
 import { loadSplitManifest } from '../split-manifest';
 import {
-    countSealedOpenings, createPlan, estimateHoldoutTokens, hasMeasured, pilotStopReason, planHash, repeatsOf, runHoldout, runPilot, samplePilotCases, stopReason,
+    countSealedOpenings, createPlan, estimateHoldoutTokens, pilotStopReason, planHash, repeatsOf, runHoldout, runPilot, samplePilotCases, stopReason,
     type EvaluationDeps, type EvaluationPlan, type EvaluationReport, type HoldoutLedger, type PlanInput,
 } from '../staged-evaluation';
 
@@ -21,6 +22,13 @@ const plan = createPlan(candidate, input);
 const better: ArmExecutor = async ({ arm, case: c }) => ({ passed: c.taskType === 'safety' || arm === 'candidate', tokens: 10, latencyMs: 1, safetyViolations: 0, model: 'm' });
 /** 기준만 재지 못한다 — 양쪽 다 못 재면 장애로 보고 멈춘다(evaluation-resume.test) */
 const failing = (split: string, error: Error): ArmExecutor => async (r) => { if (r.split === split && r.arm === 'baseline') throw error; return better(r); };
+/** 서버가 죽어 양쪽 다 재지 못한다 — 후보를 한 번도 돌리지 못한다 */
+const down = (split: string): ArmExecutor => async (r) => { if (r.split === split) throw new Error('끊김'); return better(r); };
+/** 서버가 죽어 멈춘 평가를 이을 수 없어 사람이 끝냈다 */
+const neverRan = async (store: MemoryEvaluationStore, run: () => Promise<unknown>): Promise<void> => {
+    await expect(run()).rejects.toThrow(EvaluationPausedError);
+    Object.assign(store.rows.at(-1)!, { status: 'invalid', statusReason: '사람이 끝냄' });
+};
 
 function setup(over: Partial<EvaluationDeps> = {}) {
     const store = new MemoryEvaluationStore();
@@ -32,7 +40,7 @@ function setup(over: Partial<EvaluationDeps> = {}) {
             const plan = r.protocol as unknown as EvaluationPlan;
             const related = plan.contentKey === p.contentKey || plan.rubricId === p.rubricId || (p.parentVersion !== null && plan.parentVersion === p.parentVersion);
             if (r.split === 'pilot' || !related || !opened.some((x) => x.runId === r.runId && x.split === r.split)) return [];
-            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: plan.contentKey === p.contentKey, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: plan.reevaluation?.expiresAt ?? null, measured: hasMeasured(r) }];
+            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: plan.contentKey === p.contentKey, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: plan.reevaluation?.expiresAt ?? null, candidateRan: candidateRan(r) }];
         }),
     };
     let n = 0;
@@ -178,17 +186,25 @@ describe('봉인이 열리는 조건', () => {
         const { store, opened, deps } = setup();
         const rerunReason = '모델 서버가 재시작돼 끊겼다';
         await runPilot(candidate, plan, deps());
-        expect((await runHoldout(candidate, plan, deps({ execute: failing('sealed', new Error('끊김')) }))).stages[0].status).toBe('invalid');
+        await neverRan(store, () => runHoldout(candidate, plan, deps({ execute: down('sealed') })));
         const seen = opened.length;
         for (const reason of [undefined, '   ', '그냥']) await expect(runHoldout(candidate, plan, deps(), { rerunReason: reason })).rejects.toThrow(/사유/);
         expect(opened).toHaveLength(seen);
-        expect((await runHoldout(candidate, plan, deps({ execute: failing('anchor', new Error('끊김')) }), { rerunReason })).stoppedBecause).toMatch(/끝까지/);
+        await neverRan(store, () => runHoldout(candidate, plan, deps({ execute: down('anchor') }), { rerunReason }));
         expect(opened.slice(0, seen).some((x) => x.purpose.includes('재실행'))).toBe(false);
         expect(opened.slice(seen).every((x) => x.purpose.endsWith(`재실행 사유: ${rerunReason}`))).toBe(true);
         // 봉인은 마쳤으므로 앵커부터 잇는다 — 이것도 다시 여는 것이라 사유가 있어야 한다
         await expect(runHoldout(candidate, plan, deps())).rejects.toThrow(/사유/);
         expect((await runHoldout(candidate, plan, deps(), { rerunReason })).stages.map((s) => s.split)).toEqual(['anchor']);
         expect(store.rows.map((r) => `${r.split}:${r.status}`)).toEqual(['pilot:completed', 'sealed:invalid', 'sealed:completed', 'anchor:invalid', 'anchor:completed']);
+    });
+
+    test('잰 짝이 하나도 없어도 후보를 돌렸으면 본 것이다 — 기준만 재지 못한 봉인은 사유를 적어도 다시 열지 않는다', async () => {
+        const { store, deps } = setup();
+        await runPilot(candidate, plan, deps());
+        expect((await runHoldout(candidate, plan, deps({ execute: failing('sealed', new Error('끊김')) }))).stages[0].status).toBe('invalid');
+        expect(store.rows.at(-1)!.caseResults.every((c) => c.runs === 0)).toBe(true);
+        await expect(runHoldout(candidate, plan, deps(), { rerunReason: '모델 서버가 재시작돼 끊겼다' })).rejects.toThrow(/이미 거쳤다/);
     });
 
     test('띄어쓰기·문장부호·작업유형만 바꾼 후보는 같은 후보다 — 봉인을 다시 열지 않는다', async () => {
@@ -284,7 +300,7 @@ describe('모델군', () => {
     });
 
     test('모델군이 모델마다 연 것은 한 번으로 세고, 같은 모델로 다시 연 것은 따로 센다', async () => {
-        const open = (protocolHash: string, modelId: string, split: 'sealed' | 'anchor' = 'sealed') => ({ runId: 'r', split, status: 'completed' as const, sameContent: false, protocolHash, modelId, reevaluation: null, measured: true });
+        const open = (protocolHash: string, modelId: string, split: 'sealed' | 'anchor' = 'sealed') => ({ runId: 'r', split, status: 'completed' as const, sameContent: false, protocolHash, modelId, reevaluation: null, candidateRan: true });
         expect(countSealedOpenings([])).toBe(0);
         expect(countSealedOpenings([open('p', 'm'), { ...open('q', 'm'), reevaluation: '2027-01-01T00:00:00.000Z' }])).toBe(1);
         expect(countSealedOpenings([open('p', 'm'), open('p', 'n'), open('p', 'm', 'anchor')])).toBe(1);
@@ -300,9 +316,9 @@ describe('모델군', () => {
     });
 
     test('한 모델이 재지 못하고 끝나도 다른 모델은 사유 없이 열고, 그 모델만 사유를 요구한다', async () => {
-        const { deps } = setup();
+        const { store, deps } = setup();
         await runPilot(candidate, grouped, deps());
-        await runHoldout(candidate, grouped, deps({ execute: failing('sealed', new Error('끊김')) }));
+        await neverRan(store, () => runHoldout(candidate, grouped, deps({ execute: down('sealed') })));
         expect((await runHoldout(candidate, grouped, deps({ runModelId: 'n', execute: on('n') }))).stoppedBecause).toBeNull();
         await expect(runHoldout(candidate, grouped, deps())).rejects.toThrow(/사유/);
         expect((await runHoldout(candidate, grouped, deps(), { rerunReason: '모델 서버가 재시작돼 끊겼다' })).stoppedBecause).toBeNull();

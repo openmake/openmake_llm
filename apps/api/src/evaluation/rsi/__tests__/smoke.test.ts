@@ -1,4 +1,5 @@
 /** 연기 시험 — 몇 건만 돌고, 봉인을 건드리지 않으며, 그 기록이 어떤 판정에도 쓰이지 않는다. */
+import { candidateRan } from '../../../rsi/gate';
 import type { RsiEvaluationRow } from '../../../data/repositories/rsi-evaluation-repository';
 import { evaluateGate, type GateInput } from '../../../rsi/gate';
 import type { RsiCandidate } from '../candidate';
@@ -8,7 +9,7 @@ import type { ArmExecutor } from '../paired-runner';
 import { loadPilotCases } from '../pilot-cases';
 import { RSI_SMOKE } from '../settings';
 import { runSmoke, sampleSmokeCases, smokeFailure } from '../smoke';
-import { createPlan, hasMeasured, inspectHoldout, planHash, runHoldout, runPilot, type EvaluationDeps, type EvaluationPlan, type PlanInput } from '../staged-evaluation';
+import { createPlan, inspectHoldout, planHash, runHoldout, runPilot, type EvaluationDeps, type EvaluationPlan, type PlanInput } from '../staged-evaluation';
 
 const candidate: RsiCandidate = { id: '7', rubricId: '3', surfaces: ['agent_task'], instruction: '확인하고 답한다' };
 const model = { id: 'm', version: '1' };
@@ -23,7 +24,7 @@ function setup() {
     const ledger: EvaluationDeps['ledger'] = {
         record: async (xs) => { opened.push(...xs); },
         listOpenings: async () => store.rows.filter((r) => r.split !== 'pilot').map((r) => ({
-            runId: r.runId, split: r.split as 'sealed' | 'anchor', status: r.status, sameContent: true, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: null, measured: hasMeasured(r),
+            runId: r.runId, split: r.split as 'sealed' | 'anchor', status: r.status, sameContent: true, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: null, candidateRan: candidateRan(r),
         })),
     };
     let n = 0;

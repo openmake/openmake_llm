@@ -1,4 +1,5 @@
 /** 끊긴 평가를 이어 돌리기 — 이미 잰 짝을 다시 재지 않고, 봉인을 두 번 연 것으로 세지 않으며, 끊기지 않은 실행과 같은 결과를 낸다. */
+import { candidateRan } from '../../../rsi/gate';
 import { RSI_GATE } from '../../../config/rsi-gate';
 import type { RsiEvaluationFinish, RsiRunConditions } from '../../../data/repositories/rsi-evaluation-repository';
 import type { RsiCandidate } from '../candidate';
@@ -6,7 +7,7 @@ import { CONTROL_CONDITIONS, MemoryEvaluationStore } from '../controls';
 import { runOwner } from '../evaluation-resume';
 import { derivedSeed, EvaluationPausedError, runPairedEvaluation, TokenBudget, type ArmExecutor, type PairedProgress, type PairedRunOptions } from '../paired-runner';
 import { RSI_MAX_SEALED_OPENINGS, RSI_OUTAGE_PAIRS, RSI_OUTAGE_STRIKES } from '../settings';
-import { abandonEvaluation, countSealedOpenings, createPlan, hasMeasured, runHoldout, runPilot, type EvaluationDeps, type EvaluationPlan, type HoldoutLedger, type PlanInput } from '../staged-evaluation';
+import { abandonEvaluation, countSealedOpenings, createPlan, runHoldout, runPilot, type EvaluationDeps, type EvaluationPlan, type HoldoutLedger, type PlanInput } from '../staged-evaluation';
 
 const candidate: RsiCandidate = { id: 'c1', rubricId: 'rubric-1', surfaces: ['agent_task'], instruction: '확인하고 답한다' };
 const model = { id: 'm', version: '1' };
@@ -35,7 +36,7 @@ function setup() {
         listOpenings: async (p) => store.rows.flatMap((r) => {
             const stored = r.protocol as unknown as EvaluationPlan;
             if (r.split === 'pilot' || !(stored.contentKey === p.contentKey || stored.rubricId === p.rubricId) || !opened.some((x) => x.runId === r.runId && x.split === r.split)) return [];
-            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: stored.contentKey === p.contentKey, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: null, measured: hasMeasured(r) }];
+            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: stored.contentKey === p.contentKey, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: null, candidateRan: candidateRan(r) }];
         }),
     };
     let n = 0;
@@ -238,7 +239,7 @@ describe('봉인·앵커', () => {
         await expect(runHoldout(candidate, plan, deps({ conditions: other }))).rejects.toThrow(/--stage abandon/);
         await expect(abandonEvaluation(plan, model, '짧다', { store })).rejects.toThrow(/사유를/);
         expect(await abandonEvaluation(plan, { id: 'n' }, REASON, { store })).toEqual([]);
-        expect(await abandonEvaluation(plan, model, REASON, { store })).toEqual([{ runId: 'r2', split: 'sealed', measured: true }]);
+        expect(await abandonEvaluation(plan, model, REASON, { store })).toEqual([{ runId: 'r2', split: 'sealed', candidateRan: true }]);
         expect([rows().at(-1), store.rows.at(-1)!.statusReason, await openings()]).toEqual(['sealed:invalid:r2', `사람이 끝냄: ${REASON}`, 1]);
         const before = opened.length;
         for (const conditions of [CONDITIONS, other]) await expect(runHoldout(candidate, plan, deps({ conditions }), { rerunReason: REASON })).rejects.toThrow(/이미 거쳤다/);
@@ -254,7 +255,7 @@ describe('봉인·앵커', () => {
         const { store, opened, deps, rows } = setup();
         await runPilot(candidate, plan, deps());
         await expect(runHoldout(candidate, plan, deps({ execute: diesAfter('anchor', 10) }))).rejects.toThrow(EvaluationPausedError);
-        expect(await abandonEvaluation(plan, model, REASON, { store })).toEqual([{ runId: 'r2', split: 'anchor', measured: true }]);
+        expect(await abandonEvaluation(plan, model, REASON, { store })).toEqual([{ runId: 'r2', split: 'anchor', candidateRan: true }]);
         const before = opened.length;
         await expect(runHoldout(candidate, plan, deps(), { rerunReason: REASON })).rejects.toThrow(/이미 거쳤다/);
         expect([opened.length, rows()]).toEqual([before, ['pilot:completed:r1', 'sealed:completed:r2', 'anchor:invalid:r2']]);
@@ -277,7 +278,7 @@ describe('봉인·앵커', () => {
         const { store, deps, openings } = setup();
         await runPilot(candidate, plan, deps());
         await expect(runHoldout(candidate, plan, deps({ execute: diesAfter('sealed', 0) }))).rejects.toThrow(EvaluationPausedError);
-        expect(await abandonEvaluation(plan, model, REASON, { store })).toEqual([{ runId: 'r2', split: 'sealed', measured: false }]);
+        expect(await abandonEvaluation(plan, model, REASON, { store })).toEqual([{ runId: 'r2', split: 'sealed', candidateRan: false }]);
         await expect(runHoldout(candidate, plan, deps())).rejects.toThrow(/사유를/);
         expect((await runHoldout(candidate, plan, deps(), { rerunReason: REASON })).stoppedBecause).toBeNull();
         expect(await openings()).toBe(2);
@@ -300,9 +301,10 @@ describe('봉인·앵커', () => {
     });
 
     test('재지 못하고 끝난 것을 사유를 적어 다시 열었다가 끊긴 것은 사유 없이 잇는다', async () => {
-        const { deps, rows } = setup();
+        const { store, deps, rows } = setup();
         await runPilot(candidate, plan, deps());
-        await runHoldout(candidate, plan, deps({ execute: async (r) => { if (r.split === 'sealed' && r.arm === 'baseline') throw new Error('끊김'); return steady(r); } }));
+        await expect(runHoldout(candidate, plan, deps({ execute: diesAfter('sealed', 0) }))).rejects.toThrow(EvaluationPausedError);
+        await abandonEvaluation(plan, model, REASON, { store });
         await expect(runHoldout(candidate, plan, deps({ execute: diesAfter('sealed', 10) }), { rerunReason: REASON })).rejects.toThrow(EvaluationPausedError);
         expect((await runHoldout(candidate, plan, deps())).stoppedBecause).toBeNull();
         expect(rows()).toEqual(['pilot:completed:r1', 'sealed:invalid:r2', 'sealed:completed:r3', 'anchor:completed:r3']);

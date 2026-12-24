@@ -7,7 +7,7 @@ import { evalOwnedTaskId, evalTaskKey } from '../../../config/evaluation-run';
 import { CONTROL_CONDITIONS } from '../../../evaluation/rsi/controls';
 import { pendingRsiMigrations } from '../../../evaluation/rsi/preflight-probes';
 import { AgentTaskHistoryRepository } from '../agent-task-history-repository';
-import { FRESH_RUN_STATE, RsiEvaluationRepository, type RsiEvaluationFinish, type RsiEvaluationMetrics, type RsiEvaluationStart } from '../rsi-evaluation-repository';
+import { FRESH_RUN_STATE, RsiEvaluationRepository, type RsiEvaluationFinish, type RsiEvaluationMetrics, type RsiEvaluationProgress, type RsiEvaluationStart } from '../rsi-evaluation-repository';
 import { RsiReviewRepository } from '../rsi-review-repository';
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -165,11 +165,12 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
         expect((await listed())[0].case_results).toEqual(finish().caseResults);
     });
 
-    test('다시 잴 때 무효로 돌리는 것은 케이스를 하나도 재지 못한 봉인뿐이다', async () => {
-        const rows: Array<[string, RsiEvaluationStart['split'], boolean]> = [['seen', 'sealed', true], ['unseen', 'sealed', false], ['pilot', 'pilot', false]];
-        for (const [name, split, seen] of rows) {
+    test('다시 잴 때 무효로 돌리는 것은 후보를 한 번도 돌리지 못한 봉인뿐이다', async () => {
+        const untouched = { ...measured, comparedCases: 0, caseResults: [{ key: 'd:a', runs: 0, pairs: '=' }], run: { ...measured.run, discarded: [] } };
+        const rows: Array<[string, RsiEvaluationStart['split'], RsiEvaluationProgress]> = [['seen', 'sealed', measured], ['unseen', 'sealed', untouched], ['pilot', 'pilot', untouched]];
+        for (const [name, split, saved] of rows) {
             await repo.begin(start({ runId: `${HASH}-${name}`, split }));
-            await repo.progress(`${HASH}-${name}`, split, { ...measured, ...(seen ? {} : { comparedCases: 0, caseResults: [{ key: 'd:a', runs: 0, pairs: '-' }] }) });
+            await repo.progress(`${HASH}-${name}`, split, saved);
         }
         await repo.voidUnfinished(rows.map(([name]) => `${HASH}-${name}`), '다시 잼');
         expect((await repo.listByCandidate(HASH)).map((r) => [r.status, r.statusReason])).toEqual([['running', null], ['invalid', '다시 잼'], ['running', null]]);
@@ -181,7 +182,7 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
         await repo.begin(start({ runId: `${HASH}-2`, modelId: 'other' }));
         await repo.begin(start({ runId: `${HASH}-3` }));
         await repo.finish(`${HASH}-3`, 'pilot', finish());
-        expect(await repo.abandon(HASH, 'm', '사람이 끝냄')).toEqual([{ runId: `${HASH}-1`, split: 'sealed', measured: true }]);
+        expect(await repo.abandon(HASH, 'm', '사람이 끝냄')).toEqual([{ runId: `${HASH}-1`, split: 'sealed', candidateRan: true }]);
         const rows = await repo.listByCandidate(HASH);
         expect(rows.map((r) => r.status)).toEqual(['invalid', 'running', 'completed']);
         expect(rows[0]).toMatchObject({ statusReason: '사람이 끝냄', caseResults: measured.caseResults, run: { ...measured.run, abandoned: true }, protocol: start().protocol });

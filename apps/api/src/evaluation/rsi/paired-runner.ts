@@ -13,6 +13,7 @@
  * @module evaluation/rsi/paired-runner
  */
 import { createHash } from 'crypto';
+import { BASELINE_UNMEASURED } from '../../rsi/gate';
 import { comparePaired, type PairedComparison } from '../paired-comparison';
 import type { RsiEvalCase } from './case-catalog';
 import type { RsiSplit, RsiTaskType } from './split-types';
@@ -133,7 +134,7 @@ const PAIR_SEPARATOR = '#';
 const pairIdOf = (key: string, repeat: number): string => `${key}${PAIR_SEPARATOR}${repeat}`;
 export const caseKeyOf = (pairId: string): string => pairId.slice(0, pairId.lastIndexOf(PAIR_SEPARATOR));
 
-const EXCLUDED_BASELINE = '-';
+const EXCLUDED_BASELINE = BASELINE_UNMEASURED;
 const EXCLUDED_BOTH = '=';
 const countMark = (pairs: Iterable<string>, mark: string): number => [...pairs].reduce((n, p) => n + p.split(mark).length - 1, 0);
 
