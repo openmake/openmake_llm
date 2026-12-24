@@ -5,7 +5,7 @@ import { applySettingsOverlay, loadConfig } from '../env';
 import { RSI_LIVE_FLAG_KEYS } from '../rsi';
 import { SETTING_DEFS_BY_KEY } from '../system-settings-registry';
 
-const KEYS = ['RSI_ENABLED', 'RSI_INJECTION_ENABLED', 'RSI_AUTO_PROMOTE', 'RSI_CYCLE_BUDGET_TOKENS', 'RSI_EVAL_BUDGET_AGENT_TASK_TOKENS', 'RSI_EVAL_BUDGET_CHAT_TOKENS', 'RSI_CANDIDATE_TTL_DAYS', 'RSI_EVIDENCE_RETENTION_DAYS', 'RSI_RUBRIC_DRAFT_RETENTION_DAYS', 'RSI_CANARY_STAGES', 'RSI_KILL_SWITCH'];
+const KEYS = ['RSI_ENABLED', 'RSI_INJECTION_ENABLED', 'RSI_AUTO_PROMOTE', 'RSI_CYCLE_BUDGET_TOKENS', 'RSI_EVAL_BUDGET_AGENT_TASK_TOKENS', 'RSI_EVAL_BUDGET_CHAT_TOKENS', 'RSI_CANDIDATE_TTL_DAYS', 'RSI_EVIDENCE_RETENTION_DAYS', 'RSI_RUBRIC_DRAFT_RETENTION_DAYS', 'RSI_CANARY_STAGES', 'RSI_KILL_SWITCH', 'RSI_REPLACE_F2'];
 
 describe('RSI 설정', () => {
     const original = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
@@ -22,9 +22,10 @@ describe('RSI 설정', () => {
         expect(loadConfig().rsi).toEqual({
             enabled: false,
             injectionEnabled: false,
+            replacesF2: false,
             autoPromote: false,
             cycleBudgetTokens: 200_000,
-            evalBudgetTokens: { agent_task: 14_000_000, chat: 10_000_000 },
+            evalBudgetTokens: { agent_task: 18_000_000, chat: 12_000_000 },
             candidateTtlDays: 90,
             evidenceRetentionDays: 90,
             rubricDraftRetentionDays: 90,
@@ -43,7 +44,7 @@ describe('RSI 설정', () => {
         process.env.RSI_RUBRIC_DRAFT_RETENTION_DAYS = '14';
         process.env.RSI_CANARY_STAGES = 'admin, opt_in, all';
         expect(loadConfig().rsi).toEqual({
-            enabled: true, injectionEnabled: true, autoPromote: false,
+            enabled: true, injectionEnabled: true, replacesF2: false, autoPromote: false,
             cycleBudgetTokens: 1000, evalBudgetTokens: { agent_task: 2000, chat: 3000 }, candidateTtlDays: 7, evidenceRetentionDays: 30, rubricDraftRetentionDays: 14,
             canaryStages: ['admin', 'opt_in', 'all'],
         });
@@ -56,8 +57,16 @@ describe('RSI 설정', () => {
         expect(loadConfig().rsi.autoPromote).toBe(false);
     });
 
+    it('옛 F2 제안을 대신하는 것은 RSI 를 켰을 때만이다 — 꺼져 있으면 F2 가 그대로 돈다', () => {
+        process.env.RSI_REPLACE_F2 = 'true';
+        expect(loadConfig().rsi.replacesF2).toBe(false);
+        process.env.RSI_ENABLED = 'true';
+        expect(loadConfig().rsi.replacesF2).toBe(true);
+    });
+
     it.each([
         ['RSI_ENABLED', '1'],
+        ['RSI_REPLACE_F2', 'yes'],
         ['RSI_KILL_SWITCH', 'on'],
         ['RSI_CYCLE_BUDGET_TOKENS', '0'],
         ['RSI_EVAL_BUDGET_AGENT_TASK_TOKENS', '-1'],

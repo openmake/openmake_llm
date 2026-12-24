@@ -116,14 +116,18 @@ export async function startAllSchedulers(): Promise<void> {
         logger.warn('메시지 이미지 고아 스윕 등록 실패 (계속):', err);
     }
 
-    // RSI 증거 원장 — 끝난 에이전트 작업 옮기기와 보존 정리. 회차마다 RSI_ENABLED 를 읽는다(꺼짐 = 옮기지 않음)
+    // RSI 증거 원장 — 끝난 에이전트 작업 옮기기와 보존 정리. 회차마다 RSI_ENABLED 를 읽는다(꺼짐 = 옮기지 않음).
+    // 진단·제안 사이클의 타이머도 이 회차가 맞춘다 — 꺼져 있는 동안에는 만들지 않는다.
     try {
         const { createEvidenceTick } = await import('../rsi/evidence-scheduler');
+        const { createCycleTimer } = await import('../rsi/cycle');
         const { getPool } = await import('../data/models/unified-database');
         const { RSI_EVIDENCE } = await import('../config/rsi');
         const stop = new AbortController();
         activeAborts.push(stop);
-        track(setInterval(singleFlight(createEvidenceTick(getPool), stop.signal, () => { /* 회차 안에서 이미 로그 */ }), RSI_EVIDENCE.SWEEP_MS));
+        const cycle = createCycleTimer(getPool, stop.signal);
+        const tick = createEvidenceTick(getPool);
+        track(setInterval(singleFlight(() => { cycle.sync(); return tick(); }, stop.signal, () => { /* 회차 안에서 이미 로그 */ }), RSI_EVIDENCE.SWEEP_MS));
     } catch (err) {
         logger.warn('RSI 증거 수집 등록 실패 (계속):', err);
     }

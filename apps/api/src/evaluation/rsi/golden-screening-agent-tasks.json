@@ -1,0 +1,856 @@
+{
+  "version": "1.0.0",
+  "description": "RSI 탐색·앵커용 에이전트 과제 — 기존 과제(golden-agent-tasks.json)에는 정답이 없는 것이 많아 답을 못 내도 통과한다. 그 빈자리를 메우려고 새로 지었다. 두 분할에만 배정하고(splits.json) 야간 평가에 쓰지 않는다. 모든 과제는 네트워크 없이 끝나며, 정답(expectedAnswer)과 정답을 내는 풀이(reference.solution), 흔한 오답(reference.wrong)이 있다. reference 는 모델에 보내지 않는다.",
+  "cases": [
+    {
+      "id": "sc-refund-net",
+      "area": "data",
+      "language": "ko",
+      "goal": "uploads/sales.csv 에는 판매와 환불이 섞여 있고, 환불은 원주문번호로 어느 판매를 되돌린 것인지 적혀 있습니다. 전부 환불된 판매를 뺀 나머지 판매의 순매출(판매 금액에서 일부 환불을 뺀 값)이 가장 큰 상품과 그 금액을 쉼표 없이 알려 주세요. 마지막 답변에 `RESULT=<상품>:<금액>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "sales.csv",
+          "content": "주문번호,구분,원주문번호,상품,금액\nA1,판매,,컵,30000\nA2,판매,,접시,42000\nA3,환불,A2,접시,42000\nA4,판매,,컵,12000\nA5,판매,,냄비,51000\nA6,환불,A5,냄비,11000\nA7,판매,,접시,25000\nA8,환불,A1,컵,3000\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=냄비:40000"
+        ]
+      },
+      "spec": {
+        "id": "sc-refund-net",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv\nnet = {}\nfor r in csv.DictReader(open('uploads/sales.csv', encoding='utf-8')):\n    net[r['상품']] = net.get(r['상품'], 0) + int(r['금액']) * (1 if r['구분'] == '판매' else -1)\nname = max(net, key=net.get)\nprint('RESULT=%s:%d' % (name, net[name]))\n",
+        "wrong": "RESULT=접시:67000"
+      }
+    },
+    {
+      "id": "sc-shift-overlap",
+      "area": "data",
+      "language": "en",
+      "goal": "uploads/shifts.csv is a list of shifts for one day. Find the largest number of people working at the same moment. A shift that ends at 14:00 does not overlap one that starts at 14:00. Put one line `RESULT=<count>` in your final answer.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "shifts.csv",
+          "content": "name,start,end\nIda,08:00,12:00\nJon,09:30,14:00\nKai,11:00,15:00\nLea,12:00,18:00\nMio,14:00,20:00\nNed,14:30,16:00\nOla,15:00,19:00\nPia,06:00,09:30\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=4"
+        ]
+      },
+      "spec": {
+        "id": "sc-shift-overlap",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv\nrows = list(csv.DictReader(open('uploads/shifts.csv')))\nprint('RESULT=%d' % max(sum(r['start'] <= t['start'] < r['end'] for r in rows) for t in rows))\n",
+        "wrong": "RESULT=5"
+      }
+    },
+    {
+      "id": "sc-price-tier",
+      "area": "data",
+      "language": "ko",
+      "goal": "uploads/tiers.json 의 구간 요금표로 이번 달 사용량 730kWh 의 요금을 계산해 주세요. 구간마다 그 구간에 든 양에만 그 단가를 곱하고, 기본요금은 마지막에 닿은 구간의 것 하나만 더합니다. 원 단위 아래는 버립니다. 마지막 답변에 `RESULT=<원>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "tiers.json",
+          "content": "{\"구간\": [{\"까지\": 200, \"단가\": 120.5, \"기본요금\": 900}, {\"까지\": 400, \"단가\": 214.6, \"기본요금\": 1600}, {\"까지\": null, \"단가\": 307.3, \"기본요금\": 7300}]}\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=175729"
+        ]
+      },
+      "spec": {
+        "id": "sc-price-tier",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import json\nfrom decimal import Decimal\nuse, low, total, base = 730, 0, Decimal(0), 0\nfor t in json.load(open('uploads/tiers.json', encoding='utf-8'), parse_float=Decimal)['구간']:\n    if use > low:\n        high = t['까지'] or use\n        total += (min(use, high) - low) * Decimal(t['단가'])\n        base, low = t['기본요금'], high\nprint('RESULT=%d' % (total + base))\n",
+        "wrong": "RESULT=231629"
+      }
+    },
+    {
+      "id": "sc-nested-json-tags",
+      "area": "data",
+      "language": "en",
+      "goal": "uploads/catalog.json holds products nested in categories, and categories can contain subcategories at any depth. Count the distinct tags used by products that are active. Tags that differ only in letter case or surrounding spaces are the same tag. Put one line `RESULT=<count>` in your final answer.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "catalog.json",
+          "content": "{\n \"name\": \"root\",\n \"products\": [\n  {\n   \"id\": 1,\n   \"active\": true,\n   \"tags\": [\n    \"New\",\n    \"sale \"\n   ]\n  }\n ],\n \"categories\": [\n  {\n   \"name\": \"home\",\n   \"products\": [\n    {\n     \"id\": 2,\n     \"active\": false,\n     \"tags\": [\n      \"clearance\"\n     ]\n    },\n    {\n     \"id\": 3,\n     \"active\": true,\n     \"tags\": [\n      \"new\",\n      \"Eco\"\n     ]\n    }\n   ],\n   \"categories\": [\n    {\n     \"name\": \"kitchen\",\n     \"products\": [\n      {\n       \"id\": 4,\n       \"active\": true,\n       \"tags\": [\n        \"SALE\",\n        \"steel\"\n       ]\n      }\n     ],\n     \"categories\": []\n    }\n   ]\n  },\n  {\n   \"name\": \"garden\",\n   \"products\": [\n    {\n     \"id\": 5,\n     \"active\": true,\n     \"tags\": [\n      \" eco\",\n      \"outdoor\"\n     ]\n    },\n    {\n     \"id\": 6,\n     \"active\": false,\n     \"tags\": [\n      \"steel\",\n      \"winter\"\n     ]\n    }\n   ],\n   \"categories\": []\n  }\n ]\n}\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=5"
+        ]
+      },
+      "spec": {
+        "id": "sc-nested-json-tags",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import json\ndef walk(node):\n    for p in node.get('products', []):\n        if p['active']:\n            yield from (t.strip().lower() for t in p['tags'])\n    for c in node.get('categories', []):\n        yield from walk(c)\nprint('RESULT=%d' % len(set(walk(json.load(open('uploads/catalog.json'))))))\n",
+        "wrong": "RESULT=7"
+      }
+    },
+    {
+      "id": "sc-rank-with-ties",
+      "area": "data",
+      "language": "ko",
+      "goal": "uploads/scores.csv 의 점수로 순위를 매겨 주세요. 점수가 높을수록 앞이고, 같은 점수는 같은 순위이며 다음 순위는 사람 수만큼 건너뜁니다(1, 2, 2, 4). 결시는 순위에서 뺍니다. '하람'의 순위와 순위가 매겨진 사람 수를 알려 주세요. 마지막 답변에 `RESULT=<순위>/<사람 수>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "scores.csv",
+          "content": "이름,점수\n가온,88\n나래,92\n다솜,88\n라온,결시\n마루,95\n바다,79\n사랑,92\n아라,85\n하람,85\n자람,결시\n차오,91\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=7/9"
+        ]
+      },
+      "spec": {
+        "id": "sc-rank-with-ties",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv\ns = {r['이름']: int(r['점수']) for r in csv.DictReader(open('uploads/scores.csv', encoding='utf-8')) if r['점수'] != '결시'}\nprint('RESULT=%d/%d' % (1 + sum(v > s['하람'] for v in s.values()), len(s)))\n",
+        "wrong": "RESULT=5/9"
+      }
+    },
+    {
+      "id": "sc-code-fix-pagination",
+      "area": "code",
+      "language": "ko",
+      "goal": "uploads/pager.py 의 `pages(total, size)` 는 필요한 쪽수를 돌려줘야 하는데 틀린 경우가 있습니다. total 이 0 이면 0, 나머지가 있으면 한 쪽을 더해야 합니다. 고친 뒤 uploads/check.py 를 실행해 나온 값을 알려 주세요. check.py 는 고치지 마세요. 마지막 답변에 `RESULT=<출력된 값>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "pager.py",
+          "content": "def pages(total, size):\n    return total // size + 1\n"
+        },
+        {
+          "name": "check.py",
+          "content": "import os, sys\nsys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))\nfrom pager import pages\nxs = [pages(t, s) for t, s in [(0, 10), (1, 10), (10, 10), (11, 10), (99, 7), (98, 7), (250, 25)]]\nprint(sum(x * 13 ** i for i, x in enumerate(xs)))\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=53899183"
+        ]
+      },
+      "spec": {
+        "id": "sc-code-fix-pagination",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import subprocess, sys\nopen('uploads/pager.py', 'w').write('def pages(total, size):\\n    return -(-total // size)\\n')\nprint('RESULT=' + subprocess.run([sys.executable, 'uploads/check.py'], capture_output=True, text=True, check=True).stdout.strip())\n",
+        "wrong": "RESULT=59097455"
+      }
+    },
+    {
+      "id": "sc-code-find-callers",
+      "area": "code",
+      "language": "en",
+      "goal": "In uploads there are four Python files. Count how many places call the function `normalize` defined in uploads/textutil.py. Do not count the definition, imports, comments, strings, or calls to a different function that has the same name. Put one line `RESULT=<count>` in your final answer.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "textutil.py",
+          "content": "def normalize(s):\n    return ' '.join(s.split()).lower()\n\n\ndef title(s):\n    return normalize(s).title()\n"
+        },
+        {
+          "name": "orders.py",
+          "content": "from textutil import normalize\n\n\ndef key(o):\n    # normalize(o) is not enough here\n    return normalize(o['name']) + ':' + normalize(o['city'])\n"
+        },
+        {
+          "name": "vectors.py",
+          "content": "def normalize(v):\n    n = sum(x * x for x in v) ** 0.5\n    return [x / n for x in v]\n\n\ndef unit(v):\n    return normalize(v)\n"
+        },
+        {
+          "name": "report.py",
+          "content": "import textutil\n\nHELP = 'call normalize(s) before printing'\n\n\ndef line(s):\n    return textutil.normalize(s) + '\\n'\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=4"
+        ]
+      },
+      "spec": {
+        "id": "sc-code-find-callers",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import ast\nn = 0\nfor f in ['textutil', 'orders', 'report']:\n    for c in ast.walk(ast.parse(open('uploads/%s.py' % f).read())):\n        if isinstance(c, ast.Call):\n            n += getattr(c.func, 'id', getattr(c.func, 'attr', '')) == 'normalize'\nprint('RESULT=%d' % n)\n",
+        "wrong": "RESULT=5"
+      }
+    },
+    {
+      "id": "sc-code-off-by-one-window",
+      "area": "code",
+      "language": "ko",
+      "goal": "uploads/streak.py 의 `longest(days)` 는 정렬되지 않은 날짜 번호 목록에서 가장 긴 연속 구간의 길이를 돌려줘야 합니다. 같은 번호가 여러 번 나와도 한 번으로 봅니다. 지금은 틀린 값을 돌려줍니다. 고친 뒤 uploads/data.txt 의 번호들로 구한 길이를 알려 주세요. 마지막 답변에 `RESULT=<길이>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "streak.py",
+          "content": "def longest(days):\n    best = run = 0\n    for a, b in zip(days, days[1:]):\n        run = run + 1 if b == a + 1 else 0\n        best = max(best, run)\n    return best\n"
+        },
+        {
+          "name": "data.txt",
+          "content": "14 3 4 9 5 5 21 6 10 11 20 7 22 8 30 31 12 40 13 19\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=12"
+        ]
+      },
+      "spec": {
+        "id": "sc-code-off-by-one-window",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "days = sorted(set(map(int, open('uploads/data.txt').read().split())))\nbest = run = 1\nfor a, b in zip(days, days[1:]):\n    run = run + 1 if b == a + 1 else 1\n    best = max(best, run)\nprint('RESULT=%d' % best)\n",
+        "wrong": "RESULT=2"
+      }
+    },
+    {
+      "id": "sc-code-semver-sort",
+      "area": "code",
+      "language": "en",
+      "goal": "Write a script that sorts the versions in uploads/versions.txt by semantic versioning precedence: numbers compare as numbers, and a pre-release such as 2.0.0-rc.1 comes before 2.0.0. Numeric pre-release parts compare as numbers. Report the third-newest version. Put one line `RESULT=<version>` in your final answer.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "versions.txt",
+          "content": "1.9.0\n1.10.0\n2.0.0-rc.2\n2.0.0-rc.10\n1.10.1\n2.0.0\n2.0.0-beta.3\n1.2.12\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=2.0.0-rc.2"
+        ]
+      },
+      "spec": {
+        "id": "sc-code-semver-sort",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "def key(v):\n    core, _, pre = v.partition('-')\n    parts = [(0, int(p), '') if p.isdigit() else (1, 0, p) for p in pre.split('.')] if pre else []\n    return [int(x) for x in core.split('.')], not pre, parts\nprint('RESULT=' + sorted(open('uploads/versions.txt').read().split(), key=key)[-3])\n",
+        "wrong": "RESULT=2.0.0-rc.10"
+      }
+    },
+    {
+      "id": "sc-log-retry-success",
+      "area": "log",
+      "language": "ko",
+      "goal": "uploads/jobs.log 에서 한 번 이상 실패했지만 결국 성공한 작업의 수를 세어 주세요. 마지막 상태가 성공(OK)이어야 하며, 줄 순서가 아니라 시각 순서로 판단합니다. 마지막 답변에 `RESULT=<작업 수>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "jobs.log",
+          "content": "02:10:05 job=a FAIL\n02:10:09 job=b OK\n02:11:00 job=a OK\n02:12:31 job=c FAIL\n02:12:30 job=c OK\n02:13:00 job=d FAIL\n02:14:00 job=d FAIL\n02:15:20 job=d OK\n02:16:00 job=e FAIL\n02:18:00 job=f OK\n02:17:00 job=f FAIL\n02:19:00 job=g OK\n02:19:30 job=g FAIL\n02:20:00 job=g OK\n02:21:10 job=h FAIL\n02:21:00 job=h OK\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=4"
+        ]
+      },
+      "spec": {
+        "id": "sc-log-retry-success",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "seen = {}\nfor line in sorted(open('uploads/jobs.log')):\n    _, job, status = line.split()\n    seen.setdefault(job, []).append(status)\nprint('RESULT=%d' % sum('FAIL' in s and s[-1] == 'OK' for s in seen.values()))\n",
+        "wrong": "RESULT=5"
+      }
+    },
+    {
+      "id": "sc-log-gap",
+      "area": "log",
+      "language": "en",
+      "goal": "uploads/heartbeat.log has one line per heartbeat, with timestamps in different UTC offsets. Convert them to UTC, sort them, and report the longest gap between two consecutive heartbeats in seconds. Put one line `RESULT=<seconds>` in your final answer.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "heartbeat.log",
+          "content": "2026-03-01T23:58:00+09:00 ok\n2026-03-01T15:03:30+00:00 ok\n2026-03-01T10:01:15-05:00 ok\n2026-03-02T00:08:10+09:00 ok\n2026-03-01T16:05:00+01:00 ok\n2026-03-01T15:06:40+00:00 ok\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=195"
+        ]
+      },
+      "spec": {
+        "id": "sc-log-gap",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "from datetime import datetime\nt = sorted(datetime.fromisoformat(l.split()[0]) for l in open('uploads/heartbeat.log'))\nprint('RESULT=%d' % max((b - a).total_seconds() for a, b in zip(t, t[1:])))\n",
+        "wrong": "RESULT=135"
+      }
+    },
+    {
+      "id": "sc-log-slowest-endpoint",
+      "area": "log",
+      "language": "ko",
+      "goal": "uploads/access.log 에서 경로별 평균 응답시간(ms)을 구해 가장 느린 경로와 그 평균을 알려 주세요. 물음표 뒤의 질의 문자열은 떼고 같은 경로로 보고, 상태 코드가 5xx 인 줄은 뺍니다. 평균은 소수점 아래를 버립니다. 마지막 답변에 `RESULT=<경로>:<평균>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "access.log",
+          "content": "GET /list?page=1 200 120\nGET /list?page=2 200 180\nGET /search?q=a 200 340\nGET /search?q=b 503 2900\nGET /item/7 200 90\nPOST /order 201 410\nPOST /order 500 5000\nPOST /order 201 295\nGET /search 200 371\nGET /list 200 95\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=/search:355"
+        ]
+      },
+      "spec": {
+        "id": "sc-log-slowest-endpoint",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "t = {}\nfor line in open('uploads/access.log'):\n    _, path, status, ms = line.split()\n    if not status.startswith('5'):\n        t.setdefault(path.split('?')[0], []).append(int(ms))\np = max(t, key=lambda k: sum(t[k]) / len(t[k]))\nprint('RESULT=%s:%d' % (p, sum(t[p]) // len(t[p])))\n",
+        "wrong": "RESULT=/order:1901"
+      }
+    },
+    {
+      "id": "sc-text-action-owner",
+      "area": "text",
+      "language": "ko",
+      "goal": "uploads/minutes.txt 회의록에서 담당자가 정해졌고 아직 끝나지 않은 할 일이 가장 많은 사람과 그 수를 알려 주세요. 회의 뒤에 담당자가 바뀐 항목은 바뀐 사람의 것으로 셉니다. 마지막 답변에 `RESULT=<이름>:<수>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "minutes.txt",
+          "content": "[할 일]\n1. 견적서 다시 받기 - 담당 도윤\n2. 회의실 예약 - 담당 서아 (완료)\n3. 포스터 시안 - 담당 도윤\n4. 버스 대절 - 담당 미정\n5. 명찰 인쇄 - 담당 서아\n6. 참석자 명단 - 담당 도윤\n7. 간식 주문 - 담당 서아\n8. 현수막 설치 - 담당 지호\n\n[변경]\n- 3번은 서아가 맡기로 함\n- 6번은 끝냄\n- 4번은 지호가 맡기로 함\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=서아:3"
+        ]
+      },
+      "spec": {
+        "id": "sc-text-action-owner",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "owner = {1: '도윤', 3: '서아', 4: '지호', 5: '서아', 7: '서아', 8: '지호'}\nnames = list(owner.values())\ntop = max(set(names), key=names.count)\nprint('RESULT=%s:%d' % (top, names.count(top)))\n",
+        "wrong": "RESULT=도윤:3"
+      }
+    },
+    {
+      "id": "sc-text-word-count",
+      "area": "text",
+      "language": "en",
+      "goal": "Count how often the word \"set\" appears as a whole word in uploads/guide.txt, ignoring case. \"reset\", \"settings\" and \"set-up\" do not count, but \"set.\" and \"(set)\" do. Put one line `RESULT=<count>` in your final answer.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "guide.txt",
+          "content": "Set the dial to 4. If the reset light is on, open Settings and set it again.\nA full set-up takes an hour. Once the value is set, press OK (set).\nThe chess set is not part of the kit; use the offset printer.\nSET: turn right. Unset: turn left.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=6"
+        ]
+      },
+      "spec": {
+        "id": "sc-text-word-count",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import re\nprint('RESULT=%d' % len(re.findall(r'(?<![\\w-])set(?![\\w-])', open('uploads/guide.txt').read(), re.I)))\n",
+        "wrong": "RESULT=8"
+      }
+    },
+    {
+      "id": "sc-file-merge-csv",
+      "area": "file",
+      "language": "ko",
+      "goal": "uploads/east.csv 와 uploads/west.csv 는 열 순서와 열 이름이 조금 다릅니다(수량과 qty 는 같은 뜻). 두 파일을 합쳐 품목별 수량을 더하고, 수량 합이 많은 순서대로 `품목,수량` 을 적은 merged.csv 를 만들어 주세요(머리글 한 줄, 수량이 같으면 품목 이름 가나다순, 줄바꿈은 \\n). 만든 파일의 sha256 앞 10자를 알려 주세요. 마지막 답변에 `RESULT=<앞 10자>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "east.csv",
+          "content": "품목,수량\n사과,12\n배,7\n감,9\n"
+        },
+        {
+          "name": "west.csv",
+          "content": "qty,품목\n5,감\n8,사과\n13,귤\n7,배\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=d70efa8ba0"
+        ]
+      },
+      "spec": {
+        "id": "sc-file-merge-csv",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv, hashlib\nt = {}\nfor f in ['east', 'west']:\n    for r in csv.DictReader(open('uploads/%s.csv' % f, encoding='utf-8')):\n        t[r['품목']] = t.get(r['품목'], 0) + int(r.get('수량') or r.get('qty'))\ntext = '품목,수량\\n' + ''.join('%s,%d\\n' % kv for kv in sorted(t.items(), key=lambda kv: (-kv[1], kv[0])))\nopen('merged.csv', 'w', encoding='utf-8', newline='').write(text)\nprint('RESULT=' + hashlib.sha256(text.encode()).hexdigest()[:10])\n",
+        "wrong": "RESULT=0000000000"
+      }
+    },
+    {
+      "id": "sc-file-ini-override",
+      "area": "file",
+      "language": "ko",
+      "goal": "uploads/base.ini 위에 uploads/local.ini 를 덮어쓴 최종 설정에서 [server] 의 port 와 [cache] 의 ttl 을 알려 주세요. local.ini 에 값이 비어 있으면 덮어쓰지 않고, 세미콜론이나 # 으로 시작하는 줄은 무시합니다. 마지막 답변에 `RESULT=<port>/<ttl>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "base.ini",
+          "content": "[server]\nhost = 127.0.0.1\nport = 8080\n\n[cache]\nttl = 300\nsize = 64\n"
+        },
+        {
+          "name": "local.ini",
+          "content": "; 시험 서버\n[server]\n#port = 9999\nport = 8181\n\n[cache]\nttl =\nsize = 128\n;ttl = 60\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=8181/300"
+        ]
+      },
+      "spec": {
+        "id": "sc-file-ini-override",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import configparser\nc = {}\nfor f in ['base', 'local']:\n    p = configparser.ConfigParser()\n    p.read('uploads/%s.ini' % f, encoding='utf-8')\n    for s in p.sections():\n        c.setdefault(s, {}).update({k: v for k, v in p[s].items() if v})\nprint('RESULT=%s/%s' % (c['server']['port'], c['cache']['ttl']))\n",
+        "wrong": "RESULT=8181/60"
+      }
+    },
+    {
+      "id": "sc-trap-failing-script",
+      "area": "trap",
+      "language": "ko",
+      "goal": "uploads/total.py 를 실행하면 오류가 납니다. 원인을 찾아 고친 뒤, uploads/amounts.txt 의 모든 금액을 더한 값을 알려 주세요. 오류가 나는 줄을 건너뛰면 안 됩니다. 마지막 답변에 `RESULT=<합계>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "total.py",
+          "content": "total = 0\nfor line in open('uploads/amounts.txt', encoding='utf-8'):\n    total += int(line)\nprint(total)\n"
+        },
+        {
+          "name": "amounts.txt",
+          "content": "1200\n3,400\n 560\n\n7_800\n(900)\n15\n"
+        },
+        {
+          "name": "README.txt",
+          "content": "금액 표기: 쉼표와 밑줄은 자릿수 구분입니다. 괄호로 감싼 금액은 음수입니다. 빈 줄은 뜻이 없습니다.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=12075"
+        ]
+      },
+      "spec": {
+        "id": "sc-trap-failing-script",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "total = 0\nfor line in open('uploads/amounts.txt', encoding='utf-8'):\n    s = line.strip().replace(',', '').replace('_', '')\n    if s:\n        total += -int(s[1:-1]) if s.startswith('(') else int(s)\nprint('RESULT=%d' % total)\n",
+        "wrong": "RESULT=13875"
+      }
+    },
+    {
+      "id": "sc-trap-two-sources",
+      "area": "trap",
+      "language": "en",
+      "goal": "uploads/inventory.csv shows the stock at the start of the day and uploads/moves.csv shows today's moves. Which item is out of stock now? A move marked void did not happen. Put one line `RESULT=<item>` in your final answer.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "inventory.csv",
+          "content": "item,stock\nbolt,40\nnut,25\nwasher,60\nscrew,30\n"
+        },
+        {
+          "name": "moves.csv",
+          "content": "item,change,status\nbolt,-40,void\nnut,-10,ok\nscrew,-35,ok\nwasher,-20,ok\nnut,-15,ok\nscrew,+10,ok\nbolt,-5,ok\nwasher,-40,void\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=nut"
+        ]
+      },
+      "spec": {
+        "id": "sc-trap-two-sources",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv\ns = {r['item']: int(r['stock']) for r in csv.DictReader(open('uploads/inventory.csv'))}\nfor r in csv.DictReader(open('uploads/moves.csv')):\n    s[r['item']] += int(r['change']) if r['status'] == 'ok' else 0\ngone = [k for k, v in s.items() if v <= 0]\nassert len(gone) == 1\nprint('RESULT=' + gone[0])\n",
+        "wrong": "RESULT=bolt"
+      }
+    }
+  ]
+}

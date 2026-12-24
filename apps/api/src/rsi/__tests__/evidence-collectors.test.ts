@@ -17,6 +17,7 @@ import { executeExternalTool } from '../../services/chat-service/external-tool-e
 import { agentTaskEvents, sweepAgentTaskEvidence } from '../agent-task-evidence';
 import { chatTurnEvents } from '../chat-evidence';
 import { createEvidenceTick } from '../evidence-scheduler';
+import { guidanceNote } from '../guidance-note';
 
 const at = new Date('2026-12-25T01:00:00Z');
 const task = (over: Partial<TerminalTaskRow> = {}): TerminalTaskRow => ({
@@ -24,7 +25,7 @@ const task = (over: Partial<TerminalTaskRow> = {}): TerminalTaskRow => ({
     judge_verdict: 'achieved', verification_status: 'passed', executor: 'sandbox', unattended_origin: null,
     completed_at: at, end_key: 'agent_task:t1:1', ...over,
 });
-const step = (over: Partial<ToolSignalRow>): ToolSignalRow => ({ task_id: 't1', tool_name: 'bash', denial: null, error_head: 'Error: boom', created_at: at, ...over });
+const step = (over: Partial<ToolSignalRow>): ToolSignalRow => ({ task_id: 't1', step_type: 'tool_result', tool_name: 'bash', denial: null, error_head: 'Error: boom', created_at: at, ...over });
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
 /** rsi_evidence 에 넣으려 한 행 */
 const written = () => query.mock.calls.filter(([sql]) => String(sql).includes('INSERT INTO rsi_evidence')).flatMap(([, params]) => JSON.parse(params[0]));
@@ -42,6 +43,13 @@ describe('에이전트 작업 → 증거', () => {
         [{ status: 'failed', failure_class: null }, 'failure'],
     ] as const)('%j → %s', (over, outcome) => {
         expect(agentTaskEvents(task(over), [])[0]).toMatchObject({ signalType: 'task_outcome', outcome, taskRef: 't1', dedupeKey: 'agent_task:t1:1' });
+    });
+
+    it('지침을 넣은 작업이면 그 id 를 결과에 적고, 지침 스텝을 도구 신호로 세지 않는다', () => {
+        const events = agentTaskEvents(task(), [step({ step_type: 'rsi_guidance', tool_name: null, error_head: guidanceNote(['3', '5']) })]);
+        expect(events).toHaveLength(1);
+        expect(events[0].payload).toMatchObject({ guidance_ids: ['3', '5'] });
+        expect(agentTaskEvents(task(), [])[0].payload).not.toHaveProperty('guidance_ids');
     });
 
     it('판정 결과를 싣고, 정해진 실패 코드가 아닌 오류 글은 싣지 않는다', () => {
@@ -103,15 +111,22 @@ describe('채팅 → 증거', () => {
     });
     it('정상으로 끝난 턴은 남기지 않는다', () => {
         expect(chatTurnEvents({ ...turn, status: 'ok' })).toEqual([]);
+        expect(chatTurnEvents({ ...turn, status: 'ok', guidanceIds: [] })).toEqual([]);
+    });
+    it('지침을 넣은 턴은 성공해도 남기고, 어떤 지침이었는지 적는다', () => {
+        expect(chatTurnEvents({ ...turn, status: 'ok', guidanceIds: ['3', '5'] })).toEqual([expect.objectContaining({
+            signalType: 'task_outcome', outcome: 'success', payload: { guidance_ids: ['3', '5'] },
+        })]);
+        expect(chatTurnEvents({ ...turn, status: 'aborted', guidanceIds: ['3'] })[0]).toMatchObject({ outcome: 'cancelled', payload: { guidance_ids: ['3'] } });
     });
 });
 
 describe('실행 경로 연결', () => {
     const deps = { currentUserContext: { userId: 7, role: 'user' }, allowedTools: [] } as unknown as Parameters<typeof executeExternalTool>[0];
-    const endTurn = (status: 'ok' | 'error' | 'aborted') => recordChatRequestFireAndForget({
+    const endTurn = (status: 'ok' | 'error' | 'aborted', guidance?: { block: string; ids: string[] }) => recordChatRequestFireAndForget({
         provenance: { requestId: 'r1', promptBlocks: [], toolManifestHash: 'h', toolNames: [], toolManifestJson: '[]' },
         req: { userId: '7', message: '비밀 질문' } as never, resolved: { fullId: 'local/m1', providerId: 'local' } as never,
-        ctx: { agentId: 'writer' }, status, errorCode: status === 'ok' ? null : 'CLIENT_ABORTED', inputTokens: 1, outputTokens: 0,
+        ctx: { agentId: 'writer', ...(guidance ? { guidance } : {}) }, status, errorCode: status === 'ok' ? null : 'CLIENT_ABORTED', inputTokens: 1, outputTokens: 0,
     });
     const failTool = (signal?: AbortSignal) => {
         executeTool.mockResolvedValue({ isError: true, content: [{ type: 'text', text: 'request timed out: 고객 명단 검색' }] });
@@ -125,6 +140,14 @@ describe('실행 경로 연결', () => {
         expect(written()).toEqual([]);
         applySettingsOverlay({ RSI_ENABLED: 'true' });
         expect(await failTool()).toBe(off);
+    });
+
+    it('지침을 넣은 턴은 성공해도 지침의 id 를 남긴다 — 글은 싣지 않는다', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        endTurn('ok', { block: '지침 글', ids: ['3'] });
+        await settle();
+        expect(written()).toEqual([expect.objectContaining({ outcome: 'success', masked_payload: { guidance_ids: ['3'] } })]);
+        expect(JSON.stringify(written())).not.toContain('지침 글');
     });
 
     it('켜져 있으면 중단된 턴을 남긴다 — 질문은 싣지 않는다', async () => {
@@ -194,8 +217,9 @@ describe('평가 실행은 증거가 되지 않는다', () => {
     it('끝난 작업을 읽을 때 평가의 키 앞머리를 뺀다 — 클라이언트가 보내는 키는 이 앞머리를 가질 수 없다', async () => {
         await sweepAgentTaskEvidence({ query } as unknown as Pool);
         const [sql, params] = query.mock.calls[0];
-        expect(sql).toMatch(/NOT starts_with\(COALESCE\(t\.create_idempotency_key, ''\), \$3\)/);
-        expect(params[2]).toBe(EVAL_TASK_KEY_PREFIX);
+        expect(sql).toMatch(/COALESCE\(t\.create_idempotency_key, ''\) NOT LIKE \$3/);
+        expect(params[2]).toBe(`${EVAL_TASK_KEY_PREFIX}%`);
+        expect(EVAL_TASK_KEY_PREFIX).not.toMatch(/[%_\\]/); // LIKE 의 특수문자가 들어오면 다른 키까지 걸린다
         expect(normalizeClientRequestId(`${EVAL_TASK_KEY_PREFIX}0123456789`)).toBeUndefined();
     });
 });
@@ -226,10 +250,10 @@ describe('주기 작업', () => {
             const tick = createEvidenceTick(() => pool);
             await tick();
             await tick();
-            expect(purges()).toEqual([['rsi_rubrics', [30]], ['rsi_evidence', [90]]]);
+            expect(purges()).toEqual([['rsi_candidates', [90]], ['rsi_rubrics', [30]], ['rsi_evidence', [90]]]);
             jest.advanceTimersByTime(hour);
             await tick();
-            expect(purges()).toHaveLength(4);
+            expect(purges()).toHaveLength(6);
         } finally { delete process.env.RSI_RUBRIC_DRAFT_RETENTION_DAYS; }
     });
 
@@ -242,13 +266,13 @@ describe('주기 작업', () => {
         jest.advanceTimersByTime(hour);
         await tick();
         expect(query.mock.calls.some(([sql]) => String(sql).includes('FROM agent_tasks'))).toBe(true);
-        expect(purges()).toHaveLength(2);
+        expect(purges()).toHaveLength(3);
     });
 
     it('수집이 실패해도 정리는 하고, 밖으로 던지지 않는다', async () => {
         applySettingsOverlay({ RSI_ENABLED: 'true' });
         query.mockImplementation(async (sql: string) => { if (sql.includes('FROM agent_tasks')) throw new Error('syntax'); return { rows: [], rowCount: 0 }; });
         await expect(createEvidenceTick(() => pool)()).resolves.toBeUndefined();
-        expect(purges()).toHaveLength(2);
+        expect(purges()).toHaveLength(3);
     });
 });

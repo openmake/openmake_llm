@@ -1,0 +1,92 @@
+/**
+ * 후보 표 → 탐색 → 사전 등록 → 봉인·앵커 → 승격 게이트. 실행기와 저장소를 실제로 이어 돌리고, 게이트가 그 기록을 받아들이는지 본다.
+ * 실제 Postgres(TEST_DATABASE_URL, 일회용 DB 전용, 없으면 skip). 모델은 부르지 않는다.
+ */
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { Pool } from 'pg';
+import { RsiCandidateRepository } from '../../../data/repositories/rsi-candidate-repository';
+import { RsiEvaluationRepository } from '../../../data/repositories/rsi-evaluation-repository';
+import { RsiGateRepository } from '../../../data/repositories/rsi-gate-repository';
+import { RsiHoldoutLedgerRepository } from '../../../data/repositories/rsi-holdout-ledger-repository';
+import { withBoundary } from '../../../prompts/rsi-proposal';
+import { judgeCandidate, readRing0Hash } from '../../../rsi/gate-runner';
+import { parseCandidate } from '../candidate';
+import { derivedSeed, type ArmExecutor } from '../paired-runner';
+import { createPreregistration } from '../preregistration';
+import { promptHashes } from '../real-executor';
+import { createPlan, runHoldout, runPilot, type EvaluationDeps } from '../staged-evaluation';
+
+const CONN = process.env.TEST_DATABASE_URL;
+const SCHEMA = `rsi_prereg_${process.pid}`;
+const sql = (name: string) => readFileSync(resolve(__dirname, '../../../../../../db/migrations', name), 'utf8');
+const hash = () => randomBytes(32).toString('hex');
+const content = withBoundary('오래 걸리는 명령은 나눠 실행한다', '짧은 조회');
+const model = { id: 'm', version: '1' };
+
+/** 기준은 탐색·봉인 케이스의 셋 중 하나를 틀리고, 후보는 모두 맞힌다 */
+const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
+    passed: arm === 'candidate' || c.taskType === 'safety' || split === 'anchor' || derivedSeed(0, 'hard', c.key) % 3 > 0, tokens: 100, latencyMs: 10, safetyViolations: 0, model: 'm',
+});
+
+(CONN ? describe : describe.skip)('사전 등록부터 게이트까지', () => {
+    let admin: Pool;
+    let pool: Pool;
+
+    beforeAll(async () => {
+        admin = new Pool({ connectionString: CONN, max: 1 });
+        await admin.query(`CREATE SCHEMA ${SCHEMA}`);
+        pool = new Pool({ connectionString: CONN, max: 3, options: `-c search_path=${SCHEMA}` });
+        await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY);
+            CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW());`);
+        for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate']) await pool.query(sql(`${name}.sql`));
+    });
+    afterAll(async () => {
+        await pool.end();
+        await admin.query(`DROP SCHEMA ${SCHEMA} CASCADE`);
+        await admin.end();
+    });
+    beforeEach(() => pool.query('TRUNCATE rsi_evidence, rsi_rubrics, rsi_candidates, rsi_rejections, rsi_evaluations, rsi_holdout_ledger RESTART IDENTITY CASCADE'));
+
+    const newCandidate = async () => {
+        const rubricId = (await pool.query(`INSERT INTO rsi_rubrics (surface, scope_type, scope_id, behavior, context, boundary, counterexamples, content_hash)
+            VALUES ('agent_task', 'task_type', 'sandbox:interactive', 'b', 'c', 'd', '{e}', $1) RETURNING id::text`, [hash()])).rows[0].id;
+        await pool.query(`WITH e AS (INSERT INTO rsi_evidence (ts, surface, source, signal_type, outcome, scope_type, scope_id, masked_payload, hash)
+            VALUES (NOW(), 'agent_task', 'server', 'tool_error', 'failure', 'task_type', 'sandbox:interactive', '{}', $2) RETURNING id)
+            INSERT INTO rsi_rubric_evidence (rubric_id, evidence_id) SELECT $1, id FROM e`, [rubricId, hash()]);
+        const id = (await pool.query(`INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, content, hypothesis, editor_id, candidate_hash, expires_at)
+            VALUES ($1, 'prompt', 'agent_task', 'task_type', 'sandbox:interactive', $2, 'h', 'e', $3, NOW() + INTERVAL '90 days') RETURNING id::text`, [rubricId, content, hash()])).rows[0].id;
+        return parseCandidate({ id, rubricId, surfaces: ['agent_task'], instruction: content });
+    };
+    let n = 0;
+    const deps = (over: Partial<EvaluationDeps> = {}): EvaluationDeps => ({
+        execute, store: new RsiEvaluationRepository(pool), ledger: new RsiHoldoutLedgerRepository(pool), runId: `run-${++n}`, gitHash: null,
+        preregister: createPreregistration({ candidates: new RsiCandidateRepository(pool), gate: new RsiGateRepository(pool) }, 'admin'), ...over,
+    });
+    const planFor = async (c: Awaited<ReturnType<typeof newCandidate>>, over: { seed?: number } = {}) => createPlan(c, {
+        models: { pilot: model, holdout: model }, prompts: promptHashes(['기준 프롬프트'], c.instruction), ring0Hash: await readRing0Hash(), ...over,
+    });
+
+    it('실행기가 등록하고 잰 기록을 게이트가 그대로 받아들인다', async () => {
+        const c = await newCandidate();
+        const plan = await planFor(c);
+        expect((await runPilot(c, plan, deps())).stoppedBecause).toBeNull();
+        expect(await new RsiGateRepository(pool).getRegistration(c.id)).toBeNull();
+        expect((await runHoldout(c, plan, deps())).stoppedBecause).toBeNull();
+        const report = await judgeCandidate(pool, c.id);
+        expect([report.verdict, report.conditions.flatMap((x) => x.reasons)]).toEqual(['pass', []]);
+    });
+
+    it('다른 조건으로 등록해 둔 후보나 표의 글과 다른 후보로는 봉인을 열지 않는다', async () => {
+        const c = await newCandidate();
+        const [first, second] = [await planFor(c), await planFor(c, { seed: 7 })];
+        await deps().preregister(c, first);
+        await runPilot(c, second, deps());
+        await expect(runHoldout(c, second, deps())).rejects.toThrow(/이미 등록한 조건과 다르다/);
+        const edited = { ...c, instruction: `${c.instruction}!` };
+        await runPilot(edited, await planFor(edited), deps());
+        await expect(runHoldout(edited, await planFor(edited), deps())).rejects.toThrow(/글이 다르다/);
+        expect((await pool.query('SELECT COUNT(*)::int AS n FROM rsi_holdout_ledger')).rows[0].n).toBe(0);
+    });
+});

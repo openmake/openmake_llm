@@ -48,6 +48,9 @@ import { getConfig } from '../../../config/env';
 import { choicesAnswer } from '../../../install/answer';
 import type { StreamFromExternalContext } from '../external-provider-types';
 import type { RequestContext } from '../request-context';
+import { setGuidanceSource } from '../../../rsi/guidance';
+import * as killSwitch from '../../../rsi/kill-switch';
+import * as planBuilder from '../../../chat/execution-plan-builder';
 
 const PRE_INJECTED = '질문\n\n[출처 1] 사전 1\n   URL: https://pre.example/1';
 const BLOCK = '[오케스트레이터 작업 결과 — …]\n\n### t1 · web.search\n[출처 11] 날씨\n   URL: https://orch.example/11';
@@ -71,6 +74,45 @@ function fakeService(captured: { ctx?: StreamFromExternalContext; reqCtx?: Reque
         recordMetricsAndVerify: () => undefined,
     } as never;
 }
+
+describe('runMessagePipeline — 승격된 지침(RSI)', () => {
+    const source = jest.fn(async () => [{ id: '3', kind: 'prompt' as const, scope: { type: 'agent' as const, id: 'general' }, text: '나눠 실행한다', expires_at: '2099-01-01T00:00:00Z', stage: 'active' as const }]);
+    beforeEach(() => { source.mockClear(); setGuidanceSource(source); runOrchestrator.mockResolvedValue({ mode: 'simple', mediaMarkdowns: [], plannerMs: 1 }); });
+    afterEach(() => { setGuidanceSource(); jest.restoreAllMocks(); });
+    const run = async () => {
+        const captured: { ctx?: StreamFromExternalContext } = {};
+        await runMessagePipeline(fakeService(captured), { message: '안녕', userId: 'u1', userRole: 'user' } as never, () => undefined);
+        return captured.ctx!;
+    };
+
+    it('기본값에서는 지침을 조회하지도 싣지도 않는다', async () => {
+        expect(await run()).not.toHaveProperty('guidance');
+        expect(source).not.toHaveBeenCalled();
+    });
+
+    it('주입이 열려 있으면 이 사용자·에이전트·모델의 지침을 스트림에 넘긴다', async () => {
+        jest.spyOn(killSwitch, 'isRsiInjectionAllowed').mockResolvedValue(true);
+        expect((await run()).guidance).toEqual({ block: expect.stringContaining('나눠 실행한다'), ids: ['3'] });
+        expect(source).toHaveBeenCalledWith({ client: 'server', surface: 'chat', userId: 'u1', agentId: 'general', taskType: 'chat', modelId: 'gemini:gemini-2.5-flash' });
+    });
+});
+
+describe('runMessagePipeline — 사용자 에이전트가 맡은 턴의 RSI 범위', () => {
+    it('프롬프트가 실리지 않은 산업 에이전트의 지침을 싣지 않고, 증거의 범위로도 쓰지 않는다', async () => {
+        const source = jest.fn(async () => []);
+        setGuidanceSource(source);
+        jest.spyOn(killSwitch, 'isRsiInjectionAllowed').mockResolvedValue(true);
+        jest.spyOn(planBuilder, 'getExecutionPlanBuilder').mockReturnValue({ loadUserAgent: async () => ({ name: '내 에이전트', systemPrompt: '내 지시', allowedSkills: [] }) } as never);
+        runOrchestrator.mockResolvedValue({ mode: 'simple', mediaMarkdowns: [], plannerMs: 1 });
+        const captured: { ctx?: StreamFromExternalContext } = {};
+        try {
+            await runMessagePipeline(fakeService(captured), { message: '안녕', userId: 'u1', userRole: 'user', userAgentId: 'ua1' } as never, () => undefined);
+        } finally { setGuidanceSource(); jest.restoreAllMocks(); }
+        expect(captured.ctx!.agentSystemMessage).toContain('내 지시');
+        expect(captured.ctx!.agentId).toBeUndefined();
+        expect(source).toHaveBeenCalledWith(expect.objectContaining({ agentId: null, taskType: 'chat' }));
+    });
+});
 
 describe('runMessagePipeline — 오케스트레이터 출처 배선', () => {
     const enabled = ORCHESTRATOR.ENABLED;

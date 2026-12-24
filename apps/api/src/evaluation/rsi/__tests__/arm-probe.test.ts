@@ -1,6 +1,5 @@
 /** 팔 조건 걸기 — 지침이 실제 프롬프트 경로에 실리고, 모든 모델 호출을 세며, 끝나면 원래대로 돌아가는지. */
 const chat = jest.fn();
-const processMessage = jest.fn();
 jest.mock('../../../llm', () => {
     class LLMClient {
         config: { quotaExempt?: boolean };
@@ -9,42 +8,75 @@ jest.mock('../../../llm', () => {
     (LLMClient.prototype as unknown as { chat: unknown }).chat = function (...args: unknown[]) { return chat(...args); };
     return { LLMClient };
 });
-jest.mock('../../../services/ChatService', () => {
-    class ChatService {}
-    (ChatService.prototype as unknown as { processMessage: unknown }).processMessage = function (...args: unknown[]) { return processMessage(...args); };
-    return { ChatService };
-});
+// 운영에서 지침이 실리는 조건 — 이 시험은 DB 없이 승격된 지침 하나를 돌려주게 한다
+jest.mock('../../../rsi/kill-switch', () => ({ isRsiInjectionAllowed: async () => true, readKillSwitch: async () => ({ engaged: false }) }));
 
 import { LLMClient } from '../../../llm';
-import { getAgentTaskSystemPrompt } from '../../../prompts/agent-task-prompt';
-import { ChatService } from '../../../services/ChatService';
+import type { ChatMessage } from '../../../llm/types';
+import { guidanceBlock } from '../../../prompts/rsi-guidance';
+import { setGuidanceSource, type GuidanceItem } from '../../../rsi/guidance';
+import { createTaskGuidance } from '../../../services/agent-task/rsi-guidance';
+import { rsiTurnContext } from '../../../services/chat-service/rsi-guidance';
 import { installArmProbe, type ArmProbe } from '../arm-probe';
+import { promptHashes } from '../real-executor';
 
 const client = (model = 'm', external = false): LLMClient => new (LLMClient as unknown as new (m: string, e: boolean) => LLMClient)(model, external);
-const service = (): ChatService => new (ChatService as unknown as new () => ChatService)();
 const messages = [{ role: 'user' as const, content: '가'.repeat(30) }];
-const arm = (over: Partial<Parameters<ArmProbe['run']>[0]> = {}) => ({ instruction: '새 지침', seed: 42, remainingTokens: 1_000, ...over });
+const arm = (over: Partial<Parameters<ArmProbe['run']>[0]> = {}) => ({ instruction: '새 지침', surface: 'agent_task' as const, seed: 42, remainingTokens: 1_000, ...over });
 
 let probe: ArmProbe;
 beforeEach(() => {
     chat.mockReset().mockResolvedValue({ content: 'ok', metrics: { prompt_tokens: 70, completion_tokens: 30 } });
-    processMessage.mockReset().mockResolvedValue('응답');
     probe = installArmProbe();
 });
 afterEach(() => probe.uninstall());
 
-test('후보 지침은 에이전트 작업 프롬프트와 채팅 요청에 실리고, 기준에는 실리지 않는다', async () => {
-    const base = getAgentTaskSystemPrompt();
-    const during = async (instruction: string | null): Promise<string> => {
-        let prompt = '';
-        await probe.run(arm({ instruction }), async () => { prompt = getAgentTaskSystemPrompt(); await service().processMessage({ message: 'q', turnSystemPromptPart: '기존 조각' } as never, () => undefined); });
-        return prompt;
+describe('재는 글 = 승격한 뒤에 싣는 글', () => {
+    const TEXT = '오래 걸리는 명령은 나눠 실행한다.\n적용하지 않는 경우: 짧은 조회';
+    const promoted = (surface: string): GuidanceItem => ({
+        id: '7', kind: 'prompt', scope: surface === 'chat' ? { type: 'model', id: 'm' } : { type: 'task_type', id: 'sandbox:interactive' }, text: TEXT, expires_at: '2999-01-01T00:00:00.000Z', stage: 'active',
+    });
+    afterEach(() => setGuidanceSource());
+
+    /** 운영 코드가 만드는 채팅 구획 */
+    const chatBlock = async (): Promise<string | undefined> => (await rsiTurnContext({ userId: 'user-1', agentId: undefined, modelId: 'm' })).guidance?.block;
+    /** 운영 코드가 첫 턴에 만드는 에이전트 작업의 시스템 글 */
+    const taskSystem = async (): Promise<unknown> => {
+        const conversation: ChatMessage[] = [{ role: 'system', content: '머리글\n\n사용자 메모리' }, { role: 'user', content: '목표' }];
+        await createTaskGuidance({ conversation, userId: 'user-1', task: { goal: '목표', sandbox_mode: 'interactive' } as never, modelId: () => 'm', onNote: () => undefined })();
+        return conversation[0].content;
     };
-    expect(await during('새 지침')).toBe(`${base}\n\n새 지침`);
-    expect(processMessage.mock.calls[0][0]).toEqual({ message: 'q', turnSystemPromptPart: '기존 조각\n\n새 지침' });
-    expect(await during(null)).toBe(base);
-    expect(processMessage.mock.calls[1][0]).toEqual({ message: 'q', turnSystemPromptPart: '기존 조각' });
-    expect(getAgentTaskSystemPrompt()).toBe(base);
+    const during = async <T>(over: Parameters<typeof arm>[0], fn: () => Promise<T>): Promise<T> => {
+        const r = await probe.run(arm(over), fn);
+        if (!r.ok) throw r.error;
+        return r.value;
+    };
+
+    test.each([['chat', chatBlock], ['agent_task', taskSystem]] as const)('%s: 승격된 지침이 실리는 글과 글자까지 같다', async (surface, build) => {
+        setGuidanceSource(async (a) => (a.surface === surface ? [{ ...promoted(surface), scope: { type: 'task_type', id: String(a.taskType) } }] : []));
+        const live = await build();
+        expect(live).toContain(guidanceBlock([TEXT]));
+        setGuidanceSource(async () => []);
+        expect(await during({ instruction: TEXT, surface }, build)).toBe(live);
+    });
+
+    test('기준에는 싣지 않고, 이미 승격된 지침도 팔이 도는 동안에는 섞이지 않는다', async () => {
+        setGuidanceSource(async (a) => [{ ...promoted('chat'), scope: { type: 'task_type', id: String(a.taskType) } }]);
+        expect(await during({ instruction: null, surface: 'chat' }, chatBlock)).toBeUndefined();
+        expect(await during({ instruction: '새 지침', surface: 'chat' }, chatBlock)).toBe(guidanceBlock(['새 지침']));
+        // 팔이 끝나면 운영 그대로다
+        expect(await chatBlock()).toBe(guidanceBlock([TEXT]));
+    });
+
+    test('다른 표면에는 싣지 않는다 — 채팅 후보는 채팅이 띄운 작업에 실리지 않는다', async () => {
+        setGuidanceSource(async () => []);
+        expect(await during({ surface: 'chat' }, taskSystem)).toBe('머리글\n\n사용자 메모리');
+    });
+
+    test('후보 프롬프트의 해시는 싣는 구획으로 센다', () => {
+        const base = ['p'];
+        expect(promptHashes(base, TEXT).candidate).toBe(promptHashes([...base, guidanceBlock([TEXT])], '').baseline);
+    });
 });
 
 test('모델을 여러 번 불러도 모두 더하고, 가장 많이 쓴 모델을 알려 준다', async () => {

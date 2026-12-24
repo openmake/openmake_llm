@@ -25,6 +25,18 @@ export interface HoldoutExposureSummary {
     lastExposedAt: string;
 }
 
+/** 봉인·앵커를 평가로 연 실행 한 번 */
+export interface HoldoutOpening {
+    runId: string;
+    split: 'sealed' | 'anchor';
+    status: 'running' | 'completed' | 'budget_exceeded' | 'invalid';
+    /** 같은 글의 후보가 연 것인가 — 공백·문장부호·표면만 다른 것도 같은 글이다 */
+    sameContent: boolean;
+}
+
+/** 어느 후보의 열람을 찾는가 — 같은 글이거나 같은 계보(루브릭·부모)인 것 */
+export interface HoldoutLineage { contentKey: string; rubricId: string; parentVersion: string | null }
+
 export class RsiHoldoutLedgerRepository extends BaseRepository {
     /** 한 문장으로 적는다 — 일부만 적히고 본문이 열리는 일이 없다 */
     async record(entries: readonly HoldoutExposure[]): Promise<void> {
@@ -51,6 +63,23 @@ export class RsiHoldoutLedgerRepository extends BaseRepository {
              ORDER BY COUNT(*) FILTER (WHERE exposure = 'disclosure') DESC, case_id`,
         );
         return r.rows.map((x) => ({ caseId: x.case_id, disclosures: Number(x.disclosures), evaluations: Number(x.evaluations), lastExposedAt: x.last_exposed_at.toISOString() }));
+    }
+
+    /**
+     * 같은 글이거나 같은 계보인 후보가 봉인·앵커를 연 실행 — 오래된 것부터. 케이스를 실제로 읽었는지는 이 원장이 알고,
+     * 어떤 후보였고 어떻게 끝났는지는 평가 기록(rsi_evaluations 의 등록된 계획)이 안다. 열지 못하고 끝난 평가는 나오지 않는다.
+     */
+    async listOpenings(p: HoldoutLineage): Promise<HoldoutOpening[]> {
+        const r = await this.query<{ run_id: string; split: HoldoutOpening['split']; status: HoldoutOpening['status']; same_content: boolean }>(
+            `SELECT e.run_id, e.split, e.status, COALESCE(e.protocol->>'contentKey' = $1, FALSE) AS same_content
+               FROM rsi_evaluations e
+              WHERE e.split IN ('sealed', 'anchor')
+                AND (e.protocol->>'contentKey' = $1 OR e.protocol->>'rubricId' = $2 OR e.protocol->>'parentVersion' = $3)
+                AND EXISTS (SELECT 1 FROM rsi_holdout_ledger l WHERE l.run_id = e.run_id AND l.split = e.split AND l.exposure = 'evaluation')
+              ORDER BY e.id`,
+            [p.contentKey, p.rubricId, p.parentVersion],
+        );
+        return r.rows.map((x) => ({ runId: x.run_id, split: x.split, status: x.status, sameContent: x.same_content }));
     }
 
     /** 본문이 노출된 케이스 — 다음 분할에서 탐색으로 내릴 것들 */

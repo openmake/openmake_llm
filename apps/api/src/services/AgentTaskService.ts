@@ -76,6 +76,7 @@ import { assembleAgentTools } from './agent-task/tool-assembly';
 import { appendPolicyHiddenToolsNote } from './agent-task/policy-hidden-tools-note';
 import { callAgentTurnWithContext } from './agent-task/turn-context';
 import { CacheUsageTally } from './agent-task/cache-usage';
+import { createTaskGuidance } from './agent-task/rsi-guidance';
 import { buildAgentTaskSystemParts, resolveSkillToolBindings } from './agent-task/skill-block';
 import { insertUserSystemPromptParts } from './agent-task/user-prompt-parts';
 import { collectAgentTaskIncludeTools } from './chat-service/turn-integrations';
@@ -258,9 +259,7 @@ export class AgentTaskService {
             })) as unknown as ToolDefinition[], userRole);
 
             // 활성 스킬(global+user)의 tool_bindings 머지 — 상세는 agent-task/skill-block.
-            const { mcpTools, skillBindings } = await resolveSkillToolBindings({
-                userId, allTools, ...(allowedSkills ? { allowedSkills } : {}),
-            });
+            const { mcpTools, skillBindings } = await resolveSkillToolBindings({ userId, allTools, ...(allowedSkills ? { allowedSkills } : {}) });
 
             // 스텝 실시간 발행(4-5) — DB 기록 직후 요약을 WS 로 브로드캐스트(채팅 인라인 카드의 "현재 단계").
             // denial: 실행하지 않은 호출의 거절 표지(step-denial) — 카드가 "거절됨 · 사유"로 보인다(없으면 싣지 않는다).
@@ -364,8 +363,10 @@ export class AgentTaskService {
                 park: (completedTurn) => parkForModelSwitch({ taskId, conversation, completedTurn, taskRuntime, proof: roleState, update }) });
             totalTimeoutMs = effectiveSegmentTimeoutMs(chainCtx, totalTimeoutMs, Date.now() - startedAt - pausedMs); // 체인이면 체인 남은 시간으로 묶는다(최소 한 턴) — continuation-hook
 
+            const syncGuidance = createTaskGuidance({ conversation, userId: String(userId), task: preTask, modelId: () => roleState.client.model, onNote: addNote });
             for (let turn = startTurn; turn < turnCeiling; turn++) {
                 assertWithinLimits(signal, startedAt, pausedMs, totalTokens, totalTimeoutMs);
+                await syncGuidance(); // 승격된 지침(RSI) — 꺼져 있으면 무변경, kill-switch 가 켜지면 도는 작업에서도 뺀다(agent-task/rsi-guidance)
                 if (reentry) {
                     const { journal, unknownOutcomeId } = await loadReentryState(taskId, reentry.calls);
                     logger.info(`[AgentTask] 턴 중간 재개: ${taskId} (turn ${turn + 1}, 남은 호출 ${reentry.calls.length}건, 저널 재사용 ${journal.size}건)`);

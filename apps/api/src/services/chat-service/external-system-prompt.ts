@@ -118,6 +118,8 @@ export function buildExternalSystemPromptParts(params: ExternalSystemPromptParam
     if (req.turnSystemPromptPart) {
         systemPromptParts.push(req.turnSystemPromptPart.trim());
     }
+    // 승격된 지침(RSI) — 낮은 신뢰의 참고 구획. 짝 평가가 후보를 싣는 자리와 같다.
+    if (ctx.guidance) systemPromptParts.push(ctx.guidance.block);
     // 디자인 시스템(Astryx) 아티팩트 — 아티팩트 가이드가 실린 턴에서 사용자가 그 디자인을 원하거나 최근 아티팩트가
     // 그것을 쓸 때만. 정적 html 토큰 지시를 이 턴에 한해 덮으므로 정적 가이드 뒤(여기)에 둔다 — 정적 prefix 는 그대로.
     if (ctx.artifactGuideBlock && wantsArtifactDesignSystem(req.message, req.history)) {

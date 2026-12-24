@@ -7,6 +7,7 @@ jest.mock('../../data/models/unified-database', () => ({
     getPool: () => ({ query: queryMock }),
 }));
 
+import { applySettingsOverlay } from '../../config/env';
 import { AgentLearningSystem } from '../learning';
 
 describe('AgentLearningSystem 자가개선 영속화', () => {
@@ -38,6 +39,26 @@ describe('AgentLearningSystem 자가개선 영속화', () => {
         // status='pending' + ON CONFLICT DO NOTHING 멱등
         expect(insertCalls[0][0]).toContain("'pending'");
         expect(insertCalls[0][0]).toContain('ON CONFLICT (id) DO NOTHING');
+    });
+
+    it('RSI 제안기로 대체하면 새 제안을 만들지 않는다 — RSI 가 꺼져 있으면 대체 플래그가 있어도 그대로 만든다', async () => {
+        process.env.RSI_REPLACE_F2 = 'true';
+        try {
+            const inserts = async () => {
+                const sys = new AgentLearningSystem();
+                for (let i = 0; i < 5; i++) await sys.collectFeedback({ agentId: 'agent-x', rating: 1, comment: '답이 틀리고 오류가 많음', query: '질문', response: '응답' });
+                queryMock.mockClear();
+                await sys.runSelfImprovementCycle();
+                return queryMock.mock.calls.filter(([sql]) => String(sql).includes('INSERT INTO agent_prompt_suggestions')).length;
+            };
+            applySettingsOverlay({});
+            expect(await inserts()).toBeGreaterThan(0);
+            applySettingsOverlay({ RSI_ENABLED: 'true' });
+            expect(await inserts()).toBe(0);
+        } finally {
+            delete process.env.RSI_REPLACE_F2;
+            applySettingsOverlay({});
+        }
     });
 
     it('getApprovedPromptAdditions: 승인된 제안만 매핑 반환', async () => {

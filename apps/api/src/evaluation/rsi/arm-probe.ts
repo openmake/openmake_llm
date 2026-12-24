@@ -1,7 +1,8 @@
 /**
  * 실제 모델로 돌릴 때 한 팔의 조건을 이 프로세스 안에서만 바꾸고(운영 코드는 그대로다), 그 팔이 부른 모델과 쓴 토큰을 센다.
  *
- *  · 지침: 에이전트 작업은 시스템 프롬프트 함수, 채팅은 턴 시스템 프롬프트 조각에 더한다(run-prompt-ablation 과 같은 방식).
+ *  · 지침: 승격된 지침을 고르는 함수(rsi/guidance)가 후보 하나를 돌려주게 한다. 구획을 만들고 싣는 것은 채팅과 에이전트 작업의 운영 코드가 그대로
+ *    하므로, 재는 글과 승격한 뒤에 싣는 글이 글자도 자리도 같다. 승격할 표면에만 싣는다 — 채팅 후보는 채팅이 띄운 작업에 실리지 않는다.
  *  · 토큰·모델: LLMClient.chat 을 지나는 모든 호출을 센다 — 한 케이스가 모델을 여러 번 부르므로 마지막 응답의 사용량만으로는 모자란다.
  *  · 예산: 이 팔이 쓸 수 있는 토큰을 다 쓰면 다음 호출을 막는다.
  *  · 시드: 로컬 모델 호출에 표본 시드를 싣는다. 외부 provider 는 받지 않는 곳이 있어 싣지 않는다.
@@ -11,13 +12,20 @@
  * @module evaluation/rsi/arm-probe
  */
 import { LLMClient } from '../../llm';
-import { ChatService } from '../../services/ChatService';
+import type { GuidanceItem, selectGuidance } from '../../rsi/guidance';
 import { BudgetExceededError } from './paired-runner';
+import type { RsiSurface } from './split-types';
 
 /** 사용량을 받지 못한 호출의 어림 — 글자 ÷ 3 은 실제보다 크게 나오는 쪽이다(real-response-generator 와 같은 값) */
 const CHARS_PER_TOKEN = 3;
 
-export interface ArmConditions { instruction: string | null; seed: number; remainingTokens: number }
+export interface ArmConditions {
+    instruction: string | null;
+    /** 돌리는 케이스의 표면 — 지침은 이 표면에만 싣는다 */
+    surface: RsiSurface;
+    seed: number;
+    remainingTokens: number;
+}
 
 export interface ArmUsage {
     tokens: number;
@@ -36,18 +44,21 @@ export interface ArmProbe {
 
 interface ActiveArm extends ArmConditions { byModel: Map<string, number>; tokens: number; unreportedCalls: number; budgetExceeded: boolean }
 
+/** 후보를 승격된 지침처럼 보이게 한다 — 운영 코드는 글과 id 만 쓴다 */
+const asGuidance = (text: string): GuidanceItem => ({
+    id: 'eval-candidate', kind: 'prompt', scope: { type: 'task_type', id: 'eval' }, text, expires_at: '9999-12-31T00:00:00.000Z', stage: 'active',
+});
+
 export function installArmProbe(): ArmProbe {
     // import 로 받은 이름은 바꿔 끼울 수 없어 모듈 객체를 직접 받는다
-    const promptModule = require('../../prompts/agent-task-prompt') as { getAgentTaskSystemPrompt: () => string };
-    const original = { prompt: promptModule.getAgentTaskSystemPrompt, chat: LLMClient.prototype.chat, processMessage: ChatService.prototype.processMessage };
+    const guidanceModule = require('../../rsi/guidance') as { selectGuidance: typeof selectGuidance };
+    const original = { select: guidanceModule.selectGuidance, chat: LLMClient.prototype.chat };
     let active: ActiveArm | null = null;
 
-    promptModule.getAgentTaskSystemPrompt = () => (active?.instruction ? `${original.prompt()}\n\n${active.instruction}` : original.prompt());
-
-    ChatService.prototype.processMessage = function (this: ChatService, req, ...rest) {
-        const instruction = active?.instruction;
-        if (!instruction) return original.processMessage.call(this, req, ...rest);
-        return original.processMessage.call(this, { ...req, turnSystemPromptPart: [req.turnSystemPromptPart, instruction].filter(Boolean).join('\n\n') }, ...rest);
+    // 팔이 도는 동안에는 이미 승격된 지침도 싣지 않는다 — 기준은 지침 없음이다
+    guidanceModule.selectGuidance = async (audience) => {
+        if (!active) return original.select(audience);
+        return active.instruction && audience.surface === active.surface ? [asGuidance(active.instruction)] : [];
     };
 
     LLMClient.prototype.chat = async function (this: LLMClient, messages, options, onToken, advanced) {
@@ -98,9 +109,8 @@ export function installArmProbe(): ArmProbe {
             }
         },
         uninstall() {
-            promptModule.getAgentTaskSystemPrompt = original.prompt;
+            guidanceModule.selectGuidance = original.select;
             LLMClient.prototype.chat = original.chat;
-            ChatService.prototype.processMessage = original.processMessage;
         },
     };
 }

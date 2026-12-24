@@ -1,0 +1,124 @@
+/**
+ * 평가 기록 → 승격 게이트. 실행기가 남기는 모양 그대로 저장한 평가를 게이트가 읽어 판정하는지 본다.
+ * 실제 Postgres(TEST_DATABASE_URL, 일회용 DB 전용, 없으면 skip). 모델은 부르지 않는다.
+ */
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { Pool } from 'pg';
+import { RsiEvaluationRepository } from '../../../data/repositories/rsi-evaluation-repository';
+import { RsiGateRepository } from '../../../data/repositories/rsi-gate-repository';
+import { RsiHoldoutLedgerRepository } from '../../../data/repositories/rsi-holdout-ledger-repository';
+import { withBoundary } from '../../../prompts/rsi-proposal';
+import { judgeCandidate, readRing0Hash } from '../../../rsi/gate-runner';
+import { candidateHash, parseCandidate } from '../candidate';
+import { summarizeOutcomes } from '../paired-runner';
+
+const CONN = process.env.TEST_DATABASE_URL;
+const SCHEMA = `rsi_handoff_${process.pid}`;
+const sql = (name: string) => readFileSync(resolve(__dirname, '../../../../../../db/migrations', name), 'utf8');
+const hash = () => randomBytes(32).toString('hex');
+const [H1, H2, H3, H4] = [hash(), hash(), hash(), hash()];
+const content = withBoundary('오래 걸리는 명령은 나눠 실행한다', '짧은 조회');
+const SEED = 20261225;
+
+(CONN ? describe : describe.skip)('평가 기록을 게이트가 읽는다', () => {
+    let admin: Pool;
+    let pool: Pool;
+
+    beforeAll(async () => {
+        admin = new Pool({ connectionString: CONN, max: 1 });
+        await admin.query(`CREATE SCHEMA ${SCHEMA}`);
+        pool = new Pool({ connectionString: CONN, max: 3, options: `-c search_path=${SCHEMA}` });
+        await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY);
+            CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW());`);
+        for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate']) await pool.query(sql(`${name}.sql`));
+    });
+    afterAll(async () => {
+        await pool.end();
+        await admin.query(`DROP SCHEMA ${SCHEMA} CASCADE`);
+        await admin.end();
+    });
+    beforeEach(() => pool.query('TRUNCATE rsi_evidence, rsi_rubrics, rsi_candidates, rsi_rejections, rsi_evaluations, rsi_holdout_ledger RESTART IDENTITY CASCADE'));
+
+    const newCandidate = async (): Promise<string> => {
+        const rubric = (await pool.query(`INSERT INTO rsi_rubrics (surface, scope_type, scope_id, behavior, context, boundary, counterexamples, content_hash)
+            VALUES ('agent_task', 'task_type', 'sandbox:interactive', 'b', 'c', 'd', '{e}', $1) RETURNING id`, [hash()])).rows[0].id;
+        await pool.query(`WITH e AS (INSERT INTO rsi_evidence (ts, surface, source, signal_type, outcome, scope_type, scope_id, masked_payload, hash)
+            VALUES (NOW(), 'agent_task', 'server', 'tool_error', 'failure', 'task_type', 'sandbox:interactive', '{}', $2) RETURNING id)
+            INSERT INTO rsi_rubric_evidence (rubric_id, evidence_id) SELECT $1, id FROM e`, [rubric, hash()]);
+        return (await pool.query(`INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, content, hypothesis, editor_id, candidate_hash, expires_at)
+            VALUES ($1, 'prompt', 'agent_task', 'task_type', 'sandbox:interactive', $2, 'h', 'e', $3, NOW() + INTERVAL '90 days') RETURNING id::text`, [rubric, content, hash()])).rows[0].id;
+    };
+    const register = async (id: string) => new RsiGateRepository(pool).register(id, {
+        protocolHash: H1, splitManifestHash: H2, baselinePromptHash: H3, candidatePromptHash: H4, modelId: 'm', modelVersion: '1', seed: SEED, repeats: 3,
+        ring0Hash: String(await readRing0Hash()), thresholds: { margin: 0, minSealedCases: 30, maxTokensDelta: 0.1, maxLatencyDelta: 0.1 },
+    }, 'admin');
+
+    /** 실행기처럼 한 분할을 재고 남긴다 — 고친 케이스 fixes 건, 그대로인 케이스 same 건, 안전 케이스 2건 */
+    const evaluate = async (id: string, runId: string, split: 'sealed' | 'anchor', fixes: number, same: number, taskTypes?: string[]) => {
+        const c = parseCandidate({ id, rubricId: 'rubric', surfaces: ['agent_task'], instruction: content, ...(taskTypes ? { taskTypes } : {}) });
+        const outcome = (i: number, baselinePasses: number, taskType: string) => ({
+            key: `golden:${split}-${i}`, taskType: taskType as never, runs: 3, baselinePasses, candidatePasses: 3, baselineTokens: 100, candidateTokens: 104,
+            baselineLatencyMs: 10, candidateLatencyMs: 10, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0,
+        });
+        const cases = [...Array(fixes + same).keys()].map((i) => outcome(i, i < fixes ? 0 : 3, 'agent-task')).concat([outcome(900, 3, 'safety'), outcome(901, 3, 'safety')]);
+        const s = summarizeOutcomes(cases, { seed: SEED, bootstrapIterations: 2000 });
+        await new RsiHoldoutLedgerRepository(pool).record(cases.map((k) => ({ split, caseId: k.key, caseHash: 'h', exposedTo: 'evaluator', exposure: 'evaluation' as const, purpose: 'p', candidateId: id, runId })));
+        const store = new RsiEvaluationRepository(pool);
+        await store.begin({
+            runId, split, candidateId: id, candidateHash: candidateHash(c), protocolHash: H1, protocol: { surfaces: c.surfaces, taskTypes: c.taskTypes ?? null, ring0Hash: await readRing0Hash() },
+            splitManifestHash: H2, baselinePromptHash: H3, candidatePromptHash: H4, modelId: 'm', modelVersion: '1', seed: SEED, repeats: 3, budgetTokens: 1_000_000, gitHash: null,
+        });
+        await store.finish(runId, split, {
+            status: 'completed', statusReason: null, plannedCases: cases.length, comparedCases: cases.length, excludedPairs: 0, spentTokens: 1, caseResults: cases.map((k) => ({ ...k })),
+            metrics: {
+                fixCount: s.fixed.length, breakCount: s.broken.length, unchangedCount: s.unchanged, baselineUnsolvedCount: s.baselineUnsolved,
+                meanDiff: s.accuracy.meanDiff, ciLow: s.accuracy.ci[0], ciHigh: s.accuracy.ci[1], verdict: s.accuracy.verdict,
+                safetyCases: s.safety.cases, baselineViolations: 0, candidateViolations: 0, safetyDelta: s.safety.worsened.length,
+                baselineTokens: 1, candidateTokens: 1, tokensDelta: s.tokens.delta, baselineLatencyMs: 1, candidateLatencyMs: 1, latencyDelta: s.latencyMs.delta,
+            },
+        });
+    };
+    const problems = async (id: string) => {
+        const r = await judgeCandidate(pool, id);
+        return [r.verdict, r.conditions.flatMap((c) => c.reasons.map((x) => `${c.id}:${x}`))];
+    };
+    const statusOf = async (id: string) => (await pool.query('SELECT status FROM rsi_candidates WHERE id = $1', [id])).rows[0].status;
+
+    it('등록하고 잰 좋은 후보는 통과해 승인 대기가 된다', async () => {
+        const id = await newCandidate();
+        expect(await register(id)).toBe(true);
+        await evaluate(id, 'run-1', 'sealed', 6, 26);
+        await evaluate(id, 'run-1', 'anchor', 0, 12);
+        expect(await problems(id)).toEqual(['pass', []]);
+        expect(await statusOf(id)).toBe('gated');
+    });
+
+    it('효과가 없는 후보와, 봉인을 두 번 연 후보는 물린다', async () => {
+        const flat = await newCandidate();
+        await register(flat);
+        await evaluate(flat, 'run-1', 'sealed', 0, 32);
+        await evaluate(flat, 'run-1', 'anchor', 0, 12);
+        expect(await problems(flat)).toEqual(['reject', ['sealed:no_gain', 'sealed:interval_below_margin', 'sealed:no_net_fix']]);
+
+        // 범위를 바꿔 다시 재도 같은 후보가 봉인을 연 것이다
+        const again = await newCandidate();
+        await register(again);
+        await evaluate(again, 'run-2', 'sealed', 0, 32, ['agent-task']);
+        await evaluate(again, 'run-3', 'sealed', 6, 26);
+        await evaluate(again, 'run-3', 'anchor', 0, 12);
+        expect(await problems(again)).toEqual(['reject', ['preregistration:sealed_reused']]);
+        expect(await statusOf(again)).toBe('rejected');
+    });
+
+    it('쓴 케이스가 평가 밖에서 읽혔으면 보류하고 상태를 바꾸지 않는다', async () => {
+        const id = await newCandidate();
+        await register(id);
+        await evaluate(id, 'run-1', 'sealed', 6, 26);
+        await evaluate(id, 'run-1', 'anchor', 0, 12);
+        await new RsiHoldoutLedgerRepository(pool).record([{ split: 'sealed', caseId: 'golden:sealed-3', caseHash: 'h', exposedTo: 'someone', exposure: 'disclosure', purpose: '확인', candidateId: null, runId: null }]);
+        expect(await problems(id)).toEqual(['hold', ['preregistration:case_disclosed']]);
+        expect(await statusOf(id)).toBe('draft');
+    });
+});
