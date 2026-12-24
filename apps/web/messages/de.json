@@ -1886,7 +1886,8 @@
       "loginFailed": "Anmeldung fehlgeschlagen.",
       "socialLoginHint": "Wenn Sie sich schon einmal mit {providers} angemeldet haben, nutzen Sie bitte die Schaltfläche unten. Das bei der Registrierung gewählte Passwort gilt möglicherweise nicht mehr.",
       "oauthFailed": "Die Anmeldung über den externen Dienst konnte nicht abgeschlossen werden. Bitte versuchen Sie es erneut.",
-      "oauthEmailRequired": "Ihr GitHub-Konto hat keine bestätigte primäre E-Mail-Adresse, daher ist keine Anmeldung möglich. Bestätigen Sie sie in den GitHub-Einstellungen und versuchen Sie es erneut."
+      "oauthEmailRequired": "Ihr GitHub-Konto hat keine bestätigte primäre E-Mail-Adresse, daher ist keine Anmeldung möglich. Bestätigen Sie sie in den GitHub-Einstellungen und versuchen Sie es erneut.",
+      "oauthAccountConflict": "Das Konto zu dieser E-Mail-Adresse ist bereits mit einer anderen Anmeldung desselben Dienstes verknüpft, daher ist keine Anmeldung möglich. Verwenden Sie das bisherige externe Konto oder Ihr Passwort, oder wenden Sie sich an Ihren Administrator."
     },
     "register": {
       "subtitle": "Erstellen Sie ein Konto, um loszulegen",

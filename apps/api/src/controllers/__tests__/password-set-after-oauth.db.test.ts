@@ -35,7 +35,7 @@ describeOrSkip('소셜 로그인으로 확인하고 새 비밀번호 정하기 (
     /** 소셜 로그인으로 가입한 계정 — 비밀번호 기록이 없다 */
     const oauthUser = async (name: string) => {
         const email = `${name}-${TAG}@example.com`;
-        const r = await getAuthService().findOrCreateOAuthUser(email, 'google');
+        const r = await getAuthService().findOrCreateOAuthUser(email, 'google', email);
         created.push(r.user!.id);
         return { user: r.user!, email, token: r.token! };
     };
@@ -87,7 +87,7 @@ describeOrSkip('소셜 로그인으로 확인하고 새 비밀번호 정하기 (
         expect((await put(token, { newPassword: NEW_PASSWORD })).status).toBe(200);
         await audited(user.id, 'password.changed');
 
-        const again = (await getAuthService().findOrCreateOAuthUser(email, 'google')).token!;
+        const again = (await getAuthService().findOrCreateOAuthUser(email, 'google', email)).token!;
         expect(await options(again)).toEqual({ currentPasswordRequired: true, recentOAuthLogin: false });
         const res = await put(again, { newPassword: 'Another@789' });
         expect(res.status).toBe(403);
@@ -100,7 +100,7 @@ describeOrSkip('소셜 로그인으로 확인하고 새 비밀번호 정하기 (
         const { user } = await getAuthService().register({ email, password: PASSWORD });
         created.push(user!.id);
         await mockPool.query(`INSERT INTO audit_logs (action, user_id, resource_type, resource_id) VALUES ('user.register', $1, 'user', $1)`, [user!.id]);
-        const owner = (await getAuthService().findOrCreateOAuthUser(email, 'google')).token!;
+        const owner = (await getAuthService().findOrCreateOAuthUser(email, 'google', email)).token!;
         expect((await login(email, PASSWORD)).status).toBe(401);
         expect(await audited(user!.id, 'user.unverified_credentials_revoked')).toHaveLength(1);
 
