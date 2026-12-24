@@ -10,8 +10,19 @@ import { fileURLToPath } from 'node:url';
 import { isEntrypoint } from './entrypoint.mjs';
 
 export const MANIFEST_PATH = 'docs/rsi/ring0-manifest.json';
-// 매니페스트를 바꾼 PR 은 사람이 이 라벨을 붙여야 자동 병합한다(scripts/pipeline/ring0-review.mjs).
+// 아래 파일을 바꾼 PR 은 사람이 이 라벨을 붙여야 자동 병합한다(scripts/pipeline/ring0-review.mjs).
 export const REVIEW_LABEL = 'ring0-reviewed';
+// 매니페스트와 그것을 지키는 코드 — 해시 검사와 그 검사를 CI 에서 돌리는 시험, 라벨 판정과 그 판정을 부르는 자리.
+// 지키는 코드를 무력하게 고치면 매니페스트를 건드리지 않고 채점기를 바꿀 수 있다.
+export const REVIEWED_PATHS = [
+  MANIFEST_PATH,
+  'scripts/ci/rsi-ring0.mjs',
+  'scripts/ci/rsi-ring0.test.mjs',
+  'scripts/pipeline/ring0-review.mjs',
+  'scripts/pipeline/github.mjs',
+  '.github/workflows/ring0-review.yml',
+  '.github/workflows/auto-merge.yml',
+];
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
 // 이 폴더들만 훑는다. 규칙에 걸리는 파일이 새로 생기면 "미등록" 으로 실패한다 — 등록 없이 늘거나 바뀌지 않게.

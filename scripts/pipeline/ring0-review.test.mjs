@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MANIFEST_PATH, REVIEW_LABEL } from '../ci/rsi-ring0.mjs';
+import { MANIFEST_PATH, REVIEW_LABEL, REVIEWED_PATHS } from '../ci/rsi-ring0.mjs';
 import { orchestrate } from './github.mjs';
 import { commentMarker, reviewRequest, ring0Review } from './ring0-review.mjs';
 
@@ -12,20 +12,22 @@ const labeled = (over = {}) => ({ id: 10, event: 'labeled', label: { name: REVIE
 const push = (timestamp, after) => ({ timestamp, after, activity_type: 'push' });
 // 라벨(10:00) 전에 올린 커밋 b 의 매니페스트가 지금 것(m2)과 같다
 const PUSHES = [push('2026-01-01T09:30:00Z', 'b'), push('2026-01-01T09:00:00Z', 'a')];
-const MANIFESTS = { a: 'm1', b: 'm2', c: 'm3' };
+const BLOBS = { [MANIFEST_PATH]: { a: 'm1', b: 'm2', c: 'm3' }, 'scripts/ci/rsi-ring0.mjs': { a: 's1', b: 's2', c: 's3' } };
 const review = (o = {}) => ring0Review(o.files ?? [manifestFile()], {
     events: () => o.events ?? [labeled()],
     pushes: () => o.pushes ?? PUSHES,
-    manifestAt: sha => MANIFESTS[sha],
+    blobAt: (path, sha) => BLOBS[path]?.[sha] ?? null,
 });
 
 test('a PR that does not touch the Ring 0 manifest is not gated and costs no extra reads', () => {
     const never = () => assert.fail('must not read');
-    assert.equal(ring0Review([{ filename: 'a.js', sha: 'x' }, { filename: `${MANIFEST_PATH}.bak`, sha: 'y' }], { events: never, pushes: never, manifestAt: never }), null);
+    assert.equal(ring0Review([{ filename: 'a.js', sha: 'x' }, { filename: `${MANIFEST_PATH}.bak`, sha: 'y' }], { events: never, pushes: never, blobAt: never }), null);
 });
 
 test('a Ring 0 change merges only with a label a person added', () => {
-    assert.deepEqual(review(), { approved: true, reason: null, manifest: 'm2' });
+    const { state, ...approved } = review();
+    assert.deepEqual(approved, { approved: true, reason: null, paths: [MANIFEST_PATH] });
+    assert.match(state, /^[0-9a-f]{16}$/);
     for (const events of [
         [],
         [labeled({ label: { name: 'documentation' } })],
@@ -39,7 +41,7 @@ test('a Ring 0 change merges only with a label a person added', () => {
     assert.equal(review({ events: [labeled({ actor: { type: 'Bot' } }), labeled({ id: 11, event: 'unlabeled' }), labeled({ id: 12 })] }).approved, true);
 });
 
-test('the label covers only the manifest it was put on', () => {
+test('the label covers only the content it was put on', () => {
     // 라벨 뒤에 매니페스트가 바뀐 커밋이 올라왔다
     const after = push('2026-01-01T11:00:00Z', 'c');
     assert.equal(review({ files: [manifestFile({ sha: 'm3' })], pushes: [after, ...PUSHES] }).approved, false);
@@ -54,13 +56,39 @@ test('the label covers only the manifest it was put on', () => {
     assert.equal(review({ pushes: [after] }).approved, false);
 });
 
-test('removing or moving the manifest is never approved by a label', () => {
+test('the files that guard Ring 0 need the same label, even when the manifest is untouched', () => {
+    for (const filename of REVIEWED_PATHS) {
+        const result = review({ files: [{ filename: 'a.js', sha: 'x' }, { filename, status: 'modified', sha: 'new' }], events: [] });
+        assert.deepEqual([result.approved, result.paths], [false, [filename]]);
+    }
+    const script = sha => ({ filename: 'scripts/ci/rsi-ring0.mjs', status: 'modified', sha });
+    assert.equal(review({ files: [manifestFile(), script('s2')] }).approved, true);
+    // 매니페스트는 본 그대로여도 라벨 뒤에 검사 스크립트가 바뀌었거나, 그때는 없던 파일이 들어왔다
+    assert.equal(review({ files: [manifestFile(), script('s3')] }).approved, false);
+    assert.equal(review({ files: [manifestFile(), { filename: 'scripts/pipeline/ring0-review.mjs', status: 'added', sha: 'n1' }] }).approved, false);
+});
+
+test('the reviewed list names real files and every place that runs the check or the label decision', () => {
+    const root = new URL('../../', import.meta.url);
+    for (const path of REVIEWED_PATHS) assert.ok(existsSync(new URL(path, root)), path);
+    const uses = (dir, pattern) => readdirSync(new URL(dir, root)).filter(file => /\.(mjs|ya?ml)$/.test(file) && pattern.test(readFileSync(new URL(dir + file, root), 'utf8'))).map(file => dir + file);
+    const code = file => !file.endsWith('.test.mjs');
+    const found = [
+        ...uses('scripts/pipeline/', /\bring0(Allows|Review)\(/).filter(code),
+        ...uses('.github/workflows/', /Ring 0 review/),
+        ...uses('scripts/ci/', /\bverify\((repo|root)\b/),
+    ];
+    assert.deepEqual(found.filter(path => !REVIEWED_PATHS.includes(path)), []);
+    assert.ok(found.length >= 6, found.join());
+});
+
+test('removing or moving a reviewed file is never approved by a label', () => {
     assert.equal(review({ files: [manifestFile({ status: 'removed' })] }).approved, false);
     assert.equal(review({ files: [manifestFile({ filename: 'docs/rsi/old.json', previous_filename: MANIFEST_PATH, status: 'renamed' })] }).approved, false);
 });
 
 /** CI 가 통과한 PR 하나로 자동 병합을 돌린다 — 병합 횟수, 남긴 주석, 부른 경로 */
-async function autoMerge({ files = [manifestFile()], events = [], comments = [], pr = {}, commentFails = false } = {}) {
+async function autoMerge({ files = [manifestFile()], events = [], comments = [], pr = {}, commentFails = false, blobError } = {}) {
     const saved = { ...process.env };
     const dir = mkdtempSync(join(tmpdir(), 'pipeline-ring0-')), eventPath = join(dir, 'event.json');
     writeFileSync(eventPath, JSON.stringify({ workflow_run: { event: 'pull_request', conclusion: 'success', head_repository: { full_name: 'o/r' }, head_sha: 'b', pull_requests: [{ number: 1 }], id: 42 } }));
@@ -83,6 +111,7 @@ async function autoMerge({ files = [manifestFile()], events = [], comments = [],
             if (path.startsWith('issues/1/events')) return JSON.stringify([events.slice(0, 1), events.slice(1)]);
             if (path.startsWith('issues/1/comments')) return JSON.stringify([comments]);
             if (path === 'activity?ref=refs%2Fheads%2Ffeat%2Fx%26y&per_page=100') return JSON.stringify(PUSHES);
+            if (path.startsWith('contents/') && blobError) throw Object.assign(new Error('Command failed: gh api'), { stderr: blobError });
             if (path === `contents/${MANIFEST_PATH}?ref=b`) return JSON.stringify({ sha: 'm2' });
             if (path.includes('/runs?')) return JSON.stringify({ workflow_runs: [{ id: 2, head_sha: 'b', conclusion: 'success' }] });
             if (path.endsWith('/protection')) return JSON.stringify({ required_status_checks: { strict: true, contexts: ['CI Gate (Test → Build → Size → Lint)'] } });
@@ -102,11 +131,11 @@ test('auto-merge leaves an unreviewed Ring 0 change open and says so once', asyn
     const first = await autoMerge();
     assert.equal(first.error, undefined);
     assert.equal(first.merges, 0);
-    assert.deepEqual(first.posted, [reviewRequest('m2')]);
-    assert.ok(first.posted[0].includes(REVIEW_LABEL));
-    // 같은 매니페스트로 다시 돌면 되풀이하지 않고, 매니페스트가 바뀌었으면 다시 알린다
+    assert.equal(first.posted.length, 1);
+    assert.ok(first.posted[0].includes(REVIEW_LABEL) && first.posted[0].includes(`- \`${MANIFEST_PATH}\``));
+    // 같은 내용으로 다시 돌면 되풀이하지 않고, 내용이 바뀌었으면 다시 알린다
     assert.deepEqual((await autoMerge({ comments: [{ body: 'LGTM' }, { body: first.posted[0] }] })).posted, []);
-    assert.equal((await autoMerge({ comments: [{ body: reviewRequest('m1') }] })).posted.length, 1);
+    assert.equal((await autoMerge({ comments: first.posted.map(body => ({ body })), files: [manifestFile({ sha: 'm3' })] })).posted.length, 1);
     // 주석을 남기지 못해도 병합하지 않는다
     const silent = await autoMerge({ commentFails: true });
     assert.deepEqual([silent.error, silent.merges], [undefined, 0]);
@@ -118,6 +147,14 @@ test('auto-merge continues once a person labels it, and ordinary PRs are unaffec
     const ordinary = await autoMerge({ files: [{ filename: 'a.js', status: 'modified', changes: 1 }] });
     assert.deepEqual([ordinary.error, ordinary.merges, ordinary.posted], [undefined, 1, []]);
     assert.equal(ordinary.calls.some(c => /issues\/|activity|contents\//.test(c)), false);
+});
+
+test('a file missing at review time blocks quietly; any other read failure stops the run without merging', async () => {
+    const missing = await autoMerge({ events: [labeled()], blobError: 'gh: Not Found (HTTP 404)' });
+    assert.deepEqual([missing.error, missing.merges, missing.posted.length], [undefined, 0, 1]);
+    const broken = await autoMerge({ events: [labeled()], blobError: 'gh: Bad gateway (HTTP 502)' });
+    assert.match(broken.error?.message ?? '', /Command failed/);
+    assert.equal(broken.merges, 0);
 });
 
 test('a truncated file list cannot hide a Ring 0 change', async () => {
@@ -149,12 +186,14 @@ test('the label workflow only signals: no permissions, secrets, checkout or PR t
     assert.doesNotMatch(text, /\$\{\{|uses:|secrets/);
 });
 
+// 개인 토큰으로 붙인 라벨은 사람이 붙인 것과 구별되지 않는다 — 그런 자동화가 생기면 여기서 드러난다.
 test('no workflow puts the review label on by itself', () => {
     const naming = readdirSync(workflows).filter(file => /\.ya?ml$/.test(file) && workflow(file).includes(REVIEW_LABEL));
     assert.deepEqual(naming, ['ring0-review.yml']);
 });
 
-test('the marker is tied to the manifest content', () => {
-    assert.ok(reviewRequest('m2').startsWith(commentMarker('m2')));
-    assert.notEqual(commentMarker('m2'), commentMarker('m1'));
+test('the comment marker is tied to the changed content', () => {
+    const [one, two] = ['m2', 'm3'].map(sha => review({ files: [manifestFile({ sha })], events: [] }));
+    assert.ok(reviewRequest(one).startsWith(commentMarker(one.state)));
+    assert.notEqual(one.state, two.state);
 });

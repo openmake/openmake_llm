@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "cb12be151e7b3e7503e8e11ed00f35f00d9d37bd9e945aaa39db0ee9fef76dcf",
+  "ring0Hash": "b86854ace50efadd603e549b1a3cbbfbbef6199e5416e510b98220a4f63afb3f",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -299,7 +299,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "561b8aa1bc4a47aed47de406225565b46352567d0c53de2d4393b624f6f96a80"
+      "sha256": "d420d247345974ed44b453284a2408c4ba2a557fe6b284e92aa39e9094712965"
     }
   },
   "history": [
@@ -350,8 +350,8 @@
     },
     {
       "date": "2026-12-24",
-      "reason": "매니페스트를 바꾼 PR 은 사람이 ring0-reviewed 라벨을 붙여야 자동 병합한다는 규칙을 프로토콜에 적음",
-      "ring0Hash": "cb12be151e7b3e7503e8e11ed00f35f00d9d37bd9e945aaa39db0ee9fef76dcf"
+      "reason": "매니페스트나 그것을 지키는 코드를 바꾼 PR 은 사람이 ring0-reviewed 라벨을 붙여야 자동 병합한다는 규칙을 프로토콜에 적음",
+      "ring0Hash": "b86854ace50efadd603e549b1a3cbbfbbef6199e5416e510b98220a4f63afb3f"
     }
   ]
 }
