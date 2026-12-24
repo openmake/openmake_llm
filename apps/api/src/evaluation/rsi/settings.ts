@@ -59,3 +59,47 @@ export const RSI_MAX_SEALED_OPENINGS = 3;
 export const RSI_RERUN_REASON_MIN_CHARS = 10;
 /** 후보 지침의 글자 상한 */
 export const RSI_CANDIDATE_MAX_CHARS = 8_000;
+/**
+ * Pareto 보관에서 "달라졌다" 고 치는 최소 단위(정확도 5%p, 위반 1건, 토큰·지연 10%). 이보다 작은 차이는 없는 것으로 본다 —
+ * 그러지 않으면 어느 하나가 1% 라도 다른 후보가 모두 프론트에 남는다.
+ */
+export const RSI_PARETO_UNITS = { accuracy: 0.05, safety: 1, tokens: 0.1, latency: 0.1 } as const;
+/** 봉인 결과 예측(outcome-prediction) */
+export const RSI_PREDICTION = {
+    /** 후보의 진짜 효과가 흩어진 정도의 기본값과, 그 기본값을 후보 몇 개의 기록으로 칠지 */
+    priorSd: 0.1,
+    priorWeight: 10,
+    /** 같은 루브릭·부모의 앞선 결과와 견줄 때 전체 평균을 후보 몇 개로 칠지 */
+    lineageWeight: 2,
+    /** 흩어짐·흔들림의 바닥 — 케이스가 모두 똑같이 바뀌어도 확실하다고 하지 않는다 */
+    minSd: 0.02,
+    /** LLM 판정의 무게(로짓) */
+    judgeWeight: 0.3,
+    /** 0·1 이라고 단언한 확률을 이만큼 안쪽으로 당긴다 */
+    clamp: 0.02,
+    /** 이보다 낮으면 봉인을 열지 않는다 */
+    skipBelow: 0.2,
+    /** 걸렀을 후보 가운데 그래도 평가할 비율 */
+    auditRatio: 0.2,
+    /** 확률이 낮다고 본 후보를 이만큼 실제로 평가해 보고, 그 가운데 향상으로 나온 비율이 이 이하일 때만 거르기 시작한다 */
+    minLowOutcomes: 15,
+    maxMissRate: 0.1,
+} as const;
+
+/** editor 비교(editor-advantage) */
+export const RSI_EDITOR = {
+    /**
+     * 대상이 이보다 적으면 돌리지 않는다. 16개일 때 나을 것 없는 editor 를 바꾸자고 하는 비율이 에이전트 작업 3.2%·채팅 3.9% 이고(12개면 4.7%),
+     * 통과 확률을 10%p 더 올리는 editor 는 58%·75%, 15%p 는 에이전트 작업에서 89% 를 잡는다(가상 모델, 시드 200~2,000개).
+     */
+    minTargets: 16,
+    /** 대상마다 작업유형별로 이만큼의 탐색 케이스를 뽑는다 */
+    casesPerTaskType: 12,
+    repeats: 2,
+    /** 후보 하나를 내는 데 쓸 수 있는 토큰 — 두 editor 가 같다. 넘기면 그 후보를 버린다 */
+    proposalTokens: 40_000,
+    /** 통과 비율의 이득이 이만큼은 돼야 바꿀 값어치가 있다 */
+    minAdvantage: 0.03,
+    /** 한쪽 꼬리 확률 — 같은 초기 editor 에 대한 k 번째 시도는 이것을 k 로 나눈다 */
+    tail: 0.025,
+} as const;
