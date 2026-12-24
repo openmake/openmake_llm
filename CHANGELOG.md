@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.209.1](https://github.com/openmake/openmake_llm/compare/v1.209.0...v1.209.1) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 산출물 검사 실패 뒤의 파일 안내를 이번 실행에서 만든 파일로 좁힌다 ([f6dea0b](https://github.com/openmake/openmake_llm/commit/f6dea0bed169684076de31d31f55e8b2306318c7))
+* **skills:** 악보 스킬에서 절과 가사가 말없이 빠지지 않게 한다 ([6d84f12](https://github.com/openmake/openmake_llm/commit/6d84f124532597e464e1e2ff1f84016da49ba943))
+
 ## [1.209.0](https://github.com/openmake/openmake_llm/compare/v1.208.0...v1.209.0) (2026-12-24)
 
 
