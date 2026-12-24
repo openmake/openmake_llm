@@ -336,8 +336,17 @@ test('물린 후보: 거부한 단계·사유와 관리자가 적은 글을 보�
   try {
     assert.ok(v.text().includes(t.rejectionStages.admin) && v.text().includes(`${t.conditions.sealed}: ${t.reasons.no_gain}`));
     assert.ok(v.text().includes('<b>근거 부족</b>'), '글자 그대로');
-    assert.equal(action(v, 'reject')!.disabled, true);
+    assert.equal(testId(v, 'rsi-actions')!.textContent, `${t.actions.title}${t.blocked.already_decided}`, '누를 수 없는 단추마다 되풀이하지 않고 한 번만');
   } finally { await v.cleanup(); }
+});
+
+test('강등된 후보: 더 할 일이 없다고 한 번만 적는다 — 까닭이 하나라도 다르면 단추와 까닭을 그대로 둔다', async () => {
+  const decided = { allowed: false, blocked_by: 'already_decided' };
+  const done = { ...GATED_ACTIONS, resume: decided, advance: decided, rollback: decided, demote: decided };
+  for (const [actions, buttons] of [[done, 0], [{ ...done, rollback: { allowed: false, blocked_by: 'narrowest' } }, 3]] as const) {
+    const v = await open(promoted({ actions }));
+    try { assert.equal(testId(v, 'rsi-actions')!.querySelectorAll('button').length, buttons); } finally { await v.cleanup(); }
+  }
 });
 
 test('숨은 글자: 상세의 루브릭 네 항목·증거·이유의 필드 이름에서도 드러낸다', async () => {
