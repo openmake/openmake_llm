@@ -9,12 +9,11 @@
 import type { Pool } from 'pg';
 import { getConfig } from '../config/env';
 import { RSI_EVIDENCE } from '../config/rsi';
-import { RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import { RsiEvidenceRepository } from '../data/repositories/rsi-evidence-repository';
-import { RsiRubricRepository } from '../data/repositories/rsi-rubric-repository';
 import { createLogger } from '../utils/logger';
 import { sweepAgentTaskEvidence } from './agent-task-evidence';
 import { settleExpiringPromotions } from './expiry';
+import { purgeStored } from './retention';
 
 const logger = createLogger('RsiEvidence');
 
@@ -24,7 +23,7 @@ export function createEvidenceTick(getPool: () => Pool): () => Promise<void> {
     /** 꺼져 있고 지울 것도 없다 — 다시 켜질 때까지 아무것도 하지 않는다 */
     let idle = false;
     return async () => {
-        const { enabled, candidateTtlDays, rubricDraftRetentionDays, evidenceRetentionDays } = getConfig().rsi;
+        const { enabled } = getConfig().rsi;
         if (enabled) idle = false;
         else if (idle) return;
         try {
@@ -42,15 +41,8 @@ export function createEvidenceTick(getPool: () => Pool): () => Promise<void> {
             logger.warn(`만료 정리 실패(다음 주기에 재시도): ${e instanceof Error ? e.message : String(e)}`);
         }
         try {
-            const evidence = new RsiEvidenceRepository(getPool());
-            if (!enabled && !(await evidence.hasStored())) { idle = true; return; }
-            // 후보 → 루브릭 → 증거 순서로 지운다 — 앞의 것이 잡고 있던 것까지 같은 회차에 정리된다
-            const candidates = await new RsiCandidateRepository(getPool()).expire(candidateTtlDays);
-            const rubrics = await new RsiRubricRepository(getPool()).purge(rubricDraftRetentionDays);
-            const purged = await evidence.purge(evidenceRetentionDays);
-            if (candidates.expired + candidates.purged + rubrics + purged > 0) {
-                logger.info(`보존 정리 — 후보 ${candidates.expired}건 만료·${candidates.purged}건 삭제, 루브릭 ${rubrics}건, 증거 ${purged}건 삭제`);
-            }
+            if (!enabled && !(await new RsiEvidenceRepository(getPool()).hasStored())) { idle = true; return; }
+            await purgeStored(getPool());
         } catch (e) {
             logger.warn(`증거·루브릭 보존 정리 실패(다음 주기에 재시도): ${e instanceof Error ? e.message : String(e)}`);
         }

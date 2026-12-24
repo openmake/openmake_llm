@@ -79,7 +79,7 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT 'user'); CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, total_tokens INTEGER)`);
         for (const name of ['142_chat_requests', '242_rsi_evidence', '243_rsi_rubrics', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions']) await pool.query(sql(`${name}.sql`));
         // 두 번 적용해도 같고, 되돌린 뒤 다시 적용할 수 있다
-        for (const name of ['253_rsi_canary_watch.sql', '253_rsi_canary_watch.sql', 'rollbacks/253_rsi_canary_watch.sql', '253_rsi_canary_watch.sql']) await pool.query(`BEGIN; ${sql(name)}; COMMIT`);
+        for (const name of ['253_rsi_canary_watch.sql', '253_rsi_canary_watch.sql', 'rollbacks/253_rsi_canary_watch.sql', '253_rsi_canary_watch.sql', '254_rsi_collection_prefs.sql']) await pool.query(`BEGIN; ${sql(name)}; COMMIT`);
     });
     afterAll(async () => {
         await pool.end();
@@ -275,6 +275,10 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         await ends(2, { surface: 'chat', ago: '3 days', outcome: 'cancelled' });
         // 이 단계의 대상이 아닌 사용자의 요청은 기준선에 넣지 않는다
         await ends(9, { surface: 'chat', ago: '2 days', model: 'local-llm:qwen3-35b', user: 'other' });
+        // 수집을 끈 관리자의 요청도 넣지 않는다 — 지침이 실렸는지 알 수 없다
+        await pool.query(`INSERT INTO users (id, role) VALUES ('quiet', 'admin')`);
+        await pool.query(`INSERT INTO rsi_collection_prefs (user_id, collecting) VALUES ('quiet', FALSE)`);
+        await ends(8, { surface: 'chat', ago: '2 days', model: 'local-llm:qwen3-35b', user: 'quiet' });
         for (const { id } of [all, family]) await ends(40, { surface: 'chat', guided: id, agent: 'writer', model: 'local-llm:qwen3-35b', tokens: 700 });
         expect(await watchCanaries(pool)).toBe(0);
         // 다른 지침이 실린 턴은 이 지침의 기준선에 든다(24 + 6 + 40)

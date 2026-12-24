@@ -118,7 +118,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW());
             CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, status TEXT, completed_at TIMESTAMPTZ, create_idempotency_key TEXT)`);
         for (const n of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions']) await mockPool.query(sql(`${n}.sql`));
-        await mockPool.query(`BEGIN; ${sql('253_rsi_canary_watch.sql')}; COMMIT`);
+        await mockPool.query(`BEGIN; ${sql('253_rsi_canary_watch.sql')}; ${sql('254_rsi_collection_prefs.sql')}; COMMIT`);
     });
     afterAll(async () => {
         await mockPool.end();
@@ -363,19 +363,24 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         for (const id of [a, b, waiting, other]) await act(id, 'approve');
         for (const id of [a, b, other]) await act(id, 'advance', { to: 'canary:admin' });
         const promotion = async (id: string): Promise<string> => (await detail(id)).promotion.id;
-        const evidence = async (dropped: string[], ago = '1 hour', source = 'server') => mockPool.query(`INSERT INTO rsi_evidence (ts, surface, source, signal_type, outcome, scope_type, scope_id, masked_payload, hash)
-            VALUES (NOW() - $1::interval, 'agent_task', $2, 'task_outcome', 'success', 'task_type', 's', $3, $4)`, [ago, source, { guidance_ids: ['1'], ...(dropped.length ? { guidance_dropped_ids: dropped } : {}) }, hash()]);
-        // 같은 턴에서 둘이 빠져도 한 번이다. 기간 밖의 것, 클라이언트가 올린 것, 넘치지 않은 것은 세지 않는다
+        const evidence = async (dropped: string[], ago = '1 hour', source = 'server', surface = 'agent_task', signal = 'task_outcome') => mockPool.query(`INSERT INTO rsi_evidence (ts, surface, source, signal_type, outcome, scope_type, scope_id, masked_payload, hash)
+            VALUES (NOW() - $1::interval, $5, $2, $6, 'success', 'task_type', 's', $3, $4)`, [ago, source, { guidance_ids: ['1'], ...(dropped.length ? { guidance_dropped_ids: dropped } : {}) }, hash(), surface, signal]);
+        // 같은 턴에서 둘이 빠져도 한 번이다. 기간 밖의 것, 넘치지 않은 것, 클라이언트가 다른 표면의 지침을 적은 것은 세지 않는다
         await evidence([await promotion(a), await promotion(b)]);
         await evidence([await promotion(b)]);
         await evidence([await promotion(a)], '40 days');
-        await evidence([await promotion(a)], '1 hour', 'client');
+        await evidence([await promotion(a)], '1 hour', 'client', 'code_agent');
         await evidence([]);
         const scope = (id: string) => ({ surface: 'agent_task', scope: { type: 'task_type', id } });
         expect((await read('/metrics')).canary.scopes).toEqual([{ ...scope('sandbox:interactive'), live: 2, overflow: 2 }, { ...scope('other'), live: 1, overflow: 0 }]);
         // 적용 중인 것이 없어도 그 기간에 넘친 범위는 보인다
         for (const id of [a, b, other]) await act(id, 'demote');
         expect((await read('/metrics')).canary.scopes).toEqual([{ ...scope('sandbox:interactive'), live: 0, overflow: 2 }]);
+        // 코드 에이전트는 질문의 이벤트마다 적는다 — 끝난 것 하나만 센다
+        const code = await candidate({ surface: 'code_agent', scope: 'code' });
+        await act(code, 'approve');
+        for (const signal of ['tool_error', 'tool_error', 'task_outcome']) await evidence([await promotion(code)], '1 hour', 'client', 'code_agent', signal);
+        expect((await read('/metrics')).canary.scopes).toContainEqual({ surface: 'code_agent', scope: { type: 'task_type', id: 'code' }, live: 0, overflow: 1 });
     });
 
     it('카나리 감시가 견준 수치를 상세와 지표에 싣고, 감시가 내린 것은 자동 강등으로 센다', async () => {

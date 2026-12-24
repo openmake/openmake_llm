@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "31ba5623a1cc4d293273b6f20f524535c4a7c7c3391770407d0df4103d59d01d",
+  "ring0Hash": "4a1ad260834c59fabf05632e49f6a42753d01d6745128fe2863fb7ebb154fc72",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -9,7 +9,11 @@
     },
     "apps/api/src/data/repositories/rsi-canary-watch-repository.ts": {
       "role": "control",
-      "sha256": "26f3e217b103b5ef62b9bd1278988e926529822bbf6d33f41427bdfef94b7b63"
+      "sha256": "3e7ecde304a57c0a0f6ec5ec8d429d8bcd29f768e90ccce8a5f6edc08968874c"
+    },
+    "apps/api/src/data/repositories/rsi-collection-repository.ts": {
+      "role": "control",
+      "sha256": "27a2d84540f67b7905c9e7795f7cf7262e72a8396af8cdcc5386c7aa950b7919"
     },
     "apps/api/src/data/repositories/rsi-editor-repository.ts": {
       "role": "grader",
@@ -41,7 +45,7 @@
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
-      "sha256": "0fee0f2d20abf02bdeb56f853f97125c46e066e057dfc5daa69bd74f567f0e55"
+      "sha256": "1d56426449fb4c853f7632f5e37fa4ec23aab9b4a41d6ea5f7e5743948d6e17d"
     },
     "apps/api/src/evaluation/agent-task-dataset.ts": {
       "role": "grader",
@@ -403,7 +407,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "569ff3cadda5c0a604fec351612aaf11f19b3233f5a1c27aed578e5c210a8cc7"
+      "sha256": "f99abf7316f39b680bb5a3023eba4442f96814e3938e7c577a0612fc70e14e51"
     }
   },
   "history": [
@@ -531,6 +535,11 @@
       "date": "2026-12-24",
       "reason": "카나리 감시가 본 때를 마이크로초까지 적는다 — 같은 밀리초에 기록된 안전 이벤트를 재개한 뒤 다시 세지 않는다",
       "ring0Hash": "31ba5623a1cc4d293273b6f20f524535c4a7c7c3391770407d0df4103d59d01d"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "신호 수집을 끈 사용자를 카나리와 기준선에서 뺀다 — 그 조건을 정하는 저장소를 함께 고정하고 프로토콜 1.12 로",
+      "ring0Hash": "4a1ad260834c59fabf05632e49f6a42753d01d6745128fe2863fb7ebb154fc72"
     }
   ]
 }

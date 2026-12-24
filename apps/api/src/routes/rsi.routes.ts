@@ -2,10 +2,12 @@
  * RSI 클라이언트 라우트 — 데스크톱 앱·CLI(openmake_code)가 증거를 올리고 승격된 지침을 받는다.
  *
  * mount: `/api/rsi` (로그인 토큰 또는 bridge 스코프 API 키, 전용 리미터는 middlewares/setup)
- *   POST /evidence — 증거 묶음(최대 100건) → 202 { accepted, dropped }
+ *   POST /evidence — 증거 묶음(최대 100건) → 202 { accepted, dropped, collecting? }
  *   GET  /guidance?client=&surface=&agent=&model= — { revision, kill_switch, items }. If-None-Match 가 같으면 304
- *   GET  /canary — 시험 중인 지침을 먼저 받아 볼지 → { opted_in, available }. 로그인한 본인만(API 키로는 못 바꾼다)
- *   PUT  /canary { opted_in } — 참여하거나 그만둔다. 지금 참여를 받지 않으면 켤 수 없고(409), 끄기는 언제나 된다
+ *   GET  /canary — 시험 중인 지침을 먼저 받아 볼지 → { opted_in, available, blocked_by }. 로그인한 본인만(API 키로는 못 바꾼다)
+ *   PUT  /canary { opted_in } — 참여하거나 그만둔다. 지금 참여를 받지 않거나 신호 수집을 껐으면 켤 수 없고(409), 끄기는 언제나 된다
+ *   GET  /collection — 개선용 신호를 모으는가 → { collecting, active }. 로그인한 본인만
+ *   PUT  /collection { collecting } — 끄면 새 신호를 저장하지 않고 이미 모은 것도 지운다 → { collecting, active, deleted }
  *
  * @module routes/rsi.routes
  */
@@ -17,6 +19,7 @@ import { getConfig } from '../config/env';
 import { RSI_EVIDENCE } from '../config/rsi';
 import { getPool } from '../data/models/unified-database';
 import { RsiCanaryRepository } from '../data/repositories/rsi-canary-repository';
+import { RsiCollectionRepository } from '../data/repositories/rsi-collection-repository';
 import { requireAuthOrApiKeyScope } from '../middlewares/api-key-auth';
 import { validate, validateQuery } from '../middlewares/validation';
 import { acceptClientEvidence, CLIENT_SURFACES, clientEvidenceSchema, clientName, type ClientEvidenceBatch } from '../rsi/client-evidence';
@@ -39,25 +42,52 @@ function requesterId(req: Request): string {
 
 const canarySchema = z.strictObject({ opted_in: z.boolean() });
 
-/** 지금 참여를 받는가 — 주입이 켜져 있고 참여자 단계가 설정에 있을 때 */
-function canaryAvailable(): boolean {
+const collectionSchema = z.strictObject({ collecting: z.boolean() });
+
+const CANARY_BLOCKED = {
+    not_open: '지금은 참여를 받지 않습니다',
+    collection_off: '개선용 신호 수집을 꺼 두어 참여할 수 없습니다 — 시험 중인 지침은 결과를 지켜봐야 합니다',
+} as const;
+
+/** 참여할 수 없는 까닭 — 주입이 꺼져 있거나 참여자 단계가 설정에 없는가, 이 사용자가 신호 수집을 껐는가. 참여할 수 있으면 null */
+async function canaryBlockedBy(userId: string): Promise<keyof typeof CANARY_BLOCKED | null> {
     const { enabled, injectionEnabled, canaryStages } = getConfig().rsi;
-    return enabled && injectionEnabled && canaryStages.includes('opt_in');
+    if (!enabled || !injectionEnabled || !canaryStages.includes('opt_in')) return 'not_open';
+    return (await new RsiCollectionRepository(getPool()).get(userId)).collecting ? null : 'collection_off';
 }
 
 const router = Router();
 
 router.get('/canary', requireAuth, asyncHandler(async (req: Request, res: Response) => {
-    res.json(success({ opted_in: await new RsiCanaryRepository(getPool()).isOptedIn(requesterId(req)), available: canaryAvailable() }));
+    const userId = requesterId(req);
+    const blockedBy = await canaryBlockedBy(userId);
+    res.json(success({ opted_in: await new RsiCanaryRepository(getPool()).isOptedIn(userId), available: blockedBy === null, blocked_by: blockedBy }));
 }));
 
 router.put('/canary', requireAuth, validate(canarySchema), asyncHandler(async (req: Request, res: Response) => {
     const { opted_in: optedIn } = req.body as z.infer<typeof canarySchema>;
-    const available = canaryAvailable();
-    if (optedIn && !available) throw new AppError('지금은 참여를 받지 않습니다', 409);
-    await new RsiCanaryRepository(getPool()).setOptIn(requesterId(req), optedIn);
+    const userId = requesterId(req);
+    const blockedBy = await canaryBlockedBy(userId);
+    if (optedIn && blockedBy) throw new AppError(CANARY_BLOCKED[blockedBy], 409);
+    await new RsiCanaryRepository(getPool()).setOptIn(userId, optedIn);
     clearGuidanceCache();
-    res.json(success({ opted_in: optedIn, available }));
+    res.json(success({ opted_in: optedIn, available: blockedBy === null, blocked_by: blockedBy }));
+}));
+
+router.get('/collection', requireAuth, asyncHandler(async (req: Request, res: Response) => {
+    const { collecting } = await new RsiCollectionRepository(getPool()).get(requesterId(req));
+    res.json(success({ collecting, active: getConfig().rsi.enabled }));
+}));
+
+// 기능이 꺼져 있어도 바꿀 수 있다 — 켜기 전에 미리 끌 수 있어야 한다
+router.put('/collection', requireAuth, validate(collectionSchema), asyncHandler(async (req: Request, res: Response) => {
+    const { collecting } = req.body as z.infer<typeof collectionSchema>;
+    const preferences = new RsiCollectionRepository(getPool());
+    const deleted = collecting ? 0 : await preferences.turnOff(requesterId(req));
+    if (collecting) await preferences.turnOn(requesterId(req));
+    // 수집을 끄면 카나리의 지침도 받지 않는다
+    clearGuidanceCache();
+    res.json(success({ collecting, active: getConfig().rsi.enabled, deleted }));
 }));
 
 router.use(requireAuthOrApiKeyScope(API_KEY_ACCESS.rsi));

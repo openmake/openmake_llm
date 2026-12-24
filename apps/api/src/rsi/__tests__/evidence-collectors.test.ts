@@ -16,6 +16,7 @@ import { recordChatRequestFireAndForget } from '../../services/chat-service/chat
 import { executeExternalTool } from '../../services/chat-service/external-tool-exec';
 import { agentTaskEvents, sweepAgentTaskEvidence } from '../agent-task-evidence';
 import { chatTurnEvents } from '../chat-evidence';
+import { LIVE_STATUSES } from '../candidate-types';
 import { createEvidenceTick } from '../evidence-scheduler';
 import { guidanceNote } from '../guidance-note';
 
@@ -229,9 +230,11 @@ describe('평가 실행은 증거가 되지 않는다', () => {
 
 describe('주기 작업', () => {
     const pool = { query } as unknown as Pool;
-    const purges = () => query.mock.calls.filter(([sql]) => String(sql).startsWith('DELETE FROM')).map(([sql, params]) => [/FROM (\w+)/.exec(sql)?.[1], params]);
+    const purges = () => query.mock.calls.filter(([sql]) => /DELETE FROM/.test(sql)).map(([sql, params]) => [/DELETE FROM (\w+)/.exec(sql)?.[1], params]);
+    /** 루브릭 정리는 지운 수와, 함께 사라진 승격을 한 줄로 돌려준다 */
+    const rowsFor = (sql: string, storedValue: boolean) => (sql.includes('AS stored') ? [{ stored: storedValue }] : sql.includes('AS purged') ? [{ purged: 0, lost: [] }] : []);
 
-    const stored = (value: boolean) => query.mockImplementation(async (sql: string) => ({ rows: sql.includes('AS stored') ? [{ stored: value }] : [], rowCount: 0 }));
+    const stored = (value: boolean) => query.mockImplementation(async (sql: string) => ({ rows: rowsFor(sql, value), rowCount: 0 }));
     const hour = RSI_EVIDENCE.PURGE_MS;
     afterEach(() => jest.useRealTimers());
 
@@ -253,10 +256,10 @@ describe('주기 작업', () => {
             const tick = createEvidenceTick(() => pool);
             await tick();
             await tick();
-            expect(purges()).toEqual([['rsi_candidates', [90]], ['rsi_rubrics', [30]], ['rsi_evidence', [90]]]);
+            expect(purges()).toEqual([['rsi_evidence', undefined], ['rsi_candidates', [90]], ['rsi_rubrics', [30, LIVE_STATUSES]], ['rsi_evidence', [90]]]);
             jest.advanceTimersByTime(hour);
             await tick();
-            expect(purges()).toHaveLength(6);
+            expect(purges()).toHaveLength(8);
         } finally { delete process.env.RSI_RUBRIC_DRAFT_RETENTION_DAYS; }
     });
 
@@ -269,13 +272,13 @@ describe('주기 작업', () => {
         jest.advanceTimersByTime(hour);
         await tick();
         expect(query.mock.calls.some(([sql]) => String(sql).includes('FROM agent_tasks'))).toBe(true);
-        expect(purges()).toHaveLength(3);
+        expect(purges()).toHaveLength(4);
     });
 
     it('수집이 실패해도 정리는 하고, 밖으로 던지지 않는다', async () => {
         applySettingsOverlay({ RSI_ENABLED: 'true' });
-        query.mockImplementation(async (sql: string) => { if (sql.includes('FROM agent_tasks')) throw new Error('syntax'); return { rows: [], rowCount: 0 }; });
+        query.mockImplementation(async (sql: string) => { if (sql.includes('FROM agent_tasks')) throw new Error('syntax'); return { rows: rowsFor(sql, true), rowCount: 0 }; });
         await expect(createEvidenceTick(() => pool)()).resolves.toBeUndefined();
-        expect(purges()).toHaveLength(3);
+        expect(purges()).toHaveLength(4);
     });
 });

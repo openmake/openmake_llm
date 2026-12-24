@@ -59,7 +59,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY);
             CREATE TABLE organization_members (org_id TEXT, user_id TEXT, PRIMARY KEY (org_id, user_id));
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
-        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '244_rsi_holdout_ledger.sql', '245_rsi_evaluations.sql', '246_rsi_candidates.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '248_rsi_gate.sql']) await pool.query(sql(name));
+        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '244_rsi_holdout_ledger.sql', '245_rsi_evaluations.sql', '246_rsi_candidates.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '254_rsi_collection_prefs.sql']) await pool.query(sql(name));
         candidates = new RsiCandidateRepository(pool);
         cycles = new RsiCycleRepository(pool);
         rubrics = new RsiRubricRepository(pool);
@@ -166,7 +166,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         await candidates.insert(record(id), 90);
         await pool.query(`UPDATE rsi_rubrics SET created_at = NOW() - INTERVAL '100 days'; UPDATE rsi_evidence SET recorded_at = NOW() - INTERVAL '100 days'`);
         expect(await candidates.expire(90)).toEqual({ expired: 0, purged: 0 });
-        expect(await rubrics.purge(90)).toBe(0);
+        expect((await rubrics.purge(90)).purged).toBe(0);
 
         await pool.query('UPDATE rsi_candidates SET expires_at = NOW()');
         // 승인된 것은 여기서 닫지 않는다 — 다시 쟀는지 보고 rsi/expiry 가 정한다
@@ -184,7 +184,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         await pool.query('DELETE FROM rsi_candidates WHERE id = $1', [again]);
         await pool.query(`UPDATE rsi_candidates SET updated_at = NOW() - INTERVAL '91 days'`);
         expect(await candidates.expire(90)).toEqual({ expired: 0, purged: 1 });
-        expect(await rubrics.purge(90)).toBe(1);
+        expect((await rubrics.purge(90)).purged).toBe(1);
         expect(await new RsiEvidenceRepository(pool).purge(90)).toBe(2);
     });
 
@@ -260,6 +260,8 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         await rubrics.purge(90);
         expect(await count('rsi_candidates')).toBe(0);
 
+        await pool.query(sql('rollbacks/254_rsi_collection_prefs.sql'));
+        await pool.query(sql('rollbacks/249_rsi_promotions.sql'));
         await pool.query(sql('rollbacks/248_rsi_gate.sql'));
         await pool.query(sql('rollbacks/246_rsi_candidates.sql'));
         expect((await pool.query(`SELECT table_name FROM information_schema.tables WHERE table_schema = $1 AND table_name LIKE 'rsi_%' ORDER BY 1`, [SCHEMA])).rows.map((r) => r.table_name))

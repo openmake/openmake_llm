@@ -151,7 +151,7 @@ const metrics = object({
 });
 
 const config = object({
-    enabled: flag, injection_enabled: flag, replaces_f2: flag, auto_promote: described(flag, '언제나 false'), kill_switch: flag,
+    enabled: flag, injection_enabled: flag, replaces_f2: flag, proposes_skill_revisions: flag, auto_promote: described(flag, '언제나 false'), kill_switch: flag,
     cycle_budget_tokens: count, eval_budget_tokens: object({ agent_task: count, chat: count }), candidate_ttl_days: count,
     evidence_retention_days: count, rubric_draft_retention_days: count, canary_stages: list(oneOf(['admin', 'opt_in', 'all'])),
     canary_limits: object({ success_drop: number, denial_rise: number, tokens_rise: number, min_samples: count, min_standard_errors: number, safety_demote_users: count }, '카나리 감시의 기준'),

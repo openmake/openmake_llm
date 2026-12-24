@@ -56,7 +56,7 @@ const hash = () => randomBytes(32).toString('hex');
         await admin.query(`CREATE SCHEMA ${SCHEMA}`);
         pool = new Pool({ connectionString: CONN, max: 3, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT 'user')`);
-        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '249_rsi_promotions.sql', '253_rsi_canary_watch.sql']) await pool.query(`BEGIN; ${sql(name)}; COMMIT`);
+        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '249_rsi_promotions.sql', '253_rsi_canary_watch.sql', '254_rsi_collection_prefs.sql']) await pool.query(`BEGIN; ${sql(name)}; COMMIT`);
         promotions = new RsiPromotionRepository(pool);
     });
     afterAll(async () => {
@@ -270,7 +270,7 @@ const hash = () => randomBytes(32).toString('hex');
     });
 
     it('작업에 남긴 지침 스텝을 도구 신호와 함께 읽는다', async () => {
-        await pool.query(`CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, completed_at TIMESTAMPTZ);
+        await pool.query(`CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, completed_at TIMESTAMPTZ, user_id TEXT);
             CREATE TABLE agent_task_steps (task_id TEXT, step_type TEXT, tool_name TEXT, denial JSONB, content TEXT, created_at TIMESTAMPTZ DEFAULT NOW());
             INSERT INTO agent_tasks VALUES ('t', NOW() + INTERVAL '1 minute');`);
         await pool.query(`INSERT INTO agent_task_steps (task_id, step_type, content) VALUES ('t', 'rsi_guidance', $1), ('t', 'tool_result', 'ok'), ('t', 'tool_result', 'Error: x')`, [guidanceNote(['3'])]);

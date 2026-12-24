@@ -10,6 +10,7 @@ import type { RsiCanaryStage } from '../../config/rsi';
 import type { Observed } from '../../rsi/canary-rules';
 import type { EvidenceScopeType, EvidenceSurface } from '../../rsi/evidence-types';
 import { BaseRepository } from './base-repository';
+import { COLLECTED } from './rsi-collection-repository';
 
 export interface WatchedPromotion {
     id: string;
@@ -109,14 +110,14 @@ export class RsiCanaryWatchRepository extends BaseRepository {
         return result.rows[0];
     }
 
-    /** 지금 단계의 대상인 사용자들이 같은 범위에서 이 지침 없이 끝낸 것 — 대부분 카나리를 시작하기 전의 것이다 */
+    /** 지금 단계의 대상인 사용자들이 같은 범위에서 이 지침 없이 끝낸 것 — 대부분 카나리를 시작하기 전의 것이다. 수집을 끈 사용자의 요청은 뺀다: 지침이 실렸는지 알 수 없다 */
     async tallyBaseline(p: WatchedPromotion, o: { since: Date; safetyPolicies: readonly string[]; models: readonly string[] | null }): Promise<Tally> {
         const guided = `SELECT 1 FROM rsi_evidence e WHERE e.surface = $1 AND e.task_ref = r.request_id AND ${GUIDED('$3')}`;
         // 증거를 모으기 전의 요청은 거부와 안전 이벤트를 알 수 없으므로 세지 않는다. 쓰지 않는 인자도 형을 알 수 있게 적는다
         const ends = p.surface === 'chat'
             ? `SELECT r.request_id AS task_ref, '' AS question, CASE r.status WHEN 'ok' THEN 'success' WHEN 'error' THEN 'failure' ELSE 'cancelled' END AS outcome, TRUE AS counted
                  FROM chat_requests r WHERE r.started_at > GREATEST($4::timestamptz, (SELECT MIN(recorded_at) FROM rsi_evidence)) AND ($5::text[] IS NULL OR r.model = ANY($5))
-                  AND $6::text IS NOT NULL AND $7::text IS NOT NULL AND NOT EXISTS (${guided}) AND ${IN_AUDIENCE('r.user_id', '$8', '$9')}`
+                  AND $6::text IS NOT NULL AND $7::text IS NOT NULL AND ${COLLECTED('r.user_id', 'r.started_at')} AND NOT EXISTS (${guided}) AND ${IN_AUDIENCE('r.user_id', '$8', '$9')}`
             : `SELECT e.task_ref, ${QUESTION} AS question, ${LAST_OUTCOME} AS outcome, TRUE AS counted
                  FROM rsi_evidence e WHERE e.surface = $1 AND e.ts > $4 AND ${ENDS}
                   AND CASE $6::text WHEN 'model' THEN e.model_id = ANY($5::text[]) WHEN 'agent' THEN e.agent_id = $7::text ELSE e.scope_type = $6 AND e.scope_id = $7::text END AND ${IN_AUDIENCE('e.user_id', '$8', '$9')}

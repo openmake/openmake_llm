@@ -47,6 +47,8 @@ describeOrSkip('증거 원장 (실제 Postgres)', () => {
         await pool.query(migration);
         // 보존 정리가 루브릭의 인용을 보므로 243 도 있어야 한다
         await pool.query(readFileSync(resolve(DB_DIR, '243_rsi_rubrics.sql'), 'utf8'));
+        // 증거를 넣는 문장이 수집을 끈 사용자를 본다
+        await pool.query(readFileSync(resolve(DB_DIR, '254_rsi_collection_prefs.sql'), 'utf8'));
         repo = new RsiEvidenceRepository(pool);
         applySettingsOverlay({ RSI_ENABLED: 'true' });
     });
@@ -134,6 +136,6 @@ describeOrSkip('증거 원장 (실제 Postgres)', () => {
         await pool.query(rollback);
         await pool.query(rollback);
         const { rows } = await pool.query('SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY 1', [SCHEMA]);
-        expect(rows.map((r) => r.table_name)).toEqual(['agent_task_steps', 'agent_tasks', 'users']);
+        expect(rows.map((r) => r.table_name)).toEqual(['agent_task_steps', 'agent_tasks', 'rsi_collection_prefs', 'users']);
     });
 });

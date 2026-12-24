@@ -3,7 +3,7 @@
  *
  * 모델이 정하는 것은 종류와 글뿐이다.
  *   · 표면과 범위는 루브릭에서 물려받는다. 답에 범위를 적을 자리가 없고, 범위가 정해지지 않은 루브릭은 옮기지 않는다
- *   · 도구 가이드는 근거 증거에 나온 도구만, 스킬 개정은 그 에이전트에 배정된 공용 스킬만 가리킬 수 있다
+ *   · 도구 가이드는 근거 증거에 나온 도구만, 스킬 개정은 그 에이전트에 배정된 공용 스킬만 가리킬 수 있다. 스킬 개정은 RSI_PROPOSE_SKILL_REVISIONS 를 켰을 때만 제안한다
  *   · 편집 예산(글자·줄)을 넘거나, 지시문·주소·승인 우회처럼 보이면 버린다
  *   · 경계 문장은 늘 글의 마지막 줄에 붙는다
  * 검증을 통과한 답도 비평(rsi/critic)을 거쳐야 저장된다. 저장한 후보는 초안이다. 원본 스킬도 프롬프트도 고치지 않는다 — 스킬 개정은 "그 범위에서 쓸 새 판" 의 제안이고, 적용은 게이트와 승인 뒤의 일이다.
@@ -114,9 +114,9 @@ export function validateProposal(raw: unknown, ctx: ProposalContext): ProposalVe
     return { ok: true, proposal: { kind, surface, scopeType, scopeId, target: target || null, replaces, content, parentVersion, hypothesis } };
 }
 
-/** 개정 대상으로 보여 줄 스킬 — 그 에이전트에 배정된 공용 스킬만. 개인 스킬과 확장이 설치한 스킬은 뺀다 */
+/** 개정 대상으로 보여 줄 스킬 — 그 에이전트에 배정된 공용 스킬만. 개인 스킬과 확장이 설치한 스킬은 뺀다. 스킬 개정을 켜지 않았으면 없다(그러면 종류도 보이지 않는다) */
 async function revisableSkills(rubric: ProposableRubric): Promise<ProposalSkill[]> {
-    if (rubric.scope_type !== 'agent') return [];
+    if (rubric.scope_type !== 'agent' || !getConfig().rsi.proposesSkillRevisions) return [];
     const skills = await getSkillRuntime().getSkillsForAgent(rubric.scope_id);
     return skills
         .filter((s) => (s.isPublic || s.createdBy === null) && s.extensionId === null && s.content !== '' && s.content.length <= RSI_PROPOSAL.SKILL_MAX_CHARS)

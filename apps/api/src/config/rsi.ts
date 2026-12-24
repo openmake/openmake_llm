@@ -95,8 +95,10 @@ export const RSI_EVIDENCE = {
     MAX_ENTRIES: 30,
     /** 클라이언트가 한 번에 올리는 이벤트 수 */
     CLIENT_BATCH_MAX: 100,
+    /** 클라이언트가 적는, 상한을 넘어 넣지 못한 지침의 수 */
+    CLIENT_DROPPED_MAX: 8,
     /** 같은 종류인지 가를 때 보지 않는 값 — 횟수·시간·차례와 그 실행에만 속한 해시. 넣으면 같은 실패가 저마다 다른 종류가 된다 */
-    INSTANCE_KEYS: ['count', 'client_version', 'question', 'n', 'turns', 'tool_calls', 'tool_errors', 'denied', 'seconds', 'target', 'guidance_ids', 'guidance_dropped_ids'],
+    INSTANCE_KEYS: ['count', 'client_version', 'question', 'n', 'turns', 'tool_calls', 'tool_errors', 'denied', 'seconds', 'target', 'guidance_ids', 'guidance_dropped_ids', 'guidance_revision'],
 } as const;
 
 /** 루브릭 생성(rsi/rubric) — 실패 증거 묶음에서 초안을 만드는 LLM 호출과 검증의 상한 */
@@ -239,6 +241,8 @@ export const rsiEnvShape = {
     RSI_ALLOW_SAME_MODEL_CRITIC: flag,
     /** 한 조직 사용자들의 증거로 만든 루브릭도 관리자가 고르지 않고 후보로 올린다. 조직이 하나뿐인 설치에서만 켠다 — 여럿이면 한 조직의 말이 다른 조직의 지침이 된다 */
     RSI_ALLOW_SINGLE_ORG_EVIDENCE: flag,
+    /** 스킬 개정도 제안한다. 봉인 평가가 스킬 본문의 변경을 재지 못해 게이트에서 늘 보류되므로 기본은 제안하지 않는다 */
+    RSI_PROPOSE_SKILL_REVISIONS: flag,
     /** 옛 F2 휴리스틱 제안을 멈추고 RSI 제안기만 쓴다. RSI_ENABLED 가 꺼져 있으면 효과가 없다(F2 는 그대로) */
     RSI_REPLACE_F2: flag,
     /** 승격은 사람이 승인한다. 켤 수 없는 플래그라 true 를 주면 무시하지 않고 부팅을 멈춘다 */
@@ -276,6 +280,8 @@ export interface RsiConfig {
     allowSameModelCritic: boolean;
     /** 한 조직 사용자들의 증거만으로도 후보를 만드는가 */
     allowSingleOrgEvidence: boolean;
+    /** 스킬 개정을 제안하는가 */
+    proposesSkillRevisions: boolean;
     /** 늘 false — 타입으로도 고정한다 */
     autoPromote: false;
     cycleBudgetTokens: number;
@@ -294,6 +300,7 @@ export function toRsiConfig(env: RsiEnv): RsiConfig {
         replacesF2: env.RSI_ENABLED === 'true' && env.RSI_REPLACE_F2 === 'true',
         allowSameModelCritic: env.RSI_ALLOW_SAME_MODEL_CRITIC === 'true',
         allowSingleOrgEvidence: env.RSI_ALLOW_SINGLE_ORG_EVIDENCE === 'true',
+        proposesSkillRevisions: env.RSI_PROPOSE_SKILL_REVISIONS === 'true',
         autoPromote: false,
         cycleBudgetTokens: env.RSI_CYCLE_BUDGET_TOKENS,
         evalBudgetTokens: { agent_task: env.RSI_EVAL_BUDGET_AGENT_TASK_TOKENS, chat: env.RSI_EVAL_BUDGET_CHAT_TOKENS },

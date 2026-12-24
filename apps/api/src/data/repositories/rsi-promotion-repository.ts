@@ -126,13 +126,17 @@ export class RsiPromotionRepository extends BaseRepository {
         return result.rows.length > 0;
     }
 
-    /** 이 사용자에게 적용 중인 지침 — 전체 적용이거나, 사용자가 그 카나리 단계의 대상일 때. 멈춘 것은 뺀다. 먼저 승인된 것부터 */
+    /**
+     * 이 사용자에게 적용 중인 지침 — 전체 적용이거나, 사용자가 그 카나리 단계의 대상일 때. 멈춘 것은 뺀다. 먼저 승인된 것부터.
+     * 신호 수집을 끈 사용자에게는 카나리의 지침을 주지 않는다 — 나빠져도 감시가 볼 수 없다.
+     */
     async listApplicable(p: { surface: EvidenceSurface; userId: string; canaryStages: readonly RsiCanaryStage[]; limit: number }): Promise<GuidanceItem[]> {
         const result = await this.query<Omit<GuidanceItem, 'expires_at' | 'scope'> & { scope_type: GuidanceItem['scope']['type']; scope_id: string; expires_at: Date }>(
             `SELECT p.id::text, c.kind, c.scope_type, c.scope_id, c.content AS text, c.expires_at, p.stage
                FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id
               WHERE c.surface = $1 AND c.status = p.stage AND c.expires_at > NOW() AND p.paused_at IS NULL
-                AND (p.stage = 'active' OR (p.stage = 'canary' AND p.canary_stage = ANY($3::text[]) AND (
+                AND (p.stage = 'active' OR (p.stage = 'canary' AND p.canary_stage = ANY($3::text[])
+                    AND NOT EXISTS (SELECT 1 FROM rsi_collection_prefs cp WHERE cp.user_id = $2 AND NOT cp.collecting) AND (
                         p.canary_stage = 'all' OR ${IS_ADMIN('$2')}
                         OR (p.canary_stage = 'opt_in' AND EXISTS (SELECT 1 FROM rsi_canary_opt_ins o WHERE o.user_id = $2)))))
               ORDER BY (p.stage = 'active') DESC, p.id LIMIT $4`,

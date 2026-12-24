@@ -1,0 +1,173 @@
+/**
+ * 신호 수집 끄기(254)와, 근거를 잃은 지침의 감사 기록 — 실제 Postgres(TEST_DATABASE_URL, 일회용 DB 전용, 없으면 skip).
+ */
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { Pool } from 'pg';
+
+const mockAudit = jest.fn();
+jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: mockAudit }) }));
+
+import { applySettingsOverlay } from '../../config/env';
+import { RsiCollectionRepository } from '../../data/repositories/rsi-collection-repository';
+import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
+import { RsiPromotionRepository } from '../../data/repositories/rsi-promotion-repository';
+import { sweepAgentTaskEvidence } from '../agent-task-evidence';
+import { appendEvidence } from '../evidence-ledger';
+import { purgeStored } from '../retention';
+
+const CONN = process.env.TEST_DATABASE_URL;
+const SCHEMA = `rsi_collection_${process.pid}`;
+const sql = (name: string) => readFileSync(resolve(__dirname, '../../../../../db/migrations', name), 'utf8');
+const hash = () => randomBytes(32).toString('hex');
+
+(CONN ? describe : describe.skip)('신호 수집 끄기(254)', () => {
+    let admin: Pool;
+    let pool: Pool;
+    let evidence: RsiEvidenceRepository;
+    let collection: RsiCollectionRepository;
+
+    const signal = (userId: string | null, ts?: Date) => appendEvidence([{
+        surface: 'chat', signalType: 'tool_error', outcome: 'failure', scope: { type: 'task_type', id: 'chat' }, userId, ts, payload: { tool: 'web' },
+    }], evidence);
+    const owners = async () => (await pool.query<{ user_id: string | null }>('SELECT user_id FROM rsi_evidence ORDER BY id')).rows.map((r) => r.user_id);
+    const task = (id: string, userId: string | null, minutesAgo: number) => pool.query(
+        `INSERT INTO agent_tasks (id, user_id, goal, status, completed_at) VALUES ($1, $2, 'g', 'failed', NOW() - make_interval(mins => $3))`, [id, userId, minutesAgo]);
+    const toolError = (taskId: string, tool: string, minutesAgo: number) => pool.query(
+        `INSERT INTO agent_task_steps (task_id, step_number, step_type, tool_name, content, created_at) VALUES ($1, 1, 'tool_result', $2, 'Error: x', NOW() - make_interval(mins => $3))`, [taskId, tool, minutesAgo]);
+    /** 이 사용자들의 증거에서 나온 지침 하나. 승격과 후보의 id 를 돌려준다 */
+    const guidance = async (users: string[], stage: 'approved' | 'canary' | 'active' | 'demoted', canaryStage: string | null = null) => {
+        const rubric = (await pool.query(`INSERT INTO rsi_rubrics (surface, scope_type, scope_id, behavior, context, boundary, counterexamples, content_hash)
+            VALUES ('chat', 'task_type', 'chat', 'b', 'c', 'd', '{e}', $1) RETURNING id`, [hash()])).rows[0].id;
+        for (const user of users) await pool.query(`WITH e AS (INSERT INTO rsi_evidence (ts, user_id, surface, signal_type, outcome, scope_type, scope_id, hash)
+            VALUES (NOW(), $2, 'chat', 'tool_error', 'failure', 'task_type', 'chat', $3) RETURNING id) INSERT INTO rsi_rubric_evidence SELECT $1, id FROM e`, [rubric, user, hash()]);
+        const c = (await pool.query(`INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, content, hypothesis, editor_id, candidate_hash, status, expires_at)
+            VALUES ($1, 'prompt', 'chat', 'task_type', 'chat', '글', 'h', 'e', $2, $3, NOW() + INTERVAL '9 days') RETURNING id::text, candidate_hash`, [rubric, hash(), stage])).rows[0];
+        const report = (await pool.query(`INSERT INTO rsi_gate_reports (candidate_id, candidate_hash, verdict, gate_version, ring0_hash, report) VALUES ($1, $2, 'pass', 2, 'r', '{}') RETURNING id`, [c.id, c.candidate_hash])).rows[0].id;
+        const id = (await pool.query(`INSERT INTO rsi_promotions (candidate_id, gate_report_id, stage, canary_stage, approved_by) VALUES ($1, $2, $3, $4, 'root') RETURNING id::text`, [c.id, report, stage, canaryStage])).rows[0].id;
+        return { id: id as string, candidate: c.id as string, hash: c.candidate_hash as string };
+    };
+    const applicable = async (userId: string) => (await new RsiPromotionRepository(pool).listApplicable({ surface: 'chat', userId, canaryStages: ['admin', 'opt_in', 'all'], limit: 50 })).map((g) => g.id);
+
+    beforeAll(async () => {
+        admin = new Pool({ connectionString: CONN, max: 1 });
+        await admin.query(`CREATE SCHEMA ${SCHEMA}`);
+        pool = new Pool({ connectionString: CONN, max: 4, options: `-c search_path=${SCHEMA}` });
+        await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT 'user');
+            CREATE TABLE agent_tasks (LIKE public.agent_tasks INCLUDING DEFAULTS); CREATE TABLE agent_task_steps (LIKE public.agent_task_steps INCLUDING DEFAULTS)`);
+        for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions', '253_rsi_canary_watch',
+            // 두 번 적용해도 같고, 되돌린 뒤 다시 적용할 수 있다
+            '254_rsi_collection_prefs', '254_rsi_collection_prefs', 'rollbacks/254_rsi_collection_prefs', '254_rsi_collection_prefs']) await pool.query(`BEGIN; ${sql(`${name}.sql`)}; COMMIT`);
+        evidence = new RsiEvidenceRepository(pool);
+        collection = new RsiCollectionRepository(pool);
+    });
+    afterAll(async () => {
+        await pool.end();
+        await admin.query(`DROP SCHEMA ${SCHEMA} CASCADE`);
+        await admin.end();
+    });
+    beforeEach(async () => {
+        mockAudit.mockReset().mockResolvedValue(undefined);
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        await pool.query('TRUNCATE users, agent_tasks, agent_task_steps, rsi_evidence, rsi_rubrics, rsi_candidates, rsi_promotions, rsi_gate_reports RESTART IDENTITY CASCADE');
+        await pool.query(`INSERT INTO users VALUES ('root', 'admin'), ('off', 'user'), ('on', 'user')`);
+    });
+    afterEach(() => applySettingsOverlay({}));
+
+    it('끄면 이미 모은 것을 지우고 새 것을 넣지 않는다 — 다른 사용자와 손님의 것은 그대로다', async () => {
+        for (const user of ['off', 'on', 'off', null]) await signal(user);
+        expect(await collection.turnOff('off')).toBe(2);
+        expect(await signal('off')).toBe(0);
+        expect(await signal('on')).toBe(1);
+        expect(await owners()).toEqual(['on', null, 'on']);
+        expect(await collection.get('off')).toMatchObject({ collecting: false });
+        expect(await collection.get('on')).toEqual({ collecting: true, changedAt: null });
+    });
+
+    it('다시 켜면 그 뒤의 것만 모은다. 켜져 있는 것을 또 켜도 기준이 되는 때는 바뀌지 않는다', async () => {
+        await collection.turnOn('on');
+        expect(await collection.get('on')).toEqual({ collecting: true, changedAt: null });
+        await collection.turnOff('off');
+        await collection.turnOn('off');
+        const { changedAt } = await collection.get('off');
+        await collection.turnOn('off');
+        expect(await collection.get('off')).toEqual({ collecting: true, changedAt });
+        expect(await signal('off', new Date(Date.now() - 60_000))).toBe(0);
+        // 신호의 시각은 이 프로세스가, 켠 때는 DB 가 적는다 — 두 시계의 차이만큼 물려 둔다
+        await pool.query(`UPDATE rsi_collection_prefs SET changed_at = changed_at - INTERVAL '5 seconds'`);
+        expect(await signal('off')).toBe(1);
+    });
+
+    it('끈 사용자의 작업은 읽지도 세지도 않고, 꺼 둔 동안 끝난 작업과 그동안의 도구 신호는 다시 켠 뒤에도 옮기지 않는다', async () => {
+        await task('t-on', 'on', 30);
+        await task('t-off', 'off', 30);
+        await collection.turnOff('off');
+        expect((await evidence.listUnrecordedTerminalTasks({ lookbackHours: 24, limit: 10 })).map((t) => t.id)).toEqual(['t-on']);
+        expect(await evidence.agentTaskCoverage(24)).toEqual({ terminal: 1, recorded: 0 });
+        expect(await sweepAgentTaskEvidence(pool)).toBe(1);
+        await collection.turnOn('off');
+        await pool.query(`UPDATE rsi_collection_prefs SET changed_at = NOW() - INTERVAL '10 minutes'`);
+        await task('t-later', 'off', 1);
+        await toolError('t-later', 'before', 20);
+        await toolError('t-later', 'after', 5);
+        expect(await sweepAgentTaskEvidence(pool)).toBe(2);
+        expect((await pool.query(`SELECT task_ref, masked_payload->>'tool' AS tool FROM rsi_evidence WHERE user_id = 'off' ORDER BY id`)).rows)
+            .toEqual([{ task_ref: 't-later', tool: null }, { task_ref: 't-later', tool: 'after' }]);
+        expect(await evidence.agentTaskCoverage(24)).toEqual({ terminal: 2, recorded: 2 });
+    });
+
+    it('끈 사용자는 시험 중인 지침을 받지 않는다 — 전체에 적용된 것은 받는다', async () => {
+        const [active, everyone, opted, admins] = [await guidance(['on'], 'active'), await guidance(['on'], 'canary', 'all'), await guidance(['on'], 'canary', 'opt_in'), await guidance(['on'], 'canary', 'admin')];
+        await pool.query(`INSERT INTO rsi_canary_opt_ins VALUES ('off')`);
+        expect(await applicable('off')).toEqual([active.id, everyone.id, opted.id]);
+        expect(await applicable('root')).toEqual([active.id, everyone.id, opted.id, admins.id]);
+        for (const user of ['off', 'root']) {
+            await collection.turnOff(user);
+            expect(await applicable(user)).toEqual([active.id]);
+            await collection.turnOn(user);
+            expect((await applicable(user)).length).toBeGreaterThan(1);
+        }
+    });
+
+    it('끄는 순간에 들어간 신호는 보존 정리가 지운다', async () => {
+        await collection.turnOff('off');
+        await pool.query(`INSERT INTO rsi_evidence (ts, user_id, surface, signal_type, outcome, scope_type, scope_id, hash) VALUES (NOW(), 'off', 'chat', 'tool_error', 'failure', 'task_type', 'chat', $1)`, [hash()]);
+        await signal('on');
+        await purgeStored(pool);
+        expect(await owners()).toEqual(['on']);
+    });
+
+    it.each<[string, (user: string) => Promise<unknown>]>([
+        ['수집을 끄면', (user) => collection.turnOff(user)],
+        ['계정이 지워지면', (user) => pool.query('DELETE FROM users WHERE id = $1', [user])],
+    ])('%s 그 사람의 증거만으로 만든 지침이 지워지고, 적용 중이던 것만 감사 기록에 남는다. 누구의 것이었는지는 적지 않는다', async (_name, leave) => {
+        const lost = await guidance(['off'], 'canary', 'admin');
+        await guidance(['off'], 'demoted');
+        const kept = await guidance(['off', 'on'], 'active');
+        await leave('off');
+        await purgeStored(pool);
+        expect((await pool.query('SELECT id::text FROM rsi_promotions')).rows).toEqual([{ id: kept.id }]);
+        expect(mockAudit).toHaveBeenCalledTimes(1);
+        const [entry] = mockAudit.mock.calls[0];
+        expect(entry).toMatchObject({
+            action: 'rsi.candidate_removed', resourceId: lost.candidate,
+            details: { by: 'system:retention', from: 'canary:admin', promotion: lost.id, candidate_hash: lost.hash, kind: 'prompt', surface: 'chat', scope: 'task_type:chat' },
+        });
+        expect(JSON.stringify(entry)).not.toContain('"off"');
+        // 다음 회차에는 남길 것이 없다
+        await purgeStored(pool);
+        expect(mockAudit).toHaveBeenCalledTimes(1);
+    });
+
+    it('감사 기록에 실패해도 정리는 끝까지 한다', async () => {
+        mockAudit.mockRejectedValue(new Error('db'));
+        for (let i = 0; i < 2; i++) await guidance(['off'], 'active');
+        await collection.turnOff('off');
+        await signal('on');
+        await pool.query(`UPDATE rsi_evidence SET recorded_at = NOW() - INTERVAL '91 days'`);
+        await expect(purgeStored(pool)).resolves.toBeUndefined();
+        expect(mockAudit).toHaveBeenCalledTimes(2);
+        expect(await owners()).toEqual([]);
+    });
+});

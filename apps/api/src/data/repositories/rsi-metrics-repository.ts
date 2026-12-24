@@ -112,15 +112,16 @@ export class RsiMetricsRepository extends BaseRepository {
 
     /**
      * 범위마다 적용 중인 지침의 수와, 상한을 넘어 그 범위의 지침이 빠진 채팅 턴·작업의 수. 많이 넘친 것부터.
-     * 넘침은 지침이 실린 증거에만 있다 — 그 조건을 함께 적어 부분 인덱스(253)를 쓴다.
+     * 넘침은 지침이 실린 증거에만 있다 — 그 조건을 함께 적어 부분 인덱스(253)를 쓴다. 클라이언트는 한 질문의 이벤트마다 적으므로 끝난 것 하나만 세고,
+     * 같은 표면의 지침에만 센다(클라이언트가 채팅·작업의 지침을 넘쳤다고 할 수 없다).
      */
     async guidanceScopes(days: number, limit: number): Promise<ScopeLoadRow[]> {
         const result = await this.query<ScopeLoadRow>(
-            `WITH dropped AS (SELECT e.id, d.promotion_id FROM rsi_evidence e CROSS JOIN LATERAL jsonb_array_elements_text(e.masked_payload->'guidance_dropped_ids') AS d(promotion_id)
-                               WHERE e.masked_payload ? 'guidance_ids' AND e.masked_payload ? 'guidance_dropped_ids' AND e.source = 'server' AND e.ts > NOW() - make_interval(days => $1))
+            `WITH dropped AS (SELECT e.id, e.surface, d.promotion_id FROM rsi_evidence e CROSS JOIN LATERAL jsonb_array_elements_text(e.masked_payload->'guidance_dropped_ids') AS d(promotion_id)
+                               WHERE e.masked_payload ? 'guidance_ids' AND e.masked_payload ? 'guidance_dropped_ids' AND (e.source = 'server' OR e.signal_type = 'task_outcome') AND e.ts > NOW() - make_interval(days => $1))
              SELECT c.surface, c.scope_type, c.scope_id, (COUNT(DISTINCT p.id) FILTER (WHERE p.stage IN ('canary', 'active') AND c.status = p.stage AND c.expires_at > NOW()))::int AS live,
                     COUNT(DISTINCT d.id)::int AS overflow
-               FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id LEFT JOIN dropped d ON d.promotion_id = p.id::text
+               FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id LEFT JOIN dropped d ON d.promotion_id = p.id::text AND d.surface = c.surface
               GROUP BY c.surface, c.scope_type, c.scope_id
              HAVING COUNT(DISTINCT d.id) > 0 OR COUNT(*) FILTER (WHERE p.stage IN ('canary', 'active') AND c.status = p.stage AND c.expires_at > NOW()) > 0
               ORDER BY overflow DESC, live DESC, c.surface, c.scope_type, c.scope_id LIMIT $2`, [days, limit]);

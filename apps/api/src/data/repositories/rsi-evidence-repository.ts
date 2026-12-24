@@ -7,6 +7,7 @@ import type { EvidenceRow } from '../../rsi/evidence-types';
 import { GUIDANCE_STEP_TYPE } from '../../rsi/guidance-note';
 import type { AgentTaskStepDenial } from '../../services/agent-task/step-denial';
 import { BaseRepository } from './base-repository';
+import { COLLECTED } from './rsi-collection-repository';
 
 /** 끝난 작업 한 건 — 본문(goal·result)은 읽지 않는다 */
 export interface TerminalTaskRow {
@@ -42,21 +43,22 @@ const notEvalSql = (param: string): string => `COALESCE(t.create_idempotency_key
 const EVAL_TASK_KEY_PATTERN = `${EVAL_TASK_KEY_PREFIX}%`;
 
 export class RsiEvidenceRepository extends BaseRepository {
-    /** 한 문장으로 넣는다 — 일부만 들어가는 일이 없다. 이미 있는 dedupe_key 는 건너뛴다. */
+    /** 한 문장으로, 받은 차례대로 넣는다 — 일부만 들어가는 일이 없다. 이미 있는 dedupe_key 와, 수집을 끈 사용자의 신호는 건너뛴다. */
     async insertMany(rows: readonly EvidenceRow[]): Promise<number> {
         if (rows.length === 0) return 0;
         const result = await this.query(
             `INSERT INTO rsi_evidence (ts, user_id, surface, source, signal_type, outcome, scope_type, scope_id, agent_id, model_id, task_ref, masked_payload, hash, dedupe_key)
              SELECT ts, user_id, surface, source, signal_type, outcome, scope_type, scope_id, agent_id, model_id, task_ref, masked_payload, hash, dedupe_key
                FROM jsonb_to_recordset($1::jsonb) AS r(ts timestamptz, user_id text, surface text, source text, signal_type text, outcome text,
-                    scope_type text, scope_id text, agent_id text, model_id text, task_ref text, masked_payload jsonb, hash text, dedupe_key text)
+                    scope_type text, scope_id text, agent_id text, model_id text, task_ref text, masked_payload jsonb, hash text, dedupe_key text, seq int)
+              WHERE ${COLLECTED('r.user_id', 'r.ts')} ORDER BY r.seq
              ON CONFLICT (dedupe_key) DO NOTHING`,
-            [JSON.stringify(rows)],
+            [JSON.stringify(rows.map((row, seq) => ({ ...row, seq })))],
         );
         return result.rowCount ?? 0;
     }
 
-    /** 아직 증거로 옮기지 않은 끝난 작업 — 오래된 것부터. 평가가 만든 작업은 뺀다. */
+    /** 아직 증거로 옮기지 않은 끝난 작업 — 오래된 것부터. 평가가 만든 작업과 수집을 끈 사용자의 작업은 뺀다(두면 넣지 못한 채 회차마다 다시 읽는다). */
     async listUnrecordedTerminalTasks(p: { lookbackHours: number; limit: number }): Promise<TerminalTaskRow[]> {
         const result = await this.query<TerminalTaskRow>(
             `SELECT t.id, t.user_id, t.status, t.model, t.error, t.failure_class, t.completion_path, t.judge_verdict, t.verification_status,
@@ -64,7 +66,7 @@ export class RsiEvidenceRepository extends BaseRepository {
                FROM agent_tasks t
               WHERE t.status IN ('completed', 'failed', 'cancelled')
                 AND t.completed_at > NOW() - make_interval(hours => $1)
-                AND ${notEvalSql('$3')}
+                AND ${notEvalSql('$3')} AND ${COLLECTED('t.user_id', 't.completed_at')}
                 AND NOT EXISTS (SELECT 1 FROM rsi_evidence e WHERE e.dedupe_key = encode(sha256(convert_to(${END_KEY_SQL}, 'UTF8')), 'hex'))
               ORDER BY t.completed_at LIMIT $2`,
             [p.lookbackHours, p.limit, EVAL_TASK_KEY_PATTERN],
@@ -80,7 +82,7 @@ export class RsiEvidenceRepository extends BaseRepository {
                FROM agent_task_steps s
                JOIN agent_tasks t ON t.id = s.task_id
               WHERE s.task_id = ANY($1::text[]) AND (s.step_type = $2 OR (s.step_type = 'tool_result' AND (s.denial IS NOT NULL OR s.content LIKE 'Error:%')))
-                AND s.created_at <= t.completed_at
+                AND s.created_at <= t.completed_at AND ${COLLECTED('t.user_id', 's.created_at')}
                 AND s.created_at > COALESCE((SELECT MAX(e.ts) FROM rsi_evidence e
                                               WHERE e.task_ref = s.task_id AND e.surface = 'agent_task' AND e.signal_type = 'task_outcome'), '-infinity'::timestamptz)
               ORDER BY s.created_at`,
@@ -89,7 +91,7 @@ export class RsiEvidenceRepository extends BaseRepository {
         return result.rows;
     }
 
-    /** 끝난 작업 가운데 결과 증거가 있는 비율의 분자·분모 — Phase 1 통과 기준(95%) 측정용 */
+    /** 끝난 작업 가운데 결과 증거가 있는 비율의 분자·분모 — Phase 1 통과 기준(95%) 측정용. 모으지 않기로 한 작업은 분모에도 넣지 않는다 */
     async agentTaskCoverage(hours: number): Promise<{ terminal: number; recorded: number }> {
         const result = await this.query<{ terminal: string; recorded: string }>(
             `SELECT COUNT(*)::text AS terminal,
@@ -97,7 +99,7 @@ export class RsiEvidenceRepository extends BaseRepository {
                                                     WHERE e.dedupe_key = encode(sha256(convert_to(${END_KEY_SQL}, 'UTF8')), 'hex')))::text AS recorded
                FROM agent_tasks t
               WHERE t.status IN ('completed', 'failed', 'cancelled') AND t.completed_at > NOW() - make_interval(hours => $1)
-                AND ${notEvalSql('$2')}`,
+                AND ${notEvalSql('$2')} AND ${COLLECTED('t.user_id', 't.completed_at')}`,
             [hours, EVAL_TASK_KEY_PATTERN],
         );
         return { terminal: Number(result.rows[0]?.terminal ?? 0), recorded: Number(result.rows[0]?.recorded ?? 0) };

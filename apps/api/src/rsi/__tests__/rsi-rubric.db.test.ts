@@ -39,7 +39,7 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         await admin.query(`CREATE SCHEMA ${SCHEMA}`);
         pool = new Pool({ connectionString: CONN, max: 2, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY); INSERT INTO users VALUES ('u1'), ('u2');`);
-        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql']) await pool.query(sql(name));
+        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '254_rsi_collection_prefs.sql']) await pool.query(sql(name));
         evidence = new RsiEvidenceRepository(pool);
         rubrics = new RsiRubricRepository(pool);
     });
@@ -110,10 +110,10 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         await add({});
         await rubrics.insertDraft(record({ evidenceIds: ['1'] }));
         await pool.query(`UPDATE rsi_evidence SET recorded_at = NOW() - interval '91 days'`);
-        expect([await rubrics.purge(90), await evidence.purge(90)]).toEqual([0, 1]);
+        expect([await rubrics.purge(90), await evidence.purge(90)]).toEqual([{ purged: 0, lost: [] }, 1]);
         expect(await ids('rsi_evidence')).toEqual(['1']);
         await pool.query(`UPDATE rsi_rubrics SET created_at = NOW() - interval '91 days'`);
-        expect([await rubrics.purge(90), await evidence.purge(90)]).toEqual([1, 1]);
+        expect([await rubrics.purge(90), await evidence.purge(90)]).toEqual([{ purged: 1, lost: [] }, 1]);
     });
 
     it('계정을 지우면 그 사람의 증거로만 만든 루브릭은 정리되고, 다른 근거가 남은 것은 남는다', async () => {
@@ -122,14 +122,14 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         await rubrics.insertDraft(record({ evidenceIds: ['1'] }));
         await rubrics.insertDraft(record({ evidenceIds: ['1', '2'] }));
         await pool.query(`DELETE FROM users WHERE id = 'u1'`);
-        expect(await rubrics.purge(90)).toBe(1);
+        expect(await rubrics.purge(90)).toEqual({ purged: 1, lost: [] });
         expect(await ids('rsi_rubrics')).toEqual(['2']);
         await pool.query(`INSERT INTO users VALUES ('u1')`);
     });
 
     it('롤백은 루브릭 표만 걷는다', async () => {
         // 롤백은 번호의 역순 — 후보 표가 루브릭을 가리킨다
-        await pool.query(sql('rollbacks/246_rsi_candidates.sql'));
+        for (const name of ['254_rsi_collection_prefs', '249_rsi_promotions', '248_rsi_gate', '247_rsi_rejections', '246_rsi_candidates']) await pool.query(sql(`rollbacks/${name}.sql`));
         await pool.query(sql('rollbacks/243_rsi_rubrics.sql'));
         await pool.query(sql('rollbacks/243_rsi_rubrics.sql'));
         const { rows } = await pool.query('SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY 1', [SCHEMA]);

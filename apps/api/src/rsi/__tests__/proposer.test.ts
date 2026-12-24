@@ -181,8 +181,18 @@ describe('제안 실행', () => {
         ]);
         registerSkillRuntime({ getSkillsForAgent } as unknown as SkillRuntime);
         const call = reply();
-        await run(setup([rubric({ scope_type: 'agent', scope_id: 'writer' })]).repo, call);
+        const writer = () => setup([rubric({ scope_type: 'agent', scope_id: 'writer' })]).repo;
+        // 평가가 스킬 개정을 재지 못해 기본은 스킬을 읽지도, 그 종류를 보여 주지도 않는다
+        await run(writer(), call);
+        expect(getSkillsForAgent).not.toHaveBeenCalled();
+        expect(call.mock.calls[0][0].system).not.toContain('- skill:');
+        call.mockClear();
+        process.env.RSI_PROPOSE_SKILL_REVISIONS = 'true';
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        await run(writer(), call);
+        delete process.env.RSI_PROPOSE_SKILL_REVISIONS;
         expect(getSkillsForAgent).toHaveBeenCalledWith('writer');
+        expect(call.mock.calls[0][0].system).toContain('- skill:');
         expect(call.mock.calls[0][0].user).toContain('공용 스킬 본문');
         expect(call.mock.calls[0][0].user).not.toMatch(/개인 스킬 본문|확장 스킬 본문/);
         await run(setup([rubric()]).repo, call);
