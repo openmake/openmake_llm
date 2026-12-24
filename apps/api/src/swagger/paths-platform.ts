@@ -335,11 +335,11 @@ export const platformPaths = {
                     'application/json': {
                         schema: {
                             type: 'object',
-                            required: ['name'],
+                            required: ['name', 'scopes'],
                             properties: {
                                 name: { type: 'string', maxLength: 100, description: 'API Key 이름' },
                                 description: { type: 'string', maxLength: 500 },
-                                scopes: { type: 'array', items: { type: 'string' }, default: ['*'] },
+                                scopes: { type: 'array', minItems: 1, items: { type: 'string' }, description: '접근 범위. 전체 권한은 `["*"]`', example: ['chat'] },
                                 allowed_models: { type: 'array', items: { type: 'string' }, default: ['*'] },
                                 expires_at: { type: 'string', format: 'date-time' }
                             }
@@ -349,6 +349,7 @@ export const platformPaths = {
             },
             responses: {
                 '201': { description: 'API Key 생성 성공 (평문 키 포함)' },
+                '400': { description: '입력 오류 — `scopes` 가 없거나 비었거나 허용되지 않은 값' },
                 '401': { description: '인증 필요' },
                 '429': { description: '키 한도 초과' }
             }
