@@ -11,6 +11,7 @@
 import { getPool } from './models/unified-database';
 import { CONVERSATION_LIMITS } from '../config/runtime-limits';
 import { withRetry, withTransaction } from './retry-wrapper';
+import { MESSAGE_ORDER } from './interrupted-rows';
 import {
     ConversationMessage,
     MessageOptions,
@@ -44,7 +45,7 @@ export async function loadMessagesForSessions(
     if (maxPerSession === undefined || maxPerSession <= 0) {
         // 기존 동작 (하위 호환): 세션당 메시지 무제한
         const msgResult = await pool.query(
-            `SELECT * FROM conversation_messages WHERE session_id IN (${placeholders}) ORDER BY created_at ASC`,
+            `SELECT * FROM conversation_messages WHERE session_id IN (${placeholders}) ORDER BY ${MESSAGE_ORDER}`,
             ids
         );
         msgRows = msgResult.rows as MessageRow[];
@@ -59,7 +60,7 @@ export async function loadMessagesForSessions(
                 ) AS rn
                 FROM conversation_messages WHERE session_id IN (${placeholders})
             ) ranked WHERE rn <= $${ids.length + 1}
-            ORDER BY session_id, created_at ASC`,
+            ORDER BY session_id, ${MESSAGE_ORDER}`,
             [...ids, maxPerSession]
         );
         msgRows = msgResult.rows as MessageRow[];
@@ -87,7 +88,7 @@ export async function getMessages(sessionId: string, limit: number = CONVERSATIO
     const safeLimit = Math.min(limit || CONVERSATION_LIMITS.MESSAGES_DEFAULT, CONVERSATION_LIMITS.MESSAGES_MAX);
     const pool = getPool();
     const result = await pool.query(
-        'SELECT * FROM conversation_messages WHERE session_id = $1 ORDER BY created_at ASC LIMIT $2',
+        `SELECT * FROM conversation_messages WHERE session_id = $1 ORDER BY ${MESSAGE_ORDER} LIMIT $2`,
         [sessionId, safeLimit]
     );
 

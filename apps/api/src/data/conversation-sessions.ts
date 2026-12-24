@@ -26,6 +26,7 @@ import { loadMessagesForSessions } from './conversation-messages';
 import { linkClonedMessageImages, removeSessionImages } from './message-images';
 import { CONVERSATION_LIMITS, SESSION_BRANCH } from '../config/runtime-limits';
 import { SQL_RESULT_LIMITS } from '../config/http-data-limits';
+import { MESSAGE_ORDER } from './interrupted-rows';
 
 const logger = createLogger('ConversationSessions');
 
@@ -143,7 +144,7 @@ export async function getSession(id: string): Promise<ConversationSession | unde
     if (!row) return undefined;
 
     const msgResult = await pool.query(
-        'SELECT * FROM conversation_messages WHERE session_id = $1 ORDER BY created_at ASC LIMIT $2',
+        `SELECT * FROM conversation_messages WHERE session_id = $1 ORDER BY ${MESSAGE_ORDER} LIMIT $2`,
         [id, CONVERSATION_LIMITS.SESSION_DETAIL_MESSAGES]
     );
 
@@ -530,7 +531,7 @@ export async function cloneSession(
             const r = await client.query(
                 `INSERT INTO conversation_messages (session_id, role, content, model, agent_id, thinking, tokens, response_time_ms, created_at, reasoning_summary, images, interrupted)
                  SELECT $1, role, content, model, agent_id, thinking, tokens, response_time_ms, created_at, reasoning_summary, CASE WHEN $5::boolean THEN images END, interrupted
-                 FROM (SELECT * FROM conversation_messages WHERE session_id = $2 AND ($3::int IS NULL OR id <= $3::int) ORDER BY created_at ASC, id ASC LIMIT $4) m
+                 FROM (SELECT * FROM conversation_messages WHERE session_id = $2 AND ($3::int IS NULL OR id <= $3::int) ORDER BY ${MESSAGE_ORDER} LIMIT $4) m
                  RETURNING images`,
                 [id, srcId, opts.uptoMessageId ?? null, SESSION_BRANCH.CLONE_MAX_MESSAGES, imageOwner !== null],
             );

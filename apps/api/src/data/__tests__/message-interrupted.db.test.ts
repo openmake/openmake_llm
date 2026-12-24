@@ -8,6 +8,7 @@ import { join } from 'path';
 import { Pool } from 'pg';
 import { getPool } from '../models/unified-database';
 import { addMessage, getMessages } from '../conversation-messages';
+import { ConversationRepository } from '../repositories/conversation-repository';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const describeOrSkip = CONN ? describe : describe.skip;
@@ -62,10 +63,53 @@ describeOrSkip('중단된 답(241) — 일회용 스키마', () => {
         expect(rows[2].thinking).toBe('생각');
     });
 
+    it('다음 질문과 같은 밀리초에 중단된 답은 그 질문보다 앞에 놓인다', async () => {
+        await pool.query(`INSERT INTO conversation_sessions (id, user_id) VALUES ('s2', 'u2')`);
+        const put = (role: string, content: string, at: string, interrupted = false) => pool.query(
+            'INSERT INTO conversation_messages (session_id, role, content, created_at, interrupted, model) VALUES ($1, $2, $3, $4, $5, $6)', ['s2', role, content, at, interrupted, 'm']);
+        const [asked, cut] = ['2026-12-24T00:00:00.000Z', '2026-12-24T00:00:01.000Z'];
+        await put('user', '첫 질문', asked);
+        await put('user', '다시 질문', cut); // 새 질문이 먼저 저장되고 중단된 답이 나중에 저장된다
+        await put('assistant', '', cut, true);
+        const order = (await getMessages('s2')).map((m) => m.content);
+        expect(order).toEqual(['첫 질문', '', '다시 질문']);
+        expect((await new ConversationRepository(pool).getSessionMessages('s2')).map((m) => m.content)).toEqual(order);
+    });
+
+    it('글 없이 중단된 답은 수에 들지 않고, 일부라도 받은 답은 든다', async () => {
+        await pool.query(`INSERT INTO conversation_sessions (id, user_id) VALUES ('s3', 'u3')`);
+        await addMessage('s3', 'user', '질문', { model: 'counted' });
+        await addMessage('s3', 'assistant', '', { model: 'counted', interruptedAt: new Date() });
+        await addMessage('s3', 'assistant', '받은 데까지', { model: 'counted', interruptedAt: new Date() });
+        const repo = new ConversationRepository(pool);
+        expect((await repo.getUserDailyUsage('u3', 1)).map((d) => Number(d.messages))).toEqual([2]);
+        expect((await repo.getModelUsageCounts(1)).find((m) => m.model === 'counted')?.count).toBe('1');
+    });
+
+    it('다른 트랜잭션이 표를 잡고 있으면 잠깐만 기다리고 실패한다 — 그 연결의 다음 작업에는 상한이 남지 않는다', async () => {
+        const holder = await pool.connect();
+        const runner = await pool.connect();
+        try {
+            await holder.query('BEGIN');
+            await holder.query('SELECT 1 FROM conversation_messages LIMIT 1');
+            // 마이그레이션 러너와 같은 방식 — 파일 하나를 BEGIN…COMMIT 으로 감싼다
+            await runner.query('BEGIN');
+            const startedAt = Date.now();
+            await expect(runner.query(UP)).rejects.toMatchObject({ code: '55P03' });
+            expect(Date.now() - startedAt).toBeLessThan(10_000);
+            await runner.query('ROLLBACK');
+            expect((await runner.query('SHOW lock_timeout')).rows[0].lock_timeout).toBe('0');
+        } finally {
+            await holder.query('ROLLBACK');
+            holder.release();
+            runner.release();
+        }
+    }, 20_000);
+
     it('되돌리면 빈 중단 답은 지워지고 나머지는 남는다', async () => {
         await addMessage('s1', 'assistant', '받은 데까지', { clientMessageId: 'm3', interruptedAt: new Date() });
         await pool.query(DOWN);
-        const left = await pool.query<{ content: string }>(`SELECT content FROM conversation_messages ORDER BY id`);
+        const left = await pool.query<{ content: string }>(`SELECT content FROM conversation_messages WHERE session_id = 's1' ORDER BY id`);
         expect(left.rows.map((r) => r.content)).toEqual(['옛 답', '첫 질문', '다시 질문', '끝난 답', '받은 데까지']);
     });
 });
