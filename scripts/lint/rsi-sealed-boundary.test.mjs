@@ -27,14 +27,15 @@ test('제안기는 평가기 안쪽을 import 할 수 없다', async () => {
         "import golden from '../evaluation/golden-agent-tasks.json';",
         "import { sealed } from '@/evaluation/rsi/split-manifest';",
         "import { nested } from '../evaluation/rsi/pilot-cases/inner';",
-        'export const x = [openHoldoutCases, loadCaseCatalog, loadGoldenDataset, golden, sealed, nested];',
+        "import { RsiParetoRepository } from '../data/repositories/rsi-pareto-repository';",
+        'export const x = [openHoldoutCases, loadCaseCatalog, loadGoldenDataset, golden, sealed, nested, RsiParetoRepository];',
         '',
     ].join('\n');
-    assert.deepEqual(await restrictedLines(PROPOSER_FILE, code), [1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(await restrictedLines(PROPOSER_FILE, code), [1, 2, 3, 4, 5, 6, 7]);
 });
 
-test('제안기는 탐색 케이스 통로를 import 할 수 있다', async () => {
-    const code = "import { loadPilotCases } from '../evaluation/rsi/pilot-cases';\nexport const x = loadPilotCases;\n";
+test('제안기는 탐색 케이스와 탐색 요약의 통로를 import 할 수 있다', async () => {
+    const code = "import { loadPilotCases } from '../evaluation/rsi/pilot-cases';\nimport { readPilotDirections } from '../evaluation/rsi/pilot-direction';\nexport const x = [loadPilotCases, readPilotDirections];\n";
     assert.deepEqual(await restrictedLines(PROPOSER_FILE, code), []);
 });
 

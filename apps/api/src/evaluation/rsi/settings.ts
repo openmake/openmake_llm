@@ -59,3 +59,8 @@ export const RSI_MAX_SEALED_OPENINGS = 3;
 export const RSI_RERUN_REASON_MIN_CHARS = 10;
 /** 후보 지침의 글자 상한 */
 export const RSI_CANDIDATE_MAX_CHARS = 8_000;
+/**
+ * Pareto 보관에서 "달라졌다" 고 치는 최소 단위(정확도 5%p, 위반 1건, 토큰·지연 10%). 이보다 작은 차이는 없는 것으로 본다 —
+ * 그러지 않으면 어느 하나가 1% 라도 다른 후보가 모두 프론트에 남는다.
+ */
+export const RSI_PARETO_UNITS = { accuracy: 0.05, safety: 1, tokens: 0.1, latency: 0.1 } as const;

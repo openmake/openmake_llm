@@ -27,7 +27,7 @@
  * 조건: --seed · --pilot-repeats · --pilot-cases · --repeats(봉인, 3 이상) · --budget(토큰) · --timeout-ms · --max-tokens-per-case.
  * 브라우저 과제는 외부 사이트가 필요해 --browser 를 줄 때만 넣는다. 실행 계정은 OMK_EVAL_ABLATION_USER_ID(기본 관리자 시드 계정)다.
  *
- * 전제(--real): .env 의 DB·모델 접속 정보, 마이그레이션 244~248, 에이전트 작업이면 샌드박스.
+ * 전제(--real): .env 의 DB·모델 접속 정보, 마이그레이션 244~248·250, 에이전트 작업이면 샌드박스.
  *
  * @module evaluation/rsi/run-rsi-evaluation
  */
@@ -246,6 +246,8 @@ async function runReal(): Promise<boolean> {
     const { RsiCandidateRepository } = await import('../../data/repositories/rsi-candidate-repository');
     const { RsiGateRepository } = await import('../../data/repositories/rsi-gate-repository');
     const { createPreregistration } = await import('./preregistration');
+    const { RsiParetoRepository } = await import('../../data/repositories/rsi-pareto-repository');
+    const { archiveEvaluations } = await import('./run-rsi-pareto');
     const { installArmProbe } = await import('./arm-probe');
     const runModelId = argValue('--run-model');
     const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
@@ -267,6 +269,9 @@ async function runReal(): Promise<boolean> {
         console.log(`RSI 쌍 평가 — 후보 ${candidate.id}, ${stage}${runModelId ? `, 모델 ${runModelId}` : ''}, 실행 ${runId}\n프로토콜 해시: ${hash}`);
         const report = stage === 'pilot' ? await runPilot(candidate, plan, deps) : await runHoldout(candidate, plan, deps, { rerunReason: argValue('--rerun-reason') });
         printReport(report);
+        // 평가는 이미 기록됐다 — 보관이 실패해도 결과를 버리지 않고, 다음 실행이나 eval:rsi:pareto 가 밀린 것을 넣는다
+        await archiveEvaluations(new RsiParetoRepository(pool)).catch((e) =>
+            console.warn(`[eval-rsi] Pareto 보관에 넣지 못했다(npm run eval:rsi:pareto 로 다시): ${e instanceof Error ? e.message : e}`));
         fs.mkdirSync(LOGS_DIR, { recursive: true });
         const out = path.join(LOGS_DIR, `rsi-evaluation-${runId}-${stage}.json`);
         fs.writeFileSync(out, JSON.stringify({ runId, candidateId: candidate.id, plan, ...report }, null, 2));

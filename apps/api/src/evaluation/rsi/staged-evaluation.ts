@@ -20,6 +20,7 @@ import { derivedSeed, runPairedEvaluation, TokenBudget, type ArmExecutor, type P
 import { loadPilotCases } from './pilot-cases';
 import { HOLDOUT_EVALUATOR, openHoldoutCases, type HoldoutLedgerWriter } from './sealed-cases';
 import { RSI_EVAL_DEFAULTS, RSI_MAX_SEALED_OPENINGS, RSI_MIN_HOLDOUT_REPEATS, RSI_RERUN_REASON_MIN_CHARS } from './settings';
+import { accuracySignal } from './signal';
 import { loadSplitManifest, splitManifestHash } from './split-manifest';
 import { HOLDOUT_SPLITS, matchesFilter, type HoldoutSplit, type RsiCaseFilter, type RsiSplit, type RsiTaskType } from './split-types';
 
@@ -30,8 +31,6 @@ const PLAN_VERSION = 3;
  */
 const RETEST_ANCHOR_DROPS = RSI_GATE_VERSION < 2;
 const STATUS_REASON_MAX_CHARS = 300;
-/** 95% 구간의 너비 = 표준오차 × 이 값 */
-const CI_WIDTH_IN_SE = 2 * 1.96;
 
 export interface PlannedModel { id: string; version: string }
 
@@ -185,7 +184,7 @@ export function stopReason(m: Pick<RsiEvaluationMetrics, 'meanDiff' | 'verdict' 
 
 /**
  * PURE: 탐색에서 봉인으로 갈 만한가 — 위 조건에 더해, 나아진 폭이 흔들림보다 크다. 탐색은 표본이 작아 평균 차이가 0 보다 크다는 것만으로는
- * 효과 없는 후보의 절반 가까이가 지나간다. 표준오차는 기록에 남는 95% 구간에서 되짚는다 — 봉인을 열 때 기록만으로 같은 판정을 다시 내린다.
+ * 효과 없는 후보의 절반 가까이가 지나간다.
  */
 export function pilotStopReason(
     m: Pick<RsiEvaluationMetrics, 'meanDiff' | 'verdict' | 'safetyDelta' | 'fixCount' | 'breakCount' | 'ciLow' | 'ciHigh'> | null,
@@ -195,7 +194,7 @@ export function pilotStopReason(
     if (stop || !m) return stop;
     const net = m.fixCount - m.breakCount;
     if (net < rule.minNetFixes) return `고친 케이스가 깨진 것보다 ${net}건 많을 뿐이다 — ${rule.minNetFixes}건 이상이어야 흔들림과 가른다`;
-    const signal = m.meanDiff / ((m.ciHigh - m.ciLow) / CI_WIDTH_IN_SE);
+    const signal = accuracySignal(m);
     return signal < rule.minSignal ? `나아진 폭이 흔들림에 묻힌다(표준오차의 ${signal.toFixed(2)}배, 기준 ${rule.minSignal}배)` : null;
 }
 

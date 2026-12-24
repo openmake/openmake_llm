@@ -11,10 +11,12 @@ import * as ts from 'typescript';
 /** 제안기 쪽 폴더(src 기준) — 테스트 파일은 보지 않는다(평가기와 함께 도는 통합 시험이 있을 수 있다) */
 export const PROPOSER_DIR = 'rsi';
 const EVALUATION_DIR = 'evaluation';
-/** 제안기가 써도 되는 평가 모듈 — 탐색 케이스만 내준다 */
-export const PROPOSER_PORTS = ['evaluation/rsi/pilot-cases.ts'];
+/** 제안기가 써도 되는 평가 모듈 — 탐색 케이스와 탐색 결과의 요약만 내준다 */
+export const PROPOSER_PORTS = ['evaluation/rsi/pilot-cases.ts', 'evaluation/rsi/pilot-direction.ts'];
+/** 봉인 결과가 섞여 있어 통로를 거쳐야 하는 저장소 */
+const MIXED_REPOSITORIES = ['data/repositories/rsi-pareto-repository.ts'];
 /** 평가셋 파일을 직접 읽는 문자열 */
-const HOLDOUT_FILE_RE = /golden-[\w-]+\.json|splits\.json|(^|\/)evaluation\/(?!rsi\/pilot-cases)/;
+const HOLDOUT_FILE_RE = /golden-[\w-]+\.json|splits\.json|(^|\/)evaluation\/(?!rsi\/pilot-(?:cases|direction))/;
 
 const isTestFile = (file: string): boolean => /\.(test|spec)\.ts$|\/__tests__\//.test(file);
 
@@ -86,6 +88,7 @@ export function findHoldoutAccess(srcRoot: string): string[] {
             const name = rel(target);
             if (PROPOSER_PORTS.includes(name)) continue;
             if (name.startsWith(`${EVALUATION_DIR}/`)) violations.push(`${chain(target)} — 평가기 안쪽에 닿는다`);
+            else if (MIXED_REPOSITORIES.includes(name)) violations.push(`${chain(target)} — 봉인 결과가 섞인 저장소에 닿는다`);
             else if (/\.ts$/.test(name)) queue.push(target);
         }
     }

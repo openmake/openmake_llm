@@ -107,7 +107,7 @@ export default [
     },
   },
   {
-    // RSI 제안기(src/rsi)는 봉인·앵커 케이스를 볼 수 없다 — 평가셋에서 읽을 수 있는 것은 탐색 케이스(pilot-cases)뿐이다.
+    // RSI 제안기(src/rsi)는 봉인·앵커 케이스를 볼 수 없다 — 평가에서 읽을 수 있는 것은 탐색 케이스(pilot-cases)와 탐색 결과 요약(pilot-direction)뿐이다.
     // 이 규칙은 바로 적은 import 만 본다. 다른 모듈을 거치는 길·require·파일 직접 읽기는 evaluation/rsi/__tests__/access-boundary.test.ts 가 막는다.
     // 위 Base ↔ Add-on 블록과 같은 룰이라 옵션을 덮어쓴다 — 그래서 addons 패턴도 다시 둔다.
     files: ["apps/api/src/rsi/**/*.ts"],
@@ -119,8 +119,8 @@ export default [
           patterns: [
             { group: ["**/addons/**"], message: "Base 는 Add-on 콘텐츠를 직접 import 하지 않는다 — addon-host 를 경유할 것(config/addon-boundary.ts)." },
             {
-              regex: "(^|/)evaluation/(?!rsi/pilot-cases$)",
-              message: "RSI 제안기는 평가기 안쪽(봉인 케이스)을 import 하지 않는다 — 탐색 케이스만 evaluation/rsi/pilot-cases 로 읽을 것.",
+              regex: "(^|/)evaluation/(?!rsi/pilot-(?:cases|direction)$)|(^|/)rsi-pareto-repository$",
+              message: "RSI 제안기는 평가기 안쪽(봉인 케이스)을 import 하지 않는다 — 탐색 케이스는 evaluation/rsi/pilot-cases, 탐색 결과는 evaluation/rsi/pilot-direction 으로 읽을 것.",
             },
           ],
         },
