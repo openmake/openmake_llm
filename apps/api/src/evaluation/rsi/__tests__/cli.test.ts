@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { summarizeOutcomes, type CaseOutcome } from '../paired-runner';
-import { renderStage } from '../run-rsi-evaluation';
+import { parseGroup, renderStage } from '../run-rsi-evaluation';
 import { renderCapacity } from '../run-rsi-split';
 
 const API_ROOT = resolve(__dirname, '../../../..');
@@ -47,6 +47,26 @@ describe('eval:rsi', () => {
         expect(missing).toMatchObject({ status: 1, output: expect.stringContaining('--expect-protocol 이 필요합니다') });
         expect(wrong).toMatchObject({ status: 1, output: expect.stringContaining('등록한 계획과 다릅니다') });
     }, CLI_TIMEOUT_MS);
+
+    test('모델군을 넣으면 해시가 달라지고, 배정과 정렬은 DB 가 있어야 읽는다', async () => {
+        const [single, group, align, badSplit] = await Promise.all([
+            runCli(SCRIPT, [...real, '--plan'], env),
+            runCli(SCRIPT, [...real, '--group', 'm=1,n=2', '--plan'], env),
+            runCli(SCRIPT, ['--real', '--control', 'placebo', '--align', 'pilot'], env),
+            runCli(SCRIPT, ['--real', '--control', 'placebo', '--align', 'all'], env),
+        ]);
+        const hash = (output: string): string | undefined => /프로토콜 해시: ([0-9a-f]{64})/.exec(output)?.[1];
+        expect(hash(group.output)).toBeDefined();
+        expect(hash(group.output)).not.toBe(hash(single.output));
+        expect(align).toMatchObject({ status: 1, output: expect.stringContaining('DATABASE_URL 이 필요합니다') });
+        expect(badSplit).toMatchObject({ status: 1, output: expect.stringContaining('--align 은 pilot|sealed|anchor') });
+    }, CLI_TIMEOUT_MS);
+});
+
+test('--group 은 "<모델>=<판>" 의 쉼표 목록이다', () => {
+    expect(parseGroup(undefined)).toEqual([]);
+    expect(parseGroup('vendor/big:free=2026-12, base=1')).toEqual([{ id: 'vendor/big:free', version: '2026-12' }, { id: 'base', version: '1' }]);
+    for (const bad of ['base', 'base=', '=1', 'a=1=2']) expect(() => parseGroup(bad)).toThrow(/--group/);
 });
 
 describe('출력', () => {

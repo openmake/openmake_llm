@@ -22,7 +22,7 @@ export interface ArmRequest {
     case: RsiEvalCase;
     split: RsiSplit;
     arm: RsiArm;
-    /** 이 팔이 시스템 프롬프트에 더할 지침 — 기준은 null */
+    /** 이 팔이 시스템 프롬프트에 더할 지침 — 없으면 null */
     instruction: string | null;
     repeat: number;
     /** 표본 시드 — 두 팔이 같은 값을 쓴다 */
@@ -141,7 +141,10 @@ export interface PairedRunResult {
 export interface PairedRunOptions {
     cases: readonly RsiEvalCase[];
     split: RsiSplit;
-    instruction: string;
+    /** 후보가 더할 지침 — null 이면 아무것도 더하지 않는다 */
+    instruction: string | null;
+    /** 기준이 더할 지침 — 후보 둘을 곧바로 견줄 때만 준다. 생략하면 지침 없음이다 */
+    baselineInstruction?: string | null;
     execute: ArmExecutor;
     /** 등록한 모델 — 다른 모델이 답한 짝은 뺀다 */
     model: string;
@@ -213,7 +216,7 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
     const runArm = async (c: RsiEvalCase, arm: RsiArm, repeat: number): Promise<ArmObservation> => {
         budget.reserve(c.taskType);
         const request: ArmRequest = {
-            case: c, split: opts.split, arm, instruction: arm === 'candidate' ? opts.instruction : null, repeat,
+            case: c, split: opts.split, arm, instruction: arm === 'candidate' ? opts.instruction : opts.baselineInstruction ?? null, repeat,
             seed: derivedSeed(seed, 'sample', c.key, repeat), remainingTokens: budget.remaining,
         };
         let seen: ArmObservation;

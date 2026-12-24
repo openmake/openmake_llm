@@ -6,6 +6,18 @@ import { comparePaired, bootstrapIterations } from '../paired-comparison';
 const rates = (xs: number[], prefix = 'c'): Record<string, number> => Object.fromEntries(xs.map((x, i) => [`${prefix}${i}`, x]));
 
 describe('comparePaired', () => {
+    it('꼬리 확률을 좁히면 구간이 넓어지고, 주지 않으면 95% 구간이다', () => {
+        const base = rates(Array.from({ length: 40 }, () => 0));
+        const cand = rates(Array.from({ length: 40 }, (_, i) => (i < 4 ? 1 : 0)));
+        const usual = comparePaired(base, cand);
+        const strict = comparePaired(base, cand, { tail: 0.025 / 4 });
+        expect(comparePaired(base, cand, { tail: 0.025 })).toEqual(usual);
+        expect([usual.verdict, strict.verdict]).toEqual(['improved', 'no-change']);
+        expect(strict.ci[0]).toBeLessThan(usual.ci[0]);
+        expect(strict.ci[1]).toBeGreaterThan(usual.ci[1]);
+        for (const tail of [0, 0.5, -1, NaN]) expect(() => comparePaired(base, cand, { tail })).toThrow(/tail/);
+    });
+
     it('같은 데이터면 차이 0 · no-change', () => {
         const a = rates([1, 0.5, 0, 1, 0.67, 0.33, 1, 1]);
         const r = comparePaired(a, a);

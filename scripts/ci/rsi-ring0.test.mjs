@@ -121,7 +121,7 @@ test('규칙: 시험 폴더·실행기·기준선은 고정 대상이 아니다'
     for (const f of ['sealed-cases', 'pilot-cases', 'case-catalog', 'split-manifest', 'settings', 'paired-runner', 'staged-evaluation', 'real-executor', 'run-rsi-evaluation']) {
         assert.equal(roleOf(`${E}/rsi/${f}.ts`), 'grader', f);
     }
-    for (const f of ['rsi-holdout-ledger', 'rsi-evaluation']) assert.equal(roleOf(`apps/api/src/data/repositories/${f}-repository.ts`), 'grader', f);
+    for (const f of ['rsi-holdout-ledger', 'rsi-evaluation', 'rsi-pareto', 'rsi-prediction', 'rsi-editor']) assert.equal(roleOf(`apps/api/src/data/repositories/${f}-repository.ts`), 'grader', f);
     for (const f of ['real-response-generator', 'real-tool-call-observer', 'redteam/real-redteam-runner']) assert.equal(roleOf(`${E}/${f}.ts`), 'grader', f);
     assert.equal(roleOf('apps/api/src/data/repositories/rsi-evidence-repository.ts'), undefined);
 });
