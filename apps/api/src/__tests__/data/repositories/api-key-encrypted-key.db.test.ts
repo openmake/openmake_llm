@@ -24,7 +24,7 @@ describeWithDb('user_api_keys.encrypted_key', () => {
 
     const create = async (expiresAt?: string) => {
         const id = randomUUID();
-        const key = await repo.createApiKey({ id, userId, keyHash: `hash-${id}`, encryptedKey: `v1:${id}`, keyPrefix: 'omk_live_', last4: '0000', name: 'test', expiresAt });
+        const key = await repo.createApiKey({ id, userId, keyHash: `hash-${id}`, encryptedKey: `v1:${id}`, keyPrefix: 'omk_live_', last4: '0000', name: 'test', scopes: ['*'], expiresAt });
         return { id, key };
     };
     const stored = async (id: string) => (await pool.query('SELECT encrypted_key FROM user_api_keys WHERE id = $1', [id])).rows[0]?.encrypted_key;
@@ -75,7 +75,7 @@ describeWithDb('user_api_keys.encrypted_key', () => {
         const owner = randomUUID();
         const keyId = randomUUID();
         await pool.query("INSERT INTO users (id, username, password_hash) VALUES ($1, $1, 'x')", [owner]);
-        await repo.createApiKey({ id: keyId, userId: owner, keyHash: keyId, encryptedKey: 'v1:x', keyPrefix: 'omk_live_', last4: '0000', name: 'test' });
+        await repo.createApiKey({ id: keyId, userId: owner, keyHash: keyId, encryptedKey: 'v1:x', keyPrefix: 'omk_live_', last4: '0000', name: 'test', scopes: ['*'] });
         await pool.query('DELETE FROM users WHERE id = $1', [owner]);
         expect(await stored(keyId)).toBeUndefined();
     });

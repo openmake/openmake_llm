@@ -79,19 +79,20 @@ describe('ApiKeyRepository', () => {
                 encryptedKey: 'v1:cipher',
                 keyPrefix: 'omk_',
                 last4: '1234',
-                name: 'test key'
+                name: 'test key',
+                scopes: ['chat']
             };
-            const mockRow = { ...params, scopes: ['*'], allowed_models: null, is_active: true };
+            const mockRow = { ...params, allowed_models: null, is_active: true };
             (mockPool.query as jest.Mock).mockResolvedValueOnce({ rows: [mockRow] });
 
             const result = await apiKeyRepository.createApiKey(params);
 
             expect(result.id).toBe('key-1');
-            expect(result.scopes).toEqual(['*']);
+            expect(result.scopes).toEqual(['chat']);
             expect(result.allowed_models).toEqual(['*']); // Default
             expect(mockPool.query).toHaveBeenCalledWith(
                 expect.stringContaining('INSERT INTO user_api_keys'),
-                expect.arrayContaining(['key-1', 'user-1', 'hash', 'omk_', '1234', 'test key', '["*"]']) // 스코프를 주지 않으면 전체 권한으로 적는다
+                expect.arrayContaining(['key-1', 'user-1', 'hash', 'omk_', '1234', 'test key', '["chat"]'])
             );
         });
     });

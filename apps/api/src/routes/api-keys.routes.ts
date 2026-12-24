@@ -45,10 +45,13 @@ import { RL_API_KEY_REVEAL } from '../config/rate-limits';
 /**
  * 발급/수정 시 허용 스코프 화이트리스트 검증 — 미지 스코프(오타·권한 오해)를 거부.
  * 빈 목록도 거부한다 — 스코프가 빈 키는 어디에도 닿지 못해(apiKeyHasScope) 쓸 수 없는 키가 된다.
+ * 생략도 받지 않는다(발급) — 빠뜨린 요청에 전체 권한 키를 주지 않게, 전체 권한은 `["*"]` 로 적어야 한다.
  */
 const scopesSchema = z.array(z.string().refine((s) => ALLOWED_API_KEY_SCOPES.has(s), {
     message: `허용되지 않은 스코프입니다 (${[...ALLOWED_API_KEY_SCOPES].join(', ')} 중 선택)`,
-})).min(1, '스코프를 하나 이상 고르세요').optional();
+}), {
+    error: ({ input }) => (input === undefined ? `스코프를 정하세요 (${[...ALLOWED_API_KEY_SCOPES].join(', ')} 중 선택, 전체 권한은 ["*"])` : undefined),
+}).min(1, '스코프를 하나 이상 고르세요');
 
 const router = Router();
 
@@ -58,7 +61,7 @@ const router = Router();
  * API Key 생성 요청 Zod 스키마
  * @property {string} name - 키 이름 (1~100자, 필수)
  * @property {string} [description] - 키 설명 (최대 500자)
- * @property {string[]} [scopes] - 접근 범위 목록
+ * @property {string[]} scopes - 접근 범위 목록 (필수, 전체 권한은 ["*"])
  * @property {string[]} [allowed_models] - 허용 모델 목록
  * @property {string} [expires_at] - 만료 일시 (ISO 8601 datetime)
  */
@@ -82,7 +85,7 @@ const createApiKeySchema = z.object({
 const updateApiKeySchema = z.object({
     name: z.string().min(1).max(100).optional(),
     description: z.string().max(500).optional(),
-    scopes: scopesSchema,
+    scopes: scopesSchema.optional(),
     allowed_models: z.array(z.string()).optional(),
     is_active: z.boolean().optional(),
     expires_at: z.string().datetime().nullable().optional(),

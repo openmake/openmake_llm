@@ -23,15 +23,16 @@ const knownPasswordUsers = new Set<string>();
 const entity = ({ encrypted_key, ...row }: FakeRow) => ({ ...row, has_encrypted_key: !!encrypted_key });
 const db = {
     countUserApiKeys: async () => 0,
-    createApiKey: async (p: { id: string; userId: string; keyHash: string; encryptedKey: string | null; keyPrefix: string; last4: string; name: string }) => {
+    createApiKey: async (p: { id: string; userId: string; keyHash: string; encryptedKey: string | null; keyPrefix: string; last4: string; name: string; scopes: string[] }) => {
         const row: FakeRow = {
             id: p.id, user_id: p.userId, key_hash: p.keyHash, encrypted_key: p.encryptedKey, key_prefix: p.keyPrefix, last_4: p.last4, name: p.name,
-            scopes: ['*'], allowed_models: ['*'], is_active: true, created_at: '', updated_at: '', total_requests: 0, total_tokens: 0,
+            scopes: p.scopes, allowed_models: ['*'], is_active: true, created_at: '', updated_at: '', total_requests: 0, total_tokens: 0,
         };
         rows.set(p.id, row);
         return entity(row);
     },
     getApiKeyById: async (id: string) => { const row = rows.get(id); return row && entity(row); },
+    updateApiKey: async (id: string, u: { name?: string; scopes?: string[] }) => entity(Object.assign(rows.get(id)!, JSON.parse(JSON.stringify({ name: u.name, scopes: u.scopes })))),
     rotateApiKey: async (id: string, keyHash: string, last4: string, encryptedKey: string | null) => {
         const row = Object.assign(rows.get(id)!, { key_hash: keyHash, last_4: last4, encrypted_key: encryptedKey });
         return entity(row);
@@ -91,7 +92,7 @@ const user = (id: string): PublicUser => ({ id, email: 'name@example.com', role:
 async function issue(): Promise<{ userId: string; keyId: string; plainKey: string }> {
     const userId = randomUUID();
     passwordHashes.set(userId, passwordHash);
-    const { plainKey, apiKey } = await getApiKeyService().createKey({ userId, name: 'test' });
+    const { plainKey, apiKey } = await getApiKeyService().createKey({ userId, name: 'test', scopes: ['*'] });
     return { userId, keyId: apiKey.id, plainKey };
 }
 
@@ -280,5 +281,37 @@ describe('빈 스코프 목록은 받지 않는다 — 저장되면 어디에도
             .set('Cookie', `${AUTH_COOKIES.ACCESS}=${generateToken(user(userId))}`);
         expect((await send([])).status).toBe(400);
         expect((await send(['chat'])).status).not.toBe(400);
+    });
+});
+
+describe('스코프를 생략한 발급은 거절한다 — 빠뜨린 요청에 전체 권한 키를 주지 않는다', () => {
+    const create = (userId: string, body: Record<string, unknown>) => request(app).post('/api/api-keys')
+        .set('Cookie', `${AUTH_COOKIES.ACCESS}=${generateToken(user(userId))}`).send(body);
+
+    test.each([['생략', {}], ['null', { scopes: null }]])('%s — 400 이고 키를 만들지 않는다', async (_name, scopes) => {
+        const { userId } = await issue();
+        const before = rows.size;
+        const res = await create(userId, { name: 'k', ...scopes });
+        expect(res.status).toBe(400);
+        expect(rows.size).toBe(before);
+    });
+
+    test('생략하면 고를 수 있는 값과 전체 권한을 적는 법을 알려 준다', async () => {
+        const { userId } = await issue();
+        expect(JSON.stringify((await create(userId, { name: 'k' })).body)).toContain('전체 권한은 [\\"*\\"]');
+    });
+
+    test.each([[['*']], [['chat']]])('%j 를 적으면 그대로 발급한다', async (scopes) => {
+        const { userId } = await issue();
+        const res = await create(userId, { name: 'k', scopes });
+        expect(res.status).toBe(201);
+        expect(res.body.data.api_key.scopes).toEqual(scopes);
+    });
+
+    test('수정은 스코프 없이도 된다 — 이름만 바꿔도 스코프는 그대로다', async () => {
+        const { userId, keyId } = await issue();
+        const res = await request(app).patch(`/api/api-keys/${keyId}`).set('Cookie', `${AUTH_COOKIES.ACCESS}=${generateToken(user(userId))}`).send({ name: 'renamed' });
+        expect(res.status).toBe(200);
+        expect(res.body.data.api_key).toMatchObject({ name: 'renamed', scopes: ['*'] });
     });
 });
