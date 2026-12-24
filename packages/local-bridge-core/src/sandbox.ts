@@ -9,10 +9,11 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
-    CACHE_SUBPATHS, EXEC_CACHE_DENY_NAMES, EXEC_CACHE_DENY_SUBPATHS, EXEC_CACHE_PINNED_DIRS, EXEC_CACHE_WRITE_SUBPATHS, GIT_CONFIG_READ_MAX, HOME_PRIVACY_SUBPATHS, PATH_PROBE_ENV_EXTRA_POSIX, SANDBOX_BIN, SANDBOX_PROFILE_MISSING_ERROR,
-    LINK_HOP_MAX, SANDBOX_SPAWN_ERROR_PREFIX, SECRET_SUBPATHS, sbq, sbReEscape, sbSub, TOOL_ANCESTOR_MAX, TOOL_ANCESTOR_READ_NAMES, TOOL_HOME_READ_SUBPATHS,
-    TOOL_READ_EXTRA_MAX, TOOL_SECRET_SUBPATHS,
+    CACHE_SUBPATHS, GIT_CONFIG_READ_MAX, HOME_PRIVACY_SUBPATHS, PATH_PROBE_ENV_EXTRA_POSIX, OUTSIDE_AGENT_DENY, OWN_DIR, OWN_READ_SUBPATHS, SANDBOX_BIN, SANDBOX_PROFILE_MISSING_ERROR,
+    LINK_HOP_MAX, SANDBOX_SPAWN_ERROR_PREFIX, SECRET_SUBPATHS, sbq, sbSub, TOOL_ANCESTOR_MAX, TOOL_ANCESTOR_READ_NAMES, TOOL_HOME_READ_SUBPATHS,
+    TOOL_READ_EXTRA_MAX, TOOL_SECRET_SUBPATHS, USER_TMP_WRITE_REGEX,
 } from './constants';
+import { execCacheBase, execCacheDir } from './exec-cache';
 import type { GitPaths } from './git-trust';
 
 /** SBPL literal 용 정규화 — `path.join` 결과에서 끝 구분자를 뗀다(literal 은 글자 그대로 비교한다). */
@@ -29,7 +30,7 @@ export interface ToolRead { top?: string | null; extra?: string[]; literals?: st
 /** 도구 프로파일이 홈에서 읽기를 여는 범위 — 프로파일을 만들 때 쓴 값 그대로(설계 D-22·§9 N2). */
 export interface ReadScope { home: string; allow: string[]; literals: string[] }
 
-function within(p: string, dir: string): boolean {
+export function within(p: string, dir: string): boolean {
     const [a, d] = [literalPath(p), literalPath(dir)];
     return a === d || d === '/' || a.startsWith(d + '/');
 }
@@ -110,32 +111,30 @@ export function toolReadScope(root: string, git: GitPaths | null, home: string, 
     return { home, allow: [...allow, ...reopen(root, g, home, read.top)], literals };
 }
 
-/** exec 프로파일의 홈 캐시 쓰기 — 데이터 자리를 열고, 바로 뒤 줄에서 그 안의 실행되는 자리와 그것을 품은 폴더 자신을 막는다(뒤 규칙이 이긴다). */
-function cacheWrites(home: string): string[] {
-    const pinned = EXEC_CACHE_PINNED_DIRS.map((d) => `(literal ${sbq(path.join(home, d))})`);
-    const names = EXEC_CACHE_DENY_NAMES.map(([d, re]) => `(regex ${sbq(`^${sbReEscape(path.join(home, d))}/${re}`)})`);
-    return [
-        `(allow file-write* ${sbSub(home, EXEC_CACHE_WRITE_SUBPATHS)})`,
-        `(deny file-write* ${pinned.join(' ')} ${sbSub(home, EXEC_CACHE_DENY_SUBPATHS)} ${names.join(' ')})`,
-    ];
-}
-
 /**
- * 폴더 자신을 막은 캐시 폴더 가운데 아직 없는 것을 만든다(연결할 때 한 번, 샌드박스 밖) — 없으면 샌드박스 안의 첫 `npm install` 이 `~/.npm` 을
- * 만들지 못해 실패한다. 못 만들어도 연결은 계속한다(그 도구만 실패한다). 끊긴 심링크도 있는 것으로 보고 건드리지 않는다.
+ * `~/.openmake` 의 읽기를 닫는 줄 — 여는 자리(OWN_READ_SUBPATHS·전용 캐시)를 뺀 나머지. 그 자리들까지 가는 폴더는 메타데이터만 연다(`realpath` 가
+ * 길목마다 lstat 한다). 연결 폴더 재허용 줄의 **뒤**에 두어 홈을 연결해도 닫힌 채다. 연결 폴더가 이 안이면(설치본을 연결) 앞에 두어 그 폴더는 열린다.
  */
-export function ensureCacheDirs(home: string): void {
-    for (const d of EXEC_CACHE_PINNED_DIRS) {
-        try { fs.mkdirSync(path.join(home, d), { mode: 0o700 }); } catch { /* 이미 있거나 만들 수 없다 */ }
+function ownReadLines(home: string, inside: string[]): string[] {
+    const own = path.join(home, OWN_DIR);
+    const cache = inside[inside.length - 1];
+    const open = [...OWN_READ_SUBPATHS.map((d) => path.join(own, d)), cache];
+    const steps = new Set([own]);
+    for (const p of inside) {
+        for (let d = path.dirname(p); within(d, own) && d !== own; d = path.dirname(d)) steps.add(d);
     }
+    return [
+        `(deny file-read* (require-all (subpath ${sbq(own)}) (require-not (require-any ${subs(open)}))))`,
+        `(allow file-read-metadata ${[...steps].map((d) => `(literal ${sbq(d)})`).join(' ')})`,
+    ];
 }
 
 const subs = (list: string[]): string => list.map((p) => `(subpath ${sbq(p)})`).join(' ');
 
 /**
- * 프로파일 텍스트. 정책: 기본 allow → 쓰기는 폴더·임시·툴캐시로 제한, 비밀 경로는 읽기 차단.
+ * 프로파일 텍스트. 정책: 기본 allow → 쓰기는 폴더·임시 이름·전용 캐시로 제한, 비밀 경로는 읽기 차단.
  * (SBPL 은 last-match-wins 이라 deny 뒤에 allow 를 두어야 예외가 성립한다.)
- * tool: 확인 없이 뜨는 자식(worktree git·tsc·py_compile·pytest 탐지)용 **도구 프로파일** — exec 프로파일에서 홈 캐시 쓰기를 뺀 줄 +
+ * tool: 확인 없이 뜨는 자식(worktree git·tsc·py_compile·pytest 탐지)용 **도구 프로파일** — exec 프로파일에서 전용 캐시 쓰기를 뺀 줄 +
  * 홈 읽기 허용 목록(D-15, 나머지 홈은 메타데이터만) + 자격 파일 읽기 금지(`TOOL_SECRET_SUBPATHS`, 설계 D-7) + 비밀의 메타데이터
  * 금지(D-17) + `(deny network*)`(설계 D-1). exec 프로파일은 승인된 명령용이라 네트워크와 그 파일 읽기를 연다(npm·git push).
  * 두 프로파일 모두 개인 폴더 내용 읽기를 막고(D-16) 연결 폴더·git 디렉터리·top 은 다시 연다(D-19). 읽기 규칙은 `file-read*`
@@ -145,12 +144,17 @@ const subs = (list: string[]): string => list.map((p) => `(subpath ${sbq(p)})`).
  * protect: 끝 금지 줄을 걸 git 디렉터리들(하나에 한 줄) — 기본은 git. 믿지 않아도(탐지 실패) 연결 폴더의 `.git` 디렉터리와, 폴더 안을
  * 가리키는 gitfile·심링크의 대상은 지킨다(리뷰 F2·N2, `protectedGitDirs`).
  * read: 도구 프로파일 홈 읽기 입력(ToolRead) — 생략하면 비어 있다.
+ * cache: 이 폴더의 전용 캐시(EXEC_CACHE_SUBPATH) — exec 만 쓴다. 홈의 캐시에는 쓰기를 하나도 열지 않는다.
+ * `file-write-unlink` 금지: 연결 폴더·전용 캐시 **자신**의 이름을 바꾸거나 지우지 못하게 한다. 비켜 놓고 그 이름의 심링크를 두면 샌드박스 밖의
+ * 코어가 심링크 너머를 폴더로 알았다(2026-12-24 실측). 구체 연산이라 순서와 무관하게 묶음 허용을 이긴다 — 폴더 안의 것은 막지 않는다.
  */
-export function sandboxProfileText(root: string, git: GitPaths | null, home: string, tool: boolean, protect: GitPaths[] = git ? [git] : [], read: ToolRead = {}): string {
+export function sandboxProfileText(root: string, git: GitPaths | null, home: string, tool: boolean, protect: GitPaths[] = git ? [git] : [], read: ToolRead = {}, cache = execCacheDir(execCacheBase(home), root)): string {
     const g = git?.gitDir ? git : null; // 빈 문자열은 git 없음(종전 규칙)
     const common = g ? g.commonDir || g.gitDir : '';
     const separate = !!g && literalPath(common) !== literalPath(g.gitDir);
     const privacy = sbSub(home, HOME_PRIVACY_SUBPATHS);
+    const own = ownReadLines(home, [root, cache]);
+    const inOwn = within(root, path.join(home, OWN_DIR));
     const toolRead = (): string[] => {
         const [allow, lits] = toolAllow(root, home, read);
         const items = [subs(allow), ...lits.map((l) => `(literal ${sbq(l)})`)].join(' ');
@@ -159,16 +163,20 @@ export function sandboxProfileText(root: string, git: GitPaths | null, home: str
     return [
         '(version 1)',
         '(allow default)',
+        OUTSIDE_AGENT_DENY,
         '(deny file-write*)',
         `(allow file-write* (subpath ${sbq(root)}))`,
         ...(g ? [`(allow file-write* (subpath ${sbq(g.gitDir)}))`] : []),
         ...(separate ? [`(allow file-write* (subpath ${sbq(common)}))`] : []),
-        '(allow file-write* (subpath "/private/tmp") (subpath "/private/var/folders") (subpath "/dev"))',
-        ...(tool ? [] : cacheWrites(home)),
+        `(allow file-write* (subpath "/private/tmp") (subpath "/dev") (regex ${sbq(USER_TMP_WRITE_REGEX)}))`,
+        ...(tool ? [] : [`(allow file-write* (subpath ${sbq(cache)}))`]),
+        `(deny file-write-unlink (literal ${sbq(literalPath(root))})${tool ? '' : ` (literal ${sbq(cache)})`})`,
         `(deny file-read* ${privacy})`,
         `(allow file-read-metadata ${privacy})`,
         ...(tool ? toolRead() : []),
+        ...(inOwn ? own : []),
         `(allow file-read* ${subs(reopen(root, g, home, read.top))})`,
+        ...(inOwn ? [] : own),
         `(deny file-read* ${sbSub(home, SECRET_SUBPATHS)})`,
         ...(tool ? [`(deny file-read* ${sbSub(home, TOOL_SECRET_SUBPATHS)})`] : []),
         ...(tool ? [`(deny file-read-metadata ${sbSub(home, SECRET_SUBPATHS)} ${sbSub(home, TOOL_SECRET_SUBPATHS)})`] : []),
@@ -232,7 +240,7 @@ export interface ReadInputs { top?: string | null; envDirs?: string[]; gitConfig
 /** 연결 때 만든 두 프로파일 텍스트와 도구 프로파일의 읽기 범위. */
 export interface Profiles { exec: string; tool: string; scope: ReadScope }
 
-function realOrNull(p: string): string | null {
+export function realOrNull(p: string): string | null {
     try { return fs.realpathSync.native(p); } catch { return null; }
 }
 
@@ -281,12 +289,12 @@ function toolRead(home: string, spelled: string, root: string, git: GitPaths | n
 }
 
 /** 연결 때 프로파일 두 개(exec·도구)와 읽기 범위 — 홈 realpath 가 실패하면 null(fail-closed). home 은 테스트가 바꾼다. */
-export function buildSandboxProfiles(root: string, git: GitPaths | null, protect: GitPaths[], inputs: ReadInputs, homeDir = os.homedir()): Profiles | null {
+export function buildSandboxProfiles(root: string, git: GitPaths | null, protect: GitPaths[], inputs: ReadInputs, homeDir = os.homedir(), cache?: string): Profiles | null {
     const home = realOrNull(homeDir);
     if (home === null) return null;
     const read = toolRead(home, homeDir, root, git, inputs);
     return {
-        exec: sandboxProfileText(root, git, home, false, protect, read),
+        exec: sandboxProfileText(root, git, home, false, protect, read, cache),
         tool: sandboxProfileText(root, git, home, true, protect, read),
         scope: toolReadScope(root, git, home, read),
     };

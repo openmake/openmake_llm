@@ -32,6 +32,7 @@ import {
 import { condExpression, runBrowserFlow } from './browser-flow';
 import type { CdpClient } from './cdp';
 import { killAndWaitSync, launchChrome } from './chrome';
+import { endLeftoverChrome } from './leftover-chrome';
 import { DownloadTracker, downloadTaskOf, popupTaskOf } from './downloads';
 import { BrowserScheduler } from './local-browser-scheduler';
 import { browserPolicyBlockOf, uploadRejectedPolicyBlock, userControlPolicyBlock } from './policy-block';
@@ -176,6 +177,7 @@ export class LocalBrowser {
         await this.stopChrome(); // 연결만 끊기고 남은 Chrome — 같은 프로필로 둘을 띄울 수 없고, 파이프라 다시 붙을 수도 없다
         await this.downloads.clear();
         this.uploads.clear();
+        await endLeftoverChrome(this.profileDir); // 끝나며 설정을 다시 쓰므로 아래보다 먼저
         await this.downloads.setLaunchDefaults(this.profileDir); // 기본 다운로드 폴더도 대기 폴더로 — 쓰지 못하면 띄우지 않는다
         // 호스트 프로세스가 끝나면 띄운 Chrome 도 끄고 끝난 것을 확인한다 — 파이프가 닫히면 Chrome 이 스스로 끝나지만 언제 끝났는지는 모른다.
         // 프로세스가 생긴 직후부터 건다 — 첫 답을 기다리는 중에 끝나도(Ctrl+C) 그 Chrome 을 끄고 확인한다.

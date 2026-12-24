@@ -7,7 +7,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { matchDenylist } from '../denylist';
 import { safeFrom, safeFromAsync } from '../scope';
-import { EXEC_CACHE_WRITE_SUBPATHS, SECRET_SUBPATHS, sbSub, TOOL_SECRET_SUBPATHS } from '../constants';
+import { OWN_DIR, SECRET_SUBPATHS, sbSub, TOOL_SECRET_SUBPATHS } from '../constants';
+import { execCacheBase, execCacheDir } from '../exec-cache';
 import { buildSandboxProfiles } from '../sandbox';
 import type { GitPaths } from '../git-trust';
 
@@ -140,28 +141,30 @@ describe('buildSandboxProfiles — SBPL 규칙(텍스트, 파일로 쓰지 않�
         expect(allowIdx).toBeLessThan(l.length - 1);
     });
 
-    it('도구 프로파일 = exec 프로파일 − 홈 캐시 쓰기(B-2) + 홈 읽기 허용 목록(D-15) + 자격 파일 읽기 금지(D-7) + 비밀 stat 금지(D-17) + (deny network*), git 금지 줄은 여전히 맨 끝', () => {
+    it('도구 프로파일 = exec 프로파일 − 전용 캐시 쓰기(B-2) + 홈 읽기 허용 목록(D-15) + 자격 파일 읽기 금지(D-7) + 비밀 stat 금지(D-17) + (deny network*), git 금지 줄은 여전히 맨 끝', () => {
         const git = { gitDir: path.join(dir, 'repo', '.git'), commonDir: path.join(dir, 'repo', '.git') };
         const home = fs.realpathSync.native(os.homedir());
         const all = lines(profile(path.join(dir, 'repo'), git, false));
-        const cache = `(allow file-write* ${sbSub(home, EXEC_CACHE_WRITE_SUBPATHS)})`;
+        const own = execCacheDir(execCacheBase(home), path.join(dir, 'repo'));
+        const cache = `(allow file-write* (subpath "${own}"))`;
         expect(all.filter((x) => x === cache)).toHaveLength(1);
-        // 캐시 허용 줄과 바로 뒤의 자동 실행 자리 금지 줄(F-2)은 exec 에만 있다
+        // 전용 캐시는 exec 에만 있다 — 허용 줄과, 바로 뒤 "자신은 옮기지 못한다" 줄의 끝 항목
         const at = all.indexOf(cache);
-        expect(all[at + 1].startsWith(`(deny file-write* (literal "${path.join(home, '.npm')}")`)).toBe(true);
-        const e = all.filter((_x, i) => i !== at && i !== at + 1);
+        expect(all[at + 1]).toBe(`(deny file-write-unlink (literal "${path.join(dir, 'repo')}") (literal "${own}"))`);
+        const e = all.filter((_x, i) => i !== at).map((x) => x.replace(` (literal "${own}")`, ''));
         const t = lines(profile(path.join(dir, 'repo'), git, true));
         expect(e).not.toContain('(deny network*)');
         // 자격 파일·비밀 stat 금지는 SECRET_SUBPATHS 줄 바로 뒤 — exec 프로파일에는 없다(승인된 npm·gh 가 쓴다).
         expect(e[e.length - 2]).toBe(`(deny file-read* ${sbSub(home, SECRET_SUBPATHS)})`);
-        // 홈 읽기 세 줄은 연결 폴더 재허용 줄(D-19) 바로 앞(설계 2026-11-16 줄 순서).
-        expect(e[e.length - 3]).toBe(`(allow file-read* (subpath "${path.join(dir, 'repo')}") (subpath "${git.gitDir}"))`);
-        const homeRead = t.slice(e.length - 3, e.length);
+        // 홈 읽기 세 줄은 연결 폴더 재허용 줄(D-19) 바로 앞(설계 2026-11-16 줄 순서). 그 줄 뒤에 `~/.openmake` 를 닫는 두 줄이 온다.
+        expect(e[e.length - 5]).toBe(`(allow file-read* (subpath "${path.join(dir, 'repo')}") (subpath "${git.gitDir}"))`);
+        expect(e.slice(-4, -2).map((x) => x.split(`"${path.join(home, OWN_DIR)}"`).length)).toEqual([2, 2]);
+        const homeRead = t.slice(e.length - 5, e.length - 2);
         expect(homeRead[0]).toBe(`(deny file-read* (subpath "${home}"))`);
         expect(homeRead[1]).toBe(`(allow file-read-metadata (subpath "${home}"))`);
         expect(homeRead[2].startsWith(`(allow file-read* (subpath "${path.join(home, '.gitconfig')}")`)).toBe(true);
         expect(t).toEqual([
-            ...e.slice(0, -3), ...homeRead, ...e.slice(-3, -1),
+            ...e.slice(0, -5), ...homeRead, ...e.slice(-5, -1),
             `(deny file-read* ${sbSub(home, TOOL_SECRET_SUBPATHS)})`,
             `(deny file-read-metadata ${sbSub(home, SECRET_SUBPATHS)} ${sbSub(home, TOOL_SECRET_SUBPATHS)})`,
             '(deny network*)', e[e.length - 1],

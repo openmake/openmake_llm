@@ -84,6 +84,11 @@ export const TSC_LINK_SCAN_MAX = 2000;
 export const SANDBOX_BIN = '/usr/bin/sandbox-exec';
 /** sandbox-exec 는 macOS 전용 — 타 플랫폼은 게이트 자체가 꺼진다(데스크톱은 mac 전용 앱이라 등가). */
 export const SANDBOX_ENABLED = process.platform === 'darwin' && process.env.OMK_BRIDGE_SANDBOX !== '0';
+/** Linux 에서 bubblewrap 으로 가둘 뜻이 있는가 — 실제로 가두는지는 연결할 때 띄워 보고 정한다(linux-sandbox.ts). */
+export const LINUX_SANDBOX_REQUESTED = process.platform === 'linux' && process.env.OMK_BRIDGE_SANDBOX !== '0';
+/** bwrap 을 찾는 자리 — PATH 는 보지 않는다(연결 폴더가 끼어들 수 있다). */
+export const BWRAP_PATHS = ['/usr/bin/bwrap', '/bin/bwrap', '/usr/local/bin/bwrap', '/run/current-system/sw/bin/bwrap'];
+export const BWRAP_PROBE_TIMEOUT_MS = 5000;
 /** mise shim 폴더(홈 기준 기본 위치) — exec PATH 의 폴백 항목이자, 샌드박스가 꺼진 기기에서는 맨 앞 항목(exec-path.ts). */
 export const MISE_SHIMS_SUBPATH = '.local/share/mise/shims';
 /** 샌드박스가 꺼진 기기에서 도구 자식을 띄우기 전 확인 창의 첫 줄(tool-gate.ts). */
@@ -139,6 +144,12 @@ export const GIT_PATH_DENIED_PREFIX = 'git 디렉터리 보호 경로는 쓰거�
 export const PLAIN_REMOTE_REFUSED_ERROR = '서버 주소가 암호화되지 않은 http:// 입니다 — 인증 정보와 파일 내용이 그대로 드러나 연결하지 않습니다. https:// 주소를 쓰세요';
 /** 업로드 확인을 기다리는 사이 파일이 다른 것으로 바뀌었다(심링크 갈아 끼우기 등) — 본 것과 다른 파일은 올리지 않는다. */
 export const UPLOAD_FILES_CHANGED_ERROR = '확인하는 사이 파일 경로가 바뀌어 업로드하지 않았습니다';
+/** 연결 폴더 자리가 심링크 등으로 바뀌어 연결할 때의 폴더가 아니다 — 폴더 밖이 스코프가 되지 않게 그 요청을 거절한다. */
+export const FOLDER_MOVED_ERROR = '연결 폴더가 연결할 때와 다른 곳을 가리켜 요청을 거부했습니다(폴더 재연결 필요).';
+/** 연 폴더 기준 삭제(held-dir.ts)가 내려가는 깊이 상한 — 단계마다 파일 디스크립터 하나를 잡는다. */
+export const HELD_DEPTH_MAX = 256;
+/** 연 폴더 기준 삭제가 한 폴더에서 한꺼번에 지우는 파일 수. */
+export const HELD_REMOVE_PARALLEL = 32;
 /** read 가 자격증명 파일을 거절하는 문구 머리(보안 점검 B-5) — 모델이 읽는다. */
 export const SECRET_READ_DENIED_PREFIX = '자격증명 파일로 보여 읽지 않습니다(내용이 필요하면 사용자에게 물어보세요): ';
 /** worktree diff 에서 자격증명 파일의 본문 자리에 넣는 줄(worktree-diff.ts). */
@@ -147,43 +158,72 @@ export const DIFF_SECRET_OMITTED_LINE = '# 내용 생략 — 자격증명 파일
 export const GITFILE_MAX_BYTES = 4096;
 
 /**
- * exec 프로파일이 홈에서 쓰기를 여는 툴 캐시 — 없으면 npm/pip/cargo/gradle 계열이 깨진다. **데이터 자리만** 연다: 폴더째 열면 승인된 명령
- * 하나가 `.cargo/env`(셸 rc 가 읽는다)·`.cargo/bin`·`.cargo/config.toml`·`.gradle/init.d`·`.m2/settings.xml` 을 심어 사용자가 다음에
- * 셸·cargo·gradle 을 켤 때 샌드박스 밖에서 돌았다(2026-12-23 보안 점검 B-2). 실측(가짜 홈 + 이 목록): cargo 는 registry 만으로(잠금 파일은
- * 못 써도 진행), maven 은 repository 만으로 빌드한다. gradle 9.9 는 `native`·`daemon`·`.tmp` 가 없으면 시작하지 못한다.
- * 도구 프로파일은 홈 캐시를 하나도 열지 않는다(tsc·python3·pytest 탐지·mise bin-paths 모두 쓰지 않고 돈다 — 실측).
+ * 허용한 명령이 쓰는 도구 캐시(홈 기준) — 연결 폴더마다 따로다: `<이 폴더>/<키>`(키는 연결 폴더 실경로의 sha256 앞 16자리 16진수, exec-cache.ts).
+ *
+ * 홈의 캐시(`~/.npm`·`~/.cache`·`~/Library/Caches`·`~/.cargo/registry`…)에는 쓰기를 하나도 열지 않는다. 그 폴더들은 사용자가 샌드박스 **밖에서**
+ * 쓰는 도구도 읽는다: 받아 둔 패키지 소스·컴파일 결과·실행 파일이 섞여 있어, 허용한 명령 하나가 바꿔 두면 사용자의 다음 빌드가 샌드박스 밖에서
+ * 그것을 실행했다. 실행되는 자리를 골라 막는 목록은 도구마다 자리가 달라 늘 모자랐다(보안 점검 F-2 의 남은 틈). 캐시를 나누면 도구 이름을 몰라도 닫힌다.
  */
-export const EXEC_CACHE_WRITE_SUBPATHS = [
-    '.npm', '.cache', 'Library/Caches', '.cargo/registry', '.cargo/git',
-    '.gradle/caches', '.gradle/wrapper', '.gradle/native', '.gradle/daemon', '.gradle/.tmp', '.m2/repository', '.yarn/berry', '.pnpm-store', 'go/pkg',
+export const EXEC_CACHE_SUBPATH = '.openmake/exec-cache';
+/** 전용 캐시 폴더 이름의 길이(16진수 글자 수). */
+export const EXEC_CACHE_KEY_LENGTH = 16;
+/** 캐시 자리를 옮기는 환경변수(기기 주인만 정한다) — 다른 디스크에 두거나 시험이 홈을 건드리지 않게 할 때. */
+export const EXEC_CACHE_DIR_ENV = 'OMK_BRIDGE_EXEC_CACHE';
+/** 임시 폴더 — 전용 캐시 안. 끝의 `/` 는 macOS 의 TMPDIR 관행이다(이름을 바로 붙이는 스크립트가 있다). */
+export const EXEC_CACHE_TMP = 'tmp';
+/** Linux 샌드박스가 `/tmp` 로 보이는 폴더 — 전용 캐시 폴더 이름 뒤에 붙인다(그 옆에 둔다). */
+export const EXEC_CACHE_SHARED_TMP_SUFFIX = '-tmp';
+/**
+ * 도구를 전용 캐시로 보내는 환경변수 — `{cache}` 자리에 그 폴더가 들어간다. 여기 없는 도구는 홈 캐시에 쓰지 못해 캐시 없이 돌거나 실패한다(열리지
+ * 않는다). Playwright·Puppeteer·Cypress 의 브라우저 폴더는 옮기지 않는다 — 이미 받아 둔 것을 못 찾게 된다(새로 받는 것은 사용자가 직접 한다).
+ */
+export const EXEC_CACHE_ENV: Readonly<Record<string, string>> = {
+    TMPDIR: '{cache}/tmp/', XDG_CACHE_HOME: '{cache}/xdg', JAVA_TOOL_OPTIONS: '-Djava.io.tmpdir={cache}/tmp', CLANG_MODULE_CACHE_PATH: '{cache}/clang',
+    npm_config_cache: '{cache}/npm', npm_package_config_node_gyp_devdir: '{cache}/node-gyp', COREPACK_HOME: '{cache}/corepack', PNPM_HOME: '{cache}/pnpm',
+    YARN_GLOBAL_FOLDER: '{cache}/yarn', BUN_INSTALL_CACHE_DIR: '{cache}/bun', DENO_DIR: '{cache}/deno', electron_config_cache: '{cache}/electron',
+    PIP_CACHE_DIR: '{cache}/pip', UV_CACHE_DIR: '{cache}/uv', CARGO_HOME: '{cache}/cargo', GOMODCACHE: '{cache}/go-mod', GOCACHE: '{cache}/go-build',
+    GRADLE_USER_HOME: '{cache}/gradle', MAVEN_OPTS: '-Dmaven.repo.local={cache}/m2', COMPOSER_CACHE_DIR: '{cache}/composer',
+};
+/** 폴더째 옮겨 간 도구가 계속 읽어야 하는 사용자 설정 — [전용 캐시의 하위 폴더, 홈의 폴더, 이름들]. 심링크만 둔다(원본은 읽기 전용이다). */
+export const EXEC_CACHE_LINKS: readonly (readonly [string, string, readonly string[]])[] = [
+    ['cargo', '.cargo', ['config', 'config.toml', 'credentials', 'credentials.toml']],
+    ['gradle', '.gradle', ['gradle.properties', 'init.gradle', 'init.gradle.kts', 'init.d']],
 ];
+/** 이만큼 쓰지 않은 전용 캐시(연결하지 않게 된 폴더의 것)는 다음 연결 때 지운다. */
+export const EXEC_CACHE_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+/** 전용 임시 폴더에서 이만큼 지난 것은 다음 연결 때 지운다 — macOS 가 자기 임시 폴더를 비우는 주기와 같다. */
+export const EXEC_TMP_KEEP_MS = 3 * 24 * 60 * 60 * 1000;
 /**
- * 위에서 연 캐시 폴더 안이지만 사용자가 나중에 샌드박스 밖에서 **실행하는** 자리 — exec 프로파일이 허용 줄 뒤에서 다시 막는다(2026-12-24 보안 점검
- * F-2). `_npx`: 같은 이름의 다음 npx 가 그대로 실행한다. `node`: corepack 이 받아 둔 yarn·pnpm. `gitstatus`: 셸 프롬프트가 켜는 실행 파일.
- * `pre-commit`: 커밋할 때 도는 훅 환경. `.yarn` 은 여기 없다 — `bin`(PATH)·`releases`·`plugins`(홈의 `.yarnrc.yml`)가 실행되는 자리라 허용을
- * 데이터 자리(`.yarn/berry`)로 좁혔다.
+ * 사용자 임시 폴더(`/private/var/folders/…/T`)에서 여는 이름 — TMPDIR 을 따르지 않는 도구가 만드는 무작위 이름뿐이다: `mktemp`(점 + 10자)·
+ * SwiftPM·Chrome(점 + 6자)·Foundation 의 바꿔 쓰기 자리. 폴더째 열면 그 안의 `node-compile-cache`·`xcrun_db`(와 옆 폴더 `C` 의 clang 모듈 캐시)를 바꿔
+ * 사용자의 다음 `node`·`git`·`clang` 이 샌드박스 밖에서 다른 코드를 돌렸다(2026-12-24 실측 — 소스는 그대로인데 심어 둔 컴파일 결과가 실행됐다).
  */
-export const EXEC_CACHE_DENY_SUBPATHS = ['.npm/_npx', '.cache/node', '.cache/gitstatus', '.cache/pre-commit'];
+export const USER_TMP_WRITE_REGEX = '^/private/var/folders/[^/]+/[^/]+/T/([^/.]+(\\.X+)?\\.' + '[A-Za-z0-9]'.repeat(10)
+    + '|(TemporaryDirectory|com\\.google\\.Chrome)\\.' + '[A-Za-z0-9]'.repeat(6) + '|TemporaryItems)(/|$)';
 /**
- * 같은 이유로 막는 이름 규칙 — [홈 기준 폴더, 그 아래 경로의 정규식]. `p10k-…`: 셸이 켜질 때 읽는 스크립트. `<앱>.ShipIt`: 앱이 갱신을 풀어 두고
- * 설치하는 자리.
- */
-export const EXEC_CACHE_DENY_NAMES: readonly (readonly [string, string])[] = [['.cache', 'p10k-'], ['Library/Caches', '[^/]*\\.ShipIt(/|$)']];
-/**
- * 위 자리를 품은 폴더 **자신** — 이름 바꾸기·지우기를 막는다. 금지는 경로 글자 기준이라, 폴더를 통째로 비켜 놓고 안에 심어 둔 다른 폴더를 그
- * 이름으로 넣으면 빗나갔다(실측). 만들기도 막히므로 없는 것은 연결할 때 코어가 만든다(`ensureCacheDirs`).
- */
-export const EXEC_CACHE_PINNED_DIRS = ['.npm', '.cache', 'Library/Caches'];
-/**
- * 툴 캐시 폴더 전체 — 연결 때 이 안의 심링크는 따라가지 않는다(`linkFollowable`). 쓰기를 여는 목록보다 넓다: 이 폴더째 쓰기를 열던 예전 판의
+ * 툴 캐시 폴더 전체 — 연결 때 이 안의 심링크는 따라가지 않는다(`linkFollowable`). 지금은 이 폴더들에 쓰기를 열지 않지만, 열던 예전 판의
  * 자식이 심어 둔 링크도 믿지 않는다.
  */
 export const CACHE_SUBPATHS = ['.npm', '.cache', 'Library/Caches', '.cargo', '.gradle', '.m2', '.yarn', '.pnpm-store', 'go/pkg'];
 /**
- * 읽기를 차단할 비밀 경로. `.openmake/…` 는 CLI·데스크톱 앱 자신의 자격이다(API 키가 든 설정, 로그인 쿠키가 든 브라우저 프로필과 그
- * 다운로드 대기·업로드 사본 폴더 — 보안 점검 B-4·F-5. 데스크톱 앱의 로컬 에이전트가 만드는 MCP 서버 토큰·헤더 `agent.json` 과 대화 기록
- * `sessions` — H-8). `.openmake` 를 폴더째 막지 않는다: 이 금지는 연결 폴더 재허용 줄보다 뒤라 이기므로, 홈을 연결하면 작업이 도는
- * `~/.openmake/worktrees/<taskId>`(WORKTREE_DIR)와 그 아래 설치본(`~/.openmake/<환경>/llm`)·도구(`~/.openmake/node`)까지 못 읽게 된다.
+ * 샌드박스 밖에서 도는 프로그램에게 일을 시키는 길 — 쓰기·읽기 규칙은 자식에게만 걸리고, 부탁받은 쪽은 사용자 권한 그대로 한다(2026-12-24 실측).
+ * `lsopen`: `open x.app`·NSWorkspace 로 띄운 앱은 샌드박스 밖에서 돈다 — 폴더 안에 앱을 만들어 열면 모든 규칙을 비켰다. `appleevent-send`: osascript 로
+ * Finder·터미널 등을 부린다. `user-preference-write`: `defaults write` 는 cfprefsd 가 대신 써서 폴더 밖(`~/Library/Preferences`)이 바뀌었다.
+ * `launchctl` 의 등록은 샌드박스가 이미 거절한다(시험으로 고정). 유닉스 소켓으로 말하는 데몬(tmux·docker)은 여기서 막지 못한다 — README "남는 위험".
+ */
+export const OUTSIDE_AGENT_DENY = '(deny lsopen appleevent-send user-preference-write)';
+/** CLI·데스크톱 앱·설치본이 함께 쓰는 폴더(홈 기준) — 프로파일은 이 폴더의 읽기를 닫고 아래 자리만 연다. */
+export const OWN_DIR = '.openmake';
+/**
+ * `.openmake` 에서 읽기를 여는 자리 — omk·node 같은 도구, 홈을 연결했을 때 작업이 도는 worktree. 나머지는 새로 생기는 이름까지 닫힌다: 설치본의
+ * `.env`(`<환경>/llm/.env`)·게이트웨이 키·DB 백업·설정 백업·다른 폴더의 전용 캐시. 막을 이름을 적던 목록은 설치본을 빠뜨렸다. 설치본에서 일하려면 그
+ * 폴더를 연결한다(연결 폴더는 다시 열린다).
+ */
+export const OWN_READ_SUBPATHS = ['bin', 'node', 'node-dist', 'worktrees'];
+/**
+ * 읽기를 차단할 비밀 경로 — 연결 폴더 재허용 줄보다 뒤라 이 안을 연결해도 막힌다. `.openmake/…` 는 CLI·데스크톱 앱 자신의 자격이다(API 키가 든
+ * 설정, 로그인 쿠키가 든 브라우저 프로필과 그 다운로드 대기·업로드 사본 폴더 — 보안 점검 B-4·F-5. 데스크톱 앱의 로컬 에이전트가 만드는 MCP 서버
+ * 토큰·헤더 `agent.json` 과 대화 기록 `sessions` — H-8). `.openmake` 의 나머지는 OWN_READ_SUBPATHS 가 닫는다.
  */
 export const SECRET_SUBPATHS = [
     '.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config/gcloud', 'Library/Keychains',
@@ -388,11 +428,6 @@ export const FS_OP_TIMEOUT_MS = Number(process.env.OMK_BRIDGE_FS_TIMEOUT_MS || 1
 /** SBPL 문자열 리터럴 escape. */
 export function sbq(p: string): string {
     return `"${String(p).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
-}
-
-/** SBPL 정규식에 글자 그대로 넣을 경로 — 정규식 글자를 이스케이프한다. */
-export function sbReEscape(p: string): string {
-    return p.replace(/[\\.*+?^${}()|[\]]/g, '\\$&');
 }
 
 /** 홈 하위 경로 목록을 SBPL subpath 절로. */
