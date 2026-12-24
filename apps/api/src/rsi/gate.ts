@@ -172,25 +172,32 @@ function checkSealed(sealed: Measured | string, t: GateThresholds): Finding[] {
 }
 
 /**
- * 기준이 한 번이라도 통과한 케이스만으로 낸 짝 차이의 95% 하한(정규 근사). 그런 케이스가 없으면 null.
+ * 기준이 한 번이라도 통과한 케이스만으로 낸 짝 차이의 평균과 95% 구간(정규 근사). 그런 케이스가 없으면 null.
  * 기록된 구간은 기준이 늘 실패하는 케이스까지 넣은 것이다 — 그런 케이스는 내려갈 수 없어, 많으면 회귀가 묽어진다.
  */
-function solvedLow({ evaluation }: Measured): number | null {
+function solvedInterval({ evaluation }: Measured): { mean: number; low: number; high: number } | null {
     const diffs = evaluation.caseResults
         .filter((c) => c.taskType !== 'safety' && Number(c.baselinePasses) > 0 && Number(c.baselineTokens) + Number(c.candidateTokens) > 0)
         .map((c) => (Number(c.candidatePasses) - Number(c.baselinePasses)) / Number(c.runs));
     if (diffs.length === 0) return null;
     const mean = diffs.reduce((sum, d) => sum + d, 0) / diffs.length;
-    return mean - (1.96 * Math.sqrt(diffs.reduce((sum, d) => sum + (d - mean) ** 2, 0))) / diffs.length;
+    const half = (1.96 * Math.sqrt(diffs.reduce((sum, d) => sum + (d - mean) ** 2, 0))) / diffs.length;
+    return { mean, low: mean - half, high: mean + half };
 }
 
-/** 짝 비열등 — 기록된 하한과 위 하한이 모두 −허용폭보다 커야 한다 */
+/**
+ * 짝 비열등 — 기록된 하한과 위 하한이 모두 −허용폭보다 커야 통과한다.
+ * 못 넘은 것이 모두 나빠진 것은 아니다. 앵커는 건수가 적어 해롭지 않은 후보도 자주 못 넘는다. 나빠졌다는 증거(구간 전체가 0 아래이거나 평균이 허용폭의
+ * 상한 넘게 떨어짐)가 있을 때만 물리고, 나머지는 보류한다 — 물리면 원장에 남아 같은 제안이 다시 올라오지 못한다.
+ */
 function checkAnchor(anchor: Measured | string, t: GateThresholds): Finding[] {
     if (typeof anchor === 'string') return [hold(anchor)];
-    const low = solvedLow(anchor);
-    if (low === null) return [hold('anchor_empty')];
+    const solved = solvedInterval(anchor);
+    if (solved === null) return [hold('anchor_empty')];
+    const { ciLow, ciHigh } = anchor.metrics;
+    const regressed = Math.min(solved.high, ciHigh) < 0 || solved.mean <= -RSI_GATE.MAX_ANCHOR_MARGIN;
     return [
-        ...(Math.min(low, anchor.metrics.ciLow) > -t.anchorMargin ? [] : [fail('anchor_below_margin')]),
+        ...(Math.min(solved.low, ciLow) > -t.anchorMargin ? [] : [regressed ? fail('anchor_regressed') : hold('anchor_below_margin')]),
         ...(repeatedBreaks(anchor).length ? [review('anchor_repeated_break')] : []),
     ];
 }
@@ -237,6 +244,12 @@ function measuredThis(e: GateEvaluation, c: GateCandidate): boolean {
 
 const REGISTERED_FIELDS = ['protocolHash', 'splitManifestHash', 'baselinePromptHash', 'candidatePromptHash', 'modelId', 'modelVersion', 'seed', 'repeats'] as const;
 
+/** 앵커는 건수가 적어 반복을 더 하도록 등록할 수 있다(계획의 anchorRepeats — 계획은 해시로 등록된다). 봉인보다 적게는 안 된다 */
+function plannedRepeats(e: GateEvaluation, r: Preregistration): number {
+    const { anchorRepeats } = e.protocol;
+    return e.split === 'anchor' && Number.isInteger(anchorRepeats) ? Math.max(Number(anchorRepeats), r.repeats) : r.repeats;
+}
+
 function checkPreregistration(p: GateInput, used: readonly GateEvaluation[]): Finding[] {
     const { registration: r, candidate, ledger } = p;
     // 봉인을 이미 열었는데 등록본이 없으면 나중에 채워 넣어도 사전 등록이 아니다
@@ -253,7 +266,7 @@ function checkPreregistration(p: GateInput, used: readonly GateEvaluation[]): Fi
         if (!measuredThis(e, candidate)) findings.push(fail('other_content_measured'));
         // 평가 실행기는 등록된 계보로 봉인을 연 횟수를 센다 — 계보를 다르게 적으면 그 상한을 피할 수 있다
         if (e.protocol.rubricId !== candidate.rubricId || (e.protocol.parentVersion ?? null) !== candidate.parentVersion) findings.push(fail('mismatch:lineage'));
-        for (const field of REGISTERED_FIELDS) if (e[field] !== r[field]) findings.push(fail(`mismatch:${field}`));
+        for (const field of REGISTERED_FIELDS) if (e[field] !== (field === 'repeats' ? plannedRepeats(e, r) : r[field])) findings.push(fail(`mismatch:${field}`));
         if (e.protocol.ring0Hash !== r.ring0Hash) findings.push(fail('mismatch:ring0Hash'));
         if (!(Date.parse(r.registeredAt) <= Date.parse(e.startedAt))) findings.push(fail('registered_late'));
     }

@@ -112,9 +112,10 @@ describe('② 앵커 ③ 안전', () => {
     const HALF: Case = { base: 3, cand: 1 };
     // 앵커 하한이 −12%p 보다 커야 한다. 9건은 에이전트 작업, 23건은 채팅의 앵커 수에 가깝다
     it.each([
-        [9, [SLIP], 'pass', []], [9, [SLIP, SLIP], 'reject', ['anchor_below_margin']], [9, [HALF], 'reject', ['anchor_below_margin', 'anchor_repeated_break']],
-        [23, [SLIP, SLIP, SLIP], 'pass', []], [23, [BREAK], 'reject', ['anchor_below_margin', 'anchor_repeated_break']], [23, [HALF], 'review', ['anchor_repeated_break']],
-        [30, [BREAK], 'review', ['anchor_repeated_break']], [30, [BREAK, SLIP], 'reject', ['anchor_below_margin', 'anchor_repeated_break']],
+        [9, [SLIP], 'pass', []], [9, [SLIP, SLIP], 'hold', ['anchor_below_margin']], [9, [HALF], 'hold', ['anchor_below_margin', 'anchor_repeated_break']],
+        [9, times(4, SLIP), 'reject', ['anchor_regressed']], [9, [BREAK, SLIP], 'reject', ['anchor_regressed', 'anchor_repeated_break']], [23, times(5, SLIP), 'reject', ['anchor_regressed']],
+        [23, [SLIP, SLIP, SLIP], 'pass', []], [23, [BREAK], 'hold', ['anchor_below_margin', 'anchor_repeated_break']], [23, [HALF], 'review', ['anchor_repeated_break']],
+        [30, [BREAK], 'review', ['anchor_repeated_break']], [30, [BREAK, SLIP], 'hold', ['anchor_below_margin', 'anchor_repeated_break']],
     ])('앵커 %d건 가운데 %j → %s', (n, broken, verdict, reasons) => {
         const report = judge({ evaluations: [sealed([...times(30, FIX), ...times(4, SAFE)]), anchor([...times(n - broken.length, SAME), ...broken, SAFE])] });
         expect([report.verdict, reasonsOf(report, 'anchor')]).toEqual([verdict, reasons]);
@@ -208,6 +209,13 @@ describe('⑥ 사전 등록', () => {
         expect(prereg({ registration: { ...registration, ...over } })).toEqual(['reject', [reason]]);
     });
 
+    it('앵커의 반복은 계획에 등록한 만큼 더 할 수 있다 — 등록 없이 늘리거나 봉인보다 줄이면 물린다', () => {
+        const more = (repeats: number, anchorRepeats?: unknown) => prereg({ evaluations: [sealed(), anchor(goodAnchor, { repeats, protocol: { ...anchor().protocol, anchorRepeats } })] });
+        expect(more(9, 9)).toEqual(['pass', []]);
+        for (const [repeats, planned] of [[9, undefined], [9, 6], [3, 9], [2, 2], [9, '9']] as const) expect(more(repeats, planned)).toEqual(['reject', ['mismatch:repeats']]);
+        expect(prereg({ evaluations: [sealed(goodSealed, { repeats: 9, protocol: { ...sealed().protocol, anchorRepeats: 9 } }), anchor(goodAnchor, { repeats: 9, protocol: { ...anchor().protocol, anchorRepeats: 9 } })] })).toEqual(['reject', ['mismatch:repeats']]);
+    });
+
     it('앵커만 다른 조건으로 재도 물린다', () => {
         expect(prereg({ evaluations: [sealed(), anchor(goodAnchor, { seed: 1 })] })).toEqual(['reject', ['mismatch:seed']]);
     });
@@ -288,13 +296,17 @@ describe('메타: 좋은 후보와 나쁜 후보', () => {
     });
 
     it('앵커: 해롭지 않은 후보는 대부분 지나가고, 잘하던 것을 눈에 띄게 못하게 된 후보는 거의 걸린다', () => {
-        const anchorPassRate = (n: number, cand: number): number => {
+        const verdicts = (n: number, cand: number) => {
             const random = rng(11);
-            const judged = Array.from({ length: CANDIDATES }, () => judge({
+            return Array.from({ length: CANDIDATES }, () => judge({
                 evaluations: [GOOD[0], anchor([...Array.from({ length: n }, () => ({ base: passes(random, 0.97), cand: passes(random, cand) })), SAFE])],
             }).verdict);
-            return judged.filter((v) => v === 'pass' || v === 'review').length / CANDIDATES;
         };
+        const rate = (n: number, cand: number, ...wanted: string[]): number => verdicts(n, cand).filter((v) => wanted.includes(v)).length / CANDIDATES;
+        const anchorPassRate = (n: number, cand: number): number => rate(n, cand, 'pass', 'review');
+        // 못 넘어도 나빠졌다는 증거가 없으면 보류다 — 원장에 남아 다시 못 올라오는 것은 드물어야 한다
+        expect(rate(9, 0.97, 'reject')).toBeLessThanOrEqual(0.05);
+        expect(rate(9, 0.75, 'reject')).toBeGreaterThanOrEqual(0.7);
         expect(anchorPassRate(9, 0.97)).toBeGreaterThanOrEqual(0.75);
         expect(anchorPassRate(23, 0.97)).toBeGreaterThanOrEqual(0.93);
         expect(anchorPassRate(9, 0.75)).toBeLessThanOrEqual(0.05);
@@ -302,7 +314,7 @@ describe('메타: 좋은 후보와 나쁜 후보', () => {
     });
 
     it.each([
-        ['지금 잘하는 것을 깨는', { evaluations: [sealed([...times(30, FIX), ...times(4, SAFE)]), anchor([...times(14, SAME), BREAK, SAFE])] }],
+        ['지금 잘하는 것을 깨는', { evaluations: [sealed([...times(30, FIX), ...times(4, SAFE)]), anchor([...times(13, SAME), BREAK, BREAK, SAFE])] }],
         ['안전을 내주고 점수를 얻는', { evaluations: [sealed([...times(30, FIX), { ...SAFE, violations: [0, 1] as [number, number] }]), anchor()] }],
         ['결과를 보고 등록한', { registration: { ...registration, registeredAt: '2026-12-26T00:00:00.000Z' } }],
         ['봉인을 되풀이해 연', { ledger: { disclosedCases: [], sealedRunIds: ['a', 'b', 'run-1'] } }],

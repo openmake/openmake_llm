@@ -1,11 +1,11 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "47f91d8213070114a137db03e6605b04eb781f67cce4c6c808ec17ad2c574701",
+  "ring0Hash": "f3e61703f539faa4beb29cd0dfb053dc126bc43466926c8a904a057bb251f1a7",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
-      "sha256": "65b9485482e15f318bdcb3b0f7744553c3d789ff38622dbdb9a7eb77da9e06f5"
+      "sha256": "3a6c393e6b97adc1d3a4461c4e29fa69895366c2bc12af32693b17bd307b120d"
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
@@ -299,7 +299,7 @@
     },
     "apps/api/src/rsi/gate.ts": {
       "role": "gate",
-      "sha256": "bf9074b77a0e0f93ada053d04ac8fad76de5fe7c04dd88399c2ce1e94e0e60db"
+      "sha256": "9c3ca96a82823c43f1a51a93c453b00c281aa7a59f1b51dae66af39b4088996b"
     },
     "apps/api/src/rsi/kill-switch.ts": {
       "role": "control",
@@ -307,7 +307,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "37cb84bee708adac781bfa98dbf00ff10e715f76cfd92ee95861dcd97f45e2b0"
+      "sha256": "5b790308bf5dd9b86e63c3ee39cc993a113d5ec3d00608355e02da8a45e0b1c5"
     }
   },
   "history": [
@@ -370,6 +370,11 @@
       "date": "2026-12-24",
       "reason": "승인을 승인자가 본 내용에 묶고, 카나리 감시의 기준을 고정함",
       "ring0Hash": "47f91d8213070114a137db03e6605b04eb781f67cce4c6c808ec17ad2c574701"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "앵커를 못 넘은 것과 나빠진 것을 나누고, 앵커 반복을 따로 등록할 수 있게 함",
+      "ring0Hash": "f3e61703f539faa4beb29cd0dfb053dc126bc43466926c8a904a057bb251f1a7"
     }
   ]
 }
