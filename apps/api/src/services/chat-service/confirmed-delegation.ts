@@ -47,9 +47,16 @@ export class DelegationNotMadeError extends Error {
 export type ConfirmedDelegationInput = Pick<ChatMessageRequest,
     'taskCards' | 'message' | 'originalMessage' | 'userId' | 'artifactMode' | 'imageMode' | 'modes' | 'enabledTools' | 'history' | 'attachments' | 'contextRefs'>;
 
+/** 서버가 바로 맡길 때 쓰는 목표 — 사용자가 친 글 그대로다 */
+export const typedGoalOf = (req: Pick<ChatMessageRequest, 'message' | 'originalMessage'>): string => (req.originalMessage ?? req.message ?? '').trim();
+
+/** 맡기는 목표가 사용자가 친 글 그대로인가 — 확정한 위임이어도 모델이 목표를 썼으면 아니다(앞 턴에서 읽은 글이 목표를 빚었을 수 있다) */
+export const isTypedGoal = (req: Pick<ChatMessageRequest, 'message' | 'originalMessage' | 'delegation'>, goal: unknown): boolean =>
+    req.delegation?.goalFrom === 'message' && goal === typedGoalOf(req);
+
 /** 이 턴의 위임이 확정됐는가 — 아니면 null(종전대로 모델이 고른다) */
 export function confirmedDelegationOf(req: ConfirmedDelegationInput): ConfirmedDelegation | null {
-    const said = (req.originalMessage ?? req.message ?? '').trim();
+    const said = typedGoalOf(req);
     if (req.taskCards !== true || !getTaskSandboxConfig().enabled) return null; // 카드를 못 그리는 클라이언트·파일을 만들 샌드박스가 없는 서버
     const hasAttachment = !!(req.attachments?.files?.length || req.attachments?.images?.length); // 작업에 실제로 넘길 것(turn-attachments)만
     if (!req.userId || req.userId === 'guest' || !isFileDeliverableRequest(said, { hasAttachment })) return null;

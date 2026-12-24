@@ -103,7 +103,7 @@ let historySpy: jest.SpyInstance;
 const routes = () => historySpy.mock.calls.filter((c) => c[0] === 'tool_route').map((c) => (c[1] as { route: Record<string, unknown> }).route);
 const searchCalls = () => executeTool.mock.calls.filter((c) => c[0] === SEARCH || (c[0] as { name?: string })?.name === SEARCH);
 
-const ENV_KEYS = ['EXTERNAL_TOOL_POLICY', 'EXTERNAL_EMPTY_FALLBACK', 'LLM_MODEL_PROFILES_JSON'] as const;
+const ENV_KEYS = ['TASK_SANDBOX_ENABLED', 'EXTERNAL_TOOL_POLICY', 'EXTERNAL_EMPTY_FALLBACK', 'LLM_MODEL_PROFILES_JSON'] as const;
 const saved: Record<string, string | undefined> = {};
 /** 지원 근거(실측했다고 가정한 프로필) — 시험 안에서만 */
 const declareNamedSupport = () => { process.env.LLM_MODEL_PROFILES_JSON = JSON.stringify({ [`${EXT}:${MODEL}`]: { namedToolChoice: true } }); resetModelProfileCache(); };
@@ -223,6 +223,7 @@ describe('enforce — 강제 도구 1회 실행 보장 또는 명시적 실패',
         ['본문만 왔다', text('작업 없이 쓴 답')],
         ['빈 응답으로 끝났다', emptyStop],
     ])('서버가 강제한 위임 도구를 부르지 않았다(%s): 실패시키거나 모델을 바꾸지 않고 일반 경로로 돌아가게 한다', async (_what, first) => {
+        process.env.TASK_SANDBOX_ENABLED = 'true'; // 위임은 샌드박스가 켜진 서버에서만 확정되고 도구도 그때만 실린다
         process.env.EXTERNAL_EMPTY_FALLBACK = 'false';
         externalReply = () => first;
         const r = run(undefined, '위 내용을 엑셀 파일로 만들어줘', {

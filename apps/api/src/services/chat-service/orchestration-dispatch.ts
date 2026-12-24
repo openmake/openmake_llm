@@ -30,7 +30,8 @@ import { claimDelegatedTaskDurable, releaseDelegatedTask } from '../agent-task/c
 import { resolveDefaultMaxTurns } from '../agent-task/task-inputs';
 import { withOrgApprovalFloor } from '../agent-task/org-approval-floor';
 import { DELEGATE_AGENT_TASK_TOOL_NAME } from './confirmed-delegation';
-import { getTaskSandboxConfig } from '../../config/task-sandbox';
+import { getTaskSandboxConfig, type TaskSandboxApprovalPolicy } from '../../config/task-sandbox';
+import { strictestApprovalPolicy } from '../org/effective-policy';
 import type { ChatTurnAttachments } from '../chat-service-types';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
@@ -89,6 +90,27 @@ export function buildDelegateAgentTaskTool(): ToolDefinition {
     };
 }
 
+/** 사용자가 작성창에서 고른 승인 모드. typedGoal — 작업 목표가 사용자가 친 글 그대로인가(confirmed-delegation.isTypedGoal) */
+export interface DelegateApproval {
+    chosen: TaskSandboxApprovalPolicy;
+    typedGoal: boolean;
+}
+
+/**
+ * 이 위임이 요청하는 승인 정책 — 목표가 사용자가 친 글 그대로일 때만 고른 값을 그대로 쓴다.
+ * 모델이 목표를 썼으면(서버가 확정한 위임이어도) 앞에서 읽은 외부 글이 목표를 빚었을 수 있어, 서버 기본값보다 엄격할 때만 쓴다.
+ */
+const requestedApproval = (approval: DelegateApproval | undefined): TaskSandboxApprovalPolicy | undefined =>
+    approval && !approval.typedGoal ? strictestApprovalPolicy(approval.chosen, getTaskSandboxConfig().approvalPolicy) : approval?.chosen;
+
+/** 로그에 남길 승인 정책과 그 출처 — 고른 값이 쓰이지 않았으면 그 값도 적는다 */
+function approvalLogLabel(approval: DelegateApproval | undefined, applied: TaskSandboxApprovalPolicy | undefined): string {
+    const serverDefault = getTaskSandboxConfig().approvalPolicy;
+    const policy = applied ?? serverDefault;
+    const source = policy !== (requestedApproval(approval) ?? serverDefault) ? '조직 하한' : policy === approval?.chosen ? '클라이언트' : '서버 기본값';
+    return `${policy}(${source}${approval && approval.chosen !== policy ? `, 고른 값 ${approval.chosen}` : ''})`;
+}
+
 /** delegate_agent_task 실행 — 작업 생성 + 백그라운드 디스패치(즉시 반환, HITL·큐는 기존 경로). */
 async function runDelegateAgentTask(params: {
     args: Record<string, unknown>;
@@ -99,6 +121,7 @@ async function runDelegateAgentTask(params: {
     requestId?: string;
     /** 이 턴의 대화 id(요청 세션 — 접근 검사를 지난 것) — 이번 턴 첨부가 없을 때 이전 메시지 이미지를 찾는 범위 */
     sessionId?: string;
+    approval?: DelegateApproval;
 }): Promise<string> {
     const goal = String(params.args.goal ?? '').trim();
     if (!goal) return 'Error: goal 이 필요합니다.';
@@ -122,8 +145,8 @@ async function runDelegateAgentTask(params: {
         const taskId = randomUUID();
         const db = getUnifiedDatabase();
         const requestId = params.requestId ?? getRequestId();
-        // 위임은 정책을 받지 않는다 — 조직 승인 하한(129)만 건다(채팅 사용자 = 작업 소유자의 활성 조직). 하한이 없으면 종전대로 실행기 기본값.
-        const approvalPolicy = await withOrgApprovalFloor(userId, undefined);
+        // 고른 승인 모드가 없으면 실행기 기본값. 어느 쪽이든 조직 승인 하한(129)을 건다(채팅 사용자 = 작업 소유자의 활성 조직)
+        const approvalPolicy = await withOrgApprovalFloor(userId, requestedApproval(params.approval));
         // 도구 실행에 사용자 승인이 필요한 작업인가 — 위임 안내문(chat-delegated-answer)이 사용자가 할 일을 말하는 근거
         const needsApproval = (approvalPolicy ?? getTaskSandboxConfig().approvalPolicy) !== 'none';
         const duplicate = (id: string): string => {
@@ -160,7 +183,7 @@ async function runDelegateAgentTask(params: {
                 approvalPolicy,
             }),
         });
-        logger.info(`[delegate_agent_task] 작업 위임: ${taskId} (${outcome}) 첨부 파일 ${inputFiles?.length ?? 0}·이미지 ${inputImages?.length ?? 0} — 출처 ${delegateAttachmentSourceLabel(picked)}`);
+        logger.info(`[delegate_agent_task] 작업 위임: ${taskId} (${outcome}) 첨부 파일 ${inputFiles?.length ?? 0}·이미지 ${inputImages?.length ?? 0} — 출처 ${delegateAttachmentSourceLabel(picked)}, 승인 ${approvalLogLabel(params.approval, approvalPolicy)}`);
         return JSON.stringify({
             task_id: taskId,
             status: outcome,
@@ -190,6 +213,8 @@ export async function runOrchestrationTool(params: {
     requestId?: string;
     /** 이 턴의 대화 id — delegate_agent_task 가 이번 턴 첨부가 없을 때 이전 메시지 이미지를 찾는 범위 */
     sessionId?: string;
+    /** delegate_agent_task 의 승인 모드 — 없으면 서버 기본값 */
+    approval?: DelegateApproval;
 }): Promise<string> {
     const owner = getChatTurnIntegrations().find((i) => i.orchestrationTool?.name === params.name);
     if (owner?.orchestrationTool) {
@@ -207,7 +232,7 @@ export async function runOrchestrationTool(params: {
     }
     if (params.name === DELEGATE_AGENT_TASK_TOOL_NAME) {
         return runDelegateAgentTask({
-            args: params.args, userCtx: params.userCtx, attachments: params.attachments, requestId: params.requestId, sessionId: params.sessionId,
+            args: params.args, userCtx: params.userCtx, attachments: params.attachments, requestId: params.requestId, sessionId: params.sessionId, approval: params.approval,
         });
     }
     return `Error: 알 수 없는 오케스트레이션 도구 — ${params.name}`;

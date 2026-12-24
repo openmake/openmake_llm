@@ -20,6 +20,10 @@ export type TaskSandboxNetwork = 'none' | 'restricted';
  */
 export type TaskSandboxApprovalPolicy = 'all' | 'high-risk' | 'none';
 
+const APPROVAL_POLICIES: readonly TaskSandboxApprovalPolicy[] = ['all', 'high-risk', 'none'];
+/** 스키마 검증이 없는 입력(WS)의 승인 정책 — 모르는 값이면 undefined(서버 기본값) */
+export const parseTaskApprovalPolicy = (value: unknown): TaskSandboxApprovalPolicy | undefined => APPROVAL_POLICIES.find((p) => p === value);
+
 /** 입력 첨부 파일이 기록되는 workspace 하위 디렉토리 (에이전트 안내 프롬프트와 공유되는 경로 계약). */
 export const TASK_UPLOAD_DIR = 'uploads';
 

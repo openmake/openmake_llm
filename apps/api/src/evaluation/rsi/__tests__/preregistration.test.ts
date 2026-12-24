@@ -33,7 +33,7 @@ test('계획의 봉인 조건과 게이트의 기준을 등록한다', async () 
     expect(rows.get('12')).toMatchObject({
         protocolHash: planHash(plan), splitManifestHash: plan.splitManifestHash, baselinePromptHash: 'b', candidatePromptHash: 'c',
         modelId: 'm', modelVersion: '1', seed: plan.seed, repeats: plan.holdout.repeats, ring0Hash: 'ring0',
-        thresholds: { margin: RSI_GATE.MARGIN, minSealedCases: RSI_GATE.MIN_SEALED_CASES },
+        thresholds: { margin: RSI_GATE.MARGIN, anchorMargin: RSI_GATE.MAX_ANCHOR_MARGIN, minSealedCases: RSI_GATE.MIN_SEALED_CASES },
     });
 });
 

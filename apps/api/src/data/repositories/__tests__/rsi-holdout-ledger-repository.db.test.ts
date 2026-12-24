@@ -73,6 +73,7 @@ describeWithDb('rsi_holdout_ledger (실제 Postgres)', () => {
         await open('same-content', { ...other, contentKey: id('k') });
         await open('same-rubric', { ...other, rubricId: id('r') }, { split: 'anchor' });
         await open('same-parent', { ...other, parentVersion: id('v') });
+        await open('again', { ...other, contentKey: id('k'), reevaluation: { expiresAt: '2027-03-25T00:00:00.000Z' } });
         await open('unrelated', other);
         await open('pilot-only', { ...other, contentKey: id('k') }, { split: 'pilot' });
         await open('never-read', { ...other, contentKey: id('k') }, {}, false); // 원장에 적지 못해 케이스를 열지 못한 실행
@@ -80,9 +81,10 @@ describeWithDb('rsi_holdout_ledger (실제 Postgres)', () => {
         await evaluations.finish(id('same-content'), 'sealed', { status: 'invalid', statusReason: '끊김', plannedCases: 1, comparedCases: 0, excludedPairs: 1, spentTokens: 0, metrics: null, caseResults: [] });
 
         expect(await repo.listOpenings({ contentKey: id('k'), rubricId: id('r'), parentVersion: id('v') })).toEqual([
-            { runId: id('same-content'), split: 'sealed', status: 'invalid', sameContent: true },
-            { runId: id('same-rubric'), split: 'anchor', status: 'running', sameContent: false },
-            { runId: id('same-parent'), split: 'sealed', status: 'running', sameContent: false },
+            { runId: id('same-content'), split: 'sealed', status: 'invalid', sameContent: true, protocolHash: 'p', modelId: 'm', reevaluation: null },
+            { runId: id('same-rubric'), split: 'anchor', status: 'running', sameContent: false, protocolHash: 'p', modelId: 'm', reevaluation: null },
+            { runId: id('same-parent'), split: 'sealed', status: 'running', sameContent: false, protocolHash: 'p', modelId: 'm', reevaluation: null },
+            { runId: id('again'), split: 'sealed', status: 'running', sameContent: true, protocolHash: 'p', modelId: 'm', reevaluation: '2027-03-25T00:00:00.000Z' },
         ]);
         // 부모가 없는 후보끼리는 부모가 같은 것이 아니다
         expect(await repo.listOpenings({ contentKey: id('none'), rubricId: id('none'), parentVersion: null })).toEqual([]);

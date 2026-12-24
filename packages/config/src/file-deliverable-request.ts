@@ -7,7 +7,7 @@
  *  2. 메시지의 **첫 부탁**이 파일 제작이다. 그 앞에는 인사나 첨부했다는 말만 올 수 있다 — 다른 부탁·설명·콜론이 앞서면 그 뒤는
  *     붙여 넣은 글이거나 여러 요구 중 하나일 수 있다. 목록의 한 항목도 같다.
  *  3. 그 문장이 제작 명령으로 끝난다. 도구·제품 이름이나 프로그램의 자료(배열·DB·API 응답)가 끼면 사용법이나 코딩 이야기라 뺀다.
- *     **어디에서 만들라는 말**(핸들러에서·in the nightly batch)도 뺀다 — 파일을 받을 사람은 만들 장소를 말하지 않는다.
+ *     **프로그램의 어디에서 만들라는 말**(핸들러에서·유틸 폴더에·in the nightly batch)도 뺀다 — 파일을 받을 사람은 만들 자리를 말하지 않는다.
  *     csv 와 저장·내보내기·변환은 그런 이야기에서 흔한 말이라 **이번 턴에 첨부가 있을 때만** 받는다.
  *  4. 뒤따르는 말이 **그 파일의 조건이나 자료로 읽힌다**(목록·자료 줄·모양과 내용을 정하는 말). 다른 이야기로 넘어가면 앞의 부탁은
  *     옮겨 적은 문장이거나 거둔 말일 수 있다. 목록이 이어지는 긴 지시문은 받아들인다.
@@ -15,7 +15,7 @@
  * @module file-deliverable-request
  */
 import {
-  EN_DOCUMENT_FORMATS, EN_FILE_VERBS, EN_MODIFIERS, TASK_DELEGATE_INTENT_PATTERNS, detectPresentationChatIntent,
+  EN_DOCUMENT_FORMATS, EN_FILE_VERBS, EN_MODIFIERS, detectPresentationChatIntent, hasTaskDelegateIntent,
 } from "./task-delegate-intent";
 
 /** 부탁 한 문장의 길이 상한 — 이보다 길면 부탁이 아니라 붙여 넣은 글로 본다(긴 글에서 오래 걸리지 않게 하는 상한이기도 하다) */
@@ -26,7 +26,7 @@ const REQUEST_SENTENCE_MAX_CHARS = 300;
 const CODING_RES: readonly RegExp[] = [
   /```/,
   /(?<![a-z0-9])(?:python|java|javascript|typescript|js|ts|node|deno|react|vue|angular|svelte|php|ruby|perl|golang|rust|kotlin|scala|matlab|julia|vba|powershell|bash|shell|sql|mysql|mariadb|postgres(?:ql)?|sqlite|mongodb|c\+\+|c#|\.net|dotnet|pandas|numpy|polars|matplotlib|openpyxl|xlsxwriter|reportlab|weasyprint|puppeteer|playwright|selenium|latex|pandoc|docker|django|flask|fastapi|laravel|dataframe|npm|pip|sdk|regex|apache\s+poi|itext|pdfkit|[a-z]{2,}js|[a-z]+\.js)(?![a-z0-9])/i,
-  /파이썬|자바|타입스크립트|리액트|노드\s*js|판다스|넘파이|오픈파이엑셀|스프링\s*부트|코틀린|스위프트|러스트|고랭|장고|플라스크|플러터|라텍|레이텍|씨샵|데이터\s*프레임|딕셔너리|라이브러리|정규식|셀레니?움|매크로|아파치\s*포이|플레이라이트|퍼펫티어|파워\s*셸|비주얼\s*베이직|오토핫키|주피터|코랩|스트림릿|하스켈|엘릭서|델파이/,
+  /파이썬|자바|타입스크립트|리액트|노드\s*js|판다스|넘파이|오픈파이엑셀|스프링\s*부트|코틀린|스위프트|(?<![가-힣])(?:러스트|장고)|고랭(?!지)|플라스크|플러터|라텍(?!스)|레이텍|씨샵|데이터\s*프레임|딕셔너리|라이브러리|정규식|셀레니?움|매크로|아파치\s*포이|플레이라이트|퍼펫티어|파워\s*셸|비주얼\s*베이직|오토핫키|주피터|코랩|스트림릿|하스켈|엘릭서|델파이/,
   // 코드에나 나오는 글자 — 변수(df·to_excel·saveFile), 호출, 태그. "sales_data.csv" 같은 파일 이름은 아니다
   /(?<![\w.])(?:df\d?|[a-z]+(?:_[a-z0-9]+)+|[a-z]{2,}[A-Z][a-z]\w*)(?!\w|\.\w)|\w\(\)|=>|<\/?[a-z]+>|\bSELECT\s.{1,80}\sFROM\s/,
 ];
@@ -86,10 +86,17 @@ const EN_PROGRAM_DATA = "arrays?|dict(?:s|ionary|ionaries)?|tuples?|widgets?|dat
 const TOOL_OR_PROGRAM_DATA_RE = new RegExp(`${KO_PRODUCTS}|${KO_PROGRAM_DATA}|(?<![a-z0-9])(?:${EN_PRODUCTS}|${EN_PRODUCTS_IN_PLACE}|${EN_PROGRAM_DATA}|api)(?![a-z0-9])`, "i");
 
 /** 일상 뜻도 있는 자리 이름 — "우리 서비스 소개서"·"a delivery route" 는 아니고 "서비스에서"·"in the route" 처럼 자리를 말할 때만 본다 */
-const KO_CODE_PLACES = "서비스|프론트|워커|콜백|배치|잡|큐|훅|모듈|컴포넌트|레이어|계층|파이프라인|어댑터|팩토리|퍼사드|픽스처|클라이언트|스레드|데몬|컨슈머|리스너|트리거|게이트웨이|컨테이너|런타임|객체|엔티티|모달|팝업|화면";
+const KO_CODE_PLACES = "서비스|프론트|워커|콜백|배치|(?<![가-힣])(?:잡|큐|훅)|모듈|컴포넌트|레이어|(?<!취약\\s?|소외\\s?|저소득\\s?)계층|파이프라인|어댑터|팩토리|퍼사드|픽스처|클라이언트|스레드|데몬|컨슈머|리스너|트리거|게이트웨이|컨테이너|런타임|객체|엔티티|모달|팝업|화면|액션|유스\\s*케이스|구독자|이벤트\\s*버스";
 const EN_CODE_PLACES = "routes?|services?|workers?|callbacks?|event\\s+bus|message\\s+broker|bucket(?!\\s+list)|batch|jobs?|queue|hooks?|modules?|components?|(?:service|data|domain|storage|persistence|business|presentation)\\s+layer|adapters?|factory|facade|fixtures?|daemon|thread|consumer|listener|lambda|gateway|repository|repo|transaction|server|pipeline|dialog|modal|interactor|use\\s?case|saga|mapper|decorator|wrapper|serializer|(?:test|build|set-?up|deploy(?:ment)?|release|ci)\\s+(?:steps?|stages?|phase|suite|run)";
+/** 일상의 자리로 쓰지 않는 이름 — 도구·서버·저장소. 문서의 주제일 수는 있어("쿠버네티스 교육 자료") 자리를 말하는 조사나 전치사가 붙을 때만 본다 */
+const KO_INFRA_PLACES = "젠킨스|도커|쿠버네티스|에어플로우|레디스|카프카|엔진엑스|깃랩|깃(?![가-힣]*발)|스테이징|스토리지|데이터\\s*(?:레이크|웨어하우스)|버킷|브랜치|레포|서버|클러스터|인스턴스|람다|러너|파드|컴포넌트|런타임|데몬|컨슈머|리스너|엔티티|콜백|픽스처|어댑터|(?<![a-z0-9])(?:s3|aws|gcs|gcp|ec2|k8s|ci|git)";
+const EN_INFRA_PLACES = "jenkins|kubernetes|k8s|s3|aws|gcs|gcp|azure|ec2|airflow|redis|kafka|nginx|terraform|ansible|heroku|vercel|netlify|supabase|firebase|github|gitlab|bitbucket|git|staging|prod|ci(?:\\/cd)?|rails|spring\\s+boot|symfony|servers?|clusters?|container|pod|(?:main|master|dev|develop|feature|release)\\s+branch";
+const INFRA_PLACE_RE = new RegExp(
+  `(?:${KO_INFRA_PLACES})\\s*(?:(?:이미지|컨테이너|볼륨|잡|안|내부|쪽|위)\\s*)?(?:에서|에다가?|에|으로|로|마다)(?=\\s)`
+  + `|\\b(?:in|into|inside|within|from|at|on|onto|to|by|via|through|with|using)\\s+(?:(?:the|an?|our|my|this|that|each|every)\\s+)?(?:[\\w'’-]+\\s+){0,2}?(?:${EN_INFRA_PLACES})(?![a-z0-9-])`, "i",
+);
 const CODE_PLACE_RE = new RegExp(
-  `(?:${KO_CODE_PLACES})\\s*(?:(?:안|내부|쪽|단)\\s*)?(?:에서|에다가?|(?:안|쪽|단)에)|서비스\\s*(?:레이어|계층|단|클래스|객체)|(?<!예산|기간|범위|한도|시간)\\s(?:안|내부)에서`
+  `(?:${KO_CODE_PLACES})\\s*(?:(?:안|내부|쪽|단)\\s*)?(?:에서|에다가?|(?:안|쪽|단)에)|서비스\\s*(?:레이어|계층|단|클래스|객체)`
   + `|\\b(?:in|inside|within|from|at|on|by|via|during|after)\\s+(?:(?:the|an?|our|my|this|that|each|every)\\s+)?(?:[\\w'’-]+\\s+){0,3}?(?:${EN_CODE_PLACES})(?![a-z0-9])`, "i",
 );
 
@@ -146,16 +153,59 @@ const MATERIAL = "악보|사진|이미지|그림|표|차트|데이터|자료|내
 /** "~로·~에서·~를 써서" 앞에 오면 도구인 이름(다른 뜻도 있는 언어 이름 포함) — 그 밖의 말("바탕으로·월별로·회의에서")은 재료·기준·모양이다 */
 const TOOL_BEFORE_PARTICLE_RE = /(?:^|\s)(?:구글|맥|엑셀|워드|파워포인트|excel|word|powerpoint|ai|인공지능|노드|루비|펄|줄리아|스칼라|루아|뷰|넥스트|스프링|레일즈|피닉스|도커|터미널|브라우저|서버|메모장|r|c|go)(?:으로|로|에서|(?:을|를)?\s*(?:써서|(?:이용|사용|활용)(?:해서?|하여|하고)))(?:만|도|는)?(?=[\s,]|$)/i;
 /** 영문 낱말에 조사가 붙은 것 — 변수나 모르는 도구 이름일 수 있다. 문서 형식과 용지(a4), 대문자 줄임말(KPI·IR)은 아니다 */
-const LATIN_NAME_RE = new RegExp(`(?<![\\w.])(?!(?:${EN_DOCUMENT_FORMATS}|word|excel|[ab]\\d)(?![a-z])|[\\w.-]+\\.[a-z]{2,4}(?![a-z0-9]))[A-Za-z]*[a-z][\\w.+#-]*\\s?(?:을|를|은|는|이|가|의|으로|로|에서)(?=[\\s,])`, "i");
+const LATIN_NAME_RE = new RegExp(`(?<![\\w.])(?!(?:${EN_DOCUMENT_FORMATS}|word|excel|[ab]\\d)(?![a-z])|[\\w.-]+\\.[a-z]{2,4}(?![a-z0-9]))[A-Za-z]*[a-z][\\w.+#-]*\\s?(?:을|를|은|는|이|가|의|으로|로)(?=[\\s,])`, "i");
 
-/** "X에서" 가 만들 장소가 아닌 경우 — 자료에서 뽑거나, 범위이거나("2시에서 4시까지"), 뒤의 이름을 꾸민다("매장에서 쓸 가격표") */
-const ADNOMINAL_VERB = "[가-힣]+(?:하는|한|할|되는|된|될|있는|있던|있을)|쓰는|쓴|쓸|나온|나오는|나올|(?:나눠\\s*)?(?:주는|줄)|볼|보는|찍은|파는|팔|받은|받는|받을|배운|배우는|들은|만난|열리는|열린|열릴|모은|모인|돌릴|붙일|읽을|먹는|먹을";
-const NOT_A_PLACE_RE = new RegExp(
-  `^(?:\\S*(?:${MATERIAL}|\\d[^\\s\\d]*)에서|첨부\\S*에서|\\S*에서(?:만|는|도)?\\s+(?:\\S+(?:까지|사이)|(?:[^\\s,]+\\s+){0,3}?(?:${ADNOMINAL_VERB}))(?=\\s))`,
-);
-/** 만들 장소를 말하는가("야간 배치에서 엑셀 파일을 …") — 프로그램의 어느 자리에서 만들라는 말이다. 자리 이름은 끝이 없어 이름이 아니라 모양으로 본다 */
+// ── 만들 장소 ────────────────────────────────────────────────────
+// "야간 배치에서 엑셀 파일을 만들어줘"·"유틸 폴더에 …" 는 프로그램의 어느 자리에서 만들라는 말이다. 이름은 끝이 없어 두 가지로 가른다.
+//  - 이름이 코드의 자리처럼 생겼으면(식별자·경로·폴더) 늘 막는다.
+//  - 그 밖의 "X에서" 는 뒤에 꾸미는 동사가 오면 일상의 장소다("유치원에서 보낼 안내문"). 없으면 만드는 동사에 걸리는 장소라 막는다.
+
+/** 파일 경로 — "/tmp", "./out", "src/jobs". 빗금으로 늘어놓은 말("name/date", "24/7")은 아니라서 이어 쓴 경로는 첫 폴더 이름으로 안다 */
+const PATH_RE = /(?<![\w/.:])(?:(?:~|\.{1,2})?\/[a-z][\w.-]*|(?:src|apps?|libs?|dist|build|public|out(?:put)?|exports?|te?mp|var|assets|static|packages|services|scripts|tests?|docs|jobs|config|components|modules|utils)\/[a-z{])/i;
+/** 식별자 — "ReportService", "exportJob". 제품처럼 굳은 이름은 아니다 */
+const IDENTIFIER = "(?!(?:PowerPoint|YouTube|OneDrive|OneNote|LinkedIn|KakaoTalk|TikTok|WhatsApp|PayPal|GitHub|McDonald|iPhone|iPad|eBook)(?![a-z]))(?:[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+|[a-z]+[A-Z][A-Za-z0-9]*|\\w+_\\w+)";
+const KO_IDENTIFIER_PLACE_RE = new RegExp(`(?<![\\w.])${IDENTIFIER}\\s*(?:(?:클래스|객체|파일|안|내부|쪽|밑|아래)\\s*)?(?:에서|에다가?|에)(?=\\s)`);
+/** 영문 이름이 붙은 폴더("common 폴더에 넣을") — 뒤에 꾸미는 동사가 와도 프로그램의 자리다. "공유 폴더에 넣을 회의록" 은 아니다 */
+const LATIN_FOLDER_PLACE_RE = /(?<![\w.])(?!(?:usb|pc)(?![a-z]))[a-z][\w.-]*\s*(?:폴더|디렉[터토]리|패키지|저장소|레포|네임스페이스)\s*(?:(?:안|내부|밑|아래|하위)\s*)?(?:에서|에다가?|에|으로|로)(?=\s)/i;
+const KO_FOLDER_PLACE_RE = /(?:폴더|디렉[터토]리|루트|경로|패키지|저장소|레포|워크스페이스|네임스페이스)\s*(?:(?:(?:안|내부|밑|아래|하위)\s*)?(?:에서|에다가?|에|마다)|(?:안|내부|밑|아래|하위))(?=\s)/;
+const EN_FOLDER_PLACE_RE = /\b(?:in|into|inside|within|under|to|at)\s+(?:[\w./-]+\s+){0,4}?(?:folder|directory|dir|(?:repo|repository|project)(?:\s+root)?|root|package|namespace|workspace)(?![a-z0-9])/i;
+const EN_IDENTIFIER_PLACE_RE = new RegExp(`\\b(?:in|into|inside|within|under|from|at|on)\\s+(?:the\\s+)?${IDENTIFIER}(?!\\w)`);
+/** 영문 소문자 이름의 자리("utils에 …") — 뒤에 꾸미는 동사가 오면 일상의 장소일 수 있다("cafe에서 쓸") */
+const LATIN_PLACE_RE = new RegExp(`(?<![\\w.])(?!(?:${EN_DOCUMENT_FORMATS}|word|excel)(?![a-z]))[a-z][\\w.+#-]*\\s*(?:(?:안|내부|밑|아래)\\s*)?(?:에서|에다가?|에)(?=\\s)`, "g");
+
+/** ㄴ·ㄹ 받침이나 "는" 으로 끝나지만 꾸미는 동사가 아닌 말 */
+const NOT_ADNOMINAL_RE = /^(?:[달일월년분건말글물길날전반번안편돈문]|이번|지난|다음|오늘|내일|매일|매월|매년|매주|최근|주말|연말|월말|기말|평일|당일|전일|금일|작년|올해|파일|메일|매출|주문|회원|직원|인원|기간|시간|구간|월간|주간|연간|일간|사진|도면|화면|질문|답변|전문|본문|논문|원본|사본|견본|버전|현금|전달|배달|수출|지출|대출|과일|생일|요일|[월화수목금토일]요일|제출|교실|현실|사실|개인|본인|확인|승인|할인|라인|디자인|온라인|오프라인|요약본|빈|\S+[블플]|\S+[별단선원관권련론년건견편판문전반번산]|간단한|새로운|깔끔한|예쁜|같은|모든|어떤|이런|그런|저런|\d.*)$|(?:표|서|록|장|안|문|지|자료|결과|내용|이름|제목|항목|파일|메일|데이터|목록|일정|명단|내역|보고서)(?:은|는)$/;
+/** "을·은" 으로 끝나는 말은 대개 조사가 붙은 이름이다("내역을") — 받침 있는 동사일 때만 꾸미는 말이다("붙을", "걷은") */
+const CLOSED_STEM_RE = /(?:[있없먹읽걷받찾넣앉입신씻놓닫묶담남심닦잡적싶볶뽑접꽂싣얻믿쌓찍갚깎섞엮빗꺾듣물])[을은]$/;
+function isAdnominal(word: string): boolean {
+  if (NOT_ADNOMINAL_RE.test(word) || !/^[가-힣]+$/.test(word)) return false;
+  if (/[을를은]$/.test(word)) return CLOSED_STEM_RE.test(word);
+  const final = (word.charCodeAt(word.length - 1) - 0xac00) % 28;
+  return /[는던]$/.test(word) ? word.length > 1 : final === 4 || final === 8;
+}
+/** 장소 뒤 네 낱말 안에 꾸미는 동사가 있는가("집에서 할 수 있는 운동", "텃밭에서 아이들이 키우는 작물") */
+const isDescribed = (after: string): boolean => after.trim().split(/[\s,]+/).slice(0, 4).some(isAdnominal);
+
+/** "X에서" 가 자료이거나 범위다("설문 결과에서", "2시에서 4시까지") */
+const SOURCE_OR_RANGE_RE = new RegExp(`^(?:\\S*(?:${MATERIAL}|\\d[^\\s\\d]*)에서|첨부\\S*에서|\\S*에서(?:만|는|도)?\\s+\\S+(?:까지|사이)(?=\\s))`);
+/** "X에" 의 X 가 때·범위·문서의 한 부분이다("주말에", "한 장에", "첫 시트에") — 만들 장소가 아니다 */
+const NOT_A_PLACE_RE = new RegExp(`(?:[전후뒤중안때날주말일월년시분번끝밖외김]|동안|사이|시간|오전|오후|아침|점심|저녁|새벽|기간|이번|다음|지난번?|덕분|때문|대신|기준|처음|마지막|한꺼번|단번|가운데|[장쪽칸셀열행줄]|페이지|시트|슬라이드|제목|표지|본문|머리글|바닥글|양식|서식|목차|상단|하단|왼쪽|오른쪽|위|아래|옆|앞면|뒷면|${MATERIAL})에다?가?$`);
+/** "X에" 가 만드는 동사가 아니라 그 앞의 다른 말에 걸린다("환경오염에 대해", "명단에 연락처 칸 넣어서") */
+const BOUND_ELSEWHERE_RE = /^\s*(?:대해|관해|대하여|관하여|따라|맞춰|맞게|비해|의해|걸쳐|이어|관련)|(?:아서|어서|해서|여서|려고|하고|적고|넣고|있고|도록|면서|넣어|맞춰|담아|적어|모아|추가해|정리해|[가-힣]게)(?=\s)/;
+
+/** 프로그램이 도는 때("빌드할 때 …", "로그인할 때마다") — 그 밖의 "…할 때" 는 바로 형식이 이어질 때만 그렇다("여행 갈 때 준비물 목록을" 은 아니다) */
+const RUN_TIME_RE = /(?:빌드|배포|커밋|머지|푸시|컴파일|릴리스|로그인|로그아웃|실행|호출|구동|부팅|업로드|결제|가입|저장|종료|실패|만료|타임아웃|초기화|동기화|인덱싱|백업|(?:앱|어플|서버|세션|시스템|프로그램|프로세스)\S?\s*(?:시작|기동|재시작))\s*(?:할|될|하는|되는)?\s*(?:때|시점|시)(?:마다|에)?(?=\s)|(?:때|시점)(?:마다|에)?\s*$/;
+/** 프로그램이 되풀이하는 일마다("요청마다", "배포 후") — "학생마다"·"행사 후" 는 아니다 */
+const RUN_EVENT_RE = /(?:빌드|배포|커밋|머지|푸시|컴파일|릴리스|로그인|호출|요청|트랜잭션|동기화|인덱싱|백업|마이그레이션|(?<![a-z])(?:pr|api))\s*(?:(?:건|때|시)?\s*마다|(?:이|가)?\s*(?:완료|성공|실패|끝난|끝나고|완료된|성공한|실패한|된|한|[하되돌끝나]+기)?\s*(?:직?후|직?전|뒤)(?:에)?)(?=\s)|하루(?:에)?\s*(?:한|두|세|\d+)\s*번(?:씩)?\s*$|매\s*(?:요청|호출|실행|빌드|배포|커밋|로그인)\S*(?=\s)/i;
+
 function namesMakingPlace(before: string): boolean {
-  return [...before.matchAll(/\S*에서(?=\S*\s)/g)].some(({ index }) => !NOT_A_PLACE_RE.test(before.slice(index)));
+  if ([KO_IDENTIFIER_PLACE_RE, LATIN_FOLDER_PLACE_RE, PATH_RE].some((re) => re.test(before))) return true;
+  const after = (m: RegExpMatchArray): string => before.slice((m.index ?? 0) + m[0].length);
+  const undescribed = (m: RegExpMatchArray): boolean => !isDescribed(after(m));
+  const named = [KO_FOLDER_PLACE_RE, RUN_TIME_RE, RUN_EVENT_RE].map((re) => re.exec(before));
+  return named.some((m) => m !== null && undescribed(m)) || [...before.matchAll(LATIN_PLACE_RE)].some(undescribed)
+    || [...before.matchAll(/\S*에서(?:만|는|도)?(?=\s)/g)].some((m) => !SOURCE_OR_RANGE_RE.test(before.slice(m.index)) && undescribed(m))
+    || [...before.matchAll(/\S*[가-힣]에(?:다가?)?(?=\s)/g)].some((m) => !NOT_A_PLACE_RE.test(m[0]) && !BOUND_ELSEWHERE_RE.test(after(m)) && undescribed(m));
 }
 
 function leadsToOwnFile(before: string): boolean {
@@ -183,7 +233,7 @@ type KoreanTail = "order" | "order-or-short" | "spec";
 
 /** 이 문장이 문서 파일을 만들라는 말로 끝나는가 */
 function koreanOrdersFile(sentence: string, kind: KoreanTail, turn: FileRequestTurn): boolean {
-  if ([NOT_ORDER_RE, TOOL_OR_PROGRAM_DATA_RE, CODE_PLACE_RE].some((re) => re.test(sentence))) return false;
+  if ([NOT_ORDER_RE, TOOL_OR_PROGRAM_DATA_RE, CODE_PLACE_RE, INFRA_PLACE_RE].some((re) => re.test(sentence))) return false;
   for (const format of sentence.matchAll(FORMAT_WORD_RE)) {
     const before = sentence.slice(0, format.index);
     if (EXISTING_FILE_BEFORE_RE.test(before)) continue;
@@ -232,27 +282,39 @@ const EN_GREETING_RE = /^(?:(?:hi|hello|hey|ok(?:ay)?|sure|great|thanks)(?:\s+(?
 const EN_MATERIAL_LEAD_RE = /^(?:using|from|with|based\s+on)\s+(?:the|this|these|my|our|attached)\s[^\n.?!:;,]{0,80},\s*|^here(?:['’]s|\s+(?:is|are))\s+(?:the|my|our)\s[^\n.?!:;,]{0,60},\s*/i;
 const EN_POLITE_RE = /^(?:(?:please|pls|plz|now|then|also|kindly)[\s,]+|(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+|pls\s+)?|(?:i|we)(?:\s+(?:want|need)|\s+would\s+like|['’]d\s+like)\s+you\s+to\s+)+/i;
 const EN_FIRST_STEP_RE = /^(?:read|use|take|look|open|analy[sz]e|summari[sz]e|extract|translate|review|collect|combine|merge|organi[sz]e|gather|clean|transcribe)\b[^\n.?!:;]{0,160}?\b(?:and|then)\s+(?:then\s+)?/i;
-const EN_NOT_ORDER_RE = /\b(?:how|why|what|which|when|if(?!\s+possible)|whenever|does|did|code|scripts?|functions?|macros?|formulas?\s+(?:to|for|that)|programs?|quer(?:y|ies)|apps?|websites?|buttons?|api|json|xml|html|library|users?|clicks?|says?|automatically|every\s+(?:day|week|month))\b/i;
+const EN_NOT_ORDER_RE = /\b(?:how|why|what|which|when|if(?!\s+possible)|whenever|does|did|code|scripts?|functions?|macros?|formulas?\s+(?:to|for|that)|programs?|quer(?:y|ies)|apps?|websites?|buttons?|api|json|xml|html|(?:(?:js|npm|node|open-?source|third-?party|external|pdf|excel)\s+|(?:using|with|via)\s+(?:an?|some|any)\s+(?:[\w-]+\s+)?)library|users?|clicks?|says?|automatically|(?:every|each)\s+(?:minute|hour|night)|every\s+(?:day|week|month))\b/i;
 
 /** 형식 뒤에 이어져도 되는 말 — 그 파일의 내용이나 이름 */
 const EN_TAIL_START_RE = /^(?:\s*$|\s+w\/\s|[\s,]+(?:with|from|(?:out\s+)?of|for|on|containing|based\s+on|that|to\s+(?:track|log|record|plan|organi[sz]e|compare)|(?:i|we)\s+can|named|called|titled|showing|listing|about|so|where|in|using|please|and\s+(?:then\s+)?(?:include|add|name|call|use|make|format|save|attach|put|highlight|sort|keep|bold|(?:give|send)\s+(?:me|it))|thanks?)\b)/i;
 /** 형식 낱말뿐일 때("an excel that sums column A" 의 excel 은 수식일 수 있다) */
 const EN_BARE_TAIL_START_RE = /^(?:\s*$|[\s,]+(?:with|from|of|for|containing|based\s+on|named|called|titled|showing|listing|please|thanks?)\b)/i;
-const EN_IN_OK_RE = /^(?:the|this|my|our|a|an|each|one|two|three|\d+|korean|english|japanese|chinese|spanish|french|german|landscape|portrait|colou?r|black|bold|alphabetical|chronological|date|descending|ascending|order|a[345]|usd|krw|euros?|dollars?)$/i;
+const EN_IN_OK_RE = /^(?:the|this|my|our|a|an|each|one|two|three|\d+|korean|english|japanese|chinese|spanish|french|german|landscape|portrait|colou?r|black|bold|room|hall|building|section|unit|alphabetical|chronological|date|descending|ascending|order|a[345]|usd|krw|euros?|dollars?)$/i;
+/** 때("in May", "in 2027")와 고유명사 — "our trip to Rome in May", "a wedding in Busan". 도구 이름은 위의 목록과 INFRA_PLACE_RE 가 본다 */
+const EN_MONTH_RE = /^(?:january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|autumn|fall|winter|(?:19|20)\d\d)$/i;
+/** 사람들이 모이거나 가는 일 — 뒤의 "in <소문자 이름>" 은 그 일이 있는 곳이다("our trip in yosemite") */
+const EN_OCCASION_RE = /\b(?:trips?|vacation|holidays?|honeymoon|getaway|retreat|tour|visit|stay|hikes?|camp(?:ing)?|wedding|party|picnic|barbecue|bbq|festival|fair|concert|conference|convention|workshop|class(?:es)?|lessons?|meet-?ups?|meetings?|reunion|event|evening|night|dinner|lunch|breakfast|ceremony|recital|talk|lecture|race|marathon|tournament|exhibition|market|weekend|move|apartment|house|home|shop|store|cafe|restaurant|school|church|garden)\s+(?:[\w'’-]+\s+){0,2}?$/i;
 const EN_OWN_THING_RE = /^(?:the|this|that|these|those|it|them|my|our|your|a|an|all|only|each|every|one|two|three|four|five|\d+|attached|same|following|data|numbers|images?|photos?|charts?|tables?|columns?|rows?|headers?|formulas?|slides?)$/i;
 
+/** "a PDF file on every request"·"per login" — 프로그램이 되풀이하는 일마다 만들라는 말이다. "a row for each request" 는 파일의 내용이라 파일 바로 뒤만 본다 */
+const EN_RUN_EVENT_RE = /^\s+(?:(?:on|upon|after|before|during|for|with|at)\s+(?:(?:every|each|any)\s+(?:[\w-]+\s+){0,2}?|(?:an?\s+|the\s+)?(?:successful\s+|failed\s+)?(?=deploy|build|commit|push|merge|log-?in|checkout))|on\s+(?:(?:form|page|app)\s+)?(?=submit|save|load|start-?up|boot|error|failure|success|completion)|(?:every\s+time|whenever|once\s+per|per)\s+(?:[\w-]+\s+){0,2}?)(?:requests?|calls?|log-?ins?|sign-?ins?|sign-?ups?|deploy(?:s|ment|ments)?|builds?|commits?|push(?:es)?|merges?|releases?|runs?|executions?|invocations?|transactions?|checkouts?|uploads?|submissions?|webhooks?|page\s+loads?|pull\s+requests?|pipelines?|submit|save|load|start-?up|boot|errors?|failures?|success|completion)(?![\w-])/i;
 /** "a PDF file in the <자리>" — 파일 바로 뒤의 장소는 만들 곳이다. 모양이나 차례를 말하는 것("in the same order", "in a clean layout")은 아니다 */
 const EN_MAKING_PLACE_RE = /^\s+(?:in|inside|within)\s+(?:the|an?|our|my|this|that|each|every)\s+(?!(?:[\w-]+,?\s+){0,4}?(?:same|following|attached|background|formats?|styles?|layouts?|order|tone|fonts?|languages?|design|size|tables?|grid|columns?|colou?rs?|way|manner|theme|template|orientation)\b)/i;
 
+/** "in <이름>" 이 만드는 도구가 아니라 그 파일이 다루는 일의 때나 곳인가 — 파일 바로 뒤에 오면("a PDF file in Rails") 도구로 본다 */
+function namesOccasionPlace(before: string, name: string): boolean {
+  if (EN_IN_OK_RE.test(name) || EN_MONTH_RE.test(name)) return true;
+  return before.trim() !== "" && (/^[A-Z][a-z]{2,}/.test(name) || EN_OCCASION_RE.test(`${before.trimEnd()} `));
+}
+
 function englishTailFits(tail: string, isFileNamed: boolean): boolean {
   const t = tail.replace(/(?:[\s.!?~)"'”’:,]|\b(?:please|pls|plz|thx|thanks?(?:\s+you)?))+$/iu, "");
-  if (EN_MAKING_PLACE_RE.test(t)) return false;
+  if (EN_MAKING_PLACE_RE.test(t) || EN_RUN_EVENT_RE.test(t)) return false;
   if (!(isFileNamed ? EN_TAIL_START_RE : EN_BARE_TAIL_START_RE).test(t)) {
     const terms = /^\s*,\s*(\S.*)$/.exec(t)?.[1]; // 쉼표 뒤에 조건이 이어진다("…cover letter, keep it under one page")
     if (!terms || !readsAsTerms([{ text: terms, listed: false }])) return false;
   }
   if (/\bas\b(?!\s+(?:well|shown|follows|possible|soon|is)\b)/i.test(t)) return false; // 다른 모양으로 달라는 말("… as markdown")
-  for (const [, next] of t.matchAll(/\bin\s+([\w#+.]+)/gi)) if (!EN_IN_OK_RE.test(next)) return false; // "in Java"
+  for (const m of t.matchAll(/\bin\s+([\w#+.]+)/gi)) if (!namesOccasionPlace(t.slice(0, m.index), m[1])) return false; // "in Java"
   for (const [, next] of t.matchAll(/\b(?:using|via|through)\s+([\w#+.]+)/gi)) if (!EN_OWN_THING_RE.test(next)) return false; // "using <도구>"
   if (/\band\s+(?:then\s+)?(?:tell|explain|give\s+me\s+(?!the\s+file|it)|show|answer|help|translate|reply|e-?mail)\b/i.test(t)) return false; // 다른 부탁이 섞였다
   // "with <이름 하나>" 로 끝나면 도구일 수 있다. 꾸미는 말이 있거나 여러 개를 말하면 내용이다
@@ -261,7 +323,7 @@ function englishTailFits(tail: string, isFileNamed: boolean): boolean {
 }
 
 function englishOrdersFile(sentence: string, turn: FileRequestTurn): boolean {
-  if ([EN_NOT_ORDER_RE, TOOL_OR_PROGRAM_DATA_RE, CODE_PLACE_RE].some((re) => re.test(sentence))) return false;
+  if ([EN_NOT_ORDER_RE, TOOL_OR_PROGRAM_DATA_RE, CODE_PLACE_RE, INFRA_PLACE_RE, PATH_RE, EN_FOLDER_PLACE_RE, EN_IDENTIFIER_PLACE_RE].some((re) => re.test(sentence))) return false;
   const opened = sentence.replace(EN_GREETING_RE, "").replace(EN_MATERIAL_LEAD_RE, "");
   const polite = EN_POLITE_RE.exec(opened);
   const order = opened.slice(polite?.[0].length ?? 0).replace(EN_FIRST_STEP_RE, "");
@@ -354,7 +416,7 @@ function namesDeliverable(sentences: readonly Sentence[], turn: FileRequestTurn)
 
 /** 만들 것이 문서 파일임이 분명한 요청인가 — 맞으면 채팅 모델의 선택에 맡기지 않고 작업으로 보낸다. 규칙은 파일 머리말 */
 export function isFileDeliverableRequest(text: string, turn: FileRequestTurn = {}): boolean {
-  if (detectPresentationChatIntent(text) || !TASK_DELEGATE_INTENT_PATTERNS.some((re) => re.test(text))) return false;
+  if (detectPresentationChatIntent(text) || !hasTaskDelegateIntent(text)) return false;
   if ([...CODING_RES, CODE_PLACE_NAME_RE, PROGRAM_REQUEST_RE].some((re) => re.test(text))) return false;
   const sentences = sentencesOf(text);
   const at = sentences.findIndex((s) => s.listed || !NEUTRAL_LEAD_RES.some((re) => re.test(s.text)));

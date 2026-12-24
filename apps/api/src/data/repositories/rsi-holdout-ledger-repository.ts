@@ -32,6 +32,11 @@ export interface HoldoutOpening {
     status: 'running' | 'completed' | 'budget_exceeded' | 'invalid';
     /** 같은 글의 후보가 연 것인가 — 공백·문장부호·표면만 다른 것도 같은 글이다 */
     sameContent: boolean;
+    /** 어느 계획을 어느 모델로 — 모델군이 한 번씩 연 것을 되풀이로 세지 않는다 */
+    protocolHash: string;
+    modelId: string;
+    /** 승격된 후보의 재평가면 그 만료일, 처음 평가면 null */
+    reevaluation: string | null;
 }
 
 /** 어느 후보의 열람을 찾는가 — 같은 글이거나 같은 계보(루브릭·부모)인 것 */
@@ -70,8 +75,9 @@ export class RsiHoldoutLedgerRepository extends BaseRepository {
      * 어떤 후보였고 어떻게 끝났는지는 평가 기록(rsi_evaluations 의 등록된 계획)이 안다. 열지 못하고 끝난 평가는 나오지 않는다.
      */
     async listOpenings(p: HoldoutLineage): Promise<HoldoutOpening[]> {
-        const r = await this.query<{ run_id: string; split: HoldoutOpening['split']; status: HoldoutOpening['status']; same_content: boolean }>(
-            `SELECT e.run_id, e.split, e.status, COALESCE(e.protocol->>'contentKey' = $1, FALSE) AS same_content
+        const r = await this.query<{ run_id: string; split: HoldoutOpening['split']; status: HoldoutOpening['status']; same_content: boolean; protocol_hash: string; model_id: string; reevaluation: string | null }>(
+            `SELECT e.run_id, e.split, e.status, COALESCE(e.protocol->>'contentKey' = $1, FALSE) AS same_content, e.protocol_hash, e.model_id,
+                    e.protocol #>> '{reevaluation,expiresAt}' AS reevaluation
                FROM rsi_evaluations e
               WHERE e.split IN ('sealed', 'anchor')
                 AND (e.protocol->>'contentKey' = $1 OR e.protocol->>'rubricId' = $2 OR e.protocol->>'parentVersion' = $3)
@@ -79,7 +85,9 @@ export class RsiHoldoutLedgerRepository extends BaseRepository {
               ORDER BY e.id`,
             [p.contentKey, p.rubricId, p.parentVersion],
         );
-        return r.rows.map((x) => ({ runId: x.run_id, split: x.split, status: x.status, sameContent: x.same_content }));
+        return r.rows.map((x) => ({
+            runId: x.run_id, split: x.split, status: x.status, sameContent: x.same_content, protocolHash: x.protocol_hash, modelId: x.model_id, reevaluation: x.reevaluation,
+        }));
     }
 
     /** 본문이 노출된 케이스 — 다음 분할에서 탐색으로 내릴 것들 */

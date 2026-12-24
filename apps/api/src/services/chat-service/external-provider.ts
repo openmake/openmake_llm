@@ -19,7 +19,7 @@ import { LOOP_DETECTION, AGENT_LOOP_LIMITS, SPAWN_INTENT_PATTERNS, EXTERNAL_LLM_
 import { createChatToolRouter, forcedToolForAttempt, hasDeterministicAnswerOf, preSearchMet } from './external-tool-routing';
 import { collectIntegrationSystemPromptParts, collectUserSystemPromptParts, detectIntegrationIntents } from './turn-integrations';
 import { estimateMessageTokens, truncateMessagesPreservingSystem } from '../../llm/model-pool';
-import { buildExternalToolPlan, detectOrchestrationIntents, hasOrchestrationIntent, toolRequirementOf } from './external-tool-plan';
+import { buildExternalToolPlan, detectOrchestrationIntents, hasOrchestrationIntent, offeredOrchestration, toolRequirementOf } from './external-tool-plan';
 import { buildExternalMessages } from './external-messages';
 import { withHistoryArtifacts } from './history-artifacts';
 import { buildChatProvenance, CHAT_EMPTY_ANSWER_CODE, chatErrorCodeOf, classifyChatOutcome, recordChatRequestFireAndForget } from './chat-request-recorder';
@@ -105,7 +105,8 @@ export async function runExternalStream(
     const integrationIntents = detectIntegrationIntents(req.message ?? '');
     const integrationPromptParts = collectIntegrationSystemPromptParts(req);
     // 오케스트레이션 자동 배정 의도 — 프롬프트 가이드 주입(아래)과 도구 노출(플랜)이 공유.
-    const orchestration = detectOrchestrationIntents(req.message);
+    const orchestrationIntents = detectOrchestrationIntents(req.message);
+    const orchestration = offeredOrchestration(orchestrationIntents, req);
     // 병렬 위임 의도 — 매칭 턴에만 spawn_agents 사용 가이드를 주입한다 (도구는 상시 노출이나
     // description 의 보수적 경고 탓에 자발 채택이 0 이던 갭 보완).
     const wantsSpawn = SPAWN_INTENT_PATTERNS.some((re) => re.test(req.message ?? ''));
@@ -180,10 +181,10 @@ export async function runExternalStream(
     ctx.toolRoute = toolRouter.summary;
     // Stage 2 셰도우 계측 — 의도 매칭 턴만 텔레메트리를 초기화(호출 시 아래 루프가 갱신).
     // 병렬 위임(spawn) 의도 턴도 적재 — 노출→채택률을 재야 설명문·가이드 조정의 효과를 안다(110).
-    if (hasOrchestrationIntent(orchestration) || wantsSpawn) {
+    if (hasOrchestrationIntent(orchestrationIntents) || wantsSpawn) {
         ctx.orchestrationTelemetry = {
             addonToolIntent: orchestration.contributedTools.length > 0,
-            taskDelegateIntent: orchestration.taskDelegate,
+            taskDelegateIntent: orchestrationIntents.taskDelegate,
             spawnIntent: wantsSpawn,
             exposed: tools
                 .filter((t) => isOrchestrationTool(t.function.name) || t.function.name === SPAWN_AGENTS_TOOL_NAME)

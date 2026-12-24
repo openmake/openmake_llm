@@ -121,13 +121,16 @@ export async function startAllSchedulers(): Promise<void> {
     try {
         const { createEvidenceTick } = await import('../rsi/evidence-scheduler');
         const { createCycleTimer } = await import('../rsi/cycle');
+        const { createCanaryTick } = await import('../rsi/canary-watch');
         const { getPool } = await import('../data/models/unified-database');
         const { RSI_EVIDENCE } = await import('../config/rsi');
         const stop = new AbortController();
         activeAborts.push(stop);
         const cycle = createCycleTimer(getPool, stop.signal);
         const tick = createEvidenceTick(getPool);
-        track(setInterval(singleFlight(() => { cycle.sync(); return tick(); }, stop.signal, () => { /* 회차 안에서 이미 로그 */ }), RSI_EVIDENCE.SWEEP_MS));
+        // 카나리 감시는 증거를 옮긴 뒤에 본다 — 주입이 꺼져 있으면 DB 를 읽지 않는다
+        const watch = createCanaryTick(getPool);
+        track(setInterval(singleFlight(async () => { cycle.sync(); await tick(); await watch(); }, stop.signal, () => { /* 회차 안에서 이미 로그 */ }), RSI_EVIDENCE.SWEEP_MS));
     } catch (err) {
         logger.warn('RSI 증거 수집 등록 실패 (계속):', err);
     }

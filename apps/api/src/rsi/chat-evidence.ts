@@ -33,6 +33,8 @@ export interface ChatTurnEnd {
     toolTurns?: number;
     /** 이 턴에 넣은 승격된 지침 */
     guidanceIds?: readonly string[];
+    /** 상한을 넘어 싣지 못한 지침 — 실은 것이 있을 때만 생긴다(지침 하나는 상한보다 짧다) */
+    guidanceDroppedIds?: readonly string[];
 }
 
 /** PURE: 턴의 끝 → 증거. 정상으로 끝난 턴은 지침을 넣었을 때만 남긴다 — 지침을 쓴 턴의 성공률을 재야 한다. 나머지의 분모는 chat_requests 에 있다. */
@@ -49,6 +51,7 @@ export function chatTurnEvents(turn: ChatTurnEnd): EvidenceEvent[] {
             ...(turn.errorCode ? { error_code: turn.errorCode } : {}),
             ...(turn.toolTurns !== undefined ? { tool_turns: turn.toolTurns } : {}),
             ...(guided ? { guidance_ids: turn.guidanceIds } : {}),
+            ...(guided && turn.guidanceDroppedIds?.length ? { guidance_dropped_ids: turn.guidanceDroppedIds } : {}),
         },
     }];
 }

@@ -940,6 +940,8 @@ export function useChatSocket() {
         approvalCards: true,
         // 맡긴 에이전트 작업의 카드를 그린다 — 서버가 문서 파일 제작 요청을 바로 작업으로 맡겨도 진행·승인·결과가 보인다
         taskCards: true,
+        // 작성창 "승인:"을 직접 골랐으면 서버가 맡기는 작업도 그 모드로 — 고른 적 없으면 보내지 않는다(서버 기본값)
+        ...(s.agentApprovalModeChosen ? { taskApprovalPolicy: s.agentApprovalMode } : {}),
         // 화면 언어 — 서버 오류 안내의 언어만 정한다(답변 언어는 종전대로 메시지로 감지)
         uiLanguage: localeRef.current,
       };

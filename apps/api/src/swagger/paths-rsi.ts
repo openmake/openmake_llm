@@ -1,8 +1,8 @@
 /**
- * OpenAPI Paths: RSI — 클라이언트가 증거를 올리고 승격된 지침을 받는 계약
+ * OpenAPI Paths: RSI — 클라이언트가 증거를 올리고 승격된 지침을 받는 계약, 사용자 본인의 카나리 참여
  *
  * @module swagger/paths-rsi
- * @description `routes/rsi.routes.ts`(마운트 `/api/rsi`). 관리자 라우트(`/api/admin/rsi`)는 계약에 싣지 않는다.
+ * @description `routes/rsi.routes.ts`(마운트 `/api/rsi`). 관리자 라우트(`/api/admin/rsi`)는 `swagger/paths-rsi-admin.ts` 에 있다.
  * 값 목록의 출처는 `rsi/evidence-types`·`rsi/client-evidence`·`rsi/guidance` 다. swagger 는 폴더 밖을 import 하지 않으므로 여기에 다시 적고,
  * 같은지는 `__tests__/contracts/rsi-contract.test.ts` 가 고정한다.
  */
@@ -93,7 +93,33 @@ const guidanceItem = {
 const query = (name: string, required: boolean, schema: Record<string, unknown>, description: string) => ({ name, in: 'query', required, schema, description });
 const security = [{ bearerAuth: [] }, { apiKeyAuth: [] }];
 
+const canaryState = envelope({
+    type: 'object',
+    required: ['opted_in', 'available'],
+    properties: {
+        opted_in: { type: 'boolean', description: '시험 중인 지침을 먼저 받아 보는가' },
+        available: { type: 'boolean', description: '지금 참여를 받는가 — 주입이 꺼져 있거나 참여자 단계가 없으면 false' },
+    },
+});
+const canaryResponse = { description: '참여 상태', content: { 'application/json': { schema: canaryState } } };
+
 export const rsiPaths = {
+    '/api/rsi/canary': {
+        get: {
+            tags: ['RSI'],
+            summary: '카나리 참여 보기',
+            security: [{ bearerAuth: [] }],
+            responses: { '200': canaryResponse, '401': failureResponse('인증 필요') },
+        },
+        put: {
+            tags: ['RSI'],
+            summary: '카나리 참여 바꾸기',
+            description: '본인의 참여만 바꾼다. API 키로는 바꿀 수 없다. 지금 참여를 받지 않으면 켤 수 없고, 끄기는 언제나 된다.',
+            security: [{ bearerAuth: [] }],
+            requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['opted_in'], properties: { opted_in: { type: 'boolean' } } } } } },
+            responses: { '200': canaryResponse, '400': failureResponse('형식이 틀림'), '401': failureResponse('인증 필요'), '409': failureResponse('지금은 참여를 받지 않음') },
+        },
+    },
     '/api/rsi/evidence': {
         post: {
             tags: ['RSI'],

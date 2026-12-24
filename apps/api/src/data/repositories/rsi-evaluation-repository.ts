@@ -66,6 +66,7 @@ export interface RsiEvaluationFinish {
 
 export interface RsiEvaluationRow extends RsiEvaluationStart {
     status: RsiEvaluationStatus;
+    statusReason?: string | null;
     spentTokens: number;
     metrics: RsiEvaluationMetrics | null;
     caseResults: RsiEvaluationFinish['caseResults'];
@@ -80,15 +81,15 @@ const METRIC_COLUMNS: ReadonlyArray<[keyof RsiEvaluationMetrics, string]> = [
     ['baselineLatencyMs', 'baseline_latency_ms'], ['candidateLatencyMs', 'candidate_latency_ms'], ['latencyDelta', 'latency_delta'],
 ];
 
-type DbRow = Record<string, string | number | Date | null | Record<string, unknown>>;
+export type RsiEvaluationDbRow = Record<string, string | number | Date | null | Record<string, unknown>>;
 
-function toRow(r: DbRow): RsiEvaluationRow {
+export function toEvaluationRow(r: RsiEvaluationDbRow): RsiEvaluationRow {
     return {
         runId: String(r.run_id), split: r.split as RsiEvaluationRow['split'], candidateId: String(r.candidate_id), candidateHash: String(r.candidate_hash),
         protocolHash: String(r.protocol_hash), protocol: r.protocol as Record<string, unknown>, splitManifestHash: String(r.split_manifest_hash),
         baselinePromptHash: String(r.baseline_prompt_hash), candidatePromptHash: String(r.candidate_prompt_hash),
         modelId: String(r.model_id), modelVersion: String(r.model_version), seed: Number(r.seed), repeats: Number(r.repeats), budgetTokens: Number(r.budget_tokens),
-        gitHash: r.git_hash === null ? null : String(r.git_hash), status: r.status as RsiEvaluationStatus, spentTokens: Number(r.spent_tokens),
+        gitHash: r.git_hash === null ? null : String(r.git_hash), status: r.status as RsiEvaluationStatus, statusReason: r.status_reason as string | null, spentTokens: Number(r.spent_tokens),
         metrics: r.status === 'completed'
             ? Object.fromEntries(METRIC_COLUMNS.map(([key, col]) => [key, key === 'verdict' ? r[col] : Number(r[col])])) as unknown as RsiEvaluationMetrics
             : null,
@@ -96,6 +97,9 @@ function toRow(r: DbRow): RsiEvaluationRow {
         startedAt: (r.started_at as Date).toISOString(),
     };
 }
+
+/** 적용 중인 후보 — 후보 표의 값과 만료일 */
+export interface PromotionWindow { content: string; surface: string; rubricId: string; expiresAt: string }
 
 export class RsiEvaluationRepository extends BaseRepository {
     async begin(s: RsiEvaluationStart): Promise<void> {
@@ -121,9 +125,31 @@ export class RsiEvaluationRepository extends BaseRepository {
         if (rowCount !== 1) throw new Error(`진행 중인 평가 기록이 없다: ${runId}/${split}`);
     }
 
+    /** 끝까지 재지 못한 봉인 평가를 무효로 적는다 — 사람이 사유를 적고 다시 재기로 했을 때. 앞서 적힌 까닭은 남기고, 결과를 낸 것은 바꾸지 않는다 */
+    async voidUnfinished(runIds: readonly string[], reason: string): Promise<void> {
+        await this.query(
+            `UPDATE rsi_evaluations SET status = 'invalid', status_reason = concat_ws(' — ', status_reason, $2::text), completed_at = COALESCE(completed_at, NOW())
+              WHERE run_id = ANY($1::text[]) AND split = 'sealed' AND status IN ('running', 'budget_exceeded')`,
+            [[...runIds], reason],
+        );
+    }
+
     /** 같은 내용의 후보가 거친 평가 — 오래된 것부터 */
     async listByCandidate(candidateHash: string): Promise<RsiEvaluationRow[]> {
-        const r = await this.query<DbRow>('SELECT * FROM rsi_evaluations WHERE candidate_hash = $1 ORDER BY id', [candidateHash]);
-        return r.rows.map(toRow);
+        const r = await this.query<RsiEvaluationDbRow>('SELECT * FROM rsi_evaluations WHERE candidate_hash = $1 ORDER BY id', [candidateHash]);
+        return r.rows.map(toEvaluationRow);
+    }
+
+    /** 승격돼 적용 중인(카나리·전체) 후보와 만료일 — 적용 중이 아니면 null. 재평가를 열 수 있는지 정하는 데 쓴다 */
+    async getPromotionWindow(candidateId: string): Promise<PromotionWindow | null> {
+        // 후보 표의 id 는 정수다 — 다른 모양이면 찾지 않는다
+        if (!/^\d+$/.test(candidateId)) return null;
+        const r = await this.query<{ content: string; surface: string; rubric_id: string; expires_at: Date }>(
+            `SELECT c.content, c.surface, c.rubric_id::text, c.expires_at FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id
+              WHERE c.id = $1 AND c.status = p.stage AND p.stage IN ('canary', 'active')`,
+            [candidateId],
+        );
+        const [c] = r.rows;
+        return c ? { content: c.content, surface: c.surface, rubricId: c.rubric_id, expiresAt: c.expires_at.toISOString() } : null;
     }
 }

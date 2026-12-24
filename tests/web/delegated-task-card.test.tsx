@@ -8,6 +8,7 @@ import './dom-before-react';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act } from 'react';
+import { useAppStore } from '../../apps/web/lib/store';
 import ko from '../../apps/web/messages/ko.json';
 import { ok, type Routes } from './install-harness';
 import { history, withComposer, type Harness } from './composer-socket-harness';
@@ -63,6 +64,29 @@ test('이미지만 붙인 파일 제작 요청 — 웹이 작업을 만들지 �
     assert.equal(posts(h, '/api/agent-tasks').length, 0, '웹이 작업을 만들지 않는다 — 게스트나 샌드박스 없는 서버에서 오류로 끝나지 않게');
     assert.equal(history().find((m) => m.role === 'user')?.images?.length, 1, '말풍선에 붙인 이미지가 남는다');
   }, server({ status: 'running' }));
+});
+
+test('작성창에서 승인 모드를 직접 골랐을 때만 그 값을 보낸다 — 고른 적 없으면 서버 기본값을 따른다', async () => {
+  const policyAfter = async (choose?: 'all' | 'high-risk' | 'none') => {
+    let sent: unknown;
+    await withComposer(async (h) => {
+      await open(h);
+      useAppStore.setState({ agentApprovalMode: 'all', agentApprovalModeChosen: false });
+      if (choose) useAppStore.getState().setAgentApprovalMode(choose);
+      await h.attach(png(h));
+      await h.type(GOAL);
+      await h.send();
+      await h.view.until(() => h.ws().chats().length === 1, '채팅으로 보낸다');
+      sent = h.ws().chats()[0].taskApprovalPolicy;
+    }, server({ status: 'running' }));
+    return sent;
+  };
+  try {
+    assert.equal(await policyAfter(), undefined);
+    for (const mode of ['all', 'high-risk', 'none'] as const) assert.equal(await policyAfter(mode), mode);
+  } finally {
+    useAppStore.setState({ agentApprovalMode: 'all', agentApprovalModeChosen: false });
+  }
 });
 
 test('이미지를 붙였어도 파일을 만들어 달라는 말이 아니면 채팅으로 간다', async () => {

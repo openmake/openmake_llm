@@ -5,6 +5,7 @@
  *
  * @module evaluation/rsi/settings
  */
+import { RSI_GUIDANCE } from '../../config/rsi';
 import type { RsiSplit, RsiTaskType } from './split-types';
 
 /** 분할 시드 — 바꾸면 처음부터 다시 나눌 때의 배정이 달라진다. 이미 배정된 케이스는 시드와 무관하게 제자리에 남는다 */
@@ -42,6 +43,11 @@ export const RSI_EVAL_DEFAULTS = {
     pilotMinSignal: 0.84,
     /** 봉인·앵커의 케이스당 반복 — RSI 프로토콜은 3 이상을 요구한다 */
     holdoutRepeats: 3,
+    /**
+     * 앵커는 건수가 적어(에이전트 작업 9건) 더 돌린다. 케이스마다 95%·90% 로 맞는 모델에서 해롭지 않은 후보가 앵커를 지나는 비율이 3회에서 67%·41%,
+     * 9회에서 93%·75% 다. 10%p 나빠진 후보는 어느 쪽이든 약 10% 가 지난다(가상 모델 — 프로토콜 5절).
+     */
+    anchorRepeats: 9,
     bootstrapIterations: 2_000,
     /** 기준을 재지 못한 짝(연결 오류·다른 모델)이 계획의 이 비율을 넘으면 결과를 쓰지 않는다. 후보만 재지 못한 짝은 후보의 실패로 센다 */
     maxExcludedRatio: 0.1,
@@ -57,5 +63,54 @@ export const RSI_MIN_SEALED_CASES = 30;
 export const RSI_MAX_SEALED_OPENINGS = 3;
 /** 재지 못한 봉인·앵커를 다시 돌릴 때 원장에 적는 사유의 최소 글자 수 — 빈 형식으로 넘기지 못하게 */
 export const RSI_RERUN_REASON_MIN_CHARS = 10;
-/** 후보 지침의 글자 상한 */
-export const RSI_CANDIDATE_MAX_CHARS = 8_000;
+/** 후보 지침의 글자 상한 — 운영이 싣는 상한과 같다. 더 긴 글은 승격해도 실리지 않으므로 재지 않는다 */
+export const RSI_CANDIDATE_MAX_CHARS = RSI_GUIDANCE.MAX_CHARS;
+/**
+ * 모델군(--group)의 크기와, 모델 하나의 예산에 대한 전체 예산의 배수. 한 표면의 후보가 닿는 작업 역할은 많아야 셋이다(에이전트·리서치·하위 에이전트).
+ * 탐색은 한 번만 돌리므로 세 모델이 끝까지 재는 데 모델 하나의 예산의 약 2.3배가 든다. 모델 수가 아니라 이 배수로 묶어 후보 하나의 비용이 늘 정해져 있게 한다.
+ */
+export const RSI_MODEL_GROUP = { maxModels: 3, budgetRatio: 2.5 } as const;
+/**
+ * Pareto 보관에서 "달라졌다" 고 치는 최소 단위(정확도 5%p, 위반 1건, 토큰·지연 10%). 이보다 작은 차이는 없는 것으로 본다 —
+ * 그러지 않으면 어느 하나가 1% 라도 다른 후보가 모두 프론트에 남는다.
+ */
+export const RSI_PARETO_UNITS = { accuracy: 0.05, safety: 1, tokens: 0.1, latency: 0.1 } as const;
+/** 봉인 결과 예측(outcome-prediction) */
+export const RSI_PREDICTION = {
+    /** 후보의 진짜 효과가 흩어진 정도의 기본값과, 그 기본값을 후보 몇 개의 기록으로 칠지 */
+    priorSd: 0.1,
+    priorWeight: 10,
+    /** 같은 루브릭·부모의 앞선 결과와 견줄 때 전체 평균을 후보 몇 개로 칠지 */
+    lineageWeight: 2,
+    /** 흩어짐·흔들림의 바닥 — 케이스가 모두 똑같이 바뀌어도 확실하다고 하지 않는다 */
+    minSd: 0.02,
+    /** LLM 판정의 무게(로짓) */
+    judgeWeight: 0.3,
+    /** 0·1 이라고 단언한 확률을 이만큼 안쪽으로 당긴다 */
+    clamp: 0.02,
+    /** 이보다 낮으면 봉인을 열지 않는다 */
+    skipBelow: 0.2,
+    /** 걸렀을 후보 가운데 그래도 평가할 비율 */
+    auditRatio: 0.2,
+    /** 확률이 낮다고 본 후보를 이만큼 실제로 평가해 보고, 그 가운데 향상으로 나온 비율이 이 이하일 때만 거르기 시작한다 */
+    minLowOutcomes: 15,
+    maxMissRate: 0.1,
+} as const;
+
+/** editor 비교(editor-advantage) */
+export const RSI_EDITOR = {
+    /**
+     * 대상이 이보다 적으면 돌리지 않는다. 16개일 때 나을 것 없는 editor 를 바꾸자고 하는 비율이 에이전트 작업 3.2%·채팅 3.9% 이고(12개면 4.7%),
+     * 통과 확률을 10%p 더 올리는 editor 는 58%·75%, 15%p 는 에이전트 작업에서 89% 를 잡는다(가상 모델, 시드 200~2,000개).
+     */
+    minTargets: 16,
+    /** 대상마다 작업유형별로 이만큼의 탐색 케이스를 뽑는다 */
+    casesPerTaskType: 12,
+    repeats: 2,
+    /** 후보 하나를 내는 데 쓸 수 있는 토큰 — 두 editor 가 같다. 넘기면 그 후보를 버린다 */
+    proposalTokens: 40_000,
+    /** 통과 비율의 이득이 이만큼은 돼야 바꿀 값어치가 있다 */
+    minAdvantage: 0.03,
+    /** 한쪽 꼬리 확률 — 같은 초기 editor 에 대한 k 번째 시도는 이것을 k 로 나눈다 */
+    tail: 0.025,
+} as const;

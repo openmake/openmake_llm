@@ -2,7 +2,7 @@
  * 봉인을 열기 직전의 사전 등록(docs/rsi/protocol.md 7절) — 무엇을 어떤 조건으로 잴지 후보 표에 묶어 남긴다.
  *
  * 승격 게이트는 등록이 없거나, 봉인보다 늦거나, 평가 기록과 다르면 후보를 물린다. 그런 봉인은 닳기만 하므로 여기서 먼저 막는다.
- * 등록은 후보마다 한 번이고 고칠 수 없다. 같은 조건으로 이어서 돌리는 것(앵커만 남음, 재지 못한 봉인)은 있던 등록을 쓴다.
+ * 등록은 후보마다 한 번이고 고칠 수 없다. 같은 조건으로 이어서 돌리는 것(앵커만 남음, 재지 못한 봉인, 모델군의 다음 모델)은 있던 등록을 쓴다.
  *
  * @module evaluation/rsi/preregistration
  */
@@ -25,14 +25,17 @@ export interface RegistrationStore {
     };
 }
 
-/** PURE: 계획 → 등록할 조건. 임계값은 게이트의 기본값이다 */
+/** PURE: 계획 → 등록할 조건. 임계값은 게이트의 기본값이다. 모델군을 등록한 계획에서도 게이트가 보는 것은 계획의 봉인 모델 하나다 */
 export function registrationTerms(plan: EvaluationPlan): RegisteredTerms {
     if (!plan.ring0Hash) throw new Error('Ring 0 매니페스트의 해시가 계획에 없다 — 등록할 수 없어 봉인을 열지 않는다');
     return {
         protocolHash: planHash(plan), splitManifestHash: plan.splitManifestHash,
         baselinePromptHash: plan.baselinePromptHash, candidatePromptHash: plan.candidatePromptHash,
         modelId: plan.holdout.model.id, modelVersion: plan.holdout.model.version, seed: plan.seed, repeats: plan.holdout.repeats, ring0Hash: plan.ring0Hash,
-        thresholds: { margin: RSI_GATE.MARGIN, minSealedCases: RSI_GATE.MIN_SEALED_CASES, maxTokensDelta: RSI_GATE.MAX_TOKENS_DELTA, maxLatencyDelta: RSI_GATE.MAX_LATENCY_DELTA },
+        thresholds: {
+            margin: RSI_GATE.MARGIN, anchorMargin: RSI_GATE.MAX_ANCHOR_MARGIN, minSealedCases: RSI_GATE.MIN_SEALED_CASES,
+            maxTokensDelta: RSI_GATE.MAX_TOKENS_DELTA, maxLatencyDelta: RSI_GATE.MAX_LATENCY_DELTA,
+        },
     };
 }
 

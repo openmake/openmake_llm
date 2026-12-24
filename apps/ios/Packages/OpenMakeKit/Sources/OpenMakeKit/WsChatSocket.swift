@@ -191,6 +191,8 @@ public extension WsChatRequest {
             // 클라이언트 지정 스트림 ID(정확한 재개용) — iOS 는 쓰지 않아 보내지 않는다(서버가 UUID 를 발급).
             streamID: nil,
             style: style,
+            // 서버가 맡기는 작업의 승인 모드 — iOS 에는 서버가 맡기지 않아(아래 taskCards) 보내지 않는다.
+            taskApprovalPolicy: nil,
             // 채팅에서 맡긴 작업의 카드 — iOS 는 그리지 않아 보내지 않는다(서버가 파일 제작 요청을 바로 맡기지 않고 모델이 답한다).
             taskCards: nil,
             thinkingMode: thinkingMode,

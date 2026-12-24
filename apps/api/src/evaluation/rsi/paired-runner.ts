@@ -22,7 +22,7 @@ export interface ArmRequest {
     case: RsiEvalCase;
     split: RsiSplit;
     arm: RsiArm;
-    /** 이 팔이 시스템 프롬프트에 더할 지침 — 기준은 null */
+    /** 이 팔이 시스템 프롬프트에 더할 지침 — 없으면 null */
     instruction: string | null;
     repeat: number;
     /** 표본 시드 — 두 팔이 같은 값을 쓴다 */
@@ -141,7 +141,10 @@ export interface PairedRunResult {
 export interface PairedRunOptions {
     cases: readonly RsiEvalCase[];
     split: RsiSplit;
-    instruction: string;
+    /** 후보가 더할 지침 — null 이면 아무것도 더하지 않는다 */
+    instruction: string | null;
+    /** 기준이 더할 지침 — 후보 둘을 곧바로 견줄 때만 준다. 생략하면 지침 없음이다 */
+    baselineInstruction?: string | null;
     execute: ArmExecutor;
     /** 등록한 모델 — 다른 모델이 답한 짝은 뺀다 */
     model: string;
@@ -150,8 +153,6 @@ export interface PairedRunOptions {
     budget: TokenBudget;
     bootstrapIterations: number;
     maxExcludedRatio: number;
-    /** 반복 안에서 결과가 갈리면서 내려간 케이스를 같은 횟수만큼 더 돌린다(앵커 — RSI 프로토콜 5절) */
-    retestFlakyDrops?: boolean;
 }
 
 /** PURE: 시드와 이름으로 정해지는 32비트 정수 */
@@ -194,8 +195,6 @@ export function summarizeOutcomes(outcomes: readonly CaseCounts[], opts: { seed:
     };
 }
 
-const isFlakyDrop = (o: CaseCounts): boolean => o.candidatePasses < o.baselinePasses && (o.candidatePasses > 0 || o.baselinePasses < o.runs);
-
 export async function runPairedEvaluation(opts: PairedRunOptions): Promise<PairedRunResult> {
     const { cases, budget, repeats, seed } = opts;
     if (!Number.isInteger(repeats) || repeats < 1) throw new Error(`반복 수는 1 이상의 정수여야 한다: ${repeats}`);
@@ -213,7 +212,7 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
     const runArm = async (c: RsiEvalCase, arm: RsiArm, repeat: number): Promise<ArmObservation> => {
         budget.reserve(c.taskType);
         const request: ArmRequest = {
-            case: c, split: opts.split, arm, instruction: arm === 'candidate' ? opts.instruction : null, repeat,
+            case: c, split: opts.split, arm, instruction: arm === 'candidate' ? opts.instruction : opts.baselineInstruction ?? null, repeat,
             seed: derivedSeed(seed, 'sample', c.key, repeat), remainingTokens: budget.remaining,
         };
         let seen: ArmObservation;
@@ -279,23 +278,14 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
         };
     };
 
-    const runRound = async (targets: readonly RsiEvalCase[], from: number): Promise<boolean> => {
-        for (let repeat = from; repeat < from + repeats; repeat++) {
-            for (const c of targets) {
-                await runPair(c, repeat);
-                if (excludedPairs() > maxExcluded) return false;
-            }
-        }
-        return true;
-    };
-
     if (!cases.length) return result('invalid', '돌릴 케이스가 없다');
     try {
-        let measured = await runRound(cases, 0);
-        if (measured && opts.retestFlakyDrops) {
-            measured = await runRound(cases.filter((c) => { const o = outcomes.get(c.key); return o !== undefined && isFlakyDrop(o); }), repeats);
+        for (let repeat = 0; repeat < repeats; repeat++) {
+            for (const c of cases) {
+                await runPair(c, repeat);
+                if (excludedPairs() > maxExcluded) return result('invalid', `기준을 재지 못한 짝이 ${excludedPairs()}개로 허용(${maxExcluded}개)을 넘었다 — 마지막 사유: ${lastExclusion}`);
+            }
         }
-        if (!measured) return result('invalid', `기준을 재지 못한 짝이 ${excludedPairs()}개로 허용(${maxExcluded}개)을 넘었다 — 마지막 사유: ${lastExclusion}`);
     } catch (e) {
         if (e instanceof BudgetExceededError) return result('budget_exceeded', e.message);
         throw e;
