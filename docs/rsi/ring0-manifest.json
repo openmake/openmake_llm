@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "0440140924fbb5ff9b17cc37b921886927b8c0d6e2bd1553a2d2f793f17d0640",
+  "ring0Hash": "cb12be151e7b3e7503e8e11ed00f35f00d9d37bd9e945aaa39db0ee9fef76dcf",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -299,7 +299,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "fe7edea8f9efbec9cf2eac896445c0fd84e2463c48d686d32cf909d5797af01d"
+      "sha256": "561b8aa1bc4a47aed47de406225565b46352567d0c53de2d4393b624f6f96a80"
     }
   },
   "history": [
@@ -347,6 +347,11 @@
       "date": "2026-12-24",
       "reason": "평가가 승격 뒤와 같은 길로 지침을 싣게 하고, 봉인을 열기 직전의 사전 등록과 반복별 기록을 더함",
       "ring0Hash": "0440140924fbb5ff9b17cc37b921886927b8c0d6e2bd1553a2d2f793f17d0640"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "매니페스트를 바꾼 PR 은 사람이 ring0-reviewed 라벨을 붙여야 자동 병합한다는 규칙을 프로토콜에 적음",
+      "ring0Hash": "cb12be151e7b3e7503e8e11ed00f35f00d9d37bd9e945aaa39db0ee9fef76dcf"
     }
   ]
 }

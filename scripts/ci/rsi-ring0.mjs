@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { isEntrypoint } from './entrypoint.mjs';
 
 export const MANIFEST_PATH = 'docs/rsi/ring0-manifest.json';
+// 매니페스트를 바꾼 PR 은 사람이 이 라벨을 붙여야 자동 병합한다(scripts/pipeline/ring0-review.mjs).
+export const REVIEW_LABEL = 'ring0-reviewed';
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
 // 이 폴더들만 훑는다. 규칙에 걸리는 파일이 새로 생기면 "미등록" 으로 실패한다 — 등록 없이 늘거나 바뀌지 않게.
@@ -115,6 +117,7 @@ export function failureMessage(problems) {
     ...problems.map(p => `  - ${p}`),
     '의도한 변경이면 저장소 루트에서 아래를 돌리고, 바뀐 docs/rsi/ring0-manifest.json 을 같은 PR 에 넣으세요:',
     '  node scripts/ci/rsi-ring0.mjs --write --reason "<왜 바꿨는지 한 줄>"',
+    `매니페스트를 바꾼 PR 은 CI 가 통과해도 자동 병합하지 않습니다. 사람이 사유를 읽고 ${REVIEW_LABEL} 라벨을 붙여야 합니다.`,
     '승격 판정에 쓰지 않는 새 평가셋·채점기라면 등록하는 대신 scripts/ci/rsi-ring0.mjs 의 NOT_PINNED 에 이유와 함께 적으세요.',
   ].join('\n');
 }

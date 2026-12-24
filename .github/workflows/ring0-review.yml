@@ -1,0 +1,15 @@
+# 사람이 Ring 0 검토 라벨을 붙인 것을 자동 병합에 알린다 — 이 실행의 완료(workflow_run)로 auto-merge 가 다시 판단한다.
+# 권한도 비밀값도 없고 PR 의 코드·제목·브랜치 이름을 쓰지 않는다. 라벨을 누가 언제 붙였는지는 auto-merge 가 직접 확인한다.
+name: Ring 0 review
+on:
+  pull_request:
+    branches: [dev]
+    types: [labeled]
+permissions: {}
+jobs:
+  reviewed:
+    if: github.event.label.name == 'ring0-reviewed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "Ring 0 검토 라벨이 붙었다 - auto-merge 가 다시 판단한다"
