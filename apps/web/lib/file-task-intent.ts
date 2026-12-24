@@ -71,5 +71,5 @@ export function detectFileTaskIntent(text: string, attachedNames: readonly strin
   return FILE_TASK_OUTPUT_FORMAT_RE.test(t);
 }
 
-// 발표자료 요청 판정·문서 파일 제작 요청 판정은 서버와 함께 쓴다 — @openmake/config task-delegate-intent
-export { detectPresentationChatIntent, isFileDeliverableRequest } from "@openmake/config";
+// 발표자료 요청 판정은 서버와 함께 쓴다 — @openmake/config task-delegate-intent
+export { detectPresentationChatIntent } from "@openmake/config";

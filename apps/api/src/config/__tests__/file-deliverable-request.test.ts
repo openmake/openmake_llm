@@ -1,5 +1,5 @@
 /**
- * 만들 것이 문서 파일(xlsx·csv·pdf·pptx·docx)임이 분명한 요청인가 — 서버의 위임 확정과 웹의 이미지 첨부 자동 위임이 함께 쓴다.
+ * 만들 것이 문서 파일(xlsx·csv·pdf·pptx·docx)임이 분명한 요청인가 — 서버의 위임 확정이 쓴다.
  * 놓치면 종전대로 모델이 고르지만, 잘못 잡으면 평범한 채팅이 답 대신 작업이 된다. 그래서 형식 낱말이 주제·입력·기능 이름·글의 모양인
  * 말을 음성 표본에 둔다(앞 14개는 검토에서 나온 것).
  */
@@ -163,6 +163,56 @@ it('검토에서 나온 영어 표본은 1단계에도 새로 걸리지 않는�
     for (const text of ['Write a summary of the attached pdf.', 'Create a summary of this pdf']) {
         expect(TASK_DELEGATE_INTENT_PATTERNS.some((re) => re.test(text))).toBe(false);
     }
+});
+
+it('첨부 여부를 주지 않으면 첨부가 없는 것으로 본다', () => {
+    expect(isFileDeliverableRequest('엑셀 파일을 만들어줘')).toBe(true);
+    expect(isFileDeliverableRequest('이 표를 엑셀로 변환해줘')).toBe(false);
+    expect(isFileDeliverableRequest('이 표를 엑셀로 변환해줘', {})).toBe(false);
+});
+
+describe('프로그램의 어디에서 만들라는 말은 확정하지 않는다', () => {
+    it.each([
+        '핸들러에서 엑셀 파일을 만들어줘', '위 로직에서 조회 결과를 엑셀 파일로 만들어줘', '컨트롤러에서 PDF 파일을 만들어줘', '라우터에서 엑셀 파일을 만들어줘',
+        '백엔드에서 엑셀 파일을 만들어줘', '프론트에서 PDF 파일을 만들어줘', '서비스에서 조회한 목록을 엑셀 파일로 만들어줘', '서비스 레이어에 엑셀 파일을 만들어줘',
+        '엑셀 파일을 만들어줘. 컨트롤러 이름은 그대로 유지해줘',
+        'Generate an xlsx file in the handler and stream it back', 'Create a PDF file in the controller and return it', 'Create an Excel file in the backend',
+        'Create a PDF file in the frontend', 'Generate an Excel file from the route', 'Create a Word file inside the service', 'Create an xlsx file of unpaid orders in the worker',
+    ])('자리 이름 — %s', (text) => {
+        expect(verdicts(text)).toEqual([false, false]);
+    });
+    it.each(['정산 마감에서 엑셀 파일을 만들어줘', '승인 전이에서 이번 달 내역을 엑셀 파일로 만들어줘', 'Create an Excel file in the settlement closer', 'Create a Word document in our nightly rollup with the totals'])(
+        '목록에 없는 자리도 문장 모양으로 안다 — %s', (text) => {
+            expect(verdicts(text)).toEqual([false, false]);
+        });
+    it.each([
+        '우리 서비스 소개서를 pdf 파일로 만들어줘', '고객 서비스 만족도 조사지를 워드 파일로 만들어줘', '프론트 데스크 근무표를 엑셀 파일로 만들어줘', '콜백 요청 대장을 엑셀로 만들어줘', '로직 트리를 pptx 파일로 만들어줘',
+        '이 사진에서 표만 뽑아 엑셀 파일로 만들어줘', '회의에서 나온 할 일을 엑셀 파일로 만들어줘', '매장에서 쓸 가격표를 pdf 파일로 만들어줘', '서울에서 부산까지 가는 일정을 엑셀 파일로 만들어줘',
+        'Create an Excel file for our delivery route', 'Create a PDF file for the Sunday service', 'Create a Word document with a shift schedule for night workers', 'Create an Excel file in a clean layout with the totals',
+    ])('일상 뜻이거나 자료·쓸 곳을 말하면 요청이다 — %s', (text) => {
+        expect(verdicts(text)).toEqual([true, true]);
+    });
+});
+
+describe('도구 노출(1단계)은 확정 판정(2단계)과 같은 동사·형식을 본다', () => {
+    const exposed = (text: string) => TASK_DELEGATE_INTENT_PATTERNS.some((re) => re.test(text));
+    const VERBS = ['Create', 'Generate', 'Build', 'Write', 'Make', 'Prepare', 'Produce', 'Give me'];
+    const FORMATS = ['Excel file', 'Word document', 'Word file', 'PDF file', 'PDF', 'PowerPoint deck', 'spreadsheet', 'xlsx', 'docx file', 'csv file'];
+    it.each(VERBS)('영어 동사 — %s', (verb) => {
+        const missed = FORMATS.flatMap((format) => ['a', 'a one-page landscape', 'a short but complete monthly'].map((lead) => `${verb} ${lead} ${format} with a meeting agenda`)).filter((text) => !exposed(text));
+        expect(missed).toEqual([]);
+    });
+    it('파일 이름으로 말한 산출물과 "워드 파일로 내보내줘·뽑아줘"', () => {
+        for (const text of [
+            'Create a Word document with a meeting agenda and save it as agenda.docx', 'Write up the meeting agenda and save it as agenda.docx', 'Export the table to sales.xlsx', 'Make an Excel file with a monthly budget',
+            '회의록을 워드 파일로 내보내줘', '회의록을 파워포인트 파일로 깔끔하게 정리해서 뽑아줘',
+        ]) expect([text, exposed(text)]).toEqual([text, true]);
+    });
+    it('읽어 달라거나 까닭을 묻는 말에는 노출하지 않는다', () => {
+        for (const text of ['Make sense of this pdf for me', 'Give me the main points of the attached pdf', 'Why does Excel make my dates wrong?', 'What is the capital of France?', '이 엑셀 뽑기 결과 어때?']) {
+            expect([text, exposed(text)]).toEqual([text, false]);
+        }
+    });
 });
 
 describe('"~로" 앞의 말은 도구 이름일 때만 거절한다', () => {
