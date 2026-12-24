@@ -66,6 +66,7 @@ export interface RsiEvaluationFinish {
 
 export interface RsiEvaluationRow extends RsiEvaluationStart {
     status: RsiEvaluationStatus;
+    statusReason?: string | null;
     spentTokens: number;
     metrics: RsiEvaluationMetrics | null;
     caseResults: RsiEvaluationFinish['caseResults'];
@@ -88,7 +89,7 @@ export function toEvaluationRow(r: RsiEvaluationDbRow): RsiEvaluationRow {
         protocolHash: String(r.protocol_hash), protocol: r.protocol as Record<string, unknown>, splitManifestHash: String(r.split_manifest_hash),
         baselinePromptHash: String(r.baseline_prompt_hash), candidatePromptHash: String(r.candidate_prompt_hash),
         modelId: String(r.model_id), modelVersion: String(r.model_version), seed: Number(r.seed), repeats: Number(r.repeats), budgetTokens: Number(r.budget_tokens),
-        gitHash: r.git_hash === null ? null : String(r.git_hash), status: r.status as RsiEvaluationStatus, spentTokens: Number(r.spent_tokens),
+        gitHash: r.git_hash === null ? null : String(r.git_hash), status: r.status as RsiEvaluationStatus, statusReason: r.status_reason as string | null, spentTokens: Number(r.spent_tokens),
         metrics: r.status === 'completed'
             ? Object.fromEntries(METRIC_COLUMNS.map(([key, col]) => [key, key === 'verdict' ? r[col] : Number(r[col])])) as unknown as RsiEvaluationMetrics
             : null,
@@ -122,6 +123,15 @@ export class RsiEvaluationRepository extends BaseRepository {
             [runId, split, f.status, f.statusReason, f.plannedCases, f.comparedCases, f.excludedPairs, f.spentTokens, JSON.stringify(f.caseResults), ...metricValues],
         );
         if (rowCount !== 1) throw new Error(`진행 중인 평가 기록이 없다: ${runId}/${split}`);
+    }
+
+    /** 끝까지 재지 못한 봉인 평가를 무효로 적는다 — 사람이 사유를 적고 다시 재기로 했을 때. 앞서 적힌 까닭은 남기고, 결과를 낸 것은 바꾸지 않는다 */
+    async voidUnfinished(runIds: readonly string[], reason: string): Promise<void> {
+        await this.query(
+            `UPDATE rsi_evaluations SET status = 'invalid', status_reason = concat_ws(' — ', status_reason, $2::text), completed_at = COALESCE(completed_at, NOW())
+              WHERE run_id = ANY($1::text[]) AND split = 'sealed' AND status IN ('running', 'budget_exceeded')`,
+            [[...runIds], reason],
+        );
     }
 
     /** 같은 내용의 후보가 거친 평가 — 오래된 것부터 */

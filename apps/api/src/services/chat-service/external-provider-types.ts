@@ -60,7 +60,7 @@ export interface StreamFromExternalContext {
     /** 이 턴을 맡은 에이전트 — RSI 증거의 범위로만 쓴다(프롬프트에는 싣지 않는다) */
     agentId?: string;
     /** 승격된 지침(RSI) — 프롬프트에 실을 구획과, 증거에 남길 id */
-    guidance?: { block: string; ids: readonly string[] };
+    guidance?: { block: string; ids: readonly string[]; dropped?: readonly string[] };
     agentSystemMessage?: string;
     enhancedMessage?: string;
     resolvedLanguage?: string;

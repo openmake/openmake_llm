@@ -6,12 +6,18 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Pool } from 'pg';
+
+const mockAudit = jest.fn();
+jest.mock('../../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: mockAudit }) }));
+
+import { applySettingsOverlay } from '../../../config/env';
 import { RsiCandidateRepository } from '../../../data/repositories/rsi-candidate-repository';
 import { RsiEvaluationRepository } from '../../../data/repositories/rsi-evaluation-repository';
 import { RsiGateRepository } from '../../../data/repositories/rsi-gate-repository';
 import { RsiHoldoutLedgerRepository } from '../../../data/repositories/rsi-holdout-ledger-repository';
 import { RsiPromotionRepository } from '../../../data/repositories/rsi-promotion-repository';
 import { withBoundary } from '../../../prompts/rsi-proposal';
+import { listExpiringPromotions, settleExpiringPromotions } from '../../../rsi/expiry';
 import { judgeCandidate, readRing0Hash } from '../../../rsi/gate-runner';
 import { parseCandidate } from '../candidate';
 import { readCompanions } from '../companion-guidance';
@@ -43,7 +49,7 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         pool = new Pool({ connectionString: CONN, max: 3, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, role TEXT);
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW());`);
-        for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions']) await pool.query(sql(`${name}.sql`));
+        for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions', '253_rsi_canary_watch']) await pool.query(sql(`${name}.sql`));
     });
     afterAll(async () => {
         await pool.end();
@@ -51,6 +57,7 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         await admin.end();
     });
     beforeEach(() => pool.query('TRUNCATE rsi_evidence, rsi_rubrics, rsi_candidates, rsi_rejections, rsi_evaluations, rsi_holdout_ledger RESTART IDENTITY CASCADE'));
+    afterEach(() => applySettingsOverlay({}));
 
     const newCandidate = async () => {
         const rubricId = (await pool.query(`INSERT INTO rsi_rubrics (surface, scope_type, scope_id, behavior, context, boundary, counterexamples, content_hash)
@@ -79,6 +86,8 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         expect((await runHoldout(c, plan, deps())).stoppedBecause).toBeNull();
         const report = await judgeCandidate(pool, c.id);
         expect([report.verdict, report.conditions.flatMap((x) => x.reasons)]).toEqual(['pass', []]);
+        // 앵커는 따로 등록한 만큼 더 되풀이한다
+        expect((await new RsiGateRepository(pool).getEvidence(c.id)).evaluations.map((e) => [e.split, e.repeats])).toEqual([['pilot', 2], ['sealed', 3], ['anchor', 9]]);
     });
 
     it('모델군으로 재면 등록한 봉인 모델의 결과로만 판정한다 — 다른 모델이 한 번씩 연 것은 봉인을 되풀이한 것이 아니다', async () => {
@@ -141,6 +150,32 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         await pool.query(`UPDATE rsi_candidates SET status = 'demoted' WHERE id = $1`, [c.id]);
         expect(await store.getPromotionWindow(c.id)).toBeNull();
         expect(await store.getPromotionWindow('c1')).toBeNull();
+    });
+
+    it('만료 정리가 재평가를 알아보고 만료일을 늘린다. 끝내지 못한 것은 통과하지 못한 것이고, 사유를 적고 다시 재면 세지 않는다', async () => {
+        const c = await newCandidate();
+        const plan = await planFor(c);
+        await runPilot(c, plan, deps());
+        await runHoldout(c, plan, deps());
+        await judgeCandidate(pool, c.id);
+        await pool.query(`UPDATE rsi_candidates SET status = 'active', expires_at = NOW() + INTERVAL '12 hours' WHERE id = $1`, [c.id]);
+        await pool.query(`INSERT INTO rsi_promotions (candidate_id, gate_report_id, stage, approved_by) SELECT candidate_id, id, 'active', 'admin' FROM rsi_gate_reports WHERE candidate_id = $1`, [c.id]);
+        const store = new RsiEvaluationRepository(pool);
+        const again = await planFor(c, { reevaluation: { expiresAt: (await store.getPromotionWindow(c.id))!.expiresAt } });
+        const run = (over: Partial<Parameters<typeof runReevaluation>[2]> = {}, rerunReason?: string) => runReevaluation(
+            c, again, { execute, store, ledger: new RsiHoldoutLedgerRepository(pool), runId: `run-${++n}`, gitHash: null, promotionWindow: (id) => store.getPromotionWindow(id), ...over }, { rerunReason });
+        // 봉인을 읽은 뒤 결과를 적지 못하고 죽었다
+        await run({ store: Object.assign(Object.create(store) as RsiEvaluationRepository, { finish: async () => undefined }) });
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        expect(await settleExpiringPromotions(pool)).toEqual({ renewed: 0, demoted: 0 });
+
+        expect((await run({}, '모델 서버가 재시작돼 끊겼다')).stoppedBecause).toBeNull();
+        expect((await store.listByCandidate(again.candidateHash)).slice(-2).map((r) => [r.status, r.statusReason])).toEqual([['invalid', '다시 잼: 모델 서버가 재시작돼 끊겼다'], ['completed', null]]);
+        expect((await listExpiringPromotions(pool)).map((p) => [p.candidate_id, p.reevaluated])).toEqual([[c.id, true]]);
+        expect(await settleExpiringPromotions(pool)).toEqual({ renewed: 1, demoted: 0 });
+        expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'rsi.candidate_renewed', resourceId: c.id }));
+        // 늘린 뒤에는 그 재평가를 다시 쓰지 않는다
+        expect(Date.parse((await store.getPromotionWindow(c.id))!.expiresAt)).toBeGreaterThan(Date.now() + 80 * 86_400_000);
     });
 
     it('다른 조건으로 등록해 둔 후보나 표의 글과 다른 후보로는 봉인을 열지 않는다', async () => {

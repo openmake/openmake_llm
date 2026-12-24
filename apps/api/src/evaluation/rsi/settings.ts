@@ -61,8 +61,6 @@ export const RSI_MIN_SEALED_CASES = 30;
  * 조금씩 고쳐 여러 번 열면 언젠가 통과한다. 세 번이면 그 확률이 약 7% 다. 재지 못하고 끝난(invalid) 것도 본 것이므로 센다.
  */
 export const RSI_MAX_SEALED_OPENINGS = 3;
-/** 승격된 후보는 만료일 앞의 이만큼(일) 안에서만 봉인을 다시 연다 — 만료 정리가 재평가로 치는 기간과 같다(프로토콜 5절) */
-export const RSI_REEVALUATION_DAYS = 30;
 /** 재지 못한 봉인·앵커를 다시 돌릴 때 원장에 적는 사유의 최소 글자 수 — 빈 형식으로 넘기지 못하게 */
 export const RSI_RERUN_REASON_MIN_CHARS = 10;
 /** 후보 지침의 글자 상한 — 운영이 싣는 상한과 같다. 더 긴 글은 승격해도 실리지 않으므로 재지 않는다 */

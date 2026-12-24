@@ -92,6 +92,10 @@ export class MemoryEvaluationStore implements EvaluationStore {
         Object.assign(row, { status: finish.status, spentTokens: finish.spentTokens, metrics: finish.metrics, caseResults: finish.caseResults, finish });
     }
 
+    async voidUnfinished(runIds: readonly string[], reason: string): Promise<void> {
+        for (const row of this.rows) if (runIds.includes(row.runId) && (row.status === 'running' || row.status === 'budget_exceeded')) Object.assign(row, { status: 'invalid', statusReason: reason });
+    }
+
     async listByCandidate(hash: string): Promise<RsiEvaluationRow[]> { return this.rows.filter((r) => r.candidateHash === hash); }
 }
 
