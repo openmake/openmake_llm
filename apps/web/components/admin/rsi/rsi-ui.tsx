@@ -12,7 +12,7 @@ import { toBcp47 } from "@/i18n/config";
 import { formatFull } from "@/lib/date-format";
 import { useErrorText } from "@/lib/error-text";
 import { cn } from "@/lib/utils";
-import { RSI_GATE_CONDITIONS, RSI_REASON_MAX, type RsiScope } from "@/lib/rsi-admin";
+import { RSI_GATE_CONDITIONS, RSI_REASON_MAX, type RsiConfig, type RsiScope } from "@/lib/rsi-admin";
 
 /* ── 신뢰할 수 없는 글 ───────────────────────────────────── */
 
@@ -107,17 +107,23 @@ export function useRsiFormat() {
     return label("reasons", code);
   };
 
+  const int = (v: number | null | undefined) => or(v, (n) => num(n));
+  /** 증가율 — +4% */
+  const change = (v: number | null | undefined) => or(v, (n) => `${num(n * PERCENT, 1, signed)}%`);
+  /** 비율의 차이 — +9%p */
+  const points = (v: number | null | undefined) => or(v, (n) => t("points", { value: num(n * PERCENT, 1, signed) }));
+
   return {
-    t, label, reason,
-    int: (v: number | null | undefined) => or(v, (n) => num(n)),
+    t, label, reason, int, change, points,
     dec: (v: number | null | undefined, digits = 2) => or(v, (n) => num(n, digits)),
     tokens: (v: number | null | undefined) => or(v, (n) => num(n, 1, { notation: "compact" })),
     pct: (v: number | null | undefined) => or(v, (n) => `${num(n * PERCENT, 1)}%`),
-    /** 증가율 — +4% */
-    change: (v: number | null | undefined) => or(v, (n) => `${num(n * PERCENT, 1, signed)}%`),
-    /** 비율의 차이 — +9%p */
-    points: (v: number | null | undefined) => or(v, (n) => t("points", { value: num(n * PERCENT, 1, signed) })),
     date: (at: string | null | undefined) => (at ? formatFull(at, locale) || "—" : "—"),
+    /** 카나리 자동 강등의 기준 — 토큰 기준은 서버가 줄 때만 */
+    canaryLimits: (l: NonNullable<RsiConfig["canary_limits"]>) => [
+      t("canary.limits", { success: points(-l.success_drop), denial: points(l.denial_rise), samples: int(l.min_samples) }),
+      ...(typeof l.tokens_rise === "number" ? [t("canary.limitTokens", { tokens: change(l.tokens_rise) })] : []),
+    ].join(" "),
     /** 자동으로 바꾼 기록은 `system:…` 이다 */
     actor: (by: string | null | undefined) => (by?.startsWith("system:") ? t("actorSystem") : by || "—"),
   };

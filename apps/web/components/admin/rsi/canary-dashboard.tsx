@@ -14,7 +14,7 @@ import { ObservedTable } from "./observed-table";
 import { Actor, ReasonList, RsiEmpty, RsiQuery, ScopeLabel, UntrustedText, useRsiFormat } from "./rsi-ui";
 
 export function CanaryDashboard({ config }: { config: RsiConfig | null | undefined }) {
-  const { t, points, int } = useRsiFormat();
+  const { t, canaryLimits } = useRsiFormat();
   const query = useQuery({
     queryKey: rsiKeys.metrics(RSI_METRICS_DEFAULT_DAYS), queryFn: () => RsiAdminApi.metrics(RSI_METRICS_DEFAULT_DAYS),
     staleTime: 0, refetchInterval: CLIENT_TIMING.RSI_CANARY_REFRESH_MS,
@@ -25,7 +25,7 @@ export function CanaryDashboard({ config }: { config: RsiConfig | null | undefin
       {config?.enabled && !config.injection_enabled && <p role="status" className="rounded-lg bg-surface-2 px-4 py-3 text-sm text-fg-2">{t("canary.injectionOff")}</p>}
       {limits && (
         <p className="text-xs text-muted">
-          {t("canary.limits", { success: points(-limits.success_drop), denial: points(limits.denial_rise), samples: int(limits.min_samples) })}
+          {canaryLimits(limits)}
         </p>
       )}
       <RsiQuery query={query}>

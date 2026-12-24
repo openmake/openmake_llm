@@ -15,7 +15,7 @@ export function SettingsView({ query }: { query: UseQueryResult<RsiConfig | null
 }
 
 function Settings({ config: c }: { config: RsiConfig }) {
-  const { t, label, int, points } = useRsiFormat();
+  const { t, label, int, canaryLimits } = useRsiFormat();
   const flag = (on: boolean) => <StatusBadge tone={on ? "success" : "neutral"} label={t(on ? "on" : "off")} />;
   const days = (n: number) => t("settings.days", { days: int(n) });
   const count = (n: number) => t("settings.tokens", { count: int(n) });
@@ -34,7 +34,7 @@ function Settings({ config: c }: { config: RsiConfig }) {
     ["evidenceRetention", "RSI_EVIDENCE_RETENTION_DAYS", days(c.evidence_retention_days)],
     ["draftRetention", "RSI_RUBRIC_DRAFT_RETENTION_DAYS", days(c.rubric_draft_retention_days)],
     ["canaryStages", "RSI_CANARY_STAGES", c.canary_stages.map((s) => label("steps", `canary:${s}`)).join(" → ") || "—"],
-    ["canaryLimits", null, limits ? t("canary.limits", { success: points(-limits.success_drop), denial: points(limits.denial_rise), samples: int(limits.min_samples) }) : "—"],
+    ["canaryLimits", null, limits ? canaryLimits(limits) : "—"],
     ["proposalLimits", null, proposals ? t("settings.proposals", { cycle: int(proposals.max_per_cycle), pending: int(proposals.max_pending) }) : "—"],
   ];
   return (

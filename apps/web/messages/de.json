@@ -4765,7 +4765,9 @@
       "showParticipants": "Anzeigen",
       "hideParticipants": "Ausblenden",
       "user": "Person",
-      "optedInAt": "Teilnahme seit"
+      "optedInAt": "Teilnahme seit",
+      "limitTokens": "Auch bei einer Veränderung des Token-Medians um {tokens}.",
+      "medianTokens": "Token-Median"
     },
     "metrics": {
       "period": "Zeitraum",
@@ -5000,7 +5002,8 @@
       "no_change": "Ändert nichts",
       "scope_full": "Zu viele offene Kandidaten im selben Bereich",
       "critic_error": "Die Kritik endete mit einem Fehler",
-      "critic_schema": "Die Kritik hatte das falsche Format"
+      "critic_schema": "Die Kritik hatte das falsche Format",
+      "tokens_rise": "Tokenverbrauch über die Basis gestiegen"
     },
     "leak": {
       "check": "Prüfen Sie, dass der Text keine Namen, Organisationen oder internen Begriffe anderer Personen enthält. Automatische Prüfungen können sie übersehen, deshalb muss ein Mensch hinsehen.",

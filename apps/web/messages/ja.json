@@ -4765,7 +4765,9 @@
       "showParticipants": "表示",
       "hideParticipants": "隠す",
       "user": "ユーザー",
-      "optedInAt": "参加日時"
+      "optedInAt": "参加日時",
+      "limitTokens": "トークンの中央値が {tokens} 以上に増えても降格します。",
+      "medianTokens": "トークンの中央値"
     },
     "metrics": {
       "period": "期間",
@@ -5000,7 +5002,8 @@
       "no_change": "変更がない",
       "scope_full": "同じ範囲に決定待ちの候補が多い",
       "critic_error": "批評がエラーで終了",
-      "critic_schema": "批評の回答の形式が不正"
+      "critic_schema": "批評の回答の形式が不正",
+      "tokens_rise": "トークンが基準より増えた"
     },
     "leak": {
       "check": "他のユーザーの名前、組織、内部用語が含まれていないか確認してください。自動検査では見逃すことがあるため、人の目での確認が必要です。",

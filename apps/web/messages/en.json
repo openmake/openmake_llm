@@ -4765,7 +4765,9 @@
       "showParticipants": "Show",
       "hideParticipants": "Hide",
       "user": "User",
-      "optedInAt": "Joined"
+      "optedInAt": "Joined",
+      "limitTokens": "Also demoted if median tokens move {tokens}.",
+      "medianTokens": "Median tokens"
     },
     "metrics": {
       "period": "Period",
@@ -5000,7 +5002,8 @@
       "no_change": "Changes nothing",
       "scope_full": "Too many undecided candidates in the same scope",
       "critic_error": "The critique ended in an error",
-      "critic_schema": "The critique's answer was malformed"
+      "critic_schema": "The critique's answer was malformed",
+      "tokens_rise": "Token use rose above the baseline"
     },
     "leak": {
       "check": "Check that the text contains no other user's name, organization or internal terms. Automatic checks can miss them, so a person has to look.",

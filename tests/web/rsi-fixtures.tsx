@@ -82,7 +82,7 @@ export const promoted = (over: Partial<RsiCandidateDetail> = {}): RsiCandidateDe
 
 export const observed = (over: Partial<RsiObserved> = {}): RsiObserved => ({
   since: AT, state: 'ok', samples: 40, success_rate: 0.83, denial_rate: 0.08, avg_tokens: 38000,
-  baseline: { samples: 240, success_rate: 0.86, denial_rate: 0.05, avg_tokens: 40000 }, safety_events: 0, ...over,
+  baseline: { samples: 240, success_rate: 0.86, denial_rate: 0.05, avg_tokens: 40000 }, safety_events: 0, violations: [], ...over,
 });
 
 /** RSI 가 꺼져 있거나 아직 아무것도 없을 때 서버가 주는 지표 */

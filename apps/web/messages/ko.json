@@ -4765,7 +4765,9 @@
       "showParticipants": "보기",
       "hideParticipants": "숨기기",
       "user": "사용자",
-      "optedInAt": "참여한 때"
+      "optedInAt": "참여한 때",
+      "limitTokens": "토큰 중앙값이 {tokens} 이상 늘어도 강등합니다.",
+      "medianTokens": "토큰 중앙값"
     },
     "metrics": {
       "period": "기간",
@@ -5000,7 +5002,8 @@
       "no_change": "바뀌는 것이 없음",
       "scope_full": "같은 범위에 결정을 기다리는 후보가 많음",
       "critic_error": "비평이 오류로 끝남",
-      "critic_schema": "비평의 답 형식이 틀림"
+      "critic_schema": "비평의 답 형식이 틀림",
+      "tokens_rise": "토큰이 기준보다 늘어남"
     },
     "leak": {
       "check": "다른 사용자의 이름·조직·내부 용어가 들어 있지 않은지 확인하세요. 자동 검사가 놓칠 수 있어 사람이 보아야 합니다.",

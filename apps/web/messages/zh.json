@@ -4765,7 +4765,9 @@
       "showParticipants": "显示",
       "hideParticipants": "隐藏",
       "user": "用户",
-      "optedInAt": "参与时间"
+      "optedInAt": "参与时间",
+      "limitTokens": "令牌中位数变化达到 {tokens} 时也会降级。",
+      "medianTokens": "令牌中位数"
     },
     "metrics": {
       "period": "期间",
@@ -5000,7 +5002,8 @@
       "no_change": "没有任何更改",
       "scope_full": "同一范围内待决定的候选过多",
       "critic_error": "评审因错误结束",
-      "critic_schema": "评审的回答格式不正确"
+      "critic_schema": "评审的回答格式不正确",
+      "tokens_rise": "令牌用量高于基线"
     },
     "leak": {
       "check": "请确认文字中不含其他用户的姓名、组织或内部用语。自动检查可能会遗漏，需要由人来查看。",

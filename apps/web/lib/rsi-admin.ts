@@ -56,7 +56,7 @@ export interface RsiConfig {
   rubric_draft_retention_days: number;
   canary_stages: string[];
   /** 카나리 감시가 없는 서버는 주지 않는다 */
-  canary_limits: { success_drop: number; denial_rise: number; min_samples: number } | null;
+  canary_limits: { success_drop: number; denial_rise: number; /** 중앙값의 증가율 */ tokens_rise?: number; min_samples: number } | null;
   proposal_limits: { max_per_cycle: number; max_pending: number } | null;
 }
 
@@ -121,15 +121,16 @@ export interface RsiGate {
   history: Array<{ verdict: RsiVerdict; judged_at: string }>;
 }
 
-export interface RsiObserved {
+/** `median_tokens` 는 자동 강등이 견주는 값이다. 카나리 감시가 없는 서버는 주지 않는다 */
+export interface RsiRates { samples: number; success_rate: number | null; denial_rate: number | null; avg_tokens: number | null; median_tokens?: number | null }
+
+export interface RsiObserved extends RsiRates {
   since: string;
   state: "collecting" | "ok" | "breached";
-  samples: number;
-  success_rate: number | null;
-  denial_rate: number | null;
-  avg_tokens: number | null;
-  baseline: { samples: number; success_rate: number | null; denial_rate: number | null; avg_tokens: number | null } | null;
+  baseline: RsiRates | null;
   safety_events: number;
+  /** 어긴 기준의 이유 코드 */
+  violations: string[];
 }
 
 /** 서버가 정한 "지금 할 수 있는 일" — 화면은 규칙을 다시 계산하지 않는다 */
@@ -263,6 +264,7 @@ const completeRubric = (r: RsiRubric): RsiRubric => ({ ...r, counterexamples: li
 
 const completeCycle = (c: RsiCycle): RsiCycle => ({ ...c, result: { ...c.result, failed_rubrics: list(c.result?.failed_rubrics) } });
 
+const completeObserved = (o: RsiObserved | null | undefined): RsiObserved | null => (o ? { ...o, violations: list(o.violations) } : null);
 const completeDetail = (d: RsiCandidateDetail): RsiCandidateDetail => ({
   ...d,
   candidate: completeCandidate(d.candidate),
@@ -276,7 +278,7 @@ const completeDetail = (d: RsiCandidateDetail): RsiCandidateDetail => ({
     conditions: list(d.gate.conditions).map((c) => ({ ...c, reasons: list(c.reasons) })),
     breaks: { ...d.gate.breaks, sealed: list(d.gate.breaks?.sealed), anchor: list(d.gate.breaks?.anchor), anchor_repeated: list(d.gate.breaks?.anchor_repeated) },
   } : null,
-  promotion: d.promotion ? { ...d.promotion, history: list(d.promotion.history), observed: d.promotion.observed ?? null } : null,
+  promotion: d.promotion ? { ...d.promotion, history: list(d.promotion.history), observed: completeObserved(d.promotion.observed) } : null,
   rejection: d.rejection ? { ...d.rejection, reasons: list(d.rejection.reasons) } : null,
   lineage: d.lineage ?? null,
 });
@@ -290,7 +292,7 @@ const completeMetrics = (m: RsiMetrics): RsiMetrics => ({
   cycle_blocked: m.cycle_blocked ?? null,
   canary: {
     participants: m.canary?.participants ?? 0,
-    live: list(m.canary?.live).map((l) => ({ ...l, scope: l.scope ?? NO_SCOPE, observed: l.observed ?? null })),
+    live: list(m.canary?.live).map((l) => ({ ...l, scope: l.scope ?? NO_SCOPE, observed: completeObserved(l.observed) })),
     demotions: list(m.canary?.demotions).map((d) => ({ ...d, reasons: list(d.reasons) })),
   },
   expiry: { ...m.expiry, expiring: list(m.expiry?.expiring) },

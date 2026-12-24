@@ -7,7 +7,7 @@ import test from 'node:test';
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fail, mount, ok, type Routes } from './install-harness';
-import { BASE, byLabel, choose, config, emptyMetrics, frame, routes, testId } from './rsi-fixtures';
+import { BASE, byLabel, choose, config, emptyMetrics, frame, metrics, observed, routes, testId } from './rsi-fixtures';
 import { CanaryDashboard } from '../../apps/web/components/admin/rsi/canary-dashboard';
 import { LineageView } from '../../apps/web/components/admin/rsi/lineage-view';
 import { MetricsView } from '../../apps/web/components/admin/rsi/metrics-view';
@@ -39,6 +39,22 @@ test('카나리: 단계별 지침과 기준선 대비 지표, 자동 강등과 �
     assert.ok(!demotions[1].includes(t.actorSystem) && demotions[1].includes('사용자 불만'));
     assert.match(v.text(), /성공률이 -5%p 이하로 내려가거나 거부율이 \+4%p 이상/);
     assert.ok(!v.text().includes(t.canary.injectionOff));
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+test('카나리: 어긴 기준을 적고, 서버가 주면 자동 강등이 견주는 토큰 중앙값과 그 기준을 보인다', async () => {
+  const base = metrics();
+  const seen = observed({ state: 'breached', median_tokens: 30000, baseline: { ...observed().baseline!, median_tokens: 20000 }, violations: ['success_drop', 'tokens_rise'] });
+  const live = base.canary.live.map((l) => (l.candidate_id === '12' ? { ...l, observed: seen } : l));
+  const v = await mount(frame(<CanaryDashboard config={config({ canary_limits: { ...config().canary_limits!, tokens_rise: 0.5 } })} />), routes({ [`GET ${BASE}/metrics`]: () => ok({ ...base, canary: { ...base.canary, live } }) }));
+  try {
+    const row = v.window.document.querySelector('[data-observed="12"]')!;
+    assert.deepEqual([...row.querySelectorAll('li')].map((li) => li.textContent), [t.reasons.success_drop, t.reasons.tokens_rise]);
+    assert.ok(row.textContent!.includes('3만') && row.textContent!.includes('+50%'), row.textContent!);
+    const head = row.closest('table')!.querySelector('thead')!.textContent!;
+    assert.ok(head.includes(t.canary.medianTokens) && !head.includes(t.canary.avgTokens), head);
+    assert.match(v.text(), /토큰 중앙값이 \+50% 이상 늘어도 강등/);
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });
