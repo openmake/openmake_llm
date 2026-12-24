@@ -81,18 +81,26 @@ describe('ApiKeyRepository', () => {
                 last4: '1234',
                 name: 'test key'
             };
-            const mockRow = { ...params, scopes: null, allowed_models: null, is_active: true };
+            const mockRow = { ...params, scopes: ['*'], allowed_models: null, is_active: true };
             (mockPool.query as jest.Mock).mockResolvedValueOnce({ rows: [mockRow] });
 
             const result = await apiKeyRepository.createApiKey(params);
 
             expect(result.id).toBe('key-1');
-            expect(result.scopes).toEqual(['*']); // Default
+            expect(result.scopes).toEqual(['*']);
             expect(result.allowed_models).toEqual(['*']); // Default
             expect(mockPool.query).toHaveBeenCalledWith(
                 expect.stringContaining('INSERT INTO user_api_keys'),
-                expect.arrayContaining(['key-1', 'user-1', 'hash', 'omk_', '1234', 'test key'])
+                expect.arrayContaining(['key-1', 'user-1', 'hash', 'omk_', '1234', 'test key', '["*"]']) // 스코프를 주지 않으면 전체 권한으로 적는다
             );
+        });
+    });
+
+    describe('저장된 스코프가 빈 행', () => {
+        it.each([['NULL', null], ['빈 목록', []], ['배열이 아닌 값', '*']])('%s 은 권한 없음([])으로 읽는다 — 전체 권한으로 채우지 않는다', async (_name, scopes) => {
+            (mockPool.query as jest.Mock).mockResolvedValue({ rows: [{ id: 'key-1', scopes, is_active: true }] });
+            expect((await apiKeyRepository.getApiKeyByHash('hash'))?.scopes).toEqual([]);
+            expect((await apiKeyRepository.getApiKeyById('key-1'))?.scopes).toEqual([]);
         });
     });
 

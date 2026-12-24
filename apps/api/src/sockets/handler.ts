@@ -195,7 +195,7 @@ export class WebSocketHandler {
             // WebSocket 인스턴스에 인증 정보 및 중단 컨트롤러 저장
             extWs._authenticatedUserId = auth.userId;
             extWs._authenticatedUserRole = auth.userRole;
-            extWs._apiKeyScopes = auth.apiKeyScopes ?? undefined; // API key 연결이면 스코프(브리지 게이트)
+            extWs._apiKeyScopes = auth.apiKeyScopes; // API key 연결이면 스코프(브리지 게이트)
             extWs._apiKeyId = auth.apiKeyId; // 키 폐기 시 이 키로 등록한 브리지 연결을 닫는다
             extWs._authFailure = auth.authFailure === 'inactive' ? undefined : auth.authFailure; // 게스트 브리지 닫기 사유 — JWT 'inactive' 는 브리지 계약(앱 1:1) 밖
             extWs._abortController = null;

@@ -273,7 +273,7 @@ describe('POST /api-keys/:id/reveal', () => {
     });
 });
 
-describe('빈 스코프 목록은 받지 않는다 — 저장되면 옛 키로 보아 전체 권한이 된다', () => {
+describe('빈 스코프 목록은 받지 않는다 — 저장되면 어디에도 닿지 못하는 키가 된다', () => {
     test.each(['발급', '수정'])('%s', async (kind) => {
         const { userId, keyId } = await issue();
         const send = (scopes: string[]) => (kind === '발급' ? request(app).post('/api/api-keys').send({ name: 'k', scopes }) : request(app).patch(`/api/api-keys/${keyId}`).send({ scopes }))

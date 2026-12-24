@@ -44,7 +44,7 @@ import { RL_API_KEY_REVEAL } from '../config/rate-limits';
 
 /**
  * 발급/수정 시 허용 스코프 화이트리스트 검증 — 미지 스코프(오타·권한 오해)를 거부.
- * 빈 목록도 거부한다 — 저장된 빈 목록은 옛 키로 보아 전체 권한이 되므로(apiKeyHasScope), 스코프를 다 지운 키가 오히려 넓어진다.
+ * 빈 목록도 거부한다 — 스코프가 빈 키는 어디에도 닿지 못해(apiKeyHasScope) 쓸 수 없는 키가 된다.
  */
 const scopesSchema = z.array(z.string().refine((s) => ALLOWED_API_KEY_SCOPES.has(s), {
     message: `허용되지 않은 스코프입니다 (${[...ALLOWED_API_KEY_SCOPES].join(', ')} 중 선택)`,
