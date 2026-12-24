@@ -72,6 +72,8 @@ interface ExternalToolPlan {
     presetToolCalls: PresetToolCalls;
     /** 요청이 그 호출들뿐이다 — 낸 답변이 그대로 답이다. 아니면 모델이 결과를 받아 이어 간다 */
     presetOnly: boolean;
+    /** 확정한 위임을 실제로 하는 턴인가 — 위임 도구를 쓸 수 없으면(도구 호출을 못 하는 모델 등) 거짓 */
+    delegating: boolean;
     /** 먼저 부른 것이 낸 답변을 보고 이어 부를 호출 — 요청이 이것으로 끝나지 않으면 빈 배열(모델이 이어 간다) */
     presetsAfter: (answer: string | undefined) => PresetToolCalls;
     /** 모델이 도구를 써야 하는가(외부 하네스 P1) — 서버가 먼저 실행하는 preset 은 모델의 몫이 아니다. 도구 목록 길이만으로 required 로 보지 않는다 */
@@ -101,7 +103,7 @@ export function buildExternalToolPlan(params: {
     orchestration: OrchestrationIntents;
     /** 활성 스킬이 required 로 바인딩한 도구 이름 — distractor 억제에서 면제. */
     skillRequiredToolNames?: readonly string[];
-    /** 위임이 확정된 턴(confirmed-delegation) — 위임 도구를 모델의 선택에 맡기지 않는다 */
+    /** 위임이 확정된 턴(confirmed-delegation) — 위임 도구가 이 턴에 실렸으면 모델의 선택에 맡기지 않는다 */
     delegation?: ConfirmedDelegation | null;
 }): ExternalToolPlan {
     const { allowedTools, req, toolCalling, tailWebGround, orchestration } = params;
@@ -169,9 +171,8 @@ export function buildExternalToolPlan(params: {
         : [];
     const installFirst = installPresets.length > 0;
     // 문서 파일 제작 요청 — 이 메시지가 그대로 목표면 서버가 바로 위임하고, 앞 대화를 봐야 하면 모델이 목표를 쓰되 도구는 강제한다
-    // (도구를 모르는 모델은 목표도 쓸 수 없어 메시지로 위임한다).
-    const delegation = installFirst ? null : params.delegation ?? null;
-    const delegatePreset = delegation !== null && (delegation.goalFrom === 'message' || !toolCalling);
+    const delegation = !installFirst && tools.some((t) => t.function.name === DELEGATE_AGENT_TASK_TOOL_NAME) ? params.delegation ?? null : null;
+    const delegatePreset = delegation?.goalFrom === 'message';
     const presetToolCalls: PresetToolCalls = delegatePreset
         ? [{ name: DELEGATE_AGENT_TASK_TOOL_NAME, args: { goal: (req.originalMessage ?? req.message ?? '').trim() } }]
         : installPresets;
@@ -220,9 +221,7 @@ export function buildExternalToolPlan(params: {
     if (forcedPlanToolName) {
         logger.info('[PlanMode] 계획수립 의도 — 첫 턴 tool_choice 강제: create_plan');
     }
-    const forcedDelegateToolName = delegation && !delegatePreset
-        ? tools.find((t) => t.function.name === DELEGATE_AGENT_TASK_TOOL_NAME)?.function.name
-        : undefined;
+    const forcedDelegateToolName = delegation && !delegatePreset ? DELEGATE_AGENT_TASK_TOOL_NAME : undefined;
     const forcedFirstTurnToolName = forcedDelegateToolName ?? forcedIntegrationToolName ?? forcedWebSearchToolName ?? forcedPlanToolName;
 
     return {
@@ -231,6 +230,7 @@ export function buildExternalToolPlan(params: {
         forcedWebSearch: forcedWebSearchToolName !== undefined,
         presetToolCalls,
         presetOnly,
+        delegating: delegation !== null,
         presetsAfter: (answer) => installCalls(picksAfterReading(req.message, answer)),
         requirement: toolRequirementOf({ tools, forcedFirstTurnToolName, presetOnly, presetCount: presetToolCalls.length, skillRequiredToolNames: params.skillRequiredToolNames }),
     };

@@ -15,16 +15,23 @@ jest.mock('../provider-gate', () => ({
     runProviderGate: async () => ({ providerId: 'gemini', modelId: 'gemini-2.5-flash', fullId: 'gemini:gemini-2.5-flash' }),
     servedModelLabel: (r: { fullId: string }) => r.fullId,
 }));
-jest.mock('../memory-policy', () => ({ resolveMemoryLearning: async () => false }));
+const memoryLearning = jest.fn(async () => false);
+jest.mock('../memory-policy', () => ({ resolveMemoryLearning: () => memoryLearning() }));
+const autoFormMemories = jest.fn(async (_p: unknown) => undefined);
+jest.mock('../memory-extraction', () => ({ ...jest.requireActual('../memory-extraction'), autoFormMemories: (p: unknown) => autoFormMemories(p) }));
+// 능력 정보가 없는 가짜 모델은 실제 함수가 false 를 낸다 — 위임 시험만 값을 바꾼다
+const chatModelCallsTools = jest.fn();
+jest.mock('../model-capabilities', () => ({ ...jest.requireActual('../model-capabilities'), chatModelCallsTools: (...a: unknown[]) => chatModelCallsTools(...a) }));
 jest.mock('../user-context-blocks', () => ({ buildUserContextBlocks: async () => ({ memoryBlock: '', customInstructionsBlock: '' }) }));
 jest.mock('../artifact-guide-block', () => ({ buildArtifactGuideBlock: async () => '' }));
 jest.mock('../turn-integrations', () => ({
     ...jest.requireActual('../turn-integrations'),
     getActiveChatTurnIntegrations: () => [],
-    isSessionMemoryIsolated: async () => true,
+    isSessionMemoryIsolated: async () => false,
 }));
 
 import { runMessagePipeline } from '../message-pipeline';
+import { DelegationNotMadeError } from '../confirmed-delegation';
 import { ORCHESTRATOR } from '../../../config/capabilities';
 import { choicesAnswer } from '../../../install/answer';
 import type { StreamFromExternalContext } from '../external-provider-types';
@@ -57,14 +64,84 @@ describe('runMessagePipeline — 오케스트레이터 출처 배선', () => {
     const enabled = ORCHESTRATOR.ENABLED;
     beforeAll(() => { (ORCHESTRATOR as { ENABLED: boolean }).ENABLED = true; });
     afterAll(() => { (ORCHESTRATOR as { ENABLED: boolean }).ENABLED = enabled; });
-    beforeEach(() => runOrchestrator.mockReset());
+    beforeEach(() => {
+        runOrchestrator.mockReset();
+        memoryLearning.mockReset().mockResolvedValue(false);
+        chatModelCallsTools.mockReset().mockImplementation(jest.requireActual('../model-capabilities').chatModelCallsTools);
+    });
 
-    it('문서 파일 제작으로 위임이 확정된 턴은 오케스트레이터를 돌리지 않는다', async () => {
+    describe('위임이 확정된 턴', () => {
+        const PREPARED = { webSearchContext: '미룬 검색 결과', fileContext: '미룬 주소 글', sourceNumberBase: 3 };
+        const prepare = jest.fn(async () => PREPARED);
+        const ASK = { message: '이 이미지로 pptx 파일을 만들어줘', images: ['data:image/png;base64,aGVsbG8='], userId: 'u1', userRole: 'user', thinkingMode: true };
+        /** 스트림 단계가 차례로 낼 결과 — 오류면 던진다 */
+        const run = async (outcomes: Array<string | Error>, over: Record<string, unknown> = {}) => {
+            const seen: Array<Record<string, unknown>> = [];
+            const svc = {
+                ...(fakeService({}) as Record<string, unknown>),
+                streamFromExternalProvider: async (_r: unknown, req: Record<string, unknown>) => {
+                    seen.push(req);
+                    const next = outcomes.shift();
+                    if (next instanceof Error) throw next;
+                    return next ?? '';
+                },
+            } as never;
+            const out = runMessagePipeline(svc, { ...ASK, delegation: { goalFrom: 'message', webSearchOn: false, prepare }, ...over } as never, () => undefined);
+            return { out: await out.catch((e: unknown) => e), seen };
+        };
+        beforeEach(() => {
+            prepare.mockClear();
+            chatModelCallsTools.mockReset().mockResolvedValue(true);
+            memoryLearning.mockReset().mockResolvedValue(true);
+            autoFormMemories.mockClear();
+            runOrchestrator.mockResolvedValue({ mode: 'direct', mediaMarkdowns: [], plannerMs: 1 });
+        });
+
+        it('맡겼으면 오케스트레이터도 미룬 사전 작업도 하지 않는다', async () => {
+            const r = await run(['맡겼어요']);
+            expect(r.out).toBe('맡겼어요');
+            expect(runOrchestrator).not.toHaveBeenCalled();
+            expect(prepare).not.toHaveBeenCalled();
+            expect(autoFormMemories).toHaveBeenCalledTimes(1);
+        });
+
+        it('맡기지 못했으면 미룬 사전 작업을 하고 일반 경로로 한 번 다시 답한다 — 기억은 한 번만 만든다', async () => {
+            const r = await run([new DelegationNotMadeError('작업 저장 실패'), '모델 답']);
+            expect(r.out).toBe('모델 답');
+            expect(prepare).toHaveBeenCalledTimes(1);
+            expect(r.seen).toHaveLength(2);
+            expect(r.seen[0].delegation).toBeDefined();
+            expect(r.seen[1].delegation).toBeUndefined();
+            expect(r.seen[1]).toMatchObject({ ...PREPARED, message: ASK.message, images: ASK.images, thinkingMode: true });
+            expect(runOrchestrator).toHaveBeenCalledTimes(1);
+            expect(autoFormMemories).toHaveBeenCalledTimes(1);
+        });
+
+        it('추론만 이어져 끊은 턴이면 다시 답할 때 추론을 끈다', async () => {
+            const r = await run([new DelegationNotMadeError('목표를 쓰지 못했다', true), '모델 답']);
+            expect(r.seen[1].thinkingMode).toBe(false);
+        });
+
+        it('도구를 부르지 못하는 모델이면 맡기려 하지 않고 바로 일반 경로로 간다', async () => {
+            chatModelCallsTools.mockResolvedValue(false);
+            const r = await run(['모델 답']);
+            expect(r.out).toBe('모델 답');
+            expect(r.seen).toHaveLength(1);
+            expect(r.seen[0].delegation).toBeUndefined();
+            expect(prepare).toHaveBeenCalledTimes(1);
+        });
+
+        it('다른 오류는 그대로 낸다', async () => {
+            const failure = new Error('UPSTREAM');
+            const r = await run([failure, '다시']);
+            expect(r.out).toBe(failure);
+            expect(prepare).not.toHaveBeenCalled();
+        });
+    });
+
+    it('위임이 확정되지 않은 파일 제작 요청은 종전대로 오케스트레이터를 지난다', async () => {
         runOrchestrator.mockResolvedValue({ mode: 'direct', mediaMarkdowns: [], plannerMs: 1 });
-        const run = (over: Record<string, unknown>) => runMessagePipeline(fakeService({}), { userId: 'u1', userRole: 'user', ...over } as never, () => undefined);
-        await run({ message: '이 이미지로 pptx 파일을 만들어줘', images: ['data:image/png;base64,aGVsbG8='] });
-        expect(runOrchestrator).not.toHaveBeenCalled();
-        await run({ message: '이 이미지로 pptx 파일을 만들어줘', images: ['data:image/png;base64,aGVsbG8='], enabledTools: { delegate_agent_task: false } });
+        await runMessagePipeline(fakeService({}), { message: '이 이미지로 pptx 파일을 만들어줘', images: ['data:image/png;base64,aGVsbG8='], userId: 'u1', userRole: 'user' } as never, () => undefined);
         expect(runOrchestrator).toHaveBeenCalledTimes(1);
     });
 

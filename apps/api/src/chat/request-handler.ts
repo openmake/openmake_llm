@@ -47,7 +47,6 @@ import { getConversationDB } from '../data/conversation-db';
 import { resolveInboundImages, resolveHistoryImages, InboundImageError, type InboundImageErrorCode } from './inbound-images';
 import { attachStoredHistoryImages } from './history-stored-images';
 import { buildTurnAttachments } from '../services/chat-service/turn-attachments';
-import { confirmedDelegationOf } from '../services/chat-service/confirmed-delegation';
 import { FILE_ATTACH_LIMITS } from '../config/runtime-limits';
 import type {
     ChatUserContext,
@@ -342,10 +341,7 @@ export class ChatRequestHandler {
         const taskGate = startTaskGateSession(buildTaskGateSessionInput({
             message: userFacingMessage, images, mediaFiles, fastPathMatched: fastPath.matched,
             authenticatedUserId: userContext.authenticatedUserId, apiKeyId: params.apiKeyId, imageMode, modes,
-            delegated: confirmedDelegationOf({
-                message, originalMessage: originalMessage ?? rawMessage, userId: userContext.userId, images, attachments: params.attachments,
-                history, modes, imageMode, artifactMode, enabledTools, contextRefs: params.contextRefs,
-            }) !== null,
+            delegated: params.delegation !== undefined,
             hasTools: !!tools?.length, suggestable: params.taskSuggestionDeliverable === true, signal: abortSignal,
         }));
 
@@ -391,6 +387,8 @@ export class ChatRequestHandler {
             enabledTools,
             contextRefs: params.contextRefs,
             ...(params.approvalCards ? { approvalCards: true } : {}),
+            ...(params.taskCards ? { taskCards: true } : {}),
+            ...(params.delegation ? { delegation: params.delegation } : {}),
             abortSignal,
             userLanguagePreference,
             // 언어 감지용 원문 — WS 는 확장 전 원문을 넘기고, REST 는 여기서 확장하므로 입력이 곧 원문

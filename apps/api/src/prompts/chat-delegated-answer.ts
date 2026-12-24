@@ -22,6 +22,8 @@ export interface DelegatedAnswerInput {
     attachments: readonly string[];
     /** 도구를 실행하기 전에 사용자 승인을 받는 작업인가 */
     needsApproval: boolean;
+    /** 사용자가 웹 검색을 켰는데 검색하지 않고 맡긴 턴인가 */
+    webSearchOn?: boolean;
 }
 
 const TEXT = {
@@ -34,6 +36,8 @@ const TEXT = {
         started: '시작함',
         queued: '차례를 기다리는 중',
         existing: '이미 맡긴 작업',
+        search: '웹 검색',
+        searchByTask: '이 답변에서는 검색하지 않았어요. 필요한 검색은 맡긴 작업이 해요.',
         todo: '하실 일',
         approve: '작업이 명령을 실행하기 전에 승인을 요청해요. 작업 카드에 "승인 대기"가 보이면 카드나 승인함에서 승인해 주세요. 승인하기 전에는 다음으로 넘어가지 않아요.',
         nothing: '없어요. 끝나면 작업 카드에서 결과 파일을 받을 수 있어요.',
@@ -49,6 +53,8 @@ const TEXT = {
         started: 'started',
         queued: 'waiting for its turn',
         existing: 'already handed over',
+        search: 'Web search',
+        searchByTask: 'not used for this reply. The task searches when it needs to.',
         todo: 'What you need to do',
         approve: 'The task asks for approval before it runs commands. When the task card shows "Awaiting approval", approve it there or in the approvals page. It does not move on until you do.',
         nothing: 'nothing. When it finishes, download the result files from the task card.',
@@ -59,9 +65,14 @@ const TEXT = {
 
 const localeOf = (lang: string | undefined): keyof typeof TEXT => (resolvePromptLocale(lang ?? 'ko') === 'ko' ? 'ko' : 'en');
 
+const MARKDOWN_SPECIAL_RE = /[\\`*_[\]<>|~&]/g;
+
+/** 사용자가 쓴 글(목표·파일 이름)을 글자 그대로 보이게 한다 — 링크·HTML·굵은 글씨로 읽히거나 아래 작업 링크를 흉내 내지 못한다 */
+const plain = (text: string): string => text.replace(/\s+/g, ' ').trim().replace(MARKDOWN_SPECIAL_RE, '\\$&');
+
 function excerptOf(goal: string): string {
     const chars = Array.from(goal.replace(/\s+/g, ' ').trim());
-    return chars.length > GOAL_EXCERPT_CHARS ? `${chars.slice(0, GOAL_EXCERPT_CHARS).join('').trimEnd()}…` : chars.join('');
+    return plain(chars.length > GOAL_EXCERPT_CHARS ? `${chars.slice(0, GOAL_EXCERPT_CHARS).join('').trimEnd()}…` : chars.join(''));
 }
 
 /** 맡긴 턴의 답변 글 */
@@ -73,8 +84,9 @@ export function getDelegatedAnswer(input: DelegatedAnswerInput, lang: string | u
         duplicate ? t.duplicate : t.head,
         [
             `- **${t.goal}**: ${excerptOf(input.goal)}`,
-            ...(input.attachments.length > 0 ? [`- **${t.attachments}**: ${input.attachments.join(', ')}`] : []),
+            ...(input.attachments.length > 0 ? [`- **${t.attachments}**: ${input.attachments.map(plain).join(', ')}`] : []),
             `- **${t.state}**: ${duplicate ? t.existing : input.status === 'queued' ? t.queued : t.started}`,
+            ...(input.webSearchOn ? [`- **${t.search}**: ${t.searchByTask}`] : []),
             `- **${t.todo}**: ${input.needsApproval ? t.approve : t.nothing}`,
         ].join('\n'),
         links.join(' · '),
@@ -82,7 +94,8 @@ export function getDelegatedAnswer(input: DelegatedAnswerInput, lang: string | u
 }
 
 const HEADS: readonly string[] = Object.values(TEXT).flatMap((t) => [t.head, t.duplicate]);
-const TASK_LINK_RE = new RegExp(`\\]\\(${TASK_PAGE_PATH}\\?task=([^)\\s]+)\\)`);
+/** 이 파일이 쓴 링크만 — 이스케이프한 목표 글의 `\\](` 는 링크가 아니다 */
+const TASK_LINK_RE = new RegExp(`(?<!\\\\)\\]\\(${TASK_PAGE_PATH}\\?task=([^)\\s]+)\\)`);
 
 /** PURE: 이력의 답변이 맡긴 턴의 답변이면 그 작업 id 와 앞에 모델이 쓴 글, 아니면 null */
 export function splitDelegatedAnswer(answer: string): { taskId: string; before: string } | null {

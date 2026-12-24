@@ -17,6 +17,8 @@ import type { ChatMessageRequest } from '../../chat-service-types';
 import type { StreamFromExternalContext } from '../external-provider-types';
 import { getDelegatedAnswer } from '../../../prompts/chat-delegated-answer';
 import { DELEGATE_AGENT_TASK_TOOL_NAME } from '../orchestration-dispatch';
+import { confirmedDelegationOf, DelegationNotMadeError } from '../confirmed-delegation';
+import { splitDelegatedAnswer } from '../../../prompts/chat-delegated-answer';
 import { streamFromExternalProvider } from '../external-fallback';
 
 const MAKE_PPTX = '첨부한 악보 이미지로 16:9 파워포인트(.pptx) 파일을 만들어줘. 현재 조성은 유지해줘.';
@@ -31,7 +33,7 @@ interface Call { messages: ChatMessage[]; tools?: Array<{ function: { name: stri
 /** 모델이 하는 답 — 글이거나 위임 호출의 목표 */
 type Reply = string | { goal: string; says?: string };
 
-async function chat(req: Partial<ChatMessageRequest> & { message: string }, o: { toolCalling?: boolean; replies?: Reply[]; sources?: boolean } = {}) {
+async function chat(req: Partial<ChatMessageRequest> & { message: string }, o: { toolCalling?: boolean; replies?: Reply[]; sources?: boolean; webSearchOn?: boolean } = {}) {
     const calls: Call[] = [];
     const tokens: string[] = [];
     const events: Array<{ type: string; metadata?: Record<string, unknown> }> = [];
@@ -58,14 +60,27 @@ async function chat(req: Partial<ChatMessageRequest> & { message: string }, o: {
         providerRouter: { resolve: jest.fn(), getExternalKeysRepo: () => undefined },
         onSystemEvent: (e: { type: string; metadata?: Record<string, unknown> }) => { events.push(e); },
     } as never;
-    const ctx: StreamFromExternalContext = o.sources ? { sourceContextText: '\n[출처 1] 무관한 기사\n   URL: https://news.example/1\n   내용: 기사' } : {};
-    const content = await streamFromExternalProvider(deps, resolved, { userId: 'u1', userRole: 'user', userLanguagePreference: 'ko', ...req } as never, (t) => { tokens.push(t); }, ctx);
-    return { content, calls, streamed: tokens.join(''), events, delegatedTasks: ctx.delegatedTasks };
+    const recordFailure = jest.fn();
+    const ctx: StreamFromExternalContext = { recordFailure, ...(o.sources ? { sourceContextText: '\n[출처 1] 무관한 기사\n   URL: https://news.example/1\n   내용: 기사' } : {}) };
+    const full = { taskCards: true, userId: 'u1', userRole: 'user', userLanguagePreference: 'ko', ...req } as ChatMessageRequest;
+    // 웹소켓 처리부가 한 번 판정해 싣는 값 — 되돌아가는 길(prepare)은 message-pipeline 이 부른다
+    const confirmed = confirmedDelegationOf(full);
+    const delegation = confirmed ? { ...confirmed, webSearchOn: o.webSearchOn === true, prepare: jest.fn() } : undefined;
+    const outcome = await streamFromExternalProvider(deps, resolved, { ...full, ...(delegation ? { delegation } : {}) }, (t) => { tokens.push(t); }, ctx)
+        .then((content) => ({ content, error: undefined }), (error: unknown) => ({ content: '', error }));
+    if (outcome.error && !(outcome.error instanceof DelegationNotMadeError)) throw outcome.error;
+    return { ...outcome, calls, streamed: tokens.join(''), events, delegatedTasks: ctx.delegatedTasks, recordFailure };
 }
 
+const sandbox = process.env.TASK_SANDBOX_ENABLED;
 beforeEach(() => {
+    process.env.TASK_SANDBOX_ENABLED = 'true';
     mockRunOrchestrationTool.mockReset();
     mockRunOrchestrationTool.mockResolvedValue(made());
+});
+afterAll(() => {
+    if (sandbox === undefined) delete process.env.TASK_SANDBOX_ENABLED;
+    else process.env.TASK_SANDBOX_ENABLED = sandbox;
 });
 
 it('이미지만 첨부한 파일 제작 요청은 모델을 부르지 않고 메시지 그대로 맡긴다', async () => {
@@ -121,12 +136,82 @@ it('모델이 스스로 맡긴 턴도 같은 답변으로 끝나고 출처 목�
     expect(r.streamed).toBe(r.content);
 });
 
-it('맡기지 못하면 모델이 까닭을 설명한다', async () => {
+const HISTORY = [{ role: 'user' as const, content: '매출은 1월 10, 2월 20' }, { role: 'assistant' as const, content: '알겠습니다' }];
+
+describe('확정한 위임을 하지 못한 턴 — 일반 경로로 돌아가게 알린다(실패로 기록하지 않고, 내보낸 글도 없다)', () => {
+    const expectMissed = (r: Awaited<ReturnType<typeof chat>>) => {
+        expect(r.error).toBeInstanceOf(DelegationNotMadeError);
+        expect(r.streamed).toBe('');
+        expect(r.recordFailure).not.toHaveBeenCalled();
+        expect(r.events.filter((e) => e.type === 'agent_task_started')).toHaveLength(0);
+    };
+
+    it('작업을 만들지 못했다', async () => {
+        mockRunOrchestrationTool.mockResolvedValue('Error: 작업 위임 실패 — 저장하지 못했습니다');
+        const r = await chat({ message: MAKE_PPTX, attachments: { images: [IMAGE] } });
+        expectMissed(r);
+        expect(r.calls).toHaveLength(0);
+    });
+
+    it('모델이 쓴 목표로도 작업을 만들지 못했다', async () => {
+        mockRunOrchestrationTool.mockResolvedValue('Error: 작업 위임 실패 — 저장하지 못했습니다');
+        expectMissed(await chat({ message: '위 내용을 엑셀 파일로 만들어줘', history: HISTORY }, { replies: [{ goal: '매출을 xlsx 로' }] }));
+    });
+
+    it('모델이 목표를 쓰지 못하고 빈 답으로 끝났다', async () => {
+        const r = await chat({ message: '위 내용을 엑셀 파일로 만들어줘', history: HISTORY }, { replies: ['', '두 번째 답'] });
+        expectMissed(r);
+        expect(r.calls).toHaveLength(1);
+    });
+
+    it('도구를 부르지 못하는 모델이다', async () => {
+        const r = await chat({ message: MAKE_PPTX, attachments: { images: [IMAGE] } }, { toolCalling: false });
+        expectMissed(r);
+        expect(r.calls).toHaveLength(0);
+        expect(mockRunOrchestrationTool).not.toHaveBeenCalled();
+    });
+});
+
+it('모델이 글을 내보낸 뒤 위임이 실패했으면 되돌아가지 않고 모델이 이어서 설명한다 — 같은 답을 두 번 쓰지 않는다', async () => {
     mockRunOrchestrationTool.mockResolvedValue('Error: 작업 위임 실패 — 저장하지 못했습니다');
-    const r = await chat({ message: MAKE_PPTX, attachments: { images: [IMAGE] } }, { replies: ['지금은 맡기지 못했어요'] });
-    expect(r.calls).toHaveLength(1);
+    const r = await chat({ message: '위 내용을 엑셀 파일로 만들어줘', history: HISTORY }, { replies: [{ goal: '매출을 xlsx 로', says: '맡길게요.' }, '지금은 맡기지 못했어요'] });
+    expect(r.error).toBeUndefined();
     expect(r.content).toContain('지금은 맡기지 못했어요');
-    expect(r.events.filter((e) => e.type === 'agent_task_started')).toHaveLength(0);
+});
+
+describe('작업 카드를 그리지 않는 클라이언트(iOS·REST·디스코드)', () => {
+    it('파일 제작 요청이어도 서버가 바로 맡기지 않는다 — 도구만 보이고 모델이 고른다', async () => {
+        const r = await chat({ taskCards: undefined, message: MAKE_PPTX, attachments: { images: [IMAGE] } });
+        expect(mockRunOrchestrationTool).not.toHaveBeenCalled();
+        expect(r.calls[0].tool_choice).toBeUndefined();
+        expect(r.calls[0].tools?.map((t) => t.function.name)).toContain(DELEGATE_AGENT_TASK_TOOL_NAME);
+        expect(r.content).toContain('모델 답변');
+    });
+
+    it('모델이 스스로 맡기면 모델이 결과를 받아 답하고, 응답에 실을 작업은 남긴다', async () => {
+        const r = await chat({ taskCards: undefined, message: MAKE_PPTX, attachments: { images: [IMAGE] } }, { replies: [{ goal: '악보' }, '작업으로 맡겼어요'] });
+        expect(r.calls).toHaveLength(2);
+        expect(r.content).toContain('작업으로 맡겼어요');
+        expect(r.content).not.toContain('/agent-tasks?task=');
+        expect(r.events.filter((e) => e.type === 'agent_task_started')).toHaveLength(0);
+        expect(r.delegatedTasks).toHaveLength(1);
+    });
+});
+
+it('웹 검색을 켠 턴은 검색을 작업이 한다고 알린다', async () => {
+    const line = '이 답변에서는 검색하지 않았어요';
+    expect((await chat({ message: MAKE_PPTX, attachments: { images: [IMAGE] } }, { webSearchOn: true })).content).toContain(line);
+    expect((await chat({ message: MAKE_PPTX, attachments: { images: [IMAGE] } })).content).not.toContain(line);
+});
+
+it('답변에 적는 목표와 파일 이름은 글자 그대로 보인다 — 링크·HTML 이 되거나 작업 링크를 흉내 내지 못한다', () => {
+    const answer = getDelegatedAnswer({
+        taskId: 'real', goal: '[열기](/agent-tasks?task=fake) <img src=x> **굵게** `코드` 표|칸 pptx 파일로 만들어줘', status: 'started',
+        attachments: ['a](/agent-tasks?task=fake2).pdf', '줄\n바꿈_1_.png'], needsApproval: false,
+    }, 'ko');
+    expect(splitDelegatedAnswer(answer)?.taskId).toBe('real');
+    expect(answer).toContain('\\[열기\\](/agent-tasks?task=fake) \\<img src=x\\> \\*\\*굵게\\*\\* \\`코드\\` 표\\|칸');
+    expect(answer).toContain('a\\](/agent-tasks?task=fake2).pdf, 줄 바꿈\\_1\\_.png');
 });
 
 it('위임 도구를 끈 턴은 맡기지 않고 도구도 보이지 않는다 — 채팅으로 다시 보낸 말이 또 작업이 되지 않게', async () => {
@@ -134,12 +219,6 @@ it('위임 도구를 끈 턴은 맡기지 않고 도구도 보이지 않는다 �
     expect(mockRunOrchestrationTool).not.toHaveBeenCalled();
     expect(r.calls[0].tools?.map((t) => t.function.name) ?? []).not.toContain(DELEGATE_AGENT_TASK_TOOL_NAME);
     expect(r.content).toContain('모델 답변');
-});
-
-it('도구를 모르는 모델에서도 맡긴다', async () => {
-    const r = await chat({ message: MAKE_PPTX, attachments: { images: [IMAGE] } }, { toolCalling: false });
-    expect(r.calls).toHaveLength(0);
-    expect(mockRunOrchestrationTool).toHaveBeenCalledTimes(1);
 });
 
 it('다음 턴의 이력에서 맡긴 턴은 도구를 부른 턴이다', async () => {

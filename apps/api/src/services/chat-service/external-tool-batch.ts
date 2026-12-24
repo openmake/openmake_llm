@@ -425,7 +425,7 @@ export async function runToolCallBatch(params: {
                     ...(req.sessionId ? { sessionId: req.sessionId } : {}),
                 }));
             // 위임한 백그라운드 작업 — REST 응답(agent_tasks)·채팅 작업 카드에 알리고 이 턴의 답변을 정한다.
-            const delegatedAnswer = settleDelegation({ ctx, name: tc.name, args: tc.args as Record<string, unknown>, result: toolResult, lang: ctx.resolvedLanguage || req.userLanguagePreference, onSystemEvent: deps.onSystemEvent }) ?? state.delegatedAnswer;
+            const delegatedAnswer = settleDelegation({ ctx, taskCards: req.taskCards === true, webSearchOn: req.delegation?.webSearchOn === true, name: tc.name, args: tc.args as Record<string, unknown>, result: toolResult, lang: ctx.resolvedLanguage || req.userLanguagePreference, onSystemEvent: deps.onSystemEvent }) ?? state.delegatedAnswer;
             if (delegatedAnswer) state.delegatedAnswer = [state.delegatedAnswer, delegatedAnswer].filter(Boolean).join('\n\n');
             // Stage 2 셰도우 계측 — 첫 호출의 도구명·성공 여부 기록. 성공 판정은 도구 카드와 같은 규칙(isToolErrorResult).
             if (ctx.orchestrationTelemetry && !ctx.orchestrationTelemetry.called) {

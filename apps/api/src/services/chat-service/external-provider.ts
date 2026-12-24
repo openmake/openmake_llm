@@ -28,7 +28,7 @@ import { captureReplay } from '../../observability/replay-capture';
 import { createToolBatchState, noteSearchResultUrls, resolveToolCallNames, runToolCallBatch } from './external-tool-batch';
 import { carriedToolMessages, noteToolTurn } from './fallback-tool-ledger';
 import { applyWallClockGuard, applyToolOveruseGuard } from './external-loop-guards';
-import { isOrchestrationTool } from './orchestration-dispatch';
+import { DELEGATE_AGENT_TASK_TOOL_NAME, isOrchestrationTool } from './orchestration-dispatch';
 import { ASK_USER_TOOL_NAME, findAskUserCall, formatAskUserQuestion } from './ask-user';
 import type { ChatMessageRequest } from '../chat-service-types';
 import type { ChatMessage } from '../../llm';
@@ -39,9 +39,10 @@ import { recordExternalUsageFireAndForget } from './external-tool-exec';
 import { resolveModelCapabilities } from './model-capabilities';
 import { markModelUnusableFireAndForget } from './external-model-availability';
 import { appendDeterministicBlocks } from './external-deterministic-append';
-import { confirmedDelegationOf } from './confirmed-delegation';
+import { DelegationNotMadeError } from './confirmed-delegation';
 import { delegatedResult } from './delegated-turn';
 import { createThinkingCap } from './thinking-cap';
+import { toolRouteOf } from '../../llm/external-tool-policy';
 import { withoutAnsweredChoices } from './install-intent';
 
 const logger = createLogger('ChatExternalProvider');
@@ -147,15 +148,16 @@ export async function runExternalStream(
     effectiveReq = await withHistoryArtifacts(effectiveReq);
 
     // 도구 노출·억제·첫 턴 강제 결정은 external-tool-plan 으로 분리 (동작 동일). 사용자별 조각이 이 턴의 도구를 보므로 메시지보다 먼저 정한다.
-    const { tools, forcedFirstTurnToolName, forcedWebSearch, presetToolCalls, presetOnly, presetsAfter, requirement } = buildExternalToolPlan({
+    const { tools, forcedFirstTurnToolName, forcedWebSearch, presetToolCalls, presetOnly, delegating, presetsAfter, requirement } = buildExternalToolPlan({
         allowedTools: deps.allowedTools,
         req,
         toolCalling: caps.toolCalling,
         ...(ctx.tailWebGround !== undefined ? { tailWebGround: ctx.tailWebGround } : {}),
         orchestration,
         ...(deps.skillRequiredToolNames ? { skillRequiredToolNames: deps.skillRequiredToolNames } : {}),
-        delegation: confirmedDelegationOf(req),
+        delegation: req.delegation,
     });
+    if (req.delegation && !delegating) throw new DelegationNotMadeError('이 턴에 위임 도구를 쓸 수 없다');
     // 통합(add-on)의 사용자별 고정 조각(연결된 서버 목록 등) — 이 턴에 실리는 도구 이름을 넘겨, 부를 수 없는 것은 알리지 않게 한다.
     const userPromptParts = req.userId ? await collectUserSystemPromptParts({
         userId: req.userId, toolNames: tools.map((t) => t.function.name), language: ctx.resolvedLanguage, artifactGuide: !!ctx.artifactGuideBlock, turn: req,
@@ -241,6 +243,10 @@ export async function runExternalStream(
     // 모델을 부르지 않고 실행할 호출 — presetsEnd 면 그 결과로 답이 끝난다
     let nextPresets = presetToolCalls;
     let presetsEnd = presetOnly;
+    const recordUsage = (outcome: Pick<Parameters<typeof recordExternalUsageFireAndForget>[1], 'finishReason' | 'errorCode'>): void => recordExternalUsageFireAndForget(deps, {
+        userId: req.userId, resolved, inputTokens: inputTokensTotal, outputTokens: outputTokensTotal, durationMs: Date.now() - startedAt, ...outcome,
+        ...(directCostUsdMicrosTotal !== undefined ? { directCostUsdMicros: directCostUsdMicrosTotal } : {}),
+    });
 
     try {
         for (let turn = 0; turn < MAX_TOOL_TURNS; turn++) {
@@ -330,6 +336,8 @@ export async function runExternalStream(
                 const noText = !(result.content && result.content.trim());
                 const noTools = !result.toolCalls || result.toolCalls.length === 0;
                 if (!suppressTools && noText && noTools) {
+                    // 확정한 위임인데 모델이 작업 목표를 쓰지 못했다 — 아래 강제 도구 규칙(실패로 끝낼 수 있다) 대신 일반 경로로 답한다
+                    if (delegating && turn === 0) throw new DelegationNotMadeError('모델이 작업 목표를 쓰지 못했다', thinkingCut);
                     // 필수 도구를 쓰기 전 확정된 빈 stop 은 재질문 대신 내부 전환(외부 하네스 P1 — enforce + EXTERNAL_EMPTY_FALLBACK)
                     const routeErr = toolRouter.emptyStop(result, 'first', hasDeterministicAnswerOf(state));
                     if (routeErr) throw routeErr;
@@ -440,6 +448,11 @@ export async function runExternalStream(
                 result = delegatedResult(result, state.delegatedAnswer, onToken);
                 break;
             }
+            // 확정한 위임이 실패했다(작업 생성 오류) — 건너뛴 검색·사전 작업까지 하고 일반 경로로 답한다(message-pipeline). 이미 글이 나갔으면 모델이 이어 간다
+            if (delegating && turn === 0 && !result.content?.trim() && result.toolCalls.some((tc) => tc.name === DELEGATE_AGENT_TASK_TOOL_NAME)) {
+                throwIfAborted(req, 0);
+                throw new DelegationNotMadeError(toolErrorMessage(toolResults[0] ?? '').split('\n')[0]);
+            }
 
             // 다른 말이 섞인 요청 — 나머지가 방금 읽은 것에서 고르는 말이면 마저 부르고 끝난다. 아니면 모델이 결과를 받아 이어 간다
             if (presets.length > 0 && !presetsEnd) {
@@ -518,6 +531,14 @@ export async function runExternalStream(
             emptyAnswer = true;
         }
     } catch (err) {
+        // 맡기지 못해 일반 경로로 다시 가는 요청은 실패가 아니다 — 요청 기록은 다시 간 쪽이 남긴다. 모델을 불렀으면 그 사용량만 남긴다.
+        // 첫 호출에서 위임 도구를 부르지 못해 외부 하네스가 막거나 모델을 바꾸려는 것도 같다(서버가 강제한 도구다. 그 호출은 글을 내보내지 않았다)
+        const missed = err instanceof DelegationNotMadeError ? err
+            : delegating && timings.turns <= 1 && toolRouteOf(err) ? new DelegationNotMadeError(String((err as Error).message)) : null;
+        if (missed) {
+            if (timings.turns > 0) recordUsage({ finishReason: result?.finishReason });
+            throw missed;
+        }
         // 컨텍스트 초과는 **재시도해도 같다** — UPSTREAM_ERROR("잠시 후 다시 시도") 로 안내하면
         // 사용자가 같은 실패를 반복한다. upstream 이 code 를 주지 않으므로 메시지로 판정한다
         // (LiteLLM: `ContextWindowExceededError` / OpenAI 호환: `maximum context length`).
@@ -535,15 +556,7 @@ export async function runExternalStream(
         markModelUnusableFireAndForget(deps, req.userId, resolved, errorCode, err);
         // 보내기 전에 내부로 돌린 요청(외부 하네스 P1)은 외부 호출이 없었다 — 앞 턴 사용량이 없으면 외부 사용량 행을 남기지 않는다
         const noExternalCall = (err as { preSend?: boolean } | null)?.preSend === true && inputTokensTotal + outputTokensTotal === 0;
-        if (!noExternalCall) recordExternalUsageFireAndForget(deps, {
-            userId: req.userId,
-            resolved,
-            inputTokens: inputTokensTotal,
-            outputTokens: outputTokensTotal,
-            durationMs: Date.now() - startedAt,
-            errorCode,
-            ...(directCostUsdMicrosTotal !== undefined ? { directCostUsdMicros: directCostUsdMicrosTotal } : {}),
-        });
+        if (!noExternalCall) recordUsage({ errorCode });
         ctx.recordFailure = () => recordChatRequestFireAndForget({ provenance, req, resolved, ctx, status: classifyChatOutcome(err, req.abortSignal), errorCode, inputTokens: inputTokensTotal, outputTokens: outputTokensTotal, costUsdMicros: directCostUsdMicrosTotal });
         throw err;
     }
@@ -555,15 +568,7 @@ export async function runExternalStream(
     recordChatRequestFireAndForget({ provenance, req, resolved, ctx, status: emptyAnswer ? 'error' : 'ok', ...(emptyAnswer ? { errorCode: CHAT_EMPTY_ANSWER_CODE } : {}), inputTokens: inputTokensTotal, outputTokens: outputTokensTotal, costUsdMicros: directCostUsdMicrosTotal });
 
     // 모델을 부르지 않은 턴(정해진 호출만으로 끝남)은 사용량이 없다
-    if (timings.turns > 0) recordExternalUsageFireAndForget(deps, {
-        userId: req.userId,
-        resolved,
-        inputTokens: inputTokensTotal,
-        outputTokens: outputTokensTotal,
-        durationMs: Date.now() - startedAt,
-        finishReason: result.finishReason,
-        ...(directCostUsdMicrosTotal !== undefined ? { directCostUsdMicros: directCostUsdMicrosTotal } : {}),
-    });
+    if (timings.turns > 0) recordUsage({ finishReason: result.finishReason });
 
     // 도구 루프 중 수집한 블록(생성 미디어·통합 블록·웹검색 출처·보고서)을 최종
     // 응답에 결정적으로 첨부 — 상세는 external-deterministic-append (LLM 의 도구/인용 지시 누락 보정).

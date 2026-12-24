@@ -90,8 +90,10 @@ export async function buildWebSearchContext(opts: {
     userId?: string;
     /** 이번 메시지에 첨부(파일·이미지)가 있는가 — 첨부로 결과물을 만드는 요청은 때를 가리키는 말만으로 시사 질의가 되지 않는다 */
     hasAttachments?: boolean;
+    /** 이 턴에 먼저 붙은 출처 수 — 결과 번호를 그 뒤부터 매긴다(기본 0) */
+    numberOffset?: number;
 }): Promise<BuildWebSearchContextResult> {
-    const { message, userLang, webSearchEnabled, signal } = opts;
+    const { message, userLang, webSearchEnabled, signal, numberOffset = 0 } = opts;
     // 사용자가 이 턴의 웹 검색을 메시지로 막았다 — 웹 토글을 끈 턴과 같다(사전 검색·시사 자동 검색을 하지 않는다, 2026-12-19)
     const userBlockedSearch = prohibitsWebSearch(message);
     if (userBlockedSearch && opts.explicitlyDisabled !== true) logger.info('[WebSearch] 사용자가 이 턴의 웹 검색을 막았다 — 사전 검색 건너뜀');
@@ -144,10 +146,11 @@ export async function buildWebSearchContext(opts: {
                     sourceWord: tpl.sourceLabel,
                     contentWord: tpl.contentLabel,
                     separator: '\n',
+                    numberOffset,
                 });
                 webSearchContext = `\n\n## 🔍 ${tpl.header} (${new Date().toLocaleDateString(tpl.locale)} )\n` +
                     `${tpl.instruction}\n\n${body}\n`;
-                sources = toSourceRefs(searchResults, { maxResults: WEB_SEARCH_INJECTION.MAX_RESULTS, maxSnippetChars: WEB_SEARCH_INJECTION.MAX_SNIPPET_CHARS });
+                sources = toSourceRefs(searchResults, { maxResults: WEB_SEARCH_INJECTION.MAX_RESULTS, maxSnippetChars: WEB_SEARCH_INJECTION.MAX_SNIPPET_CHARS, numberOffset });
                 if (sources.length > 0) evidence = { messageDigest: preSearchMessageDigest(message), block: webSearchContext, resultCount: sources.length };
             }
         } catch (e) {

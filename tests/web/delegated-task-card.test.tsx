@@ -75,6 +75,7 @@ test('이미지를 붙였어도 파일을 만들어 달라는 말이 아니면 �
     await h.view.until(() => h.ws().chats().length === 1, '채팅으로 보낸다');
     assert.equal(posts(h, '/api/agent-tasks').length, 0);
     assert.notEqual((h.ws().chats()[0].enabledTools as Record<string, boolean> | undefined)?.delegate_agent_task, false, '보통 턴은 위임 도구를 끄지 않는다');
+    assert.equal(h.ws().chats()[0].taskCards, true, '작업 카드를 그린다고 알린다 — 없으면 서버가 파일 제작 요청을 바로 맡기지 않는다');
   }, server({ status: 'running' }));
 });
 

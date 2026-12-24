@@ -46,7 +46,7 @@ import { resolveSourceNumberBase } from '../../tools/web-search/format-sources';
 import { recordOrchestrationDispatch } from './orchestration-shadow-recorder';
 import { detectOrchestrationIntents, isArtifactIntentTurn } from './external-tool-plan';
 import { detectInstallIntent, installTalkOf } from './install-intent';
-import { confirmedDelegationOf } from './confirmed-delegation';
+import { DelegationNotMadeError } from './confirmed-delegation';
 import { CHAT_RESULT_PROCESSORS, runResultProcessors } from '../../chat/processors';
 import { decideEgress } from '../../config/egress-policy';
 import { getEgressModeBlockedNotice } from '../../prompts/egress-notices';
@@ -55,6 +55,22 @@ import { routeAroundUnhealthyModel } from './chat-health-route';
 
 const logger = createLogger('MessagePipeline');
 
+
+/**
+ * 채팅 메시지 파이프라인 — 위임이 확정된 턴이 맡기지 못했으면 미뤄 둔 사전 작업(주소 읽기·웹 검색)을 하고 일반 경로로 한 번 다시 답한다.
+ */
+export async function runMessagePipeline(svc: ChatService, req: ChatMessageRequest, ...rest: PipelineCallbacks): Promise<string> {
+    const { delegation, ...plain } = req;
+    try {
+        return await runPipeline(svc, req, ...rest);
+    } catch (err) {
+        if (!(err instanceof DelegationNotMadeError) || !delegation) throw err;
+        logger.warn(`[Orchestration] ${err.message} — 사전 작업을 하고 일반 경로로 답한다`);
+        return runPipeline(svc, { ...plain, ...(err.thinkingCut ? { thinkingMode: false } : {}), ...await delegation.prepare() }, ...rest);
+    }
+}
+
+type PipelineCallbacks = Parameters<typeof runPipeline> extends [unknown, unknown, ...infer R] ? R : never;
 
 /**
  * 채팅 메시지 파이프라인 본체 — 단일 실행 경로.
@@ -66,7 +82,7 @@ const logger = createLogger('MessagePipeline');
  * 도구 호출은 external-provider 의 always-on tool loop, thinking 은 reasoning
  * adapter 가 담당. 상세는 CLAUDE.md Phase 용어집.)
  */
-export async function runMessagePipeline(svc: ChatService,
+async function runPipeline(svc: ChatService,
     req: ChatMessageRequest,
     onToken: (token: string) => void,
     onAgentSelected?: (agent: { type: string; name: string; nameEn?: string; emoji?: string; phase?: string; reason?: string; confidence?: number }) => void,
@@ -153,6 +169,10 @@ export async function runMessagePipeline(svc: ChatService,
             });
             externalResolved = degraded;
         }
+    }
+    // 위임을 확정했어도 도구를 부르지 못하는 모델이면 일반 경로로 간다 — 부작용이 있는 단계(에이전트 선택·기억 형성)보다 먼저 본다
+    if (req.delegation && !await chatModelCallsTools(externalResolved, req.userId, svc.providerRouter.getExternalKeysRepo())) {
+        throw new DelegationNotMadeError('도구를 부르지 못하는 모델');
     }
     // 여기가 "어느 모델이 답하는가"가 확정되는 유일한 지점 — 호출자에게 알려 응답·대화기록의
     // model 이 요청 모델이 아니라 실제 응답 모델을 싣게 한다. (폴백 시 external-fallback 이 갱신)
@@ -402,12 +422,14 @@ export async function runMessagePipeline(svc: ChatService,
     // 자동 기억형성(#3 b) — user 메시지에서 지속적 사실 추출→저장. fire-and-forget(응답 무영향, 플래그 OFF 면 no-op).
     // memoryLearning 토글은 "주입"뿐 아니라 "형성/저장"도 게이팅한다 — OFF 인데 저장이 계속되면
     // 사용자가 끈 것과 반대로 동작하는 프라이버시 이슈.
-    if (memoryLearning) {
+    const formMemories = async (): Promise<void> => {
+        if (!memoryLearning) return;
         // 메모리 격리 세션(예: 문서 작업공간에 연결된 대화)은 전역 메모리로 쓰지 않는다 — 일반 채팅으로의
         // 간접 누출 방지. WS·REST 공유 경로라 두 경로 모두 적용된다. fail-closed(판정 실패 시 미기록).
         const memoryIsolated = await isSessionMemoryIsolated(userId, req.sessionId).catch(() => true);
         if (!memoryIsolated) void autoFormMemories({ userId, message: req.message, client: svc.client });
-    }
+    };
+    if (!req.delegation) await formMemories(); // 맡기지 못하면 이 함수가 다시 돈다 — 확정 턴은 맡긴 뒤에 한 번만 만든다
 
     // Custom Agent (user_agents) 활성 시 산업 agent 라우팅 우회 + allowedSkills 주입.
     // 전체 build() 대신 loadUserAgent 단독 호출 — provider 가 자체 model 처리하므로
@@ -474,7 +496,7 @@ export async function runMessagePipeline(svc: ChatService,
     let orchestratorFields: Partial<import('./external-provider').StreamFromExternalContext> = {};
     // 내부 전용 턴은 오케스트레이터를 건너뛴다 — Planner·capability 배정이 외부 모델일 수 있다(반출 관문).
     // 설치만 요청한 턴·위임이 확정된 턴도 건너뛴다 — 할 일이 이미 정해져 있다.
-    if (ORCHESTRATOR.ENABLED && !reqCtx.egressInternalOnly && !detectInstallIntent(req.message, reqCtx.installTalk).only && !confirmedDelegationOf(req)) {
+    if (ORCHESTRATOR.ENABLED && !reqCtx.egressInternalOnly && !detectInstallIntent(req.message, reqCtx.installTalk).only && !req.delegation) {
         const { runOrchestrator, orchestratorStreamFields } = await import('../orchestrator/orchestrate');
         const outcome = await runOrchestrator({
             req, lang: extLang, userId, signal: req.abortSignal, sourceNumberBase: reqCtx.userContext.sourceNumberBase,
@@ -509,6 +531,7 @@ export async function runMessagePipeline(svc: ChatService,
     const externalResponse = await svc.streamFromExternalProvider(externalResolved, req, streamToken, extStreamCtx, reqCtx);
     // 위임한 백그라운드 작업 — REST 응답 agent_tasks 로 나가 클라이언트(Discord 봇)가 지켜본다
     if (extStreamCtx.delegatedTasks?.length) svc.setDelegatedTasks(extStreamCtx.delegatedTasks);
+    if (req.delegation) await formMemories();
 
     // ── Step 5: 라우팅 로그 + 메트릭 기록 ──
     // regex 분류(LLM 호출 0회)로 queryType/모델을 채워 라우팅 분석 관측 확보 (2026-07-18).

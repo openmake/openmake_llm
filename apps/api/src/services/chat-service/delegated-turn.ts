@@ -2,8 +2,9 @@
  * 작업을 맡긴 턴의 마무리 — 위임 도구가 작업을 만든 뒤 할 일을 한곳에 모은다.
  *
  *  1. 작업 id 를 요청 컨텍스트에 남긴다(delegated-task-record → REST 응답 agent_tasks).
- *  2. 채팅 화면에 작업이 시작됐음을 알린다(system_event) — 웹이 작업 카드를 만든다. 카드가 있어야 진행·승인·결과 파일이 보인다.
- *  3. 이 턴의 답변을 정한다(prompts/chat-delegated-answer) — 모델에게 이어 쓰게 하지 않는다.
+ *  2. 작업 카드를 그리는 클라이언트면 작업이 시작됐음을 알린다(system_event) — 카드가 있어야 진행·승인·결과 파일이 보인다.
+ *  3. 그 클라이언트에는 이 턴의 답변을 정해 준다(prompts/chat-delegated-answer) — 모델에게 이어 쓰게 하지 않는다.
+ *     카드가 없는 곳(REST·iOS·디스코드)은 종전대로 모델이 도구 결과를 받아 답한다 — 정해진 안내의 카드·링크가 닿지 않는다.
  *  4. 다음 턴 이력에는 도구를 부른 턴으로 되살린다 — 글로 남기면 모델이 도구 없이 그 모양을 흉내 낸다.
  *
  * @module services/chat-service/delegated-turn
@@ -34,9 +35,13 @@ function parseDelegation(result: string): DelegationResult | null {
     }
 }
 
-/** 위임 결과를 알리고 이 턴의 답변을 돌려준다. 위임 도구가 아니거나 작업이 만들어지지 않았으면 undefined */
+/** 위임 결과를 알리고 이 턴의 답변을 돌려준다. 위임 도구가 아니거나 작업이 만들어지지 않았거나 카드를 못 그리는 클라이언트면 undefined */
 export function settleDelegation(p: {
     ctx: { delegatedTasks?: DelegatedTaskRecord[] };
+    /** 클라이언트가 작업 카드를 그리는가(WS taskCards) */
+    taskCards: boolean;
+    /** 사용자가 웹 검색을 켰지만 위임이 확정돼 검색하지 않은 턴인가 — 답변이 알린다 */
+    webSearchOn?: boolean;
     name: string;
     args: Record<string, unknown>;
     result: string;
@@ -47,10 +52,11 @@ export function settleDelegation(p: {
     const made = parseDelegation(p.result);
     if (!made) return undefined;
     recordDelegatedTask(p.ctx, p.name, p.args, p.result);
+    if (!p.taskCards) return undefined;
     const goal = String(p.args.goal ?? '').trim();
     p.onSystemEvent?.({ type: AGENT_TASK_STARTED_EVENT, message: '', metadata: { taskId: made.task_id, goal, status: made.status } });
     const files = Array.isArray(made.attachments?.files) ? made.attachments.files.filter((f): f is string => typeof f === 'string') : [];
-    return getDelegatedAnswer({ taskId: made.task_id, goal, status: made.status, attachments: files, needsApproval: made.needs_approval !== false }, p.lang);
+    return getDelegatedAnswer({ taskId: made.task_id, goal, status: made.status, attachments: files, needsApproval: made.needs_approval !== false, webSearchOn: p.webSearchOn === true }, p.lang);
 }
 
 /** 맡긴 턴의 최종 결과 — 모델이 도구를 부르기 전에 쓴 글은 이미 화면에 나갔으므로 앞에 두고, 답변을 잇는다 */

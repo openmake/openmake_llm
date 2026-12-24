@@ -938,6 +938,8 @@ export function useChatSocket() {
         userAgentId: s.activeUserAgent?.id,
         // 채팅 도구 승인 카드를 그린다(W3 S3) — 서버가 승인이 필요한 호출을 이 카드로 묻는다(안 보내면 기다리지 않고 거절)
         approvalCards: true,
+        // 맡긴 에이전트 작업의 카드를 그린다 — 서버가 문서 파일 제작 요청을 바로 작업으로 맡겨도 진행·승인·결과가 보인다
+        taskCards: true,
         // 화면 언어 — 서버 오류 안내의 언어만 정한다(답변 언어는 종전대로 메시지로 감지)
         uiLanguage: localeRef.current,
       };

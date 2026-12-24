@@ -1,10 +1,17 @@
 import { confirmedDelegationOf, type ConfirmedDelegationInput } from '../confirmed-delegation';
 
 const MAKE = '첨부한 이미지로 발표용 pptx 파일을 만들어줘';
-const of = (over: Partial<ConfirmedDelegationInput> = {}) => confirmedDelegationOf({ message: MAKE, userId: 'u1', ...over });
+const of = (over: Partial<ConfirmedDelegationInput> = {}) => confirmedDelegationOf({ taskCards: true, message: MAKE, userId: 'u1', ...over });
 const HISTORY = [{ role: 'user', content: '안녕' }] as ConfirmedDelegationInput['history'];
 
 describe('confirmedDelegationOf', () => {
+    const sandbox = process.env.TASK_SANDBOX_ENABLED;
+    beforeEach(() => { process.env.TASK_SANDBOX_ENABLED = 'true'; });
+    afterAll(() => {
+        if (sandbox === undefined) delete process.env.TASK_SANDBOX_ENABLED;
+        else process.env.TASK_SANDBOX_ENABLED = sandbox;
+    });
+
     it('첫 메시지이거나 이번 턴에 첨부(이미지만이어도)가 있으면 메시지가 곧 목표다', () => {
         expect(of()).toEqual({ goalFrom: 'message' });
         expect(of({ history: HISTORY, images: ['x'] })).toEqual({ goalFrom: 'message' });
@@ -18,6 +25,8 @@ describe('confirmedDelegationOf', () => {
     });
 
     it.each<[string, Partial<ConfirmedDelegationInput>]>([
+        ['작업 카드를 그리지 않는 클라이언트(iOS·REST·디스코드)', { taskCards: undefined }],
+        ['작업 카드를 그리지 않는다고 밝힌 클라이언트', { taskCards: false }],
         ['로그인하지 않은 사용자', { userId: undefined }],
         ['손님', { userId: 'guest' }],
         ['파일을 만들어 달라는 말이 아니다', { message: '이 사진에 뭐가 있어?' }],
@@ -28,5 +37,12 @@ describe('confirmedDelegationOf', () => {
         ['스킬 명령이 펼친 글', { originalMessage: `/deck ${MAKE}` }],
     ])('%s — 확정하지 않는다', (_why, over) => {
         expect(of(over)).toBeNull();
+    });
+
+    it('파일을 만들 샌드박스가 없는 서버에서는 확정하지 않는다', () => {
+        process.env.TASK_SANDBOX_ENABLED = 'false';
+        expect(of()).toBeNull();
+        delete process.env.TASK_SANDBOX_ENABLED;
+        expect(of()).toBeNull();
     });
 });
