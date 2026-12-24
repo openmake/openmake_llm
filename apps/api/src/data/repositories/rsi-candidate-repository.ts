@@ -162,14 +162,15 @@ export class RsiCandidateRepository extends BaseRepository {
         return result.rows.length > 0;
     }
 
-    /** 만료일이 지난 결정 전 후보를 닫고(승인된 것은 rsi/expiry 가 정한다), 끝난 지 retentionDays 가 지난 후보를 지운다. */
+    /** 만료일이 지난 결정 전 후보를 닫고(승인된 것은 rsi/expiry 가 정한다), 끝난 지 retentionDays 가 지난 후보를 지운다. 같은 글을 다시 재는 후보가 있으면 그것이 지워진 뒤에 지운다. */
     async expire(retentionDays: number): Promise<{ expired: number; purged: number }> {
         const expired = await this.query(
             `UPDATE rsi_candidates SET status = 'expired', candidate_hash = ${RELEASED_HASH}, updated_at = NOW() WHERE status = ANY($1::text[]) AND expires_at <= NOW()`,
             [[...PENDING_STATUSES]],
         );
         const purged = await this.query(
-            `DELETE FROM rsi_candidates WHERE status IN ('expired', 'rejected', 'demoted') AND updated_at < NOW() - make_interval(days => $1)`,
+            `DELETE FROM rsi_candidates WHERE status IN ('expired', 'rejected', 'demoted') AND updated_at < NOW() - make_interval(days => $1)
+              AND NOT EXISTS (SELECT 1 FROM rsi_gate_reports g JOIN rsi_candidates n ON n.id::text = g.report #>> '{remeasured,candidate_id}' WHERE g.candidate_id = rsi_candidates.id)`,
             [retentionDays],
         );
         return { expired: expired.rowCount ?? 0, purged: purged.rowCount ?? 0 };

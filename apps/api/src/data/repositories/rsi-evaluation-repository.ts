@@ -101,6 +101,9 @@ export function toEvaluationRow(r: RsiEvaluationDbRow): RsiEvaluationRow {
 /** 적용 중인 후보 — 후보 표의 값과 만료일 */
 export interface PromotionWindow { content: string; surface: string; rubricId: string; expiresAt: string }
 
+/** 통과했지만 그 뒤에 게이트나 Ring 0 이 바뀌어 새 후보로 다시 재기로 한 후보들(rsi-promotion-repository 의 remeasure) */
+export const REMEASURED = `SELECT candidate_id::text FROM rsi_gate_reports WHERE report ? 'remeasured'`;
+
 export class RsiEvaluationRepository extends BaseRepository {
     async begin(s: RsiEvaluationStart): Promise<void> {
         await this.query(
@@ -134,9 +137,9 @@ export class RsiEvaluationRepository extends BaseRepository {
         );
     }
 
-    /** 같은 내용의 후보가 거친 평가 — 오래된 것부터 */
+    /** 같은 내용의 후보가 거친 평가 — 오래된 것부터. 판정 규칙이 바뀌어 다시 재기로 한 후보의 것은 뺀다 */
     async listByCandidate(candidateHash: string): Promise<RsiEvaluationRow[]> {
-        const r = await this.query<RsiEvaluationDbRow>('SELECT * FROM rsi_evaluations WHERE candidate_hash = $1 ORDER BY id', [candidateHash]);
+        const r = await this.query<RsiEvaluationDbRow>(`SELECT * FROM rsi_evaluations WHERE candidate_hash = $1 AND candidate_id NOT IN (${REMEASURED}) ORDER BY id`, [candidateHash]);
         return r.rows.map(toEvaluationRow);
     }
 

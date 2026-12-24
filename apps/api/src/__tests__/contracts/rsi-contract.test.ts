@@ -99,15 +99,15 @@ describe('/api/rsi/collection', () => {
 
     it('바꾼 적이 없으면 모으고, 기능이 꺼져 있어도 본인의 선택은 바꿀 수 있다', async () => {
         const state = await request(app).get('/api/rsi/collection');
-        expect(state.body.data).toEqual({ collecting: true, active: false });
+        expect(state.body.data).toEqual({ collecting: true, active: false, retention_days: 90 });
         expectContract('/api/rsi/collection', 'get', '200', state.body);
         preference(false);
         const off = await put({ collecting: false });
-        expect(off.body.data).toEqual({ collecting: false, active: false, deleted: 3 });
+        expect(off.body.data).toEqual({ collecting: false, active: false, retention_days: 90, deleted: 3 });
         expectContract('/api/rsi/collection', 'put', '200', off.body);
         expect(mockQuery).toHaveBeenLastCalledWith(expect.stringMatching(/INSERT INTO rsi_collection_prefs[\s\S]*DELETE FROM rsi_evidence/), ['u1']);
-        applySettingsOverlay({ RSI_ENABLED: 'true' });
-        expect((await put({ collecting: true })).body.data).toEqual({ collecting: true, active: true, deleted: 0 });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_EVIDENCE_RETENTION_DAYS: '30' });
+        expect((await put({ collecting: true })).body.data).toEqual({ collecting: true, active: true, retention_days: 30, deleted: 0 });
         expect(mockQuery).toHaveBeenLastCalledWith(expect.stringMatching(/^UPDATE rsi_collection_prefs/), ['u1']);
     });
 

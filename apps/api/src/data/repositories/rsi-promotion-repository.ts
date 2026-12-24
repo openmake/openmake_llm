@@ -56,6 +56,46 @@ export class RsiPromotionRepository extends BaseRepository {
         return result.rows[0]?.id ?? null;
     }
 
+    /**
+     * 통과한 판정이 낡은(그 뒤에 게이트 판이나 Ring 0 이 바뀐) 후보를 닫고 같은 글의 초안을 새로 만든다 — 처음부터 다시 재고 판정받는다.
+     * 물린 것이 아니므로 거부 원장에 남기지 않는다. 낡았는지는 여기서 확인한다. 관리자가 아니거나 낡지 않았으면 아무것도 하지 않고 null.
+     * 닫은 후보의 판정에 남기는 remeasured 를 평가 쪽이 읽는다 — 그 후보가 쓴 봉인은 같은 글을 다시 재는 것을 막지 않는다.
+     */
+    async remeasure(p: { candidateId: string; by: string; reason: string; ttlDays: number; gateVersion: number; ring0Hash: string }): Promise<string | null> {
+        return this.inTransaction('rsi candidate remeasure', async (tx) => {
+            const found = await tx.query(
+                `SELECT c.candidate_hash, g.id AS report_id FROM rsi_candidates c
+                   JOIN LATERAL (SELECT id, verdict, gate_version, ring0_hash FROM rsi_gate_reports WHERE candidate_id = c.id ORDER BY id DESC LIMIT 1) g ON TRUE
+                  WHERE c.id = $1 AND c.status = 'gated' AND c.expires_at > NOW() AND g.verdict IN ('pass', 'review')
+                    AND NOT (g.gate_version = $3 AND g.ring0_hash = $4) AND ${IS_ADMIN('$2')} FOR UPDATE OF c`, [p.candidateId, p.by, p.gateVersion, p.ring0Hash]);
+            const old = found.rows[0] as { candidate_hash: string; report_id: string } | undefined;
+            if (!old) return null;
+            await tx.query(`UPDATE rsi_candidates SET status = 'expired', candidate_hash = ${RELEASED_HASH}, updated_at = NOW() WHERE id = $1`, [p.candidateId]);
+            // 토큰은 처음 제안할 때 쓴 것이라 옮기지 않는다
+            const created = await tx.query(
+                `INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, target, parent_version, replaces, content, hypothesis, editor_id, generator_model, candidate_hash, expires_at)
+                 SELECT rubric_id, kind, surface, scope_type, scope_id, target, parent_version, replaces, content, hypothesis, editor_id, generator_model, $2, NOW() + make_interval(days => $3)
+                   FROM rsi_candidates WHERE id = $1 RETURNING id::text`, [p.candidateId, old.candidate_hash, p.ttlDays]);
+            const { id } = created.rows[0] as { id: string };
+            await tx.query(
+                `UPDATE rsi_gate_reports SET report = report || jsonb_build_object('remeasured', jsonb_build_object('candidate_id', $2::text, 'by', $3::text, 'at', NOW(), 'reason', $4::text)) WHERE id = $1`,
+                [old.report_id, id, p.by, p.reason]);
+            // 여러 지침을 합친 후보면 새 후보가 그 결과를 잇는다
+            await tx.query('UPDATE rsi_suggestions SET result_candidate_id = $2 WHERE result_candidate_id = $1', [p.candidateId, id]);
+            return id;
+        });
+    }
+
+    /** 이 후보를 닫고 다시 재기로 한 일과, 이 후보가 그렇게 생긴 일 — 계보에 싣는다 */
+    async listRemeasures(candidateId: string): Promise<Array<{ at: string; by: string; note: string; from: Array<{ id: string; status: string }>; to: { id: string; status: string } }>> {
+        const result = await this.query<{ at: string; by: string; note: string; from: Array<{ id: string; status: string }>; to: { id: string; status: string } }>(
+            `SELECT g.report #>> '{remeasured,at}' AS at, g.report #>> '{remeasured,by}' AS by, g.report #>> '{remeasured,reason}' AS note,
+                    jsonb_build_array(jsonb_build_object('id', o.id::text, 'status', o.status)) AS from, jsonb_build_object('id', n.id::text, 'status', n.status) AS to
+               FROM rsi_gate_reports g JOIN rsi_candidates o ON o.id = g.candidate_id JOIN rsi_candidates n ON n.id::text = g.report #>> '{remeasured,candidate_id}'
+              WHERE g.report ? 'remeasured' AND $1 IN (o.id, n.id) ORDER BY g.id`, [candidateId]);
+        return result.rows;
+    }
+
     async get(id: string): Promise<PromotionRow | null> {
         const result = await this.query<PromotionRow>(
             `SELECT p.id::text, p.candidate_id::text, c.candidate_hash, p.stage, p.canary_stage, p.approved_by, p.stage_changed_at, p.paused_at

@@ -3,6 +3,7 @@
  * @description `rsi_holdout_ledger`(244) — 봉인·앵커 케이스를 누가·언제·무슨 목적으로 읽었는지. 더하기만 한다(고치거나 지우는 함수를 두지 않는다).
  */
 import { BaseRepository } from './base-repository';
+import { REMEASURED } from './rsi-evaluation-repository';
 
 export interface HoldoutExposure {
     split: 'sealed' | 'anchor';
@@ -73,10 +74,11 @@ export class RsiHoldoutLedgerRepository extends BaseRepository {
     /**
      * 같은 글이거나 같은 계보인 후보가 봉인·앵커를 연 실행 — 오래된 것부터. 케이스를 실제로 읽었는지는 이 원장이 알고,
      * 어떤 후보였고 어떻게 끝났는지는 평가 기록(rsi_evaluations 의 등록된 계획)이 안다. 열지 못하고 끝난 평가는 나오지 않는다.
+     * 판정 규칙이 바뀌어 다시 재기로 한 후보의 것은 같은 글로 치지 않는다. 계보의 열람 횟수에는 그대로 센다.
      */
     async listOpenings(p: HoldoutLineage): Promise<HoldoutOpening[]> {
         const r = await this.query<{ run_id: string; split: HoldoutOpening['split']; status: HoldoutOpening['status']; same_content: boolean; protocol_hash: string; model_id: string; reevaluation: string | null }>(
-            `SELECT e.run_id, e.split, e.status, COALESCE(e.protocol->>'contentKey' = $1, FALSE) AS same_content, e.protocol_hash, e.model_id,
+            `SELECT e.run_id, e.split, e.status, COALESCE(e.protocol->>'contentKey' = $1, FALSE) AND e.candidate_id NOT IN (${REMEASURED}) AS same_content, e.protocol_hash, e.model_id,
                     e.protocol #>> '{reevaluation,expiresAt}' AS reevaluation
                FROM rsi_evaluations e
               WHERE e.split IN ('sealed', 'anchor')

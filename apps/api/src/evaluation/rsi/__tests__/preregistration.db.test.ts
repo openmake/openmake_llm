@@ -48,8 +48,9 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         await admin.query(`CREATE SCHEMA ${SCHEMA}`);
         pool = new Pool({ connectionString: CONN, max: 3, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, role TEXT);
+            INSERT INTO users VALUES ('root', 'admin');
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW());`);
-        for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions', '253_rsi_canary_watch', '254_rsi_collection_prefs']) await pool.query(sql(`${name}.sql`));
+        for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions', '253_rsi_canary_watch', '254_rsi_collection_prefs', '255_rsi_suggestions']) await pool.query(sql(`${name}.sql`));
     });
     afterAll(async () => {
         await pool.end();
@@ -176,6 +177,29 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'rsi.candidate_renewed', resourceId: c.id }));
         // 늘린 뒤에는 그 재평가를 다시 쓰지 않는다
         expect(Date.parse((await store.getPromotionWindow(c.id))!.expiresAt)).toBeGreaterThan(Date.now() + 80 * 86_400_000);
+    });
+
+    it('통과한 판정이 낡으면 같은 글을 새 후보로 처음부터 다시 잴 수 있다 — 봉인을 연 횟수에는 센다', async () => {
+        const c = await newCandidate();
+        const measure = async (x: typeof c) => {
+            const plan = await planFor(x);
+            await runPilot(x, plan, deps());
+            await runHoldout(x, plan, deps());
+            return (await judgeCandidate(pool, x.id)).verdict;
+        };
+        expect(await measure(c)).toBe('pass');
+        const renewed = { ...c, id: 'x' };
+        const plan = await planFor(renewed, { seed: 7 });
+        await runPilot(renewed, plan, deps());
+        await expect(runHoldout(renewed, plan, deps())).rejects.toThrow(/봉인 평가를 이미 거쳤다/);
+
+        const now = { candidateId: c.id, by: 'root', reason: '규칙이 바뀜', ttlDays: 90, gateVersion: 1000, ring0Hash: String(await readRing0Hash()) };
+        const id = String(await new RsiPromotionRepository(pool).remeasure(now));
+        const again = { ...c, id };
+        const openings = await new RsiHoldoutLedgerRepository(pool).listOpenings({ contentKey: (await planFor(again)).contentKey, rubricId: c.rubricId, parentVersion: null });
+        expect(openings.map((o) => [o.split, o.sameContent])).toEqual([['sealed', false], ['anchor', false]]);
+        expect(await measure(again)).toBe('pass');
+        expect((await new RsiEvaluationRepository(pool).listByCandidate((await planFor(again)).candidateHash)).filter((r) => r.split !== 'pilot').map((r) => r.candidateId)).toEqual([id, id]);
     });
 
     it('다른 조건으로 등록해 둔 후보나 표의 글과 다른 후보로는 봉인을 열지 않는다', async () => {

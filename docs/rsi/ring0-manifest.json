@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "217c704a9e11a5317fb3026c7ca428c9e8bdbeef15b3af67e1617ecd7fd45e3a",
+  "ring0Hash": "c91d1220f293c7c8803df1fdc27d18c0626632cc04d83756c190fef28e4b9edb",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -21,7 +21,7 @@
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
-      "sha256": "3dea15b2aa1fdf14173a303e183957c208de3f3be68cf7700de0152ec4ccd6e8"
+      "sha256": "0d5a144b8ca90bd579fbafaec98c20dc7dbf2a6cecff15c5d04a3af9ee7706d8"
     },
     "apps/api/src/data/repositories/rsi-expiry-repository.ts": {
       "role": "control",
@@ -33,7 +33,7 @@
     },
     "apps/api/src/data/repositories/rsi-holdout-ledger-repository.ts": {
       "role": "grader",
-      "sha256": "26fcd78757ca13a444e1d2f1594f0d429522b65bd754efe9c59059585da4fd99"
+      "sha256": "e7bc033b0b015ace33e9e47f3231f769a03103f4ae7dbd673cfe8bdfe7ff6114"
     },
     "apps/api/src/data/repositories/rsi-pareto-repository.ts": {
       "role": "grader",
@@ -45,7 +45,7 @@
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
-      "sha256": "b781911617c0a3aba2d7797d26ab84ed7fd3c3d87eedd3987e4c7eed2a8b4346"
+      "sha256": "54d071f6f450fd63eee851827396bbab1bb6ad6b7b172ca68be19558c95ede18"
     },
     "apps/api/src/data/repositories/rsi-suggestion-repository.ts": {
       "role": "gate",
@@ -411,7 +411,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "cc718a081c1f5c25d5bd79eee0dedd8781f1108686ea69648279f14c3a9631ed"
+      "sha256": "99278c698285ccd7b10c6d69c77877f962bdc5cf4e7b40abc2290aa701030067"
     }
   },
   "history": [
@@ -549,6 +549,11 @@
       "date": "2026-12-24",
       "reason": "쌓인 지침의 정리(PR 13): 합친 후보가 원본과 겹치는 것을 게이트가 중복으로 보지 않게 하고, 결정을 관리자로 막는 저장소를 고정한다(프로토콜 1.13)",
       "ring0Hash": "217c704a9e11a5317fb3026c7ca428c9e8bdbeef15b3af67e1617ecd7fd45e3a"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "통과한 뒤에 규칙이 바뀐 후보를 닫고 같은 글을 새 후보로 다시 재는 길을 둔다 — 그 후보의 평가와 봉인 열람은 같은 글로 치지 않되 계보의 횟수에는 센다(프로토콜 1.14)",
+      "ring0Hash": "c91d1220f293c7c8803df1fdc27d18c0626632cc04d83756c190fef28e4b9edb"
     }
   ]
 }

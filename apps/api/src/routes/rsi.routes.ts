@@ -76,7 +76,7 @@ router.put('/canary', requireAuth, validate(canarySchema), asyncHandler(async (r
 
 router.get('/collection', requireAuth, asyncHandler(async (req: Request, res: Response) => {
     const { collecting } = await new RsiCollectionRepository(getPool()).get(requesterId(req));
-    res.json(success({ collecting, active: getConfig().rsi.enabled }));
+    res.json(success({ collecting, active: getConfig().rsi.enabled, retention_days: getConfig().rsi.evidenceRetentionDays }));
 }));
 
 // 기능이 꺼져 있어도 바꿀 수 있다 — 켜기 전에 미리 끌 수 있어야 한다
@@ -87,7 +87,7 @@ router.put('/collection', requireAuth, validate(collectionSchema), asyncHandler(
     if (collecting) await preferences.turnOn(requesterId(req));
     // 수집을 끄면 카나리의 지침도 받지 않는다
     clearGuidanceCache();
-    res.json(success({ collecting, active: getConfig().rsi.enabled, deleted }));
+    res.json(success({ collecting, active: getConfig().rsi.enabled, retention_days: getConfig().rsi.evidenceRetentionDays, deleted }));
 }));
 
 router.use(requireAuthOrApiKeyScope(API_KEY_ACCESS.rsi));

@@ -85,6 +85,7 @@ const BASE_AUDIT_ACTION_SEVERITY = {
     'rsi.candidate_judged': null,
     'rsi.candidate_approved': null,
     'rsi.candidate_rejected': null,
+    'rsi.candidate_remeasured': null,
     'rsi.candidate_advanced': null,
     'rsi.candidate_rolled_back': null,
     'rsi.candidate_demoted': 'warning',

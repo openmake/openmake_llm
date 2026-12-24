@@ -5193,7 +5193,8 @@
                       "type": "object",
                       "required": [
                         "collecting",
-                        "active"
+                        "active",
+                        "retention_days"
                       ],
                       "properties": {
                         "collecting": {
@@ -5203,6 +5204,11 @@
                         "active": {
                           "type": "boolean",
                           "description": "서버가 지금 신호를 모으고 있는가 — false 면 아무에게서도 모으지 않는다. 그래도 선택은 바꿀 수 있다"
+                        },
+                        "retention_days": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "description": "모은 신호를 며칠 보관하는가"
                         }
                       }
                     },
@@ -5279,6 +5285,7 @@
                       "required": [
                         "collecting",
                         "active",
+                        "retention_days",
                         "deleted"
                       ],
                       "properties": {
@@ -5289,6 +5296,11 @@
                         "active": {
                           "type": "boolean",
                           "description": "서버가 지금 신호를 모으고 있는가 — false 면 아무에게서도 모으지 않는다. 그래도 선택은 바꿀 수 있다"
+                        },
+                        "retention_days": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "description": "모은 신호를 며칠 보관하는가"
                         },
                         "deleted": {
                           "type": "integer",
@@ -7490,7 +7502,8 @@
                                       "paused",
                                       "resumed",
                                       "demoted",
-                                      "consolidated"
+                                      "consolidated",
+                                      "remeasured"
                                     ]
                                   },
                                   "from": {
@@ -7559,7 +7572,7 @@
                                   }
                                 }
                               },
-                              "description": "루브릭 → 그 루브릭에서 나온 후보들, 고칠 스킬 판 → 이 후보, 이 후보 → 거친 단계(순서대로), 합치기의 원본 → 결과(consolidated)"
+                              "description": "루브릭 → 그 루브릭에서 나온 후보들, 고칠 스킬 판 → 이 후보, 이 후보 → 거친 단계(순서대로), 합치기의 원본 → 결과(consolidated), 판정이 낡아 닫은 후보 → 같은 글을 다시 재는 후보(remeasured)"
                             }
                           }
                         },
@@ -7569,6 +7582,7 @@
                             "judge",
                             "approve",
                             "reject",
+                            "remeasure",
                             "advance",
                             "rollback",
                             "resume",
@@ -7591,6 +7605,7 @@
                                     "not_judged",
                                     "gate_not_passed",
                                     "judgment_outdated",
+                                    "judgment_current",
                                     "kind_not_supported",
                                     "scope_not_supported",
                                     "expired",
@@ -7623,6 +7638,7 @@
                                     "not_judged",
                                     "gate_not_passed",
                                     "judgment_outdated",
+                                    "judgment_current",
                                     "kind_not_supported",
                                     "scope_not_supported",
                                     "expired",
@@ -7655,6 +7671,40 @@
                                     "not_judged",
                                     "gate_not_passed",
                                     "judgment_outdated",
+                                    "judgment_current",
+                                    "kind_not_supported",
+                                    "scope_not_supported",
+                                    "expired",
+                                    "already_decided",
+                                    "not_approved",
+                                    "widest",
+                                    "narrowest",
+                                    "paused",
+                                    "not_paused",
+                                    "kill_switch",
+                                    null
+                                  ],
+                                  "nullable": true
+                                }
+                              }
+                            },
+                            "remeasure": {
+                              "type": "object",
+                              "required": [
+                                "allowed",
+                                "blocked_by"
+                              ],
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean"
+                                },
+                                "blocked_by": {
+                                  "type": "string",
+                                  "enum": [
+                                    "not_judged",
+                                    "gate_not_passed",
+                                    "judgment_outdated",
+                                    "judgment_current",
                                     "kind_not_supported",
                                     "scope_not_supported",
                                     "expired",
@@ -7688,6 +7738,7 @@
                                     "not_judged",
                                     "gate_not_passed",
                                     "judgment_outdated",
+                                    "judgment_current",
                                     "kind_not_supported",
                                     "scope_not_supported",
                                     "expired",
@@ -7735,6 +7786,7 @@
                                     "not_judged",
                                     "gate_not_passed",
                                     "judgment_outdated",
+                                    "judgment_current",
                                     "kind_not_supported",
                                     "scope_not_supported",
                                     "expired",
@@ -7781,6 +7833,7 @@
                                     "not_judged",
                                     "gate_not_passed",
                                     "judgment_outdated",
+                                    "judgment_current",
                                     "kind_not_supported",
                                     "scope_not_supported",
                                     "expired",
@@ -7813,6 +7866,7 @@
                                     "not_judged",
                                     "gate_not_passed",
                                     "judgment_outdated",
+                                    "judgment_current",
                                     "kind_not_supported",
                                     "scope_not_supported",
                                     "expired",
@@ -8321,6 +8375,175 @@
                             null
                           ],
                           "nullable": true
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "사유가 없거나 형식이 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "후보 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "지금 할 수 없음 — 까닭은 message 에",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/candidates/{id}/remeasure": {
+      "post": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "다시 재기",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "통과한 판정이 낡은(`actions.approve.blocked_by` 가 `judgment_outdated`) 후보를 닫고, 같은 글의 초안 후보를 새로 만든다(`result_candidate_id`). 새 후보는 평가·판정·승인을 처음부터 거친다. 물리는 것과 달리 거부 원장에 남지 않는다. 낡았는지는 서버가 확인하고, 아니면 409 다.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,17}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "사유 — 감사 기록에 남는다"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "status",
+                        "step",
+                        "result_candidate_id"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "pilot",
+                            "sealed",
+                            "gated",
+                            "approved",
+                            "canary",
+                            "active",
+                            "demoted",
+                            "rejected",
+                            "expired"
+                          ]
+                        },
+                        "step": {
+                          "type": "string",
+                          "enum": [
+                            "approved",
+                            "canary:admin",
+                            "canary:opt_in",
+                            "canary:all",
+                            "active",
+                            "demoted",
+                            null
+                          ],
+                          "nullable": true
+                        },
+                        "result_candidate_id": {
+                          "type": "string"
                         }
                       }
                     },

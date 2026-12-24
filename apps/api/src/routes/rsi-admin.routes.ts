@@ -47,7 +47,7 @@ import { EVIDENCE_SCOPE_TYPES, EVIDENCE_SURFACES } from '../rsi/evidence-types';
 import { judgeCandidate } from '../rsi/gate-runner';
 import { readKillSwitch, setKillSwitch } from '../rsi/kill-switch';
 import { rsiMetrics } from '../rsi/metrics';
-import { advancePromotion, approveCandidate, demotePromotion, resumePromotion, rollbackPromotion } from '../rsi/promotion';
+import { advancePromotion, approveCandidate, demotePromotion, remeasureCandidate, resumePromotion, rollbackPromotion } from '../rsi/promotion';
 import { listCandidates, listRubrics, reviewCandidate } from '../rsi/review';
 import { SUGGESTION_KINDS, SUGGESTION_STATUSES } from '../rsi/sleep-rules';
 import { acceptSuggestion, dismissSuggestion, listSuggestions } from '../rsi/suggestion';
@@ -230,6 +230,7 @@ decision('approve', approveSchema, 'rsi.candidate_approved', async (d) => {
 decision('reject', decisionSchema, 'rsi.candidate_rejected', async (d) => {
     if (!(await new RsiCandidateRepository(getPool()).reject(d.candidateId, d.reason))) throw new AppError('이미 결정된 후보입니다 — 승인한 뒤에는 강등하세요', 409);
 });
+decision('remeasure', decisionSchema, 'rsi.candidate_remeasured', async (d) => ({ result_candidate_id: await remeasureCandidate(getPool(), d) }));
 decision('advance', stepSchema, 'rsi.candidate_advanced', async (d) => { await advancePromotion(getPool(), { ...d, id: await promotionOf(d.candidateId) }); });
 decision('rollback', stepSchema, 'rsi.candidate_rolled_back', async (d) => { await rollbackPromotion(getPool(), { ...d, id: await promotionOf(d.candidateId) }); });
 decision('resume', decisionSchema, 'rsi.candidate_resumed', async (d) => { await resumePromotion(getPool(), { ...d, id: await promotionOf(d.candidateId) }); });

@@ -108,6 +108,7 @@ const canaryState = envelope({
 const collection = {
     collecting: { type: 'boolean', description: '이 사용자의 개선용 신호를 모으는가 — 바꾼 적이 없으면 true' },
     active: { type: 'boolean', description: '서버가 지금 신호를 모으고 있는가 — false 면 아무에게서도 모으지 않는다. 그래도 선택은 바꿀 수 있다' },
+    retention_days: { type: 'integer', minimum: 1, description: '모은 신호를 며칠 보관하는가' },
 };
 const collectionResponse = (properties: Record<string, unknown>) => ({
     description: '수집 상태', content: { 'application/json': { schema: envelope({ type: 'object', required: Object.keys(properties), properties }) } },

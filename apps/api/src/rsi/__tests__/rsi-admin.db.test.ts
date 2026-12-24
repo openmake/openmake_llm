@@ -37,7 +37,9 @@ import { toEvidenceRow } from '../evidence-ledger';
 import { settleExpiringPromotions } from '../expiry';
 import { readRing0Hash } from '../gate-runner';
 import { clearKillSwitchCache } from '../kill-switch';
-import { demotePromotion, pausePromotion } from '../promotion';
+import { RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
+import { RsiSuggestionRepository } from '../../data/repositories/rsi-suggestion-repository';
+import { demotePromotion, pausePromotion, remeasureCandidate } from '../promotion';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_admin_${process.pid}`;
@@ -299,6 +301,39 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
             expect((await act(id, 'approve')).status).toBe(409);
         }
         expect(mockAudit).not.toHaveBeenCalled();
+    });
+
+    it('판정이 낡은 후보만 닫고 같은 글의 초안을 새로 만든다 — 원장에 남기지 않고, 합쳐 만든 후보면 원본과의 관계를 잇는다', async () => {
+        const id = await candidate();
+        expect((await act(id, 'remeasure')).status).toBe(409);
+        await mockPool.query(`UPDATE rsi_gate_reports SET ring0_hash = 'old' WHERE candidate_id = $1`, [id]);
+        await mockPool.query(`INSERT INTO rsi_suggestions (kind, surface, reasons, fingerprint, status, decided_at, result_candidate_id) VALUES ('merge', 'chat', '{duplicate}', repeat('a', 64), 'accepted', NOW(), $1)`, [id]);
+        const before = await detail(id);
+        expect(before.actions).toMatchObject({ approve: { blocked_by: 'judgment_outdated' }, remeasure: { allowed: true } });
+        // 관리자가 아닌 이름으로는 되지 않는다
+        await expect(remeasureCandidate(mockPool, { candidateId: id, by: 'system:cycle', reason: 'x' })).rejects.toThrow(/다시 잴 후보가 아닙니다/);
+
+        const { body: { data } } = await act(id, 'remeasure');
+        expect(data).toEqual({ id, status: 'expired', step: null, result_candidate_id: expect.any(String) });
+        expect(mockAudit.mock.calls.map(([e]) => [e.action, e.resourceId, e.details])).toEqual([
+            ['rsi.candidate_remeasured', id, { reason: 'remeasure 사유', status: 'expired', step: null, result_candidate_id: data.result_candidate_id }]]);
+        const after = await detail(data.result_candidate_id);
+        const { content, hypothesis, rubric_id, editor_id, generator_model, kind, scope } = before.candidate;
+        expect(after.candidate).toMatchObject({ status: 'draft', verdict: null, content, hypothesis, rubric_id, editor_id, generator_model, kind, scope, budget_used: 0 });
+        expect([after.gate, after.evaluations]).toEqual([null, []]);
+        for (const d of [after, await detail(id)]) {
+            expect(d.lineage.edges.at(-1)).toMatchObject({ kind: 'remeasured', from: { id, status: 'expired' }, to: { id: data.result_candidate_id, status: 'draft' }, by: 'root', reason: 'remeasure 사유' });
+        }
+        expect(await new RsiSuggestionRepository(mockPool).listMerges(data.result_candidate_id)).toHaveLength(1);
+        expect((await mockPool.query('SELECT 1 FROM rsi_rejections')).rows).toEqual([]);
+        expect((await act(id, 'remeasure')).status).toBe(409);
+
+        // 새 후보가 남아 있는 동안 옛 후보의 기록을 지우지 않는다 — 지우면 그 평가가 다시 "이미 잰 글" 이 된다
+        const candidates = new RsiCandidateRepository(mockPool);
+        await mockPool.query(`UPDATE rsi_candidates SET updated_at = NOW() - INTERVAL '100 days'`);
+        expect(await candidates.expire(90)).toEqual({ expired: 0, purged: 0 });
+        await mockPool.query('DELETE FROM rsi_candidates WHERE id = $1', [data.result_candidate_id]);
+        expect((await candidates.expire(90)).purged).toBe(1);
     });
 
     it('멈춘 지침은 큐·상세·지표에 보이고, 관리자가 재개하면 이력과 계보에 남는다', async () => {

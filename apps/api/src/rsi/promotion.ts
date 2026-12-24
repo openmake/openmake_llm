@@ -70,6 +70,18 @@ export async function approveCandidate(pool: Pool, p: { candidateId: string; app
     return id;
 }
 
+/**
+ * 통과한 판정이 낡은 후보를 닫고, 같은 글의 초안을 새로 만들어 처음부터 다시 재게 한다. 새 후보의 id 를 돌려준다.
+ * 물리는 것과 달리 거부 원장에 남지 않는다. 낡았는지는 관리자의 말이 아니라 판정 기록으로 확인한다.
+ */
+export async function remeasureCandidate(pool: Pool, p: { candidateId: string; by: string; reason: string }): Promise<string> {
+    const ring0Hash = await readRing0Hash();
+    const id = ring0Hash && await new RsiPromotionRepository(pool).remeasure({ ...p, ttlDays: getConfig().rsi.candidateTtlDays, gateVersion: RSI_GATE_VERSION, ring0Hash });
+    if (!id) throw new AppError('다시 잴 후보가 아닙니다 — 게이트를 통과했지만 그 뒤에 게이트 규칙이나 Ring 0 이 바뀐 후보만 관리자가 다시 재게 할 수 있습니다', 409);
+    logger.info(`후보 ${p.candidateId} 의 판정이 낡아 새 후보 ${id} 로 다시 잰다`);
+    return id;
+}
+
 /** 한 단계 옮긴다. to 를 주면 옮길 자리가 그것일 때만 옮긴다 — 화면이 본 단계에서 바뀌었거나 단추를 두 번 눌러도 두 단계를 가지 않는다. */
 async function shift(pool: Pool, p: StepChange, pick: typeof nextStep, blocked: (from: string) => string): Promise<PromotionStep> {
     const repo = new RsiPromotionRepository(pool);

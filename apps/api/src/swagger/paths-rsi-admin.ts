@@ -18,12 +18,12 @@ export const SWAGGER_RSI_ADMIN = {
     conditionResults: ['pass', 'review', 'hold', 'fail'],
     rejectionStages: ['critic', 'gate', 'admin', 'canary', 'expiry'],
     canaryViolations: ['safety_event', 'success_drop', 'denial_rise', 'tokens_rise'],
-    blockedBy: ['not_judged', 'gate_not_passed', 'judgment_outdated', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved', 'widest', 'narrowest',
+    blockedBy: ['not_judged', 'gate_not_passed', 'judgment_outdated', 'judgment_current', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved', 'widest', 'narrowest',
         'paused', 'not_paused', 'kill_switch'],
     cycleBlockedBy: ['disabled', 'same_model_critic'],
     rubricStatuses: ['draft', 'accepted', 'rejected', 'retired'],
     lineageNodes: ['rubric', 'skill_version', 'candidate', 'step'],
-    lineageKinds: ['proposed', 'revised', 'approved', 'moved', 'renewed', 'paused', 'resumed', 'demoted', 'consolidated'],
+    lineageKinds: ['proposed', 'revised', 'approved', 'moved', 'renewed', 'paused', 'resumed', 'demoted', 'consolidated', 'remeasured'],
     suggestionKinds: ['merge', 'conflict', 'retire'],
     suggestionStatuses: ['open', 'accepted', 'dismissed'],
     suggestionReasons: ['duplicate', 'crowded', 'conflict', 'superseded', 'paused', 'unused'],
@@ -121,8 +121,8 @@ const detail = object({
     rejection: orNull(object({ stage: oneOf(V.rejectionStages), reasons: list(text), note: orNull(text), created_at: time })),
     lineage: object({ evidence: count, rubric_id: text, cycle_id: orNull(text), parent_version: orNull(text), edges: described(list(object({
         kind: oneOf(V.lineageKinds), from: lineageNode, to: lineageNode, at: time, by: orNull(text), reason: orNull(text),
-    })), '루브릭 → 그 루브릭에서 나온 후보들, 고칠 스킬 판 → 이 후보, 이 후보 → 거친 단계(순서대로), 합치기의 원본 → 결과(consolidated)') }),
-    actions: object({ judge: action, approve: action, reject: action, advance: move, rollback: move, resume: action, demote: action }, '지금 할 수 있는 일 — 단추는 이것으로 켜고 끈다'),
+    })), '루브릭 → 그 루브릭에서 나온 후보들, 고칠 스킬 판 → 이 후보, 이 후보 → 거친 단계(순서대로), 합치기의 원본 → 결과(consolidated), 판정이 낡아 닫은 후보 → 같은 글을 다시 재는 후보(remeasured)') }),
+    actions: object({ judge: action, approve: action, reject: action, remeasure: action, advance: move, rollback: move, resume: action, demote: action }, '지금 할 수 있는 일 — 단추는 이것으로 켜고 끈다'),
 });
 
 const metrics = object({
@@ -220,6 +220,7 @@ export const rsiAdminPaths = {
     [`${base}/candidates/{id}/judge`]: decide('게이트 판정', '쌓인 평가 기록으로 게이트를 돌린다. 평가를 돌리지는 않는다.', {}, { verdict: oneOf(V.verdicts) }),
     [`${base}/candidates/{id}/approve`]: decide('승인', '게이트를 통과한 후보를 승인한다. 아직 아무에게도 적용되지 않는다. `review_hash` 가 지금 후보와 다르면 409 다 — 화면을 연 뒤 글이나 판정이 바뀐 것이다. 판정한 뒤에 게이트 규칙이나 Ring 0 이 바뀌었거나 kill-switch 가 켜져 있어도 409 다.', { review_hash: reviewHash }),
     [`${base}/candidates/{id}/reject`]: decide('물리기', '결정 전 후보를 물리고 거부 원장에 남긴다. 같은 제안은 다시 올라오지 않는다.'),
+    [`${base}/candidates/{id}/remeasure`]: decide('다시 재기', '통과한 판정이 낡은(`actions.approve.blocked_by` 가 `judgment_outdated`) 후보를 닫고, 같은 글의 초안 후보를 새로 만든다(`result_candidate_id`). 새 후보는 평가·판정·승인을 처음부터 거친다. 물리는 것과 달리 거부 원장에 남지 않는다. 낡았는지는 서버가 확인하고, 아니면 409 다.', {}, { result_candidate_id: text }),
     [`${base}/candidates/{id}/advance`]: decide('한 단계 넓히기', '`to` 가 지금의 다음 단계와 다르면 409 이고 아무것도 바뀌지 않는다. 멈춰 두었거나 kill-switch 가 켜져 있어도 409 다.', { to: step }),
     [`${base}/candidates/{id}/rollback`]: decide('한 단계 좁히기', '거부 원장에 남지 않고 다시 넓힐 수 있다.', { to: step }),
     [`${base}/candidates/{id}/resume`]: decide('재개', '멈춰 둔 지침을 같은 단계에서 다시 적용한다. 그때까지의 안전 이벤트는 확인한 것으로 보고 감시가 다시 세지 않는다. 멈추지 않았거나 kill-switch 가 켜져 있으면 409 다.'),
