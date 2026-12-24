@@ -96,9 +96,11 @@ export class RsiEvidenceRepository extends BaseRepository {
         return { terminal: Number(result.rows[0]?.terminal ?? 0), recorded: Number(result.rows[0]?.recorded ?? 0) };
     }
 
-    /** 보존 기간이 지난 증거를 지운다. 신호 시각은 클라이언트가 정하므로 기록한 때를 기준으로 한다. */
+    /** 보존 기간이 지난 증거를 지운다. 신호 시각은 클라이언트가 정하므로 기록한 때를 기준으로 하고, 루브릭이 근거로 인용한 것은 남긴다. */
     async purge(retentionDays: number): Promise<number> {
-        const result = await this.query('DELETE FROM rsi_evidence WHERE recorded_at < NOW() - make_interval(days => $1)', [retentionDays]);
+        const result = await this.query(
+            `DELETE FROM rsi_evidence e WHERE e.recorded_at < NOW() - make_interval(days => $1)
+                AND NOT EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.evidence_id = e.id)`, [retentionDays]);
         return result.rowCount ?? 0;
     }
 }

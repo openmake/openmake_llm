@@ -167,20 +167,20 @@ describe('실행 경로 연결', () => {
 
 describe('주기 작업', () => {
     const pool = { query } as unknown as Pool;
-    const purges = () => query.mock.calls.filter(([sql]) => String(sql).startsWith('DELETE FROM rsi_evidence'));
+    const purges = () => query.mock.calls.filter(([sql]) => String(sql).startsWith('DELETE FROM')).map(([sql, params]) => [/FROM (\w+)/.exec(sql)?.[1], params]);
 
     it('꺼져 있으면 보존 정리만 한다 — 정리는 주기마다 한 번', async () => {
         const tick = createEvidenceTick(() => pool);
         await tick();
         await tick();
-        expect(query).toHaveBeenCalledTimes(1);
-        expect(purges()).toEqual([[expect.any(String), [90]]]);
+        expect(query).toHaveBeenCalledTimes(2);
+        expect(purges()).toEqual([['rsi_rubrics', [90]], ['rsi_evidence', [90]]]);
     });
 
     it('수집이 실패해도 정리는 하고, 밖으로 던지지 않는다', async () => {
         applySettingsOverlay({ RSI_ENABLED: 'true' });
         query.mockImplementation(async (sql: string) => { if (sql.includes('FROM agent_tasks')) throw new Error('syntax'); return { rows: [], rowCount: 0 }; });
         await expect(createEvidenceTick(() => pool)()).resolves.toBeUndefined();
-        expect(purges()).toHaveLength(1);
+        expect(purges()).toHaveLength(2);
     });
 });

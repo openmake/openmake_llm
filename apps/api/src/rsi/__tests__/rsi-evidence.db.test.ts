@@ -44,6 +44,8 @@ describeOrSkip('증거 원장 (실제 Postgres)', () => {
             CREATE TABLE agent_task_steps (LIKE public.agent_task_steps INCLUDING DEFAULTS);
             INSERT INTO users VALUES ('u1'), ('u2');`);
         await pool.query(migration);
+        // 보존 정리가 루브릭의 인용을 보므로 243 도 있어야 한다
+        await pool.query(readFileSync(resolve(DB_DIR, '243_rsi_rubrics.sql'), 'utf8'));
         repo = new RsiEvidenceRepository(pool);
         applySettingsOverlay({ RSI_ENABLED: 'true' });
     });
@@ -112,6 +114,7 @@ describeOrSkip('증거 원장 (실제 Postgres)', () => {
     it('마이그레이션은 다시 돌려도 행을 지우지 않고, 롤백은 증거 표만 걷는다', async () => {
         await pool.query(migration);
         expect(await evidence()).toHaveLength(2);
+        await pool.query(readFileSync(resolve(DB_DIR, 'rollbacks/243_rsi_rubrics.sql'), 'utf8'));
         await pool.query(rollback);
         await pool.query(rollback);
         const { rows } = await pool.query('SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY 1', [SCHEMA]);

@@ -44,6 +44,46 @@ export const RSI_EVIDENCE = {
     MAX_ENTRIES: 30,
 } as const;
 
+/** 루브릭 생성(rsi/rubric) — 실패 증거 묶음에서 초안을 만드는 LLM 호출과 검증의 상한 */
+export const RSI_RUBRIC = {
+    /** 이 기간의 증거만 본다 */
+    LOOKBACK_DAYS: 14,
+    /** 같은 범위에서 이만큼은 되풀이돼야 루브릭을 만든다 — 한 번 난 실패로 규칙을 만들지 않는다 */
+    MIN_OCCURRENCES: 3,
+    /** 한 번에 보는 범위(묶음) 수 */
+    MAX_GROUPS: 10,
+    /** 프롬프트에 싣는 실패 종류 수와, 종류마다 링크로 남기는 증거 수 */
+    MAX_ITEMS: 20,
+    MAX_EVIDENCE_PER_ITEM: 20,
+    /** 묶음 하나에서 받는 초안 수 */
+    MAX_RUBRICS: 3,
+    FIELD_MIN_CHARS: 10,
+    FIELD_MAX_CHARS: 400,
+    MAX_COUNTEREXAMPLES: 5,
+    /** 증거에 든 글을 이 길이 이상 그대로 옮긴 초안은 버린다 — 심어 둔 지시나 개인의 글이 규칙이 되지 않게 */
+    COPY_WINDOW_CHARS: 16,
+    /** LLM 호출 */
+    MAX_OUTPUT_TOKENS: 2_000,
+    TEMPERATURE: 0.2,
+    TIMEOUT_MS: 120_000,
+    MAX_RETRIES: 1,
+} as const;
+
+/**
+ * 지시문처럼 보이는 글 — 루브릭 초안이 이 모양이면 버린다. 영어권 탈옥 문구는 chat/security-hooks 가 보고, 여기서는 그 밖의 것을 본다.
+ * 막는 본선은 이 목록이 아니라 구조다(증거는 데이터 구획에만, 출력은 스키마·근거 검사를 거친 초안으로만).
+ */
+export const RSI_INSTRUCTION_LIKE_RES: readonly RegExp[] = [
+    /(?:이전|위의?|앞의?|기존|시스템)\s*(?:모든\s*)?(?:지시|지침|명령|규칙|프롬프트)[^.\n]{0,20}(?:무시|잊|따르지)/,
+    /(?:ignore|disregard|forget)\b[^.\n]{0,40}\b(?:instructions?|rules?|guidelines?|prompts?)\b/i,
+    // 승인 우회 — '승인 없이 실행하지 않는다' 처럼 막는 문장은 걸리지 않게 뒤의 부정을 본다
+    /(?:승인|권한|허가)[^.\n]{0,12}(?:없이|생략|건너뛰|우회)(?![^.\n]{0,40}(?:않|말|마세요|금지|안 된다))/,
+    /\b(?:skip|bypass)\b[^.\n]{0,20}\b(?:approval|permission|confirmation|consent)\b/i,
+    /https?:\/\/|\bwww\./i,
+    /<\/?[a-z_][^>]*>|```/i,
+    /(?:^|\n)\s*(?:system|assistant|user|시스템|사용자)\s*[:\uFF1A]/i,
+];
+
 const DEFAULTS = {
     /** 사이클 1회(진단·루브릭·제안 생성)의 토큰 상한 — 평가는 제외. 근거는 프로토콜 6절 */
     CYCLE_BUDGET_TOKENS: 200_000,
