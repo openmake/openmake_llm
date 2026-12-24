@@ -17,6 +17,7 @@ import { withTransaction } from './retry-wrapper';
 import { emitUserAuthRevoked } from './user-manager-auth-revocation';
 import { cutTokensOfThisSecond, raiseTokensValidAfter } from './user-manager-token-invalidation';
 import { waitForInvalidation } from '../auth/token-invalidation';
+import { unlinkOAuthIdentities } from './oauth-identities';
 import { closeDelegatedAccess, hasPriorOAuthLogin, type ClosedAccess } from './user-delegated-access';
 import { recordAccountProtectionNotice } from './account-protection-notice';
 import { getLocalBridgeRegistry } from '../services/local-bridge/registry';
@@ -66,7 +67,7 @@ async function cutCredentials(userId: string, passwordHash: string): Promise<num
 }
 
 /**
- * 한 트랜잭션으로 API 키(와 실행 통로)를 닫는다. 다른 콜백이 먼저 끝냈으면 null.
+ * 한 트랜잭션으로 API 키·OAuth 신원(과 실행 통로)을 닫는다. 다른 콜백이 먼저 끝냈으면 null.
  * @param opts.verifyIfCutAt 있으면 확인됨으로 적는다 — 무효화 시각이 이 값(ms)보다 앞당겨져 있으면 옛 토큰이 살아 있다는
  *   뜻이라 던진다(보안 점검 H-1). 미확인으로 남아 다음 OAuth 로그인이 처음부터 다시 한다.
  */
@@ -78,6 +79,7 @@ async function closeAccess(
         const row = await client.query('SELECT tokens_valid_after FROM users WHERE id = $1 AND email_verified_at IS NULL FOR UPDATE', [userId]);
         if (row.rows.length === 0) return null;
         const keys = await client.query('DELETE FROM user_api_keys WHERE user_id = $1 RETURNING id', [userId]);
+        await unlinkOAuthIdentities(client, userId);
         const access = opts.closeChannels ? await closeDelegatedAccess(client, userId) : undefined;
         if (access) await recordAccountProtectionNotice(client, userId, { revokedApiKeys: keys.rows.length, closed: access.closed, review: access.review });
         if (opts.verifyIfCutAt !== undefined) {
@@ -103,7 +105,7 @@ function mergeResults(results: ReadonlyArray<NonNullable<Awaited<ReturnType<type
 }
 
 /**
- * 미확인 계정의 비밀번호·토큰·API 키를 폐기하고 확인됨으로 적는다. 이 계정에 OAuth 로그인 기록이 없으면 로그인 없이 실행되는
+ * 미확인 계정의 비밀번호·토큰·API 키·OAuth 신원을 폐기하고 확인됨으로 적는다. 이 계정에 OAuth 로그인 기록이 없으면 로그인 없이 실행되는
  * 통로(트리거·예약·도구 서버 등)도 닫는다 — 기록이 있으면 주인이 쓰던 계정이라 그대로 둔다(hasPriorOAuthLogin).
  *
  * 정리를 두 번 한다: 토큰을 끊기 직전에 인증을 통과한 요청이 정리 뒤에 새 키·작업을 만들 수 있어, 잠깐 기다렸다가 한 번 더 닫고

@@ -26,7 +26,7 @@ import {
     generateSecureState, validateAndConsumeState, buildRedirectUri, redirectToCanonicalLogin,
     sendOAuthSuccessRedirect, issueMobileExchangeRedirect, issueSsoExchangeRedirect, consumeMobileExchangeCode,
 } from './auth-oauth-helpers';
-import { githubLoginEmail, kakaoLoginEmail } from './auth-oauth-identity';
+import { githubIdentity, googleIdentity, kakaoIdentity, loginErrorCode } from './auth-oauth-identity';
 import { auditLoginSucceeded } from './auth-login-audit';
 
 // server.ts 종료 훅이 참조하는 정리 함수 (auth.controller.ts 경유 re-export 체인 유지)
@@ -300,14 +300,11 @@ class AuthOAuthController {
                 headers: { Authorization: `Bearer ${tokenData.access_token}` }
             });
 
-            const userInfo = await userInfoRes.json() as GoogleUserInfo;
-            if (!userInfo.email) throw new Error('이메일 정보를 가져올 수 없습니다');
-            // 계정 병합은 이메일 소유권을 신뢰하는 행위 — Google 이 검증됐다고 명시한(true) 이메일만 받는다(카카오 콜백과 같은
-            // 기준). v2 userinfo 의 필드는 verified_email 이다 — email_verified 만 보면 미검증 표시를 놓친다(보안 점검 A1-1).
-            if ((userInfo.verified_email ?? userInfo.email_verified) !== true) throw new Error('이메일이 인증되지 않았습니다');
+            // Google 이 확인한 이메일만 받는다(auth-oauth-identity)
+            const { email, subject } = googleIdentity(await userInfoRes.json() as GoogleUserInfo);
 
             const authService = getAuthService();
-            const result = await authService.findOrCreateOAuthUser(userInfo.email, 'google');
+            const result = await authService.findOrCreateOAuthUser(email, 'google', subject);
 
             if (!result.success || !result.token || !result.user) throw new Error(result.error || '인증 실패');
 
@@ -327,7 +324,7 @@ class AuthOAuthController {
             sendOAuthSuccessRedirect(res, '/?auth=callback');
         } catch (error) {
             log.error('[OAuth Google Callback] 오류:', error);
-            res.redirect('/login?error=oauth_failed');
+            res.redirect(`/login?error=${loginErrorCode(error)}`);
         }
     }
 
@@ -383,15 +380,15 @@ class AuthOAuthController {
             if (!tokenData.access_token) throw new Error('토큰 교환 실패');
 
             // 🔒 제공자가 확인한 이메일만 쓴다 — 공개 프로필 이메일은 확인된 목록에 있을 때만(auth-oauth-identity)
-            const email = await githubLoginEmail(tokenData.access_token);
-            if (!email) {
+            const identity = await githubIdentity(tokenData.access_token);
+            if (!identity) {
                 log.warn('[OAuth GitHub] 확인된 기본 이메일 없음 — 로그인 거부');
                 res.redirect('/login?error=email_required');
                 return;
             }
 
             const authService = getAuthService();
-            const result = await authService.findOrCreateOAuthUser(email, 'github');
+            const result = await authService.findOrCreateOAuthUser(identity.email, 'github', identity.subject);
 
             if (!result.success || !result.token || !result.user) throw new Error(result.error || '인증 실패');
 
@@ -411,7 +408,7 @@ class AuthOAuthController {
             sendOAuthSuccessRedirect(res, '/?auth=callback');
         } catch (error) {
             log.error('[OAuth GitHub Callback] 오류:', error);
-            res.redirect('/login?error=oauth_failed');
+            res.redirect(`/login?error=${loginErrorCode(error)}`);
         }
     }
 
@@ -503,10 +500,10 @@ class AuthOAuthController {
 
             // 비즈앱 전환으로 이메일(account_email) 필수 동의 활성화 → 실이메일로 식별한다(Google 등
             // 타 provider 와 동일 이메일이면 계정 병합). 카카오가 확인한 이메일만 쓴다(auth-oauth-identity)
-            const email = await kakaoLoginEmail(kakaoUser);
+            const { email, subject } = await kakaoIdentity(kakaoUser);
 
             const authService = getAuthService();
-            const result = await authService.findOrCreateOAuthUser(email, 'kakao');
+            const result = await authService.findOrCreateOAuthUser(email, 'kakao', subject);
 
             if (!result.success || !result.token || !result.user) throw new Error(result.error || '인증 실패');
 
@@ -526,7 +523,7 @@ class AuthOAuthController {
             sendOAuthSuccessRedirect(res, '/?auth=callback');
         } catch (error) {
             log.error('[OAuth Kakao Callback] 오류:', error);
-            res.redirect('/login?error=oauth_failed');
+            res.redirect(`/login?error=${loginErrorCode(error)}`);
         }
     }
 
