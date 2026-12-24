@@ -170,6 +170,7 @@ export const routes = (over: Routes = {}): Routes => ({
   [`GET ${BASE}/metrics`]: () => ok(metrics()),
   [`GET ${BASE}/rubrics`]: () => ok({ rubrics: [rubric('4')] }),
   [`GET ${BASE}/cycles`]: () => ok({ cycles: [cycle('7')] }),
+  [`GET ${BASE}/suggestions`]: () => ok({ suggestions: [] }),
   'GET /api/addons': () => ok({ addons: [] }),
   ...over,
 });

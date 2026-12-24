@@ -4564,6 +4564,8 @@
     "views": {
       "queue": "候補",
       "rubrics": "ルーブリック",
+      "suggestions": "整理の提案",
+      "issues": "Issue の下書き",
       "cycles": "提案サイクル",
       "canary": "カナリア",
       "metrics": "指標",
@@ -4832,6 +4834,8 @@
       "judged": "判定が終わった候補",
       "approved": "承認",
       "waiting": "現在の承認待ち",
+      "openSuggestions": "決定待ちの整理の提案",
+      "openIssues": "決定待ちの Issue の下書き",
       "finishedTasks": "完了したエージェントタスク",
       "evaluationRuns": "評価の実行",
       "evaluationTokens": "評価に使ったトークン",
@@ -5009,6 +5013,12 @@
       "admin": "管理者が開始"
     },
     "reasons": {
+      "answer_schema": "回答の形式が誤っている",
+      "merge_schema": "統合した文の形式が誤っている",
+      "review_schema": "重複確認の回答の形式が誤っている",
+      "not_code": "コードの不具合ではない",
+      "code_location": "コードの場所が含まれている",
+      "protected": "保護の仕組みを変える内容",
       "not_evaluated": "評価していない",
       "evaluation_running": "評価がまだ終わっていない",
       "evaluation_budget_exceeded": "評価が予算超過で停止した",
@@ -5096,6 +5106,70 @@
       "accepted": "受け入れ済み",
       "rejected": "却下",
       "retired": "使用終了"
+    },
+    "suggestions": {
+      "help": "適用中の指針が重複したり矛盾したり長く使われなかったりすると、サイクルが整理を提案します。ここで決めるまでは何も変わりません。",
+      "empty": "決定する整理の提案はありません。",
+      "emptyFiltered": "この状態の整理の提案はありません。",
+      "statuses": {
+        "open": "決定待ち",
+        "accepted": "受け入れ済み",
+        "dismissed": "却下"
+      },
+      "kinds": {
+        "merge": "指針の統合",
+        "conflict": "矛盾する指針",
+        "retire": "指針の降格"
+      },
+      "reasons": {
+        "duplicate": "同じ内容を繰り返しています。",
+        "crowded": "この範囲では指針がたびたび超過し、一部が載りません。統合すると余裕ができます。",
+        "conflict": "同時に載ることがあるのに互いに矛盾しています。どちらかを降格する必要があります。",
+        "superseded": "この指針を統合した新しい指針が、同じ範囲まで適用されています。",
+        "paused": "{days}日を超えて一時停止しています。",
+        "unused": "{days}日間、一度も載っていません。"
+      },
+      "manyScopes": "複数の範囲",
+      "originals": "現在適用中の指針",
+      "draft": "統合した文",
+      "merge": "統合した候補を作る",
+      "mergeConfirm": "統合した文で下書きの候補を作ります。元の指針はそのまま適用されます。新しい候補が評価と承認を経て適用されたときに、元の指針が外れます。",
+      "mergeDone": "新しい候補を作りました。",
+      "merged": "統合した文で新しい候補を作りました。適用には評価と承認が必要です。",
+      "demote": "#{id} を降格",
+      "demoteConfirm": "この指針を適用から外します。元に戻せません。悪いと判定したわけではないので、却下台帳には残りません。",
+      "demoteDone": "指針を降格しました。",
+      "dismiss": "却下",
+      "dismissConfirm": "指針はそのままです。同じ提案はしばらく出てきません。",
+      "dismissDone": "提案を却下しました。",
+      "decidedAt": "{time} に決定"
+    },
+    "issues": {
+      "help": "指針では解決できず、コードの不具合と見られる失敗を、モデルが Issue の文にしたものです。サーバーはこの文を外部に送りません。読んでから、ご自身で Issue 管理ツールに移してください。",
+      "empty": "移す Issue の下書きはありません。",
+      "emptyFiltered": "この状態の Issue の下書きはありません。",
+      "statuses": {
+        "open": "決定待ち",
+        "accepted": "登録済み",
+        "dismissed": "却下"
+      },
+      "reasons": {
+        "proposal_failed": "この失敗を防ぐ指針を何度か作れませんでした。",
+        "guidance_failed": "この失敗を防ぐために作った指針が、評価かカナリアで外されました。",
+        "widespread_error": "複数のユーザーと複数のモデルで同じツールエラーが起きました。"
+      },
+      "untitled": "Issue の下書き",
+      "readFirst": "モデルが書いた文で、原因は確認されていません。公開する前に、顧客名や社内の名称が含まれていないか確認してください。",
+      "copyTitle": "タイトルをコピー",
+      "copyBody": "本文をコピー",
+      "copied": "コピーしました。",
+      "copyFailed": "コピーできませんでした。文を選択してコピーしてください。",
+      "accept": "Issue に登録済み",
+      "acceptConfirm": "登録したという記録だけが残り、ほかは変わりません。理由に Issue の番号や URL を書いておくと、後で見つけやすくなります。",
+      "acceptDone": "Issue に登録済みとして記録しました。",
+      "dismissConfirm": "下書きの文を削除します。元に戻せません。同じ失敗の下書きはしばらく出てきません。",
+      "dismissDone": "下書きを却下しました。",
+      "erased": "却下した下書きのため、文を削除しました。"
     },
     "cycles": {
       "run": "サイクルを今すぐ実行",

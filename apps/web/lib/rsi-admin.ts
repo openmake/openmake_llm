@@ -26,6 +26,9 @@ export type RsiStatus = (typeof RSI_STATUSES)[number];
 /** 검토할 초안이 맨 앞 */
 export const RSI_RUBRIC_STATUSES = ["draft", "accepted", "rejected", "retired"] as const;
 export type RsiRubricStatus = (typeof RSI_RUBRIC_STATUSES)[number];
+export const RSI_SUGGESTION_STATUSES = ["open", "accepted", "dismissed"] as const;
+/** 정리 제안의 까닭 `paused`·`unused` 가 뜻하는 일수 — 응답에는 없고 API 문서(6-2절)가 정한 값이다 */
+export const RSI_IDLE_DAYS = 30;
 export const RSI_SCOPE_TYPES = ["agent", "task_type", "repo", "model"] as const;
 export const RSI_SURFACES = ["agent_task", "chat"] as const;
 export const RSI_GATE_CONDITIONS = ["sealed", "anchor", "safety", "cost", "form", "preregistration"] as const;
@@ -201,6 +204,9 @@ export interface RsiCycle {
   result: {
     rubrics?: RsiCycleStage;
     proposals?: RsiCycleStage;
+    /** 쌓인 지침의 정리와 이슈 초안 — 무엇을 몇 건 제안했고 왜 버렸는지. 지문(`checked`)과 본 루브릭(`reviewed`)은 서버가 다시 묻지 않으려고 두는 것이다 */
+    sleep?: { suggested: Record<string, number>; rejected: Record<string, number>; skipped_for_budget: number; checked?: Record<string, string> };
+    issues?: { suggested: number; rejected: Record<string, number>; skipped_for_budget: number; reviewed?: string[] };
     /** 거짓이면 제안한 모델이 자기 제안을 비평했다 */
     critic_independent?: boolean;
     proposals_blocked?: string;
@@ -211,6 +217,35 @@ export interface RsiCycle {
   completed_at: string | null;
 }
 export interface RsiCycleStage { saved: number; rejected: Record<string, number>; skipped_for_budget: number }
+
+/** 정리 제안에 든 지침. `status` 는 지금 상태라 제안한 뒤에 내려갔을 수도 있다 */
+export interface RsiSuggestionMember { candidate_id: string; kind: string; scope: RsiScope; target: string | null; content: string; status: string }
+
+/** 사이클이 올린 제안 — 관리자가 결정하기 전에는 아무것도 바뀌지 않는다 */
+export interface RsiSuggestion {
+  id: string;
+  /** merge(합치기) conflict(충돌) retire(강등) issue(이슈 초안) */
+  kind: string;
+  surface: string;
+  /** 지침들의 범위가 서로 다르면 null */
+  scope: RsiScope | null;
+  reasons: string[];
+  status: string;
+  members: RsiSuggestionMember[];
+  /** 합친 글 — 결정하면 서버가 지운다 */
+  draft: { content: string; hypothesis: string; generator_model: string | null } | null;
+  rubric_id: string | null;
+  /** 옮겨 적을 글 — 물리면 서버가 지운다 */
+  issue: { title: string; body: string; generator_model: string | null } | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  note: string | null;
+  /** 합치기를 받아들여 생긴 후보 */
+  result_candidate_id: string | null;
+  created_at: string;
+}
+export interface RsiSuggestionList { suggestions: RsiSuggestion[] }
+export interface RsiSuggestionOutcome { id: string; kind: string; status: string; result_candidate_id: string | null; retired_candidate_id: string | null }
 
 export interface RsiCandidateDetail {
   candidate: RsiCandidate & {
@@ -297,6 +332,21 @@ const completeRubric = (r: RsiRubric): RsiRubric => ({ ...r, counterexamples: li
 
 const completeCycle = (c: RsiCycle): RsiCycle => ({ ...c, result: { ...c.result, failed_rubrics: list(c.result?.failed_rubrics) } });
 
+const completeSuggestion = (s: RsiSuggestion): RsiSuggestion => ({
+  ...s,
+  scope: s.scope ?? null,
+  reasons: list(s.reasons),
+  members: list(s.members).map((m) => ({ ...m, scope: m.scope ?? NO_SCOPE })),
+  draft: s.draft ?? null,
+  rubric_id: s.rubric_id ?? null,
+  issue: s.issue ?? null,
+});
+const ISSUE = "issue";
+/** 정리 제안이나 이슈 초안. 둘은 같은 경로에서 오지만 결정의 뜻이 달라 따로 보인다 */
+const readSuggestions = (status: string, kind?: string) =>
+  read<RsiSuggestionList>(`${BASE}/suggestions${queryOf({ status, kind })}`, "suggestions", ({ suggestions }) =>
+    ({ suggestions: list(suggestions).map(completeSuggestion).filter((s) => (s.kind === ISSUE) === (kind === ISSUE)) }));
+
 const completeObserved = (o: RsiObserved | null | undefined): RsiObserved | null => (o ? { ...o, violations: list(o.violations) } : null);
 const completeDetail = (d: RsiCandidateDetail): RsiCandidateDetail => ({
   ...d,
@@ -375,6 +425,19 @@ export const RsiAdminApi = {
   /** 루브릭의 글은 만든 뒤 바뀌지 않아 본 내용의 지문이 필요 없다 */
   reviewRubric: (id: string, decision: "accept" | "reject", reason: string) =>
     ApiClient.post(`${BASE}/rubrics/${encodeURIComponent(id)}/review`, { decision, reason }),
+  suggestions: (status: string) => readSuggestions(status),
+  /** 정리 제안만 아는 서버는 `kind=issue` 를 400 으로 돌려준다 — 없는 기능이지 오류가 아니다 */
+  issueDrafts: async (status: string) => {
+    try {
+      return await readSuggestions(status, ISSUE);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 400) return null;
+      throw e;
+    }
+  },
+  /** `retire` 는 충돌에서 강등할 쪽의 후보 id — 충돌을 받아들일 때만 보낸다 */
+  decideSuggestion: async (id: string, decision: "accept" | "dismiss", body: { reason: string; retire?: string }) =>
+    (await ApiClient.post<ApiSuccess<RsiSuggestionOutcome>>(`${BASE}/suggestions/${encodeURIComponent(id)}/${decision}`, body)).data,
   runCycle: async (budgetTokens: number) => (await ApiClient.post<ApiSuccess<{ id: string }>>(`${BASE}/cycles/run`, { budget_tokens: budgetTokens })).data.id,
   cycles: () => read<{ cycles: RsiCycle[] }>(`${BASE}/cycles${queryOf({ limit: String(RSI_RECENT_CYCLES) })}`, "cycles", ({ cycles }) => ({ cycles: list(cycles).map(completeCycle) })),
   metrics: (days: number) => read<RsiMetrics>(`${BASE}/metrics${queryOf({ days: String(days) })}`, "candidates", completeMetrics),
@@ -402,6 +465,8 @@ export const rsiKeys = {
   candidate: (id: string) => ["rsi", "candidate", id] as const,
   waiting: ["rsi", "waiting"] as const,
   rubrics: (status: string) => ["rsi", "rubrics", status] as const,
+  suggestions: (status: string) => ["rsi", "suggestions", status] as const,
+  issueDrafts: (status: string) => ["rsi", "issue-drafts", status] as const,
   cycles: ["rsi", "cycles"] as const,
   metrics: (days: number) => ["rsi", "metrics", days] as const,
   participants: ["rsi", "participants"] as const,

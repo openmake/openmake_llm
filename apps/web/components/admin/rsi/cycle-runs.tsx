@@ -10,7 +10,7 @@ import { Loader2 } from "lucide-react";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, StatusBadge, type StatusTone } from "@/components/ui/primitives";
 import { CLIENT_TIMING } from "@/lib/config";
 import { useErrorText } from "@/lib/error-text";
-import { RSI_METRICS_DEFAULT_DAYS, RsiAdminApi, rsiKeys, type RsiConfig, type RsiCycle, type RsiCycleStage } from "@/lib/rsi-admin";
+import { RSI_METRICS_DEFAULT_DAYS, RsiAdminApi, rsiKeys, type RsiConfig, type RsiCycle } from "@/lib/rsi-admin";
 import { notify } from "@/lib/toast";
 import { RsiEmpty, RsiFact, RsiQuery, UntrustedText, useRsiFormat } from "./rsi-ui";
 
@@ -132,8 +132,9 @@ function RecentCycles() {
 
 function CycleCard({ cycle: c }: { cycle: RsiCycle }) {
   const { t, label, int, date } = useRsiFormat();
-  const { rubrics, proposals, error, proposals_blocked, critic_independent, failed_rubrics } = c.result;
-  const skipped = (rubrics?.skipped_for_budget ?? 0) + (proposals?.skipped_for_budget ?? 0);
+  const { rubrics, proposals, sleep, issues, error, proposals_blocked, critic_independent, failed_rubrics } = c.result;
+  const skipped = [rubrics, proposals, sleep, issues].reduce((sum, stage) => sum + (stage?.skipped_for_budget ?? 0), 0);
+  const tidied = Object.entries(sleep?.suggested ?? {}).filter(([, n]) => n > 0);
   const notes = [
     error && label("cycleErrors", error),
     proposals_blocked && label("cycleBlocked", proposals_blocked),
@@ -155,20 +156,25 @@ function CycleCard({ cycle: c }: { cycle: RsiCycle }) {
           <RsiFact name={t("metrics.cycleStarted")}>{date(c.started_at)}</RsiFact>
           <RsiFact name={t("evaluation.completedAt")}>{date(c.completed_at)}</RsiFact>
           <RsiFact name={t("metrics.cycleTokens")}>{int(c.tokens_used)} / {int(c.budget_tokens)}</RsiFact>
-          {rubrics && <Stage name={t("cycles.rubrics")} stage={rubrics} />}
-          {proposals && <Stage name={t("cycles.proposals")} stage={proposals} />}
+          {rubrics && <Stage name={t("cycles.rubrics")} made={rubrics.saved} rejected={rubrics.rejected} />}
+          {proposals && <Stage name={t("cycles.proposals")} made={proposals.saved} rejected={proposals.rejected} />}
+          {sleep && <Stage name={t("views.suggestions")} view="suggestions" made={tidied.reduce((sum, [, n]) => sum + n, 0)} detail={tidied.map(([kind, n]) => `${label("suggestions.kinds", kind)} ${int(n)}`).join(" · ")} rejected={sleep.rejected} />}
+          {issues && <Stage name={t("views.issues")} view="issues" made={issues.suggested} rejected={issues.rejected} />}
         </dl>
       </CardContent>
     </Card>
   );
 }
 
-function Stage({ name, stage }: { name: string; stage: RsiCycleStage }) {
+/** 한 단계가 만든 수와 버린 까닭. `view` 는 만든 것을 보고 정하는 보기다 */
+function Stage({ name, made, detail, rejected, view }: { name: string; made: number; detail?: string; rejected: Record<string, number> | undefined; view?: "suggestions" | "issues" }) {
   const { t, int, reason } = useRsiFormat();
-  const dropped = Object.entries(stage.rejected ?? {}).sort(([, a], [, b]) => b - a);
+  const total = t("cycles.saved", { count: int(made) });
+  const dropped = Object.entries(rejected ?? {}).sort(([, a], [, b]) => b - a);
   return (
     <RsiFact name={name}>
-      <span className="block sm:text-right">{t("cycles.saved", { count: int(stage.saved) })}</span>
+      <span className="block sm:text-right">{view && made > 0 ? <Link href={`/admin/rsi?view=${view}`} className="text-accent hover:underline">{total}</Link> : total}</span>
+      {detail && <span className="block text-xs text-muted sm:text-right">{detail}</span>}
       {dropped.length > 0 && <span className="block text-xs text-muted sm:text-right">{t("cycles.dropped")}: <UntrustedText text={dropped.map(([code, count]) => `${reason(code)} ${int(count)}`).join(" · ")} /></span>}
     </RsiFact>
   );

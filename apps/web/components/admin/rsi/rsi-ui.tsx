@@ -84,6 +84,8 @@ const CONDITION_IDS: readonly string[] = RSI_GATE_CONDITIONS;
 /** 서버 코드 → 문구 키. 단계 이름의 `:` 은 키에 쓰지 않는다 */
 /** `<코드>:<필드>` 로 오는 이유 */
 const FIELD_REASONS: readonly string[] = ["mismatch", "schema"];
+/** 비평이 물린 이유 앞에 붙는다 */
+const CRITIC = "critic";
 const keyOf = (value: string): string => value.replace(/:/g, "_");
 
 /** 이름표·형식 — 모르는 코드는 코드 그대로 보이고(서버가 먼저 늘어날 수 있다), 없는 값은 "—" 다 */
@@ -104,7 +106,10 @@ export function useRsiFormat() {
     if (!code) return "—";
     const [head, ...rest] = code.split(":");
     if (CONDITION_IDS.includes(head) && rest.length > 0) return `${label("conditions", head)}: ${reason(rest.join(":"))}`;
+    if (head === CRITIC && rest.length > 0) return `${label("rejectionStages", CRITIC)}: ${reason(rest.join(":"))}`;
     if (FIELD_REASONS.includes(head) && rest.length > 0) return t(`reasons.${head}`, { field: rest.join(":") });
+    // 이슈 초안은 어느 필드인지 없이 `schema` 만 준다
+    if (code === "schema") return t("reasons.answer_schema");
     return label("reasons", code);
   };
 

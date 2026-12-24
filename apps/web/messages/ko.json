@@ -4564,6 +4564,8 @@
     "views": {
       "queue": "후보",
       "rubrics": "루브릭",
+      "suggestions": "정리 제안",
+      "issues": "이슈 초안",
       "cycles": "제안 사이클",
       "canary": "카나리",
       "metrics": "지표",
@@ -4832,6 +4834,8 @@
       "judged": "판정이 끝난 후보",
       "approved": "승인",
       "waiting": "지금 승인 대기",
+      "openSuggestions": "결정을 기다리는 정리 제안",
+      "openIssues": "결정을 기다리는 이슈 초안",
       "finishedTasks": "끝난 에이전트 작업",
       "evaluationRuns": "평가 실행",
       "evaluationTokens": "평가에 쓴 토큰",
@@ -5009,6 +5013,12 @@
       "admin": "관리자가 시작"
     },
     "reasons": {
+      "answer_schema": "답의 형식이 틀림",
+      "merge_schema": "합친 글의 형식이 틀림",
+      "review_schema": "겹침을 살핀 답의 형식이 틀림",
+      "not_code": "코드 결함이 아님",
+      "code_location": "코드 위치가 들어 있음",
+      "protected": "보호 장치를 바꾸자는 글",
       "not_evaluated": "평가하지 않음",
       "evaluation_running": "평가가 아직 안 끝남",
       "evaluation_budget_exceeded": "평가가 예산을 넘겨 멈춤",
@@ -5096,6 +5106,70 @@
       "accepted": "받아들임",
       "rejected": "물림",
       "retired": "쓰지 않음"
+    },
+    "suggestions": {
+      "help": "적용 중인 지침이 겹치거나 어긋나거나 오래 쓰이지 않으면 사이클이 정리를 제안합니다. 여기서 결정하기 전에는 아무것도 바뀌지 않습니다.",
+      "empty": "결정할 정리 제안이 없습니다.",
+      "emptyFiltered": "이 상태의 정리 제안이 없습니다.",
+      "statuses": {
+        "open": "결정 대기",
+        "accepted": "받아들임",
+        "dismissed": "물림"
+      },
+      "kinds": {
+        "merge": "지침 합치기",
+        "conflict": "어긋나는 지침",
+        "retire": "지침 강등"
+      },
+      "reasons": {
+        "duplicate": "지침들이 같은 말을 되풀이합니다.",
+        "crowded": "이 범위에서 지침이 자주 넘쳐 일부가 빠집니다. 합치면 자리가 납니다.",
+        "conflict": "함께 실릴 수 있는데 서로 어긋납니다. 하나를 강등해야 합니다.",
+        "superseded": "이 지침을 합친 새 지침이 같은 범위까지 적용됐습니다.",
+        "paused": "{days}일 넘게 일시 중지되어 있습니다.",
+        "unused": "{days}일 동안 한 번도 실리지 않았습니다."
+      },
+      "manyScopes": "여러 범위",
+      "originals": "지금 적용 중인 지침",
+      "draft": "합친 글",
+      "merge": "합친 후보 만들기",
+      "mergeConfirm": "합친 글로 초안 후보를 만듭니다. 원본 지침은 그대로 적용됩니다. 새 후보가 평가와 승인을 거쳐 적용되면 그때 원본이 빠집니다.",
+      "mergeDone": "새 후보를 만들었습니다.",
+      "merged": "합친 글로 새 후보를 만들었습니다. 평가와 승인을 거쳐야 적용됩니다.",
+      "demote": "#{id} 강등",
+      "demoteConfirm": "이 지침을 적용에서 뺍니다. 되돌릴 수 없습니다. 나쁘다고 판정한 것이 아니므로 거부 원장에는 남지 않습니다.",
+      "demoteDone": "지침을 강등했습니다.",
+      "dismiss": "물리기",
+      "dismissConfirm": "지침은 그대로 둡니다. 같은 제안은 한동안 다시 올라오지 않습니다.",
+      "dismissDone": "제안을 물렸습니다.",
+      "decidedAt": "{time}에 결정"
+    },
+    "issues": {
+      "help": "지침으로는 풀리지 않고 코드 결함으로 보이는 실패를 모델이 이슈 글로 적은 것입니다. 서버는 이 글을 밖으로 보내지 않습니다. 읽어 보고 이슈 관리 도구에 직접 옮기세요.",
+      "empty": "옮길 이슈 초안이 없습니다.",
+      "emptyFiltered": "이 상태의 이슈 초안이 없습니다.",
+      "statuses": {
+        "open": "결정 대기",
+        "accepted": "옮김",
+        "dismissed": "물림"
+      },
+      "reasons": {
+        "proposal_failed": "이 실패를 막을 지침을 여러 번 만들지 못했습니다.",
+        "guidance_failed": "이 실패를 막으려고 만든 지침이 평가나 카나리에서 물러났습니다.",
+        "widespread_error": "여러 사용자와 여러 모델에서 같은 도구 오류가 났습니다."
+      },
+      "untitled": "이슈 초안",
+      "readFirst": "모델이 쓴 글이고 원인은 확인되지 않았습니다. 공개된 곳에 올리기 전에 고객이나 내부 이름이 섞이지 않았는지 읽어 보세요.",
+      "copyTitle": "제목 복사",
+      "copyBody": "본문 복사",
+      "copied": "복사했습니다.",
+      "copyFailed": "복사하지 못했습니다. 글을 직접 골라 복사하세요.",
+      "accept": "이슈로 옮겼음",
+      "acceptConfirm": "옮겼다는 기록만 남고 다른 것은 바뀌지 않습니다. 사유에 이슈 번호나 주소를 적어 두면 나중에 찾기 쉽습니다.",
+      "acceptDone": "이슈로 옮겼다고 적었습니다.",
+      "dismissConfirm": "초안의 글을 지웁니다. 되돌릴 수 없습니다. 같은 실패의 초안은 한동안 다시 올라오지 않습니다.",
+      "dismissDone": "초안을 물렸습니다.",
+      "erased": "물린 초안이라 글을 지웠습니다."
     },
     "cycles": {
       "run": "사이클 직접 돌리기",
