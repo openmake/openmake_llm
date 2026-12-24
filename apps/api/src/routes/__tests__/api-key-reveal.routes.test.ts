@@ -272,3 +272,13 @@ describe('POST /api-keys/:id/reveal', () => {
         for (const secret of [plainKey, PASSWORD, WRONG]) expect(traces).not.toContain(secret);
     });
 });
+
+describe('빈 스코프 목록은 받지 않는다 — 저장되면 옛 키로 보아 전체 권한이 된다', () => {
+    test.each(['발급', '수정'])('%s', async (kind) => {
+        const { userId, keyId } = await issue();
+        const send = (scopes: string[]) => (kind === '발급' ? request(app).post('/api/api-keys').send({ name: 'k', scopes }) : request(app).patch(`/api/api-keys/${keyId}`).send({ scopes }))
+            .set('Cookie', `${AUTH_COOKIES.ACCESS}=${generateToken(user(userId))}`);
+        expect((await send([])).status).toBe(400);
+        expect((await send(['chat'])).status).not.toBe(400);
+    });
+});

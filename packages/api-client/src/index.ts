@@ -138,20 +138,27 @@ async function withStorageLock<T>(fn: () => Promise<T>): Promise<T> {
 
 let refreshInFlight: Promise<boolean> | null = null;
 
-function sendRefresh(): Promise<boolean> {
+async function sendRefresh(): Promise<boolean> {
   // CSRF_PROTECTION=enforce 에서 헤더 없는 refresh 는 403 — 만료 후 첫 401 인터셉트가
   // 항상 실패해 /login 으로 원복되던 결함 (2026-08-15). 헤더를 붙여 호출한다.
-  return csrfHeaders()
-    .then((headers) => fetch("/api/auth/refresh", { method: "POST", credentials: "include", headers }))
-    .then((r) => r.ok);
+  const headers = await csrfHeaders();
+  const res = await fetch("/api/auth/refresh", { method: "POST", credentials: "include", headers });
+  if (res.status === 429 || res.status >= 500) {
+    const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+    throw new ApiError(res.status, body?.error?.message || `요청 실패 (${res.status})`, body);
+  }
+  return res.ok;
 }
 
-/** 401 인터셉트 밖에서 refresh 가 필요한 호출처(마운트 시 세션 복원 등)도 이 single-flight 를 쓴다. */
+/**
+ * 401 인터셉트 밖에서 refresh 가 필요한 호출처(마운트 시 세션 복원 등)도 이 single-flight 를 쓴다.
+ * @returns 갱신했으면 true, 서버가 세션이 끝났다고 했으면 false
+ * @throws 지금 갱신하지 못했으면(429·5xx·네트워크) 그 오류 — 세션은 살아 있을 수 있으니 로그아웃으로 다루지 않는다
+ */
 export function refreshOnce(): Promise<boolean> {
   if (!refreshInFlight) {
     const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
     refreshInFlight = (locks ? locks.request(REFRESH_LOCK_NAME, sendRefresh) : withStorageLock(sendRefresh))
-      .catch(() => false)
       .finally(() => {
         refreshInFlight = null;
       });

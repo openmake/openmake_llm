@@ -24,7 +24,11 @@ const mockFindOrCreate = jest.fn();
 jest.mock('../../services/AuthService', () => ({
     getAuthService: () => ({ findOrCreateOAuthUser: (...a: unknown[]) => mockFindOrCreate(...a), getAvailableProviders: () => ['google', 'kakao'] }),
 }));
-jest.mock('../../data/user-manager', () => ({ getUserManager: () => ({ getUserById: jest.fn() }) }));
+/** 이미 계정이 있는 이메일 */
+const mockAccounts = new Set<string>();
+jest.mock('../../data/user-manager', () => ({
+    getUserManager: () => ({ getUserById: jest.fn(), getUserByEmail: async (email: string) => (mockAccounts.has(email) ? { id: 'u1', email } : null) }),
+}));
 jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: jest.fn().mockResolvedValue(undefined) }) }));
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => { throw new Error('no db in test'); } }));
 jest.mock('../../middlewares/refresh-limiter', () => ({ refreshLimiter: (_req: Request, _res: Response, next: NextFunction) => next() }));
@@ -51,6 +55,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
     jest.clearAllMocks();
+    mockAccounts.clear();
     mockFindOrCreate.mockResolvedValue({ success: true, token: 'access', user: sampleUser });
 });
 afterEach(() => { global.fetch = realFetch; });
@@ -128,6 +133,54 @@ describe('제공자가 검증한 이메일만 계정에 붙는다', () => {
         expect(mockFindOrCreate).toHaveBeenLastCalledWith(sampleUser.email, 'kakao');
         await loginThrough('kakao', { id: 77, kakao_account: { email: sampleUser.email, is_email_valid: true } });
         expect(mockFindOrCreate).toHaveBeenLastCalledWith('kakao_77@kakao.local', 'kakao');
+    });
+});
+
+describe('확인된 주소가 여럿이면 이미 쓰던 계정으로 들어간다', () => {
+    const PUBLIC = 'public@example.com';
+    const github = (profileEmail: string | null, publicVerified = true) => loginThrough('github', () => stubGithub(profileEmail, [
+        { email: PUBLIC, primary: false, verified: publicVerified }, { email: sampleUser.email, primary: true, verified: true },
+    ]));
+
+    test('github 공개 이메일이 확인된 주소이고 그 계정이 있으면 그 계정이다 — 기본 이메일의 계정이 따로 있어도', async () => {
+        mockAccounts.add(PUBLIC).add(sampleUser.email);
+        await github('Public@example.com');
+        expect(mockFindOrCreate.mock.calls).toEqual([[PUBLIC, 'github']]);
+    });
+
+    test.each([
+        ['그 주소의 계정이 없으면', PUBLIC, true, false],
+        ['공개하지 않았으면', null, true, true],
+        ['확인되지 않은 주소면 — 남의 계정', PUBLIC, false, true],
+    ])('github 공개 이메일이라도 %s 기본 이메일이다', async (_name, profileEmail, verified, exists) => {
+        if (exists) mockAccounts.add(PUBLIC);
+        await github(profileEmail, verified);
+        expect(mockFindOrCreate.mock.calls).toEqual([[sampleUser.email, 'github']]);
+    });
+
+    test('github 프로필 조회가 거절되면 새 계정을 만들지 않고 실패한다', async () => {
+        const r = await loginThrough('github', () => {
+            global.fetch = jest.fn(async (url: string) => ({
+                json: async () => (url.endsWith('/user/emails') ? [{ email: PUBLIC, primary: false, verified: true }, { email: sampleUser.email, primary: true, verified: true }]
+                    : url.endsWith('/user') ? { message: 'rate limited' } : { access_token: 'provider-token' }),
+            })) as unknown as typeof fetch;
+        });
+        expect(r.headers.location).toBe('/login?error=oauth_failed');
+        expect(mockFindOrCreate).not.toHaveBeenCalled();
+    });
+
+    const kakao = () => loginThrough('kakao', { id: 77, kakao_account: { email: sampleUser.email, is_email_valid: true, is_email_verified: true } });
+
+    test('kakao 회원번호 계정을 쓰던 사람이 이메일을 인증해도 쓰던 계정이다', async () => {
+        mockAccounts.add('kakao_77@kakao.local');
+        await kakao();
+        expect(mockFindOrCreate).toHaveBeenLastCalledWith('kakao_77@kakao.local', 'kakao');
+    });
+
+    test('kakao 인증된 이메일의 계정이 이미 있으면 그 계정이다', async () => {
+        mockAccounts.add('kakao_77@kakao.local').add(sampleUser.email);
+        await kakao();
+        expect(mockFindOrCreate).toHaveBeenLastCalledWith(sampleUser.email, 'kakao');
     });
 });
 
