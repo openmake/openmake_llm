@@ -24,6 +24,7 @@ import { validate } from '../middlewares/validation';
 import { chatFeedbackSchema } from '../schemas/chat-feedback.schema';
 import { AGENT_SELF_IMPROVE } from '../config/runtime-limits';
 import { createLogger } from '../utils/logger';
+import { recordChatFeedbackEvidence } from '../rsi/chat-evidence';
 
 const logger = createLogger('ChatFeedbackRoutes');
 const router = Router();
@@ -125,6 +126,9 @@ router.post(
         // 자가개선(F2) 입력 배선 — 응답 지연을 만들지 않도록 fire-and-forget, 실패는 무시.
         void feedLearningSystem({ clientMessageId: messageId, userId: feedbackUserId, signal })
             .catch((e) => logger.warn(`자가개선 피드백 귀속 실패 (무시): ${e instanceof Error ? e.message : String(e)}`));
+
+        // RSI 증거 — 신호와 담당 에이전트만 남긴다. RSI_ENABLED 가 꺼져 있으면 아무것도 하지 않는다.
+        recordChatFeedbackEvidence({ clientMessageId: messageId, userId: feedbackUserId, signal });
 
         res.json(success({ recorded: true }));
     })

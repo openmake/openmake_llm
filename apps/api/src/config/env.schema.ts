@@ -14,6 +14,7 @@ import { DEFAULT_CONFIG } from './env-defaults';
 import { isRelaxedEnv, UNSET_NODE_ENV } from './secure-defaults';
 import { LLM_TIMEOUT_MAX_MS } from './timeouts';
 import { smtpPort } from './alert-smtp';
+import { rsiEnvShape } from './rsi';
 
 // Language configuration types
 /** 지원 언어 코드 — 응답 언어 env(DEFAULT_RESPONSE_LANGUAGE 등)와 요청의 설정 언어 입구 정규화(chat/language-policy normalizeLanguagePreference)가 함께 쓴다 */
@@ -265,6 +266,9 @@ export const envSchema = z
 
         // Security — Trusted Proxies (쉼표 구분 문자열, 기본: loopback,linklocal,uniquelocal)
         TRUSTED_PROXIES: z.string().optional(),
+
+        // RSI(자기개선) 플래그·예산 — 정의와 기본값은 config/rsi.ts
+        ...rsiEnvShape,
 
     })
     .superRefine((data, ctx) => {

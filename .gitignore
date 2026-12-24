@@ -140,6 +140,8 @@ user-guide.md
 # 같은 일이 반복된다. 렌더 산출물(PNG)은 그대로 미추적: node docs/architecture/render.mjs.
 /docs/*
 !/docs/architecture/
+# 예외: RSI 프로토콜과 Ring 0 매니페스트 — CI 가 해시를 검증하는 원본이라 추적한다(scripts/ci/rsi-ring0.mjs).
+!/docs/rsi/
 /docs/architecture/*.png
 /CLAUDE.md
 /AGENTS.md

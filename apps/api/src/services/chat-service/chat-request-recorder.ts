@@ -15,6 +15,7 @@ import { getCurrentTraceId } from '../../observability/otel';
 import { getBuildInfo } from '../../config/build-id';
 import { CHAT_REQUESTS } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
+import { recordChatTurnEvidence } from '../../rsi/chat-evidence';
 import type { ChatMessageRequest } from '../chat-service-types';
 import type { ResolvedProvider } from '../../providers/provider-router';
 import type { StreamFromExternalContext } from './external-provider-types';
@@ -84,7 +85,13 @@ export function recordChatRequestFireAndForget(p: {
     inputTokens: number;
     outputTokens: number;
     costUsdMicros?: number;
+    /** 재요청까지 본문 없이 추론만 나온 채 끝났다 — 요청 기록에는 없고 RSI 증거에만 구분해 남긴다 */
+    reasoningOnly?: boolean;
 }): void {
+    recordChatTurnEvidence({
+        requestId: p.provenance.requestId, userId: p.req.userId, agentId: p.ctx.agentId, model: p.resolved.fullId,
+        status: p.status, errorCode: p.errorCode, reasoningOnly: p.reasoningOnly, toolTurns: p.ctx.timings?.turns,
+    });
     if (!CHAT_REQUESTS.ENABLED) return;
     const now = Date.now();
     const t = p.ctx.timings;

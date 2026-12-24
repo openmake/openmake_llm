@@ -6,6 +6,7 @@
  */
 import { SERVER_CONFIG } from './constants';
 import { ROLE_MODEL_FALLBACK_DEFAULT_MODE } from './role-model-fallback';
+import { DEFAULT_RSI_CONFIG } from './rsi';
 import { UNSET_NODE_ENV } from './secure-defaults';
 import type { EnvConfig } from './env';
 
@@ -149,4 +150,5 @@ export const DEFAULT_CONFIG: EnvConfig = {
     // Knowledge 수집 worker — 기본은 API 프로세스 안(inprocess), 별도 worker 의 /health 는 열지 않음(0)
     knowledgeWorkerMode: 'inprocess' as const,
     knowledgeWorkerHealthPort: 0,
+    rsi: DEFAULT_RSI_CONFIG,
 };
