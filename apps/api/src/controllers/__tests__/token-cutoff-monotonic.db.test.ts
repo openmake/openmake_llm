@@ -9,7 +9,7 @@
 import express from 'express';
 import request from 'supertest';
 import cookieParser from 'cookie-parser';
-import { Pool } from 'pg';
+import { Client, Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
 
 const CONN = process.env.TEST_DATABASE_URL;
@@ -47,6 +47,22 @@ describeOrSkip('토큰 무효화 시각은 앞으로만 간다 (실제 Postgres)
     const cutoff = async (id: string) => (await mockPool.query('SELECT tokens_valid_after FROM users WHERE id = $1', [id])).rows[0].tokens_valid_after as Date | null;
     const setCutoff = (id: string, at: Date) => mockPool.query('UPDATE users SET tokens_valid_after = $1 WHERE id = $2', [at, id]);
     const startOfNextSecond = () => new Promise((resolve) => setTimeout(resolve, 1000 - (Date.now() % 1000) + 5));
+    /**
+     * 무효화 시각을 정하는 동안 시계를 붙잡는다 — 폐기는 저장이 초 경계를 넘기면 시각을 다시 올리므로, 벽시계로는 몇 번 올렸는지가
+     * 실행 시점에 달린다. 정한 시각이 지나기를 기다리기 시작하면(미확인 계정 폐기) 놓아 준다.
+     * @param crossSecond 무효화 시각을 저장하는 동안 초가 한 번 넘어가게 한다
+     */
+    const holdClock = (at: number, crossSecond: boolean) => {
+        let now = at;
+        const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        const real = Client.prototype.query as (...a: unknown[]) => unknown;
+        jest.spyOn(Client.prototype, 'query').mockImplementation(function (this: Client, ...args: unknown[]) {
+            const sql = String(args[0]);
+            if (crossSecond && /^\s*UPDATE users SET[^]*tokens_valid_after = /.test(sql)) { crossSecond = false; now += 1_000; }
+            if (/^SELECT tokens_valid_after/.test(sql)) clock.mockRestore();
+            return real.apply(this, args);
+        } as never);
+    };
     /** 폐기가 무효화 시각을 적은 직후(확인됨으로 적기 전)에 끼어든다 */
     const afterCut = (during: () => Promise<unknown>) => {
         const real = mockPool.query.bind(mockPool) as (...a: unknown[]) => Promise<unknown>;
@@ -87,17 +103,30 @@ describeOrSkip('토큰 무효화 시각은 앞으로만 간다 (실제 Postgres)
         expect((await mockPool.query('SELECT email_verified_at FROM users WHERE id = $1', [id])).rows[0].email_verified_at).not.toBeNull();
     });
 
-    it.each<[string, (id: string, email: string) => Promise<unknown>]>([
+    describe.each<[string, (id: string) => Promise<unknown>]>([
         ['비밀번호 변경', (id) => getUserManager().changePassword(id, 'Changed@456', new Date(Date.now() + 60_000))],
         ['관리자 비밀번호 초기화', (id) => getUserManager().updateUser(id, { password: 'Changed@456' })],
         ['부팅 관리자 승격', (id) => updateUserInvalidatingTokens(id, { updated_at: new Date().toISOString() })],
         ['미확인 계정 폐기', (id) => getUserManager().resetUnverifiedAccount(id, async () => undefined)],
-    ])('%s 이 더 뒤로 정해 둔 시각을 앞당기지 않는다', async (_name, write) => {
-        const { id, email } = await signUp(`keep-${randomUUID().slice(0, 6)}`);
-        const later = new Date(Date.now() + 5_000);
-        await setCutoff(id, later);
-        await write(id, email);
-        expect((await cutoff(id))!.getTime()).toBe(later.getTime() + 1); // 같은 초에 두 번 끊어도 값은 달라진다(H-10)
+    ])('%s', (_name, write) => {
+        /** 더 뒤로 정해 둔 시각이 폐기 뒤에 얼마나 움직였는가(ms) */
+        const moved = async (crossSecond: boolean) => {
+            const { id } = await signUp(`keep-${randomUUID().slice(0, 6)}`);
+            const at = Date.now();
+            const later = new Date(at + 3_000);
+            await setCutoff(id, later);
+            holdClock(at, crossSecond);
+            await write(id);
+            return (await cutoff(id))!.getTime() - later.getTime();
+        };
+
+        it('더 뒤로 정해 둔 시각을 앞당기지 않고, 같은 초에 두 번 끊어도 값은 달라진다(H-10)', async () => {
+            expect(await moved(false)).toBe(1);
+        });
+
+        it('저장하는 동안 초가 넘어가 다시 올려도 앞으로만 간다', async () => {
+            expect(await moved(true)).toBeGreaterThan(1);
+        });
     });
 
     it('부팅 때 관리자로 올리면 같은 초에 발급된 토큰도 끊긴다', async () => {
