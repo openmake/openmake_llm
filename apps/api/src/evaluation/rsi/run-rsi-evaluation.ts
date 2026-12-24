@@ -360,7 +360,8 @@ export async function runReal(): Promise<boolean> {
     const running = runningModel(smoke || stage === 'pilot' ? 'pilot' : 'sealed', plan, { runModelId });
     const userId = process.env.OMK_EVAL_ABLATION_USER_ID ?? DEFAULT_USER_ID;
     const limits = { timeoutMs: intArg('--timeout-ms') ?? TIMEOUT_MS_DEFAULT, maxTokensPerCase: intArg('--max-tokens-per-case') ?? MAX_TOKENS_PER_CASE_DEFAULT };
-    const conditions = await readRunConditions({ repoRoot: REPO_ROOT, env: process.env, ...limits });
+    const rereadConditions = () => readRunConditions({ repoRoot: REPO_ROOT, env: process.env, ...limits });
+    const conditions = await rereadConditions();
     const context: PreflightContext = { candidate, plan, running, usesJudge: process.argv.includes('--judge'), rerunReason: argValue('--rerun-reason') };
     if (stage === 'preflight') {
         const pool = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL, max: 2 }) : null;
@@ -401,7 +402,7 @@ export async function runReal(): Promise<boolean> {
             shouldStop: stop.shouldStop, notify: (message: string) => console.log(message),
             execute: createRealExecutor(probe, runCase, { companions }), store, ledger: new RsiHoldoutLedgerRepository(pool),
             preregister: createPreregistration({ candidates: new RsiCandidateRepository(pool), gate: new RsiGateRepository(pool) }, 'admin'),
-            runId, conditions, ...(runModelId ? { runModelId } : {}),
+            runId, conditions, rereadConditions, ...(runModelId ? { runModelId } : {}),
             beforeSealed: createOutcomeFilter(new RsiPredictionRepository(pool), {
                 override: process.argv.includes('--ignore-filter'), ...(process.argv.includes('--judge') ? { judge: createOutcomeJudge() } : {}),
             }),

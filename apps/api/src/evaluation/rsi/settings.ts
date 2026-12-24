@@ -61,6 +61,8 @@ export const RSI_MIN_SEALED_CASES = 30;
  * 조금씩 고쳐 여러 번 열면 언젠가 통과한다. 세 번이면 그 확률이 약 7% 다. 재지 못하고 끝난(invalid) 것도 본 것이므로 센다.
  */
 export const RSI_MAX_SEALED_OPENINGS = 3;
+/** 평가 기록에 적는 사유의 최대 글자 수 */
+export const RSI_STATUS_REASON_MAX_CHARS = 300;
 /** 재지 못한 봉인·앵커를 다시 돌릴 때 원장에 적는 사유의 최소 글자 수 — 빈 형식으로 넘기지 못하게 */
 export const RSI_RERUN_REASON_MIN_CHARS = 10;
 /**
@@ -68,12 +70,10 @@ export const RSI_RERUN_REASON_MIN_CHARS = 10;
  * 그대로 두면 몇 분의 장애로 뺀 짝이 허용치를 넘어 봉인 한 번을 통째로 버린다.
  */
 export const RSI_OUTAGE_PAIRS = 3;
-/** 한 케이스가 장애로 이만큼 멈추게 했으면 서버가 아니라 그 케이스의 문제로 본다 — 다음부터는 뺀 짝으로 세고 계속 간다 */
+/** 한 짝이 장애로 이만큼 멈추게 했으면 서버가 아니라 그 케이스의 문제로 본다 — 다음부터는 뺀 짝으로 세고 계속 간다 */
 export const RSI_OUTAGE_STRIKES = 2;
-/** 재지 못하고 끝난(invalid) 재평가를 만료일 하나에 이만큼까지 다시 연다 — 나쁜 결과가 보일 때 서버를 꺼서 다시 재는 길이 되지 않게 */
-export const RSI_MAX_REEVALUATION_RERUNS = 1;
 /**
- * 연기 시험 — 배관만 본다. 상한은 에이전트 작업 세 건을 양쪽에서 돌릴 때 드는 양(약 24만)의 두 배쯤이다. 후보마다 케이스를 잰 실행은 maxRuns 번,
+ * 연기 시험 — 배관만 본다. 상한은 에이전트 작업 세 건을 양쪽에서 돌릴 때 드는 양(약 24만)의 두 배쯤이다. 후보마다 케이스를 연 실행은 maxRuns 번,
  * 토큰은 모두 합해 totalBudgetTokens 까지다 — 예산과 판정에 들지 않는 실행이라 따로 막지 않으면 얼마든지 돌릴 수 있다.
  */
 export const RSI_SMOKE = { cases: 3, repeats: 1, budgetTokens: 500_000, maxRuns: 3, totalBudgetTokens: 1_000_000 } as const;

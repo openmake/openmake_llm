@@ -37,8 +37,8 @@ export interface HoldoutOpening {
     modelId: string;
     /** 승격된 후보의 재평가면 그 만료일, 처음 평가면 null */
     reevaluation: string | null;
-    /** 케이스를 재던 도중에 사람이 끝냈다 — 무효지만 결과를 본 것이다 */
-    abandoned: boolean;
+    /** 한 짝이라도 쟀나 — 무효로 끝났어도 결과를 본 것이다 */
+    measured: boolean;
 }
 
 /** 어느 후보의 열람을 찾는가 — 같은 글이거나 같은 계보(루브릭·부모)인 것 */
@@ -80,10 +80,10 @@ export class RsiHoldoutLedgerRepository extends BaseRepository {
      * 어떤 후보였고 어떻게 끝났는지는 평가 기록(rsi_evaluations 의 등록된 계획)이 안다. 열지 못하고 끝난 평가는 나오지 않는다.
      */
     async listOpenings(p: HoldoutLineage): Promise<HoldoutOpening[]> {
-        const r = await this.query<{ run_id: string; split: HoldoutOpening['split']; status: HoldoutOpening['status']; same_content: boolean; protocol_hash: string; model_id: string; reevaluation: string | null; abandoned: boolean }>(
+        const r = await this.query<{ run_id: string; split: HoldoutOpening['split']; status: HoldoutOpening['status']; same_content: boolean; protocol_hash: string; model_id: string; reevaluation: string | null; measured: boolean }>(
             `SELECT e.run_id, e.split, e.status, COALESCE(e.protocol->>'contentKey' = $1, FALSE) AS same_content, e.protocol_hash, e.model_id,
                     e.protocol #>> '{reevaluation,expiresAt}' AS reevaluation,
-                    COALESCE(e.protocol #> '{run,abandoned}' = 'true'::jsonb, FALSE) AND jsonb_path_exists(e.case_results, '$[*] ? (@.runs > 0)') AS abandoned
+                    jsonb_path_exists(e.case_results, '$[*] ? (@.runs > 0)') AS measured
                FROM rsi_evaluations e
               WHERE e.split IN ('sealed', 'anchor')
                 AND (e.protocol->>'contentKey' = $1 OR e.protocol->>'rubricId' = $2 OR e.protocol->>'parentVersion' = $3)
@@ -92,7 +92,7 @@ export class RsiHoldoutLedgerRepository extends BaseRepository {
             [p.contentKey, p.rubricId, p.parentVersion],
         );
         return r.rows.map((x) => ({
-            runId: x.run_id, split: x.split, status: x.status, sameContent: x.same_content, protocolHash: x.protocol_hash, modelId: x.model_id, reevaluation: x.reevaluation, abandoned: x.abandoned,
+            runId: x.run_id, split: x.split, status: x.status, sameContent: x.same_content, protocolHash: x.protocol_hash, modelId: x.model_id, reevaluation: x.reevaluation, measured: x.measured,
         }));
     }
 

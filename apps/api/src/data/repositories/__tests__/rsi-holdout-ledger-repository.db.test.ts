@@ -72,7 +72,7 @@ describeWithDb('rsi_holdout_ledger (실제 Postgres)', () => {
         expect(rows[0].purpose).toBe('sealed 쌍 평가');
     });
 
-    test('도중에 사람이 끝낸 실행은 잰 케이스가 있을 때만 결과를 본 것으로 표시한다', async () => {
+    test('잰 케이스가 있는 실행은 끝나지 않았어도 결과를 본 것으로 표시한다', async () => {
         const evaluations = new RsiEvaluationRepository(pool);
         const lineage = { contentKey: `${PREFIX}-ab`, rubricId: `${PREFIX}-ab`, parentVersion: null };
         for (const [name, runs] of [['seen', 1], ['unseen', 0]] as const) {
@@ -82,10 +82,10 @@ describeWithDb('rsi_holdout_ledger (실제 Postgres)', () => {
             });
             await evaluations.progress(`${PREFIX}-${name}`, 'sealed', { plannedCases: 2, comparedCases: runs, excludedPairs: 0, spentTokens: 1, caseResults: [{ key: 'd:a', runs, pairs: runs ? 'P' : 'X' }], run: { resumes: 0, discarded: [], inFlight: null, outages: {} } });
             await repo.record([entry({ runId: `${PREFIX}-${name}` })]);
-            expect((await repo.listOpenings(lineage)).at(-1)?.abandoned).toBe(false);
+            expect((await repo.listOpenings(lineage)).at(-1)?.measured).toBe(runs > 0);
             expect(await evaluations.abandon(PREFIX, name, '사람이 끝냄: 이을 수 없다')).toEqual([{ runId: `${PREFIX}-${name}`, split: 'sealed', measured: runs > 0 }]);
         }
-        expect((await repo.listOpenings(lineage)).map((o) => [o.runId, o.status, o.abandoned])).toEqual([[`${PREFIX}-seen`, 'invalid', true], [`${PREFIX}-unseen`, 'invalid', false]]);
+        expect((await repo.listOpenings(lineage)).map((o) => [o.runId, o.status, o.measured])).toEqual([[`${PREFIX}-seen`, 'invalid', true], [`${PREFIX}-unseen`, 'invalid', false]]);
     });
 
     test('같은 글이거나 같은 계보인 후보가 연 실행만, 끝난 상태와 함께 찾는다', async () => {
@@ -111,10 +111,10 @@ describeWithDb('rsi_holdout_ledger (실제 Postgres)', () => {
         await evaluations.finish(id('same-content'), 'sealed', { status: 'invalid', statusReason: '끊김', plannedCases: 1, comparedCases: 0, excludedPairs: 1, spentTokens: 0, metrics: null, caseResults: [] });
 
         expect(await repo.listOpenings({ contentKey: id('k'), rubricId: id('r'), parentVersion: id('v') })).toEqual([
-            { runId: id('same-content'), split: 'sealed', status: 'invalid', sameContent: true, protocolHash: 'p', modelId: 'm', reevaluation: null, abandoned: false },
-            { runId: id('same-rubric'), split: 'anchor', status: 'running', sameContent: false, protocolHash: 'p', modelId: 'm', reevaluation: null, abandoned: false },
-            { runId: id('same-parent'), split: 'sealed', status: 'running', sameContent: false, protocolHash: 'p', modelId: 'm', reevaluation: null, abandoned: false },
-            { runId: id('again'), split: 'sealed', status: 'running', sameContent: true, protocolHash: 'p', modelId: 'm', reevaluation: '2027-03-25T00:00:00.000Z', abandoned: false },
+            { runId: id('same-content'), split: 'sealed', status: 'invalid', sameContent: true, protocolHash: 'p', modelId: 'm', reevaluation: null, measured: false },
+            { runId: id('same-rubric'), split: 'anchor', status: 'running', sameContent: false, protocolHash: 'p', modelId: 'm', reevaluation: null, measured: false },
+            { runId: id('same-parent'), split: 'sealed', status: 'running', sameContent: false, protocolHash: 'p', modelId: 'm', reevaluation: null, measured: false },
+            { runId: id('again'), split: 'sealed', status: 'running', sameContent: true, protocolHash: 'p', modelId: 'm', reevaluation: '2027-03-25T00:00:00.000Z', measured: false },
         ]);
         // 부모가 없는 후보끼리는 부모가 같은 것이 아니다
         expect(await repo.listOpenings({ contentKey: id('none'), rubricId: id('none'), parentVersion: null })).toEqual([]);

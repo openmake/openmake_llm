@@ -8,7 +8,7 @@ import { pendingRsiMigrations } from '../preflight-probes';
 import { registrationRefusal } from '../preregistration';
 import { RSI_CANDIDATE_MAX_CHARS, RSI_TOKENS_PER_RUN } from '../settings';
 import { estimateStage, groupTokens } from '../stage-cost';
-import { createPlan, inspectHoldout, runHoldout, runPilot, type EvaluationDeps, type PlanInput } from '../staged-evaluation';
+import { createPlan, hasMeasured, inspectHoldout, runHoldout, runPilot, type EvaluationDeps, type PlanInput } from '../staged-evaluation';
 
 const SECRET = 'postgres://someone:very-secret@db/x';
 const candidate: RsiCandidate = { id: '7', rubricId: '3', surfaces: ['agent_task'], instruction: '확인하고 답한다' };
@@ -24,20 +24,20 @@ function world() {
     const ledger: EvaluationDeps['ledger'] = {
         record: async (xs) => { opened.push(...xs); },
         listOpenings: async () => [
-            ...Array.from({ length: extra }, (_, i) => ({ runId: `x${i}`, split: 'sealed' as const, status: 'completed' as const, sameContent: false, protocolHash: `p${i}`, modelId: 'm', reevaluation: null, abandoned: false })),
+            ...Array.from({ length: extra }, (_, i) => ({ runId: `x${i}`, split: 'sealed' as const, status: 'completed' as const, sameContent: false, protocolHash: `p${i}`, modelId: 'm', reevaluation: null, measured: true })),
             ...store.rows.filter((r) => r.split !== 'pilot' && opened.some((o) => o.runId === r.runId && o.split === r.split)).map((r) => ({
-                runId: r.runId, split: r.split as 'sealed' | 'anchor', status: r.status, sameContent: true, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: null, abandoned: false,
+                runId: r.runId, split: r.split as 'sealed' | 'anchor', status: r.status, sameContent: true, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: null, measured: hasMeasured(r),
             })),
         ],
     };
     let n = 0;
-    const deps = (over: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, conditions: CONTROL_CONDITIONS, ...over });
+    const deps = (over: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, conditions: CONTROL_CONDITIONS, rereadConditions: async () => over.conditions ?? CONTROL_CONDITIONS, ...over });
     const probes = (over: Partial<PreflightProbes> = {}, p = plan): PreflightProbes => ({
         env: { DATABASE_URL: SECRET, JWT_SECRET: 'very-secret-too' } as unknown as NodeJS.ProcessEnv,
         pendingMigrations: async () => [], ring0Problem: async () => null, treeProblem: async () => null, registrationRefusal: async () => null, formProblems: async () => [],
         holdout: () => inspectHoldout(candidate, p, deps()), reevaluation: async () => { throw new Error('재평가가 아니다'); },
         proposalModel: async () => 'proposer', judgeModel: () => 'judge', agentModel: async () => ({ modelId: 'm' }), gatewayModels: async () => ['m'],
-        accountExists: async () => true, sandboxProblem: async () => null, driftedCases: () => [], measured: async () => [], ...over,
+        accountExists: async () => true, accountProblem: async () => null, sandboxProblem: async () => null, driftedCases: () => [], measured: async () => [], ...over,
     });
     return { store, opened, deps, probes, openElsewhere: (times: number) => { extra = times; } };
 }
@@ -63,6 +63,7 @@ test.each<[string, Partial<PreflightProbes>, PreflightStage[], RegExp]>([
     ['DB·마이그레이션', { pendingMigrations: async () => { throw new Error('ECONNREFUSED'); } }, ALL, /확인하지 못했다: ECONNREFUSED/],
     ['실행 모델', { agentModel: async () => ({ modelId: 'other', degraded: '키 없음' }) }, ALL, /other 으로 돈다\(키 없음\).*--run-model m/],
     ['실행 계정', { accountExists: async () => false }, ALL, /계정이 DB 에 없다/],
+    ['계정의 상태', { accountProblem: async () => '장기 기억이 켜져 있다' }, ALL.filter((s) => s !== 'smoke'), /장기 기억/],
     ['샌드박스', { sandboxProblem: async () => '이미지가 없다' }, ALL, /이미지가 없다/],
     ['Ring 0', { ring0Problem: async () => '바뀜: gate.ts' }, NOT_SMOKE, /바뀜: gate\.ts/],
     ['작업 트리', { treeProblem: async () => '커밋하지 않은 변경이 있다' }, HOLDOUT, /커밋하지 않은 변경/],
@@ -92,7 +93,7 @@ test('환경 변수는 있음·없음만 보이고 값은 어디에도 나오지
 test('채팅은 게이트웨이의 모델 목록을 보고, 에이전트 작업의 것(계정·샌드박스)은 보지 않는다', async () => {
     const chat: RsiCandidate = { ...candidate, surfaces: ['chat'] };
     const p = createPlan(chat, input);
-    const agentOnly = { accountExists: async () => false, sandboxProblem: async () => '없다', agentModel: async () => ({ modelId: 'other' }) };
+    const agentOnly = { accountExists: async () => false, accountProblem: async () => '켜져 있다', sandboxProblem: async () => '없다', agentModel: async () => ({ modelId: 'other' }) };
     expect(names(await runPreflight(context({ candidate: chat, plan: p }), world().probes(agentOnly)), 'preflight')).toEqual([]);
     expect(names(await runPreflight(context({ candidate: chat, plan: p }), world().probes({ gatewayModels: async () => ['n'] })), 'smoke')).toEqual(['실행 모델']);
 });

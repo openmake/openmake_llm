@@ -5,6 +5,13 @@
  * @module config/env-file
  */
 import * as fs from 'fs';
+import * as path from 'path';
+
+/** 설정 로더가 읽는 .env — 실행한 폴더의 것이 먼저고, 없으면 apps/api 의 것이다 */
+export function envFilePath(): string {
+    const here = path.resolve(process.cwd(), '.env');
+    return fs.existsSync(here) ? here : path.resolve(__dirname, '../../.env');
+}
 
 export function parseEnvFile(filePath: string): Record<string, string> {
     const env: Record<string, string> = {};

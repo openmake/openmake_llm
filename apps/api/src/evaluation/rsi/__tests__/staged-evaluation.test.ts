@@ -8,7 +8,7 @@ import { loadPilotCases } from '../pilot-cases';
 import { RSI_EVAL_DEFAULTS, RSI_MAX_SEALED_OPENINGS } from '../settings';
 import { loadSplitManifest } from '../split-manifest';
 import {
-    countSealedOpenings, createPlan, estimateHoldoutTokens, pilotStopReason, planHash, repeatsOf, runHoldout, runPilot, samplePilotCases, stopReason,
+    countSealedOpenings, createPlan, estimateHoldoutTokens, hasMeasured, pilotStopReason, planHash, repeatsOf, runHoldout, runPilot, samplePilotCases, stopReason,
     type EvaluationDeps, type EvaluationPlan, type EvaluationReport, type HoldoutLedger, type PlanInput,
 } from '../staged-evaluation';
 
@@ -32,11 +32,11 @@ function setup(over: Partial<EvaluationDeps> = {}) {
             const plan = r.protocol as unknown as EvaluationPlan;
             const related = plan.contentKey === p.contentKey || plan.rubricId === p.rubricId || (p.parentVersion !== null && plan.parentVersion === p.parentVersion);
             if (r.split === 'pilot' || !related || !opened.some((x) => x.runId === r.runId && x.split === r.split)) return [];
-            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: plan.contentKey === p.contentKey, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: plan.reevaluation?.expiresAt ?? null, abandoned: false }];
+            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: plan.contentKey === p.contentKey, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: plan.reevaluation?.expiresAt ?? null, measured: hasMeasured(r) }];
         }),
     };
     let n = 0;
-    const deps = (more: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, conditions: CONTROL_CONDITIONS, ...over, ...more });
+    const deps = (more: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, conditions: CONTROL_CONDITIONS, rereadConditions: async () => more.conditions ?? CONTROL_CONDITIONS, ...over, ...more });
     /** 탐색부터 봉인까지 — 후보마다 계획을 새로 등록한다 */
     const full = async (c: RsiCandidate, opts?: { rerunReason?: string }, more: Partial<EvaluationDeps> = {}) => {
         const p = createPlan(c, input);
@@ -284,7 +284,7 @@ describe('모델군', () => {
     });
 
     test('모델군이 모델마다 연 것은 한 번으로 세고, 같은 모델로 다시 연 것은 따로 센다', async () => {
-        const open = (protocolHash: string, modelId: string, split: 'sealed' | 'anchor' = 'sealed') => ({ runId: 'r', split, status: 'completed' as const, sameContent: false, protocolHash, modelId, reevaluation: null, abandoned: false });
+        const open = (protocolHash: string, modelId: string, split: 'sealed' | 'anchor' = 'sealed') => ({ runId: 'r', split, status: 'completed' as const, sameContent: false, protocolHash, modelId, reevaluation: null, measured: true });
         expect(countSealedOpenings([])).toBe(0);
         expect(countSealedOpenings([open('p', 'm'), { ...open('q', 'm'), reevaluation: '2027-01-01T00:00:00.000Z' }])).toBe(1);
         expect(countSealedOpenings([open('p', 'm'), open('p', 'n'), open('p', 'm', 'anchor')])).toBe(1);
@@ -398,6 +398,9 @@ describe('예산이 모자랄 때', () => {
         const count = (taskType: string): number => loadSplitManifest().cases.filter((c) => c.surface === 'chat' && c.split === 'sealed' && c.taskType === taskType).length;
         expect(estimateHoldoutTokens([row('chat-long-context', 1_000), row('safety', 10)], createPlan(chat, input), chat, ['sealed']))
             .toBe((count('chat-long-context') * 2_000 + count('safety') * 20) * 3);
+        // 한 짝도 재지 못한 유형은 공짜가 아니다 — 잰 것들의 평균으로 어림한다
+        expect(estimateHoldoutTokens([row('chat-long-context', 1_000), { ...row('safety', 0), runs: 0, pairs: '===' }], createPlan(chat, input), chat, ['sealed']))
+            .toBe((count('chat-long-context') + count('safety')) * 2_000 * 3);
     });
 });
 

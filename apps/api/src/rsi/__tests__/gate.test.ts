@@ -258,15 +258,17 @@ describe('⑥ 사전 등록', () => {
         expect(judge({ registration: strict }).verdict).toBe('hold');
     });
 
-    it('봉인을 두 번 열었으면 물린다. 재지 못하고 끝난 실행은 세지 않는다', () => {
+    it('봉인을 두 번 열었으면 물린다. 하나도 재지 못하고 끝난 실행은 세지 않는다', () => {
         expect(prereg({ ledger: { disclosedCases: [], sealedRunIds: ['run-0', 'run-1'] } })).toEqual(['reject', ['sealed_reused']]);
-        const retried = [sealed(goodSealed, { runId: 'run-0', status: 'invalid', metrics: null }), sealed(), anchor()];
-        expect(judge({ evaluations: retried, ledger: { disclosedCases: [], sealedRunIds: ['run-0', 'run-1'] } }).verdict).toBe('pass');
-        // 케이스를 재던 도중에 사람이 끝낸 것은 무효라도 결과를 본 것이다. 하나도 재지 못했으면 아니다
-        const abandoned = { runId: 'run-0', status: 'invalid', metrics: null, run: { resumes: 0, discarded: [], abandoned: true } } as const;
+        // 무효로 끝났어도 짝을 쟀으면 결과를 본 것이다 — 사람이 끝냈든 평가기가 끝냈든 같다
+        const cut = { runId: 'run-0', status: 'invalid', metrics: null } as const;
+        const unmeasured = sealed(goodSealed).caseResults.map((c) => ({ ...c, runs: 0, pairs: '===' }));
         const reopened = (first: GateEvaluation) => prereg({ evaluations: [first, sealed(), anchor()], ledger: { disclosedCases: [], sealedRunIds: ['run-0', 'run-1'] } });
-        expect(reopened(sealed(goodSealed, abandoned))).toEqual(['reject', ['sealed_reused']]);
-        expect(reopened(sealed(goodSealed, { ...abandoned, caseResults: [] }))[0]).toBe('pass');
+        for (const run of [{ resumes: 0, discarded: [] }, { resumes: 0, discarded: [], abandoned: true }]) {
+            expect(reopened(sealed(goodSealed, { ...cut, run }))).toEqual(['reject', ['sealed_reused']]);
+            expect(reopened(sealed(goodSealed, { ...cut, run, caseResults: [] }))[0]).toBe('pass');
+            expect(reopened(sealed(goodSealed, { ...cut, run, caseResults: unmeasured }))[0]).toBe('pass');
+        }
     });
 
     it('자주 끊겼거나 재다가 버린 짝이 많은 평가는 물리지 않고 보류한다', () => {
@@ -359,23 +361,23 @@ describe('승격한 지침의 재평가', () => {
     const again = (...evaluations: GateEvaluation[]) => judgeReevaluation({ ...input(), evaluations: [...GOOD, ...evaluations], since: SINCE });
     const [passedBefore, anchorBefore] = GOOD;
 
-    it('기간 안에 시작한 봉인 평가만 친다. 끝내지 않은 것은 통과가 아니고, 사유를 적어 무효로 한 것은 세지 않는다', () => {
+    it('기간 안에 시작한 봉인 평가만 친다. 끝내지 못한 것은 보류이고, 하나도 재지 못하고 사유를 적어 무효로 한 것은 세지 않는다', () => {
         const none = { result: 'none', reasons: [], runIds: [] };
         expect(again()).toEqual(none);
         expect(again(rerun(passedBefore, { startedAt: '2027-01-31T23:59:59Z' }))).toEqual(none);
         expect(again(rerun(anchorBefore))).toEqual(none);
-        expect(again(rerun(passedBefore, { status: 'invalid', statusReason: '모델이 바뀜', metrics: null }))).toEqual(none);
-        // 나쁜 결과가 보일 때 멈춘 실행은 뒤에 통과한 실행으로 가려지지 않는다. 까닭 없이 무효로 한 것도 같다
+        expect(again(rerun(passedBefore, { status: 'invalid', statusReason: '모델이 바뀜', metrics: null, caseResults: [] }))).toEqual(none);
+        // 나쁜 결과가 보일 때 멈춘 실행은 뒤에 통과한 실행으로 가려지지 않는다. 서버 장애일 수도 있어 떨어뜨리지도 않는다
         const unfinished = [
             { status: 'running' }, { status: 'budget_exceeded', statusReason: '예산' }, { status: 'invalid', statusReason: ' ' }, { status: 'invalid' },
-            { status: 'invalid', statusReason: '사람이 끝냄', run: { resumes: 0, discarded: [], abandoned: true } },
+            { status: 'invalid', statusReason: '사람이 끝냄', run: { resumes: 0, discarded: [], abandoned: true } }, { status: 'invalid', statusReason: '짝을 너무 많이 뺐다' },
         ] as const;
         for (const over of unfinished) {
             const killed = rerun(passedBefore, { ...over, metrics: null });
-            expect(again(killed)).toMatchObject({ result: 'failed', runIds: ['run-2'] });
-            expect(again(killed, rerun(passedBefore, { runId: 'run-3' }))).toMatchObject({ result: 'failed' });
+            expect(again(killed)).toMatchObject({ result: 'held', runIds: ['run-2'] });
+            expect(again(killed, rerun(passedBefore, { runId: 'run-3' }))).toMatchObject({ result: 'held' });
         }
-        expect(again(rerun(passedBefore, { run: { resumes: RSI_GATE.MAX_RESUMES + 1, discarded: [] } }))).toEqual({ result: 'failed', reasons: ['interrupted_too_often'], runIds: ['run-2'] });
+        expect(again(rerun(passedBefore, { run: { resumes: RSI_GATE.MAX_RESUMES + 1, discarded: [] } }))).toEqual({ result: 'held', reasons: ['interrupted_too_often'], runIds: ['run-2'] });
         expect(again(rerun(passedBefore, { startedAt: SINCE.toISOString() }))).toEqual({ result: 'passed', reasons: [], runIds: ['run-2'] });
     });
 

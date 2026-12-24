@@ -21,7 +21,7 @@ import { listExpiringPromotions, settleExpiringPromotions } from '../../../rsi/e
 import { judgeCandidate, readRing0Hash } from '../../../rsi/gate-runner';
 import { parseCandidate } from '../candidate';
 import { readCompanions } from '../companion-guidance';
-import { CONTROL_CONDITIONS } from '../controls';
+import { CONTROL_CONDITIONS, CONTROL_RUN } from '../controls';
 import { derivedSeed, type ArmExecutor } from '../paired-runner';
 import { createPreregistration } from '../preregistration';
 import { promptHashes } from '../real-executor';
@@ -72,7 +72,7 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
     };
     let n = 0;
     const deps = (over: Partial<EvaluationDeps> = {}): EvaluationDeps => ({
-        execute, store: new RsiEvaluationRepository(pool), ledger: new RsiHoldoutLedgerRepository(pool), runId: `run-${++n}`, conditions: CONTROL_CONDITIONS,
+        execute, store: new RsiEvaluationRepository(pool), ledger: new RsiHoldoutLedgerRepository(pool), runId: `run-${++n}`, ...CONTROL_RUN,
         preregister: createPreregistration({ candidates: new RsiCandidateRepository(pool), gate: new RsiGateRepository(pool) }, 'admin'), ...over,
     });
     const planFor = async (c: Awaited<ReturnType<typeof newCandidate>>, over: Partial<PlanInput> = {}) => createPlan(c, {
@@ -134,7 +134,7 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         const window = (await store.getPromotionWindow(c.id))!;
         expect(window).toMatchObject({ content, surface: 'agent_task', rubricId: c.rubricId });
         const again = await planFor(c, { reevaluation: { expiresAt: window.expiresAt } });
-        const run = () => runReevaluation(c, again, { execute, store, ledger, runId: `run-${++n}`, conditions: CONTROL_CONDITIONS, promotionWindow: (id) => store.getPromotionWindow(id) });
+        const run = () => runReevaluation(c, again, { execute, store, ledger, runId: `run-${++n}`, ...CONTROL_RUN, promotionWindow: (id) => store.getPromotionWindow(id) });
         expect((await run()).stoppedBecause).toBeNull();
         await expect(run()).rejects.toThrow(/이미 했다/);
 
@@ -154,11 +154,12 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
     });
 
     const RERUN_REASON = '모델 서버가 재시작돼 끊겼다';
-    const nextCommit = { conditions: { ...CONTROL_CONDITIONS, commit: 'next-commit' } };
+    const next = { ...CONTROL_CONDITIONS, commit: 'next-commit' };
+    const nextCommit = { conditions: next, rereadConditions: async () => next };
     it.each([
         ['다 재고 적지 못했으면 같은 조건으로 잇고, 실행은 하나로 남는다', 'finish', {}, undefined, [['completed', null]]],
         ['하나도 적지 못했고 커밋이 바뀌었으면 사유를 적고 다시 재며, 앞의 것은 세지 않는다', 'progress', nextCommit, RERUN_REASON, [['invalid', `다시 잼: ${RERUN_REASON}`], ['completed', null]]],
-    ] as const)('만료 정리가 재평가를 알아보고 만료일을 늘린다. 끝내지 못한 것은 통과하지 못한 것이다 — %s', async (_n, diesAt, over, reason, reevaluated) => {
+    ] as const)('만료 정리가 재평가를 알아보고 만료일을 늘린다. 끝내지 못한 것은 통과가 아니다 — %s', async (_n, diesAt, over, reason, reevaluated) => {
         const c = await newCandidate();
         const plan = await planFor(c);
         await runPilot(c, plan, deps());
@@ -169,7 +170,7 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         const store = new RsiEvaluationRepository(pool);
         const again = await planFor(c, { reevaluation: { expiresAt: (await store.getPromotionWindow(c.id))!.expiresAt } });
         const run = (more: Partial<Parameters<typeof runReevaluation>[2]> = {}, rerunReason?: string) => runReevaluation(
-            c, again, { execute, store, ledger: new RsiHoldoutLedgerRepository(pool), runId: `run-${++n}`, conditions: CONTROL_CONDITIONS, promotionWindow: (id) => store.getPromotionWindow(id), ...more }, { rerunReason });
+            c, again, { execute, store, ledger: new RsiHoldoutLedgerRepository(pool), runId: `run-${++n}`, ...CONTROL_RUN, promotionWindow: (id) => store.getPromotionWindow(id), ...more }, { rerunReason });
         // 봉인을 읽은 뒤 결과를 적지 못하고 죽었다
         await expect(run({ store: Object.assign(Object.create(store) as RsiEvaluationRepository, { [diesAt]: async () => { throw new Error('강제 종료'); } }) })).rejects.toThrow('강제 종료');
         applySettingsOverlay({ RSI_ENABLED: 'true' });

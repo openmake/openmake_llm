@@ -35,11 +35,11 @@ function setup() {
         listOpenings: async (p) => store.rows.flatMap((r) => {
             const stored = r.protocol as unknown as EvaluationPlan;
             if (r.split === 'pilot' || !(stored.contentKey === p.contentKey || stored.rubricId === p.rubricId) || !opened.some((x) => x.runId === r.runId && x.split === r.split)) return [];
-            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: stored.contentKey === p.contentKey, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: null, abandoned: r.run?.abandoned === true && hasMeasured(r) }];
+            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: stored.contentKey === p.contentKey, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: null, measured: hasMeasured(r) }];
         }),
     };
     let n = 0;
-    const deps = (over: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: steady, store, ledger, preregister: async () => undefined, runId: `r${++n}`, conditions: CONDITIONS, ...over });
+    const deps = (over: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: steady, store, ledger, preregister: async () => undefined, runId: `r${++n}`, conditions: CONDITIONS, rereadConditions: async () => over.conditions ?? CONDITIONS, ...over });
     const lineage = { contentKey: plan.contentKey, rubricId: plan.rubricId, parentVersion: null };
     return { store, opened, ledger, deps, openings: async () => countSealedOpenings(await ledger.listOpenings(lineage)), rows: () => store.rows.map((r) => `${r.split}:${r.status}:${r.runId}`) };
 }
@@ -135,6 +135,38 @@ describe('봉인·앵커', () => {
         await runPilot(candidate, plan, deps({ conditions }));
         await expect(runHoldout(candidate, plan, deps({ conditions }))).rejects.toThrow(/봉인은/);
         expect([opened, rows()]).toEqual([[], ['pilot:completed:r1']]);
+    });
+
+    test('조건을 읽은 뒤 봉인을 열기까지 사이에 바꾼 것이 있으면 열지 않는다. 바뀐 채로 탐색을 했어도 그렇다', async () => {
+        const { opened, deps, rows } = setup();
+        await runPilot(candidate, plan, deps());
+        for (const [changed, message] of [[{ localChanges: 'd' }, /커밋하지 않은 변경/], [{ commit: 'other' }, /커밋이 다르다/], [{ commit: null }, /커밋을 알 수 없어/]] as const) {
+            await expect(runHoldout(candidate, plan, deps({ rereadConditions: async () => ({ ...CONDITIONS, ...changed }) }))).rejects.toThrow(message);
+        }
+        expect([opened, rows()]).toEqual([[], ['pilot:completed:r1']]);
+    });
+
+    test('재는 동안 바뀐 채로 끝난 봉인은 무효로 적고, 본 것으로 친다. 앵커를 열기 전에 바뀐 것도 열지 않는다', async () => {
+        const { store, deps, rows } = setup();
+        await runPilot(candidate, plan, deps());
+        let reads = 0;
+        const report = await runHoldout(candidate, plan, deps({ rereadConditions: async () => (reads++ ? { ...CONDITIONS, env: { OMK_A: 'h2' } } : CONDITIONS) }));
+        expect(report.stoppedBecause).toBe('평가가 끝까지 돌지 못했다');
+        expect(rows()).toEqual(['pilot:completed:r1', 'sealed:invalid:r2']);
+        expect(store.rows.at(-1)!.finish).toMatchObject({ metrics: null, statusReason: expect.stringMatching(/^재는 동안 실행 조건이 바뀌었다.*OMK_A/) });
+        await expect(runHoldout(candidate, plan, deps(), { rerunReason: REASON })).rejects.toThrow(/이미 거쳤다/);
+    });
+
+    test('다 쟀는데 git 을 읽지 못하면 버리지 않고 멈춘다 — 다시 돌리면 잰 것 그대로 끝낸다', async () => {
+        const { store, deps, rows } = setup();
+        await runPilot(candidate, plan, deps());
+        let reads = 0;
+        await expect(runHoldout(candidate, plan, deps({ rereadConditions: async () => (reads++ ? { ...CONDITIONS, commit: null } : CONDITIONS) }))).rejects.toThrow(EvaluationPausedError);
+        expect(rows().at(-1)).toBe('sealed:running:r2');
+        const execute = jest.fn(steady);
+        expect((await runHoldout(candidate, plan, deps({ execute }))).stoppedBecause).toBeNull();
+        expect(execute.mock.calls.every(([r]) => r.split === 'anchor')).toBe(true);
+        expect(store.rows.find((r) => r.split === 'sealed')!.finish).toEqual((await uninterrupted()).sealed);
     });
 
     test('첫 짝 전에 멈추라는 신호가 오면 봉인을 열지 않는다', async () => {
@@ -288,8 +320,33 @@ describe('탐색', () => {
         await expect(runPilot(candidate, plan, deps({ execute: diesAfter('pilot', 8) }))).rejects.toThrow(EvaluationPausedError);
         const notices: string[] = [];
         await runPilot(candidate, plan, deps({ conditions: { ...CONDITIONS, commit: 'other' }, notify: (m) => notices.push(m) }));
-        expect(rows()).toEqual(['pilot:completed:r1', 'pilot:running:r3', 'pilot:completed:r4']);
+        // 잇지 않은 것은 닫는다 — 쓴 토큰과, 재다가 끊긴 짝의 어림은 새로 시작한 것의 예산에 든다
+        expect(rows()).toEqual(['pilot:completed:r1', 'pilot:invalid:r3', 'pilot:completed:r4']);
+        expect(store.rows[1].finish).toMatchObject({ statusReason: expect.stringMatching(/^잇지 않고 새로 시작함 — .*커밋이 다르다/), metrics: null, comparedCases: 4 });
         expect(notices).toEqual([expect.stringMatching(/새로 시작한다.*커밋이 다르다/)]);
+    });
+
+    test('한 짝도 재지 못한 케이스도 runs 0 으로 기록에 남고, 견준 케이스 수에는 들지 않는다', async () => {
+        const { store, deps } = setup();
+        const [lost] = Object.values((await uninterrupted()).pilot!.caseResults).map((c) => c.key);
+        await runPilot(candidate, plan, deps({ execute: async (r) => { if (r.case.key === lost && r.arm === 'baseline') throw new Error('503'); return steady(r); } }));
+        const { finish } = store.rows[0];
+        expect(finish!.caseResults.find((c) => c.key === lost)).toMatchObject({ runs: 0, pairs: '-'.repeat(plan.pilot.repeats) });
+        expect(finish).toMatchObject({ status: 'completed', comparedCases: finish!.plannedCases - 1, excludedPairs: plan.pilot.repeats });
+    });
+
+    test('강제로 끝난 탐색을 잇지 않고 닫을 때는 재다가 끊긴 짝의 토큰을 어림해 더한다', async () => {
+        const { store, deps } = setup();
+        const { progress } = MemoryEvaluationStore.prototype;
+        let saved = 0;
+        store.progress = async function (...args) { if (++saved > 5) throw new Error('강제 종료'); return progress.apply(this, args); };
+        await expect(runPilot(candidate, plan, deps())).rejects.toThrow('강제 종료');
+        store.progress = progress;
+        const [{ spentTokens, run }] = store.rows;
+        expect(run!.inFlight).not.toBeNull();
+        await runPilot(candidate, plan, deps({ conditions: { ...CONDITIONS, commit: 'other' } }));
+        expect(store.rows[0].status).toBe('invalid');
+        expect(store.rows[0].finish!.spentTokens).toBeGreaterThan(spentTokens);
     });
 
     test('멈추라고 하면 도는 짝은 버리고 멈춘다 — 신호에 같이 죽은 실행을 한쪽의 실패로 적지 않고, 쓴 토큰은 센다', async () => {
@@ -361,7 +418,10 @@ describe('쌍 평가 실행기', () => {
         expect(seen.at(-1)?.cases.map((c) => c.pairs.length)).toEqual([1, 1, 1, 1]);
         const scattered = await runPairedEvaluation(options({ execute: flaky((n) => n % 20 === 3), outage: OUTAGE }));
         expect(scattered).toMatchObject({ status: 'completed', excludedPairs: 3, excludedByArm: { baselineOnly: 0, both: 3 } });
-        expect(scattered.outcomes.some((o) => o.pairs.includes('='))).toBe(false);
+        // 어느 쪽을 재지 못했는지는 끝난 기록에도 남는다 — 한 짝도 재지 못한 케이스도 그렇다
+        expect(scattered.unmeasured).toMatchObject([{ key: 'd:3', runs: 0, pairs: '===' }]);
+        const once = await runPairedEvaluation(options({ execute: flaky((n, arm) => n === 3 || (n === 24 && arm === 'baseline')), outage: OUTAGE }));
+        expect(['d:3', 'd:4'].map((key) => once.outcomes.find((o) => o.key === key)!.pairs.replace(/[^=-]/g, '.'))).toEqual(['=..', '.-.']);
     });
 
     test('허용치에 닿은 뒤의 장애도 결과를 버리지 않고 멈춘다. 장애가 아니면 그대로 버린다', async () => {
@@ -382,20 +442,29 @@ describe('쌍 평가 실행기', () => {
             const run = () => runPairedEvaluation(options({ execute: stuck(['d:4', 'd:5', 'd:6']), outage: OUTAGE, maxExcludedRatio, resume: saved, budget: new TokenBudget(1_000_000, saved?.spentTokens), onPair: async (p) => { saved = p; } }));
             for (let i = 1; i <= RSI_OUTAGE_STRIKES; i++) {
                 await expect(run()).rejects.toThrow(/잇달아 3개/);
-                expect(saved?.outages).toEqual({ 'd:4': i, 'd:5': i, 'd:6': i });
+                expect(saved?.outages).toEqual({ 'd:4#0': i, 'd:5#0': i, 'd:6#0': i });
             }
             const report = await run();
             expect(report.status).toBe(status);
-            if (status === 'completed') expect(report).toMatchObject({ excludedPairs: 9, excludedByArm: { baselineOnly: 0, both: 9 } });
+            if (status === 'completed') expect(report).toMatchObject({ excludedPairs: 9, excludedByArm: { baselineOnly: 0, both: 9 }, unmeasured: ['d:4', 'd:5', 'd:6'].map((key) => ({ key, runs: 0, pairs: '===' })) });
         });
 
+    test('앞 반복에서 멈추게 한 적이 있어도 끝내 쟀으면, 다음 반복의 장애에는 다시 멈춘다', async () => {
+        const outages = { 'd:1#0': 2, 'd:2#0': 2, 'd:3#0': 2 };
+        const measured: PairedProgress = { cases: [], spentTokens: 0, inFlight: null, discarded: [], outages };
+        // 반복 0 은 모두 재고 반복 1 의 앞부분에서 끊긴다
+        await expect(runPairedEvaluation(options({ execute: flaky((n) => n >= 21), outage: OUTAGE, resume: measured, onPair: async (p) => { Object.assign(measured, p); } }))).rejects.toThrow(/잇달아 3개/);
+        expect(measured.outages).toEqual({ ...outages, 'd:1#1': 1, 'd:2#1': 1, 'd:3#1': 1 });
+        expect(measured.cases.map((c) => c.pairs.length)).toEqual([2, ...Array.from({ length: 19 }, () => 1)]);
+    });
+
     test('막힌 케이스를 지난 뒤의 진짜 장애에는 다시 멈춘다', async () => {
-        const saved: PairedProgress = { cases: [], spentTokens: 0, inFlight: null, discarded: [], outages: { 'd:1': 2, 'd:2': 2 } };
+        const saved: PairedProgress = { cases: [], spentTokens: 0, inFlight: null, discarded: [], outages: { 'd:1#0': 2, 'd:2#0': 2 } };
         let last: PairedProgress | undefined;
         // d:1·d:2 는 세지 않고, 그 뒤의 d:3·d:4·d:5 가 장애로 남는다
         await expect(runPairedEvaluation(options({ execute: flaky((n) => n >= 1), outage: OUTAGE, resume: saved, onPair: async (p) => { last = p; } }))).rejects.toThrow(/잇달아 3개/);
         expect(last?.cases.map((c) => [c.key, c.pairs.length])).toEqual([['d:0', 1], ['d:1', 1], ['d:2', 1]]);
-        expect(last?.outages).toEqual({ 'd:1': 2, 'd:2': 2, 'd:3': 1, 'd:4': 1, 'd:5': 1 });
+        expect(last?.outages).toEqual({ 'd:1#0': 2, 'd:2#0': 2, 'd:3#0': 1, 'd:4#0': 1, 'd:5#0': 1 });
     });
 
     test('후보만 재지 못한 짝은 후보가 먼저든 나중이든 실패로 남고, 장애의 이어짐을 끊는다', async () => {

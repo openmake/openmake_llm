@@ -19,7 +19,9 @@ import { createPlan, hasMeasured, runHoldout, runPilot, type EvaluationDeps, typ
 
 export const SIMULATED_MODEL = 'simulated-model';
 /** 가상 모델은 코드·환경에 기대지 않는다 — 봉인이 요구하는 모양만 갖춘다 */
-export const CONTROL_CONDITIONS: RsiRunConditions = { commit: 'simulated', localChanges: null, timeoutMs: 0, maxTokensPerCase: 0, env: {} };
+export const CONTROL_CONDITIONS: RsiRunConditions = { commit: 'simulated', localChanges: null, hiddenFiles: [], timeoutMs: 0, maxTokensPerCase: 0, env: {} };
+/** 평가 함수에 주는 꼴 — 도는 동안 바뀌지 않는다 */
+export const CONTROL_RUN = { conditions: CONTROL_CONDITIONS, rereadConditions: async (): Promise<RsiRunConditions> => CONTROL_CONDITIONS };
 
 interface SimulatedEffect {
     /** 통과 확률에 더하는 값 */
@@ -136,7 +138,7 @@ export async function runControl(name: ControlName, seed: number = RSI_EVAL_DEFA
     const candidate = controlCandidate(name);
     const model = { id: SIMULATED_MODEL, version: '1' };
     const plan = createPlan(candidate, { models: { pilot: model, holdout: model }, prompts: { baseline: 'simulated', candidate: `simulated+${name}` }, seed });
-    const deps: EvaluationDeps = { execute: simulatedExecutor, store: new MemoryEvaluationStore(), ledger: NO_LEDGER, preregister: NO_REGISTRATION, runId: `control-${name}-${seed}`, conditions: CONTROL_CONDITIONS, virtualCases, ...over };
+    const deps: EvaluationDeps = { execute: simulatedExecutor, store: new MemoryEvaluationStore(), ledger: NO_LEDGER, preregister: NO_REGISTRATION, runId: `control-${name}-${seed}`, ...CONTROL_RUN, virtualCases, ...over };
     const pilot = await runPilot(candidate, plan, deps);
     if (pilot.stoppedBecause) return pilot;
     const holdout = await runHoldout(candidate, plan, deps);

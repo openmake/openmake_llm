@@ -37,6 +37,8 @@ export interface RsiRunConditions {
     commit: string | null;
     /** 추적 파일의 커밋하지 않은 변경 — 없으면 null */
     localChanges: string | null;
+    /** git 이 변경을 보지 않게 표시한 추적 파일(처음 몇 개) — 있으면 localChanges 를 믿을 수 없다 */
+    hiddenFiles: string[];
     timeoutMs: number;
     maxTokensPerCase: number;
     /** 서버 코드가 읽는 환경 변수의 이름 → 값의 해시. 비밀은 있다는 것만 적는다 */
@@ -51,7 +53,7 @@ export interface RsiRunState {
     discarded: string[];
     /** 지금 재고 있는 짝 — 여기 남은 채 끊겼으면 버려진 것이다 */
     inFlight: string | null;
-    /** 케이스마다 장애로 보고 멈추게 한 횟수 */
+    /** 짝(케이스#반복)마다 장애로 보고 멈추게 한 횟수 */
     outages: Record<string, number>;
     /** 사람이 끝내기로 한 평가 */
     abandoned?: true;
@@ -90,11 +92,11 @@ export interface RsiEvaluationFinish {
     /** 이 분할에 쓴 토큰(버린 실행 포함) */
     spentTokens: number;
     metrics: RsiEvaluationMetrics | null;
-    /** 케이스 키와 통과 수만 — 본문·답변·실패 사유를 싣지 않는다 */
+    /** 케이스 키와 통과 수만 — 본문·답변·실패 사유를 싣지 않는다. 한 짝도 재지 못한 케이스는 runs 가 0 이고, 뺀 짝의 표시(pairs)가 남는다 */
     caseResults: ReadonlyArray<Record<string, string | number>>;
 }
 
-/** 도는 동안 적는 것 — 판정에 쓰는 수치는 없다. case_results 에는 뺀 짝만 있는 케이스(runs 0)도 들어간다 */
+/** 도는 동안 적는 것 — 판정에 쓰는 수치는 없다 */
 export type RsiEvaluationProgress = Pick<RsiEvaluationFinish, 'plannedCases' | 'comparedCases' | 'excludedPairs' | 'spentTokens' | 'caseResults'> & { run: RsiRunState };
 
 /** 한 후보를 재는 실행이 하나뿐이게 하는 잠금 — 프로세스가 죽으면 연결과 함께 풀린다 */
@@ -179,16 +181,21 @@ export class RsiEvaluationRepository extends BaseRepository {
         if (rowCount !== 1) throw new Error(`진행 중인 평가 기록이 없다: ${runId}/${split}`);
     }
 
-    /** 잠금을 잡는다 — 다른 실행이 쥐고 있으면 null. 잠금은 연결에 묶이므로 풀 때까지 연결 하나를 따로 쓴다 */
-    async tryLock(key: string): Promise<RsiRunLock | null> {
+    /**
+     * 잠금을 잡는다 — 다른 실행이 쥐고 있으면 null. 잠금은 연결에 묶이므로 풀 때까지 연결 하나를 따로 쓴다.
+     * 사이에 트랜잭션 방식의 풀러가 있으면 질의마다 서버 쪽 연결이 달라져 잠금이 지켜지지 않는다 — 잡은 연결이 아닌 곳이 답하면 잃은 것으로 본다.
+     */
+    async tryLock(key: string, checkTimeoutMs = LOCK_CHECK_TIMEOUT_MS): Promise<RsiRunLock | null> {
         const client = await this.pool.connect();
         let lost: Error | null = null;
+        let backend: number;
         const onError = (e: Error): void => { lost = e; };
         client.on('error', onError);
         const giveBack = (): void => { client.off('error', onError); client.release(lost ?? undefined); };
         try {
-            const r = await client.query<{ locked: boolean }>('SELECT pg_try_advisory_lock(hashtext($1)) AS locked', [`rsi-eval:${key}`]);
+            const r = await client.query<{ locked: boolean; pid: number }>('SELECT pg_try_advisory_lock(hashtext($1)) AS locked, pg_backend_pid() AS pid', [`rsi-eval:${key}`]);
             if (!r.rows[0].locked) { giveBack(); return null; }
+            backend = r.rows[0].pid;
         } catch (e) {
             giveBack();
             throw e;
@@ -196,7 +203,11 @@ export class RsiEvaluationRepository extends BaseRepository {
         return {
             assertHeld: async () => {
                 // 노는 연결은 끊겨도 스스로 알려 주지 않는다 — 물어봐야 안다
-                if (!lost) await client.query({ text: 'SELECT 1', query_timeout: LOCK_CHECK_TIMEOUT_MS } as QueryConfig).catch((e: Error) => { lost = e; });
+                if (!lost) {
+                    await client.query<{ pid: number }>({ text: 'SELECT pg_backend_pid() AS pid', query_timeout: checkTimeoutMs } as QueryConfig).then(({ rows }) => {
+                        if (rows[0].pid !== backend) lost = new Error('잠금을 잡은 연결이 아닌 곳이 답했다 — DATABASE_URL 이 트랜잭션 방식의 풀러를 가리키면 DB 에 바로 붙인다');
+                    }).catch((e: Error) => { lost = e; });
+                }
                 if (lost) throw new Error(`DB 연결이 끊겨 평가의 잠금을 잃었다: ${lost.message}`);
             },
             release: async () => {

@@ -164,7 +164,7 @@ export function createLab(now: () => { server: E2eServer; model: FakeModel; admi
         const { createPreregistration } = await import('../../../evaluation/rsi/preregistration');
         const { basePromptTexts, promptHashes } = await import('../../../evaluation/rsi/real-executor');
         const { derivedSeed } = await import('../../../evaluation/rsi/paired-runner');
-        const { CONTROL_CONDITIONS, virtualCases } = await import('../../../evaluation/rsi/controls');
+        const { CONTROL_RUN, virtualCases } = await import('../../../evaluation/rsi/controls');
         const { RsiEvaluationRepository } = await import('../../../data/repositories/rsi-evaluation-repository');
         const { RsiHoldoutLedgerRepository } = await import('../../../data/repositories/rsi-holdout-ledger-repository');
         const { RsiCandidateRepository } = await import('../../../data/repositories/rsi-candidate-repository');
@@ -185,7 +185,7 @@ export function createLab(now: () => { server: E2eServer; model: FakeModel; admi
             ...(borrowed ? { budgetTokens: 1_000_000 } : {}), ...(window ? { reevaluation: { expiresAt: window.expiresAt } } : {}),
         });
         const deps = {
-            store, ledger: new RsiHoldoutLedgerRepository(pool), runId: `e2e-${kind}-${id}`, conditions: CONTROL_CONDITIONS,
+            store, ledger: new RsiHoldoutLedgerRepository(pool), runId: `e2e-${kind}-${id}`, ...CONTROL_RUN,
             virtualCases: (...[split, filter]: Parameters<typeof virtualCases>) => virtualCases(split, borrowed ? { ...filter, surfaces: ['agent_task'] } : filter),
             preregister: createPreregistration({ candidates: new RsiCandidateRepository(pool), gate: new RsiGateRepository(pool) }, 'admin'),
             execute: async (req: { case: { key: string }; arm: string }) => ({

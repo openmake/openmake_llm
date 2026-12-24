@@ -21,7 +21,8 @@ jest.mock('../real-executor', () => ({
 let mockProbes: Partial<PreflightProbes> = {};
 jest.mock('../preflight-probes', () => ({ createPreflightProbes: () => mockProbes }));
 jest.mock('../arm-probe', () => ({ installArmProbe: () => ({ uninstall: () => undefined }) }));
-jest.mock('../run-conditions', () => ({ readRunConditions: async (o: { timeoutMs: number; maxTokensPerCase: number }) => ({ commit: 'g', localChanges: null, env: {}, timeoutMs: o.timeoutMs, maxTokensPerCase: o.maxTokensPerCase }) }));
+const mockCommit = { now: 'g' };
+jest.mock('../run-conditions', () => ({ readRunConditions: async (o: { timeoutMs: number; maxTokensPerCase: number }) => ({ commit: mockCommit.now, localChanges: null, env: {}, timeoutMs: o.timeoutMs, maxTokensPerCase: o.maxTokensPerCase }) }));
 const mockPoolEnd = jest.fn(async () => undefined);
 jest.mock('pg', () => ({ Pool: class { on() { return this; } async query() { return { rows: [] }; } end() { return mockPoolEnd(); } } }));
 
@@ -32,7 +33,7 @@ const PASSING: Partial<PreflightProbes> = {
     pendingMigrations: async () => [], ring0Problem: async () => null, treeProblem: async () => null, registrationRefusal: async () => null, formProblems: async () => [],
     holdout: async () => { throw new Error('아직 탐색이 없다'); }, reevaluation: async () => { throw new Error('재평가가 아니다'); },
     proposalModel: async () => 'proposer', judgeModel: () => 'judge', agentModel: async () => ({ modelId: 'm' }), gatewayModels: async () => ['m'],
-    accountExists: async () => true, sandboxProblem: async () => null, driftedCases: () => [], measured: async () => [],
+    accountExists: async () => true, accountProblem: async () => null, sandboxProblem: async () => null, driftedCases: () => [], measured: async () => [],
 };
 const { argv } = process;
 const databaseUrl = process.env.DATABASE_URL;
@@ -85,6 +86,10 @@ describe('점검이 막으면 시작하지 않는다', () => {
         expect(logs.at(-1)).toMatch(/막힌 것.*작업 트리/);
         await expect(run('--stage', 'pilot', '--timeout-ms', '9000')).rejects.toThrow('단계가 시작됐다');
         expect(stages.pilot.mock.calls[0][2]).toMatchObject({ conditions: { commit: 'g', timeoutMs: 9_000, maxTokensPerCase: 2_000 } });
+        // 처음 읽은 것을 되돌려 주지 않고 그때그때 다시 읽는다
+        mockCommit.now = 'later';
+        expect(await stages.pilot.mock.calls[0][2].rereadConditions()).toMatchObject({ commit: 'later', timeoutMs: 9_000, maxTokensPerCase: 2_000 });
+        mockCommit.now = 'g';
         expect(mockCreateCaseRunner).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 9_000, maxTokensPerCase: 2_000 }));
     });
 });

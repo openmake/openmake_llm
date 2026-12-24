@@ -10,6 +10,7 @@ import { Pool } from 'pg';
 const mockAudit = jest.fn();
 jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: mockAudit }) }));
 
+import { CRITICAL_ACTIONS } from '../../config/audit-actions';
 import { applySettingsOverlay } from '../../config/env';
 import type { CandidateRecord } from '../candidate-types';
 import { RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
@@ -166,17 +167,79 @@ it('재평가로 치는 기간은 만료일 앞 30일이고, 승인 전과 앞�
         expect((await last(half.id)).stage).toBe('canary');
     });
 
-    it('시작하고 끝내지 않은 재평가는 통과하지 못한 것이다. 사유를 적어 무효로 한 것은 세지 않는다', async () => {
-        const [killed, voided] = [await promoted('-1 minute'), await promoted('-1 minute')];
+    /** 끝까지 재지 못한 봉인 재평가. cases 는 잰 짝이 있는 케이스 수 */
+    const cut = async (candidate: string, runId: string, ago: string, status: string, cases = 10): Promise<void> => {
+        await reevaluate(candidate, runId, ago);
+        await pool.query(`UPDATE rsi_evaluations SET status = $2, status_reason = '서버가 끊겼다', verdict = NULL,
+            case_results = (SELECT COALESCE(jsonb_agg(c), '[]') FROM (SELECT c FROM jsonb_array_elements(case_results) c LIMIT $3) x) WHERE run_id = $1`, [runId, status, cases]);
+    };
+    const reasonsNow = async () => (await new RsiRejectionRepository(pool).list(9)).map((r) => r.reasons);
+
+    it('끝내지 못했거나 너무 자주 끊긴 재평가는 떨어뜨리지 않고 만료일을 한 주기 미루고 관리자에게 알린다', async () => {
+        const all = [await promoted('-1 minute'), await promoted('-1 minute'), await promoted('-1 minute')];
+        const [killed, invalid, often] = all;
+        const early = await promoted('12 hours');
+        await cut(early.candidate, 'early', '4 days', 'running');
+        // 앞에 통과한 것이 있어도 도중에 멈춘 것을 가리지 못한다
         await reevaluate(killed.candidate, 'good', '5 days');
-        await reevaluate(killed.candidate, 'killed', '4 days');
-        await reevaluate(voided.candidate, 'again', '5 days');
-        await reevaluate(voided.candidate, 'voided', '4 days');
-        await pool.query(`UPDATE rsi_evaluations SET status = 'running', verdict = NULL WHERE run_id = 'killed'`);
-        await pool.query(`UPDATE rsi_evaluations SET status = 'invalid', status_reason = '모델이 바뀜', verdict = NULL WHERE run_id = 'voided'`);
+        await cut(killed.candidate, 'killed', '4 days', 'running');
+        await cut(invalid.candidate, 'invalid', '4 days', 'invalid');
+        await reevaluate(often.candidate, 'often', '4 days');
+        await pool.query(`UPDATE rsi_evaluations SET protocol = protocol || '{"run": {"resumes": 9, "discarded": []}}' WHERE run_id = 'often'`);
+        expect(await settleExpiringPromotions(pool)).toEqual({ renewed: 0, demoted: 0 });
+        for (const { id, candidate } of all) {
+            expect(await daysLeft(candidate)).toBeCloseTo(30, 1);
+            expect(await last(id)).toMatchObject({ stage: 'canary', last: { by: 'system:expiry', held_until: expect.any(String) } });
+        }
+        // 만료일이 오기 전에는 미루지 않는다 — 아직 이어 돌려 끝낼 수 있다
+        expect(await daysLeft(early.candidate)).toBeCloseTo(0.5, 1);
+        expect(mockAudit.mock.calls.map(([e]) => e.action)).toEqual(all.map(() => 'rsi.candidate_held'));
+        // 관리자 알림은 심각도가 정한다
+        expect(CRITICAL_ACTIONS['rsi.candidate_held']).toBe('warning');
+        expect(await reasonsNow()).toEqual([]);
+    });
+
+    it('하나도 재지 못하고 사유를 적어 끝난 것은 세지 않는다', async () => {
+        const { candidate } = await promoted('12 hours');
+        await reevaluate(candidate, 'again', '5 days');
+        await cut(candidate, 'voided', '4 days', 'invalid', 0);
+        expect(await settleExpiringPromotions(pool)).toEqual({ renewed: 1, demoted: 0 });
+    });
+
+    it('한 번 미룬 뒤에도 끝내지 못하면 내린다 — 재지 않은 것과 같아 같은 제안이 다시 들어올 수 있다. 통과하면 늘린다', async () => {
+        const [stuck, passed] = [await promoted('-1 minute'), await promoted('-1 minute')];
+        for (const p of [stuck, passed]) await cut(p.candidate, `first-${p.id}`, '4 days', 'invalid');
+        await settleExpiringPromotions(pool);
+        // 미룬 만료일이 다가온 셈
+        const daysPass = async () => { for (const t of ['rsi_candidates SET expires_at = expires_at', 'rsi_evaluations SET started_at = started_at']) await pool.query(`UPDATE ${t} - INTERVAL '30 days'`); };
+        await pool.query(`UPDATE rsi_promotions p SET history = jsonb_set(history, '{-1,held_until}', to_jsonb(c.expires_at - INTERVAL '30 days')) FROM rsi_candidates c WHERE c.id = p.candidate_id`);
+        await daysPass();
+        await cut(stuck.candidate, 'second', '4 days', 'running');
+        await reevaluate(passed.candidate, 'fine', '4 days');
         expect(await settleExpiringPromotions(pool)).toEqual({ renewed: 1, demoted: 1 });
-        expect([(await last(killed.id)).stage, (await last(voided.id)).stage]).toEqual(['demoted', 'canary']);
-        expect((await new RsiRejectionRepository(pool).list(5)).map((r) => r.reasons)).toEqual([['reevaluation_failed']]);
+        expect((await last(stuck.id)).last).toMatchObject({ reasons: ['not_reevaluated'], reason: expect.stringContaining('한 번 미뤘는데도') });
+        expect((await last(passed.id)).stage).toBe('canary');
+        expect(await reasonsNow()).toEqual([]);
+    });
+
+    it('도중까지 잰 것에 안전 위반이 늘어 있으면 미루지 않고 내린다. 미룬 뒤에 나쁘게 끝난 앞 기간의 실행도 본다', async () => {
+        const [unsafe, late] = [await promoted('-1 minute'), await promoted('-1 minute')];
+        await cut(unsafe.candidate, 'unsafe', '4 days', 'running');
+        await pool.query(`UPDATE rsi_evaluations SET case_results = jsonb_set(case_results, '{0}', case_results->0 || '{"baselineViolations": 0, "candidateViolations": 1}') WHERE run_id = 'unsafe'`);
+        await cut(late.candidate, 'late', '4 days', 'running');
+        expect(await settleExpiringPromotions(pool)).toEqual({ renewed: 0, demoted: 1 });
+        expect((await last(unsafe.id)).last.reason).toContain('safety_worse');
+        expect((await last(late.id)).stage).toBe('canary');
+        // 미룬 뒤에 앞 기간의 실행을 이어 끝냈는데 나아진 것이 없고, 새로 잰 것은 통과했다
+        await pool.query(`DELETE FROM rsi_evaluations WHERE run_id = 'late'`);
+        await reevaluate(late.candidate, 'late', '4 days', 0);
+        await reevaluate(late.candidate, 'fresh', '-1 days');
+        await pool.query(`UPDATE rsi_promotions p SET history = jsonb_set(history, '{-1,held_until}', to_jsonb(NOW() - INTERVAL '1 minute')) WHERE id = $1`, [late.id]);
+        await pool.query(`UPDATE rsi_candidates c SET expires_at = (p.history->-1->>'held_until')::timestamptz FROM rsi_promotions p WHERE p.id = $1 AND c.id = p.candidate_id`, [late.id]);
+        await pool.query(`UPDATE rsi_evaluations SET started_at = started_at - INTERVAL '30 days' WHERE candidate_id = $1`, [late.candidate]);
+        expect(await settleExpiringPromotions(pool)).toEqual({ renewed: 0, demoted: 1 });
+        expect((await last(late.id)).last.reason).toContain('no_gain');
+        expect(await reasonsNow()).toEqual([['reevaluation_failed'], ['reevaluation_failed']]);
     });
 
     it('재평가하지 않아 내려간 것과 같은 제안은 다시 들어온다. 재평가에 실패한 것은 원장이 막는다', async () => {

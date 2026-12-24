@@ -89,6 +89,8 @@ const BASE_AUDIT_ACTION_SEVERITY = {
     'rsi.candidate_rolled_back': null,
     'rsi.candidate_demoted': 'warning',
     'rsi.candidate_renewed': null,
+    // 재평가를 끝내지 못해 만료일을 한 번 미뤘다 — 그 안에 다시 재지 않으면 내려간다
+    'rsi.candidate_held': 'warning',
     'rsi.candidate_paused': 'warning',
     'rsi.candidate_resumed': null,
     // 쿼터 초과 승인·수동 부여 (F25 PR-3b)

@@ -49,7 +49,7 @@ test('잰 데까지 적을 때도 값마다 자리 번호와 열이 맞고, 상�
 describe('실행의 잠금', () => {
     const lockable = (locked: boolean) => {
         const handlers: Array<(e: Error) => void> = [];
-        const client = { query: jest.fn().mockResolvedValue({ rows: [{ locked }] }), release: jest.fn(), on: (_: string, h: (e: Error) => void) => handlers.push(h), off: jest.fn() };
+        const client = { query: jest.fn().mockResolvedValue({ rows: [{ locked, pid: 7 }] }), release: jest.fn(), on: (_: string, h: (e: Error) => void) => handlers.push(h), off: jest.fn() };
         return { client, drop: () => handlers.forEach((h) => h(new Error('ECONNRESET'))), repo: new RsiEvaluationRepository({ connect: async () => client } as unknown as Pool) };
     };
 
@@ -66,7 +66,7 @@ describe('실행의 잠금', () => {
         expect(client.release).not.toHaveBeenCalled();
         await lock?.release();
         // 쥐고 있는지는 그 연결에 물어본다 — 노는 연결은 끊겨도 스스로 알려 주지 않는다
-        expect(client.query.mock.calls.map(([sql]) => (typeof sql === 'string' ? /pg_\w+/.exec(sql)?.[0] : sql.text))).toEqual(['pg_try_advisory_lock', 'SELECT 1', 'pg_advisory_unlock']);
+        expect(client.query.mock.calls.map(([sql]) => (typeof sql === 'string' ? /pg_\w+/.exec(sql)?.[0] : sql.text))).toEqual(['pg_try_advisory_lock', 'SELECT pg_backend_pid() AS pid', 'pg_advisory_unlock']);
         expect(client.release).toHaveBeenCalledWith(undefined);
     });
 
@@ -78,6 +78,16 @@ describe('실행의 잠금', () => {
         await expect(lock?.assertHeld()).rejects.toThrow(/잠금을 잃었다/);
         await lock?.release();
         expect(client.query).toHaveBeenCalledTimes(2);
+        expect(client.release).toHaveBeenCalledWith(expect.any(Error));
+    });
+
+    test('다른 서버 연결이 답하면 잃은 것이다 — 트랜잭션 방식의 풀러는 질의마다 연결을 바꾼다', async () => {
+        const { client, repo } = lockable(true);
+        const lock = await repo.tryLock('k');
+        client.query.mockResolvedValueOnce({ rows: [{ pid: 8 }] });
+        await expect(lock?.assertHeld()).rejects.toThrow(/잠금을 잃었다: .*풀러/);
+        await expect(lock?.assertHeld()).rejects.toThrow(/잠금을 잃었다/);
+        await lock?.release();
         expect(client.release).toHaveBeenCalledWith(expect.any(Error));
     });
 
