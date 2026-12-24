@@ -4746,7 +4746,7 @@
       "states": {
         "collecting": "正在收集样本",
         "ok": "正常",
-        "breached": "超出阈值 · 即将降级"
+        "breached": "超出阈值 · 自动降级"
       },
       "since": "自 {time}",
       "observedAt": "上次检查 {time}",

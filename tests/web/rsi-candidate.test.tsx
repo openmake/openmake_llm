@@ -206,6 +206,22 @@ test('승인한 뒤: 넓히기·되돌리기는 화면에 보인 단계를 보�
   } finally { await v.cleanup(); }
 });
 
+test('자동으로 강등된 뒤: 그때의 수치와 어긴 기준이 남고, 앞으로 강등될 것처럼 적지 않는다', async () => {
+  const base = promoted();
+  const v = await open({
+    ...base, candidate: { ...base.candidate, status: 'demoted', step: 'demoted' },
+    promotion: { ...base.promotion!, step: 'demoted', observed: observed({ state: 'breached', violations: ['success_drop'] }), history: [...base.promotion!.history, { step: 'demoted', by: 'system:canary', at: base.promotion!.approved_at, reason: '기준을 어김' }] },
+    rejection: { stage: 'canary', reasons: ['success_drop'], note: null, created_at: base.promotion!.approved_at },
+  });
+  try {
+    const row = v.window.document.querySelector('[data-observed]')!.textContent!;
+    for (const part of ['83%', '기준 86% · -3%p', t.reasons.success_drop, '자동 강등']) assert.ok(row.includes(part), `${part} — ${row}`);
+    assert.ok(!row.includes('곧'), row);
+    assert.ok(v.text().includes(t.rejectionStages.canary) && v.text().includes(t.actorSystem), '카나리 감시가 자동으로 내렸다');
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
 test('모두에게 넓힐 때는 참여하지 않은 사용자에게도 적용된다고 알린다', async () => {
   const base = promoted();
   const v = await open({ ...base, actions: { ...base.actions, advance: { allowed: true, blocked_by: null, to: 'canary:all' } } });

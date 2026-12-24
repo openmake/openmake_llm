@@ -4746,7 +4746,7 @@
       "states": {
         "collecting": "サンプル収集中",
         "ok": "正常",
-        "breached": "しきい値超過 · まもなく降格"
+        "breached": "しきい値超過 · 自動降格"
       },
       "since": "{time} から",
       "observedAt": "最終確認 {time}",

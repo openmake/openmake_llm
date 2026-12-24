@@ -4746,7 +4746,7 @@
       "states": {
         "collecting": "Sammelt Stichproben",
         "ok": "In Ordnung",
-        "breached": "Über der Grenze · wird bald zurückgestuft"
+        "breached": "Über der Grenze · automatische Rückstufung"
       },
       "since": "Seit {time}",
       "observedAt": "Zuletzt geprüft {time}",

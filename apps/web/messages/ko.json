@@ -4746,7 +4746,7 @@
       "states": {
         "collecting": "표본 모으는 중",
         "ok": "정상",
-        "breached": "임계 넘음 · 곧 강등"
+        "breached": "임계 넘음 · 자동 강등"
       },
       "since": "{time}부터",
       "observedAt": "{time}에 마지막 확인",

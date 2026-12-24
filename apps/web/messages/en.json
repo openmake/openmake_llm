@@ -4746,7 +4746,7 @@
       "states": {
         "collecting": "Collecting samples",
         "ok": "Healthy",
-        "breached": "Over limit · demoting soon"
+        "breached": "Over limit · automatic demotion"
       },
       "since": "Since {time}",
       "observedAt": "Last checked {time}",
