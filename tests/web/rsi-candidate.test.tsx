@@ -70,7 +70,7 @@ test('승인: 사유가 없으면 막히고, 적으면 보내고 상세를 다�
 
 test('게이트를 통과하지 못한 후보: 승인이 꺼져 있고 까닭과 실패한 조건이 보인다. 거부는 된다', async () => {
   const v = await open(detail({
-    gate: gate({ verdict: 'reject' }, { sealed: ['interval_below_margin'], preregistration: ['mismatch:model_id', 'brand_new_code'] }),
+    gate: gate({ verdict: 'reject' }, { sealed: ['interval_below_margin'], anchor: ['anchor_regressed'], preregistration: ['mismatch:model_id', 'brand_new_code'] }),
     actions: { ...GATED_ACTIONS, approve: { allowed: false, blocked_by: 'gate_not_passed' } },
   }));
   try {
@@ -82,7 +82,7 @@ test('게이트를 통과하지 못한 후보: 승인이 꺼져 있고 까닭과
     const failed = v.window.document.querySelector('[data-condition="preregistration"]')!;
     assert.equal(failed.getAttribute('data-result'), 'fail');
     assert.match(failed.textContent!, /등록본과 다름: model_id.*brand_new_code/, '모르는 코드는 그대로');
-    assert.ok(v.text().includes(t.reasons.interval_below_margin));
+    assert.ok(v.text().includes(t.reasons.interval_below_margin) && v.text().includes('나빠졌다는 증거'));
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });

@@ -7,12 +7,13 @@ import test from 'node:test';
 import React, { type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { mount, ok } from './install-harness';
-import { BASE, candidate, config, cycle, detail, frame, gate, metrics, observed, promoted, queue, routes, rubric, testId } from './rsi-fixtures';
+import { BASE, candidate, config, cycle, detail, frame, gate, lineageEdges, metrics, observed, promoted, queue, routes, rubric, testId } from './rsi-fixtures';
 import { CanaryDashboard } from '../../apps/web/components/admin/rsi/canary-dashboard';
 import { CandidateDetail } from '../../apps/web/components/admin/rsi/candidate-detail';
 import { CandidateQueue } from '../../apps/web/components/admin/rsi/candidate-queue';
 import { CycleRuns } from '../../apps/web/components/admin/rsi/cycle-runs';
 import { MetricsView } from '../../apps/web/components/admin/rsi/metrics-view';
+import { LineageView } from '../../apps/web/components/admin/rsi/lineage-view';
 import { RubricReview } from '../../apps/web/components/admin/rsi/rubric-review';
 import { SettingsView } from '../../apps/web/components/admin/rsi/settings-view';
 import { RsiAdminApi, rsiKeys } from '../../apps/web/lib/rsi-admin';
@@ -53,6 +54,7 @@ const SCREENS: Array<[string, ReactNode, string, object]> = [
   ['후보 큐', <CandidateQueue key="q" filter={{}} onFilter={() => {}} />, 'candidates', queue([candidate('12')])],
   ['승인 전 상세', <CandidateDetail key="d" id="12" />, 'candidates/12', detail({ gate: review, rejection })],
   ['승인 뒤 상세', <CandidateDetail key="p" id="12" />, 'candidates/12', promoted({ promotion: { ...promoted().promotion!, observed: observed({ median_tokens: 30000, violations: ['success_drop'] }) } })],
+  ['계보', <LineageView key="l" />, 'candidates/12', detail({ lineage: { ...detail().lineage!, edges: lineageEdges().slice(2) } })],
 ];
 
 for (const [name, ui, path, body] of SCREENS) {

@@ -4831,8 +4831,17 @@
       }
     },
     "lineage": {
-      "empty": "The lineage graph isn't ready yet.",
-      "hint": "Open a candidate to see the evidence and rubric it came from."
+      "pick": "Candidate to trace",
+      "open": "Open candidate details",
+      "none": "This server doesn't provide lineage for this candidate.",
+      "self": "This candidate #{id}",
+      "siblings": "Other candidates from the same rubric",
+      "nodes": {
+        "skill_version": "Skill version to revise"
+      },
+      "kinds": {
+        "renewed": "Expiry extended"
+      }
     },
     "statuses": {
       "draft": "Draft",
@@ -4955,6 +4964,7 @@
       "no_net_fix": "Broke as many cases as it fixed, or more",
       "anchor_broken": "Broke a case that used to work",
       "anchor_empty": "No anchor cases",
+      "anchor_regressed": "Evidence that cases that used to work got worse",
       "anchor_below_margin": "95% lower bound on cases that worked is below the margin",
       "anchor_repeated_break": "A case that used to work broke repeatedly",
       "thresholds_missing": "Registered limits are missing",

@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle, Table, Td, Th } from "@/compo
 import { RSI_GATE_CONDITIONS, RsiAdminApi, rsiKeys, type RsiCandidateDetail, type RsiGate } from "@/lib/rsi-admin";
 import { CandidateActions, type Asking } from "./candidate-actions";
 import { EvaluationSection } from "./evaluation-section";
+import { LineageGraph } from "./lineage-view";
 import { ObservedTable } from "./observed-table";
 import { EvidenceSummary, RubricFields } from "./review-parts";
 import { Actor, CandidateStatusBadge, ReasonList, RsiEmpty, RsiFact, RsiQuery, ScopeLabel, UntrustedText, useRsiFormat, VerdictBadge } from "./rsi-ui";
@@ -225,7 +226,7 @@ function GateSection({ gate }: { gate: RsiGate | null }) {
   );
 }
 
-/** 어디서 나온 후보인가 — 버전 사이의 간선(그래프)은 서버가 아직 채우지 않는다 */
+/** 어디서 나와 무엇을 거친 후보인가 */
 function LineageFacts({ detail: { candidate, lineage } }: { detail: RsiCandidateDetail }) {
   const { t, int } = useRsiFormat();
   if (!lineage) return null;
@@ -239,6 +240,7 @@ function LineageFacts({ detail: { candidate, lineage } }: { detail: RsiCandidate
         {candidate.generator_model && <RsiFact name={t("detail.generator")}><UntrustedText text={candidate.generator_model} className="font-mono text-xs" /></RsiFact>}
         <RsiFact name={t("detail.budgetUsed")}>{int(candidate.budget_used)}</RsiFact>
       </dl>
+      {lineage.edges.length > 0 && <div className="mt-3"><LineageGraph id={candidate.id} edges={lineage.edges} /></div>}
     </Section>
   );
 }

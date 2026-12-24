@@ -4831,8 +4831,17 @@
       }
     },
     "lineage": {
-      "empty": "Der Herkunftsgraph ist noch nicht verfügbar.",
-      "hint": "Aus welchen Belegen und welcher Rubrik ein Kandidat stammt, sehen Sie in seinen Details."
+      "pick": "Kandidat für die Herkunft",
+      "open": "Kandidatendetails öffnen",
+      "none": "Dieser Server liefert keine Herkunft für diesen Kandidaten.",
+      "self": "Dieser Kandidat #{id}",
+      "siblings": "Weitere Kandidaten aus derselben Rubrik",
+      "nodes": {
+        "skill_version": "Zu ändernde Skill-Version"
+      },
+      "kinds": {
+        "renewed": "Ablauf verlängert"
+      }
     },
     "statuses": {
       "draft": "Entwurf",
@@ -4955,6 +4964,7 @@
       "no_net_fix": "Mindestens so viele Fälle verschlechtert wie behoben",
       "anchor_broken": "Ein bisher gelöster Fall ist verschlechtert",
       "anchor_empty": "Keine Ankerfälle",
+      "anchor_regressed": "Belege, dass bisher gelöste Fälle schlechter wurden",
       "anchor_below_margin": "Untere 95-%-Grenze bei bisher gelösten Fällen unter der Toleranz",
       "anchor_repeated_break": "Ein bisher gelöster Fall ist wiederholt verschlechtert",
       "thresholds_missing": "Registrierte Grenzen fehlen",

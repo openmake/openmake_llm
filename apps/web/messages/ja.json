@@ -4831,8 +4831,17 @@
       }
     },
     "lineage": {
-      "empty": "系譜グラフはまだ準備中です。",
-      "hint": "候補がどの証拠とルーブリックから生まれたかは、候補の詳細で確認できます。"
+      "pick": "系譜を見る候補",
+      "open": "候補の詳細を見る",
+      "none": "このサーバーはこの候補の系譜を提供していません。",
+      "self": "この候補 #{id}",
+      "siblings": "同じルーブリックから生まれた他の候補",
+      "nodes": {
+        "skill_version": "変更するスキルの版"
+      },
+      "kinds": {
+        "renewed": "期限を延長"
+      }
     },
     "statuses": {
       "draft": "下書き",
@@ -4955,6 +4964,7 @@
       "no_net_fix": "悪化したケースが改善と同じか多い",
       "anchor_broken": "できていたケースが悪化した",
       "anchor_empty": "アンカーのケースがない",
+      "anchor_regressed": "できていたケースが悪化した証拠がある",
       "anchor_below_margin": "できていたケースの 95% 下限が許容幅を下回る",
       "anchor_repeated_break": "できていたケースが繰り返し悪化した",
       "thresholds_missing": "登録した基準が欠けている",

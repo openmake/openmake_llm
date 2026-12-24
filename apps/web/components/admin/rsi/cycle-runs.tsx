@@ -117,7 +117,7 @@ function RecentCycles() {
       <h3 className="text-sm font-semibold text-fg">{t("cycles.recent")}</h3>
       {stopped && (
         <div role="status" data-testid="rsi-cycle-poll-stopped" className="flex flex-wrap items-center gap-3 rounded-md bg-warn-soft px-3 py-2 text-xs text-warn">
-          <span className="min-w-0">{t("cycles.pollStopped", { minutes: int(CLIENT_TIMING.RSI_CYCLE_POLL_MAX_MS / MINUTE_MS) })}</span>
+          <span className="min-w-0">{t("cycles.pollStopped", { minutes: int(Math.ceil(CLIENT_TIMING.RSI_CYCLE_POLL_MAX_MS / MINUTE_MS)) })}</span>
           <Button size="sm" variant="outline" onClick={watchAgain}>{t("cycles.checkAgain")}</Button>
         </div>
       )}

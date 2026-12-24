@@ -4831,8 +4831,17 @@
       }
     },
     "lineage": {
-      "empty": "계보 그래프는 아직 준비 중입니다.",
-      "hint": "후보가 어떤 증거와 루브릭에서 나왔는지는 후보 상세에서 볼 수 있습니다."
+      "pick": "계보를 볼 후보",
+      "open": "후보 상세 보기",
+      "none": "이 후보의 계보를 주지 않는 서버입니다.",
+      "self": "이 후보 #{id}",
+      "siblings": "같은 루브릭에서 나온 다른 후보",
+      "nodes": {
+        "skill_version": "고칠 스킬 판"
+      },
+      "kinds": {
+        "renewed": "만료 연장"
+      }
     },
     "statuses": {
       "draft": "초안",
@@ -4955,6 +4964,7 @@
       "no_net_fix": "고친 것보다 깨진 것이 많거나 같음",
       "anchor_broken": "잘하던 케이스가 깨짐",
       "anchor_empty": "앵커 케이스가 없음",
+      "anchor_regressed": "잘하던 케이스가 나빠졌다는 증거가 있음",
       "anchor_below_margin": "잘하던 케이스의 95% 하한이 허용폭 아래",
       "anchor_repeated_break": "잘하던 케이스가 되풀이해 깨짐",
       "thresholds_missing": "등록한 기준이 빠짐",

@@ -38,7 +38,7 @@ test('주소에 따라 보기를 바꾸고, 어느 보기에서나 전체 중단
     assert.deepEqual([...nav().querySelectorAll('a')].map((a) => a.getAttribute('href')), VIEWS.map((s) => `/admin/rsi${s && `?${s}`}`));
     assert.equal(testId(v, 'rsi-off'), null);
     for (const [search, shown] of [
-      ['view=rubrics', '행동 4'], ['view=cycles', t.cycles.runHelp], ['view=canary', t.canary.participantsHelp], ['view=metrics', t.metrics.sealedTrend], ['view=lineage', t.lineage.empty], ['view=settings', t.settings.title],
+      ['view=rubrics', '행동 4'], ['view=cycles', t.cycles.runHelp], ['view=canary', t.canary.participantsHelp], ['view=metrics', t.metrics.sealedTrend], ['view=lineage', t.lineage.open], ['view=settings', t.settings.title],
       ['candidate=12', t.detail.promptBlock], ['view=nope', t.queue.th.proposal],
     ]) {
       await v.rerender(frame(page, { client, search }));

@@ -135,6 +135,11 @@ export interface RsiObserved extends RsiRates {
   violations: string[];
 }
 
+/** `rubric` · `skill_version`(`<스킬>@<본문 해시>`) · `candidate` · `step`(id 는 이력의 순번, status 는 단계 이름) */
+export interface RsiLineageNode { type: string; id: string; status: string | null }
+/** `proposed` `revised` 는 후보가 나온 곳, `approved` `moved` `renewed` `demoted` 는 거친 단계다. `by`·`reason` 은 단계에만 있다 */
+export interface RsiLineageEdge { kind: string; from: RsiLineageNode; to: RsiLineageNode; at: string | null; by: string | null; reason: string | null }
+
 /** 서버가 정한 "지금 할 수 있는 일" — 화면은 규칙을 다시 계산하지 않는다 */
 export interface RsiActionState { allowed: boolean; blocked_by: string | null; to?: string | null }
 
@@ -166,8 +171,6 @@ export interface RsiRubric {
   has_candidate: boolean;
   /** 후보 상세의 `evidence` 와 같은 요약 — 형식 v1.1 의 루브릭 목록에는 아직 없다. 없으면 건수와 사용자 수만 보인다 */
   evidence_summary?: RsiEvidence | null;
-  /** 관리자가 본 내용의 지문 — 주는 서버면 받아들일 때 그대로 돌려보낸다 */
-  review_hash?: string;
 }
 
 export interface RsiCycle {
@@ -213,8 +216,7 @@ export interface RsiCandidateDetail {
   rejection: { stage: string; reasons: string[]; note: string | null; created_at: string } | null;
   lineage: {
     evidence: number; rubric_id: string; cycle_id: string | null; parent_version: string | null;
-    /** 계보 그래프의 간선 — 서버가 아직 채우지 않아 모양이 정해지지 않았다(늘 빈 목록) */
-    edges: unknown[];
+    edges: RsiLineageEdge[];
   } | null;
   actions?: Partial<Record<RsiAction, RsiActionState>>;
 }
@@ -285,7 +287,7 @@ const completeDetail = (d: RsiCandidateDetail): RsiCandidateDetail => ({
   } : null,
   promotion: d.promotion ? { ...d.promotion, history: list(d.promotion.history), observed: completeObserved(d.promotion.observed) } : null,
   rejection: d.rejection ? { ...d.rejection, reasons: list(d.rejection.reasons) } : null,
-  lineage: d.lineage ?? null,
+  lineage: d.lineage ? { ...d.lineage, edges: list(d.lineage.edges).filter((e) => e?.from && e.to) } : null,
 });
 
 const completeMetrics = (m: RsiMetrics): RsiMetrics => ({
@@ -338,8 +340,9 @@ export const RsiAdminApi = {
   /** 승인을 기다리는 후보 수 — 세지 못하면 null */
   waiting: async () => (await read<RsiCandidateList>(`${BASE}/candidates${queryOf({ status: "gated", limit: "1" })}`, "counts"))?.counts.gated ?? null,
   rubrics: (status: string) => read<{ rubrics: RsiRubric[] }>(`${BASE}/rubrics${queryOf({ status })}`, "rubrics", ({ rubrics }) => ({ rubrics: list(rubrics).map(completeRubric) })),
-  reviewRubric: (id: string, body: { decision: "accept" | "reject"; reason: string; review_hash?: string }) =>
-    ApiClient.post(`${BASE}/rubrics/${encodeURIComponent(id)}/review`, body),
+  /** 루브릭의 글은 만든 뒤 바뀌지 않아 본 내용의 지문이 필요 없다 */
+  reviewRubric: (id: string, decision: "accept" | "reject", reason: string) =>
+    ApiClient.post(`${BASE}/rubrics/${encodeURIComponent(id)}/review`, { decision, reason }),
   runCycle: async (budgetTokens: number) => (await ApiClient.post<ApiSuccess<{ id: string }>>(`${BASE}/cycles/run`, { budget_tokens: budgetTokens })).data.id,
   cycles: () => read<{ cycles: RsiCycle[] }>(`${BASE}/cycles${queryOf({ limit: String(RSI_RECENT_CYCLES) })}`, "cycles", ({ cycles }) => ({ cycles: list(cycles).map(completeCycle) })),
   metrics: (days: number) => read<RsiMetrics>(`${BASE}/metrics${queryOf({ days: String(days) })}`, "candidates", completeMetrics),

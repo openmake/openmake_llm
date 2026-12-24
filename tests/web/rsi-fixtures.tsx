@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { ok, type Routes, type View } from './install-harness';
-import type { RsiAction, RsiActionState, RsiCandidate, RsiCandidateDetail, RsiConfig, RsiCycle, RsiGate, RsiMetrics, RsiObserved, RsiRubric } from '../../apps/web/lib/rsi-admin';
+import type { RsiAction, RsiActionState, RsiCandidate, RsiCandidateDetail, RsiConfig, RsiCycle, RsiGate, RsiLineageEdge, RsiMetrics, RsiObserved, RsiRubric } from '../../apps/web/lib/rsi-admin';
 
 export const BASE = '/api/admin/rsi';
 const AT = '2026-12-25T01:00:00.000Z';
@@ -73,6 +73,19 @@ export const detail = (over: Partial<RsiCandidateDetail> = {}, row: Partial<RsiC
   lineage: { evidence: 14, rubric_id: '4', cycle_id: '7', parent_version: null, edges: [] },
   actions: GATED_ACTIONS, ...over,
 });
+
+const STEPS = [['approved', 'approved', '7'], ['moved', 'canary:admin', '7'], ['renewed', 'canary:admin', 'system:expiry'], ['demoted', 'demoted', 'system:canary']] as const;
+/** 후보 12 의 계보 — 루브릭 4 와 스킬 판에서 나왔고, 같은 루브릭의 11 은 물렸다 */
+export const lineageEdges = (): RsiLineageEdge[] => {
+  const self = { type: 'candidate', id: '12', status: 'demoted' };
+  const origin = { at: AT, by: null, reason: null };
+  return [
+    { kind: 'proposed', from: { type: 'rubric', id: '4', status: 'accepted' }, to: { type: 'candidate', id: '11', status: 'rejected' }, ...origin },
+    { kind: 'proposed', from: { type: 'rubric', id: '4', status: 'accepted' }, to: self, ...origin },
+    { kind: 'revised', from: { type: 'skill_version', id: 'writer@3f9a', status: null }, to: self, ...origin },
+    ...STEPS.map(([kind, status, by], i) => ({ kind, from: i === 0 ? self : { type: 'step', id: String(i - 1), status: STEPS[i - 1][1] }, to: { type: 'step', id: String(i), status }, at: AT, by, reason: '사유' })),
+  ];
+};
 
 export const promoted = (over: Partial<RsiCandidateDetail> = {}): RsiCandidateDetail => detail({
   promotion: { id: '3', step: 'canary:admin', approved_by: '7', approved_at: AT, step_changed_at: AT, observed: null,

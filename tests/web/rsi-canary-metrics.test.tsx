@@ -9,7 +9,6 @@ import { useQuery } from '@tanstack/react-query';
 import { fail, mount, ok, type Routes } from './install-harness';
 import { BASE, byLabel, choose, config, emptyMetrics, frame, metrics, observed, routes, testId } from './rsi-fixtures';
 import { CanaryDashboard } from '../../apps/web/components/admin/rsi/canary-dashboard';
-import { LineageView } from '../../apps/web/components/admin/rsi/lineage-view';
 import { MetricsView } from '../../apps/web/components/admin/rsi/metrics-view';
 import { SettingsView } from '../../apps/web/components/admin/rsi/settings-view';
 import { CLIENT_TIMING } from '../../apps/web/lib/config';
@@ -172,18 +171,10 @@ test('설정: 지금 값과 환경변수 이름을 읽기 전용으로 보인다
   } finally { await v.cleanup(); }
 });
 
-test('계보: 서버가 아직 없어 자리만 둔다 — 요청하지 않는다', async () => {
-  const v = await mount(frame(<LineageView />), routes());
-  try {
-    assert.ok(v.text().includes(t.lineage.empty));
-    assert.deepEqual(v.calls, []);
-  } finally { await v.cleanup(); }
-});
-
 test('영어 문구로도 빠짐없이 그린다', async () => {
-  const v = await mount(frame(<><CanaryDashboard config={config({ injection_enabled: false })} /><MetricsView /><Settings /><LineageView /></>), routes() as Routes, { locale: 'en', messages: en });
+  const v = await mount(frame(<><CanaryDashboard config={config({ injection_enabled: false })} /><MetricsView /><Settings /></>), routes() as Routes, { locale: 'en', messages: en });
   try {
-    for (const part of [en.adminRsi.canary.states.breached, en.adminRsi.metrics.promotionRate, en.adminRsi.settings.rows.ttl, en.adminRsi.lineage.empty]) assert.ok(v.text().includes(part), part);
+    for (const part of [en.adminRsi.canary.states.breached, en.adminRsi.metrics.promotionRate, en.adminRsi.settings.rows.ttl]) assert.ok(v.text().includes(part), part);
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });

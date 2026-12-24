@@ -4831,8 +4831,17 @@
       }
     },
     "lineage": {
-      "empty": "谱系图尚在准备中。",
-      "hint": "可在候选详情中查看候选来自哪些证据和评分准则。"
+      "pick": "要查看谱系的候选",
+      "open": "查看候选详情",
+      "none": "此服务器不提供该候选的谱系。",
+      "self": "此候选 #{id}",
+      "siblings": "来自同一评分准则的其他候选",
+      "nodes": {
+        "skill_version": "要修改的技能版本"
+      },
+      "kinds": {
+        "renewed": "延长到期日"
+      }
     },
     "statuses": {
       "draft": "草稿",
@@ -4955,6 +4964,7 @@
       "no_net_fix": "破坏的用例不少于修复的",
       "anchor_broken": "原本成功的用例被破坏",
       "anchor_empty": "没有锚点用例",
+      "anchor_regressed": "有证据表明原本成功的用例变差",
       "anchor_below_margin": "原本成功用例的 95% 下限低于容许幅度",
       "anchor_repeated_break": "原本成功的用例反复被破坏",
       "thresholds_missing": "缺少登记的标准",

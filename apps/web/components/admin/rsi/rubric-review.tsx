@@ -35,10 +35,9 @@ export function RubricReview() {
 
   const review = async (reason: string) => {
     if (!asking) return;
-    const { rubric: { id, review_hash }, decision } = asking;
     try {
-      await RsiAdminApi.reviewRubric(id, { decision, reason, ...(decision === "accept" && review_hash ? { review_hash } : {}) });
-      notify({ tone: "success", message: t(`rubrics.${decision}Done`) });
+      await RsiAdminApi.reviewRubric(asking.rubric.id, asking.decision, reason);
+      notify({ tone: "success", message: t(`rubrics.${asking.decision}Done`) });
     } catch (e) {
       // 그사이 후보가 되었다 — 닫고 새 상태를 보인다. 목록이 길 수 있어 까닭은 화면 어디서나 보이는 알림으로 준다
       if (!isRsiConflict(e)) throw e;
