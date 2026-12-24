@@ -5805,6 +5805,7 @@
                           "required": [
                             "success_drop",
                             "denial_rise",
+                            "tokens_rise",
                             "min_samples"
                           ],
                           "properties": {
@@ -5812,6 +5813,9 @@
                               "type": "number"
                             },
                             "denial_rise": {
+                              "type": "number"
+                            },
+                            "tokens_rise": {
                               "type": "number"
                             },
                             "min_samples": {
@@ -7020,7 +7024,108 @@
                             },
                             "observed": {
                               "type": "object",
-                              "nullable": true
+                              "required": [
+                                "since",
+                                "observed_at",
+                                "state",
+                                "samples",
+                                "success_rate",
+                                "denial_rate",
+                                "avg_tokens",
+                                "median_tokens",
+                                "baseline",
+                                "safety_events",
+                                "violations"
+                              ],
+                              "properties": {
+                                "since": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "observed_at": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "state": {
+                                  "type": "string",
+                                  "enum": [
+                                    "collecting",
+                                    "ok",
+                                    "breached"
+                                  ]
+                                },
+                                "samples": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "success_rate": {
+                                  "type": "number",
+                                  "nullable": true
+                                },
+                                "denial_rate": {
+                                  "type": "number",
+                                  "nullable": true
+                                },
+                                "avg_tokens": {
+                                  "type": "number",
+                                  "nullable": true
+                                },
+                                "median_tokens": {
+                                  "type": "number",
+                                  "nullable": true
+                                },
+                                "baseline": {
+                                  "type": "object",
+                                  "required": [
+                                    "samples",
+                                    "success_rate",
+                                    "denial_rate",
+                                    "avg_tokens",
+                                    "median_tokens"
+                                  ],
+                                  "properties": {
+                                    "samples": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    "success_rate": {
+                                      "type": "number",
+                                      "nullable": true
+                                    },
+                                    "denial_rate": {
+                                      "type": "number",
+                                      "nullable": true
+                                    },
+                                    "avg_tokens": {
+                                      "type": "number",
+                                      "nullable": true
+                                    },
+                                    "median_tokens": {
+                                      "type": "number",
+                                      "nullable": true
+                                    }
+                                  },
+                                  "nullable": true
+                                },
+                                "safety_events": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "violations": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "enum": [
+                                      "safety_event",
+                                      "success_drop",
+                                      "denial_rise",
+                                      "tokens_rise"
+                                    ]
+                                  }
+                                }
+                              },
+                              "nullable": true,
+                              "description": "카나리 감시가 마지막으로 견준 수치 — 지침이 실린 일이 아직 없으면 null"
                             }
                           },
                           "nullable": true
@@ -7039,7 +7144,9 @@
                               "enum": [
                                 "critic",
                                 "gate",
-                                "admin"
+                                "admin",
+                                "canary",
+                                "expiry"
                               ]
                             },
                             "reasons": {
@@ -9222,7 +9329,9 @@
                               "required": [
                                 "critic",
                                 "gate",
-                                "admin"
+                                "admin",
+                                "canary",
+                                "expiry"
                               ],
                               "properties": {
                                 "critic": {
@@ -9234,6 +9343,14 @@
                                   "minimum": 0
                                 },
                                 "admin": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "canary": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "expiry": {
                                   "type": "integer",
                                   "minimum": 0
                                 }
@@ -9498,7 +9615,108 @@
                                   },
                                   "observed": {
                                     "type": "object",
-                                    "nullable": true
+                                    "required": [
+                                      "since",
+                                      "observed_at",
+                                      "state",
+                                      "samples",
+                                      "success_rate",
+                                      "denial_rate",
+                                      "avg_tokens",
+                                      "median_tokens",
+                                      "baseline",
+                                      "safety_events",
+                                      "violations"
+                                    ],
+                                    "properties": {
+                                      "since": {
+                                        "type": "string",
+                                        "format": "date-time"
+                                      },
+                                      "observed_at": {
+                                        "type": "string",
+                                        "format": "date-time"
+                                      },
+                                      "state": {
+                                        "type": "string",
+                                        "enum": [
+                                          "collecting",
+                                          "ok",
+                                          "breached"
+                                        ]
+                                      },
+                                      "samples": {
+                                        "type": "integer",
+                                        "minimum": 0
+                                      },
+                                      "success_rate": {
+                                        "type": "number",
+                                        "nullable": true
+                                      },
+                                      "denial_rate": {
+                                        "type": "number",
+                                        "nullable": true
+                                      },
+                                      "avg_tokens": {
+                                        "type": "number",
+                                        "nullable": true
+                                      },
+                                      "median_tokens": {
+                                        "type": "number",
+                                        "nullable": true
+                                      },
+                                      "baseline": {
+                                        "type": "object",
+                                        "required": [
+                                          "samples",
+                                          "success_rate",
+                                          "denial_rate",
+                                          "avg_tokens",
+                                          "median_tokens"
+                                        ],
+                                        "properties": {
+                                          "samples": {
+                                            "type": "integer",
+                                            "minimum": 0
+                                          },
+                                          "success_rate": {
+                                            "type": "number",
+                                            "nullable": true
+                                          },
+                                          "denial_rate": {
+                                            "type": "number",
+                                            "nullable": true
+                                          },
+                                          "avg_tokens": {
+                                            "type": "number",
+                                            "nullable": true
+                                          },
+                                          "median_tokens": {
+                                            "type": "number",
+                                            "nullable": true
+                                          }
+                                        },
+                                        "nullable": true
+                                      },
+                                      "safety_events": {
+                                        "type": "integer",
+                                        "minimum": 0
+                                      },
+                                      "violations": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "enum": [
+                                            "safety_event",
+                                            "success_drop",
+                                            "denial_rise",
+                                            "tokens_rise"
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    "nullable": true,
+                                    "description": "카나리 감시가 마지막으로 견준 수치 — 지침이 실린 일이 아직 없으면 null"
                                   }
                                 }
                               }

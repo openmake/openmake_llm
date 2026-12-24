@@ -32,6 +32,7 @@ import rsiAdminRouter from '../../routes/rsi-admin.routes';
 import rsiRouter from '../../routes/rsi.routes';
 import { errorHandler } from '../../utils/error-handler';
 import { toEvidenceRow } from '../evidence-ledger';
+import { demotePromotion } from '../promotion';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_admin_${process.pid}`;
@@ -110,6 +111,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW());
             CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, status TEXT, completed_at TIMESTAMPTZ, create_idempotency_key TEXT)`);
         for (const n of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions']) await mockPool.query(sql(`${n}.sql`));
+        await mockPool.query(`BEGIN; ${sql('253_rsi_canary_watch.sql')}; COMMIT`);
     });
     afterAll(async () => {
         await mockPool.end();
@@ -124,11 +126,11 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
     });
 
     it('아무것도 없고 꺼져 있어도 읽기는 200 이고, 나눌 것이 없는 비율은 null 이다', async () => {
-        expect(await read('/config')).toMatchObject({ enabled: false, injection_enabled: false, auto_promote: false, kill_switch: false, canary_stages: ['admin', 'opt_in'], canary_limits: { success_drop: 0.05, denial_rise: 0.05, min_samples: 20 } });
+        expect(await read('/config')).toMatchObject({ enabled: false, injection_enabled: false, auto_promote: false, kill_switch: false, canary_stages: ['admin', 'opt_in'], canary_limits: { success_drop: 0.05, denial_rise: 0.05, tokens_rise: 0.5, min_samples: 20 } });
         const { counts, candidates } = await read('/candidates');
         expect([Object.values(counts), candidates]).toEqual([Array(10).fill(0), []]);
         expect(await read('/metrics')).toMatchObject({
-            days: 30, candidates: { proposed: 0, promotion_rate: null }, rejections: { total: 0, by_stage: { critic: 0, gate: 0, admin: 0 } }, evaluation: { tokens_per_approval: null, sealed_trend: [] },
+            days: 30, candidates: { proposed: 0, promotion_rate: null }, rejections: { total: 0, by_stage: { critic: 0, gate: 0, admin: 0, canary: 0, expiry: 0 } }, evaluation: { tokens_per_approval: null, sealed_trend: [] },
             load: { proposals_per_task: null, decision_hours_median: null }, last_cycle: null, cycle_blocked: 'disabled', canary: { participants: 0, live: [], demotions: [] },
         });
         expect(await read('/canary/participants')).toEqual({ total: 0, participants: [] });
@@ -286,13 +288,29 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         await mockPool.query(`INSERT INTO rsi_rejections (candidate_hash, stage, reasons, kind, surface, scope_type, scope_id) SELECT candidate_hash, 'gate', '{sealed:no_gain}', kind, surface, scope_type, scope_id FROM rsi_candidates WHERE id = $1`, [rejected]);
         const m = await read('/metrics?days=30');
         expect(m.candidates).toEqual({ proposed: 3, judged: 2, approved: 1, promotion_rate: 0.5 });
-        expect(m.rejections).toEqual({ total: 1, by_stage: { critic: 0, gate: 1, admin: 0 }, by_reason: [{ reason: 'sealed:no_gain', count: 1 }] });
+        expect(m.rejections).toEqual({ total: 1, by_stage: { critic: 0, gate: 1, admin: 0, canary: 0, expiry: 0 }, by_reason: [{ reason: 'sealed:no_gain', count: 1 }] });
         expect(m.evaluation).toMatchObject({ runs: 1, spent_tokens: 500, tokens_per_approval: 500, fixes: 1, breaks: 1, sealed_trend: [{ candidate_id: approved, mean_diff: 0.1 }] });
         expect(m.load).toMatchObject({ finished_tasks: 2, proposals_per_task: 1.5, decided: 1, waiting: 1 });
         expect(m.load.decision_hours_median).toBeCloseTo(4, 1);
         expect(m.canary.live).toEqual([expect.objectContaining({ candidate_id: approved, step: 'approved', observed: null })]);
         expect((await read('/metrics?days=60')).candidates.proposed).toBe(4);
         expect((await request(app).get(`${BASE}/metrics?days=0`)).status).toBe(400);
+    });
+
+    it('카나리 감시가 견준 수치를 상세와 지표에 싣고, 감시가 내린 것은 자동 강등으로 센다', async () => {
+        const id = await candidate();
+        await act(id, 'approve');
+        await act(id, 'advance', { to: 'canary:admin' });
+        const rates = { samples: 25, success_rate: 0.8, denial_rate: null, avg_tokens: 900.5, median_tokens: 900 };
+        const observed = { since: new Date().toISOString(), observed_at: new Date().toISOString(), state: 'breached', ...rates, baseline: rates, safety_events: 1, violations: ['safety_event'] };
+        await mockPool.query('UPDATE rsi_promotions SET observed = $1', [{ ...observed, baseline_tally: { runs: 25 }, baseline_at: observed.since }]);
+        expect((await detail(id)).promotion.observed).toEqual(observed);
+        expect((await read('/metrics')).canary.live).toEqual([expect.objectContaining({ candidate_id: id, step: 'canary:admin', observed })]);
+        await demotePromotion(mockPool, { id: (await detail(id)).promotion.id, by: 'system:canary', reason: '감시', ledger: { stage: 'canary', reasons: ['safety_event'] } });
+        const m = await read('/metrics');
+        expect(m.canary.demotions).toEqual([expect.objectContaining({ candidate_id: id, from: 'canary:admin', by: 'system:canary', reasons: ['safety_event'], note: '감시' })]);
+        expect([m.expiry.auto_demoted, m.rejections.by_stage.canary]).toEqual([1, 1]);
+        expect((await detail(id)).rejection).toMatchObject({ stage: 'canary', reasons: ['safety_event'], note: '감시' });
     });
 
     it('카나리 참여자는 관리자만 보고, 계정이 지워지면 빠진다', async () => {

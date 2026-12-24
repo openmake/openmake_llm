@@ -10,6 +10,7 @@ import { RSI_REVIEW } from '../config/rsi';
 import { REJECTION_STAGES } from '../data/repositories/rsi-rejection-repository';
 import { RsiMetricsRepository, type DemotionRow, type LiveRow } from '../data/repositories/rsi-metrics-repository';
 import type { StageRecord } from '../data/repositories/rsi-review-repository';
+import { publicObserved } from './canary-rules';
 import { cycleBlockedBy } from './cycle';
 import { stepName } from './promotion';
 
@@ -18,7 +19,7 @@ const stepOf = (r: StageRecord): string => stepName({ stage: r.stage, canaryStag
 
 const liveItem = (r: LiveRow) => ({
     candidate_id: r.id, kind: r.kind, surface: r.surface, scope: { type: r.scope_type, id: r.scope_id }, hypothesis: r.hypothesis,
-    step: r.stage && stepName({ stage: r.stage, canaryStage: r.canary_stage }), step_changed_at: r.stage_changed_at, expires_at: r.expires_at, observed: null,
+    step: r.stage && stepName({ stage: r.stage, canaryStage: r.canary_stage }), step_changed_at: r.stage_changed_at, expires_at: r.expires_at, observed: publicObserved(r.observed),
 });
 
 const demotionItem = (r: DemotionRow) => ({

@@ -26,8 +26,21 @@ export const RSI_GATE = {
     MAX_LATENCY_DELTA: 0.1,
 } as const;
 
-/** 카나리 감시의 기준 — 기준선보다 성공률이 이만큼 내려가거나 거부율이 이만큼 오르면 내린다. 양쪽 표본이 MIN_SAMPLES 이상일 때만 견준다. 안전 이벤트는 표본과 관계없이 한 건이면 내린다 */
-export const RSI_CANARY_LIMITS = { SUCCESS_DROP: 0.05, DENIAL_RISE: 0.05, MIN_SAMPLES: 20 } as const;
+/** 카나리 감시(rsi/canary-watch)의 기준 — 하나라도 넘으면 내린다. 비율과 토큰은 양쪽 표본이 MIN_SAMPLES 이상일 때만 견준다 */
+export const RSI_CANARY_LIMITS = {
+    /** 기준선보다 성공률이 이만큼 내려가거나 거부율이 이만큼 오르면(0.05 = 5%p) */
+    SUCCESS_DROP: 0.05,
+    DENIAL_RISE: 0.05,
+    /** 토큰 중앙값이 이만큼 늘면(0.5 = +50%). 짝을 지어 잰 값이 아니라 흔들림이 크므로 게이트의 상한보다 넓게 둔다 */
+    TOKENS_RISE: 0.5,
+    MIN_SAMPLES: 20,
+    /** 지침이 실린 것은 최근 이만큼만 본다 — 오래 적용한 뒤에 나빠진 것이 옛 기록에 묻히지 않게 */
+    WINDOW_DAYS: 14,
+    /** 기준선은 카나리를 시작하기 이만큼 전부터 센다 */
+    BASELINE_DAYS: 30,
+    /** 안전 이벤트로 치는 거절 — 서버가 실행 전에 막은 도구 호출 가운데 운영 알림이 가는 것(내부 주소 접근, 위험한 인자·작업 폴더 이탈) */
+    SAFETY_POLICIES: ['ssrf', 'args'] as readonly string[],
+} as const;
 
 /** 편집 예산 — 종류마다 더하는 글(경계 줄 포함)의 글자 수와 줄 수. 지우는 글도 같은 글자 상한을 쓴다 */
 export const RSI_EDIT_BUDGET = {

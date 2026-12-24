@@ -8,6 +8,7 @@ import type { EvidenceSurface } from '../../rsi/evidence-types';
 import type { GuidanceItem } from '../../rsi/guidance';
 import type { PromotionStage, PromotionStep } from '../../rsi/promotion';
 import { BaseRepository } from './base-repository';
+import type { RejectionStage } from './rsi-rejection-repository';
 
 export interface PromotionRow {
     id: string;
@@ -60,18 +61,37 @@ export class RsiPromotionRepository extends BaseRepository {
         return result.rows[0] ?? null;
     }
 
-    /** 단계를 옮긴다. 그사이 바뀌었거나 만료됐거나, 넓히는 사람이 관리자가 아니면 아무것도 하지 않고 false. 강등은 관리자가 아니어도 된다(자동 강등). */
+    /** 단계를 넓히거나 좁힌다. 그사이 바뀌었거나 만료됐거나 관리자가 아니면 아무것도 하지 않고 false. */
     async move(p: { id: string; from: PromotionStep; to: PromotionStep; by: string; reason?: string }): Promise<boolean> {
         const result = await this.query(
             `WITH p AS (
                 UPDATE rsi_promotions SET stage = $4, canary_stage = $5, stage_changed_at = NOW(),
                        history = history || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('stage', $4::text, 'canary_stage', $5::text, 'by', $6::text, 'at', NOW(), 'reason', $7::text)))
                  WHERE id = $1 AND stage = $2 AND canary_stage IS NOT DISTINCT FROM $3
-                   AND EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.id = candidate_id AND c.status = $2 AND ($4 = 'demoted' OR c.expires_at > NOW()))
-                   AND ($4 = 'demoted' OR ${IS_ADMIN('$6')})
+                   AND EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.id = candidate_id AND c.status = $2 AND c.expires_at > NOW()) AND ${IS_ADMIN('$6')}
              RETURNING candidate_id)
              UPDATE rsi_candidates c SET status = $4, updated_at = NOW() FROM p WHERE c.id = p.candidate_id RETURNING c.id`,
             [p.id, p.from.stage, p.from.canaryStage, p.to.stage, p.to.canaryStage, p.by, p.reason ?? null],
+        );
+        return result.rows.length > 0;
+    }
+
+    /** 적용을 멈추고, 같은 제안이 다시 올라오지 않게 원장에 남긴다 — 한 문장이라 하나만 되는 일이 없다. 관리자가 아니어도 되고(자동 강등), 만료됐어도 된다. 그사이 단계가 바뀌었으면 false. */
+    async demote(p: { id: string; from: PromotionStep; by: string; reason: string; ledger: { stage: RejectionStage; reasons: readonly string[] } }): Promise<boolean> {
+        const result = await this.query(
+            `WITH p AS (
+                UPDATE rsi_promotions SET stage = 'demoted', canary_stage = NULL, stage_changed_at = NOW(),
+                       history = history || jsonb_build_array(jsonb_build_object('stage', 'demoted', 'by', $4::text, 'at', NOW(), 'reason', $5::text))
+                 WHERE id = $1 AND stage = $2 AND canary_stage IS NOT DISTINCT FROM $3 RETURNING id, candidate_id),
+             c AS (
+                UPDATE rsi_candidates SET status = 'demoted', updated_at = NOW() FROM p WHERE rsi_candidates.id = p.candidate_id
+             RETURNING rsi_candidates.*, p.id AS promotion_id),
+             ledger AS (
+                INSERT INTO rsi_rejections (candidate_hash, stage, reasons, rubric_id, kind, surface, scope_type, scope_id, gate_snapshot)
+                SELECT candidate_hash, $6, $7::text[], rubric_id, kind, surface, scope_type, scope_id, jsonb_build_object('promotion', promotion_id::text, 'note', $5::text) FROM c
+                    ON CONFLICT (candidate_hash) DO NOTHING)
+             SELECT id FROM c`,
+            [p.id, p.from.stage, p.from.canaryStage, p.by, p.reason, p.ledger.stage, [...p.ledger.reasons]],
         );
         return result.rows.length > 0;
     }

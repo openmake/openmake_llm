@@ -4,6 +4,7 @@
 import { RSI_ADMIN_LIST_MAX, RSI_CANARY_STAGE_ORDER, RSI_REASON_MAX_CHARS, RSI_REVIEW } from '../../config/rsi';
 import { REJECTION_STAGES } from '../../data/repositories/rsi-rejection-repository';
 import rsiAdminRouter from '../../routes/rsi-admin.routes';
+import type { CanaryViolation } from '../../rsi/canary-rules';
 import { CANDIDATE_KINDS, CANDIDATE_STATUSES } from '../../rsi/candidate-types';
 import { EVIDENCE_SURFACES } from '../../rsi/evidence-types';
 import { GATE_CONDITIONS } from '../../rsi/gate';
@@ -16,7 +17,9 @@ it('값 목록과 상한은 코드의 것과 같다', () => {
     for (let step: PromotionStep | null = { stage: 'approved', canaryStage: null }; step; step = nextStep(step, RSI_CANARY_STAGE_ORDER)) steps.push(stepName(step));
     expect(SWAGGER_RSI_ADMIN).toMatchObject({
         kinds: [...CANDIDATE_KINDS], surfaces: [...EVIDENCE_SURFACES], statuses: [...CANDIDATE_STATUSES], steps: [...steps, 'demoted'], conditions: [...GATE_CONDITIONS],
-        rejectionStages: [...REJECTION_STAGES], lineageNodes: [...LINEAGE_NODES], lineageKinds: [...LINEAGE_KINDS], listMax: RSI_ADMIN_LIST_MAX, reasonMaxChars: RSI_REASON_MAX_CHARS, metricsMaxDays: RSI_REVIEW.METRICS_MAX_DAYS,
+        rejectionStages: [...REJECTION_STAGES], canaryViolations: ['safety_event', 'success_drop', 'denial_rise', 'tokens_rise'] satisfies CanaryViolation[],
+        lineageNodes: [...LINEAGE_NODES], lineageKinds: [...LINEAGE_KINDS],
+        listMax: RSI_ADMIN_LIST_MAX, reasonMaxChars: RSI_REASON_MAX_CHARS, metricsMaxDays: RSI_REVIEW.METRICS_MAX_DAYS,
     });
 });
 

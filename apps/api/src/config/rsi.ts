@@ -41,6 +41,13 @@ export const RSI_REVIEW = {
     MAX_DEMOTIONS: 50,
 } as const;
 
+/** 카나리 감시(rsi/canary-watch)의 주기 — 기준은 config/rsi-gate 의 RSI_CANARY_LIMITS 다 */
+export const RSI_CANARY_WATCH = {
+    INTERVAL_MS: 5 * 60_000,
+    /** 기준선을 다시 세는 간격 */
+    BASELINE_REFRESH_MS: 60 * 60_000,
+} as const;
+
 /** 승격된 지침의 주입(rsi/guidance) — 채팅 한 턴과 작업 하나에 싣는 양의 상한. 넘는 지침은 자르지 않고 통째로 뺀다 */
 export const RSI_GUIDANCE = {
     MAX_ITEMS: 5,

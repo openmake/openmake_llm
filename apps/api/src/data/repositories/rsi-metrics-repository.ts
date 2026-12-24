@@ -4,6 +4,7 @@
  */
 import { EVAL_TASK_KEY_PREFIX } from '../../config/evaluation-run';
 import { LIVE_STATUSES } from '../../rsi/candidate-types';
+import type { Observed } from '../../rsi/canary-rules';
 import { BaseRepository } from './base-repository';
 import type { CycleRow } from './rsi-cycle-repository';
 import type { QueueRow, StageRecord } from './rsi-review-repository';
@@ -23,7 +24,7 @@ export interface EvaluationTotals { runs: number; spent_tokens: number; fixes: n
 export interface TrendPoint { candidate_id: string; completed_at: Date; mean_diff: number; ci_low: number; ci_high: number }
 export interface LoadCounts { finished_tasks: number; decided: number; decision_hours_median: number | null }
 export interface DemotionRow { candidate_id: string; at: Date; previous: StageRecord | null; last: StageRecord; reasons: string[] | null }
-export type LiveRow = Pick<QueueRow, 'id' | 'kind' | 'surface' | 'scope_type' | 'scope_id' | 'hypothesis' | 'stage' | 'canary_stage' | 'stage_changed_at' | 'expires_at'>;
+export type LiveRow = Pick<QueueRow, 'id' | 'kind' | 'surface' | 'scope_type' | 'scope_id' | 'hypothesis' | 'stage' | 'canary_stage' | 'stage_changed_at' | 'expires_at'> & { observed: Observed | null };
 
 const WITHIN = (column: string): string => `${column} > NOW() - make_interval(days => $1)`;
 
@@ -99,7 +100,7 @@ export class RsiMetricsRepository extends BaseRepository {
     /** 승인됐거나 적용 중인 지침 — 넓은 것부터 */
     async listLive(): Promise<LiveRow[]> {
         const result = await this.query<LiveRow>(
-            `SELECT c.id::text, c.kind, c.surface, c.scope_type, c.scope_id, c.hypothesis, p.stage, p.canary_stage, p.stage_changed_at, c.expires_at
+            `SELECT c.id::text, c.kind, c.surface, c.scope_type, c.scope_id, c.hypothesis, p.stage, p.canary_stage, p.stage_changed_at, c.expires_at, p.observed
                FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id
               WHERE p.stage = ANY($1::text[]) AND c.status = p.stage
               ORDER BY array_position($1::text[], p.stage) DESC, p.stage_changed_at DESC, p.id DESC`, [[...LIVE_STATUSES]]);

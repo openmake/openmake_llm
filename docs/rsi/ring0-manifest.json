@@ -1,11 +1,15 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "f3e61703f539faa4beb29cd0dfb053dc126bc43466926c8a904a057bb251f1a7",
+  "ring0Hash": "2ce77bfe56826a5140e03c1e95134802192889c22808ae346cabf9d5ecd34efd",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
-      "sha256": "3a6c393e6b97adc1d3a4461c4e29fa69895366c2bc12af32693b17bd307b120d"
+      "sha256": "5bd753d2046af45bcce1797e873bfbfd84fa923d804de92c786dfea42eb4ab36"
+    },
+    "apps/api/src/data/repositories/rsi-canary-watch-repository.ts": {
+      "role": "control",
+      "sha256": "b08f202000ce9de79f65e25f39756b0a22893c25971e744664ec57e6466d1aa8"
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
@@ -17,7 +21,7 @@
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
-      "sha256": "b71f48d61c2d3cf875e5a212fdf3966489e3e2039450f514070233be935de541"
+      "sha256": "98b0d169d73e350f40427d03ae82dc0bf2c0b62881c0717fc609f4d099c4c26b"
     },
     "apps/api/src/evaluation/agent-task-dataset.ts": {
       "role": "grader",
@@ -293,6 +297,14 @@
       "role": "grader",
       "sha256": "ce32ce5cd6025fbfc99f20d33b7edc86877d315a9d282f1c151b60cb9a4b3375"
     },
+    "apps/api/src/rsi/canary-rules.ts": {
+      "role": "control",
+      "sha256": "4fea57307498b711518cfdd36d9519b81e923698a4ee8061e1ee70c8e3aada15"
+    },
+    "apps/api/src/rsi/canary-watch.ts": {
+      "role": "control",
+      "sha256": "3912b969b471c1d54ef773c9abc6e900460cce92f46464d059dda74d2ab787e6"
+    },
     "apps/api/src/rsi/gate-runner.ts": {
       "role": "gate",
       "sha256": "fb68dd742e3d01e905ea12ac43c10bb356933aac7376885b9455f84370369e00"
@@ -307,7 +319,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "5b790308bf5dd9b86e63c3ee39cc993a113d5ec3d00608355e02da8a45e0b1c5"
+      "sha256": "744229aab68256c4118b234279ce906ae8d660bad45b5d47fedde4abad28e080"
     }
   },
   "history": [
@@ -375,6 +387,11 @@
       "date": "2026-12-24",
       "reason": "앵커를 못 넘은 것과 나빠진 것을 나누고, 앵커 반복을 따로 등록할 수 있게 함",
       "ring0Hash": "f3e61703f539faa4beb29cd0dfb053dc126bc43466926c8a904a057bb251f1a7"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "카나리 감시의 규칙·집계와 자동 강등을 더하고 고정함",
+      "ring0Hash": "2ce77bfe56826a5140e03c1e95134802192889c22808ae346cabf9d5ecd34efd"
     }
   ]
 }

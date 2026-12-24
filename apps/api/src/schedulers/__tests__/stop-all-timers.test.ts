@@ -62,6 +62,8 @@ jest.mock('../../services/agent-task/chunk-store', () => ({ cleanupStaleChunkUpl
 jest.mock('../../services/agent-task/task-retention', () => ({ sweepAgentTaskRetention: async () => undefined }));
 const mockEvidenceTick = jest.fn(async () => undefined);
 jest.mock('../../rsi/evidence-scheduler', () => ({ createEvidenceTick: () => mockEvidenceTick }));
+const mockCanaryTick = jest.fn(async () => undefined);
+jest.mock('../../rsi/canary-watch', () => ({ createCanaryTick: () => mockCanaryTick }));
 const mockCycleSync = jest.fn();
 jest.mock('../../rsi/cycle', () => ({ createCycleTimer: () => ({ sync: mockCycleSync }) }));
 jest.mock('../../data/repositories/artifact-execution-repository', () => ({
@@ -184,6 +186,10 @@ describe('RSI 증거 수집 — 플래그와 관계없이 등록하고(회차마
         fire();
         await new Promise((r) => setImmediate(r));
         expect(mockEvidenceTick).toHaveBeenCalledTimes(1);
+        // 카나리 감시는 증거를 다 옮긴 뒤에 본다
+        await new Promise(setImmediate);
+        expect(mockCanaryTick).toHaveBeenCalledTimes(1);
+        expect(mockCanaryTick.mock.invocationCallOrder[0]).toBeGreaterThan(mockEvidenceTick.mock.invocationCallOrder[0]);
         stopAllSchedulers();
         fire();
         expect(mockEvidenceTick).toHaveBeenCalledTimes(1);

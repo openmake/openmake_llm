@@ -7,6 +7,7 @@ import { LIVE_STATUSES, PENDING_STATUSES, type CandidateKind } from '../../rsi/c
 import type { EvidenceScopeType, EvidenceSurface } from '../../rsi/evidence-types';
 import type { GateReport } from '../../rsi/gate';
 import type { PromotionStage } from '../../rsi/promotion';
+import type { Observed } from '../../rsi/canary-rules';
 import { BaseRepository } from './base-repository';
 import { REVIEW_HASH } from './rsi-promotion-repository';
 import { WITHIN_ONE_ORG } from './rsi-candidate-repository';
@@ -56,6 +57,7 @@ export interface CandidateRow extends QueueRow {
     promotion_id: string | null;
     approved_by: string | null;
     approved_at: Date | null;
+    observed: Observed | null;
     history: StageRecord[] | null;
 }
 
@@ -140,7 +142,7 @@ export class RsiReviewRepository extends BaseRepository {
     async getCandidate(id: string): Promise<CandidateRow | null> {
         const result = await this.query<CandidateRow>(
             `SELECT ${QUEUE_COLUMNS}, ${REVIEW_HASH('g.id')} AS review_hash, c.candidate_hash, c.content, c.replaces, c.cycle_id::text, c.parent_version, c.generator_model, c.editor_id, c.budget_used,
-                    p.id::text AS promotion_id, p.approved_by, p.approved_at, p.history ${QUEUE_FROM} WHERE c.id = $1`, [id]);
+                    p.id::text AS promotion_id, p.approved_by, p.approved_at, p.history, p.observed ${QUEUE_FROM} WHERE c.id = $1`, [id]);
         return result.rows[0] ?? null;
     }
 

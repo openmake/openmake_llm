@@ -10,9 +10,8 @@ import type { Pool } from 'pg';
 import { getConfig } from '../config/env';
 import { RSI_CANARY_STAGE_ORDER, RSI_REASON_MAX_CHARS, type RsiCanaryStage } from '../config/rsi';
 import { RSI_MEASURABLE_KINDS } from '../config/rsi-gate';
-import { RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import { RsiPromotionRepository, type PromotionRow } from '../data/repositories/rsi-promotion-repository';
-import { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
+import type { RejectionStage } from '../data/repositories/rsi-rejection-repository';
 import { AppError } from '../utils/error-handler';
 import { createLogger } from '../utils/logger';
 import { clearGuidanceCache, GUIDANCE_SCOPE_TYPES } from './guidance';
@@ -83,17 +82,19 @@ export const advancePromotion = (pool: Pool, p: StepChange): Promise<PromotionSt
 export const rollbackPromotion = (pool: Pool, p: StepChange): Promise<PromotionStep> =>
     shift(pool, p, previousStep, (from) => `더 좁힐 수 없습니다(${from}) — 적용을 그만두려면 강등하세요`);
 
-/** 적용을 멈춘다. 다음 채팅부터 빠지고, 도는 작업에서는 다음 턴에 빠진다. */
-export async function demotePromotion(pool: Pool, p: { id: string; by: string; reason: string }): Promise<void> {
+/**
+ * 적용을 멈춘다. 다음 채팅부터 빠지고, 도는 작업에서는 다음 턴에 빠진다. 이 호출이 내렸으면 true, 이미 내려가 있었으면 false.
+ * ledger 는 누가 왜 내렸는가 — 관리자가 내린 것이 기본이다.
+ */
+export async function demotePromotion(pool: Pool, p: { id: string; by: string; reason: string; ledger?: { stage: RejectionStage; reasons: readonly string[] } }): Promise<boolean> {
     const repo = new RsiPromotionRepository(pool);
-    const row = await load(repo, p.id);
-    const from = stepOf(row);
-    // 이미 강등됐으면 원장만 다시 확인한다 — 앞선 호출이 원장을 적기 전에 끊겼을 수 있다
-    if (from.stage !== 'demoted' && !(await repo.move({ ...p, reason: p.reason.slice(0, RSI_REASON_MAX_CHARS), from, to: { stage: 'demoted', canaryStage: null } }))) {
-        throw new AppError('강등하지 못했습니다 — 그사이 단계가 바뀌었거나 이미 만료됐습니다', 409);
+    const from = stepOf(await load(repo, p.id));
+    if (from.stage === 'demoted') return false;
+    const { ledger = { stage: 'admin', reasons: ['demoted'] } } = p;
+    if (!(await repo.demote({ id: p.id, by: p.by, reason: p.reason.slice(0, RSI_REASON_MAX_CHARS), from, ledger }))) {
+        throw new AppError('강등하지 못했습니다 — 그사이 단계가 바뀌었습니다. 다시 불러온 뒤 결정하세요', 409);
     }
     clearGuidanceCache();
-    logger.info(`승격 ${p.id} 강등(${stepName(from)} 에서)`);
-    const candidate = await new RsiCandidateRepository(pool).getForGate(row.candidate_id);
-    if (candidate) await new RsiRejectionRepository(pool).record({ ...candidate, stage: 'admin', reasons: ['demoted'], snapshot: { promotion: p.id, note: p.reason } });
+    logger.info(`승격 ${p.id} 강등(${stepName(from)} 에서, ${p.by})`);
+    return true;
 }

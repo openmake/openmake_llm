@@ -19,7 +19,7 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', '__tests__']);
 export const RULES = [
   { role: 'protocol', pattern: /^docs\/rsi\/protocol\.md$/ },
   { role: 'statistics', pattern: /^apps\/api\/src\/evaluation\/paired-comparison\.ts$/ },
-  { role: 'control', pattern: /^apps\/api\/src\/rsi\/kill-switch\.ts$/ },
+  { role: 'control', pattern: /^apps\/api\/src\/(?:rsi\/(?:kill-switch|canary-(?:watch|rules))|data\/repositories\/rsi-canary-watch-repository)\.ts$/ },
   { role: 'gate', pattern: /^apps\/api\/src\/(?:rsi\/gate(?:-runner)?|config\/rsi-gate|data\/repositories\/rsi-promotion-repository)\.ts$/ },
   { role: 'dataset', pattern: /^apps\/api\/src\/evaluation\/(?:.+\/)?golden-[^/]+\.json$/ },
   { role: 'dataset', pattern: /^apps\/api\/src\/evaluation\/(?:.+\/)?fixtures\/.+$/ },

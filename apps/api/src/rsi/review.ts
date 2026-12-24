@@ -13,6 +13,7 @@ import { RsiGateRepository } from '../data/repositories/rsi-gate-repository';
 import { RsiRubricRepository } from '../data/repositories/rsi-rubric-repository';
 import { RsiReviewRepository, type CandidateFilter, type CandidateRow, type EvaluationRow, type QueueRow, type StageRecord } from '../data/repositories/rsi-review-repository';
 import { guidanceBlock } from '../prompts/rsi-guidance';
+import { publicObserved } from './canary-rules';
 import { CANDIDATE_STATUSES, evaluationInput, JUDGEABLE_STATUSES, PENDING_STATUSES } from './candidate-types';
 import type { GateReport } from './gate';
 import { GUIDANCE_SCOPE_TYPES } from './guidance';
@@ -146,7 +147,7 @@ export async function reviewCandidate(pool: Pool, id: string) {
         evaluations: evaluations.map(evaluationItem), gate: gateItem(reports),
         promotion: c.promotion_id === null ? null : {
             id: c.promotion_id, step: item.step, approved_by: c.approved_by, approved_at: c.approved_at, step_changed_at: c.stage_changed_at,
-            history, observed: null,
+            history, observed: publicObserved(c.observed),
         },
         rejection,
         lineage: {

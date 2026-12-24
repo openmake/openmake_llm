@@ -16,7 +16,8 @@ export const SWAGGER_RSI_ADMIN = {
     verdicts: ['pass', 'review', 'hold', 'reject'],
     conditions: ['sealed', 'anchor', 'safety', 'cost', 'form', 'preregistration'],
     conditionResults: ['pass', 'review', 'hold', 'fail'],
-    rejectionStages: ['critic', 'gate', 'admin'],
+    rejectionStages: ['critic', 'gate', 'admin', 'canary', 'expiry'],
+    canaryViolations: ['safety_event', 'success_drop', 'denial_rise', 'tokens_rise'],
     blockedBy: ['not_judged', 'gate_not_passed', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved', 'widest', 'narrowest'],
     cycleBlockedBy: ['disabled', 'same_model_critic'],
     rubricStatuses: ['draft', 'accepted', 'rejected', 'retired'],
@@ -52,6 +53,11 @@ const queueFields: Record<string, Schema> = {
 };
 const action = object({ allowed: flag, blocked_by: orNull(oneOf(V.blockedBy)) });
 const move = object({ allowed: flag, blocked_by: orNull(oneOf(V.blockedBy)), to: described(orNull(step), '옮겨 갈 단계 — 요청의 `to` 로 그대로 보낸다') });
+
+const rates = { samples: count, success_rate: orNull(number), denial_rate: orNull(number), avg_tokens: orNull(number), median_tokens: orNull(number) };
+const observed = described(orNull(object({
+    since: time, observed_at: time, state: oneOf(['collecting', 'ok', 'breached']), ...rates, baseline: orNull(object(rates)), safety_events: count, violations: list(oneOf(V.canaryViolations)),
+})), '카나리 감시가 마지막으로 견준 수치 — 지침이 실린 일이 아직 없으면 null');
 
 const evaluation = object({
     run_id: text, split: oneOf(['pilot', 'sealed', 'anchor']), status: oneOf(['running', 'completed', 'budget_exceeded', 'invalid']), status_reason: orNull(text),
@@ -102,7 +108,7 @@ const detail = object({
     gate: orNull(gate),
     promotion: orNull(object({
         id: text, step, approved_by: text, approved_at: time, step_changed_at: time,
-        history: list(object({ step, by: text, at: text, reason: orNull(text) })), observed: orNull({ type: 'object' }),
+        history: list(object({ step, by: text, at: text, reason: orNull(text) })), observed,
     })),
     rejection: orNull(object({ stage: oneOf(V.rejectionStages), reasons: list(text), note: orNull(text), created_at: time })),
     lineage: object({ evidence: count, rubric_id: text, cycle_id: orNull(text), parent_version: orNull(text), edges: described(list(object({
@@ -129,7 +135,7 @@ const metrics = object({
     canary: object({
         participants: count,
         live: list(object({
-            candidate_id: text, kind: oneOf(V.kinds), surface: oneOf(V.surfaces), scope, hypothesis: text, step, step_changed_at: time, expires_at: time, observed: orNull({ type: 'object' }),
+            candidate_id: text, kind: oneOf(V.kinds), surface: oneOf(V.surfaces), scope, hypothesis: text, step, step_changed_at: time, expires_at: time, observed,
         })),
         demotions: list(object({ candidate_id: text, at: time, from: described(orNull(step), '강등 직전의 단계 — 이력에 없으면 null'), by: text, reasons: list(text), note: orNull(text) })),
     }),
@@ -140,7 +146,7 @@ const config = object({
     enabled: flag, injection_enabled: flag, replaces_f2: flag, auto_promote: described(flag, '언제나 false'), kill_switch: flag,
     cycle_budget_tokens: count, eval_budget_tokens: object({ agent_task: count, chat: count }), candidate_ttl_days: count,
     evidence_retention_days: count, rubric_draft_retention_days: count, canary_stages: list(oneOf(['admin', 'opt_in', 'all'])),
-    canary_limits: object({ success_drop: number, denial_rise: number, min_samples: count }, '카나리 감시의 기준'),
+    canary_limits: object({ success_drop: number, denial_rise: number, tokens_rise: number, min_samples: count }, '카나리 감시의 기준'),
     proposal_limits: object({ max_per_cycle: count, max_pending: count }),
 });
 

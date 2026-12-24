@@ -5,7 +5,7 @@
 import type { CandidateContent } from '../../rsi/candidate-types';
 import { BaseRepository } from './base-repository';
 
-export const REJECTION_STAGES = ['critic', 'gate', 'admin'] as const;
+export const REJECTION_STAGES = ['critic', 'gate', 'admin', 'canary', 'expiry'] as const;
 export type RejectionStage = (typeof REJECTION_STAGES)[number];
 
 export interface RejectionRecord extends Pick<CandidateContent, 'kind' | 'surface' | 'scopeType' | 'scopeId'> {
