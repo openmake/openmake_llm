@@ -15,23 +15,33 @@ const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 // 이 폴더들만 훑는다. 규칙에 걸리는 파일이 새로 생기면 "미등록" 으로 실패한다 — 등록 없이 늘거나 바뀌지 않게.
 const SCAN_ROOTS = ['apps/api/src', 'docs/rsi'];
 const SKIP_DIRS = new Set(['node_modules', 'dist', '__tests__']);
+// 고정하는 것은 승격 판정의 입력과 채점기뿐이다(Base 의 evaluation/). add-on 의 평가셋은 승격에 쓰지 않으므로 규칙에 걸리지 않는다.
 export const RULES = [
   { role: 'protocol', pattern: /^docs\/rsi\/protocol\.md$/ },
   { role: 'statistics', pattern: /^apps\/api\/src\/evaluation\/paired-comparison\.ts$/ },
   { role: 'control', pattern: /^apps\/api\/src\/rsi\/kill-switch\.ts$/ },
-  { role: 'dataset', pattern: /^apps\/api\/src\/(?:.+\/)?evaluation\/(?:.+\/)?golden-[^/]+\.json$/ },
-  { role: 'dataset', pattern: /^apps\/api\/src\/(?:.+\/)?evaluation\/(?:dataset|eval-profile)\.json$/ },
-  { role: 'dataset', pattern: /^apps\/api\/src\/(?:.+\/)?evaluation\/(?:.+\/)?fixtures\/.+$/ },
+  { role: 'dataset', pattern: /^apps\/api\/src\/evaluation\/(?:.+\/)?golden-[^/]+\.json$/ },
+  { role: 'dataset', pattern: /^apps\/api\/src\/evaluation\/(?:.+\/)?fixtures\/.+$/ },
   { role: 'dataset', pattern: /^apps\/api\/src\/evaluation\/long-context-fixtures\.ts$/ },
-  { role: 'grader', pattern: /^apps\/api\/src\/(?:.+\/)?evaluation\/(?:.+\/)?[^/]+-evaluator\.ts$/ },
+  { role: 'grader', pattern: /^apps\/api\/src\/evaluation\/(?:.+\/)?[^/]+-evaluator\.ts$/ },
   { role: 'grader', pattern: /^apps\/api\/src\/evaluation\/(?:agent-task-dataset|dataset-loader)\.ts$/ },
-  { role: 'grader', pattern: /^apps\/api\/src\/addons\/[^/]+\/evaluation\/(?:gates|metrics)\.ts$/ },
 ];
+// 모양은 규칙에 걸리지만 승격 판정에 쓰지 않아 고정하지 않는 파일과 이유. 새 골든셋·채점기는 여기 적거나 등록해야 검증을 통과한다.
+const E = 'apps/api/src/evaluation';
+export const NOT_PINNED = {
+  [`${E}/golden-compaction.json`]: '모델을 부르지 않는 결정적 평가(접기 뒤 회상)',
+  [`${E}/compaction-recall-evaluator.ts`]: '위 평가의 채점기',
+  [`${E}/golden-memory-rank.json`]: '모델을 부르지 않는 결정적 평가(메모리 주입 순서)',
+  [`${E}/memory-rank-evaluator.ts`]: '위 평가의 채점기',
+  [`${E}/golden-trajectory.json`]: '궤적 채점기 자체를 확인하는 예제 — 에이전트의 과제가 아니다',
+  [`${E}/golden-tool-selection-mcp-servers.json`]: '실제 모델로 돌리는 실행기가 없다',
+  [`${E}/router-evaluator.ts`]: '라우팅 정확도 — 승격 지표가 아니다',
+};
 // 케이스 수로 세는 최상위 배열 이름 — 갱신 diff 에서 케이스가 줄었는지 한눈에 보이게 함께 적는다.
 const CASE_ARRAYS = ['cases', 'browserCases', 'scenarios', 'goals'];
 
 const sha256 = data => createHash('sha256').update(data).digest('hex');
-export const roleOf = path => RULES.find(rule => rule.pattern.test(path))?.role;
+export const roleOf = path => (NOT_PINNED[path] ? undefined : RULES.find(rule => rule.pattern.test(path))?.role);
 
 function walk(root, dir, out) {
   if (!existsSync(resolve(root, dir))) return;
@@ -91,6 +101,17 @@ export function verify(root = repoRoot) {
   return problems;
 }
 
+/** 검증이 실패했을 때 보일 글 — 무엇이 어긋났고 무엇을 돌리면 되는지. CI 시험과 명령이 같은 글을 쓴다. */
+export function failureMessage(problems) {
+  return [
+    'Ring 0 검증 실패 — 자기개선(RSI)의 승격 판정에 쓰는 평가셋·채점기·통계·프로토콜이 고정된 해시와 다릅니다:',
+    ...problems.map(p => `  - ${p}`),
+    '의도한 변경이면 저장소 루트에서 아래를 돌리고, 바뀐 docs/rsi/ring0-manifest.json 을 같은 PR 에 넣으세요:',
+    '  node scripts/ci/rsi-ring0.mjs --write --reason "<왜 바꿨는지 한 줄>"',
+    '승격 판정에 쓰지 않는 새 평가셋·채점기라면 등록하는 대신 scripts/ci/rsi-ring0.mjs 의 NOT_PINNED 에 이유와 함께 적으세요.',
+  ].join('\n');
+}
+
 export function write(root = repoRoot, reason, date = new Date().toISOString().slice(0, 10)) {
   if (!reason?.trim()) throw new Error('--reason 이 필요합니다: Ring 0 은 사유를 남기고만 바꿉니다');
   const files = collect(root);
@@ -113,8 +134,7 @@ if (isEntrypoint(import.meta.url)) {
     } else {
       const problems = verify(root);
       if (problems.length) {
-        console.error(`Ring 0 검증 실패 — 평가셋·채점기·승격 통계·프로토콜이 고정된 해시와 다릅니다:\n${problems.map(p => `  - ${p}`).join('\n')}`);
-        console.error('의도한 변경이면 사유와 함께 갱신해 같은 PR 에 넣으세요: node scripts/ci/rsi-ring0.mjs --write --reason "<사유>"');
+        console.error(failureMessage(problems));
         process.exitCode = 1;
       } else console.log(`Ring 0 검증 통과: ${readManifest(root).ring0Hash}`);
     }

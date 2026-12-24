@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MANIFEST_PATH, readManifest, roleOf, verify, write } from './rsi-ring0.mjs';
+import { selectFeatures } from './feature-checks.mjs';
+import { failureMessage, MANIFEST_PATH, NOT_PINNED, readManifest, roleOf, verify, write } from './rsi-ring0.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const script = resolve(repo, 'scripts/ci/rsi-ring0.mjs');
@@ -23,15 +24,21 @@ function fixture(t) {
 }
 
 test('저장소: 평가셋·채점기·승격 통계·프로토콜이 고정된 해시와 같다', () => {
-    assert.deepEqual(verify(repo), [], '의도한 변경이면 node scripts/ci/rsi-ring0.mjs --write --reason "<사유>" 로 갱신해 같은 PR 에 넣는다');
+    const problems = verify(repo);
+    assert.ok(problems.length === 0, failureMessage(problems));
 });
 
-test('저장소: 추적 중인 골든 데이터는 하나도 빠지지 않고 고정돼 있다', () => {
+test('저장소: 추적 중인 골든 데이터는 고정돼 있거나, 고정하지 않는 이유가 적혀 있다', () => {
     const { files } = readManifest(repo);
     const tracked = spawnSync('git', ['ls-files', 'apps/api/src'], { cwd: repo, encoding: 'utf8' }).stdout.split('\n')
-        .filter((path) => /\/evaluation\//.test(path) && !/__tests__|\/baselines\//.test(path) && /\.(?:json|png)$/.test(path));
+        .filter((path) => path.startsWith(`${E}/`) && !/__tests__|\/baselines\//.test(path) && /\.(?:json|png)$/.test(path));
     assert.ok(tracked.length > 0);
-    assert.deepEqual(tracked.filter((path) => !files[path]), []);
+    assert.deepEqual(tracked.filter((path) => !files[path] && !NOT_PINNED[path]), []);
+    for (const [path, reason] of Object.entries(NOT_PINNED)) {
+        assert.ok(reason.trim(), path);
+        assert.ok(existsSync(resolve(repo, path)), `없어진 파일이 NOT_PINNED 에 남아 있다: ${path}`);
+        assert.equal(files[path], undefined, path);
+    }
     assert.equal(files['docs/rsi/protocol.md']?.role, 'protocol');
     assert.equal(files[`${E}/paired-comparison.ts`]?.role, 'statistics');
 });
@@ -94,6 +101,12 @@ test('명령: 어긋나면 1, 갱신하면 0 으로 끝난다', (t) => {
     const drifted = run();
     assert.equal(drifted.status, 1);
     assert.match(drifted.stderr, /바뀜: .*paired-comparison\.ts/);
+    assert.match(drifted.stderr, /node scripts\/ci\/rsi-ring0\.mjs --write --reason/);
+});
+
+test('고정된 파일을 바꾼 PR 은 병합 뒤 검사에서도 이 시험을 돌린다', () => {
+    for (const path of [...Object.keys(readManifest(repo).files), `${E}/golden-new.json`]) assert.equal(selectFeatures([path]).pipeline, true, path);
+    assert.equal(selectFeatures([`${E}/run-evaluation.ts`]).pipeline, false);
 });
 
 test('규칙: 시험 폴더·실행기·기준선은 고정 대상이 아니다', () => {
@@ -101,4 +114,6 @@ test('규칙: 시험 폴더·실행기·기준선은 고정 대상이 아니다'
     assert.equal(roleOf(`${E}/run-evaluation.ts`), undefined);
     assert.equal(roleOf(`${E}/redteam/redteam-evaluator.ts`), 'grader');
     assert.equal(roleOf('docs/rsi/baseline.md'), undefined);
+    assert.equal(roleOf(`${E}/golden-compaction.json`), undefined);
+    assert.equal(roleOf('apps/api/src/addons/sample/evaluation/golden-a.json'), undefined);
 });

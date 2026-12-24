@@ -169,12 +169,45 @@ describe('주기 작업', () => {
     const pool = { query } as unknown as Pool;
     const purges = () => query.mock.calls.filter(([sql]) => String(sql).startsWith('DELETE FROM')).map(([sql, params]) => [/FROM (\w+)/.exec(sql)?.[1], params]);
 
-    it('꺼져 있으면 보존 정리만 한다 — 정리는 주기마다 한 번', async () => {
+    const stored = (value: boolean) => query.mockImplementation(async (sql: string) => ({ rows: sql.includes('AS stored') ? [{ stored: value }] : [], rowCount: 0 }));
+    const hour = RSI_EVIDENCE.PURGE_MS;
+    afterEach(() => jest.useRealTimers());
+
+    it('켠 적 없는 설치에서는 남은 것이 있는지 한 번만 확인하고, 그 뒤로 DB 를 건드리지 않는다', async () => {
+        jest.useFakeTimers();
+        stored(false);
+        const tick = createEvidenceTick(() => pool);
+        for (let i = 0; i < 5; i++) { await tick(); jest.advanceTimersByTime(hour); }
+        expect(query).toHaveBeenCalledTimes(1);
+        expect(purges()).toEqual([]);
+    });
+
+    it('켰다가 끈 설치에 남은 증거는 주기마다 한 번 정리한다 — 루브릭 초안과 증거의 보존 일수는 따로다', async () => {
+        jest.useFakeTimers();
+        process.env.RSI_RUBRIC_DRAFT_RETENTION_DAYS = '30';
+        try {
+            applySettingsOverlay({});
+            stored(true);
+            const tick = createEvidenceTick(() => pool);
+            await tick();
+            await tick();
+            expect(purges()).toEqual([['rsi_rubrics', [30]], ['rsi_evidence', [90]]]);
+            jest.advanceTimersByTime(hour);
+            await tick();
+            expect(purges()).toHaveLength(4);
+        } finally { delete process.env.RSI_RUBRIC_DRAFT_RETENTION_DAYS; }
+    });
+
+    it('쉬고 있다가도 켜면 다시 수집하고 정리한다', async () => {
+        jest.useFakeTimers();
+        stored(false);
         const tick = createEvidenceTick(() => pool);
         await tick();
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        jest.advanceTimersByTime(hour);
         await tick();
-        expect(query).toHaveBeenCalledTimes(2);
-        expect(purges()).toEqual([['rsi_rubrics', [90]], ['rsi_evidence', [90]]]);
+        expect(query.mock.calls.some(([sql]) => String(sql).includes('FROM agent_tasks'))).toBe(true);
+        expect(purges()).toHaveLength(2);
     });
 
     it('수집이 실패해도 정리는 하고, 밖으로 던지지 않는다', async () => {

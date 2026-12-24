@@ -41,8 +41,10 @@ router.post('/evidence', validate(clientEvidenceSchema), asyncHandler(async (req
 router.get('/guidance', validateQuery(guidanceQuerySchema), asyncHandler(async (req: Request, res: Response) => {
     const { client, surface, agent, model } = guidanceQuerySchema.parse(req.query);
     const guidance = await resolveGuidance({ userId: requesterId(req), client, surface, agentId: agent, modelId: model });
-    // 봉투의 시각 때문에 본문으로 만든 ETag 는 매번 달라진다 — 내용의 revision 을 쓰고, 같으면 Express 가 304 로 답한다
+    // 봉투의 시각 때문에 본문으로 만든 ETag 는 매번 달라진다 — 내용의 revision 을 쓴다
     res.set({ ETag: `"${guidance.revision}"`, 'Cache-Control': 'private, no-cache' });
+    // 따옴표로 싼 값은 Express 가 견준다. 따옴표 없이 보내는 클라이언트도 받아 준다
+    if (req.get('If-None-Match')?.trim() === guidance.revision) { res.status(304).end(); return; }
     res.json(success(guidance));
 }));
 

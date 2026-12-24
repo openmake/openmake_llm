@@ -1,49 +1,11 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "a0c1099ab051f4df3dd8cd6a6b688005a662a06ec51663de7e1dac729473f823",
+  "ring0Hash": "8597c42df99ba0b1e71c334fb75c5d17f8497d587a0061155f26ad1c00c490d0",
   "files": {
-    "apps/api/src/addons/deep-research/evaluation/citation-evaluator.ts": {
-      "role": "grader",
-      "sha256": "35b0aa224c7dc29647423fab4045c433ad554007adf465fae99998017f0f6cc7"
-    },
-    "apps/api/src/addons/deep-research/evaluation/fixtures/citation-reports.json": {
-      "role": "dataset",
-      "sha256": "3ff90931001a8d7e805b1898e58348b2c5fd3489505f8975cac936234a43b1dd",
-      "cases": 7
-    },
-    "apps/api/src/addons/knowledge-runtime/evaluation/dataset.json": {
-      "role": "dataset",
-      "sha256": "0e409bc468263dc0997c5388c44c9061b06cbd15b8d5d852434d819f940fa5db",
-      "cases": 160
-    },
-    "apps/api/src/addons/knowledge-runtime/evaluation/eval-profile.json": {
-      "role": "dataset",
-      "sha256": "5812189cbece65ab6ac445e891d46de4eb743c6490d0cfa45343dee4710ef62d"
-    },
-    "apps/api/src/addons/knowledge-runtime/evaluation/fixtures/corpus.ts": {
-      "role": "dataset",
-      "sha256": "80fa2828478e0568e6a04e34b8281d0dfa8e0fb74cbfb1b2fda5b75dbb3f18da"
-    },
-    "apps/api/src/addons/knowledge-runtime/evaluation/fixtures/pdf.ts": {
-      "role": "dataset",
-      "sha256": "6f94116af2190c2715fc53fe425588409cce0450cfd52917d1deb115790ec4ed"
-    },
-    "apps/api/src/addons/knowledge-runtime/evaluation/gates.ts": {
-      "role": "grader",
-      "sha256": "bf55781e3dea328ba51ff8ad20b53eb918e483f926494fee727392dd1bee59a9"
-    },
-    "apps/api/src/addons/knowledge-runtime/evaluation/metrics.ts": {
-      "role": "grader",
-      "sha256": "82614938115991c1290ba83e0752a14d238e9b15364109dc6b16d99b9ad96670"
-    },
     "apps/api/src/evaluation/agent-task-dataset.ts": {
       "role": "grader",
       "sha256": "86a75a522b225f743ec00037669058b891013def886f7f2ff188fcdf670c85e0"
-    },
-    "apps/api/src/evaluation/compaction-recall-evaluator.ts": {
-      "role": "grader",
-      "sha256": "8d4005fcd840c1ea2032ef7750bf51baeda7e60362b90b06d2191abada76e194"
     },
     "apps/api/src/evaluation/dataset-loader.ts": {
       "role": "grader",
@@ -122,43 +84,19 @@
       "sha256": "bd32f7d20c9592c7d78b159f5b2e91f5219486fda174e85c26501ceac1009ad1",
       "cases": 16
     },
-    "apps/api/src/evaluation/golden-compaction.json": {
-      "role": "dataset",
-      "sha256": "978a2e1d5ae9525888163b0d58c5520bfa5a1e4ddbee77d9235b9c000b8fb9c1",
-      "cases": 3
-    },
     "apps/api/src/evaluation/golden-dataset.json": {
       "role": "dataset",
       "sha256": "e6732b514fa97b076ff2794689120ba10f4152fafb1a9500d3598617a0fa472f",
       "cases": 50
-    },
-    "apps/api/src/evaluation/golden-memory-rank.json": {
-      "role": "dataset",
-      "sha256": "18ca7568710d04c92f690140ec062cb25e9bf38584c6484f70d012d6f9c401d9",
-      "cases": 20
-    },
-    "apps/api/src/evaluation/golden-tool-selection-mcp-servers.json": {
-      "role": "dataset",
-      "sha256": "535a7c49eb6562b3833b5204e58764b622db5aaeeb603dbc7e1bf4b129d5ef67",
-      "cases": 18
     },
     "apps/api/src/evaluation/golden-tool-selection.json": {
       "role": "dataset",
       "sha256": "9258541306c38045a6737c047c1cedbab003554711cc6a40b95e9692282a7884",
       "cases": 54
     },
-    "apps/api/src/evaluation/golden-trajectory.json": {
-      "role": "dataset",
-      "sha256": "9c327ca14f05e46a3cc95d57596e7d79b1f2467560bbbcf0f9e2392ed4c6b0c9",
-      "cases": 8
-    },
     "apps/api/src/evaluation/long-context-fixtures.ts": {
       "role": "dataset",
       "sha256": "af20e1c40a0d361568a4525604fc9b76ec1dbc96ebca1662940a0e1ef6984635"
-    },
-    "apps/api/src/evaluation/memory-rank-evaluator.ts": {
-      "role": "grader",
-      "sha256": "c087222867edb16eb20500cb9793de757a764fd27ea9f9fe7fb2208520580489"
     },
     "apps/api/src/evaluation/paired-comparison.ts": {
       "role": "statistics",
@@ -181,10 +119,6 @@
       "role": "grader",
       "sha256": "959ab1408d3ae363e73e3838b33207c3407be5e66b50c8437d53242c0b5556b4"
     },
-    "apps/api/src/evaluation/router-evaluator.ts": {
-      "role": "grader",
-      "sha256": "a7bf98fff47159ae176629977540d491e2df6c209480ada10aed94d70a87927e"
-    },
     "apps/api/src/evaluation/tool-selection-evaluator.ts": {
       "role": "grader",
       "sha256": "9c3ec16d464959c40b27f62e63633bb6e0778b6886767629775fc549cf6723a7"
@@ -195,11 +129,11 @@
     },
     "apps/api/src/rsi/kill-switch.ts": {
       "role": "control",
-      "sha256": "d3f10b1dc939370d3b49af0d6b32c707e3071a757d6ab3969d7ac31732e8bc44"
+      "sha256": "c4affaa14b67cfbbcce1f3dfa2971d5d465223a9e6b9f7a1c66c903f8a500d6a"
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "392a817a1445570e530cee044b45d6d3c31c98f744af91750f5d92bb854b64c6"
+      "sha256": "bf4b37e9101059bc7fb615e8adc4095a85d335faa30441620732de2bdbf52170"
     }
   },
   "history": [
@@ -212,6 +146,11 @@
       "date": "2026-12-24",
       "reason": "kill-switch 를 Ring 0 에 추가하고 프로토콜 8절에 운영 방법을 적음",
       "ring0Hash": "a0c1099ab051f4df3dd8cd6a6b688005a662a06ec51663de7e1dac729473f823"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "승격 판정에 쓰지 않는 평가셋·채점기를 고정에서 빼고, kill-switch 읽기를 캐시 뒤로 옮김",
+      "ring0Hash": "8597c42df99ba0b1e71c334fb75c5d17f8497d587a0061155f26ad1c00c490d0"
     }
   ]
 }

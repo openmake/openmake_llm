@@ -96,6 +96,12 @@ export class RsiEvidenceRepository extends BaseRepository {
         return { terminal: Number(result.rows[0]?.terminal ?? 0), recorded: Number(result.rows[0]?.recorded ?? 0) };
     }
 
+    /** 정리할 것이 하나라도 있는가 — 켠 적 없는 설치에서는 거짓이다 */
+    async hasStored(): Promise<boolean> {
+        const result = await this.query<{ stored: boolean }>('SELECT EXISTS (SELECT 1 FROM rsi_evidence) OR EXISTS (SELECT 1 FROM rsi_rubrics) AS stored');
+        return result.rows[0]?.stored ?? false;
+    }
+
     /** 보존 기간이 지난 증거를 지운다. 신호 시각은 클라이언트가 정하므로 기록한 때를 기준으로 하고, 루브릭이 근거로 인용한 것은 남긴다. */
     async purge(retentionDays: number): Promise<number> {
         const result = await this.query(

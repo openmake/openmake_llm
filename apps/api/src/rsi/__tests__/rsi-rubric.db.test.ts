@@ -50,6 +50,12 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
     });
     beforeEach(() => pool.query('TRUNCATE rsi_evidence, rsi_rubrics RESTART IDENTITY CASCADE'));
 
+    it('증거나 루브릭이 하나라도 있어야 정리할 것이 있다고 답한다', async () => {
+        expect(await evidence.hasStored()).toBe(false);
+        await add({});
+        expect(await evidence.hasStored()).toBe(true);
+    });
+
     it('실패만 범위·종류별로 묶고 횟수를 더한다 — 이상한 횟수는 1로 본다', async () => {
         await add({});
         await add({ userId: 'u2', payload: { tool: 'bash', count: 3 } });

@@ -25,28 +25,38 @@ export interface KillSwitchState {
 }
 
 let cached: { state: KillSwitchState; readAt: number } | null = null;
+/** 캐시를 비운 횟수 — 비우기 전에 시작한 읽기가 옛 상태를 다시 채우지 않게 견준다 */
+let generation = 0;
 
 /** 캐시를 비운다 — 전환 직후와 시험에서 쓴다 */
 export function clearKillSwitchCache(): void {
     cached = null;
+    generation += 1;
 }
 
 const forcedByEnv = (): boolean => readRawEnvValue(RSI_KILL_SWITCH_KEY) === 'true';
 
-export async function readKillSwitch(): Promise<KillSwitchState> {
+async function loadState(): Promise<KillSwitchState> {
     if (forcedByEnv()) return { engaged: true, source: 'env', updatedAt: null };
-    if (cached && Date.now() - cached.readAt < RSI_KILL_SWITCH_CACHE_MS) return cached.state;
     try {
         const row = await new SystemSettingsRepository(getPool()).findByKey(RSI_KILL_SWITCH_KEY);
-        const state: KillSwitchState = row
+        return row
             ? { engaged: row.value !== 'false', source: 'db', updatedAt: row.updatedAt.toISOString() }
             : { engaged: false, source: 'default', updatedAt: null };
-        cached = { state, readAt: Date.now() };
-        return state;
     } catch (err) {
-        logger.error('kill-switch 상태를 읽지 못해 켜진 것으로 봅니다:', err);
+        // 프롬프트를 만들 때마다 부른다 — 장애가 이어지는 동안 같은 로그를 되풀이하지 않는다
+        if (cached?.state.source !== 'unavailable') logger.error('kill-switch 상태를 읽지 못해 켜진 것으로 봅니다:', err);
         return { engaged: true, source: 'unavailable', updatedAt: null };
     }
+}
+
+/** 지금 상태 — 읽지 못했다는 판정까지 RSI_KILL_SWITCH_CACHE_MS 동안 그대로 쓴다. `.env` 와 DB 는 캐시가 지난 뒤에만 읽는다 */
+export async function readKillSwitch(): Promise<KillSwitchState> {
+    if (cached && Date.now() - cached.readAt < RSI_KILL_SWITCH_CACHE_MS) return cached.state;
+    const startedAt = generation;
+    const state = await loadState();
+    if (startedAt === generation) cached = { state, readAt: Date.now() };
+    return state;
 }
 
 /** 전환 — 이 프로세스에는 바로, 다른 프로세스에는 RSI_KILL_SWITCH_CACHE_MS 안에 적용된다 */

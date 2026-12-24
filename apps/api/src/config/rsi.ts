@@ -45,7 +45,7 @@ export const RSI_EVIDENCE = {
     /** 클라이언트가 한 번에 올리는 이벤트 수 */
     CLIENT_BATCH_MAX: 100,
     /** 같은 종류인지 가를 때 보지 않는 값 — 횟수·시간·차례와 그 실행에만 속한 해시. 넣으면 같은 실패가 저마다 다른 종류가 된다 */
-    INSTANCE_KEYS: ['count', 'client_version', 'question', 'n', 'turns', 'tool_calls', 'tool_errors', 'denied', 'seconds', 'target', 'guidance'],
+    INSTANCE_KEYS: ['count', 'client_version', 'question', 'n', 'turns', 'tool_calls', 'tool_errors', 'denied', 'seconds', 'target', 'guidance_ids'],
 } as const;
 
 /** 루브릭 생성(rsi/rubric) — 실패 증거 묶음에서 초안을 만드는 LLM 호출과 검증의 상한 */
@@ -95,6 +95,7 @@ const DEFAULTS = {
     EVAL_BUDGET_TOKENS: 2_000_000,
     CANDIDATE_TTL_DAYS: 90,
     EVIDENCE_RETENTION_DAYS: 90,
+    RUBRIC_DRAFT_RETENTION_DAYS: 90,
     /** 전체 공개(all)는 명시해야 켜진다 — 데이터가 쌓이기 전까지 opt-in 을 유지한다 */
     CANARY_STAGES: 'admin,opt_in',
 } as const;
@@ -123,6 +124,8 @@ export const rsiEnvShape = {
     RSI_CANDIDATE_TTL_DAYS: positiveInt(DEFAULTS.CANDIDATE_TTL_DAYS),
     /** 증거 보존 일수 — 수집을 꺼도 정리는 계속한다 */
     RSI_EVIDENCE_RETENTION_DAYS: positiveInt(DEFAULTS.EVIDENCE_RETENTION_DAYS),
+    /** 후보로 이어지지 않은 루브릭 초안의 보존 일수 — 승격한 지침의 만료(RSI_CANDIDATE_TTL_DAYS)와는 다른 값이다 */
+    RSI_RUBRIC_DRAFT_RETENTION_DAYS: positiveInt(DEFAULTS.RUBRIC_DRAFT_RETENTION_DAYS),
     RSI_CANARY_STAGES: z.string().default(DEFAULTS.CANARY_STAGES)
         .transform(parseStages)
         .refine(stagesInOrder, `RSI_CANARY_STAGES 는 ${RSI_CANARY_STAGE_ORDER.join(' → ')} 순서의 쉼표 목록이어야 합니다`),
@@ -148,6 +151,7 @@ export interface RsiConfig {
     evalBudgetTokens: number;
     candidateTtlDays: number;
     evidenceRetentionDays: number;
+    rubricDraftRetentionDays: number;
     canaryStages: readonly RsiCanaryStage[];
 }
 
@@ -160,6 +164,7 @@ export function toRsiConfig(env: RsiEnv): RsiConfig {
         evalBudgetTokens: env.RSI_EVAL_BUDGET_TOKENS,
         candidateTtlDays: env.RSI_CANDIDATE_TTL_DAYS,
         evidenceRetentionDays: env.RSI_EVIDENCE_RETENTION_DAYS,
+        rubricDraftRetentionDays: env.RSI_RUBRIC_DRAFT_RETENTION_DAYS,
         canaryStages: env.RSI_CANARY_STAGES as RsiCanaryStage[],
     };
 }

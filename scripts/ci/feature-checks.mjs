@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { isDeletedE2E, selectE2E } from './feature-checks-e2e.mjs';
 import { isEntrypoint } from './entrypoint.mjs';
+import { roleOf as ring0Role } from './rsi-ring0.mjs';
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const manifest = JSON.parse(readFileSync(new URL('./feature-checks.manifest.json', import.meta.url)));
 // Jest bootstrap files are imported by no test, yet every apps/api suite runs through them: a change selects every suite.
@@ -24,6 +25,8 @@ export function selectFeatures(files) {
   const result = { api: [], web: false, pipeline: false, releasePr: false, infra: false, bridge: false, discordBot: false, cli: false, hostSetup: false, iosScripts: false, e2e: selectE2E(files) };
   for (const file of files) {
     if (result.e2e.some(spec => spec.file === file) || isDeletedE2E(file) || inDeletedFolder(file)) continue;
+    // Files pinned by hash for RSI (graders, golden sets, kill-switch): scripts/ci/rsi-ring0.test.mjs runs in the pipeline suite.
+    if (ring0Role(file)) result.pipeline = true;
     if (JEST_BOOTSTRAP.includes(file)) { result.api.push(file); continue; }
     if (file.startsWith('apps/api/src/') && /\.[cm]?[jt]sx?$/.test(file)) { result.api.push(file); continue; }
     if (manifest.specs[file]) { result[manifest.specs[file]] = true; continue; }

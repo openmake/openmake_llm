@@ -15,12 +15,14 @@ const logger = createLogger('RsiGuidance');
 
 export const GUIDANCE_KINDS = ['prompt', 'tool_guide'] as const;
 export const GUIDANCE_STAGES = ['canary', 'active'] as const;
+/** 지침이 적용될 수 있는 범위 — 저장소는 뺀다. 클라이언트마다 해시가 달라 서로 맞지 않는다 */
+export const GUIDANCE_SCOPE_TYPES = ['agent', 'task_type', 'model'] as const satisfies readonly EvidenceScopeType[];
 
 /** 지침 하나 — 응답에 그대로 실린다 */
 export interface GuidanceItem {
     id: string;
     kind: (typeof GUIDANCE_KINDS)[number];
-    scope: { type: EvidenceScopeType; id: string };
+    scope: { type: (typeof GUIDANCE_SCOPE_TYPES)[number]; id: string };
     text: string;
     /** ISO-8601 */
     expires_at: string;
@@ -56,7 +58,7 @@ async function allowedItems(audience: GuidanceAudience): Promise<readonly Guidan
     if (!(await isRsiInjectionAllowed())) return [];
     try {
         const now = Date.now();
-        return (await source(audience)).filter((item) => Date.parse(item.expires_at) > now);
+        return (await source(audience)).filter((item) => GUIDANCE_SCOPE_TYPES.includes(item.scope.type) && Date.parse(item.expires_at) > now);
     } catch (e) {
         // 지침 없이도 클라이언트는 그대로 돈다 — 조회 실패를 요청 실패로 만들지 않는다
         logger.warn(`지침 조회 실패(빈 목록으로 답한다): ${e instanceof Error ? e.message : String(e)}`);

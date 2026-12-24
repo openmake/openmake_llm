@@ -5,7 +5,7 @@ import { applySettingsOverlay, loadConfig } from '../env';
 import { RSI_LIVE_FLAG_KEYS } from '../rsi';
 import { SETTING_DEFS_BY_KEY } from '../system-settings-registry';
 
-const KEYS = ['RSI_ENABLED', 'RSI_INJECTION_ENABLED', 'RSI_AUTO_PROMOTE', 'RSI_CYCLE_BUDGET_TOKENS', 'RSI_EVAL_BUDGET_TOKENS', 'RSI_CANDIDATE_TTL_DAYS', 'RSI_EVIDENCE_RETENTION_DAYS', 'RSI_CANARY_STAGES', 'RSI_KILL_SWITCH'];
+const KEYS = ['RSI_ENABLED', 'RSI_INJECTION_ENABLED', 'RSI_AUTO_PROMOTE', 'RSI_CYCLE_BUDGET_TOKENS', 'RSI_EVAL_BUDGET_TOKENS', 'RSI_CANDIDATE_TTL_DAYS', 'RSI_EVIDENCE_RETENTION_DAYS', 'RSI_RUBRIC_DRAFT_RETENTION_DAYS', 'RSI_CANARY_STAGES', 'RSI_KILL_SWITCH'];
 
 describe('RSI 설정', () => {
     const original = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
@@ -27,6 +27,7 @@ describe('RSI 설정', () => {
             evalBudgetTokens: 2_000_000,
             candidateTtlDays: 90,
             evidenceRetentionDays: 90,
+            rubricDraftRetentionDays: 90,
             canaryStages: ['admin', 'opt_in'],
         });
     });
@@ -38,10 +39,11 @@ describe('RSI 설정', () => {
         process.env.RSI_EVAL_BUDGET_TOKENS = '2000';
         process.env.RSI_CANDIDATE_TTL_DAYS = '7';
         process.env.RSI_EVIDENCE_RETENTION_DAYS = '30';
+        process.env.RSI_RUBRIC_DRAFT_RETENTION_DAYS = '14';
         process.env.RSI_CANARY_STAGES = 'admin, opt_in, all';
         expect(loadConfig().rsi).toEqual({
             enabled: true, injectionEnabled: true, autoPromote: false,
-            cycleBudgetTokens: 1000, evalBudgetTokens: 2000, candidateTtlDays: 7, evidenceRetentionDays: 30,
+            cycleBudgetTokens: 1000, evalBudgetTokens: 2000, candidateTtlDays: 7, evidenceRetentionDays: 30, rubricDraftRetentionDays: 14,
             canaryStages: ['admin', 'opt_in', 'all'],
         });
     });

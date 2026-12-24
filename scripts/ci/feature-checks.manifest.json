@@ -12,8 +12,6 @@
     "tests/pipeline/": "pipeline",
     "scripts/ci/": "pipeline",
     "docs/rsi/": "pipeline",
-    "apps/api/src/evaluation/golden-": "pipeline",
-    "apps/api/src/evaluation/redteam/golden-": "pipeline",
     ".github/workflows/": "pipeline",
     "infra/": "infra",
     "packages/local-bridge-core/": "bridge",

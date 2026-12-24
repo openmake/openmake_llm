@@ -6,6 +6,10 @@ jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({ query
 const update = jest.fn().mockResolvedValue({ requiresRestart: [] });
 jest.mock('../../services/system-settings-service', () => ({ getSystemSettingsService: () => ({ update }) }));
 
+const logError = jest.fn();
+jest.mock('../../utils/logger', () => ({ createLogger: () => ({ error: logError, warn: jest.fn(), info: jest.fn(), debug: jest.fn() }) }));
+
+import fs from 'node:fs';
 import { applySettingsOverlay, resetConfig } from '../../config/env';
 import { RSI_KILL_SWITCH_CACHE_MS } from '../../config/rsi';
 import { clearKillSwitchCache, isRsiInjectionAllowed, readKillSwitch, setKillSwitch } from '../kill-switch';
@@ -42,11 +46,42 @@ describe('RSI kill-switch', () => {
         expect(await readKillSwitch()).toEqual({ engaged, source: 'db', updatedAt: updatedAt.toISOString() });
     });
 
-    it('DB 를 읽지 못하면 켜진 것으로 보고, 그 판정은 캐시하지 않는다', async () => {
-        query.mockRejectedValueOnce(new Error('db down'));
-        expect(await readKillSwitch()).toMatchObject({ engaged: true, source: 'unavailable' });
+    it('DB 를 읽지 못하면 켜진 것으로 보고, 그 판정도 짧게 캐시한다 — 장애가 이어져도 로그는 한 번이다', async () => {
+        jest.useFakeTimers();
+        query.mockRejectedValue(new Error('db down'));
+        for (let i = 0; i < 3; i++) expect(await readKillSwitch()).toMatchObject({ engaged: true, source: 'unavailable' });
+        expect(query).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime(RSI_KILL_SWITCH_CACHE_MS);
+        await readKillSwitch();
+        expect(query).toHaveBeenCalledTimes(2);
+        expect(logError).toHaveBeenCalledTimes(1);
+
         query.mockResolvedValue(none);
+        jest.advanceTimersByTime(RSI_KILL_SWITCH_CACHE_MS);
         expect((await readKillSwitch()).engaged).toBe(false);
+    });
+
+    it('캐시가 살아 있는 동안에는 .env 도 다시 읽지 않는다', async () => {
+        query.mockResolvedValue(none);
+        await readKillSwitch();
+        const lookup = jest.spyOn(fs, 'existsSync');
+        await readKillSwitch();
+        expect(lookup).not.toHaveBeenCalled();
+        clearKillSwitchCache();
+        await readKillSwitch();
+        expect(lookup).toHaveBeenCalled();
+        lookup.mockRestore();
+    });
+
+    it('켜기 전에 시작한 읽기가 늦게 끝나도 옛 상태를 되살리지 않는다', async () => {
+        let finish: (value: object) => void = () => undefined;
+        query.mockImplementationOnce(() => new Promise((done) => { finish = done; }));
+        const slow = readKillSwitch();
+        query.mockResolvedValue(row('true'));
+        await setKillSwitch(true, 'admin-1');
+        finish(none);
+        await slow;
+        expect((await readKillSwitch()).engaged).toBe(true);
     });
 
     it('env 로 켜면 DB 값이 false 여도 켜져 있고, API 로 풀 수 없다', async () => {
