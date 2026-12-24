@@ -52,14 +52,14 @@ describe('abortOnClientDisconnect (실제 http 서버)', () => {
             await sleep(200);
             signal = abortOnClientDisconnect(res);
         });
-        server = app.listen(0, () => { port = (server.address() as AddressInfo).port; done(); });
+        server = app.listen(0, '127.0.0.1', () => { port = (server.address() as AddressInfo).port; done(); });
     });
 
     afterAll((done) => { server.closeAllConnections(); server.close(() => done()); });
     beforeEach(() => { signal = undefined; reqCloseSeen = false; });
 
     const post = (path: string) => {
-        const req = http.request({ port, path, method: 'POST', headers: { 'content-type': 'application/json' }, agent: false });
+        const req = http.request({ host: '127.0.0.1', port, path, method: 'POST', headers: { 'content-type': 'application/json' }, agent: false });
         req.on('error', () => { /* destroy 로 인한 ECONNRESET 무시 */ });
         req.end(JSON.stringify({ a: 1 }));
         return req;
