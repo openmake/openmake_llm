@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.207.1](https://github.com/openmake/openmake_llm/compare/v1.207.0...v1.207.1) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **api-keys:** 스코프가 빈 키를 권한 없음으로 보고 bridge 키는 앱이 부르는 작업 경로만 연다 ([a937c08](https://github.com/openmake/openmake_llm/commit/a937c08bf490e4fea9715a084332b4bcf4048a4d))
+* **api-keys:** 스코프가 빈 키를 권한 없음으로 보고 bridge 키는 앱이 부르는 작업 경로만 연다 ([773d489](https://github.com/openmake/openmake_llm/commit/773d489b5b7899d46c4e3421f6eeb509daaca111))
+* **desktop:** 0.9.0 보다 높은 판은 서명 없이 게시하지 않는다 ([1bab173](https://github.com/openmake/openmake_llm/commit/1bab1735b5d493dac4a0c72604e7042ddb483a69))
+* **desktop:** 0.9.0 보다 높은 판은 서명 없이 게시하지 않는다 ([6e4e955](https://github.com/openmake/openmake_llm/commit/6e4e95541f3b3f92cda420ea212a20145530c22b))
+
 ## [1.207.0](https://github.com/openmake/openmake_llm/compare/v1.206.1...v1.207.0) (2026-12-24)
 
 
