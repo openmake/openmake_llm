@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.214.0](https://github.com/openmake/openmake_llm/compare/v1.213.0...v1.214.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **eval:** 평가 검토 후속과 승격된 후보의 재평가 길을 넣는다 ([35ca5cd](https://github.com/openmake/openmake_llm/commit/35ca5cd8222bd8ee9d319c94b0e5119c7a62617d))
+
 ## [1.213.0](https://github.com/openmake/openmake_llm/compare/v1.212.1...v1.213.0) (2026-12-24)
 
 
