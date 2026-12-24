@@ -12,8 +12,9 @@ import { ArrowLeft } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, Table, Td, Th } from "@/components/ui/primitives";
 import { RSI_GATE_CONDITIONS, RsiAdminApi, rsiKeys, type RsiCandidateDetail, type RsiGate } from "@/lib/rsi-admin";
 import { CandidateActions, type Asking } from "./candidate-actions";
+import { candidateHref } from "./candidate-queue";
 import { EvaluationSection } from "./evaluation-section";
-import { LineageGraph } from "./lineage-view";
+import { LineageGraph, successorsOf } from "./lineage-view";
 import { ObservedTable } from "./observed-table";
 import { EvidenceSummary, PauseFacts, RubricFields } from "./review-parts";
 import { Actor, CandidateStatusBadge, PausedBadge, ReasonList, RsiEmpty, RsiFact, RsiQuery, ScopeLabel, UntrustedText, useRsiFormat, VerdictBadge } from "./rsi-ui";
@@ -63,7 +64,8 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
     setAsking(null);
     setConflict(t("actions.changed"));
   }
-  const actions = <CandidateActions detail={detail} asking={asking} onAsk={setAsking} conflict={conflict} onConflict={setConflict} />;
+  const remeasured = successorsOf(c.id, detail.lineage?.edges ?? []).find((e) => e.kind === "remeasured");
+  const actions = <CandidateActions detail={detail} next={remeasured?.to.id ?? null} asking={asking} onAsk={setAsking} conflict={conflict} onConflict={setConflict} />;
   return (
     <>
       <header>
@@ -72,6 +74,12 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
           <CandidateStatusBadge status={c.status} /> <PausedBadge at={promotion?.paused_at} /> <span>{label("kinds", c.kind)} · {label("surfaces", c.surface)} · #{c.id}</span>
         </div>
       </header>
+      {/* 상태는 "만료"로만 보인다 — 버린 것이 아니라 새 후보가 이었음을 알린다 */}
+      {remeasured && (
+        <p role="status" data-testid="rsi-remeasured" className="rounded-md bg-warn-soft px-3 py-2 text-sm text-fg">
+          {t("detail.remeasured")} <Link href={candidateHref(remeasured.to.id)} className="font-medium text-accent hover:underline">#{remeasured.to.id}</Link>
+        </p>
+      )}
       {rejection && (
         <Section title={t("detail.rejection")}>
           <p className="text-sm text-fg">{label("rejectionStages", rejection.stage)} · {date(rejection.created_at)}</p>

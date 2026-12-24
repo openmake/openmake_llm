@@ -34,7 +34,7 @@ export const RSI_LIVE_STEPS = ["active", "canary:all", "canary:opt_in", "canary:
 
 export type RsiVerdict = "pass" | "review" | "hold" | "reject";
 export type RsiConditionResult = "pass" | "review" | "hold" | "fail";
-export type RsiAction = "judge" | "approve" | "reject" | "advance" | "rollback" | "resume" | "demote";
+export type RsiAction = "judge" | "approve" | "reject" | "remeasure" | "advance" | "rollback" | "resume" | "demote";
 export interface RsiScope { type: string; id: string }
 
 export interface RsiKillSwitch {
@@ -248,7 +248,7 @@ export interface RsiMetrics {
     runs: number; spent_tokens: number; tokens_per_approval: number | null; fixes: number; breaks: number;
     sealed_trend: Array<{ candidate_id: string; completed_at: string; mean_diff: number; ci_low: number; ci_high: number }>;
   };
-  load: { proposals_per_task: number | null; finished_tasks: number; decision_hours_median: number | null; decided: number; waiting: number };
+  load: { proposals_per_task: number | null; finished_tasks: number; decision_hours_median: number | null; decided: number; waiting: number; /** 결정을 기다리는 정리 제안(v2.8)과 이슈 초안(v2.9) */ open_suggestions?: number; open_issues?: number };
   last_cycle: {
     id: string; trigger: string; status: string; budget_tokens: number; tokens_used: number; started_at: string; completed_at: string | null;
   } | null;
@@ -262,8 +262,8 @@ export interface RsiMetrics {
       candidate_id: string; kind: string; surface: string; scope: RsiScope; hypothesis: string;
       step: string; step_changed_at: string; paused_at?: string | null; expires_at: string; observed: RsiObserved | null;
     }>;
-    /** `live` 는 그 범위에서 적용 중인 지침, `overflow` 는 그 기간에 양이 넘쳐 다 싣지 못한 채팅 턴·작업의 수 */
-    scopes: Array<{ surface: string; scope: RsiScope; live: number; overflow: number }>;
+    /** `live` 는 그 범위에서 적용 중인 지침, `overflow` 는 그 기간에 양이 넘쳐 다 싣지 못한 채팅 턴·작업의 수. v2.8 부터 지침이 걸린 수(`turns`)와 넘침이 잦은지(`crowded`)도 온다 */
+    scopes: Array<{ surface: string; scope: RsiScope; live: number; overflow: number; turns?: number; crowded?: boolean }>;
     demotions: Array<{ candidate_id: string; at: string; from: string | null; by: string | null; reasons: string[]; note: string | null }>;
   };
   expiry: {
@@ -277,7 +277,7 @@ export interface RsiParticipants { total: number; participants: Array<{ user_id:
 /** `blocked_by` 는 켤 수 없는 까닭 — `not_open`(지금 받지 않음) `collection_off`(본인이 신호 수집을 껐다) */
 export interface RsiCanaryOptIn { opted_in: boolean; available: boolean; blocked_by?: string | null }
 /** `active` 는 서버가 지금 신호를 모으는가 — 아니어도 설정은 미리 바꿀 수 있다. `deleted` 는 끌 때 지운 수다 */
-export interface RsiCollection { collecting: boolean; active: boolean; deleted?: number }
+export interface RsiCollection { collecting: boolean; active: boolean; retention_days?: number; deleted?: number }
 
 /* ── 빠진 필드 채우기 ─────────────────────────────────────── */
 
@@ -334,7 +334,11 @@ const completeMetrics = (m: RsiMetrics): RsiMetrics => ({
 });
 
 /** 그사이 상태가 바뀌어 할 수 없게 된 요청 — 같은 물음을 다시 보내도 되지 않는다 */
-export const isRsiConflict = (e: unknown): boolean => e instanceof ApiError && e.status === 409;
+export const isRsiConflict = (e: unknown): e is ApiError => e instanceof ApiError && e.status === 409;
+
+/** 그사이 전체 적용 중단이 켜져 막힌 요청 */
+export const isKillSwitchConflict = (e: unknown): boolean =>
+  isRsiConflict(e) && (e.body as { error?: { code?: unknown } } | null | undefined)?.error?.code === "RSI_KILL_SWITCH_ENGAGED";
 
 /**
  * 조회 — 경로가 없으면(404) null. `key` 는 그 응답이 꼭 갖는 필드로, 없으면 다른 모양의 응답이라 역시 null 이다.

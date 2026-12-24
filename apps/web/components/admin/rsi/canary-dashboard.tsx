@@ -63,6 +63,8 @@ export function PausedNotice({ canary: { paused, live } }: { canary: RsiMetrics[
 function ScopeLoad({ scopes, days }: { scopes: RsiMetrics["canary"]["scopes"]; days: number }) {
   const { t, label, int } = useRsiFormat();
   if (scopes.length === 0) return null;
+  /** 이 수를 주지 않는 서버도 있다 */
+  const hasTurns = scopes.some((s) => s.turns !== undefined);
   return (
     <Card data-testid="rsi-scopes">
       <CardHeader>
@@ -71,14 +73,18 @@ function ScopeLoad({ scopes, days }: { scopes: RsiMetrics["canary"]["scopes"]; d
       </CardHeader>
       <CardContent>
         <Table>
-          <thead><tr><Th>{t("queue.th.scope")}</Th><Th>{t("queue.surface")}</Th><Th className="whitespace-nowrap text-right">{t("canary.scopeLive")}</Th><Th className="whitespace-nowrap text-right">{t("canary.scopeOverflow")}</Th></tr></thead>
+          <thead><tr><Th>{t("queue.th.scope")}</Th><Th>{t("queue.surface")}</Th><Th className="whitespace-nowrap text-right">{t("canary.scopeLive")}</Th>{hasTurns && <Th className="whitespace-nowrap text-right">{t("canary.scopeTurns")}</Th>}<Th className="whitespace-nowrap text-right">{t("canary.scopeOverflow")}</Th></tr></thead>
           <tbody>
             {scopes.map((s, i) => (
               <tr key={i}>
                 <Td><ScopeLabel scope={s.scope} /></Td>
                 <Td className="whitespace-nowrap text-xs">{label("surfaces", s.surface)}</Td>
                 <Td className="text-right font-mono text-xs">{int(s.live)}</Td>
-                <Td className={`text-right font-mono text-xs ${s.overflow > 0 ? "font-semibold text-warn" : ""}`}>{int(s.overflow)}</Td>
+                {hasTurns && <Td className="text-right font-mono text-xs">{s.turns === undefined ? "—" : int(s.turns)}</Td>}
+                <Td className={`text-right text-xs ${s.crowded ?? s.overflow > 0 ? "font-semibold text-warn" : ""}`}>
+                  <span className="font-mono">{int(s.overflow)}</span>
+                  {s.crowded && <span className="block whitespace-nowrap">{t("canary.scopeCrowded")}</span>}
+                </Td>
               </tr>
             ))}
           </tbody>
