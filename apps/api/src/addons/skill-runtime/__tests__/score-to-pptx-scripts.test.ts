@@ -16,19 +16,21 @@ import score_model as m, engrave
 q = json.load(sys.stdin)
 def load():
     s = m.load_score(q['score'])
-    return s, *m.unfold(s)
+    return s, m.unfold(s)
 def order():
-    _, played, warnings = load()
-    return {'played': [[p['n'], p['verse']] for p in played], 'warnings': warnings}
+    _, played = load()
+    return {'played': [[p['n'], p['verse']] for p in played]}
+def verses():
+    return dict(zip(('errors', 'questions', 'notes'), m.verse_faults(*load())))
 def problems():
     s = m.load_score(q['score'])
     return {k: s[k] for k in ('errors', 'warnings', 'questions')}
 def split():
-    s, played, _ = load()
+    s, played = load()
     lines, problems = m.split_lines(s, played, lambda t: len(t) <= q['width'])
     return {'lines': [[l['span'], l['lyrics']] for l in lines], 'problems': problems}
 def faults():
-    s, played, _ = load()
+    s, played = load()
     by = {x['n']: x for x in s['measures']}
     return m.lyric_faults([tuple(x) for x in q['shown']], [(by[p['n']], p['verse'], m.lyric_for(by[p['n']], p['verse'])) for p in played])
 def cross():
@@ -87,6 +89,62 @@ describe('부르는 순서', () => {
     it('짝이 없는 표시는 짐작하지 않고 알린다', () => {
         expect(() => order(score([{ n: 1 }, { n: 2, marks: ['ds-al-coda'] }]))).toThrow('segno');
         expect(run<{ errors: string[] }>('problems', { score: score([{ n: 1, marks: ['repeat'] }]) }).errors[0]).toContain("모르는 표시 'repeat'");
+    });
+});
+
+describe('절과 가사가 말없이 빠지지 않는다', () => {
+    interface Faults { errors: string[]; questions: string[]; notes: string[] }
+    const faults = (measures: Measure[], head: Record<string, unknown> = {}): Faults => run<Faults>('verses', { score: score(measures, head) });
+    const clean: Faults = { errors: [], questions: [], notes: [] };
+    const all3 = { '1': '가', '2': '나', '3': '다' };
+
+    it('3절까지 적었는데 도돌이표로 두 번만 부르면 알리고, 횟수를 적으면 풀린다', () => {
+        const bars = (times?: number): Measure[] => [{ n: 1, lyrics: all3 }, { n: 2, lyrics: all3, marks: ['repeat-end'], ...(times ? { times } : {}) }];
+        const { errors } = faults(bars(), { verses: [1, 2, 3] });
+        expect(errors).toHaveLength(1);
+        expect(errors[0]).toContain('3절을 부르는 차례가 없습니다');
+        expect(faults(bars(3), { verses: [1, 2, 3] })).toEqual(clean);
+        // 절보다 많이 되풀이하면 마지막 절을 짐작으로 다시 부르지 않는다
+        expect(faults(bars(4), { verses: [1, 2, 3] }).errors[0]).toContain('도돌이표를 4번째 지나는데 verses 는 3개');
+    });
+
+    it('부를 절의 가사만 없으면 알린다 — 한 절만 적힌 마디도 다른 절로 메우지 않는다', () => {
+        const second = (lyrics: unknown): Faults => faults([{ n: 1, lyrics: { '1': '가', '2': '나' } }, { n: 2, lyrics, marks: ['repeat-end'] }]);
+        expect(second({ '1': '가' }).errors[0]).toContain('2번 마디(1쪽 1단 2마디): 2절을 부르는 차례인데 2절 가사가 없습니다');
+        expect(second({ '1': '가', '2': ' ' }).errors[0]).toContain('2절 가사가 없습니다');
+        for (const fine of ['', {}, '함께', { all: '함께' }, { '1': '가', '2': '_' }, { '1': '', '2': '' }]) expect(second(fine)).toEqual(clean);
+    });
+
+    it('적어 둔 가사를 한 번도 부르지 않으면 알린다', () => {
+        const bars: Measure[] = [{ n: 1, lyrics: { '1': '봄-', '2': '비' } }, { n: 2, marks: ['repeat-start'] }, { n: 3, marks: ['repeat-end'] }];
+        expect(faults(bars).errors[0]).toContain('적어 둔 가사를 한 번도 부르지 않습니다 — 2절 "비"');
+        // 순서를 직접 적었으면 일부러 뺀 자리일 수 있다 — 막지 않고 알린다
+        const direct = faults(bars, { order: [{ from: 1, to: 3, verse: 1 }, { from: 2, to: 3, verse: 2 }] });
+        expect(direct.errors).toEqual([]);
+        expect(direct.notes[0]).toContain('2절 "비"');
+    });
+
+    it('적혀 있는 절을 verses 에서 빠뜨리면 알리고, 사용자가 뺀 절은 omit 으로 남긴다', () => {
+        const bars: Measure[] = [{ n: 1, lyrics: all3, marks: ['repeat-end'] }];
+        expect(faults(bars, { verses: [1, 3] }).errors[0]).toContain('2절 가사가 적혀 있는데');
+        expect(faults(bars, { verses: [1, 3], omit: [2] })).toEqual({ ...clean, notes: ['2절은 부르지 않습니다(omit)'] });
+        expect(run<{ played: number[][] }>('order', { score: score(bars, { verses: [1, 3], omit: [2] }) }).played).toEqual([[1, 1], [1, 3]]);
+    });
+
+    it('되돌아간 뒤 몇 절인지 정해지지 않으면 묻고, 가사가 같으면 묻지 않는다', () => {
+        const bars = (lyrics: unknown, jump = {}): Measure[] => [{ n: 1, lyrics, marks: ['repeat-end', 'fine'] }, { n: 2, marks: ['dc-al-fine'], ...jump }];
+        expect(faults(bars({ '1': '가', '2': '나' })).questions[0]).toContain('jump_verse');
+        expect(faults(bars({ '1': '가', '2': '나' }, { jump_verse: 2 }))).toEqual(clean);
+        expect(faults(bars('함께'))).toEqual(clean);
+    });
+
+    it.each([
+        ['times 가 글자', [{ n: 1, marks: ['repeat-end'], times: '세 번' }], {}, '1번 마디(1쪽 1단 1마디): times'],
+        ['ending 이 글자', [{ n: 1, ending: ['1'] }], {}, 'ending'],
+        ['verses 가 숫자 하나', [{ n: 1 }], { verses: 3 }, 'verses 는 [1, 2]'],
+        ['order 가 글자', [{ n: 1 }], { order: '1-8' }, 'order 는'],
+    ])('%s 여도 무엇을 고칠지 알린다', (_name, measures, head, message) => {
+        expect(() => order(score(measures as Measure[], head))).toThrow(message);
     });
 });
 

@@ -16,6 +16,7 @@
  */
 import { randomUUID } from 'crypto';
 import type { TaskRuntime } from '../task-sandbox/runtime';
+import type { ExecResult } from '../task-sandbox/sandbox';
 import type { VerificationStatus } from './verification-status';
 import type { ExtractedArtifact } from '../../llm/artifact-parser';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
@@ -44,6 +45,8 @@ interface VerifyResult {
 }
 
 const MAX_REPORT_CHARS = 2000;
+const REPORT_TITLE_CHARS = 80;
+const REPORT_GAP = '\n\n';
 
 /**
  * 실행 환경이 내는 경고 — 성공한 실행에도 나온다. 판정은 종료 코드로만 하지만, 보고에 남으면 모델이 이것을 고칠 오류로 읽는다
@@ -52,11 +55,12 @@ const MAX_REPORT_CHARS = 2000;
 const ENVIRONMENT_NOISE = [/^Fontconfig (error|warning): /i, /dconf-(CRITICAL|WARNING)/, /failed to launch javaldx/];
 
 /** 실패한 실행의 보고 — 환경 경고를 빼고 **끝부분**을 남긴다. 파이썬·노드 모두 오류의 까닭을 맨 뒤에 적는다. */
-export function failureReport(r: { stdout: string; stderr: string; exitCode: number | null; timedOut?: boolean }): string {
+export function failureReport(r: { stdout: string; stderr: string; exitCode: number | null; timedOut?: boolean }, max = MAX_REPORT_CHARS): string {
     const clean = (text: string): string => text.split('\n').filter((line) => !ENVIRONMENT_NOISE.some((re) => re.test(line))).join('\n').trim();
     const text = clean(r.stderr) || clean(r.stdout) || '(출력 없음)';
-    const head = r.timedOut ? '시간 초과' : `종료 코드 ${r.exitCode}`;
-    return `[${head}]\n${text.length > MAX_REPORT_CHARS ? `…${text.slice(-MAX_REPORT_CHARS)}` : text}`;
+    const head = `[${r.timedOut ? '시간 초과' : `종료 코드 ${r.exitCode}`}]\n`;
+    const room = Math.max(1, max - head.length);
+    return head + (text.length > room ? `…${text.slice(1 - room)}` : text);
 }
 
 /**
@@ -76,7 +80,7 @@ export async function verifyCodeArtifacts(
         if (targets.length === 0) return { ok: true, status: 'not_run', report: '' };
 
         const mode = AGENT_TASK_LIMITS.VERIFY_MODE;
-        const failures: string[] = [];
+        const failures: Array<{ title: string; result: ExecResult }> = [];
         let checked = 0;
         // 로컬 실행기에선 workspace 가 사용자 연결 폴더다 — 겹칠 수 없는 이름에만 쓰고 그 파일만 지운다.
         const probe = `.verify_${randomUUID()}`;
@@ -88,7 +92,7 @@ export async function verifyCodeArtifacts(
                 const r = await runtime.execRaw(mode === 'run' ? check.runCmd(file) : check.cmd(file));
                 checked++;
                 if (r.exitCode !== 0 || r.timedOut) {
-                    failures.push(`### ${a.title || a.id} (${a.lang})\n${failureReport(r)}`);
+                    failures.push({ title: `### ${(a.title || a.id).slice(0, REPORT_TITLE_CHARS)} (${a.lang})\n`, result: r });
                     logger.info(`[Verify] 산출물 ${mode === 'run' ? '실행' : '문법'} 검사 실패: ${a.id} (${a.lang})`);
                 }
             } catch (e) {
@@ -99,7 +103,9 @@ export async function verifyCodeArtifacts(
             }
         }
         if (failures.length === 0) return { ok: true, status: checked === targets.length ? 'passed' : 'inconclusive', report: '' };
-        return { ok: false, status: 'failed', report: failures.join('\n\n') };
+        // 상한은 보고 전체의 것이다 — 여럿이 실패하면 고르게 나눠, 어느 것도 까닭(끝부분)이 잘리지 않게 한다.
+        const each = Math.floor(MAX_REPORT_CHARS / failures.length) - REPORT_GAP.length;
+        return { ok: false, status: 'failed', report: failures.map((f) => f.title + failureReport(f.result, each - f.title.length)).join(REPORT_GAP) };
     } catch (e) {
         logger.warn(`[Verify] 검증 전체 실패 — fail-open: ${e instanceof Error ? e.message : e}`);
         return { ok: true, status: 'inconclusive', report: '' };

@@ -347,7 +347,10 @@ describe('finalizeTask — 완료 관문 단일화(091)', () => {
         verifyMock.mockResolvedValue({ ok: false, status: 'failed', report: 'ValueError' });
         const nudgeWith = async (files: string[]): Promise<string> => {
             const out = await finalizeTask(input({
-                rawContent: WITH_ARTIFACT, taskRuntime: { getPlanSnapshot: () => [], listWorkspace: async () => files } as unknown as TaskRuntime,
+                rawContent: WITH_ARTIFACT, taskRuntime: {
+                    getPlanSnapshot: () => [], localWorkdir: '/w', listWorkspace: async () => files,
+                    execRaw: async () => ({ stdout: files.filter((f) => f.endsWith('.pptx')).join('\n'), stderr: '', exitCode: 0 }),
+                } as unknown as TaskRuntime,
             }));
             return out.kind === 'verify_retry' ? out.nudge : '';
         };

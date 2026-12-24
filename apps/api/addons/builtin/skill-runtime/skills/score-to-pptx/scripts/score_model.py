@@ -188,18 +188,26 @@ def join_lyrics(parts):
 
 
 def lyric_for(measure, verse):
-    lyrics = measure.get('lyrics')
-    if not lyrics:
-        return ''
-    if isinstance(lyrics, str):
-        return lyrics
-    for key in (str(verse), 'all'):
-        if key in lyrics:
-            return lyrics[key]
-    return next(iter(lyrics.values())) if len(lyrics) == 1 else None
+    """이 절에 부르는 가사. 이 절의 것이 없으면 다른 절의 가사로 메우지 않고 빈 글을 준다 — 빠진 것은 verse_faults 가 알린다."""
+    lyrics = measure.get('lyrics') or ''
+    return lyrics if isinstance(lyrics, str) else str(lyrics.get(str(verse), lyrics.get('all')) or '')
 
 
 # ── 악보 전체 ──────────────────────────────────────────────────────────
+
+def _whole(value, name, at):
+    """1 이상의 정수 — 아니면 어디의 무엇을 고칠지 알린다"""
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise ScoreError(f'{at}: {name} 는 1 이상의 정수로 적으세요 — 지금은 {value!r}')
+    return value
+
+
+def _verses(data, name):
+    value = data.get(name) or []
+    if not isinstance(value, list) or len(set(map(str, value))) != len(value):
+        raise ScoreError(f'{name} 는 [1, 2] 처럼 서로 다른 절 번호의 목록으로 적으세요 — 지금은 {value!r}')
+    return [_whole(v, name, 'score.json') for v in value]
+
 
 def where(measure):
     """사람이 악보에서 찾을 수 있는 자리 — 'n번 마디(1쪽 2단 3마디)'"""
@@ -228,6 +236,13 @@ def load_score(data):
         if raw.get('time'):
             time = parse_time(raw['time'])
         measure.update(_key=key, _time=time, _notes=None)
+        for name in ('times', 'jump_verse'):
+            if raw.get(name) is not None:
+                _whole(raw[name], name, at)
+        for number in raw['ending'] if isinstance(raw.get('ending'), list) else [raw['ending']] if raw.get('ending') is not None else []:
+            _whole(number, 'ending', at)
+        if not isinstance(raw.get('lyrics') or '', (str, dict)):
+            raise ScoreError(f'{at}: lyrics 는 {{"1": "…"}} 이나 "…" 로 적으세요 — 지금은 {raw["lyrics"]!r}')
         for mark in raw.get('marks') or []:
             if mark not in MARKS:
                 errors.append(f"{at}: 모르는 표시 {mark!r} — {', '.join(sorted(MARKS))} 중에서 적으세요")
@@ -252,7 +267,12 @@ def load_score(data):
                     if got != sung:
                         warnings.append(f'{at} {verse}절: 음 {sung}개에 음절 {got}개 — 가사 자리나 이음줄·붙임줄을 원본과 다시 대조하세요')
         out.append(measure)
-    return {'title': data.get('title') or '악보', 'measures': out, 'verses': data.get('verses') or [1],
+    if data.get('verse_by', 'repeat') not in ('repeat', 'song'):
+        raise ScoreError(f"verse_by 는 \"repeat\" 이나 \"song\" 입니다 — 지금은 {data['verse_by']!r}")
+    verses, omit = _verses(data, 'verses') or [1], _verses(data, 'omit')
+    if set(verses) & set(omit):
+        raise ScoreError(f'verses {verses} 와 omit {omit} 에 같은 절이 있습니다')
+    return {'title': data.get('title') or '악보', 'measures': out, 'verses': verses, 'omit': omit,
             'verse_by': data.get('verse_by', 'repeat'), 'order': data.get('order'),
             'errors': errors, 'warnings': warnings, 'questions': questions}
 
@@ -271,7 +291,7 @@ def _group_start(measures, i):
     return i
 
 
-def _unfold_once(measures, warnings):
+def _unfold_once(measures):
     """도돌이표·괄호·D.C.·D.S.·코다를 푼 (마디 자리, 회차) 목록. 되돌아간 뒤에는 도돌이표를 되풀이하지 않고 마지막 괄호로 간다."""
     marks = [set(m.get('marks') or []) for m in measures]
     find = lambda name: next((i for i, s in enumerate(marks) if name in s), None)
@@ -320,7 +340,6 @@ def _unfold_once(measures, warnings):
                 raise ScoreError(f'{jump} 는 있는데 fine 표시가 없습니다')
             if until == 'coda' and find('to-coda') is None:
                 raise ScoreError(f'{jump} 는 있는데 to-coda 표시가 없습니다')
-            warnings.append(f'{where(measures[i])} 의 {jump} 뒤에 몇 절을 부르는지 악보에 없으면 물어보세요(jump_verse 로 정합니다)')
             i, jumped = (0 if origin == 'start' else segno), True
             continue
         i += 1
@@ -328,28 +347,93 @@ def _unfold_once(measures, warnings):
 
 
 def unfold(score):
-    """부르는 순서 — [{'n', 'verse', 'part'}]. part 가 바뀌는 자리에서 줄을 새로 시작한다."""
-    measures, warnings = score['measures'], []
+    """부르는 순서 — [{'n', 'verse', 'part', 'guess'}]. part 가 바뀌는 자리에서 줄을 새로 시작한다.
+
+    도돌이표를 k 번째 지날 때 verses 의 k 번째 절을 부른다. 몇 절인지 악보와 표로 정해지지 않으면 guess 에 까닭을 적는다(verse_faults 가 본다).
+    """
+    measures, verses = score['measures'], score['verses']
     index = {m['n']: i for i, m in enumerate(measures)}
     result, part = [], 0
     if score['order']:
+        if not isinstance(score['order'], list) or not all(isinstance(item, dict) for item in score['order']):
+            raise ScoreError('order 는 [{"from": 1, "to": 8, "verse": 1}] 처럼 적으세요')
         for item in score['order']:
-            first, last = item.get('from'), item.get('to')
+            first, last, verse = item.get('from'), item.get('to'), item.get('verse')
             if first not in index or last not in index or index[first] > index[last]:
                 raise ScoreError(f'order 의 {item!r} 를 마디에서 찾을 수 없습니다')
+            if verse is not None and verse not in verses:
+                raise ScoreError(f'order 의 {item!r} — {verse}절이 verses {verses} 에 없습니다')
             part += 1
-            result += [{'n': measures[i]['n'], 'verse': item.get('verse', 1), 'part': part} for i in range(index[first], index[last] + 1)]
-        return result, warnings
+            guess = 'order 에 verse 가 없습니다' if verse is None and len(verses) > 1 else None
+            result += [{'n': measures[i]['n'], 'verse': verse or verses[0], 'part': part, 'guess': guess} for i in range(index[first], index[last] + 1)]
+        return result
     jump_verse = next((m['jump_verse'] for m in measures if m.get('jump_verse')), None)
-    for verse in (score['verses'] if score['verse_by'] == 'song' else [None]):
+    if jump_verse and jump_verse not in verses:
+        raise ScoreError(f'jump_verse 의 {jump_verse}절이 verses {verses} 에 없습니다')
+
+    def verse_at(turn):
+        if turn is None:
+            return jump_verse or verses[0], None if jump_verse or len(verses) == 1 else JUMP_GUESS
+        if turn <= len(verses):
+            return verses[turn - 1], None
+        return verses[-1], f'도돌이표를 {turn}번째 지나는데 verses 는 {len(verses)}개입니다' if len(verses) > 1 else None
+
+    for song_verse in (verses if score['verse_by'] == 'song' else [None]):
         previous = None
         part += 1
-        for i, turn in _unfold_once(measures, warnings):
+        for i, turn in _unfold_once(measures):
             if previous is not None and i != previous + 1:
                 part += 1
             previous = i
-            result.append({'n': measures[i]['n'], 'verse': verse or turn or jump_verse or 1, 'part': part})
-    return result, list(dict.fromkeys(warnings))
+            verse, guess = (song_verse, None) if song_verse else verse_at(turn)
+            result.append({'n': measures[i]['n'], 'verse': verse, 'part': part, 'guess': guess})
+    return result
+
+
+JUMP_GUESS = 'D.C.·D.S. 로 되돌아간 뒤에 몇 절을 부르는지 정해지지 않았습니다'
+
+
+def verse_faults(score, played):
+    """적어 둔 절과 부르는 순서가 맞는지 — 말없이 빠지는 절·가사가 없게 한다. (고칠 것, 물을 것, 알려 둘 것)
+
+    적어 둔 가사가 모두 한 번은 불리고, 부르는 마디마다 그 절의 가사가 있어야 한다. 순서를 order 로 직접 적었으면 일부러 뺀 자리일 수 있어
+    한 번도 부르지 않는 가사를 알리기만 한다.
+    """
+    errors, questions, notes = [], [], []
+    verses, by_n = score['verses'], {m['n']: m for m in score['measures']}
+    written = {m['n']: {k: str(v) for k, v in m['lyrics'].items() if str(v or '').strip()} if isinstance(m.get('lyrics'), dict)
+               else {'all': m['lyrics']} if str(m.get('lyrics') or '').strip() else {} for m in score['measures']}
+    known = {'all', *map(str, verses + score['omit'])}
+    unknown = sorted({k for texts in written.values() for k in texts} - known)
+    if unknown:
+        errors.append(f"{', '.join(unknown)}절 가사가 적혀 있는데 verses {verses} 에 없습니다 — 부르면 verses 에 더하고, 사용자가 빼라고 한 절이면 omit 에 적으세요")
+    absent = [v for v in verses if v not in {p['verse'] for p in played}]
+    if absent:
+        errors.append(f"{', '.join(map(str, absent))}절을 부르는 차례가 없습니다(순서에는 {len({p['verse'] for p in played})}개 절) — "
+                      '도돌이표를 몇 번 부르는지 repeat-end 마디의 times 로, 곡 전체를 되풀이하면 verse_by "song" 으로, 그 밖에는 order 로 적으세요. 모르면 ask_human 으로 묻습니다')
+    guessed = {}
+    for p in played:
+        texts, at = written[p['n']], where(by_n[p['n']])
+        if not texts:
+            continue
+        if p['guess'] and 'all' not in texts:
+            guessed.setdefault(p['guess'], at)
+        if not lyric_for(by_n[p['n']], p['verse']).strip():
+            errors.append(f"{at}: {p['verse']}절을 부르는 차례인데 {p['verse']}절 가사가 없습니다(적힌 것: {', '.join(texts)}) — 원본에 있으면 적고, "
+                          '모든 절이 같으면 "all" 로, 앞 음절을 늘이는 마디면 "_" 로 적으세요')
+    for guess, at in guessed.items():
+        if guess == JUMP_GUESS:
+            questions.append(f'{guess}({at}부터 절마다 가사가 다릅니다) — 답을 jump_verse 로 적으세요')
+        else:
+            errors.append(f'{at}: {guess} — 이 마디는 절마다 가사가 다릅니다')
+    sung = {(p['n'], str(p['verse'])) for p in played} | {(p['n'], 'all') for p in played}
+    expected = {'all', *(str(v) for v in verses if v not in absent)}  # 통째로 빠진 절은 위에서 알렸다
+    for n, texts in written.items():
+        lost = [f'"{text}"' if k == 'all' else f'{k}절 "{text}"' for k, text in texts.items() if k in expected and (n, k) not in sung]
+        if lost:
+            (notes if score['order'] else errors).append(f"{where(by_n[n])}: 적어 둔 가사를 한 번도 부르지 않습니다 — {', '.join(lost)}")
+    notes += [f'{v}절은 부르지 않습니다(omit)' for v in score['omit']]
+    return list(dict.fromkeys(errors)), questions, notes
 
 
 # ── 줄 나누기 ──────────────────────────────────────────────────────────
@@ -385,9 +469,6 @@ def split_lines(score, played, fits, systems=None, target=4, most=4):
     lines, problems = [], []
     for run in runs:
         texts = [lyric_for(by_n[p['n']], p['verse']) for p in run]
-        for p, text in zip(run, texts):
-            if text is None:
-                problems.append(f"{where(by_n[p['n']])}: {p['verse']}절 가사가 없습니다 — 모든 절이 같으면 \"all\" 로 적으세요")
         best = [(0, None)] + [(float('inf'), None)] * len(run)
         for end in range(1, len(run) + 1):
             for begin in range(max(0, end - most), end):

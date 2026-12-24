@@ -145,10 +145,12 @@ def cmd_scan(args):
 def load(strict=True):
     try:
         score = model.load_score(read(SCORE, '먼저 scan 을 실행하세요'))
-        played, warnings = model.unfold(score)
+        played = model.unfold(score)
     except model.ScoreError as e:
         fail(str(e))
-    score['warnings'] += warnings
+    errors, questions, score['notes'] = model.verse_faults(score, played)
+    score['errors'] += errors
+    score['questions'] += questions
     if strict and score['errors']:
         fail('score.json 을 먼저 고치세요\n  ' + '\n  '.join(score['errors']))
     return score, played
@@ -197,7 +199,7 @@ def cmd_check(_):
     score['warnings'] += scanned_marks(score)
     for title, items in (('고쳐야 할 것', score['errors']), ('원본과 다시 대조할 것', score['warnings']),
                          ('두 판독이 어긋난 곳(그 단의 그림을 다시 보고, 그래도 모르면 ask_human)', crossed),
-                         ('사용자에게 물을 것(ask_human)', score['questions'])):
+                         ('사용자에게 물을 것(ask_human)', score['questions']), ('부르지 않는 가사(최종 답변에 적을 것)', score['notes'])):
         if items:
             print(f'\n{title}:')
             for item in items:
@@ -329,13 +331,11 @@ def staff_images(plan, score, args):
 def cmd_build(args):
     import deck
     plan = read(PLAN, '먼저 plan 을 실행하세요')
-    score, played = load(strict=False)
+    score, played = load()
     engraved = any(line.get('staff', plan.get('staff')) == 'engrave' for line in plan['lines'])
     lost = missing_tools(engrave=engraved)
     if lost:
         fail('이 작업 공간에 없는 도구: ' + ', '.join(lost))
-    if engraved and score['errors']:
-        fail('score.json 을 먼저 고치세요\n  ' + '\n  '.join(score['errors']))
     if score['questions'] and not args.answered:
         fail('확신이 없는 마디가 남아 있습니다 — ask_human 으로 묻고 답을 반영한 뒤 unsure 를 지우세요'
              '(사용자가 그대로 진행하라고 답했으면 --answered)\n  ' + '\n  '.join(score['questions']))
@@ -352,8 +352,8 @@ def cmd_build(args):
         line['staff'] = staff
         if staff.get('clipped'):
             problems.append(f"{line['line']}번 줄({line['span']}): 오선에서 먼 음표가 잘렸습니다 — 이 줄은 \"staff\": \"engrave\" 로 다시 그리세요")
-    title = args.title or score['title']
-    name = args.out or re.sub(r'[\\/:*?"<>|\s]+', '_', title).strip('_.') or '악보'
+    title = str(args.title or score['title'])
+    name = args.out or re.sub(r'[\\/:*?"<>|\s]+', '_', title).strip('_.-') or '악보'  # '-' 로 시작하는 파일 이름은 명령의 옵션으로 읽힌다
     pptx = f"{name[:-5] if name.lower().endswith('.pptx') else name}.pptx"
     made = deck.build(lines, pptx, title=title, background=args.background, text_color=args.text_color, staff_color=args.staff_color,
                       outline=args.outline)
@@ -392,6 +392,8 @@ def finish(pptx, lines, score, played, plan, problems):
     sheets = [deck.sheet(numbered[i:i + 6], f'{WORK}/render/check-{i // 6 + 1}.png', 2, 960) for i in range(0, len(numbered), 6)]
     print(f'미리보기: {preview} (슬라이드 {len(shots)}장)')
     print('눈으로 확인할 그림(analyze_image): ' + ', '.join(sheets))
+    for note in score['notes']:
+        print(f'최종 답변에 적을 것: {note}')
     if problems:
         print('\n자동 검사 실패 — 고치기 전에는 완료로 보고하지 마세요:')
         for problem in dict.fromkeys(problems):
@@ -401,7 +403,7 @@ def finish(pptx, lines, score, played, plan, problems):
 
 
 def cmd_verify(args):
-    score, played = load(strict=False)
+    score, played = load()
     plan = read(PLAN, '먼저 plan 을 실행하세요')
     lost = missing_tools()
     if lost:
