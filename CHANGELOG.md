@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.205.1](https://github.com/openmake/openmake_llm/compare/v1.205.0...v1.205.1) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **pipeline:** 러너를 받지 못해 끝난 iOS 검사를 다시 돌린다 ([83d545f](https://github.com/openmake/openmake_llm/commit/83d545f80db92cbef0615a21898d0ebb15b1d44f))
+
+## [1.205.0](https://github.com/openmake/openmake_llm/compare/v1.204.0...v1.205.0) (2026-12-23)
+
+
+### ✨ 기능
+
+* **api-keys:** 발급한 API 키 값을 웹에서 다시 확인한다 ([ba0192a](https://github.com/openmake/openmake_llm/commit/ba0192a53f34ede9720007bfacd1299cac05d9af))
+* **pipeline:** 고정된 승격 후보의 다음 걸음을 정하는 판정을 더한다 ([138ce3f](https://github.com/openmake/openmake_llm/commit/138ce3f726d8ec36b7c97a65dc4690a8974bed50))
+* **pipeline:** 승격할 dev 커밋을 전용 브랜치에 고정한다 ([09a71d5](https://github.com/openmake/openmake_llm/commit/09a71d5341b5ffda7dedb9a26c506aca19c3f786))
+
+
+### 🐛 버그 수정
+
+* **api-keys:** 비밀번호가 있는 계정은 OAuth 로그인만으로 키를 볼 수 없게 한다 ([8e138fd](https://github.com/openmake/openmake_llm/commit/8e138fd8c367f18b40a5729925ff01c8d6b99baf))
+* **api-keys:** 키 값 확인의 비밀번호 판정과 안내를 보안 수정에 맞춘다 ([9e3a8f7](https://github.com/openmake/openmake_llm/commit/9e3a8f740beb9d669ec53cf7401743f9cc91054b))
+* **openai-compat:** raw 모드가 도구 인자 JSON Schema 를 그대로 모델에 보낸다 ([c8a8873](https://github.com/openmake/openmake_llm/commit/c8a887352d0382c86bd0814e4cad187c28ebe959))
+* **openai-compat:** raw 모드가 잘린 도구 호출을 빈 인자로 내보내지 않는다 ([6e0c3db](https://github.com/openmake/openmake_llm/commit/6e0c3db94f6479af9c8237bfc1fadbacffe5bc00))
+* **openai-compat:** 스트리밍 tool_calls 항목에 index 를 싣는다 ([8708d3a](https://github.com/openmake/openmake_llm/commit/8708d3ae28a2b6c16f431e9c50ea3079e1b5898e))
+* **pipeline:** 승격 브랜치에 얹힌 커밋을 막고 main 이 움직이면 다시 판단한다 ([d7f92e6](https://github.com/openmake/openmake_llm/commit/d7f92e609a6f9b6b9c431242242f91569dd49598))
+
 ## [1.204.0](https://github.com/openmake/openmake_llm/compare/v1.203.1...v1.204.0) (2026-12-23)
 
 
