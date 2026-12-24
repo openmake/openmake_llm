@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.207.0](https://github.com/openmake/openmake_llm/compare/v1.206.1...v1.207.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **auth:** OAuth 로그인이 제공자의 사용자 번호로 계정을 찾는다 ([d40f46f](https://github.com/openmake/openmake_llm/commit/d40f46f56e2251be76fcf54b14565d7dc6218a0a))
+* **auth:** OAuth 로그인이 제공자의 사용자 번호로 계정을 찾는다 ([698c738](https://github.com/openmake/openmake_llm/commit/698c738ad60c527af252421359cec2f2ec236a0d))
+
 ## [1.206.1](https://github.com/openmake/openmake_llm/compare/v1.206.0...v1.206.1) (2026-12-24)
 
 
