@@ -1,5 +1,46 @@
 # Changelog
 
+## [1.213.0](https://github.com/openmake/openmake_llm/compare/v1.212.1...v1.213.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **chat:** 작성창에서 고른 승인 모드를 서버가 맡기는 작업에도 쓴다 ([bfd2ba6](https://github.com/openmake/openmake_llm/commit/bfd2ba61774329c401d954bc7d2c993881a8aa4b))
+* **eval:** 봉인 결과를 미리 예측해 평가할 후보를 고른다 ([2899a7e](https://github.com/openmake/openmake_llm/commit/2899a7e3aff8093aa4e4a5eb5dbef492aad985b7))
+* **eval:** 제안기를 고친 판이 정말 나은지 초기 판과 견준다 ([8279f4c](https://github.com/openmake/openmake_llm/commit/8279f4ca150185f7df70c3ccb70a0e15eee70695))
+* **eval:** 후보를 배정된 여러 모델에서 재고 범위를 권고한다 ([e9eb200](https://github.com/openmake/openmake_llm/commit/e9eb2006d1a68db73ab54302201151954c4ef1b4))
+* **eval:** 후보의 Pareto 프론트를 보관하고 탐색 방향을 낸다 ([066096f](https://github.com/openmake/openmake_llm/commit/066096fbc070362ffe2ca4c1a68798c3268b47da))
+* **web:** RSI API 모듈에 루브릭·사이클과 형식 v1.1 의 필드를 더한다 ([ecb0541](https://github.com/openmake/openmake_llm/commit/ecb05415546c887598327f89203e89c59771dbcc))
+* **web:** RSI 관리자 API 모듈과 공용 조각·문구를 추가한다 ([168958e](https://github.com/openmake/openmake_llm/commit/168958e1384ebd5be6a3d78725c45c673a712d2a))
+* **web:** RSI 루브릭 초안을 검토하는 화면을 추가한다 ([3935ca6](https://github.com/openmake/openmake_llm/commit/3935ca636ca20318ec93295da1e1f0843d39cea2))
+* **web:** RSI 만료 재평가를 통과 여부로 적고 카나리 감시가 마지막으로 본 때를 보인다 ([75c3d1d](https://github.com/openmake/openmake_llm/commit/75c3d1d5cacc7f4c4d8b1d91537ecc5c7677c7d6))
+* **web:** RSI 제안 사이클을 직접 돌리고 실행 내역을 보는 화면을 추가한다 ([8f40f4c](https://github.com/openmake/openmake_llm/commit/8f40f4c4136ccfe0de929ef3030e68f3b0c760ee))
+* **web:** RSI 카나리·지표·설정·계보 보기를 추가한다 ([47dcc78](https://github.com/openmake/openmake_llm/commit/47dcc78b0084ae976ded43aac0489671c5a9ec6f))
+* **web:** RSI 후보 상세(승인 화면)를 추가한다 ([ccc06f3](https://github.com/openmake/openmake_llm/commit/ccc06f323c19d97fd4669959a72723adbdc5f5a4))
+* **web:** RSI 후보 큐와 kill-switch 카드를 추가한다 ([7321808](https://github.com/openmake/openmake_llm/commit/7321808d12502c86b1ff7742eea4b398aeaecdfa))
+* **web:** RSI 후보의 계보를 그리고 관리자 API 형식 v2.4 에 맞춘다 ([a552f5b](https://github.com/openmake/openmake_llm/commit/a552f5b9366e58e29aa8dd2d4846b95172f623b2))
+* **web:** 관리자 메뉴에 /admin/rsi 를 연다 ([0125a3f](https://github.com/openmake/openmake_llm/commit/0125a3f65aeef052158225674224e1106ec147fd))
+* **web:** 설정에 '개선 지침 미리 받기' 토글을 더한다 ([1d88215](https://github.com/openmake/openmake_llm/commit/1d8821592919168fbada43a33b3f68a3160d9b6e))
+* **web:** 승인 대기 화면에 RSI 후보의 승인 대기 건수를 알린다 ([272ec14](https://github.com/openmake/openmake_llm/commit/272ec1466b864f31c069ba877ac18936abc5d5d8))
+* **web:** 승인을 관리자가 본 내용의 지문에 묶는다 ([b4c5896](https://github.com/openmake/openmake_llm/commit/b4c5896f4118e55f844c7345d33cdbcb98093b56))
+* **web:** 카나리 화면에 자동 강등이 견주는 토큰 중앙값과 어긴 기준을 보인다 ([0b8974f](https://github.com/openmake/openmake_llm/commit/0b8974fc5edc06f6bafe535dfc5090859459a707))
+* **web:** 후보 상세에서 증거와 지침 글을 나란히 보이고 승인 때 누출을 확인하게 한다 ([062f053](https://github.com/openmake/openmake_llm/commit/062f053ee4d1ae280768b6597c4a9b69f2f5135b))
+
+
+### 🐛 버그 수정
+
+* **chat:** 모델이 목표를 쓴 위임은 고른 승인 모드로 승인을 낮추지 않는다 ([0fe9de9](https://github.com/openmake/openmake_llm/commit/0fe9de9251681bd5889ee57def893f186eb9127e))
+* **chat:** 일상 이름처럼 보이는 만들 자리는 확정하지 않고 일상의 장소는 놓치지 않는다 ([7824664](https://github.com/openmake/openmake_llm/commit/7824664d8becd3d1a0816f5f7b57705ffd1bc6e9))
+* **chat:** 파일 제작 위임의 장소 판정을 모양으로 바꾸고 도구 노출을 넓힌다 ([09778e6](https://github.com/openmake/openmake_llm/commit/09778e64da05f28a42195d9dadde2d907ea91256))
+* **web:** RSI 화면 2차 검토 지적을 반영한다 ([d3b940b](https://github.com/openmake/openmake_llm/commit/d3b940babf776de42efa173abe666ab5f5015045))
+* **web:** RSI 화면이 응답의 빠진 필드에 죽지 않게 하고 검토 지적을 반영한다 ([6b37804](https://github.com/openmake/openmake_llm/commit/6b3780492de5e20b16a327ad70e1f19f8682c52b))
+* **web:** 이미 강등된 RSI 후보의 관측을 "곧 강등"으로 적지 않는다 ([d17e671](https://github.com/openmake/openmake_llm/commit/d17e67166f6b7b7c53edbfe40d66c5ddd36b62aa))
+
+
+### ♻️ 리팩터링
+
+* **web:** RSI 사이클 실행 내역을 목록 경로로 한 번에 읽는다 ([bfc3890](https://github.com/openmake/openmake_llm/commit/bfc38905b2e9ea825a31d8c06858c65dbd6cab86))
+
 ## [1.212.1](https://github.com/openmake/openmake_llm/compare/v1.212.0...v1.212.1) (2026-12-24)
 
 
