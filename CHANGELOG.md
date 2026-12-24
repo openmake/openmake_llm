@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.215.0](https://github.com/openmake/openmake_llm/compare/v1.214.0...v1.215.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **rsi:** 관리자가 후보를 보고 승인·강등하는 API 와 본인의 카나리 참여를 넣는다 ([8d60714](https://github.com/openmake/openmake_llm/commit/8d60714c901e45ef0cc72bcc4579091af7192e43))
+* **rsi:** 루브릭 목록의 근거 요약, 사이클 목록, 후보의 계보를 관리자 API 에 싣는다 ([e30b885](https://github.com/openmake/openmake_llm/commit/e30b885b82482b52bf49db013ede1ad70934ec80))
+* **rsi:** 승격한 지침은 만료 전에 다시 재야 유지된다 ([d99706c](https://github.com/openmake/openmake_llm/commit/d99706cb60e1dd2f694344930a1d993e71a3aa1c))
+* **rsi:** 승인을 관리자가 화면에서 본 내용에 묶는다 ([fbd1909](https://github.com/openmake/openmake_llm/commit/fbd1909e428967a167d15a53c1545f0771f3bc20))
+* **rsi:** 앵커를 못 넘은 후보와 나빠진 후보를 나누고, 앵커 반복을 따로 등록할 수 있게 한다 ([7e17f62](https://github.com/openmake/openmake_llm/commit/7e17f62bcc7700067262ece25e1b5360e307a5df))
+* **rsi:** 양이 넘쳐 싣지 못한 지침을 증거와 지표에 남긴다 ([a49a4c2](https://github.com/openmake/openmake_llm/commit/a49a4c21d2ccc1d6134729c908b791844cc90a50))
+* **rsi:** 적용 중인 지침이 나빠지면 자동으로 강등하고 알린다 ([371dada](https://github.com/openmake/openmake_llm/commit/371dada2e6a07a943ca877836796fe15520dfef6))
+* **rsi:** 켜기 전에 막을 것 — 지침 조회 캐시, 앵커 짝 비열등, 사용자 간 누출 장벽, 같은 모델 비평 차단 ([bbf58d1](https://github.com/openmake/openmake_llm/commit/bbf58d13d3c90beb061e3ecb1d433f584a8f715f))
+* **web:** RSI 일시 중지와 재개, 승인을 막는 까닭을 화면에 보인다 ([e59d6f8](https://github.com/openmake/openmake_llm/commit/e59d6f8b55a4c63cff552c9fa0ad87f9f852d205))
+* **web:** 개선용 신호 수집을 설정에서 끌 수 있게 한다 ([597bca1](https://github.com/openmake/openmake_llm/commit/597bca1b3e20ad3ccc1da880875ffd364cbe92a7))
+* **web:** 판정이 낡은 RSI 후보를 다시 잴 수 있게 하고 신호 보관 기간을 서버 값으로 적는다 ([7e6ab41](https://github.com/openmake/openmake_llm/commit/7e6ab419c3e7558acee403e3b85264b37214e32e))
+
+
+### 🐛 버그 수정
+
+* **rsi:** 검토에서 나온 승격·카나리·만료의 빈틈을 막는다 ([c660a42](https://github.com/openmake/openmake_llm/commit/c660a426cf177c9b567c8edd231c9aed47f94f5d))
+* **rsi:** 죽은 사이클이 관리자 화면에 계속 도는 것으로 남지 않게 한다 ([e891373](https://github.com/openmake/openmake_llm/commit/e891373a4a4923f485b639ebaba9dcdc14bde671))
+* **rsi:** 카나리 감시가 본 때를 마이크로초까지 적는다 ([1bb16f5](https://github.com/openmake/openmake_llm/commit/1bb16f55a7625f10f4afcd70087296ce33469bcf))
+* **web:** RSI 새 화면을 실제로 보며 다듬는다 ([fe4f784](https://github.com/openmake/openmake_llm/commit/fe4f784629065a8d9925456094e41d39a12570c9))
+* **web:** 진짜 서버에 붙여 보고 찾은 RSI 관리자 화면의 어긋남을 고친다 ([cd0335f](https://github.com/openmake/openmake_llm/commit/cd0335f8fac5be8ec42b4b14717b1add164df628))
+
 ## [1.214.0](https://github.com/openmake/openmake_llm/compare/v1.213.0...v1.214.0) (2026-12-24)
 
 
