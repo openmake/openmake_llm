@@ -57,7 +57,8 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
     };
     const detail = (id: string) => read(`/candidates/${id}`, '/candidates/{id}');
     const act = async (id: string, what: string, body: object = {}) => {
-        const res = await request(app).post(`${BASE}/candidates/${id}/${what}`).send({ reason: `${what} 사유`, ...body });
+        const seen = what === 'approve' ? { review_hash: (await detail(id)).candidate.review_hash } : {};
+        const res = await request(app).post(`${BASE}/candidates/${id}/${what}`).send({ reason: `${what} 사유`, ...seen, ...body });
         if (res.status === 200) expectContract(`${BASE}/candidates/{id}/${what}`, 'post', '200', res.body);
         return res;
     };
@@ -122,7 +123,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
     });
 
     it('아무것도 없고 꺼져 있어도 읽기는 200 이고, 나눌 것이 없는 비율은 null 이다', async () => {
-        expect(await read('/config')).toMatchObject({ enabled: false, injection_enabled: false, auto_promote: false, kill_switch: false, canary_stages: ['admin', 'opt_in'] });
+        expect(await read('/config')).toMatchObject({ enabled: false, injection_enabled: false, auto_promote: false, kill_switch: false, canary_stages: ['admin', 'opt_in'], canary_limits: { success_drop: 0.05, denial_rise: 0.05, min_samples: 20 } });
         const { counts, candidates } = await read('/candidates');
         expect([Object.values(counts), candidates]).toEqual([Array(10).fill(0), []]);
         expect(await read('/metrics')).toMatchObject({
@@ -179,6 +180,8 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
 
     it('승인 → 넓히기 → 좁히기 → 강등: 화면이 알려 준 단계로만 옮기고, 사유와 감사 기록이 남는다', async () => {
         const id = await candidate();
+        expect((await act(id, 'approve', { review_hash: '0'.repeat(64) })).status).toBe(409);
+        expect(mockAudit).not.toHaveBeenCalled();
         const steps: unknown[] = [(await act(id, 'approve')).body.data];
         for (const what of ['advance', 'advance', 'rollback', 'advance'] as const) {
             const { to } = (await detail(id)).actions[what];

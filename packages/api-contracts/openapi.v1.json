@@ -5736,6 +5736,7 @@
                         "evidence_retention_days",
                         "rubric_draft_retention_days",
                         "canary_stages",
+                        "canary_limits",
                         "proposal_limits"
                       ],
                       "properties": {
@@ -5798,6 +5799,27 @@
                               "all"
                             ]
                           }
+                        },
+                        "canary_limits": {
+                          "type": "object",
+                          "required": [
+                            "success_drop",
+                            "denial_rise",
+                            "min_samples"
+                          ],
+                          "properties": {
+                            "success_drop": {
+                              "type": "number"
+                            },
+                            "denial_rise": {
+                              "type": "number"
+                            },
+                            "min_samples": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "description": "카나리 감시의 기준"
                         },
                         "proposal_limits": {
                           "type": "object",
@@ -6255,7 +6277,8 @@
                             "parent_version",
                             "generator_model",
                             "editor_id",
-                            "budget_used"
+                            "budget_used",
+                            "review_hash"
                           ],
                           "properties": {
                             "id": {
@@ -6397,6 +6420,11 @@
                             "budget_used": {
                               "type": "integer",
                               "minimum": 0
+                            },
+                            "review_hash": {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{64}$",
+                              "description": "지금 보고 있는 글·범위·마지막 판정의 지문 — 승인할 때 그대로 보낸다"
                             }
                           }
                         },
@@ -7499,7 +7527,7 @@
             "bearerAuth": []
           }
         ],
-        "description": "게이트를 통과한 후보를 승인한다. 아직 아무에게도 적용되지 않는다.",
+        "description": "게이트를 통과한 후보를 승인한다. 아직 아무에게도 적용되지 않는다. `review_hash` 가 지금 후보와 다르면 409 다 — 화면을 연 뒤 글이나 판정이 바뀐 것이다.",
         "parameters": [
           {
             "name": "id",
@@ -7518,7 +7546,8 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "reason"
+                  "reason",
+                  "review_hash"
                 ],
                 "properties": {
                   "reason": {
@@ -7526,6 +7555,10 @@
                     "minLength": 1,
                     "maxLength": 500,
                     "description": "사유 — 감사 기록에 남는다"
+                  },
+                  "review_hash": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
                   }
                 }
               }
@@ -9002,7 +9035,8 @@
                                       "demoted",
                                       null
                                     ],
-                                    "nullable": true
+                                    "nullable": true,
+                                    "description": "강등 직전의 단계 — 이력에 없으면 null"
                                   },
                                   "by": {
                                     "type": "string"

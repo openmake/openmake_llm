@@ -1,11 +1,11 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "33d5bd28ab9ec06f480c0680aa4fb89794a2cbadfd1799daebfceee60bad4b5d",
+  "ring0Hash": "47f91d8213070114a137db03e6605b04eb781f67cce4c6c808ec17ad2c574701",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
-      "sha256": "695131dddb1bec9c42c860a8d931280b5705e26ce9e511b3825f864482fccd55"
+      "sha256": "65b9485482e15f318bdcb3b0f7744553c3d789ff38622dbdb9a7eb77da9e06f5"
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
@@ -17,7 +17,7 @@
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
-      "sha256": "e369d2e7287f5e61c5a245ab388e9ecb50d62477978dc9e504e1868a7bc96224"
+      "sha256": "b71f48d61c2d3cf875e5a212fdf3966489e3e2039450f514070233be935de541"
     },
     "apps/api/src/evaluation/agent-task-dataset.ts": {
       "role": "grader",
@@ -307,7 +307,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "c515818561c242a447054bddc53b7a447170ed03c2ee36f88501b6533fa30625"
+      "sha256": "37cb84bee708adac781bfa98dbf00ff10e715f76cfd92ee95861dcd97f45e2b0"
     }
   },
   "history": [
@@ -365,6 +365,11 @@
       "date": "2026-12-24",
       "reason": "승인 기록에 사유를 남기고, 한 단계 좁히기를 프로토콜에 적음",
       "ring0Hash": "33d5bd28ab9ec06f480c0680aa4fb89794a2cbadfd1799daebfceee60bad4b5d"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "승인을 승인자가 본 내용에 묶고, 카나리 감시의 기준을 고정함",
+      "ring0Hash": "47f91d8213070114a137db03e6605b04eb781f67cce4c6c808ec17ad2c574701"
     }
   ]
 }

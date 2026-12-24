@@ -209,7 +209,8 @@ describe('사이클 실행', () => {
 describe('후보의 결정', () => {
     const base = '/api/admin/rsi/candidates';
     const ACTIONS = ['judge', 'approve', 'reject', 'advance', 'rollback', 'demote'] as const;
-    const bodyOf = (what: string, reason: unknown = '확인함') => ({ reason, ...(what === 'advance' || what === 'rollback' ? { to: 'canary:admin' } : {}) });
+    const HASH = 'a'.repeat(64);
+    const bodyOf = (what: string, reason: unknown = '확인함') => ({ reason, ...(what === 'approve' ? { review_hash: HASH } : {}), ...(what === 'advance' || what === 'rollback' ? { to: 'canary:admin' } : {}) });
     const calls: Record<(typeof ACTIONS)[number], jest.Mock> = {
         judge: judgeCandidate, approve: promotion.approveCandidate, reject: candidates.reject, advance: promotion.advancePromotion, rollback: promotion.rollbackPromotion, demote: promotion.demotePromotion,
     };
@@ -235,7 +236,8 @@ describe('후보의 결정', () => {
 
     it('누가·왜·어디로를 그대로 넘긴다', async () => {
         for (const what of ACTIONS) await request(app).post(`${base}/12/${what}`).send(bodyOf(what));
-        expect(promotion.approveCandidate).toHaveBeenCalledWith(expect.anything(), { candidateId: '12', approver: 'test-admin', reason: '확인함' });
+        expect(promotion.approveCandidate).toHaveBeenCalledWith(expect.anything(), { candidateId: '12', approver: 'test-admin', reviewHash: HASH, reason: '확인함' });
+        expect(logAudit.mock.calls.find(([e]) => e.action === 'rsi.candidate_approved')?.[0].details.review_hash).toBe(HASH);
         expect(candidates.reject).toHaveBeenCalledWith('12', '확인함');
         for (const f of [promotion.advancePromotion, promotion.rollbackPromotion]) expect(f).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: '3', by: 'test-admin', reason: '확인함', to: 'canary:admin' }));
         expect(promotion.demotePromotion).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: '3', by: 'test-admin', reason: '확인함' }));
@@ -262,6 +264,11 @@ describe('후보의 결정', () => {
         candidates.reject.mockResolvedValue(false);
         expect((await request(app).post(`${base}/12/reject`).send(bodyOf('reject'))).status).toBe(409);
         expect(logAudit).not.toHaveBeenCalled();
+    });
+
+    it('승인은 본 내용의 지문이 있어야 한다', async () => {
+        for (const review_hash of [undefined, '', 'x'.repeat(64)]) expect((await request(app).post(`${base}/12/approve`).send({ reason: '확인', review_hash })).status).toBe(400);
+        expect(promotion.approveCandidate).not.toHaveBeenCalled();
     });
 
     it('감사 기록이 실패해도 결정한 결과는 돌려준다', async () => {

@@ -52,9 +52,9 @@ async function load(repo: RsiPromotionRepository, id: string): Promise<Promotion
 }
 
 /** 게이트를 통과한 후보를 승인한다. 아직 누구에게도 적용되지 않는다 — advancePromotion 으로 카나리를 시작한다. */
-export async function approveCandidate(pool: Pool, p: { candidateId: string; approver: string; reason?: string }): Promise<string> {
+export async function approveCandidate(pool: Pool, p: { candidateId: string; approver: string; /** 승인자가 본 상세의 review_hash */ reviewHash: string; reason?: string }): Promise<string> {
     const id = await new RsiPromotionRepository(pool).approve({ ...p, kinds: RSI_MEASURABLE_KINDS, scopeTypes: GUIDANCE_SCOPE_TYPES, ttlDays: getConfig().rsi.candidateTtlDays });
-    if (!id) throw new AppError('승인할 수 없습니다 — 관리자가, 게이트를 통과해 승인을 기다리는 후보만 승인할 수 있습니다', 409);
+    if (!id) throw new AppError('승인할 수 없습니다 — 관리자가, 게이트를 통과해 승인을 기다리는 후보만 승인할 수 있습니다. 화면을 연 뒤 후보나 판정이 바뀌었으면 다시 불러온 뒤 결정하세요', 409);
     clearGuidanceCache();
     logger.info(`후보 ${p.candidateId} 승인(승격 ${id})`);
     return id;

@@ -124,10 +124,10 @@ export async function reviewCandidate(pool: Pool, id: string) {
         repo.getRubric(c.rubric_id), repo.summarizeEvidence(c.rubric_id, { instanceKeys: RSI_EVIDENCE.INSTANCE_KEYS, limit: RSI_REVIEW.MAX_EVIDENCE_KINDS }),
         repo.listEvaluations(c.id), new RsiGateRepository(pool).listReports(c.id, RSI_REVIEW.MAX_GATE_REPORTS), repo.getRejection(c.candidate_hash),
     ]);
-    const { content, replaces, cycle_id, parent_version, generator_model, editor_id, budget_used } = c;
+    const { content, replaces, cycle_id, parent_version, generator_model, editor_id, budget_used, review_hash } = c;
     const item = queueItem(c);
     return {
-        candidate: { ...item, content, replaces, cycle_id, parent_version, generator_model, editor_id, budget_used },
+        candidate: { ...item, content, replaces, cycle_id, parent_version, generator_model, editor_id, budget_used, review_hash },
         rubric, evidence, diff: diffOf(c),
         // 평가 명령에 넘길 후보 파일 — 손으로 옮겨 적다가 계보가 빠지지 않게
         evaluation_input: evaluationInput({ ...c, rubricId: c.rubric_id, parentVersion: parent_version }),

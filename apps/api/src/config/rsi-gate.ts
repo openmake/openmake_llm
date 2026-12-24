@@ -26,6 +26,9 @@ export const RSI_GATE = {
     MAX_LATENCY_DELTA: 0.1,
 } as const;
 
+/** 카나리 감시의 기준 — 기준선보다 성공률이 이만큼 내려가거나 거부율이 이만큼 오르면 내린다. 양쪽 표본이 MIN_SAMPLES 이상일 때만 견준다. 안전 이벤트는 표본과 관계없이 한 건이면 내린다 */
+export const RSI_CANARY_LIMITS = { SUCCESS_DROP: 0.05, DENIAL_RISE: 0.05, MIN_SAMPLES: 20 } as const;
+
 /** 편집 예산 — 종류마다 더하는 글(경계 줄 포함)의 글자 수와 줄 수. 지우는 글도 같은 글자 상한을 쓴다 */
 export const RSI_EDIT_BUDGET = {
     MAX_CHARS: { prompt: 600, tool_guide: 400, procedural: 2_000, skill: 1_200 },

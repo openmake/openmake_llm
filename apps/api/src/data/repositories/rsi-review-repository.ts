@@ -8,6 +8,7 @@ import type { EvidenceScopeType, EvidenceSurface } from '../../rsi/evidence-type
 import type { GateReport } from '../../rsi/gate';
 import type { PromotionStage } from '../../rsi/promotion';
 import { BaseRepository } from './base-repository';
+import { REVIEW_HASH } from './rsi-promotion-repository';
 import { WITHIN_ONE_ORG } from './rsi-candidate-repository';
 import type { RejectionStage } from './rsi-rejection-repository';
 
@@ -44,6 +45,7 @@ export interface StageRecord { stage: PromotionStage; canary_stage?: RsiCanarySt
 
 export interface CandidateRow extends QueueRow {
     candidate_hash: string;
+    review_hash: string;
     content: string;
     replaces: string;
     cycle_id: string | null;
@@ -114,7 +116,7 @@ export interface RejectionNote { stage: RejectionStage; reasons: string[]; note:
 const QUEUE_COLUMNS = `c.id::text, c.rubric_id::text, c.kind, c.surface, c.scope_type, c.scope_id, c.target, c.status, c.hypothesis,
     c.created_at, c.updated_at, c.expires_at, g.verdict, g.created_at AS judged_at, p.stage, p.canary_stage, p.stage_changed_at`;
 const QUEUE_FROM = `FROM rsi_candidates c
-    LEFT JOIN LATERAL (SELECT verdict, created_at FROM rsi_gate_reports WHERE candidate_id = c.id ORDER BY id DESC LIMIT 1) g ON TRUE
+    LEFT JOIN LATERAL (SELECT id, verdict, created_at FROM rsi_gate_reports WHERE candidate_id = c.id ORDER BY id DESC LIMIT 1) g ON TRUE
     LEFT JOIN rsi_promotions p ON p.candidate_id = c.id`;
 const FILTER = `($1::text IS NULL OR c.surface = $1) AND ($2::text IS NULL OR c.scope_type = $2) AND ($3::text IS NULL OR c.scope_id = $3)`;
 
@@ -137,7 +139,7 @@ export class RsiReviewRepository extends BaseRepository {
 
     async getCandidate(id: string): Promise<CandidateRow | null> {
         const result = await this.query<CandidateRow>(
-            `SELECT ${QUEUE_COLUMNS}, c.candidate_hash, c.content, c.replaces, c.cycle_id::text, c.parent_version, c.generator_model, c.editor_id, c.budget_used,
+            `SELECT ${QUEUE_COLUMNS}, ${REVIEW_HASH('g.id')} AS review_hash, c.candidate_hash, c.content, c.replaces, c.cycle_id::text, c.parent_version, c.generator_model, c.editor_id, c.budget_used,
                     p.id::text AS promotion_id, p.approved_by, p.approved_at, p.history ${QUEUE_FROM} WHERE c.id = $1`, [id]);
         return result.rows[0] ?? null;
     }

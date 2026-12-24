@@ -13,11 +13,12 @@ import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repo
 import { RsiGateRepository } from '../../data/repositories/rsi-gate-repository';
 import { RsiPromotionRepository } from '../../data/repositories/rsi-promotion-repository';
 import { RsiRejectionRepository } from '../../data/repositories/rsi-rejection-repository';
+import { RsiReviewRepository } from '../../data/repositories/rsi-review-repository';
 import type { GateReport } from '../gate';
 import { clearGuidanceCache, selectGuidance } from '../guidance';
 import { guidanceNote } from '../guidance-note';
 import * as killSwitch from '../kill-switch';
-import { advancePromotion, approveCandidate, demotePromotion } from '../promotion';
+import { advancePromotion, approveCandidate as approve, demotePromotion } from '../promotion';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_promotion_${process.pid}`;
@@ -39,6 +40,9 @@ const hash = () => randomBytes(32).toString('hex');
         if (verdict) await pool.query(`INSERT INTO rsi_gate_reports (candidate_id, candidate_hash, verdict, gate_version, ring0_hash, report) VALUES ($1, $2, $3, 1, 'r', '{}')`, [id, candidateHash, verdict]);
         return id;
     };
+    /** 지금 내용을 보고 승인한다 — 본 것과 달라진 경우는 따로 시험한다 */
+    const approveCandidate = async (db: Pool, p: { candidateId: string; approver: string }) =>
+        approve(db, { ...p, reviewHash: (await new RsiReviewRepository(db).getCandidate(p.candidateId))?.review_hash ?? '' });
     const statusOf = async (id: string) => (await pool.query('SELECT status FROM rsi_candidates WHERE id = $1', [id])).rows[0]?.status;
     const seenBy = async (userId: string, canaryStages = RSI_CANARY_STAGE_ORDER) =>
         (await promotions.listApplicable({ surface: 'agent_task', userId, canaryStages, limit: 10 })).map((g) => g.id);
@@ -83,6 +87,25 @@ const hash = () => randomBytes(32).toString('hex');
         // 승인만으로는 관리자에게도 적용되지 않는다
         expect(await seenBy('root')).toEqual([]);
         expect(await promotions.get(promotion)).toMatchObject({ stage: 'approved', canary_stage: null, approved_by: 'root' });
+    });
+
+    it('승인자가 본 뒤에 글·범위·판정이 바뀌면 승인되지 않는다', async () => {
+        const seen = async (id: string) => (await new RsiReviewRepository(pool).getCandidate(id))?.review_hash ?? '';
+        // candidate_hash 는 그대로다 — 문장부호만 바뀐 글, 넓어진 범위, 새 판정도 걸려야 한다
+        const changes = [
+            `UPDATE rsi_candidates SET content = '글.' WHERE id = $1`, `UPDATE rsi_candidates SET scope_id = 'wider' WHERE id = $1`,
+            `INSERT INTO rsi_gate_reports (candidate_id, candidate_hash, verdict, gate_version, ring0_hash, report) SELECT id, candidate_hash, 'review', 1, 'r', '{}' FROM rsi_candidates WHERE id = $1`,
+        ];
+        for (const change of changes) {
+            const id = await candidate();
+            const reviewHash = await seen(id);
+            await pool.query(change, [id]);
+            await expect(approve(pool, { candidateId: id, approver: 'root', reviewHash })).rejects.toMatchObject({ statusCode: 409 });
+            expect(await statusOf(id)).toBe('gated');
+            // 다시 보고 승인하면 된다
+            await approve(pool, { candidateId: id, approver: 'root', reviewHash: await seen(id) });
+            expect(await statusOf(id)).toBe('approved');
+        }
     });
 
     it('승인 기록 없이 상태만 바꾼 후보는 적용되지 않는다', async () => {

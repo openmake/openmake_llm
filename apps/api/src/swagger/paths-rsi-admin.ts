@@ -40,6 +40,7 @@ const described = (schema: Schema, description: string): Schema => ({ ...schema,
 
 const V = SWAGGER_RSI_ADMIN;
 const step = oneOf(V.steps);
+const reviewHash: Schema = { type: 'string', pattern: '^[0-9a-f]{64}$' };
 const scope = object({ type: oneOf(SWAGGER_RSI.scopeTypes), id: text });
 const queueFields: Record<string, Schema> = {
     id: text, rubric_id: text, kind: oneOf(V.kinds), surface: oneOf(V.surfaces), scope, target: orNull(text), status: oneOf(V.statuses), hypothesis: text,
@@ -72,6 +73,7 @@ const gate = object({
 const detail = object({
     candidate: object({
         ...queueFields, content: text, replaces: text, cycle_id: orNull(text), parent_version: orNull(text), generator_model: orNull(text), editor_id: text, budget_used: count,
+        review_hash: described(reviewHash, '지금 보고 있는 글·범위·마지막 판정의 지문 — 승인할 때 그대로 보낸다'),
     }),
     rubric: orNull(object({ id: text, behavior: text, context: text, boundary: text, counterexamples: list(text), status: text, created_at: time })),
     evidence: object({
@@ -114,7 +116,7 @@ const metrics = object({
         live: list(object({
             candidate_id: text, kind: oneOf(V.kinds), surface: oneOf(V.surfaces), scope, hypothesis: text, step, step_changed_at: time, expires_at: time, observed: orNull({ type: 'object' }),
         })),
-        demotions: list(object({ candidate_id: text, at: time, from: orNull(step), by: text, reasons: list(text), note: orNull(text) })),
+        demotions: list(object({ candidate_id: text, at: time, from: described(orNull(step), '강등 직전의 단계 — 이력에 없으면 null'), by: text, reasons: list(text), note: orNull(text) })),
     }),
     expiry: object({ expired: count, demoted: count, auto_demoted: count, expiring: list({ type: 'object' }) }),
 });
@@ -123,6 +125,7 @@ const config = object({
     enabled: flag, injection_enabled: flag, replaces_f2: flag, auto_promote: described(flag, '언제나 false'), kill_switch: flag,
     cycle_budget_tokens: count, eval_budget_tokens: object({ agent_task: count, chat: count }), candidate_ttl_days: count,
     evidence_retention_days: count, rubric_draft_retention_days: count, canary_stages: list(oneOf(['admin', 'opt_in', 'all'])),
+    canary_limits: object({ success_drop: number, denial_rise: number, min_samples: count }, '카나리 감시의 기준'),
     proposal_limits: object({ max_per_cycle: count, max_pending: count }),
 });
 
@@ -167,7 +170,7 @@ export const rsiAdminPaths = {
         }),
     },
     [`${base}/candidates/{id}/judge`]: decide('게이트 판정', '쌓인 평가 기록으로 게이트를 돌린다. 평가를 돌리지는 않는다.', {}, { verdict: oneOf(V.verdicts) }),
-    [`${base}/candidates/{id}/approve`]: decide('승인', '게이트를 통과한 후보를 승인한다. 아직 아무에게도 적용되지 않는다.'),
+    [`${base}/candidates/{id}/approve`]: decide('승인', '게이트를 통과한 후보를 승인한다. 아직 아무에게도 적용되지 않는다. `review_hash` 가 지금 후보와 다르면 409 다 — 화면을 연 뒤 글이나 판정이 바뀐 것이다.', { review_hash: reviewHash }),
     [`${base}/candidates/{id}/reject`]: decide('물리기', '결정 전 후보를 물리고 거부 원장에 남긴다. 같은 제안은 다시 올라오지 않는다.'),
     [`${base}/candidates/{id}/advance`]: decide('한 단계 넓히기', '`to` 가 지금의 다음 단계와 다르면 409 이고 아무것도 바뀌지 않는다.', { to: step }),
     [`${base}/candidates/{id}/rollback`]: decide('한 단계 좁히기', '거부 원장에 남지 않고 다시 넓힐 수 있다.', { to: step }),

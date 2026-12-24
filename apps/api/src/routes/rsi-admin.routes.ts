@@ -24,6 +24,7 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireAdmin } from '../auth';
 import { RSI_ADMIN_LIST_MAX, RSI_EVIDENCE, RSI_PROPOSAL, RSI_REASON_MAX_CHARS, RSI_REVIEW } from '../config/rsi';
+import { RSI_CANARY_LIMITS } from '../config/rsi-gate';
 import type { AuditAction } from '../config/audit-actions';
 import { getConfig } from '../config/env';
 import { getPool } from '../data/models/unified-database';
@@ -57,6 +58,8 @@ const runCycleSchema = z.strictObject({ budget_tokens: z.int().positive() });
 const listQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(RSI_ADMIN_LIST_MAX).default(RSI_ADMIN_LIST_MAX) });
 const rubricsQuerySchema = listQuerySchema.extend({ status: z.enum(['draft', 'accepted', 'rejected', 'retired']).optional() });
 const decisionSchema = z.strictObject({ reason });
+/** 승인은 승인자가 본 내용에 묶인다 — 상세가 준 review_hash 를 그대로 보낸다 */
+const approveSchema = z.strictObject({ reason, review_hash: z.string().regex(/^[0-9a-f]{64}$/) });
 /** 옮길 단계를 함께 받는다 — 두 번 눌렀거나 그사이 바뀌었으면 옮기지 않는다 */
 const stepSchema = decisionSchema.extend({ to: z.string().min(1).max(RSI_REVIEW.STEP_MAX_CHARS) });
 const candidatesQuerySchema = listQuerySchema.extend({
@@ -163,6 +166,7 @@ router.get('/config', asyncHandler(async (_req: Request, res: Response) => {
         enabled: c.enabled, injection_enabled: c.injectionEnabled, replaces_f2: c.replacesF2, auto_promote: c.autoPromote, kill_switch: (await readKillSwitch()).engaged,
         cycle_budget_tokens: c.cycleBudgetTokens, eval_budget_tokens: c.evalBudgetTokens, candidate_ttl_days: c.candidateTtlDays,
         evidence_retention_days: c.evidenceRetentionDays, rubric_draft_retention_days: c.rubricDraftRetentionDays, canary_stages: c.canaryStages,
+        canary_limits: { success_drop: RSI_CANARY_LIMITS.SUCCESS_DROP, denial_rise: RSI_CANARY_LIMITS.DENIAL_RISE, min_samples: RSI_CANARY_LIMITS.MIN_SAMPLES },
         proposal_limits: { max_per_cycle: RSI_PROPOSAL.MAX_PER_CYCLE, max_pending: RSI_PROPOSAL.MAX_PENDING },
     }));
 }));
@@ -179,7 +183,7 @@ router.get('/candidates/:id', asyncHandler(async (req: Request, res: Response) =
     res.json(success(review));
 }));
 
-interface Decision { candidateId: string; by: string; reason: string; to?: string }
+interface Decision { candidateId: string; by: string; reason: string; to?: string; reviewHash?: string }
 type DecisionResult = Record<string, unknown> | void;
 const promotionOf = async (candidateId: string): Promise<string> => {
     const id = await new RsiReviewRepository(getPool()).promotionIdOf(candidateId);
@@ -188,21 +192,23 @@ const promotionOf = async (candidateId: string): Promise<string> => {
 };
 
 /** 결정 하나 — 후보가 있는지 보고, 실행하고, 감사 기록을 남기고, 바뀐 상태를 돌려준다 */
-function decision(path: string, schema: typeof decisionSchema | typeof stepSchema, action: AuditAction, run: (d: Decision) => Promise<DecisionResult>): void {
+function decision(path: string, schema: typeof decisionSchema | typeof stepSchema | typeof approveSchema, action: AuditAction, run: (d: Decision) => Promise<DecisionResult>): void {
     router.post(`/candidates/:id/${path}`, validate(schema), asyncHandler(async (req: Request, res: Response) => {
         const candidateId = rowId(req, '후보');
         const candidates = new RsiCandidateRepository(getPool());
         if (!(await candidates.getForGate(candidateId))) throw notFound('후보');
-        const { reason: why, to } = req.body as { reason: string; to?: string };
-        const extra = (await run({ candidateId, by: actorOf(req) ?? '', reason: why, to })) ?? {};
+        const { reason: why, to, review_hash: reviewHash } = req.body as { reason: string; to?: string; review_hash?: string };
+        const extra = (await run({ candidateId, by: actorOf(req) ?? '', reason: why, to, reviewHash })) ?? {};
         const now = await candidates.currentStep(candidateId);
-        await audit(req, { action, resourceId: candidateId, details: { reason: why, ...extra, ...now } });
+        await audit(req, { action, resourceId: candidateId, details: { reason: why, ...(reviewHash ? { review_hash: reviewHash } : {}), ...extra, ...now } });
         res.json(success({ id: candidateId, ...now, ...extra }));
     }));
 }
 
 decision('judge', decisionSchema, 'rsi.candidate_judged', async (d) => ({ verdict: (await judgeCandidate(getPool(), d.candidateId)).verdict }));
-decision('approve', decisionSchema, 'rsi.candidate_approved', async (d) => { await approveCandidate(getPool(), { candidateId: d.candidateId, approver: d.by, reason: d.reason }); });
+decision('approve', approveSchema, 'rsi.candidate_approved', async (d) => {
+    await approveCandidate(getPool(), { candidateId: d.candidateId, approver: d.by, reviewHash: d.reviewHash ?? '', reason: d.reason });
+});
 decision('reject', decisionSchema, 'rsi.candidate_rejected', async (d) => {
     if (!(await new RsiCandidateRepository(getPool()).reject(d.candidateId, d.reason))) throw new AppError('이미 결정된 후보입니다 — 승인한 뒤에는 강등하세요', 409);
 });
