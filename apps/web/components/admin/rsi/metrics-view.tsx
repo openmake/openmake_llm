@@ -8,6 +8,7 @@ import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, NativeSelect, StatCard, Table, Td, Th } from "@/components/ui/primitives";
 import { RSI_METRICS_DAYS, RSI_METRICS_DEFAULT_DAYS, RsiAdminApi, rsiKeys, type RsiMetrics } from "@/lib/rsi-admin";
+import { PausedNotice } from "./canary-dashboard";
 import { candidateHref } from "./candidate-queue";
 import { RsiFact, RsiQuery, UntrustedText, useRsiFormat } from "./rsi-ui";
 
@@ -30,6 +31,7 @@ function Metrics({ data }: { data: RsiMetrics }) {
   const { candidates, rejections, evaluation, load, last_cycle: cycle, expiry } = data;
   return (
     <>
+      <PausedNotice canary={data.canary} />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="rsi-stats">
         <StatCard label={t("metrics.promotionRate")} value={pct(candidates.promotion_rate)} />
         <StatCard label={t("metrics.tokensPerApproval")} value={tokens(evaluation.tokens_per_approval)} />

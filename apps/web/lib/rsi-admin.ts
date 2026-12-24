@@ -1,5 +1,5 @@
 /**
- * RSI(자기 개선) API — 관리자 화면(`/admin/rsi`)과 설정의 카나리 참여가 쓰는 요청·응답은 이 파일에만 있다.
+ * RSI(자기 개선) API — 관리자 화면(`/admin/rsi`)과 설정의 신호 수집·카나리 참여가 쓰는 요청·응답은 이 파일에만 있다.
  *
  * 응답 필드는 서버 이름(snake_case) 그대로 쓴다. id 는 문자열, 비율은 0~1, 없는 값은 null 이다(kill-switch 응답만 예전 camelCase).
  * 아직 배포되지 않은 서버는 404 를 준다 — 조회는 오류 대신 null 을 돌려주고 화면은 빈 상태를 그린다.
@@ -11,6 +11,7 @@ import { ApiClient, ApiError } from "@/lib/api-client";
 
 const BASE = "/api/admin/rsi";
 const CANARY_PATH = "/api/rsi/canary";
+const COLLECTION_PATH = "/api/rsi/collection";
 /** 결정·전환 사유의 최대 글자 수 — 서버 RSI_REASON_MAX_CHARS 와 같다 */
 export const RSI_REASON_MAX = 500;
 /** 지표 기간(일) — 서버는 1~365 를 받는다 */
@@ -33,7 +34,7 @@ export const RSI_LIVE_STEPS = ["active", "canary:all", "canary:opt_in", "canary:
 
 export type RsiVerdict = "pass" | "review" | "hold" | "reject";
 export type RsiConditionResult = "pass" | "review" | "hold" | "fail";
-export type RsiAction = "judge" | "approve" | "reject" | "advance" | "rollback" | "demote";
+export type RsiAction = "judge" | "approve" | "reject" | "advance" | "rollback" | "resume" | "demote";
 export interface RsiScope { type: string; id: string }
 
 export interface RsiKillSwitch {
@@ -56,7 +57,18 @@ export interface RsiConfig {
   rubric_draft_retention_days: number;
   canary_stages: string[];
   /** 카나리 감시가 없는 서버는 주지 않는다 */
-  canary_limits: { success_drop: number; denial_rise: number; /** 중앙값의 증가율 */ tokens_rise?: number; min_samples: number } | null;
+  canary_limits: {
+    success_drop: number; denial_rise: number; min_samples: number;
+    /** 중앙값의 증가율 */
+    tokens_rise?: number;
+    /** 성공률·거부율의 차이가 표준오차의 이 배수도 넘어야 내린다 */
+    min_standard_errors?: number;
+    /** 안전 이벤트는 한 건이면 멈추고, 서로 다른 사용자 이만큼에게서 나면 내린다 */
+    safety_demote_users?: number;
+  } | null;
+  /** 한 조직의 증거만으로 만든 제안도 자동으로 올리는가 */
+  allows_single_org_evidence?: boolean;
+  proposes_skill_revisions?: boolean;
   proposal_limits: { max_per_cycle: number; max_pending: number } | null;
 }
 
@@ -73,6 +85,8 @@ export interface RsiCandidate {
   judged_at: string | null;
   step: string | null;
   step_changed_at: string | null;
+  /** 일시 중지한 때 — 단계는 그대로인데 아무에게도 실리지 않는다 */
+  paused_at?: string | null;
   created_at: string;
   updated_at: string;
   expires_at: string;
@@ -115,7 +129,7 @@ export interface RsiGate {
     sealed_cases: number; fixes: number; breaks: number; mean_diff: number; ci_low: number; ci_high: number;
     tokens_delta: number; latency_delta: number;
   } | null;
-  /** anchor_repeated — 앵커에서 반복의 과반이 깨진 케이스. 사람이 보고 정한다 */
+  /** anchor_repeated — 앵커에서 반복의 과반이 깨진 케이스. 있으면 보류되고 승인할 수 없다 */
   breaks: { sealed: string[]; anchor: string[]; anchor_repeated: string[] };
   exchange: { success_gain_pp: number; pp_per_token_percent: number | null; pp_per_latency_percent: number | null } | null;
   history: Array<{ verdict: RsiVerdict; judged_at: string }>;
@@ -129,15 +143,19 @@ export interface RsiObserved extends RsiRates {
   /** 감시가 마지막으로 본 때 */
   observed_at?: string | null;
   state: "collecting" | "ok" | "breached";
+  /** 기준선을 낸 사용자들(`admin` `opt_in` `all`) — 지금 단계의 대상과 같다 */
+  audience?: string;
   baseline: RsiRates | null;
+  /** 안전 규칙에 막힌 호출과 그것을 낸 사용자의 수 — 재개한 뒤의 것만 센다 */
   safety_events: number;
+  safety_users?: number;
   /** 어긴 기준의 이유 코드 */
   violations: string[];
 }
 
 /** `rubric` · `skill_version`(`<스킬>@<본문 해시>`) · `candidate` · `step`(id 는 이력의 순번, status 는 단계 이름) */
 export interface RsiLineageNode { type: string; id: string; status: string | null }
-/** `proposed` `revised` 는 후보가 나온 곳, `approved` `moved` `renewed` `demoted` 는 거친 단계다. `by`·`reason` 은 단계에만 있다 */
+/** `proposed` `revised` 는 후보가 나온 곳, `approved` `moved` `renewed` `paused` `resumed` `demoted` 는 거친 단계다. `by`·`reason` 은 단계에만 있다 */
 export interface RsiLineageEdge { kind: string; from: RsiLineageNode; to: RsiLineageNode; at: string | null; by: string | null; reason: string | null }
 
 /** 서버가 정한 "지금 할 수 있는 일" — 화면은 규칙을 다시 계산하지 않는다 */
@@ -209,8 +227,9 @@ export interface RsiCandidateDetail {
   evaluations: RsiEvaluation[];
   gate: RsiGate | null;
   promotion: {
-    id: string; step: string; approved_by: string; approved_at: string; step_changed_at: string;
-    history: Array<{ step: string; by: string; at: string; reason: string | null }>;
+    id: string; step: string; approved_by: string; approved_at: string; step_changed_at: string; paused_at?: string | null;
+    /** `event` 는 `paused`·`resumed` — 단계가 바뀐 줄이면 null */
+    history: Array<{ step: string; event?: string | null; by: string; at: string; reason: string | null }>;
     observed: RsiObserved | null;
   } | null;
   rejection: { stage: string; reasons: string[]; note: string | null; created_at: string } | null;
@@ -237,10 +256,14 @@ export interface RsiMetrics {
   cycle_blocked: string | null;
   canary: {
     participants: number;
+    /** 지금 일시 중지된 지침의 수 — 관리자가 재개나 강등을 정해야 한다 */
+    paused: number;
     live: Array<{
       candidate_id: string; kind: string; surface: string; scope: RsiScope; hypothesis: string;
-      step: string; step_changed_at: string; expires_at: string; observed: RsiObserved | null;
+      step: string; step_changed_at: string; paused_at?: string | null; expires_at: string; observed: RsiObserved | null;
     }>;
+    /** `live` 는 그 범위에서 적용 중인 지침, `overflow` 는 그 기간에 양이 넘쳐 다 싣지 못한 채팅 턴·작업의 수 */
+    scopes: Array<{ surface: string; scope: RsiScope; live: number; overflow: number }>;
     demotions: Array<{ candidate_id: string; at: string; from: string | null; by: string | null; reasons: string[]; note: string | null }>;
   };
   expiry: {
@@ -251,7 +274,10 @@ export interface RsiMetrics {
 }
 
 export interface RsiParticipants { total: number; participants: Array<{ user_id: string; username: string | null; opted_in_at: string }> }
-export interface RsiCanaryOptIn { opted_in: boolean; available: boolean }
+/** `blocked_by` 는 켤 수 없는 까닭 — `not_open`(지금 받지 않음) `collection_off`(본인이 신호 수집을 껐다) */
+export interface RsiCanaryOptIn { opted_in: boolean; available: boolean; blocked_by?: string | null }
+/** `active` 는 서버가 지금 신호를 모으는가 — 아니어도 설정은 미리 바꿀 수 있다. `deleted` 는 끌 때 지운 수다 */
+export interface RsiCollection { collecting: boolean; active: boolean; deleted?: number }
 
 /* ── 빠진 필드 채우기 ─────────────────────────────────────── */
 
@@ -299,7 +325,9 @@ const completeMetrics = (m: RsiMetrics): RsiMetrics => ({
   cycle_blocked: m.cycle_blocked ?? null,
   canary: {
     participants: m.canary?.participants ?? 0,
-    live: list(m.canary?.live).map((l) => ({ ...l, scope: l.scope ?? NO_SCOPE, observed: completeObserved(l.observed) })),
+    paused: m.canary?.paused ?? 0,
+    scopes: list(m.canary?.scopes).map((s) => ({ ...s, scope: s.scope ?? NO_SCOPE })),
+    live:list(m.canary?.live).map((l) => ({ ...l, scope: l.scope ?? NO_SCOPE, observed: completeObserved(l.observed) })),
     demotions: list(m.canary?.demotions).map((d) => ({ ...d, reasons: list(d.reasons) })),
   },
   expiry: { ...m.expiry, expiring: list(m.expiry?.expiring) },
@@ -355,6 +383,12 @@ export const RsiCanaryApi = {
   set: async (optedIn: boolean): Promise<RsiCanaryOptIn> => (await ApiClient.put<ApiSuccess<RsiCanaryOptIn>>(CANARY_PATH, { opted_in: optedIn })).data,
 };
 
+/** 개선용 신호 수집 — 로그인한 본인의 설정(관리자 경로가 아니다). 끄면 모은 신호도 지워진다 */
+export const RsiCollectionApi = {
+  get: () => read<RsiCollection>(COLLECTION_PATH, "collecting"),
+  set: async (collecting: boolean): Promise<RsiCollection> => (await ApiClient.put<ApiSuccess<RsiCollection>>(COLLECTION_PATH, { collecting })).data,
+};
+
 /** react-query 키 — 결정·전환 뒤에는 `all` 을 무효화해 떠 있는 화면이 모두 다시 읽는다 */
 export const rsiKeys = {
   all: ["rsi"] as const,
@@ -368,4 +402,5 @@ export const rsiKeys = {
   metrics: (days: number) => ["rsi", "metrics", days] as const,
   participants: ["rsi", "participants"] as const,
   canary: ["rsi", "canary-opt-in"] as const,
+  collection: ["rsi", "collection"] as const,
 };

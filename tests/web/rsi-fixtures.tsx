@@ -12,18 +12,19 @@ import type { RsiAction, RsiActionState, RsiCandidate, RsiCandidateDetail, RsiCo
 export const BASE = '/api/admin/rsi';
 const AT = '2026-12-25T01:00:00.000Z';
 const EXPIRES = '2027-03-25T01:00:00.000Z';
+export const PAUSED_AT = '2026-12-26T03:05:00.000Z';
 
 export const config = (over: Partial<RsiConfig> = {}): RsiConfig => ({
   enabled: true, injection_enabled: true, replaces_f2: false, auto_promote: false, kill_switch: false,
   cycle_budget_tokens: 200000, eval_budget_tokens: { agent_task: 14000000, chat: 10000000 },
   candidate_ttl_days: 90, evidence_retention_days: 60, rubric_draft_retention_days: 30,
-  canary_stages: ['admin', 'opt_in'], canary_limits: { success_drop: 0.05, denial_rise: 0.04, min_samples: 20 },
-  proposal_limits: { max_per_cycle: 5, max_pending: 20 }, ...over,
+  canary_stages: ['admin', 'opt_in'], canary_limits: { success_drop: 0.05, denial_rise: 0.04, min_samples: 40, min_standard_errors: 2.5, safety_demote_users: 3 },
+  allows_single_org_evidence: false, proposes_skill_revisions: true, proposal_limits: { max_per_cycle: 5, max_pending: 20 }, ...over,
 });
 
 export const candidate = (id: string, over: Partial<RsiCandidate> = {}): RsiCandidate => ({
   id, rubric_id: '4', kind: 'prompt', surface: 'agent_task', scope: { type: 'task_type', id: 'sandbox:interactive' }, target: null,
-  status: 'gated', hypothesis: `제안 ${id}`, verdict: 'pass', judged_at: AT, step: null, step_changed_at: null,
+  status: 'gated', hypothesis: `제안 ${id}`, verdict: 'pass', judged_at: AT, step: null, step_changed_at: null, paused_at: null,
   created_at: AT, updated_at: AT, expires_at: EXPIRES, ...over,
 });
 
@@ -37,13 +38,15 @@ const allowed = (to?: string): RsiActionState => ({ allowed: true, blocked_by: n
 /** 승인 대기 — 게이트를 통과한 후보 */
 export const GATED_ACTIONS: Record<RsiAction, RsiActionState> = {
   judge: blocked('already_decided'), approve: allowed(), reject: allowed(),
-  advance: blocked('not_approved', null), rollback: blocked('not_approved', null), demote: blocked('not_approved'),
+  advance: blocked('not_approved', null), rollback: blocked('not_approved', null), resume: blocked('not_approved'), demote: blocked('not_approved'),
 };
 /** 카나리 · 관리자 단계 */
 export const CANARY_ACTIONS: Record<RsiAction, RsiActionState> = {
   judge: blocked('already_decided'), approve: blocked('already_decided'), reject: blocked('already_decided'),
-  advance: allowed('canary:opt_in'), rollback: allowed('approved'), demote: allowed(),
+  advance: allowed('canary:opt_in'), rollback: allowed('approved'), resume: blocked('not_paused'), demote: allowed(),
 };
+/** 카나리 · 관리자 단계에서 안전 이벤트로 멈췄다 */
+export const PAUSED_ACTIONS: Record<RsiAction, RsiActionState> = { ...CANARY_ACTIONS, advance: blocked('paused', null), resume: allowed() };
 
 const CONDITIONS = ['sealed', 'anchor', 'safety', 'cost', 'form', 'preregistration'];
 export const gate = (over: Partial<RsiGate> = {}, results: Record<string, RsiGate['conditions'][number]['reasons']> = {}): RsiGate => ({
@@ -74,7 +77,7 @@ export const detail = (over: Partial<RsiCandidateDetail> = {}, row: Partial<RsiC
   actions: GATED_ACTIONS, ...over,
 });
 
-const STEPS = [['approved', 'approved', '7'], ['moved', 'canary:admin', '7'], ['renewed', 'canary:admin', 'system:expiry'], ['demoted', 'demoted', 'system:canary']] as const;
+const STEPS = [['approved', 'approved', '7'], ['moved', 'canary:admin', '7'], ['renewed', 'canary:admin', 'system:expiry'], ['paused', 'canary:admin', 'system:canary'], ['resumed', 'canary:admin', '7'], ['demoted', 'demoted', 'system:canary']] as const;
 /** 후보 12 의 계보 — 루브릭 4 와 스킬 판에서 나왔고, 같은 루브릭의 11 은 물렸다 */
 export const lineageEdges = (): RsiLineageEdge[] => {
   const self = { type: 'candidate', id: '12', status: 'demoted' };
@@ -88,14 +91,28 @@ export const lineageEdges = (): RsiLineageEdge[] => {
 };
 
 export const promoted = (over: Partial<RsiCandidateDetail> = {}): RsiCandidateDetail => detail({
-  promotion: { id: '3', step: 'canary:admin', approved_by: '7', approved_at: AT, step_changed_at: AT, observed: null,
-    history: [{ step: 'approved', by: '7', at: AT, reason: '근거가 충분함' }, { step: 'canary:admin', by: '7', at: AT, reason: '관리자부터' }] },
+  promotion: { id: '3', step: 'canary:admin', approved_by: '7', approved_at: AT, step_changed_at: AT, paused_at: null, observed: null,
+    history: [{ step: 'approved', event: null, by: '7', at: AT, reason: '근거가 충분함' }, { step: 'canary:admin', event: null, by: '7', at: AT, reason: '관리자부터' }] },
   actions: CANARY_ACTIONS, ...over,
 }, { status: 'canary', step: 'canary:admin' });
 
+/** 안전 이벤트 두 건으로 멈춘 지침 — 멈춘 때는 단계가 바뀐 때와 다르다 */
+export const paused = (over: Partial<RsiCandidateDetail> = {}): RsiCandidateDetail => {
+  const { candidate: row, promotion } = promoted();
+  return promoted({
+    candidate: { ...row, paused_at: PAUSED_AT }, actions: PAUSED_ACTIONS,
+    promotion: {
+      ...promotion!, paused_at: PAUSED_AT,
+      observed: observed({ state: 'breached', safety_events: 2, safety_users: 1, violations: ['safety_event'], observed_at: '2026-12-25T04:30:00.000Z' }),
+      history: [...promotion!.history, { step: 'canary:admin', event: 'paused', by: 'system:canary', at: PAUSED_AT, reason: '안전 규칙에 막힌 도구 호출이 있었습니다' }],
+    },
+    ...over,
+  });
+};
+
 export const observed = (over: Partial<RsiObserved> = {}): RsiObserved => ({
   since: AT, state: 'ok', samples: 40, success_rate: 0.83, denial_rate: 0.08, avg_tokens: 38000,
-  baseline: { samples: 240, success_rate: 0.86, denial_rate: 0.05, avg_tokens: 40000 }, safety_events: 0, violations: [], ...over,
+  baseline: { samples: 240, success_rate: 0.86, denial_rate: 0.05, avg_tokens: 40000 }, audience: 'admin', safety_events: 0, safety_users: 0, violations: [], ...over,
 });
 
 /** RSI 가 꺼져 있거나 아직 아무것도 없을 때 서버가 주는 지표 */
@@ -104,7 +121,7 @@ export const emptyMetrics = (days = 30): RsiMetrics => ({
   rejections: { total: 0, by_stage: { critic: 0, gate: 0, admin: 0, canary: 0, expiry: 0 }, by_reason: [] },
   evaluation: { runs: 0, spent_tokens: 0, tokens_per_approval: null, fixes: 0, breaks: 0, sealed_trend: [] },
   load: { proposals_per_task: null, finished_tasks: 0, decision_hours_median: null, decided: 0, waiting: 0 },
-  last_cycle: null, cycle_blocked: null, canary: { participants: 0, live: [], demotions: [] }, expiry: { expired: 0, demoted: 0, auto_demoted: 0, expiring: [] },
+  last_cycle: null, cycle_blocked: null, canary: { participants: 0, paused: 0, live: [], scopes: [], demotions: [] }, expiry: { expired: 0, demoted: 0, auto_demoted: 0, expiring: [] },
 });
 
 export const metrics = (): RsiMetrics => ({
@@ -115,7 +132,11 @@ export const metrics = (): RsiMetrics => ({
   last_cycle: { id: '7', trigger: 'schedule', status: 'completed', budget_tokens: 200000, tokens_used: 41000, started_at: AT, completed_at: AT },
   cycle_blocked: null,
   canary: {
-    participants: 4,
+    participants: 4, paused: 0,
+    scopes: [
+      { surface: 'agent_task', scope: { type: 'task_type', id: 'sandbox:interactive' }, live: 6, overflow: 17 },
+      { surface: 'chat', scope: { type: 'model', id: 'model-a' }, live: 1, overflow: 0 },
+    ],
     live: [
       { candidate_id: '12', kind: 'prompt', surface: 'agent_task', scope: { type: 'task_type', id: 'sandbox:interactive' }, hypothesis: '관리자 단계 지침', step: 'canary:admin', step_changed_at: AT, expires_at: EXPIRES, observed: observed({ state: 'breached', safety_events: 1 }) },
       { candidate_id: '15', kind: 'prompt', surface: 'chat', scope: { type: 'model', id: 'model-a' }, hypothesis: '전체 적용 지침', step: 'active', step_changed_at: AT, expires_at: EXPIRES, observed: null },
