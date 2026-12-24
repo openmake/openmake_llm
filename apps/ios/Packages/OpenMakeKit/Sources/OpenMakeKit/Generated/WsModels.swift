@@ -1479,6 +1479,9 @@ public struct WsChatRequest: Codable {
     /// 응답 스타일 — 백엔드 chat/style.ts 가 system prompt 앞에 style guard 를 prepend (concise=간결,
     /// verbose=상세)
     public let style: Style?
+    /// 사용자가 작성창에서 고른 에이전트 작업 승인 모드 — 이 턴에 서버가 맡기는 작업에 쓴다(`taskCards` 클라이언트만). 고른 적 없으면 보내지 않고 서버
+    /// 기본값을 따른다. 조직 승인 하한이 더 엄격하면 하한이 이기고, 작업 목표를 모델이 쓴 위임에서는 서버 기본값보다 엄격할 때만 쓴다.
+    public let taskApprovalPolicy: TaskApprovalPolicy?
     /// 채팅에서 맡긴 에이전트 작업의 카드(진행·승인·결과 파일)를 그리는 클라이언트 — true 일 때만 서버가 문서 파일 제작 요청을 모델 답변 없이 바로 작업으로
     /// 맡기고, 맡긴 턴을 정해진 안내로 끝낸다. 미지정이면 종전대로 모델이 고르고 모델이 답한다.
     public let taskCards: Bool?
@@ -1516,6 +1519,7 @@ public struct WsChatRequest: Codable {
         case sessionID = "sessionId"
         case streamID = "streamId"
         case style = "style"
+        case taskApprovalPolicy = "taskApprovalPolicy"
         case taskCards = "taskCards"
         case thinkingMode = "thinkingMode"
         case type = "type"
@@ -1525,7 +1529,7 @@ public struct WsChatRequest: Codable {
         case webSearch = "webSearch"
     }
 
-    public init(anonSessionID: String?, approvalCards: Bool?, artifactMode: Bool?, client: Client?, clientRequestID: String?, contextRefs: [String: ContextRef]?, enabledTools: [String: Bool]?, files: [WsAttachedFile]?, history: [History]?, imageMode: Bool?, images: [String]?, lane: String?, memoryLearning: Bool?, message: String, model: String?, modes: [String: Bool]?, saveHistory: Bool?, sessionID: String?, streamID: String?, style: Style?, taskCards: Bool?, thinkingMode: Bool?, type: RequestType, uiLanguage: String?, userAgentID: String?, userLocation: UserLocation?, webSearch: Bool?) {
+    public init(anonSessionID: String?, approvalCards: Bool?, artifactMode: Bool?, client: Client?, clientRequestID: String?, contextRefs: [String: ContextRef]?, enabledTools: [String: Bool]?, files: [WsAttachedFile]?, history: [History]?, imageMode: Bool?, images: [String]?, lane: String?, memoryLearning: Bool?, message: String, model: String?, modes: [String: Bool]?, saveHistory: Bool?, sessionID: String?, streamID: String?, style: Style?, taskApprovalPolicy: TaskApprovalPolicy?, taskCards: Bool?, thinkingMode: Bool?, type: RequestType, uiLanguage: String?, userAgentID: String?, userLocation: UserLocation?, webSearch: Bool?) {
         self.anonSessionID = anonSessionID
         self.approvalCards = approvalCards
         self.artifactMode = artifactMode
@@ -1546,6 +1550,7 @@ public struct WsChatRequest: Codable {
         self.sessionID = sessionID
         self.streamID = streamID
         self.style = style
+        self.taskApprovalPolicy = taskApprovalPolicy
         self.taskCards = taskCards
         self.thinkingMode = thinkingMode
         self.type = type
@@ -1595,6 +1600,7 @@ public extension WsChatRequest {
         sessionID: String?? = nil,
         streamID: String?? = nil,
         style: Style?? = nil,
+        taskApprovalPolicy: TaskApprovalPolicy?? = nil,
         taskCards: Bool?? = nil,
         thinkingMode: Bool?? = nil,
         type: RequestType? = nil,
@@ -1624,6 +1630,7 @@ public extension WsChatRequest {
             sessionID: sessionID ?? self.sessionID,
             streamID: streamID ?? self.streamID,
             style: style ?? self.style,
+            taskApprovalPolicy: taskApprovalPolicy ?? self.taskApprovalPolicy,
             taskCards: taskCards ?? self.taskCards,
             thinkingMode: thinkingMode ?? self.thinkingMode,
             type: type ?? self.type,
@@ -1852,6 +1859,14 @@ public enum Style: String, Codable {
     case concise = "concise"
     case styleDefault = "default"
     case verbose = "verbose"
+}
+
+/// 사용자가 작성창에서 고른 에이전트 작업 승인 모드 — 이 턴에 서버가 맡기는 작업에 쓴다(`taskCards` 클라이언트만). 고른 적 없으면 보내지 않고 서버
+/// 기본값을 따른다. 조직 승인 하한이 더 엄격하면 하한이 이기고, 작업 목표를 모델이 쓴 위임에서는 서버 기본값보다 엄격할 때만 쓴다.
+public enum TaskApprovalPolicy: String, Codable {
+    case all = "all"
+    case highRisk = "high-risk"
+    case none = "none"
 }
 
 public enum RequestType: String, Codable {

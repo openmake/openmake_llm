@@ -39,6 +39,7 @@ import { requiresApproval, stripApprovalGatedTools, type ApprovalRejectReason } 
 import { floorDeniedUnderPolicy } from '../task-sandbox/approval-floor';
 import { hasChatApprovalChannel, rejectWithoutApprovalChannel, requestChatApproval, resolveChatApprovalPolicy } from './chat-approval';
 import { callServerOf, closeGrantOffer, grantOfferFor, isGranted, openGrantOffer } from './chat-approval-grant';
+import { isTypedGoal } from './confirmed-delegation';
 import { wroteAddressOf } from './install-intent';
 import { batchTaintJudge, notePostTaintResultUrls, noteSearchResultUrls, type TaintedQueryBudget, type TaintedQueryRule } from './chat-taint-rules';
 import { getChatApprovalDeniedResult } from '../../prompts/chat-approval';
@@ -420,6 +421,7 @@ export async function runToolCallBatch(params: {
                     ...(req.userLanguagePreference ? { userLanguage: req.userLanguagePreference } : {}),
                     ...(req.abortSignal ? { signal: req.abortSignal } : {}),
                     attachments: req.attachments,
+                    ...(req.taskApprovalPolicy ? { approval: { chosen: req.taskApprovalPolicy, typedGoal: isTypedGoal(req, (tc.args as Record<string, unknown>).goal) } } : {}),
                     ...(req.clientRequestId ? { requestId: req.clientRequestId } : {}),
                     // 요청 세션(접근 검사를 지난 것) — 위임이 이번 턴 첨부가 없을 때 이전 메시지 이미지를 찾는 범위
                     ...(req.sessionId ? { sessionId: req.sessionId } : {}),

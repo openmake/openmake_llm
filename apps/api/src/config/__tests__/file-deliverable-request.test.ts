@@ -3,8 +3,8 @@
  * 놓치면 종전대로 모델이 고르지만, 잘못 잡으면 평범한 채팅이 답 대신 작업이 된다. 그래서 형식 낱말이 주제·입력·기능 이름·글의 모양인
  * 말을 음성 표본에 둔다(앞 14개는 검토에서 나온 것).
  */
-import { TASK_DELEGATE_INTENT_PATTERNS, detectPresentationChatIntent, isFileDeliverableRequest } from '@openmake/config';
-import { TASK_DELEGATE_INTENT_PATTERNS as API_PATTERNS } from '../runtime-limits';
+import { detectPresentationChatIntent, hasTaskDelegateIntent, isFileDeliverableRequest, needsTaskSandbox } from '@openmake/config';
+import { detectOrchestrationIntents } from '../../services/chat-service/external-tool-plan';
 import sentences from './fixtures/file-deliverable-sentences.json';
 
 const ATTACHED = { hasAttachment: true };
@@ -152,16 +152,19 @@ it.each([...NOT_REQUESTS, ...sentences.notRequests])('파일 제작 요청이 �
 
 it('확정(2단계)은 도구 노출(1단계)의 부분집합이다 — 확정한 턴에 위임 도구가 빠지지 않는다', () => {
     for (const text of [...REQUESTS, ...REQUESTS_WITH_ATTACHMENT, ...sentences.requests, ...sentences.requestsWithAttachment]) {
-        expect([text, TASK_DELEGATE_INTENT_PATTERNS.some((re) => re.test(text))]).toEqual([text, true]);
+        expect([text, hasTaskDelegateIntent(text)]).toEqual([text, true]);
     }
-    // 1단계에 걸리지 않는 말은 모양이 요청이어도 확정하지 않는다
-    expect(TASK_DELEGATE_INTENT_PATTERNS.some((re) => re.test('파워포인트로 저장해줘'))).toBe(false);
-    expect(verdicts('파워포인트로 저장해줘')).toEqual([false, false]);
+});
+
+it('1단계를 넓히면 확정도 넓어진다 — 확정 모양에 맞는데 노출되지 않아 놓치던 말', () => {
+    // 1단계의 목록에 없던 짜임이다. 노출만 넓혔고 확정 규칙은 그대로인데 확정이 함께 바뀐다
+    expect(hasTaskDelegateIntent('파워포인트로 저장해줘')).toBe(true);
+    expect(verdicts('파워포인트로 저장해줘')).toEqual([false, true]);
 });
 
 it('검토에서 나온 영어 표본은 1단계에도 새로 걸리지 않는다', () => {
     for (const text of ['Write a summary of the attached pdf.', 'Create a summary of this pdf']) {
-        expect(TASK_DELEGATE_INTENT_PATTERNS.some((re) => re.test(text))).toBe(false);
+        expect(hasTaskDelegateIntent(text)).toBe(false);
     }
 });
 
@@ -195,7 +198,7 @@ describe('프로그램의 어디에서 만들라는 말은 확정하지 않는�
 });
 
 describe('도구 노출(1단계)은 확정 판정(2단계)과 같은 동사·형식을 본다', () => {
-    const exposed = (text: string) => TASK_DELEGATE_INTENT_PATTERNS.some((re) => re.test(text));
+    const exposed = hasTaskDelegateIntent;
     const VERBS = ['Create', 'Generate', 'Build', 'Write', 'Make', 'Prepare', 'Produce', 'Give me'];
     const FORMATS = ['Excel file', 'Word document', 'Word file', 'PDF file', 'PDF', 'PowerPoint deck', 'spreadsheet', 'xlsx', 'docx file', 'csv file'];
     it.each(VERBS)('영어 동사 — %s', (verb) => {
@@ -212,6 +215,53 @@ describe('도구 노출(1단계)은 확정 판정(2단계)과 같은 동사·형
         for (const text of ['Make sense of this pdf for me', 'Give me the main points of the attached pdf', 'Why does Excel make my dates wrong?', 'What is the capital of France?', '이 엑셀 뽑기 결과 어때?']) {
             expect([text, exposed(text)]).toEqual([text, false]);
         }
+    });
+});
+
+describe('만들 장소는 코드의 자리처럼 생겼을 때만 막는다', () => {
+    it.each([
+        '유틸 폴더에 엑셀 파일 만들어줘', 'ReportService에 엑셀 파일을 만들어줘', '프로젝트 루트에 엑셀 파일 만들어줘', 'tmp 디렉터리에 pdf 파일 생성해줘', '빌드할 때 pdf 파일을 만들어줘', '배포할 때마다 엑셀 파일을 만들어줘',
+        '정산 모듈 안에서 엑셀 파일을 만들어줘', 'utils에 엑셀 파일을 만들어줘', 'src/reports 에 pdf 파일을 만들어줘',
+        'Create an excel file in /tmp', 'Create an Excel file in ReportService', 'Create a PDF file under src/reports', 'Create an Excel file into the utils folder', 'Create a PDF file in the project root',
+    ])('코드의 자리 — %s', (text) => {
+        expect(verdicts(text)).toEqual([false, false]);
+    });
+    it.each([
+        '유치원에서 보낼 가정통신문을 워드 파일로 만들어줘', '헬스장에서 할 운동 루틴표를 엑셀 파일로 만들어줘', '모임에서 걷은 회비 정산표를 엑셀로 만들어줘', '집 안에서 할 수 있는 운동 목록을 엑셀로 만들어줘',
+        '안에서 새는 물 점검표를 엑셀로 만들어줘', '텃밭에서 아이들이 키우는 작물 표를 엑셀로 만들어줘', '게시판에 붙일 안내문을 pdf로 만들어줘', '사진 폴더에 넣을 설명서를 pdf로 만들어줘', 'cafe에서 쓸 가격표를 pdf로 만들어줘',
+        '회의할 때 쓸 안건표를 엑셀 파일로 만들어줘', '여행 갈 때 준비물 목록을 엑셀로 만들어줘', 'Create an Excel file with a 24/7 staff rota', 'Create an Excel file with columns for name/date/amount', 'Create an income/expense spreadsheet', '가입 시 작성할 신청서를 워드 파일로 만들어줘', 'Create a PowerPoint file about YouTube channels',
+    ])('일상의 장소와 때 — %s', (text) => {
+        expect(verdicts(text)).toEqual([true, true]);
+    });
+});
+
+describe('일상 이름처럼 보여도 만들 자리나 프로그램이 도는 때를 말하면 확정하지 않는다', () => {
+    it.each([
+        // "X에" — 꾸미는 동사가 없으면 만들 자리다
+        '유틸 모듈에 엑셀 파일을 만들어줘', '공통 모듈에 pdf 파일 생성해줘', '야간 배치에 엑셀 파일 만들어줘', '리포트 서비스에 pdf 파일 만들어줘',
+        // 도구·서버·저장소 이름은 꾸미는 동사가 있어도 프로그램의 자리다
+        'S3 버킷에 pdf 파일을 생성해줘', '메인 브랜치에 docx 파일을 만들어줘', '젠킨스에서 돌릴 엑셀 파일을 만들어줘', '개발 서버에 올릴 pdf 파일을 만들어줘', '브랜치마다 pdf 따로 만들어줘',
+        'common 폴더에 넣을 엑셀 파일 만들어줘', '업로드 폴더 아래 날짜별로 엑셀 만들어줘',
+        'Create a pdf file in Jenkins', 'Create an Excel file on the staging server', 'Create a PDF file for invoices in Rails',
+        // 되풀이하는 일마다
+        '요청마다 pdf 파일을 만들어줘', '배포 끝난 직후 요약본 pdf 파일 만들어줘', '세션 만료될 때 활동 기록을 엑셀로 만들어줘', '헬스체크 실패 시 진단 내용 pdf로 만들어줘',
+        'Generate a pdf file on every request', 'Create an excel file for each login', 'Create a pdf file per request.', 'Create a PDF file on form submit', 'Create an Excel file every hour',
+    ])('%s', (text) => {
+        expect(isFileDeliverableRequest(text)).toBe(false);
+        expect(isFileDeliverableRequest(text, { hasAttachment: true })).toBe(false);
+    });
+
+    it.each([
+        // 다른 낱말 속에 든 이름(냉장고의 "장고", 일러스트의 "러스트", 바베큐의 "큐에서")
+        '우리집 냉장고에 붙일 식단표를 pdf로 만들어줘', '일러스트 과제 설명을 pdf로 만들어줘', '고랭지 배추 가격표를 엑셀로 만들어줘', '라텍스 장갑 재고를 엑셀 파일로 만들어줘', '바베큐에서 먹을 메뉴를 엑셀로 만들어줘',
+        // "X에" 가 때·범위이거나 다른 말에 걸린다
+        '현관에 붙일 안내문을 워드 파일로 만들어줘', '한 장에 다 들어가게 pdf 파일로 만들어줘', '환경오염에 대해 pdf 파일 만들어줘', '오늘 안에 엑셀 파일 만들어줘', '참가자 명단에 연락처 칸 넣어서 엑셀로 만들어줘',
+        '공유 폴더에 넣을 회의록을 워드 파일로 만들어줘', '서버실에 붙일 출입 안내문을 pdf 파일로 만들어줘', '회원 가입 후 보낼 안내문을 pdf 파일로 만들어줘', '하루에 한 번 먹는 약 복용표를 엑셀 파일로 만들어줘',
+        // 영어 — 그 파일이 다루는 일의 곳과 때
+        'Create a packing list PDF for our camping trip in Yosemite', 'Create a PDF file for our camping trip in yosemite', 'Create a PDF flyer for the book club at the library next week', 'Create a PDF file for our trip to Rome in May',
+        'Create a PDF checklist for the runners at the marathon in Boston', 'Create a PDF file with a row for each maintenance request', 'Create an Excel file for the plants on my balcony', 'Create a PDF file of the museums in Lisbon', 'Create a PDF file of the bills we paid in may',
+    ])('일상의 곳과 때 — %s', (text) => {
+        expect(isFileDeliverableRequest(text)).toBe(true);
     });
 });
 
@@ -270,8 +320,33 @@ it('붙여 넣은 긴 글에서도 오래 걸리지 않는다', () => {
     expect(Date.now() - startedAt).toBeLessThan(3000);
 });
 
-it('서버의 도구 노출 목록과 공용 목록은 같은 것이다', () => {
-    expect(API_PATTERNS).toBe(TASK_DELEGATE_INTENT_PATTERNS);
+it('서버의 위임 의도 판정은 공용 판정과 같다', () => {
+    for (const text of [...sentences.offered, ...sentences.notOffered]) {
+        expect([text, detectOrchestrationIntents(text).taskDelegate]).toEqual([text, hasTaskDelegateIntent(text)]);
+    }
+});
+
+describe('문서 파일을 달라는 말에는 동사가 없어도 위임 도구를 보인다', () => {
+    it.each([
+        '엑셀로 정리해서 파일로 줘', '이 표 엑셀로 옮겨줘', '회의 내용을 docx 파일로 묶어줘', '한국사 연표 PDF 파일로 부탁드려요', '엑셀에 넣어서 줘', '워드 문서 하나로 합쳐줘',
+        'I need an Excel file of my monthly bills', 'I want a PDF packing list', 'Put together a spreadsheet of my bills', 'Can these numbers go in an Excel file?', 'Could I get that recipe as a pdf?',
+        ...sentences.offered,
+    ])('보인다 — %j', (text) => {
+        expect([hasTaskDelegateIntent(text), needsTaskSandbox(text)]).toEqual([true, true]);
+    });
+    it.each([
+        'Make sure the PDF is readable', 'give me excel tips', 'Create an Excel tips list', 'Build a pdf viewer for me', '엑셀 단축키 정리해줘', '엑셀로 하는 법 정리해줘', '첨부한 엑셀에서 합계만 알려줘',
+        ...sentences.notOffered,
+    ])('보이지 않는다 — %j', (text) => {
+        expect(hasTaskDelegateIntent(text)).toBe(false);
+    });
+    it('조사처럼 도구만 쓰는 백그라운드 일은 샌드박스가 없어도 된다', () => {
+        for (const text of ['백그라운드로 경쟁사 조사해줘', '이건 에이전트 작업으로 조사해줘', 'Research this in the background']) {
+            expect([text, hasTaskDelegateIntent(text), needsTaskSandbox(text)]).toEqual([text, true, false]);
+        }
+        expect(needsTaskSandbox('백그라운드로 매출을 엑셀 파일로 만들어줘')).toBe(true);
+        expect(needsTaskSandbox('파이썬 코드를 실행해줘')).toBe(true);
+    });
 });
 
 it('파일 형식을 말하지 않은 발표자료 요청은 채팅에서 만든다', () => {
