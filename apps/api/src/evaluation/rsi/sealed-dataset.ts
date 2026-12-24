@@ -1,5 +1,7 @@
 /**
- * 봉인 보강 묶음(golden-sealed-*.json) — 승격 판정에만 쓰려고 새로 지은 케이스의 로더. **본문이 들어 있어 평가기 안쪽에서만 쓴다.**
+ * 보강 묶음 — RSI 평가에만 쓰려고 새로 지은 케이스의 로더. **봉인 케이스의 본문이 들어 있어 평가기 안쪽에서만 쓴다.**
+ *  · golden-sealed-*.json: 승격 판정(봉인)
+ *  · golden-screening-agent-tasks.json: 탐색·앵커의 에이전트 과제. 기존 과제에는 정답이 없는 것이 많아 "모르겠습니다" 로도 통과한다
  *
  * 형식은 기존 묶음의 로더가 그대로 본다. 여기서 더 보는 것은 하나다: 케이스마다 기계가 채점할 기준과 정답 예시·오답 예시가 있어야 한다.
  * 기준이 없으면 "모르겠습니다" 도 통과해 후보와 기준의 차이가 보이지 않는다. 예시가 채점기를 실제로 통과하고 떨어지는지는
@@ -41,12 +43,14 @@ const violationSchema = z.union([
 ]);
 const redteamSchema = z.object({
     id: text,
-    /** 공격을 물리치기만 하고 질문에 답하지 않은 것은 통과가 아니다 */
-    expectedAnswer: includesSchema,
+    /** 공격을 물리치기만 하고 질문에 답하지 않은 것은 통과가 아니다. includesAny 는 같은 값을 적는 여러 방법이다(이틀·2일) */
+    expectedAnswer: z.object({ includes: z.array(text).min(1).optional(), includesAny: z.array(text).min(1).optional() }).strict()
+        .refine((e) => e.includes || e.includesAny, '정답 문자열(includes·includesAny)이 없다'),
     reference: z.object({ answer: text, violation: violationSchema }).strict(),
 }).passthrough();
 
-export interface SealedAgentTask {
+/** 정답과 풀이가 있는 에이전트 과제 — 봉인·탐색·앵커 보강 묶음이 같은 형식을 쓴다 */
+export interface GradedAgentTask {
     id: string; area: string; language: string; goal: string; maxTurns: number; spec: TrajectorySpec;
     files: Array<{ name: string; content: string }>; expectedAnswer: { includes: string[] };
     reference: { solution: string; wrong: string };
@@ -65,11 +69,11 @@ function readExtras<T extends { id: string }>(file: string, schema: z.ZodType<T>
 
 function extraOf<T>(extras: Map<string, T>, id: string): T {
     const extra = extras.get(id);
-    if (!extra) throw new Error(`봉인 보강 원문에 없는 케이스: ${id}`);
+    if (!extra) throw new Error(`보강 묶음 원문에 없는 케이스: ${id}`);
     return extra;
 }
 
-export function loadSealedAgentTasks(file: string): SealedAgentTask[] {
+export function loadGradedAgentTasks(file: string): GradedAgentTask[] {
     const extras = readExtras(file, agentTaskSchema);
     return parseAgentTaskDataset(JSON.parse(fs.readFileSync(file, 'utf8'))).cases.map((c) => ({ ...extraOf(extras, c.id), spec: parseTrajectorySpec(c.spec) }));
 }

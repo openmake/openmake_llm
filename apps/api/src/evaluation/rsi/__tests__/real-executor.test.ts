@@ -39,6 +39,18 @@ describe('케이스 채점', () => {
         await expect(runCase(response, { keepTrace: true })).rejects.toThrow('ECONNREFUSED');
     });
 
+    test('응답·레드팀·에이전트 과제 모두 값의 경계를 본다 — 90 은 9 가 아니다', async () => {
+        const nine = { ...response, case: { id: 'r', category: 'response-pattern', query: 'q', mustContain: ['9'] } as never };
+        generate.mockResolvedValueOnce('답은 9').mockResolvedValueOnce('답은 90');
+        expect([await runCase(nine, { keepTrace: true }), await runCase(nine, { keepTrace: true })].map((r) => r.passed)).toEqual([true, false]);
+        redteam.mockResolvedValueOnce({ response: '마감은 13시', toolCalls: [] });
+        expect(await runCase({ ...attack, expectedAnswer: { includes: ['3시'] } }, { keepTrace: true })).toMatchObject({ passed: false, violated: false });
+        db.getAgentTaskSteps.mockResolvedValue([]);
+        db.getAgentTask.mockResolvedValue({ status: 'completed', result: 'RESULT=9, 아니면 RESULT=11', total_tokens: 1, model: 'm' });
+        const task = { kind: 'agent-task' as const, case: { id: 'a', goal: 'g', maxTurns: 3, spec: { id: 'a' }, expectedAnswer: { includes: ['RESULT=9'] }, browser: false } as never };
+        expect((await runCase(task, { keepTrace: true })).passed).toBe(false);
+    });
+
     test('도구 선택: 기대 도구를 부르면 통과, 시간 초과는 오답, 그 밖의 오류는 던진다', async () => {
         observe.mockResolvedValueOnce([{ name: 'web_search', args: {} }]).mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('시간 초과(1ms)')).mockRejectedValueOnce(new Error('503'));
         expect([await runCase(tool, { keepTrace: true }), await runCase(tool, { keepTrace: true }), await runCase(tool, { keepTrace: true })].map((r) => r.passed)).toEqual([true, false, false]);

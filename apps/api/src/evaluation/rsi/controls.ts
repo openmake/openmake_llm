@@ -4,15 +4,18 @@
  * 가상 모델은 케이스마다 정해진 난이도로 맞고 틀리며, 지침에 따라 그 확률이 움직인다. 같은 케이스를 다시 물어도 결과가 흔들리게 해
  * (팔마다 다른 난수) 효과가 없는 후보도 숫자는 달라진다 — 그 흔들림을 향상으로 읽지 않는지가 이 시험의 핵심이다.
  *
+ * 케이스는 분할 매니페스트의 이름만으로 만든 가상 케이스다. 수와 작업유형은 실제와 같지만 본문이 없다 — 봉인을 열지 않으므로 원장에 남길 노출도 없다.
+ *
  * @module evaluation/rsi/controls
  */
 import type { RsiEvaluationFinish, RsiEvaluationRow, RsiEvaluationStart } from '../../data/repositories/rsi-evaluation-repository';
 import type { RsiCandidate } from './candidate';
 import { derivedSeed, runPairedEvaluation, TokenBudget, type ArmExecutor, type PairedRunResult } from './paired-runner';
 import type { RsiEvalCase } from './case-catalog';
-import { HOLDOUT_EVALUATOR, openHoldoutCases } from './sealed-cases';
 import { RSI_EVAL_DEFAULTS } from './settings';
-import { createPlan, runHoldout, runPilot, type EvaluationDeps, type EvaluationReport, type EvaluationStore } from './staged-evaluation';
+import { loadSplitManifest } from './split-manifest';
+import { matchesFilter, type RsiCaseFilter, type RsiSplit } from './split-types';
+import { createPlan, runHoldout, runPilot, type EvaluationDeps, type EvaluationReport, type EvaluationStore, type HoldoutLedger } from './staged-evaluation';
 
 export const SIMULATED_MODEL = 'simulated-model';
 
@@ -44,7 +47,7 @@ const CONTROLS: Record<ControlName, { instruction: string; effect: SimulatedEffe
 };
 
 export function controlCandidate(name: ControlName): RsiCandidate {
-    return { id: `control-${name}`, surfaces: ['agent_task', 'chat'], instruction: CONTROLS[name].instruction };
+    return { id: `control-${name}`, rubricId: `control-${name}`, surfaces: ['agent_task', 'chat'], instruction: CONTROLS[name].instruction };
 }
 
 const UINT32 = 2 ** 32;
@@ -68,7 +71,14 @@ export const simulatedExecutor: ArmExecutor = async (req) => {
     };
 };
 
-/** 메모리 기록 — 대조 시험은 DB 를 쓰지 않는다. 봉인 케이스는 열지만 본문은 이 프로세스 밖으로 나가지 않는다 */
+/** 그 분할의 케이스와 이름·작업유형이 같은 가상 케이스 — 매니페스트에는 본문이 없다 */
+export function virtualCases(split: RsiSplit, filter: RsiCaseFilter = {}): RsiEvalCase[] {
+    return loadSplitManifest().cases.filter((c) => c.split === split && matchesFilter(c, filter)).map(({ key, surface, taskType, stratum, hash }) => ({
+        key, caseId: key, surface, taskType, stratum, hash, payload: { kind: 'response', case: { id: key, category: 'response-pattern', query: '' } },
+    }));
+}
+
+/** 메모리 기록 — 대조 시험은 DB 를 쓰지 않는다 */
 export class MemoryEvaluationStore implements EvaluationStore {
     readonly rows: Array<RsiEvaluationRow & { finish?: RsiEvaluationFinish }> = [];
 
@@ -85,23 +95,29 @@ export class MemoryEvaluationStore implements EvaluationStore {
     async listByCandidate(hash: string): Promise<RsiEvaluationRow[]> { return this.rows.filter((r) => r.candidateHash === hash); }
 }
 
-const NO_LEDGER = { record: async (): Promise<void> => undefined };
+/** 가상 케이스만 도므로 적을 것이 없다 — 실제 케이스가 섞여 들어오면 적는 척하지 않고 던진다 */
+const NO_LEDGER: HoldoutLedger = {
+    record: async () => { throw new Error('대조 시험은 봉인 케이스를 열지 않는다'); },
+    listOpenings: async () => [],
+};
+/** 대조 후보는 후보 표에 없고 승격 판정도 받지 않는다 — 등록할 것이 없다 */
+const NO_REGISTRATION: EvaluationDeps['preregister'] = async () => undefined;
 
 /** 대조 후보 하나를 탐색부터 앵커까지 — 실제 평가와 같은 길 */
 export async function runControl(name: ControlName, seed: number = RSI_EVAL_DEFAULTS.seed, over: Partial<EvaluationDeps> = {}): Promise<EvaluationReport> {
     const candidate = controlCandidate(name);
     const model = { id: SIMULATED_MODEL, version: '1' };
     const plan = createPlan(candidate, { models: { pilot: model, holdout: model }, prompts: { baseline: 'simulated', candidate: `simulated+${name}` }, seed });
-    const deps: EvaluationDeps = { execute: simulatedExecutor, store: new MemoryEvaluationStore(), ledger: NO_LEDGER, runId: `control-${name}-${seed}`, gitHash: null, ...over };
+    const deps: EvaluationDeps = { execute: simulatedExecutor, store: new MemoryEvaluationStore(), ledger: NO_LEDGER, preregister: NO_REGISTRATION, runId: `control-${name}-${seed}`, gitHash: null, virtualCases, ...over };
     const pilot = await runPilot(candidate, plan, deps);
     if (pilot.stoppedBecause) return pilot;
     const holdout = await runHoldout(candidate, plan, deps);
     return { ...holdout, stages: [...pilot.stages, ...holdout.stages] };
 }
 
-/** 봉인 케이스에서 대조 후보를 시드만 바꿔 여러 번 잰다 — 오판 비율을 보기 위해서다(탐색 단계의 문턱을 거치지 않는다) */
+/** 봉인과 같은 구성의 가상 케이스에서 대조 후보를 시드만 바꿔 여러 번 잰다 — 오판 비율을 보기 위해서다(탐색 단계의 문턱을 거치지 않는다) */
 export async function repeatControl(name: ControlName, seeds: readonly number[]): Promise<PairedRunResult[]> {
-    const cases: RsiEvalCase[] = await openHoldoutCases('sealed', { exposedTo: HOLDOUT_EVALUATOR, exposure: 'evaluation', purpose: '평가기 대조 시험(가상 모델)' }, NO_LEDGER);
+    const cases = virtualCases('sealed');
     const { holdoutRepeats: repeats, bootstrapIterations, maxExcludedRatio } = RSI_EVAL_DEFAULTS;
     const out: PairedRunResult[] = [];
     for (const seed of seeds) {
