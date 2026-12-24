@@ -9,11 +9,13 @@ import type { Pool } from 'pg';
 import { RSI_REVIEW } from '../config/rsi';
 import { REJECTION_STAGES } from '../data/repositories/rsi-rejection-repository';
 import { RsiMetricsRepository, type DemotionRow, type LiveRow } from '../data/repositories/rsi-metrics-repository';
+import { RsiSuggestionRepository } from '../data/repositories/rsi-suggestion-repository';
 import type { StageRecord } from '../data/repositories/rsi-review-repository';
 import { publicObserved } from './canary-rules';
 import { cycleBlockedBy } from './cycle';
 import { listExpiringPromotions } from './expiry';
 import { stepName } from './promotion';
+import { isCrowded } from './sleep-rules';
 
 const ratio = (part: number, whole: number): number | null => (whole === 0 ? null : part / whole);
 const stepOf = (r: StageRecord): string => stepName({ stage: r.stage, canaryStage: r.canary_stage ?? null });
@@ -29,10 +31,10 @@ const demotionItem = (r: DemotionRow) => ({
 
 export async function rsiMetrics(pool: Pool, days: number) {
     const repo = new RsiMetricsRepository(pool);
-    const [funnel, rejections, evaluation, trend, load, lastCycle, participants, live, demotions, expiring, scopes] = await Promise.all([
+    const [funnel, rejections, evaluation, trend, load, lastCycle, participants, live, demotions, expiring, scopes, openSuggestions] = await Promise.all([
         repo.funnel(days), repo.rejections(days, RSI_REVIEW.MAX_REASONS), repo.evaluationTotals(days), repo.sealedTrend(days, RSI_REVIEW.MAX_TREND), repo.load(days),
         repo.lastCycle(), repo.canaryParticipants(), repo.listLive(), repo.listDemotions(days, RSI_REVIEW.MAX_DEMOTIONS), listExpiringPromotions(pool),
-        repo.guidanceScopes(days, RSI_REVIEW.MAX_SCOPES),
+        repo.guidanceScopes(days, RSI_REVIEW.MAX_SCOPES), new RsiSuggestionRepository(pool).countOpen(),
     ]);
     const { proposed, judged, approved, waiting, expired, demoted, auto_demoted } = funnel;
     return {
@@ -44,10 +46,10 @@ export async function rsiMetrics(pool: Pool, days: number) {
             by_reason: rejections.byReason,
         },
         evaluation: { ...evaluation, tokens_per_approval: ratio(evaluation.spent_tokens, approved), sealed_trend: trend },
-        load: { proposals_per_task: ratio(proposed, load.finished_tasks), finished_tasks: load.finished_tasks, decision_hours_median: load.decision_hours_median, decided: load.decided, waiting },
+        load: { proposals_per_task: ratio(proposed, load.finished_tasks), finished_tasks: load.finished_tasks, decision_hours_median: load.decision_hours_median, decided: load.decided, waiting, open_suggestions: openSuggestions },
         last_cycle: lastCycle, cycle_blocked: cycleBlockedBy(),
         canary: { participants, paused: live.filter((r) => r.paused_at).length, live: live.map(liveItem), demotions: demotions.map(demotionItem),
-            scopes: scopes.map((s) => ({ surface: s.surface, scope: { type: s.scope_type, id: s.scope_id }, live: s.live, overflow: s.overflow })),
+            scopes: scopes.map((s) => ({ surface: s.surface, scope: { type: s.scope_type, id: s.scope_id }, live: s.live, overflow: s.overflow, turns: s.turns, crowded: isCrowded(s) })),
         },
         expiry: { expired, demoted, auto_demoted, expiring },
     };

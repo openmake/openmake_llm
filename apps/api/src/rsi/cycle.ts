@@ -1,7 +1,7 @@
 /**
- * RSI 진단·제안 사이클 — 쌓인 실패 증거로 루브릭 초안을 만들고, 남은 예산으로 후보를 제안한다. 평가와 승격은 여기서 하지 않는다.
+ * RSI 진단·제안 사이클 — 쌓인 실패 증거로 루브릭 초안을 만들고, 남은 예산으로 후보를 제안한 뒤, 적용 중인 지침의 정리를 제안한다. 평가와 승격은 여기서 하지 않는다.
  *
- * 한 번에 하나만 돈다(rsi_cycles 의 부분 고유 인덱스). 두 단계가 쓰는 토큰의 합은 RSI_CYCLE_BUDGET_TOKENS 를 넘지 않는다.
+ * 한 번에 하나만 돈다(rsi_cycles 의 부분 고유 인덱스). 세 단계가 쓰는 토큰의 합은 RSI_CYCLE_BUDGET_TOKENS 를 넘지 않는다.
  * RSI_ENABLED 가 꺼져 있으면 사이클도 타이머도 없다. 제안과 비평이 같은 모델이면 돌리지 않는다(RSI_ALLOW_SAME_MODEL_CRITIC 로 푼다).
  *
  * @module rsi/cycle
@@ -18,6 +18,7 @@ import { createLogger } from '../utils/logger';
 import { createCritic, criticIsIndependent } from './critic';
 import { proposeCandidates } from './proposer';
 import { draftRubrics } from './rubric';
+import { consolidateGuidance } from './sleep';
 
 const logger = createLogger('RsiCycle');
 
@@ -67,6 +68,11 @@ async function run(pool: Pool, cycles: RsiCycleRepository, p: { id: string; budg
             tokensUsed += proposed.tokens;
             result.proposals = { saved: proposed.saved, rejected: proposed.rejected, skipped_for_budget: proposed.skippedForBudget };
             result.failed_rubrics = proposed.failedRubrics;
+        }
+        if (!p.signal?.aborted) {
+            const sleep = await consolidateGuidance(pool, { tokenBudget: p.budget - tokensUsed, signal: p.signal });
+            tokensUsed += sleep.tokens;
+            result.sleep = { suggested: sleep.suggested, rejected: sleep.rejected, skipped_for_budget: sleep.skippedForBudget, checked: sleep.checked };
         }
         if (p.signal?.aborted) { status = 'failed'; result.error = 'aborted'; }
     } catch (e) {

@@ -23,7 +23,10 @@ export const SWAGGER_RSI_ADMIN = {
     cycleBlockedBy: ['disabled', 'same_model_critic'],
     rubricStatuses: ['draft', 'accepted', 'rejected', 'retired'],
     lineageNodes: ['rubric', 'skill_version', 'candidate', 'step'],
-    lineageKinds: ['proposed', 'revised', 'approved', 'moved', 'renewed', 'paused', 'resumed', 'demoted'],
+    lineageKinds: ['proposed', 'revised', 'approved', 'moved', 'renewed', 'paused', 'resumed', 'demoted', 'consolidated'],
+    suggestionKinds: ['merge', 'conflict', 'retire'],
+    suggestionStatuses: ['open', 'accepted', 'dismissed'],
+    suggestionReasons: ['duplicate', 'crowded', 'conflict', 'superseded', 'paused', 'unused'],
     promotionEvents: ['paused', 'resumed'],
     listMax: 200,
     reasonMaxChars: 500,
@@ -118,7 +121,7 @@ const detail = object({
     rejection: orNull(object({ stage: oneOf(V.rejectionStages), reasons: list(text), note: orNull(text), created_at: time })),
     lineage: object({ evidence: count, rubric_id: text, cycle_id: orNull(text), parent_version: orNull(text), edges: described(list(object({
         kind: oneOf(V.lineageKinds), from: lineageNode, to: lineageNode, at: time, by: orNull(text), reason: orNull(text),
-    })), '루브릭 → 그 루브릭에서 나온 후보들, 고칠 스킬 판 → 이 후보, 이 후보 → 거친 단계(순서대로)') }),
+    })), '루브릭 → 그 루브릭에서 나온 후보들, 고칠 스킬 판 → 이 후보, 이 후보 → 거친 단계(순서대로), 합치기의 원본 → 결과(consolidated)') }),
     actions: object({ judge: action, approve: action, reject: action, advance: move, rollback: move, resume: action, demote: action }, '지금 할 수 있는 일 — 단추는 이것으로 켜고 끈다'),
 });
 
@@ -132,7 +135,7 @@ const metrics = object({
         runs: count, spent_tokens: number, fixes: count, breaks: count, tokens_per_approval: orNull(number),
         sealed_trend: list(object({ candidate_id: text, completed_at: time, mean_diff: number, ci_low: number, ci_high: number })),
     }),
-    load: object({ proposals_per_task: orNull(number), finished_tasks: count, decision_hours_median: orNull(number), decided: count, waiting: count }),
+    load: object({ proposals_per_task: orNull(number), finished_tasks: count, decision_hours_median: orNull(number), decided: count, waiting: count, open_suggestions: described(count, '결정을 기다리는 정리 제안의 수') }),
     last_cycle: orNull(object({
         id: text, trigger: text, status: text, budget_tokens: number, tokens_used: number, started_at: time, completed_at: orNull(time),
     })),
@@ -143,11 +146,21 @@ const metrics = object({
             candidate_id: text, kind: oneOf(V.kinds), surface: oneOf(V.surfaces), scope, hypothesis: text, step, step_changed_at: time, paused_at: pausedAt, expires_at: time, observed,
         })),
         demotions: list(object({ candidate_id: text, at: time, from: described(orNull(step), '강등 직전의 단계 — 이력에 없으면 null'), by: text, reasons: list(text), note: orNull(text) })),
-        scopes: described(list(object({ surface: oneOf(V.surfaces), scope, live: count, overflow: count })), '범위마다 적용 중인 지침의 수(live)와, 양이 넘쳐 그 범위의 지침을 싣지 못한 채팅 턴·작업의 수(overflow). 많이 넘친 것부터'),
+        scopes: described(list(object({ surface: oneOf(V.surfaces), scope, live: count, overflow: count, turns: count, crowded: described(flag, '넘침이 잦은가 — 정리(합치기)를 먼저 제안할 범위') })), '범위마다 적용 중인 지침의 수(live), 그 범위의 지침이 걸린 채팅 턴·작업의 수(turns), 그 가운데 양이 넘쳐 싣지 못한 것이 있는 수(overflow). 많이 넘친 것부터'),
     }),
     expiry: object({ expired: count, demoted: count, auto_demoted: count, expiring: list(object({
         candidate_id: text, step, expires_at: time, reevaluated: described(flag, '만료일을 늘릴 봉인 재평가가 있는가 — false 면 만료일에 강등된다'),
     })) }),
+});
+
+const suggestion = object({
+    id: text, kind: oneOf(V.suggestionKinds), surface: oneOf(V.surfaces), scope: described(orNull(scope), '대상이 여러 범위에 걸치면 null'), reasons: list(oneOf(V.suggestionReasons)), status: oneOf(V.suggestionStatuses),
+    members: described(list(object({ candidate_id: text, kind: oneOf(V.kinds), scope, target: orNull(text), content: text, status: oneOf(V.statuses) })), '대상 지침. 충돌이면 둘이고, 은퇴면 하나다. 지워진 것은 빠진다'),
+    draft: described(orNull(object({ content: text, hypothesis: text, generator_model: orNull(text) })), '합친 글 — 열려 있는 합치기에만 있다'),
+    decided_by: orNull(text), decided_at: orNull(time), note: orNull(text), result_candidate_id: described(orNull(text), '합치기를 받아들여 만든 후보'), created_at: time,
+});
+const suggestionOutcome = object({
+    id: text, kind: oneOf(V.suggestionKinds), status: oneOf(V.suggestionStatuses), result_candidate_id: orNull(text), retired_candidate_id: described(orNull(text), '강등한 후보'),
 });
 
 const config = object({
@@ -176,6 +189,12 @@ const decide = (summary: string, description: string, fields: Record<string, Sch
     post: operation(summary, object({ id: text, status: oneOf(V.statuses), step: orNull(step), ...extra }), {
         description, parameters: [pathId], body: object({ reason, ...fields }),
         errors: { '400': failureResponse('사유가 없거나 형식이 틀림'), '404': failureResponse('후보 없음'), '409': failureResponse('지금 할 수 없음 — 까닭은 message 에') },
+    }),
+});
+const suggestionDecision = (summary: string, description: string, optional: Record<string, Schema> = {}) => ({
+    post: operation(summary, suggestionOutcome, {
+        description, parameters: [pathId], body: { type: 'object', required: ['reason'], properties: { reason, ...optional } },
+        errors: { '400': failureResponse('사유가 없거나 형식이 틀림'), '404': failureResponse('제안 없음'), '409': failureResponse('이미 결정됐거나 대상 지침이 그사이 내려감') },
     }),
 });
 const base = '/api/admin/rsi';
@@ -226,6 +245,16 @@ export const rsiAdminPaths = {
             cycle,
         }), { parameters: [pathId], errors: { '404': failureResponse('사이클 없음') } }),
     },
+    [`${base}/suggestions`]: {
+        get: operation('정리 제안 목록', object({ suggestions: list(suggestion) }), {
+            description: '적용 중인 지침의 합치기·충돌·은퇴 제안. 사이클이 만들고, 관리자가 결정하기 전에는 아무것도 바뀌지 않는다. 열린 것 먼저, 같은 묶음에서는 새 것부터.',
+            parameters: [query('status', oneOf(V.suggestionStatuses), '상태'), query('kind', oneOf(V.suggestionKinds), '종류'), limit], errors: { '400': failureResponse('질의가 틀림') },
+        }),
+    },
+    [`${base}/suggestions/{id}/accept`]: suggestionDecision('정리 제안 받아들이기', '합치기는 합친 글로 초안 후보를 만든다(`result_candidate_id`) — 원본은 그대로이고 평가와 승인을 처음부터 거친다. 은퇴와 충돌은 지침 하나를 강등하며, 충돌이면 내릴 쪽을 `retire` 로 고른다. 거부 원장에는 남지 않는다.', {
+        retire: { type: 'string', pattern: '^[1-9]\\d{0,17}$', description: '충돌에서 내릴 쪽의 후보 id — 충돌일 때만, 꼭 보낸다' },
+    }),
+    [`${base}/suggestions/{id}/dismiss`]: suggestionDecision('정리 제안 물리기', '아무것도 바꾸지 않고, 같은 제안을 한동안 다시 올리지 않는다.'),
     [`${base}/metrics`]: {
         get: operation('지표', metrics, {
             description: '나눌 것이 없는 비율은 0 이 아니라 null 이다.',

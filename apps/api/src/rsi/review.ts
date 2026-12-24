@@ -12,6 +12,7 @@ import { RSI_GATE_VERSION, RSI_MEASURABLE_KINDS } from '../config/rsi-gate';
 import { RsiGateRepository } from '../data/repositories/rsi-gate-repository';
 import { RsiRubricRepository } from '../data/repositories/rsi-rubric-repository';
 import { RsiReviewRepository, type CandidateFilter, type CandidateRow, type EvaluationRow, type QueueRow, type StageRecord } from '../data/repositories/rsi-review-repository';
+import { RsiSuggestionRepository } from '../data/repositories/rsi-suggestion-repository';
 import { guidanceBlock } from '../prompts/rsi-guidance';
 import { publicObserved } from './canary-rules';
 import { CANDIDATE_STATUSES, evaluationInput, JUDGEABLE_STATUSES, PENDING_STATUSES } from './candidate-types';
@@ -138,10 +139,10 @@ export async function reviewCandidate(pool: Pool, id: string) {
     const repo = new RsiReviewRepository(pool);
     const c = await repo.getCandidate(id);
     if (!c) return null;
-    const [rubric, summaries, evaluations, reports, rejection, siblings, { engaged: killSwitch }, ring0Hash] = await Promise.all([
+    const [rubric, summaries, evaluations, reports, rejection, siblings, merges, { engaged: killSwitch }, ring0Hash] = await Promise.all([
         repo.getRubric(c.rubric_id), repo.summarizeEvidence([c.rubric_id], { instanceKeys: RSI_EVIDENCE.INSTANCE_KEYS, limit: RSI_REVIEW.MAX_EVIDENCE_KINDS }),
         repo.listEvaluations(c.id), new RsiGateRepository(pool).listReports(c.id, RSI_REVIEW.MAX_GATE_REPORTS), repo.getRejection(c.candidate_hash),
-        repo.listSiblings({ rubricId: c.rubric_id, candidateId: c.id, limit: RSI_REVIEW.MAX_SIBLINGS }), readKillSwitch(), readRing0Hash(),
+        repo.listSiblings({ rubricId: c.rubric_id, candidateId: c.id, limit: RSI_REVIEW.MAX_SIBLINGS }), new RsiSuggestionRepository(pool).listMerges(c.id), readKillSwitch(), readRing0Hash(),
     ]);
     const { content, replaces, cycle_id, parent_version, generator_model, editor_id, budget_used, review_hash } = c;
     const item = queueItem(c);
@@ -160,7 +161,7 @@ export async function reviewCandidate(pool: Pool, id: string) {
         rejection,
         lineage: {
             evidence: evidence?.total ?? 0, rubric_id: c.rubric_id, cycle_id, parent_version,
-            edges: lineageEdges({ rubric: { id: c.rubric_id, status: rubric?.status ?? '' }, candidate: c, siblings, history }),
+            edges: lineageEdges({ rubric: { id: c.rubric_id, status: rubric?.status ?? '' }, candidate: c, siblings, history, merges }),
         },
         actions: allowedActions(c, { stages: getConfig().rsi.canaryStages, now: Date.now(), killSwitch, ring0Hash }),
     };

@@ -268,6 +268,22 @@ describe('사이클', () => {
         expect(chat).not.toHaveBeenCalled();
     });
 
+    it('후보가 가득해도 쌓인 지침의 정리는 하고, 훑은 모습을 결과에 남긴다', async () => {
+        pending = RSI_PROPOSAL.MAX_PENDING;
+        const base = query.getMockImplementation();
+        const old = new Date(Date.now() - 60 * 86_400_000);
+        const live = (id: string, last: Date | null) => ({ id, promotion_id: id, kind: 'prompt', surface: 'chat', scope_type: 'agent', scope_id: 'a', target: null, content: '글', stage: 'active', stage_changed_at: old, paused_at: null, last_used_at: last, guided_days: 30, merged_stage: null });
+        query.mockImplementation(async (sql: string, params: unknown[]) => {
+            if (sql.includes('WITH used AS')) return { rows: [live('1', null), live('2', new Date())], rowCount: 2 };
+            if (sql.includes(`FROM rsi_suggestions WHERE status = 'open'`)) return { rows: [{ n: 0 }], rowCount: 1 };
+            if (sql.includes('INSERT INTO rsi_suggestions')) return { rows: [{ id: '1' }], rowCount: 1 };
+            return base?.(sql, params);
+        });
+        await (await startRsiCycle(pool, { trigger: 'admin' }))?.done;
+        expect(finished()).toMatchObject({ status: 'completed', tokens: 0, result: { sleep: { suggested: { merge: 0, conflict: 0, retire: 1 }, checked: { chat: expect.stringMatching(/^[0-9a-f]{64}$/) } } } });
+        expect(sqlOf('INSERT INTO rsi_suggestions')[0][1].slice(0, 6)).toEqual(['retire', 'chat', 'agent', 'a', ['1'], ['unused']]);
+    });
+
     it('도중에 실패해도 던지지 않고 실패로 닫는다', async () => {
         const base = query.getMockImplementation();
         query.mockImplementation(async (sql: string, params: unknown[]) => {

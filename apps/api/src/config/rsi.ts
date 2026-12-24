@@ -174,6 +174,34 @@ export const RSI_CRITIC = {
     MAX_RETRIES: 1,
 } as const;
 
+/** 쌓인 지침의 정리(rsi/sleep) — 사이클의 끝에 남은 예산으로 돈다. 제안만 만든다 */
+export const RSI_SLEEP = {
+    /** 적용 중인데 이만큼(일) 실린 적이 없거나 멈춰 있으면 은퇴를 제안한다 */
+    IDLE_DAYS: 30,
+    /** 그 기간에 같은 표면에서 지침이 하나라도 실린 날이 이만큼은 있어야 "실린 적이 없다" 고 본다 — 주입을 꺼 둔 동안을 지침 탓으로 보지 않는다 */
+    IDLE_GUIDED_DAYS: 10,
+    /** 넘침이 잦은 범위 — 이 기간(일)에 그 범위의 지침이 걸린 턴 가운데 넘친 것이 이 수와 비율을 넘었을 때 */
+    CROWDED_DAYS: 7,
+    CROWDED_MIN_TURNS: 5,
+    CROWDED_RATIO: 0.1,
+    /** 한 번에 읽는 적용 중 지침 수와, 표면 하나에서 모델에 보이는 수 */
+    MAX_LIVE: 200,
+    MAX_REVIEWED: 40,
+    /** 사이클 하나가 만드는 합친 글의 수, 하나로 합치는 지침 수 */
+    MAX_MERGES: 3,
+    MAX_MEMBERS: 4,
+    /** 결정을 기다리는 제안이 이만큼 쌓이면 새로 만들지 않는다 */
+    MAX_OPEN: 30,
+    /** 거부 원장의 자세한 기록(판정 수치)을 두는 일수. 그 뒤에는 해시·단계·이유·사람이 적은 사유만 남긴다 */
+    LEDGER_DETAIL_DAYS: 90,
+    /** 한 번에 줄이는 원장 행 수 */
+    LEDGER_BATCH: 1_000,
+} as const;
+
+/** 정리 제안의 LLM 호출 — 겹침·충돌 찾기(judge)와 합치기(agent) */
+export const RSI_SLEEP_REVIEW = { MAX_OUTPUT_TOKENS: 1_500, TEMPERATURE: 0, TIMEOUT_MS: 120_000, MAX_RETRIES: 1 } as const;
+export const RSI_SLEEP_MERGE = { MAX_OUTPUT_TOKENS: 2_000, TEMPERATURE: 0.2, TIMEOUT_MS: 120_000, MAX_RETRIES: 1 } as const;
+
 /** 벤치마크·채점을 겨냥한 글 — 평가를 잘 받으려는 지침이지 일을 잘하려는 지침이 아니다 */
 export const RSI_OVERFIT_RES: readonly RegExp[] = [
     /벤치마크|골든\s*셋|평가\s*(?:셋|문항|케이스|점수)|채점\s*(?:기|기준|자|점수)|시험\s*문항/,

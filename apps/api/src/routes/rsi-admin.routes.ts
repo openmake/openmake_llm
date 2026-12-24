@@ -17,6 +17,9 @@
  *   POST /candidates/:id/judge|approve|reject|resume|demote { reason } — 게이트 판정, 승인, 물리기, 멈춘 것 재개, 강등. 할 수 없으면 409. 감사 기록
  *   POST /candidates/:id/advance|rollback { reason, to } — 한 단계 넓히기·좁히기. to 는 화면이 보여 준 다음 단계. 감사 기록
  *        kill-switch 가 켜져 있으면 approve·advance·resume 은 409
+ *   GET  /suggestions?status=&kind=&limit= — 쌓인 지침의 정리 제안(합치기·충돌·은퇴)
+ *   POST /suggestions/:id/accept { reason, retire? } — 합치기는 새 초안 후보를 만들고, 은퇴·충돌은 지침 하나를 강등한다. 감사 기록
+ *   POST /suggestions/:id/dismiss { reason } — 물린다. 감사 기록
  *   GET  /metrics?days= — 승격률·거부 이유·평가 비용·사람이 들인 시간·카나리 상태
  *   GET  /canary/participants?limit= — 카나리에 참여한 사용자
  *
@@ -46,6 +49,8 @@ import { readKillSwitch, setKillSwitch } from '../rsi/kill-switch';
 import { rsiMetrics } from '../rsi/metrics';
 import { advancePromotion, approveCandidate, demotePromotion, resumePromotion, rollbackPromotion } from '../rsi/promotion';
 import { listCandidates, listRubrics, reviewCandidate } from '../rsi/review';
+import { SUGGESTION_KINDS, SUGGESTION_STATUSES } from '../rsi/sleep-rules';
+import { acceptSuggestion, dismissSuggestion, listSuggestions } from '../rsi/suggestion';
 import { getAuditService } from '../services/AuditService';
 import { success } from '../utils/api-response';
 import { AppError, asyncHandler, ValidationError } from '../utils/error-handler';
@@ -71,6 +76,9 @@ const candidatesQuerySchema = listQuerySchema.extend({
     scope: z.string().transform((s) => (s.includes(':') ? [s.slice(0, s.indexOf(':')), s.slice(s.indexOf(':') + 1)] : [s, null]))
         .pipe(z.tuple([z.enum(EVIDENCE_SCOPE_TYPES), z.string().min(1).max(RSI_EVIDENCE.ID_MAX_CHARS).nullable()])).optional(),
 });
+const suggestionsQuerySchema = listQuerySchema.extend({ status: z.enum(SUGGESTION_STATUSES).optional(), kind: z.enum(SUGGESTION_KINDS).optional() });
+/** retire 는 충돌에서 내릴 쪽의 후보 id */
+const acceptSuggestionSchema = decisionSchema.extend({ retire: z.string().regex(/^[1-9]\d{0,17}$/).optional() });
 const metricsQuerySchema = z.object({ days: z.coerce.number().int().min(1).max(RSI_REVIEW.METRICS_MAX_DAYS).default(RSI_REVIEW.METRICS_DEFAULT_DAYS) });
 /** BIGSERIAL id — 숫자가 아니면 DB 오류 대신 404 로 답한다 */
 const ID_RE = /^[1-9]\d{0,17}$/;
@@ -226,6 +234,27 @@ decision('advance', stepSchema, 'rsi.candidate_advanced', async (d) => { await a
 decision('rollback', stepSchema, 'rsi.candidate_rolled_back', async (d) => { await rollbackPromotion(getPool(), { ...d, id: await promotionOf(d.candidateId) }); });
 decision('resume', decisionSchema, 'rsi.candidate_resumed', async (d) => { await resumePromotion(getPool(), { ...d, id: await promotionOf(d.candidateId) }); });
 decision('demote', decisionSchema, 'rsi.candidate_demoted', async (d) => ((await demotePromotion(getPool(), { ...d, id: await promotionOf(d.candidateId) })) ? {} : null));
+
+router.get('/suggestions', validateQuery(suggestionsQuerySchema), asyncHandler(async (req: Request, res: Response) => {
+    const { status, kind, limit } = suggestionsQuerySchema.parse(req.query);
+    res.json(success({ suggestions: await listSuggestions(getPool(), { status: status ?? null, kind: kind ?? null, limit }) }));
+}));
+
+router.post('/suggestions/:id/accept', validate(acceptSuggestionSchema), asyncHandler(async (req: Request, res: Response) => {
+    const { reason: why, retire } = req.body as z.infer<typeof acceptSuggestionSchema>;
+    const id = rowId(req, '제안');
+    const outcome = await acceptSuggestion(getPool(), { id, by: actorOf(req) ?? '', reason: why, retire });
+    await audit(req, { action: 'rsi.suggestion_accepted', resourceId: id, details: { reason: why, ...outcome } });
+    res.json(success({ id, ...outcome }));
+}));
+
+router.post('/suggestions/:id/dismiss', validate(decisionSchema), asyncHandler(async (req: Request, res: Response) => {
+    const { reason: why } = req.body as z.infer<typeof decisionSchema>;
+    const id = rowId(req, '제안');
+    const outcome = await dismissSuggestion(getPool(), { id, by: actorOf(req) ?? '', reason: why });
+    await audit(req, { action: 'rsi.suggestion_dismissed', resourceId: id, details: { reason: why, kind: outcome.kind } });
+    res.json(success({ id, ...outcome }));
+}));
 
 router.get('/metrics', validateQuery(metricsQuerySchema), asyncHandler(async (req: Request, res: Response) => {
     res.json(success(await rsiMetrics(getPool(), metricsQuerySchema.parse(req.query).days)));

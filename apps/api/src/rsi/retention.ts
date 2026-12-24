@@ -1,5 +1,5 @@
 /**
- * 보존 정리 — 만료된 후보, 쓰이지 않은 루브릭, 보존 일수가 지난 증거를 지운다. rsi/evidence-scheduler 가 한 시간마다 부른다.
+ * 보존 정리 — 만료된 후보, 쓰이지 않은 루브릭, 대상이 사라진 정리 제안, 보존 일수가 지난 증거를 지우고, 오래된 거부 원장을 줄인다. rsi/evidence-scheduler 가 한 시간마다 부른다.
  *
  * 근거를 낸 사용자가 모두 떠나거나 수집을 끄면 그 루브릭에서 나온 지침도 지워진다. 적용 중이던 지침이 말없이 사라지지 않게 감사 기록을 남긴다.
  * 누구의 증거였는지는 적지 않는다.
@@ -8,10 +8,13 @@
  */
 import type { Pool } from 'pg';
 import { getConfig } from '../config/env';
+import { RSI_SLEEP } from '../config/rsi';
 import { RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import { RsiCollectionRepository } from '../data/repositories/rsi-collection-repository';
 import { RsiEvidenceRepository } from '../data/repositories/rsi-evidence-repository';
+import { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
 import { RsiRubricRepository, type LostPromotion } from '../data/repositories/rsi-rubric-repository';
+import { RsiSuggestionRepository } from '../data/repositories/rsi-suggestion-repository';
 import { getAuditService } from '../services/AuditService';
 import { createLogger } from '../utils/logger';
 import { clearGuidanceCache } from './guidance';
@@ -46,8 +49,10 @@ export async function purgeStored(pool: Pool): Promise<void> {
     const rubrics = await new RsiRubricRepository(pool).purge(rubricDraftRetentionDays);
     if (rubrics.lost.length > 0) clearGuidanceCache();
     for (const lost of rubrics.lost) await recordLost(lost);
+    const suggestions = await new RsiSuggestionRepository(pool).purge(candidateTtlDays);
+    const compacted = await new RsiRejectionRepository(pool).compact(RSI_SLEEP.LEDGER_DETAIL_DAYS, RSI_SLEEP.LEDGER_BATCH);
     const evidence = turnedOff + await new RsiEvidenceRepository(pool).purge(evidenceRetentionDays);
-    if (candidates.expired + candidates.purged + rubrics.purged + evidence > 0) {
-        logger.info(`보존 정리 — 후보 ${candidates.expired}건 만료·${candidates.purged}건 삭제, 루브릭 ${rubrics.purged}건, 증거 ${evidence}건 삭제`);
+    if (candidates.expired + candidates.purged + rubrics.purged + suggestions + compacted + evidence > 0) {
+        logger.info(`보존 정리 — 후보 ${candidates.expired}건 만료·${candidates.purged}건 삭제, 루브릭 ${rubrics.purged}건, 정리 제안 ${suggestions}건, 증거 ${evidence}건 삭제, 거부 원장 ${compacted}건 줄임`);
     }
 }

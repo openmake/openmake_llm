@@ -16,6 +16,7 @@ import { RSI_CRITIC } from '../config/rsi';
 import { RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import { RsiGateRepository } from '../data/repositories/rsi-gate-repository';
 import { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
+import { RsiSuggestionRepository } from '../data/repositories/rsi-suggestion-repository';
 import { BOUNDARY_LABEL } from '../prompts/rsi-proposal';
 import { AppError } from '../utils/error-handler';
 import { createLogger } from '../utils/logger';
@@ -47,8 +48,12 @@ export async function judgeCandidate(pool: Pool, candidateId: string): Promise<G
     if (!(JUDGEABLE_STATUSES as readonly string[]).includes(candidate.status)) throw new AppError(`이미 결정된 후보입니다(${candidate.status})`, 409);
 
     const { surface, scopeType, scopeId } = candidate;
-    const nearby = await candidates.listNearby({ surface, scopeType, scopeId, limit: RSI_CRITIC.MAX_NEARBY });
-    const others = nearby.filter((n) => n.in_force && n.ref !== `candidate:${candidate.id}`);
+    const [nearby, merged] = await Promise.all([
+        candidates.listNearby({ surface, scopeType, scopeId, limit: RSI_CRITIC.MAX_NEARBY }), new RsiSuggestionRepository(pool).mergedFrom(candidate.id),
+    ]);
+    // 여러 지침을 합친 후보는 원본과 겹칠 수밖에 없고, 적용되면 원본이 빠진다(rsi/guidance)
+    const own = [candidate.id, ...merged].map((id) => `candidate:${id}`);
+    const others = nearby.filter((n) => n.in_force && !own.includes(n.ref));
     const [registration, evidence, ring0Hash] = await Promise.all([gate.getRegistration(candidate.id), gate.getEvidence(candidate.id), readRing0Hash()]);
     const report = evaluateGate({
         candidate: {

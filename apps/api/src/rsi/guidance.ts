@@ -45,7 +45,9 @@ export interface GuidanceAudience {
     modelId?: string | null;
 }
 
-export type GuidanceSource = (audience: GuidanceAudience) => Promise<readonly GuidanceItem[]>;
+/** 조회한 지침 — replaces 는 이것이 합쳐서 대신하는 지침의 id. 응답에는 싣지 않는다 */
+export type SourcedGuidance = GuidanceItem & { replaces?: readonly string[] };
+export type GuidanceSource = (audience: GuidanceAudience) => Promise<readonly SourcedGuidance[]>;
 
 export interface Guidance {
     /** 내용이 바뀌면 달라지는 값 — ETag 로도 쓴다 */
@@ -55,7 +57,7 @@ export interface Guidance {
 }
 
 /** 조회 결과 — 턴마다 부르므로 짧게 다시 쓴다. 만료·범위·kill-switch 는 캐시 밖에서 매번 본다 */
-const cache = new Map<string, { until: number; items: Promise<readonly GuidanceItem[]> }>();
+const cache = new Map<string, { until: number; items: Promise<readonly SourcedGuidance[]> }>();
 
 /** 캐시를 비운다 — 승격 단계나 카나리 참여를 바꾼 뒤에 부른다 */
 export function clearGuidanceCache(): void {
@@ -75,7 +77,7 @@ const promoted: GuidanceSource = ({ surface, userId }) => {
 };
 let source = promoted;
 
-function lookupFailed(e: unknown): readonly GuidanceItem[] {
+function lookupFailed(e: unknown): readonly never[] {
     logger.warn(`지침 조회 실패(없는 것으로 본다): ${e instanceof Error ? e.message : String(e)}`);
     return [];
 }
@@ -102,11 +104,14 @@ function inScope(scope: GuidanceScope, audience: GuidanceAudience): boolean {
     return value !== null && (scope.type === 'model' ? modelInScope(scope.id, value) : scope.id === value);
 }
 
+/** 이 요청에 맞는 지침. 합친 지침이 맞으면 그 원본은 뺀다 — 합친 것이 멈추거나 내려가면 원본이 다시 실린다 */
 async function allowedItems(audience: GuidanceAudience): Promise<readonly GuidanceItem[]> {
     if (!(await isRsiInjectionAllowed())) return [];
     try {
         const now = Date.now();
-        return (await source(audience)).filter((item) => GUIDANCE_SCOPE_TYPES.includes(item.scope.type) && inScope(item.scope, audience) && Date.parse(item.expires_at) > now);
+        const fitting = (await source(audience)).filter((item) => GUIDANCE_SCOPE_TYPES.includes(item.scope.type) && inScope(item.scope, audience) && Date.parse(item.expires_at) > now);
+        const replaced = new Set(fitting.flatMap((item) => item.replaces ?? []));
+        return fitting.filter((item) => !replaced.has(item.id)).map(({ id, kind, scope, text, expires_at, stage }) => ({ id, kind, scope, text, expires_at, stage }));
     } catch (e) {
         return lookupFailed(e);
     }

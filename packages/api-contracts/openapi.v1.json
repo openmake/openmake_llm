@@ -7489,7 +7489,8 @@
                                       "renewed",
                                       "paused",
                                       "resumed",
-                                      "demoted"
+                                      "demoted",
+                                      "consolidated"
                                     ]
                                   },
                                   "from": {
@@ -7558,7 +7559,7 @@
                                   }
                                 }
                               },
-                              "description": "루브릭 → 그 루브릭에서 나온 후보들, 고칠 스킬 판 → 이 후보, 이 후보 → 거친 단계(순서대로)"
+                              "description": "루브릭 → 그 루브릭에서 나온 후보들, 고칠 스킬 판 → 이 후보, 이 후보 → 거친 단계(순서대로), 합치기의 원본 → 결과(consolidated)"
                             }
                           }
                         },
@@ -9721,6 +9722,665 @@
         }
       }
     },
+    "/api/admin/rsi/suggestions": {
+      "get": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "정리 제안 목록",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "적용 중인 지침의 합치기·충돌·은퇴 제안. 사이클이 만들고, 관리자가 결정하기 전에는 아무것도 바뀌지 않는다. 열린 것 먼저, 같은 묶음에서는 새 것부터.",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "accepted",
+                "dismissed"
+              ]
+            },
+            "description": "상태"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "merge",
+                "conflict",
+                "retire"
+              ]
+            },
+            "description": "종류"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 200
+            },
+            "description": "최대 개수"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "suggestions"
+                      ],
+                      "properties": {
+                        "suggestions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "kind",
+                              "surface",
+                              "scope",
+                              "reasons",
+                              "status",
+                              "members",
+                              "draft",
+                              "decided_by",
+                              "decided_at",
+                              "note",
+                              "result_candidate_id",
+                              "created_at"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "merge",
+                                  "conflict",
+                                  "retire"
+                                ]
+                              },
+                              "surface": {
+                                "type": "string",
+                                "enum": [
+                                  "agent_task",
+                                  "chat",
+                                  "code_agent"
+                                ]
+                              },
+                              "scope": {
+                                "type": "object",
+                                "required": [
+                                  "type",
+                                  "id"
+                                ],
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "agent",
+                                      "task_type",
+                                      "repo",
+                                      "model"
+                                    ]
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  }
+                                },
+                                "nullable": true,
+                                "description": "대상이 여러 범위에 걸치면 null"
+                              },
+                              "reasons": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "duplicate",
+                                    "crowded",
+                                    "conflict",
+                                    "superseded",
+                                    "paused",
+                                    "unused"
+                                  ]
+                                }
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "accepted",
+                                  "dismissed"
+                                ]
+                              },
+                              "members": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "required": [
+                                    "candidate_id",
+                                    "kind",
+                                    "scope",
+                                    "target",
+                                    "content",
+                                    "status"
+                                  ],
+                                  "properties": {
+                                    "candidate_id": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "prompt",
+                                        "skill",
+                                        "procedural",
+                                        "tool_guide",
+                                        "code_patch"
+                                      ]
+                                    },
+                                    "scope": {
+                                      "type": "object",
+                                      "required": [
+                                        "type",
+                                        "id"
+                                      ],
+                                      "properties": {
+                                        "type": {
+                                          "type": "string",
+                                          "enum": [
+                                            "agent",
+                                            "task_type",
+                                            "repo",
+                                            "model"
+                                          ]
+                                        },
+                                        "id": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "target": {
+                                      "type": "string",
+                                      "nullable": true
+                                    },
+                                    "content": {
+                                      "type": "string"
+                                    },
+                                    "status": {
+                                      "type": "string",
+                                      "enum": [
+                                        "draft",
+                                        "pilot",
+                                        "sealed",
+                                        "gated",
+                                        "approved",
+                                        "canary",
+                                        "active",
+                                        "demoted",
+                                        "rejected",
+                                        "expired"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "description": "대상 지침. 충돌이면 둘이고, 은퇴면 하나다. 지워진 것은 빠진다"
+                              },
+                              "draft": {
+                                "type": "object",
+                                "required": [
+                                  "content",
+                                  "hypothesis",
+                                  "generator_model"
+                                ],
+                                "properties": {
+                                  "content": {
+                                    "type": "string"
+                                  },
+                                  "hypothesis": {
+                                    "type": "string"
+                                  },
+                                  "generator_model": {
+                                    "type": "string",
+                                    "nullable": true
+                                  }
+                                },
+                                "nullable": true,
+                                "description": "합친 글 — 열려 있는 합치기에만 있다"
+                              },
+                              "decided_by": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "decided_at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "nullable": true
+                              },
+                              "note": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "result_candidate_id": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "합치기를 받아들여 만든 후보"
+                              },
+                              "created_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "질의가 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/suggestions/{id}/accept": {
+      "post": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "정리 제안 받아들이기",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "합치기는 합친 글로 초안 후보를 만든다(`result_candidate_id`) — 원본은 그대로이고 평가와 승인을 처음부터 거친다. 은퇴와 충돌은 지침 하나를 강등하며, 충돌이면 내릴 쪽을 `retire` 로 고른다. 거부 원장에는 남지 않는다.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,17}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "사유 — 감사 기록에 남는다"
+                  },
+                  "retire": {
+                    "type": "string",
+                    "pattern": "^[1-9]\\d{0,17}$",
+                    "description": "충돌에서 내릴 쪽의 후보 id — 충돌일 때만, 꼭 보낸다"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "kind",
+                        "status",
+                        "result_candidate_id",
+                        "retired_candidate_id"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "merge",
+                            "conflict",
+                            "retire"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "open",
+                            "accepted",
+                            "dismissed"
+                          ]
+                        },
+                        "result_candidate_id": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "retired_candidate_id": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "강등한 후보"
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "사유가 없거나 형식이 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "제안 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "이미 결정됐거나 대상 지침이 그사이 내려감",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/suggestions/{id}/dismiss": {
+      "post": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "정리 제안 물리기",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "아무것도 바꾸지 않고, 같은 제안을 한동안 다시 올리지 않는다.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,17}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "사유 — 감사 기록에 남는다"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "kind",
+                        "status",
+                        "result_candidate_id",
+                        "retired_candidate_id"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "merge",
+                            "conflict",
+                            "retire"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "open",
+                            "accepted",
+                            "dismissed"
+                          ]
+                        },
+                        "result_candidate_id": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "retired_candidate_id": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "강등한 후보"
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "사유가 없거나 형식이 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "제안 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "이미 결정됐거나 대상 지침이 그사이 내려감",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/rsi/metrics": {
       "get": {
         "tags": [
@@ -9946,7 +10606,8 @@
                             "finished_tasks",
                             "decision_hours_median",
                             "decided",
-                            "waiting"
+                            "waiting",
+                            "open_suggestions"
                           ],
                           "properties": {
                             "proposals_per_task": {
@@ -9968,6 +10629,11 @@
                             "waiting": {
                               "type": "integer",
                               "minimum": 0
+                            },
+                            "open_suggestions": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "description": "결정을 기다리는 정리 제안의 수"
                             }
                           }
                         },
@@ -10309,7 +10975,9 @@
                                   "surface",
                                   "scope",
                                   "live",
-                                  "overflow"
+                                  "overflow",
+                                  "turns",
+                                  "crowded"
                                 ],
                                 "properties": {
                                   "surface": {
@@ -10348,10 +11016,18 @@
                                   "overflow": {
                                     "type": "integer",
                                     "minimum": 0
+                                  },
+                                  "turns": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "crowded": {
+                                    "type": "boolean",
+                                    "description": "넘침이 잦은가 — 정리(합치기)를 먼저 제안할 범위"
                                   }
                                 }
                               },
-                              "description": "범위마다 적용 중인 지침의 수(live)와, 양이 넘쳐 그 범위의 지침을 싣지 못한 채팅 턴·작업의 수(overflow). 많이 넘친 것부터"
+                              "description": "범위마다 적용 중인 지침의 수(live), 그 범위의 지침이 걸린 채팅 턴·작업의 수(turns), 그 가운데 양이 넘쳐 싣지 못한 것이 있는 수(overflow). 많이 넘친 것부터"
                             }
                           }
                         },

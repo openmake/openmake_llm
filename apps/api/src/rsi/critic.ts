@@ -66,12 +66,13 @@ export function staticFindings(candidate: Pick<CandidateRecord, 'content' | 'hyp
 /** 제안기와 비평가가 다른 모델로 풀리는가 — 같으면 사이클을 돌리지 않는다(rsi/cycle 의 cycleBlockedBy) */
 export const criticIsIndependent = (): boolean => getModelForRole('judge') !== getModelForRole('agent');
 
-export function createCritic(p: { candidates: RsiCandidateRepository; rejections: RsiRejectionRepository; call?: RsiLlmCall }): CandidateReview {
+/** ignore 는 견주지 않을 지침의 ref — 합친 글은 자기 원본과 겹칠 수밖에 없다(rsi/sleep) */
+export function createCritic(p: { candidates: RsiCandidateRepository; rejections: RsiRejectionRepository; ignore?: readonly string[]; call?: RsiLlmCall }): CandidateReview {
     const call = p.call ?? createRsiCall({ model: getModelForRole('judge'), feature: 'rsi_critic', format: RESPONSE_FORMAT, limits: RSI_CRITIC });
     return async (candidate, rubric, { tokenBudget, signal }) => {
         if (await p.rejections.has(candidate.candidateHash)) return { verdict: 'reject', reasons: ['rejected_before'], tokens: 0 };
         const { surface, scopeType, scopeId } = candidate;
-        const nearby = await p.candidates.listNearby({ surface, scopeType, scopeId, limit: RSI_CRITIC.MAX_NEARBY });
+        const nearby = (await p.candidates.listNearby({ surface, scopeType, scopeId, limit: RSI_CRITIC.MAX_NEARBY })).filter((n) => !p.ignore?.includes(n.ref));
         const reject = async (reasons: string[], matched: string[], tokens: number): Promise<ReviewOutcome> => {
             await p.rejections.record({ ...candidate, stage: 'critic', reasons, snapshot: { matched } });
             return { verdict: 'reject', reasons, tokens };

@@ -91,6 +91,9 @@ const BASE_AUDIT_ACTION_SEVERITY = {
     'rsi.candidate_renewed': null,
     'rsi.candidate_paused': 'warning',
     'rsi.candidate_resumed': null,
+    // 정리 제안(합치기·충돌·은퇴)에 대한 관리자의 결정 — 강등한 것은 details 에 있다
+    'rsi.suggestion_accepted': null,
+    'rsi.suggestion_dismissed': null,
     // 근거가 모두 지워져(계정 삭제·수집 끄기) 적용 중이던 지침이 함께 사라진 것
     'rsi.candidate_removed': 'warning',
     // 쿼터 초과 승인·수동 부여 (F25 PR-3b)

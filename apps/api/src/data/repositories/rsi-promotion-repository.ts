@@ -5,7 +5,7 @@
  */
 import type { RsiCanaryStage } from '../../config/rsi';
 import type { EvidenceSurface } from '../../rsi/evidence-types';
-import type { GuidanceItem } from '../../rsi/guidance';
+import type { GuidanceItem, SourcedGuidance } from '../../rsi/guidance';
 import type { PromotionStage, PromotionStep } from '../../rsi/promotion';
 import { BaseRepository } from './base-repository';
 import { RELEASED_HASH } from './rsi-candidate-repository';
@@ -129,10 +129,12 @@ export class RsiPromotionRepository extends BaseRepository {
     /**
      * 이 사용자에게 적용 중인 지침 — 전체 적용이거나, 사용자가 그 카나리 단계의 대상일 때. 멈춘 것은 뺀다. 먼저 승인된 것부터.
      * 신호 수집을 끈 사용자에게는 카나리의 지침을 주지 않는다 — 나빠져도 감시가 볼 수 없다.
+     * 여러 지침을 합쳐 만든 것이면 그 원본의 승격 id 를 replaces 로 준다(255). 원본을 빼는 것은 범위를 가린 뒤에 rsi/guidance 가 한다.
      */
-    async listApplicable(p: { surface: EvidenceSurface; userId: string; canaryStages: readonly RsiCanaryStage[]; limit: number }): Promise<GuidanceItem[]> {
-        const result = await this.query<Omit<GuidanceItem, 'expires_at' | 'scope'> & { scope_type: GuidanceItem['scope']['type']; scope_id: string; expires_at: Date }>(
-            `SELECT p.id::text, c.kind, c.scope_type, c.scope_id, c.content AS text, c.expires_at, p.stage
+    async listApplicable(p: { surface: EvidenceSurface; userId: string; canaryStages: readonly RsiCanaryStage[]; limit: number }): Promise<SourcedGuidance[]> {
+        const result = await this.query<Omit<GuidanceItem, 'expires_at' | 'scope'> & { scope_type: GuidanceItem['scope']['type']; scope_id: string; expires_at: Date; replaces: string[] }>(
+            `SELECT p.id::text, c.kind, c.scope_type, c.scope_id, c.content AS text, c.expires_at, p.stage,
+                    ARRAY(SELECT o.id::text FROM rsi_suggestions s JOIN rsi_promotions o ON o.candidate_id = ANY(s.member_ids) WHERE s.result_candidate_id = c.id) AS replaces
                FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id
               WHERE c.surface = $1 AND c.status = p.stage AND c.expires_at > NOW() AND p.paused_at IS NULL
                 AND (p.stage = 'active' OR (p.stage = 'canary' AND p.canary_stage = ANY($3::text[])

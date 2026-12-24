@@ -15,6 +15,8 @@ export interface CycleResult {
     critic_independent?: boolean;
     /** 제안 단계를 건너뛴 이유 */
     proposals_blocked?: 'pending_full';
+    /** 쌓인 지침의 정리(rsi/sleep) — checked 는 표면마다 훑은 모습의 지문이고, 다음 사이클이 읽는다 */
+    sleep?: { suggested: Record<string, number>; rejected: Record<string, number>; skipped_for_budget: number; checked: Record<string, string> };
     /** 이번에 제안에 실패한 루브릭 — 되풀이해 실패하면 더 시도하지 않는다 */
     failed_rubrics?: string[];
     error?: 'stale' | 'error' | 'aborted';

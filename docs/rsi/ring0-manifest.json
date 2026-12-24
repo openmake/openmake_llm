@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "4a1ad260834c59fabf05632e49f6a42753d01d6745128fe2863fb7ebb154fc72",
+  "ring0Hash": "217c704a9e11a5317fb3026c7ca428c9e8bdbeef15b3af67e1617ecd7fd45e3a",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -45,7 +45,11 @@
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
-      "sha256": "1d56426449fb4c853f7632f5e37fa4ec23aab9b4a41d6ea5f7e5743948d6e17d"
+      "sha256": "b781911617c0a3aba2d7797d26ab84ed7fd3c3d87eedd3987e4c7eed2a8b4346"
+    },
+    "apps/api/src/data/repositories/rsi-suggestion-repository.ts": {
+      "role": "gate",
+      "sha256": "5aa0136bb809964eb85630818b6766fad6d06bb388bd183b25f9b23715c83ccf"
     },
     "apps/api/src/evaluation/agent-task-dataset.ts": {
       "role": "grader",
@@ -395,7 +399,7 @@
     },
     "apps/api/src/rsi/gate-runner.ts": {
       "role": "gate",
-      "sha256": "fb68dd742e3d01e905ea12ac43c10bb356933aac7376885b9455f84370369e00"
+      "sha256": "ab5ef0fdf51cb1fe7726ef6d527563c29d85a43f487f33400df280fa2ba08ebc"
     },
     "apps/api/src/rsi/gate.ts": {
       "role": "gate",
@@ -407,7 +411,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "f99abf7316f39b680bb5a3023eba4442f96814e3938e7c577a0612fc70e14e51"
+      "sha256": "cc718a081c1f5c25d5bd79eee0dedd8781f1108686ea69648279f14c3a9631ed"
     }
   },
   "history": [
@@ -540,6 +544,11 @@
       "date": "2026-12-24",
       "reason": "신호 수집을 끈 사용자를 카나리와 기준선에서 뺀다 — 그 조건을 정하는 저장소를 함께 고정하고 프로토콜 1.12 로",
       "ring0Hash": "4a1ad260834c59fabf05632e49f6a42753d01d6745128fe2863fb7ebb154fc72"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "쌓인 지침의 정리(PR 13): 합친 후보가 원본과 겹치는 것을 게이트가 중복으로 보지 않게 하고, 결정을 관리자로 막는 저장소를 고정한다(프로토콜 1.13)",
+      "ring0Hash": "217c704a9e11a5317fb3026c7ca428c9e8bdbeef15b3af67e1617ecd7fd45e3a"
     }
   ]
 }
