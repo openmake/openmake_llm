@@ -45,7 +45,7 @@ test('a device-wait paused task shows its own badge in the list, not the running
     const running = messages.agentTasks.status.running;
     assert.ok(card('dw goal').textContent!.includes(waiting), 'device-wait card shows the waiting badge');
     assert.ok(!card('dw goal').textContent!.includes(running), 'device-wait card is not labelled running');
-    assert.equal(card('dw goal').querySelector('.animate-spin'), null, 'device-wait card has no spinner');
+    assert.ok(card('dw goal').querySelector('.animate-spin') === null, 'device-wait card has no spinner');
     // 그 밖의 paused(승인 대기 등)와 running 은 종전대로 진행중
     assert.ok(card('ap goal').textContent!.includes(running));
     assert.ok(card('run goal').textContent!.includes(running));

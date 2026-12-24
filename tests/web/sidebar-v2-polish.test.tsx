@@ -120,13 +120,13 @@ for (const size of ['desktop', 'drawer'] as const) {
       const nav = scroller(firstMenu)!;
       const list = scroller(chat)!;
       assert.ok(nav && list);
-      assert.notEqual(nav, list, '메뉴는 대화 목록과 함께 스크롤하지 않는다');
+      assert.ok(nav !== list, '메뉴는 대화 목록과 함께 스크롤하지 않는다');
       assert.equal(nav.tagName, 'NAV');
-      assert.equal(scroller(lastMenu), nav);
-      assert.equal(scroller(folders), list, '폴더도 목록 칸에 있다');
+      assert.ok(scroller(lastMenu) === nav);
+      assert.ok(scroller(folders) === list, '폴더도 목록 칸에 있다');
       assert.ok(classes(firstMenu.closest('nav > div')!).includes('shrink-0'), '메뉴 칸은 줄지 않는다');
       // 낮은 화면 — 목록 칸이 최소 높이에 닿으면 nav 가 메뉴와 목록을 함께 스크롤한다(잘리거나 닿지 못하는 메뉴가 없다)
-      assert.equal(list.parentElement, nav);
+      assert.ok(list.parentElement === nav);
       for (const want of ['flex', 'flex-col', 'overflow-y-auto', 'min-h-0', 'flex-1']) assert.ok(classes(nav).includes(want), `nav: ${want}`);
       for (const want of ['flex-1', 'overflow-y-auto', size === 'drawer' ? 'min-h-44' : 'min-h-36']) assert.ok(classes(list).includes(want), `목록: ${want}`);
       // 새 대화 · 검색은 nav 밖 — 늘 보인다

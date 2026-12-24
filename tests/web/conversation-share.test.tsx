@@ -98,7 +98,7 @@ test('미리보기·확인 없이는 게시할 수 없고, 게시는 previewId �
 
     // 범위를 바꾸면 미리보기·확인이 초기화된다
     await s.click(document.querySelector('input[value="link"]'));
-    assert.equal(document.querySelector('input[type="checkbox"]'), null);
+    assert.ok(document.querySelector('input[type="checkbox"]') === null);
     assert.equal(publish().disabled, true);
 
     await s.click(s.byText(t.preview));

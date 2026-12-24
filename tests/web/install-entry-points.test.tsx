@@ -125,7 +125,7 @@ test('확장 워크스페이스: 주소로 설치하면 설치된 목록을 다�
     assert.deepEqual(bodies(v), [{ address: ADDRESS }]);
     assert.equal(reads(v, EXT), before + 1);
     await v.click(inDialog(v, m.close));
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
     assert.deepEqual(v.intlErrors, []);
     assert.ok(!v.calls.some((c) => REMOVED.test(c.path)));
   } finally { await v.cleanup(); }
@@ -233,7 +233,7 @@ test('확장 워크스페이스: 모두 확인 → 모두 업데이트 — 볼 �
     assert.ok(li('bravo').includes(u.review.replace('{reason}', u.reviewReason.servers)));
     assert.ok(li('charlie').includes(u.review.replace('{reason}', u.reviewReason.choices)));
     assert.equal(listReads, 2, '목록은 끝에 한 번만 다시 읽는다');
-    assert.equal(inRow(v, 'alpha', u.apply), undefined, '끝난 업데이트는 다시 권하지 않는다');
+    assert.ok(inRow(v, 'alpha', u.apply) === undefined, '끝난 업데이트는 다시 권하지 않는다');
 
     // 검토로 남은 것은 그 줄의 업데이트 화면에서 마무리한다
     await v.click(inRow(v, 'bravo', u.apply));
@@ -326,7 +326,7 @@ test('확장 워크스페이스: 공개할 수 없는 원본에는 공유 버튼
     const shared: boolean[] = [];
     for (const e of extensions) shared.push((await share(e.name)) !== undefined);
     assert.deepEqual(shared, [true, false, false, true, false]);
-    assert.equal(await inRowMenu(v, 'uploaded-kit', ko.extensions.update.checkAria, { peek: true }), undefined, '올린 파일은 다시 읽을 수 없다');
+    assert.ok(await inRowMenu(v, 'uploaded-kit', ko.extensions.update.checkAria, { peek: true }) === undefined, '올린 파일은 다시 읽을 수 없다');
     assert.ok(await inRowMenu(v, 'git-kit', ko.extensions.update.checkAria, { peek: true }));
     await v.click((await share('git-kit', false))!);
     assert.equal(v.window.document.querySelector('[role="alert"]')!.textContent, ko.extensions.share.failed);
@@ -416,8 +416,8 @@ test('커스텀 에이전트의 빈 목록에서는 만들기 버튼을 한 번�
   });
   try {
     assert.ok(v.button(ko.customAgents.createNewAgent));
-    assert.equal(v.byText('button', ko.customAgents.newAgent), undefined);
-    assert.equal(v.byText('button', ko.extensions.installButton), undefined);
+    assert.ok(v.byText('button', ko.customAgents.newAgent) === undefined);
+    assert.ok(v.byText('button', ko.extensions.installButton) === undefined);
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });
@@ -445,7 +445,7 @@ test('확장 둘러보기: MCP 템플릿은 이름·인자로 계획을 만들�
     const [name, limit] = [...dialog(v)!.querySelectorAll('input')];
     assert.equal(name.value, 'docs-2');
     assert.ok(inDialog(v, ko.mcpCatalog.install).disabled);
-    assert.equal(dialog(v)!.querySelector('input[type="password"]'), null);
+    assert.ok(dialog(v)!.querySelector('input[type="password"]') === null);
     await v.type(limit, '3');
     await v.type(name, '-bad');
     assert.ok(inDialog(v, ko.mcpCatalog.install).disabled);
@@ -458,7 +458,7 @@ test('확장 둘러보기: MCP 템플릿은 이름·인자로 계획을 만들�
     await v.click(inDialog(v, m.apply.install));
     assert.deepEqual(bodies(v, `${PLANS}/${PLAN_ID}/apply`)[0]?.env, { 'mcp:Team_Docs': { KEY: 'test-placeholder' } });
     await v.click(inDialog(v, m.close));
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
     assert.ok(v.button(ko.mcpCatalog.installAnother));
     assert.ok(!v.calls.some((call) => call.path.includes('from-catalog')));
     assert.deepEqual(v.intlErrors, []);
@@ -482,7 +482,7 @@ test('확장 만들기: 스킬 업로드가 파일을 공통 설치 검토로 �
     assert.deepEqual(bodies(v), [{ file: { name: 'a.SKILL', content } }]);
     await v.click(inDialog(v, m.apply.install));
     await v.click(inDialog(v, m.close));
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });

@@ -80,9 +80,9 @@ test('끝난 답은 요약 알약 하나로 접히고, 펼치면 도구 카드�
     ].join(' · ');
     assert.equal(q(doc, 'turn-summary-text')!.textContent, expected);
     assert.equal(pill.getAttribute('aria-expanded'), 'false');
-    assert.equal(toolList(doc), null, '접힌 동안엔 도구 카드가 없다');
+    assert.ok(toolList(doc) === null, '접힌 동안엔 도구 카드가 없다');
     assert.ok(!view.text().includes('표로 정리하기로 했다.'), '접힌 동안엔 생각도 없다');
-    assert.equal(doc.querySelector('[data-shimmer]'), null, '끝난 답에는 흐르는 빛이 없다');
+    assert.ok(doc.querySelector('[data-shimmer]') === null, '끝난 답에는 흐르는 빛이 없다');
 
     await view.click(pill);
     assert.equal(pill.getAttribute('aria-expanded'), 'true');
@@ -93,7 +93,7 @@ test('끝난 답은 요약 알약 하나로 접히고, 펼치면 도구 카드�
 
     await view.click(pill);
     assert.equal(pill.getAttribute('aria-expanded'), 'false');
-    assert.equal(toolList(doc), null);
+    assert.ok(toolList(doc) === null);
 
     const meta = q(doc, 'answer-meta')!;
     assert.ok(meta.textContent!.includes('qwen-test'));
@@ -157,7 +157,7 @@ test('펼친 단계는 사람이 읽는 줄 — "웹 검색 · “검색어”" 
     assert.ok(searchDetails, '인자가 있는 줄은 펼칠 수 있다');
     assert.ok(searchDetails.textContent!.includes('{"query":"vLLM 처리량"}'));
     assert.ok(searchDetails.textContent!.includes('결과 3건'));
-    assert.equal(steps[2].querySelector('details'), null, '보일 인자 · 결과가 없으면 접힘도 없다');
+    assert.ok(steps[2].querySelector('details') === null, '보일 인자 · 결과가 없으면 접힘도 없다');
   });
 });
 
@@ -176,7 +176,7 @@ test('기록에서 연 답은 시간 없이 센 것만 — 펼칠 것이 없으�
     assert.equal(sourced.textContent, fill(A.summary.pages, { count: 3 }));
     assert.equal(thought.tagName, 'BUTTON', '생각이 있으면 펼칠 수 있다');
     assert.equal(thought.textContent, A.summary.thought);
-    assert.equal(q(doc, 'answer-elapsed'), null, '서버에 시간이 없어 표시하지 않는다');
+    assert.ok(q(doc, 'answer-elapsed') === null, '서버에 시간이 없어 표시하지 않는다');
     assert.ok(q(doc, 'answer-meta')!.textContent!.includes('qwen-test'));
   });
 });
@@ -187,7 +187,7 @@ test('다시 연 대화 — 서버가 저장한 소요 시간(responseTimeMs)이
     await view.settle();
     const [timed, untimed] = [...doc.querySelectorAll<HTMLElement>('[data-testid="answer-elapsed"]')];
     assert.equal(timed?.textContent, fill(A.elapsed, { seconds: '9.2' }), '저장된 9200ms');
-    assert.equal(untimed, undefined, '시간이 없는 답은 시간 없이');
+    assert.ok(untimed === undefined, '시간이 없는 답은 시간 없이');
     const pills = [...doc.querySelectorAll<HTMLElement>('[data-testid="turn-summary"]')];
     assert.ok(pills[0].textContent!.includes('9'), `알약에도 초: ${pills[0].textContent}`);
   }, {
@@ -241,7 +241,7 @@ test('생성 중엔 활동 한 줄 + 경과 초(흐르는 빛), 도구·승인�
     assert.ok(toolList(doc));
     await view.click(line);
     assert.equal(line.getAttribute('aria-expanded'), 'false');
-    assert.equal(toolList(doc), null, '누르면 접힌다');
+    assert.ok(toolList(doc) === null, '누르면 접힌다');
     await view.click(line);
     assert.equal(line.getAttribute('aria-expanded'), 'true');
     assert.ok(toolList(doc));
@@ -251,7 +251,7 @@ test('생성 중엔 활동 한 줄 + 경과 초(흐르는 빛), 도구·승인�
     });
     assert.equal(q(doc, 'activity-label')!.textContent, A.awaitingApproval);
     assert.equal(q(doc, 'activity-label')!.getAttribute('data-shimmer'), null, '승인을 기다리는 동안엔 빛을 흘리지 않는다');
-    assert.equal(q(doc, 'activity-elapsed'), null);
+    assert.ok(q(doc, 'activity-elapsed') === null);
     assert.ok(view.byText('button', ko.chatApproval.approve), '승인 카드는 그대로');
 
     await set(view, {
@@ -259,8 +259,8 @@ test('생성 중엔 활동 한 줄 + 경과 초(흐르는 빛), 도구·승인�
       activeTool: null,
       chatHistory: [{ role: 'user', content: '질문' }, { role: 'assistant', content: '부분 답', streaming: true }],
     });
-    assert.equal(q(doc, 'answer-pending'), null);
-    assert.equal(q(doc, 'activity-line'), null, '본문이 흐르면 활동 줄은 알약으로 접힌다');
+    assert.ok(q(doc, 'answer-pending') === null);
+    assert.ok(q(doc, 'activity-line') === null, '본문이 흐르면 활동 줄은 알약으로 접힌다');
     // 흐르는 중에도 알약이 초를 센다(시안 "검색 1회 · 3곳 읽음 · 6초") — 시작 시각부터 지금까지, 1초마다
     const liveText = () => q(doc, 'turn-summary-text')!.textContent!;
     const [searches, secs] = liveText().split(' · ');
@@ -321,7 +321,7 @@ test('시안 v2 결정분 — 활동 줄에 에이전트 이름을 넣지 않고
     assert.ok(toolList(doc), '생성 중 단계가 보인다');
 
     await set(view, { artifacts: [{ id: 'a1', kind: 'code', lang: 'html', title: 'dashboard', content: '<div>', streaming: false }] });
-    assert.equal(q(doc, 'activity-line'), null, '다 받으면 알약으로 돌아간다');
+    assert.ok(q(doc, 'activity-line') === null, '다 받으면 알약으로 돌아간다');
     assert.equal(q(doc, 'turn-summary')!.getAttribute('aria-expanded'), 'true', '흐르는 동안은 여전히 펼쳐 둔다');
 
     // S5 — 답이 끝나면 접힌다
@@ -334,7 +334,7 @@ test('시안 v2 결정분 — 활동 줄에 에이전트 이름을 넣지 않고
       turnToolCalls: [],
     });
     assert.equal(q(doc, 'turn-summary')!.getAttribute('aria-expanded'), 'false', '끝나면 알약으로 접힌다');
-    assert.equal(toolList(doc), null);
+    assert.ok(toolList(doc) === null);
   });
 });
 
@@ -380,7 +380,7 @@ test('멈춘 답 — 받은 데까지 두고 답 자리에 "멈춤" 안내 + 다
     assert.ok(stopped.textContent!.includes(ko.chatSocket.streamStopped));
     assert.ok(h.view.text().includes('부분 답변'), '받은 본문은 남는다');
     assert.equal(doc.querySelectorAll(`button[aria-label="${ko.chat.regenerate}"]`).length, 0, '재생성 아이콘은 안내의 단추와 겹치지 않게 뺀다');
-    assert.equal(q(doc, 'answer-elapsed'), null, '끊긴 답은 시간을 메타에 두지 않는다');
+    assert.ok(q(doc, 'answer-elapsed') === null, '끊긴 답은 시간을 메타에 두지 않는다');
 
     await h.view.click(h.view.button(ko.chat.regenerate));
     assert.deepEqual(h.ws().chats().map((c) => c.message), ['질문', '질문'], '같은 질문을 다시 보낸다');
@@ -414,7 +414,7 @@ test('답이 시작되기 전 오류 — 가운데 알약 대신 답 자리에 �
     assert.equal(details.getAttribute('aria-expanded'), 'false');
     assert.ok(!error.textContent!.includes(cause), '다시 누르면 접힌다');
     assert.ok(!error.textContent!.includes(A.keptPartial), '받은 본문이 없으면 "남겨 두었다" 고 하지 않는다');
-    assert.equal(doc.querySelector('div.flex.justify-center > .bg-danger-soft'), null, '가운데 빨간 알약은 없다');
+    assert.ok(doc.querySelector('div.flex.justify-center > .bg-danger-soft') === null, '가운데 빨간 알약은 없다');
 
     await h.view.click(h.view.button(A.retry));
     assert.deepEqual(h.ws().chats().map((c) => c.message), ['질문', '질문']);
@@ -438,12 +438,12 @@ test('도중 오류는 받은 본문 아래에 — 마지막 턴이 아니거나
     assert.equal(notes.length, 2);
     assert.ok(notes[0].closest('[data-testid="assistant-message"]'), '앞 답 블록 안');
     assert.ok(notes[0].textContent!.includes(A.keptPartial));
-    assert.equal(view.byText('button', A.retry), undefined, '지난 턴 · 첨부 질문은 다시 시도가 없다');
+    assert.ok(view.byText('button', A.retry) === undefined, '지난 턴 · 첨부 질문은 다시 시도가 없다');
 
     await set(view, {
       chatHistory: [{ role: 'user', content: '질문' }, { role: 'system', notice: true, content: ko.chatSocket.streamSuperseded }],
     });
     assert.ok(view.text().includes(ko.chatSocket.streamSuperseded), '대체 안내는 종전 안내 그대로');
-    assert.equal(q(doc, 'answer-stopped'), null);
+    assert.ok(q(doc, 'answer-stopped') === null);
   });
 });

@@ -94,7 +94,7 @@ test('머리줄 ☰ 는 탭바 "메뉴" 와 같은 드로어를 열고, 닫으�
     await v.until(() => drawer(v)!.contains(doc(v).activeElement), '포커스가 드로어 안');
     await v.press(drawer(v)!, 'Escape');
     await v.until(() => !drawer(v), '드로어 닫힘');
-    assert.equal(doc(v).activeElement, menu, '닫은 뒤 포커스는 ☰');
+    assert.ok(doc(v).activeElement === menu, '닫은 뒤 포커스는 ☰');
   } finally { await v.cleanup(); }
 });
 

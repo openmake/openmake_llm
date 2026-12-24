@@ -71,7 +71,7 @@ test('작업 상세 — 역할·지금 모델·사유·바꿀 모델과 네 선�
     const text = document.body.textContent ?? '';
     for (const s of [k.title, k.roles.agent, 'openrouter:vendor/model', k.reasons.INSUFFICIENT_CREDIT, 'local-llm:fixture-chat']) assert.ok(text.includes(s), `'${s}' 가 보인다`);
     assert.deepEqual(m.buttons(), [k.choices.local_once, k.choices.local_always, k.choices.retry, k.choices.abort]);
-    assert.equal(document.querySelector('input, textarea'), null, '자유 답 입력란이 없다');
+    assert.ok(document.querySelector('input, textarea') === null, '자유 답 입력란이 없다');
     assert.ok(!m.buttons().includes(messages.agentTasks.reject), '거절 버튼이 없다');
     assert.ok(!m.buttons().includes(messages.agentTasks.sendAnswer), '전송 버튼이 없다');
   } finally {

@@ -97,6 +97,28 @@ test('카나리: 누구의 일과 견준 기준선인지 적는다', async () =>
   }
 });
 
+test('카나리: 답에 달린 좋아요·싫어요를 적고, 견줄 기준이 없는 표면은 자동 강등이 반쪽임을 알린다 — 모르는 서버면 둘 다 없다', async () => {
+  const m = metrics();
+  const [live] = m.canary.live;
+  const draw = async (over: object, seen: object) => {
+    const v = await mount(frame(<CanaryDashboard config={config()} />), routes({ [`GET ${BASE}/metrics`]: () => ok({ ...m, canary: { ...m.canary, ...over, live: [{ ...live, observed: observed(seen) }] } }) }));
+    try {
+      await v.until(() => v.window.document.querySelector('[data-observed]') !== null, '관측');
+      assert.deepEqual(v.intlErrors, []);
+      return { row: v.window.document.querySelector('[data-observed]')!.textContent!, notice: testId(v, 'rsi-no-baseline')?.textContent };
+    } finally { await v.cleanup(); }
+  };
+  const text = (liked: number, disliked: number) => t.canary.feedback.replace('{liked}', String(liked)).replace('{disliked}', String(disliked));
+  const shown = await draw({ no_baseline: ['chat'] }, { liked: 0, disliked: 2 });
+  assert.ok(shown.row.includes(text(0, 2)), shown.row);
+  assert.equal(shown.notice, t.canary.noBaseline.replace('{surface}', t.surfaces.chat));
+  for (const [over, seen] of [[{}, {}], [{ no_baseline: [] }, { liked: 0, disliked: 0 }]]) {
+    const none = await draw(over, seen);
+    assert.ok(!none.row.includes(t.canary.feedback.split(' ')[0]), none.row);
+    assert.equal(none.notice, undefined);
+  }
+});
+
 test('카나리: 범위별로 적용 중인 수와 넘쳐서 빠진 횟수를 보인다 — 없으면 칸도 없다', async () => {
   const v = await mount(frame(<CanaryDashboard config={config()} />), routes());
   try {
@@ -108,7 +130,7 @@ test('카나리: 범위별로 적용 중인 수와 넘쳐서 빠진 횟수를 �
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
   const none = await mount(frame(<CanaryDashboard config={config()} />), routes({ [METRICS]: () => ok(emptyMetrics()) }));
-  try { assert.equal(testId(none, 'rsi-scopes'), null); } finally { await none.cleanup(); }
+  try { assert.ok(testId(none, 'rsi-scopes') === null); } finally { await none.cleanup(); }
 });
 
 test('카나리: 지침이 걸린 횟수와 자주 넘치는 범위 — 몇 번 넘친 것만으로 강조하지 않고, 이 수를 모르는 서버면 칸을 두지 않는다', async () => {
@@ -146,7 +168,7 @@ test('카나리: 아무것도 없으면 빈 상태, 주입이 꺼져 있으면 �
   const empty = await mount(frame(<CanaryDashboard config={config({ injection_enabled: false })} />), routes({ [METRICS]: () => ok(emptyMetrics()) }));
   try {
     for (const part of [t.canary.empty, t.canary.noDemotions, t.canary.injectionOff]) assert.ok(empty.text().includes(part), part);
-    assert.equal(empty.byText('button', t.canary.showParticipants), undefined, '참여자가 없으면 펼칠 것도 없다');
+    assert.ok(empty.byText('button', t.canary.showParticipants) === undefined, '참여자가 없으면 펼칠 것도 없다');
   } finally { await empty.cleanup(); }
 
   const v = await mount(frame(<CanaryDashboard config={config()} />), routes({

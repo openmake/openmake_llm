@@ -295,10 +295,10 @@ test('ArtifactFrame: 그 iframe 의 READY 에 지금 내용을 보내고, 내용
     assert.deepEqual(await nextMessage(ch1.port1), { type: ARTIFACT_FRAME_SHELL.DOCUMENT_TYPE, html: '<p>v1</p>' });
 
     await m.render('<p>v1</p>');
-    assert.equal(m.frame(), first, '같은 내용이면 그대로');
+    assert.ok(m.frame() === first, '같은 내용이면 그대로');
     await m.render('<p>v2</p>');
     const second = m.frame();
-    assert.notEqual(second, first, '내용이 바뀌면 새 iframe');
+    assert.ok(second !== first, '내용이 바뀌면 새 iframe');
     assert.equal(second.getAttribute('src'), ARTIFACT_FRAME_SHELL.PATH);
     m.dom.window.dispatchEvent(messageEvent(m.dom.window, { source: second.contentWindow, data: READY, ports: [ch2.port2] }));
     assert.deepEqual(await nextMessage(ch2.port1), { type: ARTIFACT_FRAME_SHELL.DOCUMENT_TYPE, html: '<p>v2</p>' });

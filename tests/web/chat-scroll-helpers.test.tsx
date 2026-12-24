@@ -33,8 +33,8 @@ function setup() {
 test('findScroller 는 overflow-y auto 조상을 고르고 바깥 overflow hidden 조상은 고르지 않는다', () => {
   const { dom, byId } = setup();
   try {
-    assert.equal(findScroller(byId('sentinel')), byId('scroller'));
-    assert.equal(findScroller(byId('scroller')), null, 'hidden 셸·main 은 스크롤러가 아니다');
+    assert.ok(findScroller(byId('sentinel')) === byId('scroller'));
+    assert.ok(findScroller(byId('scroller')) === null, 'hidden 셸·main 은 스크롤러가 아니다');
   } finally {
     dom.window.close();
   }
@@ -58,7 +58,7 @@ test('scrollToBottomOf 는 스크롤러의 scrollTop 만 scrollHeight 로 두고
 test('널 입력은 아무것도 하지 않는다', () => {
   const { dom } = setup();
   try {
-    assert.equal(findScroller(null), null);
+    assert.ok(findScroller(null) === null);
     assert.doesNotThrow(() => scrollToBottomOf(null));
   } finally {
     dom.window.close();

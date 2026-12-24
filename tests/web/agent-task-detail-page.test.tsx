@@ -98,7 +98,7 @@ test('list rows link to the task page instead of opening a modal', async () => {
     assert.deepEqual(env.replaced, []);
     const links = [...document.querySelectorAll<HTMLAnchorElement>('a')].filter((a) => a.getAttribute('href') === '/agent-tasks/t1');
     assert.ok(links.some((a) => a.textContent?.includes('write the weekly report')), 'the goal links to the task page');
-    assert.equal(document.querySelector('[role="dialog"]'), null, 'no detail modal');
+    assert.ok(document.querySelector('[role="dialog"]') === null, 'no detail modal');
   } finally {
     await env.cleanup();
   }
@@ -217,7 +217,7 @@ test('approving inside the step calls the approvals API and reloads the task', a
     assert.deepEqual(env.toasts.filter((t) => t.tone === 'error'), []);
     assert.ok(env.calls.some((c) => c.method === 'POST' && c.pathname === '/api/agent-tasks/approvals/ap-1/approve'), 'approve API called');
     assert.ok(detailLoads() > before, 'task re-read after the decision');
-    assert.equal(document.querySelector('[data-testid="step-approvals"]'), null, 'the decided approval leaves the step');
+    assert.ok(document.querySelector('[data-testid="step-approvals"]') === null, 'the decided approval leaves the step');
   } finally {
     await env.cleanup();
   }
