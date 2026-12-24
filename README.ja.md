@@ -249,7 +249,7 @@ flowchart TB
 | データ | パラメーター化した生 SQL による PostgreSQL(ORM なし)、Redis |
 | LLM | vLLM、LiteLLM ゲートウェイ、`openai` SDK |
 | エージェント・ツール | Model Context Protocol クライアント v2、Docker で隔離したサンドボックス |
-| ネイティブクライアント | macOS・Windows 版の OpenMake Code デスクトップアプリ（Rust、Tauri 2）は [openmake/openmake_code](https://github.com/openmake/openmake_code) で開発しています。`apps/cli` の Node CLI は `packages/local-bridge-core` を利用します。SwiftUI の iOS クライアントは開発中です。 |
+| ネイティブクライアント | macOS・Windows 版の OpenMake Code デスクトップアプリ（Rust、Tauri 2）は [openmake/openmake_code](https://github.com/openmake/openmake_code) で開発しています。OpenMake Code は 0.9.0 から、Windows でのローカルブラウザー操作を無効にしています。`apps/cli` の Node CLI は `packages/local-bridge-core` を利用し、この変更の影響を受けません。SwiftUI の iOS クライアントは開発中です。 |
 
 ### 設計原則
 
