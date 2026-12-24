@@ -45,7 +45,7 @@ test('기다리는 것이 없거나, 아직 없는 서버(404)거나, 읽지 못
     try {
       await v.until(() => v.calls.some((c) => c.path === `${BASE}/candidates?status=gated&limit=1`), '물어봄');
       await v.settle();
-      assert.equal(testId(v, 'rsi-pending'), null);
+      assert.ok(testId(v, 'rsi-pending') === null);
       assert.ok(v.text().includes(ko.approvals.title));
     } finally { await v.cleanup(); }
   }
@@ -56,7 +56,7 @@ test('관리자가 아니면 묻지도 보이지도 않는다', async () => {
   const v = await open({ [LIST]: waiting(3) });
   try {
     await v.settle();
-    assert.equal(testId(v, 'rsi-pending'), null);
+    assert.ok(testId(v, 'rsi-pending') === null);
     assert.deepEqual(v.calls.filter((c) => c.path.includes('rsi')), []);
   } finally { await v.cleanup(); }
 });

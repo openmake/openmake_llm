@@ -61,6 +61,7 @@
         "hypothesis": "파일을 고치기 전에 읽으면 편집 실패가 준다",
         "verdict": "pass",
         "judged_at": "2026-12-25T01:00:00.000Z",
+        "judgment_outdated": false,
         "step": null,
         "step_changed_at": null,
         "paused_at": null,
@@ -85,6 +86,7 @@
       "hypothesis": "파일을 고치기 전에 읽으면 편집 실패가 준다",
       "verdict": "pass",
       "judged_at": "2026-12-25T01:00:00.000Z",
+      "judgment_outdated": false,
       "step": null,
       "step_changed_at": null,
       "paused_at": null,
@@ -266,14 +268,18 @@
           "event": null,
           "by": "<사용자 id>",
           "at": "…",
-          "reason": "…"
+          "reason": "…",
+          "reasons": [],
+          "observed": null
         },
         {
           "step": "canary:admin",
           "event": null,
           "by": "<사용자 id>",
           "at": "…",
-          "reason": "…"
+          "reason": "…",
+          "reasons": [],
+          "observed": null
         }
       ],
       "observed": null
@@ -410,6 +416,7 @@
     "cycle_blocked": null,
     "canary": {
       "participants": 4,
+      "no_baseline": ["chat"],
       "paused": 0,
       "live": [
         {
@@ -437,7 +444,8 @@
           "reasons": [
             "success_drop"
           ],
-          "note": "…"
+          "note": "…",
+          "observed": null
         }
       ],
       "scopes": [
@@ -487,6 +495,8 @@
     },
     "safety_events": 0,
     "safety_users": 0,
+    "liked": 3,
+    "disliked": 1,
     "violations": []
   },
   "canary": {
@@ -514,5 +524,54 @@
     "active": false,
     "retention_days": 90,
     "deleted": 12
+  },
+  "suggestions": {
+    "suggestions": [
+      {
+        "id": "12",
+        "kind": "merge",
+        "surface": "chat",
+        "scope": { "type": "agent", "id": "coder" },
+        "reasons": ["duplicate"],
+        "status": "open",
+        "members": [{ "candidate_id": "31", "kind": "prompt", "scope": { "type": "agent", "id": "coder" }, "target": null, "content": "…", "status": "active" }],
+        "draft": { "content": "합친 글", "hypothesis": "…", "generator_model": "…" },
+        "rubric_id": null,
+        "issue": null,
+        "decided_by": null,
+        "decided_at": null,
+        "note": null,
+        "result_candidate_id": null,
+        "created_at": "2026-12-25T03:05:00.000Z"
+      }
+    ]
+  },
+  "issues": {
+    "suggestions": [
+      {
+        "id": "20",
+        "kind": "issue",
+        "surface": "agent_task",
+        "scope": { "type": "task_type", "id": "sandbox:interactive" },
+        "reasons": ["widespread_error"],
+        "status": "open",
+        "members": [],
+        "draft": null,
+        "rubric_id": "8",
+        "issue": { "title": "문서 변환 도구가 되풀이해 시간을 넘긴다", "body": "## 무엇이 잘못되나\n…", "generator_model": "…" },
+        "decided_by": null,
+        "decided_at": null,
+        "note": null,
+        "result_candidate_id": null,
+        "created_at": "2026-12-25T03:05:00.000Z"
+      }
+    ]
+  },
+  "decidedSuggestion": {
+    "id": "12",
+    "kind": "merge",
+    "status": "accepted",
+    "result_candidate_id": "57",
+    "retired_candidate_id": null
   }
 }

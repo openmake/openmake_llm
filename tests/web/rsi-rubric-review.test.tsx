@@ -27,7 +27,7 @@ test('초안마다 루브릭 네 항목과 근거를 나란히 보인다 — 신
   const v = await open([rubric('4'), rubric('5', { users: 1, evidence_summary: { ...detail().evidence!, users: 1 } })]);
   try {
     for (const part of ['행동 4', '있는 파일을 고칠 때', '새 파일은 아니다', '빈 폴더에서 시작', '사용자 3명에게서 나온 신호 9건', t.detail.noKinds, 'sandbox:interactive']) assert.ok(card(v, '4').textContent!.includes(part), part);
-    assert.equal(card(v, '4').querySelector('[data-testid="rsi-narrow-evidence"]'), null);
+    assert.ok(card(v, '4').querySelector('[data-testid="rsi-narrow-evidence"]') === null);
     assert.ok(card(v, '5').textContent!.includes('tool=edit_file error_kind=not_found') && !card(v, '5').textContent!.includes(t.detail.noKinds));
     assert.equal(card(v, '5').querySelector('[data-testid="rsi-narrow-evidence"]')!.textContent, t.detail.oneUser);
     assert.deepEqual(v.intlErrors, []);
@@ -44,7 +44,7 @@ test('받아들이기: 사유 없이는 막히고, 확인 창이 무슨 일이 �
     assert.equal(dialog(v)!.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled, true, '사유 없음');
     await confirmWith(v, '남의 정보가 없음');
     await v.until(() => v.text().includes(t.rubrics.empty), '검토할 것이 없어짐');
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
     assert.deepEqual(v.calls.filter((c) => c.method === 'POST').map((c) => c.body), [{ decision: 'accept', reason: '남의 정보가 없음' }]);
   } finally { await v.cleanup(); }
 });
@@ -55,7 +55,7 @@ test('물리기는 누출을 묻지 않고, 그사이 후보가 되었으면(409
   const v = await open([rubric('4')], { [REVIEW]: () => fail(409, 'CONFLICT', '이미 후보로 옮겨진 루브릭입니다') });
   try {
     await v.click(button(v, '4', 'reject')!);
-    assert.equal(testId(v, 'rsi-leak-check'), null);
+    assert.ok(testId(v, 'rsi-leak-check') === null);
     const before = lists(v).length;
     await confirmWith(v, '근거가 약함');
     await v.until(() => dialog(v) === null, '닫힘');

@@ -70,7 +70,7 @@ test('후보 큐: 로딩 → 빈 상태', async () => {
     assert.match(v.window.document.querySelector('[role="status"]')!.textContent!, new RegExp(t.state.loading));
     release();
     await v.until(() => v.text().includes(t.queue.empty), '빈 상태');
-    assert.equal(v.window.document.querySelector('[role="alert"]'), null);
+    assert.ok(v.window.document.querySelector('[role="alert"]') === null);
   } finally { await v.cleanup(); }
 });
 
@@ -83,13 +83,13 @@ test('후보 큐: 오류는 이유와 다시 시도를 보이고, 경로가 없�
     broken = false;
     await v.click(v.button(t.state.retry));
     await v.until(() => v.window.document.querySelector('[data-candidate="12"]') !== null, '다시 읽음');
-    assert.equal(v.window.document.querySelector('[role="alert"]'), null);
+    assert.ok(v.window.document.querySelector('[role="alert"]') === null);
   } finally { await v.cleanup(); }
 
   const old = await mountQueue({ [`GET ${BASE}/candidates`]: () => fail(404, 'NOT_FOUND', 'x') });
   try {
     await old.until(() => old.text().includes(t.state.unavailable), '없는 서버');
-    assert.equal(old.window.document.querySelector('[role="alert"]'), null);
+    assert.ok(old.window.document.querySelector('[role="alert"]') === null);
   } finally { await old.cleanup(); }
 });
 
@@ -152,7 +152,7 @@ test('kill-switch: 사유가 없으면 막히고, 사유를 적으면 보내고 
 
     await confirmWith(v, ' 답변이 이상해짐 ');
     await v.until(() => testId(v, 'rsi-kill-switch')!.textContent!.includes(t.kill.stateEngaged), '중단됨');
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
     await v.click(v.button(t.kill.release));
     await confirmWith(v, '고침');
     await v.until(() => testId(v, 'rsi-kill-switch')!.textContent!.includes(t.kill.stateReleased), '풀림');
@@ -170,7 +170,7 @@ test('kill-switch: 실패하면 적은 사유를 남긴 채 이유를 보이고,
     assert.match(dialog(v)!.querySelector('[role="alert"]')!.textContent!, /저장하지 못함/);
     assert.equal(dialog(v)!.querySelector('textarea')!.value, '멈춤');
     await v.click(v.button(t.dialog.cancel));
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
   } finally { await v.cleanup(); }
 
   const env = await mountKill({ [`GET ${BASE}/kill-switch`]: () => ok(killSwitch({ engaged: true, source: 'env', updatedAt: null })) });

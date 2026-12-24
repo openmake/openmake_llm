@@ -11,10 +11,10 @@ import { CLIENT_TIMING } from "@/lib/config";
 import { RSI_LIVE_STEPS, RSI_METRICS_DEFAULT_DAYS, RsiAdminApi, rsiKeys, type RsiConfig, type RsiMetrics } from "@/lib/rsi-admin";
 import { candidateHref } from "./candidate-queue";
 import { ObservedTable } from "./observed-table";
-import { Actor, PausedBadge, ReasonList, RsiEmpty, RsiQuery, ScopeLabel, UntrustedText, useRsiFormat } from "./rsi-ui";
+import { Actor, PausedBadge, ReasonList, RsiEmpty, RsiQuery, ScopeLabel, StageCause, UntrustedText, useRsiFormat } from "./rsi-ui";
 
 export function CanaryDashboard({ config }: { config: RsiConfig | null | undefined }) {
-  const { t, canaryLimits } = useRsiFormat();
+  const { t, label, canaryLimits } = useRsiFormat();
   const query = useQuery({
     queryKey: rsiKeys.metrics(RSI_METRICS_DEFAULT_DAYS), queryFn: () => RsiAdminApi.metrics(RSI_METRICS_DEFAULT_DAYS),
     staleTime: 0, refetchInterval: CLIENT_TIMING.RSI_CANARY_REFRESH_MS,
@@ -32,6 +32,7 @@ export function CanaryDashboard({ config }: { config: RsiConfig | null | undefin
         {({ canary, days }) => (
           <>
             <PausedNotice canary={canary} />
+            {canary.no_baseline?.map((surface) => <p key={surface} role="status" data-testid="rsi-no-baseline" className="rounded-lg bg-warn-soft px-4 py-3 text-sm text-fg">{t("canary.noBaseline", { surface: label("surfaces", surface) })}</p>)}
             <LiveSteps live={canary.live} />
             <ScopeLoad scopes={canary.scopes} days={days} />
             <Demotions demotions={canary.demotions} days={days} />
@@ -150,7 +151,7 @@ function Demotions({ demotions, days }: { demotions: RsiMetrics["canary"]["demot
                   <Td className="text-xs"><Link href={candidateHref(d.candidate_id)} className="text-accent hover:underline">#{d.candidate_id}</Link></Td>
                   <Td className="whitespace-nowrap text-xs">{label("steps", d.from)}</Td>
                   <Td className="min-w-16 text-xs">{d.by?.startsWith("system:") ? <StatusBadge tone="warning" label={<Actor by={d.by} />} /> : <Actor by={d.by} />}</Td>
-                  <Td className="min-w-48 text-xs"><ReasonList codes={d.reasons} />{d.note && <UntrustedText text={d.note} />}</Td>
+                  <Td className="min-w-48 text-xs"><StageCause {...d}><ReasonList codes={d.reasons} />{d.note && <UntrustedText text={d.note} />}</StageCause></Td>
                 </tr>
               ))}
             </tbody>
