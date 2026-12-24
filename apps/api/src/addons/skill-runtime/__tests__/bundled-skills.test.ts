@@ -49,7 +49,7 @@ describe('폴더에서 읽기', () => {
             expect(() => readBundledSkill(root)).toThrow('name·description');
             fs.writeFileSync(path.join(root, 'SKILL.md'), '---\nname: A\ndescription: b\n---\n본문\n');
             const skill = readBundledSkill(root);
-            expect(skill).toMatchObject({ name: 'A', content: '본문', triggers: [], category: 'general' });
+            expect(skill).toMatchObject({ name: 'A', content: '본문', goalWords: [], category: 'general' });
             expect(skill.files.map((f) => f.relPath)).toEqual(['scripts/a.py']);
         } finally {
             fs.rmSync(root, { recursive: true, force: true });
@@ -87,7 +87,11 @@ describe('작업 목표에 맞는 안내', () => {
         expect(block).toContain(score.description);
     });
 
-    it.each(['분기 실적 발표 슬라이드 만들어줘', '이 악보의 조성을 알려줘', '', '   '])('아니면 붙이지 않는다: "%s"', async (goal) => {
+    it.each([
+        '분기 실적 발표 슬라이드 만들어줘', '이 악보의 조성을 알려줘', '', '   ',
+        // 낱말의 일부만 같거나, 악보 이야기가 아닌 말
+        '다음 중 옳은 것을 고르는 오선택 문제로 PPT 만들어줘', '팀을 찬양하는 어조로 슬라이드 만들어줘', 'landslide 연구에 쓴 sheet music 이야기',
+    ])('아니면 붙이지 않는다: "%s"', async (goal) => {
         const find = jest.fn(found);
         expect(await buildBundledSkillBlock(goal, find)).toBe('');
         expect(find).not.toHaveBeenCalled();
