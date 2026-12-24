@@ -28,13 +28,15 @@ import type { getUnifiedDatabase } from '../../data/models/unified-database';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { extractAndStripArtifacts } from '../../llm/artifact-parser';
 import { applyReportRender } from '../chat-service/report-block';
-import { AGENT_TASK_INCOMPLETE_MARKER, getAgentTaskVerifyFailedNudge, getAgentTaskTestsFailedNudge } from '../../prompts/agent-task-prompt';
+import { AGENT_TASK_INCOMPLETE_MARKER, getAgentTaskTestsFailedNudge } from '../../prompts/agent-task-prompt';
+import { getAgentTaskVerifyFailedNudge } from '../../prompts/agent-task-environment';
 import { getVerifyHeldAnswerNote } from '../../prompts/agent-task-turn-loop';
 import { AGENT_TASK_TURN_LOOP } from '../../config/agent-task-turn-loop';
 import { judgeGoal, judgeCallFailure, shouldRetryJudgeInternally, buildJudgeExecutionContext, buildJudgeArtifactSummary, withUserRejectionsJudgeNote, withWorkspaceJudgeNote, type JudgeOutcome, type JudgeUserRejection } from './goal-judge';
 import { AgentTaskApprovalRepository } from '../../data/repositories/agent-task-approval-repository';
 import { getPool } from '../../data/models/unified-database';
 import { verifyCodeArtifacts } from './deliverable-verify';
+import { workspaceResultFiles } from './workspace-result-files';
 import { verifyWorkspaceTests } from './workspace-test-verify';
 import { combineVerification, VERIFICATION_FAILED_ERROR, type VerificationStatus } from './verification-status';
 import { persistArtifactSteps, persistJudgeStep, persistVerifySkippedStep, verifyExhaustedMessage } from './task-steps';
@@ -206,7 +208,7 @@ export async function finalizeTask(input: FinalizeInput): Promise<FinalizeOutcom
                 if (canRetry('deliverable', AGENT_TASK_LIMITS.VERIFY_DELIVERABLE_MAX_RETRIES)) {
                     logger.info(`[AgentTask] 산출물 검증 실패 → 자가수정 유도: ${taskId} (수정 요청 ${input.verifyRetries.deliverable + 1})`);
                     if (input.hold) input.hold.answer = input;
-                    return { kind: 'verify_retry', stepNumber, nudge: getAgentTaskVerifyFailedNudge(verify.report), gate: 'deliverable' };
+                    return { kind: 'verify_retry', stepNumber, nudge: getAgentTaskVerifyFailedNudge(verify.report, await workspaceResultFiles(taskRuntime)), gate: 'deliverable' };
                 }
                 exhaustedGates.push('deliverable');
             }

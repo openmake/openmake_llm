@@ -32,14 +32,8 @@ export function skillComponentStore(db: StoreDb): SkillComponentStore {
         withRetry(() => db.query<T>(sql, params), { operation: sql.substring(0, 50) });
 
     /** 번들 파일을 입력과 같게 맞춘다 — 새 판에 없는 파일은 지운다 */
-    const writeAssets = async (skillId: string, assets: InstalledSkillInput['assets']): Promise<void> => {
-        await db.query(
-            `DELETE FROM skill_assets WHERE skill_id = $1 AND NOT (rel_path = ANY($2::text[]))`,
-            [skillId, assets.map((a) => a.relPath)],
-        );
-        const repo = new SkillAssetRepository(db as unknown as Pool);
-        for (const a of assets) await repo.upsert({ skillId, relPath: a.relPath, contentType: a.contentType, content: a.content });
-    };
+    const writeAssets = (skillId: string, assets: InstalledSkillInput['assets']): Promise<void> =>
+        new SkillAssetRepository(db as unknown as Pool).replaceAll(skillId, assets);
     /** 저장 메타 — 업데이트가 같은 행을 찾는 식별자를 함께 남긴다 */
     const installedMeta = (input: InstalledSkillInput): string => JSON.stringify({ ...input.manifestMeta, componentId: input.componentId });
     const insertManifest = (id: string, input: InstalledSkillInput) => db.query(

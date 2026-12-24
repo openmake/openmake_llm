@@ -46,6 +46,20 @@ interface VerifyResult {
 const MAX_REPORT_CHARS = 2000;
 
 /**
+ * 실행 환경이 내는 경고 — 성공한 실행에도 나온다. 판정은 종료 코드로만 하지만, 보고에 남으면 모델이 이것을 고칠 오류로 읽는다
+ * (2026-12-24 운영: soffice·fontconfig 의 읽기 전용 홈 경고가 보고를 채워 진짜 오류가 잘렸다).
+ */
+const ENVIRONMENT_NOISE = [/^Fontconfig (error|warning): /i, /dconf-(CRITICAL|WARNING)/, /failed to launch javaldx/];
+
+/** 실패한 실행의 보고 — 환경 경고를 빼고 **끝부분**을 남긴다. 파이썬·노드 모두 오류의 까닭을 맨 뒤에 적는다. */
+export function failureReport(r: { stdout: string; stderr: string; exitCode: number | null; timedOut?: boolean }): string {
+    const clean = (text: string): string => text.split('\n').filter((line) => !ENVIRONMENT_NOISE.some((re) => re.test(line))).join('\n').trim();
+    const text = clean(r.stderr) || clean(r.stdout) || '(출력 없음)';
+    const head = r.timedOut ? '시간 초과' : `종료 코드 ${r.exitCode}`;
+    return `[${head}]\n${text.length > MAX_REPORT_CHARS ? `…${text.slice(-MAX_REPORT_CHARS)}` : text}`;
+}
+
+/**
  * 코드 산출물을 샌드박스에서 문법/컴파일 검사. 절대 throw 하지 않음(fail-open).
  */
 export async function verifyCodeArtifacts(
@@ -74,8 +88,7 @@ export async function verifyCodeArtifacts(
                 const r = await runtime.execRaw(mode === 'run' ? check.runCmd(file) : check.cmd(file));
                 checked++;
                 if (r.exitCode !== 0 || r.timedOut) {
-                    const err = (r.stderr || r.stdout || '(no output)').trim().slice(0, MAX_REPORT_CHARS);
-                    failures.push(`### ${a.title || a.id} (${a.lang})\n${err}`);
+                    failures.push(`### ${a.title || a.id} (${a.lang})\n${failureReport(r)}`);
                     logger.info(`[Verify] 산출물 ${mode === 'run' ? '실행' : '문법'} 검사 실패: ${a.id} (${a.lang})`);
                 }
             } catch (e) {
@@ -86,7 +99,7 @@ export async function verifyCodeArtifacts(
             }
         }
         if (failures.length === 0) return { ok: true, status: checked === targets.length ? 'passed' : 'inconclusive', report: '' };
-        return { ok: false, status: 'failed', report: failures.join('\n\n').slice(0, MAX_REPORT_CHARS) };
+        return { ok: false, status: 'failed', report: failures.join('\n\n') };
     } catch (e) {
         logger.warn(`[Verify] 검증 전체 실패 — fail-open: ${e instanceof Error ? e.message : e}`);
         return { ok: true, status: 'inconclusive', report: '' };

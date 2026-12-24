@@ -72,7 +72,7 @@ export interface SkillRuntime {
      * 스킬 add-on 이 맡는다(2026-10-18 저장 계층 이전). 없으면 undefined — 작업 도구에 절차 스킬을 노출하지 않는다.
      */
     proceduralHooks(userId: string): ProceduralHooks | undefined;
-    /** 작업 시스템 프롬프트의 절차 스킬 안내 블록(목표와 비슷한 저장 절차) — 없으면 빈 문자열 */
+    /** 작업 시스템 프롬프트의 절차 안내 블록(목표에 맞는 준비된 스킬 · 목표와 비슷한 저장 절차) — 없으면 빈 문자열 */
     buildProceduralSkillBlock(userId: string, goal: string): Promise<string>;
 }
 

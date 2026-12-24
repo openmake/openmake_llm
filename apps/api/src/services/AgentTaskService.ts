@@ -48,8 +48,7 @@ import { partialResultOf } from './agent-task/turn-call';
 import { injectTaskInputs } from './agent-task/task-inputs';
 import { finalizeTask, finalizeMaxTurnsExhausted, type VerifyHold } from './agent-task/finalize';
 import { initialVerifyRetries, bumpVerifyRetries } from './agent-task/verify-retry';
-import { spreadsheetEngineAvailable } from './agent-task/spreadsheet-verify';
-import { SPREADSHEET_VERIFY } from '../config/agent-task-spreadsheet-verify';
+import { sandboxEnvironment } from './agent-task/sandbox-environment';
 import { buildJudgeToolEvidence } from './agent-task/goal-judge';
 import { loadChainContext, gateTurnWithContinuation, prepareSegmentWorkspace, effectiveSegmentTimeoutMs, finishIfAlreadyContinued } from './agent-task/continuation-hook';
 import { cleanupTaskRun } from './agent-task/run-cleanup';
@@ -319,9 +318,9 @@ export class AgentTaskService {
                     });
                     // 새 대화(resume 아님)면 system 에 작업환경 안내 주입 — 로컬 실행기는 연결 폴더 기준(컨테이너 안내는 /workspace·브라우저 전제).
                     if (!input.resume && conversation[0]?.role === 'system') {
-                        // 계산 엔진 탐지는 던지지 않는다(실패는 없음으로) — 이 try 안에서 실패해 샌드박스가 꺼지는 일이 없게.
+                        // 설치 목록·계산 엔진 조회는 던지지 않는다(실패는 없음으로) — 이 try 안에서 실패해 샌드박스가 꺼지는 일이 없게.
                         conversation[0].content += remoteExecutor ? getLocalExecutorGuidance({ browser: remoteExecutor.isBrowserEnabled })
-                            : getTaskSandboxGuidance({ spreadsheetEngine: (await spreadsheetEngineAvailable(taskRuntime)) ? SPREADSHEET_VERIFY.ENGINE_COMMAND : undefined });
+                            : getTaskSandboxGuidance(await sandboxEnvironment(taskRuntime));
                         // 로컬 실행기 worktree 격리가 걸렸으면 작업 브랜치·작업 폴더(연결 폴더 기준)를 알린다(사용자 검토 지점).
                         const isolated = remoteExecutor?.isolatedBranch;
                         if (isolated) conversation[0].content += getWorktreeIsolationNote(isolated, remoteExecutor?.isolatedPath);

@@ -108,12 +108,44 @@ RUN apt-get update \
 # 엑셀 계산 엔진(2026-12-16) — openpyxl 로 만든 .xlsx 에는 수식의 계산값이 없어, 모델도 완료 판정도 수식 글자만 보고
 # "열면 같은 값" 이라고 믿었다(합계 수식이 첫 품목만 더해 1,522,500 인데 답변은 4,439,000). 완료 관문의 엑셀 검증
 # (services/agent-task/spreadsheet-verify)과 모델이 `soffice --headless --convert-to xlsx` 로 다시 계산해 값을 확인하는 데 쓴다.
-# 화면 없는 Calc 만 넣는다(층 약 300MB — 실측 298MB, Impress 를 더하면 +18MB). 샌드박스 조건(network none·읽기 전용 루트·
+# 화면 없는 Calc 만 넣는다(층 약 300MB — 실측 298MB, 슬라이드용 Impress 는 아래 층에서 더한다). 샌드박스 조건(network none·읽기 전용 루트·
 # 메모리 1g·non-root)에서 프로필을 /tmp 에 두고 돈다(-env:UserInstallation=file:///tmp/…). 앞의 큰 층을 다시 만들지 않게 마지막에 둔다.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libreoffice-calc-nogui \
     && apt-get clean && rm -rf /var/lib/apt/lists/* \
     && soffice --version
+
+# 슬라이드를 그려 보고 악보를 다시 그리는 도구(2026-12-24, 층 합계 약 50MB) — 만든 .pptx 를 이미지로 확인할 길이 없어 잘림·겹침·빈 그림을
+# 그대로 내보냈고, 기보 도구가 없어 악보 작업이 도구를 찾다 턴을 다 썼다. 앞의 큰 층을 다시 만들지 않게 마지막에 둔다.
+# - libreoffice-impress-nogui: .pptx → PDF(PyMuPDF 로 PNG). Calc 와 본체를 함께 써 +22MB.
+# - 나눔고딕 ExtraBold: 화면용 큰 가사. fonts-nanum-extra 는 다른 글꼴까지 85MB 라 이 파일(5.6MB, OFL)과 저작권 고지만 꺼낸다.
+# - verovio(LGPL-3.0, 기보 → SVG, +20MB)·resvg-py(MIT, SVG → 투명 PNG, +3MB). LilyPond 는 130MB 대에 한 장 1초가 넘어 쓰지 않는다(Verovio 0.1초).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libreoffice-impress-nogui \
+    && cd /tmp && apt-get download fonts-nanum-extra && dpkg-deb -x fonts-nanum-extra_*.deb nanum-extra \
+    && cp nanum-extra/usr/share/fonts/truetype/nanum/NanumGothicExtraBold.ttf /usr/share/fonts/truetype/nanum/ \
+    && mkdir -p /usr/share/doc/fonts-nanum-extra && cp nanum-extra/usr/share/doc/fonts-nanum-extra/copyright /usr/share/doc/fonts-nanum-extra/ \
+    && rm -rf /tmp/nanum-extra /tmp/fonts-nanum-extra_*.deb \
+    && apt-get clean && rm -rf /var/lib/apt/lists/* \
+    && VIRTUAL_ENV=/opt/pyenv uv pip install --no-cache verovio==6.5.0 resvg-py==0.6.0
+
+# 샌드박스는 홈까지 읽기 전용이다(쓸 수 있는 곳은 /tmp 와 /workspace) — 쓰는 자리를 /tmp 로 옮긴다.
+# - LibreOffice 프로필: 홈에 못 만들면 시작하지 못한다(exit 77, "User installation could not be completed").
+#   -env:UserInstallation 을 주면 그쪽이 이긴다. dconf 설정층은 홈에 쓰려다 경고만 내므로 뺀다.
+# - fontconfig 캐시: 이미지가 저장되면서 폴더 시각의 소수점 이하가 잘려, 빌드 때 만든 캐시는 늘 낡은 것으로 판정된다. 쓸 곳이 없으면
+#   글꼴을 찾을 때마다 경고가 수십 줄 나와 진짜 오류를 덮는다. 첫 호출이 /tmp 에 새로 만든다(0.05초, 1MB).
+RUN cd /usr/lib/libreoffice/program \
+    && sed -i 's#^UserInstallation=.*#UserInstallation=file:///tmp/libreoffice#' bootstraprc \
+    && grep -qx 'UserInstallation=file:///tmp/libreoffice' bootstraprc \
+    && sed -i 's# dconf:\*##' fundamentalrc && ! grep -q 'dconf:' fundamentalrc \
+    && printf '%s\n' '<?xml version="1.0"?>' '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">' \
+        '<fontconfig><cachedir>/tmp/fontconfig</cachedir></fontconfig>' > /etc/fonts/local.conf
+
+# 설치 목록 — 작업 에이전트의 첫 안내에 실린다. 모든 설치가 끝난 뒤에 이미지에서 직접 확인해 적는다(이 뒤에 설치하는 층을 두지 말 것).
+COPY inventory.py /opt/task-runtime/inventory.py
+RUN python3 /opt/task-runtime/inventory.py > /opt/task-runtime/inventory.txt \
+    && chmod -R a+rX /opt/task-runtime && rm -rf /tmp/fontconfig \
+    && cat /opt/task-runtime/inventory.txt
 
 USER node
 WORKDIR /workspace
