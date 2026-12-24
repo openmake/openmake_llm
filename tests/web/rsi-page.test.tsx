@@ -16,7 +16,7 @@ const t = ko.adminRsi;
 const identity = (role: 'admin' | 'user') =>
   useAppStore.setState({ authResolved: true, auth: { currentUser: { id: '7', email: 'name@example.com', name: 'a', role }, isGuestMode: false } });
 const page = <AdminLayout><AdminRsiPage /></AdminLayout>;
-const VIEWS = ['', 'view=canary', 'view=metrics', 'view=lineage', 'view=settings'];
+const VIEWS = ['', 'view=rubrics', 'view=cycles', 'view=canary', 'view=metrics', 'view=lineage', 'view=settings'];
 
 test('관리자가 아니면 화면도 없고 RSI 경로를 부르지도 않는다', async () => {
   identity('user');
@@ -38,7 +38,7 @@ test('주소에 따라 보기를 바꾸고, 어느 보기에서나 전체 중단
     assert.deepEqual([...nav().querySelectorAll('a')].map((a) => a.getAttribute('href')), VIEWS.map((s) => `/admin/rsi${s && `?${s}`}`));
     assert.equal(testId(v, 'rsi-off'), null);
     for (const [search, shown] of [
-      ['view=canary', t.canary.participantsHelp], ['view=metrics', t.metrics.sealedTrend], ['view=lineage', t.lineage.empty], ['view=settings', t.settings.title],
+      ['view=rubrics', '행동 4'], ['view=cycles', t.cycles.runHelp], ['view=canary', t.canary.participantsHelp], ['view=metrics', t.metrics.sealedTrend], ['view=lineage', t.lineage.open], ['view=settings', t.settings.title],
       ['candidate=12', t.detail.promptBlock], ['view=nope', t.queue.th.proposal],
     ]) {
       await v.rerender(frame(page, { client, search }));
@@ -55,7 +55,8 @@ test('RSI 가 꺼져 있으면(기본값) 꺼져 있다고 알리고 어느 보�
   const off: Routes = {
     [`GET ${BASE}/config`]: () => ok(config({ enabled: false, injection_enabled: false })),
     [`GET ${BASE}/candidates`]: () => ok(queue([])),
-    [`GET ${BASE}/metrics`]: () => ok(emptyMetrics()),
+    [`GET ${BASE}/metrics`]: () => ok({ ...emptyMetrics(), cycle_blocked: 'disabled' }),
+    [`GET ${BASE}/rubrics`]: () => ok({ rubrics: [] }),
     [`GET ${BASE}/kill-switch`]: () => ok(killSwitch({ source: 'none', updatedAt: null })),
   };
   for (const search of VIEWS) {
@@ -72,7 +73,7 @@ test('RSI 가 꺼져 있으면(기본값) 꺼져 있다고 알리고 어느 보�
 
 test('아직 배포되지 않은 서버(모두 404)는 오류가 아니라 빈 상태다', async () => {
   identity('admin');
-  const missing = Object.fromEntries(['config', 'kill-switch', 'candidates', 'candidates/12', 'metrics'].map((p) => [`GET ${BASE}/${p}`, () => fail(404, 'NOT_FOUND', 'Not Found')]));
+  const missing = Object.fromEntries(['config', 'kill-switch', 'candidates', 'candidates/12', 'metrics', 'rubrics'].map((p) => [`GET ${BASE}/${p}`, () => fail(404, 'NOT_FOUND', 'Not Found')]));
   for (const search of [...VIEWS, 'candidate=12']) {
     const v = await mount(frame(page, { search }), routes(missing));
     try {

@@ -7,9 +7,8 @@ import test from 'node:test';
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fail, mount, ok, type Routes } from './install-harness';
-import { BASE, byLabel, choose, config, emptyMetrics, frame, routes, testId } from './rsi-fixtures';
+import { BASE, byLabel, choose, config, emptyMetrics, frame, metrics, observed, routes, testId } from './rsi-fixtures';
 import { CanaryDashboard } from '../../apps/web/components/admin/rsi/canary-dashboard';
-import { LineageView } from '../../apps/web/components/admin/rsi/lineage-view';
 import { MetricsView } from '../../apps/web/components/admin/rsi/metrics-view';
 import { SettingsView } from '../../apps/web/components/admin/rsi/settings-view';
 import { CLIENT_TIMING } from '../../apps/web/lib/config';
@@ -41,6 +40,39 @@ test('카나리: 단계별 지침과 기준선 대비 지표, 자동 강등과 �
     assert.ok(!v.text().includes(t.canary.injectionOff));
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
+});
+
+test('카나리: 어긴 기준을 적고, 서버가 주면 자동 강등이 견주는 토큰 중앙값과 그 기준을 보인다', async () => {
+  const base = metrics();
+  const seen = observed({ state: 'breached', median_tokens: 30000, baseline: { ...observed().baseline!, median_tokens: 20000 }, violations: ['success_drop', 'tokens_rise'] });
+  const live = base.canary.live.map((l) => (l.candidate_id === '12' ? { ...l, observed: seen } : l));
+  const v = await mount(frame(<CanaryDashboard config={config({ canary_limits: { ...config().canary_limits!, tokens_rise: 0.5 } })} />), routes({ [`GET ${BASE}/metrics`]: () => ok({ ...base, canary: { ...base.canary, live } }) }));
+  try {
+    const row = v.window.document.querySelector('[data-observed="12"]')!;
+    assert.deepEqual([...row.querySelectorAll('li')].map((li) => li.textContent), [t.reasons.success_drop, t.reasons.tokens_rise]);
+    assert.ok(row.textContent!.includes('3만') && row.textContent!.includes('+50%'), row.textContent!);
+    const head = row.closest('table')!.querySelector('thead')!.textContent!;
+    assert.ok(head.includes(t.canary.medianTokens) && !head.includes(t.canary.avgTokens), head);
+    assert.match(v.text(), /토큰 중앙값이 \+50% 이상 늘어도 강등/);
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+test('카나리: 감시가 마지막으로 본 때를 적는다 — 주지 않는 서버면 비워 둔다', async () => {
+  const base = metrics();
+  const at = '2026-12-25T03:05:00.000Z';
+  const live = base.canary.live.map((l) => (l.candidate_id === '12' ? { ...l, observed: observed({ observed_at: at }) } : l));
+  const label = t.canary.observedAt.replace('{time}', '').trim();
+  const state = (v: Awaited<ReturnType<typeof mount>>) => v.window.document.querySelector('[data-observed="12"]')!.textContent!;
+  const v = await mount(frame(<CanaryDashboard config={config()} />), routes({ [METRICS]: () => ok({ ...base, canary: { ...base.canary, live } }) }));
+  try {
+    assert.ok(state(v).includes(label), state(v));
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+  const old = await mount(frame(<CanaryDashboard config={config()} />), routes());
+  try {
+    assert.ok(!state(old).includes(label), state(old));
+  } finally { await old.cleanup(); }
 });
 
 test('카나리: 열어 두면 주기적으로 다시 읽는다', async () => {
@@ -86,6 +118,27 @@ test('지표: 승격률·거부 사유·평가 비용·승인 소요·만료를 
   } finally { await v.cleanup(); }
 });
 
+test('지표: 재평가는 "통과했는지"로 적는다 — 재 봤지만 넘지 못한 것을 안 한 것으로 적지 않고, 만료로 강등된 까닭을 우리말로 보인다', async () => {
+  const base = metrics();
+  const expiring = [
+    { candidate_id: '15', step: 'active', expires_at: '2027-01-01T00:00:00.000Z', reevaluated: false },
+    { candidate_id: '16', step: 'canary:all', expires_at: '2027-01-02T00:00:00.000Z', reevaluated: true },
+  ];
+  const by_reason = [{ reason: 'reevaluation_failed', count: 2 }, { reason: 'not_reevaluated', count: 1 }, { reason: 'schema:x\u202Ey', count: 1 }];
+  const v = await mount(frame(<MetricsView />), routes({ [METRICS]: () => ok({ ...base, rejections: { ...base.rejections, by_reason }, expiry: { ...base.expiry, expiring } }) }));
+  try {
+    const row = (id: string) => [...v.window.document.querySelectorAll('tr')].find((r) => r.textContent!.startsWith(`#${id}`))!.textContent!;
+    assert.match(row('15'), /통과한 기록 없음.*자동 강등/);
+    assert.match(row('16'), /통과.*자동 연장/);
+    assert.ok(!row('15').includes('안 함'), row('15'));
+    const rejections = testId(v, 'rsi-rejections')!.textContent!;
+    assert.ok(!rejections.includes('reevaluation_failed') && rejections.includes(t.reasons.reevaluation_failed), rejections);
+    assert.ok(rejections.includes(t.reasons.not_reevaluated), rejections);
+    assert.equal(testId(v, 'rsi-rejections')!.querySelector('[data-hidden-char]')?.textContent, 'U+202E', '이유에 붙은 필드 이름의 숨은 글자');
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
 test('지표: 아직 없으면 비율은 0% 가 아니라 "—" 이고, 오류와 없는 서버를 구분한다', async () => {
   const v = await mount(frame(<MetricsView />), routes({ [METRICS]: () => ok(emptyMetrics()) }));
   try {
@@ -118,18 +171,10 @@ test('설정: 지금 값과 환경변수 이름을 읽기 전용으로 보인다
   } finally { await v.cleanup(); }
 });
 
-test('계보: 서버가 아직 없어 자리만 둔다 — 요청하지 않는다', async () => {
-  const v = await mount(frame(<LineageView />), routes());
-  try {
-    assert.ok(v.text().includes(t.lineage.empty));
-    assert.deepEqual(v.calls, []);
-  } finally { await v.cleanup(); }
-});
-
 test('영어 문구로도 빠짐없이 그린다', async () => {
-  const v = await mount(frame(<><CanaryDashboard config={config({ injection_enabled: false })} /><MetricsView /><Settings /><LineageView /></>), routes() as Routes, { locale: 'en', messages: en });
+  const v = await mount(frame(<><CanaryDashboard config={config({ injection_enabled: false })} /><MetricsView /><Settings /></>), routes() as Routes, { locale: 'en', messages: en });
   try {
-    for (const part of [en.adminRsi.canary.states.breached, en.adminRsi.metrics.promotionRate, en.adminRsi.settings.rows.ttl, en.adminRsi.lineage.empty]) assert.ok(v.text().includes(part), part);
+    for (const part of [en.adminRsi.canary.states.breached, en.adminRsi.metrics.promotionRate, en.adminRsi.settings.rows.ttl]) assert.ok(v.text().includes(part), part);
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });

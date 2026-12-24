@@ -14,7 +14,7 @@ import { ObservedTable } from "./observed-table";
 import { Actor, ReasonList, RsiEmpty, RsiQuery, ScopeLabel, UntrustedText, useRsiFormat } from "./rsi-ui";
 
 export function CanaryDashboard({ config }: { config: RsiConfig | null | undefined }) {
-  const { t, points, int } = useRsiFormat();
+  const { t, canaryLimits } = useRsiFormat();
   const query = useQuery({
     queryKey: rsiKeys.metrics(RSI_METRICS_DEFAULT_DAYS), queryFn: () => RsiAdminApi.metrics(RSI_METRICS_DEFAULT_DAYS),
     staleTime: 0, refetchInterval: CLIENT_TIMING.RSI_CANARY_REFRESH_MS,
@@ -25,7 +25,7 @@ export function CanaryDashboard({ config }: { config: RsiConfig | null | undefin
       {config?.enabled && !config.injection_enabled && <p role="status" className="rounded-lg bg-surface-2 px-4 py-3 text-sm text-fg-2">{t("canary.injectionOff")}</p>}
       {limits && (
         <p className="text-xs text-muted">
-          {t("canary.limits", { success: points(-limits.success_drop), denial: points(limits.denial_rise), samples: int(limits.min_samples) })}
+          {canaryLimits(limits)}
         </p>
       )}
       <RsiQuery query={query}>
@@ -56,7 +56,7 @@ function LiveSteps({ live }: { live: RsiMetrics["canary"]["live"] }) {
           <Card key={step} data-step={step}>
             <CardHeader>
               <CardTitle>{label("steps", step)} · {items.length}</CardTitle>
-              {t.has(`stepHelp.${step.replace(":", "_")}`) && <p className="mt-0.5 text-xs text-muted">{t(`stepHelp.${step.replace(":", "_")}`)}</p>}
+              {known.includes(step) && <p className="mt-0.5 text-xs text-muted">{t(`stepHelp.${step.replace(":", "_")}`)}</p>}
             </CardHeader>
             <CardContent>
               <ObservedTable
@@ -95,7 +95,7 @@ function Demotions({ demotions, days }: { demotions: RsiMetrics["canary"]["demot
                   <Td className="whitespace-nowrap text-xs">{date(d.at)}</Td>
                   <Td className="text-xs"><Link href={candidateHref(d.candidate_id)} className="text-accent hover:underline">#{d.candidate_id}</Link></Td>
                   <Td className="whitespace-nowrap text-xs">{label("steps", d.from)}</Td>
-                  <Td className="text-xs">{d.by.startsWith("system:") ? <StatusBadge tone="warning" label={<Actor by={d.by} />} /> : <Actor by={d.by} />}</Td>
+                  <Td className="text-xs">{d.by?.startsWith("system:") ? <StatusBadge tone="warning" label={<Actor by={d.by} />} /> : <Actor by={d.by} />}</Td>
                   <Td className="text-xs"><ReasonList codes={d.reasons} />{d.note && <UntrustedText text={d.note} />}</Td>
                 </tr>
               ))}
