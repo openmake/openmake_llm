@@ -50,6 +50,24 @@ describe('matchesSkillTriggers', () => {
     });
 });
 
+describe('matchesSkillTriggers — 묶음 트리거', () => {
+    const both = ['악보|sheet music + ppt|슬라이드'];
+
+    it.each(['이 악보로 PPTX 만들어줘', '슬라이드로 악보를 옮겨줘', 'Turn this sheet music into a pptx'])('묶음이 모두 맞으면 맞다: %s', (q) => {
+        expect(matchesSkillTriggers(both, q)).toBe(true);
+    });
+
+    it.each(['악보를 PDF 로 정리해줘', '분기 실적 슬라이드 만들어줘'])('한 묶음만 맞으면 아니다: %s', (q) => {
+        expect(matchesSkillTriggers(both, q)).toBe(false);
+    });
+
+    it('` + ` 가 없는 트리거의 +·| 는 글자 그대로다', () => {
+        expect(matchesSkillTriggers(['C++'], 'c++ 코드 리뷰')).toBe(true);
+        expect(matchesSkillTriggers(['C++'], 'c 코드 리뷰')).toBe(false);
+        expect(matchesSkillTriggers(['a|b'], 'b 만 있음')).toBe(false);
+    });
+});
+
 describe('readMetaTriggers', () => {
     it('문자열 배열만 추려낸다', () => {
         expect(readMetaTriggers({ triggers: ['a', '', 3, ' b '] })).toEqual(['a', 'b']);

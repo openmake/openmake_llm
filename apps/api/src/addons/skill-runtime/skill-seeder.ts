@@ -1,5 +1,5 @@
 /**
- * Base 스킬 시더 — general 에이전트 스킬과 skill-author-guide를 멱등 등록한다.
+ * Base 스킬 시더 — general 에이전트 스킬, skill-author-guide, 함께 싣는 스킬(bundled-skills)을 멱등 등록한다.
  *
  * @module agents/skill-seeder
  */
@@ -7,12 +7,13 @@
 import { createLogger } from '../../utils/logger';
 import type { SkillRepository } from './data/skill-repository';
 import { GENERAL_SYSTEM_SKILL_NAME } from '../../agents/system-skill-names';
+import { seedBundledSkills } from './bundled-skills';
 import { GENERAL_AGENT_SKILL_CONTENT, SKILL_AUTHOR_GUIDE_CONTENT } from './prompts';
 
 const logger = createLogger('SkillSeeder');
 
 /**
- * general 에이전트 스킬과 skill-author-guide 를 DB 에 upsert 하고 general 에 배정한다.
+ * general 에이전트 스킬(general 에 배정)·skill-author-guide·함께 싣는 스킬을 DB 에 upsert 한다.
  * `signal`(add-on 호스트의 host.signal)이 끊기면 다음 단계로 가지 않는다 — 시작 시간 초과·프로세스 종료 뒤 DB 를 쓰지 않게.
  */
 export async function seedBaseSkills(signal?: AbortSignal): Promise<void> {
@@ -26,7 +27,9 @@ export async function seedBaseSkills(signal?: AbortSignal): Promise<void> {
         // 지연 로딩: 순환 참조 및 초기화 순서 문제 방지
         const { getUnifiedDatabase } = await import('../../data/models/unified-database');
         const { SkillRepository } = await import('./data/skill-repository');
-        const repo = new SkillRepository(getUnifiedDatabase().getPool());
+        const { SkillAssetRepository } = await import('./data/skill-asset-repository');
+        const pool = getUnifiedDatabase().getPool();
+        const repo = new SkillRepository(pool);
 
         let seededCount = 0;
         let errorCount = 0;
@@ -63,6 +66,10 @@ export async function seedBaseSkills(signal?: AbortSignal): Promise<void> {
             logger.error('skill-author-guide 시딩 실패', err);
             errorCount++;
         }
+
+        const bundled = await seedBundledSkills(repo, new SkillAssetRepository(pool), signal);
+        seededCount += bundled.seeded;
+        errorCount += bundled.failed;
 
         logger.info(`Base 스킬 시딩 완료: ${seededCount}개 성공, ${errorCount}개 실패`);
     } catch (err) {
