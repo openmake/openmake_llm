@@ -2,6 +2,7 @@
  * @module data/repositories/rsi-rubric-repository
  * @description `rsi_rubrics`·`rsi_rubric_evidence`(243) — 루브릭으로 묶을 실패 증거 읽기, 초안 저장, 만료 정리. 검증은 rsi/rubric 이 한다.
  */
+import { RSI_EVIDENCE } from '../../config/rsi';
 import type { EvidenceOutcome, EvidenceScopeType, EvidenceSignalType, EvidenceSurface } from '../../rsi/evidence-types';
 import { BaseRepository } from './base-repository';
 
@@ -37,14 +38,14 @@ export class RsiRubricRepository extends BaseRepository {
             `SELECT surface, scope_type, scope_id, signal_type, outcome,
                     SUM(CASE WHEN jsonb_typeof(masked_payload->'count') = 'number'
                              THEN LEAST(GREATEST((masked_payload->>'count')::numeric, 1), 100) ELSE 1 END)::int::text AS occurrences,
-                    (ARRAY_AGG(masked_payload - 'count' ORDER BY id DESC))[1] AS payload,
+                    (ARRAY_AGG(masked_payload - $4::text[] ORDER BY id DESC))[1] AS payload,
                     ((ARRAY_AGG(id ORDER BY id DESC))[1:$2::int])::text[] AS evidence_ids
                FROM rsi_evidence e
               WHERE outcome IN ('failure', 'timeout', 'denied') AND recorded_at > NOW() - make_interval(days => $1)
                 AND NOT EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.evidence_id = e.id)
               GROUP BY surface, scope_type, scope_id, signal_type, outcome, hash
               ORDER BY COUNT(*) DESC, MAX(id) DESC LIMIT $3`,
-            [p.lookbackDays, p.evidencePerKind, p.limit],
+            [p.lookbackDays, p.evidencePerKind, p.limit, [...RSI_EVIDENCE.INSTANCE_KEYS]],
         );
         return result.rows.map((r) => ({ ...r, occurrences: Number(r.occurrences) }));
     }

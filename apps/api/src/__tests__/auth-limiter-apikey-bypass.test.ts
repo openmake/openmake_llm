@@ -9,17 +9,21 @@ jest.mock('../config', () => ({
 import express from 'express';
 import request from 'supertest';
 import { resetKeyValueStoreForTests } from '../storage';
-import { RL_AUTH, RL_AGENT_TASK } from '../config/rate-limits';
+import { RL_AUTH, RL_AGENT_TASK, RL_RSI } from '../config/rate-limits';
 
 const { authLimiter, agentTaskLimiter } = require('../middlewares/rate-limiters');
+const { rsiLimiter } = require('../middlewares/rsi-limiter');
 
 function makeApp() {
     const app = express();
     app.set('trust proxy', true);
     app.use('/api/auth', authLimiter);
     app.use('/api/agent-tasks', agentTaskLimiter);
+    app.use('/api/rsi', rsiLimiter);
     app.post('/api/auth/login', (_req, res) => res.json({ ok: true }));
     app.post('/api/agent-tasks/x/share', (_req, res) => res.json({ ok: true }));
+    app.post('/api/rsi/evidence', (_req, res) => res.json({ ok: true }));
+    app.get('/api/rsi/guidance', (_req, res) => res.json({ ok: true }));
     return app;
 }
 
@@ -65,5 +69,14 @@ describe('리미터 — X-API-Key 헤더 우회 차단', () => {
         const cli = await request(app).post('/api/agent-tasks/x/share')
             .set('X-Forwarded-For', ip).set('X-API-Key', `omk_live_${'a'.repeat(32)}`).send({});
         expect(cli.status).toBe(200);
+    });
+
+    test('RSI 증거 올리기는 헤더를 바꿔도 전용 한도에서 막히고, 지침 받기는 그 한도를 나눠 쓰지 않는다', async () => {
+        const app = makeApp();
+        const ip = '203.0.113.12';
+        const upload = (key: string) => request(app).post('/api/rsi/evidence').set('X-Forwarded-For', ip).set('X-API-Key', key).send({});
+        for (let i = 0; i < RL_RSI.evidenceLimit; i++) expect((await upload(`junk-${i}`)).status).toBe(200);
+        expect((await upload('junk-last')).status).toBe(429);
+        expect((await request(app).get('/api/rsi/guidance').set('X-Forwarded-For', ip)).status).toBe(200);
     });
 });

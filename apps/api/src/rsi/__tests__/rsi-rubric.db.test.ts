@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
 import { RsiRubricRepository, type RubricRecord } from '../../data/repositories/rsi-rubric-repository';
+import { toClientEvent } from '../client-evidence';
 import { toEvidenceRow } from '../evidence-ledger';
 import type { EvidenceEvent } from '../evidence-types';
 
@@ -64,6 +65,22 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         ]));
         expect(kinds.filter((k) => k.payload.tool === 'web').reduce((n, k) => n + k.occurrences, 0)).toBe(2);
         expect(kinds.some((k) => ['success', 'cancelled'].includes(k.outcome))).toBe(false);
+    });
+
+    it('클라이언트 증거는 다시 올려도 한 번만 남고, 차례·시간이 달라도 같은 실패는 한 종류로 묶인다', async () => {
+        const row = (n: number) => {
+            const event = toClientEvent({
+                ts: `2026-01-01T00:00:0${n}Z`, signal_type: 'tool_error', outcome: 'failure', surface: 'code_agent',
+                scope: { type: 'repo', id: '0123456789abcdef' }, detail: { tool: 'bash', exit_code: 1, n, seconds: n * 7 },
+            }, { userId: 'u1', client: 'omk-code', clientVersion: `0.4.${n}` });
+            if (!event) throw new Error('모양이 틀렸다');
+            return toEvidenceRow(event);
+        };
+        expect(await evidence.insertMany([row(1), row(2), row(3)])).toBe(3);
+        expect(await evidence.insertMany([row(2), row(3), row(4)])).toBe(1);
+        expect(await list()).toEqual([expect.objectContaining({
+            surface: 'code_agent', scope_type: 'repo', occurrences: 4, payload: { tool: 'bash', exit_code: 1, client: 'omk-code' }, evidence_ids: expect.any(Array),
+        })]);
     });
 
     it('초안과 근거를 함께 넣고, 근거가 된 증거는 다시 읽지 않고, 같은 내용은 두 번 넣지 않는다', async () => {

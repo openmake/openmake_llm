@@ -35,10 +35,11 @@ function identifier(value: string | null | undefined): string | null {
     return trimmed ? maskEvidenceText(trimmed, RSI_EVIDENCE.ID_MAX_CHARS) : null;
 }
 
-/** PURE: 이벤트 → 저장할 행. 마스킹하고 같은 종류를 묶는 지문을 붙인다(횟수·작업 참조·시각은 지문에서 뺀다). */
+/** PURE: 이벤트 → 저장할 행. 마스킹하고 같은 종류를 묶는 지문을 붙인다(작업 참조·시각과 INSTANCE_KEYS 는 지문에서 뺀다). */
 export function toEvidenceRow(event: EvidenceEvent, now: Date = new Date()): EvidenceRow {
     const payload = maskEvidencePayload(event.payload);
-    const { count: _count, ...kind } = payload;
+    const instanceKeys: readonly string[] = RSI_EVIDENCE.INSTANCE_KEYS;
+    const kind = Object.fromEntries(Object.entries(payload).filter(([key]) => !instanceKeys.includes(key)));
     const scopeId = identifier(event.scope.id) ?? 'unknown';
     const agentId = identifier(event.agentId);
     const ts = event.ts && !Number.isNaN(event.ts.getTime()) && event.ts <= now ? event.ts : now;

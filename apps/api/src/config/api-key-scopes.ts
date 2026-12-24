@@ -26,7 +26,7 @@ export const FULL_ACCESS_SCOPE = '*';
 
 /**
  * API 키로 할 수 있는 일 → 필요한 스코프(보안 점검 A1-5). 키를 받는 지점(REST 미들웨어·WS)은 모두 이 표로 묻는다.
- * CLI(apps/cli)와 데스크톱 앱은 bridge 키로 bridge·agentTasks·sharedTasks 만 쓴다 — 여기를 좁히면 그 앱들이 멈춘다.
+ * CLI(apps/cli)와 데스크톱 앱은 bridge 키로 bridge·agentTasks·sharedTasks·rsi 만 쓴다 — 여기를 좁히면 그 앱들이 멈춘다.
  */
 export const API_KEY_ACCESS = {
     /** 채팅 추론 — /api/v1/*, /api/chat*, 그 결과 이미지(/generated) */
@@ -42,6 +42,8 @@ export const API_KEY_ACCESS = {
     agentTasksOther: FULL_ACCESS_SCOPE,
     /** 공유된 작업 보기 — /api/shared-tasks/* */
     sharedTasks: API_KEY_SCOPES.BRIDGE,
+    /** 자기개선 증거 올리기·지침 받기 — /api/rsi/* (관리자 라우트 /api/admin/rsi 는 키를 받지 않는다) */
+    rsi: API_KEY_SCOPES.BRIDGE,
     /** 키 발급·수정 — 좁힌 키가 전체 권한 키를 만들지 못하게 한다. 키 값 확인(reveal)은 이 표에 없다 — 전체 권한 키도 거절한다(routes/api-keys.routes) */
     apiKeys: FULL_ACCESS_SCOPE,
 } as const satisfies Readonly<Record<string, ApiKeyScope>>;

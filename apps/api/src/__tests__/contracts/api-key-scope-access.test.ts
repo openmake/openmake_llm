@@ -35,6 +35,7 @@ import { agentTaskShareRouter } from '../../routes/agent-task-share.routes';
 import { agentTaskSubagentRouter } from '../../routes/agent-task-subagent.routes';
 import apiKeysRouter from '../../routes/api-keys.routes';
 import localBridgeRouter from '../../routes/local-bridge.routes';
+import rsiRouter from '../../routes/rsi.routes';
 import v1Router from '../../routes/v1';
 import { errorHandler } from '../../utils/error-handler';
 
@@ -47,6 +48,7 @@ app.use('/api', agentTaskShareRouter);
 app.use('/api/agent-tasks', agentTaskSubagentRouter);
 app.use('/api/agent-tasks', agentTaskRouter);
 app.use('/api/local-bridge', localBridgeRouter);
+app.use('/api/rsi', rsiRouter);
 app.use(errorHandler);
 
 type Call = readonly [method: 'get' | 'post' | 'delete', path: string];
@@ -66,6 +68,7 @@ const BRIDGE_CLIENT_CALLS: readonly Call[] = [
     ['get', '/api/agent-tasks/t1/share'], ['post', '/api/agent-tasks/t1/share'], ['delete', '/api/agent-tasks/t1/share'],
     ['post', '/api/agent-tasks/t1/share/preview'], ['get', '/api/shared-tasks/s1'], ['get', '/api/shared-tasks/s1/artifacts/0/open'],
     ['get', '/api/local-bridge/status'], ['get', '/api/local-bridge/folders?deviceId=d1'],
+    ['post', '/api/rsi/evidence'], ['get', '/api/rsi/guidance?client=omk-code&surface=code_agent'],
 ];
 const CHAT_CALLS: readonly Call[] = [['post', '/api/chat'], ['post', '/api/chat/stream'], ['post', '/api/chat/structured']];
 const SCREEN_CALLS: readonly Call[] = [

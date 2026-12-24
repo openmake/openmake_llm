@@ -78,6 +78,7 @@ import {
     triggerReceiverRouter,
     agentSuggestionsRouter,
     rsiAdminRouter,
+    rsiRouter,
     externalRouter,
     pushRouter,
     modelRouter,
@@ -259,8 +260,9 @@ export function setupApiRoutes(
     app.use('/api/admin/agent-task-schedules', adminAgentTaskSchedulesRouter);
     // F2 자가개선 — 프롬프트 제안 검토/승인 (관리자)
     app.use('/api/admin/agent-suggestions', agentSuggestionsRouter);
-    // RSI — kill-switch (관리자)
+    // RSI — 관리자(kill-switch)와 클라이언트(증거 올리기·지침 받기)
     app.use('/api/admin/rsi', rsiAdminRouter);
+    app.use('/api/rsi', rsiRouter);
     app.use('/api/debug-queue', debugQueueRouter);
     // Artifacts (2026-05-26 Phase 1): GET/DELETE /api/sessions/:sid/artifacts/*
     app.use('/api', artifactsRouter);
