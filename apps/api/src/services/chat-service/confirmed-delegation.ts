@@ -45,13 +45,13 @@ export class DelegationNotMadeError extends Error {
 }
 
 export type ConfirmedDelegationInput = Pick<ChatMessageRequest,
-    'taskCards' | 'message' | 'originalMessage' | 'userId' | 'artifactMode' | 'imageMode' | 'modes' | 'enabledTools' | 'history' | 'attachments' | 'images' | 'contextRefs'>;
+    'taskCards' | 'message' | 'originalMessage' | 'userId' | 'artifactMode' | 'imageMode' | 'modes' | 'enabledTools' | 'history' | 'attachments' | 'contextRefs'>;
 
 /** 이 턴의 위임이 확정됐는가 — 아니면 null(종전대로 모델이 고른다) */
 export function confirmedDelegationOf(req: ConfirmedDelegationInput): ConfirmedDelegation | null {
     const said = (req.originalMessage ?? req.message ?? '').trim();
     if (req.taskCards !== true || !getTaskSandboxConfig().enabled) return null; // 카드를 못 그리는 클라이언트·파일을 만들 샌드박스가 없는 서버
-    const hasAttachment = !!(req.attachments?.files?.length || req.attachments?.images?.length || req.images?.length);
+    const hasAttachment = !!(req.attachments?.files?.length || req.attachments?.images?.length); // 작업에 실제로 넘길 것(turn-attachments)만
     if (!req.userId || req.userId === 'guest' || !isFileDeliverableRequest(said, { hasAttachment })) return null;
     // 사용자가 다른 길을 직접 골랐다 — 위임 도구를 껐거나("채팅으로 다시 보내기"), 모드·스킬(`/이름`)을 켰다
     if (req.enabledTools?.[DELEGATE_AGENT_TASK_TOOL_NAME] === false) return null;
