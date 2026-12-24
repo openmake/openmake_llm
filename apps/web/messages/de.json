@@ -4716,7 +4716,8 @@
       "rollbackDone": "Eine Stufe zurückgesetzt.",
       "demote": "Zurückstufen",
       "demoteConfirm": "Beendet die Anwendung in allen Stufen und vermerkt dies im Ablehnungsregister. Dies lässt sich nicht rückgängig machen.",
-      "demoteDone": "Zurückgestuft."
+      "demoteDone": "Zurückgestuft.",
+      "changed": "Der Status hat sich inzwischen geändert, daher wurde der Dialog geschlossen. Prüfen Sie den aktuellen Status und entscheiden Sie erneut."
     },
     "dialog": {
       "reason": "Grund",
@@ -5044,7 +5045,9 @@
       "proposals": "Kandidaten",
       "saved": "{count} erstellt",
       "dropped": "Gründe für das Verwerfen",
-      "openModelRoles": "Modellzuweisung öffnen"
+      "openModelRoles": "Modellzuweisung öffnen",
+      "pollStopped": "Nach {minutes} Minuten noch nicht fertig, die automatische Prüfung wurde angehalten. Der Zyklus hängt möglicherweise auf dem Server.",
+      "checkAgain": "Aktualisieren"
     },
     "cycleBlocked": {
       "disabled": "Die Selbstverbesserung ist ausgeschaltet, daher kann kein Zyklus laufen.",

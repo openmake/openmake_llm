@@ -9,7 +9,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, NativeSelect, StatCard, Table, Td, Th } from "@/components/ui/primitives";
 import { RSI_METRICS_DAYS, RSI_METRICS_DEFAULT_DAYS, RsiAdminApi, rsiKeys, type RsiMetrics } from "@/lib/rsi-admin";
 import { candidateHref } from "./candidate-queue";
-import { RsiFact, RsiQuery, useRsiFormat } from "./rsi-ui";
+import { RsiFact, RsiQuery, UntrustedText, useRsiFormat } from "./rsi-ui";
 
 export function MetricsView() {
   const { t } = useRsiFormat();
@@ -66,7 +66,7 @@ function Metrics({ data }: { data: RsiMetrics }) {
                 </p>
                 <Table>
                   <thead><tr><Th>{t("detail.reason")}</Th><Th className="text-right">{t("detail.count")}</Th></tr></thead>
-                  <tbody>{rejections.by_reason.map((r) => <tr key={r.reason}><Td className="text-xs">{reason(r.reason)}</Td><Td className="text-right font-mono text-xs">{int(r.count)}</Td></tr>)}</tbody>
+                  <tbody>{rejections.by_reason.map((r) => <tr key={r.reason}><Td className="text-xs"><UntrustedText text={reason(r.reason)} /></Td><Td className="text-right font-mono text-xs">{int(r.count)}</Td></tr>)}</tbody>
                 </Table>
               </>
             )}

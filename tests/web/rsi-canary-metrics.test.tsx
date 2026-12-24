@@ -125,7 +125,7 @@ test('지표: 재평가는 "통과했는지"로 적는다 — 재 봤지만 넘�
     { candidate_id: '15', step: 'active', expires_at: '2027-01-01T00:00:00.000Z', reevaluated: false },
     { candidate_id: '16', step: 'canary:all', expires_at: '2027-01-02T00:00:00.000Z', reevaluated: true },
   ];
-  const by_reason = [{ reason: 'reevaluation_failed', count: 2 }, { reason: 'not_reevaluated', count: 1 }];
+  const by_reason = [{ reason: 'reevaluation_failed', count: 2 }, { reason: 'not_reevaluated', count: 1 }, { reason: 'schema:x\u202Ey', count: 1 }];
   const v = await mount(frame(<MetricsView />), routes({ [METRICS]: () => ok({ ...base, rejections: { ...base.rejections, by_reason }, expiry: { ...base.expiry, expiring } }) }));
   try {
     const row = (id: string) => [...v.window.document.querySelectorAll('tr')].find((r) => r.textContent!.startsWith(`#${id}`))!.textContent!;
@@ -135,6 +135,7 @@ test('지표: 재평가는 "통과했는지"로 적는다 — 재 봤지만 넘�
     const rejections = testId(v, 'rsi-rejections')!.textContent!;
     assert.ok(!rejections.includes('reevaluation_failed') && rejections.includes(t.reasons.reevaluation_failed), rejections);
     assert.ok(rejections.includes(t.reasons.not_reevaluated), rejections);
+    assert.equal(testId(v, 'rsi-rejections')!.querySelector('[data-hidden-char]')?.textContent, 'U+202E', '이유에 붙은 필드 이름의 숨은 글자');
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });

@@ -4,9 +4,9 @@
 import './dom-before-react';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import React from 'react';
+import React, { act } from 'react';
 import { fail, mount, ok, type Routes, type View } from './install-harness';
-import { BASE, byLabel, choose, confirmWith, detail, dialog, frame, routes, rubric, testId } from './rsi-fixtures';
+import { BASE, byLabel, choose, confirmWith, detail, dialog, frame, newClient, routes, rubric, testId } from './rsi-fixtures';
 import { RubricReview } from '../../apps/web/components/admin/rsi/rubric-review';
 import type { RsiRubric } from '../../apps/web/lib/rsi-admin';
 import { connectToastHost } from '../../apps/web/lib/toast';
@@ -85,6 +85,33 @@ test('검토 대기부터 보이고, 상태로 거른다', async () => {
     await choose(v, byLabel(v, 'select', t.queue.status), '');
     assert.deepEqual(lists(v), ['draft', 'accepted', null]);
   } finally { await v.cleanup(); }
+});
+
+test('카드의 루브릭 네 항목과 증거 상세도 숨은 글자를 드러낸다', async () => {
+  const kinds = [{ signal_type: 'tool_error', outcome: 'failure', count: 1, detail: { tool: 'edit\u200Dfile' } }];
+  const v = await open([rubric('4', { behavior: 'a\u200B', context: 'b\u202E', boundary: 'c\u2060', counterexamples: ['d\u00AD', 'e\u3164'], evidence_summary: { ...detail().evidence!, kinds } })]);
+  try {
+    assert.deepEqual([...card(v, '4').querySelectorAll('[data-hidden-char]')].map((m) => m.textContent), ['U+200B', 'U+202E', 'U+2060', 'U+00AD', 'U+3164', 'U+200D']);
+  } finally { await v.cleanup(); }
+});
+
+test('받아들일 때는 연 순간에 본 내용의 지문을 싣는다 — 서버가 주지 않으면 싣지 않고, 물릴 때도 싣지 않는다', async () => {
+  const hash = 'a'.repeat(64);
+  for (const [decision, given, sent] of [['accept', hash, hash], ['accept', undefined, undefined], ['reject', hash, undefined]] as const) {
+    const client = newClient();
+    let rubrics = [rubric('4', { review_hash: given })];
+    const v = await mount(frame(<RubricReview />, { client }), routes({ [LIST]: () => ok({ rubrics }), [REVIEW]: () => ok({ id: '4', status: 'accepted' }) }));
+    try {
+      await v.click(button(v, '4', decision)!);
+      // 창을 연 뒤 목록이 다시 읽혀 내용이 바뀌어도, 본 것의 지문을 보낸다
+      rubrics = [rubric('4', { behavior: '바뀐 행동', review_hash: given && 'b'.repeat(64) })];
+      await act(async () => { await client.invalidateQueries(); });
+      await v.until(() => card(v, '4').textContent!.includes('바뀐 행동'), '다시 읽힘');
+      await confirmWith(v, '확인함');
+      await v.until(() => dialog(v) === null, '닫힘');
+      assert.deepEqual(v.calls.filter((c) => c.method === 'POST').map((c) => c.body), [{ decision, reason: '확인함', ...(sent ? { review_hash: sent } : {}) }]);
+    } finally { await v.cleanup(); }
+  }
 });
 
 test('루브릭의 글은 글자로만 그린다 — 확인 창에서도', async () => {

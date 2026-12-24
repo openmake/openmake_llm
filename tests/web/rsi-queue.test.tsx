@@ -117,6 +117,20 @@ test('숨은 글자: 이형 선택자·채움 글자·특수 공백·줄 구분�
   } finally { await v.cleanup(); }
 });
 
+test('숨은 글자: 보통 이모지에 딸린 U+FE0F 는 드러내지 않고, 다른 자리의 것은 드러낸다', async () => {
+  // ❤️ ⚠️ ✅ 1️⃣ #️⃣ — 글자판이 붙이는 그대로
+  const emoji = '\u2764\uFE0F \u26A0\uFE0F 주의 \u2705 1\uFE0F\u20E3 #\uFE0F\u20E3';
+  // 글자 뒤 · 맨 앞 · 거듭 붙은 둘째 · 글쇠 이모지가 아닌 숫자 뒤 · 이모지 뒤의 다른 선택자
+  const odd = '\uFE0F가\uFE0F \u2764\uFE0F\uFE0F 1\uFE0F2 \u2764\uFE0E';
+  const v = await mount(frame(<><p id="emoji"><UntrustedText text={emoji} /></p><p id="odd"><UntrustedText text={odd} /></p></>), {});
+  try {
+    const marks = (id: string) => [...v.window.document.querySelectorAll(`#${id} [data-hidden-char]`)].map((m) => m.textContent);
+    assert.deepEqual(marks('emoji'), []);
+    assert.equal(v.window.document.querySelector('#emoji')!.textContent, emoji);
+    assert.deepEqual(marks('odd'), ['U+FE0F', 'U+FE0F', 'U+FE0F', 'U+FE0F', 'U+FE0E']);
+  } finally { await v.cleanup(); }
+});
+
 test('kill-switch: 사유가 없으면 막히고, 사유를 적으면 보내고 상태를 다시 읽는다', async () => {
   let engaged = false;
   const v = await mountKill({

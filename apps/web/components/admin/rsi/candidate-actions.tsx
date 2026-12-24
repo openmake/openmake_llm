@@ -4,7 +4,7 @@
  * 후보 결정 — 판정·승인·거부, 승인 뒤에는 넓히기·좁히기·강등. 무엇을 할 수 있는지는 서버의 `actions` 만 따른다.
  * `actions` 가 없는 응답이면 모두 꺼 둔다(모르는 상태에서 승인하지 않는다).
  */
-import { useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
 import { useErrorText } from "@/lib/error-text";
@@ -20,8 +20,13 @@ const DANGER: readonly RsiAction[] = ["reject", "demote"];
 /** 이 단계부터는 참여하지 않은 사용자에게도 실린다 */
 const EVERYONE_STEPS: readonly string[] = ["canary:all", "active"];
 
-export function CandidateActions({ detail, conflict, onConflict }: {
+/** 연 순간의 동작과 상세 — 뒤에서 다시 읽혀도 창에 보인 글과 보내는 지문이 어긋나지 않는다. 그사이 바뀌었으면 서버가 409 로 막는다 */
+export interface Asking { action: RsiAction; to: string | null; seen: RsiCandidateDetail }
+
+export function CandidateActions({ detail, asking, onAsk, conflict, onConflict }: {
   detail: RsiCandidateDetail;
+  asking: Asking | null;
+  onAsk: Dispatch<SetStateAction<Asking | null>>;
   /** 그사이 상태가 바뀌어 하지 못한 까닭 */
   conflict: string | null;
   onConflict: (message: string | null) => void;
@@ -29,8 +34,6 @@ export function CandidateActions({ detail, conflict, onConflict }: {
   const { t, label } = useRsiFormat();
   const errorText = useErrorText();
   const client = useQueryClient();
-  /** 연 순간의 동작과 상세 — 뒤에서 다시 읽혀도 창에 보인 글과 보내는 지문이 어긋나지 않는다. 그사이 바뀌었으면 서버가 409 로 막는다 */
-  const [asking, setAsking] = useState<{ action: RsiAction; to: string | null; seen: RsiCandidateDetail } | null>(null);
   const { actions } = detail;
   const stateOf = (action: RsiAction): RsiActionState => actions?.[action] ?? { allowed: false, blocked_by: null };
   // 판정이 이미 끝난 후보에 "이미 결정됨"인 판정 단추를 두면 승인까지 끝난 것으로 읽힌다
@@ -44,15 +47,18 @@ export function CandidateActions({ detail, conflict, onConflict }: {
   const run = async (reason: string) => {
     if (!asking) return;
     const { action, to, seen: { candidate } } = asking;
+    /** 답을 기다리는 사이 새로 연 창은 닫지 않는다 */
+    const close = () => onAsk((now) => (now === asking ? null : now));
     onConflict(null);
     try {
       await RsiAdminApi.act(candidate.id, action, { reason, ...(to ? { to } : {}), ...(action === "approve" && candidate.review_hash ? { review_hash: candidate.review_hash } : {}) });
-      setAsking(null);
+      close();
+      onConflict(null);
       notify({ tone: "success", message: t(`actions.${action}Done`) });
     } catch (e) {
       // 그사이 상태가 바뀌었다 — 같은 물음을 다시 보내도 되지 않으므로 닫고, 새 상태와 까닭을 보인다
       if (!isRsiConflict(e)) throw e;
-      setAsking(null);
+      close();
       onConflict(errorText(e, t("dialog.failed")) || t("dialog.failed"));
     }
     await client.invalidateQueries({ queryKey: rsiKeys.all });
@@ -73,7 +79,7 @@ export function CandidateActions({ detail, conflict, onConflict }: {
                 variant={DANGER.includes(action) ? "danger" : action === "approve" || action === "advance" ? "default" : "outline"}
                 disabled={!state.allowed}
                 aria-describedby={state.allowed ? undefined : `rsi-blocked-${action}`}
-                onClick={() => { onConflict(null); setAsking({ action, to: state.to ?? null, seen: detail }); }}
+                onClick={() => { onConflict(null); onAsk({ action, to: state.to ?? null, seen: detail }); }}
               >
                 {nameOf(action, state.to)}
               </Button>
@@ -97,7 +103,7 @@ export function CandidateActions({ detail, conflict, onConflict }: {
           }
           confirmLabel={nameOf(asking.action, asking.to)}
           danger={DANGER.includes(asking.action)}
-          onClose={() => setAsking(null)}
+          onClose={() => onAsk(null)}
           onConfirm={run}
         />
       )}

@@ -4,7 +4,7 @@
 import './dom-before-react';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import React from 'react';
+import React, { act } from 'react';
 import { fail, mount, ok, type Routes, type View } from './install-harness';
 import { BASE, config, cycle, emptyMetrics, frame, metrics, routes, testId } from './rsi-fixtures';
 import { CycleRuns } from '../../apps/web/components/admin/rsi/cycle-runs';
@@ -62,6 +62,23 @@ test('돌릴 수 없으면 까닭을 보이고 막는다 — 같은 모델이면
   }
 });
 
+test('답을 기다리는 동안에는 단추로도 Enter 로도 다시 돌리지 않는다', async () => {
+  let answer = (_: Response) => {};
+  const v = await open({ [RUN]: () => new Promise<Response>((resolve) => { answer = resolve; }) });
+  const runs = () => v.calls.filter((c) => c.method === 'POST').length;
+  try {
+    await v.type(input(v), '50000');
+    await v.click(start(v));
+    assert.deepEqual([start(v).disabled, input(v).disabled], [true, true]);
+    await act(async () => { testId(v, 'rsi-cycle-run')!.querySelector('form')!.dispatchEvent(new v.window.Event('submit', { bubbles: true, cancelable: true })); });
+    await v.settle();
+    assert.equal(runs(), 1);
+    await act(async () => { answer(ok({ id: '8' })); });
+    await v.until(() => input(v).value === '', '끝남');
+    assert.equal(runs(), 1);
+  } finally { await v.cleanup(); }
+});
+
 test('이미 도는 것이 있으면(409) 서버의 까닭을 보이고 적은 예산을 남긴다', async () => {
   const v = await open({ [RUN]: () => fail(409, 'CONFLICT', '이미 돌고 있는 사이클이 있습니다') });
   try {
@@ -107,6 +124,44 @@ test('도는 중이면 끝날 때까지 다시 읽고, 끝나면 멈춘다', asy
     await new Promise((resolve) => setTimeout(resolve, 80));
     assert.equal(reads(), done);
   } finally { (CLIENT_TIMING as { RSI_CYCLE_POLL_MS: number }).RSI_CYCLE_POLL_MS = before; await v.cleanup(); }
+});
+
+test('오래 끝나지 않는 사이클은 상한까지만 묻고 알린다 — 단추를 누르면 다시 묻는다', async () => {
+  const timing = CLIENT_TIMING as { RSI_CYCLE_POLL_MS: number; RSI_CYCLE_POLL_MAX_MS: number };
+  const before = { ...timing };
+  Object.assign(timing, { RSI_CYCLE_POLL_MS: 20, RSI_CYCLE_POLL_MAX_MS: 150 });
+  const v = await open({ [`GET ${BASE}/cycles/7`]: () => ok({ cycle: cycle('7', { status: 'running', result: { failed_rubrics: [] }, completed_at: null }) }) });
+  const reads = () => v.calls.filter((c) => c.path === `${BASE}/cycles/7`).length;
+  const notice = () => testId(v, 'rsi-cycle-poll-stopped');
+  try {
+    assert.equal(notice(), null, '묻는 동안에는 알리지 않는다');
+    await v.until(() => notice() !== null, '멈춤을 알림');
+    assert.ok(reads() >= 3, `상한 전에는 되풀이해 묻는다: ${reads()}`);
+    await v.settle(60);
+    const stopped = reads();
+    await v.settle(120);
+    assert.equal(reads(), stopped, '더 묻지 않는다');
+    await v.click(notice()!.querySelector('button')!);
+    await v.until(() => reads() >= stopped + 3, '다시 되풀이해 물음');
+    assert.deepEqual(v.intlErrors, []);
+  } finally { Object.assign(timing, before); await v.cleanup(); }
+});
+
+test('사이클의 메모와 버린 까닭도 숨은 글자를 드러낸다', async () => {
+  const v = await open({
+    [`GET ${BASE}/metrics`]: () => ok({ ...metrics(), cycle_blocked: 'new\u200Bcode' }),
+    [`GET ${BASE}/cycles/7`]: () => ok({ cycle: cycle('7', { status: 'failed', result: {
+      rubrics: { saved: 0, rejected: { 'schema:<b>\u202Ex': 1 }, skipped_for_budget: 0 }, failed_rubrics: ['4\u2060'], error: 'odd\u200B', proposals_blocked: 'odd\u00AD',
+    } }) }),
+  });
+  const marks = (el: Element) => [...el.querySelectorAll('[data-hidden-char]')].map((m) => m.textContent);
+  try {
+    await v.until(() => card(v, '7') !== null, '최근 실행');
+    assert.deepEqual(marks(card(v, '7')!.querySelector('[data-testid="rsi-cycle-notes"]')!), ['U+200B', 'U+00AD', 'U+2060']);
+    assert.deepEqual(marks(card(v, '7')!.querySelector('dl')!), ['U+202E']);
+    assert.ok(card(v, '7')!.textContent!.includes('<b>') && !card(v, '7')!.querySelector('b'));
+    assert.deepEqual(marks(testId(v, 'rsi-cycle-run')!), ['U+200B']);
+  } finally { await v.cleanup(); }
 });
 
 test('돈 사이클이 없으면 빈 상태이고 번호를 읽지 않는다 — 영어 문구도 빠짐없다', async () => {

@@ -166,6 +166,8 @@ export interface RsiRubric {
   has_candidate: boolean;
   /** 후보 상세의 `evidence` 와 같은 요약 — 형식 v1.1 의 루브릭 목록에는 아직 없다. 없으면 건수와 사용자 수만 보인다 */
   evidence_summary?: RsiEvidence | null;
+  /** 관리자가 본 내용의 지문 — 주는 서버면 받아들일 때 그대로 돌려보낸다 */
+  review_hash?: string;
 }
 
 export interface RsiCycle {
@@ -336,8 +338,8 @@ export const RsiAdminApi = {
   /** 승인을 기다리는 후보 수 — 세지 못하면 null */
   waiting: async () => (await read<RsiCandidateList>(`${BASE}/candidates${queryOf({ status: "gated", limit: "1" })}`, "counts"))?.counts.gated ?? null,
   rubrics: (status: string) => read<{ rubrics: RsiRubric[] }>(`${BASE}/rubrics${queryOf({ status })}`, "rubrics", ({ rubrics }) => ({ rubrics: list(rubrics).map(completeRubric) })),
-  reviewRubric: (id: string, decision: "accept" | "reject", reason: string) =>
-    ApiClient.post(`${BASE}/rubrics/${encodeURIComponent(id)}/review`, { decision, reason }),
+  reviewRubric: (id: string, body: { decision: "accept" | "reject"; reason: string; review_hash?: string }) =>
+    ApiClient.post(`${BASE}/rubrics/${encodeURIComponent(id)}/review`, body),
   runCycle: async (budgetTokens: number) => (await ApiClient.post<ApiSuccess<{ id: string }>>(`${BASE}/cycles/run`, { budget_tokens: budgetTokens })).data.id,
   cycle: async (id: string) => (await read<{ cycle: RsiCycle }>(`${BASE}/cycles/${encodeURIComponent(id)}`, "cycle", ({ cycle }) => ({ cycle: completeCycle(cycle) })))?.cycle ?? null,
   metrics: (days: number) => read<RsiMetrics>(`${BASE}/metrics${queryOf({ days: String(days) })}`, "candidates", completeMetrics),

@@ -4716,7 +4716,8 @@
       "rollbackDone": "한 단계 되돌렸습니다.",
       "demote": "강등",
       "demoteConfirm": "모든 단계에서 적용을 멈추고 거부 원장에 남깁니다. 되돌릴 수 없습니다.",
-      "demoteDone": "강등했습니다."
+      "demoteDone": "강등했습니다.",
+      "changed": "그사이 상태가 바뀌어 창을 닫았습니다. 지금 상태를 확인하고 다시 정하세요."
     },
     "dialog": {
       "reason": "사유",
@@ -5044,7 +5045,9 @@
       "proposals": "후보",
       "saved": "{count}건 만듦",
       "dropped": "버린 까닭",
-      "openModelRoles": "모델 배정 열기"
+      "openModelRoles": "모델 배정 열기",
+      "pollStopped": "{minutes}분 동안 끝나지 않아 자동 확인을 멈췄습니다. 서버에서 멈춘 사이클일 수 있습니다.",
+      "checkAgain": "새로 고침"
     },
     "cycleBlocked": {
       "disabled": "자기 개선이 꺼져 있어 돌릴 수 없습니다.",

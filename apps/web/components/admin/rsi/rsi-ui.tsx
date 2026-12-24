@@ -19,8 +19,9 @@ import { RSI_GATE_CONDITIONS, RSI_REASON_MAX, type RsiConfig, type RsiScope } fr
 /**
  * 눈에 보이지 않거나, 글의 방향을 바꾸거나, 보통 공백처럼 보이는 글자(줄바꿈·탭·보통 공백 제외) — 승인자가 본 글과 프롬프트에 들어가는 글이
  * 달라지지 않게 드러낸다. 제어·서식 글자, 이형 선택자와 채움 글자(Default_Ignorable), 특수 공백과 줄 구분자, 빈 점자(U+2800).
+ * 글자판이 이모지에 붙이는 U+FE0F(그림 바로 뒤, 글쇠 이모지의 숫자 뒤)만 뺀다.
  */
-const HIDDEN_CHARS = /((?![\n\r\t ])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Z}\u2800])/gu;
+const HIDDEN_CHARS = /((?![\n\r\t ]|(?<=\p{Extended_Pictographic})\uFE0F|(?<=[\d#*])\uFE0F\u20E3)[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Z}\u2800])/gu;
 
 const codePoint = (ch: string): string => `U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`;
 
@@ -171,7 +172,7 @@ export function Actor({ by }: { by: string | null | undefined }) {
 export function ReasonList({ codes }: { codes: string[] }) {
   const { reason } = useRsiFormat();
   if (codes.length === 0) return null;
-  return <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-fg-2">{codes.map((code) => <li key={code}>{reason(code)}</li>)}</ul>;
+  return <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-fg-2">{codes.map((code) => <li key={code}><UntrustedText text={reason(code)} /></li>)}</ul>;
 }
 
 /* ── 사유 대화상자 ───────────────────────────────────────── */

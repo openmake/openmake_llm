@@ -4716,7 +4716,8 @@
       "rollbackDone": "已回退一个阶段。",
       "demote": "降级",
       "demoteConfirm": "在所有阶段停止启用并记入拒绝台账，无法撤销。",
-      "demoteDone": "已降级。"
+      "demoteDone": "已降级。",
+      "changed": "状态已在此期间改变，对话框已关闭。请确认当前状态后重新决定。"
     },
     "dialog": {
       "reason": "原因",
@@ -5044,7 +5045,9 @@
       "proposals": "候选",
       "saved": "已生成 {count} 项",
       "dropped": "丢弃原因",
-      "openModelRoles": "打开模型分配"
+      "openModelRoles": "打开模型分配",
+      "pollStopped": "{minutes} 分钟后仍未结束，已停止自动检查。该周期可能在服务器上卡住了。",
+      "checkAgain": "刷新"
     },
     "cycleBlocked": {
       "disabled": "自我改进已关闭，无法运行。",

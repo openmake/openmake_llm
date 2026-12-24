@@ -4716,7 +4716,8 @@
       "rollbackDone": "Went back one stage.",
       "demote": "Demote",
       "demoteConfirm": "Stops applying it at every stage and records it in the rejection ledger. This can't be undone.",
-      "demoteDone": "Demoted."
+      "demoteDone": "Demoted.",
+      "changed": "The status changed in the meantime, so the dialog was closed. Check the current status and decide again."
     },
     "dialog": {
       "reason": "Reason",
@@ -5044,7 +5045,9 @@
       "proposals": "Candidates",
       "saved": "{count} created",
       "dropped": "Why others were dropped",
-      "openModelRoles": "Open model assignments"
+      "openModelRoles": "Open model assignments",
+      "pollStopped": "Still not finished after {minutes} minutes, so automatic checks have stopped. The cycle may be stuck on the server.",
+      "checkAgain": "Refresh"
     },
     "cycleBlocked": {
       "disabled": "Self-improvement is off, so a cycle can't run.",

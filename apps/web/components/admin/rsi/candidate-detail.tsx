@@ -11,7 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, Table, Td, Th } from "@/components/ui/primitives";
 import { RSI_GATE_CONDITIONS, RsiAdminApi, rsiKeys, type RsiCandidateDetail, type RsiGate } from "@/lib/rsi-admin";
-import { CandidateActions } from "./candidate-actions";
+import { CandidateActions, type Asking } from "./candidate-actions";
 import { EvaluationSection } from "./evaluation-section";
 import { ObservedTable } from "./observed-table";
 import { EvidenceSummary, RubricFields } from "./review-parts";
@@ -56,7 +56,13 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
   const { candidate: c, rubric, evidence, evaluations, evaluation_input, gate, promotion, rejection } = detail;
   /** 결정이 막힌 까닭(409) — 다시 읽은 상태에서 결정 칸의 자리가 바뀌어도 남게 여기에 둔다 */
   const [conflict, setConflict] = useState<string | null>(null);
-  const actions = <CandidateActions detail={detail} conflict={conflict} onConflict={setConflict} />;
+  const [asking, setAsking] = useState<Asking | null>(null);
+  // 창을 연 사이 다른 관리자가 승인했다 — 결정 칸이 옮겨지며 창이 닫히므로 말없이 닫지 않고 알린다
+  if (asking && Boolean(asking.seen.promotion) !== Boolean(promotion)) {
+    setAsking(null);
+    setConflict(t("actions.changed"));
+  }
+  const actions = <CandidateActions detail={detail} asking={asking} onAsk={setAsking} conflict={conflict} onConflict={setConflict} />;
   return (
     <>
       <header>

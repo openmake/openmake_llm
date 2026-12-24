@@ -244,6 +244,62 @@ test('그사이 상태가 바뀌었으면(409): 대화상자를 닫고 서버의
   } finally { await v.cleanup(); }
 });
 
+test('창을 연 사이 다른 관리자가 승인했으면: 말없이 닫지 않고 상태가 바뀌었다고 알린다 — 다시 정하면 사라진다', async () => {
+  const client = newClient();
+  let shown = detail();
+  const v = await mount(frame(<CandidateDetail id="12" />, { client }), routes({ [`GET ${PATH}`]: () => ok(shown) }));
+  const alert = () => testId(v, 'rsi-actions')!.querySelector('[role="alert"]');
+  try {
+    await v.click(action(v, 'approve')!);
+    shown = promoted();
+    await act(async () => { await client.invalidateQueries(); });
+    await v.until(() => action(v, 'advance') !== null, '승인된 상태');
+    assert.equal(dialog(v), null);
+    assert.equal(alert()?.textContent, t.actions.changed);
+    assert.deepEqual(posts(v), []);
+    await v.click(action(v, 'advance')!);
+    assert.equal(alert(), null);
+    assert.ok(dialog(v), '새 상태에서 연 창은 그대로 열린다');
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+test('내 승인의 답보다 새 상태가 먼저 읽혀도: 성공하면 상태가 바뀌었다는 안내를 남기지 않는다', async () => {
+  const client = newClient();
+  let shown = detail();
+  let answer = (_: Response) => {};
+  const v = await mount(frame(<CandidateDetail id="12" />, { client }), routes({ [`GET ${PATH}`]: () => ok(shown), [`POST ${PATH}/approve`]: () => new Promise<Response>((resolve) => { answer = resolve; }) }));
+  try {
+    await v.click(action(v, 'approve')!);
+    await confirmWith(v, '근거가 충분함');
+    shown = promoted();
+    await act(async () => { await client.invalidateQueries(); });
+    await v.until(() => action(v, 'advance') !== null, '승인된 상태');
+    await act(async () => { answer(ok({})); });
+    await v.settle(20);
+    assert.equal(testId(v, 'rsi-actions')!.querySelector('[role="alert"]'), null);
+    assert.equal(posts(v).length, 1);
+  } finally { await v.cleanup(); }
+});
+
+test('늦게 온 답은 그사이 새로 연 창을 닫지 않는다', async () => {
+  const client = newClient();
+  let shown = detail();
+  let answer = (_: Response) => {};
+  const v = await mount(frame(<CandidateDetail id="12" />, { client }), routes({ [`GET ${PATH}`]: () => ok(shown), [`POST ${PATH}/approve`]: () => new Promise<Response>((resolve) => { answer = resolve; }) }));
+  try {
+    await v.click(action(v, 'approve')!);
+    await confirmWith(v, '근거가 충분함');
+    shown = promoted();
+    await act(async () => { await client.invalidateQueries(); });
+    await v.until(() => action(v, 'advance') !== null, '승인된 상태');
+    await v.click(action(v, 'advance')!);
+    await act(async () => { answer(ok({})); });
+    await v.settle(20);
+    assert.ok(dialog(v));
+  } finally { await v.cleanup(); }
+});
+
 test('그 밖의 실패(500): 성공했다고 하지 않고, 대화상자와 적은 사유를 남긴 채 까닭을 보인다', async () => {
   let failing = true;
   const toasts: unknown[] = [];
@@ -288,6 +344,22 @@ test('물린 후보: 거부한 단계·사유와 관리자가 적은 글을 보�
     assert.ok(v.text().includes(t.rejectionStages.admin) && v.text().includes(`${t.conditions.sealed}: ${t.reasons.no_gain}`));
     assert.ok(v.text().includes('<b>근거 부족</b>'), '글자 그대로');
     assert.equal(action(v, 'reject')!.disabled, true);
+  } finally { await v.cleanup(); }
+});
+
+test('숨은 글자: 상세의 루브릭 네 항목·증거·이유의 필드 이름에서도 드러낸다', async () => {
+  const rubric = { ...detail().rubric!, behavior: 'a\u200B', context: 'b\u202E', boundary: 'c\u2060', counterexamples: ['d\u00AD', 'e\u3164'] };
+  const v = await open(detail({
+    rubric, evidence: { ...detail().evidence!, kinds: [{ signal_type: 'tool_error', outcome: 'failure', count: 1, detail: { tool: 'edit\u200Dfile' } }] },
+    rejection: { stage: 'critic', reasons: ['schema:<b>\uFEFFx'], note: null, created_at: '2026-12-25T01:00:00.000Z' },
+  }));
+  const marks = (el: Element | null | undefined) => [...el!.querySelectorAll('[data-hidden-char]')].map((m) => m.textContent);
+  try {
+    const field = (name: string) => [...v.window.document.querySelectorAll('dt')].find((dt) => dt.textContent === name)?.nextElementSibling;
+    assert.deepEqual([t.detail.behavior, t.detail.context, t.detail.boundary, t.detail.counterexamples].map((name) => marks(field(name))), [['U+200B'], ['U+202E'], ['U+2060'], ['U+00AD', 'U+3164']]);
+    assert.deepEqual(marks(testId(v, 'rsi-evidence')), ['U+200D']);
+    const reason = [...v.window.document.querySelectorAll('li')].find((li) => li.textContent!.includes('<b>'));
+    assert.deepEqual(marks(reason), ['U+FEFF']);
   } finally { await v.cleanup(); }
 });
 
