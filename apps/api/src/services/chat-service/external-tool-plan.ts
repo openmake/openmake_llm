@@ -17,18 +17,19 @@
 import { getActiveChatTurnIntegrations } from './turn-integrations';
 import {
     ARTIFACT_REQUEST_SUPPRESSED_TOOLS,
-    TASK_DELEGATE_INTENT_PATTERNS,
     SPAWN_INTENT_PATTERNS, CHAT_TOOL_INTENT_GATE_ENABLED,
     PLAN_INTENT_PATTERNS, CHAT_ASK_USER,
 } from '../../config/runtime-limits';
 import { INSTALL_TOOL_NAME } from '../../config/install';
+import { getTaskSandboxConfig } from '../../config/task-sandbox';
+import { hasTaskDelegateIntent, needsTaskSandbox } from '@openmake/config';
 import { detectInstallIntent, installTalkOf, picksAfterReading, type InstallIntent } from './install-intent';
 import { buildChatDelegateTool } from './chat-delegate';
 import { buildAskUserTool } from './ask-user';
 import { buildSpawnAgentsTool } from '../agent-spawn/spawn-agents';
 import { buildDelegateAgentTaskTool, contributedOrchestrationTools, DELEGATE_AGENT_TASK_TOOL_NAME } from './orchestration-dispatch';
 import { isArtifactIntentTurn } from './artifact-intent-turn';
-import type { ConfirmedDelegation } from './confirmed-delegation';
+import { typedGoalOf, type ConfirmedDelegation } from './confirmed-delegation';
 export { isArtifactIntentTurn } from './artifact-intent-turn';
 import { webSearchDirectiveOf } from '../../tools/web-search/search-directive';
 import type { ToolDefinition } from '../../llm';
@@ -54,8 +55,19 @@ export function detectOrchestrationIntents(message: string | undefined): Orchest
     const msg = message ?? '';
     return {
         contributedTools: contributedOrchestrationTools().filter((t) => t.detectIntent(msg)).map((t) => t.name),
-        taskDelegate: TASK_DELEGATE_INTENT_PATTERNS.some((re) => re.test(msg)),
+        taskDelegate: hasTaskDelegateIntent(msg),
     };
+}
+
+/**
+ * 이 턴에 실제로 보일 배정 의도 — 맡겨도 할 수 없는 턴이면 위임 도구를 보이지 않는다(위임 확정과 같은 조건, confirmed-delegation).
+ * 작업은 로그인한 사용자만 만들 수 있다. 파일·코드 실행은 샌드박스에서만 되지만, 조사처럼 도구만 쓰는 백그라운드 일은 샌드박스 없이도 된다.
+ */
+export function offeredOrchestration(intents: OrchestrationIntents, req: Pick<ChatMessageRequest, 'message' | 'userId' | 'enabledTools'>): OrchestrationIntents {
+    if (!intents.taskDelegate) return intents;
+    const offered = !!req.userId && req.userId !== 'guest' && req.enabledTools?.[DELEGATE_AGENT_TASK_TOOL_NAME] !== false
+        && (getTaskSandboxConfig().enabled || !needsTaskSandbox(req.message ?? ''));
+    return offered ? intents : { ...intents, taskDelegate: false };
 }
 
 type PresetToolCalls = ReadonlyArray<{ name: string; args: Record<string, unknown> }>;
@@ -174,7 +186,7 @@ export function buildExternalToolPlan(params: {
     const delegation = !installFirst && tools.some((t) => t.function.name === DELEGATE_AGENT_TASK_TOOL_NAME) ? params.delegation ?? null : null;
     const delegatePreset = delegation?.goalFrom === 'message';
     const presetToolCalls: PresetToolCalls = delegatePreset
-        ? [{ name: DELEGATE_AGENT_TASK_TOOL_NAME, args: { goal: (req.originalMessage ?? req.message ?? '').trim() } }]
+        ? [{ name: DELEGATE_AGENT_TASK_TOOL_NAME, args: { goal: typedGoalOf(req) } }]
         : installPresets;
     const presetOnly = install.only || delegatePreset;
     if (delegation) logger.info(`[Orchestration] 문서 파일 제작 요청 — 위임 확정(목표: ${delegatePreset ? '메시지 그대로' : '모델이 작성'})`);

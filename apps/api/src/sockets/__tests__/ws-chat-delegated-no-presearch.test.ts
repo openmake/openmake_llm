@@ -26,11 +26,12 @@ jest.mock('../../services/chat-service/attach-context', () => ({
 import { handleChatMessage } from '../ws-chat-handler';
 import type { ExtendedWebSocket, WSMessage } from '../ws-types';
 import type { TurnDelegation } from '../../services/chat-service/confirmed-delegation';
+import { appendCachedAttachContext, clearAttachContextCache } from '../../services/chat-service/attach-context';
 
 const IMAGE = 'data:image/png;base64,aGVsbG8=';
 const MAKE = 'https://example.com 을 참고해서 이 이미지로 pptx 파일을 만들어줘. 현재 비율은 유지해줘';
 
-type Sent = { webSearchContext?: string; fileContext?: string; taskCards?: boolean; delegation?: TurnDelegation; attachments?: { images?: string[] } };
+type Sent = { webSearchContext?: string; fileContext?: string; taskCards?: boolean; delegation?: TurnDelegation; taskApprovalPolicy?: string; attachments?: { images?: string[] } };
 
 /** duringChat — 요청 처리 중에 할 일(맡기지 못해 prepare 를 부르는 경우) */
 async function send(msg: Record<string, unknown>, o: { apiKeyId?: string; duringChat?: (p: Sent) => Promise<void> } = {}): Promise<Sent & { out: Array<Record<string, unknown>> }> {
@@ -100,6 +101,36 @@ it('이번 턴에 새로 붙인 이미지만 첨부로 세고 작업에 넘긴�
     // 앞 대화가 있으면 저장 이미지만으로는 이 메시지가 목표가 되지 않는다 — 모델이 앞 대화를 보고 목표를 쓴다
     const history = [{ role: 'user', content: '이 표 봐줘' }, { role: 'assistant', content: '네' }];
     expect((await send({ message: '엑셀 파일을 만들어줘', images: [STORED], history })).delegation).toMatchObject({ goalFrom: 'model' });
+});
+
+it('주소로 준 이미지는 첨부로 세지 않는다 — 작업에 넘길 수 없어 첨부가 있어야 하는 요청은 모델이 답한다', async () => {
+    const LINK = 'https://example.com/table.png';
+    for (const message of ['이 표를 엑셀로 저장해줘', '이 이미지를 pptx 로 변환해줘']) {
+        const linked = await send({ message, images: [LINK] });
+        expect([linked.delegation, linked.attachments]).toEqual([undefined, undefined]);
+        expect((await send({ message, images: [IMAGE] })).delegation).toMatchObject({ goalFrom: 'message' });
+    }
+});
+
+it('작성창에서 고른 승인 모드를 넘긴다 — 모르는 값과 작업 카드를 그리지 않는 클라이언트의 값은 버린다', async () => {
+    const policyOf = async (msg: Record<string, unknown>, o?: { apiKeyId?: string }) => (await send({ message: MAKE, images: [IMAGE], ...msg }, o)).taskApprovalPolicy;
+    for (const mode of ['all', 'high-risk', 'none']) expect(await policyOf({ taskApprovalPolicy: mode })).toBe(mode);
+    for (const other of [undefined, 'auto', 1, { all: true }]) expect(await policyOf({ taskApprovalPolicy: other })).toBeUndefined();
+    expect(await policyOf({ taskApprovalPolicy: 'none', taskCards: undefined })).toBeUndefined();
+    expect(await policyOf({ taskApprovalPolicy: 'none' }, { apiKeyId: 'k1' })).toBeUndefined();
+});
+
+it('앞 턴에서 읽은 주소의 글이 다시 실린 턴 — 확정하되 목표는 모델이 쓴다고 알린다(승인 모드를 그대로 쓰지 않는 근거)', async () => {
+    const sessionId = '00000000-0000-4000-8000-000000000006';
+    appendCachedAttachContext(sessionId, '\n앞 턴에서 읽은 외부 글');
+    try {
+        const history = [{ role: 'user', content: 'https://example.com/post 이 글 요약해줘' }, { role: 'assistant', content: '요약했습니다' }];
+        const sent = await send({ message: '위 내용을 pdf 파일로 만들어줘', history, sessionId, taskApprovalPolicy: 'none' });
+        expect(sent.fileContext).toContain('앞 턴에서 읽은 외부 글');
+        expect(sent).toMatchObject({ taskApprovalPolicy: 'none', delegation: { goalFrom: 'model' } });
+    } finally {
+        clearAttachContextCache();
+    }
 });
 
 it('확정되지 않은 턴은 종전대로 검색하고 첨부 여부를 넘긴다', async () => {

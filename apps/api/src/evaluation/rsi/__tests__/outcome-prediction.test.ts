@@ -1,6 +1,7 @@
 /** 봉인 결과 예측 — 규칙이 상식대로 움직이는지, 예측이 맞은 정도를 옳게 세는지, 언제부터 무엇을 거르는지. */
 import type { PredictionDecision, PredictionOutcome } from '../../../data/repositories/rsi-prediction-repository';
 import { combine, decide, fitPrior, forecastSealed, isTrusted, normalCdf, scorePredictions } from '../outcome-prediction';
+import { predictorName } from '../outcome-filter';
 import { renderPredictions } from '../run-rsi-predictions';
 import { RSI_PREDICTION } from '../settings';
 
@@ -102,13 +103,14 @@ test('리포트 — 걸러진 후보를 거부라고 하지 않고, 나중에 �
     const cost = { tokens: { pilot: 1_000, sealed: 8_000, anchor: 1_000 }, candidates: { pilot: 10, sealed: 4, ready: 2 } };
     const rows = [
         outcome(0.1, null, 'skip', { candidateHash: 'x' }), outcome(0.1, null, 'skip', { candidateHash: 'y' }), outcome(0.1, 'improved', 'override', { candidateHash: 'y' }),
-        outcome(0.6, 'improved', 'evaluate', { judgeProbability: 0.7 }), outcome(0.3, 'no-change', 'evaluate', { predictor: 'rule-v0' }),
+        outcome(0.6, 'improved', 'evaluate', { judgeProbability: 0.7, predictor: predictorName('j1') }), outcome(0.3, 'no-change', 'evaluate', { predictor: 'rule-v0' }),
     ];
     const text = renderPredictions(rows, cost).join('\n');
     expect(text).toContain('예측한 후보 4개 — 봉인을 연 것 3개, 평가 안 함 1개(거부가 아니다)');
     expect(text).toContain('걸러서 아낀 어림 1,000');
     expect(text).toContain('게이트에 올릴 수 있음 2 · 하나에 5,000 토큰');
-    expect(text).toMatch(/\[chat\] 거르지 않음/);
+    // 믿을 만한지는 예측하는 방법마다 따로 본다. 옛 규칙의 기록은 보이지 않는다
+    expect(text.match(/^\[.*?\]/gm)).toEqual(['[chat · rule-v1]', `[chat · ${predictorName('j1')}]`]);
     expect(text).toMatch(/LLM 판정만: 결과 1건/);
     expect(renderPredictions([], { ...cost, candidates: { pilot: 0, sealed: 0, ready: 0 } }).join('\n')).toContain('아직 셀 수 없음');
 });

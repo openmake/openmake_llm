@@ -54,6 +54,7 @@ describeWithDb('rsi_pareto_archive (실제 Postgres)', () => {
         await evaluate('first', {});
         await evaluate('broken', {}, {}, 'invalid');
         await evaluate('anchor', {}, { split: 'anchor' });
+        await evaluate('again', { meanDiff: 0.9 }, { split: 'sealed', protocol: { surfaces: ['chat'], taskTypes: null, excludeStrata: ['browser'], reevaluation: { expiresAt: '2027-03-25T00:00:00.000Z' } } });
         expect(await archive()).toBe(1);
         await evaluate('better', { meanDiff: 0.4, ciLow: 0.3, ciHigh: 0.5, tokensDelta: -0.2 });
         await evaluate('sealed', { meanDiff: 0.1, ciLow: 0.05, ciHigh: 0.15 }, { split: 'sealed' });

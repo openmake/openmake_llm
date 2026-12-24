@@ -68,17 +68,6 @@ export const ORCHESTRATION_DISPATCH = {
     PRIOR_ATTACHMENT_EXCERPT_CHARS: 60,
 } as const;
 
-/** 백그라운드 작업 위임 의도 프리필터 — delegate_agent_task 노출 게이트.
- *  ⚠️ '보고서' 는 P1 인라인 보고서 파이프라인과 충돌하므로 의도적으로 제외.
- *  프론트 Option B(파일 첨부+연산 → 자동 위임)와 상보적 — 여긴 텍스트-온리 중작업 커버.
- *
- *  2026-08-01 벤치마크 교정: 초판은 산출물 명사와 생성 동사가 **인접**해야만 매칭돼
- *  "xlsx 파일을 만들어줘"(조사)·"스크립트를 만들어서 돌려줘"·"텍스트 파일로 회의록을 생성"
- *  같은 실제 어순을 놓쳤다(미탐 5건). 명사~동사 사이 최대 20자를 허용하되 동사는
- *  생성 계열로 한정해 "이 파일 설명해줘" 류 조회 질의는 계속 배제한다.
- *  목록은 웹의 자동 위임과 같이 쓰도록 packages/config/src/task-delegate-intent.ts 에 있다. */
-export { TASK_DELEGATE_INTENT_PATTERNS } from '@openmake/config';
-
 /** 계획수립 의도 프리필터 — create_plan 강제 포함 + 첫 턴 tool_choice 강제 게이트.
  *  create_plan(review role 소비처)은 always-on/스킬바인딩/토글 어디에도 없어 채팅에서
  *  도달 불가능했다(2026-08-11 진단). 구현/개발 계획의 명시 요청만 매칭 — "여행 계획" 같은

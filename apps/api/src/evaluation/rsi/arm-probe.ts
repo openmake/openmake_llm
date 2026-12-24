@@ -1,8 +1,9 @@
 /**
  * 실제 모델로 돌릴 때 한 팔의 조건을 이 프로세스 안에서만 바꾸고(운영 코드는 그대로다), 그 팔이 부른 모델과 쓴 토큰을 센다.
  *
- *  · 지침: 승격된 지침을 고르는 함수(rsi/guidance)가 후보 하나를 돌려주게 한다. 구획을 만들고 싣는 것은 채팅과 에이전트 작업의 운영 코드가 그대로
+ *  · 지침: 승격된 지침의 조회(rsi/guidance)가 승격 표 대신 후보를 돌려주게 한다. 상한에 맞춰 고르고 구획을 만들어 싣는 것은 운영 코드가 그대로
  *    하므로, 재는 글과 승격한 뒤에 싣는 글이 글자도 자리도 같다. 승격할 표면에만 싣는다 — 채팅 후보는 채팅이 띄운 작업에 실리지 않는다.
+ *    함께 실을 지침(companions)을 주면 두 팔 모두에 싣고, 후보는 그 뒤에 놓는다 — 새로 승격한 지침이 놓이는 자리다.
  *  · 토큰·모델: LLMClient.chat 을 지나는 모든 호출을 센다 — 한 케이스가 모델을 여러 번 부르므로 마지막 응답의 사용량만으로는 모자란다.
  *  · 예산: 이 팔이 쓸 수 있는 토큰을 다 쓰면 다음 호출을 막는다.
  *  · 시드: 로컬 모델 호출에 표본 시드를 싣는다. 외부 provider 는 받지 않는 곳이 있어 싣지 않는다.
@@ -12,7 +13,9 @@
  * @module evaluation/rsi/arm-probe
  */
 import { LLMClient } from '../../llm';
-import type { GuidanceItem, selectGuidance } from '../../rsi/guidance';
+import type { GuidanceAudience, GuidanceItem, selectGuidance, setGuidanceSource } from '../../rsi/guidance';
+import type { isRsiInjectionAllowed } from '../../rsi/kill-switch';
+import type { Companions } from './companion-guidance';
 import { BudgetExceededError } from './paired-runner';
 import type { RsiSurface } from './split-types';
 
@@ -21,8 +24,10 @@ const CHARS_PER_TOKEN = 3;
 
 export interface ArmConditions {
     instruction: string | null;
-    /** 돌리는 케이스의 표면 — 지침은 이 표면에만 싣는다 */
+    /** 돌리는 케이스의 표면 — 후보는 이 표면에만 싣는다 */
     surface: RsiSurface;
+    /** 두 팔에 함께 싣는 지침 — 없으면 기준은 지침 없음이다 */
+    companions?: Companions;
     seed: number;
     remainingTokens: number;
 }
@@ -34,6 +39,8 @@ export interface ArmUsage {
     /** 토큰을 가장 많이 쓴 모델 — 호출이 없었으면 null */
     model: string | null;
     budgetExceeded: boolean;
+    /** 후보를 싣는 팔인데 상한에 걸려 실리지 않은 적이 있다 — 후보를 잰 것이 아니다 */
+    candidateLeftOut: boolean;
 }
 
 export interface ArmProbe {
@@ -42,23 +49,42 @@ export interface ArmProbe {
     uninstall(): void;
 }
 
-interface ActiveArm extends ArmConditions { byModel: Map<string, number>; tokens: number; unreportedCalls: number; budgetExceeded: boolean }
+interface ActiveArm extends ArmConditions { byModel: Map<string, number>; tokens: number; unreportedCalls: number; budgetExceeded: boolean; candidateLeftOut: boolean }
 
-/** 후보를 승격된 지침처럼 보이게 한다 — 운영 코드는 글과 id 만 쓴다 */
-const asGuidance = (text: string): GuidanceItem => ({
-    id: 'eval-candidate', kind: 'prompt', scope: { type: 'task_type', id: 'eval' }, text, expires_at: '9999-12-31T00:00:00.000Z', stage: 'active',
+const CANDIDATE_ID = 'eval-candidate';
+/** 재는 동안 만료되어 케이스마다 다른 지침이 실리지 않게 한다 */
+const NEVER = '9999-12-31T00:00:00.000Z';
+
+/** 후보를 승격된 지침처럼 보이게 한다. 범위는 묻는 쪽에 맞춘다 — 범위 안의 케이스만 골라 재므로 여기서 다시 거르지 않는다 */
+const asGuidance = (text: string, audience: GuidanceAudience): GuidanceItem => ({
+    id: CANDIDATE_ID, kind: 'prompt', text, expires_at: NEVER, stage: 'active',
+    scope: audience.taskType === null ? { type: 'model', id: audience.modelId ?? 'eval' } : { type: 'task_type', id: audience.taskType ?? 'eval' },
 });
+
+/** 이 표면에 실을 후보의 글 — 기준 팔이거나 다른 표면이면 null */
+const candidateText = (arm: ActiveArm, surface: GuidanceAudience['surface']): string | null => (surface === arm.surface ? arm.instruction : null);
+
+/** 이 팔에서 승격 표에 있는 것으로 칠 지침 — 상한은 여기서 보지 않고 운영의 고르는 코드가 본다 */
+const guidanceOf = (arm: ActiveArm) => async (audience: GuidanceAudience): Promise<GuidanceItem[]> => {
+    const companions = audience.surface === 'code_agent' ? [] : arm.companions?.[audience.surface] ?? [];
+    const text = candidateText(arm, audience.surface);
+    return [...companions.map((item) => ({ ...item, expires_at: NEVER })), ...(text === null ? [] : [asGuidance(text, audience)])];
+};
 
 export function installArmProbe(): ArmProbe {
     // import 로 받은 이름은 바꿔 끼울 수 없어 모듈 객체를 직접 받는다
-    const guidanceModule = require('../../rsi/guidance') as { selectGuidance: typeof selectGuidance };
-    const original = { select: guidanceModule.selectGuidance, chat: LLMClient.prototype.chat };
+    const guidanceModule = require('../../rsi/guidance') as { selectGuidance: typeof selectGuidance; setGuidanceSource: typeof setGuidanceSource };
+    const switchModule = require('../../rsi/kill-switch') as { isRsiInjectionAllowed: typeof isRsiInjectionAllowed };
+    const original = { select: guidanceModule.selectGuidance, allowed: switchModule.isRsiInjectionAllowed, chat: LLMClient.prototype.chat };
     let active: ActiveArm | null = null;
 
-    // 팔이 도는 동안에는 이미 승격된 지침도 싣지 않는다 — 기준은 지침 없음이다
+    // 팔이 도는 동안에는 이 팔의 지침만 있다 — 승격 표도, 주입 스위치도 보지 않는다(운영에서 끈 것과 상관없이 재야 하고, 이 프로세스 밖에는 영향이 없다)
+    switchModule.isRsiInjectionAllowed = async () => (active ? true : original.allowed());
     guidanceModule.selectGuidance = async (audience) => {
-        if (!active) return original.select(audience);
-        return active.instruction && audience.surface === active.surface ? [asGuidance(active.instruction)] : [];
+        const arm = active;
+        const picked = await original.select(audience);
+        if (arm && candidateText(arm, audience.surface) !== null && !picked.some((item) => item.id === CANDIDATE_ID)) arm.candidateLeftOut = true;
+        return picked;
     };
 
     LLMClient.prototype.chat = async function (this: LLMClient, messages, options, onToken, advanced) {
@@ -93,10 +119,11 @@ export function installArmProbe(): ArmProbe {
     return {
         async run(conditions, fn) {
             if (active) throw new Error('다른 팔이 아직 돌고 있다');
-            const arm: ActiveArm = { ...conditions, byModel: new Map(), tokens: 0, unreportedCalls: 0, budgetExceeded: false };
+            const arm: ActiveArm = { ...conditions, byModel: new Map(), tokens: 0, unreportedCalls: 0, budgetExceeded: false, candidateLeftOut: false };
             active = arm;
+            guidanceModule.setGuidanceSource(guidanceOf(arm));
             const usage = (): ArmUsage => ({
-                tokens: arm.tokens, unreportedCalls: arm.unreportedCalls, budgetExceeded: arm.budgetExceeded,
+                tokens: arm.tokens, unreportedCalls: arm.unreportedCalls, budgetExceeded: arm.budgetExceeded, candidateLeftOut: arm.candidateLeftOut,
                 model: [...arm.byModel].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? null,
             });
             try {
@@ -106,10 +133,12 @@ export function installArmProbe(): ArmProbe {
                 return { ok: false, error, usage: usage() };
             } finally {
                 active = null;
+                guidanceModule.setGuidanceSource();
             }
         },
         uninstall() {
             guidanceModule.selectGuidance = original.select;
+            switchModule.isRsiInjectionAllowed = original.allowed;
             LLMClient.prototype.chat = original.chat;
         },
     };

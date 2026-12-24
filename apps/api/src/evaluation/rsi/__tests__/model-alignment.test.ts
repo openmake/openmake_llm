@@ -112,3 +112,9 @@ test('사람이 읽는 줄에는 케이스 이름이 없다', () => {
     expect(text).toContain('b (1; chat·spawn)');
     expect(text).not.toMatch(/k0\d/);
 });
+
+test('승격된 후보의 재평가는 견주지 않는다 — 봉인 모델 하나로만 잰 것이라 다른 모델과 조건이 다르다', () => {
+    const again = row('a', effect(0, 12), { runId: 'again', protocol: { reevaluation: { expiresAt: '2027-03-25T00:00:00.000Z' } } });
+    const [without, withAgain] = [[], [again]].map((more) => align([row('a', effect(12)), row('b', effect(10)), ...more], [model('a'), model('b')]));
+    expect(withAgain).toEqual(without);
+});

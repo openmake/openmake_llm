@@ -13,7 +13,7 @@ if (require.main === module) require('dotenv').config({ path: path.resolve(__dir
 
 import type { EvaluationCost, PredictionOutcome } from '../../data/repositories/rsi-prediction-repository';
 import { isTrusted, scorePredictions, type PredictionScore } from './outcome-prediction';
-import { PREDICTOR } from './outcome-filter';
+import { isCurrentPredictor } from './outcome-filter';
 import { RSI_PREDICTION } from './settings';
 
 const percent = (x: number): string => `${(x * 100).toFixed(1)}%`;
@@ -25,16 +25,19 @@ const scoreLine = (name: string, s: PredictionScore | null): string => (s
 
 /** PURE: 사람이 읽는 리포트 */
 export function renderPredictions(rows: readonly PredictionOutcome[], cost: EvaluationCost): string[] {
-    const current = rows.filter((r) => r.predictor === PREDICTOR);
-    const groups = [...new Set(current.map((r) => r.surfaces.join('·')))];
+    // 거르기 시작하는지는 표면과 예측기마다 따로 정해진다
+    const groups = new Map<string, PredictionOutcome[]>();
+    for (const r of rows.filter((x) => isCurrentPredictor(x.predictor))) {
+        const name = `${r.surfaces.join('·')} · ${r.predictor}`;
+        groups.set(name, [...(groups.get(name) ?? []), r]);
+    }
     // 같은 후보를 다시 물었거나 나중에 사람이 열었을 수 있다 — 후보마다 마지막 결정만 센다
     const latest = [...new Map(rows.map((r) => [r.candidateHash, r])).values()];
     const skipped = latest.filter((r) => r.decision === 'skip');
     const spent = cost.tokens.pilot + cost.tokens.sealed + cost.tokens.anchor;
     return [
         `예측한 후보 ${latest.length}개 — 봉인을 연 것 ${latest.length - skipped.length}개, 평가 안 함 ${skipped.length}개(거부가 아니다)`,
-        ...groups.flatMap((g) => {
-            const mine = current.filter((r) => r.surfaces.join('·') === g);
+        ...[...groups].flatMap(([g, mine]) => {
             const score = scorePredictions(mine, (r) => r.probability);
             const low = score ? score.dropped.improved + score.dropped.notImproved : 0;
             return [

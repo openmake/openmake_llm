@@ -198,6 +198,48 @@ describe('작업 카드를 그리지 않는 클라이언트(iOS·REST·디스코
     });
 });
 
+it('작성창에서 고른 승인 모드를 위임에 넘긴다 — 목표가 사용자가 친 글 그대로인지 함께 알리고, 고르지 않았으면 넘기지 않는다', async () => {
+    const approvalOf = async (req: Parameters<typeof chat>[0], o?: Parameters<typeof chat>[1]) => {
+        mockRunOrchestrationTool.mockClear();
+        await chat(req, o);
+        return (mockRunOrchestrationTool.mock.calls[0][0] as { approval?: unknown }).approval;
+    };
+    const attached = { message: MAKE_PPTX, attachments: { images: [IMAGE] } };
+    expect(await approvalOf({ ...attached, taskApprovalPolicy: 'none' })).toEqual({ chosen: 'none', typedGoal: true });
+    expect(await approvalOf(attached)).toBeUndefined();
+    const own = { message: '파일 분석해서 정리한 다음 파일로 저장해둬', taskApprovalPolicy: 'none' as const };
+    expect(await approvalOf(own, { replies: [{ goal: '분석' }] })).toEqual({ chosen: 'none', typedGoal: false });
+    // 확정한 위임이어도 앞 대화를 가리키면 모델이 목표를 쓴다 — 모델이 메시지를 그대로 옮겨 적어도 같다
+    const above = { message: '위 내용을 엑셀 파일로 만들어줘', history: HISTORY, taskApprovalPolicy: 'none' as const };
+    for (const goal of ['매출을 xlsx 로', above.message]) {
+        expect(await approvalOf(above, { replies: [{ goal }] })).toEqual({ chosen: 'none', typedGoal: false });
+    }
+});
+
+describe('맡겨도 할 수 없는 턴에는 위임 도구를 보이지 않는다 — 위임 확정과 같은 조건', () => {
+    const offers = async (req: Parameters<typeof chat>[0]) => {
+        const { calls } = await chat({ taskCards: undefined, ...req });
+        const guided = JSON.stringify(calls[0].messages).includes(DELEGATE_AGENT_TASK_TOOL_NAME);
+        const shown = calls[0].tools?.some((t) => t.function.name === DELEGATE_AGENT_TASK_TOOL_NAME) ?? false;
+        expect(guided).toBe(shown); // 안내문만 남아 없는 도구를 부르게 하지 않는다
+        return shown;
+    };
+
+    it('샌드박스가 꺼진 서버 — 파일 제작은 보이지 않고, 도구만 쓰는 백그라운드 일은 보인다', async () => {
+        expect(await offers({ message: '엑셀 파일을 만들어줘' })).toBe(true);
+        process.env.TASK_SANDBOX_ENABLED = 'false';
+        expect(await offers({ message: '엑셀 파일을 만들어줘' })).toBe(false);
+        expect(await offers({ message: '스크립트를 실행해줘' })).toBe(false);
+        expect(await offers({ message: '백그라운드로 경쟁사를 조사해줘' })).toBe(true);
+        expect(await offers({ message: '백그라운드로 매출을 엑셀 파일로 만들어줘' })).toBe(false);
+    });
+
+    it('로그인하지 않았거나 위임 도구를 끈 턴', async () => {
+        for (const userId of [undefined, 'guest']) expect(await offers({ message: '백그라운드로 경쟁사를 조사해줘', userId })).toBe(false);
+        expect(await offers({ message: '엑셀 파일을 만들어줘', enabledTools: { delegate_agent_task: false } })).toBe(false);
+    });
+});
+
 it('웹 검색을 켠 턴은 검색을 작업이 한다고 알린다', async () => {
     const line = '이 답변에서는 검색하지 않았어요';
     expect((await chat({ message: MAKE_PPTX, attachments: { images: [IMAGE] } }, { webSearchOn: true })).content).toContain(line);
