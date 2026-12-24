@@ -32,6 +32,7 @@
         "eval:matrix": "ts-node src/evaluation/run-matrix-evaluation.ts",
         "eval:probe": "ts-node src/evaluation/run-model-probe.ts",
         "eval:redteam": "ts-node src/evaluation/redteam/run-redteam-evaluation.ts",
+        "eval:rsi": "ts-node src/evaluation/rsi/run-rsi-evaluation.ts",
         "eval:rsi:split": "ts-node src/evaluation/rsi/run-rsi-split.ts",
         "eval:packs": "ts-node src/evaluation/run-pack-evaluation.ts",
         "eval:guard-stats": "ts-node src/evaluation/run-guard-stats.ts",

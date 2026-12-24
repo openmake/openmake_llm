@@ -54,9 +54,16 @@ export interface RsiSplitManifest {
     cases: RsiSplitEntry[];
 }
 
-export interface RsiCaseFilter { surfaces?: readonly RsiSurface[]; taskTypes?: readonly RsiTaskType[] }
+export interface RsiCaseFilter {
+    surfaces?: readonly RsiSurface[];
+    taskTypes?: readonly RsiTaskType[];
+    /** 이 갈래는 뺀다 — 외부 사이트가 필요한 브라우저 과제처럼 이번 실행에서 돌릴 수 없는 것 */
+    excludeStrata?: readonly string[];
+}
 
-/** PURE: 표면·작업유형으로 고르기 — 지정하지 않은 조건은 거르지 않는다 */
-export function matchesFilter(c: Pick<RsiCaseIdentity, 'surface' | 'taskType'>, filter: RsiCaseFilter = {}): boolean {
-    return (!filter.surfaces || filter.surfaces.includes(c.surface)) && (!filter.taskTypes || filter.taskTypes.includes(c.taskType));
+/** PURE: 표면·작업유형·갈래로 고르기 — 지정하지 않은 조건은 거르지 않는다 */
+export function matchesFilter(c: Pick<RsiCaseIdentity, 'surface' | 'taskType' | 'stratum'>, filter: RsiCaseFilter = {}): boolean {
+    return (!filter.surfaces || filter.surfaces.includes(c.surface))
+        && (!filter.taskTypes || filter.taskTypes.includes(c.taskType))
+        && !filter.excludeStrata?.includes(c.stratum);
 }

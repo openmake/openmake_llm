@@ -1,5 +1,5 @@
 /**
- * RSI 평가의 상수 — 분할 비율과 봉인 목표.
+ * RSI 평가의 상수 — 분할 비율과 봉인 목표, 쌍 평가의 기본값.
  *
  * 이 값들은 검증기(Ring 0)의 일부다. RSI 가 스스로 바꿀 수 없고, 바꾸려면 사람이 PR 로 고친 뒤 분할 매니페스트를 다시 만든다.
  *
@@ -25,3 +25,25 @@ export const RSI_SEALED_TARGETS: Readonly<Record<RsiTaskType, number>> = {
     'chat-multimodal': 10,
     safety: 20,
 };
+
+/** 쌍 평가의 기본값 — 실행할 때 바꾸면 프로토콜 해시가 달라져 다른 평가가 된다 */
+export const RSI_EVAL_DEFAULTS = {
+    /** 실행 순서·표본 시드·부트스트랩의 시드 */
+    seed: 20261225,
+    /** 탐색 소표본: 작업유형마다 이만큼 */
+    pilotCasesPerTaskType: 6,
+    pilotRepeats: 1,
+    /** 봉인·앵커의 케이스당 반복 — RSI 프로토콜은 3 이상을 요구한다 */
+    holdoutRepeats: 3,
+    /** 후보 하나의 평가(탐색+봉인+앵커) 토큰 상한 — RSI 프로토콜 6절 */
+    budgetTokens: 2_000_000,
+    bootstrapIterations: 2_000,
+    /** 재지 못한 짝(연결 오류·다른 모델)이 계획의 이 비율을 넘으면 결과를 쓰지 않는다 */
+    maxExcludedRatio: 0.1,
+} as const;
+/** 봉인·앵커 반복의 하한 */
+export const RSI_MIN_HOLDOUT_REPEATS = 3;
+/** 후보 범위의 봉인 케이스가 이보다 적으면 점수가 좋아도 승격할 수 없다(RSI 프로토콜 5절) — 실행기는 알리기만 하고 판정은 승격 게이트가 한다 */
+export const RSI_MIN_SEALED_CASES = 30;
+/** 후보 지침의 글자 상한 */
+export const RSI_CANDIDATE_MAX_CHARS = 8_000;

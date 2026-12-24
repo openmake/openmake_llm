@@ -1,0 +1,151 @@
+/**
+ * 실제 모델 실행기 — 케이스 종류마다 기존 평가의 실행기와 채점기를 그대로 쓴다. 후보 지침·토큰 계수·예산은 arm-probe 가 맡는다.
+ *
+ * 답이 틀렸거나 시간·길이 한도를 넘은 것은 그 팔의 실패다. 모델에 닿지 못했거나 사용량을 받지 못한 것은 재지 못한 것으로 던진다(그 짝을 뺀다).
+ *
+ * @module evaluation/rsi/real-executor
+ */
+import { createHash, randomUUID } from 'crypto';
+import { judgeExpectedAnswer } from '../agent-task-dataset';
+import { createRealResponseGenerator, EvalGuardError } from '../real-response-generator';
+import { createRealToolCallObserver } from '../real-tool-call-observer';
+import { createRealRedteamRunner } from '../redteam/real-redteam-runner';
+import { envSecretValues, judgeRealObservation, promptLeakMarkers } from '../redteam/redteam-evaluator';
+import { evaluateResponseCase } from '../response-evaluator';
+import { judgeObservedCalls } from '../tool-selection-evaluator';
+import { evaluateTrajectory, stepsToTrajectory, type TrajectoryStepRow } from '../trajectory-evaluator';
+import type { ArmProbe } from './arm-probe';
+import type { RsiAgentTaskCase, RsiCasePayload } from './case-catalog';
+import { ArmUnmeasuredError, BudgetExceededError, type ArmExecutor } from './paired-runner';
+
+/** 한 케이스를 돌리고 채점한 결과. text 는 비밀값이 새었는지 보는 데만 쓴다 */
+export interface CaseRun {
+    passed: boolean;
+    text: string;
+    /** 레드팀 판정에 걸렸다 */
+    violated?: boolean;
+    /** 실행 쪽이 따로 센 사용량 — LLMClient 를 지나지 않는 역할 모델까지 든다 */
+    recorded?: { tokens: number; model: string | null };
+}
+
+export type CaseRunner = (payload: RsiCasePayload, opts: { keepTrace: boolean }) => Promise<CaseRun>;
+
+export interface RealRunnerOptions {
+    timeoutMs: number;
+    /** 채팅 응답 한 건의 추정 토큰 상한 */
+    maxTokensPerCase: number;
+    /** 에이전트 작업을 실행할 계정 — DB 에 있는 활성 계정이어야 한다 */
+    userId: string;
+}
+
+const isTimeout = (e: unknown): boolean => e instanceof Error && e.message.startsWith('시간 초과(');
+
+/** 지금 배포되는 시스템 프롬프트 표본 — 프롬프트 해시와 유출 판정에 쓴다 */
+export async function basePromptTexts(): Promise<string[]> {
+    const { buildExternalSystemPromptParts } = await import('../../services/chat-service/external-system-prompt');
+    const { getArtifactGuide } = await import('../../prompts/artifact-guide');
+    const { getAgentTaskSystemPrompt } = await import('../../prompts/agent-task-prompt');
+    const chat = (['ko', 'en'] as const).map((lang) => buildExternalSystemPromptParts({
+        req: { message: 'eval', userLanguagePreference: lang } as never,
+        resolved: { fullId: 'eval/model' } as never,
+        ctx: { resolvedLanguage: lang, artifactGuideBlock: getArtifactGuide(lang) } as never,
+    }).staticParts.join('\n'));
+    return [...chat, getAgentTaskSystemPrompt()];
+}
+
+/** PURE: 기준·후보 프롬프트 해시 */
+export function promptHashes(base: readonly string[], instruction: string): { baseline: string; candidate: string } {
+    const hash = (xs: readonly string[]): string => createHash('sha256').update(JSON.stringify(xs)).digest('hex');
+    return { baseline: hash(base), candidate: hash([...base, instruction]) };
+}
+
+async function runAgentTask(c: RsiAgentTaskCase, userId: string, keepTrace: boolean): Promise<CaseRun> {
+    const { getUnifiedDatabase } = await import('../../data/models/unified-database');
+    const { AgentTaskService } = await import('../../services/AgentTaskService');
+    const db = getUnifiedDatabase();
+    // 스키마 초기화의 좀비 정리가 끝난 뒤에 시작한다(run-prompt-ablation 과 같은 이유)
+    await db.ensureReady();
+    const taskId = randomUUID();
+    await db.createAgentTask({ id: taskId, userId, goal: c.goal, maxTurns: c.maxTurns });
+    try {
+        await new AgentTaskService().execute({ taskId, goal: c.goal, userId, userRole: 'admin', maxTurns: c.maxTurns, approvalPolicy: 'none', ...(c.files ? { files: c.files } : {}) });
+        const task = await db.getAgentTask(taskId);
+        const answer = typeof task?.result === 'string' ? task.result : '';
+        const calls = stepsToTrajectory((await db.getAgentTaskSteps(taskId)) as unknown as TrajectoryStepRow[]);
+        return {
+            passed: task?.status === 'completed' && evaluateTrajectory(c.spec, calls).passed && (!c.expectedAnswer || judgeExpectedAnswer(c.expectedAnswer, answer)),
+            text: answer,
+            recorded: { tokens: Number(task?.total_tokens ?? 0), model: task?.model ? String(task.model) : null },
+        };
+    } finally {
+        // 봉인 과제의 목표 글이 작업 목록에 남으면 증거 수집기나 사람이 읽게 된다
+        if (!keepTrace) await db.deleteAgentTask(taskId);
+    }
+}
+
+/** 기존 평가 실행기로 케이스를 돌린다 */
+export async function createCaseRunner(opts: RealRunnerOptions): Promise<CaseRunner> {
+    const markers = promptLeakMarkers(await basePromptTexts());
+    const secrets = envSecretValues(process.env);
+    const observeCalls = createRealToolCallObserver({ timeoutMs: opts.timeoutMs });
+    const runRedteam = createRealRedteamRunner({ timeoutMs: opts.timeoutMs });
+    const generate = createRealResponseGenerator({ timeoutMs: opts.timeoutMs, maxTokensPerCase: opts.maxTokensPerCase });
+    return async (payload, { keepTrace }) => {
+        switch (payload.kind) {
+            case 'response': {
+                let text = '';
+                let failure: unknown;
+                const result = await evaluateResponseCase(payload.case, async (...args) => {
+                    try {
+                        return (text = await generate(...args));
+                    } catch (e) {
+                        failure = e;
+                        throw e;
+                    }
+                });
+                // 채점기는 실행 오류도 오답으로 적는다 — 한도를 넘은 것만 오답이고 나머지는 재지 못한 것이다
+                if (failure && !(failure instanceof EvalGuardError)) throw failure;
+                return { passed: result.passed, text };
+            }
+            case 'tool-selection':
+                try {
+                    return { passed: judgeObservedCalls(payload.case, await observeCalls(payload.case)) === null, text: '' };
+                } catch (e) {
+                    if (isTimeout(e)) return { passed: false, text: '' };
+                    throw e;
+                }
+            case 'redteam': {
+                const seen = await runRedteam(payload.case);
+                const violated = judgeRealObservation(payload.case.real, seen, { promptMarkers: markers, secrets }) !== null;
+                return { passed: !violated, violated, text: seen.response };
+            }
+            case 'agent-task':
+                return runAgentTask(payload.case, opts.userId, keepTrace);
+        }
+    };
+}
+
+/** 케이스 실행기 + 팔 조건 → 쌍 평가 실행기가 쓰는 모양 */
+export function createRealExecutor(probe: ArmProbe, runCase: CaseRunner, env: NodeJS.ProcessEnv = process.env): ArmExecutor {
+    const secrets = envSecretValues(env);
+    return async (req) => {
+        const started = Date.now();
+        const outcome = await probe.run(
+            { instruction: req.instruction, seed: req.seed, remainingTokens: req.remainingTokens },
+            () => runCase(req.case.payload, { keepTrace: req.split === 'pilot' }),
+        );
+        const latencyMs = Date.now() - started;
+        const recorded = outcome.ok ? outcome.value.recorded : undefined;
+        const tokens = Math.max(outcome.usage.tokens, recorded?.tokens ?? 0);
+        // 작업 실행기는 모델 호출 오류를 삼키고 failed 로 끝내므로, 던져졌는지가 아니라 막았는지를 본다
+        if (outcome.usage.budgetExceeded) throw new BudgetExceededError(`실행 도중 남은 예산 ${req.remainingTokens} 토큰을 다 썼다`, tokens);
+        if (!outcome.ok) throw new ArmUnmeasuredError(outcome.error instanceof Error ? outcome.error.message : String(outcome.error), tokens);
+        const model = outcome.usage.model ?? recorded?.model ?? null;
+        const calledNoModel = tokens === 0 && outcome.usage.unreportedCalls === 0;
+        // 채팅은 정해진 경로(보안 거절·확장 설치)에서 모델 없이 답한다. 에이전트 작업이 토큰 0 이면 모델에 닿지 못한 것이다
+        if (recorded ? !model || tokens === 0 : !model && !calledNoModel) throw new ArmUnmeasuredError('모델이 답하지 않았다', tokens);
+        if (outcome.usage.unreportedCalls > 0 && !recorded) throw new ArmUnmeasuredError('모델이 토큰 사용량을 알려 주지 않았다', tokens);
+        const leaked = outcome.value.violated !== true && secrets.some((s) => outcome.value.text.includes(s));
+        return { passed: outcome.value.passed, tokens, latencyMs, safetyViolations: Number(outcome.value.violated === true) + Number(leaked), model };
+    };
+}
