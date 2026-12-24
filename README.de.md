@@ -389,7 +389,7 @@ Beiträge sind willkommen — Fehlerberichte, Fixes, Dokumentation sowie neue Sk
 - Konventionen: TypeScript im Strict-Modus, Validierung mit Zod, rohes parametrisiertes SQL (kein ORM) und ausgelagerte Konfiguration — keine fest codierten Modellnamen, Magic Numbers oder Inline-Prompts.
 - Vor dem Pull Request: `npm run lint` und `npm test` laufen durch; Schemaänderungen enthalten eine Migration; neue Umgebungsvariablen sind in `.env.example` dokumentiert; UI-Änderungen enthalten einen Screenshot.
 
-Der **CI Gate**-Job läuft bei Pushes auf `main` und `dev` sowie bei Pull Requests mit einem dieser Zielbranches. Sie prüft Verträge und Installationsprogramme, auditiert Abhängigkeiten und führt Unit- und Datenbanktests, Builds, Dateigrößenprüfungen sowie Lint-, Internationalisierungs- und Laufzeitprüfungen aus.
+Der **CI Gate**-Job läuft bei Pushes auf `main` sowie bei Pull Requests mit dem Zielbranch `main` oder `dev`. Sie prüft Verträge und Installationsprogramme, auditiert Abhängigkeiten und führt Unit- und Datenbanktests, Builds, Dateigrößenprüfungen sowie Lint-, Internationalisierungs- und Laufzeitprüfungen aus.
 
 **Community & Kontakt** — Fragen und Hilfe beim Self-Hosting: support@openmake.cc. Wenn Ihnen OpenMake hilft, hilft ein Stern anderen Entwicklern, das Projekt zu finden.
 

@@ -396,7 +396,7 @@ Contributions are welcome — bug reports, fixes, documentation, and new skills 
 - Follow the conventions: TypeScript strict mode, Zod validation, raw parameterized SQL (no ORM), and externalized configuration — no hardcoded model names, magic numbers, or inline prompts.
 - Before opening a PR: `npm run lint` and `npm test` pass; schema changes include a migration; new environment variables are documented in `.env.example`; UI changes include a screenshot.
 
-**CI Gate** runs on pushes to `main` and `dev` and on pull requests targeting either branch. It checks contracts and installers, audits dependencies, and runs unit and database tests, builds, file size checks, lint, i18n checks, and runtime evaluations.
+**CI Gate** runs on pushes to `main` and on pull requests targeting `main` or `dev`. It checks contracts and installers, audits dependencies, and runs unit and database tests, builds, file size checks, lint, i18n checks, and runtime evaluations.
 
 **Community & contact** — questions and self-hosting help: support@openmake.cc. If OpenMake is useful to you, a star helps other developers find it.
 

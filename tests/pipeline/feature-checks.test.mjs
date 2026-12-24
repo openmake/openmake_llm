@@ -599,13 +599,14 @@ test('without iOS script changes the report carries no iOS script payload', asyn
   assert.equal('iosScripts' in runFeatures(['README.md'], { stdio: 'ignore', env: childEnv }), false);
 });
 
-// 위임은 iOS 워크플로가 그 검사를 실제로 돌릴 때만 참이다 — apps/ios 를 바꾼 PR·dev/main 푸시마다 macOS 러너에서.
+// 위임은 iOS 워크플로가 그 검사를 실제로 돌릴 때만 참이다 — apps/ios 를 바꾼 PR(dev·main)과 main 푸시마다 macOS 러너에서.
+// 병합된 dev 의 내용은 최신 기준(strict) PR 검사가 이미 봤고, 승격 PR 이 main 에 들어가기 전에 다시 돈다.
 test('the iOS workflow runs every iOS script check the selection delegates to it', async () => {
   const { readFileSync } = await import('node:fs');
   const { iosScriptTests } = await import('../../scripts/ci/feature-checks.mjs');
   const workflow = readFileSync(new URL('../../.github/workflows/ios.yml', import.meta.url), 'utf8');
-  for (const event of ['push', 'pull_request']) {
-    const block = new RegExp(`^  ${event}:\\n    branches: \\[main, dev\\]\\n    paths:\\n((?:      - .+\\n)+)`, 'm').exec(workflow);
+  for (const [event, branches] of [['push', 'main'], ['pull_request', 'main, dev']]) {
+    const block = new RegExp(`^  ${event}:\\n    branches: \\[${branches}\\]\\n    paths:\\n((?:      - .+\\n)+)`, 'm').exec(workflow);
     assert.ok(block, event);
     assert.match(block[1], /^      - 'apps\/ios\/\*\*'$/m, event);
   }
