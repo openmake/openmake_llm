@@ -24,6 +24,18 @@ export const CHAT_ASK_USER = {
     MAX_CHARS: parseInt(process.env.CHAT_ASK_USER_MAX_CHARS || '1500', 10),
 } as const;
 
+/**
+ * 추론만 이어지는 호출의 상한(글자) — 본문도 도구 호출도 없이 추론만 쌓이면 그 호출을 끊고 도구·추론 없이 한 번 다시 답하게 한다.
+ * 시간이 아니라 글자로 재는 까닭: 추론 요약만 드문드문 보내는 모델은 오래 걸려도 정상이고, 끝나지 않는 추론은 양으로 드러난다.
+ * 0 은 끔. 사용자가 추론을 켠 턴은 따로 더 크게 둔다.
+ */
+export const CHAT_THINKING_ONLY = {
+    /** CHAT_THINKING_ONLY_MAX_CHARS */
+    MAX_CHARS: parseInt(process.env.CHAT_THINKING_ONLY_MAX_CHARS || '20000', 10),
+    /** 사용자가 추론을 켠 턴. CHAT_THINKING_ONLY_MAX_CHARS_REQUESTED */
+    MAX_CHARS_REQUESTED: parseInt(process.env.CHAT_THINKING_ONLY_MAX_CHARS_REQUESTED || '60000', 10),
+} as const;
+
 /** 채팅 서브에이전트(delegate_expert) — 채팅 도구 루프에서 전문가 위임(depth=1 tool-loop). */
 export const CHAT_SUBAGENT = {
     /** 메시지당 위임 호출 캡(남용·지연 억제, 기본 1). CHAT_SUBAGENT_MAX_CALLS. */

@@ -41,6 +41,7 @@ import { markModelUnusableFireAndForget } from './external-model-availability';
 import { appendDeterministicBlocks } from './external-deterministic-append';
 import { confirmedDelegationOf } from './confirmed-delegation';
 import { delegatedResult } from './delegated-turn';
+import { createThinkingCap } from './thinking-cap';
 import { withoutAnsweredChoices } from './install-intent';
 
 const logger = createLogger('ChatExternalProvider');
@@ -212,6 +213,7 @@ export async function runExternalStream(
     let lastBatchSig: string | null = null;
     let repeatCount = 0;
     let suppressTools = false;
+    let thinkingCut = false; // 추론만 이어져 끊었다(thinking-cap) — 남은 호출은 추론을 끈다
     /** 도구명별 누적 호출 수 — 인자를 바꿔가며 같은 도구를 반복하는 경우를 잡는다. */
     const toolUseCounts = new Map<string, number>();
     /** 도구별 과다 사용 경고를 이미 넣었는지 (중복 주입 방지). */
@@ -269,28 +271,32 @@ export async function runExternalStream(
                 timings.turns++;
                 const replayTool = turn === 0 && forcedName && turnTools.length > 0 ? { type: 'function', function: { name: forcedName } } : undefined;
                 captureReplay(req.sessionId, { requestId: provenance.requestId, provider: resolved, messages: fittedMessages, tools: turnTools, tool_choice: replayTool, thinking: resolveThinking(req, caps.thinking) }); // 재현 번들(F24.7)
-                const streamed = await resolved.provider.streamChat(
+                const thinking = thinkingCut ? false : resolveThinking(req, caps.thinking);
+                const cap = createThinkingCap({ thinkingRequested: thinking !== false, model: resolved.fullId, callerSignal: req.abortSignal });
+                const received = await resolved.provider.streamChat(
                     {
                         messages: fittedMessages,
                         modelId: resolved.modelId,
-                        thinking: resolveThinking(req, caps.thinking),
+                        thinking,
                         ...(turnTools.length > 0 ? { tools: turnTools } : {}),
                         // 첫 턴만 도구 강제(통합 의도 또는 명시적 웹 검색) — 이후 턴은 auto(모델이 결과로 답변 작성).
                         // 외부 OpenAI 호환은 enforce + 프로필 실측 지원일 때만 실제로 싣는다(sendToolChoice, forced.wire)
                         ...(turn === 0 && forcedName && turnTools.length > 0
                             ? { tool_choice: { type: 'function' as const, function: { name: forcedName } }, ...(forced?.wire.sendToolChoice ? { sendToolChoice: true } : {}) }
                             : {}),
-                        ...(req.abortSignal ? { abortSignal: req.abortSignal } : {}),
+                        ...(cap.signal ? { abortSignal: cap.signal } : {}),
                     },
                     {
                         // 첫 청크는 content·thinking 중 먼저 오는 쪽 — 모델 큐잉+prefill 종료점.
                         onToken: (token) => {
                             if (!timings.firstChunkAt) timings.firstChunkAt = Date.now();
+                            if (token) cap.onText();
                             if (forced) forced.emit(token); else onToken(token, undefined); // 강제 턴(enforce)은 확인 전까지 붙잡는다
                         },
                         onThinking: (thinking) => {
                             if (!timings.firstChunkAt) timings.firstChunkAt = Date.now();
                             onToken('', thinking);
+                            cap.onThinking(thinking);
                         },
                         onUsage: (usage) => {
                             deps.onUsage?.(usage);
@@ -301,9 +307,13 @@ export async function runExternalStream(
                             }
                         },
                     },
-                ).catch((err: unknown) => { if (toolRouter.afterError(err, turnTools) !== 'rethrow') return null; throw err; });
+                ).catch((err: unknown) => { const cut = cap.cut(); if (cut) return cut; if (toolRouter.afterError(err, turnTools) !== 'rethrow') return null; throw err; });
                 // 자동 도구 선택 거절(선택적 도구)이면 도구 없이, named 강제 거절이면 named 없이 같은 모델로 한 번 다시(외부 하네스 P1). 턴 한도는 쓰지 않는다(재시도는 1회뿐)
-                if (!streamed) { turn--; continue; }
+                if (!received) { turn--; continue; }
+                // 추론만 이어져 끊은 호출은 본문 없이 끝난 턴이다 — 아래 빈 응답 방어가 추론도 끄고 다시 답하게 한다
+                const cutTurn = cap.cut();
+                if (cutTurn) thinkingCut = true;
+                const streamed = cutTurn ?? received;
                 result = streamed;
                 toolRouter.afterResult(streamed, turnTools);
                 // 강제 도구 대신 본문·다른 도구로 끝났으면 내부 전환·중단(enforce). 빈 턴은 null — 아래 빈 응답 규칙이 맡는다
