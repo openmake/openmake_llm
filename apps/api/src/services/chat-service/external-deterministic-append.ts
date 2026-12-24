@@ -123,6 +123,8 @@ interface DeterministicAppendInput {
     toolSources?: SearchSourceRef[][];
     /** 도구가 사용자에게 그대로 보이라고 낸 답변 조각(MCPToolResult.answer) */
     answers?: readonly string[];
+    /** 작업을 맡긴 턴 — 답변이 검색 결과를 쓰지 않으므로 출처 목록을 붙이지 않는다 */
+    noSources?: boolean;
     req: ChatMessageRequest;
     ctx: StreamFromExternalContext;
 }
@@ -263,7 +265,7 @@ export function appendDeterministicBlocks(input: DeterministicAppendInput): stri
     // (2026-10-12 라이브: 모델 1번 = 공식 블로그, 도구 1번 = 무관한 페이지 — URL 없는 섹션에 붙였더니 엉뚱한 출처가 달렸다).
     // 이 턴은 평문 머리줄(`검색 결과 출처:`)도 섹션으로 본다. 사전 주입 턴의 판정(헤딩·굵은 글씨면 섹션)은 그대로.
     const alreadyHasSources = headerIdx >= 0 || (!hasInjectedSources && findPlainSourceSection(finalContent) !== null);
-    if (hasInjectedSources || (!alreadyHasSources && toolSources.length > 0)) {
+    if (!input.noSources && (hasInjectedSources || (!alreadyHasSources && toolSources.length > 0))) {
         // 모델이 본문을 직접 읽은 페이지(extract_webpage·web_scrape — 출처의 readPage 표시) — 읽은 순서, 같은 번호는 한 번.
         // 출처 목록에는 본문이 인용한 것과 이 읽은 페이지만 싣는다 — 검색 결과로 떴을 뿐 인용되지 않은 항목은 근거가 아니다
         // (2026-12-05 운영: 포럼을 extract_webpage 로 읽고 쓴 답 끝에, 인용이 없다는 이유로 가장 최근 web_search 의 X 도움말·

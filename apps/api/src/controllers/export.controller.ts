@@ -38,6 +38,7 @@ import { internalError, badRequest } from '../utils/api-response';
 import type { QueryResultRow } from 'pg';
 import { isAdminRole } from '../data/user-manager';
 import { exportMessageImageRefs } from '../data/message-image-refs';
+import { MESSAGE_ORDER } from '../data/interrupted-rows';
 import { GLOBAL_CAPABILITY_SCOPE } from '../config/capabilities';
 
 const log = createLogger('ExportController');
@@ -176,7 +177,7 @@ async function collectUserData(userId: string): Promise<Record<string, unknown>>
         safeQuery<Record<string, unknown>>('conversation_sessions',
             `SELECT s.id, s.title, s.folder_id, s.tags, s.created_at, s.updated_at,
                 COALESCE(
-                    (SELECT json_agg(m ORDER BY m.created_at)
+                    (SELECT json_agg(m ORDER BY ${MESSAGE_ORDER})
                      FROM conversation_messages m WHERE m.session_id = s.id),
                     '[]'::json
                 ) AS messages

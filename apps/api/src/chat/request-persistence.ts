@@ -167,8 +167,9 @@ export async function saveAssistantMessage(
      * 자가개선(F2) 귀속용 메타.
      * - agentId: 이 응답을 담당한 에이전트 (없으면 미기록)
      * - clientMessageId: 클라이언트에 발급한 message id — 피드백 신호를 이 행에 되짚는 조인 키
+     * - interruptedAt: 중단된 답이면 중단된 때(chat/interrupted-answer) — "중단됨" 상태로 저장한다
      */
-    attribution?: { agentId?: string; clientMessageId?: string },
+    attribution?: { agentId?: string; clientMessageId?: string; interruptedAt?: Date },
 ): Promise<string | null> {
     // 1. 감사 로그 — 항상
     await recordAuditLog({
@@ -197,9 +198,10 @@ export async function saveAssistantMessage(
             ...(attribution?.clientMessageId ? { clientMessageId: attribution.clientMessageId } : {}),
             ...(sources ? { sources } : {}),
             ...(searchCount ? { searchCount } : {}),
+            ...(attribution?.interruptedAt ? { interruptedAt: attribution.interruptedAt } : {}),
         });
-        // 근거 게이트(기록 전용, C형 — services/decision/grounding-gate.ts): 출처가 있는 답만, 저장 뒤에, 기다리지 않고 판정한다
-        if (sources?.length && saved?.id) void logGroundingShadow({ userId, sessionId, messageId: saved.id, sources, answer: response });
+        // 근거 게이트(기록 전용, C형 — services/decision/grounding-gate.ts): 출처가 있는 끝난 답만, 저장 뒤에, 기다리지 않고 판정한다
+        if (sources?.length && saved?.id && !attribution?.interruptedAt) void logGroundingShadow({ userId, sessionId, messageId: saved.id, sources, answer: response });
         return saved?.id ?? null;
     }
     return null;

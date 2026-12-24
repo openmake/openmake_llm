@@ -32,7 +32,12 @@ jest.mock('../profile-resolver', () => ({ buildExecutionPlan: () => ({ resolvedE
 jest.mock('../slash-command', () => ({ applySlashCommand: async (m: string) => m, languageDetectionInput: (r: string) => r }));
 jest.mock('../../services/chat-service/language-resolver', () => ({ resolveLanguagePolicy: () => undefined }));
 jest.mock('../fast-path-detector', () => ({ detectFastPath: () => ({ matched: false }) }));
-jest.mock('../task-gate-session', () => ({ buildTaskGateSessionInput: () => ({}), startTaskGateSession: () => ({ finish: () => undefined }) }));
+/** 작업 게이트 — 위임이 정해진 턴(delegated)인지에 따라 끝낼 때 다른 값을 낸다 */
+const mockStartTaskGate = jest.fn((input: { delegated?: boolean }) => ({ finish: () => (input.delegated ? undefined : { pTrue: 0.9 }) }));
+jest.mock('../task-gate-session', () => ({
+    buildTaskGateSessionInput: (req: { delegated?: boolean }) => ({ delegated: req.delegated }),
+    startTaskGateSession: (input: { delegated?: boolean }) => mockStartTaskGate(input),
+}));
 jest.mock('../../services/chat-service/history-summary-cache', () => ({ historySummaryCache: { get: () => null } }));
 jest.mock('../history-presummary', () => ({ scheduleHistoryPresummary: () => undefined }));
 jest.mock('../../providers/local-llm-provider', () => ({ LocalLLMProvider: jest.fn() }));
@@ -88,5 +93,32 @@ describe('processChat — 위임 작업 첨부', () => {
     it('이번 턴에 이미지도 첨부도 없으면 싣지 않는다 — 위임이 이전 메시지를 볼 수 있게', async () => {
         await ChatRequestHandler.processChat(params());
         expect('attachments' in mockProcessMessage.mock.calls[0][0]).toBe(false);
+    });
+});
+
+describe('processChat — 위임이 확정된 턴의 작업 게이트', () => {
+    const delegation = () => ({ goalFrom: 'message', webSearchOn: false, prepare: jest.fn(async () => ({ webSearchContext: '미룬 검색' })) });
+
+    it('맡겼으면 작업을 제안하지 않는다', async () => {
+        const result = await ChatRequestHandler.processChat(params({ delegation: delegation() }));
+        expect(mockStartTaskGate.mock.calls.map(([input]) => input.delegated)).toEqual([true]);
+        expect(result.taskSuggestion).toBeUndefined();
+    });
+
+    it('맡기지 못해 일반 경로로 답하면 그때부터 보통 턴으로 판정한다', async () => {
+        const asked = delegation();
+        mockProcessMessage.mockImplementationOnce(async (req: { delegation: { prepare: () => Promise<unknown> } }) => {
+            expect(await req.delegation.prepare()).toEqual({ webSearchContext: '미룬 검색' });
+            return '모델 답';
+        });
+        const result = await ChatRequestHandler.processChat(params({ delegation: asked }));
+        expect(asked.prepare).toHaveBeenCalledTimes(1);
+        expect(mockStartTaskGate.mock.calls.map(([input]) => input.delegated)).toEqual([true, false]);
+        expect(result.taskSuggestion).toEqual({ pTrue: 0.9 });
+    });
+
+    it('위임이 확정되지 않은 턴은 한 번만 판정한다', async () => {
+        await ChatRequestHandler.processChat(params());
+        expect(mockStartTaskGate.mock.calls.map(([input]) => input.delegated)).toEqual([false]);
     });
 });

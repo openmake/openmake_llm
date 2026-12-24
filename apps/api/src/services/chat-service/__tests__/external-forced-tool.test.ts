@@ -26,6 +26,7 @@ jest.mock('../model-capabilities', () => ({
 }));
 
 import { streamFromExternalProvider } from '../external-fallback';
+import { DelegationNotMadeError } from '../confirmed-delegation';
 import { createChatToolRouter, forcedToolForAttempt } from '../external-tool-routing';
 import { toolRouteOf } from '../../../llm/external-tool-policy';
 import { OpenAICompatProvider } from '../../../providers/openai-compat-provider';
@@ -82,7 +83,7 @@ function localResolved(): ResolvedProvider {
     return { providerId: 'local-llm', modelId: 'qwen-test', fullId: 'local-llm:qwen-test', provider: p } as unknown as ResolvedProvider;
 }
 
-function run(abortSignal?: AbortSignal, message = ASK) {
+function run(abortSignal?: AbortSignal, message = ASK, over: Record<string, unknown> = {}) {
     const tokens: string[] = [];
     const events: Array<{ type: string; metadata?: Record<string, unknown> }> = [];
     const deps = {
@@ -91,7 +92,7 @@ function run(abortSignal?: AbortSignal, message = ASK) {
         providerRouter: { resolve: jest.fn(async () => localResolved()), getExternalKeysRepo: () => undefined },
         onSystemEvent: (e: { type: string; metadata?: Record<string, unknown> }) => { events.push(e); },
     } as never;
-    const req = { message, userId: '3', userRole: 'user' as const, clientRequestId: 'req-forced', ...(abortSignal ? { abortSignal } : {}) };
+    const req = { message, userId: '3', userRole: 'user' as const, clientRequestId: 'req-forced', ...(abortSignal ? { abortSignal } : {}), ...over };
     const resolved = { providerId: EXT, modelId: MODEL, fullId: `${EXT}:${MODEL}`, provider: provider(external, EXT) } as unknown as ResolvedProvider;
     const out = streamFromExternalProvider(deps, resolved, req as never, (t) => { if (t) tokens.push(t); });
     return { out, tokens, events };
@@ -216,6 +217,23 @@ describe('enforce — 강제 도구 1회 실행 보장 또는 명시적 실패',
         expect(searchCalls()).toHaveLength(1);
         expect(r.events).toEqual([expect.objectContaining({ type: 'model_fallback', metadata: expect.objectContaining({ toolRouteReason: 'forced_tool_missing' }) })]);
         expect(routes()).toEqual([expect.objectContaining({ reason: 'forced_tool_missing', requirement: 'required', outcome: 'switched', switches: 1, served: expect.stringMatching(/^local-llm:/) })]);
+    });
+
+    it.each<[string, FixtureReply]>([
+        ['본문만 왔다', text('작업 없이 쓴 답')],
+        ['빈 응답으로 끝났다', emptyStop],
+    ])('서버가 강제한 위임 도구를 부르지 않았다(%s): 실패시키거나 모델을 바꾸지 않고 일반 경로로 돌아가게 한다', async (_what, first) => {
+        process.env.EXTERNAL_EMPTY_FALLBACK = 'false';
+        externalReply = () => first;
+        const r = run(undefined, '위 내용을 엑셀 파일로 만들어줘', {
+            taskCards: true, history: [{ role: 'user', content: '1월 10, 2월 20' }, { role: 'assistant', content: '네' }],
+            delegation: { goalFrom: 'model', webSearchOn: false, prepare: async () => ({}) },
+        });
+        await expect(r.out).rejects.toBeInstanceOf(DelegationNotMadeError);
+        expect(external.requests).toHaveLength(1);
+        expect(local.requests).toHaveLength(0);
+        expect(r.tokens).toHaveLength(0);
+        expect(r.events).toHaveLength(0);
     });
 
     it('필수 턴의 확정된 빈 stop + EXTERNAL_EMPTY_FALLBACK=false: 도구 끈 재질문 없이 명시적 실패(일반 폴백도 없음) — 검색 미실행 성공 0', async () => {

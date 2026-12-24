@@ -22,6 +22,8 @@ const SCHEMA = `t_search_count_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
 const MIGRATIONS = join(__dirname, '../../../../../db/migrations');
 const UP = readFileSync(join(MIGRATIONS, '228_conversation_message_search_count.sql'), 'utf8');
 const DOWN = readFileSync(join(MIGRATIONS, 'rollbacks/228_conversation_message_search_count.sql'), 'utf8');
+/** 답 저장이 중단 표시(241)도 함께 넣는다 */
+const UP_INTERRUPTED = readFileSync(join(MIGRATIONS, '241_conversation_message_interrupted.sql'), 'utf8');
 
 describeOrSkip('답의 검색 횟수(228) — 일회용 스키마', () => {
     let admin: Pool;
@@ -45,6 +47,7 @@ describeOrSkip('답의 검색 횟수(228) — 일회용 스키마', () => {
             tokens INTEGER, response_time_ms INTEGER, created_at TIMESTAMPTZ DEFAULT NOW(), client_message_id TEXT, sources JSONB, images JSONB)`);
         await pool.query(`CREATE UNIQUE INDEX ON conversation_messages (session_id, client_message_id, role) WHERE client_message_id IS NOT NULL`);
         await pool.query(`INSERT INTO conversation_sessions (id, user_id) VALUES ('s1', 'u1')`);
+        await pool.query(UP_INTERRUPTED);
         // 228 이전에 저장된 옛 답
         await pool.query(`INSERT INTO conversation_messages (session_id, role, content, client_message_id, created_at) VALUES ('s1', 'assistant', '옛 답', 'old-1', NOW() - INTERVAL '1 hour')`);
     });

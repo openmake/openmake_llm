@@ -20,6 +20,22 @@ export interface WireMessage {
   feedback?: "thumbs_up" | "thumbs_down";
   /** 이 답의 웹 검색 횟수(D12) — 검색이 없었거나 옛 답에는 없다 */
   searchCount?: number;
+  /** 끝까지 받지 못하고 중단된 답 — content 는 그때까지 받은 글(없으면 빈 글) */
+  interrupted?: boolean;
+}
+
+/** 답 자리에 그리는 "멈춤" 안내 — 생성 중 멈췄을 때 붙는 것(ws aborted)과 같은 모양. 글은 메시지 목록이 화면 언어로 넣는다 */
+const STOPPED_NOTICE = { role: "system", notice: true, noticeKind: "stopped", content: "" } as const;
+
+/**
+ * 저장된 메시지 하나 → 화면 메시지들. 중단된 답은 받은 데까지의 답 뒤에 "멈춤" 안내를 붙이고, 보일 것이 없으면(본문·생각 없음) 안내만 남긴다.
+ */
+export function withStoppedNotice<T extends { role: string; content: string; reasoning?: string }>(
+  saved: Pick<WireMessage, "role" | "interrupted">,
+  shown: T,
+): Array<T | typeof STOPPED_NOTICE> {
+  if (saved.role !== "assistant" || saved.interrupted !== true) return [shown];
+  return shown.content.trim() || shown.reasoning ? [shown, STOPPED_NOTICE] : [STOPPED_NOTICE];
 }
 
 /** 저장된 답의 검색 횟수(D12) — 양의 정수일 때만 싣는다. 없으면 알약이 종전대로 센다(가짜 값 금지) */
@@ -90,14 +106,15 @@ export function mergeSavedAnswer<T extends LocalMessage>(local: readonly T[], sa
     ...savedSearchCount(answer),
     ...(dbId !== undefined ? { dbId } : {}),
   };
+  const stopped = answer.interrupted === true ? [STOPPED_NOTICE as unknown as T] : [];
   const next = [...local];
   const target = localTurns[localTurns.length - 1];
   if (target.role === "assistant") {
     if (target.agentTask || target.dbId) return null;
     const i = local.lastIndexOf(target);
-    next[i] = { ...target, ...patch };
+    next.splice(i, 1, { ...target, ...patch }, ...stopped);
   } else {
-    next.splice(local.lastIndexOf(target) + 1, 0, { role: "assistant", ...patch } as T);
+    next.splice(local.lastIndexOf(target) + 1, 0, { role: "assistant", ...patch } as T, ...stopped);
   }
   return next;
 }

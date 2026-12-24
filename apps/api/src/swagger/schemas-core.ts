@@ -104,7 +104,8 @@ export const coreSchemas = {
             responseTimeMs: { type: 'integer', description: 'assistant 답변의 생성 소요 시간(ms, 저장된 값) — 이력 조회에만 있고, 저장값이 없으면 필드가 없다. 요청 history 에는 싣지 않는다' },
             clientMessageId: { type: 'string', description: 'assistant 답의 스트림 messageId(WS done 이벤트와 같은 값) — 피드백 POST 의 messageId. 이력 조회에만 있고, 키 없이 저장된 답(REST · 분기로 복사한 답 등)에는 없다' },
             feedback: { type: 'string', enum: ['thumbs_up', 'thumbs_down'], description: '요청한 로그인 사용자가 이 답에 남긴 마지막 피드백(D10) — 이력 조회에만, 남긴 적이 없거나 잇지 못하면 필드가 없다' },
-            searchCount: { type: 'integer', minimum: 1, description: '이 답의 웹 검색 횟수(D12) — 사전 검색 1회 + 검색 도구 호출 수, 생성 중 WS search_count 와 같은 값. 검색이 없었거나 이 기능 이전의 답에는 필드가 없다' }
+            searchCount: { type: 'integer', minimum: 1, description: '이 답의 웹 검색 횟수(D12) — 사전 검색 1회 + 검색 도구 호출 수, 생성 중 WS search_count 와 같은 값. 검색이 없었거나 이 기능 이전의 답에는 필드가 없다' },
+            interrupted: { type: 'boolean', enum: [true], description: '끝까지 받지 못하고 중단된 답(사용자 중지 · 새 요청의 대체 · 연결 끊김) — content 는 그때까지 받은 글이며 없으면 빈 글이다. 끝난 답에는 필드가 없다' }
         }
     },
     SearchSourceRef: {

@@ -46,7 +46,7 @@ const NOOP_SESSION: TaskGateSession = { finish: () => undefined };
 
 /**
  * PURE: 채팅 요청에서 판정 입력을 만든다 — 요청 처리부(request-handler)는 이 함수의 결과를 그대로 세션에 넘긴다.
- * 건너뛰는 조건(설계 3.3)을 여기 한곳에 둔다: 외부 도구 호출 경로, 이미지 모드, 켜진 모드 토글.
+ * 건너뛰는 조건(설계 3.3)을 여기 한곳에 둔다: 외부 도구 호출 경로, 이미 위임이 정해진 턴, 이미지 모드, 켜진 모드 토글.
  */
 export function buildTaskGateSessionInput(req: {
     message: string;
@@ -58,6 +58,8 @@ export function buildTaskGateSessionInput(req: {
     imageMode?: boolean;
     modes?: Record<string, boolean>;
     hasTools: boolean;
+    /** 이 턴을 에이전트 작업으로 보내는 것이 이미 정해졌다(confirmed-delegation) — 작업을 제안할 까닭이 없다 */
+    delegated?: boolean;
     suggestable: boolean;
     signal?: AbortSignal;
 }): TaskGateSessionInput {
@@ -67,7 +69,7 @@ export function buildTaskGateSessionInput(req: {
         fastPathMatched: req.fastPathMatched,
         userId: req.authenticatedUserId ?? undefined,
         channel: req.apiKeyId ? 'api' : 'web',
-        skip: req.hasTools || req.imageMode === true || Object.values(req.modes ?? {}).some(Boolean),
+        skip: req.hasTools || req.delegated === true || req.imageMode === true || Object.values(req.modes ?? {}).some(Boolean),
         suggestable: req.suggestable,
         signal: req.signal,
     };

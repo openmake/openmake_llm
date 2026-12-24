@@ -45,7 +45,7 @@ describeOrSkip('기록 총계 · 답 소요 시간 — 일회용 스키마', () 
             id SERIAL PRIMARY KEY, session_id TEXT NOT NULL REFERENCES ${SCHEMA}.conversation_sessions(id) ON DELETE CASCADE,
             role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')), content TEXT NOT NULL, model TEXT, agent_id TEXT,
             thinking TEXT, reasoning_summary TEXT, tokens INTEGER, response_time_ms INTEGER, created_at TIMESTAMPTZ DEFAULT NOW(),
-            client_message_id TEXT, sources JSONB, images JSONB, search_count INTEGER)`); // 228 — 답 저장이 검색 횟수를 함께 넣는다
+            client_message_id TEXT, sources JSONB, images JSONB, search_count INTEGER, interrupted BOOLEAN NOT NULL DEFAULT FALSE)`); // 228 — 답 저장이 검색 횟수를 함께 넣는다
         await admin.query(`CREATE UNIQUE INDEX ON ${SCHEMA}.conversation_messages (session_id, client_message_id, role) WHERE client_message_id IS NOT NULL`);
         await admin.query(`CREATE TABLE ${SCHEMA}.agent_tasks (
             id TEXT PRIMARY KEY, user_id TEXT REFERENCES ${SCHEMA}.users(id) ON DELETE CASCADE, goal TEXT NOT NULL,

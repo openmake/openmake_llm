@@ -171,6 +171,11 @@ describe('buildTaskGateSessionInput — 요청에서 판정 입력을 만든다'
         expect(buildTaskGateSessionInput({ ...req, apiKeyId: 'k1' }).channel).toBe('api');
     });
 
+    it('위임이 이미 정해진 턴은 판정하지 않는다', () => {
+        expect(buildTaskGateSessionInput({ ...req, delegated: true }).skip).toBe(true);
+        expect(buildTaskGateSessionInput({ ...req, delegated: false }).skip).toBe(false);
+    });
+
     it('이미지·파일 첨부를 종류로 싣는다', () => {
         expect(buildTaskGateSessionInput({ ...req, images: ['data:…'], mediaFiles: [{}] }).attachmentKinds).toEqual(['image', 'file']);
         expect(buildTaskGateSessionInput({ ...req, images: [], mediaFiles: [] }).attachmentKinds).toEqual([]);
