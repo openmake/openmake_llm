@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.207.2](https://github.com/openmake/openmake_llm/compare/v1.207.1...v1.207.2) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **auth:** 닫히는 계정에 대기 작업이 남지 않게 작업 만들기와 계정 닫기를 줄 세운다 ([94c23ce](https://github.com/openmake/openmake_llm/commit/94c23ce12150dc0e8204a837b59236de6ac1bf29))
+* **auth:** 닫히는 계정에 대기 작업이 남지 않게 작업 만들기와 계정 닫기를 줄 세운다 ([c04b62a](https://github.com/openmake/openmake_llm/commit/c04b62a1c8d22b4a354a5e72f9fdfbb17985874b))
+
 ## [1.207.1](https://github.com/openmake/openmake_llm/compare/v1.207.0...v1.207.1) (2026-12-24)
 
 
