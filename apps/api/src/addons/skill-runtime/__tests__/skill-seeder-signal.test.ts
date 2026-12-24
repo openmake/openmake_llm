@@ -11,15 +11,24 @@ jest.mock('../data/skill-repository', () => ({
     })),
 }));
 
+const replaceAll = jest.fn(async (_id: string, _files: unknown) => undefined);
+jest.mock('../data/skill-asset-repository', () => ({
+    SkillAssetRepository: jest.fn().mockImplementation(() => ({ replaceAll: (id: string, files: unknown) => replaceAll(id, files) })),
+}));
+
 import { seedBaseSkills } from '../skill-seeder';
+import { bundledSkills } from '../bundled-skills';
 
 beforeEach(() => { jest.clearAllMocks(); });
 
 describe('seedBaseSkills(signal)', () => {
-    it('signal 이 없으면 종전대로 시스템 스킬 2개를 upsert 하고 general 에 배정한다', async () => {
+    it('signal 이 없으면 시스템 스킬과 함께 싣는 스킬을 upsert 하고, general 만 배정한다', async () => {
         await seedBaseSkills();
-        expect(upsertSystemSkill.mock.calls.map((c) => c[0])).toEqual(['system-skill-general', 'system-skill-author-guide']);
-        expect(assignSkillToAgent).toHaveBeenCalledTimes(1);
+        const bundled = bundledSkills().map((s) => s.id);
+        expect(bundled).toContain('system-skill-score-to-pptx');
+        expect(upsertSystemSkill.mock.calls.map((c) => c[0])).toEqual(['system-skill-general', 'system-skill-author-guide', ...bundled]);
+        expect(assignSkillToAgent.mock.calls).toEqual([['general', 'system-skill-general', 0]]);
+        expect(replaceAll.mock.calls.map((c) => c[0])).toEqual(bundled);
     });
 
     it('이미 끊긴 signal 이면 DB 를 쓰지 않는다', async () => {

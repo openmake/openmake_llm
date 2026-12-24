@@ -343,6 +343,24 @@ describe('finalizeTask — 완료 관문 단일화(091)', () => {
         expect(us).toHaveLength(0); // 상태 전이 없음 — 루프가 계속된다
     });
 
+    it('작업 공간에 결과 파일이 있으면 코드 전문이 아니라 그 파일로 마치게 한다 — 없으면 종전처럼 코드를 다시 받는다', async () => {
+        verifyMock.mockResolvedValue({ ok: false, status: 'failed', report: 'ValueError' });
+        const nudgeWith = async (files: string[]): Promise<string> => {
+            const out = await finalizeTask(input({
+                rawContent: WITH_ARTIFACT, taskRuntime: { getPlanSnapshot: () => [], listWorkspace: async () => files } as unknown as TaskRuntime,
+            }));
+            return out.kind === 'verify_retry' ? out.nudge : '';
+        };
+
+        const withFile = await nudgeWith(['build.py', 'worship.pptx']);
+        expect(withFile).toContain('ValueError');
+        expect(withFile).toContain('worship.pptx');
+        expect(withFile).toContain('코드를 다시 싣지 마세요');
+        const codeOnly = await nudgeWith(['build.py']);
+        expect(codeOnly).toContain('완전한 코드 산출물 전문을 다시');
+        expect(codeOnly).not.toContain('결과 파일이 있습니다');
+    });
+
     // 하네스 A1 — 계약 변경: 수정 요청 한도에 닿아도 검사는 돌리고(종전: 건너뜀), 그 결과가 실패면 더 되돌려 보내지 않고 failed.
     it('수정 요청 한도에 닿으면 검사는 다시 돌리되 더 되돌려 보내지 않는다(무한루프 방지) — 실패면 failed', async () => {
         verifyMock.mockResolvedValue({ ok: false, status: 'failed', report: 'SyntaxError' });

@@ -7,6 +7,7 @@
  */
 
 import { BROWSER_FLOW_MAX_DEPTH, BROWSER_REPEAT_MAX } from '@openmake/config';
+import { FILE_DELIVERABLE_LINES, getSandboxInventoryLines } from './agent-task-environment';
 import { getSpreadsheetEngineGuidance } from './agent-task-spreadsheet';
 
 /**
@@ -168,13 +169,16 @@ const TASK_APPROVAL_AND_PLAN_GUIDANCE = [
 /**
  * 서버 샌드박스 작업환경 안내. spreadsheetEngine 은 이 실행기에 계산 엔진(soffice)이 있을 때의 실행 파일 이름 —
  * 있으면 엑셀 안내 바로 뒤에 "수식은 다시 계산해 값을 확인하라" 한 줄을 붙인다(엔진이 없는 옛 이미지에선 붙이지 않는다).
+ * inventory 는 이미지의 설치 목록(없으면 네트워크·쓰기 안내만).
  */
-export function getTaskSandboxGuidance(opts: { spreadsheetEngine?: string } = {}): string {
+export function getTaskSandboxGuidance(opts: { spreadsheetEngine?: string; inventory?: string } = {}): string {
     return [
         '',
         '## 작업 환경 (영속 샌드박스)',
         '- 당신에게는 격리된 가상 컴퓨터가 있습니다: 작업 디렉토리 /workspace + 셸(bash) + python + 브라우저.',
+        ...getSandboxInventoryLines(opts.inventory),
         '- /workspace 의 파일은 단계 간 유지됩니다. 산출물 파일은 여기에 저장하세요.',
+        ...FILE_DELIVERABLE_LINES,
         '- bash/python_execute/str_replace_editor/file_ops 로 파일을 만들고 실행하고 편집하세요.',
         ...TASK_TOOL_USAGE_GUIDANCE,
         '- 오피스/PDF 산출물은 python_execute 로 생성·편집하세요(모두 설치됨, 바로 import): Excel(.xlsx)=openpyxl',
@@ -189,7 +193,7 @@ export function getTaskSandboxGuidance(opts: { spreadsheetEngine?: string } = {}
         '- PDF 본문 읽기(레이아웃·표 인식 markdown): bash 로 `opendataloader-pdf 파일.pdf -f markdown -o 출력디렉토리`',
         '  (추출 .txt 가 없는 대형 PDF 에 사용 — pypdf 텍스트 추출보다 표/헤딩 구조가 정확합니다).',
         '  기존 파일 편집: 첨부 원본(uploads/)을 openpyxl/Document/Presentation 으로 열어 수정 후 저장하면 서식이 유지됩니다.',
-        '  반드시 /workspace 에 저장해야 다운로드 산출물이 됩니다. (weasyprint 는 미설치. 네트워크는 차단되어 pip install·HTTP 요청 불가.)',
+        '  반드시 /workspace 에 저장해야 다운로드 산출물이 됩니다. (weasyprint 는 미설치.)',
         '  ⚠️ PDF 에 한글 등 비-라틴 문자가 들어가면 기본 폰트(helvetica)는 실패합니다. 반드시 번들된 한글 폰트를 등록하세요:',
         '  fpdf2 → pdf.add_font("Nanum","","/usr/share/fonts/truetype/nanum/NanumGothic.ttf"); pdf.set_font("Nanum", size=12)',
         '  reportlab → pdfmetrics.registerFont(TTFont("Nanum","/usr/share/fonts/truetype/nanum/NanumGothic.ttf")) 후 해당 폰트 사용.',
@@ -523,7 +527,6 @@ export function getAgentTaskApprovalTimeoutNudge(): string {
     ].join('\n');
 }
 
-/** 산출물 문법/컴파일 검사 실패 시 주입(Phase 2-B) — 오류를 근거로 코드 산출물을 1회 자가수정 유도. */
 /**
  * workspace 테스트 게이트 실패 시 주입 — 레포의 테스트 러너(npm test/pytest/go test) 출력 끝부분.
  * 산출물 재작성이 아니라 **workspace 파일 수정** 을 요구한다(deliverable nudge 와 다른 점).
@@ -537,17 +540,6 @@ export function getAgentTaskTestsFailedNudge(runner: string, report: string): st
         '실패 원인을 grep_code·file_ops read 로 확인하고 str_replace_editor 로 workspace 파일을 고친 뒤,',
         `bash 로 같은 테스트를 다시 실행해 통과를 확인하고 마무리하세요. 이 실패가 당신의 변경과 무관한`,
         '기존 실패라면 그 근거(어느 테스트가 왜 원래 실패하는지)를 최종 답변에 명시하세요.',
-    ].join('\n');
-}
-
-export function getAgentTaskVerifyFailedNudge(report: string): string {
-    return [
-        '작성한 코드 산출물에 문법/컴파일 오류가 발견되었습니다:',
-        '',
-        report,
-        '',
-        '위 오류를 수정한 완전한 코드 산출물 전문을 다시 <artifact> 태그로 감싸 작성하세요.',
-        '오류 설명이 아니라 수정된 코드 자체를 작성해야 합니다.',
     ].join('\n');
 }
 

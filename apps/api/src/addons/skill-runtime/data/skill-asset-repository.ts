@@ -30,6 +30,14 @@ export class SkillAssetRepository extends BaseRepository {
         );
     }
 
+    /** 딸린 파일을 입력과 같게 맞춘다 — 새 판에 없는 파일은 지운다 */
+    async replaceAll(skillId: string, files: ReadonlyArray<Omit<InsertSkillAssetInput, 'skillId'>>): Promise<void> {
+        await this.query(
+            'DELETE FROM skill_assets WHERE skill_id = $1 AND NOT (rel_path = ANY($2::text[]))', [skillId, files.map((f) => f.relPath)],
+        );
+        for (const f of files) await this.upsert({ skillId, ...f });
+    }
+
     /** 스킬들에 딸린 파일의 경로(본문 없이) */
     async listPaths(skillIds: readonly string[]): Promise<Array<{ id: string; skill_id: string; rel_path: string }>> {
         if (skillIds.length === 0) return [];

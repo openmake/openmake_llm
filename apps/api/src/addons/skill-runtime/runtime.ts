@@ -15,6 +15,7 @@ import { getSkillManager } from './skill-manager';
 import { isSkillOfferEnabled } from './skill-catalog';
 import { applySkillCatalog } from './skill-catalog-tool';
 import { recordSkillUsage } from './skill-usage-log';
+import { buildBundledSkillBlock } from './bundled-skills';
 import type { ProceduralHooks } from '../../services/task-sandbox/tools-procedural';
 import {
     buildProceduralSkillBlock, recordProceduralRun, resolveProceduralSpec, revertProceduralSkill, saveProceduralSkill,
@@ -81,7 +82,9 @@ export const skillRuntime: SkillRuntime = {
         };
     },
 
-    buildProceduralSkillBlock(userId: string, goal: string): Promise<string> {
-        return buildProceduralSkillBlock(userId, goal);
+    /** 목표에 맞는 함께 싣는 스킬(먼저 부를 것)과, 저장해 둔 절차 */
+    async buildProceduralSkillBlock(userId: string, goal: string): Promise<string> {
+        const bundled = await buildBundledSkillBlock(goal, (names) => getSkillManager().findSkillsByNames(names, userId));
+        return bundled + (await buildProceduralSkillBlock(userId, goal));
     },
 };
