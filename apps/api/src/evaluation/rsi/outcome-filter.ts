@@ -14,8 +14,18 @@ import { loadSplitManifest } from './split-manifest';
 import { matchesFilter } from './split-types';
 import type { EvaluationDeps, EvaluationPlan } from './staged-evaluation';
 
-/** 규칙을 고치면 올린다 — 앞선 판의 예측으로 새 판을 믿지 않는다 */
-export const PREDICTOR = 'rule-v1';
+/** 규칙을 고치면 앞의 것을, LLM 판정의 글(prompts/rsi-outcome)이나 섞는 법을 고치면 뒤의 것을 올린다 — 앞선 판의 예측으로 새 판을 믿지 않는다 */
+const RULE_VERSION = 'rule-v1';
+const JUDGE_VERSION = 'judge-v1';
+
+/**
+ * PURE: 예측기의 이름 — 맞힌 기록은 이름마다 따로 센다. LLM 판정을 섞은 확률은 섞은 모델까지 이름에 든다. 규칙만으로 쌓은 기록이
+ * 맞는지 재 본 적 없는 확률의 근거가 되지 않게 한다. 판정을 받지 못해 규칙만 쓴 예측은 규칙의 것이다.
+ */
+export const predictorName = (judgeModel: string | null): string => (judgeModel === null ? RULE_VERSION : `${RULE_VERSION}+${JUDGE_VERSION}:${judgeModel}`);
+
+/** PURE: 지금 판의 예측기인가 */
+export const isCurrentPredictor = (name: string): boolean => name === RULE_VERSION || name.startsWith(`${RULE_VERSION}+${JUDGE_VERSION}:`);
 
 type PredictionStore = Pick<RsiPredictionRepository, 'record' | 'listOutcomes' | 'listEffects'>;
 type Gate = NonNullable<EvaluationDeps['beforeSealed']>;
@@ -44,16 +54,17 @@ export function createOutcomeFilter(store: PredictionStore, opts: { override?: b
         const judged = await opts.judge?.({
             surfaces: candidate.surfaces, instruction: candidate.instruction, pilot: { fixed: m.fixCount, broken: m.breakCount, unchanged: m.unchangedCount, meanDiff: m.meanDiff },
         }) ?? null;
-        const probability = combine(rule, judged);
-        const trusted = isTrusted(scorePredictions(outcomes.filter((o) => o.predictor === PREDICTOR), (o) => o.probability));
+        const probability = combine(rule, judged?.probability ?? null);
+        const predictor = predictorName(judged?.model ?? null);
+        const trusted = isTrusted(scorePredictions(outcomes.filter((o) => o.predictor === predictor), (o) => o.probability));
         const { decision, reason } = decide({ probability, candidateHash: plan.candidateHash, trusted, override: opts.override === true || rerun });
         await store.record({
-            runId, candidateId: candidate.id, candidateHash: plan.candidateHash, protocolHash, surfaces: plan.surfaces, predictor: PREDICTOR,
+            runId, candidateId: candidate.id, candidateHash: plan.candidateHash, protocolHash, surfaces: plan.surfaces, predictor,
             features: {
                 pilotEffect: m.meanDiff, pilotSignal: Math.min(accuracySignal(m), Number.MAX_SAFE_INTEGER), pilotPairs, sealedPairs,
                 priorMean: prior.mean, priorSd: prior.sd, priorCandidates: prior.candidates, lineageCandidates: lineage.length, instructionChars: candidate.instruction.length,
             },
-            ruleProbability: rule, judgeProbability: judged, probability, decision, reason, estimatedTokens,
+            ruleProbability: rule, judgeProbability: judged?.probability ?? null, probability, decision, reason, estimatedTokens,
         });
         return decision === 'skip' ? reason : null;
     };

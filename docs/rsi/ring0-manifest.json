@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "0d20bd8226b135674eb9784fd98572ae9e6b4db0f7a50105563dd2322dc6efca",
+  "ring0Hash": "887605bb5ca475fe02cd47985cebe14de3085909ca8e11299bb2535948a22325",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -13,27 +13,31 @@
     },
     "apps/api/src/data/repositories/rsi-editor-repository.ts": {
       "role": "grader",
-      "sha256": "1cd9aa940e343bd5a9cf2ecbaf117c10c4b151733e399a7bc60bec1cd308323a"
+      "sha256": "404d42df91c2b1aaced8bb82f26b066b1970c24a7e2d6313eb8cff82a7fe2d82"
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
-      "sha256": "51487ff81ca87af7db6d48ae0bee5497db2d70c4ef60707a35697beb6db673c0"
+      "sha256": "3dea15b2aa1fdf14173a303e183957c208de3f3be68cf7700de0152ec4ccd6e8"
     },
     "apps/api/src/data/repositories/rsi-expiry-repository.ts": {
       "role": "control",
       "sha256": "accaf42ac08d58cef7b1985775b302069225f70f215467a725f80a6a501b0141"
     },
+    "apps/api/src/data/repositories/rsi-gate-repository.ts": {
+      "role": "gate",
+      "sha256": "91a740e44f5f3fb674feb24d66f9a0052fb7a676ec1d33c488c631b31c90945e"
+    },
     "apps/api/src/data/repositories/rsi-holdout-ledger-repository.ts": {
       "role": "grader",
-      "sha256": "6a86dc149fdd987dc44d7cac6c691ce34607609d31c0921debae23bbdaa36b50"
+      "sha256": "26fcd78757ca13a444e1d2f1594f0d429522b65bd754efe9c59059585da4fd99"
     },
     "apps/api/src/data/repositories/rsi-pareto-repository.ts": {
       "role": "grader",
-      "sha256": "76ac9f4173bedb4bacc962a8a9bc968b8bc868355619cd31caf24b962c8aaa46"
+      "sha256": "608fac31ffe62ff3e0ee490eb0f49778419009595cf95ae0e3cb85ee1dfcf493"
     },
     "apps/api/src/data/repositories/rsi-prediction-repository.ts": {
       "role": "grader",
-      "sha256": "0777a7d9798ca83aa54fb8f28b0f9302d803e67226847d3a0de4ee839543e100"
+      "sha256": "d087e38ab1d5185f31b73b011091d90090e0a6f0c9b209ea7699c266f5564bef"
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
@@ -209,7 +213,7 @@
     },
     "apps/api/src/evaluation/rsi/arm-probe.ts": {
       "role": "grader",
-      "sha256": "76944e709f9e2349f5e791badd1bb105812e6a98d529063d483937010ab644f5"
+      "sha256": "db6e6652266852c0cb2c7bcb5274534f33aec37c884742e0985d3c70bc109535"
     },
     "apps/api/src/evaluation/rsi/candidate.ts": {
       "role": "grader",
@@ -219,13 +223,17 @@
       "role": "grader",
       "sha256": "65273f3e5f83160c0486e816f04e7c303e8028a6b7e2194d17b05c36709d68b7"
     },
+    "apps/api/src/evaluation/rsi/companion-guidance.ts": {
+      "role": "grader",
+      "sha256": "3a78fb089cbe9df716557aeec7fe2749b9858778db3f15e5b4837ffb46c2dd04"
+    },
     "apps/api/src/evaluation/rsi/controls.ts": {
       "role": "grader",
-      "sha256": "b79eb8d81d411c3700d2b42f343b951ef8d5738fc6d632096dac98ae699ee2fa"
+      "sha256": "d8fb21b089a1efb1581d995dc2a3719a18111a8d99a495efe1e7aac586adf6ed"
     },
     "apps/api/src/evaluation/rsi/editor-advantage.ts": {
       "role": "grader",
-      "sha256": "9c6592f981263ee13edb8ea330a9cc4095deeaee1cf9dc2e697e90bd090be0cc"
+      "sha256": "9fea30a5382128ee6d75d45bf440f8591c44166cf31edb957bd0c09f76be0909"
     },
     "apps/api/src/evaluation/rsi/golden-screening-agent-tasks.json": {
       "role": "dataset",
@@ -254,7 +262,7 @@
     },
     "apps/api/src/evaluation/rsi/model-alignment.ts": {
       "role": "grader",
-      "sha256": "30f800983b25518331f1bc457ce41037bc098260faa73a7a858f20ec534757b1"
+      "sha256": "cd7a948d489207724862242b06cc324a6188189acf74d99554b76bebd67d8499"
     },
     "apps/api/src/evaluation/rsi/model-group.ts": {
       "role": "grader",
@@ -262,11 +270,11 @@
     },
     "apps/api/src/evaluation/rsi/outcome-filter.ts": {
       "role": "grader",
-      "sha256": "2bff09c1ab6c1b1d3bf743fe14907376460d05670554f32bc0646bdd49d28a91"
+      "sha256": "e645681ee76fa6c1db067f62c2a11d9da6c6fcd73113fe73cc30e22016c1ec4f"
     },
     "apps/api/src/evaluation/rsi/outcome-judge.ts": {
       "role": "grader",
-      "sha256": "6355db5878c886cd08e606dea7f7446d3f5da6446c1df72028f2f6f65196a5e9"
+      "sha256": "020e32df09821da2fc1cbcd1c69961b23e7d3a0c3c4190bfb605740e7bf2b176"
     },
     "apps/api/src/evaluation/rsi/outcome-prediction.ts": {
       "role": "grader",
@@ -274,7 +282,7 @@
     },
     "apps/api/src/evaluation/rsi/paired-runner.ts": {
       "role": "grader",
-      "sha256": "0b789f6993e23cfad9c41106d88b05e921bf3ad7a8348b48ccd699fb998d906f"
+      "sha256": "d398c6875ba2c00bff87a9cfa30bebeb8479ecf763fe1ae2ca1d8b74595da6aa"
     },
     "apps/api/src/evaluation/rsi/pareto.ts": {
       "role": "grader",
@@ -294,15 +302,19 @@
     },
     "apps/api/src/evaluation/rsi/real-executor.ts": {
       "role": "grader",
-      "sha256": "9c2239ecc4e09e810d65c6912577a99ab36cb739fe25e20445ec22b0d2258ffb"
+      "sha256": "3dbabdabeb5ab0a637440cda23db2dd44f80b60c88758bf25becc4cc9232ecd7"
+    },
+    "apps/api/src/evaluation/rsi/reevaluation.ts": {
+      "role": "grader",
+      "sha256": "cc658978e944ee70dca68fb92e188536b0ce80352b078dd111957ec944d3657e"
     },
     "apps/api/src/evaluation/rsi/run-rsi-editor.ts": {
       "role": "grader",
-      "sha256": "f1b0e76c3626b7bd26d8d6511186915f191ea27021c42844b2ac2b83ecf487df"
+      "sha256": "40d8062db2ad8a3f5ec995c0c49eaa727db3ed75fe66f0e83f5551179669a3d3"
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
-      "sha256": "4c12f151e23d41a1b1bf66a535185d81052297b35149f426291290c709b6b402"
+      "sha256": "2c65b8cefae51dc64a3077eb60b196816df1cfcd60e544f487956e5b6a61e193"
     },
     "apps/api/src/evaluation/rsi/run-rsi-pareto.ts": {
       "role": "grader",
@@ -310,7 +322,7 @@
     },
     "apps/api/src/evaluation/rsi/run-rsi-predictions.ts": {
       "role": "grader",
-      "sha256": "fed903c5fb878d4d66fa1d93238628412a5692ff01974fe6084809d84fd3c74e"
+      "sha256": "2531da8a4a1c6d00d651ca76d40cfbc829241ed2c35fb9eaff4b231d8defb541"
     },
     "apps/api/src/evaluation/rsi/run-rsi-split.ts": {
       "role": "grader",
@@ -326,7 +338,7 @@
     },
     "apps/api/src/evaluation/rsi/settings.ts": {
       "role": "grader",
-      "sha256": "215614251732bb69bf1684027c0bff3e29ed2eb48402114c2daa3449fb18f5f5"
+      "sha256": "dcffe22a7206a36f1a289d1f0d50db6121f4f11e027719a3e5f3e24d06354eca"
     },
     "apps/api/src/evaluation/rsi/signal.ts": {
       "role": "grader",
@@ -347,7 +359,7 @@
     },
     "apps/api/src/evaluation/rsi/staged-evaluation.ts": {
       "role": "grader",
-      "sha256": "1317f48ad191e6550c7fd69edb89b5b0a55d082e9ebd88053df10a967f75793d"
+      "sha256": "62be12d9a328b7f1de31ab26160ff7d34737c2ca8a9e57e7de937a1887acf2f0"
     },
     "apps/api/src/evaluation/rsi/strict-answer.ts": {
       "role": "grader",
@@ -360,6 +372,10 @@
     "apps/api/src/evaluation/trajectory-evaluator.ts": {
       "role": "grader",
       "sha256": "ce32ce5cd6025fbfc99f20d33b7edc86877d315a9d282f1c151b60cb9a4b3375"
+    },
+    "apps/api/src/prompts/rsi-outcome.ts": {
+      "role": "grader",
+      "sha256": "8f17fdaa80c460a5001b64fa8c82799c285fd4481e96300110a1f0488244844c"
     },
     "apps/api/src/rsi/canary-rules.ts": {
       "role": "control",
@@ -387,7 +403,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "afc1965160f425c298b722615578bc4a286930d2f7e64493c767e4078d23ec6e"
+      "sha256": "569ff3cadda5c0a604fec351612aaf11f19b3233f5a1c27aed578e5c210a8cc7"
     }
   },
   "history": [
@@ -458,6 +474,11 @@
     },
     {
       "date": "2026-12-24",
+      "reason": "검토 후속 — 등록으로 고르는 게이트 증거, 모델군 전체 예산, 예측기 이름 분리, editor 계보, 함께 재기, 앵커 9회, 만료 전 재평가",
+      "ring0Hash": "1528f19315e8188e587571f891ef6abe2439e86448bafc1e4522973dbec3d4d4"
+    },
+    {
+      "date": "2026-12-24",
       "reason": "앵커 조건을 짝 비열등으로 바꾸고 계보·임계 확인을 더함. 판정 실행기와 승격 저장소를 고정",
       "ring0Hash": "50ebd611e4ecc5268c061ff69c15b32f25a45e4cf40c265f5d566e8eecdbd741"
     },
@@ -500,6 +521,11 @@
       "date": "2026-12-24",
       "reason": "검토 반영 — 되풀이해 깨진 앵커는 보류, 낡은 판정·kill-switch 중 승인 금지, 안전 이벤트 한 건은 일시 중지, 카나리 기준선을 같은 사용자로, 끝내지 않은 재평가는 실패로, 재평가하지 않은 만료는 원장에 남기지 않음",
       "ring0Hash": "0d20bd8226b135674eb9784fd98572ae9e6b4db0f7a50105563dd2322dc6efca"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "평가 후속(dev)을 합침 — 재평가를 다시 열 때 끝내지 못한 앞 실행을 사유와 함께 무효로 적고, 재평가 기간을 한 곳(config/rsi-gate)에서 읽는다",
+      "ring0Hash": "887605bb5ca475fe02cd47985cebe14de3085909ca8e11299bb2535948a22325"
     }
   ]
 }

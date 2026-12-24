@@ -98,14 +98,8 @@ export function toEvaluationRow(r: RsiEvaluationDbRow): RsiEvaluationRow {
     };
 }
 
-/**
- * PURE: 계획에 등록한 탐색·봉인 모델로 잰 기록인가. 모델군의 다른 모델이 남긴 기록은 모델 정렬(evaluation/rsi/model-alignment)만 읽고 승격 판정에는
- * 쓰지 않는다. 모델군이 없는 기록은 모두 참이다.
- */
-export function isRegisteredModelRow(r: Pick<RsiEvaluationRow, 'protocol' | 'split' | 'modelId'>): boolean {
-    const plan = r.protocol as { group?: unknown } & Partial<Record<'pilot' | 'holdout', { model?: { id?: string } }>>;
-    return !plan.group || r.modelId === (r.split === 'pilot' ? plan.pilot : plan.holdout)?.model?.id;
-}
+/** 적용 중인 후보 — 후보 표의 값과 만료일 */
+export interface PromotionWindow { content: string; surface: string; rubricId: string; expiresAt: string }
 
 export class RsiEvaluationRepository extends BaseRepository {
     async begin(s: RsiEvaluationStart): Promise<void> {
@@ -131,9 +125,31 @@ export class RsiEvaluationRepository extends BaseRepository {
         if (rowCount !== 1) throw new Error(`진행 중인 평가 기록이 없다: ${runId}/${split}`);
     }
 
+    /** 끝까지 재지 못한 봉인 평가를 무효로 적는다 — 사람이 사유를 적고 다시 재기로 했을 때. 앞서 적힌 까닭은 남기고, 결과를 낸 것은 바꾸지 않는다 */
+    async voidUnfinished(runIds: readonly string[], reason: string): Promise<void> {
+        await this.query(
+            `UPDATE rsi_evaluations SET status = 'invalid', status_reason = concat_ws(' — ', status_reason, $2::text), completed_at = COALESCE(completed_at, NOW())
+              WHERE run_id = ANY($1::text[]) AND split = 'sealed' AND status IN ('running', 'budget_exceeded')`,
+            [[...runIds], reason],
+        );
+    }
+
     /** 같은 내용의 후보가 거친 평가 — 오래된 것부터 */
     async listByCandidate(candidateHash: string): Promise<RsiEvaluationRow[]> {
         const r = await this.query<RsiEvaluationDbRow>('SELECT * FROM rsi_evaluations WHERE candidate_hash = $1 ORDER BY id', [candidateHash]);
         return r.rows.map(toEvaluationRow);
+    }
+
+    /** 승격돼 적용 중인(카나리·전체) 후보와 만료일 — 적용 중이 아니면 null. 재평가를 열 수 있는지 정하는 데 쓴다 */
+    async getPromotionWindow(candidateId: string): Promise<PromotionWindow | null> {
+        // 후보 표의 id 는 정수다 — 다른 모양이면 찾지 않는다
+        if (!/^\d+$/.test(candidateId)) return null;
+        const r = await this.query<{ content: string; surface: string; rubric_id: string; expires_at: Date }>(
+            `SELECT c.content, c.surface, c.rubric_id::text, c.expires_at FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id
+              WHERE c.id = $1 AND c.status = p.stage AND p.stage IN ('canary', 'active')`,
+            [candidateId],
+        );
+        const [c] = r.rows;
+        return c ? { content: c.content, surface: c.surface, rubricId: c.rubric_id, expiresAt: c.expires_at.toISOString() } : null;
     }
 }

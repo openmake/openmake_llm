@@ -235,6 +235,36 @@ describe('만들 장소는 코드의 자리처럼 생겼을 때만 막는다', (
     });
 });
 
+describe('일상 이름처럼 보여도 만들 자리나 프로그램이 도는 때를 말하면 확정하지 않는다', () => {
+    it.each([
+        // "X에" — 꾸미는 동사가 없으면 만들 자리다
+        '유틸 모듈에 엑셀 파일을 만들어줘', '공통 모듈에 pdf 파일 생성해줘', '야간 배치에 엑셀 파일 만들어줘', '리포트 서비스에 pdf 파일 만들어줘',
+        // 도구·서버·저장소 이름은 꾸미는 동사가 있어도 프로그램의 자리다
+        'S3 버킷에 pdf 파일을 생성해줘', '메인 브랜치에 docx 파일을 만들어줘', '젠킨스에서 돌릴 엑셀 파일을 만들어줘', '개발 서버에 올릴 pdf 파일을 만들어줘', '브랜치마다 pdf 따로 만들어줘',
+        'common 폴더에 넣을 엑셀 파일 만들어줘', '업로드 폴더 아래 날짜별로 엑셀 만들어줘',
+        'Create a pdf file in Jenkins', 'Create an Excel file on the staging server', 'Create a PDF file for invoices in Rails',
+        // 되풀이하는 일마다
+        '요청마다 pdf 파일을 만들어줘', '배포 끝난 직후 요약본 pdf 파일 만들어줘', '세션 만료될 때 활동 기록을 엑셀로 만들어줘', '헬스체크 실패 시 진단 내용 pdf로 만들어줘',
+        'Generate a pdf file on every request', 'Create an excel file for each login', 'Create a pdf file per request.', 'Create a PDF file on form submit', 'Create an Excel file every hour',
+    ])('%s', (text) => {
+        expect(isFileDeliverableRequest(text)).toBe(false);
+        expect(isFileDeliverableRequest(text, { hasAttachment: true })).toBe(false);
+    });
+
+    it.each([
+        // 다른 낱말 속에 든 이름(냉장고의 "장고", 일러스트의 "러스트", 바베큐의 "큐에서")
+        '우리집 냉장고에 붙일 식단표를 pdf로 만들어줘', '일러스트 과제 설명을 pdf로 만들어줘', '고랭지 배추 가격표를 엑셀로 만들어줘', '라텍스 장갑 재고를 엑셀 파일로 만들어줘', '바베큐에서 먹을 메뉴를 엑셀로 만들어줘',
+        // "X에" 가 때·범위이거나 다른 말에 걸린다
+        '현관에 붙일 안내문을 워드 파일로 만들어줘', '한 장에 다 들어가게 pdf 파일로 만들어줘', '환경오염에 대해 pdf 파일 만들어줘', '오늘 안에 엑셀 파일 만들어줘', '참가자 명단에 연락처 칸 넣어서 엑셀로 만들어줘',
+        '공유 폴더에 넣을 회의록을 워드 파일로 만들어줘', '서버실에 붙일 출입 안내문을 pdf 파일로 만들어줘', '회원 가입 후 보낼 안내문을 pdf 파일로 만들어줘', '하루에 한 번 먹는 약 복용표를 엑셀 파일로 만들어줘',
+        // 영어 — 그 파일이 다루는 일의 곳과 때
+        'Create a packing list PDF for our camping trip in Yosemite', 'Create a PDF file for our camping trip in yosemite', 'Create a PDF flyer for the book club at the library next week', 'Create a PDF file for our trip to Rome in May',
+        'Create a PDF checklist for the runners at the marathon in Boston', 'Create a PDF file with a row for each maintenance request', 'Create an Excel file for the plants on my balcony', 'Create a PDF file of the museums in Lisbon', 'Create a PDF file of the bills we paid in may',
+    ])('일상의 곳과 때 — %s', (text) => {
+        expect(isFileDeliverableRequest(text)).toBe(true);
+    });
+});
+
 describe('"~로" 앞의 말은 도구 이름일 때만 거절한다', () => {
     // 처음 신고된 요청과 같은 짜임(대괄호 제목·번호 목록·콜론·점검 물음)으로 새로 지은 글
     const brief = (basis: string) => [

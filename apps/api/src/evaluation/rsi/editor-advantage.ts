@@ -7,11 +7,11 @@
  *  · editor 는 함수로만 받는다. 제안기 모듈을 import 하지 않는다.
  *  · 후보를 내지 못했거나 예산을 넘긴 editor 는 그 대상에서 "지침 없음" 과 같다. 부르다 실패했으면, 초기 editor 는 대상을 빼고 개정 editor 는 후보 없음으로 센다.
  *  · 탐색 케이스만 쓴다. editor 가 본 케이스로는 채점하지 않는다.
- *  · 같은 초기 editor 에 거듭 도전하면 우연히 이기기 쉽다. 몇 번째 시도인지 세어 그만큼 판정을 좁힌다.
+ *  · 같은 초기 editor 에 거듭 도전하면 우연히 이기기 쉽다. 몇 번째 시도인지 세어 그만큼 판정을 좁힌다. 같은 editor 인지는 이름이 아니라 글로 본다.
  *
  * @module evaluation/rsi/editor-advantage
  */
-import type { EditorDecision, EditorEvaluationFinish, EditorEvaluationStatus, RsiEditorRepository } from '../../data/repositories/rsi-editor-repository';
+import type { EditorDecision, EditorEvaluationFinish, EditorEvaluationStatus, EditorIdentity, RsiEditorRepository } from '../../data/repositories/rsi-editor-repository';
 import { comparePaired } from '../paired-comparison';
 import { contentKey, parseCandidate } from './candidate';
 import type { RsiEvalCase } from './case-catalog';
@@ -40,6 +40,8 @@ export interface EditorProposal {
 export interface Editor {
     /** 프롬프트·템플릿의 판 — 고치면 달라져야 한다 */
     id: string;
+    /** propose 가 쓰는 프롬프트·템플릿의 글 전체 — 시도 횟수를 이 글의 해시로 센다 */
+    content: string;
     propose: (target: EditorTarget, opts: { seed: number; maxTokens: number }) => Promise<EditorProposal>;
 }
 
@@ -113,9 +115,15 @@ export function decideEditor(p: { status: EditorEvaluationStatus; statusReason: 
     return { decision: 'adopt_candidate', reason: '여러 대상에서 이득이 드러났다 — 바꿀지는 사람이 정한다' };
 }
 
+/** 띄어쓰기·대소문자·문장부호만 다른 글은 같은 editor 다 — 후보의 중복을 보는 것과 같은 정규화다 */
+const identify = (e: Editor): EditorIdentity => ({ name: e.id, key: contentKey({ instruction: e.content }) });
+
 function validate(input: EditorComparisonInput): void {
     const { initial, revised, targets } = input;
     if (initial.id === revised.id) throw new Error(`두 editor 의 판이 같다(${initial.id}) — 견줄 것이 없다`);
+    // 비교 모듈은 실행할 때 파일로 받는다 — 타입이 지켜졌다고 믿지 않는다
+    for (const e of [initial, revised]) if (typeof e.content !== 'string' || !e.content.trim()) throw new Error(`editor ${e.id} 의 글(content)이 없다 — 몇 번째 시도인지 셀 수 없다`);
+    if (identify(initial).key === identify(revised).key) throw new Error(`두 editor 의 글이 같다(${initial.id}, ${revised.id}) — 견줄 것이 없다`);
     if (new Set(targets.map((t) => t.id)).size !== targets.length) throw new Error('대상 id 가 겹친다');
     if (targets.length < RSI_EDITOR.minTargets) throw new Error(`대상이 ${targets.length}개다 — ${RSI_EDITOR.minTargets}개 이상이어야 editor 의 차이를 볼 수 있다`);
 }
@@ -131,7 +139,7 @@ export async function runEditorComparison(input: EditorComparisonInput, deps: Ed
         return cases;
     });
     const attempt = await deps.store.begin({
-        runId: deps.runId, initialEditor: initial.id, revisedEditor: revised.id, gitHash: deps.gitHash,
+        runId: deps.runId, initial: identify(initial), revised: identify(revised), gitHash: deps.gitHash,
         plan: {
             targets: targets.map((t) => t.id), model, seed, budgetTokens: input.budgetTokens, casesPerTaskType: RSI_EDITOR.casesPerTaskType, repeats: RSI_EDITOR.repeats,
             proposalTokens: RSI_EDITOR.proposalTokens, splitManifestHash: splitManifestHash(loadSplitManifest()),
