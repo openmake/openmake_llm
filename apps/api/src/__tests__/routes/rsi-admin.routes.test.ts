@@ -27,7 +27,8 @@ const getCycle = jest.fn();
 const listRejections = jest.fn();
 jest.mock('../../data/repositories/rsi-rejection-repository', () => ({ RsiRejectionRepository: jest.fn().mockImplementation(() => ({ list: listRejections })) }));
 const startRsiCycle = jest.fn();
-jest.mock('../../rsi/cycle', () => ({ startRsiCycle }));
+const cycleBlockedBy = jest.fn();
+jest.mock('../../rsi/cycle', () => ({ startRsiCycle, cycleBlockedBy }));
 jest.mock('../../data/repositories/rsi-rubric-repository', () => ({ RsiRubricRepository: jest.fn().mockImplementation(() => rubrics) }));
 jest.mock('../../data/repositories/rsi-cycle-repository', () => ({ RsiCycleRepository: jest.fn().mockImplementation(() => ({ get: getCycle })) }));
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({}) }));
@@ -35,7 +36,6 @@ jest.mock('../../data/repositories/rsi-evidence-repository', () => ({
     RsiEvidenceRepository: jest.fn().mockImplementation(() => ({ agentTaskCoverage })),
 }));
 
-import { applySettingsOverlay } from '../../config/env';
 import { AppError, errorHandler } from '../../utils/error-handler';
 import rsiAdminRouter from '../../routes/rsi-admin.routes';
 
@@ -152,8 +152,7 @@ describe('루브릭 검토', () => {
 describe('사이클 실행', () => {
     const base = '/api/admin/rsi/cycles';
     const run = (body: object) => request(app).post(`${base}/run`).send(body);
-    beforeEach(() => { role = 'admin'; jest.clearAllMocks(); logAudit.mockResolvedValue(undefined); applySettingsOverlay({ RSI_ENABLED: 'true' }); startRsiCycle.mockResolvedValue({ id: '7', done: new Promise(() => undefined) }); });
-    afterEach(() => applySettingsOverlay({}));
+    beforeEach(() => { role = 'admin'; jest.clearAllMocks(); logAudit.mockResolvedValue(undefined); cycleBlockedBy.mockReturnValue(null); startRsiCycle.mockResolvedValue({ id: '7', done: new Promise(() => undefined) }); });
 
     it('예산과 함께 시작하면 끝을 기다리지 않고 202 로 id 를 준다', async () => {
         const res = await run({ budget_tokens: 50_000 });
@@ -164,10 +163,13 @@ describe('사이클 실행', () => {
 
     it('예산이 없거나 상한을 넘으면 400, 꺼져 있거나 이미 돌고 있으면 409', async () => {
         for (const body of [{}, { budget_tokens: 0 }, { budget_tokens: '100' }, { budget_tokens: 200_001 }]) expect((await run(body)).status).toBe(400);
-        applySettingsOverlay({});
-        expect((await run({ budget_tokens: 1000 })).status).toBe(409);
+        for (const [why, message] of [['disabled', '꺼져 있어'], ['same_model_critic', '같은 모델']]) {
+            cycleBlockedBy.mockReturnValue(why);
+            const res = await run({ budget_tokens: 1000 });
+            expect([res.status, res.body.error.message]).toEqual([409, expect.stringContaining(message)]);
+        }
         expect(startRsiCycle).not.toHaveBeenCalled();
-        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        cycleBlockedBy.mockReturnValue(null);
         startRsiCycle.mockResolvedValue(null);
         expect((await run({ budget_tokens: 1000 })).status).toBe(409);
         expect(logAudit).not.toHaveBeenCalled();

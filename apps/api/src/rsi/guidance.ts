@@ -54,13 +54,36 @@ export interface Guidance {
     items: readonly GuidanceItem[];
 }
 
-const promoted: GuidanceSource = ({ surface, userId }) =>
-    new RsiPromotionRepository(getPool()).listApplicable({ surface, userId, canaryStages: getConfig().rsi.canaryStages, limit: RSI_GUIDANCE.MAX_ROWS });
+/** 조회 결과 — 턴마다 부르므로 짧게 다시 쓴다. 만료·범위·kill-switch 는 캐시 밖에서 매번 본다 */
+const cache = new Map<string, { until: number; items: Promise<readonly GuidanceItem[]> }>();
+
+/** 캐시를 비운다 — 승격 단계나 카나리 참여를 바꾼 뒤에 부른다 */
+export function clearGuidanceCache(): void {
+    cache.clear();
+}
+
+const promoted: GuidanceSource = ({ surface, userId }) => {
+    const { canaryStages } = getConfig().rsi;
+    const key = JSON.stringify([surface, userId, canaryStages]);
+    const hit = cache.get(key);
+    if (hit && hit.until > Date.now()) return hit.items;
+    // 실패도 같은 시간만큼 빈 목록으로 다시 쓴다 — DB 가 죽은 동안 턴마다 기다리고 같은 로그를 남기지 않게
+    const items = new RsiPromotionRepository(getPool()).listApplicable({ surface, userId, canaryStages, limit: RSI_GUIDANCE.MAX_ROWS }).catch(lookupFailed);
+    if (cache.size >= RSI_GUIDANCE.CACHE_MAX) cache.clear();
+    cache.set(key, { until: Date.now() + RSI_GUIDANCE.CACHE_MS, items });
+    return items;
+};
 let source = promoted;
+
+function lookupFailed(e: unknown): readonly GuidanceItem[] {
+    logger.warn(`지침 조회 실패(없는 것으로 본다): ${e instanceof Error ? e.message : String(e)}`);
+    return [];
+}
 
 /** 조회를 바꿔 끼운다(시험용). 인자 없이 부르면 승격 표로 돌아간다. */
 export function setGuidanceSource(next: GuidanceSource = promoted): void {
     source = next;
+    clearGuidanceCache();
 }
 
 /** PURE: 모델 범위는 모델군도 받는다 — `qwen3` 은 `local-llm:qwen3-35b` 에 맞고 `qwen35` 에는 맞지 않는다 */
@@ -85,8 +108,7 @@ async function allowedItems(audience: GuidanceAudience): Promise<readonly Guidan
         const now = Date.now();
         return (await source(audience)).filter((item) => GUIDANCE_SCOPE_TYPES.includes(item.scope.type) && inScope(item.scope, audience) && Date.parse(item.expires_at) > now);
     } catch (e) {
-        logger.warn(`지침 조회 실패(없는 것으로 본다): ${e instanceof Error ? e.message : String(e)}`);
-        return [];
+        return lookupFailed(e);
     }
 }
 

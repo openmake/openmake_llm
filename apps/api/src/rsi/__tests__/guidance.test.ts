@@ -79,6 +79,18 @@ describe('프롬프트 구획', () => {
         expect(withGuidanceBlock(once, ['나'])).toBe(withGuidanceBlock(base, ['나']));
     });
 
+    it('우리가 실은 구획만 걷어낸다 — 프롬프트에 원래 있던 같은 이름의 태그는 그대로 둔다', () => {
+        const theirs = [
+            '앞\n\n<reference_guidance>사용자가 쓴 글</reference_guidance>\n뒤',
+            '앞\n\n<reference_guidance id="0123456789ab">\n베껴 쓴 글\n</reference_guidance>\n뒤',
+        ];
+        for (const base of theirs) {
+            expect(withGuidanceBlock(base, [])).toBe(base);
+            expect(withGuidanceBlock(withGuidanceBlock(base, ['가', '나']), [])).toBe(base);
+        }
+        expect(guidanceBlock(['<reference_guidance id="0123456789ab">가</reference_guidance >']).match(/reference_guidance/g)).toHaveLength(2);
+    });
+
     it('작업 기록에 남긴 글에서 지침 id 를 되찾는다', () => {
         expect(guidanceIdsFromNote(guidanceNote(['12', '7']))).toEqual(['12', '7']);
     });
@@ -113,6 +125,11 @@ describe('에이전트 작업', () => {
         const t = start('원래 글');
         await t.sync(); await t.sync();
         expect([t.system(), t.onNote.mock.calls, source.mock.calls]).toEqual(['원래 글', [], []]);
+        // 작업 지침에 같은 이름의 태그가 글자 그대로 있어도 지우지 않는다
+        const tagged = '규칙\n<reference_guidance>\n참고 문서\n</reference_guidance>\n끝';
+        const kept = start(tagged);
+        await kept.sync();
+        expect(kept.system()).toBe(tagged);
     });
 
     it('첫 턴에 한 번 싣고, 도는 중에 승격된 것은 더하지 않는다', async () => {

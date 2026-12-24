@@ -25,7 +25,7 @@ import { RsiEvidenceRepository } from '../data/repositories/rsi-evidence-reposit
 import { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
 import { RsiRubricRepository } from '../data/repositories/rsi-rubric-repository';
 import { validate, validateQuery } from '../middlewares/validation';
-import { startRsiCycle } from '../rsi/cycle';
+import { cycleBlockedBy, startRsiCycle } from '../rsi/cycle';
 import { readKillSwitch, setKillSwitch } from '../rsi/kill-switch';
 import { getAuditService } from '../services/AuditService';
 import { success } from '../utils/api-response';
@@ -48,6 +48,11 @@ function rowId(req: Request, what: string): string {
     if (!ID_RE.test(id)) throw notFound(what);
     return id;
 }
+
+const CYCLE_BLOCKED = {
+    disabled: 'RSI 가 꺼져 있어 사이클을 돌릴 수 없습니다',
+    same_model_critic: "제안('agent')과 비평('judge') 역할이 같은 모델이라 사이클을 돌릴 수 없습니다 — 역할에 다른 모델을 배정하세요",
+} as const;
 
 /** 수집기가 거슬러 읽는 시간보다 길게 물으면 수집을 켜기 전 작업까지 분모에 들어간다 */
 const coverageQuerySchema = z.object({
@@ -104,8 +109,9 @@ router.post('/rubrics/:id/review', validate(reviewSchema), asyncHandler(async (r
 
 router.post('/cycles/run', validate(runCycleSchema), asyncHandler(async (req: Request, res: Response) => {
     const { budget_tokens: budgetTokens } = req.body as z.infer<typeof runCycleSchema>;
-    const { enabled, cycleBudgetTokens } = getConfig().rsi;
-    if (!enabled) throw new AppError('RSI 가 꺼져 있어 사이클을 돌릴 수 없습니다', 409);
+    const { cycleBudgetTokens } = getConfig().rsi;
+    const blocked = cycleBlockedBy();
+    if (blocked) throw new AppError(CYCLE_BLOCKED[blocked], 409);
     if (budgetTokens > cycleBudgetTokens) throw new ValidationError(`예산은 ${cycleBudgetTokens} 토큰을 넘을 수 없습니다`);
     const cycle = await startRsiCycle(getPool(), { trigger: 'admin', budgetTokens });
     if (!cycle) throw new AppError('이미 돌고 있는 사이클이 있습니다', 409);

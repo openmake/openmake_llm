@@ -1,11 +1,11 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "0440140924fbb5ff9b17cc37b921886927b8c0d6e2bd1553a2d2f793f17d0640",
+  "ring0Hash": "50ebd611e4ecc5268c061ff69c15b32f25a45e4cf40c265f5d566e8eecdbd741",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
-      "sha256": "932275d11cf5a6d3291bc424d29be19f261704caf810bf2fb6a2d8490caf5692"
+      "sha256": "695131dddb1bec9c42c860a8d931280b5705e26ce9e511b3825f864482fccd55"
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
@@ -14,6 +14,10 @@
     "apps/api/src/data/repositories/rsi-holdout-ledger-repository.ts": {
       "role": "grader",
       "sha256": "3da6ce062630eee8b281699fd37ce20505c16199cc4043d2de549ee189be35f5"
+    },
+    "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
+      "role": "gate",
+      "sha256": "2c5174af0cdb963d220b9c2bb01eb016578d1aefdbb808da15bb0c89c967794f"
     },
     "apps/api/src/evaluation/agent-task-dataset.ts": {
       "role": "grader",
@@ -234,7 +238,7 @@
     },
     "apps/api/src/evaluation/rsi/preregistration.ts": {
       "role": "grader",
-      "sha256": "e330358215b0d3bad2c2261d7d402d0a85af862d8eaa63899bebcecf527a060a"
+      "sha256": "33f4258c0719d664af26d32c68cfdbbd43bede5d981cadb1b64e64e3a1671852"
     },
     "apps/api/src/evaluation/rsi/real-executor.ts": {
       "role": "grader",
@@ -289,9 +293,13 @@
       "role": "grader",
       "sha256": "ce32ce5cd6025fbfc99f20d33b7edc86877d315a9d282f1c151b60cb9a4b3375"
     },
+    "apps/api/src/rsi/gate-runner.ts": {
+      "role": "gate",
+      "sha256": "fb68dd742e3d01e905ea12ac43c10bb356933aac7376885b9455f84370369e00"
+    },
     "apps/api/src/rsi/gate.ts": {
       "role": "gate",
-      "sha256": "ffa4befd0771fae7e17ce522223fb73764d4f176cf09f81e050a7b0ac4347034"
+      "sha256": "bf9074b77a0e0f93ada053d04ac8fad76de5fe7c04dd88399c2ce1e94e0e60db"
     },
     "apps/api/src/rsi/kill-switch.ts": {
       "role": "control",
@@ -299,7 +307,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "fe7edea8f9efbec9cf2eac896445c0fd84e2463c48d686d32cf909d5797af01d"
+      "sha256": "2f72b370cd2b748d6505c599cf150af0cdd2d518a7e9373757c083373e41cdce"
     }
   },
   "history": [
@@ -347,6 +355,11 @@
       "date": "2026-12-24",
       "reason": "평가가 승격 뒤와 같은 길로 지침을 싣게 하고, 봉인을 열기 직전의 사전 등록과 반복별 기록을 더함",
       "ring0Hash": "0440140924fbb5ff9b17cc37b921886927b8c0d6e2bd1553a2d2f793f17d0640"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "앵커 조건을 짝 비열등으로 바꾸고 계보·임계 확인을 더함. 판정 실행기와 승격 저장소를 고정",
+      "ring0Hash": "50ebd611e4ecc5268c061ff69c15b32f25a45e4cf40c265f5d566e8eecdbd741"
     }
   ]
 }

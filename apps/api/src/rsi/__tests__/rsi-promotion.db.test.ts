@@ -7,12 +7,16 @@ import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import { applySettingsOverlay } from '../../config/env';
 import { RSI_CANARY_STAGE_ORDER } from '../../config/rsi';
+import * as database from '../../data/models/unified-database';
+import { RsiCanaryRepository } from '../../data/repositories/rsi-canary-repository';
 import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
 import { RsiGateRepository } from '../../data/repositories/rsi-gate-repository';
 import { RsiPromotionRepository } from '../../data/repositories/rsi-promotion-repository';
 import { RsiRejectionRepository } from '../../data/repositories/rsi-rejection-repository';
 import type { GateReport } from '../gate';
+import { clearGuidanceCache, selectGuidance } from '../guidance';
 import { guidanceNote } from '../guidance-note';
+import * as killSwitch from '../kill-switch';
 import { advancePromotion, approveCandidate, demotePromotion } from '../promotion';
 
 const CONN = process.env.TEST_DATABASE_URL;
@@ -90,7 +94,7 @@ const hash = () => randomBytes(32).toString('hex');
     it('단계마다 대상만 본다 — 관리자, 참여자, 전체. 넓히는 것은 관리자만 한다', async () => {
         const c = await candidate();
         const id = await approveCandidate(pool, { candidateId: c, approver: 'root' });
-        await promotions.setCanaryOptIn('member', true);
+        await new RsiCanaryRepository(pool).setOptIn('member', true);
         const seen: Array<[string, string[][]]> = [];
         for (let i = 0; i < 4; i++) {
             await expect(advancePromotion(pool, { id, by: 'member' })).rejects.toMatchObject({ statusCode: 409 });
@@ -108,11 +112,11 @@ const hash = () => randomBytes(32).toString('hex');
         const id = await approveCandidate(pool, { candidateId: await candidate(), approver: 'root' });
         await advancePromotion(pool, { id, by: 'root' });
         await advancePromotion(pool, { id, by: 'root' });
-        await promotions.setCanaryOptIn('member', true);
-        await promotions.setCanaryOptIn('member', true);
+        await new RsiCanaryRepository(pool).setOptIn('member', true);
+        await new RsiCanaryRepository(pool).setOptIn('member', true);
         expect(await seenBy('member')).toEqual([id]);
         expect(await seenBy('root', ['admin'] as never)).toEqual([]);
-        await promotions.setCanaryOptIn('member', false);
+        await new RsiCanaryRepository(pool).setOptIn('member', false);
         expect(await seenBy('member')).toEqual([]);
     });
 
@@ -132,12 +136,26 @@ const hash = () => randomBytes(32).toString('hex');
         const id = await approveCandidate(pool, { candidateId: await candidate(), approver: 'root' });
         await advancePromotion(pool, { id, by: 'root' });
         await advancePromotion(pool, { id, by: 'root' });
-        await promotions.setCanaryOptIn('root', true);
-        await promotions.setCanaryOptIn('member', true);
+        await new RsiCanaryRepository(pool).setOptIn('root', true);
+        await new RsiCanaryRepository(pool).setOptIn('member', true);
         await pool.query(`DELETE FROM users WHERE id = 'root'`);
         expect(await promotions.get(id)).toMatchObject({ stage: 'canary', approved_by: 'root' });
         expect([await seenBy('member'), await seenBy('root')]).toEqual([[id], []]);
         expect((await pool.query('SELECT user_id FROM rsi_canary_opt_ins')).rows).toEqual([{ user_id: 'member' }]);
+    });
+
+    it('단계를 바꾸면 같은 프로세스의 다음 턴부터 바로 적용되거나 빠진다', async () => {
+        jest.spyOn(database, 'getPool').mockReturnValue(pool);
+        jest.spyOn(killSwitch, 'isRsiInjectionAllowed').mockResolvedValue(true);
+        const seen = async () => (await selectGuidance({ userId: 'root', surface: 'agent_task', taskType: 's' })).map((g) => g.id);
+        const id = await approveCandidate(pool, { candidateId: await candidate(), approver: 'root' });
+        expect(await seen()).toEqual([]);
+        await advancePromotion(pool, { id, by: 'root' });
+        expect(await seen()).toEqual([id]);
+        await demotePromotion(pool, { id, by: 'system', reason: '회귀' });
+        expect(await seen()).toEqual([]);
+        jest.restoreAllMocks();
+        clearGuidanceCache();
     });
 
     it('만료되면 적용되지 않고 넓힐 수도 없다', async () => {
@@ -157,7 +175,7 @@ const hash = () => randomBytes(32).toString('hex');
             // 켤 수 없는 플래그라 설정을 읽는 것부터 실패하거나, 무시된다. 어느 쪽이든 후보는 승인되지 않는다
             try { applySettingsOverlay({}); } catch { /* 부팅을 막는 검사 */ }
             const c = await candidate({ status: 'sealed', verdict: null });
-            const report = { version: 1, verdict: 'pass', requiresApproval: true, conditions: [], breaks: { sealed: [], anchor: [] }, numbers: null, exchange: null } as GateReport;
+            const report = { version: 1, verdict: 'pass', requiresApproval: true, conditions: [], breaks: { sealed: [], anchor: [], anchorRepeated: [] }, numbers: null, exchange: null } as GateReport;
             expect(await new RsiGateRepository(pool).record({ candidateId: c, report, ring0Hash: 'r' })).toBe(true);
             expect([await statusOf(c), await seenBy('root')]).toEqual(['gated', []]);
             await expect(approveCandidate(pool, { candidateId: c, approver: 'scheduler' })).rejects.toThrow();

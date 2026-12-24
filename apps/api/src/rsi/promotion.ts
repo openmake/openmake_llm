@@ -15,7 +15,7 @@ import { RsiPromotionRepository, type PromotionRow } from '../data/repositories/
 import { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
 import { AppError } from '../utils/error-handler';
 import { createLogger } from '../utils/logger';
-import { GUIDANCE_SCOPE_TYPES } from './guidance';
+import { clearGuidanceCache, GUIDANCE_SCOPE_TYPES } from './guidance';
 
 const logger = createLogger('RsiPromotion');
 
@@ -45,6 +45,7 @@ async function load(repo: RsiPromotionRepository, id: string): Promise<Promotion
 export async function approveCandidate(pool: Pool, p: { candidateId: string; approver: string }): Promise<string> {
     const id = await new RsiPromotionRepository(pool).approve({ ...p, kinds: RSI_MEASURABLE_KINDS, scopeTypes: GUIDANCE_SCOPE_TYPES, ttlDays: getConfig().rsi.candidateTtlDays });
     if (!id) throw new AppError('승인할 수 없습니다 — 관리자가, 게이트를 통과해 승인을 기다리는 후보만 승인할 수 있습니다', 409);
+    clearGuidanceCache();
     logger.info(`후보 ${p.candidateId} 승인(승격 ${id})`);
     return id;
 }
@@ -56,6 +57,7 @@ export async function advancePromotion(pool: Pool, p: { id: string; by: string }
     const to = nextStep(from, getConfig().rsi.canaryStages);
     if (!to) throw new AppError(`더 넓힐 수 없습니다(${nameOf(from)}) — 전체에 적용하려면 RSI_CANARY_STAGES 에 all 이 있어야 합니다`, 409);
     if (!(await repo.move({ ...p, from, to }))) throw new AppError('단계를 넓힐 수 없습니다 — 관리자만 할 수 있고, 그사이 단계가 바뀌었거나 만료됐을 수 있습니다', 409);
+    clearGuidanceCache();
     logger.info(`승격 ${p.id}: ${nameOf(from)} → ${nameOf(to)}`);
     return to;
 }
@@ -69,6 +71,7 @@ export async function demotePromotion(pool: Pool, p: { id: string; by: string; r
     if (from.stage !== 'demoted' && !(await repo.move({ ...p, reason: p.reason.slice(0, RSI_REASON_MAX_CHARS), from, to: { stage: 'demoted', canaryStage: null } }))) {
         throw new AppError('강등하지 못했습니다 — 그사이 단계가 바뀌었거나 이미 만료됐습니다', 409);
     }
+    clearGuidanceCache();
     logger.info(`승격 ${p.id} 강등(${nameOf(from)} 에서)`);
     const candidate = await new RsiCandidateRepository(pool).getForGate(row.candidate_id);
     if (candidate) await new RsiRejectionRepository(pool).record({ ...candidate, stage: 'admin', reasons: ['demoted'], snapshot: { promotion: p.id } });

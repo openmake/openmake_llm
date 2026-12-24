@@ -1,6 +1,7 @@
 /**
  * @module data/repositories/rsi-promotion-repository
- * @description `rsi_promotions`·`rsi_canary_opt_ins`(249) — 승인된 후보의 단계와 카나리 참여자. 단계는 rsi_candidates.status 와 한 문장으로 옮긴다.
+ * @description `rsi_promotions`(249) — 승인된 후보의 단계와, 지금 누구에게 적용되는가. 단계는 rsi_candidates.status 와 한 문장으로 옮긴다.
+ * 승인·넓히기를 관리자만 할 수 있게 막는 SQL 이 여기 있어 Ring 0 에 고정한다. 화면용 조회와 참여자 목록은 다른 저장소에 둔다.
  */
 import type { RsiCanaryStage } from '../../config/rsi';
 import type { EvidenceSurface } from '../../rsi/evidence-types';
@@ -81,9 +82,5 @@ export class RsiPromotionRepository extends BaseRepository {
             [p.surface, p.userId, [...p.canaryStages], p.limit],
         );
         return result.rows.map(({ scope_type, scope_id, expires_at, ...row }) => ({ ...row, scope: { type: scope_type, id: scope_id }, expires_at: expires_at.toISOString() }));
-    }
-
-    async setCanaryOptIn(userId: string, optIn: boolean): Promise<void> {
-        await this.query(optIn ? 'INSERT INTO rsi_canary_opt_ins (user_id) VALUES ($1) ON CONFLICT DO NOTHING' : 'DELETE FROM rsi_canary_opt_ins WHERE user_id = $1', [userId]);
     }
 }

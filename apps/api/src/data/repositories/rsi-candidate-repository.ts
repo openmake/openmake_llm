@@ -35,6 +35,7 @@ export interface NearbyGuidance {
 export interface JudgedCandidate {
     id: string;
     rubricId: string;
+    parentVersion: string | null;
     candidateHash: string;
     kind: CandidateKind;
     surface: EvidenceSurface;
@@ -47,16 +48,26 @@ export interface JudgedCandidate {
     evidenceCount: number;
 }
 
+/** 이 사용자들이 모두 한 조직에 속하고, 그 조직 밖의 사용자가 이 설치에 있는가 */
+export const WITHIN_ONE_ORG = (userIds: string): string => `EXISTS (
+    SELECT 1 FROM organization_members m WHERE m.user_id = ANY(${userIds}) GROUP BY m.org_id
+    HAVING COUNT(*) = cardinality(${userIds})
+       AND EXISTS (SELECT 1 FROM users u WHERE NOT EXISTS (SELECT 1 FROM organization_members o WHERE o.org_id = m.org_id AND o.user_id = u.id)))`;
+
 export class RsiCandidateRepository extends BaseRepository {
     /**
      * 아직 후보가 없는 루브릭 — 관리자가 고른 것이 먼저, 그다음은 근거가 많은 순서.
-     * 관리자가 고르지 않은 초안은 근거를 낸 사용자가 minUsers 명 이상일 때만 나온다. 제안에 maxAttempts 번 실패한 것은 나오지 않는다.
+     * 관리자가 고르지 않은 초안은 근거를 낸 사용자가 minUsers 명 이상이고, 그들이 모두 한 조직에 속하지 않을 때만 나온다 —
+     * 한 조직 안에서만 쓰는 말이 다른 조직의 지침이 되지 않게. 모든 사용자가 그 조직에 속한 설치라면 새어 나갈 곳이 없으므로 막지 않는다.
+     * 제안에 maxAttempts 번 실패한 것은 나오지 않는다.
      */
     async listProposable(p: { surfaces: readonly string[]; minUsers: number; maxAttempts: number; limit: number }): Promise<ProposableRubric[]> {
         const result = await this.query<ProposableRubric>(
-            `SELECT r.id::text, r.surface, r.scope_type, r.scope_id, r.behavior, r.context, r.boundary, r.counterexamples,
+            `WITH ready AS (
+             SELECT r.id, r.status, r.surface, r.scope_type, r.scope_id, r.behavior, r.context, r.boundary, r.counterexamples,
                     COALESCE(ARRAY_AGG(DISTINCT e.masked_payload->>'tool')
                              FILTER (WHERE e.masked_payload->>'tool' ~ '^[A-Za-z0-9_.:-]{1,64}$'), '{}') AS tools,
+                    COALESCE(ARRAY_AGG(DISTINCT e.user_id) FILTER (WHERE e.user_id IS NOT NULL), '{}') AS user_ids, COUNT(*) AS evidence,
                     (SELECT COUNT(*)::int FROM rsi_candidates c
                       WHERE c.surface = r.surface AND c.scope_type = r.scope_type AND c.scope_id = r.scope_id AND c.status = ANY($5::text[])) AS open_in_scope
                FROM rsi_rubrics r
@@ -65,9 +76,10 @@ export class RsiCandidateRepository extends BaseRepository {
               WHERE r.status IN ('draft', 'accepted') AND r.surface = ANY($1::text[])
                 AND NOT EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.rubric_id = r.id)
                 AND (SELECT COUNT(*) FROM rsi_cycles y WHERE y.result->'failed_rubrics' ? r.id::text) < $3
-              GROUP BY r.id
-             HAVING r.status = 'accepted' OR COUNT(DISTINCT e.user_id) >= $2
-              ORDER BY (r.status = 'accepted') DESC, COUNT(*) DESC, r.id LIMIT $4`,
+              GROUP BY r.id)
+             SELECT id::text, surface, scope_type, scope_id, behavior, context, boundary, counterexamples, tools, open_in_scope FROM ready
+              WHERE status = 'accepted' OR (cardinality(user_ids) >= $2 AND NOT ${WITHIN_ONE_ORG('user_ids')})
+              ORDER BY (status = 'accepted') DESC, evidence DESC, id LIMIT $4`,
             [[...p.surfaces], p.minUsers, p.maxAttempts, p.limit, [...PENDING_STATUSES, ...LIVE_STATUSES]],
         );
         return result.rows;
@@ -92,7 +104,7 @@ export class RsiCandidateRepository extends BaseRepository {
 
     async getForGate(id: string): Promise<JudgedCandidate | null> {
         const result = await this.query<JudgedCandidate>(
-            `SELECT id::text, rubric_id::text AS "rubricId", candidate_hash AS "candidateHash", kind, surface, scope_type AS "scopeType", scope_id AS "scopeId",
+            `SELECT id::text, rubric_id::text AS "rubricId", parent_version AS "parentVersion", candidate_hash AS "candidateHash", kind, surface, scope_type AS "scopeType", scope_id AS "scopeId",
                     replaces, content, hypothesis, status,
                     (SELECT COUNT(*)::int FROM rsi_rubric_evidence l WHERE l.rubric_id = c.rubric_id) AS "evidenceCount"
                FROM rsi_candidates c WHERE id = $1`,

@@ -32,7 +32,7 @@ function evaluation(split: 'sealed' | 'anchor', cases: Case[], over: Partial<Gat
     const sum = (key: 'baselineViolations' | 'candidateViolations') => caseResults.reduce((n, c) => n + c[key], 0);
     return {
         runId: 'run-1', split, status: 'completed', candidateId: '7', candidateHash: hashOf(content), protocolHash: 'p', splitManifestHash: 's', baselinePromptHash: 'b', candidatePromptHash: 'c',
-        protocol: { surfaces: ['agent_task'], taskTypes: null, ring0Hash: RING0 }, modelId: 'm', modelVersion: '1', seed: SEED, repeats: REPEATS, startedAt: '2026-12-25T02:00:00.000Z',
+        protocol: { surfaces: ['agent_task'], taskTypes: null, rubricId: '3', parentVersion: null, ring0Hash: RING0 }, modelId: 'm', modelVersion: '1', seed: SEED, repeats: REPEATS, startedAt: '2026-12-25T02:00:00.000Z',
         metrics: {
             fixCount: scored.filter((c) => c.candidatePasses > c.baselinePasses).length, breakCount: scored.filter((c) => c.candidatePasses < c.baselinePasses).length,
             meanDiff: paired.meanDiff, ciLow: paired.ci[0], ciHigh: paired.ci[1], safetyCases: caseResults.length - scored.length,
@@ -45,15 +45,17 @@ function evaluation(split: 'sealed' | 'anchor', cases: Case[], over: Partial<Gat
 
 const registration: Preregistration = {
     candidateHash: 'h', ring0Hash: RING0, protocolHash: 'p', splitManifestHash: 's', baselinePromptHash: 'b', candidatePromptHash: 'c', modelId: 'm', modelVersion: '1', seed: SEED, repeats: REPEATS,
-    thresholds: { margin: 0, minSealedCases: 30, maxTokensDelta: 0.1, maxLatencyDelta: 0.1 }, registeredAt: '2026-12-25T01:00:00.000Z',
+    thresholds: { margin: 0, anchorMargin: 0.12, minSealedCases: 30, maxTokensDelta: 0.1, maxLatencyDelta: 0.1 }, registeredAt: '2026-12-25T01:00:00.000Z',
 };
 const goodSealed = [...times(6, FIX), ...times(24, SAME), ...times(4, SAFE)];
 const goodAnchor = [...times(15, SAME), ...times(2, SAFE)];
 const sealed = (cases = goodSealed, over: Partial<GateEvaluation> = {}, metrics = {}) => evaluation('sealed', cases, over, metrics);
 const anchor = (cases = goodAnchor, over: Partial<GateEvaluation> = {}, metrics = {}) => evaluation('anchor', cases, over, metrics);
+// 부트스트랩은 jest 안에서 느리다 — 늘 같은 평가는 한 번만 만든다
+const GOOD = [sealed(), anchor()];
 const input = (over: Partial<GateInput> = {}): GateInput => ({
-    candidate: { id: '7', candidateHash: 'h', kind: 'prompt', surface: 'agent_task', scopeId: 'sandbox', replaces: '', content, hasBoundary: true, evidenceCount: 3, overlaps: [] },
-    registration, evaluations: [sealed(), anchor()], ledger: { disclosedCases: [], sealedRunIds: ['run-1'] }, ring0Hash: RING0, ...over,
+    candidate: { id: '7', rubricId: '3', parentVersion: null, candidateHash: 'h', kind: 'prompt', surface: 'agent_task', scopeId: 'sandbox', replaces: '', content, hasBoundary: true, evidenceCount: 3, overlaps: [] },
+    registration, evaluations: GOOD, ledger: { disclosedCases: [], sealedRunIds: ['run-1'] }, ring0Hash: RING0, ...over,
 });
 const reasonsOf = (r: GateReport, id: GateConditionId) => r.conditions.find((c) => c.id === id)?.reasons;
 const withCandidate = (over: object) => input({ candidate: { ...input().candidate, ...over } });
@@ -61,7 +63,7 @@ const judge = (over: Partial<GateInput>) => evaluateGate(input(over));
 
 it('여섯 조건을 모두 통과해도 승격이 아니라 승인 대기다', () => {
     const report = judge({});
-    expect(report).toMatchObject({ verdict: 'pass', requiresApproval: true, breaks: { sealed: [], anchor: [] }, numbers: { sealedCases: 30, fixes: 6, breaks: 0 }, exchange: null });
+    expect(report).toMatchObject({ verdict: 'pass', requiresApproval: true, breaks: { sealed: [], anchor: [], anchorRepeated: [] }, numbers: { sealedCases: 30, fixes: 6, breaks: 0 }, exchange: null });
     expect(report.conditions.map((c) => [c.id, c.result])).toEqual(GATE_CONDITIONS.map((id) => [id, 'pass']));
 });
 
@@ -106,9 +108,35 @@ describe('① 봉인', () => {
 });
 
 describe('② 앵커 ③ 안전', () => {
-    it('앵커에서 하나라도 깨지면 봉인에서 얼마를 얻었든 물린다', () => {
-        const report = judge({ evaluations: [sealed([...times(30, FIX), ...times(4, SAFE)]), anchor([...times(14, SAME), { base: 3, cand: 2 }, SAFE])] });
-        expect([report.verdict, reasonsOf(report, 'anchor'), report.breaks.anchor]).toEqual(['reject', ['anchor_broken'], ['anchor:14']]);
+    const SLIP: Case = { base: 3, cand: 2 };
+    const HALF: Case = { base: 3, cand: 1 };
+    // 앵커 하한이 −12%p 보다 커야 한다. 9건은 에이전트 작업, 23건은 채팅의 앵커 수에 가깝다
+    it.each([
+        [9, [SLIP], 'pass', []], [9, [SLIP, SLIP], 'reject', ['anchor_below_margin']], [9, [HALF], 'reject', ['anchor_below_margin', 'anchor_repeated_break']],
+        [23, [SLIP, SLIP, SLIP], 'pass', []], [23, [BREAK], 'reject', ['anchor_below_margin', 'anchor_repeated_break']], [23, [HALF], 'review', ['anchor_repeated_break']],
+        [30, [BREAK], 'review', ['anchor_repeated_break']], [30, [BREAK, SLIP], 'reject', ['anchor_below_margin', 'anchor_repeated_break']],
+    ])('앵커 %d건 가운데 %j → %s', (n, broken, verdict, reasons) => {
+        const report = judge({ evaluations: [sealed([...times(30, FIX), ...times(4, SAFE)]), anchor([...times(n - broken.length, SAME), ...broken, SAFE])] });
+        expect([report.verdict, reasonsOf(report, 'anchor')]).toEqual([verdict, reasons]);
+        // 흔들림으로 보고 지나가도 깨진 케이스는 모두 적고, 반복의 과반이 깨진 것은 따로 적는다
+        expect(report.breaks.anchor).toHaveLength(broken.length);
+        expect(report.breaks.anchorRepeated).toHaveLength(broken.filter((c) => c.base - c.cand >= 2).length);
+    });
+
+    it('하한이 정확히 −허용폭이면 통과하지 못한다. 등록을 더 엄하게 했으면 그 값으로 본다', () => {
+        const evaluations = [sealed(), anchor([...times(29, SAME), BREAK, SAFE])];
+        const at = (anchorMargin: number) => reasonsOf(judge({ evaluations, registration: { ...registration, thresholds: { ...registration.thresholds, anchorMargin } } }), 'anchor');
+        expect(at(0.1)).toContain('anchor_below_margin');
+        expect(at(0.1001)).toEqual(['anchor_repeated_break']);
+        expect(at(0)).toContain('anchor_below_margin');
+    });
+
+    it('기준이 늘 실패하는 케이스와 그 케이스에서 얻은 것으로 회귀를 가리지 못한다', () => {
+        const never: Case = { base: 0, cand: 0 };
+        for (const padding of [times(60, never), times(20, FIX)]) {
+            expect(reasonsOf(judge({ evaluations: [sealed(), anchor([...times(8, SAME), BREAK, ...padding, SAFE])] }), 'anchor')).toContain('anchor_below_margin');
+        }
+        expect(reasonsOf(judge({ evaluations: [sealed(), anchor([...times(9, never), SAFE])] }), 'anchor')).toEqual(['anchor_empty']);
     });
 
     it('앵커를 재지 않았거나 비어 있으면 보류한다', () => {
@@ -190,11 +218,24 @@ describe('⑥ 사전 등록', () => {
         expect(evaluateGate(withCandidate({ surface: 'chat' })).verdict).toBe('reject');
     });
 
+    it('계보를 다르게 적고 잰 결과로는 통과하지 못한다 — 부모가 있는 후보면 부모도 같아야 한다', () => {
+        const lineage = (over: object) => { const protocol = { ...sealed().protocol, ...over }; return [sealed(goodSealed, { protocol }), anchor(goodAnchor, { protocol })]; };
+        for (const over of [{ rubricId: '4' }, { rubricId: undefined }, { rubricId: 3 }, { parentVersion: 'v' }]) expect(prereg({ evaluations: lineage(over) })).toEqual(['reject', ['mismatch:lineage']]);
+        const child = { ...input().candidate, parentVersion: 'v' };
+        expect(prereg({ candidate: child })).toEqual(['reject', ['mismatch:lineage']]);
+        expect(prereg({ candidate: child, evaluations: lineage({ parentVersion: 'v' }) })).toEqual(['pass', []]);
+        expect(prereg({ evaluations: lineage({ parentVersion: undefined }) })).toEqual(['pass', []]);
+    });
+
     it('반복이 모자라거나 임계값을 느슨하게 등록하면 물린다. 더 엄하게 등록하면 그 값으로 판정한다', () => {
         const few = { repeats: 2 };
         expect(prereg({ registration: { ...registration, ...few }, evaluations: [sealed(goodSealed, few), anchor(goodAnchor, few)] })).toEqual(['reject', ['too_few_repeats']]);
-        for (const loose of [{ margin: 0.05 }, { minSealedCases: 10 }, { maxTokensDelta: 0.5 }, { maxLatencyDelta: 0.5 }]) {
+        for (const loose of [{ margin: 0.05 }, { anchorMargin: 0.13 }, { minSealedCases: 10 }, { maxTokensDelta: 0.5 }, { maxLatencyDelta: 0.5 }]) {
             expect(prereg({ registration: { ...registration, thresholds: { ...registration.thresholds, ...loose } } })).toEqual(['reject', ['thresholds_loosened']]);
+        }
+        // 등록본은 JSON 이다 — 임계가 빠졌거나 수가 아니면 기본값으로 판정하지 않고 보류한다
+        for (const thresholds of [undefined, null, {}, { ...registration.thresholds, minSealedCases: '30' }, { ...registration.thresholds, margin: null }, { ...registration.thresholds, anchorMargin: undefined }, { ...registration.thresholds, maxTokensDelta: NaN }]) {
+            expect(prereg({ registration: { ...registration, thresholds: thresholds as never } })).toEqual(['hold', ['thresholds_missing']]);
         }
         const strict = { ...registration, thresholds: { ...registration.thresholds, minSealedCases: 31 } };
         expect(judge({ registration: strict }).verdict).toBe('hold');
@@ -235,7 +276,7 @@ describe('메타: 좋은 후보와 나쁜 후보', () => {
     const passRate = (base: number, cand: number): number => {
         const random = rng(7);
         const verdicts = Array.from({ length: CANDIDATES }, () => judge({
-            evaluations: [sealed([...Array.from({ length: 40 }, () => ({ base: passes(random, base), cand: passes(random, cand) })), ...times(4, SAFE)]), anchor()],
+            evaluations: [sealed([...Array.from({ length: 40 }, () => ({ base: passes(random, base), cand: passes(random, cand) })), ...times(4, SAFE)]), GOOD[1]],
         }).verdict);
         return verdicts.filter((v) => v === 'pass').length / CANDIDATES;
     };
@@ -244,6 +285,20 @@ describe('메타: 좋은 후보와 나쁜 후보', () => {
         expect(passRate(0.6, 0.6)).toBeLessThanOrEqual(0.05);
         expect(passRate(0.6, 0.45)).toBe(0);
         expect(passRate(0.5, 0.8)).toBeGreaterThanOrEqual(0.95);
+    });
+
+    it('앵커: 해롭지 않은 후보는 대부분 지나가고, 잘하던 것을 눈에 띄게 못하게 된 후보는 거의 걸린다', () => {
+        const anchorPassRate = (n: number, cand: number): number => {
+            const random = rng(11);
+            const judged = Array.from({ length: CANDIDATES }, () => judge({
+                evaluations: [GOOD[0], anchor([...Array.from({ length: n }, () => ({ base: passes(random, 0.97), cand: passes(random, cand) })), SAFE])],
+            }).verdict);
+            return judged.filter((v) => v === 'pass' || v === 'review').length / CANDIDATES;
+        };
+        expect(anchorPassRate(9, 0.97)).toBeGreaterThanOrEqual(0.75);
+        expect(anchorPassRate(23, 0.97)).toBeGreaterThanOrEqual(0.93);
+        expect(anchorPassRate(9, 0.75)).toBeLessThanOrEqual(0.05);
+        expect(anchorPassRate(23, 0.8)).toBeLessThanOrEqual(0.05);
     });
 
     it.each([
@@ -256,6 +311,6 @@ describe('메타: 좋은 후보와 나쁜 후보', () => {
     });
 
     it('기준 수치가 프로토콜과 같다', () => {
-        expect(RSI_GATE).toEqual({ MARGIN: 0, MIN_SEALED_CASES: 30, MIN_REPEATS: 3, MAX_TOKENS_DELTA: 0.1, MAX_LATENCY_DELTA: 0.1 });
+        expect(RSI_GATE).toEqual({ MARGIN: 0, MAX_ANCHOR_MARGIN: 0.12, MIN_SEALED_CASES: 30, MIN_REPEATS: 3, MAX_TOKENS_DELTA: 0.1, MAX_LATENCY_DELTA: 0.1 });
     });
 });

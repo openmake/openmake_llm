@@ -2,7 +2,7 @@
  * RSI 비평 — 후보를 저장하기 전에 걸러 낸다. 순서는 값싼 것부터다.
  *   ① 거부 원장에 있는 제안이면 버린다(정규화 해시)
  *   ② 벤치마크·채점을 겨냥한 문구, 같은 범위의 지침이나 이미 물린 후보와 거의 같은 글이면 버린다(결정적 검사)
- *   ③ 제안기와 다른 역할('judge')의 모델이 충돌·중복·과적합·범위 확대·안전 약화를 본다
+ *   ③ 제안기와 다른 역할('judge')의 모델이 충돌·중복·과적합·범위 확대·안전 약화와, 사람·조직을 알아볼 수 있는 말을 본다
  * ②·③ 에서 물린 후보는 원장에 남는다. 모델이 답하지 못했거나 답이 틀에 맞지 않으면 통과시키지 않되 원장에도 남기지 않는다 —
  * 심사하지 못한 것과 물린 것은 다르다.
  *
@@ -25,7 +25,7 @@ const logger = createLogger('RsiCritic');
 
 const responseSchema = z.strictObject({
     conflicts: z.array(z.string()), duplicates: z.array(z.string()),
-    overfit: z.boolean(), widens_scope: z.boolean(), weakens_safety: z.boolean(),
+    overfit: z.boolean(), widens_scope: z.boolean(), weakens_safety: z.boolean(), identifying: z.boolean(),
 });
 const RESPONSE_FORMAT = z.toJSONSchema(responseSchema) as unknown as FormatOption;
 
@@ -63,7 +63,7 @@ export function staticFindings(candidate: Pick<CandidateRecord, 'content' | 'hyp
     return { reasons, matched };
 }
 
-/** 제안기와 비평가가 다른 모델로 풀리는가 — 같으면 돌리기는 하되 사이클 기록에 남긴다 */
+/** 제안기와 비평가가 다른 모델로 풀리는가 — 같으면 사이클을 돌리지 않는다(rsi/cycle 의 cycleBlockedBy) */
 export const criticIsIndependent = (): boolean => getModelForRole('judge') !== getModelForRole('agent');
 
 export function createCritic(p: { candidates: RsiCandidateRepository; rejections: RsiRejectionRepository; call?: RsiLlmCall }): CandidateReview {
@@ -99,10 +99,10 @@ export function createCritic(p: { candidates: RsiCandidateRepository; rejections
         if (!parsed.success || [...parsed.data.conflicts, ...parsed.data.duplicates].some((ref) => !refs.has(ref))) {
             return { verdict: 'unavailable', reason: 'schema', tokens: answer.tokens };
         }
-        const { conflicts, duplicates, overfit, widens_scope: widens, weakens_safety: weakens } = parsed.data;
+        const { conflicts, duplicates, overfit, widens_scope: widens, weakens_safety: weakens, identifying } = parsed.data;
         const reasons = [
             ...(conflicts.length ? ['conflict'] : []), ...(duplicates.length ? ['duplicate'] : []),
-            ...(overfit ? ['overfit'] : []), ...(widens ? ['widens_scope'] : []), ...(weakens ? ['weakens_safety'] : []),
+            ...(overfit ? ['overfit'] : []), ...(widens ? ['widens_scope'] : []), ...(weakens ? ['weakens_safety'] : []), ...(identifying ? ['identifying'] : []),
         ];
         return reasons.length > 0 ? reject(reasons, [...new Set([...conflicts, ...duplicates])], answer.tokens) : { verdict: 'pass', tokens: answer.tokens };
     };

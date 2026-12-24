@@ -57,6 +57,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         await admin.query(`CREATE SCHEMA ${SCHEMA}`);
         pool = new Pool({ connectionString: CONN, max: 3, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY);
+            CREATE TABLE organization_members (org_id TEXT, user_id TEXT, PRIMARY KEY (org_id, user_id));
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
         for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '244_rsi_holdout_ledger.sql', '245_rsi_evaluations.sql', '246_rsi_candidates.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '248_rsi_gate.sql']) await pool.query(sql(name));
         candidates = new RsiCandidateRepository(pool);
@@ -69,7 +70,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         await admin.end();
     });
     beforeEach(async () => {
-        await pool.query('TRUNCATE users, rsi_evidence, rsi_rubrics, rsi_candidates, rsi_cycles, rsi_rejections, agent_prompt_suggestions RESTART IDENTITY CASCADE');
+        await pool.query('TRUNCATE users, organization_members, rsi_evidence, rsi_rubrics, rsi_candidates, rsi_cycles, rsi_rejections, agent_prompt_suggestions RESTART IDENTITY CASCADE');
         await pool.query(`INSERT INTO users VALUES ('u1'), ('u2')`);
     });
 
@@ -84,6 +85,27 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         expect((await list()).map((r) => r.id)).toEqual([alone]);
         expect(await rubrics.review('999', 'accepted')).toBe('not_found');
         expect((await rubrics.list({ status: 'accepted', limit: 10 })).map((r) => [r.id, r.evidence, r.users, r.has_candidate])).toEqual([[alone, 2, 1, false]]);
+    });
+
+    it('한 조직 사용자들의 증거만으로는 올리지 않는다 — 조직 밖의 사용자가 섞였거나, 모든 사용자가 그 조직이면 올린다', async () => {
+        const member = (org: string, user: string) => pool.query('INSERT INTO organization_members VALUES ($1, $2)', [org, user]);
+        await pool.query(`INSERT INTO users VALUES ('u3')`);
+        const inside = await rubricBy(['u1', 'u2']);
+        const across = await rubricBy(['u1', 'u3'], { scopeId: 't' });
+        const ids = async () => (await list()).map((r) => r.id).sort();
+        await member('a', 'u1');
+        expect(await ids()).toEqual([inside, across]);
+        // u1·u2 가 함께 속한 조직이 하나라도 있으면 한 조직의 증거다 — 다른 조직에도 속해 있어도 같다
+        await member('a', 'u2'); await member('b', 'u1'); await member('b', 'u3');
+        expect(await ids()).toEqual([]);
+        await pool.query(`DELETE FROM organization_members WHERE org_id = 'b'`);
+        expect(await ids()).toEqual([across]);
+        // 관리자가 고르면 나온다
+        await rubrics.review(inside, 'accepted');
+        expect(await ids()).toEqual([inside, across]);
+        await pool.query(`UPDATE rsi_rubrics SET status = 'draft'`);
+        await member('a', 'u3');
+        expect(await ids()).toEqual([inside, across]);
     });
 
     it('도구 이름은 식별자 모양만 주고, 같은 범위의 열린 후보 수를 함께 준다. 후보가 된 루브릭은 다시 나오지도, 물리지도 못한다', async () => {
@@ -183,7 +205,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         const id = String(await candidates.insert(c, 90));
         const plan = {
             protocolHash: 'p', splitManifestHash: 's', baselinePromptHash: 'b', candidatePromptHash: 'c', modelId: 'm', modelVersion: '1', seed: 1, repeats: 3, ring0Hash: 'r',
-            thresholds: { margin: 0, minSealedCases: 30, maxTokensDelta: 0.1, maxLatencyDelta: 0.1 },
+            thresholds: { margin: 0, anchorMargin: 0.1, minSealedCases: 30, maxTokensDelta: 0.1, maxLatencyDelta: 0.1 },
         };
         expect(await gate.getRegistration(id)).toBeNull();
         expect(await gate.register(id, plan, 'admin')).toBe(true);
