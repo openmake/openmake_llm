@@ -12,20 +12,24 @@ import { toBcp47 } from "@/i18n/config";
 import { formatFull } from "@/lib/date-format";
 import { useErrorText } from "@/lib/error-text";
 import { cn } from "@/lib/utils";
-import { RSI_GATE_CONDITIONS, RSI_REASON_MAX, type RsiScope } from "@/lib/rsi-admin";
+import { RSI_GATE_CONDITIONS, RSI_REASON_MAX, type RsiConfig, type RsiScope } from "@/lib/rsi-admin";
 
 /* ── 신뢰할 수 없는 글 ───────────────────────────────────── */
 
-/** 눈에 보이지 않거나 글의 방향을 바꾸는 글자(줄바꿈·탭 제외) — 승인자가 본 글과 프롬프트에 들어가는 글이 달라지지 않게 드러낸다 */
-const HIDDEN_CHARS = /((?![\n\r\t])[\p{Cc}\p{Cf}\u115F\u1160\u3164\uFFA0\u{E0100}-\u{E01EF}])/gu;
+/**
+ * 눈에 보이지 않거나, 글의 방향을 바꾸거나, 보통 공백처럼 보이는 글자(줄바꿈·탭·보통 공백 제외) — 승인자가 본 글과 프롬프트에 들어가는 글이
+ * 달라지지 않게 드러낸다. 제어·서식 글자, 이형 선택자와 채움 글자(Default_Ignorable), 특수 공백과 줄 구분자, 빈 점자(U+2800).
+ * 글자판이 이모지에 붙이는 U+FE0F(그림 바로 뒤, 글쇠 이모지의 숫자 뒤)만 뺀다.
+ */
+const HIDDEN_CHARS = /((?![\n\r\t ]|(?<=\p{Extended_Pictographic})\uFE0F|(?<=[\d#*])\uFE0F\u20E3)[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Z}\u2800])/gu;
 
 const codePoint = (ch: string): string => `U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`;
 
 /** 지침·루브릭·사유·범위 id 를 글자 그대로 그린다 — HTML·마크다운·링크로 바꾸지 않는다 */
-export function UntrustedText({ text, className }: { text: string; className?: string }) {
+export function UntrustedText({ text, className }: { text: string | null | undefined; className?: string }) {
   return (
     <span dir="auto" className={cn("whitespace-pre-wrap break-words", className)}>
-      {text.split(HIDDEN_CHARS).map((part, i) =>
+      {(text ?? "").split(HIDDEN_CHARS).map((part, i) =>
         i % 2 === 1 ? <mark key={i} data-hidden-char="" className="rounded bg-warn-soft px-1 font-mono text-[0.85em] text-warn">{codePoint(part)}</mark> : part,
       )}
     </span>
@@ -78,41 +82,51 @@ export function RsiQuery<T>({ query, missing, children }: {
 const PERCENT = 100;
 const CONDITION_IDS: readonly string[] = RSI_GATE_CONDITIONS;
 /** 서버 코드 → 문구 키. 단계 이름의 `:` 은 키에 쓰지 않는다 */
+/** `<코드>:<필드>` 로 오는 이유 */
+const FIELD_REASONS: readonly string[] = ["mismatch", "schema"];
 const keyOf = (value: string): string => value.replace(/:/g, "_");
 
-/** 이름표·형식 — 모르는 코드는 코드 그대로 보인다(서버가 먼저 늘어날 수 있다) */
+/** 이름표·형식 — 모르는 코드는 코드 그대로 보이고(서버가 먼저 늘어날 수 있다), 없는 값은 "—" 다 */
 export function useRsiFormat() {
   const t = useTranslations("adminRsi");
   const locale = toBcp47(useLocale());
   const num = (v: number, digits = 0, extra: Intl.NumberFormatOptions = {}) => v.toLocaleString(locale, { maximumFractionDigits: digits, ...extra });
-  const or = (v: number | null | undefined, format: (n: number) => string) => (typeof v === "number" ? format(v) : "—");
+  const or = (v: number | null | undefined, format: (n: number) => string) => (typeof v === "number" && Number.isFinite(v) ? format(v) : "—");
   const signed: Intl.NumberFormatOptions = { signDisplay: "exceptZero" };
 
-  const label = (group: string, value: string): string => {
+  const label = (group: string, value: string | null | undefined): string => {
+    if (!value) return "—";
     const key = `${group}.${keyOf(value)}`;
     return /^\w+$/.test(keyOf(value)) && t.has(key) ? t(key) : value;
   };
-  /** 거부·게이트 이유 — `봉인:코드` 처럼 조건이 앞에 붙은 것과 `mismatch:<필드>` 를 푼다 */
-  const reason = (code: string): string => {
+  /** 거부·게이트 이유 — `봉인:코드` 처럼 조건이 앞에 붙은 것과 `mismatch:<필드>`·`schema:<필드>` 를 푼다 */
+  const reason = (code: string | null | undefined): string => {
+    if (!code) return "—";
     const [head, ...rest] = code.split(":");
     if (CONDITION_IDS.includes(head) && rest.length > 0) return `${label("conditions", head)}: ${reason(rest.join(":"))}`;
-    if (head === "mismatch" && rest.length > 0) return t("reasons.mismatch", { field: rest.join(":") });
+    if (FIELD_REASONS.includes(head) && rest.length > 0) return t(`reasons.${head}`, { field: rest.join(":") });
     return label("reasons", code);
   };
 
+  const int = (v: number | null | undefined) => or(v, (n) => num(n));
+  /** 증가율 — +4% */
+  const change = (v: number | null | undefined) => or(v, (n) => `${num(n * PERCENT, 1, signed)}%`);
+  /** 비율의 차이 — +9%p */
+  const points = (v: number | null | undefined) => or(v, (n) => t("points", { value: num(n * PERCENT, 1, signed) }));
+
   return {
-    t, label, reason,
-    int: (v: number | null | undefined) => or(v, (n) => num(n)),
+    t, label, reason, int, change, points,
     dec: (v: number | null | undefined, digits = 2) => or(v, (n) => num(n, digits)),
     tokens: (v: number | null | undefined) => or(v, (n) => num(n, 1, { notation: "compact" })),
     pct: (v: number | null | undefined) => or(v, (n) => `${num(n * PERCENT, 1)}%`),
-    /** 증가율 — +4% */
-    change: (v: number | null | undefined) => or(v, (n) => `${num(n * PERCENT, 1, signed)}%`),
-    /** 비율의 차이 — +9%p */
-    points: (v: number | null | undefined) => or(v, (n) => t("points", { value: num(n * PERCENT, 1, signed) })),
     date: (at: string | null | undefined) => (at ? formatFull(at, locale) || "—" : "—"),
+    /** 카나리 자동 강등의 기준 — 토큰 기준은 서버가 줄 때만 */
+    canaryLimits: (l: NonNullable<RsiConfig["canary_limits"]>) => [
+      t("canary.limits", { success: points(-l.success_drop), denial: points(l.denial_rise), samples: int(l.min_samples) }),
+      ...(typeof l.tokens_rise === "number" ? [t("canary.limitTokens", { tokens: change(l.tokens_rise) })] : []),
+    ].join(" "),
     /** 자동으로 바꾼 기록은 `system:…` 이다 */
-    actor: (by: string) => (by.startsWith("system:") ? t("actorSystem") : by),
+    actor: (by: string | null | undefined) => (by?.startsWith("system:") ? t("actorSystem") : by || "—"),
   };
 }
 
@@ -150,7 +164,7 @@ export function RsiFact({ name, children }: { name: string; children: ReactNode 
 }
 
 /** 자동으로 바꾼 것은 "자동", 아니면 계정 id */
-export function Actor({ by }: { by: string }) {
+export function Actor({ by }: { by: string | null | undefined }) {
   const { actor } = useRsiFormat();
   return <UntrustedText text={actor(by)} />;
 }
@@ -158,7 +172,7 @@ export function Actor({ by }: { by: string }) {
 export function ReasonList({ codes }: { codes: string[] }) {
   const { reason } = useRsiFormat();
   if (codes.length === 0) return null;
-  return <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-fg-2">{codes.map((code) => <li key={code}>{reason(code)}</li>)}</ul>;
+  return <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-fg-2">{codes.map((code) => <li key={code}><UntrustedText text={reason(code)} /></li>)}</ul>;
 }
 
 /* ── 사유 대화상자 ───────────────────────────────────────── */
@@ -198,7 +212,8 @@ export function ReasonDialog({ title, description, confirmLabel, danger = false,
   };
 
   return (
-    <Dialog open onClose={close} title={title}>
+    // 확인할 글과 경고가 함께 들어가면 낮은 화면을 넘는다 — 단추까지 닿게 창 안에서 굴린다
+    <Dialog open onClose={close} title={title} className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
       <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <div className="space-y-2 text-sm leading-relaxed text-fg-2">{description}</div>
         <label htmlFor={id} className="mt-4 block text-xs font-medium text-fg">{t("reason")}</label>

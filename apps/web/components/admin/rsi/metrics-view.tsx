@@ -9,7 +9,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, NativeSelect, StatCard, Table, Td, Th } from "@/components/ui/primitives";
 import { RSI_METRICS_DAYS, RSI_METRICS_DEFAULT_DAYS, RsiAdminApi, rsiKeys, type RsiMetrics } from "@/lib/rsi-admin";
 import { candidateHref } from "./candidate-queue";
-import { RsiFact, RsiQuery, useRsiFormat } from "./rsi-ui";
+import { RsiFact, RsiQuery, UntrustedText, useRsiFormat } from "./rsi-ui";
 
 export function MetricsView() {
   const { t } = useRsiFormat();
@@ -34,7 +34,7 @@ function Metrics({ data }: { data: RsiMetrics }) {
         <StatCard label={t("metrics.promotionRate")} value={pct(candidates.promotion_rate)} />
         <StatCard label={t("metrics.tokensPerApproval")} value={tokens(evaluation.tokens_per_approval)} />
         <StatCard label={t("metrics.proposalsPerTask")} value={dec(load.proposals_per_task, 3)} />
-        <StatCard label={t("metrics.decisionHours")} value={load.decision_hours_median === null ? "—" : t("metrics.hours", { hours: dec(load.decision_hours_median, 1) })} />
+        <StatCard label={t("metrics.decisionHours")} value={typeof load.decision_hours_median === "number" ? t("metrics.hours", { hours: dec(load.decision_hours_median, 1) }) : "—"} />
         <StatCard label={t("metrics.expired")} value={int(expiry.expired)} />
         <StatCard label={t("metrics.demoted")} value={int(expiry.demoted)} />
       </div>
@@ -66,7 +66,7 @@ function Metrics({ data }: { data: RsiMetrics }) {
                 </p>
                 <Table>
                   <thead><tr><Th>{t("detail.reason")}</Th><Th className="text-right">{t("detail.count")}</Th></tr></thead>
-                  <tbody>{rejections.by_reason.map((r) => <tr key={r.reason}><Td className="text-xs">{reason(r.reason)}</Td><Td className="text-right font-mono text-xs">{int(r.count)}</Td></tr>)}</tbody>
+                  <tbody>{rejections.by_reason.map((r) => <tr key={r.reason}><Td className="text-xs"><UntrustedText text={reason(r.reason)} /></Td><Td className="text-right font-mono text-xs">{int(r.count)}</Td></tr>)}</tbody>
                 </Table>
               </>
             )}
@@ -117,7 +117,7 @@ function Metrics({ data }: { data: RsiMetrics }) {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>{t("metrics.lastCycle")}</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="flex flex-wrap items-center justify-between gap-2"><span>{t("metrics.lastCycle")}</span><Link href="/admin/rsi?view=cycles" className="text-xs font-medium text-accent hover:underline">{t("cycles.recent")}</Link></CardTitle></CardHeader>
         <CardContent>
           {!cycle ? <p className="text-xs text-muted">{t("metrics.noCycle")}</p> : (
             <dl>

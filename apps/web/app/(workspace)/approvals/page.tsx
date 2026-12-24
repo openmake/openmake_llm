@@ -13,6 +13,8 @@
  *
  * 스킬·MCP 서버 섹션은 그 구성요소를 소유한 add-on(`skill-runtime`·`mcp-runtime`)이 `approvalSections` 로 끼운다
  * (2026-10-18) — Base 섹션은 에이전트 작업(10)·Custom Agent(40)뿐이다.
+ *
+ * RSI 후보의 승인은 여기서 하지 않는다 — 관리자에게 기다리는 건수와 `/admin/rsi` 링크만 보인다.
  */
 import { Suspense, useMemo, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
@@ -23,6 +25,7 @@ import { Bot, ExternalLink, ShieldQuestion } from "lucide-react";
 import { PageHeader, PageBody, PageFrame } from "@/components/ui/primitives";
 import { TaskApprovals } from "@/components/approvals/task-approvals";
 import { CustomAgentDrafts } from "@/components/approvals/custom-agent-drafts";
+import { RsiPendingNotice } from "@/components/approvals/rsi-pending-notice";
 import { useEnabledWebAddons } from "@/addons/registry";
 import { cn } from "@/lib/utils";
 
@@ -106,6 +109,7 @@ function ApprovalsScreen() {
       <PageHeader title={t("title")} description={t("description")} />
 
       <PageBody className="space-y-6">
+        <RsiPendingNotice />
         {section && target && !sections.some((entry) => entry.id === section) && <p role="status" className="text-sm text-muted">{t("itemUnavailable")}</p>}
         {sections.map((sec, i) => (
           <section id={`approval-${sec.id}`} key={sec.id} className={cn("space-y-3", i > 0 && "border-t border-border pt-6")}>
