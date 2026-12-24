@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "666f007e8047e34c89ee77b0471e46a3ae7ae70b985dfe06c0b95e593fe9cc52",
+  "ring0Hash": "78b92641c4cbaff48a5d2d34c6d3b04a5276b2fa41a75c5b8f720063993e05d4",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -327,7 +327,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "754d0447bc8d6e289b15b2355b9bd23438f1fea2beb9d97292b301b3f9649714"
+      "sha256": "89ab0167097f95c0a83263075b4d59675edc7527363dba74b9717a5b71a93986"
     }
   },
   "history": [
@@ -405,6 +405,11 @@
       "date": "2026-12-24",
       "reason": "만료 정리와 재평가 판정을 더하고 고정함",
       "ring0Hash": "666f007e8047e34c89ee77b0471e46a3ae7ae70b985dfe06c0b95e593fe9cc52"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "프로토콜 판 기록에 카나리 강등과 만료 전 재평가를 적음",
+      "ring0Hash": "78b92641c4cbaff48a5d2d34c6d3b04a5276b2fa41a75c5b8f720063993e05d4"
     }
   ]
 }
