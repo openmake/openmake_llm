@@ -46,6 +46,8 @@ interface VerifyResult {
 
 const MAX_REPORT_CHARS = 2000;
 const REPORT_TITLE_CHARS = 80;
+/** 까닭까지 적는 실패의 수 — 이보다 많으면 저마다 남는 자리가 너무 짧아 나머지는 건수만 알린다. */
+const MAX_REPORTED_FAILURES = 8;
 const REPORT_GAP = '\n\n';
 
 /**
@@ -60,7 +62,7 @@ export function failureReport(r: { stdout: string; stderr: string; exitCode: num
     const text = clean(r.stderr) || clean(r.stdout) || '(출력 없음)';
     const head = `[${r.timedOut ? '시간 초과' : `종료 코드 ${r.exitCode}`}]\n`;
     const room = Math.max(1, max - head.length);
-    return head + (text.length > room ? `…${text.slice(1 - room)}` : text);
+    return head + (text.length > room ? `…${text.slice(text.length - room + 1)}` : text);
 }
 
 /**
@@ -104,8 +106,10 @@ export async function verifyCodeArtifacts(
         }
         if (failures.length === 0) return { ok: true, status: checked === targets.length ? 'passed' : 'inconclusive', report: '' };
         // 상한은 보고 전체의 것이다 — 여럿이 실패하면 고르게 나눠, 어느 것도 까닭(끝부분)이 잘리지 않게 한다.
-        const each = Math.floor(MAX_REPORT_CHARS / failures.length) - REPORT_GAP.length;
-        return { ok: false, status: 'failed', report: failures.map((f) => f.title + failureReport(f.result, each - f.title.length)).join(REPORT_GAP) };
+        const shown = failures.slice(0, MAX_REPORTED_FAILURES);
+        const rest = failures.length > shown.length ? `${REPORT_GAP}외 ${failures.length - shown.length}건도 실패했습니다.` : '';
+        const each = Math.floor((MAX_REPORT_CHARS - rest.length) / shown.length) - REPORT_GAP.length;
+        return { ok: false, status: 'failed', report: shown.map((f) => f.title + failureReport(f.result, each - f.title.length)).join(REPORT_GAP) + rest };
     } catch (e) {
         logger.warn(`[Verify] 검증 전체 실패 — fail-open: ${e instanceof Error ? e.message : e}`);
         return { ok: true, status: 'inconclusive', report: '' };

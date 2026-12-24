@@ -3,10 +3,13 @@
  * 그림·PPTX 까지 끝까지 만드는 시험은 이미지가 필요하다: infra/task-runtime/score-to-pptx.live.test.mjs
  */
 import { spawnSync } from 'child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { bundledSkills } from '../bundled-skills';
 import * as path from 'path';
 
-const SCRIPTS = path.resolve(__dirname, '../../../../addons/builtin/skill-runtime/skills/score-to-pptx/scripts');
+const SKILL = path.resolve(__dirname, '../../../../addons/builtin/skill-runtime/skills/score-to-pptx');
+const SCRIPTS = path.join(SKILL, 'scripts');
 
 /** 표준 입력의 {op, …} 를 스크립트의 함수로 돌리고 JSON 으로 답한다 */
 const DRIVER = `
@@ -22,6 +25,19 @@ def order():
     return {'played': [[p['n'], p['verse']] for p in played]}
 def verses():
     return dict(zip(('errors', 'questions', 'notes'), m.verse_faults(*load())))
+def shapes():
+    # 값마다 끝까지 풀어 본다 — 형식 오류는 ScoreError 여야 하고, 다른 예외는 그대로 traceback 이 된다
+    out = []
+    for s in q['scores']:
+        try:
+            s = m.load_score(s)
+            m.verse_faults(s, m.unfold(s))
+            out.append('통과')
+        except m.ScoreError as e:
+            out.append('알림')
+        except Exception as e:
+            out.append(type(e).__name__)
+    return out
 def problems():
     s = m.load_score(q['score'])
     return {k: s[k] for k in ('errors', 'warnings', 'questions')}
@@ -121,7 +137,7 @@ describe('절과 가사가 말없이 빠지지 않는다', () => {
         // 순서를 직접 적었으면 일부러 뺀 자리일 수 있다 — 막지 않고 알린다
         const direct = faults(bars, { order: [{ from: 1, to: 3, verse: 1 }, { from: 2, to: 3, verse: 2 }] });
         expect(direct.errors).toEqual([]);
-        expect(direct.notes[0]).toContain('2절 "비"');
+        expect(direct.notes[0]).toMatch(/2절 "비"$/);
     });
 
     it('적혀 있는 절을 verses 에서 빠뜨리면 알리고, 사용자가 뺀 절은 omit 으로 남긴다', () => {
@@ -145,6 +161,84 @@ describe('절과 가사가 말없이 빠지지 않는다', () => {
         ['order 가 글자', [{ n: 1 }], { order: '1-8' }, 'order 는'],
     ])('%s 여도 무엇을 고칠지 알린다', (_name, measures, head, message) => {
         expect(() => order(score(measures as Measure[], head))).toThrow(message);
+    });
+});
+
+describe('형식 문서의 예시 — 모델은 이것을 보고 표를 채운다', () => {
+    const doc = readFileSync(path.join(SKILL, 'references/score-format.md'), 'utf8');
+    /** `check` 명령을 그대로 돌린다 */
+    const check = (scoreJson: string, second?: string): { status: number | null; text: string } => {
+        const dir = mkdtempSync(path.join(tmpdir(), 'score-doc-'));
+        try {
+            mkdirSync(path.join(dir, '.score'));
+            writeFileSync(path.join(dir, '.score/score.json'), scoreJson);
+            if (second) writeFileSync(path.join(dir, '.score/second.txt'), second);
+            const done = spawnSync('python3', ['-I', '-B', path.join(SCRIPTS, 'score_deck.py'), 'check'], { cwd: dir, encoding: 'utf8' });
+            return { status: done.status, text: done.stdout + done.stderr };
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    };
+    const blocks = [...doc.matchAll(/```(\w*)\n([\s\S]*?)```([^`]*(?:`[^`\n]+`[^`]*)?)/g)].map(([, lang, body, after]) => ({ lang, body, after }));
+
+    it('악보 표의 예는 모두 고칠 것 없이 통과하고, 적어 둔 순서대로 풀린다', () => {
+        const examples = blocks.filter((b) => b.lang === 'json');
+        expect(examples.length).toBe(3);
+        for (const { body, after } of examples) {
+            const { status, text } = check(body);
+            expect({ status, text }).toEqual({ status: 0, text: expect.not.stringMatching(/고쳐야 할 것|다시 대조할 것|물을 것/) });
+            expect(after).toContain('부르는 순서: `');
+            expect(text).toContain(`부르는 순서: ${/부르는 순서: `([^`]+)`/.exec(after)?.[1]}\n`);
+        }
+    });
+
+    it('2절 첫 음절이 1번 괄호 끝에 걸린 예는 두 번째 판독의 예와도 어긋나지 않고, 노랫말이 순서대로 이어진다', () => {
+        const second = blocks.findIndex((b) => b.lang === '');
+        const example = blocks[second - 1].body;
+        expect(check(example, blocks[second].body)).toEqual({ status: 0, text: expect.stringContaining('두 판독이 같습니다') });
+        const { lines } = run<{ lines: string[][] }>('split', { score: JSON.parse(example), width: 40 });
+        expect(lines.map(([, lyrics]) => lyrics).join(' ')).toBe('나 같은 죄인 살리신 큰 죄악에서 건지신');
+    });
+
+    it('그 음절을 인쇄된 2절 줄에 적으면 멈추고, 문서의 어디를 볼지 알린다', () => {
+        const { errors } = run<{ errors: string[] }>('verses', { score: score([
+            { n: 1, marks: ['repeat-start'], lyrics: { 1: '같은 죄인', 2: '죄악에서' } },
+            { n: 2, ending: [1], marks: ['repeat-end'], lyrics: { 1: '살리신', 2: '큰' } }, { n: 3, ending: [2], lyrics: { 2: '건지신' } },
+        ]) });
+        expect(errors).toEqual([expect.stringContaining('2절 "큰"')]);
+        expect(doc).toContain(`## ${/score-format\.md 의 "([^"]+)"/.exec(errors[0])?.[1]}\n`);
+    });
+
+    it('표 안의 짧은 예(order, notes)도 그대로 쓸 수 있다', () => {
+        const direct = JSON.parse(/`(\[\{"from"[^`]+\])`/.exec(doc)?.[1] ?? '') as unknown;
+        const notes = /`"notes": "([^"]+)"`/.exec(doc)?.[1];
+        const measures = Array.from({ length: 9 }, (_, i) => ({ n: i + 1, lyrics: { all: '가나다라마바' }, notes }));
+        const { status, text } = check(JSON.stringify(score(measures, { order: direct })));
+        expect({ status, text }).toEqual({ status: 0, text: expect.stringContaining('부르는 순서: 1~8(1절) → 3~9(2절)\n') });
+        expect(text).not.toMatch(/고쳐야 할 것|다시 대조할 것/);
+    });
+});
+
+describe('값의 형식이 틀리면', () => {
+    it('어느 항목이든 traceback 이 아니라 고칠 것으로 알린다', () => {
+        const base = (): Record<string, unknown> & { measures: Record<string, unknown>[] } => score([
+            { n: 1, marks: ['repeat-start'] }, { n: 2, marks: ['repeat-end'] },
+        ]) as never;
+        const wrong = [5, 'x', true, [5], [[1]], [{}], { a: 1 }, { 1: ['가'] }];
+        const cases: Array<{ field: string; value: unknown; input: unknown }> = [{ field: '전체', value: [], input: [] }];
+        for (const value of wrong) {
+            for (const field of ['key', 'time', 'verses', 'omit', 'verse_by', 'order', 'measures']) cases.push({ field, value, input: { ...base(), [field]: value } });
+            for (const field of ['n', 'src', 'lyrics', 'marks', 'ending', 'times', 'jump_verse', 'key', 'time', 'notes', 'unsure']) {
+                const s = base();
+                s.measures[1] = { ...s.measures[1], [field]: value };
+                cases.push({ field: `마디 ${field}`, value, input: s });
+            }
+            for (const field of ['from', 'to', 'verse']) cases.push({ field: `order ${field}`, value, input: { ...base(), order: [{ from: 1, to: 2, verse: 1, [field]: value }] } });
+        }
+        const results = run<string[]>('shapes', { scores: cases.map((c) => c.input) });
+        expect(cases.filter((_, i) => !['통과', '알림'].includes(results[i])).map((c) => `${c.field}=${JSON.stringify(c.value)}`)).toEqual([]);
+        const told = (field: string, value: unknown): string => results[cases.findIndex((c) => c.field === field && JSON.stringify(c.value) === JSON.stringify(value))];
+        expect([told('마디 marks', 5), told('마디 marks', 'x'), told('order from', [5]), told('마디 lyrics', { 1: ['가'] }), told('전체', [])]).toEqual(Array(5).fill('알림'));
     });
 });
 

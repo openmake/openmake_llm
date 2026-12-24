@@ -5,7 +5,8 @@
  */
 
 /**
- * 네트워크·쓰기 가능한 곳과 설치 목록. 목록은 이미지가 빌드 때 스스로 적은 것(infra/task-runtime/inventory.py)이라 Dockerfile 과 어긋나지 않는다 —
+ * 네트워크·쓰기 가능한 곳과 설치 목록. 네트워크 문구는 설정값이 아니라 실제로 뜨는 컨테이너를 따른다 — TASK_SANDBOX_NETWORK 가 무엇이든
+ * buildRunArgs 는 `--network none` 으로 띄운다(sandbox-environment.test 가 둘을 함께 지킨다). 목록은 이미지가 빌드 때 스스로 적은 것(infra/task-runtime/inventory.py)이라 Dockerfile 과 어긋나지 않는다 —
  * 옛 이미지라 목록이 없으면 앞 줄만 낸다. 도구를 찾고 설치를 시도하는 데 여러 턴을 쓰고 실패한 작업이 있었다(2026-12-24).
  */
 export function getSandboxInventoryLines(inventory?: string): string[] {
