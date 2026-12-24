@@ -4,7 +4,7 @@ name: auto-merge
 on:
   workflow_run:
     # CI 보다 늦게 끝나는 검사가 마지막이어도 다시 판단한다(CI 완료에만 걸면 병합이 멈춘다). 이 검사들은 통과해야 병합한다.
-    # Ring 0 review 는 검사가 아니라 사람이 검토 라벨을 붙였다는 신호다(ring0-review.yml).
+    # Ring 0 review 는 검사가 아니라 검토 라벨이 붙었다는 신호다(ring0-review.yml).
     workflows: [CI, CI macOS, iOS, Ring 0 review]
     types: [completed]
   schedule:

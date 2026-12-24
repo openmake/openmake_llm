@@ -10,16 +10,20 @@ import { fileURLToPath } from 'node:url';
 import { isEntrypoint } from './entrypoint.mjs';
 
 export const MANIFEST_PATH = 'docs/rsi/ring0-manifest.json';
-// 아래 파일을 바꾼 PR 은 사람이 이 라벨을 붙여야 자동 병합한다(scripts/pipeline/ring0-review.mjs).
+// Ring 0 파일(RULES)이나 아래 파일을 바꾼 PR 은 검토한 뒤 이 라벨을 붙여야 자동 병합한다(scripts/pipeline/ring0-review.mjs).
 export const REVIEW_LABEL = 'ring0-reviewed';
-// 매니페스트와 그것을 지키는 코드 — 해시 검사와 그 검사를 CI 에서 돌리는 시험, 라벨 판정과 그 판정을 부르는 자리.
+// 매니페스트와 그것을 지키는 코드 — 해시 검사와 그 검사를 CI 에서 돌리는 자리, 라벨 판정과 그 판정을 부르는 자리(가져다 쓰는 모듈까지).
 // 지키는 코드를 무력하게 고치면 매니페스트를 건드리지 않고 채점기를 바꿀 수 있다.
+// 루트 package.json 도 검사를 돌리는 자리지만 자주 바뀌어, 시험 스크립트 줄이 바뀐 때만 본다(ring0-review.mjs).
 export const REVIEWED_PATHS = [
   MANIFEST_PATH,
   'scripts/ci/rsi-ring0.mjs',
   'scripts/ci/rsi-ring0.test.mjs',
+  'scripts/ci/entrypoint.mjs',
   'scripts/pipeline/ring0-review.mjs',
   'scripts/pipeline/github.mjs',
+  'scripts/pipeline/promotion.mjs',
+  '.github/workflows/ci.yml',
   '.github/workflows/ring0-review.yml',
   '.github/workflows/auto-merge.yml',
 ];
@@ -131,7 +135,7 @@ export function failureMessage(problems) {
     ...problems.map(p => `  - ${p}`),
     '의도한 변경이면 저장소 루트에서 아래를 돌리고, 바뀐 docs/rsi/ring0-manifest.json 을 같은 PR 에 넣으세요:',
     '  node scripts/ci/rsi-ring0.mjs --write --reason "<왜 바꿨는지 한 줄>"',
-    `매니페스트를 바꾼 PR 은 CI 가 통과해도 자동 병합하지 않습니다. 사람이 사유를 읽고 ${REVIEW_LABEL} 라벨을 붙여야 합니다.`,
+    `Ring 0 을 바꾼 PR 은 CI 가 통과해도 자동 병합하지 않습니다. 사유와 바뀐 파일을 검토한 뒤 ${REVIEW_LABEL} 라벨을 붙여야 합니다.`,
     '승격 판정에 쓰지 않는 새 평가셋·채점기라면 등록하는 대신 scripts/ci/rsi-ring0.mjs 의 NOT_PINNED 에 이유와 함께 적으세요.',
   ].join('\n');
 }

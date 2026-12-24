@@ -236,8 +236,8 @@ export async function orchestrate(mode, commandGh, wait = sleep) {
     };
     const reviewAndMerge = async (pr, sha, proof) => {
         const files = pages(`pulls/${pr.number}/files?per_page=100`);
-        // GitHub 은 파일을 3,000개까지만 준다 — 잘린 목록으로는 Ring 0 을 바꿨는지 알 수 없다.
-        if (pr.changed_files > files.length) {
+        // GitHub 은 파일을 3,000개까지만 준다 — 잘린 목록으로는 Ring 0 을 바꿨는지 알 수 없다. 전체 개수를 모를 때도 잘린 것으로 본다.
+        if (!(files.length >= pr.changed_files)) {
             throw new Error(`File list is incomplete for PR #${pr.number}; manual review required`);
         }
         // Deterministic structural review; this does not claim a semantic or LLM review.
@@ -285,7 +285,8 @@ export async function orchestrate(mode, commandGh, wait = sleep) {
                 continue;
             }
             try {
-                await reviewAndMerge(pr, pr.head.sha, 'dependabot sweep');
+                // 목록 응답에는 changed_files 가 없다 — PR 을 하나씩 다시 읽는다
+                await reviewAndMerge(api(`pulls/${pr.number}`), pr.head.sha, 'dependabot sweep');
             }
             catch (error) {
                 console.log(`PR #${pr.number}: ${error instanceof Error ? error.message : error}`);
