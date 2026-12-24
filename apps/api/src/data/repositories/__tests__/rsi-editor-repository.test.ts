@@ -21,10 +21,10 @@ test('끝을 적는다 — 판정하지 못했으면 이득은 비우고, 시작
 test('목록 — 끝나지 않은 비교는 결정이 비어 있다', async () => {
     const createdAt = new Date(0);
     const row = {
-        run_id: 'r', initial_editor: 'v1', revised_editor: 'v2', attempt: 2, status: 'running', decision: null, reason: null, compared_targets: null, mean_advantage: null, ci_low: null, ci_high: null, created_at: createdAt,
+        run_id: 'r', initial_editor: 'k1', revised_editor: 'k2', editors: { initial: 'v1', revised: 'v2' }, attempt: 2, status: 'running', decision: null, reason: null, compared_targets: null, mean_advantage: null, ci_low: null, ci_high: null, created_at: createdAt,
     };
     const query = jest.fn(async () => ({ rows: [row, { ...row, status: 'completed', decision: 'keep_frozen', reason: 'x', compared_targets: 16, mean_advantage: 0, ci_low: -1, ci_high: 1 }] }));
-    const base = { runId: 'r', initialEditor: 'v1', revisedEditor: 'v2', attempt: 2, createdAt };
+    const base = { runId: 'r', initial: { name: 'v1', key: 'k1' }, revised: { name: 'v2', key: 'k2' }, attempt: 2, createdAt };
     expect(await new RsiEditorRepository({ query } as unknown as Pool).list(5)).toEqual([
         { ...base, status: 'running', decision: null, reason: null, comparedTargets: null, advantage: null },
         { ...base, status: 'completed', decision: 'keep_frozen', reason: 'x', comparedTargets: 16, advantage: { mean: 0, ciLow: -1, ciHigh: 1 } },

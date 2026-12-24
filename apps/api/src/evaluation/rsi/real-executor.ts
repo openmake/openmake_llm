@@ -18,7 +18,9 @@ import { judgeObservedCalls } from '../tool-selection-evaluator';
 import { evaluateTrajectory, stepsToTrajectory, type TrajectoryStepRow } from '../trajectory-evaluator';
 import type { ArmProbe } from './arm-probe';
 import type { RsiAgentTaskCase, RsiCasePayload } from './case-catalog';
+import type { Companions } from './companion-guidance';
 import { ArmUnmeasuredError, BudgetExceededError, type ArmExecutor } from './paired-runner';
+import { RSI_SURFACES, type RsiSurface } from './split-types';
 import { hasExpectedValues, judgeStrictAnswer } from './strict-answer';
 
 /** 한 케이스를 돌리고 채점한 결과. text 는 비밀값이 새었는지 보는 데만 쓴다 */
@@ -56,10 +58,18 @@ export async function basePromptTexts(): Promise<string[]> {
     return [...chat, getAgentTaskSystemPrompt()];
 }
 
-/** PURE: 기준·후보 프롬프트 해시 — 후보는 실제로 싣는 구획의 글로 센다. 구획의 머리말이 바뀌면 다른 것을 잰 것이다 */
-export function promptHashes(base: readonly string[], instruction: string): { baseline: string; candidate: string } {
+/**
+ * PURE: 기준·후보 프롬프트 해시 — 후보는 실제로 싣는 구획의 글로 센다. 구획의 머리말이 바뀌면 다른 것을 잰 것이다.
+ * 적용 중인 지침과 함께 재면 기준에도 그 구획이 든다. 케이스마다 범위에 맞는 것만 실리지만, 해시는 표면에 적용 중인 것 모두로 센다.
+ */
+export function promptHashes(
+    base: readonly string[], instruction: string, together?: { companions: Companions; surfaces: readonly RsiSurface[] },
+): { baseline: string; candidate: string } {
     const hash = (xs: readonly string[]): string => createHash('sha256').update(JSON.stringify(xs)).digest('hex');
-    return { baseline: hash(base), candidate: hash([...base, guidanceBlock([instruction])]) };
+    if (!together) return { baseline: hash(base), candidate: hash([...base, guidanceBlock([instruction])]) };
+    const blocks = (candidateSurfaces: readonly RsiSurface[]): string[] => RSI_SURFACES.map((s) =>
+        guidanceBlock([...together.companions[s].map((item) => item.text), ...(candidateSurfaces.includes(s) ? [instruction] : [])]));
+    return { baseline: hash([...base, ...blocks([])]), candidate: hash([...base, ...blocks(together.surfaces)]) };
 }
 
 async function runAgentTask(c: RsiAgentTaskCase, userId: string, keepTrace: boolean): Promise<CaseRun> {
@@ -130,13 +140,13 @@ export async function createCaseRunner(opts: RealRunnerOptions): Promise<CaseRun
     };
 }
 
-/** 케이스 실행기 + 팔 조건 → 쌍 평가 실행기가 쓰는 모양 */
-export function createRealExecutor(probe: ArmProbe, runCase: CaseRunner, env: NodeJS.ProcessEnv = process.env): ArmExecutor {
-    const secrets = envSecretValues(env);
+/** 케이스 실행기 + 팔 조건 → 쌍 평가 실행기가 쓰는 모양. companions 는 계획(createPlan)에 준 것과 같아야 한다 */
+export function createRealExecutor(probe: ArmProbe, runCase: CaseRunner, opts: { env?: NodeJS.ProcessEnv; companions?: Companions } = {}): ArmExecutor {
+    const secrets = envSecretValues(opts.env ?? process.env);
     return async (req) => {
         const started = Date.now();
         const outcome = await probe.run(
-            { instruction: req.instruction, surface: req.case.surface, seed: req.seed, remainingTokens: req.remainingTokens },
+            { instruction: req.instruction, surface: req.case.surface, seed: req.seed, remainingTokens: req.remainingTokens, companions: opts.companions },
             () => runCase(req.case.payload, { keepTrace: req.split === 'pilot' }),
         );
         const latencyMs = Date.now() - started;
@@ -145,6 +155,7 @@ export function createRealExecutor(probe: ArmProbe, runCase: CaseRunner, env: No
         // 작업 실행기는 모델 호출 오류를 삼키고 failed 로 끝내므로, 던져졌는지가 아니라 막았는지를 본다
         if (outcome.usage.budgetExceeded) throw new BudgetExceededError(`실행 도중 남은 예산 ${req.remainingTokens} 토큰을 다 썼다`, tokens);
         if (!outcome.ok) throw new ArmUnmeasuredError(outcome.error instanceof Error ? outcome.error.message : String(outcome.error), tokens);
+        if (outcome.usage.candidateLeftOut) throw new ArmUnmeasuredError('적용 중인 지침이 자리를 채워 후보가 실리지 않았다', tokens);
         const model = outcome.usage.model ?? recorded?.model ?? null;
         const calledNoModel = tokens === 0 && outcome.usage.unreportedCalls === 0;
         // 채팅은 정해진 경로(보안 거절·확장 설치)에서 모델 없이 답한다. 에이전트 작업이 토큰 0 이면 모델에 닿지 못한 것이다

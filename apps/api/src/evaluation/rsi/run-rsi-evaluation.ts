@@ -9,7 +9,10 @@
  *                                          # 봉인 → 앵커. 탐색을 통과한 기록과 위에서 찍은 해시가 있어야 하고, 열기 직전에 후보 표에 사전 등록한다
  *
  *   npm run eval:rsi -- --real --assigned-models   # 지금 작업 역할에 배정된 모델
- *   … --group "<id>=<판>,<id>=<판>" [--run-model <id>]   # 모델군을 계획에 등록하고, 그 가운데 이번에 돌릴 모델을 고른다(생략하면 --model)
+ *   … --group "<id>=<판>,<id>=<판>" [--run-model <id>]   # 모델군(3개까지)을 계획에 등록하고, 그 가운데 이번에 돌릴 모델을 고른다(생략하면 --model)
+ *   … --with-active                              # 후보 혼자가 아니라 지금 적용 중인 지침과 함께 잰다. --plan 과 두 단계에 모두 준다
+ *   npm run eval:rsi -- --real --candidate 후보.json --model <id> --model-version <판> --stage reevaluate --plan
+ *   … --stage reevaluate --expect-protocol <해시>  # 승격된 후보를 만료 30일 전부터 한 번 더 잰다(봉인만). 계보의 세 번과 따로 세고 원장에는 남는다
  *   npm run eval:rsi -- --real --candidate 후보.json --align pilot|sealed|anchor
  *                                          # 모델마다 잰 기록을 맞춰 coverage·joint 와 범위 권고를 찍는다(모델을 부르지 않는다)
  *
@@ -27,10 +30,11 @@
  * 모델: --model 은 봉인에 쓸 배정 모델, --pilot-model·--pilot-model-version 은 탐색에 쓸 모델(생략하면 같은 모델). 실제로 답한 모델이 등록한 모델과
  *       다르면 그 짝을 빼고, 많으면 결과 전체를 쓰지 않는다. 채팅은 이 값으로 모델을 고르고, 에이전트 작업은 실행 계정에 배정된 모델을 쓴다.
  *       --run-model 을 주면 에이전트 작업도 이 프로세스 안에서만 그 모델로 돌린다(배정 표는 고치지 않는다).
- * 조건: --seed · --pilot-repeats · --pilot-cases · --repeats(봉인, 3 이상) · --budget(토큰) · --timeout-ms · --max-tokens-per-case.
+ * 조건: --seed · --pilot-repeats · --pilot-cases · --repeats(봉인, 3 이상) · --anchor-repeats(앵커, 봉인 이상 — 게이트 2판부터) · --budget(모델 하나의 토큰) · --group-budget(모델군이 합해서 쓸 토큰) ·
+ *       --timeout-ms · --max-tokens-per-case.
  * 브라우저 과제는 외부 사이트가 필요해 --browser 를 줄 때만 넣는다. 실행 계정은 OMK_EVAL_ABLATION_USER_ID(기본 관리자 시드 계정)다.
  *
- * 전제(--real): .env 의 DB·모델 접속 정보, 마이그레이션 244~248·250·251, 에이전트 작업이면 샌드박스.
+ * 전제(--real): .env 의 DB·모델 접속 정보, 마이그레이션 244~251, 에이전트 작업이면 샌드박스.
  *
  * @module evaluation/rsi/run-rsi-evaluation
  */
@@ -74,8 +78,10 @@ import type { Pool } from 'pg';
 import { currentGitHash } from '../eval-run-recorder';
 import { formatPaired } from '../paired-comparison';
 import { candidateHash, parseCandidate, type RsiCandidate } from './candidate';
+import { readCompanions, renderGuidance, surfacesWithoutRoom, type Companions } from './companion-guidance';
 import { CONTROL_NAMES, runControl, runControlChecks, type ControlName } from './controls';
 import { alignModels, renderAlignment } from './model-alignment';
+import { reevaluationRefusal, runReevaluation } from './reevaluation';
 import { RSI_MIN_SEALED_CASES } from './settings';
 import { loadSplitManifest, splitManifestHash } from './split-manifest';
 import { RSI_SPLITS, type RsiSplit } from './split-types';
@@ -132,6 +138,7 @@ export function renderStage(s: StageResult): string[] {
 
 function printReport(report: EvaluationReport): void {
     for (const s of report.stages) for (const line of renderStage(s)) console.log(line);
+    if (report.stages.length) console.log(renderGuidance(report.guidance));
     if (report.stoppedBecause) console.log(`다음 단계로 가지 않음: ${report.stoppedBecause}`);
     const cost = report.holdoutTokens;
     if (cost && !report.stoppedBecause) {
@@ -151,6 +158,8 @@ async function runSelfTest(): Promise<boolean> {
     for (const c of checks) console.log(`  ${c.ok ? '✓' : '✗'} ${c.name}: ${c.detail}`);
     return checks.every((c) => c.ok);
 }
+
+const STAGES: readonly string[] = ['pilot', 'holdout', 'reevaluate'];
 
 const fileHash = (rel: string): string | null => {
     const file = path.join(REPO_ROOT, rel);
@@ -214,33 +223,74 @@ async function pinRunModel(pool: Pool, modelId: string, candidate: RsiCandidate)
     return pinAgentModel(fullId);
 }
 
+/** 적용 중인 지침을 읽는다. 그것이 자리를 채워 후보가 실리지 않으면 잴 것이 없으므로 멈춘다 */
+async function loadCompanions(candidate: RsiCandidate, modelIds: readonly string[]): Promise<Companions> {
+    if (!process.env.DATABASE_URL) throw new Error('적용 중인 지침을 읽으려면 DATABASE_URL 이 필요합니다');
+    const { Pool } = await import('pg');
+    const { RsiPromotionRepository } = await import('../../data/repositories/rsi-promotion-repository');
+    const { installArmProbe } = await import('./arm-probe');
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+    const probe = installArmProbe();
+    try {
+        const companions = await readCompanions(new RsiPromotionRepository(pool), candidate);
+        for (const modelId of new Set(modelIds)) {
+            const full = await surfacesWithoutRoom(probe, candidate, companions, modelId);
+            if (full.length) throw new Error(`적용 중인 지침이 자리를 채워 이 후보는 실리지 않습니다(${full.join(', ')}, 모델 ${modelId}) — 지침을 거두거나 --with-active 없이 혼자 재야 합니다`);
+        }
+        return companions;
+    } finally {
+        probe.uninstall();
+        await pool.end();
+    }
+}
+
+/** 재평가할 후보의 만료일 — 적용 중이 아니거나 아직 이르면 멈춘다 */
+async function loadReevaluation(candidate: RsiCandidate): Promise<{ expiresAt: string }> {
+    if (!process.env.DATABASE_URL) throw new Error('적용 중인 후보를 읽으려면 DATABASE_URL 이 필요합니다');
+    const { Pool } = await import('pg');
+    const { RsiEvaluationRepository } = await import('../../data/repositories/rsi-evaluation-repository');
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+    try {
+        const window = await new RsiEvaluationRepository(pool).getPromotionWindow(candidate.id);
+        const refusal = reevaluationRefusal(window, new Date());
+        if (!window || refusal) throw new Error(refusal ?? '적용 중인 후보가 아니다');
+        return { expiresAt: window.expiresAt };
+    } finally {
+        await pool.end();
+    }
+}
+
 async function runReal(): Promise<boolean> {
     if (readsAssignments) return runModelReport();
     const control = argValue('--control');
     const candidate = readCandidate(control);
+    const planOnly = process.argv.includes('--plan');
+    const stage = planOnly ? argValue('--stage') : required('--stage');
+    if (stage !== undefined && !STAGES.includes(stage)) throw new Error(`--stage 는 ${STAGES.join('|')} 중 하나입니다: ${stage}`);
     const { basePromptTexts, createCaseRunner, createRealExecutor, promptHashes } = await import('./real-executor');
     const holdoutModel: PlannedModel = { id: required('--model'), version: required('--model-version') };
     const pilotModel: PlannedModel = argValue('--pilot-model') ? { id: required('--pilot-model'), version: required('--pilot-model-version') } : holdoutModel;
+    const group = parseGroup(argValue('--group'));
+    const companions = process.argv.includes('--with-active') ? await loadCompanions(candidate, [pilotModel, holdoutModel, ...group].map((m) => m.id)) : undefined;
     const plan: EvaluationPlan = createPlan(candidate, {
-        models: { pilot: pilotModel, holdout: holdoutModel },
-        prompts: promptHashes(await basePromptTexts(), candidate.instruction),
+        models: { pilot: pilotModel, holdout: holdoutModel }, companions,
+        ...(stage === 'reevaluate' ? { reevaluation: await loadReevaluation(candidate) } : {}),
+        prompts: promptHashes(await basePromptTexts(), candidate.instruction, companions && { companions, surfaces: candidate.surfaces }),
         protocolDocHash: fileHash(PROTOCOL_DOC), ring0Hash: readRing0Hash(),
         excludeStrata: process.argv.includes('--browser') ? [] : [BROWSER_STRATUM],
         seed: intArg('--seed'), pilotRepeats: intArg('--pilot-repeats'), pilotCasesPerTaskType: intArg('--pilot-cases'),
-        holdoutRepeats: intArg('--repeats'), budgetTokens: intArg('--budget'), group: parseGroup(argValue('--group')),
+        holdoutRepeats: intArg('--repeats'), anchorRepeats: intArg('--anchor-repeats'), budgetTokens: intArg('--budget'), group, groupBudgetTokens: intArg('--group-budget'),
     });
     const hash = planHash(plan);
-    if (process.argv.includes('--plan')) {
+    if (planOnly) {
         console.log(JSON.stringify(plan, null, 2));
         console.log(`\n프로토콜 해시: ${hash}`);
         return true;
     }
-    const stage = required('--stage');
-    if (stage !== 'pilot' && stage !== 'holdout') throw new Error(`--stage 는 pilot 또는 holdout 입니다: ${stage}`);
     const expected = argValue('--expect-protocol');
-    if (stage === 'holdout' && !expected) throw new Error('봉인 평가에는 --expect-protocol 이 필요합니다 — 먼저 --plan 으로 계획을 등록하세요');
+    if (stage !== 'pilot' && !expected) throw new Error('봉인 평가에는 --expect-protocol 이 필요합니다 — 먼저 --plan 으로 계획을 등록하세요');
     if (expected && expected !== hash) throw new Error(`등록한 계획과 다릅니다(등록 ${expected}, 지금 ${hash}) — 봉인을 열지 않습니다`);
-    if (stage === 'holdout' && control) throw new Error('대조 지침으로는 봉인 케이스를 열지 않습니다');
+    if (stage !== 'pilot' && control) throw new Error('대조 지침으로는 봉인 케이스를 열지 않습니다');
     if (!process.env.DATABASE_URL) throw new Error('평가 기록과 노출 원장을 쓰려면 DATABASE_URL 이 필요합니다');
 
     const { Pool } = await import('pg');
@@ -267,8 +317,9 @@ async function runReal(): Promise<boolean> {
             userId: process.env.OMK_EVAL_ABLATION_USER_ID ?? DEFAULT_USER_ID,
         });
         const runId = randomUUID();
+        const store = new RsiEvaluationRepository(pool);
         const deps = {
-            execute: createRealExecutor(probe, runCase), store: new RsiEvaluationRepository(pool), ledger: new RsiHoldoutLedgerRepository(pool),
+            execute: createRealExecutor(probe, runCase, { companions }), store, ledger: new RsiHoldoutLedgerRepository(pool),
             preregister: createPreregistration({ candidates: new RsiCandidateRepository(pool), gate: new RsiGateRepository(pool) }, 'admin'),
             runId, gitHash: currentGitHash(), ...(runModelId ? { runModelId } : {}),
             beforeSealed: createOutcomeFilter(new RsiPredictionRepository(pool), {
@@ -276,7 +327,10 @@ async function runReal(): Promise<boolean> {
             }),
         };
         console.log(`RSI 쌍 평가 — 후보 ${candidate.id}, ${stage}${runModelId ? `, 모델 ${runModelId}` : ''}, 실행 ${runId}\n프로토콜 해시: ${hash}`);
-        const report = stage === 'pilot' ? await runPilot(candidate, plan, deps) : await runHoldout(candidate, plan, deps, { rerunReason: argValue('--rerun-reason') });
+        const rerun = { rerunReason: argValue('--rerun-reason') };
+        const report = stage === 'pilot' ? await runPilot(candidate, plan, deps)
+            : stage === 'holdout' ? await runHoldout(candidate, plan, deps, rerun)
+                : await runReevaluation(candidate, plan, { ...deps, promotionWindow: (id) => store.getPromotionWindow(id) }, rerun);
         printReport(report);
         // 평가는 이미 기록됐다 — 보관이 실패해도 결과를 버리지 않고, 다음 실행이나 eval:rsi:pareto 가 밀린 것을 넣는다
         await archiveEvaluations(new RsiParetoRepository(pool)).catch((e) =>

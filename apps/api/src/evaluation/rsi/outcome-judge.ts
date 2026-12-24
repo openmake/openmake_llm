@@ -19,8 +19,8 @@ const MAX_OUTPUT_TOKENS = 200;
 const answerSchema = z.strictObject({ probability: z.number().min(0).max(1) });
 const RESPONSE_FORMAT = z.toJSONSchema(z.strictObject({ probability: z.number() })) as FormatOption;
 
-/** 0~1 의 확률. 판정하지 못했으면 null */
-export type OutcomeJudge = (input: OutcomePromptInput) => Promise<number | null>;
+/** 0~1 의 확률과 판정한 모델. 판정하지 못했으면 null */
+export type OutcomeJudge = (input: OutcomePromptInput) => Promise<{ probability: number; model: string } | null>;
 export type JudgeCall = (messages: { system: string; user: string }) => Promise<string>;
 
 function defaultCall(model: string): JudgeCall {
@@ -41,7 +41,7 @@ export function createOutcomeJudge(call?: JudgeCall): OutcomeJudge {
             if (!run) throw new Error('judge 역할에 모델이 없다');
             const parsed = answerSchema.safeParse(extractJson(await run(getOutcomeMessages(input))));
             if (!parsed.success) throw new Error('답의 모양이 다르다');
-            return parsed.data.probability;
+            return { probability: parsed.data.probability, model: model ?? 'injected' };
         } catch (e) {
             logger.warn(`판정하지 못해 규칙만 쓴다: ${e instanceof Error ? e.message : String(e)}`);
             return null;

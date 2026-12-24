@@ -10,13 +10,16 @@ import { RsiCandidateRepository } from '../../../data/repositories/rsi-candidate
 import { RsiEvaluationRepository } from '../../../data/repositories/rsi-evaluation-repository';
 import { RsiGateRepository } from '../../../data/repositories/rsi-gate-repository';
 import { RsiHoldoutLedgerRepository } from '../../../data/repositories/rsi-holdout-ledger-repository';
+import { RsiPromotionRepository } from '../../../data/repositories/rsi-promotion-repository';
 import { withBoundary } from '../../../prompts/rsi-proposal';
 import { judgeCandidate, readRing0Hash } from '../../../rsi/gate-runner';
 import { parseCandidate } from '../candidate';
+import { readCompanions } from '../companion-guidance';
 import { derivedSeed, type ArmExecutor } from '../paired-runner';
 import { createPreregistration } from '../preregistration';
 import { promptHashes } from '../real-executor';
-import { createPlan, runHoldout, runPilot, type EvaluationDeps, type PlanInput } from '../staged-evaluation';
+import { runReevaluation } from '../reevaluation';
+import { countSealedOpenings, createPlan, runHoldout, runPilot, type EvaluationDeps, type PlanInput } from '../staged-evaluation';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_prereg_${process.pid}`;
@@ -38,9 +41,9 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         admin = new Pool({ connectionString: CONN, max: 1 });
         await admin.query(`CREATE SCHEMA ${SCHEMA}`);
         pool = new Pool({ connectionString: CONN, max: 3, options: `-c search_path=${SCHEMA}` });
-        await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY);
+        await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, role TEXT);
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW());`);
-        for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate']) await pool.query(sql(`${name}.sql`));
+        for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions']) await pool.query(sql(`${name}.sql`));
     });
     afterAll(async () => {
         await pool.end();
@@ -90,6 +93,54 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         expect(evaluations.map((e) => [e.split, e.modelId])).toEqual([['pilot', 'm'], ['sealed', 'm'], ['anchor', 'm']]);
         expect(ledger.sealedRunIds).toEqual([evaluations[1].runId]);
         expect((await judgeCandidate(pool, c.id)).verdict).toBe('pass');
+    });
+
+    it('등록하지 않은 계획으로 봉인을 연 기록은 모델군이라고 적혀 있어도 숨지 않는다 — 게이트가 물린다', async () => {
+        const c = await newCandidate();
+        const plan = await planFor(c, { group: [model, { id: 'n', version: '2' }] });
+        await runPilot(c, plan, deps());
+        await runHoldout(c, plan, deps({ runModelId: 'n', execute: async (r) => ({ ...(await execute(r)), model: 'n' }) }));
+        await runHoldout(c, plan, deps());
+        await pool.query(`UPDATE rsi_evaluations SET protocol_hash = $1 WHERE model_id = 'n'`, [hash()]);
+        const { evaluations, ledger } = await new RsiGateRepository(pool).getEvidence(c.id);
+        expect(evaluations.filter((e) => e.split === 'sealed').map((e) => e.modelId)).toEqual(['n', 'm']);
+        expect(ledger.sealedRunIds).toHaveLength(2);
+        const report = await judgeCandidate(pool, c.id);
+        expect([report.verdict, report.conditions.flatMap((x) => x.reasons)]).toEqual(['reject', expect.arrayContaining([expect.stringContaining('sealed_reused')])]);
+    });
+
+    it('승격된 후보를 만료 전에 다시 잰다 — 원장에 남고, 계보의 봉인 횟수에는 들지 않는다', async () => {
+        const c = await newCandidate();
+        const plan = await planFor(c);
+        await runPilot(c, plan, deps());
+        await runHoldout(c, plan, deps());
+        await judgeCandidate(pool, c.id);
+        const store = new RsiEvaluationRepository(pool);
+        const ledger = new RsiHoldoutLedgerRepository(pool);
+        expect(await store.getPromotionWindow(c.id)).toBeNull();
+
+        await pool.query(`UPDATE rsi_candidates SET status = 'active', expires_at = NOW() + INTERVAL '10 days' WHERE id = $1`, [c.id]);
+        await pool.query(`INSERT INTO rsi_promotions (candidate_id, gate_report_id, stage, approved_by) SELECT candidate_id, id, 'active', 'admin' FROM rsi_gate_reports WHERE candidate_id = $1`, [c.id]);
+        const window = (await store.getPromotionWindow(c.id))!;
+        expect(window).toMatchObject({ content, surface: 'agent_task', rubricId: c.rubricId });
+        const again = await planFor(c, { reevaluation: { expiresAt: window.expiresAt } });
+        const run = () => runReevaluation(c, again, { execute, store, ledger, runId: `run-${++n}`, gitHash: null, promotionWindow: (id) => store.getPromotionWindow(id) });
+        expect((await run()).stoppedBecause).toBeNull();
+        await expect(run()).rejects.toThrow(/이미 했다/);
+
+        const openings = await ledger.listOpenings({ contentKey: again.contentKey, rubricId: again.rubricId, parentVersion: null });
+        expect(openings.filter((o) => o.split === 'sealed').map((o) => o.reevaluation)).toEqual([null, window.expiresAt]);
+        expect(countSealedOpenings(openings)).toBe(1);
+        // 만료 정리가 읽는 것 — 승인 뒤에 시작해 끝까지 잰, 같은 글의 봉인 행
+        expect((await store.listByCandidate(again.candidateHash)).at(-1)).toMatchObject({ split: 'sealed', status: 'completed', candidateId: c.id, metrics: { verdict: 'improved' } });
+
+        // 이미 승격된 후보를 함께 재기로 다시 재도 기준에 자기 글이 섞이지 않는다
+        const promotions = new RsiPromotionRepository(pool);
+        expect((await readCompanions(promotions, { instruction: '다른 글' })).agent_task.map((i) => i.text)).toEqual([content]);
+        expect(await readCompanions(promotions, c)).toEqual({ agent_task: [], chat: [] });
+        await pool.query(`UPDATE rsi_candidates SET status = 'demoted' WHERE id = $1`, [c.id]);
+        expect(await store.getPromotionWindow(c.id)).toBeNull();
+        expect(await store.getPromotionWindow('c1')).toBeNull();
     });
 
     it('다른 조건으로 등록해 둔 후보나 표의 글과 다른 후보로는 봉인을 열지 않는다', async () => {

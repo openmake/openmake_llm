@@ -32,6 +32,9 @@ export const RULES = [
   { role: 'grader', pattern: /^apps\/api\/src\/data\/repositories\/rsi-(?:holdout-ledger|evaluation|pareto|prediction|editor)-repository\.ts$/ },
   // 쌍 평가 실행기가 케이스를 실제 모델로 돌릴 때 쓰는 실행기
   { role: 'grader', pattern: /^apps\/api\/src\/evaluation\/(?:real-response-generator|real-tool-call-observer|redteam\/real-redteam-runner)\.ts$/ },
+  // 게이트에 어떤 기록을 보일지 고르는 곳과, 봉인을 열지 정하는 예측의 LLM 판정 글
+  { role: 'gate', pattern: /^apps\/api\/src\/data\/repositories\/rsi-gate-repository\.ts$/ },
+  { role: 'grader', pattern: /^apps\/api\/src\/prompts\/rsi-outcome\.ts$/ },
 ];
 // 모양은 규칙에 걸리지만 승격 판정에 쓰지 않아 고정하지 않는 파일과 이유. 새 골든셋·채점기는 여기 적거나 등록해야 검증을 통과한다.
 const E = 'apps/api/src/evaluation';
