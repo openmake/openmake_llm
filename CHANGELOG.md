@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.206.1](https://github.com/openmake/openmake_llm/compare/v1.206.0...v1.206.1) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **artifact-viewer:** 게시 페이지에서 태그에 적힌 onclick 같은 핸들러가 동작하게 한다 ([04edea3](https://github.com/openmake/openmake_llm/commit/04edea3003e0a8b67cf5c7bf70128f3f5dfb7952))
+* **artifact-viewer:** 게시 페이지에서 태그에 적힌 onclick 같은 핸들러가 동작하게 한다 ([7f3b494](https://github.com/openmake/openmake_llm/commit/7f3b494a0f5f5032f33e9de0b4621cbe8939b3a8))
+* **prompts:** html 아티팩트의 이벤트를 addEventListener 로 걸게 안내한다 ([e753f11](https://github.com/openmake/openmake_llm/commit/e753f11ab310ee96e14e9aea7c491be3aa699a85))
+
 ## [1.206.0](https://github.com/openmake/openmake_llm/compare/v1.205.2...v1.206.0) (2026-12-24)
 
 
