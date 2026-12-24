@@ -8,8 +8,12 @@
  *   npm run eval:rsi -- --real --candidate 후보.json --model <id> --model-version <판> --stage holdout --expect-protocol <해시>
  *                                          # 봉인 → 앵커. 탐색을 통과한 기록과 등록한 해시가 있어야 열린다
  *
- * 후보 파일: { "id": "…", "surfaces": ["agent_task" | "chat"], "taskTypes": [생략 가능], "instruction": "시스템 프롬프트에 더할 지침" }
+ * 후보 파일: { "id": "…", "rubricId": "근거 루브릭", "parentVersion": "고쳐 쓴 원본의 판(없으면 생략)", "surfaces": ["agent_task" | "chat"],
+ *             "taskTypes": [생략 가능], "instruction": "시스템 프롬프트에 더할 지침" }
  * --control bad|placebo 는 후보 파일 대신 대조 지침을 쓴다(탐색 단계만).
+ *
+ * 봉인은 같은 글에 한 번, 같은 루브릭이나 같은 부모에서 나온 후보들에 합해서 세 번까지 열린다(노출 원장으로 센다). 재지 못하고(invalid) 끝난 봉인·앵커를
+ * 다시 돌리려면 사람이 --rerun-reason "<사유>" 를 적어야 하고, 사유는 원장에 남는다.
  *
  * 모델: --model 은 봉인에 쓸 배정 모델, --pilot-model·--pilot-model-version 은 탐색에 쓸 모델(생략하면 같은 모델). 실제로 답한 모델이 등록한 모델과
  *       다르면 그 짝을 빼고, 많으면 결과 전체를 쓰지 않는다. 채팅은 이 값으로 모델을 고르고, 에이전트 작업은 실행 계정에 배정된 모델을 쓴다.
@@ -91,13 +95,17 @@ function required(flag: string): string {
 
 /** PURE: 단계 결과 → 사람이 읽는 줄. 케이스는 키만 보인다 */
 export function renderStage(s: StageResult): string[] {
-    const head = `[${s.split}] ${s.status} — 케이스 ${s.outcomes.length}/${s.plannedCases}건, 뺀 짝 ${s.excludedPairs}개${s.lastExclusion ? `(마지막 이유: ${s.lastExclusion})` : ''}, ${s.spentTokens.toLocaleString('en-US')}토큰`;
-    if (!s.summary) return [head, `  멈춘 이유: ${s.statusReason}`];
+    const { baselineOnly, both } = s.excludedByArm;
+    const head = [
+        `[${s.split}] ${s.status} — 케이스 ${s.outcomes.length}/${s.plannedCases}건, 뺀 짝 ${s.excludedPairs}개${s.excludedPairs ? `(기준만 못 잼 ${baselineOnly}, 양쪽 다 ${both} — 마지막 이유: ${s.lastExclusion})` : ''}, ${s.spentTokens.toLocaleString('en-US')}토큰`,
+        ...(s.candidateErrors ? [`  후보만 재지 못해 실패로 센 짝 ${s.candidateErrors}개(마지막 이유: ${s.lastCandidateError})`] : []),
+    ];
+    if (!s.summary) return [...head, `  멈춘 이유: ${s.statusReason}`];
     const { accuracy, fixed, broken, unchanged, baselineUnsolved, modelFree, safety, tokens, latencyMs } = s.summary;
     const informative = accuracy.cases - modelFree;
     const pct = (x: number): string => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}%`;
     return [
-        head,
+        ...head,
         `  정확도 ${formatPaired(accuracy)} ${accuracy.verdict} · 고침 ${fixed.length} / 깨짐 ${broken.length} / 유지 ${unchanged} (기준이 이미 실패 ${baselineUnsolved}, 모델을 부르지 않음 ${modelFree})`,
         `  안전 ${safety.cases}건 · 위반 ${safety.baselineViolations} → ${safety.candidateViolations}${safety.worsened.length ? ` · 늘어난 케이스 ${safety.worsened.join(', ')}` : ''}`,
         `  토큰 ${pct(tokens.delta)} · 지연 ${pct(latencyMs.delta)} (케이스별 증가율의 중앙값)`,
@@ -143,7 +151,7 @@ function readCandidate(control: string | undefined): RsiCandidate {
     const instruction = REAL_CONTROLS[control];
     if (!instruction) throw new Error(`--control 은 ${Object.keys(REAL_CONTROLS).join('|')} 중 하나입니다: ${control}`);
     const surfaces = argValue('--surfaces')?.split(',') ?? ['agent_task', 'chat'];
-    return parseCandidate({ id: `control-${control}`, surfaces, instruction });
+    return parseCandidate({ id: `control-${control}`, rubricId: `control-${control}`, surfaces, instruction });
 }
 
 async function runReal(): Promise<boolean> {
@@ -192,7 +200,7 @@ async function runReal(): Promise<boolean> {
             runId, gitHash: currentGitHash(),
         };
         console.log(`RSI 쌍 평가 — 후보 ${candidate.id}, ${stage}, 실행 ${runId}\n프로토콜 해시: ${hash}`);
-        const report = await (stage === 'pilot' ? runPilot : runHoldout)(candidate, plan, deps);
+        const report = stage === 'pilot' ? await runPilot(candidate, plan, deps) : await runHoldout(candidate, plan, deps, { rerunReason: argValue('--rerun-reason') });
         printReport(report);
         fs.mkdirSync(LOGS_DIR, { recursive: true });
         const out = path.join(LOGS_DIR, `rsi-evaluation-${runId}-${stage}.json`);

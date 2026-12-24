@@ -31,17 +31,31 @@ export const RSI_EVAL_DEFAULTS = {
     /** 실행 순서·표본 시드·부트스트랩의 시드 */
     seed: 20261225,
     /** 탐색 소표본: 작업유형마다 이만큼 */
-    pilotCasesPerTaskType: 6,
-    pilotRepeats: 1,
+    pilotCasesPerTaskType: 12,
+    pilotRepeats: 2,
+    /**
+     * 탐색을 통과하는 조건: 고친 케이스가 깨진 것보다 이만큼 많고, 평균 차이가 표준오차의 이 배수 이상이다. 평균 차이가 0 보다 큰지만 보면
+     * 효과 없는 후보도 40% 넘게 흔들림으로 통과한다. 이 조건에서는 에이전트 작업 20%·채팅 24% 이고, 통과 확률이 15%p 오른 후보는
+     * 에이전트 작업(12건)에서 62%, 채팅(32건)에서 82% 가 통과한다(가상 모델, 케이스 난이도 0.3~0.7, 시드 1,000개).
+     */
+    pilotMinNetFixes: 2,
+    pilotMinSignal: 0.84,
     /** 봉인·앵커의 케이스당 반복 — RSI 프로토콜은 3 이상을 요구한다 */
     holdoutRepeats: 3,
     bootstrapIterations: 2_000,
-    /** 재지 못한 짝(연결 오류·다른 모델)이 계획의 이 비율을 넘으면 결과를 쓰지 않는다 */
+    /** 기준을 재지 못한 짝(연결 오류·다른 모델)이 계획의 이 비율을 넘으면 결과를 쓰지 않는다. 후보만 재지 못한 짝은 후보의 실패로 센다 */
     maxExcludedRatio: 0.1,
 } as const;
 /** 봉인·앵커 반복의 하한 */
 export const RSI_MIN_HOLDOUT_REPEATS = 3;
 /** 후보 범위의 봉인 케이스가 이보다 적으면 점수가 좋아도 승격할 수 없다(RSI 프로토콜 5절) — 실행기는 알리기만 하고 판정은 승격 게이트가 한다 */
 export const RSI_MIN_SEALED_CASES = 30;
+/**
+ * 한 계보(같은 루브릭이나 같은 부모)의 후보들이 봉인을 여는 횟수의 상한. 효과가 없는 후보도 한 번 열 때마다 약 2.4% 로 향상으로 보인다 —
+ * 조금씩 고쳐 여러 번 열면 언젠가 통과한다. 세 번이면 그 확률이 약 7% 다. 재지 못하고 끝난(invalid) 것도 본 것이므로 센다.
+ */
+export const RSI_MAX_SEALED_OPENINGS = 3;
+/** 재지 못한 봉인·앵커를 다시 돌릴 때 원장에 적는 사유의 최소 글자 수 — 빈 형식으로 넘기지 못하게 */
+export const RSI_RERUN_REASON_MIN_CHARS = 10;
 /** 후보 지침의 글자 상한 */
 export const RSI_CANDIDATE_MAX_CHARS = 8_000;

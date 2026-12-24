@@ -24,7 +24,7 @@ describe('RSI 설정', () => {
             injectionEnabled: false,
             autoPromote: false,
             cycleBudgetTokens: 200_000,
-            evalBudgetTokens: { agent_task: 14_000_000, chat: 10_000_000 },
+            evalBudgetTokens: { agent_task: 18_000_000, chat: 12_000_000 },
             candidateTtlDays: 90,
             evidenceRetentionDays: 90,
             rubricDraftRetentionDays: 90,

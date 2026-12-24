@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Pool, type PoolClient } from 'pg';
+import { RsiEvaluationRepository, type RsiEvaluationStart } from '../rsi-evaluation-repository';
 import { RsiHoldoutLedgerRepository, type HoldoutExposure } from '../rsi-holdout-ledger-repository';
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -19,7 +20,10 @@ const entry = (over: Partial<HoldoutExposure> = {}): HoldoutExposure => ({
 describeWithDb('rsi_holdout_ledger (실제 Postgres)', () => {
     let pool: Pool;
     let repo: RsiHoldoutLedgerRepository;
-    const clean = () => pool.query('DELETE FROM rsi_holdout_ledger WHERE case_id LIKE $1', [`${PREFIX}:%`]);
+    const clean = async () => {
+        await pool.query('DELETE FROM rsi_holdout_ledger WHERE case_id LIKE $1', [`${PREFIX}:%`]);
+        await pool.query('DELETE FROM rsi_evaluations WHERE candidate_hash = $1', [PREFIX]);
+    };
     const mine = <T extends { caseId: string }>(rows: T[]): T[] => rows.filter((r) => r.caseId.startsWith(PREFIX));
 
     beforeAll(async () => {
@@ -52,6 +56,36 @@ describeWithDb('rsi_holdout_ledger (실제 Postgres)', () => {
             expect.objectContaining({ caseId: `${PREFIX}:a`, disclosures: 0, evaluations: 2 }),
         ]);
         expect((await repo.listDisclosed()).filter((k) => k.startsWith(PREFIX))).toEqual([`${PREFIX}:b`]);
+    });
+
+    test('같은 글이거나 같은 계보인 후보가 연 실행만, 끝난 상태와 함께 찾는다', async () => {
+        const evaluations = new RsiEvaluationRepository(pool);
+        const id = (name: string): string => `${PREFIX}-${name}`;
+        const open = async (name: string, protocol: Record<string, unknown>, over: Partial<RsiEvaluationStart> = {}, read = true): Promise<void> => {
+            const row: RsiEvaluationStart = {
+                runId: id(name), split: 'sealed', candidateId: name, candidateHash: PREFIX, protocolHash: 'p', protocol, splitManifestHash: 's', baselinePromptHash: 'b', candidatePromptHash: 'c',
+                modelId: 'm', modelVersion: '1', seed: 1, repeats: 3, budgetTokens: 1, gitHash: null, ...over,
+            };
+            await evaluations.begin(row);
+            if (read && row.split !== 'pilot') await repo.record([entry({ runId: row.runId, split: row.split }), entry({ runId: row.runId, split: row.split, caseId: `${PREFIX}:b` })]);
+        };
+        const other = { contentKey: id('other'), rubricId: id('other'), parentVersion: null };
+        await open('same-content', { ...other, contentKey: id('k') });
+        await open('same-rubric', { ...other, rubricId: id('r') }, { split: 'anchor' });
+        await open('same-parent', { ...other, parentVersion: id('v') });
+        await open('unrelated', other);
+        await open('pilot-only', { ...other, contentKey: id('k') }, { split: 'pilot' });
+        await open('never-read', { ...other, contentKey: id('k') }, {}, false); // 원장에 적지 못해 케이스를 열지 못한 실행
+        await open('old-plan', {}); // 계보를 적지 않던 때의 계획
+        await evaluations.finish(id('same-content'), 'sealed', { status: 'invalid', statusReason: '끊김', plannedCases: 1, comparedCases: 0, excludedPairs: 1, spentTokens: 0, metrics: null, caseResults: [] });
+
+        expect(await repo.listOpenings({ contentKey: id('k'), rubricId: id('r'), parentVersion: id('v') })).toEqual([
+            { runId: id('same-content'), split: 'sealed', status: 'invalid', sameContent: true },
+            { runId: id('same-rubric'), split: 'anchor', status: 'running', sameContent: false },
+            { runId: id('same-parent'), split: 'sealed', status: 'running', sameContent: false },
+        ]);
+        // 부모가 없는 후보끼리는 부모가 같은 것이 아니다
+        expect(await repo.listOpenings({ contentKey: id('none'), rubricId: id('none'), parentVersion: null })).toEqual([]);
     });
 
     test('마이그레이션은 두 번 돌려도 되고, 되돌리면 표가 사라진다', async () => {

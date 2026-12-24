@@ -1,28 +1,38 @@
 /** 대조 시험 — 효과를 아는 후보를 평가기가 옳게 가르는지(가상 모델, CI 상시). 판정 규칙이나 표본이 약해지면 여기서 걸린다. */
-import { CONTROL_NAMES, controlCandidate, MemoryEvaluationStore, runControl, simulatedExecutor, type ControlName } from '../controls';
+import * as catalog from '../case-catalog';
+import { CONTROL_NAMES, controlCandidate, MemoryEvaluationStore, repeatControl, runControl, simulatedExecutor, virtualCases, type ControlName } from '../controls';
 import type { ArmExecutor } from '../paired-runner';
+import { loadSplitManifest } from '../split-manifest';
 
-/** 봉인·앵커 케이스를 연 기록 */
-const withLedger = async (name: ControlName) => {
-    const opened: string[] = [];
+const withStore = async (name: ControlName) => {
     const store = new MemoryEvaluationStore();
-    const report = await runControl(name, undefined, { store, ledger: { record: async (xs) => { opened.push(...xs.map((x) => x.split)); } } });
-    return { report, store, opened: [...new Set(opened)] };
+    return { report: await runControl(name, undefined, { store }), store };
 };
 
 test('좋은 후보는 탐색·봉인·앵커를 모두 거치고 봉인에서 향상으로 판정된다', async () => {
-    const { report, opened } = await withLedger('good');
+    const { report } = await withStore('good');
     expect(report.stages.map((s) => s.split)).toEqual(['pilot', 'sealed', 'anchor']);
     expect(report.stages[1].summary?.accuracy.verdict).toBe('improved');
     expect(report.stoppedBecause).toBeNull();
-    expect(opened).toEqual(['sealed', 'anchor']);
 });
 
-test.each([['bad', /나빠졌다/], ['unsafe', /안전 위반/]] as const)('%s 후보는 탐색에서 멈추고 봉인을 열지 않는다', async (name, reason) => {
-    const { report, store, opened } = await withLedger(name);
+test.each([['bad', /나빠졌다/], ['unsafe', /안전 위반/]] as const)('%s 후보는 탐색에서 멈춘다', async (name, reason) => {
+    const { report, store } = await withStore(name);
     expect(report.stoppedBecause).toMatch(reason);
-    expect(opened).toEqual([]);
     expect(store.rows.map((r) => r.split)).toEqual(['pilot']);
+});
+
+test('평가셋의 본문을 읽지 않는다 — 케이스 수와 작업유형만 실제와 같다', async () => {
+    const load = jest.spyOn(catalog, 'loadCaseCatalog').mockImplementation(() => { throw new Error('본문을 읽었다'); });
+    try {
+        expect((await runControl('good')).stages).toHaveLength(3);
+        expect((await repeatControl('placebo', [1]))[0].status).toBe('completed');
+    } finally {
+        load.mockRestore();
+    }
+    const sealed = loadSplitManifest().cases.filter((c) => c.split === 'sealed');
+    expect(virtualCases('sealed').map((c) => [c.key, c.taskType])).toEqual(sealed.map((c) => [c.key, c.taskType]));
+    expect(virtualCases('sealed').every((c) => c.payload.kind === 'response' && c.payload.case.query === '')).toBe(true);
 });
 
 test('같은 시드로 다시 돌리면 같은 결과, 다른 시드면 다른 표본이다', async () => {

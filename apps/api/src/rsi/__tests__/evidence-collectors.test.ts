@@ -194,8 +194,9 @@ describe('평가 실행은 증거가 되지 않는다', () => {
     it('끝난 작업을 읽을 때 평가의 키 앞머리를 뺀다 — 클라이언트가 보내는 키는 이 앞머리를 가질 수 없다', async () => {
         await sweepAgentTaskEvidence({ query } as unknown as Pool);
         const [sql, params] = query.mock.calls[0];
-        expect(sql).toMatch(/NOT starts_with\(COALESCE\(t\.create_idempotency_key, ''\), \$3\)/);
-        expect(params[2]).toBe(EVAL_TASK_KEY_PREFIX);
+        expect(sql).toMatch(/COALESCE\(t\.create_idempotency_key, ''\) NOT LIKE \$3/);
+        expect(params[2]).toBe(`${EVAL_TASK_KEY_PREFIX}%`);
+        expect(EVAL_TASK_KEY_PREFIX).not.toMatch(/[%_\\]/); // LIKE 의 특수문자가 들어오면 다른 키까지 걸린다
         expect(normalizeClientRequestId(`${EVAL_TASK_KEY_PREFIX}0123456789`)).toBeUndefined();
     });
 });
