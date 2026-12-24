@@ -35,6 +35,7 @@
         "eval:rsi": "ts-node src/evaluation/rsi/run-rsi-evaluation.ts",
         "eval:rsi:split": "ts-node src/evaluation/rsi/run-rsi-split.ts",
         "eval:rsi:pareto": "ts-node src/evaluation/rsi/run-rsi-pareto.ts",
+        "eval:rsi:predictions": "ts-node src/evaluation/rsi/run-rsi-predictions.ts",
         "eval:packs": "ts-node src/evaluation/run-pack-evaluation.ts",
         "eval:guard-stats": "ts-node src/evaluation/run-guard-stats.ts",
         "replay:request": "ts-node src/scripts/replay-request.ts",

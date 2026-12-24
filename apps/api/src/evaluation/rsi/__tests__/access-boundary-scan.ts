@@ -14,7 +14,7 @@ const EVALUATION_DIR = 'evaluation';
 /** 제안기가 써도 되는 평가 모듈 — 탐색 케이스와 탐색 결과의 요약만 내준다 */
 export const PROPOSER_PORTS = ['evaluation/rsi/pilot-cases.ts', 'evaluation/rsi/pilot-direction.ts'];
 /** 봉인 결과가 섞여 있어 통로를 거쳐야 하는 저장소 */
-const MIXED_REPOSITORIES = ['data/repositories/rsi-pareto-repository.ts'];
+const MIXED_REPOSITORIES = ['data/repositories/rsi-pareto-repository.ts', 'data/repositories/rsi-prediction-repository.ts'];
 /** 평가셋 파일을 직접 읽는 문자열 */
 const HOLDOUT_FILE_RE = /golden-[\w-]+\.json|splits\.json|(^|\/)evaluation\/(?!rsi\/pilot-(?:cases|direction))/;
 

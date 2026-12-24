@@ -161,6 +161,20 @@ export interface EvaluationDeps {
     virtualCases?: (split: RsiSplit, filter: RsiCaseFilter) => RsiEvalCase[];
     /** 이번에 돌릴 모델 — 생략하면 계획의 탐색·봉인 모델. 계획에 등록한 모델군 안에서만 고를 수 있다 */
     runModelId?: string;
+    /** 봉인을 열기 직전에 묻는다 — 이유를 돌려주면 열지 않는다. 거부가 아니라 평가하지 않은 것이고, 후보는 봉인을 쓰지 않은 채로 남는다 */
+    beforeSealed?: (ctx: BeforeSealed) => Promise<string | null>;
+}
+
+export interface BeforeSealed {
+    candidate: RsiCandidate;
+    plan: EvaluationPlan;
+    protocolHash: string;
+    pilot: RsiEvaluationRow;
+    runId: string;
+    /** 봉인·앵커에 들 토큰의 어림 */
+    estimatedTokens: number;
+    /** 재지 못한 봉인을 사람이 사유를 적고 다시 여는 것인가 */
+    rerun: boolean;
 }
 
 export interface StageResult extends PairedRunResult { split: RsiSplit }
@@ -170,6 +184,8 @@ export interface EvaluationReport {
     stages: StageResult[];
     /** 다음 단계로 가지 않은 이유 — 끝까지 갔으면 null */
     stoppedBecause: string | null;
+    /** 거르개가 봉인을 열지 않기로 했다 — 실패가 아니다 */
+    notEvaluated?: true;
     /** 탐색을 마쳤을 때: 봉인·앵커에 들 토큰의 어림과 남은 예산 */
     holdoutTokens?: { estimated: number; remaining: number };
 }
@@ -364,6 +380,11 @@ export async function runHoldout(candidate: RsiCandidate, plan: EvaluationPlan, 
     const needed = estimateHoldoutTokens(pilot.caseResults, plan, candidate, sealedBefore ? ['anchor'] : HOLDOUT_SPLITS);
     if (needed > budget.remaining) {
         throw new Error(`남은 예산 ${budget.remaining} 토큰으로는 봉인·앵커(약 ${needed})를 끝낼 수 없다 — 봉인을 열지 않는다. 예산을 올린 계획을 다시 등록해야 한다`);
+    }
+    // 모델군의 다른 모델은 거르지 않는다 — 게이트가 읽는 것은 계획에 적은 봉인 모델의 결과이고 예측도 그것을 맞힌다
+    if (!sealedBefore && running.id === plan.holdout.model.id) {
+        const skip = await deps.beforeSealed?.({ candidate, plan, protocolHash, pilot, runId: deps.runId, estimatedTokens: needed, rerun });
+        if (skip) return { protocolHash, stages: [], stoppedBecause: skip, notEvaluated: true };
     }
     const filter = candidateFilter(candidate, plan.excludeStrata);
     const purpose = (split: HoldoutSplit): string => `${split} 쌍 평가${rerun ? ` — 재실행 사유: ${reason}` : ''}`;

@@ -21,13 +21,16 @@
  * 봉인은 같은 글에 한 번, 같은 루브릭이나 같은 부모에서 나온 후보들에 합해서 세 번까지 열린다(노출 원장으로 센다). 재지 못하고(invalid) 끝난 봉인·앵커를
  * 다시 돌리려면 사람이 --rerun-reason "<사유>" 를 적어야 하고, 사유는 원장에 남는다.
  *
+ * 봉인을 열기 전에 향상으로 나올 확률을 예측해 적는다. 예측이 맞는다는 기록이 쌓이면 확률이 낮은 후보는 열지 않는다(거부가 아니다).
+ * --ignore-filter 로 그래도 열 수 있고, --judge 를 주면 LLM 판정을 예측에 섞는다. 맞힌 정도는 npm run eval:rsi:predictions 로 본다.
+ *
  * 모델: --model 은 봉인에 쓸 배정 모델, --pilot-model·--pilot-model-version 은 탐색에 쓸 모델(생략하면 같은 모델). 실제로 답한 모델이 등록한 모델과
  *       다르면 그 짝을 빼고, 많으면 결과 전체를 쓰지 않는다. 채팅은 이 값으로 모델을 고르고, 에이전트 작업은 실행 계정에 배정된 모델을 쓴다.
  *       --run-model 을 주면 에이전트 작업도 이 프로세스 안에서만 그 모델로 돌린다(배정 표는 고치지 않는다).
  * 조건: --seed · --pilot-repeats · --pilot-cases · --repeats(봉인, 3 이상) · --budget(토큰) · --timeout-ms · --max-tokens-per-case.
  * 브라우저 과제는 외부 사이트가 필요해 --browser 를 줄 때만 넣는다. 실행 계정은 OMK_EVAL_ABLATION_USER_ID(기본 관리자 시드 계정)다.
  *
- * 전제(--real): .env 의 DB·모델 접속 정보, 마이그레이션 244~248·250, 에이전트 작업이면 샌드박스.
+ * 전제(--real): .env 의 DB·모델 접속 정보, 마이그레이션 244~248·250·251, 에이전트 작업이면 샌드박스.
  *
  * @module evaluation/rsi/run-rsi-evaluation
  */
@@ -248,6 +251,9 @@ async function runReal(): Promise<boolean> {
     const { createPreregistration } = await import('./preregistration');
     const { RsiParetoRepository } = await import('../../data/repositories/rsi-pareto-repository');
     const { archiveEvaluations } = await import('./run-rsi-pareto');
+    const { RsiPredictionRepository } = await import('../../data/repositories/rsi-prediction-repository');
+    const { createOutcomeFilter } = await import('./outcome-filter');
+    const { createOutcomeJudge } = await import('./outcome-judge');
     const { installArmProbe } = await import('./arm-probe');
     const runModelId = argValue('--run-model');
     const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
@@ -265,6 +271,9 @@ async function runReal(): Promise<boolean> {
             execute: createRealExecutor(probe, runCase), store: new RsiEvaluationRepository(pool), ledger: new RsiHoldoutLedgerRepository(pool),
             preregister: createPreregistration({ candidates: new RsiCandidateRepository(pool), gate: new RsiGateRepository(pool) }, 'admin'),
             runId, gitHash: currentGitHash(), ...(runModelId ? { runModelId } : {}),
+            beforeSealed: createOutcomeFilter(new RsiPredictionRepository(pool), {
+                override: process.argv.includes('--ignore-filter'), ...(process.argv.includes('--judge') ? { judge: createOutcomeJudge() } : {}),
+            }),
         };
         console.log(`RSI 쌍 평가 — 후보 ${candidate.id}, ${stage}${runModelId ? `, 모델 ${runModelId}` : ''}, 실행 ${runId}\n프로토콜 해시: ${hash}`);
         const report = stage === 'pilot' ? await runPilot(candidate, plan, deps) : await runHoldout(candidate, plan, deps, { rerunReason: argValue('--rerun-reason') });

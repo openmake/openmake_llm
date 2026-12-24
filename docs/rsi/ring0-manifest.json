@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "f16ef1d8c93437cb0eb8ca43368d508dd5860833b9eaffc00f4bc7fbcbe556ab",
+  "ring0Hash": "3be4bbf16aa82a6ce5296c62b040de7bcd26d028ee580b4f09a6324ae2c9425e",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -18,6 +18,10 @@
     "apps/api/src/data/repositories/rsi-pareto-repository.ts": {
       "role": "grader",
       "sha256": "76ac9f4173bedb4bacc962a8a9bc968b8bc868355619cd31caf24b962c8aaa46"
+    },
+    "apps/api/src/data/repositories/rsi-prediction-repository.ts": {
+      "role": "grader",
+      "sha256": "0777a7d9798ca83aa54fb8f28b0f9302d803e67226847d3a0de4ee839543e100"
     },
     "apps/api/src/evaluation/agent-task-dataset.ts": {
       "role": "grader",
@@ -236,6 +240,18 @@
       "role": "grader",
       "sha256": "3dfa4370ee5052ba1e31156a4dbb9748d33b49c866a0393ff1cf26685bbcb9d7"
     },
+    "apps/api/src/evaluation/rsi/outcome-filter.ts": {
+      "role": "grader",
+      "sha256": "2bff09c1ab6c1b1d3bf743fe14907376460d05670554f32bc0646bdd49d28a91"
+    },
+    "apps/api/src/evaluation/rsi/outcome-judge.ts": {
+      "role": "grader",
+      "sha256": "6355db5878c886cd08e606dea7f7446d3f5da6446c1df72028f2f6f65196a5e9"
+    },
+    "apps/api/src/evaluation/rsi/outcome-prediction.ts": {
+      "role": "grader",
+      "sha256": "7d4c34e535e60fe3172c5b6d836fe879f65c98d9cec99387011767e03aaa14d5"
+    },
     "apps/api/src/evaluation/rsi/paired-runner.ts": {
       "role": "grader",
       "sha256": "71515ce6ce2ec0898715f309ae764fa387420273f01706438f6a629eaab7b226"
@@ -262,11 +278,15 @@
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
-      "sha256": "ed6939d83b4187337de21da16511438fd813f296c5a340464ba5914966d6f5ad"
+      "sha256": "4c12f151e23d41a1b1bf66a535185d81052297b35149f426291290c709b6b402"
     },
     "apps/api/src/evaluation/rsi/run-rsi-pareto.ts": {
       "role": "grader",
       "sha256": "357e0b2c5022b44779c5771f02b459ead5223e003f73d3a33811ea044dc6973d"
+    },
+    "apps/api/src/evaluation/rsi/run-rsi-predictions.ts": {
+      "role": "grader",
+      "sha256": "fed903c5fb878d4d66fa1d93238628412a5692ff01974fe6084809d84fd3c74e"
     },
     "apps/api/src/evaluation/rsi/run-rsi-split.ts": {
       "role": "grader",
@@ -282,7 +302,7 @@
     },
     "apps/api/src/evaluation/rsi/settings.ts": {
       "role": "grader",
-      "sha256": "299e5e532a12f1b49e739bffae56063d58808a1b8689c4af1bf34a725a1f92c0"
+      "sha256": "34c114e552c208fcc44241d441f292fbbdbff48b3e243eb57432c9128ef138af"
     },
     "apps/api/src/evaluation/rsi/signal.ts": {
       "role": "grader",
@@ -303,7 +323,7 @@
     },
     "apps/api/src/evaluation/rsi/staged-evaluation.ts": {
       "role": "grader",
-      "sha256": "4440c1bcb0917f0019a4ef426f4428aec45eb9588cd094ddc1eb364d378e2da8"
+      "sha256": "1317f48ad191e6550c7fd69edb89b5b0a55d082e9ebd88053df10a967f75793d"
     },
     "apps/api/src/evaluation/rsi/strict-answer.ts": {
       "role": "grader",
@@ -327,7 +347,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "d44e92c2a7c323c772ab121bba76d2ff983bed77e2640bf1cd07a26751e399b9"
+      "sha256": "8ee8887051fc8e8a685293e9e3fd4b9b7895619f96fb08e088a5382fab895aaa"
     }
   },
   "history": [
@@ -385,6 +405,11 @@
       "date": "2026-12-24",
       "reason": "Pareto 보관과 탐색 방향 요약(제안기의 두 번째 통로)을 더하고 보관 저장소를 고정함",
       "ring0Hash": "f16ef1d8c93437cb0eb8ca43368d508dd5860833b9eaffc00f4bc7fbcbe556ab"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "봉인 결과의 예측과 거르기(251)를 더함",
+      "ring0Hash": "3be4bbf16aa82a6ce5296c62b040de7bcd26d028ee580b4f09a6324ae2c9425e"
     }
   ]
 }

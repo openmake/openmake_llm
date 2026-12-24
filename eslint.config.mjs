@@ -119,7 +119,7 @@ export default [
           patterns: [
             { group: ["**/addons/**"], message: "Base 는 Add-on 콘텐츠를 직접 import 하지 않는다 — addon-host 를 경유할 것(config/addon-boundary.ts)." },
             {
-              regex: "(^|/)evaluation/(?!rsi/pilot-(?:cases|direction)$)|(^|/)rsi-pareto-repository$",
+              regex: "(^|/)evaluation/(?!rsi/pilot-(?:cases|direction)$)|(^|/)rsi-(?:pareto|prediction)-repository$",
               message: "RSI 제안기는 평가기 안쪽(봉인 케이스)을 import 하지 않는다 — 탐색 케이스는 evaluation/rsi/pilot-cases, 탐색 결과는 evaluation/rsi/pilot-direction 으로 읽을 것.",
             },
           ],

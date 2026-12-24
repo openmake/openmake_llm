@@ -64,3 +64,24 @@ export const RSI_CANDIDATE_MAX_CHARS = 8_000;
  * 그러지 않으면 어느 하나가 1% 라도 다른 후보가 모두 프론트에 남는다.
  */
 export const RSI_PARETO_UNITS = { accuracy: 0.05, safety: 1, tokens: 0.1, latency: 0.1 } as const;
+/** 봉인 결과 예측(outcome-prediction) */
+export const RSI_PREDICTION = {
+    /** 후보의 진짜 효과가 흩어진 정도의 기본값과, 그 기본값을 후보 몇 개의 기록으로 칠지 */
+    priorSd: 0.1,
+    priorWeight: 10,
+    /** 같은 루브릭·부모의 앞선 결과와 견줄 때 전체 평균을 후보 몇 개로 칠지 */
+    lineageWeight: 2,
+    /** 흩어짐·흔들림의 바닥 — 케이스가 모두 똑같이 바뀌어도 확실하다고 하지 않는다 */
+    minSd: 0.02,
+    /** LLM 판정의 무게(로짓) */
+    judgeWeight: 0.3,
+    /** 0·1 이라고 단언한 확률을 이만큼 안쪽으로 당긴다 */
+    clamp: 0.02,
+    /** 이보다 낮으면 봉인을 열지 않는다 */
+    skipBelow: 0.2,
+    /** 걸렀을 후보 가운데 그래도 평가할 비율 */
+    auditRatio: 0.2,
+    /** 확률이 낮다고 본 후보를 이만큼 실제로 평가해 보고, 그 가운데 향상으로 나온 비율이 이 이하일 때만 거르기 시작한다 */
+    minLowOutcomes: 15,
+    maxMissRate: 0.1,
+} as const;
