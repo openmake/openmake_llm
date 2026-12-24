@@ -36,7 +36,6 @@ interface BuildInput {
     content: string;
     title: string;
     icon: string | null;
-    author: string;
     version: number;
 }
 
@@ -68,7 +67,11 @@ body{font-family:system-ui,-apple-system,'Apple SD Gothic Neo',sans-serif;backgr
 #__av_root{padding:16px}
 `.trim();
 
-/** 상단 chrome 바 (순수 HTML+CSS, JS 없음 → 해시 불필요). */
+/**
+ * 상단 chrome 바 (순수 HTML+CSS, JS 없음 → 해시 불필요).
+ * 게시한 사람은 싣지 않는다 — 로그인하지 않은 사람도 여는 정적 파일이고, users 에는 공개용 표시 이름이 없다(username 은 로그인 이름이며
+ * 가입 때 이메일로 채워진다).
+ */
 function chromeBar(input: BuildInput): string {
     const badge = input.lang ? `${escHtml(input.kind)}·${escHtml(input.lang)}` : escHtml(input.kind);
     const dl = `data:text/plain;charset=utf-8,` ; // 다운로드는 뷰어 페이지 자체 저장으로 안내(별도 raw 링크 생략)
@@ -76,7 +79,7 @@ function chromeBar(input: BuildInput): string {
     return `<div id="__av_bar">
   <span>${input.icon ? escHtml(input.icon) + ' ' : ''}</span>
   <span class="t">${escHtml(input.title)}</span>
-  <span class="m">· ${badge} · v${input.version} · ${escHtml(input.author)}</span>
+  <span class="m">· ${badge} · v${input.version}</span>
   <span class="sp"></span>
 </div>`;
 }
@@ -256,7 +259,7 @@ export async function removePublication(pubId: string): Promise<void> {
     logger.info(`뷰어 제거: pub=${pubId}`);
 }
 
-/** 작성자 표시명 (username 우선, 없으면 email 앞부분). */
+/** 작성자 표시명 (username 우선, 없으면 email) — 이메일이면 앞부분만. 로그인한 사람에게만 보인다. */
 export async function resolveAuthorLabel(ownerUserId: string): Promise<string> {
     const r = await getPool().query<{ username: string | null; email: string | null }>(
         'SELECT username, email FROM users WHERE id = $1',
@@ -264,7 +267,7 @@ export async function resolveAuthorLabel(ownerUserId: string): Promise<string> {
     );
     const row = r.rows[0];
     if (!row) return 'Unknown';
-    return row.username || (row.email ? row.email.split('@')[0] : 'Unknown');
+    return (row.username || row.email)?.split('@')[0] || 'Unknown';
 }
 
 /** publish 된 artifact 의 노출 버전(shared_version ?? 최신)을 self-contained HTML 로 export. */
@@ -273,7 +276,6 @@ export async function exportPublicationViewer(pub: ArtifactPublicationRow, versi
     const target = (pub.shared_version != null
         ? versions.find(v => v.version === pub.shared_version)
         : versions[versions.length - 1]) ?? versions[versions.length - 1];
-    const author = await resolveAuthorLabel(pub.owner_user_id);
     await exportPublication({
         pubId: pub.publication_id,
         kind: target.kind,
@@ -281,7 +283,6 @@ export async function exportPublicationViewer(pub: ArtifactPublicationRow, versi
         content: target.content,
         title: pub.title || target.title,
         icon: pub.icon,
-        author,
         version: target.version,
     });
 }

@@ -9,14 +9,16 @@ import { reapOrphanTaskSandboxes } from './sandbox';
 import { getTaskSandboxConfig } from '../../config/task-sandbox';
 
 /** docker 대역 — 인자를 기록한다. ps 는 접두마다 다른 id 를 돌려준다. */
-async function fakeDocker(dir: string): Promise<{ bin: string; log: string }> {
+async function fakeDocker(dir: string, taskContainer = 't1'): Promise<{ bin: string; log: string }> {
     const bin = join(dir, 'docker'); const log = join(dir, 'docker.log');
     await writeFile(bin, [
         '#!/bin/sh',
         `printf '%s\\n' "$*" >> '${log}'`,
         'case "$*" in',
         '  "ps -aq"*name=omk-brun-*) echo b1 ;;',
-        '  "ps -aq"*name=omk-task-*) echo t1 ;;',
+        `  "ps -aq"*name=omk-task-*) echo ${taskContainer} ;;`,
+        // 실제 docker 처럼 지운 것의 이름을 되돌려 준다
+        '  "rm -f "*) [ "$3" = stuck ] && { echo "device busy" >&2; exit 1; }; echo "$3" ;;',
         '  *) exit 0 ;;',
         'esac',
         '',
@@ -35,6 +37,14 @@ describe('부팅 회수', () => {
             const l = await lines(log);
             expect(l).toContain('rm -f t1');
             expect(l).toContain('rm -f b1');
+        } finally { await rm(base, { recursive: true, force: true }); }
+    });
+
+    it('지우지 못한 것은 지운 수에 넣지 않는다', async () => {
+        const base = await mkdtemp(join(tmpdir(), 'omk-reap-'));
+        try {
+            const { bin } = await fakeDocker(base, 'stuck');
+            expect(await reapOrphanTaskSandboxes({ ...getTaskSandboxConfig(), dockerPath: bin })).toBe(1);
         } finally { await rm(base, { recursive: true, force: true }); }
     });
 });

@@ -87,6 +87,15 @@ export const SCRAPER_CONFIG = {
     REQUEST_TIMEOUT_MIN_MS: 1_000,
     REQUEST_TIMEOUT_MAX_MS: parseInt(process.env.SCRAPER_REQUEST_TIMEOUT_MAX_MS || '60000', 10),
 
+    /** 모델이 정할 수 있는 web_map 의 URL 수, web_crawl 의 페이지 수·깊이의 상한 — 넘으면 이 값으로 자른다 */
+    MAP_URLS_MAX: parseInt(process.env.SCRAPER_MAP_URLS_MAX || '1000', 10),
+    CRAWL_PAGES_MAX: parseInt(process.env.SCRAPER_CRAWL_PAGES_MAX || '30', 10),
+    CRAWL_DEPTH_MAX: parseInt(process.env.SCRAPER_CRAWL_DEPTH_MAX || '5', 10),
+    /** 크롤링 한 번의 시간 — 지나면 새 페이지를 시작하지 않고 모은 것을 돌려준다 (ms) */
+    CRAWL_TIME_BUDGET_MS: parseInt(process.env.SCRAPER_CRAWL_TIME_BUDGET_MS || '120000', 10),
+    /** 크롤링 한 번에 실패해도 되는 페이지 수 — 페이지 수 상한은 읽은 페이지만 세므로 실패는 따로 센다 */
+    CRAWL_FAILURES_MAX: parseInt(process.env.SCRAPER_CRAWL_FAILURES_MAX || '10', 10),
+
     /** python3 실행 경로 (curl_cffi 호출용) */
     PYTHON_BIN: process.env.SCRAPER_PYTHON_BIN || 'python3',
 

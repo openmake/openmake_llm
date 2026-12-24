@@ -18,7 +18,7 @@
  * @module services/agent-task/share-artifact-viewer
  */
 import { ARTIFACT_VIEWER } from '../../config/artifact-viewer';
-import { exportPublication, removePublication, resolveAuthorLabel } from '../artifact-viewer-service';
+import { exportPublication, removePublication } from '../artifact-viewer-service';
 import type { ShareArtifact } from './share-document';
 import { createLogger } from '../../utils/logger';
 
@@ -53,13 +53,11 @@ export function parseShareViewerPubId(pubId: string): { shareId: string; index: 
  */
 export async function exportShareArtifactViewers(
     shareId: string,
-    ownerUserId: string,
     artifacts: ShareArtifact[],
     /** `extractArtifactViewerContents` 결과 — artifacts 와 인덱스 정렬 */
     contents: (string | null)[],
 ): Promise<void> {
     if (!ARTIFACT_VIEWER.enabled || artifacts.length === 0) return;
-    const author = await resolveAuthorLabel(ownerUserId);
     for (const [i, a] of artifacts.entries()) {
         // 본문이 없으면 보여줄 것이 없다(파싱 실패 등) — viewerId 도 심지 않는다.
         const content = contents[i];
@@ -73,7 +71,6 @@ export async function exportShareArtifactViewers(
                 content,
                 title: a.title,
                 icon: null,
-                author,
                 version: 1,
             });
             a.viewerId = pubId;
