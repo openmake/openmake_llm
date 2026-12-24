@@ -150,7 +150,7 @@ test('AG7 작업 지시 — 채팅 안(inline) 모양은 그대로이고 이름�
     <NextIntlClientProvider locale="ko" messages={ko} timeZone="Asia/Seoul"><SteeringInput taskId="t" /></NextIntlClientProvider>,
   );
   const doc = new JSDOM(html).window.document;
-  assert.equal(doc.querySelector('[data-steering="card"]'), null);
+  assert.ok(doc.querySelector('[data-steering="card"]') === null);
   const box = doc.querySelector('textarea')!;
   assert.equal(box.getAttribute('rows'), '2', '채팅 안 입력은 두 줄 그대로');
   assert.equal(box.getAttribute('placeholder'), ko.chat.steering.placeholder, '채팅 안 입력은 키 안내 문구 그대로');

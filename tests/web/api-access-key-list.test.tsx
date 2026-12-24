@@ -88,7 +88,7 @@ test('눈 아이콘은 키 상태를 따른다 — 볼 수 있는 키·옛 키�
 test('볼 수 있는 키의 눈 아이콘은 그 키의 비밀번호 창을 연다', async () => {
   const h = await mount();
   try {
-    assert.equal(document.querySelector('input[type="password"]'), null);
+    assert.ok(document.querySelector('input[type="password"]') === null);
     await h.click(h.icon('new-key', t.action.view));
     assert.ok(document.querySelector('input[type="password"]'));
     assert.ok(document.body.textContent!.includes(t.view.title.replace('{name}', 'new-key')));
@@ -105,7 +105,7 @@ test('옛 키의 눈 아이콘은 볼 수 없음을 알리고, 취소하면 그�
     assert.equal(asked.confirmLabel, t.action.rotate);
     await h.flush();
     assert.deepEqual(h.posted, []);
-    assert.equal(confirmDialogOf(h.win), null);
+    assert.ok(confirmDialogOf(h.win) === null);
 
     await h.click(h.icon('old-key', t.action.viewUnavailable));
     await answerConfirm(h.win, true);

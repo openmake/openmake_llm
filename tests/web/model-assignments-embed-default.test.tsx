@@ -98,7 +98,7 @@ test('개인 scope: 임베딩 빈 선택은 "전역 배정 사용", 초기화하
     const embed = select(k.slots.text_embed.title);
     assert.equal(embed.value, 'local-llm:fixture-embed');
     assert.equal(emptyOptionText(embed), k.embedUserOption);
-    assert.equal(button(k.embedGlobalResetLabel), undefined);
+    assert.ok(button(k.embedGlobalResetLabel) === undefined);
     const reset = button(k.embedUserResetLabel);
     assert.ok(reset, '개인 임베딩 초기화 버튼은 "전역 임베딩 배정 사용" 의미여야 한다');
     assert.equal(reset.getAttribute('title'), k.embedUserResetLabel);
@@ -113,7 +113,7 @@ test('개인 scope: 임베딩 빈 선택은 "전역 배정 사용", 초기화하
     assert.equal(after.value, '');
     assert.equal(after.selectedOptions[0]?.textContent, k.embedUserOption);
     assert.ok(document.body.textContent!.includes(UNASSIGNED_ERROR), '상속 선택 상태에서도 서버 미배정 오류가 보여야 한다');
-    assert.equal(button(k.embedUserResetLabel), undefined, '배정이 없으면 초기화 버튼이 없다');
+    assert.ok(button(k.embedUserResetLabel) === undefined, '배정이 없으면 초기화 버튼이 없다');
   });
 });
 
@@ -127,7 +127,7 @@ test('관리자 scope: 임베딩 빈 선택은 "미배정", 초기화는 "임베
   await withSection('global', server, async ({ dom, deletes, gets, select, button }) => {
     const embed = select(k.slots.text_embed.title);
     assert.equal(emptyOptionText(embed), k.embedGlobalOption);
-    assert.equal(button(k.embedUserResetLabel), undefined);
+    assert.ok(button(k.embedUserResetLabel) === undefined);
     const reset = button(k.embedGlobalResetLabel);
     assert.ok(reset);
 
@@ -151,8 +151,8 @@ test('다른 슬롯은 종전 "기본(자동)" · "기본값으로 되돌리기"
     await withSection(scope, { ...server, assignments: [...server.assignments] }, async ({ select, button }) => {
       assert.equal(emptyOptionText(select(k.slots.code.title)), k.defaultOption);
       assert.ok(button(k.resetLabel), `${scope}: code 슬롯 초기화 문구 유지`);
-      assert.equal(button(k.embedGlobalResetLabel), undefined);
-      assert.equal(button(k.embedUserResetLabel), undefined);
+      assert.ok(button(k.embedGlobalResetLabel) === undefined);
+      assert.ok(button(k.embedUserResetLabel) === undefined);
     });
   }
 });

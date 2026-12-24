@@ -36,7 +36,7 @@ test('주소에 따라 보기를 바꾸고, 어느 보기에서나 전체 중단
   try {
     await v.until(() => v.window.document.querySelector('[data-candidate="12"]') !== null, '후보 큐');
     assert.deepEqual([...nav().querySelectorAll('a')].map((a) => a.getAttribute('href')), VIEWS.map((s) => `/admin/rsi${s && `?${s}`}`));
-    assert.equal(testId(v, 'rsi-off'), null);
+    assert.ok(testId(v, 'rsi-off') === null);
     for (const [search, shown] of [
       ['view=rubrics', '행동 4'], ['view=cycles', t.cycles.runHelp], ['view=canary', t.canary.participantsHelp], ['view=metrics', t.metrics.sealedTrend], ['view=lineage', t.lineage.open], ['view=settings', t.settings.title],
       ['candidate=12', t.detail.promptBlock], ['view=nope', t.queue.th.proposal],
@@ -65,7 +65,7 @@ test('RSI 가 꺼져 있으면(기본값) 꺼져 있다고 알리고 어느 보�
       await v.until(() => testId(v, 'rsi-off') !== null && !v.text().includes(t.state.loading), search);
       assert.ok(testId(v, 'rsi-off')!.textContent!.includes(t.offNotice));
       assert.equal(testId(v, 'rsi-off')!.querySelector('a')!.getAttribute('href'), '/admin/system-settings');
-      assert.equal(v.window.document.querySelector('[role="alert"]'), null, search);
+      assert.ok(v.window.document.querySelector('[role="alert"]') === null, search);
       assert.deepEqual(v.intlErrors, []);
     } finally { await v.cleanup(); }
   }
@@ -78,8 +78,8 @@ test('아직 배포되지 않은 서버(모두 404)는 오류가 아니라 빈 �
     const v = await mount(frame(page, { search }), routes(missing));
     try {
       await v.until(() => v.text().includes(t.kill.unavailable) && !v.text().includes(t.state.loading), search);
-      assert.equal(v.window.document.querySelector('[role="alert"]'), null, search);
-      assert.equal(testId(v, 'rsi-off'), null, '모르는 상태를 꺼짐이라고 하지 않는다');
+      assert.ok(v.window.document.querySelector('[role="alert"]') === null, search);
+      assert.ok(testId(v, 'rsi-off') === null, '모르는 상태를 꺼짐이라고 하지 않는다');
       assert.ok(!v.text().includes('Not Found'), search);
       assert.deepEqual(v.intlErrors, []);
     } finally { await v.cleanup(); }

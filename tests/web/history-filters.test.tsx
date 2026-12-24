@@ -129,6 +129,6 @@ test('대화 기록 — 본문 검색 발췌가 있으면 검색어를 <mark> �
 
     await v.click(v.window.document.querySelector(`button[aria-label="${h.clearSearch}"]`)!);
     await v.until(() => v.text().includes(INDEX.title), '검색을 지우면 전체 목록');
-    assert.equal(v.window.document.querySelector('[data-testid="history-snippet"]'), null);
+    assert.ok(v.window.document.querySelector('[data-testid="history-snippet"]') === null);
   } finally { await v.cleanup(); }
 });

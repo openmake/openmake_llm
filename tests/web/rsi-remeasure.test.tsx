@@ -38,7 +38,7 @@ test('낡은 판정: 거부하지 않고 다시 잴 수 있다 — 무슨 일이
   });
   try {
     assert.deepEqual(shownActions(v), [['approve', true], ['remeasure', false], ['reject', false]]);
-    assert.equal(testId(v, 'rsi-remeasured'), null);
+    assert.ok(testId(v, 'rsi-remeasured') === null);
     await v.click(v.byText('button', t.actions.remeasure)!);
     assert.ok(dialog(v)!.textContent!.includes(t.actions.remeasureConfirm));
     await confirmWith(v, '게이트 판이 올랐다');
@@ -89,7 +89,7 @@ test('계보: 다시 재거나 합친 후보를 승인 단계로 그리지 않�
     assert.equal(testId(v, 'rsi-lineage')!.textContent!.includes('#13'), false);
     assert.deepEqual(links(testId(v, 'rsi-lineage-siblings')!), [['#11', '/admin/rsi?candidate=11']], '앞뒤로 적은 후보를 두 번 적지 않는다');
     assert.notDeepEqual(shownActions(v), [], '합쳐진 원본은 닫힌 것이 아니라 스스로 결정한다');
-    assert.equal(testId(v, 'rsi-remeasured'), null, '합쳐진 것은 다시 재는 것이 아니다');
+    assert.ok(testId(v, 'rsi-remeasured') === null, '합쳐진 것은 다시 재는 것이 아니다');
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });
