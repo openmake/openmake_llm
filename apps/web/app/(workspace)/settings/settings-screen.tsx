@@ -25,7 +25,6 @@ import {
   CardHeader,
   CardTitle,
   CardContent,
-  Input,
   NativeSelect,
   PageFrame,
   PageHeader,
@@ -34,7 +33,7 @@ import {
 import type { ApiSuccess } from "@openmake/shared-types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { enablePushSubscription, isPushRegistrationRejected, syncExistingPushSubscription } from "@/lib/push-subscribe";
-import { ApiClient, ApiError } from "@/lib/api-client";
+import { ApiClient } from "@/lib/api-client";
 import { isChatStyle, useAppStore, type ChatStyle } from "@/lib/store";
 import { fetchModels } from "@/lib/models-api";
 import { isFallbackStatus } from "@/lib/default-model-sync";
@@ -42,8 +41,10 @@ import { cn } from "@/lib/utils";
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, isLocale, toBcp47 } from "@/i18n/config";
 import { SETTINGS_SAVED_BAR_LINGER_MS } from "@/lib/constants/ui-limits";
 import { ModelPicker } from "@/components/model-picker";
+import { FieldRow } from "@/components/settings/field-row";
 import { MemorySection } from "@/components/settings/memory-section";
 import { OrganizationSection } from "@/components/settings/organization-section";
+import { PasswordForm } from "@/components/settings/password-form";
 import { ProviderKeysSection } from "@/components/settings/provider-keys-section";
 import { ModelAssignmentsSection } from "@/components/settings/model-assignments-section";
 import { useEnabledWebAddons } from "@/addons/registry";
@@ -120,45 +121,6 @@ const CUSTOM_INSTRUCTIONS_MAX = 4000;
 const FIELD_CARD_CONTENT = "px-[17px] py-0";
 
 /* ── 공통 폼 프리미티브 ─────────────────────────────────── */
-/**
- * 설정 한 줄 = 라벨 · 도움말 · 컨트롤(시안 `.x-field`). 넓은 화면에선 한 줄, 좁은 화면에선 컨트롤이 아래로 간다.
- * `inline` — 짧은 컨트롤(스위치 · 세그먼트 · 단추 하나)은 좁은 화면에서도 라벨 오른쪽 한 줄에 둔다(시안 v2 설정 모바일).
- *   라벨 칸이 10rem 아래로 줄어들 만큼 좁으면(320 의 단추, 390 이하의 세그먼트) 컨트롤이 다음 줄 오른쪽으로 내려간다. 넓은 화면(sm 이상)은 종전과 같다.
- * 줄 사이 경계선은 카드 안에서만 — 마지막 줄 아래엔 없다.
- */
-function FieldRow({
-  title,
-  description,
-  inline = false,
-  headingLevel = 3,
-  children,
-}: {
-  title: string;
-  description?: string;
-  inline?: boolean;
-  /** 행 제목 단계 — 제목 줄이 없는 카드(대부분)는 쪽의 탭 제목(h2, 화면 낭독기 전용) 바로 아래라 h3, 제목 줄이 있는 카드(비밀번호 변경) 안은 h4 */
-  headingLevel?: 3 | 4;
-  children: React.ReactNode;
-}) {
-  const Heading = headingLevel === 4 ? "h4" : "h3";
-  return (
-    <div
-      data-field-row={inline ? "inline" : "stack"}
-      className={cn(
-        "flex border-b border-border py-3.5 last:border-b-0 sm:flex-row sm:items-center sm:gap-5",
-        inline ? "flex-wrap items-center gap-x-5 gap-y-3 sm:flex-nowrap" : "flex-col gap-3",
-      )}
-    >
-      <div className={cn("min-w-0", inline ? "flex-[1_1_10rem]" : "flex-1")}>
-        <Heading className="text-sm font-medium text-fg">{title}</Heading>
-        {description && <p className="mt-0.5 text-[13px] leading-[1.45] text-muted">{description}</p>}
-      </div>
-      {/* 폭이 있는 컨트롤(select·입력)은 w-full 로 칸을 채우고, 스위치·세그먼트·버튼은 오른쪽에 붙는다 */}
-      <div className={cn("flex shrink-0 flex-col sm:w-full sm:max-w-xs sm:items-end", inline && "ml-auto max-w-full items-end")}>{children}</div>
-    </div>
-  );
-}
-
 /** 개인정보 — 입력창 받아쓰기의 소리가 어디로 가는지(처음 켤 때 안내와 같은 내용)와 이 브라우저의 지원 여부 */
 function DictationPrivacyRow() {
   const t = useTranslations("settings.dictation");
@@ -333,12 +295,6 @@ export default function SettingsPage() {
   const [saveHistory, setSaveHistory] = useState(true);
   const [memoryLearning, setMemoryLearning] = useState(true);
 
-  // 보안 — 비밀번호 변경
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [pwSaving, setPwSaving] = useState(false);
-  const [pwMessage, setPwMessage] = useState<{ text: string; ok: boolean } | null>(null);
 
   const [savedPreferences, setSavedPreferences] = useState<SavedPreferences | null>(null);
   const [savedInstructions, setSavedInstructions] = useState<SavedInstructions | null>(null);
@@ -708,31 +664,6 @@ export default function SettingsPage() {
     }
   }
 
-  async function handlePasswordChange() {
-    if (newPassword !== confirmPassword) {
-      setPwMessage({ text: tSettings("password.mismatch"), ok: false });
-      return;
-    }
-    if (newPassword.length < 8) {
-      setPwMessage({ text: tSettings("password.tooShort"), ok: false });
-      return;
-    }
-    setPwSaving(true);
-    setPwMessage(null);
-    try {
-      await ApiClient.put("/api/auth/password", { currentPassword, newPassword });
-      setPwMessage({ text: tSettings("password.changed"), ok: true });
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-    } catch (err) {
-      const msg = err instanceof ApiError ? err.message : tSettings("password.changeFailed");
-      setPwMessage({ text: msg, ok: false });
-    } finally {
-      setPwSaving(false);
-    }
-  }
-
   return (
     // 쪽 틀(시안 v2 .x-page — 설정은 안쪽 최대 1000)
     <PageFrame width="form">
@@ -1055,55 +986,7 @@ export default function SettingsPage() {
                   <CardTitle>{tSettings("passwordChange.title")}</CardTitle>
                 </CardHeader>
                 <CardContent className={FIELD_CARD_CONTENT}>
-                  {pwMessage && (
-                    <div
-                      className={cn(
-                        "my-4 rounded-md px-3 py-2 text-xs",
-                        pwMessage.ok
-                          ? "bg-success-soft text-success"
-                          : "bg-danger-soft text-danger",
-                      )}
-                    >
-                      {pwMessage.text}
-                    </div>
-                  )}
-                  <FieldRow title={tSettings("password.current")} headingLevel={4}>
-                    <Input
-                      type="password"
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      placeholder="••••••••"
-                    />
-                  </FieldRow>
-                  <FieldRow title={tSettings("password.new")} description={tSettings("password.newHint")} headingLevel={4}>
-                    <Input
-                      type="password"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="••••••••"
-                    />
-                  </FieldRow>
-                  <FieldRow title={tSettings("password.confirm")} headingLevel={4}>
-                    <Input
-                      type="password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="••••••••"
-                    />
-                  </FieldRow>
-                  <div className="py-4">
-                    <Button
-                      onClick={() => void handlePasswordChange()}
-                      disabled={pwSaving || !currentPassword || !newPassword || !confirmPassword}
-                    >
-                      {pwSaving ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Save className="h-4 w-4" />
-                      )}
-                      {tSettings("passwordChange.title")}
-                    </Button>
-                  </div>
+                  <PasswordForm />
                 </CardContent>
               </Card>
             )}

@@ -13,9 +13,11 @@ import { getUserManager } from '../data/user-manager';
 import { requireAuth, optionalAuth, extractToken, blacklistToken, verifySignatureIgnoringExpiry, setTokenCookie, clearTokenCookie, setRefreshTokenCookie, generateRefreshToken, generateToken, verifyRefreshToken, removeSessionFromMap } from '../auth';
 import jwt from 'jsonwebtoken';
 import { isIssuedBeforeInvalidation, tokenIssueTime } from '../auth/token-invalidation';
+import { getReauthOptions } from '../auth/reauth';
 import { activeOrgFor } from '../services/org/membership-cache';
 import { createLogger } from '../utils/logger';
 import { success, badRequest, unauthorized, conflict, internalError } from '../utils/api-response';
+import { AppError } from '../utils/error-handler';
 import { getConfig } from '../config/env';
 import { AUTH_COOKIES } from '../config/security';
 import { validate } from '../middlewares/validation';
@@ -61,6 +63,7 @@ class AuthController {
         // 보안 점검 A6 — access 토큰이 만료·무효여도 refresh 토큰 폐기와 쿠키 정리는 해야 한다
         this.router.post('/logout', optionalAuth, this.logout.bind(this));
         this.router.get('/me', optionalAuth, this.getCurrentUser.bind(this));
+        this.router.get('/password', requireAuth, this.getPasswordOptions.bind(this));
         this.router.put('/password', requireAuth, validate(changePasswordSchema), this.changePassword.bind(this));
 
         // ===== Token Refresh =====
@@ -247,7 +250,16 @@ class AuthController {
     }
 
     /**
-     * PUT /api/auth/password - 비밀번호 변경
+     * GET /api/auth/password - 비밀번호를 바꿀 때 무엇으로 본인을 확인할 수 있는지(설정 화면이 칸을 고른다)
+     */
+    private async getPasswordOptions(req: Request, res: Response): Promise<void> {
+        const { passwordRequired, recentOAuthLogin } = await getReauthOptions({ userId: String(req.user!.id), token: req.token });
+        res.setHeader('Cache-Control', 'no-store');
+        res.json(success({ currentPasswordRequired: passwordRequired, recentOAuthLogin }));
+    }
+
+    /**
+     * PUT /api/auth/password - 비밀번호 변경. currentPassword 가 없으면 방금 끝난 소셜 로그인으로 확인한다(AuthService.changePassword)
      * #24 연동: 표준 API 응답 형식
      */
     private async changePassword(req: Request, res: Response): Promise<void> {
@@ -265,7 +277,8 @@ class AuthController {
                 userId: String(user.id),
                 currentEmail: user.email,
                 currentPassword,
-                newPassword
+                newPassword,
+                token: req.token,
             });
 
             if (!result.success) {
@@ -287,6 +300,7 @@ class AuthController {
                         userId: String(user.id),
                         resourceType: 'user',
                         resourceId: String(user.id),
+                        details: { method: result.reauthMethod },
                         ipAddress: req.ip,
                         userAgent: req.headers['user-agent'],
                         actor: {
@@ -299,7 +313,7 @@ class AuthController {
             // 보안 점검 A2 — 기존 토큰(다른 기기 포함)은 방금 무효화됐다(AuthService.changePassword). 비밀번호를 바꾼
             // 이 기기에는 새 access·refresh 를 준다 — 서비스가 무효화 시각까지 기다린 뒤의 계정을 돌려준다. 그 사이 다시 끊겼으면 없다.
             // 쿠키로 인증한 요청(웹)은 쿠키로만, 헤더로 인증한 요청(모바일·CLI)은 본문으로 준다.
-            const { user: fresh, issuedAtSec, ...body } = result;
+            const { user: fresh, issuedAtSec, reauthMethod: _reauthMethod, ...body } = result;
             if (!fresh) {
                 clearTokenCookie(res);
                 res.json(success(body));
@@ -315,6 +329,7 @@ class AuthController {
             setRefreshTokenCookie(res, newRefreshToken);
             res.json(success(body));
         } catch (error) {
+            if (error instanceof AppError) throw error; // 재인증 거절 — 상태·코드는 글로벌 errorHandler 가 낸다
             log.error('[ChangePassword] 오류:', error);
             res.status(500).json(internalError('비밀번호 변경 중 오류가 발생했습니다'));
         }

@@ -59,11 +59,11 @@ export const mobileExchangeSchema = z.object({
 
 /**
  * 비밀번호 변경 요청 스키마
- * @property {string} currentPassword - 현재 비밀번호 (1자 이상, 필수)
+ * @property {string} [currentPassword] - 현재 비밀번호 (1자 이상). 없으면 방금 끝난 소셜 로그인으로 본인을 확인한다(auth/reauth)
  * @property {string} newPassword - 새 비밀번호 (8자 이상, 필수)
  */
 export const changePasswordSchema = z.object({
-    currentPassword: z.string().min(1, '현재 비밀번호를 입력하세요'),
+    currentPassword: z.string().min(1, '현재 비밀번호를 입력하세요').optional(),
     newPassword: z.string().min(AU.PASSWORD_MIN, '새 비밀번호는 8자 이상이어야 합니다')
 });
 
