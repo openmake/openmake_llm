@@ -143,23 +143,66 @@ const hash = () => randomBytes(32).toString('hex');
     it.each<[string, (user: string) => Promise<unknown>]>([
         ['수집을 끄면', (user) => collection.turnOff(user)],
         ['계정이 지워지면', (user) => pool.query('DELETE FROM users WHERE id = $1', [user])],
-    ])('%s 그 사람의 증거만으로 만든 지침이 지워지고, 적용 중이던 것만 감사 기록에 남는다. 누구의 것이었는지는 적지 않는다', async (_name, leave) => {
-        const lost = await guidance(['off'], 'canary', 'admin');
-        await guidance(['off'], 'demoted');
+    ])('%s 그 사람의 신호만으로 만든 지침은 내려가고 알림이 간다. 승인·판정·이력은 남고, 누구의 것이었는지는 어디에도 적지 않는다', async (_name, leave) => {
+        const [lost, approved, ended] = [await guidance(['off'], 'canary', 'admin'), await guidance(['off'], 'approved'), await guidance(['off'], 'demoted')];
         const kept = await guidance(['off', 'on'], 'active');
+        const never = (await pool.query(`INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, content, hypothesis, editor_id, candidate_hash, status, expires_at)
+            SELECT rubric_id, kind, surface, scope_type, scope_id, '다른 글', hypothesis, editor_id, $2, 'draft', expires_at FROM rsi_candidates WHERE id = $1 RETURNING id::text`, [ended.candidate, hash()])).rows[0].id;
         await leave('off');
         await purgeStored(pool);
-        expect((await pool.query('SELECT id::text FROM rsi_promotions')).rows).toEqual([{ id: kept.id }]);
-        expect(mockAudit).toHaveBeenCalledTimes(1);
-        const [entry] = mockAudit.mock.calls[0];
-        expect(entry).toMatchObject({
-            action: 'rsi.candidate_removed', resourceId: lost.candidate,
-            details: { by: 'system:retention', from: 'canary:admin', promotion: lost.id, candidate_hash: lost.hash, kind: 'prompt', surface: 'chat', scope: 'task_type:chat' },
-        });
-        expect(JSON.stringify(entry)).not.toContain('"off"');
+
+        const { rows } = await pool.query(`SELECT p.id::text, p.stage, c.status, r.status AS rubric, p.history -> -1 AS last FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id
+            JOIN rsi_rubrics r ON r.id = c.rubric_id JOIN rsi_gate_reports g ON g.id = p.gate_report_id ORDER BY p.id`);
+        const withdrawn = { stage: 'demoted', status: 'expired', rubric: 'retired', last: expect.objectContaining({ stage: 'demoted', by: 'system:retention', reasons: ['evidence_withdrawn'] }) };
+        expect(rows).toEqual([
+            { id: lost.id, ...withdrawn }, { id: approved.id, ...withdrawn },
+            expect.objectContaining({ id: ended.id, stage: 'demoted', status: 'demoted', rubric: 'retired' }), expect.objectContaining({ id: kept.id, stage: 'active', status: 'active', rubric: 'draft' }),
+        ]);
+        expect((await pool.query('SELECT 1 FROM rsi_candidates WHERE id = $1', [never])).rows).toEqual([]);
+        expect((await pool.query('SELECT 1 FROM rsi_rejections')).rows).toEqual([]);
+        expect(await applicable('root')).toEqual([kept.id]);
+        expect(mockAudit.mock.calls.map(([e]) => [e.action, e.resourceId, e.details.from])).toEqual([
+            ['rsi.candidate_demoted', lost.candidate, 'canary:admin'], ['rsi.candidate_demoted', approved.candidate, 'approved'],
+        ]);
+        expect(mockAudit.mock.calls[0][0].details).toMatchObject({ by: 'system:retention', reasons: ['evidence_withdrawn'], step: 'demoted' });
+        expect(JSON.stringify([rows, mockAudit.mock.calls])).not.toContain('"off"');
         // 다음 회차에는 남길 것이 없다
         await purgeStored(pool);
-        expect(mockAudit).toHaveBeenCalledTimes(1);
+        expect(mockAudit).toHaveBeenCalledTimes(2);
+    });
+
+    it('근거를 잃은 지침의 글은 다시 제안될 수 있다 — 같은 루브릭과 같은 후보가 새로 들어간다', async () => {
+        const lost = await guidance(['off'], 'active');
+        const rubric = (await pool.query('SELECT content_hash FROM rsi_rubrics')).rows[0].content_hash;
+        await collection.turnOff('off');
+        await purgeStored(pool);
+        const hashes = (await pool.query(`SELECT r.content_hash, c.candidate_hash FROM rsi_rubrics r JOIN rsi_candidates c ON c.rubric_id = r.id`)).rows[0];
+        expect([hashes.content_hash === rubric, hashes.candidate_hash === lost.hash]).toEqual([false, false]);
+    });
+
+    it('끝난 지 오래된 지침은 기록만 남기고 붙들고 있던 증거를 놓아준다. 끝나지 않았거나 막 끝난 것은 증거도 남는다', async () => {
+        const [old, recent, live] = [await guidance(['on'], 'demoted'), await guidance(['on'], 'demoted'), await guidance(['on'], 'active')];
+        await pool.query(`UPDATE rsi_evidence SET recorded_at = NOW() - INTERVAL '400 days'`);
+        await pool.query(`UPDATE rsi_candidates SET updated_at = NOW() - INTERVAL '400 days' WHERE id = ANY($1::bigint[])`, [[old.candidate, live.candidate]]);
+        await purgeStored(pool);
+        expect((await pool.query(`SELECT p.id::text, (SELECT COUNT(*)::int FROM rsi_rubric_evidence l WHERE l.rubric_id = c.rubric_id) AS cited, r.status
+            FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id JOIN rsi_rubrics r ON r.id = c.rubric_id ORDER BY p.id`)).rows)
+            .toEqual([{ id: old.id, cited: 0, status: 'retired' }, { id: recent.id, cited: 1, status: 'draft' }, { id: live.id, cited: 1, status: 'draft' }]);
+        expect(await owners()).toEqual(['on', 'on']);
+        expect(mockAudit).not.toHaveBeenCalled();
+    });
+
+    it('지워진 관리자 계정의 id 는 승인·이력·정리 결정에서 비운다. 주기 작업의 이름과 남아 있는 관리자는 그대로다', async () => {
+        const { id } = await guidance(['on'], 'active');
+        await pool.query(`INSERT INTO users VALUES ('gone', 'admin')`);
+        const step = (by: string) => ({ stage: 'canary', by, at: '2026-12-01T00:00:00Z', reason: '넓힘' });
+        await pool.query('UPDATE rsi_promotions SET approved_by = $2, history = $3 WHERE id = $1', [id, 'gone', JSON.stringify(['gone', 'root', 'system:canary'].map(step))]);
+        await purgeStored(pool);
+        const read = async () => (await pool.query('SELECT approved_by, history FROM rsi_promotions')).rows[0];
+        expect((await read()).approved_by).toBe('gone');
+        await pool.query(`DELETE FROM users WHERE id = 'gone'`);
+        for (let i = 0; i < 2; i++) await purgeStored(pool);
+        expect(await read()).toEqual({ approved_by: 'deleted-account', history: ['deleted-account', 'root', 'system:canary'].map(step) });
     });
 
     it('감사 기록에 실패해도 정리는 끝까지 한다', async () => {

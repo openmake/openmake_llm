@@ -170,7 +170,16 @@ export class RsiCandidateRepository extends BaseRepository {
         );
         const purged = await this.query(
             `DELETE FROM rsi_candidates WHERE status IN ('expired', 'rejected', 'demoted') AND updated_at < NOW() - make_interval(days => $1)
+              AND NOT EXISTS (SELECT 1 FROM rsi_promotions p WHERE p.candidate_id = rsi_candidates.id)
               AND NOT EXISTS (SELECT 1 FROM rsi_gate_reports g JOIN rsi_candidates n ON n.id::text = g.report #>> '{remeasured,candidate_id}' WHERE g.candidate_id = rsi_candidates.id)`,
+            [retentionDays],
+        );
+        // 승인된 적이 있는 후보는 기록으로 남으므로, 끝난 지 오래되면 붙들고 있던 증거만 놓아준다 — 놓아준 증거는 보존 일수가 지났으면 이어지는 정리가 지운다
+        await this.query(
+            `DELETE FROM rsi_rubric_evidence l
+              WHERE EXISTS (SELECT 1 FROM rsi_candidates c JOIN rsi_promotions p ON p.candidate_id = c.id WHERE c.rubric_id = l.rubric_id)
+                AND NOT EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.rubric_id = l.rubric_id
+                                 AND (c.status NOT IN ('expired', 'rejected', 'demoted') OR c.updated_at >= NOW() - make_interval(days => $1)))`,
             [retentionDays],
         );
         return { expired: expired.rowCount ?? 0, purged: purged.rowCount ?? 0 };

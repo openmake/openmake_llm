@@ -10,6 +10,9 @@ import type { GuidanceItem, SourcedGuidance } from '../../rsi/guidance';
 import type { PromotionStage, PromotionStep } from '../../rsi/promotion';
 import { BaseRepository } from './base-repository';
 import { RELEASED_HASH } from './rsi-candidate-repository';
+
+/** 계정이 지워진 관리자의 자리에 적는 글 — 승인자 칸은 비울 수 없다 */
+export const DELETED_ACCOUNT = 'deleted-account';
 import type { RejectionStage } from './rsi-rejection-repository';
 
 export interface PromotionRow {
@@ -167,6 +170,25 @@ export class RsiPromotionRepository extends BaseRepository {
             [p.id, p.from.stage, p.from.canaryStage, p.by, p.reason, p.ledger.stage, [...p.ledger.reasons], p.mayReturn, jsonOrNull(p.observed)],
         );
         return result.rows.length > 0;
+    }
+
+    /** 승인됐거나 적용 중인데 근거가 하나도 남지 않은 것 — 근거를 낸 사람이 모두 떠났거나 수집을 껐다 */
+    async listUnsupported(): Promise<Array<{ id: string; candidate_id: string; stage: PromotionStage; canary_stage: RsiCanaryStage | null }>> {
+        const result = await this.query<{ id: string; candidate_id: string; stage: PromotionStage; canary_stage: RsiCanaryStage | null }>(
+            `SELECT p.id::text, p.candidate_id::text, p.stage, p.canary_stage FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id
+              WHERE p.stage <> 'demoted' AND NOT EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.rubric_id = c.rubric_id) ORDER BY p.id`);
+        return result.rows;
+    }
+
+    /** 계정이 지워진 관리자의 id 를 승인·이력·정리 결정에서 비운다 — 언제 어떻게 정했는지는 남는다. 주기 작업(system:…)은 계정이 아니다 */
+    async forgetAccounts(): Promise<number> {
+        const gone = (id: string): string => `(${id} IS NOT NULL AND ${id} NOT LIKE 'system:%' AND ${id} <> $1 AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = ${id}))`;
+        const promotions = await this.query(
+            `UPDATE rsi_promotions p SET approved_by = CASE WHEN ${gone('p.approved_by')} THEN $1 ELSE p.approved_by END,
+                    history = (SELECT jsonb_agg(CASE WHEN ${gone("h->>'by'")} THEN jsonb_set(h, '{by}', to_jsonb($1::text)) ELSE h END ORDER BY n) FROM jsonb_array_elements(p.history) WITH ORDINALITY t(h, n))
+              WHERE ${gone('p.approved_by')} OR EXISTS (SELECT 1 FROM jsonb_array_elements(p.history) h WHERE ${gone("h->>'by'")})`, [DELETED_ACCOUNT]);
+        const suggestions = await this.query(`UPDATE rsi_suggestions s SET decided_by = $1 WHERE ${gone('s.decided_by')}`, [DELETED_ACCOUNT]);
+        return (promotions.rowCount ?? 0) + (suggestions.rowCount ?? 0);
     }
 
     /** 이 후보가 합쳐서 대신하는 원본들의 승격 id — 합친 후보가 아니면 빈 목록. 평가의 후보 id 는 숫자가 아닐 수 있어 글로 견준다 */

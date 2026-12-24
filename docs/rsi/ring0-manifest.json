@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "01a24b4afb69922372bca302beaeca70fc42fb4475374748b027a43cb19a6656",
+  "ring0Hash": "5854cf63d3e6bba826c63c989b26b283529a8dbde301de46d570159bc1f391ac",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -45,7 +45,7 @@
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
-      "sha256": "f3c1d6f5a1f6dc85c25f98113c6918577c930870eda3bf6fd50cf2c01e3a105e"
+      "sha256": "449bcc8e6a7699566f8a783c74c8d1f1d3f38dc02f279f1b700bf4c42204d469"
     },
     "apps/api/src/data/repositories/rsi-suggestion-repository.ts": {
       "role": "gate",
@@ -411,7 +411,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "02cfcd0d40296ebaf086d2ed86e52829fdcc6dca05229e008fd60a4ad2f2aa19"
+      "sha256": "0e0b035bf6fec240d97b37f488c288734c2ccd1762bf73e1c3a3d2b712853a56"
     }
   },
   "history": [
@@ -574,6 +574,11 @@
       "date": "2026-12-24",
       "reason": "카나리 감시가 지침이 실린 답의 좋아요·싫어요를 함께 센다(보여 주기만 하고 판정에는 쓰지 않는다)",
       "ring0Hash": "01a24b4afb69922372bca302beaeca70fc42fb4475374748b027a43cb19a6656"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "근거를 낸 사용자가 모두 떠난 지침은 지우지 않고 강등해 승인·판정 기록을 남긴다(프로토콜 1.16)",
+      "ring0Hash": "5854cf63d3e6bba826c63c989b26b283529a8dbde301de46d570159bc1f391ac"
     }
   ]
 }

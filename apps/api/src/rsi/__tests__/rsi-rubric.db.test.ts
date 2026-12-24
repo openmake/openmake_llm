@@ -110,10 +110,10 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         await add({});
         await rubrics.insertDraft(record({ evidenceIds: ['1'] }));
         await pool.query(`UPDATE rsi_evidence SET recorded_at = NOW() - interval '91 days'`);
-        expect([await rubrics.purge(90), await evidence.purge(90)]).toEqual([{ purged: 0, lost: [] }, 1]);
+        expect([await rubrics.purge(90), await evidence.purge(90)]).toEqual([0, 1]);
         expect(await ids('rsi_evidence')).toEqual(['1']);
         await pool.query(`UPDATE rsi_rubrics SET created_at = NOW() - interval '91 days'`);
-        expect([await rubrics.purge(90), await evidence.purge(90)]).toEqual([{ purged: 1, lost: [] }, 1]);
+        expect([await rubrics.purge(90), await evidence.purge(90)]).toEqual([1, 1]);
     });
 
     it('계정을 지우면 그 사람의 증거로만 만든 루브릭은 정리되고, 다른 근거가 남은 것은 남는다', async () => {
@@ -122,7 +122,7 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         await rubrics.insertDraft(record({ evidenceIds: ['1'] }));
         await rubrics.insertDraft(record({ evidenceIds: ['1', '2'] }));
         await pool.query(`DELETE FROM users WHERE id = 'u1'`);
-        expect(await rubrics.purge(90)).toEqual({ purged: 1, lost: [] });
+        expect(await rubrics.purge(90)).toBe(1);
         expect(await ids('rsi_rubrics')).toEqual(['2']);
         await pool.query(`INSERT INTO users VALUES ('u1')`);
     });

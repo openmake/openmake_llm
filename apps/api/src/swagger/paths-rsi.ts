@@ -108,7 +108,7 @@ const canaryState = envelope({
 const collection = {
     collecting: { type: 'boolean', description: '이 사용자의 개선용 신호를 모으는가 — 바꾼 적이 없으면 true' },
     active: { type: 'boolean', description: '서버가 지금 신호를 모으고 있는가 — false 면 아무에게서도 모으지 않는다. 그래도 선택은 바꿀 수 있다' },
-    retention_days: { type: 'integer', minimum: 1, description: '모은 신호를 며칠 보관하는가' },
+    retention_days: { type: 'integer', minimum: 1, description: '모은 신호를 며칠 보관하는가 — 지침이나 그 초안의 근거로 쓰인 신호는 그것이 끝날 때까지 더 남는다. 수집을 끄거나 계정을 지우면 그것도 바로 지운다' },
 };
 const collectionResponse = (properties: Record<string, unknown>) => ({
     description: '수집 상태', content: { 'application/json': { schema: envelope({ type: 'object', required: Object.keys(properties), properties }) } },
@@ -143,7 +143,7 @@ export const rsiPaths = {
             tags: ['RSI'],
             summary: '개선용 신호 수집 켜고 끄기',
             description: '본인의 것만 바꾼다. API 키로는 바꿀 수 없다. 끄면 새 신호를 저장하지 않고(코드 에이전트가 올리는 것 포함) 이미 모은 것도 바로 지운다. '
-                + '이 사용자의 신호만을 근거로 만든 지침은 한 시간 안에 함께 지워지고, 시험 중인 지침도 받지 않는다. 다시 켜도 꺼 둔 동안의 신호는 모으지 않는다.',
+                + '이 사용자의 신호만을 근거로 만든 지침은 한 시간 안에 적용에서 빠지고(지침의 글과 승인 기록은 남지만 누구의 신호였는지는 남지 않는다), 시험 중인 지침도 받지 않는다. 다시 켜도 꺼 둔 동안의 신호는 모으지 않는다.',
             security: [{ bearerAuth: [] }],
             requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['collecting'], properties: { collecting: { type: 'boolean' } } } } } },
             responses: {

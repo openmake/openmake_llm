@@ -3,7 +3,7 @@
  * @description `rsi_rubrics`·`rsi_rubric_evidence`(243) — 루브릭으로 묶을 실패 증거 읽기, 초안 저장, 만료 정리. 검증은 rsi/rubric 이 한다.
  */
 import { RSI_EVIDENCE, type RsiCanaryStage } from '../../config/rsi';
-import { LIVE_STATUSES } from '../../rsi/candidate-types';
+import { PENDING_STATUSES } from '../../rsi/candidate-types';
 import type { EvidenceOutcome, EvidenceScopeType, EvidenceSignalType, EvidenceSurface } from '../../rsi/evidence-types';
 import type { PromotionStage } from '../../rsi/promotion';
 import { BaseRepository } from './base-repository';
@@ -47,19 +47,6 @@ export interface RubricListRow {
     evidence: number;
     users: number;
     has_candidate: boolean;
-}
-
-/** 근거가 모두 사라져 루브릭과 함께 지워진 승격 — 승인됐거나 적용 중이던 것 */
-export interface LostPromotion {
-    id: string;
-    candidate_id: string;
-    candidate_hash: string;
-    kind: string;
-    surface: string;
-    scope_type: string;
-    scope_id: string;
-    stage: PromotionStage;
-    canary_stage: RsiCanaryStage | null;
 }
 
 export class RsiRubricRepository extends BaseRepository {
@@ -127,22 +114,25 @@ export class RsiRubricRepository extends BaseRepository {
     }
 
     /**
-     * 후보로 이어지지 않은 채 보존 일수가 지난 루브릭과, 근거가 하나도 남지 않은 루브릭(계정 삭제나 수집 끄기로 증거가 사라진 것)을 지운다.
-     * 루브릭이 지워지면 후보와 승격도 함께 지워진다. 그때 사라지는 승격을 같은 문장에서 읽어 돌려준다 — 부르는 쪽이 기록을 남긴다.
+     * 후보로 이어지지 않은 채 보존 일수가 지난 루브릭과, 근거가 하나도 남지 않은 루브릭(계정 삭제나 수집 끄기로 증거가 사라진 것)을 지운다. 후보도 함께 지워진다.
+     * 승인된 적이 있는 지침의 루브릭은 지우지 않고 retired 로 둔다 — 지우면 승인·판정·강등의 기록까지 사라진다. 적용 중인 것은 부르는 쪽(rsi/retention)이 먼저 내린다.
+     * retired 는 내용의 해시를 놓아준다: 같은 실패가 다시 모이면 새 루브릭이 될 수 있다.
      */
-    async purge(retentionDays: number): Promise<{ purged: number; lost: LostPromotion[] }> {
-        const result = await this.query<{ purged: number; lost: LostPromotion[] }>(
-            `WITH gone AS (
-                DELETE FROM rsi_rubrics r
-                 WHERE (r.created_at < NOW() - make_interval(days => $1) AND NOT EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.rubric_id = r.id))
-                    OR NOT EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.rubric_id = r.id)
-             RETURNING r.id),
-             lost AS (
-                SELECT p.id::text, c.id::text AS candidate_id, c.candidate_hash, c.kind, c.surface, c.scope_type, c.scope_id, p.stage, p.canary_stage
-                  FROM gone JOIN rsi_candidates c ON c.rubric_id = gone.id JOIN rsi_promotions p ON p.candidate_id = c.id WHERE p.stage = ANY($2::text[]))
-             SELECT (SELECT COUNT(*)::int FROM gone) AS purged, COALESCE((SELECT jsonb_agg(lost ORDER BY lost.id) FROM lost), '[]') AS lost`,
-            [retentionDays, [...LIVE_STATUSES]],
-        );
-        return result.rows[0];
+    async purge(retentionDays: number): Promise<number> {
+        const unsupported = 'NOT EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.rubric_id = r.id)';
+        const promoted = 'EXISTS (SELECT 1 FROM rsi_candidates c JOIN rsi_promotions p ON p.candidate_id = c.id WHERE c.rubric_id = r.id)';
+        const result = await this.query(
+            `DELETE FROM rsi_rubrics r
+              WHERE (r.created_at < NOW() - make_interval(days => $1) AND NOT EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.rubric_id = r.id))
+                 OR (${unsupported} AND NOT ${promoted})`, [retentionDays]);
+        await this.query(
+            `UPDATE rsi_rubrics r SET status = 'retired', updated_at = NOW(), content_hash = encode(sha256(convert_to(r.content_hash || ':' || r.id, 'UTF8')), 'hex')
+              WHERE r.status <> 'retired' AND ${unsupported} AND ${promoted}
+                AND NOT EXISTS (SELECT 1 FROM rsi_candidates c JOIN rsi_promotions p ON p.candidate_id = c.id WHERE c.rubric_id = r.id AND p.stage <> 'demoted')`);
+        // 남은 루브릭에 딸린, 승인되지 않은 채 근거를 잃은 후보
+        await this.query(
+            `DELETE FROM rsi_candidates c USING rsi_rubrics r WHERE r.id = c.rubric_id AND c.status = ANY($1::text[]) AND ${unsupported}
+                AND NOT EXISTS (SELECT 1 FROM rsi_promotions p WHERE p.candidate_id = c.id)`, [[...PENDING_STATUSES]]);
+        return result.rowCount ?? 0;
     }
 }

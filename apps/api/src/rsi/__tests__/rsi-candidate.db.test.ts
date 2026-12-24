@@ -166,7 +166,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         await candidates.insert(record(id), 90);
         await pool.query(`UPDATE rsi_rubrics SET created_at = NOW() - INTERVAL '100 days'; UPDATE rsi_evidence SET recorded_at = NOW() - INTERVAL '100 days'`);
         expect(await candidates.expire(90)).toEqual({ expired: 0, purged: 0 });
-        expect((await rubrics.purge(90)).purged).toBe(0);
+        expect(await rubrics.purge(90)).toBe(0);
 
         await pool.query('UPDATE rsi_candidates SET expires_at = NOW()');
         // 승인된 것은 여기서 닫지 않는다 — 다시 쟀는지 보고 rsi/expiry 가 정한다
@@ -184,7 +184,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         await pool.query('DELETE FROM rsi_candidates WHERE id = $1', [again]);
         await pool.query(`UPDATE rsi_candidates SET updated_at = NOW() - INTERVAL '91 days'`);
         expect(await candidates.expire(90)).toEqual({ expired: 0, purged: 1 });
-        expect((await rubrics.purge(90)).purged).toBe(1);
+        expect(await rubrics.purge(90)).toBe(1);
         expect(await new RsiEvidenceRepository(pool).purge(90)).toBe(2);
     });
 

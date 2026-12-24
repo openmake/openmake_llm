@@ -469,8 +469,16 @@ type User = Awaited<ReturnType<E2eServer['createUser']>>;
         expect((await task(admin)).prompt).toContain(TASK_RULE);
     }, 30_000);
 
-    it.failing('끊긴 곳: 근거를 낸 계정이 모두 지워져도 적용 중이던 지침의 승인 기록은 남는다', async () => {
+    it('근거를 낸 계정이 모두 지워지면 적용 중이던 지침은 내려가고, 승인·판정·이력은 남되 지워진 계정의 id 는 없다', async () => {
         await round();
-        expect((await server.api('GET', `/api/admin/rsi/candidates/${candidate.task}`, admin.token)).status).toBe(200);
+        expect((await task(admin)).prompt).not.toContain(TASK_RULE);
+        const after = await detail(candidate.task);
+        expect(after.candidate.status).toBe('expired');
+        expect(after.gate).toMatchObject({ verdict: 'pass' });
+        expect(after.promotion.history.at(-1)).toMatchObject({ step: 'demoted', by: 'system:retention', reasons: ['evidence_withdrawn'] });
+        expect((await get('/api/admin/rsi/metrics')).canary.demotions[0]).toMatchObject({ candidate_id: candidate.task, from: 'active', reasons: ['evidence_withdrawn'] });
+        expect((await server.pool.query(`SELECT 1 FROM audit_logs WHERE action = 'rsi.candidate_demoted' AND resource_id = $1`, [candidate.task])).rows).toHaveLength(1);
+        const { rows: [{ people }] } = await server.pool.query(`SELECT jsonb_agg(DISTINCT by) AS people FROM (SELECT approved_by AS by FROM rsi_promotions UNION SELECT h->>'by' FROM rsi_promotions p, jsonb_array_elements(p.history) h) t`);
+        for (const user of [ann, ben, cat, approver]) expect(people).not.toContain(user.id);
     }, 30_000);
 });
