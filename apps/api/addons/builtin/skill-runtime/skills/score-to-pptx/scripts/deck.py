@@ -151,7 +151,7 @@ def render(pptx, out_dir, dpi=96):
             os.remove(os.path.join(out_dir, old))
     with tempfile.TemporaryDirectory(prefix='score-lo-') as profile:
         done = subprocess.run(['soffice', f'-env:UserInstallation=file://{profile}', '--headless', '--convert-to', 'pdf',
-                               '--outdir', out_dir, pptx], capture_output=True, text=True, timeout=110,
+                               '--outdir', out_dir, os.path.abspath(pptx)], capture_output=True, text=True, timeout=110,
                               # 작업 공간의 홈은 읽기 전용이다 — 프로필·캐시를 쓰지 못하면 soffice 가 시작하지 못한다(exit 77)
                               env={**os.environ, 'HOME': profile, 'XDG_CONFIG_HOME': profile, 'XDG_CACHE_HOME': profile})
     pdf = os.path.join(out_dir, os.path.splitext(os.path.basename(pptx))[0] + '.pdf')

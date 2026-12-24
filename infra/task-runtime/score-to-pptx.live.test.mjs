@@ -24,10 +24,10 @@ const SKILL = join(dirname(fileURLToPath(import.meta.url)), '../../apps/api/addo
 const TOOL = 'python3 /skill/scripts/score_deck.py';
 
 const SCORE = {
-    title: '시험 노래', key: 'G', time: '4/4', verses: [1, 2], verse_by: 'repeat',
+    title: '-시험 노래', key: 'G', time: '4/4', verses: [1, 2], verse_by: 'repeat',
     measures: [
-        { n: 1, src: '1-1-1', pickup: true, notes: 'D4/4', lyrics: { 1: '봄-', 2: '비' } },
-        { n: 2, src: '1-1-2', marks: ['repeat-start'], notes: 'G4/8 A4/8 B4/8. C5/16 D5/4 B4/4', lyrics: { 1: '이 오는 길 따라', 2: '가 오는 들 따라' } },
+        { n: 1, src: '1-1-1', pickup: true, notes: 'D4/4', lyrics: { 1: '봄-' } },
+        { n: 2, src: '1-1-2', marks: ['repeat-start'], notes: 'G4/8 A4/8 B4/8. C5/16 D5/4 B4/4', lyrics: { 1: '이 오는 길 따라', 2: '산에 오는 비를' } },
         { n: 3, src: '1-1-3', notes: 'A4/4t B4/4t C5/4t B4/2', lyrics: { 1: '꽃이 핀', 2: '새가 운' } },
         { n: 4, src: '1-1-4', ending: [1], marks: ['repeat-end'], notes: 'F#4/2. R/4', lyrics: { 1: '다' } },
         { n: 5, src: '1-2-1', ending: [2], notes: 'G4/2. R/4', lyrics: { 2: '다' } },
@@ -75,7 +75,7 @@ describe('악보 → PPTX 실증', { skip: !ENABLED && 'OMK_SCORE_LIVE_TEST=1 �
     it('부르는 순서대로 만들고, 그려서 검사를 통과한다', async () => {
         const plan = await sh(`${TOOL} plan --staff engrave --transpose A`);
         assert.equal(plan.code, 0, plan.stdout + plan.stderr);
-        const unread = await sh(`${TOOL} build --title 시험`);
+        const unread = await sh(`${TOOL} build`);
         assert.notEqual(unread.code, 0, '두 번째 판독 없이 만들어졌다');
         const build = await sh(`${TOOL} build --answered --title 시험`);
         assert.equal(build.code, 0, build.stdout + build.stderr);
@@ -85,7 +85,24 @@ describe('악보 → PPTX 실증', { skip: !ENABLED && 'OMK_SCORE_LIVE_TEST=1 �
         const lyrics = await sh(`python3 -c "
 from pptx import Presentation
 print(''.join(s.text_frame.text for p in Presentation('시험.pptx').slides for s in p.shapes if s.has_text_frame).replace(' ', ''))"`);
-        assert.equal(lyrics.stdout.trim(), '봄이오는길따라꽃이핀다가오는들따라새가운다노래하자다함께노래하자다함끝');
+        assert.equal(lyrics.stdout.trim(), '봄이오는길따라꽃이핀다산에오는비를새가운다노래하자다함께노래하자다함끝');
+    });
+
+    it("'-' 로 시작하는 곡명도 파일 이름과 옵션이 섞이지 않는다", async () => {
+        const build = await sh(`${TOOL} build --answered`);
+        assert.equal(build.code, 0, build.stdout + build.stderr);
+        assert.match(build.stdout, /만듦: 시험_노래\.pptx/);
+        assert.equal((await sh(`cp 시험.pptx ./-draft.pptx && ${TOOL} verify -- -draft.pptx`)).code, 0);
+    });
+
+    it('부를 절의 가사가 없으면 분할표도 PPTX 도 만들지 않는다', async () => {
+        const broken = { ...SCORE, measures: SCORE.measures.map((m) => (m.n === 3 ? { ...m, lyrics: { 1: '꽃이 핀' } } : m)) };
+        await sh('mkdir -p /tmp/broken/.score && cat > /tmp/broken/.score/score.json && cp .score/plan.json /tmp/broken/.score/', JSON.stringify(broken));
+        for (const step of ['check', 'plan --staff engrave', 'build --answered']) {
+            const r = await sh(`cd /tmp/broken && ${TOOL} ${step}`);
+            assert.notEqual(r.code, 0, step);
+            assert.match(r.stdout + r.stderr, /2절 가사가 없습니다/, step);
+        }
     });
 
     it('빈 그림이 끼어든 PPTX 는 검사가 잡는다', async () => {
