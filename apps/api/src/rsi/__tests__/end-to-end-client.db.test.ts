@@ -279,7 +279,7 @@ const repoOf = (user: User, n = 0): { type: 'repo'; id: string } => ({ type: 're
         expect(rubrics.map((r: { surface: string }) => r.surface)).toContain('agent_task');
     });
 
-    it.failing('끊긴 곳: 수집을 끈 사용자가 올린 증거는 받지 않는다', async () => {
+    it('수집을 끈 사용자가 올린 증거는 받지 않는다', async () => {
         await ok(server.api('PUT', '/api/rsi/collection', ben.token, { collecting: false }));
         expect(await upload(ben, [{ task_ref: 'after-off' }])).toEqual({ accepted: 0, dropped: 1 });
         expect(await upload(ann, [{ task_ref: 'after-off' }])).toEqual({ accepted: 1, dropped: 0 });

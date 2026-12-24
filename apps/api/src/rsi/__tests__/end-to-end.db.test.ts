@@ -285,7 +285,7 @@ const SETTLE_MS = 300;
         ]));
     }, 60_000);
 
-    it.failing('끊긴 곳: 사용자가 자기 신호의 수집을 끌 수 있다', async () => {
+    it('사용자가 자기 신호의 수집을 끌 수 있다', async () => {
         expect((await server.api('GET', '/api/rsi/collection', ann.token)).status).toBe(200);
     });
 
