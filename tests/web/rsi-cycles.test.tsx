@@ -136,7 +136,7 @@ test('오래 끝나지 않는 사이클은 상한까지만 묻고 알린다 — 
   const reads = () => v.calls.filter((c) => c.path.startsWith(`${BASE}/cycles?`)).length;
   const notice = () => testId(v, 'rsi-cycle-poll-stopped');
   try {
-    assert.equal(notice(), null, '묻는 동안에는 알리지 않는다');
+    assert.ok(notice() === null, '묻는 동안에는 알리지 않는다');
     await v.until(() => notice() !== null, '멈춤을 알림');
     assert.ok(reads() >= 3, `상한 전에는 되풀이해 묻는다: ${reads()}`);
     await v.settle(60);
@@ -149,7 +149,7 @@ test('오래 끝나지 않는 사이클은 상한까지만 묻고 알린다 — 
     await v.type(input(v), '50000');
     await v.click(start(v));
     await v.until(() => card(v, '8') !== null, '새 사이클');
-    assert.equal(notice(), null, '새 사이클은 처음부터 지켜본다');
+    assert.ok(notice() === null, '새 사이클은 처음부터 지켜본다');
     const fresh = reads();
     await v.until(() => reads() >= fresh + 2, '새 사이클을 되풀이해 물음');
     assert.deepEqual(v.intlErrors, []);
@@ -184,6 +184,6 @@ test('돈 사이클이 없으면 빈 상태이고, 목록 경로가 없는 서�
   try {
     await old.until(() => old.text().includes(t.state.unavailable), '없는 기능');
     assert.ok(testId(old, 'rsi-cycle-run'));
-    assert.equal(old.window.document.querySelector('[role="alert"]'), null);
+    assert.ok(old.window.document.querySelector('[role="alert"]') === null);
   } finally { await old.cleanup(); }
 });

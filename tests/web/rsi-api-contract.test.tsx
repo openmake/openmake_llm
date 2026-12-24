@@ -106,7 +106,7 @@ for (const [name, ui, parts] of SCREENS) {
       const text = v.text();
       for (const part of parts) assert.ok(text.includes(part), `${part} — ${text.slice(0, 600)}`);
       assert.ok(!/NaN|undefined|Invalid Date/.test(text), text);
-      assert.equal(v.window.document.querySelector('[role="alert"]'), null);
+      assert.ok(v.window.document.querySelector('[role="alert"]') === null);
       assert.deepEqual(v.intlErrors, []);
     } finally { await v.cleanup(); }
   });

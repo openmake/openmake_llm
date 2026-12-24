@@ -55,7 +55,7 @@ test('합치기: 원본들과 합친 글을 나란히 보이고, 받아들이면
     const draft = testId(v, 'rsi-merge-draft')!.textContent!;
     for (const part of ['합친 지침 <i>글</i>', '같은 말을 줄인다', 'model-a']) assert.ok(draft.includes(part), `글자 그대로: ${part}`);
     assert.ok(!draft.includes('지침 31'));
-    assert.equal(c.querySelector('b, i'), null);
+    assert.ok(c.querySelector('b, i') === null);
     assert.equal(c.querySelectorAll('[data-decision="accept"]').length, 1);
     await v.click(accept(c)!);
     assert.ok(dialog(v)!.textContent!.includes(s.mergeConfirm));
@@ -84,7 +84,7 @@ test('충돌: 강등할 쪽을 고르고, 그 글을 확인한 뒤 고른 후보
     await confirmWith(v, '32 가 낡음');
     await v.until(() => dialog(v) === null, '닫힘');
     assert.deepEqual(posts(v), [['/suggestions/2/accept', { reason: '32 가 낡음', retire: '32' }]]);
-    assert.equal(testId(v, 'rsi-merged'), null, '생긴 후보가 없다');
+    assert.ok(testId(v, 'rsi-merged') === null, '생긴 후보가 없다');
   } finally { await v.cleanup(); }
 });
 
@@ -127,8 +127,8 @@ test('결정한 제안: 누가 왜 정했는지와 생긴 후보를 보이고 �
     const c = card(v, '1')!;
     assert.ok(c.textContent!.includes(s.statuses.accepted) && testId(v, 'rsi-decided')!.textContent!.includes('<b>겹침</b>'));
     assert.ok([...c.querySelectorAll('a')].some((a) => a.getAttribute('href') === '/admin/rsi?candidate=57'));
-    assert.equal(c.querySelector('button'), null);
-    assert.equal(testId(v, 'rsi-merge-draft'), null, '결정하면 합친 글은 지워진다');
+    assert.ok(c.querySelector('button') === null);
+    assert.ok(testId(v, 'rsi-merge-draft') === null, '결정하면 합친 글은 지워진다');
   } finally { await v.cleanup(); }
 });
 
@@ -155,10 +155,10 @@ test('정리 제안과 이슈 초안을 섞지 않는다 — 아직 모르는 �
   const mixed = { [LIST]: () => ok({ suggestions: [issue(), retire(), suggestion('9', 'split')] }) };
   const v = await open(<SuggestionsView />, mixed);
   try {
-    assert.equal(card(v, '20'), null);
+    assert.ok(card(v, '20') === null);
     assert.ok(card(v, '3'));
     assert.ok(card(v, '9')!.textContent!.includes('split'));
-    assert.equal(accept(card(v, '9')), null);
+    assert.ok(accept(card(v, '9')) === null);
     assert.ok(dismiss(card(v, '9')));
   } finally { await v.cleanup(); }
   const issues = await open(<IssueDraftsView />, mixed);
@@ -177,7 +177,7 @@ test('이슈 초안: 글을 그리지 않고 그대로 보이며, 제목과 본�
   try {
     const c = card(v, '20')!;
     for (const part of ['변환 도구가 시간을 넘긴다', '## 무엇이 잘못되나\n<img src=x> [링크](https://example.com)', t.issues.readFirst, t.issues.reasons.widespread_error, `${t.detail.rubric} #8`, 'model-a']) assert.ok(c.textContent!.includes(part), part);
-    assert.equal(c.querySelector('img, h2, a'), null, '모델이 쓴 글을 HTML·링크로 바꾸지 않는다');
+    assert.ok(c.querySelector('img, h2, a') === null, '모델이 쓴 글을 HTML·링크로 바꾸지 않는다');
     await v.click(v.byText('button', t.issues.copyTitle)!);
     await v.click(v.byText('button', t.issues.copyBody)!);
     assert.deepEqual(writes, [issue().issue!.title, issue().issue!.body]);
@@ -205,7 +205,7 @@ test('이슈 초안을 물리면 글이 지워진다고 먼저 알리고, 지워
     assert.ok(dialog(v)!.textContent!.includes(t.issues.dismissConfirm));
     await confirmWith(v, '이미 고침');
     await v.until(() => v.text().includes(t.issues.erased), '지워진 초안');
-    assert.equal(card(v, '20')!.querySelector('button'), null);
+    assert.ok(card(v, '20')!.querySelector('button') === null);
     assert.ok(card(v, '20')!.textContent!.includes(t.issues.untitled));
   } finally { await v.cleanup(); }
 });

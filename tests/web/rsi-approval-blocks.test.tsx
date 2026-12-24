@@ -37,7 +37,7 @@ test('앵커가 되풀이해 깨진 후보: 게이트 맨 위에서 승인할 �
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
   const once = await open(detail({ gate: gate({ breaks: { sealed: [], anchor: ['agent-task/case-c'], anchor_repeated: [] } }) }));
-  try { assert.equal(testId(once, 'rsi-anchor-repeated'), null); } finally { await once.cleanup(); }
+  try { assert.ok(testId(once, 'rsi-anchor-repeated') === null); } finally { await once.cleanup(); }
   // 규칙이 바뀌기 전에 난 판정에는 되풀이해 깨진 케이스가 있어도 보류가 아니다
   const older = await open(detail({ gate: gate({ breaks: { sealed: [], anchor: ['agent-task/case-c'], anchor_repeated: ['agent-task/case-c'] } }) }));
   try {
@@ -57,7 +57,7 @@ test('판정한 뒤에 규칙이 바뀐 후보: 통과라고 적혀 있어도 �
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
   const now = await open(detail());
-  try { assert.equal(testId(now, 'rsi-outdated'), null); } finally { await now.cleanup(); }
+  try { assert.ok(testId(now, 'rsi-outdated') === null); } finally { await now.cleanup(); }
 });
 
 test('본 내용의 지문이 없으면: 승인을 보내지 않고 새로 고침을 안내한다 — 받으면 승인할 수 있다', async () => {
