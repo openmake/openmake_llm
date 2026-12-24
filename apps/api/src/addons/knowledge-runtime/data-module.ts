@@ -10,11 +10,11 @@
  * @module addons/knowledge-runtime/data-module
  */
 import type { AddonDataModule } from '../../runtime-ports/addon-data';
-import { erasePersonalSpaces, exportPersonalSpaces } from './account-data';
+import { erasePersonalSpaces, exportSpaces } from './account-data';
 import { kdb } from './db';
 
 export const knowledgeDataModule: AddonDataModule = {
-    exportUserData: exportPersonalSpaces,
+    exportUserData: exportSpaces,
     onUserDelete: erasePersonalSpaces,
 
     async isMemoryIsolatedSession(_userId, sessionId) {

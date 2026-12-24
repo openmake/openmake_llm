@@ -3,6 +3,9 @@
  * (FK 가 없거나 ON DELETE SET NULL). add-on 이 소유한 표는 각 add-on 의 데이터 모듈(onUserDelete)이 맡는다.
  * user-manager.ts 에서 분리(파일 크기 가드).
  *
+ * 사용자 id 를 담는 열을 새로 만들면 여기에 넣거나, 남기는 이유를 `__tests__/user-manager-row-cleanup-coverage.db.test.ts` 에 적는다 —
+ * 그 시험이 실제 스키마의 열을 이 목록과 대조한다(목록을 손으로만 관리해 표 11개가 빠져 있었다, 보안 점검 후속).
+ *
  * 부르는 쪽(UserManager.deleteUser)의 트랜잭션 안에서만 쓴다 — 하나라도 실패하면 삭제 전체가 되돌려진다.
  *
  * @module data/user-manager-row-cleanup
@@ -30,7 +33,32 @@ const DELETE_USER_ROWS: readonly string[] = [
     'DELETE FROM conversation_debug_queue WHERE user_id = $1',
     'DELETE FROM chat_requests WHERE user_id = $1',
     'DELETE FROM push_subscriptions_store WHERE user_id = $1',
+    // FK 없는 표 — 코드 실행의 출력, 답변에서 뽑은 주장, 예약 실행의 오류 글(예약은 CASCADE 로 지워져도 이력은 남는다)
+    'DELETE FROM artifact_executions WHERE user_id = $1',
+    'DELETE FROM chat_grounding_gate_log WHERE user_id = $1',
+    'DELETE FROM agent_task_schedule_runs WHERE user_id = $1',
+    // 추가 한도 — 쓸 사람이 없으면 뜻이 없다
+    `DELETE FROM quota_grants WHERE subject_type = 'user' AND subject_id = $1`,
     'DELETE FROM conversation_sessions WHERE user_id = $1',
+];
+
+/** user_id 를 비울 수 없는(NOT NULL) 지표 표에서 지운 사용자를 가리키는 값 — 사용자 id 는 시퀀스 번호라 겹치지 않는다 */
+export const DELETED_USER_ID = 'deleted-user';
+
+/**
+ * 글 없이 지표만 담은 표 — 행을 지우면 모델 상태·게이트 보정·운영 통계가 바뀌므로 사용자 참조만 뗀다.
+ * 매개변수는 사용자 id 하나.
+ */
+const ANONYMIZE_USER_ROWS: readonly string[] = [
+    'UPDATE llm_request_metrics SET user_id = NULL WHERE user_id = $1',
+    'UPDATE server_external_key_usage SET caller_user_id = NULL WHERE caller_user_id = $1',
+    // 질문 앞부분(087)은 글이라 함께 비운다
+    'UPDATE orchestration_dispatch_decisions SET user_id = NULL, query_preview = NULL WHERE user_id = $1',
+    `UPDATE chat_task_gate_log SET user_id = '${DELETED_USER_ID}' WHERE user_id = $1`,
+    `UPDATE browser_action_metrics SET user_id = '${DELETED_USER_ID}' WHERE user_id = $1`,
+    `UPDATE conversation_audit_log SET user_id = '${DELETED_USER_ID}' WHERE user_id = $1`,
+    // 월 명세서 — 비용 원장과 같이 금액은 남긴다. (대상, 기간)이 유일해야 해서 행 번호로 바꾼다
+    `UPDATE billing_statements SET subject_id = 'anonymized:' || id::text WHERE subject_type = 'user' AND subject_id = $1`,
 ];
 
 /**
@@ -44,8 +72,10 @@ const ANONYMIZE_COST_LEDGER = `
                                   THEN 'anonymized:' || id::text ELSE idempotency_key END
      WHERE user_id = $1`;
 
+/** 이 모듈이 돌리는 문장 전부 — 스키마 대조 시험용 */
+export const USER_ROW_STATEMENTS: readonly string[] = [...DELETE_USER_ROWS, ...ANONYMIZE_USER_ROWS, ANONYMIZE_COST_LEDGER];
+
 /** 사용자 행을 지우기 전에 부른다 */
 export async function deleteUserRows(client: Pick<PoolClient, 'query'>, userId: string): Promise<void> {
-    for (const sql of DELETE_USER_ROWS) await client.query(sql, [userId]);
-    await client.query(ANONYMIZE_COST_LEDGER, [userId]);
+    for (const sql of USER_ROW_STATEMENTS) await client.query(sql, [userId]);
 }

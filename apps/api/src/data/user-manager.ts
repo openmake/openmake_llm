@@ -25,7 +25,7 @@ import { getAgentLearningSystem } from '../agents/learning';
 import { collectDeletedUserFiles, removeDeletedUserFiles } from './user-manager-file-cleanup';
 import { deleteUserRows } from './user-manager-row-cleanup';
 import { isLockoutActive, recordFailedLogin, recordSuccessfulLogin, selectLoginRow } from './user-login-lockout';
-import { cutTokensWith, raiseTokensValidAfter, updateUsersInvalidatingTokens } from './user-manager-token-invalidation';
+import { cutTokensWith, raiseTokensValidAfter, updateUserInvalidatingTokens } from './user-manager-token-invalidation';
 import { emitRevokedIfUpdated, emitUserAuthRevoked, prepareUpdateUserRevocations } from './user-manager-auth-revocation';
 import { withTransaction } from './retry-wrapper';
 import { assertNotLastActiveAdmin } from './last-admin-guard';
@@ -182,10 +182,9 @@ class UserManagerImpl {
                 const cfgAdminPassword = getConfig().adminPassword;
                 if (cfgAdminPassword) {
                     const passwordHash = await bcrypt.hash(cfgAdminPassword, BCRYPT_ROUNDS);
-                    await updateUsersInvalidatingTokens(
-                        'role = $1, password_hash = $2, updated_at = $3', 'username = $4',
-                        ['admin', passwordHash, new Date().toISOString(), adminEmail]
-                    );
+                    await updateUserInvalidatingTokens(existingEmail.rows[0].id, {
+                        role: 'admin', password_hash: passwordHash, updated_at: new Date().toISOString(),
+                    });
                     await pool.query('DELETE FROM users WHERE username = $1 AND role = $2', ['admin', 'admin']);
                     logger.info(`[UserManager] ✅ 관리자 권한 이전 완료: admin 삭제, ${adminEmail} → admin 역할`);
                 }
@@ -195,10 +194,9 @@ class UserManagerImpl {
                 const cfgAdminPassword = getConfig().adminPassword;
                 if (cfgAdminPassword) {
                     const passwordHash = await bcrypt.hash(cfgAdminPassword, BCRYPT_ROUNDS);
-                    await updateUsersInvalidatingTokens(
-                        'username = $1, email = $2, password_hash = $3, updated_at = $4', 'username = $5 AND role = $6',
-                        [adminEmail, adminEmail, passwordHash, new Date().toISOString(), 'admin', 'admin']
-                    );
+                    await updateUserInvalidatingTokens(legacyAdmin.rows[0].id, {
+                        username: adminEmail, email: adminEmail, password_hash: passwordHash, updated_at: new Date().toISOString(),
+                    });
                     logger.info(`[UserManager] ✅ 관리자 계정 마이그레이션 완료: admin → ${adminEmail}`);
                 }
                 return;
@@ -208,10 +206,9 @@ class UserManagerImpl {
                     const cfgAdminPassword = getConfig().adminPassword;
                     if (cfgAdminPassword) {
                         const passwordHash = await bcrypt.hash(cfgAdminPassword, BCRYPT_ROUNDS);
-                        await updateUsersInvalidatingTokens(
-                            'role = $1, password_hash = $2, updated_at = $3', 'username = $4',
-                            ['admin', passwordHash, new Date().toISOString(), adminEmail]
-                        );
+                        await updateUserInvalidatingTokens(existingEmail.rows[0].id, {
+                            role: 'admin', password_hash: passwordHash, updated_at: new Date().toISOString(),
+                        });
                         logger.info(`[UserManager] ✅ ${adminEmail} 관리자 역할 부여 완료`);
                     }
                 }

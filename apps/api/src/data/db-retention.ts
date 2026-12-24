@@ -11,7 +11,7 @@
  * - external_provider_models_cache  : 7일 이상 stale 항목 정리 (TTL 만료 후 누적 방지)
  * - consent_logs                    : CONSENT_PII_RETENTION_DAYS(기본 90일) 초과 ip/ua NULL (GDPR Article 5(1)(c))
  * - audit_logs                      : AUDIT_PII_RETENTION_DAYS(기본 90일) 초과 ip/ua NULL + details.actor 제거
- * - audit_logs (login.succeeded)    : AUDIT_LOGIN_SUCCESS_RETENTION_DAYS(기본 90일) 초과 행 삭제 — 이 action 만, 다른 감사 기록은 삭제하지 않음
+ * - audit_logs (login.succeeded)    : AUDIT_LOGIN_SUCCESS_RETENTION_DAYS(기본 90일) 초과 행 삭제 — 이 action 만(미확인 계정의 OAuth 로그인은 남긴다), 다른 감사 기록은 삭제하지 않음
  * - audit_logs (security.authz_denied): AUDIT_AUTHZ_DENIED_RETENTION_DAYS(기본 30일) 초과 행 삭제 — 403 인가 실패 기록(S10)만
  * - alert_history                   : ALERT_PII_RETENTION_DAYS(기본 90일) 초과 data.actor/ipAddress/userAgent 제거
  * - add-on 소유 테이블              : 각 add-on 데이터 모듈의 retention 작업 (예: MCP 인스턴스 이력 — MCP_INSTANCE_RETENTION_DAYS)
@@ -22,7 +22,9 @@
  * @module data/db-retention
  */
 
+import type { Pool } from 'pg';
 import { getUnifiedDatabase } from './models/unified-database';
+import { OAUTH_LOGIN_SUCCEEDED_SQL } from './user-delegated-access';
 import { getAddonDataModules } from '../addon-host/addon-data';
 import { INSTALL_PLAN } from '../config/install';
 import { createLogger } from '../utils/logger';
@@ -31,6 +33,24 @@ const logger = createLogger('DbRetention');
 
 /** 정리 주기: 1시간 (밀리초) */
 const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
+
+/**
+ * 보존 기간이 지난 성공 로그인 기록을 지운다. 이메일 소유가 아직 확인되지 않은 계정의 OAuth 로그인 기록은 남긴다 — 다음 OAuth 로그인 때
+ * 주인이 쓰던 계정인지 가리는 근거다(hasPriorOAuthLogin). 지우면 오래 로그인하지 않은 주인의 예약·트리거가 꺼진다.
+ * 그 로그인으로 계정이 확인되면 다음 정리 때 지워진다. IP·기기 정보는 남긴 행에서도 PII 익명화가 지운다.
+ * @returns 지운 행 수
+ */
+export async function purgeLoginAudit(pool: Pick<Pool, 'query'>, days: number): Promise<number> {
+    const result = await pool.query(
+        `DELETE FROM audit_logs
+         WHERE action = 'login.succeeded'
+           AND timestamp < NOW() - ($1 || ' days')::interval
+           AND NOT (COALESCE(${OAUTH_LOGIN_SUCCEEDED_SQL}, FALSE)
+                AND EXISTS (SELECT 1 FROM users u WHERE u.id = audit_logs.user_id AND u.email_verified_at IS NULL))`,
+        [days.toString()],
+    );
+    return result.rowCount ?? 0;
+}
 
 /**
  * 만료된 레코드를 정리합니다.
@@ -193,14 +213,9 @@ async function runRetention(): Promise<void> {
             10,
         );
         if (Number.isFinite(loginAuditRetentionDays) && loginAuditRetentionDays > 0) {
-            const loginAuditResult = await pool.query(
-                `DELETE FROM audit_logs
-                 WHERE action = 'login.succeeded'
-                   AND timestamp < NOW() - ($1 || ' days')::interval`,
-                [loginAuditRetentionDays.toString()]
-            );
-            if ((loginAuditResult.rowCount ?? 0) > 0) {
-                logger.info(`[DbRetention] 성공 로그인 감사 기록 ${loginAuditResult.rowCount}건 정리 완료 (${loginAuditRetentionDays}일 초과)`);
+            const purged = await purgeLoginAudit(pool, loginAuditRetentionDays);
+            if (purged > 0) {
+                logger.info(`[DbRetention] 성공 로그인 감사 기록 ${purged}건 정리 완료 (${loginAuditRetentionDays}일 초과)`);
             }
         }
 
