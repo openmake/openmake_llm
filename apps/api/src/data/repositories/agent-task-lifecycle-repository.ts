@@ -14,6 +14,7 @@ import { AGENT_TASK_PARKED_REASON, AGENT_TASK_PARK_REASONS, AGENT_TASK_MODEL_WAI
 import type { ParkedTaskRow, ParkedListOptions } from './agent-task-park-repository';
 import { decidedAfterTakeoverBoundarySql, withTransitionEventSql } from './agent-task-event-sql';
 import { classifyAgentTaskFailure } from '../../config/agent-task-failure-class';
+import { lockActiveTaskOwner } from '../active-account-lock';
 
 /** 마지막 전이 이벤트의 열 — 주차 표식(사유·id·시각)을 읽는다. */
 const lastEventSql = (col: string, alias = 't'): string =>
@@ -192,20 +193,26 @@ export class AgentTaskLifecycleRepository extends BaseRepository {
      * lease: 같은 문장에서 실행 소유권도 쓴다 — claim 과 running 사이에서 죽어도 소유권 점검·부팅 복구가 이 pending 을 다시 잡는다
      * (2026-10-22 R2). 소유권 있는 pending(진행 중이던 claim)도 복구 대상이다 — 단 소유권이 지났거나 내 것일 때만(목록을 읽은 뒤 다른 서버가
      * 가져가 다시 claim 했으면 0행 — 두 곳이 같이 디스패치하지 않게). 소유권을 끄거나 176 적용 전이면 lease 없이 종전 문장.
+     *
+     * 같은 트랜잭션에서 주인의 계정을 먼저 잠근다 — 재시작 마킹(failed)은 계정 닫기가 취소하는 상태가 아니라서, 잠그지 않으면 닫힌
+     * 계정의 작업을 되살린다(data/active-account-lock).
+     * @throws AccountInactiveError 주인의 계정이 꺼졌을 때
      */
     async claimAgentTaskForRecovery(taskId: string, expectedPrev?: string, lease?: { owner: string; leaseMs: number }): Promise<boolean> {
         const claimOrphan = lease ? ` OR ${reclaimableOrphanSql('o.prev', 'o.lease_until', 'o.lease_owner', '$3')}` : '';
-        const result = await this.query<{ prev: string }>(
-            `UPDATE agent_tasks t
+        const sql = `UPDATE agent_tasks t
              SET status = 'pending', error = NULL, failure_class = NULL, completed_at = NULL, updated_at = NOW()${lease ? leaseSetSql(3) : ''}
              FROM (SELECT id, status AS prev${lease ? ', lease_until, lease_owner' : ''} FROM agent_tasks WHERE id = $1 FOR UPDATE) o
              WHERE t.id = o.id AND ((o.prev IN ('running', 'paused', 'queued') AND NOT ${parkedTaskCondition('t')})${claimOrphan}
                 OR (o.prev = 'failed' AND t.error = 'server restarted')) AND ($2::text IS NULL OR o.prev = $2)
-             RETURNING o.prev`,
-            lease ? [taskId, expectedPrev ?? null, lease.owner, lease.leaseMs / 1000] : [taskId, expectedPrev ?? null]
-        );
-        if ((result.rowCount ?? 0) === 0) return false;
-        await this.recordEvent(taskId, result.rows[0]?.prev, 'pending', 'boot recovery claim');
+             RETURNING o.prev`;
+        const claimed = await this.inTransaction('claimAgentTaskForRecovery', async (tx) => {
+            await lockActiveTaskOwner(tx, taskId);
+            return (await tx.query(sql, lease ? [taskId, expectedPrev ?? null, lease.owner, lease.leaseMs / 1000] : [taskId, expectedPrev ?? null]))
+                .rows[0] as { prev: string } | undefined;
+        });
+        if (!claimed) return false;
+        await this.recordEvent(taskId, claimed.prev, 'pending', 'boot recovery claim');
         return true;
     }
 
