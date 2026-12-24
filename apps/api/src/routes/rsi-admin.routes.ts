@@ -45,6 +45,7 @@ import { CANDIDATE_STATUSES } from '../rsi/candidate-types';
 import { cycleBlockedBy, startRsiCycle } from '../rsi/cycle';
 import { EVIDENCE_SCOPE_TYPES, EVIDENCE_SURFACES } from '../rsi/evidence-types';
 import { judgeCandidate } from '../rsi/gate-runner';
+import { collectingSince } from '../rsi/collecting-since';
 import { rsiConflict } from '../rsi/conflict';
 import { readKillSwitch, setKillSwitch } from '../rsi/kill-switch';
 import { rsiMetrics } from '../rsi/metrics';
@@ -128,7 +129,7 @@ router.post('/kill-switch', validate(killSwitchSchema), asyncHandler(async (req:
 
 router.get('/evidence/coverage', validateQuery(coverageQuerySchema), asyncHandler(async (req: Request, res: Response) => {
     const { hours } = coverageQuerySchema.parse(req.query);
-    const { terminal, recorded } = await new RsiEvidenceRepository(getPool()).agentTaskCoverage(hours);
+    const { terminal, recorded } = await new RsiEvidenceRepository(getPool()).agentTaskCoverage(hours, getConfig().rsi.enabled ? await collectingSince(getPool()) : null);
     res.json(success({ hours, terminal, recorded, ratio: terminal === 0 ? null : recorded / terminal }));
 }));
 

@@ -35,11 +35,16 @@ const event = {
 const send = (events: unknown, over: object = {}) => request(app).post('/api/rsi/evidence').send({ client: 'omk-code', client_version: '0.4.0', events, ...over });
 /** INSERT 로 간 행 — 없으면 빈 목록 */
 const stored = () => mockQuery.mock.calls.filter(([sql]) => String(sql).includes('INSERT INTO rsi_evidence')).flatMap(([, [rows]]) => JSON.parse(rows));
+/** 오래전에 관리자 화면에서 켰다 */
+const enabledRow = { rows: [{ key: 'RSI_ENABLED', value: 'true', is_secret: false, updated_at: new Date('2020-01-01T00:00:00Z'), updated_by: null }], rowCount: 1 };
 /** kill-switch 행을 읽는 질의에 답한다 */
 const killSwitch = (value?: string) => {
     clearKillSwitchCache();
-    mockQuery.mockImplementation(async (sql: string) => (/system_settings/.test(sql) && value !== undefined
-        ? { rows: [{ key: 'RSI_KILL_SWITCH', value, updated_at: new Date(), updated_by: null }], rowCount: 1 } : { rows: [], rowCount: 0 }));
+    mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
+        if (params?.[0] === 'RSI_ENABLED') return enabledRow;
+        return /system_settings/.test(sql) && value !== undefined
+            ? { rows: [{ key: 'RSI_KILL_SWITCH', value, updated_at: new Date(), updated_by: null }], rowCount: 1 } : { rows: [], rowCount: 0 };
+    });
 };
 
 beforeEach(() => { mockQuery.mockReset(); killSwitch(); });
@@ -90,7 +95,8 @@ describe('/api/rsi/canary', () => {
 });
 
 /** 수집을 끈(또는 다시 켠) 사용자로 답한다 */
-const preference = (collecting: boolean, changedAt = new Date()) => mockQuery.mockImplementation(async (sql: string) => {
+const preference = (collecting: boolean, changedAt = new Date()) => mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
+    if (params?.[0] === 'RSI_ENABLED') return enabledRow;
     if (/^SELECT collecting/.test(sql)) return { rows: [{ collecting, changed_at: changedAt }], rowCount: 1 };
     return { rows: sql.includes('AS deleted') ? [{ deleted: 3 }] : [], rowCount: 0 };
 });
@@ -160,6 +166,11 @@ describe('POST /api/rsi/evidence', () => {
             const mixed = await send([{ ...event, ts: '2026-12-01T01:02:03Z' }, { ...event, ts: '2026-12-01T01:02:05Z' }]);
             expect(mixed.body.data).toEqual({ accepted: 1, dropped: 1, collecting: true });
             expect(stored().map((row) => row.ts)).toEqual(['2026-12-01T01:02:05.000Z']);
+        });
+
+        it('서버가 신호를 모으기 전에 난 것은 버린다 — 클라이언트가 밀린 것을 한꺼번에 올려도 그렇다', async () => {
+            const r = await send([{ ...event, ts: '2019-12-31T23:59:59Z' }, { ...event, ts: '2020-01-01T00:00:01Z' }]);
+            expect(r.body.data).toEqual({ accepted: 1, dropped: 1, collecting: true });
         });
 
         it.each([

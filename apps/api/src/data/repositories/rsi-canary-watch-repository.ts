@@ -110,6 +110,16 @@ export class RsiCanaryWatchRepository extends BaseRepository {
         return result.rows[0];
     }
 
+    /** 이 지침이 실린 답에 달린 좋아요·싫어요 — 지금 단계에 들어온 뒤의 것만. 같은 답에 두 번 눌러도 한 건이다 */
+    async tallyFeedback(p: WatchedPromotion): Promise<{ liked: number; disliked: number }> {
+        const result = await this.query<{ liked: number; disliked: number }>(
+            `SELECT COUNT(DISTINCT e.task_ref) FILTER (WHERE e.masked_payload->>'signal' = 'thumbs_up')::int AS liked,
+                    COUNT(DISTINCT e.task_ref) FILTER (WHERE e.masked_payload->>'signal' = 'thumbs_down')::int AS disliked
+               FROM rsi_evidence e WHERE e.recorded_at >= $2 AND e.surface = $3 AND e.signal_type = 'user_feedback' AND e.masked_payload->'answered_with' ? $1::text`,
+            [p.id, p.stage_changed_at.toISOString(), p.surface]);
+        return result.rows[0];
+    }
+
     /** 지금 단계의 대상인 사용자들이 같은 범위에서 이 지침 없이 끝낸 것 — 대부분 카나리를 시작하기 전의 것이다. 수집을 끈 사용자의 요청은 뺀다: 지침이 실렸는지 알 수 없다 */
     async tallyBaseline(p: WatchedPromotion, o: { since: Date; safetyPolicies: readonly string[]; models: readonly string[] | null }): Promise<Tally> {
         const guided = `SELECT 1 FROM rsi_evidence e WHERE e.surface = $1 AND e.task_ref = r.request_id AND ${GUIDED('$3')}`;

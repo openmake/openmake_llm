@@ -12,6 +12,7 @@ import { RSI_EVIDENCE } from '../config/rsi';
 import { RsiEvidenceRepository } from '../data/repositories/rsi-evidence-repository';
 import { createLogger } from '../utils/logger';
 import { sweepAgentTaskEvidence } from './agent-task-evidence';
+import { noteCollectionOff } from './collecting-since';
 import { settleExpiringPromotions } from './expiry';
 import { purgeStored } from './retention';
 
@@ -25,7 +26,10 @@ export function createEvidenceTick(getPool: () => Pool): () => Promise<void> {
     return async () => {
         const { enabled } = getConfig().rsi;
         if (enabled) idle = false;
-        else if (idle) return;
+        else {
+            noteCollectionOff();
+            if (idle) return;
+        }
         try {
             const added = await sweepAgentTaskEvidence(getPool());
             if (added > 0) logger.info(`에이전트 작업 증거 ${added}건 기록`);

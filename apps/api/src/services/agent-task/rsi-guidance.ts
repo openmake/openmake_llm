@@ -7,22 +7,29 @@
  *
  * @module services/agent-task/rsi-guidance
  */
+import { getConfig } from '../../config/env';
 import type { ChatMessage } from '../../llm/types';
 import { withGuidanceBlock } from '../../prompts/rsi-guidance';
 import { agentTaskType } from '../../rsi/agent-task-evidence';
 import { selectGuidance, type GuidanceItem } from '../../rsi/guidance';
-import { GUIDANCE_STEP_TYPE, guidanceNote } from '../../rsi/guidance-note';
+import { GUIDANCE_STEP_TYPE, guidanceNote, MODEL_STEP_TYPE, modelNote } from '../../rsi/guidance-note';
 
 export function createTaskGuidance(p: {
     conversation: readonly ChatMessage[];
     userId: string;
     /** 작업 행 — 증거와 같은 작업 유형을 쓴다 */
-    task: Parameters<typeof agentTaskType>[0];
+    task: (Parameters<typeof agentTaskType>[0] & { model?: string | null }) | null | undefined;
     modelId: () => string;
     onNote: (stepType: string, note: string) => void;
 }): () => Promise<void> {
     let applied: readonly GuidanceItem[] | null = null;
+    /** 증거에 남을 모델 — 사용자가 골랐으면 작업 행에 있으니 바뀔 때만 적는다 */
+    let recorded = p.task?.model ? p.modelId() : null;
     return async () => {
+        if (getConfig().rsi.enabled && p.modelId() !== recorded) {
+            recorded = p.modelId();
+            p.onNote(MODEL_STEP_TYPE, modelNote(recorded));
+        }
         const first = p.conversation[0];
         if (first?.role !== 'system' || typeof first.content !== 'string' || applied?.length === 0) return;
         let dropped: readonly string[] = [];

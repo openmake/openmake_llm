@@ -22,6 +22,9 @@ export interface Observed extends Rates {
     audience: RsiCanaryStage;
     safety_events: number;
     safety_users: number;
+    /** 지침이 실린 답에 달린 좋아요·싫어요 — 보여 주기만 하고 강등의 기준으로 쓰지 않는다. 누르는 사람이 적고, 누른 까닭이 지침인지 알 수 없다 */
+    liked: number;
+    disliked: number;
     violations: CanaryViolation[];
     /** 기준선의 집계와 그것을 센 때 — 매번 다시 세지 않고, 옛 기록이 보존 기간을 지나 지워진 뒤에도 쓴다 */
     baseline_tally: Tally | null;

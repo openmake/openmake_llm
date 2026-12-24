@@ -142,7 +142,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         expect([Object.values(counts), candidates]).toEqual([Array(10).fill(0), []]);
         expect(await read('/metrics')).toMatchObject({
             days: 30, candidates: { proposed: 0, promotion_rate: null }, rejections: { total: 0, by_stage: { critic: 0, gate: 0, admin: 0, canary: 0, expiry: 0 } }, evaluation: { tokens_per_approval: null, sealed_trend: [] },
-            load: { proposals_per_task: null, decision_hours_median: null }, last_cycle: null, cycle_blocked: 'disabled', canary: { participants: 0, paused: 0, live: [], demotions: [], scopes: [] },
+            load: { proposals_per_task: null, decision_hours_median: null }, last_cycle: null, cycle_blocked: 'disabled', canary: { participants: 0, no_baseline: [], paused: 0, live: [], demotions: [], scopes: [] },
         });
         expect(await read('/canary/participants')).toEqual({ total: 0, participants: [] });
         expect((await request(app).get(`${BASE}/candidates/999`)).status).toBe(404);
@@ -473,7 +473,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         await act(id, 'approve');
         await act(id, 'advance', { to: 'canary:admin' });
         const rates = { samples: 25, success_rate: 0.8, denial_rate: null, avg_tokens: 900.5, median_tokens: 900 };
-        const observed = { since: new Date().toISOString(), observed_at: new Date().toISOString(), state: 'breached', ...rates, baseline: rates, audience: 'admin', safety_events: 1, safety_users: 1, violations: ['safety_event'] };
+        const observed = { since: new Date().toISOString(), observed_at: new Date().toISOString(), state: 'breached', ...rates, baseline: rates, audience: 'admin', safety_events: 1, safety_users: 1, liked: 2, disliked: 1, violations: ['safety_event'] };
         await mockPool.query('UPDATE rsi_promotions SET observed = $1', [{ ...observed, baseline_tally: { runs: 25 }, baseline_at: observed.since }]);
         expect((await detail(id)).promotion.observed).toEqual(observed);
         expect((await read('/metrics')).canary.live).toEqual([expect.objectContaining({ candidate_id: id, step: 'canary:admin', observed })]);

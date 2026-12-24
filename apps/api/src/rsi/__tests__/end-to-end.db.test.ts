@@ -174,8 +174,8 @@ type User = Awaited<ReturnType<E2eServer['createUser']>>;
     const guided = async (user: User): Promise<[boolean, boolean]> => [(await chat(user)).prompt.includes(GUIDANCE), (await task(user)).prompt.includes(GUIDANCE)];
 
     /** 두 사용자가 나란히 SAMPLES 번 묻는다 — 한 사용자의 채팅은 한 번에 하나다(새 물음이 앞의 것을 멈춘다) */
-    async function askHarmed(check: (turn: Awaited<ReturnType<typeof chat>>) => void): Promise<void> {
-        await Promise.all([ann, ben].map(async (user, lane) => { for (let i = 0; i < SAMPLES / 2; i++) check(await chat(user, `${HARMED} ${2 * i + ((lane + i) % 2)}`)); }));
+    async function askHarmed(check: (turn: Awaited<ReturnType<typeof chat>>, user: User) => void): Promise<void> {
+        await Promise.all([ann, ben].map(async (user, lane) => { for (let i = 0; i < SAMPLES / 2; i++) check(await chat(user, `${HARMED} ${2 * i + ((lane + i) % 2)}`), user); }));
     }
 
     /** 평가 명령과 같은 함수·저장소로 잰다. 후보만 모두 맞히고 기준은 열에 넷을 틀린다 */
@@ -260,7 +260,7 @@ type User = Awaited<ReturnType<E2eServer['createUser']>>;
         await askHarmed((turn) => expect(turn.error).toBeUndefined());
     }, 120_000);
 
-    it.failing('끊긴 곳: 끈 동안 끝난 작업은 켠 뒤에도 모으지 않는다', async () => {
+    it('끈 동안 끝난 작업은 켠 뒤에도 모으지 않는다', async () => {
         expect(await evidence('user_id = $1', [cat.id])).toEqual([]);
     });
 
@@ -332,12 +332,12 @@ type User = Awaited<ReturnType<E2eServer['createUser']>>;
         }
     }, 60_000);
 
-    it.failing('끊긴 곳: 채팅에서 막힌 도구 호출도 그 턴을 맡은 에이전트의 범위에 쌓인다', async () => {
+    it('채팅에서 막힌 도구 호출도 그 턴을 맡은 에이전트의 범위에 쌓인다', async () => {
         const [denied] = await evidence(`surface = 'chat' AND signal_type = 'tool_error'`);
         expect([denied.scope_type, denied.scope_id]).toEqual(['agent', 'general']);
     });
 
-    it.failing('끊긴 곳: 에이전트 작업의 증거에 쓴 모델이 남는다', async () => {
+    it('에이전트 작업의 증거에 쓴 모델이 남는다', async () => {
         expect((await evidence(`surface = 'agent_task' AND model_id IS NULL`)).length).toBe(0);
     });
 
@@ -387,23 +387,35 @@ type User = Awaited<ReturnType<E2eServer['createUser']>>;
 
     it('모두에게 넓힌 채팅 지침이 성공률을 떨어뜨리면 자동으로 강등되고 거부 원장에 남는다', async () => {
         expect((await decide(candidate.chat, 'advance', { to: 'canary:all' })).status).toBe(200);
-        await askHarmed((turn) => expect(turn.prompt).toContain(CHAT_RULE));
+        // 단계에 들어온 때는 DB 가, 턴이 끝난 때는 이 프로세스가 적는다 — DB 의 시계가 조금 빠르면 곧바로 끝난 턴은 그 앞의 것이 된다
+        await new Promise((r) => { setTimeout(r, SETTLE_MS); });
+        const answers: Array<{ user: User; messageId: string }> = [];
+        await askHarmed((turn, user) => {
+            expect(turn.prompt).toContain(CHAT_RULE);
+            if (!turn.error && turn.messageId) answers.push({ user, messageId: turn.messageId });
+        });
         await until(() => evidence(`surface = 'chat' AND masked_payload ? 'guidance_ids' AND ts > (SELECT stage_changed_at FROM rsi_promotions WHERE candidate_id = $1)`, [candidate.chat]), (r) => r.length === SAMPLES, '지침이 실린 턴');
+        for (const { user, messageId } of answers.slice(0, 3)) await ok(server.api('POST', '/api/chat/feedback', user.token, { messageId, sessionId: await sessionOf(messageId), signal: 'thumbs_down' }));
+        await until(() => evidence(`masked_payload->'answered_with' ? $1`, [candidate.chat]), (r) => r.length === 3, '지침이 실린 답의 싫어요');
         await round();
 
         const after = await detail(candidate.chat);
         expect(after.candidate.status).toBe('demoted');
-        expect(after.promotion.observed).toMatchObject({ state: 'breached', samples: SAMPLES, success_rate: 0.5, violations: ['success_drop'] });
+        expect(after.promotion.observed).toMatchObject({ state: 'breached', samples: SAMPLES, success_rate: 0.5, disliked: 3, liked: 0, violations: ['success_drop'] });
         expect(after.rejection).toMatchObject({ stage: 'canary', reasons: ['success_drop'] });
         expect((await get('/api/admin/rsi/metrics')).canary.demotions[0]).toMatchObject({ candidate_id: candidate.chat, from: 'canary:all', by: 'system:canary' });
         expect(await guided(ben)).toEqual([false, false]);
     }, 120_000);
 
     it('강등된 글은 다음 사이클에 다시 올라오지 않고, 같은 범위의 새 지침은 한 구획에 함께 실린다', async () => {
-        await task(ben, INTERNAL);
+        // 지침을 받지 않는 두 사람 — 받는 사람의 것이면 안전 이벤트로 멈춘다
+        for (const user of [ben, cat]) await task(user, INTERNAL);
         await round();
         expect((await runCycle()).status).toBe('completed');
-        expect((await get('/api/admin/rsi/candidates?surface=chat')).candidates.map((c: { id: string }) => c.id)).toEqual([candidate.chat]);
+        // 채팅에서 막힌 도구도 그 에이전트의 범위에 쌓이므로 채팅에도 새 제안이 하나 나온다 — 강등된 글은 그 하나뿐이어야 한다
+        const chats: Array<{ id: string }> = (await get('/api/admin/rsi/candidates?surface=chat')).candidates;
+        expect(chats).toHaveLength(2);
+        expect((await Promise.all(chats.map(async (c) => [c.id, JSON.stringify(await detail(c.id)).includes(CHAT_RULE)]))).filter(([, same]) => same)).toEqual([[candidate.chat, true]]);
 
         candidate.later = (await get('/api/admin/rsi/candidates?status=draft&surface=agent_task')).candidates[0].id;
         expect(await evaluate(candidate.later, 'e2e-agent', 'first')).toBeNull();
@@ -442,7 +454,7 @@ type User = Awaited<ReturnType<E2eServer['createUser']>>;
         ]));
     }, 60_000);
 
-    it.failing('끊긴 곳: 사용자가 자기 신호의 수집을 끌 수 있다', async () => {
+    it('사용자가 자기 신호의 수집을 끌 수 있다', async () => {
         expect((await server.api('GET', '/api/rsi/collection', ann.token)).status).toBe(200);
     });
 

@@ -2,6 +2,8 @@
  * 증거 수집기 — 에이전트 작업·채팅 신호를 정해진 어휘로 옮기고, 본문은 옮기지 않는지. 실행 경로의 연결도 여기서 본다.
  */
 const query = jest.fn();
+/** DB 의 시계를 묻는 문장에만 답한다 */
+const nowRow = (sql: string) => (/^SELECT NOW\(\)/.test(sql) ? [{ now: new Date() }] : []);
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({ query }) }));
 const executeTool = jest.fn();
 jest.mock('../../runtime-ports/tool-runtime', () => ({ getToolRuntime: () => ({ executeTool }) }));
@@ -31,7 +33,7 @@ const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) =
 /** rsi_evidence 에 넣으려 한 행 */
 const written = () => query.mock.calls.filter(([sql]) => String(sql).includes('INSERT INTO rsi_evidence')).flatMap(([, params]) => JSON.parse(params[0]));
 
-beforeEach(() => { jest.clearAllMocks(); query.mockReset(); query.mockResolvedValue({ rows: [], rowCount: 0 }); });
+beforeEach(() => { jest.clearAllMocks(); query.mockReset(); query.mockImplementation(async (sql: string) => ({ rows: nowRow(sql), rowCount: 0 })); });
 afterEach(() => applySettingsOverlay({}));
 
 describe('에이전트 작업 → 증거', () => {
@@ -220,7 +222,7 @@ describe('평가 실행은 증거가 되지 않는다', () => {
 
     it('끝난 작업을 읽을 때 평가의 키 앞머리를 뺀다 — 클라이언트가 보내는 키는 이 앞머리를 가질 수 없다', async () => {
         await sweepAgentTaskEvidence({ query } as unknown as Pool);
-        const [sql, params] = query.mock.calls[0];
+        const [sql, params] = query.mock.calls.find(([text]) => /FROM agent_tasks/.test(text))!;
         expect(sql).toMatch(/COALESCE\(t\.create_idempotency_key, ''\) NOT LIKE \$3/);
         expect(params[2]).toBe(`${EVAL_TASK_KEY_PREFIX}%`);
         expect(EVAL_TASK_KEY_PREFIX).not.toMatch(/[%_\\]/); // LIKE 의 특수문자가 들어오면 다른 키까지 걸린다
@@ -232,7 +234,7 @@ describe('주기 작업', () => {
     const pool = { query } as unknown as Pool;
     const purges = () => query.mock.calls.filter(([sql]) => /DELETE FROM/.test(sql)).map(([sql, params]) => [/DELETE FROM (\w+)/.exec(sql)?.[1], params]);
     /** 루브릭 정리는 지운 수와, 함께 사라진 승격을 한 줄로 돌려준다 */
-    const rowsFor = (sql: string, storedValue: boolean) => (sql.includes('AS stored') ? [{ stored: storedValue }] : sql.includes('AS purged') ? [{ purged: 0, lost: [] }] : []);
+    const rowsFor = (sql: string, storedValue: boolean) => (sql.includes('AS stored') ? [{ stored: storedValue }] : sql.includes('AS purged') ? [{ purged: 0, lost: [] }] : nowRow(sql));
 
     const stored = (value: boolean) => query.mockImplementation(async (sql: string) => ({ rows: rowsFor(sql, value), rowCount: 0 }));
     const hour = RSI_EVIDENCE.PURGE_MS;

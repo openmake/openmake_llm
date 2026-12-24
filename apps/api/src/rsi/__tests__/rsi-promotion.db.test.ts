@@ -274,7 +274,7 @@ const hash = () => randomBytes(32).toString('hex');
             CREATE TABLE agent_task_steps (task_id TEXT, step_type TEXT, tool_name TEXT, denial JSONB, content TEXT, created_at TIMESTAMPTZ DEFAULT NOW());
             INSERT INTO agent_tasks VALUES ('t', NOW() + INTERVAL '1 minute');`);
         await pool.query(`INSERT INTO agent_task_steps (task_id, step_type, content) VALUES ('t', 'rsi_guidance', $1), ('t', 'tool_result', 'ok'), ('t', 'tool_result', 'Error: x')`, [guidanceNote(['3'])]);
-        const rows = await new RsiEvidenceRepository(pool).listToolSignals(['t']);
+        const rows = await new RsiEvidenceRepository(pool).listToolSignals(['t'], new Date(0));
         expect(rows.map((r) => [r.step_type, r.error_head]).sort()).toEqual([['rsi_guidance', guidanceNote(['3'])], ['tool_result', 'Error: x']]);
     });
 

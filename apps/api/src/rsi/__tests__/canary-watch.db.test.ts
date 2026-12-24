@@ -105,6 +105,26 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         expect(await stageOf(id)).toBe('canary');
     });
 
+    it('지침이 실린 답에 달린 좋아요·싫어요를 세어 보인다 — 많아도 그것만으로는 내리지 않는다', async () => {
+        const { id } = await canary({ surface: 'chat' });
+        const rate = (answer: string, signal: string, ids: readonly string[] | null, ago = '1 hour') => pool.query(
+            `INSERT INTO rsi_evidence (ts, recorded_at, user_id, surface, signal_type, outcome, scope_type, scope_id, task_ref, masked_payload, hash)
+             VALUES (NOW() - $1::interval, NOW() - $1::interval, 'root', 'chat', 'user_feedback', $2, 'task_type', $3, $4, $5, $6)`,
+            [ago, signal === 'thumbs_up' ? 'success' : 'failure', SCOPE, answer, { signal, ...(ids ? { answered_with: ids } : {}) }, hash()]);
+        await ends(3, { guided: id, surface: 'chat' });
+        for (let i = 0; i < 50; i++) await rate(`m${i}`, 'thumbs_down', [id, '999']);
+        await rate('m0', 'thumbs_down', [id]);
+        await rate('m1', 'thumbs_up', [id]);
+        await rate('m1', 'regenerate', [id]);
+        // 다른 지침이 실린 답, 지침이 없던 답, 지금 단계에 들어오기 전의 것
+        await rate('x1', 'thumbs_down', ['999']);
+        await rate('x2', 'thumbs_down', null);
+        await rate('x3', 'thumbs_down', [id], '2 days');
+        expect(await watchCanaries(pool)).toBe(0);
+        expect(publicObserved(await observedOf(id))).toMatchObject({ state: 'collecting', samples: 3, liked: 1, disliked: 50, violations: [] });
+        expect(await stageOf(id)).toBe('canary');
+    });
+
     it('성공률이 떨어지면 내리고, 원장에 남기고, 한 번만 알린다', async () => {
         const { id, candidate } = await canary();
         await ends(60, { ago: '3 days' });

@@ -45,11 +45,12 @@ async function watchOne(pool: Pool, repo: RsiCanaryWatchRepository, p: WatchedPr
     if (guided.runs === 0 && guided.safety_events === 0) return false;
     const now = Date.parse(p.checked_at);
     const base = await baselineOf(repo, p, now);
+    const feedback = await repo.tallyFeedback(p);
     const { violations, comparable, action } = judgeCanary(guided, base.baseline_tally);
     const observed: Observed = {
         since: p.stage_changed_at.toISOString(), observed_at: p.checked_at, state: violations.length > 0 ? 'breached' : comparable ? 'ok' : 'collecting',
         ...ratesOf(guided), baseline: base.baseline_tally && base.baseline_tally.runs > 0 ? ratesOf(base.baseline_tally) : null,
-        audience: audienceOf(p), safety_events: guided.safety_events, safety_users: guided.safety_users, violations, ...base,
+        audience: audienceOf(p), safety_events: guided.safety_events, safety_users: guided.safety_users, ...feedback, violations, ...base,
     };
     await repo.saveObserved(p.id, observed);
     if (action === 'none' || (action === 'pause' && p.paused_at)) return false;

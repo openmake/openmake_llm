@@ -55,7 +55,9 @@ const hash = () => randomBytes(32).toString('hex');
         await admin.query(`CREATE SCHEMA ${SCHEMA}`);
         pool = new Pool({ connectionString: CONN, max: 4, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT 'user');
-            CREATE TABLE agent_tasks (LIKE public.agent_tasks INCLUDING DEFAULTS); CREATE TABLE agent_task_steps (LIKE public.agent_task_steps INCLUDING DEFAULTS)`);
+            CREATE TABLE agent_tasks (LIKE public.agent_tasks INCLUDING DEFAULTS); CREATE TABLE agent_task_steps (LIKE public.agent_task_steps INCLUDING DEFAULTS);
+            CREATE TABLE system_settings (LIKE public.system_settings INCLUDING ALL);
+            INSERT INTO system_settings (key, value, updated_at) VALUES ('RSI_ENABLED', 'true', NOW() - INTERVAL '30 days')`);
         for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions', '253_rsi_canary_watch',
             // 두 번 적용해도 같고, 되돌린 뒤 다시 적용할 수 있다
             '254_rsi_collection_prefs', '254_rsi_collection_prefs', 'rollbacks/254_rsi_collection_prefs', '254_rsi_collection_prefs', '255_rsi_suggestions']) await pool.query(`BEGIN; ${sql(`${name}.sql`)}; COMMIT`);
@@ -103,7 +105,7 @@ const hash = () => randomBytes(32).toString('hex');
         await task('t-on', 'on', 30);
         await task('t-off', 'off', 30);
         await collection.turnOff('off');
-        expect((await evidence.listUnrecordedTerminalTasks({ lookbackHours: 24, limit: 10 })).map((t) => t.id)).toEqual(['t-on']);
+        expect((await evidence.listUnrecordedTerminalTasks({ since: new Date(0), lookbackHours: 24, limit: 10 })).map((t) => t.id)).toEqual(['t-on']);
         expect(await evidence.agentTaskCoverage(24)).toEqual({ terminal: 1, recorded: 0 });
         expect(await sweepAgentTaskEvidence(pool)).toBe(1);
         await collection.turnOn('off');

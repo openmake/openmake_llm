@@ -43,6 +43,8 @@ describeOrSkip('증거 원장 (실제 Postgres)', () => {
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY);
             CREATE TABLE agent_tasks (LIKE public.agent_tasks INCLUDING DEFAULTS);
             CREATE TABLE agent_task_steps (LIKE public.agent_task_steps INCLUDING DEFAULTS);
+            CREATE TABLE system_settings (LIKE public.system_settings INCLUDING ALL);
+            INSERT INTO system_settings (key, value, updated_at) VALUES ('RSI_ENABLED', 'true', NOW() - INTERVAL '30 days');
             INSERT INTO users VALUES ('u1'), ('u2');`);
         await pool.query(migration);
         // 보존 정리가 루브릭의 인용을 보므로 243 도 있어야 한다
@@ -136,6 +138,6 @@ describeOrSkip('증거 원장 (실제 Postgres)', () => {
         await pool.query(rollback);
         await pool.query(rollback);
         const { rows } = await pool.query('SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY 1', [SCHEMA]);
-        expect(rows.map((r) => r.table_name)).toEqual(['agent_task_steps', 'agent_tasks', 'rsi_collection_prefs', 'users']);
+        expect(rows.map((r) => r.table_name)).toEqual(['agent_task_steps', 'agent_tasks', 'rsi_collection_prefs', 'system_settings', 'users']);
     });
 });

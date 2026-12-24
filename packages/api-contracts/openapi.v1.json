@@ -135,6 +135,10 @@
                     "response": {
                       "type": "string"
                     },
+                    "messageId": {
+                      "type": "string",
+                      "description": "이 답변의 메시지 id — POST /api/chat/feedback 의 messageId 로 보낸다"
+                    },
                     "model": {
                       "type": "string"
                     },
@@ -7323,6 +7327,8 @@
                                       "audience",
                                       "safety_events",
                                       "safety_users",
+                                      "liked",
+                                      "disliked",
                                       "violations"
                                     ],
                                     "properties": {
@@ -7414,6 +7420,16 @@
                                         "minimum": 0,
                                         "description": "그것을 일으킨 사용자 수"
                                       },
+                                      "liked": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "description": "지침이 실린 답에 달린 좋아요 수 — 에이전트 작업에는 없다"
+                                      },
+                                      "disliked": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "description": "싫어요 수. 보여 주기만 하고 자동 강등의 기준으로 쓰지 않는다"
+                                      },
                                       "violations": {
                                         "type": "array",
                                         "items": {
@@ -7448,6 +7464,8 @@
                                 "audience",
                                 "safety_events",
                                 "safety_users",
+                                "liked",
+                                "disliked",
                                 "violations"
                               ],
                               "properties": {
@@ -7538,6 +7556,16 @@
                                   "type": "integer",
                                   "minimum": 0,
                                   "description": "그것을 일으킨 사용자 수"
+                                },
+                                "liked": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "description": "지침이 실린 답에 달린 좋아요 수 — 에이전트 작업에는 없다"
+                                },
+                                "disliked": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "description": "싫어요 수. 보여 주기만 하고 자동 강등의 기준으로 쓰지 않는다"
                                 },
                                 "violations": {
                                   "type": "array",
@@ -11097,6 +11125,7 @@
                           "type": "object",
                           "required": [
                             "participants",
+                            "no_baseline",
                             "paused",
                             "live",
                             "demotions",
@@ -11106,6 +11135,16 @@
                             "participants": {
                               "type": "integer",
                               "minimum": 0
+                            },
+                            "no_baseline": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "chat"
+                                ]
+                              },
+                              "description": "기준선을 낼 수 없는 표면 — 채팅 요청 기록(CHAT_REQUESTS_ENABLED)이 꺼져 있으면 chat 이다. 그 표면의 지침은 성공률을 견주지 못하고 안전 규칙에 막힌 호출만 본다"
                             },
                             "paused": {
                               "type": "integer",
@@ -11214,6 +11253,8 @@
                                       "audience",
                                       "safety_events",
                                       "safety_users",
+                                      "liked",
+                                      "disliked",
                                       "violations"
                                     ],
                                     "properties": {
@@ -11304,6 +11345,16 @@
                                         "type": "integer",
                                         "minimum": 0,
                                         "description": "그것을 일으킨 사용자 수"
+                                      },
+                                      "liked": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "description": "지침이 실린 답에 달린 좋아요 수 — 에이전트 작업에는 없다"
+                                      },
+                                      "disliked": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "description": "싫어요 수. 보여 주기만 하고 자동 강등의 기준으로 쓰지 않는다"
                                       },
                                       "violations": {
                                         "type": "array",
@@ -11388,6 +11439,8 @@
                                       "audience",
                                       "safety_events",
                                       "safety_users",
+                                      "liked",
+                                      "disliked",
                                       "violations"
                                     ],
                                     "properties": {
@@ -11478,6 +11531,16 @@
                                         "type": "integer",
                                         "minimum": 0,
                                         "description": "그것을 일으킨 사용자 수"
+                                      },
+                                      "liked": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "description": "지침이 실린 답에 달린 좋아요 수 — 에이전트 작업에는 없다"
+                                      },
+                                      "disliked": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "description": "싫어요 수. 보여 주기만 하고 자동 강등의 기준으로 쓰지 않는다"
                                       },
                                       "violations": {
                                         "type": "array",

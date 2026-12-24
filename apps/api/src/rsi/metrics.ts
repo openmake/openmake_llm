@@ -6,6 +6,7 @@
  * @module rsi/metrics
  */
 import type { Pool } from 'pg';
+import { CHAT_REQUESTS } from '../config/runtime-limits';
 import { RSI_REVIEW } from '../config/rsi';
 import { REJECTION_STAGES } from '../data/repositories/rsi-rejection-repository';
 import { RsiMetricsRepository, type DemotionRow, type LiveRow } from '../data/repositories/rsi-metrics-repository';
@@ -48,7 +49,7 @@ export async function rsiMetrics(pool: Pool, days: number) {
         evaluation: { ...evaluation, tokens_per_approval: ratio(evaluation.spent_tokens, approved), sealed_trend: trend },
         load: { proposals_per_task: ratio(proposed, load.finished_tasks), finished_tasks: load.finished_tasks, decision_hours_median: load.decision_hours_median, decided: load.decided, waiting, open_suggestions: openSuggestions.guidance, open_issues: openSuggestions.issues },
         last_cycle: lastCycle, cycle_blocked: cycleBlockedBy(),
-        canary: { participants, paused: live.filter((r) => r.paused_at).length, live: live.map(liveItem), demotions: demotions.map(demotionItem),
+        canary: { participants, no_baseline: CHAT_REQUESTS.ENABLED ? [] : ['chat' as const], paused: live.filter((r) => r.paused_at).length, live: live.map(liveItem), demotions: demotions.map(demotionItem),
             scopes: scopes.map((s) => ({ surface: s.surface, scope: { type: s.scope_type, id: s.scope_id }, live: s.live, overflow: s.overflow, turns: s.turns, crowded: isCrowded(s) })),
         },
         expiry: { expired, demoted, auto_demoted, expiring },

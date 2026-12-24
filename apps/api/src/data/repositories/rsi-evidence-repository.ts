@@ -4,7 +4,7 @@
  */
 import { EVAL_TASK_KEY_PREFIX } from '../../config/evaluation-run';
 import type { EvidenceRow } from '../../rsi/evidence-types';
-import { GUIDANCE_STEP_TYPE } from '../../rsi/guidance-note';
+import { GUIDANCE_STEP_TYPE, MODEL_STEP_TYPE } from '../../rsi/guidance-note';
 import type { AgentTaskStepDenial } from '../../services/agent-task/step-denial';
 import { BaseRepository } from './base-repository';
 import { COLLECTED } from './rsi-collection-repository';
@@ -58,49 +58,57 @@ export class RsiEvidenceRepository extends BaseRepository {
         return result.rowCount ?? 0;
     }
 
-    /** 아직 증거로 옮기지 않은 끝난 작업 — 오래된 것부터. 평가가 만든 작업과 수집을 끈 사용자의 작업은 뺀다(두면 넣지 못한 채 회차마다 다시 읽는다). */
-    async listUnrecordedTerminalTasks(p: { lookbackHours: number; limit: number }): Promise<TerminalTaskRow[]> {
+    /** 아직 증거로 옮기지 않은 끝난 작업 — 오래된 것부터. since 는 모으기 시작한 때로, 그 앞에 끝난 것은 읽지 않는다. 평가가 만든 작업과 수집을 끈 사용자의 작업은 뺀다(두면 넣지 못한 채 회차마다 다시 읽는다). */
+    async listUnrecordedTerminalTasks(p: { lookbackHours: number; limit: number; since: Date }): Promise<TerminalTaskRow[]> {
         const result = await this.query<TerminalTaskRow>(
             `SELECT t.id, t.user_id, t.status, t.model, t.error, t.failure_class, t.completion_path, t.judge_verdict, t.verification_status,
                     t.executor, t.unattended_origin, t.completed_at, ${END_KEY_SQL} AS end_key
                FROM agent_tasks t
               WHERE t.status IN ('completed', 'failed', 'cancelled')
-                AND t.completed_at > NOW() - make_interval(hours => $1)
+                AND t.completed_at > NOW() - make_interval(hours => $1) AND t.completed_at >= $4
                 AND ${notEvalSql('$3')} AND ${COLLECTED('t.user_id', 't.completed_at')}
                 AND NOT EXISTS (SELECT 1 FROM rsi_evidence e WHERE e.dedupe_key = encode(sha256(convert_to(${END_KEY_SQL}, 'UTF8')), 'hex'))
               ORDER BY t.completed_at LIMIT $2`,
-            [p.lookbackHours, p.limit, EVAL_TASK_KEY_PATTERN],
+            [p.lookbackHours, p.limit, EVAL_TASK_KEY_PATTERN, p.since.toISOString()],
         );
         return result.rows;
     }
 
-    /** 작업들의 도구 오류·거절 스텝과 지침을 넣었다는 스텝 — 같은 작업이 이미 옮긴 앞선 종료까지의 스텝은 뺀다. */
-    async listToolSignals(taskIds: readonly string[]): Promise<ToolSignalRow[]> {
+    /** 작업들의 도구 오류·거절 스텝과, 넣은 지침·쓴 모델을 적은 스텝 — 모으기 전(since)의 것과, 같은 작업이 이미 옮긴 앞선 종료까지의 스텝은 뺀다. */
+    async listToolSignals(taskIds: readonly string[], since: Date): Promise<ToolSignalRow[]> {
         if (taskIds.length === 0) return [];
         const result = await this.query<ToolSignalRow>(
             `SELECT s.task_id, s.step_type, s.tool_name, s.denial, CASE WHEN s.denial IS NULL THEN LEFT(s.content, 500) END AS error_head, s.created_at
                FROM agent_task_steps s
                JOIN agent_tasks t ON t.id = s.task_id
-              WHERE s.task_id = ANY($1::text[]) AND (s.step_type = $2 OR (s.step_type = 'tool_result' AND (s.denial IS NOT NULL OR s.content LIKE 'Error:%')))
-                AND s.created_at <= t.completed_at AND ${COLLECTED('t.user_id', 's.created_at')}
+              WHERE s.task_id = ANY($1::text[]) AND (s.step_type = ANY($2) OR (s.step_type = 'tool_result' AND (s.denial IS NOT NULL OR s.content LIKE 'Error:%')))
+                AND s.created_at <= t.completed_at AND s.created_at >= $3 AND ${COLLECTED('t.user_id', 's.created_at')}
                 AND s.created_at > COALESCE((SELECT MAX(e.ts) FROM rsi_evidence e
                                               WHERE e.task_ref = s.task_id AND e.surface = 'agent_task' AND e.signal_type = 'task_outcome'), '-infinity'::timestamptz)
               ORDER BY s.created_at`,
-            [[...taskIds], GUIDANCE_STEP_TYPE],
+            [[...taskIds], [GUIDANCE_STEP_TYPE, MODEL_STEP_TYPE], since.toISOString()],
         );
         return result.rows;
     }
 
+    /** 이 답변에 실렸던 지침의 id — 지침이 없던 답이거나 턴의 증거가 없으면 빈 목록. 다른 사람의 답은 찾지 않는다 */
+    async guidanceOfAnswer(messageId: string, userId?: string): Promise<string[]> {
+        const result = await this.query<{ ids: string[] }>(
+            `SELECT masked_payload->'guidance_ids' AS ids FROM rsi_evidence
+              WHERE surface = 'chat' AND masked_payload ? 'guidance_ids' AND masked_payload->>'message_id' = $1 AND user_id IS NOT DISTINCT FROM $2 ORDER BY id DESC LIMIT 1`, [messageId, userId ?? null]);
+        return result.rows[0]?.ids ?? [];
+    }
+
     /** 끝난 작업 가운데 결과 증거가 있는 비율의 분자·분모 — Phase 1 통과 기준(95%) 측정용. 모으지 않기로 한 작업은 분모에도 넣지 않는다 */
-    async agentTaskCoverage(hours: number): Promise<{ terminal: number; recorded: number }> {
+    async agentTaskCoverage(hours: number, since: Date | null = null): Promise<{ terminal: number; recorded: number }> {
         const result = await this.query<{ terminal: string; recorded: string }>(
             `SELECT COUNT(*)::text AS terminal,
                     COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM rsi_evidence e
                                                     WHERE e.dedupe_key = encode(sha256(convert_to(${END_KEY_SQL}, 'UTF8')), 'hex')))::text AS recorded
                FROM agent_tasks t
-              WHERE t.status IN ('completed', 'failed', 'cancelled') AND t.completed_at > NOW() - make_interval(hours => $1)
+              WHERE t.status IN ('completed', 'failed', 'cancelled') AND t.completed_at > NOW() - make_interval(hours => $1) AND ($3::timestamptz IS NULL OR t.completed_at >= $3)
                 AND ${notEvalSql('$2')} AND ${COLLECTED('t.user_id', 't.completed_at')}`,
-            [hours, EVAL_TASK_KEY_PATTERN],
+            [hours, EVAL_TASK_KEY_PATTERN, since?.toISOString() ?? null],
         );
         return { terminal: Number(result.rows[0]?.terminal ?? 0), recorded: Number(result.rows[0]?.recorded ?? 0) };
     }

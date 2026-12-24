@@ -11,6 +11,7 @@ import { getConfig } from '../config/env';
 import { RSI_EVIDENCE } from '../config/rsi';
 import { getPool } from '../data/models/unified-database';
 import { RsiCollectionRepository } from '../data/repositories/rsi-collection-repository';
+import { collectingSince } from './collecting-since';
 import { appendEvidence } from './evidence-ledger';
 import { EVIDENCE_OUTCOMES, EVIDENCE_SCOPE_TYPES, EVIDENCE_SIGNAL_TYPES, type EvidenceEvent } from './evidence-types';
 
@@ -118,9 +119,9 @@ export function toClientEvent(raw: unknown, sender: { userId: string; client: st
 export async function acceptClientEvidence(userId: string, batch: ClientEvidenceBatch): Promise<{ accepted: number; dropped: number; collecting?: boolean }> {
     if (!getConfig().rsi.enabled) return { accepted: 0, dropped: batch.events.length };
     const sender = { userId, client: batch.client, clientVersion: batch.client_version };
-    const { collecting, changedAt } = await new RsiCollectionRepository(getPool()).get(userId);
+    const [{ collecting, changedAt }, since] = await Promise.all([new RsiCollectionRepository(getPool()).get(userId), collectingSince(getPool())]);
     const events = collecting ? batch.events.map((raw) => toClientEvent(raw, sender))
-        .filter((e): e is EvidenceEvent => e !== null && !(changedAt && e.ts && e.ts < changedAt)) : [];
+        .filter((e): e is EvidenceEvent => e !== null && !(e.ts && (e.ts < since || (changedAt && e.ts < changedAt)))) : [];
     await appendEvidence(events);
     return { accepted: events.length, dropped: batch.events.length - events.length, collecting };
 }

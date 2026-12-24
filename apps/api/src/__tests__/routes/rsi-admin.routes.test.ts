@@ -17,6 +17,8 @@ jest.mock('../../auth', () => ({
 }));
 const readKillSwitch = jest.fn();
 const setKillSwitch = jest.fn();
+const SINCE = new Date('2026-12-25T00:00:00Z');
+jest.mock('../../rsi/collecting-since', () => ({ collectingSince: async () => SINCE }));
 jest.mock('../../rsi/kill-switch', () => ({ readKillSwitch, setKillSwitch }));
 const logAudit = jest.fn();
 jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logAudit }) }));
@@ -52,6 +54,7 @@ jest.mock('../../data/repositories/rsi-evidence-repository', () => ({
     RsiEvidenceRepository: jest.fn().mockImplementation(() => ({ agentTaskCoverage })),
 }));
 
+import { applySettingsOverlay } from '../../config/env';
 import { AppError, errorHandler } from '../../utils/error-handler';
 import rsiAdminRouter from '../../routes/rsi-admin.routes';
 
@@ -117,7 +120,13 @@ describe('증거 커버리지', () => {
     it('끝난 작업 가운데 기록된 비율을 돌려준다', async () => {
         const res = await request(app).get(`${coverage}?hours=6`);
         expect(res.body.data).toEqual({ hours: 6, terminal: 40, recorded: 38, ratio: 0.95 });
-        expect(agentTaskCoverage).toHaveBeenCalledWith(6);
+        expect(agentTaskCoverage).toHaveBeenCalledWith(6, null);
+    });
+
+    it('켜져 있으면 모으기 시작한 뒤에 끝난 작업만 센다 — 그 앞의 것은 기록하지 않는 것이 맞다', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        try { await request(app).get(coverage); } finally { applySettingsOverlay({}); }
+        expect(agentTaskCoverage).toHaveBeenCalledWith(24, SINCE);
     });
 
     it('끝난 작업이 없으면 비율은 비운다 — 0% 도 100% 도 아니다', async () => {

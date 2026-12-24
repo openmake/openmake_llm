@@ -65,7 +65,9 @@ const rates = { samples: count, success_rate: orNull(number), denial_rate: orNul
 const observed = described(orNull(object({
     since: time, observed_at: time, state: oneOf(['collecting', 'ok', 'breached']), ...rates, baseline: orNull(object(rates)),
     audience: described(oneOf(['admin', 'opt_in', 'all']), '견준 사용자들 — 기준선(baseline)도 이들이 지침 없이 한 일만 센다'),
-    safety_events: described(count, '안전 규칙에 막힌 호출이 있던 건수 — 관리자가 재개하며 확인한 것은 뺀다'), safety_users: described(count, '그것을 일으킨 사용자 수'), violations: list(oneOf(V.canaryViolations)),
+    safety_events: described(count, '안전 규칙에 막힌 호출이 있던 건수 — 관리자가 재개하며 확인한 것은 뺀다'), safety_users: described(count, '그것을 일으킨 사용자 수'),
+    liked: described(count, '지침이 실린 답에 달린 좋아요 수 — 에이전트 작업에는 없다'), disliked: described(count, '싫어요 수. 보여 주기만 하고 자동 강등의 기준으로 쓰지 않는다'),
+    violations: list(oneOf(V.canaryViolations)),
 })), '카나리 감시가 마지막으로 견준 수치 — 지침이 실린 일이 아직 없으면 null');
 
 const reasonCodes = described(list(text), '까닭의 코드 — 사람이 적은 사유와 달리 화면이 제 말로 옮길 수 있다');
@@ -145,7 +147,9 @@ const metrics = object({
     })),
     cycle_blocked: described(orNull(oneOf(V.cycleBlockedBy)), '지금 사이클을 돌릴 수 없는 까닭'),
     canary: object({
-        participants: count, paused: described(count, '멈춰 두어 관리자의 결정을 기다리는 지침의 수'),
+        participants: count,
+        no_baseline: described(list(oneOf(['chat'])), '기준선을 낼 수 없는 표면 — 채팅 요청 기록(CHAT_REQUESTS_ENABLED)이 꺼져 있으면 chat 이다. 그 표면의 지침은 성공률을 견주지 못하고 안전 규칙에 막힌 호출만 본다'),
+        paused: described(count, '멈춰 두어 관리자의 결정을 기다리는 지침의 수'),
         live: list(object({
             candidate_id: text, kind: oneOf(V.kinds), surface: oneOf(V.surfaces), scope, hypothesis: text, step, step_changed_at: time, paused_at: pausedAt, expires_at: time, observed,
         })),
