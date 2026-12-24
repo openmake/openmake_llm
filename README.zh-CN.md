@@ -388,7 +388,7 @@ OpenMake 是公开开发的。我们会持续公开实现笔记、失败经历�
 - 约定：TypeScript strict 模式、Zod 校验、参数化原生 SQL（不使用 ORM）、配置外置——不硬编码模型名、魔法数字或内联提示。
 - 提交 PR 前：`npm run lint` 和 `npm test` 通过；schema 变更包含迁移文件；新增环境变量写入 `.env.example`；UI 变更附上截图。
 
-向 `main` 或 `dev` 推送，或提交以任一分支为目标的 Pull Request 时，都会触发 **CI Gate**。该任务会检查契约和安装程序，审计依赖，并执行单元测试、数据库测试、构建、文件大小检查、lint、国际化检查和运行时评估。
+向 `main` 推送，或提交以 `main` 或 `dev` 为目标的 Pull Request 时，都会触发 **CI Gate**。该任务会检查契约和安装程序，审计依赖，并执行单元测试、数据库测试、构建、文件大小检查、lint、国际化检查和运行时评估。
 
 **社区与联系方式**——问题和自托管帮助：support@openmake.cc。如果 OpenMake 对你有帮助，点一个 Star 能让更多开发者发现它。
 

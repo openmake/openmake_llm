@@ -8,8 +8,8 @@
 |---|---|---|
 | 1 | local / 사람+에이전트 | `origin/dev`에서 작업 브랜치 → 구현 → 로컬 관련 테스트·lint·필요 빌드 → dev 대상 PR. 테스트 근거를 함께 남깁니다. |
 | 2 | GitHub | PR 최신 변경의 CI·자동 구조 검사를 충족하면 dev로 일반 병합. 사람 PR 승인 단계는 없습니다. |
-| 3 | GitHub runner | **실제로 병합된 dev SHA**의 소스·DB·빌드·lint와 임시 앱의 **기본 스모크+변경 기능/관련 소스 테스트**. 전체 브라우저 테스트를 무조건 실행하지 않습니다. |
-| 4 | GitHub | 현재 dev의 push CI 통과 후 dev→main PR 생성·자동 병합. 최신 main 조합의 PR CI도 필요합니다. 실패·SHA 변경 시 중단/재검사합니다. |
+| 3 | GitHub runner | `Dev checks`: **실제로 병합된 dev SHA**를 커밋마다 임시 DB·임시 앱으로 띄워 **기본 스모크+변경 기능/관련 소스 테스트**. 소스·DB·빌드·lint는 최신 기준 PR CI가 이미 본 내용이라 되풀이하지 않습니다. 전체 브라우저 테스트를 무조건 실행하지 않습니다. |
+| 4 | GitHub | dev 커밋 하나를 `promote/<SHA>`에 고정해 main PR 생성. 그 커밋의 `Dev checks`와 승격 PR의 CI가 모두 통과하면 자동 병합합니다. 그 사이 dev에 병합된 변경은 다음 승격에 실립니다. |
 | 5 | staging | main 설치 → 스모크 → 구성된 필수 고강도 검증 → 정확한 SHA의 결과 저장 → 사람 실사용을 위해 설치본 고정. |
 | 6 | 사람 + staging 명령 | 사람이 staging을 직접 사용해 OK하면 `omk env approve staging --sha FULL_SHA --yes`. 고정 SHA·실행 빌드·통과 근거를 다시 확인하고 verify ref를 기록합니다. |
 | 7 | GitHub | verify한 코드에 연결된 release-please PR만 자동 병합 → 버전 태그·릴리스·공급망 증명 발행. verify 이후 기능 변경은 허용하지 않습니다. |
@@ -18,8 +18,8 @@
 ```text
 local: 개발·관련 테스트·PR
     → GitHub: PR CI/구조 검사 → dev 병합
-    → GitHub: 병합 dev 소스 검사 + 기본·변경 기능 검사
-    → GitHub: dev→main PR CI → main 병합
+    → GitHub: 병합 dev 기본·변경 기능 검사 (Dev checks)
+    → GitHub: 고정한 dev 커밋의 승격 PR CI → main 병합
     → staging: 설치·스모크·필수 검증 → SHA 고정
     → 사람: 실사용 OK → approve(동일 SHA의 verify)
     → GitHub: 검증 계보 확인 → release-please 자동 병합·태그
@@ -30,7 +30,7 @@ local: 개발·관련 테스트·PR
 
 ## 로컬 및 GitHub 검사
 
-로컬에서는 변경 범위의 회귀 테스트를 먼저 작성하고 실행합니다. PR에서는 기존 전체 소스/DB CI를 실행하며, 병합된 dev에서도 같은 소스 CI를 다시 실행합니다. dev의 기능 검사는 시작·DB 연결·로그인·기본 채팅·웹 응답과 변경된 기능/소스의 선택 검사로 한정합니다.
+로컬에서는 변경 범위의 회귀 테스트를 먼저 작성하고 실행합니다. PR에서는 기존 전체 소스/DB CI를 실행합니다. 작업 PR이 dev에 들어갈 때와 승격 PR이 main에 들어갈 때 각각 돌고, dev push에서는 되풀이하지 않습니다. 병합된 dev의 기능 검사(`Dev checks`)는 시작·DB 연결·로그인·기본 채팅·웹 응답과 변경된 기능/소스의 선택 검사로 한정합니다.
 
 CI 모델 fixture는 네트워크·인증·채팅 연결 검증용입니다. 실제 모델 품질이나 실서비스 MCP 동작을 검증했다고 기록하지 않습니다. 실제 서비스 검증은 staging 단계에서 수행합니다. 새 E2E spec은 `scripts/ci/feature-checks.manifest.json`에 `api` 또는 `web` 대상을 선언하고, 필요하면 source-prefix → spec 매핑을 추가합니다. 선택된 정확한 파일만 임시 앱/DB에서 실행하며 전부 skip이면 실패합니다. 웹 대상이 있을 때만 Chromium을 준비합니다. 변경 기능의 관련 테스트를 선택할 수 없으면 통과로 간주하지 않고 테스트/매핑 보완을 요청합니다.
 
@@ -44,7 +44,21 @@ CI 모델 fixture는 네트워크·인증·채팅 연결 검증용입니다. 실
 4. 기본 `GITHUB_TOKEN`으로 PR을 생성·병합하면 다음 CI가 트리거되지 않을 수 있어 자동화 자격증명을 분리합니다. 미설정은 정상 완료로 숨기지 않고 오류로 알립니다.
 5. 권한 있는 오케스트레이터는 신뢰된 기본 브랜치 코드만 실행합니다. PR 소스·PR artifact를 내려받아 권한 토큰으로 실행하지 않습니다.
 
-`auto-merge`는 작업 PR의 최신 CI 뒤에, `promote`는 병합 dev의 push CI 뒤에 실행합니다. `release-verified`는 유효한 verify와 릴리스 PR CI를 주기적으로, 그리고 릴리스 PR CI가 성공으로 끝날 때 확인합니다. staging `.env`에 `OMK_DISPATCH_TOKEN`이 있으면 `omk env approve`가 기록 직후 바로 깨우고, 주기 실행은 그 대비책입니다. 실패/대기는 해당 SHA와 이유를 남깁니다.
+`auto-merge`는 작업 PR의 최신 CI 뒤에, `promote`는 `Dev checks`가 시작하거나 끝날 때와 승격 PR의 검사가 끝날 때(실패 포함) 실행하고, main의 검사가 시작하거나 끝날 때도 다시 판단합니다. 이벤트를 놓쳤을 때를 위한 예약 실행도 있지만 GitHub 사정으로 몇 시간씩 늦을 수 있으니, 급하면 `gh workflow run promote.yml`로 직접 실행합니다. `release-verified`는 유효한 verify와 릴리스 PR CI를 주기적으로, 그리고 릴리스 PR CI가 성공으로 끝날 때 확인합니다. staging `.env`에 `OMK_DISPATCH_TOKEN`이 있으면 `omk env approve`가 기록 직후 바로 깨우고, 주기 실행은 그 대비책입니다. 실패/대기는 해당 SHA와 이유를 남깁니다.
+
+### 승격 PR (`promote/<SHA>`)
+
+`promote`는 깨어날 때마다 지금 상태를 보고 다음 한 걸음을 정합니다. 진행 중인 승격은 한 번에 하나입니다.
+
+| 상황 | 하는 일 |
+|---|---|
+| 검사 진행 중 | 기다립니다. dev에 새 병합이 있어도 고정한 커밋은 바뀌지 않습니다. |
+| 검사 실패, dev에 더 새 커밋이 없음 | 그대로 둡니다. 실패한 실행을 다시 돌려 통과하면 이어집니다. |
+| 검사 실패, dev에 더 새 커밋이 있음 | 이유를 댓글로 남기고 닫은 뒤 최신 dev 커밋으로 새로 만듭니다. |
+| 승격 브랜치에 누가 커밋을 올림 | dev를 거치지 않은 코드라 병합하지 않고 닫습니다. 그 커밋의 SHA를 댓글에 남기니 dev PR로 올립니다. |
+| main에만 있는 코드가 있거나 main과 충돌 | `chore/sync-main-…` PR로 dev에 먼저 가져옵니다. 충돌이면 사람이 그 브랜치에서 풉니다. |
+
+승격을 멈추려면 승격 PR을 draft로 바꿉니다. 다시 시작하려면 준비 상태로 바꾸고 `gh workflow run promote.yml`을 한 번 실행합니다. 릴리스가 바꾼 버전·변경 로그는 dev로 되돌려 넣지 않으므로 dev의 버전 표시는 main보다 뒤처질 수 있습니다.
 
 `rerun-starved-ios`는 GitHub이 macOS 러너를 구하지 못해 포기한 iOS 검사만 다시 돌립니다(한 실행에 최대 8번). 시험이 실패한 것은 다시 돌리지 않습니다. 저장소 기본 토큰을 쓰므로 비밀값이 필요 없습니다.
 

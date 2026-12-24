@@ -5,15 +5,16 @@
 #   → ESLint → Add-on Boundary(ratchet) → ESLint·i18n(apps/web) → Routing Eval → Response Eval → 7~12 mock 평가
 # 로컬 `npm test`/`npm run build`/`npm run lint` 와 같은 스크립트로 돈다(별도 미러 스크립트 없음).
 # Docker 빌드·이미지 사용 없음(프로젝트 방침) — 예외: Gate 1.5 DB 테스트용 PostgreSQL 서비스 컨테이너(설계 D3, 이 job 안에서만 사는 빈 DB)
-# 대상 브랜치: main(staging·릴리스가 따른다)과 dev(feature/* 가 모인다). dev 에 합칠 때도 같은 게이트를 지난다 —
-# 검사가 dev → main PR 에 몰리면 실패한 커밋을 찾기 어렵다.
+# 대상: main·dev 로 가는 PR 과 main push. dev 에 합칠 때도 같은 게이트를 지난다 — 검사가 dev → main PR 에 몰리면
+# 실패한 커밋을 찾기 어렵다. 병합된 dev 에서는 되풀이하지 않는다 — 최신 기준(strict) PR CI 가 같은 내용을 이미 봤고,
+# 병합된 dev 만의 검사는 dev-checks.yml 이 커밋마다 돈다.
 # ==============================================================
 
 name: CI
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main]
   pull_request:
     branches: [main, dev]
 
@@ -217,7 +218,7 @@ jobs:
         run: npm run build || { echo "::warning::빌드 실패 — 30초 뒤 한 번 재시도합니다"; sleep 30; npm run build; }
 
       # PR 에서 미리 본다: 바뀐 소스마다 관련 Jest 테스트가 있는지(선정만, 실행 없음).
-      # dev 푸시의 "Merged dev" 단계가 같은 기준(origin/main 과의 merge-base)으로 보므로, PR 의 머지 커밋(HEAD)으로 재면 머지 뒤 결과를 미리 안다.
+      # 병합 뒤의 Dev checks(dev-checks.yml)가 같은 기준(origin/main 과의 merge-base)으로 보므로, PR 의 머지 커밋(HEAD)으로 재면 머지 뒤 결과를 미리 안다.
       # pull_request 체크아웃 HEAD 는 refs/pull/N/merge 머지 커밋이라 github.sha 가 아니라 git rev-parse HEAD 를 쓴다.
       - name: "PR: changed-feature selection (related Jest tests must exist)"
         id: feature-selection
@@ -232,23 +233,6 @@ jobs:
         run: |
           npm ci --prefix scripts/pipeline/release-please --ignore-scripts --no-audit --no-fund
           node --test scripts/pipeline/release-please/release-pr.contract.test.mjs
-
-      # Only actual merged-dev push SHA; no entire Playwright suite.
-      - name: "Merged dev: isolated basic app and changed-feature checks"
-        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-        env:
-          TEST_DATABASE_URL: postgresql://openmake:openmake_test@localhost:5433/openmake_llm_test
-          TESTED_SHA: ${{ github.sha }}
-        run: npm run test:dev -- "$TESTED_SHA"
-
-      - name: Upload merged-dev check evidence
-        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/dev'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: dev-checks-${{ github.sha }}
-          path: logs/dev-checks.json
-          if-no-files-found: error
-          retention-days: 30
 
       # ─── Gate 3: File Size Guard (max 600 lines) ───
       - name: "Gate 3: File Size Guard"
