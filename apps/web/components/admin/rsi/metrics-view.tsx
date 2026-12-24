@@ -117,7 +117,7 @@ function Metrics({ data }: { data: RsiMetrics }) {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>{t("metrics.lastCycle")}</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="flex flex-wrap items-center justify-between gap-2"><span>{t("metrics.lastCycle")}</span><Link href="/admin/rsi?view=cycles" className="text-xs font-medium text-accent hover:underline">{t("cycles.recent")}</Link></CardTitle></CardHeader>
         <CardContent>
           {!cycle ? <p className="text-xs text-muted">{t("metrics.noCycle")}</p> : (
             <dl>

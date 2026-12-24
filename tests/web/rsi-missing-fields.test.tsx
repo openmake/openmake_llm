@@ -7,11 +7,13 @@ import test from 'node:test';
 import React, { type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { mount, ok } from './install-harness';
-import { BASE, candidate, config, detail, frame, gate, metrics, observed, promoted, queue, routes, testId } from './rsi-fixtures';
+import { BASE, candidate, config, cycle, detail, frame, gate, metrics, observed, promoted, queue, routes, rubric, testId } from './rsi-fixtures';
 import { CanaryDashboard } from '../../apps/web/components/admin/rsi/canary-dashboard';
 import { CandidateDetail } from '../../apps/web/components/admin/rsi/candidate-detail';
 import { CandidateQueue } from '../../apps/web/components/admin/rsi/candidate-queue';
+import { CycleRuns } from '../../apps/web/components/admin/rsi/cycle-runs';
 import { MetricsView } from '../../apps/web/components/admin/rsi/metrics-view';
+import { RubricReview } from '../../apps/web/components/admin/rsi/rubric-review';
 import { SettingsView } from '../../apps/web/components/admin/rsi/settings-view';
 import { RsiAdminApi, rsiKeys } from '../../apps/web/lib/rsi-admin';
 import ko from '../../apps/web/messages/ko.json';
@@ -35,7 +37,9 @@ function without(value: unknown, path: string[], to: null | undefined): unknown 
 function Settings() { return <SettingsView query={useQuery({ queryKey: rsiKeys.config, queryFn: RsiAdminApi.config })} />; }
 function Canary() { return <CanaryDashboard config={useQuery({ queryKey: rsiKeys.config, queryFn: RsiAdminApi.config }).data} />; }
 
-const review = gate({ exchange: { success_gain_pp: 9, pp_per_token_percent: 0.7, pp_per_latency_percent: null } });
+function Cycles() { return <CycleRuns config={useQuery({ queryKey: rsiKeys.config, queryFn: RsiAdminApi.config }).data} />; }
+
+const review = gate({ breaks: { sealed: [], anchor: [], anchor_repeated: ['agent-task/case-c'] }, exchange: { success_gain_pp: 9, pp_per_token_percent: 0.7, pp_per_latency_percent: null } });
 const rejection = { stage: 'admin', reasons: ['rejected'], note: 'x', created_at: '2026-12-25T01:00:00.000Z' };
 /** [보기, 화면, 경로, 응답] */
 const SCREENS: Array<[string, ReactNode, string, object]> = [
@@ -43,6 +47,9 @@ const SCREENS: Array<[string, ReactNode, string, object]> = [
   ['카나리의 기준', <Canary key="l" />, 'config', config()],
   ['카나리', <Canary key="c" />, 'metrics', metrics()],
   ['지표', <MetricsView key="m" />, 'metrics', metrics()],
+  ['루브릭', <RubricReview key="r" />, 'rubrics', { rubrics: [rubric('4', { evidence_summary: detail().evidence })] }],
+  ['사이클의 예산', <Cycles key="b" />, 'config', config()],
+  ['사이클', <Cycles key="y" />, 'cycles/7', { cycle: cycle('7', { result: { ...cycle('7').result, proposals: { saved: 0, rejected: { duplicate: 2 }, skipped_for_budget: 1 }, proposals_blocked: 'pending_full', failed_rubrics: ['4'], error: 'error' } }) }],
   ['후보 큐', <CandidateQueue key="q" filter={{}} onFilter={() => {}} />, 'candidates', queue([candidate('12')])],
   ['승인 전 상세', <CandidateDetail key="d" id="12" />, 'candidates/12', detail({ gate: review, rejection })],
   ['승인 뒤 상세', <CandidateDetail key="p" id="12" />, 'candidates/12', promoted({ promotion: { ...promoted().promotion!, observed: observed() } })],
