@@ -28,6 +28,7 @@ import { applySettingsOverlay } from '../../config/env';
 import { expectContract } from '../../__tests__/contracts/contract-validator';
 import { RsiEvaluationRepository } from '../../data/repositories/rsi-evaluation-repository';
 import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
+import { CONTROL_CONDITIONS } from '../../evaluation/rsi/controls';
 import { guidanceBlock } from '../../prompts/rsi-guidance';
 import { withBoundary } from '../../prompts/rsi-proposal';
 import rsiAdminRouter from '../../routes/rsi-admin.routes';
@@ -97,7 +98,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         const runId = `run-${id}`;
         await store.begin({
             runId, split: 'sealed', candidateId: id, candidateHash: hash(), protocolHash: hash(), protocol: {}, splitManifestHash: hash(), baselinePromptHash: hash(), candidatePromptHash: hash(),
-            modelId: 'm', modelVersion: '1', seed: 1, repeats: 3, budgetTokens: 1_000, gitHash: null,
+            modelId: 'm', modelVersion: '1', seed: 1, repeats: 3, budgetTokens: 1_000, gitHash: null, conditions: CONTROL_CONDITIONS,
         });
         const row = (key: string, base: number, cand: number, taskType = 'agent-task') => ({ key, taskType, runs: 3, baselinePasses: base, candidatePasses: cand });
         await store.finish(runId, 'sealed', {

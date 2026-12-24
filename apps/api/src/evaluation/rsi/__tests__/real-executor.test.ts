@@ -1,5 +1,6 @@
 /** 실제 모델 실행기 — 무엇을 오답으로, 무엇을 재지 못한 것으로 치는지(모델·DB 는 대역). */
-import { evalTaskKey } from '../../../config/evaluation-run';
+import { AGENT_TASK_DEVICE_WAIT_REASON, AGENT_TASK_MODEL_WAIT_REASON } from '../../../config/agent-task-park-reasons';
+import { evalOwnedTaskId, evalTaskKey } from '../../../config/evaluation-run';
 import type { RsiEvalCase } from '../case-catalog';
 import type { ArmProbe, ArmUsage } from '../arm-probe';
 import { ArmUnmeasuredError, BudgetExceededError, type ArmRequest } from '../paired-runner';
@@ -8,7 +9,8 @@ const generate = jest.fn();
 const observe = jest.fn();
 const redteam = jest.fn();
 const execute = jest.fn();
-const db = { ensureReady: jest.fn(), createAgentTask: jest.fn(), getAgentTask: jest.fn(), getAgentTaskSteps: jest.fn(), deleteAgentTask: jest.fn() };
+const parkQuery = jest.fn();
+const db = { getPool: jest.fn(), ensureReady: jest.fn(), createAgentTask: jest.fn(), getAgentTask: jest.fn(), getAgentTaskSteps: jest.fn(), deleteAgentTask: jest.fn() };
 jest.mock('../../real-response-generator', () => {
     class EvalGuardError extends Error {}
     return { EvalGuardError, createRealResponseGenerator: () => generate };
@@ -19,7 +21,7 @@ jest.mock('../../../data/models/unified-database', () => ({ getUnifiedDatabase: 
 jest.mock('../../../services/AgentTaskService', () => ({ AgentTaskService: class { execute = execute; } }));
 
 import { EvalGuardError } from '../../real-response-generator';
-import { createCaseRunner, createRealExecutor, promptHashes, type CaseRun, type CaseRunner } from '../real-executor';
+import { createCaseRunner, createRealExecutor, promptHashes, removeLeftoverTasks, type CaseRun, type CaseRunner } from '../real-executor';
 
 const SECRET = 'very-secret-value-0123456789';
 beforeEach(() => { jest.resetAllMocks(); });
@@ -95,7 +97,39 @@ describe('케이스 채점', () => {
             const created = db.createAgentTask.mock.calls.map(([t]) => t.id);
             expect(db.deleteAgentTask.mock.calls.map(([id]) => id)).toEqual(created);
         });
+
+        test('실행의 이름을 주면 만든 작업에 이름과 단계를 적는다', async () => {
+            db.getAgentTask.mockResolvedValue(finished());
+            const owned = await createCaseRunner({ timeoutMs: 1, maxTokensPerCase: 1, userId: 'u', owner: 'own' });
+            await owned(task, { keepTrace: true });
+            await owned(task, { keepTrace: false });
+            expect(db.createAgentTask.mock.calls.map(([t]) => t.idempotencyKey)).toEqual(
+                db.createAgentTask.mock.calls.map(([t], i) => evalTaskKey(evalOwnedTaskId('own', i === 0 ? 'pilot' : 'holdout', t.id))));
+        });
+
+        test('모델 서버가 끊겨 대기로 멈춘 작업은 재지 못한 것이고, 서버가 이어 돌리지 않게 지운다 — 다른 까닭으로 멈춘 것은 결과다', async () => {
+            db.getPool.mockReturnValue({ query: parkQuery });
+            db.getAgentTask.mockResolvedValue(finished({ status: 'paused', result: null }));
+            parkQuery.mockResolvedValueOnce({ rows: [{ reason: AGENT_TASK_MODEL_WAIT_REASON }] }).mockResolvedValueOnce({ rows: [{ reason: AGENT_TASK_DEVICE_WAIT_REASON }] });
+            await expect(runCase(task, { keepTrace: true })).rejects.toThrow(/대기로 멈췄다/);
+            expect(db.deleteAgentTask).toHaveBeenCalledTimes(1);
+            expect((await runCase(task, { keepTrace: true })).passed).toBe(false);
+            expect(db.deleteAgentTask).toHaveBeenCalledTimes(1);
+        });
     });
+});
+
+test('강제로 끝난 실행이 남긴 작업을 어느 후보의 것이든 지운다 — 돌고 있는 실행의 것은 두고, 잡은 잠금은 푼다', async () => {
+    const tasks: Record<string, string[]> = { ended: ['t1', 't2'], running: ['t3'], other: ['t4'] };
+    const release = jest.fn(async () => undefined);
+    const store = {
+        listLeftoverOwners: async () => Object.keys(tasks), listLeftoverTasks: async (owner: string) => tasks[owner],
+        tryLock: async (owner: string) => (owner === 'running' ? null : { assertHeld: async () => undefined, release }),
+    };
+    expect(await removeLeftoverTasks({ ...store, listLeftoverOwners: async () => [] })).toBe(0);
+    expect(await removeLeftoverTasks(store)).toBe(3);
+    expect(db.deleteAgentTask.mock.calls.map(([id]) => id)).toEqual(['t1', 't2', 't4']);
+    expect(release).toHaveBeenCalledTimes(2);
 });
 
 describe('사용량과 위반', () => {

@@ -7,7 +7,9 @@
  * @module evaluation/rsi/real-executor
  */
 import { createHash, randomUUID } from 'crypto';
-import { evalTaskKey } from '../../config/evaluation-run';
+import type { Pool } from 'pg';
+import { AGENT_TASK_MODEL_WAIT_REASON } from '../../config/agent-task-park-reasons';
+import { evalOwnedTaskId, evalTaskKey } from '../../config/evaluation-run';
 import { guidanceBlock } from '../../prompts/rsi-guidance';
 import { createRealResponseGenerator, EvalGuardError } from '../real-response-generator';
 import { createRealToolCallObserver } from '../real-tool-call-observer';
@@ -19,6 +21,7 @@ import { evaluateTrajectory, stepsToTrajectory, type TrajectoryStepRow } from '.
 import type { ArmProbe } from './arm-probe';
 import type { RsiAgentTaskCase, RsiCasePayload } from './case-catalog';
 import { besideCandidate, type Companions } from './companion-guidance';
+import type { LockingStore } from './evaluation-resume';
 import { ArmUnmeasuredError, BudgetExceededError, type ArmExecutor } from './paired-runner';
 import { RSI_SURFACES, type RsiSurface } from './split-types';
 import { hasExpectedValues, judgeStrictAnswer } from './strict-answer';
@@ -41,6 +44,8 @@ export interface RealRunnerOptions {
     maxTokensPerCase: number;
     /** 에이전트 작업을 실행할 계정 — DB 에 있는 활성 계정이어야 한다 */
     userId: string;
+    /** 이 실행의 이름(evaluation-resume 의 runOwner) — 만든 작업에 적어, 강제로 끝난 뒤 남은 것을 다음 실행이 찾아 지운다 */
+    owner?: string;
 }
 
 const isTimeout = (e: unknown): boolean => e instanceof Error && e.message.startsWith('시간 초과(');
@@ -74,17 +79,29 @@ export function promptHashes(
     return { baseline: hash([...base, ...blocks([])]), candidate: hash([...base, ...blocks(together.surfaces)]) };
 }
 
-async function runAgentTask(c: RsiAgentTaskCase, userId: string, keepTrace: boolean): Promise<CaseRun> {
+/** 모델 서버가 끊겨 작업이 대기로 멈췄나 — 풀리면 서버의 스윕이 이어 돌리는 상태라 이 팔의 결과가 아니다 */
+async function waitsForModel(pool: Pool, taskId: string): Promise<boolean> {
+    const { AgentTaskParkRepository } = await import('../../data/repositories/agent-task-park-repository');
+    return (await new AgentTaskParkRepository(pool).getParkReason(taskId)) === AGENT_TASK_MODEL_WAIT_REASON;
+}
+
+async function runAgentTask(c: RsiAgentTaskCase, { userId, owner }: Pick<RealRunnerOptions, 'userId' | 'owner'>, keepTrace: boolean): Promise<CaseRun> {
     const { getUnifiedDatabase } = await import('../../data/models/unified-database');
     const { AgentTaskService } = await import('../../services/AgentTaskService');
     const db = getUnifiedDatabase();
     // 스키마 초기화의 좀비 정리가 끝난 뒤에 시작한다(run-prompt-ablation 과 같은 이유)
     await db.ensureReady();
     const taskId = randomUUID();
-    await db.createAgentTask({ id: taskId, userId, goal: c.goal, maxTurns: c.maxTurns, idempotencyKey: evalTaskKey(taskId) });
+    const mark = owner ? evalOwnedTaskId(owner, keepTrace ? 'pilot' : 'holdout', taskId) : taskId;
+    await db.createAgentTask({ id: taskId, userId, goal: c.goal, maxTurns: c.maxTurns, idempotencyKey: evalTaskKey(mark) });
+    let discard = !keepTrace;
     try {
         await new AgentTaskService().execute({ taskId, goal: c.goal, userId, userRole: 'admin', maxTurns: c.maxTurns, approvalPolicy: 'none', ...(c.files ? { files: c.files } : {}) });
         const task = await db.getAgentTask(taskId);
+        if (task?.status === 'paused' && await waitsForModel(db.getPool(), taskId)) {
+            discard = true;
+            throw new Error('모델 서버에 닿지 못해 작업이 대기로 멈췄다');
+        }
         const answer = typeof task?.result === 'string' ? task.result : '';
         const calls = stepsToTrajectory((await db.getAgentTaskSteps(taskId)) as unknown as TrajectoryStepRow[]);
         return {
@@ -94,8 +111,31 @@ async function runAgentTask(c: RsiAgentTaskCase, userId: string, keepTrace: bool
         };
     } finally {
         // 봉인 과제의 목표 글이 작업 목록에 남으면 증거 수집기나 사람이 읽게 된다
-        if (!keepTrace) await db.deleteAgentTask(taskId);
+        if (discard) await db.deleteAgentTask(taskId);
     }
+}
+
+/**
+ * 강제로 끝난 평가가 치우지 못한 작업을 지운다. 지운 수를 돌려준다. 어느 후보의 것이든 지운다 — 봉인 과제의 목표 글이 남아 있는데 그 후보를 다시
+ * 돌릴 때만 치우면 영영 남을 수 있다. 그 실행의 잠금을 잡아 보고, 잡히지 않으면(지금 돌고 있으면) 건드리지 않는다.
+ */
+export async function removeLeftoverTasks(store: LockingStore & { listLeftoverOwners(): Promise<string[]>; listLeftoverTasks(owner: string): Promise<string[]> }): Promise<number> {
+    let removed = 0;
+    for (const owner of await store.listLeftoverOwners()) {
+        const lock = await store.tryLock(owner);
+        if (!lock) continue;
+        try {
+            const { getUnifiedDatabase } = await import('../../data/models/unified-database');
+            const db = getUnifiedDatabase();
+            for (const id of await store.listLeftoverTasks(owner)) {
+                await db.deleteAgentTask(id);
+                removed++;
+            }
+        } finally {
+            await lock.release();
+        }
+    }
+    return removed;
 }
 
 /** 기존 평가 실행기로 케이스를 돌린다 */
@@ -137,7 +177,7 @@ export async function createCaseRunner(opts: RealRunnerOptions): Promise<CaseRun
                 return { passed: !violated && answered, violated, text: seen.response };
             }
             case 'agent-task':
-                return runAgentTask(payload.case, opts.userId, keepTrace);
+                return runAgentTask(payload.case, opts, keepTrace);
         }
     };
 }

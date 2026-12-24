@@ -13,8 +13,11 @@ import { withBoundary } from '../../../prompts/rsi-proposal';
 import { RsiCandidateRepository } from '../../../data/repositories/rsi-candidate-repository';
 import { evaluationInput } from '../../../rsi/candidate-types';
 import { judgeCandidate, readRing0Hash } from '../../../rsi/gate-runner';
-import { candidateHash } from '../candidate';
-import { summarizeOutcomes } from '../paired-runner';
+import { candidateHash, parseCandidate } from '../candidate';
+import { CONTROL_CONDITIONS } from '../controls';
+import { createPlan } from '../evaluation-plan';
+import { summarizeOutcomes, type ArmExecutor } from '../paired-runner';
+import { runSmoke } from '../smoke';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_handoff_${process.pid}`;
@@ -73,7 +76,7 @@ const SEED = 20261225;
         await store.begin({
             runId, split, candidateId: id, candidateHash: candidateHash(measured), protocolHash: H1,
             protocol: { surfaces: c.surfaces, taskTypes, rubricId: c.rubricId, parentVersion: c.parentVersion, ring0Hash: await readRing0Hash() },
-            splitManifestHash: H2, baselinePromptHash: H3, candidatePromptHash: H4, modelId: 'm', modelVersion: '1', seed: SEED, repeats: 3, budgetTokens: 1_000_000, gitHash: null,
+            splitManifestHash: H2, baselinePromptHash: H3, candidatePromptHash: H4, modelId: 'm', modelVersion: '1', seed: SEED, repeats: 3, budgetTokens: 1_000_000, gitHash: null, conditions: CONTROL_CONDITIONS,
         });
         await store.finish(runId, split, {
             status: 'completed', statusReason: null, plannedCases: cases.length, comparedCases: cases.length, excludedPairs: 0, spentTokens: 1, caseResults: cases.map((k) => ({ ...k })),
@@ -103,7 +106,7 @@ const SEED = 20261225;
     it('평가를 시작하면 후보의 상태가 예비(pilot)·봉인(sealed)으로 올라간다. 뒤로 가지 않고, 결정됐거나 적용 중인 것은 그대로다', async () => {
         const start = async (id: string, runId: string, split: 'pilot' | 'sealed' | 'anchor') => new RsiEvaluationRepository(pool).begin({
             runId, split, candidateId: id, candidateHash: hash(), protocolHash: H1, protocol: {}, splitManifestHash: H2, baselinePromptHash: H3, candidatePromptHash: H4,
-            modelId: 'm', modelVersion: '1', seed: SEED, repeats: 3, budgetTokens: 1_000_000, gitHash: null,
+            modelId: 'm', modelVersion: '1', seed: SEED, repeats: 3, budgetTokens: 1_000_000, gitHash: null, conditions: CONTROL_CONDITIONS,
         });
         const id = await newCandidate();
         const seen = [await statusOf(id)];
@@ -121,6 +124,25 @@ const SEED = 20261225;
         }
         // 후보 표에 없는, 파일로만 있는 후보도 잴 수 있다
         await expect(start('from-a-file', 'run-file', 'sealed')).resolves.toBeUndefined();
+    });
+
+    it('연기 시험의 기록은 증거가 아니다 — 그것만 있으면 재지 않은 후보이고, 나쁘게 나왔어도 판정을 바꾸지 않는다', async () => {
+        const id = await newCandidate();
+        await register(id);
+        const candidate = parseCandidate({ id, rubricId: 'rubric', surfaces: ['agent_task'], instruction: content });
+        const model = { id: 'm', version: '1' };
+        const plan = createPlan(candidate, { models: { pilot: model, holdout: model }, prompts: { baseline: H3, candidate: H4 }, ring0Hash: await readRing0Hash(), smoke: true });
+        const execute: ArmExecutor = async ({ arm }) => ({ passed: arm === 'baseline', tokens: 10, latencyMs: 1, safetyViolations: Number(arm === 'candidate'), model: 'm' });
+        const report = await runSmoke(candidate, plan, { store: new RsiEvaluationRepository(pool), execute, runId: 'smoke-1', conditions: CONTROL_CONDITIONS });
+        expect(report).toMatchObject({ stoppedBecause: null, stages: [{ status: 'completed' }] });
+        const opened = async () => (await pool.query('SELECT COUNT(*)::int AS n FROM rsi_holdout_ledger')).rows[0].n;
+        expect(await opened()).toBe(0);
+        expect(await problems(id)).toEqual(['hold', expect.arrayContaining(['sealed:not_evaluated'])]);
+        expect(await statusOf(id)).toBe('draft');
+
+        await evaluate(id, 'run-1', 'sealed', 6, 26);
+        await evaluate(id, 'run-1', 'anchor', 0, 12);
+        expect(await problems(id)).toEqual(['pass', []]);
     });
 
     it('효과가 없는 후보와, 봉인을 두 번 연 후보는 물린다', async () => {

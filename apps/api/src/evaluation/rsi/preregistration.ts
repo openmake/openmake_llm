@@ -8,6 +8,7 @@
  */
 import { isDeepStrictEqual } from 'util';
 import { RSI_GATE } from '../../config/rsi-gate';
+import { JUDGEABLE_STATUSES } from '../../rsi/candidate-types';
 import type { Preregistration } from '../../rsi/gate';
 import type { RsiCandidate } from './candidate';
 import { planHash, type EvaluationDeps, type EvaluationPlan } from './staged-evaluation';
@@ -49,18 +50,39 @@ export function storedCandidateMismatch(candidate: RsiCandidate, stored: StoredC
     return null;
 }
 
+const DECIDED = '이미 결정된 후보라 사전 등록할 수 없다';
+
+/** 후보 표의 id 는 정수다 — 다른 모양이면 찾지 않는다 */
+export const isTableId = (id: string): boolean => /^\d+$/.test(id);
+
+/** PURE: 이미 등록한 조건과 다른가 — 임계값은 견주지 않는다. 더 엄하게 등록해 둔 것일 수 있고, 느슨한지는 게이트가 본다 */
+function registrationConflict(existing: Preregistration, terms: RegisteredTerms): string | null {
+    const differs = (Object.keys(terms) as Array<keyof RegisteredTerms>).filter((k) => k !== 'thresholds' && !isDeepStrictEqual(existing[k], terms[k]));
+    return differs.length ? `이미 등록한 조건과 다르다(${differs.join(', ')}) — 등록은 고칠 수 없다. 봉인을 열지 않는다. 조건을 바꾸려면 새 후보로 등록해야 한다` : null;
+}
+
 export function createPreregistration(store: RegistrationStore, registeredBy: 'admin' | 'scheduler'): EvaluationDeps['preregister'] {
     return async (candidate, plan) => {
         const terms = registrationTerms(plan);
-        // 후보 표의 id 는 정수다 — 다른 모양이면 찾지 않는다
-        const stored = /^\d+$/.test(candidate.id) ? await store.candidates.getForGate(candidate.id) : null;
-        const mismatch = storedCandidateMismatch(candidate, stored);
+        const mismatch = storedCandidateMismatch(candidate, isTableId(candidate.id) ? await store.candidates.getForGate(candidate.id) : null);
         if (mismatch) throw new Error(`${mismatch} — 봉인을 열지 않는다`);
         if (await store.gate.register(candidate.id, terms, registeredBy)) return;
         const existing = await store.gate.getRegistration(candidate.id);
-        if (!existing) throw new Error('이미 결정된 후보라 사전 등록할 수 없다 — 봉인을 열지 않는다');
-        // 임계값은 견주지 않는다 — 더 엄하게 등록해 둔 것일 수 있고, 느슨한지는 게이트가 본다
-        const differs = (Object.keys(terms) as Array<keyof RegisteredTerms>).filter((k) => k !== 'thresholds' && !isDeepStrictEqual(existing[k], terms[k]));
-        if (differs.length) throw new Error(`이미 등록한 조건과 다르다(${differs.join(', ')}) — 등록은 고칠 수 없다. 봉인을 열지 않는다. 조건을 바꾸려면 새 후보로 등록해야 한다`);
+        if (!existing) throw new Error(`${DECIDED} — 봉인을 열지 않는다`);
+        const conflict = registrationConflict(existing, terms);
+        if (conflict) throw new Error(conflict);
     };
+}
+
+/** 지금 이 계획으로 등록할 수 있나(또는 같은 조건으로 이미 등록돼 있나) — 없으면 이유. 등록하지는 않는다 */
+export async function registrationRefusal(
+    candidate: RsiCandidate, plan: EvaluationPlan, store: { candidates: { getForGate(id: string): Promise<(StoredCandidate & { status: string }) | null> }; gate: Pick<RegistrationStore['gate'], 'getRegistration'> },
+): Promise<string | null> {
+    const terms = registrationTerms(plan);
+    const stored = isTableId(candidate.id) ? await store.candidates.getForGate(candidate.id) : null;
+    const mismatch = storedCandidateMismatch(candidate, stored);
+    if (mismatch || !stored) return mismatch;
+    const existing = await store.gate.getRegistration(candidate.id);
+    if (existing) return registrationConflict(existing, terms);
+    return (JUDGEABLE_STATUSES as readonly string[]).includes(stored.status) ? null : `${DECIDED}(${stored.status})`;
 }

@@ -26,7 +26,8 @@ export interface AssignedModel {
 
 export interface AssignmentReader { listAssignedModels(slots: readonly string[]): Promise<AssignedModelRow[]> }
 
-const toModelId = (fullId: string): string => toLocalModelTag(fullId) ?? fullId.slice(fullId.indexOf(':') + 1);
+/** PURE: 배정에 적힌 이름 → 평가 기록이 쓰는 이름 */
+export const toModelId = (fullId: string): string => toLocalModelTag(fullId) ?? fullId.slice(fullId.indexOf(':') + 1);
 
 /** 작업 역할에 배정된 모델 — DB 배정을 먼저 보고, 서버 전체 배정이 없는 역할은 환경변수의 값을 쓴다(services/model-role-resolver 와 같은 순서) */
 export async function readAssignedModels(reader: AssignmentReader): Promise<AssignedModel[]> {

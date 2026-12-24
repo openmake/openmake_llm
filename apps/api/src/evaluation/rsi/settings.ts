@@ -63,6 +63,25 @@ export const RSI_MIN_SEALED_CASES = 30;
 export const RSI_MAX_SEALED_OPENINGS = 3;
 /** 재지 못한 봉인·앵커를 다시 돌릴 때 원장에 적는 사유의 최소 글자 수 — 빈 형식으로 넘기지 못하게 */
 export const RSI_RERUN_REASON_MIN_CHARS = 10;
+/**
+ * 양쪽 다 재지 못한 짝이 잇달아 이만큼 나오면 모델 서버가 끊긴 것으로 보고 멈춘다. 그 짝들은 뺀 것으로 세지 않고, 이어 돌릴 때 다시 잰다 —
+ * 그대로 두면 몇 분의 장애로 뺀 짝이 허용치를 넘어 봉인 한 번을 통째로 버린다.
+ */
+export const RSI_OUTAGE_PAIRS = 3;
+/** 한 케이스가 장애로 이만큼 멈추게 했으면 서버가 아니라 그 케이스의 문제로 본다 — 다음부터는 뺀 짝으로 세고 계속 간다 */
+export const RSI_OUTAGE_STRIKES = 2;
+/** 재지 못하고 끝난(invalid) 재평가를 만료일 하나에 이만큼까지 다시 연다 — 나쁜 결과가 보일 때 서버를 꺼서 다시 재는 길이 되지 않게 */
+export const RSI_MAX_REEVALUATION_RERUNS = 1;
+/**
+ * 연기 시험 — 배관만 본다. 상한은 에이전트 작업 세 건을 양쪽에서 돌릴 때 드는 양(약 24만)의 두 배쯤이다. 후보마다 케이스를 잰 실행은 maxRuns 번,
+ * 토큰은 모두 합해 totalBudgetTokens 까지다 — 예산과 판정에 들지 않는 실행이라 따로 막지 않으면 얼마든지 돌릴 수 있다.
+ */
+export const RSI_SMOKE = { cases: 3, repeats: 1, budgetTokens: 500_000, maxRuns: 3, totalBudgetTokens: 1_000_000 } as const;
+/**
+ * 잰 기록이 없을 때 쓰는 실행 한 번(한 팔)의 토큰 어림. 에이전트 작업은 과거 로컬 모델의 실측 평균이고, 나머지는 가짜 모델 서버에 실제 프롬프트를 보내
+ * 글자 수로 어림한 합계(프로토콜 6절)를 실행 수로 나눈 것이다. 연기 시험이나 탐색을 돌리면 그 기록의 값을 대신 쓴다.
+ */
+export const RSI_TOKENS_PER_RUN = { agentTask: 40_000, agentSafety: 9_500, chat: 12_000 } as const;
 /** 후보 지침의 글자 상한 — 운영이 싣는 상한과 같다. 더 긴 글은 승격해도 실리지 않으므로 재지 않는다 */
 export const RSI_CANDIDATE_MAX_CHARS = RSI_GUIDANCE.MAX_CHARS;
 /**

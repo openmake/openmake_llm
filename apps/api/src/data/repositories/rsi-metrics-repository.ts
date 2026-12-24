@@ -56,7 +56,7 @@ export class RsiMetricsRepository extends BaseRepository {
         return { byStage: byStage.rows, byReason: byReason.rows };
     }
 
-    /** 평가에 쓴 토큰은 끝내지 못한 실행의 것도 센다. 고침·깨짐은 끝까지 잰 봉인만 센다 */
+    /** 평가에 쓴 토큰은 끝내지 못한 실행과 연기 시험의 것도 센다 — 판정에 쓰지 않아도 실제로 쓴 비용이다. 실행 수도 그렇다. 고침·깨짐은 끝까지 잰 봉인만 센다 */
     async evaluationTotals(days: number): Promise<EvaluationTotals> {
         const result = await this.query<EvaluationTotals>(
             `SELECT COUNT(DISTINCT run_id)::int AS runs, COALESCE(SUM(spent_tokens), 0)::float8 AS spent_tokens,

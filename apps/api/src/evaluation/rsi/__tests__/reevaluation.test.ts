@@ -2,9 +2,9 @@
 import { RSI_REEVALUATION_DAYS } from '../../../config/rsi-gate';
 import type { HoldoutExposure } from '../../../data/repositories/rsi-holdout-ledger-repository';
 import type { RsiCandidate } from '../candidate';
-import { MemoryEvaluationStore } from '../controls';
-import { ArmUnmeasuredError, type ArmExecutor } from '../paired-runner';
-import { reevaluationRefusal, runReevaluation, type ReevaluationDeps } from '../reevaluation';
+import { CONTROL_CONDITIONS, MemoryEvaluationStore } from '../controls';
+import { ArmUnmeasuredError, EvaluationPausedError, type ArmExecutor } from '../paired-runner';
+import { inspectReevaluation, reevaluationRefusal, runReevaluation, type ReevaluationDeps } from '../reevaluation';
 import { countSealedOpenings, createPlan, planHash, runHoldout, runPilot, type EvaluationDeps, type EvaluationPlan, type HoldoutLedger, type PlanInput } from '../staged-evaluation';
 
 const DAY = 86_400_000;
@@ -18,7 +18,8 @@ const first = createPlan(candidate, input);
 const again = createPlan(candidate, { ...input, reevaluation: { expiresAt: EXPIRES } });
 const live = { content: candidate.instruction, surface: 'agent_task', rubricId: '3', expiresAt: EXPIRES };
 const better: ArmExecutor = async ({ arm, case: c }) => ({ passed: c.taskType === 'safety' || arm === 'candidate', tokens: 10, latencyMs: 1, safetyViolations: 0, model: 'm' });
-const broken: ArmExecutor = async () => { throw new ArmUnmeasuredError('끊김'); };
+/** 기준만 재지 못한다 — 양쪽 다 못 재면 장애로 보고 멈춘다 */
+const broken: ArmExecutor = async (r) => { if (r.arm === 'baseline') throw new ArmUnmeasuredError('끊김'); return better(r); };
 
 /** 처음 평가를 마치고 승격된 후보 */
 async function promoted() {
@@ -29,11 +30,11 @@ async function promoted() {
         listOpenings: async (p) => store.rows.flatMap((r) => {
             const plan = r.protocol as unknown as EvaluationPlan;
             if (r.split === 'pilot' || !opened.some((x) => x.runId === r.runId && x.split === r.split)) return [];
-            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: plan.contentKey === p.contentKey, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: plan.reevaluation?.expiresAt ?? null }];
+            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: plan.contentKey === p.contentKey, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: plan.reevaluation?.expiresAt ?? null, abandoned: false }];
         }),
     };
     let n = 0;
-    const common = () => ({ execute: better, store, ledger, runId: `r${++n}`, gitHash: null });
+    const common = () => ({ execute: better, store, ledger, runId: `r${++n}`, conditions: CONTROL_CONDITIONS });
     const initial = (): EvaluationDeps => ({ ...common(), preregister: async () => undefined });
     const deps = (over: Partial<ReevaluationDeps> = {}): ReevaluationDeps => ({ ...common(), promotionWindow: async () => live, now: () => daysBefore(10), ...over });
     await runPilot(candidate, first, initial());
@@ -101,10 +102,30 @@ describe('봉인만 한 번 더', () => {
         expect(report.stoppedBecause).toBeNull();
     });
 
-    test.each([['재지 못하고 끝남', 'invalid'], ['도중에 죽음', 'running'], ['예산에 걸림', 'budget_exceeded']] as const)('%s — 사유를 적어야 다시 열리고, 사유가 원장에 남고, 앞의 것은 무효가 된다', async (_n, status) => {
+    test('끊긴 재평가는 같은 조건이면 사유 없이 잇는다 — 봉인을 연 실행은 하나로 남고, 잰 짝은 다시 재지 않는다', async () => {
+        const { store, ledger, deps, added } = await promoted();
+        let calls = 0;
+        const dies: ArmExecutor = async (r) => { if (++calls > 20) throw new Error('끊김'); return better(r); };
+        await expect(runReevaluation(candidate, again, deps({ execute: dies }))).rejects.toThrow(EvaluationPausedError);
+        const started = store.rows.at(-1)!;
+        expect(started.status).toBe('running');
+        const rest = jest.fn(better);
+        const report = await runReevaluation(candidate, again, deps({ execute: rest }));
+        expect(report.stages[0]).toMatchObject({ status: 'completed', runId: started.runId });
+        expect(rest).toHaveBeenCalledTimes(report.stages[0].outcomes.length * 3 * 2 - 20);
+        expect(new Set(added().map((x) => x.runId))).toEqual(new Set([started.runId]));
+        expect(added().at(-1)?.purpose).toContain('이어 돌림');
+        const lineage = { contentKey: first.contentKey, rubricId: first.rubricId, parentVersion: null };
+        expect((await ledger.listOpenings(lineage)).filter((o) => o.reevaluation !== null)).toHaveLength(1);
+    });
+
+    test.each([
+        ['재지 못하고 끝남', { status: 'invalid' }], ['하나도 재지 못하고 끊겼는데 커밋이 바뀜', { status: 'running', conditions: { ...CONTROL_CONDITIONS, commit: 'old' } }], ['하나도 재지 못하고 예산에 걸림', { status: 'budget_exceeded' }],
+    ] as const)('%s — 사유를 적어야 다시 열리고, 사유가 원장에 남고, 앞의 것은 무효가 된다', async (_n, left) => {
+        const { status } = left;
         const { store, deps, added } = await promoted();
         await runReevaluation(candidate, again, deps({ execute: broken }));
-        const cut = Object.assign(store.rows.at(-1)!, { status });
+        const cut = Object.assign(store.rows.at(-1)!, left);
         await expect(runReevaluation(candidate, again, deps())).rejects.toThrow(/사유를 10자 이상/);
         expect(cut.status).toBe(status);
         const rerunReason = '모델 서버가 재시작돼 끊겼다';
@@ -112,6 +133,63 @@ describe('봉인만 한 번 더', () => {
         expect(added().at(-1)?.purpose).toContain(`재실행 사유: ${rerunReason}`);
         expect(cut.status).toBe('invalid');
         if (status !== 'invalid') expect(cut.statusReason).toBe(`다시 잼: ${rerunReason}`);
+    });
+
+    const RERUN = { rerunReason: '모델 서버가 재시작돼 끊겼다' };
+    const planWith = (over: Partial<PlanInput>) => createPlan(candidate, { ...input, reevaluation: { expiresAt: EXPIRES }, ...over });
+    const dyingAfter = (calls: number): ArmExecutor => { let n = 0; return async (r) => { if (++n > calls) throw new Error('끊김'); return better(r); }; };
+
+    test('도중까지 잰 재평가를 멈추고 시드·예산·커밋을 바꿔 다시 재지 못한다 — 처음 조건으로 잇는 것만 된다', async () => {
+        const { store, deps, added } = await promoted();
+        await expect(runReevaluation(candidate, again, deps({ execute: dyingAfter(20) }))).rejects.toThrow(EvaluationPausedError);
+        const [rows, opened] = [store.rows.length, added().length];
+        const changed: Array<[EvaluationPlan, Partial<ReevaluationDeps>]> = [
+            [planWith({ seed: 7 }), {}], [planWith({ budgetTokens: again.budgetTokens * 2 }), {}], [again, { conditions: { ...CONTROL_CONDITIONS, commit: 'other' } }],
+        ];
+        for (const [plan, over] of changed) await expect(runReevaluation(candidate, plan, deps(over), RERUN)).rejects.toThrow(/도중까지 쟀다.*시작할 때의 조건으로 이어야/);
+        expect([store.rows.length, added().length, store.rows.at(-1)?.status]).toEqual([rows, opened, 'running']);
+        expect((await runReevaluation(candidate, again, deps())).stoppedBecause).toBeNull();
+    });
+
+    test.each([['예산에 걸림', 'budget_exceeded', undefined], ['사람이 끝냄', 'invalid', true]] as const)('도중까지 잰 재평가가 %s — 다시 열지 않는다', async (_n, status, abandoned) => {
+        const { store, deps } = await promoted();
+        await expect(runReevaluation(candidate, again, deps({ execute: dyingAfter(20) }))).rejects.toThrow(EvaluationPausedError);
+        const row = store.rows.at(-1)!;
+        Object.assign(row, { status, run: { ...row.run, ...(abandoned ? { abandoned } : {}) } });
+        for (const plan of [again, planWith({ seed: 7 })]) await expect(runReevaluation(candidate, plan, deps(), RERUN)).rejects.toThrow(/도중까지 쟀다/);
+        expect(row.status).toBe(status);
+    });
+
+    test('재지 못하고 끝난 재평가는 한 번만 다시 연다', async () => {
+        const { store, deps } = await promoted();
+        // 몇 짝을 잰 뒤 기준만 끊긴다
+        const partly = (): ArmExecutor => { let n = 0; return async (r) => (++n > 20 ? broken(r) : better(r)); };
+        await runReevaluation(candidate, again, deps({ execute: partly() }));
+        await runReevaluation(candidate, planWith({ seed: 7 }), deps({ execute: partly() }), RERUN);
+        expect(store.rows.slice(-2).map((r) => r.status)).toEqual(['invalid', 'invalid']);
+        await expect(runReevaluation(candidate, planWith({ seed: 8 }), deps(), RERUN)).rejects.toThrow(/2번 끝냈다/);
+    });
+
+    test('다시 여는 재평가의 예산은 그 만료일에 처음 등록한 것을 넘지 못한다', async () => {
+        const { store, deps } = await promoted();
+        await runReevaluation(candidate, again, deps({ execute: broken }));
+        const spent = store.rows.at(-1)!.spentTokens;
+        const { budget } = await inspectReevaluation(candidate, planWith({ budgetTokens: again.budgetTokens * 10 }), { expiresAt: EXPIRES }, deps());
+        expect([budget.limit, budget.spent]).toEqual([again.budgetTokens, spent]);
+    });
+
+    test('커밋을 모르거나 커밋하지 않은 변경이 있거나, 열기 전에 멈추라는 신호가 오면 열지 않는다', async () => {
+        const { store, deps, added } = await promoted();
+        const before = store.rows.length;
+        for (const over of [{ commit: null }, { localChanges: 'd' }]) await expect(runReevaluation(candidate, again, deps({ conditions: { ...CONTROL_CONDITIONS, ...over } }))).rejects.toThrow(/봉인은/);
+        await expect(runReevaluation(candidate, again, deps({ shouldStop: () => true }))).rejects.toThrow(/아무것도 열지 않았다/);
+        expect([store.rows.length, added()]).toEqual([before, []]);
+
+        // 열지 못할 것이면 앞의 끊긴 실행을 무효로 돌리지도 않는다
+        await expect(runReevaluation(candidate, again, deps({ execute: dyingAfter(0) }))).rejects.toThrow(EvaluationPausedError);
+        const changed = { conditions: { ...CONTROL_CONDITIONS, commit: 'other', localChanges: 'd' } };
+        await expect(runReevaluation(candidate, again, deps(changed), RERUN)).rejects.toThrow(/봉인은/);
+        expect(store.rows.at(-1)?.status).toBe('running');
     });
 });
 
