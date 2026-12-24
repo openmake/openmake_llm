@@ -14,6 +14,8 @@ export type ProposableKind = (typeof PROPOSABLE_KINDS)[number];
 
 /** 아직 결정되지 않은 후보 */
 export const PENDING_STATUSES = ['draft', 'pilot', 'sealed', 'gated'] as const;
+/** 게이트가 판정할 수 있는 후보 — 판정이 끝난 것(gated)은 관리자가 결정한다 */
+export const JUDGEABLE_STATUSES = ['draft', 'pilot', 'sealed'] as const;
 /** 관리자가 승인해 적용 중인 후보 */
 export const LIVE_STATUSES = ['approved', 'canary', 'active'] as const;
 

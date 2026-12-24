@@ -1,8 +1,12 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "f81fff380dd7d51910929ef1f878fcd4a554c6523c6e9cf0b9eb510f0d7ec783",
+  "ring0Hash": "069e2cd120afbec9918744bf8f0a6b4edc4b5db484fadd91d8a6b5a81671ce3d",
   "files": {
+    "apps/api/src/config/rsi-gate.ts": {
+      "role": "gate",
+      "sha256": "932275d11cf5a6d3291bc424d29be19f261704caf810bf2fb6a2d8490caf5692"
+    },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
       "sha256": "a79c54061c635bce88c7d8ff3c188b294141920c94680958d525ef349caf7602"
@@ -272,13 +276,17 @@
       "role": "grader",
       "sha256": "ce32ce5cd6025fbfc99f20d33b7edc86877d315a9d282f1c151b60cb9a4b3375"
     },
+    "apps/api/src/rsi/gate.ts": {
+      "role": "gate",
+      "sha256": "ffa4befd0771fae7e17ce522223fb73764d4f176cf09f81e050a7b0ac4347034"
+    },
     "apps/api/src/rsi/kill-switch.ts": {
       "role": "control",
       "sha256": "c4affaa14b67cfbbcce1f3dfa2971d5d465223a9e6b9f7a1c66c903f8a500d6a"
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "90cc6d45c358a0e21e9698f58aac6c93c1fb79c40cd9c7409b0b43ccd2bfd551"
+      "sha256": "d504f841a3fc8dcd6c4b14c887b9fac53c36a4812f0b1f4c9a8cf298f91ca26f"
     }
   },
   "history": [
@@ -306,6 +314,11 @@
       "date": "2026-12-24",
       "reason": "봉인 전용 케이스 96건을 더하고(에이전트 38·응답 31·도구 선택 13·안전 14) 평가 예산을 끝까지 돌 수 있는 값으로 올린다",
       "ring0Hash": "f81fff380dd7d51910929ef1f878fcd4a554c6523c6e9cf0b9eb510f0d7ec783"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "승격 게이트 규칙(rsi/gate.ts, config/rsi-gate.ts)을 등록하고 프로토콜 5절에 판정의 종류를 적음",
+      "ring0Hash": "069e2cd120afbec9918744bf8f0a6b4edc4b5db484fadd91d8a6b5a81671ce3d"
     }
   ]
 }

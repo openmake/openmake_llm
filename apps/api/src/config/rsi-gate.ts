@@ -1,0 +1,34 @@
+/**
+ * RSI 승격 게이트의 기준 — docs/rsi/protocol.md 5절의 수치. Ring 0 에 고정된 파일이라(scripts/ci/rsi-ring0.mjs) 바꾸려면 사유를 남겨야 한다.
+ *
+ * env 로 덮을 수 없다. 사전 등록에서 더 엄하게 정할 수는 있어도 느슨하게는 못 한다(rsi/gate).
+ *
+ * @module config/rsi-gate
+ */
+
+/** 판정 규칙의 판 — 규칙이 바뀌면 올린다. 판정 기록에 함께 남는다 */
+export const RSI_GATE_VERSION = 1;
+
+export const RSI_GATE = {
+    /** 봉인 짝 차이의 95% 하한이 −MARGIN 보다 커야 한다 */
+    MARGIN: 0,
+    /** 후보의 범위에 드는 봉인 케이스가 이보다 적으면 점수가 좋아도 보류한다 */
+    MIN_SEALED_CASES: 30,
+    /** 봉인·앵커의 케이스당 반복 수 */
+    MIN_REPEATS: 3,
+    /** 토큰·지연 증가율의 상한(0.1 = +10%). 넘으면 사람이 교환비를 보고 정한다 */
+    MAX_TOKENS_DELTA: 0.1,
+    MAX_LATENCY_DELTA: 0.1,
+} as const;
+
+/** 편집 예산 — 종류마다 더하는 글(경계 줄 포함)의 글자 수와 줄 수. 지우는 글도 같은 글자 상한을 쓴다 */
+export const RSI_EDIT_BUDGET = {
+    MAX_CHARS: { prompt: 600, tool_guide: 400, procedural: 2_000, skill: 1_200 },
+    MAX_LINES: { prompt: 6, tool_guide: 4, procedural: 20, skill: 20 },
+} as const;
+
+/** 범위를 정하지 않은 것과 같은 값 — 이런 범위의 후보는 만들지도, 승격하지도 않는다. 전역 승격은 sleep 단계에서만 한다 */
+export const RSI_UNSCOPED_IDS: readonly string[] = ['', '*', 'all', 'any', 'global', '__global__', 'default'];
+
+/** 짝 평가로 잴 수 있는 종류 — 평가는 지침 글을 시스템 프롬프트에 더해 잰다. 스킬 본문을 바꾸는 후보는 그 방식으로 잴 수 없다 */
+export const RSI_MEASURABLE_KINDS: readonly string[] = ['prompt', 'tool_guide', 'procedural'];

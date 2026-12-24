@@ -8,6 +8,7 @@
  * @module config/rsi
  */
 import { z } from 'zod';
+import { RSI_EDIT_BUDGET } from './rsi-gate';
 
 /** 카나리 단계 — 좁은 곳에서 넓은 곳 순서. 설정은 이 순서를 지킨 부분집합이어야 한다 */
 export const RSI_CANARY_STAGE_ORDER = ['admin', 'opt_in', 'all'] as const;
@@ -89,9 +90,9 @@ export const RSI_PROPOSAL = {
     MAX_OPEN_PER_SCOPE: 3,
     /** 이만큼 제안에 실패한 루브릭은 더 시도하지 않는다 */
     MAX_ATTEMPTS: 2,
-    /** 편집 예산 — 종류마다 더하는 글(경계 줄 포함)의 글자 수와 줄 수. 지우는 글도 같은 글자 상한을 쓴다 */
-    CONTENT_MAX_CHARS: { prompt: 600, tool_guide: 400, procedural: 2_000, skill: 1_200 },
-    CONTENT_MAX_LINES: { prompt: 6, tool_guide: 4, procedural: 20, skill: 20 },
+    /** 편집 예산 — 게이트가 다시 보는 값이라 Ring 0 의 config/rsi-gate 가 갖는다 */
+    CONTENT_MAX_CHARS: RSI_EDIT_BUDGET.MAX_CHARS,
+    CONTENT_MAX_LINES: RSI_EDIT_BUDGET.MAX_LINES,
     FIELD_MIN_CHARS: 10,
     HYPOTHESIS_MAX_CHARS: 300,
     /** 개정 대상으로 보여 줄 공용 스킬 수와, 그 본문 길이의 상한(더 길면 대상에서 뺀다) */
@@ -140,9 +141,6 @@ export const RSI_CYCLE = {
     /** 이보다 오래 돌고 있는 사이클은 죽은 것으로 보고 닫는다(초) */
     STALE_SECONDS: 3 * 60 * 60,
 } as const;
-
-/** 범위를 정하지 않은 것과 같은 값 — 이런 범위의 후보는 만들지 않는다. 전역 승격은 sleep 단계에서만 한다 */
-export const RSI_UNSCOPED_IDS: readonly string[] = ['', '*', 'all', 'any', 'global', '__global__', 'default'];
 
 /**
  * 지시문처럼 보이는 글 — 루브릭 초안이 이 모양이면 버린다. 영어권 탈옥 문구는 chat/security-hooks 가 보고, 여기서는 그 밖의 것을 본다.

@@ -1,5 +1,5 @@
 /**
- * 후보·사이클 표(246)와 거부 원장(247) — 실제 Postgres(TEST_DATABASE_URL, 일회용 DB 전용, 없으면 skip).
+ * 후보·사이클 표(246), 거부 원장(247), 사전 등록·판정(248) — 실제 Postgres(TEST_DATABASE_URL, 일회용 DB 전용, 없으면 skip).
  *  ① 한 사람의 증거로만 만든 루브릭은 관리자가 고르기 전에는 나오지 않는다 ② 전역 범위는 DB 도 막는다 ③ 도는 사이클은 하나뿐이다
  *  ④ 만료·보존 정리 순서와, 계정 삭제가 후보까지 이어지는지 ⑤ 물린 제안은 후보·루브릭이 지워져도 원장에 남는다
  */
@@ -10,10 +10,12 @@ import { Pool } from 'pg';
 import { RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
 import { RsiCycleRepository } from '../../data/repositories/rsi-cycle-repository';
 import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
+import { RsiGateRepository } from '../../data/repositories/rsi-gate-repository';
 import { RsiRejectionRepository } from '../../data/repositories/rsi-rejection-repository';
 import { RsiRubricRepository } from '../../data/repositories/rsi-rubric-repository';
 import type { CandidateRecord } from '../candidate-types';
 import { toEvidenceRow } from '../evidence-ledger';
+import { judgeCandidate } from '../gate-runner';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const describeOrSkip = CONN ? describe : describe.skip;
@@ -56,7 +58,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         pool = new Pool({ connectionString: CONN, max: 3, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY);
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
-        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '247_rsi_rejections.sql']) await pool.query(sql(name));
+        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '244_rsi_holdout_ledger.sql', '245_rsi_evaluations.sql', '246_rsi_candidates.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '248_rsi_gate.sql']) await pool.query(sql(name));
         candidates = new RsiCandidateRepository(pool);
         cycles = new RsiCycleRepository(pool);
         rubrics = new RsiRubricRepository(pool);
@@ -175,6 +177,37 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         await pool.query(sql('247_rsi_rejections.sql'));
     });
 
+    it('사전 등록은 한 번이고, 판정은 상태와 함께 남는다. 결정된 후보는 등록도 판정도 되지 않는다', async () => {
+        const gate = new RsiGateRepository(pool);
+        const c = record(await rubricBy(['u1', 'u2']));
+        const id = String(await candidates.insert(c, 90));
+        const plan = {
+            protocolHash: 'p', splitManifestHash: 's', baselinePromptHash: 'b', candidatePromptHash: 'c', modelId: 'm', modelVersion: '1', seed: 1, repeats: 3, ring0Hash: 'r',
+            thresholds: { margin: 0, minSealedCases: 30, maxTokensDelta: 0.1, maxLatencyDelta: 0.1 },
+        };
+        expect(await gate.getRegistration(id)).toBeNull();
+        expect(await gate.register(id, plan, 'admin')).toBe(true);
+        expect(await gate.register(id, { ...plan, seed: 2 }, 'admin')).toBe(false);
+        expect(await gate.getRegistration(id)).toEqual({ ...plan, candidateHash: c.candidateHash, registeredAt: expect.any(String) });
+
+        // 경계 문장이 없는 글이라 평가 전에 형식에서 물린다
+        const report = await judgeCandidate(pool, id);
+        expect(report.verdict).toBe('reject');
+        expect((await pool.query('SELECT status FROM rsi_candidates')).rows).toEqual([{ status: 'rejected' }]);
+        expect((await gate.listReports(id, 5)).map((r) => [r.verdict, r.report.requiresApproval])).toEqual([['reject', true]]);
+        expect((await new RsiRejectionRepository(pool).list(5)).map((r) => [r.stage, r.reasons])).toEqual([['gate', ['form:no_boundary']]]);
+        await expect(judgeCandidate(pool, id)).rejects.toMatchObject({ statusCode: 409 });
+        expect(await gate.record({ candidateId: id, report, ring0Hash: 'r' })).toBe(false);
+
+        const other = String(await candidates.insert(record(c.rubricId), 90));
+        await pool.query(`UPDATE rsi_candidates SET status = 'gated' WHERE id = $1`, [other]);
+        expect(await gate.register(other, plan, 'scheduler')).toBe(false);
+        // Ring 0 을 확인하지 못한 판정은 통과로 남길 수 없다
+        await pool.query(`UPDATE rsi_candidates SET status = 'sealed' WHERE id = $1`, [other]);
+        await expect(gate.record({ candidateId: other, report: { ...report, verdict: 'pass' }, ring0Hash: null })).rejects.toThrow(/check/i);
+        expect((await pool.query('SELECT status FROM rsi_candidates WHERE id = $1', [other])).rows).toEqual([{ status: 'sealed' }]);
+    });
+
     it('근거를 낸 계정이 모두 지워지면 루브릭과 후보도 사라진다. 롤백은 두 표만 걷는다', async () => {
         await candidates.insert(record(await rubricBy(['u1', 'u2'])), 90);
         await pool.query(`DELETE FROM users WHERE id = 'u1'`);
@@ -184,9 +217,10 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         await rubrics.purge(90);
         expect(await count('rsi_candidates')).toBe(0);
 
+        await pool.query(sql('rollbacks/248_rsi_gate.sql'));
         await pool.query(sql('rollbacks/246_rsi_candidates.sql'));
         expect((await pool.query(`SELECT table_name FROM information_schema.tables WHERE table_schema = $1 AND table_name LIKE 'rsi_%' ORDER BY 1`, [SCHEMA])).rows.map((r) => r.table_name))
-            .toEqual(['rsi_evidence', 'rsi_rejections', 'rsi_rubric_evidence', 'rsi_rubrics']);
-        await pool.query(sql('246_rsi_candidates.sql'));
+            .toEqual(['rsi_evaluations', 'rsi_evidence', 'rsi_holdout_ledger', 'rsi_rejections', 'rsi_rubric_evidence', 'rsi_rubrics']);
+        for (const name of ['246_rsi_candidates.sql', '248_rsi_gate.sql']) await pool.query(sql(name));
     });
 });

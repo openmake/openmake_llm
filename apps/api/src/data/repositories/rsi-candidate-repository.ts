@@ -2,7 +2,7 @@
  * @module data/repositories/rsi-candidate-repository
  * @description `rsi_candidates`(246) — 후보로 옮길 루브릭 읽기, 후보 저장, 만료. 검증은 rsi/proposer 가 한다.
  */
-import { LIVE_STATUSES, PENDING_STATUSES, type CandidateRecord } from '../../rsi/candidate-types';
+import { LIVE_STATUSES, PENDING_STATUSES, type CandidateKind, type CandidateRecord } from '../../rsi/candidate-types';
 import type { EvidenceScopeType, EvidenceSurface } from '../../rsi/evidence-types';
 import { BaseRepository } from './base-repository';
 
@@ -29,6 +29,22 @@ export interface NearbyGuidance {
     content: string;
     /** 지금 쓰고 있거나 대기 중인가. 물렸거나 강등된 것은 거짓 */
     in_force: boolean;
+}
+
+/** 게이트가 판정할 후보 */
+export interface JudgedCandidate {
+    id: string;
+    rubricId: string;
+    candidateHash: string;
+    kind: CandidateKind;
+    surface: EvidenceSurface;
+    scopeType: EvidenceScopeType;
+    scopeId: string;
+    replaces: string;
+    content: string;
+    hypothesis: string;
+    status: string;
+    evidenceCount: number;
 }
 
 export class RsiCandidateRepository extends BaseRepository {
@@ -72,6 +88,17 @@ export class RsiCandidateRepository extends BaseRepository {
             [p.surface, p.scopeType, p.scopeId, [...PENDING_STATUSES, ...LIVE_STATUSES], p.limit],
         );
         return result.rows;
+    }
+
+    async getForGate(id: string): Promise<JudgedCandidate | null> {
+        const result = await this.query<JudgedCandidate>(
+            `SELECT id::text, rubric_id::text AS "rubricId", candidate_hash AS "candidateHash", kind, surface, scope_type AS "scopeType", scope_id AS "scopeId",
+                    replaces, content, hypothesis, status,
+                    (SELECT COUNT(*)::int FROM rsi_rubric_evidence l WHERE l.rubric_id = c.rubric_id) AS "evidenceCount"
+               FROM rsi_candidates c WHERE id = $1`,
+            [id],
+        );
+        return result.rows[0] ?? null;
     }
 
     /** 아직 결정되지 않은 후보 수 */
