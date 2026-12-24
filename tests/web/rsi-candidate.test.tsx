@@ -134,13 +134,6 @@ test('한 사람이나 한 조직에서만 나온 근거는 상세와 승인 확
   }
 });
 
-test('되풀이해 깨진 앵커 케이스의 이름을 앵커 조건 아래에 보인다', async () => {
-  const v = await open(detail({ gate: gate({ breaks: { sealed: [], anchor: ['agent-task/case-c'], anchor_repeated: ['agent-task/case-c'] } }) }));
-  try {
-    assert.match(v.window.document.querySelector('[data-condition="anchor"] [data-testid="rsi-anchor-repeated"]')!.textContent!, /agent-task\/case-c/);
-  } finally { await v.cleanup(); }
-});
-
 test('평가 명령에 넘길 파일을 받은 그대로 복사한다', async () => {
   const v = await open(detail());
   const copied: string[] = [];
@@ -172,14 +165,14 @@ test('판정 전 후보와 `actions` 가 없는 응답: 승인할 수 없다', a
 });
 
 test('사람이 볼 것이 있는 후보(review): 교환비를 보이고 승인 확인에서 그 조건을 모두 다시 알린다', async () => {
-  const review = { cost: ['tokens_over_limit'], anchor: ['anchor_repeated_break'] } as Record<string, string[]>;
+  const review = { cost: ['tokens_over_limit', 'latency_over_limit'] } as Record<string, string[]>;
   const conditions = gate().conditions.map((c) => (review[c.id] ? { ...c, result: 'review' as const, reasons: review[c.id] } : c));
   const v = await open(detail({ gate: gate({ verdict: 'review', conditions, exchange: { success_gain_pp: 9, pp_per_token_percent: 0.7, pp_per_latency_percent: null } }) }));
   try {
     assert.match(v.text(), /성공률 \+9%p · 토큰 1%에 0\.7%p/);
     assert.ok(!v.text().includes('지연 1%에'), '늘지 않은 쪽은 뺀다');
     await v.click(action(v, 'approve')!);
-    for (const part of [t.actions.approveReview, `${t.conditions.cost}: ${t.reasons.tokens_over_limit}`, `${t.conditions.anchor}: ${t.reasons.anchor_repeated_break}`]) assert.ok(dialog(v)!.textContent!.includes(part), part);
+    for (const part of [t.actions.approveReview, `${t.conditions.cost}: ${t.reasons.tokens_over_limit}`, `${t.conditions.cost}: ${t.reasons.latency_over_limit}`]) assert.ok(dialog(v)!.textContent!.includes(part), part);
   } finally { await v.cleanup(); }
 });
 

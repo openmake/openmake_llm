@@ -16,7 +16,8 @@ export function SettingsView({ query }: { query: UseQueryResult<RsiConfig | null
 
 function Settings({ config: c }: { config: RsiConfig }) {
   const { t, label, int, canaryLimits } = useRsiFormat();
-  const flag = (on: boolean) => <StatusBadge tone={on ? "success" : "neutral"} label={t(on ? "on" : "off")} />;
+  /** 서버가 주지 않은 값을 "꺼짐"으로 적지 않는다 */
+  const flag = (on: boolean | null | undefined) => (typeof on === "boolean" ? <StatusBadge tone={on ? "success" : "neutral"} label={t(on ? "on" : "off")} /> : "—");
   const days = (n: number) => t("settings.days", { days: int(n) });
   const count = (n: number) => t("settings.tokens", { count: int(n) });
   const { canary_limits: limits, proposal_limits: proposals } = c;
@@ -27,6 +28,8 @@ function Settings({ config: c }: { config: RsiConfig }) {
     ["killSwitch", "RSI_KILL_SWITCH", flag(c.kill_switch)],
     ["replacesF2", "RSI_REPLACE_F2", flag(c.replaces_f2)],
     ["autoPromote", "RSI_AUTO_PROMOTE", flag(c.auto_promote)],
+    ["singleOrgEvidence", "RSI_ALLOW_SINGLE_ORG_EVIDENCE", flag(c.allows_single_org_evidence)],
+    ["skillRevisions", "RSI_PROPOSE_SKILL_REVISIONS", flag(c.proposes_skill_revisions)],
     ["cycleBudget", "RSI_CYCLE_BUDGET_TOKENS", count(c.cycle_budget_tokens)],
     ["evalBudgetTask", "RSI_EVAL_BUDGET_AGENT_TASK_TOKENS", count(c.eval_budget_tokens.agent_task)],
     ["evalBudgetChat", "RSI_EVAL_BUDGET_CHAT_TOKENS", count(c.eval_budget_tokens.chat)],
