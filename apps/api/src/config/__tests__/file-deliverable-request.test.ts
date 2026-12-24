@@ -5,6 +5,7 @@
  */
 import { TASK_DELEGATE_INTENT_PATTERNS, detectPresentationChatIntent, isFileDeliverableRequest } from '@openmake/config';
 import { TASK_DELEGATE_INTENT_PATTERNS as API_PATTERNS } from '../runtime-limits';
+import sentences from './fixtures/file-deliverable-sentences.json';
 
 const REQUESTS = [
     '첨부한 악보를 16:9 PowerPoint(.pptx) 파일로 만들어 주세요',
@@ -154,6 +155,23 @@ it('검토에서 나온 영어 표본은 1단계에도 새로 걸리지 않는�
     }
 });
 
+// 재검토에서 나온 문장(코드 질문·옮긴 글·뒤집는 말)과, 규칙을 모르는 사람이 써서 나눠 붙인 문장. 규칙을 고칠 때 이 표가 함께 움직이지 않게 자료로 둔다
+it.each(sentences.requests)('파일 제작 요청(표본) — %j', (text) => {
+    expect(isFileDeliverableRequest(text)).toBe(true);
+    expect(TASK_DELEGATE_INTENT_PATTERNS.some((re) => re.test(text))).toBe(true);
+});
+it.each(sentences.notRequests)('파일 제작 요청이 아니다(표본) — %j', (text) => {
+    expect(isFileDeliverableRequest(text)).toBe(false);
+});
+
+it('부탁 뒤에 조건 목록이 길게 이어져도 알아본다 — 하지 말라는 조건과 점검 물음은 부탁을 거두지 않는다', () => {
+    const rules = ['- 한 슬라이드에 두 줄씩 넣는다', '- 설명은 작성하지 마세요', '- 원본에 없는 내용은 만들지 말 것', '', '완성 전 점검:', '1. 빠진 마디가 없는가?', '2. 글자가 잘리지 않았나요?'].join('\n');
+    for (const ask of ['첨부한 악보로 16:9 PowerPoint(.pptx)를 만들어 줘.', '파워포인트 파일을 만들어 주세요.']) {
+        expect(isFileDeliverableRequest(`${ask}\n\n${rules}`)).toBe(true);
+        expect(isFileDeliverableRequest(`${ask}\n\n${rules}\n\n이 문장 자연스러운지 봐줘`)).toBe(false);
+    }
+});
+
 it('긴 지시문에서도 만들어 달라는 문장 하나로 알아본다', () => {
     const rules = Array.from({ length: 40 }, (_, i) => `${i + 1}. 가사는 원문 그대로 유지하고 줄 간격은 현재 이미지와 같게 한다.`).join('\n');
     expect(isFileDeliverableRequest(`첨부한 악보 이미지를 16:9 PowerPoint(.pptx) 파일로 만들어 주세요.\n${rules}`)).toBe(true);
@@ -165,6 +183,8 @@ it('붙여 넣은 긴 글에서도 오래 걸리지 않는다', () => {
         'read a, create the pdf report as an excel workbook convert it to a word file and '.repeat(4000),
         '엑셀 파일로 정리해서 보기 좋게 다시 만들 pdf 를 '.repeat(8000),
         '"'.repeat(20_000) + ' ' + '`'.repeat(20_001),
+        // 부탁 뒤에 아주 긴 한 줄이 온다 — 뒤따르는 말을 읽는 규칙
+        ...['가'.repeat(100_000), 'abc '.repeat(25_000), '1 2 3 '.repeat(16_000)].flatMap((paste) => [`엑셀 파일로 만들어줘\n${paste}`, `Create an Excel file from this.\n${paste}`]),
     ];
     const startedAt = Date.now();
     for (const text of long) isFileDeliverableRequest(text);

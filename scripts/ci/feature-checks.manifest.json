@@ -222,6 +222,11 @@
       "apps/api/src/chat/__tests__/message-search-count.test.ts",
       "apps/api/src/sockets/__tests__/ws-chat-sources.test.ts"
     ],
+    "packages/config/src/file-deliverable-request.ts": [
+      "apps/api/src/config/__tests__/file-deliverable-request.test.ts",
+      "apps/api/src/services/chat-service/__tests__/confirmed-delegation.test.ts",
+      "apps/api/src/services/chat-service/__tests__/file-deliverable-delegation.test.ts"
+    ],
     "packages/config/src/task-delegate-intent.ts": [
       "apps/api/src/config/__tests__/file-deliverable-request.test.ts",
       "apps/api/src/services/chat-service/__tests__/confirmed-delegation.test.ts",

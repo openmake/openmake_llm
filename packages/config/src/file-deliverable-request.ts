@@ -1,0 +1,332 @@
+/**
+ * 문서 파일 제작 요청 판정(위임 2단계) — **사용자가 지금 그 형식의 파일을 만들어 달라고 명령했음**이 분명한가.
+ *
+ * 참이면 채팅 모델 대신 에이전트 작업이 그 턴을 맡는다. 틀리면 평범한 대화를 가로채고, 놓치면 종전처럼 모델이 위임을 고를 수 있다.
+ * 그래서 막을 문장을 모으지 않고 확정할 모양을 정한다 — 아래를 모두 통과해야 하고, 하나라도 걸리면 거짓이다.
+ *  1. 메시지 전체에 코딩 이야기(언어·라이브러리 이름, 코드 글자)가 없다.
+ *  2. 메시지의 **첫 부탁**이 파일 제작이다. 그 앞에는 인사나 첨부했다는 말만 올 수 있다 — 다른 부탁·설명·콜론이 앞서면 그 뒤는
+ *     붙여 넣은 글이거나 여러 요구 중 하나일 수 있다. 목록의 한 항목도 같다.
+ *  3. 그 문장이 제작 명령으로 끝난다. 재료·모양이 아닌 "~로·~에서·in·using …" 이 끼면 도구 이름일 수 있어 뺀다.
+ *  4. 뒤따르는 말이 **그 파일의 조건이나 자료로 읽힌다**(목록·자료 줄·모양과 내용을 정하는 말). 다른 이야기로 넘어가면 앞의 부탁은
+ *     옮겨 적은 문장이거나 거둔 말일 수 있다. 목록이 이어지는 긴 지시문은 받아들인다.
+ *
+ * @module file-deliverable-request
+ */
+import {
+  EN_DOCUMENT_FORMATS, TASK_DELEGATE_INTENT_PATTERNS, detectPresentationChatIntent,
+} from "./task-delegate-intent";
+
+/** 부탁 한 문장의 길이 상한 — 이보다 길면 부탁이 아니라 붙여 넣은 글로 본다(긴 글에서 오래 걸리지 않게 하는 상한이기도 하다) */
+const REQUEST_SENTENCE_MAX_CHARS = 300;
+
+// ── 1. 코딩 이야기 ──────────────────────────────────────────────
+
+const CODING_RES: readonly RegExp[] = [
+  /```/,
+  /(?<![a-z0-9])(?:python|java|javascript|typescript|js|ts|node|deno|react|vue|angular|svelte|php|ruby|perl|golang|rust|kotlin|scala|matlab|julia|vba|powershell|bash|shell|sql|c\+\+|c#|\.net|dotnet|pandas|numpy|polars|matplotlib|openpyxl|xlsxwriter|reportlab|weasyprint|puppeteer|playwright|selenium|latex|pandoc|docker|django|flask|fastapi|laravel|dataframe|npm|pip|sdk|regex|apache\s+poi|itext|pdfkit|[a-z]{2,}js|[a-z]+\.js)(?![a-z0-9])/i,
+  /파이썬|자바|타입스크립트|리액트|노드\s*js|판다스|넘파이|오픈파이엑셀|스프링\s*부트|코틀린|스위프트|러스트|고랭|장고|플라스크|플러터|라텍|레이텍|씨샵|데이터\s*프레임|딕셔너리|라이브러리|정규식|셀레늄|매크로/,
+  // 코드에나 나오는 글자 — 변수(df·to_excel·saveFile), 호출, 태그. "sales_data.csv" 같은 파일 이름은 아니다
+  /(?<![\w.])(?:df\d?|[a-z]+(?:_[a-z0-9]+)+|[a-z]{2,}[A-Z][a-z]\w*)(?!\w|\.\w)|\w\(\)|=>|<\/?[a-z]+>|\bSELECT\s.{1,80}\sFROM\s/,
+];
+
+/** 파일 이야기가 프로그램의 요구사항이 되는 부탁 */
+const PROGRAM_REQUEST_RE = /(?:코드|함수|스크립트|쿼리|클래스|프로그램|앱|어플|사이트|웹\s*페이지|홈페이지|기능|api|서버|봇|플러그인|모듈|컴포넌트|버튼)\s*(?:을|를|도|하나|좀)?\s*(?:짜|작성|만들|제작|구현|개발|추가|완성|고쳐|수정)/i;
+
+// ── 2. 문장 나누기와 앞선 말 ─────────────────────────────────────
+
+interface Sentence {
+  text: string;
+  /** 목록의 한 항목인가 — 여러 요구 중 하나이거나 파일의 조건이다 */
+  listed: boolean;
+}
+
+const LIST_MARK_RE = /^(?:[-*•·▪◦‣□☐✓]|\(?\d{1,2}[.)]|[①-⑳]|\[[ x]?\])\s*(?=\S)/i;
+/** 따옴표 속 문장·인라인 코드·인용 줄 — 사용자가 부탁한 말이 아니다 */
+const QUOTED_RE = /^[^\S\n]*>.*$|“[^”]*\s[^”]*”|‘[^’]*\s[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*\s[^"\n]*"|`[^`\n]*`|(?<=^|[\s(])'[^'\n]*\s[^'\n]*'/gm;
+
+function sentencesOf(text: string): Sentence[] {
+  return text.replace(QUOTED_RE, " ").split("\n").flatMap((line) => {
+    const trimmed = line.trim();
+    const listed = LIST_MARK_RE.test(trimmed);
+    return trimmed.replace(LIST_MARK_RE, "").split(/(?<=[.!?。])\s+/)
+      .map((s) => s.trim()).filter(Boolean).map((s) => ({ text: s, listed }));
+  });
+}
+
+/** 남이 한 말·남에게 받은 글을 가리키는 말 — 뒤따르는 요청은 사용자의 것이 아닐 수 있다 */
+const OTHERS_TEXT = "말|메일|메시지|문자|편지|요청|문의|댓글|티켓|공지|안내|과제|프롬프트|대화|톡|카톡";
+const EN_OTHERS_TEXT = "e-?mails?|messages?|tickets?|requests?|letters?|comments?|prompts?|tasks?|assignments?|posts?|quer(?:y|ies)";
+/** 부탁 앞에 와도 되는 말 — 인사, 재료를 붙였다는 말, 표의 한 줄. 그 밖의 말이 앞서면 확정하지 않는다 */
+const NEUTRAL_LEAD_RES: readonly RegExp[] = [
+  /^(?:안녕(?:하세요|하십니까)?|반가워요?|수고(?:하세요|하십니다|많으십니다)|저기요?|hi|hello|hey|good\s+(?:morning|afternoon|evening))(?:\s+(?:there|클로드|claude))?[\s,.!~]*$/i,
+  new RegExp(`^(?![^\\n]*(?:${OTHERS_TEXT}))[^\\n?!:]{0,80}(?:첨부|업로드)\\s*(?:했(?:어요?|습니다)|합니다|해요|드립니다|드려요)[.~]*$`),
+  new RegExp(`^(?![^\\n]*(?:${OTHERS_TEXT}))[^\\n?!:]{0,80}(?:올렸(?:어요?|습니다)|올립니다|붙였(?:어요?|습니다))[.~]*$`),
+  new RegExp(`^(?![^\\n]*\\b(?:${EN_OTHERS_TEXT})\\b)(?:i|we)(?:['’]ve|\\s+have)?\\s+(?:just\\s+)?(?:attached|uploaded)\\b[^\\n?!:]{0,80}[.]?$`, "i"),
+  /^\|.*\|$|\t/,
+];
+
+// ── 3. 한국어 제작 명령 ──────────────────────────────────────────
+
+/** 이 낱말로 만들어 달라면 파일인 형식 — 채팅 글로는 줄 수 없다 */
+const FILE_ONLY_FORMATS = "엑셀|스프레드시트|xlsx|pdf|pptx|docx";
+/** "파일"·"저장" 을 함께 말해야 파일인 형식 — 글로도 줄 수 있거나(csv) 낱말이 넓다(ppt 는 채팅 발표자료, word·doc 은 다른 뜻) */
+const AMBIGUOUS_FORMATS = "csv|ppt|doc|워드|word|파워포인트|powerpoint|excel";
+/** 형식 낱말 하나 — 영문은 낱말 경계를 본다("docker" 의 doc 을 문서로 읽지 않게) */
+const FORMAT_WORD_RE = new RegExp(`(?<![a-z0-9_-])\\.?(?:(?<fileOnly>${FILE_ONLY_FORMATS})|${AMBIGUOUS_FORMATS})(?![a-z0-9])`, "gi");
+/** 형식 낱말 앞의 말이 가리키는 것이 이미 있는 파일인가("첨부한 pdf", "이 엑셀") */
+const EXISTING_FILE_BEFORE_RE = /(?:^|\s)(?:첨부(?:한|된|의)?|올린|보낸|업로드(?:한|된)|기존|원본|이|그|저|위|해당|방금)\s+$/;
+
+/** 형식 낱말에 바로 붙는 말 — 닫는 괄호·따옴표와 확장자 표기("PowerPoint(.pptx)") */
+const FORMAT_SUFFIX = `[)\\]"'”’]*(?:\\s*\\(\\.?[a-z]{3,4}\\))?`;
+/** 만들 것이 파일이라고 말하는 낱말. pptx 는 슬라이드가 곧 그 파일의 내용이다 */
+const FILE_WORD = "(?<file>\\s*(?:형식\\s*의?\\s*)?(?:(?![가-힣]*(?:고|해서|아서|어서|는|은|한|된|를|을|의|로|에)\\s)[가-힣]{2,6}\\s+)?(?:파일|문서)(?:\\s*(?:하나|한\\s*개|\\d+\\s*개)만?)?|\\s*(?:슬라이드|발표\\s*자료)(?:\\s*\\d+\\s*(?:장|페이지))?)?";
+/** 형식과 동사 사이에 끼어도 만들 것이 바뀌지 않는 말 — 다른 명사(파서·요약·표)가 오면 그것이 만들 것이다 */
+const FILLER = "(?:\\s*(?:새로|다시|하나|각각|모두|전부|바로|직접|좀|꼭|반드시|잘|따로|별도로|보기|정리(?:해서|하여|해)|옮겨서?|[가-힣]{1,6}게)(?=\\s))*";
+/** "pdf 로·pptx 파일로 …" — 결과의 형식을 말한다 */
+const AS_FORMAT_RE = new RegExp(`^${FORMAT_SUFFIX}${FILE_WORD}\\s*(?:으로|로)도?${FILLER}\\s*(?<verb>만들|생성|작성|제작|저장|변환|출력|내보내|뽑)`, "i");
+/** "엑셀 파일을·pdf …" — 형식이 곧 만들 것이다. 저장·변환·출력은 빼야 한다("csv 파일 출력해줘" 의 파일은 입력이다) */
+const FORMAT_OBJECT_RE = new RegExp(`^${FORMAT_SUFFIX}${FILE_WORD}\\s*(?:을|를|도)?${FILLER}\\s*(?<verb>만들|생성|작성|제작)`, "i");
+
+const GIVE = "(?:줘(?:요|봐요?|라)?|주라|주셈|죠|줬으면\\s*(?:좋겠(?:어요?|습니다|다)|해요?|합니다)|주세요|주십시오|줄래요?|주실래요?|다오|주시(?:겠어요|겠습니까|면\\s*(?:감사(?:하겠습니다|합니다|해요)|고맙겠(?:습니다|어요)|좋겠(?:습니다|어요)|됩니다|돼요)|기\\s*바랍니다|길\\s*(?:부탁드립니다|바랍니다)))";
+/** 문장의 끝 — 뒤에 말이 더 붙으면("…만들어줘 를 영어로", "…만들어줘서 고마워") 부탁이 아니다. 인사와 괄호 속 조건은 붙을 수 있다 */
+const END = "(?:\\s*\\([^()\\n]{0,80}\\))?[\\s.!~)\\]\"'”’:;^ㅎㅋㅠㅜ…]*(?:(?:감사(?:합니다|해요)|고마워요?|부탁해요?|부탁드(?:립니다|려요)|땡큐|please|thanks?(?:\\s+you)?)[\\s.!~^ㅎㅋㅠㅜ]*)?\\p{Extended_Pictographic}*\\s*$";
+/** 동사 바로 뒤가 명령으로 끝난다 */
+const COMMAND_TAIL_RE = new RegExp(
+  `^(?:(?:어|아|해|하여)?\\s*(?:서\\s*)?(?:내\\s*|놔\\s*)?${GIVE}[?？]?|(?:어라|해라|하라|하세요|하십시오|하시오)|\\s*(?:을|를)?\\s*(?:좀\\s*)?(?:부탁(?:해요?|드(?:립니다|려요|리겠습니다|릴게요)|합니다)?|요청\\s*드(?:립니다|려요))|(?:어|아|해|하여)?\\s*(?:주실|줄)\\s*수\\s*있(?<ability>[^\\s?]{1,8}\\s*[?？]?))${END}`, "iu",
+);
+/** 명령 뒤에 마침표 없이 말이 이어진다("…만들어줘 항목은 식비, 교통비") — 이어진 말은 뒤따르는 문장과 같은 잣대로 본다 */
+const COMMAND_RUN_ON_RE = new RegExp(`^(?:어|아|해|하여)?\\s*${GIVE}[\\s,~ㅎㅋㅠㅜ^]+(?<more>\\S.*)$`, "u");
+/** 이어진 말이 앞말을 옮긴 것으로 만든다("…만들어줘 를 영어로", "…만들어줘 라고 했는데") */
+const QUOTING_PARTICLE_RE = /^(?:(?:를|을|는|은|가|이|의|에|로|와|과|도|만|래|라)(?=[\s,.!?]|$)|라고|라는|하고|하는|하면|했|그랬|이랬|같은|처럼|말고)/;
+/** 말끝이 짧은 요청("엑셀 파일 만들어", "PDF 파일 생성") — 사실을 적은 말과 모양이 같아 그것뿐인 메시지에서만 요청으로 본다 */
+const SHORT_TAIL_RE = new RegExp(`^(?:어|해|자|하자)?${END}`, "iu");
+/** 이어지는 요청("만들어서 보내줘", "저장하고 합계도 알려줘") — 지난 일("저장해서 보냈는데")이면 아니다 */
+const THEN_REQUEST_RE = new RegExp(
+  `^(?:(?:어서|아서|해서|하여)\\s+(?:[가-힣]+\\s+){0,2}?(?:보내|전달|제공|첨부|공유|올려|제출|건네)|하?고(?!\\s*(?:싶|있|나서|난|보니|서))|한\\s*(?:뒤|다음|후))`
+  + `(?![^\\n]*(?:는데|[았었했렸]|더니|지만|니까|전에|대신|[는을]\\s*법))[^\\n]{0,30}${GIVE}${END}`, "iu",
+);
+
+/** 방법·까닭을 묻거나, 파일이 아니라 코드를 달라거나, 프로그램이 할 일을 적은 문장 */
+const NOT_ORDER_RE = /방법|어떻게|왜(?:\s|$)|오류|에러|차이|수식|예제|json|xml|html|코드|함수|스크립트|쿼리/i;
+/** 부탁 앞에 붙어 "프로그램이 그때 할 일" 로 만드는 말 */
+const CONDITION_RE = /누르|클릭|버튼|사용자가|자동으로|매일|매주|매달|(?:(?<!가능)하|(?<!괜찮|있)으|되|르|오|나|리|주)면(?=\s)/;
+/** 부탁보다 앞에서 말이 한 번 끊긴다 — 콜론·대시 뒤는 옮겨 적은 글이고, 앞의 부탁·전한 말은 이 문장이 그 일부라는 뜻이다 */
+const BROKEN_LEAD_RE = /[:：;；](?=\s|$)|\s[-–—]\s|→|=>|^["'“‘「『<]|(?:줘|주세요|주십시오|해라|하세요|하십시오|라고|다고|달라|달래요?|하래요?)(?=[\s,])/;
+
+/** 재료 — 이런 말로 끝나는 이름("9월 회의록", "가격표") */
+const MATERIAL = "악보|사진|이미지|그림|표|차트|데이터|자료|내용|본문|목록|리스트|결과|기록|회의록|메모|노트|파일|문서|스캔본?|수치|숫자|통계|정보|조건|명단|일정|견적서?|영수증|계획서?|보고서|초안|원고|대본|스크린샷|캡처|가사|이력서|계약서|설문|답변|매출|내역|주소록|연락처|명함";
+/** 파일의 모양 — "가로로", "한국어로", "가나다순으로", "A4로", "3장으로" */
+const SHAPE = "영어|한국어|한글|영문|국문|일본어|중국어|가로|세로|방향|크기|사이즈|비율|형식|형태|양식|서식|스타일|버전|순서|순|단위|기준|페이지|시트|제목|이름|색상?|컬러|흑백|글꼴|폰트|디자인|대|\\d|[\\d한두세네]\\s*(?:장|쪽|칸|열|행|줄|개)";
+/** 이것뿐일 때만 뜻이 정해지는 짧은 말 — 뒤에서만 맞추면 "구글로"·"캔바로" 가 지나간다 */
+const POINTING = "이|그|저|위|아래|글|이것|그것|저것|이걸|그걸|이거|그거|여기|거기|장|xlsx|csv|pdf|pptx?|docx?";
+const ADVERB = "새|별도|따|바|추가|실제|서|제대|별";
+/** "~에서" 앞에는 재료만, "~로" 앞에는 재료·모양·어찌씨만 — 그 밖의 이름은 도구일 수 있다("리액트에서", "라텍으로") */
+const FROM_OK_RE = new RegExp(`(?:${MATERIAL})(?:들|본)?$|^(?:${POINTING})$`, "i");
+const BY_OK_RE = new RegExp(`(?:${MATERIAL}|${SHAPE})(?:들|본)?$|^(?:${POINTING}|${ADVERB})$`, "i");
+const PARTICLE_RE = /(\S+?)(으로|로|에서)(?:만|도|는|부터)?(?=[\s,]|$)/g;
+const WITH_TOOL_RE = /(\S+?)(?:을|를)?\s*(?:써서|(?:이용|사용|활용)(?:해서?|하여|하고))(?=[\s,]|$)/g;
+/** 영문 낱말에 조사가 붙은 것 — 변수나 도구 이름일 수 있다. 문서 형식과 대문자 줄임말(KPI·IR)은 아니다 */
+const LATIN_NAME_RE = new RegExp(`(?<![\\w.])(?!(?:${EN_DOCUMENT_FORMATS}|word|excel)(?![a-z])|[\\w.-]+\\.[a-z]{2,4}(?![a-z0-9]))[A-Za-z]*[a-z][\\w.+#-]*\\s?(?:을|를|은|는|이|가|의)(?=\\s)`, "i");
+
+function leadsToOwnFile(before: string): boolean {
+  if (BROKEN_LEAD_RE.test(before) || CONDITION_RE.test(before)) return false;
+  for (const [, name, particle] of before.matchAll(PARTICLE_RE)) {
+    if (!(particle === "에서" ? FROM_OK_RE : BY_OK_RE).test(name)) return false;
+  }
+  for (const [, name] of before.matchAll(WITH_TOOL_RE)) if (!FROM_OK_RE.test(name)) return false;
+  return !LATIN_NAME_RE.test(before.replace(/\b[A-Z]{2,5}\b/g, ""));
+}
+
+/** 할 수 있느냐는 물음은 무엇을 만들지까지 말해야 부탁이다("엑셀 파일로 만들어 줄 수 있어?" 는 능력을 묻는 말이다) */
+const HAS_OBJECT_RE = new RegExp(`[가-힣]{2,}(?:을|를)\\s|(?:이거|이걸|이것|그거|그걸|위|첨부한?)(?=\\s)|(?:${MATERIAL})\\s*$`);
+
+/** 산출물을 정하는 줄("최종 결과: pptx 파일 생성", "결과물은 pptx 파일로 저장한다") — 명령하는 말끝이 없어도 만들 것을 정한 말이다 */
+const DELIVERABLE_LINE_RE = /^(?:최종\s*|완성\s*)?(?:결과물?|산출물|출력물|제출물)\s*(?:은|는|:|：)\s*/;
+const SPEC_TAIL_RE = new RegExp(`^(?:한다|(?:어|해)야\\s*(?:한다|합니다|함|해|된다|됩니다|됨)|\\s*(?:할\\s*)?것|)${END}`, "iu");
+
+type KoreanTail = "order" | "order-or-short" | "spec";
+
+/** 이 문장이 문서 파일을 만들라는 말로 끝나는가 */
+function koreanOrdersFile(sentence: string, kind: KoreanTail): boolean {
+  if (NOT_ORDER_RE.test(sentence)) return false;
+  for (const format of sentence.matchAll(FORMAT_WORD_RE)) {
+    const before = sentence.slice(0, format.index);
+    if (EXISTING_FILE_BEFORE_RE.test(before)) continue;
+    const rest = sentence.slice(format.index + format[0].length);
+    const made = AS_FORMAT_RE.exec(rest) ?? FORMAT_OBJECT_RE.exec(rest);
+    if (!made?.groups) continue;
+    if (!format.groups?.fileOnly && !made.groups.file && !/저장|내보내/.test(made.groups.verb)) continue;
+    const tail = rest.slice(made[0].length);
+    if (kind === "spec") return SPEC_TAIL_RE.test(tail);
+    if (!leadsToOwnFile(before)) return false;
+    const command = COMMAND_TAIL_RE.exec(tail);
+    if (command) return !command.groups?.ability || HAS_OBJECT_RE.test(before);
+    if (THEN_REQUEST_RE.test(tail)) return true;
+    const more = COMMAND_RUN_ON_RE.exec(tail)?.groups?.more;
+    if (more) return readsAsTerms([{ text: more, listed: false }]);
+    if (kind === "order-or-short" && SHORT_TAIL_RE.test(tail)) return true;
+  }
+  return false;
+}
+
+// ── 3'. 영어 제작 명령 ───────────────────────────────────────────
+
+const EN_FILE_ONLY = "xlsx|pdf|pptx|docx|excel|spreadsheet";
+const EN_AMBIGUOUS = "csv|ppt|doc|word|powerpoint";
+const EN_FILE_NOUN = "(?:\\s*\\(\\.?(?:xlsx|csv|pdf|pptx?|docx?)\\)|\\s+(?:files?|documents?|docs?|decks?|workbooks?|spreadsheets?|presentations?|slides)(?:\\s+files?)?)";
+/** 형식이 꾸미는 문서("a PDF resume") — 화면 부품과 겹치는 이름(form·menu)은 뺀다 */
+const EN_PDF_KIND = "(?:pdf|docx)\\s+(?:resume|cv|invoice|report|(?:cover\\s+)?letter|handout|flyer|brochure|certificate|worksheet|schedule|checklist|booklet)";
+/** 만들 파일 — 파일이라고 말했거나, 형식 낱말만으로 파일인 것 */
+const EN_FORMAT = `\\.?(?<![a-z0-9_-])(?:(?:${EN_FILE_ONLY}|${EN_AMBIGUOUS})(?<noun>${EN_FILE_NOUN})|(?<kind>${EN_PDF_KIND})|(?:${EN_FILE_ONLY}))(?![a-z0-9-])`;
+/** 만드는 동사와 형식 사이의 꾸밈말 — 전치사가 끼면 형식 낱말은 만들 것이 아니라 주제·재료다("a summary of the attached pdf") */
+const EN_MODIFIERS = "(?:(?!(?:about|of|for|from|on|with|to|in|into|as|that|which|who|this|these|those|attached|existing|uploaded|using|and|or|by|via|between)\\b)[\\w&-]+(?::\\d+)?\\s+){0,6}?";
+/** 글 속에서 남이 할 일("an email asking them to send it as a pdf file", "a guide on opening it as an Excel file") — 만들 것은 그 글이다 */
+const EN_NO_INNER_TASK = "(?!\\b(?:who|that|which|asking|telling|saying|saving|sending|exporting|converting|printing|(?:of|on|about|for|by|to)\\s+[a-z]+ing|to\\s+(?:save|send|submit|upload|export|convert|turn|print|share|open))\\b)";
+const EN_OBJECT = `(?:${EN_NO_INNER_TASK}[^\\n.?!:;]|\\.(?=\\S)){0,120}?`;
+const EN_ARTICLES = "(?:(?:an?|one|single|new|separate|editable|clean|nice|proper)\\s+)";
+const EN_VERBS = "create|generate|build|write|make|prepare|produce";
+/** 만들 것의 재료가 문장에 들어 있는 꼴("this … as a docx file", "turn these notes into …")은 물음이어도 부탁이다 */
+const EN_ORDER_RES: readonly { re: RegExp; hasObject: boolean }[] = [
+  { re: new RegExp(`^(?:${EN_VERBS})\\s+(?:me\\s+|us\\s+)?${EN_MODIFIERS}${EN_FORMAT}(?<tail>.*)$`, "i"), hasObject: false },
+  { re: new RegExp(`^give\\s+(?:me|us)\\s+${EN_MODIFIERS}${EN_FORMAT}(?<tail>\\s+(?:of|with|from|containing)\\s.*)$`, "i"), hasObject: false },
+  { re: new RegExp(`^(?:${EN_VERBS}|give\\s+(?:me|us))\\b${EN_OBJECT}\\sas\\s+${EN_ARTICLES}{1,3}${EN_FORMAT}(?<tail>.*)$`, "i"), hasObject: true },
+  { re: new RegExp(`^(?:(?:convert|export|save|turn)\\b${EN_OBJECT}|(?:make|put)\\s+(?:this|these|that|it|them|my|the|our)\\b${EN_OBJECT})\\s(?:as|to|into)\\s+${EN_ARTICLES}{0,3}${EN_FORMAT}(?<tail>.*)$`, "i"), hasObject: true },
+  { re: new RegExp(`^make\\s+(?:this|these|it|them)\\s+${EN_ARTICLES}{1,3}${EN_FORMAT}(?<tail>.*)$`, "i"), hasObject: true },
+];
+/** 부탁 앞에 붙는 말 — 인사, 재료("Using the attached image, …"), 공손한 말, 이어지는 부탁의 앞 절("Read the image and …") */
+const EN_GREETING_RE = /^(?:(?:hi|hello|hey|ok(?:ay)?|sure|great|thanks)(?:\s+(?:there|claude))?[\s,!]+)+/i;
+const EN_MATERIAL_LEAD_RE = /^(?:using|from|with|based\s+on)\s+(?:the|this|these|my|our|attached)\s[^\n.?!:;,]{0,80},\s*|^here(?:['’]s|\s+(?:is|are))\s+(?:the|my|our)\s[^\n.?!:;,]{0,60},\s*/i;
+const EN_POLITE_RE = /^(?:(?:please|pls|plz|now|then|also|kindly)[\s,]+|(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+|pls\s+)?|(?:i|we)(?:\s+(?:want|need)|\s+would\s+like|['’]d\s+like)\s+you\s+to\s+)+/i;
+const EN_FIRST_STEP_RE = /^(?:read|use|take|look|open|analy[sz]e|summari[sz]e|extract|translate|review|collect|combine|merge|organi[sz]e|gather|clean|transcribe)\b[^\n.?!:;]{0,160}?\b(?:and|then)\s+(?:then\s+)?/i;
+const EN_NOT_ORDER_RE = /\b(?:how|why|what|which|when|if(?!\s+possible)|whenever|does|did|code|scripts?|functions?|macros?|formulas?\s+(?:to|for|that)|programs?|quer(?:y|ies)|apps?|websites?|buttons?|api|json|xml|html|library|users?|clicks?|says?|automatically|every\s+(?:day|week|month))\b/i;
+
+/** 형식 뒤에 이어져도 되는 말 — 그 파일의 내용이나 이름 */
+const EN_TAIL_START_RE = /^(?:\s*$|\s+w\/\s|[\s,]+(?:with|from|(?:out\s+)?of|for|on|containing|based\s+on|that|to\s+(?:track|log|record|plan|organi[sz]e|compare)|(?:i|we)\s+can|named|called|titled|showing|listing|about|so|where|in|using|please|and\s+(?:then\s+)?(?:include|add|name|call|use|make|format|save|attach|put|highlight|sort|keep|bold|(?:give|send)\s+(?:me|it))|thanks?)\b)/i;
+/** 형식 낱말뿐일 때("an excel that sums column A" 의 excel 은 수식일 수 있다) */
+const EN_BARE_TAIL_START_RE = /^(?:\s*$|[\s,]+(?:with|from|of|for|containing|based\s+on|named|called|titled|showing|listing|please|thanks?)\b)/i;
+const EN_IN_OK_RE = /^(?:the|this|my|our|a|an|each|one|two|three|\d+|korean|english|japanese|chinese|spanish|french|german|landscape|portrait|colou?r|black|bold|alphabetical|chronological|date|descending|ascending|order|a[345]|usd|krw|euros?|dollars?)$/i;
+const EN_OWN_THING_RE = /^(?:the|this|that|these|those|it|them|my|our|your|a|an|all|only|each|every|one|two|three|four|five|\d+|attached|same|following|data|numbers|images?|photos?|charts?|tables?|columns?|rows?|headers?|formulas?|slides?)$/i;
+
+function englishTailFits(tail: string, isFileNamed: boolean): boolean {
+  const t = tail.replace(/(?:[\s.!?~)"'”’:,]|\b(?:please|pls|plz|thx|thanks?(?:\s+you)?))+$/iu, "");
+  if (!(isFileNamed ? EN_TAIL_START_RE : EN_BARE_TAIL_START_RE).test(t)) {
+    const terms = /^\s*,\s*(\S.*)$/.exec(t)?.[1]; // 쉼표 뒤에 조건이 이어진다("…cover letter, keep it under one page")
+    if (!terms || !readsAsTerms([{ text: terms, listed: false }])) return false;
+  }
+  if (/\bas\b(?!\s+(?:well|shown|follows|possible|soon|is)\b)/i.test(t)) return false; // 다른 모양으로 달라는 말("… as markdown")
+  for (const [, next] of t.matchAll(/\bin\s+([\w#+.]+)/gi)) if (!EN_IN_OK_RE.test(next)) return false; // "in Java"
+  for (const [, next] of t.matchAll(/\b(?:using|via|through)\s+([\w#+.]+)/gi)) if (!EN_OWN_THING_RE.test(next)) return false; // "using <도구>"
+  if (/\band\s+(?:then\s+)?(?:tell|explain|give\s+me\s+(?!the\s+file|it)|show|answer|help|translate|reply|e-?mail)\b/i.test(t)) return false; // 다른 부탁이 섞였다
+  // "with <이름 하나>" 로 끝나면 도구일 수 있다. 꾸미는 말이 있거나 여러 개를 말하면 내용이다
+  const last = /\bwith\s+([\w#+.-]+)$/i.exec(t);
+  return !last || EN_OWN_THING_RE.test(last[1]) || /^[a-z]{3,}s$/.test(last[1]);
+}
+
+function englishOrdersFile(sentence: string): boolean {
+  if (EN_NOT_ORDER_RE.test(sentence)) return false;
+  const opened = sentence.replace(EN_GREETING_RE, "").replace(EN_MATERIAL_LEAD_RE, "");
+  const polite = EN_POLITE_RE.exec(opened);
+  const order = opened.slice(polite?.[0].length ?? 0).replace(EN_FIRST_STEP_RE, "");
+  const isQuestion = /[?？]\s*$/.test(sentence);
+  if (isQuestion && !(polite && /\b(?:you|u)\b/i.test(polite[0]))) return false;
+  // 할 수 있느냐는 물음은 무엇을 만들지까지 말해야 부탁이다("Can you create a PDF file?" 는 능력을 묻는 말이다)
+  const namesObject = !isQuestion || /\b(?:this|these|those|it|them|my|our|attached|above|below|following)\b/i.test(sentence);
+  return EN_ORDER_RES.some(({ re, hasObject }) => {
+    const m = re.exec(order);
+    return !!m?.groups && (hasObject || namesObject) && englishTailFits(m.groups.tail, (m.groups.noun ?? m.groups.kind) !== undefined);
+  });
+}
+
+// ── 4. 뒤따르는 말 ──────────────────────────────────────────────
+
+/** 부탁을 거두거나, 그 글 자체를 다루라거나, 남의 말을 옮긴 것이라는 말. 파일의 조건("설명은 작성하지 마세요")은 걸리지 않아야 한다 */
+const UNDOES_REQUEST_RES: readonly RegExp[] = [
+  /^(?:아니(?![오])|아냐|아\s|앗|됐|취소|농담|잠깐|잠시만|그냥)|취소(?!선)|농담|^(?:파일(?:은|을)?\s*)?(?:만들|생성|저장|작성|변환)\S{0,2}지\s*(?:마|말)|^필요\s*없/,
+  /\b(?:kidding|joking|never\s*mind|nvm|cancel|scratch\s+that|forget\s+(?:it|that|about)|second\s+thought)\b|^(?:actually|wait|no|nah|instead)\b|^(?:please\s+)?don['’]?t\s+(?:create|make|bother|do\s+it)\b/i,
+  /^(?:이거|이걸|이것|그거|그걸|위에?|방금)?\s*(?:을|를)?\s*(?:영어|한국어|영문|국문|일본어|중국어)로(?:는|\s*(?:뭐|번역|바꿔|옮겨)|[\s.!~]*$|\s*하면)|답장|회신|^(?:번역|해석|교정|첨삭)(?!(?:은|는|도|하지))|뭐라(?:고|\s)/,
+  /(?:위|이|앞|다음|아래)\s*(?:의\s*)?(?:문장|글|말|문구|메일|메시지|문자|요청|프롬프트|표현)(?=[\s을를이은는]).*(?:번역|고쳐|바꿔|다듬|자연스|맞는|어때|답|요약|설명|평가|분석|봐)/,
+  /^(?:please\s+)?(?:translate|proofread|rewrite|rephrase|paraphrase|reply|respond|explain)\b|\b(?:the\s+above|above\s+(?:steps?|text|sentences?|messages?|requests?)|this\s+(?:sentence|message|request|prompt|e-?mail)|check\s+(?:the\s+|my\s+)?grammar)\b/i,
+  /말(?:했|하(?:는데|더라|셨))|라고\s*(?:했|하네|하는데|왔|보냈|답)|(?:보냈|왔)(?:어|는데|습니다|네)|달라(?:는데|네|던)|\b(?:he|she|they|client|customer|boss|manager)\s+(?:said|wrote|asked|told)\b/i,
+];
+/** 물음표가 없어도 묻는 말 — 의문사이거나 묻는 말끝 */
+const KO_ASKS_RE = /(?:할까|을까|일까|인가요|나요|뭐야|뭐지|어때요?|어떻게\s*(?:돼|해|생각\S*)|맞(?:아요?|지요?|죠|는지)|(?<!하|바나)나|냐|(?:은|는|인|한)가)[\s.~ㅋㅎㅠㅜ]*$|뭐가|무엇이|어느\s*(?:게|것|쪽|문장)|어떤\s*(?:게|것|쪽)|둘\s*중|(?:^|\s)왜(?=\s|$)/;
+const EN_ASKS_RE = /^(?:which|what|who|why|how|is|are|was|does|do\s+(?:you|i|we)|did|should|would|could\s+(?:i|this|that|it))\b|\bor\s+(?:too|not|is|does|should)\b/i;
+/** 앞의 글을 문장으로 놓고 따지는 말 — 맞춤법·어감·문구 */
+const JUDGES_WORDING_RE = /띄어쓰기|맞춤법|문법|오타|어색|더\s*(?:자연스|나아|나은|낫)|캡션|슬로건|카피\s*(?:로|문구)|←|⬅|<-|<<|\b(?:grammar|grammatical(?:ly)?|typos?|captions?|slogans?|taglines?|phrasing|sounds?\s+(?:ok(?:ay)?|right|good|natural|weird|rude|better|too))\b/i;
+/** 첫 문장과 거의 같은 문장이 또 나온다 — 부탁이 아니라 표현을 견주는 글이다 */
+const openingOf = (text: string): string => text.toLowerCase().split(/\s+/).slice(0, 2).join(" ");
+
+/** 파일이 아니라 채팅에서 답할 일을 새로 시킨다 */
+const NEW_TASK_RE = /(?:알려|말해|추천해|설명해|가르쳐|골라|지어|다듬어|분류해|비교해|평가해|번역해|찾아|제안해|바꿔|고쳐|봐)\s*(?:줘|주|줄|봐)|분류해|채팅(?:창|으로|에)|보여\s*(?:주|줘)|(?:메일|문구|메시지|문자|글|답변)\S*\s*(?:좀\s*)?(?:써|작성|만들)|파일\S*\s*(?:필요\s*없|말고)|아직|나중에|미안|무시|^(?:suggest|give\s+me|tell|show|list|explain|help|draft|classify|compare|which|not)\b|\b(?:yet|already|sorry|ignore|typed\s+out|in\s+(?:the\s+|this\s+)?chat|alternatives|any\s+idea)\b/i;
+
+/** 만드는 프로그램 이야기나 장난 — 앞의 부탁은 화면 문구·요구사항이거나 농담이다 */
+const PRODUCT_TALK_RE = /(?:^|\s)(?:앱|어플)(?:$|[\s을를이가은는에의])|버튼|유저|사용자\s*(?:가|는|스토리)|인수\s*조건|이슈|챗봇|발화|개발자|ㅋ{3,}|ㅎ{4,}|\b(?:api|buttons?|user\s+stor(?:y|ies)|endpoints?|features?|apps?|sprint|backlog|testers?|devs?|developers?|chatbot|lol|lmao|haha\w*)\b/i;
+
+function keepsRequest({ text, listed }: Sentence): boolean {
+  if (listed) return true; // 목록 속 물음은 점검할 조건이다("- 모든 마디가 들어갔는가?")
+  return !/[?？]/.test(text) && !QUOTING_PARTICLE_RE.test(text)
+    && ![KO_ASKS_RE, EN_ASKS_RE, JUDGES_WORDING_RE, NEW_TASK_RE, PRODUCT_TALK_RE, ...UNDOES_REQUEST_RES].some((re) => re.test(text));
+}
+
+const COURTESY_RE = /^(?:감사|고마|부탁|잘\s*부탁|땡큐|thanks?|thank\s+you|thx|please|cheers)[^,\n]{0,20}$/i;
+/** 파일의 모양과 내용을 정하는 말 */
+const KO_TERMS_RE = /제목|머리글|표지|목차|본문|글자|글씨|글꼴|폰트|서체|굵게|색(?:은|상|깔|을|도|으로)|배경|테두리|여백|간격|정렬|병합|시트|그래프|차트|슬라이드|페이지|항목|컬럼|합계|평균|소계|단위|날짜|순서|순으로|번호|로고|사진|이미지|그림|주제|분량|가로|세로|크기|비율|인쇄|조건|형식|양식|구성|레이아웃|디자인|파일\s*(?:명|이름)|(?:^|\s)(?:행|열|셀|칸|줄|쪽|표)(?:은|는|이|을|를|에|마다|도|로|별)|\d\s*(?:장|쪽|행|열|칸|줄|개|명)|넣(?!은|었)|빼|포함|제외|표시|나눠|나누|채워|비워|남겨|유지|추가|맞춰|(?:설명|내용)\S*\s*(?:작성|만들|쓰|적|필요)|(?:되|있|보이|나오|들어가)게[\s.!~]*$/;
+const EN_TERMS_RE = /^(?:(?:and|also|then|please)\s+)*(?:include|add|leave|keep|use|put|make\s+(?:sure|it|the|each)|sort|highlight|group|split|number|start|end|do\s*n['’]?t|do\s+not|no|without|only|each|one|max(?:imum)?|at\s+most|around|about\s+\d)\b|\b(?:titles?|headings?|headers?|footers?|columns?|rows?|sheets?|tabs?|tables?|cells?|pages?|slides?|fonts?|margins?|bullets?|sections?|totals?|averages?|charts?|graphs?|images?|photos?|pictures?|logos?|colou?rs?|background|layout|landscape|portrait|a4|spacing|bold|align(?:ed)?|sort(?:ed)?|paragraphs?|speaker\s+notes|topic)\b/i;
+/** 자료 한 줄 — "이름: 값", 쉼표로 늘어놓은 값, 숫자가 많은 줄 */
+function isDataLine(text: string): boolean {
+  if (/^[^:：]{1,30}[:：]\s*\S|\t|\|/.test(text) || (/(?:[^,]+,){2}/.test(text) && !/\b(?:i|i['’]m|you|we)\b/i.test(text))) return true;
+  const words = text.split(/\s+/);
+  return words.filter((w) => /\d/.test(w)).length / words.length > 0.3;
+}
+
+/** 아주 긴 문장은 앞뒤만 본다 — 붙여 넣은 글 한 줄이 길면 정규식이 길이의 제곱으로 느려진다 */
+function endsOnly(s: Sentence): Sentence {
+  const max = REQUEST_SENTENCE_MAX_CHARS;
+  return s.text.length <= max * 2 ? s : { ...s, text: `${s.text.slice(0, max)} ${s.text.slice(-max)}` };
+}
+
+/** 짧은 줄 여러 개가 대부분 숫자나 구분 기호를 담았다 — 붙여 넣은 자료 */
+function isDataBlock(rest: readonly Sentence[]): boolean {
+  return rest.length >= 2 && rest.every((s) => s.text.length <= 60)
+    && rest.filter((s) => /\d|[,/:]/.test(s.text)).length * 3 >= rest.length * 2;
+}
+
+/** 이어지는 말이 앞의 부탁이 만들 파일의 조건·자료로 읽히는가 — 바로 다음 말이 그래야 하고, 긴 지시문이라도 3분의 1까지만 다른 말을 봐준다 */
+function readsAsTerms(following: readonly Sentence[]): boolean {
+  if (!following.every(keepsRequest)) return false;
+  const rest = following.filter((s) => s.listed || !COURTESY_RE.test(s.text));
+  const known = rest.map((s, i) => s.listed || rest[i + 1]?.listed || /^[#[【<(]|[:：]$/.test(s.text)
+    || KO_TERMS_RE.test(s.text) || EN_TERMS_RE.test(s.text) || isDataLine(s.text));
+  return rest.length === 0 || isDataBlock(rest) || (known[0] === true && known.filter(Boolean).length * 3 >= known.length * 2);
+}
+
+/** 만들 것이 산출물 줄에만 적힌 지시("악보를 옮겨 줘. / 결과물은 pptx 파일로 저장한다") — 첫 문장이 사용자의 부탁이고 남의 글을 다루라는 말이 아니어야 한다 */
+const OWN_ORDER_RE = new RegExp(`${GIVE}[.!~]*$`);
+const ABOUT_TEXT_RE = new RegExp(`아래|다음|요구\\s*사항|번역|교정|검토|정리|요약|평가|설명|분석|읽어|봐|알려|답|고쳐|다듬|써\\s*줘|${OTHERS_TEXT}`);
+
+function namesDeliverable(sentences: readonly Sentence[]): boolean {
+  const at = sentences.findIndex((s) => DELIVERABLE_LINE_RE.test(s.text) && s.text.length <= REQUEST_SENTENCE_MAX_CHARS
+    && koreanOrdersFile(s.text.replace(DELIVERABLE_LINE_RE, ""), "spec"));
+  if (at < 0) return false;
+  const others = sentences.filter((_, i) => i !== at);
+  if (others.length === 0) return true;
+  const first = others[0].text;
+  return at > 0 && OWN_ORDER_RE.test(first) && !ABOUT_TEXT_RE.test(first) && readsAsTerms(others.slice(1).map(endsOnly));
+}
+
+/** 만들 것이 문서 파일임이 분명한 요청인가 — 맞으면 채팅 모델의 선택에 맡기지 않고 작업으로 보낸다. 규칙은 파일 머리말 */
+export function isFileDeliverableRequest(text: string): boolean {
+  if (detectPresentationChatIntent(text) || !TASK_DELEGATE_INTENT_PATTERNS.some((re) => re.test(text))) return false;
+  if (CODING_RES.some((re) => re.test(text)) || PROGRAM_REQUEST_RE.test(text)) return false;
+  const sentences = sentencesOf(text);
+  const at = sentences.findIndex((s) => s.listed || !NEUTRAL_LEAD_RES.some((re) => re.test(s.text)));
+  const first = sentences[at];
+  if (first && !first.listed && first.text.length <= REQUEST_SENTENCE_MAX_CHARS
+    && (koreanOrdersFile(first.text, sentences.length === 1 ? "order-or-short" : "order") || englishOrdersFile(first.text))) {
+    const following = sentences.slice(at + 1).map(endsOnly);
+    // "…만들어줘:" 뒤에는 붙여 넣은 재료가 온다 — 조건으로 읽히지 않아도 된다
+    const holds = /[:：]$/.test(first.text) ? following.every(keepsRequest) : readsAsTerms(following);
+    return holds && following.every((s) => s.listed || openingOf(s.text) !== openingOf(first.text));
+  }
+  return namesDeliverable(sentences);
+}

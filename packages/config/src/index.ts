@@ -93,5 +93,5 @@ export * from "./browser-flow";
 export {
   TASK_DELEGATE_INTENT_PATTERNS,
   detectPresentationChatIntent,
-  isFileDeliverableRequest,
 } from "./task-delegate-intent";
+export { isFileDeliverableRequest } from "./file-deliverable-request";
