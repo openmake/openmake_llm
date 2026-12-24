@@ -1,0 +1,121 @@
+// RSI Ring 0 매니페스트 — 자기개선 루프가 바꿀 수 없는 파일(평가셋·채점기·승격 통계·프로토콜)을 sha256 으로 고정한다.
+// 규칙 문서: docs/rsi/protocol.md 2절.
+//   node scripts/ci/rsi-ring0.mjs                     검증 — 어긋나면 종료 코드 1
+//   node scripts/ci/rsi-ring0.mjs --write --reason "…"  매니페스트 갱신(사유 필수, 이력에 남는다)
+//   --root <폴더>                                      다른 폴더를 본다(시험용)
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isEntrypoint } from './entrypoint.mjs';
+
+export const MANIFEST_PATH = 'docs/rsi/ring0-manifest.json';
+const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
+
+// 이 폴더들만 훑는다. 규칙에 걸리는 파일이 새로 생기면 "미등록" 으로 실패한다 — 등록 없이 늘거나 바뀌지 않게.
+const SCAN_ROOTS = ['apps/api/src', 'docs/rsi'];
+const SKIP_DIRS = new Set(['node_modules', 'dist', '__tests__']);
+export const RULES = [
+  { role: 'protocol', pattern: /^docs\/rsi\/protocol\.md$/ },
+  { role: 'statistics', pattern: /^apps\/api\/src\/evaluation\/paired-comparison\.ts$/ },
+  { role: 'dataset', pattern: /^apps\/api\/src\/(?:.+\/)?evaluation\/(?:.+\/)?golden-[^/]+\.json$/ },
+  { role: 'dataset', pattern: /^apps\/api\/src\/(?:.+\/)?evaluation\/(?:dataset|eval-profile)\.json$/ },
+  { role: 'dataset', pattern: /^apps\/api\/src\/(?:.+\/)?evaluation\/(?:.+\/)?fixtures\/.+$/ },
+  { role: 'dataset', pattern: /^apps\/api\/src\/evaluation\/long-context-fixtures\.ts$/ },
+  { role: 'grader', pattern: /^apps\/api\/src\/(?:.+\/)?evaluation\/(?:.+\/)?[^/]+-evaluator\.ts$/ },
+  { role: 'grader', pattern: /^apps\/api\/src\/evaluation\/(?:agent-task-dataset|dataset-loader)\.ts$/ },
+  { role: 'grader', pattern: /^apps\/api\/src\/addons\/[^/]+\/evaluation\/(?:gates|metrics)\.ts$/ },
+];
+// 케이스 수로 세는 최상위 배열 이름 — 갱신 diff 에서 케이스가 줄었는지 한눈에 보이게 함께 적는다.
+const CASE_ARRAYS = ['cases', 'browserCases', 'scenarios', 'goals'];
+
+const sha256 = data => createHash('sha256').update(data).digest('hex');
+export const roleOf = path => RULES.find(rule => rule.pattern.test(path))?.role;
+
+function walk(root, dir, out) {
+  if (!existsSync(resolve(root, dir))) return;
+  for (const entry of readdirSync(resolve(root, dir), { withFileTypes: true })) {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) { if (!SKIP_DIRS.has(entry.name)) walk(root, path, out); }
+    // 심볼릭 링크도 센다 — 링크로 바꿔치기한 파일이 검사 밖으로 빠지지 않게 가리키는 내용을 해시한다.
+    else if (roleOf(path)) out.push(path);
+  }
+}
+
+export function countCases(path, text) {
+  if (!path.endsWith('.json')) return undefined;
+  const data = JSON.parse(text);
+  const arrays = CASE_ARRAYS.filter(name => Array.isArray(data?.[name]));
+  return arrays.length ? arrays.reduce((sum, name) => sum + data[name].length, 0) : undefined;
+}
+
+/** 파일 집합 전체를 대표하는 해시 하나 — 평가 기록에 이 값을 남기면 어떤 검증기로 쟀는지 되짚을 수 있다. */
+export function ring0Hash(files) {
+  return sha256(Object.keys(files).sort().map(path => `${path}\0${files[path].sha256}\n`).join(''));
+}
+
+export function collect(root = repoRoot) {
+  const paths = [];
+  for (const dir of SCAN_ROOTS) walk(root, dir, paths);
+  const files = {};
+  for (const path of paths.sort()) {
+    const data = readFileSync(resolve(root, path));
+    const cases = countCases(path, data.toString('utf8'));
+    files[path] = { role: roleOf(path), sha256: sha256(data), ...(cases === undefined ? {} : { cases }) };
+  }
+  return files;
+}
+
+export function readManifest(root = repoRoot) {
+  const path = resolve(root, MANIFEST_PATH);
+  if (!existsSync(path)) throw new Error(`Ring 0 매니페스트가 없습니다: ${MANIFEST_PATH}`);
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+/** 어긋난 점을 문장 목록으로 돌려준다 — 비어 있으면 통과. */
+export function verify(root = repoRoot) {
+  const manifest = readManifest(root);
+  const pinned = manifest.files ?? {};
+  const actual = collect(root);
+  const problems = [];
+  for (const path of Object.keys(pinned)) {
+    if (!actual[path]) problems.push(`없어짐: ${path}`);
+    else if (actual[path].sha256 !== pinned[path].sha256) problems.push(`바뀜: ${path}`);
+    else if (actual[path].role !== pinned[path].role || actual[path].cases !== pinned[path].cases) problems.push(`매니페스트 표기가 실제와 다름: ${path}`);
+  }
+  for (const path of Object.keys(actual)) if (!pinned[path]) problems.push(`미등록: ${path}`);
+  const last = manifest.history?.at(-1);
+  if (manifest.ring0Hash !== ring0Hash(pinned)) problems.push('ring0Hash 가 파일 목록과 맞지 않음');
+  if (!last?.reason || last.ring0Hash !== manifest.ring0Hash) problems.push('마지막 변경 이력이 지금 해시의 것이 아님(사유 없이 고친 매니페스트)');
+  return problems;
+}
+
+export function write(root = repoRoot, reason, date = new Date().toISOString().slice(0, 10)) {
+  if (!reason?.trim()) throw new Error('--reason 이 필요합니다: Ring 0 은 사유를 남기고만 바꿉니다');
+  const files = collect(root);
+  const hash = ring0Hash(files);
+  const previous = existsSync(resolve(root, MANIFEST_PATH)) ? readManifest(root) : {};
+  const history = previous.history ?? [];
+  const next = { version: 1, algorithm: 'sha256', ring0Hash: hash, files, history: history.at(-1)?.ring0Hash === hash ? history : [...history, { date, reason: reason.trim(), ring0Hash: hash }] };
+  writeFileSync(resolve(root, MANIFEST_PATH), JSON.stringify(next, null, 2) + '\n');
+  return next;
+}
+
+if (isEntrypoint(import.meta.url)) {
+  try {
+    const args = process.argv.slice(2);
+    const value = name => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
+    const root = value('--root') ? resolve(value('--root')) : repoRoot;
+    if (args.includes('--write')) {
+      const manifest = write(root, value('--reason'));
+      console.log(`Ring 0 매니페스트 갱신: 파일 ${Object.keys(manifest.files).length}개, ${manifest.ring0Hash}`);
+    } else {
+      const problems = verify(root);
+      if (problems.length) {
+        console.error(`Ring 0 검증 실패 — 평가셋·채점기·승격 통계·프로토콜이 고정된 해시와 다릅니다:\n${problems.map(p => `  - ${p}`).join('\n')}`);
+        console.error('의도한 변경이면 사유와 함께 갱신해 같은 PR 에 넣으세요: node scripts/ci/rsi-ring0.mjs --write --reason "<사유>"');
+        process.exitCode = 1;
+      } else console.log(`Ring 0 검증 통과: ${readManifest(root).ring0Hash}`);
+    }
+  } catch (error) { console.error(error.message); process.exitCode = 1; }
+}

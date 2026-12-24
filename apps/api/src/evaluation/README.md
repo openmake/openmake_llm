@@ -71,6 +71,9 @@ npm run eval:routing:strict
 
 ## 골든셋 작성 가이드
 
+> 골든셋·채점기·`paired-comparison.ts` 는 해시로 고정돼 있다(`docs/rsi/protocol.md` 2절). 고치거나 새로 넣으면 같은 PR 에서
+> `node scripts/ci/rsi-ring0.mjs --write --reason "<사유>"` 를 돌려 매니페스트를 갱신한다. 하지 않으면 CI 의 `test:infra` 가 실패한다.
+
 `golden-dataset.json`은 Zod로 검증됩니다. 잘못된 케이스는 로드 시 명확한 에러 throw.
 
 ### routing-accuracy

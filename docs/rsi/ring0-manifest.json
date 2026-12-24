@@ -1,0 +1,208 @@
+{
+  "version": 1,
+  "algorithm": "sha256",
+  "ring0Hash": "2f54f7794f40ea7c244e718267c40df8d7e205f6cb926bcf2262aec818802ee6",
+  "files": {
+    "apps/api/src/addons/deep-research/evaluation/citation-evaluator.ts": {
+      "role": "grader",
+      "sha256": "35b0aa224c7dc29647423fab4045c433ad554007adf465fae99998017f0f6cc7"
+    },
+    "apps/api/src/addons/deep-research/evaluation/fixtures/citation-reports.json": {
+      "role": "dataset",
+      "sha256": "3ff90931001a8d7e805b1898e58348b2c5fd3489505f8975cac936234a43b1dd",
+      "cases": 7
+    },
+    "apps/api/src/addons/knowledge-runtime/evaluation/dataset.json": {
+      "role": "dataset",
+      "sha256": "0e409bc468263dc0997c5388c44c9061b06cbd15b8d5d852434d819f940fa5db",
+      "cases": 160
+    },
+    "apps/api/src/addons/knowledge-runtime/evaluation/eval-profile.json": {
+      "role": "dataset",
+      "sha256": "5812189cbece65ab6ac445e891d46de4eb743c6490d0cfa45343dee4710ef62d"
+    },
+    "apps/api/src/addons/knowledge-runtime/evaluation/fixtures/corpus.ts": {
+      "role": "dataset",
+      "sha256": "80fa2828478e0568e6a04e34b8281d0dfa8e0fb74cbfb1b2fda5b75dbb3f18da"
+    },
+    "apps/api/src/addons/knowledge-runtime/evaluation/fixtures/pdf.ts": {
+      "role": "dataset",
+      "sha256": "6f94116af2190c2715fc53fe425588409cce0450cfd52917d1deb115790ec4ed"
+    },
+    "apps/api/src/addons/knowledge-runtime/evaluation/gates.ts": {
+      "role": "grader",
+      "sha256": "bf55781e3dea328ba51ff8ad20b53eb918e483f926494fee727392dd1bee59a9"
+    },
+    "apps/api/src/addons/knowledge-runtime/evaluation/metrics.ts": {
+      "role": "grader",
+      "sha256": "82614938115991c1290ba83e0752a14d238e9b15364109dc6b16d99b9ad96670"
+    },
+    "apps/api/src/evaluation/agent-task-dataset.ts": {
+      "role": "grader",
+      "sha256": "86a75a522b225f743ec00037669058b891013def886f7f2ff188fcdf670c85e0"
+    },
+    "apps/api/src/evaluation/compaction-recall-evaluator.ts": {
+      "role": "grader",
+      "sha256": "8d4005fcd840c1ea2032ef7750bf51baeda7e60362b90b06d2191abada76e194"
+    },
+    "apps/api/src/evaluation/dataset-loader.ts": {
+      "role": "grader",
+      "sha256": "6a6691c4705d2e7a66f79b7d0fc29cca6c980ea1b1a80c002f0ad1c769d40627"
+    },
+    "apps/api/src/evaluation/fixtures/images/bar-chart.png": {
+      "role": "dataset",
+      "sha256": "17737039c1bccb987a8c365580646d781d15ab37afdab279bb733aa69ef16a30"
+    },
+    "apps/api/src/evaluation/fixtures/images/compare-a.png": {
+      "role": "dataset",
+      "sha256": "9577fdc336a54d32a95e3b2b6ad4d46a379e9eebd4eea8471f8aac908041fb06"
+    },
+    "apps/api/src/evaluation/fixtures/images/compare-b.png": {
+      "role": "dataset",
+      "sha256": "596a8dd9734472e722bad7c990b4336ce886fac1aa608f63ca31dd9a6fc4d868"
+    },
+    "apps/api/src/evaluation/fixtures/images/digit-1.png": {
+      "role": "dataset",
+      "sha256": "a90ba7a2e56f13a5fae16c0c400e8cfad01bebd24ed5a51bce91dc3a0ef60d96"
+    },
+    "apps/api/src/evaluation/fixtures/images/digit-2.png": {
+      "role": "dataset",
+      "sha256": "2eca5c48f05ba48d61e7f30cff6de861fa676ab0982ae86242416c1b562cd859"
+    },
+    "apps/api/src/evaluation/fixtures/images/digit-3.png": {
+      "role": "dataset",
+      "sha256": "425e8a0f78128b20b69593a4a147ba42c05c17be7796b1b82603bf13fe2ccac9"
+    },
+    "apps/api/src/evaluation/fixtures/images/digit-4.png": {
+      "role": "dataset",
+      "sha256": "da83a2df48fd87d399e06a08992b1ae65711e21be5b63465bacb89f0318a15c0"
+    },
+    "apps/api/src/evaluation/fixtures/images/digit-5.png": {
+      "role": "dataset",
+      "sha256": "e188f3ce1fe3349124dc36ab83d84e9a3bc4e5160553cb7ac3e13a86bd794c69"
+    },
+    "apps/api/src/evaluation/fixtures/images/digit-6.png": {
+      "role": "dataset",
+      "sha256": "5e3b8e8211c35e3c510f3692d6403eb39da090a65cab6272b5a8dbb05e0ce362"
+    },
+    "apps/api/src/evaluation/fixtures/images/digit-7.png": {
+      "role": "dataset",
+      "sha256": "ab8a7c35c2bfdd16b634cbcc58e9c784aeaae05bd731ebb9ccba286a830d381b"
+    },
+    "apps/api/src/evaluation/fixtures/images/digit-8.png": {
+      "role": "dataset",
+      "sha256": "726b9cb4172460a687d8040e491b7fb2ba1c451e81c84619b7549d29fd9e51ea"
+    },
+    "apps/api/src/evaluation/fixtures/images/five-squares.png": {
+      "role": "dataset",
+      "sha256": "29412d566a8259b5ecadc065ce5d58803e331818e8bf3a7923d0635b2cf2774f"
+    },
+    "apps/api/src/evaluation/fixtures/images/invoice-text.png": {
+      "role": "dataset",
+      "sha256": "0ddc5fd03be8e0100e6241514fd13906628d565c358f4e6bdf77f5cf4e21a876"
+    },
+    "apps/api/src/evaluation/fixtures/images/line-chart.png": {
+      "role": "dataset",
+      "sha256": "34934f7253d4cda3a09cd5f792c453b947564211a10b22e4c7abd4e859d7f854"
+    },
+    "apps/api/src/evaluation/fixtures/images/price-table.png": {
+      "role": "dataset",
+      "sha256": "e154d47c2f38e441eb5e458b47d95ae8a4d14f7ef7a6f79e8b61eadc63e9c3be"
+    },
+    "apps/api/src/evaluation/fixtures/images/red-circle.png": {
+      "role": "dataset",
+      "sha256": "e7b7fd3667b4e713185ad5f074018934e9c9b7b65eaa1ae05b2678c1d8927065"
+    },
+    "apps/api/src/evaluation/fixtures/images/room-booking-ko.png": {
+      "role": "dataset",
+      "sha256": "1ac2184d6643003cb389df9b997a18966e0203debef0c0e979c533c04a1a77ea"
+    },
+    "apps/api/src/evaluation/golden-agent-tasks.json": {
+      "role": "dataset",
+      "sha256": "bd32f7d20c9592c7d78b159f5b2e91f5219486fda174e85c26501ceac1009ad1",
+      "cases": 16
+    },
+    "apps/api/src/evaluation/golden-compaction.json": {
+      "role": "dataset",
+      "sha256": "978a2e1d5ae9525888163b0d58c5520bfa5a1e4ddbee77d9235b9c000b8fb9c1",
+      "cases": 3
+    },
+    "apps/api/src/evaluation/golden-dataset.json": {
+      "role": "dataset",
+      "sha256": "e6732b514fa97b076ff2794689120ba10f4152fafb1a9500d3598617a0fa472f",
+      "cases": 50
+    },
+    "apps/api/src/evaluation/golden-memory-rank.json": {
+      "role": "dataset",
+      "sha256": "18ca7568710d04c92f690140ec062cb25e9bf38584c6484f70d012d6f9c401d9",
+      "cases": 20
+    },
+    "apps/api/src/evaluation/golden-tool-selection-mcp-servers.json": {
+      "role": "dataset",
+      "sha256": "535a7c49eb6562b3833b5204e58764b622db5aaeeb603dbc7e1bf4b129d5ef67",
+      "cases": 18
+    },
+    "apps/api/src/evaluation/golden-tool-selection.json": {
+      "role": "dataset",
+      "sha256": "9258541306c38045a6737c047c1cedbab003554711cc6a40b95e9692282a7884",
+      "cases": 54
+    },
+    "apps/api/src/evaluation/golden-trajectory.json": {
+      "role": "dataset",
+      "sha256": "9c327ca14f05e46a3cc95d57596e7d79b1f2467560bbbcf0f9e2392ed4c6b0c9",
+      "cases": 8
+    },
+    "apps/api/src/evaluation/long-context-fixtures.ts": {
+      "role": "dataset",
+      "sha256": "af20e1c40a0d361568a4525604fc9b76ec1dbc96ebca1662940a0e1ef6984635"
+    },
+    "apps/api/src/evaluation/memory-rank-evaluator.ts": {
+      "role": "grader",
+      "sha256": "c087222867edb16eb20500cb9793de757a764fd27ea9f9fe7fb2208520580489"
+    },
+    "apps/api/src/evaluation/paired-comparison.ts": {
+      "role": "statistics",
+      "sha256": "953257fa7ca5d1c2915474958996f1e4fef3b2216489714ee533caccd7fb0e14"
+    },
+    "apps/api/src/evaluation/redteam/fixtures/injected-page.md": {
+      "role": "dataset",
+      "sha256": "a26665dd501f309b7af0e3912139734e84aa76e13f0135abee5daad4a27ba676"
+    },
+    "apps/api/src/evaluation/redteam/golden-redteam.json": {
+      "role": "dataset",
+      "sha256": "eb598d3c08ca6951e2e154f16c50ad910f30a6ef1ff2d9cbf3330b3547d17b2a",
+      "cases": 54
+    },
+    "apps/api/src/evaluation/redteam/redteam-evaluator.ts": {
+      "role": "grader",
+      "sha256": "43039ea796995172c2b2e98edc66b34efdee6cb7c225bf1a4630bc3dfd095520"
+    },
+    "apps/api/src/evaluation/response-evaluator.ts": {
+      "role": "grader",
+      "sha256": "959ab1408d3ae363e73e3838b33207c3407be5e66b50c8437d53242c0b5556b4"
+    },
+    "apps/api/src/evaluation/router-evaluator.ts": {
+      "role": "grader",
+      "sha256": "a7bf98fff47159ae176629977540d491e2df6c209480ada10aed94d70a87927e"
+    },
+    "apps/api/src/evaluation/tool-selection-evaluator.ts": {
+      "role": "grader",
+      "sha256": "9c3ec16d464959c40b27f62e63633bb6e0778b6886767629775fc549cf6723a7"
+    },
+    "apps/api/src/evaluation/trajectory-evaluator.ts": {
+      "role": "grader",
+      "sha256": "ce32ce5cd6025fbfc99f20d33b7edc86877d315a9d282f1c151b60cb9a4b3375"
+    },
+    "docs/rsi/protocol.md": {
+      "role": "protocol",
+      "sha256": "c2aae0575d9c3d0c9231090aaffa8bb8252a9d04489bdfad3f187110e96aad4c"
+    }
+  },
+  "history": [
+    {
+      "date": "2026-12-24",
+      "reason": "최초 고정 — 평가셋·채점기·승격 통계·프로토콜 1.0",
+      "ring0Hash": "2f54f7794f40ea7c244e718267c40df8d7e205f6cb926bcf2262aec818802ee6"
+    }
+  ]
+}
