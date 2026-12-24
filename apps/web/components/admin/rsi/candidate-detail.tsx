@@ -17,7 +17,7 @@ import { EvaluationSection } from "./evaluation-section";
 import { LineageGraph, successorsOf } from "./lineage-view";
 import { ObservedTable } from "./observed-table";
 import { EvidenceSummary, PauseFacts, RubricFields } from "./review-parts";
-import { Actor, CandidateStatusBadge, PausedBadge, ReasonList, RsiEmpty, RsiFact, RsiQuery, ScopeLabel, UntrustedText, useRsiFormat, VerdictBadge } from "./rsi-ui";
+import { Actor, CandidateStatusBadge, PausedBadge, ReasonList, RsiEmpty, RsiFact, RsiQuery, ScopeLabel, StageCause, UntrustedText, useRsiFormat, VerdictBadge } from "./rsi-ui";
 
 export function CandidateDetail({ id }: { id: string }) {
   const { t } = useRsiFormat();
@@ -84,7 +84,8 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
         <Section title={t("detail.rejection")}>
           <p className="text-sm text-fg">{label("rejectionStages", rejection.stage)} · {date(rejection.created_at)}</p>
           <ReasonList codes={rejection.reasons} />
-          {rejection.note && <p className="mt-2 text-sm"><UntrustedText text={rejection.note} /></p>}
+          {/* 감시가 내린 것이면 같은 글이 이력에 화면의 말로 있다 */}
+          {rejection.note && !promotion?.history.some((h) => h.observed && h.reason === rejection.note) && <p className="mt-2 text-sm"><UntrustedText text={rejection.note} /></p>}
         </Section>
       )}
       {promotion && <Split aside={actions}><PromotionSection promotion={promotion} /></Split>}
@@ -147,7 +148,7 @@ function PromotionSection({ promotion }: { promotion: NonNullable<RsiCandidateDe
               <Td className="whitespace-nowrap text-xs">{date(h.at)}</Td>
               <Td className="whitespace-nowrap text-xs">{label("steps", h.step)}{h.event && <span className="block font-medium">{label("lineage.kinds", h.event)}</span>}</Td>
               <Td className="min-w-16 text-xs"><Actor by={h.by} /></Td>
-              <Td className="min-w-48 text-xs">{h.reason ? <UntrustedText text={h.reason} /> : "—"}</Td>
+              <Td className="min-w-48 text-xs"><StageCause {...h}>{h.reason ? <UntrustedText text={h.reason} /> : "—"}</StageCause></Td>
             </tr>
           ))}
         </tbody>

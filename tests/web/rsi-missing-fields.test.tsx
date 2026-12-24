@@ -65,7 +65,7 @@ for (const [name, ui, path, body] of SCREENS) {
     for (const field of pathsOf(body)) for (const to of [undefined, null] as const) {
       const v = await mount(frame(ui), routes({ [`GET ${BASE}/${path}`]: () => ok(without(body, field, to)) }));
       try {
-        assert.equal(v.window.document.querySelector('[role="alert"]'), null, field.join('.'));
+        assert.ok(v.window.document.querySelector('[role="alert"]') === null, field.join('.'));
         assert.ok(v.text().length > 0 && !/NaN|undefined|Invalid Date/.test(v.text()), `${field.join('.')} → ${v.text().slice(0, 300)}`);
         assert.deepEqual(v.intlErrors, [], field.join('.'));
       } finally { await v.cleanup(); }

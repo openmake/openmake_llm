@@ -8,11 +8,10 @@ import { useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, CardContent, CardHeader, CardTitle, NativeSelect, StatusBadge, type StatusTone } from "@/components/ui/primitives";
-import { useErrorText } from "@/lib/error-text";
 import { isRsiConflict, RSI_RUBRIC_STATUSES, RsiAdminApi, rsiKeys, type RsiRubric, type RsiRubricStatus } from "@/lib/rsi-admin";
 import { notify } from "@/lib/toast";
 import { EvidenceSummary, LeakCheck, RubricFields } from "./review-parts";
-import { ReasonDialog, RsiEmpty, RsiQuery, ScopeLabel, useRsiFormat } from "./rsi-ui";
+import { ReasonDialog, RsiEmpty, RsiQuery, ScopeLabel, useRefusalText, useRsiFormat } from "./rsi-ui";
 
 type Decision = "accept" | "reject";
 const TONE: Record<RsiRubricStatus, StatusTone> = { draft: "accent", accepted: "success", rejected: "danger", retired: "neutral" };
@@ -27,7 +26,7 @@ const textOf = (r: RsiRubric): string => [r.behavior, r.context, r.boundary, ...
 
 export function RubricReview() {
   const { t, label } = useRsiFormat();
-  const errorText = useErrorText();
+  const refusal = useRefusalText();
   const client = useQueryClient();
   const [status, setStatus] = useState<string>("draft");
   const [asking, setAsking] = useState<{ rubric: RsiRubric; decision: Decision } | null>(null);
@@ -41,7 +40,7 @@ export function RubricReview() {
     } catch (e) {
       // 그사이 후보가 되었다 — 닫고 새 상태를 보인다. 목록이 길 수 있어 까닭은 화면 어디서나 보이는 알림으로 준다
       if (!isRsiConflict(e)) throw e;
-      notify({ tone: "error", message: errorText(e, t("dialog.failed")) || t("dialog.failed") });
+      notify({ tone: "error", message: refusal(e) });
     }
     setAsking(null);
     await client.invalidateQueries({ queryKey: rsiKeys.all });

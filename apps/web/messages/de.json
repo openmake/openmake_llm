@@ -4564,6 +4564,8 @@
     "views": {
       "queue": "Kandidaten",
       "rubrics": "Rubriken",
+      "suggestions": "Aufräumvorschläge",
+      "issues": "Issue-Entwürfe",
       "cycles": "Vorschlagszyklen",
       "canary": "Canary",
       "metrics": "Kennzahlen",
@@ -4606,6 +4608,7 @@
       "released": "Der Stopp ist aufgehoben."
     },
     "queue": {
+      "outdated": "Veraltet · neu messen",
       "status": "Status",
       "allStatuses": "Alle Status",
       "withCount": "{name} ({count})",
@@ -4750,6 +4753,11 @@
       "cancel": "Abbrechen",
       "failed": "Vorgang nicht möglich."
     },
+    "refused": {
+      "rubric_has_candidate": "Aus dieser Rubrik ist bereits ein Kandidat entstanden. Entscheiden Sie beim Kandidaten.",
+      "cycle_running": "Es läuft bereits ein Zyklus. Starten Sie den nächsten, wenn er beendet ist.",
+      "suggestion_decided": "Darüber wurde bereits entschieden oder der Hinweis ist nicht mehr aktiv. Die Liste wurde neu geladen."
+    },
     "blocked": {
       "unknown": "Derzeit nicht möglich.",
       "not_judged": "Führen Sie zuerst das Gate aus.",
@@ -4789,6 +4797,8 @@
       "avgTokens": "Tokens im Schnitt",
       "safetyEvents": "Sicherheitsereignisse",
       "notObserved": "Noch nichts beobachtet.",
+      "feedback": "Gefällt: {liked} · Gefällt nicht: {disliked}",
+      "noBaseline": "{surface}: Die Anfrageprotokollierung ist aus, daher fehlt eine Vergleichsbasis. Sinkt die Erfolgsquote, wird ein Hinweis nicht automatisch zurückgestuft. Überwacht werden nur von Sicherheitsregeln blockierte Aufrufe.",
       "demotions": "Rückstufungen (letzte {days} Tage)",
       "noDemotions": "Kein Hinweis wurde zurückgestuft.",
       "candidate": "Kandidat",
@@ -4832,6 +4842,8 @@
       "judged": "Beurteilte Kandidaten",
       "approved": "Genehmigt",
       "waiting": "Warten auf Genehmigung",
+      "openSuggestions": "Offene Aufräumvorschläge",
+      "openIssues": "Offene Issue-Entwürfe",
       "finishedTasks": "Beendete Agentenaufgaben",
       "evaluationRuns": "Bewertungsläufe",
       "evaluationTokens": "Tokens für Bewertungen",
@@ -5009,6 +5021,12 @@
       "admin": "Von Admin gestartet"
     },
     "reasons": {
+      "answer_schema": "Antwort im falschen Format",
+      "merge_schema": "Zusammengeführter Text im falschen Format",
+      "review_schema": "Antwort der Überschneidungsprüfung im falschen Format",
+      "not_code": "Kein Codefehler",
+      "code_location": "Enthält eine Codestelle",
+      "protected": "Will eine Schutzvorrichtung ändern",
       "not_evaluated": "Nicht bewertet",
       "evaluation_running": "Bewertung noch nicht beendet",
       "evaluation_budget_exceeded": "Bewertung wegen Budget gestoppt",
@@ -5096,6 +5114,70 @@
       "accepted": "Angenommen",
       "rejected": "Abgelehnt",
       "retired": "Nicht mehr verwendet"
+    },
+    "suggestions": {
+      "help": "Wenn sich aktive Hinweise überschneiden, widersprechen oder lange ungenutzt bleiben, schlägt ein Zyklus vor, aufzuräumen. Bis Sie hier entscheiden, ändert sich nichts.",
+      "empty": "Keine Aufräumvorschläge zu entscheiden.",
+      "emptyFiltered": "Keine Aufräumvorschläge mit diesem Status.",
+      "statuses": {
+        "open": "Entscheidung offen",
+        "accepted": "Angenommen",
+        "dismissed": "Abgelehnt"
+      },
+      "kinds": {
+        "merge": "Hinweise zusammenführen",
+        "conflict": "Widersprüchliche Hinweise",
+        "retire": "Hinweis zurückstufen"
+      },
+      "reasons": {
+        "duplicate": "Diese Hinweise sagen dasselbe.",
+        "crowded": "In diesem Geltungsbereich passen oft nicht alle Hinweise hinein und einige entfallen. Zusammenführen schafft Platz.",
+        "conflict": "Diese Hinweise können gemeinsam gelten, widersprechen sich aber. Einer muss zurückgestuft werden.",
+        "superseded": "Ein neuerer, aus diesem zusammengeführter Hinweis gilt inzwischen für denselben Bereich.",
+        "paused": "Seit mehr als {days} Tagen pausiert.",
+        "unused": "Seit {days} Tagen kein einziges Mal angewendet."
+      },
+      "manyScopes": "Mehrere Geltungsbereiche",
+      "originals": "Derzeit aktive Hinweise",
+      "draft": "Zusammengeführter Text",
+      "merge": "Zusammengeführten Kandidaten anlegen",
+      "mergeConfirm": "Aus dem zusammengeführten Text entsteht ein Kandidat im Entwurf. Die ursprünglichen Hinweise bleiben aktiv. Sie entfallen erst, wenn der neue Kandidat bewertet, genehmigt und angewendet ist.",
+      "mergeDone": "Neuer Kandidat angelegt.",
+      "merged": "Aus dem zusammengeführten Text wurde ein neuer Kandidat angelegt. Er gilt erst nach Bewertung und Genehmigung.",
+      "demote": "#{id} zurückstufen",
+      "demoteConfirm": "Dieser Hinweis wird nicht mehr angewendet. Das lässt sich nicht rückgängig machen. Er gilt nicht als schlecht und kommt daher nicht ins Ablehnungsregister.",
+      "demoteDone": "Hinweis zurückgestuft.",
+      "dismiss": "Ablehnen",
+      "dismissConfirm": "Die Hinweise bleiben unverändert. Derselbe Vorschlag erscheint eine Zeit lang nicht wieder.",
+      "dismissDone": "Vorschlag abgelehnt.",
+      "decidedAt": "Entschieden am {time}"
+    },
+    "issues": {
+      "help": "Ein Modell hat diese Fehler als Issue beschrieben, weil sie nach Codefehlern aussehen, die Hinweise nicht beheben. Der Server sendet sie nirgendwohin. Lesen Sie sie und übertragen Sie sie selbst in Ihren Issue-Tracker.",
+      "empty": "Keine Issue-Entwürfe zu übertragen.",
+      "emptyFiltered": "Keine Issue-Entwürfe mit diesem Status.",
+      "statuses": {
+        "open": "Entscheidung offen",
+        "accepted": "Übertragen",
+        "dismissed": "Abgelehnt"
+      },
+      "reasons": {
+        "proposal_failed": "Mehrere Versuche, einen Hinweis gegen diesen Fehler zu schreiben, sind gescheitert.",
+        "guidance_failed": "Ein Hinweis gegen diesen Fehler ist in der Bewertung oder im Canary ausgeschieden.",
+        "widespread_error": "Derselbe Tool-Fehler trat bei mehreren Nutzern und Modellen auf."
+      },
+      "untitled": "Issue-Entwurf",
+      "readFirst": "Ein Modell hat diesen Text geschrieben, die Ursache ist nicht bestätigt. Prüfen Sie vor einer Veröffentlichung, dass keine Kundennamen oder internen Namen darin stehen.",
+      "copyTitle": "Titel kopieren",
+      "copyBody": "Text kopieren",
+      "copied": "Kopiert.",
+      "copyFailed": "Kopieren fehlgeschlagen. Markieren und kopieren Sie den Text selbst.",
+      "accept": "Als Issue übertragen",
+      "acceptConfirm": "Es wird nur vermerkt, dass Sie den Entwurf übertragen haben. Sonst ändert sich nichts. Mit der Issue-Nummer oder dem Link in der Begründung finden Sie ihn später leichter.",
+      "acceptDone": "Als übertragen vermerkt.",
+      "dismissConfirm": "Der Text des Entwurfs wird gelöscht. Das lässt sich nicht rückgängig machen. Ein Entwurf zum selben Fehler erscheint eine Zeit lang nicht wieder.",
+      "dismissDone": "Entwurf abgelehnt.",
+      "erased": "Der Entwurf wurde abgelehnt, sein Text ist gelöscht."
     },
     "cycles": {
       "run": "Zyklus jetzt starten",
