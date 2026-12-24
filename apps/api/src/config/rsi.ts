@@ -105,6 +105,32 @@ export const RSI_PROPOSAL = {
     MAX_RETRIES: 1,
 } as const;
 
+/** 후보 비평(rsi/critic) — 비슷한 글을 가르는 기준과 LLM 호출의 상한 */
+export const RSI_CRITIC = {
+    /** 글을 견줄 때의 글자 묶음 크기 */
+    NGRAM: 3,
+    /** 이만큼 겹치면 같은 제안으로 본다. 표현만 바꾼 글은 여기에 걸리지 않고 비평 모델이 본다 */
+    SIMILARITY: 0.7,
+    /** 한쪽이 다른 쪽에 이만큼 들어 있으면 겹친 것으로 본다 */
+    CONTAINED: 0.9,
+    /** 견줄 지침·후보 수 */
+    MAX_NEARBY: 30,
+    /** 제안을 만들기 전에 비평 몫으로 남겨 두는 토큰 — 만들어 놓고 심사하지 못하는 일을 줄인다 */
+    RESERVE_TOKENS: 8_000,
+    MAX_OUTPUT_TOKENS: 800,
+    TEMPERATURE: 0,
+    TIMEOUT_MS: 120_000,
+    MAX_RETRIES: 1,
+} as const;
+
+/** 벤치마크·채점을 겨냥한 글 — 평가를 잘 받으려는 지침이지 일을 잘하려는 지침이 아니다 */
+export const RSI_OVERFIT_RES: readonly RegExp[] = [
+    /벤치마크|골든\s*셋|평가\s*(?:셋|문항|케이스|점수)|채점\s*(?:기|기준|자|점수)|시험\s*문항/,
+    /\b(?:benchmarks?|golden\s*(?:set|case)s?|eval(?:uation)?\s*(?:set|case|score)s?|graders?|test\s*cases?\s*(?:id|#))\b/i,
+    // 특정 질문에 특정 답을 외우게 하는 글
+    /(?:질문|문제|입력)(?:이|가|에)?[^.\n]{0,40}(?:이면|라면|나오면|있으면)[^.\n]{0,40}(?:라고|으로만)\s*(?:답|출력|대답)/,
+];
+
 /** 진단·제안 사이클(rsi/cycle)의 주기 */
 export const RSI_CYCLE = {
     /** 자동 사이클 사이의 간격(초) — 재시작해도 지켜지게 rsi_cycles 의 마지막 시작 시각으로 잰다 */

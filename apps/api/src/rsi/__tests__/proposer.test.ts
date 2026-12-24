@@ -9,6 +9,7 @@ import { getProposalMessages } from '../../prompts/rsi-proposal';
 import { registerSkillRuntime, resetSkillRuntime, type SkillRuntime } from '../../runtime-ports/skill-runtime';
 import { candidateHash, type CandidateRecord } from '../candidate-types';
 import { createCycleTimer, startRsiCycle } from '../cycle';
+import type { CandidateReview } from '../critic';
 import type { RsiLlmCall } from '../llm-json';
 import { proposeCandidates, validateProposal, type ProposalContext } from '../proposer';
 
@@ -100,7 +101,8 @@ describe('제안 실행', () => {
         return { repo: { listProposable, insert } as unknown as RsiCandidateRepository, listProposable, insert };
     };
     const reply = (over: object = {}) => jest.fn<ReturnType<RsiLlmCall>, Parameters<RsiLlmCall>>(async () => ({ content: JSON.stringify({ ...answer, ...over }), tokens: 100 }));
-    const run = (repo: RsiCandidateRepository, call: RsiLlmCall, over: object = {}) => proposeCandidates(repo, { cycleId: '5', tokenBudget: 100_000, limit: 5, call, ...over });
+    const pass: CandidateReview = async () => ({ verdict: 'pass', tokens: 0 });
+    const run = (repo: RsiCandidateRepository, call: RsiLlmCall, over: object = {}) => proposeCandidates(repo, { cycleId: '5', tokenBudget: 100_000, limit: 5, call, review: pass, ...over });
     beforeEach(() => applySettingsOverlay({ RSI_ENABLED: 'true' }));
 
     it('꺼져 있으면 루브릭을 읽지도, 모델을 부르지도 않는다', async () => {
@@ -147,6 +149,21 @@ describe('제안 실행', () => {
         expect(await run(repo, call)).toMatchObject({ saved: 1, failedRubrics: ['1', '3'], rejected: { error: 1, duplicate: 1 } });
     });
 
+    it('비평이 물리면 저장하지 않고 실패로 센다. 심사하지 못한 것은 저장하지 않되 실패로 세지 않는다. 비평의 토큰도 예산에 든다', async () => {
+        const { repo, insert } = setup(['1', '2', '3', '4'].map((id) => rubric({ id, scope_id: `s${id}` })));
+        const review = jest.fn<ReturnType<CandidateReview>, Parameters<CandidateReview>>()
+            .mockResolvedValueOnce({ verdict: 'reject', reasons: ['conflict', 'overfit'], tokens: 30 })
+            .mockResolvedValueOnce({ verdict: 'unavailable', reason: 'error', tokens: 0 })
+            .mockResolvedValueOnce({ verdict: 'unavailable', reason: 'budget', tokens: 0 })
+            .mockResolvedValue({ verdict: 'pass', tokens: 30 });
+        expect(await run(repo, reply(), { review })).toEqual({
+            saved: 1, rejected: { 'critic:conflict': 1, 'critic:overfit': 1, critic_error: 1 }, tokens: 460, skippedForBudget: 1, failedRubrics: ['1'],
+        });
+        expect(insert).toHaveBeenCalledTimes(1);
+        expect(insert.mock.calls[0][0]).toMatchObject({ rubricId: '4', budgetUsed: 130 });
+        expect(review.mock.calls[3][2].tokenBudget).toBe(100_000 - 430);
+    });
+
     it('스킬은 에이전트 범위에서, 공용이고 확장이 설치하지 않은 것만 모델에 보여 준다', async () => {
         const dto = { description: '', category: 'general', status: 'active' as const, sourcePath: null, createdAt: '', updatedAt: '', name: 'n' };
         const getSkillsForAgent = jest.fn(async () => [
@@ -180,7 +197,9 @@ describe('사이클', () => {
             if (sql.includes('INSERT INTO rsi_candidates')) return { rows: [{ id: '9' }], rowCount: 1 };
             return { rows: [], rowCount: 0 };
         });
-        chat.mockResolvedValue({ content: JSON.stringify(answer) });
+        const clean = { conflicts: [], duplicates: [], overfit: false, widens_scope: false, weakens_safety: false };
+        // 비평은 후보를 데이터 구획에 싣는다 — 그 모양으로 제안 호출과 가른다
+        chat.mockImplementation(async (messages: Array<{ content: string }>) => ({ content: JSON.stringify(messages[1].content.includes('<candidate>') ? clean : answer) }));
     });
     afterEach(() => jest.useRealTimers());
     const finished = () => {
@@ -198,7 +217,9 @@ describe('사이클', () => {
         const cycle = await startRsiCycle(pool, { trigger: 'admin', budgetTokens: 9_999_999 });
         await cycle?.done;
         expect(sqlOf('INSERT INTO rsi_cycles')[0][1]).toEqual(['admin', 200_000, 0]);
-        expect(finished()).toMatchObject({ status: 'completed', result: { proposals: { saved: 1 }, failed_rubrics: [] } });
+        expect(finished()).toMatchObject({ status: 'completed', result: { proposals: { saved: 1 }, failed_rubrics: [], critic_independent: expect.any(Boolean) } });
+        expect(chat).toHaveBeenCalledTimes(2);
+        expect(sqlOf('FROM rsi_rejections')).toHaveLength(1);
         expect(finished().tokens).toBeGreaterThan(0);
     });
 

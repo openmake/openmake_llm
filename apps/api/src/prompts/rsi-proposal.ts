@@ -52,5 +52,6 @@ export function getProposalMessages(p: ProposalPromptInput): { system: string; u
     return { system, user };
 }
 
+export const BOUNDARY_LABEL = '적용하지 않는 경우:';
 /** 후보에 저장할 글 — 경계는 모델이 빠뜨릴 수 없게 늘 마지막 줄에 붙인다 */
-export const withBoundary = (content: string, boundary: string): string => `${content}\n적용하지 않는 경우: ${boundary}`;
+export const withBoundary = (content: string, boundary: string): string => `${content}\n${BOUNDARY_LABEL} ${boundary}`;

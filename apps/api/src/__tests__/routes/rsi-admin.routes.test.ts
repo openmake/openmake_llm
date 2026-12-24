@@ -24,6 +24,8 @@ jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logA
 const agentTaskCoverage = jest.fn();
 const rubrics = { list: jest.fn(), review: jest.fn() };
 const getCycle = jest.fn();
+const listRejections = jest.fn();
+jest.mock('../../data/repositories/rsi-rejection-repository', () => ({ RsiRejectionRepository: jest.fn().mockImplementation(() => ({ list: listRejections })) }));
 const startRsiCycle = jest.fn();
 jest.mock('../../rsi/cycle', () => ({ startRsiCycle }));
 jest.mock('../../data/repositories/rsi-rubric-repository', () => ({ RsiRubricRepository: jest.fn().mockImplementation(() => rubrics) }));
@@ -169,6 +171,14 @@ describe('사이클 실행', () => {
         startRsiCycle.mockResolvedValue(null);
         expect((await run({ budget_tokens: 1000 })).status).toBe(409);
         expect(logAudit).not.toHaveBeenCalled();
+    });
+
+    it('물린 후보의 이유를 준다', async () => {
+        listRejections.mockResolvedValue([{ id: '1', reasons: ['overfit'] }]);
+        expect((await request(app).get('/api/admin/rsi/rejections?limit=5')).body.data).toEqual({ rejections: [{ id: '1', reasons: ['overfit'] }] });
+        expect(listRejections).toHaveBeenCalledWith(5);
+        role = 'user';
+        expect((await request(app).get('/api/admin/rsi/rejections')).status).toBe(403);
     });
 
     it('일반 사용자는 돌리지 못하고, 결과는 id 로 읽는다', async () => {

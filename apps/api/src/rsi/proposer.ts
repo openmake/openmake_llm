@@ -6,7 +6,7 @@
  *   · 도구 가이드는 근거 증거에 나온 도구만, 스킬 개정은 그 에이전트에 배정된 공용 스킬만 가리킬 수 있다
  *   · 편집 예산(글자·줄)을 넘거나, 지시문·주소·승인 우회처럼 보이면 버린다
  *   · 경계 문장은 늘 글의 마지막 줄에 붙는다
- * 저장한 후보는 초안이다. 원본 스킬도 프롬프트도 고치지 않는다 — 스킬 개정은 "그 범위에서 쓸 새 판" 의 제안이고, 적용은 게이트와 승인 뒤의 일이다.
+ * 검증을 통과한 답도 비평(rsi/critic)을 거쳐야 저장된다. 저장한 후보는 초안이다. 원본 스킬도 프롬프트도 고치지 않는다 — 스킬 개정은 "그 범위에서 쓸 새 판" 의 제안이고, 적용은 게이트와 승인 뒤의 일이다.
  *
  * 모델은 전역 'agent' 역할만 쓴다. 여러 사용자의 증거에서 나온 글이라 개인 배정 모델로 보내지 않고, 비평은 다른 역할('judge')이 맡는다.
  *
@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { getConfig } from '../config/env';
 import { getModelForRole } from '../config/model-roles';
-import { RSI_PROPOSAL, RSI_UNSCOPED_IDS } from '../config/rsi';
+import { RSI_CRITIC, RSI_PROPOSAL, RSI_UNSCOPED_IDS } from '../config/rsi';
 import type { ProposableRubric, RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import type { FormatOption } from '../llm/types';
 import { getProposalMessages, withBoundary, type ProposalPromptInput } from '../prompts/rsi-proposal';
@@ -24,6 +24,7 @@ import { getSkillRuntime } from '../runtime-ports/skill-runtime';
 import { extractJson } from '../services/agent-spawn/output-schema';
 import { createLogger } from '../utils/logger';
 import { candidateHash, normalizeText, PROPOSABLE_KINDS, type CandidateContent, type CandidateRecord, type ProposableKind } from './candidate-types';
+import type { CandidateReview } from './critic';
 import { callWithinBudget, createRsiCall, type RsiLlmCall } from './llm-json';
 import { unsafeTextReason } from './text-guard';
 
@@ -134,7 +135,7 @@ export interface ProposalRunResult {
 
 /** 후보가 될 수 있는 루브릭을 차례로 옮긴다. RSI_ENABLED 가 꺼져 있으면 아무것도 읽지 않는다. 하나의 실패는 다음 것을 막지 않는다. */
 export async function proposeCandidates(repo: RsiCandidateRepository, p: {
-    cycleId: string | null; tokenBudget: number; limit: number; call?: RsiLlmCall; signal?: AbortSignal;
+    cycleId: string | null; tokenBudget: number; limit: number; review: CandidateReview; call?: RsiLlmCall; signal?: AbortSignal;
 }): Promise<ProposalRunResult> {
     const result: ProposalRunResult = { saved: 0, rejected: {}, tokens: 0, skippedForBudget: 0, failedRubrics: [] };
     if (!getConfig().rsi.enabled || p.limit <= 0) return result;
@@ -154,19 +155,26 @@ export async function proposeCandidates(repo: RsiCandidateRepository, p: {
         try {
             const ctx: ProposalContext = { rubric, skills: await revisableSkills(rubric) };
             const answer = await callWithinBudget(getProposalMessages(promptInput(ctx)), {
-                call, tokenBudget: p.tokenBudget - result.tokens, maxOutputTokens: RSI_PROPOSAL.MAX_OUTPUT_TOKENS, signal: p.signal,
+                call, tokenBudget: p.tokenBudget - result.tokens - RSI_CRITIC.RESERVE_TOKENS, maxOutputTokens: RSI_PROPOSAL.MAX_OUTPUT_TOKENS, signal: p.signal,
             });
             if (!answer) { result.skippedForBudget += 1; continue; }
             result.tokens += answer.tokens;
             const verdict = validateProposal(extractJson(answer.content), ctx);
-            const saved = verdict.ok && await repo.insert(toRecord(verdict.proposal, { rubricId: rubric.id, cycleId: p.cycleId, model, tokens: answer.tokens }), getConfig().rsi.candidateTtlDays);
-            if (saved) {
-                result.saved += 1;
-                added.set(scope, (added.get(scope) ?? 0) + 1);
-            } else {
-                reject(verdict.ok ? 'duplicate' : verdict.reason);
-                result.failedRubrics.push(rubric.id);
+            const fail = (reasons: readonly string[]): void => { reasons.forEach(reject); result.failedRubrics.push(rubric.id); };
+            if (!verdict.ok) { fail([verdict.reason]); continue; }
+            const record = toRecord(verdict.proposal, { rubricId: rubric.id, cycleId: p.cycleId, model, tokens: answer.tokens });
+            const review = await p.review(record, rubric, { tokenBudget: p.tokenBudget - result.tokens, signal: p.signal });
+            result.tokens += review.tokens;
+            if (review.verdict === 'unavailable') {
+                if (review.reason === 'budget') result.skippedForBudget += 1;
+                else reject(`critic_${review.reason}`);
+                continue;
             }
+            if (review.verdict === 'reject') { fail(review.reasons.map((r) => `critic:${r}`)); continue; }
+            const saved = await repo.insert({ ...record, budgetUsed: record.budgetUsed + review.tokens }, getConfig().rsi.candidateTtlDays);
+            if (!saved) { fail(['duplicate']); continue; }
+            result.saved += 1;
+            added.set(scope, (added.get(scope) ?? 0) + 1);
         } catch (e) {
             reject('error');
             logger.warn(`후보 제안 실패(다음 루브릭으로): ${e instanceof Error ? e.message : String(e)}`);

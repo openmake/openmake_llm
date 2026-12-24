@@ -9,6 +9,7 @@
  *   POST /rubrics/:id/review — 초안을 고르거나 물린다 { decision, reason }. 후보가 된 뒤에는 409. 감사 기록
  *   POST /cycles/run — 진단·제안 한 바퀴 { budget_tokens }. 꺼져 있거나 도는 중이면 409, 시작하면 202. 감사 기록
  *   GET  /cycles/:id — 사이클의 상태와 결과
+ *   GET  /rejections?limit= — 물린 후보의 이유(글은 싣지 않는다)
  *
  * @module routes/rsi-admin.routes
  */
@@ -21,6 +22,7 @@ import { getConfig } from '../config/env';
 import { getPool } from '../data/models/unified-database';
 import { RsiCycleRepository } from '../data/repositories/rsi-cycle-repository';
 import { RsiEvidenceRepository } from '../data/repositories/rsi-evidence-repository';
+import { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
 import { RsiRubricRepository } from '../data/repositories/rsi-rubric-repository';
 import { validate, validateQuery } from '../middlewares/validation';
 import { startRsiCycle } from '../rsi/cycle';
@@ -36,10 +38,8 @@ const reason = z.string().trim().min(1, '사유를 입력하세요').max(RSI_REA
 const killSwitchSchema = z.strictObject({ engaged: z.boolean(), reason });
 const reviewSchema = z.strictObject({ decision: z.enum(['accept', 'reject']), reason });
 const runCycleSchema = z.strictObject({ budget_tokens: z.int().positive() });
-const rubricsQuerySchema = z.object({
-    status: z.enum(['draft', 'accepted', 'rejected', 'retired']).optional(),
-    limit: z.coerce.number().int().min(1).max(RSI_ADMIN_LIST_MAX).default(RSI_ADMIN_LIST_MAX),
-});
+const listQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(RSI_ADMIN_LIST_MAX).default(RSI_ADMIN_LIST_MAX) });
+const rubricsQuerySchema = listQuerySchema.extend({ status: z.enum(['draft', 'accepted', 'rejected', 'retired']).optional() });
 /** BIGSERIAL id — 숫자가 아니면 DB 오류 대신 404 로 답한다 */
 const ID_RE = /^[1-9]\d{0,17}$/;
 const notFound = (what: string): AppError => new AppError(`${what} 을(를) 찾을 수 없습니다`, 404);
@@ -117,6 +117,11 @@ router.get('/cycles/:id', asyncHandler(async (req: Request, res: Response) => {
     const cycle = await new RsiCycleRepository(getPool()).get(rowId(req, '사이클'));
     if (!cycle) throw notFound('사이클');
     res.json(success({ cycle }));
+}));
+
+router.get('/rejections', validateQuery(listQuerySchema), asyncHandler(async (req: Request, res: Response) => {
+    const { limit } = listQuerySchema.parse(req.query);
+    res.json(success({ rejections: await new RsiRejectionRepository(getPool()).list(limit) }));
 }));
 
 export default router;

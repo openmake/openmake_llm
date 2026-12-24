@@ -22,6 +22,15 @@ export interface ProposableRubric {
     open_in_scope: number;
 }
 
+/** 새 후보와 견줄 글 */
+export interface NearbyGuidance {
+    /** 무엇인지 가리키는 이름 — `candidate:<id>` 또는 `f2:<id>` */
+    ref: string;
+    content: string;
+    /** 지금 쓰고 있거나 대기 중인가. 물렸거나 강등된 것은 거짓 */
+    in_force: boolean;
+}
+
 export class RsiCandidateRepository extends BaseRepository {
     /**
      * 아직 후보가 없는 루브릭 — 관리자가 고른 것이 먼저, 그다음은 근거가 많은 순서.
@@ -44,6 +53,23 @@ export class RsiCandidateRepository extends BaseRepository {
              HAVING r.status = 'accepted' OR COUNT(DISTINCT e.user_id) >= $2
               ORDER BY (r.status = 'accepted') DESC, COUNT(*) DESC, r.id LIMIT $4`,
             [[...p.surfaces], p.minUsers, p.maxAttempts, p.limit, [...PENDING_STATUSES, ...LIVE_STATUSES]],
+        );
+        return result.rows;
+    }
+
+    /**
+     * 같은 표면·범위의 후보와, 에이전트 범위면 승인된 옛 F2 지침. 만료된 후보는 뺀다 — 다시 제안해도 된다.
+     * 읽지 못하면 던진다 — 견주지 못한 후보를 겹치지 않는 것으로 보지 않는다.
+     */
+    async listNearby(p: { surface: EvidenceSurface; scopeType: EvidenceScopeType; scopeId: string; limit: number }): Promise<NearbyGuidance[]> {
+        const result = await this.query<NearbyGuidance>(
+            `(SELECT 'candidate:' || id AS ref, content, status = ANY($4::text[]) AS in_force
+                FROM rsi_candidates WHERE surface = $1 AND scope_type = $2 AND scope_id = $3 AND status <> 'expired'
+               ORDER BY (status = ANY($4::text[])) DESC, id DESC LIMIT $5)
+             UNION ALL
+             (SELECT 'f2:' || id, suggestion, TRUE FROM agent_prompt_suggestions
+               WHERE $2 = 'agent' AND agent_id = $3 AND status = 'approved' ORDER BY created_at DESC LIMIT $5)`,
+            [p.surface, p.scopeType, p.scopeId, [...PENDING_STATUSES, ...LIVE_STATUSES], p.limit],
         );
         return result.rows;
     }

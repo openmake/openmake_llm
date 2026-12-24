@@ -11,9 +11,11 @@ import { getConfig } from '../config/env';
 import { RSI_CYCLE, RSI_PROPOSAL } from '../config/rsi';
 import { RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import { RsiCycleRepository, type CycleResult, type CycleTrigger } from '../data/repositories/rsi-cycle-repository';
+import { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
 import { RsiRubricRepository } from '../data/repositories/rsi-rubric-repository';
 import { singleFlight } from '../schedulers/single-flight';
 import { createLogger } from '../utils/logger';
+import { createCritic, criticIsIndependent } from './critic';
 import { proposeCandidates } from './proposer';
 import { draftRubrics } from './rubric';
 
@@ -51,8 +53,10 @@ async function run(pool: Pool, cycles: RsiCycleRepository, p: { id: string; budg
         const room = RSI_PROPOSAL.MAX_PENDING - await candidates.countPending();
         if (room <= 0) result.proposals_blocked = 'pending_full';
         else {
+            result.critic_independent = criticIsIndependent();
+            if (!result.critic_independent) logger.warn("제안('agent')과 비평('judge') 역할이 같은 모델입니다 — 자기 제안을 심사하게 되므로 다른 모델을 배정하는 편이 좋습니다");
             const proposed = await proposeCandidates(candidates, {
-                cycleId: p.id, tokenBudget: p.budget - tokensUsed, limit: Math.min(room, RSI_PROPOSAL.MAX_PER_CYCLE), signal: p.signal,
+                review: createCritic({ candidates, rejections: new RsiRejectionRepository(pool) }), cycleId: p.id, tokenBudget: p.budget - tokensUsed, limit: Math.min(room, RSI_PROPOSAL.MAX_PER_CYCLE), signal: p.signal,
             });
             tokensUsed += proposed.tokens;
             result.proposals = { saved: proposed.saved, rejected: proposed.rejected, skipped_for_budget: proposed.skippedForBudget };

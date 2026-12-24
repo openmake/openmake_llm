@@ -10,6 +10,8 @@ export type CycleTrigger = 'schedule' | 'admin';
 export interface CycleResult {
     rubrics?: { saved: number; rejected: Record<string, number>; skipped_for_budget: number };
     proposals?: { saved: number; rejected: Record<string, number>; skipped_for_budget: number };
+    /** 제안기와 비평가가 다른 모델이었는가 — 거짓이면 같은 모델이 자기 제안을 심사했다 */
+    critic_independent?: boolean;
     /** 제안 단계를 건너뛴 이유 */
     proposals_blocked?: 'pending_full';
     /** 이번에 제안에 실패한 루브릭 — 되풀이해 실패하면 더 시도하지 않는다 */

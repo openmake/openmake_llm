@@ -1,0 +1,54 @@
+/**
+ * @module data/repositories/rsi-rejection-repository
+ * @description `rsi_rejections`(247) — 물린 후보의 해시와 이유. 같은 제안이 다시 올라오지 않게 한다.
+ */
+import type { CandidateContent } from '../../rsi/candidate-types';
+import { BaseRepository } from './base-repository';
+
+export type RejectionStage = 'critic' | 'gate' | 'admin';
+
+export interface RejectionRecord extends Pick<CandidateContent, 'kind' | 'surface' | 'scopeType' | 'scopeId'> {
+    candidateHash: string;
+    stage: RejectionStage;
+    reasons: readonly string[];
+    rubricId: string | null;
+    snapshot: Record<string, unknown>;
+}
+
+export interface RejectionRow {
+    id: string;
+    candidate_hash: string;
+    stage: RejectionStage;
+    reasons: string[];
+    rubric_id: string | null;
+    kind: string;
+    surface: string;
+    scope_type: string;
+    scope_id: string;
+    gate_snapshot: Record<string, unknown>;
+    created_at: Date;
+}
+
+export class RsiRejectionRepository extends BaseRepository {
+    async has(candidateHash: string): Promise<boolean> {
+        return (await this.query('SELECT 1 FROM rsi_rejections WHERE candidate_hash = $1', [candidateHash])).rows.length > 0;
+    }
+
+    /** 이미 있으면 먼저 남은 이유를 지킨다. */
+    async record(r: RejectionRecord): Promise<void> {
+        await this.query(
+            `INSERT INTO rsi_rejections (candidate_hash, stage, reasons, rubric_id, kind, surface, scope_type, scope_id, gate_snapshot)
+             VALUES ($1, $2, $3::text[], $4, $5, $6, $7, $8, $9::jsonb) ON CONFLICT (candidate_hash) DO NOTHING`,
+            [r.candidateHash, r.stage, [...r.reasons], r.rubricId, r.kind, r.surface, r.scopeType, r.scopeId, JSON.stringify(r.snapshot)],
+        );
+    }
+
+    async list(limit: number): Promise<RejectionRow[]> {
+        const result = await this.query<RejectionRow>(
+            `SELECT id::text, candidate_hash, stage, reasons, rubric_id::text, kind, surface, scope_type, scope_id, gate_snapshot, created_at
+               FROM rsi_rejections ORDER BY created_at DESC, id DESC LIMIT $1`,
+            [limit],
+        );
+        return result.rows;
+    }
+}

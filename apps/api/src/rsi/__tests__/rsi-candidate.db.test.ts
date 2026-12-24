@@ -1,7 +1,7 @@
 /**
- * 후보·사이클 표(246) — 실제 Postgres(TEST_DATABASE_URL, 일회용 DB 전용, 없으면 skip).
+ * 후보·사이클 표(246)와 거부 원장(247) — 실제 Postgres(TEST_DATABASE_URL, 일회용 DB 전용, 없으면 skip).
  *  ① 한 사람의 증거로만 만든 루브릭은 관리자가 고르기 전에는 나오지 않는다 ② 전역 범위는 DB 도 막는다 ③ 도는 사이클은 하나뿐이다
- *  ④ 만료·보존 정리 순서와, 계정 삭제가 후보까지 이어지는지
+ *  ④ 만료·보존 정리 순서와, 계정 삭제가 후보까지 이어지는지 ⑤ 물린 제안은 후보·루브릭이 지워져도 원장에 남는다
  */
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -10,6 +10,7 @@ import { Pool } from 'pg';
 import { RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
 import { RsiCycleRepository } from '../../data/repositories/rsi-cycle-repository';
 import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
+import { RsiRejectionRepository } from '../../data/repositories/rsi-rejection-repository';
 import { RsiRubricRepository } from '../../data/repositories/rsi-rubric-repository';
 import type { CandidateRecord } from '../candidate-types';
 import { toEvidenceRow } from '../evidence-ledger';
@@ -53,8 +54,9 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         admin = new Pool({ connectionString: CONN, max: 1 });
         await admin.query(`CREATE SCHEMA ${SCHEMA}`);
         pool = new Pool({ connectionString: CONN, max: 3, options: `-c search_path=${SCHEMA}` });
-        await pool.query('CREATE TABLE users (id TEXT PRIMARY KEY)');
-        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql', '246_rsi_candidates.sql']) await pool.query(sql(name));
+        await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY);
+            CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
+        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '247_rsi_rejections.sql']) await pool.query(sql(name));
         candidates = new RsiCandidateRepository(pool);
         cycles = new RsiCycleRepository(pool);
         rubrics = new RsiRubricRepository(pool);
@@ -65,7 +67,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         await admin.end();
     });
     beforeEach(async () => {
-        await pool.query('TRUNCATE users, rsi_evidence, rsi_rubrics, rsi_candidates, rsi_cycles RESTART IDENTITY CASCADE');
+        await pool.query('TRUNCATE users, rsi_evidence, rsi_rubrics, rsi_candidates, rsi_cycles, rsi_rejections, agent_prompt_suggestions RESTART IDENTITY CASCADE');
         await pool.query(`INSERT INTO users VALUES ('u1'), ('u2')`);
     });
 
@@ -141,6 +143,38 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         expect(await new RsiEvidenceRepository(pool).purge(90)).toBe(2);
     });
 
+    it('견줄 글은 같은 표면·범위의 후보와 승인된 옛 F2 지침이다 — 만료된 것은 빼고, 물린 것은 쓰는 지침이 아니라고 표시한다', async () => {
+        const agent = { surface: 'chat', scopeType: 'agent', scopeId: 'writer' } as const;
+        const id = await rubricBy(['u1', 'u2']);
+        const put = async (content: string, status: string, over: Partial<CandidateRecord> = {}) => {
+            const c = await candidates.insert(record(id, { ...agent, content, ...over }), 90);
+            await pool.query('UPDATE rsi_candidates SET status = $2 WHERE id = $1', [c, status]);
+        };
+        await put('쓰는 중', 'active');
+        await put('물림', 'rejected');
+        await put('만료', 'expired');
+        await put('다른 범위', 'active', { scopeId: 'other' });
+        await pool.query(`INSERT INTO agent_prompt_suggestions (id, agent_id, suggestion, status) VALUES ('a', 'writer', '옛 지침', 'approved'), ('b', 'writer', '승인 전', 'pending'), ('c', 'other', '남의 것', 'approved')`);
+        expect((await candidates.listNearby({ ...agent, limit: 10 })).map((n) => [n.ref, n.content, n.in_force]))
+            .toEqual([['candidate:1', '쓰는 중', true], ['candidate:2', '물림', false], ['f2:a', '옛 지침', true]]);
+        expect(await candidates.listNearby({ ...agent, scopeType: 'model', limit: 10 })).toEqual([]);
+    });
+
+    it('물린 제안은 한 해시에 한 줄로 남고, 후보·루브릭이 지워져도 사라지지 않는다', async () => {
+        const rejections = new RsiRejectionRepository(pool);
+        const rubricId = await rubricBy(['u1', 'u2']);
+        const c = record(rubricId);
+        expect(await rejections.has(c.candidateHash)).toBe(false);
+        await rejections.record({ ...c, stage: 'critic', reasons: ['overfit'], snapshot: { matched: [] } });
+        await rejections.record({ ...c, stage: 'gate', reasons: ['sealed'], snapshot: {} });
+        await pool.query('DELETE FROM rsi_rubrics');
+        expect(await rejections.has(c.candidateHash)).toBe(true);
+        expect((await rejections.list(10)).map((r) => [r.stage, r.reasons, r.rubric_id, r.gate_snapshot])).toEqual([['critic', ['overfit'], rubricId, { matched: [] }]]);
+        await expect(rejections.record({ ...c, candidateHash: hash(), stage: 'admin', reasons: [], snapshot: {} })).rejects.toThrow(/check/i);
+        await pool.query(sql('rollbacks/247_rsi_rejections.sql'));
+        await pool.query(sql('247_rsi_rejections.sql'));
+    });
+
     it('근거를 낸 계정이 모두 지워지면 루브릭과 후보도 사라진다. 롤백은 두 표만 걷는다', async () => {
         await candidates.insert(record(await rubricBy(['u1', 'u2'])), 90);
         await pool.query(`DELETE FROM users WHERE id = 'u1'`);
@@ -152,7 +186,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
 
         await pool.query(sql('rollbacks/246_rsi_candidates.sql'));
         expect((await pool.query(`SELECT table_name FROM information_schema.tables WHERE table_schema = $1 AND table_name LIKE 'rsi_%' ORDER BY 1`, [SCHEMA])).rows.map((r) => r.table_name))
-            .toEqual(['rsi_evidence', 'rsi_rubric_evidence', 'rsi_rubrics']);
+            .toEqual(['rsi_evidence', 'rsi_rejections', 'rsi_rubric_evidence', 'rsi_rubrics']);
         await pool.query(sql('246_rsi_candidates.sql'));
     });
 });
