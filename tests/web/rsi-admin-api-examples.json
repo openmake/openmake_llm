@@ -416,6 +416,7 @@
     "cycle_blocked": null,
     "canary": {
       "participants": 4,
+      "no_baseline": ["chat"],
       "paused": 0,
       "live": [
         {
@@ -494,6 +495,8 @@
     },
     "safety_events": 0,
     "safety_users": 0,
+    "liked": 3,
+    "disliked": 1,
     "violations": []
   },
   "canary": {

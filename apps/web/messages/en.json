@@ -4797,6 +4797,8 @@
       "avgTokens": "Average tokens",
       "safetyEvents": "Safety events",
       "notObserved": "Nothing observed yet.",
+      "feedback": "likes: {liked} · dislikes: {disliked}",
+      "noBaseline": "{surface}: request logging is off, so there is no baseline to compare with. A drop in success rate won't demote guidance automatically. Only calls blocked by safety rules are watched.",
       "demotions": "Demotions (last {days} days)",
       "noDemotions": "No guidance was demoted.",
       "candidate": "Candidate",

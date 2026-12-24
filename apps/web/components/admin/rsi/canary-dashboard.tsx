@@ -14,7 +14,7 @@ import { ObservedTable } from "./observed-table";
 import { Actor, PausedBadge, ReasonList, RsiEmpty, RsiQuery, ScopeLabel, StageCause, UntrustedText, useRsiFormat } from "./rsi-ui";
 
 export function CanaryDashboard({ config }: { config: RsiConfig | null | undefined }) {
-  const { t, canaryLimits } = useRsiFormat();
+  const { t, label, canaryLimits } = useRsiFormat();
   const query = useQuery({
     queryKey: rsiKeys.metrics(RSI_METRICS_DEFAULT_DAYS), queryFn: () => RsiAdminApi.metrics(RSI_METRICS_DEFAULT_DAYS),
     staleTime: 0, refetchInterval: CLIENT_TIMING.RSI_CANARY_REFRESH_MS,
@@ -32,6 +32,7 @@ export function CanaryDashboard({ config }: { config: RsiConfig | null | undefin
         {({ canary, days }) => (
           <>
             <PausedNotice canary={canary} />
+            {canary.no_baseline?.map((surface) => <p key={surface} role="status" data-testid="rsi-no-baseline" className="rounded-lg bg-warn-soft px-4 py-3 text-sm text-fg">{t("canary.noBaseline", { surface: label("surfaces", surface) })}</p>)}
             <LiveSteps live={canary.live} />
             <ScopeLoad scopes={canary.scopes} days={days} />
             <Demotions demotions={canary.demotions} days={days} />

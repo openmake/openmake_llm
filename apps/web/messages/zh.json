@@ -4797,6 +4797,8 @@
       "avgTokens": "平均令牌",
       "safetyEvents": "安全事件",
       "notObserved": "尚无观测数据。",
+      "feedback": "赞 {liked} · 踩 {disliked}",
+      "noBaseline": "{surface}：请求记录已关闭，没有可比较的基线。成功率下降时不会自动降级，仅监视被安全规则拦截的调用。",
       "demotions": "降级记录（最近 {days} 天）",
       "noDemotions": "没有被降级的指引。",
       "candidate": "候选",

@@ -4797,6 +4797,8 @@
       "avgTokens": "평균 토큰",
       "safetyEvents": "안전 이벤트",
       "notObserved": "아직 관측한 것이 없습니다.",
+      "feedback": "좋아요 {liked} · 싫어요 {disliked}",
+      "noBaseline": "{surface}: 요청 기록이 꺼져 있어 견줄 기준이 없습니다. 성공률이 떨어져도 자동으로 강등되지 않고, 안전 규칙에 막힌 호출만 지켜봅니다.",
       "demotions": "강등 내역 (최근 {days}일)",
       "noDemotions": "강등된 지침이 없습니다.",
       "candidate": "후보",

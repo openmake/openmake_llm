@@ -4797,6 +4797,8 @@
       "avgTokens": "平均トークン",
       "safetyEvents": "安全イベント",
       "notObserved": "まだ観測がありません。",
+      "feedback": "高評価 {liked} · 低評価 {disliked}",
+      "noBaseline": "{surface}: リクエストの記録がオフのため、比べる基準がありません。成功率が下がっても自動では降格されず、安全ルールで止められた呼び出しだけを監視します。",
       "demotions": "降格の履歴 (直近 {days} 日)",
       "noDemotions": "降格した指針はありません。",
       "candidate": "候補",

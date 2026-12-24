@@ -154,6 +154,9 @@ export interface RsiObserved extends RsiRates {
   /** 안전 규칙에 막힌 호출과 그것을 낸 사용자의 수 — 재개한 뒤의 것만 센다 */
   safety_events: number;
   safety_users?: number;
+  /** 지침이 실린 답에 달린 좋아요·싫어요 — 보여 주기만 하고 자동 강등에는 쓰지 않는다 */
+  liked?: number;
+  disliked?: number;
   /** 어긴 기준의 이유 코드 */
   violations: string[];
 }
@@ -294,6 +297,8 @@ export interface RsiMetrics {
   cycle_blocked: string | null;
   canary: {
     participants: number;
+    /** 견줄 기준선을 낼 수 없는 표면 — 요청 기록이 꺼져 있으면 `chat` */
+    no_baseline?: string[];
     /** 지금 일시 중지된 지침의 수 — 관리자가 재개나 강등을 정해야 한다 */
     paused: number;
     live: Array<{
@@ -379,6 +384,7 @@ const completeMetrics = (m: RsiMetrics): RsiMetrics => ({
   cycle_blocked: m.cycle_blocked ?? null,
   canary: {
     participants: m.canary?.participants ?? 0,
+    no_baseline: list(m.canary?.no_baseline),
     paused: m.canary?.paused ?? 0,
     scopes: list(m.canary?.scopes).map((s) => ({ ...s, scope: s.scope ?? NO_SCOPE })),
     live:list(m.canary?.live).map((l) => ({ ...l, scope: l.scope ?? NO_SCOPE, observed: completeObserved(l.observed) })),

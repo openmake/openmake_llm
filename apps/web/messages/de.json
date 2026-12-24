@@ -4797,6 +4797,8 @@
       "avgTokens": "Tokens im Schnitt",
       "safetyEvents": "Sicherheitsereignisse",
       "notObserved": "Noch nichts beobachtet.",
+      "feedback": "Gefällt: {liked} · Gefällt nicht: {disliked}",
+      "noBaseline": "{surface}: Die Anfrageprotokollierung ist aus, daher fehlt eine Vergleichsbasis. Sinkt die Erfolgsquote, wird ein Hinweis nicht automatisch zurückgestuft. Überwacht werden nur von Sicherheitsregeln blockierte Aufrufe.",
       "demotions": "Rückstufungen (letzte {days} Tage)",
       "noDemotions": "Kein Hinweis wurde zurückgestuft.",
       "candidate": "Kandidat",
