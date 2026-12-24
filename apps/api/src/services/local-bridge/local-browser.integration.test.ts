@@ -47,7 +47,7 @@ describeIfChrome('로컬 브라우저 전 구간 — RemoteExecutor ↔ 코어 �
         });
         await new Promise<void>((r) => site.listen(0, '127.0.0.1', r));
         origin = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
-        wss = new WebSocketServer({ port: 0 });
+        wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
         await new Promise<void>((r) => wss.once('listening', r));
         wss.on('connection', (ws: WebSocket) => {
             const ext = ws as ExtendedWebSocket;

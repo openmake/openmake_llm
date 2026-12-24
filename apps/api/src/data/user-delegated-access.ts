@@ -14,6 +14,7 @@ import { randomBytes } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { TransactionClient } from './retry-wrapper';
 import { getPool } from './models/unified-database';
+import { withTransitionEventSql } from './repositories/agent-task-event-sql';
 import { getAddonDataModules } from '../addon-host/addon-data';
 import { getScheduleOwnerChangedReason } from '../prompts/agent-task-schedule';
 import { encryptToken } from '../utils/token-crypto';
@@ -84,6 +85,25 @@ export async function cancelUserTasks(tx: Pick<TransactionClient, 'query'>, user
     const chainRoots = [...new Set(cancelled.flatMap((r) => r.chain_root_task_id ?? []))];
     if (chainRoots.length > 0) await tx.query(CANCEL_CHAINS_SQL, [chainRoots]);
     return cancelled.map((r) => r.id);
+}
+
+/**
+ * 부팅 복구가 되살리지 않기로 한 작업을 취소로 적는다 — 재시작 마킹(failed)은 끝나지 않은 상태가 아니라서 cancelUserTasks 가 취소하지 않는다.
+ * 전이 이벤트를 남겨, 취소 전의 승인이 나중의 재실행에 쓰이지 않게 한다. 닫힌 계정에 알릴 것은 없어 종료 알림 표식을 지운다.
+ * @returns 취소했으면 true — 그 사이 계정이 다시 켜졌거나 작업이 끝났으면 건드리지 않는다
+ */
+export async function cancelInterruptedTaskOfClosedAccount(tx: Pick<TransactionClient, 'query'>, taskId: string): Promise<boolean> {
+    const cancelled = await tx.query(withTransitionEventSql(
+        `UPDATE agent_tasks t SET status = 'cancelled', error = NULL, failure_class = NULL, completed_at = NOW(), updated_at = NOW(), terminal_notify_pending = FALSE
+           FROM (SELECT id, status AS prev FROM agent_tasks WHERE id = $1 FOR UPDATE) o
+          WHERE t.id = o.id AND (o.prev IN ('pending', 'queued', 'running', 'paused') OR (o.prev = 'failed' AND t.error = 'server restarted'))
+            AND EXISTS (SELECT 1 FROM users u WHERE u.id = t.user_id AND u.is_active IS NOT TRUE)
+          RETURNING o.prev`, { taskId: '$1', to: "'cancelled'", reason: "'account_inactive'" }), [taskId]);
+    if (cancelled.rows.length === 0) return false;
+    const { rows } = await tx.query('SELECT chain_root_task_id FROM agent_tasks WHERE id = $1 AND chain_root_task_id IS NOT NULL', [taskId]);
+    const roots = (rows as Array<{ chain_root_task_id: string }>).map((r) => r.chain_root_task_id);
+    if (roots.length > 0) await tx.query(CANCEL_CHAINS_SQL, [roots]);
+    return true;
 }
 
 export async function closeDelegatedAccess(tx: Tx, userId: string): Promise<ClosedAccess> {

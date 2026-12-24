@@ -49,7 +49,7 @@ describe('100명 동시 연결 — 실제 WebSocket', () => {
     const connectAll = async (): Promise<void> => { await Promise.all(Array.from({ length: USERS }, (_v, i) => connect(i))); };
 
     beforeAll(async () => {
-        wss = new WebSocketServer({ port: 0 });
+        wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
         await new Promise<void>((r) => wss.once('listening', r));
         url = `http://127.0.0.1:${(wss.address() as AddressInfo).port}`;
         wss.on('connection', (ws: WebSocket, req) => {

@@ -1,15 +1,9 @@
 /**
  * 실행 소유권(176) SQL — 잡기·연장·반납·지난 소유권 가져오기는 조건부 UPDATE 이고, 부팅 복구 조회는 다른 서버의 살아 있는 작업을 뺀다.
  */
-import type { Pool } from 'pg';
 import { AgentTaskRepository, parkedTaskCondition } from '../agent-task-repository';
 import { AgentTaskLeaseRepository } from '../agent-task-lease-repository';
-
-function fakePool(results: Array<{ rows: unknown[]; rowCount?: number }>) {
-    const calls: Array<{ sql: string; params: unknown[] }> = [];
-    const pool = { query: jest.fn(async (sql: string, params: unknown[] = []) => { calls.push({ sql, params }); return results.shift() ?? { rows: [], rowCount: 0 }; }) };
-    return { pool: pool as unknown as Pool, calls };
-}
+import { scriptedPool as fakePool } from '../../../__tests__/helpers/scripted-pool';
 
 describe('AgentTaskRepository — 실행 소유권', () => {
     it('acquireLease — 소유권이 없거나 내 것이거나 지났을 때만 잡는다', async () => {
