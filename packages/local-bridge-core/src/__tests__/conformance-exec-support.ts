@@ -16,9 +16,15 @@ export function load<T>(suite: string): T {
     return JSON.parse(fs.readFileSync(path.join(DIR, `${suite}.json`), 'utf8')) as T;
 }
 
+/**
+ * 샌드박스 안의 자식(가짜 도구·바꿔치기 스크립트)도 쓰는 임시 자리 — macOS 는 `/private/tmp` 다. 사용자 임시 폴더(TMPDIR)는 무작위 이름만 열려
+ * 있어(USER_TMP_WRITE_REGEX) 시험이 고른 이름에는 쓰지 못한다.
+ */
+export const SHARED_TMP = process.platform === 'darwin' ? '/private/tmp' : os.tmpdir();
+
 /** 사례마다 새로 만드는 임시 폴더의 realpath — 가짜 홈(`home`)을 미리 만든다. */
 export function makeTmp(): string {
-    const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'omk-conformance-')));
+    const tmp = fs.realpathSync(fs.mkdtempSync(path.join(SHARED_TMP, 'omk-conformance-')));
     fs.mkdirSync(path.join(tmp, 'home'));
     return tmp;
 }

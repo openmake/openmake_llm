@@ -1,0 +1,18 @@
+{
+  "suite": "exec-cache",
+  "version": 1,
+  "base": [
+    {"id": "home", "input": {"home": "/H", "override": null}, "expect": "/H/.openmake/exec-cache"},
+    {"id": "override", "input": {"home": "/H", "override": "/d/cache/"}, "expect": "/d/cache/"},
+    {"id": "override-relative-ignored", "input": {"home": "/H", "override": "rel/cache"}, "expect": "/H/.openmake/exec-cache"},
+    {"id": "override-empty-ignored", "input": {"home": "/H", "override": ""}, "expect": "/H/.openmake/exec-cache"}
+  ],
+  "dir": [
+    {"id": "plain", "input": {"base": "/H/c", "root": "/work/repo"}, "expect": "/H/c/ddc5e473a09bd156"},
+    {"id": "other-folder", "input": {"base": "/H/c", "root": "/work/repo2"}, "expect": "/H/c/f6679614b1b3f2ec"},
+    {"id": "hangul-space", "input": {"base": "/H/c", "root": "/work/내 프로젝트"}, "expect": "/H/c/4c104c8d3317c625"}
+  ],
+  "env": [
+    {"id": "all", "input": {"dir": "/H/c/k"}, "expect": {"TMPDIR": "/H/c/k/tmp/", "XDG_CACHE_HOME": "/H/c/k/xdg", "JAVA_TOOL_OPTIONS": "-Djava.io.tmpdir=/H/c/k/tmp", "CLANG_MODULE_CACHE_PATH": "/H/c/k/clang", "npm_config_cache": "/H/c/k/npm", "npm_package_config_node_gyp_devdir": "/H/c/k/node-gyp", "COREPACK_HOME": "/H/c/k/corepack", "PNPM_HOME": "/H/c/k/pnpm", "YARN_GLOBAL_FOLDER": "/H/c/k/yarn", "BUN_INSTALL_CACHE_DIR": "/H/c/k/bun", "DENO_DIR": "/H/c/k/deno", "electron_config_cache": "/H/c/k/electron", "PIP_CACHE_DIR": "/H/c/k/pip", "UV_CACHE_DIR": "/H/c/k/uv", "CARGO_HOME": "/H/c/k/cargo", "GOMODCACHE": "/H/c/k/go-mod", "GOCACHE": "/H/c/k/go-build", "GRADLE_USER_HOME": "/H/c/k/gradle", "MAVEN_OPTS": "-Dmaven.repo.local=/H/c/k/m2", "COMPOSER_CACHE_DIR": "/H/c/k/composer"}}
+  ]
+}

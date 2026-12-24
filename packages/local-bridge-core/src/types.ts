@@ -162,8 +162,9 @@ export type BridgeAuthCloseReason = 'api_key_revoked' | 'api_key_invalid' | 'api
  * 'all' 은 **그 작업 동안만** 일괄 승인 — 회수(task_end·연결 해제)는 코어가 관리한다.
  * kind 는 무엇을 묻는지다(제목 문구용, 2026-12-23 추가) — command 의 글은 서버가 정할 수 있어 그것으로 구분하면 셸 명령이 업로드 안내로
  * 보이게 꾸밀 수 있다. 업로드는 일괄 승인 대상이 아니라 taskId 없이 부른다.
+ * confined 가 false 면 허용한 것이 OS 샌드박스 **없이** 돈다 — 로그인 토큰·대화 기록·키 파일을 읽을 수 있으니 호스트가 그 사실을 함께 보인다.
  */
-export type ConfirmFn = (command: string, taskId: string | undefined, folderRoot: string, kind?: ConfirmKind) => Promise<'yes' | 'all' | 'no'>;
+export type ConfirmFn = (command: string, taskId: string | undefined, folderRoot: string, kind?: ConfirmKind, confined?: boolean) => Promise<'yes' | 'all' | 'no'>;
 /** 확인 창이 묻는 것 — 셸 명령 / 샌드박스 없이 띄우는 개발 도구 / 폴더 파일을 웹사이트에 올리기. */
 export type ConfirmKind = 'exec' | 'tool' | 'upload';
 

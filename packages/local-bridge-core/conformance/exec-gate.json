@@ -237,7 +237,7 @@
       "steps": [
         {"msg": {"kind": "exec", "command": "echo a; echo b >&2; exit 3"}, "asked": false, "expect": {"ok": true, "stdout": "a\n", "stderr": "b\n", "exitCode": 3}, "autoApproved": 0},
         {"msg": {"kind": "exec", "command": "exit 300"}, "asked": false, "expect": {"ok": true, "stdout": "", "stderr": "", "exitCode": 44}, "autoApproved": 0},
-        {"msg": {"kind": "exec", "command": "echo -n before; kill -9 $$"}, "asked": false, "expect": {"ok": true, "stdout": "before", "stderr": "", "exitCode": 1}, "autoApproved": 0},
+        {"msg": {"kind": "exec", "command": "echo -n before; kill -9 $$"}, "bwrapExitCode": 137, "asked": false, "expect": {"ok": true, "stdout": "before", "stderr": "", "exitCode": 1}, "autoApproved": 0},
         {"msg": {"kind": "exec", "command": "pwd"}, "asked": false, "expect": {"ok": true, "stdout": "{{TMP}}/root\n", "stderr": "", "exitCode": 0}, "autoApproved": 0},
         {"msg": {"kind": "exec", "command": "pwd", "folder": "sub"}, "asked": false, "expect": {"ok": true, "stdout": "{{TMP}}/root/sub\n", "stderr": "", "exitCode": 0}, "autoApproved": 0},
         {"msg": {"kind": "exec", "command": "echo -n 한글 출력; echo -n 오류 >&2"}, "asked": false, "expect": {"ok": true, "stdout": "한글 출력", "stderr": "오류", "exitCode": 0}, "autoApproved": 0},

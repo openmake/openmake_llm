@@ -8,6 +8,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { SANDBOX_ENABLED } from '../constants';
+import { SHARED_TMP } from './conformance-exec-support';
 import { detectGit } from '../git-trust';
 import { buildSandboxProfile } from '../sandbox';
 import { handleWorktree, type WorktreeCtx } from '../worktree';
@@ -145,7 +146,7 @@ describe('handleWorktree', () => {
         let swap: string;
         let savedPath: string | undefined;
         beforeEach(() => {
-            out = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'omk-wt-out-')));
+            out = fs.realpathSync(fs.mkdtempSync(path.join(SHARED_TMP, 'omk-wt-out-'))); // 가짜 git 이 도구 프로파일 안에서 쓴다
             const bin = path.join(out, 'bin');
             fs.mkdirSync(bin);
             swap = path.join(out, 'swap.sh');
