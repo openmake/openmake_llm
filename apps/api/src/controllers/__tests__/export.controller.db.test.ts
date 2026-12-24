@@ -102,6 +102,10 @@ describeOrSkip('export controller — 실제 스키마에서 Base 조회 (일회
                 ($4, $2, '아직 도는 작업', 'running', NULL, NOW()),
                 ($5, $6, '남의 작업', 'completed', '남의 결과', NOW())`,
             [id('k-long'), OWNER, DATA_EXPORT_LIMITS.TASK_RESULT_SUMMARY_CHARS + 1, id('k-run'), id('k-oth'), OTHER]);
+
+        await pool.query(
+            `INSERT INTO user_oauth_identities (provider, subject, user_id) VALUES ('google', $1, $2), ('google', $3, $4)`,
+            [id('g-own'), OWNER, id('g-oth'), OTHER]);
     });
 
     afterAll(async () => {
@@ -162,9 +166,11 @@ describeOrSkip('export controller — 실제 스키마에서 Base 조회 (일회
             }),
         ]);
 
+        expect(body.oauthIdentities).toEqual([{ provider: 'google', subject: id('g-own'), created_at: expect.any(String) }]);
+
         expect(body._meta.counts).toEqual({
             conversationSessions: 1, conversationFolders: 1, customAgents: 1, modelAssignments: 1, agentTaskTemplates: 2, userMemories: 1,
-            agentTasks: 2,
+            agentTasks: 2, oauthIdentities: 1,
         });
     });
 

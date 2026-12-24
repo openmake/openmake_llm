@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Save } from "lucide-react";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { FieldRow } from "@/components/settings/field-row";
+import { LINKED_LOGINS_KEY } from "@/components/settings/linked-logins";
 import { Button, Input } from "@/components/ui/primitives";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { loginHref } from "@/lib/login-return";
@@ -80,6 +81,7 @@ export function PasswordForm() {
       setKnowsCurrent(false);
       // 이제 비밀번호가 있는 계정이다
       queryClient.setQueryData<PasswordOptions>(OPTIONS_KEY, { currentPasswordRequired: true, recentOAuthLogin: false });
+      void queryClient.invalidateQueries({ queryKey: LINKED_LOGINS_KEY });
     } catch (err) {
       const code = err instanceof ApiError ? (err.body as { error?: { code?: string } } | null)?.error?.code : undefined;
       const refusal = code ? REFUSALS[code] : undefined;
