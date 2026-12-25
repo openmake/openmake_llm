@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.219.0](https://github.com/openmake/openmake_llm/compare/v1.218.0...v1.219.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **rsi:** 자동으로 일어난 일과 같은 모델 배정을 관리자 화면에서 켜기 전에 알린다 ([1ea223b](https://github.com/openmake/openmake_llm/commit/1ea223ba0243524395028b608e48a844421f9efa))
+
 ## [1.218.0](https://github.com/openmake/openmake_llm/compare/v1.217.2...v1.218.0) (2026-12-25)
 
 
