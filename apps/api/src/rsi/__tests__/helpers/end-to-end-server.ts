@@ -11,6 +11,7 @@ import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { Client, type Pool } from 'pg';
 import { WebSocket, WebSocketServer } from 'ws';
+import { bootStage } from './end-to-end-boot';
 
 export interface ModelRequest {
     model: string;
@@ -136,6 +137,7 @@ export const JOBS = { round: schedulerRound, cycle: scheduledCycle, settings: fo
 
 /** env 가 가리키는 DB 에 붙어 서버를 띄운다 — server.ts 가 부팅할 때와 같은 순서 */
 export async function bootServer(): Promise<{ host: string; stop: () => Promise<void> }> {
+    bootStage('모듈 읽기');
     const { getUnifiedDatabase, getPool, closeDatabase } = await import('../../../data/models/unified-database');
     const { getConversationDB } = await import('../../../data/conversation-db');
     const { applyPendingWithLock } = await import('../../../data/migrations/runner');
@@ -148,13 +150,20 @@ export async function bootServer(): Promise<{ host: string; stop: () => Promise<
     const { WebSocketHandler } = await import('../../../sockets/handler');
 
     const cluster = getClusterManager();
+    bootStage('클러스터');
     await cluster.start();
+    bootStage('기본 스키마');
     await getUnifiedDatabase().ensureReady();
     await getConversationDB().ensureReady();
+    bootStage('마이그레이션');
     await applyPendingWithLock(getPool());
+    bootStage('계정 관리');
     await getUserManager().ensureReady();
+    bootStage('관리자 설정');
     await getSystemSettingsService().loadAndApply();
+    bootStage('add-on');
     await startAddonHost();
+    bootStage('HTTP·WebSocket');
     const app = express();
     setupParsersAndLimiting(app);
     setupApiRoutes(app, cluster, () => undefined);
@@ -224,6 +233,7 @@ export function clientOf(host: string): E2eClient {
 }
 
 export async function startE2eServer(p: { testDatabaseUrl: string; database: string; env: Record<string, string> }): Promise<E2eServer> {
+    bootStage('시험 DB 만들기');
     const admin = new Client({ connectionString: p.testDatabaseUrl });
     await admin.connect();
     await admin.query(`CREATE DATABASE ${p.database}`);
@@ -244,6 +254,7 @@ export async function startE2eServer(p: { testDatabaseUrl: string; database: str
     const { getUserManager } = await import('../../../data/user-manager');
     const { generateToken } = await import('../../../auth');
     const { host, stop } = await bootServer();
+    bootStage('쓰기 기록 트리거');
     await lab.query(`CREATE TABLE ${LAB}.writes (id bigserial, what text);
         CREATE FUNCTION ${LAB}.note() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO ${LAB}.writes (what) VALUES (TG_TABLE_NAME || ' ' || TG_OP); RETURN NULL; END $$;
         DO $$ DECLARE t text; BEGIN FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'rsi\\_%' LOOP
@@ -253,6 +264,7 @@ export async function startE2eServer(p: { testDatabaseUrl: string; database: str
         ...clientOf(host),
         pool: getPool(),
         async createUser(name, role) {
+            bootStage('계정 만들기');
             const user = await getUserManager().createUser({ username: name, email: `${name}@example.com`, password: `Pw-${name}-0000!`, role });
             if (!user) throw new Error(`계정을 만들지 못했다: ${name}`);
             return { id: String(user.id), token: generateToken(user) };

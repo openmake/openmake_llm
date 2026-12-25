@@ -39,7 +39,8 @@
       "addonsAdmin": "サーバーモジュール",
       "extensionsAdmin": "拡張のインストール状況"
     },
-    "pendingApprovals": "承認待ち {count} 件"
+    "pendingApprovals": "承認待ち {count} 件",
+    "rsiUnread": "自己改善の未確認の出来事 {count} 件"
   },
   "activity": {
     "title": "現在の作業",
@@ -4574,6 +4575,21 @@
     },
     "offNotice": "自己改善はオフです(RSI_ENABLED)。証拠の収集も新しい候補の作成も行わず、承認した指針も適用されません。",
     "openSystemSettings": "システム設定を開く",
+    "events": {
+      "title": "前回の確認後に自動で起きたこと {count} 件",
+      "confirm": "確認しました",
+      "guidance": "指針 #{id}",
+      "more": "ほか {count} 件",
+      "openMetrics": "指標で見る",
+      "expiring": "期限間近 — 再評価しなければ {date} に降格されます",
+      "kinds": {
+        "demoted": "カナリア監視が降格",
+        "paused": "カナリア監視が一時停止 — 再開するか降格してください",
+        "held": "再評価を判定できず、期限を一度だけ延長",
+        "expired": "期限切れで降格",
+        "evidence_lost": "根拠を失い降格"
+      }
+    },
     "on": "オン",
     "off": "オフ",
     "points": "{value}pt",
@@ -5079,6 +5095,7 @@
       "success_drop": "成功率が基準より下がった",
       "denial_rise": "拒否率が基準より上がった",
       "safety_event": "安全イベントが起きた",
+      "evidence_withdrawn": "根拠のシグナルがすべて削除された",
       "not_reevaluated": "期限前に再評価しなかった",
       "reevaluation_failed": "期限前の再評価に合格しなかった",
       "identifying": "人や組織を特定できる言葉がある",
@@ -5198,6 +5215,7 @@
       "proposals": "候補",
       "saved": "{count} 件作成",
       "dropped": "破棄の理由",
+      "sameModelAhead": "提案(agent)と批評(judge)に同じモデルが割り当てられています。このままでは RSI_CYCLE_ENABLED をオンにしてもサイクルは動きません。先に別のモデルを割り当ててください。",
       "openModelRoles": "モデルの割り当てを開く",
       "pollStopped": "{minutes}分たっても終わらないため、自動確認を止めました。サーバーで止まったサイクルの可能性があります。",
       "checkAgain": "更新"

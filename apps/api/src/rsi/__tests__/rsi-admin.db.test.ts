@@ -25,6 +25,7 @@ jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logA
 import { RSI_CYCLE } from '../../config/rsi';
 import { RSI_GATE_VERSION } from '../../config/rsi-gate';
 import { applySettingsOverlay } from '../../config/env';
+import * as modelRoles from '../../config/model-roles';
 import { expectContract } from '../../__tests__/contracts/contract-validator';
 import { RsiEvaluationRepository } from '../../data/repositories/rsi-evaluation-repository';
 import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
@@ -120,7 +121,8 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
             CREATE TABLE organization_members (org_id TEXT, user_id TEXT, PRIMARY KEY (org_id, user_id));
             CREATE TABLE system_settings (key TEXT PRIMARY KEY, value TEXT, updated_at TIMESTAMPTZ, updated_by TEXT);
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW());
-            CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, status TEXT, completed_at TIMESTAMPTZ, create_idempotency_key TEXT)`);
+            CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, status TEXT, completed_at TIMESTAMPTZ, create_idempotency_key TEXT);
+            CREATE TABLE audit_logs (id SERIAL PRIMARY KEY, timestamp TIMESTAMPTZ DEFAULT NOW(), action TEXT NOT NULL, user_id TEXT, resource_type TEXT, resource_id TEXT, details JSONB)`);
         for (const n of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions']) await mockPool.query(sql(`${n}.sql`));
         await mockPool.query(`BEGIN; ${sql('253_rsi_canary_watch.sql')}; ${sql('254_rsi_collection_prefs.sql')}; ${sql('255_rsi_suggestions.sql')}; COMMIT`);
     });
@@ -133,7 +135,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         mockAudit.mockReset().mockResolvedValue(undefined);
         applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
         clearKillSwitchCache();
-        await mockPool.query(`TRUNCATE system_settings, users, organization_members, agent_tasks, rsi_evidence, rsi_rubrics, rsi_evaluations, rsi_candidates, rsi_suggestions, rsi_cycles, rsi_rejections, rsi_gate_reports, rsi_promotions,
+        await mockPool.query(`TRUNCATE audit_logs, system_settings, users, organization_members, agent_tasks, rsi_evidence, rsi_rubrics, rsi_evaluations, rsi_candidates, rsi_suggestions, rsi_cycles, rsi_rejections, rsi_gate_reports, rsi_promotions,
             rsi_canary_opt_ins RESTART IDENTITY CASCADE`);
         await mockPool.query(`INSERT INTO users VALUES ('root', 'root-name', 'admin'), ('u1', 'first', 'user'), ('u2', 'second', 'user'), ('u3', 'third', 'user')`);
     });
@@ -540,6 +542,80 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         expect([m.expiry.expiring, m.expiry.auto_demoted, m.expiry.expired, m.rejections.by_stage.expiry]).toEqual([[], 1, 0, 0]);
         expect(m.canary.demotions).toEqual([expect.objectContaining({ candidate_id: near, by: 'system:expiry', reasons: ['not_reevaluated'] })]);
         expect(await detail(near)).toMatchObject({ candidate: { status: 'expired', step: 'demoted' }, rejection: null });
+    });
+
+    it('확인하지 않은 일은 주기 작업이 한 것과 곧 만료될 지침이고, 확인한 뒤의 것만 다시 나온다', async () => {
+        // 감사 기록을 실제 표에 남긴다 — 만료 정리와 관리자의 결정이 적는 모양 그대로다
+        const log = (e: { action: string; userId?: string; resourceType: string; resourceId: string; details: object }) =>
+            mockPool.query('INSERT INTO audit_logs (action, user_id, resource_type, resource_id, details) VALUES ($1, $2, $3, $4, $5)', [e.action, e.userId ?? null, e.resourceType, e.resourceId, JSON.stringify(e.details)]);
+        mockAudit.mockImplementation(log);
+        const unseen = (since?: string) => read(`/events${since ? `?since=${encodeURIComponent(since)}` : ''}`);
+        expect(await unseen()).toEqual({ events: [], expiring: [], unread: 0, seen_through: null });
+
+        const [near, far, byHand] = [await candidate(), await candidate({ scope: 'far' }), await candidate({ scope: 'by-hand' })];
+        for (const id of [near, far, byHand]) await act(id, 'approve');
+        await mockPool.query(`UPDATE rsi_promotions SET approved_at = NOW() - INTERVAL '60 days'`);
+        await mockPool.query(`UPDATE rsi_candidates SET expires_at = NOW() + CASE WHEN id = $1 THEN INTERVAL '29 days' ELSE INTERVAL '31 days' END`, [near]);
+        await act(byHand, 'demote');
+        const first = await unseen();
+        const { expires_at } = (await detail(near)).candidate;
+        expect(first).toEqual({ events: [], expiring: [{ candidate_id: near, step: 'approved', expires_at }], unread: 1, seen_through: new Date(Date.parse(expires_at) - 30 * 86_400_000).toISOString() });
+        expect(await unseen(first.seen_through)).toMatchObject({ expiring: [], unread: 0, seen_through: null });
+
+        await mockPool.query('UPDATE rsi_candidates SET expires_at = NOW() WHERE id = $1', [near]);
+        await settleExpiringPromotions(mockPool);
+        const second = await unseen(first.seen_through);
+        expect(second).toMatchObject({ events: [{ candidate_id: near, kind: 'expired', step: 'approved', reasons: ['not_reevaluated'] }], expiring: [], unread: 1 });
+        expect(second.seen_through).toBe(second.events[0].at);
+        expect(await unseen(second.seen_through)).toMatchObject({ events: [], unread: 0 });
+    });
+
+    it('확인하지 않은 일은 한 일의 종류를 가르고, 목록이 잘려도 수는 모두 센다', async () => {
+        const wrote = (action: string, by: string, id: string, ago: string, more: object = {}) =>
+            mockPool.query(`INSERT INTO audit_logs (timestamp, action, resource_type, resource_id, details) VALUES (NOW() - $1::interval, $2, 'rsi', $3, $4)`, [ago, `rsi.candidate_${action}`, id, JSON.stringify({ by, ...more })]);
+        const held = await candidate();
+        await act(held, 'approve');
+        await mockPool.query(`UPDATE rsi_candidates SET expires_at = NOW() + INTERVAL '29 days' WHERE id = $1`, [held]);
+        await wrote('demoted', 'system:canary', '901', '5 hours', { from: 'canary:all', step: 'demoted', reasons: ['success_drop'] });
+        await wrote('paused', 'system:canary', '902', '4 hours', { from: 'canary:admin', step: 'canary:admin', reasons: ['safety_event'] });
+        await wrote('demoted', 'system:retention', '903', '3 hours', { from: 'active', step: 'demoted', reasons: ['evidence_withdrawn'] });
+        await wrote('held', 'system:expiry', held, '2 hours', { step: 'approved' });
+        // 만료 정리가 만료일을 미룰 때 이력에 남기는 모양
+        await mockPool.query(`UPDATE rsi_promotions p SET history = p.history || jsonb_build_array(jsonb_build_object('stage', p.stage, 'by', 'system:expiry', 'at', NOW(), 'held_from', NOW() - INTERVAL '1 day', 'held_until', c.expires_at))
+            FROM rsi_candidates c WHERE c.id = p.candidate_id AND p.candidate_id = $1`, [held]);
+        // 사람이 정한 것과, 사람이 보지 않아도 되는 자동 연장, 처음 보는 화면에는 오래된 것
+        await wrote('demoted', 'root', '904', '1 hour');
+        await wrote('renewed', 'system:expiry', '905', '1 hour');
+        await wrote('demoted', 'system:canary', '906', '31 days');
+        const { events, expiring, unread } = await read('/events');
+        expect(events.map((e: { candidate_id: string; kind: string; step: string | null }) => [e.candidate_id, e.kind, e.step])).toEqual([[held, 'held', 'approved'], ['903', 'evidence_lost', 'active'], ['902', 'paused', 'canary:admin'], ['901', 'demoted', 'canary:all']]);
+        expect([expiring, unread]).toEqual([[], 4]);
+        expect((await read(`/events?since=${new Date(Date.now() - 40 * 86_400_000).toISOString()}`)).unread).toBe(5);
+
+        for (let i = 0; i < 20; i++) await wrote('paused', 'system:canary', String(1_000 + i), '10 minutes', { from: 'active', reasons: ['safety_event'] });
+        const many = await read('/events');
+        expect([many.events.length, many.unread]).toEqual([20, 24]);
+        expect((await request(app).get(`${BASE}/events?since=yesterday`)).status).toBe(400);
+    });
+
+    it('제안과 비평이 같은 모델이면 사이클을 켜기 전에도 설정이 알린다', async () => {
+        const roles = jest.spyOn(modelRoles, 'getModelForRole');
+        const asked = async (flags: Record<string, string>, model: (role: string) => string) => {
+            applySettingsOverlay(flags);
+            roles.mockImplementation(model);
+            return [(await read('/config')).same_model_critic, (await read('/metrics')).cycle_blocked];
+        };
+        const on = { RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' };
+        try {
+            expect(await asked({}, () => 'one')).toEqual([true, 'disabled']);
+            expect(await asked({ RSI_ENABLED: 'true' }, () => 'one')).toEqual([true, 'switched_off']);
+            expect(await asked(on, () => 'one')).toEqual([true, 'same_model_critic']);
+            expect(await asked({}, (role) => `model-${role}`)).toEqual([false, 'disabled']);
+            expect(await asked(on, (role) => `model-${role}`)).toEqual([false, null]);
+            expect(await asked({ ...on, RSI_ALLOW_SAME_MODEL_CRITIC: 'true' }, () => 'one')).toEqual([false, null]);
+        } finally {
+            roles.mockRestore();
+        }
     });
 
     it('정리 제안은 목록에 나오고, 받아들이거나 물리면 감사 기록이 남는다', async () => {
