@@ -280,6 +280,8 @@ const DEFAULTS = {
     /** 후보 1개 평가(파일럿+봉인+앵커)의 토큰 상한 — 표면마다 케이스 수와 한 건의 비용이 크게 달라 따로 둔다. 근거는 프로토콜 6절 */
     EVAL_BUDGET_AGENT_TASK_TOKENS: 24_000_000,
     EVAL_BUDGET_CHAT_TOKENS: 16_000_000,
+    /** 아직 재 본 적이 없는 임시 값 — 연기 시험과 탐색으로 한 건의 비용을 잰 뒤 다시 정한다 */
+    EVAL_BUDGET_CODE_AGENT_TOKENS: 24_000_000,
     CANDIDATE_TTL_DAYS: 90,
     EVIDENCE_RETENTION_DAYS: 90,
     RUBRIC_DRAFT_RETENTION_DAYS: 90,
@@ -311,7 +313,7 @@ export const rsiEnvShape = {
     RSI_ALLOW_SAME_MODEL_CRITIC: flag,
     /** 한 조직 사용자들의 증거로 만든 루브릭도 관리자가 고르지 않고 후보로 올린다. 조직이 하나뿐인 설치에서만 켠다 — 여럿이면 한 조직의 말이 다른 조직의 지침이 된다 */
     RSI_ALLOW_SINGLE_ORG_EVIDENCE: flag,
-    /** 코드 에이전트(openmake_code 등)의 실패로도 루브릭과 후보를 만들고, 승격한 지침을 내려 준다. 꺼져 있으면 증거만 모은다. 이 표면의 평가셋이 생긴 뒤에 켠다 */
+    /** 코드 에이전트(openmake_code 등)의 실패로도 루브릭과 후보를 만들고, 승격한 지침을 내려 준다. 꺼져 있으면 증거만 모은다. 평가 예산을 재서 정한 뒤에 켠다 */
     RSI_CODE_AGENT_SURFACE_ENABLED: flag,
     /** 스킬 개정도 제안한다. 봉인 평가가 스킬 본문의 변경을 재지 못해 게이트에서 늘 보류되므로 기본은 제안하지 않는다 */
     RSI_PROPOSE_SKILL_REVISIONS: flag,
@@ -322,6 +324,7 @@ export const rsiEnvShape = {
     RSI_CYCLE_BUDGET_TOKENS: positiveInt(DEFAULTS.CYCLE_BUDGET_TOKENS),
     RSI_EVAL_BUDGET_AGENT_TASK_TOKENS: positiveInt(DEFAULTS.EVAL_BUDGET_AGENT_TASK_TOKENS),
     RSI_EVAL_BUDGET_CHAT_TOKENS: positiveInt(DEFAULTS.EVAL_BUDGET_CHAT_TOKENS),
+    RSI_EVAL_BUDGET_CODE_AGENT_TOKENS: positiveInt(DEFAULTS.EVAL_BUDGET_CODE_AGENT_TOKENS),
     RSI_CANDIDATE_TTL_DAYS: positiveInt(DEFAULTS.CANDIDATE_TTL_DAYS),
     /** 증거 보존 일수 — 수집을 꺼도 정리는 계속한다 */
     RSI_EVIDENCE_RETENTION_DAYS: positiveInt(DEFAULTS.EVIDENCE_RETENTION_DAYS),
@@ -362,7 +365,7 @@ export interface RsiConfig {
     autoPromote: false;
     cycleBudgetTokens: number;
     /** 표면별 상한. 두 표면을 함께 바꾸는 후보는 둘을 더한 만큼 쓴다 */
-    evalBudgetTokens: Readonly<Record<'agent_task' | 'chat', number>>;
+    evalBudgetTokens: Readonly<Record<'agent_task' | 'chat' | 'code_agent', number>>;
     candidateTtlDays: number;
     evidenceRetentionDays: number;
     rubricDraftRetentionDays: number;
@@ -382,7 +385,7 @@ export function toRsiConfig(env: RsiEnv): RsiConfig {
         proposesSkillRevisions: env.RSI_PROPOSE_SKILL_REVISIONS === 'true',
         autoPromote: false,
         cycleBudgetTokens: env.RSI_CYCLE_BUDGET_TOKENS,
-        evalBudgetTokens: { agent_task: env.RSI_EVAL_BUDGET_AGENT_TASK_TOKENS, chat: env.RSI_EVAL_BUDGET_CHAT_TOKENS },
+        evalBudgetTokens: { agent_task: env.RSI_EVAL_BUDGET_AGENT_TASK_TOKENS, chat: env.RSI_EVAL_BUDGET_CHAT_TOKENS, code_agent: env.RSI_EVAL_BUDGET_CODE_AGENT_TOKENS },
         candidateTtlDays: env.RSI_CANDIDATE_TTL_DAYS,
         evidenceRetentionDays: env.RSI_EVIDENCE_RETENTION_DAYS,
         rubricDraftRetentionDays: env.RSI_RUBRIC_DRAFT_RETENTION_DAYS,

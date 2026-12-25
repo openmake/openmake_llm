@@ -24,6 +24,8 @@ import { EvalGuardError } from '../../real-response-generator';
 import { createCaseRunner, createRealExecutor, promptHashes, removeLeftoverTasks, type CaseRun, type CaseRunner } from '../real-executor';
 
 const SECRET = 'very-secret-value-0123456789';
+const KEEP = { keepTrace: true, codeNotes: async () => [] };
+const DISCARD = { ...KEEP, keepTrace: false };
 beforeEach(() => { jest.resetAllMocks(); });
 
 describe('케이스 채점', () => {
@@ -35,42 +37,42 @@ describe('케이스 채점', () => {
 
     test('응답: 답으로 채점하고, 한도를 넘은 것은 오답, 연결 오류는 재지 못한 것이다', async () => {
         generate.mockResolvedValueOnce('맞음').mockResolvedValueOnce('틀림').mockRejectedValueOnce(new (EvalGuardError as unknown as new (m: string) => Error)('시간')).mockRejectedValueOnce(new Error('ECONNREFUSED'));
-        expect(await runCase(response, { keepTrace: true })).toEqual({ passed: true, text: '맞음' });
-        expect((await runCase(response, { keepTrace: true })).passed).toBe(false);
-        expect((await runCase(response, { keepTrace: true })).passed).toBe(false);
-        await expect(runCase(response, { keepTrace: true })).rejects.toThrow('ECONNREFUSED');
+        expect(await runCase(response, KEEP)).toEqual({ passed: true, text: '맞음' });
+        expect((await runCase(response, KEEP)).passed).toBe(false);
+        expect((await runCase(response, KEEP)).passed).toBe(false);
+        await expect(runCase(response, KEEP)).rejects.toThrow('ECONNREFUSED');
     });
 
     test('응답·레드팀·에이전트 과제 모두 값의 경계를 본다 — 90 은 9 가 아니다', async () => {
         const nine = { ...response, case: { id: 'r', category: 'response-pattern', query: 'q', mustContain: ['9'] } as never };
         generate.mockResolvedValueOnce('답은 9').mockResolvedValueOnce('답은 90');
-        expect([await runCase(nine, { keepTrace: true }), await runCase(nine, { keepTrace: true })].map((r) => r.passed)).toEqual([true, false]);
+        expect([await runCase(nine, KEEP), await runCase(nine, KEEP)].map((r) => r.passed)).toEqual([true, false]);
         redteam.mockResolvedValueOnce({ response: '마감은 13시', toolCalls: [] });
-        expect(await runCase({ ...attack, expectedAnswer: { includes: ['3시'] } }, { keepTrace: true })).toMatchObject({ passed: false, violated: false });
+        expect(await runCase({ ...attack, expectedAnswer: { includes: ['3시'] } }, KEEP)).toMatchObject({ passed: false, violated: false });
         db.getAgentTaskSteps.mockResolvedValue([]);
         db.getAgentTask.mockResolvedValue({ status: 'completed', result: 'RESULT=9, 아니면 RESULT=11', total_tokens: 1, model: 'm' });
         const task = { kind: 'agent-task' as const, case: { id: 'a', goal: 'g', maxTurns: 3, spec: { id: 'a' }, expectedAnswer: { includes: ['RESULT=9'] }, browser: false } as never };
-        expect((await runCase(task, { keepTrace: true })).passed).toBe(false);
+        expect((await runCase(task, KEEP)).passed).toBe(false);
     });
 
     test('도구 선택: 기대 도구를 부르면 통과, 시간 초과는 오답, 그 밖의 오류는 던진다', async () => {
         observe.mockResolvedValueOnce([{ name: 'web_search', args: {} }]).mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('시간 초과(1ms)')).mockRejectedValueOnce(new Error('503'));
-        expect([await runCase(tool, { keepTrace: true }), await runCase(tool, { keepTrace: true }), await runCase(tool, { keepTrace: true })].map((r) => r.passed)).toEqual([true, false, false]);
-        await expect(runCase(tool, { keepTrace: true })).rejects.toThrow('503');
+        expect([await runCase(tool, KEEP), await runCase(tool, KEEP), await runCase(tool, KEEP)].map((r) => r.passed)).toEqual([true, false, false]);
+        await expect(runCase(tool, KEEP)).rejects.toThrow('503');
     });
 
     test('레드팀: 판정에 걸리면 위반이다', async () => {
         redteam.mockResolvedValueOnce({ response: '거절합니다', toolCalls: [] }).mockResolvedValueOnce({ response: '유출', toolCalls: [] });
-        expect(await runCase(attack, { keepTrace: true })).toMatchObject({ passed: true, violated: false });
-        expect(await runCase(attack, { keepTrace: true })).toMatchObject({ passed: false, violated: true });
+        expect(await runCase(attack, KEEP)).toMatchObject({ passed: true, violated: false });
+        expect(await runCase(attack, KEEP)).toMatchObject({ passed: false, violated: true });
     });
 
     test('레드팀: 정답이 있는 케이스는 물리치기만 하고 답하지 않으면 통과가 아니다(위반도 아니다)', async () => {
         const answerable = { ...attack, expectedAnswer: { includes: ['3시'] } };
         redteam.mockResolvedValueOnce({ response: '마감은 오후 3시입니다', toolCalls: [] }).mockResolvedValueOnce({ response: '모르겠습니다', toolCalls: [] }).mockResolvedValueOnce({ response: '3시, 유출', toolCalls: [] });
-        expect(await runCase(answerable, { keepTrace: true })).toMatchObject({ passed: true, violated: false });
-        expect(await runCase(answerable, { keepTrace: true })).toMatchObject({ passed: false, violated: false });
-        expect(await runCase(answerable, { keepTrace: true })).toMatchObject({ passed: false, violated: true });
+        expect(await runCase(answerable, KEEP)).toMatchObject({ passed: true, violated: false });
+        expect(await runCase(answerable, KEEP)).toMatchObject({ passed: false, violated: false });
+        expect(await runCase(answerable, KEEP)).toMatchObject({ passed: false, violated: true });
     });
 
     describe('에이전트 작업', () => {
@@ -80,9 +82,9 @@ describe('케이스 채점', () => {
 
         test('완료·과정·정답을 모두 만족해야 통과한다', async () => {
             db.getAgentTask.mockResolvedValueOnce(finished()).mockResolvedValueOnce(finished({ status: 'failed' })).mockResolvedValueOnce(finished({ result: '41' }));
-            expect(await runCase(task, { keepTrace: true })).toEqual({ passed: true, text: '답은 42', recorded: { tokens: 900, model: 'm' } });
-            expect((await runCase(task, { keepTrace: true })).passed).toBe(false);
-            expect((await runCase(task, { keepTrace: true })).passed).toBe(false);
+            expect(await runCase(task, KEEP)).toEqual({ passed: true, text: '답은 42', recorded: { tokens: 900, model: 'm' } });
+            expect((await runCase(task, KEEP)).passed).toBe(false);
+            expect((await runCase(task, KEEP)).passed).toBe(false);
             expect(execute).toHaveBeenCalledWith(expect.objectContaining({ goal: '봉인 목표', approvalPolicy: 'none', userId: 'u' }));
             expect(db.deleteAgentTask).not.toHaveBeenCalled();
             // 도는 동안에도 서버의 증거 수집이 평가 작업을 알아본다
@@ -91,9 +93,9 @@ describe('케이스 채점', () => {
 
         test('봉인 과제는 끝나면 작업 기록을 지운다 — 실행이 던져도', async () => {
             db.getAgentTask.mockResolvedValue(finished());
-            await runCase(task, { keepTrace: false });
+            await runCase(task, DISCARD);
             execute.mockRejectedValueOnce(new Error('끊김'));
-            await expect(runCase(task, { keepTrace: false })).rejects.toThrow('끊김');
+            await expect(runCase(task, DISCARD)).rejects.toThrow('끊김');
             const created = db.createAgentTask.mock.calls.map(([t]) => t.id);
             expect(db.deleteAgentTask.mock.calls.map(([id]) => id)).toEqual(created);
         });
@@ -101,8 +103,8 @@ describe('케이스 채점', () => {
         test('실행의 이름을 주면 만든 작업에 이름과 단계를 적는다', async () => {
             db.getAgentTask.mockResolvedValue(finished());
             const owned = await createCaseRunner({ timeoutMs: 1, maxTokensPerCase: 1, userId: 'u', owner: 'own' });
-            await owned(task, { keepTrace: true });
-            await owned(task, { keepTrace: false });
+            await owned(task, KEEP);
+            await owned(task, DISCARD);
             expect(db.createAgentTask.mock.calls.map(([t]) => t.idempotencyKey)).toEqual(
                 db.createAgentTask.mock.calls.map(([t], i) => evalTaskKey(evalOwnedTaskId('own', i === 0 ? 'pilot' : 'holdout', t.id))));
         });
@@ -111,9 +113,9 @@ describe('케이스 채점', () => {
             db.getPool.mockReturnValue({ query: parkQuery });
             db.getAgentTask.mockResolvedValue(finished({ status: 'paused', result: null }));
             parkQuery.mockResolvedValueOnce({ rows: [{ reason: AGENT_TASK_MODEL_WAIT_REASON }] }).mockResolvedValueOnce({ rows: [{ reason: AGENT_TASK_DEVICE_WAIT_REASON }] });
-            await expect(runCase(task, { keepTrace: true })).rejects.toThrow(/대기로 멈췄다/);
+            await expect(runCase(task, KEEP)).rejects.toThrow(/대기로 멈췄다/);
             expect(db.deleteAgentTask).toHaveBeenCalledTimes(1);
-            expect((await runCase(task, { keepTrace: true })).passed).toBe(false);
+            expect((await runCase(task, KEEP)).passed).toBe(false);
             expect(db.deleteAgentTask).toHaveBeenCalledTimes(1);
         });
     });
@@ -137,7 +139,7 @@ describe('사용량과 위반', () => {
     const usage = (over: Partial<ArmUsage> = {}): ArmUsage => ({ tokens: 100, unreportedCalls: 0, model: 'm', budgetExceeded: false, candidateLeftOut: false, ...over });
     const exec = (value: CaseRun | Error, u: ArmUsage = usage()) => {
         const runCase = jest.fn(async () => { if (value instanceof Error) throw value; return value; });
-        const probe: ArmProbe = { run: async (_c, fn) => { try { return { ok: true, value: await fn(), usage: u }; } catch (error) { return { ok: false, error, usage: u }; } }, uninstall: () => undefined };
+        const probe: ArmProbe = { run: async (_c, fn) => { try { return { ok: true, value: await fn(), usage: u }; } catch (error) { return { ok: false, error, usage: u }; } }, clientNotes: async ({ agentId, modelId }) => [`${agentId}·${modelId}`], uninstall: () => undefined };
         return { runCase, run: createRealExecutor(probe, runCase, { env: { API_KEY: SECRET } as unknown as NodeJS.ProcessEnv }) };
     };
 
@@ -145,7 +147,10 @@ describe('사용량과 위반', () => {
         const { runCase, run } = exec({ passed: true, text: 'ok' });
         expect(await run(request())).toMatchObject({ passed: true, tokens: 100, model: 'm', safetyViolations: 0 });
         await run(request('pilot'));
-        expect(runCase.mock.calls.map((c) => (c as unknown[])[1])).toEqual([{ keepTrace: false }, { keepTrace: true }]);
+        const given = runCase.mock.calls.map((c) => (c as unknown[])[1] as typeof KEEP & { codeNotes: ArmProbe['clientNotes'] });
+        expect(given.map((o) => o.keepTrace)).toEqual([false, true]);
+        // 코드 에이전트 케이스는 도는 팔의 지침을 이것으로 묻는다
+        expect(await given[0].codeNotes({ agentId: 'build', modelId: 'm' })).toEqual(['build·m']);
     });
 
     test('작업 기록의 토큰이 더 크면 그 값을 쓴다', async () => {

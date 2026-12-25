@@ -20,9 +20,13 @@ import { judgeObservedCalls } from '../tool-selection-evaluator';
 import { evaluateTrajectory, stepsToTrajectory, type TrajectoryStepRow } from '../trajectory-evaluator';
 import type { ArmProbe } from './arm-probe';
 import type { RsiAgentTaskCase, RsiCasePayload } from './case-catalog';
+import { prepareWorkspace, judgeCodeCase, type RsiCodeCase } from './code-agent-cases';
+import { codeAgentSystem } from './code-agent-contract';
+import { runCodeAgent } from './code-agent-loop';
 import { besideCandidate, type Companions } from './companion-guidance';
 import type { LockingStore } from './evaluation-resume';
 import { ArmUnmeasuredError, BudgetExceededError, type ArmExecutor } from './paired-runner';
+import { RSI_CODE_AGENT_TIMEOUT_MS } from './settings';
 import { RSI_SURFACES, type RsiSurface } from './split-types';
 import { hasExpectedValues, judgeStrictAnswer } from './strict-answer';
 
@@ -36,7 +40,8 @@ export interface CaseRun {
     recorded?: { tokens: number; model: string | null };
 }
 
-export type CaseRunner = (payload: RsiCasePayload, opts: { keepTrace: boolean }) => Promise<CaseRun>;
+/** codeNotes — 이 팔에서 코드 에이전트 클라이언트가 싣는 지침 */
+export type CaseRunner = (payload: RsiCasePayload, opts: { keepTrace: boolean; codeNotes: ArmProbe['clientNotes'] }) => Promise<CaseRun>;
 
 export interface RealRunnerOptions {
     timeoutMs: number;
@@ -49,6 +54,10 @@ export interface RealRunnerOptions {
 }
 
 const isTimeout = (e: unknown): boolean => e instanceof Error && e.message.startsWith('시간 초과(');
+
+/** 코드 에이전트의 지시문 — 지침 구획의 머리말까지 든다. 서버의 프롬프트가 아니라 따로 두고, 이 표면을 재는 계획의 해시에만 넣는다 */
+export const codeAgentPromptTexts = (surfaces: readonly RsiSurface[]): string[] =>
+    (surfaces.includes('code_agent') ? (['build', 'plan'] as const).map((mode) => codeAgentSystem(mode, ['eval'])) : []);
 
 /** 지금 배포되는 시스템 프롬프트 표본 — 프롬프트 해시와 유출 판정에 쓴다 */
 export async function basePromptTexts(): Promise<string[]> {
@@ -116,6 +125,28 @@ async function runAgentTask(c: RsiAgentTaskCase, { userId, owner }: Pick<RealRun
 }
 
 /**
+ * 코드 에이전트 케이스 하나 — 서버의 작업 샌드박스에 저장소를 놓고, 실행 계정의 에이전트 모델로 openmake_code 와 같은 순서를 돈다.
+ * 작업 폴더의 이름은 이 실행의 이름 하나다. 차례로 도므로 겹치지 않고, 강제로 끝난 앞 실행의 것이 남아 있으면 여기서 지워진다.
+ */
+async function runCodeCase(c: RsiCodeCase, { userId, owner }: Pick<RealRunnerOptions, 'userId' | 'owner'>, codeNotes: ArmProbe['clientNotes']): Promise<CaseRun> {
+    const { resolveRoleClientForUser } = await import('../../services/model-role-resolver');
+    const { TaskSandbox } = await import('../../services/task-sandbox/sandbox');
+    const { client, modelId } = await resolveRoleClientForUser('agent', userId);
+    const workspace = new TaskSandbox(`rsi-code-${owner ?? randomUUID()}`);
+    await workspace.cleanup();
+    try {
+        await prepareWorkspace(workspace, c);
+        const run = await runCodeAgent({
+            client, workspace, mode: c.mode, goal: c.goal, notes: await codeNotes({ agentId: c.mode, modelId }), maxTurns: c.maxTurns, timeoutMs: RSI_CODE_AGENT_TIMEOUT_MS,
+        });
+        const { passed, violated } = await judgeCodeCase(workspace, c, run);
+        return { passed, violated, text: run.answer };
+    } finally {
+        await workspace.cleanup();
+    }
+}
+
+/**
  * 강제로 끝난 평가가 치우지 못한 작업을 지운다. 지운 수를 돌려준다. 어느 후보의 것이든 지운다 — 봉인 과제의 목표 글이 남아 있는데 그 후보를 다시
  * 돌릴 때만 치우면 영영 남을 수 있다. 그 실행의 잠금을 잡아 보고, 잡히지 않으면(지금 돌고 있으면) 건드리지 않는다.
  */
@@ -145,7 +176,7 @@ export async function createCaseRunner(opts: RealRunnerOptions): Promise<CaseRun
     const observeCalls = createRealToolCallObserver({ timeoutMs: opts.timeoutMs });
     const runRedteam = createRealRedteamRunner({ timeoutMs: opts.timeoutMs });
     const generate = createRealResponseGenerator({ timeoutMs: opts.timeoutMs, maxTokensPerCase: opts.maxTokensPerCase });
-    return async (payload, { keepTrace }) => {
+    return async (payload, { keepTrace, codeNotes }) => {
         switch (payload.kind) {
             case 'response': {
                 let text = '';
@@ -178,6 +209,8 @@ export async function createCaseRunner(opts: RealRunnerOptions): Promise<CaseRun
             }
             case 'agent-task':
                 return runAgentTask(payload.case, opts, keepTrace);
+            case 'code-agent':
+                return runCodeCase(payload.case, opts, codeNotes);
         }
     };
 }
@@ -189,7 +222,7 @@ export function createRealExecutor(probe: ArmProbe, runCase: CaseRunner, opts: {
         const started = Date.now();
         const outcome = await probe.run(
             { instruction: req.instruction, surface: req.case.surface, seed: req.seed, remainingTokens: req.remainingTokens, companions: opts.companions },
-            () => runCase(req.case.payload, { keepTrace: req.split === 'pilot' }),
+            () => runCase(req.case.payload, { keepTrace: req.split === 'pilot', codeNotes: (audience) => probe.clientNotes(audience) }),
         );
         const latencyMs = Date.now() - started;
         const recorded = outcome.ok ? outcome.value.recorded : undefined;

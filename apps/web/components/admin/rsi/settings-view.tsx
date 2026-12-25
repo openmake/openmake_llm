@@ -34,6 +34,7 @@ function Settings({ config: c }: { config: RsiConfig }) {
     ["cycleBudget", "RSI_CYCLE_BUDGET_TOKENS", count(c.cycle_budget_tokens)],
     ["evalBudgetTask", "RSI_EVAL_BUDGET_AGENT_TASK_TOKENS", count(c.eval_budget_tokens.agent_task)],
     ["evalBudgetChat", "RSI_EVAL_BUDGET_CHAT_TOKENS", count(c.eval_budget_tokens.chat)],
+    ["evalBudgetCodeAgent", "RSI_EVAL_BUDGET_CODE_AGENT_TOKENS", count(c.eval_budget_tokens.code_agent)],
     ["ttl", "RSI_CANDIDATE_TTL_DAYS", days(c.candidate_ttl_days)],
     ["evidenceRetention", "RSI_EVIDENCE_RETENTION_DAYS", days(c.evidence_retention_days)],
     ["draftRetention", "RSI_RUBRIC_DRAFT_RETENTION_DAYS", days(c.rubric_draft_retention_days)],

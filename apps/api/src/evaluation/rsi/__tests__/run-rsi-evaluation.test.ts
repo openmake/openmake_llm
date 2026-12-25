@@ -15,7 +15,7 @@ jest.mock('../smoke', () => ({ runSmoke: (...a: unknown[]) => mockStages.smoke(.
 const mockRemoveLeftoverTasks = jest.fn(async () => 0);
 const mockCreateCaseRunner = jest.fn(async (_options: unknown) => async () => { throw new Error('모델을 부르면 안 된다'); });
 jest.mock('../real-executor', () => ({
-    basePromptTexts: async () => ({}), promptHashes: () => ({ baseline: 'b', candidate: 'c' }), createRealExecutor: () => async () => { throw new Error('모델을 부르면 안 된다'); },
+    basePromptTexts: async () => [], codeAgentPromptTexts: () => [], promptHashes: () => ({ baseline: 'b', candidate: 'c' }), createRealExecutor: () => async () => { throw new Error('모델을 부르면 안 된다'); },
     createCaseRunner: (o: unknown) => mockCreateCaseRunner(o), removeLeftoverTasks: () => mockRemoveLeftoverTasks(),
 }));
 let mockProbes: Partial<PreflightProbes> = {};
@@ -33,7 +33,7 @@ const PASSING: Partial<PreflightProbes> = {
     pendingMigrations: async () => [], ring0Problem: async () => null, treeProblem: async () => null, registrationRefusal: async () => null, formProblems: async () => [],
     holdout: async () => { throw new Error('아직 탐색이 없다'); }, reevaluation: async () => { throw new Error('재평가가 아니다'); },
     proposalModel: async () => 'proposer', judgeModel: () => 'judge', agentModel: async () => ({ modelId: 'm' }), gatewayModels: async () => ['m'],
-    accountExists: async () => true, accountProblem: async () => null, sandboxProblem: async () => null, driftedCases: () => [], measured: async () => [],
+    accountExists: async () => true, accountProblem: async () => null, codeAgentDrift: () => null, sandboxProblem: async () => null, driftedCases: () => [], measured: async () => [],
 };
 const { argv } = process;
 const databaseUrl = process.env.DATABASE_URL;

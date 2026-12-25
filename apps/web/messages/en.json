@@ -4880,6 +4880,7 @@
         "cycleBudget": "Proposal cycle budget",
         "evalBudgetTask": "Evaluation budget · agent tasks",
         "evalBudgetChat": "Evaluation budget · chat",
+        "evalBudgetCodeAgent": "Evaluation budget · code agent",
         "ttl": "Approved guidance is valid for",
         "evidenceRetention": "Evidence retention",
         "draftRetention": "Rubric draft retention",

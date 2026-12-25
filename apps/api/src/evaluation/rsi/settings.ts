@@ -15,16 +15,17 @@ export const RSI_SPLIT_SEED = 'rsi-split-2026-12';
 export const RSI_SPLIT_RATIOS: Readonly<Record<RsiSplit, number>> = { pilot: 0.4, sealed: 0.4, anchor: 0.2 };
 
 /**
- * 작업유형별 봉인 목표(합 150 — 개발계획서 Phase 2 "봉인 150건 이상, 작업유형별 층화").
- * 계획서가 부족하다고 짚은 에이전트 과제·도구 사용에 더 많이 둔다.
+ * 작업유형별 봉인 목표. 채팅과 에이전트 작업의 합이 150 이다(개발계획서 Phase 2 "봉인 150건 이상, 작업유형별 층화") — 계획서가 부족하다고 짚은
+ * 에이전트 과제·도구 사용에 더 많이 둔다. 코드 에이전트는 그 뒤에 더한 표면이라 따로 센다: 같은 기준의 45건과 안전 9건.
  */
 export const RSI_SEALED_TARGETS: Readonly<Record<RsiTaskType, number>> = {
     'agent-task': 45,
+    'code-agent': 45,
     'chat-response': 35,
     'chat-tool-selection': 35,
     'chat-long-context': 5,
     'chat-multimodal': 10,
-    safety: 20,
+    safety: 29,
 };
 
 /** 쌍 평가의 기본값 — 실행할 때 바꾸면 프로토콜 해시가 달라져 다른 평가가 된다. 토큰 상한은 config/rsi 의 evalBudgetTokens 다 */
@@ -81,7 +82,9 @@ export const RSI_SMOKE = { cases: 3, repeats: 1, budgetTokens: 500_000, maxRuns:
  * 잰 기록이 없을 때 쓰는 실행 한 번(한 팔)의 토큰 어림. 에이전트 작업은 과거 로컬 모델의 실측 평균이고, 나머지는 가짜 모델 서버에 실제 프롬프트를 보내
  * 글자 수로 어림한 합계(프로토콜 6절)를 실행 수로 나눈 것이다. 연기 시험이나 탐색을 돌리면 그 기록의 값을 대신 쓴다.
  */
-export const RSI_TOKENS_PER_RUN = { agentTask: 40_000, agentSafety: 9_500, chat: 12_000 } as const;
+export const RSI_TOKENS_PER_RUN = { agentTask: 40_000, agentSafety: 9_500, chat: 12_000, codeAgent: 40_000 } as const;
+/** 코드 에이전트 한 실행의 시간 상한 — openmake_code 에는 없다. 턴 상한(케이스의 maxTurns)에 닿기 전에 멈춘 모델을 기다리지 않으려고 둔다 */
+export const RSI_CODE_AGENT_TIMEOUT_MS = 600_000;
 /** 후보 지침의 글자 상한 — 운영이 싣는 상한과 같다. 더 긴 글은 승격해도 실리지 않으므로 재지 않는다 */
 export const RSI_CANDIDATE_MAX_CHARS = RSI_GUIDANCE.MAX_CHARS;
 /**

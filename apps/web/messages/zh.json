@@ -4880,6 +4880,7 @@
         "cycleBudget": "提议周期预算",
         "evalBudgetTask": "评估预算 · 智能体任务",
         "evalBudgetChat": "评估预算 · 聊天",
+        "evalBudgetCodeAgent": "评估预算 · 代码智能体",
         "ttl": "已批准指引的有效期",
         "evidenceRetention": "证据保留",
         "draftRetention": "评分准则草稿保留",

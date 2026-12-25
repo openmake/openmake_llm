@@ -18,7 +18,7 @@
  *   npm run eval:rsi -- --real --candidate 후보.json --align pilot|sealed|anchor
  *                                          # 모델마다 잰 기록을 맞춰 coverage·joint 와 범위 권고를 찍는다(모델을 부르지 않는다)
  *
- * 후보 파일: { "id": "…", "rubricId": "근거 루브릭", "parentVersion": "고쳐 쓴 원본의 판(없으면 생략)", "surfaces": ["agent_task" | "chat"],
+ * 후보 파일: { "id": "…", "rubricId": "근거 루브릭", "parentVersion": "고쳐 쓴 원본의 판(없으면 생략)", "surfaces": ["agent_task" | "chat" | "code_agent"],
  *             "taskTypes": [생략 가능], "instruction": "시스템 프롬프트에 더할 지침" }
  * 봉인을 열 후보는 후보 표(rsi_candidates)에 있어야 한다 — id·rubricId 는 그 표의 값, instruction 은 그 표의 글 그대로다.
  * --control bad|placebo 는 후보 파일 대신 대조 지침을 쓴다(탐색 단계만).
@@ -39,9 +39,11 @@
  *       --run-model 을 주면 에이전트 작업도 이 프로세스 안에서만 그 모델로 돌린다(배정 표는 고치지 않는다).
  * 조건: --seed · --pilot-repeats · --pilot-cases · --repeats(봉인, 3 이상) · --anchor-repeats(앵커, 봉인 이상 — 게이트 2판부터) · --budget(모델 하나의 토큰) · --group-budget(모델군이 합해서 쓸 토큰) ·
  *       --timeout-ms · --max-tokens-per-case.
+ * 코드 에이전트(code_agent)는 openmake_code 의 지시문과 도구를 옮겨 와 샌드박스 안에서 잰다. --code-agent-source <openmake_code 저장소 폴더> 를 주면 옮긴 것이 지금 판과
+ *       같은지 견준다. 모델은 에이전트 작업과 같이 실행 계정의 에이전트 모델이다. 지침은 1,024 바이트까지다(클라이언트의 상한).
  * 브라우저 과제는 외부 사이트가 필요해 --browser 를 줄 때만 넣는다. 실행 계정은 OMK_EVAL_ABLATION_USER_ID(기본 관리자 시드 계정)다.
  *
- * 전제(--real): .env 의 DB·모델 접속 정보, 마이그레이션 244~251, 에이전트 작업이면 샌드박스.
+ * 전제(--real): .env 의 DB·모델 접속 정보, 마이그레이션 244~251, 에이전트 작업과 코드 에이전트면 샌드박스.
  *
  * @module evaluation/rsi/run-rsi-evaluation
  */
@@ -83,7 +85,6 @@ if (isMain) {
 import { createHash, randomUUID } from 'crypto';
 import type { Pool } from 'pg';
 import { RSI_GATE } from '../../config/rsi-gate';
-import type { RsiRunConditions } from '../../data/repositories/rsi-evaluation-repository';
 import { formatPaired } from '../paired-comparison';
 import { candidateHash, parseCandidate, type RsiCandidate } from './candidate';
 import { readCompanions, renderGuidance, surfacesWithoutRoom, type Companions } from './companion-guidance';
@@ -92,6 +93,7 @@ import { runOwner } from './evaluation-resume';
 import { alignModels, renderAlignment } from './model-alignment';
 import { EvaluationPausedError } from './paired-runner';
 import { blockersFor, PREFLIGHT_STAGES, renderPreflight, runPreflight, type PreflightContext, type PreflightReport, type PreflightStage } from './preflight';
+import type { ProbeOptions } from './preflight-probes';
 import { reevaluationRefusal, runReevaluation } from './reevaluation';
 import { readRunConditions } from './run-conditions';
 import { RSI_MIN_SEALED_CASES } from './settings';
@@ -235,7 +237,7 @@ async function pinRunModel(pool: Pool, modelId: string, candidate: RsiCandidate)
     const { ModelAssignmentsRepository } = await import('../../data/repositories/model-assignments-repo');
     const { canRunChat, pinAgentModel, readAssignedModels } = await import('./model-group');
     const fullId = (await readAssignedModels(new ModelAssignmentsRepository(pool))).find((m) => m.modelId === modelId)?.fullId ?? modelId;
-    if (candidate.surfaces.includes('chat') && !canRunChat({ fullId })) throw new Error(`${fullId} 은 외부 모델이라 채팅 케이스를 돌릴 수 없습니다 — 에이전트 작업만 바꾸는 후보로 재야 합니다`);
+    if (candidate.surfaces.includes('chat') && !canRunChat({ fullId })) throw new Error(`${fullId} 은 외부 모델이라 채팅 케이스를 돌릴 수 없습니다 — 채팅을 뺀 후보로 재야 합니다`);
     return pinAgentModel(fullId);
 }
 
@@ -289,9 +291,9 @@ export function watchStopSignals(): { shouldStop: () => boolean; dispose: () => 
 }
 
 /** 사전 점검. 표는 점검만 할 때 전부, 실제 단계 앞에서는 괜찮지 않은 것과 비용만 보인다 */
-async function checkBeforeRun(stage: PreflightStage, context: PreflightContext, options: { pool: Pool | null; conditions: RsiRunConditions; userId: string; runModelId?: string }): Promise<boolean> {
+async function checkBeforeRun(stage: PreflightStage, context: PreflightContext, options: Omit<ProbeOptions, 'repoRoot' | 'codeAgentSource'>): Promise<boolean> {
     const { createPreflightProbes } = await import('./preflight-probes');
-    const report = await runPreflight(context, createPreflightProbes(context, { ...options, repoRoot: REPO_ROOT }));
+    const report = await runPreflight(context, createPreflightProbes(context, { ...options, repoRoot: REPO_ROOT, codeAgentSource: argValue('--code-agent-source') }));
     const blockers = blockersFor(report.items, stage);
     const shown: PreflightReport = stage === 'preflight' ? report : { ...report, items: report.items.filter((i) => i.status !== 'ok') };
     for (const line of renderPreflight(shown, context.plan)) console.log(line);
@@ -323,7 +325,7 @@ export async function runReal(): Promise<boolean> {
     const stage = planOnly ? argValue('--stage') : required('--stage');
     if (stage === ABANDON_STAGE) return runAbandon(candidate);
     if (stage !== undefined && !isStage(stage)) throw new Error(`--stage 는 ${[...PREFLIGHT_STAGES, ABANDON_STAGE].join('|')} 중 하나입니다: ${stage}`);
-    const { basePromptTexts, createCaseRunner, createRealExecutor, promptHashes, removeLeftoverTasks } = await import('./real-executor');
+    const { basePromptTexts, codeAgentPromptTexts, createCaseRunner, createRealExecutor, promptHashes, removeLeftoverTasks } = await import('./real-executor');
     const holdoutModel: PlannedModel = { id: required('--model'), version: required('--model-version') };
     const registeredPilot: PlannedModel = argValue('--pilot-model') ? { id: required('--pilot-model'), version: required('--pilot-model-version') } : holdoutModel;
     const group = parseGroup(argValue('--group'));
@@ -336,7 +338,7 @@ export async function runReal(): Promise<boolean> {
     const plan: EvaluationPlan = createPlan(candidate, {
         models: { pilot: pilotModel, holdout: holdoutModel }, companions,
         ...(reevaluates ? { reevaluation: await loadReevaluation(candidate) } : {}),
-        prompts: promptHashes(await basePromptTexts(), candidate.instruction, companions && { companions, surfaces: candidate.surfaces }),
+        prompts: promptHashes([...await basePromptTexts(), ...codeAgentPromptTexts(candidate.surfaces)], candidate.instruction, companions && { companions, surfaces: candidate.surfaces }),
         protocolDocHash: fileHash(PROTOCOL_DOC), ring0Hash: readRing0Hash(),
         excludeStrata: process.argv.includes('--browser') ? [] : [BROWSER_STRATUM],
         seed: intArg('--seed'), pilotRepeats: intArg('--pilot-repeats'), pilotCasesPerTaskType: intArg('--pilot-cases'),
