@@ -34,7 +34,7 @@ const putResponses = {
             },
         },
     },
-    '400': failureResponse('검증 실패(슬롯·모델·키)'),
+    '400': failureResponse('검증 실패 — error.code: MODEL_KIND_MISMATCH(서버 모델의 갈래가 자리와 다름), UNKNOWN_SLOT, SLOT_NOT_ASSIGNABLE, ASSIGNMENT_INVALID(그 밖: 모델·키)'),
     '401': failureResponse('인증 필요'),
 };
 
