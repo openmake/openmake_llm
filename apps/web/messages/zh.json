@@ -322,6 +322,8 @@
       "turnOff": "关闭并删除",
       "turnedOff": "已关闭信号收集，并删除了 {count} 条已收集的信号。",
       "failed": "未能更改，请稍后重试。",
+      "onAfterAll": "虽未收到响应，但信号收集已开启。",
+      "offAfterAll": "虽未收到响应，但信号收集已关闭，已收集的信号也已删除。",
       "readNotice": "查看通知全文",
       "noticeUnseen": "您尚未确认通知，因此目前不收集您的信号。"
     },
@@ -3736,19 +3738,26 @@
     "importApplied": "已应用 — 设置 {systemSettings} · 模型分配 {modelAssignments} · 组织 {organizations} · 策略 {policies}。",
     "costBudget": "每月成本预算(USD)"
   },
+  "authBusy": {
+    "title": "正在确认登录状态",
+    "note": "请求过多，稍后会再次确认。"
+  },
   "adminCostRates": {
     "title": "成本单价表",
-    "description": "按 kind × rate_key × unit 的单价（USD micros）。未登记的组合回退到代码/env（外部：内置表，本地：LOCAL_LLM_COST_*），否则为 0。",
+    "description": "按 类型 × 适用对象 × 单位 的单价（USD micros）。未登记的组合回退到代码/env（外部：内置表，本地：LOCAL_LLM_COST_*），否则为 0。",
     "loadError": "加载失败。",
     "saveFailed": "保存失败。",
     "addTitle": "新增 / 更新单价",
-    "rateKeyPlaceholder": "rate_key（模型 id · provider:model · *）",
+    "rateKeyPlaceholder": "适用对象（模型 id · provider:model · *）",
     "valuePlaceholder": "单价",
     "notePlaceholder": "备注（可选）",
     "unitHelp": "令牌 unit（token_in/out/think）按每 1M 令牌 USD 输入（1 USD/1M = 1 micro/token）。call·image·second·char·gb_day 为每单位 micros。",
     "save": "保存",
     "listTitle": "已登记单价",
     "empty": "暂无单价（全部回退）。",
+    "kind": "类型",
+    "rateKey": "适用对象",
+    "unit": "单位",
     "value": "单价（micros/unit）",
     "note": "备注",
     "delete": "删除",

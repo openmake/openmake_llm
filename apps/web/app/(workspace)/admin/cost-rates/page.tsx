@@ -68,15 +68,15 @@ export default function AdminCostRatesPage() {
             <CardHeader><CardTitle className="flex items-center gap-2"><Coins className="h-4 w-4" /> {t("addTitle")}</CardTitle></CardHeader>
             <CardContent className="space-y-2">
               <div className="grid gap-2 sm:grid-cols-5">
-                <select className={selectCls} value={kind} onChange={(e) => setKind(e.target.value)} aria-label="kind">
+                <select className={selectCls} value={kind} onChange={(e) => setKind(e.target.value)} aria-label={t("kind")}>
                   {kinds.map((k) => <option key={k.kind} value={k.kind}>{k.kind}</option>)}
                 </select>
-                <input className={inputCls} value={rateKey} onChange={(e) => setRateKey(e.target.value)} placeholder={t("rateKeyPlaceholder")} aria-label="rate_key" />
-                <select className={selectCls} value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="unit">
+                <input className={inputCls} value={rateKey} onChange={(e) => setRateKey(e.target.value)} placeholder={t("rateKeyPlaceholder")} aria-label={t("rateKey")} />
+                <select className={selectCls} value={unit} onChange={(e) => setUnit(e.target.value)} aria-label={t("unit")}>
                   {units.map((u) => <option key={u} value={u}>{u}</option>)}
                 </select>
-                <input className={inputCls} type="number" min={0} step="any" value={value} onChange={(e) => setValue(e.target.value)} placeholder={t("valuePlaceholder")} aria-label="value" />
-                <input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("notePlaceholder")} aria-label="note" />
+                <input className={inputCls} type="number" min={0} step="any" value={value} onChange={(e) => setValue(e.target.value)} placeholder={t("valuePlaceholder")} aria-label={t("value")} />
+                <input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("notePlaceholder")} aria-label={t("note")} />
               </div>
               <p className="text-[11px] text-muted">{t("unitHelp")}</p>
               <Button size="sm" disabled={!rateKey.trim() || value === ""} onClick={() => void save()}><Plus className="h-3.5 w-3.5" /> {t("save")}</Button>
@@ -87,7 +87,7 @@ export default function AdminCostRatesPage() {
             <CardContent>
               {rates.length === 0 ? <p className="text-xs text-muted">{t("empty")}</p> : (
                 <Table>
-                  <thead><tr><Th>kind</Th><Th>rate_key</Th><Th>unit</Th><Th>{t("value")}</Th><Th>{t("note")}</Th><Th></Th></tr></thead>
+                  <thead><tr><Th>{t("kind")}</Th><Th>{t("rateKey")}</Th><Th>{t("unit")}</Th><Th>{t("value")}</Th><Th>{t("note")}</Th><Th></Th></tr></thead>
                   <tbody>
                     {rates.map((r) => (
                       <tr key={`${r.kind}|${r.rate_key}|${r.unit}`}>

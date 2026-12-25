@@ -13,12 +13,15 @@
  */
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { Loader2, ShieldOff } from "lucide-react";
+import { Hourglass, Loader2, ShieldOff } from "lucide-react";
 import { useAppStore } from "@/lib/store";
+import { useAuthBusy } from "@/lib/use-auth-busy";
 import { Card } from "@/components/ui/primitives";
 
 export function AdminGuard({ children }: { children: React.ReactNode }) {
   const t = useTranslations("admin.guard");
+  const tBusy = useTranslations("authBusy");
+  const busy = useAuthBusy();
   const authResolved = useAppStore((s) => s.authResolved);
   const role = useAppStore((s) => s.auth.currentUser?.role);
 
@@ -26,6 +29,19 @@ export function AdminGuard({ children }: { children: React.ReactNode }) {
     return (
       <div className="grid h-full place-items-center text-muted">
         <Loader2 className="h-5 w-5 animate-spin" />
+      </div>
+    );
+  }
+
+  // 관리자인지 아직 모른다 — 권한이 없다고 하지 않는다. 서버가 답하면 그대로 이어진다
+  if (busy) {
+    return (
+      <div className="grid h-full place-items-center p-6">
+        <Card role="status" className="max-w-md p-6 text-center">
+          <Hourglass className="mx-auto mb-3 h-8 w-8 text-faint" aria-hidden />
+          <p className="text-sm font-medium text-fg">{tBusy("title")}</p>
+          <p className="mt-1 text-xs text-muted">{tBusy("note")}</p>
+        </Card>
       </div>
     );
   }

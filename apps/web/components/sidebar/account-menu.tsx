@@ -8,6 +8,7 @@ import { DropdownMenu, type DropdownMenuOption } from "@astryxdesign/core/Dropdo
 import { LinkProvider } from "@astryxdesign/core/Link";
 import { EXTERNAL_LINKS, isNoPrefetchHref } from "@/lib/external-links";
 import { cn } from "@/lib/utils";
+import { useAuthBusy } from "@/lib/use-auth-busy";
 import { FOCUS_RING, ROW_HOVER, type SidebarSize } from "./styles";
 
 const ICON = "h-4 w-4";
@@ -46,6 +47,8 @@ export function AccountMenu({
   compact?: boolean;
 }) {
   const t = useTranslations("sidebar");
+  const tBusy = useTranslations("authBusy");
+  const busy = useAuthBusy();
   const tNav = useTranslations("nav");
   const rowCls = compact
     ? cn("grid h-10 w-10 shrink-0 place-items-center rounded-md transition-colors pointer-coarse:h-11 pointer-coarse:w-11", FOCUS_RING, ROW_HOVER)
@@ -57,14 +60,16 @@ export function AccountMenu({
       );
 
   if (!user) {
-    const guestName = `${t("guest")} · ${t("notLoggedIn")}`;
+    // 누구인지 모르는 동안에도 로그인으로 가는 길은 둔다 — 로그인한 사람과 손님은 요청 한도를 따로 센다
+    const [who, state] = busy ? [tBusy("title"), tBusy("note")] : [t("guest"), t("notLoggedIn")];
+    const guestName = `${who} · ${state}`;
     return (
       <Link href="/login" className={rowCls} aria-label={compact ? guestName : undefined} title={compact ? guestName : undefined}>
-        <Avatar initial="G" />
+        <Avatar initial={busy ? "?" : "G"} />
         {!compact && (
           <span className="min-w-0 flex-1 leading-tight">
-            <span className="block truncate text-sm font-medium text-fg">{t("guest")}</span>
-            <span className="block truncate text-xs text-muted">{t("notLoggedIn")}</span>
+            <span className="block truncate text-sm font-medium text-fg">{who}</span>
+            <span className={cn("block text-xs text-muted", !busy && "truncate")}>{state}</span>
           </span>
         )}
       </Link>

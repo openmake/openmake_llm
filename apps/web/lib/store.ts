@@ -397,6 +397,8 @@ interface AppState {
    * 권한·로그인 권유·이어 보기처럼 누구인지 알아야 하는 판정은 `authResolved` 를 본다.
    */
   authWaitOver: boolean;
+  /** 요청이 많아(429) 누구인지 아직 모른다 — 손님이라고 말하지 않는다(lib/use-auth-busy). 서버가 답하면 풀린다 */
+  authBusy: boolean;
   /** 서버가 적어 둔, 아직 확인하지 않은 보안 알림(components/account-protection-notice) — 다른 계정으로 바뀌면 보이지 않는다 */
   accountProtection: { userId: string; notice: AccountProtectionNotice } | null;
 
@@ -478,6 +480,7 @@ interface AppState {
   setAuth: (auth: AppState["auth"]) => void;
   setAuthResolved: (v: boolean) => void;
   setAuthWaitOver: (v: boolean) => void;
+  setAuthBusy: (v: boolean) => void;
 }
 
 const STYLE_ORDER: ChatStyle[] = ["default", "concise", "verbose"];
@@ -623,6 +626,7 @@ export const useAppStore = create<AppState>()(
   auth: { currentUser: null, isGuestMode: true },
   authResolved: false,
   authWaitOver: false,
+  authBusy: false,
   accountProtection: null,
 
   setPrivacyPrefs: (patch) => set(() => ({ ...patch })),
@@ -941,6 +945,7 @@ export const useAppStore = create<AppState>()(
   setAuth: (auth) => set({ auth }),
   setAuthResolved: (v) => set({ authResolved: v }),
   setAuthWaitOver: (v) => set({ authWaitOver: v }),
+  setAuthBusy: (v) => set({ authBusy: v }),
     }),
     {
       name: "openmake-prefs",

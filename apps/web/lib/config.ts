@@ -51,6 +51,8 @@ export const CLIENT_TIMING = {
   AUTH_SYNC_RETRY_MAX_MS: envNum(process.env.NEXT_PUBLIC_AUTH_SYNC_RETRY_MAX_MS, 10_000),
   /** 위 재시도 최대 횟수 — 기본값이면 약 1분 동안 다시 묻는다 */
   AUTH_SYNC_RETRY_LIMIT: envNum(process.env.NEXT_PUBLIC_AUTH_SYNC_RETRY_LIMIT, 9),
+  /** 요청이 많아(429) 서버가 다시 물을 때를 알려 주면 그만큼 기다린다. 그 상한(ms) — 서버가 세는 창(`RL_AUTH.windowMs`, 15분)과 같다 */
+  AUTH_SYNC_BUSY_MAX_MS: envNum(process.env.NEXT_PUBLIC_AUTH_SYNC_BUSY_MAX_MS, 15 * 60_000),
   /** 로그인 확인의 답을 이만큼(ms) 기다려도 없으면 우선 손님으로 목록을 채운다 — 늦은 답은 오는 대로 반영한다. 0 이면 끝까지 기다린다 */
   AUTH_SYNC_WAIT_MS: envNumOrOff(process.env.NEXT_PUBLIC_AUTH_SYNC_WAIT_MS, 5000),
   /** WebSocket 재연결 backoff 상한(ms) */

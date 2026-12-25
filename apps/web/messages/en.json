@@ -322,6 +322,8 @@
       "turnOff": "Turn off and delete",
       "turnedOff": "Signal collection is off. Signals deleted: {count}.",
       "failed": "Couldn't change this. Try again in a moment.",
+      "onAfterAll": "The response was lost, but signal collection is now on.",
+      "offAfterAll": "The response was lost, but signal collection is now off and the collected signals are deleted.",
       "readNotice": "Read full notice",
       "noticeUnseen": "Your signals are not collected yet because you haven't confirmed the notice."
     },
@@ -3736,19 +3738,26 @@
     "importApplied": "Applied — settings {systemSettings} · model assignments {modelAssignments} · organizations {organizations} · policies {policies}.",
     "costBudget": "Monthly cost budget (USD)"
   },
+  "authBusy": {
+    "title": "Checking your sign-in",
+    "note": "Too many requests. We'll check again shortly."
+  },
   "adminCostRates": {
     "title": "Cost rates",
-    "description": "Unit prices (USD micros) per kind × rate_key × unit. Unregistered combinations fall back to code/env (external: built-in table, local: LOCAL_LLM_COST_*), else 0.",
+    "description": "Unit prices (USD micros) per Type × Applies to × Unit. Unregistered combinations fall back to code/env (external: built-in table, local: LOCAL_LLM_COST_*), else 0.",
     "loadError": "Failed to load.",
     "saveFailed": "Failed to save.",
     "addTitle": "Add / update rate",
-    "rateKeyPlaceholder": "rate_key (model id · provider:model · *)",
+    "rateKeyPlaceholder": "Applies to (model id · provider:model · *)",
     "valuePlaceholder": "rate",
     "notePlaceholder": "note (optional)",
     "unitHelp": "For token units (token_in/out/think) enter USD per 1M tokens (1 USD/1M = 1 micro/token). call·image·second·char·gb_day are micros per unit.",
     "save": "Save",
     "listTitle": "Registered rates",
     "empty": "No rates registered (all fallback).",
+    "kind": "Type",
+    "rateKey": "Applies to",
+    "unit": "Unit",
     "value": "Rate (micros/unit)",
     "note": "Note",
     "delete": "Delete",

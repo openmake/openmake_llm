@@ -42,6 +42,7 @@ import { ModeMenu, ModeSegmented, type ModeToggle } from "@/components/chat/comp
 import { ComposerAttachments } from "@/components/chat/composer-attachments";
 import { LongRunningToggle } from "@/components/chat/composer-long-running";
 import { useLongRunningDefaults } from "@/lib/agent-task-long-running";
+import { useAuthBusy } from "@/lib/use-auth-busy";
 
 // 슬래시 스킬 호출: "/" + 공백없는 단일 토큰일 때만 드롭다운 표시.
 const SLASH_PATTERN = /^\/(\S*)$/;
@@ -114,6 +115,8 @@ function readFileBase64(file: File): Promise<string> {
 export function Composer() {
   const t = useTranslations("composer");
   const tSettings = useTranslations("settings");
+  const tBusy = useTranslations("authBusy");
+  const authBusy = useAuthBusy();
   const { sendChat, abort, startAgentTask, delegateAgentTask } = useChatSocket();
   const router = useRouter();
   const [text, setText] = useState("");
@@ -1212,7 +1215,7 @@ export function Composer() {
       {isGuest && (
         <p className="mt-2 flex items-center justify-center gap-1 text-center text-[11px] text-muted">
           <Lock className="h-3 w-3 shrink-0" aria-hidden />
-          {tSettings("guestModelNotice")}
+          {authBusy ? tBusy("note") : tSettings("guestModelNotice")}
         </p>
       )}
       {/* 안내 문구 — 대화 중에만(빈 화면의 가운데 입력창 아래에는 빠른 시작 카드가 온다). 크기는 시안 .x-disc 12/1.45 */}

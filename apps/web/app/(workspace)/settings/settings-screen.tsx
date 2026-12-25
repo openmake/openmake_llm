@@ -55,6 +55,7 @@ import { useEnabledWebAddons } from "@/addons/registry";
 import { useErrorText } from "@/lib/error-text";
 import { confirmDialog } from "@/lib/confirm-dialog";
 import { useDictationSupported } from "@/lib/speech-dictation";
+import { useAuthBusy } from "@/lib/use-auth-busy";
 
 /* ── 탭 정의 ────────────────────────────────────────────── */
 /**
@@ -249,6 +250,8 @@ export default function SettingsPage() {
   const setPrivacyPrefs = useAppStore((s) => s.setPrivacyPrefs);
   // 게스트(비로그인)는 기본 모델만 사용 가능 — 외부 provider(Ollama/OpenRouter)는 가입 이용자 전용.
   const isGuest = !useAppStore((s) => s.auth.currentUser);
+  const authBusy = useAuthBusy();
+  const tBusy = useTranslations("authBusy");
   const currentUserIdForModels = useAppStore((s) => s.auth.currentUser?.id ?? null);
   const { data: modelsData } = useChatModels(activeTab === "model"); // 기본 모델을 고르는 탭에서만 쓴다
   // 기본 모델은 2단계 선택(provider → model)으로 노출 — components/model-picker.tsx 공용
@@ -775,7 +778,7 @@ export default function SettingsPage() {
                           {modelsData?.defaultModel ? ` · ${modelsData.defaultModel}` : ""}
                         </div>
                         <p className="rounded-md border border-border bg-surface-2/60 px-3 py-2 text-xs leading-relaxed text-muted">
-                          {tSettings("guestModelNotice")}
+                          {authBusy ? tBusy("note") : tSettings("guestModelNotice")}
                         </p>
                       </div>
                     ) : prefs && allModels.length ? (

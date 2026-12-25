@@ -162,7 +162,8 @@ export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () =>
         {isAdmin && <p>{t("admin")}</p>}
         <p className="font-medium text-fg">{!data.collecting ? t("alreadyOff", values) : readOnly ? null : t("start")}</p>
       </div>
-      {error && <p role="alert" className="mt-3 text-xs text-danger">{error}</p>}
+      {/* 답만 잃고 서버는 적었으면 못 저장했다는 말을 남기지 않는다 */}
+      {error && !seen && <p role="alert" className="mt-3 text-xs text-danger">{error}</p>}
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
         <Button variant="ghost" className="mr-auto" aria-expanded={full} onClick={() => setFull(!full)}>{t(full ? "showSummary" : "showFull")}</Button>
         {readOnly ? (
