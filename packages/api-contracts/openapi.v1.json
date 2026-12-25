@@ -7123,7 +7123,7 @@
                   },
                   "target": {
                     "type": "string",
-                    "description": "도구 이름 — tool_guide 일 때만, 꼭 보낸다"
+                    "description": "도구 이름 — tool_guide 일 때만, 꼭 보낸다. 글의 맨 앞에 붙고 글자 수에 든다"
                   },
                   "text": {
                     "type": "string",
