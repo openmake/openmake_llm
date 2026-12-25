@@ -15,6 +15,7 @@ import { useTranslations } from "next-intl";
 import { Check, X, Loader2, Wand2, Package, Library } from "lucide-react";
 import { Button, Badge, Card } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 import { notify } from "@/lib/toast";
 import { DiffView } from "@/components/chat/diff-view";
 import { CATEGORY_KEYS, type Translate } from "@/lib/skill-categories";
@@ -74,6 +75,7 @@ type RewriteState =
 
 export function SkillDrafts({ onRefreshAction, targetId }: { onRefreshAction?: () => void; targetId?: string }) {
   const t = useTranslations("skillLibrary");
+  const errorText = useErrorText();
   const [drafts, setDrafts] = useState<Skill[]>([]);
   const [loading, setLoading] = useState(true);
   // 설치 시 적응 Phase 3 — 재작성 제안은 diff 를 확인하고 명시 적용할 때만 반영된다
@@ -159,7 +161,7 @@ export function SkillDrafts({ onRefreshAction, targetId }: { onRefreshAction?: (
       await loadDrafts();
       onRefreshAction?.();
     } catch (err) {
-      notify({ tone: "error", message: t("draft.bulk.failed"), detail: err instanceof Error ? err.message : t("genericError") });
+      notify({ tone: "error", message: t("draft.bulk.failed"), detail: errorText(err, t("genericError"))});
     } finally {
       setBulkBusy(false);
     }
@@ -171,7 +173,7 @@ export function SkillDrafts({ onRefreshAction, targetId }: { onRefreshAction?: (
       await loadDrafts();
       onRefreshAction?.();
     } catch (err) {
-      notify({ tone: "error", message: t("draft.approveFailed"), detail: err instanceof Error ? err.message : t("genericError") });
+      notify({ tone: "error", message: t("draft.approveFailed"), detail: errorText(err, t("genericError"))});
     }
   }
 
@@ -201,7 +203,7 @@ export function SkillDrafts({ onRefreshAction, targetId }: { onRefreshAction?: (
       await loadDrafts();
     } catch (err) {
       setRewrites((m) => ({ ...m, [skillId]: { state: "failed" } }));
-      notify({ tone: "error", message: t("draft.rewrite.applyFailed"), detail: err instanceof Error ? err.message : t("genericError") });
+      notify({ tone: "error", message: t("draft.rewrite.applyFailed"), detail: errorText(err, t("genericError"))});
     }
   }
 
@@ -219,7 +221,7 @@ export function SkillDrafts({ onRefreshAction, targetId }: { onRefreshAction?: (
       await ApiClient.post(`/api/agents/skills/${skillId}/reject`, {});
       await loadDrafts();
     } catch (err) {
-      notify({ tone: "error", message: t("draft.rejectFailed"), detail: err instanceof Error ? err.message : t("genericError") });
+      notify({ tone: "error", message: t("draft.rejectFailed"), detail: errorText(err, t("genericError"))});
     }
   }
 

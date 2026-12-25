@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -128,7 +128,12 @@ export function DesktopAppDownloads() {
         </CardHeader>
         <CardContent>
           <ul className="list-disc space-y-2 pl-5 text-sm text-fg-2">
-            {blocks.map(({ key }) => <li key={key}>{t(`install.${key}`)}</li>)}
+            {blocks.map(({ key }) => (
+              <Fragment key={key}>
+                <li>{t(`install.${key}`)}</li>
+                {key === "native" && <li>{t("install.nativeReplace")}</li>}
+              </Fragment>
+            ))}
             <li>
               {t.rich("install.apiKey", {
                 link: (chunks) => <Link href="/api-access" className="text-accent underline">{chunks}</Link>,

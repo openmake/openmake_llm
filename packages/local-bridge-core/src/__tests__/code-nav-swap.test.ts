@@ -28,22 +28,29 @@ afterEach(() => { jest.restoreAllMocks(); fs.rmSync(tmp, { recursive: true, forc
 
 const swapDir = (): void => { fs.renameSync(path.join(root, 'sub'), path.join(root, 'old')); fs.symlinkSync(path.join(out, 'sub'), path.join(root, 'sub')); };
 const swapFile = (): void => { fs.rmSync(path.join(root, 'sub/a.txt')); fs.symlinkSync(path.join(out, 'sub/a.txt'), path.join(root, 'sub/a.txt')); };
-/** n 번째 폴더를 읽은 직후 바꿔치기한다 — 1 은 `sub` 를 읽기 전, 2 는 다 훑은 뒤. */
-function swapAfterReaddir(swap: () => void, n: number): void {
+/**
+ * 연결 폴더의 `dir` 을 읽은 직후 한 번 바꿔치기한다 — `.` 은 `sub` 를 읽기 전, `sub` 는 다 훑은 뒤. 부른 횟수로 세지 않는다: fs 는 같은 작업자의 시험
+ * 파일끼리 한 객체라, 앞 파일이 띄운 명령의 뒷정리(`pruneExecCaches`)가 여기서 폴더를 읽으면 바꿔치기가 앞당겨졌다.
+ */
+function swapAfterReading(swap: () => void, dir: string): void {
     const readdir = fsp.readdir.bind(fsp) as (...a: unknown[]) => Promise<unknown>;
-    let calls = 0;
-    jest.spyOn(fsp, 'readdir').mockImplementation((async (...a: unknown[]) => { const r = await readdir(...a); if (++calls === n) swap(); return r; }) as never);
+    let done = false;
+    jest.spyOn(fsp, 'readdir').mockImplementation((async (...a: unknown[]) => {
+        const r = await readdir(...a);
+        if (!done && a[0] === path.join(root, dir)) { done = true; swap(); }
+        return r;
+    }) as never);
 }
-const SWAPS = [['훑은 뒤 폴더', swapDir, 2], ['훑은 뒤 파일', swapFile, 2], ['훑는 도중 폴더', swapDir, 1]] as const;
+const SWAPS = [['훑은 뒤 폴더', swapDir, 'sub'], ['훑은 뒤 파일', swapFile, 'sub'], ['훑는 도중 폴더', swapDir, '.']] as const;
 
 posix('code_nav — 훑은 뒤 바꿔치기(F-3)', () => {
-    it.each(SWAPS)('grep: %s 자리를 폴더 밖 심링크로 바꾸면 그 내용을 돌려주지 않는다', async (_n, swap, n) => {
-        swapAfterReaddir(swap, n);
+    it.each(SWAPS)('grep: %s 자리를 폴더 밖 심링크로 바꾸면 그 내용을 돌려주지 않는다', async (_n, swap, dir) => {
+        swapAfterReading(swap, dir);
         expect((await runCodeNav(root, root, { op: 'grep', pattern: 'needle' })).matches).toEqual(['top.txt:1:needle top']);
     });
 
-    it.each(SWAPS)('files: %s 자리를 바꾸면 그 이름과 줄 수를 싣지 않는다', async (_n, swap, n) => {
-        swapAfterReaddir(swap, n);
+    it.each(SWAPS)('files: %s 자리를 바꾸면 그 이름과 줄 수를 싣지 않는다', async (_n, swap, dir) => {
+        swapAfterReading(swap, dir);
         expect((await runCodeNav(root, root, { op: 'files' })).files).toEqual([{ path: 'top.txt', lines: 1 }]);
     });
 

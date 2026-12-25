@@ -20,6 +20,7 @@ import { createLogger } from '../utils/logger';
 import { getModelForRole } from '../config/model-roles';
 import { resolveLocalCapabilities } from '../config/model-defaults';
 import { getLocalModels, findLocalModel, LOCAL_MODEL_ROLES, type LocalModelRole } from '../config/local-models';
+import { localModelUnavailableCode, type LocalModelUnavailableCode } from '../config/local-model-unavailable';
 import { requireAuth, requireAdmin, optionalAuth } from '../auth';
 import { getModelHealthMonitor } from '../services/model-health-monitor';
 import { ExternalKeysRepository } from '../data/repositories/external-keys-repo';
@@ -79,6 +80,8 @@ router.get('/models', optionalAuth, asyncHandler(async (req: Request, res: Respo
         available?: boolean;
         /** 비가용 사유 — UI tooltip. */
         unavailableReason?: string;
+        /** 비가용 사유의 코드 — 화면이 제 언어로 옮긴다 */
+        unavailableCode?: LocalModelUnavailableCode;
         isFree?: boolean;
         pricing?: { input: number; output: number };
     };
@@ -127,6 +130,7 @@ router.get('/models', optionalAuth, asyncHandler(async (req: Request, res: Respo
         if (m.available === false) {
             entry.available = false;
             entry.unavailableReason = m.unavailableReason || 'unavailable';
+            entry.unavailableCode = localModelUnavailableCode(m);
         }
         return entry;
     });

@@ -117,7 +117,7 @@ describe('POST /api/chat/structured — 대화 기록 영속화', () => {
         expect(res.body.error).toEqual({
             code: 'RATE_LIMITED',
             message: quotaErr.message,
-            details: { quotaType: 'hourly', used: 1200, limit: 1000, retryAfter: 1800, approvalRequestId: 'req-1' },
+            details: { reason: 'QUOTA_EXCEEDED', quotaType: 'hourly', used: 1200, limit: 1000, retryAfter: 1800, approvalRequestId: 'req-1' },
         });
     });
 

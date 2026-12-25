@@ -16,7 +16,7 @@
  */
 import { Router, type Request } from 'express';
 import { z } from 'zod';
-import { success } from '../../../utils/api-response';
+import { because, success } from '../../../utils/api-response';
 import { AppError, asyncHandler, ValidationError } from '../../../utils/error-handler';
 import { createLogger } from '../../../utils/logger';
 import { getPool } from '../../../runtime-ports/db-access';
@@ -56,7 +56,7 @@ const defaultDeps: RegistryRouteDeps = {
 function userId(req: Request): string {
     const u = req.user as { id?: unknown; userId?: unknown } | undefined;
     const id = u?.userId ?? u?.id;
-    if (id === undefined || id === null) throw new AppError('인증이 필요합니다', 401, true, 'UNAUTHORIZED');
+    if (id === undefined || id === null) throw new AppError('인증이 필요합니다', 401, true, 'UNAUTHORIZED', because('AUTH_REQUIRED'));
     return String(id);
 }
 

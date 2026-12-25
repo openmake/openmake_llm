@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import type { ApiSuccess } from "@openmake/shared-types";
-import { ApiClient, csrfHeaders } from "@/lib/api-client";
+import { ApiClient, csrfHeaders, responseError } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { CATEGORY_KEYS, type Translate } from "@/lib/skill-categories";
 import { extensionWorkspacePath, matchesExtensionSearch } from "@/lib/extensions-workspace";
@@ -307,8 +307,7 @@ function AutoCreateForm({
       });
 
       if (!resp.ok || !resp.body) {
-        const errText = await resp.text().catch(() => t("serverError"));
-        setFormError(t("failedStatus", { status: resp.status, error: errText }));
+        setFormError(t("failedStatus", { status: resp.status, error: errorText(responseError(resp.status, await resp.json().catch(() => null)), t("serverError")) }));
         setGenerating(false);
         setProgress(null);
         return;
@@ -343,8 +342,7 @@ function AutoCreateForm({
               await onSaved();
               return;
             } else if (eventName === "error") {
-              const errMsg = ((parsed as { error?: { message?: string } }).error?.message) || t("auto.generateFailed");
-              setFormError(errMsg);
+              setFormError(errorText(responseError(Number(parsed.status), parsed), t("auto.generateFailed")));
               cleanup();
               setGenerating(false);
               setProgress(null);
@@ -485,6 +483,7 @@ function SkillCard({
 /* ── 메인 페이지 ──────────────────────────────────────────── */
 export function SkillWorkspacePanel({ view, query, itemId, edit, refreshKey, onRefresh, onInstall }: ExtensionWorkspacePanelProps) {
   const t = useTranslations("skillLibrary");
+  const errorText = useErrorText();
   const workspaceText = useTranslations("extensionWorkspace");
   const router = useRouter();
   const [skills, setSkills] = useState<Skill[]>([]);
@@ -569,7 +568,7 @@ export function SkillWorkspacePanel({ view, query, itemId, edit, refreshKey, onR
       await ApiClient.del(`/api/agents/skills/${skill.id}`);
       await loadSkills();
     } catch (err) {
-      notify({ tone: "error", message: t("deleteFailed"), detail: err instanceof Error ? err.message : t("genericError") });
+      notify({ tone: "error", message: t("deleteFailed"), detail: errorText(err, t("genericError"))});
     }
   }
 
@@ -583,7 +582,7 @@ export function SkillWorkspacePanel({ view, query, itemId, edit, refreshKey, onR
         setAssignedIds((prev) => new Set(prev).add(skill.id));
       }
     } catch (err) {
-      notify({ tone: "error", message: t("assignFailed"), detail: err instanceof Error ? err.message : t("genericError") });
+      notify({ tone: "error", message: t("assignFailed"), detail: errorText(err, t("genericError"))});
     }
   }
 

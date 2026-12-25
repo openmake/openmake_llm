@@ -94,7 +94,7 @@ export const mcpRouter = Router();
       const user = req.user;
 
       if (!user) {
-          res.status(401).json(unauthorized('인증이 필요합니다'));
+          res.status(401).json(unauthorized());
           return;
       }
 

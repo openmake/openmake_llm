@@ -23,6 +23,7 @@ import { ModelAssignmentsSection } from "@/components/settings/model-assignments
 import { GatewayModelsCard } from "@/components/admin/gateway-models-card";
 import { useErrorText } from "@/lib/error-text";
 import { confirmDialog } from "@/lib/confirm-dialog";
+import { useProviderName } from "@/lib/provider-name";
 
 /* ── 타입 (백엔드 /api/admin/server-external-keys) ── */
 interface ServerKeyRow {
@@ -50,6 +51,7 @@ function ServerKeyForm({ providers, onSaved }: {
 }) {
   const t = useTranslations("adminModelRoles");
   const errorText = useErrorText();
+  const providerName = useProviderName();
   const [providerId, setProviderId] = useState(providers[0]?.id ?? "");
   const [apiKey, setApiKey] = useState("");
   const [dailyLimit, setDailyLimit] = useState("100000");
@@ -78,7 +80,7 @@ function ServerKeyForm({ providers, onSaved }: {
       <div className="flex flex-col gap-2 sm:flex-row">
         <select className={selectCls} value={providerId} onChange={(e) => setProviderId(e.target.value)} aria-label={t("keyForm.provider")}>
           {providers.map((p) => (
-            <option key={p.id} value={p.id}>{p.displayName}</option>
+            <option key={p.id} value={p.id}>{providerName(p.id, p.displayName)}</option>
           ))}
         </select>
         <input

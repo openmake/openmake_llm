@@ -102,6 +102,8 @@ export const CONVERSATION_LIMITS = {
     SESSION_DETAIL_MESSAGES: parseInt(process.env.CONVERSATION_SESSION_DETAIL_MESSAGES || '500', 10),
     /** 세션 목록 기본 조회 수 (user/anon) */
     SESSION_LIST_DEFAULT: parseInt(process.env.CONVERSATION_SESSION_LIST_DEFAULT || '50', 10),
+    /** 대화 목록·검색의 limit 상한 — 한 대화마다 메시지를 LIST_MESSAGES_PER_SESSION 개까지 함께 읽는다. 웹이 쓰는 가장 큰 값은 100(대화 기록) */
+    SESSION_LIST_MAX: parseInt(process.env.CONVERSATION_SESSION_LIST_MAX || '200', 10),
     /** getMessages() 기본 조회 수 */
     MESSAGES_DEFAULT: parseInt(process.env.CONVERSATION_MESSAGES_DEFAULT || '200', 10),
     /** getMessages() 최대 조회 상한(cap) */

@@ -5,12 +5,23 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ArrowRight, LoaderCircle } from "lucide-react";
-import { ApiClient, ApiError } from "@/lib/api-client";
+import { ApiClient } from "@/lib/api-client";
 import { gaEvent, GA_EVENTS } from "@/lib/analytics";
+import { fieldChange, NO_FORM_ERRORS, useFormErrors, type FormErrors, type FormShape } from "@/lib/form-errors";
+import { usePasswordRules } from "@/lib/password-rules";
+import { AuthField } from "@/components/auth/auth-field";
 import { Button } from "@/components/ui/primitives";
+
+type Field = "username" | "email" | "password" | "birthDate";
+const FORM: FormShape<Field> = {
+  fields: { username: "text", email: "email", password: "password", birthDate: "date" },
+  reasons: { EMAIL_INVALID: "email", EMAIL_ALREADY_REGISTERED: "email", PASSWORD_POLICY: "password", GUARDIAN_EMAIL_REQUIRED: "birthDate" },
+};
 
 export default function RegisterPage() {
   const t = useTranslations("auth.register");
+  const formErrors = useFormErrors(FORM);
+  const passwordRules = usePasswordRules();
   const router = useRouter();
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
@@ -19,15 +30,21 @@ export default function RegisterPage() {
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [agreedToPrivacy, setAgreedToPrivacy] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<FormErrors<Field>>(NO_FORM_ERRORS);
+  const change = fieldChange(setErrors);
 
   const submit = async () => {
     if (!agreedToTerms || !agreedToPrivacy) {
-      setError(t("agreementRequired"));
+      setErrors({ banner: t("agreementRequired"), fields: {} });
+      return;
+    }
+    const problem = passwordRules.problem(password);
+    if (problem) {
+      setErrors({ banner: null, fields: { password: problem } });
       return;
     }
     setLoading(true);
-    setError(null);
+    setErrors(NO_FORM_ERRORS);
     try {
       await ApiClient.post("/api/auth/register", {
         username,
@@ -40,7 +57,7 @@ export default function RegisterPage() {
       gaEvent(GA_EVENTS.signUp, { method: "password" });
       router.push("/login");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t("registerFailed"));
+      setErrors(formErrors(err, t("registerFailed")));
     } finally {
       setLoading(false);
     }
@@ -64,49 +81,53 @@ export default function RegisterPage() {
           }}
           className="rounded-xl border border-border bg-surface p-6 shadow-2"
         >
-          {error && (
-            <div className="mb-4 rounded-md bg-danger-soft px-3 py-2 text-xs text-danger">
-              {error}
+          {errors.banner && (
+            <div role="alert" className="mb-4 rounded-md bg-danger-soft px-3 py-2 text-xs text-danger">
+              {errors.banner}
             </div>
           )}
 
-          <label className="block text-xs font-medium text-fg-2">{t("nameLabel")}</label>
-          <input
+          <AuthField
+            label={t("nameLabel")}
+            error={errors.fields.username}
             type="text"
             required
             value={username}
-            onChange={(e) => setUsername(e.target.value)}
+            onChange={change("username", setUsername)}
             placeholder={t("namePlaceholder")}
-            className="mt-1.5 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg outline-none transition placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-[var(--accent-ring)]"
           />
 
-          <label className="mt-4 block text-xs font-medium text-fg-2">{t("emailLabel")}</label>
-          <input
+          <AuthField
+            label={t("emailLabel")}
+            error={errors.fields.email}
+            className="mt-4"
             type="email"
             required
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={change("email", setEmail)}
             placeholder="you@example.com"
-            className="mt-1.5 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg outline-none transition placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-[var(--accent-ring)]"
           />
 
-          <label className="mt-4 block text-xs font-medium text-fg-2">{t("passwordLabel")}</label>
-          <input
+          <AuthField
+            label={t("passwordLabel")}
+            hint={passwordRules.hint}
+            error={errors.fields.password}
+            className="mt-4"
             type="password"
             required
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={change("password", setPassword)}
             placeholder="••••••••"
-            className="mt-1.5 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg outline-none transition placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-[var(--accent-ring)]"
           />
 
-          <label className="mt-4 block text-xs font-medium text-fg-2">{t("birthDateLabel")}</label>
-          <input
+          <AuthField
+            label={t("birthDateLabel")}
+            error={errors.fields.birthDate}
+            className="mt-4"
             type="date"
             required
             value={birthDate}
-            onChange={(e) => setBirthDate(e.target.value)}
-            className="mt-1.5 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg outline-none transition focus:border-accent focus:ring-2 focus:ring-[var(--accent-ring)]"
+            onChange={change("birthDate", setBirthDate)}
           />
 
           <div className="mt-4 space-y-2.5">

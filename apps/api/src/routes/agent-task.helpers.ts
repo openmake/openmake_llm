@@ -156,8 +156,10 @@ export function toPublicTask(t: Record<string, unknown>) {
     void create_idempotency_key; void terminal_notify_pending; // 내부 운영 컬럼(174) — 응답에서 제외
     void lease_owner; void lease_until; void in_flight_tool_call_id; // 내부 운영 컬럼(172·176) — 서버 이름이 드러난다
     void schedule_id; // 내부 연결 컬럼(235) — 다시 도는 실행이 예약을 찾는 데만 쓴다. 응답 계약을 바꾸지 않는다
-    const fileMetas = Array.isArray(input_files)
-        ? (input_files as AgentTaskInputFile[]).map((f) => ({ name: f?.name, type: f?.type, size: f?.size }))
+    // 맡긴 대화의 자료(turnContext)는 사용자가 붙인 파일이 아니다 — 목록에 싣지 않고, 그것뿐이면 첨부가 없는 작업과 같다
+    const attached = Array.isArray(input_files) ? (input_files as AgentTaskInputFile[]).filter((f) => !f?.turnContext) : [];
+    const fileMetas = attached.length > 0 || (Array.isArray(input_files) && input_files.length === 0)
+        ? attached.map((f) => ({ name: f?.name, type: f?.type, size: f?.size }))
         : undefined;
     // resume 라우트가 허용하는 범위와 일치 — failed/cancelled + checkpoint. (웹 Resume 버튼은 여기에
     // RESUMABLE_ERROR_CODES 를 추가로 거르므로 cancelled 포함이 웹 노출을 바꾸지 않는다.)

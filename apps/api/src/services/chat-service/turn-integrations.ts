@@ -131,6 +131,11 @@ export interface ChatTurnIntegration {
      */
     prepareTurnContext?(input: TurnContextInput): Promise<TurnContextContribution | undefined>;
     /**
+     * 이 대화에 연결된 자료가 어느 것인가(통합 안의 식별자) — 지금 이 사용자가 읽을 수 있을 때만. 연결이 없거나 권한을 잃었으면 undefined.
+     * 맡긴 작업에 저장된 자료를 다시 돌 때 계속 써도 되는지 이 값으로 견준다 — 이 훅이 없는 통합의 자료는 작업에 넘기지 않는다.
+     */
+    contextSource?(userId: string, sessionId: string): Promise<string | undefined>;
+    /**
      * 이 세션이 이 통합의 "메모리 격리" 세션인가 — true 면 그 대화의 사용자 메시지를 전역 메모리
      * (`user_memories`)로 쓰지 않는다(자동 형성·과거 백필 모두). 예: 문서 작업공간에 연결된 대화의
      * 문맥이 일반 채팅으로 새 나가지 않게 한다. 판정 실패는 호출부가 fail-closed 로 격리 처리한다.
@@ -346,17 +351,18 @@ export function collectContextRefs(msg: Record<string, unknown>): Record<string,
 
 /**
  * 모든 통합의 턴 전 컨텍스트를 모은다 — 기능 훅 게이트(관리자 토글·상태 확인)를 통과한 통합만, 통합마다 시간 상한을 두고, 실패·초과한 통합은 건너뛴다(채팅은 계속).
- * 출처 번호는 통합 순서대로 이어 붙도록 각 통합에 오프셋을 넘긴다.
+ * 출처 번호는 통합 순서대로 이어 붙도록 각 통합에 오프셋을 넘긴다. only 를 주면 그 통합들의 것만 모은다.
  */
 export async function collectTurnContexts(
     input: Omit<TurnContextInput, 'sourceOffset'> & { sourceOffset?: number },
+    only?: { has(integrationId: string): boolean },
 ): Promise<{ contextBlock: string; sources: import('../../tools/web-search/types').SearchSourceRef[]; systemPromptPart: string }> {
     const sources: import('../../tools/web-search/types').SearchSourceRef[] = [];
     const blocks: string[] = [];
     const systemPromptParts: string[] = [];
     let offset = input.sourceOffset ?? 0;
     for (const integration of getChatTurnIntegrations()) {
-        if (!integration.prepareTurnContext) continue;
+        if (!integration.prepareTurnContext || (only && !only.has(integration.id))) continue;
         // 시간 상한이 먼저 끝나면 표시 — 버려진 준비(IIFE)는 계속 돌지만, 게이트가 늦게 풀려도 prepareTurnContext 를 부르지 않는다.
         // 이미 시작된 prepareTurnContext 를 멈추는 것은 범위 밖이다(통합 계약에 취소 신호가 없다)
         let timedOut = false;
@@ -384,6 +390,21 @@ export async function collectTurnContexts(
         }
     }
     return { contextBlock: blocks.join('\n\n'), sources, systemPromptPart: systemPromptParts.join('\n\n') };
+}
+
+/**
+ * 이 대화의 자료가 지금 어디서 오는가 — 게이트를 지난 통합마다의 식별자(자료가 없는 통합은 빠진다). 같은 대화·사용자에 대해 앞서 받은 값과 다르면
+ * 자료가 바뀌었거나 더는 읽을 수 없다. 확인하지 못하면 던진다(호출부가 읽을 수 없다고 본다).
+ */
+export async function collectContextSources(userId: string, sessionId: string): Promise<Map<string, string>> {
+    const found = new Map<string, string>();
+    for (const integration of getChatTurnIntegrations()) {
+        if (!integration.contextSource) continue;
+        const source = await withTurnContextTimeout((async () => ((await integrationGate(integration.id, userId)).allowed
+            ? integration.contextSource!(userId, sessionId) : undefined))(), integration.id, () => undefined);
+        if (source) found.set(integration.id, source);
+    }
+    return found;
 }
 
 /**

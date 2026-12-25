@@ -12,12 +12,14 @@ import { FileCode2, LoaderCircle, Pause, CircleCheck, CircleX, Download, FileTex
 import { SteeringInput } from "@/components/chat/steering-input";
 import { DiffView } from "@/components/chat/diff-view";
 import { AutoDelegationNotice } from "@/components/chat/auto-delegation-notice";
+import { useErrorText } from "@/lib/error-text";
 import { loadSessionIntoStore } from "@/lib/session-loader";
 import { appendAnonSessionId } from "@/lib/anon-session";
 import { useAppStore, type PendingApproval, type AgentTaskState } from "@/lib/store";
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { failureLabelKey, failureNextKey } from "@/lib/agent-task-failure";
+import { useTaskStepName } from "@/lib/task-step-name";
 import { retryAtOf, useDeniedLabel, useRetryNow } from "@/lib/tool-denial-labels";
 import { orchestratorFailureMessage, formatElapsed, hasRunningTask, showOrchestratorBanner } from "@/lib/orchestrator-task-display";
 import { QUEUE_POSITION_POLL_MS, FAILURE_REASON_MAX_CHARS } from "@/lib/constants/ui-limits";
@@ -56,6 +58,7 @@ const INLINE_ARGS_SUMMARY_MAX_CHARS = 90;
 /** 에이전트 작업 승인 대기 — 채팅 인라인 승인/거절 버튼 (paused task). */
 function InlineApprovals({ approvals }: { approvals: PendingApproval[] }) {
   const t = useTranslations("chat");
+  const errorText = useErrorText();
   const tApprovals = useTranslations("approvals");
   const setChatHistory = useAppStore((s) => s.setChatHistory);
   const [busy, setBusy] = useState<string | null>(null);
@@ -81,7 +84,7 @@ function InlineApprovals({ approvals }: { approvals: PendingApproval[] }) {
       await fn();
       removeApproval(a);
     } catch (e) {
-      notify({ tone: "error", message: t("approvals.processFailed", { error: e instanceof Error ? e.message : t("approvals.errorFallback") }) });
+      notify({ tone: "error", message: t("approvals.processFailed", { error: errorText(e, t("approvals.errorFallback"))}) });
     } finally {
       setBusy(null);
     }
@@ -105,7 +108,7 @@ function InlineApprovals({ approvals }: { approvals: PendingApproval[] }) {
         prev.map((m) => (m.taskId === a.taskId ? { ...m, approvals: keepStillPending(m.approvals ?? [], res?.data?.pending) } : m)),
       );
     } catch (e) {
-      notify({ tone: "error", message: t("approvals.processFailed", { error: e instanceof Error ? e.message : t("approvals.errorFallback") }) });
+      notify({ tone: "error", message: t("approvals.processFailed", { error: errorText(e, t("approvals.errorFallback"))}) });
     } finally {
       setBusy(null);
     }
@@ -547,8 +550,10 @@ function QueuePosition({ taskId }: { taskId: string }) {
 
 function AgentTaskCard({ task, approvals, taskId }: { task: AgentTaskState; approvals?: PendingApproval[]; taskId?: string }) {
   const t = useTranslations("chat");
+  const errorText = useErrorText();
   const ta = useTranslations("agentTasks");
   const deniedLabel = useDeniedLabel();
+  const stepName = useTaskStepName();
   // 서킷 차단의 남은 시간 기준 — 서버가 그 진행 알림을 낸 시각(lastStep.at)
   const lastDenial = task.lastStep?.denial;
   const lastSince = task.lastStep?.at;
@@ -592,7 +597,7 @@ function AgentTaskCard({ task, approvals, taskId }: { task: AgentTaskState; appr
           <p className="truncate font-mono text-[11px] text-faint">
             {task.lastStep.toolName
               ? <><Wrench className="mr-1 inline h-3 w-3 align-[-1px]" />{task.lastStep.toolName}</>
-              : <><Pencil className="mr-1 inline h-3 w-3 align-[-1px]" />{task.lastStep.stepType}</>}
+              : <><Pencil className="mr-1 inline h-3 w-3 align-[-1px]" />{stepName(task.lastStep.stepType)}</>}
             {/* 실행하지 않은 호출 — 서버가 실은 거절 표지만 본다(작업 화면 스텝 줄과 같은 문구). 없으면 종전 그대로 */}
             {task.lastStep.denial && <span className="text-warn" data-step-denied=""> · {deniedLabel(task.lastStep.denial, { since: lastSince, now: retryNow })}</span>}
             {task.lastStep.preview ? ` · ${task.lastStep.preview.slice(0, 80)}` : ""}
@@ -635,7 +640,7 @@ function AgentTaskCard({ task, approvals, taskId }: { task: AgentTaskState; appr
                   onClick={() => void ApiClient.download(
                     `/api/agent-tasks/${taskId ?? ""}/files/download?path=${encodeURIComponent(f)}`,
                     f.split("/").pop() || f,
-                  ).catch((e) => notify({ tone: "error", message: t("agentTask.downloadFailed", { error: e instanceof Error ? e.message : "error" }) }))}
+                  ).catch((e) => notify({ tone: "error", message: t("agentTask.downloadFailed", { error: errorText(e, "error")}) }))}
                   className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-2 px-2.5 py-1 text-xs font-medium text-fg-2 hover:bg-surface-3 disabled:opacity-50"
                 >
                   <FileText className="h-3 w-3" /> {f}
@@ -918,6 +923,7 @@ function fallbackReasonKey(code?: string): string | null {
 
 export function MessageList() {
   const t = useTranslations("chat");
+  const errorText = useErrorText();
   const chatHistory = useAppStore((s) => s.chatHistory);
   const isGenerating = useAppStore((s) => s.isGenerating);
   const requestResend = useAppStore((s) => s.requestResend);
@@ -1033,7 +1039,7 @@ export function MessageList() {
       // 분기한 대화는 다음 답변이 끝날 때까지 "최근 대화" 목록에 없다 — 헤더 제목은 응답의 제목으로
       if (newId) await loadSessionIntoStore(newId, { title: r?.data?.session?.title ?? undefined });
     } catch (err) {
-      notify({ tone: "error", message: t("branchFailed", { error: err instanceof Error ? err.message : "" }) });
+      notify({ tone: "error", message: t("branchFailed", { error: errorText(err, "")}) });
     }
   };
   // 직전 사용자 질문 지점부터 히스토리를 되감고 재전송 요청(처리는 Composer).

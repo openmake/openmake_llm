@@ -21,6 +21,10 @@ const CANDIDATE_REF = "candidate:";
 const EMPTY = { surface: "", kind: "", scopeType: "", scopeId: "", target: "", text: "", boundary: "", rationale: "" };
 type Draft = typeof EMPTY;
 
+/** 범위 칸의 안내 — 코드 에이전트는 에이전트 이름이 둘뿐이고, 모델 이름을 사용자의 PC 에서 한 번 더 맞춰 본다(서버는 두 이름을 검사하지 않는다) */
+const scopeHint = (surface: string, type: string | undefined) =>
+  surface === "code_agent" ? (type === "agent" ? "codeAgent" : "codeAgentModel") : type === "agent" ? "agent" : "model";
+
 /** 그 길이 없는 서버면 아무것도 그리지 않는다 */
 export function CandidateWrite() {
   const { t } = useRsiFormat();
@@ -111,7 +115,7 @@ function WriteForm({ options, criticModel, stopped, draft, onDraft }: { options:
               <Field name={t("write.scopeType")}>
                 {(ids) => <NativeSelect {...ids} name="scopeType" value={scopeType} onChange={(e) => { onDraft({ ...draft, scopeType: e.target.value, scopeId: "" }); setError(null); }}>{surface.scope_types.map((s) => <option key={s} value={s}>{label("scopeTypes", s)}</option>)}</NativeSelect>}
               </Field>
-              <Field name={t("detail.scope")} hint={listed ? undefined : t(`write.scopeHint.${scopeType === "agent" ? "agent" : "model"}`)}>
+              <Field name={t("detail.scope")} hint={listed ? undefined : t(`write.scopeHint.${scopeHint(surface.surface, scopeType)}`)}>
                 {(ids) => listed
                   ? <NativeSelect {...ids} name="scopeId" className="font-mono" value={scopeId} onChange={set("scopeId")}>{surface.task_types.map((s) => <option key={s} value={s}>{s}</option>)}</NativeSelect>
                   : <Input {...ids} name="scopeId" className="font-mono" value={draft.scopeId} onChange={set("scopeId")} />}

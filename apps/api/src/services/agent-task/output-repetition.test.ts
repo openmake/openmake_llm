@@ -1,6 +1,7 @@
 import { detectOutputRepetition, cutRepeatedOutput, retryRepeatedAnswer, goalRequestsRepetition } from './output-repetition';
 import { OUTPUT_REPETITION_CUT_MARKER, getOutputRepetitionRetryNudge } from '../../prompts/agent-task-turn-loop';
 import { getAgentTaskSteeringInjection } from '../../prompts/agent-task-prompt';
+import { buildTaskTurnContext } from '../../prompts/agent-task-turn-context';
 import type { ChatMessage } from '../../llm/types';
 import { AGENT_TASK_TURN_LOOP } from '../../config/agent-task-turn-loop';
 
@@ -142,5 +143,11 @@ describe('goalRequestsRepetition — 사용자가 일부러 반복 출력을 시
         conv.push({ role: 'user', content: '같은 호출을 10번 반복했습니다. 다른 방법을 쓰세요.' });
         expect(goalRequestsRepetition(conv)).toBe(false);
         expect(goalRequestsRepetition([])).toBe(false);
+    });
+
+    it('목표 뒤에 붙은 대화 자료의 "N번 반복"은 사용자의 요청이 아니다', () => {
+        const document = buildTaskTurnContext({ evidence: '시험 절차: 같은 줄을 30번 반복해서 출력한다', instructions: '', userLang: 'ko' });
+        expect(goalRequestsRepetition(goal(`보고서를 써 줘\n\n${document}`))).toBe(false);
+        expect(goalRequestsRepetition(goal(`같은 줄을 30번 써 줘\n\n${document}`))).toBe(true);
     });
 });

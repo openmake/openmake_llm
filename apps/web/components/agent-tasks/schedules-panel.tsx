@@ -7,6 +7,7 @@ import { CalendarClock, Play, Plus, Trash2 } from "lucide-react";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { Button, Card } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 import { notify } from "@/lib/toast";
 
 interface ApiSchedule {
@@ -31,6 +32,7 @@ const DEFAULT_INTERVAL_MINUTES = 60;
 
 export function SchedulesPanel() {
   const t = useTranslations("agentTasks");
+  const errorText = useErrorText();
   const [schedules, setSchedules] = useState<ApiSchedule[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -58,7 +60,7 @@ export function SchedulesPanel() {
       await fn();
       await load();
     } catch (err) {
-      notify({ tone: "error", message: t("processFailed", { message: err instanceof Error ? err.message : t("error") }) });
+      notify({ tone: "error", message: t("processFailed", { message: errorText(err, t("error"))}) });
     } finally {
       setBusy(null);
     }

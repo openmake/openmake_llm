@@ -176,6 +176,19 @@ test('사람이 볼 것이 있는 후보(review): 교환비를 보이고 승인 
   } finally { await v.cleanup(); }
 });
 
+test('비용을 충분히 재지 못해 보류된 판정: 까닭을 적고, 재지 못한 토큰·지연을 0% 로 보이지 않는다', async () => {
+  const conditions = gate().conditions.map((c) => (c.id === 'cost' ? { ...c, result: 'hold' as const, reasons: ['cost_not_measured'] } : c));
+  const v = await open(detail({ gate: gate({ verdict: 'hold', conditions, numbers: { ...gate().numbers!, tokens_delta: null, latency_delta: null } }) }));
+  try {
+    const cost = v.window.document.querySelector('[data-condition="cost"]')!;
+    assert.equal(cost.getAttribute('data-result'), 'hold');
+    assert.ok(cost.textContent!.includes(t.reasons.cost_not_measured), cost.textContent!);
+    // 판정 기록의 수치 — 조건 목록 바로 뒤의 표
+    const facts = [...cost.closest('ol')!.nextElementSibling!.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
+    assert.deepEqual(facts.slice(-2), [[t.evaluation.tokens, '—'], [t.evaluation.latency, '—']]);
+  } finally { await v.cleanup(); }
+});
+
 test('승인한 뒤: 넓히기·되돌리기는 화면에 보인 단계를 보내고, 강등은 되돌릴 수 없다고 알린다', async () => {
   const v = await open(promoted({ promotion: { ...promoted().promotion!, observed: observed() } }), {
     [`POST ${PATH}/advance`]: () => ok({}), [`POST ${PATH}/rollback`]: () => ok({}), [`POST ${PATH}/demote`]: () => ok({}),

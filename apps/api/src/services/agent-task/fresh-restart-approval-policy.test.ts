@@ -60,7 +60,7 @@ beforeEach(() => {
 function runtimePolicy(input: Record<string, unknown>, stored: unknown): string {
     const run = input as unknown as AgentTaskRunInput;
     const approvalPolicy = effectiveApprovalPolicy(run, stored as string | null);
-    return resolveExecutorPlan({ ...run, approvalPolicy }, 't1', 'u1').sandboxCfg.approvalPolicy;
+    return resolveExecutorPlan({ ...run, approvalPolicy, internalOnly: false }, 't1', 'u1').sandboxCfg.approvalPolicy;
 }
 
 const base = { id: 't1', user_id: 'u1', goal: '목표', max_turns: 10, executor: 'sandbox', input_files: null, input_images: null, checkpoint: null };
