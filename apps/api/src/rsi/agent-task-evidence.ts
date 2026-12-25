@@ -16,7 +16,8 @@ import { RSI_EVIDENCE } from '../config/rsi';
 import { RsiEvidenceRepository, type TerminalTaskRow, type ToolSignalRow } from '../data/repositories/rsi-evidence-repository';
 import { classifyToolError } from '../tool-contract/tool-error-classifier';
 import { appendEvidence } from './evidence-ledger';
-import { droppedIdsFromNote, GUIDANCE_STEP_TYPE, guidanceIdsFromNote } from './guidance-note';
+import { collectingSince } from './collecting-since';
+import { droppedIdsFromNote, GUIDANCE_STEP_TYPE, guidanceIdsFromNote, MODEL_STEP_TYPE, modelFromNote } from './guidance-note';
 import type { EvidenceEvent, EvidenceOutcome, EvidenceSignalType } from './evidence-types';
 
 function taskOutcome(task: TerminalTaskRow): EvidenceOutcome {
@@ -50,13 +51,16 @@ function toolSignal(step: ToolSignalRow): ToolSignal {
 
 /** PURE: 끝난 작업 하나와 그 도구 신호 → 증거. 같은 도구·같은 사유는 한 건으로 묶고 횟수를 적는다. */
 export function agentTaskEvents(task: TerminalTaskRow, steps: readonly ToolSignalRow[]): EvidenceEvent[] {
+    const noteOf = (type: string): string[] => steps.filter((s) => s.step_type === type).map((s) => s.error_head ?? '');
+    // 도중에 바뀌었으면 마지막에 쓴 것이다
+    const modelId = noteOf(MODEL_STEP_TYPE).map(modelFromNote).at(-1) ?? task.model;
     const common = {
-        surface: 'agent_task', scope: { type: 'task_type', id: agentTaskType(task) }, userId: task.user_id, modelId: task.model, taskRef: task.id,
+        surface: 'agent_task', scope: { type: 'task_type', id: agentTaskType(task) }, userId: task.user_id, modelId, taskRef: task.id,
     } as const;
     const groups = new Map<string, { signal: ToolSignal; count: number; last: Date }>();
-    const notes = steps.filter((s) => s.step_type === GUIDANCE_STEP_TYPE).map((s) => s.error_head ?? '');
+    const notes = noteOf(GUIDANCE_STEP_TYPE);
     const [guidanceIds, droppedIds] = [notes.flatMap(guidanceIdsFromNote), notes.flatMap(droppedIdsFromNote)];
-    for (const step of steps.filter((s) => s.step_type !== GUIDANCE_STEP_TYPE)) {
+    for (const step of steps.filter((s) => s.step_type === 'tool_result')) {
         const signal = toolSignal(step);
         const key = [signal.signalType, ...Object.values(signal.payload)].join('|');
         const group = groups.get(key);
@@ -88,7 +92,8 @@ export function agentTaskEvents(task: TerminalTaskRow, steps: readonly ToolSigna
 export async function sweepAgentTaskEvidence(pool: Pool): Promise<number> {
     if (!getConfig().rsi.enabled) return 0;
     const repo = new RsiEvidenceRepository(pool);
-    const tasks = await repo.listUnrecordedTerminalTasks({ lookbackHours: RSI_EVIDENCE.SWEEP_LOOKBACK_HOURS, limit: RSI_EVIDENCE.SWEEP_BATCH });
-    const steps = await repo.listToolSignals(tasks.map((t) => t.id));
+    const since = await collectingSince(pool);
+    const tasks = await repo.listUnrecordedTerminalTasks({ lookbackHours: RSI_EVIDENCE.SWEEP_LOOKBACK_HOURS, limit: RSI_EVIDENCE.SWEEP_BATCH, since });
+    const steps = await repo.listToolSignals(tasks.map((t) => t.id), since);
     return appendEvidence(tasks.flatMap((t) => agentTaskEvents(t, steps.filter((s) => s.task_id === t.id))), repo);
 }

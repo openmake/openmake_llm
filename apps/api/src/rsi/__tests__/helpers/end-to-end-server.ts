@@ -69,7 +69,7 @@ export class FakeModel {
     }
 }
 
-export interface ApiReply { status: number; data: any; error?: { message?: string }; etag: string | null }
+export interface ApiReply { status: number; data: any; error?: { message?: string; code?: string }; etag: string | null }
 export interface ChatEnd { messageId?: string; error?: string }
 
 /** 바깥에서 서버를 모는 길 — HTTP 와 WebSocket 뿐이라 서버가 어느 프로세스에 있든 같다 */
@@ -125,8 +125,14 @@ async function scheduledCycle(): Promise<boolean> {
     return started !== null;
 }
 
+/** 다른 프로세스가 바꾼 관리자 설정을 한 번 확인한다. 따라갔으면 true */
+async function followSettings(): Promise<boolean> {
+    const { getSystemSettingsService } = await import('../../../services/system-settings-service');
+    return getSystemSettingsService().followOthers();
+}
+
 /** 진입점이 없는 주기 작업 — 이 프로세스에서 부른다 */
-export const JOBS = { round: schedulerRound, cycle: scheduledCycle };
+export const JOBS = { round: schedulerRound, cycle: scheduledCycle, settings: followSettings };
 
 /** env 가 가리키는 DB 에 붙어 서버를 띄운다 — server.ts 가 부팅할 때와 같은 순서 */
 export async function bootServer(): Promise<{ host: string; stop: () => Promise<void> }> {
@@ -175,7 +181,7 @@ export function clientOf(host: string): E2eClient {
     const api: E2eClient['api'] = async (method, path, token, body, headers = {}) => {
         // fetch 는 If-None-Match 를 직접 주면 no-store 로 바꿔 서버가 304 로 답하지 않게 한다 — 되묻는 방식을 정해 둔다
         const res = await fetch(`http://${host}${path}`, { method, cache: 'no-cache', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) });
-        const json = await res.json().catch(() => ({})) as { data?: unknown; error?: { message?: string } };
+        const json = await res.json().catch(() => ({})) as { data?: unknown; error?: { message?: string; code?: string } };
         return { status: res.status, data: json.data, error: json.error, etag: res.headers.get('etag') };
     };
     return {

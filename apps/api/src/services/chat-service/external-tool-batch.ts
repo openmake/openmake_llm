@@ -317,7 +317,7 @@ export async function runToolCallBatch(params: {
     const allowedServers = new Map<ExternalToolCall, AllowedServer>();
     const runTool = async (tc: ExternalToolCall): Promise<string> => {
         const sources: SearchSourceRef[][] = [];
-        const text = await executeExternalTool(deps, tc.name, tc.args as Record<string, unknown>, sources, req.abortSignal, state.answers, allowedServers.get(tc));
+        const text = await executeExternalTool(deps, tc.name, tc.args as Record<string, unknown>, sources, req.abortSignal, state.answers, allowedServers.get(tc), ctx.agentId);
         state.toolSources.push(...sources);
         const basis = judge.resultBasis(tc, approvedByUser.has(tc));
         if (basis === 'pre') noteSearchResultUrls(state, sources.flat());

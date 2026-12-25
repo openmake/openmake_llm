@@ -85,6 +85,20 @@ describe('재는 글 = 승격한 뒤에 싣는 글', () => {
             expect(await during({ instruction: null, surface, companions }, build)).toContain(guidanceBlock(['먼저 적용한 지침', '둘째 지침']));
         });
 
+        test.each([['chat', chatBlock], ['agent_task', taskSystem]] as const)('%s: 여러 지침을 합친 후보는 운영처럼 원본을 대신한다 — 기준에는 원본이 그대로 실린다', async (surface, build) => {
+            const rows = active(surface, ['원본 하나', '남는 지침', '원본 둘']);
+            setGuidanceSource(async (a) => (a.surface === surface ? [...rows, { ...active(surface, [TEXT])[0], id: '9', replaces: ['1', '3'] }] : []));
+            const live = await build();
+            expect(live).toContain(guidanceBlock(['남는 지침', TEXT]));
+            const companions: Companions = { agent_task: [], chat: [], [surface]: rows.map((r) => (r.id === '2' ? r : { ...r, replaced: true as const })) };
+            expect(await during({ instruction: TEXT, surface, companions }, build)).toBe(live);
+            expect(await during({ instruction: null, surface, companions }, build)).toContain(guidanceBlock(['원본 하나', '남는 지침', '원본 둘']));
+            const { baseline, candidate } = promptHashes(['p'], TEXT, { companions, surfaces: [surface] });
+            const without = promptHashes(['p'], TEXT, { companions: together(surface, ['남는 지침']), surfaces: [surface] });
+            expect(candidate).toBe(without.candidate);
+            expect(baseline).not.toBe(without.baseline);
+        });
+
         test('자리가 없으면 운영처럼 후보가 빠지고, 그 사실을 알린다 — 기준 팔에서는 알릴 것이 없다', async () => {
             const candidate = { surfaces: ['chat'] as RsiSurface[], instruction: '새 지침' };
             for (const texts of [Array.from({ length: RSI_GUIDANCE.MAX_ITEMS }, (_, i) => `지침 ${i}`), ['가'.repeat(RSI_GUIDANCE.MAX_CHARS)]]) {

@@ -17,6 +17,9 @@
  *   POST /candidates/:id/judge|approve|reject|resume|demote { reason } — 게이트 판정, 승인, 물리기, 멈춘 것 재개, 강등. 할 수 없으면 409. 감사 기록
  *   POST /candidates/:id/advance|rollback { reason, to } — 한 단계 넓히기·좁히기. to 는 화면이 보여 준 다음 단계. 감사 기록
  *        kill-switch 가 켜져 있으면 approve·advance·resume 은 409
+ *   GET  /suggestions?status=&kind=&limit= — 쌓인 지침의 정리 제안(합치기·충돌·은퇴)과 코드 결함으로 보이는 것의 이슈 초안
+ *   POST /suggestions/:id/accept { reason, retire? } — 합치기는 새 초안 후보를 만들고, 은퇴·충돌은 지침 하나를 강등한다. 이슈는 옮겨 적었다는 기록뿐이다. 감사 기록
+ *   POST /suggestions/:id/dismiss { reason } — 물린다. 감사 기록
  *   GET  /metrics?days= — 승격률·거부 이유·평가 비용·사람이 들인 시간·카나리 상태
  *   GET  /canary/participants?limit= — 카나리에 참여한 사용자
  *
@@ -25,7 +28,7 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireAdmin } from '../auth';
-import { RSI_ADMIN_LIST_MAX, RSI_EVIDENCE, RSI_PROPOSAL, RSI_REASON_MAX_CHARS, RSI_REVIEW } from '../config/rsi';
+import { RSI_ADMIN_LIST_MAX, RSI_EVIDENCE, RSI_PROPOSAL, RSI_REASON_MAX_CHARS, RSI_REVIEW, RSI_SLEEP } from '../config/rsi';
 import { RSI_CANARY_LIMITS } from '../config/rsi-gate';
 import type { AuditAction } from '../config/audit-actions';
 import { getConfig } from '../config/env';
@@ -34,6 +37,7 @@ import { RsiCanaryRepository } from '../data/repositories/rsi-canary-repository'
 import { RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import { RsiCycleRepository } from '../data/repositories/rsi-cycle-repository';
 import { RsiEvidenceRepository } from '../data/repositories/rsi-evidence-repository';
+import { RsiPromotionRepository } from '../data/repositories/rsi-promotion-repository';
 import { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
 import { RsiReviewRepository } from '../data/repositories/rsi-review-repository';
 import { RsiRubricRepository } from '../data/repositories/rsi-rubric-repository';
@@ -42,10 +46,14 @@ import { CANDIDATE_STATUSES } from '../rsi/candidate-types';
 import { cycleBlockedBy, startRsiCycle } from '../rsi/cycle';
 import { EVIDENCE_SCOPE_TYPES, EVIDENCE_SURFACES } from '../rsi/evidence-types';
 import { judgeCandidate } from '../rsi/gate-runner';
-import { readKillSwitch, setKillSwitch } from '../rsi/kill-switch';
+import { collectingSince } from '../rsi/collecting-since';
+import { rsiConflict } from '../rsi/conflict';
+import { isInjectionOff, readKillSwitch, setKillSwitch } from '../rsi/kill-switch';
 import { rsiMetrics } from '../rsi/metrics';
-import { advancePromotion, approveCandidate, demotePromotion, resumePromotion, rollbackPromotion } from '../rsi/promotion';
-import { listCandidates, listRubrics, reviewCandidate } from '../rsi/review';
+import { advancePromotion, approveCandidate, demotePromotion, remeasureCandidate, resumePromotion, rollbackPromotion } from '../rsi/promotion';
+import { explainConflict, listCandidates, listRubrics, reviewCandidate, type CandidateAction } from '../rsi/review';
+import { SUGGESTION_KINDS, SUGGESTION_STATUSES } from '../rsi/sleep-rules';
+import { acceptSuggestion, dismissSuggestion, listSuggestions } from '../rsi/suggestion';
 import { getAuditService } from '../services/AuditService';
 import { success } from '../utils/api-response';
 import { AppError, asyncHandler, ValidationError } from '../utils/error-handler';
@@ -71,6 +79,9 @@ const candidatesQuerySchema = listQuerySchema.extend({
     scope: z.string().transform((s) => (s.includes(':') ? [s.slice(0, s.indexOf(':')), s.slice(s.indexOf(':') + 1)] : [s, null]))
         .pipe(z.tuple([z.enum(EVIDENCE_SCOPE_TYPES), z.string().min(1).max(RSI_EVIDENCE.ID_MAX_CHARS).nullable()])).optional(),
 });
+const suggestionsQuerySchema = listQuerySchema.extend({ status: z.enum(SUGGESTION_STATUSES).optional(), kind: z.enum(SUGGESTION_KINDS).optional() });
+/** retire 는 충돌에서 내릴 쪽의 후보 id */
+const acceptSuggestionSchema = decisionSchema.extend({ retire: z.string().regex(/^[1-9]\d{0,17}$/).optional() });
 const metricsQuerySchema = z.object({ days: z.coerce.number().int().min(1).max(RSI_REVIEW.METRICS_MAX_DAYS).default(RSI_REVIEW.METRICS_DEFAULT_DAYS) });
 /** BIGSERIAL id — 숫자가 아니면 DB 오류 대신 404 로 답한다 */
 const ID_RE = /^[1-9]\d{0,17}$/;
@@ -83,6 +94,7 @@ function rowId(req: Request, what: string): string {
 
 const CYCLE_BLOCKED = {
     disabled: 'RSI 가 꺼져 있어 사이클을 돌릴 수 없습니다',
+    switched_off: '사이클이 꺼져 있어 돌릴 수 없습니다 — 신호만 모으는 상태입니다. RSI_CYCLE_ENABLED 를 켜세요',
     same_model_critic: "제안('agent')과 비평('judge') 역할이 같은 모델이라 사이클을 돌릴 수 없습니다 — 역할에 다른 모델을 배정하세요",
 } as const;
 
@@ -119,7 +131,7 @@ router.post('/kill-switch', validate(killSwitchSchema), asyncHandler(async (req:
 
 router.get('/evidence/coverage', validateQuery(coverageQuerySchema), asyncHandler(async (req: Request, res: Response) => {
     const { hours } = coverageQuerySchema.parse(req.query);
-    const { terminal, recorded } = await new RsiEvidenceRepository(getPool()).agentTaskCoverage(hours);
+    const { terminal, recorded } = await new RsiEvidenceRepository(getPool()).agentTaskCoverage(hours, getConfig().rsi.enabled ? await collectingSince(getPool()) : null);
     res.json(success({ hours, terminal, recorded, ratio: terminal === 0 ? null : recorded / terminal }));
 }));
 
@@ -134,7 +146,7 @@ router.post('/rubrics/:id/review', validate(reviewSchema), asyncHandler(async (r
     const status = decision === 'accept' ? 'accepted' : 'rejected';
     const outcome = await new RsiRubricRepository(getPool()).review(id, status);
     if (outcome === 'not_found') throw notFound('루브릭');
-    if (outcome === 'conflict') throw new AppError('이미 후보로 옮겨진 루브릭입니다. 후보에서 결정하세요', 409);
+    if (outcome === 'conflict') throw rsiConflict('rubric_has_candidate', '이미 후보로 옮겨진 루브릭입니다. 후보에서 결정하세요');
     await audit(req, { action: 'rsi.rubric_reviewed', resourceId: id, details: { decision, reason: why } });
     res.json(success({ id, status }));
 }));
@@ -143,10 +155,10 @@ router.post('/cycles/run', validate(runCycleSchema), asyncHandler(async (req: Re
     const { budget_tokens: budgetTokens } = req.body as z.infer<typeof runCycleSchema>;
     const { cycleBudgetTokens } = getConfig().rsi;
     const blocked = cycleBlockedBy();
-    if (blocked) throw new AppError(CYCLE_BLOCKED[blocked], 409);
+    if (blocked) throw rsiConflict(`cycle_${blocked}`, CYCLE_BLOCKED[blocked]);
     if (budgetTokens > cycleBudgetTokens) throw new ValidationError(`예산은 ${cycleBudgetTokens} 토큰을 넘을 수 없습니다`);
     const cycle = await startRsiCycle(getPool(), { trigger: 'admin', budgetTokens });
-    if (!cycle) throw new AppError('이미 돌고 있는 사이클이 있습니다', 409);
+    if (!cycle) throw rsiConflict('cycle_running', '이미 돌고 있는 사이클이 있습니다');
     await audit(req, { action: 'rsi.cycle_started', resourceId: cycle.id, details: { budgetTokens } });
     res.status(202).json(success({ id: cycle.id }));
 }));
@@ -170,7 +182,7 @@ router.get('/rejections', validateQuery(listQuerySchema), asyncHandler(async (re
 router.get('/config', asyncHandler(async (_req: Request, res: Response) => {
     const c = getConfig().rsi;
     res.json(success({
-        enabled: c.enabled, injection_enabled: c.injectionEnabled, replaces_f2: c.replacesF2, auto_promote: c.autoPromote, kill_switch: (await readKillSwitch()).engaged,
+        enabled: c.enabled, cycle_enabled: c.cycleEnabled, injection_enabled: c.injectionEnabled, replaces_f2: c.replacesF2, proposes_skill_revisions: c.proposesSkillRevisions, code_agent_surface: c.codeAgentSurface, auto_promote: c.autoPromote, kill_switch: (await readKillSwitch()).engaged,
         cycle_budget_tokens: c.cycleBudgetTokens, eval_budget_tokens: c.evalBudgetTokens, candidate_ttl_days: c.candidateTtlDays,
         evidence_retention_days: c.evidenceRetentionDays, rubric_draft_retention_days: c.rubricDraftRetentionDays, canary_stages: c.canaryStages,
         canary_limits: { success_drop: RSI_CANARY_LIMITS.SUCCESS_DROP, denial_rise: RSI_CANARY_LIMITS.DENIAL_RISE, tokens_rise: RSI_CANARY_LIMITS.TOKENS_RISE, min_samples: RSI_CANARY_LIMITS.MIN_SAMPLES,
@@ -196,18 +208,19 @@ interface Decision { candidateId: string; by: string; reason: string; to?: strin
 type DecisionResult = Record<string, unknown> | null | void;
 const promotionOf = async (candidateId: string): Promise<string> => {
     const id = await new RsiReviewRepository(getPool()).promotionIdOf(candidateId);
-    if (!id) throw new AppError('아직 승인하지 않은 후보입니다', 409);
+    if (!id) throw rsiConflict('not_approved', '아직 승인하지 않은 후보입니다');
     return id;
 };
 
 /** 결정 하나 — 후보가 있는지 보고, 실행하고, 감사 기록을 남기고, 바뀐 상태를 돌려준다 */
-function decision(path: string, schema: typeof decisionSchema | typeof stepSchema | typeof approveSchema, action: AuditAction, run: (d: Decision) => Promise<DecisionResult>): void {
+function decision(path: CandidateAction, schema: typeof decisionSchema | typeof stepSchema | typeof approveSchema, action: AuditAction, run: (d: Decision) => Promise<DecisionResult>): void {
     router.post(`/candidates/:id/${path}`, validate(schema), asyncHandler(async (req: Request, res: Response) => {
         const candidateId = rowId(req, '후보');
         const candidates = new RsiCandidateRepository(getPool());
         if (!(await candidates.getForGate(candidateId))) throw notFound('후보');
         const { reason: why, to, review_hash: reviewHash } = req.body as { reason: string; to?: string; review_hash?: string };
-        const result = await run({ candidateId, by: actorOf(req) ?? '', reason: why, to, reviewHash });
+        const result = await run({ candidateId, by: actorOf(req) ?? '', reason: why, to, reviewHash })
+            .catch(async (e: unknown) => { throw await explainConflict(getPool(), candidateId, path, e); });
         const extra = result ?? {};
         const now = await candidates.currentStep(candidateId);
         if (result !== null) await audit(req, { action, resourceId: candidateId, details: { reason: why, ...(reviewHash ? { review_hash: reviewHash } : {}), ...extra, ...now } });
@@ -217,15 +230,38 @@ function decision(path: string, schema: typeof decisionSchema | typeof stepSchem
 
 decision('judge', decisionSchema, 'rsi.candidate_judged', async (d) => ({ verdict: (await judgeCandidate(getPool(), d.candidateId)).verdict }));
 decision('approve', approveSchema, 'rsi.candidate_approved', async (d) => {
-    await approveCandidate(getPool(), { candidateId: d.candidateId, approver: d.by, reviewHash: d.reviewHash ?? '', reason: d.reason });
+    const id = await approveCandidate(getPool(), { candidateId: d.candidateId, approver: d.by, reviewHash: d.reviewHash ?? '', reason: d.reason });
+    return { injection_off: isInjectionOff((await new RsiPromotionRepository(getPool()).get(id))?.surface) };
 });
 decision('reject', decisionSchema, 'rsi.candidate_rejected', async (d) => {
-    if (!(await new RsiCandidateRepository(getPool()).reject(d.candidateId, d.reason))) throw new AppError('이미 결정된 후보입니다 — 승인한 뒤에는 강등하세요', 409);
+    if (!(await new RsiCandidateRepository(getPool()).reject(d.candidateId, d.reason))) throw rsiConflict('already_decided', '이미 결정된 후보입니다 — 승인한 뒤에는 강등하세요');
 });
+decision('remeasure', decisionSchema, 'rsi.candidate_remeasured', async (d) => ({ result_candidate_id: await remeasureCandidate(getPool(), d) }));
 decision('advance', stepSchema, 'rsi.candidate_advanced', async (d) => { await advancePromotion(getPool(), { ...d, id: await promotionOf(d.candidateId) }); });
 decision('rollback', stepSchema, 'rsi.candidate_rolled_back', async (d) => { await rollbackPromotion(getPool(), { ...d, id: await promotionOf(d.candidateId) }); });
 decision('resume', decisionSchema, 'rsi.candidate_resumed', async (d) => { await resumePromotion(getPool(), { ...d, id: await promotionOf(d.candidateId) }); });
 decision('demote', decisionSchema, 'rsi.candidate_demoted', async (d) => ((await demotePromotion(getPool(), { ...d, id: await promotionOf(d.candidateId) })) ? {} : null));
+
+router.get('/suggestions', validateQuery(suggestionsQuerySchema), asyncHandler(async (req: Request, res: Response) => {
+    const { status, kind, limit } = suggestionsQuerySchema.parse(req.query);
+    res.json(success({ idle_days: RSI_SLEEP.IDLE_DAYS, suggestions: await listSuggestions(getPool(), { status: status ?? null, kind: kind ?? null, limit }) }));
+}));
+
+router.post('/suggestions/:id/accept', validate(acceptSuggestionSchema), asyncHandler(async (req: Request, res: Response) => {
+    const { reason: why, retire } = req.body as z.infer<typeof acceptSuggestionSchema>;
+    const id = rowId(req, '제안');
+    const outcome = await acceptSuggestion(getPool(), { id, by: actorOf(req) ?? '', reason: why, retire });
+    await audit(req, { action: 'rsi.suggestion_accepted', resourceId: id, details: { reason: why, ...outcome } });
+    res.json(success({ id, ...outcome }));
+}));
+
+router.post('/suggestions/:id/dismiss', validate(decisionSchema), asyncHandler(async (req: Request, res: Response) => {
+    const { reason: why } = req.body as z.infer<typeof decisionSchema>;
+    const id = rowId(req, '제안');
+    const outcome = await dismissSuggestion(getPool(), { id, by: actorOf(req) ?? '', reason: why });
+    await audit(req, { action: 'rsi.suggestion_dismissed', resourceId: id, details: { reason: why, kind: outcome.kind } });
+    res.json(success({ id, ...outcome }));
+}));
 
 router.get('/metrics', validateQuery(metricsQuerySchema), asyncHandler(async (req: Request, res: Response) => {
     res.json(success(await rsiMetrics(getPool(), metricsQuerySchema.parse(req.query).days)));

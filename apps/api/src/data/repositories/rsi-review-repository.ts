@@ -7,8 +7,9 @@ import { LIVE_STATUSES, PENDING_STATUSES, type CandidateKind } from '../../rsi/c
 import type { EvidenceScopeType, EvidenceSurface } from '../../rsi/evidence-types';
 import type { GateReport } from '../../rsi/gate';
 import type { PromotionStage } from '../../rsi/promotion';
-import type { Observed } from '../../rsi/canary-rules';
+import type { Observed, PublicObserved } from '../../rsi/canary-rules';
 import { BaseRepository } from './base-repository';
+import { FAILURE_KIND } from './rsi-evidence-repository';
 import { REVIEW_HASH } from './rsi-promotion-repository';
 import { WITHIN_ONE_ORG } from './rsi-candidate-repository';
 import type { RejectionStage } from './rsi-rejection-repository';
@@ -36,6 +37,9 @@ export interface QueueRow {
     /** 마지막 판정 */
     verdict: GateReport['verdict'] | null;
     judged_at: Date | null;
+    /** 마지막 판정을 낸 게이트 판과 Ring 0 해시 */
+    gate_version: number | null;
+    ring0_hash: string | null;
     stage: PromotionStage | null;
     canary_stage: RsiCanaryStage | null;
     stage_changed_at: Date | null;
@@ -51,8 +55,10 @@ export interface StageRecord {
     by: string;
     at: string;
     reason?: string;
-    /** 강등한 까닭의 코드 */
+    /** 강등하거나 자동으로 멈춘 까닭의 코드 */
     reasons?: string[];
+    /** 감시가 내리거나 멈춘 때의 수치 — 그 뒤에 다시 센 것(promotion.observed)으로 바뀌지 않는다 */
+    observed?: PublicObserved | null;
 }
 
 export interface CandidateRow extends QueueRow {
@@ -65,9 +71,6 @@ export interface CandidateRow extends QueueRow {
     generator_model: string | null;
     editor_id: string;
     budget_used: number;
-    /** 마지막 판정을 낸 게이트 판과 Ring 0 해시 */
-    gate_version: number | null;
-    ring0_hash: string | null;
     promotion_id: string | null;
     approved_by: string | null;
     approved_at: Date | null;
@@ -130,7 +133,7 @@ export interface EvaluationRow {
 export interface RejectionNote { stage: RejectionStage; reasons: string[]; note: string | null; created_at: Date }
 
 const QUEUE_COLUMNS = `c.id::text, c.rubric_id::text, c.kind, c.surface, c.scope_type, c.scope_id, c.target, c.status, c.hypothesis,
-    c.created_at, c.updated_at, c.expires_at, g.verdict, g.created_at AS judged_at, p.stage, p.canary_stage, p.stage_changed_at, p.paused_at`;
+    c.created_at, c.updated_at, c.expires_at, g.verdict, g.created_at AS judged_at, g.gate_version, g.ring0_hash, p.stage, p.canary_stage, p.stage_changed_at, p.paused_at`;
 const QUEUE_FROM = `FROM rsi_candidates c
     LEFT JOIN LATERAL (SELECT id, verdict, created_at, gate_version, ring0_hash FROM rsi_gate_reports WHERE candidate_id = c.id ORDER BY id DESC LIMIT 1) g ON TRUE
     LEFT JOIN rsi_promotions p ON p.candidate_id = c.id`;
@@ -155,7 +158,7 @@ export class RsiReviewRepository extends BaseRepository {
 
     async getCandidate(id: string): Promise<CandidateRow | null> {
         const result = await this.query<CandidateRow>(
-            `SELECT ${QUEUE_COLUMNS}, ${REVIEW_HASH('g.id')} AS review_hash, g.gate_version, g.ring0_hash, c.candidate_hash, c.content, c.replaces, c.cycle_id::text, c.parent_version, c.generator_model, c.editor_id, c.budget_used,
+            `SELECT ${QUEUE_COLUMNS}, ${REVIEW_HASH('g.id')} AS review_hash, c.candidate_hash, c.content, c.replaces, c.cycle_id::text, c.parent_version, c.generator_model, c.editor_id, c.budget_used,
                     p.id::text AS promotion_id, p.approved_by, p.approved_at, p.history, p.observed ${QUEUE_FROM} WHERE c.id = $1`, [id]);
         return result.rows[0] ?? null;
     }
@@ -184,7 +187,7 @@ export class RsiReviewRepository extends BaseRepository {
                     SELECT l.rubric_id, e.signal_type, e.outcome, COUNT(*)::int AS count, (ARRAY_AGG(e.masked_payload - $2::text[] ORDER BY e.id DESC))[1] AS detail,
                            ROW_NUMBER() OVER (PARTITION BY l.rubric_id ORDER BY COUNT(*) DESC, MAX(e.id) DESC) AS n
                       FROM rsi_rubric_evidence l JOIN rsi_evidence e ON e.id = l.evidence_id WHERE l.rubric_id = ANY($1::bigint[])
-                     GROUP BY l.rubric_id, e.signal_type, e.outcome, e.hash) k WHERE n <= $3 ORDER BY rubric_id, n`, [[...rubricIds], [...p.instanceKeys], p.limit]),
+                     GROUP BY l.rubric_id, e.signal_type, e.outcome, ${FAILURE_KIND('e', '$2')}) k WHERE n <= $3 ORDER BY rubric_id, n`, [[...rubricIds], [...p.instanceKeys], p.limit]),
         ]);
         return new Map(totals.rows.map(({ rubric_id: id, ...total }) =>
             [id, { ...total, kinds: kinds.rows.filter((k) => k.rubric_id === id).map(({ signal_type, outcome, count, detail }) => ({ signal_type, outcome, count, detail })) }]));

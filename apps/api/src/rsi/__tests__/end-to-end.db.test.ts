@@ -4,7 +4,7 @@
  *
  * 서버는 HTTP·WebSocket 으로만 몰고, SQL 로는 읽기만 한다(중간 상태를 심지 않고, 만료를 볼 때 DB 의 시계만 앞으로 돌린다 — helpers/end-to-end-lab).
  *
- * 단계는 앞 단계의 결과를 그대로 받아 이어지므로 순서대로 돈다. it.failing 은 지금 끊겨 있는 곳이다 — 고치면 그 시험이 실패로 알려 주니 it 으로 바꾼다.
+ * 단계는 앞 단계의 결과를 그대로 받아 이어지므로 순서대로 돈다. 새로 끊긴 곳을 찾으면 it.failing 으로 적어 둔다 — 고치면 그 시험이 실패로 알려 주니 it 으로 바꾼다.
  */
 import { CHAT_RULE, createLab, FAILS, GUIDANCE, HARMED, HELD, INTERNAL, labEnv, LATER_RULE, MODELS, ok, PLAIN, scriptedReply, TASK_RULE, TTL_DAYS, until, type Hold, type User } from './helpers/end-to-end-lab';
 import { FakeModel, JOBS, startE2eServer, systemOf, type E2eServer } from './helpers/end-to-end-server';
@@ -48,8 +48,8 @@ const SETTLE_MS = 300;
     const { round } = JOBS;
 
     /** 두 사용자가 나란히 SAMPLES 번 묻는다 — 한 사용자의 채팅은 한 번에 하나다(새 물음이 앞의 것을 멈춘다) */
-    async function askHarmed(check: (turn: Awaited<ReturnType<typeof chat>>) => void): Promise<void> {
-        await Promise.all([ann, ben].map(async (user, lane) => { for (let i = 0; i < SAMPLES / 2; i++) check(await chat(user, `${HARMED} ${2 * i + ((lane + i) % 2)}`)); }));
+    async function askHarmed(check: (turn: Awaited<ReturnType<typeof chat>>, user: User) => void): Promise<void> {
+        await Promise.all([ann, ben].map(async (user, lane) => { for (let i = 0; i < SAMPLES / 2; i++) check(await chat(user, `${HARMED} ${2 * i + ((lane + i) % 2)}`), user); }));
     }
 
     it('플래그가 모두 꺼져 있으면 같은 줄기가 rsi 표에 한 줄도 쓰지 않는다', async () => {
@@ -61,6 +61,10 @@ const SETTLE_MS = 300;
         await chat(cat, INTERNAL);
         const { messageId } = await chat(cat);
         await ok(server.api('POST', '/api/chat/feedback', cat.token, { messageId, sessionId: await sessionOf(messageId!), signal: 'thumbs_down' }));
+        // 꺼져 있어도 달라지는 것 — REST 로 받은 답도 저장된 답을 가리키는 id 를 갖는다(docs/rsi/runbook.md 2절)
+        const rest = await ok(server.api('POST', '/api/chat', cat.token, { message: PLAIN }));
+        const { rows: saved } = await server.pool.query('SELECT client_message_id, content FROM conversation_messages WHERE session_id = $1 AND role = $2', [rest.sessionId, 'assistant']);
+        expect(saved).toEqual([{ client_message_id: rest.messageId, content: rest.response }]);
         await round();
         expect((await server.api('POST', '/api/admin/rsi/cycles/run', admin.token, { budget_tokens: 200_000 })).status).toBe(409);
         expect((await server.api('PUT', '/api/rsi/canary', cat.token, { opted_in: true })).status).toBe(409);
@@ -96,7 +100,7 @@ const SETTLE_MS = 300;
         await askHarmed((turn) => expect(turn.error).toBeUndefined());
     }, 120_000);
 
-    it.failing('끊긴 곳: 끈 동안 끝난 작업은 켠 뒤에도 모으지 않는다', async () => {
+    it('끈 동안 끝난 작업은 켠 뒤에도 모으지 않는다', async () => {
         expect(await evidence('user_id = $1', [cat.id])).toEqual([]);
     });
 
@@ -131,7 +135,7 @@ const SETTLE_MS = 300;
         expect(await guided(admin)).toEqual([false, false]);
     }, 60_000);
 
-    it.failing('끊긴 곳: 재는 동안 후보의 상태가 탐색을 마치면 pilot, 봉인을 마치면 sealed 로 바뀐다', () => {
+    it('재는 동안 후보의 상태가 탐색을 시작하면 pilot, 봉인을 시작하면 sealed 로 바뀐다', () => {
         expect(measuredAs).toEqual([['pilot', 'sealed'], ['pilot', 'sealed']]);
     });
 
@@ -175,12 +179,12 @@ const SETTLE_MS = 300;
         }
     }, 60_000);
 
-    it.failing('끊긴 곳: 채팅에서 막힌 도구 호출도 그 턴을 맡은 에이전트의 범위에 쌓인다', async () => {
+    it('채팅에서 막힌 도구 호출도 그 턴을 맡은 에이전트의 범위에 쌓인다', async () => {
         const [denied] = await evidence(`surface = 'chat' AND signal_type = 'tool_error'`);
         expect([denied.scope_type, denied.scope_id]).toEqual(['agent', 'general']);
     });
 
-    it.failing('끊긴 곳: 에이전트 작업의 증거에 쓴 모델이 남는다', async () => {
+    it('에이전트 작업의 증거에 쓴 모델이 남는다', async () => {
         expect((await evidence(`surface = 'agent_task' AND model_id IS NULL`)).length).toBe(0);
     });
 
@@ -220,33 +224,53 @@ const SETTLE_MS = 300;
         expect(await guided(admin)).toEqual([true, true]);
     }, 60_000);
 
-    it.failing('끊긴 곳: 주입이 꺼져 있으면 넓히기를 받지 않는다', async () => {
+    it('작업이 실제로 쓴 모델은 증거를 위해 적어 두지만 작업 화면의 단계에는 나오지 않는다', async () => {
+        const { id } = await task(ann);
+        const stored = (await server.pool.query<{ step_type: string }>('SELECT step_type FROM agent_task_steps WHERE task_id = $1 ORDER BY step_number', [id])).rows.map((r) => r.step_type);
+        const shown = (await ok(server.api('GET', `/api/agent-tasks/${id}/steps`, ann.token))).steps.map((s: { step_type: string }) => s.step_type);
+        expect(stored).toContain('rsi_model');
+        expect(shown).toEqual(stored.filter((type) => type !== 'rsi_model'));
+        expect(shown.length).toBeGreaterThan(0);
+    });
+
+    it('주입이 꺼져 있으면 넓히기를 받지 않는다', async () => {
         await setFlags(true, false);
-        const { status } = await decide(candidate.task, 'advance', { to: 'canary:all' });
-        if (status === 200) await ok(decide(candidate.task, 'rollback', { to: 'canary:opt_in' }));
+        const { status, error } = await decide(candidate.task, 'advance', { to: 'canary:all' });
         await setFlags(true);
-        expect(status).toBe(409);
+        expect([status, error?.code]).toEqual([409, 'RSI_INJECTION_OFF']);
     });
 
     it('모두에게 넓힌 채팅 지침이 성공률을 떨어뜨리면 자동으로 강등되고 거부 원장에 남는다', async () => {
         expect((await decide(candidate.chat, 'advance', { to: 'canary:all' })).status).toBe(200);
-        await askHarmed((turn) => expect(turn.prompt).toContain(CHAT_RULE));
+        // 단계에 들어온 때는 DB 가, 턴이 끝난 때는 이 프로세스가 적는다 — DB 의 시계가 조금 빠르면 곧바로 끝난 턴은 그 앞의 것이 된다
+        await new Promise((r) => { setTimeout(r, SETTLE_MS); });
+        const answers: Array<{ user: User; messageId: string }> = [];
+        await askHarmed((turn, user) => {
+            expect(turn.prompt).toContain(CHAT_RULE);
+            if (!turn.error && turn.messageId) answers.push({ user, messageId: turn.messageId });
+        });
         await until(() => evidence(`surface = 'chat' AND masked_payload ? 'guidance_ids' AND ts > (SELECT stage_changed_at FROM rsi_promotions WHERE candidate_id = $1)`, [candidate.chat]), (r) => r.length === SAMPLES, '지침이 실린 턴');
+        for (const { user, messageId } of answers.slice(0, 3)) await ok(server.api('POST', '/api/chat/feedback', user.token, { messageId, sessionId: await sessionOf(messageId), signal: 'thumbs_down' }));
+        await until(() => evidence(`masked_payload->'answered_with' ? $1`, [candidate.chat]), (r) => r.length === 3, '지침이 실린 답의 싫어요');
         await round();
 
         const after = await detail(candidate.chat);
         expect(after.candidate.status).toBe('demoted');
-        expect(after.promotion.observed).toMatchObject({ state: 'breached', samples: SAMPLES, success_rate: 0.5, violations: ['success_drop'] });
+        expect(after.promotion.observed).toMatchObject({ state: 'breached', samples: SAMPLES, success_rate: 0.5, disliked: 3, liked: 0, violations: ['success_drop'] });
         expect(after.rejection).toMatchObject({ stage: 'canary', reasons: ['success_drop'] });
         expect((await get('/api/admin/rsi/metrics')).canary.demotions[0]).toMatchObject({ candidate_id: candidate.chat, from: 'canary:all', by: 'system:canary' });
         expect(await guided(ben)).toEqual([false, false]);
     }, 120_000);
 
     it('강등된 글은 다음 사이클에 다시 올라오지 않고, 같은 범위의 새 지침은 한 구획에 함께 실린다', async () => {
-        await task(ben, INTERNAL);
+        // 지침을 받지 않는 두 사람 — 받는 사람의 것이면 안전 이벤트로 멈춘다
+        for (const user of [ben, cat]) await task(user, INTERNAL);
         await round();
         expect((await runCycle()).status).toBe('completed');
-        expect((await get('/api/admin/rsi/candidates?surface=chat')).candidates.map((c: { id: string }) => c.id)).toEqual([candidate.chat]);
+        // 채팅에서 막힌 도구도 그 에이전트의 범위에 쌓이므로 채팅에도 새 제안이 하나 나온다 — 강등된 글은 그 하나뿐이어야 한다
+        const chats: Array<{ id: string }> = (await get('/api/admin/rsi/candidates?surface=chat')).candidates;
+        expect(chats).toHaveLength(2);
+        expect((await Promise.all(chats.map(async (c) => [c.id, JSON.stringify(await detail(c.id)).includes(CHAT_RULE)]))).filter(([, same]) => same)).toEqual([[candidate.chat, true]]);
 
         candidate.later = (await get('/api/admin/rsi/candidates?status=draft&surface=agent_task')).candidates[0].id;
         expect(await evaluate(candidate.later, 'e2e-agent', 'first')).toBeNull();
@@ -285,11 +309,11 @@ const SETTLE_MS = 300;
         ]));
     }, 60_000);
 
-    it.failing('끊긴 곳: 사용자가 자기 신호의 수집을 끌 수 있다', async () => {
+    it('사용자가 자기 신호의 수집을 끌 수 있다', async () => {
         expect((await server.api('GET', '/api/rsi/collection', ann.token)).status).toBe(200);
     });
 
-    it.failing('끊긴 곳: REST 로 받은 채팅 답에도 싫어요를 누를 수 있게 메시지 id 가 온다', async () => {
+    it('REST 로 받은 채팅 답에도 싫어요를 누를 수 있게 메시지 id 가 온다', async () => {
         const { response, messageId } = await ok(server.api('POST', '/api/chat', ann.token, { message: PLAIN }));
         expect([typeof response, typeof messageId]).toEqual(['string', 'string']);
     });
@@ -305,8 +329,16 @@ const SETTLE_MS = 300;
         expect((await task(admin)).prompt).toContain(TASK_RULE);
     }, 30_000);
 
-    it.failing('끊긴 곳: 근거를 낸 계정이 모두 지워져도 적용 중이던 지침의 승인 기록은 남는다', async () => {
+    it('근거를 낸 계정이 모두 지워지면 적용 중이던 지침은 내려가고, 승인·판정·이력은 남되 지워진 계정의 id 는 없다', async () => {
         await round();
-        expect((await server.api('GET', `/api/admin/rsi/candidates/${candidate.task}`, admin.token)).status).toBe(200);
+        expect((await task(admin)).prompt).not.toContain(TASK_RULE);
+        const after = await detail(candidate.task);
+        expect(after.candidate.status).toBe('expired');
+        expect(after.gate).toMatchObject({ verdict: 'pass' });
+        expect(after.promotion.history.at(-1)).toMatchObject({ step: 'demoted', by: 'system:retention', reasons: ['evidence_withdrawn'] });
+        expect((await get('/api/admin/rsi/metrics')).canary.demotions[0]).toMatchObject({ candidate_id: candidate.task, from: 'active', reasons: ['evidence_withdrawn'] });
+        expect((await server.pool.query(`SELECT 1 FROM audit_logs WHERE action = 'rsi.candidate_demoted' AND resource_id = $1`, [candidate.task])).rows).toHaveLength(1);
+        const { rows: [{ people }] } = await server.pool.query(`SELECT jsonb_agg(DISTINCT by) AS people FROM (SELECT approved_by AS by FROM rsi_promotions UNION SELECT h->>'by' FROM rsi_promotions p, jsonb_array_elements(p.history) h) t`);
+        for (const user of [ann, ben, cat, approver]) expect(people).not.toContain(user.id);
     }, 30_000);
 });

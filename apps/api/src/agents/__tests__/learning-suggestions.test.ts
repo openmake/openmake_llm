@@ -41,7 +41,7 @@ describe('AgentLearningSystem 자가개선 영속화', () => {
         expect(insertCalls[0][0]).toContain('ON CONFLICT (id) DO NOTHING');
     });
 
-    it('RSI 제안기로 대체하면 새 제안을 만들지 않는다 — RSI 가 꺼져 있으면 대체 플래그가 있어도 그대로 만든다', async () => {
+    it('RSI 제안기로 대체하면 새 제안을 만들지 않는다 — RSI 사이클이 꺼져 있으면 대체 플래그가 있어도 그대로 만든다', async () => {
         process.env.RSI_REPLACE_F2 = 'true';
         try {
             const inserts = async () => {
@@ -54,6 +54,8 @@ describe('AgentLearningSystem 자가개선 영속화', () => {
             applySettingsOverlay({});
             expect(await inserts()).toBeGreaterThan(0);
             applySettingsOverlay({ RSI_ENABLED: 'true' });
+            expect(await inserts()).toBeGreaterThan(0);
+            applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' });
             expect(await inserts()).toBe(0);
         } finally {
             delete process.env.RSI_REPLACE_F2;

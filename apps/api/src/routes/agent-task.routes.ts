@@ -46,6 +46,7 @@ import {
 import { extractAttachedDocuments, isBinaryDocumentName } from '../services/chat-service/doc-extractor';
 import { getSteeringRegistry } from '../services/agent-task/steering';
 import { dispatchAgentTask, resolveQueuePriority } from '../services/agent-task/task-queue';
+import { shownSteps } from '../rsi/guidance-note';
 import { listWorkspaceFilesAt } from '../services/task-sandbox/sandbox';
 import { discardTaskBrowser } from '../services/task-sandbox/browser-lifecycle';
 import { AGENT_TASK_LIMITS } from '../config/runtime-limits';
@@ -261,7 +262,7 @@ router.get('/:taskId', asyncHandler(async (req: Request, res: Response) => {
     const task = await loadOwnedTask(req, res, req.params.taskId);
     if (!task) return;
     const db = getUnifiedDatabase();
-    const steps = await db.getAgentTaskSteps(req.params.taskId);
+    const steps = shownSteps(await db.getAgentTaskSteps(req.params.taskId));
     res.json(success(await detailPayload(task, steps)));
 }));
 
@@ -273,7 +274,7 @@ router.get('/:taskId/steps', asyncHandler(async (req: Request, res: Response) =>
     const task = await loadOwnedTask(req, res, req.params.taskId);
     if (!task) return;
     const db = getUnifiedDatabase();
-    const steps = await db.getAgentTaskSteps(req.params.taskId);
+    const steps = shownSteps(await db.getAgentTaskSteps(req.params.taskId));
     res.json(success({ steps, total: steps.length }));
 }));
 

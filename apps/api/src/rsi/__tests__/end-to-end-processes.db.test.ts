@@ -135,13 +135,14 @@ const HOURS_PER_DAY = 24;
         await spreads(ann, true);
     }, 30_000);
 
-    it.failing('끊긴 곳: 관리자 설정에서 주입을 끄면 다른 프로세스에서도 빠진다', async () => {
+    it('관리자 설정에서 주입을 끄면 다른 프로세스도 다음 확인 때 따라간다', async () => {
         await here.setFlags(true, false);
-        try {
-            await spreads(ann, false);
-        } finally {
-            await here.setFlags(true);
-        }
+        expect(await other.run('settings')).toBe(true);
+        await spreads(ann, false);
+        expect(await other.run('settings')).toBe(false);
+        await here.setFlags(true);
+        await other.run('settings');
+        await spreads(ann, true);
     }, 30_000);
 
     it('안전 이벤트를 양쪽이 함께 보아도 한 번만 멈추고, 멈춤과 재개가 다른 쪽에도 5초 안에 닿는다', async () => {

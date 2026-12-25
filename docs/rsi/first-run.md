@@ -2,14 +2,14 @@
 
 후보 하나를 실제 모델로 처음 재는 사람을 위한 순서다. 봉인은 같은 글에 한 번, 한 계보에 세 번만 열 수 있고 되돌릴 수 없다. 그래서 돈이 적게 드는 것부터 확인하고, 봉인은 맨 뒤에 연다.
 
-규칙은 [protocol.md](./protocol.md), 옵션과 내부 동작은 [평가 README](../../apps/api/src/evaluation/rsi/README.md)에 있다. 서버의 설정·승격·되돌리기는 여기서 다루지 않는다.
+규칙은 [protocol.md](./protocol.md), 옵션과 내부 동작은 [평가 README](../../apps/api/src/evaluation/rsi/README.md)에 있다. 서버의 설정·승격·되돌리기는 [운영 안내](./runbook.md)에 있다.
 
 ## 준비
 
 1. 평가할 커밋을 받아 두고 `npm ci` 와 `npm run build:packages` 를 돌린다. 공용 패키지의 빌드가 예전 것이면 채팅 케이스가 `… is not a function` 으로 모두 실패한다.
 2. 끝날 때까지 이 폴더의 커밋과 파일, `.env` 를 바꾸지 않는다. 끊긴 평가는 시작한 조건에서만 이어지고, 봉인은 커밋하지 않은 변경이 있으면 열리지 않는다. 개발하는 폴더와 따로 두는 것이 안전하다.
 3. 환경 변수를 이 폴더 루트의 `.env` 에 적는다(셸에서 준 값이 먼저다). `DATABASE_URL` 과 `JWT_SECRET` 은 꼭 있어야 한다. `NODE_ENV` 가 비어 있으면 운영으로 보고 운영용 키까지 요구하며, 점검 표를 내기 전에 오류로 끝난다. 로컬이면 `NODE_ENV=development` 를 적는다. 에이전트 작업을 바꾸는 후보면 `TASK_SANDBOX_ENABLED=true` 와 실행 계정(`OMK_EVAL_ABLATION_USER_ID`, 없으면 `admin-default-001`)도 필요하다.
-4. 후보 파일을 만든다. `id`·`rubricId`·`instruction` 은 후보 표(`rsi_candidates`)의 값 그대로다. 한 글자라도 다르면 봉인을 열지 않는다.
+4. 후보 파일을 만든다. `id`·`rubricId`·`instruction` 은 후보 표(`rsi_candidates`)의 값 그대로다. 한 글자라도 다르면 봉인을 열지 않는다. `GET /api/admin/rsi/candidates/{id}` 의 `evaluation_input` 을 그대로 저장하면 된다.
 
 ```json
 { "id": "12", "rubricId": "3", "surfaces": ["agent_task"], "instruction": "후보 표의 content 그대로" }

@@ -139,6 +139,17 @@ describe('키 값 확인(reveal)은 웹 세션 전용 — 스코프 표의 "키 
     });
 });
 
+describe('RSI 신호 수집과 미리 받기는 본인만 바꾼다 — 어떤 키로도 읽거나 바꿀 수 없다', () => {
+    const cases = ['full', 'bridge', 'chat', 'both'].flatMap((key) => (['X-API-Key', 'Authorization'] as const).map((header) => [key, header] as const));
+    test.each(cases)('%s 키(%s)는 401', async (key, header) => {
+        const value = header === 'Authorization' ? `Bearer omk_live_${key}` : `omk_live_${key}`;
+        for (const [path, body] of [['/api/rsi/collection', { collecting: false }], ['/api/rsi/canary', { opted_in: true }]] as const) {
+            expect((await request(app).get(path).set(header, value)).status).toBe(401);
+            expect((await request(app).put(path).set(header, value).send(body)).status).toBe(401);
+        }
+    });
+});
+
 describe('전체 권한 키와 키 없는 요청은 종전대로', () => {
     test.each(label([...CHAT_CALLS, ...BRIDGE_CLIENT_CALLS, ...SCREEN_CALLS]))('%s — 전체 권한 키는 막지 않는다', async (_name, c) => {
         const r = await call(c, 'full');

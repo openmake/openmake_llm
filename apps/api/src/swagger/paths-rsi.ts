@@ -21,6 +21,7 @@ export const SWAGGER_RSI = {
     guidanceKinds: ['prompt', 'tool_guide'],
     guidanceStages: ['canary', 'active'],
     guidanceScopeTypes: ['agent', 'task_type', 'model'],
+    canaryBlockedBy: ['not_open', 'collection_off'],
     batchMax: 100,
     idMaxChars: 200,
 };
@@ -57,6 +58,8 @@ export const evidenceDetail = {
         denied: count('거절된 도구 호출 수'),
         seconds: { type: 'number', minimum: 0, description: '걸린 시간(초)' },
         guidance_ids: { type: 'array', maxItems: 30, items: { type: 'string', pattern: '^[\\w.:-]{1,64}$' }, description: '이 턴에 넣은 지침의 `id`' },
+        guidance_dropped_ids: { type: 'array', maxItems: 8, items: { type: 'string', pattern: '^[\\w.:-]{1,64}$' }, description: '받았지만 상한을 넘어 넣지 못한 지침의 `id`' },
+        guidance_revision: name('그 지침들을 받은 답의 `revision`'),
     },
 };
 
@@ -95,11 +98,20 @@ const security = [{ bearerAuth: [] }, { apiKeyAuth: [] }];
 
 const canaryState = envelope({
     type: 'object',
-    required: ['opted_in', 'available'],
+    required: ['opted_in', 'available', 'blocked_by'],
     properties: {
         opted_in: { type: 'boolean', description: '시험 중인 지침을 먼저 받아 보는가' },
-        available: { type: 'boolean', description: '지금 참여를 받는가 — 주입이 꺼져 있거나 참여자 단계가 없으면 false' },
+        available: { type: 'boolean', description: '지금 참여할 수 있는가' },
+        blocked_by: { type: 'string', nullable: true, enum: [...SWAGGER_RSI.canaryBlockedBy, null], description: '참여할 수 없는 까닭 — `not_open` 은 주입이 꺼져 있거나 참여자 단계가 없는 것, `collection_off` 는 본인이 신호 수집을 끈 것' },
     },
+});
+const collection = {
+    collecting: { type: 'boolean', description: '이 사용자의 개선용 신호를 모으는가 — 바꾼 적이 없으면 true' },
+    active: { type: 'boolean', description: '서버가 지금 신호를 모으고 있는가 — false 면 아무에게서도 모으지 않는다. 그래도 선택은 바꿀 수 있다' },
+    retention_days: { type: 'integer', minimum: 1, description: '모은 신호를 며칠 보관하는가 — 지침이나 그 초안의 근거로 쓰인 신호는 그것이 끝날 때까지 더 남는다. 수집을 끄거나 계정을 지우면 그것도 바로 지운다' },
+};
+const collectionResponse = (properties: Record<string, unknown>) => ({
+    description: '수집 상태', content: { 'application/json': { schema: envelope({ type: 'object', required: Object.keys(properties), properties }) } },
 });
 const canaryResponse = { description: '참여 상태', content: { 'application/json': { schema: canaryState } } };
 
@@ -114,10 +126,30 @@ export const rsiPaths = {
         put: {
             tags: ['RSI'],
             summary: '카나리 참여 바꾸기',
-            description: '본인의 참여만 바꾼다. API 키로는 바꿀 수 없다. 지금 참여를 받지 않으면 켤 수 없고, 끄기는 언제나 된다.',
+            description: '본인의 참여만 바꾼다. API 키로는 바꿀 수 없다. 지금 참여를 받지 않거나 신호 수집을 껐으면 켤 수 없고, 끄기는 언제나 된다.',
             security: [{ bearerAuth: [] }],
             requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['opted_in'], properties: { opted_in: { type: 'boolean' } } } } } },
-            responses: { '200': canaryResponse, '400': failureResponse('형식이 틀림'), '401': failureResponse('인증 필요'), '409': failureResponse('지금은 참여를 받지 않음') },
+            responses: { '200': canaryResponse, '400': failureResponse('형식이 틀림'), '401': failureResponse('인증 필요'), '409': failureResponse('RSI_CANARY_NOT_OPEN(지금은 참여를 받지 않음) · RSI_CANARY_COLLECTION_OFF(신호 수집을 꺼 둠) — 켤 때만') },
+        },
+    },
+    '/api/rsi/collection': {
+        get: {
+            tags: ['RSI'],
+            summary: '개선용 신호 수집 보기',
+            security: [{ bearerAuth: [] }],
+            responses: { '200': collectionResponse(collection), '401': failureResponse('인증 필요') },
+        },
+        put: {
+            tags: ['RSI'],
+            summary: '개선용 신호 수집 켜고 끄기',
+            description: '본인의 것만 바꾼다. API 키로는 바꿀 수 없다. 끄면 새 신호를 저장하지 않고(코드 에이전트가 올리는 것 포함) 이미 모은 것도 바로 지운다. '
+                + '이 사용자의 신호만을 근거로 만든 지침은 한 시간 안에 적용에서 빠지고(지침의 글과 승인 기록은 남지만 누구의 신호였는지는 남지 않는다), 시험 중인 지침도 받지 않는다. 다시 켜도 꺼 둔 동안의 신호는 모으지 않는다.',
+            security: [{ bearerAuth: [] }],
+            requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['collecting'], properties: { collecting: { type: 'boolean' } } } } } },
+            responses: {
+                '200': collectionResponse({ ...collection, deleted: { type: 'integer', minimum: 0, description: '지운 신호의 수' } }),
+                '400': failureResponse('형식이 틀림'), '401': failureResponse('인증 필요'),
+            },
         },
     },
     '/api/rsi/evidence': {
@@ -125,7 +157,7 @@ export const rsiPaths = {
             tags: ['RSI'],
             summary: '증거 올리기',
             description: '클라이언트가 난 실패·거절·중단 신호를 묶어 올린다. 이벤트는 하나씩 검사해 모양이 틀린 것만 버린다. '
-                + '같은 이벤트를 다시 보내도 한 번만 저장한다. 서버가 기능을 껐으면 저장하지 않고 `accepted: 0` 으로 답한다(오류가 아니다). '
+                + '같은 이벤트를 다시 보내도 한 번만 저장한다. 서버가 기능을 껐거나 사용자가 수집을 껐으면(`/api/rsi/collection`) 저장하지 않고 `accepted: 0` 으로 답한다(오류가 아니다). '
                 + 'API 키는 `bridge` 스코프가 필요하다.',
             security,
             requestBody: {
@@ -155,6 +187,7 @@ export const rsiPaths = {
                                 properties: {
                                     accepted: { type: 'integer', minimum: 0, description: '받아들인 수 — 이미 저장돼 있던 것도 센다' },
                                     dropped: { type: 'integer', minimum: 0, description: '버린 수 — 다시 보내도 받지 않는다. accepted 와 더하면 보낸 수다' },
+                                    collecting: { type: 'boolean', description: '이 사용자의 수집 설정(`/api/rsi/collection`). false 면 클라이언트도 쌓지 않는다. 서버가 기능을 껐으면 싣지 않는다' },
                                 },
                             }),
                         },

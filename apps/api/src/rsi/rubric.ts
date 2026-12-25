@@ -15,13 +15,14 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { getConfig } from '../config/env';
 import { getModelForRole } from '../config/model-roles';
-import { RSI_RUBRIC } from '../config/rsi';
+import { RSI_PROPOSAL, RSI_RUBRIC } from '../config/rsi';
 import type { FailureKindRow, RsiRubricRepository, RubricRecord } from '../data/repositories/rsi-rubric-repository';
 import type { FormatOption } from '../llm/types';
 import { getRubricMessages, type RubricPromptItem } from '../prompts/rsi-rubric';
 import { extractJson } from '../services/agent-spawn/output-schema';
 import { createLogger } from '../utils/logger';
 import { callWithinBudget, createRsiCall, type RsiLlmCall } from './llm-json';
+import { openSurfaces } from './surfaces';
 import { unsafeTextReason } from './text-guard';
 
 const logger = createLogger('RsiRubric');
@@ -48,22 +49,22 @@ export interface FailureGroup {
     surface: FailureKindRow['surface'];
     scopeType: FailureKindRow['scope_type'];
     scopeId: string;
+    /** 그 표면에서의 차례 */
+    place: number;
     kinds: FailureKindRow[];
 }
 
-/** PURE: 실패 종류를 범위별로 묶고, 되풀이가 모자란 범위는 버린다. */
+/** PURE: 실패 종류를 범위별로 묶고, 표면을 돌아가며 한 자리씩 준다 — 앞의 묶음일수록 토큰을 먼저 쓴다. 다 쓰지 않은 몫은 다른 표면이 쓴다. */
 export function groupFailures(kinds: readonly FailureKindRow[]): FailureGroup[] {
     const groups = new Map<string, FailureGroup>();
     for (const kind of kinds) {
         const key = JSON.stringify([kind.surface, kind.scope_type, kind.scope_id]);
-        const group = groups.get(key) ?? { surface: kind.surface, scopeType: kind.scope_type, scopeId: kind.scope_id, kinds: [] };
+        const group = groups.get(key) ?? { surface: kind.surface, scopeType: kind.scope_type, scopeId: kind.scope_id, place: kind.place, kinds: [] };
         group.kinds.push(kind);
         groups.set(key, group);
     }
     const total = (g: FailureGroup): number => g.kinds.reduce((sum, k) => sum + k.occurrences, 0);
-    return [...groups.values()].filter((g) => total(g) >= RSI_RUBRIC.MIN_OCCURRENCES)
-        .sort((a, b) => total(b) - total(a)).slice(0, RSI_RUBRIC.MAX_GROUPS)
-        .map((g) => ({ ...g, kinds: [...g.kinds].sort((a, b) => b.occurrences - a.occurrences).slice(0, RSI_RUBRIC.MAX_ITEMS) }));
+    return [...groups.values()].sort((a, b) => a.place - b.place || total(b) - total(a)).slice(0, RSI_RUBRIC.MAX_GROUPS);
 }
 
 const squash = (text: string): string => text.toLowerCase().replace(/\s+/g, '');
@@ -157,22 +158,23 @@ export interface RubricRunResult {
 }
 
 /**
- * 쌓인 실패 증거로 초안을 만들어 저장한다. RSI_ENABLED 가 꺼져 있으면 증거를 읽지도, 모델을 부르지도 않는다.
+ * 쌓인 실패 증거로 초안을 만들어 저장한다. 사이클이 꺼져 있으면(RSI_CYCLE_ENABLED) 증거를 읽지도, 모델을 부르지도 않는다.
  * 토큰은 받은 예산(없으면 RSI_CYCLE_BUDGET_TOKENS)을 넘지 않는다. 묶음 하나의 실패는 다음 묶음을 막지 않는다.
  */
 export async function draftRubrics(repo: RsiRubricRepository, p: { call?: RsiLlmCall; tokenBudget?: number; signal?: AbortSignal } = {}): Promise<RubricRunResult> {
     const result: RubricRunResult = { saved: 0, rejected: {}, tokens: 0, skippedForBudget: 0 };
     const config = getConfig().rsi;
-    if (!config.enabled) return result;
+    if (!config.cycleEnabled) return result;
     const reject = (reason: string): void => { result.rejected[reason] = (result.rejected[reason] ?? 0) + 1; };
     const model = getModelForRole('judge');
     const call = p.call ?? createRsiCall({ model, feature: 'rsi_rubric', format: RESPONSE_FORMAT, limits: RSI_RUBRIC });
     const budget = p.tokenBudget ?? config.cycleBudgetTokens;
     const groups = groupFailures(await repo.listFailureKinds({
-        lookbackDays: RSI_RUBRIC.LOOKBACK_DAYS, evidencePerKind: RSI_RUBRIC.MAX_EVIDENCE_PER_ITEM, limit: RSI_RUBRIC.MAX_GROUPS * RSI_RUBRIC.MAX_ITEMS,
+        surfaces: openSurfaces(), lookbackDays: RSI_RUBRIC.LOOKBACK_DAYS, minOccurrences: RSI_RUBRIC.MIN_OCCURRENCES, minUsers: RSI_PROPOSAL.MIN_USERS,
+        scopesPerSurface: RSI_RUBRIC.MAX_GROUPS, kindsPerScope: RSI_RUBRIC.MAX_ITEMS, evidencePerKind: RSI_RUBRIC.MAX_EVIDENCE_PER_ITEM,
     }));
     for (const group of groups) {
-        if (p.signal?.aborted || !getConfig().rsi.enabled) break;
+        if (p.signal?.aborted || !getConfig().rsi.cycleEnabled) break;
         try {
             const generated = await generateRubrics(group, { tokenBudget: budget - result.tokens, call, signal: p.signal });
             if (!generated) { result.skippedForBudget += 1; continue; }

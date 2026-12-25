@@ -7,6 +7,7 @@
  */
 import { getPool } from '../data/models/unified-database';
 import { ConversationRepository } from '../data/repositories/conversation-repository';
+import { RsiEvidenceRepository } from '../data/repositories/rsi-evidence-repository';
 import type { ToolPolicyDenial } from '../tool-contract/types';
 import { classifyToolError } from '../tool-contract/tool-error-classifier';
 import { getRequestId } from '../utils/request-context';
@@ -35,6 +36,8 @@ export interface ChatTurnEnd {
     guidanceIds?: readonly string[];
     /** 상한을 넘어 싣지 못한 지침 — 실은 것이 있을 때만 생긴다(지침 하나는 상한보다 짧다) */
     guidanceDroppedIds?: readonly string[];
+    /** 답변의 메시지 id — 지침을 넣은 턴에만 남긴다. 그 답의 좋아요·싫어요를 지침에 잇는 열쇠다 */
+    messageId?: string;
 }
 
 /** PURE: 턴의 끝 → 증거. 정상으로 끝난 턴은 지침을 넣었을 때만 남긴다 — 지침을 쓴 턴의 성공률을 재야 한다. 나머지의 분모는 chat_requests 에 있다. */
@@ -50,7 +53,7 @@ export function chatTurnEvents(turn: ChatTurnEnd): EvidenceEvent[] {
         payload: {
             ...(turn.errorCode ? { error_code: turn.errorCode } : {}),
             ...(turn.toolTurns !== undefined ? { tool_turns: turn.toolTurns } : {}),
-            ...(guided ? { guidance_ids: turn.guidanceIds } : {}),
+            ...(guided ? { guidance_ids: turn.guidanceIds, ...(turn.messageId ? { message_id: turn.messageId } : {}) } : {}),
             ...(guided && turn.guidanceDroppedIds?.length ? { guidance_dropped_ids: turn.guidanceDroppedIds } : {}),
         },
     }];
@@ -61,14 +64,14 @@ export function recordChatTurnEvidence(turn: ChatTurnEnd): void {
 }
 
 /** 채팅 도구 호출의 실패·거절. 사용자가 멈춘 호출은 도구 오류가 아니므로 부르는 쪽이 거른다. */
-export function recordChatToolEvidence(p: { userId?: string; toolName: string; message: string; denial?: ToolPolicyDenial }): void {
+export function recordChatToolEvidence(p: { userId?: string; /** 그 턴을 맡은 에이전트 — 턴의 실패와 같은 범위에 쌓이게 */ agentId?: string; toolName: string; message: string; denial?: ToolPolicyDenial }): void {
     const requestId = getRequestId();
     recordEvidence(() => {
         const kind = classifyToolError(p.message).category;
         const denied = p.denial !== undefined && p.denial.kind !== 'circuit';
         return [{
             surface: 'chat', signalType: 'tool_error', outcome: denied ? 'denied' : kind === 'timeout' ? 'timeout' : 'failure',
-            scope: chatScope(undefined), userId: p.userId, taskRef: requestId,
+            scope: chatScope(p.agentId), userId: p.userId, agentId: p.agentId, taskRef: requestId,
             payload: { tool: p.toolName, ...(p.denial ? { policy: p.denial.kind } : { error_kind: kind }) },
         }];
     });
@@ -76,14 +79,17 @@ export function recordChatToolEvidence(p: { userId?: string; toolName: string; m
 
 type FeedbackSignal = 'thumbs_up' | 'thumbs_down' | 'regenerate';
 
-/** 좋아요·싫어요·재생성. 담당 에이전트와 모델은 저장된 답변 행에서 찾는다 — 같은 버튼을 여러 번 눌러도 한 건이다. */
+/** 좋아요·싫어요·재생성. 담당 에이전트는 저장된 답변 행에서, 그 답에 실린 지침은 턴의 증거에서 찾는다 — 같은 버튼을 여러 번 눌러도 한 건이다. */
 export function recordChatFeedbackEvidence(p: { clientMessageId: string; userId?: string; signal: FeedbackSignal }): void {
     recordEvidence(async () => {
-        const row = await new ConversationRepository(getPool()).getAssistantMessageByClientId(p.clientMessageId);
+        const [row, answeredWith] = await Promise.all([
+            new ConversationRepository(getPool()).getAssistantMessageByClientId(p.clientMessageId), new RsiEvidenceRepository(getPool()).guidanceOfAnswer(p.clientMessageId, p.userId),
+        ]);
         return [{
             surface: 'chat', signalType: 'user_feedback', outcome: p.signal === 'thumbs_up' ? 'success' : 'failure',
             scope: chatScope(row?.agent_id), userId: p.userId, agentId: row?.agent_id, taskRef: p.clientMessageId,
-            dedupeKey: `chat:${p.clientMessageId}:feedback:${p.userId ?? 'guest'}:${p.signal}`, payload: { signal: p.signal },
+            dedupeKey: `chat:${p.clientMessageId}:feedback:${p.userId ?? 'guest'}:${p.signal}`, 
+            payload: { signal: p.signal, ...(answeredWith.length > 0 ? { answered_with: answeredWith } : {}) },
         }];
     });
 }

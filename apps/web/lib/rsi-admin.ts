@@ -72,6 +72,7 @@ export interface RsiConfig {
   /** 한 조직의 증거만으로 만든 제안도 자동으로 올리는가 */
   allows_single_org_evidence?: boolean;
   proposes_skill_revisions?: boolean;
+  cycle_enabled?: boolean;
   proposal_limits: { max_per_cycle: number; max_pending: number } | null;
 }
 
@@ -293,7 +294,7 @@ export interface RsiMetrics {
   last_cycle: {
     id: string; trigger: string; status: string; budget_tokens: number; tokens_used: number; started_at: string; completed_at: string | null;
   } | null;
-  /** 지금 사이클을 돌릴 수 없는 까닭(`disabled`·`same_model_critic`). 돌릴 수 있으면 null */
+  /** 지금 사이클을 돌릴 수 없는 까닭(`disabled`·`switched_off`·`same_model_critic`). 돌릴 수 있으면 null */
   cycle_blocked: string | null;
   canary: {
     participants: number;

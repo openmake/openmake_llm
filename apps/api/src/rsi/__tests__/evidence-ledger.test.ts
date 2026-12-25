@@ -1,6 +1,9 @@
 /**
  * 증거 원장 — 꺼져 있으면 아무것도 하지 않고, 켜져 있어도 실패가 밖으로 나가지 않는지.
  */
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
 const query = jest.fn();
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({ query }) }));
 
@@ -48,6 +51,14 @@ describe('증거 원장', () => {
             expect(() => recordEvidence(build as () => EvidenceEvent[])).not.toThrow();
             await settle();
         });
+    });
+
+    it('증거를 넣는 길은 하나다 — 마스킹을 건너뛰는 두 번째 길이 생기면 실패한다', () => {
+        const root = resolve(__dirname, '../..');
+        const sources = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !f.includes('__tests__'));
+        const having = (re: RegExp) => sources.filter((f) => re.test(readFileSync(join(root, f), 'utf8')));
+        expect(having(/(INSERT\s+INTO|UPDATE|COPY)\s+rsi_evidence\b/i)).toEqual(['data/repositories/rsi-evidence-repository.ts']);
+        expect(having(/RsiEvidenceRepository\b[\s\S]*\.insertMany\(/)).toEqual(['rsi/evidence-ledger.ts']);
     });
 
     it('지문은 같은 종류면 같다 — 횟수·작업·사용자·키 순서는 보지 않고, 도구와 범위는 본다', () => {

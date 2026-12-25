@@ -9,6 +9,9 @@
 import { z } from 'zod';
 import { getConfig } from '../config/env';
 import { RSI_EVIDENCE } from '../config/rsi';
+import { getPool } from '../data/models/unified-database';
+import { RsiCollectionRepository } from '../data/repositories/rsi-collection-repository';
+import { collectingSince } from './collecting-since';
 import { appendEvidence } from './evidence-ledger';
 import { EVIDENCE_OUTCOMES, EVIDENCE_SCOPE_TYPES, EVIDENCE_SIGNAL_TYPES, type EvidenceEvent } from './evidence-types';
 
@@ -59,6 +62,10 @@ export const clientDetailSchema = z.object({
     seconds: z.number().min(0).optional().catch(undefined),
     /** 이 턴에 넣은 지침의 id */
     guidance_ids: z.array(z.string().regex(NAME_RE)).max(RSI_EVIDENCE.MAX_ENTRIES).optional().catch(undefined),
+    /** 받았지만 상한을 넘어 넣지 못한 지침의 id */
+    guidance_dropped_ids: z.array(z.string().regex(NAME_RE)).max(RSI_EVIDENCE.CLIENT_DROPPED_MAX).optional().catch(undefined),
+    /** 그 지침들을 받은 답의 revision */
+    guidance_revision: name,
 });
 
 const scopeIdFits = ({ type, id }: { type: string; id: string }): boolean => {
@@ -106,12 +113,15 @@ export function toClientEvent(raw: unknown, sender: { userId: string; client: st
 
 /**
  * 묶음을 저장한다. accepted 는 받아들인 수(이미 있던 것 포함 — 다시 보낼 필요가 없다는 뜻), dropped 는 버린 수다.
- * RSI_ENABLED 가 꺼져 있으면 전부 버린다. DB 오류는 던진다 — 클라이언트가 나중에 다시 보낸다.
+ * RSI_ENABLED 가 꺼져 있거나 사용자가 수집을 껐으면 전부 버린다(다시 켠 뒤에도 그전에 난 것은 버린다). collecting 은
+ * 이 사용자의 수집 설정이다. 기능이 꺼져 있으면 설정을 읽지 않으므로 싣지 않는다. DB 오류는 던진다 — 클라이언트가 나중에 다시 보낸다.
  */
-export async function acceptClientEvidence(userId: string, batch: ClientEvidenceBatch): Promise<{ accepted: number; dropped: number }> {
+export async function acceptClientEvidence(userId: string, batch: ClientEvidenceBatch): Promise<{ accepted: number; dropped: number; collecting?: boolean }> {
     if (!getConfig().rsi.enabled) return { accepted: 0, dropped: batch.events.length };
     const sender = { userId, client: batch.client, clientVersion: batch.client_version };
-    const events = batch.events.map((raw) => toClientEvent(raw, sender)).filter((e) => e !== null);
+    const [{ collecting, changedAt }, since] = await Promise.all([new RsiCollectionRepository(getPool()).get(userId), collectingSince(getPool())]);
+    const events = collecting ? batch.events.map((raw) => toClientEvent(raw, sender))
+        .filter((e): e is EvidenceEvent => e !== null && !(e.ts && (e.ts < since || (changedAt && e.ts < changedAt)))) : [];
     await appendEvidence(events);
-    return { accepted: events.length, dropped: batch.events.length - events.length };
+    return { accepted: events.length, dropped: batch.events.length - events.length, collecting };
 }
