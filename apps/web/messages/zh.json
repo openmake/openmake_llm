@@ -39,7 +39,8 @@
       "addonsAdmin": "服务器模块",
       "extensionsAdmin": "扩展安装情况"
     },
-    "pendingApprovals": "{count} 项待审批"
+    "pendingApprovals": "{count} 项待审批",
+    "rsiUnread": "自我改进有 {count} 项未确认"
   },
   "activity": {
     "title": "当前活动",
@@ -4574,6 +4575,21 @@
     },
     "offNotice": "自我改进已关闭（RSI_ENABLED）。不会收集证据或生成新候选，已批准的指引也不会启用。",
     "openSystemSettings": "打开系统设置",
+    "events": {
+      "title": "上次确认后自动发生的事 {count} 项",
+      "confirm": "已确认",
+      "guidance": "指引 #{id}",
+      "more": "另有 {count} 项",
+      "openMetrics": "在指标中查看",
+      "expiring": "即将到期 — 如不重新评估，将于 {date} 降级",
+      "kinds": {
+        "demoted": "金丝雀监控已降级",
+        "paused": "金丝雀监控已暂停 — 请恢复或降级",
+        "held": "重新评估无法判定，到期日已推迟一次",
+        "expired": "到期并已降级",
+        "evidence_lost": "失去依据而降级"
+      }
+    },
     "on": "开启",
     "off": "关闭",
     "points": "{value} 个百分点",
@@ -5079,6 +5095,7 @@
       "success_drop": "成功率低于基线",
       "denial_rise": "拒绝率高于基线",
       "safety_event": "发生安全事件",
+      "evidence_withdrawn": "作为依据的信号已全部删除",
       "not_reevaluated": "到期前未重新评估",
       "reevaluation_failed": "到期前的重新评估未通过",
       "identifying": "包含可识别个人或组织的词语",
@@ -5198,6 +5215,7 @@
       "proposals": "候选",
       "saved": "已生成 {count} 项",
       "dropped": "丢弃原因",
+      "sameModelAhead": "提议（agent）和评审（judge）由同一个模型担任。这样即使开启 RSI_CYCLE_ENABLED，周期也不会运行。请先分配不同的模型。",
       "openModelRoles": "打开模型分配",
       "pollStopped": "{minutes} 分钟后仍未结束，已停止自动检查。该周期可能在服务器上卡住了。",
       "checkAgain": "刷新"

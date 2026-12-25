@@ -9,6 +9,7 @@ import { useInPageFrame } from "@/components/ui/page-frame";
 import { cn } from "@/lib/utils";
 import { useEnabledWebAddons } from "@/addons/registry";
 import type { AdminNavigationSection, HubId } from "@/addons/types";
+import { useRsiEvents } from "@/lib/rsi-events";
 import { useAppStore } from "@/lib/store";
 
 type RouteLink = { href: string; label: string };
@@ -43,6 +44,8 @@ export function DeveloperTabs() {
   return <PageTabs tabs={tabs} />;
 }
 
+const RSI_PATH = "/admin/rsi";
+
 const ADMIN_NAVIGATION = [
   { id: "overview", pages: [{ href: "/admin", labelKey: "pageTabs.dashboard" }] },
   { id: "usage", pages: [
@@ -58,7 +61,7 @@ const ADMIN_NAVIGATION = [
     { href: "/admin/model-roles", labelKey: "nav.items.modelRolesAdmin" },
     { href: "/admin/evaluations", labelKey: "nav.items.evaluationsAdmin" },
     { href: "/admin/extensions", labelKey: "nav.items.extensionsAdmin" },
-    { href: "/admin/rsi", labelKey: "nav.items.rsiAdmin" },
+    { href: RSI_PATH, labelKey: "nav.items.rsiAdmin" },
   ] },
   { id: "tasks", pages: [
     { href: "/admin/agent-task-metrics", labelKey: "nav.items.agentTaskMetricsAdmin" },
@@ -88,8 +91,11 @@ export function AdminTabs() {
   const role = useAppStore((s) => s.auth.currentUser?.role);
   const addons = useEnabledWebAddons();
   const framed = useInPageFrame();
+  const unread = useRsiEvents().data?.unread ?? 0;
   if (role !== "admin") return null;
 
+  /** 자기 개선에서 확인하지 않은 일의 수 — 관리자 첫 화면에서 그 탭까지 따라갈 수 있게 묶음의 이름에도 적는다 */
+  const withUnread = (label: string) => (unread > 0 ? t("sidebarRail.withCount", { label, count: unread }) : label);
   const contributions = addons.flatMap((addon) => addon.hubTabs ?? []).filter((tab) => tab.hub === "admin");
   const sections = ADMIN_NAVIGATION.map(({ id, pages }) => {
     const tabs = [
@@ -98,10 +104,10 @@ export function AdminTabs() {
     ];
     return {
       id,
-      label: navigation(`groups.${id}`),
+      label: tabs.some(({ href }) => href === RSI_PATH) ? withUnread(navigation(`groups.${id}`)) : navigation(`groups.${id}`),
       tabs: tabs
         .sort((a, b) => a.order - b.order)
-        .map(({ href, labelKey }) => ({ href, label: t(labelKey) })),
+        .map(({ href, labelKey }) => ({ href, label: href === RSI_PATH ? withUnread(t(labelKey)) : t(labelKey) })),
     };
   });
   const active = sections.find(({ tabs }) => tabs.some((tab) => tab.href === pathname));

@@ -26,12 +26,15 @@ const logger = createLogger('RsiCycle');
 
 export interface StartedCycle { id: string; /** 끝까지 돌면 풀린다 — 던지지 않는다 */ done: Promise<void> }
 
+/** 제안기와 비평가가 같은 모델로 풀려 사이클이 멎는 배정인가 — 플래그와 따로 답해, 켜기 전에 알 수 있게 한다 */
+export const sameModelBlocks = (): boolean => !getConfig().rsi.allowSameModelCritic && !criticIsIndependent();
+
 /** 사이클을 돌릴 수 없는 까닭 — 관리자 지표와 실행 API 가 보여 준다. 돌릴 수 있으면 null */
 export function cycleBlockedBy(): 'disabled' | 'switched_off' | 'same_model_critic' | null {
-    const { enabled, cycleEnabled, allowSameModelCritic } = getConfig().rsi;
+    const { enabled, cycleEnabled } = getConfig().rsi;
     if (!enabled) return 'disabled';
     if (!cycleEnabled) return 'switched_off';
-    return allowSameModelCritic || criticIsIndependent() ? null : 'same_model_critic';
+    return sameModelBlocks() ? 'same_model_critic' : null;
 }
 
 /**

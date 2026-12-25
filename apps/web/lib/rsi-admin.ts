@@ -73,6 +73,8 @@ export interface RsiConfig {
   allows_single_org_evidence?: boolean;
   proposes_skill_revisions?: boolean;
   cycle_enabled?: boolean;
+  /** 제안과 비평이 같은 모델로 풀려 사이클을 켜도 돌지 않는 배정인가 — 꺼져 있어도 답한다 */
+  same_model_critic?: boolean;
   /** 코드 에이전트의 지침을 만들고 내려 주는가 */
   code_agent_surface?: boolean;
   proposal_limits: { max_per_cycle: number; max_pending: number } | null;
@@ -319,6 +321,13 @@ export interface RsiMetrics {
   };
 }
 
+/** 확인하지 않은 일. `unread` 는 목록이 잘려도 모두 센 수, `seen_through` 는 확인했을 때 다음 `since` 로 보낼 값이다 */
+export interface RsiEvents {
+  events: Array<{ candidate_id: string; kind: string; at: string; step: string | null; reasons: string[] }>;
+  expiring: Array<{ candidate_id: string; step: string; expires_at: string }>;
+  unread: number;
+  seen_through: string | null;
+}
 export interface RsiParticipants { total: number; participants: Array<{ user_id: string; username: string | null; opted_in_at: string }> }
 /** `blocked_by` 는 켤 수 없는 까닭 — `not_open`(지금 받지 않음) `collection_off`(본인이 신호 수집을 껐다) */
 export interface RsiCanaryOptIn { opted_in: boolean; available: boolean; blocked_by?: string | null }
@@ -333,6 +342,9 @@ const NO_SCOPE: RsiScope = { type: "", id: "" };
 const completeConfig = (c: RsiConfig): RsiConfig => ({
   ...c, eval_budget_tokens: c.eval_budget_tokens ?? {}, canary_stages: list(c.canary_stages),
   canary_limits: c.canary_limits ?? null, proposal_limits: c.proposal_limits ?? null,
+});
+const completeEvents = (e: RsiEvents): RsiEvents => ({
+  ...e, events: list(e.events).map((v) => ({ ...v, reasons: list(v.reasons) })), expiring: list(e.expiring), seen_through: e.seen_through ?? null,
 });
 const completeCandidate = <T extends RsiCandidate>(c: T): T => ({ ...c, scope: c.scope ?? NO_SCOPE });
 const completeList = (l: RsiCandidateList): RsiCandidateList => ({ counts: l.counts ?? {}, candidates: list(l.candidates).map(completeCandidate) });
@@ -409,9 +421,9 @@ export function rsiConflictCode(e: unknown): string | null {
  * 조회 — 경로가 없으면(404) null. `key` 는 그 응답이 꼭 갖는 필드로, 없으면 다른 모양의 응답이라 역시 null 이다.
  * `complete` 는 그 밖의 빠진 필드를 채운다.
  */
-async function read<T extends object>(path: string, key: keyof T & string, complete: (data: T) => T = (data) => data): Promise<T | null> {
+async function read<T extends object>(path: string, key: keyof T & string, complete: (data: T) => T = (data) => data, options?: { redirectOnUnauthorized: boolean }): Promise<T | null> {
   try {
-    const data = (await ApiClient.get<ApiSuccess<T>>(path))?.data;
+    const data = (await ApiClient.get<ApiSuccess<T>>(path, options))?.data;
     return data && typeof data === "object" && data[key] !== undefined && data[key] !== null ? complete(data) : null;
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return null;
@@ -426,6 +438,8 @@ const queryOf = (params: Record<string, string | undefined>): string => {
 
 export const RsiAdminApi = {
   config: () => read<RsiConfig>(`${BASE}/config`, "enabled", completeConfig),
+  /** 사이드바도 묻는다 — 만료된 탭을 로그인 화면으로 보내지 않는다 */
+  events: (since: string | null) => read<RsiEvents>(`${BASE}/events${queryOf({ since: since ?? undefined })}`, "unread", completeEvents, { redirectOnUnauthorized: false }),
   killSwitch: async () => (await read<{ killSwitch: RsiKillSwitch }>(`${BASE}/kill-switch`, "killSwitch"))?.killSwitch ?? null,
   setKillSwitch: (engaged: boolean, reason: string) => ApiClient.post(`${BASE}/kill-switch`, { engaged, reason }),
   candidates: ({ status, scope, surface }: RsiCandidateFilter) =>
@@ -475,6 +489,7 @@ export const RsiCollectionApi = {
 export const rsiKeys = {
   all: ["rsi"] as const,
   config: ["rsi", "config"] as const,
+  events: (since: string | null) => ["rsi", "events", since] as const,
   killSwitch: ["rsi", "kill-switch"] as const,
   candidates: (filter: RsiCandidateFilter) => ["rsi", "candidates", filter] as const,
   candidate: (id: string) => ["rsi", "candidate", id] as const,
