@@ -151,7 +151,7 @@ export async function putAssignment(input: PutAssignmentInput): Promise<{ assign
     let params: Record<string, string> = {};
 
     const mismatch = slotKindReason(slot.id, fullId);
-    if (mismatch) throw new AppError(mismatch, 400, true, 'ASSIGNMENT_INVALID');
+    if (mismatch) throw new AppError(mismatch, 400, true, 'MODEL_KIND_MISMATCH');
 
     if (slot.kind === 'text') {
         const reason = await validateTextSlotAssignment(input.scope, fullId)

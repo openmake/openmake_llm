@@ -4172,6 +4172,7 @@
         "unassigned": "임베딩 미배정",
         "key_missing": "임베딩 키 없음",
         "key_rejected": "임베딩 키 거절됨",
+        "provider_unavailable": "임베딩 모델을 쓸 수 없음",
         "reindexing": "다시 색인 중"
       },
       "error": {
