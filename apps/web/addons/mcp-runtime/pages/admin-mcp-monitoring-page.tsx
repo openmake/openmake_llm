@@ -293,12 +293,12 @@ export function McpMonitoringPage() {
                   )}
                   {logs.map((l) => (
                     <tr key={l.id} className="transition hover:bg-surface-2">
-                      <Td className="font-mono text-faint">{l.time}</Td>
+                      <Td className="font-mono text-muted">{l.time}</Td>
                       <Td className="font-mono text-fg-2">{l.server}</Td>
                       <Td className="font-mono text-fg-2">{l.tool}</Td>
                       <Td className="text-right font-mono">
                         {l.status === "error" ? (
-                          <span className="text-faint">—</span>
+                          <span className="text-muted">—</span>
                         ) : (
                           `${l.durationMs}ms`
                         )}

@@ -808,7 +808,7 @@ export function ConnectorsSection({
                           </div>
                         )}
                       </Td>
-                      <Td className="whitespace-nowrap text-faint">{s.lastChecked}</Td>
+                      <Td className="whitespace-nowrap text-muted">{s.lastChecked}</Td>
                       <Td className="whitespace-nowrap">
                         {/* 보조 동작은 아이콘 버튼(icon-sm)으로 접어 한 줄에 담고, 상태 주동작(연결/해제)만
                             라벨 버튼으로 남긴다 — 폭이 모자라면 Table 의 가로 스크롤에 맡긴다(줄바꿈 없음) */}

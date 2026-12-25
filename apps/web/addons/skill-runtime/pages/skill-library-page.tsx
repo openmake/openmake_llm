@@ -415,7 +415,7 @@ function FilterChip({ label, count, active, onClick }: { label: string; count: n
         active ? "border-accent! bg-accent-soft text-accent" : "border-border bg-surface text-fg-2 hover:bg-surface-2",
       )}>
       {label}
-      <span className={cn("font-mono", active ? "text-accent" : "text-faint")}>{count}</span>
+      <span className={cn("font-mono", active ? "text-accent" : "text-muted")}>{count}</span>
     </button>
   );
 }

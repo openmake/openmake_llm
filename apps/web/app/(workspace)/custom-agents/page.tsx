@@ -370,7 +370,7 @@ function CustomAgentsScreen() {
                 </p>
 
                 <div className="mb-4 flex-1 rounded-md border border-border bg-surface-2 p-3">
-                  <p className="mb-1 font-mono text-[10px] uppercase tracking-wide text-faint">
+                  <p className="mb-1 font-mono text-[10px] uppercase tracking-wide text-muted">
                     {t("systemPromptHeading")}
                   </p>
                   <p className="line-clamp-3 text-xs leading-relaxed text-fg-2">

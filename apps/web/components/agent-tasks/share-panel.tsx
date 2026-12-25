@@ -103,7 +103,7 @@ export function SharePanel({ taskId }: { taskId: string }) {
           <Share2 className="h-3.5 w-3.5" />
           {t("title")}
         </span>
-        {share ? <Badge tone="success">{t("sharing")}</Badge> : <span className="text-faint">{t("notShared")}</span>}
+        {share ? <Badge tone="success">{t("sharing")}</Badge> : <span className="text-muted">{t("notShared")}</span>}
       </button>
     );
   }

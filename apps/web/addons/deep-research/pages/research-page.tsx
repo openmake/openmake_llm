@@ -372,7 +372,7 @@ export function ResearchPage() {
                           <span className="min-w-0 flex-1 truncate text-sm text-fg">{s.topic}</span>
                           <Badge tone={STATUS_TONE[s.status]}>{t(STATUS_LABEL_KEY[s.status])}</Badge>
                         </div>
-                        <div className="mt-0.5 flex items-center gap-2 text-[11px] text-faint">
+                        <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted">
                           <span>{fmtDate(s.created_at)}</span>
                           <span>·</span>
                           <span>{Math.round(s.progress)}%</span>
@@ -415,7 +415,7 @@ export function ResearchPage() {
                           "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
                           stage.status === "done" && "bg-success-soft text-success",
                           stage.status === "running" && "bg-accent-soft text-accent ring-1 ring-inset ring-accent",
-                          stage.status === "pending" && "bg-surface-2 text-faint",
+                          stage.status === "pending" && "bg-surface-2 text-muted",
                         )}
                         title={t(stage.descKey)}
                       >
@@ -522,7 +522,7 @@ export function ResearchPage() {
                       <Link className="mt-0.5 h-4 w-4 flex-shrink-0 text-faint" />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm text-fg">{s.titleKey ? t(s.titleKey) : s.title}</p>
-                        <p className="truncate font-mono text-xs text-faint">{s.domain}</p>
+                        <p className="truncate font-mono text-xs text-muted">{s.domain}</p>
                       </div>
                       {s.verified ? (
                         <Badge tone="success">{t("verified")}</Badge>

@@ -249,7 +249,7 @@ export function LiveView({ taskId, status, onEligibleChange }: {
                 }}
                 className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-words rounded bg-surface-2 px-2 py-1.5 font-mono text-xs leading-relaxed text-fg-2"
               >
-                {terminal.truncatedHead && <span className="block text-faint">… {t("truncated")}</span>}
+                {terminal.truncatedHead && <span className="block text-muted">… {t("truncated")}</span>}
                 <span className="block text-fg">$ {terminal.command}</span>
                 {terminal.output}
               </pre>

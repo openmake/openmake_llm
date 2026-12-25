@@ -713,7 +713,7 @@ function OrchestratorProgressBanner() {
           <LoaderCircle className="h-3.5 w-3.5 animate-spin text-accent" />
           {t(`orchestrator.phase.${op.phase}`)}
           {op.tasks.length > 0 && (
-            <span className="text-faint">· {t("orchestrator.tasksCount", { count: op.tasks.length })}</span>
+            <span className="text-muted">· {t("orchestrator.tasksCount", { count: op.tasks.length })}</span>
           )}
         </div>
         {op.detail && <p className="mb-1.5 text-xs text-muted">{op.detail}</p>}
@@ -735,14 +735,14 @@ function OrchestratorProgressBanner() {
                 ) : task.summary ? (
                   <span className="truncate text-muted">{task.summary}</span>
                 ) : task.instruction ? (
-                  <span className="truncate text-faint">{task.instruction}</span>
+                  <span className="truncate text-muted">{task.instruction}</span>
                 ) : null}
                 {task.model && <ServedModelBadge model={task.model} kind="task" />}
                 {typeof task.ms === "number" && task.status !== "running" && task.status !== "pending" && (
-                  <span className="ml-auto shrink-0 font-mono text-[11px] text-faint">{(task.ms / 1000).toFixed(1)}s</span>
+                  <span className="ml-auto shrink-0 font-mono text-[11px] text-muted">{(task.ms / 1000).toFixed(1)}s</span>
                 )}
                 {task.status === "running" && typeof task.startedAt === "number" && (
-                  <span className="ml-auto shrink-0 font-mono text-[11px] text-faint" aria-hidden>{formatElapsed(now - task.startedAt)}</span>
+                  <span className="ml-auto shrink-0 font-mono text-[11px] text-muted" aria-hidden>{formatElapsed(now - task.startedAt)}</span>
                 )}
               </li>
               );

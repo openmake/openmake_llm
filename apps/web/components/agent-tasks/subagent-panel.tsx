@@ -122,13 +122,13 @@ export function SubagentPanel({ traces }: { traces: SubagentTraceView[] }) {
                     <span className="truncate text-xs text-fg-2">{name}</span>
                     <Badge tone={STATUS_TONE[tr.status]}>{t(`subagents.status.${tr.status}`)}</Badge>
                     {tr.steps.length > 0 && (
-                      <span className="font-mono text-[11px] text-faint">{t("subagents.stepCount", { count: tr.steps.length })}</span>
+                      <span className="font-mono text-[11px] text-muted">{t("subagents.stepCount", { count: tr.steps.length })}</span>
                     )}
                   </span>
                   {/* 접혀 있어도 지금 무엇을 하는 중인지는 보인다. */}
                   {!expanded && activity && (
                     <span className="mt-0.5 flex gap-1.5 text-[11px] text-muted">
-                      {activity.tool && <span className="shrink-0 font-mono text-faint">{activity.tool}</span>}
+                      {activity.tool && <span className="shrink-0 font-mono text-muted">{activity.tool}</span>}
                       <span className="min-w-0 flex-1 truncate">{activity.text}</span>
                     </span>
                   )}
