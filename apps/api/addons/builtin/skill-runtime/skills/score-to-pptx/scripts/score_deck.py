@@ -2,9 +2,12 @@
 """악보 → 가사·오선 PPTX. 단계마다 한 명령이다: env · scan · check · plan · compare · build · verify (사용법은 SKILL.md)."""
 import argparse
 import contextlib
+import glob
+import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -16,7 +19,8 @@ import score_model as model  # noqa: E402
 WORK = '.score'
 SCORE, PLAN, LAYOUT = f'{WORK}/score.json', f'{WORK}/plan.json', f'{WORK}/layout.json'
 SECOND = f'{WORK}/second.txt'
-DRAFTS = f'{WORK}/drafts.json'  # build --draft 가 만든 파일 — 검사를 통과한 정식 build 가 지운다
+DRAFTS = f'{WORK}/drafts'  # build --draft 가 만든 파일의 내용(SHA-256) — 검사를 통과한 정식 build 가 그 파일을 지운다
+DRAFT_NAME = re.compile(r'-초안(-\d+)?(\.pptx|-미리보기\.png)$')
 
 
 def fail(message):
@@ -52,7 +56,6 @@ def write(path, text):
 
 def missing_tools(engrave=False):
     import importlib.util
-    import shutil
     need = {'numpy': 'numpy', 'PIL': 'Pillow', 'pptx': 'python-pptx', 'pymupdf': 'PyMuPDF'}
     if engrave:
         need.update(verovio='verovio(기보 엔진)', resvg_py='resvg-py')
@@ -63,7 +66,6 @@ def missing_tools(engrave=False):
 
 
 def _has_impress():
-    import shutil
     program = os.path.dirname(os.path.realpath(shutil.which('soffice') or ''))
     return any(os.path.exists(os.path.join(program, name)) for name in ('libsdlo.so', 'libsdlo.dylib'))
 
@@ -370,8 +372,10 @@ def build_deck(args, plan, score, played, unconfirmed=None):
                       outline=args.outline)
     print(f"만듦: {pptx} (가사 {made['font_size']}pt)")
     if draft:
-        write(DRAFTS, json.dumps(sorted({*drafts(), pptx, preview_of(pptx)}), ensure_ascii=False))
+        remember_drafts(pptx)  # 그림을 그리다 멈춰도 초안인 줄 알게 먼저 적는다
     finish(pptx, lines, score, played, plan, problems + made['problems'], unconfirmed)
+    if draft:
+        remember_drafts(preview_of(pptx))
     return pptx
 
 
@@ -379,21 +383,27 @@ def preview_of(pptx):
     return f'{pptx[:-5]}-미리보기.png'
 
 
-def drafts():
-    """이 스크립트가 만든 초안의 목록. 없거나 깨졌으면 빈 목록이다 — 목록에 없는 파일은 덮어쓰지도 지우지도 않는다"""
-    try:
-        with open(DRAFTS, encoding='utf-8') as f:
-            listed = json.load(f)
-    except (OSError, ValueError):
-        return []
-    return [path for path in listed if isinstance(path, str)] if isinstance(listed, list) else []
+def digest(path):
+    with open(path, 'rb') as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def remember_drafts(*paths):
+    """만든 초안의 내용을 적어 둔다. 초안마다 파일 하나이고 이름이 내용의 SHA-256 이라, 하나가 깨져도 나머지를 알아본다."""
+    for path in paths:
+        write(f'{DRAFTS}/{digest(path)}', path)
+
+
+def is_draft(path):
+    """이 스크립트가 만든 그대로인 초안인가 — 작업 폴더 안의 초안 이름이고 내용이 만들 때와 같다. 사용자가 고치거나 바꿔 넣은 파일은 아니다."""
+    inside = os.path.realpath(path).startswith(os.path.realpath('.') + os.sep)
+    return bool(DRAFT_NAME.search(path)) and inside and os.path.isfile(path) and os.path.exists(f'{DRAFTS}/{digest(path)}')
 
 
 def draft_name(stem):
-    """초안의 파일 이름. 같은 이름의 파일이 있는데 이 스크립트의 초안이 아니면(사용자의 파일·완성본) 번호를 붙여 비켜 간다"""
-    mine = {os.path.realpath(path) for path in drafts()}
+    """초안의 파일 이름. 같은 이름의 파일이 있는데 이 스크립트의 초안이 아니면(사용자의 파일·완성본) 번호를 붙여 비켜 간다."""
     pptx, number = f'{stem}-초안.pptx', 1
-    while any(os.path.exists(path) and os.path.realpath(path) not in mine for path in (pptx, preview_of(pptx))):
+    while any(os.path.lexists(path) and not is_draft(path) for path in (pptx, preview_of(pptx))):
         number += 1
         pptx = f'{stem}-초안-{number}.pptx'
     return pptx
@@ -402,15 +412,13 @@ def draft_name(stem):
 def drop_drafts(keep):
     """검사를 통과한 파일이 생겼으니 이 스크립트가 만든 초안을 지운다 — 어느 것이 완성본인지 헷갈리지 않게"""
     kept, gone = {os.path.realpath(path) for path in (keep, preview_of(keep))}, []
-    for path in drafts():
-        if os.path.realpath(path) in kept:
-            continue
-        with contextlib.suppress(OSError):  # 없거나 지울 수 없는 초안 때문에 통과한 build 가 실패로 끝나지 않게
-            os.remove(path)
-            gone.append(path)
-    # 목록은 늘 지운다 — 남기면 방금 통과한 파일이 목록에 든 채로, 다음 build 가 그것을 초안으로 알고 지운다
-    with contextlib.suppress(OSError):
-        os.remove(DRAFTS)
+    for path in sorted(glob.glob('**/*-초안*', recursive=True)):
+        with contextlib.suppress(OSError):  # 읽거나 지울 수 없는 파일 때문에 통과한 build 가 실패로 끝나지 않게
+            if os.path.realpath(path) not in kept and is_draft(path):
+                os.remove(path)
+                gone.append(path)
+    # 적어 둔 것은 늘 지운다 — 남기면 방금 통과한 파일을 다음 build 가 초안으로 알고 지운다
+    shutil.rmtree(DRAFTS, ignore_errors=True)
     if gone:
         print('초안을 지웠습니다: ' + ', '.join(gone))
 

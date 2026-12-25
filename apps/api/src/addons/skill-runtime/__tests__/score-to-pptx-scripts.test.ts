@@ -353,6 +353,9 @@ for step in steps:
         with open(step['write'], 'w') as f:
             f.write(step['text'])
         continue
+    if 'link' in step:
+        os.symlink(step['to'], step['link'])
+        continue
     deck.inspect_file = lambda pptx, lines: (step.get('faults', []), [(l['slide'], l['lyrics']) for l in lines])
     text, code = io.StringIO(), 0
     sys.argv = ['score_deck.py', *step['run']]
@@ -362,21 +365,24 @@ for step in steps:
         except SystemExit as e:
             code = e.code or 0
     files = sorted(f for f in os.listdir('.') if not f.startswith('.'))
-    out.append({'code': code, 'text': text.getvalue(), 'files': files, 'mine': [f for f in files if os.path.getsize(f)]})
+    out.append({'code': code, 'text': text.getvalue(), 'files': files, 'mine': [f for f in files if os.path.isfile(f) and os.path.getsize(f)],
+                'outside': [f for f in os.listdir('..') if f.endswith('-초안.pptx')]})
 print(json.dumps(out, ensure_ascii=False))
 `;
-    type Step = { run: string[]; faults?: string[] } | { write: string; text: string };
+    type Step = { run: string[]; faults?: string[] } | { write: string; text: string } | { link: string; to: string };
+    type Result = { code: number; text: string; files: string[]; mine: string[]; outside: string[] };
     /** mine: 스크립트가 덮어쓰지 않은 파일(가짜 그리기는 빈 파일을 만든다) */
-    const play = (steps: Step[]): { code: number; text: string; files: string[]; mine: string[] }[] => {
-        const dir = mkdtempSync(path.join(tmpdir(), 'score-draft-'));
+    const play = (steps: Step[]): Result[] => {
+        const root = mkdtempSync(path.join(tmpdir(), 'score-draft-'));
+        const dir = path.join(root, 'work');
         try {
-            mkdirSync(path.join(dir, '.score'));
+            mkdirSync(path.join(dir, '.score'), { recursive: true });
             writeFileSync(path.join(dir, '.score/score.json'), JSON.stringify(unsure));
             const done = spawnSync('python3', ['-I', '-B', '-c', BUILD_DRIVER, SCRIPTS], { cwd: dir, input: JSON.stringify(steps), encoding: 'utf8' });
             if (done.status !== 0) throw new Error(`python3 실패: ${done.error?.message ?? done.stderr}`);
-            return JSON.parse(done.stdout) as { code: number; text: string; files: string[]; mine: string[] }[];
+            return JSON.parse(done.stdout) as Result[];
         } finally {
-            rmSync(dir, { recursive: true, force: true });
+            rmSync(root, { recursive: true, force: true });
         }
     };
     const measures = [{ n: 1, lyrics: { all: '주 은혜' } }, { n: 2, lyrics: { all: '놀라워' }, unsure: "둘째 음절이 '라' 인지 '나' 인지" }];
@@ -432,12 +438,35 @@ print(json.dumps(out, ensure_ascii=False))
         expect(passed).toMatchObject({ code: 0, files: ['은혜_노래-미리보기.png', '은혜_노래-초안.pptx', '은혜_노래.pptx'], mine: ['은혜_노래-초안.pptx'] });
     });
 
-    it.each(['{깨짐', '{"a": 1}', '[1, null, "없는 파일.pptx"]'])('초안 목록이 깨져 있어도(%s) 통과한 build 는 성공으로 끝나고, 모르는 파일은 남긴다', (text) => {
-        const [, , passed, draft] = play([
-            { run: ['plan'] }, { run: ['build', '--draft'] }, { write: '.score/drafts.json', text }, { write: '.score/score.json', text: settled }, agreed, { run: ['build'] }, { run: ['build', '--draft'] },
+    it('초안을 만든 뒤 사용자가 고치거나 바꿔 넣은 파일은 지우지도 덮어쓰지도 않는다', () => {
+        const [, , again, passed] = play([
+            { run: ['plan'] }, { run: ['build', '--draft'] }, { write: '은혜_노래-초안.pptx', text: '사용자가 고친 초안' }, { run: ['build', '--draft'] },
+            { write: '.score/score.json', text: settled }, agreed, { run: ['build'] },
         ]);
-        expect(passed).toMatchObject({ code: 0, files: [...DRAFT, '은혜_노래-미리보기.png', '은혜_노래.pptx'].sort() });
-        expect(draft).toMatchObject({ code: 0, files: expect.arrayContaining(['은혜_노래-초안-2.pptx']) }); // 깨진 목록은 통과한 build 가 지웠다
+        expect(again.files).toEqual(expect.arrayContaining(['은혜_노래-초안-2.pptx', '은혜_노래-초안.pptx']));
+        expect(again.mine).toEqual(['은혜_노래-초안.pptx']);
+        expect(passed).toMatchObject({ code: 0, files: ['은혜_노래-미리보기.png', '은혜_노래-초안.pptx', '은혜_노래.pptx'], mine: ['은혜_노래-초안.pptx'] });
+    });
+
+    it('적어 둔 것이 깨져도 통과한 build 는 성공으로 끝나고, 알아볼 수 있는 옛 초안은 정리한다', () => {
+        const [, , passed] = play([
+            { run: ['plan'] }, { run: ['build', '--draft', '--title', '옛 이름'] },
+            { write: '.score/drafts/깨진 기록', text: '{' }, { write: '.score/score.json', text: settled }, agreed, { run: ['build'] },
+        ]);
+        expect(passed).toMatchObject({ code: 0, files: ['은혜_노래-미리보기.png', '은혜_노래.pptx'] });
+
+        // 기록이 통째로 없으면(폴더 자리에 파일) 초안도 만들 수 없으니 정식 build 만 본다 — 모르는 파일은 남긴다
+        const lost = play([{ run: ['plan'] }, { write: '옛_이름-초안.pptx', text: '모르는 파일' }, { write: '.score/drafts', text: '{' }, { write: '.score/score.json', text: settled }, agreed, { run: ['build'] }]).pop()!;
+        expect(lost).toMatchObject({ code: 0, files: ['옛_이름-초안.pptx', '은혜_노래-미리보기.png', '은혜_노래.pptx'] });
+    });
+
+    it('초안의 이름이 아니거나 작업 폴더 밖의 파일은 내용이 초안과 같아도 지우지 않는다', () => {
+        // 가짜 그리기의 초안은 빈 파일이라, 빈 파일은 모두 초안과 내용이 같다
+        const last = play([
+            { run: ['plan'] }, { run: ['build', '--draft'] }, { write: '메모-초안.txt', text: '' }, { write: '../밖-초안.pptx', text: '' }, { link: '바깥', to: '..' },
+            { write: '.score/score.json', text: settled }, agreed, { run: ['build'] },
+        ]).pop()!;
+        expect(last).toMatchObject({ code: 0, files: expect.arrayContaining(['메모-초안.txt']), outside: ['밖-초안.pptx'] });
     });
 
     it('절의 가사가 빠진 표로는 초안도 만들지 않는다 — 순서와 가사가 틀린 파일이 된다', () => {
