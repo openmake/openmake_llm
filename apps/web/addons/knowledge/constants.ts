@@ -17,7 +17,8 @@ export const BIND_PICKER_RECENT_LIMIT = 30;
 
 /** react-query 키 — 전부 ["knowledge", ...] 네임스페이스로 격리한다. */
 export const qk = {
-  capabilities: () => ["knowledge", "capabilities"] as const,
+  /** 사용자마다 답이 다르다 — 읽을 때는 `userId` 를 주고, 무효화할 때는 빼서 모두 가리킨다 */
+  capabilities: (userId?: string) => (userId ? (["knowledge", "capabilities", userId] as const) : (["knowledge", "capabilities"] as const)),
   spaces: () => ["knowledge", "spaces"] as const,
   space: (id: string) => ["knowledge", "space", id] as const,
   memories: (id: string) => ["knowledge", "memories", id] as const,

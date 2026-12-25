@@ -27,11 +27,13 @@ const SHADOW_TOP_N = 12;
 const SHADOW_TEXT_CHARS = 512;
 /** 실제 리랭킹 임베딩 호출 타임아웃(ms) — 초과 시 기존 랭킹 유지. env: SEARCH_RERANK_TIMEOUT_MS. */
 const RERANK_TIMEOUT_MS = Number(process.env.SEARCH_RERANK_TIMEOUT_MS) || 2500;
+/** 기한의 절반은 모델에 준 때만 모델이 답하지 않은 것으로 본다 — 배정 해석이 느려 남은 시간이 적었던 것은 모델 탓이 아니다 */
+const MIN_MODEL_WAIT_MS = RERANK_TIMEOUT_MS / 2;
 
 /**
  * 행위자 배정으로 해석해 한 번 임베딩한다. 재시도 없음.
  * 기한 하나가 해석(DB 조회·키 복호화)부터 임베딩까지 덮는다 — 지나면 공유 신호로 진행 중 요청이 끊기고(callJson) throw.
- * 요청을 보낸 뒤 기한에 끊긴 것은 모델이 답하지 않은 것으로 남긴다(설정 화면). 해석이 기한을 다 썼거나 차례를 기다린 것은 남기지 않는다.
+ * 요청을 보내고 MIN_MODEL_WAIT_MS 넘게 기다리다 기한에 끊긴 것은 모델이 답하지 않은 것으로 남긴다(설정 화면). 차례를 기다린 것은 남기지 않는다.
  */
 async function embedForRerank(texts: string[], costUserId: string | undefined): Promise<{ te: TextEmbedTarget; embs: number[][]; promptTokens?: number }> {
     const ac = new AbortController();
@@ -48,9 +50,11 @@ async function embedForRerank(texts: string[], costUserId: string | undefined): 
         const te = await resolveTextEmbed(costUserId);
         ac.signal.throwIfAborted(); // 해석이 기한 뒤에 끝났으면 호출하지 않는다
         let promptTokens: number | undefined;
+        const sentAt = Date.now();
         const embs = await embedTexts(te, texts, { timeoutMs: RERANK_TIMEOUT_MS, signal: ac.signal, onAnswered: (a) => { promptTokens = a.promptTokens; } })
             .catch((e: unknown) => {
-                if (ac.signal.aborted && (e as { name?: unknown } | null)?.name === 'TimeoutError' && !(e instanceof QueueTimeoutError)) noteEmbedProblem(te, { reason: 'timeout' });
+                const waited = Date.now() - sentAt >= MIN_MODEL_WAIT_MS;
+                if (waited && ac.signal.aborted && (e as { name?: unknown } | null)?.name === 'TimeoutError' && !(e instanceof QueueTimeoutError)) noteEmbedProblem(te, { reason: 'timeout' });
                 throw e;
             });
         return { te, embs, ...(promptTokens !== undefined ? { promptTokens } : {}) };

@@ -188,11 +188,19 @@ describe('embedTexts — 막힘 메모(키 거절로 알아볼 수 없는 실패
     it('TTL 뒤에는 다시 시도한다', async () => {
         const now = Date.now();
         const spy = jest.spyOn(Date, 'now').mockReturnValue(now);
-        await twice(te(LOCAL), new HttpCallError('HTTP 429', 429));
+        await twice(te(USER), new HttpCallError('HTTP 429', 429));
         expect(callJsonMock).toHaveBeenCalledTimes(1);
         spy.mockReturnValue(now + CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS);
         callJsonMock.mockResolvedValue({ data: [{ index: 0, embedding: [1] }] });
-        await expect(embedTexts(te(LOCAL), ['a'], OPTS)).resolves.toEqual([[1]]);
+        await expect(embedTexts(te(USER), ['a'], OPTS)).resolves.toEqual([[1]]);
+    });
+
+    it('서버가 가진 모델의 429 는 기억하지 않는다 — 게이트웨이가 서버를 쉬게 하는 동안의 답이라, 돌아오면 모두가 바로 쓴다', async () => {
+        const err = new HttpCallError('HTTP 429', 429, 'http', false, { hintHeaders: { 'retry-after': '60' }, bodyHead: 'No deployments available for selected model' });
+        expect(await twice(te(LOCAL, 'u1'), err)).toBe(err);
+        callJsonMock.mockResolvedValue({ data: [{ index: 0, embedding: [1] }] });
+        await expect(embedTexts(te(LOCAL, 'u2'), ['a'], OPTS)).resolves.toEqual([[1]]);
+        expect(await twice(te(LOCAL, 'u1'), new HttpCallError('HTTP 404', 404))).toBeInstanceOf(EmbedSkippedError); // 없는 모델은 그대로 쉰다
     });
 
     it('서버 공용 키 모델이 막히면 다른 사용자의 호출도 함께 쉰다 — 같은 키가 같은 이유로 막힌다', async () => {
