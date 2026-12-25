@@ -5,7 +5,7 @@
  * 관리자에겐 상단에 "관리" 패널(가용성·임베딩 색인 카탈로그·잡·프로파일 편집)을 함께 보인다.
  * 레이아웃 계약: Base 쪽 틀(PageFrame, wide 1120 — 관리 패널 두 열 · Space 카드 세 열이 좁아지지 않게)이 루트이자 스크롤 영역이다.
  */
-import { useState } from "react";
+import { useId, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Plus, Search, FileText, MessageSquare, AlertTriangle, Loader2, Library } from "lucide-react";
@@ -16,9 +16,11 @@ import { useAppStore } from "@/lib/store";
 import type { KnowledgeSpaceSummary } from "@openmake/shared-types";
 import { knowledgeApi } from "../api";
 import { qk } from "../constants";
-import { embeddingStatusKey, parseDate } from "../helpers";
+import { embeddingBlock, embeddingStatusKey, parseDate } from "../helpers";
+import { useKnowledgeCapabilities } from "../use-capabilities";
 import { addonAvailabilityMessageKey, addonErrorOf, classifyAddonError } from "@/lib/addon-availability";
 import { CreateSpaceDialog } from "../components/create-dialog";
+import { blockedProps, EmbeddingBlockNotice } from "../components/embedding-notice";
 import { KnowledgeAdminPanel } from "../components/admin-panel";
 
 function SpaceCard({ space }: { space: KnowledgeSpaceSummary }) {
@@ -96,6 +98,10 @@ export function SpaceListView() {
     retry: false,
   });
   const { status, code } = addonErrorOf(error);
+  // 창을 다 채운 뒤에야 거절되지 않게, 만들 수 없으면 까닭을 먼저 보이고 단추를 막는다
+  const block = embeddingBlock(useKnowledgeCapabilities());
+  const blockId = useId();
+  const createProps = { onClick: () => setCreateOpen(true), ...blockedProps(block ? blockId : null) };
   const errorMessageKey = error ? addonAvailabilityMessageKey(classifyAddonError(status, code)) : null;
 
   const normalized = query.trim().toLowerCase();
@@ -109,13 +115,14 @@ export function SpaceListView() {
         title={t("sectionTitle")}
         description={t("listSubtitle")}
         actions={
-          <Button onClick={() => setCreateOpen(true)}>
+          <Button {...createProps}>
             <Plus className="h-4 w-4" />
             {t("newSpace")}
           </Button>
         }
       />
       <PageBody className="space-y-6">
+        {block && <EmbeddingBlockNotice id={blockId} code={block} action="create" />}
         {isAdmin && <KnowledgeAdminPanel />}
 
         <div className="flex items-center gap-2 rounded-md border border-border bg-surface px-3 py-2 sm:max-w-sm">
@@ -140,7 +147,7 @@ export function SpaceListView() {
             <Library className="h-8 w-8 text-faint" />
             <p className="text-sm text-muted">{spaces.length === 0 ? t("empty") : t("noResults")}</p>
             {spaces.length === 0 && (
-              <Button variant="outline" onClick={() => setCreateOpen(true)}>
+              <Button variant="outline" {...createProps}>
                 <Plus className="h-4 w-4" />
                 {t("newSpace")}
               </Button>
