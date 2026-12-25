@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, writeFile, readFile, symlink, rm, chmod, stat } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join, sep } from 'path';
-import { buildRunArgs, buildWriteArgs, buildKillExecArgs, safeResolveWorkspacePath, safeRealWorkspacePath, sanitizeId, dirSizeBytes, listWorkspaceFilesAt, runProcess, TaskSandbox } from './sandbox';
+import { buildRunArgs, buildWriteArgs, buildKillExecArgs, safeResolveWorkspacePath, safeRealWorkspacePath, sanitizeId, dirSizeBytes, listWorkspaceFilesAt, listTaskLeftovers, runProcess, TaskSandbox } from './sandbox';
 import { getTaskSandboxConfig, resolveWriteViaContainer, browserDestGuardEnv } from '../../config/task-sandbox';
 import { PIPE_STATUS_TAG_PREFIX } from './pipe-status';
 
@@ -385,6 +385,24 @@ describe('task-sandbox pure functions', () => {
             expect(browserDestGuardEnv({ TASK_SANDBOX_BROWSER_URL_GUARD: 'false', SSRF_ALLOWED_HOSTS: 'a.internal' }))
                 .toEqual(['BROWSER_DEST_GUARD=off']);
         });
+    });
+});
+
+describe('listTaskLeftovers — 앞머리가 같은 작업의 남은 컨테이너와 폴더', () => {
+    it('둘을 합쳐 이름만 낸다. 가운데에 앞머리가 든 다른 작업은 빼고, docker 가 없으면 폴더만 본다', async () => {
+        const base = await mkdtemp(join(tmpdir(), 'omk-left-'));
+        try {
+            const bin = join(base, 'docker'); const root = join(base, 'ws');
+            await writeFile(bin, "#!/bin/sh\nprintf 'omk-task-eval-b\\nomk-task-eval-a\\nomk-task-my-eval-x\\nother-eval-z\\n'\n", 'utf8');
+            await chmod(bin, 0o755);
+            for (const name of ['eval-a', 'eval-c', 'user-1']) await mkdir(join(root, name), { recursive: true });
+            const cfg = { ...getTaskSandboxConfig(), workspaceRoot: root, dockerPath: bin };
+            expect(await listTaskLeftovers('eval-', cfg)).toEqual(['eval-a', 'eval-b', 'eval-c']);
+            expect(await listTaskLeftovers('eval-', { ...cfg, dockerPath: join(base, 'none') })).toEqual(['eval-a', 'eval-c']);
+            expect(await listTaskLeftovers('eval-', { ...cfg, dockerPath: join(base, 'none'), workspaceRoot: join(base, 'none') })).toEqual([]);
+        } finally {
+            await rm(base, { recursive: true, force: true });
+        }
     });
 });
 

@@ -21,6 +21,7 @@ import { UserModelRolesRepository } from '../../data/repositories/user-model-rol
 import { BOUNDARY_LABEL } from '../../prompts/rsi-proposal';
 import { staticFindings } from '../../rsi/critic';
 import { evaluateGate } from '../../rsi/gate';
+import { sourceDrift } from './code-agent-contract';
 import { isSmokeRow } from './evaluation-plan';
 import { toModelId } from './model-group';
 import type { PreflightContext, PreflightProbes } from './preflight';
@@ -65,6 +66,8 @@ export interface ProbeOptions {
     conditions: RsiRunConditions;
     userId: string;
     runModelId?: string;
+    /** openmake_code 저장소 폴더 */
+    codeAgentSource?: string;
 }
 
 export function createPreflightProbes({ candidate, plan, running }: PreflightContext, o: ProbeOptions): PreflightProbes {
@@ -140,9 +143,10 @@ export function createPreflightProbes({ candidate, plan, running }: PreflightCon
             const past = await new AgentTaskHistoryRepository(pool).getLessonCandidates(o.userId, 1, { skipScheduled: false, skipFailureClasses: [] });
             return past.length ? '평가 말고도 작업을 한 계정이다 — 지난 작업의 교훈이 프롬프트에 실린다. 평가 전용 계정을 따로 준다' : null;
         },
+        codeAgentDrift: () => (o.codeAgentSource ? sourceDrift(o.codeAgentSource) : null),
         sandboxProblem: async () => {
             const { enabled, dockerPath, image } = getTaskSandboxConfig();
-            if (!enabled) return 'TASK_SANDBOX_ENABLED 가 true 가 아니다 — 에이전트 작업이 도구를 쓰지 못한다';
+            if (!enabled) return 'TASK_SANDBOX_ENABLED 가 true 가 아니다 — 에이전트가 도구를 쓰지 못한다';
             const { code, output } = await runCommand(dockerPath, ['image', 'inspect', '--format', '{{.Id}}', image]);
             return code === 0 ? null : `샌드박스 이미지 ${image} 를 찾지 못했다: ${output.slice(0, OUTPUT_MAX_CHARS)}`;
         },

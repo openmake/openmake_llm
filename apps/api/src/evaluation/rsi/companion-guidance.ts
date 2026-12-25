@@ -37,8 +37,8 @@ export async function readCompanions(store: Pick<RsiPromotionRepository, 'listAp
     const read = async (surface: RsiSurface): Promise<Companion[]> =>
         (await store.listApplicable({ surface, userId: '', canaryStages: [], limit: RSI_GUIDANCE.MAX_ROWS })).filter((item) => contentKey({ instruction: item.text }) !== own)
             .map((item) => (originals.has(item.id) ? { ...item, replaced: true } : item));
-    const [agentTask, chat] = await Promise.all([read('agent_task'), read('chat')]);
-    return { agent_task: agentTask, chat };
+    const [agentTask, chat, codeAgent] = await Promise.all([read('agent_task'), read('chat'), read('code_agent')]);
+    return { agent_task: agentTask, chat, code_agent: codeAgent };
 }
 
 /** PURE: 계획에 적을 것 */
@@ -59,13 +59,14 @@ export function renderGuidance(g: PlannedGuidance): string {
         : `지침: 적용 중인 지침 ${g.items.length}개와 함께 잰 결과다(${g.items.map((i) => `${i.surface}#${i.id}${i.replaced ? '(후보가 대신함)' : ''}`).join(', ') || '적용 중인 것이 없다'})`;
 }
 
-/** 적용 중인 지침이 자리를 채워 후보가 실리지 않는 표면 — 운영이 고르는 코드로 그대로 골라 본다 */
+/** 적용 중인 지침이 자리를 채워 후보가 실리지 않는 표면 — 운영이 고르는 코드로 그대로 골라 본다(코드 에이전트는 클라이언트가 고른다) */
 export async function surfacesWithoutRoom(probe: ArmProbe, candidate: Pick<RsiCandidate, 'surfaces' | 'instruction'>, companions: Companions, modelId: string): Promise<RsiSurface[]> {
     // 대조 시험은 DB 설정 없이 이 모듈을 읽는다 — 조회 모듈은 쓸 때 부른다
     const { selectGuidance } = await import('../../rsi/guidance');
     const full: RsiSurface[] = [];
     for (const surface of candidate.surfaces) {
-        const { usage } = await probe.run({ instruction: candidate.instruction, companions, surface, seed: 0, remainingTokens: 0 }, () => selectGuidance({ userId: '', surface, modelId }));
+        const { usage } = await probe.run({ instruction: candidate.instruction, companions, surface, seed: 0, remainingTokens: 0 },
+            async (): Promise<unknown> => (surface === 'code_agent' ? probe.clientNotes({ modelId }) : selectGuidance({ userId: '', surface, modelId })));
         if (usage.candidateLeftOut) full.push(surface);
     }
     return full;

@@ -218,14 +218,17 @@ it('재평가로 치는 기간은 만료일 앞 30일이고, 승인 전과 앞�
     });
 
     it('한 번 미룬 뒤에도 끝내지 못하면 내린다 — 재지 않은 것과 같아 같은 제안이 다시 들어올 수 있다. 통과하면 늘린다', async () => {
-        const [stuck, passed] = [await promoted('-1 minute'), await promoted('-1 minute')];
-        for (const p of [stuck, passed]) await cut(p.candidate, `first-${p.id}`, '4 days', 'invalid');
+        const [stuck, passed, idle] = [await promoted('-1 minute'), await promoted('-1 minute'), await promoted('-1 minute')];
+        for (const p of [stuck, passed, idle]) await cut(p.candidate, `first-${p.id}`, '4 days', 'invalid');
+        // 앞에서 잰 몇 짝이 나빴어도 표본이 모자라면 나빠졌다는 증거가 아니다
+        await pool.query(`UPDATE rsi_evaluations SET case_results = (SELECT jsonb_agg(c || '{"baselinePasses": 3, "candidatePasses": 0}') FROM jsonb_array_elements(case_results) c) WHERE run_id = $1`, [`first-${idle.id}`]);
         await settleExpiringPromotions(pool);
         await daysPass(30);
         await cut(stuck.candidate, 'second', '4 days', 'running');
         await reevaluate(passed.candidate, 'fine', '4 days');
-        expect(await settleExpiringPromotions(pool)).toEqual({ renewed: 1, demoted: 1 });
+        expect(await settleExpiringPromotions(pool)).toEqual({ renewed: 1, demoted: 2 });
         expect((await last(stuck.id)).last).toMatchObject({ reasons: ['not_reevaluated'], reason: expect.stringContaining('한 번 미뤘는데도') });
+        expect((await last(idle.id)).last).toMatchObject({ reasons: ['not_reevaluated'], reason: expect.stringContaining('그 뒤에 다시 재지 않았습니다') });
         expect((await last(passed.id)).stage).toBe('canary');
         expect(await reasonsNow()).toEqual([]);
     });

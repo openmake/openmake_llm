@@ -8,6 +8,7 @@ import { EvaluationPausedError, type ArmExecutor } from '../paired-runner';
 import { loadPilotCases } from '../pilot-cases';
 import { RSI_EVAL_DEFAULTS, RSI_MAX_SEALED_OPENINGS } from '../settings';
 import { loadSplitManifest } from '../split-manifest';
+import { RSI_TASK_TYPES } from '../split-types';
 import {
     countSealedOpenings, createPlan, estimateHoldoutTokens, pilotStopReason, planHash, repeatsOf, runHoldout, runPilot, samplePilotCases, stopReason,
     type EvaluationDeps, type EvaluationPlan, type EvaluationReport, type HoldoutLedger, type PlanInput,
@@ -117,7 +118,7 @@ test('탐색 표본은 작업유형마다 n 건이고 시드로 정해진다', (
     expect(pick(1)).toEqual(pick(1));
     expect(pick(1)).not.toEqual(pick(2));
     const byType = samplePilotCases(cases, 2, 1).reduce<Record<string, number>>((n, c) => ({ ...n, [c.taskType]: (n[c.taskType] ?? 0) + 1 }), {});
-    expect(Object.values(byType)).toEqual([2, 2, 2, 2, 2, 2]);
+    expect(byType).toEqual(Object.fromEntries(RSI_TASK_TYPES.map((t) => [t, 2])));
 });
 
 test('탐색 표본의 에이전트 과제는 정답이 있는 것부터 고른다', () => {

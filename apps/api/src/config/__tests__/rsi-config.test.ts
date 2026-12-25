@@ -5,7 +5,7 @@ import { applySettingsOverlay, loadConfig } from '../env';
 import { RSI_LIVE_FLAG_KEYS } from '../rsi';
 import { SETTING_DEFS_BY_KEY } from '../system-settings-registry';
 
-const KEYS = ['RSI_NOTICE_ENABLED', 'RSI_ENABLED', 'RSI_CYCLE_ENABLED', 'RSI_ALLOW_SAME_MODEL_CRITIC', 'RSI_ALLOW_SINGLE_ORG_EVIDENCE', 'RSI_CODE_AGENT_SURFACE_ENABLED', 'RSI_PROPOSE_SKILL_REVISIONS', 'RSI_INJECTION_ENABLED', 'RSI_AUTO_PROMOTE', 'RSI_CYCLE_BUDGET_TOKENS', 'RSI_EVAL_BUDGET_AGENT_TASK_TOKENS', 'RSI_EVAL_BUDGET_CHAT_TOKENS', 'RSI_CANDIDATE_TTL_DAYS', 'RSI_EVIDENCE_RETENTION_DAYS', 'RSI_RUBRIC_DRAFT_RETENTION_DAYS', 'RSI_CANARY_STAGES', 'RSI_KILL_SWITCH', 'RSI_REPLACE_F2'];
+const KEYS = ['RSI_NOTICE_ENABLED', 'RSI_ENABLED', 'RSI_CYCLE_ENABLED', 'RSI_ALLOW_SAME_MODEL_CRITIC', 'RSI_ALLOW_SINGLE_ORG_EVIDENCE', 'RSI_CODE_AGENT_SURFACE_ENABLED', 'RSI_PROPOSE_SKILL_REVISIONS', 'RSI_INJECTION_ENABLED', 'RSI_AUTO_PROMOTE', 'RSI_CYCLE_BUDGET_TOKENS', 'RSI_EVAL_BUDGET_AGENT_TASK_TOKENS', 'RSI_EVAL_BUDGET_CHAT_TOKENS', 'RSI_EVAL_BUDGET_CODE_AGENT_TOKENS', 'RSI_CANDIDATE_TTL_DAYS', 'RSI_EVIDENCE_RETENTION_DAYS', 'RSI_RUBRIC_DRAFT_RETENTION_DAYS', 'RSI_CANARY_STAGES', 'RSI_KILL_SWITCH', 'RSI_REPLACE_F2'];
 
 describe('RSI 설정', () => {
     const original = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
@@ -31,7 +31,7 @@ describe('RSI 설정', () => {
             proposesSkillRevisions: false,
             autoPromote: false,
             cycleBudgetTokens: 200_000,
-            evalBudgetTokens: { agent_task: 24_000_000, chat: 16_000_000 },
+            evalBudgetTokens: { agent_task: 24_000_000, chat: 16_000_000, code_agent: 24_000_000 },
             candidateTtlDays: 90,
             evidenceRetentionDays: 90,
             rubricDraftRetentionDays: 90,
@@ -51,13 +51,14 @@ describe('RSI 설정', () => {
         process.env.RSI_CYCLE_BUDGET_TOKENS = '1000';
         process.env.RSI_EVAL_BUDGET_AGENT_TASK_TOKENS = '2000';
         process.env.RSI_EVAL_BUDGET_CHAT_TOKENS = '3000';
+        process.env.RSI_EVAL_BUDGET_CODE_AGENT_TOKENS = '4000';
         process.env.RSI_CANDIDATE_TTL_DAYS = '7';
         process.env.RSI_EVIDENCE_RETENTION_DAYS = '30';
         process.env.RSI_RUBRIC_DRAFT_RETENTION_DAYS = '14';
         process.env.RSI_CANARY_STAGES = 'admin, opt_in, all';
         expect(loadConfig().rsi).toEqual({
             noticeEnabled: true, enabled: true, cycleEnabled: true, injectionEnabled: true, replacesF2: false, allowSameModelCritic: true, allowSingleOrgEvidence: true, codeAgentSurface: true, proposesSkillRevisions: true, autoPromote: false,
-            cycleBudgetTokens: 1000, evalBudgetTokens: { agent_task: 2000, chat: 3000 }, candidateTtlDays: 7, evidenceRetentionDays: 30, rubricDraftRetentionDays: 14,
+            cycleBudgetTokens: 1000, evalBudgetTokens: { agent_task: 2000, chat: 3000, code_agent: 4000 }, candidateTtlDays: 7, evidenceRetentionDays: 30, rubricDraftRetentionDays: 14,
             canaryStages: ['admin', 'opt_in', 'all'],
         });
     });
@@ -87,6 +88,7 @@ describe('RSI 설정', () => {
         ['RSI_CYCLE_BUDGET_TOKENS', '0'],
         ['RSI_EVAL_BUDGET_AGENT_TASK_TOKENS', '-1'],
         ['RSI_EVAL_BUDGET_CHAT_TOKENS', '0'],
+        ['RSI_EVAL_BUDGET_CODE_AGENT_TOKENS', '0'],
         ['RSI_CANDIDATE_TTL_DAYS', '1.5'],
         ['RSI_CANARY_STAGES', 'opt_in,admin'],
         ['RSI_CANARY_STAGES', 'admin,admin'],
