@@ -233,13 +233,13 @@
 2. `apps/api` 에서 차례로 돌린다.
 
    ```bash
-   A="--real --candidate 후보.json --model <배정 모델> --model-version <판>"
-   npm run eval:rsi -- $A --stage preflight                          # 점검. 막힐 것, 예상 비용, 해시. 모델을 부르지 않는다
-   npm run eval:rsi -- $A --stage smoke                              # 연기 시험. 탐색 케이스 3건으로 연결만 본다
-   npm run eval:rsi -- $A --stage pilot                              # 탐색
-   npm run eval:rsi -- $A --stage check-open-conditions              # 봉인을 열 조건 넷. 하나라도 어긋나면 봉인은 열리지 않는다
-   npm run eval:rsi -- $A --stage preflight                          # 그 밖에 막힌 것이 없는지 다시 본다
-   npm run eval:rsi -- $A --stage holdout --expect-protocol <해시>   # 봉인 → 앵커
+   A=(--real --candidate 후보.json --model '<배정 모델>' --model-version '<판>')
+   npm run eval:rsi -- "${A[@]}" --stage preflight                          # 점검. 막힐 것, 예상 비용, 해시. 모델을 부르지 않는다
+   npm run eval:rsi -- "${A[@]}" --stage smoke                              # 연기 시험. 탐색 케이스 3건으로 연결만 본다
+   npm run eval:rsi -- "${A[@]}" --stage pilot                              # 탐색
+   npm run eval:rsi -- "${A[@]}" --stage check-open-conditions              # 봉인을 열 조건 넷. 하나라도 어긋나면 봉인은 열리지 않는다
+   npm run eval:rsi -- "${A[@]}" --stage preflight                          # 그 밖에 막힌 것이 없는지 다시 본다
+   npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol <해시>   # 봉인 → 앵커
    ```
 
 3. `/admin/rsi` 에서 후보를 판정한다. `pass` 나 `review` 면 승인할 수 있다.

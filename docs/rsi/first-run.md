@@ -70,16 +70,16 @@ echo '{"model":"<모델>"}' | call eval PUT /api/users/me/model-roles/agent  # �
 명령은 모두 `apps/api` 에서 돌린다. 모델과 판은 끝까지 같은 값을 쓴다.
 
 ```bash
-A="--real --candidate 후보.json --model <모델> --model-version <판>"
+A=(--real --candidate 후보.json --model '<모델>' --model-version '<판>')
 
-npm run eval:rsi -- $A --stage preflight     # 1. 점검 — 모델을 부르지 않는다
-npm run eval:rsi -- $A --stage smoke         # 2. 연기 시험 — 3건 × 1회
-npm run eval:rsi -- $A --stage preflight     # 3. 비용을 다시 본다
-npm run eval:rsi -- $A --stage pilot         # 4. 탐색
-npm run eval:rsi -- $A --stage check-open-conditions   # 5. 봉인을 열 조건 — 하나라도 ✗ 면 여기서 멈춘다
-npm run eval:rsi -- $A --stage preflight     # 6. 그 밖에 막힌 것이 없는지 보고 해시를 적어 둔다
+npm run eval:rsi -- "${A[@]}" --stage preflight     # 1. 점검 — 모델을 부르지 않는다
+npm run eval:rsi -- "${A[@]}" --stage smoke         # 2. 연기 시험 — 3건 × 1회
+npm run eval:rsi -- "${A[@]}" --stage preflight     # 3. 비용을 다시 본다
+npm run eval:rsi -- "${A[@]}" --stage pilot         # 4. 탐색
+npm run eval:rsi -- "${A[@]}" --stage check-open-conditions   # 5. 봉인을 열 조건 — 하나라도 ✗ 면 여기서 멈춘다
+npm run eval:rsi -- "${A[@]}" --stage preflight     # 6. 그 밖에 막힌 것이 없는지 보고 해시를 적어 둔다
 # ───── 여기까지는 되돌릴 수 있다. 아래는 되돌릴 수 없다 ─────
-npm run eval:rsi -- $A --stage holdout --expect-protocol <해시>   # 7. 봉인 → 앵커
+npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol <해시>   # 7. 봉인 → 앵커
 ```
 
 | 단계 | 하는 일 | 되돌릴 수 있나 |
@@ -199,7 +199,7 @@ npm run eval:rsi -- $A --stage holdout --expect-protocol <해시>   # 7. 봉인 
 - **끝내기**: 원래 조건으로 돌아갈 수 없으면 아래 명령으로 끝낸다. 케이스를 하나라도 쟀으면 이 글로는 봉인을 다시 열 수 없다.
 
 ```bash
-npm run eval:rsi -- $A --stage abandon --rerun-reason "<끝내는 까닭>"
+npm run eval:rsi -- "${A[@]}" --stage abandon --rerun-reason "<끝내는 까닭>"
 ```
 
 잃는 것:
