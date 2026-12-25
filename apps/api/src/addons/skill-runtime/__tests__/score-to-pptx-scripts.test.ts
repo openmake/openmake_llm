@@ -361,18 +361,20 @@ for step in steps:
             score_deck.main()
         except SystemExit as e:
             code = e.code or 0
-    out.append({'code': code, 'text': text.getvalue(), 'files': sorted(f for f in os.listdir('.') if not f.startswith('.'))})
+    files = sorted(f for f in os.listdir('.') if not f.startswith('.'))
+    out.append({'code': code, 'text': text.getvalue(), 'files': files, 'mine': [f for f in files if os.path.getsize(f)]})
 print(json.dumps(out, ensure_ascii=False))
 `;
     type Step = { run: string[]; faults?: string[] } | { write: string; text: string };
-    const play = (steps: Step[]): { code: number; text: string; files: string[] }[] => {
+    /** mine: 스크립트가 덮어쓰지 않은 파일(가짜 그리기는 빈 파일을 만든다) */
+    const play = (steps: Step[]): { code: number; text: string; files: string[]; mine: string[] }[] => {
         const dir = mkdtempSync(path.join(tmpdir(), 'score-draft-'));
         try {
             mkdirSync(path.join(dir, '.score'));
             writeFileSync(path.join(dir, '.score/score.json'), JSON.stringify(unsure));
             const done = spawnSync('python3', ['-I', '-B', '-c', BUILD_DRIVER, SCRIPTS], { cwd: dir, input: JSON.stringify(steps), encoding: 'utf8' });
             if (done.status !== 0) throw new Error(`python3 실패: ${done.error?.message ?? done.stderr}`);
-            return JSON.parse(done.stdout) as { code: number; text: string; files: string[] }[];
+            return JSON.parse(done.stdout) as { code: number; text: string; files: string[]; mine: string[] }[];
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }
@@ -408,6 +410,34 @@ print(json.dumps(out, ensure_ascii=False))
             { run: ['plan'] }, { run: ['build', '--draft'] }, { write: '.score/score.json', text: settled }, agreed, { run: ['build', '--out', '은혜_노래-초안'] },
         ]).pop()!;
         expect(last).toMatchObject({ code: 0, files: DRAFT });
+    });
+
+    it('통과한 파일이 초안의 이름이었어도 다음에 통과한 build 가 지우지 않는다', () => {
+        for (const out of ['은혜_노래-초안', './은혜_노래-초안']) {
+            const last = play([
+                { run: ['plan'] }, { run: ['build', '--draft'] }, { write: '.score/score.json', text: settled }, agreed, { run: ['build', '--out', out] }, { run: ['build'] },
+            ]).pop()!;
+            expect(last).toMatchObject({ code: 0, files: [...DRAFT, '은혜_노래-미리보기.png', '은혜_노래.pptx'].sort() });
+        }
+    });
+
+    it('초안의 이름으로 이미 있던 파일은 덮어쓰지도 지우지도 않고, 번호를 붙여 만든다', () => {
+        const [, first, again, passed] = play([
+            { write: '은혜_노래-초안.pptx', text: '사용자의 파일' }, { run: ['plan'] }, { run: ['build', '--draft'] }, { run: ['build', '--draft'] },
+            { write: '.score/score.json', text: settled }, agreed, { run: ['build'] },
+        ]);
+        const made = ['은혜_노래-초안-2-미리보기.png', '은혜_노래-초안-2.pptx', '은혜_노래-초안.pptx'];
+        expect(first).toMatchObject({ code: 0, files: made, mine: ['은혜_노래-초안.pptx'] });
+        expect(again).toMatchObject({ code: 0, files: made, mine: ['은혜_노래-초안.pptx'] }); // 제 초안은 그대로 덮어쓴다
+        expect(passed).toMatchObject({ code: 0, files: ['은혜_노래-미리보기.png', '은혜_노래-초안.pptx', '은혜_노래.pptx'], mine: ['은혜_노래-초안.pptx'] });
+    });
+
+    it.each(['{깨짐', '{"a": 1}', '[1, null, "없는 파일.pptx"]'])('초안 목록이 깨져 있어도(%s) 통과한 build 는 성공으로 끝나고, 모르는 파일은 남긴다', (text) => {
+        const [, , passed, draft] = play([
+            { run: ['plan'] }, { run: ['build', '--draft'] }, { write: '.score/drafts.json', text }, { write: '.score/score.json', text: settled }, agreed, { run: ['build'] }, { run: ['build', '--draft'] },
+        ]);
+        expect(passed).toMatchObject({ code: 0, files: [...DRAFT, '은혜_노래-미리보기.png', '은혜_노래.pptx'].sort() });
+        expect(draft).toMatchObject({ code: 0, files: expect.arrayContaining(['은혜_노래-초안-2.pptx']) }); // 깨진 목록은 통과한 build 가 지웠다
     });
 
     it('절의 가사가 빠진 표로는 초안도 만들지 않는다 — 순서와 가사가 틀린 파일이 된다', () => {

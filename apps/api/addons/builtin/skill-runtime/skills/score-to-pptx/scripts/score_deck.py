@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """악보 → 가사·오선 PPTX. 단계마다 한 명령이다: env · scan · check · plan · compare · build · verify (사용법은 SKILL.md)."""
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -363,7 +364,8 @@ def build_deck(args, plan, score, played, unconfirmed=None):
             problems.append(f"{line['line']}번 줄({line['span']}): 오선에서 먼 음표가 잘렸습니다 — 이 줄은 \"staff\": \"engrave\" 로 다시 그리세요")
     title = str(args.title or score['title'])
     name = args.out or re.sub(r'[\\/:*?"<>|\s]+', '_', title).strip('_.-') or '악보'  # '-' 로 시작하는 파일 이름은 명령의 옵션으로 읽힌다
-    pptx = f"{name[:-5] if name.lower().endswith('.pptx') else name}{'-초안' if draft else ''}.pptx"
+    stem = name[:-5] if name.lower().endswith('.pptx') else name
+    pptx = draft_name(stem) if draft else f'{stem}.pptx'
     made = deck.build(lines, pptx, title=title, background=args.background, text_color=args.text_color, staff_color=args.staff_color,
                       outline=args.outline)
     print(f"만듦: {pptx} (가사 {made['font_size']}pt)")
@@ -378,16 +380,38 @@ def preview_of(pptx):
 
 
 def drafts():
-    return read(DRAFTS, '') if os.path.exists(DRAFTS) else []
+    """이 스크립트가 만든 초안의 목록. 없거나 깨졌으면 빈 목록이다 — 목록에 없는 파일은 덮어쓰지도 지우지도 않는다"""
+    try:
+        with open(DRAFTS, encoding='utf-8') as f:
+            listed = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return [path for path in listed if isinstance(path, str)] if isinstance(listed, list) else []
+
+
+def draft_name(stem):
+    """초안의 파일 이름. 같은 이름의 파일이 있는데 이 스크립트의 초안이 아니면(사용자의 파일·완성본) 번호를 붙여 비켜 간다"""
+    mine = {os.path.realpath(path) for path in drafts()}
+    pptx, number = f'{stem}-초안.pptx', 1
+    while any(os.path.exists(path) and os.path.realpath(path) not in mine for path in (pptx, preview_of(pptx))):
+        number += 1
+        pptx = f'{stem}-초안-{number}.pptx'
+    return pptx
 
 
 def drop_drafts(keep):
     """검사를 통과한 파일이 생겼으니 이 스크립트가 만든 초안을 지운다 — 어느 것이 완성본인지 헷갈리지 않게"""
-    gone = [path for path in drafts() if path not in (keep, preview_of(keep)) and os.path.exists(path)]
-    for path in gone:
-        os.remove(path)
-    if gone:
+    kept, gone = {os.path.realpath(path) for path in (keep, preview_of(keep))}, []
+    for path in drafts():
+        if os.path.realpath(path) in kept:
+            continue
+        with contextlib.suppress(OSError):  # 없거나 지울 수 없는 초안 때문에 통과한 build 가 실패로 끝나지 않게
+            os.remove(path)
+            gone.append(path)
+    # 목록은 늘 지운다 — 남기면 방금 통과한 파일이 목록에 든 채로, 다음 build 가 그것을 초안으로 알고 지운다
+    with contextlib.suppress(OSError):
         os.remove(DRAFTS)
+    if gone:
         print('초안을 지웠습니다: ' + ', '.join(gone))
 
 
