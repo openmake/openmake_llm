@@ -223,7 +223,7 @@ export function StepEntry({ step, as: Tag = "li" }: { step: ApiTaskStep; as?: "l
   return (
     <Tag className="min-w-0">
       <div className="mb-0.5 flex flex-wrap items-center gap-2 text-xs text-muted">
-        <Badge tone="neutral">{stepName(stepType ?? "step")}</Badge>
+        <Badge tone="neutral">{stepName(stepType)}</Badge>
         {typeof step.plan_step_index === "number" && <Badge tone="accent">{t("planNode", { n: step.plan_step_index + 1 })}</Badge>}
         {step.tool_name && <span className="font-mono">{step.tool_name}</span>}
         {/* 실행하지 않은 호출 — 서버가 거절한 자리에서 실은 표지(denial)만 본다(본문 글로 되짚지 않는다). 없으면(옛 스텝 포함) 종전 그대로 */}
