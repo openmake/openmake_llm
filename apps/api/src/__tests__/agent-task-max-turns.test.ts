@@ -222,12 +222,13 @@ describe('Agent Task — 누적 토큰 영속', () => {
 describe('Agent Task — 끊긴 시도의 토큰', () => {
     const cutTokens = Math.ceil(AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * 0.4);
     /** 받다가 멎는 호출 — 무응답 감시가 끊으면 받은 데까지를 돌려준다(진짜 클라이언트와 같은 모양) */
-    const stall = async (_c: unknown, _m?: unknown, _o?: unknown, a?: unknown): Promise<never> => {
+    const stallAt = (tokens: number) => async (_c: unknown, _m?: unknown, _o?: unknown, a?: unknown): Promise<never> => {
         const { signal, onChunk } = a as { signal: AbortSignal; onChunk: () => void };
         onChunk();
         await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
-        return { role: 'assistant', content: '가'.repeat(cutTokens), aborted: true, metrics: {} } as never;
+        return { role: 'assistant', content: '가'.repeat(tokens), aborted: true, metrics: {} } as never;
     };
+    const stall = stallAt(cutTokens);
     const finished = (): { status?: string; error?: string; totalTokens?: number } | undefined => updateAgentTask.mock.calls
         .map(([, u]) => u as { status?: string; error?: string; totalTokens?: number }).filter((u) => u.status === 'completed' || u.status === 'failed').pop();
     const usual = mockChat.getMockImplementation();
@@ -269,6 +270,24 @@ describe('Agent Task — 끊긴 시도의 토큰', () => {
         expect(finished()).toMatchObject({ status: 'completed' });
         expect([toolsAt(0) > 0, toolsAt(1) > 0, toolsAt(2)]).toEqual([true, true, 0]);
         expect(mockChat.mock.calls.map((_c, i) => toolsAt(i)).filter(Boolean)).toHaveLength(2);
+    });
+
+    it('거듭 끊겨 마무리 기준을 넘었어도 여유가 있으면, 산출 안내를 하고 도구를 쓸 턴을 한 번 준다', async () => {
+        const small = stallAt(Math.ceil(AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * 0.11));
+        const search = { type: 'function', id: 'c1', function: { name: 'web_search', arguments: { query: 'x' } } };
+        mockChat.mockImplementationOnce(small).mockImplementationOnce(small)
+            .mockImplementationOnce(async () => ({ role: 'assistant', content: '파일부터', tool_calls: [search], metrics: { prompt_tokens: 5, completion_tokens: 0 } }) as never)
+            .mockImplementation(async () => ({ role: 'assistant', content: '<artifact type="document" title="보고">지금까지의 결과</artifact>', metrics: { prompt_tokens: 5, completion_tokens: 0 } }) as never);
+        storedTask = { id: 't1', status: 'failed', total_tokens: AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS / 2 };
+        try {
+            await new AgentTaskService().execute({ taskId: 't1', userId: 'u1', goal: '악보를 PPTX 로 만들어 줘', maxTurns: 20,
+                resume: { fromTurn: 2, conversation: [{ role: 'system', content: 's' }, { role: 'user', content: 'g' }] } } as never);
+        } finally { storedTask = { id: 't1', status: 'pending' }; }
+        expect(finished()).toMatchObject({ status: 'completed' });
+        // 두 번 끊김 → 안내하고 도구를 쓰는 턴 → 마무리 턴
+        expect([0, 1, 2, 3].map((i) => toolsAt(i) > 0)).toEqual([true, true, true, false]);
+        const told = updateAgentTask.mock.calls.map(([, u]) => (u as { checkpoint?: { deliverFirstTold?: string } }).checkpoint?.deliverFirstTold).filter(Boolean);
+        expect(told[0]).toBe('t1');
     });
 
     describe('마무리 턴이 상한을 넘겨도', () => {
