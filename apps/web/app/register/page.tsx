@@ -7,12 +7,12 @@ import { useTranslations } from "next-intl";
 import { ArrowRight, LoaderCircle } from "lucide-react";
 import { ApiClient } from "@/lib/api-client";
 import { gaEvent, GA_EVENTS } from "@/lib/analytics";
-import { useErrorText } from "@/lib/error-text";
+import { useRequestErrorText } from "@/lib/error-text";
 import { Button } from "@/components/ui/primitives";
 
 export default function RegisterPage() {
   const t = useTranslations("auth.register");
-  const errorText = useErrorText();
+  const errorText = useRequestErrorText();
   const router = useRouter();
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useErrorText } from "@/lib/error-text";
+import { useRequestErrorText } from "@/lib/error-text";
 import { EXTERNAL_LINKS } from "@/lib/external-links";
 import { ArrowRight, LoaderCircle } from "lucide-react";
 import Image from "next/image";
@@ -28,7 +28,7 @@ const OAUTH_BUTTONS = new Map<OAuthProvider, { label: string; className: string 
 
 export default function LoginPage() {
   const t = useTranslations("auth.login");
-  const errorText = useErrorText();
+  const errorText = useRequestErrorText();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

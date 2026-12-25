@@ -36,7 +36,7 @@ import { COPY_FEEDBACK_RESET_MS } from "@/lib/constants/ui-limits";
 import { useEnabledWebAddons } from "@/addons/registry";
 import { DeveloperTabs } from "@/components/hub-tabs";
 import { confirmDialog } from "@/lib/confirm-dialog";
-import { useErrorText } from "@/lib/error-text";
+import { useRequestErrorText } from "@/lib/error-text";
 import { ViewKeyDialog } from "@/components/api-access/view-key-dialog";
 
 /* ── 타입 (백엔드 /api/api-keys 응답) ──────────────── */
@@ -89,7 +89,7 @@ type ScopePreset = string;
 
 export default function ApiAccessPage() {
   const t = useTranslations("apiAccess");
-  const errorText = useErrorText();
+  const errorText = useRequestErrorText();
   const locale = useLocale();
 
   const [keys, setKeys] = useState<ApiKeyRow[]>([]);

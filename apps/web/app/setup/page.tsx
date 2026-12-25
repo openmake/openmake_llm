@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { ArrowRight, LoaderCircle, CheckCircle2 } from "lucide-react";
 import Image from "next/image";
 import { ApiClient } from "@/lib/api-client";
-import { useErrorText } from "@/lib/error-text";
+import { useRequestErrorText } from "@/lib/error-text";
 import { Button } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
 
@@ -24,7 +24,7 @@ const inputCls =
  */
 export default function SetupPage() {
   const t = useTranslations("setup");
-  const errorText = useErrorText();
+  const errorText = useRequestErrorText();
   const router = useRouter();
   const [checking, setChecking] = useState(true);
   const [email, setEmail] = useState("");

@@ -10,7 +10,7 @@ import { FieldRow } from "@/components/settings/field-row";
 import { LINKED_LOGINS_KEY } from "@/components/settings/linked-logins";
 import { Button, Input } from "@/components/ui/primitives";
 import { ApiClient, ApiError } from "@/lib/api-client";
-import { useErrorText } from "@/lib/error-text";
+import { useRequestErrorText } from "@/lib/error-text";
 import { loginHref } from "@/lib/login-return";
 import { cn } from "@/lib/utils";
 
@@ -40,7 +40,7 @@ const REFUSALS: Record<string, { options: PasswordOptions; message: "verifyExpir
  */
 export function PasswordForm() {
   const t = useTranslations("settings");
-  const errorText = useErrorText();
+  const errorText = useRequestErrorText();
   const queryClient = useQueryClient();
   const { data: options, isPending } = useQuery({
     queryKey: OPTIONS_KEY,

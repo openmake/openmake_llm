@@ -17,7 +17,7 @@ test('자동 생성이 실패하면 코드로 옮긴 까닭을 보이고 응답 
     [event({ success: false, status: 429, error: { code: 'DRAFT_LIMIT_EXCEEDED', message: 'DRAFT_LIMIT_EXCEEDED: 20/20' } }), codes.DRAFT_LIMIT_EXCEEDED],
     [event({ success: false, status: 500, error: { code: 'INTERNAL_ERROR', message: 'boom' } }), 'boom'],
     [fail(403, 'FEATURE_ADMIN_ONLY', '현재 admin 만 사용 가능합니다.'), en.skillLibrary.failedStatus.replace('{status}', '403').replace('{error}', codes.FEATURE_ADMIN_ONLY)],
-    [new Response('<html>502</html>', { status: 502 }), en.skillLibrary.failedStatus.replace('{status}', '502').replace('{error}', codes.REQUEST_FAILED.replace('{status}', '502'))],
+    [new Response('<html>502</html>', { status: 502 }), en.skillLibrary.failedStatus.replace('{status}', '502').replace('{error}', "The server couldn't handle the request (502). Try again shortly.")],
   ];
   for (const [answer, expected] of cases) {
     const v = await mount(
