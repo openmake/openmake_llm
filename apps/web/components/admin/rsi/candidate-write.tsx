@@ -21,9 +21,12 @@ const CANDIDATE_REF = "candidate:";
 const EMPTY = { surface: "", kind: "", scopeType: "", scopeId: "", target: "", text: "", boundary: "", rationale: "" };
 type Draft = typeof EMPTY;
 
-/** 범위 칸의 안내 — 코드 에이전트는 에이전트 이름이 둘뿐이고, 모델 이름을 사용자의 PC 에서 한 번 더 맞춰 본다(서버는 두 이름을 검사하지 않는다) */
+/**
+ * 범위 칸의 안내 — 코드 에이전트는 에이전트 이름이 둘뿐이고, 모델 이름을 사용자의 PC 에서 한 번 더 맞춰 본다(서버는 두 이름을 검사하지 않는다).
+ * 견주는 모델 이름이 표면마다 다르다: 채팅은 모두 제공자를 붙이고(`local-llm:…`), 에이전트 작업은 붙이지 않고, 코드 에이전트는 외부 모델에만 붙인다.
+ */
 const scopeHint = (surface: string, type: string | undefined) =>
-  surface === "code_agent" ? (type === "agent" ? "codeAgent" : "codeAgentModel") : type === "agent" ? "agent" : "model";
+  surface === "code_agent" ? (type === "agent" ? "codeAgent" : "codeAgentModel") : type === "agent" ? "agent" : surface === "chat" ? "chatModel" : "model";
 
 /** 그 길이 없는 서버면 아무것도 그리지 않는다 */
 export function CandidateWrite() {
@@ -74,7 +77,8 @@ function WriteForm({ options, criticModel, stopped, draft, onDraft }: { options:
   const target = kind.kind === TOOL_GUIDE ? draft.target.trim() : "";
   const written = { text: draft.text.trim(), boundary: draft.boundary.trim(), rationale: draft.rationale.trim() };
   const ready = scopeId !== "" && (kind.kind !== TOOL_GUIDE || target !== "") && Object.values(written).every((v) => v.length >= options.min_chars);
-  // 보내는 동안 칸을 끄지 않고 바꾼 것만 받지 않는다 — 초점이 있던 칸이나 단추를 끄면 초점이 문서 맨 앞으로 떨어진다
+  // 보내는 동안 칸을 끄지 않고 바꾼 것만 받지 않는다 — 초점이 있던 칸이나 단추를 끄면 초점이 문서 맨 앞으로 떨어진다.
+  // 글 칸은 읽기 전용이고, 고르는 칸은 읽기 전용이 없어 꺼진 것으로 알리기만 한다
   const change = (next: Partial<Draft>) => { if (busy) return; onDraft({ ...draft, ...next }); setError(null); };
   const set = (key: keyof Draft) => (e: { target: { value: string } }) => change({ [key]: e.target.value });
 
@@ -96,6 +100,7 @@ function WriteForm({ options, criticModel, stopped, draft, onDraft }: { options:
     }
   };
 
+  const held = { "aria-disabled": busy || undefined };
   const minimumId = useId();
   const minimum = t("write.minimum", { min: int(options.min_chars) });
   return (
@@ -110,33 +115,33 @@ function WriteForm({ options, criticModel, stopped, draft, onDraft }: { options:
           <fieldset disabled={stopped} className="min-w-0 space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field name={t("detail.surface")}>
-                {(ids) => <NativeSelect {...ids} name="surface" value={surface.surface} onChange={set("surface")}>{options.surfaces.map((s) => <option key={s.surface} value={s.surface}>{label("surfaces", s.surface)}</option>)}</NativeSelect>}
+                {(ids) => <NativeSelect {...ids} {...held} name="surface" value={surface.surface} onChange={set("surface")}>{options.surfaces.map((s) => <option key={s.surface} value={s.surface}>{label("surfaces", s.surface)}</option>)}</NativeSelect>}
               </Field>
               <Field name={t("write.kind")}>
-                {(ids) => <NativeSelect {...ids} name="kind" value={kind.kind} onChange={set("kind")}>{surface.kinds.map((k) => <option key={k.kind} value={k.kind}>{label("kinds", k.kind)}</option>)}</NativeSelect>}
+                {(ids) => <NativeSelect {...ids} {...held} name="kind" value={kind.kind} onChange={set("kind")}>{surface.kinds.map((k) => <option key={k.kind} value={k.kind}>{label("kinds", k.kind)}</option>)}</NativeSelect>}
               </Field>
               <Field name={t("write.scopeType")}>
-                {(ids) => <NativeSelect {...ids} name="scopeType" value={scopeType} onChange={(e) => change({ scopeType: e.target.value, scopeId: "" })}>{surface.scope_types.map((s) => <option key={s} value={s}>{label("scopeTypes", s)}</option>)}</NativeSelect>}
+                {(ids) => <NativeSelect {...ids} {...held} name="scopeType" value={scopeType} onChange={(e) => change({ scopeType: e.target.value, scopeId: "" })}>{surface.scope_types.map((s) => <option key={s} value={s}>{label("scopeTypes", s)}</option>)}</NativeSelect>}
               </Field>
               <Field name={t("detail.scope")} hint={listed ? undefined : t(`write.scopeHint.${scopeHint(surface.surface, scopeType)}`)}>
                 {(ids) => listed
-                  ? <NativeSelect {...ids} name="scopeId" className="font-mono" value={scopeId} onChange={set("scopeId")}>{surface.task_types.map((s) => <option key={s} value={s}>{s}</option>)}</NativeSelect>
-                  : <Input {...ids} name="scopeId" className="font-mono" value={draft.scopeId} onChange={set("scopeId")} />}
+                  ? <NativeSelect {...ids} {...held} name="scopeId" className="font-mono" value={scopeId} onChange={set("scopeId")}>{surface.task_types.map((s) => <option key={s} value={s}>{s}</option>)}</NativeSelect>
+                  : <Input {...ids} readOnly={busy} name="scopeId" className="font-mono" value={draft.scopeId} onChange={set("scopeId")} />}
               </Field>
               {kind.kind === TOOL_GUIDE && (
                 <Field name={t("write.target")} hint={t("write.targetHint")}>
-                  {(ids) => <Input {...ids} name="target" className="font-mono" value={draft.target} onChange={set("target")} />}
+                  {(ids) => <Input {...ids} readOnly={busy} name="target" className="font-mono" value={draft.target} onChange={set("target")} />}
                 </Field>
               )}
             </div>
             <Field name={t("write.text")} hint={`${t("write.textLimit", { chars: int(kind.max_chars), lines: int(kind.max_lines) })}${surface.max_bytes === null ? "" : ` ${t("write.byteLimit", { bytes: int(surface.max_bytes) })}`}`}>
-              {(ids) => <Textarea {...ids} name="text" rows={4} maxLength={kind.max_chars} value={draft.text} onChange={set("text")} />}
+              {(ids) => <Textarea {...ids} readOnly={busy} name="text" rows={4} maxLength={kind.max_chars} value={draft.text} onChange={set("text")} />}
             </Field>
             <Field name={t("write.boundary")} hint={t("write.boundaryHint")}>
-              {(ids) => <Input {...ids} name="boundary" maxLength={kind.max_chars} value={draft.boundary} onChange={set("boundary")} />}
+              {(ids) => <Input {...ids} readOnly={busy} name="boundary" maxLength={kind.max_chars} value={draft.boundary} onChange={set("boundary")} />}
             </Field>
             <Field name={t("write.rationale")} hint={t("write.rationaleHint", { max: int(options.rationale_max_chars) })}>
-              {(ids) => <Textarea {...ids} name="rationale" rows={2} maxLength={options.rationale_max_chars} value={draft.rationale} onChange={set("rationale")} />}
+              {(ids) => <Textarea {...ids} readOnly={busy} name="rationale" rows={2} maxLength={options.rationale_max_chars} value={draft.rationale} onChange={set("rationale")} />}
             </Field>
             <p data-testid="rsi-write-critique" className="text-xs text-fg-2">
               {t(options.critic_assigned ? "write.critiqueWillRun" : "write.critiqueWillSkip")}

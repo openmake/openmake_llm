@@ -225,7 +225,7 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   --accent-hover: #6f94ff;
   --accent-press: #4b74ee;
   --accent-fg: #0d0f13;
-  --accent-soft: rgba(91, 132, 255, 0.13); /* 0.14 면 그 위 강조색 글자의 대비가 4.5 에 못 미친다 */
+  --accent-soft: #1b2338; /* 라이트처럼 불투명 — 반투명이면 surface-2·3 위에서 강조색 글자의 대비가 4.5 아래로 떨어진다(4.19 · 3.80) */
   --accent-ring: rgba(91, 132, 255, 0.36);
 
   --second: #2fd4e4;

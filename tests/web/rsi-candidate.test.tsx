@@ -372,6 +372,28 @@ test('초점: 상세가 열리거나 결정으로 단추가 사라지면 제목�
   try { assert.equal(w.window.document.activeElement!.id, 'outside'); } finally { await w.cleanup(); }
 });
 
+test('뒤에서 상태가 바뀌면: 초점 없이 읽던 화면은 그대로 두고, 초점이 있던 단추가 사라졌을 때만 제목으로 옮긴다', async () => {
+  let approved = false;
+  const client = newClient();
+  const v = await mount(frame(<CandidateDetail id="12" />, { client }), routes({ [`GET ${PATH}`]: () => ok(approved ? promoted() : detail()) }));
+  const { document } = v.window;
+  const reread = async (to: boolean) => {
+    approved = to;
+    await act(async () => { await client.invalidateQueries(); });
+    await v.until(() => (action(v, 'advance') !== null) === to, '다시 읽음');
+  };
+  const heading = () => [...document.querySelectorAll('h2')].find((h) => h.textContent === detail().candidate.hypothesis);
+  try {
+    await act(async () => { heading()!.blur(); });
+    await reread(true);
+    assert.ok(document.activeElement === document.body, '초점이 없던 화면');
+    await reread(false);
+    await act(async () => { action(v, 'approve')!.focus(); });
+    await reread(true);
+    assert.ok(document.activeElement === heading(), '초점이 있던 단추가 사라짐');
+  } finally { await v.cleanup(); }
+});
+
 test('물린 후보: 거부한 단계·사유와 관리자가 적은 글을 보인다', async () => {
   const v = await open(detail({
     rejection: { stage: 'admin', reasons: ['rejected', 'sealed:no_gain'], note: '<b>근거 부족</b>', created_at: '2026-12-25T01:00:00.000Z' },

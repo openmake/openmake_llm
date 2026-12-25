@@ -95,9 +95,16 @@ test('답을 적는 동안에도 초점이 창 안에 남고 다시 보내지 �
     assert.ok(v.window.document.activeElement === button(v, t.ok) && dialog(v)!.querySelector(':disabled') === null);
     for (const name of [t.turnOff, t.ok]) { assert.equal(button(v, name)!.getAttribute('aria-disabled'), 'true'); await v.click(button(v, name)!); }
     assert.equal(writes(v).length, 1);
+    // 닫으면 실패한 까닭을 볼 창이 없어진다
+    await v.press(button(v, t.ok)!, 'Escape');
+    await v.click(dialog(v)!.parentElement!);
+    assert.ok(dialog(v) !== null, '보내는 동안에는 닫히지 않는다');
+    button(v, t.ok)!.focus();
     await act(async () => { answer(fail(500, 'INTERNAL', '서버 오류')); });
     await v.until(() => dialog(v)?.querySelector('[role="alert"]') !== null, '까닭');
     assert.ok(v.window.document.activeElement === button(v, t.ok) && !button(v, t.ok)!.hasAttribute('aria-disabled'));
+    await v.press(button(v, t.ok)!, 'Escape');
+    assert.ok(dialog(v) === null);
   } finally { await v.cleanup(); }
 });
 

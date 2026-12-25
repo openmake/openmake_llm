@@ -195,9 +195,11 @@ test('위험 단추와 강조 배지의 글자는 두 테마 모두 바탕과 4.
   for (const [name, theme] of [['밝음', root], ['어둠', vars('[data-theme="dark"]')]] as const) {
     const color = (token: string, under?: number[]) => painted(theme.get(token)!, under);
     const button = contrast(color('--danger-fg'), color('--danger'));
-    const badge = contrast(color('--accent'), color('--accent-soft', color('--surface')));
     assert.ok(button >= 4.5, `${name} 위험 단추 ${button.toFixed(2)}`);
-    assert.ok(badge >= 4.5, `${name} 강조 배지 ${badge.toFixed(2)}`);
+    for (const under of ['--surface', '--surface-2', '--surface-3']) {
+      const badge = contrast(color('--accent'), color('--accent-soft', color(under)));
+      assert.ok(badge >= 4.5, `${name} ${under} 위 강조 배지 ${badge.toFixed(2)}`);
+    }
   }
   assert.match(css, /--color-danger-fg: var\(--danger-fg\);/);
   assert.match(readFileSync(join(ROOT, 'apps/web/components/ui/primitives.tsx'), 'utf8'), /danger: "bg-danger text-danger-fg /);

@@ -124,8 +124,11 @@ export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () =>
     }
   };
 
+  /** 보내는 동안에는 닫지 않는다 — 실패하면 그 까닭을 볼 창이 없어진다 */
+  const dismiss = () => { if (!saving) onClose(); };
+
   return (
-    <Dialog open onClose={onClose} title={t("title")} className="max-w-lg">
+    <Dialog open onClose={dismiss} title={t("title")} className="max-w-lg">
       {/* 첫 초점은 단추가 아니라 글이 받는다 — 입력하던 Enter 가 동의가 되지 않게 */}
       <div tabIndex={0} role="region" aria-label={t("title")} className="max-h-[60dvh] space-y-3 overflow-y-auto text-sm text-fg-2 outline-offset-2">
         <p>{t("intro")}</p>
