@@ -4,6 +4,7 @@ import { WorkspaceMain } from "@/components/workspace-main";
 import { CommandPalette } from "@/components/command-palette";
 import { ToastHost } from "@/components/toast-host";
 import { ConfirmHost } from "@/components/confirm-host";
+import { RsiNotice } from "@/components/rsi-notice";
 import { AccountProtectionNotice } from "@/components/account-protection-notice";
 
 export default function WorkspaceLayout({
@@ -39,10 +40,11 @@ export default function WorkspaceLayout({
       */}
       {/* <main> — 좁은 화면에서 하단 탭바가 있는 화면만 그 높이만큼 아래를 비운다(채팅은 탭바 없음 — lib/mobile-shell) */}
       <WorkspaceMain>{children}</WorkspaceMain>
-      {/* 시안 v2 — 명령 팔레트(⌘K, 열렸을 때만 그린다)·토스트 자리(notify)·확인 대화상자 자리(confirmDialog) */}
+      {/* 시안 v2 — 명령 팔레트(⌘K, 열렸을 때만 그린다)·토스트 자리(notify)·신호 수집의 고지(한 번)·확인 대화상자 자리(confirmDialog) */}
       <CommandPalette />
       <ToastHost />
       <AccountProtectionNotice />
+      <RsiNotice />
       <ConfirmHost />
     </div>
   );

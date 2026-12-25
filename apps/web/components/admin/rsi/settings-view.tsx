@@ -23,6 +23,7 @@ function Settings({ config: c }: { config: RsiConfig }) {
   const { canary_limits: limits, proposal_limits: proposals } = c;
   /** [문구 키, 환경변수(없으면 코드에 고정된 값), 값] */
   const rows: Array<[string, string | null, ReactNode]> = [
+    ["notice", "RSI_NOTICE_ENABLED", flag(c.notice_enabled)],
     ["enabled", "RSI_ENABLED", flag(c.enabled)],
     ["cycle", "RSI_CYCLE_ENABLED", flag(c.cycle_enabled)],
     ["injection", "RSI_INJECTION_ENABLED", flag(c.injection_enabled)],

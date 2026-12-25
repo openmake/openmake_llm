@@ -1,6 +1,7 @@
 {
   "version": "2.9",
   "config": {
+    "notice_enabled": true,
     "enabled": true,
     "cycle_enabled": false,
     "injection_enabled": false,
@@ -518,12 +519,18 @@
   "collection": {
     "collecting": true,
     "active": false,
-    "retention_days": 90
+    "retention_days": 90,
+    "notice": { "version": 1, "seen_at": "2026-12-25T01:00:00.000Z" },
+    "current_notice_version": 1,
+    "notice_due": false
   },
   "collectionOff": {
     "collecting": false,
     "active": false,
     "retention_days": 90,
+    "notice": { "version": 1, "seen_at": "2026-12-25T01:00:00.000Z" },
+    "current_notice_version": 1,
+    "notice_due": false,
     "deleted": 12
   },
   "suggestions": {

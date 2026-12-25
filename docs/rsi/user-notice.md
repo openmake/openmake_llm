@@ -26,7 +26,7 @@
 >
 > - 채팅 답변과 작업이 성공했는지, 실패·취소·거절·시간 초과로 끝났는지
 > - 실패한 도구의 이름, 오류의 종류, 횟수
-> - 답변에 누른 좋아요·싫어요·다시 만들기
+> - 답변에 누른 "도움이 됐어요"·"아쉬워요"·다시 생성
 > - 언제, 어떤 모델과 에이전트에서 났는지, 어느 채팅이나 작업의 것인지 가리키는 번호
 > - 코딩 도구를 이 서버에 연결해 쓰면 실행한 프로그램의 이름, 종료 코드, 걸린 시간, 저장소와 파일을 알아볼 수 없게 바꾼 값
 >
@@ -72,7 +72,7 @@
 >
 > - Whether a chat answer or task succeeded, failed, was cancelled, was denied or timed out
 > - The names of tools that failed, the type of error and how many times it happened
-> - Likes, dislikes and regenerations on answers
+> - "Helpful" and "Not helpful" ratings and regenerations of answers
 > - When it happened, which model and agent were used, and an ID that points to the chat or task
 > - If you connect a coding tool to this server: the names of programs it ran, exit codes, time taken, and repository and file identifiers that have been converted so they can't be read
 >

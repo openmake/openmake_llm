@@ -48,6 +48,8 @@ export interface RsiKillSwitch {
 }
 
 export interface RsiConfig {
+  /** 로그인한 사용자에게 신호 수집의 고지를 띄우는가 */
+  notice_enabled?: boolean;
   enabled: boolean;
   injection_enabled: boolean;
   replaces_f2: boolean;
@@ -318,10 +320,23 @@ export interface RsiMetrics {
 }
 
 export interface RsiParticipants { total: number; participants: Array<{ user_id: string; username: string | null; opted_in_at: string }> }
-/** `blocked_by` 는 켤 수 없는 까닭 — `not_open`(지금 받지 않음) `collection_off`(본인이 신호 수집을 껐다) */
+/** `blocked_by` 는 켤 수 없는 까닭 — `not_open`(지금 받지 않음) `collection_off`(본인이 신호 수집을 껐다) `notice_unseen`(고지를 보지 않았다) */
 export interface RsiCanaryOptIn { opted_in: boolean; available: boolean; blocked_by?: string | null }
 /** `active` 는 서버가 지금 신호를 모으는가 — 아니어도 설정은 미리 바꿀 수 있다. `deleted` 는 끌 때 지운 수다 */
-export interface RsiCollection { collecting: boolean; active: boolean; retention_days?: number; deleted?: number }
+export interface RsiCollection {
+  collecting: boolean;
+  active: boolean;
+  retention_days?: number;
+  deleted?: number;
+  /** 마지막으로 본 고지 — 본 적이 없으면 둘 다 null */
+  notice?: { version: number | null; seen_at: string | null };
+  /** 서버의 지금 고지 판 — 이 판을 본 사용자의 신호만 모은다 */
+  current_notice_version?: number;
+  /** 지금 고지를 띄워야 하는가 */
+  notice_due?: boolean;
+}
+/** 이 화면이 가진 고지 글(`rsiNotice` 문구)의 판 — 글의 뜻을 고치면 서버의 RSI_NOTICE_VERSION(apps/api/src/config/rsi.ts)과 함께 올린다 */
+export const RSI_NOTICE_VERSION = 1;
 
 /* ── 빠진 필드 채우기 ─────────────────────────────────────── */
 
@@ -467,6 +482,7 @@ export const RsiCanaryApi = {
 export const RsiCollectionApi = {
   get: () => read<RsiCollection>(COLLECTION_PATH, "collecting"),
   set: async (collecting: boolean): Promise<RsiCollection> => (await ApiClient.put<ApiSuccess<RsiCollection>>(COLLECTION_PATH, { collecting })).data,
+  markNoticeSeen: async (): Promise<RsiCollection> => (await ApiClient.post<ApiSuccess<RsiCollection>>(`${COLLECTION_PATH}/notice-seen`, { version: RSI_NOTICE_VERSION })).data,
 };
 
 /** react-query 키 — 결정·전환 뒤에는 `all` 을 무효화해 떠 있는 화면이 모두 다시 읽는다 */

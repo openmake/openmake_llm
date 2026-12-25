@@ -1,0 +1,195 @@
+/**
+ * 신호 수집의 고지 — 서버가 띄우라고 할 때만 한 번 뜨고, 단추를 눌러야 본 것으로 적는다. 전문은 설정 → 일반에서 다시 본다.
+ */
+import './dom-before-react';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import React from 'react';
+import { fail, mount, ok, type Routes, type View } from './install-harness';
+import { frame } from './rsi-fixtures';
+import { RsiNotice } from '../../apps/web/components/rsi-notice';
+import { RsiCanaryOptIn } from '../../apps/web/components/settings/rsi-canary-opt-in';
+import { RsiCollectionSetting } from '../../apps/web/components/settings/rsi-collection';
+import { RSI_NOTICE_VERSION } from '../../apps/web/lib/rsi-admin';
+import { useAppStore } from '../../apps/web/lib/store';
+import { connectToastHost } from '../../apps/web/lib/toast';
+import de from '../../apps/web/messages/de.json';
+import en from '../../apps/web/messages/en.json';
+import ja from '../../apps/web/messages/ja.json';
+import ko from '../../apps/web/messages/ko.json';
+import zh from '../../apps/web/messages/zh.json';
+
+const t = ko.rsiNotice;
+const PATH = '/api/rsi/collection';
+const SEEN = `${PATH}/notice-seen`;
+const DUE = { collecting: true, active: false, retention_days: 45, notice: { version: null, seen_at: null }, current_notice_version: RSI_NOTICE_VERSION, notice_due: true };
+const DONE = { ...DUE, notice: { version: RSI_NOTICE_VERSION, seen_at: '2026-12-25T01:00:00.000Z' }, notice_due: false };
+
+const signIn = (role: 'user' | 'admin' | null) => useAppStore.setState({
+  authResolved: true, auth: { currentUser: role ? { id: '7', email: 'name@example.com', name: 'a', role } : null, isGuestMode: false },
+} as never);
+/** 서버처럼 본 것을 기억한다 — 다시 읽으면 바뀐 상태를 준다 */
+const open = (state: object | null, over: Routes = {}, options = {}, ui = <RsiNotice />) => mount(frame(ui), {
+  [`GET ${PATH}`]: () => (state ? ok(state) : fail(404, 'NOT_FOUND', 'x')),
+  [`PUT ${PATH}`]: () => ok({ ...DUE, collecting: false, deleted: 3 }),
+  [`POST ${SEEN}`]: () => ok(state = DONE),
+  'GET /api/rsi/canary': () => fail(404, 'NOT_FOUND', 'x'),
+  ...over,
+}, options);
+const dialog = (v: View) => v.window.document.querySelector<HTMLElement>('[role="dialog"]');
+const button = (v: View, name: string) => [...(dialog(v)?.querySelectorAll('button') ?? [])].find((b) => b.textContent === name);
+const writes = (v: View) => v.calls.filter((c) => c.method !== 'GET').map((c) => [c.method, c.path, c.body]);
+const shown = (v: View) => v.until(() => dialog(v) !== null, '고지');
+
+test('고지가 뜨면 모으는 것·모으지 않는 것·쓰는 곳·보관 기간·끄는 법을 보이고, "알겠습니다"는 이 글의 판을 본 것으로 적고 닫는다', async () => {
+  signIn('user');
+  const v = await open(DUE);
+  try {
+    await shown(v);
+    const text = dialog(v)!.textContent!;
+    for (const section of [t.collects, t.excludes, t.use, t.keep, t.off]) assert.ok(text.includes(section.title), section.title);
+    assert.ok(text.includes('45일 뒤에 지웁니다') && text.includes(t.use.summary) && text.includes(t.start));
+    assert.ok(text.includes(`${ko.settings.pageTitle} → ${ko.settings.tabs.general}`) && text.includes(ko.settings.rsiCollection.title));
+    assert.ok(!text.includes(t.admin), '관리자에게만 보이는 글');
+    await v.click(button(v, t.ok)!);
+    await v.until(() => dialog(v) === null, '닫힘');
+    assert.deepEqual(writes(v), [['POST', SEEN, { version: RSI_NOTICE_VERSION }]]);
+  } finally { await v.cleanup(); }
+});
+
+test('"수집 끄기"는 먼저 끄고 나서 본 것으로 적는다. 끄지 못하면 적지 않고 까닭을 보인 채 열려 있다', async () => {
+  signIn('user');
+  const toasts: string[] = [];
+  const release = connectToastHost((toast) => { toasts.push(toast.message); });
+  let broken = true;
+  const v = await open(DUE, { [`PUT ${PATH}`]: () => (broken ? fail(500, 'INTERNAL', '서버 오류') : ok({ ...DUE, collecting: false, deleted: 1200 })) });
+  try {
+    await shown(v);
+    await v.click(button(v, t.turnOff)!);
+    await v.until(() => dialog(v)?.querySelector('[role="alert"]') !== null, '까닭');
+    assert.deepEqual(writes(v), [['PUT', PATH, { collecting: false }]]);
+    broken = false;
+    await v.click(button(v, t.turnOff)!);
+    await v.until(() => dialog(v) === null, '닫힘');
+    assert.deepEqual(writes(v).slice(1), [['PUT', PATH, { collecting: false }], ['POST', SEEN, { version: RSI_NOTICE_VERSION }]]);
+    assert.deepEqual(toasts, [ko.settings.rsiCollection.turnedOff.replace('{count}', '1,200')]);
+  } finally { release(); await v.cleanup(); }
+});
+
+test('Esc 와 바깥 누르기는 닫기만 하고 적지 않는다 — 다음에 열면 다시 뜬다', async () => {
+  signIn('user');
+  for (const close of [(v: View) => v.press(dialog(v)!, 'Escape'), (v: View) => v.click(dialog(v)!.parentElement!)]) {
+    const v = await open(DUE);
+    try {
+      await shown(v);
+      await close(v);
+      assert.ok(dialog(v) === null);
+      assert.deepEqual(writes(v), []);
+    } finally { await v.cleanup(); }
+  }
+});
+
+test('초점은 대화상자 안의 글에서 시작한다 — 입력하던 Enter 가 단추를 누르지 않는다. Tab 은 밖으로 나가지 않는다', async () => {
+  signIn('user');
+  // JSDOM 은 크기를 재지 않아 모든 요소가 보이지 않는 것이 된다 — 보이는 것으로 답한다
+  const v = await open(DUE, {}, { beforeRender: (window: View['window']) => { window.Element.prototype.getClientRects = () => [{}] as never; } });
+  try {
+    await shown(v);
+    const doc = v.window.document;
+    assert.equal(dialog(v)!.getAttribute('aria-modal'), 'true');
+    assert.equal(doc.activeElement?.getAttribute('role'), 'region');
+    button(v, t.ok)!.focus();
+    await v.press(button(v, t.ok)!, 'Tab');
+    assert.ok(dialog(v)!.contains(doc.activeElement) && doc.activeElement !== button(v, t.ok));
+  } finally { await v.cleanup(); }
+});
+
+test('띄우라고 하지 않거나, 이 화면의 글이 지금 판이 아니거나, 경로가 없으면 뜨지 않는다. 로그인하지 않았으면 묻지도 않는다', async () => {
+  signIn('user');
+  for (const state of [DONE, { ...DUE, notice_due: false }, { ...DUE, current_notice_version: RSI_NOTICE_VERSION + 1 }, { collecting: true, active: true }, null]) {
+    const v = await open(state);
+    try {
+      await v.settle();
+      assert.ok(v.calls.some((c) => c.path === PATH) && dialog(v) === null, JSON.stringify(state));
+    } finally { await v.cleanup(); }
+  }
+  signIn(null);
+  const v = await open(DUE);
+  try {
+    await v.settle();
+    assert.equal(v.calls.length, 0);
+    assert.ok(dialog(v) === null);
+  } finally { await v.cleanup(); }
+});
+
+test('판이 바뀐 뒤에 누르면 새로 고치라고 알리고 열려 있다. 이미 꺼 두었으면 끄는 단추가 없다', async () => {
+  signIn('admin');
+  const v = await open({ ...DUE, collecting: false }, { [`POST ${SEEN}`]: () => fail(409, 'RSI_NOTICE_OUTDATED', '서버의 말') });
+  try {
+    await shown(v);
+    assert.ok(button(v, t.turnOff) === undefined);
+    assert.ok(dialog(v)!.textContent!.includes(t.alreadyOff.replace('{collection}', ko.settings.rsiCollection.title)) && !dialog(v)!.textContent!.includes(t.start));
+    assert.ok(dialog(v)!.textContent!.includes(t.admin));
+    await v.click(button(v, t.ok)!);
+    await v.until(() => dialog(v)!.textContent!.includes(t.outdated), '새로 고치라는 글');
+  } finally { await v.cleanup(); }
+});
+
+test('설정에서 전문을 다시 본다 — 보기 전에는 모으지 않는다고 알리고, 본 뒤에는 닫기만 있다', async () => {
+  signIn('user');
+  const c = ko.settings.rsiCollection;
+  const card = <><RsiCollectionSetting /><RsiCanaryOptIn /></>;
+  const read = async (v: View) => {
+    const link = () => [...v.window.document.querySelectorAll('button')].find((b) => b.textContent === c.readNotice);
+    await v.until(() => link() !== undefined, '전문 단추');
+    await v.click(link()!);
+    await shown(v);
+  };
+  const v = await open({ ...DUE, notice_due: false }, { 'GET /api/rsi/canary': () => ok({ opted_in: false, available: false, blocked_by: 'notice_unseen' }) }, {}, card);
+  try {
+    await read(v);
+    assert.ok(v.text().includes(c.noticeUnseen));
+    await v.until(() => v.text().includes(ko.settings.rsiCanary.noticeUnseen), '참여할 수 없는 까닭');
+    const text = () => dialog(v)!.textContent!;
+    for (const more of [t.collects.coding, t.excludes.names, t.keep.own, t.keep.shared, t.off.effect, t.early.title]) assert.ok(text().includes(more), more);
+    await v.click(button(v, t.showSummary)!);
+    assert.ok(!text().includes(t.keep.own) && text().includes(t.keep.title));
+    await v.click(button(v, t.ok)!);
+    await v.until(() => dialog(v) === null && !v.text().includes(c.noticeUnseen), '본 뒤');
+    await read(v);
+    assert.ok(button(v, t.ok) === undefined && button(v, t.turnOff) === undefined);
+    await v.click(button(v, t.close)!);
+    assert.ok(dialog(v) === null);
+    assert.equal(writes(v).length, 1);
+  } finally { await v.cleanup(); }
+
+  const old = await open({ collecting: true, active: true, retention_days: 90 }, {}, {}, card);
+  try {
+    await old.until(() => old.text().includes(c.title), '설정');
+    assert.ok(!old.text().includes(c.readNotice) && !old.text().includes(c.noticeUnseen), '고지를 모르는 서버');
+  } finally { await old.cleanup(); }
+});
+
+test('다섯 언어 모두 전문까지 빠진 문구나 채우지 못한 자리 없이 그린다', async () => {
+  signIn('admin');
+  for (const [locale, messages] of Object.entries({ ko, en, ja, zh, de })) {
+    const v = await open(DUE, {}, { locale, messages });
+    try {
+      await shown(v);
+      await v.click(button(v, messages.rsiNotice.showFull)!);
+      const text = dialog(v)!.textContent!;
+      assert.ok(text.includes('45') && text.includes(messages.settings.rsiCanary.title) && text.includes(messages.rsiNotice.admin), locale);
+      assert.ok(!/[{}]|rsiNotice\./.test(text), `${locale}: ${/.{20}([{}]|rsiNotice\.).{20}/.exec(text)?.[0]}`);
+      // 반응은 화면의 단추 이름으로 부른다
+      assert.ok(text.includes(messages.chat.feedbackUp) && text.includes(messages.chat.feedbackDown), locale);
+    } finally { await v.cleanup(); }
+  }
+});
+
+test('고지는 워크스페이스에 걸려 있고, 이 화면의 글의 판은 서버의 지금 판과 같다', () => {
+  const source = (path: string) => readFileSync(join(process.cwd(), path), 'utf8');
+  assert.match(source('apps/web/app/(workspace)/layout.tsx'), /<RsiNotice \/>/);
+  assert.equal(Number(/export const RSI_NOTICE_VERSION = (\d+);/.exec(source('apps/api/src/config/rsi.ts'))?.[1]), RSI_NOTICE_VERSION);
+});
