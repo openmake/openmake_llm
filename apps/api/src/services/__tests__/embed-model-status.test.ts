@@ -270,6 +270,7 @@ describe('도구 목록 채우기', () => {
         expect(embedModelStatus(te('u1', local))).toEqual({ ...NONE, state: 'ok', fill: { done: 257, total: 257 } });
         set('DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS', 9);
         await run(10, 'big');
+        await pass(0); // 너무 큰 목록은 작업을 붙잡지 않고 뒤에서 남긴다
         expect(embedModelStatus(te('u1', local))).toMatchObject({ state: 'too_large', budget: null });
     });
 
