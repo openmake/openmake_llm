@@ -30,8 +30,6 @@ export interface FormErrors<F extends string> {
 
 export const NO_FORM_ERRORS = { banner: null, fields: {} };
 
-const INVALID_FIELDS: ApiErrorReason = "INVALID_FIELDS";
-
 export function useFormErrors<F extends string>(form: FormShape<F>): (e: unknown, fallback: string) => FormErrors<F> {
   const errorText = useErrorText();
   const t = useTranslations("serverErrors.field");
@@ -40,7 +38,6 @@ export function useFormErrors<F extends string>(form: FormShape<F>): (e: unknown
     const whole = errorText(e, fallback);
     const place = reason === null ? undefined : form.reasons?.[reason as ApiErrorReason];
     if (place) return { banner: null, fields: { [place]: whole } as Partial<Record<F, string>> };
-    if (reason !== INVALID_FIELDS) return { banner: whole, fields: {} };
 
     const inForm = (f: InvalidField): f is InvalidField & { field: F } => Object.hasOwn(form.fields, f.field);
     const fields: Partial<Record<F, string>> = {};

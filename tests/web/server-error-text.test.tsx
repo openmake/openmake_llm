@@ -152,11 +152,13 @@ test('어느 화면에서든 틀린 값과 다 쓴 한도를 알린다', async (
   assert.deepEqual(await texts('en',
     refused('BAD_REQUEST', '원문', { reason: 'INVALID_FIELDS', fields }),
     refused('BAD_REQUEST', '원문', { reason: 'INVALID_FIELDS', fields: [{ field: '', issue: 'custom' }] }),
+    refused('BAD_REQUEST', '원문', { reason: 'INVALID_FIELDS', fields: [{ field: '', issue: 'custom' }, { field: 'name', issue: 'custom' }] }),
     refused('RATE_LIMITED', 'API quota exceeded (org_monthly): 5/5 tokens used', { reason: 'QUOTA_EXCEEDED', quotaType: 'org_monthly', retryAfter: 86_400 * 3 }, 429),
     refused('RATE_LIMITED', '일일 채팅 제한을 초과했습니다', { reason: 'DAILY_CHAT_LIMIT', limit: 100, retryAfter: 5 * 3600 }, 429),
   ), [
     'Check these values: items.0.name (at least 3), items.1.name, items.2.name, items.3.name, and items.4.name.',
     "Some of the values you entered aren't valid.",
+    'Check these values: name.',
     "You've used up your organization's token budget for this month. (You can try again in about 3 days.)",
     "You've used all 100 of your chats for today. (You can try again in about 5 hours.)",
   ]);

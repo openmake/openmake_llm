@@ -85,6 +85,7 @@ test('너무 자주 시도했으면 남은 시간을 화면 언어로 붙인다'
   const above = async (locale: Locale, seconds?: number) => (await refusedOn('login', locale, often(seconds))).above[0];
   const said = 'There were too many requests in a short time.';
   assert.equal(await above('en', 1), `${said} (You can try again in about 1 second.)`);
+  assert.equal(await above('en', 60), `${said} (You can try again in about 1 minute.)`);
   assert.equal(await above('en', 61), `${said} (You can try again in about 2 minutes.)`);
   assert.equal(await above('en', 5400), `${said} (You can try again in about 90 minutes.)`);
   assert.equal(await above('en', 20 * 3600), `${said} (You can try again in about 20 hours.)`);
