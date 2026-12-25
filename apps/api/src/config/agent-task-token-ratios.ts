@@ -34,3 +34,13 @@ export function deliverFirstTokenRatio(): number {
         + `안내 비율 ${DELIVER_FIRST_RATIO} 보다 ${DELIVER_FIRST_GAP} 이상 높지 않습니다. 턴·시간은 ${DELIVER_FIRST_RATIO} 그대로입니다`);
     return max;
 }
+
+/**
+ * 기본 턴 수에서 턴 기준 산출 안내가 나갈 자리가 있는지 — 없으면 기동 로그에 알린다. 마지막 턴은 마무리 턴이라, 안내는 늦어도 그 앞 턴까지
+ * 비율에 닿아야 한다(비율 ≤ (턴 수 − 2) / 턴 수). 작업마다 따로 준 턴 수는 보지 않는다.
+ */
+export function warnTurnNudgeUnreachable(defaultMaxTurns: number): void {
+    if (DELIVER_FIRST_RATIO <= 0 || defaultMaxTurns * DELIVER_FIRST_RATIO <= defaultMaxTurns - 2) return;
+    console.warn(`[Config] 기본 턴 수 ${defaultMaxTurns}(AGENT_TASK_DEFAULT_MAX_TURNS)에서는 산출물 안내가 턴 기준으로 나가지 않습니다 — `
+        + `안내 비율 ${DELIVER_FIRST_RATIO}(AGENT_TASK_DELIVER_FIRST_RATIO)에 닿는 턴이 이미 마무리 턴입니다. 토큰·시간 기준은 그대로입니다`);
+}

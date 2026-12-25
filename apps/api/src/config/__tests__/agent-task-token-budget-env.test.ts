@@ -54,3 +54,17 @@ describe('산출 안내 비율은 토큰 쪽만 마무리 비율 아래로 묶�
         if (told) expect(warned[0]).toContain(`턴·시간은 ${ratio} 그대로`);
     });
 });
+
+describe('기본 턴 수에서 턴 기준 안내가 나갈 자리가 없으면 알린다', () => {
+    const TURNS = 'AGENT_TASK_DEFAULT_MAX_TURNS';
+    afterEach(() => { delete process.env[TURNS]; });
+    // 턴 N 의 마지막은 마무리 턴이라 비율은 (N − 2) / N 까지다
+    it.each<[string | undefined, string | undefined, boolean]>([
+        [undefined, undefined, false], [undefined, '0.9', false], ['20', '0.9', false], ['19', '0.9', true], ['10', '0.8', false], ['10', '0.85', true],
+        ['5', undefined, false], ['4', undefined, true], ['1', undefined, true], ['1', '0', false],
+    ])('턴 %s, 비율 %s → %s', (turns, ratio, told) => {
+        if (turns !== undefined) process.env[TURNS] = turns;
+        read('DELIVER_FIRST_RATIO', ratio);
+        expect(warn.mock.calls.filter(([m]) => String(m).includes(TURNS))).toHaveLength(told ? 1 : 0);
+    });
+});
