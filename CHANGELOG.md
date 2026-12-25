@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.222.0](https://github.com/openmake/openmake_llm/compare/v1.221.2...v1.222.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **rsi:** 탐색 결과가 고칠 여지를 알린다 ([de92a9a](https://github.com/openmake/openmake_llm/commit/de92a9a3ef77a318d77a50f5841ae5fcdb8fbc1c))
+* **settings:** 임베딩 모델이 막히거나 쉬는 중인 것을 모델 배정에 싣는다 ([c6b5a2c](https://github.com/openmake/openmake_llm/commit/c6b5a2cca2cb6c23ce6c21797460625f162e6fa3))
+
+
+### 🐛 버그 수정
+
+* **rsi:** 도구 안내의 글이 어느 도구의 안내인지 말한다 ([8630853](https://github.com/openmake/openmake_llm/commit/8630853143d84d823bfa90cece8ac5606789373b))
+
 ## [1.221.2](https://github.com/openmake/openmake_llm/compare/v1.221.1...v1.221.2) (2026-12-25)
 
 
