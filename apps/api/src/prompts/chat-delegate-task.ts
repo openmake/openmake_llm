@@ -15,6 +15,9 @@ export const DELEGATE_AGENT_TASK_DESCRIPTION = '파일을 만들거나 코드를
     + '실제로 전달된 것은 결과의 attachments 로 확인하세요. '
     + '즉시 말로 답할 수 있는 질문에는 사용하지 마세요.';
 
+/** 위임 결과의 note 에 잇는 말 — 대화에 연결된 자료를 함께 넘겼을 때 */
+export const DELEGATE_TURN_CONTEXT_NOTE = ' 이 대화에 연결된 자료에서 목표로 찾은 근거와 안내도 함께 넘겼습니다.';
+
 /** 작업에 넘긴 첨부의 출처 — 이번 턴 / 같은 대화의 이전 사용자 메시지 / 없음 */
 export type DelegateAttachmentSource = 'current_turn' | 'previous_message' | 'none';
 

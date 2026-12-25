@@ -5,13 +5,17 @@
  * 메타에는 제목·본문을 넣지 않는다. 캐시·레퍼러·색인 헤더는 next.config.ts 의 `/shared/conversation` 항목이 붙인다.
  */
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { SharedConversationViewer } from "./viewer";
 
-export const metadata: Metadata = {
-  title: "공유된 대화 · OpenMake.Ai",
-  robots: { index: false, follow: false },
-  referrer: "no-referrer",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("sharedConversation");
+  return {
+    title: `${t("tabTitle")} · OpenMake.Ai`,
+    robots: { index: false, follow: false },
+    referrer: "no-referrer",
+  };
+}
 
 export default async function SharedConversationPage({
   params,

@@ -118,8 +118,9 @@ export class TaskRuntime {
         executor?: TaskExecutor,
         /** 작업 목표 — 번호 절차가 있으면 초기 계획으로 심는다(아래 seedPlanFromGoal). 이미지 보기 도구의 기록 언어도 여기서 정한다. */
         goal?: string,
-        /** onToolTokens — 모델을 부르는 작업 도구(이미지 보기)가 쓴 토큰. 호출부가 작업 누적 예산에 더한다(delegate·spawn 의 onTokens 와 같은 관례). */
-        hooks: { onToolTokens?: (tokens: number) => void } = {},
+        /** onToolTokens — 모델을 부르는 작업 도구(이미지 보기)가 쓴 토큰. 호출부가 작업 누적 예산에 더한다(delegate·spawn 의 onTokens 와 같은 관례).
+         *  memoryIsolated — 프로젝트 대화의 자료를 받은 작업. 그 대화가 전역 메모리에 쓰지 않는 것과 같이 memory_save 를 싣지 않는다. */
+        hooks: { onToolTokens?: (tokens: number) => void; memoryIsolated?: boolean } = {},
     ) {
         this.taskId = taskId;
         this.userId = userId;
@@ -140,7 +141,7 @@ export class TaskRuntime {
         const { getActiveAgentTaskTools } = require('../chat-service/turn-integrations') as typeof import('../chat-service/turn-integrations');
         const contributed = [
             ...getActiveAgentTaskTools(),
-            ...createTaskHistoryTools(taskId, goal ? { goal } : {}), ...createMemorySaveTools(taskId),
+            ...createTaskHistoryTools(taskId, goal ? { goal } : {}), ...(hooks.memoryIsolated ? [] : createMemorySaveTools(taskId)),
         ];
         for (const c of contributed) if (c.precheck) this.prechecks.set(c.tool.name, c.precheck);
         // 작업 공간 이미지 보기 — 내부 전용 실행이면 내부 비전 모델로만 보낸다(tools-vision).

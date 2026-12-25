@@ -1,7 +1,7 @@
 # ==============================================================
 # GitHub Actions CI Pipeline
 # ==============================================================
-# 게이트(실제 순서): Contract Drift → Installer Lint → Dependency Audit → Jest → DB Tests(1.5) → TypeScript Build → File Size Guard
+# 게이트(실제 순서): Contract Drift → Installer Lint → Dependency Audit → Jest → DB Tests(1.5) → TypeScript Build → 웹 시험(닿는 PR 만) → File Size Guard
 #   → ESLint → Add-on Boundary(ratchet) → ESLint·i18n(apps/web) → Routing Eval → Response Eval → 7~12 mock 평가
 # 로컬 `npm test`/`npm run build`/`npm run lint` 와 같은 스크립트로 돈다(별도 미러 스크립트 없음).
 # Docker 빌드·이미지 사용 없음(프로젝트 방침) — 예외: Gate 1.5 DB 테스트용 PostgreSQL 서비스 컨테이너(설계 D3, 이 job 안에서만 사는 빈 DB)
@@ -233,6 +233,18 @@ jobs:
         run: |
           npm ci --prefix scripts/pipeline/release-please --ignore-scripts --no-audit --no-fund
           node --test scripts/pipeline/release-please/release-pr.contract.test.mjs
+
+      # 웹 시험(tests/web)은 결과가 바뀔 수 있는 PR 에서만 돈다 — 화면·그 시험·패키지와, 시험이 견주는 서버 파일(web-tests-needed.mjs 가 뽑는다).
+      # 위 selection 은 origin/main 과 견줘 앞서 병합된 것까지 세므로, 여기서는 머지 커밋의 첫 부모(기준 브랜치의 끝)와 견줘 이 PR 의 것만 본다.
+      # 답이 비어도 돌린다 — 닿지 않는다고 분명히 답한 때만 건너뛴다.
+      - name: "PR: web tests needed?"
+        id: web-tests
+        if: github.event_name == 'pull_request'
+        run: node scripts/ci/web-tests-needed.mjs HEAD^1 HEAD >> "$GITHUB_OUTPUT"
+
+      - name: "PR: web tests"
+        if: github.event_name == 'pull_request' && steps.web-tests.outputs.web_tests != 'false'
+        run: npm run test:web
 
       # ─── Gate 3: File Size Guard (max 600 lines) ───
       - name: "Gate 3: File Size Guard"

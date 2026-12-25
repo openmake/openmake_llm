@@ -15,8 +15,11 @@ import { MetricsView } from '../../apps/web/components/admin/rsi/metrics-view';
 import { RubricReview } from '../../apps/web/components/admin/rsi/rubric-review';
 import { SettingsView } from '../../apps/web/components/admin/rsi/settings-view';
 import { RsiAdminApi, rsiKeys, type RsiCandidateDetail, type RsiConfig } from '../../apps/web/lib/rsi-admin';
+import de from '../../apps/web/messages/de.json';
 import en from '../../apps/web/messages/en.json';
+import ja from '../../apps/web/messages/ja.json';
 import ko from '../../apps/web/messages/ko.json';
+import zh from '../../apps/web/messages/zh.json';
 
 const t = ko.adminRsi;
 const TEXT = '파일을 고치기 전에 그 파일을 먼저 읽는다';
@@ -82,6 +85,33 @@ test('표면을 바꾸면 종류와 범위가 그 표면의 것으로 바뀌고,
     await v.until(() => bodies.length > 0, '올림');
     assert.deepEqual([bodies[0].scope, 'target' in bodies[0], bodies[0].kind], [{ type: 'agent', id: 'build' }, false, 'prompt']);
   } finally { await v.cleanup(); }
+});
+
+test('범위 칸은 표면과 종류마다 무엇을 적을지 알린다', async () => {
+  const hint = (v: View) => v.window.document.getElementById(field(v, 'scopeId').getAttribute('aria-describedby') ?? '')?.textContent;
+  const surfaces = [...WRITE_OPTIONS.surfaces, { ...WRITE_OPTIONS.surfaces[1]!, surface: 'chat' as const, max_bytes: null }];
+  const v = await opened({ manual_candidate: { ...WRITE_OPTIONS, surfaces } });
+  try {
+    assert.equal(hint(v), undefined, '작업 유형은 고르는 것이라 안내가 없다');
+    for (const [surface, type, expected] of [
+      ['agent_task', 'model', t.write.scopeHint.model], ['chat', 'agent', t.write.scopeHint.agent], ['chat', 'model', t.write.scopeHint.model],
+      ['code_agent', 'agent', t.write.scopeHint.codeAgent], ['code_agent', 'model', t.write.scopeHint.codeAgentModel],
+    ] as const) {
+      await choose(v, field<HTMLSelectElement>(v, 'surface'), surface);
+      await choose(v, field<HTMLSelectElement>(v, 'scopeType'), type);
+      assert.equal(hint(v), expected, `${surface} · ${type}`);
+    }
+  } finally { await v.cleanup(); }
+});
+
+test('범위 안내는 다섯 언어 모두 같은 이름과 보기를 적는다', () => {
+  for (const { adminRsi } of [ko, en, ja, zh, de]) {
+    const { agent, model, codeAgent, codeAgentModel } = adminRsi.write.scopeHint;
+    for (const hint of [model, codeAgentModel]) for (const part of ['qwen3', 'qwen3.6-35b', 'latest']) assert.ok(hint.includes(part), hint);
+    for (const part of ['/api/v1/models', 'local-llm:', '0.10.0']) assert.ok(codeAgentModel.includes(part), codeAgentModel);
+    assert.match(codeAgent, /build.*plan/);
+    assert.ok(!/\b(build|plan)\b/.test(agent), agent);
+  }
 });
 
 test('검사에 걸리면 까닭과 겹친 후보를 보이고 적은 글은 남는다. 접었다 펴도 남는다', async () => {

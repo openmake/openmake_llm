@@ -305,7 +305,7 @@ describe('AuthService', () => {
             mockAuthenticate.mockResolvedValue(makePublicUser());
             mockGetUserById.mockResolvedValue({ ...makePublicUser(), ...changed });
             const result = await service.login({ email: 'user@example.com', password: VALID_PASSWORD });
-            expect(result).toEqual({ success: false, error: '이메일 또는 비밀번호가 올바르지 않습니다' });
+            expect(result).toEqual({ success: false, error: '이메일 또는 비밀번호가 올바르지 않습니다', errorDetails: { reason: 'INVALID_CREDENTIALS' } });
             expect(generateToken).not.toHaveBeenCalled();
         });
     });

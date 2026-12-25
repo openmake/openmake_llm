@@ -13,6 +13,7 @@ import { useTranslations } from "next-intl";
 import { Bot, Check, X } from "lucide-react";
 import { Button, Badge, Card } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 import { notify } from "@/lib/toast";
 import { formatExtensionOrigin } from "@/lib/extension-origin";
 import type { ApiSuccess } from "@openmake/shared-types";
@@ -34,6 +35,7 @@ const sourceOf = (d: ApiPendingUserAgent) => formatExtensionOrigin(d.extension_s
 
 export function CustomAgentDrafts({ onRefreshAction, targetId }: { onRefreshAction?: () => void; targetId?: string }) {
   const t = useTranslations("customAgents");
+  const errorText = useErrorText();
   const [drafts, setDrafts] = useState<ApiPendingUserAgent[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -53,7 +55,7 @@ export function CustomAgentDrafts({ onRefreshAction, targetId }: { onRefreshActi
       await loadDrafts();
       onRefreshAction?.();
     } catch (err) {
-      notify({ tone: "error", message: t("approveFailed", { error: err instanceof Error ? err.message : t("genericError") }) });
+      notify({ tone: "error", message: t("approveFailed", { error: errorText(err, t("genericError"))}) });
     }
   }
 
@@ -64,7 +66,7 @@ export function CustomAgentDrafts({ onRefreshAction, targetId }: { onRefreshActi
       await loadDrafts();
       onRefreshAction?.();
     } catch (err) {
-      notify({ tone: "error", message: t("rejectFailed", { error: err instanceof Error ? err.message : t("genericError") }) });
+      notify({ tone: "error", message: t("rejectFailed", { error: errorText(err, t("genericError"))}) });
     }
   }
 

@@ -229,7 +229,7 @@ test('상세 — 다시 색인은 지금 설정으로 하므로 그 설정이 �
 
 test('모델 배정 — 링크로 온 사람을 임베딩 자리로 옮기고, 미배정은 화면 언어로 적는다', async () => {
   const slots = ['code', 'text.embed'].map((id) => ({ id, group: 'multimodal', kind: 'modality', roles: [], capabilities: [id], paramKeys: [], available: true }));
-  const effective = [{ slot: 'text.embed', fullId: null, source: 'none', error: '서버가 한국어로 준 문구', code: 'CAPABILITY_UNASSIGNED' }, { slot: 'code', fullId: null, source: 'none', error: '다른 까닭', code: 'CAPABILITY_KEY_MISSING' }];
+  const effective = [{ slot: 'text.embed', fullId: null, source: 'none', error: '서버가 한국어로 준 문구', code: 'CAPABILITY_UNASSIGNED' }, { slot: 'code', fullId: null, source: 'none', error: '다른 까닭', code: 'LATER_CODE' }];
   const routes: Routes = { 'GET /api/users/me/model-assignments': () => ok({ slots, assignments: [], effective }), 'GET /api/models': () => ok({ defaultModel: '', models: [] }) };
   for (const [hash, expected] of [['settings?tab=model#slot-text.embed', ['slot-text.embed']], ['settings?tab=model', []], ['settings?tab=model#external-keys', []]] as const) {
     const moved: string[] = [];

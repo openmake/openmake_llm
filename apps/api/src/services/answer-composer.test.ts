@@ -165,6 +165,16 @@ describe('answer-composer: composeStructuredAnswer', () => {
         expect(userMsg).toContain('검색결과');
     });
 
+    it('대화에 연결된 자료는 질문 뒤·웹 결과 앞에, 소유자 안내는 system 끝에 온다', async () => {
+        const seen: Array<{ role: string; content?: string }> = [];
+        await composeStructuredAnswer({
+            message: '연차가 며칠이야?', chat: async (msgs) => { seen.push(...msgs); return validJson; },
+            turnContext: '<근거>', webContext: '\n\n<웹>', systemPromptPart: '항상 표로 답하라',
+        });
+        expect(seen.find((m) => m.role === 'user')!.content).toBe('연차가 며칠이야?\n\n<근거>\n\n<웹>');
+        expect(seen.find((m) => m.role === 'system')!.content!.endsWith('\n\n항상 표로 답하라')).toBe(true);
+    });
+
     it('1차 깨진 JSON → 재시도 후 성공', async () => {
         let call = 0;
         const chat: StructuredChatFn = async () => {
