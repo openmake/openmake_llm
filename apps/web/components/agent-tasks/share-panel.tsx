@@ -17,10 +17,12 @@ import {
 } from "@/lib/share-task";
 import { SHARE_LINK_COPY_RESET_MS } from "@/lib/constants/ui-limits";
 import { useErrorText } from "@/lib/error-text";
+import { useTaskStepName } from "@/lib/task-step-name";
 
 export function SharePanel({ taskId }: { taskId: string }) {
   const t = useTranslations("agentTasks.share");
   const errorText = useErrorText();
+  const stepName = useTaskStepName();
   const [open, setOpen] = useState(false);
   const [share, setShare] = useState<ShareState | null>(null);
   const [preview, setPreview] = useState<ShareDocument | null>(null);
@@ -184,7 +186,7 @@ export function SharePanel({ taskId }: { taskId: string }) {
                 )}
                 {preview.steps.map((s) => (
                   <p key={s.n} className="truncate font-mono text-muted">
-                    <span className="text-faint">{s.n}</span> {s.tool ?? s.type}: {s.text}
+                    <span className="text-faint">{s.n}</span> {s.tool ?? stepName(s.type)}: {s.text}
                   </p>
                 ))}
                 {preview.artifacts.map((a) => (

@@ -8,7 +8,7 @@ import { TASK_AUDIT_STEP_TYPES } from '../../data/repositories/agent-task-audit-
 import { GUIDANCE_STEP_TYPE, MODEL_STEP_TYPE, shownSteps } from '../../rsi/guidance-note';
 
 const SRC = resolve(__dirname, '../..');
-const messages = (locale: string) => JSON.parse(readFileSync(resolve(SRC, `../../web/messages/${locale}.json`), 'utf8')) as { agentTasks: { stepNames: Record<string, string> } };
+const messages = (locale: string) => JSON.parse(readFileSync(resolve(SRC, `../../web/messages/${locale}.json`), 'utf8')) as { agentTasks: { stepNames: Record<string, string>; subagentSteps: Record<string, string> } };
 
 const files = [join(SRC, 'services/AgentTaskService.ts'), ...readdirSync(join(SRC, 'services/agent-task')).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).map((f) => join(SRC, 'services/agent-task', f))];
 
@@ -41,6 +41,15 @@ describe('작업 단계의 이름', () => {
         expect([...written].filter((type) => !names.includes(type))).toEqual([]);
         // deliver_first 를 남기는 서버 변경은 따로 올라온다
         expect(names.filter((name) => !written.has(name) && name !== 'deliver_first')).toEqual([]);
+    });
+
+    it.each(['ko', 'en', 'ja', 'zh', 'de'])('%s — 병렬 에이전트의 활동도 종류마다 이름이 있다', (locale) => {
+        const union = /type SubagentStepType = ([^;]*);/.exec(readFileSync(join(SRC, 'services/agent-task/subagent-trace.ts'), 'utf8'))![1]!;
+        // 핸드오프 봉투는 감사용 기록이라 경로가 단계에서 뺀다
+        const kinds = [...union.matchAll(/'(\w+)'/g)].map((m) => m[1]!).filter((kind) => kind !== 'handoff');
+        expect(kinds).toContain('tool_result');
+        expect(Object.keys(messages(locale).agentTasks.subagentSteps).sort()).toEqual(kinds.sort());
+        expect(readFileSync(join(SRC, 'routes/agent-task-subagent.routes.ts'), 'utf8')).toMatch(/step_type === HANDOFF_STEP_TYPE\) \{[^}]*continue; \}/);
     });
 
     it('이름을 붙이지 않은 rsi_model 은 화면에 가지 않는다', () => {

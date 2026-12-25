@@ -1292,6 +1292,18 @@
       "judge_shadow": "目標判定（反映なし）",
       "verify_skipped": "検証をスキップ"
     },
+    "stepUnnamed": "ステップ",
+    "subagentSteps": {
+      "queued": "待機中",
+      "started": "開始",
+      "awaiting": "承認待ち",
+      "parked": "承認待ちで保留",
+      "resumed": "再開",
+      "tool_call": "ツール呼び出し",
+      "tool_result": "ツールの結果",
+      "final": "結果",
+      "error": "エラー"
+    },
     "reject": "却下",
     "approve": "承認",
     "question": "エージェントからの質問",

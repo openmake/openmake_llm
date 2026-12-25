@@ -1292,6 +1292,18 @@
       "judge_shadow": "目标判定（未采用）",
       "verify_skipped": "已跳过验证"
     },
+    "stepUnnamed": "步骤",
+    "subagentSteps": {
+      "queued": "等待中",
+      "started": "开始",
+      "awaiting": "等待批准",
+      "parked": "已暂停等待批准",
+      "resumed": "已恢复",
+      "tool_call": "工具调用",
+      "tool_result": "工具结果",
+      "final": "结果",
+      "error": "错误"
+    },
     "reject": "拒绝",
     "approve": "批准",
     "question": "智能体提问",

@@ -1292,6 +1292,18 @@
       "judge_shadow": "Zielbewertung (ohne Wirkung)",
       "verify_skipped": "Prüfung übersprungen"
     },
+    "stepUnnamed": "Schritt",
+    "subagentSteps": {
+      "queued": "In Warteschlange",
+      "started": "Gestartet",
+      "awaiting": "Wartet auf Freigabe",
+      "parked": "Für Freigabe pausiert",
+      "resumed": "Fortgesetzt",
+      "tool_call": "Tool-Aufruf",
+      "tool_result": "Tool-Ergebnis",
+      "final": "Ergebnis",
+      "error": "Fehler"
+    },
     "reject": "Ablehnen",
     "approve": "Freigeben",
     "question": "Der Agent fragt",

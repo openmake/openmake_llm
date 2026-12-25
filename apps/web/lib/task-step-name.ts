@@ -36,10 +36,22 @@ export const NAMED_TASK_STEPS = [
   "verify_skipped",
 ] as const;
 
-export function useTaskStepName(): (type: string) => string {
-  const t = useTranslations("agentTasks.stepNames");
-  return useCallback((type: string) => {
+/** 병렬 에이전트의 활동 — 작업의 단계와 따로 저장되는 종류다(서버의 `SubagentStepType`). `handoff` 는 화면에 오지 않는다 */
+export const NAMED_SUBAGENT_STEPS = ["queued", "started", "awaiting", "parked", "resumed", "tool_call", "tool_result", "final", "error"] as const;
+
+/** 종류의 이름. 모르는 종류는 서버의 글 그대로이고, 종류가 없으면 "단계" 다 */
+export function useTaskStepName(): (type: string | undefined) => string {
+  const t = useTranslations("agentTasks");
+  return useCallback((type: string | undefined) => {
     const named = NAMED_TASK_STEPS.find((name) => name === type);
+    return named ? t(`stepNames.${named}`) : type ?? t("stepUnnamed");
+  }, [t]);
+}
+
+export function useSubagentStepName(): (type: string) => string {
+  const t = useTranslations("agentTasks.subagentSteps");
+  return useCallback((type: string) => {
+    const named = NAMED_SUBAGENT_STEPS.find((name) => name === type);
     return named ? t(named) : type;
   }, [t]);
 }

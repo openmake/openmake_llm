@@ -1292,6 +1292,18 @@
       "judge_shadow": "Goal judgment (not applied)",
       "verify_skipped": "Verification skipped"
     },
+    "stepUnnamed": "Step",
+    "subagentSteps": {
+      "queued": "Queued",
+      "started": "Started",
+      "awaiting": "Awaiting approval",
+      "parked": "Paused for approval",
+      "resumed": "Resumed",
+      "tool_call": "Tool call",
+      "tool_result": "Tool result",
+      "final": "Result",
+      "error": "Error"
+    },
     "reject": "Reject",
     "approve": "Approve",
     "question": "The agent is asking",

@@ -11,9 +11,12 @@ import en from '../../apps/web/messages/en.json';
 import ja from '../../apps/web/messages/ja.json';
 import zh from '../../apps/web/messages/zh.json';
 import de from '../../apps/web/messages/de.json';
+import { SharePanel } from '../../apps/web/components/agent-tasks/share-panel';
+import { SubagentPanel } from '../../apps/web/components/agent-tasks/subagent-panel';
+import { StepEntry } from '../../apps/web/components/agent-tasks/task-outputs';
 import { TaskStepper } from '../../apps/web/components/agent-tasks/task-stepper';
 import type { ApiTaskStep, PlanStep } from '../../apps/web/components/agent-tasks/task-model';
-import { NAMED_TASK_STEPS } from '../../apps/web/lib/task-step-name';
+import { NAMED_SUBAGENT_STEPS, NAMED_TASK_STEPS } from '../../apps/web/lib/task-step-name';
 import { useAppStore } from '../../apps/web/lib/store';
 import { mount, ok, type Call, type Routes } from './install-harness';
 import { withComposer } from './composer-socket-harness';
@@ -102,6 +105,49 @@ const ROUTES: Routes = {
   [`GET /api/agent-tasks/${TASK_ID}`]: () => ok({ task: { id: TASK_ID, status: 'running' }, steps: [] }),
   [`GET /api/agent-tasks/${TASK_ID}/files`]: () => ok({ files: [] }),
 };
+
+test('병렬 에이전트의 활동도 다섯 언어의 말로 보인다 — 도구가 있으면 도구 이름, 모르는 종류는 그대로', async () => {
+  for (const [locale, messages] of NAMES) {
+    const kinds = [...NAMED_SUBAGENT_STEPS, 'later_kind'];
+    const steps = [...kinds.map((type, seq) => ({ seq, type, tool: null, content: `본문 ${seq}`, at: '2026-12-26T00:00:00.000Z' })), { seq: 20, type: 'tool_call', tool: 'web_search', content: '본문 20', at: '2026-12-26T00:00:00.000Z' }];
+    const trace = { traceId: 'a', origin: 'delegate', subIndex: 0, label: '조사', status: 'completed' as const, startedAt: '2026-12-26T00:00:00.000Z', finishedAt: null, steps };
+    const v = await mount(<SubagentPanel traces={[trace]} />, {}, { locale: locale as 'ko', messages });
+    try {
+      await v.click(v.window.document.querySelector('button')!);
+      const label = (i: number) => [...v.window.document.querySelectorAll('span')].find((s) => s.textContent === `본문 ${i}`)?.parentElement;
+      const names = messages.agentTasks.subagentSteps;
+      assert.equal(new Set(Object.values(names)).size, NAMED_SUBAGENT_STEPS.length, locale);
+      for (const [i, type] of kinds.entries()) assert.ok(label(i)?.textContent?.includes(type === 'later_kind' ? type : names[type as keyof typeof names]), `${locale} ${type}: ${label(i)?.textContent}`);
+      assert.ok(label(20)?.textContent?.includes('web_search'));
+      assert.deepEqual(v.intlErrors, []);
+    } finally { await v.cleanup(); }
+  }
+});
+
+test('공유 미리보기의 도구 없는 단계와, 종류가 없는 단계도 코드가 아니라 말로 보인다', async () => {
+  for (const [locale, messages] of NAMES) {
+    const m = messages.agentTasks;
+    const preview = { goal: '목표', status: 'completed', steps: [{ n: 1, type: 'judge', text: '글 1' }, { n: 2, type: 'tool_result', tool: 'web_search', text: '글 2' }], artifacts: [], diffs: [] };
+    const v = await mount(<><SharePanel taskId={TASK_ID} /><StepEntry as="div" step={{ id: 'x', turn: 1, content: '종류 없는 본문' } as unknown as ApiTaskStep} /></>, {
+      [`GET /api/agent-tasks/${TASK_ID}/share`]: () => ok({ share: null }),
+      [`POST /api/agent-tasks/${TASK_ID}/share/preview`]: () => ok({ preview }),
+    }, { locale: locale as 'ko', messages });
+    const press = async (name: string) => {
+      const button = () => [...v.window.document.querySelectorAll('button')].find((b) => b.textContent!.includes(name) && !b.disabled);
+      await v.until(() => button() !== undefined, `${locale} ${name}`);
+      await v.click(button()!);
+    };
+    try {
+      assert.ok(v.text().includes(m.stepUnnamed), `${locale}: ${v.text()}`);
+      await press(m.share.title);
+      await press(m.share.previewBtn);
+      await v.until(() => v.text().includes('글 2'), `${locale} 미리보기`);
+      assert.ok(v.text().includes(`${m.stepNames.judge}: 글 1`), v.text());
+      assert.ok(v.text().includes('web_search: 글 2'));
+      assert.deepEqual(v.intlErrors, []);
+    } finally { await v.cleanup(); }
+  }
+});
 
 test('채팅 작업 카드의 "현재 단계" 줄도 같은 이름이다', async () => {
   await withComposer(async (h) => {
