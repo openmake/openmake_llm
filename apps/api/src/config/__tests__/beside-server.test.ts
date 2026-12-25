@@ -23,14 +23,14 @@ async function load(beside: boolean) {
     return { initSchema, sandbox, cfg, calls: async () => (await readFile(log, 'utf8')).trim().split('\n') };
 }
 
-test('서버는 부팅할 때 정리하고, 옆에서 도는 평가는 DB 에 아무 문장도 보내지 않는다', async () => {
+test('옆에서 도는 평가는 스키마를 다시 적용하지 않는다 — 서버가 쓰는 중인 테이블을 잠그지 않는다', async () => {
     const query = jest.fn(async () => ({ rowCount: 0, rows: [] }));
     const pool = { query } as unknown as Pool;
     await (await load(true)).initSchema(pool);
     expect(query).not.toHaveBeenCalled();
     jest.resetModules();
     await (await load(false)).initSchema(pool);
-    expect(query.mock.calls.map((c: unknown[]) => String(c[0])).join('\n')).toMatch(/UPDATE research_sessions/);
+    expect(query.mock.calls.map((c: unknown[]) => String(c[0])).join('\n')).toMatch(/CREATE TABLE IF NOT EXISTS/);
 });
 
 test.each([[false, 'omk-task-', 'eval-a'], [true, 'omk-eval-', 'eval-b']])('옆에서 돈다(%s): 컨테이너 이름은 %s 로 시작하고, 남은 것도 제 이름만 찾는다', async (beside, prefix, own) => {

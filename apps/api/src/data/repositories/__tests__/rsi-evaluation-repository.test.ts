@@ -102,12 +102,12 @@ describe('실행의 잠금', () => {
     });
 });
 
-test('남은 작업은 실행의 이름으로 찾고, 탐색 과제는 끝나지 않은 것만 찾는다', async () => {
+test('남은 작업은 실행의 이름으로 찾고, 탐색과 규칙 제거 실험의 과제는 끝나지 않은 것만 찾는다', async () => {
     const { query, repo } = repoWith({ rows: [{ id: 't1' }] });
     expect(await repo.listLeftoverTasks('own')).toEqual(['t1']);
     const [sql, params] = query.mock.calls[0] as [string, string[]];
-    expect(params.map((p) => p.split(':').slice(-3))).toEqual([['own', 'holdout', ''], ['own', 'pilot', '']]);
-    expect(sql).toMatch(/\$1\) OR \(starts_with\(create_idempotency_key, \$2\) AND status NOT IN/);
+    expect(params.map((p) => p.split(':').slice(-3))).toEqual([['own', 'holdout', ''], ['own', 'pilot', ''], ['own', 'ablation', '']]);
+    expect(sql).toMatch(/\$1\) OR \(\(starts_with\(create_idempotency_key, \$2\) OR starts_with\(create_idempotency_key, \$3\)\) AND status NOT IN/);
 });
 
 test('후보 표의 id 가 아니면 제안 모델을 찾지 않는다', async () => {

@@ -6,6 +6,7 @@
  */
 import type { Pool } from 'pg';
 import { getMetrics } from './metrics';
+import { notEvaluationTaskSql } from '../data/repositories/agent-task-lease-sql';
 import type { NodeMetricSampleRow } from '../data/repositories/node-metrics-repository';
 
 export const QUEUE_DEPTH_METRIC = 'queue_depth';
@@ -45,7 +46,7 @@ export async function sampleQueueDepth(pool: Pool, deps: {
 }): Promise<{ snapshot: QueueDepthSnapshot; rows: NodeMetricSampleRow[] }> {
     const q = deps.queueStats();
     const [queuedDb, jobsPending] = await Promise.all([
-        countOrNull(pool, `SELECT count(*) AS n FROM agent_tasks WHERE status = 'queued'`),
+        countOrNull(pool, `SELECT count(*) AS n FROM agent_tasks WHERE status = 'queued' AND ${notEvaluationTaskSql('agent_tasks')}`),
         countOrNull(pool, `SELECT count(*) AS n FROM orchestrator_jobs WHERE status = 'pending'`),
     ]);
     const vw = deps.vllmWaiting();

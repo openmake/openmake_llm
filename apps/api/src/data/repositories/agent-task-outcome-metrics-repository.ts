@@ -21,6 +21,7 @@ import { HITL_ALWAYS_WAIT_TOOLS } from '../../config/tool-policy';
 import { AGENT_TASK_DEVICE_WAIT_REASON, AGENT_TASK_BROWSER_TAKEOVER_REASON } from '../../config/agent-task-park-reasons';
 import { AGENT_TASK_BROWSER_TAKEOVER_COMPLETED_ACTION } from '../../config/audit-actions';
 import type { AgentTaskFailureCount, AgentTaskMetricsGroup } from '@openmake/shared-types';
+import { notEvaluationTaskSql } from './agent-task-lease-sql';
 
 type Num = string | number | null;
 interface GroupRow {
@@ -37,7 +38,7 @@ WITH t AS (
     SELECT t.id, t.executor, t.status, t.created_at, t.completed_at, t.total_tokens, t.cached_prompt_tokens,
            (SELECT MIN(e.created_at) FROM agent_task_events e WHERE e.task_id = t.id AND e.to_status = 'running') AS started_at
       FROM agent_tasks t
-     WHERE t.created_at >= NOW() - make_interval(days => $1)
+     WHERE t.created_at >= NOW() - make_interval(days => $1) AND ${notEvaluationTaskSql('t')}
 ), ap AS (
     SELECT a.task_id,
            COUNT(*) FILTER (WHERE NOT (a.tool_name = ANY($2::text[]))) AS approval_requests,
@@ -97,7 +98,7 @@ if (!THINKING_SQL.includes("COALESCE(t.thinking_level, 'off') AS thinking_level"
 const FAILURE_SQL = `
 SELECT COALESCE(failure_class, 'unknown') AS failure_class, COUNT(*) AS count
   FROM agent_tasks
- WHERE status = 'failed' AND created_at >= NOW() - make_interval(days => $1)
+ WHERE status = 'failed' AND created_at >= NOW() - make_interval(days => $1) AND ${notEvaluationTaskSql('agent_tasks')}
  GROUP BY 1
  ORDER BY count DESC, failure_class
  LIMIT $2`;

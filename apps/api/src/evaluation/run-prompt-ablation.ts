@@ -26,13 +26,13 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import { randomUUID } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 
 require('dotenv').config({ path: path.resolve(__dirname, '../../../../.env') });
 
 import { ablatePrompt, summarizeAblation, gateAgentTaskSuite, selectCases, compareAblationVariants, type AblationRun } from './prompt-ablation';
 import { runBesideServer } from '../config/beside-server';
-import { evalTaskKey } from '../config/evaluation-run';
+import { evalOwnedTaskId, evalTaskKey } from '../config/evaluation-run';
 import { formatPaired } from './paired-comparison';
 import { judgeExpectedAnswer } from './agent-task-dataset';
 import { evaluateTrajectory, parseTrajectorySpec, stepsToTrajectory, type TrajectorySpec, type TrajectoryStepRow } from './trajectory-evaluator';
@@ -62,11 +62,53 @@ function argValue(flag: string): string | undefined {
     return i >= 0 ? process.argv[i + 1] : undefined;
 }
 
+/**
+ * 이 실행의 이름을 정하고 끝날 때까지 잠근 뒤, 강제로 끝난 지난 실험이 남긴 작업을 지운다. 잠금이 잡히지 않는 실행은 지금 돌고 있는 것이라 두고,
+ * 끝난 작업도 둔다(들여다보라고 남긴 것이다). 잠금이 서지 않는 주소(트랜잭션 방식의 풀러)면 돌고 있는지 알 수 없어, 이름을 적지도 지우지도 않는다.
+ */
+async function claimRun(): Promise<{ mark: (taskId: string) => string; assertHeld: () => Promise<void>; release: () => Promise<void> }> {
+    const { Pool } = await import('pg');
+    const { getConfig } = await import('../config/env');
+    const { RsiEvaluationRepository } = await import('../data/repositories/rsi-evaluation-repository');
+    const { removeLeftoverTasks } = await import('./rsi/real-executor');
+    const pool = new Pool({ connectionString: getConfig().databaseUrl, max: 3 });
+    pool.on('error', (e) => console.warn(`[prompt-ablation] DB 연결이 끊겼다: ${e.message}`));
+    const store = new RsiEvaluationRepository(pool);
+    const owner = randomBytes(8).toString('hex');
+    const holds = await store.sessionLocksHold();
+    const lock = holds ? await store.tryLock(owner) : null;
+    if (!lock) {
+        // 이름은 새로 지은 것이라 같은 이름은 없다. 잠금 번호는 이름을 32비트로 줄인 것이라 드물게 겹친다
+        const why = holds ? '다른 평가가 쥔 잠금과 번호가 겹쳤다(다시 돌리면 풀린다)' : '이 DB 주소로는 잠금이 서지 않는다';
+        console.warn(`[prompt-ablation] ${why} — 이름 없이 돌리고, 강제로 끝난 지난 실험의 작업을 치우지 않는다`);
+        return { mark: (taskId) => taskId, assertHeld: async () => undefined, release: () => pool.end() };
+    }
+    const removed = await removeLeftoverTasks(store, 'ablation');
+    if (removed) console.log(`[prompt-ablation] 강제로 끝난 지난 실험이 남긴 작업 ${removed}개를 지웠다`);
+    return { mark: (taskId) => evalOwnedTaskId(owner, 'ablation', taskId), assertHeld: () => lock.assertHeld(), release: async () => { await lock.release(); await pool.end(); } };
+}
+
+/** 이름 없이 남은 평가 작업을 보여 준다. id 를 적어 주면(쉼표로 여럿) 그것만 지운다 */
+async function unnamedLeftovers(ids: string[]): Promise<void> {
+    const { getUnifiedDatabase } = await import('../data/models/unified-database');
+    const { RsiEvaluationRepository } = await import('../data/repositories/rsi-evaluation-repository');
+    const { removeUnnamedTasks } = await import('./rsi/real-executor');
+    const store = new RsiEvaluationRepository(getUnifiedDatabase().getPool());
+    if (ids.length) {
+        console.log(`[prompt-ablation] 이름 없이 남은 평가 작업 ${await removeUnnamedTasks(store, ids)}개를 지웠다`);
+        return;
+    }
+    const left = await store.listUnnamedLeftovers();
+    console.log(`[prompt-ablation] 이름 없이 남은 평가 작업 ${left.length}개${left.length ? ' — 돌고 있는 실험이 없는지 보고, 지울 것의 id 를 --unnamed 뒤에 적는다(쉼표로 여럿)' : ''}`);
+    for (const t of left) console.log(`  ${t.id}  ${t.status}  ${t.idleHours.toFixed(1)}시간째 그대로`);
+}
+
 async function main(): Promise<void> {
-    // 돌고 있는 서버의 DB 에 붙을 수 있다 — 서버의 작업·리서치·컨테이너를 정리하지 않는다(config/beside-server)
+    // 돌고 있는 서버의 DB 에 붙을 수 있다 — 서버의 컨테이너와 폴더를 정리하지 않는다(config/beside-server)
     runBesideServer();
-    // 실행 소유권 이름을 서버와 다르게 잡는다 — 같은 호스트의 서버·다른 평가 실행이 부팅 정리로 서로의 실행 중 작업을 failed 로 바꾸지 않게(config/lease-owner).
+    // 실행 소유권 이름을 서버와 다르게 잡는다 — 같은 호스트의 서버·다른 평가 실행이 서로의 실행 중 작업을 제 것으로 보지 않게(config/lease-owner).
     process.env.OMK_LEASE_INSTANCE ??= `eval-${process.pid}`;
+    if (process.argv.includes('--unnamed')) return unnamedLeftovers((argValue('--unnamed') ?? '').split(',').map((x) => x.trim()).filter(Boolean));
     const dataset = JSON.parse(fs.readFileSync(argValue('--dataset') ?? path.resolve(__dirname, 'golden-agent-tasks.json'), 'utf8')) as AblationDataset;
     const repeats = Number(argValue('--repeats') ?? '1');
     const limit = argValue('--limit');
@@ -89,8 +131,10 @@ async function main(): Promise<void> {
 
     const { getUnifiedDatabase } = await import('../data/models/unified-database');
     const { AgentTaskService } = await import('../services/AgentTaskService');
+    const { closeParkedTask } = await import('./rsi/real-executor');
     const db = getUnifiedDatabase();
     await db.ensureReady();
+    const own = await claimRun();
     const runs: AblationRun[] = [];
 
     for (let rep = 0; rep < repeats; rep++) {
@@ -99,13 +143,16 @@ async function main(): Promise<void> {
                 dropRules = v.dropRules;
                 const taskId = randomUUID();
                 const started = Date.now();
-                await db.createAgentTask({ id: taskId, userId, goal: c.goal, maxTurns: c.maxTurns, idempotencyKey: evalTaskKey(taskId) });
+                await db.createAgentTask({ id: taskId, userId, goal: c.goal, maxTurns: c.maxTurns, idempotencyKey: evalTaskKey(own.mark(taskId)) });
                 try {
                     await new AgentTaskService().execute({ taskId, goal: c.goal, userId, userRole: 'admin', maxTurns: c.maxTurns, approvalPolicy: 'none', ...(c.files ? { files: c.files } : {}) });
                 } catch (e) {
                     console.error(`  ! ${c.id}/${v.id} 실행 오류: ${e instanceof Error ? e.message : e}`);
                 }
+                // 도는 사이 잠금을 잃었으면 다른 실험이 이 작업을 지웠을 수 있다 — 모델의 실패로 적지 않고, 다음 과제도 시작하지 않는다
+                await own.assertHeld();
                 const task = await db.getAgentTask(taskId);
+                if (task?.status === 'paused') await closeParkedTask(db, taskId);
                 const calls = stepsToTrajectory((await db.getAgentTaskSteps(taskId)) as unknown as TrajectoryStepRow[]);
                 const check = evaluateTrajectory(c.spec, calls);
                 const run: AblationRun = {
@@ -125,6 +172,7 @@ async function main(): Promise<void> {
             }
         }
     }
+    await own.release();
 
     const summary = summarizeAblation(runs);
     console.log(`\n프롬프트 규칙 제거 실험 — v${dataset.version}, 과제 ${cases.length}개 × 조건 ${dataset.variants.length}개 × ${repeats}회`);

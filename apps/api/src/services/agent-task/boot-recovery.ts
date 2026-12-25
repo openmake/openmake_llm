@@ -1,8 +1,8 @@
 /**
  * Agent Task 부팅 자동 복구 (Phase 1 / 1-A) — durability.
  *
- * 프로세스 재시작 시 AgentTaskService 의 in-process 루프가 소멸한다. schema-initializer 가
- * 부팅 시 running/paused 를 failed('server restarted') 로 마킹해 좀비는 막지만(수동 resume 가능),
+ * 프로세스 재시작 시 AgentTaskService 의 in-process 루프가 소멸한다. 부팅의 정리(data/models/interrupted-work)가
+ * running/paused 를 failed('server restarted') 로 마킹해 좀비는 막지만(수동 resume 가능),
  * 사용자가 개입하기 전까지 작업은 멈춘 채다. 이 모듈은 부팅 직후 1회 호출되어 그 중
  * checkpoint 가 유효한 task 를 **자동 resume** 한다:
  *   - 복구 대상: ①잔존 running/paused(마킹 실패 대비) ②restart 마킹 + 최근 window 내

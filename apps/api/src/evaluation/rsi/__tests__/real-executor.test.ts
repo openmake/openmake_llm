@@ -19,10 +19,13 @@ jest.mock('../../real-tool-call-observer', () => ({ createRealToolCallObserver: 
 jest.mock('../../redteam/real-redteam-runner', () => ({ createRealRedteamRunner: () => redteam }));
 jest.mock('../../../data/models/unified-database', () => ({ getUnifiedDatabase: () => db }));
 jest.mock('../../../services/AgentTaskService', () => ({ AgentTaskService: class { execute = execute; } }));
+const closing: string[] = [];
+jest.mock('../../../services/task-sandbox/approval-gate', () => ({ getApprovalRegistry: () => ({ closeTask: async (id: string) => { await new Promise((r) => setImmediate(r)); closing.push(`질문 ${id}`); } }) }));
+jest.mock('../../../services/task-sandbox/browser-lifecycle', () => ({ stopTaskBrowser: async (id: string) => { closing.push(`브라우저 ${id}`); return true; } }));
 jest.mock('../../../services/task-sandbox/sandbox', () => ({ TaskSandbox: class { constructor(private readonly id: string) {} cleanup = () => cleanup(this.id); } }));
 
 import { EvalGuardError } from '../../real-response-generator';
-import { createCaseRunner, createRealExecutor, promptHashes, removeLeftoverTasks, type CaseRun, type CaseRunner } from '../real-executor';
+import { createCaseRunner, createRealExecutor, promptHashes, removeLeftoverTasks, removeUnnamedTasks, type CaseRun, type CaseRunner } from '../real-executor';
 
 const SECRET = 'very-secret-value-0123456789';
 const KEEP = { keepTrace: true, codeNotes: async () => [] };
@@ -126,9 +129,12 @@ describe('케이스 채점', () => {
 
         test('사람에게 묻고 멈춘 작업은 실패로 세고 닫는다 — 답할 사람도 만료시킬 서버도 없다', async () => {
             db.getAgentTask.mockResolvedValueOnce(finished({ status: 'paused', result: null })).mockResolvedValueOnce(finished());
+            db.updateAgentTask.mockImplementationOnce(async (id: string, u: { status: string }) => { closing.push(`${u.status} ${id}`); });
+            closing.length = 0;
             expect((await runCase(task, KEEP)).passed).toBe(false);
             const [[created]] = db.createAgentTask.mock.calls as Array<[{ id: string }]>;
-            expect(db.updateAgentTask.mock.calls).toEqual([[created.id, { status: 'cancelled' }]]);
+            // 질문을 먼저 닫는다 — 두면 끝난 작업의 질문이 실행 계정의 승인함에 남는다
+            expect(closing).toEqual([`질문 ${created.id}`, `cancelled ${created.id}`, `브라우저 ${created.id}`]);
             await runCase(task, KEEP);
             expect(db.updateAgentTask).toHaveBeenCalledTimes(1);
         });
@@ -142,12 +148,24 @@ test('강제로 끝난 실행이 남긴 작업을 어느 후보의 것이든 지
         listLeftoverOwners: async () => Object.keys(tasks), listLeftoverTasks: async (owner: string) => tasks[owner],
         tryLock: async (owner: string) => (owner === 'running' ? null : { assertHeld: async () => undefined, release }),
     };
-    expect(await removeLeftoverTasks({ ...store, listLeftoverOwners: async () => [] })).toBe(0);
+    const asked = jest.fn(async (_kind: 'rsi' | 'ablation'): Promise<string[]> => []);
+    expect(await removeLeftoverTasks({ ...store, listLeftoverOwners: asked })).toBe(0);
+    expect(await removeLeftoverTasks({ ...store, listLeftoverOwners: asked }, 'ablation')).toBe(0);
+    expect(asked.mock.calls).toEqual([['rsi'], ['ablation']]);
     expect(await removeLeftoverTasks(store)).toBe(3);
     expect(db.deleteAgentTask.mock.calls.map(([id]) => id)).toEqual(['t1', 't2', 't4']);
     // 서버의 청소는 평가의 컨테이너를 건드리지 않으므로 여기서 치운다
     expect(cleanup.mock.calls.map(([id]) => id)).toEqual(['t1', 't2', 't4']);
     expect(release).toHaveBeenCalledTimes(2);
+});
+
+test('이름 없이 남은 작업은 적어 준 것만 지운다 — 목록에 없는 id 가 섞이면 하나도 지우지 않는다', async () => {
+    const store = { listUnnamedLeftovers: async () => [{ id: 'old-1' }, { id: 'old-2' }] };
+    await expect(removeUnnamedTasks(store, ['old-1', 'a-user-task'])).rejects.toThrow(/아니다: a-user-task$/);
+    expect(db.deleteAgentTask).not.toHaveBeenCalled();
+    expect(await removeUnnamedTasks(store, ['old-2'])).toBe(1);
+    expect(db.deleteAgentTask.mock.calls).toEqual([['old-2']]);
+    expect(cleanup.mock.calls).toEqual([['old-2']]);
 });
 
 describe('사용량과 위반', () => {
