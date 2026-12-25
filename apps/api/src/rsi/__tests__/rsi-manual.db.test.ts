@@ -218,8 +218,11 @@ const models = (of: (role: string) => string) => jest.spyOn(modelRoles, 'getMode
     });
 
     it('아는 도구의 안내는 올릴 수 있다', async () => {
-        const { candidate } = await detail(await write({ kind: 'tool_guide', target: 'bash' }));
+        const { candidate, evaluation_input } = await detail(await write({ kind: 'tool_guide', target: 'bash' }));
         expect(candidate).toMatchObject({ kind: 'tool_guide', target: 'bash' });
+        // 평가에 넘기는 글과 저장한 글이 같다 — 둘 다 어느 도구의 안내인지 말한다
+        const content = `bash 도구를 쓸 때: ${WRITTEN.text}\n적용하지 않는 경우: ${WRITTEN.boundary}`;
+        expect([candidate.content, evaluation_input.instruction]).toEqual([content, content]);
     });
 
     it('지시문을 숨긴 글과 개인정보가 든 글도 사이클의 검사 그대로 막힌다', async () => {
