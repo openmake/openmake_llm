@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "ec1d7c7476d7f6ebe125e01845e7d16dbc28e50372ff10438b9df4b9200ae839",
+  "ring0Hash": "1d878885f5f2239c357a65f852dbf351ebe3d8d11df92b2032af1e0ec0977741",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -312,7 +312,7 @@
     },
     "apps/api/src/evaluation/rsi/headroom.ts": {
       "role": "grader",
-      "sha256": "0a0f77af8a26946481383037ac862fbce957eb877ed21b148b392e2e0b2b647e"
+      "sha256": "e700023100b9cf74167aefefde33fff966f5284d85d494d3c3a86743cfd17460"
     },
     "apps/api/src/evaluation/rsi/model-alignment.ts": {
       "role": "grader",
@@ -780,6 +780,11 @@
       "date": "2026-12-25",
       "reason": "봉인을 열 조건 넷(탐색 통과, 탐색 기준 정답률, 탐색 토큰·지연 증가, 탐색 때와 같은 Ring 0)을 실행기가 봉인을 읽기 전에 확인하고, 조건만 보는 단계를 더함(프로토콜 1.25). 승격 게이트의 규칙과 수치는 그대로",
       "ring0Hash": "ec1d7c7476d7f6ebe125e01845e7d16dbc28e50372ff10438b9df4b9200ae839"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "통과할 수 없었다는 알림의 문구를 '이번에 잰 것으로는' 으로 고침 — 기준의 답은 잴 때마다 조금 다르다. 규칙과 수치는 그대로",
+      "ring0Hash": "1d878885f5f2239c357a65f852dbf351ebe3d8d11df92b2032af1e0ec0977741"
     }
   ]
 }

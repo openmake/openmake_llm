@@ -111,7 +111,7 @@ test('탐색을 마치면 고칠 여지를 화면과 결과 파일에 남긴다'
     await run('--stage', 'pilot');
     const saved = path.resolve(logs.find((l) => l.startsWith('→ '))!.slice(2));
     try {
-        expect(logs.join('\n')).toMatch(/다음 단계로 가지 않음: 한 건 많을 뿐이다\n고칠 여지: 기준 정답률 91\.7% .*1\/12건.*\n이 탐색 세트로는 통과할 수 없다/);
+        expect(logs.join('\n')).toMatch(/다음 단계로 가지 않음: 한 건 많을 뿐이다\n고칠 여지: 기준 정답률 91\.7% .*1\/12건.*\n이번에 잰 것으로는 통과할 수 없다/);
         expect(JSON.parse(fs.readFileSync(saved, 'utf8'))).toMatchObject({ candidateId: '7', headroom });
     } finally {
         fs.rmSync(saved);

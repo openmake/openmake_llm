@@ -295,7 +295,7 @@ it('재평가로 치는 기간은 만료일 앞 30일이고, 승인 전과 앞�
             content: CONTENT, hypothesis: 'h', editorId: 'e', generatorModel: 'm', budgetUsed: 1, candidateHash: row.candidate_hash,
         } satisfies CandidateRecord, 90);
         const rejections = new RsiRejectionRepository(pool);
-        expect([await rejections.has(first.candidate_hash), await rejections.has(second.candidate_hash)]).toEqual([false, true]);
+        expect([await rejections.has([first.candidate_hash]), await rejections.has([second.candidate_hash])]).toEqual([false, true]);
         expect([typeof (await again(first)), await again(second)]).toEqual(['string', null]);
         // 내려간 지침의 기록은 그대로 있다
         expect((await last(idle.id)).stage).toBe('demoted');
