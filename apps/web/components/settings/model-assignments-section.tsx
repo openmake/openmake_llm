@@ -26,6 +26,8 @@ import { useAppStore } from "@/lib/store";
 import { useViewerKnown } from "@/lib/use-viewer-known";
 import { cn } from "@/lib/utils";
 import { toBcp47 } from "@/i18n/config";
+import { useModelOptionNote } from "@/lib/model-unavailable";
+import { useServerText } from "@/lib/server-error-text";
 import {
   DEFAULT_VALUE,
   EMBED_FILL_REFRESH_MS,
@@ -294,6 +296,7 @@ function SlotRow({
   const key = slotKey(slot.id);
   const label = t(`slots.${key}.title`);
   const empty = emptyChoiceLabels(slot.id, scope, t);
+  const optionNote = useModelOptionNote();
   const unavailable = !slot.available;
   const embedStatus = slot.id === EMBED_SLOT_ID && !eff?.error ? parseEmbedStatus(eff) : null;
   const busy = pending !== undefined;
@@ -390,7 +393,7 @@ function SlotRow({
           {models.map((m) => (
             <option key={m.modelId} value={m.modelId}>
               {m.name}
-              {m.provider !== "local-llm" ? ` (${m.provider})` : ""}
+              {optionNote(m)}
             </option>
           ))}
         </NativeSelect>
@@ -418,6 +421,7 @@ function EffectiveLine({
   eff: ModelSlotEffective | undefined;
   t: ReturnType<typeof useTranslations>;
 }) {
+  const serverText = useServerText();
   if (!eff) return null;
   if (eff.error) {
     return (
@@ -425,7 +429,7 @@ function EffectiveLine({
         <Badge tone="warn" className="shrink-0 whitespace-nowrap">
           {t("unavailableBadge")}
         </Badge>
-        <span className="text-warn">{eff.error}</span>
+        <span className="text-warn">{serverText({ code: eff.code ?? null, message: eff.error, params: eff.errorParams })}</span>
       </div>
     );
   }

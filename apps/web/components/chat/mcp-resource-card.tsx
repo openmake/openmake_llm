@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { ChevronDown, Package } from "lucide-react";
 import type { McpToolResource } from "@openmake/shared-types";
 
@@ -44,6 +45,7 @@ function resourceLabel(uri: string): string {
 }
 
 export function McpResourceCard({ payload }: { payload: McpResourcePayload }) {
+  const t = useTranslations("toolResources");
   const [open, setOpen] = useState(false);
   const count = payload.resources.length;
   return (
@@ -56,7 +58,7 @@ export function McpResourceCard({ payload }: { payload: McpResourcePayload }) {
         <Package className="h-3.5 w-3.5 shrink-0 text-accent" />
         <span className="min-w-0 flex-1 truncate">
           <span className="font-mono text-fg">{payload.toolName}</span>
-          <span className="ml-1.5 text-muted">· {count}개 리소스 / {count} resource{count === 1 ? "" : "s"}</span>
+          <span className="ml-1.5 text-muted">· {t("count", { count })}</span>
         </span>
         <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
       </button>

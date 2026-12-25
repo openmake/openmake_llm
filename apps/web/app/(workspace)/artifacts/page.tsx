@@ -5,8 +5,9 @@ import { Boxes, Share2, ExternalLink, Lock, Globe, Link2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { PageHeader, PageBody, PageFrame, Card, Badge } from "@/components/ui/primitives";
-import { ApiClient, ApiError } from "@/lib/api-client";
+import { ApiClient } from "@/lib/api-client";
 import { formatStamp } from "@/lib/date-format";
+import { useErrorText } from "@/lib/error-text";
 import { notify } from "@/lib/toast";
 import { ArtifactShareModal } from "@/components/chat/artifact-share-modal";
 import { ArtifactDetailModal } from "@/components/chat/artifact-detail-modal";
@@ -33,6 +34,7 @@ const VIS_META: Record<string, { labelKey: string; icon: typeof Lock }> = {
 
 export default function ArtifactsGalleryPage() {
   const t = useTranslations("artifacts.page");
+  const errorText = useErrorText();
   const locale = useLocale();
   const [items, setItems] = useState<GalleryItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -60,7 +62,7 @@ export default function ArtifactsGalleryPage() {
       const res = await ApiClient.get<ApiSuccess<{ url: string }>>(`/api/artifacts/pub/${it.publicationId}/open`);
       window.open(res.data.url, "_blank", "noopener");
     } catch (e) {
-      notify({ tone: "error", message: t("viewerOpenFailed"), detail: e instanceof ApiError ? e.message : undefined });
+      notify({ tone: "error", message: t("viewerOpenFailed"), detail: errorText(e, "") || undefined});
     }
   };
 

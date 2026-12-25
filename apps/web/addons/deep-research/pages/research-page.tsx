@@ -26,6 +26,7 @@ import {
   CardContent,
 } from "@/components/ui/primitives";
 import { HistoryTabs } from "@/components/hub-tabs";
+import { useErrorText } from "@/lib/error-text";
 import { cn } from "@/lib/utils";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
@@ -182,6 +183,7 @@ function fmtDate(iso?: string): string {
 
 export function ResearchPage() {
   const t = useTranslations("research");
+  const errorText = useErrorText();
   const router = useRouter();
   const [sourcesOpen, setSourcesOpen] = useState(false);
   // 최신 세션이 있으면 그것으로 진행/소스/메트릭 표시. 없거나 실패 시 빈 상태(그전엔 목업 소스 5개·가짜 메트릭이 실렌더됐다).
@@ -229,7 +231,7 @@ export function ResearchPage() {
         setStatus(null);
       }
     } catch (err) {
-      notify({ tone: "error", message: t("deleteFailed"), detail: err instanceof Error ? err.message : t("status.failed") });
+      notify({ tone: "error", message: t("deleteFailed"), detail: errorText(err, t("status.failed"))});
     }
   };
 

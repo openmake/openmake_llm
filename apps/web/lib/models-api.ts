@@ -1,8 +1,9 @@
 import type { DefaultModelSelection } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import type { ModelAvailability } from "@/lib/model-unavailable";
 
 /** /api/models 의 모델 1건 (로컬 vLLM 또는 등록된 외부 LLM provider). */
-export interface ModelEntry {
+export interface ModelEntry extends ModelAvailability {
   name: string;
   modelId: string;
   description?: string;

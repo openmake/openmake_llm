@@ -13,6 +13,7 @@ import { Building2 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent, NativeSelect } from "@/components/ui/primitives";
 import type { ApiSuccess, OrgMembership } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 import { notify } from "@/lib/toast";
 import { useAppStore } from "@/lib/store";
 import { syncAuthFromServer } from "@/lib/auth-sync";
@@ -21,6 +22,7 @@ type OrgsResponse = ApiSuccess<{ organizations: OrgMembership[]; activeOrgId: st
 
 export function OrganizationSection() {
   const t = useTranslations("settings.organization");
+  const errorText = useErrorText();
   const deploy = useTranslations("orgExtensionDeployments");
   const activeOrgId = useAppStore((s) => s.auth.currentUser?.activeOrgId ?? null);
   const [orgs, setOrgs] = useState<OrgMembership[] | null>(null);
@@ -50,7 +52,7 @@ export function OrganizationSection() {
       await ApiClient.put("/api/users/me/active-organization", { orgId: value === "" ? null : value });
       await syncAuthFromServer();
     } catch (err) {
-      notify({ tone: "error", message: t("failed", { error: err instanceof Error ? err.message : String(err) }) });
+      notify({ tone: "error", message: t("failed", { error: errorText(err, String(err))}) });
     } finally {
       setBusy(false);
     }

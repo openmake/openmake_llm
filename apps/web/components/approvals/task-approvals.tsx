@@ -20,6 +20,7 @@ import Link from "next/link";
 import { Check, X, Loader2, MessageCircleQuestion, Wrench, ExternalLink } from "lucide-react";
 import { Button, Badge, Card } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 import { notify } from "@/lib/toast";
 import { useAppStore } from "@/lib/store";
 import { isApprovalQuestion, isQuestionApproval, isBrowserHandoffQuestion, elicitationHint, modelSwitchQuestion, structuredQuestions } from "@/lib/hitl-question";
@@ -62,6 +63,7 @@ const ARGS_SUMMARY_MAX_CHARS = 300;
 
 export function TaskApprovals({ onRefreshAction, targetId }: { onRefreshAction?: () => void; targetId?: string }) {
   const t = useTranslations("approvals");
+  const errorText = useErrorText();
   const [items, setItems] = useState<PendingItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -113,7 +115,7 @@ export function TaskApprovals({ onRefreshAction, targetId }: { onRefreshAction?:
     try {
       await fn();
     } catch (err) {
-      notify({ tone: "error", message: t("tasks.actionFailed", { error: err instanceof Error ? err.message : "" }) });
+      notify({ tone: "error", message: t("tasks.actionFailed", { error: errorText(err, "")}) });
     } finally {
       setBusy(null);
       await load(); // 성공/실패(만료 404) 모두 서버 상태로 재동기화

@@ -285,7 +285,8 @@ export default function SettingsPage() {
   const [pushSwReady, setPushSwReady] = useState(false);
   const [pushLoading, setPushLoading] = useState(false);
   // 푸시 토글 실패 시 서버 오류 원문(빈 문자열이면 원문 없이 안내 문구만)
-  const [pushError, setPushError] = useState<string | null>(null);
+  const [pushError, setPushError] = useState<{ cause: unknown } | null>(null);
+  const pushErrorText = pushError && errorText(pushError.cause, "");
   // 토글 처리 재진입 차단 / 사용자가 토글을 조작했으면 늦게 도착한 초기 재등록 결과는 버린다
   const pushBusyRef = useRef(false);
   const pushUserActedRef = useRef(false);
@@ -351,7 +352,7 @@ export default function SettingsPage() {
               if (isPushRegistrationRejected(err)) {
                 // 서버 검증 거부(400·422, 호스트 거부 등) → 꺼짐 + 오류 문구
                 setPushAlerts(false);
-                setPushError(err instanceof Error ? err.message : "");
+                setPushError({ cause: err });
               } else {
                 // 일시 오류(네트워크·401·403·429·5xx) → 브라우저 구독이 있으면 켜짐 유지, 문구 없음
                 setPushAlerts(hadSub);
@@ -401,7 +402,7 @@ export default function SettingsPage() {
               "/api/push/vapid-key",
             );
             const key = vapidRes?.data?.publicKey;
-            if (!key) throw new Error("VAPID key 없음");
+            if (!key) throw new Error(tSettings("pushNotConfigured"));
             return reg.pushManager.subscribe({
               userVisibleOnly: true,
               applicationServerKey: urlBase64ToUint8Array(key),
@@ -421,7 +422,7 @@ export default function SettingsPage() {
       }
     } catch (err) {
       console.error("push toggle error", err);
-      setPushError(errorText(err, ""));
+      setPushError({ cause: err });
     } finally {
       pushBusyRef.current = false;
       setPushLoading(false);
@@ -890,7 +891,7 @@ export default function SettingsPage() {
                         {pushError !== null && (
                           <p role="alert" className="text-xs text-danger">
                             {tSettings("pushToggleFailed")}
-                            {pushError && ` (${pushError})`}
+                            {pushErrorText && ` (${pushErrorText})`}
                           </p>
                         )}
                       </div>

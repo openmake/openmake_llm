@@ -127,6 +127,25 @@ test('multipart 경로(바이너리 첨부) — payload JSON 에 longRunning: {}
   }
 });
 
+test('multipart 경로 — 서버가 글 없이 실패하면 상태와 함께 화면 언어로 알린다', async () => {
+  reset();
+  const originalFormData = globalThis.FormData;
+  try {
+    await withComposer(async (h) => {
+      const inner = globalThis.fetch;
+      globalThis.fetch = async (input, init) => (typeof (init?.body as FormData | undefined)?.get === 'function' ? new Response('<html>', { status: 502 }) : inner(input, init));
+      await openAgentMenu(h);
+      await h.attach(h.file('표.xlsx', 'PK', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));
+      await h.type('첨부 표 정리');
+      await h.send();
+      const shown = ko.serverErrors.codes.REQUEST_FAILED.replace('{status}', '502');
+      await h.view.until(() => history().some((m) => m.content.includes(shown)), '실패한 까닭이 대화에 남는다');
+    }, serverOn, { beforeRender: (w) => { globalThis.FormData = w.FormData as unknown as typeof FormData; } });
+  } finally {
+    globalThis.FormData = originalFormData;
+  }
+});
+
 test('청크 업로드 경로(큰 첨부) — 업로드 뒤 작업 생성 JSON 에 longRunning: {} 가 실린다', async () => {
   reset();
   await withComposer(async (h) => {

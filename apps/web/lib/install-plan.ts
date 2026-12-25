@@ -3,6 +3,8 @@
  * 요청은 lib/install-api.ts, 화면은 components/install/. 여기는 순수 함수만 둔다(단위 테스트가 직접 읽는다).
  */
 
+import { serverOrTranslated, type CodeTranslator } from "@/lib/server-text";
+
 export type InstallComponentKind = "skill" | "agent" | "mcp";
 export type InstallChange = "new" | "changed" | "same";
 export type InstallMode = "install" | "update" | "current";
@@ -368,11 +370,8 @@ export function installFailure(e: unknown): InstallFailure {
   };
 }
 
-/** 서버 문구의 언어 — 이 언어에서는 서버 문장이 더 자세하므로 그대로 쓴다 */
-const SERVER_MESSAGE_LOCALE = "ko";
+/** 알림 글은 조각이어도 한국어면 쓴다 */
 const SERVER_TEXT_RE = /[가-힣]/;
-/** 실패 사유로 보일 만한 서버 문장 — 원본 조회 오류에는 문장이 아닌 조각(`500 /repos/…`·`토큰 교환 403`)도 온다 */
-const SERVER_SENTENCE_RE = /[가-힣](?:니다|세요)/;
 /** 서버 문구 앞에 붙은 코드(`EXTENSION_SOURCE_BLOCKED: …`) */
 const CODE_PREFIX_RE = /^[A-Z][A-Z0-9_]+:\s*/;
 
@@ -381,28 +380,22 @@ export function codeValues(detail = ""): { detail: string; has: "detail" | "none
   return { detail, has: detail ? "detail" : "none" };
 }
 
-export interface CodeTranslator {
-  (key: string, values: ReturnType<typeof codeValues>): string;
-  has(key: string): boolean;
-}
-
 /** 서버 문구 — 실패 사유는 코드가 없을 수 있다 */
 export type CodedMessage = Omit<InstallNotice, "code"> & { code: string | null };
 
-function serverOrTranslated(t: CodeTranslator, locale: string, { code, message, detail }: CodedMessage, usable: RegExp): string {
-  const known = code !== null && /^[A-Z][A-Z0-9_]*$/.test(code) && t.has(code);
-  if (known && !(locale === SERVER_MESSAGE_LOCALE && usable.test(message))) return t(code, codeValues(detail));
-  return message.trim() || code || "";
-}
+type InstallTranslator = CodeTranslator<ReturnType<typeof codeValues>>;
+
+const installText = (t: InstallTranslator, locale: string, { code, message, detail }: CodedMessage, usable?: RegExp): string =>
+  serverOrTranslated(t, locale, { code, message }, codeValues(detail), usable).trim() || code || "";
 
 /** 코드가 붙은 문구 — 아는 코드는 번역하고, 모르면 서버 문구. `t` 는 `install.codes` 네임스페이스 */
-export function codedText(t: CodeTranslator, locale: string, item: CodedMessage): string {
-  return serverOrTranslated(t, locale, item, SERVER_TEXT_RE);
+export function codedText(t: InstallTranslator, locale: string, item: CodedMessage): string {
+  return installText(t, locale, item, SERVER_TEXT_RE);
 }
 
 /** 요청 실패의 문구 — 서버 문구는 문장일 때만 쓴다 */
-export function failureText(t: CodeTranslator, locale: string, failure: InstallFailure): string {
-  return serverOrTranslated(t, locale, { code: failure.code, message: failure.message.replace(CODE_PREFIX_RE, "") }, SERVER_SENTENCE_RE);
+export function failureText(t: InstallTranslator, locale: string, failure: InstallFailure): string {
+  return installText(t, locale, { code: failure.code, message: failure.message.replace(CODE_PREFIX_RE, "") });
 }
 
 export interface NoticeGroup {

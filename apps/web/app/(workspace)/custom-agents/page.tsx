@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import { useModelOptionNote } from "@/lib/model-unavailable";
 import { notify } from "@/lib/toast";
 import { fetchModels, type ModelEntry } from "@/lib/models-api";
 import { workspaceTargetId } from "@/lib/workspace-targets";
@@ -115,6 +116,7 @@ function AgentForm({
   onSaved: () => void | Promise<void>;
 }) {
   const t = useTranslations("customAgents");
+  const optionNote = useModelOptionNote();
   const errorText = useErrorText();
   const [name, setName] = useState(initial?.name ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
@@ -190,7 +192,7 @@ function AgentForm({
           <option value="">{t("modelInherit")}</option>
           {models.map((m) => (
             <option key={m.modelId} value={m.modelId}>
-              {m.name}{m.provider !== "local-llm" ? ` (${m.provider})` : ""}
+              {m.name}{optionNote(m)}
             </option>
           ))}
         </select>
@@ -223,6 +225,7 @@ export default function CustomAgentsPage() {
 
 function CustomAgentsScreen() {
   const t = useTranslations("customAgents");
+  const errorText = useErrorText();
   const [agents, setAgents] = useState<CustomAgent[]>([]);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
@@ -278,7 +281,7 @@ function CustomAgentsScreen() {
       if (activeUserAgent?.id === agent.id) setActiveUserAgent(null);
       await loadAgents();
     } catch (err) {
-      notify({ tone: "error", message: t("deleteFailed", { error: err instanceof Error ? err.message : t("genericError") }) });
+      notify({ tone: "error", message: t("deleteFailed", { error: errorText(err, t("genericError"))}) });
     }
   }
 
@@ -300,7 +303,7 @@ function CustomAgentsScreen() {
       await ApiClient.patch(`/api/users/me/agents/${agent.id}/visibility`, { visibility: next });
       await loadAgents();
     } catch (err) {
-      notify({ tone: "error", message: t("shareFailed", { error: err instanceof Error ? err.message : t("genericError") }) });
+      notify({ tone: "error", message: t("shareFailed", { error: errorText(err, t("genericError"))}) });
     }
   }
 

@@ -11,14 +11,14 @@ import type { ApiSuccess } from "@openmake/shared-types";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Table, Td, Th } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
 import { useErrorText } from "@/lib/error-text";
+import { useModelUnavailableText, type ModelAvailability } from "@/lib/model-unavailable";
 
-interface GatewayModelRow {
+interface GatewayModelRow extends ModelAvailability {
   name: string;
   upstream: string | null;
   mode: string | null;
   local: boolean;
   available: boolean | null;
-  unavailableReason: string | null;
   isDefault: boolean;
 }
 interface GatewayModelsPayload {
@@ -31,6 +31,7 @@ interface GatewayModelsPayload {
 export function GatewayModelsCard() {
   const t = useTranslations("adminGatewayModels");
   const errorText = useErrorText();
+  const unavailableText = useModelUnavailableText();
   const [payload, setPayload] = useState<GatewayModelsPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,7 +105,7 @@ export function GatewayModelsCard() {
                       ) : m.available ? (
                         <Badge tone="success">{t("status.available")}</Badge>
                       ) : (
-                        <Badge tone="danger" title={m.unavailableReason ?? undefined}>{t("status.unavailable")}</Badge>
+                        <Badge tone="danger" title={unavailableText(m) ?? undefined}>{t("status.unavailable")}</Badge>
                       )}
                     </Td>
                   </tr>

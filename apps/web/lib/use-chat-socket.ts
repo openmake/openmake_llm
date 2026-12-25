@@ -15,7 +15,7 @@ import { wsErrorText } from "./ws-error-text";
 import { clearsPendingAbort, messagesOnReopen } from "./ws-pending-abort";
 import { discardOnReset, discardOnSend, filterStreamEvent, EMPTY_DISCARD, type StreamDiscardState } from "./stream-discard";
 import { useAppStore, type AgentTaskAutoDelegation } from "./store";
-import { ApiClient, csrfHeaders, refreshOnce } from "./api-client";
+import { ApiClient, csrfHeaders, refreshOnce, responseError } from "./api-client";
 
 import { gaEvent, GA_EVENTS } from "./analytics";
 import { getAnonSessionId } from "./anon-session";
@@ -1096,10 +1096,7 @@ export function useChatSocket() {
             body: fd,
           });
           const body = await resp.json().catch(() => null);
-          if (!resp.ok) {
-            const detail = (body as { error?: { message?: string } } | null)?.error?.message;
-            throw new Error(detail || `HTTP ${resp.status}`);
-          }
+          if (!resp.ok) throw responseError(resp.status, body);
           created = body as { data?: { task?: { id?: string; status?: string }; deduplicated?: boolean } };
         } else {
           created = await ApiClient.post<{ data: { task: { id: string } } }>(
