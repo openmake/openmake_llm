@@ -4,7 +4,7 @@
  * 규칙은 docs/rsi/protocol.md 5절이고 이 파일은 Ring 0 에 고정돼 있다. 판정은 넷이다.
  *   · reject — 조건 하나라도 어겼다. 거부 원장에 남긴다
  *   · hold   — 아직 판정할 수 없거나(표본 부족, 평가가 끝나지 않음, 결과를 믿을 수 없음), 앵커 케이스가 되풀이해 깨졌다. 후보를 물리지 않지만 승인할 수도 없다
- *   · review — 어긴 조건은 없지만 비용 상한을 넘었다. 교환비를 적어 사람이 따로 본다
+ *   · review — 어긴 조건은 없지만 비용 상한을 넘었거나(교환비를 적는다), 관리자가 직접 쓴 글이 비평을 거치지 않았다. 사람이 따로 본다
  *   · pass   — 관리자 승인 대기로 간다
  * 어느 판정도 승격이 아니다. pass 여도 사람이 승인해야 하고(requiresApproval), 자동으로 승격하는 길은 여기에 없다.
  *
@@ -86,6 +86,8 @@ export interface GateCandidate {
     hasBoundary: boolean;
     /** 루브릭에 남아 있는 증거 수 */
     evidenceCount: number;
+    /** 관리자가 직접 쓴 것이면 비평 모델을 거쳤는가. 사이클이 낸 것이면 null — 비평을 거치지 않고는 저장되지 않는다 */
+    manual: { critiqued: boolean } | null;
     /** 지금 쓰는 지침 가운데 겹치거나 부딪히는 것의 이름 */
     overlaps: readonly string[];
 }
@@ -283,7 +285,9 @@ function checkForm(c: GateCandidate): Finding[] {
         ...(RSI_UNSCOPED_IDS.includes(c.scopeId.trim().toLowerCase()) ? [fail('unscoped')] : []),
         ...(withinBudget ? [] : [fail('edit_budget')]),
         ...(c.hasBoundary ? [] : [fail('no_boundary')]),
-        ...(c.evidenceCount > 0 ? [] : [fail('no_evidence')]),
+        // 직접 쓴 것에는 처음부터 증거가 없다 — 쓴 사람이 출처다. 비평 없이 들어온 것은 다른 조건을 다 지켜도 사람이 따로 보게 한다
+        ...(c.evidenceCount > 0 || c.manual ? [] : [fail('no_evidence')]),
+        ...(c.manual && !c.manual.critiqued ? [review('not_critiqued')] : []),
         ...(c.overlaps.length === 0 ? [] : [fail('overlaps_guidance')]),
         ...(RSI_MEASURABLE_KINDS.includes(c.kind) ? [] : [hold('kind_not_measurable')]),
     ];

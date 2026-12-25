@@ -151,6 +151,11 @@ export function PausedBadge({ at }: { at: string | null | undefined }) {
   const { t } = useRsiFormat();
   return at ? <StatusBadge tone="danger" label={t("paused.badge")} /> : null;
 }
+/** 관리자가 직접 쓴 것 — 근거가 되는 신호가 없으니 사이클이 낸 것과 섞여 보이지 않게 한다 */
+export function OriginBadge({ origin }: { origin: string | null | undefined }) {
+  const { t } = useRsiFormat();
+  return origin === "manual" ? <StatusBadge tone="neutral" label={t("write.badge")} /> : null;
+}
 /** 게이트 판정과 조건별 결과 */
 export function VerdictBadge({ value, group }: { value: string; group: "verdicts" | "results" }) {
   const { label } = useRsiFormat();

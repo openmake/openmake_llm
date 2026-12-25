@@ -7,6 +7,7 @@ import { PENDING_STATUSES } from '../../rsi/candidate-types';
 import type { EvidenceOutcome, EvidenceScopeType, EvidenceSignalType, EvidenceSurface } from '../../rsi/evidence-types';
 import { BaseRepository } from './base-repository';
 import { FAILURE_KIND } from './rsi-evidence-repository';
+import { SUPPORTED } from './rsi-promotion-repository';
 
 /** 같은 범위에서 되풀이된 실패의 한 종류(같은 지문) */
 export interface FailureKindRow {
@@ -49,6 +50,8 @@ export interface RubricListRow {
     evidence: number;
     users: number;
     has_candidate: boolean;
+    /** 관리자가 직접 쓴 후보의 것인가(258) */
+    manual: boolean;
 }
 
 export class RsiRubricRepository extends BaseRepository {
@@ -115,7 +118,8 @@ export class RsiRubricRepository extends BaseRepository {
         const result = await this.query<RubricListRow>(
             `SELECT r.id::text, r.surface, r.scope_type, r.scope_id, r.behavior, r.context, r.boundary, r.counterexamples, r.status, r.created_at,
                     COUNT(l.evidence_id)::int AS evidence, COUNT(DISTINCT e.user_id)::int AS users,
-                    EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.rubric_id = r.id) AS has_candidate
+                    EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.rubric_id = r.id) AS has_candidate,
+                    EXISTS (SELECT 1 FROM rsi_manual_rubrics m WHERE m.rubric_id = r.id) AS manual
                FROM rsi_rubrics r
                LEFT JOIN rsi_rubric_evidence l ON l.rubric_id = r.id
                LEFT JOIN rsi_evidence e ON e.id = l.evidence_id
@@ -139,16 +143,20 @@ export class RsiRubricRepository extends BaseRepository {
 
     /**
      * 후보로 이어지지 않은 채 보존 일수가 지난 루브릭과, 근거가 하나도 남지 않은 루브릭(계정 삭제나 수집 끄기로 증거가 사라진 것)을 지운다. 후보도 함께 지워진다.
+     * 관리자가 직접 쓴 것은 근거가 없다고 지우지 않는다. 승인되지 않은 채 끝난 것(물림·만료)만 끝난 뒤 보존 일수가 지나면 지운다 — 증거로 만든 후보가 근거와 함께 사라지는 것과 같은 기간이다.
      * 승인된 적이 있는 지침의 루브릭은 지우지 않고 retired 로 둔다 — 지우면 승인·판정·강등의 기록까지 사라진다. 적용 중인 것은 부르는 쪽(rsi/retention)이 먼저 내린다.
      * retired 는 내용의 해시를 놓아준다: 같은 실패가 다시 모이면 새 루브릭이 될 수 있다.
      */
     async purge(retentionDays: number): Promise<number> {
-        const unsupported = 'NOT EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.rubric_id = r.id)';
+        const unsupported = `NOT ${SUPPORTED('r.id')}`;
         const promoted = 'EXISTS (SELECT 1 FROM rsi_candidates c JOIN rsi_promotions p ON p.candidate_id = c.id WHERE c.rubric_id = r.id)';
         const result = await this.query(
             `DELETE FROM rsi_rubrics r
               WHERE (r.created_at < NOW() - make_interval(days => $1) AND NOT EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.rubric_id = r.id))
-                 OR (${unsupported} AND NOT ${promoted})`, [retentionDays]);
+                 OR (${unsupported} AND NOT ${promoted})
+                 OR (EXISTS (SELECT 1 FROM rsi_manual_rubrics m WHERE m.rubric_id = r.id) AND NOT ${promoted}
+                     AND NOT EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.rubric_id = r.id AND (c.status = ANY($2::text[]) OR c.updated_at >= NOW() - make_interval(days => $1))))`,
+            [retentionDays, [...PENDING_STATUSES]]);
         await this.query(
             `UPDATE rsi_rubrics r SET status = 'retired', updated_at = NOW(), content_hash = encode(sha256(convert_to(r.content_hash || ':' || r.id, 'UTF8')), 'hex')
               WHERE r.status <> 'retired' AND ${unsupported} AND ${promoted}

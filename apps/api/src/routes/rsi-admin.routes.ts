@@ -13,6 +13,7 @@
  *   GET  /rejections?limit= — 물린 후보의 이유(글은 싣지 않는다)
  *   GET  /config — 지금 적용 중인 플래그·예산·만료·카나리 단계(읽기 전용)
  *   GET  /candidates?status=&scope=&surface=&limit= — 후보 큐. status 는 쉼표 목록, scope 는 `<종류>` 나 `<종류>:<id>`
+ *   POST /candidates { surface, kind, scope, target?, text, boundary, rationale } — 관리자가 직접 쓴 글을 초안으로 올린다. 사이클이 낸 후보와 같은 검사를 지나고, 걸리면 409(까닭은 error.details). 감사 기록
  *   GET  /candidates/:id — 승인에 필요한 것 한 묶음(루브릭·근거 요약·바뀌는 글·평가·판정·승격 기록·할 수 있는 일)
  *   POST /candidates/:id/judge|approve|reject|resume|demote { reason } — 게이트 판정, 승인, 물리기, 멈춘 것 재개, 강등. 할 수 없으면 409. 감사 기록
  *   POST /candidates/:id/advance|rollback { reason, to } — 한 단계 넓히기·좁히기. to 는 화면이 보여 준 다음 단계. 감사 기록
@@ -47,6 +48,7 @@ import { cycleBlockedBy, sameModelBlocks, startRsiCycle } from '../rsi/cycle';
 import { unseenRsiEvents } from '../rsi/events';
 import { EVIDENCE_SCOPE_TYPES, EVIDENCE_SURFACES } from '../rsi/evidence-types';
 import { judgeCandidate } from '../rsi/gate-runner';
+import { MANUAL_KINDS, MANUAL_SCOPE_TYPES, manualCandidateOptions, submitManualCandidate } from '../rsi/manual';
 import { collectingSince } from '../rsi/collecting-since';
 import { rsiConflict } from '../rsi/conflict';
 import { isInjectionOff, readKillSwitch, setKillSwitch } from '../rsi/kill-switch';
@@ -80,6 +82,19 @@ const candidatesQuerySchema = listQuerySchema.extend({
     scope: z.string().transform((s) => (s.includes(':') ? [s.slice(0, s.indexOf(':')), s.slice(s.indexOf(':') + 1)] : [s, null]))
         .pipe(z.tuple([z.enum(EVIDENCE_SCOPE_TYPES), z.string().min(1).max(RSI_EVIDENCE.ID_MAX_CHARS).nullable()])).optional(),
 });
+/** 길이의 상한은 종류와 표면마다 달라 rsi/manual 이 본다. 여기서는 어느 종류로도 받을 수 없는 것만 거른다 */
+const written = (max: number) => z.string().trim().min(RSI_PROPOSAL.FIELD_MIN_CHARS).max(max);
+const SCOPE_ID_RE = /^[\w.:/@-]+$/;
+const TOOL_NAME_RE = /^[\w.:-]{1,64}$/;
+const writeCandidateSchema = z.strictObject({
+    surface: z.enum(EVIDENCE_SURFACES), kind: z.enum(MANUAL_KINDS),
+    scope: z.strictObject({ type: z.enum(MANUAL_SCOPE_TYPES), id: z.string().trim().min(1).max(RSI_EVIDENCE.ID_MAX_CHARS).regex(SCOPE_ID_RE) }),
+    target: z.string().trim().regex(TOOL_NAME_RE).optional(),
+    text: written(RSI_PROPOSAL.CONTENT_MAX_CHARS.procedural),
+    /** 글의 마지막 줄이 된다 — 줄을 바꾸면 게이트가 경계를 찾지 못한다 */
+    boundary: written(RSI_PROPOSAL.CONTENT_MAX_CHARS.procedural).regex(/^[^\r\n]*$/),
+    rationale: written(RSI_PROPOSAL.HYPOTHESIS_MAX_CHARS),
+}).refine((b) => (b.kind === 'tool_guide') === (b.target !== undefined), { path: ['target'], error: '도구 가이드에는 도구 이름이 필요하고, 다른 종류에는 적지 않습니다' });
 const suggestionsQuerySchema = listQuerySchema.extend({ status: z.enum(SUGGESTION_STATUSES).optional(), kind: z.enum(SUGGESTION_KINDS).optional() });
 /** retire 는 충돌에서 내릴 쪽의 후보 id */
 const acceptSuggestionSchema = decisionSchema.extend({ retire: z.string().regex(/^[1-9]\d{0,17}$/).optional() });
@@ -191,7 +206,7 @@ router.get('/config', asyncHandler(async (_req: Request, res: Response) => {
         canary_limits: { success_drop: RSI_CANARY_LIMITS.SUCCESS_DROP, denial_rise: RSI_CANARY_LIMITS.DENIAL_RISE, tokens_rise: RSI_CANARY_LIMITS.TOKENS_RISE, min_samples: RSI_CANARY_LIMITS.MIN_SAMPLES,
             min_standard_errors: RSI_CANARY_LIMITS.MIN_STANDARD_ERRORS, safety_demote_users: RSI_CANARY_LIMITS.SAFETY_DEMOTE_USERS },
         proposal_limits: { max_per_cycle: RSI_PROPOSAL.MAX_PER_CYCLE, max_pending: RSI_PROPOSAL.MAX_PENDING }, allows_single_org_evidence: c.allowSingleOrgEvidence,
-        same_model_critic: sameModelBlocks(),
+        same_model_critic: sameModelBlocks(), manual_candidate: manualCandidateOptions(),
     }));
 }));
 
@@ -203,6 +218,16 @@ router.get('/candidates', validateQuery(candidatesQuerySchema), asyncHandler(asy
     // validateQuery 가 req.query 를 변환한 값으로 바꿔 둔다 — 목록과 범위로 바뀐 값은 다시 파싱할 수 없다
     const { status, surface, scope, limit } = req.query as unknown as z.output<typeof candidatesQuerySchema>;
     res.json(success(await listCandidates(getPool(), { statuses: status ?? null, surface: surface ?? null, scopeType: scope?.[0] ?? null, scopeId: scope?.[1] ?? null, limit })));
+}));
+
+router.post('/candidates', validate(writeCandidateSchema), asyncHandler(async (req: Request, res: Response) => {
+    const body = req.body as z.infer<typeof writeCandidateSchema>;
+    const saved = await submitManualCandidate(getPool(), { ...body, by: actorOf(req) ?? '' });
+    await audit(req, {
+        action: 'rsi.candidate_written', resourceId: saved.id,
+        details: { reason: body.rationale, surface: body.surface, kind: body.kind, scope: `${body.scope.type}:${body.scope.id}`, critique_skipped: saved.critique_skipped },
+    });
+    res.status(201).json(success({ ...saved, status: 'draft' }));
 }));
 
 router.get('/candidates/:id', asyncHandler(async (req: Request, res: Response) => {

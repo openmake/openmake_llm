@@ -46,6 +46,8 @@ export interface JudgedCandidate {
     hypothesis: string;
     status: string;
     evidenceCount: number;
+    /** 관리자가 직접 쓴 것이면(258) 비평 모델을 거쳤는가. 아니면 null */
+    manual: { critiqued: boolean } | null;
 }
 
 /** 한 조직이 이 사용자들의 전부이거나 한 명을 뺀 전부이고, 그 조직 밖의 사용자가 이 설치에 있는가. 한 명까지 봐 주면 바깥 사람 하나가 섞인 것만으로 그 조직의 말이 새어 나간다 */
@@ -110,7 +112,8 @@ export class RsiCandidateRepository extends BaseRepository {
         const result = await this.query<JudgedCandidate>(
             `SELECT id::text, rubric_id::text AS "rubricId", parent_version AS "parentVersion", candidate_hash AS "candidateHash", kind, surface, scope_type AS "scopeType", scope_id AS "scopeId",
                     replaces, content, hypothesis, status,
-                    (SELECT COUNT(*)::int FROM rsi_rubric_evidence l WHERE l.rubric_id = c.rubric_id) AS "evidenceCount"
+                    (SELECT COUNT(*)::int FROM rsi_rubric_evidence l WHERE l.rubric_id = c.rubric_id) AS "evidenceCount",
+                    (SELECT jsonb_build_object('critiqued', m.critique_skipped IS NULL) FROM rsi_manual_rubrics m WHERE m.rubric_id = c.rubric_id) AS manual
                FROM rsi_candidates c WHERE id = $1`,
             [id],
         );

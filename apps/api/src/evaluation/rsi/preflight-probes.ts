@@ -45,6 +45,7 @@ const FORM_REASONS: Record<string, string> = {
     overlaps_guidance: '지금 쓰는 지침과 겹친다',
     unscoped: '범위가 정해져 있지 않다',
     kind_not_measurable: '이 종류의 후보는 아직 재지 못한다',
+    not_critiqued: '비평을 거치지 않았다(직접 쓴 후보)',
 };
 
 interface CommandResult { code: number; output: string }
@@ -89,6 +90,7 @@ export function createPreflightProbes({ candidate, plan, running }: PreflightCon
         },
         treeProblem: async () => sealedConditionsRefusal(o.conditions),
         registrationRefusal: async () => registrationRefusal(candidate, plan, { candidates: new RsiCandidateRepository(await db()), gate: new RsiGateRepository(await db()) }),
+        written: async () => (isTableId(candidate.id) ? (await new RsiCandidateRepository(await db()).getForGate(candidate.id))?.manual ?? null : null),
         formProblems: async () => {
             const candidates = new RsiCandidateRepository(await db());
             const stored = isTableId(candidate.id) ? await candidates.getForGate(candidate.id) : null;
@@ -103,7 +105,9 @@ export function createPreflightProbes({ candidate, plan, running }: PreflightCon
                 },
                 registration: null, evaluations: [], ledger: { disclosedCases: [], sealedRunIds: [] }, ring0Hash: null,
             });
-            return (report.conditions.find((c) => c.id === 'form')?.reasons ?? []).map((r) => FORM_REASONS[r] ?? r);
+            const form = report.conditions.find((c) => c.id === 'form');
+            // review 는 재는 것을 막지 않는다 — 승인할 때 사람이 따로 본다
+            return (form && form.result !== 'review' ? form.reasons : []).map((r) => FORM_REASONS[r] ?? r);
         },
         holdout: async () => inspectHoldout(candidate, plan, await holdoutDeps()),
         reevaluation: async () => {

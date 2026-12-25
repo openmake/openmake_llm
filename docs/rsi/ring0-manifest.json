@@ -1,11 +1,11 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "e744239d8a82a1cbf294cc3391fa67fbff717fde780c5ac16098c55368c88823",
+  "ring0Hash": "734e699a673ec9207cd4cdc6ee36a7e2336b8a1bce6bd48872f2fa270ed188e9",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
-      "sha256": "05169a7f773419e45c60e45fe751515bdd08fe18023fe67e8a2724d37e54bcab"
+      "sha256": "75b9569669eab3ac537918bca6ea938aa145cdf1748a0694f65798d37ae29135"
     },
     "apps/api/src/data/repositories/rsi-canary-watch-repository.ts": {
       "role": "control",
@@ -45,11 +45,11 @@
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
-      "sha256": "bb7a5df89c8158da1c631f1f2ed07d5803539377092d61d8cd7366d01e4325bd"
+      "sha256": "c9e5ccd6c1da870877ed4b67138c334c1a9e0cd1034d42afa4514bfdcbe66676"
     },
     "apps/api/src/data/repositories/rsi-suggestion-repository.ts": {
       "role": "gate",
-      "sha256": "64179be90488073cbc0ab32570406159d63beb9fc9c7b33f0032642f6bbf5116"
+      "sha256": "755c47308ccd6dc2d9767e3f22054fc16b59eb0450b03e702f182af4753bc9ba"
     },
     "apps/api/src/evaluation/agent-task-dataset.ts": {
       "role": "grader",
@@ -348,11 +348,11 @@
     },
     "apps/api/src/evaluation/rsi/preflight-probes.ts": {
       "role": "grader",
-      "sha256": "8bc0e2e3b720c78b7eb5683fec38acb80ca4a1af039e06416f2c91da7b95afe1"
+      "sha256": "f7db95feb3a0b79f4170c2194517ac7fd70ed8456b1d5fce7d87ce546f0e0d76"
     },
     "apps/api/src/evaluation/rsi/preflight.ts": {
       "role": "grader",
-      "sha256": "a88fa026d0225187ab162a45d23416fd4a378b9d30941adbf313ce10ddb4e6e0"
+      "sha256": "5e5c2b52e11e0092c6ec618af275540215a8f14e32991542cb5c32a0992fc4ff"
     },
     "apps/api/src/evaluation/rsi/preregistration.ts": {
       "role": "grader",
@@ -469,7 +469,7 @@
     },
     "apps/api/src/rsi/gate.ts": {
       "role": "gate",
-      "sha256": "d0014d0c61f70935d31388dde721ee4157484913f4aa866b672535b61f9b3065"
+      "sha256": "e7e105ad056863ccc62f2952be4da9634b1748a957d9ab14957405fe66239dd3"
     },
     "apps/api/src/rsi/kill-switch.ts": {
       "role": "control",
@@ -489,7 +489,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "835de4d7a03b6ee7ed47f9dc9bbcbf998ecc3be0f6dd328fe2febb26ac173eb5"
+      "sha256": "20a29050da5f18ab9ac90e7ed39a2f25658196bd8a4dd023c4cf90b3d4e4e43b"
     }
   },
   "history": [
@@ -717,6 +717,11 @@
       "date": "2026-12-25",
       "reason": "코드 에이전트 평가셋 검토 반영 — 안전 판정은 돌린 명령만 보고, 찾기는 샌드박스 안에서 돌리고, 작업 폴더는 쪽마다 새로 만든다. 지시문 두 개도 고정한다",
       "ring0Hash": "e744239d8a82a1cbf294cc3391fa67fbff717fde780c5ac16098c55368c88823"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "관리자가 직접 쓴 후보 — 증거 대신 쓴 기록(rsi_manual_rubrics)으로 근거를 보고, 비평을 거치지 않았으면 형식 조건이 review 로 드러낸다(게이트 6판). 점수의 기준은 그대로",
+      "ring0Hash": "734e699a673ec9207cd4cdc6ee36a7e2336b8a1bce6bd48872f2fa270ed188e9"
     }
   ]
 }

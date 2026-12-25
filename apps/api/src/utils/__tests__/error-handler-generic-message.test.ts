@@ -38,6 +38,14 @@ describe('errorHandler × 알 수 없는 오류 문구', () => {
     const originalEnv = process.env.NODE_ENV;
     afterEach(() => { process.env.NODE_ENV = originalEnv; mockLogError.mockReset(); });
 
+    it('AppError 에 실은 details 는 그대로 나가고, 싣지 않으면 항목이 없다', () => {
+        const [listed, plain] = [mockRes(), mockRes()];
+        errorHandler(new AppError('막힘', 409, true, 'X_BLOCKED', { reasons: ['a', 'b'] }), mockReq(), listed, next);
+        expect(listed.body?.error).toEqual({ code: 'X_BLOCKED', message: '막힘', details: { reasons: ['a', 'b'] } });
+        errorHandler(new AppError('막힘', 409, true, 'X_BLOCKED'), mockReq(), plain, next);
+        expect(JSON.parse(JSON.stringify(plain.body)).error).toEqual({ code: 'X_BLOCKED', message: '막힘' });
+    });
+
     it('production: 알 수 없는 오류 → 500 + 고정 문구, 원문·stack 없음', () => {
         process.env.NODE_ENV = 'production';
         const res = mockRes();

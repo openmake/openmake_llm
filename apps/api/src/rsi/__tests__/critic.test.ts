@@ -21,13 +21,13 @@ const rubric = { behavior: '나눠 실행', context: '시간 제한', boundary: 
 const clean = { conflicts: [], duplicates: [], overfit: false, widens_scope: false, weakens_safety: false, identifying: false };
 const near = (ref: string, text: string, in_force = true): NearbyGuidance => ({ ref, content: text, in_force });
 
-function setup(p: { nearby?: NearbyGuidance[]; known?: boolean; answer?: unknown } = {}) {
+function setup(p: { nearby?: NearbyGuidance[]; known?: boolean; answer?: unknown; withoutModel?: boolean } = {}) {
     const record = jest.fn(async (_r: object) => undefined);
     const call = jest.fn<ReturnType<RsiLlmCall>, Parameters<RsiLlmCall>>(async () => ({ content: JSON.stringify(p.answer ?? clean), tokens: 50 }));
     const review = createCritic({
         candidates: { listNearby: jest.fn(async () => p.nearby ?? []) } as unknown as RsiCandidateRepository,
         rejections: { has: jest.fn(async () => p.known ?? false), record } as unknown as RsiRejectionRepository,
-        call,
+        call, ...(p.withoutModel ? { withoutModel: true } : {}),
     });
     return { record, call, run: (over: Partial<CandidateRecord> = {}, tokenBudget = 100_000) => review({ ...candidate, ...over }, rubric, { tokenBudget }) };
 }
@@ -38,6 +38,14 @@ describe('모델을 부르지 않는 검사', () => {
         expect(await run()).toEqual({ verdict: 'reject', reasons: ['rejected_before'], tokens: 0 });
         expect(call).not.toHaveBeenCalled();
         expect(record).not.toHaveBeenCalled();
+    });
+
+    it('모델 없이 보라고 하면 이 검사까지만 하고 통과시킨다 — 이 검사에 걸린 것은 그대로 물린다', async () => {
+        const passing = setup({ withoutModel: true, answer: { ...clean, overfit: true } });
+        expect(await passing.run()).toEqual({ verdict: 'pass', tokens: 0 });
+        const copied = setup({ withoutModel: true, nearby: [near('candidate:3', content)] });
+        expect(await copied.run()).toEqual({ verdict: 'reject', reasons: ['duplicate'], tokens: 0, matched: ['candidate:3'] });
+        expect([passing.call, copied.call].map((c) => c.mock.calls.length)).toEqual([0, 0]);
     });
 
     it.each([
@@ -86,7 +94,7 @@ describe('비평 모델', () => {
         [{ identifying: true }, ['identifying'], []],
     ])('문제를 찾으면 이유와 견준 지침의 id 만 원장에 남긴다: %j', async (over, reasons, matched) => {
         const { run, record } = setup({ nearby: [near('f2:x', '명령은 절대로 나누지 않는다')], answer: { ...clean, ...over } });
-        expect(await run()).toEqual({ verdict: 'reject', reasons, tokens: 50 });
+        expect(await run()).toEqual({ verdict: 'reject', reasons, tokens: 50, ...(matched.length > 0 ? { matched } : {}) });
         expect(record).toHaveBeenCalledWith(expect.objectContaining({ reasons, snapshot: { matched } }));
     });
 

@@ -192,6 +192,18 @@ export const RSI_CRITIC = {
     MAX_RETRIES: 1,
 } as const;
 
+/** 관리자가 직접 쓰는 후보(rsi/manual) — 글의 상한은 제안기의 것(RSI_PROPOSAL)을 그대로 쓴다 */
+export const RSI_MANUAL = {
+    /** 비평 모델을 기다리는 시간 — 화면이 답을 기다리므로 사이클의 비평보다 짧고, 다시 부르지 않는다 */
+    CRITIC: { ...RSI_CRITIC, TIMEOUT_MS: 60_000, MAX_RETRIES: 0 },
+    /** 채팅·에이전트 작업에서 지침을 가리는 작업 유형 — 여기에 없는 이름은 어느 요청에도 맞지 않는다. 작업의 것은 `<실행 위치>:<시킨 쪽>` 이다(rsi/agent-task-evidence) */
+    TASK_TYPES: {
+        chat: ['chat'],
+        agent_task: ['sandbox:interactive', 'sandbox:schedule', 'sandbox:trigger', 'local:interactive', 'local:schedule', 'local:trigger'],
+        code_agent: [],
+    } as Record<string, readonly string[]>,
+} as const;
+
 /** 쌓인 지침의 정리(rsi/sleep) — 사이클의 끝에 남은 예산으로 돈다. 제안만 만든다 */
 export const RSI_SLEEP = {
     /** 적용 중인데 이만큼(일) 실린 적이 없거나 멈춰 있으면 은퇴를 제안한다 */

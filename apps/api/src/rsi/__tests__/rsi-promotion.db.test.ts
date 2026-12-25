@@ -59,7 +59,7 @@ const hash = () => randomBytes(32).toString('hex');
         await admin.query(`CREATE SCHEMA ${SCHEMA}`);
         pool = new Pool({ connectionString: CONN, max: 3, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT 'user')`);
-        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '249_rsi_promotions.sql', '253_rsi_canary_watch.sql', '254_rsi_collection_prefs.sql', '255_rsi_suggestions.sql']) await pool.query(`BEGIN; ${sql(name)}; COMMIT`);
+        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '249_rsi_promotions.sql', '253_rsi_canary_watch.sql', '254_rsi_collection_prefs.sql', '255_rsi_suggestions.sql', '258_rsi_manual_rubrics.sql']) await pool.query(`BEGIN; ${sql(name)}; COMMIT`);
         promotions = new RsiPromotionRepository(pool);
     });
     afterAll(async () => {

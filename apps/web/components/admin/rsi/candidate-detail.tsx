@@ -17,7 +17,7 @@ import { EvaluationSection } from "./evaluation-section";
 import { LineageGraph, successorsOf } from "./lineage-view";
 import { ObservedTable } from "./observed-table";
 import { EvidenceSummary, PauseFacts, RubricFields } from "./review-parts";
-import { Actor, CandidateStatusBadge, PausedBadge, ReasonList, RsiEmpty, RsiFact, RsiQuery, ScopeLabel, StageCause, UntrustedText, useRsiFormat, VerdictBadge } from "./rsi-ui";
+import { Actor, CandidateStatusBadge, OriginBadge, PausedBadge, ReasonList, RsiEmpty, RsiFact, RsiQuery, ScopeLabel, StageCause, UntrustedText, useRsiFormat, VerdictBadge } from "./rsi-ui";
 
 export function CandidateDetail({ id }: { id: string }) {
   const { t } = useRsiFormat();
@@ -55,7 +55,7 @@ function Split({ children, aside }: { children: ReactNode; aside: ReactNode }) {
 
 function Detail({ detail }: { detail: RsiCandidateDetail }) {
   const { t, label, date } = useRsiFormat();
-  const { candidate: c, rubric, evidence, evaluations, evaluation_input, gate, promotion, rejection } = detail;
+  const { candidate: c, rubric, evidence, manual, evaluations, evaluation_input, gate, promotion, rejection } = detail;
   /** 결정이 막힌 까닭(409) — 다시 읽은 상태에서 결정 칸의 자리가 바뀌어도 남게 여기에 둔다 */
   const [conflict, setConflict] = useState<string | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
@@ -71,7 +71,7 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
       <header>
         <h2 className="text-lg font-semibold leading-snug text-fg"><UntrustedText text={c.hypothesis} /></h2>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
-          <CandidateStatusBadge status={c.status} /> <PausedBadge at={promotion?.paused_at} /> <span>{label("kinds", c.kind)} · {label("surfaces", c.surface)} · #{c.id}</span>
+          <CandidateStatusBadge status={c.status} /> <PausedBadge at={promotion?.paused_at} /> <OriginBadge origin={c.origin} /> <span>{label("kinds", c.kind)} · {label("surfaces", c.surface)} · #{c.id}</span>
         </div>
       </header>
       {/* 상태는 "만료"로만 보인다 — 버린 것이 아니라 새 후보가 이었음을 알린다 */}
@@ -91,7 +91,7 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
       {promotion && <Split aside={actions}><PromotionSection promotion={promotion} /></Split>}
       <div data-testid="rsi-side-by-side" className="grid items-start gap-5 md:grid-cols-2">
         <Section title={t("detail.evidence")}>
-          {evidence ? <EvidenceSummary evidence={evidence} /> : <p className="text-xs text-muted">{t("detail.noEvidence")}</p>}
+          {manual ? <ManualSource manual={manual} /> : evidence ? <EvidenceSummary evidence={evidence} /> : <p className="text-xs text-muted">{t("detail.noEvidence")}</p>}
         </Section>
         <DiffSection detail={detail} />
       </div>
@@ -119,6 +119,21 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
         <EvaluationSection evaluations={evaluations} input={evaluation_input} />
       </Split>
     </>
+  );
+}
+
+/** 증거 자리 — 직접 쓴 것에는 신호가 없으니 누가 언제 썼고 다른 모델의 비평을 거쳤는지를 적는다 */
+function ManualSource({ manual }: { manual: NonNullable<RsiCandidateDetail["manual"]> }) {
+  const { t, label, date } = useRsiFormat();
+  return (
+    <div data-testid="rsi-manual-source">
+      <p className="text-sm text-fg-2">{t("write.noEvidence")}</p>
+      <dl className="mt-2">
+        <RsiFact name={t("write.by")}>{manual.by ? <UntrustedText text={manual.by} /> : t("write.deletedAccount")}</RsiFact>
+        <RsiFact name={t("write.at")}>{date(manual.at)}</RsiFact>
+        <RsiFact name={t("write.critique")}>{manual.critique_skipped ? t("write.critiqueSkipped", { reason: label("write.skipReasons", manual.critique_skipped) }) : t("write.critiquePassed")}</RsiFact>
+      </dl>
+    </div>
   );
 }
 

@@ -4558,6 +4558,47 @@
     }
   },
   "adminRsi": {
+    "write": {
+      "open": "Write a candidate",
+      "close": "Close",
+      "title": "Write a candidate",
+      "help": "What you write is added as a draft. It applies to no one until it has been evaluated and approved.",
+      "badge": "Written by an admin",
+      "kind": "Type",
+      "scopeType": "Scope type",
+      "scopeHint": {
+        "agent": "Agent ID. Applies only to requests this agent handles.",
+        "model": "Model name. Applies only when this model answers."
+      },
+      "target": "Tool name",
+      "targetHint": "Enter the exact name of the one tool this is about.",
+      "text": "Guidance",
+      "textLimit": "Up to {chars} characters and {lines} lines, including the “When it doesn’t apply” line below.",
+      "byteLimit": "This surface accepts at most {bytes} bytes.",
+      "boundary": "When it doesn’t apply",
+      "boundaryHint": "One line. It is added as the last line of the guidance.",
+      "rationale": "Reason",
+      "rationaleHint": "When and why this is needed, up to {max} characters. It becomes the candidate’s title and is kept in the audit log.",
+      "minimum": "Guidance, when it doesn’t apply and reason each need at least {min} characters.",
+      "critiqueWillSkip": "This will be added without a critique from another model ({reason}). The verdict will say “Not critiqued”, so read the text more closely before approving.",
+      "critiqueWillRun": "Another model critiques it first. This can take up to a minute.",
+      "submit": "Add as draft",
+      "saved": "Added as a draft.",
+      "refused": "It didn’t pass the checks, so it wasn’t added. Edit the text and try again.",
+      "matched": "Overlapping or conflicting candidate #{id}",
+      "noEvidence": "An admin wrote this, so there are no signals behind it.",
+      "by": "Written by",
+      "at": "Written on",
+      "deletedAccount": "Deleted account",
+      "critique": "Critique",
+      "critiquePassed": "Passed a critique by another model",
+      "critiqueSkipped": "Not critiqued: {reason}",
+      "skipReasons": {
+        "disabled": "self-improvement is off",
+        "switched_off": "the proposal cycle is off",
+        "same_model_critic": "the same model proposes and critiques"
+      }
+    },
     "title": "Self-improvement (RSI)",
     "description": "Review guidance proposed from past failures together with its evaluation, and roll out what you approve starting small.",
     "refresh": "Refresh",
@@ -4770,6 +4811,7 @@
       "failed": "Couldn't complete this."
     },
     "refused": {
+      "critic_unavailable": "The critic model didn’t answer, so it wasn’t added. Try again in a moment.",
       "rubric_has_candidate": "This rubric already became a candidate. Decide on the candidate instead.",
       "cycle_running": "A cycle is already running. Start another when it finishes.",
       "suggestion_decided": "This was already decided, or its guidance is no longer in use. The list has been reloaded."
@@ -4843,6 +4885,7 @@
       "scopeOverflow": "Times left out"
     },
     "metrics": {
+      "manual": "({count} written by admins)",
       "period": "Period",
       "days": "Last {days} days",
       "hours": "{hours} h",
@@ -5040,6 +5083,10 @@
       "admin": "Started by an admin"
     },
     "reasons": {
+      "pending_full": "Too many candidates waiting for a decision",
+      "surface_closed": "Guidance isn’t made for this surface",
+      "scope_unreachable": "No requests on this surface match the scope",
+      "not_critiqued": "Not critiqued by another model",
       "answer_schema": "Answer had the wrong format",
       "merge_schema": "Merged text had the wrong format",
       "review_schema": "Overlap check answer had the wrong format",

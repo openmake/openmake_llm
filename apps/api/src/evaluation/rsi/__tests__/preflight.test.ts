@@ -106,6 +106,17 @@ test('후보 글이 운영에 실리는 상한을 넘으면 연기 시험 말고
     expect([names(report, 'pilot'), names(report, 'smoke')]).toEqual([['후보 글'], []]);
 });
 
+test('관리자가 직접 쓴 후보는 점검 표에 드러나고, 비평을 거치지 않은 것은 막지 않고 알린다', async () => {
+    const form = async (written: { critiqued: boolean } | null) => {
+        const report = await runPreflight(context(), world().probes({ written: async () => written }));
+        const { status, detail } = report.items.find((i) => i.name === '게이트 형식 조건')!;
+        return [status, detail, names(report, 'holdout').includes('게이트 형식 조건')];
+    };
+    expect(await form(null)).toEqual(['ok', '걸리는 것이 없다', false]);
+    expect(await form({ critiqued: true })).toEqual(['ok', expect.stringContaining('직접 쓴 후보'), false]);
+    expect(await form({ critiqued: false })).toEqual(['warn', expect.stringMatching(/비평을 거치지 않았다.*review/), false]);
+});
+
 describe('판정 모델', () => {
     const judged = async (usesJudge: boolean, judge: string, proposal: string | null = 'proposer', p = plan) =>
         (await runPreflight(context({ usesJudge, plan: p }), world().probes({ judgeModel: () => judge, proposalModel: async () => proposal }))).items.find((i) => i.name === '판정 모델');

@@ -62,7 +62,7 @@ const hash = () => randomBytes(32).toString('hex');
             INSERT INTO system_settings (key, value, updated_at) VALUES ('RSI_ENABLED', 'true', NOW() - INTERVAL '30 days')`);
         for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions', '253_rsi_canary_watch',
             // 두 번 적용해도 같고, 되돌린 뒤 다시 적용할 수 있다
-            '254_rsi_collection_prefs', '254_rsi_collection_prefs', 'rollbacks/254_rsi_collection_prefs', '254_rsi_collection_prefs', '255_rsi_suggestions']) await pool.query(`BEGIN; ${sql(`${name}.sql`)}; COMMIT`);
+            '254_rsi_collection_prefs', '254_rsi_collection_prefs', 'rollbacks/254_rsi_collection_prefs', '254_rsi_collection_prefs', '255_rsi_suggestions', '258_rsi_manual_rubrics']) await pool.query(`BEGIN; ${sql(`${name}.sql`)}; COMMIT`);
         evidence = new RsiEvidenceRepository(pool);
         collection = new RsiCollectionRepository(pool);
     });

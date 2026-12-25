@@ -46,7 +46,7 @@ function Metrics({ data }: { data: RsiMetrics }) {
           <CardHeader><CardTitle>{t("metrics.flow")}</CardTitle></CardHeader>
           <CardContent>
             <dl>
-              <RsiFact name={t("metrics.proposed")}>{int(candidates.proposed)}</RsiFact>
+              <RsiFact name={t("metrics.proposed")}>{int(candidates.proposed)}{(candidates.manual ?? 0) > 0 && <span className="text-xs text-muted"> {t("metrics.manual", { count: int(candidates.manual) })}</span>}</RsiFact>
               <RsiFact name={t("metrics.judged")}>{int(candidates.judged)}</RsiFact>
               <RsiFact name={t("metrics.approved")}>{int(candidates.approved)}</RsiFact>
               <RsiFact name={t("metrics.waiting")}>{int(load.waiting)}</RsiFact>

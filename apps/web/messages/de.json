@@ -4558,6 +4558,47 @@
     }
   },
   "adminRsi": {
+    "write": {
+      "open": "Kandidat selbst schreiben",
+      "close": "Schließen",
+      "title": "Kandidat selbst schreiben",
+      "help": "Ihr Text wird als Entwurf angelegt. Er gilt für niemanden, bis er ausgewertet und genehmigt ist.",
+      "badge": "Von Admin verfasst",
+      "kind": "Art",
+      "scopeType": "Art des Geltungsbereichs",
+      "scopeHint": {
+        "agent": "Agenten-ID. Gilt nur für Anfragen, die dieser Agent bearbeitet.",
+        "model": "Modellname. Gilt nur, wenn dieses Modell antwortet."
+      },
+      "target": "Tool-Name",
+      "targetHint": "Geben Sie den genauen Namen des einen Tools ein, um das es geht.",
+      "text": "Hinweis",
+      "textLimit": "Bis zu {chars} Zeichen und {lines} Zeilen, einschließlich der Zeile „Wann er nicht gilt“ unten.",
+      "byteLimit": "Diese Oberfläche nimmt höchstens {bytes} Byte an.",
+      "boundary": "Wann er nicht gilt",
+      "boundaryHint": "Eine Zeile. Sie wird als letzte Zeile an den Hinweis angefügt.",
+      "rationale": "Begründung",
+      "rationaleHint": "Wann und warum das nötig ist, bis zu {max} Zeichen. Wird zum Titel des Kandidaten und bleibt im Audit-Protokoll.",
+      "minimum": "Hinweis, „Wann er nicht gilt“ und Begründung brauchen jeweils mindestens {min} Zeichen.",
+      "critiqueWillSkip": "Der Text wird ohne Kritik durch ein anderes Modell angelegt ({reason}). Im Urteil steht dann „Keine Kritik“. Lesen Sie ihn vor der Genehmigung genauer.",
+      "critiqueWillRun": "Zuerst prüft ihn ein anderes Modell. Das kann bis zu einer Minute dauern.",
+      "submit": "Als Entwurf anlegen",
+      "saved": "Als Entwurf angelegt.",
+      "refused": "Der Text hat die Prüfung nicht bestanden und wurde nicht angelegt. Ändern Sie ihn und versuchen Sie es erneut.",
+      "matched": "Überschneidender oder widersprechender Kandidat #{id}",
+      "noEvidence": "Von einem Admin verfasst, daher liegen keine Signale zugrunde.",
+      "by": "Verfasst von",
+      "at": "Verfasst am",
+      "deletedAccount": "Gelöschtes Konto",
+      "critique": "Kritik",
+      "critiquePassed": "Kritik durch ein anderes Modell bestanden",
+      "critiqueSkipped": "Keine Kritik: {reason}",
+      "skipReasons": {
+        "disabled": "die Selbstverbesserung ist ausgeschaltet",
+        "switched_off": "der Vorschlagszyklus ist ausgeschaltet",
+        "same_model_critic": "dasselbe Modell schlägt vor und kritisiert"
+      }
+    },
     "title": "Selbstverbesserung (RSI)",
     "description": "Prüfen Sie aus früheren Fehlern vorgeschlagene Hinweise zusammen mit ihrer Bewertung und führen Sie Genehmigtes schrittweise ein.",
     "refresh": "Aktualisieren",
@@ -4770,6 +4811,7 @@
       "failed": "Vorgang nicht möglich."
     },
     "refused": {
+      "critic_unavailable": "Das Kritikmodell hat nicht geantwortet, daher wurde nichts angelegt. Versuchen Sie es gleich noch einmal.",
       "rubric_has_candidate": "Aus dieser Rubrik ist bereits ein Kandidat entstanden. Entscheiden Sie beim Kandidaten.",
       "cycle_running": "Es läuft bereits ein Zyklus. Starten Sie den nächsten, wenn er beendet ist.",
       "suggestion_decided": "Darüber wurde bereits entschieden oder der Hinweis ist nicht mehr aktiv. Die Liste wurde neu geladen."
@@ -4843,6 +4885,7 @@
       "scopeOverflow": "Überläufe"
     },
     "metrics": {
+      "manual": "({count} von Admins verfasst)",
       "period": "Zeitraum",
       "days": "Letzte {days} Tage",
       "hours": "{hours} Std.",
@@ -5040,6 +5083,10 @@
       "admin": "Von Admin gestartet"
     },
     "reasons": {
+      "pending_full": "Zu viele Kandidaten warten auf eine Entscheidung",
+      "surface_closed": "Für diese Oberfläche werden keine Hinweise erstellt",
+      "scope_unreachable": "Auf dieser Oberfläche passt keine Anfrage zum Geltungsbereich",
+      "not_critiqued": "Nicht durch ein anderes Modell kritisiert",
       "answer_schema": "Antwort im falschen Format",
       "merge_schema": "Zusammengeführter Text im falschen Format",
       "review_schema": "Antwort der Überschneidungsprüfung im falschen Format",

@@ -160,7 +160,7 @@ describe('판정에 쓰이지 않는다', () => {
         await runPilot(candidate, plan, deps());
         await runHoldout(candidate, plan, deps());
         const input = (rows: readonly RsiEvaluationRow[]): GateInput => ({
-            candidate: { id: '7', rubricId: '3', parentVersion: null, candidateHash: 'h', kind: 'prompt', surface: 'agent_task', scopeId: 'agent-task', replaces: '', content: candidate.instruction, hasBoundary: true, evidenceCount: 3, overlaps: [] },
+            candidate: { id: '7', rubricId: '3', parentVersion: null, candidateHash: 'h', manual: null, kind: 'prompt', surface: 'agent_task', scopeId: 'agent-task', replaces: '', content: candidate.instruction, hasBoundary: true, evidenceCount: 3, overlaps: [] },
             registration: {
                 protocolHash: planHash(plan), splitManifestHash: plan.splitManifestHash, baselinePromptHash: 'b', candidatePromptHash: 'c', modelId: 'm', modelVersion: '1', seed: plan.seed, repeats: plan.holdout.repeats,
                 ring0Hash: 'z', thresholds: { margin: 0, anchorMargin: 0.1, minSealedCases: 30, maxTokensDelta: 0.1, maxLatencyDelta: 0.1 }, candidateHash: 'h', registeredAt: new Date(0).toISOString(),

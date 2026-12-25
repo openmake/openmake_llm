@@ -4558,6 +4558,47 @@
     }
   },
   "adminRsi": {
+    "write": {
+      "open": "候補を自分で書く",
+      "close": "閉じる",
+      "title": "候補を自分で書く",
+      "help": "書いた文章は下書きとして追加されます。評価と承認を経るまで誰にも適用されません。",
+      "badge": "管理者が作成",
+      "kind": "種類",
+      "scopeType": "範囲の種類",
+      "scopeHint": {
+        "agent": "エージェントの ID。このエージェントが担当するリクエストにだけ適用されます。",
+        "model": "モデル名。このモデルが答えるときだけ適用されます。"
+      },
+      "target": "ツール名",
+      "targetHint": "対象のツール 1 つの名前をそのまま入力します。",
+      "text": "指針",
+      "textLimit": "下の「適用しない場合」を含めて {chars} 文字、{lines} 行までです。",
+      "byteLimit": "この対象では {bytes} バイトまでです。",
+      "boundary": "適用しない場合",
+      "boundaryHint": "1 行で書きます。指針の最後の行に付きます。",
+      "rationale": "理由",
+      "rationaleHint": "どんな状況でなぜ必要かを {max} 文字以内で書きます。候補の見出しになり、監査ログに残ります。",
+      "minimum": "指針・適用しない場合・理由は、それぞれ {min} 文字以上必要です。",
+      "critiqueWillSkip": "別のモデルによる批評なしで追加されます（{reason}）。判定に「批評なし」と表示されるので、承認の際は文章をよく確認してください。",
+      "critiqueWillRun": "先に別のモデルが批評します。1 分ほどかかることがあります。",
+      "submit": "下書きとして追加",
+      "saved": "下書きとして追加しました。",
+      "refused": "検査を通らなかったため追加していません。文章を直してもう一度お試しください。",
+      "matched": "重複または矛盾する候補 #{id}",
+      "noEvidence": "管理者が書いたものなので、もとになるシグナルはありません。",
+      "by": "作成者",
+      "at": "作成日時",
+      "deletedAccount": "削除されたアカウント",
+      "critique": "批評",
+      "critiquePassed": "別のモデルの批評を通過",
+      "critiqueSkipped": "批評なし — {reason}",
+      "skipReasons": {
+        "disabled": "自己改善がオフ",
+        "switched_off": "提案サイクルがオフ",
+        "same_model_critic": "提案と批評が同じモデル"
+      }
+    },
     "title": "自己改善(RSI)",
     "description": "過去の失敗から作られた指針の候補を評価結果とともに確認し、承認したものを狭い範囲から適用します。",
     "refresh": "更新",
@@ -4770,6 +4811,7 @@
       "failed": "処理できませんでした。"
     },
     "refused": {
+      "critic_unavailable": "批評モデルが応答しなかったため追加していません。しばらくしてからもう一度お試しください。",
       "rubric_has_candidate": "このルーブリックはすでに候補になっています。候補の画面で決めてください。",
       "cycle_running": "すでに実行中のサイクルがあります。終わってから開始してください。",
       "suggestion_decided": "すでに決定済みか、対象の指針が適用から外れました。一覧を読み込み直しました。"
@@ -4843,6 +4885,7 @@
       "scopeOverflow": "超過して載らなかった回数"
     },
     "metrics": {
+      "manual": "（管理者が作成 {count}）",
       "period": "期間",
       "days": "直近 {days} 日",
       "hours": "{hours} 時間",
@@ -5040,6 +5083,10 @@
       "admin": "管理者が開始"
     },
     "reasons": {
+      "pending_full": "決定待ちの候補が上限に達している",
+      "surface_closed": "指針を作らない対象",
+      "scope_unreachable": "この対象に当てはまるリクエストがない範囲",
+      "not_critiqued": "別のモデルの批評を受けていない",
       "answer_schema": "回答の形式が誤っている",
       "merge_schema": "統合した文の形式が誤っている",
       "review_schema": "重複確認の回答の形式が誤っている",

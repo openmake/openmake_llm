@@ -3,6 +3,20 @@
   "config": {
     "enabled": true,
     "cycle_enabled": false,
+    "manual_candidate": {
+      "surfaces": [
+        {
+          "surface": "agent_task",
+          "scope_types": ["task_type", "model"],
+          "task_types": ["sandbox:interactive", "local:interactive"],
+          "max_bytes": null,
+          "kinds": [{ "kind": "prompt", "max_chars": 600, "max_lines": 6 }, { "kind": "tool_guide", "max_chars": 400, "max_lines": 4 }]
+        }
+      ],
+      "min_chars": 10,
+      "rationale_max_chars": 300,
+      "critique_skipped": "switched_off"
+    },
     "injection_enabled": false,
     "code_agent_surface": false,
     "replaces_f2": false,
@@ -53,6 +67,7 @@
       {
         "id": "12",
         "rubric_id": "4",
+        "origin": "evidence",
         "kind": "prompt",
         "surface": "agent_task",
         "scope": {
@@ -78,6 +93,7 @@
     "candidate": {
       "id": "12",
       "rubric_id": "4",
+      "origin": "evidence",
       "kind": "prompt",
       "surface": "agent_task",
       "scope": {
@@ -105,6 +121,7 @@
       "budget_used": 5200,
       "review_hash": "<64자 16진수>"
     },
+    "manual": { "by": "…", "at": "2026-12-25T00:30:00.000Z", "critique_skipped": "disabled" },
     "rubric": {
       "id": "4",
       "behavior": "…",
@@ -364,6 +381,7 @@
     "days": 30,
     "candidates": {
       "proposed": 12,
+      "manual": 1,
       "judged": 8,
       "approved": 2,
       "promotion_rate": 0.25
@@ -431,6 +449,7 @@
             "id": "sandbox:interactive"
           },
           "hypothesis": "…",
+          "origin": "evidence",
           "step": "canary:admin",
           "step_changed_at": "…",
           "paused_at": null,

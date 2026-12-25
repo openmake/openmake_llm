@@ -82,7 +82,7 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT 'user'); CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, total_tokens INTEGER)`);
         for (const name of ['142_chat_requests', '242_rsi_evidence', '243_rsi_rubrics', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions']) await pool.query(sql(`${name}.sql`));
         // 두 번 적용해도 같고, 되돌린 뒤 다시 적용할 수 있다
-        for (const name of ['253_rsi_canary_watch.sql', '253_rsi_canary_watch.sql', 'rollbacks/253_rsi_canary_watch.sql', '253_rsi_canary_watch.sql', '254_rsi_collection_prefs.sql', '255_rsi_suggestions.sql']) await pool.query(`BEGIN; ${sql(name)}; COMMIT`);
+        for (const name of ['253_rsi_canary_watch.sql', '253_rsi_canary_watch.sql', 'rollbacks/253_rsi_canary_watch.sql', '253_rsi_canary_watch.sql', '254_rsi_collection_prefs.sql', '255_rsi_suggestions.sql', '258_rsi_manual_rubrics.sql']) await pool.query(`BEGIN; ${sql(name)}; COMMIT`);
     });
     afterAll(async () => {
         await pool.end();

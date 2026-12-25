@@ -4558,6 +4558,47 @@
     }
   },
   "adminRsi": {
+    "write": {
+      "open": "自己写候选",
+      "close": "收起",
+      "title": "自己写候选",
+      "help": "写好的内容会作为草稿添加。在评估并批准之前，不会对任何人生效。",
+      "badge": "管理员撰写",
+      "kind": "类型",
+      "scopeType": "范围类型",
+      "scopeHint": {
+        "agent": "智能体 ID。仅对该智能体处理的请求生效。",
+        "model": "模型名称。仅在该模型回答时生效。"
+      },
+      "target": "工具名称",
+      "targetHint": "请准确填写所针对的一个工具的名称。",
+      "text": "指引",
+      "textLimit": "连同下面的“不适用的情况”，最多 {chars} 个字符、{lines} 行。",
+      "byteLimit": "该使用场景最多接受 {bytes} 字节。",
+      "boundary": "不适用的情况",
+      "boundaryHint": "写成一行，会附在指引的最后一行。",
+      "rationale": "理由",
+      "rationaleHint": "说明在什么情况下为什么需要，最多 {max} 个字符。它会成为候选的标题，并保留在审计日志中。",
+      "minimum": "指引、不适用的情况和理由各需至少 {min} 个字符。",
+      "critiqueWillSkip": "将不经其他模型评审直接添加（{reason}）。判定中会显示“未经评审”，批准前请更仔细地阅读内容。",
+      "critiqueWillRun": "会先由另一个模型评审，最多可能需要一分钟。",
+      "submit": "添加为草稿",
+      "saved": "已添加为草稿。",
+      "refused": "未通过检查，因此没有添加。请修改内容后重试。",
+      "matched": "重复或冲突的候选 #{id}",
+      "noEvidence": "由管理员撰写，因此没有作为依据的信号。",
+      "by": "撰写者",
+      "at": "撰写时间",
+      "deletedAccount": "已删除的账号",
+      "critique": "评审",
+      "critiquePassed": "已通过其他模型的评审",
+      "critiqueSkipped": "未经评审：{reason}",
+      "skipReasons": {
+        "disabled": "自我改进已关闭",
+        "switched_off": "提议周期已关闭",
+        "same_model_critic": "提议和评审使用同一模型"
+      }
+    },
     "title": "自我改进（RSI）",
     "description": "结合评估结果审核从过去的失败中生成的指引候选，并从小范围开始启用已批准的指引。",
     "refresh": "刷新",
@@ -4770,6 +4811,7 @@
       "failed": "处理失败。"
     },
     "refused": {
+      "critic_unavailable": "评审模型没有响应，因此没有添加。请稍后重试。",
       "rubric_has_candidate": "此评分准则已转为候选。请在候选中作出决定。",
       "cycle_running": "已有周期正在运行。请在其结束后再启动。",
       "suggestion_decided": "此建议已有决定，或其指引已不再应用。列表已重新加载。"
@@ -4843,6 +4885,7 @@
       "scopeOverflow": "因超量未带入的次数"
     },
     "metrics": {
+      "manual": "（管理员撰写 {count}）",
       "period": "期间",
       "days": "最近 {days} 天",
       "hours": "{hours} 小时",
@@ -5040,6 +5083,10 @@
       "admin": "由管理员启动"
     },
     "reasons": {
+      "pending_full": "待决定的候选已满",
+      "surface_closed": "该使用场景不生成指引",
+      "scope_unreachable": "该使用场景中没有符合此范围的请求",
+      "not_critiqued": "未经其他模型评审",
       "answer_schema": "回答格式错误",
       "merge_schema": "合并文本格式错误",
       "review_schema": "重复检查的回答格式错误",

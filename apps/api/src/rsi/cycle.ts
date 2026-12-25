@@ -29,8 +29,9 @@ export interface StartedCycle { id: string; /** 끝까지 돌면 풀린다 — �
 /** 제안기와 비평가가 같은 모델로 풀려 사이클이 멎는 배정인가 — 플래그와 따로 답해, 켜기 전에 알 수 있게 한다 */
 export const sameModelBlocks = (): boolean => !getConfig().rsi.allowSameModelCritic && !criticIsIndependent();
 
+export type CycleBlock = 'disabled' | 'switched_off' | 'same_model_critic';
 /** 사이클을 돌릴 수 없는 까닭 — 관리자 지표와 실행 API 가 보여 준다. 돌릴 수 있으면 null */
-export function cycleBlockedBy(): 'disabled' | 'switched_off' | 'same_model_critic' | null {
+export function cycleBlockedBy(): CycleBlock | null {
     const { enabled, cycleEnabled } = getConfig().rsi;
     if (!enabled) return 'disabled';
     if (!cycleEnabled) return 'switched_off';

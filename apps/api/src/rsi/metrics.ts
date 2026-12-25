@@ -16,13 +16,14 @@ import { publicObserved } from './canary-rules';
 import { cycleBlockedBy } from './cycle';
 import { listExpiringPromotions } from './expiry';
 import { stepName } from './promotion';
+import { originOf } from './review';
 import { isCrowded } from './sleep-rules';
 
 const ratio = (part: number, whole: number): number | null => (whole === 0 ? null : part / whole);
 const stepOf = (r: StageRecord): string => stepName({ stage: r.stage, canaryStage: r.canary_stage ?? null });
 
 const liveItem = (r: LiveRow) => ({
-    candidate_id: r.id, kind: r.kind, surface: r.surface, scope: { type: r.scope_type, id: r.scope_id }, hypothesis: r.hypothesis,
+    candidate_id: r.id, kind: r.kind, surface: r.surface, scope: { type: r.scope_type, id: r.scope_id }, hypothesis: r.hypothesis, origin: originOf(r),
     step: r.stage && stepName({ stage: r.stage, canaryStage: r.canary_stage }), step_changed_at: r.stage_changed_at, paused_at: r.paused_at, expires_at: r.expires_at, observed: publicObserved(r.observed),
 });
 
@@ -37,10 +38,10 @@ export async function rsiMetrics(pool: Pool, days: number) {
         repo.lastCycle(), repo.canaryParticipants(), repo.listLive(), repo.listDemotions(days, RSI_REVIEW.MAX_DEMOTIONS), listExpiringPromotions(pool),
         repo.guidanceScopes(days, RSI_REVIEW.MAX_SCOPES), new RsiSuggestionRepository(pool).countOpen(),
     ]);
-    const { proposed, judged, approved, waiting, expired, demoted, auto_demoted } = funnel;
+    const { proposed, manual, judged, approved, waiting, expired, demoted, auto_demoted } = funnel;
     return {
         days,
-        candidates: { proposed, judged, approved, promotion_rate: ratio(approved, judged) },
+        candidates: { proposed, manual, judged, approved, promotion_rate: ratio(approved, judged) },
         rejections: {
             total: rejections.byStage.reduce((sum, s) => sum + s.n, 0),
             by_stage: Object.fromEntries(REJECTION_STAGES.map((stage) => [stage, rejections.byStage.find((s) => s.stage === stage)?.n ?? 0])),

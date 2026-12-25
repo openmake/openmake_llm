@@ -6,6 +6,7 @@
 import type { EvidenceScopeType, EvidenceSurface } from '../../rsi/evidence-types';
 import type { GuidanceSuggestionKind, LiveGuidance, SuggestionKind, SuggestionReason, SuggestionStatus } from '../../rsi/sleep-rules';
 import { BaseRepository } from './base-repository';
+import { IS_ADMIN } from './rsi-promotion-repository';
 
 /** 합친 글 — 받아들이면 이대로 새 후보가 된다 */
 export interface MergeDraft { content: string; hypothesis: string; editor_id: string; generator_model: string; budget_used: number; candidate_hash: string }
@@ -72,7 +73,6 @@ export interface SuggestionRow {
 }
 
 const APPLIED = `('canary', 'active')`;
-const IS_ADMIN = (param: string): string => `EXISTS (SELECT 1 FROM users u WHERE u.id = ${param} AND u.role = 'admin')`;
 /** 대상이 모두 아직 적용 중인가 */
 const MEMBERS_LIVE = `NOT EXISTS (SELECT 1 FROM unnest(s.member_ids) AS m(id) WHERE NOT EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.id = m.id AND c.status IN ${APPLIED}))`;
 
@@ -170,6 +170,7 @@ export class RsiSuggestionRepository extends BaseRepository {
 
     /**
      * 합치기를 받아들인다 — 원본들의 근거를 모두 이은 루브릭과, 합친 글의 초안 후보를 함께 만든다. 원본은 그대로 둔다.
+     * 관리자가 직접 쓴 것끼리 합치면 이을 근거가 없으므로 합친 것도 직접 쓴 것으로 적는다(258) — 적지 않으면 근거를 잃은 것으로 보여 지워진다.
      * 관리자가 아니거나, 이미 결정됐거나, 그사이 원본이 내려갔거나, 같은 글의 후보가 이미 있으면 아무것도 하지 않고 null.
      */
     async acceptMerge(p: { id: string; by: string; note: string; rubric: MergedRubric; draft: MergeDraft; ttlDays: number }): Promise<string | null> {
@@ -187,10 +188,14 @@ export class RsiSuggestionRepository extends BaseRepository {
                     SELECT surface, scope_type, scope_id, $2, $3, $4, $5::text[], $6::text, encode(sha256(convert_to('merge:' || fingerprint || ':' || id, 'UTF8')), 'hex'), 'accepted' FROM s RETURNING id),
                  links AS (
                     INSERT INTO rsi_rubric_evidence (rubric_id, evidence_id)
-                    SELECT DISTINCT rubric.id, l.evidence_id FROM rubric CROSS JOIN s JOIN rsi_candidates c ON c.id = ANY(s.member_ids) JOIN rsi_rubric_evidence l ON l.rubric_id = c.rubric_id)
+                    SELECT DISTINCT rubric.id, l.evidence_id FROM rubric CROSS JOIN s JOIN rsi_candidates c ON c.id = ANY(s.member_ids) JOIN rsi_rubric_evidence l ON l.rubric_id = c.rubric_id),
+                 manual AS (
+                    INSERT INTO rsi_manual_rubrics (rubric_id, created_by) SELECT rubric.id, $13 FROM rubric, s
+                     WHERE EXISTS (SELECT 1 FROM rsi_candidates c JOIN rsi_manual_rubrics m ON m.rubric_id = c.rubric_id WHERE c.id = ANY(s.member_ids))
+                       AND NOT EXISTS (SELECT 1 FROM rsi_candidates c JOIN rsi_rubric_evidence l ON l.rubric_id = c.rubric_id WHERE c.id = ANY(s.member_ids)))
                  INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, target, content, hypothesis, editor_id, generator_model, budget_used, candidate_hash, expires_at)
                  SELECT rubric.id, first.kind, s.surface, s.scope_type, s.scope_id, first.target, $7, $8, $9, $6::text, $10, $11, NOW() + make_interval(days => $12) FROM rubric, s, first RETURNING id::text`,
-                [p.id, r.behavior, r.context, r.boundary, r.counterexamples, d.generator_model, d.content, d.hypothesis, d.editor_id, d.budget_used, d.candidate_hash, p.ttlDays]);
+                [p.id, r.behavior, r.context, r.boundary, r.counterexamples, d.generator_model, d.content, d.hypothesis, d.editor_id, d.budget_used, d.candidate_hash, p.ttlDays, p.by]);
             const candidateId = (created.rows[0] as { id?: string } | undefined)?.id;
             if (!candidateId) throw new Error(`정리 제안 ${p.id} 의 후보를 만들지 못했습니다`);
             await tx.query(`UPDATE rsi_suggestions SET status = 'accepted', decided_by = $2, decided_at = NOW(), note = $3, detail = '{}', result_candidate_id = $4 WHERE id = $1`, [p.id, p.by, p.note, candidateId]);

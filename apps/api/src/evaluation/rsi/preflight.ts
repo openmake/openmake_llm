@@ -60,6 +60,8 @@ export interface PreflightProbes {
     registrationRefusal(): Promise<string | null>;
     /** 게이트가 글의 형식만으로 물릴 이유 — 점수와 관계없이 떨어진다 */
     formProblems(): Promise<string[]>;
+    /** 관리자가 직접 쓴 후보인가, 그랬다면 다른 모델의 비평을 거쳤는가 — 사이클이 낸 것이면 null */
+    written?(): Promise<{ critiqued: boolean } | null>;
     holdout(): Promise<HoldoutState>;
     reevaluation(): Promise<ReevaluationState>;
     /** 후보를 제안한 모델 — 사람이 썼으면 null */
@@ -238,7 +240,12 @@ export async function runPreflight(context: PreflightContext, probes: PreflightP
         return { items, stages, smoke: estimateStage(candidate, smokePlan, 'pilot', measured) };
     }
     await check('사전 등록', 'holdout', async () => { const refusal = await probes.registrationRefusal(); return refusal ? block(refusal) : ok('지금 계획으로 등록할 수 있다(또는 같은 조건으로 등록돼 있다)'); });
-    await check('게이트 형식 조건', 'holdout', async () => { const problems = await probes.formProblems(); return problems.length ? block(`점수와 관계없이 게이트가 물린다: ${problems.join(' · ')}`) : ok('걸리는 것이 없다'); });
+    await check('게이트 형식 조건', 'holdout', async () => {
+        const [problems, written] = [await probes.formProblems(), await probes.written?.()];
+        if (problems.length) return block(`점수와 관계없이 게이트가 물린다: ${problems.join(' · ')}`);
+        if (!written) return ok('걸리는 것이 없다');
+        return written.critiqued ? ok('걸리는 것이 없다. 관리자가 직접 쓴 후보다') : warn('관리자가 직접 쓴 후보이고 다른 모델의 비평을 거치지 않았다 — 모두 통과해도 판정은 review 다');
+    });
     const state = probes.holdout();
     await check('탐색', 'holdout', async () => checkPilot(await state));
     await check('봉인 열람', 'holdout', async () => checkOpenings(await state));

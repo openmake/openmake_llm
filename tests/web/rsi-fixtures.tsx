@@ -14,12 +14,20 @@ const AT = '2026-12-25T01:00:00.000Z';
 const EXPIRES = '2027-03-25T01:00:00.000Z';
 export const PAUSED_AT = '2026-12-26T03:05:00.000Z';
 
+/** 후보를 직접 쓸 때 고를 수 있는 것 */
+export const WRITE_OPTIONS: NonNullable<RsiConfig['manual_candidate']> = {
+  surfaces: [
+    { surface: 'agent_task', scope_types: ['task_type', 'model'], task_types: ['sandbox:interactive', 'local:interactive'], max_bytes: null, kinds: [{ kind: 'prompt', max_chars: 600, max_lines: 6 }, { kind: 'tool_guide', max_chars: 400, max_lines: 4 }] },
+    { surface: 'code_agent', scope_types: ['agent', 'model'], task_types: [], max_bytes: 1500, kinds: [{ kind: 'prompt', max_chars: 600, max_lines: 6 }] },
+  ],
+  min_chars: 10, rationale_max_chars: 300, critique_skipped: null,
+};
 export const config = (over: Partial<RsiConfig> = {}): RsiConfig => ({
   enabled: true, cycle_enabled: true, injection_enabled: true, code_agent_surface: true, replaces_f2: false, auto_promote: false, kill_switch: false,
   cycle_budget_tokens: 200000, eval_budget_tokens: { agent_task: 14000000, chat: 10000000 },
   candidate_ttl_days: 90, evidence_retention_days: 60, rubric_draft_retention_days: 30,
   canary_stages: ['admin', 'opt_in'], canary_limits: { success_drop: 0.05, denial_rise: 0.04, min_samples: 40, min_standard_errors: 2.5, safety_demote_users: 3 },
-  allows_single_org_evidence: false, proposes_skill_revisions: true, proposal_limits: { max_per_cycle: 5, max_pending: 20 }, ...over,
+  allows_single_org_evidence: false, proposes_skill_revisions: true, proposal_limits: { max_per_cycle: 5, max_pending: 20 }, manual_candidate: WRITE_OPTIONS, ...over,
 });
 
 export const candidate = (id: string, over: Partial<RsiCandidate> = {}): RsiCandidate => ({
@@ -175,12 +183,12 @@ export const routes = (over: Routes = {}): Routes => ({
   ...over,
 });
 
-const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
+const router = { push(_href: string) {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
 
 /** 화면 하나를 앱과 같은 틀(라우터·주소·조회 저장소)로 감싼다. 다시 그릴 때 같은 `client` 를 준다 */
-export function frame(ui: ReactNode, { search = '', client = newClient() }: { search?: string; client?: QueryClient } = {}) {
+export function frame(ui: ReactNode, { search = '', client = newClient(), push = router.push }: { search?: string; client?: QueryClient; push?: (href: string) => void } = {}) {
   return (
-    <AppRouterContext.Provider value={router as never}>
+    <AppRouterContext.Provider value={{ ...router, push } as never}>
       <PathnameContext.Provider value="/admin/rsi">
         <SearchParamsContext.Provider value={new URLSearchParams(search) as never}>
           <QueryClientProvider client={client}>{ui}</QueryClientProvider>

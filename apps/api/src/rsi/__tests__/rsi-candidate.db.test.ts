@@ -59,7 +59,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY);
             CREATE TABLE organization_members (org_id TEXT, user_id TEXT, PRIMARY KEY (org_id, user_id));
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
-        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '244_rsi_holdout_ledger.sql', '245_rsi_evaluations.sql', '246_rsi_candidates.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '254_rsi_collection_prefs.sql', '255_rsi_suggestions.sql']) await pool.query(sql(name));
+        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '244_rsi_holdout_ledger.sql', '245_rsi_evaluations.sql', '246_rsi_candidates.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '254_rsi_collection_prefs.sql', '255_rsi_suggestions.sql', '258_rsi_manual_rubrics.sql']) await pool.query(sql(name));
         candidates = new RsiCandidateRepository(pool);
         cycles = new RsiCycleRepository(pool);
         rubrics = new RsiRubricRepository(pool);
@@ -260,7 +260,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         await rubrics.purge(90);
         expect(await count('rsi_candidates')).toBe(0);
 
-        await pool.query(sql('rollbacks/255_rsi_suggestions.sql'));
+        for (const name of ['258_rsi_manual_rubrics', '255_rsi_suggestions']) await pool.query(sql(`rollbacks/${name}.sql`));
         await pool.query(sql('rollbacks/254_rsi_collection_prefs.sql'));
         await pool.query(sql('rollbacks/249_rsi_promotions.sql'));
         await pool.query(sql('rollbacks/248_rsi_gate.sql'));

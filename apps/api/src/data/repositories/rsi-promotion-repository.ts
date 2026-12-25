@@ -28,8 +28,15 @@ export interface PromotionRow {
     paused_at: Date | null;
 }
 
+/**
+ * 뒷받침이 있는 루브릭인가 — 남아 있는 실패 증거가 하나라도 있거나, 관리자가 직접 쓴 것이다(258). 직접 쓴 것에는 처음부터 증거가 없으므로 "잃었다" 고 보지 않는다.
+ * 지침을 싣고 내리는 것, 루브릭을 지우는 것이 모두 이 조건을 쓴다. rubricId 는 그 문장에서 루브릭 id 를 가리키는 식.
+ */
+export const SUPPORTED = (rubricId: string): string => `(EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.rubric_id = ${rubricId})
+    OR EXISTS (SELECT 1 FROM rsi_manual_rubrics m WHERE m.rubric_id = ${rubricId}))`;
+
 const jsonOrNull = (value: unknown): string | null => (value ? JSON.stringify(value) : null);
-const IS_ADMIN = (param: string): string => `EXISTS (SELECT 1 FROM users u WHERE u.id = ${param} AND u.role = 'admin')`;
+export const IS_ADMIN = (param: string): string => `EXISTS (SELECT 1 FROM users u WHERE u.id = ${param} AND u.role = 'admin')`;
 
 /**
  * 승인자가 화면에서 본 것의 지문 — 적용될 글과 범위, 그리고 마지막 판정. 상세 조회가 내주고, 승인이 지금 것과 같은지 본다.
@@ -177,7 +184,7 @@ export class RsiPromotionRepository extends BaseRepository {
     async listUnsupported(): Promise<Array<{ id: string; candidate_id: string; stage: PromotionStage; canary_stage: RsiCanaryStage | null }>> {
         const result = await this.query<{ id: string; candidate_id: string; stage: PromotionStage; canary_stage: RsiCanaryStage | null }>(
             `SELECT p.id::text, p.candidate_id::text, p.stage, p.canary_stage FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id
-              WHERE p.stage <> 'demoted' AND NOT EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.rubric_id = c.rubric_id) ORDER BY p.id`);
+              WHERE p.stage <> 'demoted' AND NOT ${SUPPORTED('c.rubric_id')} ORDER BY p.id`);
         return result.rows;
     }
 
@@ -204,7 +211,7 @@ export class RsiPromotionRepository extends BaseRepository {
     /**
      * 이 사용자에게 적용 중인 지침 — 전체 적용이거나, 사용자가 그 카나리 단계의 대상일 때. 멈춘 것은 뺀다. 먼저 승인된 것부터.
      * 신호 수집을 끈 사용자에게는 카나리의 지침을 주지 않는다 — 나빠져도 감시가 볼 수 없다.
-     * 근거가 하나도 남지 않은 지침은 아무에게도 주지 않는다. 내렸다는 기록은 보존 정리가 하루에 한 번 남긴다(rsi/retention).
+     * 근거가 하나도 남지 않은 지침은 아무에게도 주지 않는다(관리자가 직접 쓴 것은 빼고 — SUPPORTED). 내렸다는 기록은 보존 정리가 하루에 한 번 남긴다(rsi/retention).
      * 여러 지침을 합쳐 만든 것이면 그 원본의 승격 id 를 replaces 로 준다(255). 원본을 빼는 것은 범위를 가린 뒤에 rsi/guidance 가 한다.
      */
     async listApplicable(p: { surface: EvidenceSurface; userId: string; canaryStages: readonly RsiCanaryStage[]; limit: number }): Promise<SourcedGuidance[]> {
@@ -213,7 +220,7 @@ export class RsiPromotionRepository extends BaseRepository {
                     ARRAY(SELECT o.id::text FROM rsi_suggestions s JOIN rsi_promotions o ON o.candidate_id = ANY(s.member_ids) WHERE s.result_candidate_id = c.id) AS replaces
                FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id
               WHERE c.surface = $1 AND c.status = p.stage AND c.expires_at > NOW() AND p.paused_at IS NULL
-                AND EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.rubric_id = c.rubric_id)
+                AND ${SUPPORTED('c.rubric_id')}
                 AND (p.stage = 'active' OR (p.stage = 'canary' AND p.canary_stage = ANY($3::text[])
                     AND NOT EXISTS (SELECT 1 FROM rsi_collection_prefs cp WHERE cp.user_id = $2 AND NOT cp.collecting) AND (
                         p.canary_stage = 'all' OR ${IS_ADMIN('$2')}

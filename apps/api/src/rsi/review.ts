@@ -28,13 +28,17 @@ import { nextStep, previousStep, stepName } from './promotion';
 
 const includes = (list: readonly string[], value: string): boolean => list.includes(value);
 
+/** 후보의 출처 — evidence 는 쌓인 실패 증거에서 사이클이 낸 것, manual 은 관리자가 직접 쓴 것(rsi/manual)과 그런 것끼리 합친 것. 직접 쓴 것에는 증거가 없다 */
+export const CANDIDATE_ORIGINS = ['evidence', 'manual'] as const;
+export const originOf = ({ manual }: { manual: boolean }): (typeof CANDIDATE_ORIGINS)[number] => (manual ? 'manual' : 'evidence');
+
 /** 통과한 판정이 지금의 게이트 판·Ring 0 으로 낸 것인가. ring0Hash 를 읽지 못했으면 확인할 수 없으므로 아니다 */
 const isCurrent = (c: Pick<QueueRow, 'gate_version' | 'ring0_hash'>, ring0Hash: string | null): boolean =>
     ring0Hash !== null && c.gate_version === RSI_GATE_VERSION && c.ring0_hash === ring0Hash;
 
 export function queueItem(row: QueueRow, ring0Hash: string | null) {
     return {
-        id: row.id, rubric_id: row.rubric_id, kind: row.kind, surface: row.surface, scope: { type: row.scope_type, id: row.scope_id }, target: row.target,
+        id: row.id, rubric_id: row.rubric_id, origin: originOf(row), kind: row.kind, surface: row.surface, scope: { type: row.scope_type, id: row.scope_id }, target: row.target,
         status: row.status, hypothesis: row.hypothesis, verdict: row.verdict, judged_at: row.judged_at,
         // 통과했지만 그 뒤에 규칙이 바뀌어 승인할 수 없는 것 — 상세를 열지 않아도 알게
         judgment_outdated: row.status === 'gated' && !isCurrent(row, ring0Hash),
@@ -156,7 +160,7 @@ function diffOf({ replaces, content }: Pick<CandidateRow, 'replaces' | 'content'
 export async function listRubrics(pool: Pool, p: { status: string | null; limit: number }) {
     const rubrics = await new RsiRubricRepository(pool).list(p);
     const summaries = await new RsiReviewRepository(pool).summarizeEvidence(rubrics.map((r) => r.id), { instanceKeys: RSI_EVIDENCE.INSTANCE_KEYS, limit: RSI_REVIEW.MAX_LIST_EVIDENCE_KINDS });
-    return rubrics.map((r) => ({ ...r, evidence_summary: summaries.get(r.id) }));
+    return rubrics.map(({ manual, ...r }) => ({ ...r, origin: originOf({ manual }), evidence_summary: summaries.get(r.id) }));
 }
 
 /** 후보 하나를 승인하는 데 필요한 것 전부. 없으면 null */
@@ -175,6 +179,7 @@ export async function reviewCandidate(pool: Pool, id: string) {
     const evidence = summaries.get(c.rubric_id);
     return {
         candidate: { ...item, content, replaces, cycle_id, parent_version, generator_model, editor_id, budget_used, review_hash },
+        manual: c.manual ? { by: c.written_by, at: c.written_at, critique_skipped: c.critique_skipped } : null,
         rubric, evidence, diff: diffOf(c),
         // 평가 명령에 넘길 후보 파일 — 손으로 옮겨 적다가 계보가 빠지지 않게
         evaluation_input: evaluationInput({ ...c, rubricId: c.rubric_id, parentVersion: parent_version }),

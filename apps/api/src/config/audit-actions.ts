@@ -82,6 +82,7 @@ const BASE_AUDIT_ACTION_SEVERITY = {
     'rsi.rubric_reviewed': null,
     'rsi.cycle_started': null,
     // 후보의 판정·결정 — 다른 사용자의 프롬프트를 바꾸는 일이라 모두 남기고, 적용을 그만두거나 멈춘 것만 알린다
+    'rsi.candidate_written': null,
     'rsi.candidate_judged': null,
     'rsi.candidate_approved': null,
     'rsi.candidate_rejected': null,

@@ -11,7 +11,7 @@ import { CLIENT_TIMING } from "@/lib/config";
 import { RSI_LIVE_STEPS, RSI_METRICS_DEFAULT_DAYS, RsiAdminApi, rsiKeys, type RsiConfig, type RsiMetrics } from "@/lib/rsi-admin";
 import { candidateHref } from "./candidate-queue";
 import { ObservedTable } from "./observed-table";
-import { Actor, PausedBadge, ReasonList, RsiEmpty, RsiQuery, ScopeLabel, StageCause, UntrustedText, useRsiFormat } from "./rsi-ui";
+import { Actor, OriginBadge, PausedBadge, ReasonList, RsiEmpty, RsiQuery, ScopeLabel, StageCause, UntrustedText, useRsiFormat } from "./rsi-ui";
 
 export function CanaryDashboard({ config }: { config: RsiConfig | null | undefined }) {
   const { t, label, canaryLimits } = useRsiFormat();
@@ -122,7 +122,7 @@ function LiveSteps({ live }: { live: RsiMetrics["canary"]["live"] }) {
                     <>
                       {l.paused_at && <span className="mb-1 block"><PausedBadge at={l.paused_at} /></span>}
                       <Link href={candidateHref(l.candidate_id)} className="font-medium text-fg hover:text-accent hover:underline"><UntrustedText text={l.hypothesis} /></Link>
-                      <span className="mt-0.5 block text-xs text-muted">{label("surfaces", l.surface)} · <ScopeLabel scope={l.scope} /></span>
+                      <span className="mt-0.5 block text-xs text-muted">{label("surfaces", l.surface)} · <ScopeLabel scope={l.scope} /> <OriginBadge origin={l.origin} /></span>
                     </>
                   ),
                 }))}
