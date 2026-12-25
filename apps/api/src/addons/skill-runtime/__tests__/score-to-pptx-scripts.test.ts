@@ -330,6 +330,93 @@ describe('다시 그리기', () => {
     });
 });
 
+describe('초안 — 확인하기 전에 파일부터 남긴다', () => {
+    /** 명령을 차례로 돌린다. 그림을 다루는 함수만 가짜다(이미지에 있는 도구가 필요하다) — 관문·파일 이름·초안 정리는 실제 스크립트다. */
+    const BUILD_DRIVER = `
+import contextlib, io, json, os, sys
+sys.path.insert(0, sys.argv[1])
+import deck, score_deck
+steps = json.load(sys.stdin)
+def touch(path):
+    open(path, 'w').close()
+    return path
+deck.build = lambda lines, path, **_: (touch(path), {'font_size': 44, 'problems': []})[1]
+deck.render = lambda pptx, out: (os.makedirs(out, exist_ok=True), (['1.png'], 'out.pdf'))[1]
+deck.inspect_render = lambda pdf, lines: []
+deck.fits_line = lambda text, size=0: len(text) <= 20
+deck.sheet = lambda images, path, columns, width: touch(path)
+score_deck.missing_tools = lambda engrave=False: []
+score_deck.staff_images = lambda plan, score, args: ([{} for _ in plan['lines']], [])
+out = []
+for step in steps:
+    if 'write' in step:
+        with open(step['write'], 'w') as f:
+            f.write(step['text'])
+        continue
+    deck.inspect_file = lambda pptx, lines: (step.get('faults', []), [(l['slide'], l['lyrics']) for l in lines])
+    text, code = io.StringIO(), 0
+    sys.argv = ['score_deck.py', *step['run']]
+    with contextlib.redirect_stdout(text):
+        try:
+            score_deck.main()
+        except SystemExit as e:
+            code = e.code or 0
+    out.append({'code': code, 'text': text.getvalue(), 'files': sorted(f for f in os.listdir('.') if not f.startswith('.'))})
+print(json.dumps(out, ensure_ascii=False))
+`;
+    type Step = { run: string[]; faults?: string[] } | { write: string; text: string };
+    const play = (steps: Step[]): { code: number; text: string; files: string[] }[] => {
+        const dir = mkdtempSync(path.join(tmpdir(), 'score-draft-'));
+        try {
+            mkdirSync(path.join(dir, '.score'));
+            writeFileSync(path.join(dir, '.score/score.json'), JSON.stringify(unsure));
+            const done = spawnSync('python3', ['-I', '-B', '-c', BUILD_DRIVER, SCRIPTS], { cwd: dir, input: JSON.stringify(steps), encoding: 'utf8' });
+            if (done.status !== 0) throw new Error(`python3 실패: ${done.error?.message ?? done.stderr}`);
+            return JSON.parse(done.stdout) as { code: number; text: string; files: string[] }[];
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    };
+    const measures = [{ n: 1, lyrics: { all: '주 은혜' } }, { n: 2, lyrics: { all: '놀라워' }, unsure: "둘째 음절이 '라' 인지 '나' 인지" }];
+    const unsure = score(measures, { title: '은혜 노래', verses: [1] });
+    const settled = JSON.stringify(score(measures.map(({ unsure: _u, ...m }) => m), { title: '은혜 노래', verses: [1] }));
+    const agreed = { write: '.score/second.txt', text: '1-1 | 1 | 주 은혜 놀라워\n1-1 | marks | none\n' };
+    const DRAFT = ['은혜_노래-초안-미리보기.png', '은혜_노래-초안.pptx'];
+
+    it('확신 없는 마디가 있고 두 번째 판독이 없어도 초안은 만들고, 확인할 곳을 모두 알린다', () => {
+        const [, formal, draft] = play([{ run: ['plan'] }, { run: ['build'] }, { run: ['build', '--draft'], faults: ['1번 슬라이드: 글꼴이 다릅니다'] }]);
+        expect(formal).toMatchObject({ code: 1, files: [], text: expect.stringContaining('확신이 없는 마디') });
+        expect(draft).toMatchObject({ code: 0, files: DRAFT });
+        for (const told of ['초안입니다', "'라' 인지 '나' 인지", '두 번째 판독이 없습니다', '자동 검사에서 걸린 곳', '글꼴이 다릅니다']) expect(draft.text).toContain(told);
+        expect(draft.text).not.toContain('자동 검사 통과');
+    });
+
+    it('정식 build 가 검사를 통과하면 초안을 지우고, 걸리면 초안을 남긴다', () => {
+        const [, , failed, passed] = play([
+            { run: ['plan'] }, { run: ['build', '--draft', '--title', '다른 이름'] },
+            { write: '.score/score.json', text: settled }, agreed,
+            { run: ['build'], faults: ['1번 슬라이드: 글꼴이 다릅니다'] }, { run: ['build'] },
+        ]);
+        expect(failed.code).toBe(1);
+        expect(failed.files).toEqual(expect.arrayContaining(['다른_이름-초안.pptx', '은혜_노래.pptx']));
+        expect(passed).toMatchObject({ code: 0, files: ['은혜_노래-미리보기.png', '은혜_노래.pptx'] });
+        expect(passed.text).toContain('초안을 지웠습니다');
+    });
+
+    it('정식 파일에 초안과 같은 이름을 주어도 방금 만든 파일은 지우지 않는다', () => {
+        const last = play([
+            { run: ['plan'] }, { run: ['build', '--draft'] }, { write: '.score/score.json', text: settled }, agreed, { run: ['build', '--out', '은혜_노래-초안'] },
+        ]).pop()!;
+        expect(last).toMatchObject({ code: 0, files: DRAFT });
+    });
+
+    it('절의 가사가 빠진 표로는 초안도 만들지 않는다 — 순서와 가사가 틀린 파일이 된다', () => {
+        const missing = score([{ n: 1, lyrics: { 1: '가', 2: '나' } }, { n: 2, lyrics: { 1: '다' } }], { verse_by: 'song' });
+        const [, broken] = play([{ run: ['plan'] }, { write: '.score/score.json', text: JSON.stringify(missing) }, { run: ['build', '--draft'] }]);
+        expect(broken).toMatchObject({ code: 1, files: [], text: expect.stringContaining('가사가 없습니다') });
+    });
+});
+
 it('시험하는 폴더가 실제로 싣는 폴더다', () => {
     const shipped = bundledSkills().find((s) => s.id === 'system-skill-score-to-pptx');
     expect(shipped?.files.some((f) => f.relPath === `scripts/${path.basename(path.join(SCRIPTS, 'score_model.py'))}`)).toBe(true);
