@@ -45,7 +45,7 @@ import { splitInternalOnlyTools } from '../config/internal-only-policy';
 import { touchProgress, clearProgress } from './agent-task/progress-tracker';
 import { auditInternalOnly } from './agent-task/internal-only-audit';
 import { partialResultOf } from './agent-task/turn-call';
-import { injectTaskInputs } from './agent-task/task-inputs';
+import { injectTaskInputs, turnContextOf } from './agent-task/task-inputs';
 import { finalizeTask, finalizeMaxTurnsExhausted, type VerifyHold } from './agent-task/finalize';
 import { initialVerifyRetries, bumpVerifyRetries } from './agent-task/verify-retry';
 import { sandboxEnvironment } from './agent-task/sandbox-environment';
@@ -301,7 +301,7 @@ export class AgentTaskService {
                     // add-on 이 기여한 작업 도구 노출은 상태 캐시(동기)로 거른다 — 이 프로세스에 채팅 턴이 없어도 최신 캐시를 보게 먼저 적재한다.
                     await ensureAddonStates();
                     // 이미지 보기 도구가 쓴 비전 모델 토큰도 위임과 같이 작업 누적에 더한다(runaway 가드 공유).
-                    taskRuntime = new TaskRuntime(taskId, userId, sandboxCfg, delegateFn, spawnFn, remoteExecutor, goal, { onToolTokens: (n) => { totalTokens += n; } });
+                    taskRuntime = new TaskRuntime(taskId, userId, sandboxCfg, delegateFn, spawnFn, remoteExecutor, goal, { onToolTokens: (n) => { totalTokens += n; }, memoryIsolated: !!turnContextOf(input.files) });
                     if (input.resume?.plan) taskRuntime.restorePlan(input.resume.plan); // 체크포인트의 계획 복원(124)
                     // 이름 교정(P0-b) — 모델에 실제 노출된 도구 이름을 런타임에 알려, 잘못된 이름 호출과
                     // "도구를 셸 명령으로 실행" 을 그 자리에서 교정 안내한다. 오류 메시지 품질을 위한

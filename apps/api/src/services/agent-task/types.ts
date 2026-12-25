@@ -69,6 +69,9 @@ export interface AgentTaskInputFile extends AttachedFileInput {
     /** multipart 업로드 원본의 디스크 저장 상대 경로(upload-store ROOT 기준) —
      *  base64(data) 대신 사용. 실행 시 샌드박스 uploads/ 로 스트리밍 복사. */
     storedPath?: string;
+    /** 사용자가 붙인 파일이 아니라 작업을 맡긴 대화에 연결된 자료(chat-service/delegate-turn-context) — 파일로 쓰지 않고 목표에 붙인다.
+     *  서버만 붙인다: 생성 라우트는 요청의 파일에서 정해진 필드만 옮긴다. */
+    turnContext?: true;
 }
 
 /** 종료 상태(completed·failed·cancelled)를 쓸 때의 요약 — onTerminal 이 받는다. */

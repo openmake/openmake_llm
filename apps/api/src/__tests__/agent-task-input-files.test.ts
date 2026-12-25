@@ -92,6 +92,7 @@ jest.mock('../services/task-sandbox/runtime', () => ({
 }));
 
 import { AgentTaskService } from '../services/AgentTaskService';
+import { TaskRuntime } from '../services/task-sandbox/runtime';
 
 const baseInput = {
     taskId: 't1',
@@ -151,6 +152,23 @@ describe('AgentTaskService 입력 첨부 파일', () => {
         expect(goal).toContain('no-content.bin');
         // fileContext(본문 직접 주입)가 아닌 workspace 경로 안내여야 한다
         expect(goal).not.toContain('추출된 본문 텍스트');
+    });
+
+    it.each([['false'], ['true']])('맡긴 대화의 자료는 파일로 쓰지 않고 목표 끝에 붙인다 (샌드박스 %s)', async (sandbox) => {
+        process.env.TASK_SANDBOX_ENABLED = sandbox;
+        await new AgentTaskService().execute({ ...baseInput, files: [{ name: '자료.md', content: '<자료>연차는 15일</자료>', turnContext: true }] });
+        expect(goalMessage()).toBe(`${baseInput.goal}\n\n<자료>연차는 15일</자료>`);
+        expect(writeWorkspaceFile).not.toHaveBeenCalled();
+    });
+
+    it('맡긴 대화의 자료를 받은 작업에는 전역 메모리에 쓰는 도구를 싣지 않는다', async () => {
+        process.env.TASK_SANDBOX_ENABLED = 'true';
+        const isolated = async (files: Parameters<AgentTaskService['execute']>[0]['files']): Promise<unknown> => {
+            await new AgentTaskService().execute({ ...baseInput, files });
+            return (jest.mocked(TaskRuntime).mock.calls.at(-1)![7])?.memoryIsolated;
+        };
+        expect(await isolated([{ name: '자료.md', content: '근거', turnContext: true }])).toBe(true);
+        expect(await isolated([{ name: 'a.md', content: '붙인 파일' }])).toBe(false);
     });
 
     it('샌드박스 ON: 바이너리 원본(data)과 추출 텍스트가 uploads/ 에 병행 기록된다', async () => {

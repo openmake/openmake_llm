@@ -33,6 +33,35 @@ describe('injectTaskInputs', () => {
         expect(c[1].images).toEqual(['data:image/png;base64,AAAA']);
     });
 
+    describe('작업을 맡긴 대화의 자료(turnContext)', () => {
+        const context = { name: '대화에 연결된 자료.md', content: '<자료>연차는 15일</자료>', turnContext: true as const };
+        const runtime = () => ({ writeWorkspaceFile: jest.fn(async () => undefined), importWorkspaceFile: jest.fn() });
+
+        it('작업 폴더에 파일로 쓰지 않고 목표 끝에 붙인다', async () => {
+            const c = conv();
+            const rt = runtime();
+            await injectTaskInputs({ files: [context] }, c, rt as never);
+            expect(rt.writeWorkspaceFile).not.toHaveBeenCalled();
+            expect(c[1].content).toBe('목표\n\n<자료>연차는 15일</자료>');
+        });
+
+        it.each([['샌드박스', runtime], ['샌드박스 없음', () => null]])('붙인 파일이 함께 있으면 파일 안내 뒤에 온다 — %s', async (_name, make) => {
+            const c = conv();
+            const rt = make();
+            await injectTaskInputs({ files: [context, { name: 'a.txt', content: '파일 본문' }] }, c, rt as never);
+            if (rt) expect(rt.writeWorkspaceFile.mock.calls).toEqual([['uploads/a.txt', '파일 본문']]);
+            expect(c[1].content).toContain('a.txt');
+            expect(c[1].content.endsWith('</자료>')).toBe(true);
+            expect(c[1].content.split('연차는 15일')).toHaveLength(2);
+        });
+
+        it('재개면 다시 붙이지 않는다', async () => {
+            const c = conv();
+            await injectTaskInputs({ files: [context], resume: {} }, c, null);
+            expect(c).toEqual(conv());
+        });
+    });
+
     it('재개면 goal 에 다시 싣지 않는다', async () => {
         const c = conv();
         await injectTaskInputs({ files: [{ name: 'a.txt', content: '파일 본문' }], resume: {} }, c, null);

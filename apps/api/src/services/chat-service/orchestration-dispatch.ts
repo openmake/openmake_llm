@@ -37,8 +37,9 @@ import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
 import { isAdminRole } from '../../data/user-manager';
 import { DELEGATE_GUIDE_CLAUSE, orchestrationGuide, type ChatDirectiveLocale } from '../../prompts/chat-turn-directives';
-import { DELEGATE_AGENT_TASK_DESCRIPTION } from '../../prompts/chat-delegate-task';
+import { DELEGATE_AGENT_TASK_DESCRIPTION, DELEGATE_TURN_CONTEXT_NOTE } from '../../prompts/chat-delegate-task';
 import { resolveDelegateAttachments, delegateAttachmentsResult, delegateAttachmentSourceLabel } from './delegate-attachments';
+import { collectDelegateTurnContext } from './delegate-turn-context';
 
 const logger = createLogger('OrchestrationDispatch');
 
@@ -119,8 +120,9 @@ async function runDelegateAgentTask(params: {
     attachments?: ChatTurnAttachments;
     /** 채팅 요청 id(clientRequestId) — 같은 요청의 재전송만 같은 작업으로 묶는다(하네스 C1) */
     requestId?: string;
-    /** 이 턴의 대화 id(요청 세션 — 접근 검사를 지난 것) — 이번 턴 첨부가 없을 때 이전 메시지 이미지를 찾는 범위 */
+    /** 이 턴의 대화 id(요청 세션 — 접근 검사를 지난 것) — 이번 턴 첨부가 없을 때 이전 메시지 이미지를 찾는 범위, 연결된 자료를 찾는 대화 */
     sessionId?: string;
+    userLanguage?: string;
     approval?: DelegateApproval;
 }): Promise<string> {
     const goal = String(params.args.goal ?? '').trim();
@@ -159,7 +161,10 @@ async function runDelegateAgentTask(params: {
         });
         if (priorTaskId) return duplicate(priorTaskId);
         claimed = true;
-        const created = await db.createAgentTask({ id: taskId, userId, goal, maxTurns, inputFiles, inputImages, ...(createKey ? { idempotencyKey: createKey } : {}) });
+        // 대화에 연결된 자료 — 중복 판정 범위에는 넣지 않는다(찾은 근거는 부를 때마다 달라질 수 있어 같은 위임이 새 작업이 된다)
+        const turnContext = await collectDelegateTurnContext({ userId, sessionId: params.sessionId, goal, userLanguage: params.userLanguage });
+        const taskFiles = turnContext ? [...(inputFiles ?? []), turnContext] : inputFiles;
+        const created = await db.createAgentTask({ id: taskId, userId, goal, maxTurns, inputFiles: taskFiles, inputImages, ...(createKey ? { idempotencyKey: createKey } : {}) });
         if (!created && createKey) {
             // 유니크 충돌 — 다른 서버가 같은 위임을 방금 만들었다. 그 작업을 돌려준다.
             const existing = await db.findAgentTaskByCreateKey(userId, createKey);
@@ -178,18 +183,19 @@ async function runDelegateAgentTask(params: {
                 userId,
                 userRole: (isAdminRole(params.userCtx.role) ? 'admin' : 'user'),
                 maxTurns,
-                files: inputFiles,
+                files: taskFiles,
                 images: inputImages,
                 approvalPolicy,
             }),
         });
-        logger.info(`[delegate_agent_task] 작업 위임: ${taskId} (${outcome}) 첨부 파일 ${inputFiles?.length ?? 0}·이미지 ${inputImages?.length ?? 0} — 출처 ${delegateAttachmentSourceLabel(picked)}, 승인 ${approvalLogLabel(params.approval, approvalPolicy)}`);
+        logger.info(`[delegate_agent_task] 작업 위임: ${taskId} (${outcome}) 첨부 파일 ${inputFiles?.length ?? 0}·이미지 ${inputImages?.length ?? 0} — 출처 ${delegateAttachmentSourceLabel(picked)}, 대화 자료 ${turnContext?.size ?? 0}바이트, 승인 ${approvalLogLabel(params.approval, approvalPolicy)}`);
         return JSON.stringify({
             task_id: taskId,
             status: outcome,
             needs_approval: needsApproval,
             note: '백그라운드 에이전트 작업으로 위임되었습니다. 위험 도구 사용 시 채팅/작업 페이지에 승인 요청이 표시됩니다. '
-                + '진행 상황은 agent_task_get 도구 또는 "에이전트 작업" 페이지에서 확인할 수 있습니다.',
+                + '진행 상황은 agent_task_get 도구 또는 "에이전트 작업" 페이지에서 확인할 수 있습니다.'
+                + (turnContext ? DELEGATE_TURN_CONTEXT_NOTE : ''),
             attachments: delegateAttachmentsResult(picked),
         });
     } catch (err) {
@@ -211,7 +217,7 @@ export async function runOrchestrationTool(params: {
     attachments?: ChatTurnAttachments;
     /** 채팅 요청 id(clientRequestId) — delegate_agent_task 의 중복 판정 범위 */
     requestId?: string;
-    /** 이 턴의 대화 id — delegate_agent_task 가 이번 턴 첨부가 없을 때 이전 메시지 이미지를 찾는 범위 */
+    /** 이 턴의 대화 id — delegate_agent_task 가 이번 턴 첨부가 없을 때 이전 메시지 이미지를, 그리고 대화에 연결된 자료를 찾는 범위 */
     sessionId?: string;
     /** delegate_agent_task 의 승인 모드 — 없으면 서버 기본값 */
     approval?: DelegateApproval;
@@ -232,7 +238,7 @@ export async function runOrchestrationTool(params: {
     }
     if (params.name === DELEGATE_AGENT_TASK_TOOL_NAME) {
         return runDelegateAgentTask({
-            args: params.args, userCtx: params.userCtx, attachments: params.attachments, requestId: params.requestId, sessionId: params.sessionId, approval: params.approval,
+            args: params.args, userCtx: params.userCtx, attachments: params.attachments, requestId: params.requestId, sessionId: params.sessionId, userLanguage: params.userLanguage, approval: params.approval,
         });
     }
     return `Error: 알 수 없는 오케스트레이션 도구 — ${params.name}`;
