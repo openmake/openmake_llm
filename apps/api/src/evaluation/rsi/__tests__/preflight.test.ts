@@ -36,7 +36,7 @@ function world() {
     const deps = (over: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, conditions: CONTROL_CONDITIONS, rereadConditions: async () => over.conditions ?? CONTROL_CONDITIONS, ...over });
     const probes = (over: Partial<PreflightProbes> = {}, p = plan): PreflightProbes => ({
         env: { DATABASE_URL: SECRET, JWT_SECRET: 'very-secret-too' } as unknown as NodeJS.ProcessEnv,
-        pendingMigrations: async () => [], ring0Problem: async () => null, treeProblem: async () => null, registrationRefusal: async () => null, formProblems: async () => [],
+        pendingMigrations: async () => [], sessionLocksHold: async () => true, ring0Problem: async () => null, treeProblem: async () => null, registrationRefusal: async () => null, formProblems: async () => [],
         holdout: () => inspectHoldout(candidate, p, deps()), reevaluation: async () => { throw new Error('재평가가 아니다'); },
         proposalModel: async () => 'proposer', judgeModel: () => 'judge', agentModel: async () => ({ modelId: 'm' }), gatewayModels: async () => ['m'],
         accountExists: async () => true, accountProblem: async () => null, codeAgentDrift: () => null, sandboxProblem: async () => null, driftedCases: () => [], measured: async () => [], ...over,
@@ -63,6 +63,7 @@ test.each<[string, Partial<PreflightProbes>, PreflightStage[], RegExp]>([
     ['환경 변수', { env: { JWT_SECRET: 'x' } as unknown as NodeJS.ProcessEnv }, ALL, /DATABASE_URL 없음/],
     ['DB·마이그레이션', { pendingMigrations: async () => ['251_rsi_outcome_predictions.sql'] }, ALL, /251_rsi/],
     ['DB·마이그레이션', { pendingMigrations: async () => { throw new Error('ECONNREFUSED'); } }, ALL, /확인하지 못했다: ECONNREFUSED/],
+    ['DB 연결', { sessionLocksHold: async () => false }, ALL, /풀러/],
     ['실행 모델', { agentModel: async () => ({ modelId: 'other', degraded: '키 없음' }) }, ALL, /에이전트 모델은 other 이다\(키 없음\).*--run-model m/],
     ['실행 계정', { accountExists: async () => false }, ALL, /계정이 DB 에 없다/],
     ['계정의 상태', { accountProblem: async () => '장기 기억이 켜져 있다' }, ALL.filter((s) => s !== 'smoke'), /장기 기억/],

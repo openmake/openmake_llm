@@ -53,6 +53,8 @@ export interface PreflightProbes {
     env: NodeJS.ProcessEnv;
     /** 아직 적용되지 않은 RSI 마이그레이션 */
     pendingMigrations(): Promise<string[]>;
+    /** 한 연결에서 잡은 잠금이 다른 연결을 막는가 */
+    sessionLocksHold(): Promise<boolean>;
     /** Ring 0 검증 — 맞으면 null, 아니면 무엇이 다른가 */
     ring0Problem(): Promise<string | null>;
     /** 봉인을 이 커밋과 작업 트리로 열 수 없는 이유 */
@@ -218,6 +220,8 @@ export async function runPreflight(context: PreflightContext, probes: PreflightP
 
     await check('환경 변수', 'run', () => checkEnv(probes.env));
     await check('DB·마이그레이션', 'run', async () => checkMigrations(await probes.pendingMigrations()));
+    await check('DB 연결', 'run', async () => ((await probes.sessionLocksHold()) ? ok('한 연결에서 잡은 잠금이 다른 연결을 막는다')
+        : block('한 연결에서 잡은 잠금이 지켜지지 않는다 — DATABASE_URL 이 트랜잭션 방식의 풀러를 가리킨다. 두 번째 평가가 돌고 있는 평가의 작업과 컨테이너를 지울 수 있다. DB 에 바로 붙는 주소를 준다')));
     await check('실행 모델', 'run', () => checkRunningModel(context, probes));
     if (usesAgentModel(candidate)) {
         await check('실행 계정', 'run', async () => ((await probes.accountExists()) ? ok('있다') : block('에이전트를 돌릴 계정이 DB 에 없다 — 평가 전용 계정을 만들고 그 id 를 OMK_EVAL_ABLATION_USER_ID 로 준다(docs/rsi/first-run.md)')));

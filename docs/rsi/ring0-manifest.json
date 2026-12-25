@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "f2b84d42919d50c18c322ee4b637b9348b28c52e02f1953451b00b327a24a4be",
+  "ring0Hash": "3bd1088027dca7879de33bd5b75064f1db274bda7065580ec1b3f619d73462c0",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -21,7 +21,7 @@
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
-      "sha256": "e7b298a6c396f785104350d38d977d4dee65fc70933ca080b4d4dbae7a1ae998"
+      "sha256": "2dee67359b9edd5b38c9965f0acea19766f416d994f0486674b0fa8f7bdc9e33"
     },
     "apps/api/src/data/repositories/rsi-expiry-repository.ts": {
       "role": "control",
@@ -348,11 +348,11 @@
     },
     "apps/api/src/evaluation/rsi/preflight-probes.ts": {
       "role": "grader",
-      "sha256": "de2635493876bb41756506c47ff88cf46ad4ea331a5981dd0f6570e428bf7b2e"
+      "sha256": "fe1fcdd76a05ce7157ce3266614b5b60be75929356df1c4ee36796691f7fac0b"
     },
     "apps/api/src/evaluation/rsi/preflight.ts": {
       "role": "grader",
-      "sha256": "4a5807ab5c1b4eda1c6661751b5864e583a7a45555ede590bc9a89612778a165"
+      "sha256": "2cfa27156b169c232d3d3e95a6e9a799b77258a8378039b810a9a332ee1545ff"
     },
     "apps/api/src/evaluation/rsi/preregistration.ts": {
       "role": "grader",
@@ -360,7 +360,7 @@
     },
     "apps/api/src/evaluation/rsi/real-executor.ts": {
       "role": "grader",
-      "sha256": "f392deda90d951193a0728b1a2dd87251325f598dd0a62d11cc1c4747ba8d2c7"
+      "sha256": "8149f8a340210113cdd9d75e9871712a2963fc1d7c7e2f832d425dface1b1c62"
     },
     "apps/api/src/evaluation/rsi/reevaluation.ts": {
       "role": "grader",
@@ -722,6 +722,11 @@
       "date": "2026-12-25",
       "reason": "평가가 서버 옆에서 서버의 작업을 건드리지 않게 하고 사전 점검이 작업 폴더를 확인하게 한다",
       "ring0Hash": "f2b84d42919d50c18c322ee4b637b9348b28c52e02f1953451b00b327a24a4be"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "평가 작업을 서버의 주차·부팅 정리에서 빼고, 모델 장애를 재지 못함으로 끝내며, 세션 잠금을 점검한다",
+      "ring0Hash": "3bd1088027dca7879de33bd5b75064f1db274bda7065580ec1b3f619d73462c0"
     }
   ]
 }

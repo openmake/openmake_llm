@@ -1,10 +1,13 @@
 /**
- * 프롬프트 규칙 제거 실험 CLI — 첫 과제를 만들기 전에 스키마 초기화를 기다리는지.
- * 기다리지 않으면 초기화의 좀비 정리가 방금 running 이 된 첫 과제를 failed 로 바꾼다.
+ * 프롬프트 규칙 제거 실험 CLI — 돌고 있는 서버의 DB 에 붙어도 서버의 것을 정리하지 않게 표시하고, DB 가 준비된 뒤에 첫 과제를 만드는지.
  */
 const order: string[] = [];
+const mockRunBeside = jest.fn();
+jest.mock('../../config/beside-server', () => ({ ...jest.requireActual('../../config/beside-server'), runBesideServer: () => mockRunBeside() }));
 const db = {
     ensureReady: jest.fn(async () => {
+        // DB 를 준비하는 때(부팅 정리가 도는 때)에 이미 표시돼 있어야 한다
+        order.push(mockRunBeside.mock.calls.length > 0 ? 'beside' : 'as-server');
         await new Promise((resolve) => setImmediate(resolve));
         order.push('ready');
     }),
@@ -59,7 +62,7 @@ describe('run-prompt-ablation', () => {
         require('../run-prompt-ablation');
 
         expect(await exited).toBe(0);
-        expect(order).toEqual(['ready', 'create', 'execute']);
+        expect(order).toEqual(['beside', 'ready', 'create', 'execute']);
     });
 
     it('실행 소유권 이름을 서버와 다르게 잡는다 — 부팅 정리가 서로의 실행 중 작업을 건드리지 않게', async () => {

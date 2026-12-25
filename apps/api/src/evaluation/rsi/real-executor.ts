@@ -9,8 +9,7 @@
  */
 import { createHash, randomUUID } from 'crypto';
 import * as fs from 'fs';
-import type { Pool } from 'pg';
-import { AGENT_TASK_MODEL_WAIT_REASON } from '../../config/agent-task-park-reasons';
+import { AGENT_TASK_MODEL_OUTAGE_ERROR } from '../../config/agent-task-failure-class';
 import { evalOwnedTaskId, evalTaskKey } from '../../config/evaluation-run';
 import { guidanceBlock } from '../../prompts/rsi-guidance';
 import { createRealResponseGenerator, EvalGuardError } from '../real-response-generator';
@@ -90,12 +89,6 @@ export function promptHashes(
     return { baseline: hash([...base, ...blocks([])]), candidate: hash([...base, ...blocks(together.surfaces)]) };
 }
 
-/** 모델 서버가 끊겨 작업이 대기로 멈췄나 — 풀리면 서버의 스윕이 이어 돌리는 상태라 이 팔의 결과가 아니다 */
-async function waitsForModel(pool: Pool, taskId: string): Promise<boolean> {
-    const { AgentTaskParkRepository } = await import('../../data/repositories/agent-task-park-repository');
-    return (await new AgentTaskParkRepository(pool).getParkReason(taskId)) === AGENT_TASK_MODEL_WAIT_REASON;
-}
-
 /** 작업과 그 작업 폴더를 지운다. 행을 나중에 지운다 — 사이에 끝나면 다음 실행이 행을 보고 다시 치운다 */
 async function eraseTask(db: { deleteAgentTask(id: string): Promise<unknown> }, taskId: string): Promise<void> {
     const { TaskSandbox } = await import('../../services/task-sandbox/sandbox');
@@ -110,7 +103,6 @@ async function runAgentTask(c: RsiAgentTaskCase, { userId, owner }: Pick<RealRun
     const { getUnifiedDatabase } = await import('../../data/models/unified-database');
     const { AgentTaskService } = await import('../../services/AgentTaskService');
     const db = getUnifiedDatabase();
-    // 스키마 초기화의 좀비 정리가 끝난 뒤에 시작한다(run-prompt-ablation 과 같은 이유)
     await db.ensureReady();
     const taskId = randomUUID();
     const mark = owner ? evalOwnedTaskId(owner, keepTrace ? 'pilot' : 'holdout', taskId) : taskId;
@@ -119,10 +111,12 @@ async function runAgentTask(c: RsiAgentTaskCase, { userId, owner }: Pick<RealRun
     try {
         await new AgentTaskService().execute({ taskId, goal: c.goal, userId, userRole: 'admin', maxTurns: c.maxTurns, approvalPolicy: 'none', ...(c.files ? { files: c.files } : {}) });
         const task = await db.getAgentTask(taskId);
-        if (task?.status === 'paused' && await waitsForModel(db.getPool(), taskId)) {
+        if (task?.status === 'failed' && task.error === AGENT_TASK_MODEL_OUTAGE_ERROR) {
             discard = true;
-            throw new Error('모델 서버에 닿지 못해 작업이 대기로 멈췄다');
+            throw new Error('모델 서버에 닿지 못해 작업이 끝났다');
         }
+        // 사람에게 묻고 멈췄다 — 답할 사람도, 만료시킬 서버도 없다. 남겨 두면 실행 계정에 멈춘 작업으로 계속 보인다
+        if (task?.status === 'paused') await db.updateAgentTask(taskId, { status: 'cancelled' });
         const answer = typeof task?.result === 'string' ? task.result : '';
         const calls = stepsToTrajectory((await db.getAgentTaskSteps(taskId)) as unknown as TrajectoryStepRow[]);
         return {

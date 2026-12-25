@@ -279,11 +279,13 @@ async function removeTaskContainer(dockerPath: string, ref: string): Promise<str
  * workspace 보존 TTL 스윕 — workspaceRoot 하위에서 mtime 이 TTL 초과한 디렉토리를 삭제.
  * 완료 task 의 산출물 workspace 가 무한 누적되는 것을 막는다(now 는 호출부가 주입 — 결정성).
  * 컨테이너가 아직 있는 작업의 폴더는 지우지 않는다(cleanup 과 같은 이유).
+ * 서버의 정리다 — 서버 옆의 프로세스가 부르면 아무것도 하지 않는다. 컨테이너를 제 이름으로만 찾아 서버가 쓰고 있는 폴더를 지울 수 있다.
  */
 export async function reapStaleWorkspaces(
     nowMs: number,
     cfg: TaskSandboxConfig = getTaskSandboxConfig(),
 ): Promise<number> {
+    if (isBesideServer()) return 0;
     let removed = 0;
     let entries;
     try { entries = await readdir(cfg.workspaceRoot, { withFileTypes: true }); } catch { return 0; }
@@ -317,9 +319,10 @@ export async function listTaskLeftovers(prefix: string, cfg: TaskSandboxConfig =
 const LEGACY_BROWSER_RUN_PREFIX = 'omk-brun-';
 
 /**
- * 부팅 시 고아 task 컨테이너(omk-task-*)와 이전 판의 일회성 브라우저 컨테이너(omk-brun-*) 청소 — 비정상 종료로 남은 컨테이너 회수.
+ * 부팅 시 고아 task 컨테이너(omk-task-*)와 이전 판의 일회성 브라우저 컨테이너(omk-brun-*) 청소 — 비정상 종료로 남은 컨테이너 회수. 서버만 한다.
  */
 export async function reapOrphanTaskSandboxes(cfg: TaskSandboxConfig = getTaskSandboxConfig()): Promise<number> {
+    if (isBesideServer()) return 0;
     const ids: string[] = [];
     for (const prefix of [containerPrefix(), LEGACY_BROWSER_RUN_PREFIX]) {
         const list = await runProcess(cfg.dockerPath,

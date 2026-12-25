@@ -38,8 +38,12 @@ it('지우지 못하면 작업 폴더를 남긴다', async () => {
     await expect(box.exec('ls')).rejects.toThrow('샌드박스 미생성');
 });
 
-it('아무 말 없이 끝났는데 컨테이너가 아직 있으면 작업 폴더를 남긴다', async () => {
-    const box = await sandbox('exit 0', 'echo abc');
+it.each([
+    ['컨테이너가 아직 있으면', 'echo abc'],
+    ['docker 가 답하지 않아 있는지 알 수 없으면', 'echo "Cannot connect to the Docker daemon" >&2; exit 1'],
+    ['묻는 일이 시간을 넘겨 끊기면', 'kill -9 $$'],
+])('아무 말 없이 끝났는데 %s 작업 폴더를 남긴다', async (_label, onInspect) => {
+    const box = await sandbox('exit 0', onInspect);
     await box.cleanup();
     expect(existsSync(join(box.hostWorkdir, 'out.txt'))).toBe(true);
 });

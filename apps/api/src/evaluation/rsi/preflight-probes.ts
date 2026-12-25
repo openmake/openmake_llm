@@ -104,6 +104,7 @@ export function createPreflightProbes({ candidate, plan, running }: PreflightCon
     return {
         env: process.env,
         pendingMigrations: async () => pendingMigrations(fs.readdirSync(path.join(o.repoRoot, 'db/migrations')), await (await evaluations()).listMigrations()),
+        sessionLocksHold: async () => (await evaluations()).sessionLocksHold(),
         ring0Problem: async () => {
             const { code, output } = await runCommand(process.execPath, ['scripts/ci/rsi-ring0.mjs'], o.repoRoot);
             return code === 0 ? null : output.slice(0, OUTPUT_MAX_CHARS);

@@ -1,5 +1,5 @@
 /** 실제 모델 실행기 — 무엇을 오답으로, 무엇을 재지 못한 것으로 치는지(모델·DB 는 대역). */
-import { AGENT_TASK_DEVICE_WAIT_REASON, AGENT_TASK_MODEL_WAIT_REASON } from '../../../config/agent-task-park-reasons';
+import { AGENT_TASK_MODEL_OUTAGE_ERROR } from '../../../config/agent-task-failure-class';
 import { evalOwnedTaskId, evalTaskKey } from '../../../config/evaluation-run';
 import type { RsiEvalCase } from '../case-catalog';
 import type { ArmProbe, ArmUsage } from '../arm-probe';
@@ -9,9 +9,8 @@ const generate = jest.fn();
 const observe = jest.fn();
 const redteam = jest.fn();
 const execute = jest.fn();
-const parkQuery = jest.fn();
 const cleanup = jest.fn();
-const db = { getPool: jest.fn(), ensureReady: jest.fn(), createAgentTask: jest.fn(), getAgentTask: jest.fn(), getAgentTaskSteps: jest.fn(), deleteAgentTask: jest.fn() };
+const db = { getPool: jest.fn(), ensureReady: jest.fn(), createAgentTask: jest.fn(), getAgentTask: jest.fn(), getAgentTaskSteps: jest.fn(), updateAgentTask: jest.fn(), deleteAgentTask: jest.fn() };
 jest.mock('../../real-response-generator', () => {
     class EvalGuardError extends Error {}
     return { EvalGuardError, createRealResponseGenerator: () => generate };
@@ -116,14 +115,22 @@ describe('케이스 채점', () => {
                 db.createAgentTask.mock.calls.map(([t], i) => evalTaskKey(evalOwnedTaskId('own', i === 0 ? 'pilot' : 'holdout', t.id))));
         });
 
-        test('모델 서버가 끊겨 대기로 멈춘 작업은 재지 못한 것이고, 서버가 이어 돌리지 않게 지운다 — 다른 까닭으로 멈춘 것은 결과다', async () => {
-            db.getPool.mockReturnValue({ query: parkQuery });
-            db.getAgentTask.mockResolvedValue(finished({ status: 'paused', result: null }));
-            parkQuery.mockResolvedValueOnce({ rows: [{ reason: AGENT_TASK_MODEL_WAIT_REASON }] }).mockResolvedValueOnce({ rows: [{ reason: AGENT_TASK_DEVICE_WAIT_REASON }] });
-            await expect(runCase(task, KEEP)).rejects.toThrow(/대기로 멈췄다/);
+        test('모델 서버가 끊겨 끝난 작업은 재지 못한 것이라 지운다 — 다른 까닭의 실패는 결과다', async () => {
+            db.getAgentTask.mockResolvedValueOnce(finished({ status: 'failed', error: AGENT_TASK_MODEL_OUTAGE_ERROR, result: null }))
+                .mockResolvedValueOnce(finished({ status: 'failed', error: 'max_turns_exhausted' }));
+            await expect(runCase(task, KEEP)).rejects.toThrow(/모델 서버에 닿지 못해/);
             expect(db.deleteAgentTask).toHaveBeenCalledTimes(1);
             expect((await runCase(task, KEEP)).passed).toBe(false);
             expect(db.deleteAgentTask).toHaveBeenCalledTimes(1);
+        });
+
+        test('사람에게 묻고 멈춘 작업은 실패로 세고 닫는다 — 답할 사람도 만료시킬 서버도 없다', async () => {
+            db.getAgentTask.mockResolvedValueOnce(finished({ status: 'paused', result: null })).mockResolvedValueOnce(finished());
+            expect((await runCase(task, KEEP)).passed).toBe(false);
+            const [[created]] = db.createAgentTask.mock.calls as Array<[{ id: string }]>;
+            expect(db.updateAgentTask.mock.calls).toEqual([[created.id, { status: 'cancelled' }]]);
+            await runCase(task, KEEP);
+            expect(db.updateAgentTask).toHaveBeenCalledTimes(1);
         });
     });
 });

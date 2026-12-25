@@ -22,7 +22,7 @@
    | `DOCKER_HOST` | docker 가 기본 소켓에 없을 때(Colima 의 이름 있는 프로필 등) |
 
 4. 실행 계정은 **평가 전용**으로 따로 만들고 장기 기억을 끈다. 사람의 작업에는 쓰지 않는다. 기억과 지난 작업의 교훈은 프롬프트에 실려 결과를 바꾼다. 만드는 명령은 [아래](#실행-계정-만들기)에 있다.
-5. `DATABASE_URL` 은 DB 에 바로 붙인다. 풀러를 거쳐야 하면 세션 방식이어야 한다. 트랜잭션 방식이면 두 실행이 같은 후보를 재는 것을 막지 못한다.
+5. `DATABASE_URL` 은 DB 에 바로 붙인다. 풀러를 거쳐야 하면 세션 방식이어야 한다. 트랜잭션 방식이면 평가끼리 거는 잠금이 서지 않아, 두 번째 평가가 돌고 있는 평가의 작업과 컨테이너를 지운다. 점검의 `DB 연결` 이 잠금을 실제로 걸어 보고 막는다.
 6. 후보 파일을 만든다. `id`·`rubricId`·`instruction` 은 후보 표(`rsi_candidates`)의 값 그대로다. 한 글자라도 다르면 봉인을 열지 않는다. `GET /api/admin/rsi/candidates/{id}` 의 `data.evaluation_input` 을 그대로 저장하면 된다(관리자로 로그인한 브라우저에서 그 주소를 열어도 나온다).
 
 ```json
@@ -33,28 +33,27 @@
 
 ### 실행 계정 만들기
 
-관리자 화면의 사용자 관리에서 만들고, 그 계정으로 로그인해 설정에서 장기 기억을 꺼도 된다. 명령으로 하면 필요한 id 가 바로 나온다. `bash` 에서 그대로 돌린다. `B` 는 서버의 주소다. 운영은 로그인 쿠키를 https 로만 보내므로 https 주소를 준다.
+관리자 화면의 사용자 관리에서 만들고, 그 계정으로 로그인해 설정에서 장기 기억을 꺼도 된다. 명령으로 하면 필요한 id 가 바로 나온다. `bash` 에서 괄호까지 한 번에 붙여 넣는다. `B` 는 서버의 주소다. 운영은 로그인 쿠키를 https 로만 보내므로 https 주소를 준다. 비밀번호는 괄호 안에서만 쓰이고, 도중에 멈춰도 쉘에 남지 않는다.
 
 ```bash
-B=https://<서버 주소>; C=$(mktemp -d)
+(
+B=https://<서버 주소>; C=$(mktemp -d); trap 'rm -rf "$C"' EXIT
 call() {  # call <쿠키 이름> <메서드> <경로> — 본문은 표준 입력으로 준다
   [ -f "$C/$1" ] || curl -sf -o /dev/null -c "$C/$1" "$B/api/csrf-token"
   curl -sS --fail-with-body -b "$C/$1" -c "$C/$1" -X "$2" "$B$3" -H 'content-type: application/json' \
     -H "X-CSRF-Token: $(awk '$6=="csrf_token"{print $7}' "$C/$1")" --data-binary @-; echo
 }
-json() { node -e 'console.log(JSON.stringify(Object.fromEntries(process.argv.slice(1).map((k) => [k, process.env[k]]))))' "$@"; }
-export username email password
+json() { username=$username email=$email password=$password node -e 'console.log(JSON.stringify(Object.fromEntries(process.argv.slice(1).map((k) => [k, process.env[k]]))))' "$@"; }
 
 read -rp '관리자 이메일: ' email; read -rsp '관리자 비밀번호: ' password; echo
-json email password | call admin POST /api/auth/login | head -c 16; echo
+json email password | call admin POST /api/auth/login | cut -c1-16
 
 username=rsi-eval; read -rp '새 계정의 이메일: ' email; read -rsp '새 계정의 비밀번호: ' password; echo
 json username email password | call admin POST /api/admin/users          # data.user.id 가 실행 계정의 id 다
-json email password | call eval POST /api/auth/login | head -c 16; echo
+json email password | call eval POST /api/auth/login | cut -c1-16
 echo '{"memoryLearning":false}' | call eval PUT /api/users/me/preferences
 echo '{"model":"<모델>"}' | call eval PUT /api/users/me/model-roles/agent  # 에이전트가 쓸 모델. --run-model 로 줘도 된다
-
-unset username email password; rm -rf "$C"
+)
 ```
 
 ### 코드 에이전트
@@ -115,6 +114,7 @@ npm run eval:rsi -- $A --stage holdout --expect-protocol <해시>   # 6. 봉인 
 
 | 항목 | 뜻 | 할 일 |
 |---|---|---|
+| DB 연결 | 한 연결에서 잡은 잠금이 다른 연결을 막지 못한다. `DATABASE_URL` 이 트랜잭션 방식의 풀러를 가리킨다 | DB 에 바로 붙는 주소를 준다 |
 | 실행 모델 | 실행 계정의 에이전트 작업이 다른 모델로 돈다. 그대로 돌리면 모든 짝이 빠진다 | 배정을 바꾸거나 `--run-model` 을 준다 |
 | 실행 계정 | 계정이 DB 에 없다 | 위의 명령으로 만들고 `OMK_EVAL_ABLATION_USER_ID` 에 id 를 적는다 |
 | 샌드박스 | 꺼져 있거나, 이미지가 없거나, 작업 폴더가 컨테이너에서 보이지 않는다 | 준비 3번의 `TASK_SANDBOX_*` 를 맞춘다 |
@@ -170,24 +170,26 @@ npm run eval:rsi -- $A --stage abandon --rerun-reason "<끝내는 까닭>"
 
 ## 운영에서 돌리기
 
-`omk` 로 설치한 서버(`~/.openmake/online`)를 기준으로 적었다.
+`omk` 로 설치한 서버(`~/.openmake/online`)를 기준으로 적었다. 운영 DB 에는 `eval:rsi` 만 돌린다. 다른 평가 명령은 돌리지 않는다. `--real` 을 주는 것(`eval:response`·`eval:tools`·`eval:redteam`·`eval:matrix`·`eval:packs`)과 `eval:trajectory --task` 는 DB 를 여는 순간 서버의 부팅 정리를 함께 돌려, 진행 중인 리서치와 작업을 실패로 바꾼다.
 
 **어디서** — 운영 호스트에서, 서버의 폴더가 아닌 새 폴더에서 돌린다. `omk env update`(자동 업데이트도)는 서버 폴더의 커밋을 바꾸고 다시 빌드하므로, 거기서 재면 배포 한 번에 봉인을 잃는다. 다른 컴퓨터에서 돌리려면 운영 DB 와 모델 서버에 바로 닿아야 하고 샌드박스 이미지도 있어야 해서 더 어렵다.
 
 ```bash
 SRV=~/.openmake/online; E=~/rsi-eval
-V=$(git -C "$SRV" describe --tags --exact-match)                 # 서버가 도는 릴리스
-git clone "$SRV" "$E" && cd "$E" && git checkout --detach "$V"
-npm ci && npm run build:packages
-install -m 600 "$SRV/.env" .env && mkdir -m 700 "$E-work"        # 서버의 DB·모델 서버·키를 그대로 쓴다
-printf '\nTASK_SANDBOX_ENABLED=true\nTASK_SANDBOX_ROOT=%s\nOMK_EVAL_ABLATION_USER_ID=%s\n' "$E-work" '<실행 계정 id>' >> .env
+V=$(git -C "$SRV" describe --tags --exact-match) &&              # 서버가 도는 릴리스. 태그에 있지 않으면 여기서 멈춘다
+git clone "$SRV" "$E" && cd "$E" && git checkout --detach "$V" &&
+npm ci && npm run build:packages &&
+install -m 600 "$SRV/.env" .env && mkdir -m 700 "$E-work" &&     # 서버의 DB·모델 서버·키를 그대로 쓴다
+printf '\nTASK_SANDBOX_ENABLED=true\nTASK_SANDBOX_ROOT=%s\nOMK_EVAL_ABLATION_USER_ID=%s\nDB_POOL_MAX=4\n' "$E-work" '<실행 계정 id>' >> .env
 ```
 
-- **어느 DB** — 서버의 `.env` 를 옮겼으므로 운영 DB 다. 후보도, 봉인을 연 횟수도, 게이트가 읽을 기록도 거기 있어야 한다. 쓰는 것은 평가의 표와 평가가 만든 작업, 사용량 기록뿐이다.
+- **어느 DB** — 서버의 `.env` 를 옮겼으므로 운영 DB 다. 후보도, 봉인을 연 횟수도, 게이트가 읽을 기록도 거기 있어야 한다. 쓰는 것은 평가의 표와 평가가 만든 작업, 사용량 기록이다. 에이전트가 설치 도구를 부르면 실행 계정 앞으로 확인하지 않은 설치 계획이 한 줄 남는다. 설치되지는 않는다.
+- **DB 에 바로 붙는가** — 서버가 트랜잭션 방식의 풀러를 거치면 옮겨 온 `DATABASE_URL` 도 그 주소다. 그때는 DB 에 바로 붙는 주소로 바꾼다. 점검의 `DB 연결` 이 막는 것으로 알 수 있다.
+- **키-값 저장소** — 서버가 `STORAGE_BACKEND=redis` 를 써도 평가는 제 메모리를 쓴다. 속도 제한이 사용자의 것과 섞이지 않는다.
 - **어느 모델 서버** — 운영과 같다. 그래야 운영에서 쓰는 모델을 재는 것이 된다.
 - 봉인은 몇 시간이 걸린다. 접속이 끊겨도 돌도록 `tmux` 안에서 돌린다.
 
-**사용자에게 주는 부하** — 케이스를 한 번에 하나씩 돌린다. 모델 요청도 한 번에 하나이고(드물게 둘이 겹친다. 가짜 모델로 잰 3,753건 가운데 44건), 작업 컨테이너는 하나(메모리 상한 `TASK_SANDBOX_MEMORY`, 기본 1GB)다. 서버의 동시 실행 자리(`TASK_SANDBOX_MAX_CONCURRENT`)는 쓰지 않는다. 채팅을 쓰는 사람 한 명이 쉬지 않고 묻는 것과 같은 크기로 보면 된다.
+**사용자에게 주는 부하** — 케이스를 한 번에 하나씩 돌린다. 모델 요청도 한 번에 하나이고(드물게 둘이 겹친다. 가짜 모델로 잰 3,753건 가운데 44건), 작업 컨테이너는 하나(메모리 상한 `TASK_SANDBOX_MEMORY`, 기본 1GB)다. 서버의 동시 실행 자리(`TASK_SANDBOX_MAX_CONCURRENT`)는 쓰지 않는다. 채팅을 쓰는 사람 한 명이 쉬지 않고 묻는 것과 같은 크기로 보면 된다. DB 연결은 많아야 8개다(`DB_POOL_MAX=4` 일 때). 폴더를 만들 때의 `npm ci` 와 빌드도 운영 호스트의 CPU·메모리·디스크를 몇 분 쓴다.
 
 - 여러 평가를 함께 돌리지 않는다. 표면마다 차례로 한다.
 - 한가한 때에 돌린다. 탐색은 언제든 `Ctrl+C` 로 멈추고 다음 날 같은 명령으로 잇는다. 봉인·앵커는 세 번까지만 멈출 수 있으니 끝까지 돌릴 수 있는 때에 연다.
@@ -203,11 +205,13 @@ printf '\nTASK_SANDBOX_ENABLED=true\nTASK_SANDBOX_ROOT=%s\nOMK_EVAL_ABLATION_USE
 
 시간은 거의 모두 모델이 답하는 시간이다. 평가 자체는 에이전트 작업 한 번에 1초가 안 걸린다. 실행 수에 한 번 걸리는 시간을 곱하면 된다. 에이전트 작업 하나가 1분이면 봉인과 앵커(498번)에 약 8시간이다. 잰 값이 모이면(늦어도 탐색을 마친 뒤) 점검이 분으로 보여 준다.
 
-**멈추기·잇기·포기** — [앞 절](#멈추고-이어-돌리기)과 같다. 평가가 강제로 끝나도 서버가 그 작업을 이어받지 않는다. 남은 작업과 컨테이너는 다음 평가가 시작할 때 지운다. 다시 돌릴 생각이 없으면 `docker ps -a --filter name=omk-eval-` 로 남은 컨테이너를 찾아 지운다.
+**멈추기·잇기·포기** — [앞 절](#멈추고-이어-돌리기)과 같다. 평가가 강제로 끝나도 서버가 그 작업을 이어받지 않는다. 모델 서버가 끊겨도 작업을 멈춰 두지 않고 끝내며, 그 케이스는 재지 못한 것이 된다. 남은 작업과 컨테이너는 다음 평가가 시작할 때 지운다. 강제로 끝낸 뒤에는 `docker ps -a --filter name=omk-eval-` 로 남은 컨테이너가 있는지 본다. 다시 돌릴 생각이 없으면 지운다.
 
 **재는 동안과 승인할 때까지** — 서버를 다시 시작하거나 배포해도 평가는 끊기지 않는다. 다만 게이트나 Ring 0 이 바뀐 판을 배포하면 다 잰 후보도 승인이 막힌다. 판정과 승인을 마칠 때까지 그런 배포는 미룬다.
 
 **사용량 표** — 평가의 토큰도 운영의 비용·사용량 표에 더해진다. 에이전트 작업과 코드 에이전트는 실행 계정의 것으로 적힌다. 채팅은 토큰의 대부분(답을 만드는 요청)이 **사용자 없이** 적히고, 나머지만 `eval-real-runner`·`eval-redteam-runner` 의 것으로 적힌다. 이름만 빼서는 걸러지지 않으니, 채팅 후보를 잰 날은 평가를 돌린 시간의 사용자 없는 기록도 빼고 본다.
+
+**실행 계정** — 관리자 화면에는 보통 사용자로 보이고, 저절로 지워지지 않는다. 탐색 과제의 작업 기록은 다른 사용자의 것처럼 보존 기간이 지나면 지워진다. 그때까지는 관리자 화면의 작업 통계(완료율 등)에 섞인다. 평가 기록(`rsi_evaluations`)은 남는다.
 
 **끝나면** — 판정까지 마친 뒤 `apps/api/logs/rsi-evaluation-*.json` 을 옮겨 두고 두 폴더(`~/rsi-eval`, `~/rsi-eval-work`)를 지운다. 앞의 것에는 운영의 키가 든 `.env` 가, 뒤의 것에는 탐색 과제의 작업 파일이 남아 있다.
 

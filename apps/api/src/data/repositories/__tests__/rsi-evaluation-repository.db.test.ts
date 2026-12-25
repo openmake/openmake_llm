@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { resolve } from 'node:path';
-import { Pool } from 'pg';
+import { Pool, type PoolClient } from 'pg';
 import { evalOwnedTaskId, evalTaskKey } from '../../../config/evaluation-run';
 import { CONTROL_CONDITIONS } from '../../../evaluation/rsi/controls';
 import { pendingMigrations } from '../../../evaluation/rsi/preflight-probes';
@@ -99,6 +99,35 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
         await held?.release();
         await next?.release();
         await dying.end();
+    });
+
+    describe('이 주소로 잡은 잠금이 다른 연결을 막는가', () => {
+        test('DB 에 바로 붙으면 막는다 — 시험하느라 잡은 잠금은 남지 않는다', async () => {
+            const direct = new Pool({ connectionString, max: 2, application_name: `${HASH}-probe` });
+            try {
+                expect(await new RsiEvaluationRepository(direct).sessionLocksHold()).toBe(true);
+                expect((await direct.query("SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE l.locktype = 'advisory' AND a.application_name = $1", [`${HASH}-probe`])).rows[0].n).toBe(0);
+            } finally {
+                await direct.end();
+            }
+        });
+
+        // 트랜잭션 방식의 풀러 — 어느 연결이 보낸 것이든 질의마다 서버 쪽 자리 하나를 골라 돌린다
+        test.each<[string, number, (n: number) => number]>([
+            ['방금 쓴 자리를 다시 주는', 3, () => 0],
+            ['두 자리를 돌아가며 주는', 2, (n) => n % 2],
+            ['여러 자리를 돌아가며 주는', 5, (n) => n % 5],
+        ])('%s 풀러 뒤에서는 막지 못한다', async (_name, size, pick) => {
+            const servers: PoolClient[] = [];
+            for (let i = 0; i < size; i++) servers.push(await pool.connect());
+            let n = 0;
+            const near = { release: () => undefined, query: (sql: string, params?: unknown[]) => servers[pick(n++)].query(sql, params) };
+            try {
+                expect(await new RsiEvaluationRepository({ connect: async () => near } as unknown as Pool).sessionLocksHold()).toBe(false);
+            } finally {
+                for (const s of servers) s.release(true);
+            }
+        });
     });
 
     test('연결은 살아 있는데 답이 없으면 정한 시간 뒤에 잠금을 잃은 것으로 본다', async () => {
