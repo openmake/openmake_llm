@@ -7,9 +7,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, CardContent, CardHeader, CardTitle, NativeSelect, StatusBadge, type StatusTone } from "@/components/ui/primitives";
+import { Card, CardContent, CardHeader, CardTitle, NativeSelect, StatusBadge, type StatusTone } from "@/components/ui/primitives";
 import { isRsiConflict, RSI_RUBRIC_STATUSES, RsiAdminApi, rsiKeys, type RsiRubric, type RsiRubricStatus } from "@/lib/rsi-admin";
 import { notify } from "@/lib/toast";
+import { DecideButton, DecidingNote, useRereadWhileDeciding } from "./deciding";
 import { EvidenceSummary, LeakCheck, RubricFields } from "./review-parts";
 import { OriginBadge, ReasonDialog, RsiEmpty, RsiQuery, ScopeLabel, useNoEvidenceText, useRefusalText, useRsiFormat } from "./rsi-ui";
 
@@ -30,6 +31,7 @@ export function RubricReview() {
   const client = useQueryClient();
   const [status, setStatus] = useState<string>("draft");
   const [asking, setAsking] = useState<{ rubric: RsiRubric; decision: Decision } | null>(null);
+  useRereadWhileDeciding(asking !== null);
   const query = useQuery({ queryKey: rsiKeys.rubrics(status), queryFn: () => RsiAdminApi.rubrics(status), staleTime: 0, placeholderData: keepPreviousData });
 
   const review = async (reason: string) => {
@@ -56,10 +58,11 @@ export function RubricReview() {
       <RsiQuery query={query}>
         {({ rubrics }) => rubrics.length === 0
           ? <RsiEmpty title={t(status === "draft" ? "rubrics.empty" : "rubrics.emptyFiltered")} hint={status === "draft" ? t("queue.emptyHint") : undefined} />
-          : <>{rubrics.map((r) => <RubricCard key={r.id} rubric={r} onAsk={(decision) => setAsking({ rubric: r, decision })} />)}</>}
+          : <>{rubrics.map((r) => <RubricCard key={r.id} rubric={r} asking={asking !== null} onAsk={(decision) => setAsking({ rubric: r, decision })} />)}</>}
       </RsiQuery>
       {asking && (
         <ReasonDialog
+          target={`rubric:${asking.rubric.id}`}
           title={t(`rubrics.${asking.decision}`)}
           description={
             <>
@@ -77,7 +80,7 @@ export function RubricReview() {
   );
 }
 
-function RubricCard({ rubric: r, onAsk }: { rubric: RsiRubric; onAsk: (decision: Decision) => void }) {
+function RubricCard({ rubric: r, asking, onAsk }: { rubric: RsiRubric; asking: boolean; onAsk: (decision: Decision) => void }) {
   const { t, label, date } = useRsiFormat();
   const noEvidence = useNoEvidenceText();
   const decisions = decisionsFor(r);
@@ -101,8 +104,9 @@ function RubricCard({ rubric: r, onAsk }: { rubric: RsiRubric; onAsk: (decision:
         </div>
         <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
           {r.has_candidate && <p className="mr-auto text-xs text-muted">{t("rubrics.hasCandidate")} <Link href="/admin/rsi" className="font-medium text-accent hover:underline">{t("detail.back")}</Link></p>}
+          <DecidingNote target={`rubric:${r.id}`} asking={asking} />
           {decisions.map((d) => (
-            <Button key={d} data-decision={d} variant={d === "reject" ? "outline" : "default"} className="pointer-coarse:h-11" onClick={() => onAsk(d)}>{t(`rubrics.${d}`)}</Button>
+            <DecideButton key={d} target={`rubric:${r.id}`} data-decision={d} variant={d === "reject" ? "outline" : "default"} className="pointer-coarse:h-11" onClick={() => onAsk(d)}>{t(`rubrics.${d}`)}</DecideButton>
           ))}
         </div>
       </CardContent>

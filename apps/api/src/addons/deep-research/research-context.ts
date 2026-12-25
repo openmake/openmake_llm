@@ -17,7 +17,7 @@
  *
  * @module services/deep-research/research-context
  */
-import type { LLMClient, ToolDefinition } from '../../llm';
+import type { ChatMessage, LLMClient, ToolCall, ToolDefinition } from '../../llm';
 import type { SearchResult } from '../../tools/web-search';
 import { getToolRuntime } from '../../runtime-ports/tool-runtime';
 import { getSkillRuntime } from '../../runtime-ports/skill-runtime';
@@ -25,7 +25,7 @@ import { selectRelevantToolsEmbedding } from '../../services/agent-task/tool-sel
 import { filterRestrictedTools } from '../../services/chat-service/tool-restrictions';
 import { RESEARCH_CONTEXT } from './config';
 import { createLogger } from '../../utils/logger';
-import { DEEP_RESEARCH_MCP_EVIDENCE_SYSTEM_PROMPT } from './mcp-evidence-prompt';
+import { brokenEvidenceCallResult, DEEP_RESEARCH_MCP_EVIDENCE_SYSTEM_PROMPT, EVIDENCE_CALL_DONE_RESULT } from './mcp-evidence-prompt';
 
 const logger = createLogger('DeepResearch:Context');
 
@@ -58,11 +58,55 @@ export function withSkillContext(prompt: string, skillBlock: string): string {
     return skillBlock ? `${skillBlock}\n\n---\n\n${prompt}` : prompt;
 }
 
+/** 근거 도구 한 번을 부르는 데 쓰는 것 */
+interface EvidenceCallContext { userId: string; userRole?: 'admin' | 'user' | 'guest'; abortSignal?: AbortSignal }
+
+/** 도구 호출 하나를 실행해 근거로 바꾼다. 근거가 되지 못하면(오류·중단·짧은 결과·실행 실패) null. index 는 출처 주소의 번호다. */
+async function runEvidenceCall(call: ToolCall, index: number, p: EvidenceCallContext): Promise<SearchResult | null> {
+    const name = call.function.name;
+    try {
+        const args = (call.function.arguments ?? {}) as Record<string, unknown>;
+        const ctx = { userId: p.userId, role: p.userRole ?? 'user' } as const;
+        const mcp = getToolRuntime();
+        const out = p.abortSignal ? await mcp.executeTool(name, args, ctx, { signal: p.abortSignal }) : await mcp.executeTool(name, args, ctx);
+        // 실행 중 중단 — 그 결과(중단 안내 문구)는 근거가 아니다. 부르는 쪽이 앞서 모은 근거만 두고 멈춘다.
+        if (p.abortSignal?.aborted) return null;
+        // 도구 오류 결과는 길어도 근거가 아니다(오류·교정 안내 문구가 출처로 인용되지 않게)
+        if (out.isError) {
+            logger.info(`[DeepResearch] MCP 도구 '${name}' 오류 결과 — 근거에서 제외`);
+            return null;
+        }
+        // MCPToolResult → 텍스트 (content 배열의 text 파트 결합)
+        const text = (out.content ?? [])
+            .map((c) => (typeof c === 'object' && c && 'text' in c ? String((c as { text?: unknown }).text ?? '') : ''))
+            .join('\n')
+            .trim();
+        if (!text || text.length < RESEARCH_CONTEXT.MCP_MIN_RESULT_CHARS) return null;
+        logger.info(`[DeepResearch] MCP 근거 확보: ${name} (${text.length}자)`);
+        return {
+            title: `MCP 도구 결과: ${name}`,
+            // 스크래핑 대상에서 제외되도록 별도 스킴을 쓴다 (호출자가 scrapedUrls 에 등록)
+            url: `${MCP_SOURCE_SCHEME}${name}/${index}`,
+            snippet: text.slice(0, RESEARCH_CONTEXT.MCP_SNIPPET_CHARS),
+            fullContent: text.slice(0, RESEARCH_CONTEXT.MCP_RESULT_CHAR_CAP),
+            source: `mcp/${name}`,
+        };
+    } catch (e) {
+        logger.warn(`[DeepResearch] MCP 도구 '${name}' 실행 실패 — 건너뜀: ${e instanceof Error ? e.message : e}`);
+        return null;
+    }
+}
+
+const callKey = (call: ToolCall): string => `${call.function.name}:${JSON.stringify(call.function.arguments ?? {})}`;
+
 /**
  * MCP 도구로 추가 근거를 수집해 SearchResult 로 변환한다.
  *
  * 웹으로는 닿지 않는 자료(사내 DB·노트북·설치한 MCP 서버)를 리서치에 포함시키는 것이
  * 목적이다. 실패·미지원·도구 없음은 모두 빈 배열 — 리서치 본류를 막지 않는다.
+ *
+ * 인자가 깨진 호출(출력 절단 등)은 빈 인자로 실행하지 않고 모델에게 돌려주어 다시 받는다(MCP_BROKEN_CALL_RETRIES 번).
+ * 다시 물을 때도 도구가 낸 글은 모델에게 보이지 않는다 — 외부 글이 다음 도구를 고르지 못하게.
  */
 export async function gatherMcpEvidence(params: {
     client: LLMClient;
@@ -98,62 +142,46 @@ export async function gatherMcpEvidence(params: {
         + tools.map((t) => t.function.name).join(', '),
     );
 
+    const results: SearchResult[] = [];
+    const messages: ChatMessage[] = [
+        { role: 'system', content: DEEP_RESEARCH_MCP_EVIDENCE_SYSTEM_PROMPT },
+        { role: 'user', content: `리서치 주제: ${topic}` },
+    ];
+    const ran = new Set<string>();
+    let executed = 0;
     try {
-        const response = await client.chat(
-            [
-                { role: 'system', content: DEEP_RESEARCH_MCP_EVIDENCE_SYSTEM_PROMPT },
-                { role: 'user', content: `리서치 주제: ${topic}` },
-            ],
-            { num_predict: RESEARCH_CONTEXT.MCP_MAX_TOKENS },
-            undefined,
-            { tools, tool_choice: 'auto', think: false, ...(abortSignal ? { signal: abortSignal } : {}) },
-        );
-
-        const calls = response.tool_calls ?? [];
-        if (calls.length === 0) {
-            logger.info('[DeepResearch] MCP 도구 호출 없음 — 웹 소스만 사용');
-            return [];
-        }
-
-        const results: SearchResult[] = [];
-        const mcp = getToolRuntime();
-        for (const [i, call] of calls.slice(0, RESEARCH_CONTEXT.MCP_MAX_CALLS).entries()) {
-            // 리서치가 중단되면 남은 도구 호출을 시작하지 않는다(#1474) — 이미 모은 근거는 그대로 돌려준다.
-            if (abortSignal?.aborted) break;
-            const name = call.function.name;
-            try {
-                const args = (call.function.arguments ?? {}) as Record<string, unknown>;
-                const ctx = { userId, role: userRole ?? 'user' } as const;
-                const out = abortSignal ? await mcp.executeTool(name, args, ctx, { signal: abortSignal }) : await mcp.executeTool(name, args, ctx);
-                // 실행 중 중단 — 그 결과(중단 안내 문구)는 근거가 아니다. 앞서 모은 근거만 두고 남은 호출을 멈춘다.
-                if (abortSignal?.aborted) break;
-                // 도구 오류 결과는 길어도 근거가 아니다(오류·교정 안내 문구가 출처로 인용되지 않게)
-                if (out.isError) {
-                    logger.info(`[DeepResearch] MCP 도구 '${name}' 오류 결과 — 근거에서 제외`);
-                    continue;
-                }
-                // MCPToolResult → 텍스트 (content 배열의 text 파트 결합)
-                const text = (out.content ?? [])
-                    .map((c) => (typeof c === 'object' && c && 'text' in c ? String((c as { text?: unknown }).text ?? '') : ''))
-                    .join('\n')
-                    .trim();
-                if (!text || text.length < RESEARCH_CONTEXT.MCP_MIN_RESULT_CHARS) continue;
-                results.push({
-                    title: `MCP 도구 결과: ${name}`,
-                    // 스크래핑 대상에서 제외되도록 별도 스킴을 쓴다 (호출자가 scrapedUrls 에 등록)
-                    url: `${MCP_SOURCE_SCHEME}${name}/${i + 1}`,
-                    snippet: text.slice(0, RESEARCH_CONTEXT.MCP_SNIPPET_CHARS),
-                    fullContent: text.slice(0, RESEARCH_CONTEXT.MCP_RESULT_CHAR_CAP),
-                    source: `mcp/${name}`,
-                });
-                logger.info(`[DeepResearch] MCP 근거 확보: ${name} (${text.length}자)`);
-            } catch (e) {
-                logger.warn(`[DeepResearch] MCP 도구 '${name}' 실행 실패 — 건너뜀: ${e instanceof Error ? e.message : e}`);
+        for (let retries = 0; ; retries++) {
+            const response = await client.chat(messages, { num_predict: RESEARCH_CONTEXT.MCP_MAX_TOKENS }, undefined,
+                { tools, tool_choice: 'auto', think: false, ...(abortSignal ? { signal: abortSignal } : {}) });
+            const calls = (response.tool_calls ?? []).slice(0, RESEARCH_CONTEXT.MCP_MAX_CALLS - executed);
+            if (calls.length === 0) {
+                if (retries === 0) logger.info('[DeepResearch] MCP 도구 호출 없음 — 웹 소스만 사용');
+                return results;
             }
+            // 앞 물음에서 이미 실행한 호출은 되풀이하지 않는다
+            const fresh = calls.filter((c) => !c.argumentsInvalid && !ran.has(callKey(c)));
+            for (const call of fresh) {
+                // 리서치가 중단되면 남은 도구 호출을 시작하지 않는다(#1474) — 이미 모은 근거는 그대로 돌려준다.
+                if (abortSignal?.aborted) return results;
+                const found = await runEvidenceCall(call, ++executed, { userId, ...(userRole && { userRole }), ...(abortSignal && { abortSignal }) });
+                if (found) results.push(found);
+            }
+            fresh.forEach((c) => ran.add(callKey(c)));
+            const broken = calls.filter((c) => c.argumentsInvalid);
+            if (broken.length === 0 || abortSignal?.aborted) return results;
+            const again = retries < RESEARCH_CONTEXT.MCP_BROKEN_CALL_RETRIES && executed < RESEARCH_CONTEXT.MCP_MAX_CALLS;
+            logger.info(`[DeepResearch] 인자가 깨진 MCP 도구 호출 ${broken.length}건 — ${again ? '모델에게 돌려주고 다시 받음' : '실행하지 않고 건너뜀'}`);
+            if (!again) return results;
+            messages.push(
+                { role: 'assistant', content: response.content ?? '', tool_calls: calls, ...(response.reasoning_details && { reasoning_details: response.reasoning_details }) },
+                ...calls.map((c): ChatMessage => ({
+                    role: 'tool', tool_name: c.function.name, ...(c.id && { tool_call_id: c.id }),
+                    content: c.argumentsInvalid ? brokenEvidenceCallResult(c.function.name) : EVIDENCE_CALL_DONE_RESULT,
+                })),
+            );
         }
-        return results;
     } catch (e) {
-        logger.warn(`[DeepResearch] MCP 근거 수집 실패 — 웹 소스로 계속: ${e instanceof Error ? e.message : e}`);
-        return [];
+        logger.warn(`[DeepResearch] MCP 근거 수집 실패 — 모은 근거 ${results.length}건과 웹 소스로 계속: ${e instanceof Error ? e.message : e}`);
+        return results;
     }
 }

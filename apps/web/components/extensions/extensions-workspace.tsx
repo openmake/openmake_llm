@@ -24,6 +24,7 @@ import {
 import type { InstallTarget } from "@/lib/install-plan";
 import { loginHref } from "@/lib/login-return";
 import { useAppStore } from "@/lib/store";
+import { useAuthBusy } from "@/lib/use-auth-busy";
 
 const VIEWS: readonly ExtensionView[] = ["installed", "discover", "create"];
 const TYPES: readonly ExtensionType[] = ["plugin", "skill", "mcp"];
@@ -49,6 +50,8 @@ export function ExtensionsWorkspace({
   const router = useRouter();
   const user = useAppStore((state) => state.auth.currentUser);
   const authResolved = useAppStore((state) => state.authResolved);
+  const busy = useAuthBusy();
+  const tBusy = useTranslations("authBusy");
   const addons = useEnabledWebAddons();
   const [search, setSearch] = useState("");
   const [install, setInstall] = useState<{ target?: InstallTarget } | null>(null);
@@ -84,7 +87,7 @@ export function ExtensionsWorkspace({
             <Button variant="primary" label={installText("installButton")} icon={<Plus className="h-4 w-4" aria-hidden="true" />} onClick={() => setInstall({})} />
           )}
         />
-        {!authResolved ? <p role="status" className="text-sm text-muted">{t("loading")}</p> : !user ? (
+        {!authResolved ? <p role="status" className="text-sm text-muted">{t("loading")}</p> : busy ? <p role="status" className="text-sm text-muted">{tBusy("note")}</p> : !user ? (
           <Link className="text-sm text-accent underline" href={loginHref(extensionWorkspacePath({ view, type, source, item, edit }))}>
             {t("signIn")}
           </Link>

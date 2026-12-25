@@ -5,7 +5,7 @@
  * @module config/runtime-limits-agent-task
  */
 import { boolEnvDefault } from './secure-defaults';
-import { DELIVER_FIRST_RATIO, deliverFirstTokenRatio, ratioInRange, TOKEN_SOFT_RATIO, warnTurnNudgeUnreachable } from './agent-task-token-ratios';
+import { DELIVER_FIRST_RATIO, deliverFirstTokenRatio, MAX_TURNS_CEILING, ratioInRange, TOKEN_SOFT_RATIO, turnsWithinCeiling, warnTurnNudgeUnreachable } from './agent-task-token-ratios';
 
 /** 1 이상의 정수가 아니면(글자·0·음수·무한) 기본값 — NaN 이 상한·동시 수로 들어가 한도가 사라지거나 영영 기다리지 않게 */
 function positiveInt(raw: string | undefined, fallback: number): number {
@@ -107,7 +107,7 @@ export const AGENT_TASK_LIMITS = {
      *  ⚠️ 턴을 늘려도 MAX_TOTAL_TOKENS(1M)·TOKEN_SOFT_RATIO 가 먼저 걸릴 수 있다 — 토큰 사유로
      *  마무리 턴에 들어가면 shouldAdoptFinalTurnAnswer 가 본문을 살린다.
      *  AGENT_TASK_MAX_TURNS_CEILING 로 오버라이드. */
-    MAX_TURNS_CEILING: parseInt(process.env.AGENT_TASK_MAX_TURNS_CEILING || '', 10) || 32,
+    MAX_TURNS_CEILING,
     /**
      * 작업 목표(goal) 최대 길이. 종전 2,000자는 스키마에 하드코딩돼 있었고 근거가 없었다 —
      * 채팅 message 는 100,000자, tool arguments 는 200,000자를 받는데 goal 만 50배 좁았다.
@@ -126,8 +126,8 @@ export const AGENT_TASK_LIMITS = {
      *  소모되지 않으므로, 상향의 비용은 실패·루프 작업이 더 오래 도는 경우로 한정된다. 그 경우도
      *  MAX_TOTAL_TOKENS·TOKEN_SOFT_RATIO 가 별도로 걸린다 — 다만 모델 서버가 캐시 적중 수를 알려 주면 적중분을 낮게 세므로
      *  (CACHED_TOKEN_WEIGHT, 2026-12-25) 이 턴 상한이 먼저 닿는 작업이 많다.
-     *  AGENT_TASK_DEFAULT_MAX_TURNS 로 오버라이드(상한은 MAX_TURNS_CEILING). */
-    DEFAULT_MAX_TURNS: parseInt(process.env.AGENT_TASK_DEFAULT_MAX_TURNS || '', 10) || 32,
+     *  AGENT_TASK_DEFAULT_MAX_TURNS 로 오버라이드(MAX_TURNS_CEILING 을 넘으면 그 값으로 묶는다). */
+    DEFAULT_MAX_TURNS: turnsWithinCeiling('AGENT_TASK_DEFAULT_MAX_TURNS', 32),
     /**
      * 대형 첨부(생성 시점 추출 상한 초과 — 샌드박스에서 에이전트가 직접 파싱/OCR) 시 기본 턴 수.
      * 종전 기본 10턴은 수백 페이지 문서의 읽기+정리에 부족해 goal_incomplete 로 실패했다
@@ -137,7 +137,7 @@ export const AGENT_TASK_LIMITS = {
      * "상향"이 목적이므로 resolveDefaultMaxTurns 가 Math.max 로 역전을 막는다 — 실효를 가지려면
      * 기본값보다 크게 잡을 것.
      */
-    LARGE_INPUT_MAX_TURNS: parseInt(process.env.AGENT_TASK_LARGE_INPUT_MAX_TURNS || '', 10) || 20,
+    LARGE_INPUT_MAX_TURNS: turnsWithinCeiling('AGENT_TASK_LARGE_INPUT_MAX_TURNS', 20),
     /** 관리자 전체 조회(/admin/conversations 작업 탭, ?viewAll=true) 기본 목록 상한.
      *  AGENT_TASK_LIST_ALL_DEFAULT 로 오버라이드(기본 200). */
     LIST_ALL_DEFAULT: parseInt(process.env.AGENT_TASK_LIST_ALL_DEFAULT || '', 10) || 200,

@@ -16,3 +16,12 @@ export const DEEP_RESEARCH_MCP_EVIDENCE_SYSTEM_PROMPT =
     + '적극적으로 호출해 근거를 수집하라. '
     + '웹 검색은 파이프라인이 이미 수행하므로, 공개 웹에서 쉽게 찾을 수 있는 일반 정보만 '
     + '필요한 주제라면 도구를 호출하지 말고 빈 답을 내라.';
+
+/** 인자 JSON 이 깨진 도구 호출에 돌려주는 결과 — 실행하지 않았음을 알리고 다시 부르게 한다. */
+export function brokenEvidenceCallResult(toolName: string): string {
+    return `Error: ${toolName} 호출의 인자가 올바른 JSON 이 아니어서 실행하지 않았습니다(출력이 중간에 잘렸을 수 있습니다). `
+        + '이 호출만 짧고 완전한 JSON 인자로 다시 부르세요.';
+}
+
+/** 이미 실행한 호출에 돌려주는 결과 — 도구가 낸 글은 싣지 않는다. 외부 글을 읽은 모델이 다음에 부를 도구를 고르게 하지 않기 위해서다. */
+export const EVIDENCE_CALL_DONE_RESULT = '실행했고 결과는 따로 모았습니다. 이 호출은 다시 부르지 마세요.';

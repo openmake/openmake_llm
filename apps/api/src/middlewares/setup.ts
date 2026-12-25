@@ -39,6 +39,7 @@ import {
 import { requestIdMiddleware } from './request-id';
 import { skipMessageImageReads } from './message-image-limiter';
 import { countSessionClaimsApart } from './session-claim-limiter';
+import { countAuthMeApart } from './auth-me-limiter';
 import { countChatReadsApart } from './chat-read-limiter';
 import { rsiLimiter } from './rsi-limiter';
 import { errorHandler, notFoundHandler } from '../utils/error-handler';
@@ -168,7 +169,8 @@ export function setupParsersAndLimiting(app: Application): void {
     }
 
     // 세분화된 엔드포인트별 rate limiter — 비용/위험도 순서대로 적용
-    app.use('/api/auth/', authLimiter);
+    // 화면을 열 때마다 나가는 로그인 확인(GET /me)은 따로 센다(RL_AUTH_ME)
+    app.use('/api/auth/', countAuthMeApart(authLimiter));
     // 메시지 첨부 이미지 받기(225 — 다시 연 대화의 썸네일 묶음)는 채팅 예산에서 빼고 전용 리미터(routes/chat-message-images)가 센다
     // 대화 목록·메시지 조회 같은 읽기도 전송 예산을 먹지 않게 따로 센다(RL_CHAT_READ). 화면을 불러올 때마다 나가는 이어받기도 같다(RL_SESSION_CLAIM)
     app.use('/api/chat', skipMessageImageReads(countChatReadsApart(countSessionClaimsApart(chatLimiter))));

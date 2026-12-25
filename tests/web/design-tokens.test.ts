@@ -198,7 +198,6 @@ const THEMES = () => [['밝음', root], ['어둠', vars('[data-theme="dark"]')]]
 test('고른 글은 두 테마의 어느 바탕에서나 3 이상으로 갈리고, 링크까지 모든 글자가 4.5 이상으로 읽힌다', () => {
   // 글자색을 함께 정해야 강조색 링크가 강조색 채움에 묻히지 않는다
   assert.match(css, /::selection \{\s*background: var\(--accent\);\s*color: var\(--accent-fg\);\s*\}/);
-  assert.match(css, /\.bg-accent::selection,\s*\.bg-accent \*::selection \{\s*background: var\(--accent-fg\);\s*color: var\(--accent\);\s*\}/);
   for (const [name, theme] of THEMES()) {
     const picked = painted(theme.get('--accent')!);
     for (const under of [...SURFACES, '--accent-soft']) {
@@ -207,6 +206,23 @@ test('고른 글은 두 테마의 어느 바탕에서나 3 이상으로 갈리�
     }
     const read = contrast(painted(theme.get('--accent-fg')!), picked);
     assert.ok(read >= 4.5, `${name} 고른 글자 ${read.toFixed(2)}`);
+  }
+});
+
+test('진하게 칠한 바탕의 글도 고르면 3 이상으로 갈린다 — 강조색으로 갈리지 않는 바탕은 두 색을 뒤집는다', () => {
+  const solid = new Set<string>();
+  for (const [, source] of screens) for (const [, classes] of source.matchAll(/["`]([^"`]*)["`]/g)) {
+    const ground = /(?:^|\s)bg-([a-z0-9-]+)(?=\s|$)/.exec(classes!)?.[1];
+    // 글자색을 함께 정한 바탕만 — 막대와 점에는 글이 없다
+    if (ground && /(?:^|\s)text-(?:[a-z]+-fg|surface|bg|white)(?=\s|$)/.test(classes!) && root.has(`--${ground}`)) solid.add(ground);
+  }
+  assert.deepEqual(['accent', 'danger', 'fg'].filter((g) => !solid.has(g)), [], [...solid].join());
+  for (const ground of solid) for (const [name, theme] of THEMES()) {
+    const own = new RegExp(`\\.bg-${ground}::selection,\\s*\\.bg-${ground} \\*::selection \\{\\s*background: var\\((--[a-z-]+)\\);\\s*color: var\\((--[a-z0-9-]+)\\);`).exec(css);
+    const color = (token: string) => painted(theme.get(token)!);
+    const [fill, ink] = own ? [color(own[1]!), color(own[2]!)] : [color('--accent'), color('--accent-fg')];
+    const split = contrast(fill, color(`--${ground}`)), read = contrast(ink, fill);
+    assert.ok(split >= 3 && read >= 4.5, `${name} bg-${ground} 위 선택 ${split.toFixed(2)}, 글자 ${read.toFixed(2)}`);
   }
 });
 

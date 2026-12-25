@@ -1,30 +1,37 @@
 /** 토큰을 더한 뒤 어떻게 할지 — 끊긴 시도는 마무리 턴의 기준에서 멈추고(마무리 턴 자신은 상한까지 다시 묻는다), 마무리 턴이 받은 답은 상한을 넘겨도 버리지 않는다. */
 import { AGENT_TASK_LIMITS } from '../../../config/runtime-limits';
-import { afterLostTokens, pastLimitAfterTurn } from '../turn-gate';
+import { afterLostTokens, pastLimitAfterTurn, type TurnGateFlags } from '../turn-gate';
 import { AgentTaskAbort, TurnFinalizeNeeded } from '../types';
 
 const max = AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS;
 const soft = max * AGENT_TASK_LIMITS.TOKEN_SOFT_RATIO;
+const flagsOf = (): TurnGateFlags => ({ searchLimitNotified: false, browserLimitNotified: false, finalTurnNotified: false, approvalDegradeNotified: false });
+const lost = (budget: number, finalTurn: boolean, flags = flagsOf()): Error | undefined => afterLostTokens(budget, finalTurn, flags, 123);
 
 test('마무리 기준 전이면 그대로 다시 묻는다', () => {
-    expect(afterLostTokens(soft - 1, false)).toBeUndefined();
+    expect(lost(soft - 1, false)).toBeUndefined();
 });
 
 test('마무리 기준에 닿으면 마무리 턴으로 넘기고, 마무리 턴이면 다시 묻는다', () => {
-    expect(afterLostTokens(soft, false)).toBeInstanceOf(TurnFinalizeNeeded);
-    expect(afterLostTokens(soft, true)).toBeUndefined();
+    expect(lost(soft, false)).toBeInstanceOf(TurnFinalizeNeeded);
+    expect(lost(soft, true)).toBeUndefined();
+});
+
+test('관문이 산출 안내를 먼저 할지 보게, 마무리로 넘길 때만 그 시도의 토큰을 적는다', () => {
+    const noted = (budget: number, finalTurn: boolean): number | undefined => { const flags = flagsOf(); lost(budget, finalTurn, flags); return flags.cutTokens; };
+    expect([noted(soft, false), noted(soft - 1, false), noted(soft, true), noted(max + 1, false)]).toEqual([123, undefined, undefined, undefined]);
 });
 
 test.each([false, true])('상한을 넘으면 토큰 상한으로 끝낸다 — 마무리 턴 %s', (finalTurn) => {
-    expect(afterLostTokens(max, true)).toBeUndefined();
-    const err = afterLostTokens(max + 1, finalTurn);
+    expect(lost(max, true)).toBeUndefined();
+    const err = lost(max + 1, finalTurn);
     expect(err).toBeInstanceOf(AgentTaskAbort);
     expect(err).toMatchObject({ kind: 'token_limit' });
 });
 
 test('마무리 턴을 꺼 두었으면 기준에서 멈추지 않는다', () => {
     const off = jest.replaceProperty(AGENT_TASK_LIMITS as { FINAL_TURN_NUDGE_ENABLED: boolean }, 'FINAL_TURN_NUDGE_ENABLED', false);
-    try { expect(afterLostTokens(soft, false)).toBeUndefined(); } finally { off.restore(); }
+    try { expect(lost(soft, false)).toBeUndefined(); } finally { off.restore(); }
 });
 
 describe('답을 받은 뒤', () => {

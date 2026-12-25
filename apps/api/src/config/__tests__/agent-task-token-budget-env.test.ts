@@ -68,3 +68,19 @@ describe('기본 턴 수에서 턴 기준 안내가 나갈 자리가 없으면 �
         expect(warn.mock.calls.filter(([m]) => String(m).includes(TURNS))).toHaveLength(told ? 1 : 0);
     });
 });
+
+describe('턴 수를 주지 않은 작업의 턴 수는 절대 상한을 넘지 않는다', () => {
+    const [CEILING, DEFAULT, LARGE] = ['AGENT_TASK_MAX_TURNS_CEILING', 'AGENT_TASK_DEFAULT_MAX_TURNS', 'AGENT_TASK_LARGE_INPUT_MAX_TURNS'];
+    afterEach(() => { for (const key of [CEILING, DEFAULT, LARGE]) delete process.env[key]; });
+    // [상한, 기본, 대형 첨부, 쓰는 값(상한·기본·대형 첨부), 알리는 변수]
+    it.each<[string | undefined, string | undefined, string | undefined, number[], string[]]>([
+        [undefined, undefined, undefined, [32, 32, 20], []], ['50', '40', '45', [50, 40, 45], []], [undefined, '40', undefined, [32, 32, 20], [DEFAULT]],
+        [undefined, undefined, '64', [32, 32, 32], [LARGE]], ['12', undefined, undefined, [12, 12, 12], []], ['12', '40', '10', [12, 12, 10], [DEFAULT]],
+    ])('상한 %s, 기본 %s, 대형 첨부 %s → %j', (ceiling, byDefault, large, expected, told) => {
+        Object.entries({ [CEILING]: ceiling, [DEFAULT]: byDefault, [LARGE]: large }).forEach(([key, value]) => { if (value !== undefined) process.env[key] = value; });
+        let limits: Record<string, number> = {};
+        jest.isolateModules(() => { limits = (jest.requireActual('../runtime-limits-agent-task') as { AGENT_TASK_LIMITS: Record<string, number> }).AGENT_TASK_LIMITS; });
+        expect([limits.MAX_TURNS_CEILING, limits.DEFAULT_MAX_TURNS, limits.LARGE_INPUT_MAX_TURNS]).toEqual(expected);
+        expect([DEFAULT, LARGE].filter((key) => warn.mock.calls.some(([m]) => String(m).startsWith(`[Config] ${key}=`)))).toEqual(told);
+    });
+});

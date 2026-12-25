@@ -96,6 +96,51 @@ describe('산출 턴 안내', () => {
     });
 });
 
+describe('끊긴 시도로 마무리 기준에 닿았을 때', () => {
+    /** 상한 1000, 마무리 700 — 끊긴 시도 하나가 cutTokens */
+    const cut = (totalTokens: number, cutTokens: number, over: Parameters<typeof input>[0] = {}) =>
+        input({ totalTokens, ...over, flags: { ...input().flags, cutTokens, ...over.flags } });
+
+    it('안내한 적이 없고 두 번 더 부를 여유가 있으면, 도구를 둔 채 안내부터 하고 다음 턴에 마무리한다', async () => {
+        const p = cut(750, 125);
+        expect(await applyTurnResourceGates(p)).toMatchObject({ effectiveTools: [bash], finalTurnReason: null });
+        expect(told(p)).toBe(1);
+        expect(await applyTurnResourceGates({ ...p, turn: 4 })).toMatchObject({ effectiveTools: [], finalTurnReason: 'tokens' });
+    });
+
+    it('안내한 턴이 또 끊기면 마무리로 간다', async () => {
+        const p = cut(750, 50);
+        await applyTurnResourceGates(p);
+        p.flags.cutTokens = 50;
+        expect((await applyTurnResourceGates({ ...p, totalTokens: 800 })).finalTurnReason).toBe('tokens');
+        expect(told(p)).toBe(1);
+    });
+
+    it.each<[string, Parameters<typeof applyTurnResourceGates>[0]]>([
+        ['여유가 모자란다', cut(750, 126)],
+        ['이미 안내했다', cut(750, 50, { flags: { ...input().flags, deliverFirstNotified: true } })],
+        ['끊긴 것이 아니라 답을 받고 넘었다', input({ totalTokens: 750 })],
+        ['쓸 도구가 없다', cut(750, 50, { tools: [] })],
+        ['남은 턴이 없다', cut(750, 50, { turn: 31 })],
+    ])('곧바로 마무리한다 — %s', async (_name, p) => {
+        const gate = await applyTurnResourceGates(p);
+        expect(gate.effectiveTools).toEqual([]);
+        expect(gate.finalTurnReason).not.toBeNull();
+        expect(told(p)).toBe(0);
+    });
+
+    it('토큰 안내를 껐으면 곧바로 마무리하고, 이어갈 체인이 있으면 이어간다', async () => {
+        mockLimits.DELIVER_FIRST_TOKEN_RATIO = 0;
+        expect((await applyTurnResourceGates(cut(750, 50))).finalTurnReason).toBe('tokens');
+        mockLimits.DELIVER_FIRST_TOKEN_RATIO = 0.55;
+        const chained = cut(750, 50, { chain: { canContinue: true, contextRatio: 0.1 } });
+        expect((await applyTurnResourceGates(chained)).continuationReason).toBe('tokens');
+        // 잇지 못했으면 같은 턴의 관문을 체인 없이 다시 지난다(continuation-hook)
+        expect((await applyTurnResourceGates({ ...chained, chain: undefined })).finalTurnReason).toBeNull();
+        expect(told(chained)).toBe(1);
+    });
+});
+
 describe('상한과 견주는 수', () => {
     it('마무리 전환은 예산 기준으로 가르고, 기록에는 두 상한 가운데 어느 쪽에 견준 수인지 적는다', async () => {
         expect((await applyTurnResourceGates(input({ totalTokens: 900, budgetTokens: 300 }))).finalTurnReason).toBeNull();

@@ -36,6 +36,8 @@ export interface TurnGateFlags {
     approvalDegradeNotified: boolean;
     /** 산출 턴 안내를 했는가 — 재개하면 체크포인트에서 되살린다(continuation-hook, execution-proof) */
     deliverFirstNotified?: boolean;
+    /** 끊긴 시도로 마무리 기준에 닿았으면 그 시도 하나의 토큰(afterLostTokens 가 적는다). 지우지 않는다 — 쓴 토큰은 늘기만 해, 한 번 여유가 없으면 뒤에도 없다 */
+    cutTokens?: number;
 }
 
 interface TurnGateInput {
@@ -85,6 +87,16 @@ function nearingLimit(p: TurnGateInput, budgetTokens: number): { limit: string; 
 }
 
 /**
+ * PURE: 끊긴 시도로 마무리 기준에 닿았지만 산출 안내부터 할 것인가 — 끊김은 안내할 턴을 건너뛰어 마무리 턴으로 보내므로, 만들던 파일을 남길 기회가 없다.
+ * 안내한 적이 없고, 끊긴 시도만큼을 두 번(도구를 둔 이 턴과 다음 마무리 턴) 더 써도 상한 안일 때만이다. 한 번뿐이다 — 안내한 뒤 또 끊기면 마무리로 간다.
+ */
+function deliversBeforeFinal(p: TurnGateInput, budgetTokens: number, cutTokens: number | undefined): boolean {
+    return cutTokens !== undefined && !p.flags.deliverFirstNotified && !p.chain?.canContinue && p.tools.length > 0
+        && nearingLimit(p, budgetTokens)?.limit === '토큰 예산'
+        && budgetTokens + cutTokens * 2 <= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS;
+}
+
+/**
  * 턴 자원 가드 일괄 적용. 각 가드의 근거·순서는 다음과 같다.
  *
  * - 마무리 턴: 자원 상한에 **닿기 전에** 도구를 전부 끊어 종합 답변을 받는다. 상한에서 그냥
@@ -95,7 +107,7 @@ function nearingLimit(p: TurnGateInput, budgetTokens: number): { limit: string; 
  *   이미 예산을 소진하고 들어왔다는 뜻이라 첫 턴부터 마무리로 보내는 것이 맞다.
  *   컨텍스트 사유: 창 초과로 대화를 줄이는 일이 작업 안에서 되풀이되면(context-pressure) 같은 경로로 마무리한다.
  * - 산출 턴: 마무리 턴보다 앞서 한 번, 도구를 그대로 둔 채 산출물 파일부터 만들게 한다(nearingLimit). 마무리·이어가기로 가는 턴에는 넣지 않고,
- *   체인 예산이 남은 장기 실행은 상한에서 후속 작업으로 이어지므로 재촉하지 않는다.
+ *   체인 예산이 남은 장기 실행은 상한에서 후속 작업으로 이어지므로 재촉하지 않는다. 끊긴 시도로 곧바로 마무리 기준에 닿았으면 여유가 있을 때 한 턴 먼저 준다(deliversBeforeFinal).
  * - 검색/브라우저 cap: browser 는 SEARCH_TOOL_KEYWORDS 에 안 잡혀 검색 throttle 로 제어
  *   불가하므로 별도 cap.
  * - HITL 무응답 강등: 승인 timeout 이 임계에 달하면 승인 필요 도구를 제거해 대기-소진 반복
@@ -115,9 +127,10 @@ export async function applyTurnResourceGates(p: TurnGateInput): Promise<TurnGate
     const overBrowserLimit = p.browserCalls >= AGENT_TASK_LIMITS.MAX_BROWSER_CALLS;
     const hitlDegraded = AGENT_TASK_LIMITS.HITL_TIMEOUT_DEGRADE_AFTER > 0
         && p.approvalTimeouts >= AGENT_TASK_LIMITS.HITL_TIMEOUT_DEGRADE_AFTER;
+    const deliverFirst = !hitlDegraded && deliversBeforeFinal(p, budgetTokens, flags.cutTokens);
     const finalTurnReason: FinalTurnReason = !AGENT_TASK_LIMITS.FINAL_TURN_NUDGE_ENABLED
         ? null
-        : pastTokenSoftLimit(budgetTokens)
+        : pastTokenSoftLimit(budgetTokens) && !deliverFirst
             ? 'tokens'
             : (turn > p.startTurn && turn === turnCeiling - 1)
                 ? 'turns'
@@ -197,13 +210,16 @@ function pastTokenSoftLimit(budgetTokens: number): boolean {
 }
 
 /**
- * PURE: 받다가 끊긴 시도의 토큰을 더한 뒤, 다시 묻지 말아야 하면 던질 오류 — 없으면 그대로 다시 묻는다.
+ * 받다가 끊긴 시도의 토큰을 더한 뒤, 다시 묻지 말아야 하면 던질 오류 — 없으면 그대로 다시 묻는다.
  * 끊긴 시도는 입력을 전액으로 세어(캐시 적중을 알 수 없다) 몇 번이면 상한을 넘긴다. 상한까지 다시 물으면 마무리 턴 없이 실패로 끝나므로
  * 마무리 턴의 기준에서 멈춘다. 이미 마무리 턴이거나 마무리 턴을 꺼 두었으면 상한까지 다시 묻는다(되돌아가도 같은 턴이라 끝나지 않는다).
+ * cutTokens 는 그 시도 하나의 토큰 — 다시 여는 관문이 산출 안내를 먼저 할 여유가 있는지 보게 flags 에 적는다.
  */
-export function afterLostTokens(budgetTokens: number, finalTurn: boolean): Error | undefined {
+export function afterLostTokens(budgetTokens: number, finalTurn: boolean, flags: TurnGateFlags, cutTokens: number): Error | undefined {
     if (budgetTokens > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS) return new AgentTaskAbort('token_limit');
-    return !finalTurn && AGENT_TASK_LIMITS.FINAL_TURN_NUDGE_ENABLED && pastTokenSoftLimit(budgetTokens) ? new TurnFinalizeNeeded() : undefined;
+    if (finalTurn || !AGENT_TASK_LIMITS.FINAL_TURN_NUDGE_ENABLED || !pastTokenSoftLimit(budgetTokens)) return undefined;
+    flags.cutTokens = cutTokens;
+    return new TurnFinalizeNeeded();
 }
 
 /**

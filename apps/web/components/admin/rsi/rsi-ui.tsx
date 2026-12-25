@@ -3,17 +3,20 @@
 /**
  * RSI 관리자 화면의 공용 조각 — 신뢰할 수 없는 글, 조회 상태(로딩·오류·없음), 이름표와 숫자 형식, 사유 대화상자.
  */
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { useQueryClient, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Button, Dialog, StatusBadge, Textarea, type StatusTone } from "@/components/ui/primitives";
 import { toBcp47 } from "@/i18n/config";
 import { CLIENT_TIMING } from "@/lib/config";
 import { formatFull } from "@/lib/date-format";
+import { DeadlineError } from "@/lib/deadline";
 import { useErrorText } from "@/lib/error-text";
+import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import { RSI_GATE_CONDITIONS, RSI_REASON_MAX, rsiKeys, rsiRefusalCode, type RsiConfig, type RsiObserved, type RsiScope } from "@/lib/rsi-admin";
+import { reread, useDecide, useRereadOnOpen, type DecisionTarget } from "./deciding";
+import { RSI_GATE_CONDITIONS, RSI_REASON_MAX, rsiRefusalCode, type RsiConfig, type RsiObserved, type RsiScope } from "@/lib/rsi-admin";
 
 /* ── 신뢰할 수 없는 글 ───────────────────────────────────── */
 
@@ -236,9 +239,6 @@ export function ReasonList({ codes }: { codes: string[] }) {
 
 /* ── 사유 대화상자 ───────────────────────────────────────── */
 
-/** 결정의 답을 못 받은 채 사유 창을 닫은 화면 — 상태를 다시 읽을 때까지 남는다 */
-const leftWaiting = new WeakSet<QueryClient>();
-
 /**
  * 확인과 사유를 한 번에 받는다 — 사유가 없으면 실행할 수 없다. 실패하면 적은 사유를 남긴 채 이유를 보인다.
  * 열 때 그리고 닫을 때 지운다(부르는 쪽이 조건부로 렌더).
@@ -246,7 +246,9 @@ const leftWaiting = new WeakSet<QueryClient>();
  * 답이 `waitMs` 안에 없으면 닫을 수 있게 한다. 요청은 끊지 않는다: 서버에서 이미 처리됐을 수 있어 다시 보내게 하지 않고, 늦은 답은 `onConfirm` 이 마저 알린다.
  * 그래서 `onConfirm` 은 그사이 새로 연 창을 닫지 않아야 한다.
  */
-export function ReasonDialog({ title, description, confirmLabel, danger = false, waitMs = CLIENT_TIMING.RSI_DECISION_WAIT_MS, onClose, onConfirm }: {
+export function ReasonDialog({ target, title, description, confirmLabel, danger = false, waitMs = CLIENT_TIMING.RSI_DECISION_WAIT_MS, onClose, onConfirm }: {
+  /** 무엇을 정하는가 — 답이 올 때까지 같은 것의 단추(`DecideButton`)를 막는다 */
+  target: DecisionTarget;
   title: string;
   description: ReactNode;
   confirmLabel: string;
@@ -264,21 +266,20 @@ export function ReasonDialog({ title, description, confirmLabel, danger = false,
   const [late, setLate] = useState(false);
   const client = useQueryClient();
   const trimmed = reason.trim();
+  const send = useDecide(target, onConfirm);
+  const sending = useRef(false);
+  /** 창이 아직 있는가 — 닫았거나 화면을 떠났으면 답을 창에 보일 수 없다 */
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
+  useRereadOnOpen();
   const close = () => {
     if (busy && !late) return;
-    if (late) {
-      leftWaiting.add(client);
-      void client.invalidateQueries({ queryKey: rsiKeys.all });
-    }
+    if (late) reread(client);
     onClose();
   };
-
-  // 답을 못 받고 닫은 뒤의 다시 읽기마저 멎어 있으면 한 번 더 읽는다 — 이미 끝난 결정을 옛 상태를 보고 다시 하지 않게
-  useEffect(() => {
-    if (!leftWaiting.has(client)) return;
-    if (client.getQueryCache().findAll({ queryKey: rsiKeys.all, type: "active" }).some((q) => q.state.isInvalidated)) void client.invalidateQueries({ queryKey: rsiKeys.all });
-    else leftWaiting.delete(client);
-  }, [client]);
 
   useEffect(() => {
     if (!busy) return;
@@ -287,14 +288,22 @@ export function ReasonDialog({ title, description, confirmLabel, danger = false,
   }, [busy, waitMs]);
 
   const submit = async () => {
-    if (!trimmed || busy) return;
+    // 상태가 다시 그려지기 전의 두 번째 Enter 는 `busy` 를 아직 모른다
+    if (!trimmed || sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
     try {
-      await onConfirm(trimmed);
+      await send(trimmed);
     } catch (e) {
-      setError(refusal(e));
+      const unknown = e instanceof DeadlineError;
+      const why = unknown ? t("unknown") : refusal(e);
+      setError(why);
+      // 조용히 사라지면 된 줄 안다
+      if (!here.current) notify({ tone: "error", message: `${confirmLabel}: ${why}` });
+      if (unknown || !here.current) reread(client);
     } finally {
+      sending.current = false;
       setLate(false);
       setBusy(false);
     }
