@@ -28,7 +28,7 @@ function argsHashOrNull(args: unknown): string | null {
  */
 export const TASK_AUDIT_STEP_TYPES: readonly string[] = [
     'plan', 'assistant_tool_call', 'tool_result', 'judge', 'judge_shadow', 'test_verify', 'spreadsheet_verify', 'verify_skipped', 'diff', 'artifact',
-    'retry', 'hitl_degrade', 'final_turn', 'sandbox_unavailable', 'sandbox_wait', 'steering',
+    'retry', 'hitl_degrade', 'deliver_first', 'final_turn', 'sandbox_unavailable', 'sandbox_wait', 'steering',
 ];
 
 /** 한 작업에서 읽는 행 수 상한(출처별). */

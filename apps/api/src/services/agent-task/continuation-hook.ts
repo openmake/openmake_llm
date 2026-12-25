@@ -93,7 +93,7 @@ type GateResult = Awaited<ReturnType<typeof applyTurnResourceGates>>;
  * 이후 턴도 종전과 같다(매 턴 인계 턴을 다시 부르지 않는다). 첫 판정의 다른 nudge 는 flags 가 막아 두 번 들어가지 않는다.
  */
 export async function gateTurnWithContinuation(p: { gate: GateInput; chain: ChainContext | null; model: string; cont: Omit<FinishInput, 'ctx' | 'reason' | 'conversation' | 'turn' | 'totalTokens'> }): Promise<{ gate: GateResult | null; chain: ChainContext | null }> {
-    const g = p.gate;
+    const g: GateInput = { ...p.gate, ...(p.cont.segmentTimeoutMs ? { timeRatio: p.cont.activeMs / p.cont.segmentTimeoutMs } : {}) };
     const chainIn = chainGateInput(p.chain, g.conversation, g.tools, p.model, p.cont.activeMs, g.totalTokens, p.cont.segmentTimeoutMs);
     // 폭주 방지: 진행 없는 세그먼트는 이어가지 않는다 — 게이트는 종전과 같다(컨텍스트 압박 → 접기·마무리 턴). 체인은 끄지 않는다
     const stalled = !!chainIn?.canContinue && !segmentHasProgress(g.conversation, g.turn, g.startTurn);

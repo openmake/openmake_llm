@@ -286,6 +286,13 @@ export const AGENT_TASK_LIMITS = {
      * 완료 작업 실측(30일) p95 538K·최대 618K 가 700K 아래라 정상 작업은 이 경계에 닿지 않는다.
      */
     TOKEN_SOFT_RATIO: parseFloat(process.env.AGENT_TASK_TOKEN_SOFT_RATIO || '') || 0.7,
+    /**
+     * 산출 턴 — 토큰·턴·시간 가운데 하나라도 상한의 이 비율을 넘으면 도구를 그대로 둔 채 "산출물 파일부터 만들어 두라" 고 한 번 알린다.
+     * 마무리 턴은 도구가 없어 그때는 이미 파일을 만들 수 없다(2026-12-25 운영: 악보→PPTX 작업이 읽기만 되풀이하다 마무리 턴에 들어가
+     * 산출물 없이 끝났다). 토큰만 보지 않는 이유: 캐시 적중분을 낮게 세면(CACHED_TOKEN_WEIGHT) 턴 상한이 먼저 닿는다.
+     * TOKEN_SOFT_RATIO 보다 낮아야 뜻이 있다. 0 이면 끔. AGENT_TASK_DELIVER_FIRST_RATIO 로 오버라이드(기본 0.55)
+     */
+    DELIVER_FIRST_RATIO: ((v) => (v >= 0 && v < 1 ? v : 0.55))(parseFloat(process.env.AGENT_TASK_DELIVER_FIRST_RATIO || '')),
     /** 검색류 도구 호출 횟수 하드 상한 — 초과 시 다음 턴부터 검색 도구를 제거해 강제 종합.
      *  AGENT_MAX_SEARCH_CALLS 환경변수로 오버라이드 가능 (기본 5). */
     MAX_SEARCH_CALLS: parseInt(process.env.AGENT_MAX_SEARCH_CALLS || '5', 10),

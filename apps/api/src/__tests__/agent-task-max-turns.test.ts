@@ -272,6 +272,9 @@ describe('Agent Task — 캐시 적중 입력을 낮게 세는 토큰 예산', (
         tokensPerTurn = 44_000; cachedPerTurn = 36_000; // 운영에서 끝난 실행의 턴당 평균
         await run(32);
         expect(toolTurns()).toBe(31);
+        // 산출 턴 안내는 그보다 먼저, 도구가 있는 턴에 한 번
+        expect([hears(17, '산출물 파일이 아직 없다면'), hears(18, '산출물 파일이 아직 없다면'), hears(30, '산출물 파일이 아직 없다면')]).toEqual([0, 1, 1]);
+        expect(chatCalls[18].advanced.tools!.length).toBeGreaterThan(0);
         const saved = updateAgentTask.mock.calls.map(([, u]) => u as { totalTokens?: number }).filter((u) => u.totalTokens !== undefined).pop();
         expect(saved!.totalTokens).toBe(chatCalls.length * 44_000);
     });

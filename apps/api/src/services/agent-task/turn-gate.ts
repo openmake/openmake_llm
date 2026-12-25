@@ -9,10 +9,10 @@
  */
 import { getUnifiedDatabase } from '../../data/models/unified-database';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
-import { getAgentTaskBrowserLimitNudge, getAgentTaskFinalTurnNudge, getAgentTaskApprovalTimeoutNudge } from '../../prompts/agent-task-prompt';
+import { getAgentTaskBrowserLimitNudge, getAgentTaskDeliverFirstNudge, getAgentTaskFinalTurnNudge, getAgentTaskApprovalTimeoutNudge } from '../../prompts/agent-task-prompt';
 import { stripApprovalGatedTools } from '../task-sandbox/approval-gate';
 import { isSearchTool } from './task-steps';
-import { oneShotNotice } from './one-shot-notice';
+import { isOneShotNotice, oneShotNotice } from './one-shot-notice';
 import { shouldFinalizeForContext } from './context-pressure';
 import { CONTEXT_FINAL_TURN_LABEL, getContextFinalTurnNudge } from '../../prompts/agent-task-turn-loop';
 import { createLogger } from '../../utils/logger';
@@ -33,6 +33,8 @@ export interface TurnGateFlags {
     browserLimitNotified: boolean;
     finalTurnNotified: boolean;
     approvalDegradeNotified: boolean;
+    /** 산출 턴 안내를 했는가 */
+    deliverFirstNotified?: boolean;
 }
 
 interface TurnGateInput {
@@ -44,6 +46,8 @@ interface TurnGateInput {
     totalTokens: number;
     /** 상한과 견줄 토큰 — 캐시 적중 입력을 낮게 센 값(cache-usage.budgetTokens). 없으면 totalTokens */
     budgetTokens?: number;
+    /** 이번 실행이 쓴 활성 시간 ÷ 시간 상한 — 산출 턴 판정용(continuation-hook) */
+    timeRatio?: number;
     searchCalls: number;
     browserCalls: number;
     /** 승인 무응답(timeout) 누적 — HITL 강등 판정(명시 거절은 카운트 제외). */
@@ -70,6 +74,15 @@ interface TurnGateResult {
     stepNumber: number;
 }
 
+/** PURE: 상한이 다가오는가 — 토큰·턴·시간 가운데 DELIVER_FIRST_RATIO 를 넘은 것. 턴은 이번 실행이 쓴 몫만 센다(재개는 앞 실행의 턴을 이어받는다). */
+function nearingLimit(p: TurnGateInput, budgetTokens: number): string | null {
+    const ratio = AGENT_TASK_LIMITS.DELIVER_FIRST_RATIO;
+    if (ratio <= 0) return null;
+    if (budgetTokens >= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * ratio) return '토큰 예산';
+    if (p.turn > p.startTurn && p.turn - p.startTurn >= (p.turnCeiling - p.startTurn) * ratio) return '턴';
+    return (p.timeRatio ?? 0) >= ratio ? '시간' : null;
+}
+
 /**
  * 턴 자원 가드 일괄 적용. 각 가드의 근거·순서는 다음과 같다.
  *
@@ -80,6 +93,8 @@ interface TurnGateResult {
  *   도구를 한 번도 못 쓴다. 토큰 사유엔 이 가드가 없다: 누적이 임계를 넘었다는 건 resume 으로
  *   이미 예산을 소진하고 들어왔다는 뜻이라 첫 턴부터 마무리로 보내는 것이 맞다.
  *   컨텍스트 사유: 창 초과로 대화를 줄이는 일이 작업 안에서 되풀이되면(context-pressure) 같은 경로로 마무리한다.
+ * - 산출 턴: 마무리 턴보다 앞서 한 번, 도구를 그대로 둔 채 산출물 파일부터 만들게 한다(nearingLimit). 마무리·이어가기로 가는 턴에는 넣지 않고,
+ *   체인 예산이 남은 장기 실행은 상한에서 후속 작업으로 이어지므로 재촉하지 않는다.
  * - 검색/브라우저 cap: browser 는 SEARCH_TOOL_KEYWORDS 에 안 잡혀 검색 throttle 로 제어
  *   불가하므로 별도 cap.
  * - HITL 무응답 강등: 승인 timeout 이 임계에 달하면 승인 필요 도구를 제거해 대기-소진 반복
@@ -137,6 +152,20 @@ export async function applyTurnResourceGates(p: TurnGateInput): Promise<TurnGate
         emitStep('final_turn', undefined, note);
         logger.info(`[AgentTask] 마무리 턴 전환: ${taskId} (사유=${effectiveFinalReason}, `
             + `턴 ${turn + 1}/${turnCeiling}, ${spent})`);
+    }
+    const nearing = !effectiveFinalReason && !p.chain?.canContinue && !flags.deliverFirstNotified && effectiveTools.length > 0 ? nearingLimit(p, budgetTokens) : null;
+    if (nearing) {
+        flags.deliverFirstNotified = true;
+        const nudge = getAgentTaskDeliverFirstNudge();
+        // 재개한 작업은 표식(flags)이 새로 시작한다 — 체크포인트의 대화에 이미 있으면 다시 넣지 않는다
+        if (!conversation.some((m) => isOneShotNotice(m) && m.content === nudge)) {
+            conversation.push(oneShotNotice(nudge));
+            const note = `실행 한도의 ${Math.round(AGENT_TASK_LIMITS.DELIVER_FIRST_RATIO * 100)}%를 넘김(${nearing}) — 산출물 파일부터 만들도록 안내 (턴 ${turn + 1}/${turnCeiling}, ${spent})`;
+            await db.addAgentTaskStep({ taskId, stepNumber: stepNumber++, stepType: 'deliver_first', content: note })
+                .catch(() => { /* 관측 실패가 작업을 죽이지 않게 fail-open */ });
+            emitStep('deliver_first', undefined, note);
+            logger.info(`[AgentTask] 산출 턴 안내: ${taskId} (${nearing}, 턴 ${turn + 1}/${turnCeiling}, ${spent})`);
+        }
     }
     if (hitlDegraded && !flags.approvalDegradeNotified) {
         conversation.push(oneShotNotice(getAgentTaskApprovalTimeoutNudge()));
