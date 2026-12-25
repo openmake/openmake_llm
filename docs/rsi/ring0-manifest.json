@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "3bd1088027dca7879de33bd5b75064f1db274bda7065580ec1b3f619d73462c0",
+  "ring0Hash": "9ca7b225c3d527c21add891cba062076e6248306b6f1070c4f97d004999e51f0",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -13,7 +13,7 @@
     },
     "apps/api/src/data/repositories/rsi-collection-repository.ts": {
       "role": "control",
-      "sha256": "27a2d84540f67b7905c9e7795f7cf7262e72a8396af8cdcc5386c7aa950b7919"
+      "sha256": "f1428dbf99a5dc59d3528e3bd1a30438d581febad6ac41dca8adeb483ed53e90"
     },
     "apps/api/src/data/repositories/rsi-editor-repository.ts": {
       "role": "grader",
@@ -45,7 +45,7 @@
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
-      "sha256": "bb7a5df89c8158da1c631f1f2ed07d5803539377092d61d8cd7366d01e4325bd"
+      "sha256": "f761f500acbbd75cf7601d3aaa418642e0e380168cc67c7cf965b44b970d021a"
     },
     "apps/api/src/data/repositories/rsi-suggestion-repository.ts": {
       "role": "gate",
@@ -489,7 +489,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "835de4d7a03b6ee7ed47f9dc9bbcbf998ecc3be0f6dd328fe2febb26ac173eb5"
+      "sha256": "28ddeb1b32e4913277290e75f794eb2210e7d8199b731bb17b3811a205fd0755"
     }
   },
   "history": [
@@ -720,13 +720,23 @@
     },
     {
       "date": "2026-12-25",
-      "reason": "평가가 서버 옆에서 서버의 작업을 건드리지 않게 하고 사전 점검이 작업 폴더를 확인하게 한다",
-      "ring0Hash": "f2b84d42919d50c18c322ee4b637b9348b28c52e02f1953451b00b327a24a4be"
+      "reason": "신호 수집의 고지를 본 사용자의 신호만, 본 뒤에 난 것부터 모은다",
+      "ring0Hash": "0c052b7067915d9375b7f3b83ba3da14869780322638e8d36a2523e409b799bf"
     },
     {
       "date": "2026-12-25",
-      "reason": "평가 작업을 서버의 주차·부팅 정리에서 빼고, 모델 장애를 재지 못함으로 끝내며, 세션 잠금을 점검한다",
-      "ring0Hash": "3bd1088027dca7879de33bd5b75064f1db274bda7065580ec1b3f619d73462c0"
+      "reason": "사용자를 모르는 신호를 모으지 않고, 고지를 본 뒤에 시작한 일의 신호만 모은다",
+      "ring0Hash": "baf61777b0071a6c4a2281c8267b528bde299b33c30017ec1603139ffdbd9e8a"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "보기 전에 물은 답·남의 답에 누른 반응과 시작한 때를 알 수 없는 신호를 버린다",
+      "ring0Hash": "18124d61ee348ddb2e6f5ebf7fcb3104f012be55bee758d922c8f7a53861fd7b"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "평가가 서버 옆에서 서버의 작업·정리를 건드리지 않게 하고, 모델 장애를 재지 못함으로 끝내며, 사전 점검이 작업 폴더와 세션 잠금을 확인한다",
+      "ring0Hash": "9ca7b225c3d527c21add891cba062076e6248306b6f1070c4f97d004999e51f0"
     }
   ]
 }

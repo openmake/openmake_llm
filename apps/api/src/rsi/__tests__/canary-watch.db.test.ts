@@ -18,6 +18,7 @@ import { publicObserved, type Observed } from '../canary-rules';
 import { watchCanaries } from '../canary-watch';
 import * as killSwitch from '../kill-switch';
 import { advancePromotion, demotePromotion, resumePromotion } from '../promotion';
+import { EVERYONE_SAW_NOTICE } from './helpers/notice-seen';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_canary_${process.pid}`;
@@ -83,6 +84,7 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         for (const name of ['142_chat_requests', '242_rsi_evidence', '243_rsi_rubrics', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions']) await pool.query(sql(`${name}.sql`));
         // 두 번 적용해도 같고, 되돌린 뒤 다시 적용할 수 있다
         for (const name of ['253_rsi_canary_watch.sql', '253_rsi_canary_watch.sql', 'rollbacks/253_rsi_canary_watch.sql', '253_rsi_canary_watch.sql', '254_rsi_collection_prefs.sql', '255_rsi_suggestions.sql']) await pool.query(`BEGIN; ${sql(name)}; COMMIT`);
+        await pool.query(EVERYONE_SAW_NOTICE);
     });
     afterAll(async () => {
         await pool.end();
@@ -303,7 +305,7 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         await ends(9, { surface: 'chat', ago: '2 days', model: 'local-llm:qwen3-35b', user: 'other' });
         // 수집을 끈 관리자의 요청도 넣지 않는다 — 지침이 실렸는지 알 수 없다
         await pool.query(`INSERT INTO users (id, role) VALUES ('quiet', 'admin')`);
-        await pool.query(`INSERT INTO rsi_collection_prefs (user_id, collecting) VALUES ('quiet', FALSE)`);
+        await pool.query(`UPDATE rsi_collection_prefs SET collecting = FALSE WHERE user_id = 'quiet'`);
         await ends(8, { surface: 'chat', ago: '2 days', model: 'local-llm:qwen3-35b', user: 'quiet' });
         for (const { id } of [all, family]) await ends(40, { surface: 'chat', guided: id, agent: 'writer', model: 'local-llm:qwen3-35b', tokens: 700 });
         expect(await watchCanaries(pool)).toBe(0);

@@ -21,6 +21,7 @@ import * as bcrypt from 'bcryptjs';
 import { getPool } from './models/unified-database';
 import { getConfig } from '../config/env';
 import { createLogger } from '../utils/logger';
+import { SYSTEM_USER_ID } from '../utils/user-id-validation';
 import { getAgentLearningSystem } from '../agents/learning';
 import { collectDeletedUserFiles, removeDeletedUserFiles } from './user-manager-file-cleanup';
 import { deleteUserRows } from './user-manager-row-cleanup';
@@ -246,13 +247,13 @@ class UserManagerImpl {
     private async ensureSystemUser(): Promise<void> {
         const pool = getPool();
         try {
-            const result = await pool.query('SELECT id FROM users WHERE id = $1', ['system']);
+            const result = await pool.query('SELECT id FROM users WHERE id = $1', [SYSTEM_USER_ID]);
             if (result.rows.length > 0) return;
             await pool.query(
                 `INSERT INTO users (id, username, email, password_hash, role, is_active)
                  VALUES ($1, $2, $3, $4, $5, $6)
                  ON CONFLICT (id) DO NOTHING`,
-                ['system', 'system', 'system@internal', '', 'user', true]
+                [SYSTEM_USER_ID, 'system', 'system@internal', '', 'user', true]
             );
             logger.info('[UserManager] 시스템 내부 사용자 생성 완료');
         } catch (e) {

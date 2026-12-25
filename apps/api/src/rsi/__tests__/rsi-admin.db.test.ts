@@ -43,6 +43,7 @@ import { clearKillSwitchCache } from '../kill-switch';
 import { RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
 import { RsiSuggestionRepository } from '../../data/repositories/rsi-suggestion-repository';
 import { demotePromotion, pausePromotion, remeasureCandidate } from '../promotion';
+import { EVERYONE_SAW_NOTICE } from './helpers/notice-seen';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_admin_${process.pid}`;
@@ -84,7 +85,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
                 surface: 'agent_task', signalType: 'tool_error', outcome: 'failure', scope: { type: 'task_type', id: scope }, userId, taskRef: `task-of-${userId}`,
                 payload: { tool: 'edit_file', at: i }, dedupeKey: hash(),
             });
-            await new RsiEvidenceRepository(mockPool).insertMany([row]);
+            await new RsiEvidenceRepository(mockPool).insertMany([row!]);
             await mockPool.query('INSERT INTO rsi_rubric_evidence (rubric_id, evidence_id) SELECT $1, MAX(id) FROM rsi_evidence', [rubric]);
         }
         const c = (await mockPool.query(`INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, target, content, replaces, hypothesis, editor_id, candidate_hash, status, expires_at)
@@ -117,7 +118,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         admin = new Pool({ connectionString: CONN, max: 1 });
         await admin.query(`CREATE SCHEMA ${SCHEMA}`);
         mockPool = new Pool({ connectionString: CONN, max: 10, options: `-c search_path=${SCHEMA}` });
-        await mockPool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user');
+        await mockPool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user', is_active BOOLEAN NOT NULL DEFAULT TRUE);
             CREATE TABLE organization_members (org_id TEXT, user_id TEXT, PRIMARY KEY (org_id, user_id));
             CREATE TABLE system_settings (key TEXT PRIMARY KEY, value TEXT, updated_at TIMESTAMPTZ, updated_by TEXT);
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW());
@@ -125,6 +126,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
             CREATE TABLE audit_logs (id SERIAL PRIMARY KEY, timestamp TIMESTAMPTZ DEFAULT NOW(), action TEXT NOT NULL, user_id TEXT, resource_type TEXT, resource_id TEXT, details JSONB)`);
         for (const n of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions']) await mockPool.query(sql(`${n}.sql`));
         await mockPool.query(`BEGIN; ${sql('253_rsi_canary_watch.sql')}; ${sql('254_rsi_collection_prefs.sql')}; ${sql('255_rsi_suggestions.sql')}; COMMIT`);
+        await mockPool.query(EVERYONE_SAW_NOTICE);
     });
     afterAll(async () => {
         await mockPool.end();
@@ -688,5 +690,16 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         expect(await read('/canary/participants?limit=1')).toMatchObject({ total: 2, participants: [{ user_id: 'u2', username: 'second' }] });
         await mockPool.query(`DELETE FROM users WHERE id = 'u2'`);
         expect(await read('/canary/participants')).toMatchObject({ total: 1, participants: [{ user_id: 'u1' }] });
+    });
+
+    it('지표는 지금 판의 고지를 본 사용자의 수와 켜져 있는 계정의 수를 준다 — 누구인지는 주지 않는다', async () => {
+        await mockPool.query(`UPDATE rsi_collection_prefs SET notice_version = notice_version - 1 WHERE user_id = 'u1'`);
+        await mockPool.query(`UPDATE users SET is_active = FALSE WHERE id = 'u2'`);
+        await mockPool.query(`UPDATE rsi_collection_prefs SET collecting = FALSE WHERE user_id = 'u3'`);
+        await mockPool.query(`INSERT INTO users VALUES ('system', 'system', 'user')`);
+        // 수집을 끈 사용자도 고지는 보았다. 로그인할 수 없는 서버 내부 계정은 세지 않는다
+        expect((await read('/metrics')).notice).toEqual({ seen: 2, total_active: 3 });
+        await mockPool.query('DELETE FROM rsi_collection_prefs');
+        expect((await read('/metrics')).notice).toEqual({ seen: 0, total_active: 3 });
     });
 });

@@ -88,6 +88,11 @@ test('충돌: 강등할 쪽을 고르고, 그 글을 확인한 뒤 고른 후보
   } finally { await v.cleanup(); }
 });
 
+test('강등 제안의 기간은 서버가 준 일수로 적는다', async () => {
+  const v = await open(<SuggestionsView />, { [LIST]: () => ok({ suggestions: [retire('unused')], idle_days: 45 }) });
+  try { assert.ok(card(v, '3')!.textContent!.includes('45일 동안')); } finally { await v.cleanup(); }
+});
+
 test('강등 제안: 까닭을 말로 풀고 기간을 적으며, 고를 것이 없으므로 `retire` 를 보내지 않는다', async () => {
   for (const [reason, text] of [['unused', '30일 동안'], ['paused', '30일 넘게'], ['superseded', s.reasons.superseded], ['new_reason', 'new_reason']]) {
     const v = await open(<SuggestionsView />, { [LIST]: () => ok({ suggestions: [retire(reason)] }), [`POST ${BASE}/suggestions/3/accept`]: () => ok(outcome('3', 'retire', { retired_candidate_id: '31' })) });
