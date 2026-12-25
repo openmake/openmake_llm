@@ -4178,6 +4178,7 @@
         "unassigned": "未分配嵌入",
         "key_missing": "缺少嵌入密钥",
         "key_rejected": "嵌入密钥被拒绝",
+        "provider_unavailable": "嵌入模型不可用",
         "reindexing": "正在重新索引"
       },
       "error": {
@@ -4233,6 +4234,42 @@
     "embedUserOption": "使用全局分配",
     "embedGlobalResetLabel": "解除嵌入模型分配",
     "embedUserResetLabel": "使用全局嵌入模型分配",
+    "embedStatus": {
+      "scope": "工具筛选与搜索排序",
+      "state": {
+        "unknown": "暂无记录",
+        "ok": "正常",
+        "blocked": "供应商已拒绝",
+        "resting": "暂停中",
+        "failed": "最近一次调用失败",
+        "filling": "正在准备工具列表",
+        "budget_exhausted": "每日准备上限",
+        "too_large": "工具过多"
+      },
+      "detail": {
+        "unknown": "最近没有调用过此模型。",
+        "ok": "最近一次调用成功。",
+        "budget_exhausted": "剩余调用次数不足以准备完整列表，因此按关键词挑选工具。",
+        "too_large": "工具数量超过服务器可准备的上限，因此按关键词挑选。"
+      },
+      "why": {
+        "key_rejected": "供应商拒绝了 API 密钥。请检查密钥。",
+        "forbidden": "供应商不允许使用此模型。请检查 API 密钥及模型使用权限。",
+        "not_found": "供应商找不到此模型。请选择其他模型。",
+        "rate_limited": "已达到供应商的调用上限。",
+        "timeout": "模型未能及时响应。",
+        "upstream_error": "供应商返回了错误。",
+        "server_model": "服务器的模型无法使用。请告知管理员。",
+        "other": "无法调用模型。"
+      },
+      "since": "自{time}起一直失败。",
+      "until": "{time}之前不再调用。",
+      "retry": "下次使用时会重新调用。",
+      "fill": "{total, number} 个工具中已准备好 {done, number} 个。",
+      "budget": "每日 {limit, number} 次调用中已使用 {used, number} 次。",
+      "budgetReset": "{time}起可继续准备。",
+      "openKeys": "前往供应商密钥设置"
+    },
     "notInList": "（不在列表中）",
     "paramsApply": "应用参数",
     "paramsHint": "provider 规格参数 — 留空则使用默认值",
@@ -4621,7 +4658,7 @@
         "model": "模型名称。仅在该模型回答时生效。"
       },
       "target": "工具名称",
-      "targetHint": "请准确填写所针对的一个工具的名称。",
+      "targetHint": "请准确填写所针对的一个工具的名称。它会附在指引的开头，并计入字数。",
       "text": "指引",
       "textLimit": "连同下面的“不适用的情况”，最多 {chars} 个字符、{lines} 行。",
       "byteLimit": "该使用场景最多接受 {bytes} 字节。",

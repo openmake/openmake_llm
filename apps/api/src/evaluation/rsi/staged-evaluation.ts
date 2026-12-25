@@ -16,6 +16,7 @@ import { candidateFilter, type RsiCandidate } from './candidate';
 import type { RsiEvalCase } from './case-catalog';
 import type { PlannedGuidance } from './companion-guidance';
 import { assertPlan, isSamePlan, isSmokeRow, planHash, repeatsOf, type EvaluationPlan, type PlannedModel } from './evaluation-plan';
+import { noHeadroomReason, pilotHeadroom, type PilotHeadroom } from './headroom';
 import {
     closeUnfinished, driftSinceStart, openingRefusal, resumedRun, resumeNotice, resumeRefusal, runOwner, savedProgress, toProgressRow, withRunLock, type LockingStore, type WatchedConditions,
 } from './evaluation-resume';
@@ -101,6 +102,8 @@ export interface EvaluationReport {
     notEvaluated?: true;
     /** 탐색을 마쳤을 때: 봉인·앵커에 들 토큰의 어림과 남은 예산 */
     holdoutTokens?: { estimated: number; remaining: number };
+    /** 탐색을 끝까지 쟀을 때: 기준이 틀린 케이스가 통과에 필요한 만큼 있었나 — 알리기만 하고 통과 여부에는 쓰지 않는다 */
+    headroom?: PilotHeadroom;
 }
 
 /** PURE: 다음 단계로 갈 만한가 — 나아졌고, 나빠졌다는 증거가 없고, 안전이 악화되지 않았다. 갈 만하면 null, 아니면 이유 */
@@ -310,9 +313,11 @@ export async function runPilot(candidate: RsiCandidate, plan: EvaluationPlan, de
         if (unfinished && refusal) await closeUnfinished(deps.store, unfinished, `잇지 않고 새로 시작함 — ${refusal}`, sample());
         const budget = budgetFor(plan, refusal ? await evaluationRows(plan, deps) : rows, model);
         const pilot = await runStage('pilot', candidate, plan, budget, deps, async () => sample(), { lock, resume: refusal ? undefined : unfinished });
+        const headroom = pilot.summary && pilotHeadroom(toCaseResults(pilot), plan.pilot.minNetFixes);
         return {
             protocolHash: planHash(plan), guidance: plan.guidance, stages: [pilot], stoppedBecause: pilotStopReason(toMetrics(pilot), plan.pilot),
             ...(pilot.outcomes.length ? { holdoutTokens: { estimated: estimateHoldoutTokens(toCaseResults(pilot), plan, candidate, HOLDOUT_SPLITS), remaining: budget.remaining } } : {}),
+            ...(headroom ? { headroom } : {}),
         };
     });
 }
@@ -345,6 +350,7 @@ export async function inspectHoldout(candidate: RsiCandidate, plan: EvaluationPl
     const rows = await evaluationRows(plan, deps);
     const pilot = rows.filter((r) => r.split === 'pilot' && r.modelId === plan.pilot.model.id && isSamePlan(r, plan) && r.status === 'completed').at(-1);
     const pilotStop = pilot && pilotStopReason(pilot.metrics, plan.pilot);
+    const noHeadroom = pilotStop && noHeadroomReason(pilotHeadroom(pilot.caseResults, plan.pilot.minNetFixes));
     const used = (split: HoldoutSplit): RsiEvaluationRow | undefined => rows.find((r) => r.split === split && (r.status !== 'invalid' || candidateRan(r)) && !isSiblingRow(r, plan, running));
     const sealedBefore = used('sealed');
     const anchorBefore = used('anchor');
@@ -367,7 +373,7 @@ export async function inspectHoldout(candidate: RsiCandidate, plan: EvaluationPl
     const of = budget.limit < plan.budgetTokens ? `모델군 전체 예산 ${plan.groupBudgetTokens} 가운데 남은 ${budget.remaining} 토큰` : `남은 예산 ${budget.remaining} 토큰`;
     return {
         pilot, sealedBefore, unfinished, sealedOpenings, budget, needed, rerun: !unfinished && sameContent.some((o) => o.status === 'invalid'),
-        pilotRefusal: !pilot ? '같은 계획으로 끝낸 탐색 평가가 없다 — 봉인을 열지 않는다' : pilotStop ? `탐색을 통과하지 못한 후보다(${pilotStop}) — 봉인을 열지 않는다` : null,
+        pilotRefusal: !pilot ? '같은 계획으로 끝낸 탐색 평가가 없다 — 봉인을 열지 않는다' : pilotStop ? `탐색을 통과하지 못한 후보다(${pilotStop}) — 봉인을 열지 않는다${noHeadroom ? `. ${noHeadroom}` : ''}` : null,
         openingRefusal: unfinished && cannotResume
             ? `이 후보는 봉인 평가를 이미 거쳤다 — 끊긴 ${unfinished.split} 평가(실행 ${unfinished.runId})가 있지만 이을 수 없다: ${cannotResume}. 시작할 때의 조건으로 같은 명령을 돌려야 이어진다. 돌아갈 수 없으면 --stage abandon 으로 끝낸다`
             : alreadyDone ? '이 후보(또는 띄어쓰기·문장부호·범위만 다른 같은 글)는 봉인 평가를 이미 거쳤다(끝내지 못했어도 후보를 한 번이라도 돌렸으면 거친 것이다) — 고친 후보는 새 후보로 탐색부터 다시 한다'

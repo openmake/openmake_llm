@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "3714dbdedc54f13a32cd6ccb79573b5a597edb000355120426dbefa8b4b09df3",
+  "ring0Hash": "205b8c3b1aaebede64a5518aa3c27cf475376cd56f6131c4638bdee48b0cfc94",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -310,6 +310,10 @@
       "sha256": "996840a79902fd86d946bafe6d16f58b19e217e462054a7aa9e74409f86b944a",
       "cases": 13
     },
+    "apps/api/src/evaluation/rsi/headroom.ts": {
+      "role": "grader",
+      "sha256": "0a0f77af8a26946481383037ac862fbce957eb877ed21b148b392e2e0b2b647e"
+    },
     "apps/api/src/evaluation/rsi/model-alignment.ts": {
       "role": "grader",
       "sha256": "e9abc4c86910395709f76872b16f57b43398cb214484c550cb3ea346d1336281"
@@ -376,7 +380,7 @@
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
-      "sha256": "e53002afecd7dafcfc023c0a17928871431c70718f977be686fc3df666f313d3"
+      "sha256": "27b4b4fbb9eb84da6c43458b7a4b5a8d97749a59c3df95e07e9a34fc51c820de"
     },
     "apps/api/src/evaluation/rsi/run-rsi-pareto.ts": {
       "role": "grader",
@@ -433,7 +437,7 @@
     },
     "apps/api/src/evaluation/rsi/staged-evaluation.ts": {
       "role": "grader",
-      "sha256": "8d1eebcc09d6d6c6dc50e00648a9baecd911fe6670b2c0cae22a5cc3bdc620b8"
+      "sha256": "4e403281c8b3f982efe969b4f8d3cbc400bdb2f684f933857d1e311242e56146"
     },
     "apps/api/src/evaluation/rsi/strict-answer.ts": {
       "role": "grader",
@@ -762,6 +766,11 @@
       "date": "2026-12-25",
       "reason": "Ring 0 파일이나 그것을 지키는 코드를 바꾼 PR 은 검토를 거쳐 ring0-reviewed 라벨을 붙여야 자동 병합한다는 규칙과, 누가 붙이는지를 프로토콜에 적음",
       "ring0Hash": "3714dbdedc54f13a32cd6ccb79573b5a597edb000355120426dbefa8b4b09df3"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "탐색 결과가 고칠 여지(기준이 틀린 케이스 수·기준 정답률)를 알린다. 판정 규칙과 수치는 그대로다",
+      "ring0Hash": "205b8c3b1aaebede64a5518aa3c27cf475376cd56f6131c4638bdee48b0cfc94"
     }
   ]
 }

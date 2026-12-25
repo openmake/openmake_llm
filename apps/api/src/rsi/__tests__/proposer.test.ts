@@ -79,6 +79,28 @@ describe('제안 검증', () => {
         expect(verdict({ kind: 'tool_guide', target: 'bash' })).toMatchObject({ ok: true, proposal: { kind: 'tool_guide', target: 'bash' } });
     });
 
+    it('도구 가이드의 글은 도구 이름으로 시작한다 — 프롬프트에는 글만 실린다', () => {
+        const guide = (content: string) => verdict({ kind: 'tool_guide', target: 'bash', content });
+        const saved = `bash 도구를 쓸 때: ${answer.content}\n적용하지 않는 경우: ${answer.boundary}`;
+        expect(guide(answer.content)).toMatchObject({ ok: true, proposal: { content: saved } });
+        // 합치는 모델이 원본의 이름을 옮겨 적어도 두 번 붙지 않는다
+        expect(guide(`bash 도구를 쓸 때: ${answer.content}`)).toMatchObject({ ok: true, proposal: { content: saved } });
+    });
+
+    it('도구 이름도 글자 예산에 든다', () => {
+        const room = RSI_PROPOSAL.CONTENT_MAX_CHARS.tool_guide - `bash 도구를 쓸 때: \n적용하지 않는 경우: ${answer.boundary}`.length;
+        const guide = (length: number) => verdict({ kind: 'tool_guide', target: 'bash', content: '가'.repeat(length) });
+        expect(guide(room)).toMatchObject({ ok: true });
+        expect(guide(room + 1)).toEqual({ ok: false, reason: 'edit_budget' });
+    });
+
+    it('비밀 값처럼 생긴 도구 이름 때문에 멀쩡한 글을 버리지 않는다', () => {
+        const target = 'design-token::list_colors';
+        const named = ctx({ rubric: rubric({ tools: [target] }) });
+        expect(verdict({ kind: 'tool_guide', target }, named)).toMatchObject({ ok: true, proposal: { target } });
+        expect(verdict({ kind: 'tool_guide', target, content: '결과는 name@example.com 으로 보낸다' }, named)).toEqual({ ok: false, reason: 'sensitive' });
+    });
+
     it.each(['', '*', ' ALL ', 'global', '__global__'])('범위가 정해지지 않은 루브릭은 후보가 되지 못한다: %j', (scope_id) => {
         expect(verdict({}, ctx({ rubric: rubric({ scope_id }) }))).toEqual({ ok: false, reason: 'unscoped' });
     });
@@ -100,6 +122,14 @@ describe('제안 검증', () => {
         for (const other of [{ scopeId: 'b' }, { surface: 'agent_task' as const }, { kind: 'procedural' as const }, { content: 'Bash 는 쓰지 않는다.' }]) {
             expect(candidateHash({ ...base, ...other })).not.toBe(candidateHash(base));
         }
+    });
+
+    it('도구 가이드는 이름을 붙이기 전에 물린 것과 같은 후보다. 도구가 다르면 다른 후보다', () => {
+        const old = { kind: 'tool_guide', surface: 'chat', scopeType: 'agent', scopeId: 'a', target: 'bash', replaces: '', content: '나눠 쓴다.' } as const;
+        expect(candidateHash({ ...old, content: 'bash 도구를 쓸 때: 나눠 쓴다.' })).toBe(candidateHash(old));
+        expect(candidateHash({ ...old, target: 'grep', content: 'grep 도구를 쓸 때: 나눠 쓴다.' })).not.toBe(candidateHash(old));
+        // 다른 종류의 글은 그대로 견준다
+        expect(candidateHash({ ...old, kind: 'prompt', target: null, content: 'bash 도구를 쓸 때: 나눠 쓴다.' })).not.toBe(candidateHash({ ...old, kind: 'prompt', target: null }));
     });
 });
 

@@ -107,6 +107,7 @@ OMK_BACKUP_CRON="${OMK_BACKUP_CRON:-30 3 * * *}"          # omk env backup --sch
 OMK_LITELLM_PORT_BASE="${OMK_LITELLM_PORT_BASE:-13401}"  # LiteLLM 게이트웨이 빈 포트 탐색 시작점
 # LiteLLM 고정 버전 — 설치·update 모두 이 버전으로 맞춘다(다르면 새 venv 로 교체). 1.102~1.110.2 는 /v1/models 가 1.100.1 보다
 # ~50% 느리다(2026-11-21 같은 config 로컬 실측 p50 28→43ms) — 감수하고 올림. 고정을 풀려면 OMK_LITELLM_SPEC='litellm[proxy]'.
+# 판을 올릴 때는 임베딩 주·예비 전환을 다시 본다: scripts/vllm/litellm-standby.test.mjs (LITELLM_BIN 을 주어야 돈다).
 OMK_LITELLM_VERSION="${OMK_LITELLM_VERSION:-1.114.2}"
 OMK_LITELLM_SPEC="${OMK_LITELLM_SPEC:-litellm[proxy]==$OMK_LITELLM_VERSION}"    # pip 설치 대상
 # 기본 모델 — 업스트림을 주지 않은 설치본도 바로 채팅이 되게 하는 최소 모델. 호스트당 llama.cpp 서버 하나(PM2), 환경들이 공유한다.
@@ -1378,7 +1379,7 @@ LLAMA_START
 # 앱은 LLM_BASE_URL 하나만 본다. 그 뒤에서 로컬 vLLM·BYOK 업스트림을 묶는 게이트웨이를 환경마다 따로 띄운다 —
 # <env>/litellm/{venv,litellm.config.yaml,litellm.env,start_litellm.sh}, PM2 openmake-litellm[-env], 127.0.0.1 전용.
 # config 는 레포의 scripts/vllm/litellm.config.yaml 그대로다(호스트별 값은 전부 os.environ) — 호스트마다 다른 것은
-# litellm.env(600) 뿐이다: QWEN_VLLM_API_BASE · BGE_VLLM_API_BASE · VLLM_API_KEY · LITELLM_MASTER_KEY(=앱의 LLM_API_KEY).
+# litellm.env(600) 뿐이다: QWEN_VLLM_API_BASE · BGE_VLLM_API_BASE(예비 BGE_STANDBY_API_BASE·BGE_STANDBY_API_KEY) · VLLM_API_KEY · LITELLM_MASTER_KEY(=앱의 LLM_API_KEY).
 # --llm-base-url/--llm-api-key/--llm-model 은 "게이트웨이 뒤의 업스트림"이다 — 앱은 언제나 자기 환경의 게이트웨이만 본다.
 # 빼려면 --no-litellm. 실패는 설치를 멈추지 않는다.
 litellm_dir()      { printf '%s/%s/litellm' "$OMK_ROOT" "$1"; }
@@ -1397,6 +1398,11 @@ litellm_pm2_start() { # $1=env
 # vLLM 이 없는 호스트(예: Ollama 만 있는 개발 PC)도 자기 게이트웨이를 거쳐 쓰게 한다. 주소·키는 os.environ 참조라 config 에 값이 남지 않는다.
 # litellm.env 의 OMK_DGX_MODEL 이 기본값과 다르면(DGX 채팅 모델 전환) 그 이름의 정식 항목을 더하고, 옛 이름·gpt-3.5-turbo 항목의
 # upstream 을 새 이름으로 바꾼다 — 옛 대화는 옛 이름으로 계속 불리고, 앱 발견은 같은 upstream 을 정식 이름 하나로 접는다.
+# `# omk:only-if-env <이름>` 줄이 붙은 항목(빈 줄까지)은 그 값이 litellm.env 에 있을 때만 넣는다 — 주소가 없는 모델을 목록에 올리지 않는다.
+litellm_absent_envs() { # $1=레포 config $2=litellm.env → 조건에 쓰였는데 값이 없는 이름 — 앞뒤로 빈칸
+    local n; printf ' '
+    for n in $(sed -nE 's/^[[:space:]]*# omk:only-if-env ([A-Z][A-Z0-9_]*)[[:space:]]*$/\1/p' "$1"); do [[ -n "$(dotenv_get "$2" "$n")" ]] || printf '%s ' "$n"; done
+}
 litellm_render_config() { # $1=레포 config $2=litellm.env $3=출력
     local model dgx why; model="$(dotenv_get "$2" OMK_UPSTREAM_MODEL)"; dgx="$(dotenv_get "$2" OMK_DGX_MODEL)"
     # 잘못된 값이면 출력 파일을 건드리지 않고 실패한다 — 레포 것을 복사해 성공 처리하면 앱 기본 모델과 게이트웨이가 어긋난다.
@@ -1408,8 +1414,10 @@ litellm_render_config() { # $1=레포 config $2=litellm.env $3=출력
         log_err "OMK_UPSTREAM_MODEL 을 게이트웨이에 반영할 수 없습니다 — $why ($2)"; return 1
     fi
     [[ "$dgx" != "$OMK_DGX_LEGACY_MODEL" ]] || dgx=""
-    [[ -n "$model$dgx" ]] || { cp "$1" "$3"; return 0; }
-    awk -v m="$model" -v d="$dgx" -v legacy="$OMK_DGX_LEGACY_MODEL" '
+    awk -v m="$model" -v d="$dgx" -v legacy="$OMK_DGX_LEGACY_MODEL" -v absent="$(litellm_absent_envs "$1" "$2")" '
+        $1 == "#" && $2 == "omk:only-if-env" { drop = index(absent, " " $3 " ") > 0 }
+        /^[[:space:]]*$/ { drop = 0 }
+        drop { next }
         d != "" && NF == 2 && $1 == "model:" && $2 == "openai/" legacy { sub(/openai\/.*/, "\"openai/" d "\""); print; next }
         { print }
         /^model_list:[[:space:]]*$/ && !done {
@@ -1430,6 +1438,13 @@ litellm_render_config() { # $1=레포 config $2=litellm.env $3=출력
                 print "      api_key: os.environ/VLLM_API_KEY"
             }
             done = 1 }' "$1" > "$3"
+}
+# 손으로 고친 litellm.env 를 config 사본에 반영한다('env start') — 넣는 항목이 값의 유무에 달렸다. 실패하면 기존 사본을 그대로 쓴다.
+litellm_rerender() { # $1=env $2=llm dir
+    local d src; d="$(litellm_dir "$1")"; src="$2/scripts/vllm/litellm.config.yaml"
+    [[ -x "$d/start_litellm.sh" && -f "$d/litellm.env" && -f "$src" ]] || return 0
+    dgx_lib_require "$2"
+    litellm_render_config "$src" "$d/litellm.env" "$d/litellm.config.yaml" || log_warn "LiteLLM config 를 다시 만들지 못했습니다 — 기존 것을 그대로 씁니다"
 }
 # LiteLLM 은 python >= 3.10 이 필요하다. 예약 실행(PM2)의 PATH 에는 ~/.local/bin 이 없어 uv 를 못 찾고 macOS 의
 # /usr/bin/python3(3.9)로 venv 를 만들어 설치가 실패했다 — uv 는 흔한 위치까지 찾고, 없으면 3.10 이상인 python 만 쓴다.
@@ -1527,8 +1542,9 @@ litellm_ensure() { # $1=llm dir $2=env [$3=QWEN base $4=BGE base $5=vLLM key $6=
 set -euo pipefail
 set -a; . "$lenv"; set +a
 : "\${QWEN_VLLM_API_BASE:=http://127.0.0.1:9/v1}" "\${BGE_VLLM_API_BASE:=http://127.0.0.1:9/v1}" "\${VLLM_API_KEY:=unset}"
+: "\${BGE_STANDBY_API_BASE:=http://127.0.0.1:9/v1}" "\${BGE_STANDBY_API_KEY:=unset}"
 : "\${ACESTEP_API_BASE:=http://127.0.0.1:9/v1}" "\${ACESTEP_CHAT_URL:=http://127.0.0.1:9/v1/chat/completions}"
-export QWEN_VLLM_API_BASE BGE_VLLM_API_BASE VLLM_API_KEY ACESTEP_API_BASE ACESTEP_CHAT_URL
+export QWEN_VLLM_API_BASE BGE_VLLM_API_BASE BGE_STANDBY_API_BASE BGE_STANDBY_API_KEY VLLM_API_KEY ACESTEP_API_BASE ACESTEP_CHAT_URL
 exec "$d/venv/bin/litellm" --config "$d/litellm.config.yaml" --host 127.0.0.1 --port $port
 LITELLM_START
     chmod 700 "$d/start_litellm.sh"
@@ -2476,6 +2492,7 @@ cmd_env_start() {
     load_toolchain "$ldir"
     # openmake_llm.sh start 는 tty 면 로그를 계속 스트리밍한다 — 파이프로 끊는다.
     ( cd "$ldir" && ./openmake_llm.sh start < /dev/null | cat ) || die "llm 기동 실패"
+    litellm_rerender "$env" "$ldir"
     litellm_pm2_start "$env" || true
     [[ -d "$bdir" ]] && bench_pm2_start "$bdir" "$env"
     [[ -f "$(proxy_dir)/caddy.d/$env.caddy" ]] && proxy_start_or_reload

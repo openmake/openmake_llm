@@ -4,7 +4,7 @@
 import type { NearbyGuidance, ProposableRubric, RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
 import type { RsiRejectionRepository } from '../../data/repositories/rsi-rejection-repository';
 import { getCriticMessages } from '../../prompts/rsi-critic';
-import { withBoundary } from '../../prompts/rsi-proposal';
+import { withBoundary, withToolName } from '../../prompts/rsi-proposal';
 import type { CandidateRecord } from '../candidate-types';
 import { createCritic, similarity, staticFindings } from '../critic';
 import type { RsiLlmCall } from '../llm-json';
@@ -81,6 +81,13 @@ describe('모델을 부르지 않는 검사', () => {
         expect(similarity(content, content)).toBe(1);
         expect(similarity('오래 걸리는 명령은 나눠 실행하고', content)).toBeGreaterThan(0.7);
         expect(similarity(other.content, content)).toBeLessThan(0.3);
+    });
+
+    it('도구 안내끼리는 앞에 붙는 도구 이름을 빼고 견준다', () => {
+        const [a, b] = ['표를 만들 때 단위를 적는다', '실패하면 멈춘다'];
+        const tool = 'workspace_document_search';
+        expect(similarity(withToolName(a, tool), withToolName(b, tool))).toBe(similarity(a, b));
+        expect(similarity(withToolName(a, tool), a)).toBe(1);
     });
 });
 
