@@ -71,10 +71,14 @@ describe('buildAssignmentsResponse — text.embed 실효 모델', () => {
         }
     });
 
-    it('전역 배정 → 개인 미배정 사용자는 상속(source global), 관리자는 actor-byok 표시', async () => {
+    it('전역 배정 → 개인 미배정 사용자는 상속(source global), 관리자는 외부 모델에만 actor-byok 표시', async () => {
         await putAssignment({ scope: GLOBAL_CAPABILITY_SCOPE, slotId: 'text.embed', admin: true, model: GLOBAL_EMBED });
         expect(await embedEffective('user')).toEqual({ slot: 'text.embed', fullId: GLOBAL_EMBED, source: 'global', status: expect.objectContaining({ state: 'unknown' }) });
-        expect(await embedEffective('global')).toEqual({ slot: 'text.embed', fullId: GLOBAL_EMBED, source: 'global', keyPolicy: 'actor-byok' });
+        expect(await embedEffective('global')).toEqual({ slot: 'text.embed', fullId: GLOBAL_EMBED, source: 'global' }); // 서버 모델은 사용자 키를 쓰지 않는다
+
+        mockStore.get(mockKey(GLOBAL_CAPABILITY_SCOPE, 'text.embed'))!.fullId = 'openrouter:fixture-embed';
+        clearGlobalCapabilityCache();
+        expect(await embedEffective('global')).toEqual({ slot: 'text.embed', fullId: 'openrouter:fixture-embed', source: 'global', keyPolicy: 'actor-byok' });
     });
 
     it('개인 배정은 전역보다 우선, 개인 삭제 → 전역 상속, 전역 삭제 → none (캐시 무효화 반영)', async () => {

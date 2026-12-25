@@ -31,11 +31,12 @@ import {
   Textarea,
 } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { enablePushSubscription, isPushRegistrationRejected, syncExistingPushSubscription } from "@/lib/push-subscribe";
 import { ApiClient } from "@/lib/api-client";
+import { readMyPreferences, saveMyPreferences } from "@/lib/my-preferences";
 import { isChatStyle, useAppStore, type ChatStyle } from "@/lib/store";
-import { fetchModels } from "@/lib/models-api";
+import { useChatModels } from "@/lib/use-chat-models";
 import { isFallbackStatus } from "@/lib/default-model-sync";
 import { cn } from "@/lib/utils";
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, isLocale, toBcp47 } from "@/i18n/config";
@@ -249,11 +250,7 @@ export default function SettingsPage() {
   // 게스트(비로그인)는 기본 모델만 사용 가능 — 외부 provider(Ollama/OpenRouter)는 가입 이용자 전용.
   const isGuest = !useAppStore((s) => s.auth.currentUser);
   const currentUserIdForModels = useAppStore((s) => s.auth.currentUser?.id ?? null);
-  const { data: modelsData } = useQuery({
-    queryKey: ["models", "chat", currentUserIdForModels ?? "guest"],
-    queryFn: () => fetchModels({ chatOnly: true }),
-    staleTime: 60_000,
-  });
+  const { data: modelsData } = useChatModels(activeTab === "model"); // 기본 모델을 고르는 탭에서만 쓴다
   // 기본 모델은 2단계 선택(provider → model)으로 노출 — components/model-picker.tsx 공용
   const allModels = modelsData?.models ?? [];
   const selection = modelsData?.defaultModelSelection ?? null;
@@ -452,10 +449,10 @@ export default function SettingsPage() {
       })
       .catch(() => { if (!controller.signal.aborted) setInstructionsError(true); });
 
-    void ApiClient.get<ApiSuccess<{ preferences: Record<string, unknown> }>>("/api/users/me/preferences", options)
-      .then((res) => {
+    void readMyPreferences(userId)
+      .then((mine) => {
         if (controller.signal.aborted) return;
-        const p = res.data?.preferences ?? {};
+        const p = mine?.preferences ?? {};
         const value: Preferences = {
           defaultModel: typeof p.defaultModel === "string" ? p.defaultModel : "default",
           responseStyle: isChatStyle(p.responseStyle) ? p.responseStyle : "default",
@@ -517,7 +514,7 @@ export default function SettingsPage() {
         }));
     }
     if (Object.keys(patch).length) {
-      operations.push(ApiClient.put("/api/users/me/preferences", patch).then(() => {
+      operations.push(saveMyPreferences(patch).then(() => {
         if (!isCurrentUser()) return;
         setSavedPreferences((saved) => saved?.userId === userId ? { userId, value: { ...saved.value, ...patch } } : saved);
         if (patch.defaultModel !== undefined) void queryClient.invalidateQueries({ queryKey: ["models"] });
