@@ -162,17 +162,22 @@ test('다섯 언어의 문구는 어떤 값이 와도 그려지고, 다른 언�
 });
 
 test('어느 화면에서든 틀린 값과 다 쓴 한도를 알린다', async () => {
-  const fields = Array.from({ length: 7 }, (_, i) => ({ field: `items.${i}.name`, issue: i === 0 ? 'too_small' : 'invalid_type', ...(i === 0 ? { minimum: 3 } : {}) }));
+  const fields = ['name', 'title', 'goal', 'tags', 'model', 'content'].map((field, i) => ({ field, issue: i === 0 ? 'too_small' : 'invalid_type', ...(i === 0 ? { minimum: 3 } : {}) }));
   assert.deepEqual(await texts('en',
     refused('BAD_REQUEST', '원문', { reason: 'INVALID_FIELDS', fields }),
+    refused('BAD_REQUEST', '원문', { reason: 'INVALID_FIELDS', fields: fields.slice(1, 3) }),
     refused('BAD_REQUEST', '원문', { reason: 'INVALID_FIELDS', fields: [{ field: '', issue: 'custom' }] }),
+    refused('BAD_REQUEST', '원문', { reason: 'INVALID_FIELDS', fields: [{ field: 'items.0.name', issue: 'invalid_type' }, { field: 'maxTurns', issue: 'too_big', maximum: 50 }] }),
     refused('BAD_REQUEST', '원문', { reason: 'INVALID_FIELDS', fields: [{ field: '', issue: 'custom' }, { field: 'name', issue: 'custom' }] }),
     refused('RATE_LIMITED', 'API quota exceeded (org_monthly): 5/5 tokens used', { reason: 'QUOTA_EXCEEDED', quotaType: 'org_monthly', retryAfter: 86_400 * 3 }, 429),
     refused('RATE_LIMITED', '일일 채팅 제한을 초과했습니다', { reason: 'DAILY_CHAT_LIMIT', limit: 100, retryAfter: 5 * 3600 }, 429),
   ), [
-    'Check these values: items.0.name (at least 3), items.1.name, items.2.name, items.3.name, and items.4.name.',
+    'Check these values: name (at least 3), title, goal, tags, model, and other values.',
+    'Check these values: title and goal.',
     "Some of the values you entered aren't valid.",
-    'Check these values: name.',
+    // 서버만 아는 이름은 적지 않는다
+    "Some of the values you entered aren't valid.",
+    'Check these values: name and other values.',
     "You've used up your organization's token budget for this month. (You can try again in about 3 days.)",
     "You've used all 100 of your chats for today. (You can try again in about 5 hours.)",
   ]);

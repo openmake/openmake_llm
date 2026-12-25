@@ -11,7 +11,7 @@ import { LINKED_LOGINS_KEY } from "@/components/settings/linked-logins";
 import { FieldError } from "@/components/ui/field-error";
 import { Button, Input } from "@/components/ui/primitives";
 import { ApiClient, ApiError } from "@/lib/api-client";
-import { NO_FORM_ERRORS, useFormErrors, type FormErrors, type FormShape } from "@/lib/form-errors";
+import { fieldChange, NO_FORM_ERRORS, useFormErrors, type FormErrors, type FormShape } from "@/lib/form-errors";
 import { loginHref } from "@/lib/login-return";
 import { cn } from "@/lib/utils";
 
@@ -66,14 +66,16 @@ export function PasswordForm() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<FormErrors<Field>["fields"]>({});
+  /** 양식 위의 글은 `message` 에 둔다 */
+  const [{ fields: fieldErrors }, setErrors] = useState<FormErrors<Field>>(NO_FORM_ERRORS);
+  const change = fieldChange(setErrors);
 
   const confirmed = options?.currentPasswordRequired === false;
   const askCurrent = !confirmed || knowsCurrent;
   const canSet = askCurrent || options.recentOAuthLogin === true;
 
   async function save() {
-    setFieldErrors(NO_FORM_ERRORS.fields);
+    setErrors(NO_FORM_ERRORS);
     if (newPassword !== confirmPassword) {
       setMessage({ text: t("password.mismatch"), ok: false });
       return;
@@ -99,7 +101,7 @@ export function PasswordForm() {
       const refusal = code ? REFUSALS[code] : undefined;
       if (refusal) queryClient.setQueryData<PasswordOptions>(OPTIONS_KEY, refusal.options);
       const { banner, fields } = refusal ? { banner: t(`password.${refusal.message}`), fields: {} } : formErrors(err, t("password.changeFailed"));
-      setFieldErrors(fields);
+      setErrors({ banner: null, fields });
       setMessage(banner === null ? null : { text: banner, ok: false });
     } finally {
       setSaving(false);
@@ -148,7 +150,7 @@ export function PasswordForm() {
                 autoComplete="current-password"
                 aria-label={t("password.current")}
                 value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
+                onChange={change("currentPassword", setCurrentPassword)}
                 placeholder="••••••••"
                 aria-invalid={fieldErrors.currentPassword ? true : undefined}
                 aria-describedby={fieldErrors.currentPassword ? `${errorId}-current` : undefined}
@@ -164,7 +166,7 @@ export function PasswordForm() {
               autoComplete="new-password"
               aria-label={t("password.new")}
               value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
+              onChange={change("newPassword", setNewPassword)}
               placeholder="••••••••"
               aria-invalid={fieldErrors.newPassword ? true : undefined}
               aria-describedby={fieldErrors.newPassword ? `${errorId}-new` : undefined}

@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { ArrowRight, LoaderCircle, CheckCircle2 } from "lucide-react";
 import Image from "next/image";
 import { ApiClient } from "@/lib/api-client";
-import { NO_FORM_ERRORS, useFormErrors, type FormErrors, type FormShape } from "@/lib/form-errors";
+import { fieldChange, NO_FORM_ERRORS, useFormErrors, type FormErrors, type FormShape } from "@/lib/form-errors";
 import { AuthField } from "@/components/auth/auth-field";
 import { Button } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
@@ -35,6 +35,7 @@ export default function SetupPage() {
   const [llmApiKey, setLlmApiKey] = useState("");
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<FormErrors<Field>>(NO_FORM_ERRORS);
+  const change = fieldChange(setErrors);
   const [done, setDone] = useState(false);
 
   useEffect(() => {
@@ -125,11 +126,11 @@ export default function SetupPage() {
           <h2 className="text-sm font-semibold text-fg">{t("adminSection")}</h2>
 
           <AuthField className="mt-3" label={t("emailLabel")} error={errors.fields.adminEmail}
-            type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
+            type="email" required value={email} onChange={change("adminEmail", setEmail)}
             placeholder="admin@example.com" />
 
           <AuthField className="mt-4" label={t("passwordLabel")} hint={t("passwordHint")} error={errors.fields.adminPassword}
-            type="password" required value={password} onChange={(e) => setPassword(e.target.value)}
+            type="password" required value={password} onChange={change("adminPassword", setPassword)}
             placeholder="••••••••" autoComplete="new-password" />
 
           <AuthField className="mt-3" label={t("passwordConfirmLabel")}
@@ -143,11 +144,11 @@ export default function SetupPage() {
           <p className="mt-1 text-[11px] text-faint">{t("llmOptionalHint")}</p>
 
           <AuthField className="mt-3" label={t("llmBaseUrlLabel")} error={errors.fields.llmBaseUrl}
-            type="url" value={llmBaseUrl} onChange={(e) => setLlmBaseUrl(e.target.value)}
+            type="url" value={llmBaseUrl} onChange={change("llmBaseUrl", setLlmBaseUrl)}
             placeholder="http://127.0.0.1:13401" />
 
           <AuthField className="mt-4" label={t("llmApiKeyLabel")} error={errors.fields.llmApiKey}
-            type="password" value={llmApiKey} onChange={(e) => setLlmApiKey(e.target.value)}
+            type="password" value={llmApiKey} onChange={change("llmApiKey", setLlmApiKey)}
             placeholder="sk-..." autoComplete="off" />
 
           <Button type="submit" disabled={loading} className="mt-6 w-full">

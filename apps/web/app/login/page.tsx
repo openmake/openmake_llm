@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { EXTERNAL_LINKS } from "@/lib/external-links";
-import { NO_FORM_ERRORS, useFormErrors, type FormErrors, type FormShape } from "@/lib/form-errors";
+import { fieldChange, NO_FORM_ERRORS, useFormErrors, type FormErrors, type FormShape } from "@/lib/form-errors";
 import { ArrowRight, LoaderCircle } from "lucide-react";
 import Image from "next/image";
 import type { ApiResponse } from "@openmake/shared-types";
@@ -38,6 +38,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<FormErrors<Field>>(NO_FORM_ERRORS);
+  const change = fieldChange(setErrors);
   // 비밀번호가 거절됐는지(401) — 소셜 로그인이 붙으면서 가입 때 비밀번호가 폐기된 계정일 수 있어 그 길을 안내한다.
   // 계정이 있는지는 알 수 없으므로 모든 401 에 같은 문구를 보인다.
   const [passwordRejected, setPasswordRejected] = useState(false);
@@ -178,7 +179,7 @@ export default function LoginPage() {
             type="email"
             required
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={change("email", setEmail)}
             placeholder="you@example.com"
           />
 
@@ -189,7 +190,7 @@ export default function LoginPage() {
             type="password"
             required
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={change("password", setPassword)}
             placeholder="••••••••"
           />
 

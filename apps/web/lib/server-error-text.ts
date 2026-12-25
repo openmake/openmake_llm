@@ -99,10 +99,17 @@ export function useServerText(): ServerTextFn {
     const either = new Intl.ListFormat(locale, { type: "disjunction" });
     const all = new Intl.ListFormat(locale, { type: "conjunction" });
     const rules = (p?: ServerErrorParams) => (Array.isArray(p?.rules) ? p.rules : []).filter((r) => t.has(`passwordRules.${r}`)).map((r) => t(`passwordRules.${r}`, { minLength: count(p?.minLength) }));
-    const values = (p?: ServerErrorParams) => invalidFields(p ?? {}).filter((f) => f.field).slice(0, SHOWN_FIELDS_MAX).map(({ field, issue, minimum, maximum }) => {
+    const valueText = ({ field, issue, minimum, maximum }: InvalidField) => {
       const bounded = (issue === "too_small" && minimum !== undefined) || (issue === "too_big" && maximum !== undefined);
-      return t("invalidValue", { field, issue: bounded ? issue : NONE, minimum: minimum ?? 0, maximum: maximum ?? 0 });
-    });
+      return t("invalidValue", { field: t(`fieldNames.${field}`), issue: bounded ? issue : NONE, minimum: minimum ?? 0, maximum: maximum ?? 0 });
+    };
+    const values = (p?: ServerErrorParams) => {
+      const invalid = invalidFields(p ?? {});
+      const known = invalid.filter((f) => f.field && t.has(`fieldNames.${f.field}`)).slice(0, SHOWN_FIELDS_MAX);
+      const shown = [...new Set(known.map(valueText))];
+      // 이름을 모르거나 넘치는 값이 더 있으면 있다고만 말한다. 아는 이름이 하나도 없으면 문구가 뭉뚱그려 말한다
+      return shown.length > 0 && known.length < invalid.length ? [...shown, t("otherValues")] : shown;
+    };
     const of = ({ code, message, status = 0, params }: CodedServerText): string => {
       const provider = text(params?.provider);
       const said = serverOrTranslated(translate, locale, { code, message: code === NO_SERVER_TEXT ? "" : message }, {
@@ -111,7 +118,7 @@ export function useServerText(): ServerTextFn {
         status, retry: status === 0 || status >= SERVER_FAULT ? "yes" : "no",
         kind: kinds([params?.modelKind])[0] ?? NONE, accepts: either.format(kinds(params?.acceptedKinds)) || NONE,
         limit: count(params?.limit), minAge: count(params?.minAge), quota: text(params?.quotaType) ?? NONE,
-        rules: all.format(rules(params)) || NONE, fields: all.format([...new Set(values(params))]) || NONE,
+        rules: all.format(rules(params)) || NONE, fields: all.format(values(params)) || NONE,
       }, KOREAN);
       const wait = count(params?.retryAfter);
       return wait ? t("withWait", { message: said, wait: waitText(wait, locale) }) : said;

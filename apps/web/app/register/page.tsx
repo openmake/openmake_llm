@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { ArrowRight, LoaderCircle } from "lucide-react";
 import { ApiClient } from "@/lib/api-client";
 import { gaEvent, GA_EVENTS } from "@/lib/analytics";
-import { NO_FORM_ERRORS, useFormErrors, type FormErrors, type FormShape } from "@/lib/form-errors";
+import { fieldChange, NO_FORM_ERRORS, useFormErrors, type FormErrors, type FormShape } from "@/lib/form-errors";
 import { AuthField } from "@/components/auth/auth-field";
 import { Button } from "@/components/ui/primitives";
 
@@ -29,6 +29,7 @@ export default function RegisterPage() {
   const [agreedToPrivacy, setAgreedToPrivacy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<FormErrors<Field>>(NO_FORM_ERRORS);
+  const change = fieldChange(setErrors);
 
   const submit = async () => {
     if (!agreedToTerms || !agreedToPrivacy) {
@@ -85,7 +86,7 @@ export default function RegisterPage() {
             type="text"
             required
             value={username}
-            onChange={(e) => setUsername(e.target.value)}
+            onChange={change("username", setUsername)}
             placeholder={t("namePlaceholder")}
           />
 
@@ -96,7 +97,7 @@ export default function RegisterPage() {
             type="email"
             required
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={change("email", setEmail)}
             placeholder="you@example.com"
           />
 
@@ -107,7 +108,7 @@ export default function RegisterPage() {
             type="password"
             required
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={change("password", setPassword)}
             placeholder="••••••••"
           />
 
@@ -118,7 +119,7 @@ export default function RegisterPage() {
             type="date"
             required
             value={birthDate}
-            onChange={(e) => setBirthDate(e.target.value)}
+            onChange={change("birthDate", setBirthDate)}
           />
 
           <div className="mt-4 space-y-2.5">

@@ -28,8 +28,8 @@ const SCREENS = {
 } as const satisfies Record<string, { page: ReactNode; post: string; inputs: readonly string[] }>;
 type Screen = keyof typeof SCREENS;
 
-/** 화면의 입력을 채워 보내고, 거절된 뒤의 글을 읽는다 */
-async function refusedOn(screen: Screen, locale: Locale, refusal: () => Response) {
+/** 화면의 입력을 채워 보내고, 거절된 뒤의 글을 읽는다. `edited` 를 주면 그 칸을 고친 뒤에 읽는다 */
+async function refusedOn(screen: Screen, locale: Locale, refusal: () => Response, edited?: string) {
   const { page, post, inputs } = SCREENS[screen];
   const v: View = await mount(
     <AppRouterContext.Provider value={router as never}>
@@ -54,6 +54,7 @@ async function refusedOn(screen: Screen, locale: Locale, refusal: () => Response
     const submit = doc.querySelector('button[type="submit"]') ?? [...doc.querySelectorAll('button')].at(-1)!;
     await v.click(submit);
     await v.until(() => doc.querySelector('[role="alert"]') !== null, '거절 안내');
+    if (edited) await v.type(elements[(inputs as readonly string[]).indexOf(edited)]!, 'u2@example.com');
     assert.deepEqual(v.intlErrors, []);
 
     const beside: Record<string, string> = {};
@@ -116,9 +117,43 @@ test('가입: 형식이 틀린 값은 저마다 제 칸 옆에, 양식에 없는
   assert.equal((await refusedOn('register', 'ko', several)).beside.password, '8자 이상 입력해 주세요.');
   assert.deepEqual(
     await refusedOn('register', 'en', invalid({ field: 'username', issue: 'custom' }, { field: 'consentLocale', issue: 'too_big', maximum: 10 })),
-    { above: ['Check these values: username and consentLocale (at most 10).'], beside: { username: "This value can't be used. Enter something else." } },
+    { above: ['Check these values: name and other values.'], beside: { username: "This value can't be used. Enter something else." } },
   );
+  // 모르는 이름은 서버가 부르는 이름이라 사람이 읽을 말이 아니다
+  assert.deepEqual(await refusedOn('register', 'de', invalid({ field: 'consentLocale', issue: 'too_big', maximum: 10 })), { above: [messages.de.serverErrors.codes.INVALID_FIELDS.match(/none \{([^}]*)\}/)![1]], beside: {} });
   assert.deepEqual(await refusedOn('register', 'en', invalid()), { above: ["Some of the values you entered aren't valid."], beside: {} });
+});
+
+test('서버만 까닭을 아는 지적이면 칸 옆의 글로 뭉뚱그리지 않고 서버의 글도 위에 남긴다', async () => {
+  const said = 'username: 사용자명에 HTML 태그 형태의 입력은 허용되지 않습니다';
+  const refusal = (...fields: object[]) => because(400, 'BAD_REQUEST', said, 'INVALID_FIELDS', { fields });
+  const custom = { field: 'username', issue: 'custom' };
+  const { text } = messages.ko.serverErrors.field.format;
+  assert.deepEqual(await refusedOn('register', 'ko', refusal(custom)), { above: [said], beside: { username: text } });
+  // 아는 지적과 섞여 와도 남긴다. 한 칸에 둘이면 칸 옆에는 고칠 수 있는 말을 적는다
+  assert.deepEqual(await refusedOn('register', 'ko', refusal({ field: 'email', issue: 'invalid_format' }, custom)), { above: [said], beside: { username: text, email: '올바른 이메일 주소를 입력해 주세요.' } });
+  assert.deepEqual(await refusedOn('register', 'ko', refusal(custom, { field: 'username', issue: 'too_small', minimum: 3 })), { above: [said], beside: { username: '3자 이상 입력해 주세요.' } });
+  // 갈래가 없는 칸의 형식과, 한계를 알려 주지 않은 길이도 칸 옆의 글로는 다 말하지 못한다
+  for (const vague of [{ field: 'username', issue: 'invalid_format' }, { field: 'username', issue: 'too_small' }, { field: 'username', issue: 'too_big' }]) {
+    assert.deepEqual(await refusedOn('register', 'ko', refusal(vague)), { above: [said], beside: { username: text } }, vague.issue);
+  }
+});
+
+test('틀린 값이 다른 까닭과 함께 오면 그 까닭을 위에 남긴다', async () => {
+  const fields = [{ field: 'email', issue: 'invalid_format' }];
+  const beside = { email: 'Enter a valid email address.' };
+  assert.deepEqual(await refusedOn('register', 'en', because(400, 'BAD_REQUEST', '원문', 'CURRENT_PASSWORD_INCORRECT', { fields })), { above: ['The current password is incorrect.'], beside });
+  assert.deepEqual(await refusedOn('register', 'en', because(400, 'BAD_REQUEST', '서버의 글입니다', 'LATER_REASON', { fields })), { above: ['서버의 글입니다'], beside });
+});
+
+test('칸의 오류는 그 칸을 고치면 사라지고 다른 칸의 것은 남는다', async () => {
+  const both = (...names: string[]) => invalid(...names.map((field) => ({ field, issue: 'too_small', minimum: 1 })));
+  for (const [screen, ...names] of [['login', 'email', 'password'], ['register', 'username', 'email', 'password', 'birthDate'], ['setup', 'adminEmail', 'adminPassword', 'llmBaseUrl', 'llmApiKey'], ['password', 'currentPassword', 'newPassword']] as const) {
+    for (const edited of names) {
+      const { above, beside } = await refusedOn(screen, 'en', both(...names), edited);
+      assert.deepEqual([above, Object.keys(beside)], [[], names.filter((n) => n !== edited)], `${screen} ${edited}`);
+    }
+  }
 });
 
 test('첫 실행 설정과 비밀번호 변경도 같은 길이다', async () => {
