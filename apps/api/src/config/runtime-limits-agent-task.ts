@@ -534,8 +534,11 @@ export const AGENT_TASK_LIMITS = {
     DYNAMIC_TOOLS_EMBED_FILL_CONCURRENCY: positiveInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_FILL_CONCURRENCY, 2),
     /** 사용자·모델마다 도구 목록을 채우는 데 하루에 쓸 호출 수(호출 하나가 도구 64개, 기본 40 = 2,560개). 모자란 것을 다 채울 만큼
      *  남지 않았으면 키워드로 고른다 — 큰 목록, 서로 밀어내기, 바뀌는 설명으로 사용자의 비용이 끝없이 늘지 않게.
-     *  서버가 가진 모델(local-llm)에는 두지 않는다. */
+     *  서버가 가진 모델(local-llm)은 아래 값을 쓴다. */
     DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS: positiveInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS, 40),
+    /** 서버가 가진 모델(local-llm)로 채울 때의 하루 호출 수(기본 400 = 25,600개) — 청구되지는 않지만, 큰 목록이나 바뀌는 설명을 가진
+     *  몇 사람이 임베딩 서버를 내내 차지하지 않게. */
+    DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS_LOCAL: positiveInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS_LOCAL, 400),
     /** 기다리는 작업 없이 뒤에서 채울 때 호출 사이의 간격(ms, 기본 1000) — 같은 모델·키를 쓰는 다른 기능의 호출 한도를 다 쓰지 않게. */
     DYNAMIC_TOOLS_EMBED_FILL_GAP_MS: positiveInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_FILL_GAP_MS, 1000),
     /** 턴 중간 체크포인트(Phase 6-4) — 도구 결과 단위로도 checkpoint 저장. 재시작이 턴 중간에
