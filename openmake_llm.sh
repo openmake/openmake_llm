@@ -869,7 +869,7 @@ gateway_config_plan() { # $1=config $2=NEW $3=앵커 $4=OLD(공백 구분) $5=�
         END { if (!has && !found) exit 3 }' "$1" "$1" > "$5"
 }
 
-# 편집한 config 를 js-yaml 로 읽어 본다 — model_list 가 비지 않은 배열, model_name 중복 없음(order 가 저마다 다른 주·예비 배포는 된다), NEW 항목이 정확히 하나이고 upstream 이
+# 편집한 config 를 js-yaml 로 읽어 본다 — model_list 가 비지 않은 배열, model_name 중복 없음(같은 upstream 모델의 주·예비 배포 둘은 된다 — order 가 서로 다른 1 이상의 정수), NEW 항목이 정확히 하나이고 upstream 이
 # openai/NEW, 항목 수 = 원본 + (0|1). 실패하면 사유 한 줄을 출력하고 rc 1(node·js-yaml 이 없으면 rc 2).
 gateway_config_validate() { # $1=편집한 파일 $2=NEW $3=원본 config
     command -v node >/dev/null 2>&1 || { printf 'node 없음'; return 2; }
@@ -881,9 +881,13 @@ gateway_config_validate() { # $1=편집한 파일 $2=NEW $3=원본 config
         const [file, name, orig] = process.argv.slice(1), doc = load(file), before = load(orig);
         const list = doc && doc.model_list, n0 = before && Array.isArray(before.model_list) ? before.model_list.length : -1;
         if (!Array.isArray(list) || list.length === 0) fail("model_list 가 비었거나 배열이 아님");
-        const orders = new Map();
-        for (const x of list) { const n = String(x?.model_name); orders.set(n, [...(orders.get(n) ?? []), x?.litellm_params?.order]); }
-        for (const o of orders.values()) if (o.length > 1 && !(o.every(Number.isInteger) && new Set(o).size === o.length)) fail("model_name 중복");
+        const byName = new Map();
+        for (const x of list) { const n = String(x?.model_name); byName.set(n, [...(byName.get(n) ?? []), x?.litellm_params ?? {}]); }
+        for (const [n, p] of byName) {
+            if (p.length === 1) continue;
+            if (p.length > 2 || !p.every((x) => Number.isInteger(x.order) && x.order > 0) || p[0].order === p[1].order) fail("model_name 중복");
+            if (p[0].model !== p[1].model) fail(n + " 의 주·예비 배포가 서로 다른 모델");
+        }
         const hit = list.filter((x) => x && String(x.model_name) === name);
         if (hit.length !== 1) fail(name + " 항목이 " + hit.length + "개");
         if (!hit[0].litellm_params || hit[0].litellm_params.model !== "openai/" + name) fail(name + " 항목의 upstream 이 openai/" + name + " 이 아님");

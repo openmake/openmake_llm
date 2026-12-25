@@ -132,6 +132,20 @@ describe('호출 결과', () => {
         expect(embedModelStatus(te()).state).toBe('ok');
     });
 
+    it('답이 없어 쉬는 것은 다른 기능의 호출이 성공하면 풀리고, 실패하면 그대로다', async () => {
+        const until = T0 + CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS;
+        noteEmbedProblem(te(), { reason: 'timeout', until }); // 도구 선별만 쉰다
+        await call(te(), http(503));
+        expect(embedModelStatus(te())).toMatchObject({ state: 'resting', reason: 'timeout', until: at(until - T0) });
+        await call(te());
+        expect(embedModelStatus(te())).toEqual({ ...NONE, state: 'ok' });
+    });
+
+    it('게이트웨이가 서버를 모두 쉬게 한 429 를 한도라고 하지 않는다', async () => {
+        await call(te('u1', { costOwner: 'local' }), http(429, { 'retry-after': '60' }));
+        expect(embedModelStatus(te('u1', { costOwner: 'local' }))).toMatchObject({ state: 'resting', reason: 'upstream_error', until: null });
+    });
+
     it('쉬는 중이어도 새로 막힌 까닭은 받는다', async () => {
         await call(te(), http(429));
         noteEmbedProblem(te(), { reason: 'key_rejected', until: Date.now() + MIN });
@@ -262,16 +276,16 @@ describe('도구 목록 채우기', () => {
         expect(callJsonMock).not.toHaveBeenCalled();
     });
 
-    it('서버가 가진 모델은 한도가 없다고 보이고, 캐시 상한보다 큰 목록만 너무 크다고 한다', async () => {
+    it('서버가 가진 모델은 따로 둔 큰 한도로 세고, 캐시 상한보다 큰 목록은 너무 크다고 한다', async () => {
         const local = { costOwner: 'local' };
         resolveMock.mockResolvedValue(target(local));
         void run(257); // 5묶음 — 한도 4 를 넘는다
         await pass(10_000);
-        expect(embedModelStatus(te('u1', local))).toEqual({ ...NONE, state: 'ok', fill: { done: 257, total: 257 } });
+        expect(embedModelStatus(te('u1', local))).toEqual({ ...NONE, state: 'ok', fill: { done: 257, total: 257 }, budget: { used: 5, limit: 400 } });
         set('DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS', 9);
         await run(10, 'big');
-        await pass(0); // 너무 큰 목록은 작업을 붙잡지 않고 뒤에서 남긴다
-        expect(embedModelStatus(te('u1', local))).toMatchObject({ state: 'too_large', budget: null });
+        await pass(0); // 이 목록은 뒤에서 남긴다
+        expect(embedModelStatus(te('u1', local))).toMatchObject({ state: 'too_large', budget: { used: 5, limit: 400 } });
     });
 
     it('다 채운 목록은 여러 목록을 합쳐 상한을 넘었어도 너무 크다고 하지 않는다', async () => {

@@ -121,6 +121,12 @@ const blocks = new Map<string, Block>();
 
 /** 다시 불러도 한동안 같은 답이 오는 상태(권한 없음·없는 모델·한도) — 입력 탓일 수 있는 400·413·422 와 금방 풀릴 수 있는 5xx 는 기억하지 않는다 */
 const BLOCKED_STATUSES: ReadonlyMap<number, EmbedModelProblemReason> = new Map([[403, 'forbidden'], [404, 'not_found'], [429, 'rate_limited']]);
+/**
+ * 서버가 가진 모델(costOwner local)의 429 는 한도가 아니다 — 게이트웨이가 임베딩 서버 둘을 다 쉬게 하는 동안 주는 답이고, 보내지 않고 바로 돌아온다.
+ * 기억하면 서버가 돌아온 뒤에도 모든 사용자가 함께 막히므로 기억하지 않는다.
+ */
+const isBlocked = (err: unknown, t: CapabilityTarget): err is HttpCallError & { status: number } =>
+    err instanceof HttpCallError && err.kind === 'http' && err.status !== undefined && BLOCKED_STATUSES.has(err.status) && !(err.status === 429 && t.costOwner === 'local');
 const blockProblem = (b: Block): { reason: EmbedModelProblemReason; at: number; until: number } =>
     ({ reason: BLOCKED_STATUSES.get(b.status) ?? 'upstream_error', at: b.at, until: b.until });
 
@@ -207,7 +213,7 @@ export async function embedTexts(
             noteRejected(key, now);
             noteEmbedProblem(t, { reason: 'key_rejected', at: now, until: now + CAPABILITY_LIMITS.EMBED_KEY_REJECT_MEMO_MS });
             logger.warn(`임베딩 키 거절 기록: user=${t.actorUserId} provider=${target.providerId} — ${CAPABILITY_LIMITS.EMBED_KEY_REJECT_MEMO_MS}ms 동안 호출하지 않는다`);
-        } else if (err instanceof HttpCallError && err.kind === 'http' && err.status !== undefined && BLOCKED_STATUSES.has(err.status)) {
+        } else if (isBlocked(err, target)) {
             noteEmbedProblem(t, blockProblem(noteBlocked(blockKey, err.status, err, Date.now())));
         } else {
             const reason = otherProblem(err, opts.signal?.aborted === true);
