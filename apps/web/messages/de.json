@@ -4842,11 +4842,26 @@
           "passed": "Bestanden.",
           "notPassed": "Nicht bestanden, oder die Aufzeichnung ist unvollständig.",
           "below": "{value} (muss unter {limit} liegen)",
-          "cost": "Token {tokens} (muss unter {tokensLimit} liegen) · Latenz {latency} (muss unter {latencyLimit} liegen)",
-          "costUnknown": "Token oder Latenz konnten nicht gemessen werden.",
           "notChecked": "Der Server konnte dies nicht prüfen. Die abschließende Prüfung klärt es.",
           "ring0Same": "Wie beim Pilotlauf. Ein Server-Update kann das ändern.",
-          "ring0Changed": "Hat sich seit dem Pilotlauf geändert. Es muss ab dem Pilotlauf neu gemessen werden."
+          "ring0Changed": "Hat sich seit dem Pilotlauf geändert. Es muss ab dem Pilotlauf neu gemessen werden.",
+          "repeated": "Dies ist der letzte von {count} Pilotläufen, die mit demselben Plan abgeschlossen wurden.",
+          "tokens": "Token {value} (muss unter {limit} liegen)",
+          "latency": "Latenz {value} (muss unter {limit} liegen)",
+          "tokensUnknown": "Token nicht gemessen",
+          "latencyUnknown": "Latenz nicht gemessen"
+        },
+        "unnamed": "Bedingung ohne Namen",
+        "samePlan": "Die versiegelte Bewertung akzeptiert nur einen Pilotlauf, der mit demselben Plan wie oben abgeschlossen wurde.",
+        "preflight": "Anzahl der versiegelten Läufe, Budget und Arbeitsverzeichnis werden hier nicht geprüft. Prüfen Sie sie mit diesem Befehl.",
+        "stop": {
+          "not_finished": "Der Pilotlauf wurde nicht bis zum Ende ausgeführt.",
+          "not_measured": "Ein für die Entscheidung nötiger Wert fehlt, oder die Schwankung der Ergebnisse ist unbekannt.",
+          "safety_worse": "Fälle mit mehr Sicherheitsverstößen: {measured}.",
+          "regressed": "Die Ergebnisse sind schlechter als die Basis.",
+          "no_gain": "Die Ergebnisse sind nicht besser als die Basis.",
+          "too_few_net_fixes": "Netto-Behebungen: {measured}. Nötig sind mindestens {needed}.",
+          "weak_signal": "Die Verbesserung beträgt das {measured}-Fache des Standardfehlers und könnte Zufall sein. Nötig ist mindestens das {needed}-Fache."
         }
       }
     },

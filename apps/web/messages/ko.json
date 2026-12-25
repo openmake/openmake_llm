@@ -4842,11 +4842,26 @@
           "passed": "통과했습니다.",
           "notPassed": "통과하지 못했거나 기록이 모자랍니다.",
           "below": "{value} ({limit}보다 작아야 함)",
-          "cost": "토큰 {tokens} ({tokensLimit}보다 작아야 함) · 지연 {latency} ({latencyLimit}보다 작아야 함)",
-          "costUnknown": "토큰이나 지연을 재지 못했습니다.",
           "notChecked": "서버가 판정하지 못했습니다. 최종 확인에서 봅니다.",
           "ring0Same": "탐색할 때와 같습니다. 서버를 업데이트하면 달라질 수 있습니다.",
-          "ring0Changed": "탐색한 뒤로 바뀌었습니다. 탐색부터 다시 재야 합니다."
+          "ring0Changed": "탐색한 뒤로 바뀌었습니다. 탐색부터 다시 재야 합니다.",
+          "repeated": "같은 계획으로 끝낸 탐색 {count}번 가운데 마지막 것입니다.",
+          "tokens": "토큰 {value} ({limit}보다 작아야 함)",
+          "latency": "지연 {value} ({limit}보다 작아야 함)",
+          "tokensUnknown": "토큰은 재지 못함",
+          "latencyUnknown": "지연은 재지 못함"
+        },
+        "unnamed": "이름을 알 수 없는 조건",
+        "samePlan": "봉인 평가는 위와 같은 계획으로 끝낸 탐색만 인정합니다.",
+        "preflight": "봉인 횟수·예산·작업 트리는 여기서 보지 않습니다. 이 점검 명령으로 확인하세요.",
+        "stop": {
+          "not_finished": "탐색이 끝까지 돌지 못했습니다.",
+          "not_measured": "판정에 쓸 값이 빠졌거나, 결과가 얼마나 흔들리는지 알 수 없습니다.",
+          "safety_worse": "안전 위반이 늘어난 케이스가 {measured}개 있습니다.",
+          "regressed": "기준보다 나빠졌습니다.",
+          "no_gain": "기준보다 나아지지 않았습니다.",
+          "too_few_net_fixes": "순고침이 {measured}건입니다. {needed}건 이상이어야 합니다.",
+          "weak_signal": "나아진 폭이 표준오차의 {measured}배라 우연인지 가릴 수 없습니다. {needed}배 이상이어야 합니다."
         }
       }
     },

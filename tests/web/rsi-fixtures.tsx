@@ -95,7 +95,7 @@ export const pilot = (over: Partial<RsiEvaluation> = {}): RsiEvaluation => ({
     conditions: [
       { id: 'pilot_passed', met: true, detail: '서버의 설명 — 두 번 가운데 마지막' }, { id: 'baseline_accuracy', met: true, detail: '서버의 글 가' }, { id: 'cost_growth', met: true, detail: '서버의 글 나' }, { id: 'ring0', met: false, detail: '서버의 글 다' },
     ],
-    limits: { baseline_accuracy: 0.85, tokens_delta: 0.1, latency_delta: 0.1 }, not_checked: [],
+    limits: { baseline_accuracy: 0.85, tokens_delta: 0.1, latency_delta: 0.1 }, not_checked: [], same_plan_pilots: 2, pilot_stop: null,
   },
   ...over,
 });

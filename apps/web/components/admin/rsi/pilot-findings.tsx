@@ -2,9 +2,8 @@
 
 /**
  * 탐색이 알려 준 것 — 어떤 글로도 통과할 수 없었던 까닭과, 그 탐색으로 봉인을 열 조건.
- * 서버의 글(reason·detail)은 한국어뿐이라 조건의 이름(id)과 수로 화면의 말을 만든다. 수로 옮길 수 없는 것만 서버의 글을 그대로 보인다:
- * 탐색을 통과하지 못한 까닭과 몇 번 쟀는지, 그리고 모르는 조건.
- * 조건이 다 맞아도 열어도 된다고 적지 않는다 — 횟수·예산·작업 트리는 평가 명령이 본다.
+ * 서버의 글(reason·detail)은 한국어뿐이라 조건의 이름(id)과 코드, 수로 화면의 말을 만든다. 모르는 조건이나 코드일 때만 서버의 글을 그대로 보인다.
+ * 조건이 다 맞아도 열어도 된다고 적지 않는다 — 횟수·예산·작업 트리는 점검 명령(PREFLIGHT)이 본다.
  */
 import { Fragment } from "react";
 import { StatusBadge } from "@/components/ui/primitives";
@@ -12,9 +11,7 @@ import type { RsiEvaluation } from "@/lib/rsi-admin";
 import { UntrustedText, useRsiFormat } from "./rsi-ui";
 
 const FINAL_CHECK = "npm run eval:rsi -- … --stage check-open-conditions";
-/** 서버(evaluation/rsi/opening-conditions)와 같은 반올림 여유 — 기준과 같은 값은 아래가 아니다 */
-const ROUNDING = 1e-9;
-const isBelow = (value: number | undefined, limit: number | undefined): boolean => typeof value === "number" && typeof limit === "number" && value < limit - ROUNDING;
+const PREFLIGHT = "npm run eval:rsi -- … --stage preflight";
 
 export function PilotFindings({ evaluations }: { evaluations: RsiEvaluation[] }) {
   return evaluations.map((e, i) => (
@@ -37,20 +34,31 @@ function NoHeadroom({ evaluation, headroom }: { evaluation: RsiEvaluation; headr
 }
 
 function OpeningConditions({ evaluation, opening }: { evaluation: RsiEvaluation; opening: NonNullable<RsiEvaluation["opening"]> }) {
-  const { t, label, int, pct, change, date } = useRsiFormat();
+  const { t, label, int, dec, pct, change, date } = useRsiFormat();
   const { limits, conditions, plan } = opening;
   const unknown = opening.not_checked ?? [];
   const { metrics, headroom } = evaluation;
-  // 비용을 재지 못한 탐색은 증가가 0 으로 적혀 있다 — 어긋났는데 둘 다 기준 아래면 잰 값이 아니다
-  const costInLimits = isBelow(metrics?.tokens_delta, limits?.tokens_delta) && isBelow(metrics?.latency_delta, limits?.latency_delta);
+  const stop = opening.pilot_stop;
+  const stopKey = stop && `evaluation.opening.stop.${stop.code}`;
+  const stopText = stopKey && t.has(stopKey) ? t(stopKey, { measured: dec(stop.measured), needed: dec(stop.needed) }) : null;
+  const pilots = opening.same_plan_pilots;
+  const growth = (kind: "tokens" | "latency"): string => {
+    const value = metrics?.[`${kind}_delta`];
+    // 재지 못한 증가는 null 이다 — 0% 로 적지 않는다
+    return typeof value === "number" ? t(`evaluation.opening.detail.${kind}`, { value: change(value), limit: change(limits?.[`${kind}_delta`]) }) : t(`evaluation.opening.detail.${kind}Unknown`);
+  };
   const details: Record<string, (met: boolean) => string> = {
-    pilot_passed: (met) => t(`evaluation.opening.detail.${met ? "passed" : "notPassed"}`),
+    pilot_passed: (met) => [
+      met ? t("evaluation.opening.detail.passed") : stopText ?? t("evaluation.opening.detail.notPassed"),
+      ...(pilots && pilots > 1 ? [t("evaluation.opening.detail.repeated", { count: int(pilots) })] : []),
+    ].join(" "),
     baseline_accuracy: () => t("evaluation.opening.detail.below", { value: pct(headroom?.baseline_accuracy), limit: pct(limits?.baseline_accuracy) }),
-    cost_growth: (met) => (!metrics || (!met && costInLimits) ? t("evaluation.opening.detail.costUnknown") : t("evaluation.opening.detail.cost", {
-      tokens: change(metrics.tokens_delta), tokensLimit: change(limits?.tokens_delta), latency: change(metrics.latency_delta), latencyLimit: change(limits?.latency_delta),
-    })),
+    cost_growth: () => `${growth("tokens")} · ${growth("latency")}`,
     ring0: (met) => t(`evaluation.opening.detail.${met ? "ring0Same" : "ring0Changed"}`),
   };
+  /** 화면의 말로 다 옮겼는가 — 까닭의 코드나 잰 횟수가 없는 서버도 있다 */
+  const explained = (id: string, met: boolean) => Object.hasOwn(details, id) && (id !== "pilot_passed" || (met ? pilots !== undefined : stopText !== null));
+  const name = (id: string) => (id ? label("evaluation.opening.conditions", id) : t("evaluation.opening.unnamed"));
   const unmet = conditions.filter((c) => c.met !== true).length;
   // 판정하지 못한 조건이 있으면 나머지가 모두 맞아도 맞는다고 적지 않는다
   const summary = unmet > 0 ? t("evaluation.opening.someUnmet", { count: int(unmet) })
@@ -71,11 +79,11 @@ function OpeningConditions({ evaluation, opening }: { evaluation: RsiEvaluation;
         {conditions.map((c, i) => (
           <li key={i} data-opening={c.id} data-met={c.met === true} className="border-b border-border py-2">
             <div className="flex items-center justify-between gap-2 text-sm text-fg">
-              <UntrustedText text={label("evaluation.opening.conditions", c.id)} />
+              <UntrustedText text={name(c.id)} />
               <StatusBadge tone={c.met === true ? "success" : "warning"} label={t(c.met === true ? "evaluation.opening.met" : "evaluation.opening.unmet")} />
             </div>
             {Object.hasOwn(details, c.id) && <p className="mt-0.5 text-fg-2">{details[c.id](c.met === true)}</p>}
-            {(c.id === "pilot_passed" || !Object.hasOwn(details, c.id)) && c.detail && (
+            {!explained(c.id, c.met === true) && c.detail && (
               <p className="mt-0.5 text-muted">{t("evaluation.opening.serverNote")} <UntrustedText text={c.detail} /></p>
             )}
           </li>
@@ -83,7 +91,7 @@ function OpeningConditions({ evaluation, opening }: { evaluation: RsiEvaluation;
         {unknown.map((id) => (
           <li key={id} data-opening={id} data-met="unknown" className="border-b border-border py-2">
             <div className="flex items-center justify-between gap-2 text-sm text-fg">
-              <UntrustedText text={label("evaluation.opening.conditions", id)} />
+              <UntrustedText text={name(id)} />
               <StatusBadge tone="neutral" label={t("evaluation.opening.unknown")} />
             </div>
             <p className="mt-0.5 text-fg-2">{t("evaluation.opening.detail.notChecked")}</p>
@@ -91,8 +99,11 @@ function OpeningConditions({ evaluation, opening }: { evaluation: RsiEvaluation;
         ))}
       </ul>
       <p className="mt-2 font-medium text-fg">{summary}</p>
+      <p className="mt-1 text-fg-2">{t("evaluation.opening.samePlan")}</p>
       <p className="mt-1 text-fg-2">{t("evaluation.opening.finalCheck")}</p>
       <code className="mt-1 block break-words rounded bg-surface-2 px-2 py-1 font-mono text-fg">{FINAL_CHECK}</code>
+      <p className="mt-1 text-fg-2">{t("evaluation.opening.preflight")}</p>
+      <code className="mt-1 block break-words rounded bg-surface-2 px-2 py-1 font-mono text-fg">{PREFLIGHT}</code>
     </section>
   );
 }

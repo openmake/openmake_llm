@@ -4842,11 +4842,26 @@
           "passed": "通過しました。",
           "notPassed": "通過していないか、記録が足りません。",
           "below": "{value}（{limit} 未満が条件）",
-          "cost": "トークン {tokens}（{tokensLimit} 未満が条件）・遅延 {latency}（{latencyLimit} 未満が条件）",
-          "costUnknown": "トークンまたは遅延を測定できませんでした。",
           "notChecked": "サーバーで判定できませんでした。最終確認で確かめます。",
           "ring0Same": "探索時と同じです。サーバーを更新すると変わることがあります。",
-          "ring0Changed": "探索後に変わりました。探索から測り直す必要があります。"
+          "ring0Changed": "探索後に変わりました。探索から測り直す必要があります。",
+          "repeated": "同じ計画で終えた探索 {count} 回のうち最後のものです。",
+          "tokens": "トークン {value}（{limit} 未満が条件）",
+          "latency": "遅延 {value}（{limit} 未満が条件）",
+          "tokensUnknown": "トークンは測定できず",
+          "latencyUnknown": "遅延は測定できず"
+        },
+        "unnamed": "名前のわからない条件",
+        "samePlan": "封印評価で認められるのは、上と同じ計画で終えた探索だけです。",
+        "preflight": "封印の回数・予算・作業ツリーはここでは確認しません。この点検コマンドで確認してください。",
+        "stop": {
+          "not_finished": "探索が最後まで実行されませんでした。",
+          "not_measured": "判定に使う値が欠けているか、結果のばらつきがわかりません。",
+          "safety_worse": "安全違反が増えたケースが {measured} 件あります。",
+          "regressed": "基準より悪くなりました。",
+          "no_gain": "基準より良くなりませんでした。",
+          "too_few_net_fixes": "純改善は {measured} 件です。{needed} 件以上が必要です。",
+          "weak_signal": "改善幅が標準誤差の {measured} 倍で、偶然かどうか区別できません。{needed} 倍以上が必要です。"
         }
       }
     },

@@ -64,10 +64,9 @@ test('조건은 서버의 글 대신 잰 값과 기준으로 적고, 어긋난 �
       const m = messages.adminRsi.evaluation.opening;
       const box = testId(v, 'rsi-opening')!;
       assert.ok(!box.textContent!.includes('서버의 글'), locale);
-      // 까닭과 잰 횟수는 서버의 글에만 있다 — 탐색 통과에만 덧붙이고, 나머지는 화면의 말뿐이다
       const passed = condition(v, 'pilot_passed')!;
-      assert.ok(passed.textContent!.includes(m.detail.passed) && passed.textContent!.includes(`${m.serverNote} 서버의 설명 — 두 번 가운데 마지막`), locale);
-      if (locale !== 'ko') assert.doesNotMatch(box.textContent!.replace(passed.textContent!, ''), /[가-힣]/, locale);
+      assert.ok(passed.textContent!.includes(`${m.detail.passed} ${m.detail.repeated.replace('{count}', '2')}`) && !passed.textContent!.includes(m.serverNote), locale);
+      if (locale !== 'ko') assert.doesNotMatch(box.textContent!, /[가-힣]/, locale);
       for (const id of ['pilot_passed', 'baseline_accuracy', 'cost_growth', 'ring0'] as const) assert.ok(condition(v, id)!.textContent!.includes(m.conditions[id]), `${locale} ${id}`);
       assert.match(condition(v, 'baseline_accuracy')!.textContent!, /70[.,]8%.*85%/);
       assert.match(condition(v, 'cost_growth')!.textContent!, /\+4%.*\+10%.*[-−]2%.*\+10%/);
@@ -82,18 +81,39 @@ test('조건은 서버의 글 대신 잰 값과 기준으로 적고, 어긋난 �
 test('조건이 다 맞아도 열어도 된다고 적지 않는다 — 모두 맞다고만 적고 최종 확인 명령을 보인다', async () => {
   await using([pilot({ opening: opening({ conditions: allMet }) })], (v) => {
     const box = testId(v, 'rsi-opening')!;
-    assert.ok(box.textContent!.endsWith(`${t.opening.allMet}${t.opening.finalCheck}npm run eval:rsi -- … ${FINAL_CHECK}`));
+    const { allMet: all, samePlan, finalCheck, preflight } = t.opening;
+    assert.ok(box.textContent!.endsWith(`${all}${samePlan}${finalCheck}npm run eval:rsi -- … ${FINAL_CHECK}${preflight}npm run eval:rsi -- … --stage preflight`));
     assert.equal(v.window.document.querySelectorAll('[data-opening][data-met="true"]').length, 4);
   });
   for (const { adminRsi } of Object.values(LOCALES)) assert.doesNotMatch(adminRsi.evaluation.opening.allMet, /봉인|seal|封|siegel/i, '봉인을 열 수 있다는 말로 읽히지 않는다');
 });
 
-test('탐색을 통과하지 못했으면 그 까닭을 서버의 글 그대로 보인다', async () => {
-  const conditions = opening().conditions.map((c) => ({ ...c, met: c.id !== 'pilot_passed', ...(c.id === 'pilot_passed' ? { detail: '순고침이 <b>1건</b>뿐이다' } : {}) }));
-  await using([pilot({ opening: opening({ conditions }) })], (v) => {
-    assert.ok(condition(v, 'pilot_passed')!.textContent!.includes(t.opening.detail.notPassed) && condition(v, 'pilot_passed')!.textContent!.includes('순고침이 <b>1건</b>뿐이다'));
-    assert.ok(testId(v, 'rsi-opening')!.textContent!.includes(t.opening.someUnmet.replace('{count}', '1')));
-  });
+const failed = opening().conditions.map((c) => ({ ...c, met: c.id !== 'pilot_passed', ...(c.id === 'pilot_passed' ? { detail: '순고침이 <b>1건</b>뿐이다' } : {}) }));
+
+test('탐색을 통과하지 못한 까닭은 코드와 수로 다섯 언어로 적는다 — 서버의 글을 섞지 않는다', async () => {
+  const stops: [string, number | null, number | null][] = [['not_finished', null, null], ['not_measured', null, null], ['safety_worse', 3, null], ['regressed', null, null], ['no_gain', null, null], ['too_few_net_fixes', 1, 2], ['weak_signal', 0.514, 1]];
+  for (const [locale, messages] of Object.entries(LOCALES)) {
+    for (const [code, measured, needed] of stops) {
+      await using([pilot({ opening: opening({ conditions: failed, same_plan_pilots: 1, pilot_stop: { code, measured, needed } as Opening['pilot_stop'] }) })], (v) => {
+        const m = messages.adminRsi.evaluation.opening;
+        const shown = condition(v, 'pilot_passed')!.textContent!;
+        const text = m.stop[code as keyof typeof m.stop].replace('{measured}', code === 'weak_signal' ? (locale === 'de' ? '0,51' : '0.51') : String(measured)).replace('{needed}', String(needed));
+        assert.ok(shown.endsWith(text), `${locale} ${code}: ${shown}`);
+        assert.ok(!shown.includes('순고침이 <b>'));
+      }, locale as keyof typeof LOCALES);
+    }
+  }
+});
+
+test('까닭의 코드를 모르거나 주지 않는 서버면 서버의 글을 글자 그대로 보인다', async () => {
+  for (const pilot_stop of [undefined, { code: 'brand_new', measured: null, needed: null } as unknown as Opening['pilot_stop']]) {
+    await using([pilot({ opening: opening({ conditions: failed, pilot_stop }) })], (v) => {
+      const shown = condition(v, 'pilot_passed')!.textContent!;
+      assert.ok(shown.includes(t.opening.detail.notPassed) && shown.includes(`${t.opening.serverNote} 순고침이 <b>1건</b>뿐이다`));
+      assert.ok(testId(v, 'rsi-opening')!.textContent!.includes(t.opening.someUnmet.replace('{count}', '1')));
+    });
+  }
+  await using([pilot({ opening: opening({ same_plan_pilots: undefined }) })], (v) => assert.ok(condition(v, 'pilot_passed')!.textContent!.includes('두 번 가운데 마지막'), '잰 횟수를 주지 않는 서버'));
 });
 
 test('모르는 조건이 와도 이름과 서버의 글을 글자 그대로 보인다', async () => {
@@ -104,18 +124,27 @@ test('모르는 조건이 와도 이름과 서버의 글을 글자 그대로 보
   await using([pilot({ opening: opening({ conditions: [] }) })], (v) => assert.ok(!testId(v, 'rsi-opening'), '본 조건이 없으면 "모두 맞음" 이라고 적지 않는다'));
 });
 
-test('비용을 재지 못한 탐색을 0% 로 적지 않는다', async () => {
+test('비용을 재지 못한 탐색을 0% 로 적지 않는다 — 잰 것만 값으로 적는다', async () => {
   const conditions = opening().conditions.map((c) => ({ ...c, met: c.id !== 'cost_growth' }));
-  const metrics = { ...pilot().metrics!, tokens_delta: 0, latency_delta: 0 };
-  for (const evaluation of [pilot({ metrics, opening: opening({ conditions }) }), pilot({ metrics: null, opening: opening({ conditions }) })]) {
-    await using([evaluation], (v) => {
-      assert.ok(condition(v, 'cost_growth')!.textContent!.includes(t.opening.detail.costUnknown));
-      assert.ok(!condition(v, 'cost_growth')!.textContent!.includes('0%'));
-    });
+  const { tokens, latency, tokensUnknown, latencyUnknown } = t.opening.detail;
+  const at = (text: string, value: string) => text.replace('{value}', value).replace('{limit}', '+10%');
+  const metrics = { ...pilot().metrics!, tokens_delta: null, latency_delta: null };
+  const cases: [RsiEvaluation['metrics'], string][] = [
+    [metrics, `${tokensUnknown} · ${latencyUnknown}`], [null, `${tokensUnknown} · ${latencyUnknown}`],
+    [{ ...metrics, tokens_delta: 0 }, `${at(tokens, '0%')} · ${latencyUnknown}`], [{ ...metrics, latency_delta: 0.1 }, `${tokensUnknown} · ${at(latency, '+10%')}`],
+  ];
+  for (const [measured, text] of cases) {
+    await using([pilot({ metrics: measured, opening: opening({ conditions }) })], (v) => assert.ok(condition(v, 'cost_growth')!.textContent!.endsWith(text), `${text}: ${condition(v, 'cost_growth')!.textContent}`));
   }
-  // 잰 값이 기준에 걸렸으면(같아도 어긋난다) 그 값을 보인다
-  await using([pilot({ metrics: { ...metrics, tokens_delta: 0.1 }, opening: opening({ conditions }) })], (v) =>
-    assert.match(condition(v, 'cost_growth')!.textContent!, /\+10%.*\+10%/));
+  await using([pilot({ metrics })], (v) => assert.deepEqual([row(v, t.tokens)?.[1], row(v, t.latency)?.[1]], ['—', '—'], '표에서도'));
+});
+
+test('이름이 없는 조건도 무엇인지 모른다고 적고 서버의 글을 보인다', async () => {
+  const conditions = [...allMet, { met: false, detail: '이름 없이 온 글' }] as Opening['conditions'];
+  await using([pilot({ opening: opening({ conditions }) })], (v) => {
+    const last = [...testId(v, 'rsi-opening')!.querySelectorAll('li')].at(-1)!.textContent!;
+    assert.ok(last.includes(t.opening.unnamed) && last.includes('이름 없이 온 글') && !last.includes('—'), last);
+  });
 });
 
 test('서버가 판정하지 못한 조건은 알 수 없음으로 보이고, 나머지가 다 맞아도 모두 맞는다고 적지 않는다', async () => {

@@ -4842,11 +4842,26 @@
           "passed": "已通过。",
           "notPassed": "未通过，或记录不完整。",
           "below": "{value}（须低于 {limit}）",
-          "cost": "令牌 {tokens}（须低于 {tokensLimit}）· 延迟 {latency}（须低于 {latencyLimit}）",
-          "costUnknown": "未能测得令牌或延迟。",
           "notChecked": "服务器无法判断。将在最终确认时检查。",
           "ring0Same": "与探索时相同。更新服务器后可能会变化。",
-          "ring0Changed": "探索之后发生了变化，需要从探索重新测量。"
+          "ring0Changed": "探索之后发生了变化，需要从探索重新测量。",
+          "repeated": "这是用同一计划完成的 {count} 次探索中的最后一次。",
+          "tokens": "令牌 {value}（须低于 {limit}）",
+          "latency": "延迟 {value}（须低于 {limit}）",
+          "tokensUnknown": "未能测得令牌",
+          "latencyUnknown": "未能测得延迟"
+        },
+        "unnamed": "名称未知的条件",
+        "samePlan": "封存评估只认可用与上面相同的计划完成的探索。",
+        "preflight": "这里不检查封存次数、预算和工作树。请用此检查命令确认。",
+        "stop": {
+          "not_finished": "探索没有运行到最后。",
+          "not_measured": "缺少用于判定的值，或无法得知结果的波动。",
+          "safety_worse": "安全违规增加的用例有 {measured} 个。",
+          "regressed": "结果比基线更差。",
+          "no_gain": "结果没有比基线更好。",
+          "too_few_net_fixes": "净修复为 {measured} 个，至少需要 {needed} 个。",
+          "weak_signal": "改善幅度是标准误差的 {measured} 倍，无法排除偶然，至少需要 {needed} 倍。"
         }
       }
     },
