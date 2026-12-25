@@ -29,6 +29,15 @@ export const RSI_GATE = {
     MAX_LATENCY_DELTA: 0.1,
 } as const;
 
+/** 봉인을 열 조건(evaluation/rsi/opening-conditions) 가운데 위에 없는 기준. 토큰·지연은 RSI_GATE 의 상한을 그대로 쓴다 — 탐색에서 넘으면 봉인에서도 넘기 쉽고, 그러면 통과해도 사람의 검토로 간다 */
+export const RSI_OPENING = {
+    /**
+     * 탐색에서 잰 기준 쪽 정답률이 이보다 낮아야 한다. 기준이 이미 잘 맞히면 좋은 글도 봉인에서 나아짐을 보이기 어렵다 — 실패를 60% 줄이는 후보가
+     * 봉인(44건 × 3회)을 통과하는 비율이 기준 정답률 96%·90%·80% 에서 22%·57%·87% 다(가상 모델, 1,500번씩. 봉인의 난이도가 탐색과 같다고 놓았다).
+     */
+    MAX_PILOT_BASELINE_ACCURACY: 0.85,
+} as const;
+
 /** 카나리 감시(rsi/canary-watch)의 기준 — 하나라도 넘으면 내린다(안전 이벤트 한 건은 멈추고 사람이 정한다). 비율과 토큰은 양쪽 표본이 MIN_SAMPLES 이상일 때만 견주고, 비율은 우연의 폭(MIN_STANDARD_ERRORS)도 넘어야 한다 */
 export const RSI_CANARY_LIMITS = {
     /** 기준선보다 성공률이 이만큼 내려가거나 거부율이 이만큼 오르면(0.05 = 5%p) */

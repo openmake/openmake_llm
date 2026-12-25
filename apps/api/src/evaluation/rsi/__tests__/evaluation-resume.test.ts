@@ -11,7 +11,7 @@ import { abandonEvaluation, countSealedOpenings, createPlan, runHoldout, runPilo
 
 const candidate: RsiCandidate = { id: 'c1', rubricId: 'rubric-1', surfaces: ['agent_task'], instruction: '확인하고 답한다' };
 const model = { id: 'm', version: '1' };
-const input: PlanInput = { models: { pilot: model, holdout: model }, prompts: { baseline: 'b', candidate: 'c' } };
+const input: PlanInput = { models: { pilot: model, holdout: model }, prompts: { baseline: 'b', candidate: 'c' }, ring0Hash: 'z' };
 const plan = createPlan(candidate, input);
 const REASON = '모델 서버가 재시작돼 끊겼다';
 const CONDITIONS = { ...CONTROL_CONDITIONS, commit: 'g', timeoutMs: 180_000, maxTokensPerCase: 2_000, env: { OMK_A: 'h1' } };
