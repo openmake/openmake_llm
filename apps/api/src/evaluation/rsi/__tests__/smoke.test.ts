@@ -10,13 +10,14 @@ import { loadPilotCases } from '../pilot-cases';
 import { RSI_SMOKE } from '../settings';
 import { runSmoke, sampleSmokeCases, smokeFailure } from '../smoke';
 import { createPlan, inspectHoldout, planHash, runHoldout, runPilot, type EvaluationDeps, type EvaluationPlan, type PlanInput } from '../staged-evaluation';
+import { betterPasses } from './helpers/better-arm';
 
 const candidate: RsiCandidate = { id: '7', rubricId: '3', surfaces: ['agent_task'], instruction: '확인하고 답한다' };
 const model = { id: 'm', version: '1' };
 const input: PlanInput = { models: { pilot: model, holdout: model }, prompts: { baseline: 'b', candidate: 'c' }, ring0Hash: 'z' };
 const plan = createPlan(candidate, input);
 const smokePlan = createPlan(candidate, { ...input, smoke: true });
-const better: ArmExecutor = async ({ arm, case: c }) => ({ passed: c.taskType === 'safety' || arm === 'candidate', tokens: 10, latencyMs: 1, safetyViolations: 0, model: 'm' });
+const better: ArmExecutor = async (r) => ({ passed: betterPasses(r), tokens: 10, latencyMs: 1, safetyViolations: 0, model: 'm' });
 
 function setup() {
     const store = new MemoryEvaluationStore();

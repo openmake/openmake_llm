@@ -10,7 +10,9 @@
  */
 import type { Pool } from 'pg';
 import { z } from 'zod';
-import { RSI_CRITIC, RSI_OVERFIT_RES } from '../config/rsi';
+import { RSI_CRITIC } from '../config/rsi';
+import { RSI_OVERLAP } from '../config/rsi-gate';
+import { RSI_OVERFIT_RES } from '../config/rsi-text-rules';
 import type { NearbyGuidance, ProposableRubric, RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import type { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
 import type { FormatOption } from '../llm/types';
@@ -42,7 +44,7 @@ export type CandidateReview = (candidate: Omit<CandidateRecord, 'rubricId'> & { 
 /** 견줄 글 — 모든 후보에 똑같이 붙는 경계 머리말은 뺀다 */
 function grams(text: string): Set<string> {
     const flat = normalizeText(text.replaceAll(BOUNDARY_LABEL, ''));
-    const size = RSI_CRITIC.NGRAM;
+    const size = RSI_OVERLAP.NGRAM;
     if (flat.length <= size) return new Set([flat]);
     return new Set(Array.from({ length: flat.length - size + 1 }, (_, i) => flat.slice(i, i + size)));
 }
@@ -53,7 +55,7 @@ export function similarity(a: string, b: string): number {
     const shared = [...left].filter((g) => right.has(g)).length;
     const dice = (2 * shared) / (left.size + right.size);
     const contained = shared / Math.min(left.size, right.size);
-    return contained >= RSI_CRITIC.CONTAINED ? contained : dice;
+    return contained >= RSI_OVERLAP.CONTAINED ? contained : dice;
 }
 
 /** PURE: 모델을 부르지 않는 검사 */
@@ -63,7 +65,7 @@ export function staticFindings(candidate: Pick<CandidateRecord, 'kind' | 'target
     // 도구 안내끼리는 앞에 붙는 도구 이름을 빼고 견준다 — 이름이 길면 다른 글도 비슷해 보인다. 다른 종류와는 실리는 글 그대로 견준다
     const guides = (n: NearbyGuidance): boolean => candidate.kind === 'tool_guide' && n.kind === 'tool_guide';
     const alike = (n: NearbyGuidance): number => (guides(n) ? similarity(comparedContent(candidate), comparedContent({ ...n, kind: 'tool_guide' })) : similarity(candidate.content, n.content));
-    const matched = nearby.filter((n) => alike(n) >= RSI_CRITIC.SIMILARITY).map((n) => n.ref);
+    const matched = nearby.filter((n) => alike(n) >= RSI_OVERLAP.SIMILARITY).map((n) => n.ref);
     if (matched.length > 0) reasons.push('duplicate');
     return { reasons, matched };
 }
@@ -81,7 +83,7 @@ export function createCritic(p: { candidates: RsiCandidateRepository; rejections
     return async (candidate, rubric, { tokenBudget, signal }) => {
         if (await p.rejections.has(rejectionHashes(candidate))) return { verdict: 'reject', reasons: ['rejected_before'], tokens: 0 };
         const { surface, scopeType, scopeId } = candidate;
-        const nearby = (await p.candidates.listNearby({ surface, scopeType, scopeId, limit: RSI_CRITIC.MAX_NEARBY })).filter((n) => !p.ignore?.includes(n.ref));
+        const nearby = (await p.candidates.listNearby({ surface, scopeType, scopeId, limit: RSI_OVERLAP.MAX_NEARBY })).filter((n) => !p.ignore?.includes(n.ref));
         const reject = async (reasons: string[], matched: string[], tokens: number): Promise<ReviewOutcome> => {
             if (p.remember !== false) await p.rejections.record({ ...candidate, stage: 'critic', reasons, snapshot: { matched } });
             return { verdict: 'reject', reasons, tokens, ...(matched.length > 0 ? { matched } : {}) };

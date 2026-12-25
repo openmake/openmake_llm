@@ -6,14 +6,14 @@
  *
  * @module services/rsi-pilot-findings
  */
-import { isDeepStrictEqual } from 'util';
 import type { Pool } from 'pg';
 import { RSI_GATE, RSI_OPENING } from '../config/rsi-gate';
 import type { RsiEvaluationRow } from '../data/repositories/rsi-evaluation-repository';
 import { RsiReviewRepository } from '../data/repositories/rsi-review-repository';
 import { noHeadroomReason, pilotHeadroom } from '../evaluation/rsi/headroom';
 import { openingConditions, PILOT_PASSED } from '../evaluation/rsi/opening-conditions';
-import { pilotRefusalReason, type PilotRule } from '../evaluation/rsi/pilot-stop';
+import { pilotRefusalReason, pilotStop, type PilotRule } from '../evaluation/rsi/pilot-stop';
+import { isSamePlan } from '../evaluation/rsi/plan-identity';
 import { readRing0Hash } from '../rsi/gate-runner';
 
 export type OpeningConditionId = 'pilot_passed' | 'baseline_accuracy' | 'cost_growth' | 'ring0';
@@ -48,8 +48,7 @@ function planItem({ protocol, protocolHash }: PilotRow) {
 
 /** PURE: 이 탐색과 같은 계획으로 끝낸 탐색의 수(자신도 센다). 예산만 올려 다시 등록한 것은 실행기처럼 같은 계획으로 본다 */
 export function samePlanPilots(pilot: Pick<RsiEvaluationRow, 'modelId' | 'protocol'>, pilots: ReadonlyArray<Pick<RsiEvaluationRow, 'modelId' | 'protocol'>>): number {
-    const plan = (row: Pick<RsiEvaluationRow, 'protocol'>) => ({ ...row.protocol, budgetTokens: null, groupBudgetTokens: null });
-    return pilots.filter((p) => p.modelId === pilot.modelId && isDeepStrictEqual(plan(p), plan(pilot))).length;
+    return pilots.filter((p) => p.modelId === pilot.modelId && isSamePlan(p.protocol, pilot.protocol)).length;
 }
 
 /** PURE: 이 탐색으로 지금 봉인을 열 조건이 맞는가. 통과 기준을 등록하지 않은 기록이면 null */
@@ -58,8 +57,11 @@ export function openingItem(pilot: PilotRow, ring0Hash: string | null, finishedP
     if (!rule) return null;
     // 서버에 매니페스트가 없으면 "바뀌었다" 가 아니라 모르는 것이다
     const notChecked: OpeningConditionId[] = ring0Hash === null ? ['ring0'] : [];
+    const stop = pilotStop(pilot.metrics, rule);
     return {
-        plan: planItem(pilot),
+        plan: planItem(pilot), same_plan_pilots: finishedPilots,
+        // 조건의 글(detail)은 한국어뿐이다 — 화면이 다른 언어로 적을 수 있게 통과하지 못한 까닭을 코드와 수로도 준다
+        pilot_stop: stop && { code: stop.code, measured: stop.measured, needed: stop.needed },
         conditions: openingConditions({ pilot, finishedPilots, pilotRefusal: pilotRefusalReason(pilot, rule), ring0Hash }).map(({ name, met, detail }) => ({ id: CONDITION_IDS[name], met, detail }))
             .filter(({ id }) => !notChecked.includes(id)),
         limits: { baseline_accuracy: RSI_OPENING.MAX_PILOT_BASELINE_ACCURACY, tokens_delta: RSI_GATE.MAX_TOKENS_DELTA, latency_delta: RSI_GATE.MAX_LATENCY_DELTA },

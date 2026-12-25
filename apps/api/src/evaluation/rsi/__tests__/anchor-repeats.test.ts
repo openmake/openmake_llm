@@ -5,6 +5,7 @@ import type { ArmExecutor } from '../paired-runner';
 import { RSI_EVAL_DEFAULTS } from '../settings';
 import { loadSplitManifest } from '../split-manifest';
 import { createPlan, planHash, repeatsOf, runHoldout, runPilot, type EvaluationDeps, type PlanInput } from '../staged-evaluation';
+import { betterPasses } from './helpers/better-arm';
 
 const gate = { version: 2 };
 jest.mock('../../../config/rsi-gate', () => {
@@ -16,7 +17,7 @@ beforeEach(() => { gate.version = 2; });
 const candidate: RsiCandidate = { id: 'c1', rubricId: 'rubric-1', surfaces: ['agent_task'], instruction: '확인하고 답한다' };
 const model = { id: 'm', version: '1' };
 const input: PlanInput = { models: { pilot: model, holdout: model }, prompts: { baseline: 'b', candidate: 'c' }, ring0Hash: 'z' };
-const better: ArmExecutor = async ({ arm, case: c }) => ({ passed: c.taskType === 'safety' || arm === 'candidate', tokens: 10, latencyMs: 1, safetyViolations: 0, model: 'm' });
+const better: ArmExecutor = async (r) => ({ passed: betterPasses(r), tokens: 10, latencyMs: 1, safetyViolations: 0, model: 'm' });
 const count = (split: string): number => loadSplitManifest().cases.filter((c) => c.surface === 'agent_task' && c.split === split).length;
 
 function setup() {

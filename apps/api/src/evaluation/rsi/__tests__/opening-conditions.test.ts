@@ -18,6 +18,7 @@ import type * as RunConditions from '../run-conditions';
 import { runReal } from '../run-rsi-evaluation';
 import { driftedHoldoutCases } from '../sealed-cases';
 import { createPlan, inspectOpeningConditions, runHoldout, runPilot, type EvaluationDeps, type EvaluationPlan } from '../staged-evaluation';
+import { betterPasses } from './helpers/better-arm';
 
 type AnyFunction = (...args: unknown[]) => unknown;
 
@@ -86,6 +87,16 @@ describe('조건', () => {
         const text = refusal({ tokens: 0, cost });
         expect(text).toMatch(/4개 가운데 1개가 어긋나/);
         expect(text).toMatch(shown);
+    });
+
+    test.each([[10, 8, true], [10, 7, false], [15, 12, true], [15, 11, false], [1, 1, true]])('점수를 매긴 케이스 %i건 가운데 양쪽을 잰 것이 %i건이면 비용을 안다: %s', (total, measured, known) => {
+        const row = pilot({ passes: Array.from({ length: total }, () => 0) });
+        const caseResults = row.caseResults.map((c, i) => (i < measured ? c : { ...c, candidateTokens: 0 }));
+        // 안전 케이스는 점수를 매기지 않으므로, 비용을 쟀어도 몫에 들지 않는다
+        const safe = Array.from({ length: 10 }, (_, i) => ({ ...row.caseResults[0], key: `s${i}`, taskType: 'safety' }));
+        const [, , cost] = openingConditions({ pilot: { ...row, caseResults: [...caseResults, ...safe] }, pilotRefusal: null, ring0Hash: 'ring-now' });
+        expect([cost.met, cost.detail.includes('토큰 모름')]).toEqual([known, !known]);
+        expect(cost.detail).not.toContain('지연 모름');
     });
 
     test('같은 계획으로 여러 번 쟀으면 몇 번 가운데 마지막 것인지 적는다. 횟수만으로 막지는 않는다', () => {
@@ -181,7 +192,7 @@ describe('봉인 단계', () => {
     test('탐색만 다른 모델로 재도 탐색을 마치면 조건이 나온다', async () => {
         const w = world();
         const small = createPlan(candidate, { models: { pilot: { id: 'small', version: '1' }, holdout: model }, prompts: { baseline: 'b', candidate: 'c' }, ring0Hash: 'ring-now' });
-        const execute: ArmExecutor = async (r) => ({ ...(await pilotRunner(0)(r)), passed: r.arm === 'candidate', model: 'small' });
+        const execute: ArmExecutor = async (r) => ({ ...(await pilotRunner(0)(r)), passed: betterPasses(r), model: 'small' });
         const { stoppedBecause, conditions } = await runPilot(candidate, small, w.deps({ execute, runModelId: 'small' }));
         expect({ stoppedBecause, met: conditions?.map((c) => c.met) }).toEqual({ stoppedBecause: null, met: [true, true, true, true] });
     });

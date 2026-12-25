@@ -47,13 +47,13 @@ golden 파일을 바꾸고 매니페스트를 다시 만들지 않으면 `case-a
 
 ```bash
 npm run eval:rsi                                # 대조 시험(CI Gate 13) — 가상 모델, LLM·DB 없음
-A="--real --candidate 후보.json --model <배정 모델> --model-version <판> --pilot-model <로컬 모델> --pilot-model-version <판>"
-npm run eval:rsi -- $A --plan                   # 계획과 해시를 찍는다
-npm run eval:rsi -- $A --stage preflight        # 모델을 부르지 않고 막힐 것과 예상 비용을 본다
-npm run eval:rsi -- $A --stage smoke            # 탐색 3건 × 1회로 배관만 본다
-npm run eval:rsi -- $A --stage pilot            # 탐색 소표본
-npm run eval:rsi -- $A --stage check-open-conditions   # 봉인을 열 조건만 본다. 봉인 파일은 읽지 않는다
-npm run eval:rsi -- $A --stage holdout --expect-protocol <해시>   # 봉인 → 앵커
+A=(--real --candidate 후보.json --model '<배정 모델>' --model-version '<판>' --pilot-model '<로컬 모델>' --pilot-model-version '<판>')
+npm run eval:rsi -- "${A[@]}" --plan                   # 계획과 해시를 찍는다
+npm run eval:rsi -- "${A[@]}" --stage preflight        # 모델을 부르지 않고 막힐 것과 예상 비용을 본다
+npm run eval:rsi -- "${A[@]}" --stage smoke            # 탐색 3건 × 1회로 배관만 본다
+npm run eval:rsi -- "${A[@]}" --stage pilot            # 탐색 소표본
+npm run eval:rsi -- "${A[@]}" --stage check-open-conditions   # 봉인을 열 조건만 본다. 봉인 파일은 읽지 않는다
+npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol <해시>   # 봉인 → 앵커
 ```
 
 처음 돌리는 순서와 비용·결과 읽는 법은 [처음 돌리기](../../../../../docs/rsi/first-run.md)에 있다.
@@ -129,9 +129,9 @@ openmake_code 는 지침을 서버에서 받아 자기 시스템 지시문 끝�
 ```bash
 npm run eval:rsi -- --real --assigned-models                 # 지금 배정된 모델과 역할
 G='--group <모델>=<판>,<모델>=<판>'                          # 봉인 모델을 포함해 계획에 등록한다
-npm run eval:rsi -- $A $G --plan
-npm run eval:rsi -- $A $G --stage pilot                      # 탐색은 한 번 — 모두가 함께 쓴다
-npm run eval:rsi -- $A $G --stage holdout --run-model <모델> --expect-protocol <해시>   # 모델마다 한 번씩
+npm run eval:rsi -- "${A[@]}" $G --plan
+npm run eval:rsi -- "${A[@]}" $G --stage pilot                      # 탐색은 한 번 — 모두가 함께 쓴다
+npm run eval:rsi -- "${A[@]}" $G --stage holdout --run-model <모델> --expect-protocol <해시>   # 모델마다 한 번씩
 npm run eval:rsi -- --real --candidate 후보.json --align sealed   # 기록을 맞춰 본다(모델을 부르지 않는다)
 ```
 
@@ -156,8 +156,8 @@ npm run eval:rsi -- --real --candidate 후보.json --align sealed   # 기록을 
 승격한 지침은 만료 전에 봉인을 다시 통과해야 유지된다. 처음 평가의 길은 같은 글에 봉인을 다시 열지 않으므로 따로 연다(`reevaluation.ts`).
 
 ```bash
-npm run eval:rsi -- $A --stage reevaluate --plan                       # 만료 30일 전부터
-npm run eval:rsi -- $A --stage reevaluate --expect-protocol <해시>     # 봉인만 잰다
+npm run eval:rsi -- "${A[@]}" --stage reevaluate --plan                       # 만료 30일 전부터
+npm run eval:rsi -- "${A[@]}" --stage reevaluate --expect-protocol <해시>     # 봉인만 잰다
 ```
 
 - 후보 표에서 적용 중(카나리·전체)인 후보만 열리고, 글·표면·루브릭이 표와 같아야 한다.
@@ -188,8 +188,8 @@ npm run eval:rsi:pareto -- --split sealed   # 봉인 프론트(사람만 본다)
 
 ```bash
 npm run eval:rsi:predictions     # 예측이 맞은 정도, 거르는 중인지, 게이트에 올릴 후보 하나에 든 토큰
-npm run eval:rsi -- $A --stage holdout --expect-protocol <해시> --ignore-filter   # 걸러진 후보를 그래도 평가한다
-npm run eval:rsi -- $A --stage holdout --expect-protocol <해시> --judge           # LLM 판정을 예측에 섞는다
+npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol <해시> --ignore-filter   # 걸러진 후보를 그래도 평가한다
+npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol <해시> --judge           # LLM 판정을 예측에 섞는다
 ```
 
 - **게이트를 대신하지 않는다.** 걸러진 후보는 `skip`(평가 안 함)으로 남을 뿐 거부가 아니다. 봉인을 쓰지 않았으므로 같은 계획으로 언제든 평가할 수 있고, 종료 코드도 0 이다. 걸러지지 않았다고 승격에 가까워지는 것도 아니다.

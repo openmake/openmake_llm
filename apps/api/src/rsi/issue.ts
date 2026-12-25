@@ -13,7 +13,8 @@
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { getConfig } from '../config/env';
-import { RSI_CODE_LOCATION_RES, RSI_ISSUE, RSI_OVERFIT_RES, RSI_PROPOSAL, RSI_PROTECTED_RES } from '../config/rsi';
+import { RSI_CODE_LOCATION_RES, RSI_ISSUE, RSI_PROPOSAL, RSI_PROTECTED_RES } from '../config/rsi';
+import { RSI_OVERFIT_RES } from '../config/rsi-text-rules';
 import { RsiIssueRepository, type IssueRubric, type IssueSignal } from '../data/repositories/rsi-issue-repository';
 import { RsiSuggestionRepository } from '../data/repositories/rsi-suggestion-repository';
 import type { FormatOption } from '../llm/types';

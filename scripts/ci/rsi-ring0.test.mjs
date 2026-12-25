@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -143,6 +143,13 @@ test('규칙: 시험 폴더·실행기·기준선은 고정 대상이 아니다'
     assert.equal(roleOf('apps/api/src/prompts/rsi-outcome.ts'), 'grader');
     assert.equal(roleOf('apps/api/src/data/repositories/rsi-evidence-repository.ts'), undefined);
     // 게이트의 "글이 겹친다" 를 정하는 셈. 제안·비평 모델에 주는 글은 판정에 쓰지 않아 두지 않는다 — 고칠 때마다 탐색이 무효가 되지 않게
-    for (const f of ['critic', 'candidate-types', 'guidance-heads']) assert.equal(roleOf(`apps/api/src/rsi/${f}.ts`), 'gate', f);
+    for (const f of ['critic', 'candidate-types', 'guidance-heads', 'manual-critique', 'text-guard']) assert.equal(roleOf(`apps/api/src/rsi/${f}.ts`), 'gate', f);
+    // 견줄 지침·거부 원장·비평 결과를 읽는 곳과, 받지 않는 글의 모양. 겹침 문턱은 판정 수치(config/rsi-gate)와 함께 있다
+    for (const f of ['candidate', 'rejection', 'manual']) assert.equal(roleOf(`apps/api/src/data/repositories/rsi-${f}-repository.ts`), 'gate', f);
+    assert.equal(roleOf('apps/api/src/config/rsi-text-rules.ts'), 'gate');
+    const gateConfig = readFileSync(new URL('../../apps/api/src/config/rsi-gate.ts', import.meta.url), 'utf8');
+    for (const name of ['NGRAM', 'SIMILARITY', 'CONTAINED', 'MAX_NEARBY']) assert.match(gateConfig, new RegExp(`^    ${name}: [0-9.]+,$`, 'm'), name);
+    // 판정에 닿지 않는 것은 고정하지 않는다 — 고쳐도 이미 잰 탐색이 무효가 되지 않는다
+    for (const f of ['rsi/proposer', 'rsi/llm-json', 'rsi/role-model', 'config/rsi', 'prompts/rsi-proposal', 'prompts/rsi-critic']) assert.equal(roleOf(`apps/api/src/${f}.ts`), undefined, f);
     for (const f of ['rsi-critic', 'rsi-proposal']) assert.equal(roleOf(`apps/api/src/prompts/${f}.ts`), undefined, f);
 });

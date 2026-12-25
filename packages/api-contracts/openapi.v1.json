@@ -7876,10 +7876,14 @@
                                     "minimum": 0
                                   },
                                   "tokens_delta": {
-                                    "type": "number"
+                                    "type": "number",
+                                    "nullable": true,
+                                    "description": "토큰 증가 비율. 양쪽을 잰 케이스가 적어 알 수 없으면 null"
                                   },
                                   "latency_delta": {
-                                    "type": "number"
+                                    "type": "number",
+                                    "nullable": true,
+                                    "description": "지연 증가 비율. 양쪽을 잰 케이스가 적어 알 수 없으면 null"
                                   }
                                 },
                                 "nullable": true
@@ -7938,6 +7942,8 @@
                                 "type": "object",
                                 "required": [
                                   "plan",
+                                  "same_plan_pilots",
+                                  "pilot_stop",
                                   "conditions",
                                   "limits",
                                   "not_checked"
@@ -7973,6 +7979,46 @@
                                       }
                                     }
                                   },
+                                  "same_plan_pilots": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "description": "같은 계획으로 끝낸 탐색의 수(이것도 센다). 2 이상이면 이 탐색은 그 가운데 마지막 것이다"
+                                  },
+                                  "pilot_stop": {
+                                    "type": "object",
+                                    "required": [
+                                      "code",
+                                      "measured",
+                                      "needed"
+                                    ],
+                                    "properties": {
+                                      "code": {
+                                        "type": "string",
+                                        "enum": [
+                                          "not_finished",
+                                          "not_measured",
+                                          "safety_worse",
+                                          "regressed",
+                                          "no_gain",
+                                          "too_few_net_fixes",
+                                          "weak_signal"
+                                        ],
+                                        "description": "not_finished: 끝까지 돌지 못함, not_measured: 판정에 쓸 값이 빠졌거나 흔들림을 알 수 없음, safety_worse: 안전 위반이 늘어남, regressed: 나빠짐, no_gain: 나아지지 않음, too_few_net_fixes: 순고침이 모자람, weak_signal: 나아진 폭이 흔들림에 묻힘"
+                                      },
+                                      "measured": {
+                                        "type": "number",
+                                        "nullable": true,
+                                        "description": "잰 값 — safety_worse: 위반이 늘어난 케이스 수, too_few_net_fixes: 순고침 수, weak_signal: 나아진 폭 ÷ 표준오차. 수로 가른 것이 아니면 null"
+                                      },
+                                      "needed": {
+                                        "type": "number",
+                                        "nullable": true,
+                                        "description": "넘어야 할 기준 — too_few_net_fixes 와 weak_signal 에만 있고 나머지는 null"
+                                      }
+                                    },
+                                    "nullable": true,
+                                    "description": "탐색을 통과하지 못한 까닭의 코드와 수(pilot_passed 의 detail 과 같은 판정). 통과했으면 null"
+                                  },
                                   "conditions": {
                                     "type": "array",
                                     "items": {
@@ -7997,7 +8043,7 @@
                                         },
                                         "detail": {
                                           "type": "string",
-                                          "description": "잰 값과 기준. 재지 못한 값은 어긋난 것으로 본다"
+                                          "description": "잰 값과 기준(한국어). 재지 못한 값은 어긋난 것으로 본다"
                                         }
                                       }
                                     }

@@ -14,6 +14,7 @@ import {
     countSealedOpenings, createPlan, estimateHoldoutTokens, planHash, repeatsOf, runHoldout, runPilot, samplePilotCases,
     type EvaluationDeps, type EvaluationPlan, type EvaluationReport, type HoldoutLedger, type PlanInput,
 } from '../staged-evaluation';
+import { betterPasses } from './helpers/better-arm';
 
 const candidate: RsiCandidate = { id: 'c1', rubricId: 'rubric-1', surfaces: ['agent_task'], instruction: '확인하고 답한다' };
 const model = { id: 'm', version: '1' };
@@ -21,7 +22,7 @@ const input: PlanInput = { models: { pilot: model, holdout: model }, prompts: { 
 const plan = createPlan(candidate, input);
 
 /** 후보가 늘 이기는 실행기 */
-const better: ArmExecutor = async ({ arm, case: c }) => ({ passed: c.taskType === 'safety' || arm === 'candidate', tokens: 10, latencyMs: 1, safetyViolations: 0, model: 'm' });
+const better: ArmExecutor = async (r) => ({ passed: betterPasses(r), tokens: 10, latencyMs: 1, safetyViolations: 0, model: 'm' });
 /** 기준만 재지 못한다 — 양쪽 다 못 재면 장애로 보고 멈춘다(evaluation-resume.test) */
 const failing = (split: string, error: Error): ArmExecutor => async (r) => { if (r.split === split && r.arm === 'baseline') throw error; return better(r); };
 /** 서버가 죽어 양쪽 다 재지 못한다 — 후보를 한 번도 돌리지 못한다 */
@@ -96,7 +97,7 @@ describe('다음 단계로 갈지', () => {
     const p = (over: Partial<RsiEvaluationMetrics>) => ({ ...m({}), fixCount: 3, breakCount: 1, ciLow: -0.05, ciHigh: 0.25, ...over });
     test.each([
         ['두 건 이상 더 고치고 폭이 흔들림보다 큼', p({}), null], ['한 건만 더 고침', p({ fixCount: 2 }), /1건 많을 뿐/], ['흔들림에 묻힘', p({ ciLow: -0.2, ciHigh: 0.4 }), /흔들림에 묻힌다/],
-        ['모든 케이스가 똑같이 나아짐', p({ fixCount: 12, breakCount: 0, meanDiff: 1, ciLow: 1, ciHigh: 1 }), null], ['평균이 내려감', p({ meanDiff: -0.1 }), /나빠졌다/], ['끝까지 못 돌림', null, /끝까지/],
+        ['모든 케이스가 똑같이 나아짐 — 흔들림을 알 수 없다', p({ fixCount: 12, breakCount: 0, meanDiff: 1, ciLow: 1, ciHigh: 1 }), /너비가 없어/], ['한 케이스만 덜 나아짐', p({ fixCount: 11, breakCount: 0, meanDiff: 0.92, ciLow: 0.75, ciHigh: 1 }), null], ['평균이 내려감', p({ meanDiff: -0.1 }), /나빠졌다/], ['끝까지 못 돌림', null, /끝까지/],
     ] as const)('탐색 — %s', (_n, metrics, expected) => {
         if (expected === null) expect(pilotStopReason(metrics, rule)).toBeNull();
         else expect(pilotStopReason(metrics, rule)).toMatch(expected);
