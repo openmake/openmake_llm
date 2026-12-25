@@ -7,11 +7,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import React, { act } from 'react';
+import React, { act, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fail, mount, ok, type Routes, type View } from './install-harness';
 import { BASE, config, confirmWith, detail, dialog, frame, killSwitch, routes, rubric } from './rsi-fixtures';
+import AdminRsiPage from '../../apps/web/app/(workspace)/admin/rsi/page';
 import { CandidateDetail } from '../../apps/web/components/admin/rsi/candidate-detail';
+import { useDecisionDeadlines } from '../../apps/web/components/admin/rsi/deciding';
 import { KillSwitchCard } from '../../apps/web/components/admin/rsi/kill-switch-card';
 import { RubricReview } from '../../apps/web/components/admin/rsi/rubric-review';
 import { SuggestionsView } from '../../apps/web/components/admin/rsi/suggestions-view';
@@ -27,6 +29,9 @@ import zh from '../../apps/web/messages/zh.json';
 const t = ko.adminRsi;
 const DETAIL = `${BASE}/candidates/12`;
 const never = () => new Promise<Response>(() => {});
+
+/** RSI 화면 — 결정의 기한을 재는 곳 */
+function Screen({ children }: { children: ReactNode }) { useDecisionDeadlines(); return <>{children}</>; }
 
 /** 시험하는 동안만 기다리는 시간을 바꾼다 */
 async function waiting(times: { RSI_DECISION_WAIT_MS?: number; RSI_CRITIQUE_WAIT_MS?: number; RSI_RECHECK_MS?: number; RSI_DECISION_GIVE_UP_MS?: number }, run: () => Promise<void>): Promise<void> {
@@ -287,7 +292,7 @@ test('답이 끝내 오지 않으면 결과를 모른다고 알리고 단추를 
     let answer = (_: Response) => {};
     const toasts: Array<{ tone?: string; message: string }> = [];
     const release = connectToastHost((x) => { toasts.push(x as never); });
-    const v = await mount(frame(<CandidateDetail id="12" />), routes({ [`GET ${DETAIL}`]: () => ok(detail()), [`POST ${DETAIL}/approve`]: () => new Promise<Response>((resolve) => { answer = resolve; }) }));
+    const v = await mount(frame(<Screen><CandidateDetail id="12" /></Screen>), routes({ [`GET ${DETAIL}`]: () => ok(detail()), [`POST ${DETAIL}/approve`]: () => new Promise<Response>((resolve) => { answer = resolve; }) }));
     try {
       await leaveLate(v);
       assert.ok(blocked(v, '[data-action="reject"]'));
@@ -309,7 +314,7 @@ test('창을 열어 둔 채 기한이 지나면 창에서 알리고, 적은 사�
   await waiting({ RSI_DECISION_WAIT_MS: 20, RSI_DECISION_GIVE_UP_MS: 120 }, async () => {
     const toasts: unknown[] = [];
     const release = connectToastHost((x) => { toasts.push(x); });
-    const v = await mount(frame(<CandidateDetail id="12" />), routes({ [`GET ${DETAIL}`]: () => ok(detail()), [`POST ${DETAIL}/approve`]: never }));
+    const v = await mount(frame(<Screen><CandidateDetail id="12" /></Screen>), routes({ [`GET ${DETAIL}`]: () => ok(detail()), [`POST ${DETAIL}/approve`]: never }));
     try {
       await v.until(() => pick(v, '[data-action="approve"]') !== null, '단추');
       await v.click(pick(v, '[data-action="approve"]'));
@@ -322,6 +327,24 @@ test('창을 열어 둔 채 기한이 지나면 창에서 알리고, 적은 사�
       await v.click(submitOf(v));
       assert.equal(posts(v), 2);
     } finally { release(); await v.cleanup(); }
+  });
+});
+
+test('기한이 지난 루브릭의 결정을 같은 창에서 다시 보내면 창을 열 때 본 상태를 보낸다 — 그사이 목록이 바뀌었어도', async () => {
+  await waiting({ RSI_DECISION_WAIT_MS: 20, RSI_DECISION_GIVE_UP_MS: 300 }, async () => {
+    let status: 'draft' | 'accepted' = 'draft';
+    const v = await mount(frame(<Screen><RubricReview /></Screen>), routes({ [`GET ${BASE}/rubrics`]: () => ok({ rubrics: [rubric('4', { status })] }), [`POST ${BASE}/rubrics/4/review`]: never }));
+    try {
+      await v.until(() => pick(v, '[data-rubric="4"] [data-decision="accept"]') !== null, '단추');
+      await v.click(pick(v, '[data-rubric="4"] [data-decision="accept"]'));
+      status = 'accepted';
+      await confirmWith(v, '근거가 충분함');
+      await v.until(() => lateText(v) === t.dialog.unknown, '기한');
+      await v.until(() => pick(v, '[data-rubric="4"] [data-decision="accept"]') === null, '목록은 받아들인 상태');
+      await v.click(submitOf(v));
+      await v.until(() => posts(v) === 2, '다시 보냄');
+      assert.deepEqual(v.calls.filter((c) => c.method === 'POST').map((c) => (c.body as { from: string }).from), ['draft', 'draft']);
+    } finally { await v.cleanup(); }
   });
 });
 
@@ -361,5 +384,53 @@ test('다시 그려지기 전에 Enter 를 두 번 눌러도 한 번만 보낸�
         assert.equal(posts(v), 1, name);
       } finally { await v.cleanup(); }
     }
+  });
+});
+
+test('기한의 타이머는 RSI 화면을 떠나면 치운다 — 떠난 동안은 알리지 않고, 돌아오면 남은 만큼만 더 기다린다', async () => {
+  // 걸린 시간을 재지 않고 건 타이머의 길이를 본다 — 느린 러너에서도 같다. 기한을 열흘로 두면 그 언저리의 타이머는 결정의 기한뿐이다
+  const DAYS = 864_000_000;
+  for (const { giveUp, away, passed } of [{ giveUp: DAYS, away: 100, passed: false }, { giveUp: 1000, away: 1100, passed: true }]) {
+    await waiting({ RSI_DECISION_WAIT_MS: 20, RSI_DECISION_GIVE_UP_MS: giveUp }, async () => {
+      const toasts: Array<{ message: string }> = [];
+      const release = connectToastHost((x) => { toasts.push(x as never); });
+      let go = (_: boolean) => {};
+      const App = () => { const [here, set] = useState(true); go = set; return here ? <Screen><CandidateDetail id="12" /></Screen> : <p>다른 화면</p>; };
+      const v = await mount(frame(<App />), routes({ [`GET ${DETAIL}`]: () => ok(detail()), [`POST ${DETAIL}/approve`]: never }));
+      const asked: number[] = [];
+      const set = globalThis.setTimeout;
+      try {
+        await leaveLate(v);
+        await act(async () => { go(false); });
+        await v.settle(away);
+        assert.equal(toasts.length, 0, '떠난 동안');
+        globalThis.setTimeout = Object.assign((run: () => void, ms?: number) => { asked.push(ms ?? 0); return set(run, ms); }, set) as typeof setTimeout;
+        await act(async () => { go(true); });
+        await v.until(() => pick(v, '[data-action="reject"]') !== null, '돌아옴');
+        if (passed) {
+          await v.until(() => toasts.length === 1 && !blocked(v, '[data-action="reject"]'), '알림과 풀림');
+          assert.equal(toasts[0]!.message, `${t.actions.approve}: ${t.dialog.unknown}`);
+        } else {
+          assert.ok(blocked(v, '[data-action="reject"]'), '아직 기다린다');
+          const rest = asked.filter((ms) => ms > giveUp - 600_000);
+          assert.ok(rest.length > 0 && rest.every((ms) => ms <= giveUp - away), `처음부터 다시 재지 않는다: ${rest}`);
+        }
+      } finally { globalThis.setTimeout = set; release(); await v.cleanup(); }
+    });
+  }
+});
+
+test('RSI 화면은 어느 보기에서든 기한을 잰다 — 전체 중단의 답이 없어도 다시 보낼 수 있게 된다', async () => {
+  await waiting({ RSI_DECISION_WAIT_MS: 20, RSI_DECISION_GIVE_UP_MS: 150 }, async () => {
+    const v = await mount(frame(<AdminRsiPage />), routes({ [`GET ${BASE}/config`]: () => ok(config()), [`GET ${BASE}/kill-switch`]: () => ok(killSwitch()), [`POST ${BASE}/kill-switch`]: never }));
+    try {
+      const open = () => pick(v, '[data-testid="rsi-kill-switch"] button');
+      await v.until(() => open() !== null, '스위치');
+      await v.click(open());
+      await confirmWith(v, '품질이 떨어짐');
+      await v.until(() => lateText(v) === t.dialog.unknown, '기한');
+      await v.click(submitOf(v));
+      assert.equal(posts(v), 2);
+    } finally { await v.cleanup(); }
   });
 });

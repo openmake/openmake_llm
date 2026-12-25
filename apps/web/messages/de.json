@@ -636,6 +636,7 @@
       "downloadFailed": "Download fehlgeschlagen: {error}",
       "autoDelegatedReport": "Als Rechercheauftrag für einen Bericht erkannt und daher als Agentenaufgabe gesendet.",
       "autoDelegatedFile": "Als Aufgabe mit den angehängten Dateien erkannt und daher als Agentenaufgabe gesendet.",
+      "autoDelegatedDocument": "Als Auftrag zum Erstellen einer Dokumentdatei erkannt und daher als Agentenaufgabe gesendet.",
       "rerouteToChat": "Stattdessen im Chat senden",
       "rerouting": "Wird an den Chat gesendet…",
       "rerouteCancelFailed": "Die Aufgabe konnte nicht gestoppt werden, daher wurde nichts an den Chat gesendet. Bitte versuchen Sie es erneut.",
@@ -5414,7 +5415,8 @@
       "acceptConfirm": "Nach der Annahme kann der nächste Zyklus daraus einen Kandidaten machen, unabhängig davon, von wie vielen Personen oder Organisationen die Belege stammen. Auch der Kandidat muss das Gate bestehen und genehmigt werden.",
       "rejectConfirm": "Aus dieser Rubrik entsteht kein Kandidat. Bis zur Löschung können Sie sie noch annehmen.",
       "acceptDone": "Rubrik angenommen.",
-      "rejectDone": "Rubrik abgelehnt."
+      "rejectDone": "Rubrik abgelehnt.",
+      "changed": "Der Status dieser Rubrik hat sich inzwischen geändert, daher wurde Ihre Entscheidung nicht übernommen. Prüfen Sie den aktuellen Status und entscheiden Sie erneut."
     },
     "rubricStatuses": {
       "draft": "Zu prüfen",

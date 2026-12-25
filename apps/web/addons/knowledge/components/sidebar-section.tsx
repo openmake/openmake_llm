@@ -50,7 +50,7 @@ function SpaceRow({
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
           aria-label={t(expanded ? "sidebar.collapseSpace" : "sidebar.expandSpace", { name })}
-          className="grid h-6 w-5 shrink-0 place-items-center rounded text-faint hover:text-fg"
+          className="grid h-6 w-5 shrink-0 place-items-center rounded text-muted hover:text-fg"
         >
           {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
         </button>
@@ -75,7 +75,7 @@ function SpaceRow({
             </button>
           </li>
           {isLoading && (
-            <li className="px-2 py-1 text-[12px] text-faint">{t("loading")}</li>
+            <li className="px-2 py-1 text-[12px] text-muted">{t("loading")}</li>
           )}
           {detail?.conversations.map((c) => {
             const active = c.sessionId === currentSessionId;
@@ -97,7 +97,7 @@ function SpaceRow({
             );
           })}
           {detail && detail.conversations.length === 0 && !isLoading && (
-            <li className="px-2 py-1 text-[12px] text-faint">{t("noConversations")}</li>
+            <li className="px-2 py-1 text-[12px] text-muted">{t("noConversations")}</li>
           )}
         </ul>
       )}
@@ -147,7 +147,7 @@ export function KnowledgeSidebarSection({ query, currentSessionId, openSession }
       <div className="flex items-center justify-between px-1 pb-1">
         <Link
           href="/knowledge"
-          className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-faint transition hover:text-fg"
+          className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted transition hover:text-fg"
         >
           <Library className="h-3.5 w-3.5" />
           {t("sectionTitle")}
@@ -156,14 +156,14 @@ export function KnowledgeSidebarSection({ query, currentSessionId, openSession }
           type="button"
           aria-label={t("create.title")}
           onClick={() => setCreateOpen(true)}
-          className="grid h-5 w-5 place-items-center rounded text-faint transition hover:bg-surface-3 hover:text-fg"
+          className="grid h-5 w-5 place-items-center rounded text-muted transition hover:bg-surface-3 hover:text-fg"
         >
           <Plus className="h-3.5 w-3.5" />
         </button>
       </div>
 
       {spaces.length === 0 ? (
-        <p className="px-2 py-1 text-[12px] text-faint">{t("sidebarEmpty")}</p>
+        <p className="px-2 py-1 text-[12px] text-muted">{t("sidebarEmpty")}</p>
       ) : (
         <ul className="space-y-px">
           {visible.map((s) => (

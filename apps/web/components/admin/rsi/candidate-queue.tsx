@@ -3,23 +3,39 @@
 /**
  * 후보 큐 — 상태·범위·표면으로 거른다. 순서는 서버가 정한다(승인 대기 → 평가 전·중 → 승인됨 → 끝남).
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Card, Input, NativeSelect, Table, Td, Th } from "@/components/ui/primitives";
 import { RSI_SCOPE_TYPES, RSI_STATUSES, RSI_SURFACES, RsiAdminApi, rsiKeys, type RsiCandidate, type RsiCandidateFilter } from "@/lib/rsi-admin";
 import { cn } from "@/lib/utils";
 import { CandidateWrite } from "./candidate-write";
+import { FilteredCount, FocusKeeper, focusIsNowhere } from "./focus-keeper";
 import { CandidateStatusBadge, OriginBadge, PausedBadge, RsiEmpty, RsiQuery, ScopeLabel, UntrustedText, useRsiFormat, VerdictBadge } from "./rsi-ui";
 
 /** 후보 상세 주소 — 뒤로 가기와 링크 공유가 되게 주소에 둔다 */
 export const candidateHref = (id: string): string => `/admin/rsi?candidate=${encodeURIComponent(id)}`;
 
-export function CandidateQueue({ filter, onFilter }: { filter: RsiCandidateFilter; onFilter: (next: RsiCandidateFilter) => void }) {
+export function CandidateQueue({ filter, onFilter, returnTo }: {
+  filter: RsiCandidateFilter;
+  onFilter: (next: RsiCandidateFilter) => void;
+  /** 방금 보고 온 후보 — 목록이 그 줄로 초점을 되돌린다 */
+  returnTo?: string | null;
+}) {
   const { t, label, int } = useRsiFormat();
   const query = useQuery({
     queryKey: rsiKeys.candidates(filter), queryFn: () => RsiAdminApi.candidates(filter), staleTime: 0, placeholderData: keepPreviousData,
   });
+  const list = useRef<HTMLDivElement>(null);
+  const returned = useRef(!returnTo);
+  // 줄이 없으면 목록이 받는다. 앞서 읽은 목록에만 있던 줄이 다시 읽은 뒤 빠질 때도 그렇다(FocusKeeper)
+  useEffect(() => {
+    if (returned.current || query.isPending) return;
+    returned.current = true;
+    if (!focusIsNowhere()) return;
+    const row = [...list.current!.querySelectorAll<HTMLElement>("[data-candidate]")].find((e) => e.dataset.candidate === returnTo);
+    (row?.querySelector("a") ?? list.current!.querySelector<HTMLElement>("section"))?.focus();
+  }, [returnTo, query.isPending]);
   const counts = query.data?.counts;
   // `<유형>` 또는 `<유형>:<id>` — id 에도 `:` 이 들어간다
   const [scopeType, ...scopeRest] = (filter.scope ?? "").split(":");
@@ -28,7 +44,7 @@ export function CandidateQueue({ filter, onFilter }: { filter: RsiCandidateFilte
   const filtered = Boolean(filter.status || filter.scope || filter.surface);
 
   return (
-    <div className="space-y-4">
+    <div ref={list} className="space-y-4">
       <CandidateWrite />
       <div className="flex flex-wrap items-end gap-2">
         <NativeSelect className="w-auto" aria-label={t("queue.status")} value={filter.status ?? ""} onChange={(e) => onFilter({ ...filter, status: e.target.value || undefined })}>
@@ -50,11 +66,14 @@ export function CandidateQueue({ filter, onFilter }: { filter: RsiCandidateFilte
           </form>
         )}
       </div>
-      <RsiQuery query={query}>
-        {({ candidates }) => candidates.length === 0
-          ? <RsiEmpty title={t(filtered ? "queue.emptyFiltered" : "queue.empty")} hint={filtered ? undefined : t("queue.emptyHint")} />
-          : <QueueTable candidates={candidates} />}
-      </RsiQuery>
+      <FilteredCount filter={JSON.stringify(filter)} query={query} count={({ candidates }) => candidates.length} />
+      <FocusKeeper as="section" label={t("views.queue")}>
+        <RsiQuery query={query}>
+          {({ candidates }) => candidates.length === 0
+            ? <RsiEmpty title={t(filtered ? "queue.emptyFiltered" : "queue.empty")} hint={filtered ? undefined : t("queue.emptyHint")} />
+            : <QueueTable candidates={candidates} />}
+        </RsiQuery>
+      </FocusKeeper>
     </div>
   );
 }

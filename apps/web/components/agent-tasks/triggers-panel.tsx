@@ -160,7 +160,7 @@ export function TriggersPanel() {
                   {templateName(tr.template_id)} · {t("fired", { count: tr.fire_count })}
                   {tr.last_fired_at && ` · ${new Date(tr.last_fired_at).toLocaleString()}`}
                 </p>
-                <p className="mt-0.5 break-all font-mono text-[10px] text-faint">/api/triggers/{tr.id}</p>
+                <p className="mt-0.5 break-all font-mono text-[10px] text-muted">/api/triggers/{tr.id}</p>
                 {tr.consecutive_failures > 0 && (
                   <p className="mt-0.5 text-[11px] text-danger">{t("failures", { count: tr.consecutive_failures, error: tr.last_error ?? "" })}</p>
                 )}

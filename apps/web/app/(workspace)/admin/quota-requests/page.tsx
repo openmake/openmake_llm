@@ -16,7 +16,7 @@ import { useErrorText } from "@/lib/error-text";
 
 interface Req { id: string; user_id: string; window: string; bucket: string; requested_amount: string | number; reason: string | null; status: string; auto_created: boolean; granted_amount: string | number | null; created_at: string; expires_at: string }
 const inputCls = "h-9 w-full rounded-md border border-border bg-surface-2 px-2 text-sm text-fg focus:border-accent focus:outline-none";
-const selectCls = "h-9 rounded-md border border-border bg-surface-2 px-2 text-sm text-fg focus:border-accent focus:outline-none";
+const selectCls = "h-9 rounded-md border border-border bg-surface-2 px-2 text-sm text-fg focus:border-accent focus:outline-none disabled:opacity-50";
 
 export default function AdminQuotaRequestsPage() {
   const t = useTranslations("adminQuotaRequests");

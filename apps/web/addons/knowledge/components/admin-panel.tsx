@@ -57,7 +57,7 @@ function ProfileEditor({ profile }: { profile: KnowledgeProfile }) {
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="text-sm font-medium text-fg">
           {profile.name}
-          <span className="ml-1.5 text-xs text-faint">{profile.kind}</span>
+          <span className="ml-1.5 text-xs text-muted">{profile.kind}</span>
         </span>
         {profile.isDefault && <Badge tone="success">{t("admin.active")}</Badge>}
       </div>
@@ -132,7 +132,7 @@ export function KnowledgeAdminPanel() {
           })}
           {blocked.embedding.length > 0 && (
             <div className="space-y-0.5 pt-1">
-              <p className="text-faint">{t("admin.embeddingByRequester")}</p>
+              <p className="text-muted">{t("admin.embeddingByRequester")}</p>
               {blocked.embedding.map((r) => {
                 const key = blockedReasonKey(r);
                 return (
@@ -148,7 +148,7 @@ export function KnowledgeAdminPanel() {
         <div className="space-y-1 text-xs">
           <p className="font-medium text-fg-2">{t("admin.jobs")}</p>
           {jobEntries.length === 0 ? (
-            <p className="text-faint">{t("admin.noJobs")}</p>
+            <p className="text-muted">{t("admin.noJobs")}</p>
           ) : (
             jobEntries.map(([k, v]) => (
               <p key={k} className="flex justify-between text-muted">
@@ -164,11 +164,11 @@ export function KnowledgeAdminPanel() {
       <div className="mt-4 space-y-1 text-xs">
         <p className="font-medium text-fg-2">{t("admin.embeddingIndex")}</p>
         {indexes.length === 0 ? (
-          <p className="text-faint">{t("admin.noIndexes")}</p>
+          <p className="text-muted">{t("admin.noIndexes")}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left">
-              <thead className="text-faint">
+              <thead className="text-muted">
                 <tr>
                   <th className="py-1 pr-3 font-normal">{t("admin.indexModel")}</th>
                   <th className="py-1 pr-3 font-normal">{t("admin.indexDimension")}</th>

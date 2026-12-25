@@ -47,7 +47,7 @@ export function SharedConversationViewer({ shareId, token }: { shareId: string; 
       <header className="border-b border-border bg-surface">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
           <span className="text-sm font-medium text-fg">OpenMake.Ai</span>
-          <span className="text-xs text-faint">{t("readOnly")}</span>
+          <span className="text-xs text-muted">{t("readOnly")}</span>
         </div>
       </header>
 
@@ -61,12 +61,12 @@ export function SharedConversationViewer({ shareId, token }: { shareId: string; 
           <div role="alert" className="flex flex-col items-center gap-3 py-24 text-center">
             <Lock className="h-8 w-8 text-faint" />
             <p className="text-sm text-fg-2">{t("denied")}</p>
-            <p className="text-xs text-faint">{t("deniedHint")}</p>
+            <p className="text-xs text-muted">{t("deniedHint")}</p>
             <Link href={shareLoginHref(shareId)} className="text-sm font-medium text-accent hover:underline">{t("login")}</Link>
           </div>
         ) : (
           <div className="space-y-4">
-            <p className="text-xs text-faint">
+            <p className="text-xs text-muted">
               {t("scope", { scope: tc(`scope.${view.visibility}`) })} · {t("snapshotNote", { date: when(view.capturedAt) })}
             </p>
             <ConversationShareDocumentView document={view.document} />

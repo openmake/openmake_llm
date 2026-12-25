@@ -14,6 +14,7 @@ import { Power, RefreshCw } from "lucide-react";
 import { Button, PageBody, PageHeader } from "@/components/ui/primitives";
 import { AdminTabs } from "@/components/hub-tabs";
 import { CandidateQueue } from "@/components/admin/rsi/candidate-queue";
+import { useDecisionDeadlines } from "@/components/admin/rsi/deciding";
 import { KillSwitchCard } from "@/components/admin/rsi/kill-switch-card";
 import { RsiLoading } from "@/components/admin/rsi/rsi-ui";
 import { SameModelNotice } from "@/components/admin/rsi/same-model-notice";
@@ -45,11 +46,16 @@ function RsiScreen() {
   const params = useSearchParams();
   const client = useQueryClient();
   const fetching = useIsFetching({ queryKey: rsiKeys.all }) > 0;
+  useDecisionDeadlines();
   const candidate = params?.get("candidate") ?? null;
   const asked = params?.get("view");
   const view: View = VIEWS.find((v) => v === asked) ?? "queue";
   // 상세에 다녀와도 거른 조건이 남게 여기에 둔다
   const [filter, setFilter] = useState<RsiCandidateFilter>({});
+  // 상세에서 목록으로 돌아올 때만 쓴다 — 다른 보기에 다녀오면 잊는다
+  const [opened, setOpened] = useState<string | null>(null);
+  const viewed = view === "queue" ? candidate ?? opened : null;
+  if (viewed !== opened) setOpened(viewed);
   const config = useQuery({ queryKey: rsiKeys.config, queryFn: RsiAdminApi.config, staleTime: 0 });
   const killSwitch = useQuery({ queryKey: rsiKeys.killSwitch, queryFn: RsiAdminApi.killSwitch, staleTime: 0 });
   // 이 경로가 없는 서버(null)면 보기를 숨긴다. 있으면 기다리는 수를 이름 옆에 적는다
@@ -92,7 +98,7 @@ function RsiScreen() {
           ))}
         </nav>
         <Suspense fallback={<RsiLoading />}>
-          {view === "queue" && (candidate ? <CandidateDetail key={candidate} id={candidate} /> : <CandidateQueue filter={filter} onFilter={setFilter} />)}
+          {view === "queue" && (candidate ? <CandidateDetail key={candidate} id={candidate} /> : <CandidateQueue filter={filter} onFilter={setFilter} returnTo={opened} />)}
           {view === "rubrics" && <RubricReview />}
           {view === "suggestions" && <SuggestionsView />}
           {view === "issues" && <IssueDraftsView />}

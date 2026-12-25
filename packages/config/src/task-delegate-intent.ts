@@ -8,6 +8,8 @@
  *     그래서 1단계를 넓히면 2단계 모양에 맞는 말의 확정도 함께 넓어진다.
  */
 
+import { mentionsFileOrderInOtherLanguage } from "./file-request-other-languages";
+
 /** 문서 파일 형식 — 채팅 글로는 만들 수 없고 샌드박스에서 파일로 만들어야 하는 것 */
 const DOCUMENT_FORMATS = "엑셀|스프레드시트|xlsx|csv|pdf|pptx?|docx?";
 /** 그 밖의 산출물 — 채팅의 코드 블록으로도 답할 수 있어 모델이 고른다 */
@@ -48,15 +50,16 @@ const SANDBOX_INTENT_RES: readonly RegExp[] = [
 const KO_FORMAT = "(?<![a-z0-9])(?:엑셀|스프레드\\s*시트|xlsx|csv|pdf|피디에프|pptx?|피피티|파워포인트|파포|docx?|워드|word|excel|powerpoint)(?![a-z0-9])";
 const KO_FILE_PHRASE = `${KO_FORMAT}[)\\]"'”’]*(?:\\s*(?:파일|문서|시트|표|양식|서식|자료|책자|형식|형태|버전|본|슬라이드|발표\\s*자료|하나|한\\s*(?:개|장|부)|(?:\\d+|[두세네열]|다섯)\\s*(?:장|쪽|페이지)|짜리|정도|처럼|만|좀))*`;
 const KO_GIVE = "(?:줘|주(?:세|십|시|실|라|셈|면)|줄\\s*(?:래|수|레)|죠|달라|다오|부탁|필요|싶|받아?\\s*볼\\s*수|받을\\s*수|될까)";
+// 있어도 없어도 되는 조사는 뒤의 공백과 한 묶음으로 쓴다(`\\s*(?:(?:을|를)\\s*)?`) — 공백을 묶음 밖에 두면 조사가 없을 때 앞의 공백과 겹친다
 const KO_WANTED_RES: readonly RegExp[] = [
   // "엑셀로 옮겨줘", "PDF 파일로 부탁드려요" — "pdf로 된 계약서"·"엑셀로 하는 법" 은 아니다
   new RegExp(`${KO_FILE_PHRASE}\\s*(?:(?:으로|로)(?:도|만|는)?(?!\\s*(?:된|되어|만든|작성된|받은|온|하는|열어))|처럼)[^\\n?!.]{0,40}?${KO_GIVE}`, "i"),
   // "엑셀에 넣어서 줘", "워드 문서 하나로 합쳐줘"
   new RegExp(`${KO_FILE_PHRASE}\\s*(?:에|에다가?)\\s+(?:[가-힣]+\\s+){0,2}?(?:넣|담|옮|정리|채워|적어|써|입력|기록)[^\\n?!.]{0,20}?${KO_GIVE}`, "i"),
   // "엑셀 표 좀 만들어줘", "pdf 하나 부탁드려요", "엑셀파일 하나 줘"
-  new RegExp(`${KO_FILE_PHRASE}\\s*(?:을|를|이|가)?\\s*(?:(?:좀|꼭|새로|다시|빨리|[가-힣]{1,5}(?:게|히))\\s+){0,2}?(?:(?:만들|만드|생성|작성|제작|준비|구성|디자인|꾸[며미]|짜|뽑|내보내|보내)[^\\n?!.]{0,12}?)?${KO_GIVE}`, "i"),
+  new RegExp(`${KO_FILE_PHRASE}\\s*(?:(?:을|를|이|가)\\s*)?(?:(?:좀|꼭|새로|다시|빨리|[가-힣]{1,5}(?:게|히))\\s+){0,2}?(?:(?:만들|만드|생성|작성|제작|준비|구성|디자인|꾸[며미]|짜|뽑|내보내|보내)[^\\n?!.]{0,12}?)?${KO_GIVE}`, "i"),
   // "엑셀로 근무표 돌려줘" 는 첫 줄, "엑셀 근무표 만들어줘"·"워드 양식으로 하나 짜줘" 처럼 형식이 문서를 꾸민다
-  new RegExp(`${KO_FILE_PHRASE}\\s+[가-힣]{2,8}\\s*(?:을|를)?\\s*(?:(?:좀|하나)\\s*)?(?:만들|작성|제작|준비|짜|뽑)[^\\n?!.]{0,8}?${KO_GIVE}`, "i"),
+  new RegExp(`${KO_FILE_PHRASE}\\s+[가-힣]{2,8}\\s*(?:(?:을|를)\\s*)?(?:(?:좀|하나)\\s*)?(?:만들|작성|제작|준비|짜|뽑)[^\\n?!.]{0,8}?${KO_GIVE}`, "i"),
 ];
 /** 답을 채팅으로 듣겠다는 말 — 방법, 있는 파일 읽기·점검 */
 const KO_ANSWER_ONLY_RE = /방법|(?:하는|만드는|쓰는|넣는|바꾸는)\s*(?:법|거)|어떻게|(?:^|\s)왜(?=\s|$)|(?:알려|봐|찾아|추천해|설명해|읽어|확인해|검토해|가르쳐|골라|말해)\s*(?:줘|주|줄)|의견|여기(?:에|다)?\s*(?:써|적)/;
@@ -79,7 +82,7 @@ function wantsDocumentFile(text: string): boolean {
 
 /** 맡긴다면 샌드박스가 있어야 하는 일인가 — 파일을 만들거나 코드를 돌린다 */
 export function needsTaskSandbox(text: string): boolean {
-  return SANDBOX_INTENT_RES.some((re) => re.test(text)) || wantsDocumentFile(text);
+  return SANDBOX_INTENT_RES.some((re) => re.test(text)) || wantsDocumentFile(text) || mentionsFileOrderInOtherLanguage(text);
 }
 
 /** 위임 의도 — 위임 도구(delegate_agent_task) 노출 조건 */

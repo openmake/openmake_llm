@@ -165,3 +165,53 @@ test('손님이라고 말하던 자리마다 다섯 언어로 확인 중이라�
     assert.equal(link.getAttribute('href'), '/login', '로그인으로 가는 길은 남는다');
   } finally { unknown(); await v.cleanup(); }
 });
+
+test('앞단 프록시의 429 는 본문이 없다 — 머리말의 시간(초·날짜) 뒤에 다시 묻는다', async () => {
+  const proxy = (after: string) => new Response('<html>429</html>', { status: 429, headers: { 'Retry-After': after } });
+  await holdingRetry(async (retry) => {
+    unknown();
+    const answer: { me: () => Response } = { me: () => proxy('120') };
+    const v = await mount(frame(<Menu />), { [ME]: () => answer.me() });
+    try {
+      await sync();
+      assert.equal(retry.ms(), 120_000);
+      assert.ok(v.text().includes(ko.authBusy.note));
+      answer.me = () => proxy(new Date(Date.now() + 180_000).toUTCString());
+      await sync();
+      assert.ok(Math.abs(retry.ms()! - 180_000) < 3_000, String(retry.ms()));
+      // 지난 때이거나 읽을 수 없으면 종전 간격
+      for (const bad of [new Date(Date.now() - 60_000).toUTCString(), 'soon', '0']) {
+        answer.me = () => proxy(bad);
+        await sync();
+        assert.equal(retry.ms(), 70_001, bad);
+      }
+      // 본문이 알려 준 것이 먼저다
+      answer.me = () => { const r = busy(90); r.headers.set('Retry-After', '300'); return r; };
+      await sync();
+      assert.equal(retry.ms(), 90_000);
+    } finally { unknown(); await settle(answer); await v.cleanup(); }
+  });
+});
+
+test('429 와 서버 오류는 따로 센다 — 오래 막혀 있던 뒤의 서버 오류도, 서버 오류 뒤의 429 도 다시 묻는다', async () => {
+  await holdingRetry(async (retry) => {
+    const answer: { me: () => Response } = { me: () => busy(120) };
+    const v = await mount(frame(<Menu />), { [ME]: () => answer.me() });
+    const down = () => fail(502, 'BAD_GATEWAY', 'x');
+    const asks = async (me: () => Response) => { answer.me = me; await retry.fire(); await v.settle(5); return retry.ms(); };
+    try {
+      unknown();
+      await sync();
+      for (let i = 0; i <= CLIENT_TIMING.AUTH_SYNC_RETRY_LIMIT; i++) assert.equal(await asks(() => busy(120)), 120_000, `429 ${i}`);
+      for (let i = 0; i < CLIENT_TIMING.AUTH_SYNC_RETRY_LIMIT; i++) assert.equal(await asks(down), 70_001, `서버 오류 ${i}`);
+      assert.equal(await asks(down), undefined, '서버 오류의 횟수는 그대로 있다');
+      answer.me = () => ok({ user: null });
+      await sync();
+      answer.me = down;
+      await sync();
+      assert.equal(retry.ms(), 70_001, '답이 온 뒤에는 처음부터');
+      for (let i = 1; i < CLIENT_TIMING.AUTH_SYNC_RETRY_LIMIT; i++) await asks(down);
+      assert.equal(await asks(() => busy()), 70_001, '서버 오류 뒤의 429');
+    } finally { unknown(); await settle(answer); await v.cleanup(); }
+  });
+});

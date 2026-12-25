@@ -187,7 +187,7 @@ export function SpaceDetail({
           <Link
             href="/knowledge"
             aria-label={t("back")}
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-faint transition hover:bg-surface-3 hover:text-fg"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-muted transition hover:bg-surface-3 hover:text-fg"
           >
             <ArrowLeft className="h-4 w-4" />
           </Link>
@@ -207,7 +207,7 @@ export function SpaceDetail({
                 <button type="button" aria-label={t("save")} onClick={() => void saveName()} className="text-accent">
                   <Check className="h-4 w-4" />
                 </button>
-                <button type="button" aria-label={t("cancel")} onClick={() => setEditName(null)} className="text-faint">
+                <button type="button" aria-label={t("cancel")} onClick={() => setEditName(null)} className="text-muted">
                   <X className="h-4 w-4" />
                 </button>
               </>
@@ -220,7 +220,7 @@ export function SpaceDetail({
                     type="button"
                     aria-label={t("rename")}
                     onClick={() => setEditName(space?.name ?? "")}
-                    className="shrink-0 text-faint transition hover:text-fg"
+                    className="shrink-0 text-muted transition hover:text-fg"
                   >
                     <Pencil className="h-3.5 w-3.5" />
                   </button>
@@ -274,7 +274,7 @@ export function SpaceDetail({
                     type="button"
                     aria-label={t("editDescription")}
                     onClick={() => setEditDesc(space?.description ?? "")}
-                    className="shrink-0 text-faint opacity-0 transition group-hover:opacity-100 hover:text-fg"
+                    className="shrink-0 text-muted opacity-0 transition group-hover:opacity-100 hover:text-fg"
                   >
                     <Pencil className="h-3.5 w-3.5" />
                   </button>
@@ -292,7 +292,7 @@ export function SpaceDetail({
                   type="button"
                   aria-label={t("instructions.edit")}
                   onClick={() => setEditInstructions(space?.instructions ?? "")}
-                  className="shrink-0 text-faint transition hover:text-fg"
+                  className="shrink-0 text-muted transition hover:text-fg"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                 </button>
@@ -394,7 +394,7 @@ export function SpaceDetail({
               </Button>
             </div>
             {space && space.conversations.length === 0 ? (
-              <p className="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-faint">
+              <p className="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-muted">
                 {t("noConversations")}
               </p>
             ) : (
@@ -412,7 +412,7 @@ export function SpaceDetail({
                       type="button"
                       aria-label={t("conv.unbind")}
                       onClick={() => void unbind(c.sessionId)}
-                      className="shrink-0 text-faint opacity-0 transition group-hover:opacity-100 hover:text-danger"
+                      className="shrink-0 text-muted opacity-0 transition group-hover:opacity-100 hover:text-danger"
                     >
                       <Unlink className="h-3.5 w-3.5" />
                     </button>

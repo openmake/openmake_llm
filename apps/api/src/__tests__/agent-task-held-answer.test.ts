@@ -121,4 +121,28 @@ describe('Agent Task — 검증이 보류한 답변', () => {
         expect(await retriesAt(5)).toEqual([0, 0, 0]);
         expect(await retriesAt(AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS + 1)).toEqual([Infinity, Infinity, Infinity]);
     });
+
+    it('마무리 턴보다 먼저 준 산출 턴이 도구와 답을 함께 내고 상한을 넘겼으면, 최종 답변으로 한 번만 관문에 보낸다', async () => {
+        finalizeTask.mockImplementation(async (input: { stepNumber: number }) => ({ kind: 'completed', stepNumber: input.stepNumber }));
+        const used = (ratio: number) => ({ prompt_tokens: AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * ratio, completion_tokens: 0 });
+        /** 받다가 멎는 호출 — 무응답 감시가 끊으면 받은 데까지를 돌려준다 */
+        const cut = async (_c: unknown, _m: unknown, _o: unknown, a: { signal: AbortSignal; onChunk: () => void }) => {
+            a.onChunk();
+            await new Promise((resolve) => a.signal.addEventListener('abort', resolve, { once: true }));
+            return { role: 'assistant', content: '가'.repeat(AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * 0.09), aborted: true, metrics: {} };
+        };
+        const content = Array.from({ length: AGENT_TASK_LIMITS.FINAL_TURN_MIN_ANSWER_CHARS / 10 }, (_, i) => `${i + 1}쪽의 악보를 옮겼습니다.`).join('\n');
+        const limits = [
+            jest.replaceProperty(AGENT_TASK_LIMITS as { TURN_STREAM_IDLE_MS: number }, 'TURN_STREAM_IDLE_MS', 20),
+            jest.replaceProperty(AGENT_TASK_LIMITS as { TURN_RETRY_BACKOFF_MS: number }, 'TURN_RETRY_BACKOFF_MS', 1),
+        ];
+        mockChat.mockResolvedValueOnce({ ...toolTurn, metrics: used(0.5) }).mockImplementationOnce(cut).mockImplementationOnce(cut)
+            .mockResolvedValue({ ...toolTurn, content, metrics: used(0.5) });
+        try {
+            await new AgentTaskService().execute({ taskId: 't1', userId: 'u1', goal: '악보를 PPTX 로 만들어 줘', maxTurns: 20 } as never);
+        } finally { limits.forEach((l) => l.restore()); }
+        expect(mockChat).toHaveBeenCalledTimes(4);
+        expect(finalizeTask).toHaveBeenCalledTimes(1);
+        expect(finalizeTask.mock.calls[0][0]).toMatchObject({ path: 'final_answer', rawContent: content, verifyRetries: { deliverable: Infinity, workspace_tests: Infinity, spreadsheet: Infinity } });
+    });
 });

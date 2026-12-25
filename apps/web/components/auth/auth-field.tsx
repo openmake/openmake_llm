@@ -20,7 +20,7 @@ export function AuthField({ label, hint, error, className, ...input }: {
         className="mt-1.5 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg outline-none transition placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-[var(--accent-ring)]"
       />
       <FieldError id={`${id}-error`}>{error}</FieldError>
-      {hint && <p id={`${id}-hint`} className="mt-1 text-[11px] text-faint">{hint}</p>}
+      {hint && <p id={`${id}-hint`} className="mt-1 text-[11px] text-muted">{hint}</p>}
     </div>
   );
 }

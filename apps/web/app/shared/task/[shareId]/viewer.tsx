@@ -70,7 +70,7 @@ export function SharedTaskViewer({ shareId, token }: { shareId: string; token: s
             <Image src="/logo.svg" alt="OpenMake" width={22} height={22} />
             <span className="text-sm font-medium text-fg">OpenMake.Ai</span>
           </Link>
-          <span className="text-xs text-faint">{t("readOnly")}</span>
+          <span className="text-xs text-muted">{t("readOnly")}</span>
         </div>
       </header>
 
@@ -84,13 +84,13 @@ export function SharedTaskViewer({ shareId, token }: { shareId: string; token: s
           <div className="flex flex-col items-center gap-3 py-24 text-center">
             <Lock className="h-8 w-8 text-faint" />
             <p className="text-sm text-fg-2">{t("notFound")}</p>
-            <p className="text-xs text-faint">{t("notFoundHint")}</p>
+            <p className="text-xs text-muted">{t("notFoundHint")}</p>
           </div>
         ) : (
           <div className="space-y-5">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone={STATUS_TONE[doc.status] ?? "neutral"}>{doc.status}</Badge>
-              <span className="text-xs text-faint">
+              <span className="text-xs text-muted">
                 {t("summaryLine", {
                   turns: doc.summary.turns,
                   tools: doc.summary.toolCalls,
@@ -145,7 +145,7 @@ export function SharedTaskViewer({ shareId, token }: { shareId: string; token: s
                           {a.body}
                         </pre>
                       ) : (
-                        <p className="text-xs text-faint">
+                        <p className="text-xs text-muted">
                           {a.viewerId
                             ? t("artifactViewerOnly")
                             : t(a.omitted === "markup" ? "artifactMarkupOmitted" : "artifactUnavailable")}
@@ -163,7 +163,7 @@ export function SharedTaskViewer({ shareId, token }: { shareId: string; token: s
                 <ul className="space-y-1.5">
                   {doc.steps.map((s) => (
                     <li key={s.n} className="flex gap-2 text-xs">
-                      <span className="w-6 shrink-0 text-right font-mono text-faint">{s.n}</span>
+                      <span className="w-6 shrink-0 text-right font-mono text-muted">{s.n}</span>
                       <span className={cn(
                         "min-w-0 flex-1 rounded px-2 py-1",
                         s.type === "judge" ? "bg-surface-2 text-fg-2" : "bg-surface-2 font-mono text-muted",
@@ -184,7 +184,7 @@ export function SharedTaskViewer({ shareId, token }: { shareId: string; token: s
               </section>
             )}
 
-            <p className="border-t border-border pt-4 text-xs text-faint">
+            <p className="border-t border-border pt-4 text-xs text-muted">
               {t("snapshotNote")}
               {sharedAt ? ` (${new Date(sharedAt).toLocaleString()})` : ""}
             </p>

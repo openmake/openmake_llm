@@ -201,10 +201,10 @@ function FileSection({ file, defaultOpen }: { file: DiffFile; defaultOpen: boole
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-2 bg-surface-2 px-2 py-1 text-left hover:bg-surface-3"
+        className="group flex w-full items-center gap-2 bg-surface-2 px-2 py-1 text-left"
       >
         <Chevron className="h-3.5 w-3.5 shrink-0 text-faint" />
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg-2">{file.path || "diff"}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg-2 group-hover:text-fg group-hover:underline">{file.path || "diff"}</span>
         <span className="shrink-0 font-mono text-[11px] text-success">+{file.additions}</span>
         <span className="shrink-0 font-mono text-[11px] text-danger">−{file.deletions}</span>
       </button>

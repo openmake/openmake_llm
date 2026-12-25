@@ -76,11 +76,13 @@ describe('턴 수를 주지 않은 작업의 턴 수는 절대 상한을 넘지 
     it.each<[string | undefined, string | undefined, string | undefined, number[], string[]]>([
         [undefined, undefined, undefined, [32, 32, 20], []], ['50', '40', '45', [50, 40, 45], []], [undefined, '40', undefined, [32, 32, 20], [DEFAULT]],
         [undefined, undefined, '64', [32, 32, 32], [LARGE]], ['12', undefined, undefined, [12, 12, 12], []], ['12', '40', '10', [12, 12, 10], [DEFAULT]],
+        // 1 이상의 정수가 아니면 기본값이다 — 음수 상한이면 작업이 한 턴도 돌지 못한다
+        ['-5', '-1', '0', [32, 32, 20], [CEILING, DEFAULT, LARGE]], ['12x', '1.5', ' 10 ', [32, 32, 10], [CEILING, DEFAULT]],
     ])('상한 %s, 기본 %s, 대형 첨부 %s → %j', (ceiling, byDefault, large, expected, told) => {
         Object.entries({ [CEILING]: ceiling, [DEFAULT]: byDefault, [LARGE]: large }).forEach(([key, value]) => { if (value !== undefined) process.env[key] = value; });
         let limits: Record<string, number> = {};
         jest.isolateModules(() => { limits = (jest.requireActual('../runtime-limits-agent-task') as { AGENT_TASK_LIMITS: Record<string, number> }).AGENT_TASK_LIMITS; });
         expect([limits.MAX_TURNS_CEILING, limits.DEFAULT_MAX_TURNS, limits.LARGE_INPUT_MAX_TURNS]).toEqual(expected);
-        expect([DEFAULT, LARGE].filter((key) => warn.mock.calls.some(([m]) => String(m).startsWith(`[Config] ${key}=`)))).toEqual(told);
+        expect([CEILING, DEFAULT, LARGE].filter((key) => warn.mock.calls.some(([m]) => String(m).startsWith(`[Config] ${key}=`)))).toEqual(told);
     });
 });

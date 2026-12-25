@@ -42,7 +42,7 @@ describe('답을 받은 뒤', () => {
     test.each<[string, number, number, boolean, unknown]>([
         ['상한까지는 그대로 간다', max, max, false, false],
         ['상한까지는 마무리 턴도 그대로 간다', max, max, true, false],
-        ['넘으면 멈춘다', max + 1, max + 1, false, stopped],
+        ['받기로 한 턴이 아니면 넘었을 때 멈춘다', max + 1, max + 1, false, stopped],
         ['마무리 턴의 답은 받고 넘었다고 알린다', max + 1, max + 1, true, true],
         ['실제 누적의 상한까지는 받는다', ceiling, max + 1, true, true],
         ['실제 누적의 상한을 넘으면 마무리 턴도 멈춘다', ceiling + 1, max + 1, true, stopped],

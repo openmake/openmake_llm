@@ -23,7 +23,7 @@ interface OAuthClientView {
   authorizationParams: Record<string, string>;
 }
 
-const inputCls = "h-9 w-full rounded-md border border-border bg-surface-2 px-3 text-sm text-fg placeholder:text-muted focus:border-accent focus:outline-none";
+const inputCls = "h-9 w-full rounded-md border border-border bg-surface-2 px-3 text-sm text-fg placeholder:text-muted focus:border-accent focus:outline-none disabled:opacity-50";
 const labelCls = "mb-1 block text-xs font-medium text-fg-2";
 
 /** "key=value" 줄 목록 ↔ 객체 — 빈 줄·등호 없는 줄은 버린다(키 형식 검증은 서버) */
@@ -117,7 +117,7 @@ export function McpOAuthClientModal({ catalogId, name, onClose }: { catalogId: s
       <div ref={trapRef} role="dialog" aria-modal="true" aria-label={t("title", { name })} tabIndex={-1}
         className="relative mx-4 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-surface p-6 shadow-xl outline-none"
         onClick={(ev) => ev.stopPropagation()}>
-        <button onClick={onClose} className="absolute right-4 top-4 text-faint hover:text-fg" aria-label={t("close")}>
+        <button onClick={onClose} className="absolute right-4 top-4 text-muted hover:text-fg" aria-label={t("close")}>
           <X className="h-4 w-4" />
         </button>
         <h2 className="mb-1 text-base font-semibold text-fg">{t("title", { name })}</h2>

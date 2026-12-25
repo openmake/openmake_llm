@@ -47,18 +47,28 @@ export async function csrfHeaders(): Promise<Record<string, string>> {
 }
 
 export class ApiError extends Error {
-  /** code — 응답에 글이 없어 여기서 지은 것이면 `REQUEST_FAILED`. 서버가 준 코드는 `body` 에 있다 */
-  constructor(public status: number, message: string, public body?: unknown, public code?: string) {
+  /**
+   * code — 응답에 글이 없어 여기서 지은 것이면 `REQUEST_FAILED`. 서버가 준 코드는 `body` 에 있다.
+   * retryAfterMs — `Retry-After` 머리말이 알려 준 기다릴 시간. 본문에 적힌 것은 `body` 에 있다.
+   */
+  constructor(public status: number, message: string, public body?: unknown, public code?: string, public retryAfterMs?: number) {
     super(message);
     this.name = "ApiError";
   }
 }
 
-/** 응답이 실패다 — 앞단 프록시의 오류 화면처럼 글이 없는 응답도 있다 */
-export function responseError(status: number, body: unknown): ApiError {
+/** `Retry-After` — 초이거나 날짜다. 없거나 읽을 수 없거나 이미 지난 때면 undefined */
+function retryAfterMs(value: string | null | undefined): number | undefined {
+  if (!value) return undefined;
+  const ms = /^\d+$/.test(value.trim()) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return ms > 0 ? ms : undefined;
+}
+
+/** 응답이 실패다 — 앞단 프록시의 오류 화면처럼 글이 없는 응답도 있다. 그때도 기다릴 시간은 머리말(`headers`)에 있을 수 있다 */
+export function responseError(status: number, body: unknown, headers?: Headers): ApiError {
   const { error, message } = (body ?? {}) as { error?: { message?: string }; message?: string };
   const text = error?.message || message;
-  return new ApiError(status, text || `요청 실패 (${status})`, body, text ? undefined : "REQUEST_FAILED");
+  return new ApiError(status, text || `요청 실패 (${status})`, body, text ? undefined : "REQUEST_FAILED", retryAfterMs(headers?.get("Retry-After")));
 }
 
 export type ApiRequestOptions = RequestInit & {
@@ -152,7 +162,7 @@ async function sendRefresh(): Promise<boolean> {
   const headers = await csrfHeaders();
   const res = await fetch("/api/auth/refresh", { method: "POST", credentials: "include", headers });
   if (res.status === 429 || res.status >= 500) {
-    throw responseError(res.status, await res.json().catch(() => null));
+    throw responseError(res.status, await res.json().catch(() => null), res.headers);
   }
   return res.ok;
 }
@@ -239,7 +249,7 @@ async function request<T>(endpoint: string, options: ApiRequestOptions = {}, _is
       }
       if (redirectOnUnauthorized && typeof window !== "undefined" && !isPublicPath(window.location.pathname)) goToLogin();
     }
-    throw responseError(res.status, json);
+    throw responseError(res.status, json, res.headers);
   }
   return json as T;
 }
@@ -260,7 +270,7 @@ async function requestBlob(endpoint: string, _isRetry = false): Promise<Blob> {
       if (refreshed) return requestBlob(endpoint, true);
       if (typeof window !== "undefined") goToLogin();
     }
-    throw responseError(res.status, null);
+    throw responseError(res.status, null, res.headers);
   }
   return res.blob();
 }

@@ -290,6 +290,49 @@ describe('Agent Task — 끊긴 시도의 토큰', () => {
         expect(told[0]).toBe('t1');
     });
 
+    describe('마무리 턴보다 먼저 준 산출 턴이 상한을 넘겨도', () => {
+        const search = { type: 'function', id: 'c1', function: { name: 'web_search', arguments: { query: 'x' } } };
+        const answer = Array.from({ length: AGENT_TASK_LIMITS.FINAL_TURN_MIN_ANSWER_CHARS / 10 }, (_, i) => `${i + 1}쪽의 악보를 옮겼습니다.`).join('\n');
+        /** 두 번 끊겨 산출 턴을 받은 뒤, 그 턴이 돌려줄 것 — 남은 예산을 넘겨 쓴다 */
+        const overspend = async (turn: Record<string, unknown>): Promise<void> => {
+            const small = stallAt(Math.ceil(AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * 0.11));
+            mockChat.mockImplementationOnce(small).mockImplementationOnce(small)
+                .mockImplementation(async () => ({ role: 'assistant', content: '', metrics: { prompt_tokens: AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS / 2, completion_tokens: 0 }, ...turn }) as never);
+            storedTask = { id: 't1', status: 'failed', total_tokens: AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS / 2 };
+            mockExecuteTool.mockClear();
+            try {
+                await new AgentTaskService().execute({ taskId: 't1', userId: 'u1', goal: '악보를 PPTX 로 만들어 줘', maxTurns: 20,
+                    resume: { fromTurn: 2, conversation: [{ role: 'system', content: 's' }, { role: 'user', content: 'g' }] } } as never);
+            } finally { storedTask = { id: 't1', status: 'pending' }; }
+            // 상한을 넘겼으니 작업의 턴을 더 부르지 않는다(완료 관문의 판정은 도구 없이 한 번 부를 수 있다)
+            expect(mockChat.mock.calls.filter((_c, i) => toolsAt(i) > 0)).toHaveLength(3);
+        };
+
+        it('받은 답으로 끝낸다', async () => {
+            await overspend({ content: answer });
+            expect(finished()).toMatchObject({ status: 'completed' });
+        });
+
+        it('더 하겠다고 예고한 글이어도 재촉하지 않는다 — 재촉하면 다시 부를 수 없어 답을 잃는다', async () => {
+            await overspend({ content: '이제 파일을 만들겠습니다.' });
+            expect(finished()?.error).not.toBe('token_limit');
+        });
+
+        it('도구를 함께 불렀으면 실행하고, 본문이 충분하면 그것으로 끝낸다', async () => {
+            await overspend({ content: answer, tool_calls: [search] });
+            expect(mockExecuteTool).toHaveBeenCalledTimes(1);
+            expect(finished()).toMatchObject({ status: 'completed' });
+        });
+
+        it('도구만 불렀으면 실행하고 이어할 수 있게 저장한 뒤 토큰 상한으로 끝낸다', async () => {
+            await overspend({ content: '파일부터', tool_calls: [search] });
+            expect(mockExecuteTool).toHaveBeenCalledTimes(1);
+            expect(finished()).toMatchObject({ status: 'failed', error: 'token_limit' });
+            const saved = updateAgentTask.mock.calls.map(([, u]) => (u as { checkpoint?: { conversation?: { role: string }[] } }).checkpoint?.conversation).filter(Boolean).pop();
+            expect(saved?.at(-1)?.role).toBe('tool');
+        });
+    });
+
     describe('마무리 턴이 상한을 넘겨도', () => {
         const used = (tokens: number) => ({ prompt_tokens: tokens, completion_tokens: 0 });
         const report = '<artifact type="document" title="보고">지금까지의 결과</artifact>';
@@ -303,6 +346,11 @@ describe('Agent Task — 끊긴 시도의 토큰', () => {
             await finish({ content: report, metrics: used(AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS / 2) });
             expect(finished()).toMatchObject({ status: 'completed' });
             expect(finished()!.totalTokens).toBeGreaterThan(AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS);
+        });
+
+        it('산출물 없이 글만 있는 첫 응답도 재촉하지 않고 받는다', async () => {
+            await finish({ content: '지금까지 읽은 악보는 두 쪽입니다.', metrics: used(AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS / 2) });
+            expect(finished()).toMatchObject({ status: 'completed' });
         });
 
         it('쓸 답이 없으면 더 부르지 않고 토큰 상한으로 끝낸다', async () => {

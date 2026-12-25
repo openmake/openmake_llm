@@ -227,7 +227,7 @@ export default function AdminAnalyticsPage() {
               <div className="flex h-56 items-end gap-1.5">
                 {daily.map((d, i) => (
                   <div key={i} className="group flex h-full flex-1 flex-col items-center justify-end gap-1.5">
-                    <span className="text-[10px] font-medium text-faint opacity-0 transition group-hover:opacity-100">
+                    <span className="text-[10px] font-medium text-muted opacity-0 transition group-hover:opacity-100">
                       {d.value.toLocaleString()}
                     </span>
                     <div
@@ -236,13 +236,13 @@ export default function AdminAnalyticsPage() {
                       title={`${d.label}: ${d.value.toLocaleString()}`}
                     />
                     {period === "7d" && (
-                      <span className="text-[10px] text-faint">{d.label}</span>
+                      <span className="text-[10px] text-muted">{d.label}</span>
                     )}
                   </div>
                 ))}
               </div>
               {period !== "7d" && (
-                <p className="mt-3 text-center text-[10px] text-faint">
+                <p className="mt-3 text-center text-[10px] text-muted">
                   {t("recentDaysCaption", { days: period === "30d" ? 30 : 90 })}
                 </p>
               )}
@@ -353,7 +353,7 @@ export default function AdminAnalyticsPage() {
                   <ol className="space-y-1">
                     {behaviorData.topQueries.slice(0, 5).map((q, i) => (
                       <li key={i} className="flex items-center gap-2 text-xs text-fg-2">
-                        <span className="w-4 shrink-0 font-mono text-faint">{i + 1}.</span>
+                        <span className="w-4 shrink-0 font-mono text-muted">{i + 1}.</span>
                         <span className="truncate">{q.query}</span>
                         <span className="ml-auto shrink-0 font-mono text-muted">{q.count}</span>
                       </li>

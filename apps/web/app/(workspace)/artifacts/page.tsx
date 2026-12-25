@@ -102,7 +102,7 @@ export default function ArtifactsGalleryPage() {
                       {/* 제목 영역은 정체성(종류·버전)만 — 생성 시각은 아래 메타 줄에서 독립 항목으로 다룬다. */}
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         <Badge tone="neutral"><span className="font-mono">{it.kind}{it.lang ? `·${it.lang}` : ""}</span></Badge>
-                        <span className="font-mono text-[11px] text-faint">v{it.version}</span>
+                        <span className="font-mono text-[11px] text-muted">v{it.version}</span>
                       </div>
                     </div>
                   </button>
@@ -113,7 +113,7 @@ export default function ArtifactsGalleryPage() {
                     return created ? (
                       <div className="flex items-baseline justify-between gap-2 border-t border-border pt-3 text-xs"
                         title={created.full}>
-                        <span className="text-faint">{t("createdLabel")}</span>
+                        <span className="text-muted">{t("createdLabel")}</span>
                         <span className="font-mono text-fg-2">{created.short}</span>
                       </div>
                     ) : null;
@@ -125,7 +125,7 @@ export default function ArtifactsGalleryPage() {
                         <VisIcon className="h-3 w-3" /> {t(vis.labelKey)}
                       </span>
                     ) : (
-                      <span className="text-[11px] text-faint">{t("notShared")}</span>
+                      <span className="text-[11px] text-muted">{t("notShared")}</span>
                     )}
                     <div className="flex gap-1">
                       {it.published && (

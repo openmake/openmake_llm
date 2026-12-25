@@ -116,14 +116,14 @@ export function SystemTokenMonitor() {
                     className="group flex h-full flex-1 flex-col items-center justify-end gap-1"
                     title={t("tokenTooltip", { date: label, count: fmtNum(tokens, locale) })}
                   >
-                    <span className="text-[10px] text-faint opacity-0 transition group-hover:opacity-100">
+                    <span className="text-[10px] text-muted opacity-0 transition group-hover:opacity-100">
                       {fmtNum(tokens, locale)}
                     </span>
                     <div
                       className="w-full rounded-t bg-accent/75 transition group-hover:bg-accent"
                       style={{ height: `${pct}%` }}
                     />
-                    <span className="font-mono text-[9px] text-faint">
+                    <span className="font-mono text-[9px] text-muted">
                       {label.slice(-5)}
                     </span>
                   </div>
@@ -152,7 +152,7 @@ export function SystemTokenMonitor() {
                       style={{ height: `${pct}%` }}
                     />
                     {i % 4 === 0 && (
-                      <span className="font-mono text-[8px] text-faint">
+                      <span className="font-mono text-[8px] text-muted">
                         {label}
                       </span>
                     )}
