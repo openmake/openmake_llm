@@ -259,7 +259,20 @@ describe('Agent Task — 끊긴 시도의 토큰', () => {
         expect(finished()?.totalTokens).toBeGreaterThan(used.prompt_tokens);
     });
 
-    it('거듭 끊겨 토큰 상한을 넘으면 재시도가 남았어도 멈춘다', async () => {
+    /** 이 호출에 준 도구의 수 — 마무리 턴은 도구를 주지 않는다 */
+    const toolsAt = (call: number): number => ((mockChat.mock.calls[call] as unknown[])[3] as { tools?: unknown[] }).tools?.length ?? 0;
+
+    it.each([1, 3])('거듭 끊겨 마무리 기준에 닿으면 다시 묻지 않고 마무리 턴에서 답을 받는다 — 상한 %i턴', async (maxTurns) => {
+        mockChat.mockImplementationOnce(stall).mockImplementationOnce(stall)
+            .mockImplementation(async () => ({ role: 'assistant', content: '<artifact type="document" title="보고">지금까지의 결과</artifact>', metrics: { prompt_tokens: 5, completion_tokens: 0 } }) as never);
+        await new AgentTaskService().execute({ taskId: 't1', userId: 'u1', goal: '한 턴 작업', maxTurns } as never);
+        expect(finished()).toMatchObject({ status: 'completed' });
+        expect([toolsAt(0) > 0, toolsAt(1) > 0, toolsAt(2)]).toEqual([true, true, 0]);
+        expect(mockChat.mock.calls.map((_c, i) => toolsAt(i)).filter(Boolean)).toHaveLength(2);
+    });
+
+    it('마무리 턴을 꺼 두었으면 상한까지 다시 묻고, 넘으면 재시도가 남았어도 멈춘다', async () => {
+        limits.push(jest.replaceProperty(AGENT_TASK_LIMITS as { FINAL_TURN_NUDGE_ENABLED: boolean }, 'FINAL_TURN_NUDGE_ENABLED', false));
         mockChat.mockImplementation(stall);
         await new AgentTaskService().execute({ taskId: 't1', userId: 'u1', goal: '한 턴 작업', maxTurns: 2 } as never);
         expect(finished()).toMatchObject({ status: 'failed', error: 'token_limit' });
