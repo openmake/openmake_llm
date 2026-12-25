@@ -837,7 +837,7 @@ export function Composer() {
               <button
                 type="button"
                 onClick={() => { setAgentLocalFolderRel(folderBrowsePath || null); setFolderPickerOpen(false); }}
-                className="shrink-0 rounded border border-accent bg-accent-soft px-1.5 py-0.5 text-accent"
+                className="shrink-0 rounded border border-accent! bg-accent-soft px-1.5 py-0.5 text-accent"
               >
                 {t("localExec.folderSelectHere")}
               </button>
