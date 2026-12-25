@@ -165,7 +165,7 @@ export class LLMClient {
             /** 외부 provider 호출 조절(llm/provider-pacer) 대기의 상한 — 넘으면 보내지 않고 ProviderPacedError. 프록시만 읽는다 */
             maxPaceWaitMs?: number;
         },
-    ): Promise<ChatMessage & { metrics?: UsageMetrics }> {
+    ): Promise<ChatMessage & { metrics?: UsageMetrics; aborted?: true }> {
         const reservation = await this.reserveQuota(messages, options?.num_predict);
         let settledTokens = 0;
         // 셰도우 계측(158) — 첫 청크(본문·추론·도구 호출)까지와 전체 시간

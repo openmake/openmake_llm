@@ -20,6 +20,7 @@
  * @module providers/chatgpt-oauth/role-client
  */
 import { LLMClient } from '../../llm';
+import { markAborted } from '../../llm/stream-abort';
 import type { ChatMessage, ToolDefinition, UsageMetrics } from '../../llm/types';
 import type { IProvider } from '../i-provider';
 import { ProviderError, PROVIDER_ERROR_HTTP_STATUS } from '../provider-errors';
@@ -80,7 +81,7 @@ function getProviderRoleClientCtor(): new (opts: ProviderRoleClientOptions) => L
             options?: Parameters<LLMClient['chat']>[1],
             onToken?: (token: string, thinking?: string) => void,
             advancedOptions?: Parameters<LLMClient['chat']>[3],
-        ): Promise<ChatMessage & { metrics?: UsageMetrics }> {
+        ): Promise<ChatMessage & { metrics?: UsageMetrics; aborted?: true }> {
             const onUsage = this.onUsage;
             const tools: ToolDefinition[] | undefined = advancedOptions?.tools;
             try {
@@ -112,13 +113,18 @@ function getProviderRoleClientCtor(): new (opts: ProviderRoleClientOptions) => L
                     } catch { /* 관측 훅 실패는 호출 결과에 영향 없음 */ }
                 }
 
-                return {
-                    role: 'assistant',
+                // 끊긴 답은 다른 클라이언트(llm/stream-parser)와 같이 알린다 — 잘린 인자가 {} 로 강등된 호출은 버리고 aborted 를 싣는다
+                const aborted = result.finishReason === 'aborted';
+                const toolCalls = aborted ? [] : result.toolCalls ?? [];
+                if (aborted && result.toolCalls?.length) logger.warn(`role 경로 중단된 답 — 부분 tool call ${result.toolCalls.length}건 폐기`);
+
+                return markAborted(aborted, {
+                    role: 'assistant' as const,
                     content: result.content,
                     ...(result.thinking ? { thinking: result.thinking } : {}),
-                    ...(result.toolCalls && result.toolCalls.length > 0
+                    ...(toolCalls.length > 0
                         ? {
-                            tool_calls: result.toolCalls.map((tc) => ({
+                            tool_calls: toolCalls.map((tc) => ({
                                 id: tc.id,
                                 type: 'function' as const,
                                 function: {
@@ -129,7 +135,7 @@ function getProviderRoleClientCtor(): new (opts: ProviderRoleClientOptions) => L
                         }
                         : {}),
                     metrics: result.usage,
-                };
+                });
             } catch (err) {
                 if (err instanceof ProviderError) {
                     // 역할 경로의 폴백 규약(4xx 면 로컬 1회 강등 — agent-task/role-client.ts)이 `err.status` 를
