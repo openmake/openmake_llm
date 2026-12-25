@@ -21,23 +21,27 @@ export class CacheUsageTally {
     /** 재개: 저장된 값에서 이어 센다. 저장된 값이 없으면(NULL) 없는 채로 둔다. */
     restore(task: { cached_prompt_tokens?: number | null; cache_reported_prompt_tokens?: number | null } | null | undefined): void {
         if (task?.cached_prompt_tokens === undefined || task.cached_prompt_tokens === null) return;
-        this.cached = Number(task.cached_prompt_tokens);
         this.reported = Number(task.cache_reported_prompt_tokens ?? 0);
+        this.cached = Math.min(Number(task.cached_prompt_tokens), this.reported);
     }
 
     add(metrics: UsageMetrics | undefined): void {
         if (metrics?.cached_prompt_tokens === undefined) return;
-        this.cached = (this.cached ?? 0) + metrics.cached_prompt_tokens;
-        this.reported += metrics.prompt_tokens ?? 0;
+        // 적중분은 그 호출의 입력보다 많을 수 없다 — 누적으로 견주면 한 호출의 잘못된 보고가 다른 호출의 새 입력까지 깎는다
+        const prompt = metrics.prompt_tokens ?? 0;
+        this.cached = (this.cached ?? 0) + Math.min(metrics.cached_prompt_tokens, prompt);
+        this.reported += prompt;
     }
 
     /**
      * 작업의 토큰 예산(MAX_TOTAL_TOKENS)과 견줄 수 — 실제 누적에서 캐시 적중분만 CACHED_TOKEN_WEIGHT 로 낮춘다.
-     * 서버가 적중 수를 준 적이 없으면 실제 누적 그대로다. 적중분은 그 호출들의 입력보다 많을 수 없다(잘못된 보고로 예산이 늘지 않게).
+     * 서버가 적중 수를 준 적이 없으면 실제 누적 그대로다.
+     * 실제 누적에도 상한이 있다(MAX_TOTAL_TOKENS × ACTUAL_TOKEN_CEILING_RATIO): 실제 누적을 그 비율로 나눈 값보다 작게 세지 않으므로,
+     * 실제 누적이 둘째 상한을 넘으면 이 수가 MAX_TOTAL_TOKENS 를 넘는다 — 하드 상한·마무리 전환·산출 턴·서브에이전트의 남은 예산이 모두 따른다.
      */
     budgetTokens(totalTokens: number): number {
-        const cached = Math.min(this.cached ?? 0, this.reported);
-        return totalTokens - Math.floor(cached * (1 - AGENT_TASK_LIMITS.CACHED_TOKEN_WEIGHT));
+        const discounted = totalTokens - Math.floor((this.cached ?? 0) * (1 - AGENT_TASK_LIMITS.CACHED_TOKEN_WEIGHT));
+        return Math.max(discounted, Math.ceil(totalTokens / AGENT_TASK_LIMITS.ACTUAL_TOKEN_CEILING_RATIO));
     }
 
     /** updateAgentTask 에 펼쳐 넣을 값 — 서버가 준 적이 없으면 빈 객체. */

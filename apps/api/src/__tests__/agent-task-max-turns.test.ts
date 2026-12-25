@@ -44,9 +44,11 @@ jest.mock('../utils/event-bus', () => ({ emitAgentTaskProgress: jest.fn() }));
 jest.mock('../services/PushService', () => ({ getPushService: () => ({ sendPush: jest.fn().mockResolvedValue(undefined) }) }));
 
 const updateAgentTask = jest.fn().mockResolvedValue(undefined);
+/** 재개 때 읽는 작업 행 */
+let storedTask: Record<string, unknown> = { id: 't1', status: 'pending' };
 jest.mock('../data/models/unified-database', () => ({
     getUnifiedDatabase: () => ({
-        getAgentTask: jest.fn().mockResolvedValue({ id: 't1', status: 'pending' }),
+        getAgentTask: jest.fn(async () => storedTask),
         updateAgentTask,
         addAgentTaskStep: jest.fn().mockResolvedValue(undefined),
         deleteAgentTaskSteps: jest.fn().mockResolvedValue(undefined),
@@ -245,7 +247,7 @@ describe('Agent Task — 캐시 적중 입력을 낮게 세는 토큰 예산', (
     const { MAX_SEARCH_CALLS } = AGENT_TASK_LIMITS;
     const realChat = mockChat.getMockImplementation()!;
     /** 매 턴 다른 도구 호출을 해 반복 가드에 걸리지 않게 한다 */
-    const run = async (maxTurns: number): Promise<void> => {
+    const run = async (maxTurns: number, extra: Record<string, unknown> = {}): Promise<void> => {
         let n = 0;
         mockChat.mockImplementation(async (...a) => {
             const r = await realChat(...a);
@@ -253,7 +255,7 @@ describe('Agent Task — 캐시 적중 입력을 낮게 세는 토큰 예산', (
             return { ...r, content: `조사 ${n}` };
         });
         mockExecuteTool.mockImplementation(async () => ({ content: [{ type: 'text', text: `결과 ${n}` }] }));
-        await new AgentTaskService().execute({ taskId: 't1', userId: 'u1', goal: '악보를 PPTX 로 만들어 줘', maxTurns } as never);
+        await new AgentTaskService().execute({ taskId: 't1', userId: 'u1', goal: '악보를 PPTX 로 만들어 줘', maxTurns, ...extra } as never);
     };
     const toolTurns = (): number => chatCalls.filter((c) => c.conversation[0]?.role === 'system' && (c.advanced.tools?.length ?? 0) > 0).length;
     const hears = (i: number, text: string): number => chatCalls[i].conversation.filter((m) => m.role === 'user' && String(m.content).includes(text)).length;
@@ -263,7 +265,7 @@ describe('Agent Task — 캐시 적중 입력을 낮게 세는 토큰 예산', (
         Object.assign(AGENT_TASK_LIMITS, { MAX_SEARCH_CALLS: 1000 });
     });
     afterAll(() => {
-        cachedPerTurn = undefined; mockChat.mockImplementation(realChat);
+        cachedPerTurn = undefined; storedTask = { id: 't1', status: 'pending' }; mockChat.mockImplementation(realChat);
         mockExecuteTool.mockResolvedValue({ content: [{ type: 'text', text: '결과' }] });
         Object.assign(AGENT_TASK_LIMITS, { MAX_SEARCH_CALLS });
     });
@@ -286,17 +288,43 @@ describe('Agent Task — 캐시 적중 입력을 낮게 세는 토큰 예산', (
         expect(hears(16, '토큰 예산이 거의 소진')).toBe(1);
     });
 
-    it('입력이 모두 적중이어도 폭주는 턴 상한이 막는다', async () => {
+    it('입력이 모두 적중이면 종전 상한을 넘겨 턴 상한까지 간다', async () => {
         tokensPerTurn = 200_000; cachedPerTurn = 200_000;
-        await run(12);
-        expect(chatCalls.filter((c) => c.conversation[0]?.role === 'system').length).toBeLessThanOrEqual(12);
-        expect(chatCalls.length * 200_000).toBeGreaterThan(AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS); // 실제 누적은 상한을 넘었다
+        await run(8);
+        expect(toolTurns()).toBe(7); // 전액이면 4턴(800,000)에서 마무리한다
+    });
+
+    it('입력이 모두 적중이어도 실제 누적이 둘째 상한에 가까워지면 마무리한다', async () => {
+        tokensPerTurn = 200_000; cachedPerTurn = 200_000;
+        await run(32);
+        expect(toolTurns()).toBe(11); // 11턴 × 200,000 = 2,200,000 ≥ 3,000,000 × 0.7
+        expect(hears(11, '토큰 예산이 거의 소진')).toBe(1);
+    });
+
+    it('한 호출로 둘째 상한을 넘으면 그 자리에서 끊는다', async () => {
+        tokensPerTurn = 3_000_001; cachedPerTurn = 3_000_001;
+        await run(32);
+        expect(chatCalls).toHaveLength(1);
+        expect(updateAgentTask.mock.calls.map(([, u]) => u as { status?: string })).toContainEqual(expect.objectContaining({ status: 'failed' }));
+    });
+
+    it('재개하면 저장된 누적과 적중분에서 이어 센다', async () => {
+        const conversation = [{ role: 'system', content: 's' }, { role: 'user', content: 'g' }];
+        tokensPerTurn = 44_000; cachedPerTurn = 36_000;
+        storedTask = { id: 't1', status: 'failed', total_tokens: 900_000, cached_prompt_tokens: 800_000, cache_reported_prompt_tokens: 850_000 };
+        await run(20, { resume: { fromTurn: 15, conversation } });
+        expect(toolTurns()).toBe(4); // 900,000 을 전액으로 세면 첫 턴이 곧 마무리 턴이다
+
+        chatCalls.length = 0;
+        storedTask = { ...storedTask, total_tokens: 2_100_000, cached_prompt_tokens: 2_000_000, cache_reported_prompt_tokens: 2_050_000 };
+        await run(20, { resume: { fromTurn: 15, conversation } });
+        expect(toolTurns()).toBe(0); // 둘째 상한도 통산이다
     });
 
     it('적중이 아닌 입력은 그대로 세므로, 새 입력이 많은 작업은 여전히 토큰 상한에서 끝난다', async () => {
         tokensPerTurn = 300_000; cachedPerTurn = 100_000;
         await run(32);
-        expect(toolTurns()).toBeLessThanOrEqual(4);
+        expect(toolTurns()).toBe(4); // 턴마다 210,000 으로 센다 — 전액이면 3턴, 적중분을 빼면 4턴
     });
 });
 
