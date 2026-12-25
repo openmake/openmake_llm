@@ -282,6 +282,20 @@ export class RsiEvaluationRepository extends BaseRepository {
         return r.rows.map((x) => x.owner);
     }
 
+    /**
+     * 이름 없이 남은 평가 작업 — 키에 실행의 이름이 없다(이름을 적기 전 판의 실험, 잠금이 서지 않는 주소로 돌린 실험). 어느 실행의 것인지, 지금 돌고 있는지
+     * 알 수 없어 저절로 치우지 않는다. 사람이 보고 고른다(eval:ablation --unnamed). 오래 멈춘 순. 목표 글은 주지 않는다 — 봉인 과제의 것일 수 있다.
+     */
+    async listUnnamedLeftovers(): Promise<Array<{ id: string; status: string; idleHours: number }>> {
+        const r = await this.query<{ id: string; status: string; idle_hours: number }>(
+            `SELECT id, status, (EXTRACT(EPOCH FROM NOW() - updated_at) / 3600)::float8 AS idle_hours FROM agent_tasks
+              WHERE create_idempotency_key = $1 || id AND status NOT IN ('completed', 'failed', 'cancelled')
+              ORDER BY updated_at, id`,
+            [evalTaskKey('')],
+        );
+        return r.rows.map((x) => ({ id: x.id, status: x.status, idleHours: x.idle_hours }));
+    }
+
     /** 결과를 채운다 — 끝난 행은 다시 고치지 않는다 */
     async finish(runId: string, split: RsiEvaluationStart['split'], f: RsiEvaluationFinish): Promise<void> {
         const metricValues = METRIC_COLUMNS.map(([key]) => f.metrics?.[key] ?? null);

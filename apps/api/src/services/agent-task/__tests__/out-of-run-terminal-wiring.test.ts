@@ -41,8 +41,7 @@ const TERMINAL_UPDATE_CALLS: Record<string, { inside: boolean[]; why?: string }>
     'routes/agent-task-cancel.routes.ts': { inside: [false], why: '사용자 취소 — 사람이 일부러 끊었다(결과 반영으로도 무시, 종전에도 알림 없음)' },
     'services/agent-task/shutdown-drain.ts': { inside: [false], why: '서버 종료 중단(server restarted) — 다음 부팅의 복구가 이어 실행하면 그 실행의 종료가 반영한다' },
     'services/agent-task/continuation.ts': { inside: [false], why: '이어가기 후속 준비 실패 — 후속은 돌지 않았고 앞 세그먼트가 마무리해 그 종료가 반영한다' },
-    'evaluation/run-prompt-ablation.ts': { inside: [false], why: '평가가 돌린 작업 — 아래와 같다' },
-    'evaluation/rsi/real-executor.ts': { inside: [false], why: '평가가 돌린 작업 — 사람에게 묻고 멈춘 것을 닫는다. 사용자의 결과가 아니라 반영하거나 알릴 곳이 없다' },
+    'evaluation/rsi/real-executor.ts': { inside: [false], why: '평가가 돌린 작업 — 사람에게 묻고 멈춘 것을 닫는다(eval:ablation 도 이것을 쓴다). 사용자의 결과가 아니라 반영하거나 알릴 곳이 없다' },
 };
 
 /** endTaskOutOfRun 을 부르는 곳 — 실행 루프(AgentTaskService·finalize 등)에는 없다 */

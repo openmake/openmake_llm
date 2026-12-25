@@ -159,7 +159,7 @@ export class AgentTaskLifecycleRepository extends BaseRepository {
 
     /**
      * 부팅 복구 대상 조회 — 재시작으로 in-process 루프가 소멸한 task.
-     * schema-initializer 가 부팅 시 running/paused 를 failed('server restarted') 로 먼저 마킹하므로
+     * 부팅의 정리(data/models/interrupted-work)가 running/paused 를 failed('server restarted') 로 먼저 마킹하므로
      * 실제 대상은 대부분 ②다: ①잔존 running/paused(마킹 실패 대비) ②restart 마킹 + 최근 window 내
      * (과거 재시작이 남긴 오래된 failed 는 자동 resume 하지 않음 — 수동 resume 대상).
      * 오래된 것부터 복구(updated_at ASC).

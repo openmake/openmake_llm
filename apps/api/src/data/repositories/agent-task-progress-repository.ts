@@ -1,6 +1,7 @@
 /**
  * 에이전트 작업 마지막 진행 시각(191, R8) — 진행 추적기가 모은 시각을 쓰고, watchdog 이 멈춘 실행 중 작업을 찾는다.
  * watchdog 의 주차 사유별 집계·오래된 pending 집계(#1478)도 여기 둔다 — 목록 상한 없이 DB 가 센다.
+ * watchdog 의 조회는 평가가 돌리는 작업을 보지 않는다 — 큐 화면에 없는 작업으로 관리자에게 알림이 가면 찾아볼 곳이 없다.
  * agent-task-repository 가 파일 크기 한계에 닿아 따로 둔다. 191 미적용(컬럼 없음, 42703)이면 한 번만 경고하고 건너뛴다.
  *
  * @module data/repositories/agent-task-progress-repository
@@ -8,6 +9,7 @@
 import { BaseRepository } from './base-repository';
 import { parkedTaskCondition } from './agent-task-repository';
 import { expiredLeaseSql } from './agent-task-lease-repository';
+import { notEvaluationTaskSql } from './agent-task-lease-sql';
 import { createLogger } from '../../utils/logger';
 
 const logger = createLogger('AgentTaskProgressRepo');
@@ -57,7 +59,7 @@ export class AgentTaskProgressRepository extends BaseRepository {
                 `SELECT t.id, t.user_id, t.current_turn, t.lease_owner,
                         (EXTRACT(EPOCH FROM (NOW() - GREATEST(COALESCE(t.last_progress_at, to_timestamp(0)), t.updated_at))) * 1000)::bigint AS stalled_ms
                  FROM agent_tasks t
-                 WHERE t.status = 'running'
+                 WHERE t.status = 'running' AND ${notEvaluationTaskSql('t')}
                    AND NOT (${parkedTaskCondition('t')})
                    AND NOT EXISTS (SELECT 1 FROM agent_task_approvals a WHERE a.task_id = t.id AND a.status = 'pending' AND a.expires_at > NOW())
                    AND GREATEST(COALESCE(t.last_progress_at, to_timestamp(0)), t.updated_at) < NOW() - make_interval(secs => $1 / 1000.0)
@@ -80,7 +82,7 @@ export class AgentTaskProgressRepository extends BaseRepository {
                  SELECT t.id, le.created_at, (EXTRACT(EPOCH FROM (NOW() - le.created_at)) * 1000)::bigint AS waited_ms
                    FROM agent_tasks t
                    CROSS JOIN LATERAL (SELECT e.reason, e.created_at FROM agent_task_events e WHERE e.task_id = t.id ORDER BY e.id DESC LIMIT 1) le
-                  WHERE ${parkedTaskCondition('t')} AND le.reason = $1
+                  WHERE ${parkedTaskCondition('t')} AND le.reason = $1 AND ${notEvaluationTaskSql('t')}
              )
              SELECT (SELECT COUNT(*) FROM w)::int AS count,
                     (SELECT COUNT(*) FROM w WHERE w.waited_ms >= $2)::int AS long_count,
@@ -101,7 +103,7 @@ export class AgentTaskProgressRepository extends BaseRepository {
             `WITH s AS (
                  SELECT t.id, GREATEST(COALESCE(t.last_progress_at, to_timestamp(0)), t.updated_at) AS active_at
                    FROM agent_tasks t
-                  WHERE t.status = 'pending'
+                  WHERE t.status = 'pending' AND ${notEvaluationTaskSql('t')}
                     AND NOT (${parkedTaskCondition('t')})
                     AND NOT EXISTS (SELECT 1 FROM agent_task_approvals a WHERE a.task_id = t.id AND a.status = 'pending' AND a.expires_at > NOW())
                     AND (t.lease_until IS NULL OR (${expiredLeaseSql('t.lease_until')}))

@@ -334,7 +334,7 @@ export const AGENT_TASK_LIMITS = {
     /** 거절 항목당 거절 사유 글자 캡 */
     GOAL_JUDGE_REJECTION_REASON_CHARS: 300,
     /** 부팅 자동 복구 — 프로세스 재시작으로 중단된 task 를 부팅 시 자동 resume 한다.
-     *  주의: schema-initializer 가 부팅 시 running/paused 를 failed('server restarted') 로 먼저
+     *  주의: 부팅의 정리(data/models/interrupted-work)가 running/paused 를 failed('server restarted') 로 먼저
      *  마킹하므로, 복구 대상은 ①잔존 running/paused(마킹 실패 대비) + ②restart 마킹 + checkpoint
      *  보유 + 최근 window 내 task. checkpoint 없으면 failed 유지(기존 수동 UX 그대로).
      *  AGENT_TASK_BOOT_RECOVERY=false 로 비활성(기본 on). */

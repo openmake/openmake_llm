@@ -17,7 +17,7 @@ export interface GuardTaskRow {
     status: string | null;
     failure_class: string | null;
     current_turn: number | null;
-    /** 서버 재시작 정리(schema-initializer 의 좀비 정리)로 끊긴 적이 있는가 — agent_task_events 의 'server restarted' 전이. */
+    /** 서버 재시작 정리(data/models/interrupted-work)로 끊긴 적이 있는가 — agent_task_events 의 'server restarted' 전이. */
     restarted?: boolean;
 }
 

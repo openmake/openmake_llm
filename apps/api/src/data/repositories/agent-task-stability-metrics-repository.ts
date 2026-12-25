@@ -20,7 +20,7 @@ import { notEvaluationTaskSql } from './agent-task-lease-sql';
 type Num = string | number | null | undefined;
 type Row = Record<string, Num>;
 
-/** 서버 재시작으로 끊긴 실행의 전이 사유 — shutdown-drain 의 AGENT_TASK_RESTART_ERROR·schema-initializer 의 좀비 정리와 같다 */
+/** 서버 재시작으로 끊긴 실행의 전이 사유 — shutdown-drain 의 AGENT_TASK_RESTART_ERROR·부팅의 좀비 정리(data/models/interrupted-work)와 같다 */
 const RESTART_REASON = 'server restarted';
 /** 전이 이벤트에서 세는 신호(고정 순서) */
 const EVENT_SIGNAL_IDS = ['restart_interrupt', 'recovery', 'recovery_limit', 'model_wait'] as const;

@@ -162,6 +162,7 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
             ['pilot-done', evalOwnedTaskId('own', 'pilot', '3'), 'completed'], ['pilot-running', evalOwnedTaskId('own', 'pilot', '4'), 'running'],
             ['ablation-done', evalOwnedTaskId('0d1e', 'ablation', '8'), 'completed'], ['ablation-running', evalOwnedTaskId('0d1e', 'ablation', '9'), 'running'], ['ablation-ended', evalOwnedTaskId('0f', 'ablation', '10'), 'failed'],
             ['other', evalOwnedTaskId('0a1b', 'holdout', '5'), 'completed'], ['other-pilot-done', evalOwnedTaskId('0c', 'pilot', '7'), 'completed'], ['plain', '6', 'running'], ['user', null, 'completed'],
+            ['unnamed', `${HASH}-unnamed`, 'paused'], ['unnamed-done', `${HASH}-unnamed-done`, 'failed'], ['user-open', null, 'running'],
         ];
         await pool.query(`INSERT INTO users (id, username, password_hash) VALUES ($1, $1, 'x') ON CONFLICT DO NOTHING`, [HASH]);
         try {
@@ -175,11 +176,14 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
             // 규칙 제거 실험(eval:ablation)은 제 것만 보고, RSI 평가도 실험의 것을 보지 않는다
             expect(await owners('ablation')).toEqual(['0d1e']);
             expect(await repo.listLeftoverTasks('0d1e')).toEqual([`${HASH}-ablation-running`]);
+            // 키에 실행의 이름이 없는 것은 위의 어느 것도 고르지 않는다 — 사람이 보고 고르게 따로 낸다. 사용자의 작업과 끝난 것은 나오지 않는다
+            const unnamed = (await repo.listUnnamedLeftovers()).filter((t) => t.id.startsWith(HASH));
+            expect(unnamed).toEqual([{ id: `${HASH}-unnamed`, status: 'paused', idleHours: expect.any(Number) }]);
             // 평가가 만든 작업은 같은 계정의 다음 작업에 교훈으로 실리지도, 검색되지도 않는다
             const history = new AgentTaskHistoryRepository(pool);
             const user = `${HASH}-user`;
             expect((await history.getLessonCandidates(HASH, 20, { skipScheduled: false, skipFailureClasses: [] })).map((t) => t.id)).toEqual([user]);
-            expect((await history.searchTasks(HASH, [], { limit: 20 })).map((t) => t.id)).toEqual([user]);
+            expect((await history.searchTasks(HASH, [], { limit: 20 })).map((t) => t.id).sort()).toEqual([user, `${user}-open`]);
             expect(await history.getTaskSummary(HASH, `${HASH}-pilot-done`, 10)).toBeNull();
         } finally {
             await pool.query('DELETE FROM agent_tasks WHERE user_id = $1', [HASH]);

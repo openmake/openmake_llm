@@ -1,14 +1,16 @@
 /**
- * 관리자 화면의 작업 통계는 평가가 돌린 작업을 세지 않는다 — 똑같은 작업을 사용자의 것으로 넣으면 수가 바뀌고, 평가의 것으로 넣으면 하나도 바뀌지 않는다.
+ * 관리자 화면의 작업 통계와 멈춘 작업 감시(알림)는 평가가 돌린 작업을 세지 않는다 — 똑같은 작업을 사용자의 것으로 넣으면 수가 바뀌고, 평가의 것으로 넣으면 하나도 바뀌지 않는다.
  *
  * 한 트랜잭션 안에서 넣고 되돌린다. 다른 시험이 넣는 행은 보이지 않고 NOW() 도 멈춰 있어, 수가 달라지면 여기서 넣은 것 때문이다.
  */
 import { randomUUID } from 'crypto';
 import { Pool, type PoolClient } from 'pg';
+import { AGENT_TASK_MODEL_WAIT_REASON } from '../../../config/agent-task-park-reasons';
 import { evalTaskKey } from '../../../config/evaluation-run';
 import { sampleQueueDepth } from '../../../monitoring/queue-depth-sampler';
 import { AgentTaskMetricsRepository } from '../agent-task-metrics-repository';
 import { AgentTaskOutcomeMetricsRepository } from '../agent-task-outcome-metrics-repository';
+import { AgentTaskProgressRepository } from '../agent-task-progress-repository';
 import { AgentTaskRepository } from '../agent-task-repository';
 import { AgentTaskStabilityMetricsRepository } from '../agent-task-stability-metrics-repository';
 import { OpsMetricsRepository } from '../ops-metrics-repository';
@@ -19,7 +21,7 @@ const describeOrSkip = CONN ? describe : describe.skip;
 const USER = `metrics-${randomUUID().slice(0, 8)}`;
 const MANY = 10_000;
 
-describeOrSkip('관리자 화면의 작업 통계와 평가의 작업', () => {
+describeOrSkip('관리자 화면의 작업 통계·멈춘 작업 감시와 평가의 작업', () => {
     let pool: Pool, tx: PoolClient;
 
     beforeAll(async () => {
@@ -35,7 +37,7 @@ describeOrSkip('관리자 화면의 작업 통계와 평가의 작업', () => {
         await pool.end();
     });
 
-    /** 통계마다 걸리는 것이 하나씩은 있는 작업 넷 */
+    /** 통계와 감시마다 걸리는 것이 하나씩은 있는 작업들 */
     async function addTasks(kind: 'user' | 'eval'): Promise<void> {
         const add = async (name: string, status: string, over: Record<string, unknown> = {}): Promise<string> => {
             const id = randomUUID();
@@ -57,12 +59,17 @@ describeOrSkip('관리자 화면의 작업 통계와 평가의 작업', () => {
         await step(failed, 1, 'tool_result', 'Error: boom');
         await add('queued', 'queued');
         await add('running', 'running');
+        const longAgo = { updated_at: new Date(Date.now() - 3_600_000) };
+        await add('stalled', 'running', longAgo);
+        await add('forgotten', 'pending', longAgo);
+        await event(await add('model-wait', 'paused'), 'running', 'paused', AGENT_TASK_MODEL_WAIT_REASON);
     }
 
-    /** 화면이 읽는 조회 모두 */
+    /** 화면과 감시가 읽는 조회 모두 */
     async function read(): Promise<Record<string, unknown>> {
         const db = tx as unknown as Pool;
         const tasks = new AgentTaskMetricsRepository(db), ops = new OpsMetricsRepository(db), queue = new AgentTaskRepository(db);
+        const watch = new AgentTaskProgressRepository(db);
         const outcome = await new AgentTaskOutcomeMetricsRepository(db).getMetrics({ days: 1, failureTopN: MANY });
         return {
             toolErrors: await tasks.getToolErrorSummary(1),
@@ -87,11 +94,14 @@ describeOrSkip('관리자 화면의 작업 통계와 평가의 작업', () => {
             slo: [...(await new SloRepository(db).agentTaskCounts([1])).entries()],
             failedQueue: await queue.listFailedAgentTasks({ sinceDays: 1, limit: MANY }),
             activeQueue: await queue.countActiveAgentTasksByStatus(),
+            watchStalled: await watch.listStaleRunningTasks(60_000, MANY),
+            watchModelWait: await watch.summarizeParkedByReason(AGENT_TASK_MODEL_WAIT_REASON, 0, MANY),
+            watchForgotten: await watch.summarizeStalePendingTasks(60_000, MANY),
             queueDepth: (await sampleQueueDepth(db, { queueStats: () => ({ globalActive: 0, pending: 0 }), vllmWaiting: () => 0, now: 0 })).snapshot.agent_task_queued_db,
         };
     }
 
-    it('사용자의 작업은 모든 통계에 들고, 평가의 작업은 어디에도 들지 않는다', async () => {
+    it('사용자의 작업은 모든 통계와 감시에 들고, 평가의 작업은 어디에도 들지 않는다', async () => {
         const before = await read();
         await addTasks('user');
         const withUser = await read();

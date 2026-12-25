@@ -99,6 +99,18 @@ async function eraseTask(db: { deleteAgentTask(id: string): Promise<unknown> }, 
     }
 }
 
+/**
+ * 사람에게 묻고 멈춘 작업을 닫는다 — 답할 사람도, 만료시킬 서버도 없다. 사용자가 취소할 때(routes/agent-task-cancel)처럼 남은 질문을 먼저 닫는다.
+ * 그냥 두면 끝난 작업의 질문이 실행 계정의 승인함에 남는다.
+ */
+export async function closeParkedTask(db: { updateAgentTask(id: string, updates: { status: 'cancelled' }): Promise<unknown> }, taskId: string): Promise<void> {
+    const { getApprovalRegistry } = await import('../../services/task-sandbox/approval-gate');
+    const { stopTaskBrowser } = await import('../../services/task-sandbox/browser-lifecycle');
+    await getApprovalRegistry().closeTask(taskId);
+    await db.updateAgentTask(taskId, { status: 'cancelled' });
+    await stopTaskBrowser(taskId);
+}
+
 async function runAgentTask(c: RsiAgentTaskCase, { userId, owner }: Pick<RealRunnerOptions, 'userId' | 'owner'>, keepTrace: boolean): Promise<CaseRun> {
     const { getUnifiedDatabase } = await import('../../data/models/unified-database');
     const { AgentTaskService } = await import('../../services/AgentTaskService');
@@ -115,8 +127,7 @@ async function runAgentTask(c: RsiAgentTaskCase, { userId, owner }: Pick<RealRun
             discard = true;
             throw new Error('모델 서버에 닿지 못해 작업이 끝났다');
         }
-        // 사람에게 묻고 멈췄다 — 답할 사람도, 만료시킬 서버도 없다. 남겨 두면 실행 계정에 멈춘 작업으로 계속 보인다
-        if (task?.status === 'paused') await db.updateAgentTask(taskId, { status: 'cancelled' });
+        if (task?.status === 'paused') await closeParkedTask(db, taskId);
         const answer = typeof task?.result === 'string' ? task.result : '';
         const calls = stepsToTrajectory((await db.getAgentTaskSteps(taskId)) as unknown as TrajectoryStepRow[]);
         return {
@@ -179,6 +190,18 @@ export async function removeLeftoverTasks(
         }
     }
     return removed;
+}
+
+/**
+ * 이름 없이 남은 평가 작업 가운데 적어 준 것만 지운다. 목록에 없는 id 가 하나라도 있으면 아무것도 지우지 않는다 — 사용자의 작업이나 끝난 작업을 잘못 적었을 수 있다.
+ */
+export async function removeUnnamedTasks(store: { listUnnamedLeftovers(): Promise<Array<{ id: string }>> }, ids: string[]): Promise<number> {
+    const known = new Set((await store.listUnnamedLeftovers()).map((t) => t.id));
+    const unknown = ids.filter((id) => !known.has(id));
+    if (unknown.length) throw new Error(`이름 없이 남은 평가 작업이 아니다: ${unknown.join(', ')}`);
+    const { getUnifiedDatabase } = await import('../../data/models/unified-database');
+    for (const id of ids) await eraseTask(getUnifiedDatabase(), id);
+    return ids.length;
 }
 
 /**

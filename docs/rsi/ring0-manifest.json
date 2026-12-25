@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "264b44e4ebe23a95ed566c76bea5c4642be85d3dbfd1a82b25d1b6e9ecb30a5d",
+  "ring0Hash": "b5bbbba161c5a08822a62f1bb1bc01ab44089d14bb1768a20212be50c366d10c",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -21,7 +21,7 @@
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
-      "sha256": "afca8d8042cc4202c7806aedebf5e9130b72f9942f6e60abca8a265b583443fd"
+      "sha256": "7d7b18a16fd6af00b8b33ea56d1c2848001ff259b4cce380fea8147305275434"
     },
     "apps/api/src/data/repositories/rsi-expiry-repository.ts": {
       "role": "control",
@@ -360,7 +360,7 @@
     },
     "apps/api/src/evaluation/rsi/real-executor.ts": {
       "role": "grader",
-      "sha256": "ee4e7af8e6e3e61e65fc0186e22ac8bfc23cec31a37ba21241b95d69f5533142"
+      "sha256": "b5c27ee25f1686f29c9b157ffcdc7041721139cb0d095e671aa8b33da3ffa22e"
     },
     "apps/api/src/evaluation/rsi/reevaluation.ts": {
       "role": "grader",
@@ -742,6 +742,11 @@
       "date": "2026-12-25",
       "reason": "규칙 제거 실험이 남긴 작업을 다음 실행이 지우게 하고, 끊긴 작업의 정리를 서버의 부팅으로 옮긴다",
       "ring0Hash": "264b44e4ebe23a95ed566c76bea5c4642be85d3dbfd1a82b25d1b6e9ecb30a5d"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "멈춘 평가 작업을 닫을 때 남은 질문과 브라우저도 닫고, 이름 없이 남은 작업을 사람이 골라 지우는 길을 둔다. 재는 방법은 그대로다",
+      "ring0Hash": "b5bbbba161c5a08822a62f1bb1bc01ab44089d14bb1768a20212be50c366d10c"
     }
   ]
 }

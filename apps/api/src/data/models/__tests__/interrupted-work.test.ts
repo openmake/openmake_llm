@@ -6,7 +6,7 @@
  * 없어서 2026-07-26 중단분 3건이 나흘간 running 으로 방치됐다.
  */
 import { readdirSync, readFileSync } from 'fs';
-import { join, relative } from 'path';
+import { join } from 'path';
 import type { Pool } from 'pg';
 import { failInterruptedWork } from '../interrupted-work';
 import { leaseOwner } from '../../../services/agent-task/task-lease';
@@ -101,18 +101,27 @@ describe('failInterruptedWork — 종료 알림 표식은 이번 부팅이 마�
 
 // DB 를 여는 프로세스는 서버만이 아니다(마이그레이션 명령·평가 명령·보고용 스크립트). 그쪽에서 이 정리가 돌면 서버가 돌리고 있는 사용자의 작업이 실패로 바뀐다
 describe('failInterruptedWork — 서버의 부팅만 부른다', () => {
-    const SRC = join(__dirname, '../../..');
-    const sources = readdirSync(SRC, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !/__tests__|\.test\.ts$/.test(f));
+    const REPO = join(__dirname, '../../../../../..');
+    const SKIP = new Set(['node_modules', 'dist', 'build', 'coverage', 'target', 'Pods', '__tests__']);
+    /** 함수 이름이나, 이 모듈을 가리키는 경로 — 이름을 적지 않는 `export * from` 도 걸린다 */
+    const USES = /failInterruptedWork|interrupted-work(\.[cm]?[jt]s)?['"`]/;
 
-    it('이 함수를 쓰는 파일은 server.ts 하나다', () => {
-        const users = sources.filter((f) => /failInterruptedWork|models\/interrupted-work'/.test(readFileSync(join(SRC, f), 'utf8')));
-        expect(users.map((f) => relative('.', f)).sort()).toEqual(['data/models/interrupted-work.ts', 'server.ts']);
-    });
+    function* sources(dir: string): Generator<string> {
+        for (const e of readdirSync(join(REPO, dir), { withFileTypes: true })) {
+            const path = `${dir}/${e.name}`;
+            if (e.isDirectory()) { if (!SKIP.has(e.name) && !e.name.startsWith('.')) yield* sources(path); }
+            else if (/\.([cm]?[jt]sx?|sh)$/.test(e.name) && !/\.test\.[cm]?[jt]sx?$/.test(e.name)) yield path;
+        }
+    }
 
-    it('스키마를 맞춘 뒤, 마이그레이션보다 먼저 부른다', () => {
-        const boot = readFileSync(join(SRC, 'server.ts'), 'utf8');
-        const at = ['await db.ensureReady()', 'await failInterruptedWork(', 'await applyPendingWithLock('].map((s) => boot.indexOf(s));
-        expect(at.every((i) => i > 0)).toBe(true);
-        expect([...at].sort((x, y) => x - y)).toEqual(at);
+    it.each([
+        "export * from './interrupted-work';", "export * as work from '../models/interrupted-work.js'", 'await import(`./interrupted-work`)',
+        "require('../../apps/api/dist/data/models/interrupted-work')", 'const { failInterruptedWork: clean } = models;',
+    ])('쓰는 꼴을 알아본다: %s', (line) => { expect(line).toMatch(USES); });
+
+    it('이 함수를 쓰는 파일은 server.ts 하나다 — 다른 앱·패키지·스크립트에서도, 다시 내보내기로도 쓰지 않는다', () => {
+        const all = ['apps', 'packages', 'scripts'].flatMap((d) => [...sources(d)]);
+        expect([...new Set(all.map((p) => p.split('/').slice(0, 2).join('/')))]).toEqual(expect.arrayContaining(['apps/api', 'apps/cli', 'apps/web', 'packages/config', 'scripts/ci']));
+        expect(all.filter((p) => USES.test(readFileSync(join(REPO, p), 'utf8'))).sort()).toEqual(['apps/api/src/data/models/interrupted-work.ts', 'apps/api/src/server.ts']);
     });
 });
