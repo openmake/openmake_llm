@@ -5,13 +5,15 @@
  * 사용자 키를 공급자가 거절하면 (사용자, 공급자, 키 지문) 을 TTL 동안 기억해 그 사이 호출을 막는다 — 키를 교체하면 풀린다
  * (knowledge-runtime 의 거절 메모와 별개 — add-on 경계 때문에 합치지 않는다).
  * 게이트웨이는 403 의 사유를 옮기지 않는 일이 많아(상류 error 가 글자인 공급자) 키 거절인지 알 수 없다 — 그 밖의 막힘(403·404·429)도
- * (모델, 키 지문) 으로 더 짧게 기억한다(공급자가 Retry-After 로 더 이른 때를 알려 주면 그때까지만). 기억은 프로세스마다 따로다. 기억 때문에 부르지 않은 것은 EmbedSkippedError 로 던진다.
+ * (모델, 키 지문) 으로 더 짧게 기억한다(공급자가 Retry-After 로 더 이른 때를 알려 주면 그때까지만). 기억은 프로세스마다 따로다. 부른 결과는 embed-health 에도 남겨 그 사용자의 설정 화면이 읽는다. 기억 때문에 부르지 않은 것은 EmbedSkippedError 로 던진다.
  *
  * @module services/orchestrator/text-embed
  */
 import { createHash } from 'crypto';
+import type { EmbedModelProblemReason } from '@openmake/shared-types';
 import { resolveCapabilityTarget, CapabilityUnavailableError, type CapabilityTarget } from './capability-resolver';
-import { callJson, HttpCallError } from './http-call';
+import { callJson, HttpCallError, QueueTimeoutError } from './http-call';
+import { clearEmbedHealth, keyFingerprint, noteEmbedOk, noteEmbedProblem } from './embed-health';
 import { retryAfterMs } from '../../llm/external-throttle';
 import { CAPABILITY_HTTP_ERROR_LOG, CAPABILITY_LIMITS } from '../../config/capabilities';
 import { createLogger } from '../../utils/logger';
@@ -97,23 +99,15 @@ export function clearTextEmbedFailureLogMemo(): void {
 
 /** `${userId}\u0000${providerId}\u0000${키 지문}` → 거절 기록 시각(ms) */
 const rejectedAt = new Map<string, number>();
-/**
- * 키 지문 = 해석된 인증 헤더의 SHA-256 앞 16자(평문 키는 메모에 남기지 않는다). 해석은 매 호출 키를 새로 복호화하므로
- * 사용자가 키를 교체하면 지문이 달라져 TTL 안이라도 다시 시도하고, 같은 키는 계속 막는다.
- */
-function keyFingerprint(headers: Record<string, string>): string {
-    const canonical = JSON.stringify(Object.keys(headers).sort().map((k) => [k, headers[k]]));
-    return createHash('sha256').update(canonical).digest('hex').slice(0, 16);
-}
 const memoKey = (userId: string, target: CapabilityTarget): string =>
     `${userId}\u0000${target.providerId}\u0000${keyFingerprint(target.headers)}`;
 
-function isRejected(key: string, now: number): boolean {
+/** 아직 유효한 거절의 시각 — 없으면 undefined */
+function rejectedSince(key: string, now: number): number | undefined {
     const at = rejectedAt.get(key);
-    if (at === undefined) return false;
-    if (now - at < CAPABILITY_LIMITS.EMBED_KEY_REJECT_MEMO_MS) return true;
+    if (at === undefined || now - at < CAPABILITY_LIMITS.EMBED_KEY_REJECT_MEMO_MS) return at;
     rejectedAt.delete(key);
-    return false;
+    return undefined;
 }
 
 function noteRejected(key: string, now: number): void {
@@ -121,11 +115,14 @@ function noteRejected(key: string, now: number): void {
     rejectedAt.set(key, now);
 }
 
-/** `${modelKey}\u0000${키 지문}` → 막힌 상태와 다시 부를 시각(ms). 키 거절과 달리 서버 키·로컬 모델도 기억한다(같은 키를 쓰는 모두가 같은 이유로 막힌다) */
-const blocks = new Map<string, { until: number; status: number }>();
+/** `${modelKey}\u0000${키 지문}` → 막힌 상태·시각과 다시 부를 시각(ms). 키 거절과 달리 서버 키·로컬 모델도 기억한다(같은 키를 쓰는 모두가 같은 이유로 막힌다) */
+interface Block { at: number; until: number; status: number }
+const blocks = new Map<string, Block>();
 
 /** 다시 불러도 한동안 같은 답이 오는 상태(권한 없음·없는 모델·한도) — 입력 탓일 수 있는 400·413·422 와 금방 풀릴 수 있는 5xx 는 기억하지 않는다 */
-const BLOCKED_STATUSES: ReadonlySet<number> = new Set([403, 404, 429]);
+const BLOCKED_STATUSES: ReadonlyMap<number, EmbedModelProblemReason> = new Map([[403, 'forbidden'], [404, 'not_found'], [429, 'rate_limited']]);
+const blockProblem = (b: Block): { reason: EmbedModelProblemReason; at: number; until: number } =>
+    ({ reason: BLOCKED_STATUSES.get(b.status) ?? 'upstream_error', at: b.at, until: b.until });
 
 /** 429 는 공급자가 알려 준 대기(Retry-After)와 기억 시간 중 짧은 쪽만 기억한다 — 곧 풀리는 한도를 오래 쉬지 않게 */
 function blockMs(err: HttpCallError): number {
@@ -133,21 +130,44 @@ function blockMs(err: HttpCallError): number {
     return Math.min(CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS, wait ?? Infinity);
 }
 
-function noteBlocked(key: string, status: number, err: HttpCallError, now: number): void {
+function noteBlocked(key: string, status: number, err: HttpCallError, now: number): Block {
     for (const [k, b] of blocks) if (now >= b.until) blocks.delete(k);
-    blocks.set(key, { until: now + blockMs(err), status });
+    const block = { at: now, until: now + blockMs(err), status };
+    blocks.set(key, block);
+    return block;
+}
+
+/** 기억하지 않는 실패의 갈래 — 부른 쪽이 끊었거나 차례를 기다리다 끝난 것은 모델의 문제가 아니라서 undefined */
+function otherProblem(err: unknown, callerAborted: boolean): EmbedModelProblemReason | undefined {
+    if (callerAborted || err instanceof QueueTimeoutError || (err instanceof HttpCallError && err.kind === 'aborted')) return undefined;
+    return (err as { name?: unknown } | null)?.name === 'TimeoutError' ? 'timeout' : 'upstream_error';
 }
 
 /** 테스트용 초기화 */
 export function clearTextEmbedKeyRejections(): void {
     rejectedAt.clear();
     blocks.clear();
+    clearEmbedHealth();
 }
 
 interface EmbeddingResponse {
     data?: Array<{ index?: number; embedding?: number[] }>;
     /** 공급자 사용량(OpenAI 호환) — 있으면 onAnswered 로 넘겨 원장 meta 에 남긴다(공급자 청구 대조용) */
     usage?: { prompt_tokens?: unknown };
+}
+
+/** 응답의 벡터를 입력 순서로 — 비었거나 모자라면 던진다 */
+function vectorsOf(json: EmbeddingResponse, count: number): number[][] {
+    const data = json.data ?? [];
+    const out: number[][] = new Array(count);
+    for (let i = 0; i < data.length; i++) {
+        const idx = typeof data[i].index === 'number' ? (data[i].index as number) : i;
+        const vec = data[i].embedding;
+        if (!Array.isArray(vec) || vec.length === 0) throw new Error('임베딩 응답에 벡터가 없습니다');
+        out[idx] = vec;
+    }
+    for (let i = 0; i < count; i++) if (!out[i]) throw new Error('임베딩 응답 개수가 입력과 다릅니다');
+    return out;
 }
 
 /**
@@ -165,12 +185,15 @@ export async function embedTexts(
 ): Promise<number[][]> {
     const { target } = t;
     const key = target.costOwner === 'user' && t.actorUserId ? memoKey(t.actorUserId, target) : undefined;
-    if (key && isRejected(key, Date.now())) {
+    const rejected = key ? rejectedSince(key, Date.now()) : undefined;
+    if (rejected !== undefined) {
+        noteEmbedProblem(t, { reason: 'key_rejected', at: rejected, until: rejected + CAPABILITY_LIMITS.EMBED_KEY_REJECT_MEMO_MS });
         throw new EmbedSkippedError(`'${target.providerId}' 공급자가 API 키를 거절했습니다(최근 기록) — 설정 → 외부 API 키에서 키를 교체하세요`, 401, 'http', true);
     }
     const blockKey = `${t.modelKey}\u0000${keyFingerprint(target.headers)}`;
     const blocked = blocks.get(blockKey);
     if (blocked && Date.now() < blocked.until) {
+        noteEmbedProblem(t, blockProblem(blocked));
         throw new EmbedSkippedError(`임베딩 모델 '${target.model}' 이 최근 HTTP ${blocked.status} 로 막혀 잠시 부르지 않습니다`, blocked.status);
     }
     const body: Record<string, unknown> = { model: target.model, input: texts };
@@ -180,24 +203,27 @@ export async function embedTexts(
         json = await callJson<EmbeddingResponse>(target, { body, timeoutMs: opts.timeoutMs, signal: opts.signal });
     } catch (err) {
         if (key && err instanceof HttpCallError && err.keyRejected) {
-            noteRejected(key, Date.now());
+            const now = Date.now();
+            noteRejected(key, now);
+            noteEmbedProblem(t, { reason: 'key_rejected', at: now, until: now + CAPABILITY_LIMITS.EMBED_KEY_REJECT_MEMO_MS });
             logger.warn(`임베딩 키 거절 기록: user=${t.actorUserId} provider=${target.providerId} — ${CAPABILITY_LIMITS.EMBED_KEY_REJECT_MEMO_MS}ms 동안 호출하지 않는다`);
         } else if (err instanceof HttpCallError && err.kind === 'http' && err.status !== undefined && BLOCKED_STATUSES.has(err.status)) {
-            noteBlocked(blockKey, err.status, err, Date.now());
+            noteEmbedProblem(t, blockProblem(noteBlocked(blockKey, err.status, err, Date.now())));
+        } else {
+            const reason = otherProblem(err, opts.signal?.aborted === true);
+            if (reason) noteEmbedProblem(t, { reason });
         }
         throw err;
     }
     const promptTokens = json.usage?.prompt_tokens;
     const known = typeof promptTokens === 'number' && Number.isFinite(promptTokens) && promptTokens >= 0;
     try { opts.onAnswered?.(known ? { promptTokens } : {}); } catch { /* 관측 훅 실패는 결과에 영향 없음 */ }
-    const data = json.data ?? [];
-    const out: number[][] = new Array(texts.length);
-    for (let i = 0; i < data.length; i++) {
-        const idx = typeof data[i].index === 'number' ? (data[i].index as number) : i;
-        const vec = data[i].embedding;
-        if (!Array.isArray(vec) || vec.length === 0) throw new Error('임베딩 응답에 벡터가 없습니다');
-        out[idx] = vec;
+    try {
+        const vectors = vectorsOf(json, texts.length);
+        noteEmbedOk(t);
+        return vectors;
+    } catch (err) {
+        noteEmbedProblem(t, { reason: 'upstream_error' });
+        throw err;
     }
-    for (let i = 0; i < texts.length; i++) if (!out[i]) throw new Error('임베딩 응답 개수가 입력과 다릅니다');
-    return out;
 }

@@ -13643,6 +13643,88 @@
           }
         }
       },
+      "EmbedModelStatus": {
+        "type": "object",
+        "description": "임베딩 모델(text.embed)의 최근 상태 — 답한 서버 프로세스의 메모리 값이라 재시작하면 unknown 부터다",
+        "required": [
+          "state",
+          "reason",
+          "since",
+          "until",
+          "fill",
+          "budget"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "ok",
+              "blocked",
+              "resting",
+              "filling",
+              "budget_exhausted",
+              "too_large"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "key_rejected",
+              "forbidden",
+              "not_found",
+              "rate_limited",
+              "timeout",
+              "upstream_error",
+              null
+            ]
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "늘 앞으로 올 시각 — blocked·resting 에서 null 이면 다음에 쓸 때 다시 부른다"
+          },
+          "fill": {
+            "type": "object",
+            "nullable": true,
+            "required": [
+              "done",
+              "total"
+            ],
+            "properties": {
+              "done": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              }
+            }
+          },
+          "budget": {
+            "type": "object",
+            "nullable": true,
+            "required": [
+              "used",
+              "limit"
+            ],
+            "properties": {
+              "used": {
+                "type": "integer"
+              },
+              "limit": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
       "ModelSlotEffective": {
         "type": "object",
         "required": [
@@ -13680,6 +13762,9 @@
               "actor-byok"
             ],
             "description": "외부 모델을 실행하는 사용자 본인의 키로 돌린다(관리자 전역 화면 표시용)"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EmbedModelStatus"
           }
         }
       },

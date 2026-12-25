@@ -28,6 +28,33 @@ export interface ModelSlotAssignment {
   updatedAt: string;
 }
 
+/**
+ * 임베딩 모델(text.embed)의 최근 상태. 답한 서버 프로세스의 메모리 값이라 재시작하면 unknown 부터다.
+ * - unknown: 부른 적이 없다(또는 최근 24시간 동안) · ok: 마지막 호출이 성공했다
+ * - blocked: 사용자가 고쳐야 풀린다(키 거절·403·404) · resting: 저절로 풀릴 수 있다(429·답 없음·그 밖의 실패)
+ * - filling: 도구 목록을 뒤에서 채우는 중
+ * - budget_exhausted: 오늘 남은 호출로 목록을 다 채울 수 없다 · too_large: 목록이 서버의 하루 한도나 캐시 상한보다 크다
+ */
+export type EmbedModelState =
+  "unknown" | "ok" | "blocked" | "resting" | "filling" | "budget_exhausted" | "too_large";
+
+export type EmbedModelProblemReason =
+  "key_rejected" | "forbidden" | "not_found" | "rate_limited" | "timeout" | "upstream_error";
+
+export interface EmbedModelStatus {
+  state: EmbedModelState;
+  /** blocked·resting 일 때만 */
+  reason: EmbedModelProblemReason | null;
+  /** blocked·resting 은 마지막 성공 뒤 처음 실패한 때, filling 은 채우기 시작한 때(ISO) */
+  since: string | null;
+  /** 이때까지 부르지 않는다(ISO, 늘 앞으로 올 시각) — blocked·resting 에서 null 이면 다음에 쓸 때 다시 부른다. budget_exhausted 는 예산이 새로 시작하는 때 */
+  until: string | null;
+  /** 마지막으로 도구를 고를 때 본 목록 가운데 임베딩한 수 — 최근 24시간 동안 고른 적이 없으면 null */
+  fill: { done: number; total: number } | null;
+  /** 도구 목록을 채우는 데 쓴 호출(첫 호출부터 24시간) — fill 과 함께 있거나 없다 */
+  budget: { used: number; limit: number } | null;
+}
+
 export interface ModelSlotEffective {
   slot: string;
   /** 지금 실제로 쓰이는 모델 — 해석 실패면 null */
@@ -37,6 +64,8 @@ export interface ModelSlotEffective {
   code?: string;
   /** actor-byok — 외부 모델을 실행하는 사용자 본인의 키로 돌린다(사용자 문맥 없는 관리자 전역 화면에서 키 검사 없이 배정만 보인다). 생략 = 종전 */
   keyPolicy?: "actor-byok";
+  /** text.embed 슬롯의 개인 화면에만 — 생략 = 옛 서버·관리자 전역 화면·모델을 정하지 못함 */
+  status?: EmbedModelStatus;
 }
 
 /** GET 응답 — slots 는 화면 순서 */
