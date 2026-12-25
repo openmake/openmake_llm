@@ -197,3 +197,71 @@ describe('gatherMcpEvidence', () => {
         expect(out).toEqual([]);
     });
 });
+
+describe('gatherMcpEvidence — 인자가 깨진 도구 호출', () => {
+    type Call = { id: string; function: { name: string; arguments: unknown }; argumentsInvalid?: true };
+    const good = (id: string, name = 'a', args: unknown = { q: id }): Call => ({ id, function: { name, arguments: args } });
+    const broken = (id: string, name = 'a'): Call => ({ id, function: { name, arguments: {} }, argumentsInvalid: true });
+    const evidence = (name: string) => ({ content: [{ type: 'text', text: `${name} 가 돌려준 사내 근거 본문입니다. 최소 채택 길이를 넘도록 충분히 길게 서술합니다.` }] });
+    /** 물음마다 돌려줄 도구 호출 */
+    const asked = (...turns: Array<Call[] | Error>) => {
+        const chat = jest.fn(async (messages: unknown[]) => {
+            sent.push(JSON.parse(JSON.stringify(messages)));
+            const turn = turns[sent.length - 1] ?? [];
+            if (turn instanceof Error) throw turn;
+            return { role: 'assistant', content: '', tool_calls: turn };
+        });
+        return { chat } as never;
+    };
+    let sent: Array<Array<{ role: string; content: string; tool_call_id?: string }>>;
+    const gather = (client: never, abortSignal?: AbortSignal) => gatherMcpEvidence({ client, topic: 't', userId: 'u1', ...(abortSignal && { abortSignal }) });
+    const executed = () => executeToolMock.mock.calls.map(([name, args]) => [name, args]);
+    beforeEach(() => { sent = []; executeToolMock.mockImplementation(async (name: string) => evidence(name)); });
+
+    it('빈 인자로 실행하지 않고 모델에게 돌려주어 다시 받은 호출을 실행한다', async () => {
+        const out = await gather(asked([broken('c1')], [good('c2')]));
+        expect(executed()).toEqual([['a', { q: 'c2' }]]);
+        expect(out.map((r) => r.source)).toEqual(['mcp/a']);
+        expect(sent[1].slice(2)).toEqual([
+            expect.objectContaining({ role: 'assistant', tool_calls: [expect.objectContaining({ id: 'c1' })] }),
+            expect.objectContaining({ role: 'tool', tool_call_id: 'c1', content: expect.stringMatching(/^Error: a 호출의 인자가/) }),
+        ]);
+    });
+
+    it('함께 온 온전한 호출은 한 번만 실행하고, 그 결과의 글은 모델에게 보이지 않는다', async () => {
+        const out = await gather(asked([good('c1'), broken('c2', 'b')], [good('c1'), good('c3', 'b')]));
+        expect(executed()).toEqual([['a', { q: 'c1' }], ['b', { q: 'c3' }]]);
+        expect(out.map((r) => r.url)).toEqual(['mcp://a/1', 'mcp://b/2']);
+        expect(sent[1].filter((m) => m.role === 'tool').map((m) => m.tool_call_id)).toEqual(['c1', 'c2']);
+        expect(JSON.stringify(sent[1])).not.toContain('사내 근거 본문');
+    });
+
+    it('같은 도구를 다시 불러도 출처 주소가 겹치지 않는다', async () => {
+        const out = await gather(asked([good('c1'), broken('c2')], [good('c3')]));
+        expect(out.map((r) => r.url)).toEqual(['mcp://a/1', 'mcp://a/2']);
+    });
+
+    it('정한 횟수까지만 다시 묻는다', async () => {
+        expect(await gather(asked([broken('c1')], [broken('c2')], [good('c3')]))).toEqual([]);
+        expect(sent).toHaveLength(2);
+        expect(executeToolMock).not.toHaveBeenCalled();
+    });
+
+    it('도구 실행 상한은 물음을 합쳐 센다', async () => {
+        const out = await gather(asked([good('c1'), good('c2'), broken('c3')], [good('c4'), good('c5')]));
+        expect(executed().map(([, args]) => (args as { q: string }).q)).toEqual(['c1', 'c2', 'c4']);
+        expect(out).toHaveLength(3);
+    });
+
+    it('다시 묻다가 실패해도 앞에서 모은 근거는 남긴다', async () => {
+        const out = await gather(asked([good('c1'), broken('c2')], new Error('llm down')));
+        expect(out.map((r) => r.source)).toEqual(['mcp/a']);
+    });
+
+    it('중단됐으면 다시 묻지 않는다', async () => {
+        const ac = new AbortController();
+        executeToolMock.mockImplementationOnce(async () => { ac.abort(); return evidence('a'); });
+        expect(await gather(asked([good('c1'), broken('c2')], [good('c3')]), ac.signal)).toEqual([]);
+        expect(sent).toHaveLength(1);
+    });
+});

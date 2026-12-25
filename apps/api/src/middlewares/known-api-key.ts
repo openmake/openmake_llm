@@ -8,7 +8,7 @@
  * 정상 키는 그 몫을 지어낸 키와 다투지 않는다 — 다투면 같은 IP(회사 망·프록시)의 한 사람이 지어낸 키 몇 개로 그 IP 의 모든 키 사용자를
  * IP 의 몫으로 떨어뜨린다. 찾아보기 전에는 둘을 가릴 수 없으므로, 처음 보는 키가 오면 살아 있는 키의 목록을 통째로 읽어 둔다(TTL_MS 에 한 번 —
  * 지어낸 키가 아무리 많아도 그 한 번이고, 읽지 못하면 LIST_RETRY_MS 뒤에 다시 읽는다). 그래서 재시작한 직후나 다른 워커가 받은 키도 목록에 있으면 몫과 상관없이 확인한다.
- * 목록을 읽은 뒤 만든 키는 다음 목록까지, 목록의 크기(MAX_ENTRIES)를 넘어 밀려난 키는 계속 이 몫을 쓴다.
+ * 목록을 읽은 뒤 만든 키는 다음 목록까지, 살아 있는 키가 목록의 크기(MAX_ENTRIES)를 넘어 거기 들지 못한 키는 한 번 확인될 때까지 이 몫을 쓴다.
  *
  * @module middlewares/known-api-key
  */
@@ -22,9 +22,11 @@ const logger = createLogger('KnownApiKey');
 type Outcome = 'live' | 'unknown' | 'error';
 /** 해시 → 결과. 같은 키를 한꺼번에 보내도 한 번만 찾게 약속을 그대로 둔다 */
 const found = new Map<string, { outcome: Promise<Outcome>; until: number }>();
-/** 살아 있던 키의 해시 — DB 가 확인한 것만 들어가므로 밖에서 채울 수 없다. 다시 확인해 죽었으면 뺀다 */
+/** 하나씩 찾아 살아 있던 키의 해시 — DB 가 확인한 것만 들어가므로 밖에서 채울 수 없다. 다시 확인해 죽었으면 뺀다 */
 const confirmed = new Map<string, true>();
-/** 살아 있는 키의 목록을 읽어 confirmed 에 넣는 일 — 한꺼번에 와도 한 번만 */
+/** 살아 있는 키의 목록(해시) — confirmed 와 따로 둔다. 한데 넣으면 키가 많은 설치에서 목록을 읽을 때마다 목록에 들지 못한 키의 확인이 밀려난다 */
+let listed: ReadonlySet<string> = new Set();
+/** 그 목록을 읽는 일 — 한꺼번에 와도 한 번만 */
 let listing: { done: Promise<void>; until: number } | undefined;
 /** IP → 이번 창에 모르는 것으로 나온 키의 수와, 지금 찾는 중인 것 */
 interface IpLookups { unknown: number; looking: Set<Promise<Outcome>>; until: number }
@@ -47,7 +49,7 @@ async function askDatabase(keyHash: string): Promise<Outcome> {
     try {
         const key = await getUnifiedDatabase().getApiKeyByHash(keyHash); // 꺼진 키는 나오지 않는다
         const live = !!key && !(key.expires_at && new Date(key.expires_at) < new Date());
-        if (live) put(confirmed, keyHash, true); else confirmed.delete(keyHash);
+        if (live) put(confirmed, keyHash, true); else confirmed.delete(keyHash); // 목록(listed)에서는 다음에 읽을 때 빠진다
         return live ? 'live' : 'unknown';
     } catch (e) {
         found.delete(keyHash); // 장애를 "모르는 키" 로 기억하지 않는다
@@ -63,11 +65,13 @@ function lookUp(keyHash: string): Promise<Outcome> {
     return outcome;
 }
 
-/** 살아 있는 키의 목록을 읽어 둔다. 최근에 쓴 키를 뒤에 넣어 넘칠 때 늦게 밀려나게 한다. */
+/** 살아 있는 키의 목록을 읽어 둔다. 넘치면 최근에 쓴 것부터 든다. */
 async function readLiveKeys(): Promise<void> {
-    const hashes = await getUnifiedDatabase().listLiveApiKeyHashes(API_KEY_LOOKUP.MAX_ENTRIES);
-    for (const keyHash of hashes.reverse()) put(confirmed, keyHash, true);
+    listed = new Set(await getUnifiedDatabase().listLiveApiKeyHashes(API_KEY_LOOKUP.MAX_ENTRIES));
 }
+
+/** 살아 있다고 DB 가 알려 준 적이 있는 키 — 조회 몫과 상관없이 다시 확인한다 */
+const seenLive = (keyHash: string): boolean => confirmed.has(keyHash) || listed.has(keyHash);
 
 function liveKeysRead(): Promise<void> {
     if (listing && listing.until > Date.now()) return listing.done;
@@ -116,15 +120,16 @@ export async function isKnownApiKey(plainKey: string, ip: string): Promise<boole
     try { keyHash = hashApiKey(plainKey); } catch { return false; } // 운영에 pepper 가 없다 — 인증도 같은 까닭으로 실패한다
     const already = remembered(keyHash);
     if (already) return await already === 'live';
-    if (!confirmed.has(keyHash)) await liveKeysRead();
+    if (!seenLive(keyHash)) await liveKeysRead();
     // 목록을 기다리는 동안 다른 요청이 찾았을 수 있다
-    return await (remembered(keyHash) ?? (confirmed.has(keyHash) ? lookUp(keyHash) : lookUpWithin(keyHash, ip))) === 'live';
+    return await (remembered(keyHash) ?? (seenLive(keyHash) ? lookUp(keyHash) : lookUpWithin(keyHash, ip))) === 'live';
 }
 
 /** 시험 전용 */
 export function resetKnownApiKeysForTests(): void {
     found.clear();
     confirmed.clear();
+    listed = new Set();
     listing = undefined;
     lookups.clear();
 }
