@@ -147,6 +147,7 @@ describe('RSI 신호 수집과 미리 받기는 본인만 바꾼다 — 어떤 �
             expect((await request(app).get(path).set(header, value)).status).toBe(401);
             expect((await request(app).put(path).set(header, value).send(body)).status).toBe(401);
         }
+        expect((await request(app).post('/api/rsi/collection/notice-seen').set(header, value).send({ version: 1 })).status).toBe(401);
     });
 });
 

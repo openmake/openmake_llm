@@ -1,6 +1,13 @@
-# 사용자 고지 초안
+# 사용자 고지
 
-자기개선(RSI)을 켜기 전에 사용자에게 보내는 글의 초안이다. 켜는 순서는 [운영 안내](runbook.md)에 있다.
+자기개선(RSI)을 켜기 전에 사용자에게 알리는 글이다. 켜는 순서는 [운영 안내](runbook.md)에 있다.
+
+**앱이 이 글을 줄여 보여 준다.** `RSI_NOTICE_ENABLED` 를 켜면 로그인한 사용자에게 한 번 뜨고, 설정 → 일반에서 다시 볼 수 있다. 꺼져 있을 때도 설정에서 읽을 수는 있지만 보았다고 적을 수는 없다. 신호는 고지를 본 사용자의 것만 모은다. 로그인하지 않은 방문자에게는 뜨지 않고, 방문자의 신호는 모으지 않는다.
+
+- 화면의 글은 `apps/web/messages/*.json` 의 `rsiNotice` 에 있다. 보관 기간은 서버의 값으로 채워진다.
+- 모으는 것·쓰는 곳·보관·끄는 법의 뜻이 달라지게 고치면 이 글과 다섯 언어의 화면 글을 함께 고치고, `RSI_NOTICE_VERSION` 을 서버(`apps/api/src/config/rsi.ts`)와 화면(`apps/web/lib/rsi-admin.ts`)에서 함께 올린다. 모두에게 다시 뜨고, 다시 볼 때까지 모으지 않는다. 오탈자를 고칠 때는 올리지 않는다.
+
+아래 글은 메일이나 게시판으로 따로 알릴 때 쓴다.
 
 보내기 전에 이 서버에 맞게 고친다.
 
@@ -17,11 +24,11 @@
 >
 > **모으는 것**
 >
-> - 채팅 답변과 작업이 성공했는지, 실패·취소·거절·시간 초과로 끝났는지
-> - 실패한 도구의 이름, 오류의 종류, 횟수
-> - 답변에 누른 좋아요·싫어요·다시 만들기
-> - 언제, 어떤 모델과 에이전트에서 났는지, 어느 채팅이나 작업의 것인지 가리키는 번호
-> - 코딩 도구를 이 서버에 연결해 쓰면 실행한 프로그램의 이름, 종료 코드, 걸린 시간, 저장소와 파일을 알아볼 수 없게 바꾼 값
+> - 채팅 답변과 작업이 성공했는지, 실패·취소·거절·시간 초과로 끝났는지, 그 까닭을 나타내는 코드와 작업 결과를 검토한 판정
+> - 실패한 도구의 이름, 오류의 종류, 도구를 막은 규칙의 종류, 실패한 횟수와 도구를 쓴 횟수
+> - 답변에 누른 "도움이 됐어요"·"아쉬워요"·다시 생성
+> - 언제, 어떤 모델과 에이전트에서 났는지, 작업을 어디에서 돌렸고 직접 시켰는지 예약이었는지, 그때 적용한 지침의 번호, 어느 채팅이나 작업의 것인지 가리키는 번호
+> - 코딩 도구를 이 서버에 연결해 쓰면 그 도구의 이름과 버전, 실행한 프로그램의 이름, 종료 코드, 걸린 시간, 모델과 도구를 부른 횟수, 저장소와 파일을 알아볼 수 없게 바꾼 값
 >
 > **모으지 않는 것**
 >
@@ -63,11 +70,11 @@
 >
 > **What is collected**
 >
-> - Whether a chat answer or task succeeded, failed, was cancelled, was denied or timed out
-> - The names of tools that failed, the type of error and how many times it happened
-> - Likes, dislikes and regenerations on answers
-> - When it happened, which model and agent were used, and an ID that points to the chat or task
-> - If you connect a coding tool to this server: the names of programs it ran, exit codes, time taken, and repository and file identifiers that have been converted so they can't be read
+> - Whether a chat answer or task succeeded, failed, was cancelled, was denied or timed out, a code for the reason, and the verdict from checking a task's result
+> - The names of tools that failed, the type of error, the type of rule that blocked a tool, and how many times tools failed and were used
+> - "Helpful" and "Not helpful" ratings and regenerations of answers
+> - When it happened, which model and agent were used, where a task ran and whether you started it or it was scheduled, the IDs of the guidance applied at the time, and an ID that points to the chat or task
+> - If you connect a coding tool to this server: its name and version, the names of programs it ran, exit codes, time taken, how many times it called the model and tools, and repository and file identifiers that have been converted so they can't be read
 >
 > **What is not collected**
 >

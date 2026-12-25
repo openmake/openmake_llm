@@ -22,6 +22,7 @@ import { guidanceNote } from '../guidance-note';
 import * as killSwitch from '../kill-switch';
 import { advancePromotion, approveCandidate as approve, demotePromotion, pausePromotion, resumePromotion, rollbackPromotion } from '../promotion';
 import { AppError } from '../../utils/error-handler';
+import { EVERYONE_SAW_NOTICE } from './helpers/notice-seen';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_promotion_${process.pid}`;
@@ -60,6 +61,7 @@ const hash = () => randomBytes(32).toString('hex');
         pool = new Pool({ connectionString: CONN, max: 3, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT 'user')`);
         for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '249_rsi_promotions.sql', '253_rsi_canary_watch.sql', '254_rsi_collection_prefs.sql', '255_rsi_suggestions.sql', '258_rsi_manual_rubrics.sql']) await pool.query(`BEGIN; ${sql(name)}; COMMIT`);
+        await pool.query(EVERYONE_SAW_NOTICE);
         promotions = new RsiPromotionRepository(pool);
     });
     afterAll(async () => {

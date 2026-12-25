@@ -309,7 +309,9 @@
       "notAccepting": "Derzeit werden keine neuen Teilnehmenden aufgenommen. Wenn Sie dies ausschalten, können Sie es bis dahin nicht wieder einschalten.",
       "failed": "Änderung nicht möglich. Versuchen Sie es gleich noch einmal.",
       "collectionOff": "Schalten Sie die Signale zur Verbesserung ein, um teilzunehmen.",
-      "collectionOffJoined": "Die Signale zur Verbesserung sind ausgeschaltet, daher erhalten Sie derzeit keine Hinweise, die noch getestet werden. Nach dem Einschalten erhalten Sie sie wieder."
+      "collectionOffJoined": "Die Signale zur Verbesserung sind ausgeschaltet, daher erhalten Sie derzeit keine Hinweise, die noch getestet werden. Nach dem Einschalten erhalten Sie sie wieder.",
+      "noticeUnseen": "Bestätigen Sie die Mitteilung zur Signalerfassung, um teilzunehmen.",
+      "noticeUnseenJoined": "Sie haben die Mitteilung zur Signalerfassung noch nicht bestätigt und erhalten daher derzeit keine Hinweise, die noch getestet werden. Nach der Bestätigung erhalten Sie sie wieder."
     },
     "rsiCollection": {
       "title": "Signale zur Verbesserung",
@@ -320,7 +322,9 @@
       "confirm": "Die bisher gesammelten Signale werden gelöscht. Dies lässt sich nicht rückgängig machen.\nHinweise, die nur auf Ihren Signalen beruhen, werden nicht mehr angewendet, und Sie erhalten keine Hinweise mehr, die noch getestet werden.\nWenn Sie dies wieder einschalten, werden Signale aus der Zwischenzeit nicht nachträglich gesammelt.",
       "turnOff": "Ausschalten und löschen",
       "turnedOff": "Die Signalerfassung ist ausgeschaltet. Gelöschte Signale: {count}.",
-      "failed": "Änderung nicht möglich. Versuchen Sie es gleich noch einmal."
+      "failed": "Änderung nicht möglich. Versuchen Sie es gleich noch einmal.",
+      "readNotice": "Mitteilung vollständig lesen",
+      "noticeUnseen": "Ihre Signale werden noch nicht erfasst, weil Sie die Mitteilung noch nicht bestätigt haben."
     }
   },
   "apiAccess": {
@@ -441,12 +445,30 @@
         "confirm": "Diktieren starten"
       },
       "errors": {
-        "denied": { "message": "Mikrofon kann nicht verwendet werden", "detail": "Erlauben Sie das Mikrofon in den Website-Einstellungen neben der Adressleiste und versuchen Sie es erneut." },
-        "noMic": { "message": "Kein Mikrofon gefunden", "detail": "Prüfen Sie, ob ein Mikrofon angeschlossen ist." },
-        "network": { "message": "Spracherkennungsdienst nicht erreichbar", "detail": "Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut." },
-        "noSpeech": { "message": "Keine Sprache erkannt, Diktieren beendet", "detail": "Drücken Sie die Taste erneut und sprechen Sie." },
-        "language": { "message": "Dieser Browser unterstützt das Diktieren in der aktuellen Sprache nicht", "detail": "Verwenden Sie einen anderen Browser oder ändern Sie die Anzeigesprache." },
-        "failed": { "message": "Diktieren konnte nicht gestartet werden", "detail": "Versuchen Sie es gleich noch einmal." }
+        "denied": {
+          "message": "Mikrofon kann nicht verwendet werden",
+          "detail": "Erlauben Sie das Mikrofon in den Website-Einstellungen neben der Adressleiste und versuchen Sie es erneut."
+        },
+        "noMic": {
+          "message": "Kein Mikrofon gefunden",
+          "detail": "Prüfen Sie, ob ein Mikrofon angeschlossen ist."
+        },
+        "network": {
+          "message": "Spracherkennungsdienst nicht erreichbar",
+          "detail": "Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut."
+        },
+        "noSpeech": {
+          "message": "Keine Sprache erkannt, Diktieren beendet",
+          "detail": "Drücken Sie die Taste erneut und sprechen Sie."
+        },
+        "language": {
+          "message": "Dieser Browser unterstützt das Diktieren in der aktuellen Sprache nicht",
+          "detail": "Verwenden Sie einen anderen Browser oder ändern Sie die Anzeigesprache."
+        },
+        "failed": {
+          "message": "Diktieren konnte nicht gestartet werden",
+          "detail": "Versuchen Sie es gleich noch einmal."
+        }
       }
     },
     "disclaimer": "OpenMake kann Fehler machen. Prüfen Sie bei wichtigen Inhalten die Quellen.",
@@ -2932,11 +2954,27 @@
       "back": "Zurück zu Erstellen",
       "open": "Erstellen",
       "openAria": "{name} erstellen",
-      "skill": { "title": "Skill", "description": "Bündelt wiederkehrende Aufgaben mit Anweisungen und Beispielen. Neu schreiben, als Datei hochladen oder mit KI erzeugen." },
-      "plugin": { "title": "Plugin veröffentlichen", "description": "Bündelt eigene Skills, Agenten und MCP-Einstellungen und veröffentlicht sie in der Galerie dieses Servers." },
-      "mcp": { "title": "MCP-Server verbinden", "description": "Verbindet interne Tools per Adresse oder Befehl." },
-      "agent": { "title": "Eigener Agent", "description": "Erstellt einen Agenten mit festgelegten Anweisungen und Tools." },
-      "import": { "title": "Über Adresse importieren", "description": "GitHub-Repository, MCP-Serveradresse oder Paketnamen einfügen und installieren.", "action": "Adresse eingeben" }
+      "skill": {
+        "title": "Skill",
+        "description": "Bündelt wiederkehrende Aufgaben mit Anweisungen und Beispielen. Neu schreiben, als Datei hochladen oder mit KI erzeugen."
+      },
+      "plugin": {
+        "title": "Plugin veröffentlichen",
+        "description": "Bündelt eigene Skills, Agenten und MCP-Einstellungen und veröffentlicht sie in der Galerie dieses Servers."
+      },
+      "mcp": {
+        "title": "MCP-Server verbinden",
+        "description": "Verbindet interne Tools per Adresse oder Befehl."
+      },
+      "agent": {
+        "title": "Eigener Agent",
+        "description": "Erstellt einen Agenten mit festgelegten Anweisungen und Tools."
+      },
+      "import": {
+        "title": "Über Adresse importieren",
+        "description": "GitHub-Repository, MCP-Serveradresse oder Paketnamen einfügen und installieren.",
+        "action": "Adresse eingeben"
+      }
     },
     "description": "Plugins, Skills und MCP-Server installieren und verwalten."
   },
@@ -4831,12 +4869,15 @@
       "paused": "Pausierte Hinweise lassen sich nicht erweitern. Setzen Sie sie zuerst fort oder stufen Sie sie zurück.",
       "not_paused": "Nicht pausiert, daher gibt es nichts fortzusetzen.",
       "kill_switch": "Alle Hinweise sind gestoppt, daher ist dies nicht möglich. Heben Sie zuerst oben auf der Seite den Stopp auf.",
+      "injection_off": "Hinweise werden derzeit nicht angewendet und können nicht ausgeweitet werden. Schalten Sie sie zuerst in den Systemeinstellungen ein.",
       "no_review_hash": "Der Wert, der die Genehmigung an den angezeigten Inhalt bindet, fehlt. Daher ist keine Genehmigung möglich. Aktualisieren Sie und prüfen Sie den Inhalt erneut."
     },
     "canary": {
       "empty": "Keine genehmigten Hinweise.",
       "emptyHint": "Nach einer Genehmigung sehen Sie hier Stufe und Kennzahlen.",
       "injectionOff": "Das Anwenden von Hinweisen ist aus (RSI_INJECTION_ENABLED), daher werden auch genehmigte Hinweise nicht verwendet.",
+      "codeAgentOff": "Hinweise für Code-Agenten sind ausgeschaltet, daher wird dieser Hinweis bei niemandem angewendet. Prüfen Sie RSI_INJECTION_ENABLED und RSI_CODE_AGENT_SURFACE_ENABLED.",
+      "codeAgentSamples": "Bei Code-Agenten wird pro Benutzer nur ein Teil der letzten Fragen gezählt. Die tatsächliche Zahl kann höher sein.",
       "limits": "Automatische Rückstufung, wenn sich gegenüber der Basis die Erfolgsquote um {success} oder die Ablehnungsquote um {denial} verändert (ab {samples} Stichproben).",
       "state": "Überwachung",
       "states": {
@@ -4917,7 +4958,9 @@
       "lastCycle": "Letzter Vorschlagszyklus",
       "noCycle": "Es ist noch kein Zyklus gelaufen.",
       "cycleTokens": "Tokens verbraucht / Budget",
-      "cycleStarted": "Gestartet"
+      "cycleStarted": "Gestartet",
+      "noticeSeen": "Benutzer, die die Mitteilung bestätigt haben",
+      "noticeSeenOf": "{seen} / {total}"
     },
     "settings": {
       "title": "Aktuelle Werte",
@@ -4931,6 +4974,7 @@
       "proposals": "Bis zu {cycle} je Zyklus, bis zu {pending} wartend",
       "rows": {
         "cycle": "Zyklen (Vorschläge erstellen)",
+        "notice": "Mitteilung zur Erfassung",
         "enabled": "Belege sammeln und vorschlagen",
         "injection": "Genehmigte Hinweise anwenden",
         "codeAgentSurface": "Hinweise für Code-Agenten",
@@ -5256,6 +5300,7 @@
       "started": "Zyklus #{id} gestartet.",
       "recent": "Letzte Läufe",
       "skipped": "{count} wegen fehlenden Budgets übersprungen",
+      "skippedForLimit": "Wegen zu vieler offener Vorschläge nicht hinzugefügt: {count}",
       "failedRubrics": "Rubriken, aus denen kein Kandidat wurde: {ids}",
       "sameModel": "Vorschlag und Kritik stammen vom selben Modell, die Kritik ist daher nicht unabhängig",
       "rubrics": "Rubrikentwürfe",
@@ -5291,5 +5336,56 @@
       "reason": "Grund",
       "notice": "Pausierte Hinweise: {count}. Sie werden bei niemandem angewendet. Entscheiden Sie, ob sie fortgesetzt oder zurückgestuft werden."
     }
+  },
+  "rsiNotice": {
+    "title": "Wir schalten eine Funktion ein, die aus früheren Fehlern lernt",
+    "intro": "Dieser Server sucht nach Fehlern, die sich in Chats und Agentenaufgaben wiederholen, und schreibt Hinweise, um sie zu verringern. Hinweise werden erst angewendet, nachdem sie geprüft und von einem Administrator genehmigt wurden.",
+    "collects": {
+      "title": "Was erfasst wird",
+      "summary": "Ergebnisse (Erfolg, Fehler, Abbruch, Ablehnung oder Zeitüberschreitung), die Namen fehlgeschlagener Werkzeuge und die Art des Fehlers, Ihre Reaktionen auf Antworten und eine Kennung des Chats oder der Aufgabe.",
+      "outcome": "Ob eine Chatantwort oder Aufgabe erfolgreich war, fehlschlug, abgebrochen oder abgelehnt wurde oder die Zeit überschritt, ein Code für den Grund und das Urteil aus der Prüfung des Aufgabenergebnisses",
+      "tools": "Die Namen fehlgeschlagener Werkzeuge, die Art des Fehlers, die Art der Regel, die ein Werkzeug blockiert hat, und wie oft Werkzeuge fehlschlugen und verwendet wurden",
+      "feedback": "Bewertungen von Antworten mit „Hilfreich“ oder „Nicht hilfreich“ und erneutes Erstellen von Antworten",
+      "context": "Wann es passierte, welches Modell und welcher Agent verwendet wurden, wo eine Aufgabe lief und ob Sie sie gestartet haben oder sie geplant war, die Kennungen der dabei angewendeten Hinweise und eine Kennung des Chats oder der Aufgabe",
+      "coding": "Wenn Sie ein Programmierwerkzeug mit diesem Server verbinden: dessen Name und Version, die Namen ausgeführter Programme, Exit-Codes, die Dauer, wie oft Modell und Werkzeuge aufgerufen wurden, sowie Kennungen von Repositorys und Dateien, die unlesbar umgewandelt wurden"
+    },
+    "excludes": {
+      "title": "Was nicht erfasst wird",
+      "summary": "Inhalte von Unterhaltungen, Code, Dateien und Fehlermeldungen werden nicht erfasst.",
+      "content": "Inhalte von Unterhaltungen, Code, Dateien oder Fehlermeldungen",
+      "names": "In Befehle eingegebene Werte sowie die Namen von Repositorys und Dateien"
+    },
+    "use": {
+      "title": "Wofür es verwendet wird",
+      "summary": "Eine Zusammenfassung dieser Signale geht an das KI-Modell, das dieser Server verwendet, um Hinweise zu schreiben. Von wem die Signale stammen, wird nicht übermittelt. Die Hinweise können auch für andere Benutzer angewendet werden."
+    },
+    "keep": {
+      "title": "Wie lange es aufbewahrt wird",
+      "summary": "Signale werden nach {days} Tagen gelöscht. Nur Signale, auf denen genehmigte Hinweise beruhen, bleiben länger erhalten, solange diese Hinweise verwendet werden. Wenn Sie die Erfassung ausschalten oder Ihr Konto löschen, werden alle Ihre Signale sofort gelöscht, auch diese.",
+      "own": "Texte, die nur auf Ihren Signalen beruhen: Nicht genehmigte Texte werden innerhalb einer Stunde gelöscht. Genehmigte Hinweise werden innerhalb einer Stunde nicht mehr angewendet. Der Text dieser Hinweise und der Genehmigungsvermerk bleiben erhalten, aber nicht, von wem die Signale stammten.",
+      "shared": "Texte, die auch auf Signalen anderer Benutzer beruhen: Sie bleiben erhalten und können weiter angewendet werden."
+    },
+    "off": {
+      "title": "So schalten Sie es aus",
+      "summary": "Schalten Sie die Erfassung jetzt mit der Schaltfläche unten aus oder jederzeit unter {path} → „{collection}“. Alles andere funktioniert weiter.",
+      "anytime": "Sie können die Erfassung jederzeit unter {path} → „{collection}“ ausschalten. Alles andere funktioniert weiter.",
+      "effect": "Beim Ausschalten werden bereits erfasste Signale gelöscht. Wenn Sie die Erfassung wieder einschalten, werden Signale aus der Zwischenzeit nicht erfasst. Hinweise, die noch getestet werden, werden für Sie nicht mehr angewendet. Hinweise, deren Test abgeschlossen ist, gelten weiter."
+    },
+    "early": {
+      "title": "Hinweise vorab erhalten",
+      "summary": "Wenn Sie unter {path} „{early}“ einschalten, erhalten Sie Hinweise, die noch getestet werden. Antworten können sich ändern oder schlechter werden. Sie können dies jederzeit ausschalten.",
+      "everyone": "Auch ohne diese Einstellung werden Hinweise in der letzten Testphase für alle Benutzer angewendet. Wenn Sie keine Hinweise erhalten möchten, die noch getestet werden, schalten Sie „{collection}“ aus.",
+      "brief": "Hinweise, die noch getestet werden, werden in der letzten Testphase für alle Benutzer angewendet. Wenn Sie keine davon erhalten möchten, schalten Sie „{collection}“ aus."
+    },
+    "admin": "Genehmigte Hinweise werden zuerst für Administratorkonten angewendet. Wenn Antworten schlechter wirken, können Sie die Hinweise in der Verwaltung unter „Selbstverbesserung“ stoppen.",
+    "start": "Erfasst werden nur Signale, die nach Ihrer Bestätigung entstehen.",
+    "alreadyOff": "„{collection}“ ist ausgeschaltet, daher werden Ihre Signale nicht erfasst.",
+    "showFull": "Vollständig lesen",
+    "showSummary": "Zusammenfassung zeigen",
+    "ok": "Verstanden",
+    "turnOff": "Erfassung ausschalten",
+    "close": "Schließen",
+    "outdated": "Die Mitteilung wurde geändert. Laden Sie die Seite neu und lesen Sie sie noch einmal.",
+    "failed": "Speichern fehlgeschlagen. Versuchen Sie es gleich noch einmal."
   }
 }

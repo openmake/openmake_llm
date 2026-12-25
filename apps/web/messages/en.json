@@ -309,7 +309,9 @@
       "notAccepting": "New participants are not being accepted right now. If you turn this off, you can't turn it back on until they are.",
       "failed": "Couldn't change this. Try again in a moment.",
       "collectionOff": "Turn on improvement signals to take part.",
-      "collectionOffJoined": "Improvement signals are off, so you aren't receiving guidance that is still being tested. You will again once you turn them on."
+      "collectionOffJoined": "Improvement signals are off, so you aren't receiving guidance that is still being tested. You will again once you turn them on.",
+      "noticeUnseen": "Confirm the signal collection notice to join.",
+      "noticeUnseenJoined": "You haven't confirmed the signal collection notice, so you are not receiving guidance that is still being tested. You will receive it again once you confirm."
     },
     "rsiCollection": {
       "title": "Improvement signals",
@@ -320,7 +322,9 @@
       "confirm": "The signals collected so far are deleted. This can't be undone.\nGuidance based only on your signals stops being applied, and you stop receiving guidance that is still being tested.\nIf you turn this back on, signals from the time it was off are not collected.",
       "turnOff": "Turn off and delete",
       "turnedOff": "Signal collection is off. Signals deleted: {count}.",
-      "failed": "Couldn't change this. Try again in a moment."
+      "failed": "Couldn't change this. Try again in a moment.",
+      "readNotice": "Read full notice",
+      "noticeUnseen": "Your signals are not collected yet because you haven't confirmed the notice."
     }
   },
   "apiAccess": {
@@ -441,12 +445,30 @@
         "confirm": "Start dictation"
       },
       "errors": {
-        "denied": { "message": "Can't use the microphone", "detail": "Allow the microphone in the site settings next to the address bar, then try again." },
-        "noMic": { "message": "No microphone found", "detail": "Check that a microphone is connected." },
-        "network": { "message": "Couldn't reach the speech recognition service", "detail": "Check your internet connection and try again." },
-        "noSpeech": { "message": "No speech detected, so dictation stopped", "detail": "Press the button again and start speaking." },
-        "language": { "message": "This browser doesn't support dictation in the current language", "detail": "Try another browser or change the display language." },
-        "failed": { "message": "Couldn't start dictation", "detail": "Try again in a moment." }
+        "denied": {
+          "message": "Can't use the microphone",
+          "detail": "Allow the microphone in the site settings next to the address bar, then try again."
+        },
+        "noMic": {
+          "message": "No microphone found",
+          "detail": "Check that a microphone is connected."
+        },
+        "network": {
+          "message": "Couldn't reach the speech recognition service",
+          "detail": "Check your internet connection and try again."
+        },
+        "noSpeech": {
+          "message": "No speech detected, so dictation stopped",
+          "detail": "Press the button again and start speaking."
+        },
+        "language": {
+          "message": "This browser doesn't support dictation in the current language",
+          "detail": "Try another browser or change the display language."
+        },
+        "failed": {
+          "message": "Couldn't start dictation",
+          "detail": "Try again in a moment."
+        }
       }
     },
     "disclaimer": "OpenMake can make mistakes. Check the sources for important information.",
@@ -2932,11 +2954,27 @@
       "back": "Back to Create",
       "open": "Create",
       "openAria": "Create {name}",
-      "skill": { "title": "Skill", "description": "Bundle a repeated task with instructions and examples. Write one, upload a file, or generate it with AI." },
-      "plugin": { "title": "Publish a plugin", "description": "Bundle your skills, agents, and MCP settings and publish them to this server's gallery." },
-      "mcp": { "title": "Connect an MCP server", "description": "Connect internal tools by address or command." },
-      "agent": { "title": "Custom agent", "description": "Create an agent with preset instructions and tools." },
-      "import": { "title": "Import from an address", "description": "Paste a GitHub repository, MCP server address, or package name to install.", "action": "Enter address" }
+      "skill": {
+        "title": "Skill",
+        "description": "Bundle a repeated task with instructions and examples. Write one, upload a file, or generate it with AI."
+      },
+      "plugin": {
+        "title": "Publish a plugin",
+        "description": "Bundle your skills, agents, and MCP settings and publish them to this server's gallery."
+      },
+      "mcp": {
+        "title": "Connect an MCP server",
+        "description": "Connect internal tools by address or command."
+      },
+      "agent": {
+        "title": "Custom agent",
+        "description": "Create an agent with preset instructions and tools."
+      },
+      "import": {
+        "title": "Import from an address",
+        "description": "Paste a GitHub repository, MCP server address, or package name to install.",
+        "action": "Enter address"
+      }
     },
     "description": "Install and manage plugins, skills, and MCP servers."
   },
@@ -4831,12 +4869,15 @@
       "paused": "Paused guidance can't be widened. Resume or demote it first.",
       "not_paused": "It isn't paused, so there is nothing to resume.",
       "kill_switch": "All guidance is stopped, so this isn't available. Release the stop at the top of the page first.",
+      "injection_off": "Guidance is not being applied, so it can't be widened. Turn it on in system settings first.",
       "no_review_hash": "The server didn't send the value that ties an approval to what you see, so this can't be approved. Refresh, then review it again."
     },
     "canary": {
       "empty": "No approved guidance.",
       "emptyHint": "Approve a candidate to follow its stage and metrics here.",
       "injectionOff": "Applying guidance is off (RSI_INJECTION_ENABLED), so approved guidance is not used.",
+      "codeAgentOff": "Guidance for code agents is turned off, so this guidance isn't applied to anyone. Check RSI_INJECTION_ENABLED and RSI_CODE_AGENT_SURFACE_ENABLED.",
+      "codeAgentSamples": "For code agents, only some of each user's most recent questions are counted, so the real number of questions may be higher.",
       "limits": "Demoted automatically if success moves {success} or denials move {denial} against the baseline (from {samples} samples).",
       "state": "Monitoring",
       "states": {
@@ -4917,7 +4958,9 @@
       "lastCycle": "Last proposal cycle",
       "noCycle": "No cycle has run yet.",
       "cycleTokens": "Tokens used / budget",
-      "cycleStarted": "Started"
+      "cycleStarted": "Started",
+      "noticeSeen": "Users who confirmed the notice",
+      "noticeSeenOf": "{seen} / {total}"
     },
     "settings": {
       "title": "Current values",
@@ -4931,6 +4974,7 @@
       "proposals": "Up to {cycle} per cycle, up to {pending} waiting",
       "rows": {
         "cycle": "Cycles (create proposals)",
+        "notice": "Collection notice",
         "enabled": "Evidence collection and proposals",
         "injection": "Applying approved guidance",
         "codeAgentSurface": "Guidance for code agents",
@@ -5256,6 +5300,7 @@
       "started": "Cycle #{id} started.",
       "recent": "Recent runs",
       "skipped": "Skipped {count} because the budget ran out",
+      "skippedForLimit": "Suggestions not added because too many are open: {count}",
       "failedRubrics": "Rubrics that couldn't be turned into candidates: {ids}",
       "sameModel": "The same model proposed and critiqued, so the critique is not independent",
       "rubrics": "Rubric drafts",
@@ -5291,5 +5336,56 @@
       "reason": "Why it paused",
       "notice": "Paused guidance: {count}. It isn't applied to anyone. Decide whether to resume or demote it."
     }
+  },
+  "rsiNotice": {
+    "title": "We're turning on a feature that learns from past failures",
+    "intro": "This server looks for failures that keep happening in chats and agent tasks and writes guidance to reduce them. Guidance is applied only after it has been evaluated and approved by an administrator.",
+    "collects": {
+      "title": "What is collected",
+      "summary": "Outcomes (success, failure, cancellation, denial or timeout), the names of tools that failed and the type of error, your reactions to answers, and an ID that points to the chat or task.",
+      "outcome": "Whether a chat answer or task succeeded, failed, was cancelled, was denied or timed out, a code for the reason, and the verdict from checking a task's result",
+      "tools": "The names of tools that failed, the type of error, the type of rule that blocked a tool, and how many times tools failed and were used",
+      "feedback": "“Helpful” and “Not helpful” ratings and regenerations of answers",
+      "context": "When it happened, which model and agent were used, where a task ran and whether you started it or it was scheduled, the IDs of the guidance applied at the time, and an ID that points to the chat or task",
+      "coding": "If you connect a coding tool to this server: its name and version, the names of programs it ran, exit codes, time taken, how many times it called the model and tools, and repository and file identifiers that have been converted so they can't be read"
+    },
+    "excludes": {
+      "title": "What is not collected",
+      "summary": "The content of conversations, code, files and error messages is not collected.",
+      "content": "The content of conversations, code, files or error messages",
+      "names": "Values you typed into commands, and the names of repositories and files"
+    },
+    "use": {
+      "title": "How it is used",
+      "summary": "A summary of these signals is sent to the AI model this server uses to write guidance. It does not say whose signals they are. The resulting guidance may also be applied to other users."
+    },
+    "keep": {
+      "title": "How long it is kept",
+      "summary": "Signals are deleted after {days} days. Only signals behind approved guidance are kept longer, for as long as that guidance is in use. If you turn collection off or delete your account, all your signals are deleted right away, including those.",
+      "own": "Text based only on your signals: if it was not approved, it is deleted within an hour. Approved guidance stops being applied within an hour. Its text and approval record are kept, but not whose signals it came from.",
+      "shared": "Text that is also based on other users' signals: it is kept and may still be applied."
+    },
+    "off": {
+      "title": "How to turn it off",
+      "summary": "Turn it off now with the button below, or at any time in {path} → “{collection}”. Everything else keeps working.",
+      "anytime": "Turn it off at any time in {path} → “{collection}”. Everything else keeps working.",
+      "effect": "Signals already collected are deleted, and if you turn it back on, signals from the time it was off are not collected. Guidance that is still being tested stops applying to you. Guidance that has finished testing still applies."
+    },
+    "early": {
+      "title": "Getting guidance early",
+      "summary": "If you turn on “{early}” in {path}, you receive guidance that is still being tested. Answers may change or get worse. You can turn it off at any time.",
+      "everyone": "Even if you leave it off, guidance in its final stage of testing is applied to all users. To receive no guidance that is still being tested, turn off “{collection}”.",
+      "brief": "Guidance that is still being tested is applied to all users in its final stage of testing. To receive none of it, turn off “{collection}”."
+    },
+    "admin": "Approved guidance is applied to administrator accounts first. If answers seem worse, you can stop it from “Self-improvement” in the admin console.",
+    "start": "Only signals from after you confirm are collected.",
+    "alreadyOff": "“{collection}” is off, so your signals are not collected.",
+    "showFull": "Read full notice",
+    "showSummary": "Show summary",
+    "ok": "Got it",
+    "turnOff": "Turn off collection",
+    "close": "Close",
+    "outdated": "The notice has changed. Reload the page and read it again.",
+    "failed": "Couldn't save. Try again in a moment."
   }
 }

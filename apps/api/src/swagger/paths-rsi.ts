@@ -21,7 +21,7 @@ export const SWAGGER_RSI = {
     guidanceKinds: ['prompt', 'tool_guide'],
     guidanceStages: ['canary', 'active'],
     guidanceScopeTypes: ['agent', 'task_type', 'model'],
-    canaryBlockedBy: ['not_open', 'collection_off'],
+    canaryBlockedBy: ['not_open', 'collection_off', 'notice_unseen'],
     batchMax: 100,
     idMaxChars: 200,
 };
@@ -56,7 +56,7 @@ export const evidenceDetail = {
         tool_calls: count('도구를 부른 횟수'),
         tool_errors: count('실패한 도구 호출 수'),
         denied: count('거절된 도구 호출 수'),
-        seconds: { type: 'number', minimum: 0, description: '걸린 시간(초)' },
+        seconds: { type: 'number', minimum: 0, maximum: 604800, nullable: true, description: '그 일을 시작한 때부터 `ts` 까지의 시간(초). 서버는 `ts` 에서 이만큼 뺀 때를 시작한 때로 보고, 사용자가 고지를 본 뒤에 시작한 것만 모은다. 없으면 `ts` 가 시작한 때다. 값이 틀리면 이벤트를 버린다' },
         guidance_ids: { type: 'array', maxItems: 30, items: { type: 'string', pattern: '^[\\w.:-]{1,64}$' }, description: '이 턴에 넣은 지침의 `id`' },
         guidance_dropped_ids: { type: 'array', maxItems: 8, items: { type: 'string', pattern: '^[\\w.:-]{1,64}$' }, description: '받았지만 상한을 넘어 넣지 못한 지침의 `id`' },
         guidance_revision: name('그 지침들을 받은 답의 `revision`'),
@@ -102,13 +102,20 @@ const canaryState = envelope({
     properties: {
         opted_in: { type: 'boolean', description: '시험 중인 지침을 먼저 받아 보는가' },
         available: { type: 'boolean', description: '지금 참여할 수 있는가' },
-        blocked_by: { type: 'string', nullable: true, enum: [...SWAGGER_RSI.canaryBlockedBy, null], description: '참여할 수 없는 까닭 — `not_open` 은 주입이 꺼져 있거나 참여자 단계가 없는 것, `collection_off` 는 본인이 신호 수집을 끈 것' },
+        blocked_by: { type: 'string', nullable: true, enum: [...SWAGGER_RSI.canaryBlockedBy, null], description: '참여할 수 없는 까닭 — `not_open` 은 주입이 꺼져 있거나 참여자 단계가 없는 것, `collection_off` 는 본인이 신호 수집을 끈 것, `notice_unseen` 은 지금 판의 고지를 보지 않은 것' },
     },
 });
 const collection = {
-    collecting: { type: 'boolean', description: '이 사용자의 개선용 신호를 모으는가 — 바꾼 적이 없으면 true' },
+    collecting: { type: 'boolean', description: '이 사용자가 수집을 끄지 않았는가 — 바꾼 적이 없으면 true. true 라도 지금 판의 고지를 보기 전에는 모으지 않는다' },
     active: { type: 'boolean', description: '서버가 지금 신호를 모으고 있는가 — false 면 아무에게서도 모으지 않는다. 그래도 선택은 바꿀 수 있다' },
     retention_days: { type: 'integer', minimum: 1, description: '모은 신호를 며칠 보관하는가 — 지침이나 그 초안의 근거로 쓰인 신호는 그것이 끝날 때까지 더 남는다. 수집을 끄거나 계정을 지우면 그것도 바로 지운다' },
+    notice: {
+        type: 'object', required: ['version', 'seen_at'], description: '마지막으로 본 고지 — 본 적이 없으면 둘 다 null',
+        properties: { version: { type: 'integer', nullable: true }, seen_at: { type: 'string', format: 'date-time', nullable: true } },
+    },
+    notice_enabled: { type: 'boolean', description: '관리자가 고지를 켰는가(RSI_NOTICE_ENABLED) — false 면 보았다고 적을 수 없다. 화면은 고지를 읽기만 하게 연다' },
+    current_notice_version: { type: 'integer', minimum: 1, description: '지금 고지의 판 — 이 판을 본 사용자의 신호만, 본 뒤에 난 것부터 모은다' },
+    notice_due: { type: 'boolean', description: '지금 고지를 띄워야 하는가 — 관리자가 고지를 켰고(RSI_NOTICE_ENABLED) 이 사용자가 지금 판을 보지 않았다' },
 };
 const collectionResponse = (properties: Record<string, unknown>) => ({
     description: '수집 상태', content: { 'application/json': { schema: envelope({ type: 'object', required: Object.keys(properties), properties }) } },
@@ -126,10 +133,10 @@ export const rsiPaths = {
         put: {
             tags: ['RSI'],
             summary: '카나리 참여 바꾸기',
-            description: '본인의 참여만 바꾼다. API 키로는 바꿀 수 없다. 지금 참여를 받지 않거나 신호 수집을 껐으면 켤 수 없고, 끄기는 언제나 된다.',
+            description: '본인의 참여만 바꾼다. API 키로는 바꿀 수 없다. 지금 참여를 받지 않거나, 신호 수집을 껐거나 고지를 보지 않았으면 켤 수 없고, 끄기는 언제나 된다.',
             security: [{ bearerAuth: [] }],
             requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['opted_in'], properties: { opted_in: { type: 'boolean' } } } } } },
-            responses: { '200': canaryResponse, '400': failureResponse('형식이 틀림'), '401': failureResponse('인증 필요'), '409': failureResponse('RSI_CANARY_NOT_OPEN(지금은 참여를 받지 않음) · RSI_CANARY_COLLECTION_OFF(신호 수집을 꺼 둠) — 켤 때만') },
+            responses: { '200': canaryResponse, '400': failureResponse('형식이 틀림'), '401': failureResponse('인증 필요'), '409': failureResponse('RSI_CANARY_NOT_OPEN(지금은 참여를 받지 않음) · RSI_CANARY_COLLECTION_OFF(신호 수집을 꺼 둠) · RSI_CANARY_NOTICE_UNSEEN(고지를 보지 않음) — 켤 때만') },
         },
     },
     '/api/rsi/collection': {
@@ -152,12 +159,25 @@ export const rsiPaths = {
             },
         },
     },
+    '/api/rsi/collection/notice-seen': {
+        post: {
+            tags: ['RSI'],
+            summary: '신호 수집의 고지를 보았다고 적기',
+            description: '본인의 것만 적는다. API 키로는 적을 수 없다. 이 뒤에 시작한 일의 신호부터 모은다. 고지를 띄우고 있지 않으면(`RSI_NOTICE_ENABLED`) 적지 않는다. 같은 판을 또 적어도 처음 본 때가 그대로고, 꺼 둔 수집을 켜지 않는다.',
+            security: [{ bearerAuth: [] }],
+            requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['version'], properties: { version: { type: 'integer', minimum: 1, description: '사용자가 본 글의 판' } } } } } },
+            responses: {
+                '200': collectionResponse(collection), '400': failureResponse('형식이 틀림'), '401': failureResponse('인증 필요'),
+                '409': failureResponse('RSI_NOTICE_OUTDATED — 지금 판이 아니다. 화면을 새로 고쳐 다시 읽는다. RSI_NOTICE_OFF — 고지를 띄우고 있지 않다'),
+            },
+        },
+    },
     '/api/rsi/evidence': {
         post: {
             tags: ['RSI'],
             summary: '증거 올리기',
             description: '클라이언트가 난 실패·거절·중단 신호를 묶어 올린다. 이벤트는 하나씩 검사해 모양이 틀린 것만 버린다. '
-                + '같은 이벤트를 다시 보내도 한 번만 저장한다. 서버가 기능을 껐거나 사용자가 수집을 껐으면(`/api/rsi/collection`) 저장하지 않고 `accepted: 0` 으로 답한다(오류가 아니다). '
+                + '같은 이벤트를 다시 보내도 한 번만 저장한다. 서버가 기능을 껐거나, 사용자가 수집을 껐거나 고지를 보지 않았으면(`/api/rsi/collection`) 저장하지 않고 `accepted: 0` 으로 답한다(오류가 아니다). '
                 + 'API 키는 `bridge` 스코프가 필요하다.',
             security,
             requestBody: {
@@ -187,7 +207,7 @@ export const rsiPaths = {
                                 properties: {
                                     accepted: { type: 'integer', minimum: 0, description: '받아들인 수 — 이미 저장돼 있던 것도 센다' },
                                     dropped: { type: 'integer', minimum: 0, description: '버린 수 — 다시 보내도 받지 않는다. accepted 와 더하면 보낸 수다' },
-                                    collecting: { type: 'boolean', description: '이 사용자의 수집 설정(`/api/rsi/collection`). false 면 클라이언트도 쌓지 않는다. 서버가 기능을 껐으면 싣지 않는다' },
+                                    collecting: { type: 'boolean', description: '이 사용자의 신호를 지금 모으는가 — 수집을 껐거나 지금 판의 고지를 보지 않았으면 false 다(`/api/rsi/collection`). false 면 클라이언트도 쌓지 않는다. 서버가 기능을 껐으면 싣지 않는다' },
                                 },
                             }),
                         },

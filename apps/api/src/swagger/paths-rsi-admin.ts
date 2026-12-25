@@ -158,6 +158,7 @@ const metrics = object({
         id: text, trigger: text, status: text, budget_tokens: number, tokens_used: number, started_at: time, completed_at: orNull(time),
     })),
     cycle_blocked: described(orNull(oneOf(V.cycleBlockedBy)), '지금 사이클을 돌릴 수 없는 까닭 — disabled 는 RSI_ENABLED, switched_off 는 RSI_CYCLE_ENABLED 가 꺼진 것이다'),
+    notice: described(object({ seen: count, total_active: count }), '지금 판의 고지를 본 사용자 수와 켜져 있는 계정의 수(서버 내부 계정 제외). 기간과 상관없이 지금의 수다'),
     canary: object({
         participants: count,
         no_baseline: described(list(oneOf(['chat'])), '기준선을 낼 수 없는 표면 — 채팅 요청 기록(CHAT_REQUESTS_ENABLED)이 꺼져 있으면 chat 이다. 그 표면의 지침은 성공률을 견주지 못하고 안전 규칙에 막힌 호출만 본다'),
@@ -187,6 +188,7 @@ const suggestionOutcome = object({
 });
 
 const config = object({
+    notice_enabled: described(flag, '로그인한 사용자에게 신호 수집의 고지를 띄우는가(RSI_NOTICE_ENABLED) — 고지를 본 사용자의 신호만 모은다'),
     enabled: described(flag, '신호를 모으는가(RSI_ENABLED)'), cycle_enabled: described(flag, '제안을 만드는 사이클이 도는가 — RSI_ENABLED 와 RSI_CYCLE_ENABLED 가 모두 켜져 있어야 true'), injection_enabled: flag, replaces_f2: flag, proposes_skill_revisions: flag, auto_promote: described(flag, '언제나 false'), kill_switch: flag,
     cycle_budget_tokens: count, eval_budget_tokens: object({ agent_task: count, chat: count, code_agent: count }), candidate_ttl_days: count,
     evidence_retention_days: count, rubric_draft_retention_days: count, canary_stages: list(oneOf(['admin', 'opt_in', 'all'])),

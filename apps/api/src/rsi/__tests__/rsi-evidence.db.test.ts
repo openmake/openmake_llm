@@ -13,6 +13,7 @@ import { evalTaskKey } from '../../config/evaluation-run';
 import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
 import { sweepAgentTaskEvidence } from '../agent-task-evidence';
 import { appendEvidence } from '../evidence-ledger';
+import { EVERYONE_SAW_NOTICE } from './helpers/notice-seen';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const describeOrSkip = CONN ? describe : describe.skip;
@@ -53,6 +54,7 @@ describeOrSkip('증거 원장 (실제 Postgres)', () => {
         for (const name of CITING) await pool.query(readFileSync(resolve(DB_DIR, `${name}.sql`), 'utf8'));
         // 증거를 넣는 문장이 수집을 끈 사용자를 본다
         for (const name of ['254_rsi_collection_prefs', '258_rsi_manual_rubrics']) await pool.query(readFileSync(resolve(DB_DIR, `${name}.sql`), 'utf8'));
+        await pool.query(EVERYONE_SAW_NOTICE);
         repo = new RsiEvidenceRepository(pool);
         applySettingsOverlay({ RSI_ENABLED: 'true' });
     });
@@ -71,10 +73,11 @@ describeOrSkip('증거 원장 (실제 Postgres)', () => {
         applySettingsOverlay({ RSI_ENABLED: 'true' });
     });
 
-    it('끝난 작업은 모두 남고, 두 번 돌려도 늘지 않고, 진행 중·오래된 작업은 읽지 않는다', async () => {
+    it('끝난 작업은 모두 남고, 두 번 돌려도 늘지 않고, 진행 중·오래된 작업과 주인을 모르는 작업은 읽지 않는다', async () => {
         await addTask('gate', 'u1', 'failed', { error: 'goal_incomplete', failureClass: 'goal_incomplete' });
         await addTask('boot', 'u1', 'failed', { error: 'server restarted', failureClass: 'interrupted' });
         await addTask('stop', 'u2', 'cancelled');
+        await addTask('other', 'u2', 'completed');
         await addTask('orphan', null, 'completed');
         await addTask('running', 'u1', 'running');
         await addTask('old', 'u1', 'completed');
@@ -89,7 +92,7 @@ describeOrSkip('증거 원장 (실제 Postgres)', () => {
 
         const rows = await evidence();
         expect(rows.filter((r) => r.signal_type === 'task_outcome').map((r) => [r.task_ref, r.outcome]).sort()).toEqual([
-            ['boot', 'unknown'], ['done', 'success'], ['gate', 'failure'], ['orphan', 'success'], ['stop', 'cancelled'],
+            ['boot', 'unknown'], ['done', 'success'], ['gate', 'failure'], ['other', 'success'], ['stop', 'cancelled'],
         ]);
         expect(rows.find((r) => r.signal_type === 'tool_error')).toMatchObject({ task_ref: 'gate', masked_payload: { tool: 'bash', error_kind: 'timeout', count: 2 } });
         expect(JSON.stringify(rows)).not.toContain('비밀');
@@ -123,11 +126,11 @@ describeOrSkip('증거 원장 (실제 Postgres)', () => {
 
     it('계정을 지우면 그 사용자의 증거만 사라진다', async () => {
         await pool.query(`DELETE FROM users WHERE id = 'u1'`);
-        expect((await evidence()).map((r) => r.user_id).sort()).toEqual([null, 'u2'].sort());
+        expect((await evidence()).map((r) => r.user_id).sort()).toEqual(['u2', 'u2']);
     });
 
     it('보존 정리는 기록한 때를 기준으로 지운다', async () => {
-        await appendEvidence([{ surface: 'code_agent', source: 'client', signalType: 'tool_error', outcome: 'failure', scope: { type: 'repo', id: 'x' }, ts: new Date('2020-01-01') }], repo);
+        await appendEvidence([{ surface: 'code_agent', source: 'client', signalType: 'tool_error', outcome: 'failure', scope: { type: 'repo', id: 'x' }, userId: 'u2', ts: new Date('2020-01-01') }], repo);
         await pool.query(`UPDATE rsi_evidence SET recorded_at = NOW() - interval '91 days' WHERE task_ref = 'stop'`);
         expect(await repo.purge(90)).toBe(1);
         expect((await evidence()).map((r) => r.surface)).toEqual(['agent_task', 'code_agent']);

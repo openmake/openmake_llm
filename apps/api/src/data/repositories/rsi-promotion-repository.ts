@@ -10,6 +10,7 @@ import type { GuidanceItem, SourcedGuidance } from '../../rsi/guidance';
 import type { PromotionStage, PromotionStep } from '../../rsi/promotion';
 import { BaseRepository } from './base-repository';
 import { RELEASED_HASH } from './rsi-candidate-repository';
+import { COLLECTED } from './rsi-collection-repository';
 
 /** 계정이 지워진 관리자의 자리에 적는 글 — 승인자 칸은 비울 수 없다 */
 export const DELETED_ACCOUNT = 'deleted-account';
@@ -210,7 +211,7 @@ export class RsiPromotionRepository extends BaseRepository {
 
     /**
      * 이 사용자에게 적용 중인 지침 — 전체 적용이거나, 사용자가 그 카나리 단계의 대상일 때. 멈춘 것은 뺀다. 먼저 승인된 것부터.
-     * 신호 수집을 끈 사용자에게는 카나리의 지침을 주지 않는다 — 나빠져도 감시가 볼 수 없다.
+     * 지금 신호를 모으지 않는 사용자(수집을 껐거나 고지를 보지 않음)에게는 카나리의 지침을 주지 않는다 — 나빠져도 감시가 볼 수 없다.
      * 근거가 하나도 남지 않은 지침은 아무에게도 주지 않는다(관리자가 직접 쓴 것은 빼고 — SUPPORTED). 내렸다는 기록은 보존 정리가 하루에 한 번 남긴다(rsi/retention).
      * 여러 지침을 합쳐 만든 것이면 그 원본의 승격 id 를 replaces 로 준다(255). 원본을 빼는 것은 범위를 가린 뒤에 rsi/guidance 가 한다.
      */
@@ -222,7 +223,7 @@ export class RsiPromotionRepository extends BaseRepository {
               WHERE c.surface = $1 AND c.status = p.stage AND c.expires_at > NOW() AND p.paused_at IS NULL
                 AND ${SUPPORTED('c.rubric_id')}
                 AND (p.stage = 'active' OR (p.stage = 'canary' AND p.canary_stage = ANY($3::text[])
-                    AND NOT EXISTS (SELECT 1 FROM rsi_collection_prefs cp WHERE cp.user_id = $2 AND NOT cp.collecting) AND (
+                    AND ${COLLECTED('$2::text', 'NOW()')} AND (
                         p.canary_stage = 'all' OR ${IS_ADMIN('$2')}
                         OR (p.canary_stage = 'opt_in' AND EXISTS (SELECT 1 FROM rsi_canary_opt_ins o WHERE o.user_id = $2)))))
               ORDER BY (p.stage = 'active') DESC, p.id LIMIT $4`,

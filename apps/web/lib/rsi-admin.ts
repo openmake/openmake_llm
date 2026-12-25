@@ -27,7 +27,7 @@ export type RsiStatus = (typeof RSI_STATUSES)[number];
 export const RSI_RUBRIC_STATUSES = ["draft", "accepted", "rejected", "retired"] as const;
 export type RsiRubricStatus = (typeof RSI_RUBRIC_STATUSES)[number];
 export const RSI_SUGGESTION_STATUSES = ["open", "accepted", "dismissed"] as const;
-/** 정리 제안의 까닭 `paused`·`unused` 가 뜻하는 일수 — 응답에는 없고 API 문서(6-2절)가 정한 값이다 */
+/** 정리 제안의 까닭 `paused`·`unused` 가 보는 일수 — `idle_days` 를 주지 않는 서버에서만 쓴다 */
 export const RSI_IDLE_DAYS = 30;
 export const RSI_SCOPE_TYPES = ["agent", "task_type", "repo", "model"] as const;
 export const RSI_SURFACES = ["agent_task", "chat"] as const;
@@ -48,6 +48,8 @@ export interface RsiKillSwitch {
 }
 
 export interface RsiConfig {
+  /** 로그인한 사용자에게 신호 수집의 고지를 띄우는가 */
+  notice_enabled?: boolean;
   enabled: boolean;
   injection_enabled: boolean;
   replaces_f2: boolean;
@@ -230,7 +232,7 @@ export interface RsiCycle {
     rubrics?: RsiCycleStage;
     proposals?: RsiCycleStage;
     /** 쌓인 지침의 정리와 이슈 초안 — 무엇을 몇 건 제안했고 왜 버렸는지. 지문(`checked`)과 본 루브릭(`reviewed`)은 서버가 다시 묻지 않으려고 두는 것이다 */
-    sleep?: { suggested: Record<string, number>; rejected: Record<string, number>; skipped_for_budget: number; checked?: Record<string, string> };
+    sleep?: { suggested: Record<string, number>; rejected: Record<string, number>; skipped_for_budget: number; /** 열린 제안이 가득 차 올리지 못한 수 */ skipped_for_limit?: number; checked?: Record<string, string> };
     issues?: { suggested: number; rejected: Record<string, number>; skipped_for_budget: number; reviewed?: string[] };
     /** 거짓이면 제안한 모델이 자기 제안을 비평했다 */
     critic_independent?: boolean;
@@ -269,7 +271,8 @@ export interface RsiSuggestion {
   result_candidate_id: string | null;
   created_at: string;
 }
-export interface RsiSuggestionList { suggestions: RsiSuggestion[] }
+/** `idle_days` 는 까닭 `paused`·`unused` 가 보는 일수 — 제안마다가 아니라 목록에 하나다 */
+export interface RsiSuggestionList { suggestions: RsiSuggestion[]; idle_days?: number }
 export interface RsiSuggestionOutcome { id: string; kind: string; status: string; result_candidate_id: string | null; retired_candidate_id: string | null }
 
 export interface RsiCandidateDetail {
@@ -290,6 +293,8 @@ export interface RsiCandidateDetail {
   gate: RsiGate | null;
   promotion: {
     id: string; step: string; approved_by: string; approved_at: string; step_changed_at: string; paused_at?: string | null;
+    /** 승인됐거나 적용 중이어도 지금은 아무에게도 실리지 않는다 */
+    injection_off?: boolean;
     /** `event` 는 `paused`·`resumed` — 단계가 바뀐 줄이면 null */
     /** `reasons`·`observed` 는 감시가 내리거나 멈춘 까닭의 코드와 그때의 수치다 */
     history: Array<{ step: string; event?: string | null; by: string; at: string; reason: string | null; reasons?: string[]; observed?: RsiObserved | null }>;
@@ -317,6 +322,8 @@ export interface RsiMetrics {
   } | null;
   /** 지금 사이클을 돌릴 수 없는 까닭(`disabled`·`switched_off`·`same_model_critic`). 돌릴 수 있으면 null */
   cycle_blocked: string | null;
+  /** 지금 판의 고지를 본 사용자 수와 켜져 있는 계정의 수. 옛 서버는 주지 않는다 */
+  notice?: { seen: number; total_active: number };
   canary: {
     participants: number;
     /** 견줄 기준선을 낼 수 없는 표면 — 요청 기록이 꺼져 있으면 `chat` */
@@ -346,10 +353,25 @@ export interface RsiEvents {
   seen_through: string | null;
 }
 export interface RsiParticipants { total: number; participants: Array<{ user_id: string; username: string | null; opted_in_at: string }> }
-/** `blocked_by` 는 켤 수 없는 까닭 — `not_open`(지금 받지 않음) `collection_off`(본인이 신호 수집을 껐다) */
+/** `blocked_by` 는 켤 수 없는 까닭 — `not_open`(지금 받지 않음) `collection_off`(본인이 신호 수집을 껐다) `notice_unseen`(고지를 보지 않았다) */
 export interface RsiCanaryOptIn { opted_in: boolean; available: boolean; blocked_by?: string | null }
 /** `active` 는 서버가 지금 신호를 모으는가 — 아니어도 설정은 미리 바꿀 수 있다. `deleted` 는 끌 때 지운 수다 */
-export interface RsiCollection { collecting: boolean; active: boolean; retention_days?: number; deleted?: number }
+export interface RsiCollection {
+  collecting: boolean;
+  active: boolean;
+  retention_days?: number;
+  deleted?: number;
+  /** 마지막으로 본 고지 — 본 적이 없으면 둘 다 null */
+  notice?: { version: number | null; seen_at: string | null };
+  /** 서버가 고지를 띄우고 있는가 — 아니면 보았다고 적을 수 없다 */
+  notice_enabled?: boolean;
+  /** 서버의 지금 고지 판 — 이 판을 본 사용자의 신호만 모은다 */
+  current_notice_version?: number;
+  /** 지금 고지를 띄워야 하는가 */
+  notice_due?: boolean;
+}
+/** 이 화면이 가진 고지 글(`rsiNotice` 문구)의 판 — 글의 뜻을 고치면 서버의 RSI_NOTICE_VERSION(apps/api/src/config/rsi.ts)과 함께 올린다 */
+export const RSI_NOTICE_VERSION = 1;
 
 /* ── 빠진 필드 채우기 ─────────────────────────────────────── */
 
@@ -385,8 +407,8 @@ const completeSuggestion = (s: RsiSuggestion): RsiSuggestion => ({
 const ISSUE = "issue";
 /** 정리 제안이나 이슈 초안. 둘은 같은 경로에서 오지만 결정의 뜻이 달라 따로 보인다 */
 const readSuggestions = (status: string, kind?: string) =>
-  read<RsiSuggestionList>(`${BASE}/suggestions${queryOf({ status, kind })}`, "suggestions", ({ suggestions }) =>
-    ({ suggestions: list(suggestions).map(completeSuggestion).filter((s) => (s.kind === ISSUE) === (kind === ISSUE)) }));
+  read<RsiSuggestionList>(`${BASE}/suggestions${queryOf({ status, kind })}`, "suggestions", ({ suggestions, ...rest }) =>
+    ({ ...rest, suggestions: list(suggestions).map(completeSuggestion).filter((s) => (s.kind === ISSUE) === (kind === ISSUE)) }));
 
 const completeObserved = (o: RsiObserved | null | undefined): RsiObserved | null => (o ? { ...o, violations: list(o.violations) } : null);
 const completeCause = <T extends { reasons?: string[]; observed?: RsiObserved | null }>(r: T) => ({ ...r, reasons: list(r.reasons), observed: completeObserved(r.observed) });
@@ -516,6 +538,7 @@ export const RsiCanaryApi = {
 export const RsiCollectionApi = {
   get: () => read<RsiCollection>(COLLECTION_PATH, "collecting"),
   set: async (collecting: boolean): Promise<RsiCollection> => (await ApiClient.put<ApiSuccess<RsiCollection>>(COLLECTION_PATH, { collecting })).data,
+  markNoticeSeen: async (): Promise<RsiCollection> => (await ApiClient.post<ApiSuccess<RsiCollection>>(`${COLLECTION_PATH}/notice-seen`, { version: RSI_NOTICE_VERSION })).data,
 };
 
 /** react-query 키 — 결정·전환 뒤에는 `all` 을 무효화해 떠 있는 화면이 모두 다시 읽는다 */

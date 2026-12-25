@@ -13,15 +13,16 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 interface RequestContext {
     requestId: string;
 }
+interface StartedContext extends RequestContext { startedAt: Date }
 
-const asyncLocalStorage = new AsyncLocalStorage<RequestContext>();
+const asyncLocalStorage = new AsyncLocalStorage<StartedContext>();
 
 /**
  * AsyncLocalStorage 컨텍스트 안에서 콜백을 실행합니다.
  * request-id 미들웨어와 WebSocket 핸들러에서 사용합니다.
  */
 export function runWithRequestContext<T>(ctx: RequestContext, fn: () => T): T {
-    return asyncLocalStorage.run(ctx, fn);
+    return asyncLocalStorage.run({ ...ctx, startedAt: new Date() }, fn);
 }
 
 /**
@@ -30,4 +31,9 @@ export function runWithRequestContext<T>(ctx: RequestContext, fn: () => T): T {
  */
 export function getRequestId(): string | undefined {
     return asyncLocalStorage.getStore()?.requestId;
+}
+
+/** 현재 요청(WebSocket 이면 이 메시지)을 받은 때. 요청 밖이면 undefined */
+export function getRequestStartedAt(): Date | undefined {
+    return asyncLocalStorage.getStore()?.startedAt;
 }

@@ -1,11 +1,11 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "9e8492fd4dccb0f5b522020cc5b15441bc9b6e828ef41994df4fa9a0ec78cec9",
+  "ring0Hash": "18124d61ee348ddb2e6f5ebf7fcb3104f012be55bee758d922c8f7a53861fd7b",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
-      "sha256": "75b9569669eab3ac537918bca6ea938aa145cdf1748a0694f65798d37ae29135"
+      "sha256": "05169a7f773419e45c60e45fe751515bdd08fe18023fe67e8a2724d37e54bcab"
     },
     "apps/api/src/data/repositories/rsi-canary-watch-repository.ts": {
       "role": "control",
@@ -13,7 +13,7 @@
     },
     "apps/api/src/data/repositories/rsi-collection-repository.ts": {
       "role": "control",
-      "sha256": "27a2d84540f67b7905c9e7795f7cf7262e72a8396af8cdcc5386c7aa950b7919"
+      "sha256": "f1428dbf99a5dc59d3528e3bd1a30438d581febad6ac41dca8adeb483ed53e90"
     },
     "apps/api/src/data/repositories/rsi-editor-repository.ts": {
       "role": "grader",
@@ -45,11 +45,11 @@
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
-      "sha256": "c9e5ccd6c1da870877ed4b67138c334c1a9e0cd1034d42afa4514bfdcbe66676"
+      "sha256": "f761f500acbbd75cf7601d3aaa418642e0e380168cc67c7cf965b44b970d021a"
     },
     "apps/api/src/data/repositories/rsi-suggestion-repository.ts": {
       "role": "gate",
-      "sha256": "755c47308ccd6dc2d9767e3f22054fc16b59eb0450b03e702f182af4753bc9ba"
+      "sha256": "64179be90488073cbc0ab32570406159d63beb9fc9c7b33f0032642f6bbf5116"
     },
     "apps/api/src/evaluation/agent-task-dataset.ts": {
       "role": "grader",
@@ -348,11 +348,11 @@
     },
     "apps/api/src/evaluation/rsi/preflight-probes.ts": {
       "role": "grader",
-      "sha256": "f7db95feb3a0b79f4170c2194517ac7fd70ed8456b1d5fce7d87ce546f0e0d76"
+      "sha256": "8bc0e2e3b720c78b7eb5683fec38acb80ca4a1af039e06416f2c91da7b95afe1"
     },
     "apps/api/src/evaluation/rsi/preflight.ts": {
       "role": "grader",
-      "sha256": "5e5c2b52e11e0092c6ec618af275540215a8f14e32991542cb5c32a0992fc4ff"
+      "sha256": "a88fa026d0225187ab162a45d23416fd4a378b9d30941adbf313ce10ddb4e6e0"
     },
     "apps/api/src/evaluation/rsi/preregistration.ts": {
       "role": "grader",
@@ -469,7 +469,7 @@
     },
     "apps/api/src/rsi/gate.ts": {
       "role": "gate",
-      "sha256": "e7e105ad056863ccc62f2952be4da9634b1748a957d9ab14957405fe66239dd3"
+      "sha256": "d0014d0c61f70935d31388dde721ee4157484913f4aa866b672535b61f9b3065"
     },
     "apps/api/src/rsi/kill-switch.ts": {
       "role": "control",
@@ -489,7 +489,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "ca5a8af8d5a5aebc8dc46241e401df6ae967ae8a0737586b4f268743e7a0a7c1"
+      "sha256": "28ddeb1b32e4913277290e75f794eb2210e7d8199b731bb17b3811a205fd0755"
     }
   },
   "history": [
@@ -720,8 +720,18 @@
     },
     {
       "date": "2026-12-25",
-      "reason": "관리자가 직접 쓴 후보 — 증거 대신 쓴 기록(rsi_manual_rubrics)으로 근거를 보고, 비평을 거치지 않았으면 형식 조건이 review 로 드러낸다(게이트 6판). 점수의 기준은 그대로",
-      "ring0Hash": "9e8492fd4dccb0f5b522020cc5b15441bc9b6e828ef41994df4fa9a0ec78cec9"
+      "reason": "신호 수집의 고지를 본 사용자의 신호만, 본 뒤에 난 것부터 모은다",
+      "ring0Hash": "0c052b7067915d9375b7f3b83ba3da14869780322638e8d36a2523e409b799bf"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "사용자를 모르는 신호를 모으지 않고, 고지를 본 뒤에 시작한 일의 신호만 모은다",
+      "ring0Hash": "baf61777b0071a6c4a2281c8267b528bde299b33c30017ec1603139ffdbd9e8a"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "보기 전에 물은 답·남의 답에 누른 반응과 시작한 때를 알 수 없는 신호를 버린다",
+      "ring0Hash": "18124d61ee348ddb2e6f5ebf7fcb3104f012be55bee758d922c8f7a53861fd7b"
     }
   ]
 }

@@ -14,6 +14,12 @@ import { RSI_EDIT_BUDGET } from './rsi-gate';
 export const RSI_CANARY_STAGE_ORDER = ['admin', 'opt_in', 'all'] as const;
 export type RsiCanaryStage = (typeof RSI_CANARY_STAGE_ORDER)[number];
 
+/**
+ * 신호 수집 고지의 판 — 지금 판을 본 사용자의 신호만 모은다. 모으는 것·쓰는 곳·보관·끄는 법의 뜻이 달라지게 글을 고치면 올린다: 모두에게 다시 보이고, 볼 때까지 모으지 않는다.
+ * 글은 apps/web/messages 의 rsiNotice 와 docs/rsi/user-notice.md 이고, 화면도 제 글의 판을 갖고 있다(apps/web/lib/rsi-admin 의 RSI_NOTICE_VERSION).
+ */
+export const RSI_NOTICE_VERSION = 1;
+
 /** kill-switch 설정 키 — 전환 API 와 관리자 설정 화면이 같은 행을 쓴다 */
 export const RSI_KILL_SWITCH_KEY = 'RSI_KILL_SWITCH';
 /** 다른 프로세스가 바꾼 kill-switch 를 알아채는 데 걸리는 최대 시간(ms). 바꾼 프로세스에는 바로 적용된다 */
@@ -115,6 +121,8 @@ export const RSI_EVIDENCE = {
     CLIENT_BATCH_MAX: 100,
     /** 클라이언트가 적는, 상한을 넘어 넣지 못한 지침의 수 */
     CLIENT_DROPPED_MAX: 8,
+    /** 클라이언트가 적는 한 일의 걸린 시간(초) — 7일. 이보다 길면 언제 시작했는지 믿을 수 없다 */
+    CLIENT_SECONDS_MAX: 7 * 24 * 60 * 60,
     /** 같은 종류인지 가를 때 보지 않는 값 — 횟수·시간·차례와 그 실행에만 속한 해시. 넣으면 같은 실패가 저마다 다른 종류가 된다 */
     INSTANCE_KEYS: ['count', 'client_version', 'question', 'n', 'turns', 'tool_calls', 'tool_errors', 'denied', 'seconds', 'target', 'guidance_ids', 'guidance_dropped_ids', 'guidance_revision', 'message_id', 'answered_with'],
 } as const;
@@ -330,6 +338,8 @@ function stagesInOrder(stages: readonly string[]): stages is RsiCanaryStage[] {
 
 /** env.schema 에 펼쳐 넣는 조각 — 잘못된 값은 부팅에서 막는다 */
 export const rsiEnvShape = {
+    /** 로그인한 사용자에게 신호 수집의 고지를 띄운다. RSI_ENABLED 보다 먼저 켠다 — 고지를 본 사용자의 신호만 모은다 */
+    RSI_NOTICE_ENABLED: flag,
     /** 신호 수집. 제안(RSI_CYCLE_ENABLED)과 주입(RSI_INJECTION_ENABLED)은 이것이 켜져 있어야 켜진다 */
     RSI_ENABLED: flag,
     /** 모은 신호로 루브릭·후보·정리 제안·이슈 초안을 만드는 사이클. 모델을 부른다 */
@@ -371,6 +381,8 @@ export function rsiEnvInput(read: (key: string) => string | undefined): Record<s
 }
 
 export interface RsiConfig {
+    /** 고지를 띄우는가 — 수집이 꺼져 있어도 미리 알릴 수 있다 */
+    noticeEnabled: boolean;
     /** 증거 수집 */
     enabled: boolean;
     /** 제안을 만드는 사이클 — enabled 가 꺼져 있으면 늘 false */
@@ -401,6 +413,7 @@ export interface RsiConfig {
 export function toRsiConfig(env: RsiEnv): RsiConfig {
     const cycleEnabled = env.RSI_ENABLED === 'true' && env.RSI_CYCLE_ENABLED === 'true';
     return {
+        noticeEnabled: env.RSI_NOTICE_ENABLED === 'true',
         enabled: env.RSI_ENABLED === 'true',
         cycleEnabled,
         injectionEnabled: env.RSI_INJECTION_ENABLED === 'true',
@@ -423,4 +436,4 @@ export function toRsiConfig(env: RsiEnv): RsiConfig {
 export const DEFAULT_RSI_CONFIG: RsiConfig = toRsiConfig(rsiEnvSchema.parse({}));
 
 /** 관리자가 재시작 없이 바꿀 수 있는 키 — system-settings-registry 가 등록한다. RSI_AUTO_PROMOTE 는 넣지 않는다 */
-export const RSI_LIVE_FLAG_KEYS = ['RSI_ENABLED', 'RSI_CYCLE_ENABLED', 'RSI_INJECTION_ENABLED', RSI_KILL_SWITCH_KEY] as const;
+export const RSI_LIVE_FLAG_KEYS = ['RSI_NOTICE_ENABLED', 'RSI_ENABLED', 'RSI_CYCLE_ENABLED', 'RSI_INJECTION_ENABLED', RSI_KILL_SWITCH_KEY] as const;

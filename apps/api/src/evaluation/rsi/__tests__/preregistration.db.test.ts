@@ -27,6 +27,7 @@ import { createPreregistration } from '../preregistration';
 import { promptHashes } from '../real-executor';
 import { runReevaluation } from '../reevaluation';
 import { countSealedOpenings, createPlan, planHash, runHoldout, runPilot, type EvaluationDeps, type PlanInput } from '../staged-evaluation';
+import { EVERYONE_SAW_NOTICE } from '../../../rsi/__tests__/helpers/notice-seen';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_prereg_${process.pid}`;
@@ -52,6 +53,7 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
             INSERT INTO users VALUES ('root', 'admin');
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW());`);
         for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions', '253_rsi_canary_watch', '254_rsi_collection_prefs', '255_rsi_suggestions', '258_rsi_manual_rubrics']) await pool.query(sql(`${name}.sql`));
+        await pool.query(EVERYONE_SAW_NOTICE);
     });
     afterAll(async () => {
         await pool.end();

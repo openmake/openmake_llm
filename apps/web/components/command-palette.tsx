@@ -41,7 +41,7 @@ import {
 import { isComposingKey, isMacPlatform, matchShortcut, modKeyLabel, shortcutLabel, useIsMac } from "@/lib/keyboard-shortcuts";
 import { cn } from "@/lib/utils";
 import { useEnabledWebAddons } from "@/addons/registry";
-import { useFocusTrap } from "@/components/ui/primitives";
+import { anotherModalOpen, useFocusTrap } from "@/components/ui/primitives";
 import { foldersQueryKey } from "@/components/sidebar/folder-section";
 
 type PaletteGroup = "conversations" | "commands" | "navigate";
@@ -60,11 +60,6 @@ interface PaletteItem {
   /** 있으면 ⌘↵ 로 새 창에서 연다 */
   href?: string;
   run: () => void;
-}
-
-/** 다른 모달(대화상자)이 떠 있는지 — 그 위에 팔레트를 열면 두 포커스 가둠이 다툰다 */
-function anotherModalOpen(): boolean {
-  return !!document.querySelector('dialog[open], [aria-modal="true"]');
 }
 
 /** 검색어를 굵게 — 시안 `.x-cmdk mark`(바탕 없이 진한 글자) */

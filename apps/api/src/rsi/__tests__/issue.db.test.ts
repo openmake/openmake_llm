@@ -16,6 +16,7 @@ import { RsiRubricRepository } from '../../data/repositories/rsi-rubric-reposito
 import { RsiSuggestionRepository } from '../../data/repositories/rsi-suggestion-repository';
 import { proposeIssues } from '../issue';
 import { acceptSuggestion, dismissSuggestion, listSuggestions } from '../suggestion';
+import { EVERYONE_SAW_NOTICE } from './helpers/notice-seen';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_issue_${process.pid}`;
@@ -64,6 +65,7 @@ const DRAFT = { code_defect: true, title: '파일 변환 도구가 되풀이해 
         pool = new Pool({ connectionString: CONN, max: 4, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT 'user'); CREATE TABLE organization_members (org_id TEXT, user_id TEXT);`);
         for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions', '253_rsi_canary_watch', '254_rsi_collection_prefs', '255_rsi_suggestions', '258_rsi_manual_rubrics']) await pool.query(`BEGIN; ${sql(name)}; COMMIT`);
+        await pool.query(EVERYONE_SAW_NOTICE);
         jest.spyOn(globalThis, 'fetch').mockImplementation(mockFetch);
     });
     afterAll(async () => {

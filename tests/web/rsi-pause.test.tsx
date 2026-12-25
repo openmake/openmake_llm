@@ -198,3 +198,22 @@ test('영어 문구로도 빠짐없이 그린다', async () => {
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });
+
+test('지침을 싣는 것이 꺼져 있으면 단계 옆에 알리고 넓히기를 막은 까닭을 적는다 — 코드 에이전트면 그 설정을, 내린 지침이면 알리지 않는다', async () => {
+  const base = promoted();
+  const off = (surface: string, step = base.promotion!.step): RsiCandidateDetail => ({
+    ...base, candidate: { ...base.candidate, surface }, promotion: { ...base.promotion!, step, injection_off: true, observed: observed({}) },
+    actions: { ...CANARY_ACTIONS, advance: { allowed: false, blocked_by: 'injection_off' } },
+  });
+  for (const [data, notice, samples] of [
+    [off('chat'), t.canary.injectionOff, false], [off('code_agent'), t.canary.codeAgentOff, true], [off('chat', 'demoted'), undefined, false],
+    [{ ...off('chat'), promotion: base.promotion }, undefined, false],
+  ] as const) {
+    const v = await open(data);
+    try {
+      assert.equal(testId(v, 'rsi-injection-off')?.textContent, notice);
+      assert.equal(v.text().includes(t.canary.codeAgentSamples), samples);
+      if (notice) assert.equal(why(v, 'advance'), t.blocked.injection_off);
+    } finally { await v.cleanup(); }
+  }
+});

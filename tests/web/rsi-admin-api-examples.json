@@ -1,6 +1,7 @@
 {
   "version": "2.9",
   "config": {
+    "notice_enabled": true,
     "enabled": true,
     "cycle_enabled": false,
     "manual_candidate": {
@@ -282,6 +283,7 @@
       "approved_at": "…",
       "step_changed_at": "…",
       "paused_at": null,
+      "injection_off": false,
       "history": [
         {
           "step": "approved",
@@ -435,6 +437,7 @@
       "completed_at": "…"
     },
     "cycle_blocked": null,
+    "notice": { "seen": 3, "total_active": 10 },
     "canary": {
       "participants": 4,
       "no_baseline": ["chat"],
@@ -547,15 +550,24 @@
   "collection": {
     "collecting": true,
     "active": false,
-    "retention_days": 90
+    "retention_days": 90,
+    "notice": { "version": 1, "seen_at": "2026-12-25T01:00:00.000Z" },
+    "notice_enabled": true,
+    "current_notice_version": 1,
+    "notice_due": false
   },
   "collectionOff": {
     "collecting": false,
     "active": false,
     "retention_days": 90,
+    "notice": { "version": 1, "seen_at": "2026-12-25T01:00:00.000Z" },
+    "notice_enabled": true,
+    "current_notice_version": 1,
+    "notice_due": false,
     "deleted": 12
   },
   "suggestions": {
+    "idle_days": 30,
     "suggestions": [
       {
         "id": "12",
@@ -577,6 +589,7 @@
     ]
   },
   "issues": {
+    "idle_days": 30,
     "suggestions": [
       {
         "id": "20",
