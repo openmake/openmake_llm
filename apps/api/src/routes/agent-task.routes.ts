@@ -25,7 +25,7 @@ import { storedApprovalPolicy } from '../services/agent-task/approval-policy-res
 import { storedThinkingLevel } from '../services/agent-task/thinking-level-restore';
 import { Router, Request, Response } from 'express';
 import { createLogger } from '../utils/logger';
-import { success, badRequest, conflict } from '../utils/api-response';
+import { because, success, badRequest, conflict } from '../utils/api-response';
 import { asyncHandler } from '../utils/error-handler';
 import { requireAuthOrApiKeyScope } from '../middlewares/api-key-auth';
 import { agentTaskRouteScope } from '../config/api-key-scopes';
@@ -289,7 +289,7 @@ router.post('/:taskId/execute', validate(executeAgentTaskSchema), asyncHandler(a
     // paused = 승인 대기로 일시정지된 채 루프가 살아있는 상태 — 동일 task 이중 실행 차단.
     // queued = 이미 큐에 올라 실행 대기 중 — 중복 제출 차단.
     if (task.status === 'running' || task.status === 'paused' || task.status === 'queued') {
-        return res.status(400).json(badRequest('이미 실행 중(또는 대기·승인 대기 중)인 작업입니다.'));
+        return res.status(400).json(badRequest('이미 실행 중(또는 대기·승인 대기 중)인 작업입니다.', because('TASK_ALREADY_RUNNING')));
     }
     if (task.status === 'completed') {
         return res.status(400).json(badRequest('이미 완료된 작업입니다. 새 작업을 생성하세요.'));
@@ -320,7 +320,7 @@ router.post('/:taskId/execute', validate(executeAgentTaskSchema), asyncHandler(a
     const runRepo = new AgentTaskRunRepository(getPool());
     const claim = await runRepo.claimForExecute(task.id, { resetProgress: true, reason: 'execute claim' });
     if (!claim) {
-        return res.status(400).json(badRequest('이미 실행 중(또는 대기·승인 대기 중)인 작업입니다.'));
+        return res.status(400).json(badRequest('이미 실행 중(또는 대기·승인 대기 중)인 작업입니다.', because('TASK_ALREADY_RUNNING')));
     }
 
     // 백그라운드 detached 실행 (응답은 즉시 반환). AgentTaskService 가 자체
@@ -349,7 +349,7 @@ router.post('/:taskId/execute', validate(executeAgentTaskSchema), asyncHandler(a
         }),
     });
     // 이전 실행의 종료 정리가 아직 안 끝났다 — claim 을 되돌려 실행·대기 항목 없는 queued 행을 남기지 않는다.
-    if (outcome === 'duplicate') { await runRepo.revertClaim(task.id, claim); return res.status(400).json(badRequest('이미 실행 중(또는 대기·승인 대기 중)인 작업입니다.')); }
+    if (outcome === 'duplicate') { await runRepo.revertClaim(task.id, claim); return res.status(400).json(badRequest('이미 실행 중(또는 대기·승인 대기 중)인 작업입니다.', because('TASK_ALREADY_RUNNING'))); }
 
     logger.info(`[AgentTaskRoutes] 작업 ${outcome === 'queued' ? '대기열 등록' : '실행 시작'}: ${task.id}`);
     res.status(202).json(success({
@@ -368,7 +368,7 @@ router.post('/:taskId/resume', asyncHandler(async (req: Request, res: Response) 
     if (!task) return;
 
     if (task.status === 'running' || task.status === 'paused' || task.status === 'queued') {
-        return res.status(400).json(badRequest('이미 실행 중(또는 대기·승인 대기 중)인 작업입니다.'));
+        return res.status(400).json(badRequest('이미 실행 중(또는 대기·승인 대기 중)인 작업입니다.', because('TASK_ALREADY_RUNNING')));
     }
     // 완료 작업 재개 차단 — 신규 완료분은 checkpoint 가 정리되지만 legacy 행 방어.
     if (task.status === 'completed') {
@@ -400,7 +400,7 @@ router.post('/:taskId/resume', asyncHandler(async (req: Request, res: Response) 
     const runRepo = new AgentTaskRunRepository(getPool());
     const claim = await runRepo.claimForExecute(task.id, { resetProgress: false, reason: 'resume claim' });
     if (!claim) {
-        return res.status(400).json(badRequest('이미 실행 중(또는 대기·승인 대기 중)인 작업입니다.'));
+        return res.status(400).json(badRequest('이미 실행 중(또는 대기·승인 대기 중)인 작업입니다.', because('TASK_ALREADY_RUNNING')));
     }
     const service = new AgentTaskService();
     const outcome = await dispatchAgentTask({
@@ -429,7 +429,7 @@ router.post('/:taskId/resume', asyncHandler(async (req: Request, res: Response) 
             },
         }),
     });
-    if (outcome === 'duplicate') { await runRepo.revertClaim(task.id, claim); return res.status(400).json(badRequest('이미 실행 중(또는 대기·승인 대기 중)인 작업입니다.')); }
+    if (outcome === 'duplicate') { await runRepo.revertClaim(task.id, claim); return res.status(400).json(badRequest('이미 실행 중(또는 대기·승인 대기 중)인 작업입니다.', because('TASK_ALREADY_RUNNING'))); }
 
     logger.info(`[AgentTaskRoutes] 작업 이어하기 ${outcome === 'queued' ? '대기열 등록' : '시작'}: ${task.id} (turn ${(cp.completedTurn ?? 0) + 1})`);
     res.status(202).json(success({
@@ -476,7 +476,7 @@ router.post('/:taskId/steer', asyncHandler(async (req: Request, res: Response) =
         return res.status(400).json(badRequest(`지시는 ${AGENT_TASK_LIMITS.STEERING_MAX_CHARS}자를 넘을 수 없습니다.`));
     }
     const ok = getSteeringRegistry().submit(task.id, message, AGENT_TASK_LIMITS.STEERING_MAX_PENDING);
-    if (!ok) return res.status(429).json(badRequest('대기 중인 지시가 너무 많습니다. 반영된 후 다시 시도하세요.'));
+    if (!ok) return res.status(429).json(badRequest('대기 중인 지시가 너무 많습니다. 반영된 후 다시 시도하세요.', because('TASK_INSTRUCTIONS_FULL')));
     logger.info(`[AgentTaskRoutes] steering 접수: ${task.id} (user ${req.user!.id})`);
     res.json(success({ taskId: task.id, queued: getSteeringRegistry().count(task.id) }));
 }));

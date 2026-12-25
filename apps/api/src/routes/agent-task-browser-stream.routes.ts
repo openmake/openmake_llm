@@ -10,7 +10,7 @@
  * @module routes/agent-task-browser-stream
  */
 import { Router, Request, Response } from 'express';
-import { badRequest, conflict, forbidden, notFound, rateLimited } from '../utils/api-response';
+import { because, badRequest, conflict, forbidden, notFound, rateLimited } from '../utils/api-response';
 import { asyncHandler } from '../utils/error-handler';
 import { BROWSER_STREAM, LIVE_VIEW } from '../config/agent-task-live-view';
 import { resolveSessionTarget } from './agent-task-browser-session.routes';
@@ -42,7 +42,7 @@ browserStreamRouter.get('/:taskId/browser-session/stream', asyncHandler(async (r
     }
     const userId = String(req.user!.id);
     if (!tryReserveStream(userId)) {
-        res.status(429).json(rateLimited('열린 실시간 화면이 너무 많습니다. 다른 창을 닫고 다시 시도하세요.'));
+        res.status(429).json(rateLimited('열린 실시간 화면이 너무 많습니다. 다른 창을 닫고 다시 시도하세요.', because('LIVE_VIEW_LIMIT')));
         return;
     }
     const viewer = { userId, token: typeof req.token === 'string' ? req.token : undefined };

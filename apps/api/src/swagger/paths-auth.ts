@@ -55,7 +55,7 @@ export const authPaths = {
                         }
                     }
                 },
-                '401': failureResponse('인증 실패 (이메일/비밀번호 불일치)'),
+                '401': failureResponse('인증 실패 (이메일/비밀번호 불일치) — details.reason 은 INVALID_CREDENTIALS'),
                 '403': failureResponse('CSRF 검증 실패 (CSRF_TOKEN_MISMATCH)')
             }
         }
@@ -97,8 +97,8 @@ export const authPaths = {
                         }
                     }
                 },
-                '400': failureResponse('유효성 검사 실패'),
-                '409': failureResponse('이미 존재하는 이메일')
+                '400': failureResponse('유효성 검사 실패 — details.reason 은 INVALID_FIELDS · PASSWORD_POLICY · GUARDIAN_EMAIL_REQUIRED 등'),
+                '409': failureResponse('이미 존재하는 이메일 — details.reason 은 EMAIL_ALREADY_REGISTERED')
             }
         }
     },

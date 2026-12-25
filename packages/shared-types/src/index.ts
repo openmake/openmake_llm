@@ -516,6 +516,7 @@ export interface MePayload {
   activeOrganization?: ActiveOrganization | null;
 }
 export * from "./knowledge";
+export * from "./api-errors";
 export * from "./model-assignments";
 export * from "./admin-local-bridge";
 export * from "./agent-task-metrics";
