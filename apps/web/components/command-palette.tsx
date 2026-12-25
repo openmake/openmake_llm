@@ -18,6 +18,7 @@ import { skipToken, useQuery } from "@tanstack/react-query";
 import { Folder, MessageSquare, Moon, Search, SquarePen, Sun } from "lucide-react";
 import type { ConversationFolder } from "@openmake/shared-types";
 import { useAppStore } from "@/lib/store";
+import { useViewerKnown } from "@/lib/use-viewer-known";
 import { visibleNavItems } from "@/lib/nav";
 import { openChatSession } from "@/lib/open-chat-session";
 import { chatSessionHref } from "@/lib/chat-session-link";
@@ -122,9 +123,11 @@ function PaletteDialog({ onClose, startNewChat }: { onClose: () => void; startNe
   }, [query]);
 
   // 사이드바와 같은 "최근 대화" 캐시 — 사이드바가 이미 받아 둔 것을 쓰고, 열 때마다 다시 묻지 않는다
+  const viewerKnown = useViewerKnown();
   const { data: recent = [] } = useQuery<ConversationListRow[]>({
     queryKey: conversationsQueryKey(user?.id),
     queryFn: fetchRecentConversations,
+    enabled: viewerKnown,
     retry: false,
     staleTime: Infinity,
   });

@@ -174,7 +174,25 @@ describe('봉인', () => {
         expect(report.items.find((i) => i.name === '탐색')).toMatchObject({ status: 'ok', detail: expect.stringContaining('--stage holdout') });
         const flat = world();
         await runPilot(candidate, plan, flat.deps({ execute: async (r) => ({ ...(await better(r)), passed: true }) }));
-        expect(names(await runPreflight(context(), flat.probes()), 'holdout')).toEqual(['탐색']);
+        expect(names(await runPreflight(context(), flat.probes()), 'holdout')).toEqual(['탐색', '봉인을 열 조건']);
+    });
+
+    test('탐색을 통과했어도 봉인을 열 조건이 어긋나면 막고 잰 값을 적는다. 탐색 전에는 기준을 알리기만 하고, 봉인을 시작했으면 묻지 않는다', async () => {
+        const item = async (w: ReturnType<typeof world>) => (await runPreflight(context(), w.probes())).items.find((i) => i.name === '봉인을 열 조건')!;
+        const costly = world();
+        expect(await item(costly)).toMatchObject({ status: 'warn', detail: expect.stringMatching(/탐색을 잰 뒤에 본다.*85% 아래.*10% 아래/) });
+        await runPilot(candidate, plan, costly.deps({ execute: async (r) => ({ ...(await better(r)), tokens: r.arm === 'candidate' ? 13 : 10 }) }));
+        const blocked = await runPreflight(context(), costly.probes());
+        expect(names(blocked, 'holdout')).toEqual(['봉인을 열 조건']);
+        // 연기 시험과 탐색은 다시 돌려도 닳는 것이 없다
+        expect(names(blocked, 'pilot')).toEqual([]);
+        expect((await item(costly)).detail).toMatch(/토큰 \+30\.0%\(10% 아래여야 한다\)/);
+        expect((await item(costly)).detail).not.toMatch(/정답률|Ring 0/);
+        const opened = world();
+        await runPilot(candidate, plan, opened.deps());
+        expect(await item(opened)).toMatchObject({ status: 'ok', detail: expect.stringMatching(/정답률 0\.0%.*토큰 \+0\.0%.*탐색 때와 같다/) });
+        await runHoldout(candidate, plan, opened.deps());
+        expect(await item(opened)).toMatchObject({ status: 'ok', detail: expect.stringContaining('다시 묻지 않는다') });
     });
 
     test('계보의 횟수를 다 썼거나 이미 거친 후보면 막고, 실행기가 내는 이유와 같다', async () => {
