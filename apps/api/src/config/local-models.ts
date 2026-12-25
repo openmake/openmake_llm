@@ -31,6 +31,7 @@
  *
  * @module config/local-models
  */
+import { EXPLICIT_DISABLED_REASON, NOT_SERVED_REASON } from './local-model-unavailable';
 import { licenseBlockReason } from './model-profiles';
 import { createLogger } from '../utils/logger';
 import { MODEL_PROBE } from './model-defaults';
@@ -39,9 +40,6 @@ import { pingChatModel, pingEmbeddingModel, probeContextLength, probeToolCalling
 import { resolveLocalModelId } from './local-model-alias';
 
 const logger = createLogger('LocalModels');
-
-/** 카탈로그(또는 LLM_LOCAL_MODELS_JSON)가 명시적으로 비활성한 모델의 사유 — 프로브가 ping 을 건너뛰는 유일한 조건 */
-export const EXPLICIT_DISABLED_REASON = 'explicit disabled';
 
 /**
  * chat: 일반 채팅 / embedding: `/v1/embeddings` 전용 /
@@ -309,7 +307,7 @@ export async function probeLocalModelAvailability(
         const inProxy = proxyIds.has(m.id)
             || Array.from(proxyIds).some(pid => pid.split(':')[0] === m.id);
         if (!inProxy) {
-            settle(m, { ok: false, reason: 'proxy 카탈로그 미등록' });
+            settle(m, { ok: false, reason: NOT_SERVED_REASON });
             skipped.push(m.id);
             continue;
         }

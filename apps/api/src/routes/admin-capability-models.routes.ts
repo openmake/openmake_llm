@@ -77,7 +77,7 @@ adminCapabilityModelsRouter.put('/capability-models/:capability', validate(putSc
     }
     const body = req.body as z.infer<typeof putSchema>;
     const fullId = body.model.trim();
-    const reason = slotKindReason(capability, fullId) ?? await validateCapabilityAssignment(GLOBAL_CAPABILITY_SCOPE, fullId, {}, capability);
+    const reason = slotKindReason(capability, fullId) ?? (await validateCapabilityAssignment(GLOBAL_CAPABILITY_SCOPE, fullId, {}, capability))?.message;
     if (reason) { res.status(400).json(badRequest(reason)); return; }
 
     const repo = new CapabilityModelsRepository(getPool());

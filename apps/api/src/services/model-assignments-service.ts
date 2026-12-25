@@ -23,9 +23,10 @@ import { EXTERNAL_PROVIDER_CATALOG } from '../config/external-providers';
 import { getPool } from '../data/models/unified-database';
 import { ModelAssignmentsRepository } from '../data/repositories/model-assignments-repo';
 import { ServerExternalKeysRepository } from '../data/repositories/server-external-keys-repo';
+import { refuseAssignment, type AssignmentRefusal } from './model-assignment-refusal';
 import { toolContractReason, validateModelAssignment } from './model-assignment-validation';
 import {
-    describeEffectiveCapabilityTarget, validateCapabilityAssignment, CapabilityUnavailableError,
+    describeEffectiveCapabilityTarget, effectiveFailure, validateCapabilityAssignment,
 } from './orchestrator/capability-resolver';
 import { resolveTextEmbed } from './orchestrator/text-embed';
 import { embedModelStatus } from './embed-model-status';
@@ -74,10 +75,7 @@ async function effectiveForSlot(slot: ModelSlotDef, resolutionUserId: string | u
             // actor-byok(text.embed)는 사용자 문맥이 없으면(관리자 전역) 키 검사 없이 배정 + keyPolicy — 실행은 각 사용자 키
             return { slot: slot.id, ...(await describeEffectiveCapabilityTarget(cap, resolutionUserId)) };
         } catch (err) {
-            if (err instanceof CapabilityUnavailableError) {
-                return { slot: slot.id, fullId: null, source: 'none', error: err.message, code: err.code };
-            }
-            return { slot: slot.id, fullId: null, source: 'none', error: err instanceof Error ? err.message : String(err) };
+            return { slot: slot.id, fullId: null, source: 'none', ...effectiveFailure(err) };
         }
     }
     // 역할 전용 슬롯 — role 해석기(3단 폴백, fail-open)
@@ -99,19 +97,22 @@ export async function buildAssignmentsResponse(opts: { scope: string; resolution
     return { slots, assignments, effective };
 }
 
-/** text 슬롯(역할 축) 배정 검증 — 전역은 서버 공용 키 규칙, 사용자는 BYOK probe 규칙. 실패 사유 문자열/통과 시 null */
-async function validateTextSlotAssignment(scope: string, fullId: string): Promise<string | null> {
+/** text 슬롯(역할 축) 배정 검증 — 전역은 서버 공용 키 규칙, 사용자는 BYOK probe 규칙. 통과하면 null */
+async function validateTextSlotAssignment(scope: string, fullId: string): Promise<AssignmentRefusal | null> {
     if (scope === GLOBAL_CAPABILITY_SCOPE) {
         // admin-model-roles PUT 과 동일: 외부는 카탈로그·openai-compatible·서버 공용 키 활성, 로컬은 태그 해석 가능
         if (isExternalFullId(fullId)) {
             const providerId = fullId.slice(0, fullId.indexOf(':'));
             const entry = EXTERNAL_PROVIDER_CATALOG.find((p) => p.id === providerId);
-            if (!entry || entry.sdkType !== 'openai-compatible') return `provider '${providerId}' 는 역할 배정을 지원하지 않습니다`;
+            if (!entry || entry.sdkType !== 'openai-compatible') return refuseAssignment('CAPABILITY_UNSUPPORTED', `provider '${providerId}' 는 역할 배정을 지원하지 않습니다`, { provider: providerId });
             const serverKey = await new ServerExternalKeysRepository(getPool()).get(providerId);
-            if (!serverKey || !serverKey.isActive) return `'${providerId}' 서버 공용 키를 먼저 등록하세요 (전역 매핑은 BYOK 가 아닌 서버 키로 실행됩니다)`;
+            if (!serverKey || !serverKey.isActive) {
+                return refuseAssignment(serverKey ? 'CAPABILITY_KEY_INACTIVE' : 'CAPABILITY_KEY_MISSING',
+                    `'${providerId}' 서버 공용 키를 먼저 등록하세요 (전역 매핑은 BYOK 가 아닌 서버 키로 실행됩니다)`, { provider: providerId, keyOwner: 'server' });
+            }
             return null;
         }
-        return toLocalModelTag(fullId) ? null : `해석 불가한 모델 id: '${fullId}'`;
+        return toLocalModelTag(fullId) ? null : refuseAssignment('MODEL_ID_INVALID', `해석 불가한 모델 id: '${fullId}'`);
     }
     // 사용자 스코프 — user-model-roles PUT 과 동일한 규칙(BYOK 등록·활성 + 로컬 태그 대조)
     return validateModelAssignment(scope, fullId);
@@ -139,6 +140,8 @@ export function slotKindReason(slotId: string, fullId: string): string | null {
     return tag ? slotKindMismatch(slot, tag, findLocalModel(tag)?.role) : null;
 }
 
+const refused = ({ message, details }: AssignmentRefusal): AppError => new AppError(message, 400, true, 'ASSIGNMENT_INVALID', details);
+
 /** 슬롯 배정 저장 — 검증 실패는 AppError(400). 전역 스코프면 캐시를 무효화한다. 감사용 previous 를 함께 반환. */
 export async function putAssignment(input: PutAssignmentInput): Promise<{ assignment: ModelSlotAssignment; previous: string | null }> {
     const slot = getModelSlot(input.slotId);
@@ -154,18 +157,18 @@ export async function putAssignment(input: PutAssignmentInput): Promise<{ assign
     if (mismatch) throw new AppError(mismatch, 400, true, 'MODEL_KIND_MISMATCH');
 
     if (slot.kind === 'text') {
-        const reason = await validateTextSlotAssignment(input.scope, fullId)
+        const refusal = await validateTextSlotAssignment(input.scope, fullId)
             // 도구 필수 슬롯(운영자 명시)의 신규·변경 배정만 — 전역은 서버 공용 키로만 본다(외부 하네스 P1, 기본 off)
             ?? await toolContractReason({ slot: slot.id, fullId,
                 owner: input.scope === GLOBAL_CAPABILITY_SCOPE ? 'global' : { userId: input.scope },
                 current: async () => (await new ModelAssignmentsRepository(getPool()).get(input.scope, slot.id))?.fullId });
-        if (reason) throw new AppError(reason, 400, true, 'ASSIGNMENT_INVALID');
+        if (refusal) throw refused(refusal);
         // 합쳐진 슬롯(code·reasoning)은 기능도 있으므로 그 기능의 허용 params 로 정제한다(그 외 text 슬롯은 params 없음)
         if (cap) params = sanitizeCapabilityParams(cap, input.params);
     } else {
         // modality 슬롯 — 기능 배정과 동일 규칙
-        const reason = await validateCapabilityAssignment(input.scope, fullId, {}, cap);
-        if (reason) throw new AppError(reason, 400, true, 'ASSIGNMENT_INVALID');
+        const refusal = await validateCapabilityAssignment(input.scope, fullId, {}, cap);
+        if (refusal) throw refused(refusal);
         params = sanitizeCapabilityParams(cap!, input.params);
     }
 
