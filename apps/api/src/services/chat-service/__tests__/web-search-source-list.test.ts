@@ -476,3 +476,11 @@ describe('appendDeterministicBlocks — 사전 주입 없는 턴의 읽은 페�
         expectUnnumberedList(out, ['https://forum.cosmos.network/top?period=monthly', 'https://forum.cosmos.network/latest']);
     });
 });
+
+it('답에 닫히지 않은 대괄호가 많아도 출처 목록을 금방 붙이고, 여러 번호를 단 인용도 모두 센다', () => {
+    const started = performance.now();
+    const { out } = run(`본문이다 [출처 2, 3]. ${'[1'.repeat(2_000)}`, { webSearchContext: injectedContext(5) });
+    expect(performance.now() - started).toBeLessThan(500);
+    for (const n of [2, 3]) expect(out).toContain(`https://pre.example/${n}`);
+    expect(out).not.toContain('https://pre.example/4');
+});

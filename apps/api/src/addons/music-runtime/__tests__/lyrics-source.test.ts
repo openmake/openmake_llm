@@ -77,3 +77,22 @@ describe('conversationLyrics', () => {
         expect(conversationLyrics('이 가사로 노래 만들어줘', ['설명뿐인 답변'])).toBeNull();
     });
 });
+
+it('괄호 메모 뒤에 빈칸이 길게 이어져도 금방 끝나고, 메모 줄과 구분선은 전처럼 뺀다', () => {
+    const song = (line: string): string => extractLyrics(`[Verse 1]\n첫 줄\n${line}\n[Chorus]\n둘째 줄`);
+    for (const line of [`(낮게)${' '.repeat(60_000)}x`, `(${') '.repeat(30_000)}x`, `**${' '.repeat(60_000)}x`, `(낮게)${'\u3000'.repeat(60_000)}*x`]) {
+        const started = performance.now();
+        expect(song(line)).toContain('둘째 줄');
+        expect([line.slice(0, 4), performance.now() - started < 500]).toEqual([line.slice(0, 4), true]);
+    }
+    const plain = extractLyrics('[Verse 1]\n첫 줄\n[Chorus]\n둘째 줄');
+    for (const note of ['(spoken)', '  (spoken)  ', '*(서브 베이스 증폭)*', '** (낮게) **', '__(낮게) (빠르게)__', '(낮게)   *', '---', ' ***** ', '___']) expect([note, song(note)]).toEqual([note, plain]);
+    for (const sung of ['(oh) yeah', 'la (la)', '--', '*(낮게', '(낮게) 우 *']) expect(song(sung)).toContain(sung);
+});
+
+it('빈칸이 긴 줄이 있어도 금방 끝나고, 구간 표시의 앞뒤 빈칸은 무시한다', () => {
+    const started = performance.now();
+    expect(extractLyrics(`${' '.repeat(3_000)}\n[Verse 1]\n첫 줄\n${'\t'.repeat(3_000)}\n[Chorus]\n둘째 줄`)).toContain('첫 줄');
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(extractLyrics('   [Verse 1]   \n첫 줄\n\t[Chorus]\n둘째 줄')).toBe(extractLyrics('[Verse 1]\n첫 줄\n[Chorus]\n둘째 줄'));
+});
