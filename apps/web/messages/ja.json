@@ -4172,6 +4172,7 @@
         "unassigned": "埋め込み未割り当て",
         "key_missing": "埋め込みキーなし",
         "key_rejected": "埋め込みキー拒否",
+        "provider_unavailable": "埋め込みモデル利用不可",
         "reindexing": "再索引中"
       },
       "error": {

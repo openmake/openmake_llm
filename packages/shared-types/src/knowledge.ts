@@ -9,10 +9,11 @@ export type KnowledgeVersionStatus =
 
 /**
  * 공간 임베딩 상태(서버 판정 — 화면은 그린다).
- * ready · unpinned(색인 미고정) · unassigned(임베딩 모델 미배정) · key_missing(색인 모델 공급자 키 없음·비활성)
- * · key_rejected(공급자가 키를 거절) · reindexing(공간 재색인 진행 중)
+ * ready · unpinned(색인 미고정) · unassigned(내 임베딩 모델 미배정 — capabilities 에만 나온다) · key_missing(색인 모델 공급자 키 없음·비활성)
+ * · key_rejected(공급자가 키를 거절) · provider_unavailable(키가 아닌 까닭으로 그 모델을 부를 수 없음) · reindexing(공간 재색인 진행 중)
  */
-export type KnowledgeEmbeddingStatus = "ready" | "unpinned" | "unassigned" | "key_missing" | "key_rejected" | "reindexing";
+export type KnowledgeEmbeddingStatus =
+  "ready" | "unpinned" | "unassigned" | "key_missing" | "key_rejected" | "provider_unavailable" | "reindexing";
 
 /** 임베딩 색인(벡터 공간) — 모델·차원·거리척도 별 1행, 여러 공간이 공유한다 */
 export interface KnowledgeEmbeddingIndexInfo {

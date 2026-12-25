@@ -4172,6 +4172,7 @@
         "unassigned": "Kein Embedding-Modell",
         "key_missing": "Embedding-Schlüssel fehlt",
         "key_rejected": "Embedding-Schlüssel abgelehnt",
+        "provider_unavailable": "Embedding-Modell nicht verfügbar",
         "reindexing": "Wird neu indexiert"
       },
       "error": {

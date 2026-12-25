@@ -5,7 +5,7 @@ jest.mock('../../config/local-models', () => ({
     findLocalModel: (id: string) => ({ 'retired-chat-model': { id, role: 'chat' }, 'bge-m3': { id, role: 'embedding' }, 'jev-decision': { id, role: 'capability' } } as Record<string, unknown>)[id],
 }));
 
-import { slotKindReason } from '../model-assignments-service';
+import { putAssignment, slotKindReason } from '../model-assignments-service';
 
 describe('slotKindReason', () => {
     it('대화형 역할(planner)에 임베딩·기능 전용 모델은 거절', () => {
@@ -17,6 +17,11 @@ describe('slotKindReason', () => {
     });
     it('생성 기능 슬롯에 채팅 모델은 거절', () => {
         expect(slotKindReason('image.generate', 'local-llm:retired-chat-model')).toContain('채팅 모델');
+    });
+    it('저장하려 하면 화면이 제 언어로 적을 수 있는 코드로 거절한다', async () => {
+        for (const [slotId, model] of [['text.embed', 'retired-chat-model'], ['planner', 'bge-m3'], ['image.generate', 'retired-chat-model']]) {
+            await expect(putAssignment({ scope: 'u1', slotId, admin: false, model: `local-llm:${model}` })).rejects.toMatchObject({ statusCode: 400, code: 'MODEL_KIND_MISMATCH' });
+        }
     });
     it('외부 모델·모르는 슬롯은 판단하지 않는다(null)', () => {
         expect(slotKindReason('planner', 'hasa:nemotron-super-120b')).toBeNull();

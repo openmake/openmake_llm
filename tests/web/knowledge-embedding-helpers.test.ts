@@ -16,7 +16,7 @@ import {
 } from '../../apps/web/addons/knowledge/helpers';
 
 // 서버가 주는 값 전부 — apps/api/src/addons/knowledge-runtime (ingestion/errors.ts FAILURE_CODES, embedding/readiness.ts, capabilities.ts)
-const STATUSES: KnowledgeEmbeddingStatus[] = ['ready', 'unpinned', 'unassigned', 'key_missing', 'key_rejected', 'reindexing'];
+const STATUSES: KnowledgeEmbeddingStatus[] = ['ready', 'unpinned', 'unassigned', 'key_missing', 'key_rejected', 'provider_unavailable', 'reindexing'];
 const NEW_FAILURES = ['EMBEDDING_KEY_MISSING', 'EMBEDDING_KEY_REJECTED', 'FAILED_VERIFICATION'];
 const ERROR_CODES = ['EMBEDDING_KEY_MISSING', 'EMBEDDING_KEY_REJECTED', 'EMBEDDING_UNASSIGNED', 'EMBEDDING_PROVIDER_UNAVAILABLE', 'REINDEX_NOT_NEEDED', 'REINDEX_IN_PROGRESS'];
 const INDEX_STATUSES = ['ready', 'retired', 'building'];
@@ -69,6 +69,7 @@ test('재색인 버튼은 서버 상태로만 — 편집 권한·현재 설정�
   });
   assert.equal(canOfferReindex({ canEdit: true, embedding: embedding({ mismatch: true }) }), true);
   assert.equal(canOfferReindex({ canEdit: true, embedding: embedding({ status: 'key_missing' }) }), true);
+  assert.equal(canOfferReindex({ canEdit: true, embedding: embedding({ status: 'provider_unavailable' }) }), true);
   assert.equal(canOfferReindex({ canEdit: true, embedding: embedding({ status: 'unpinned' }) }), true);
   assert.equal(canOfferReindex({ canEdit: true, embedding: embedding({}) }), false);
   assert.equal(canOfferReindex({ canEdit: false, embedding: embedding({ mismatch: true }) }), false);

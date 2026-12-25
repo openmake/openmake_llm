@@ -1,6 +1,6 @@
 /**
- * 공간 임베딩 상태(서버 판정, 설계 §6.8) — 색인 없음 unpinned · 재색인 작업 reindexing · 미배정 unassigned
- * · 거절 메모 key_rejected · 키 행 없음 key_missing · 그 외 ready. mismatch 는 색인 모델 ≠ 현재 설정.
+ * 공간 임베딩 상태(서버 판정, 설계 §6.8) — 색인 없음 unpinned · 재색인 작업 reindexing · 거절 메모 key_rejected
+ * · 키 행 없음 key_missing · 키가 아닌 까닭 provider_unavailable · 그 외 ready. mismatch 는 색인 모델 ≠ 현재 설정.
  * 가용성은 providerRef 별 1회만 본다(복호화 없음 — checkEmbeddingAvailability 는 키 행만 본다).
  * 업로드·재시도 선검사(assertSpaceEmbeddingReady)는 412 코드로 거절하고 공급자를 부르지 않는다.
  */
@@ -71,11 +71,29 @@ describe('describeSpaceEmbeddings', () => {
         expect(describeLiveEmbedding).toHaveBeenCalledWith('u1');
     });
 
-    it('미배정이면 unassigned·effective null, 색인 모델 ≠ 현재 설정이면 mismatch', async () => {
+    it('내 배정이 없어도 색인이 있는 공간은 색인 모델로 판정한다 — 올리기 선검사와 같은 답이다', async () => {
         indexes.set('i-l', idx('i-l', 'local-llm:bge-m3', 1024));
-        describeLiveEmbedding.mockResolvedValueOnce({ live: null, failure: { reason: 'unassigned', message: '미배정' } });
-        const un = await describeSpaceEmbeddings([{ id: 's', embedding_index_id: 'i-l' }], 'u1');
-        expect(un.get('s')).toMatchObject({ status: 'unassigned', effective: null, mismatch: false });
+        indexes.set('i-n', idx('i-n', 'nvidia:emb-2'));
+        describeLiveEmbedding.mockResolvedValue({ live: null, failure: { reason: 'unassigned', message: '미배정' } });
+        checkEmbeddingAvailability.mockImplementation(async (ref: string) => (ref === 'nvidia:emb-2' ? { ok: false, reason: 'key_missing', message: '키 없음' } : { ok: true }));
+        const out = await describeSpaceEmbeddings([
+            { id: 's-ok', embedding_index_id: 'i-l' }, { id: 's-miss', embedding_index_id: 'i-n' }, { id: 's-none', embedding_index_id: null },
+        ], 'u1');
+        expect(out.get('s-ok')).toMatchObject({ status: 'ready', effective: null, mismatch: false });
+        expect(out.get('s-miss')).toMatchObject({ status: 'key_missing', effective: null });
+        expect(out.get('s-none')).toMatchObject({ status: 'unpinned', effective: null });
+        await expect(assertSpaceEmbeddingReady({ id: 's-ok', embedding_index_id: 'i-l' }, 'u1')).resolves.toBeUndefined();
+        await expect(assertSpaceEmbeddingReady({ id: 's-miss', embedding_index_id: 'i-n' }, 'u1')).rejects.toMatchObject({ code: 'EMBEDDING_KEY_MISSING' });
+    });
+
+    it('키가 아닌 까닭으로 못 쓰는 모델은 키가 없다고 하지 않는다', async () => {
+        indexes.set('i-g', idx('i-g', 'gemini:emb-1'));
+        checkEmbeddingAvailability.mockResolvedValue({ ok: false, reason: 'provider', message: '사용자 지정 주소' });
+        expect((await describeSpaceEmbeddings([{ id: 's', embedding_index_id: 'i-g' }], 'u1')).get('s')?.status).toBe('provider_unavailable');
+    });
+
+    it('색인 모델 ≠ 현재 설정이면 mismatch', async () => {
+        indexes.set('i-l', idx('i-l', 'local-llm:bge-m3', 1024));
 
         const mm = await describeSpaceEmbeddings([{ id: 's', embedding_index_id: 'i-l' }], 'u1');
         expect(mm.get('s')).toMatchObject({ status: 'ready', mismatch: true, effective: { providerRef: 'gemini:emb-1' } });

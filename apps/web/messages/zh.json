@@ -4172,6 +4172,7 @@
         "unassigned": "未分配嵌入",
         "key_missing": "缺少嵌入密钥",
         "key_rejected": "嵌入密钥被拒绝",
+        "provider_unavailable": "嵌入模型不可用",
         "reindexing": "正在重新索引"
       },
       "error": {

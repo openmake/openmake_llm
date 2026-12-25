@@ -1089,6 +1089,18 @@ public enum Components {
             public var description: Swift.String
             /// - Remark: Generated from `#/components/schemas/ModelEntry/provider`.
             public var provider: Swift.String
+            /// 서버 모델(local-llm)의 갈래 — 대화·임베딩·기능 전용(음악·이미지 등). 외부 모델과 옛 서버에는 없다
+            ///
+            /// - Remark: Generated from `#/components/schemas/ModelEntry/kind`.
+            @frozen public enum kindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case chat = "chat"
+                case embedding = "embedding"
+                case capability = "capability"
+            }
+            /// 서버 모델(local-llm)의 갈래 — 대화·임베딩·기능 전용(음악·이미지 등). 외부 모델과 옛 서버에는 없다
+            ///
+            /// - Remark: Generated from `#/components/schemas/ModelEntry/kind`.
+            public var kind: Components.Schemas.ModelEntry.kindPayload?
             /// - Remark: Generated from `#/components/schemas/ModelEntry/capabilities`.
             public var capabilities: Components.Schemas.ModelCapabilities
             /// startup probe 결과 — false 면 UI dimmed
@@ -1131,6 +1143,7 @@ public enum Components {
             ///   - modelId: provider prefix 포함 full model id
             ///   - description:
             ///   - provider:
+            ///   - kind: 서버 모델(local-llm)의 갈래 — 대화·임베딩·기능 전용(음악·이미지 등). 외부 모델과 옛 서버에는 없다
             ///   - capabilities:
             ///   - available: startup probe 결과 — false 면 UI dimmed
             ///   - unavailableReason:
@@ -1141,6 +1154,7 @@ public enum Components {
                 modelId: Swift.String,
                 description: Swift.String,
                 provider: Swift.String,
+                kind: Components.Schemas.ModelEntry.kindPayload? = nil,
                 capabilities: Components.Schemas.ModelCapabilities,
                 available: Swift.Bool? = nil,
                 unavailableReason: Swift.String? = nil,
@@ -1151,6 +1165,7 @@ public enum Components {
                 self.modelId = modelId
                 self.description = description
                 self.provider = provider
+                self.kind = kind
                 self.capabilities = capabilities
                 self.available = available
                 self.unavailableReason = unavailableReason
@@ -1162,6 +1177,7 @@ public enum Components {
                 case modelId
                 case description
                 case provider
+                case kind
                 case capabilities
                 case available
                 case unavailableReason
