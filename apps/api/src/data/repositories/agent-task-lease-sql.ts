@@ -5,6 +5,14 @@
  * @module data/repositories/agent-task-lease-sql
  */
 
+import { EVAL_TASK_KEY_PREFIX } from '../../config/evaluation-run';
+
+/**
+ * 평가가 만든 작업이 아님 — 부팅 마킹·복구 조회·주차 스윕과 관리자 화면의 통계가 같이 쓴다. 평가는 서버와 다른 프로세스가 돌린다. 그 프로세스가 죽었다고 서버가 이어 돌리면 봉인 과제가 서버의 모델로 한 번 더 돌고,
+ * 재는 쪽은 그것을 모른다. 남은 작업은 다음 평가가 치운다(evaluation/rsi/real-executor).
+ */
+export const notEvaluationTaskSql = (table: string): string => `COALESCE(${table}.create_idempotency_key, '') NOT LIKE '${EVAL_TASK_KEY_PREFIX}%'`;
+
 /**
  * 지난 소유권 조건(#1473) — 소유권을 잡은 적 있고(NOT NULL) 만료됐다. NULL(소유권을 잡은 적 없음 — 레거시·소유권 꺼짐)은
  * 살아 있지도 지나지도 않았다. TS 짝은 hasLiveLease — 둘이 같은 경계를 쓴다.

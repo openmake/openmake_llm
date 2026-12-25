@@ -37,7 +37,7 @@ test('확인을 누르면 true — 물음(줄바꿈 그대로)·공용 단추 �
   const results: boolean[] = [];
   const v = await mount(<><Asker request={{ message: '첫 줄\n둘째 줄' }} results={results} /><ConfirmHost /></>);
   try {
-    assert.equal(confirmDialogOf(v.window), null, '부르기 전에는 없다');
+    assert.ok(confirmDialogOf(v.window) === null, '부르기 전에는 없다');
     const dialog = await ask(v);
     assert.deepEqual(readConfirm(dialog), {
       message: '첫 줄\n둘째 줄', title: null, confirmLabel: ko.confirmDialog.confirm, cancelLabel: ko.confirmDialog.cancel, tone: 'default',
@@ -50,7 +50,7 @@ test('확인을 누르면 true — 물음(줄바꿈 그대로)·공용 단추 �
 
     await v.click(confirmButtonOf(dialog, 'confirm'));
     assert.deepEqual(results, [true]);
-    assert.equal(confirmDialogOf(v.window), null, '답하면 닫힌다');
+    assert.ok(confirmDialogOf(v.window) === null, '답하면 닫힌다');
     assert.deepEqual(v.intlErrors, []);
   } finally {
     await v.cleanup();
@@ -68,7 +68,7 @@ test('취소 단추·Esc·바깥(배경) 클릭·브라우저 닫기 요청은 f
     dialog = await ask(v);
     await v.press(v.window.document.activeElement!, 'Escape');
     assert.deepEqual(results, [false, false], 'Esc');
-    assert.equal(confirmDialogOf(v.window), null);
+    assert.ok(confirmDialogOf(v.window) === null);
 
     dialog = await ask(v);
     await v.click(dialog.querySelector('p')!);
@@ -82,7 +82,7 @@ test('취소 단추·Esc·바깥(배경) 클릭·브라우저 닫기 요청은 f
     await v.settle();
     assert.equal(request.defaultPrevented, true, '브라우저가 닫지 않게 막고 React 가 닫는다');
     assert.deepEqual(results, [false, false, false, false], '브라우저 닫기 요청(Esc·안드로이드 뒤로)');
-    assert.equal(confirmDialogOf(v.window), null);
+    assert.ok(confirmDialogOf(v.window) === null);
   } finally {
     await v.cleanup();
   }
@@ -99,17 +99,17 @@ test('파괴적 동작은 위험 색 확인 단추에 처음 포커스는 취소
       message: danger.message, title: '대화 삭제', confirmLabel: '삭제', cancelLabel: ko.confirmDialog.cancel, tone: 'danger',
     });
     assert.match(confirmButtonOf(dialog, 'confirm').className, /\bbg-danger\b/, '위험 색 단추');
-    assert.equal(v.window.document.activeElement, confirmButtonOf(dialog, 'cancel'), 'Enter 를 그대로 눌러도 지우지 않게');
+    assert.ok(v.window.document.activeElement === confirmButtonOf(dialog, 'cancel'), 'Enter 를 그대로 눌러도 지우지 않게');
     assert.equal(v.window.document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent, '대화 삭제', '머리글이 이름');
     assert.equal(v.window.document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent, danger.message, '물음이 설명');
     await v.press(v.window.document.activeElement!, 'Escape');
     assert.deepEqual(results, [false]);
-    assert.equal(v.window.document.activeElement, asker, '포커스 복귀');
+    assert.ok(v.window.document.activeElement === asker, '포커스 복귀');
 
     await v.rerender(<><Asker request={{ message: '이 판으로 복원할까요?' }} results={results} /><ConfirmHost /></>);
     dialog = await ask(v);
     assert.doesNotMatch(confirmButtonOf(dialog, 'confirm').className, /\bbg-danger\b/);
-    assert.equal(v.window.document.activeElement, confirmButtonOf(dialog, 'confirm'), '파괴적이지 않으면 확인에 포커스(브라우저 확인창처럼)');
+    assert.ok(v.window.document.activeElement === confirmButtonOf(dialog, 'confirm'), '파괴적이지 않으면 확인에 포커스(브라우저 확인창처럼)');
     await v.click(confirmButtonOf(dialog, 'confirm'));
     assert.deepEqual(results, [false, true]);
   } finally {
@@ -135,7 +135,7 @@ test('여러 번 부르면 부른 차례로 하나씩 — 앞 물음에 답해�
     assert.deepEqual([next.message, next.tone], ['둘', 'danger'], '부른 차례대로');
     assert.equal((await answerConfirm(v.window, true)).message, '셋');
     assert.deepEqual([await answered(first), await answered(second), await answered(third)], [true, false, true]);
-    assert.equal(confirmDialogOf(v.window), null);
+    assert.ok(confirmDialogOf(v.window) === null);
   } finally {
     await v.cleanup();
   }
@@ -154,7 +154,7 @@ test('화면을 옮기면 떠 있는 물음과 기다리던 물음은 모두 fal
     await waitForConfirm(v.window);
     await v.rerender(at('/settings'));
     assert.deepEqual([await answered(first), await answered(second)], [false, false]);
-    assert.equal(confirmDialogOf(v.window), null);
+    assert.ok(confirmDialogOf(v.window) === null);
 
     let again!: Promise<boolean>;
     await act(async () => { again = confirmDialog({ message: '셋' }); });
@@ -180,7 +180,7 @@ test('호스트가 없으면 브라우저 확인창으로 묻고 그 답을 돌�
     assert.equal(await confirmDialog({ message: '지울까요?' }), true);
     assert.equal(await confirmDialog({ title: '대화 삭제', message: '지울까요?' }), false);
     assert.deepEqual(asked, ['지울까요?', '대화 삭제\n\n지울까요?']);
-    assert.equal(confirmDialogOf(v.window), null);
+    assert.ok(confirmDialogOf(v.window) === null);
   } finally {
     await v.cleanup();
   }

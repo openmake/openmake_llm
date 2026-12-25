@@ -29,6 +29,18 @@ describe('AgentTaskHistoryRepository.getLessonCandidates', () => {
     });
 });
 
+describe('AgentTaskHistoryRepository — 평가 실행이 만든 작업', () => {
+    it('교훈 후보·검색·한 건 보기 어디에도 나오지 않는다', async () => {
+        const { pool, calls } = fakePool();
+        const repo = new AgentTaskHistoryRepository(pool);
+        await repo.getLessonCandidates('u1', 30, { skipScheduled: false, skipFailureClasses: [] });
+        await repo.searchTasks('u1', [], { limit: 5 });
+        await repo.getTaskSummary('u1', 't1', 10);
+        for (const { sql } of calls) expect(sql).toContain("COALESCE(t.create_idempotency_key, '') NOT LIKE 'eval:%'");
+        expect(calls).toHaveLength(3);
+    });
+});
+
 describe('AgentTaskHistoryRepository — 과거 작업 검색(사용자 범위)', () => {
     it('검색은 user_id 로 범위를 제한하고 낱말마다 목표·결과에서 찾는다', async () => {
         const { pool, calls } = fakePool();

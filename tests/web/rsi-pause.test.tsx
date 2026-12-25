@@ -61,8 +61,8 @@ test('재개: 무엇이 일어났는지 보인 뒤 사유를 받아 보내고, �
     await confirmWith(v, '한 사용자의 요청 탓으로 확인함');
     await v.until(() => dialog(v) === null && testId(v, 'rsi-paused') === null, '재개됨');
     assert.deepEqual(posts(v), [{ path: `${PATH}/resume`, body: { reason: '한 사용자의 요청 탓으로 확인함' } }]);
-    assert.equal(action(v, 'resume'), null, '멈추지 않은 지침에는 재개 단추가 없다');
-    assert.equal(testId(v, 'rsi-actions')!.querySelector('[role="alert"]'), null, '성공했는데 바뀌었다고 알리지 않는다');
+    assert.ok(action(v, 'resume') === null, '멈추지 않은 지침에는 재개 단추가 없다');
+    assert.ok(testId(v, 'rsi-actions')!.querySelector('[role="alert"]') === null, '성공했는데 바뀌었다고 알리지 않는다');
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });
@@ -100,8 +100,8 @@ test('멈춘 적이 없거나 재개를 모르는 서버: 재개 단추와 알�
   for (const data of [promoted(), promoted({ actions: early })]) {
     const v = await open(data);
     try {
-      assert.equal(action(v, 'resume'), null);
-      assert.equal(testId(v, 'rsi-paused'), null);
+      assert.ok(action(v, 'resume') === null);
+      assert.ok(testId(v, 'rsi-paused') === null);
       assert.ok(!v.text().includes(t.paused.badge));
       assert.equal(action(v, 'advance')!.disabled, false);
     } finally { await v.cleanup(); }
@@ -139,7 +139,7 @@ test('카나리와 지표: 멈춘 지침이 있으면 맨 위에서 알리고 �
       assert.deepEqual(v.intlErrors, []);
     } finally { await v.cleanup(); }
     const none = await mount(frame(ui), routes());
-    try { assert.equal(testId(none, 'rsi-paused-notice'), null); } finally { await none.cleanup(); }
+    try { assert.ok(testId(none, 'rsi-paused-notice') === null); } finally { await none.cleanup(); }
   }
 });
 
@@ -176,7 +176,7 @@ test('kill-switch 가 켜져 있으면: 승인·넓히기·재개를 누르기 �
   }
 });
 
-test('창을 연 사이 kill-switch 가 켜졌으면(409): 창을 닫고 서버의 까닭을 보이며, 다시 읽은 상태로 막는다', async () => {
+test('창을 연 사이 kill-switch 가 켜졌으면(409): 창을 닫고 까닭을 화면의 말로 보이며, 다시 읽은 상태로 막는다', async () => {
   let shown = paused();
   const v = await open(() => ok(shown), {
     [`POST ${PATH}/resume`]: () => { shown = paused({ actions: { ...PAUSED_ACTIONS, resume: { allowed: false, blocked_by: 'kill_switch' } } }); return fail(409, 'RSI_KILL_SWITCH_ENGAGED', 'kill-switch 가 켜져 있습니다'); },
@@ -185,8 +185,8 @@ test('창을 연 사이 kill-switch 가 켜졌으면(409): 창을 닫고 서버�
     await v.click(action(v, 'resume')!);
     await confirmWith(v, '확인함');
     await v.until(() => why(v, 'resume') === t.blocked.kill_switch, '막힘');
-    assert.equal(dialog(v), null);
-    assert.match(testId(v, 'rsi-actions')!.querySelector('[role="alert"]')!.textContent!, /kill-switch 가 켜져 있습니다/);
+    assert.ok(dialog(v) === null);
+    assert.equal(testId(v, 'rsi-actions')!.querySelector('[role="alert"]')!.textContent, t.actions.stoppedMeanwhile);
   } finally { await v.cleanup(); }
 });
 
@@ -197,4 +197,23 @@ test('영어 문구로도 빠짐없이 그린다', async () => {
     assert.ok(dialog(v)!.textContent!.includes(en.adminRsi.actions.resumeConfirm) && v.text().includes(en.adminRsi.paused.title));
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
+});
+
+test('지침을 싣는 것이 꺼져 있으면 단계 옆에 알리고 넓히기를 막은 까닭을 적는다 — 코드 에이전트면 그 설정을, 내린 지침이면 알리지 않는다', async () => {
+  const base = promoted();
+  const off = (surface: string, step = base.promotion!.step): RsiCandidateDetail => ({
+    ...base, candidate: { ...base.candidate, surface }, promotion: { ...base.promotion!, step, injection_off: true, observed: observed({}) },
+    actions: { ...CANARY_ACTIONS, advance: { allowed: false, blocked_by: 'injection_off' } },
+  });
+  for (const [data, notice, samples] of [
+    [off('chat'), t.canary.injectionOff, false], [off('code_agent'), t.canary.codeAgentOff, true], [off('chat', 'demoted'), undefined, false],
+    [{ ...off('chat'), promotion: base.promotion }, undefined, false],
+  ] as const) {
+    const v = await open(data);
+    try {
+      assert.equal(testId(v, 'rsi-injection-off')?.textContent, notice);
+      assert.equal(v.text().includes(t.canary.codeAgentSamples), samples);
+      if (notice) assert.equal(why(v, 'advance'), t.blocked.injection_off);
+    } finally { await v.cleanup(); }
+  }
 });

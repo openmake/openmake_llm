@@ -5,9 +5,19 @@ const raw = { id: 'c1', rubricId: 'r1', surfaces: ['chat', 'agent_task', 'chat']
 
 test('표면을 정리하고, 모르는 필드·빈 지침·없는 표면·없는 루브릭은 던진다', () => {
     expect(parseCandidate(raw)).toEqual({ id: 'c1', rubricId: 'r1', surfaces: ['agent_task', 'chat'], instruction: '지침' });
-    for (const bad of [{ ...raw, extra: 1 }, { ...raw, rubricId: undefined }, { ...raw, instruction: ' ' }, { ...raw, surfaces: [] }, { ...raw, surfaces: ['code_agent'] }, { ...raw, taskTypes: [] }]) {
+    for (const bad of [{ ...raw, extra: 1 }, { ...raw, rubricId: undefined }, { ...raw, instruction: ' ' }, { ...raw, surfaces: [] }, { ...raw, surfaces: ['terminal'] }, { ...raw, taskTypes: [] }]) {
         expect(() => parseCandidate(bad)).toThrow();
     }
+});
+
+test('코드 에이전트의 후보는 클라이언트가 싣는 길이까지만 받는다 — 넘으면 재도 기준과 같은 것을 재게 된다', () => {
+    const at = (instruction: string, surfaces = ['code_agent', 'agent_task']) => () => parseCandidate({ ...raw, surfaces, instruction });
+    expect(at('가'.repeat(341))()).toMatchObject({ surfaces: ['agent_task', 'code_agent'] });
+    expect(at('가'.repeat(342))).toThrow(/1024 바이트/);
+    expect(at('a'.repeat(1025))).toThrow(/openmake_code/);
+    // 줄바꿈과 보이지 않는 글자는 클라이언트가 편 뒤에 센다
+    expect(at(`${'a'.repeat(1023)}\n\n\u200b`)).not.toThrow();
+    expect(at('가'.repeat(342), ['agent_task'])).not.toThrow();
 });
 
 test('해시는 내용으로 정한다 — id 만 바꾼 후보는 같은 후보다', () => {

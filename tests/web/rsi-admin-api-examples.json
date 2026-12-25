@@ -1,8 +1,27 @@
 {
-  "version": "2.7",
+  "version": "2.9",
   "config": {
+    "notice_enabled": true,
     "enabled": true,
+    "cycle_enabled": false,
+    "manual_candidate": {
+      "surfaces": [
+        {
+          "surface": "agent_task",
+          "scope_types": ["task_type", "model"],
+          "task_types": ["sandbox:interactive", "local:interactive"],
+          "max_bytes": null,
+          "kinds": [{ "kind": "prompt", "max_chars": 600, "max_lines": 6 }, { "kind": "tool_guide", "max_chars": 400, "max_lines": 4 }]
+        }
+      ],
+      "min_chars": 10,
+      "rationale_max_chars": 300,
+      "critic_assigned": true
+    },
+    "manual_second_approver": true,
+    "manual_critique_daily_tokens": 60000,
     "injection_enabled": false,
+    "code_agent_surface": false,
     "replaces_f2": false,
     "auto_promote": false,
     "kill_switch": false,
@@ -27,6 +46,9 @@
       "safety_demote_users": 2
     },
     "allows_single_org_evidence": false,
+    "same_model_critic": true,
+    "proposer_model": "<모델>",
+    "critic_model": "<모델>",
     "proposes_skill_revisions": false,
     "proposal_limits": {
       "max_per_cycle": 5,
@@ -50,6 +72,7 @@
       {
         "id": "12",
         "rubric_id": "4",
+        "origin": "evidence",
         "kind": "prompt",
         "surface": "agent_task",
         "scope": {
@@ -61,6 +84,7 @@
         "hypothesis": "파일을 고치기 전에 읽으면 편집 실패가 준다",
         "verdict": "pass",
         "judged_at": "2026-12-25T01:00:00.000Z",
+        "judgment_outdated": false,
         "step": null,
         "step_changed_at": null,
         "paused_at": null,
@@ -74,6 +98,7 @@
     "candidate": {
       "id": "12",
       "rubric_id": "4",
+      "origin": "evidence",
       "kind": "prompt",
       "surface": "agent_task",
       "scope": {
@@ -85,6 +110,7 @@
       "hypothesis": "파일을 고치기 전에 읽으면 편집 실패가 준다",
       "verdict": "pass",
       "judged_at": "2026-12-25T01:00:00.000Z",
+      "judgment_outdated": false,
       "step": null,
       "step_changed_at": null,
       "paused_at": null,
@@ -100,6 +126,7 @@
       "budget_used": 5200,
       "review_hash": "<64자 16진수>"
     },
+    "manual": { "by": "…", "at": "2026-12-25T00:30:00.000Z", "merged": false, "critique": "passed", "critique_reasons": [], "critiqued_at": "2026-12-25T00:30:20.000Z" },
     "rubric": {
       "id": "4",
       "behavior": "…",
@@ -260,20 +287,26 @@
       "approved_at": "…",
       "step_changed_at": "…",
       "paused_at": null,
+      "self_approved": false,
+      "injection_off": false,
       "history": [
         {
           "step": "approved",
           "event": null,
           "by": "<사용자 id>",
           "at": "…",
-          "reason": "…"
+          "reason": "…",
+          "reasons": [],
+          "observed": null
         },
         {
           "step": "canary:admin",
           "event": null,
           "by": "<사용자 id>",
           "at": "…",
-          "reason": "…"
+          "reason": "…",
+          "reasons": [],
+          "observed": null
         }
       ],
       "observed": null
@@ -304,6 +337,14 @@
       ]
     },
     "actions": {
+      "critique": {
+        "allowed": false,
+        "blocked_by": "already_critiqued"
+      },
+      "remeasure": {
+        "allowed": false,
+        "blocked_by": "judgment_current"
+      },
       "judge": {
         "allowed": false,
         "blocked_by": "already_decided"
@@ -351,8 +392,10 @@
     "days": 30,
     "candidates": {
       "proposed": 12,
+      "manual": 1,
       "judged": 8,
       "approved": 2,
+      "self_approved": 0,
       "promotion_rate": 0.25
     },
     "rejections": {
@@ -390,7 +433,9 @@
       "finished_tasks": 610,
       "decision_hours_median": 6.5,
       "decided": 5,
-      "waiting": 1
+      "waiting": 1,
+      "open_suggestions": 2,
+      "open_issues": 1
     },
     "last_cycle": {
       "id": "7",
@@ -402,8 +447,10 @@
       "completed_at": "…"
     },
     "cycle_blocked": null,
+    "notice": { "seen": 3, "collecting": 2, "total_active": 10 },
     "canary": {
       "participants": 4,
+      "no_baseline": ["chat"],
       "paused": 0,
       "live": [
         {
@@ -415,6 +462,7 @@
             "id": "sandbox:interactive"
           },
           "hypothesis": "…",
+          "origin": "evidence",
           "step": "canary:admin",
           "step_changed_at": "…",
           "paused_at": null,
@@ -431,7 +479,8 @@
           "reasons": [
             "success_drop"
           ],
-          "note": "…"
+          "note": "…",
+          "observed": null
         }
       ],
       "scopes": [
@@ -442,7 +491,9 @@
             "id": "sandbox:interactive"
           },
           "live": 6,
-          "overflow": 17
+          "overflow": 17,
+          "turns": 40,
+          "crowded": true
         }
       ]
     },
@@ -463,7 +514,7 @@
   "observed": {
     "since": "2026-12-25T02:00:00.000Z",
     "state": "collecting",
-    "observed_at": "2026-12-25T03:05:00.000Z",
+    "observed_at": "2026-12-25T03:05:00.000000Z",
     "audience": "admin",
     "samples": 12,
     "success_rate": 0.83,
@@ -479,7 +530,17 @@
     },
     "safety_events": 0,
     "safety_users": 0,
+    "liked": 3,
+    "disliked": 1,
     "violations": []
+  },
+  "events": {
+    "events": [
+      { "candidate_id": "12", "kind": "demoted", "at": "2026-12-25T01:20:00.123456Z", "step": "canary:all", "reasons": ["success_drop"] }
+    ],
+    "expiring": [{ "candidate_id": "14", "step": "active", "expires_at": "2027-01-20T00:00:00.000Z" }],
+    "unread": 2,
+    "seen_through": "2026-12-25T01:20:00.123456Z"
   },
   "canary": {
     "opted_in": false,
@@ -498,11 +559,72 @@
   },
   "collection": {
     "collecting": true,
-    "active": false
+    "active": false,
+    "retention_days": 90,
+    "notice": { "version": 1, "seen_at": "2026-12-25T01:00:00.000Z" },
+    "notice_enabled": true,
+    "current_notice_version": 1,
+    "notice_due": false
   },
   "collectionOff": {
     "collecting": false,
     "active": false,
+    "retention_days": 90,
+    "notice": { "version": 1, "seen_at": "2026-12-25T01:00:00.000Z" },
+    "notice_enabled": true,
+    "current_notice_version": 1,
+    "notice_due": false,
     "deleted": 12
+  },
+  "suggestions": {
+    "idle_days": 30,
+    "suggestions": [
+      {
+        "id": "12",
+        "kind": "merge",
+        "surface": "chat",
+        "scope": { "type": "agent", "id": "coder" },
+        "reasons": ["duplicate"],
+        "status": "open",
+        "members": [{ "candidate_id": "31", "kind": "prompt", "scope": { "type": "agent", "id": "coder" }, "target": null, "content": "…", "status": "active" }],
+        "draft": { "content": "합친 글", "hypothesis": "…", "generator_model": "…" },
+        "rubric_id": null,
+        "issue": null,
+        "decided_by": null,
+        "decided_at": null,
+        "note": null,
+        "result_candidate_id": null,
+        "created_at": "2026-12-25T03:05:00.000Z"
+      }
+    ]
+  },
+  "issues": {
+    "idle_days": 30,
+    "suggestions": [
+      {
+        "id": "20",
+        "kind": "issue",
+        "surface": "agent_task",
+        "scope": { "type": "task_type", "id": "sandbox:interactive" },
+        "reasons": ["widespread_error"],
+        "status": "open",
+        "members": [],
+        "draft": null,
+        "rubric_id": "8",
+        "issue": { "title": "문서 변환 도구가 되풀이해 시간을 넘긴다", "body": "## 무엇이 잘못되나\n…", "generator_model": "…" },
+        "decided_by": null,
+        "decided_at": null,
+        "note": null,
+        "result_candidate_id": null,
+        "created_at": "2026-12-25T03:05:00.000Z"
+      }
+    ]
+  },
+  "decidedSuggestion": {
+    "id": "12",
+    "kind": "merge",
+    "status": "accepted",
+    "result_candidate_id": "57",
+    "retired_candidate_id": null
   }
 }

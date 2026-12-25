@@ -12,11 +12,12 @@ import { ArrowLeft } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, Table, Td, Th } from "@/components/ui/primitives";
 import { RSI_GATE_CONDITIONS, RsiAdminApi, rsiKeys, type RsiCandidateDetail, type RsiGate } from "@/lib/rsi-admin";
 import { CandidateActions, type Asking } from "./candidate-actions";
+import { candidateHref } from "./candidate-queue";
 import { EvaluationSection } from "./evaluation-section";
-import { LineageGraph } from "./lineage-view";
+import { LineageGraph, successorsOf } from "./lineage-view";
 import { ObservedTable } from "./observed-table";
 import { EvidenceSummary, PauseFacts, RubricFields } from "./review-parts";
-import { Actor, CandidateStatusBadge, PausedBadge, ReasonList, RsiEmpty, RsiFact, RsiQuery, ScopeLabel, UntrustedText, useRsiFormat, VerdictBadge } from "./rsi-ui";
+import { Actor, CandidateStatusBadge, OriginBadge, PausedBadge, ReasonList, RsiEmpty, RsiFact, RsiQuery, ScopeLabel, StageCause, UntrustedText, useNoEvidenceText, useRsiFormat, VerdictBadge } from "./rsi-ui";
 
 export function CandidateDetail({ id }: { id: string }) {
   const { t } = useRsiFormat();
@@ -54,7 +55,7 @@ function Split({ children, aside }: { children: ReactNode; aside: ReactNode }) {
 
 function Detail({ detail }: { detail: RsiCandidateDetail }) {
   const { t, label, date } = useRsiFormat();
-  const { candidate: c, rubric, evidence, evaluations, evaluation_input, gate, promotion, rejection } = detail;
+  const { candidate: c, rubric, evidence, manual, evaluations, evaluation_input, gate, promotion, rejection } = detail;
   /** 결정이 막힌 까닭(409) — 다시 읽은 상태에서 결정 칸의 자리가 바뀌어도 남게 여기에 둔다 */
   const [conflict, setConflict] = useState<string | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
@@ -63,26 +64,34 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
     setAsking(null);
     setConflict(t("actions.changed"));
   }
-  const actions = <CandidateActions detail={detail} asking={asking} onAsk={setAsking} conflict={conflict} onConflict={setConflict} />;
+  const remeasured = successorsOf(c.id, detail.lineage?.edges ?? []).find((e) => e.kind === "remeasured");
+  const actions = <CandidateActions detail={detail} next={remeasured?.to.id ?? null} asking={asking} onAsk={setAsking} conflict={conflict} onConflict={setConflict} />;
   return (
     <>
       <header>
         <h2 className="text-lg font-semibold leading-snug text-fg"><UntrustedText text={c.hypothesis} /></h2>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
-          <CandidateStatusBadge status={c.status} /> <PausedBadge at={promotion?.paused_at} /> <span>{label("kinds", c.kind)} · {label("surfaces", c.surface)} · #{c.id}</span>
+          <CandidateStatusBadge status={c.status} /> <PausedBadge at={promotion?.paused_at} /> <OriginBadge origin={c.origin} /> <span>{label("kinds", c.kind)} · {label("surfaces", c.surface)} · #{c.id}</span>
         </div>
       </header>
+      {/* 상태는 "만료"로만 보인다 — 버린 것이 아니라 새 후보가 이었음을 알린다 */}
+      {remeasured && (
+        <p role="status" data-testid="rsi-remeasured" className="rounded-md bg-warn-soft px-3 py-2 text-sm text-fg">
+          {t("detail.remeasured")} <Link href={candidateHref(remeasured.to.id)} className="font-medium text-accent hover:underline">#{remeasured.to.id}</Link>
+        </p>
+      )}
       {rejection && (
         <Section title={t("detail.rejection")}>
           <p className="text-sm text-fg">{label("rejectionStages", rejection.stage)} · {date(rejection.created_at)}</p>
           <ReasonList codes={rejection.reasons} />
-          {rejection.note && <p className="mt-2 text-sm"><UntrustedText text={rejection.note} /></p>}
+          {/* 감시가 내린 것이면 같은 글이 이력에 화면의 말로 있다 */}
+          {rejection.note && !promotion?.history.some((h) => h.observed && h.reason === rejection.note) && <p className="mt-2 text-sm"><UntrustedText text={rejection.note} /></p>}
         </Section>
       )}
-      {promotion && <Split aside={actions}><PromotionSection promotion={promotion} /></Split>}
+      {promotion && <Split aside={actions}><PromotionSection promotion={promotion} surface={c.surface} /></Split>}
       <div data-testid="rsi-side-by-side" className="grid items-start gap-5 md:grid-cols-2">
         <Section title={t("detail.evidence")}>
-          {evidence ? <EvidenceSummary evidence={evidence} /> : <p className="text-xs text-muted">{t("detail.noEvidence")}</p>}
+          {manual ? <ManualSource manual={manual} origin={c.origin} /> : evidence ? <EvidenceSummary evidence={evidence} /> : <p className="text-xs text-muted">{t("detail.noEvidence")}</p>}
         </Section>
         <DiffSection detail={detail} />
       </div>
@@ -113,7 +122,26 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
   );
 }
 
-function PromotionSection({ promotion }: { promotion: NonNullable<RsiCandidateDetail["promotion"]> }) {
+/** 증거 자리 — 직접 쓴 것에는 신호가 없으니 누가 언제 썼고 비평을 거쳤는지를 적는다 */
+function ManualSource({ manual, origin }: { manual: NonNullable<RsiCandidateDetail["manual"]>; origin: string | undefined }) {
+  const { t, date } = useRsiFormat();
+  const noEvidence = useNoEvidenceText();
+  const critique = manual.critique === "passed" ? "write.critiquePassed" : manual.critique ? "write.critiqueRejected" : "write.critiquePending";
+  return (
+    <div data-testid="rsi-manual-source">
+      <p className="text-sm text-fg-2">{noEvidence(origin)}</p>
+      <dl className="mt-2">
+        <RsiFact name={t("write.by")}>{manual.by ? <UntrustedText text={manual.by} /> : t(manual.merged ? "write.mergedBy" : "write.deletedAccount")}</RsiFact>
+        <RsiFact name={t("write.at")}>{date(manual.at)}</RsiFact>
+        <RsiFact name={t("write.critique")}><span className={manual.critique === "passed" ? undefined : "text-warn"}>{t(critique)}</span></RsiFact>
+      </dl>
+      <ReasonList codes={manual.critique_reasons} />
+    </div>
+  );
+}
+
+function PromotionSection({ promotion, surface }: { promotion: NonNullable<RsiCandidateDetail["promotion"]>; surface: string }) {
+  const isCodeAgent = surface === "code_agent";
   const { t, label, date } = useRsiFormat();
   const last = promotion.history.at(-1);
   // 관리자가 내린 것까지 자동으로 내려갔다고 적지 않는다
@@ -127,8 +155,15 @@ function PromotionSection({ promotion }: { promotion: NonNullable<RsiCandidateDe
           <PauseFacts promotion={promotion} />
         </div>
       )}
+      {/* 한 사람이 쓰고 승인한 지침은 적용 중에도 그렇다고 보여야 한다 */}
+      {promotion.self_approved && (
+        <p role="status" data-testid="rsi-one-admin" className="mb-4 rounded-md bg-warn-soft px-3 py-2 text-xs text-warn">{t("detail.selfApproved")}</p>
+      )}
+      {promotion.injection_off && promotion.step !== "demoted" && (
+        <p role="status" data-testid="rsi-injection-off" className="mb-4 rounded-md bg-warn-soft px-3 py-2 text-xs text-warn">{t(isCodeAgent ? "canary.codeAgentOff" : "canary.injectionOff")}</p>
+      )}
       {promotion.observed
-        ? <ObservedTable rows={[{ id: promotion.id, observed: promotion.observed, outcome }]} />
+        ? <><ObservedTable rows={[{ id: promotion.id, observed: promotion.observed, outcome }]} />{isCodeAgent && <p className="mt-1 text-xs text-muted">{t("canary.codeAgentSamples")}</p>}</>
         : <p className="text-xs text-muted">{t("canary.notObserved")}</p>}
       <h4 className="mt-4 text-xs font-medium text-muted">{t("detail.history")}</h4>
       <Table>
@@ -139,7 +174,7 @@ function PromotionSection({ promotion }: { promotion: NonNullable<RsiCandidateDe
               <Td className="whitespace-nowrap text-xs">{date(h.at)}</Td>
               <Td className="whitespace-nowrap text-xs">{label("steps", h.step)}{h.event && <span className="block font-medium">{label("lineage.kinds", h.event)}</span>}</Td>
               <Td className="min-w-16 text-xs"><Actor by={h.by} /></Td>
-              <Td className="min-w-48 text-xs">{h.reason ? <UntrustedText text={h.reason} /> : "—"}</Td>
+              <Td className="min-w-48 text-xs"><StageCause {...h}>{h.reason ? <UntrustedText text={h.reason} /> : "—"}</StageCause></Td>
             </tr>
           ))}
         </tbody>

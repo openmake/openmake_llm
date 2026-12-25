@@ -12,7 +12,7 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { Card, CardContent } from "@/components/ui/primitives";
 import { FieldRow } from "@/components/settings/field-row";
 import { useErrorText } from "@/lib/error-text";
-import { RsiCanaryApi, rsiKeys } from "@/lib/rsi-admin";
+import { RsiCanaryApi, rsiRefusalCode, rsiKeys } from "@/lib/rsi-admin";
 
 export function RsiCanaryOptIn() {
   const t = useTranslations("settings.rsiCanary");
@@ -21,9 +21,10 @@ export function RsiCanaryOptIn() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { data } = useQuery({ queryKey: rsiKeys.canary, queryFn: RsiCanaryApi.get });
-  const collectionOff = data?.blocked_by === "collection_off";
-  if (!data || (!data.available && !data.opted_in && !collectionOff)) return null;
-  const notice = data.available ? null : !collectionOff ? "notAccepting" : data.opted_in ? "collectionOffJoined" : "collectionOff";
+  /** 본인이 풀 수 있는 까닭 — 켤 수 없어도 숨기지 않고 무엇을 하면 되는지 알린다 */
+  const own = data?.blocked_by === "collection_off" ? "collectionOff" : data?.blocked_by === "notice_unseen" ? "noticeUnseen" : null;
+  if (!data || (!data.available && !data.opted_in && !own)) return null;
+  const notice = data.available ? null : !own ? "notAccepting" : data.opted_in ? (`${own}Joined` as const) : own;
 
   const change = async (next: boolean) => {
     setSaving(true);
@@ -31,7 +32,8 @@ export function RsiCanaryOptIn() {
     try {
       client.setQueryData(rsiKeys.canary, await RsiCanaryApi.set(next));
     } catch (e) {
-      setError(errorText(e, t("failed")) || t("failed"));
+      const code = rsiRefusalCode(e);
+      setError(code === "canary_not_open" ? t("notAccepting") : code === "canary_collection_off" ? t("collectionOff") : code === "canary_notice_unseen" ? t("noticeUnseen") : errorText(e, t("failed")) || t("failed"));
     } finally {
       setSaving(false);
     }

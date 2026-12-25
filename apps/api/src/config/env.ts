@@ -8,10 +8,8 @@
  * @module config/env
  */
 
-import * as fs from 'fs';
-import * as path from 'path';
 import { envSchema, resolveBlacklistFailMode } from './env.schema';
-import { parseEnvFile } from './env-file';
+import { envFilePath, parseEnvFile } from './env-file';
 import { validateConfig } from './env-validate';
 import { RELAXED_ENV_HINT } from './secure-defaults';
 import { DEFAULT_CONFIG } from './env-defaults';
@@ -231,19 +229,13 @@ export function readSettingValue(key: string): string | undefined {
 
 /** overlay 를 제외한 env 원값 (process.env > .env 파일) — 설정 출처(env/기본값) 판별용 */
 export function readRawEnvValue(key: string): string | undefined {
-    const envPath = path.resolve(process.cwd(), '.env');
-    const projectEnvPath = path.resolve(__dirname, '../../.env');
-    const fileEnv = parseEnvFile(fs.existsSync(envPath) ? envPath : projectEnvPath);
+    const fileEnv = parseEnvFile(envFilePath());
     return process.env[key] || fileEnv[key] || undefined;
 }
 
 export function loadConfig(): EnvConfig {
-    // 프로젝트 루트에서 .env 파일 찾기
-    const envPath = path.resolve(process.cwd(), '.env');
-    const projectEnvPath = path.resolve(__dirname, '../../.env');
-
     // 환경변수 우선순위: DB overlay(system_settings) > process.env > .env 파일 > 기본값
-    const fileEnv = parseEnvFile(fs.existsSync(envPath) ? envPath : projectEnvPath);
+    const fileEnv = parseEnvFile(envFilePath());
 
     const env = (key: string): string | undefined =>
         settingsOverlay[key] ?? (process.env[key] || fileEnv[key]);

@@ -48,7 +48,7 @@ test('예산 상한을 적어야 돌릴 수 있다 — 비었거나 상한을 �
 });
 
 test('돌릴 수 없으면 까닭을 보이고 막는다 — 같은 모델이면 모델 배정으로 안내한다', async () => {
-  for (const [blocked, shown] of [['same_model_critic', config()], ['disabled', config({ enabled: false })]] as const) {
+  for (const [blocked, shown] of [['same_model_critic', config()], ['disabled', config({ enabled: false })], ['switched_off', config({ cycle_enabled: false })]] as const) {
     const v = await open({ [`GET ${BASE}/metrics`]: () => ok({ ...metrics(), cycle_blocked: blocked }) }, {}, shown);
     try {
       assert.ok(testId(v, 'rsi-cycle-run')!.textContent!.includes(t.cycleBlocked[blocked]));
@@ -97,12 +97,13 @@ test('최근 실행: 서버가 준 순서대로 멈춘 까닭과 버린 까닭�
     [LIST]: () => ok({ cycles: [cycle('7', { result: {
       rubrics: { saved: 2, rejected: { 'schema:rubrics.0': 1, copied_evidence: 3 }, skipped_for_budget: 1 },
       proposals: { saved: 0, rejected: { critic_error: 1, brand_new: 1 }, skipped_for_budget: 2 }, critic_independent: false, failed_rubrics: ['4', '9'],
+      sleep: { suggested: {}, rejected: {}, skipped_for_budget: 0, skipped_for_limit: 2 },
     } }), cycle('5', { status: 'failed', result: { failed_rubrics: [], error: 'stale', proposals_blocked: 'pending_full' } })] }),
   });
   try {
     await v.until(() => card(v, '5') !== null, '최근 실행');
     assert.deepEqual([...v.window.document.querySelectorAll('[data-cycle]')].map((c) => c.getAttribute('data-cycle')), ['7', '5']);
-    assert.deepEqual(notes(v, '7'), ['예산이 모자라 3건을 건너뜀', '후보로 만들지 못한 루브릭: #4, #9', t.cycles.sameModel]);
+    assert.deepEqual(notes(v, '7'), ['예산이 모자라 3건을 건너뜀', '열린 정리 제안이 가득 차 2건을 올리지 못함', '후보로 만들지 못한 루브릭: #4, #9', t.cycles.sameModel]);
     assert.deepEqual(notes(v, '5'), [t.cycleErrors.stale, t.cycleBlocked.pending_full]);
     const text = card(v, '7')!.textContent!;
     assert.ok(text.includes(`${t.reasons.copied_evidence} 3 · 답의 형식이 틀림: rubrics.0 1`) && text.includes(`${t.reasons.critic_error} 1 · brand_new 1`), text);
@@ -136,7 +137,7 @@ test('오래 끝나지 않는 사이클은 상한까지만 묻고 알린다 — 
   const reads = () => v.calls.filter((c) => c.path.startsWith(`${BASE}/cycles?`)).length;
   const notice = () => testId(v, 'rsi-cycle-poll-stopped');
   try {
-    assert.equal(notice(), null, '묻는 동안에는 알리지 않는다');
+    assert.ok(notice() === null, '묻는 동안에는 알리지 않는다');
     await v.until(() => notice() !== null, '멈춤을 알림');
     assert.ok(reads() >= 3, `상한 전에는 되풀이해 묻는다: ${reads()}`);
     await v.settle(60);
@@ -149,7 +150,7 @@ test('오래 끝나지 않는 사이클은 상한까지만 묻고 알린다 — 
     await v.type(input(v), '50000');
     await v.click(start(v));
     await v.until(() => card(v, '8') !== null, '새 사이클');
-    assert.equal(notice(), null, '새 사이클은 처음부터 지켜본다');
+    assert.ok(notice() === null, '새 사이클은 처음부터 지켜본다');
     const fresh = reads();
     await v.until(() => reads() >= fresh + 2, '새 사이클을 되풀이해 물음');
     assert.deepEqual(v.intlErrors, []);
@@ -184,6 +185,6 @@ test('돈 사이클이 없으면 빈 상태이고, 목록 경로가 없는 서�
   try {
     await old.until(() => old.text().includes(t.state.unavailable), '없는 기능');
     assert.ok(testId(old, 'rsi-cycle-run'));
-    assert.equal(old.window.document.querySelector('[role="alert"]'), null);
+    assert.ok(old.window.document.querySelector('[role="alert"]') === null);
   } finally { await old.cleanup(); }
 });

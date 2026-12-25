@@ -80,6 +80,8 @@ const TOOL_RISK: Readonly<Record<string, RiskRule>> = {
     delegate: 'control',
     spawn_agents: 'control',
 };
+/** 등급을 정해 둔 도구의 이름 — 작업 환경의 도구와 내장 도구. 이름만 있고 등급이 없는 도구는 외부 것이다 */
+export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(TOOL_RISK));
 
 /** env 재분류 — 잘못된 JSON·모르는 등급은 무시하고 표를 그대로 쓴다(부팅을 막지 않음). 무시한 것은 경고로 남긴다. */
 function loadOverrides(): Record<string, ToolRiskClass> {

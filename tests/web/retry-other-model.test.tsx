@@ -112,7 +112,7 @@ test('모델과 무관한 오류(사용량 한도 · 입력 초과 · 분류 없
     await signIn(h);
     for (const error of [{ errorType: 'quota_exceeded', retryAfter: 30 }, { errorType: 'context_too_large' }, {}]) {
       await askAndFail(h, error, `질문 ${JSON.stringify(error)}`);
-      assert.equal(otherButton(h), null, `${JSON.stringify(error)} — "다른 모델로" 없음`);
+      assert.ok(otherButton(h) === null, `${JSON.stringify(error)} — "다른 모델로" 없음`);
       const before = chats(h).length;
       await h.view.click(retryButton(h)!);
       await h.view.until(() => chats(h).length === before + 1, '다시 시도');
@@ -129,7 +129,7 @@ test('손님에게는 없다(입력창 모델 칩도 잠금)', async () => {
     await signIn(h, false);
     await askAndFail(h, { errorType: 'upstream_error' });
     assert.ok(retryButton(h), '"다시 시도" 는 있다');
-    assert.equal(otherButton(h), null);
+    assert.ok(otherButton(h) === null);
   }, routes([]), { withMessages: true });
   reset();
 });

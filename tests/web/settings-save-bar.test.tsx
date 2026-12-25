@@ -120,7 +120,7 @@ async function mount(t: TestContext, tab: 'model' | 'privacy', server: Server) {
 test('변경이 없으면 저장 막대가 없고, 모델을 바꾸면 카드 밖·열 끝의 sticky 막대에 저장 버튼이 뜬다', async (t) => {
   const m = await mount(t, 'model', { puts: [] });
   try {
-    assert.equal(m.bar(), null, '바꾼 값이 없으면 막대가 없다');
+    assert.ok(m.bar() === null, '바꾼 값이 없으면 막대가 없다');
     assert.equal(m.saveButtons().length, 0, '누를 수 없는 저장 버튼을 카드 아래에 묻어 두지 않는다');
 
     await m.choose(m.providerSelect(), 'local-llm');
@@ -129,8 +129,8 @@ test('변경이 없으면 저장 막대가 없고, 모델을 바꾸면 카드 �
     const bar = m.bar();
     assert.ok(bar, '저장할 변경이 생기면 막대가 뜬다');
     assert.ok(bar.className.split(/\s+/).includes('sticky'), '스크롤 영역 아래에 붙는다');
-    assert.equal(bar.closest('.overflow-hidden'), null, '카드(overflow-hidden) 안이면 sticky 가 카드에 붙어 버린다');
-    assert.equal(bar.parentElement?.lastElementChild, bar, '오른쪽 열의 마지막 자식이라 열 전체에서 아래에 붙는다');
+    assert.ok(bar.closest('.overflow-hidden') === null, '카드(overflow-hidden) 안이면 sticky 가 카드에 붙어 버린다');
+    assert.ok(bar.parentElement?.lastElementChild === bar, '오른쪽 열의 마지막 자식이라 열 전체에서 아래에 붙는다');
     assert.ok(bar.textContent!.includes(st.unsavedChanges));
     const buttons = m.saveButtons();
     assert.equal(buttons.length, 1, '저장 버튼은 막대 하나뿐');
@@ -159,7 +159,7 @@ test('막대에서 저장하면 막대에 "저장됨" 을 잠시 보이고, 그 
 
     await m.advance(SETTINGS_SAVED_BAR_LINGER_MS);
     await m.flush();
-    assert.equal(m.bar(), null, '잠시 뒤 막대가 내려간다');
+    assert.ok(m.bar() === null, '잠시 뒤 막대가 내려간다');
     assert.equal(m.saveButtons().length, 0);
     const inline = [...document.querySelectorAll('[role="status"]')].find((el) => el.textContent?.includes(SAVED_SUFFIX));
     assert.ok(inline?.closest('.overflow-hidden'), '카드 안에 마지막 저장 시각이 남는다');
@@ -192,7 +192,7 @@ test('개인정보 탭도 같은 막대로 저장한다', async (t) => {
   const server: Server = { puts: [] };
   const m = await mount(t, 'privacy', server);
   try {
-    assert.equal(m.bar(), null);
+    assert.ok(m.bar() === null);
     // Astryx Switch — input[role=switch] 의 이름은 숨긴 label 이다
     const toggle = [...document.querySelectorAll<HTMLInputElement>('input[role="switch"]')].find((el) => el.labels?.[0]?.textContent === st.saveHistory.title)!;
     assert.ok(toggle, '대화 기록 저장 토글');
@@ -201,7 +201,7 @@ test('개인정보 탭도 같은 막대로 저장한다', async (t) => {
 
     const bar = m.bar();
     assert.ok(bar);
-    assert.equal(bar.closest('.overflow-hidden'), null);
+    assert.ok(bar.closest('.overflow-hidden') === null);
     await m.click(m.saveButtons()[0]);
     await m.flush();
     assert.deepEqual(server.puts, [{ saveHistory: false }]);

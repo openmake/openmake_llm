@@ -14,12 +14,21 @@ const AT = '2026-12-25T01:00:00.000Z';
 const EXPIRES = '2027-03-25T01:00:00.000Z';
 export const PAUSED_AT = '2026-12-26T03:05:00.000Z';
 
+/** 후보를 직접 쓸 때 고를 수 있는 것 */
+export const WRITE_OPTIONS: NonNullable<RsiConfig['manual_candidate']> = {
+  surfaces: [
+    { surface: 'agent_task', scope_types: ['task_type', 'model'], task_types: ['sandbox:interactive', 'local:interactive'], max_bytes: null, kinds: [{ kind: 'prompt', max_chars: 600, max_lines: 6 }, { kind: 'tool_guide', max_chars: 400, max_lines: 4 }] },
+    { surface: 'code_agent', scope_types: ['agent', 'model'], task_types: [], max_bytes: 1500, kinds: [{ kind: 'prompt', max_chars: 600, max_lines: 6 }] },
+  ],
+  min_chars: 10, rationale_max_chars: 300, critic_assigned: true,
+};
 export const config = (over: Partial<RsiConfig> = {}): RsiConfig => ({
-  enabled: true, injection_enabled: true, replaces_f2: false, auto_promote: false, kill_switch: false,
+  notice_enabled: true, enabled: true, cycle_enabled: true, injection_enabled: true, code_agent_surface: true, replaces_f2: false, auto_promote: false, kill_switch: false,
   cycle_budget_tokens: 200000, eval_budget_tokens: { agent_task: 14000000, chat: 10000000 },
   candidate_ttl_days: 90, evidence_retention_days: 60, rubric_draft_retention_days: 30,
   canary_stages: ['admin', 'opt_in'], canary_limits: { success_drop: 0.05, denial_rise: 0.04, min_samples: 40, min_standard_errors: 2.5, safety_demote_users: 3 },
-  allows_single_org_evidence: false, proposes_skill_revisions: true, proposal_limits: { max_per_cycle: 5, max_pending: 20 }, ...over,
+  allows_single_org_evidence: false, proposes_skill_revisions: true, proposal_limits: { max_per_cycle: 5, max_pending: 20 }, manual_candidate: WRITE_OPTIONS,
+  manual_second_approver: true, manual_critique_daily_tokens: 60000, ...over,
 });
 
 export const candidate = (id: string, over: Partial<RsiCandidate> = {}): RsiCandidate => ({
@@ -33,16 +42,16 @@ export const queue = (candidates: RsiCandidate[]) => ({
   counts: candidates.reduce((sum, c) => ({ ...sum, [c.status]: sum[c.status] + 1 }), { ...COUNTS }), candidates,
 });
 
-const blocked = (blocked_by: string, to?: null): RsiActionState => ({ allowed: false, blocked_by, ...(to === null ? { to } : {}) });
+export const blocked = (blocked_by: string, to?: null): RsiActionState => ({ allowed: false, blocked_by, ...(to === null ? { to } : {}) });
 const allowed = (to?: string): RsiActionState => ({ allowed: true, blocked_by: null, ...(to ? { to } : {}) });
 /** 승인 대기 — 게이트를 통과한 후보 */
 export const GATED_ACTIONS: Record<RsiAction, RsiActionState> = {
-  judge: blocked('already_decided'), approve: allowed(), reject: allowed(),
+  critique: blocked('already_critiqued'), judge: blocked('already_decided'), approve: allowed(), reject: allowed(), remeasure: blocked('judgment_current'),
   advance: blocked('not_approved', null), rollback: blocked('not_approved', null), resume: blocked('not_approved'), demote: blocked('not_approved'),
 };
 /** 카나리 · 관리자 단계 */
 export const CANARY_ACTIONS: Record<RsiAction, RsiActionState> = {
-  judge: blocked('already_decided'), approve: blocked('already_decided'), reject: blocked('already_decided'),
+  critique: blocked('already_decided'), judge: blocked('already_decided'), approve: blocked('already_decided'), reject: blocked('already_decided'), remeasure: blocked('already_decided'),
   advance: allowed('canary:opt_in'), rollback: allowed('approved'), resume: blocked('not_paused'), demote: allowed(),
 };
 /** 카나리 · 관리자 단계에서 안전 이벤트로 멈췄다 */
@@ -170,16 +179,17 @@ export const routes = (over: Routes = {}): Routes => ({
   [`GET ${BASE}/metrics`]: () => ok(metrics()),
   [`GET ${BASE}/rubrics`]: () => ok({ rubrics: [rubric('4')] }),
   [`GET ${BASE}/cycles`]: () => ok({ cycles: [cycle('7')] }),
+  [`GET ${BASE}/suggestions`]: () => ok({ suggestions: [] }),
   'GET /api/addons': () => ok({ addons: [] }),
   ...over,
 });
 
-const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
+const router = { push(_href: string) {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
 
 /** 화면 하나를 앱과 같은 틀(라우터·주소·조회 저장소)로 감싼다. 다시 그릴 때 같은 `client` 를 준다 */
-export function frame(ui: ReactNode, { search = '', client = newClient() }: { search?: string; client?: QueryClient } = {}) {
+export function frame(ui: ReactNode, { search = '', client = newClient(), push = router.push }: { search?: string; client?: QueryClient; push?: (href: string) => void } = {}) {
   return (
-    <AppRouterContext.Provider value={router as never}>
+    <AppRouterContext.Provider value={{ ...router, push } as never}>
       <PathnameContext.Provider value="/admin/rsi">
         <SearchParamsContext.Provider value={new URLSearchParams(search) as never}>
           <QueryClientProvider client={client}>{ui}</QueryClientProvider>

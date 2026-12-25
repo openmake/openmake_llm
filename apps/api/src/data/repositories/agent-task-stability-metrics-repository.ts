@@ -15,18 +15,19 @@ import { AGENT_TASK_STABILITY_STEP_SIGNALS } from '../../config/agent-task-metri
 import { AGENT_TASK_RECOVERY_LIMIT_ERROR, RECOVERY_CLAIM_REASON } from './agent-task-run-repository';
 import { AGENT_TASK_MODEL_WAIT_REASON } from '../../config/agent-task-park-reasons';
 import type { AgentTaskStabilityMetrics, AgentTaskStabilitySignal } from '@openmake/shared-types';
+import { notEvaluationTaskSql } from './agent-task-lease-sql';
 
 type Num = string | number | null | undefined;
 type Row = Record<string, Num>;
 
-/** 서버 재시작으로 끊긴 실행의 전이 사유 — shutdown-drain 의 AGENT_TASK_RESTART_ERROR·schema-initializer 의 좀비 정리와 같다 */
+/** 서버 재시작으로 끊긴 실행의 전이 사유 — shutdown-drain 의 AGENT_TASK_RESTART_ERROR·부팅의 좀비 정리(data/models/interrupted-work)와 같다 */
 const RESTART_REASON = 'server restarted';
 /** 전이 이벤트에서 세는 신호(고정 순서) */
 const EVENT_SIGNAL_IDS = ['restart_interrupt', 'recovery', 'recovery_limit', 'model_wait'] as const;
 
 const EVENT_SQL = `
 WITH t AS (
-    SELECT id FROM agent_tasks WHERE created_at >= NOW() - make_interval(days => $1)
+    SELECT id FROM agent_tasks WHERE created_at >= NOW() - make_interval(days => $1) AND ${notEvaluationTaskSql('agent_tasks')}
 ), e AS (
     SELECT e.task_id, e.to_status, e.reason, e.created_at,
            LAG(e.to_status) OVER w AS prev_to, LAG(e.created_at) OVER w AS prev_at
@@ -61,7 +62,7 @@ function buildStepQuery(days: number): { sql: string; params: Array<string | num
 SELECT ${cols.join(',\n       ')}
   FROM agent_task_steps s
   JOIN agent_tasks t ON t.id = s.task_id
- WHERE t.created_at >= NOW() - make_interval(days => $1) AND s.step_type = ANY($2::text[])`;
+ WHERE ${notEvaluationTaskSql('t')} AND t.created_at >= NOW() - make_interval(days => $1) AND s.step_type = ANY($2::text[])`;
     return { sql, params };
 }
 

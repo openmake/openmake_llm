@@ -35,9 +35,9 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', '__tests__']);
 // 고정하는 것은 승격 판정의 입력과 채점기뿐이다(Base 의 evaluation/). add-on 의 평가셋은 승격에 쓰지 않으므로 규칙에 걸리지 않는다.
 export const RULES = [
   { role: 'protocol', pattern: /^docs\/rsi\/protocol\.md$/ },
-  { role: 'statistics', pattern: /^apps\/api\/src\/evaluation\/paired-comparison\.ts$/ },
-  { role: 'control', pattern: /^apps\/api\/src\/(?:rsi\/(?:kill-switch|canary-(?:watch|rules)|expiry)|data\/repositories\/rsi-(?:canary-watch|expiry)-repository)\.ts$/ },
-  { role: 'gate', pattern: /^apps\/api\/src\/(?:rsi\/gate(?:-runner)?|config\/rsi-gate|data\/repositories\/rsi-promotion-repository)\.ts$/ },
+  { role: 'statistics', pattern: /^apps\/api\/src\/(?:evaluation\/paired-comparison|utils\/bootstrap)\.ts$/ },
+  { role: 'control', pattern: /^apps\/api\/src\/(?:rsi\/(?:kill-switch|canary-(?:watch|rules)|expiry|retention|surfaces)|data\/repositories\/rsi-(?:canary-watch|collection|expiry)-repository)\.ts$/ },
+  { role: 'gate', pattern: /^apps\/api\/src\/(?:rsi\/gate(?:-runner)?|config\/rsi-gate|data\/repositories\/rsi-(?:promotion|suggestion)-repository)\.ts$/ },
   { role: 'dataset', pattern: /^apps\/api\/src\/evaluation\/(?:.+\/)?golden-[^/]+\.json$/ },
   { role: 'dataset', pattern: /^apps\/api\/src\/evaluation\/(?:.+\/)?fixtures\/.+$/ },
   { role: 'dataset', pattern: /^apps\/api\/src\/evaluation\/long-context-fixtures\.ts$/ },
@@ -46,6 +46,8 @@ export const RULES = [
   // 분할 목록과, 봉인을 여는 길·쌍 평가 실행기·노출 원장·평가 기록. 폴더 전체라 파일이 늘면 "미등록" 으로 드러난다.
   { role: 'dataset', pattern: /^apps\/api\/src\/evaluation\/rsi\/[^/]+\.json$/ },
   { role: 'grader', pattern: /^apps\/api\/src\/evaluation\/rsi\/[^/]+\.ts$/ },
+  // 코드 에이전트의 지시문 원문 — 재는 대상의 일부다
+  { role: 'grader', pattern: /^apps\/api\/src\/evaluation\/rsi\/code-agent-[^/]+\.md$/ },
   { role: 'grader', pattern: /^apps\/api\/src\/data\/repositories\/rsi-(?:holdout-ledger|evaluation|pareto|prediction|editor)-repository\.ts$/ },
   // 쌍 평가 실행기가 케이스를 실제 모델로 돌릴 때 쓰는 실행기
   { role: 'grader', pattern: /^apps\/api\/src\/evaluation\/(?:real-response-generator|real-tool-call-observer|redteam\/real-redteam-runner)\.ts$/ },

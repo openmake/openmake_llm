@@ -8,6 +8,7 @@
  * 전부 파라미터화·read-only. COUNT/SUM 은 문자열로 온다(파싱은 조립부).
  */
 import { BaseRepository } from './base-repository';
+import { notEvaluationTaskSql } from './agent-task-lease-sql';
 
 interface OpsRunRow {
     id: string;
@@ -78,7 +79,7 @@ export class OpsMetricsRepository extends BaseRepository {
                     ROUND(${DURATION})::text AS duration_s,
                     total_tokens, created_at
              FROM agent_tasks
-             WHERE status = 'failed' AND created_at >= ${WINDOW}
+             WHERE ${notEvaluationTaskSql('agent_tasks')} AND status = 'failed' AND created_at >= ${WINDOW}
              ORDER BY created_at DESC
              LIMIT $2`,
             [String(hours), String(limit), String(goalChars), String(errorChars)],
@@ -96,7 +97,7 @@ export class OpsMetricsRepository extends BaseRepository {
                     ROUND(${DURATION})::text AS duration_s,
                     total_tokens, created_at
              FROM agent_tasks
-             WHERE created_at >= ${WINDOW} AND status IN ('completed', 'failed')
+             WHERE ${notEvaluationTaskSql('agent_tasks')} AND created_at >= ${WINDOW} AND status IN ('completed', 'failed')
              ORDER BY ${DURATION} DESC NULLS LAST
              LIMIT $2`,
             [String(hours), String(limit), String(goalChars), String(errorChars)],
@@ -112,7 +113,7 @@ export class OpsMetricsRepository extends BaseRepository {
                     ROUND(AVG(total_tokens))::text AS avg_tokens,
                     COUNT(*) FILTER (WHERE error = 'goal_incomplete' OR judge_verdict = 'not_achieved') AS goal_incomplete
              FROM agent_tasks
-             WHERE created_at >= ${WINDOW}
+             WHERE ${notEvaluationTaskSql('agent_tasks')} AND created_at >= ${WINDOW}
              GROUP BY status
              ORDER BY runs DESC`,
             [String(hours)],
@@ -128,7 +129,7 @@ export class OpsMetricsRepository extends BaseRepository {
                     ROUND(AVG(${DURATION}))::text AS avg_duration_s,
                     ROUND(AVG(total_tokens))::text AS avg_tokens
              FROM agent_tasks
-             WHERE created_at >= ${WINDOW} AND status IN ('completed', 'failed')
+             WHERE ${notEvaluationTaskSql('agent_tasks')} AND created_at >= ${WINDOW} AND status IN ('completed', 'failed')
              GROUP BY model
              ORDER BY runs DESC`,
             [String(hours)],
@@ -182,7 +183,7 @@ export class OpsMetricsRepository extends BaseRepository {
         const r = await this.query<OpsTaskTokensByUserRow>(
             `SELECT user_id, COUNT(*) AS runs, SUM(total_tokens)::text AS total_tokens
              FROM agent_tasks
-             WHERE created_at >= ${WINDOW}
+             WHERE ${notEvaluationTaskSql('agent_tasks')} AND created_at >= ${WINDOW}
              GROUP BY user_id
              ORDER BY SUM(total_tokens) DESC NULLS LAST
              LIMIT $2`,

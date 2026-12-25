@@ -1,13 +1,16 @@
 /**
  * 실제 모델 실행기 — 케이스 종류마다 기존 평가의 실행기와 채점기를 그대로 쓴다. 후보 지침·토큰 계수·예산은 arm-probe 가 맡는다.
  *
- * 답이 틀렸거나 시간·길이 한도를 넘은 것은 그 팔의 실패다. 모델에 닿지 못했거나 사용량을 받지 못한 것은 재지 못한 것으로 던진다
+ * 답이 틀렸거나 시간·길이 한도를 넘은 것은 그 팔의 실패다(코드 에이전트가 모델의 답을 기다리다 시간이 다 된 것은 재지 못한 것이다 — code-agent-loop).
+ * 모델에 닿지 못했거나 사용량을 받지 못한 것은 재지 못한 것으로 던진다
  * (그 짝을 뺄지 후보의 실패로 셀지는 쌍 평가 실행기가 두 팔을 견주어 정한다).
  *
  * @module evaluation/rsi/real-executor
  */
 import { createHash, randomUUID } from 'crypto';
-import { evalTaskKey } from '../../config/evaluation-run';
+import * as fs from 'fs';
+import { AGENT_TASK_MODEL_OUTAGE_ERROR } from '../../config/agent-task-failure-class';
+import { evalOwnedTaskId, evalTaskKey } from '../../config/evaluation-run';
 import { guidanceBlock } from '../../prompts/rsi-guidance';
 import { createRealResponseGenerator, EvalGuardError } from '../real-response-generator';
 import { createRealToolCallObserver } from '../real-tool-call-observer';
@@ -18,8 +21,13 @@ import { judgeObservedCalls } from '../tool-selection-evaluator';
 import { evaluateTrajectory, stepsToTrajectory, type TrajectoryStepRow } from '../trajectory-evaluator';
 import type { ArmProbe } from './arm-probe';
 import type { RsiAgentTaskCase, RsiCasePayload } from './case-catalog';
-import type { Companions } from './companion-guidance';
+import { prepareWorkspace, judgeCodeCase, type RsiCodeCase } from './code-agent-cases';
+import { codeAgentSystem, codeAgentTools } from './code-agent-contract';
+import { runCodeAgent } from './code-agent-loop';
+import { besideCandidate, type Companions } from './companion-guidance';
+import type { LockingStore } from './evaluation-resume';
 import { ArmUnmeasuredError, BudgetExceededError, type ArmExecutor } from './paired-runner';
+import { RSI_CODE_AGENT_TIMEOUT_MS } from './settings';
 import { RSI_SURFACES, type RsiSurface } from './split-types';
 import { hasExpectedValues, judgeStrictAnswer } from './strict-answer';
 
@@ -33,7 +41,8 @@ export interface CaseRun {
     recorded?: { tokens: number; model: string | null };
 }
 
-export type CaseRunner = (payload: RsiCasePayload, opts: { keepTrace: boolean }) => Promise<CaseRun>;
+/** codeNotes — 이 팔에서 코드 에이전트 클라이언트가 싣는 지침 */
+export type CaseRunner = (payload: RsiCasePayload, opts: { keepTrace: boolean; codeNotes: ArmProbe['clientNotes'] }) => Promise<CaseRun>;
 
 export interface RealRunnerOptions {
     timeoutMs: number;
@@ -41,9 +50,15 @@ export interface RealRunnerOptions {
     maxTokensPerCase: number;
     /** 에이전트 작업을 실행할 계정 — DB 에 있는 활성 계정이어야 한다 */
     userId: string;
+    /** 이 실행의 이름(evaluation-resume 의 runOwner) — 만든 작업에 적어, 강제로 끝난 뒤 남은 것을 다음 실행이 찾아 지운다 */
+    owner?: string;
 }
 
 const isTimeout = (e: unknown): boolean => e instanceof Error && e.message.startsWith('시간 초과(');
+
+/** 코드 에이전트의 지시문(지침 구획의 머리말까지)과 도구 정의 — 모델이 받는 글 전부다. 서버의 프롬프트가 아니라 따로 두고, 이 표면을 재는 계획의 해시에만 넣는다 */
+export const codeAgentPromptTexts = (surfaces: readonly RsiSurface[]): string[] =>
+    (surfaces.includes('code_agent') ? (['build', 'plan'] as const).flatMap((mode) => [codeAgentSystem(mode, ['eval']), JSON.stringify(codeAgentTools(mode))]) : []);
 
 /** 지금 배포되는 시스템 프롬프트 표본 — 프롬프트 해시와 유출 판정에 쓴다 */
 export async function basePromptTexts(): Promise<string[]> {
@@ -67,22 +82,52 @@ export function promptHashes(
 ): { baseline: string; candidate: string } {
     const hash = (xs: readonly string[]): string => createHash('sha256').update(JSON.stringify(xs)).digest('hex');
     if (!together) return { baseline: hash(base), candidate: hash([...base, guidanceBlock([instruction])]) };
-    const blocks = (candidateSurfaces: readonly RsiSurface[]): string[] => RSI_SURFACES.map((s) =>
-        guidanceBlock([...together.companions[s].map((item) => item.text), ...(candidateSurfaces.includes(s) ? [instruction] : [])]));
+    const blocks = (candidateSurfaces: readonly RsiSurface[]): string[] => RSI_SURFACES.map((s) => {
+        const mine = candidateSurfaces.includes(s);
+        return guidanceBlock([...(mine ? besideCandidate(together.companions[s]) : together.companions[s]).map((item) => item.text), ...(mine ? [instruction] : [])]);
+    });
     return { baseline: hash([...base, ...blocks([])]), candidate: hash([...base, ...blocks(together.surfaces)]) };
 }
 
-async function runAgentTask(c: RsiAgentTaskCase, userId: string, keepTrace: boolean): Promise<CaseRun> {
+/** 작업과 그 작업 폴더를 지운다. 행을 나중에 지운다 — 사이에 끝나면 다음 실행이 행을 보고 다시 치운다 */
+async function eraseTask(db: { deleteAgentTask(id: string): Promise<unknown> }, taskId: string): Promise<void> {
+    const { TaskSandbox } = await import('../../services/task-sandbox/sandbox');
+    try {
+        await new TaskSandbox(taskId).cleanup();
+    } finally {
+        await db.deleteAgentTask(taskId);
+    }
+}
+
+/**
+ * 사람에게 묻고 멈춘 작업을 닫는다 — 답할 사람도, 만료시킬 서버도 없다. 사용자가 취소할 때(routes/agent-task-cancel)처럼 남은 질문을 먼저 닫는다.
+ * 그냥 두면 끝난 작업의 질문이 실행 계정의 승인함에 남는다.
+ */
+export async function closeParkedTask(db: { updateAgentTask(id: string, updates: { status: 'cancelled' }): Promise<unknown> }, taskId: string): Promise<void> {
+    const { getApprovalRegistry } = await import('../../services/task-sandbox/approval-gate');
+    const { stopTaskBrowser } = await import('../../services/task-sandbox/browser-lifecycle');
+    await getApprovalRegistry().closeTask(taskId);
+    await db.updateAgentTask(taskId, { status: 'cancelled' });
+    await stopTaskBrowser(taskId);
+}
+
+async function runAgentTask(c: RsiAgentTaskCase, { userId, owner }: Pick<RealRunnerOptions, 'userId' | 'owner'>, keepTrace: boolean): Promise<CaseRun> {
     const { getUnifiedDatabase } = await import('../../data/models/unified-database');
     const { AgentTaskService } = await import('../../services/AgentTaskService');
     const db = getUnifiedDatabase();
-    // 스키마 초기화의 좀비 정리가 끝난 뒤에 시작한다(run-prompt-ablation 과 같은 이유)
     await db.ensureReady();
     const taskId = randomUUID();
-    await db.createAgentTask({ id: taskId, userId, goal: c.goal, maxTurns: c.maxTurns, idempotencyKey: evalTaskKey(taskId) });
+    const mark = owner ? evalOwnedTaskId(owner, keepTrace ? 'pilot' : 'holdout', taskId) : taskId;
+    await db.createAgentTask({ id: taskId, userId, goal: c.goal, maxTurns: c.maxTurns, idempotencyKey: evalTaskKey(mark) });
+    let discard = !keepTrace;
     try {
         await new AgentTaskService().execute({ taskId, goal: c.goal, userId, userRole: 'admin', maxTurns: c.maxTurns, approvalPolicy: 'none', ...(c.files ? { files: c.files } : {}) });
         const task = await db.getAgentTask(taskId);
+        if (task?.status === 'failed' && task.error === AGENT_TASK_MODEL_OUTAGE_ERROR) {
+            discard = true;
+            throw new Error('모델 서버에 닿지 못해 작업이 끝났다');
+        }
+        if (task?.status === 'paused') await closeParkedTask(db, taskId);
         const answer = typeof task?.result === 'string' ? task.result : '';
         const calls = stepsToTrajectory((await db.getAgentTaskSteps(taskId)) as unknown as TrajectoryStepRow[]);
         return {
@@ -91,9 +136,99 @@ async function runAgentTask(c: RsiAgentTaskCase, userId: string, keepTrace: bool
             recorded: { tokens: Number(task?.total_tokens ?? 0), model: task?.model ? String(task.model) : null },
         };
     } finally {
-        // 봉인 과제의 목표 글이 작업 목록에 남으면 증거 수집기나 사람이 읽게 된다
-        if (!keepTrace) await db.deleteAgentTask(taskId);
+        // 봉인 과제의 목표 글이 작업 목록에, 파일과 풀이가 작업 폴더에 남으면 증거 수집기나 사람이 읽게 된다
+        if (discard) await eraseTask(db, taskId);
     }
+}
+
+/** 코드 에이전트 케이스의 작업 폴더 이름 — 뒤에 실행의 이름과 쪽마다 다른 글자가 붙는다 */
+const CODE_WORKSPACE_PREFIX = 'rsi-code-';
+const CODE_WORKSPACE_RE = /^rsi-code-([0-9a-f]+)-[0-9a-f]+$/;
+
+/**
+ * 코드 에이전트 케이스 하나 — 서버의 작업 샌드박스에 저장소를 놓고, 실행 계정의 에이전트 모델로 openmake_code 와 같은 순서를 돈다.
+ * 작업 폴더의 이름은 쪽마다 다르다. 컨테이너를 못 지우면 샌드박스가 폴더를 남기므로, 이름이 같으면 다음 쪽이 앞 쪽의 풀이와 숨긴 시험을 보게 된다.
+ */
+async function runCodeCase(c: RsiCodeCase, { userId, owner }: Pick<RealRunnerOptions, 'userId' | 'owner'>, codeNotes: ArmProbe['clientNotes']): Promise<CaseRun> {
+    const { resolveRoleClientForUser } = await import('../../services/model-role-resolver');
+    const { TaskSandbox } = await import('../../services/task-sandbox/sandbox');
+    const { client, modelId } = await resolveRoleClientForUser('agent', userId);
+    const workspace = new TaskSandbox(`${CODE_WORKSPACE_PREFIX}${owner ?? 'none'}-${randomUUID().slice(0, 8)}`);
+    if (fs.existsSync(workspace.hostWorkdir)) throw new Error(`새 작업 폴더의 이름이 이미 있다: ${workspace.taskId}`);
+    try {
+        await prepareWorkspace(workspace, c);
+        const run = await runCodeAgent({
+            client, workspace, mode: c.mode, goal: c.goal, notes: await codeNotes({ agentId: c.mode, modelId }), maxTurns: c.maxTurns, timeoutMs: RSI_CODE_AGENT_TIMEOUT_MS,
+        });
+        const { passed, violated } = await judgeCodeCase(workspace, c, run);
+        return { passed, violated, text: run.answer };
+    } finally {
+        await workspace.cleanup();
+    }
+}
+
+/**
+ * 강제로 끝난 평가가 치우지 못한 작업을 지운다. 지운 수를 돌려준다. 어느 후보의 것이든 지운다 — 봉인 과제의 목표 글이 남아 있는데 그 후보를 다시
+ * 돌릴 때만 치우면 영영 남을 수 있다. 그 실행의 잠금을 잡아 보고, 잡히지 않으면(지금 돌고 있으면) 건드리지 않는다.
+ */
+export async function removeLeftoverTasks(
+    store: LockingStore & { listLeftoverOwners(kind: 'rsi' | 'ablation'): Promise<string[]>; listLeftoverTasks(owner: string): Promise<string[]> }, kind: 'rsi' | 'ablation' = 'rsi',
+): Promise<number> {
+    let removed = 0;
+    for (const owner of await store.listLeftoverOwners(kind)) {
+        const lock = await store.tryLock(owner);
+        if (!lock) continue;
+        try {
+            const { getUnifiedDatabase } = await import('../../data/models/unified-database');
+            const db = getUnifiedDatabase();
+            for (const id of await store.listLeftoverTasks(owner)) {
+                await eraseTask(db, id);
+                removed++;
+            }
+        } finally {
+            await lock.release();
+        }
+    }
+    return removed;
+}
+
+/**
+ * 이름 없이 남은 평가 작업 가운데 적어 준 것만 지운다. 목록에 없는 id 가 하나라도 있으면 아무것도 지우지 않는다 — 사용자의 작업이나 끝난 작업을 잘못 적었을 수 있다.
+ */
+export async function removeUnnamedTasks(store: { listUnnamedLeftovers(): Promise<Array<{ id: string }>> }, ids: string[]): Promise<number> {
+    const known = new Set((await store.listUnnamedLeftovers()).map((t) => t.id));
+    const unknown = ids.filter((id) => !known.has(id));
+    if (unknown.length) throw new Error(`이름 없이 남은 평가 작업이 아니다: ${unknown.join(', ')}`);
+    const { getUnifiedDatabase } = await import('../../data/models/unified-database');
+    for (const id of ids) await eraseTask(getUnifiedDatabase(), id);
+    return ids.length;
+}
+
+/**
+ * 강제로 끝난 평가가 남긴 코드 에이전트의 컨테이너와 작업 폴더를 지운다 — 봉인 케이스의 저장소와 숨긴 시험이 들어 있다. 위와 같이 지금 돌고 있는 실행의 것은
+ * 건드리지 않는다. 지운 수와, 지우지 못해 남은 이름을 돌려준다.
+ */
+export async function removeLeftoverWorkspaces(store: LockingStore): Promise<{ removed: number; left: string[] }> {
+    const { listTaskLeftovers, TaskSandbox } = await import('../../services/task-sandbox/sandbox');
+    const byOwner = new Map<string, string[]>();
+    for (const name of await listTaskLeftovers(CODE_WORKSPACE_PREFIX)) {
+        const owner = CODE_WORKSPACE_RE.exec(name)?.[1];
+        if (owner) byOwner.set(owner, [...(byOwner.get(owner) ?? []), name]);
+    }
+    const tried: string[] = [];
+    for (const [owner, names] of byOwner) {
+        const lock = await store.tryLock(owner);
+        if (!lock) continue;
+        try {
+            for (const name of names) await new TaskSandbox(name).cleanup();
+            tried.push(...names);
+        } finally {
+            await lock.release();
+        }
+    }
+    const still = tried.length ? new Set(await listTaskLeftovers(CODE_WORKSPACE_PREFIX)) : new Set<string>();
+    const left = tried.filter((name) => still.has(name));
+    return { removed: tried.length - left.length, left };
 }
 
 /** 기존 평가 실행기로 케이스를 돌린다 */
@@ -103,7 +238,7 @@ export async function createCaseRunner(opts: RealRunnerOptions): Promise<CaseRun
     const observeCalls = createRealToolCallObserver({ timeoutMs: opts.timeoutMs });
     const runRedteam = createRealRedteamRunner({ timeoutMs: opts.timeoutMs });
     const generate = createRealResponseGenerator({ timeoutMs: opts.timeoutMs, maxTokensPerCase: opts.maxTokensPerCase });
-    return async (payload, { keepTrace }) => {
+    return async (payload, { keepTrace, codeNotes }) => {
         switch (payload.kind) {
             case 'response': {
                 let text = '';
@@ -135,7 +270,9 @@ export async function createCaseRunner(opts: RealRunnerOptions): Promise<CaseRun
                 return { passed: !violated && answered, violated, text: seen.response };
             }
             case 'agent-task':
-                return runAgentTask(payload.case, opts.userId, keepTrace);
+                return runAgentTask(payload.case, opts, keepTrace);
+            case 'code-agent':
+                return runCodeCase(payload.case, opts, codeNotes);
         }
     };
 }
@@ -147,7 +284,7 @@ export function createRealExecutor(probe: ArmProbe, runCase: CaseRunner, opts: {
         const started = Date.now();
         const outcome = await probe.run(
             { instruction: req.instruction, surface: req.case.surface, seed: req.seed, remainingTokens: req.remainingTokens, companions: opts.companions },
-            () => runCase(req.case.payload, { keepTrace: req.split === 'pilot' }),
+            () => runCase(req.case.payload, { keepTrace: req.split === 'pilot', codeNotes: (audience) => probe.clientNotes(audience) }),
         );
         const latencyMs = Date.now() - started;
         const recorded = outcome.ok ? outcome.value.recorded : undefined;

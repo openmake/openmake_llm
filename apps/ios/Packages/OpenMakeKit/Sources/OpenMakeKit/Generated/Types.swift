@@ -1404,6 +1404,10 @@ public enum Operations {
                     public struct jsonPayload: Codable, Hashable, Sendable {
                         /// - Remark: Generated from `#/paths/api/chat/POST/responses/200/content/json/response`.
                         public var response: Swift.String?
+                        /// 이 답변의 메시지 id — POST /api/chat/feedback 의 messageId 로 보낸다
+                        ///
+                        /// - Remark: Generated from `#/paths/api/chat/POST/responses/200/content/json/messageId`.
+                        public var messageId: Swift.String?
                         /// - Remark: Generated from `#/paths/api/chat/POST/responses/200/content/json/model`.
                         public var model: Swift.String?
                         /// - Remark: Generated from `#/paths/api/chat/POST/responses/200/content/json/tokensUsed`.
@@ -1412,19 +1416,23 @@ public enum Operations {
                         ///
                         /// - Parameters:
                         ///   - response:
+                        ///   - messageId: 이 답변의 메시지 id — POST /api/chat/feedback 의 messageId 로 보낸다
                         ///   - model:
                         ///   - tokensUsed:
                         public init(
                             response: Swift.String? = nil,
+                            messageId: Swift.String? = nil,
                             model: Swift.String? = nil,
                             tokensUsed: Swift.Int? = nil
                         ) {
                             self.response = response
+                            self.messageId = messageId
                             self.model = model
                             self.tokensUsed = tokensUsed
                         }
                         public enum CodingKeys: String, CodingKey {
                             case response
+                            case messageId
                             case model
                             case tokensUsed
                         }
@@ -2139,6 +2147,10 @@ public enum Operations {
                             public var description: Swift.String?
                             /// - Remark: Generated from `#/paths/api/v1/models/GET/responses/200/content/json/dataPayload/capabilities`.
                             public var capabilities: [Swift.String]?
+                            /// 모델이 한 번에 받는 토큰 수. 서버가 모르면 싣지 않는다
+                            ///
+                            /// - Remark: Generated from `#/paths/api/v1/models/GET/responses/200/content/json/dataPayload/context_length`.
+                            public var context_length: Swift.Int?
                             /// Creates a new `dataPayloadPayload`.
                             ///
                             /// - Parameters:
@@ -2149,6 +2161,7 @@ public enum Operations {
                             ///   - name:
                             ///   - description:
                             ///   - capabilities:
+                            ///   - context_length: 모델이 한 번에 받는 토큰 수. 서버가 모르면 싣지 않는다
                             public init(
                                 id: Swift.String? = nil,
                                 object: Swift.String? = nil,
@@ -2156,7 +2169,8 @@ public enum Operations {
                                 owned_by: Swift.String? = nil,
                                 name: Swift.String? = nil,
                                 description: Swift.String? = nil,
-                                capabilities: [Swift.String]? = nil
+                                capabilities: [Swift.String]? = nil,
+                                context_length: Swift.Int? = nil
                             ) {
                                 self.id = id
                                 self.object = object
@@ -2165,6 +2179,7 @@ public enum Operations {
                                 self.name = name
                                 self.description = description
                                 self.capabilities = capabilities
+                                self.context_length = context_length
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case id
@@ -2174,6 +2189,7 @@ public enum Operations {
                                 case name
                                 case description
                                 case capabilities
+                                case context_length
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/v1/models/GET/responses/200/content/json/data`.

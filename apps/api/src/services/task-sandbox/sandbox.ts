@@ -17,6 +17,7 @@
 import { randomUUID } from 'crypto';
 import { mkdir, rm, readdir, stat, realpath } from 'fs/promises';
 import { basename, resolve, sep, join, dirname, relative } from 'path';
+import { isBesideServer } from '../../config/beside-server';
 import { getTaskSandboxConfig, type TaskSandboxConfig } from '../../config/task-sandbox';
 import type { TaskExecutor, ExecResult } from './executor';
 import { wrapPipeline, readPipeStatus, PIPE_STATUS_TAG_PREFIX } from './pipe-status';
@@ -25,7 +26,7 @@ import { createLogger } from '../../utils/logger';
 import { withLiveTerminal } from './live-terminal';
 import { sanitizeId, buildRunArgs, buildWriteArgs, EXEC_ID_ENV, buildKillExecArgs, runProcess } from './sandbox-docker-cli';
 import { withHeldDir } from './held-dir';
-import { forceRemoveContainer } from '../one-shot-container';
+import { forceRemoveContainer, mayHaveContainer } from '../one-shot-container';
 import { safeRealWorkspacePath, dirSizeBytes, listWorkspaceDir, listWorkspaceFilesAt, readWorkspaceFileBounded, removeWorkspaceEntry } from './sandbox-workspace-fs';
 import { writeFileAtomicNoFollow, copyFileNoFollow, ensurePrivateRoot } from './sandbox-host-write';
 import { clearLegacyBrowser } from './browser-legacy-cleanup';
@@ -39,7 +40,10 @@ export { safeResolveWorkspacePath, safeRealWorkspacePath, dirSizeBytes, listWork
 
 const logger = createLogger('TaskSandbox');
 
-const CONTAINER_PREFIX = 'omk-task-';
+const SERVER_CONTAINER_PREFIX = 'omk-task-';
+/** 서버 옆에서 도는 평가의 것 — 서버의 부팅 청소와 동시 실행 상한이 보는 이름에 걸리지 않아야 한다 */
+const BESIDE_SERVER_CONTAINER_PREFIX = 'omk-eval-';
+const containerPrefix = (): string => (isBesideServer() ? BESIDE_SERVER_CONTAINER_PREFIX : SERVER_CONTAINER_PREFIX);
 const WORKSPACE = SANDBOX_WORKSPACE_DIR;
 
 /**
@@ -70,7 +74,7 @@ export class TaskSandbox implements TaskExecutor {
         this.taskId = taskId;
         this.cfg = cfg;
         const safe = sanitizeId(taskId);
-        this.containerName = `${CONTAINER_PREFIX}${safe}`;
+        this.containerName = `${containerPrefix()}${safe}`;
         this.hostWorkdir = join(cfg.workspaceRoot, safe);
     }
 
@@ -83,7 +87,7 @@ export class TaskSandbox implements TaskExecutor {
         // 동시 실행 상한 — 실행 중인 omk-task-* 컨테이너 수가 ground truth (재시작에도 정확).
         // 초과 시 throw → AgentTaskService 가 자리를 기다리고, 끝내 없으면 정책대로 처리(agent-task/sandbox-unavailable).
         const ps = await runProcess(this.cfg.dockerPath,
-            ['ps', '-q', '--filter', `name=${CONTAINER_PREFIX}`], { timeoutMs: 10_000, outputCap: 65536 });
+            ['ps', '-q', '--filter', `name=${containerPrefix()}`], { timeoutMs: 10_000, outputCap: 65536 });
         const active = ps.stdout.split('\n').filter(Boolean).length;
         if (active >= this.cfg.maxConcurrent) {
             throw new TaskSandboxCapacityError(active, this.cfg.maxConcurrent);
@@ -271,21 +275,17 @@ async function removeTaskContainer(dockerPath: string, ref: string): Promise<str
     return outcome === 'removed' || outcome === 'missing' ? null : outcome;
 }
 
-/** 이 이름의 컨테이너가 있는가 — docker 가 답하지 않아 알 수 없으면 있는 것으로 본다(다음 스윕에 다시 본다). */
-async function mayHaveContainer(dockerPath: string, name: string): Promise<boolean> {
-    const r = await runProcess(dockerPath, ['inspect', '-f', '{{.Id}}', name], { timeoutMs: 10_000, outputCap: 4096 });
-    return r.exitCode === 0 || !/no such (object|container)/i.test(r.stderr);
-}
-
 /**
  * workspace 보존 TTL 스윕 — workspaceRoot 하위에서 mtime 이 TTL 초과한 디렉토리를 삭제.
  * 완료 task 의 산출물 workspace 가 무한 누적되는 것을 막는다(now 는 호출부가 주입 — 결정성).
  * 컨테이너가 아직 있는 작업의 폴더는 지우지 않는다(cleanup 과 같은 이유).
+ * 서버의 정리다 — 서버 옆의 프로세스가 부르면 아무것도 하지 않는다. 컨테이너를 제 이름으로만 찾아 서버가 쓰고 있는 폴더를 지울 수 있다.
  */
 export async function reapStaleWorkspaces(
     nowMs: number,
     cfg: TaskSandboxConfig = getTaskSandboxConfig(),
 ): Promise<number> {
+    if (isBesideServer()) return 0;
     let removed = 0;
     let entries;
     try { entries = await readdir(cfg.workspaceRoot, { withFileTypes: true }); } catch { return 0; }
@@ -294,7 +294,7 @@ export async function reapStaleWorkspaces(
         const dir = join(cfg.workspaceRoot, e.name);
         try {
             const s = await stat(dir);
-            if (nowMs - s.mtimeMs > cfg.workspaceTtlMs && !(await mayHaveContainer(cfg.dockerPath, `${CONTAINER_PREFIX}${e.name}`))) {
+            if (nowMs - s.mtimeMs > cfg.workspaceTtlMs && !(await mayHaveContainer(cfg.dockerPath, `${containerPrefix()}${e.name}`))) {
                 await rm(dir, { recursive: true, force: true });
                 removed++;
                 await removeLoginState(e.name, cfg);
@@ -306,15 +306,25 @@ export async function reapStaleWorkspaces(
     return removed;
 }
 
+/** 이름이 prefix 로 시작하는 작업 가운데 컨테이너나 작업 폴더가 남아 있는 것 — 평가가 강제로 끝난 뒤 제 것만 찾아 치우는 데 쓴다. docker 가 없으면 폴더만 본다 */
+export async function listTaskLeftovers(prefix: string, cfg: TaskSandboxConfig = getTaskSandboxConfig()): Promise<string[]> {
+    const list = await runProcess(cfg.dockerPath,
+        ['ps', '-a', '--format', '{{.Names}}', '--filter', `name=${containerPrefix()}${prefix}`], { timeoutMs: 10_000, outputCap: 65536 });
+    const containers = list.stdout.split('\n').map((name) => name.trim()).filter((name) => name.startsWith(containerPrefix())).map((name) => name.slice(containerPrefix().length));
+    const folders = await readdir(cfg.workspaceRoot).catch(() => [] as string[]);
+    return [...new Set([...containers, ...folders])].filter((name) => name.startsWith(prefix)).sort();
+}
+
 /** 이전 판의 일회성 브라우저 러너 컨테이너 — 배포 직전에 돌던 것이 남을 수 있어 부팅 청소만 남긴다 */
 const LEGACY_BROWSER_RUN_PREFIX = 'omk-brun-';
 
 /**
- * 부팅 시 고아 task 컨테이너(omk-task-*)와 이전 판의 일회성 브라우저 컨테이너(omk-brun-*) 청소 — 비정상 종료로 남은 컨테이너 회수.
+ * 부팅 시 고아 task 컨테이너(omk-task-*)와 이전 판의 일회성 브라우저 컨테이너(omk-brun-*) 청소 — 비정상 종료로 남은 컨테이너 회수. 서버만 한다.
  */
 export async function reapOrphanTaskSandboxes(cfg: TaskSandboxConfig = getTaskSandboxConfig()): Promise<number> {
+    if (isBesideServer()) return 0;
     const ids: string[] = [];
-    for (const prefix of [CONTAINER_PREFIX, LEGACY_BROWSER_RUN_PREFIX]) {
+    for (const prefix of [containerPrefix(), LEGACY_BROWSER_RUN_PREFIX]) {
         const list = await runProcess(cfg.dockerPath,
             ['ps', '-aq', '--filter', `name=${prefix}`], { timeoutMs: 10_000, outputCap: 65536 });
         ids.push(...list.stdout.split('\n').map((s) => s.trim()).filter(Boolean));

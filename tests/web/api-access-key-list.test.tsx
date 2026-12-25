@@ -25,6 +25,7 @@ const row = (name: string, patch: object) => ({
 const ROWS = [
   row('new-key', { revealable: true }),
   row('old-key', {}),
+  row('bridge-key', { scopes: ['bridge'] }),
   row('inactive-key', { is_active: false }),
   row('expired-key', { expires_at: '2020-01-01T00:00:00.000Z' }),
 ];
@@ -88,7 +89,7 @@ test('눈 아이콘은 키 상태를 따른다 — 볼 수 있는 키·옛 키�
 test('볼 수 있는 키의 눈 아이콘은 그 키의 비밀번호 창을 연다', async () => {
   const h = await mount();
   try {
-    assert.equal(document.querySelector('input[type="password"]'), null);
+    assert.ok(document.querySelector('input[type="password"]') === null);
     await h.click(h.icon('new-key', t.action.view));
     assert.ok(document.querySelector('input[type="password"]'));
     assert.ok(document.body.textContent!.includes(t.view.title.replace('{name}', 'new-key')));
@@ -105,7 +106,7 @@ test('옛 키의 눈 아이콘은 볼 수 없음을 알리고, 취소하면 그�
     assert.equal(asked.confirmLabel, t.action.rotate);
     await h.flush();
     assert.deepEqual(h.posted, []);
-    assert.equal(confirmDialogOf(h.win), null);
+    assert.ok(confirmDialogOf(h.win) === null);
 
     await h.click(h.icon('old-key', t.action.viewUnavailable));
     await answerConfirm(h.win, true);
@@ -113,5 +114,18 @@ test('옛 키의 눈 아이콘은 볼 수 없음을 알리고, 취소하면 그�
     assert.deepEqual(h.posted, ['/api/api-keys/old-key/rotate']);
     assert.ok(document.body.textContent!.includes('omk_live_rotated'));
     assert.ok(document.body.textContent!.includes(t.reveal.viewLater));
+  } finally { await h.cleanup(); }
+});
+
+test('연결 전용 키를 받으면 앱과 CLI 를 받는 화면을 새 탭으로 잇는다 — 이 화면을 떠나면 키를 다시 볼 수 없을 수 있다', async () => {
+  const h = await mount();
+  try {
+    await h.click(h.icon('bridge-key', t.action.viewUnavailable));
+    await answerConfirm(h.win, true);
+    await h.flush();
+    const link = document.querySelector<HTMLAnchorElement>('p a[href="/desktop-app"]');
+    assert.ok(link, '받는 화면 링크');
+    assert.equal(link.target, '_blank');
+    assert.ok(link.closest('p')!.textContent!.includes('openmake-code login'));
   } finally { await h.cleanup(); }
 });

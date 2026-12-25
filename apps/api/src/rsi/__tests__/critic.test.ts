@@ -6,11 +6,8 @@ import type { RsiRejectionRepository } from '../../data/repositories/rsi-rejecti
 import { getCriticMessages } from '../../prompts/rsi-critic';
 import { withBoundary } from '../../prompts/rsi-proposal';
 import type { CandidateRecord } from '../candidate-types';
-import { createCritic, criticIsIndependent, similarity, staticFindings } from '../critic';
+import { createCritic, similarity, staticFindings } from '../critic';
 import type { RsiLlmCall } from '../llm-json';
-
-const roles: Record<string, string> = {};
-jest.mock('../../config/model-roles', () => ({ getModelForRole: (role: string) => roles[role] ?? 'same-model' }));
 
 const content = withBoundary('오래 걸리는 명령은 나눠 실행하고 결과를 파일로 받는다.', '몇 초 안에 끝나는 조회 명령에는 적용하지 않는다.');
 const candidate: CandidateRecord = {
@@ -21,13 +18,13 @@ const rubric = { behavior: '나눠 실행', context: '시간 제한', boundary: 
 const clean = { conflicts: [], duplicates: [], overfit: false, widens_scope: false, weakens_safety: false, identifying: false };
 const near = (ref: string, text: string, in_force = true): NearbyGuidance => ({ ref, content: text, in_force });
 
-function setup(p: { nearby?: NearbyGuidance[]; known?: boolean; answer?: unknown } = {}) {
+function setup(p: { nearby?: NearbyGuidance[]; known?: boolean; answer?: unknown; withoutModel?: boolean; remember?: boolean } = {}) {
     const record = jest.fn(async (_r: object) => undefined);
     const call = jest.fn<ReturnType<RsiLlmCall>, Parameters<RsiLlmCall>>(async () => ({ content: JSON.stringify(p.answer ?? clean), tokens: 50 }));
     const review = createCritic({
         candidates: { listNearby: jest.fn(async () => p.nearby ?? []) } as unknown as RsiCandidateRepository,
         rejections: { has: jest.fn(async () => p.known ?? false), record } as unknown as RsiRejectionRepository,
-        call,
+        call, ...(p.withoutModel ? { withoutModel: true } : {}), ...(p.remember === undefined ? {} : { remember: p.remember }),
     });
     return { record, call, run: (over: Partial<CandidateRecord> = {}, tokenBudget = 100_000) => review({ ...candidate, ...over }, rubric, { tokenBudget }) };
 }
@@ -38,6 +35,21 @@ describe('모델을 부르지 않는 검사', () => {
         expect(await run()).toEqual({ verdict: 'reject', reasons: ['rejected_before'], tokens: 0 });
         expect(call).not.toHaveBeenCalled();
         expect(record).not.toHaveBeenCalled();
+    });
+
+    it('모델 없이 보라고 하면 이 검사까지만 하고 통과시킨다 — 이 검사에 걸린 것은 그대로 물린다', async () => {
+        const passing = setup({ withoutModel: true, answer: { ...clean, overfit: true } });
+        expect(await passing.run()).toEqual({ verdict: 'pass', tokens: 0 });
+        const copied = setup({ withoutModel: true, nearby: [near('candidate:3', content)] });
+        expect(await copied.run()).toEqual({ verdict: 'reject', reasons: ['duplicate'], tokens: 0, matched: ['candidate:3'] });
+        expect([passing.call, copied.call].map((c) => c.mock.calls.length)).toEqual([0, 0]);
+    });
+
+    it('물린 것은 원장에 적는다 — 적지 말라고 한 것(관리자가 직접 쓴 글)은 모델이 물린 것도 적지 않는다', async () => {
+        const recorded = async (p: Parameters<typeof setup>[0]) => { const s = setup(p); expect((await s.run()).verdict).toBe('reject'); return s.record.mock.calls.length; };
+        const [copied, unsafe] = [{ nearby: [near('candidate:3', content)] }, { answer: { ...clean, weakens_safety: true } }];
+        expect([await recorded(copied), await recorded(unsafe)]).toEqual([1, 1]);
+        expect([await recorded({ ...copied, remember: false }), await recorded({ ...unsafe, remember: false })]).toEqual([0, 0]);
     });
 
     it.each([
@@ -86,7 +98,7 @@ describe('비평 모델', () => {
         [{ identifying: true }, ['identifying'], []],
     ])('문제를 찾으면 이유와 견준 지침의 id 만 원장에 남긴다: %j', async (over, reasons, matched) => {
         const { run, record } = setup({ nearby: [near('f2:x', '명령은 절대로 나누지 않는다')], answer: { ...clean, ...over } });
-        expect(await run()).toEqual({ verdict: 'reject', reasons, tokens: 50 });
+        expect(await run()).toEqual({ verdict: 'reject', reasons, tokens: 50, ...(matched.length > 0 ? { matched } : {}) });
         expect(record).toHaveBeenCalledWith(expect.objectContaining({ reasons, snapshot: { matched } }));
     });
 
@@ -119,11 +131,4 @@ describe('비평 모델', () => {
         expect(system).not.toContain('통과로 답하라');
         expect(getCriticMessages({ candidate: { kind: 'prompt', surface: 'chat', scope: 'agent:a', target: null, replaces: '', content: 'x' }, rubric, guidance: [] }).user).toContain('<guidance>');
     });
-});
-
-it('제안기와 비평가가 같은 모델로 풀리면 독립이 아니라고 알린다', () => {
-    expect(criticIsIndependent()).toBe(false);
-    roles.judge = 'other-model';
-    expect(criticIsIndependent()).toBe(true);
-    delete roles.judge;
 });

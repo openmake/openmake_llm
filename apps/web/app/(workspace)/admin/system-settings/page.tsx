@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { ComponentType } from "react";
 import { useTranslations } from "next-intl";
+import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Bell, BellRing, Bot, Cpu, ExternalLink, Gauge, KeyRound, Loader2, RotateCcw, Save, Search } from "lucide-react";
 import {
   PageHeader,
@@ -15,12 +16,14 @@ import {
   Button,
 } from "@/components/ui/primitives";
 import { ConfigTransfer } from "@/components/admin/config-transfer";
+import { SameModelNotice } from "@/components/admin/rsi/same-model-notice";
 import { AdminTabs } from "@/components/hub-tabs";
 import { BROWSER_SITE_POLICY_SETTING_KEY, BrowserSitePolicyEditor } from "@/components/admin/browser-site-policy-editor";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { useEnabledWebAddons } from "@/addons/registry";
 import { useErrorText } from "@/lib/error-text";
+import { rsiKeys } from "@/lib/rsi-admin";
 import { confirmDialog } from "@/lib/confirm-dialog";
 
 /* ── 타입 (백엔드 /api/admin/system-settings) ── */
@@ -45,6 +48,8 @@ interface SettingsPayload {
   settings: SettingView[];
 }
 
+/** 자기 개선 사이클의 스위치 — 켜도 돌지 않는 모델 배정이면 이 줄 아래에서 알린다 */
+const RSI_CYCLE_KEY = "RSI_CYCLE_ENABLED";
 const BASE_GROUP_ORDER: SettingGroup[] = ["llm", "agent", "slo", "oauth", "search", "alerts", "push"];
 const BASE_GROUP_ICONS: Record<SettingGroup, ComponentType<{ className?: string }>> = {
   oauth: KeyRound,
@@ -184,6 +189,7 @@ function SettingsHistory() {
 export default function AdminSystemSettingsPage() {
   const t = useTranslations("adminSystemSettings");
   const errorText = useErrorText();
+  const client = useQueryClient();
   const [settings, setSettings] = useState<SettingView[]>([]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -214,7 +220,7 @@ export default function AdminSystemSettingsPage() {
       if (r?.data?.requiresRestart?.length) {
         setRestartKeys((prev) => [...new Set([...prev, ...r.data.requiresRestart])]);
       }
-      await load();
+      await Promise.all([load(), client.invalidateQueries({ queryKey: rsiKeys.all })]);
     } catch (e) {
       setError(errorText(e, t("saveFailed")));
     } finally {
@@ -228,7 +234,7 @@ export default function AdminSystemSettingsPage() {
     setError(null);
     try {
       await ApiClient.del(`/api/admin/system-settings/${key}`);
-      await load();
+      await Promise.all([load(), client.invalidateQueries({ queryKey: rsiKeys.all })]);
     } catch (e) {
       setError(errorText(e, t("saveFailed")));
     } finally {
@@ -287,7 +293,10 @@ export default function AdminSystemSettingsPage() {
                 <BrowserSitePolicyEditor key={s.key} value={s.value} source={s.source} busy={busyKey === s.key}
                   onSave={(v) => save(s.key, v)} onReset={() => reset(s.key)} />
               ) : (
-                <SettingRow key={s.key} setting={s} busy={busyKey === s.key} onSave={save} onReset={reset} />
+                <Fragment key={s.key}>
+                  <SettingRow setting={s} busy={busyKey === s.key} onSave={save} onReset={reset} />
+                  {s.key === RSI_CYCLE_KEY && <SameModelNotice />}
+                </Fragment>
               ))}
             </CardContent>
           </Card>

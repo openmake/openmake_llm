@@ -3,12 +3,13 @@
  * @description 관리자 승인 화면의 조회 — 후보 큐와, 후보 하나의 근거·평가·판정·승격 기록. 읽기만 한다. 응답의 모양은 rsi/review 가 만든다.
  */
 import type { RsiCanaryStage } from '../../config/rsi';
-import { LIVE_STATUSES, PENDING_STATUSES, type CandidateKind } from '../../rsi/candidate-types';
+import { LIVE_STATUSES, PENDING_STATUSES, type CandidateKind, type CritiqueResult } from '../../rsi/candidate-types';
 import type { EvidenceScopeType, EvidenceSurface } from '../../rsi/evidence-types';
 import type { GateReport } from '../../rsi/gate';
 import type { PromotionStage } from '../../rsi/promotion';
-import type { Observed } from '../../rsi/canary-rules';
+import type { Observed, PublicObserved } from '../../rsi/canary-rules';
 import { BaseRepository } from './base-repository';
+import { FAILURE_KIND } from './rsi-evidence-repository';
 import { REVIEW_HASH } from './rsi-promotion-repository';
 import { WITHIN_ONE_ORG } from './rsi-candidate-repository';
 import type { RejectionStage } from './rsi-rejection-repository';
@@ -30,12 +31,18 @@ export interface QueueRow {
     target: string | null;
     status: string;
     hypothesis: string;
+    /** 관리자가 직접 쓴 것인가(258). merged 는 그런 것끼리 모델이 합친 글 */
+    manual: boolean;
+    merged: boolean;
     created_at: Date;
     updated_at: Date;
     expires_at: Date;
     /** 마지막 판정 */
     verdict: GateReport['verdict'] | null;
     judged_at: Date | null;
+    /** 마지막 판정을 낸 게이트 판과 Ring 0 해시 */
+    gate_version: number | null;
+    ring0_hash: string | null;
     stage: PromotionStage | null;
     canary_stage: RsiCanaryStage | null;
     stage_changed_at: Date | null;
@@ -51,8 +58,12 @@ export interface StageRecord {
     by: string;
     at: string;
     reason?: string;
-    /** 강등한 까닭의 코드 */
+    /** 승인할 때만 — 이 글을 만든 관리자가 스스로 승인했다 */
+    self_approved?: boolean;
+    /** 강등하거나 자동으로 멈춘 까닭의 코드 */
     reasons?: string[];
+    /** 감시가 내리거나 멈춘 때의 수치 — 그 뒤에 다시 센 것(promotion.observed)으로 바뀌지 않는다 */
+    observed?: PublicObserved | null;
 }
 
 export interface CandidateRow extends QueueRow {
@@ -64,10 +75,15 @@ export interface CandidateRow extends QueueRow {
     parent_version: string | null;
     generator_model: string | null;
     editor_id: string;
+    /** 직접 쓴 관리자(계정이 지워졌거나 합친 글이면 null)와 쓴 때, 비평의 결과(아직이면 null)와 까닭 — 직접 쓴 것이 아니면 모두 null */
+    written_by: string | null;
+    /** 이 글을 만든 관리자들의 표시(rsi/author-tag) — 화면에 내주지 않는다 */
+    author_tags: string[] | null;
+    written_at: Date | null;
+    critique: CritiqueResult | null;
+    critique_reasons: string[] | null;
+    critiqued_at: Date | null;
     budget_used: number;
-    /** 마지막 판정을 낸 게이트 판과 Ring 0 해시 */
-    gate_version: number | null;
-    ring0_hash: string | null;
     promotion_id: string | null;
     approved_by: string | null;
     approved_at: Date | null;
@@ -129,11 +145,12 @@ export interface EvaluationRow {
 
 export interface RejectionNote { stage: RejectionStage; reasons: string[]; note: string | null; created_at: Date }
 
-const QUEUE_COLUMNS = `c.id::text, c.rubric_id::text, c.kind, c.surface, c.scope_type, c.scope_id, c.target, c.status, c.hypothesis,
-    c.created_at, c.updated_at, c.expires_at, g.verdict, g.created_at AS judged_at, p.stage, p.canary_stage, p.stage_changed_at, p.paused_at`;
+const QUEUE_COLUMNS = `c.id::text, c.rubric_id::text, c.kind, c.surface, c.scope_type, c.scope_id, c.target, c.status, c.hypothesis, m.rubric_id IS NOT NULL AS manual, COALESCE(m.merged, FALSE) AS merged,
+    c.created_at, c.updated_at, c.expires_at, g.verdict, g.created_at AS judged_at, g.gate_version, g.ring0_hash, p.stage, p.canary_stage, p.stage_changed_at, p.paused_at`;
 const QUEUE_FROM = `FROM rsi_candidates c
     LEFT JOIN LATERAL (SELECT id, verdict, created_at, gate_version, ring0_hash FROM rsi_gate_reports WHERE candidate_id = c.id ORDER BY id DESC LIMIT 1) g ON TRUE
-    LEFT JOIN rsi_promotions p ON p.candidate_id = c.id`;
+    LEFT JOIN rsi_promotions p ON p.candidate_id = c.id
+    LEFT JOIN rsi_manual_rubrics m ON m.rubric_id = c.rubric_id`;
 const FILTER = `($1::text IS NULL OR c.surface = $1) AND ($2::text IS NULL OR c.scope_type = $2) AND ($3::text IS NULL OR c.scope_id = $3)`;
 
 export class RsiReviewRepository extends BaseRepository {
@@ -155,7 +172,7 @@ export class RsiReviewRepository extends BaseRepository {
 
     async getCandidate(id: string): Promise<CandidateRow | null> {
         const result = await this.query<CandidateRow>(
-            `SELECT ${QUEUE_COLUMNS}, ${REVIEW_HASH('g.id')} AS review_hash, g.gate_version, g.ring0_hash, c.candidate_hash, c.content, c.replaces, c.cycle_id::text, c.parent_version, c.generator_model, c.editor_id, c.budget_used,
+            `SELECT ${QUEUE_COLUMNS}, ${REVIEW_HASH('g.id')} AS review_hash, c.candidate_hash, c.content, c.replaces, c.cycle_id::text, c.parent_version, c.generator_model, c.editor_id, c.budget_used, m.created_by AS written_by, m.author_tags, m.created_at AS written_at, m.critique, m.critique_reasons, m.critiqued_at,
                     p.id::text AS promotion_id, p.approved_by, p.approved_at, p.history, p.observed ${QUEUE_FROM} WHERE c.id = $1`, [id]);
         return result.rows[0] ?? null;
     }
@@ -184,7 +201,7 @@ export class RsiReviewRepository extends BaseRepository {
                     SELECT l.rubric_id, e.signal_type, e.outcome, COUNT(*)::int AS count, (ARRAY_AGG(e.masked_payload - $2::text[] ORDER BY e.id DESC))[1] AS detail,
                            ROW_NUMBER() OVER (PARTITION BY l.rubric_id ORDER BY COUNT(*) DESC, MAX(e.id) DESC) AS n
                       FROM rsi_rubric_evidence l JOIN rsi_evidence e ON e.id = l.evidence_id WHERE l.rubric_id = ANY($1::bigint[])
-                     GROUP BY l.rubric_id, e.signal_type, e.outcome, e.hash) k WHERE n <= $3 ORDER BY rubric_id, n`, [[...rubricIds], [...p.instanceKeys], p.limit]),
+                     GROUP BY l.rubric_id, e.signal_type, e.outcome, ${FAILURE_KIND('e', '$2')}) k WHERE n <= $3 ORDER BY rubric_id, n`, [[...rubricIds], [...p.instanceKeys], p.limit]),
         ]);
         return new Map(totals.rows.map(({ rubric_id: id, ...total }) =>
             [id, { ...total, kinds: kinds.rows.filter((k) => k.rubric_id === id).map(({ signal_type, outcome, count, detail }) => ({ signal_type, outcome, count, detail })) }]));
@@ -197,13 +214,14 @@ export class RsiReviewRepository extends BaseRepository {
         return result.rows;
     }
 
-    /** 이 후보의 평가 기록 — 오래된 것부터 */
+    /** 이 후보의 평가 기록 — 오래된 것부터. 배관만 본 연기 시험은 점수가 아니라 뺀다. 도는 동안의 케이스별 결과는 내주지 않는다 — 보고 멈추거나 조건을 바꿀 수 있다 */
     async listEvaluations(candidateId: string): Promise<EvaluationRow[]> {
         const result = await this.query<EvaluationRow>(
             `SELECT run_id, split, status, status_reason, model_id, model_version, repeats, seed::float8 AS seed, planned_cases, compared_cases, excluded_pairs,
                     spent_tokens::float8 AS spent_tokens, budget_tokens::float8 AS budget_tokens, started_at, completed_at, fix_count, break_count, unchanged_count,
-                    mean_diff, ci_low, ci_high, safety_cases, baseline_violations, candidate_violations, safety_delta, tokens_delta, latency_delta, case_results
-               FROM rsi_evaluations WHERE candidate_id = $1 ORDER BY id`, [candidateId]);
+                    mean_diff, ci_low, ci_high, safety_cases, baseline_violations, candidate_violations, safety_delta, tokens_delta, latency_delta,
+                    CASE WHEN status = 'running' THEN '[]'::jsonb ELSE case_results END AS case_results
+               FROM rsi_evaluations WHERE candidate_id = $1 AND protocol->'smoke' IS NULL ORDER BY id`, [candidateId]);
         return result.rows;
     }
 

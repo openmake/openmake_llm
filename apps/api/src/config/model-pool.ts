@@ -92,6 +92,14 @@ export function resolveEffectiveContext(modelId?: string): number {
     return Math.floor(nominal * (1 - defaultMarginPct / 100));
 }
 
+/** 밖에 알리는 컨텍스트(마진 없음) — 운영자가 정했거나 잰 값만. 모르면 undefined: 짐작을 알리면 클라이언트가 그만큼 보내다 넘친다 */
+export function knownContext(modelId: string): number | undefined {
+    if (ctxExplicit) return defaultCtx;
+    // 순환 import 방지를 위해 지연 로드 (아래와 같은 까닭)
+    const { measuredOrDeclaredContext } = require('./local-models') as typeof import('./local-models');
+    return measuredOrDeclaredContext(modelId);
+}
+
 /** 마진 적용 전 컨텍스트(진단·로그용). */
 function resolveNominalContext(modelId?: string): number {
     if (ctxExplicit) return defaultCtx;

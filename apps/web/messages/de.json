@@ -39,7 +39,8 @@
       "addonsAdmin": "Servermodule",
       "extensionsAdmin": "Installierte Erweiterungen"
     },
-    "pendingApprovals": "{count} ausstehende Genehmigungen"
+    "pendingApprovals": "{count} ausstehende Genehmigungen",
+    "rsiUnread": "{count} ungeprüfte Ereignisse der Selbstverbesserung"
   },
   "activity": {
     "title": "Aktivität",
@@ -308,17 +309,22 @@
       "notAccepting": "Derzeit werden keine neuen Teilnehmenden aufgenommen. Wenn Sie dies ausschalten, können Sie es bis dahin nicht wieder einschalten.",
       "failed": "Änderung nicht möglich. Versuchen Sie es gleich noch einmal.",
       "collectionOff": "Schalten Sie die Signale zur Verbesserung ein, um teilzunehmen.",
-      "collectionOffJoined": "Die Signale zur Verbesserung sind ausgeschaltet, daher erhalten Sie derzeit keine Hinweise, die noch getestet werden. Nach dem Einschalten erhalten Sie sie wieder."
+      "collectionOffJoined": "Die Signale zur Verbesserung sind ausgeschaltet, daher erhalten Sie derzeit keine Hinweise, die noch getestet werden. Nach dem Einschalten erhalten Sie sie wieder.",
+      "noticeUnseen": "Bestätigen Sie die Mitteilung zur Signalerfassung, um teilzunehmen.",
+      "noticeUnseenJoined": "Sie haben die Mitteilung zur Signalerfassung noch nicht bestätigt und erhalten daher derzeit keine Hinweise, die noch getestet werden. Nach der Bestätigung erhalten Sie sie wieder."
     },
     "rsiCollection": {
       "title": "Signale zur Verbesserung",
-      "description": "Sammelt Signale aus Ihren Chats und Agentenaufgaben, um Hinweise zu erstellen, die frühere Fehler verringern. Der Text Ihrer Gespräche und Ihr Code werden nicht gesammelt. Gespeichert werden nur Ergebnisse wie Erfolg, Fehlschlag oder Abbruch, Werkzeugnamen, Fehlerarten und Häufigkeiten, und zwar für einen festgelegten Zeitraum (standardmäßig 90 Tage). Beim Ausschalten werden auch bereits gesammelte Signale gelöscht.",
+      "description": "Sammelt Signale aus Ihren Chats und Agentenaufgaben, um Hinweise zu erstellen, die frühere Fehler verringern. Der Text Ihrer Gespräche und Ihr Code werden nicht gesammelt. Gespeichert werden nur Ergebnisse wie Erfolg, Fehlschlag oder Abbruch, Werkzeugnamen, Fehlerarten und Häufigkeiten, und zwar für einen festgelegten Zeitraum. Beim Ausschalten werden auch bereits gesammelte Signale gelöscht.",
+      "retention": "Die Aufbewahrungsdauer beträgt {days} Tage.",
       "inactive": "Dieser Server sammelt derzeit keine Signale. Sie können die Einstellung trotzdem im Voraus ändern.",
       "confirmTitle": "Signalerfassung ausschalten?",
-      "confirm": "Die bisher gesammelten Signale werden gelöscht. Dies lässt sich nicht rückgängig machen.\nHinweise, die nur auf Ihren Signalen beruhen, werden innerhalb einer Stunde gelöscht, und Sie erhalten keine Hinweise mehr, die noch getestet werden.\nWenn Sie dies wieder einschalten, werden Signale aus der Zwischenzeit nicht nachträglich gesammelt.",
+      "confirm": "Die bisher gesammelten Signale werden gelöscht. Dies lässt sich nicht rückgängig machen.\nHinweise, die nur auf Ihren Signalen beruhen, werden nicht mehr angewendet, und Sie erhalten keine Hinweise mehr, die noch getestet werden.\nWenn Sie dies wieder einschalten, werden Signale aus der Zwischenzeit nicht nachträglich gesammelt.",
       "turnOff": "Ausschalten und löschen",
       "turnedOff": "Die Signalerfassung ist ausgeschaltet. Gelöschte Signale: {count}.",
-      "failed": "Änderung nicht möglich. Versuchen Sie es gleich noch einmal."
+      "failed": "Änderung nicht möglich. Versuchen Sie es gleich noch einmal.",
+      "readNotice": "Mitteilung vollständig lesen",
+      "noticeUnseen": "Ihre Signale werden noch nicht erfasst, weil Sie die Mitteilung noch nicht bestätigt haben."
     }
   },
   "apiAccess": {
@@ -345,7 +351,7 @@
       "dismiss": "Schließen",
       "copyKey": "Schlüssel kopieren",
       "copied": "Kopiert",
-      "bridgeHint": "Dieser Schlüssel verbindet nur die Desktop-App und die CLI. Geben Sie ihn in den Einstellungen der Desktop-App oder bei der CLI-Anmeldung (openmake-code login) ein. Er kann die Inferenz-API nicht aufrufen.",
+      "bridgeHint": "Dieser Schlüssel verbindet nur die Desktop-App und die CLI. Geben Sie ihn in den Einstellungen der Desktop-App oder bei der CLI-Anmeldung (openmake-code login) ein. Er kann die Inferenz-API nicht aufrufen. Die App und die CLI finden Sie auf der <link>Seite der Desktop-App</link>.",
       "curlTitle": "Schnellstart (curl)",
       "copyCurl": "curl kopieren"
     },
@@ -439,12 +445,30 @@
         "confirm": "Diktieren starten"
       },
       "errors": {
-        "denied": { "message": "Mikrofon kann nicht verwendet werden", "detail": "Erlauben Sie das Mikrofon in den Website-Einstellungen neben der Adressleiste und versuchen Sie es erneut." },
-        "noMic": { "message": "Kein Mikrofon gefunden", "detail": "Prüfen Sie, ob ein Mikrofon angeschlossen ist." },
-        "network": { "message": "Spracherkennungsdienst nicht erreichbar", "detail": "Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut." },
-        "noSpeech": { "message": "Keine Sprache erkannt, Diktieren beendet", "detail": "Drücken Sie die Taste erneut und sprechen Sie." },
-        "language": { "message": "Dieser Browser unterstützt das Diktieren in der aktuellen Sprache nicht", "detail": "Verwenden Sie einen anderen Browser oder ändern Sie die Anzeigesprache." },
-        "failed": { "message": "Diktieren konnte nicht gestartet werden", "detail": "Versuchen Sie es gleich noch einmal." }
+        "denied": {
+          "message": "Mikrofon kann nicht verwendet werden",
+          "detail": "Erlauben Sie das Mikrofon in den Website-Einstellungen neben der Adressleiste und versuchen Sie es erneut."
+        },
+        "noMic": {
+          "message": "Kein Mikrofon gefunden",
+          "detail": "Prüfen Sie, ob ein Mikrofon angeschlossen ist."
+        },
+        "network": {
+          "message": "Spracherkennungsdienst nicht erreichbar",
+          "detail": "Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut."
+        },
+        "noSpeech": {
+          "message": "Keine Sprache erkannt, Diktieren beendet",
+          "detail": "Drücken Sie die Taste erneut und sprechen Sie."
+        },
+        "language": {
+          "message": "Dieser Browser unterstützt das Diktieren in der aktuellen Sprache nicht",
+          "detail": "Verwenden Sie einen anderen Browser oder ändern Sie die Anzeigesprache."
+        },
+        "failed": {
+          "message": "Diktieren konnte nicht gestartet werden",
+          "detail": "Versuchen Sie es gleich noch einmal."
+        }
       }
     },
     "disclaimer": "OpenMake kann Fehler machen. Prüfen Sie bei wichtigen Inhalten die Quellen.",
@@ -2889,6 +2913,11 @@
     "notPublished": "Auf diesem Server sind keine Installationsdateien veröffentlicht. Bitte wende dich an deinen Administrator.",
     "loadFailed": "Informationen zu den Installationsdateien konnten nicht geladen werden.",
     "retry": "Erneut versuchen",
+    "cli": {
+      "title": "Terminal-CLI",
+      "description": "openmake-code läuft im Terminal. Lade auf der Release-Seite die openmake-code-Datei für deinen Computer herunter. Für die Anmeldung (openmake-code login) brauchst du einen Schlüssel zum Verbinden der Desktop-App und der CLI.",
+      "open": "Neuestes Release öffnen"
+    },
     "install": {
       "title": "Installationsanleitung",
       "native": "macOS: Öffne die dmg und verschiebe die App in den Ordner „Programme“. Erscheint beim ersten Start eine Warnung, wähle Systemeinstellungen → Datenschutz & Sicherheit → Dennoch öffnen.",
@@ -2930,11 +2959,27 @@
       "back": "Zurück zu Erstellen",
       "open": "Erstellen",
       "openAria": "{name} erstellen",
-      "skill": { "title": "Skill", "description": "Bündelt wiederkehrende Aufgaben mit Anweisungen und Beispielen. Neu schreiben, als Datei hochladen oder mit KI erzeugen." },
-      "plugin": { "title": "Plugin veröffentlichen", "description": "Bündelt eigene Skills, Agenten und MCP-Einstellungen und veröffentlicht sie in der Galerie dieses Servers." },
-      "mcp": { "title": "MCP-Server verbinden", "description": "Verbindet interne Tools per Adresse oder Befehl." },
-      "agent": { "title": "Eigener Agent", "description": "Erstellt einen Agenten mit festgelegten Anweisungen und Tools." },
-      "import": { "title": "Über Adresse importieren", "description": "GitHub-Repository, MCP-Serveradresse oder Paketnamen einfügen und installieren.", "action": "Adresse eingeben" }
+      "skill": {
+        "title": "Skill",
+        "description": "Bündelt wiederkehrende Aufgaben mit Anweisungen und Beispielen. Neu schreiben, als Datei hochladen oder mit KI erzeugen."
+      },
+      "plugin": {
+        "title": "Plugin veröffentlichen",
+        "description": "Bündelt eigene Skills, Agenten und MCP-Einstellungen und veröffentlicht sie in der Galerie dieses Servers."
+      },
+      "mcp": {
+        "title": "MCP-Server verbinden",
+        "description": "Verbindet interne Tools per Adresse oder Befehl."
+      },
+      "agent": {
+        "title": "Eigener Agent",
+        "description": "Erstellt einen Agenten mit festgelegten Anweisungen und Tools."
+      },
+      "import": {
+        "title": "Über Adresse importieren",
+        "description": "GitHub-Repository, MCP-Serveradresse oder Paketnamen einfügen und installieren.",
+        "action": "Adresse eingeben"
+      }
     },
     "description": "Plugins, Skills und MCP-Server installieren und verwalten."
   },
@@ -4203,7 +4248,7 @@
     "slots": {
       "agent": {
         "title": "Agentenaufgaben",
-        "description": "Modell, das Agentenaufgaben im Hintergrund ausführt"
+        "description": "Modell, das Agentenaufgaben im Hintergrund ausführt. Das serverweit zugewiesene Modell erstellt auch Kandidaten der Selbstverbesserung (RSI)."
       },
       "spawn": {
         "title": "Parallele Sub-Agenten",
@@ -4215,7 +4260,7 @@
       },
       "judge": {
         "title": "Zielbewertung",
-        "description": "Modell, das beurteilt, ob eine Agentenaufgabe abgeschlossen ist"
+        "description": "Modell, das beurteilt, ob eine Agentenaufgabe abgeschlossen ist. Das serverweit zugewiesene Modell prüft auch Kandidaten der Selbstverbesserung (RSI)."
       },
       "code": {
         "title": "Code & Review",
@@ -4275,7 +4320,7 @@
       },
       "text_embed": {
         "title": "Embeddings",
-        "description": "Embedding-Modell zum Indexieren und Durchsuchen von Dokumenten (Projekten) — externe Modelle laufen mit dem eigenen API-Schlüssel des Nutzers, lokale Modelle sind ebenfalls wählbar. Ein geändertes Modell gilt für neue Projekte; bestehende Projekte wechseln erst nach „Neu indexieren“"
+        "description": "Embedding-Modell zum Indexieren und Durchsuchen von Dokumenten (Projekten) — externe Modelle laufen mit dem eigenen API-Schlüssel des Nutzers, lokale Modelle sind ebenfalls wählbar. Es kann auch Websuchergebnisse neu ordnen (ohne Zuweisung bleibt deren Reihenfolge). Werkzeuge für Agentenaufgaben werden standardmäßig nach Stichwörtern gewählt; dieses Modell wählt sie nur, wenn die Serveradministration die Auswahl per Embedding eingeschaltet hat. Ein geändertes Modell gilt für neue Projekte; bestehende Projekte wechseln erst nach „Neu indexieren“"
       }
     }
   },
@@ -4556,6 +4601,47 @@
     }
   },
   "adminRsi": {
+    "write": {
+      "open": "Kandidat selbst schreiben",
+      "close": "Schließen",
+      "title": "Kandidat selbst schreiben",
+      "help": "Ihr Text wird als Entwurf angelegt. Er gilt für niemanden, bevor er bewertet und genehmigt wurde.",
+      "badge": "Von Admin verfasst",
+      "kind": "Art",
+      "scopeType": "Art des Geltungsbereichs",
+      "scopeHint": {
+        "agent": "Agenten-ID. Gilt nur für Anfragen, die dieser Agent bearbeitet.",
+        "model": "Modellname. Gilt nur, wenn dieses Modell antwortet."
+      },
+      "target": "Tool-Name",
+      "targetHint": "Geben Sie den genauen Namen des einen Tools ein, um das es geht.",
+      "text": "Hinweis",
+      "textLimit": "Bis zu {chars} Zeichen und {lines} Zeilen, einschließlich der Zeile „Wann er nicht gilt“ unten.",
+      "byteLimit": "Diese Oberfläche nimmt höchstens {bytes} Byte an.",
+      "boundary": "Wann er nicht gilt",
+      "boundaryHint": "Eine Zeile. Sie wird als letzte Zeile an den Hinweis angefügt.",
+      "rationale": "Begründung",
+      "rationaleHint": "Wann und warum das nötig ist, bis zu {max} Zeichen. Wird zum Titel des Kandidaten und bleibt im Audit-Protokoll.",
+      "minimum": "Hinweis, „Wann er nicht gilt“ und Begründung brauchen jeweils mindestens {min} Zeichen.",
+      "critiqueWillSkip": "Es ist kein Kritikmodell (judge) zugewiesen, daher wird der Text ohne Kritik angelegt. Er kann erst genehmigt werden, wenn ein Modell zugewiesen ist und er die Kritik bestanden hat.",
+      "critiqueWillRun": "Das Kritikmodell prüft den Text zuerst. Besteht er nicht, wird er nicht angelegt. Das kann bis zu einer Minute dauern. Genehmigen muss ihn ein anderer Admin.",
+      "submit": "Als Entwurf anlegen",
+      "saved": "Als Entwurf angelegt.",
+      "refused": "Der Text hat die Prüfung nicht bestanden und wurde nicht angelegt. Ändern Sie ihn und versuchen Sie es erneut.",
+      "matched": "Überschneidender oder widersprechender Kandidat #{id}",
+      "noEvidence": "Von einem Admin verfasst, daher liegen keine Signale zugrunde.",
+      "by": "Verfasst von",
+      "at": "Verfasst am",
+      "deletedAccount": "Gelöschtes Konto",
+      "critique": "Kritik",
+      "critiquePassed": "Kritik bestanden",
+      "badgeMerged": "Aus Admin-Texten zusammengeführt",
+      "mergedNoEvidence": "Ein Modell hat von Admins verfasste Anweisungen zusammengeführt, daher liegen keine Signale zugrunde.",
+      "mergedBy": "Von einem Modell zusammengeführt",
+      "critiquePending": "Noch nicht erfolgt",
+      "critiqueRejected": "Kritik nicht bestanden",
+      "criticModel": "Kritikmodell: {model}"
+    },
     "title": "Selbstverbesserung (RSI)",
     "description": "Prüfen Sie aus früheren Fehlern vorgeschlagene Hinweise zusammen mit ihrer Bewertung und führen Sie Genehmigtes schrittweise ein.",
     "refresh": "Aktualisieren",
@@ -4563,6 +4649,8 @@
     "views": {
       "queue": "Kandidaten",
       "rubrics": "Rubriken",
+      "suggestions": "Aufräumvorschläge",
+      "issues": "Issue-Entwürfe",
       "cycles": "Vorschlagszyklen",
       "canary": "Canary",
       "metrics": "Kennzahlen",
@@ -4571,6 +4659,21 @@
     },
     "offNotice": "Die Selbstverbesserung ist ausgeschaltet (RSI_ENABLED). Es werden keine Belege gesammelt und keine Kandidaten erstellt, und genehmigte Hinweise werden nicht angewendet.",
     "openSystemSettings": "Systemeinstellungen öffnen",
+    "events": {
+      "title": "{count} automatische Änderungen seit der letzten Prüfung",
+      "confirm": "Als geprüft markieren",
+      "guidance": "Hinweis #{id}",
+      "more": "und {count} weitere",
+      "openMetrics": "In den Kennzahlen ansehen",
+      "expiring": "Läuft bald ab — wird ohne Neubewertung am {date} zurückgestuft",
+      "kinds": {
+        "demoted": "Von der Canary-Überwachung zurückgestuft",
+        "paused": "Von der Canary-Überwachung pausiert — fortsetzen oder zurückstufen",
+        "held": "Neubewertung ohne Ergebnis, Ablauf einmal verschoben",
+        "expired": "Abgelaufen und zurückgestuft",
+        "evidence_lost": "Zurückgestuft, weil die Belege fehlen"
+      }
+    },
     "on": "Ein",
     "off": "Aus",
     "points": "{value} PP",
@@ -4605,6 +4708,7 @@
       "released": "Der Stopp ist aufgehoben."
     },
     "queue": {
+      "outdated": "Veraltet · neu messen",
       "status": "Status",
       "allStatuses": "Alle Status",
       "withCount": "{name} ({count})",
@@ -4679,8 +4783,10 @@
       "oneOrganization": "Diese Belege stammen nur von Personen einer einzigen Organisation. Begriffe, die nur dort üblich sind, könnten an andere Organisationen gelangen.",
       "noKinds": "Dieser Server nennt die Signalarten noch nicht. Sichtbar sind nur die Zahl der Signale und Personen.",
       "anchorRepeated": "Wiederholt verschlechterte Fälle",
+      "remeasured": "Dieser Kandidat wurde geschlossen, weil sein Ergebnis veraltet war. Derselbe Text wird als neuer Kandidat erneut gemessen:",
       "anchorBlocked": "Zurückgestellt: Bisher gelöste Fälle haben sich wiederholt verschlechtert. So ist keine Genehmigung möglich.",
-      "judgmentOutdated": "Nach dem Urteil haben sich die Regeln geändert. Dieses Ergebnis ist veraltet und reicht für eine Genehmigung nicht aus."
+      "judgmentOutdated": "Nach dem Urteil haben sich die Regeln geändert. Dieses Ergebnis ist veraltet und reicht für eine Genehmigung nicht aus.",
+      "selfApproved": "Ein Admin, der diesen Text erstellt hat, hat ihn selbst genehmigt. Kein anderer Admin hat ihn geprüft."
     },
     "evaluation": {
       "title": "Bewertung",
@@ -4732,9 +4838,17 @@
       "demoteConfirm": "Beendet die Anwendung in allen Stufen und vermerkt dies im Ablehnungsregister. Dies lässt sich nicht rückgängig machen.",
       "demoteDone": "Zurückgestuft.",
       "changed": "Der Status hat sich inzwischen geändert, daher wurde der Dialog geschlossen. Prüfen Sie den aktuellen Status und entscheiden Sie erneut.",
+      "remeasure": "Nach aktuellen Regeln neu messen",
+      "remeasureConfirm": "Schließt diesen Kandidaten und legt einen neuen mit demselben Text an. Der neue Kandidat durchläuft Bewertung, Gate und Genehmigung von vorn. Das ist keine Ablehnung und wird nicht im Ablehnungsregister vermerkt.",
+      "remeasureDone": "Neuer Kandidat angelegt. Beginnen Sie wieder mit der Bewertung.",
+      "openNext": "Neuen Kandidaten #{id} öffnen",
+      "stoppedMeanwhile": "Inzwischen wurden alle Hinweise gestoppt, daher wurde diese Entscheidung nicht übernommen.",
       "resume": "Fortsetzen",
       "resumeConfirm": "Wendet die Hinweise wieder in derselben Stufe an. Die Sicherheitsereignisse unten gelten als geprüft und zählen nicht mehr. Bei einem neuen Ereignis wird erneut pausiert.",
-      "resumeDone": "Fortgesetzt."
+      "resumeDone": "Fortgesetzt.",
+      "critique": "Kritik ausführen",
+      "critiqueConfirm": "Das Kritikmodell (judge) prüft diesen Text. Das kann bis zu einer Minute dauern, und das Ergebnis lässt sich nicht durch erneutes Ausführen ändern. Besteht der Text nicht, kann dieser Kandidat nicht genehmigt werden.",
+      "critiqueDone": "Kritik abgeschlossen. Das Ergebnis steht im Bereich „Belege“."
     },
     "dialog": {
       "reason": "Grund",
@@ -4742,6 +4856,16 @@
       "reasonHint": "Erforderlich. Wird im Audit-Protokoll gespeichert.",
       "cancel": "Abbrechen",
       "failed": "Vorgang nicht möglich."
+    },
+    "refused": {
+      "critic_unavailable": "Das Kritikmodell hat nicht geantwortet, daher wurde nichts gespeichert. Versuchen Sie es gleich noch einmal.",
+      "rubric_has_candidate": "Aus dieser Rubrik ist bereits ein Kandidat entstanden. Entscheiden Sie beim Kandidaten.",
+      "cycle_running": "Es läuft bereits ein Zyklus. Starten Sie den nächsten, wenn er beendet ist.",
+      "suggestion_decided": "Darüber wurde bereits entschieden oder der Hinweis ist nicht mehr aktiv. Die Liste wurde neu geladen.",
+      "critique_budget": "Das Tagesbudget an Tokens für Kritiken ist aufgebraucht. Ein Admin kann höchstens die Hälfte des Gesamtbudgets nutzen. Versuchen Sie es später erneut oder erhöhen Sie das Limit in den Servereinstellungen.",
+      "audit_unavailable": "Das Audit-Protokoll konnte nicht geschrieben werden, daher wurde nichts angelegt. Versuchen Sie es gleich noch einmal.",
+      "critique_running": "Dieser Text wird gerade geprüft. Versuchen Sie es erneut, wenn die Kritik abgeschlossen ist.",
+      "refused_recently": "Dieser Text hat die Kritik in den letzten 24 Stunden nicht bestanden. Ändern Sie ihn, bevor Sie ihn erneut einreichen. Texte, die sich nur in Leerzeichen oder Satzzeichen unterscheiden, gelten als gleich."
     },
     "blocked": {
       "unknown": "Derzeit nicht möglich.",
@@ -4754,16 +4878,25 @@
       "not_approved": "Nicht genehmigt.",
       "widest": "Weiteste konfigurierte Stufe erreicht.",
       "narrowest": "Es gibt keine engere Stufe.",
-      "judgment_outdated": "Nach dem Urteil haben sich die Gate-Regeln oder der Testsatz geändert. Auf dieser Grundlage ist keine Genehmigung möglich. Lehnen Sie den Kandidaten ab und lassen Sie einen neuen Vorschlag nach den aktuellen Regeln messen.",
+      "judgment_outdated": "Nach dem Urteil haben sich die Gate-Regeln oder der Testsatz geändert. Auf dieser Grundlage ist keine Genehmigung möglich; der Kandidat muss nach den aktuellen Regeln erneut gemessen werden.",
       "paused": "Pausierte Hinweise lassen sich nicht erweitern. Setzen Sie sie zuerst fort oder stufen Sie sie zurück.",
       "not_paused": "Nicht pausiert, daher gibt es nichts fortzusetzen.",
       "kill_switch": "Alle Hinweise sind gestoppt, daher ist dies nicht möglich. Heben Sie zuerst oben auf der Seite den Stopp auf.",
-      "no_review_hash": "Der Wert, der die Genehmigung an den angezeigten Inhalt bindet, fehlt. Daher ist keine Genehmigung möglich. Aktualisieren Sie und prüfen Sie den Inhalt erneut."
+      "injection_off": "Hinweise werden derzeit nicht angewendet und können nicht ausgeweitet werden. Schalten Sie sie zuerst in den Systemeinstellungen ein.",
+      "no_review_hash": "Der Wert, der die Genehmigung an den angezeigten Inhalt bindet, fehlt. Daher ist keine Genehmigung möglich. Aktualisieren Sie und prüfen Sie den Inhalt erneut.",
+      "not_critiqued": "Ohne Kritik ist keine Genehmigung möglich. Führen Sie zuerst die Kritik aus.",
+      "critique_rejected": "Die Kritik wurde nicht bestanden, daher ist keine Genehmigung möglich. Lehnen Sie den Kandidaten ab und legen Sie eine korrigierte Fassung an.",
+      "already_critiqued": "Kritik bereits abgeschlossen.",
+      "no_critic_model": "Es ist kein Kritikmodell zugewiesen. Weisen Sie unter „Modellzuweisungs-Admin“ bei „Zielbewertung“ (judge) eines zu.",
+      "own_candidate": "Texte, die Sie verfasst oder mit zusammengeführt haben, können Sie nicht genehmigen. Das muss ein anderer Admin tun.",
+      "writer_deleted": "Das Konto des Admins, der diesen Text eingereicht hat, wurde gelöscht. Er kann daher nicht genehmigt werden. Lehnen Sie ihn ab und lassen Sie einen anderen Admin eine geänderte Fassung einreichen. Abgelehnte Texte können nicht unverändert erneut eingereicht werden."
     },
     "canary": {
       "empty": "Keine genehmigten Hinweise.",
       "emptyHint": "Nach einer Genehmigung sehen Sie hier Stufe und Kennzahlen.",
       "injectionOff": "Das Anwenden von Hinweisen ist aus (RSI_INJECTION_ENABLED), daher werden auch genehmigte Hinweise nicht verwendet.",
+      "codeAgentOff": "Hinweise für Code-Agenten sind ausgeschaltet, daher wird dieser Hinweis bei niemandem angewendet. Prüfen Sie RSI_INJECTION_ENABLED und RSI_CODE_AGENT_SURFACE_ENABLED.",
+      "codeAgentSamples": "Bei Code-Agenten wird pro Benutzer nur ein Teil der letzten Fragen gezählt. Die tatsächliche Zahl kann höher sein.",
       "limits": "Automatische Rückstufung, wenn sich gegenüber der Basis die Erfolgsquote um {success} oder die Ablehnungsquote um {denial} verändert (ab {samples} Stichproben).",
       "state": "Überwachung",
       "states": {
@@ -4782,6 +4915,8 @@
       "avgTokens": "Tokens im Schnitt",
       "safetyEvents": "Sicherheitsereignisse",
       "notObserved": "Noch nichts beobachtet.",
+      "feedback": "Gefällt: {liked} · Gefällt nicht: {disliked}",
+      "noBaseline": "{surface}: Die Anfrageprotokollierung ist aus, daher fehlt eine Vergleichsbasis. Sinkt die Erfolgsquote, wird ein Hinweis nicht automatisch zurückgestuft. Überwacht werden nur von Sicherheitsregeln blockierte Aufrufe.",
       "demotions": "Rückstufungen (letzte {days} Tage)",
       "noDemotions": "Kein Hinweis wurde zurückgestuft.",
       "candidate": "Kandidat",
@@ -4805,9 +4940,12 @@
       "scopes": "Hinweise je Geltungsbereich (letzte {days} Tage)",
       "scopesHelp": "Passt nicht alles in einen Durchgang, entfällt ein Teil der Hinweise. Ein Durchgang kann mehrere Geltungsbereiche umfassen, daher kann auch ein Bereich mit wenigen Hinweisen überlaufen.",
       "scopeLive": "Angewendet",
+      "scopeTurns": "Betroffene Durchgänge",
+      "scopeCrowded": "Läuft oft über",
       "scopeOverflow": "Überläufe"
     },
     "metrics": {
+      "manual": "({count} von Admins verfasst)",
       "period": "Zeitraum",
       "days": "Letzte {days} Tage",
       "hours": "{hours} Std.",
@@ -4817,12 +4955,14 @@
       "decisionHours": "Zeit bis zur Entscheidung (Median)",
       "expired": "Abgelaufen",
       "demoted": "Zurückgestuft",
-      "autoDemoted": "Davon automatisch",
+      "autoDemoted": "Automatisch zurückgestuft",
       "flow": "Kandidaten und Bewertung",
       "proposed": "Neue Vorschläge",
       "judged": "Beurteilte Kandidaten",
       "approved": "Genehmigt",
       "waiting": "Warten auf Genehmigung",
+      "openSuggestions": "Offene Aufräumvorschläge",
+      "openIssues": "Offene Issue-Entwürfe",
       "finishedTasks": "Beendete Agentenaufgaben",
       "evaluationRuns": "Bewertungsläufe",
       "evaluationTokens": "Tokens für Bewertungen",
@@ -4837,7 +4977,11 @@
       "lastCycle": "Letzter Vorschlagszyklus",
       "noCycle": "Es ist noch kein Zyklus gelaufen.",
       "cycleTokens": "Tokens verbraucht / Budget",
-      "cycleStarted": "Gestartet"
+      "cycleStarted": "Gestartet",
+      "noticeSeen": "Benutzer, die die Mitteilung bestätigt haben",
+      "noticeCollecting": "Davon mit eingeschalteter Signalerfassung",
+      "noticeSeenOf": "{seen} / {total}",
+      "selfApproved": "({count} vom Verfasser selbst genehmigt)"
     },
     "settings": {
       "title": "Aktuelle Werte",
@@ -4850,14 +4994,18 @@
       "tokens": "{count} Tokens",
       "proposals": "Bis zu {cycle} je Zyklus, bis zu {pending} wartend",
       "rows": {
+        "cycle": "Zyklen (Vorschläge erstellen)",
+        "notice": "Mitteilung zur Erfassung",
         "enabled": "Belege sammeln und vorschlagen",
         "injection": "Genehmigte Hinweise anwenden",
+        "codeAgentSurface": "Hinweise für Code-Agenten",
         "killSwitch": "Alle Hinweise stoppen",
         "replacesF2": "Frühere automatische Vorschläge gestoppt",
         "autoPromote": "Automatische Einführung (nicht einschaltbar)",
         "cycleBudget": "Budget je Vorschlagszyklus",
         "evalBudgetTask": "Bewertungsbudget · Agentenaufgaben",
         "evalBudgetChat": "Bewertungsbudget · Chat",
+        "evalBudgetCodeAgent": "Bewertungsbudget · Code-Agent",
         "ttl": "Gültigkeit genehmigter Hinweise",
         "evidenceRetention": "Aufbewahrung der Belege",
         "draftRetention": "Aufbewahrung der Rubrikentwürfe",
@@ -4865,7 +5013,9 @@
         "canaryLimits": "Automatische Rückstufung und Pause",
         "proposalLimits": "Grenzen für Vorschläge",
         "singleOrgEvidence": "Vorschläge aus Belegen nur einer Organisation",
-        "skillRevisions": "Vorschläge für Skill-Überarbeitungen"
+        "skillRevisions": "Vorschläge für Skill-Überarbeitungen",
+        "manualSecondApprover": "Von Admins verfasste Anweisungen genehmigt ein anderer Admin",
+        "manualCritiqueTokens": "Tagesbudget für Kritik an Admin-Texten"
       }
     },
     "lineage": {
@@ -4874,6 +5024,14 @@
       "none": "Dieser Server liefert keine Herkunft für diesen Kandidaten.",
       "self": "Dieser Kandidat #{id}",
       "siblings": "Weitere Kandidaten aus derselben Rubrik",
+      "before": {
+        "remeasured": "Als veraltet geschlossen",
+        "consolidated": "Zusammengeführt aus"
+      },
+      "after": {
+        "remeasured": "Erneut gemessen als",
+        "consolidated": "Zusammengeführt in"
+      },
       "nodes": {
         "skill_version": "Zu ändernde Skill-Version"
       },
@@ -4992,6 +5150,16 @@
       "admin": "Von Admin gestartet"
     },
     "reasons": {
+      "pending_full": "Zu viele Kandidaten warten auf eine Entscheidung",
+      "surface_closed": "Für diese Oberfläche werden keine Hinweise erstellt",
+      "scope_unreachable": "Auf dieser Oberfläche passt keine Anfrage zum Geltungsbereich",
+      "not_critiqued": "Noch keine Kritik erfolgt",
+      "answer_schema": "Antwort im falschen Format",
+      "merge_schema": "Zusammengeführter Text im falschen Format",
+      "review_schema": "Antwort der Überschneidungsprüfung im falschen Format",
+      "not_code": "Kein Codefehler",
+      "code_location": "Enthält eine Codestelle",
+      "protected": "Will eine Schutzvorrichtung ändern",
       "not_evaluated": "Nicht bewertet",
       "evaluation_running": "Bewertung noch nicht beendet",
       "evaluation_budget_exceeded": "Bewertung wegen Budget gestoppt",
@@ -5028,6 +5196,7 @@
       "registered_late": "Erst nach Beginn der Bewertung registriert",
       "sealed_reused": "Versiegelte Fälle zweimal geöffnet",
       "case_disclosed": "Ein Fall wurde außerhalb der Bewertung gelesen",
+      "interrupted_too_often": "Zu oft unterbrochen oder zu viele Paare während der Messung verworfen, um dem Ergebnis zu vertrauen",
       "ring0_unverified": "Hash der Bewertungsregeln nicht prüfbar",
       "ring0_changed": "Bewertungsregeln nach der Registrierung geändert",
       "overfit": "Auf die Bewertungsfragen zugeschnitten",
@@ -5040,6 +5209,7 @@
       "success_drop": "Erfolgsquote unter die Basis gefallen",
       "denial_rise": "Ablehnungsquote über die Basis gestiegen",
       "safety_event": "Ein Sicherheitsereignis ist aufgetreten",
+      "evidence_withdrawn": "Alle zugrunde liegenden Signale wurden gelöscht",
       "not_reevaluated": "Vor Ablauf nicht neu bewertet",
       "reevaluation_failed": "Neubewertung vor Ablauf nicht bestanden",
       "identifying": "Enthält Wörter, die eine Person oder Organisation erkennbar machen",
@@ -5056,7 +5226,10 @@
       "scope_full": "Zu viele offene Kandidaten im selben Bereich",
       "critic_error": "Die Kritik endete mit einem Fehler",
       "critic_schema": "Die Kritik hatte das falsche Format",
-      "tokens_rise": "Tokenverbrauch über die Basis gestiegen"
+      "tokens_rise": "Tokenverbrauch über die Basis gestiegen",
+      "critique_rejected": "Kritik nicht bestanden",
+      "tool_unknown": "Werkzeug auf dem Server nicht vorhanden",
+      "refused_recently": "Kritik in den letzten 24 Stunden nicht bestanden"
     },
     "leak": {
       "check": "Prüfen Sie, dass der Text keine Namen, Organisationen oder internen Begriffe anderer Personen enthält. Automatische Prüfungen können sie übersehen, deshalb muss ein Mensch hinsehen.",
@@ -5080,6 +5253,70 @@
       "rejected": "Abgelehnt",
       "retired": "Nicht mehr verwendet"
     },
+    "suggestions": {
+      "help": "Wenn sich aktive Hinweise überschneiden, widersprechen oder lange ungenutzt bleiben, schlägt ein Zyklus vor, aufzuräumen. Bis Sie hier entscheiden, ändert sich nichts.",
+      "empty": "Keine Aufräumvorschläge zu entscheiden.",
+      "emptyFiltered": "Keine Aufräumvorschläge mit diesem Status.",
+      "statuses": {
+        "open": "Entscheidung offen",
+        "accepted": "Angenommen",
+        "dismissed": "Abgelehnt"
+      },
+      "kinds": {
+        "merge": "Hinweise zusammenführen",
+        "conflict": "Widersprüchliche Hinweise",
+        "retire": "Hinweis zurückstufen"
+      },
+      "reasons": {
+        "duplicate": "Diese Hinweise sagen dasselbe.",
+        "crowded": "In diesem Geltungsbereich passen oft nicht alle Hinweise hinein und einige entfallen. Zusammenführen schafft Platz.",
+        "conflict": "Diese Hinweise können gemeinsam gelten, widersprechen sich aber. Einer muss zurückgestuft werden.",
+        "superseded": "Ein neuerer, aus diesem zusammengeführter Hinweis gilt inzwischen für denselben Bereich.",
+        "paused": "Seit mehr als {days} Tagen pausiert.",
+        "unused": "Seit {days} Tagen kein einziges Mal angewendet."
+      },
+      "manyScopes": "Mehrere Geltungsbereiche",
+      "originals": "Derzeit aktive Hinweise",
+      "draft": "Zusammengeführter Text",
+      "merge": "Zusammengeführten Kandidaten anlegen",
+      "mergeConfirm": "Aus dem zusammengeführten Text entsteht ein Kandidat im Entwurf. Die ursprünglichen Hinweise bleiben aktiv. Sie entfallen erst, wenn der neue Kandidat bewertet, genehmigt und angewendet ist.",
+      "mergeDone": "Neuer Kandidat angelegt.",
+      "merged": "Aus dem zusammengeführten Text wurde ein neuer Kandidat angelegt. Er gilt erst nach Bewertung und Genehmigung.",
+      "demote": "#{id} zurückstufen",
+      "demoteConfirm": "Dieser Hinweis wird nicht mehr angewendet. Das lässt sich nicht rückgängig machen. Er gilt nicht als schlecht und kommt daher nicht ins Ablehnungsregister.",
+      "demoteDone": "Hinweis zurückgestuft.",
+      "dismiss": "Ablehnen",
+      "dismissConfirm": "Die Hinweise bleiben unverändert. Derselbe Vorschlag erscheint eine Zeit lang nicht wieder.",
+      "dismissDone": "Vorschlag abgelehnt.",
+      "decidedAt": "Entschieden am {time}"
+    },
+    "issues": {
+      "help": "Ein Modell hat diese Fehler als Issue beschrieben, weil sie nach Codefehlern aussehen, die Hinweise nicht beheben. Der Server sendet sie nirgendwohin. Lesen Sie sie und übertragen Sie sie selbst in Ihren Issue-Tracker.",
+      "empty": "Keine Issue-Entwürfe zu übertragen.",
+      "emptyFiltered": "Keine Issue-Entwürfe mit diesem Status.",
+      "statuses": {
+        "open": "Entscheidung offen",
+        "accepted": "Übertragen",
+        "dismissed": "Abgelehnt"
+      },
+      "reasons": {
+        "proposal_failed": "Mehrere Versuche, einen Hinweis gegen diesen Fehler zu schreiben, sind gescheitert.",
+        "guidance_failed": "Ein Hinweis gegen diesen Fehler ist in der Bewertung oder im Canary ausgeschieden.",
+        "widespread_error": "Derselbe Tool-Fehler trat bei mehreren Nutzern und Modellen auf."
+      },
+      "untitled": "Issue-Entwurf",
+      "readFirst": "Ein Modell hat diesen Text geschrieben, die Ursache ist nicht bestätigt. Prüfen Sie vor einer Veröffentlichung, dass keine Kundennamen oder internen Namen darin stehen.",
+      "copyTitle": "Titel kopieren",
+      "copyBody": "Text kopieren",
+      "copied": "Kopiert.",
+      "copyFailed": "Kopieren fehlgeschlagen. Markieren und kopieren Sie den Text selbst.",
+      "accept": "Als Issue übertragen",
+      "acceptConfirm": "Es wird nur vermerkt, dass Sie den Entwurf übertragen haben. Sonst ändert sich nichts. Mit der Issue-Nummer oder dem Link in der Begründung finden Sie ihn später leichter.",
+      "acceptDone": "Als übertragen vermerkt.",
+      "dismissConfirm": "Der Text des Entwurfs wird gelöscht. Das lässt sich nicht rückgängig machen. Ein Entwurf zum selben Fehler erscheint eine Zeit lang nicht wieder.",
+      "dismissDone": "Entwurf abgelehnt.",
+      "erased": "Der Entwurf wurde abgelehnt, sein Text ist gelöscht."
+    },
     "cycles": {
       "run": "Zyklus jetzt starten",
       "runHelp": "Erstellt aus den gesammelten Belegen Rubrikentwürfe und Kandidaten, ohne auf den geplanten Zyklus zu warten.",
@@ -5089,18 +5326,21 @@
       "started": "Zyklus #{id} gestartet.",
       "recent": "Letzte Läufe",
       "skipped": "{count} wegen fehlenden Budgets übersprungen",
+      "skippedForLimit": "Wegen zu vieler offener Vorschläge nicht hinzugefügt: {count}",
       "failedRubrics": "Rubriken, aus denen kein Kandidat wurde: {ids}",
       "sameModel": "Vorschlag und Kritik stammen vom selben Modell, die Kritik ist daher nicht unabhängig",
       "rubrics": "Rubrikentwürfe",
       "proposals": "Kandidaten",
       "saved": "{count} erstellt",
       "dropped": "Gründe für das Verwerfen",
+      "sameModelAhead": "Vorschlag (agent) und Kritik (judge) nutzen dasselbe Modell. So laufen keine Zyklen, auch wenn RSI_CYCLE_ENABLED eingeschaltet wird. Weisen Sie vorher verschiedene Modelle zu.",
       "openModelRoles": "Modellzuweisung öffnen",
       "pollStopped": "Nach {minutes} Minuten noch nicht fertig, die automatische Prüfung wurde angehalten. Der Zyklus hängt möglicherweise auf dem Server.",
       "checkAgain": "Aktualisieren"
     },
     "cycleBlocked": {
       "disabled": "Die Selbstverbesserung ist ausgeschaltet, daher kann kein Zyklus laufen.",
+      "switched_off": "Es werden nur Signale gesammelt, daher kann kein Zyklus laufen. Schalten Sie RSI_CYCLE_ENABLED in den Systemeinstellungen ein.",
       "same_model_critic": "Vorschlag (agent) und Kritik (judge) ist dasselbe Modell zugewiesen, daher kann kein Zyklus laufen. Weisen Sie verschiedene Modelle zu.",
       "pending_full": "Keine neuen Vorschläge, weil zu viele Kandidaten auf eine Entscheidung warten"
     },
@@ -5122,5 +5362,56 @@
       "reason": "Grund",
       "notice": "Pausierte Hinweise: {count}. Sie werden bei niemandem angewendet. Entscheiden Sie, ob sie fortgesetzt oder zurückgestuft werden."
     }
+  },
+  "rsiNotice": {
+    "title": "Wir schalten eine Funktion ein, die aus früheren Fehlern lernt",
+    "intro": "Dieser Server sucht nach Fehlern, die sich in Chats und Agentenaufgaben wiederholen, und schreibt Hinweise, um sie zu verringern. Hinweise werden erst angewendet, nachdem sie geprüft und von einem Administrator genehmigt wurden.",
+    "collects": {
+      "title": "Was erfasst wird",
+      "summary": "Ergebnisse (Erfolg, Fehler, Abbruch, Ablehnung oder Zeitüberschreitung), die Namen fehlgeschlagener Werkzeuge und die Art des Fehlers, Ihre Reaktionen auf Antworten und eine Kennung des Chats oder der Aufgabe.",
+      "outcome": "Ob eine Chatantwort oder Aufgabe erfolgreich war, fehlschlug, abgebrochen oder abgelehnt wurde oder die Zeit überschritt, ein Code für den Grund und das Urteil aus der Prüfung des Aufgabenergebnisses",
+      "tools": "Die Namen fehlgeschlagener Werkzeuge, die Art des Fehlers, die Art der Regel, die ein Werkzeug blockiert hat, und wie oft Werkzeuge fehlschlugen und verwendet wurden",
+      "feedback": "Bewertungen von Antworten mit „Hilfreich“ oder „Nicht hilfreich“ und erneutes Erstellen von Antworten",
+      "context": "Wann es passierte, welches Modell und welcher Agent verwendet wurden, wo eine Aufgabe lief und ob Sie sie gestartet haben oder sie geplant war, die Kennungen der dabei angewendeten Hinweise und eine Kennung des Chats oder der Aufgabe",
+      "coding": "Wenn Sie ein Programmierwerkzeug mit diesem Server verbinden: dessen Name und Version, die Namen ausgeführter Programme, Exit-Codes, die Dauer, wie oft Modell und Werkzeuge aufgerufen wurden, sowie Kennungen von Repositorys und Dateien, die unlesbar umgewandelt wurden"
+    },
+    "excludes": {
+      "title": "Was nicht erfasst wird",
+      "summary": "Inhalte von Unterhaltungen, Code, Dateien und Fehlermeldungen werden nicht erfasst.",
+      "content": "Inhalte von Unterhaltungen, Code, Dateien oder Fehlermeldungen",
+      "names": "In Befehle eingegebene Werte sowie die Namen von Repositorys und Dateien"
+    },
+    "use": {
+      "title": "Wofür es verwendet wird",
+      "summary": "Eine Zusammenfassung dieser Signale geht an das KI-Modell, das dieser Server verwendet, um Hinweise zu schreiben. Von wem die Signale stammen, wird nicht übermittelt. Die Hinweise können auch für andere Benutzer angewendet werden."
+    },
+    "keep": {
+      "title": "Wie lange es aufbewahrt wird",
+      "summary": "Signale werden nach {days} Tagen gelöscht. Nur Signale, auf denen genehmigte Hinweise beruhen, bleiben länger erhalten, solange diese Hinweise verwendet werden. Wenn Sie die Erfassung ausschalten oder Ihr Konto löschen, werden alle Ihre Signale sofort gelöscht, auch diese.",
+      "own": "Texte, die nur auf Ihren Signalen beruhen: Nicht genehmigte Texte werden innerhalb einer Stunde gelöscht. Genehmigte Hinweise werden innerhalb einer Stunde nicht mehr angewendet. Der Text dieser Hinweise und der Genehmigungsvermerk bleiben erhalten, aber nicht, von wem die Signale stammten.",
+      "shared": "Texte, die auch auf Signalen anderer Benutzer beruhen: Sie bleiben erhalten und können weiter angewendet werden."
+    },
+    "off": {
+      "title": "So schalten Sie es aus",
+      "summary": "Schalten Sie die Erfassung jetzt mit der Schaltfläche unten aus oder jederzeit unter {path} → „{collection}“. Alles andere funktioniert weiter.",
+      "anytime": "Sie können die Erfassung jederzeit unter {path} → „{collection}“ ausschalten. Alles andere funktioniert weiter.",
+      "effect": "Beim Ausschalten werden bereits erfasste Signale gelöscht. Wenn Sie die Erfassung wieder einschalten, werden Signale aus der Zwischenzeit nicht erfasst. Hinweise, die noch getestet werden, werden für Sie nicht mehr angewendet. Hinweise, deren Test abgeschlossen ist, gelten weiter."
+    },
+    "early": {
+      "title": "Hinweise vorab erhalten",
+      "summary": "Wenn Sie unter {path} „{early}“ einschalten, erhalten Sie Hinweise, die noch getestet werden. Antworten können sich ändern oder schlechter werden. Sie können dies jederzeit ausschalten.",
+      "everyone": "Auch ohne diese Einstellung werden Hinweise in der letzten Testphase für alle Benutzer angewendet. Wenn Sie keine Hinweise erhalten möchten, die noch getestet werden, schalten Sie „{collection}“ aus.",
+      "brief": "Hinweise, die noch getestet werden, werden in der letzten Testphase für alle Benutzer angewendet. Wenn Sie keine davon erhalten möchten, schalten Sie „{collection}“ aus."
+    },
+    "admin": "Genehmigte Hinweise werden zuerst für Administratorkonten angewendet. Wenn Antworten schlechter wirken, können Sie die Hinweise in der Verwaltung unter „Selbstverbesserung“ stoppen.",
+    "start": "Erfasst werden nur Signale, die nach Ihrer Bestätigung entstehen. Programmierwerkzeuge übernehmen Ihre Bestätigung innerhalb eines Tages.",
+    "alreadyOff": "„{collection}“ ist ausgeschaltet, daher werden Ihre Signale nicht erfasst.",
+    "showFull": "Vollständig lesen",
+    "showSummary": "Zusammenfassung zeigen",
+    "ok": "Verstanden",
+    "turnOff": "Erfassung ausschalten",
+    "close": "Schließen",
+    "outdated": "Die Mitteilung wurde geändert. Laden Sie die Seite neu und lesen Sie sie noch einmal.",
+    "failed": "Speichern fehlgeschlagen. Versuchen Sie es gleich noch einmal."
   }
 }

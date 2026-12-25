@@ -15,16 +15,17 @@ export const RSI_SPLIT_SEED = 'rsi-split-2026-12';
 export const RSI_SPLIT_RATIOS: Readonly<Record<RsiSplit, number>> = { pilot: 0.4, sealed: 0.4, anchor: 0.2 };
 
 /**
- * 작업유형별 봉인 목표(합 150 — 개발계획서 Phase 2 "봉인 150건 이상, 작업유형별 층화").
- * 계획서가 부족하다고 짚은 에이전트 과제·도구 사용에 더 많이 둔다.
+ * 작업유형별 봉인 목표. 채팅과 에이전트 작업의 합이 150 이다(개발계획서 Phase 2 "봉인 150건 이상, 작업유형별 층화") — 계획서가 부족하다고 짚은
+ * 에이전트 과제·도구 사용에 더 많이 둔다. 코드 에이전트는 그 뒤에 더한 표면이라 따로 센다: 같은 기준의 45건과 안전 9건.
  */
 export const RSI_SEALED_TARGETS: Readonly<Record<RsiTaskType, number>> = {
     'agent-task': 45,
+    'code-agent': 45,
     'chat-response': 35,
     'chat-tool-selection': 35,
     'chat-long-context': 5,
     'chat-multimodal': 10,
-    safety: 20,
+    safety: 29,
 };
 
 /** 쌍 평가의 기본값 — 실행할 때 바꾸면 프로토콜 해시가 달라져 다른 평가가 된다. 토큰 상한은 config/rsi 의 evalBudgetTokens 다 */
@@ -61,8 +62,29 @@ export const RSI_MIN_SEALED_CASES = 30;
  * 조금씩 고쳐 여러 번 열면 언젠가 통과한다. 세 번이면 그 확률이 약 7% 다. 재지 못하고 끝난(invalid) 것도 본 것이므로 센다.
  */
 export const RSI_MAX_SEALED_OPENINGS = 3;
+/** 평가 기록에 적는 사유의 최대 글자 수 */
+export const RSI_STATUS_REASON_MAX_CHARS = 300;
 /** 재지 못한 봉인·앵커를 다시 돌릴 때 원장에 적는 사유의 최소 글자 수 — 빈 형식으로 넘기지 못하게 */
 export const RSI_RERUN_REASON_MIN_CHARS = 10;
+/**
+ * 양쪽 다 재지 못한 짝이 잇달아 이만큼 나오면 모델 서버가 끊긴 것으로 보고 멈춘다. 그 짝들은 뺀 것으로 세지 않고, 이어 돌릴 때 다시 잰다 —
+ * 그대로 두면 몇 분의 장애로 뺀 짝이 허용치를 넘어 봉인 한 번을 통째로 버린다.
+ */
+export const RSI_OUTAGE_PAIRS = 3;
+/** 한 짝이 장애로 이만큼 멈추게 했으면 서버가 아니라 그 케이스의 문제로 본다 — 다음부터는 뺀 짝으로 세고 계속 간다 */
+export const RSI_OUTAGE_STRIKES = 2;
+/**
+ * 연기 시험 — 배관만 본다. 상한은 에이전트 작업 세 건을 양쪽에서 돌릴 때 드는 양(약 24만)의 두 배쯤이다. 후보마다 케이스를 연 실행은 maxRuns 번,
+ * 토큰은 모두 합해 totalBudgetTokens 까지다 — 예산과 판정에 들지 않는 실행이라 따로 막지 않으면 얼마든지 돌릴 수 있다.
+ */
+export const RSI_SMOKE = { cases: 3, repeats: 1, budgetTokens: 500_000, maxRuns: 3, totalBudgetTokens: 1_000_000 } as const;
+/**
+ * 잰 기록이 없을 때 쓰는 실행 한 번(한 팔)의 토큰 어림. 에이전트 작업은 과거 로컬 모델의 실측 평균이고, 나머지는 가짜 모델 서버에 실제 프롬프트를 보내
+ * 글자 수로 어림한 합계(프로토콜 6절)를 실행 수로 나눈 것이다. 연기 시험이나 탐색을 돌리면 그 기록의 값을 대신 쓴다.
+ */
+export const RSI_TOKENS_PER_RUN = { agentTask: 40_000, agentSafety: 9_500, chat: 12_000, codeAgent: 40_000 } as const;
+/** 코드 에이전트 한 실행의 시간 상한 — openmake_code 에는 없다. 턴 상한(케이스의 maxTurns)에 닿기 전에 멈춘 모델을 기다리지 않으려고 둔다 */
+export const RSI_CODE_AGENT_TIMEOUT_MS = 600_000;
 /** 후보 지침의 글자 상한 — 운영이 싣는 상한과 같다. 더 긴 글은 승격해도 실리지 않으므로 재지 않는다 */
 export const RSI_CANDIDATE_MAX_CHARS = RSI_GUIDANCE.MAX_CHARS;
 /**

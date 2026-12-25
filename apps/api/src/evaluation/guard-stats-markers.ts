@@ -64,5 +64,5 @@ export const GUARD_SCHEDULE_MARKERS = {
 /** 한 번에 읽는 스텝 행 수 — 본문(최대 약 8천 자)을 통째로 읽으므로 나눠 읽는다. OMK_EVAL_GUARD_STATS_BATCH */
 export const GUARD_STATS_BATCH_ROWS = Number(process.env.OMK_EVAL_GUARD_STATS_BATCH) || 2000;
 
-/** 서버 재시작 정리가 남기는 전이 사유(data/models/schema-initializer) — 이 전이가 있는 작업은 실패 통계에서 따로 센다. */
+/** 서버 재시작 정리가 남기는 전이 사유(data/models/interrupted-work) — 이 전이가 있는 작업은 실패 통계에서 따로 센다. */
 export const GUARD_RESTART_EVENT_REASON = 'server restarted';

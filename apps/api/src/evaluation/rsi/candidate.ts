@@ -5,6 +5,7 @@
  */
 import { createHash } from 'crypto';
 import { z } from 'zod';
+import { CLIENT_GUIDANCE_LIMITS, flattenNote } from './code-agent-contract';
 import { RSI_CANDIDATE_MAX_CHARS } from './settings';
 import { RSI_SURFACES, RSI_TASK_TYPES, type RsiCaseFilter } from './split-types';
 
@@ -21,7 +22,9 @@ const candidateSchema = z.object({
     taskTypes: z.array(z.enum(RSI_TASK_TYPES)).min(1).optional(),
     /** 시스템 프롬프트에 더할 지침 */
     instruction: z.string().trim().min(1).max(RSI_CANDIDATE_MAX_CHARS),
-}).strict();
+}).strict().refine(({ surfaces, instruction }) => !surfaces.includes('code_agent') || Buffer.byteLength(flattenNote(instruction)) <= CLIENT_GUIDANCE_LIMITS.itemBytes, {
+    path: ['instruction'], message: `openmake_code 는 ${CLIENT_GUIDANCE_LIMITS.itemBytes} 바이트(한국어 약 340자)를 넘는 지침을 싣지 않는다 — 재도 기준과 같은 것을 재게 된다`,
+});
 
 export type RsiCandidate = z.infer<typeof candidateSchema>;
 

@@ -1,5 +1,5 @@
 /** 앵커만 반복을 늘리기 — 앵커 반복을 따로 받는 게이트(2판)에서만 켜지고, 계획·실행·기록·예산 어림이 같은 수를 쓰는지. */
-import { runControl, MemoryEvaluationStore } from '../controls';
+import { CONTROL_RUN, runControl, MemoryEvaluationStore } from '../controls';
 import type { RsiCandidate } from '../candidate';
 import type { ArmExecutor } from '../paired-runner';
 import { RSI_EVAL_DEFAULTS } from '../settings';
@@ -23,7 +23,7 @@ function setup() {
     const store = new MemoryEvaluationStore();
     let n = 0;
     const deps = (): EvaluationDeps => ({
-        execute: better, store, ledger: { record: async () => undefined, listOpenings: async () => [] }, preregister: async () => undefined, runId: `r${++n}`, gitHash: null,
+        execute: better, store, ledger: { record: async () => undefined, listOpenings: async () => [] }, preregister: async () => undefined, runId: `r${++n}`, ...CONTROL_RUN,
     });
     return { store, deps };
 }

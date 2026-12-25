@@ -39,7 +39,8 @@
       "addonsAdmin": "Server modules",
       "extensionsAdmin": "Extension installations"
     },
-    "pendingApprovals": "{count} approvals pending"
+    "pendingApprovals": "{count} approvals pending",
+    "rsiUnread": "{count} unreviewed self-improvement events"
   },
   "activity": {
     "title": "Activity",
@@ -308,17 +309,22 @@
       "notAccepting": "New participants are not being accepted right now. If you turn this off, you can't turn it back on until they are.",
       "failed": "Couldn't change this. Try again in a moment.",
       "collectionOff": "Turn on improvement signals to take part.",
-      "collectionOffJoined": "Improvement signals are off, so you aren't receiving guidance that is still being tested. You will again once you turn them on."
+      "collectionOffJoined": "Improvement signals are off, so you aren't receiving guidance that is still being tested. You will again once you turn them on.",
+      "noticeUnseen": "Confirm the signal collection notice to join.",
+      "noticeUnseenJoined": "You haven't confirmed the signal collection notice, so you are not receiving guidance that is still being tested. You will receive it again once you confirm."
     },
     "rsiCollection": {
       "title": "Improvement signals",
-      "description": "Collects signals from your chats and agent tasks to write guidance that reduces past failures. The text of your conversations and code is not collected. Only outcomes such as success, failure or cancellation, tool names, error types and counts are kept, for a set period (90 days by default). Turning this off also deletes the signals already collected.",
+      "description": "Collects signals from your chats and agent tasks to write guidance that reduces past failures. The text of your conversations and code is not collected. Only outcomes such as success, failure or cancellation, tool names, error types and counts are kept, for a set period. Turning this off also deletes the signals already collected.",
+      "retention": "Signals are kept for {days} days.",
       "inactive": "This server isn't collecting signals right now. You can still set this in advance.",
       "confirmTitle": "Turn off signal collection?",
-      "confirm": "The signals collected so far are deleted. This can't be undone.\nGuidance based only on your signals is deleted within an hour, and you stop receiving guidance that is still being tested.\nIf you turn this back on, signals from the time it was off are not collected.",
+      "confirm": "The signals collected so far are deleted. This can't be undone.\nGuidance based only on your signals stops being applied, and you stop receiving guidance that is still being tested.\nIf you turn this back on, signals from the time it was off are not collected.",
       "turnOff": "Turn off and delete",
       "turnedOff": "Signal collection is off. Signals deleted: {count}.",
-      "failed": "Couldn't change this. Try again in a moment."
+      "failed": "Couldn't change this. Try again in a moment.",
+      "readNotice": "Read full notice",
+      "noticeUnseen": "Your signals are not collected yet because you haven't confirmed the notice."
     }
   },
   "apiAccess": {
@@ -345,7 +351,7 @@
       "dismiss": "Dismiss",
       "copyKey": "Copy key",
       "copied": "Copied",
-      "bridgeHint": "This key only connects the desktop app and the CLI. Enter it in the desktop app settings or in the CLI login (openmake-code login). It cannot call the inference API.",
+      "bridgeHint": "This key only connects the desktop app and the CLI. Enter it in the desktop app settings or in the CLI login (openmake-code login). It cannot call the inference API. You can get the app and the CLI from the <link>desktop app page</link>.",
       "curlTitle": "Quick start (curl)",
       "copyCurl": "Copy curl"
     },
@@ -439,12 +445,30 @@
         "confirm": "Start dictation"
       },
       "errors": {
-        "denied": { "message": "Can't use the microphone", "detail": "Allow the microphone in the site settings next to the address bar, then try again." },
-        "noMic": { "message": "No microphone found", "detail": "Check that a microphone is connected." },
-        "network": { "message": "Couldn't reach the speech recognition service", "detail": "Check your internet connection and try again." },
-        "noSpeech": { "message": "No speech detected, so dictation stopped", "detail": "Press the button again and start speaking." },
-        "language": { "message": "This browser doesn't support dictation in the current language", "detail": "Try another browser or change the display language." },
-        "failed": { "message": "Couldn't start dictation", "detail": "Try again in a moment." }
+        "denied": {
+          "message": "Can't use the microphone",
+          "detail": "Allow the microphone in the site settings next to the address bar, then try again."
+        },
+        "noMic": {
+          "message": "No microphone found",
+          "detail": "Check that a microphone is connected."
+        },
+        "network": {
+          "message": "Couldn't reach the speech recognition service",
+          "detail": "Check your internet connection and try again."
+        },
+        "noSpeech": {
+          "message": "No speech detected, so dictation stopped",
+          "detail": "Press the button again and start speaking."
+        },
+        "language": {
+          "message": "This browser doesn't support dictation in the current language",
+          "detail": "Try another browser or change the display language."
+        },
+        "failed": {
+          "message": "Couldn't start dictation",
+          "detail": "Try again in a moment."
+        }
       }
     },
     "disclaimer": "OpenMake can make mistakes. Check the sources for important information.",
@@ -2889,6 +2913,11 @@
     "notPublished": "No installers are published on this server. Please contact your administrator.",
     "loadFailed": "Could not load installer information.",
     "retry": "Retry",
+    "cli": {
+      "title": "Terminal CLI",
+      "description": "openmake-code runs in your terminal. On the release page, download the openmake-code file for your computer. To log in (openmake-code login), use a key for connecting the desktop app and the CLI.",
+      "open": "Open latest release"
+    },
     "install": {
       "title": "Installation",
       "native": "macOS: Open the dmg and move the app to the Applications folder. If a warning appears on first launch, go to System Settings → Privacy & Security → Open Anyway.",
@@ -2930,11 +2959,27 @@
       "back": "Back to Create",
       "open": "Create",
       "openAria": "Create {name}",
-      "skill": { "title": "Skill", "description": "Bundle a repeated task with instructions and examples. Write one, upload a file, or generate it with AI." },
-      "plugin": { "title": "Publish a plugin", "description": "Bundle your skills, agents, and MCP settings and publish them to this server's gallery." },
-      "mcp": { "title": "Connect an MCP server", "description": "Connect internal tools by address or command." },
-      "agent": { "title": "Custom agent", "description": "Create an agent with preset instructions and tools." },
-      "import": { "title": "Import from an address", "description": "Paste a GitHub repository, MCP server address, or package name to install.", "action": "Enter address" }
+      "skill": {
+        "title": "Skill",
+        "description": "Bundle a repeated task with instructions and examples. Write one, upload a file, or generate it with AI."
+      },
+      "plugin": {
+        "title": "Publish a plugin",
+        "description": "Bundle your skills, agents, and MCP settings and publish them to this server's gallery."
+      },
+      "mcp": {
+        "title": "Connect an MCP server",
+        "description": "Connect internal tools by address or command."
+      },
+      "agent": {
+        "title": "Custom agent",
+        "description": "Create an agent with preset instructions and tools."
+      },
+      "import": {
+        "title": "Import from an address",
+        "description": "Paste a GitHub repository, MCP server address, or package name to install.",
+        "action": "Enter address"
+      }
     },
     "description": "Install and manage plugins, skills, and MCP servers."
   },
@@ -4203,7 +4248,7 @@
     "slots": {
       "agent": {
         "title": "Agent tasks",
-        "description": "Model that runs background agent tasks"
+        "description": "Model that runs background agent tasks. The server-wide assignment also drafts self-improvement (RSI) candidates."
       },
       "spawn": {
         "title": "Parallel sub-agents",
@@ -4215,7 +4260,7 @@
       },
       "judge": {
         "title": "Goal judgment",
-        "description": "Model that judges whether an agent task is complete"
+        "description": "Model that judges whether an agent task is complete. The server-wide assignment also critiques self-improvement (RSI) candidates."
       },
       "code": {
         "title": "Code & review",
@@ -4275,7 +4320,7 @@
       },
       "text_embed": {
         "title": "Embeddings",
-        "description": "Embedding model for indexing and searching documents (projects) — external models run on the user's own API key, and local models can also be selected. A changed model applies to new projects; existing projects change only after “Re-index”"
+        "description": "Embedding model for indexing and searching documents (projects) — external models run on the user's own API key, and local models can also be selected. It can also re-order web search results (without an assignment, results keep their order). Tools for agent tasks are picked by keywords by default; this model picks them only when the server administrator has turned on embedding-based selection. A changed model applies to new projects; existing projects change only after “Re-index”"
       }
     }
   },
@@ -4556,6 +4601,47 @@
     }
   },
   "adminRsi": {
+    "write": {
+      "open": "Write a candidate",
+      "close": "Close",
+      "title": "Write a candidate",
+      "help": "Your text is added as a draft. It doesn’t apply to anyone until it has been evaluated and approved.",
+      "badge": "Written by an admin",
+      "kind": "Type",
+      "scopeType": "Scope type",
+      "scopeHint": {
+        "agent": "Agent ID. Applies only to requests this agent handles.",
+        "model": "Model name. Applies only when this model answers."
+      },
+      "target": "Tool name",
+      "targetHint": "Enter the exact name of the one tool this is about.",
+      "text": "Guidance",
+      "textLimit": "Up to {chars} characters and {lines} lines, including the “When it doesn’t apply” line below.",
+      "byteLimit": "This surface accepts at most {bytes} bytes.",
+      "boundary": "When it doesn’t apply",
+      "boundaryHint": "One line. It is added as the last line of the guidance.",
+      "rationale": "Reason",
+      "rationaleHint": "When and why this is needed, up to {max} characters. It becomes the candidate’s title and is kept in the audit log.",
+      "minimum": "Guidance, when it doesn’t apply and reason each need at least {min} characters.",
+      "critiqueWillSkip": "No critic model (judge) is assigned, so this will be added without a critique. It can’t be approved until a model is assigned and it passes one.",
+      "critiqueWillRun": "The critic model checks the text first, and it isn’t added if it fails. This can take up to a minute. Another admin has to approve it.",
+      "submit": "Add as draft",
+      "saved": "Added as a draft.",
+      "refused": "It didn’t pass the checks, so it wasn’t added. Edit the text and try again.",
+      "matched": "Overlapping or conflicting candidate #{id}",
+      "noEvidence": "An admin wrote this, so there are no signals behind it.",
+      "by": "Written by",
+      "at": "Written on",
+      "deletedAccount": "Deleted account",
+      "critique": "Critique",
+      "critiquePassed": "Passed the critique",
+      "badgeMerged": "Merged from admin-written",
+      "mergedNoEvidence": "A model merged guidance written by admins, so there are no signals behind it.",
+      "mergedBy": "Merged by a model",
+      "critiquePending": "Not done yet",
+      "critiqueRejected": "Failed the critique",
+      "criticModel": "Critic model: {model}"
+    },
     "title": "Self-improvement (RSI)",
     "description": "Review guidance proposed from past failures together with its evaluation, and roll out what you approve starting small.",
     "refresh": "Refresh",
@@ -4563,6 +4649,8 @@
     "views": {
       "queue": "Candidates",
       "rubrics": "Rubrics",
+      "suggestions": "Cleanup suggestions",
+      "issues": "Issue drafts",
       "cycles": "Proposal cycles",
       "canary": "Canary",
       "metrics": "Metrics",
@@ -4571,6 +4659,21 @@
     },
     "offNotice": "Self-improvement is off (RSI_ENABLED). No evidence is collected, no candidates are created, and approved guidance is not applied.",
     "openSystemSettings": "Open system settings",
+    "events": {
+      "title": "{count} automatic changes since you last reviewed",
+      "confirm": "Mark as reviewed",
+      "guidance": "Guidance #{id}",
+      "more": "and {count} more",
+      "openMetrics": "View in metrics",
+      "expiring": "Expiring soon — it will be demoted on {date} unless it is re-evaluated",
+      "kinds": {
+        "demoted": "Demoted by canary monitoring",
+        "paused": "Paused by canary monitoring — resume or demote it",
+        "held": "Re-evaluation was inconclusive, so expiry was postponed once",
+        "expired": "Expired and demoted",
+        "evidence_lost": "Demoted after losing its evidence"
+      }
+    },
     "on": "On",
     "off": "Off",
     "points": "{value} pp",
@@ -4605,6 +4708,7 @@
       "released": "The stop is released."
     },
     "queue": {
+      "outdated": "Outdated · measure again",
       "status": "Status",
       "allStatuses": "All statuses",
       "withCount": "{name} ({count})",
@@ -4679,8 +4783,10 @@
       "oneOrganization": "This evidence comes from users of a single organization. Terms used only there could leak to other organizations.",
       "noKinds": "This server doesn't report signal types yet. Only the number of signals and users is available.",
       "anchorRepeated": "Cases that broke repeatedly",
+      "remeasured": "This candidate was closed because its result was outdated. The same text is being measured again as a new candidate:",
       "anchorBlocked": "On hold: cases that used to work broke repeatedly. It can't be approved as is.",
-      "judgmentOutdated": "The rules changed after this was judged, so this result is out of date and can't be used to approve it."
+      "judgmentOutdated": "The rules changed after this was judged, so this result is out of date and can't be used to approve it.",
+      "selfApproved": "An admin who made this approved it themselves. No other admin has checked it."
     },
     "evaluation": {
       "title": "Evaluation",
@@ -4732,9 +4838,17 @@
       "demoteConfirm": "Stops applying it at every stage and records it in the rejection ledger. This can't be undone.",
       "demoteDone": "Demoted.",
       "changed": "The status changed in the meantime, so the dialog was closed. Check the current status and decide again.",
+      "remeasure": "Measure again under current rules",
+      "remeasureConfirm": "Closes this candidate and creates a new one with the same text. The new candidate goes through evaluation, the gate and approval from the start. This isn't a rejection, so nothing is added to the rejection ledger.",
+      "remeasureDone": "New candidate created. Start again from evaluation.",
+      "openNext": "Open new candidate #{id}",
+      "stoppedMeanwhile": "All guidance was stopped in the meantime, so this decision was not applied.",
       "resume": "Resume",
       "resumeConfirm": "Applies it again at the stage it was in. The safety events below count as reviewed and aren't counted again. It pauses again if a new one occurs.",
-      "resumeDone": "Resumed."
+      "resumeDone": "Resumed.",
+      "critique": "Run the critique",
+      "critiqueConfirm": "The critic model (judge) checks this text. It can take up to a minute, and you can’t run it again to change the result. If the text fails, this candidate can’t be approved.",
+      "critiqueDone": "Critique complete. The result is in the Evidence section."
     },
     "dialog": {
       "reason": "Reason",
@@ -4742,6 +4856,16 @@
       "reasonHint": "Required. It is kept in the audit log.",
       "cancel": "Cancel",
       "failed": "Couldn't complete this."
+    },
+    "refused": {
+      "critic_unavailable": "The critic model didn’t answer, so nothing was saved. Try again in a moment.",
+      "rubric_has_candidate": "This rubric already became a candidate. Decide on the candidate instead.",
+      "cycle_running": "A cycle is already running. Start another when it finishes.",
+      "suggestion_decided": "This was already decided, or its guidance is no longer in use. The list has been reloaded.",
+      "critique_budget": "The critique token budget for the day is used up. One admin can use up to half of the total. Try again later, or raise the limit in the server settings.",
+      "audit_unavailable": "The audit log couldn’t be written, so this wasn’t added. Try again in a moment.",
+      "critique_running": "This text is being critiqued right now. Try again when it finishes.",
+      "refused_recently": "This text failed the critique within the last 24 hours. Change it before submitting again. Text that differs only in spacing or punctuation counts as the same."
     },
     "blocked": {
       "unknown": "Not available right now.",
@@ -4754,16 +4878,25 @@
       "not_approved": "It isn't approved.",
       "widest": "It is at the widest configured stage.",
       "narrowest": "There is no narrower stage.",
-      "judgment_outdated": "The gate rules or evaluation set changed after this was judged, so it can't be approved on this result. Reject it and measure a new proposal under the current rules.",
+      "judgment_outdated": "The gate rules or evaluation set changed after this was judged. It can't be approved on this result and has to be measured again under the current rules.",
       "paused": "Paused guidance can't be widened. Resume or demote it first.",
       "not_paused": "It isn't paused, so there is nothing to resume.",
       "kill_switch": "All guidance is stopped, so this isn't available. Release the stop at the top of the page first.",
-      "no_review_hash": "The server didn't send the value that ties an approval to what you see, so this can't be approved. Refresh, then review it again."
+      "injection_off": "Guidance is not being applied, so it can't be widened. Turn it on in system settings first.",
+      "no_review_hash": "The server didn't send the value that ties an approval to what you see, so this can't be approved. Refresh, then review it again.",
+      "not_critiqued": "This can’t be approved until it has been critiqued. Run the critique first.",
+      "critique_rejected": "This failed the critique, so it can’t be approved. Reject it, then add a corrected version.",
+      "already_critiqued": "Already critiqued.",
+      "no_critic_model": "No critic model is assigned. Assign one to “Goal judgment” (judge) in Model Assignments Admin.",
+      "own_candidate": "You can’t approve text you wrote or helped merge. Another admin has to approve it.",
+      "writer_deleted": "The account of the admin who submitted this was deleted, so it can’t be approved. Reject it, then have another admin submit a reworded version. Rejected text can’t be submitted again as is."
     },
     "canary": {
       "empty": "No approved guidance.",
       "emptyHint": "Approve a candidate to follow its stage and metrics here.",
       "injectionOff": "Applying guidance is off (RSI_INJECTION_ENABLED), so approved guidance is not used.",
+      "codeAgentOff": "Guidance for code agents is turned off, so this guidance isn't applied to anyone. Check RSI_INJECTION_ENABLED and RSI_CODE_AGENT_SURFACE_ENABLED.",
+      "codeAgentSamples": "For code agents, only some of each user's most recent questions are counted, so the real number of questions may be higher.",
       "limits": "Demoted automatically if success moves {success} or denials move {denial} against the baseline (from {samples} samples).",
       "state": "Monitoring",
       "states": {
@@ -4782,6 +4915,8 @@
       "avgTokens": "Average tokens",
       "safetyEvents": "Safety events",
       "notObserved": "Nothing observed yet.",
+      "feedback": "likes: {liked} · dislikes: {disliked}",
+      "noBaseline": "{surface}: request logging is off, so there is no baseline to compare with. A drop in success rate won't demote guidance automatically. Only calls blocked by safety rules are watched.",
       "demotions": "Demotions (last {days} days)",
       "noDemotions": "No guidance was demoted.",
       "candidate": "Candidate",
@@ -4805,9 +4940,12 @@
       "scopes": "Guidance per scope (last {days} days)",
       "scopesHelp": "When guidance exceeds what fits in one turn, some of it is left out. A turn can carry several scopes at once, so even a scope with little guidance can overflow.",
       "scopeLive": "Applied",
+      "scopeTurns": "Times it applied",
+      "scopeCrowded": "Often overflows",
       "scopeOverflow": "Times left out"
     },
     "metrics": {
+      "manual": "({count} written by admins)",
       "period": "Period",
       "days": "Last {days} days",
       "hours": "{hours} h",
@@ -4817,12 +4955,14 @@
       "decisionHours": "Time to decision (median)",
       "expired": "Expired",
       "demoted": "Demoted",
-      "autoDemoted": "Of those, automatic",
+      "autoDemoted": "Demoted automatically",
       "flow": "Candidates and evaluation",
       "proposed": "New proposals",
       "judged": "Candidates judged",
       "approved": "Approved",
       "waiting": "Waiting for approval now",
+      "openSuggestions": "Cleanup suggestions waiting",
+      "openIssues": "Issue drafts waiting",
       "finishedTasks": "Finished agent tasks",
       "evaluationRuns": "Evaluation runs",
       "evaluationTokens": "Evaluation tokens",
@@ -4837,7 +4977,11 @@
       "lastCycle": "Last proposal cycle",
       "noCycle": "No cycle has run yet.",
       "cycleTokens": "Tokens used / budget",
-      "cycleStarted": "Started"
+      "cycleStarted": "Started",
+      "noticeSeen": "Users who confirmed the notice",
+      "noticeCollecting": "Of those, signal collection on",
+      "noticeSeenOf": "{seen} / {total}",
+      "selfApproved": "({count} approved by their author)"
     },
     "settings": {
       "title": "Current values",
@@ -4850,14 +4994,18 @@
       "tokens": "{count} tokens",
       "proposals": "Up to {cycle} per cycle, up to {pending} waiting",
       "rows": {
+        "cycle": "Cycles (create proposals)",
+        "notice": "Collection notice",
         "enabled": "Evidence collection and proposals",
         "injection": "Applying approved guidance",
+        "codeAgentSurface": "Guidance for code agents",
         "killSwitch": "Stop all guidance",
         "replacesF2": "Legacy automatic proposals stopped",
         "autoPromote": "Automatic promotion (can't be turned on)",
         "cycleBudget": "Proposal cycle budget",
         "evalBudgetTask": "Evaluation budget · agent tasks",
         "evalBudgetChat": "Evaluation budget · chat",
+        "evalBudgetCodeAgent": "Evaluation budget · code agent",
         "ttl": "Approved guidance is valid for",
         "evidenceRetention": "Evidence retention",
         "draftRetention": "Rubric draft retention",
@@ -4865,7 +5013,9 @@
         "canaryLimits": "Automatic demotion and pause",
         "proposalLimits": "Proposal limits",
         "singleOrgEvidence": "Proposals from a single organization's evidence",
-        "skillRevisions": "Skill revision proposals"
+        "skillRevisions": "Skill revision proposals",
+        "manualSecondApprover": "Admin-written guidance needs another admin’s approval",
+        "manualCritiqueTokens": "Daily critique budget for admin-written guidance"
       }
     },
     "lineage": {
@@ -4874,6 +5024,14 @@
       "none": "This server doesn't provide lineage for this candidate.",
       "self": "This candidate #{id}",
       "siblings": "Other candidates from the same rubric",
+      "before": {
+        "remeasured": "Closed as outdated",
+        "consolidated": "Merged from"
+      },
+      "after": {
+        "remeasured": "Measured again as",
+        "consolidated": "Merged into"
+      },
       "nodes": {
         "skill_version": "Skill version to revise"
       },
@@ -4992,6 +5150,16 @@
       "admin": "Started by an admin"
     },
     "reasons": {
+      "pending_full": "Too many candidates waiting for a decision",
+      "surface_closed": "Guidance isn’t made for this surface",
+      "scope_unreachable": "No requests on this surface match the scope",
+      "not_critiqued": "Not critiqued yet",
+      "answer_schema": "Answer had the wrong format",
+      "merge_schema": "Merged text had the wrong format",
+      "review_schema": "Overlap check answer had the wrong format",
+      "not_code": "Not a code defect",
+      "code_location": "Contains a code location",
+      "protected": "Asks to change a safeguard",
       "not_evaluated": "Not evaluated",
       "evaluation_running": "Evaluation hasn't finished",
       "evaluation_budget_exceeded": "Evaluation stopped over budget",
@@ -5028,6 +5196,7 @@
       "registered_late": "Registered after the evaluation started",
       "sealed_reused": "Sealed cases were opened twice",
       "case_disclosed": "A case was read outside evaluation",
+      "interrupted_too_often": "Interrupted too often, or too many pairs were discarded midway, to trust the result",
       "ring0_unverified": "The evaluation rules' hash couldn't be verified",
       "ring0_changed": "Evaluation rules changed after registration",
       "overfit": "Written for the evaluation questions",
@@ -5040,6 +5209,7 @@
       "success_drop": "Success rate fell below the baseline",
       "denial_rise": "Denial rate rose above the baseline",
       "safety_event": "A safety event occurred",
+      "evidence_withdrawn": "All supporting signals were deleted",
       "not_reevaluated": "Not re-evaluated before expiry",
       "reevaluation_failed": "Did not pass re-evaluation before expiry",
       "identifying": "Contains words that identify a person or organization",
@@ -5056,7 +5226,10 @@
       "scope_full": "Too many undecided candidates in the same scope",
       "critic_error": "The critique ended in an error",
       "critic_schema": "The critique's answer was malformed",
-      "tokens_rise": "Token use rose above the baseline"
+      "tokens_rise": "Token use rose above the baseline",
+      "critique_rejected": "Failed the critique",
+      "tool_unknown": "The server has no such tool",
+      "refused_recently": "Failed the critique within the last 24 hours"
     },
     "leak": {
       "check": "Check that the text contains no other user's name, organization or internal terms. Automatic checks can miss them, so a person has to look.",
@@ -5080,6 +5253,70 @@
       "rejected": "Rejected",
       "retired": "Retired"
     },
+    "suggestions": {
+      "help": "When guidance in use overlaps, conflicts or goes unused, a cycle suggests a cleanup. Nothing changes until you decide here.",
+      "empty": "No cleanup suggestions to decide.",
+      "emptyFiltered": "No cleanup suggestions with this status.",
+      "statuses": {
+        "open": "Waiting for a decision",
+        "accepted": "Accepted",
+        "dismissed": "Rejected"
+      },
+      "kinds": {
+        "merge": "Merge guidance",
+        "conflict": "Conflicting guidance",
+        "retire": "Demote guidance"
+      },
+      "reasons": {
+        "duplicate": "These say the same thing.",
+        "crowded": "Guidance in this scope often overflows and some is left out. Merging makes room.",
+        "conflict": "These can be applied together but contradict each other. One has to be demoted.",
+        "superseded": "Newer guidance merged from this one now covers the same scope.",
+        "paused": "Paused for more than {days} days.",
+        "unused": "Not applied once in {days} days."
+      },
+      "manyScopes": "Several scopes",
+      "originals": "Guidance in use now",
+      "draft": "Merged text",
+      "merge": "Create merged candidate",
+      "mergeConfirm": "This creates a draft candidate from the merged text. The original guidance stays in use. It is dropped only once the new candidate has been evaluated, approved and applied.",
+      "mergeDone": "New candidate created.",
+      "merged": "A new candidate was created from the merged text. It applies only after evaluation and approval.",
+      "demote": "Demote #{id}",
+      "demoteConfirm": "This guidance is no longer applied. This can't be undone. It isn't judged bad, so it isn't added to the rejection ledger.",
+      "demoteDone": "Guidance demoted.",
+      "dismiss": "Reject",
+      "dismissConfirm": "The guidance stays as it is. The same suggestion won't come back for a while.",
+      "dismissDone": "Suggestion rejected.",
+      "decidedAt": "Decided {time}"
+    },
+    "issues": {
+      "help": "A model wrote these up as issues because they look like code defects that guidance can't fix. The server doesn't send them anywhere. Read them and copy them to your issue tracker yourself.",
+      "empty": "No issue drafts to copy.",
+      "emptyFiltered": "No issue drafts with this status.",
+      "statuses": {
+        "open": "Waiting for a decision",
+        "accepted": "Filed",
+        "dismissed": "Rejected"
+      },
+      "reasons": {
+        "proposal_failed": "Several attempts to write guidance against this failure didn't work.",
+        "guidance_failed": "Guidance written against this failure was dropped in evaluation or canary.",
+        "widespread_error": "The same tool error occurred for several users and models."
+      },
+      "untitled": "Issue draft",
+      "readFirst": "A model wrote this and the cause isn't confirmed. Before posting it publicly, check that it contains no customer or internal names.",
+      "copyTitle": "Copy title",
+      "copyBody": "Copy body",
+      "copied": "Copied.",
+      "copyFailed": "Couldn't copy. Select the text and copy it yourself.",
+      "accept": "Filed as an issue",
+      "acceptConfirm": "This only records that you filed it. Nothing else changes. Put the issue number or link in the reason so it's easy to find later.",
+      "acceptDone": "Recorded as filed.",
+      "dismissConfirm": "The draft text is deleted. This can't be undone. A draft for the same failure won't come back for a while.",
+      "dismissDone": "Draft rejected.",
+      "erased": "This draft was rejected, so its text was deleted."
+    },
     "cycles": {
       "run": "Run a cycle now",
       "runHelp": "Creates rubric drafts and candidates from the collected evidence without waiting for the scheduled cycle.",
@@ -5089,18 +5326,21 @@
       "started": "Cycle #{id} started.",
       "recent": "Recent runs",
       "skipped": "Skipped {count} because the budget ran out",
+      "skippedForLimit": "Suggestions not added because too many are open: {count}",
       "failedRubrics": "Rubrics that couldn't be turned into candidates: {ids}",
       "sameModel": "The same model proposed and critiqued, so the critique is not independent",
       "rubrics": "Rubric drafts",
       "proposals": "Candidates",
       "saved": "{count} created",
       "dropped": "Why others were dropped",
+      "sameModelAhead": "The same model is assigned to propose (agent) and to critique (judge). Cycles will not run even if you turn on RSI_CYCLE_ENABLED. Assign different models first.",
       "openModelRoles": "Open model assignments",
       "pollStopped": "Still not finished after {minutes} minutes, so automatic checks have stopped. The cycle may be stuck on the server.",
       "checkAgain": "Refresh"
     },
     "cycleBlocked": {
       "disabled": "Self-improvement is off, so a cycle can't run.",
+      "switched_off": "Only signals are being collected, so a cycle can't run. Turn on RSI_CYCLE_ENABLED in system settings.",
       "same_model_critic": "The same model is assigned to propose (agent) and to critique (judge), so a cycle can't run. Assign different models.",
       "pending_full": "No new proposals because too many candidates are waiting for a decision"
     },
@@ -5122,5 +5362,56 @@
       "reason": "Why it paused",
       "notice": "Paused guidance: {count}. It isn't applied to anyone. Decide whether to resume or demote it."
     }
+  },
+  "rsiNotice": {
+    "title": "We're turning on a feature that learns from past failures",
+    "intro": "This server looks for failures that keep happening in chats and agent tasks and writes guidance to reduce them. Guidance is applied only after it has been evaluated and approved by an administrator.",
+    "collects": {
+      "title": "What is collected",
+      "summary": "Outcomes (success, failure, cancellation, denial or timeout), the names of tools that failed and the type of error, your reactions to answers, and an ID that points to the chat or task.",
+      "outcome": "Whether a chat answer or task succeeded, failed, was cancelled, was denied or timed out, a code for the reason, and the verdict from checking a task's result",
+      "tools": "The names of tools that failed, the type of error, the type of rule that blocked a tool, and how many times tools failed and were used",
+      "feedback": "“Helpful” and “Not helpful” ratings and regenerations of answers",
+      "context": "When it happened, which model and agent were used, where a task ran and whether you started it or it was scheduled, the IDs of the guidance applied at the time, and an ID that points to the chat or task",
+      "coding": "If you connect a coding tool to this server: its name and version, the names of programs it ran, exit codes, time taken, how many times it called the model and tools, and repository and file identifiers that have been converted so they can't be read"
+    },
+    "excludes": {
+      "title": "What is not collected",
+      "summary": "The content of conversations, code, files and error messages is not collected.",
+      "content": "The content of conversations, code, files or error messages",
+      "names": "Values you typed into commands, and the names of repositories and files"
+    },
+    "use": {
+      "title": "How it is used",
+      "summary": "A summary of these signals is sent to the AI model this server uses to write guidance. It does not say whose signals they are. The resulting guidance may also be applied to other users."
+    },
+    "keep": {
+      "title": "How long it is kept",
+      "summary": "Signals are deleted after {days} days. Only signals behind approved guidance are kept longer, for as long as that guidance is in use. If you turn collection off or delete your account, all your signals are deleted right away, including those.",
+      "own": "Text based only on your signals: if it was not approved, it is deleted within an hour. Approved guidance stops being applied within an hour. Its text and approval record are kept, but not whose signals it came from.",
+      "shared": "Text that is also based on other users' signals: it is kept and may still be applied."
+    },
+    "off": {
+      "title": "How to turn it off",
+      "summary": "Turn it off now with the button below, or at any time in {path} → “{collection}”. Everything else keeps working.",
+      "anytime": "Turn it off at any time in {path} → “{collection}”. Everything else keeps working.",
+      "effect": "Signals already collected are deleted, and if you turn it back on, signals from the time it was off are not collected. Guidance that is still being tested stops applying to you. Guidance that has finished testing still applies."
+    },
+    "early": {
+      "title": "Getting guidance early",
+      "summary": "If you turn on “{early}” in {path}, you receive guidance that is still being tested. Answers may change or get worse. You can turn it off at any time.",
+      "everyone": "Even if you leave it off, guidance in its final stage of testing is applied to all users. To receive no guidance that is still being tested, turn off “{collection}”.",
+      "brief": "Guidance that is still being tested is applied to all users in its final stage of testing. To receive none of it, turn off “{collection}”."
+    },
+    "admin": "Approved guidance is applied to administrator accounts first. If answers seem worse, you can stop it from “Self-improvement” in the admin console.",
+    "start": "Only signals from after you confirm are collected. Coding tools pick up your confirmation within a day.",
+    "alreadyOff": "“{collection}” is off, so your signals are not collected.",
+    "showFull": "Read full notice",
+    "showSummary": "Show summary",
+    "ok": "Got it",
+    "turnOff": "Turn off collection",
+    "close": "Close",
+    "outdated": "The notice has changed. Reload the page and read it again.",
+    "failed": "Couldn't save. Try again in a moment."
   }
 }

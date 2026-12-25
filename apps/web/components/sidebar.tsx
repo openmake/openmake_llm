@@ -7,6 +7,7 @@ import { Activity, Folder, Moon, PanelLeftClose, PanelLeftOpen, Search, SquarePe
 import { useTheme } from "next-themes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
+import { useRsiEvents } from "@/lib/rsi-events";
 import { useAppStore } from "@/lib/store";
 import { openChatSession } from "@/lib/open-chat-session";
 import { visibleNavItems } from "@/lib/nav";
@@ -86,6 +87,7 @@ export function Sidebar({
   //    오인 사례) ② Custom Agent draft ③ 켜진 add-on 의 승인 섹션(확장 설치분 스킬·MCP draft — `approvalSections`).
   // ③ 은 승인 화면이 서브탭에 숨어 있어 사용자가 찾지 못했다 — 배지가 진입점이 된다(2026-08-25).
   const [pendingApprovals, setPendingApprovals] = useState(0);
+  const rsiUnread = useRsiEvents().data?.unread ?? 0;
   const enabledAddons = useEnabledWebAddons();
   const addonPendingCounters = useMemo(
     () => enabledAddons.flatMap((a) => a.approvalSections ?? []).map((sec) => sec.countPending),
@@ -237,8 +239,11 @@ export function Sidebar({
   const railSections = sidebarSections.flatMap((section) =>
     section.rail && (user || !section.rail.signedInOnly) ? [{ id: section.id, ...section.rail }] : [],
   );
-  const approvalsLabel = (label: string) =>
-    pendingApprovals > 0 ? tRail("withCount", { label, count: pendingApprovals }) : label;
+  /** 메뉴 옆의 수 — 승인 화면은 기다리는 승인, 관리자는 자기 개선에서 확인하지 않은 일 */
+  const navCount = (href: string): { count: number; title: string } => {
+    if (href === "/approvals") return { count: pendingApprovals, title: tNav("pendingApprovals", { count: pendingApprovals }) };
+    return href === "/admin" ? { count: rsiUnread, title: tNav("rsiUnread", { count: rsiUnread }) } : { count: 0, title: "" };
+  };
   const openPalette = () => setCommandPaletteOpen(true);
   const newChatShortcut = shortcutLabel("newChat", mac);
   const paletteShortcut = shortcutLabel("commandPalette", mac);
@@ -348,15 +353,15 @@ export function Sidebar({
             {user && <RailItem label={tRail("activity")} Icon={Activity} onClick={toggleSidebarCollapsed} />}
             {navItems.map((item) => {
               const label = tNav(item.labelKey);
-              const approvals = item.href === "/approvals";
+              const { count } = navCount(item.href);
               return (
                 <RailItem
                   key={item.href}
                   href={item.href}
                   active={isActive(item.href)}
-                  label={approvals ? approvalsLabel(label) : label}
+                  label={count > 0 ? tRail("withCount", { label, count }) : label}
                   Icon={item.icon}
-                  badge={approvals && pendingApprovals > 0 ? <RailCount count={pendingApprovals} /> : undefined}
+                  badge={count > 0 ? <RailCount count={count} /> : undefined}
                 />
               );
             })}
@@ -415,6 +420,7 @@ export function Sidebar({
                 <ul className="flex flex-col gap-0.5">
                   {navItems.map((item) => {
                     const active = isActive(item.href);
+                    const { count, title } = navCount(item.href);
                     return (
                       <li key={item.href}>
                         <Link
@@ -424,12 +430,12 @@ export function Sidebar({
                         >
                           <item.icon className={cn(rowIconClass(size), active && "text-fg")} aria-hidden />
                           <span className="min-w-0 flex-1 truncate">{tNav(item.labelKey)}</span>
-                          {item.href === "/approvals" && pendingApprovals > 0 && (
+                          {count > 0 && (
                             <span
                               className="ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-pill bg-accent px-1.5 text-[11px] font-semibold tabular-nums text-accent-fg"
-                              title={tNav("pendingApprovals", { count: pendingApprovals })}
+                              title={title}
                             >
-                              {pendingApprovals}
+                              {count}
                             </span>
                           )}
                         </Link>

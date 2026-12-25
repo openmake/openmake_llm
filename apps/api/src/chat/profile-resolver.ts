@@ -17,6 +17,7 @@
 
 import { createLogger } from '../utils/logger';
 import { getConfig } from '../config/env';
+import { knownContext } from '../config/model-pool';
 
 const logger = createLogger('ProfileResolver');
 
@@ -105,6 +106,8 @@ export function listAvailableModels(): Array<{
     name: string;
     description: string;
     capabilities: string[];
+    /** 모르면 없다 */
+    contextLength?: number;
 }> {
     const config = getConfig();
     const modelId = config.llmDefaultModel;
@@ -113,5 +116,6 @@ export function listAvailableModels(): Array<{
         name: modelId,
         description: 'OpenMake LLM — 단일 로컬 모델 (vLLM/LiteLLM)',
         capabilities: ['chat', 'streaming'],
+        contextLength: knownContext(modelId),
     }];
 }

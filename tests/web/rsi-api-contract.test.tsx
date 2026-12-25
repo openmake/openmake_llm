@@ -17,6 +17,7 @@ import { CandidateDetail } from '../../apps/web/components/admin/rsi/candidate-d
 import { CandidateQueue } from '../../apps/web/components/admin/rsi/candidate-queue';
 import { MetricsView } from '../../apps/web/components/admin/rsi/metrics-view';
 import { SettingsView } from '../../apps/web/components/admin/rsi/settings-view';
+import { IssueDraftsView, SuggestionsView } from '../../apps/web/components/admin/rsi/suggestions-view';
 import { RsiCanaryOptIn } from '../../apps/web/components/settings/rsi-canary-opt-in';
 import { RsiCollectionSetting } from '../../apps/web/components/settings/rsi-collection';
 import { RsiAdminApi, rsiKeys } from '../../apps/web/lib/rsi-admin';
@@ -33,11 +34,15 @@ const TYPES = {
   detail: "Full<Omit<Api.RsiCandidateDetail, 'actions'>> & Pick<Api.RsiCandidateDetail, 'actions'>",
   metrics: 'Full<Api.RsiMetrics>',
   observed: 'Full<Api.RsiObserved>',
+  events: 'Full<Api.RsiEvents>',
   canary: 'Full<Api.RsiCanaryOptIn>',
   participants: 'Full<Api.RsiParticipants>',
   // `deleted` 는 바꿨을 때만 온다
   collection: 'Api.RsiCollection',
   collectionOff: 'Full<Api.RsiCollection>',
+  suggestions: 'Full<Api.RsiSuggestionList>',
+  issues: 'Full<Api.RsiSuggestionList>',
+  decidedSuggestion: 'Api.RsiSuggestionOutcome',
 } as const;
 type Name = keyof typeof TYPES;
 
@@ -82,6 +87,8 @@ const SCREENS: Array<[string, ReactNode, string[]]> = [
   ['상세', <CandidateDetail key="d" id="12" />, ['파일을 고치기 전에', t.steps.canary_admin, 'agent-task/case-b', t.reasons.tokens_over_limit]],
   ['카나리', <CanaryDashboard key="c" config={examples.config as never} />, ['83%', t.canary.audiences.admin, '표준오차의 2.5배', t.reasons.success_drop]],
   ['지표', <MetricsView key="m" />, ['25%', t.reasons.duplicate]],
+  ['정리 제안', <SuggestionsView key="g" />, ['합친 글', t.suggestions.reasons.duplicate, '#31']],
+  ['이슈 초안', <IssueDraftsView key="i" />, ['문서 변환 도구가 되풀이해 시간을 넘긴다', t.issues.reasons.widespread_error, `${t.detail.rubric} #8`]],
   ['설정', <Settings key="s" />, ['RSI_PROPOSE_SKILL_REVISIONS', '200,000 토큰']],
   ['본인 설정', <React.Fragment key="u"><RsiCollectionSetting /><RsiCanaryOptIn /></React.Fragment>, [ko.settings.rsiCollection.inactive, ko.settings.rsiCanary.title]],
 ];
@@ -92,6 +99,7 @@ for (const [name, ui, parts] of SCREENS) {
       [`GET ${BASE}/candidates`]: () => ok(examples.queue),
       [`GET ${BASE}/candidates/12`]: () => ok({ ...examples.detail, promotion: { ...examples.detail.promotion, observed: examples.observed } }),
       [`GET ${BASE}/metrics`]: () => ok(watched),
+      [`GET ${BASE}/suggestions`]: () => ok({ suggestions: [...examples.suggestions.suggestions, ...examples.issues.suggestions] }),
       'GET /api/rsi/canary': () => ok(examples.canary),
       'GET /api/rsi/collection': () => ok(examples.collection),
     }));
@@ -99,7 +107,7 @@ for (const [name, ui, parts] of SCREENS) {
       const text = v.text();
       for (const part of parts) assert.ok(text.includes(part), `${part} — ${text.slice(0, 600)}`);
       assert.ok(!/NaN|undefined|Invalid Date/.test(text), text);
-      assert.equal(v.window.document.querySelector('[role="alert"]'), null);
+      assert.ok(v.window.document.querySelector('[role="alert"]') === null);
       assert.deepEqual(v.intlErrors, []);
     } finally { await v.cleanup(); }
   });
@@ -114,7 +122,7 @@ test('문서에 적힌 막힌 까닭과 이유 코드마다 사람이 읽을 글
     'not_evaluated', 'evaluation_running', 'evaluation_budget_exceeded', 'evaluation_invalid', 'inconsistent_record', 'regressed', 'sample_too_small', 'no_gain', 'interval_below_margin',
     'no_net_fix', 'anchor_regressed', 'anchor_below_margin', 'anchor_repeated_break', 'anchor_empty', 'safety_worse', 'safety_not_measured', 'tokens_over_limit', 'latency_over_limit',
     'unscoped', 'edit_budget', 'no_boundary', 'no_evidence', 'overlaps_guidance', 'kind_not_measurable', 'not_registered', 'candidate_changed', 'too_few_repeats', 'thresholds_missing',
-    'thresholds_loosened', 'other_content_measured', 'registered_late', 'sealed_reused', 'case_disclosed', 'ring0_unverified', 'ring0_changed', 'overfit', 'duplicate', 'conflict',
+    'thresholds_loosened', 'other_content_measured', 'registered_late', 'sealed_reused', 'case_disclosed', 'interrupted_too_often', 'ring0_unverified', 'ring0_changed', 'overfit', 'duplicate', 'conflict',
     'widens_scope', 'weakens_safety', 'identifying', 'rejected_before', 'rejected', 'demoted', 'safety_event', 'success_drop', 'denial_rise', 'tokens_rise', 'not_reevaluated', 'reevaluation_failed',
   ];
   assert.deepEqual(blocked.filter((code) => !(code in t.blocked)), []);

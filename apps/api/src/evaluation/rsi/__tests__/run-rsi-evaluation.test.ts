@@ -1,0 +1,135 @@
+/** 평가 명령의 순서 — 점검이 막으면 어느 단계도 시작하지 않고, 멈춤 신호와 끝내기 명령이 뜻대로 도는지. 모델과 DB 는 쓰지 않는다. */
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import type { PreflightProbes } from '../preflight';
+import type * as StagedEvaluation from '../staged-evaluation';
+
+const stages = { pilot: jest.fn(), holdout: jest.fn(), smoke: jest.fn(), abandon: jest.fn() };
+const mockStages = stages;
+jest.mock('../staged-evaluation', () => ({
+    ...jest.requireActual<typeof StagedEvaluation>('../staged-evaluation'),
+    runPilot: (...a: unknown[]) => mockStages.pilot(...a), runHoldout: (...a: unknown[]) => mockStages.holdout(...a), abandonEvaluation: (...a: unknown[]) => mockStages.abandon(...a),
+}));
+jest.mock('../smoke', () => ({ runSmoke: (...a: unknown[]) => mockStages.smoke(...a) }));
+const mockRemoveLeftoverTasks = jest.fn(async () => 0);
+const mockRemoveLeftoverWorkspaces = jest.fn(async () => ({ removed: 0, left: [] as string[] }));
+const mockCreateCaseRunner = jest.fn(async (_options: unknown) => async () => { throw new Error('모델을 부르면 안 된다'); });
+jest.mock('../real-executor', () => ({
+    basePromptTexts: async () => [], codeAgentPromptTexts: () => [], promptHashes: () => ({ baseline: 'b', candidate: 'c' }), createRealExecutor: () => async () => { throw new Error('모델을 부르면 안 된다'); },
+    createCaseRunner: (o: unknown) => mockCreateCaseRunner(o), removeLeftoverTasks: () => mockRemoveLeftoverTasks(), removeLeftoverWorkspaces: () => mockRemoveLeftoverWorkspaces(),
+}));
+let mockProbes: Partial<PreflightProbes> = {};
+jest.mock('../preflight-probes', () => ({ createPreflightProbes: () => mockProbes }));
+jest.mock('../arm-probe', () => ({ installArmProbe: () => ({ uninstall: () => undefined }) }));
+const mockCommit = { now: 'g' };
+jest.mock('../run-conditions', () => ({ readRunConditions: async (o: { timeoutMs: number; maxTokensPerCase: number }) => ({ commit: mockCommit.now, localChanges: null, env: {}, timeoutMs: o.timeoutMs, maxTokensPerCase: o.maxTokensPerCase }) }));
+const mockPoolEnd = jest.fn(async () => undefined);
+jest.mock('pg', () => ({ Pool: class { on() { return this; } async query() { return { rows: [] }; } end() { return mockPoolEnd(); } } }));
+
+import { runReal, watchStopSignals } from '../run-rsi-evaluation';
+
+const PASSING: Partial<PreflightProbes> = {
+    env: { DATABASE_URL: 'x', JWT_SECRET: 'x' } as unknown as NodeJS.ProcessEnv,
+    pendingMigrations: async () => [], sessionLocksHold: async () => true, ring0Problem: async () => null, treeProblem: async () => null, registrationRefusal: async () => null, formProblems: async () => [],
+    holdout: async () => { throw new Error('아직 탐색이 없다'); }, reevaluation: async () => { throw new Error('재평가가 아니다'); },
+    proposalModel: async () => 'proposer', judgeModel: async () => 'judge', agentModel: async () => ({ modelId: 'm' }), gatewayModels: async () => ['m'],
+    accountExists: async () => true, accountProblem: async () => null, codeAgentDrift: () => null, sandboxProblem: async () => null, driftedCases: () => [], measured: async () => [],
+};
+const { argv } = process;
+const databaseUrl = process.env.DATABASE_URL;
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rsi-cli-'));
+const file = path.join(dir, 'candidate.json');
+let logs: string[] = [];
+
+beforeEach(() => {
+    jest.clearAllMocks();
+    logs = [];
+    jest.spyOn(console, 'log').mockImplementation((line: string) => { logs.push(line); });
+    process.env.DATABASE_URL = 'postgresql://placeholder';
+    fs.writeFileSync(file, JSON.stringify({ id: '7', rubricId: '3', surfaces: ['agent_task'], instruction: '확인하고 답한다' }));
+    mockProbes = PASSING;
+    for (const run of Object.values(stages)) run.mockRejectedValue(new Error('단계가 시작됐다'));
+});
+afterEach(() => { process.argv = argv; jest.restoreAllMocks(); });
+afterAll(() => {
+    fs.rmSync(dir, { recursive: true });
+    if (databaseUrl === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = databaseUrl;
+});
+
+const run = (...args: string[]): Promise<boolean> => {
+    process.argv = [...argv.slice(0, 2), '--real', '--candidate', file, '--model', 'm', '--model-version', '1', ...args];
+    return runReal();
+};
+async function expected(): Promise<string> {
+    await run('--plan');
+    return /프로토콜 해시: (\S+)/.exec(logs.join('\n'))![1];
+}
+
+describe('점검이 막으면 시작하지 않는다', () => {
+    test.each(['smoke', 'pilot', 'holdout'] as const)('%s', async (stage) => {
+        const args = ['--stage', stage, ...(stage === 'holdout' ? ['--expect-protocol', await expected()] : [])];
+        mockProbes = { ...PASSING, pendingMigrations: async () => ['251_rsi_outcome_predictions.sql'] };
+        expect(await run(...args)).toBe(false);
+        expect(stages[stage]).not.toHaveBeenCalled();
+        expect(mockCreateCaseRunner).not.toHaveBeenCalled();
+        expect(logs.join('\n')).toMatch(/돌리지 않는다/);
+        // 막혀도 앞의 실행이 남긴 봉인 과제의 글은 치운다
+        expect(mockRemoveLeftoverTasks).toHaveBeenCalledTimes(1);
+        expect(mockRemoveLeftoverWorkspaces).toHaveBeenCalledTimes(1);
+        expect(mockPoolEnd).toHaveBeenCalledTimes(1);
+    });
+
+    test('지우지 못한 코드 에이전트 작업 폴더는 이름을 알린다', async () => {
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        mockRemoveLeftoverWorkspaces.mockResolvedValueOnce({ removed: 2, left: ['rsi-code-ab-cd'] });
+        mockProbes = { ...PASSING, pendingMigrations: async () => ['251_rsi_outcome_predictions.sql'] };
+        expect(await run('--stage', 'pilot')).toBe(false);
+        expect(logs.join('\n')).toMatch(/작업 폴더 2개를 지웠다/);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('rsi-code-ab-cd'));
+    });
+
+    test('커밋하지 않은 변경은 봉인만 막는다. 막히지 않은 탐색은 실행 조건을 받아 시작한다', async () => {
+        const hash = await expected();
+        mockProbes = { ...PASSING, holdout: async () => { throw new Error('기록을 읽지 못했다'); }, treeProblem: async () => '커밋하지 않은 변경이 있다' };
+        expect(await run('--stage', 'holdout', '--expect-protocol', hash)).toBe(false);
+        expect(stages.holdout).not.toHaveBeenCalled();
+        expect(logs.at(-1)).toMatch(/막힌 것.*작업 트리/);
+        await expect(run('--stage', 'pilot', '--timeout-ms', '9000')).rejects.toThrow('단계가 시작됐다');
+        expect(stages.pilot.mock.calls[0][2]).toMatchObject({ conditions: { commit: 'g', timeoutMs: 9_000, maxTokensPerCase: 2_000 } });
+        // 처음 읽은 것을 되돌려 주지 않고 그때그때 다시 읽는다
+        mockCommit.now = 'later';
+        expect(await stages.pilot.mock.calls[0][2].rereadConditions()).toMatchObject({ commit: 'later', timeoutMs: 9_000, maxTokensPerCase: 2_000 });
+        mockCommit.now = 'g';
+        expect(mockCreateCaseRunner).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 9_000, maxTokensPerCase: 2_000 }));
+    });
+});
+
+test('남은 작업을 치우지 못했으면, 막히지 않았어도 시작하지 않는다', async () => {
+    mockRemoveLeftoverTasks.mockRejectedValueOnce(new Error('지우지 못했다'));
+    await expect(run('--stage', 'pilot')).rejects.toThrow('지우지 못했다');
+    expect(stages.pilot).not.toHaveBeenCalled();
+});
+
+test('끝내기는 계획과 점검 없이 되고, 사유가 있어야 한다', async () => {
+    mockProbes = {};
+    await expect(run('--stage', 'abandon')).rejects.toThrow(/--rerun-reason/);
+    stages.abandon.mockResolvedValueOnce([{ runId: 'r2', split: 'sealed', candidateRan: true }]).mockResolvedValueOnce([]);
+    expect(await run('--stage', 'abandon', '--rerun-reason', '커밋을 되돌릴 수 없다')).toBe(true);
+    expect(stages.abandon).toHaveBeenLastCalledWith({ candidateHash: expect.any(String) }, { id: 'm' }, '커밋을 되돌릴 수 없다', expect.anything());
+    expect(logs.join('\n')).toMatch(/r2.*다시 열 수 없다/);
+    expect(await run('--stage', 'abandon', '--rerun-reason', '커밋을 되돌릴 수 없다')).toBe(false);
+});
+
+test('첫 신호에는 멈춰 달라고만 하고, 두 번째 신호에는 곧바로 끝낸다', () => {
+    const exit = jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    const before = process.listenerCount('SIGINT');
+    const stop = watchStopSignals();
+    expect(stop.shouldStop()).toBe(false);
+    process.emit('SIGINT');
+    expect([stop.shouldStop(), exit.mock.calls]).toEqual([true, []]);
+    process.emit('SIGTERM');
+    expect(exit).toHaveBeenCalledWith(1);
+    stop.dispose();
+    expect(process.listenerCount('SIGINT')).toBe(before);
+});

@@ -16,6 +16,7 @@ import { RsiRubricRepository } from '../../data/repositories/rsi-rubric-reposito
 import type { CandidateRecord } from '../candidate-types';
 import { toEvidenceRow } from '../evidence-ledger';
 import { judgeCandidate } from '../gate-runner';
+import { EVERYONE_SAW_NOTICE } from './helpers/notice-seen';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const describeOrSkip = CONN ? describe : describe.skip;
@@ -36,7 +37,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         const evidenceIds: string[] = [];
         for (const userId of users) {
             const row = toEvidenceRow({ surface, signalType: 'tool_error', outcome: 'failure', scope: { type: 'task_type', id: scopeId }, userId, payload: { tool }, dedupeKey: randomUUID() });
-            await new RsiEvidenceRepository(pool).insertMany([row]);
+            await new RsiEvidenceRepository(pool).insertMany([row!]);
             evidenceIds.push((await pool.query('SELECT MAX(id)::text AS id FROM rsi_evidence')).rows[0].id);
         }
         const id = await rubrics.insertDraft({
@@ -59,7 +60,8 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY);
             CREATE TABLE organization_members (org_id TEXT, user_id TEXT, PRIMARY KEY (org_id, user_id));
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
-        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '244_rsi_holdout_ledger.sql', '245_rsi_evaluations.sql', '246_rsi_candidates.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '248_rsi_gate.sql']) await pool.query(sql(name));
+        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '244_rsi_holdout_ledger.sql', '245_rsi_evaluations.sql', '246_rsi_candidates.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '254_rsi_collection_prefs.sql', '255_rsi_suggestions.sql', '258_rsi_manual_rubrics.sql']) await pool.query(sql(name));
+        await pool.query(EVERYONE_SAW_NOTICE);
         candidates = new RsiCandidateRepository(pool);
         cycles = new RsiCycleRepository(pool);
         rubrics = new RsiRubricRepository(pool);
@@ -234,12 +236,12 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         expect(await gate.getRegistration(id)).toEqual({ ...plan, candidateHash: c.candidateHash, registeredAt: expect.any(String) });
 
         // 경계 문장이 없는 글이라 평가 전에 형식에서 물린다
-        const report = await judgeCandidate(pool, id);
+        const report = await judgeCandidate(pool, id, { by: 'judge-admin' });
         expect(report.verdict).toBe('reject');
         expect((await pool.query('SELECT status FROM rsi_candidates')).rows).toEqual([{ status: 'rejected' }]);
         expect((await gate.listReports(id, 5)).map((r) => [r.verdict, r.report.requiresApproval])).toEqual([['reject', true]]);
         expect((await new RsiRejectionRepository(pool).list(5)).map((r) => [r.stage, r.reasons])).toEqual([['gate', ['form:no_boundary']]]);
-        await expect(judgeCandidate(pool, id)).rejects.toMatchObject({ statusCode: 409 });
+        await expect(judgeCandidate(pool, id, { by: 'judge-admin' })).rejects.toMatchObject({ statusCode: 409 });
         expect(await gate.record({ candidateId: id, report, ring0Hash: 'r' })).toBe(false);
 
         const other = String(await candidates.insert(record(c.rubricId), 90));
@@ -260,6 +262,9 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         await rubrics.purge(90);
         expect(await count('rsi_candidates')).toBe(0);
 
+        for (const name of ['258_rsi_manual_rubrics', '255_rsi_suggestions']) await pool.query(sql(`rollbacks/${name}.sql`));
+        await pool.query(sql('rollbacks/254_rsi_collection_prefs.sql'));
+        await pool.query(sql('rollbacks/249_rsi_promotions.sql'));
         await pool.query(sql('rollbacks/248_rsi_gate.sql'));
         await pool.query(sql('rollbacks/246_rsi_candidates.sql'));
         expect((await pool.query(`SELECT table_name FROM information_schema.tables WHERE table_schema = $1 AND table_name LIKE 'rsi_%' ORDER BY 1`, [SCHEMA])).rows.map((r) => r.table_name))

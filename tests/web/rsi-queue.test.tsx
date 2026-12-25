@@ -52,13 +52,18 @@ test('후보 큐: 상태·표면·범위로 거르면 그 조건으로 다시 �
   try {
     await choose(v, byLabel(v, 'select', t.queue.status), 'gated');
     await v.until(() => v.text().includes(t.queue.emptyFiltered), '거른 빈 상태');
-    await choose(v, byLabel(v, 'select', t.queue.surface), 'chat');
+    // 이름표가 있는 것은 모두 고를 수 있다
+    for (const [name, labels] of [[t.queue.status, t.statuses], [t.queue.surface, t.surfaces], [t.queue.scope, t.scopeTypes]] as const) {
+      const values = [...byLabel<HTMLSelectElement>(v, 'select', name).options].map((o) => o.value).filter(Boolean);
+      assert.deepEqual(values.sort(), Object.keys(labels).sort(), name);
+    }
+    await choose(v, byLabel(v, 'select', t.queue.surface), 'code_agent');
     await choose(v, byLabel(v, 'select', t.queue.scope), 'task_type');
     await v.type(byLabel<HTMLInputElement>(v, 'input', t.queue.scopeId), 'sandbox:interactive');
     byLabel<HTMLInputElement>(v, 'input', t.queue.scopeId).form!.requestSubmit();
     await v.until(() => new URL(v.calls.at(-1)!.path, 'http://localhost').searchParams.get('scope') === 'task_type:sandbox:interactive', '범위 id 까지 보냄');
     const last = new URL(v.calls.at(-1)!.path, 'http://localhost').searchParams;
-    assert.deepEqual([last.get('status'), last.get('surface')], ['gated', 'chat']);
+    assert.deepEqual([last.get('status'), last.get('surface')], ['gated', 'code_agent']);
   } finally { await v.cleanup(); }
 });
 
@@ -70,7 +75,7 @@ test('후보 큐: 로딩 → 빈 상태', async () => {
     assert.match(v.window.document.querySelector('[role="status"]')!.textContent!, new RegExp(t.state.loading));
     release();
     await v.until(() => v.text().includes(t.queue.empty), '빈 상태');
-    assert.equal(v.window.document.querySelector('[role="alert"]'), null);
+    assert.ok(v.window.document.querySelector('[role="alert"]') === null);
   } finally { await v.cleanup(); }
 });
 
@@ -83,13 +88,13 @@ test('후보 큐: 오류는 이유와 다시 시도를 보이고, 경로가 없�
     broken = false;
     await v.click(v.button(t.state.retry));
     await v.until(() => v.window.document.querySelector('[data-candidate="12"]') !== null, '다시 읽음');
-    assert.equal(v.window.document.querySelector('[role="alert"]'), null);
+    assert.ok(v.window.document.querySelector('[role="alert"]') === null);
   } finally { await v.cleanup(); }
 
   const old = await mountQueue({ [`GET ${BASE}/candidates`]: () => fail(404, 'NOT_FOUND', 'x') });
   try {
     await old.until(() => old.text().includes(t.state.unavailable), '없는 서버');
-    assert.equal(old.window.document.querySelector('[role="alert"]'), null);
+    assert.ok(old.window.document.querySelector('[role="alert"]') === null);
   } finally { await old.cleanup(); }
 });
 
@@ -152,7 +157,7 @@ test('kill-switch: 사유가 없으면 막히고, 사유를 적으면 보내고 
 
     await confirmWith(v, ' 답변이 이상해짐 ');
     await v.until(() => testId(v, 'rsi-kill-switch')!.textContent!.includes(t.kill.stateEngaged), '중단됨');
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
     await v.click(v.button(t.kill.release));
     await confirmWith(v, '고침');
     await v.until(() => testId(v, 'rsi-kill-switch')!.textContent!.includes(t.kill.stateReleased), '풀림');
@@ -170,7 +175,7 @@ test('kill-switch: 실패하면 적은 사유를 남긴 채 이유를 보이고,
     assert.match(dialog(v)!.querySelector('[role="alert"]')!.textContent!, /저장하지 못함/);
     assert.equal(dialog(v)!.querySelector('textarea')!.value, '멈춤');
     await v.click(v.button(t.dialog.cancel));
-    assert.equal(dialog(v), null);
+    assert.ok(dialog(v) === null);
   } finally { await v.cleanup(); }
 
   const env = await mountKill({ [`GET ${BASE}/kill-switch`]: () => ok(killSwitch({ engaged: true, source: 'env', updatedAt: null })) });

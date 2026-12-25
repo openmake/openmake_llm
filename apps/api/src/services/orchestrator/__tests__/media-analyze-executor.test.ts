@@ -6,6 +6,7 @@
  */
 const callJson = jest.fn();
 jest.mock('../http-call', () => ({
+    ...jest.requireActual('../http-call'),
     callJson: (...args: unknown[]) => callJson(...args),
     extractChatText: () => 'analysis observation',
     extractUsage: () => undefined,

@@ -116,23 +116,14 @@ export async function startAllSchedulers(): Promise<void> {
         logger.warn('메시지 이미지 고아 스윕 등록 실패 (계속):', err);
     }
 
-    // RSI 증거 원장 — 끝난 에이전트 작업 옮기기와 보존 정리. 회차마다 RSI_ENABLED 를 읽는다(꺼짐 = 옮기지 않음).
-    // 진단·제안 사이클의 타이머도 이 회차가 맞춘다 — 꺼져 있는 동안에는 만들지 않는다.
+    // 관리자 설정 따라가기(다른 프로세스가 바꾼 것)와 RSI 의 회차
     try {
-        const { createEvidenceTick } = await import('../rsi/evidence-scheduler');
-        const { createCycleTimer } = await import('../rsi/cycle');
-        const { createCanaryTick } = await import('../rsi/canary-watch');
-        const { getPool } = await import('../data/models/unified-database');
-        const { RSI_EVIDENCE } = await import('../config/rsi');
         const stop = new AbortController();
         activeAborts.push(stop);
-        const cycle = createCycleTimer(getPool, stop.signal);
-        const tick = createEvidenceTick(getPool);
-        // 카나리 감시는 증거를 옮긴 뒤에 본다 — 주입이 꺼져 있으면 DB 를 읽지 않는다
-        const watch = createCanaryTick(getPool);
-        track(setInterval(singleFlight(async () => { cycle.sync(); await tick(); await watch(); }, stop.signal, () => { /* 회차 안에서 이미 로그 */ }), RSI_EVIDENCE.SWEEP_MS));
+        (await import('./settings-follow')).startSettingsFollow(track, stop.signal);
+        (await import('./rsi-rounds')).startRsiRounds(track, stop.signal);
     } catch (err) {
-        logger.warn('RSI 증거 수집 등록 실패 (계속):', err);
+        logger.warn('관리자 설정 확인·RSI 회차 등록 실패 (계속):', err);
     }
 
     // 6-c. 공통 Job Runtime — 중단된 제출 복구(항상) + 백그라운드 poller

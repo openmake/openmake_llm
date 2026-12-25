@@ -29,7 +29,7 @@ describe('채팅 피드백의 RSI 증거', () => {
     beforeEach(() => {
         query.mockReset();
         query.mockImplementation(async (sql: string) => (sql.includes('client_message_id = $1')
-            ? { rows: [{ id: 1, session_id: 's-1', agent_id: 'writer', content: '답변 본문' }], rowCount: 1 }
+            ? { rows: [{ id: 1, session_id: 's-1', agent_id: 'writer', content: '답변 본문', turn_started_at: new Date() }], rowCount: 1 }
             : { rows: [], rowCount: 1 }));
     });
     afterEach(() => applySettingsOverlay({}));

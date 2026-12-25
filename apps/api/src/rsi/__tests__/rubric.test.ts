@@ -1,6 +1,7 @@
 /**
  * 루브릭 생성 — 근거 없는 초안을 버리고, 증거에 심은 지시가 초안이 되지 않는지. 모델은 "지시에 넘어간 모델" 까지 흉내 낸다.
  */
+import type { Pool } from 'pg';
 import { applySettingsOverlay } from '../../config/env';
 import { RSI_RUBRIC } from '../../config/rsi';
 import type { FailureKindRow, RsiRubricRepository } from '../../data/repositories/rsi-rubric-repository';
@@ -20,7 +21,7 @@ const draft = {
     evidence: ['E1'],
 };
 const kind = (over: Partial<FailureKindRow> = {}): FailureKindRow => ({
-    surface: 'agent_task', scope_type: 'task_type', scope_id: 'sandbox:interactive', signal_type: 'tool_error', outcome: 'timeout',
+    surface: 'agent_task', scope_type: 'task_type', scope_id: 'sandbox:interactive', place: 1, signal_type: 'tool_error', outcome: 'timeout',
     occurrences: 4, payload: { tool: 'bash', error_kind: 'timeout' }, evidence_ids: ['11', '12'], ...over,
 });
 const answer = (...rubrics: unknown[]): RsiLlmCall => async () => ({ content: JSON.stringify({ rubrics }), tokens: 100 });
@@ -118,32 +119,38 @@ describe('증거의 격리', () => {
 });
 
 describe('묶기', () => {
-    it('범위가 다르면 섞지 않고, 되풀이가 모자란 범위는 만들지 않는다', () => {
+    it('범위가 다르면 섞지 않는다', () => {
         const groups = groupFailures([
-            kind({ occurrences: 2 }), kind({ occurrences: 5, payload: { tool: 'web' } }),
+            kind({ occurrences: 5, payload: { tool: 'web' } }), kind({ occurrences: 2 }),
             kind({ surface: 'chat', scope_type: 'agent', scope_id: 'writer', occurrences: 9 }),
-            kind({ scope_id: 'sandbox:schedule', occurrences: RSI_RUBRIC.MIN_OCCURRENCES - 1 }),
         ]);
         expect(groups.map((g) => [g.surface, g.scopeId, g.kinds.map((k) => k.occurrences)])).toEqual([
             ['chat', 'writer', [9]], ['agent_task', 'sandbox:interactive', [5, 2]],
         ]);
+    });
+
+    it('표면끼리 돌아가며 자리를 나누고, 남는 몫은 다른 표면이 쓴다', () => {
+        const many = Array.from({ length: RSI_RUBRIC.MAX_GROUPS + 2 }, (_, i) => kind({ surface: 'code_agent', scope_id: `c${i}`, place: i + 1, occurrences: 100 }));
+        const groups = groupFailures([...many, kind({ scope_id: 'a1', occurrences: 4 }), kind({ scope_id: 'a2', place: 2, occurrences: 3 })]);
+        expect(groups).toHaveLength(RSI_RUBRIC.MAX_GROUPS);
+        expect(groups.slice(0, 5).map((g) => g.scopeId)).toEqual(['c0', 'a1', 'c1', 'a2', 'c2']);
     });
 });
 
 describe('초안 만들기', () => {
     it('꺼져 있으면 증거를 읽지도 모델을 부르지도 않는다', async () => {
         const { repo, listFailureKinds } = repoWith([kind()]);
-        expect(await draftRubrics(repo)).toEqual({ saved: 0, rejected: {}, tokens: 0, skippedForBudget: 0 });
+        expect(await draftRubrics({} as Pool, repo)).toEqual({ saved: 0, rejected: {}, tokens: 0, skippedForBudget: 0 });
         expect(listFailureKinds).not.toHaveBeenCalled();
         expect(createClient).not.toHaveBeenCalled();
     });
 
     describe('켜져 있으면', () => {
-        beforeEach(() => applySettingsOverlay({ RSI_ENABLED: 'true' }));
+        beforeEach(() => applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' }));
 
         it('범위와 근거를 붙여 저장하고, 버린 이유를 센다', async () => {
             const { repo, insertDraft } = repoWith([kind()]);
-            const result = await draftRubrics(repo, { call: answer(draft, { ...draft, evidence: [] }) });
+            const result = await draftRubrics({} as Pool, repo, { call: answer(draft, { ...draft, evidence: [] }) });
             expect(result).toEqual({ saved: 1, rejected: { 'schema:evidence': 1 }, tokens: 100, skippedForBudget: 0 });
             expect(insertDraft).toHaveBeenCalledWith(expect.objectContaining({
                 surface: 'agent_task', scopeType: 'task_type', scopeId: 'sandbox:interactive', evidenceIds: ['11', '12'], behavior: draft.behavior,
@@ -154,7 +161,7 @@ describe('초안 만들기', () => {
         it('이미 있는 초안은 중복으로 세고, 한 묶음의 실패는 다음 묶음을 막지 않는다', async () => {
             const { repo } = repoWith([kind({ occurrences: 9 }), kind({ scope_id: 'other:interactive' })], jest.fn(async () => null));
             let calls = 0;
-            const result = await draftRubrics(repo, { call: async () => { if (++calls === 1) throw new Error('model down'); return { content: JSON.stringify({ rubrics: [draft] }) }; } });
+            const result = await draftRubrics({} as Pool, repo, { call: async () => { if (++calls === 1) throw new Error('model down'); return { content: JSON.stringify({ rubrics: [draft] }) }; } });
             expect(calls).toBe(2);
             expect(result).toMatchObject({ saved: 0, rejected: { error: 1, duplicate: 1 } });
         });
@@ -162,7 +169,7 @@ describe('초안 만들기', () => {
         it('토큰 상한을 넘길 묶음은 부르지 않는다', async () => {
             const { repo } = repoWith([kind({ occurrences: 9 }), kind({ scope_id: 'other:interactive' })]);
             const call = jest.fn(async () => ({ content: JSON.stringify({ rubrics: [draft] }), tokens: 199_000 }));
-            expect(await draftRubrics(repo, { call })).toMatchObject({ saved: 1, tokens: 199_000, skippedForBudget: 1 });
+            expect(await draftRubrics({} as Pool, repo, { call })).toMatchObject({ saved: 1, tokens: 199_000, skippedForBudget: 1 });
             expect(call).toHaveBeenCalledTimes(1);
         });
 
@@ -172,7 +179,7 @@ describe('초안 만들기', () => {
                 return { content: JSON.stringify({ rubrics: [draft] }) };
             });
             const { repo } = repoWith([kind()]);
-            expect(await draftRubrics(repo)).toMatchObject({ saved: 1, tokens: 750 });
+            expect(await draftRubrics({} as Pool, repo)).toMatchObject({ saved: 1, tokens: 750 });
             expect(createClient.mock.calls[0][0]).toMatchObject({ timeout: RSI_RUBRIC.TIMEOUT_MS, maxRetries: RSI_RUBRIC.MAX_RETRIES, costContext: { feature: 'rsi_rubric' } });
             expect(createClient.mock.calls[0][0]).not.toHaveProperty('userId');
             expect(chat.mock.calls[0][1]).toMatchObject({ num_predict: RSI_RUBRIC.MAX_OUTPUT_TOKENS });

@@ -11,6 +11,7 @@
  */
 import type { RsiEvaluationRow } from '../../data/repositories/rsi-evaluation-repository';
 import { comparePaired, formatPaired, type PairedComparison } from '../paired-comparison';
+import { isSmokeRow } from './evaluation-plan';
 import type { AssignedModel } from './model-group';
 import { RSI_EVAL_DEFAULTS } from './settings';
 import type { RsiSplit } from './split-types';
@@ -80,8 +81,11 @@ function pickRow(rows: readonly RsiEvaluationRow[], like: Comparable): RsiEvalua
     return rows.length ? '다른 분할로 잰 기록뿐이다' : '재지 않았다';
 }
 
+/** 한 짝이라도 잰 케이스 — 재지 못한 것도 기록에는 runs 0 으로 남아 있다 */
+const measuredCases = (row: Pick<RsiEvaluationRow, 'caseResults'>): CaseRow[] => row.caseResults.filter((c) => Number(c.runs) > 0);
+
 function measureModel(row: RsiEvaluationRow, keys: ReadonlySet<string>, modelCount: number, assigned: AssignedModel, opts: AlignOptions): AlignedModel {
-    const cases = row.caseResults.filter((c) => keys.has(String(c.key)));
+    const cases = measuredCases(row).filter((c) => keys.has(String(c.key)));
     const scored = cases.filter((c) => c.taskType !== 'safety');
     const rates = (passes: 'baselinePasses' | 'candidatePasses'): Record<string, number> => Object.fromEntries(scored.map((c) => [String(c.key), Number(c[passes]) / Number(c.runs)]));
     const [baseline, candidate] = [rates('baselinePasses'), rates('candidatePasses')];
@@ -99,7 +103,7 @@ function measureModel(row: RsiEvaluationRow, keys: ReadonlySet<string>, modelCou
 }
 
 function solvedCounts(measured: readonly RsiEvaluationRow[], keys: readonly string[]): ModelAlignment['joint']['solved'] {
-    const byModel = measured.map((r) => new Map(r.caseResults.map((c) => [String(c.key), c])));
+    const byModel = measured.map((r) => new Map(measuredCases(r).map((c) => [String(c.key), c])));
     const count = (passes: 'baselinePasses' | 'candidatePasses', every: boolean): number => {
         const solved = (c: CaseRow | undefined): boolean => c !== undefined && Number(c[passes]) * 2 > Number(c.runs);
         return keys.filter((k) => (every ? byModel.every((m) => solved(m.get(k))) : byModel.some((m) => solved(m.get(k))))).length;
@@ -129,8 +133,8 @@ function recommend(models: readonly AlignedModel[], improvedEverywhere: boolean,
 
 /** PURE: 한 후보의 기록을 모델끼리 맞춘다. rows 는 같은 후보·같은 분할의 기록이다(오래된 것부터) */
 export function alignModels(rows: readonly RsiEvaluationRow[], assigned: readonly AssignedModel[], opts: AlignOptions): ModelAlignment {
-    // 재평가는 봉인 모델 하나로만 재므로 모델끼리 견줄 수 없다
-    const inSplit = rows.filter((r) => r.split === opts.split && (r.protocol as { reevaluation?: unknown }).reevaluation === undefined);
+    // 재평가는 봉인 모델 하나로만 재므로 모델끼리 견줄 수 없다. 연기 시험은 배관만 본 것이다
+    const inSplit = rows.filter((r) => r.split === opts.split && (r.protocol as { reevaluation?: unknown }).reevaluation === undefined && !isSmokeRow(r));
     // 가장 나중에 끝까지 잰 기록의 프롬프트에 맞춘다 — 그 뒤로 기준 프롬프트가 바뀐 모델은 다시 재야 한다
     const usable = inSplit.filter((r) => r.splitManifestHash === opts.splitManifestHash && assigned.some((m) => m.modelId === r.modelId));
     const like: Comparable = usable.filter((r) => r.status === 'completed').at(-1) ?? usable.at(-1) ?? { splitManifestHash: opts.splitManifestHash, baselinePromptHash: '', candidatePromptHash: '' };
@@ -139,7 +143,7 @@ export function alignModels(rows: readonly RsiEvaluationRow[], assigned: readonl
     const missing = picked.flatMap(({ model, row }) => (typeof row === 'string' ? [{ modelId: model.modelId, reason: model.systemWide ? row : `${row}(일부 사용자만 쓰는 모델)` }] : []));
     const unassigned = [...new Set(inSplit.map((r) => r.modelId))].filter((id) => !assigned.some((m) => m.modelId === id)).sort();
 
-    const keySets = measured.map(({ row }) => new Set(row.caseResults.map((c) => String(c.key))));
+    const keySets = measured.map(({ row }) => new Set(measuredCases(row).map((c) => String(c.key))));
     const everyKey = new Set(keySets.flatMap((s) => [...s]));
     const shared = [...everyKey].filter((k) => keySets.every((s) => s.has(k))).sort();
     const models = measured.map(({ model, row }) => measureModel(row, new Set(shared), measured.length, model, opts));

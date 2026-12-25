@@ -30,6 +30,13 @@ export interface HoldoutAccess {
 /** 원장에 적는 일만 필요하다 — 시험은 대역을 준다 */
 export interface HoldoutLedgerWriter { record(entries: readonly HoldoutExposure[]): Promise<void> }
 
+/** 지금 열면 막힐 케이스의 이름 — 봉인한 뒤 내용이 바뀌었거나 사라졌다. 본문은 돌려주지 않으므로 원장에 적지 않는다 */
+export function driftedHoldoutCases(): string[] {
+    const manifest = loadSplitManifest();
+    const drift = diffSplitManifest({ ...manifest, cases: manifest.cases.filter((c) => c.split !== 'pilot') }, loadCaseCatalog());
+    return [...drift.changed, ...drift.missing];
+}
+
 export async function openHoldoutCases(split: HoldoutSplit, access: HoldoutAccess, ledger: HoldoutLedgerWriter, filter: RsiCaseFilter = {}): Promise<RsiEvalCase[]> {
     if (!access.exposedTo.trim() || !access.purpose.trim()) throw new HoldoutAccessError('봉인 케이스를 열려면 누가·무슨 목적으로 여는지 적어야 한다');
     if (access.exposure === 'evaluation' && access.exposedTo !== HOLDOUT_EVALUATOR) {

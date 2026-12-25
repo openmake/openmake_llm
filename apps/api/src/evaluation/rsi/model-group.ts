@@ -10,6 +10,7 @@ import { ROLE_SLOT } from '../../config/model-slots';
 import { GlobalModelRolesRepository } from '../../data/repositories/global-model-roles-repo';
 import type { AssignedModelRow } from '../../data/repositories/model-assignments-repo';
 import { UserModelRolesRepository } from '../../data/repositories/user-model-roles-repo';
+import { clearGlobalRolesCache } from '../../services/model-role-resolver';
 
 /** 작업을 직접 수행하는 역할 — 판정·검토·요약·계획처럼 한 번 묻고 끝나는 역할의 모델에는 지침이 들어가지 않는다 */
 export const TASK_ROLES = ['agent', 'chat', 'research', 'spawn'] as const satisfies readonly ModelRole[];
@@ -26,7 +27,8 @@ export interface AssignedModel {
 
 export interface AssignmentReader { listAssignedModels(slots: readonly string[]): Promise<AssignedModelRow[]> }
 
-const toModelId = (fullId: string): string => toLocalModelTag(fullId) ?? fullId.slice(fullId.indexOf(':') + 1);
+/** PURE: 배정에 적힌 이름 → 평가 기록이 쓰는 이름 */
+export const toModelId = (fullId: string): string => toLocalModelTag(fullId) ?? fullId.slice(fullId.indexOf(':') + 1);
 
 /** 작업 역할에 배정된 모델 — DB 배정을 먼저 보고, 서버 전체 배정이 없는 역할은 환경변수의 값을 쓴다(services/model-role-resolver 와 같은 순서) */
 export async function readAssignedModels(reader: AssignmentReader): Promise<AssignedModel[]> {
@@ -65,7 +67,10 @@ export function pinAgentModel(fullId: string): () => void {
         const rows = (await original.global.call(this)).filter((r) => r.role !== 'agent');
         return [...rows, { role: 'agent', fullModelId: fullId, updatedAt: new Date(0) }];
     };
+    // 바꾸기 전에 읽어 둔 배정이 남아 있으면 이 모델이 아니라 그것이 쓰인다
+    clearGlobalRolesCache();
     return () => {
+        clearGlobalRolesCache();
         UserModelRolesRepository.prototype.getRoleModel = original.user;
         GlobalModelRolesRepository.prototype.list = original.global;
     };

@@ -18,6 +18,7 @@ import { publicObserved, type Observed } from '../canary-rules';
 import { watchCanaries } from '../canary-watch';
 import * as killSwitch from '../kill-switch';
 import { advancePromotion, demotePromotion, resumePromotion } from '../promotion';
+import { EVERYONE_SAW_NOTICE } from './helpers/notice-seen';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_canary_${process.pid}`;
@@ -37,6 +38,9 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         const { surface = 'agent_task', scopeType = 'task_type', scopeId = SCOPE } = over;
         const rubric = (await pool.query(`INSERT INTO rsi_rubrics (surface, scope_type, scope_id, behavior, context, boundary, counterexamples, content_hash)
             VALUES ($1, 'task_type', 's', 'b', 'c', 'd', '{e}', $2) RETURNING id`, [surface, hash()])).rows[0].id;
+        // 근거가 없는 지침은 실리지 않는다 — 감시가 세지 않는 오래된 신호 하나를 근거로 둔다
+        await pool.query(`WITH e AS (INSERT INTO rsi_evidence (ts, surface, signal_type, outcome, scope_type, scope_id, hash)
+            VALUES (NOW() - INTERVAL '60 days', $2, 'tool_error', 'failure', 'task_type', 's', $3) RETURNING id) INSERT INTO rsi_rubric_evidence SELECT $1, id FROM e`, [rubric, surface, hash()]);
         const c = (await pool.query(`INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, content, hypothesis, editor_id, candidate_hash, status, expires_at)
             VALUES ($1, 'prompt', $2, $3, $4, '글', 'h', 'e', $5, 'canary', NOW() + INTERVAL '1 day') RETURNING id::text, candidate_hash`, [rubric, surface, scopeType, scopeId, hash()])).rows[0];
         const report = (await pool.query(`INSERT INTO rsi_gate_reports (candidate_id, candidate_hash, verdict, gate_version, ring0_hash, report) VALUES ($1, $2, 'pass', 2, 'r', '{}') RETURNING id`, [c.id, c.candidate_hash])).rows[0].id;
@@ -79,7 +83,8 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT 'user'); CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, total_tokens INTEGER)`);
         for (const name of ['142_chat_requests', '242_rsi_evidence', '243_rsi_rubrics', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions']) await pool.query(sql(`${name}.sql`));
         // 두 번 적용해도 같고, 되돌린 뒤 다시 적용할 수 있다
-        for (const name of ['253_rsi_canary_watch.sql', '253_rsi_canary_watch.sql', 'rollbacks/253_rsi_canary_watch.sql', '253_rsi_canary_watch.sql']) await pool.query(`BEGIN; ${sql(name)}; COMMIT`);
+        for (const name of ['253_rsi_canary_watch.sql', '253_rsi_canary_watch.sql', 'rollbacks/253_rsi_canary_watch.sql', '253_rsi_canary_watch.sql', '254_rsi_collection_prefs.sql', '255_rsi_suggestions.sql', '258_rsi_manual_rubrics.sql']) await pool.query(`BEGIN; ${sql(name)}; COMMIT`);
+        await pool.query(EVERYONE_SAW_NOTICE);
     });
     afterAll(async () => {
         await pool.end();
@@ -105,6 +110,26 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         expect(await stageOf(id)).toBe('canary');
     });
 
+    it('지침이 실린 답에 달린 좋아요·싫어요를 세어 보인다 — 많아도 그것만으로는 내리지 않는다', async () => {
+        const { id } = await canary({ surface: 'chat' });
+        const rate = (answer: string, signal: string, ids: readonly string[] | null, ago = '1 hour') => pool.query(
+            `INSERT INTO rsi_evidence (ts, recorded_at, user_id, surface, signal_type, outcome, scope_type, scope_id, task_ref, masked_payload, hash)
+             VALUES (NOW() - $1::interval, NOW() - $1::interval, 'root', 'chat', 'user_feedback', $2, 'task_type', $3, $4, $5, $6)`,
+            [ago, signal === 'thumbs_up' ? 'success' : 'failure', SCOPE, answer, { signal, ...(ids ? { answered_with: ids } : {}) }, hash()]);
+        await ends(3, { guided: id, surface: 'chat' });
+        for (let i = 0; i < 50; i++) await rate(`m${i}`, 'thumbs_down', [id, '999']);
+        await rate('m0', 'thumbs_down', [id]);
+        await rate('m1', 'thumbs_up', [id]);
+        await rate('m1', 'regenerate', [id]);
+        // 다른 지침이 실린 답, 지침이 없던 답, 지금 단계에 들어오기 전의 것
+        await rate('x1', 'thumbs_down', ['999']);
+        await rate('x2', 'thumbs_down', null);
+        await rate('x3', 'thumbs_down', [id], '2 days');
+        expect(await watchCanaries(pool)).toBe(0);
+        expect(publicObserved(await observedOf(id))).toMatchObject({ state: 'collecting', samples: 3, liked: 1, disliked: 50, violations: [] });
+        expect(await stageOf(id)).toBe('canary');
+    });
+
     it('성공률이 떨어지면 내리고, 원장에 남기고, 한 번만 알린다', async () => {
         const { id, candidate } = await canary();
         await ends(60, { ago: '3 days' });
@@ -118,7 +143,7 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         expect(await observedOf(id)).toMatchObject({ state: 'breached', violations: ['success_drop'], success_rate: 0.8 });
         const [entry] = await new RsiRejectionRepository(pool).list(5);
         expect(entry).toMatchObject({ stage: 'canary', reasons: ['success_drop'], gate_snapshot: { promotion: id, note: expect.stringContaining('100.0% 에서 80.0%') } });
-        expect((await pool.query(`SELECT history->-1 AS last FROM rsi_promotions`)).rows[0].last).toMatchObject({ stage: 'demoted', by: 'system:canary', reason: entry.gate_snapshot.note });
+        expect((await pool.query(`SELECT history->-1 AS last FROM rsi_promotions`)).rows[0].last).toMatchObject({ stage: 'demoted', by: 'system:canary', reason: entry.gate_snapshot.note, reasons: ['success_drop'], observed: { violations: ['success_drop'], samples: expect.any(Number), baseline: { success_rate: expect.any(Number) } } });
         expect(mockAudit).toHaveBeenCalledTimes(1);
         expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
             action: 'rsi.candidate_demoted', resourceId: candidate, details: expect.objectContaining({ by: 'system:canary', reasons: ['success_drop'], from: 'canary:admin', step: 'demoted' }),
@@ -174,6 +199,9 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         await watchCanaries(pool);
         expect([await seenByRoot(), alerts().length]).toEqual([[], 2]);
         const { history } = (await pool.query('SELECT history FROM rsi_promotions')).rows[0];
+        // 멈춘 때의 수치는 그 뒤에 다시 센 것으로 바뀌지 않는다. 없는 비율도 null 로 남는다
+        expect(history[2]).toMatchObject({ reasons: ['safety_event'], observed: { safety_events: 1, violations: ['safety_event'], baseline: null } });
+        expect(history[2].observed).not.toHaveProperty('baseline_tally');
         expect(history.slice(2).map((h: { event: string; by: string; canary_stage: string; reason: string }) => [h.event, h.by, h.canary_stage])).toEqual([['paused', 'system:canary', 'admin'], ['resumed', 'root', 'admin'], ['paused', 'system:canary', 'admin']]);
     });
 
@@ -275,6 +303,10 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
         await ends(2, { surface: 'chat', ago: '3 days', outcome: 'cancelled' });
         // 이 단계의 대상이 아닌 사용자의 요청은 기준선에 넣지 않는다
         await ends(9, { surface: 'chat', ago: '2 days', model: 'local-llm:qwen3-35b', user: 'other' });
+        // 수집을 끈 관리자의 요청도 넣지 않는다 — 지침이 실렸는지 알 수 없다
+        await pool.query(`INSERT INTO users (id, role) VALUES ('quiet', 'admin')`);
+        await pool.query(`UPDATE rsi_collection_prefs SET collecting = FALSE WHERE user_id = 'quiet'`);
+        await ends(8, { surface: 'chat', ago: '2 days', model: 'local-llm:qwen3-35b', user: 'quiet' });
         for (const { id } of [all, family]) await ends(40, { surface: 'chat', guided: id, agent: 'writer', model: 'local-llm:qwen3-35b', tokens: 700 });
         expect(await watchCanaries(pool)).toBe(0);
         // 다른 지침이 실린 턴은 이 지침의 기준선에 든다(24 + 6 + 40)
@@ -285,17 +317,48 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
     it('클라이언트 증거는 질문마다 세고, 그 지침을 받지 않는 사용자의 것은 세지 않는다', async () => {
         const { id } = await canary({ surface: 'code_agent' });
         const up = { surface: 'code_agent', source: 'client', guided: id } as const;
-        await ends(45, { surface: 'code_agent', source: 'client', ago: '3 days', session: 's-old' });
-        await ends(40, { ...up, session: 's-admin' });
+        await pool.query(`INSERT INTO users VALUES ('second', 'admin') ON CONFLICT DO NOTHING`);
+        for (const user of ['root', 'second']) {
+            await ends(20, { surface: 'code_agent', source: 'client', ago: '3 days', session: `old-${user}`, user });
+            await ends(20, { ...up, session: `new-${user}`, user });
+            // 사용자가 멈춘 질문이 가장 나중 것이어도 성공·실패가 정해진 것의 자리를 빼앗지 않는다
+            await ends(5, { ...up, session: `stop-${user}`, user, outcome: 'cancelled', ago: '1 minute' });
+        }
         await ends(30, { ...up, session: 's-other', user: 'other', outcome: 'failure', policy: 'ssrf' });
         expect(await watchCanaries(pool)).toBe(0);
-        expect(await observedOf(id)).toMatchObject({ state: 'ok', samples: 40, success_rate: 1, safety_events: 0, avg_tokens: null, baseline: { samples: 45 } });
+        expect(await observedOf(id)).toMatchObject({ state: 'ok', samples: 40, success_rate: 1, safety_events: 0, avg_tokens: null, baseline: { samples: 40 } });
         // 참여자 단계가 되면 참여한 사용자의 것도 센다
         await pool.query(`INSERT INTO rsi_canary_opt_ins VALUES ('other')`);
         await pool.query(`UPDATE rsi_promotions SET canary_stage = 'opt_in'`);
         expect(await watchCanaries(pool)).toBe(1);
         expect((await observedOf(id))?.violations).toEqual(['safety_event', 'success_drop', 'denial_rise']);
     });
+
+    it('클라이언트가 올린 것은 한 사용자의 최근 20건까지만 센다 — 혼자서는 지침을 내리지도, 기준선을 낮춰 강등을 막지도 못한다', async () => {
+        const users = ['root', 'member', 'other'];
+        const old = { surface: 'code_agent', source: 'client', ago: '3 days' } as const;
+        const { id } = await canary({ surface: 'code_agent' });
+        const up = { surface: 'code_agent', source: 'client', guided: id } as const;
+        await pool.query(`UPDATE rsi_promotions SET canary_stage = 'all'`);
+        for (const user of ['root', 'member']) {
+            await ends(10, { ...old, ago: '9 days', session: `older-${user}`, user, outcome: 'failure' });
+            await ends(20, { ...old, session: `old-${user}`, user });
+        }
+        await ends(60, { ...up, session: 'flood', user: 'other', outcome: 'failure', ago: '2 hours' });
+        expect(await watchCanaries(pool)).toBe(0);
+        expect(await observedOf(id)).toMatchObject({ state: 'collecting', samples: 20, success_rate: 0, baseline: { samples: 40, success_rate: 1 } });
+
+        await pool.query('TRUNCATE rsi_evidence RESTART IDENTITY CASCADE');
+        await pool.query('UPDATE rsi_promotions SET observed = NULL');
+        for (const user of ['root', 'member']) await ends(20, { ...old, session: `old-${user}`, user });
+        await ends(200, { ...old, session: 'old-flood', user: 'other', outcome: 'failure' });
+        for (const user of users) {
+            await ends(user === 'other' ? 0 : 10, { ...up, session: `good-${user}`, user });
+            await ends(user === 'other' ? 20 : 10, { ...up, session: `bad-${user}`, user, outcome: 'failure' });
+        }
+        expect(await watchCanaries(pool)).toBe(1);
+        expect(await observedOf(id)).toMatchObject({ state: 'breached', samples: 60, violations: ['success_drop'], baseline: { samples: 60, success_rate: 40 / 60 } });
+    }, 30_000);
 
     it('하나를 세다 실패해도 나머지는 본다. 관리자가 먼저 내린 것은 다시 내리지 않고 이유도 바꾸지 않는다', async () => {
         const [broken, bad] = [await canary(), await canary()];

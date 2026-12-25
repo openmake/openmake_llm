@@ -144,14 +144,14 @@ test('불러오기 실패는 서버 사유와 다시 시도를, 빈 목록은 �
     const doc = v.window.document;
     await v.until(() => Boolean(doc.querySelector('[data-testid="admin-users-error"]')), '실패 표시');
     assert.ok(doc.querySelector('[data-testid="admin-users-error"]')!.textContent!.includes('사용자 목록 조회 실패'));
-    assert.equal(doc.querySelector('[data-testid="admin-users-empty"]'), null, '실패를 빈 목록으로 그리지 않는다');
-    assert.equal(doc.querySelector('table'), null, '가짜 줄 없음');
+    assert.ok(doc.querySelector('[data-testid="admin-users-empty"]') === null, '실패를 빈 목록으로 그리지 않는다');
+    assert.ok(doc.querySelector('table') === null, '가짜 줄 없음');
     failing = false;
     await v.click(v.button(a.users.retry));
     await v.until(() => Boolean(doc.querySelector('[data-testid="admin-users-empty"]')), '빈 목록');
     assert.equal(doc.querySelector('[data-testid="admin-users-empty"]')!.textContent, a.empty);
-    assert.equal(doc.querySelector('[data-testid="admin-users-error"]'), null);
-    assert.equal(doc.querySelector('[data-testid="admin-users-range"]'), null, '빈 목록엔 쪽 넘기기 없음');
+    assert.ok(doc.querySelector('[data-testid="admin-users-error"]') === null);
+    assert.ok(doc.querySelector('[data-testid="admin-users-range"]') === null, '빈 목록엔 쪽 넘기기 없음');
   } finally { await v.cleanup(); }
 });
 

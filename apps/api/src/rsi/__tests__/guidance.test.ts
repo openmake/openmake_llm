@@ -6,8 +6,8 @@ import { applySettingsOverlay } from '../../config/env';
 import { guidanceBlock, withGuidanceBlock } from '../../prompts/rsi-guidance';
 import { rsiTurnContext } from '../../services/chat-service/rsi-guidance';
 import { createTaskGuidance } from '../../services/agent-task/rsi-guidance';
-import { modelInScope, resolveGuidance, selectGuidance, setGuidanceSource, type GuidanceItem } from '../guidance';
-import { droppedIdsFromNote, guidanceIdsFromNote, guidanceNote } from '../guidance-note';
+import { modelInScope, resolveGuidance, selectGuidance, setGuidanceSource, withheldGuidance, type GuidanceItem } from '../guidance';
+import { droppedIdsFromNote, guidanceIdsFromNote, guidanceNote, modelFromNote, modelNote } from '../guidance-note';
 import * as killSwitch from '../kill-switch';
 import { nextStep } from '../promotion';
 
@@ -50,6 +50,38 @@ describe('범위', () => {
         source.mockResolvedValue([item({ kind: 'procedural' })]);
         expect((await resolveGuidance({ userId: 'u', client: 'c', surface: 'chat' })).items).toEqual([]);
         expect(await selectGuidance({ userId: 'u', surface: 'chat', taskType: 'chat' })).toHaveLength(1);
+    });
+});
+
+describe('클라이언트가 싣지 못하는 길이', () => {
+    const [fits, long] = ['가'.repeat(341) + 'a', '가'.repeat(341) + 'aa'];
+    const code = { userId: 'u', client: 'openmake-code', surface: 'code_agent', agentId: 'build', modelId: 'm' } as const;
+    const build = (over: object) => ({ ...item({ scope: { type: 'agent', id: 'build' } }), ...over });
+
+    it('내려 주지 않고 따로 알린다 — 범위가 다르거나 원래 내려 주지 않는 종류는 알리지 않는다', async () => {
+        expect(Buffer.byteLength(fits)).toBe(1_024);
+        source.mockResolvedValue([
+            build({ id: 'fits', text: fits }), build({ id: 'long', text: long }), build({ id: 'plan', text: long, scope: { type: 'agent', id: 'plan' } }), build({ id: 'steps', text: long, kind: 'procedural' }),
+            // 클라이언트는 한 줄로 펴서 센다
+            build({ id: 'lines', text: `${fits.slice(0, 5)}\n\n   ${fits.slice(6)}` }),
+        ]);
+        expect((await resolveGuidance(code)).items.map((i) => i.id)).toEqual(['fits', 'lines']);
+        expect(await withheldGuidance(code)).toEqual(['long']);
+        allowed.mockResolvedValue(false);
+        expect(await withheldGuidance(code)).toEqual([]);
+    });
+
+    it('합친 지침이 길어서 빠지면 원본을 싣고, 원본이 길어도 합친 것이 실리면 넘침이 아니다', async () => {
+        source.mockResolvedValue([build({ id: 'merged', text: long, replaces: ['a'] }), build({ id: 'a' })]);
+        expect([(await resolveGuidance(code)).items.map((i) => i.id), await withheldGuidance(code)]).toEqual([['a'], ['merged']]);
+        source.mockResolvedValue([build({ id: 'merged', replaces: ['a'] }), build({ id: 'a', text: long })]);
+        expect([(await resolveGuidance(code)).items.map((i) => i.id), await withheldGuidance(code)]).toEqual([['merged'], []]);
+    });
+
+    it('서버가 싣는 표면에는 이 상한이 없다', async () => {
+        source.mockResolvedValue([item({ text: long })]);
+        expect(await selectGuidance({ userId: 'u', surface: 'chat', taskType: 'chat' })).toHaveLength(1);
+        expect(await withheldGuidance({ userId: 'u', client: 'c', surface: 'chat' })).toEqual([]);
     });
 });
 
@@ -128,10 +160,10 @@ describe('채팅', () => {
 
 describe('에이전트 작업', () => {
     const live = item({ id: '3', scope: { type: 'task_type', id: 'sandbox:interactive' } });
-    const start = (content: string) => {
+    const start = (content: string, over: { task?: Parameters<typeof createTaskGuidance>[0]['task']; modelId?: () => string } = {}) => {
         const conversation = [{ role: 'system' as const, content }, { role: 'user' as const, content: '목표' }];
         const onNote = jest.fn();
-        const sync = createTaskGuidance({ conversation, userId: 'u', task: null, modelId: () => 'm', onNote });
+        const sync = createTaskGuidance({ conversation, userId: 'u', task: null, modelId: () => 'm', onNote, ...over });
         return { system: () => conversation[0].content, onNote, sync };
     };
 
@@ -140,6 +172,22 @@ describe('에이전트 작업', () => {
         const t = start('원래 글');
         await t.sync();
         expect(t.onNote.mock.calls).toEqual([['rsi_guidance', guidanceNote(['0', '1', '2', '3', '4'], ['5', '6'])]]);
+    });
+
+    it('사용자가 모델을 고르지 않은 작업은 실제로 쓴 모델을 기록에 남긴다 — 도중에 바뀌면 다시 남기고, 고른 작업은 바뀔 때만 남긴다', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        try {
+            source.mockResolvedValue([]);
+            let model = 'local/a';
+            const [t, picked] = [start('글', { modelId: () => model }), start('글', { modelId: () => model, task: { model: 'local/a' } })];
+            for (const next of ['local/a', 'local/a', 'local/b']) {
+                model = next;
+                for (const one of [t, picked]) await one.sync();
+            }
+            expect(t.onNote.mock.calls).toEqual([['rsi_model', modelNote('local/a')], ['rsi_model', modelNote('local/b')]]);
+            expect(picked.onNote.mock.calls).toEqual([['rsi_model', modelNote('local/b')]]);
+            expect(t.onNote.mock.calls.map(([, note]) => modelFromNote(note))).toEqual(['local/a', 'local/b']);
+        } finally { applySettingsOverlay({}); }
     });
 
     it('막혀 있으면 대화를 건드리지 않고 기록도 남기지 않는다', async () => {

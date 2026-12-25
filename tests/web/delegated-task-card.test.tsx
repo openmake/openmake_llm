@@ -151,7 +151,7 @@ test('카드가 열리기 전에 승인 대기로 멈춘 작업 — 카드에 �
     await h.view.until(() => cards()[0]?.approvals?.length === 1, '승인 대기를 읽어 온다');
     assert.equal(cards()[0].approvals?.[0].approvalId, APPROVAL.approvalId);
     assert.ok(h.view.text().includes(ko.chat.status.paused), '승인 대기 상태를 보인다');
-    assert.equal(h.view.window.document.querySelector('[data-task-parked]'), null, '아직 주차되지 않았다');
+    assert.ok(h.view.window.document.querySelector('[data-task-parked]') === null, '아직 주차되지 않았다');
     assert.ok(h.view.byText('button', ko.chat.approvals.autoApprove), '이 작업 계속 허용');
     await h.view.click(h.view.byText('button', ko.chat.approvals.approve)!);
     await h.view.until(() => posts(h, `/api/agent-tasks/approvals/${APPROVAL.approvalId}/approve`).length === 1, '카드에서 승인한다');

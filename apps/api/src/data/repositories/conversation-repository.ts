@@ -191,31 +191,25 @@ export class ConversationRepository extends BaseRepository {
     }
 
     /**
-     * 클라이언트에 발급한 message id 로 assistant 메시지를 되짚는다 (자가개선 F2 귀속).
-     * client_message_id 는 마이그 099 에서 추가됐으므로 그 이전 메시지는 조회되지 않는다(NULL).
+     * 클라이언트에 발급한 message id 로 되짚은 답과 그 답을 낳은 질문. 이 사용자의 대화에 있는 것만 — 남의 대화의 것이면 null.
+     * client_message_id 는 마이그 099 에서 추가됐으므로 그 이전 답은 찾지 못한다(NULL).
+     * turn_started_at 은 질문을 저장한 때다 — 답의 행은 턴이 끝날 때 생겨 시작한 때를 알려 주지 않는다.
      */
-    async getAssistantMessageByClientId(
+    async getOwnAnswer(
         clientMessageId: string,
-    ): Promise<{ id: number; session_id: string; agent_id: string | null; content: string } | null> {
-        const result = await this.query<{ id: number; session_id: string; agent_id: string | null; content: string }>(
-            `SELECT id, session_id, agent_id, content
-               FROM conversation_messages
-              WHERE client_message_id = $1 AND role = 'assistant'
-              ORDER BY created_at DESC
-              LIMIT 1`,
-            [clientMessageId]
+        userId: string,
+    ): Promise<{ agent_id: string | null; content: string; question: string | null; turn_started_at: Date | null } | null> {
+        const result = await this.query<{ agent_id: string | null; content: string; question: string | null; turn_started_at: Date | null }>(
+            `SELECT a.agent_id, a.content, q.content AS question, q.created_at AS turn_started_at
+               FROM conversation_messages a
+               JOIN conversation_sessions s ON s.id = a.session_id
+               LEFT JOIN LATERAL (SELECT content, created_at FROM conversation_messages
+                                   WHERE session_id = a.session_id AND role = 'user' AND id < a.id
+                                   ORDER BY id DESC LIMIT 1) q ON TRUE
+              WHERE a.client_message_id = $1 AND a.role = 'assistant' AND s.user_id = $2
+              ORDER BY a.id DESC LIMIT 1`,
+            [clientMessageId, userId]
         );
         return result.rows[0] ?? null;
-    }
-
-    /** 특정 메시지 직전의 user 메시지 본문 — 그 응답을 유발한 질의 (자가개선 F2 귀속). */
-    async getPrecedingUserMessage(sessionId: string, beforeMessageId: number): Promise<string | null> {
-        const result = await this.query<{ content: string }>(
-            `SELECT content FROM conversation_messages
-              WHERE session_id = $1 AND role = 'user' AND id < $2
-              ORDER BY id DESC LIMIT 1`,
-            [sessionId, beforeMessageId]
-        );
-        return result.rows[0]?.content ?? null;
     }
 }

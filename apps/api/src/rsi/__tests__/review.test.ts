@@ -10,22 +10,34 @@ import { allowedActions, type ActionContext } from '../review';
 const NOW = Date.parse('2026-12-25T00:00:00Z');
 type Row = Parameters<typeof allowedActions>[0];
 const row = (over: Partial<Row> = {}): Row => ({
-    status: 'gated', kind: 'prompt', scope_type: 'task_type', expires_at: new Date(NOW + 1000), verdict: 'pass', gate_version: RSI_GATE_VERSION, ring0_hash: 'r', stage: null, canary_stage: null, paused_at: null, ...over,
+    status: 'gated', kind: 'prompt', scope_type: 'task_type', expires_at: new Date(NOW + 1000), verdict: 'pass', gate_version: RSI_GATE_VERSION, ring0_hash: 'r', stage: null, canary_stage: null, paused_at: null, manual: false, critique: null, written_by: null, author_tags: null, ...over,
 });
 const blocks = (over: Partial<Row>, context: Partial<ActionContext> = {}) =>
-    Object.fromEntries(Object.entries(allowedActions(row(over), { stages: ['admin', 'opt_in'], now: NOW, killSwitch: false, ring0Hash: 'r', ...context })).map(([k, v]) => { expect(v.allowed).toBe(v.blocked_by === null); return [k, v.blocked_by ?? ('to' in v ? v.to : 'ok')]; }));
+    Object.fromEntries(Object.entries(allowedActions(row(over), { stages: ['admin', 'opt_in'], now: NOW, killSwitch: false, injectionOff: false, ring0Hash: 'r', viewerTag: 'tag:root', secondApprover: true, criticAssigned: true, ...context })).map(([k, v]) => { expect(v.allowed).toBe(v.blocked_by === null); return [k, v.blocked_by ?? ('to' in v ? v.to : 'ok')]; }));
 
+const MANUAL = { manual: true, critique: 'passed', written_by: 'root', author_tags: ['tag:root'] } satisfies Partial<Row>;
 const CANARY = { status: 'canary', stage: 'canary', canary_stage: 'admin' } as const;
 it.each<[string, Partial<Row>, object, Partial<ActionContext>?]>([
-    ['승인 대기', {}, { judge: 'already_decided', approve: 'ok', reject: 'ok', advance: 'not_approved', rollback: 'not_approved', demote: 'not_approved' }],
-    ['판정 전', { status: 'draft', verdict: null }, { judge: 'ok', approve: 'not_judged', reject: 'ok' }],
+    ['승인 대기', {}, { judge: 'already_decided', approve: 'ok', reject: 'ok', remeasure: 'judgment_current', advance: 'not_approved', rollback: 'not_approved', demote: 'not_approved' }],
+    ['판정 전', { status: 'draft', verdict: null }, { judge: 'ok', approve: 'not_judged', reject: 'ok', remeasure: 'not_judged' }],
+    ['직접 쓴 것 — 비평 전', { ...MANUAL, status: 'draft', verdict: null, critique: null }, { critique: 'ok', judge: 'ok', approve: 'not_critiqued', reject: 'ok' }],
+    ['직접 쓴 것 — 비평할 모델이 없음', { ...MANUAL, status: 'draft', verdict: null, critique: null }, { critique: 'no_critic_model', approve: 'not_critiqued' }, { criticAssigned: false }],
+    ['직접 쓴 것 — 비평에서 물림', { ...MANUAL, status: 'draft', verdict: null, critique: 'rejected' }, { critique: 'already_critiqued', approve: 'critique_rejected' }],
+    ['직접 쓴 것 — 비평하지 않았는데 판정을 통과해 있음', { ...MANUAL, critique: null }, { approve: 'not_critiqued' }],
+    ['직접 쓴 것 — 다른 관리자가 봄', { ...MANUAL, written_by: 'root2', author_tags: ['tag:root2'] }, { critique: 'already_critiqued', approve: 'ok' }],
+    ['직접 쓴 것끼리 합친 것 — 원본을 쓴 관리자가 봄', { ...MANUAL, written_by: 'root2', author_tags: ['tag:root2', 'tag:root'] }, { approve: 'own_candidate' }],
+    ['직접 쓴 것 — 쓴 관리자가 봄', MANUAL, { approve: 'own_candidate', reject: 'ok' }],
+    ['직접 쓴 것 — 쓴 관리자가 보지만 혼자 승인할 수 있음', MANUAL, { approve: 'ok' }, { secondApprover: false }],
+    ['직접 쓴 것 — 쓴 관리자의 계정이 지워짐', { ...MANUAL, written_by: null, author_tags: ['tag:gone'] }, { approve: 'writer_deleted', reject: 'ok' }],
+    ['직접 쓴 것 — 쓴 관리자의 계정이 지워졌으면 혼자 승인할 수 있어도 막음', { ...MANUAL, written_by: null, author_tags: ['tag:gone'] }, { approve: 'writer_deleted' }, { secondApprover: false }],
+    ['사이클이 낸 것은 비평을 다시 돌리지 않음', { status: 'draft', verdict: null }, { critique: 'already_critiqued' }],
     ['보류', { status: 'sealed', verdict: 'hold' }, { judge: 'ok', approve: 'gate_not_passed' }],
     ['스킬 개정', { kind: 'skill' }, { approve: 'kind_not_supported', reject: 'ok' }],
     ['저장소 범위', { scope_type: 'repo' }, { approve: 'scope_not_supported' }],
     ['승인 전에 만료일이 지남', { expires_at: new Date(NOW) }, { approve: 'expired', reject: 'ok' }],
     ['만료됨', { status: 'expired' }, { judge: 'already_decided', approve: 'expired', reject: 'already_decided' }],
     ['물림', { status: 'rejected', verdict: 'reject' }, { judge: 'already_decided', approve: 'already_decided', reject: 'already_decided', demote: 'not_approved' }],
-    ['승인됨', { status: 'approved', stage: 'approved' }, { approve: 'already_decided', reject: 'already_decided', advance: 'canary:admin', rollback: 'narrowest', demote: 'ok' }],
+    ['승인됨', { status: 'approved', stage: 'approved', ring0_hash: 'old' }, { approve: 'already_decided', remeasure: 'already_decided', reject: 'already_decided', advance: 'canary:admin', rollback: 'narrowest', demote: 'ok' }],
     ['관리자 카나리', { status: 'canary', stage: 'canary', canary_stage: 'admin' }, { advance: 'canary:opt_in', rollback: 'approved', demote: 'ok' }],
     ['설정의 끝 단계', { status: 'canary', stage: 'canary', canary_stage: 'opt_in' }, { advance: 'widest', rollback: 'canary:admin', demote: 'ok' }],
     ['적용 중 만료일이 지남', { status: 'active', stage: 'active', expires_at: new Date(NOW) }, { advance: 'expired', rollback: 'expired', demote: 'ok' }],
@@ -34,12 +46,19 @@ it.each<[string, Partial<Row>, object, Partial<ActionContext>?]>([
     ['멈추지 않음', CANARY, { resume: 'not_paused' }],
     ['멈춤', { ...CANARY, paused_at: new Date(NOW) }, { advance: 'paused', rollback: 'approved', resume: 'ok', demote: 'ok' }],
     ['멈춘 채 만료일이 지남', { ...CANARY, paused_at: new Date(NOW), expires_at: new Date(NOW) }, { resume: 'expired', demote: 'ok' }],
-    ['판정 뒤에 게이트 판이 바뀜', { gate_version: RSI_GATE_VERSION - 1 }, { approve: 'judgment_outdated', reject: 'ok' }],
-    ['판정 뒤에 Ring 0 이 바뀜', { ring0_hash: 'old' }, { approve: 'judgment_outdated', reject: 'ok' }],
-    ['Ring 0 을 읽지 못함', {}, { approve: 'judgment_outdated' }, { ring0Hash: null }],
+    ['판정 뒤에 게이트 판이 바뀜', { gate_version: RSI_GATE_VERSION - 1 }, { approve: 'judgment_outdated', reject: 'ok', remeasure: 'ok' }],
+    ['판정 뒤에 Ring 0 이 바뀜', { ring0_hash: 'old' }, { approve: 'judgment_outdated', reject: 'ok', remeasure: 'ok' }],
+    ['Ring 0 을 읽지 못함', {}, { approve: 'judgment_outdated', remeasure: 'judgment_current' }, { ring0Hash: null }],
+    ['낡은 채 만료일이 지남', { ring0_hash: 'old', expires_at: new Date(NOW) }, { approve: 'expired', remeasure: 'expired' }],
+    ['보류한 판정이 낡음', { status: 'sealed', verdict: 'hold', ring0_hash: 'old' }, { judge: 'ok', remeasure: 'gate_not_passed' }],
     ['kill-switch 중 승인 대기', {}, { approve: 'kill_switch', reject: 'ok' }, { killSwitch: true }],
     ['kill-switch 중 카나리', CANARY, { advance: 'kill_switch', rollback: 'approved', demote: 'ok' }, { killSwitch: true }],
     ['kill-switch 중 멈춤', { ...CANARY, paused_at: new Date(NOW) }, { resume: 'kill_switch', demote: 'ok' }, { killSwitch: true }],
+    ['주입이 꺼진 채 승인 대기', {}, { approve: 'ok', reject: 'ok' }, { injectionOff: true }],
+    ['주입이 꺼진 채 승인됨', { status: 'approved', stage: 'approved' }, { advance: 'injection_off', demote: 'ok' }, { injectionOff: true }],
+    ['주입이 꺼진 채 멈춤', { ...CANARY, paused_at: new Date(NOW) }, { advance: 'paused', rollback: 'approved', resume: 'ok', demote: 'ok' }, { injectionOff: true }],
+    ['주입이 꺼진 채 설정의 끝 단계', { status: 'canary', stage: 'canary', canary_stage: 'opt_in' }, { advance: 'widest', rollback: 'canary:admin' }, { injectionOff: true }],
+    ['주입도 꺼지고 kill-switch 도 켜짐', CANARY, { advance: 'kill_switch' }, { injectionOff: true, killSwitch: true }],
 ])('%s', (_name, over, want, context = {}) => {
     expect(blocks(over, context)).toMatchObject(want);
 });

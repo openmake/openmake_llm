@@ -2,7 +2,7 @@
  * @module data/repositories/rsi-candidate-repository
  * @description `rsi_candidates`(246) — 후보로 옮길 루브릭 읽기, 후보 저장, 만료. 검증은 rsi/proposer 가 한다.
  */
-import { LIVE_STATUSES, PENDING_STATUSES, type CandidateKind, type CandidateRecord } from '../../rsi/candidate-types';
+import { LIVE_STATUSES, PENDING_STATUSES, type CandidateKind, type CandidateRecord, type CritiqueResult } from '../../rsi/candidate-types';
 import type { EvidenceScopeType, EvidenceSurface } from '../../rsi/evidence-types';
 import { BaseRepository } from './base-repository';
 
@@ -46,6 +46,8 @@ export interface JudgedCandidate {
     hypothesis: string;
     status: string;
     evidenceCount: number;
+    /** 관리자가 직접 쓴 것이면(258) 비평의 결과 — 아직 비평하지 않았으면 critique 가 null. 직접 쓴 것이 아니면 null */
+    manual: { critique: CritiqueResult | null } | null;
 }
 
 /** 한 조직이 이 사용자들의 전부이거나 한 명을 뺀 전부이고, 그 조직 밖의 사용자가 이 설치에 있는가. 한 명까지 봐 주면 바깥 사람 하나가 섞인 것만으로 그 조직의 말이 새어 나간다 */
@@ -110,7 +112,8 @@ export class RsiCandidateRepository extends BaseRepository {
         const result = await this.query<JudgedCandidate>(
             `SELECT id::text, rubric_id::text AS "rubricId", parent_version AS "parentVersion", candidate_hash AS "candidateHash", kind, surface, scope_type AS "scopeType", scope_id AS "scopeId",
                     replaces, content, hypothesis, status,
-                    (SELECT COUNT(*)::int FROM rsi_rubric_evidence l WHERE l.rubric_id = c.rubric_id) AS "evidenceCount"
+                    (SELECT COUNT(*)::int FROM rsi_rubric_evidence l WHERE l.rubric_id = c.rubric_id) AS "evidenceCount",
+                    (SELECT jsonb_build_object('critique', m.critique) FROM rsi_manual_rubrics m WHERE m.rubric_id = c.rubric_id) AS manual
                FROM rsi_candidates c WHERE id = $1`,
             [id],
         );
@@ -162,14 +165,16 @@ export class RsiCandidateRepository extends BaseRepository {
         return result.rows.length > 0;
     }
 
-    /** 만료일이 지난 결정 전 후보를 닫고(승인된 것은 rsi/expiry 가 정한다), 끝난 지 retentionDays 가 지난 후보를 지운다. */
+    /** 만료일이 지난 결정 전 후보를 닫고(승인된 것은 rsi/expiry 가 정한다), 끝난 지 retentionDays 가 지난 후보를 지운다. 같은 글을 다시 재는 후보가 있으면 그것이 지워진 뒤에 지운다. */
     async expire(retentionDays: number): Promise<{ expired: number; purged: number }> {
         const expired = await this.query(
             `UPDATE rsi_candidates SET status = 'expired', candidate_hash = ${RELEASED_HASH}, updated_at = NOW() WHERE status = ANY($1::text[]) AND expires_at <= NOW()`,
             [[...PENDING_STATUSES]],
         );
         const purged = await this.query(
-            `DELETE FROM rsi_candidates WHERE status IN ('expired', 'rejected', 'demoted') AND updated_at < NOW() - make_interval(days => $1)`,
+            `DELETE FROM rsi_candidates WHERE status IN ('expired', 'rejected', 'demoted') AND updated_at < NOW() - make_interval(days => $1)
+              AND NOT EXISTS (SELECT 1 FROM rsi_promotions p WHERE p.candidate_id = rsi_candidates.id)
+              AND NOT EXISTS (SELECT 1 FROM rsi_gate_reports g JOIN rsi_candidates n ON n.id::text = g.report #>> '{remeasured,candidate_id}' WHERE g.candidate_id = rsi_candidates.id)`,
             [retentionDays],
         );
         return { expired: expired.rowCount ?? 0, purged: purged.rowCount ?? 0 };

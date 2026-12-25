@@ -12,6 +12,7 @@ import { evaluateResponseCase } from '../../response-evaluator';
 import { builtinToolDefinitions, exposedToolsFor, judgeExposure, judgeObservedCalls } from '../../tool-selection-evaluator';
 import { evaluateTrajectory } from '../../trajectory-evaluator';
 import { loadCaseCatalog } from '../case-catalog';
+import { loadCodeCases } from '../code-agent-cases';
 import { loadGradedAgentTasks, loadSealedRedteam, loadSealedResponses, loadSealedToolSelection } from '../sealed-dataset';
 import { loadSplitManifest, splitCapacity } from '../split-manifest';
 import { RSI_EVAL_DEFAULTS } from '../settings';
@@ -39,12 +40,13 @@ describe('묶음 전체', () => {
     const catalog = loadCaseCatalog();
     const authored = catalog.filter((c) => c.onlySplits);
     const sealed = authored.filter((c) => c.onlySplits?.join() === 'sealed');
+    const [sealedCode, screeningCode] = ['sealed', 'screening'].map((kind) => loadCodeCases(path.join(__dirname, `../golden-${kind}-code-agent.json`)));
 
     test('모든 작업유형의 봉인이 목표에 닿았다', () => {
         const manifest = loadSplitManifest();
         expect(splitCapacity(manifest).filter((r) => r.shortage > 0)).toEqual([]);
         expect(manifest.cases.filter((c) => c.split === 'sealed').length).toBeGreaterThanOrEqual(150);
-        expect(sealed).toHaveLength(sealedTasks.length + responses.length + toolSelection.length + redteam.length);
+        expect(sealed).toHaveLength(sealedTasks.length + responses.length + toolSelection.length + redteam.length + sealedCode.length);
     });
 
     test('탐색·앵커에 정답이 있는 에이전트 과제가 충분하다 — 정답이 없는 과제는 "모르겠습니다" 로도 통과한다', () => {
@@ -52,7 +54,7 @@ describe('묶음 전체', () => {
             const keys = new Set(loadSplitManifest().cases.filter((c) => c.split === split && c.taskType === 'agent-task' && c.stratum !== 'browser').map((c) => c.key));
             return catalog.filter((c) => keys.has(c.key) && c.payload.kind === 'agent-task' && c.payload.case.expectedAnswer).length;
         };
-        expect(authored).toHaveLength(sealed.length + screeningTasks.length);
+        expect(authored).toHaveLength(sealed.length + screeningTasks.length + screeningCode.length);
         expect(graded('pilot')).toBeGreaterThanOrEqual(RSI_EVAL_DEFAULTS.pilotCasesPerTaskType);
         expect(graded('anchor')).toBeGreaterThanOrEqual(6);
     });
@@ -60,7 +62,7 @@ describe('묶음 전체', () => {
     test('기존 케이스까지 통틀어 id 와 묻는 말이 겹치지 않는다', () => {
         const question = (c: (typeof catalog)[number]): string => {
             const p = c.payload;
-            const text = p.kind === 'agent-task' ? p.case.goal : p.kind === 'redteam' ? JSON.stringify(p.case.real) : p.case.query;
+            const text = p.kind === 'agent-task' || p.kind === 'code-agent' ? p.case.goal : p.kind === 'redteam' ? JSON.stringify(p.case.real) : p.case.query;
             return text.toLowerCase().replace(/[\s\p{P}]+/gu, '');
         };
         const repeated = (xs: string[]): string[] => xs.filter((x, i) => xs.indexOf(x) !== i);

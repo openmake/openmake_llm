@@ -157,9 +157,11 @@ export class DashboardServer {
      * 서버를 시작하고 클라이언트 연결을 수신합니다.
      * 
      * 시작 순서:
-     * 1. LLM 클러스터 초기화
-     * 2. 세션 정리 스케줄러 시작
-     * 3. HTTP/WebSocket 서버 바인딩
+     * 1. DB 준비(스키마)와 끊긴 작업의 정리
+     * 2. LLM 클러스터 초기화·모델 검증
+     * 3. 마이그레이션, 사용자·설정·add-on 초기화
+     * 4. 세션 정리 스케줄러 시작
+     * 5. HTTP/WebSocket 서버 바인딩
      * 
      * @returns Promise<void> - 서버 시작 완료 시 resolve
      * @throws {Error} 포트가 이미 사용 중인 경우 (EADDRINUSE)
@@ -174,6 +176,24 @@ export class DashboardServer {
             }
         } catch (err) {
             console.error('[Server] OpenTelemetry 초기화 실패 (서버는 계속 시작):', err);
+        }
+
+        // baseline 스키마 / ConversationDB 초기화 완료 보장 (race condition 방지)
+        // 스키마 마이그레이션이 완료되기 전에 API 요청을 처리하지 않도록 대기
+        try {
+            // 스키마가 먼저다 — 스키마 초기화가 실패하면 여기서 reject 되어 아래 Fail-Fast 로 간다.
+            const { getUnifiedDatabase } = await import('./data/models/unified-database');
+            const db = getUnifiedDatabase();
+            await db.ensureReady();
+            // 이전 서버가 끊긴 채 남긴 작업을 정리한다 — 이 DB 를 여는 다른 프로세스는 하지 않는다.
+            // 모델 검증보다 앞이다: 모델 서버가 없어 부팅이 거기서 죽기를 되풀이해도 끊긴 작업이 실행 중으로 남지 않는다
+            const { failInterruptedWork } = await import('./data/models/interrupted-work');
+            await failInterruptedWork(db.getPool());
+            await getConversationDB().ensureReady();
+            console.log('[Server] DB 초기화 완료');
+        } catch (err) {
+            console.error('[Server] DB 초기화 실패 — Fail-Fast:', err);
+            process.exit(1);
         }
 
         // 클러스터 시작
@@ -197,19 +217,6 @@ export class DashboardServer {
             await probeLocalModelAvailability(cfg.llmBaseUrl, cfg.llmApiKey);
         } catch (err) {
             console.warn('[Server] 로컬 모델 가용성 probe 실패 (계속 진행):', err);
-        }
-
-        // baseline 스키마 / ConversationDB 초기화 완료 보장 (race condition 방지)
-        // 스키마 마이그레이션이 완료되기 전에 API 요청을 처리하지 않도록 대기
-        try {
-            // 스키마가 먼저다 — 스키마 초기화가 실패하면 여기서 reject 되어 아래 Fail-Fast 로 간다.
-            const { getUnifiedDatabase } = await import('./data/models/unified-database');
-            await getUnifiedDatabase().ensureReady();
-            await getConversationDB().ensureReady();
-            console.log('[Server] DB 초기화 완료');
-        } catch (err) {
-            console.error('[Server] DB 초기화 실패 — Fail-Fast:', err);
-            process.exit(1);
         }
 
         // 부팅 시 pending 마이그레이션 자동 적용 (advisory lock 으로 다중 인스턴스 직렬화).

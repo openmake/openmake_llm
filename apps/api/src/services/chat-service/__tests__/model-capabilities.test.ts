@@ -141,6 +141,11 @@ describe('toCachedModelEntry — 캐시 쓰기 형태가 읽기 채택 조건을
         } as ProviderModel;
     }
 
+    it('컨텍스트 크기를 보존하고, 모르면 비워 둔다', () => {
+        expect(toCachedModelEntry(makeModel({ contextWindow: 131_072 })).contextWindow).toBe(131_072);
+        expect(toCachedModelEntry(makeModel({ contextWindow: undefined })).contextWindow).toBeUndefined();
+    });
+
     it('capabilitiesInferred=false 를 보존해 실보고 행이 catalog 로 채택된다', async () => {
         const row = toCachedModelEntry(makeModel({ id: 'meta/llama-4-maverick', capabilitiesInferred: false }));
         expect(row.capabilitiesInferred).toBe(false);

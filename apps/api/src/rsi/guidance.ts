@@ -12,13 +12,12 @@ import { RSI_GUIDANCE } from '../config/rsi';
 import { getPool } from '../data/models/unified-database';
 import { RsiPromotionRepository } from '../data/repositories/rsi-promotion-repository';
 import { createLogger } from '../utils/logger';
+import { fitsSurface, GUIDANCE_KINDS } from './client-limits';
 import type { EvidenceScopeType, EvidenceSurface } from './evidence-types';
 import { isRsiInjectionAllowed, readKillSwitch } from './kill-switch';
 
 const logger = createLogger('RsiGuidance');
 
-/** 클라이언트에 내려 주는 종류 — 절차(procedural)는 서버만 쓴다 */
-export const GUIDANCE_KINDS = ['prompt', 'tool_guide'] as const;
 export const GUIDANCE_STAGES = ['canary', 'active'] as const;
 /** 지침이 적용될 수 있는 범위 — 저장소는 뺀다. 클라이언트마다 해시가 달라 서로 맞지 않는다 */
 export const GUIDANCE_SCOPE_TYPES = ['agent', 'task_type', 'model'] as const satisfies readonly EvidenceScopeType[];
@@ -45,7 +44,9 @@ export interface GuidanceAudience {
     modelId?: string | null;
 }
 
-export type GuidanceSource = (audience: GuidanceAudience) => Promise<readonly GuidanceItem[]>;
+/** 조회한 지침 — replaces 는 이것이 합쳐서 대신하는 지침의 id. 응답에는 싣지 않는다 */
+export type SourcedGuidance = GuidanceItem & { replaces?: readonly string[] };
+export type GuidanceSource = (audience: GuidanceAudience) => Promise<readonly SourcedGuidance[]>;
 
 export interface Guidance {
     /** 내용이 바뀌면 달라지는 값 — ETag 로도 쓴다 */
@@ -55,7 +56,7 @@ export interface Guidance {
 }
 
 /** 조회 결과 — 턴마다 부르므로 짧게 다시 쓴다. 만료·범위·kill-switch 는 캐시 밖에서 매번 본다 */
-const cache = new Map<string, { until: number; items: Promise<readonly GuidanceItem[]> }>();
+const cache = new Map<string, { until: number; items: Promise<readonly SourcedGuidance[]> }>();
 
 /** 캐시를 비운다 — 승격 단계나 카나리 참여를 바꾼 뒤에 부른다 */
 export function clearGuidanceCache(): void {
@@ -75,7 +76,7 @@ const promoted: GuidanceSource = ({ surface, userId }) => {
 };
 let source = promoted;
 
-function lookupFailed(e: unknown): readonly GuidanceItem[] {
+function lookupFailed(e: unknown): readonly never[] {
     logger.warn(`지침 조회 실패(없는 것으로 본다): ${e instanceof Error ? e.message : String(e)}`);
     return [];
 }
@@ -102,22 +103,38 @@ function inScope(scope: GuidanceScope, audience: GuidanceAudience): boolean {
     return value !== null && (scope.type === 'model' ? modelInScope(scope.id, value) : scope.id === value);
 }
 
-async function allowedItems(audience: GuidanceAudience): Promise<readonly GuidanceItem[]> {
-    if (!(await isRsiInjectionAllowed())) return [];
+/**
+ * 이 요청에 맞는 지침. 합친 지침이 맞으면 그 원본은 뺀다 — 합친 것이 멈추거나 내려가면 원본이 다시 실린다.
+ * 클라이언트가 싣지 못하는 길이의 것은 withheld 로 가른다. 합친 것이 그렇게 빠지면 원본은 그대로 싣는다.
+ */
+async function allowedItems(audience: GuidanceAudience): Promise<{ items: readonly GuidanceItem[]; withheld: readonly GuidanceItem[] }> {
+    if (!(await isRsiInjectionAllowed(audience.surface))) return { items: [], withheld: [] };
     try {
         const now = Date.now();
-        return (await source(audience)).filter((item) => GUIDANCE_SCOPE_TYPES.includes(item.scope.type) && inScope(item.scope, audience) && Date.parse(item.expires_at) > now);
+        const matching = (await source(audience)).filter((item) => GUIDANCE_SCOPE_TYPES.includes(item.scope.type) && inScope(item.scope, audience) && Date.parse(item.expires_at) > now);
+        const fits = (item: SourcedGuidance): boolean => fitsSurface(audience.surface, item.text);
+        const replaced = new Set(matching.filter(fits).flatMap((item) => item.replaces ?? []));
+        const current = matching.filter((item) => !replaced.has(item.id));
+        const plain = ({ id, kind, scope, text, expires_at, stage }: SourcedGuidance): GuidanceItem => ({ id, kind, scope, text, expires_at, stage });
+        return { items: current.filter(fits).map(plain), withheld: current.filter((item) => !fits(item)).map(plain) };
     } catch (e) {
-        return lookupFailed(e);
+        return { items: lookupFailed(e), withheld: [] };
     }
 }
 
+const forClients = (items: readonly GuidanceItem[]): GuidanceItem[] => items.filter((item) => (GUIDANCE_KINDS as readonly string[]).includes(item.kind));
+
 /** 이 사용자에게 줄 지침. kill-switch 상태가 revision 에 들어가므로, 켜지면 304 로 가려지지 않는다. */
 export async function resolveGuidance(audience: GuidanceAudience): Promise<Guidance> {
-    const items = (await allowedItems(audience)).filter((item) => (GUIDANCE_KINDS as readonly string[]).includes(item.kind));
+    const items = forClients((await allowedItems(audience)).items);
     const killSwitch = (await readKillSwitch()).engaged;
     const body = { kill_switch: killSwitch, items: killSwitch ? [] : items };
     return { revision: createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 32), ...body };
+}
+
+/** 이 사용자에게 맞지만 클라이언트가 싣지 못하는 길이라 내려 주지 않은 지침의 id */
+export async function withheldGuidance(audience: GuidanceAudience): Promise<readonly string[]> {
+    return forClients((await allowedItems(audience)).withheld).map((item) => item.id);
 }
 
 /**
@@ -128,7 +145,7 @@ export async function selectGuidance(audience: Omit<GuidanceAudience, 'client'>,
     const picked: GuidanceItem[] = [];
     const dropped: string[] = [];
     let chars = 0;
-    for (const item of await allowedItems({ ...audience, client: 'server' })) {
+    for (const item of (await allowedItems({ ...audience, client: 'server' })).items) {
         if (picked.length >= RSI_GUIDANCE.MAX_ITEMS || chars + item.text.length > RSI_GUIDANCE.MAX_CHARS) {
             dropped.push(item.id);
             continue;

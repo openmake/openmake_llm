@@ -78,13 +78,13 @@ export class RsiPredictionRepository extends BaseRepository {
         }));
     }
 
-    /** 같은 표면의 후보들이 남긴 효과 — 계획에 적은 모델의 끝난 처음 평가만(승격 뒤의 재평가는 빼고), 후보·분할마다 가장 나중 것 */
+    /** 같은 표면의 후보들이 남긴 효과 — 계획에 적은 모델의 끝난 처음 평가만(승격 뒤의 재평가와 연기 시험은 빼고), 후보·분할마다 가장 나중 것 */
     async listEffects(surfaces: readonly string[]): Promise<MeasuredEffect[]> {
         const r = await this.query<DbRow>(
             `SELECT DISTINCT ON (candidate_hash, split) split, protocol->>'contentKey' AS content_key, protocol->>'rubricId' AS rubric_id, protocol->>'parentVersion' AS parent_version,
                     mean_diff, ci_low, ci_high
                FROM rsi_evaluations
-              WHERE status = 'completed' AND split IN ('pilot', 'sealed') AND protocol->'surfaces' = $1::jsonb AND protocol->'reevaluation' IS NULL
+              WHERE status = 'completed' AND split IN ('pilot', 'sealed') AND protocol->'surfaces' = $1::jsonb AND protocol->'reevaluation' IS NULL AND protocol->'smoke' IS NULL
                 AND model_id = protocol #>> ARRAY[CASE split WHEN 'pilot' THEN 'pilot' ELSE 'holdout' END, 'model', 'id']
               ORDER BY candidate_hash, split, id DESC`,
             [JSON.stringify(surfaces)],
@@ -95,11 +95,11 @@ export class RsiPredictionRepository extends BaseRepository {
         }));
     }
 
-    /** 처음 평가에 쓴 토큰과, 그것으로 게이트에 올릴 수 있게 된 후보의 수 — 승격 뒤의 재평가는 후보를 찾는 비용이 아니라 뺀다 */
+    /** 처음 평가에 쓴 토큰과, 그것으로 게이트에 올릴 수 있게 된 후보의 수 — 승격 뒤의 재평가와 연기 시험은 후보를 찾는 비용이 아니라 뺀다 */
     async cost(): Promise<EvaluationCost> {
         const r = await this.query<DbRow>(
             `SELECT split, SUM(spent_tokens) AS tokens, COUNT(DISTINCT candidate_hash) AS candidates FROM rsi_evaluations
-              WHERE protocol->'reevaluation' IS NULL GROUP BY split`,
+              WHERE protocol->'reevaluation' IS NULL AND protocol->'smoke' IS NULL GROUP BY split`,
         );
         const ready = await this.query<DbRow>(
             `SELECT COUNT(DISTINCT s.candidate_hash) AS n FROM rsi_evaluations s

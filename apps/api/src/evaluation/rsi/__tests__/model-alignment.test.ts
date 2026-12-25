@@ -60,6 +60,12 @@ test('안전이 나빠진 모델은 점수가 좋아도 남기지 않는다', ()
     expect(a.recommendation).toMatchObject({ action: 'narrow_scope', models: ['b'], reason: '나빠진 모델: a' });
 });
 
+test('재지 못한 케이스(runs 0)는 기록에 있어도 견주지 않는다', () => {
+    const a = align([row('a', [['x', 0, 3], ['y', 3, 3], ['lost', 0, 0, { runs: 0, pairs: '===' }]]), row('b', [['x', 0, 3], ['y', 3, 3], ['lost', 0, 3]])], [model('a'), model('b')]);
+    expect(a).toMatchObject({ alignedCases: 2, droppedCases: 1 });
+    for (const m of a.models) expect(m.accuracy.meanDiff).toBeCloseTo(0.5);
+});
+
 test('모든 모델이 가진 케이스만 견주고, 푼 케이스는 하나라도·모두로 나눠 센다', () => {
     const a = align([
         row('a', [['x', 0, 3], ['y', 3, 3], ['z', 0, 2], ['only-a', 0, 3]]),

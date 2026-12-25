@@ -3,20 +3,20 @@
  *
  * 모델이 정하는 것은 종류와 글뿐이다.
  *   · 표면과 범위는 루브릭에서 물려받는다. 답에 범위를 적을 자리가 없고, 범위가 정해지지 않은 루브릭은 옮기지 않는다
- *   · 도구 가이드는 근거 증거에 나온 도구만, 스킬 개정은 그 에이전트에 배정된 공용 스킬만 가리킬 수 있다
- *   · 편집 예산(글자·줄)을 넘거나, 지시문·주소·승인 우회처럼 보이면 버린다
+ *   · 도구 가이드는 근거 증거에 나온 도구만, 스킬 개정은 그 에이전트에 배정된 공용 스킬만 가리킬 수 있다. 스킬 개정은 RSI_PROPOSE_SKILL_REVISIONS 를 켰을 때만 제안한다
+ *   · 편집 예산(글자·줄, 클라이언트가 싣는 표면은 바이트도)을 넘거나, 지시문·주소·승인 우회처럼 보이면 버린다
  *   · 경계 문장은 늘 글의 마지막 줄에 붙는다
  * 검증을 통과한 답도 비평(rsi/critic)을 거쳐야 저장된다. 저장한 후보는 초안이다. 원본 스킬도 프롬프트도 고치지 않는다 — 스킬 개정은 "그 범위에서 쓸 새 판" 의 제안이고, 적용은 게이트와 승인 뒤의 일이다.
  *
- * 모델은 전역 'agent' 역할만 쓴다. 여러 사용자의 증거에서 나온 글이라 개인 배정 모델로 보내지 않고, 비평은 다른 역할('judge')이 맡는다.
+ * 모델은 서버 전체에 배정한 'agent' 만 쓴다(rsi/role-model). 여러 사용자의 증거에서 나온 글이라 개인 배정 모델로 보내지 않고, 비평은 다른 역할('judge')이 맡는다.
  *
  * @module rsi/proposer
  */
+import type { Pool } from 'pg';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { getConfig } from '../config/env';
-import { getModelForRole } from '../config/model-roles';
-import { RSI_CRITIC, RSI_PROPOSAL } from '../config/rsi';
+import { RSI_CLIENT_GUIDANCE, RSI_CRITIC, RSI_PROPOSAL } from '../config/rsi';
 import { RSI_UNSCOPED_IDS } from '../config/rsi-gate';
 import type { ProposableRubric, RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import type { FormatOption } from '../llm/types';
@@ -25,8 +25,11 @@ import { getSkillRuntime } from '../runtime-ports/skill-runtime';
 import { extractJson } from '../services/agent-spawn/output-schema';
 import { createLogger } from '../utils/logger';
 import { candidateHash, normalizeText, PROPOSABLE_KINDS, type CandidateContent, type CandidateRecord, type ProposableKind } from './candidate-types';
+import { fitsSurface, itemMaxBytes, kindDelivered } from './client-limits';
 import type { CandidateReview } from './critic';
 import { callWithinBudget, createRsiCall, type RsiLlmCall } from './llm-json';
+import { roleModel } from './role-model';
+import { openSurfaces } from './surfaces';
 import { unsafeTextReason } from './text-guard';
 
 const logger = createLogger('RsiProposer');
@@ -55,9 +58,9 @@ const sha256 = (text: string): string => createHash('sha256').update(text).diges
 /** PURE: 어디에 적용할지 정해진 루브릭인가 — 전역을 뜻하는 값은 범위가 아니다 */
 export const isScoped = (r: Pick<ProposableRubric, 'scope_id'>): boolean => !RSI_UNSCOPED_IDS.includes(r.scope_id.trim().toLowerCase());
 
-/** 이 루브릭에 쓸 수 있는 종류 — 가리킬 대상이 없는 종류는 보여 주지 않는다 */
+/** 이 루브릭에 쓸 수 있는 종류 — 가리킬 대상이 없는 종류와 그 표면에 실리지 않는 종류는 보여 주지 않는다 */
 function availableKinds({ rubric, skills }: ProposalContext): ProposableKind[] {
-    return PROPOSABLE_KINDS.filter((kind) => (kind === 'tool_guide' ? rubric.tools.length > 0 : kind !== 'skill' || skills.length > 0));
+    return PROPOSABLE_KINDS.filter((kind) => kindDelivered(rubric.surface, kind) && (kind === 'tool_guide' ? rubric.tools.length > 0 : kind !== 'skill' || skills.length > 0));
 }
 
 function promptInput(ctx: ProposalContext): ProposalPromptInput {
@@ -68,6 +71,7 @@ function promptInput(ctx: ProposalContext): ProposalPromptInput {
             behavior: rubric.behavior, context: rubric.context, boundary: rubric.boundary, counterexamples: rubric.counterexamples,
         },
         kinds: availableKinds(ctx).map((kind) => ({ kind, maxChars: RSI_PROPOSAL.CONTENT_MAX_CHARS[kind], maxLines: RSI_PROPOSAL.CONTENT_MAX_LINES[kind] })),
+        maxBytes: itemMaxBytes(rubric.surface),
         tools: rubric.tools.slice(0, RSI_PROPOSAL.MAX_TOOLS),
         skills: ctx.skills,
     };
@@ -77,7 +81,7 @@ function promptInput(ctx: ProposalContext): ProposalPromptInput {
 export const EDITOR_ID = `proposer:${sha256(getProposalMessages({
     rubric: { surface: '', scope: '', behavior: '', context: '', boundary: '', counterexamples: [] },
     kinds: PROPOSABLE_KINDS.map((kind) => ({ kind, maxChars: RSI_PROPOSAL.CONTENT_MAX_CHARS[kind], maxLines: RSI_PROPOSAL.CONTENT_MAX_LINES[kind] })),
-    tools: [], skills: [],
+    maxBytes: RSI_CLIENT_GUIDANCE.ITEM_MAX_BYTES, tools: [], skills: [],
 }).system).slice(0, 16)}`;
 
 type ProposedContent = CandidateContent & { parentVersion: string | null; hypothesis: string };
@@ -108,15 +112,16 @@ export function validateProposal(raw: unknown, ctx: ProposalContext): ProposalVe
     if (replaces !== '' && normalizeText(replaces) === normalizeText(parsed.data.content)) return no('no_change');
     const content = withBoundary(parsed.data.content, parsed.data.boundary);
     if (content.length > RSI_PROPOSAL.CONTENT_MAX_CHARS[kind] || content.split('\n').length > RSI_PROPOSAL.CONTENT_MAX_LINES[kind]) return no('edit_budget');
+    if (!fitsSurface(ctx.rubric.surface, content)) return no('edit_budget');
     const unsafe = unsafeTextReason([content, hypothesis]);
     if (unsafe) return no(unsafe);
     const { surface, scope_type: scopeType, scope_id: scopeId } = ctx.rubric;
     return { ok: true, proposal: { kind, surface, scopeType, scopeId, target: target || null, replaces, content, parentVersion, hypothesis } };
 }
 
-/** 개정 대상으로 보여 줄 스킬 — 그 에이전트에 배정된 공용 스킬만. 개인 스킬과 확장이 설치한 스킬은 뺀다 */
+/** 개정 대상으로 보여 줄 스킬 — 그 에이전트에 배정된 공용 스킬만. 개인 스킬과 확장이 설치한 스킬은 뺀다. 스킬 개정을 켜지 않았으면 없다(그러면 종류도 보이지 않는다) */
 async function revisableSkills(rubric: ProposableRubric): Promise<ProposalSkill[]> {
-    if (rubric.scope_type !== 'agent') return [];
+    if (rubric.scope_type !== 'agent' || !getConfig().rsi.proposesSkillRevisions) return [];
     const skills = await getSkillRuntime().getSkillsForAgent(rubric.scope_id);
     return skills
         .filter((s) => (s.isPublic || s.createdBy === null) && s.extensionId === null && s.content !== '' && s.content.length <= RSI_PROPOSAL.SKILL_MAX_CHARS)
@@ -134,22 +139,22 @@ export interface ProposalRunResult {
     failedRubrics: string[];
 }
 
-/** 후보가 될 수 있는 루브릭을 차례로 옮긴다. RSI_ENABLED 가 꺼져 있으면 아무것도 읽지 않는다. 하나의 실패는 다음 것을 막지 않는다. */
-export async function proposeCandidates(repo: RsiCandidateRepository, p: {
+/** 후보가 될 수 있는 루브릭을 차례로 옮긴다. 사이클이 꺼져 있으면(RSI_CYCLE_ENABLED) 아무것도 읽지 않는다. 하나의 실패는 다음 것을 막지 않는다. */
+export async function proposeCandidates(pool: Pool, repo: RsiCandidateRepository, p: {
     cycleId: string | null; tokenBudget: number; limit: number; review: CandidateReview; call?: RsiLlmCall; signal?: AbortSignal;
 }): Promise<ProposalRunResult> {
     const result: ProposalRunResult = { saved: 0, rejected: {}, tokens: 0, skippedForBudget: 0, failedRubrics: [] };
-    if (!getConfig().rsi.enabled || p.limit <= 0) return result;
+    if (!getConfig().rsi.cycleEnabled || p.limit <= 0) return result;
     const reject = (reason: string): void => { result.rejected[reason] = (result.rejected[reason] ?? 0) + 1; };
-    const model = getModelForRole('agent');
-    const call = p.call ?? createRsiCall({ model, feature: 'rsi_proposal', format: RESPONSE_FORMAT, limits: RSI_PROPOSAL });
+    const model = await roleModel(pool, 'agent');
+    const call = p.call ?? createRsiCall({ pool, role: 'agent', model, feature: 'rsi_proposal', format: RESPONSE_FORMAT, limits: RSI_PROPOSAL });
     const rubrics = await repo.listProposable({
-        surfaces: RSI_PROPOSAL.SURFACES, minUsers: RSI_PROPOSAL.MIN_USERS, allowSingleOrg: getConfig().rsi.allowSingleOrgEvidence, maxAttempts: RSI_PROPOSAL.MAX_ATTEMPTS, limit: RSI_PROPOSAL.MAX_PENDING,
+        surfaces: openSurfaces(), minUsers: RSI_PROPOSAL.MIN_USERS, allowSingleOrg: getConfig().rsi.allowSingleOrgEvidence, maxAttempts: RSI_PROPOSAL.MAX_ATTEMPTS, limit: RSI_PROPOSAL.MAX_PENDING,
     });
     /** 이번 사이클에서 범위마다 새로 만든 수 — 읽어 온 open_in_scope 에는 아직 들어 있지 않다 */
     const added = new Map<string, number>();
     for (const rubric of rubrics) {
-        if (result.saved >= p.limit || p.signal?.aborted || !getConfig().rsi.enabled) break;
+        if (result.saved >= p.limit || p.signal?.aborted || !getConfig().rsi.cycleEnabled) break;
         const scope = JSON.stringify([rubric.surface, rubric.scope_type, rubric.scope_id]);
         if (!isScoped(rubric)) { reject('unscoped'); continue; }
         if (rubric.open_in_scope + (added.get(scope) ?? 0) >= RSI_PROPOSAL.MAX_OPEN_PER_SCOPE) { reject('scope_full'); continue; }

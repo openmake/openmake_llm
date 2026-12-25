@@ -82,15 +82,23 @@ const BASE_AUDIT_ACTION_SEVERITY = {
     'rsi.rubric_reviewed': null,
     'rsi.cycle_started': null,
     // 후보의 판정·결정 — 다른 사용자의 프롬프트를 바꾸는 일이라 모두 남기고, 적용을 그만두거나 멈춘 것만 알린다
+    'rsi.candidate_written': null,
+    'rsi.candidate_critiqued': null,
     'rsi.candidate_judged': null,
     'rsi.candidate_approved': null,
     'rsi.candidate_rejected': null,
+    'rsi.candidate_remeasured': null,
     'rsi.candidate_advanced': null,
     'rsi.candidate_rolled_back': null,
     'rsi.candidate_demoted': 'warning',
     'rsi.candidate_renewed': null,
+    // 재평가를 끝내지 못해 만료일을 한 번 미뤘다 — 그 안에 다시 재지 않으면 내려간다
+    'rsi.candidate_held': 'warning',
     'rsi.candidate_paused': 'warning',
     'rsi.candidate_resumed': null,
+    // 정리 제안(합치기·충돌·은퇴)에 대한 관리자의 결정 — 강등한 것은 details 에 있다
+    'rsi.suggestion_accepted': null,
+    'rsi.suggestion_dismissed': null,
     // 쿼터 초과 승인·수동 부여 (F25 PR-3b)
     'quota.overage_decided': 'warning',
     'quota.grant_manual': 'warning',

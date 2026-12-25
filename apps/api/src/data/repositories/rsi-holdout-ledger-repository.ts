@@ -3,6 +3,7 @@
  * @description `rsi_holdout_ledger`(244) — 봉인·앵커 케이스를 누가·언제·무슨 목적으로 읽었는지. 더하기만 한다(고치거나 지우는 함수를 두지 않는다).
  */
 import { BaseRepository } from './base-repository';
+import { candidateRanSql, REMEASURED } from './rsi-evaluation-repository';
 
 export interface HoldoutExposure {
     split: 'sealed' | 'anchor';
@@ -37,19 +38,24 @@ export interface HoldoutOpening {
     modelId: string;
     /** 승격된 후보의 재평가면 그 만료일, 처음 평가면 null */
     reevaluation: string | null;
+    /** 후보 쪽을 한 번이라도 돌렸나 — 무효로 끝났어도 결과를 본 것이다 */
+    candidateRan: boolean;
 }
 
 /** 어느 후보의 열람을 찾는가 — 같은 글이거나 같은 계보(루브릭·부모)인 것 */
 export interface HoldoutLineage { contentKey: string; rubricId: string; parentVersion: string | null }
 
 export class RsiHoldoutLedgerRepository extends BaseRepository {
-    /** 한 문장으로 적는다 — 일부만 적히고 본문이 열리는 일이 없다 */
+    /** 한 문장으로 적는다 — 일부만 적히고 본문이 열리는 일이 없다. 같은 실행이 평가로 이미 연 케이스는 다시 적지 않는다(끊긴 뒤 이어 돌린 것이다) */
     async record(entries: readonly HoldoutExposure[]): Promise<void> {
         if (!entries.length) return;
         await this.query(
             `INSERT INTO rsi_holdout_ledger (split, case_id, case_hash, exposed_to, exposure, purpose, candidate_id, run_id)
              SELECT split, case_id, case_hash, exposed_to, exposure, purpose, candidate_id, run_id
-             FROM jsonb_to_recordset($1::jsonb) AS x(split text, case_id text, case_hash text, exposed_to text, exposure text, purpose text, candidate_id text, run_id text)`,
+             FROM jsonb_to_recordset($1::jsonb) AS x(split text, case_id text, case_hash text, exposed_to text, exposure text, purpose text, candidate_id text, run_id text)
+             WHERE x.exposure <> 'evaluation' OR NOT EXISTS (
+                SELECT 1 FROM rsi_holdout_ledger l
+                 WHERE l.run_id = x.run_id AND l.split = x.split AND l.case_id = x.case_id AND l.case_hash = x.case_hash AND l.exposure = 'evaluation')`,
             [JSON.stringify(entries.map((e) => ({
                 split: e.split, case_id: e.caseId, case_hash: e.caseHash, exposed_to: e.exposedTo, exposure: e.exposure, purpose: e.purpose,
                 candidate_id: e.candidateId ?? null, run_id: e.runId ?? null,
@@ -73,11 +79,13 @@ export class RsiHoldoutLedgerRepository extends BaseRepository {
     /**
      * 같은 글이거나 같은 계보인 후보가 봉인·앵커를 연 실행 — 오래된 것부터. 케이스를 실제로 읽었는지는 이 원장이 알고,
      * 어떤 후보였고 어떻게 끝났는지는 평가 기록(rsi_evaluations 의 등록된 계획)이 안다. 열지 못하고 끝난 평가는 나오지 않는다.
+     * 판정 규칙이 바뀌어 다시 재기로 한 후보의 것은 같은 글로 치지 않는다. 계보의 열람 횟수에는 그대로 센다.
      */
     async listOpenings(p: HoldoutLineage): Promise<HoldoutOpening[]> {
-        const r = await this.query<{ run_id: string; split: HoldoutOpening['split']; status: HoldoutOpening['status']; same_content: boolean; protocol_hash: string; model_id: string; reevaluation: string | null }>(
-            `SELECT e.run_id, e.split, e.status, COALESCE(e.protocol->>'contentKey' = $1, FALSE) AS same_content, e.protocol_hash, e.model_id,
-                    e.protocol #>> '{reevaluation,expiresAt}' AS reevaluation
+        const r = await this.query<{ run_id: string; split: HoldoutOpening['split']; status: HoldoutOpening['status']; same_content: boolean; protocol_hash: string; model_id: string; reevaluation: string | null; candidate_ran: boolean }>(
+            `SELECT e.run_id, e.split, e.status, COALESCE(e.protocol->>'contentKey' = $1, FALSE) AND e.candidate_id NOT IN (${REMEASURED}) AS same_content, e.protocol_hash, e.model_id,
+                    e.protocol #>> '{reevaluation,expiresAt}' AS reevaluation,
+                    ${candidateRanSql('e')} AS candidate_ran
                FROM rsi_evaluations e
               WHERE e.split IN ('sealed', 'anchor')
                 AND (e.protocol->>'contentKey' = $1 OR e.protocol->>'rubricId' = $2 OR e.protocol->>'parentVersion' = $3)
@@ -86,7 +94,7 @@ export class RsiHoldoutLedgerRepository extends BaseRepository {
             [p.contentKey, p.rubricId, p.parentVersion],
         );
         return r.rows.map((x) => ({
-            runId: x.run_id, split: x.split, status: x.status, sameContent: x.same_content, protocolHash: x.protocol_hash, modelId: x.model_id, reevaluation: x.reevaluation,
+            runId: x.run_id, split: x.split, status: x.status, sameContent: x.same_content, protocolHash: x.protocol_hash, modelId: x.model_id, reevaluation: x.reevaluation, candidateRan: x.candidate_ran,
         }));
     }
 

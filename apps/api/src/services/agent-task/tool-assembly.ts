@@ -8,6 +8,8 @@
  * @module services/agent-task/tool-assembly
  */
 import type { ToolDefinition } from '../../llm/types';
+import { MCP_NAMESPACE_SEPARATOR } from '../../tool-contract/types';
+import { getToolRuntime, type McpServerNameState } from '../../runtime-ports/tool-runtime';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
@@ -21,14 +23,55 @@ import { createLogger } from '../../utils/logger';
 
 const logger = createLogger('AgentTaskService');
 
-/**
- * 카탈로그에 없는 extraTools 이름 중 이미 warn 한 것 — 작업마다 같은 경고가 되풀이되지 않게 이름당 한 번만 warn,
- * 그 뒤로는 debug. 사용자별 카탈로그 차이는 구분하지 않는다(설정 오류를 한 번 알리는 것이 목적).
- */
+/** 카탈로그에 없다고 이미 알린 것 — 작업마다 같은 줄이 되풀이되지 않게 프로세스마다 처음 한 번만 알리고 그 뒤로는 debug. */
 const warnedMissingExtraTools = new Set<string>();
 
 /** 테스트 전용 — 경고 기록을 비운다. */
 export function __resetMissingExtraToolWarningsForTest(): void { warnedMissingExtraTools.clear(); }
+
+/** 서버가 통째로 안 보일 때의 까닭과 심각도 — 고칠 것이 있으면 warn, 개인 연결이라 당연한 것은 info */
+const ABSENT_SERVER: Readonly<Record<McpServerNameState | 'untold', { level: 'info' | 'warn'; why: string }>> = {
+    on: { level: 'warn', why: '이 작업의 소유자에게 켜져 있는데 도구가 하나도 없음 — 연결에 실패했을 수 있다(설정의 MCP 서버에서 상태 확인)' },
+    off: { level: 'info', why: '이 작업의 소유자에게 있지만 꺼져 있거나 자동 연결이 꺼졌거나 승인 전' },
+    elsewhere: { level: 'info', why: '이 작업의 소유자에게 없음 — 그 서버를 연결한 사용자의 작업에만 실린다' },
+    unknown: { level: 'warn', why: '아무에게도 없는 서버 — TASK_SANDBOX_EXTRA_TOOLS 의 이름이 틀렸거나 지워진 서버일 수 있다' },
+    untold: { level: 'info', why: '도구가 하나도 없음 — 소유자에게 그 서버가 없거나, 연결에 실패했거나, TASK_SANDBOX_EXTRA_TOOLS 의 이름이 틀렸을 수 있다' },
+};
+
+/**
+ * 카탈로그에 없는 extraTools 를 알린다. TASK_SANDBOX_EXTRA_TOOLS 는 서버 전체 설정이지만 개인 MCP 서버의 도구(`서버::도구`)는
+ * 그 서버를 연결한 사용자의 카탈로그에만 있다. 서버가 통째로 안 보이면 그 이름의 처지를 물어 한 줄로 알리고(ABSENT_SERVER),
+ * 서버는 있는데 도구만 없거나(이름이 바뀜) 내장 도구 이름이면 이름마다 warn 으로 남긴다. 처지를 묻다 실패해도 작업은 그대로 간다.
+ */
+async function reportMissingExtraTools(missing: readonly string[], catalog: readonly ToolDefinition[], owner?: string): Promise<void> {
+    const tell = (key: string, level: 'info' | 'warn', msg: string): void => {
+        if (warnedMissingExtraTools.has(key)) { logger.debug(msg); return; }
+        warnedMissingExtraTools.add(key);
+        logger[level](msg);
+    };
+    const absent = new Map<string, string[]>();
+    for (const name of missing) {
+        const at = name.indexOf(MCP_NAMESPACE_SEPARATOR);
+        if (at > 0 && !catalog.some((t) => t.function.name.startsWith(name.slice(0, at + MCP_NAMESPACE_SEPARATOR.length)))) {
+            const server = name.slice(0, at);
+            absent.set(server, [...(absent.get(server) ?? []), name.slice(at + MCP_NAMESPACE_SEPARATOR.length)]);
+        } else {
+            tell(name, 'warn', `[AgentTask] extraTools '${name}' 를 도구 카탈로그에서 찾지 못함 — 노출 생략 (TASK_SANDBOX_EXTRA_TOOLS 확인, 이 경고는 이름마다 한 번만)`);
+        }
+    }
+    if (absent.size === 0) return;
+    const states = await Promise.resolve(owner ? getToolRuntime().locateServers?.(owner, [...absent.keys()]) : undefined).catch((e: unknown) => {
+        logger.debug(`[AgentTask] extraTools 의 MCP 서버 처지 조회 실패: ${e instanceof Error ? e.message : String(e)}`);
+        return undefined;
+    });
+    for (const [server, tools] of absent) {
+        const state = states?.[server] ?? 'untold';
+        const { level, why } = ABSENT_SERVER[state];
+        // 연결 실패는 소유자마다 다른 일이라 따로 알린다
+        tell([server, state, state === 'on' ? owner : ''].join('\u0000'), level,
+            `[AgentTask] extraTools 의 MCP 서버 '${server}' 의 도구 ${tools.length}개(${tools.join(', ')}) 생략 — ${why}`);
+    }
+}
 
 interface AssembledTools {
     tools: ToolDefinition[];
@@ -120,8 +163,9 @@ export async function assembleAgentTools(params: {
     };
 
     // 샌드박스로 대체 불가한 소수 고가치 내장 도구(extraTools 화이트리스트)를 이름으로 선별.
-    const buildExtra = (sandboxToolNames: Set<string>): ToolDefinition[] => {
+    const buildExtra = async (sandboxToolNames: Set<string>): Promise<ToolDefinition[]> => {
         const extra: ToolDefinition[] = [];
+        const missing: string[] = [];
         for (const name of sandboxCfg.extraTools) {
             // 샌드박스 도구와 이름 충돌 시 제외(중복 function.name 으로 인한 요청 거부·섀도잉 방지).
             if (sandboxToolNames.has(name)) {
@@ -131,17 +175,13 @@ export async function assembleAgentTools(params: {
             const tool = mcpTools.find((t) => t.function.name === name);
             if (!tool) {
                 if (removedForInternalOnly.includes(name) || hiddenByFloor.has(name)) continue; // 내부 전용·정책 none 으로 뺀 것 — 설정 오류가 아니다
-                if (warnedMissingExtraTools.has(name)) {
-                    logger.debug(`[AgentTask] extraTools '${name}' 를 도구 카탈로그에서 찾지 못함 — 노출 생략`);
-                } else {
-                    warnedMissingExtraTools.add(name);
-                    logger.warn(`[AgentTask] extraTools '${name}' 를 도구 카탈로그에서 찾지 못함 — 노출 생략 (TASK_SANDBOX_EXTRA_TOOLS 확인, 이 경고는 이름마다 한 번만)`);
-                }
+                missing.push(name);
                 continue;
             }
             extra.push(tool);
             extraToolNames.add(name);
         }
+        await reportMissingExtraTools(missing, params.mcpTools, userId);
         return extra;
     };
 
@@ -164,7 +204,7 @@ export async function assembleAgentTools(params: {
     if (taskRuntime) {
         const sandboxTools = taskRuntime.getLLMTools();
         const sandboxNames = new Set(sandboxTools.map((t) => t.function.name));
-        const staticExtra = buildExtra(sandboxNames);
+        const staticExtra = await buildExtra(sandboxNames);
         const included = await buildIncluded(new Set([...sandboxNames, ...extraToolNames]));
         // 2-A/5-4 동적 도구: 목표 관련성 top-K MCP 도구를 예산 내에서 합류. 호스트 실행이므로
         // extraToolNames 에 등록해 디스패치가 extra 도구와 동일하게 HITL 승인 게이트를 적용한다.
@@ -184,7 +224,7 @@ export async function assembleAgentTools(params: {
     if (sandboxCfg.enabled) {
         // 샌드박스 ENABLED 인데 생성 실패(degrade): 전체 카탈로그(~150)는 hang 을 유발하므로
         // 화이트리스트 도구(+ add-on 이 고른 소수)만으로 진행 — 셸 작업은 불가하나 검색·이미지·작성 작업은 계속 가능.
-        const tools = buildExtra(new Set<string>());
+        const tools = await buildExtra(new Set<string>());
         logger.warn(`[AgentTask] 샌드박스 미가용 — extraTools(${extraToolNames.size}개)만으로 진행 (전체 카탈로그 미전달)`);
         const included = await buildIncluded(new Set(extraToolNames));
         return assembled(hideFloorDenied(await withSkillCatalog([...tools, ...included])));

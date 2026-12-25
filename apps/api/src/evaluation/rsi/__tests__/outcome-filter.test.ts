@@ -1,8 +1,9 @@
 /** 봉인 앞의 거르개 — 예측을 봉인보다 먼저 적는지, 거른 후보가 봉인을 쓰지 않은 채로 남는지, 무엇을 예측의 재료로 쓰는지, LLM 판정이 실패해도 도는지. */
+import type { Pool } from 'pg';
 import type { MeasuredEffect, OutcomePrediction, PredictionOutcome } from '../../../data/repositories/rsi-prediction-repository';
 import { getOutcomeMessages } from '../../../prompts/rsi-outcome';
 import type { RsiCandidate } from '../candidate';
-import { MemoryEvaluationStore } from '../controls';
+import { CONTROL_RUN, MemoryEvaluationStore } from '../controls';
 import { createOutcomeFilter, predictorName } from '../outcome-filter';
 import { createOutcomeJudge } from '../outcome-judge';
 import { derivedSeed, type ArmExecutor } from '../paired-runner';
@@ -32,7 +33,7 @@ function setup(p: { effects?: MeasuredEffect[]; outcomes?: PredictionOutcome[]; 
     };
     let n = 0;
     const deps = (over: Partial<EvaluationDeps> = {}): EvaluationDeps => ({
-        execute: better, store, ledger: { record: async () => { events.push('봉인'); }, listOpenings: async () => [] }, preregister: async () => { events.push('등록'); }, runId: `r${++n}`, gitHash: null, beforeSealed: createOutcomeFilter(predictions, p.filter), ...over,
+        execute: better, store, ledger: { record: async () => { events.push('봉인'); }, listOpenings: async () => [] }, preregister: async () => { events.push('등록'); }, runId: `r${++n}`, ...CONTROL_RUN, beforeSealed: createOutcomeFilter(predictions, p.filter), ...over,
     });
     const run = async (over: Partial<EvaluationDeps> = {}, more: Partial<PlanInput> = {}) => {
         const plan = createPlan(candidate, { ...input, ...more });
@@ -104,7 +105,7 @@ test('예측을 적지 못하면 봉인도 열지 않고, 모델군의 다른 �
 
 describe('LLM 판정', () => {
     test.each([['{"probability": 0.8}', 0.8], ['```json\n{"probability": 0}\n```', 0], ['모르겠습니다', null], ['{"probability": 7}', null], ['{"probability": 0.5, "note": "x"}', null]])('%j → %j', async (answer, expected) => {
-        expect(await createOutcomeJudge(async () => answer)({ surfaces: ['chat'], instruction: 'x', pilot: { fixed: 1, broken: 0, unchanged: 1, meanDiff: 0.5 } })).toEqual(expected === null ? null : { probability: expected, model: expect.any(String) });
+        expect(await createOutcomeJudge({} as Pool, async () => answer)({ surfaces: ['chat'], instruction: 'x', pilot: { fixed: 1, broken: 0, unchanged: 1, meanDiff: 0.5 } })).toEqual(expected === null ? null : { probability: expected, model: expect.any(String) });
     });
 
     /** 봉인 결과를 낮게 본 판정 — 규칙만으로도 이미 문턱 아래다 */
@@ -128,7 +129,7 @@ describe('LLM 판정', () => {
         await judged.run();
         expect(judged.recorded[0]).toMatchObject({ judgeProbability: 0.9, predictor: predictorName('j1') });
         expect(judged.recorded[0].probability).not.toBe(judged.recorded[0].ruleProbability);
-        const failed = setup({ filter: { judge: createOutcomeJudge(async () => { throw new Error('시간 초과'); }) } });
+        const failed = setup({ filter: { judge: createOutcomeJudge({} as Pool, async () => { throw new Error('시간 초과'); }) } });
         expect((await failed.run()).report.stages[0].split).toBe('sealed');
         // 판정을 섞지 못했으면 규칙만 쓴 예측이다
         expect(failed.recorded[0]).toMatchObject({ judgeProbability: null, predictor: RULE_ONLY });

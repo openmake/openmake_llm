@@ -48,6 +48,9 @@ describe('증거 마스킹', () => {
         expect(maskEvidencePayload({ a: { b: { c: { d: { e: 1 }, n: 1 } } } })).toEqual({ a: { b: { c: { n: 1 } } } });
         const big = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`k${i}`, '가'.repeat(200)]));
         expect(maskEvidencePayload(big)).toEqual({ oversized: true, bytes: expect.any(Number) });
+        // 카나리 감시가 세는 데 쓰는 값은 남긴다 — 버리면 지침을 받은 질문이 기준선으로 세진다
+        const counted = { question: 3, guidance_ids: ['7'], guidance_dropped_ids: ['8'], policy: 'ssrf' };
+        expect(maskEvidencePayload({ ...big, ...counted })).toEqual({ ...counted, oversized: true, bytes: expect.any(Number) });
         expect(Object.keys(maskEvidencePayload(Object.fromEntries(Array.from({ length: 99 }, (_, i) => [`k${i}`, i]))))).toHaveLength(RSI_EVIDENCE.MAX_ENTRIES);
     });
 

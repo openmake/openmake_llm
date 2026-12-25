@@ -9,7 +9,7 @@ import { historyEvent } from '../../utils/harness-history';
 import { BaseRepository, QueryParam } from './base-repository';
 import type { AgentTask } from '../models/unified-database.types';
 import { recoverableRestartCondition, RECOVERY_COUNT_RESET_REASONS } from './agent-task-run-repository';
-import { claimableLeaseSql, orphanedClaimSql, reclaimableOrphanSql } from './agent-task-lease-sql';
+import { claimableLeaseSql, notEvaluationTaskSql, orphanedClaimSql, reclaimableOrphanSql } from './agent-task-lease-sql';
 import { AGENT_TASK_PARKED_REASON, AGENT_TASK_PARK_REASONS, AGENT_TASK_MODEL_WAIT_REASON } from '../../config/agent-task-park-reasons';
 import type { ParkedTaskRow, ParkedListOptions } from './agent-task-park-repository';
 import { decidedAfterTakeoverBoundarySql, withTransitionEventSql } from './agent-task-event-sql';
@@ -95,6 +95,7 @@ export class AgentTaskLifecycleRepository extends BaseRepository {
      * 주차 중인 작업 목록 — 스윕이 결정 도착(재개)·만료(실패)·대기(워크스페이스 유지)로 나눈다.
      * (하네스 A3) reason 을 주면 그 사유만 SQL 에서 거르고, after 커서로 (updated_at, id) 다음 쪽을 읽는다 — 종전에는 모든 사유를 합쳐
      * 오래된 limit 건만 읽어, 앞에 다른 사유가 limit 건 있으면 뒤 작업이 재개·만료에서 빠졌다. 스윕은 listParkedTasksPaged 로 끝까지 읽는다.
+     * 평가의 작업은 빠진다 — 서버가 이어 돌리거나 끝낼 것이 아니다(notEvaluationTaskSql).
      */
     async listParkedTasks(limit = 200, opts: ParkedListOptions = {}): Promise<ParkedTaskRow[]> {
         const params: QueryParam[] = [limit];
@@ -127,7 +128,7 @@ export class AgentTaskLifecycleRepository extends BaseRepository {
                     EXISTS (SELECT 1 FROM agent_task_approvals a WHERE a.task_id = t.id AND a.status IN ('approved', 'rejected') AND a.consumed_at IS NULL
                                 AND ${decidedAfterTakeoverBoundarySql('a', 't.id')}) AS has_decision,
                     EXISTS (SELECT 1 FROM agent_task_approvals a WHERE a.task_id = t.id AND a.status = 'pending' AND a.expires_at > NOW()) AS has_live_pending${modelWaitCol}
-               FROM agent_tasks t WHERE ${parkedTaskCondition('t')}${filter} ORDER BY t.updated_at ASC, t.id ASC LIMIT $1`,
+               FROM agent_tasks t WHERE ${parkedTaskCondition('t')} AND ${notEvaluationTaskSql('t')}${filter} ORDER BY t.updated_at ASC, t.id ASC LIMIT $1`,
             params,
         );
         return r.rows;
@@ -158,7 +159,7 @@ export class AgentTaskLifecycleRepository extends BaseRepository {
 
     /**
      * 부팅 복구 대상 조회 — 재시작으로 in-process 루프가 소멸한 task.
-     * schema-initializer 가 부팅 시 running/paused 를 failed('server restarted') 로 먼저 마킹하므로
+     * 부팅의 정리(data/models/interrupted-work)가 running/paused 를 failed('server restarted') 로 먼저 마킹하므로
      * 실제 대상은 대부분 ②다: ①잔존 running/paused(마킹 실패 대비) ②restart 마킹 + 최근 window 내
      * (과거 재시작이 남긴 오래된 failed 는 자동 resume 하지 않음 — 수동 resume 대상).
      * 오래된 것부터 복구(updated_at ASC).
@@ -176,9 +177,9 @@ export class AgentTaskLifecycleRepository extends BaseRepository {
         const claimOrphan = leaseOwner ? ` OR ${orphanedClaimSql('status', 'lease_until')}` : '';
         const result = await this.query<AgentTask>(
             `SELECT * FROM agent_tasks
-             WHERE ((status IN ('running', 'paused', 'queued')${claimOrphan}) AND NOT ${parkedTaskCondition('agent_tasks')}${notOthers})
+             WHERE (((status IN ('running', 'paused', 'queued')${claimOrphan}) AND NOT ${parkedTaskCondition('agent_tasks')}${notOthers})
                 OR (status = 'failed' AND error = 'server restarted'
-                    AND completed_at > NOW() - make_interval(secs => $1))
+                    AND completed_at > NOW() - make_interval(secs => $1))) AND ${notEvaluationTaskSql('agent_tasks')}
              ORDER BY updated_at ASC`,
             leaseOwner ? [windowMs / 1000, leaseOwner] : [windowMs / 1000]
         );
@@ -218,7 +219,7 @@ export class AgentTaskLifecycleRepository extends BaseRepository {
 
     /**
      * 실패 큐 뷰(131) — 최근 failed 작업(분류 필터 선택)과 분류별 건수. 재처리는 기존 /resume.
-     * goal 은 목록 표시용으로 앞부분만 싣는다.
+     * goal 은 목록 표시용으로 앞부분만 싣는다. 평가의 작업은 빠진다 — 사용자의 실패가 아니고, 여기서 다시 돌리면 평가 과제를 서버가 돈다.
      */
     async listFailedAgentTasks(opts: { failureClass?: string; sinceDays: number; limit: number }): Promise<{
         items: Array<{ id: string; user_id: string; goal: string; error: string | null; failure_class: string | null; priority: number; current_turn: number; updated_at: string }>;
@@ -229,23 +230,23 @@ export class AgentTaskLifecycleRepository extends BaseRepository {
         params.push(opts.limit);
         const items = await this.query<{ id: string; user_id: string; goal: string; error: string | null; failure_class: string | null; priority: number; current_turn: number; updated_at: string }>(
             `SELECT id, user_id, left(goal, 200) AS goal, error, failure_class, priority, current_turn, updated_at FROM agent_tasks
-              WHERE status = 'failed' AND updated_at > NOW() - make_interval(days => $1) ${classFilter}
+              WHERE status = 'failed' AND updated_at > NOW() - make_interval(days => $1) AND ${notEvaluationTaskSql('agent_tasks')} ${classFilter}
               ORDER BY updated_at DESC LIMIT $${params.length}`,
             params,
         );
         const counts = await this.query<{ c: string | null; n: string }>(
             `SELECT failure_class AS c, COUNT(*)::text AS n FROM agent_tasks
-              WHERE status = 'failed' AND updated_at > NOW() - make_interval(days => $1) GROUP BY failure_class`,
+              WHERE status = 'failed' AND updated_at > NOW() - make_interval(days => $1) AND ${notEvaluationTaskSql('agent_tasks')} GROUP BY failure_class`,
             [opts.sinceDays],
         );
         return { items: items.rows, byClass: Object.fromEntries(counts.rows.map((r) => [r.c ?? 'unclassified', parseInt(r.n, 10)])) };
     }
 
-    /** 활성 상태별 건수 — 큐 관측(/queue/stats) 용. 인메모리 큐 스냅샷과 대조해 재시작 고아를 드러낸다. */
+    /** 활성 상태별 건수 — 큐 관측(/queue/stats) 용. 인메모리 큐 스냅샷과 대조해 재시작 고아를 드러낸다. 평가의 작업은 서버의 큐를 지나지 않아 뺀다. */
     async countActiveAgentTasksByStatus(): Promise<Record<'queued' | 'running' | 'paused' | 'pending', number>> {
         const r = await this.query<{ status: string; n: string }>(
             `SELECT status, COUNT(*)::text AS n FROM agent_tasks
-              WHERE status IN ('queued', 'running', 'paused', 'pending') GROUP BY status`,
+              WHERE status IN ('queued', 'running', 'paused', 'pending') AND ${notEvaluationTaskSql('agent_tasks')} GROUP BY status`,
         );
         const out = { queued: 0, running: 0, paused: 0, pending: 0 };
         for (const row of r.rows) {

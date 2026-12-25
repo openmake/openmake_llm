@@ -3,7 +3,7 @@
  */
 import type { Pool } from 'pg';
 import { applySettingsOverlay } from '../../config/env';
-import { RSI_CYCLE, RSI_EVIDENCE, RSI_PROPOSAL } from '../../config/rsi';
+import { RSI_CLIENT_GUIDANCE, RSI_CYCLE, RSI_EVIDENCE, RSI_PROPOSAL } from '../../config/rsi';
 import type { ProposableRubric, RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
 import { getProposalMessages } from '../../prompts/rsi-proposal';
 import { registerSkillRuntime, resetSkillRuntime, type SkillRuntime } from '../../runtime-ports/skill-runtime';
@@ -57,6 +57,24 @@ describe('제안 검증', () => {
         expect(verdict(over)).toEqual({ ok: false, reason });
     });
 
+    it('코드 에이전트의 지침은 클라이언트가 싣는 1,024바이트를 넘으면 버린다 — 서버가 싣는 표면은 글자로만 본다', () => {
+        const code = ctx({ rubric: rubric({ surface: 'code_agent', scope_type: 'agent', scope_id: 'build' }) });
+        const tail = Buffer.byteLength(`\n적용하지 않는 경우: ${answer.boundary}`);
+        // 한국어는 한 글자가 3바이트라 글자 예산(600자) 안에서도 넘는다. 남는 바이트는 영문으로 채운다
+        const room = RSI_CLIENT_GUIDANCE.ITEM_MAX_BYTES - tail;
+        const full = '가'.repeat(Math.floor(room / 3)) + 'a'.repeat(room % 3);
+        expect(verdict({ content: full }, code)).toMatchObject({ ok: true, proposal: { surface: 'code_agent' } });
+        expect(verdict({ content: `${full}a` }, code)).toEqual({ ok: false, reason: 'edit_budget' });
+        expect(verdict({ content: `${full}a` })).toMatchObject({ ok: true, proposal: { surface: 'agent_task' } });
+    });
+
+    it('코드 에이전트에는 절차를 제안하지 않는다 — 클라이언트에 내려 주지 않는 종류라 승인해도 실리지 않는다', () => {
+        const code = ctx({ rubric: rubric({ surface: 'code_agent', scope_type: 'agent', scope_id: 'build' }) });
+        expect(verdict({ kind: 'procedural' }, code)).toEqual({ ok: false, reason: 'kind' });
+        expect(verdict({ kind: 'procedural' })).toMatchObject({ ok: true });
+        expect(verdict({ kind: 'tool_guide', target: 'bash' }, code)).toMatchObject({ ok: true });
+    });
+
     it('도구 가이드는 근거에 나온 도구를 가리키면 받는다', () => {
         expect(verdict({ kind: 'tool_guide', target: 'bash' })).toMatchObject({ ok: true, proposal: { kind: 'tool_guide', target: 'bash' } });
     });
@@ -103,8 +121,8 @@ describe('제안 실행', () => {
     };
     const reply = (over: object = {}) => jest.fn<ReturnType<RsiLlmCall>, Parameters<RsiLlmCall>>(async () => ({ content: JSON.stringify({ ...answer, ...over }), tokens: 100 }));
     const pass: CandidateReview = async () => ({ verdict: 'pass', tokens: 0 });
-    const run = (repo: RsiCandidateRepository, call: RsiLlmCall, over: object = {}) => proposeCandidates(repo, { cycleId: '5', tokenBudget: 100_000, limit: 5, call, review: pass, ...over });
-    beforeEach(() => applySettingsOverlay({ RSI_ENABLED: 'true' }));
+    const run = (repo: RsiCandidateRepository, call: RsiLlmCall, over: object = {}) => proposeCandidates({} as Pool, repo, { cycleId: '5', tokenBudget: 100_000, limit: 5, call, review: pass, ...over });
+    beforeEach(() => applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' }));
 
     it('꺼져 있으면 루브릭을 읽지도, 모델을 부르지도 않는다', async () => {
         applySettingsOverlay({});
@@ -124,8 +142,22 @@ describe('제안 실행', () => {
         }), 90);
     });
 
+    it('바이트 상한과 실리지 않는 종류는 코드 에이전트의 프롬프트에만 드러난다', async () => {
+        const system = async (over: Partial<ProposableRubric>): Promise<string> => {
+            const call = reply();
+            await run(setup([rubric(over)]).repo, call);
+            return JSON.stringify(call.mock.calls[0]);
+        };
+        const code = await system({ surface: 'code_agent', scope_type: 'agent', scope_id: 'build' });
+        expect(code).toContain('UTF-8 1024바이트 이내');
+        expect(code).not.toContain('- procedural:');
+        const server = await system({});
+        expect(server).not.toContain('바이트');
+        expect(server).toContain('- procedural:');
+    });
+
     it('한 조직의 증거를 막는 조건은 설정으로만 끈다', async () => {
-        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_ALLOW_SINGLE_ORG_EVIDENCE: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_ALLOW_SINGLE_ORG_EVIDENCE: 'true' });
         const { repo, listProposable } = setup([]);
         await run(repo, reply());
         expect(listProposable).toHaveBeenCalledWith(expect.objectContaining({ allowSingleOrg: true }));
@@ -181,8 +213,18 @@ describe('제안 실행', () => {
         ]);
         registerSkillRuntime({ getSkillsForAgent } as unknown as SkillRuntime);
         const call = reply();
-        await run(setup([rubric({ scope_type: 'agent', scope_id: 'writer' })]).repo, call);
+        const writer = () => setup([rubric({ scope_type: 'agent', scope_id: 'writer' })]).repo;
+        // 평가가 스킬 개정을 재지 못해 기본은 스킬을 읽지도, 그 종류를 보여 주지도 않는다
+        await run(writer(), call);
+        expect(getSkillsForAgent).not.toHaveBeenCalled();
+        expect(call.mock.calls[0][0].system).not.toContain('- skill:');
+        call.mockClear();
+        process.env.RSI_PROPOSE_SKILL_REVISIONS = 'true';
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' });
+        await run(writer(), call);
+        delete process.env.RSI_PROPOSE_SKILL_REVISIONS;
         expect(getSkillsForAgent).toHaveBeenCalledWith('writer');
+        expect(call.mock.calls[0][0].system).toContain('- skill:');
         expect(call.mock.calls[0][0].user).toContain('공용 스킬 본문');
         expect(call.mock.calls[0][0].user).not.toMatch(/개인 스킬 본문|확장 스킬 본문/);
         await run(setup([rubric()]).repo, call);
@@ -195,12 +237,16 @@ describe('사이클', () => {
     const pool = { query } as unknown as Pool;
     const sqlOf = (part: string) => query.mock.calls.filter(([sql]) => String(sql).includes(part));
     let pending = 0;
+    /** 이슈 초안으로 볼 만한 루브릭 */
+    let defects: object[] = [];
     beforeEach(() => {
         pending = 0;
-        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_ALLOW_SAME_MODEL_CRITIC: 'true' });
+        defects = [];
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_ALLOW_SAME_MODEL_CRITIC: 'true' });
         query.mockImplementation(async (sql: string) => {
             if (sql.includes('INSERT INTO rsi_cycles')) return { rows: [{ id: '5' }], rowCount: 1 };
             if (sql.includes('COUNT(*)::int AS n')) return { rows: [{ n: pending }], rowCount: 1 };
+            if (sql.includes('widespread_error')) return { rows: defects, rowCount: defects.length };
             if (sql.includes('FROM rsi_rubrics r')) return { rows: [rubric()], rowCount: 1 };
             if (sql.includes('INSERT INTO rsi_candidates')) return { rows: [{ id: '9' }], rowCount: 1 };
             return { rows: [], rowCount: 0 };
@@ -221,17 +267,44 @@ describe('사이클', () => {
         expect(query).not.toHaveBeenCalled();
     });
 
+    it('수집만 켜면 돌지 않는다 — 손으로 눌러도 돌지 않고, 타이머도 생기지 않는다', async () => {
+        jest.useFakeTimers();
+        const roles = jest.spyOn(modelRoles, 'getModelForRole').mockImplementation((role) => `model-${role}`);
+        const { sync } = createCycleTimer(() => pool, new AbortController().signal);
+        try {
+            applySettingsOverlay({ RSI_ENABLED: 'true' });
+            sync();
+            expect([await cycleBlockedBy(pool), await startRsiCycle(pool, { trigger: 'admin', budgetTokens: 1000 }), jest.getTimerCount()]).toEqual(['switched_off', null, 0]);
+            // 수집이 꺼져 있으면 사이클만 켜도 돌지 않는다
+            applySettingsOverlay({ RSI_CYCLE_ENABLED: 'true' });
+            sync();
+            expect([await cycleBlockedBy(pool), jest.getTimerCount()]).toEqual(['disabled', 0]);
+            expect(query).not.toHaveBeenCalled();
+            expect(chat).not.toHaveBeenCalled();
+            // 도는 타이머는 사이클만 꺼도 멈춘다
+            applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' });
+            sync();
+            expect([await cycleBlockedBy(pool), jest.getTimerCount()]).toEqual([null, 1]);
+            applySettingsOverlay({ RSI_ENABLED: 'true' });
+            sync();
+            expect(jest.getTimerCount()).toBe(0);
+        } finally {
+            roles.mockRestore();
+            jest.useRealTimers();
+        }
+    });
+
     it('제안과 비평이 같은 모델이면 돌리지 않는다 — 까닭을 알려 주고, 역할을 나누거나 설정으로 풀면 돈다', async () => {
-        applySettingsOverlay({ RSI_ENABLED: 'true' });
-        expect([cycleBlockedBy(), await startRsiCycle(pool, { trigger: 'admin', budgetTokens: 1000 })]).toEqual(['same_model_critic', null]);
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' });
+        expect([await cycleBlockedBy(pool), await startRsiCycle(pool, { trigger: 'admin', budgetTokens: 1000 })]).toEqual(['same_model_critic', null]);
         expect(query).not.toHaveBeenCalled();
         const roles = jest.spyOn(modelRoles, 'getModelForRole').mockImplementation((role) => `model-${role}`);
-        expect(cycleBlockedBy()).toBeNull();
+        expect(await cycleBlockedBy(pool)).toBeNull();
         roles.mockRestore();
-        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_ALLOW_SAME_MODEL_CRITIC: 'true' });
-        expect(cycleBlockedBy()).toBeNull();
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_ALLOW_SAME_MODEL_CRITIC: 'true' });
+        expect(await cycleBlockedBy(pool)).toBeNull();
         applySettingsOverlay({ RSI_ALLOW_SAME_MODEL_CRITIC: 'true' });
-        expect(cycleBlockedBy()).toBe('disabled');
+        expect(await cycleBlockedBy(pool)).toBe('disabled');
     });
 
     it('루브릭 다음에 후보를 만들고 결과를 남긴다 — 예산은 설정한 상한을 넘지 않는다', async () => {
@@ -258,6 +331,37 @@ describe('사이클', () => {
         expect(chat).not.toHaveBeenCalled();
     });
 
+    it('후보가 가득해도 쌓인 지침의 정리는 하고, 훑은 모습을 결과에 남긴다', async () => {
+        pending = RSI_PROPOSAL.MAX_PENDING;
+        const base = query.getMockImplementation();
+        const old = new Date(Date.now() - 60 * 86_400_000);
+        const live = (id: string, last: Date | null) => ({ id, promotion_id: id, kind: 'prompt', surface: 'chat', scope_type: 'agent', scope_id: 'a', target: null, content: '글', stage: 'active', stage_changed_at: old, paused_at: null, last_used_at: last, guided_days: 30, merged_stage: null });
+        query.mockImplementation(async (sql: string, params: unknown[]) => {
+            if (sql.includes('WITH used AS')) return { rows: [live('1', null), live('2', new Date())], rowCount: 2 };
+            if (sql.includes(`FROM rsi_suggestions WHERE status = 'open'`)) return { rows: [{ guidance: 0, issues: 0 }], rowCount: 1 };
+            if (sql.includes('INSERT INTO rsi_suggestions')) return { rows: [{ id: '1' }], rowCount: 1 };
+            return base?.(sql, params);
+        });
+        await (await startRsiCycle(pool, { trigger: 'admin' }))?.done;
+        expect(finished()).toMatchObject({ status: 'completed', tokens: 0, result: { sleep: { suggested: { merge: 0, conflict: 0, retire: 1 }, checked: { chat: expect.stringMatching(/^[0-9a-f]{64}$/) } } } });
+        expect(sqlOf('INSERT INTO rsi_suggestions')[0][1].slice(0, 6)).toEqual(['retire', 'chat', 'agent', 'a', ['1'], ['unused']]);
+    });
+
+    it('맨 끝에 남은 예산으로 이슈 초안을 만들고, 물어본 루브릭을 결과에 남긴다', async () => {
+        pending = RSI_PROPOSAL.MAX_PENDING;
+        defects = [{ ...rubric(), id: '31', reasons: ['widespread_error'], signals: [{ tool: 'convert_document', error: 'timeout', occurrences: 9, users: 3, models: 2 }] }];
+        chat.mockResolvedValue({ content: JSON.stringify({ code_defect: false, title: '', problem: '', expected: '' }) });
+        await (await startRsiCycle(pool, { trigger: 'admin' }))?.done;
+        expect(finished()).toMatchObject({ status: 'completed', result: { issues: { suggested: 0, rejected: { not_code: 1 }, skipped_for_budget: 0, reviewed: ['31'] } } });
+        expect(finished().tokens).toBeGreaterThan(0);
+        expect(chat).toHaveBeenCalledTimes(1);
+        // 앞 단계가 예산을 쓰고 나면 부르지 않는다
+        query.mockClear();
+        await (await startRsiCycle(pool, { trigger: 'admin', budgetTokens: 100 }))?.done;
+        expect(finished()).toMatchObject({ result: { issues: { skipped_for_budget: 1, reviewed: [] } } });
+        expect(chat).toHaveBeenCalledTimes(1);
+    });
+
     it('도중에 실패해도 던지지 않고 실패로 닫는다', async () => {
         const base = query.getMockImplementation();
         query.mockImplementation(async (sql: string, params: unknown[]) => {
@@ -275,14 +379,14 @@ describe('사이클', () => {
         const { sync } = createCycleTimer(() => pool, stop.signal);
         sync();
         expect(jest.getTimerCount()).toBe(0);
-        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' });
         sync();
         sync();
         expect(jest.getTimerCount()).toBe(1);
         applySettingsOverlay({});
         sync();
         expect(jest.getTimerCount()).toBe(0);
-        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' });
         sync();
         stop.abort();
         expect(jest.getTimerCount()).toBe(0);
