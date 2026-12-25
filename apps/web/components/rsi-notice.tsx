@@ -5,10 +5,10 @@
  * "알겠습니다"나 "수집 끄기"를 눌러야 본 것으로 적는다. Esc·바깥 누르기로 닫으면 적지 않아 다음 방문에 다시 뜬다.
  * 글의 뜻을 고치면 `RSI_NOTICE_VERSION` 을 서버와 함께 올린다(docs/rsi/user-notice.md).
  */
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog } from "@/components/ui/primitives";
+import { anotherModalOpen, Button, Dialog } from "@/components/ui/primitives";
 import { useErrorText } from "@/lib/error-text";
 import { RSI_NOTICE_VERSION, RsiCollectionApi, rsiConflictCode, rsiKeys, type RsiCollection } from "@/lib/rsi-admin";
 import { useAppStore } from "@/lib/store";
@@ -22,6 +22,16 @@ const SECTIONS = [
   ["keep", ["own", "shared"]],
   ["off", ["effect"]],
 ] as const;
+
+/** 띄워도 되는지 다시 보는 간격 */
+const RECHECK_MS = 1000;
+
+/** 글을 쓰고 있는가 — 빈 입력란에 초점만 있는 것은 아니다(채팅은 열리면 입력란에 초점이 간다) */
+function isTyping(): boolean {
+  const el = document.activeElement;
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) return el.value !== "";
+  return el instanceof HTMLElement && el.isContentEditable && el.textContent !== "";
+}
 
 /** 이 사용자의 수집 상태 — 계정을 바꾸면 따로 읽는다. 경로가 없는 서버에서는 data 가 null 이다 */
 export function useRsiCollection() {
@@ -47,7 +57,19 @@ function DueNotice() {
   const { data } = useRsiCollection();
   const [closed, setClosed] = useState(false);
   if (closed || !data?.notice_due || data.current_notice_version !== RSI_NOTICE_VERSION) return null;
-  return <RsiNoticeDialog onClose={() => setClosed(true)} />;
+  return <WhenIdle><RsiNoticeDialog onClose={() => setClosed(true)} /></WhenIdle>;
+}
+
+/** 글을 쓰는 중이거나 다른 대화상자가 떠 있으면 끝날 때까지 미룬다 — 초점을 빼앗지 않는다. 한 번 띄우면 그대로 둔다 */
+function WhenIdle({ children }: { children: ReactNode }) {
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    if (idle) return;
+    const check = () => { if (!isTyping() && !anotherModalOpen()) setIdle(true); };
+    const timers = [setTimeout(check, 0), setInterval(check, RECHECK_MS)];
+    return () => timers.forEach(clearInterval);
+  }, [idle]);
+  return idle ? children : null;
 }
 
 export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () => void; startFull?: boolean }) {
@@ -104,13 +126,11 @@ export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () =>
             )}
           </section>
         ))}
-        {full && (
-          <section>
-            <h3 className="font-medium text-fg">{t("early.title")}</h3>
-            <p className="mt-0.5">{t("early.summary", values)}</p>
-            <p className="mt-1">{t("early.everyone", values)}</p>
-          </section>
-        )}
+        <section>
+          <h3 className="font-medium text-fg">{t("early.title")}</h3>
+          <p className="mt-0.5">{t(full ? "early.summary" : "early.brief", values)}</p>
+          {full && <p className="mt-1">{t("early.everyone", values)}</p>}
+        </section>
         {isAdmin && <p>{t("admin")}</p>}
         <p className="font-medium text-fg">{!data.collecting ? t("alreadyOff", values) : seen ? null : t("start")}</p>
       </div>

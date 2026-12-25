@@ -27,6 +27,8 @@ const SEEN = `${PATH}/notice-seen`;
 const DUE = { collecting: true, active: false, retention_days: 45, notice: { version: null, seen_at: null }, current_notice_version: RSI_NOTICE_VERSION, notice_due: true };
 const DONE = { ...DUE, notice: { version: RSI_NOTICE_VERSION, seen_at: '2026-12-25T01:00:00.000Z' }, notice_due: false };
 
+const EARLY_BRIEF = t.early.brief.replace('{collection}', ko.settings.rsiCollection.title);
+
 const signIn = (role: 'user' | 'admin' | null) => useAppStore.setState({
   authResolved: true, auth: { currentUser: role ? { id: '7', email: 'name@example.com', name: 'a', role } : null, isGuestMode: false },
 } as never);
@@ -51,6 +53,7 @@ test('고지가 뜨면 모으는 것·모으지 않는 것·쓰는 곳·보관 �
     const text = dialog(v)!.textContent!;
     for (const section of [t.collects, t.excludes, t.use, t.keep, t.off]) assert.ok(text.includes(section.title), section.title);
     assert.ok(text.includes('45일 뒤에 지웁니다') && text.includes(t.use.summary) && text.includes(t.start));
+    assert.ok(text.includes(EARLY_BRIEF), '시험의 마지막 단계의 지침은 모두에게 적용된다');
     assert.ok(text.includes(`${ko.settings.pageTitle} → ${ko.settings.tabs.general}`) && text.includes(ko.settings.rsiCollection.title));
     assert.ok(!text.includes(t.admin), '관리자에게만 보이는 글');
     await v.click(button(v, t.ok)!);
@@ -111,14 +114,14 @@ test('띄우라고 하지 않거나, 이 화면의 글이 지금 판이 아니�
   for (const state of [DONE, { ...DUE, notice_due: false }, { ...DUE, current_notice_version: RSI_NOTICE_VERSION + 1 }, { collecting: true, active: true }, null]) {
     const v = await open(state);
     try {
-      await v.settle();
+      await v.settle(30);
       assert.ok(v.calls.some((c) => c.path === PATH) && dialog(v) === null, JSON.stringify(state));
     } finally { await v.cleanup(); }
   }
   signIn(null);
   const v = await open(DUE);
   try {
-    await v.settle();
+    await v.settle(30);
     assert.equal(v.calls.length, 0);
     assert.ok(dialog(v) === null);
   } finally { await v.cleanup(); }
@@ -154,8 +157,9 @@ test('설정에서 전문을 다시 본다 — 보기 전에는 모으지 않는
     await v.until(() => v.text().includes(ko.settings.rsiCanary.noticeUnseen), '참여할 수 없는 까닭');
     const text = () => dialog(v)!.textContent!;
     for (const more of [t.collects.coding, t.excludes.names, t.keep.own, t.keep.shared, t.off.effect, t.early.title]) assert.ok(text().includes(more), more);
+    assert.ok(!text().includes(EARLY_BRIEF), '전문에는 더 자세한 글이 있다');
     await v.click(button(v, t.showSummary)!);
-    assert.ok(!text().includes(t.keep.own) && text().includes(t.keep.title));
+    assert.ok(!text().includes(t.keep.own) && text().includes(t.keep.title) && text().includes(EARLY_BRIEF));
     await v.click(button(v, t.ok)!);
     await v.until(() => dialog(v) === null && !v.text().includes(c.noticeUnseen), '본 뒤');
     await read(v);
@@ -188,8 +192,33 @@ test('다섯 언어 모두 전문까지 빠진 문구나 채우지 못한 자리
   }
 });
 
+test('글을 쓰는 중이거나 다른 대화상자가 떠 있으면 끝날 때까지 미룬다 — 초점을 빼앗지 않는다. 빈 입력란의 초점은 막지 않는다', async () => {
+  signIn('user');
+  const v = await open(DUE, {}, {}, <><textarea defaultValue="쓰던 글" autoFocus /><div id="other" /><RsiNotice /></>);
+  try {
+    const input = v.window.document.querySelector('textarea')!;
+    const other = v.window.document.getElementById('other')!;
+    const waits = async (why: string) => {
+      await v.settle(1100);
+      assert.ok(v.calls.some((c) => c.path === PATH) && dialog(v) === null && v.window.document.activeElement === input, why);
+    };
+    input.focus();
+    await waits('글을 쓰는 중');
+    other.setAttribute('aria-modal', 'true');
+    input.value = '';
+    await waits('다른 대화상자');
+    other.removeAttribute('aria-modal');
+    await shown(v);
+    // 뜬 뒤에는 다른 대화상자가 열려도 그대로 있다
+    other.setAttribute('aria-modal', 'true');
+    await v.settle(1100);
+    assert.ok(dialog(v) !== null);
+  } finally { await v.cleanup(); }
+});
+
 test('고지는 워크스페이스에 걸려 있고, 이 화면의 글의 판은 서버의 지금 판과 같다', () => {
   const source = (path: string) => readFileSync(join(process.cwd(), path), 'utf8');
-  assert.match(source('apps/web/app/(workspace)/layout.tsx'), /<RsiNotice \/>/);
+  // 같은 높이의 대화상자는 뒤에 있는 것이 위에 그려진다 — 고지가 떠 있는 동안 열리는 것이 그 아래에 깔리지 않게 맨 앞에 둔다
+  assert.match(source('apps/web/app/(workspace)/layout.tsx'), /<RsiNotice \/>[\s\S]*<WorkspaceMain>[\s\S]*<ConfirmHost \/>/);
   assert.equal(Number(/export const RSI_NOTICE_VERSION = (\d+);/.exec(source('apps/api/src/config/rsi.ts'))?.[1]), RSI_NOTICE_VERSION);
 });

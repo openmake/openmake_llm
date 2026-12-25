@@ -303,6 +303,8 @@ export interface RsiMetrics {
   } | null;
   /** 지금 사이클을 돌릴 수 없는 까닭(`disabled`·`switched_off`·`same_model_critic`). 돌릴 수 있으면 null */
   cycle_blocked: string | null;
+  /** 지금 판의 고지를 본 사용자 수와 켜져 있는 계정의 수. 옛 서버는 주지 않는다 */
+  notice?: { seen: number; total_active: number };
   canary: {
     participants: number;
     /** 견줄 기준선을 낼 수 없는 표면 — 요청 기록이 꺼져 있으면 `chat` */

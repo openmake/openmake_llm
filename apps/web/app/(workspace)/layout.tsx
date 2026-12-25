@@ -17,6 +17,8 @@ export default function WorkspaceLayout({
     // 빠져나와 문서(html) 높이를 늘린다. 그러면 메시지 목록 끝에서 굴린 휠이 문서로 이어져 셸 전체가
     // 위로 밀리고 아래가 빈 화면이 된다(2026-11-25 신고 — 긴 대화의 "답변 모델" sr-only).
     <div className="relative flex h-dvh overflow-hidden bg-app">
+      {/* 신호 수집의 고지(한 번) — 맨 앞에 두어 떠 있는 동안 열리는 다른 대화상자가 그 위에 그려지게 한다 */}
+      <RsiNotice />
       <div className="hidden lg:block">
         <Sidebar />
       </div>
@@ -40,11 +42,10 @@ export default function WorkspaceLayout({
       */}
       {/* <main> — 좁은 화면에서 하단 탭바가 있는 화면만 그 높이만큼 아래를 비운다(채팅은 탭바 없음 — lib/mobile-shell) */}
       <WorkspaceMain>{children}</WorkspaceMain>
-      {/* 시안 v2 — 명령 팔레트(⌘K, 열렸을 때만 그린다)·토스트 자리(notify)·신호 수집의 고지(한 번)·확인 대화상자 자리(confirmDialog) */}
+      {/* 시안 v2 — 명령 팔레트(⌘K, 열렸을 때만 그린다)·토스트 자리(notify)·확인 대화상자 자리(confirmDialog) */}
       <CommandPalette />
       <ToastHost />
       <AccountProtectionNotice />
-      <RsiNotice />
       <ConfirmHost />
     </div>
   );

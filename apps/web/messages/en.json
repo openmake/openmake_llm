@@ -4899,7 +4899,9 @@
       "lastCycle": "Last proposal cycle",
       "noCycle": "No cycle has run yet.",
       "cycleTokens": "Tokens used / budget",
-      "cycleStarted": "Started"
+      "cycleStarted": "Started",
+      "noticeSeen": "Users who confirmed the notice",
+      "noticeSeenOf": "{seen} / {total}"
     },
     "settings": {
       "title": "Current values",
@@ -5276,11 +5278,11 @@
     "collects": {
       "title": "What is collected",
       "summary": "Outcomes (success, failure, cancellation, denial or timeout), the names of tools that failed and the type of error, your reactions to answers, and an ID that points to the chat or task.",
-      "outcome": "Whether a chat answer or task succeeded, failed, was cancelled, was denied or timed out",
-      "tools": "The names of tools that failed, the type of error and how many times it happened",
+      "outcome": "Whether a chat answer or task succeeded, failed, was cancelled, was denied or timed out, a code for the reason, and the verdict from checking a task's result",
+      "tools": "The names of tools that failed, the type of error, the type of rule that blocked a tool, and how many times tools failed and were used",
       "feedback": "“Helpful” and “Not helpful” ratings and regenerations of answers",
-      "context": "When it happened, which model and agent were used, and an ID that points to the chat or task",
-      "coding": "If you connect a coding tool to this server: the names of programs it ran, exit codes, time taken, and repository and file identifiers that have been converted so they can't be read"
+      "context": "When it happened, which model and agent were used, where a task ran and whether you started it or it was scheduled, the IDs of the guidance applied at the time, and an ID that points to the chat or task",
+      "coding": "If you connect a coding tool to this server: its name and version, the names of programs it ran, exit codes, time taken, how many times it called the model and tools, and repository and file identifiers that have been converted so they can't be read"
     },
     "excludes": {
       "title": "What is not collected",
@@ -5306,7 +5308,8 @@
     "early": {
       "title": "Getting guidance early",
       "summary": "If you turn on “{early}” in {path}, you receive guidance that is still being tested. Answers may change or get worse. You can turn it off at any time.",
-      "everyone": "Even if you leave it off, guidance in its final stage of testing is applied to all users. To receive no guidance that is still being tested, turn off “{collection}”."
+      "everyone": "Even if you leave it off, guidance in its final stage of testing is applied to all users. To receive no guidance that is still being tested, turn off “{collection}”.",
+      "brief": "Guidance that is still being tested is applied to all users in its final stage of testing. To receive none of it, turn off “{collection}”."
     },
     "admin": "Approved guidance is applied to administrator accounts first. If answers seem worse, you can stop it from “Self-improvement” in the admin console.",
     "start": "Only signals from after you confirm are collected.",

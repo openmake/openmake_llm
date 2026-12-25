@@ -276,6 +276,11 @@ export function Td({ className, ...props }: React.TdHTMLAttributes<HTMLTableCell
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** 모달(대화상자)이 떠 있는지 — 그 위에 또 열면 두 포커스 가둠이 다툰다 */
+export function anotherModalOpen(): boolean {
+  return !!document.querySelector('dialog[open], [aria-modal="true"]');
+}
+
 /** 대화상자 안의 팝업(메뉴·목록) — 포커스가 이 안에 있으면 Escape 는 팝업 몫이다 */
 const NESTED_POPUP_SELECTOR = '[role="menu"], [role="listbox"]';
 /** 펼친 팝업의 트리거 — 마우스로 열어 포커스가 트리거에 남은 경우. 펼침 단추(aria-haspopup 없음)는 해당하지 않는다 */

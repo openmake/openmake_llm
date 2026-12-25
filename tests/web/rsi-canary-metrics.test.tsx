@@ -197,6 +197,17 @@ test('지표: 승격률·거부 사유·평가 비용·승인 소요·만료를 
   } finally { await v.cleanup(); }
 });
 
+test('지표: 고지를 확인한 사용자 수를 켜져 있는 계정의 수와 함께 보인다 — 주지 않는 서버면 줄이 없다', async () => {
+  for (const notice of [{ seen: 3, total_active: 1200 }, undefined]) {
+    const v = await mount(frame(<MetricsView />), routes({ [METRICS]: () => ok({ ...metrics(), notice }) }));
+    try {
+      await v.until(() => v.text().includes(t.metrics.finishedTasks), '지표');
+      assert.equal(v.text().includes(`${t.metrics.noticeSeen}3 / 1,200명`), notice !== undefined);
+      assert.equal(v.text().includes(t.metrics.noticeSeen), notice !== undefined);
+    } finally { await v.cleanup(); }
+  }
+});
+
 test('지표: 재평가는 "통과했는지"로 적는다 — 재 봤지만 넘지 못한 것을 안 한 것으로 적지 않고, 만료로 강등된 까닭을 우리말로 보인다', async () => {
   const base = metrics();
   const expiring = [
