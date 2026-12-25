@@ -105,7 +105,7 @@ export function useServerText(): ServerTextFn {
     };
     const values = (p?: ServerErrorParams) => {
       const invalid = invalidFields(p ?? {});
-      const known = invalid.filter((f) => f.field && t.has(`fieldNames.${f.field}`)).slice(0, SHOWN_FIELDS_MAX);
+      const known = invalid.filter((f) => t.has(`fieldNames.${f.field}`)).slice(0, SHOWN_FIELDS_MAX);
       const shown = [...new Set(known.map(valueText))];
       // 이름을 모르거나 넘치는 값이 더 있으면 있다고만 말한다. 아는 이름이 하나도 없으면 문구가 뭉뚱그려 말한다
       return shown.length > 0 && known.length < invalid.length ? [...shown, t("otherValues")] : shown;
