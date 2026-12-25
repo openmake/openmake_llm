@@ -123,7 +123,8 @@ export const AGENT_TASK_LIMITS = {
      *  반면 천장(32)을 지정한 12건은 상한 도달이 0건(최대 28턴)이라 32 는 사실상 여유가 있다.
      *  턴 상한은 "여기까지만 돌린다"는 안전판이지 예산이 아니다 — 작업이 일찍 끝나면 남는 턴은
      *  소모되지 않으므로, 상향의 비용은 실패·루프 작업이 더 오래 도는 경우로 한정된다. 그 경우도
-     *  MAX_TOTAL_TOKENS·TOKEN_SOFT_RATIO 가 별도로 먼저 걸린다.
+     *  MAX_TOTAL_TOKENS·TOKEN_SOFT_RATIO 가 별도로 걸린다 — 다만 모델 서버가 캐시 적중 수를 알려 주면 적중분을 낮게 세므로
+     *  (CACHED_TOKEN_WEIGHT, 2026-12-25) 이 턴 상한이 먼저 닿는 작업이 많다.
      *  AGENT_TASK_DEFAULT_MAX_TURNS 로 오버라이드(상한은 MAX_TURNS_CEILING). */
     DEFAULT_MAX_TURNS: parseInt(process.env.AGENT_TASK_DEFAULT_MAX_TURNS || '', 10) || 32,
     /**
@@ -156,6 +157,12 @@ export const AGENT_TASK_LIMITS = {
      *  멀티턴 도구 작업은 매 턴 prompt_tokens(전체 컨텍스트)를 누적 카운트하므로 200k 는
      *  3턴 만에 소진됐다(샌드박스 도구 작업이 terminate 전에 실패). 기본 1M 으로 상향. */
     MAX_TOTAL_TOKENS: parseInt(process.env.AGENT_MAX_TOTAL_TOKENS || '', 10) || 1_000_000,
+    /** 위 상한을 견줄 때 캐시 적중 입력 토큰 하나를 몇으로 세는가(0~1). 서버가 적중 수를 알려 줄 때만 쓰고, 알려 주지 않으면 전액이다.
+     *  작업은 턴마다 앞선 대화 전체를 다시 보내므로 누적의 대부분이 캐시 적중분이다 — 2026-12-25 운영: 17턴·749,859토큰 가운데
+     *  607,302 가 적중분이라, 새로 한 일은 14만 토큰인데 예산이 다 된 것으로 보고 산출물 없이 끝냈다. 새 규칙으로는 203,288 이다.
+     *  예산 판정에만 쓴다 — 저장·표시·과금하는 토큰 수는 그대로다. 폭주는 턴 상한과 시간 상한이 막는다. 1 이면 종전처럼 전액.
+     *  AGENT_TASK_CACHED_TOKEN_WEIGHT 로 오버라이드(기본 0.1) */
+    CACHED_TOKEN_WEIGHT: ((v) => (v >= 0 && v <= 1 ? v : 0.1))(parseFloat(process.env.AGENT_TASK_CACHED_TOKEN_WEIGHT || '')),
     /** 턴 LLM 호출의 일시적 오류(5xx·408·429·connection/timeout) 재시도 횟수 — 후향 실측
      *  (2026-08-05, failed 20건 중 6~7건이 timeout/connection 류)에 근거한 노드 retry 정책 1단계.
      *  0 이면 비활성. 사용자 취소·예산 소진(signal abort)은 재시도하지 않는다.

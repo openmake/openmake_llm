@@ -1,5 +1,5 @@
 /**
- * 작업의 캐시 적중 프롬프트 토큰 누적 — 관측용(과금·한도에는 쓰지 않는다).
+ * 작업의 캐시 적중 프롬프트 토큰 누적 — 관측용이고, 작업의 토큰 예산을 견줄 때 적중분을 낮게 세는 데 쓴다(budgetTokens). 과금에는 쓰지 않는다.
  *
  * 에이전트 작업은 턴마다 같은 시스템 프롬프트·도구 스키마·앞선 대화를 다시 보내므로, 모델 서버의
  * 프롬프트 캐시 적중률이 비용·지연을 좌우한다. 적중률 = 적중 토큰 / 값을 준 호출의 입력 토큰.
@@ -7,6 +7,7 @@
  * 서버가 한 번도 값을 주지 않으면 저장할 것이 없다(칸은 NULL 로 남는다).
  */
 import type { UsageMetrics } from '../../llm/types';
+import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 
 export interface CacheUsageSnapshot {
     cachedPromptTokens?: number;
@@ -28,6 +29,15 @@ export class CacheUsageTally {
         if (metrics?.cached_prompt_tokens === undefined) return;
         this.cached = (this.cached ?? 0) + metrics.cached_prompt_tokens;
         this.reported += metrics.prompt_tokens ?? 0;
+    }
+
+    /**
+     * 작업의 토큰 예산(MAX_TOTAL_TOKENS)과 견줄 수 — 실제 누적에서 캐시 적중분만 CACHED_TOKEN_WEIGHT 로 낮춘다.
+     * 서버가 적중 수를 준 적이 없으면 실제 누적 그대로다. 적중분은 그 호출들의 입력보다 많을 수 없다(잘못된 보고로 예산이 늘지 않게).
+     */
+    budgetTokens(totalTokens: number): number {
+        const cached = Math.min(this.cached ?? 0, this.reported);
+        return totalTokens - Math.floor(cached * (1 - AGENT_TASK_LIMITS.CACHED_TOKEN_WEIGHT));
     }
 
     /** updateAgentTask 에 펼쳐 넣을 값 — 서버가 준 적이 없으면 빈 객체. */

@@ -241,6 +241,62 @@ describe('Agent Task — 캐시 적중 토큰 영속', () => {
     });
 });
 
+describe('Agent Task — 캐시 적중 입력을 낮게 세는 토큰 예산', () => {
+    const { MAX_SEARCH_CALLS } = AGENT_TASK_LIMITS;
+    const realChat = mockChat.getMockImplementation()!;
+    /** 매 턴 다른 도구 호출을 해 반복 가드에 걸리지 않게 한다 */
+    const run = async (maxTurns: number): Promise<void> => {
+        let n = 0;
+        mockChat.mockImplementation(async (...a) => {
+            const r = await realChat(...a);
+            r.tool_calls[0].function.arguments = { query: `x${n++}` };
+            return { ...r, content: `조사 ${n}` };
+        });
+        mockExecuteTool.mockImplementation(async () => ({ content: [{ type: 'text', text: `결과 ${n}` }] }));
+        await new AgentTaskService().execute({ taskId: 't1', userId: 'u1', goal: '악보를 PPTX 로 만들어 줘', maxTurns } as never);
+    };
+    const toolTurns = (): number => chatCalls.filter((c) => c.conversation[0]?.role === 'system' && (c.advanced.tools?.length ?? 0) > 0).length;
+    const hears = (i: number, text: string): number => chatCalls[i].conversation.filter((m) => m.role === 'user' && String(m.content).includes(text)).length;
+
+    beforeEach(() => {
+        updateAgentTask.mockClear(); mockChat.mockClear(); chatCalls.length = 0;
+        Object.assign(AGENT_TASK_LIMITS, { MAX_SEARCH_CALLS: 1000 });
+    });
+    afterAll(() => {
+        cachedPerTurn = undefined; mockChat.mockImplementation(realChat);
+        mockExecuteTool.mockResolvedValue({ content: [{ type: 'text', text: '결과' }] });
+        Object.assign(AGENT_TASK_LIMITS, { MAX_SEARCH_CALLS });
+    });
+
+    it('적중 수를 알려 주면 턴 상한까지 도구를 쓰고, 저장하는 토큰 수는 실제 그대로다', async () => {
+        tokensPerTurn = 44_000; cachedPerTurn = 36_000; // 운영에서 끝난 실행의 턴당 평균
+        await run(32);
+        expect(toolTurns()).toBe(31);
+        const saved = updateAgentTask.mock.calls.map(([, u]) => u as { totalTokens?: number }).filter((u) => u.totalTokens !== undefined).pop();
+        expect(saved!.totalTokens).toBe(chatCalls.length * 44_000);
+    });
+
+    it('알려 주지 않으면 종전처럼 전액을 세어 토큰 예산에서 마무리한다', async () => {
+        tokensPerTurn = 44_000; cachedPerTurn = undefined;
+        await run(32);
+        expect(toolTurns()).toBe(16); // 16턴 × 44,000 = 704,000 ≥ 700,000
+        expect(hears(16, '토큰 예산이 거의 소진')).toBe(1);
+    });
+
+    it('입력이 모두 적중이어도 폭주는 턴 상한이 막는다', async () => {
+        tokensPerTurn = 200_000; cachedPerTurn = 200_000;
+        await run(12);
+        expect(chatCalls.filter((c) => c.conversation[0]?.role === 'system').length).toBeLessThanOrEqual(12);
+        expect(chatCalls.length * 200_000).toBeGreaterThan(AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS); // 실제 누적은 상한을 넘었다
+    });
+
+    it('적중이 아닌 입력은 그대로 세므로, 새 입력이 많은 작업은 여전히 토큰 상한에서 끝난다', async () => {
+        tokensPerTurn = 300_000; cachedPerTurn = 100_000;
+        await run(32);
+        expect(toolTurns()).toBeLessThanOrEqual(4);
+    });
+});
+
 describe('Agent Task — 비용 원장 귀속', () => {
     it('턴 호출은 작업 id 를 원장 귀속 컨텍스트로 싣는다 — 작업 단위로 비용을 모을 수 있게', async () => {
         const { createClient } = jest.requireMock('../llm') as { createClient: () => { derive: jest.Mock } };

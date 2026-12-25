@@ -150,6 +150,7 @@ export class AgentTaskService {
         let stepNumber = input.resume?.fromStep ?? 0;
         let totalTokens = 0;
         const cacheUsage = new CacheUsageTally(); // 캐시 적중 토큰 누적(182, 관측용) — 서버가 값을 안 주면 아무것도 저장하지 않는다
+        const budgetTokens = (): number => cacheUsage.budgetTokens(totalTokens); // 상한 판정용 — 캐시 적중 입력을 낮게 센다. 저장·표시는 totalTokens
         // pause-aware 타임아웃(4-1): 승인 대기 시간 누적 — 총 타임아웃 예산에서 제외한다.
         // HITL 이 켜져 있을수록(승인 대기가 길수록) task 가 timeout 으로 죽던 역설 해소.
         // 개별 대기는 approvalTimeoutMs 가 별도 상한이므로 무한 연장은 불가.
@@ -288,14 +289,14 @@ export class AgentTaskService {
                     // 토큰·승인대기는 부모 누적에 합산되어 runaway 가드·pause-aware 타임아웃 공유).
                     const delegateFn = buildDelegateFn({
                         client: this.client, currentClient: () => roleState.client, userId, taskId, userCtx, sandboxCfg, mcpTools: subagentMcpTools, signal,
-                        onTokens: (n, m) => { totalTokens += n; cacheUsage.add(m); }, remainingTokens: () => AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS - totalTokens,
+                        onTokens: (n, m) => { totalTokens += n; cacheUsage.add(m); }, remainingTokens: () => AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS - budgetTokens(),
                         onPausedMs: (ms) => { pausedMs += ms; },
                         ...buildSubagentApprovalHooks({ userId, taskId, update, getCurStatus: () => curStatus, getTaskRuntime: () => taskRuntime }),
                     });
                     // 병렬 fan-out(spawn_agents)
                     const spawnFn = buildTaskSpawnFn({
                         client: this.client, currentClient: () => roleState.client, userId, taskId, userCtx, sandboxCfg, mcpTools: subagentMcpTools, signal,
-                        onTokens: (n, m) => { totalTokens += n; cacheUsage.add(m); }, remainingTokens: () => AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS - totalTokens,
+                        onTokens: (n, m) => { totalTokens += n; cacheUsage.add(m); }, remainingTokens: () => AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS - budgetTokens(),
                         onPausedMs: (ms) => { pausedMs += ms; },
                     });
                     // add-on 이 기여한 작업 도구 노출은 상태 캐시(동기)로 거른다 — 이 프로세스에 채팅 턴이 없어도 최신 캐시를 보게 먼저 적재한다.
@@ -365,7 +366,7 @@ export class AgentTaskService {
 
             const syncGuidance = createTaskGuidance({ conversation, userId: String(userId), task: preTask, modelId: () => roleState.client.model, onNote: addNote });
             for (let turn = startTurn; turn < turnCeiling; turn++) {
-                assertWithinLimits(signal, startedAt, pausedMs, totalTokens, totalTimeoutMs);
+                assertWithinLimits(signal, startedAt, pausedMs, budgetTokens(), totalTimeoutMs);
                 await syncGuidance(); // 승격된 지침(RSI) — 꺼져 있으면 무변경, kill-switch 가 켜지면 도는 작업에서도 뺀다(agent-task/rsi-guidance)
                 if (reentry) {
                     const { journal, unknownOutcomeId } = await loadReentryState(taskId, reentry.calls);
@@ -402,7 +403,7 @@ export class AgentTaskService {
                 // 턴 자원 가드(검색/브라우저 cap·마무리 턴·HITL 무응답 강등) — 도구 세트 축소 +
                 // 최초 발동 시 nudge 주입·스텝 기록. 판정 근거는 agent-task/turn-gate 참고.
                 const gr = await gateTurnWithContinuation({ chain: chainCtx, model: roleState.client.model, cont: { roleState, signal, taskRuntime, userRole, activeMs: Date.now() - startedAt - pausedMs, segmentTimeoutMs: totalTimeoutMs, approvalPolicy, thinkingLevel: roleState.thinkingLevel, update }, gate: {
-                    taskId, turn, startTurn, turnCeiling, totalTokens,
+                    taskId, turn, startTurn, turnCeiling, totalTokens, budgetTokens: budgetTokens(),
                     searchCalls, browserCalls, approvalTimeouts,
                     tools, sandboxCfg, conversation, flags: gateFlags, stepNumber, emitStep,
                 } });
@@ -428,12 +429,11 @@ export class AgentTaskService {
                     finalTurn: !!finalTurnReason, onNote: addNote,
                 }), switchCtx, turn - 1).catch((e) => parkForModelOutage(e, { taskId, signal, update, failOnModelOutage: input.failOnModelOutage })); // 모델 서버가 끝내 응답하지 않으면 실패 대신 주차(model-wait) — 재실행이 붙은 예약 처음 실행만 실패
                 this.client = roleState.client;
-                totalTokens +=
-                    (result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0);
+                totalTokens += (result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0);
                 cacheUsage.add(result.metrics);
                 // 토큰 상한을 호출 직후 즉시 검사 — 큰 도구 결과로 컨텍스트가 부풀어
                 // 한도를 넘겼을 때 다음 턴까지 기다리지 않고 바로 중단(runaway 방어 강화).
-                if (totalTokens > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS) {
+                if (budgetTokens() > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS) {
                     throw new AgentTaskAbort('token_limit');
                 }
 

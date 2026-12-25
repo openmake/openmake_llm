@@ -40,7 +40,10 @@ interface TurnGateInput {
     turn: number;
     startTurn: number;
     turnCeiling: number;
+    /** 실제 누적 토큰 — 단계 기록·체인 예산에 쓴다 */
     totalTokens: number;
+    /** 상한과 견줄 토큰 — 캐시 적중 입력을 낮게 센 값(cache-usage.budgetTokens). 없으면 totalTokens */
+    budgetTokens?: number;
     searchCalls: number;
     browserCalls: number;
     /** 승인 무응답(timeout) 누적 — HITL 강등 판정(명시 거절은 카운트 제외). */
@@ -88,6 +91,8 @@ interface TurnGateResult {
 export async function applyTurnResourceGates(p: TurnGateInput): Promise<TurnGateResult> {
     const { taskId, turn, turnCeiling, totalTokens, conversation, flags, emitStep } = p;
     const db = getUnifiedDatabase();
+    const budgetTokens = p.budgetTokens ?? totalTokens;
+    const spent = `누적 ${totalTokens} 토큰${budgetTokens === totalTokens ? '' : `, 예산 기준 ${budgetTokens}`}`;
     let stepNumber = p.stepNumber;
 
     const overSearchLimit = p.searchCalls >= AGENT_TASK_LIMITS.MAX_SEARCH_CALLS;
@@ -96,7 +101,7 @@ export async function applyTurnResourceGates(p: TurnGateInput): Promise<TurnGate
         && p.approvalTimeouts >= AGENT_TASK_LIMITS.HITL_TIMEOUT_DEGRADE_AFTER;
     const finalTurnReason: FinalTurnReason = !AGENT_TASK_LIMITS.FINAL_TURN_NUDGE_ENABLED
         ? null
-        : totalTokens >= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * AGENT_TASK_LIMITS.TOKEN_SOFT_RATIO
+        : budgetTokens >= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * AGENT_TASK_LIMITS.TOKEN_SOFT_RATIO
             ? 'tokens'
             : (turn > p.startTurn && turn === turnCeiling - 1)
                 ? 'turns'
@@ -126,12 +131,12 @@ export async function applyTurnResourceGates(p: TurnGateInput): Promise<TurnGate
         conversation.push(oneShotNotice(effectiveFinalReason === 'context' ? getContextFinalTurnNudge() : getAgentTaskFinalTurnNudge(effectiveFinalReason)));
         flags.finalTurnNotified = true;
         const note = `자원 상한 임박(${effectiveFinalReason === 'context' ? CONTEXT_FINAL_TURN_LABEL : effectiveFinalReason === 'tokens' ? '토큰 예산' : '남은 턴'})`
-            + ` — 도구를 중단하고 최종 정리로 전환 (턴 ${turn + 1}/${turnCeiling}, 누적 ${totalTokens} 토큰)`;
+            + ` — 도구를 중단하고 최종 정리로 전환 (턴 ${turn + 1}/${turnCeiling}, ${spent})`;
         await db.addAgentTaskStep({ taskId, stepNumber: stepNumber++, stepType: 'final_turn', content: note })
             .catch(() => { /* 관측 실패가 작업을 죽이지 않게 fail-open */ });
         emitStep('final_turn', undefined, note);
         logger.info(`[AgentTask] 마무리 턴 전환: ${taskId} (사유=${effectiveFinalReason}, `
-            + `턴 ${turn + 1}/${turnCeiling}, 누적 ${totalTokens} 토큰)`);
+            + `턴 ${turn + 1}/${turnCeiling}, ${spent})`);
     }
     if (hitlDegraded && !flags.approvalDegradeNotified) {
         conversation.push(oneShotNotice(getAgentTaskApprovalTimeoutNudge()));
