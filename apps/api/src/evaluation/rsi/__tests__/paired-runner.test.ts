@@ -196,3 +196,15 @@ describe('반복', () => {
         expect(r.summary?.broken).toEqual(['d:a']);
     });
 });
+
+test('증가의 중앙값에는 양쪽의 비용을 잰 케이스만 넣는다 — 재지 못한 후보의 0 을 −100% 로 읽지 않는다', () => {
+    const pairs = [[100, 150], [100, 150], [100, 0], [100, 0], [0, 100]];
+    const outcomes = pairs.map(([base, cand], i) => ({
+        key: `c${i}`, taskType: 'agent-task', runs: 1, baselinePasses: 0, candidatePasses: 1, baselineTokens: base, candidateTokens: cand, baselineLatencyMs: base, candidateLatencyMs: cand,
+        baselineViolations: 0, candidateViolations: 0, candidateErrors: 0,
+    })) as unknown as Parameters<typeof summarizeOutcomes>[0];
+    const { tokens, latencyMs } = summarizeOutcomes(outcomes, { seed: 1, bootstrapIterations: 100 });
+    expect([tokens.delta, latencyMs.delta]).toEqual([0.5, 0.5]);
+    // 합계에는 그대로 든다
+    expect([tokens.baseline, tokens.candidate]).toEqual([400, 400]);
+});

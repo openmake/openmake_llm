@@ -28,6 +28,14 @@ test('넣을 것이 없으면 아무것도 쓰지 않는다', async () => {
     expect(sent()).toEqual(['BEGIN', 'SELECT pg_advisory_xact_lock(hashtext($1))', 'SELECT e.*', 'COMMIT']);
 });
 
+test.each(['accuracy', 'safety', 'tokens', 'latency'] as const)('%s 를 모르는 점은 넣지 않고 세지도 않는다 — 나머지는 넣는다', async (key) => {
+    const { query, repo, sent } = setup([{ protocol: {}, started_at: new Date(0), run_id: 'unknown' }, { protocol: {}, started_at: new Date(0), run_id: 'known' }]);
+    const toPoint = ({ runId }: { runId: string }) => ({ ...point, runId, gains: { ...point.gains, ...(runId === 'unknown' ? { [key]: NaN } : {}) } });
+    expect(await repo.archivePending(toPoint, () => ({ status: 'front', dominatedBy: null, displaced: [] }))).toBe(1);
+    expect(sent().filter((s) => s === 'INSERT INTO')).toHaveLength(1);
+    expect(query.mock.calls.flatMap(([sql, params]) => (/INSERT INTO/.test(sql) ? [params?.[0]] : []))).toEqual(['known']);
+});
+
 test('탐색 조회는 분할을 인자로 받지 않는다', async () => {
     const { query, repo } = setup([]);
     await repo.listPilot('s');

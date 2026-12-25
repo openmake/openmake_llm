@@ -5,7 +5,8 @@ import { RSI_CANARY_STAGE_ORDER } from '../../config/rsi';
 import { RSI_GATE_VERSION } from '../../config/rsi-gate';
 import { evaluationInput } from '../candidate-types';
 import { nextStep, previousStep, type PromotionStep } from '../promotion';
-import { allowedActions, type ActionContext } from '../review';
+import type { EvaluationRow } from '../../data/repositories/rsi-review-repository';
+import { allowedActions, evaluationItem, type ActionContext } from '../review';
 
 const NOW = Date.parse('2026-12-25T00:00:00Z');
 type Row = Parameters<typeof allowedActions>[0];
@@ -84,4 +85,24 @@ it('평가에 넘길 후보는 계보를 담는다 — 새로 지은 글이면 �
     const c = { id: '7', rubricId: '3', parentVersion: null, surface: 'chat' as const, content: '글' };
     expect(evaluationInput(c)).toEqual({ id: '7', rubricId: '3', surfaces: ['chat'], instruction: '글' });
     expect(evaluationInput({ ...c, parentVersion: 'v1' })).toMatchObject({ rubricId: '3', parentVersion: 'v1' });
+});
+
+describe('평가 결과의 토큰·지연 증가', () => {
+    const measured = { key: 'a', taskType: 'agent-task', runs: 2, baselinePasses: 1, candidatePasses: 2, baselineTokens: 100, candidateTokens: 100, baselineLatencyMs: 50, candidateLatencyMs: 50, candidateErrors: 0 };
+    const deltas = (split: string, cases: object[]) => {
+        const { metrics } = evaluationItem({ split, status: 'completed', tokens_delta: 0, latency_delta: 0, case_results: cases } as unknown as EvaluationRow);
+        return [metrics?.tokens_delta, metrics?.latency_delta];
+    };
+    it.each([
+        ['잰 값이 0 이면 0 이다', [measured], [0, 0]],
+        ['거의 다 쟀으면 그 값이다', [...Array(4).fill(measured), { ...measured, baselineTokens: 0, candidateLatencyMs: 0 }], [0, 0]],
+        ['절반만 쟀으면 모르는 것이다', [{ ...measured, baselineTokens: 0, candidateLatencyMs: 0 }, measured], [null, null]],
+        ['토큰만 재지 못했다', [{ ...measured, baselineTokens: 0, candidateTokens: 0 }], [null, 0]],
+        ['지연의 한쪽만 쟀다', [{ ...measured, candidateLatencyMs: 0 }], [0, null]],
+        ['후보가 실패한 케이스뿐이다', [{ ...measured, candidateErrors: 1 }], [null, null]],
+        ['비용을 적지 않은 기록이다', [{ key: 'a', runs: 2 }], [null, null]],
+        ['케이스가 없다', [], [null, null]],
+    ])('재지 못한 것은 0 이 아니라 null 이다 — 탐색뿐 아니라 봉인·앵커도: %s', (_name, cases, expected) => {
+        for (const split of ['pilot', 'sealed', 'anchor']) expect(deltas(split, cases)).toEqual(expected);
+    });
 });

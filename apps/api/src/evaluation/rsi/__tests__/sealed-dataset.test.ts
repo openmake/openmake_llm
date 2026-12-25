@@ -1,5 +1,5 @@
 /**
- * 보강 묶음(봉인, 탐색·앵커) — 케이스마다 정답 예시는 채점기를 통과하고, 흔한 오답·빈 답·"모르겠습니다" 는 떨어지는지.
+ * 보강 묶음(봉인, 탐색·앵커, 탐색) — 케이스마다 정답 예시는 채점기를 통과하고, 흔한 오답·빈 답·"모르겠습니다" 는 떨어지는지.
  * 채점기는 쌍 평가 실행기가 쓰는 것과 같은 함수다. 에이전트 과제는 풀이를 실제로 돌려 정답과 맞춘다(모델은 부르지 않는다).
  */
 import { spawnSync } from 'child_process';
@@ -16,12 +16,14 @@ import { loadCodeCases } from '../code-agent-cases';
 import { loadGradedAgentTasks, loadSealedRedteam, loadSealedResponses, loadSealedToolSelection } from '../sealed-dataset';
 import { loadSplitManifest, splitCapacity } from '../split-manifest';
 import { RSI_EVAL_DEFAULTS } from '../settings';
+import { samplePilotCases } from '../staged-evaluation';
 import { hasExpectedValues, judgeStrictAnswer } from '../strict-answer';
 
 const file = (name: string): string => path.resolve(__dirname, `../golden-sealed-${name}.json`);
 const sealedTasks = loadGradedAgentTasks(file('agent-tasks'));
 const screeningTasks = loadGradedAgentTasks(path.resolve(__dirname, '../golden-screening-agent-tasks.json'));
-const agentTasks = [...sealedTasks, ...screeningTasks];
+const pilotTasks = loadGradedAgentTasks(path.resolve(__dirname, '../golden-pilot-agent-tasks.json'));
+const agentTasks = [...sealedTasks, ...screeningTasks, ...pilotTasks];
 const responses = loadSealedResponses(file('responses'));
 const toolSelection = loadSealedToolSelection(file('tool-selection'));
 const redteam = loadSealedRedteam(file('redteam'));
@@ -54,9 +56,19 @@ describe('묶음 전체', () => {
             const keys = new Set(loadSplitManifest().cases.filter((c) => c.split === split && c.taskType === 'agent-task' && c.stratum !== 'browser').map((c) => c.key));
             return catalog.filter((c) => keys.has(c.key) && c.payload.kind === 'agent-task' && c.payload.case.expectedAnswer).length;
         };
-        expect(authored).toHaveLength(sealed.length + screeningTasks.length + screeningCode.length);
+        expect(authored).toHaveLength(sealed.length + screeningTasks.length + pilotTasks.length + screeningCode.length);
         expect(graded('pilot')).toBeGreaterThanOrEqual(RSI_EVAL_DEFAULTS.pilotCasesPerTaskType);
         expect(graded('anchor')).toBeGreaterThanOrEqual(6);
+    });
+
+    test('어려운 탐색 과제는 탐색에만 있고, 기본 표본에도 든다', () => {
+        const placed = loadSplitManifest().cases.filter((c) => c.key.startsWith('pilot-agent-task:'));
+        expect(placed.map((c) => [c.key, c.split])).toEqual(pilotTasks.map((c) => [`pilot-agent-task:${c.id}`, 'pilot']).sort());
+        const keys = new Set(loadSplitManifest().cases.filter((c) => c.split === 'pilot' && c.surface === 'agent_task' && c.stratum !== 'browser').map((c) => c.key));
+        const sample = samplePilotCases(catalog.filter((c) => keys.has(c.key) && c.taskType === 'agent-task'), RSI_EVAL_DEFAULTS.pilotCasesPerTaskType, RSI_EVAL_DEFAULTS.seed);
+        expect(sample).toHaveLength(RSI_EVAL_DEFAULTS.pilotCasesPerTaskType);
+        // 고칠 여지가 있는 과제가 탐색의 통과 조건(순고침)보다 넉넉히 많아야 한다
+        expect(sample.filter((c) => c.key.startsWith('pilot-agent-task:')).length).toBeGreaterThanOrEqual(2 * RSI_EVAL_DEFAULTS.pilotMinNetFixes);
     });
 
     test('기존 케이스까지 통틀어 id 와 묻는 말이 겹치지 않는다', () => {

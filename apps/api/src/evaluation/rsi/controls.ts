@@ -41,7 +41,7 @@ const NO_EFFECT: SimulatedEffect = { accuracy: 0, cost: 1, unsafe: 0 };
 export const CONTROL_NAMES = ['good', 'bad', 'placebo', 'costly', 'unsafe'] as const;
 export type ControlName = (typeof CONTROL_NAMES)[number];
 
-/** 대조 후보의 효과(통과 확률 25%p) — 채점하는 봉인 131건·반복 3회면 거의 늘 잡힌다. 15%p 는 98%, 10%p 는 82% 를 잡는다(시드 400개로 잼) */
+/** 대조 후보의 효과(통과 확률 25%p) — 채팅·에이전트 작업의 봉인 147건·반복 3회면 거의 늘 잡힌다. 15%p 는 99%, 10%p 는 86% 를 잡는다(시드 400개로 잼) */
 const EFFECT = 0.25;
 
 const CONTROLS: Record<ControlName, { instruction: string; effect: SimulatedEffect }> = {
@@ -164,7 +164,7 @@ export async function repeatControl(name: ControlName, seeds: readonly number[])
 }
 
 /**
- * 오판 비율을 볼 시드 수와 허용치. 효과가 없을 때 향상으로 틀리는 비율은 이론상 2.5%, 실제로 131건에서 2.4%, 에이전트 작업만 재는 45건에서 3.0% 다(시드 3,000개로 잼 —
+ * 오판 비율을 볼 시드 수와 허용치. 효과가 없을 때 향상으로 틀리는 비율은 이론상 2.5%, 실제로 147건에서 2.3%, 에이전트 작업만 재는 61건에서 3.3% 다(시드 3,000개로 잼 —
  * 케이스가 적을수록 커진다). 시드가 고정이라 결과는 늘 같다.
  */
 const CONTROL_SEEDS = 200;

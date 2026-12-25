@@ -65,6 +65,11 @@ describe('프론트', () => {
         expect(statuses(entries)).toEqual({ safe: 'front', unsafe: 'ineligible' });
     });
 
+    test.each(['meanDiff', 'ciLow', 'ciHigh', 'safetyDelta', 'baselineViolations', 'candidateViolations', 'tokensDelta', 'latencyDelta'])('%s 를 모르면 점수가 좋아도 들지 못하고, 뒤에 온 후보를 막지 않는다', (key) => {
+        const entries = archive([row('unknown', { meanDiff: 0.6, ciLow: 0.5, ciHigh: 0.7, [key]: NaN }), row('known')]);
+        expect(statuses(entries)).toEqual({ unknown: 'ineligible', known: 'front' });
+    });
+
     test('조건이 다른 평가끼리는 견주지 않는다', () => {
         const strong = { meanDiff: 0.5, ciLow: 0.4, ciHigh: 0.6 };
         const others: Array<Partial<RsiEvaluationRow>> = [
