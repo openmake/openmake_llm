@@ -27,7 +27,7 @@ export function recoverTextToolCalls(content: string): ToolCall[] {
     }
 
     // Hermes: <tool_call>{"name":"X","arguments":{...}}</tool_call>
-    const hermesRe = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g;
+    const hermesRe = /<tool_call>([\s\S]*?)<\/tool_call>/g; // 앞뒤 공백은 JSON.parse 가 건너뛴다
     for (let m: RegExpExecArray | null; (m = hermesRe.exec(content)) !== null;) {
         try {
             const j = JSON.parse(m[1]) as { name?: unknown; arguments?: unknown };

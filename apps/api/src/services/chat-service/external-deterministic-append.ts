@@ -303,7 +303,7 @@ export function appendDeterministicBlocks(input: DeterministicAppendInput): stri
         // 도구 검색만 돈 턴은 라벨 있는 인용만 인정한다 — 번호표가 1부터라 모델이 직접 쓴 각주 `[1]`·코드의
         // `arr[3]` 이 도구 출처 번호와 우연히 맞아 무관한 목록이 붙는다. 사전 검색 턴의 인정 범위는 그대로.
         const citedNums: string[] = [];
-        const citeRe = hasInjectedSources ? /\[[^\]\n]*\d[^\]\n]*\]/g : new RegExp(CITATION_MARKER_SRC, 'gi');
+        const citeRe = hasInjectedSources ? /\[(?=[^[\]\n]*\d)[^[\]\n]*\]/g : new RegExp(CITATION_MARKER_SRC, 'gi');
         let cm: RegExpExecArray | null;
         while ((cm = citeRe.exec(finalContent)) !== null) {
             for (const num of cm[0].match(/\d+/g) ?? []) {

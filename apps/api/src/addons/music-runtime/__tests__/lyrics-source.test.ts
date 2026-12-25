@@ -77,3 +77,10 @@ describe('conversationLyrics', () => {
         expect(conversationLyrics('이 가사로 노래 만들어줘', ['설명뿐인 답변'])).toBeNull();
     });
 });
+
+it('빈칸이 긴 줄이 있어도 금방 끝나고, 구간 표시의 앞뒤 빈칸은 무시한다', () => {
+    const started = performance.now();
+    expect(extractLyrics(`${' '.repeat(3_000)}\n[Verse 1]\n첫 줄\n${'\t'.repeat(3_000)}\n[Chorus]\n둘째 줄`)).toContain('첫 줄');
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(extractLyrics('   [Verse 1]   \n첫 줄\n\t[Chorus]\n둘째 줄')).toBe(extractLyrics('[Verse 1]\n첫 줄\n[Chorus]\n둘째 줄'));
+});
