@@ -423,8 +423,7 @@ function EffectiveLine({
       <Badge tone={SOURCE_TONE[eff.source]} className="shrink-0 whitespace-nowrap">
         {t(`source.${eff.source}`)}
       </Badge>
-      {/* 서버 모델은 키를 쓰지 않는다 — 서버가 이 자리의 모든 배정에 keyPolicy 를 붙인다 */}
-      {eff.keyPolicy === "actor-byok" && !eff.fullId?.startsWith(LOCAL_MODEL_PREFIX) && (
+      {eff.keyPolicy === "actor-byok" && (
         <Badge tone="neutral" className="shrink-0 whitespace-nowrap">
           {t("actorByokBadge")}
         </Badge>

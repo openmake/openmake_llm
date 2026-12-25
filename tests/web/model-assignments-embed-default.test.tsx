@@ -142,11 +142,11 @@ test('관리자 scope: 임베딩 빈 선택은 "미배정", 초기화는 "임베
   });
 });
 
-test('관리자 scope: "사용자 키로 실행" 은 외부 모델에만 붙는다 — 서버 모델은 키를 쓰지 않는다', async () => {
+test('관리자 scope: "사용자 키로 실행" 은 서버가 keyPolicy 를 준 배정에만 붙는다 — 서버 모델에는 주지 않는다', async () => {
   for (const [fullId, shown] of [['openai:fixture-embed', true], ['local-llm:fixture-embed', false]] as const) {
     const server = {
       assignments: [{ slot: 'text.embed', fullId, params: {}, updatedAt: '2026-11-10T00:00:00.000Z' }] as Assignment[],
-      effective: (): Effective[] => [{ slot: 'text.embed', fullId, source: 'global', keyPolicy: 'actor-byok' }],
+      effective: (): Effective[] => [{ slot: 'text.embed', fullId, source: 'global', ...(shown ? { keyPolicy: 'actor-byok' } : {}) }],
     };
     await withSection('global', server, async () => {
       assert.equal(document.body.textContent!.includes(k.actorByokBadge), shown, fullId);
