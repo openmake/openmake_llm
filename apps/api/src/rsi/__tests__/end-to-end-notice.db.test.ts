@@ -98,6 +98,7 @@ const isSlow = (r: ModelRequest) => r.messages.some((m) => m.role === 'user' && 
     it('보기 전에 시작한 일은 본 뒤에 끝나도 모으지 않고, 보기 전에 받은 답에는 나중에 눌러도 남기지 않는다', async () => {
         const before = (await chat(eve)).messageId!;
         const tools = { enabledTools: { extract_webpage: true } };
+        const across: Array<string | undefined> = [];
         for (const [user, start] of [
             [eve, () => [server.chat(eve.token, `${SLOW} ${FAILS}`), server.runTask(eve.token, `${SLOW} ${INTERNAL}`)]],
             [fay, () => [server.chat(fay.token, `${SLOW} ${INTERNAL}`, tools)]],
@@ -108,19 +109,25 @@ const isSlow = (r: ModelRequest) => r.messages.some((m) => m.role === 'user' && 
             await until(async () => model.requests.slice(from).filter(isSlow).length, (n) => n >= running.length, '붙잡힌 물음');
             await passed(await ok(seen(RSI_NOTICE_VERSION, user)));
             release();
-            await Promise.all(running);
+            across.push(...(await Promise.all(running)).flatMap((r) => ('messageId' in r ? r.messageId : [])));
         }
         await JOBS.round();
         await dislike(eve.token, before);
+        // 걸친 턴의 답은 본 뒤에 저장되지만 턴은 보기 전에 시작했다
+        await dislike(fay.token, across.at(-1)!);
         await settle();
         expect(await evidence('user_id = ANY($1)', [[eve.id, fay.id]])).toEqual([]);
 
-        await dislike(eve.token, (await chat(eve)).messageId!);
+        const mine = (await chat(eve)).messageId!;
+        await dislike(eve.token, mine);
+        // 남의 답에 누른 것은 누른 사람의 신호로도 남기지 않는다
+        await dislike(fay.token, mine);
         await chat(eve, INTERNAL);
         await task(eve, FAILS);
         await JOBS.round();
         const signals = async () => (await evidence('user_id = $1', [eve.id])).map((e) => `${e.surface} ${e.signal_type}`).sort();
         expect(await until(signals, (s) => s.length === 3, '본 뒤의 증거')).toEqual(['agent_task task_outcome', 'chat tool_error', 'chat user_feedback']);
+        expect(await evidence('user_id = $1', [fay.id])).toEqual([]);
     }, 90_000);
 
     it('로그인하지 않은 방문자와 토큰이 만료된 사용자의 신호는 모으지 않는다', async () => {

@@ -21,7 +21,7 @@ export interface EvidenceEvent {
     scope: { type: EvidenceScopeType; id: string };
     /** 신호가 난 때 — 없으면 기록하는 때 */
     ts?: Date;
-    /** 신호를 낸 일(채팅 턴·반응을 누른 답)이 시작한 때 — 없으면 ts. 저장하지 않는다. 사용자가 고지를 본 뒤에 시작한 일만 모으는 데 쓴다. 에이전트 작업은 읽을 때 만든 때로 이미 가른다 */
+    /** 신호를 낸 일(채팅 턴·반응을 누른 답의 턴)이 시작한 때 — 없으면 ts. 저장하지 않는다. 사용자가 고지를 본 뒤에 시작한 일만 모으는 데 쓴다. 에이전트 작업은 읽을 때 만든 때로 이미 가른다 */
     startedAt?: Date;
     userId?: string | null;
     agentId?: string | null;

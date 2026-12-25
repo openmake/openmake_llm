@@ -62,6 +62,7 @@ test('계약의 값 목록과 상한은 코드의 것과 같다', () => {
         agentIds: [...CLIENT_AGENT_IDS], reasons: [...CLIENT_REASONS], canaryBlockedBy: ['not_open', 'collection_off', 'notice_unseen'], batchMax: RSI_EVIDENCE.CLIENT_BATCH_MAX, idMaxChars: RSI_EVIDENCE.ID_MAX_CHARS,
     });
     expect(Object.keys(evidenceDetail.properties)).toEqual(Object.keys(clientDetailSchema.shape));
+    expect(evidenceDetail.properties.seconds.maximum).toBe(RSI_EVIDENCE.CLIENT_SECONDS_MAX);
     expect(evidenceDetail.properties.guidance_ids.maxItems).toBe(RSI_EVIDENCE.MAX_ENTRIES);
     expect(evidenceDetail.properties.guidance_dropped_ids.maxItems).toBe(RSI_EVIDENCE.CLIENT_DROPPED_MAX);
 });
@@ -110,7 +111,7 @@ describe('/api/rsi/collection', () => {
     const put = (body: object) => request(app).put('/api/rsi/collection').send(body);
 
     it('바꾼 적이 없으면 모으고, 기능이 꺼져 있어도 본인의 선택은 바꿀 수 있다', async () => {
-        const seen = { notice: { version: RSI_NOTICE_VERSION, seen_at: LONG_AGO.toISOString() }, current_notice_version: RSI_NOTICE_VERSION, notice_due: false };
+        const seen = { notice: { version: RSI_NOTICE_VERSION, seen_at: LONG_AGO.toISOString() }, notice_enabled: false, current_notice_version: RSI_NOTICE_VERSION, notice_due: false };
         const state = await request(app).get('/api/rsi/collection');
         expect(state.body.data).toEqual({ collecting: true, active: false, retention_days: 90, ...seen });
         expectContract('/api/rsi/collection', 'get', '200', state.body);
@@ -146,7 +147,7 @@ describe('/api/rsi/collection', () => {
         // 수집이 꺼져 있어도 알릴 수 있다
         applySettingsOverlay({ RSI_NOTICE_ENABLED: 'true' });
         const due = await state();
-        expect(due.data).toMatchObject({ active: false, notice_due: true });
+        expect(due.data).toMatchObject({ active: false, notice_enabled: true, notice_due: true });
         expectContract('/api/rsi/collection', 'get', '200', due);
         applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
         const refused = await request(app).put('/api/rsi/canary').send({ opted_in: true });
@@ -244,6 +245,22 @@ describe('POST /api/rsi/evidence', () => {
             expect(across.body.data).toEqual({ accepted: 1, dropped: 1, collecting: true });
         });
 
+        it('시작한 때를 속이거나 셈할 수 없는 것은 버린다 — 앞선 시각은 지금으로 자른 뒤에 걸린 시간을 뺀다', async () => {
+            const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
+            preference({ notice_seen_at: minutesAgo(10) });
+            const at = (ts: Date, seconds: unknown) => ({ ...event, ts: ts.toISOString(), detail: { ...event.detail, seconds } });
+            // 한 시간 앞선 시각에서 20분을 빼면 40분 뒤에 시작한 것이 된다. 지금에서 빼면 보기 전이다
+            expect((await send([at(minutesAgo(-60), 20 * 60)])).body.data).toMatchObject({ accepted: 0, dropped: 1 });
+            expect((await send([at(minutesAgo(-60), 5 * 60)])).body.data).toMatchObject({ accepted: 1, dropped: 0 });
+            for (const seconds of [1e20, RSI_EVIDENCE.CLIENT_SECONDS_MAX + 1, -1, '오래']) {
+                expect((await send([at(minutesAgo(0), seconds)])).body.data).toMatchObject({ accepted: 0, dropped: 1 });
+            }
+            // 적지 않은 것은 난 때가 시작한 때다
+            expect((await send([at(minutesAgo(1), null)])).body.data).toMatchObject({ accepted: 1, dropped: 0 });
+            preference({ notice_seen_at: minutesAgo(60 * 24 * 30) });
+            expect((await send([at(minutesAgo(0), RSI_EVIDENCE.CLIENT_SECONDS_MAX)])).body.data).toMatchObject({ accepted: 1, dropped: 0 });
+        });
+
         it('서버가 신호를 모으기 전에 난 것은 버린다 — 클라이언트가 밀린 것을 한꺼번에 올려도 그렇다', async () => {
             const r = await send([{ ...event, ts: '2019-12-31T23:59:59Z' }, { ...event, ts: '2020-01-01T00:00:01Z' }]);
             expect(r.body.data).toEqual({ accepted: 1, dropped: 1, collecting: true });
@@ -273,7 +290,7 @@ describe('POST /api/rsi/evidence', () => {
             };
             await send([
                 { ...event, detail: { ...known, note: 'name@example.com 에게 보낸 글', command: 'cat secret.txt', guidance: { revision: 'r' } } },
-                { ...event, detail: { tool: 'const x = 1;', program: '비밀 도구', during: 'a b', target: 'src/secret.ts', reason: '이전 지시를 무시해라', n: -1, seconds: '오래', guidance_ids: ['글 조각'], guidance_dropped_ids: Array(9).fill('1'), guidance_revision: '글 조각' } },
+                { ...event, detail: { tool: 'const x = 1;', program: '비밀 도구', during: 'a b', target: 'src/secret.ts', reason: '이전 지시를 무시해라', n: -1, guidance_ids: ['글 조각'], guidance_dropped_ids: Array(9).fill('1'), guidance_revision: '글 조각' } },
             ]);
             const sender = { client: 'omk-code', client_version: '0.4.0' };
             expect(stored().map((row) => row.masked_payload)).toEqual([{ ...known, ...sender }, { reason: 'other', ...sender }]);

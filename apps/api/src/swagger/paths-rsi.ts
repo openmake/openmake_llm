@@ -56,7 +56,7 @@ export const evidenceDetail = {
         tool_calls: count('도구를 부른 횟수'),
         tool_errors: count('실패한 도구 호출 수'),
         denied: count('거절된 도구 호출 수'),
-        seconds: { type: 'number', minimum: 0, description: '걸린 시간(초)' },
+        seconds: { type: 'number', minimum: 0, maximum: 604800, nullable: true, description: '그 일을 시작한 때부터 `ts` 까지의 시간(초). 서버는 `ts` 에서 이만큼 뺀 때를 시작한 때로 보고, 사용자가 고지를 본 뒤에 시작한 것만 모은다. 없으면 `ts` 가 시작한 때다. 값이 틀리면 이벤트를 버린다' },
         guidance_ids: { type: 'array', maxItems: 30, items: { type: 'string', pattern: '^[\\w.:-]{1,64}$' }, description: '이 턴에 넣은 지침의 `id`' },
         guidance_dropped_ids: { type: 'array', maxItems: 8, items: { type: 'string', pattern: '^[\\w.:-]{1,64}$' }, description: '받았지만 상한을 넘어 넣지 못한 지침의 `id`' },
         guidance_revision: name('그 지침들을 받은 답의 `revision`'),
@@ -113,6 +113,7 @@ const collection = {
         type: 'object', required: ['version', 'seen_at'], description: '마지막으로 본 고지 — 본 적이 없으면 둘 다 null',
         properties: { version: { type: 'integer', nullable: true }, seen_at: { type: 'string', format: 'date-time', nullable: true } },
     },
+    notice_enabled: { type: 'boolean', description: '관리자가 고지를 켰는가(RSI_NOTICE_ENABLED) — false 면 보았다고 적을 수 없다. 화면은 고지를 읽기만 하게 연다' },
     current_notice_version: { type: 'integer', minimum: 1, description: '지금 고지의 판 — 이 판을 본 사용자의 신호만, 본 뒤에 난 것부터 모은다' },
     notice_due: { type: 'boolean', description: '지금 고지를 띄워야 하는가 — 관리자가 고지를 켰고(RSI_NOTICE_ENABLED) 이 사용자가 지금 판을 보지 않았다' },
 };

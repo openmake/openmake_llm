@@ -121,6 +121,8 @@ export const RSI_EVIDENCE = {
     CLIENT_BATCH_MAX: 100,
     /** 클라이언트가 적는, 상한을 넘어 넣지 못한 지침의 수 */
     CLIENT_DROPPED_MAX: 8,
+    /** 클라이언트가 적는 한 일의 걸린 시간(초) — 7일. 이보다 길면 언제 시작했는지 믿을 수 없다 */
+    CLIENT_SECONDS_MAX: 7 * 24 * 60 * 60,
     /** 같은 종류인지 가를 때 보지 않는 값 — 횟수·시간·차례와 그 실행에만 속한 해시. 넣으면 같은 실패가 저마다 다른 종류가 된다 */
     INSTANCE_KEYS: ['count', 'client_version', 'question', 'n', 'turns', 'tool_calls', 'tool_errors', 'denied', 'seconds', 'target', 'guidance_ids', 'guidance_dropped_ids', 'guidance_revision', 'message_id', 'answered_with'],
 } as const;

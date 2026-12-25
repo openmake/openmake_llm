@@ -85,7 +85,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
                 surface: 'agent_task', signalType: 'tool_error', outcome: 'failure', scope: { type: 'task_type', id: scope }, userId, taskRef: `task-of-${userId}`,
                 payload: { tool: 'edit_file', at: i }, dedupeKey: hash(),
             });
-            await new RsiEvidenceRepository(mockPool).insertMany([row]);
+            await new RsiEvidenceRepository(mockPool).insertMany([row!]);
             await mockPool.query('INSERT INTO rsi_rubric_evidence (rubric_id, evidence_id) SELECT $1, MAX(id) FROM rsi_evidence', [rubric]);
         }
         const c = (await mockPool.query(`INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, target, content, replaces, hypothesis, editor_id, candidate_hash, status, expires_at)

@@ -17,7 +17,8 @@ import type { TerminalTaskRow, ToolSignalRow } from '../../data/repositories/rsi
 import { recordChatRequestFireAndForget } from '../../services/chat-service/chat-request-recorder';
 import { executeExternalTool } from '../../services/chat-service/external-tool-exec';
 import { agentTaskEvents, sweepAgentTaskEvidence } from '../agent-task-evidence';
-import { chatTurnEvents, recordChatFeedbackEvidence } from '../chat-evidence';
+import { chatTurnEvents, recordChatFeedbackEvidence, recordChatToolEvidence, recordChatTurnEvidence } from '../chat-evidence';
+import { runWithRequestContext } from '../../utils/request-context';
 import { PENDING_STATUSES } from '../candidate-types';
 import { createEvidenceTick } from '../evidence-scheduler';
 import { guidanceNote } from '../guidance-note';
@@ -29,6 +30,8 @@ const task = (over: Partial<TerminalTaskRow> = {}): TerminalTaskRow => ({
     completed_at: at, end_key: 'agent_task:t1:1', ...over,
 });
 const step = (over: Partial<ToolSignalRow>): ToolSignalRow => ({ task_id: 't1', step_type: 'tool_result', tool_name: 'bash', denial: null, error_head: 'Error: boom', created_at: at, ...over });
+/** 채팅은 요청 안에서 돈다 — 밖이면 언제 시작했는지 몰라 남기지 않는다 */
+const inRequest = <T>(run: () => T): T => runWithRequestContext({ requestId: 'r1' }, run);
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
 /** rsi_evidence 에 넣으려 한 행 */
 const written = () => query.mock.calls.filter(([sql]) => String(sql).includes('INSERT INTO rsi_evidence')).flatMap(([, params]) => JSON.parse(params[0]));
@@ -135,24 +138,25 @@ describe('반응 → 증거', () => {
         await settle();
         return written();
     };
-    it('답을 만든 때를 시작한 때로 싣는다', async () => {
-        expect(await press([{ id: 1, session_id: 's', agent_id: 'writer', content: '비밀', created_at: at }])).toEqual([expect.objectContaining({ signal_type: 'user_feedback', scope_id: 'writer', started_at: at.toISOString() })]);
+    it('그 답의 턴이 시작한 때를 시작한 때로 싣는다', async () => {
+        expect(await press([{ agent_id: 'writer', turn_started_at: at }])).toEqual([expect.objectContaining({ signal_type: 'user_feedback', scope_id: 'writer', started_at: at.toISOString() })]);
     });
-    it('저장된 답이 없으면 남기지 않는다 — 고지를 보기 전의 답인지 알 수 없다', async () => {
+    it('제 대화의 답이 아니거나 턴이 언제 시작했는지 모르면 남기지 않는다 — 고지를 보기 전의 답인지 알 수 없다', async () => {
         expect(await press([])).toEqual([]);
+        expect(await press([{ agent_id: 'writer', turn_started_at: null }])).toEqual([]);
     });
 });
 
 describe('실행 경로 연결', () => {
     const deps = { currentUserContext: { userId: 7, role: 'user' }, allowedTools: [] } as unknown as Parameters<typeof executeExternalTool>[0];
-    const endTurn = (status: 'ok' | 'error' | 'aborted', guidance?: { block: string; ids: string[]; dropped?: string[] }) => recordChatRequestFireAndForget({
+    const endTurn = (status: 'ok' | 'error' | 'aborted', guidance?: { block: string; ids: string[]; dropped?: string[] }) => inRequest(() => recordChatRequestFireAndForget({
         provenance: { requestId: 'r1', promptBlocks: [], toolManifestHash: 'h', toolNames: [], toolManifestJson: '[]' },
         req: { userId: '7', message: '비밀 질문' } as never, resolved: { fullId: 'local/m1', providerId: 'local' } as never,
         ctx: { agentId: 'writer', ...(guidance ? { guidance } : {}) }, status, errorCode: status === 'ok' ? null : 'CLIENT_ABORTED', inputTokens: 1, outputTokens: 0,
-    });
+    }));
     const failTool = (signal?: AbortSignal) => {
         executeTool.mockResolvedValue({ isError: true, content: [{ type: 'text', text: 'request timed out: 고객 명단 검색' }] });
-        return executeExternalTool(deps, 'web_search', { query: '고객 명단' }, undefined, signal);
+        return inRequest(() => executeExternalTool(deps, 'web_search', { query: '고객 명단' }, undefined, signal));
     };
 
     it('꺼져 있으면 채팅 턴·도구 실패가 증거를 남기지 않고 결과도 같다', async () => {
@@ -185,7 +189,7 @@ describe('실행 경로 연결', () => {
         applySettingsOverlay({ RSI_ENABLED: 'true' });
         await failTool();
         executeTool.mockRejectedValue(new Error('connect ECONNREFUSED 고객 명단'));
-        await executeExternalTool(deps, 'web_search', {});
+        await inRequest(() => executeExternalTool(deps, 'web_search', {}));
         await settle();
         expect(written().map((r) => [r.signal_type, r.outcome, r.masked_payload])).toEqual([
             ['tool_error', 'timeout', { tool: 'web_search', error_kind: 'timeout' }],
@@ -194,10 +198,18 @@ describe('실행 경로 연결', () => {
         expect(JSON.stringify(written())).not.toContain('고객 명단');
     });
 
+    it('요청 밖에서 돈 턴과 도구는 남기지 않는다 — 언제 시작했는지 모른다', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        recordChatTurnEvidence({ requestId: 'r1', userId: '7', model: 'm1', status: 'error' });
+        recordChatToolEvidence({ userId: '7', toolName: 'web_search', message: 'request timed out' });
+        await settle();
+        expect(written()).toEqual([]);
+    });
+
     it('정책이 막은 호출은 거절로 남긴다', async () => {
         applySettingsOverlay({ RSI_ENABLED: 'true' });
         executeTool.mockResolvedValue({ isError: true, content: [{ type: 'text', text: 'blocked' }], denial: { kind: 'egress' } });
-        await executeExternalTool(deps, 'web_search', {});
+        await inRequest(() => executeExternalTool(deps, 'web_search', {}));
         await settle();
         expect(written()).toEqual([expect.objectContaining({ outcome: 'denied', masked_payload: { tool: 'web_search', policy: 'egress' } })]);
     });
@@ -206,7 +218,7 @@ describe('실행 경로 연결', () => {
         applySettingsOverlay({ RSI_ENABLED: 'true' });
         const stop = new AbortController();
         executeTool.mockImplementation(async () => { stop.abort(); throw new Error('aborted'); });
-        await executeExternalTool(deps, 'web_search', {}, undefined, stop.signal);
+        await inRequest(() => executeExternalTool(deps, 'web_search', {}, undefined, stop.signal));
         await settle();
         expect(written()).toEqual([]);
     });
@@ -214,14 +226,14 @@ describe('실행 경로 연결', () => {
 
 describe('평가 실행은 증거가 되지 않는다', () => {
     beforeEach(() => applySettingsOverlay({ RSI_ENABLED: 'true' }));
-    const endAs = (userId: string) => recordChatRequestFireAndForget({
+    const endAs = (userId: string) => inRequest(() => recordChatRequestFireAndForget({
         provenance: { requestId: 'r1', promptBlocks: [], toolManifestHash: 'h', toolNames: [], toolManifestJson: '[]' },
         req: { userId, message: '봉인 질문' } as never, resolved: { fullId: 'local/m1', providerId: 'local' } as never,
         ctx: {}, status: 'error', errorCode: 'EMPTY_ANSWER', inputTokens: 1, outputTokens: 0,
-    });
+    }));
     const failToolAs = (userId: string) => {
         executeTool.mockResolvedValue({ isError: true, content: [{ type: 'text', text: 'request timed out' }] });
-        return executeExternalTool({ currentUserContext: { userId, role: 'user' }, allowedTools: [] } as unknown as Parameters<typeof executeExternalTool>[0], 'web_search', {});
+        return inRequest(() => executeExternalTool({ currentUserContext: { userId, role: 'user' }, allowedTools: [] } as unknown as Parameters<typeof executeExternalTool>[0], 'web_search', {}));
     };
 
     it.each(Object.values(EVAL_CHAT_USER_IDS))('채팅 평가 계정 %s 의 턴과 도구 실패를 남기지 않는다', async (userId) => {

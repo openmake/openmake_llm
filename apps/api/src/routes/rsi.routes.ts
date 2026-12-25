@@ -6,7 +6,7 @@
  *   GET  /guidance?client=&surface=&agent=&model= — { revision, kill_switch, items }. If-None-Match 가 같으면 304
  *   GET  /canary — 시험 중인 지침을 먼저 받아 볼지 → { opted_in, available, blocked_by }. 로그인한 본인만(API 키로는 못 바꾼다)
  *   PUT  /canary { opted_in } — 참여하거나 그만둔다. 지금 참여를 받지 않거나, 신호 수집을 껐거나 고지를 보지 않았으면 켤 수 없고(409), 끄기는 언제나 된다
- *   GET  /collection — 개선용 신호를 모으는가, 고지를 보았는가 → { collecting, active, retention_days, notice, current_notice_version, notice_due }. 로그인한 본인만
+ *   GET  /collection — 개선용 신호를 모으는가, 고지를 보았는가 → { collecting, active, retention_days, notice, notice_enabled, current_notice_version, notice_due }. 로그인한 본인만
  *   PUT  /collection { collecting } — 끄면 새 신호를 저장하지 않고 이미 모은 것도 지운다 → 위와 같은 것과 deleted
  *   POST /collection/notice-seen { version } — 그 판의 고지를 보았다고 적는다. 지금 판이 아니거나 고지를 띄우고 있지 않으면 409. 본 뒤에 난 신호부터 모은다
  *
@@ -70,7 +70,7 @@ async function collectionState(userId: string) {
     const mine = await new RsiCollectionRepository(getPool()).get(userId);
     return {
         collecting: mine.collecting, active: enabled, retention_days: evidenceRetentionDays,
-        notice: { version: mine.noticeVersion, seen_at: mine.noticeSeenAt }, current_notice_version: RSI_NOTICE_VERSION, notice_due: noticeEnabled && !sawNotice(mine),
+        notice: { version: mine.noticeVersion, seen_at: mine.noticeSeenAt }, notice_enabled: noticeEnabled, current_notice_version: RSI_NOTICE_VERSION, notice_due: noticeEnabled && !sawNotice(mine),
     };
 }
 

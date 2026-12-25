@@ -37,7 +37,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         const evidenceIds: string[] = [];
         for (const userId of users) {
             const row = toEvidenceRow({ surface, signalType: 'tool_error', outcome: 'failure', scope: { type: 'task_type', id: scopeId }, userId, payload: { tool }, dedupeKey: randomUUID() });
-            await new RsiEvidenceRepository(pool).insertMany([row]);
+            await new RsiEvidenceRepository(pool).insertMany([row!]);
             evidenceIds.push((await pool.query('SELECT MAX(id)::text AS id FROM rsi_evidence')).rows[0].id);
         }
         const id = await rubrics.insertDraft({

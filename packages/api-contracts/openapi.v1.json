@@ -5202,6 +5202,7 @@
                         "active",
                         "retention_days",
                         "notice",
+                        "notice_enabled",
                         "current_notice_version",
                         "notice_due"
                       ],
@@ -5237,6 +5238,10 @@
                               "nullable": true
                             }
                           }
+                        },
+                        "notice_enabled": {
+                          "type": "boolean",
+                          "description": "관리자가 고지를 켰는가(RSI_NOTICE_ENABLED) — false 면 보았다고 적을 수 없다. 화면은 고지를 읽기만 하게 연다"
                         },
                         "current_notice_version": {
                           "type": "integer",
@@ -5324,6 +5329,7 @@
                         "active",
                         "retention_days",
                         "notice",
+                        "notice_enabled",
                         "current_notice_version",
                         "notice_due",
                         "deleted"
@@ -5360,6 +5366,10 @@
                               "nullable": true
                             }
                           }
+                        },
+                        "notice_enabled": {
+                          "type": "boolean",
+                          "description": "관리자가 고지를 켰는가(RSI_NOTICE_ENABLED) — false 면 보았다고 적을 수 없다. 화면은 고지를 읽기만 하게 연다"
                         },
                         "current_notice_version": {
                           "type": "integer",
@@ -5466,6 +5476,7 @@
                         "active",
                         "retention_days",
                         "notice",
+                        "notice_enabled",
                         "current_notice_version",
                         "notice_due"
                       ],
@@ -5501,6 +5512,10 @@
                               "nullable": true
                             }
                           }
+                        },
+                        "notice_enabled": {
+                          "type": "boolean",
+                          "description": "관리자가 고지를 켰는가(RSI_NOTICE_ENABLED) — false 면 보았다고 적을 수 없다. 화면은 고지를 읽기만 하게 연다"
                         },
                         "current_notice_version": {
                           "type": "integer",
@@ -5777,7 +5792,9 @@
                             "seconds": {
                               "type": "number",
                               "minimum": 0,
-                              "description": "걸린 시간(초)"
+                              "maximum": 604800,
+                              "nullable": true,
+                              "description": "그 일을 시작한 때부터 `ts` 까지의 시간(초). 서버는 `ts` 에서 이만큼 뺀 때를 시작한 때로 보고, 사용자가 고지를 본 뒤에 시작한 것만 모은다. 없으면 `ts` 가 시작한 때다. 값이 틀리면 이벤트를 버린다"
                             },
                             "guidance_ids": {
                               "type": "array",

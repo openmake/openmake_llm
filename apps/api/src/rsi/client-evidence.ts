@@ -39,7 +39,7 @@ const NAME_RE = /^[\w.:-]{1,64}$/;
 const count = z.int().min(0).optional().catch(undefined);
 const name = z.string().regex(NAME_RE).optional().catch(undefined);
 
-/** 이벤트의 요약 — 틀린 값은 그 필드만 버린다 */
+/** 이벤트의 요약 — 틀린 값은 그 필드만 버린다. seconds 는 다르다: 시작한 때를 셈하는 값이라, 이것만 버리면 고지를 보기 전에 시작한 일이 지나간다 */
 export const clientDetailSchema = z.object({
     /** 세션 안의 몇째 질문 / 그 질문 안의 몇째 이벤트 */
     question: count,
@@ -59,7 +59,7 @@ export const clientDetailSchema = z.object({
     tool_calls: count,
     tool_errors: count,
     denied: count,
-    seconds: z.number().min(0).optional().catch(undefined),
+    seconds: z.number().min(0).max(RSI_EVIDENCE.CLIENT_SECONDS_MAX).nullish(),
     /** 이 턴에 넣은 지침의 id */
     guidance_ids: z.array(z.string().regex(NAME_RE)).max(RSI_EVIDENCE.MAX_ENTRIES).optional().catch(undefined),
     /** 받았지만 상한을 넘어 넣지 못한 지침의 id */
@@ -97,12 +97,12 @@ export const clientEvidenceSchema = z.object({
 });
 export type ClientEvidenceBatch = z.infer<typeof clientEvidenceSchema>;
 
-/** PURE: 올라온 이벤트 하나 → 증거. 모양이 틀리면 null. */
-export function toClientEvent(raw: unknown, sender: { userId: string; client: string; clientVersion: string }): EvidenceEvent | null {
+/** PURE: 올라온 이벤트 하나 → 증거. 모양이 틀리면 null. 앞선 시각은 지금으로 자른 뒤에 걸린 시간을 뺀다. */
+export function toClientEvent(raw: unknown, sender: { userId: string; client: string; clientVersion: string }, now: Date = new Date()): EvidenceEvent | null {
     const parsed = eventSchema.safeParse(raw);
     if (!parsed.success) return null;
     const e = parsed.data;
-    const ts = new Date(e.ts);
+    const ts = new Date(Math.min(Date.parse(e.ts), now.getTime()));
     return {
         // 걸린 시간을 알리면 그만큼 앞이 시작한 때다
         surface: e.surface, signalType: e.signal_type, outcome: e.outcome, scope: e.scope, ts, startedAt: new Date(ts.getTime() - (e.detail?.seconds ?? 0) * 1000), source: 'client',

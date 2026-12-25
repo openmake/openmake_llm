@@ -208,6 +208,22 @@ export class ConversationRepository extends BaseRepository {
         return result.rows[0] ?? null;
     }
 
+    /**
+     * 이 사용자의 대화에 있는 답. 남의 대화의 것이면 null.
+     * turn_started_at 은 그 답을 낳은 질문을 저장한 때다 — 답의 행은 턴이 끝날 때 생겨 시작한 때를 알려 주지 않는다.
+     */
+    async getOwnAnswer(clientMessageId: string, userId: string): Promise<{ agent_id: string | null; turn_started_at: Date | null } | null> {
+        const result = await this.query<{ agent_id: string | null; turn_started_at: Date | null }>(
+            `SELECT a.agent_id, (SELECT q.created_at FROM conversation_messages q
+                                  WHERE q.session_id = a.session_id AND q.role = 'user' AND q.id < a.id ORDER BY q.id DESC LIMIT 1) AS turn_started_at
+               FROM conversation_messages a JOIN conversation_sessions s ON s.id = a.session_id
+              WHERE a.client_message_id = $1 AND a.role = 'assistant' AND s.user_id = $2
+              ORDER BY a.id DESC LIMIT 1`,
+            [clientMessageId, userId]
+        );
+        return result.rows[0] ?? null;
+    }
+
     /** 특정 메시지 직전의 user 메시지 본문 — 그 응답을 유발한 질의 (자가개선 F2 귀속). */
     async getPrecedingUserMessage(sessionId: string, beforeMessageId: number): Promise<string | null> {
         const result = await this.query<{ content: string }>(

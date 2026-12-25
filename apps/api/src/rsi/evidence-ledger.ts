@@ -44,8 +44,9 @@ function identifier(value: string | null | undefined): string | null {
 /** 원본을 가리키는 번호. 값 전체가 UUID 면 그대로 둔다 — 안의 숫자 줄이 전화번호로 보여 가려지면 그 답의 반응을 잇지 못한다 */
 const reference = (value: string | null | undefined): string | null => (value && UUID_RE.test(value) ? value : identifier(value));
 
-/** PURE: 이벤트 → 저장할 행. 마스킹하고 같은 종류를 묶는 지문을 붙인다(작업 참조·시각과 INSTANCE_KEYS 는 지문에서 뺀다). */
-export function toEvidenceRow(event: EvidenceEvent, now: Date = new Date()): EvidenceRow {
+/** PURE: 이벤트 → 저장할 행. 마스킹하고 같은 종류를 묶는 지문을 붙인다(작업 참조·시각과 INSTANCE_KEYS 는 지문에서 뺀다). 시작한 때가 시각이 아니면 고지를 본 뒤의 일인지 가를 수 없어 null. */
+export function toEvidenceRow(event: EvidenceEvent, now: Date = new Date()): EvidenceRow | null {
+    if (event.startedAt && Number.isNaN(event.startedAt.getTime())) return null;
     const masked = maskEvidencePayload(event.payload);
     const messageId = event.payload?.message_id;
     const payload = typeof messageId === 'string' && 'message_id' in masked ? { ...masked, message_id: reference(messageId) } : masked;
@@ -79,7 +80,7 @@ export async function appendEvidence(events: readonly EvidenceEvent[], repo?: Rs
     if (!getConfig().rsi.enabled) return 0;
     const kept = events.filter((e) => isPersistableUserId(e.userId) && !isEvalChatUserId(e.userId));
     if (kept.length === 0) return 0;
-    return (repo ?? new RsiEvidenceRepository(getPool())).insertMany(kept.map((e) => toEvidenceRow(e)));
+    return (repo ?? new RsiEvidenceRepository(getPool())).insertMany(kept.flatMap((e) => toEvidenceRow(e) ?? []));
 }
 
 /** 실행 경로에서 부르는 기록 — 기다리지 않고 던지지 않는다. 이벤트 조립도 꺼져 있으면 하지 않는다. */
