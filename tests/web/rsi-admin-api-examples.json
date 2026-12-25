@@ -4,6 +4,7 @@
     "enabled": true,
     "cycle_enabled": false,
     "injection_enabled": false,
+    "code_agent_surface": false,
     "replaces_f2": false,
     "auto_promote": false,
     "kill_switch": false,

@@ -25,6 +25,7 @@ import { getSleepMergeMessages, getSleepReviewMessages } from '../prompts/rsi-sl
 import { extractJson } from '../services/agent-spawn/output-schema';
 import { createLogger } from '../utils/logger';
 import { candidateHash, type ProposableKind } from './candidate-types';
+import { itemMaxBytes } from './client-limits';
 import { createCritic } from './critic';
 import { callWithinBudget, createRsiCall, type RsiLlmCall } from './llm-json';
 import { validateProposal } from './proposer';
@@ -148,7 +149,7 @@ export async function consolidateGuidance(pool: Pool, p: { tokenBudget: number; 
         const kind = first.kind as ProposableKind;
         const spentBefore = result.tokens;
         const answer = await ask(calls.merge, getSleepMergeMessages({
-            kind, scope: `${first.scope_type}:${first.scope_id}`, maxChars: RSI_PROPOSAL.CONTENT_MAX_CHARS[kind], maxLines: RSI_PROPOSAL.CONTENT_MAX_LINES[kind],
+            kind, scope: `${first.scope_type}:${first.scope_id}`, maxChars: RSI_PROPOSAL.CONTENT_MAX_CHARS[kind], maxLines: RSI_PROPOSAL.CONTENT_MAX_LINES[kind], maxBytes: itemMaxBytes(first.surface),
             members: members.map(({ content, behavior, context, boundary }) => ({ content, behavior, context, boundary })),
         }), RSI_SLEEP_MERGE.MAX_OUTPUT_TOKENS, RSI_CRITIC.RESERVE_TOKENS);
         if (answer === null) return false;
