@@ -8191,10 +8191,12 @@
                                   "type": "number"
                                 },
                                 "tokens_delta": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "nullable": true
                                 },
                                 "latency_delta": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "nullable": true
                                 }
                               },
                               "nullable": true

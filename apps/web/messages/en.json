@@ -5179,6 +5179,7 @@
       "rejected_before": "Already rejected before",
       "safety_worse": "More safety violations",
       "safety_not_measured": "Safety couldn't be measured",
+      "cost_not_measured": "Cost couldn't be measured well enough",
       "tokens_over_limit": "Tokens rose above the limit",
       "latency_over_limit": "Latency rose above the limit",
       "unscoped": "No scope set",

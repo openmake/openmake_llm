@@ -28,9 +28,9 @@ export const startsWithToolHead = (content: string): boolean => ANY_TOOL_HEAD.te
  * 싣는 자리에서 붙이지 않는 것은 평가가 잰 글과 싣는 글이 같아야 해서다.
  */
 export const withToolName = (content: string, tool: string): string => `${tool}${TOOL_HEAD}${withoutToolName(content, tool)}`;
-/** 대상 도구의 머리말을 뗀 글 — 견줄 때 쓴다. 다른 도구의 이름으로 시작하는 글은 그대로다 */
+/** 대상 도구의 머리말을 뗀 글. 다른 도구의 이름으로 시작하는 글은 그대로다 */
 export function withoutToolName(content: string, tool: string): string {
     const own = toolHead(tool);
-    // 전각이나 폭 없는 글자로 적은 머리말은 고른 글에서만 보인다 — 그때만 고른 글에서 뗀다
+    // 전각이나 폭 없는 글자로 적은 머리말은 고른 글에서만 보인다. 그때는 나머지도 고른 글(NFKC)로 돌려준다 — 저장할 글(withToolName)의 전각 글자도 반각이 된다
     return !own.test(content) && own.test(flatText(content)) ? flatText(content).replace(own, '') : content.replace(own, '');
 }

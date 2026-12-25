@@ -178,7 +178,8 @@ export interface RsiGate {
   conditions: Array<{ id: string; result: RsiConditionResult; reasons: string[] }>;
   numbers: {
     sealed_cases: number; fixes: number; breaks: number; mean_diff: number; ci_low: number; ci_high: number;
-    tokens_delta: number; latency_delta: number;
+    /** 양쪽을 다 잰 케이스가 모자라면 null */
+    tokens_delta: number | null; latency_delta: number | null;
   } | null;
   /** anchor_repeated — 앵커에서 반복의 과반이 깨진 케이스. 있으면 보류되고 승인할 수 없다 */
   breaks: { sealed: string[]; anchor: string[]; anchor_repeated: string[] };

@@ -125,7 +125,7 @@ const evaluation = { ...evaluationFields, properties: { ...(evaluationFields.pro
 const gate = object({
     verdict: oneOf(V.verdicts), judged_at: time, version: count,
     conditions: list(object({ id: oneOf(V.conditions), result: oneOf(V.conditionResults), reasons: list(text) })),
-    numbers: orNull(object({ sealed_cases: count, fixes: count, breaks: count, mean_diff: number, ci_low: number, ci_high: number, tokens_delta: number, latency_delta: number })),
+    numbers: orNull(object({ sealed_cases: count, fixes: count, breaks: count, mean_diff: number, ci_low: number, ci_high: number, tokens_delta: orNull(number), latency_delta: orNull(number) })),
     breaks: object({ sealed: list(text), anchor: list(text), anchor_repeated: described(list(text), '앵커에서 반복의 과반이 깨진 케이스 — 하나라도 있으면 보류(hold)이고 승인할 수 없다') }),
     exchange: orNull(object({ success_gain_pp: number, pp_per_token_percent: orNull(number), pp_per_latency_percent: orNull(number) })),
     history: list(object({ verdict: oneOf(V.verdicts), judged_at: time })),

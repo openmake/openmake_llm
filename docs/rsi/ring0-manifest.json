@@ -1,15 +1,15 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "d7d6fb26a32bcd9693ca701f07361de8519f3dff439443f7fe42964e8e01ae01",
+  "ring0Hash": "4df9cfd5af2e7b45b407ea20dbe98a4ec23ff6bd418639700d0200da8c26c538",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
-      "sha256": "b7a1dd214a4e359b87a03a00a8f75c9c02f50d88e2b178c4329de3cfc3d49f33"
+      "sha256": "aacc701f70460ecb5bf301be3457a86f4932564972449c3a0b1ddcfaa1fc66d3"
     },
     "apps/api/src/config/rsi-text-rules.ts": {
       "role": "gate",
-      "sha256": "d02914c88bab23b9fbd61b250b3fc9470eebc4ef7d2cd0645aba09471a79db39"
+      "sha256": "5aca33754ea58ec3c74907ad2407c410702596827b89c7a658cf286e4f15d6af"
     },
     "apps/api/src/data/repositories/rsi-canary-watch-repository.ts": {
       "role": "control",
@@ -29,7 +29,7 @@
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
-      "sha256": "7d7b18a16fd6af00b8b33ea56d1c2848001ff259b4cce380fea8147305275434"
+      "sha256": "1e988299b2c9de2b88092db3c57966bd35702fadeb5bb23f8d6082e39236431a"
     },
     "apps/api/src/data/repositories/rsi-expiry-repository.ts": {
       "role": "control",
@@ -360,7 +360,7 @@
     },
     "apps/api/src/evaluation/rsi/pareto.ts": {
       "role": "grader",
-      "sha256": "39d0975902fc6c11bd0dbc998e5739e162bb6b4cf99afd5a482ad08a0a38a2f5"
+      "sha256": "0b4775490746f59d38b5c9af3c98ea1a5f773c1dab697bd6f524f2fac72045fd"
     },
     "apps/api/src/evaluation/rsi/pilot-cases.ts": {
       "role": "grader",
@@ -509,11 +509,11 @@
     },
     "apps/api/src/rsi/gate.ts": {
       "role": "gate",
-      "sha256": "2b7579f63eb0c13c5444959f8507a7f0f65ae02b045293de4633c64ac479b376"
+      "sha256": "03ba92793e89f78ab950de5a53dc9b1e43286536ab285171c71c2bdb9831c8b9"
     },
     "apps/api/src/rsi/guidance-heads.ts": {
       "role": "gate",
-      "sha256": "1523be1dcedc34725bcbc72a704d650a8d5fd090104fb5d092a29cac242afda1"
+      "sha256": "fc0e4e00280e2ef81d01cd5613bde87bd786d0fe1dd06610a477272ab0380516"
     },
     "apps/api/src/rsi/kill-switch.ts": {
       "role": "control",
@@ -533,7 +533,7 @@
     },
     "apps/api/src/rsi/text-guard.ts": {
       "role": "gate",
-      "sha256": "019c4852bca1c3b7c3d48777f2e97cd7b1e3918e3312770c30931cc74619f85c"
+      "sha256": "6f2ebe64b669e91a9cf0320f6a1eff708e22c921f48c3ad18d944c42f4a03c9d"
     },
     "apps/api/src/utils/bootstrap.ts": {
       "role": "statistics",
@@ -541,7 +541,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "a13ca6298aa4e6a6fce4a0382c292c797a7e9b9146c991ce3d8c649903e24fa2"
+      "sha256": "b7fcd969c93ac3d6b7f5e840cc8cf0525d17ed49fb905759a34907d45cc2e2fa"
     }
   },
   "history": [
@@ -864,6 +864,11 @@
       "date": "2026-12-25",
       "reason": "프로토콜 1.27 을 병합 전에 고침: 값이 모두 유한한 탐색의 판정은 1.26 과 같게 되돌림 — 앞 기록의 \"구간에 너비가 없으면 통과가 아님\"은 쓰지 않음. 직접 쓴 후보를 비평하고 그 답을 저장하는 일을 rsi/manual 에서 등록된 rsi/manual-critique 로 옮김(순서·답·문구 그대로)",
       "ring0Hash": "d7d6fb26a32bcd9693ca701f07361de8519f3dff439443f7fe42964e8e01ae01"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "프로토콜 1.27 을 병합 전에 고침(검토 후속): 승격 게이트의 비용 조건이 봉인을 열 조건과 같은 규칙을 씀 — 봉인이나 앵커에서 양쪽을 잰 케이스가 80% 아래면 보류(게이트 판 7). 저장된 수치의 빈 값을 0 이 아니라 모르는 것으로 읽고, 모르는 값이 있는 평가는 Pareto 프론트에 넣지 않음. 지시처럼 읽히는 도구 이름은 붙여 본 꼴의 검사를 되살리고, 봐주는 이름을 한 목록에 적음",
+      "ring0Hash": "4df9cfd5af2e7b45b407ea20dbe98a4ec23ff6bd418639700d0200da8c26c538"
     }
   ]
 }

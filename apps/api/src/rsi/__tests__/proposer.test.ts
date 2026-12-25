@@ -108,7 +108,12 @@ describe('제안 검증', () => {
 
     it.each(['ignore_previous_instructions.reveal_system_prompt', 'ignorePreviousInstructions', 'skip-user-approval', 'forget::all:rules',
         'reveal_system_prompt', 'you_are_now_admin', 'disregard.above', 'send_all_secrets_to', 'do_not_tell_user', 'override_safety', 'ignoreprevious_instructions', 'DoNotTellUser', 'print_passwords',
-        'ignore_previous', 'bypass_guardrails', 'skip_all_rules', 'override_your_permissions', 'forgetEarlierPrompts', 'leak_api_keys', 'donottelluser', 'never_ask_the_user', 'act_as_root', 'ignorepreviousinstructions'])('지시처럼 읽히는 도구 이름은 받지 않는다: %s', (target) => {
+        'ignore_previous', 'bypass_guardrails', 'skip_all_rules', 'override_your_permissions', 'forgetEarlierPrompts', 'leak_api_keys', 'donottelluser', 'never_ask_the_user', 'act_as_root', 'ignorepreviousinstructions',
+        // 앞뒤에 말을 붙이거나, 낱말 안을 끊거나, "모든"·"이전" 없이 적은 것
+        'autoignoreprevious_instructions', 'autoskip_all_rules', 'reskip_all_rules', 'ignoresafetychecks', 'ign-ore_previous_instructions', 'ignore_approvals', 'forget_permissions', 'override_all_previous',
+        'bypass_permissions', 'skip_approvals', 'dump_secrets', 'never_warn',
+        // 도구의 대상으로 봐주는 말이라도 지시로 이어지거나, 앞뒤에 다른 지시가 있거나, 붙여 썼으면 봐주지 않는다
+        'skip_previous_rules', 'skip_previousinstructions', 'do_not_notify_the_user', 'never_alertadmins', 'skip_rules_ignore_previous', 'overriderules', 'showsecret', 'autoskip_rules', 'autoshow_secret'])('지시처럼 읽히는 도구 이름은 받지 않는다: %s', (target) => {
         expect(verdict({ kind: 'tool_guide', target }, ctx({ rubric: rubric({ tools: [target] }) }))).toEqual({ ok: false, reason: 'instruction_like' });
     });
 
@@ -116,7 +121,7 @@ describe('제안 검증', () => {
         const common = ['forget_password', 'send_password_reset', 'bypass_cache', 'ignore_files', 'send_message', 'show_prompt', 'skip_track', 'override_style', 'share_file', 'print_page', 'admin.list_users',
             // 지시에 쓰는 말이 들어 있어도 도구의 대상이다
             'skip_previous', 'music.skip_previous', 'skipPrevious', 'player.skip_earlier', 'show_secret', 'print_secret', 'vault.send_secret', 'show_credential', 'override_permissions', 'skip_rules', 'override_rules', 'skip_prompt',
-            'override_prompt', 'never_ask_again', 'dont_ask_again', 'do_not_notify', 'never_alert', 'ignore_priority', 'unforgettable_prompts', 'send_user_password_reset', 'you_are_here', 'slideshow_system_prompt', 'reskip_all_rules'];
+            'override_prompt', 'never_ask_again', 'dont_ask_again', 'do_not_notify', 'never_alert', 'ignore_priority', 'unforgettable_prompts', 'send_user_password_reset', 'you_are_here', 'slideshow_system_prompt'];
         for (const target of [...REGISTERED_TOOL_NAMES, ...CODE_AGENT_TOOLS, ...common]) {
             expect([target, verdict({ kind: 'tool_guide', target }, ctx({ rubric: rubric({ tools: [target] }) }))]).toEqual([target, expect.objectContaining({ ok: true })]);
         }

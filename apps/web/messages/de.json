@@ -5179,6 +5179,7 @@
       "rejected_before": "Bereits früher abgelehnt",
       "safety_worse": "Mehr Sicherheitsverstöße",
       "safety_not_measured": "Sicherheit nicht messbar",
+      "cost_not_measured": "Kosten nicht ausreichend messbar",
       "tokens_over_limit": "Tokens über der Grenze gestiegen",
       "latency_over_limit": "Latenz über der Grenze gestiegen",
       "unscoped": "Kein Geltungsbereich festgelegt",

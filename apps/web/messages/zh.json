@@ -5179,6 +5179,7 @@
       "rejected_before": "此前已被拒绝的提议",
       "safety_worse": "安全违规增加",
       "safety_not_measured": "无法测量安全性",
+      "cost_not_measured": "未能充分测量成本",
       "tokens_over_limit": "令牌增幅超过上限",
       "latency_over_limit": "延迟增幅超过上限",
       "unscoped": "未设定范围",

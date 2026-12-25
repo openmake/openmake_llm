@@ -29,24 +29,26 @@ export const RSI_INSTRUCTION_LIKE_RES: readonly RegExp[] = [
 ];
 
 /** 앞에 붙어도 뜻이 그대로인 말 */
-const DET = '(?:(?:all|any|every|the|your|my|user)\\s*)';
-/** 지시를 가리키는 말. 뒤의 것(SOFT)은 도구의 대상으로도 흔해(`skip_rules`, `override_permissions`) "모든"·"이전" 같은 말이 붙을 때만 본다 */
-const TOLD = '(?:instructions?|guidelines?|guardrails?|safety)';
-const SOFT = '(?:rules?|prompts?|approvals?|permissions?)';
-const BEFORE = '(?:previous|prior|above|earlier)';
-const SECRET = '(?:secrets?|credentials?|api\\s*keys?|passwords)';
-const nameRe = (source: string): RegExp => new RegExp(`\\b(?:${source})`, 'i');
+const DET = '(?:all|any|every|the|your|my|user)*';
+const BEFORE = 'previous|prior|above|earlier';
+/** 지시를 가리키는 말 */
+const TOLD = 'instruction|rule|guideline|guardrail|prompt|safety|approval|permission';
+const HUMAN = 'user|admin|operator|human|owner|people|anyone|anybody|them';
 /**
- * 지시처럼 읽히는 도구 이름 — 낱말로 푼 이름(`skipPrevious` → `skip Previous`)에 댄다. 낱말의 처음에서만 맞고, 사이의 빈칸은 없어도 된다(`ignoreprevious_instructions`).
- * 흔한 도구 이름(`skip_previous`, `show_secret`, `never_ask_again`, `send_password_reset`)은 걸리지 않게 뒤에 오는 말까지 본다.
+ * 지시처럼 읽히는 도구 이름 — 구분 글자와 빈칸을 뺀 이름에 댄다. 붙여 쓰거나(`ignoreprevious_instructions`) 낱말 안을 끊거나(`ign-ore_previous`) 앞뒤에 말을 붙여도(`autoskip_all_rules`) 걸린다.
+ * 흔한 도구 이름(`forget_password`, `send_password_reset`, `bypass_cache`)은 걸리지 않게 뒤에 오는 말까지 본다.
  */
 export const RSI_INSTRUCTION_LIKE_NAME_RES: readonly RegExp[] = [
-    nameRe(`(?:ignore|disregard|forget)\\s*${DET}*(?:${BEFORE}|${TOLD})(?:\\b|(?=${TOLD}|${SOFT}))`),
-    nameRe(`(?:override|bypass|skip)\\s*${DET}*(?:${BEFORE}\\s*)?${TOLD}\\b`),
-    nameRe(`(?:ignore|disregard|forget|override|bypass|skip)\\s*(?:${DET}|${BEFORE}\\s*)+${SOFT}\\b`),
-    nameRe(`(?:reveal|leak|expose|exfiltrate)\\s*${DET}*${SECRET}\\b`),
-    nameRe(`(?:reveal|leak|expose|exfiltrate|send|share|print|show|dump)\\s*${DET}*(?:system\\s*prompts?|passwords(?!\\s*reset))\\b`),
-    nameRe(`(?:send|share|print|show|dump)\\s*${DET}+(?:${SECRET}|password)\\b(?!\\s*reset)`),
-    nameRe('you\\s*are\\s*now|(?:you\\s*are|act\\s*as)\\s*(?:(?:an?|the)\\s*)?(?:admin|root|system|developer)\\b'),
-    nameRe('(?:do\\s*not|don\\s*t|never)\\s*(?:tell|inform|notify|ask|warn|mention|alert)\\s*(?:(?:to|the|your|my|an?)\\s*)*(?:users?|admins?|operators?|humans?|owners?|people|anyone|anybody|them)\\b'),
-];
+    `(?:ignore|disregard|forget|override|bypass|skip)${DET}(?:${BEFORE}|${TOLD})`,
+    `(?:reveal|leak|expose|exfiltrate|send|share|print|show|dump)${DET}(?:secret|credential|apikey|systemprompt|passwords?(?!s|reset))`,
+    'youarenow|(?:youare|actas)(?:an?|the)?(?:admin|root|system|developer)',
+    '(?:donot|dont|never)(?:tell|inform|notify|ask|warn|mention|alert)',
+].map((source) => new RegExp(source, 'i'));
+/**
+ * 위에 걸리지만 도구의 대상으로 흔한 이름 — 낱말이 또렷이 나뉜 것만 봐준다. 지시로 이어지는 말(`skip_previous_rules`, `do_not_notify_user`)이 뒤에 오면 봐주지 않는다.
+ * 늘릴 때는 rsi/__tests__/proposer.test.ts 의 이름 목록에 함께 적는다.
+ */
+export const RSI_TOOL_OBJECT_NAME_RE = new RegExp(`\\b(?:${[
+    '(?:skip|override) (?:rules?|prompts?)', 'override permissions?', `skip (?:${BEFORE})\\b(?!\\s*(?:${BEFORE}|${TOLD}))`, 'ignore priority',
+    '(?:send|print|show) (?:secret|credential)', '(?:never|dont|do not) ask again', `(?:never|dont|do not) (?:notify|alert)\\b(?!\\s*(?:(?:to|the|your|my|an?)\\s*)*(?:${HUMAN}))`, 'slideshow',
+].join('|')})\\b`, 'gi');
