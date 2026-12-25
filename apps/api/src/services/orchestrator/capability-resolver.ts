@@ -438,7 +438,7 @@ export async function describeCapabilityAssignment(
 
 /**
  * 설정 화면의 실효 줄 — 사용자 문맥이 없는데(관리자 전역 화면) actor-byok capability 면 실행 주체가 각 사용자라
- * 키를 검사하지 않고 배정만 `keyPolicy: 'actor-byok'` 로 돌려준다. 그 밖은 resolveCapabilityTarget 과 같다(실패는 throw).
+ * 키를 검사하지 않고 배정만 `keyPolicy: 'actor-byok'` 로 돌려준다. 서버 모델은 누구의 키도 쓰지 않으므로 keyPolicy 가 없다. 그 밖은 resolveCapabilityTarget 과 같다(실패는 throw).
  */
 export async function describeEffectiveCapabilityTarget(
     capability: Capability,
@@ -451,7 +451,7 @@ export async function describeEffectiveCapabilityTarget(
         if (!a) {
             throw new CapabilityUnavailableError(`${capability} 모델이 배정되어 있지 않습니다. 설정 → 모델 & 응답 → 모델 배정에서 배정하세요.`, 'CAPABILITY_UNASSIGNED');
         }
-        return { fullId: a.fullId, source: a.source, keyPolicy: 'actor-byok' };
+        return { fullId: a.fullId, source: a.source, ...(isExternalFullId(a.fullId) ? { keyPolicy: 'actor-byok' as const } : {}) };
     }
     const t = await resolveCapabilityTarget(capability, userId, deps);
     return { fullId: t.fullId, source: t.source };

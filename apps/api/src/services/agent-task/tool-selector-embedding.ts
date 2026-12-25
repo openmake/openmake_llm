@@ -85,20 +85,21 @@ export async function selectRelevantToolsEmbedding(
 
     const deadlineMs = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_TIMEOUT_MS;
     const texts = [...new Set(candidates.map(toolText))];
+    const max = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS;
+    if (texts.length > max) {
+        // 다 담지 못하면 채울 때마다 앞의 것이 밀려나 끝나지 않는다 — 비용만 쓰므로 부르지 않는다. 고르는 방법이 이미 정해졌으니
+        // 모델 해석(DB 조회·키 풀기)은 기다리지 않고, 설정 화면에 보일 기록만 뒤에서 남긴다.
+        void resolveTextEmbed(opts.costUserId).then((te) => noteToolList(te, texts.length, texts.length)).catch(() => undefined);
+        if (!warnedTooMany) logger.warn(`[ToolEmbed] 도구 후보 ${texts.length}개가 벡터 캐시 상한 ${max}개보다 많아 낱말로 고른다(AGENT_TASK_DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS)`);
+        warnedTooMany = true;
+        return selectRelevantTools(goal, catalog, opts);
+    }
     let stage: 'resolve' | 'fill' | 'goal' = 'resolve';
     // 한 기한을 이 작업의 모든 기다림이 나눠 쓴다 — 지나면 진행 중인 목표 임베딩이 실제로 끊긴다.
     const deadline = startDeadline(deadlineMs);
     try {
         // 해석(DB 조회·키 복호화)도 기한 안이다. 해석이 기한을 다 썼으면 부르지 않는다 — 모델 탓이 아니므로 쉬게 하지도 않는다.
         const te = await untilAborted(resolveTextEmbed(opts.costUserId), deadline.signal);
-        const max = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS;
-        if (texts.length > max) {
-            // 다 담지 못하면 채울 때마다 앞의 것이 밀려나 끝나지 않는다 — 비용만 쓰므로 부르지 않는다
-            noteToolList(te, texts.length, texts.length);
-            if (!warnedTooMany) logger.warn(`[ToolEmbed] 도구 후보 ${texts.length}개가 벡터 캐시 상한 ${max}개보다 많아 낱말로 고른다(AGENT_TASK_DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS)`);
-            warnedTooMany = true;
-            return selectRelevantTools(goal, catalog, opts);
-        }
         const missing = texts.filter((text) => !cachedVector(te, text));
         noteToolList(te, texts.length, missing.length); // 쉬는 중이어도 남긴다 — 설정 화면이 진행을 보인다
         throwIfStalled(te);

@@ -19,7 +19,7 @@ import { asyncHandler } from '../utils/error-handler';
 import { createLogger } from '../utils/logger';
 import { getModelForRole } from '../config/model-roles';
 import { resolveLocalCapabilities } from '../config/model-defaults';
-import { getLocalModels, findLocalModel } from '../config/local-models';
+import { getLocalModels, findLocalModel, type LocalModelRole } from '../config/local-models';
 import { requireAuth, requireAdmin, optionalAuth } from '../auth';
 import { getModelHealthMonitor } from '../services/model-health-monitor';
 import { ExternalKeysRepository } from '../data/repositories/external-keys-repo';
@@ -62,6 +62,8 @@ router.get('/models', optionalAuth, asyncHandler(async (req: Request, res: Respo
         modelId: string;
         description: string;
         provider: string;
+        /** 서버 모델의 갈래 — 모델 배정 화면이 자리에 맞는 것만 보이는 데 쓴다. 외부 모델은 갈래를 몰라 없다 */
+        kind?: LocalModelRole;
         capabilities: {
             executionStrategy: 'single';
             thinking: 'off' | 'medium';
@@ -108,6 +110,7 @@ router.get('/models', optionalAuth, asyncHandler(async (req: Request, res: Respo
             modelId: buildFullModelId('local-llm', m.id),
             description: `${m.description}${ctxNote}`,
             provider: 'local-llm',
+            kind: m.role,
             capabilities: {
                 executionStrategy: 'single',
                 thinking: caps.thinking ? 'medium' : 'off',
