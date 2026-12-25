@@ -227,19 +227,28 @@ it('사용자 키 거절 뒤 같은 사용자의 재선별은 공급자를 다�
 describe('실패를 되풀이하지 않는다', () => {
     const catalog = [tool('calendar_create')] as never;
     const opts = { budget: 1, costUserId: 'u1' };
-    const pick = () => selectRelevantToolsEmbedding('calendar', catalog, opts);
+    /** 작업 하나 — 기한(30ms)까지 시간을 흘린다 */
+    const pick = async () => {
+        const p = selectRelevantToolsEmbedding('calendar', catalog, opts);
+        await jest.advanceTimersByTimeAsync(30);
+        return p;
+    };
     const fallback = selectRelevantTools('calendar', catalog, opts);
     /** 답하지 않는 공급자 — 호출의 기한(timeoutMs)이나 작업의 신호가 끊을 때까지 걸려 있다. make 가 끊길 때의 오류를 만든다 */
     const hang = (make: (s: AbortSignal) => unknown) => (_t: unknown, o: { timeoutMs: number; signal?: AbortSignal }) => new Promise((_, rej) => {
-        for (const s of [AbortSignal.timeout(o.timeoutMs), o.signal]) s?.addEventListener('abort', () => rej(make(s)));
+        const own = new AbortController();
+        setTimeout(() => own.abort(Object.assign(new Error('timeout'), { name: 'TimeoutError' })), o.timeoutMs);
+        for (const s of [own.signal, o.signal]) s?.addEventListener('abort', () => rej(make(s)));
     });
     /** 뒤에서 도는 채우기의 호출 기한(50ms)까지 지나게 */
-    const settle = () => new Promise((r) => setTimeout(r, 40));
+    const settle = () => jest.advanceTimersByTimeAsync(40);
     beforeEach(() => {
+        jest.useFakeTimers();
+        jest.replaceProperty(AGENT_TASK_LIMITS, 'DYNAMIC_TOOLS_MODE', 'embedding');
         jest.replaceProperty(AGENT_TASK_LIMITS, 'DYNAMIC_TOOLS_EMBED_TIMEOUT_MS', 30);
         jest.replaceProperty(AGENT_TASK_LIMITS, 'DYNAMIC_TOOLS_EMBED_BATCH_TIMEOUT_MS', 50);
     });
-    afterEach(() => { jest.restoreAllMocks(); });
+    afterEach(() => { clearToolVectorCache(); jest.restoreAllMocks(); jest.useRealTimers(); });
 
     it('공급자가 403 으로 막으면 잠시 부르지 않고 바로 폴백하고, 경고는 첫 번만 — 시간이 지나면 다시 부른다', async () => {
         resolveMock.mockResolvedValue({ ...TARGET, fullId: 'hasa:emb', providerId: 'hasa', model: 'hasa/emb', costOwner: 'user', source: 'user' });
@@ -250,8 +259,7 @@ describe('실패를 되풀이하지 않는다', () => {
         expect(warns()).toHaveLength(1);
         expect(mockLog.debug.mock.calls.some(([m]) => String(m).includes('최근 HTTP 403 로 막혀'))).toBe(true);
 
-        const later = Date.now() + CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS;
-        jest.spyOn(Date, 'now').mockReturnValue(later);
+        await jest.advanceTimersByTimeAsync(CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS);
         callJsonMock.mockImplementation(okEmbed());
         await pick();
         expect(callJsonMock).toHaveBeenCalledTimes(3); // 카탈로그 1 + 목표 1

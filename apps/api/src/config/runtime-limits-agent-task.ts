@@ -6,6 +6,12 @@
  */
 import { boolEnvDefault } from './secure-defaults';
 
+/** 1 이상의 정수가 아니면(글자·0·음수·무한) 기본값 — NaN 이 상한·동시 수로 들어가 한도가 사라지거나 영영 기다리지 않게 */
+function positiveInt(raw: string | undefined, fallback: number): number {
+    const n = Math.floor(Number(raw));
+    return raw?.trim() && Number.isFinite(n) && n >= 1 ? n : fallback;
+}
+
 /**
  * 응답 스크립트 순수성 교정 (2026-08-02) — 한글 문장에 섞인 한자·가나를 후단에서 교정.
  * 프롬프트 강화로는 혼입률이 내려가지 않아(A/B 45% 유지) 후단 교정으로 처리한다.
@@ -521,11 +527,16 @@ export const AGENT_TASK_LIMITS = {
     DYNAMIC_TOOLS_EMBED_TIMEOUT_MS: parseInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_TIMEOUT_MS || '3000', 10),
     /** 도구 벡터 캐시에 둘 도구 수 상한(모든 사용자·모델 합) — 넘으면 오래 안 쓴 것부터 버린다. 도구 하나가 차원 × 4바이트다
      *  (기본 4000 = 4096차원이면 약 65MB, 1024차원이면 약 16MB). 한 작업의 후보가 이보다 많으면 임베딩하지 않고 키워드로 고른다. */
-    DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS: parseInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS || '4000', 10),
-    /** 뒤에서 도구 목록을 채우는 임베딩 호출 하나의 타임아웃(ms, 공급자 차례 대기 포함 — 기본 30000). */
-    DYNAMIC_TOOLS_EMBED_BATCH_TIMEOUT_MS: parseInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_BATCH_TIMEOUT_MS || '30000', 10),
-    /** 뒤에서 도구 목록을 채우는 일의 프로세스 전체 동시 상한 — 하나가 임베딩 호출 하나씩만 보낸다(기본 2). */
-    DYNAMIC_TOOLS_EMBED_FILL_CONCURRENCY: parseInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_FILL_CONCURRENCY || '2', 10),
+    DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS: positiveInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS, 4000),
+    /** 도구 목록을 채우는 임베딩 호출 하나의 타임아웃(ms, 공급자 차례 대기 포함 — 기본 30000). */
+    DYNAMIC_TOOLS_EMBED_BATCH_TIMEOUT_MS: positiveInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_BATCH_TIMEOUT_MS, 30_000),
+    /** 도구 목록을 채우는 일의 프로세스 전체 동시 상한 — 하나가 임베딩 호출 하나씩만 보낸다(기본 2). */
+    DYNAMIC_TOOLS_EMBED_FILL_CONCURRENCY: positiveInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_FILL_CONCURRENCY, 2),
+    /** 사용자·모델마다 도구 목록을 채우는 데 하루에 쓸 호출 수(호출 하나가 도구 64개, 기본 40 = 2,560개). 모자란 것을 다 채울 만큼
+     *  남지 않았으면 키워드로 고른다 — 큰 목록, 서로 밀어내기, 바뀌는 설명으로 사용자의 비용이 끝없이 늘지 않게. */
+    DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS: positiveInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS, 40),
+    /** 기다리는 작업 없이 뒤에서 채울 때 호출 사이의 간격(ms, 기본 1000) — 같은 모델·키를 쓰는 다른 기능의 호출 한도를 다 쓰지 않게. */
+    DYNAMIC_TOOLS_EMBED_FILL_GAP_MS: positiveInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_FILL_GAP_MS, 1000),
     /** 턴 중간 체크포인트(Phase 6-4) — 도구 결과 단위로도 checkpoint 저장. 재시작이 턴 중간에
      *  일어나도 이미 실행된 도구를 재실행하지 않고 재개한다(write 도구 재실행 방지 강화).
      *  기본 ON(124) — 턴 중간 재개(turn-reentry)와 도구 호출 저널은 이 체크포인트가 있어야 남은

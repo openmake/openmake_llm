@@ -34,6 +34,8 @@ export class Semaphore {
     private waiters: Array<{ resolve: () => void; reject: (e: Error) => void; onAbort?: () => void; signal?: AbortSignal }> = [];
     constructor(readonly limit: number) {}
     get waiting(): number { return this.waiters.length; }
+    /** 기다리지 않고 바로 얻을 수 있는가 */
+    get free(): boolean { return this.inflight < this.limit; }
     /**
      * 슬롯 획득. signal 이 있으면 대기열에서도 취소된다(항목 제거 + reject) — 포화 상태에서 사용자가 취소해도
      * 선행 요청이 끝날 때까지 턴이 살아남지 않게. 깨어난 뒤에도 aborted 를 재검사한다.
