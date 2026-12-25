@@ -26,6 +26,7 @@ import { Check, X, Loader2, Server, AlertTriangle, KeyRound, Globe } from "lucid
 import { Button, Badge, Card } from "@/components/ui/primitives";
 import { useFailureText } from "@/components/install/install-messages";
 import { ApiClient, ApiError } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 import { installFailure } from "@/lib/install-plan";
 import { notify } from "@/lib/toast";
 
@@ -57,6 +58,7 @@ interface DraftServer {
 
 export function McpDrafts({ onRefreshAction, targetId }: { onRefreshAction?: () => void; targetId?: string }) {
   const t = useTranslations("approvals");
+  const errorText = useErrorText();
   const failureText = useFailureText();
   const [drafts, setDrafts] = useState<DraftServer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -115,7 +117,7 @@ export function McpDrafts({ onRefreshAction, targetId }: { onRefreshAction?: () 
       if (missing.length > 0) {
         setEnvErrors((p) => ({ ...p, [id]: missing }));
       } else {
-        notify({ tone: "error", message: t("mcp.actionFailed"), detail: err instanceof Error ? err.message : undefined });
+        notify({ tone: "error", message: t("mcp.actionFailed"), detail: errorText(err, "") || undefined});
       }
     } finally {
       setActing((p) => ({ ...p, [id]: false }));

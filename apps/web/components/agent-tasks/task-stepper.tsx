@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Check, X } from "lucide-react";
 import { Mark } from "@/components/brand/mark";
+import { useTaskStepName } from "@/lib/task-step-name";
 import { cn } from "@/lib/utils";
 import { StepEntry } from "./task-outputs";
 import { isTerminal, type ApiTaskStatus, type ApiTaskStep, type PlanStep, type PlanStepStatus } from "./task-model";
@@ -115,8 +116,9 @@ function StepLog({ steps, label, defaultOpen, aside = false }: { steps: ApiTaskS
 /** 지금 단계의 최근 활동 한 줄 — 가장 최근 실행 기록의 도구·종류. 실행 중일 때만 생각하는 캐릭터(시안 v2 16px, 장식)를 붙인다. */
 function Activity({ step, running }: { step: ApiTaskStep | undefined; running: boolean }) {
   const t = useTranslations("agentTasks.page");
+  const stepName = useTaskStepName();
   if (!step) return null;
-  const name = step.tool_name || step.step_type || step.type;
+  const name = step.tool_name || stepName(step.step_type || step.type || "");
   if (!name) return null;
   return (
     <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[13px] text-fg-2">

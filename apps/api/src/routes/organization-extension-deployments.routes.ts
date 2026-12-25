@@ -23,7 +23,7 @@ import { z } from 'zod';
 import { randomUUID } from 'crypto';
 import { requireAuth } from '../auth/middleware';
 import { asyncHandler, AuthorizationError } from '../utils/error-handler';
-import { success, badRequest, notFound, conflict } from '../utils/api-response';
+import { because, success, badRequest, notFound, conflict } from '../utils/api-response';
 import { getPool } from '../data/models/unified-database';
 import { OrganizationRepository, type Organization } from '../data/repositories/organization-repository';
 import { ExtensionOrgDeploymentRepository } from '../data/repositories/extension-org-deployment-repository';
@@ -48,7 +48,7 @@ const repo = () => new ExtensionOrgDeploymentRepository(getPool());
 async function gate(req: Request, res: Response, action: ResourceAction): Promise<Organization | null> {
     const orgId = req.params.id;
     const org = await orgRepo().get(orgId);
-    if (!org) { res.status(404).json(notFound('조직을 찾을 수 없습니다.')); return null; }
+    if (!org) { res.status(404).json(notFound('조직을 찾을 수 없습니다.', because('ORGANIZATION_NOT_FOUND'))); return null; }
     const userId = String(req.user!.id);
     // 판정 대상 조직 = 경로의 조직(활성 조직이 아니어도 그 조직의 역할로 판정한다 — 관리 화면은 조직을 골라 들어온다)
     const m = req.user!.role === 'admin' ? undefined : (await membershipsFor(userId)).find((x) => x.orgId === orgId);

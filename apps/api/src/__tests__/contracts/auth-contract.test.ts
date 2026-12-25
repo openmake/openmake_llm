@@ -175,10 +175,27 @@ describe('Auth 응답 계약', () => {
 
     test('PUT /api/auth/password 실패면 쿠키를 지우지 않는다', async () => {
         currentUser = sampleUser;
-        mockAuthService.changePassword.mockResolvedValue({ success: false, error: '현재 비밀번호가 올바르지 않습니다' });
+        mockAuthService.changePassword.mockResolvedValue({ success: false, error: '현재 비밀번호가 올바르지 않습니다', errorDetails: { reason: 'CURRENT_PASSWORD_INCORRECT' } });
         const r = await request(app).put('/api/auth/password').send({ currentPassword: 'a', newPassword: 'b' });
         expect(r.status).toBe(401);
         expect(clearTokenCookie).not.toHaveBeenCalled();
+    });
+
+    // 상태는 글이 아니라 까닭 코드로 가른다 — 글을 다듬거나 옮겨도 상태가 바뀌지 않는다
+    test.each([
+        ['post', 'register', 'EMAIL_ALREADY_REGISTERED', 409, 'CONFLICT'],
+        ['post', 'register', 'PASSWORD_POLICY', 400, 'BAD_REQUEST'],
+        ['post', 'login', 'INVALID_CREDENTIALS', 401, 'UNAUTHORIZED'],
+        ['put', 'password', 'CURRENT_PASSWORD_INCORRECT', 401, 'UNAUTHORIZED'],
+        ['put', 'password', 'PASSWORDS_REQUIRED', 401, 'UNAUTHORIZED'],
+        ['put', 'password', 'PASSWORD_POLICY', 400, 'BAD_REQUEST'],
+    ] as const)('%s /api/auth/%s — %s 는 %i', async (method, path, reason, status, code) => {
+        currentUser = sampleUser;
+        const failure = { success: false, error: 'any text', errorDetails: { reason } };
+        for (const mock of [mockAuthService.register, mockAuthService.login, mockAuthService.changePassword]) mock.mockResolvedValue(failure);
+        const r = await request(app)[method](`/api/auth/${path}`).send({ email: 'name@example.com', password: 'x', currentPassword: 'a', newPassword: 'b' });
+        expect(r.status).toBe(status);
+        expect(r.body.error).toEqual({ code, message: 'any text', details: { reason } });
     });
 
     test('GET /api/csrf-token 200 (raw JSON — envelope 미적용)', async () => {

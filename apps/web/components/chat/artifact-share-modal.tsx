@@ -7,6 +7,7 @@ import { ApiClient, ApiError } from "@/lib/api-client";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { useFocusTrap } from "@/components/ui/primitives";
 import { COPY_FEEDBACK_RESET_MS } from "@/lib/constants/ui-limits";
+import { useRequestErrorText } from "@/lib/error-text";
 
 type Visibility = "private" | "authenticated" | "link";
 
@@ -40,6 +41,7 @@ export function ArtifactShareModal({
   onCloseAction: () => void;
 }) {
   const t = useTranslations("artifacts.share");
+  const errorText = useRequestErrorText();
   const onClose = onCloseAction;
   const [visibility, setVisibility] = useState<Visibility>("link");
   const [icon, setIcon] = useState(defaultIcon ?? "");
@@ -78,7 +80,7 @@ export function ArtifactShareModal({
         setUrl(open.data.url);
       }
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : t("publishFailed"));
+      setErr(errorText(e, t("publishFailed")));
     } finally {
       setBusy(false);
     }
@@ -93,7 +95,7 @@ export function ArtifactShareModal({
       setPublicationId(null);
       setUrl(null);
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : t("unpublishFailed"));
+      setErr(errorText(e, t("unpublishFailed")));
     } finally {
       setBusy(false);
     }

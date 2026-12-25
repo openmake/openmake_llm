@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -8,9 +8,12 @@ import { Loader2, Save } from "lucide-react";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { FieldRow } from "@/components/settings/field-row";
 import { LINKED_LOGINS_KEY } from "@/components/settings/linked-logins";
+import { FieldError } from "@/components/ui/field-error";
 import { Button, Input } from "@/components/ui/primitives";
 import { ApiClient, ApiError } from "@/lib/api-client";
+import { fieldChange, NO_FORM_ERRORS, useFormErrors, type FormErrors, type FormShape } from "@/lib/form-errors";
 import { loginHref } from "@/lib/login-return";
+import { usePasswordRules } from "@/lib/password-rules";
 import { cn } from "@/lib/utils";
 
 /** 서버가 알려 주는 본인 확인 수단(GET /api/auth/password) — 보일 칸을 고르는 데만 쓴다. 허용 판정은 저장할 때 서버가 다시 한다 */
@@ -22,7 +25,12 @@ interface PasswordOptions {
 const OPTIONS_KEY = ["auth", "password-options"];
 const PASSWORD_PATH = "/api/auth/password";
 const RETURN_PATH = "/settings?tab=security";
-const MIN_LENGTH = 8;
+
+type Field = "currentPassword" | "newPassword";
+const FORM: FormShape<Field> = {
+  fields: { currentPassword: "text", newPassword: "password" },
+  reasons: { CURRENT_PASSWORD_INCORRECT: "currentPassword", PASSWORD_POLICY: "newPassword" },
+};
 
 /** 저장이 거절된 까닭 → 다시 보일 칸과 문구. 표에 없으면 서버 문구를 그대로 보인다 */
 const REFUSALS: Record<string, { options: PasswordOptions; message: "verifyExpired" | "currentRequired" }> = {
@@ -39,6 +47,9 @@ const REFUSALS: Record<string, { options: PasswordOptions; message: "verifyExpir
  */
 export function PasswordForm() {
   const t = useTranslations("settings");
+  const formErrors = useFormErrors(FORM);
+  const passwordRules = usePasswordRules();
+  const errorId = useId();
   const queryClient = useQueryClient();
   const { data: options, isPending } = useQuery({
     queryKey: OPTIONS_KEY,
@@ -56,18 +67,24 @@ export function PasswordForm() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  /** 양식 위의 글은 `message` 에 둔다 */
+  const [{ fields: fieldErrors }, setErrors] = useState<FormErrors<Field>>(NO_FORM_ERRORS);
+  const change = fieldChange(setErrors);
 
   const confirmed = options?.currentPasswordRequired === false;
   const askCurrent = !confirmed || knowsCurrent;
   const canSet = askCurrent || options.recentOAuthLogin === true;
 
   async function save() {
+    setErrors(NO_FORM_ERRORS);
     if (newPassword !== confirmPassword) {
       setMessage({ text: t("password.mismatch"), ok: false });
       return;
     }
-    if (newPassword.length < MIN_LENGTH) {
-      setMessage({ text: t("password.tooShort"), ok: false });
+    const problem = passwordRules.problem(newPassword);
+    if (problem) {
+      setErrors({ banner: null, fields: { newPassword: problem } });
+      setMessage(null);
       return;
     }
     setSaving(true);
@@ -86,8 +103,9 @@ export function PasswordForm() {
       const code = err instanceof ApiError ? (err.body as { error?: { code?: string } } | null)?.error?.code : undefined;
       const refusal = code ? REFUSALS[code] : undefined;
       if (refusal) queryClient.setQueryData<PasswordOptions>(OPTIONS_KEY, refusal.options);
-      const text = refusal ? t(`password.${refusal.message}`) : err instanceof ApiError ? err.message : t("password.changeFailed");
-      setMessage({ text, ok: false });
+      const { banner, fields } = refusal ? { banner: t(`password.${refusal.message}`), fields: {} } : formErrors(err, t("password.changeFailed"));
+      setErrors({ banner: null, fields });
+      setMessage(banner === null ? null : { text: banner, ok: false });
     } finally {
       setSaving(false);
     }
@@ -135,22 +153,28 @@ export function PasswordForm() {
                 autoComplete="current-password"
                 aria-label={t("password.current")}
                 value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
+                onChange={change("currentPassword", setCurrentPassword)}
                 placeholder="••••••••"
+                aria-invalid={fieldErrors.currentPassword ? true : undefined}
+                aria-describedby={fieldErrors.currentPassword ? `${errorId}-current` : undefined}
               />
+              <FieldError id={`${errorId}-current`}>{fieldErrors.currentPassword}</FieldError>
             </FieldRow>
           ) : (
             <p className="border-b border-border py-3.5 text-[13px] leading-[1.45] text-muted">{t("password.verified")}</p>
           )}
-          <FieldRow title={t("password.new")} description={t("password.newHint")} headingLevel={4}>
+          <FieldRow title={t("password.new")} description={passwordRules.hint} descriptionId={`${errorId}-new-hint`} headingLevel={4}>
             <Input
               type="password"
               autoComplete="new-password"
               aria-label={t("password.new")}
               value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
+              onChange={change("newPassword", setNewPassword)}
               placeholder="••••••••"
+              aria-invalid={fieldErrors.newPassword ? true : undefined}
+              aria-describedby={`${fieldErrors.newPassword ? `${errorId}-new ` : ""}${errorId}-new-hint`}
             />
+            <FieldError id={`${errorId}-new`}>{fieldErrors.newPassword}</FieldError>
           </FieldRow>
           <FieldRow title={t("password.confirm")} headingLevel={4}>
             <Input

@@ -33,7 +33,7 @@ import { z } from 'zod';
 import { requireAuth } from '../auth';
 import { validate } from '../middlewares/validation';
 import { asyncHandler, AppError } from '../utils/error-handler';
-import { success, notFound, badRequest, unauthorized, rateLimited } from '../utils/api-response';
+import { because, success, notFound, badRequest, unauthorized, rateLimited } from '../utils/api-response';
 import { getApiKeyService, ApiKeyError } from '../services/ApiKeyService';
 import { revealApiKey } from '../services/api-key-reveal';
 import { extractApiKey } from '../middlewares/api-key-auth';
@@ -154,7 +154,7 @@ router.post('/',
             }));
         } catch (err) {
             if (err instanceof ApiKeyError && err.code === 'KEY_LIMIT_EXCEEDED') {
-                res.status(429).json(rateLimited(err.message));
+                res.status(429).json(rateLimited(err.message, because('API_KEY_LIMIT')));
                 return;
             }
             throw err;

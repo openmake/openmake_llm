@@ -6,7 +6,7 @@
  *   - 외부 fullId: 카탈로그 존재 + openai-compatible + 그 사용자의 BYOK 키 등록·활성 필수
  *   - 로컬 태그: LiteLLM /v1/models 대조 (서버 무응답 시 fail-open — 저장 유지 정책)
  *
- * @returns 실패 사유 문자열, 통과 시 null
+ * @returns 받지 않는 까닭(model-assignment-refusal), 통과 시 null
  */
 import { getPool } from '../data/models/unified-database';
 import { ExternalKeysRepository } from '../data/repositories/external-keys-repo';
@@ -24,6 +24,7 @@ import { externalToolPolicy } from '../config/runtime-limits';
 import { ServerExternalKeysRepository } from '../data/repositories/server-external-keys-repo';
 import { roleTransport } from './role-transport';
 import { lookup, type ToolScopeBase } from './external-tool-evidence';
+import { refuseAssignment, type AssignmentRefusal } from './model-assignment-refusal';
 
 const logger = createLogger('ModelAssignmentValidation');
 
@@ -33,22 +34,23 @@ const ASSIGNMENT_PROBE_TIMEOUT_MS = Number(process.env.MODEL_ASSIGNMENT_PROBE_TI
 /** 로컬 모델 미존재 오류 메시지에 안내할 로컬 태그 최대 개수 */
 const LOCAL_TAG_HINT_MAX = 10;
 
-async function validateExternalAssignment(userId: string, fullId: string): Promise<string | null> {
+async function validateExternalAssignment(userId: string, fullId: string): Promise<AssignmentRefusal | null> {
     const idx = fullId.indexOf(':');
     const providerId = fullId.slice(0, idx);
     const modelId = fullId.slice(idx + 1);
-    if (!modelId) return `모델 id 가 비어 있습니다: '${fullId}'`;
+    const mine = { provider: providerId, keyOwner: 'user' } as const;
+    if (!modelId) return refuseAssignment('MODEL_ID_INVALID', `모델 id 가 비어 있습니다: '${fullId}'`);
 
     const entry = EXTERNAL_PROVIDER_CATALOG.find((p) => p.id === providerId);
-    if (!entry) return `카탈로그에 없는 provider: '${providerId}'`;
+    if (!entry) return refuseAssignment('CAPABILITY_PROVIDER_UNKNOWN', `카탈로그에 없는 provider: '${providerId}'`, { provider: providerId });
     if (entry.sdkType !== 'openai-compatible') {
-        return `provider '${providerId}' (sdkType=${entry.sdkType}) 는 모델 배정을 지원하지 않습니다`;
+        return refuseAssignment('CAPABILITY_UNSUPPORTED', `provider '${providerId}' (sdkType=${entry.sdkType}) 는 모델 배정을 지원하지 않습니다`, { provider: providerId });
     }
 
     const keysRepo = new ExternalKeysRepository(getPool());
     const keyRow = await keysRepo.getByUserAndProvider(userId, providerId, { includeDisabled: true });
-    if (!keyRow) return `'${providerId}' API 키를 먼저 등록하세요`;
-    if (!keyRow.enabled) return `'${providerId}' API 키가 꺼져 있습니다`;
+    if (!keyRow) return refuseAssignment('CAPABILITY_KEY_MISSING', `'${providerId}' API 키를 먼저 등록하세요`, mine);
+    if (!keyRow.enabled) return refuseAssignment('CAPABILITY_KEY_INACTIVE', `'${providerId}' API 키가 꺼져 있습니다`, mine);
 
     // 실호출 probe — /models 카탈로그에 있어도 계정별로 추론이 404/403 인 모델이 있다
     // (NVIDIA 무료티어 등). 실제 역할 수행 불가 모델을 배정 시점에 거부한다.
@@ -57,7 +59,7 @@ async function validateExternalAssignment(userId: string, fullId: string): Promi
     // 직접 LLMClient 를 조립하면 ChatGPT(OAuth) 처럼 base_url+Bearer 규약이 아닌
     // provider 가 Cloudflare 403 으로 떨어진다 (2026-07-26 라이브에서 확인).
     const plaintextKey = await keysRepo.decryptKey(userId, providerId);
-    if (!plaintextKey) return `'${providerId}' 키 복호화 실패`;
+    if (!plaintextKey) return refuseAssignment('CAPABILITY_KEY_MISSING', `'${providerId}' 키 복호화 실패`, mine);
     const abort = new AbortController();
     try {
         const provider = createExternalProviderInstance(
@@ -87,14 +89,15 @@ async function validateExternalAssignment(userId: string, fullId: string): Promi
         logger.warn(`모델 배정 probe 실패 (${fullId}): ${abort.signal.aborted ? `응답 없음(${ASSIGNMENT_PROBE_TIMEOUT_MS}ms)` : msg}`);
         // 중단은 이 확인의 시간 상한뿐이다 — "호출 중단" 대신 무엇이 일어났는지 알린다
         if (abort.signal.aborted) {
-            return `'${fullId}' 모델이 ${Math.round(ASSIGNMENT_PROBE_TIMEOUT_MS / 1000)}초 안에 응답하지 않아 배정하지 않았습니다. 잠시 뒤 다시 시도하거나 다른 모델을 선택하세요`;
+            const timeoutSeconds = Math.round(ASSIGNMENT_PROBE_TIMEOUT_MS / 1000);
+            return refuseAssignment('MODEL_TIMEOUT', `'${fullId}' 모델이 ${timeoutSeconds}초 안에 응답하지 않아 배정하지 않았습니다. 잠시 뒤 다시 시도하거나 다른 모델을 선택하세요`, { provider: providerId, timeoutSeconds });
         }
-        return `'${fullId}' 모델은 현재 이 API 키로 응답하지 않습니다 (역할 수행 불가): ${summarizeProviderError(msg)}`;
+        return refuseAssignment('MODEL_CALL_FAILED', `'${fullId}' 모델은 현재 이 API 키로 응답하지 않습니다 (역할 수행 불가): ${summarizeProviderError(msg)}`, mine);
     }
     return null;
 }
 
-async function validateLocalAssignment(tag: string): Promise<string | null> {
+async function validateLocalAssignment(tag: string): Promise<AssignmentRefusal | null> {
     try {
         const client = createClient();
         const { models } = await client.listModels();
@@ -105,7 +108,7 @@ async function validateLocalAssignment(tag: string): Promise<string | null> {
             const listed = localTags.slice(0, LOCAL_TAG_HINT_MAX);
             const rest = localTags.length - listed.length;
             const hint = listed.join(', ') + (rest > 0 ? ` 외 ${rest}개` : '');
-            return `LLM 서버에 없는 로컬 모델: '${tag}' (사용 가능: ${hint})`;
+            return refuseAssignment('MODEL_NOT_SERVED', `LLM 서버에 없는 로컬 모델: '${tag}' (사용 가능: ${hint})`);
         }
     } catch (err) {
         logger.warn(`로컬 모델 검증 스킵 (LLM 서버 무응답): ${err instanceof Error ? err.message : String(err)}`);
@@ -145,7 +148,7 @@ async function assignmentToolScope(fullId: string, owner: 'global' | { userId: s
  */
 export async function toolContractReason(p: {
     slot: string; fullId: string; owner: 'global' | { userId: string }; current?: () => Promise<string | null | undefined>;
-}): Promise<string | null> {
+}): Promise<AssignmentRefusal | null> {
     const policy = externalToolPolicy();
     if (policy.mode !== 'enforce' || !policy.requiredSlots.includes(p.slot) || !isExternalFullId(p.fullId)) return null;
     if (p.current && (await p.current()) === p.fullId) return null;
@@ -155,14 +158,16 @@ export async function toolContractReason(p: {
     const unsupported = [false, true].some((stream) => lookup({ ...base, stream, choice: 'implicit-auto' }, now) === 'unsupported');
     if (!unsupported) return null;
     logger.warn(`도구 필수 슬롯 배정 거절: slot=${p.slot} model=${p.fullId} (같은 경로 미지원 관찰)`);
-    return `'${p.fullId}' 모델은 이 키·경로에서 자동 도구 선택을 받지 않아 도구가 필요한 '${p.slot}' 슬롯에 배정하지 않았습니다. 도구 호출을 지원하는 다른 모델(내부 기본 모델 등)을 선택하세요`;
+    return refuseAssignment('TOOLS_UNSUPPORTED',
+        `'${p.fullId}' 모델은 이 키·경로에서 자동 도구 선택을 받지 않아 도구가 필요한 '${p.slot}' 슬롯에 배정하지 않았습니다. 도구 호출을 지원하는 다른 모델(내부 기본 모델 등)을 선택하세요`,
+        { provider: p.fullId.slice(0, p.fullId.indexOf(':')), keyOwner: p.owner === 'global' ? 'server' : 'user' });
 }
 
-/** fullId 배정 검증 단일 진입점 — 실패 사유 문자열 또는 null(통과) */
-export async function validateModelAssignment(userId: string, fullId: string): Promise<string | null> {
+/** fullId 배정 검증 단일 진입점 — 받지 않는 까닭 또는 null(통과) */
+export async function validateModelAssignment(userId: string, fullId: string): Promise<AssignmentRefusal | null> {
     if (isExternalFullId(fullId)) {
         return validateExternalAssignment(userId, fullId);
     }
     const tag = toLocalModelTag(fullId);
-    return tag ? validateLocalAssignment(tag) : `해석 불가한 모델 id: '${fullId}'`;
+    return tag ? validateLocalAssignment(tag) : refuseAssignment('MODEL_ID_INVALID', `해석 불가한 모델 id: '${fullId}'`);
 }

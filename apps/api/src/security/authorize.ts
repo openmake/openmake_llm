@@ -12,6 +12,7 @@
  * @module security/authorize
  */
 import { AuthorizationError } from '../utils/error-handler';
+import { because } from '../utils/api-response';
 import { policyFor, type AccessSubject, type ResourceAction, type ResourceKind } from '../config/resource-policy';
 import type { OrgRole } from '../data/repositories/organization-repository';
 
@@ -62,5 +63,5 @@ export function canAccess(kind: ResourceKind, action: ResourceAction, resource: 
 
 /** 접근 불가면 AuthorizationError(403). */
 export function assertCanAccess(kind: ResourceKind, action: ResourceAction, resource: ResourceRef, ctx: AccessContext): void {
-    if (!canAccess(kind, action, resource, ctx)) throw new AuthorizationError('접근 권한이 없습니다');
+    if (!canAccess(kind, action, resource, ctx)) throw new AuthorizationError('접근 권한이 없습니다', because('ACCESS_DENIED'));
 }

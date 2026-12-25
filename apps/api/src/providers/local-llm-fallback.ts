@@ -24,6 +24,7 @@
  */
 import { createLogger } from '../utils/logger';
 import { getLocalModels, reprobeSingleModel, type LocalModelEntry } from '../config/local-models';
+import { markUnavailable } from '../config/local-model-unavailable';
 import { getConfig } from '../config/env';
 
 const logger = createLogger('LocalLLMFallback');
@@ -81,8 +82,7 @@ export function tryFallbackAfterFailure(
     const catalog = getLocalModels();
     const failedEntry = catalog.find(m => m.id === failedModelId);
     if (failedEntry) {
-        failedEntry.available = false;
-        failedEntry.unavailableReason = `runtime: ${check.reason}`;
+        markUnavailable(failedEntry, 'unreachable', `runtime: ${check.reason}`);
         logger.warn(`demote ${failedModelId} — ${check.reason}`);
 
         // 1-a) Fire-and-forget single-model re-probe — backend 즉시 회복 케이스 (운영자 재기동,

@@ -16,6 +16,7 @@ import { useTranslations } from "next-intl";
 import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import { checkRunnable } from "@openmake/config";
+import { useErrorText } from "@/lib/error-text";
 import type { Artifact } from "@/lib/store";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { buildArtifactSrcDoc, previewKindFor } from "@/lib/artifact-render";
@@ -62,6 +63,7 @@ function CodeArtifactView({
   wrap?: boolean;
 }) {
   const t = useTranslations("artifacts");
+  const errorText = useErrorText();
   const lang = (artifact.lang ?? "").toLowerCase().trim();
   const verdict = useMemo(() => checkRunnable(lang, artifact.content), [lang, artifact.content]);
   const runnable = verdict.runnable;
@@ -115,7 +117,7 @@ function CodeArtifactView({
         else if (e.status === 429) setError(t("exec.rateLimited"));
         else if (e.status === 400) setError(t("exec.unsupportedLang"));
         else if (e.status === 413) setError(t("exec.tooLarge"));
-        else setError(e.message);
+        else setError(errorText(e, t("exec.failed")));
       } else {
         setError(t("exec.failed"));
       }

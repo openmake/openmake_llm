@@ -24,6 +24,9 @@ import type { CapabilityModelsRepository, CapabilityModelRow } from '../../../da
 import type { ExternalKeysRepository } from '../../../data/repositories/external-keys-repo';
 import type { ServerExternalKeysRepository } from '../../../data/repositories/server-external-keys-repo';
 
+/** 거절한 까닭의 글 — 코드와 값은 capability-refusal-codes.test 가 본다 */
+const refusalText = async (...args: Parameters<typeof validateCapabilityAssignment>) => (await validateCapabilityAssignment(...args))?.message ?? null;
+
 const CUSTOM = 'https://proxy.example.com/api/v1';
 const row = (scope: string, capability: CapabilityModelRow['capability'], fullId: string): CapabilityModelRow => ({ scope, capability, fullId, params: {}, updatedAt: new Date() });
 
@@ -75,20 +78,20 @@ describe('해석 — 게이트웨이 경로의 사용자 지정 endpoint', () =>
 
 describe('배정 검증 — validateCapabilityAssignment', () => {
     it('③ 사용자 scope 사용자 지정 endpoint 는 안내 문자열', async () => {
-        expect(await validateCapabilityAssignment('u1', 'openrouter:img-1', deps({ userBaseUrl: CUSTOM }), 'image.generate')).toMatch(/사용자 지정 endpoint/);
+        expect(await refusalText('u1', 'openrouter:img-1', deps({ userBaseUrl: CUSTOM }), 'image.generate')).toMatch(/사용자 지정 endpoint/);
     });
 
     it('③ 전역 scope 서버 행도 동일', async () => {
-        expect(await validateCapabilityAssignment('__global__', 'openrouter:tts-1', deps({ serverBaseUrl: CUSTOM }), 'audio.speech')).toMatch(/사용자 지정 endpoint/);
+        expect(await refusalText('__global__', 'openrouter:tts-1', deps({ serverBaseUrl: CUSTOM }), 'audio.speech')).toMatch(/사용자 지정 endpoint/);
     });
 
     it('③ capability 를 넘기지 않으면 게이트웨이 규칙 적용', async () => {
-        expect(await validateCapabilityAssignment('u1', 'openrouter:img-1', deps({ userBaseUrl: CUSTOM }))).toMatch(/사용자 지정 endpoint/);
+        expect(await refusalText('u1', 'openrouter:img-1', deps({ userBaseUrl: CUSTOM }))).toMatch(/사용자 지정 endpoint/);
     });
 
     it('④ baseUrl null·기본값과 같은 값은 통과', async () => {
-        expect(await validateCapabilityAssignment('u1', 'openrouter:img-1', deps(), 'image.generate')).toBeNull();
-        expect(await validateCapabilityAssignment('u1', 'openrouter:img-1', deps({ userBaseUrl: 'https://OpenRouter.ai/api/v1/' }), 'image.generate')).toBeNull();
+        expect(await refusalText('u1', 'openrouter:img-1', deps(), 'image.generate')).toBeNull();
+        expect(await refusalText('u1', 'openrouter:img-1', deps({ userBaseUrl: 'https://OpenRouter.ai/api/v1/' }), 'image.generate')).toBeNull();
     });
 });
 
@@ -103,6 +106,6 @@ describe('⑤ direct transport 는 사용자 주소를 그대로 지원', () => 
 
     it('목록 판정·배정 검증도 통과', async () => {
         expect(await checkCapabilityTargetAvailability('video.generate', 'hasa:vid-1', 'u1', deps({ userBaseUrl: HASA_CUSTOM }))).toEqual({ ok: true });
-        expect(await validateCapabilityAssignment('u1', 'hasa:vid-1', deps({ userBaseUrl: HASA_CUSTOM }), 'video.generate')).toBeNull();
+        expect(await refusalText('u1', 'hasa:vid-1', deps({ userBaseUrl: HASA_CUSTOM }), 'video.generate')).toBeNull();
     });
 });

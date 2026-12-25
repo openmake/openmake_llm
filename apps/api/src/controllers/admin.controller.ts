@@ -108,7 +108,7 @@ class AdminController {
             }
             const passwordValidation = validatePasswordComplexity(password);
             if (!passwordValidation.valid) {
-                res.status(400).json(badRequest(passwordValidation.errors.join(', ')));
+                res.status(400).json(badRequest(passwordValidation.errors.join(', '), passwordValidation.details));
                 return;
             }
             // 이름(선택) — 글자만 받고 앞뒤 공백을 뗀다. 비면 넘기지 않는다(userManager 가 이메일을 이름으로 쓴다).
@@ -198,7 +198,7 @@ class AdminController {
                 }
                 const passwordValidation = validatePasswordComplexity(password);
                 if (!passwordValidation.valid) {
-                    res.status(400).json(badRequest(passwordValidation.errors.join(', ')));
+                    res.status(400).json(badRequest(passwordValidation.errors.join(', '), passwordValidation.details));
                     return;
                 }
             }

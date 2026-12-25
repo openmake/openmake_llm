@@ -243,10 +243,9 @@
     "password": {
       "current": "現在のパスワード",
       "new": "新しいパスワード",
-      "newHint": "8文字以上",
+      "newHint": "8文字以上、英大文字・英小文字・数字・記号を各1文字以上。記号として数える文字: {symbols}",
       "confirm": "新しいパスワードの確認",
       "mismatch": "新しいパスワードが一致しません。",
-      "tooShort": "新しいパスワードは8文字以上にしてください。",
       "changed": "パスワードを変更しました。",
       "changeFailed": "パスワードの変更に失敗しました。",
       "verifyHint": "このアカウントでは、使用できるパスワードを確認できません。ソーシャルログインで登録したか、セキュリティ対応で以前のパスワードが削除された場合です。ソーシャルログインで本人確認をすると、新しいパスワードを設定できます。",
@@ -325,7 +324,8 @@
       "failed": "変更できませんでした。しばらくしてからもう一度お試しください。",
       "readNotice": "お知らせの全文を見る",
       "noticeUnseen": "お知らせをまだ確認していないため、信号は集めていません。"
-    }
+    },
+    "pushNotConfigured": "サーバーに通知用のキーがないため、プッシュ通知をオンにできません。"
   },
   "apiAccess": {
     "title": "OpenMake API キー",
@@ -1265,6 +1265,10 @@
     "outputsLabel": "成果物 {count}件",
     "noSteps": "ステップ記録がありません。",
     "stepsLabel": "実行ステップ ({count})",
+    "stepNames": {
+      "deliver_first": "成果物を先に作成",
+      "final_turn": "仕上げ"
+    },
     "reject": "却下",
     "approve": "承認",
     "question": "エージェントからの質問",
@@ -2450,7 +2454,8 @@
       "close": "閉じる",
       "loadError": "設定を読み込めませんでした",
       "saveError": "保存できませんでした"
-    }
+    },
+    "idHint": "「mcp-」で始め、英小文字・数字・ハイフンのみ使えます"
   },
   "providerKeys": {
     "validate": "検証",
@@ -2595,6 +2600,12 @@
       "unavailable": "利用不可",
       "uncataloged": "カタログ外",
       "external": "外部"
+    },
+    "failure": {
+      "timeout": "ゲートウェイが時間内に応答しませんでした。",
+      "http_error": "ゲートウェイがエラーを返しました（{status}）。",
+      "bad_response": "ゲートウェイの応答を読み取れませんでした。",
+      "unreachable": "ゲートウェイに接続できませんでした。"
     }
   },
   "adminSystemSettings": {
@@ -3624,7 +3635,8 @@
     "artifactMarkupOmitted": "HTML・SVG の成果物は本文を含めません — 共有ページはテキストのみ表示します。",
     "artifactUnavailable": "本文を読み取れません。",
     "openArtifact": "開く",
-    "artifactViewerOnly": "本文は隔離されたビューアで開きます — [開く] を押してください。"
+    "artifactViewerOnly": "本文は隔離されたビューアで開きます — [開く] を押してください。",
+    "tabTitle": "共有されたタスク"
   },
   "adminOrganizations": {
     "title": "組織管理",
@@ -3967,7 +3979,8 @@
       "failed": "ランタイム失敗",
       "stopping": "停止中",
       "stopped": "停止済み"
-    }
+    },
+    "restartNote": "一時停止と再開に対応するランタイムは、切り替えるとすぐに反映されます。それ以外のランタイム登録（ツール・スキル注入・チャットモード）はサーバーの再起動後に反映されます。ルートの公開と利用権はすぐに適用されます。"
   },
   "adminExtensions": {
     "orgOwner": "組織所有",
@@ -4221,7 +4234,6 @@
     "loading": "モデル割り当てを読み込み中…",
     "loadError": "モデル割り当てを読み込めませんでした。",
     "saveFailed": "モデル割り当ての保存に失敗しました。",
-    "kindMismatch": "このスロットには使えない種類のモデルです。一覧から別のモデルを選んでください。",
     "saving": "保存しています…",
     "checkingModel": "モデルが応答するか確認しています…",
     "empty": "割り当て可能なスロットがありません。",
@@ -4424,7 +4436,8 @@
     "deniedHint": "リンクの期限切れ、公開範囲外、またはログインが必要な可能性があります。",
     "login": "ログイン",
     "snapshotNote": "{date} 時点の会話です — 元の会話が続いてもこの画面は変わりません。",
-    "scope": "公開範囲: {scope}"
+    "scope": "公開範囲: {scope}",
+    "tabTitle": "共有された会話"
   },
   "marketVerdicts": {
     "verdict": {
@@ -4656,7 +4669,9 @@
       "scopeType": "範囲の種類",
       "scopeHint": {
         "agent": "エージェントの ID。このエージェントが担当するリクエストにだけ適用されます。",
-        "model": "モデル名。このモデルが答えるときだけ適用されます。"
+        "model": "モデル名。このモデルが答えるときだけ適用されます。名前をドット(.)やハイフン(-)の前まで書くと、そのモデル群すべてに一致します(qwen3 は qwen3.6-35b にも一致)。プロバイダー名や latest のようなタグだけを書くと、それを含むモデルすべてに一致します。",
+        "codeAgent": "build または plan。コードエージェントのエージェント名はこの2つだけです。ほかの名前では誰にも適用されません。",
+        "codeAgentModel": "GET /api/v1/models が返す ID をそのまま入力してください。サーバーモデルの前に local-llm: を付けると一致しません。0.10.0 のクライアントは名前が完全に同じときだけ適用します。それより後のバージョンでは、ドット(.)やハイフン(-)の前まで書くだけでそのモデル群すべてに一致し(qwen3 は qwen3.6-35b にも一致)、プロバイダー名や latest のようなタグだけなら、それを含むモデルすべてに一致します。"
       },
       "target": "ツール名",
       "targetHint": "対象のツール 1 つの名前をそのまま入力します。指針の先頭に付き、文字数に含まれます。",
@@ -5459,5 +5474,141 @@
     "close": "閉じる",
     "outdated": "お知らせの内容が変わりました。画面を再読み込みして、もう一度お読みください。",
     "failed": "保存できませんでした。しばらくしてからもう一度お試しください。"
+  },
+  "serverErrors": {
+    "someProvider": "このプロバイダー",
+    "codes": {
+      "CAPABILITY_UNASSIGNED": "モデルが割り当てられていません。設定で割り当ててください。",
+      "CAPABILITY_DISABLED": "管理者がこのサーバーでこの機能をオフにしています。モデルを割り当てても使えません。",
+      "CAPABILITY_PROVIDER_UNKNOWN": "サーバーが認識できないプロバイダーか、モデル ID を読み取れません。",
+      "CAPABILITY_PROVIDER_NOT_GATEWAY": "{oauth, select, yes {{provider} はログインで接続されているため、ここでは使えません。API キーを登録すると使えます。} other {このサーバーでは {provider} のモデルを呼び出せません。}}",
+      "CAPABILITY_KEY_MISSING": "{owner, select, server {サーバーに {provider} の共用キーがありません。管理者による登録が必要です。} other {{provider} の API キーが登録されていません。設定で登録してください。}}",
+      "CAPABILITY_KEY_INACTIVE": "{owner, select, server {サーバーの {provider} 共用キーがオフになっています。管理者がオンにする必要があります。} other {{provider} の API キーがオフになっています。設定でオンにしてください。}}",
+      "CAPABILITY_KEY_BUDGET": "サーバーの {provider} 共用キーが 1 日または 1 か月のトークン上限に達しました。",
+      "CAPABILITY_LOOKUP_FAILED": "モデルの割り当てを読み込めませんでした。しばらくしてからもう一度お試しください。",
+      "CAPABILITY_UNSUPPORTED": "このモデルはここでは使えません。",
+      "CAPABILITY_CUSTOM_ENDPOINT": "{owner, select, server {サーバーの {provider} 共用キーがカスタムアドレスを使っているため、ここでは使えません。管理者が既定のアドレスに戻す必要があります。} other {{provider} のキーがカスタムアドレスを使っているため、ここでは使えません。既定のアドレスに戻すか、別のモデルを選んでください。}}",
+      "MODEL_ID_INVALID": "モデル ID が空か、正しくありません。",
+      "MODEL_NOT_SERVED": "サーバーにないモデルです。",
+      "MODEL_TIMEOUT": "モデルが{seconds, plural, =0 {時間内} other { # 秒以内}}に応答しなかったため、割り当てませんでした。しばらくしてからもう一度試すか、別のモデルを選んでください。",
+      "MODEL_CALL_FAILED": "この API キーではモデルを使えません。サーバーの説明: {message}",
+      "TOOLS_UNSUPPORTED": "ここではツールが必要ですが、このキーではモデルがツールを使えません。",
+      "UNKNOWN_SLOT": "サーバーが認識できない割り当て先です。",
+      "SLOT_NOT_ASSIGNABLE": "ここにはモデルを割り当てられません。",
+      "ACCOUNT_INACTIVE": "無効化されたアカウントです。",
+      "ADDON_DISABLED": "この機能のアドオンがオフになっています。",
+      "ADDON_FAILED": "この機能のアドオンがサーバーで準備できていません。管理者にお問い合わせください。",
+      "ADDON_NOT_ENTITLED": "この機能を使う権限がありません。管理者にお問い合わせください。",
+      "ADDON_STATE_UNKNOWN": "この機能の状態を確認できません。しばらくしてからもう一度お試しください。",
+      "FEATURE_DISABLED": "この機能はオフになっています。",
+      "FEATURE_ADMIN_ONLY": "現在は管理者のみ使用できます。",
+      "EXEC_DISABLED": "このサーバーではコードを実行できません。",
+      "DOCKER_NOT_FOUND": "サーバーに実行環境がありません。管理者にお問い合わせください。",
+      "FOLDER_NOT_FOUND": "フォルダーが見つかりません。すでに削除された可能性があります。",
+      "EXTENSION_REQUIRED": "組織が必須として配布した拡張機能のため、削除できません。組織の管理者にお問い合わせください。",
+      "CATALOG_NOT_FOUND": "カタログが見つかりません。",
+      "MCP_CATALOG_INVALID": "カタログの内容が正しくありません。サーバーの説明: {message}",
+      "MCP_CATALOG_UNAVAILABLE": "MCP ランタイムがオフのため、カタログに追加できません。",
+      "REGISTRY_ENTRY_NOT_FOUND": "レジストリにない項目です。",
+      "REGISTRY_SYNC_DISABLED": "レジストリの同期がオフになっています。",
+      "MCP_CONNECT_FAILED": "MCP サーバーに接続できませんでした。サーバーの説明: {message}",
+      "MCP_SERVER_DISABLED": "オフにしているサーバーです。オンにしてから接続してください。",
+      "PERMISSION_DENIED": "拡張機能にネットワーク権限がないため使えません。拡張機能の画面で権限を確認してください。",
+      "DUPLICATE_DOCUMENT": "同じ内容の文書がすでにあります。",
+      "DOCUMENT_LIMIT_EXCEEDED": "プロジェクトに置ける文書数の上限を超えました。",
+      "MEMORY_LIMIT_EXCEEDED": "プロジェクトに置けるメモリ数の上限を超えました。",
+      "SPACE_LIMIT_EXCEEDED": "作成できるプロジェクト数の上限を超えました。",
+      "FAILED_VALIDATION": "対応していない形式か、ファイルの内容が形式と一致しません。",
+      "NOT_RETRYABLE": "失敗した文書だけを再試行できます。",
+      "JOB_NOT_CANCELLABLE": "すでに終わった処理のため、キャンセルできません。",
+      "REINDEX_IN_PROGRESS": "すでに再インデックス中です。",
+      "REINDEX_NOT_NEEDED": "すでに現在のモデルでインデックスされています。",
+      "AUTHENTICATION_ERROR": "ログインが必要です。",
+      "VERSION_CONFLICT": "別の場所で変更されました。読み込み直してください。",
+      "DRAFT_LIMIT_EXCEEDED": "確認待ちの下書きが多すぎます。承認または削除してから、もう一度お試しください。",
+      "LLM_PARSE_FAIL": "モデルの回答を読み取れませんでした。もう一度お試しください。",
+      "REQUEST_FAILED": "サーバーがリクエストを処理できませんでした（{status}）。{retry, select, yes {しばらくしてからもう一度お試しください。} other {}}",
+      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {選んだモデルは{kind}です。}}{accepts, select, none {このスロットには使えない種類のモデルです。} other {このスロットでは{accepts}だけを使えます。}}一覧から別のモデルを選んでください。",
+      "EMAIL_PASSWORD_REQUIRED": "メールアドレスとパスワードを入力してください。",
+      "EMAIL_INVALID": "正しいメールアドレスを入力してください。",
+      "EMAIL_ALREADY_REGISTERED": "このメールアドレスはすでに登録されています。ログインするか、別のメールアドレスを使ってください。",
+      "PASSWORD_POLICY": "{rules, select, none {パスワードが条件を満たしていません。} other {パスワードには{rules}が必要です。}}",
+      "GUARDIAN_EMAIL_REQUIRED": "{minAge, plural, =0 {登録には保護者のメールアドレスが必要です。} other {#歳未満の方の登録には、保護者のメールアドレスが必要です。}}",
+      "REGISTRATION_FAILED": "登録を完了できませんでした。もう一度お試しください。",
+      "INVALID_CREDENTIALS": "メールアドレスまたはパスワードが正しくありません。",
+      "PASSWORDS_REQUIRED": "現在のパスワードと新しいパスワードを両方入力してください。",
+      "CURRENT_PASSWORD_INCORRECT": "現在のパスワードが正しくありません。",
+      "AUTH_REQUIRED": "ログインが必要です。",
+      "ACCESS_DENIED": "権限がありません。",
+      "INVALID_FIELDS": "{fields, select, none {入力した値に正しくないものがあります。} other {次の値を確認してください: {fields}。}}",
+      "APPROVAL_NOT_FOUND": "待機中の承認リクエストがありません。すでに回答したか、期限が切れた可能性があります。",
+      "ORGANIZATION_NOT_FOUND": "組織が見つかりません。",
+      "TASK_ALREADY_RUNNING": "このタスクはすでに実行中か、順番または承認を待っています。",
+      "TASK_INSTRUCTIONS_FULL": "反映を待っている指示が多すぎます。反映されてからもう一度送ってください。",
+      "RESEARCH_SESSION_NOT_FOUND": "リサーチが見つかりません。",
+      "RESEARCH_ALREADY_RUNNING": "このリサーチはすでに実行中です。",
+      "TOO_MANY_REQUESTS": "短い時間にリクエストが多すぎました。",
+      "DAILY_CHAT_LIMIT": "{limit, plural, =0 {今日のチャットをすべて使いました。} other {今日のチャット#回をすべて使いました。}}",
+      "SKILL_MONTHLY_LIMIT": "今月作成できるスキルの上限に達しました。",
+      "QUOTA_EXCEEDED": "{quota, select, hourly {この1時間のトークン上限} weekly {今週のトークン上限} both {1時間と1週間のトークン上限} org_monthly {組織の今月のトークン予算} cost_monthly {今月の費用予算} org_cost_monthly {組織の今月の費用予算} other {利用上限}}を使い切りました。",
+      "API_KEY_LIMIT": "作成できるAPIキーの上限に達しました。使っていないキーを削除してから、もう一度お試しください。",
+      "LIVE_VIEW_LIMIT": "開いているライブ画面が多すぎます。別のウィンドウを閉じてから、もう一度お試しください。"
+    },
+    "modelKinds": {
+      "chat": "チャットモデル",
+      "embedding": "埋め込みモデル",
+      "capability": "機能専用モデル"
+    },
+    "withWait": "{message}（約{wait}後に再試行できます）",
+    "invalidValue": "{field}{issue, select, too_small {（{minimum}以上）} too_big {（{maximum}以下）} other {}}",
+    "otherValues": "その他の値",
+    "fieldNames": {
+      "name": "名前",
+      "title": "タイトル",
+      "description": "説明",
+      "content": "内容",
+      "instructions": "指示",
+      "goal": "目標",
+      "category": "カテゴリ",
+      "tags": "タグ",
+      "model": "モデル",
+      "username": "名前",
+      "email": "メールアドレス",
+      "password": "パスワード",
+      "currentPassword": "現在のパスワード",
+      "newPassword": "新しいパスワード",
+      "birthDate": "生年月日",
+      "guardianEmail": "保護者のメールアドレス"
+    },
+    "passwordRules": {
+      "length": "{minLength, plural, =0 {より多くの文字} other {#文字以上}}",
+      "uppercase": "英大文字",
+      "lowercase": "英小文字",
+      "digit": "数字",
+      "special": "記号"
+    },
+    "field": {
+      "required": "入力してください。",
+      "tooShort": "{minimum}文字以上で入力してください。",
+      "tooLong": "{maximum}文字以内で入力してください。",
+      "format": {
+        "text": "この値は使えません。別の値を入力してください。",
+        "email": "正しいメールアドレスを入力してください。",
+        "date": "日付を選び直してください。",
+        "password": "英大文字、数字、記号をそれぞれ1文字以上入れてください。"
+      }
+    }
+  },
+  "providerNames": {
+    "chatgpt": "ChatGPT（サブスクリプションでログイン）"
+  },
+  "toolResources": {
+    "count": "リソース {count} 件"
+  },
+  "modelUnavailable": {
+    "disabled": "管理者がオフにしています",
+    "license": "ライセンスにより使えません",
+    "not_served": "サーバーにありません",
+    "unreachable": "応答がありません"
   }
 }

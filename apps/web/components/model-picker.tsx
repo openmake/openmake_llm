@@ -8,6 +8,7 @@
  */
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
+import { useModelUnavailableText, type ModelAvailability } from "@/lib/model-unavailable";
 
 /** 2단계 검색 입력을 노출하는 모델 수 임계값 (OpenRouter 340개 등 대형 목록 대응) */
 const MODEL_SEARCH_THRESHOLD = 20;
@@ -19,7 +20,7 @@ export type PickerModel = {
   modelId: string;
   provider: string;
   isFree?: boolean;
-};
+} & ModelAvailability;
 
 /** provider id → 1단계 표시 라벨 (신규 provider 는 일반 처리 `🌐 {id}`) */
 const EXTERNAL_PROVIDER_LABELS: Record<string, string> = {
@@ -56,6 +57,7 @@ export function ModelPicker({
   onChange: (v: string) => void;
 }) {
   const t = useTranslations("settings");
+  const unavailableText = useModelUnavailableText();
   const [filter, setFilter] = useState("");
 
   const providerLabel = (provider: string) => modelProviderLabel(provider, t("modelGroup.local"));
@@ -117,6 +119,10 @@ export function ModelPicker({
   };
 
   const freeSuffix = t("freeSuffix");
+  const suffix = (m: PickerModel) => {
+    const unavailable = unavailableText(m);
+    return unavailable ? ` (${unavailable})` : m.isFree ? freeSuffix : "";
+  };
   return (
     <div className="flex flex-col gap-1.5">
       <select
@@ -157,7 +163,7 @@ export function ModelPicker({
             ) : (
               visible.map((m) => (
                 <option key={m.modelId} value={m.modelId}>
-                  {m.name + (m.isFree ? freeSuffix : "")}
+                  {m.name + suffix(m)}
                 </option>
               ))
             )}

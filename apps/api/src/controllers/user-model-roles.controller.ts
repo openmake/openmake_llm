@@ -29,7 +29,7 @@ import { getAuditService } from '../services/AuditService';
 import type { AuditAction } from '../config/audit-actions';
 import { createLogger } from '../utils/logger';
 import { success, internalError, unauthorized, badRequest, notFound } from '../utils/api-response';
-import { slotKindReason } from '../services/model-assignments-service';
+import { slotKindRefusal } from '../services/model-assignments-service';
 
 const log = createLogger('UserModelRolesController');
 
@@ -107,12 +107,12 @@ export function createUserModelRolesController(): Router {
             const { model } = req.body as z.infer<typeof putSchema>;
             const fullId = model.trim();
 
-            const reason = slotKindReason(role, fullId) ?? await validateModelAssignment(userId, fullId)
+            const refusal = slotKindRefusal(role, fullId) ?? await validateModelAssignment(userId, fullId)
                 // 도구 필수 슬롯(운영자 명시)의 신규·변경 배정만 — 같은 값 재저장은 통과(외부 하네스 P1, 기본 off)
                 ?? await toolContractReason({ slot: role, fullId, owner: { userId },
                     current: () => new UserModelRolesRepository(getPool()).getRoleModel(userId, role) });
-            if (reason) {
-                res.status(400).json(badRequest(reason));
+            if (refusal) {
+                res.status(400).json(badRequest(refusal.message, refusal.details));
                 return;
             }
 

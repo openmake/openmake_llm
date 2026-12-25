@@ -243,10 +243,9 @@
     "password": {
       "current": "현재 비밀번호",
       "new": "새 비밀번호",
-      "newHint": "8자 이상",
+      "newHint": "8자 이상, 영문 대문자·소문자·숫자·특수문자 각 1자 이상. 특수문자로 세는 글자: {symbols}",
       "confirm": "새 비밀번호 확인",
       "mismatch": "새 비밀번호가 일치하지 않아요.",
-      "tooShort": "새 비밀번호는 8자 이상이어야 해요.",
       "changed": "비밀번호가 변경됐어요.",
       "changeFailed": "비밀번호 변경에 실패했어요.",
       "verifyHint": "쓸 수 있는 비밀번호가 확인되지 않는 계정이에요. 소셜 로그인으로 가입했거나, 보안 조치로 이전 비밀번호가 없어진 경우예요. 소셜 로그인으로 다시 확인하면 새 비밀번호를 정할 수 있어요.",
@@ -325,7 +324,8 @@
       "failed": "바꾸지 못했습니다. 잠시 뒤 다시 시도하세요.",
       "readNotice": "고지 전문 보기",
       "noticeUnseen": "아직 고지를 확인하지 않아 신호를 모으지 않습니다."
-    }
+    },
+    "pushNotConfigured": "이 서버에 알림 키가 없어 푸시 알림을 켤 수 없어요."
   },
   "apiAccess": {
     "title": "OpenMake API 키",
@@ -1265,6 +1265,10 @@
     "outputsLabel": "산출물 {count}개",
     "noSteps": "스텝 기록이 없어요.",
     "stepsLabel": "실행 스텝 ({count})",
+    "stepNames": {
+      "deliver_first": "산출물부터 만들기",
+      "final_turn": "마무리"
+    },
     "reject": "거절",
     "approve": "승인",
     "question": "에이전트가 질문해요",
@@ -2450,7 +2454,8 @@
       "close": "닫기",
       "loadError": "설정을 불러오지 못했어요",
       "saveError": "저장하지 못했어요"
-    }
+    },
+    "idHint": "\"mcp-\"로 시작하고 영어 소문자, 숫자, 하이픈만 쓸 수 있어요"
   },
   "providerKeys": {
     "validate": "검증",
@@ -2595,6 +2600,12 @@
       "unavailable": "불가",
       "uncataloged": "카탈로그 밖",
       "external": "외부"
+    },
+    "failure": {
+      "timeout": "게이트웨이가 제때 답하지 않았어요.",
+      "http_error": "게이트웨이가 오류로 답했어요({status}).",
+      "bad_response": "게이트웨이의 답을 읽을 수 없어요.",
+      "unreachable": "게이트웨이에 연결하지 못했어요."
     }
   },
   "adminSystemSettings": {
@@ -3624,7 +3635,8 @@
     "artifactMarkupOmitted": "HTML·SVG 산출물은 본문을 담지 않아요 — 공유 문서는 텍스트만 보여 줘요.",
     "artifactUnavailable": "본문을 읽을 수 없어요.",
     "openArtifact": "열기",
-    "artifactViewerOnly": "본문은 격리된 뷰어에서 열려요 — [열기] 를 누르세요."
+    "artifactViewerOnly": "본문은 격리된 뷰어에서 열려요 — [열기] 를 누르세요.",
+    "tabTitle": "공유된 작업"
   },
   "adminOrganizations": {
     "title": "조직 관리",
@@ -3967,7 +3979,8 @@
       "failed": "런타임 실패",
       "stopping": "정지 중",
       "stopped": "정지됨"
-    }
+    },
+    "restartNote": "정지·재개를 지원하는 런타임은 켜고 끄면 바로 반영돼요. 그 밖의 런타임 등록(도구·스킬 주입·채팅 모드)은 서버를 재시작해야 반영돼요. 화면·API의 노출과 사용권은 바로 적용돼요."
   },
   "adminExtensions": {
     "orgOwner": "조직 소유",
@@ -4221,7 +4234,6 @@
     "loading": "모델 배정 불러오는 중…",
     "loadError": "모델 배정을 불러오지 못했어요.",
     "saveFailed": "모델 배정 저장에 실패했어요.",
-    "kindMismatch": "이 자리에 맞지 않는 종류의 모델이에요. 목록에서 다른 모델을 고르세요.",
     "saving": "저장하는 중…",
     "checkingModel": "모델이 응답하는지 확인하는 중…",
     "empty": "배정 가능한 슬롯이 없어요.",
@@ -4424,7 +4436,8 @@
     "deniedHint": "링크가 만료됐거나 공개 범위 밖이거나 로그인이 필요할 수 있어요.",
     "login": "로그인",
     "snapshotNote": "{date} 시점의 대화예요 — 원본 대화가 이어져도 이 화면은 바뀌지 않아요.",
-    "scope": "공개 범위: {scope}"
+    "scope": "공개 범위: {scope}",
+    "tabTitle": "공유된 대화"
   },
   "marketVerdicts": {
     "verdict": {
@@ -4656,7 +4669,9 @@
       "scopeType": "범위 종류",
       "scopeHint": {
         "agent": "에이전트 id — 이 에이전트가 맡은 요청에만 적용됩니다.",
-        "model": "모델 이름 — 이 모델이 답할 때만 적용됩니다."
+        "model": "모델 이름 — 이 모델이 답할 때만 적용됩니다. 이름을 점(.)이나 줄표(-) 앞까지만 적으면 그 모델군에 모두 맞습니다(qwen3 은 qwen3.6-35b 에도). 제공자 이름이나 latest 같은 꼬리표만 적으면 그런 모델 모두에 맞습니다.",
+        "codeAgent": "build 또는 plan — 코드 에이전트의 에이전트 이름은 이 둘뿐입니다. 다르게 적으면 아무에게도 적용되지 않습니다.",
+        "codeAgentModel": "GET /api/v1/models 가 주는 id 를 그대로 적으세요. 서버 모델 앞에 local-llm: 을 붙이면 맞지 않습니다. 0.10.0 클라이언트는 글자까지 같은 이름에만 적용합니다. 그다음 판부터는 점(.)이나 줄표(-) 앞까지만 적어도 그 모델군에 모두 맞고(qwen3 은 qwen3.6-35b 에도), 제공자 이름이나 latest 같은 꼬리표만 적으면 그런 모델 모두에 맞습니다."
       },
       "target": "도구 이름",
       "targetHint": "안내할 도구 하나의 이름을 그대로 적습니다. 지침의 맨 앞에 붙고 글자 수에 포함됩니다.",
@@ -5459,5 +5474,141 @@
     "close": "닫기",
     "outdated": "고지가 새로 바뀌었습니다. 화면을 새로 고쳐 다시 읽어 주세요.",
     "failed": "저장하지 못했습니다. 잠시 뒤 다시 시도하세요."
+  },
+  "serverErrors": {
+    "someProvider": "이 제공자",
+    "codes": {
+      "CAPABILITY_UNASSIGNED": "배정된 모델이 없어요. 설정에서 모델을 배정해 주세요.",
+      "CAPABILITY_DISABLED": "관리자가 이 서버에서 이 기능을 꺼 두었어요. 모델을 배정해도 쓸 수 없어요.",
+      "CAPABILITY_PROVIDER_UNKNOWN": "서버가 모르는 제공자이거나 모델 ID를 읽을 수 없어요.",
+      "CAPABILITY_PROVIDER_NOT_GATEWAY": "{oauth, select, yes {{provider}은(는) 로그인으로 연결돼 있어 여기에는 쓸 수 없어요. API 키로 등록하면 쓸 수 있어요.} other {이 서버에서는 {provider}의 모델을 부를 수 없어요.}}",
+      "CAPABILITY_KEY_MISSING": "{owner, select, server {서버에 {provider} 공용 키가 없어요. 관리자가 등록해야 해요.} other {{provider} API 키가 등록되어 있지 않아요. 설정에서 등록해 주세요.}}",
+      "CAPABILITY_KEY_INACTIVE": "{owner, select, server {서버의 {provider} 공용 키가 꺼져 있어요. 관리자가 켜야 해요.} other {{provider} API 키가 꺼져 있어요. 설정에서 켜 주세요.}}",
+      "CAPABILITY_KEY_BUDGET": "서버의 {provider} 공용 키가 하루 또는 한 달 토큰 상한에 닿았어요.",
+      "CAPABILITY_LOOKUP_FAILED": "모델 배정을 읽지 못했어요. 잠시 뒤 다시 시도해 주세요.",
+      "CAPABILITY_UNSUPPORTED": "이 모델은 이 자리에 쓸 수 없어요.",
+      "CAPABILITY_CUSTOM_ENDPOINT": "{owner, select, server {서버의 {provider} 공용 키가 사용자 지정 주소를 써서 여기에는 쓸 수 없어요. 관리자가 기본 주소로 바꿔야 해요.} other {{provider} 키가 사용자 지정 주소를 써서 여기에는 쓸 수 없어요. 기본 주소로 되돌리거나 다른 모델을 고르세요.}}",
+      "MODEL_ID_INVALID": "모델 ID가 비었거나 올바르지 않아요.",
+      "MODEL_NOT_SERVED": "서버에 없는 모델이에요.",
+      "MODEL_TIMEOUT": "모델이 {seconds, plural, =0 {제때} other {#초 안에}} 답하지 않아 배정하지 않았어요. 잠시 뒤 다시 시도하거나 다른 모델을 고르세요.",
+      "MODEL_CALL_FAILED": "이 API 키로는 모델을 쓸 수 없어요. 서버의 설명: {message}",
+      "TOOLS_UNSUPPORTED": "도구가 필요한 자리인데, 이 키로는 이 모델이 도구를 쓸 수 없어요.",
+      "UNKNOWN_SLOT": "서버가 모르는 배정 자리예요.",
+      "SLOT_NOT_ASSIGNABLE": "이 자리에는 모델을 배정할 수 없어요.",
+      "ACCOUNT_INACTIVE": "비활성화된 계정이에요.",
+      "ADDON_DISABLED": "이 기능의 add-on이 꺼져 있어요.",
+      "ADDON_FAILED": "이 기능의 add-on이 서버에서 준비되지 않았어요. 관리자에게 문의해 주세요.",
+      "ADDON_NOT_ENTITLED": "이 기능을 쓸 권한이 없어요. 관리자에게 문의해 주세요.",
+      "ADDON_STATE_UNKNOWN": "이 기능의 상태를 지금 확인할 수 없어요. 잠시 뒤 다시 시도해 주세요.",
+      "FEATURE_DISABLED": "이 기능은 꺼져 있어요.",
+      "FEATURE_ADMIN_ONLY": "지금은 관리자만 쓸 수 있어요.",
+      "EXEC_DISABLED": "이 서버에서는 코드를 실행할 수 없어요.",
+      "DOCKER_NOT_FOUND": "서버에 실행 환경이 없어요. 관리자에게 문의해 주세요.",
+      "FOLDER_NOT_FOUND": "폴더를 찾을 수 없어요. 이미 지웠을 수 있어요.",
+      "EXTENSION_REQUIRED": "조직이 필수로 배포한 확장이라 지울 수 없어요. 조직 관리자에게 문의해 주세요.",
+      "CATALOG_NOT_FOUND": "카탈로그를 찾을 수 없어요.",
+      "MCP_CATALOG_INVALID": "카탈로그에 넣을 내용이 올바르지 않아요. 서버의 설명: {message}",
+      "MCP_CATALOG_UNAVAILABLE": "MCP 런타임이 꺼져 있어 카탈로그에 올릴 수 없어요.",
+      "REGISTRY_ENTRY_NOT_FOUND": "레지스트리에 없는 항목이에요.",
+      "REGISTRY_SYNC_DISABLED": "레지스트리 동기화가 꺼져 있어요.",
+      "MCP_CONNECT_FAILED": "MCP 서버에 연결하지 못했어요. 서버의 설명: {message}",
+      "MCP_SERVER_DISABLED": "꺼 둔 서버예요. 켠 뒤 연결해 주세요.",
+      "PERMISSION_DENIED": "확장에 네트워크 권한이 없어 쓸 수 없어요. 확장 화면에서 권한을 확인해 주세요.",
+      "DUPLICATE_DOCUMENT": "같은 내용의 문서가 이미 있어요.",
+      "DOCUMENT_LIMIT_EXCEEDED": "프로젝트에 둘 수 있는 문서 수를 넘었어요.",
+      "MEMORY_LIMIT_EXCEEDED": "프로젝트에 둘 수 있는 메모리 수를 넘었어요.",
+      "SPACE_LIMIT_EXCEEDED": "만들 수 있는 프로젝트 수를 넘었어요.",
+      "FAILED_VALIDATION": "지원하지 않는 형식이거나, 파일 내용이 형식과 맞지 않아요.",
+      "NOT_RETRYABLE": "실패한 문서만 다시 시도할 수 있어요.",
+      "JOB_NOT_CANCELLABLE": "이미 끝난 작업이라 취소할 수 없어요.",
+      "REINDEX_IN_PROGRESS": "이미 다시 색인하는 중이에요.",
+      "REINDEX_NOT_NEEDED": "이미 지금 설정한 모델로 색인되어 있어요.",
+      "AUTHENTICATION_ERROR": "로그인이 필요해요.",
+      "VERSION_CONFLICT": "다른 곳에서 먼저 바뀌었어요. 다시 불러와 주세요.",
+      "DRAFT_LIMIT_EXCEEDED": "검토를 기다리는 초안이 너무 많아요. 초안을 승인하거나 지운 뒤 다시 시도해 주세요.",
+      "LLM_PARSE_FAIL": "모델의 답을 읽지 못했어요. 다시 시도해 주세요.",
+      "REQUEST_FAILED": "서버가 요청을 처리하지 못했어요({status}).{retry, select, yes { 잠시 뒤 다시 시도해 주세요.} other {}}",
+      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {고른 모델은 {kind}이에요. }}{accepts, select, none {이 자리에 맞지 않는 종류의 모델이에요.} other {이 자리에는 {accepts}만 쓸 수 있어요.}} 목록에서 다른 모델을 고르세요.",
+      "EMAIL_PASSWORD_REQUIRED": "이메일과 비밀번호를 입력해 주세요.",
+      "EMAIL_INVALID": "올바른 이메일 주소를 입력해 주세요.",
+      "EMAIL_ALREADY_REGISTERED": "이미 가입된 이메일이에요. 로그인하거나 다른 이메일을 써 주세요.",
+      "PASSWORD_POLICY": "{rules, select, none {비밀번호가 규칙에 맞지 않아요.} other {비밀번호에 필요한 것: {rules}.}}",
+      "GUARDIAN_EMAIL_REQUIRED": "{minAge, plural, =0 {가입하려면 법정대리인의 이메일이 필요해요.} other {만 #세 미만은 법정대리인의 이메일이 있어야 가입할 수 있어요.}}",
+      "REGISTRATION_FAILED": "가입을 마치지 못했어요. 다시 시도해 주세요.",
+      "INVALID_CREDENTIALS": "이메일이나 비밀번호가 맞지 않아요.",
+      "PASSWORDS_REQUIRED": "현재 비밀번호와 새 비밀번호를 모두 입력해 주세요.",
+      "CURRENT_PASSWORD_INCORRECT": "현재 비밀번호가 맞지 않아요.",
+      "AUTH_REQUIRED": "로그인이 필요해요.",
+      "ACCESS_DENIED": "권한이 없어요.",
+      "INVALID_FIELDS": "{fields, select, none {입력한 값 가운데 맞지 않는 것이 있어요.} other {다음 값을 확인해 주세요: {fields}.}}",
+      "APPROVAL_NOT_FOUND": "기다리는 승인 요청이 없어요. 이미 답했거나 시간이 지났을 수 있어요.",
+      "ORGANIZATION_NOT_FOUND": "조직을 찾을 수 없어요.",
+      "TASK_ALREADY_RUNNING": "이미 실행 중이거나 차례나 승인을 기다리는 작업이에요.",
+      "TASK_INSTRUCTIONS_FULL": "보낸 지시가 너무 많이 쌓였어요. 반영된 뒤 다시 보내 주세요.",
+      "RESEARCH_SESSION_NOT_FOUND": "리서치를 찾을 수 없어요.",
+      "RESEARCH_ALREADY_RUNNING": "이미 실행 중인 리서치예요.",
+      "TOO_MANY_REQUESTS": "짧은 시간에 요청이 너무 많았어요.",
+      "DAILY_CHAT_LIMIT": "{limit, plural, =0 {오늘 쓸 수 있는 채팅을 모두 썼어요.} other {오늘 쓸 수 있는 채팅 #회를 모두 썼어요.}}",
+      "SKILL_MONTHLY_LIMIT": "이번 달에 만들 수 있는 스킬을 모두 만들었어요.",
+      "QUOTA_EXCEEDED": "{quota, select, hourly {이번 시간의 토큰 한도를} weekly {이번 주의 토큰 한도를} both {시간과 주간 토큰 한도를} org_monthly {조직의 이번 달 토큰 예산을} cost_monthly {이번 달 비용 예산을} org_cost_monthly {조직의 이번 달 비용 예산을} other {사용 한도를}} 다 썼어요.",
+      "API_KEY_LIMIT": "만들 수 있는 API 키를 모두 만들었어요. 쓰지 않는 키를 지운 뒤 다시 시도해 주세요.",
+      "LIVE_VIEW_LIMIT": "열린 실시간 화면이 너무 많아요. 다른 창을 닫고 다시 시도해 주세요."
+    },
+    "modelKinds": {
+      "chat": "대화 모델",
+      "embedding": "임베딩 모델",
+      "capability": "기능 전용 모델"
+    },
+    "withWait": "{message} (약 {wait} 뒤에 다시 시도할 수 있어요)",
+    "invalidValue": "{field}{issue, select, too_small { ({minimum} 이상)} too_big { ({maximum} 이하)} other {}}",
+    "otherValues": "그 밖의 값",
+    "fieldNames": {
+      "name": "이름",
+      "title": "제목",
+      "description": "설명",
+      "content": "내용",
+      "instructions": "지침",
+      "goal": "목표",
+      "category": "분류",
+      "tags": "태그",
+      "model": "모델",
+      "username": "이름",
+      "email": "이메일",
+      "password": "비밀번호",
+      "currentPassword": "현재 비밀번호",
+      "newPassword": "새 비밀번호",
+      "birthDate": "생년월일",
+      "guardianEmail": "법정대리인 이메일"
+    },
+    "passwordRules": {
+      "length": "{minLength, plural, =0 {더 많은 글자} other {#자 이상}}",
+      "uppercase": "대문자",
+      "lowercase": "소문자",
+      "digit": "숫자",
+      "special": "특수문자"
+    },
+    "field": {
+      "required": "입력해 주세요.",
+      "tooShort": "{minimum}자 이상 입력해 주세요.",
+      "tooLong": "{maximum}자까지 입력할 수 있어요.",
+      "format": {
+        "text": "쓸 수 없는 값이에요. 다르게 입력해 주세요.",
+        "email": "올바른 이메일 주소를 입력해 주세요.",
+        "date": "날짜를 다시 골라 주세요.",
+        "password": "대문자, 숫자, 특수문자를 각각 1자 이상 넣어 주세요."
+      }
+    }
+  },
+  "providerNames": {
+    "chatgpt": "ChatGPT (구독 로그인)"
+  },
+  "toolResources": {
+    "count": "리소스 {count}개"
+  },
+  "modelUnavailable": {
+    "disabled": "관리자가 꺼 둠",
+    "license": "라이선스로 막힘",
+    "not_served": "서버에 없음",
+    "unreachable": "응답 없음"
   }
 }

@@ -31,6 +31,7 @@ import { onAgentTaskChange } from "@/lib/agent-task-change";
 import { failureNextKey } from "@/lib/agent-task-failure";
 import { isolationLabel } from "@/lib/agent-task-isolation";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 import { notify } from "@/lib/toast";
 import { taskStatusLabelKey } from "@/lib/approval-input";
 import { AGENT_TASK_DETAIL_POLL_MS, AGENT_TASK_REFRESH_DELAY_MS } from "@/lib/constants/ui-limits";
@@ -106,6 +107,7 @@ function SideCard({ title, children, className }: { title?: React.ReactNode; chi
 
 export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
   const t = useTranslations("agentTasks");
+  const errorText = useErrorText();
   const router = useRouter();
   const [detail, setDetail] = useState<{ task: ApiAgentTask; steps: ApiTaskStep[] } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -202,7 +204,7 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
       await ApiClient.post(`/api/agent-tasks/${encodeURIComponent(newId)}/resume`, {});
       router.push(agentTaskPath(newId));
     } catch (e) {
-      notify({ tone: "error", message: t("fork.failed", { error: e instanceof Error ? e.message : "" }) });
+      notify({ tone: "error", message: t("fork.failed", { error: errorText(e, "")}) });
     } finally { setForking(false); }
   }
 
@@ -219,7 +221,7 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
         reload();
       }
     } catch (err) {
-      notify({ tone: "error", message: t(failKey, { message: err instanceof Error ? err.message : t("error") }) });
+      notify({ tone: "error", message: t(failKey, { message: errorText(err, t("error"))}) });
     } finally {
       setActing(false);
     }
@@ -342,7 +344,7 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
                   await ApiClient.del(`/api/agent-tasks/${enc}`);
                   router.push("/agent-tasks");
                 } catch (err) {
-                  notify({ tone: "error", message: t("deleteFailed", { message: err instanceof Error ? err.message : t("error") }) });
+                  notify({ tone: "error", message: t("deleteFailed", { message: errorText(err, t("error"))}) });
                 } finally { setActing(false); }
               })();
             }}>
@@ -468,7 +470,7 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
                       <button
                         type="button"
                         onClick={() => void ApiClient.download(`/api/agent-tasks/${enc}/files/download?path=${encodeURIComponent(f)}`, name)
-                          .catch((e) => notify({ tone: "error", message: t("downloadFailed", { error: e instanceof Error ? e.message : "error" }) }))}
+                          .catch((e) => notify({ tone: "error", message: t("downloadFailed", { error: errorText(e, "error")}) }))}
                         className="flex min-h-10 w-full items-center gap-2.5 rounded-[var(--radius-element)] bg-surface-2 px-3 py-2.5 text-left text-sm text-fg hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
                         title={`${t("artifactDownload")} — ${f}`}
                         data-output-kind={kind}

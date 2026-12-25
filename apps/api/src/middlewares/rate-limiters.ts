@@ -4,7 +4,7 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
-import { rateLimited } from '../utils/api-response';
+import { because, rateLimited } from '../utils/api-response';
 import {
     RL_GENERAL, RL_AUTH, RL_CHAT, RL_RESEARCH, RL_UPLOAD, RL_CHUNK_UPLOAD,
     RL_WEB_SEARCH, RL_MEMORY, RL_MCP, RL_API_KEY_MGMT, RL_PUSH, RL_ADMIN,
@@ -349,7 +349,7 @@ export function createAdvancedRateLimiter(options: AdvancedRateLimiterOptions, r
                 res.setHeader('X-RateLimit-Limit', String(result.activeLimit));
                 res.setHeader('X-RateLimit-Remaining', '0');
                 res.setHeader('X-RateLimit-Reset', String(Math.ceil(result.resetAtMs / 1000)));
-                res.status(429).json(rateLimited(options.message));
+                res.status(429).json(rateLimited(options.message, because('TOO_MANY_REQUESTS', { retryAfter: result.retryAfterSeconds })));
                 return;
             }
         }

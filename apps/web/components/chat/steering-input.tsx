@@ -13,6 +13,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Send } from "lucide-react";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { STEERING_SENT_RESET_MS } from "@/lib/constants/ui-limits";
@@ -23,6 +24,7 @@ export const STEERING_CARD_MAX_HEIGHT_PX = 160;
 
 export function SteeringInput({ taskId, variant = "inline" }: { taskId?: string; variant?: "inline" | "card" }) {
   const t = useTranslations("chat");
+  const errorText = useErrorText();
   const tComposer = useTranslations("composer");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -51,7 +53,7 @@ export function SteeringInput({ taskId, variant = "inline" }: { taskId?: string;
       setSent(true);
       setTimeout(() => setSent(false), STEERING_SENT_RESET_MS);
     } catch (e) {
-      notify({ tone: "error", message: t("steering.failed", { error: e instanceof Error ? e.message : "error" }) });
+      notify({ tone: "error", message: t("steering.failed", { error: errorText(e, "error")}) });
     } finally {
       setBusy(false);
     }

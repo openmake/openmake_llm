@@ -18,8 +18,9 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
+import type { ApiErrorReasonDetails } from '@openmake/shared-types';
 import { createLogger } from './logger';
-import { error as apiError, badRequest as apiBadRequest, ErrorCodes, ApiErrorResponse } from './api-response';
+import { because, error as apiError, badRequest as apiBadRequest, ErrorCodes, ApiErrorResponse } from './api-response';
 import { QuotaExceededError } from '../errors/quota-exceeded.error';
 import { QuotaUnavailableError } from '../errors/quota-unavailable.error';
 import { ContextOverflowError } from '../errors/context-overflow.error';
@@ -87,8 +88,8 @@ export class ValidationError extends AppError {
  * Authorization error (403)
  */
 export class AuthorizationError extends AppError {
-    constructor(message: string = '권한이 없습니다') {
-        super(message, 403, true, 'AUTHORIZATION_ERROR');
+    constructor(message?: string, details: ApiErrorReasonDetails | undefined = message === undefined ? because('ACCESS_DENIED') : undefined) {
+        super(message ?? '권한이 없습니다', 403, true, 'AUTHORIZATION_ERROR', details);
     }
 }
 
@@ -141,6 +142,7 @@ export function errorHandler(
         logger.warn(`Quota exceeded: ${err.message}`, { path: req.path });
         res.set('Retry-After', String(err.retryAfterSeconds));
         res.status(429).json(apiError(ErrorCodes.RATE_LIMITED, err.message, {
+            ...because('QUOTA_EXCEEDED'),
             quotaType: err.quotaType,
             used: err.used,
             limit: err.limit,

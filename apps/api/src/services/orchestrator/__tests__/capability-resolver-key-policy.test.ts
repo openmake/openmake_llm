@@ -18,6 +18,9 @@ import type { CapabilityModelsRepository, CapabilityModelRow } from '../../../da
 import type { ExternalKeysRepository } from '../../../data/repositories/external-keys-repo';
 import type { ServerExternalKeysRepository } from '../../../data/repositories/server-external-keys-repo';
 
+/** 거절한 까닭의 글 — 코드와 값은 capability-refusal-codes.test 가 본다 */
+const refusalText = async (...args: Parameters<typeof validateCapabilityAssignment>) => (await validateCapabilityAssignment(...args))?.message ?? null;
+
 const row = (scope: string, capability: CapabilityModelRow['capability'], fullId: string, params: Record<string, string> = {}): CapabilityModelRow => ({ scope, capability, fullId, params, updatedAt: new Date() });
 function deps(o: { global?: CapabilityModelRow[]; userKey?: string | null; keyRow?: Record<string, unknown> | null; serverKey?: string | null } = {}) {
     const models = {
@@ -139,23 +142,23 @@ describe('resolveCapabilityTarget — 다른 capability 는 종전(assignment-sc
 
 describe('validateCapabilityAssignment — text.embed 전역은 서버 키 검사 생략', () => {
     it('전역 text.embed 외부 배정은 서버 키 없이 통과, 다른 capability 는 서버 키 필요', async () => {
-        expect(await validateCapabilityAssignment('__global__', 'openrouter:emb-1', deps(), 'text.embed')).toBeNull();
-        expect(await validateCapabilityAssignment('__global__', 'openrouter:tts-1', deps(), 'audio.speech')).toMatch(/서버 공용 키/);
+        expect(await refusalText('__global__', 'openrouter:emb-1', deps(), 'text.embed')).toBeNull();
+        expect(await refusalText('__global__', 'openrouter:tts-1', deps(), 'audio.speech')).toMatch(/서버 공용 키/);
     });
 
     it('전역 text.embed 도 카탈로그·게이트웨이 검사는 그대로', async () => {
-        expect(await validateCapabilityAssignment('__global__', 'nvidia:emb', deps(), 'text.embed')).toMatch(/LLM_GATEWAY_PROVIDERS/);
+        expect(await refusalText('__global__', 'nvidia:emb', deps(), 'text.embed')).toMatch(/LLM_GATEWAY_PROVIDERS/);
     });
 
     it('사용자 scope 배정 — 꺼진 키는 "꺼져 있습니다 — 켠 뒤 배정하세요" 로 거부', async () => {
         const d = deps({ keyRow: { isActive: true, enabled: false, authMethod: 'api_key', baseUrl: null } });
-        expect(await validateCapabilityAssignment('u1', 'openrouter:emb-1', d, 'text.embed')).toBe("'openrouter' API 키가 꺼져 있습니다 — 켠 뒤 배정하세요");
+        expect(await refusalText('u1', 'openrouter:emb-1', d, 'text.embed')).toBe("'openrouter' API 키가 꺼져 있습니다 — 켠 뒤 배정하세요");
         expect(d.userKeys.getByUserAndProvider).toHaveBeenCalledWith('u1', 'openrouter', { includeDisabled: true });
     });
 
     it('사용자 scope text.embed 는 종전처럼 사용자 키 필요', async () => {
-        expect(await validateCapabilityAssignment('u1', 'openrouter:emb-1', deps({ keyRow: null }), 'text.embed')).toMatch(/키를 먼저 등록/);
-        expect(await validateCapabilityAssignment('u1', 'openrouter:emb-1', deps({ userKey: 'k' }), 'text.embed')).toBeNull();
+        expect(await refusalText('u1', 'openrouter:emb-1', deps({ keyRow: null }), 'text.embed')).toMatch(/키를 먼저 등록/);
+        expect(await refusalText('u1', 'openrouter:emb-1', deps({ userKey: 'k' }), 'text.embed')).toBeNull();
     });
 });
 

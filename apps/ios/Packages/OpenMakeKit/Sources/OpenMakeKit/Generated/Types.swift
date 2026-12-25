@@ -603,6 +603,8 @@ public enum Components {
                 public var code: Swift.String
                 /// - Remark: Generated from `#/components/schemas/ApiFailure/error/message`.
                 public var message: Swift.String
+                /// 까닭의 코드와 값. 아래 경우에는 `reason` 이 있다 — 화면은 `message`(한국어) 대신 이 코드로 제 언어의 글을 만들 수 있다. 코드는 늘어날 수 있다: 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
+                ///
                 /// - Remark: Generated from `#/components/schemas/ApiFailure/error/details`.
                 public var details: OpenAPIRuntime.OpenAPIValueContainer?
                 /// Creates a new `errorPayload`.
@@ -610,7 +612,7 @@ public enum Components {
                 /// - Parameters:
                 ///   - code:
                 ///   - message:
-                ///   - details:
+                ///   - details: 까닭의 코드와 값. 아래 경우에는 `reason` 이 있다 — 화면은 `message`(한국어) 대신 이 코드로 제 언어의 글을 만들 수 있다. 코드는 늘어날 수 있다: 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
                 public init(
                     code: Swift.String,
                     message: Swift.String,
@@ -1115,8 +1117,14 @@ public enum Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ModelEntry/available`.
             public var available: Swift.Bool?
+            /// 비가용 사유의 글 — 한국어이거나 게이트웨이의 원문이다. 화면은 unavailableCode 로 제 언어의 글을 만든다
+            ///
             /// - Remark: Generated from `#/components/schemas/ModelEntry/unavailableReason`.
             public var unavailableReason: Swift.String?
+            /// 비가용 사유의 코드(available 이 false 인 서버 모델에만). 늘어날 수 있어 목록으로 고정하지 않는다 — disabled=운영자가 껐다 · license=가중치의 라이선스가 막는다 · not_served=게이트웨이에 없다 · unreachable=불러 봤지만 답하지 않았다(저절로 풀릴 수 있다). 옛 서버에는 없다
+            ///
+            /// - Remark: Generated from `#/components/schemas/ModelEntry/unavailableCode`.
+            public var unavailableCode: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ModelEntry/isFree`.
             public var isFree: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ModelEntry/pricing`.
@@ -1156,7 +1164,8 @@ public enum Components {
             ///   - roleAssignable: 대화형 자리(역할·커스텀 에이전트)에 배정할 수 있다 — `usableOnly=1` 이 남기는 모델. 옛 서버에는 없다
             ///   - capabilities:
             ///   - available: startup probe 결과 — false 면 UI dimmed
-            ///   - unavailableReason:
+            ///   - unavailableReason: 비가용 사유의 글 — 한국어이거나 게이트웨이의 원문이다. 화면은 unavailableCode 로 제 언어의 글을 만든다
+            ///   - unavailableCode: 비가용 사유의 코드(available 이 false 인 서버 모델에만). 늘어날 수 있어 목록으로 고정하지 않는다 — disabled=운영자가 껐다 · license=가중치의 라이선스가 막는다 · not_served=게이트웨이에 없다 · unreachable=불러 봤지만 답하지 않았다(저절로 풀릴 수 있다). 옛 서버에는 없다
             ///   - isFree:
             ///   - pricing:
             public init(
@@ -1170,6 +1179,7 @@ public enum Components {
                 capabilities: Components.Schemas.ModelCapabilities,
                 available: Swift.Bool? = nil,
                 unavailableReason: Swift.String? = nil,
+                unavailableCode: Swift.String? = nil,
                 isFree: Swift.Bool? = nil,
                 pricing: Components.Schemas.ModelEntry.pricingPayload? = nil
             ) {
@@ -1183,6 +1193,7 @@ public enum Components {
                 self.capabilities = capabilities
                 self.available = available
                 self.unavailableReason = unavailableReason
+                self.unavailableCode = unavailableCode
                 self.isFree = isFree
                 self.pricing = pricing
             }
@@ -1197,6 +1208,7 @@ public enum Components {
                 case capabilities
                 case available
                 case unavailableReason
+                case unavailableCode
                 case isFree
                 case pricing
             }
@@ -2543,7 +2555,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// 인증 실패 (이메일/비밀번호 불일치)
+            /// 인증 실패 (이메일/비밀번호 불일치) — details.reason 은 INVALID_CREDENTIALS
             ///
             /// - Remark: Generated from `#/paths//api/auth/login/post/responses/401`.
             ///
@@ -2845,7 +2857,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// 유효성 검사 실패
+            /// 유효성 검사 실패 — details.reason 은 INVALID_FIELDS · PASSWORD_POLICY · GUARDIAN_EMAIL_REQUIRED 등
             ///
             /// - Remark: Generated from `#/paths//api/auth/register/post/responses/400`.
             ///
@@ -2896,7 +2908,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// 이미 존재하는 이메일
+            /// 이미 존재하는 이메일 — details.reason 은 EMAIL_ALREADY_REGISTERED
             ///
             /// - Remark: Generated from `#/paths//api/auth/register/post/responses/409`.
             ///

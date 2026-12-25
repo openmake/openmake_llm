@@ -243,10 +243,9 @@
     "password": {
       "current": "Aktuelles Passwort",
       "new": "Neues Passwort",
-      "newHint": "8 Zeichen oder mehr",
+      "newHint": "8 Zeichen oder mehr, davon mindestens ein Großbuchstabe (A–Z), ein Kleinbuchstabe (a–z), eine Ziffer und ein Sonderzeichen. Als Sonderzeichen zählen: {symbols}",
       "confirm": "Neues Passwort bestätigen",
       "mismatch": "Die neuen Passwörter stimmen nicht überein.",
-      "tooShort": "Das neue Passwort muss mindestens 8 Zeichen lang sein.",
       "changed": "Passwort geändert.",
       "changeFailed": "Passwort konnte nicht geändert werden.",
       "verifyHint": "Für dieses Konto lässt sich kein nutzbares Passwort bestätigen. Sie haben sich über ein soziales Konto registriert, oder Ihr altes Passwort wurde aus Sicherheitsgründen entfernt. Bestätigen Sie Ihre Identität über die Anmeldung mit einem sozialen Konto, um ein neues Passwort festzulegen.",
@@ -325,7 +324,8 @@
       "failed": "Änderung nicht möglich. Versuchen Sie es gleich noch einmal.",
       "readNotice": "Mitteilung vollständig lesen",
       "noticeUnseen": "Ihre Signale werden noch nicht erfasst, weil Sie die Mitteilung noch nicht bestätigt haben."
-    }
+    },
+    "pushNotConfigured": "Push-Benachrichtigungen können nicht aktiviert werden, da dem Server der Benachrichtigungsschlüssel fehlt."
   },
   "apiAccess": {
     "title": "OpenMake-API-Schlüssel",
@@ -1265,6 +1265,10 @@
     "outputsLabel": "{count} Ausgabe(n)",
     "noSteps": "Keine Schrittaufzeichnungen.",
     "stepsLabel": "Schritte ({count})",
+    "stepNames": {
+      "deliver_first": "Zuerst Ergebnisdateien",
+      "final_turn": "Abschluss"
+    },
     "reject": "Ablehnen",
     "approve": "Freigeben",
     "question": "Der Agent fragt",
@@ -2450,7 +2454,8 @@
       "close": "Schließen",
       "loadError": "Einstellungen konnten nicht geladen werden",
       "saveError": "Speichern fehlgeschlagen"
-    }
+    },
+    "idHint": "Muss mit „mcp-“ beginnen und darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten"
   },
   "providerKeys": {
     "validate": "Überprüfen",
@@ -2595,6 +2600,12 @@
       "unavailable": "Nicht verfügbar",
       "uncataloged": "Nicht im Katalog",
       "external": "Extern"
+    },
+    "failure": {
+      "timeout": "Das Gateway hat nicht rechtzeitig geantwortet.",
+      "http_error": "Das Gateway hat einen Fehler gemeldet ({status}).",
+      "bad_response": "Die Antwort des Gateways konnte nicht gelesen werden.",
+      "unreachable": "Keine Verbindung zum Gateway."
     }
   },
   "adminSystemSettings": {
@@ -3624,7 +3635,8 @@
     "artifactMarkupOmitted": "HTML-/SVG-Ausgaben sind nicht enthalten — eine geteilte Seite zeigt nur Text.",
     "artifactUnavailable": "Der Inhalt konnte nicht gelesen werden.",
     "openArtifact": "Öffnen",
-    "artifactViewerOnly": "Der Inhalt wird in einem isolierten Viewer geöffnet — drücken Sie auf Öffnen."
+    "artifactViewerOnly": "Der Inhalt wird in einem isolierten Viewer geöffnet — drücken Sie auf Öffnen.",
+    "tabTitle": "Geteilte Aufgabe"
   },
   "adminOrganizations": {
     "title": "Organisationen",
@@ -3967,7 +3979,8 @@
       "failed": "Laufzeitfehler",
       "stopping": "wird angehalten",
       "stopped": "angehalten"
-    }
+    },
+    "restartNote": "Laufzeiten, die Anhalten und Fortsetzen unterstützen, folgen dem Schalter sofort. Andere Laufzeitregistrierungen (Tools, Skill-Einbindung, Chat-Modi) werden erst nach einem Serverneustart wirksam. Routenzugriff und Nutzungsrechte gelten sofort."
   },
   "adminExtensions": {
     "orgOwner": "Organisationseigen",
@@ -4221,7 +4234,6 @@
     "loading": "Modellzuweisungen werden geladen…",
     "loadError": "Modellzuweisungen konnten nicht geladen werden.",
     "saveFailed": "Die Modellzuweisung konnte nicht gespeichert werden.",
-    "kindMismatch": "Diese Art von Modell passt nicht zu diesem Slot. Wählen Sie ein anderes aus der Liste.",
     "saving": "Wird gespeichert…",
     "checkingModel": "Es wird geprüft, ob das Modell antwortet…",
     "empty": "Keine zuweisbaren Slots.",
@@ -4424,7 +4436,8 @@
     "deniedHint": "Der Link ist möglicherweise abgelaufen, außerhalb der Sichtbarkeit oder erfordert eine Anmeldung.",
     "login": "Anmelden",
     "snapshotNote": "Unterhaltung mit Stand {date} – diese Seite ändert sich nicht, wenn die ursprüngliche Unterhaltung weitergeht.",
-    "scope": "Sichtbarkeit: {scope}"
+    "scope": "Sichtbarkeit: {scope}",
+    "tabTitle": "Geteilte Unterhaltung"
   },
   "marketVerdicts": {
     "verdict": {
@@ -4656,7 +4669,9 @@
       "scopeType": "Art des Geltungsbereichs",
       "scopeHint": {
         "agent": "Agenten-ID. Gilt nur für Anfragen, die dieser Agent bearbeitet.",
-        "model": "Modellname. Gilt nur, wenn dieses Modell antwortet."
+        "model": "Modellname. Gilt nur, wenn dieses Modell antwortet. Ein Name bis vor einen Punkt oder Bindestrich passt auf die ganze Modellfamilie (qwen3 passt auch auf qwen3.6-35b). Nur ein Anbietername oder ein Tag wie latest passt auf alle Modelle, die ihn enthalten.",
+        "codeAgent": "build oder plan. Der Code-Agent hat nur diese beiden Agentennamen. Mit einem anderen Namen gilt die Anweisung für niemanden.",
+        "codeAgentModel": "Geben Sie die ID genau so ein, wie GET /api/v1/models sie liefert. Ein Servermodell mit vorangestelltem local-llm: passt nicht. Client 0.10.0 wendet Anweisungen nur bei exakt gleichem Namen an. In späteren Versionen passt ein Name bis vor einen Punkt oder Bindestrich auf die ganze Modellfamilie (qwen3 passt auch auf qwen3.6-35b), und nur ein Anbietername oder ein Tag wie latest passt auf alle Modelle, die ihn enthalten."
       },
       "target": "Tool-Name",
       "targetHint": "Geben Sie den genauen Namen des einen Tools ein, um das es geht. Er wird dem Hinweis vorangestellt und zählt zur Länge.",
@@ -5459,5 +5474,141 @@
     "close": "Schließen",
     "outdated": "Die Mitteilung wurde geändert. Laden Sie die Seite neu und lesen Sie sie noch einmal.",
     "failed": "Speichern fehlgeschlagen. Versuchen Sie es gleich noch einmal."
+  },
+  "serverErrors": {
+    "someProvider": "diesen Anbieter",
+    "codes": {
+      "CAPABILITY_UNASSIGNED": "Es ist kein Modell zugewiesen. Weisen Sie in den Einstellungen eines zu.",
+      "CAPABILITY_DISABLED": "Diese Funktion wurde auf diesem Server von der Administration deaktiviert. Eine Modellzuweisung aktiviert sie nicht.",
+      "CAPABILITY_PROVIDER_UNKNOWN": "Der Server kennt diesen Anbieter nicht oder kann die Modell-ID nicht lesen.",
+      "CAPABILITY_PROVIDER_NOT_GATEWAY": "{oauth, select, yes {{provider} ist per Anmeldung verbunden und kann hier nicht verwendet werden. Registrieren Sie dafür einen API-Schlüssel.} other {Dieser Server kann keine Modelle von {provider} aufrufen.}}",
+      "CAPABILITY_KEY_MISSING": "{owner, select, server {Auf dem Server fehlt ein gemeinsamer Schlüssel für {provider}. Er muss von der Administration hinzugefügt werden.} other {Für {provider} ist kein API-Schlüssel registriert. Fügen Sie ihn in den Einstellungen hinzu.}}",
+      "CAPABILITY_KEY_INACTIVE": "{owner, select, server {Der gemeinsame Serverschlüssel für {provider} ist deaktiviert. Er muss von der Administration aktiviert werden.} other {Ihr API-Schlüssel für {provider} ist deaktiviert. Aktivieren Sie ihn in den Einstellungen.}}",
+      "CAPABILITY_KEY_BUDGET": "Der gemeinsame Serverschlüssel für {provider} hat sein tägliches oder monatliches Token-Limit erreicht.",
+      "CAPABILITY_LOOKUP_FAILED": "Die Modellzuweisung konnte nicht gelesen werden. Versuchen Sie es gleich noch einmal.",
+      "CAPABILITY_UNSUPPORTED": "Dieses Modell kann hier nicht verwendet werden.",
+      "CAPABILITY_CUSTOM_ENDPOINT": "{owner, select, server {Der gemeinsame Serverschlüssel für {provider} verwendet eine eigene Adresse und kann hier nicht verwendet werden. Die Administration muss die Standardadresse wiederherstellen.} other {Ihr Schlüssel für {provider} verwendet eine eigene Adresse und kann hier nicht verwendet werden. Stellen Sie die Standardadresse wieder her oder wählen Sie ein anderes Modell.}}",
+      "MODEL_ID_INVALID": "Die Modell-ID ist leer oder ungültig.",
+      "MODEL_NOT_SERVED": "Dieses Modell ist auf dem Server nicht vorhanden.",
+      "MODEL_TIMEOUT": "Das Modell hat nicht {seconds, plural, =0 {rechtzeitig} one {innerhalb von # Sekunde} other {innerhalb von # Sekunden}} geantwortet und wurde nicht zugewiesen. Versuchen Sie es gleich noch einmal oder wählen Sie ein anderes Modell.",
+      "MODEL_CALL_FAILED": "Das Modell kann mit diesem API-Schlüssel nicht verwendet werden. Hinweis des Servers: {message}",
+      "TOOLS_UNSUPPORTED": "Hier werden Tools benötigt, aber das Modell kann mit diesem Schlüssel keine Tools verwenden.",
+      "UNKNOWN_SLOT": "Der Server kennt diese Zuweisungsstelle nicht.",
+      "SLOT_NOT_ASSIGNABLE": "Hier kann kein Modell zugewiesen werden.",
+      "ACCOUNT_INACTIVE": "Dieses Konto ist deaktiviert.",
+      "ADDON_DISABLED": "Das Add-on für diese Funktion ist deaktiviert.",
+      "ADDON_FAILED": "Das Add-on für diese Funktion ist auf dem Server nicht bereit. Wenden Sie sich an die Administration.",
+      "ADDON_NOT_ENTITLED": "Sie haben keinen Zugriff auf diese Funktion. Wenden Sie sich an die Administration.",
+      "ADDON_STATE_UNKNOWN": "Der Status dieser Funktion kann gerade nicht geprüft werden. Versuchen Sie es gleich noch einmal.",
+      "FEATURE_DISABLED": "Diese Funktion ist deaktiviert.",
+      "FEATURE_ADMIN_ONLY": "Derzeit können nur Administratoren diese Funktion verwenden.",
+      "EXEC_DISABLED": "Die Codeausführung ist auf diesem Server deaktiviert.",
+      "DOCKER_NOT_FOUND": "Auf dem Server fehlt die Laufzeitumgebung. Wenden Sie sich an die Administration.",
+      "FOLDER_NOT_FOUND": "Der Ordner wurde nicht gefunden. Möglicherweise wurde er gelöscht.",
+      "EXTENSION_REQUIRED": "Ihre Organisation schreibt diese Erweiterung vor, sie kann nicht entfernt werden. Wenden Sie sich an die Administration Ihrer Organisation.",
+      "CATALOG_NOT_FOUND": "Der Katalog wurde nicht gefunden.",
+      "MCP_CATALOG_INVALID": "Der Katalogeintrag ist ungültig. Hinweis des Servers: {message}",
+      "MCP_CATALOG_UNAVAILABLE": "Die MCP-Laufzeit ist deaktiviert, der Eintrag kann nicht in den Katalog aufgenommen werden.",
+      "REGISTRY_ENTRY_NOT_FOUND": "Der Eintrag ist nicht im Verzeichnis vorhanden.",
+      "REGISTRY_SYNC_DISABLED": "Die Synchronisierung des Verzeichnisses ist deaktiviert.",
+      "MCP_CONNECT_FAILED": "Keine Verbindung zum MCP-Server. Hinweis des Servers: {message}",
+      "MCP_SERVER_DISABLED": "Dieser Server ist deaktiviert. Aktivieren Sie ihn und stellen Sie dann die Verbindung her.",
+      "PERMISSION_DENIED": "Der Erweiterung fehlt die Netzwerkberechtigung. Prüfen Sie die Berechtigungen auf der Seite „Erweiterungen“.",
+      "DUPLICATE_DOCUMENT": "Ein Dokument mit demselben Inhalt ist bereits vorhanden.",
+      "DOCUMENT_LIMIT_EXCEEDED": "Dieses Projekt hat die maximale Anzahl an Dokumenten erreicht.",
+      "MEMORY_LIMIT_EXCEEDED": "Dieses Projekt hat die maximale Anzahl an Erinnerungen erreicht.",
+      "SPACE_LIMIT_EXCEEDED": "Sie haben die maximale Anzahl an Projekten erreicht.",
+      "FAILED_VALIDATION": "Der Dateityp wird nicht unterstützt oder der Inhalt passt nicht zum Typ.",
+      "NOT_RETRYABLE": "Nur fehlgeschlagene Dokumente können erneut verarbeitet werden.",
+      "JOB_NOT_CANCELLABLE": "Dieser Vorgang ist bereits beendet und kann nicht abgebrochen werden.",
+      "REINDEX_IN_PROGRESS": "Die Neuindizierung läuft bereits.",
+      "REINDEX_NOT_NEEDED": "Dieses Projekt ist bereits mit dem aktuellen Modell indiziert.",
+      "AUTHENTICATION_ERROR": "Sie müssen sich anmelden.",
+      "VERSION_CONFLICT": "Der Inhalt wurde an anderer Stelle geändert. Laden Sie ihn neu.",
+      "DRAFT_LIMIT_EXCEEDED": "Zu viele Entwürfe warten auf Prüfung. Genehmigen oder löschen Sie einige und versuchen Sie es dann erneut.",
+      "LLM_PARSE_FAIL": "Die Antwort des Modells konnte nicht gelesen werden. Versuchen Sie es erneut.",
+      "REQUEST_FAILED": "Der Server konnte die Anfrage nicht verarbeiten ({status}).{retry, select, yes { Versuchen Sie es gleich noch einmal.} other {}}",
+      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {Das gewählte Modell ist für {kind} gedacht. }}{accepts, select, none {Diese Art von Modell passt nicht zu diesem Slot.} other {Dieser Slot akzeptiert nur Modelle für {accepts}.}} Wählen Sie ein anderes aus der Liste.",
+      "EMAIL_PASSWORD_REQUIRED": "Geben Sie Ihre E-Mail-Adresse und Ihr Passwort ein.",
+      "EMAIL_INVALID": "Geben Sie eine gültige E-Mail-Adresse ein.",
+      "EMAIL_ALREADY_REGISTERED": "Für diese E-Mail-Adresse gibt es bereits ein Konto. Melden Sie sich an oder verwenden Sie eine andere Adresse.",
+      "PASSWORD_POLICY": "{rules, select, none {Das Passwort erfüllt die Anforderungen nicht.} other {Das Passwort braucht {rules}.}}",
+      "GUARDIAN_EMAIL_REQUIRED": "{minAge, plural, =0 {Für die Registrierung ist die E-Mail-Adresse eines Erziehungsberechtigten nötig.} other {Wenn Sie unter # Jahre alt sind, ist für die Registrierung die E-Mail-Adresse eines Erziehungsberechtigten nötig.}}",
+      "REGISTRATION_FAILED": "Das Konto konnte nicht erstellt werden. Versuchen Sie es noch einmal.",
+      "INVALID_CREDENTIALS": "E-Mail-Adresse oder Passwort ist falsch.",
+      "PASSWORDS_REQUIRED": "Geben Sie das aktuelle und das neue Passwort ein.",
+      "CURRENT_PASSWORD_INCORRECT": "Das aktuelle Passwort ist falsch.",
+      "AUTH_REQUIRED": "Sie müssen sich anmelden.",
+      "ACCESS_DENIED": "Sie haben keine Berechtigung.",
+      "INVALID_FIELDS": "{fields, select, none {Einige Ihrer Angaben sind ungültig.} other {Prüfen Sie diese Angaben: {fields}.}}",
+      "APPROVAL_NOT_FOUND": "Es wartet keine Genehmigungsanfrage. Sie wurde vielleicht schon beantwortet oder ist abgelaufen.",
+      "ORGANIZATION_NOT_FOUND": "Die Organisation wurde nicht gefunden.",
+      "TASK_ALREADY_RUNNING": "Diese Aufgabe läuft bereits oder wartet, bis sie an der Reihe ist oder genehmigt wird.",
+      "TASK_INSTRUCTIONS_FULL": "Es warten zu viele Anweisungen. Senden Sie weitere, sobald sie übernommen wurden.",
+      "RESEARCH_SESSION_NOT_FOUND": "Die Recherche wurde nicht gefunden.",
+      "RESEARCH_ALREADY_RUNNING": "Diese Recherche läuft bereits.",
+      "TOO_MANY_REQUESTS": "Es gab in kurzer Zeit zu viele Anfragen.",
+      "DAILY_CHAT_LIMIT": "{limit, plural, =0 {Sie haben Ihre Chats für heute aufgebraucht.} one {Sie haben Ihren # Chat für heute aufgebraucht.} other {Sie haben Ihre # Chats für heute aufgebraucht.}}",
+      "SKILL_MONTHLY_LIMIT": "Sie haben das Limit für neue Skills in diesem Monat erreicht.",
+      "QUOTA_EXCEEDED": "{quota, select, hourly {Das Token-Limit für diese Stunde ist} weekly {Das Token-Limit für diese Woche ist} both {Ihre Token-Limits für Stunde und Woche sind} org_monthly {Das Token-Budget Ihrer Organisation für diesen Monat ist} cost_monthly {Ihr Kostenbudget für diesen Monat ist} org_cost_monthly {Das Kostenbudget Ihrer Organisation für diesen Monat ist} other {Ihr Nutzungslimit ist}} aufgebraucht.",
+      "API_KEY_LIMIT": "Sie haben die Höchstzahl an API-Schlüsseln erreicht. Löschen Sie einen, den Sie nicht verwenden, und versuchen Sie es noch einmal.",
+      "LIVE_VIEW_LIMIT": "Es sind zu viele Live-Ansichten geöffnet. Schließen Sie ein anderes Fenster und versuchen Sie es noch einmal."
+    },
+    "modelKinds": {
+      "chat": "Chat",
+      "embedding": "Embeddings",
+      "capability": "einzelne Funktionen"
+    },
+    "withWait": "{message} (Wartezeit bis zum nächsten Versuch: etwa {wait})",
+    "invalidValue": "{field}{issue, select, too_small { (mindestens {minimum})} too_big { (höchstens {maximum})} other {}}",
+    "otherValues": "weitere Werte",
+    "fieldNames": {
+      "name": "Name",
+      "title": "Titel",
+      "description": "Beschreibung",
+      "content": "Inhalt",
+      "instructions": "Anweisungen",
+      "goal": "Ziel",
+      "category": "Kategorie",
+      "tags": "Tags",
+      "model": "Modell",
+      "username": "Name",
+      "email": "E-Mail",
+      "password": "Passwort",
+      "currentPassword": "aktuelles Passwort",
+      "newPassword": "neues Passwort",
+      "birthDate": "Geburtsdatum",
+      "guardianEmail": "E-Mail der Erziehungsberechtigten"
+    },
+    "passwordRules": {
+      "length": "{minLength, plural, =0 {mehr Zeichen} other {mindestens # Zeichen}}",
+      "uppercase": "einen Großbuchstaben",
+      "lowercase": "einen Kleinbuchstaben",
+      "digit": "eine Ziffer",
+      "special": "ein Sonderzeichen"
+    },
+    "field": {
+      "required": "Füllen Sie dieses Feld aus.",
+      "tooShort": "Geben Sie mindestens {minimum} Zeichen ein.",
+      "tooLong": "Geben Sie höchstens {maximum} Zeichen ein.",
+      "format": {
+        "text": "Dieser Wert ist nicht möglich. Geben Sie etwas anderes ein.",
+        "email": "Geben Sie eine gültige E-Mail-Adresse ein.",
+        "date": "Wählen Sie das Datum noch einmal aus.",
+        "password": "Verwenden Sie mindestens einen Großbuchstaben, eine Ziffer und ein Sonderzeichen."
+      }
+    }
+  },
+  "providerNames": {
+    "chatgpt": "ChatGPT (Anmeldung mit Abo)"
+  },
+  "toolResources": {
+    "count": "{count, plural, one {# Ressource} other {# Ressourcen}}"
+  },
+  "modelUnavailable": {
+    "disabled": "Von der Administration deaktiviert",
+    "license": "Durch die Lizenz gesperrt",
+    "not_served": "Nicht auf dem Server",
+    "unreachable": "Keine Antwort"
   }
 }
