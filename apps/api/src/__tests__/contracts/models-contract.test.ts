@@ -145,6 +145,14 @@ describe('Models 응답 계약', () => {
         }
     });
 
+    test('쓸 수 없는 서버 모델에만 까닭의 코드가 실리고 글은 그대로다', async () => {
+        const r = await request(app).get('/api/models');
+        const { models } = r.body.data as { models: Array<{ modelId: string; unavailableReason?: string; unavailableCode?: string }> };
+        expect(models.find((m) => m.modelId === 'local-llm:down-model')).toMatchObject({ available: false, unavailableReason: 'probe 실패', unavailableCode: 'unreachable' });
+        expect(models.filter((m) => 'unavailableCode' in m)).toHaveLength(1);
+        expectContract('/api/models', 'get', '200', r.body);
+    });
+
     test('비인증 → defaultModelSelection 은 auto', async () => {
         const r = await request(app).get('/api/models');
         expect(r.body.data.defaultModelSelection).toEqual({ saved: null, effective: 'default', status: 'auto' });

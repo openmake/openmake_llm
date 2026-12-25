@@ -21,6 +21,9 @@ import type { ExternalKeysRepository } from '../../../data/repositories/external
 import type { ServerExternalKeysRepository } from '../../../data/repositories/server-external-keys-repo';
 import type { ExecContext } from '../types';
 
+/** 거절한 까닭의 글 — 코드와 값은 capability-refusal-codes.test 가 본다 */
+const refusalText = async (...args: Parameters<typeof validateCapabilityAssignment>) => (await validateCapabilityAssignment(...args))?.message ?? null;
+
 const row = (scope: string, capability: CapabilityModelRow['capability'], fullId: string, params: Record<string, string> = {}): CapabilityModelRow => ({ scope, capability, fullId, params, updatedAt: new Date() });
 function deps(o: { user?: CapabilityModelRow[]; global?: CapabilityModelRow[]; userKey?: string | null; keyRow?: Record<string, unknown> | null; serverKey?: string | null; getThrows?: boolean } = {}) {
     const models = {
@@ -92,8 +95,8 @@ describe('resolveCapabilityTarget', () => {
         expect(t).toMatchObject({ transport: 'direct', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', endpoint: '/interactions', model: 'lyria-3.5', costOwner: 'user' });
         expect(t.headers).toEqual({ 'x-goog-api-key': 'AIza-byok' });
         // 배정 단계: lyria 가 아닌 gemini 모델은 거절
-        expect(await validateCapabilityAssignment('u1', 'gemini:gemini-2.5-flash', deps({ userKey: 'k' }), 'music.generate')).toMatch(/Lyria/);
-        expect(await validateCapabilityAssignment('u1', 'gemini:lyria-3.5', deps({ userKey: 'k' }), 'music.generate')).toBeNull();
+        expect(await refusalText('u1', 'gemini:gemini-2.5-flash', deps({ userKey: 'k' }), 'music.generate')).toMatch(/Lyria/);
+        expect(await refusalText('u1', 'gemini:lyria-3.5', deps({ userKey: 'k' }), 'music.generate')).toBeNull();
     });
 
     it('음악 생성: 게이트웨이 base + master key, 경로만 pass-through (전용 주소·겉키 없음, 2026-09-23)', async () => {
@@ -107,11 +110,11 @@ describe('resolveCapabilityTarget', () => {
     });
 
     it('validateCapabilityAssignment — 게이트웨이 미편입·키 없음 거절', async () => {
-        expect(await validateCapabilityAssignment('u1', 'nvidia:m', deps({ userKey: 'k' }))).toMatch(/LLM_GATEWAY_PROVIDERS/);
-        expect(await validateCapabilityAssignment('u1', 'openrouter:m', deps({ userKey: null, keyRow: null }))).toMatch(/키를 먼저 등록/);
-        expect(await validateCapabilityAssignment('u1', 'local-llm:img-gen')).toBeNull();
-        expect(await validateCapabilityAssignment('u1', 'openrouter:m', deps({ userKey: 'k' }), 'music.generate')).toMatch(/로컬 음악 서버/);
-        expect(await validateCapabilityAssignment('u1', 'local-llm:acestep-v15-xl-turbo', {}, 'music.generate')).toBeNull();
+        expect(await refusalText('u1', 'nvidia:m', deps({ userKey: 'k' }))).toMatch(/LLM_GATEWAY_PROVIDERS/);
+        expect(await refusalText('u1', 'openrouter:m', deps({ userKey: null, keyRow: null }))).toMatch(/키를 먼저 등록/);
+        expect(await refusalText('u1', 'local-llm:img-gen')).toBeNull();
+        expect(await refusalText('u1', 'openrouter:m', deps({ userKey: 'k' }), 'music.generate')).toMatch(/로컬 음악 서버/);
+        expect(await refusalText('u1', 'local-llm:acestep-v15-xl-turbo', {}, 'music.generate')).toBeNull();
     });
 });
 

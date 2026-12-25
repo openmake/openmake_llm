@@ -29,6 +29,7 @@ jest.mock('../../services/model-assignments-service', () => ({
 
 import express from 'express';
 import request from 'supertest';
+import { AppError, errorHandler } from '../../utils/error-handler';
 import { createModelAssignmentsController } from '../../controllers/model-assignments.controller';
 import { adminModelAssignmentsRouter } from '../admin-model-assignments.routes';
 
@@ -36,6 +37,7 @@ const app = express();
 app.use(express.json());
 app.use('/api/users/me/model-assignments', createModelAssignmentsController());
 app.use('/api/admin', adminModelAssignmentsRouter);
+app.use(errorHandler);
 
 describe('model-assignments 라우트 응답 계약', () => {
     it('사용자 GET 은 { slots, assignments, effective }', async () => {
@@ -51,6 +53,14 @@ describe('model-assignments 라우트 응답 계약', () => {
         expect(r.status).toBe(200);
         expect(r.body.data).toEqual({ assignment: { slot: 'code', fullId: 'local-llm:retired-chat-model', params: {}, updatedAt: '2026-09-24T00:00:00.000Z' } });
         expect(mockPutAssignment).toHaveBeenCalledWith(expect.objectContaining({ scope: '3', slotId: 'code', admin: false }));
+    });
+
+    it('PUT 거절은 글과 함께 까닭의 코드와 값을 error.details 로 준다', async () => {
+        const details = { reason: 'CAPABILITY_KEY_MISSING', provider: 'openrouter', keyOwner: 'user' };
+        mockPutAssignment.mockRejectedValueOnce(new AppError("'openrouter' API 키를 먼저 등록하세요", 400, true, 'ASSIGNMENT_INVALID', details));
+        const r = await request(app).put('/api/users/me/model-assignments/code').send({ model: 'openrouter:m' });
+        expect(r.status).toBe(400);
+        expect(r.body.error).toEqual({ code: 'ASSIGNMENT_INVALID', message: "'openrouter' API 키를 먼저 등록하세요", details });
     });
 
     it('사용자 DELETE 는 { deleted: true }', async () => {
