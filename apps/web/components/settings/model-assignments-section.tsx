@@ -207,7 +207,7 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
                       key={slot.id}
                       scope={scope}
                       slot={slot}
-                      models={(slot.kind === "modality" ? modalityModels : textModels).filter((m) => fitsSlot(slot, m.kind))}
+                      models={(slot.kind === "modality" ? modalityModels : textModels).filter((m) => fitsSlot(slot, m))}
                       assigned={assignments.get(slot.id)?.fullId ?? DEFAULT_VALUE}
                       eff={effective.get(slot.id)}
                       draft={draftFor(slot.id)}
