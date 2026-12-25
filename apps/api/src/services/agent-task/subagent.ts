@@ -17,6 +17,7 @@
  * @module services/agent-task/subagent
  */
 import type { LLMClient } from '../../llm';
+import { cutAttemptOf, receivedTextOf, rejectCutAnswer } from '../../llm/stream-abort';
 import type { ChatMessage, ToolCall, ToolDefinition, UsageMetrics } from '../../llm/types';
 import { getToolRuntime } from '../../runtime-ports/tool-runtime';
 import type { UserContext } from '../../tool-contract/types';
@@ -37,6 +38,7 @@ import { prefetchReadOnlyCalls } from '../tool-parallel';
 import type { SubagentTrace } from './subagent-trace';
 import { AgentTaskParked } from './types';
 import { findDanglingToolCalls } from './turn-reentry';
+import { tokensOfCutAttempt } from './turn-context';
 import { createLogger } from '../../utils/logger';
 import { detectLanguage, LANGUAGE_DISPLAY_NAMES } from '../../chat/language-policy';
 import { buildSubagentDelegationRules, SUBAGENT_FINAL_TURN_NOTICE, partialSubagentResult, getSubagentToolNotExposedNotice, getSubagentApprovalRequiredNotice } from '../../prompts/subagent-system';
@@ -153,6 +155,11 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
     ];
     // 재개: 저장된 턴은 LLM 을 다시 부르지 않고 결과 없는 호출만 이어서 실행한다(이미 끝난 호출은 대화에 결과가 있다).
     let resumeCalls: ToolCall[] | null = restored ? (findDanglingToolCalls(conversation)?.calls ?? null) : null;
+    /** 쓴 토큰 — 이 위임의 누적과 부모의 누적에 함께 넣는다. */
+    const spend = (used: number, metrics?: UsageMetrics): void => {
+        tokens += used;
+        p.onTokens?.(used, metrics);
+    };
     /** 승인 대기가 유예를 넘김 → 대화를 남기고 부모 주차. 저장 실패는 주차를 막지 않는다(재개 때 처음부터). */
     const parkHere = async (turn: number, toolName: string): Promise<never> => {
         p.trace?.record('parked', toolName); // 저장 전에 남긴다 — 체크포인트의 다음 순번에 포함
@@ -243,16 +250,24 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
                 conversation.push({ role: 'user', content: SUBAGENT_FINAL_TURN_NOTICE });
             }
             // 원장 귀속 — 부모 작업의 id 로 묶는다. 채팅 경로의 식별용 가짜 id(`__…__`)는 작업이 아니므로 싣지 않는다.
+            const tools = correcting || lastTurn ? [] : p.tools;
             const callLlm = () => client.chat(conversation, undefined, undefined, {
-                tools: correcting || lastTurn || p.tools.length === 0 ? undefined : p.tools,
+                tools: tools.length === 0 ? undefined : tools,
                 signal: p.signal,
                 think: false,
                 requestClass: 'fanout',
             });
-            const result = await (p.taskId.startsWith('__') ? callLlm() : runWithCostSession(p.taskId, callLlm));
-            const used = (result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0);
-            tokens += used;
-            p.onTokens?.(used, result.metrics);
+            let cutAnswer: Parameters<typeof cutAttemptOf>[0];
+            let result: Awaited<ReturnType<typeof callLlm>>;
+            try {
+                result = rejectCutAnswer(await (p.taskId.startsWith('__') ? callLlm() : runWithCostSession(p.taskId, callLlm)), (cut) => { cutAnswer = cut; });
+            } catch (e) {
+                // 받다가 끊긴 답의 사용량은 오지 않는다 — 부모 턴처럼 어림해 이 위임과 부모의 예산에 넣는다. 받은 것이 없으면 세지 않는다
+                const cut = cutAttemptOf(cutAnswer ?? { content: receivedTextOf(e) }, 0);
+                if (cut) spend(tokensOfCutAttempt(conversation, tools, cut));
+                throw e;
+            }
+            spend((result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0), result.metrics);
             // 위임당 고정 상한 + 부모 잔여 — 종전엔 서브가 부모의 남은 예산과 무관하게 고정 상한까지 썼다.
             if (tokens > AGENT_TASK_LIMITS.SUBAGENT_MAX_TOKENS || (p.remainingTokens !== undefined && p.remainingTokens() <= 0)) {
                 logger.warn(`[Subagent] 토큰 상한 초과 — 조기 종료 (${tokens})`);

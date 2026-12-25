@@ -5,7 +5,7 @@
  * 결정·게이트 여섯 조건·범위·만료일을 둔다. 승인한 뒤에는 넓힐지 내릴지를 가르는 적용 기록(관측·단계 변경)과 결정이 맨 위로 온다.
  * 글은 모두 `UntrustedText` 로 그린다.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, createRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
@@ -53,6 +53,28 @@ function Split({ children, aside }: { children: ReactNode; aside: ReactNode }) {
   );
 }
 
+/** 초점이 있던 것이 사라지거나 꺼졌는가 — 처음부터 초점이 없었으면(body) 아니다 */
+const lost = (at: Element): boolean => !at.isConnected || at.matches(":disabled");
+
+/**
+ * 상세의 제목 — 초점이 있던 것이 사라지거나 꺼지면 대신 받는다. 상세를 열면 누른 링크가, 결정을 마치거나 막히면 누른 단추가 그렇게 된다.
+ * 초점 없이 읽던 화면에서는 옮기지 않는다: 낭독기의 자리가 제목으로 끌려간다.
+ * 사라지기 직전의 초점은 getSnapshotBeforeUpdate 로만 읽을 수 있어 클래스다(focus·blur 는 창이 뒤에 있으면 오지 않는다).
+ */
+class Heading extends Component<{ children: ReactNode }> {
+  private readonly self = createRef<HTMLHeadingElement>();
+  private readonly take = () => { this.self.current?.focus({ preventScroll: true }); };
+  /** 창이 닫히면 창이 누른 단추로 초점을 돌려준다 — 그 단추도 그사이 사라졌거나 꺼졌을 때만 받는다 */
+  private readonly takeIfNowhere = () => { const now = document.activeElement; if (!now || now === document.body || lost(now)) this.take(); };
+  componentDidMount() { this.takeIfNowhere(); }
+  getSnapshotBeforeUpdate(): Element | null { return document.activeElement; }
+  componentDidUpdate(_: unknown, __: unknown, at: Element | null) {
+    if (!at || !lost(at)) return;
+    if (at.closest('[role="dialog"]')) setTimeout(this.takeIfNowhere, 0); else this.take();
+  }
+  render() { return <h2 ref={this.self} tabIndex={-1} className="text-lg font-semibold leading-snug text-fg">{this.props.children}</h2>; }
+}
+
 function Detail({ detail }: { detail: RsiCandidateDetail }) {
   const { t, label, date } = useRsiFormat();
   const { candidate: c, rubric, evidence, manual, evaluations, evaluation_input, gate, promotion, rejection } = detail;
@@ -64,18 +86,12 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
     setAsking(null);
     setConflict(t("actions.changed"));
   }
-  const heading = useRef<HTMLHeadingElement>(null);
-  // 목록의 링크를 누르거나 결정을 마치면 초점이 있던 것이 사라진다 — 그때만 제목으로 옮긴다. 창이나 다른 칸에 있는 초점은 건드리지 않는다
-  useEffect(() => {
-    const at = document.activeElement;
-    if (!at || at === document.body || at.matches(":disabled")) heading.current?.focus({ preventScroll: true });
-  }, [c.status, promotion?.step, promotion?.paused_at]);
   const remeasured = successorsOf(c.id, detail.lineage?.edges ?? []).find((e) => e.kind === "remeasured");
   const actions = <CandidateActions detail={detail} next={remeasured?.to.id ?? null} asking={asking} onAsk={setAsking} conflict={conflict} onConflict={setConflict} />;
   return (
     <>
       <header>
-        <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold leading-snug text-fg"><UntrustedText text={c.hypothesis} /></h2>
+        <Heading><UntrustedText text={c.hypothesis} /></Heading>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
           <CandidateStatusBadge status={c.status} /> <PausedBadge at={promotion?.paused_at} /> <OriginBadge origin={c.origin} /> <span>{label("kinds", c.kind)} · {label("surfaces", c.surface)} · #{c.id}</span>
         </div>

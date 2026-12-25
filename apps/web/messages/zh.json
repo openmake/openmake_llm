@@ -1266,8 +1266,43 @@
     "noSteps": "暂无步骤记录。",
     "stepsLabel": "执行步骤 ({count})",
     "stepNames": {
+      "plan": "计划",
+      "assistant": "回答",
+      "assistant_tool_call": "工具调用",
+      "tool_result": "工具结果",
+      "artifact": "成果文件",
+      "diff": "变更差异",
+      "steering": "新指令",
+      "plan_edit": "编辑计划",
+      "retry": "重试",
+      "thinking_downgrade": "降低推理级别",
+      "context_trim": "上下文截断",
+      "output_repetition": "输出重复",
+      "model_switch": "确认切换模型",
+      "model_fallback": "已切换模型",
+      "sandbox_wait": "等待执行环境",
+      "sandbox_unavailable": "未能准备执行环境",
+      "hitl_degrade": "审批无响应",
+      "rsi_guidance": "已应用改进指引",
       "deliver_first": "先生成成果文件",
-      "final_turn": "收尾"
+      "final_turn": "收尾",
+      "test_verify": "测试验证",
+      "spreadsheet_verify": "电子表格验证",
+      "judge": "目标判定",
+      "judge_shadow": "目标判定（未采用）",
+      "verify_skipped": "已跳过验证"
+    },
+    "stepUnnamed": "步骤",
+    "subagentSteps": {
+      "queued": "等待中",
+      "started": "开始",
+      "awaiting": "等待批准",
+      "parked": "已暂停等待批准",
+      "resumed": "已恢复",
+      "tool_call": "工具调用",
+      "tool_result": "工具结果",
+      "final": "结果",
+      "error": "错误"
     },
     "reject": "拒绝",
     "approve": "批准",
@@ -4676,9 +4711,10 @@
       "scopeType": "范围类型",
       "scopeHint": {
         "agent": "智能体 ID。仅对该智能体处理的请求生效。",
-        "model": "模型名称。仅在该模型回答时生效。名称只写到点（.）或连字符（-）之前，会匹配整个模型系列（qwen3 也匹配 qwen3.6-35b）。即使写全名称，也会匹配带有同一名称的其他模型（qwen3.6-35b 也匹配 openrouter:qwen/qwen3.6-35b:free 和 qwen3.6-35b-fp8）。只写外部提供商的名称或 latest 之类的标签，会匹配所有带有它的模型。",
+        "model": "模型名称。仅在该模型回答时生效。从模型名称开头，或紧接在冒号（:）、斜杠（/）之后开始，且后面没有紧跟字母或数字时即匹配，不区分大小写。qwen3 也匹配 qwen3.6-35b，qwen3.6-35b 也匹配 qwen/qwen3.6-35b:free 和 qwen3.6-35b-fp8。只写 latest 之类的标签，会匹配所有带有该标签的模型。智能体任务的模型名称前面不带提供商，因此不能用提供商名称选中该提供商的所有模型。openrouter 只匹配名称中含有该词的模型，例如 openrouter/auto。",
+        "chatModel": "模型名称。仅在该模型回答时生效。从模型名称开头，或紧接在冒号（:）、斜杠（/）之后开始，且后面没有紧跟字母或数字时即匹配，不区分大小写。qwen3 也匹配 local-llm:qwen3.6-35b，qwen3.6-35b 也匹配 openrouter:qwen/qwen3.6-35b:free 和 local-llm:qwen3.6-35b-fp8。只写 openrouter、local-llm 之类的提供商名称或 latest 之类的标签，会匹配所有带有它的模型。",
         "codeAgent": "build 或 plan。代码智能体只有这两个智能体名称，写成其他名称则对任何人都不生效。",
-        "codeAgentModel": "请原样填写 GET /api/v1/models 返回的 ID。在服务器模型前加上 local-llm: 将无法匹配。0.10.0 客户端仅在名称完全相同时生效。之后的版本中，名称只写到点（.）或连字符（-）之前，会匹配整个模型系列（qwen3 也匹配 qwen3.6-35b），即使写全名称，也会匹配带有同一名称的其他模型（qwen3.6-35b 也匹配 openrouter:qwen/qwen3.6-35b:free 和 qwen3.6-35b-fp8）。只写外部提供商的名称或 latest 之类的标签，会匹配所有带有它的模型。"
+        "codeAgentModel": "请原样填写 GET /api/v1/models 返回的 ID。在服务器模型前加上 local-llm: 将无法匹配。0.10.0 客户端仅在名称完全相同时生效。之后的版本中，从 ID 开头，或紧接在冒号（:）、斜杠（/）之后开始，且后面没有紧跟字母或数字时即匹配，不区分大小写。qwen3 也匹配 qwen3.6-35b，qwen3.6-35b 也匹配 openrouter:qwen/qwen3.6-35b:free 和 qwen3.6-35b-fp8。只写外部提供商的名称或 latest 之类的标签，会匹配所有带有它的模型。"
       },
       "target": "工具名称",
       "targetHint": "请准确填写所针对的一个工具的名称。它会附在指引的开头，并计入字数。",
@@ -4974,7 +5010,9 @@
       "reasonPlaceholder": "为什么这样决定",
       "reasonHint": "必填，会保留在审计日志中。",
       "cancel": "取消",
-      "failed": "处理失败。"
+      "failed": "处理失败。",
+      "late": "响应时间较长。操作可能已经完成，请关闭对话框并确认当前状态。",
+      "close": "关闭"
     },
     "refused": {
       "critic_unavailable": "评审模型没有响应，因此未保存任何内容。请稍后重试。",
@@ -5677,6 +5715,7 @@
     "disabled": "管理员已关闭",
     "license": "受许可证限制",
     "not_served": "服务器上没有",
-    "unreachable": "没有响应"
+    "unreachable": "没有响应",
+    "unsupported_kind": "不支持分配的类型"
   }
 }

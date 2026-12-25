@@ -93,6 +93,16 @@ export const RL_CHAT_READ = {
 } as const;
 
 /**
+ * 익명 대화 이어받기(`POST /api/chat/sessions/claim`) — 웹이 로그인한 화면을 불러올 때마다 한 번 부른다. 전송(RL_CHAT)과 따로 센다.
+ * 남의 익명 대화 id 를 대입해 보는 것을 막는 한도이기도 해 읽기(RL_CHAT_READ)보다 낮게 둔다. 비로그인은 어차피 401 이라 더 낮다.
+ */
+export const RL_SESSION_CLAIM = {
+    windowMs: WINDOW_1M,
+    ipLimit: Number(process.env.RL_SESSION_CLAIM_IP) || 30,
+    userLimit: Number(process.env.RL_SESSION_CLAIM_USER) || 60,
+} as const;
+
+/**
  * 메시지 첨부 이미지 받기(225 — `GET /api/chat/sessions/:sid/messages/:mid/images/:n`). 다시 연 대화의 썸네일이라 한 화면에서
  * 수십 건이 한꺼번에 나간다 — 채팅 예산(RL_CHAT)에서 빼고 따로 센다(썸네일 때문에 채팅 전송이 429 로 막히지 않게).
  * 이미지는 로그인 사용자 대화에만 있어 IP 예산(비로그인 — 어차피 403)은 작게 둔다.
@@ -267,6 +277,19 @@ export const RL_API_KEY_MGMT = {
 } as const;
 
 /**
+ * 리미터가 API 키를 찾아보는 일의 한도(middlewares/known-api-key).
+ * TTL_MS: 찾은 결과를 기억하는 시간이자 모르는 키를 세는 창, 살아 있는 키의 목록을 다시 읽는 간격 — 끈 키가 제 몫을 더 갖는 시간의 상한이기도 하다.
+ * UNKNOWN_PER_IP: 창마다 한 IP 가 모르는 키로 일으킬 수 있는 조회 수(살아 있는 키는 세지 않는다). MAX_ENTRIES: 기억하는 키·IP 의 수, 읽어 두는 목록의 길이.
+ * LIST_RETRY_MS: 목록을 읽지 못했을 때 다시 읽기까지 물러서는 시간.
+ */
+export const API_KEY_LOOKUP = {
+    TTL_MS: WINDOW_1M,
+    LIST_RETRY_MS: 10_000,
+    UNKNOWN_PER_IP: 20,
+    MAX_ENTRIES: 5_000,
+} as const;
+
+/**
  * API 키 값 다시 확인 레이트 리밋 — 사용자당 짧은 창. 비밀번호 실패 횟수는 아래 REAUTH 가 따로 센다.
  */
 export const RL_API_KEY_REVEAL = {
@@ -369,6 +392,7 @@ const _windowMsInvariant = [
     { name: 'RL_AUTH_REFRESH', cfg: RL_AUTH_REFRESH },
     { name: 'RL_CHAT', cfg: RL_CHAT },
     { name: 'RL_CHAT_READ', cfg: RL_CHAT_READ },
+    { name: 'RL_SESSION_CLAIM', cfg: RL_SESSION_CLAIM },
     { name: 'RL_MESSAGE_IMAGES', cfg: RL_MESSAGE_IMAGES },
     { name: 'RL_RESEARCH', cfg: RL_RESEARCH },
     { name: 'RL_AGENT_TASK', cfg: RL_AGENT_TASK },

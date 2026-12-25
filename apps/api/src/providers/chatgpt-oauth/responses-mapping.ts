@@ -181,6 +181,8 @@ export class ResponsesStreamCollector {
     private usage: UsageMetrics = {};
     private finishReason: ChatStreamResult['finishReason'] = 'stop';
     private failure: string | null = null;
+    /** 답의 끝을 알리는 이벤트를 받았는가 */
+    private ended = false;
 
     /** 도구 이름 정규화 코덱 — 응답의 tool call 이름을 원래 이름으로 되돌린다 */
     constructor(private readonly codec?: ToolNameCodec) {}
@@ -241,6 +243,7 @@ export class ResponsesStreamCollector {
             }
             case 'response.completed':
             case 'response.incomplete': {
+                this.ended = true;
                 const usage = event.response?.usage;
                 const cached = readCachedPromptTokens(usage);
                 this.usage = {
@@ -270,6 +273,24 @@ export class ResponsesStreamCollector {
         return this.failure;
     }
 
+    private toolText(): string {
+        return [...this.toolBuffers.values()].map((buf) => buf.name + buf.jsonBuffer).join('');
+    }
+
+    /** 지금까지 받은 글·추론·도구 호출 조각 — 도중에 실패한 호출이 쓴 토큰을 어림할 때 쓴다 */
+    receivedText(): string {
+        return this.thinking + this.content + this.toolText();
+    }
+
+    /**
+     * finishReason 은 도구 호출이나 중단이 있으면 길이 상한을 가리고, 중단이면 답이 다 왔는지도 가린다. 이 API 에는 finish_reason 이 없어
+     * 그 둘만 다른 어댑터와 같은 이름으로 싣는다. 정상 종료는 싣지 않는다 — 끝 이유를 아는 모델에만 켜지는 동작이 따라 켜진다.
+     */
+    private upstreamEnd(aborted: boolean, calledTools: boolean): { upstreamFinishReason?: string } {
+        if (this.finishReason === 'length') return { upstreamFinishReason: 'length' };
+        return aborted && this.ended ? { upstreamFinishReason: calledTools ? 'tool_calls' : 'stop' } : {};
+    }
+
     finalize(callbacks: ChatStreamCallbacks, aborted: boolean): ChatStreamResult {
         const toolCalls: NonNullable<ChatStreamResult['toolCalls']> = [];
         for (const buf of this.toolBuffers.values()) {
@@ -297,11 +318,13 @@ export class ResponsesStreamCollector {
             ...(this.thinking ? { thinking: this.thinking } : {}),
             ...(toolCalls.length > 0 ? { toolCalls } : {}),
             usage: this.usage,
+            ...(aborted && toolCalls.length > 0 && { cutToolText: this.toolText() }),
             finishReason: aborted
                 ? 'aborted'
                 : toolCalls.length > 0
                     ? 'tool_calls'
                     : this.finishReason,
+            ...this.upstreamEnd(aborted, toolCalls.length > 0),
         };
     }
 }

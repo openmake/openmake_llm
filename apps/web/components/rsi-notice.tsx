@@ -9,7 +9,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { anotherModalOpen, Button, Dialog } from "@/components/ui/primitives";
-import { useErrorText } from "@/lib/error-text";
+import { useRequestErrorText } from "@/lib/error-text";
 import { RSI_NOTICE_VERSION, RsiCollectionApi, rsiRefusalCode, rsiKeys, type RsiCollection } from "@/lib/rsi-admin";
 import { useAppStore } from "@/lib/store";
 import { notify } from "@/lib/toast";
@@ -39,12 +39,16 @@ export function useRsiCollection() {
   const client = useQueryClient();
   const queryKey = [...rsiKeys.collection, userId];
   const { data } = useQuery({ queryKey, queryFn: RsiCollectionApi.get });
-  const save = async (next: RsiCollection) => {
+  const save = (next: RsiCollection) => {
+    // 앞서 시작한 다시 읽기가 늦게 와서 방금 저장한 값을 덮지 않게 한다
+    void client.cancelQueries({ queryKey });
     client.setQueryData(queryKey, next);
-    // 수집을 끄거나 고지를 보면 카나리에 참여할 수 있는지가 달라진다
-    await client.invalidateQueries({ queryKey: rsiKeys.canary });
+    // 수집을 끄거나 고지를 보면 카나리에 참여할 수 있는지가 달라진다. 다시 읽기를 기다리지 않는다 — 읽기가 멎으면 저장을 마친 창도 닫히지 않는다
+    void client.invalidateQueries({ queryKey: rsiKeys.canary });
   };
-  return { data, save };
+  /** 답을 못 받은 저장도 서버에서는 끝났을 수 있다 — 화면의 값을 서버에 맞춘다 */
+  const reread = () => { void client.invalidateQueries({ queryKey }); };
+  return { data, save, reread };
 }
 
 /** 워크스페이스의 고지 자리 — 서버가 띄우라고 할 때만, 이 화면이 가진 글이 지금 판일 때만 띄운다 */
@@ -76,9 +80,9 @@ export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () =>
   const t = useTranslations("rsiNotice");
   const settings = useTranslations("settings");
   const format = useFormatter();
-  const errorText = useErrorText();
+  const errorText = useRequestErrorText();
   const isAdmin = useAppStore((s) => s.auth.currentUser?.role) === "admin";
-  const { data, save } = useRsiCollection();
+  const { data, save, reread } = useRsiCollection();
   const [full, setFull] = useState(startFull);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -106,26 +110,31 @@ export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () =>
       if (turnOff) {
         const off = await RsiCollectionApi.set(false);
         latest = off;
-        await save(off);
+        save(off);
         notify({ tone: "success", message: settings("rsiCollection.turnedOff", { count: format.number(off.deleted ?? 0) }) });
       }
-      await save(await RsiCollectionApi.markNoticeSeen());
+      save(await RsiCollectionApi.markNoticeSeen());
       onClose();
     } catch (e) {
       const code = rsiRefusalCode(e);
       if (code === "notice_off") {
         // 읽는 사이에 관리자가 고지를 껐다 — 적을 것이 없으니 닫는다
-        await save({ ...latest, notice_enabled: false, notice_due: false });
+        save({ ...latest, notice_enabled: false, notice_due: false });
         onClose();
         return;
       }
+      // 판이 바뀌었으면 다시 읽지 않는다 — 이 화면의 글은 띄울 것이 아니게 되어, 새로 고치라는 안내까지 창과 함께 사라진다
+      if (code !== "notice_outdated") reread();
       setError(code === "notice_outdated" ? t("outdated") : errorText(e, t("failed")) || t("failed"));
       setSaving(false);
     }
   };
 
+  /** 보내는 동안에는 닫지 않는다 — 실패하면 그 까닭을 볼 창이 없어진다. 답이 없으면 요청이 끊기며 풀린다 */
+  const dismiss = () => { if (!saving) onClose(); };
+
   return (
-    <Dialog open onClose={onClose} title={t("title")} className="max-w-lg">
+    <Dialog open onClose={dismiss} title={t("title")} className="max-w-lg">
       {/* 첫 초점은 단추가 아니라 글이 받는다 — 입력하던 Enter 가 동의가 되지 않게 */}
       <div tabIndex={0} role="region" aria-label={t("title")} className="max-h-[60dvh] space-y-3 overflow-y-auto text-sm text-fg-2 outline-offset-2">
         <p>{t("intro")}</p>

@@ -8,6 +8,7 @@ import type { Dispatch, SetStateAction } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
+import { CLIENT_TIMING } from "@/lib/config";
 import { isRsiConflict, RsiAdminApi, rsiKeys, type RsiAction, type RsiActionState, type RsiCandidateDetail } from "@/lib/rsi-admin";
 import { notify } from "@/lib/toast";
 import { candidateHref } from "./candidate-queue";
@@ -18,6 +19,8 @@ const BEFORE_APPROVAL: readonly RsiAction[] = ["critique", "approve", "remeasure
 const AFTER_APPROVAL: readonly RsiAction[] = ["resume", "advance", "rollback", "demote"];
 /** 되돌릴 수 없거나 적용을 멈추는 일 */
 const DANGER: readonly RsiAction[] = ["reject", "demote"];
+/** 비평 모델을 부를 수 있어 답이 1분까지 걸리는 결정 */
+const CRITIQUES: readonly RsiAction[] = ["critique", "judge"];
 /** 본 내용의 지문을 받지 못했다 — 서버의 코드가 아니라 화면이 막는 까닭이다 */
 const NO_REVIEW_HASH = "no_review_hash";
 /** 관리자가 먼저 할 일이 있는 까닭 — 눈에 띄게 적는다 */
@@ -140,6 +143,7 @@ export function CandidateActions({ detail, next, asking, onAsk, conflict, onConf
           }
           confirmLabel={nameOf(asking.action, asking.to)}
           danger={DANGER.includes(asking.action)}
+          waitMs={CRITIQUES.includes(asking.action) ? CLIENT_TIMING.RSI_CRITIQUE_WAIT_MS : undefined}
           onClose={() => onAsk(null)}
           onConfirm={run}
         />

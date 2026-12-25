@@ -744,7 +744,7 @@ export function ArtifactPanel() {
               type="button"
               onClick={() => setCommentsOpen((v) => !v)}
               aria-pressed={commentsOpen}
-              className={cn(BAR_BTN, commentsOpen && "bg-accent-soft text-accent hover:bg-accent-soft hover:text-accent")}
+              className={cn(BAR_BTN, commentsOpen && "bg-accent-soft text-accent ring-1 ring-inset ring-accent hover:bg-accent-soft hover:text-accent")}
             >
               <MessageSquare aria-hidden className="h-3.5 w-3.5" />
               <span className="@max-[23rem]:sr-only">{t("comments.toggle")}</span>

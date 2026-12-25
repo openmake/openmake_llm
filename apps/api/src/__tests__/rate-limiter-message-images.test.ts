@@ -16,13 +16,14 @@ import { RL_CHAT, RL_CHAT_READ, RL_MESSAGE_IMAGES } from '../config/rate-limits'
 const { chatLimiter } = require('../middlewares/rate-limiters');
 const { messageImageLimiter, skipMessageImageReads } = require('../middlewares/message-image-limiter');
 const { countChatReadsApart } = require('../middlewares/chat-read-limiter');
+const { countSessionClaimsApart } = require('../middlewares/session-claim-limiter');
 
 const IMAGE = '/api/chat/sessions/s-1/messages/7/images/0';
 
 function makeApp() {
     const app = express();
     app.set('trust proxy', true);
-    app.use('/api/chat', skipMessageImageReads(countChatReadsApart(chatLimiter)));
+    app.use('/api/chat', skipMessageImageReads(countChatReadsApart(countSessionClaimsApart(chatLimiter))));
     app.get('/api/chat/sessions/:sid/messages/:mid/images/:n', messageImageLimiter, (_req, res) => res.json({ ok: true }));
     app.get('/api/chat/sessions', (_req, res) => res.json({ ok: true }));
     app.post('/api/chat', (_req, res) => res.json({ ok: true }));
@@ -63,7 +64,7 @@ describe('메시지 첨부 이미지 레이트 리밋(225)', () => {
 
     test('앱 미들웨어 설정이 채팅 리미터를 이 앞단으로 감싼다', () => {
         const src = readFileSync(path.join(__dirname, '../middlewares/setup.ts'), 'utf8');
-        expect(src).toContain("app.use('/api/chat', skipMessageImageReads(countChatReadsApart(chatLimiter)));");
+        expect(src).toContain("app.use('/api/chat', skipMessageImageReads(countChatReadsApart(countSessionClaimsApart(chatLimiter))));");
         expect(src).not.toContain("app.use('/api/chat', chatLimiter);");
         const route = readFileSync(path.join(__dirname, '../routes/chat-message-images.routes.ts'), 'utf8');
         expect(route).toMatch(/\.get\('\/:sessionId\/messages\/:messageId\/images\/:index', messageImageLimiter,/);

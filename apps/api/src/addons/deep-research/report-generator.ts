@@ -6,7 +6,7 @@
  * @module services/deep-research/report-generator
  */
 
-import { type LLMClient } from '../../llm';
+import { isCutAnswer, type LLMClient } from '../../llm';
 import { RESEARCH_DEFAULTS, RESEARCH_TIMEOUTS } from './config';
 import { RESEARCH_TEMPERATURES } from './config';
 import type { SearchResult } from '../../tools/web-search';
@@ -210,7 +210,18 @@ export async function generateReport(params: {
         // base64 노출을 방지하고, 본문 [출처 N] 인용과 번호를 일치시킨다.
         const rawContent = response.content;
         const refIdx = rawContent.indexOf(`## ${h.references}`);
-        const reportBody = (refIdx >= 0 ? rawContent.slice(0, refIdx) : rawContent).trimEnd();
+        let reportBody = (refIdx >= 0 ? rawContent.slice(0, refIdx) : rawContent).trimEnd();
+
+        // 시간 상한이 끊은 스트림은 오류 없이 받은 데까지 돌아오고(llm/stream-abort), 길이 상한에 잘린 것도 정상 응답이다.
+        // 받은 내용은 쓰되 끝까지 쓰지 못했다고 알린다. 본문을 하나도 받지 못했으면 아래 대체 보고서로 간다.
+        // 참고문헌까지 쓰고 잘렸으면 빠진 것이 없다(참고문헌은 코드가 다시 만든다).
+        const cutBy = refIdx >= 0 ? null : isCutAnswer(response) ? '시간 상한' : response.metrics?.finish_reason === 'length' ? '길이 상한' : null;
+        if (cutBy) {
+            if (!reportBody.trim()) throw new Error(`본문을 받기 전에 ${cutBy}에 닿음`);
+            logger.warn(`[DeepResearch] 보고서가 ${cutBy}에 잘림 — 받은 ${reportBody.length}자까지 쓰고 알림`);
+            // 코드 블록 안에서 잘렸으면 닫는다 — 뒤에 붙는 참고문헌이 코드로 보이지 않게
+            if ((reportBody.match(/^\s*```/gm)?.length ?? 0) % 2 === 1) reportBody += '\n```';
+        }
         const content = `${reportBody}\n\n## ${h.references}\n\n${buildReferencesBlock(uniqueSources, h.references)}`;
 
         // 마크다운 섹션 파싱 — ## 헤더 기반 분할 (regex보다 안정적)
@@ -238,7 +249,7 @@ export async function generateReport(params: {
             sessionId,
             stepNumber: RESEARCH_STEP_NUMBERS.REPORT,
             stepType: 'report',
-            query: '최종 보고서 생성',
+            query: cutBy ? `최종 보고서 생성 (${cutBy}에 잘림)` : '최종 보고서 생성',
             result: summary.slice(0, TRUNCATION.RESEARCH_SUMMARY_MAX),
             status: 'completed'
         });
@@ -282,7 +293,7 @@ export async function generateReport(params: {
             logger.warn(`[DeepResearch] 인용 검증 스킵(오류): ${verifyErr instanceof Error ? verifyErr.message : String(verifyErr)}`);
         }
 
-        return { summary: content, keyFindings };
+        return { summary: cutBy ? `> ${getResearchMessage('reportCut', config.language)}\n\n${content}` : content, keyFindings };
     } catch (error) {
         logger.error(`[DeepResearch] 보고서 생성 실패: ${error instanceof Error ? error.message : String(error)}`);
         // fallback: 합성 결과를 간단한 보고서 형태로 조합 (참고문헌도 코드 마크다운 링크 사용)

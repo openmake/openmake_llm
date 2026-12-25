@@ -8,6 +8,8 @@
 jest.mock('../config', () => ({
     getConfig: () => ({ storageBackend: 'memory', redisUrl: '', trustedProxies: [] }),
 }));
+// 살아 있는 키인지는 DB 를 읽는다(known-api-key-limiter.test) — 여기서는 형식이 맞는 키를 살아 있는 것으로 본다
+jest.mock('../middlewares/known-api-key', () => ({ isKnownApiKey: async (key: string) => /^omk_live_[a-f0-9]{16,}$/.test(key) }));
 // 리미터의 신원 해석이 어떤 토큰에 JWT 검증을 시도하는지 관찰한다
 const mockVerifyToken = jest.fn(async (_token: string): Promise<unknown> => null);
 jest.mock('../auth/auth-core', () => ({

@@ -16,6 +16,7 @@ import { AgentTaskAbort } from './types';
 import { AGENT_TASK_TURN_LOOP } from '../../config/agent-task-turn-loop';
 import { detectOutputRepetition, cutRepeatedOutput, goalRequestsRepetition } from './output-repetition';
 import { recoverTextToolCalls } from './text-tool-calls';
+import type { CutAttempt } from '../../llm/stream-abort';
 import { getContextTrimNote, getTransientRetryNote, getOutputRepetitionNote } from '../../prompts/agent-task-turn-loop';
 import type { ChatMessage, ToolDefinition } from '../../llm/types';
 
@@ -48,6 +49,8 @@ interface TurnCallInput {
     finalTurn: boolean;
     /** 이 호출에서 생긴 일을 단계 기록으로 남기는 훅(stepType, 본문) — 일시적 오류 재시도·컨텍스트 절단·출력 반복·추론 강등·외부 무응답 폴백. 동기 호출, 실패해도 호출을 막지 않을 것. */
     onNote?: (stepType: string, note: string) => void;
+    /** 답을 받다가 끝나지 못한 시도 — role-client 의 같은 이름 훅 */
+    onCutAttempt?: (cut: CutAttempt) => Error | undefined;
     /** 작업 계획 단계 — 끝나지 않은 단계가 있으면 이 턴은 도구가 필수다(외부 하네스 P1, 도구 목록 길이로 정하지 않는다) */
     plan?: ReadonlyArray<{ status: string }>;
 }
@@ -85,7 +88,7 @@ export async function callAgentTurnWithBudget(p: TurnCallInput): Promise<TurnCal
     try {
         const result = await chatTurnWithRoleFallback(p.roleState, {
             conversation: p.conversation, tools: p.tools, signal: callSignal,
-            taskId: p.taskId, userId: p.userId, onToken,
+            taskId: p.taskId, userId: p.userId, onToken, onCutAttempt: p.onCutAttempt,
             // 도구 턴만 호출당 상한을 건다 — 마무리 턴은 장문 생성이라 위의 최소 보장을 따른다.
             callTimeoutMs: p.finalTurn ? undefined : AGENT_TASK_LIMITS.TURN_CALL_TIMEOUT_MS,
             // 도구 턴은 청크가 끊긴 호출을 상한 전에 끊는다(무응답 감시) — 0 이면 끔.

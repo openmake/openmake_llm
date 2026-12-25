@@ -193,7 +193,7 @@ function CostEstimateSection() {
               className={cn(
                 "rounded-md border px-2.5 py-1 text-xs transition",
                 gran === key
-                  ? "border-accent bg-accent-soft text-accent"
+                  ? "border-accent! bg-accent-soft text-accent"
                   : "border-border text-muted hover:text-fg",
               )}
             >
@@ -525,7 +525,7 @@ export default function UsagePage() {
                               {fmtNum(tokens, locale)}
                             </span>
                             <div
-                              className="w-full rounded-t bg-accent-soft transition group-hover:bg-accent"
+                              className="w-full rounded-t bg-accent/75 transition group-hover:bg-accent"
                               style={{ height: `${pct}%` }}
                             />
                             <span className="font-mono text-[9px] text-faint">

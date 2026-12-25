@@ -30,6 +30,7 @@ import {
     buildFullModelId,
 } from '../i-provider';
 import { ProviderError } from '../provider-errors';
+import { withReceivedText } from '../../llm/stream-abort';
 import { createLogger } from '../../utils/logger';
 import { createPinnedFetch } from '../../security/ssrf-guard';
 import { createStallWatchdog } from '../stream-stall-watchdog';
@@ -293,6 +294,7 @@ export class ChatGPTOAuthProvider implements IProvider {
             ...(opts.abortSignal ? { callerSignal: opts.abortSignal } : {}),
         });
 
+        const collector = new ResponsesStreamCollector(codec);
         try {
             const requestParams = {
                 model: opts.modelId,
@@ -315,7 +317,6 @@ export class ChatGPTOAuthProvider implements IProvider {
                 { maxRetries: 0, signal: watchdog.signal },
             );
 
-            const collector = new ResponsesStreamCollector(codec);
             for await (const event of stream as unknown as AsyncIterable<ResponsesStreamEvent>) {
                 watchdog.touch();
                 if (aborted) break;
@@ -337,9 +338,9 @@ export class ChatGPTOAuthProvider implements IProvider {
             const phase = watchdog.stalled();
             if (phase) {
                 logger.warn(`[ExternalStream] stall phase=${phase} waited=${watchdog.waitedMs()} provider=${this.id} model=${opts.modelId}`);
-                throw new ProviderError('UPSTREAM_TIMEOUT', `ChatGPT(Codex) 무응답 시한 초과 (${phase})`, err);
+                throw withReceivedText(new ProviderError('UPSTREAM_TIMEOUT', `ChatGPT(Codex) 무응답 시한 초과 (${phase})`, err), collector.receivedText());
             }
-            throw mapChatGPTError(err);
+            throw withReceivedText(mapChatGPTError(err), collector.receivedText());
         } finally {
             watchdog.dispose();
         }

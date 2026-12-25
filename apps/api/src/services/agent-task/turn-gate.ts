@@ -22,7 +22,7 @@ import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import { memorySaveExposed } from './memory-save-tool';
 import { MEMORY_SAVE_TOOL_NAME } from '../../config/agent-task-skill-memory';
 import { AGENT_TASK_LONG_RUNNING } from '../../config/agent-task-long-running';
-import type { ContinuationReason } from './types';
+import { AgentTaskAbort, TurnFinalizeNeeded, type ContinuationReason } from './types';
 
 const logger = createLogger('AgentTaskService');
 
@@ -75,13 +75,13 @@ interface TurnGateResult {
     stepNumber: number;
 }
 
-/** PURE: 상한이 다가오는가 — 토큰·턴·시간 가운데 DELIVER_FIRST_RATIO 를 넘은 것. 턴은 이번 실행이 쓴 몫만 센다(재개는 앞 실행의 턴을 이어받는다). */
-function nearingLimit(p: TurnGateInput, budgetTokens: number): string | null {
-    const ratio = AGENT_TASK_LIMITS.DELIVER_FIRST_RATIO;
+/** PURE: 상한이 다가오는가 — 토큰·턴·시간 가운데 산출 턴 비율(토큰은 DELIVER_FIRST_TOKEN_RATIO)을 넘은 것과 그 비율. 턴은 이번 실행이 쓴 몫만 센다(재개는 앞 실행의 턴을 이어받는다). */
+function nearingLimit(p: TurnGateInput, budgetTokens: number): { limit: string; ratio: number } | null {
+    const { DELIVER_FIRST_RATIO: ratio, DELIVER_FIRST_TOKEN_RATIO: tokenRatio } = AGENT_TASK_LIMITS;
     if (ratio <= 0) return null;
-    if (budgetTokens >= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * ratio) return '토큰 예산';
-    if (p.turn > p.startTurn && p.turn - p.startTurn >= (p.turnCeiling - p.startTurn) * ratio) return '턴';
-    return (p.timeRatio ?? 0) >= ratio ? '시간' : null;
+    if (tokenRatio > 0 && budgetTokens >= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * tokenRatio) return { limit: '토큰 예산', ratio: tokenRatio };
+    if (p.turn > p.startTurn && p.turn - p.startTurn >= (p.turnCeiling - p.startTurn) * ratio) return { limit: '턴', ratio };
+    return (p.timeRatio ?? 0) >= ratio ? { limit: '시간', ratio } : null;
 }
 
 /**
@@ -117,7 +117,7 @@ export async function applyTurnResourceGates(p: TurnGateInput): Promise<TurnGate
         && p.approvalTimeouts >= AGENT_TASK_LIMITS.HITL_TIMEOUT_DEGRADE_AFTER;
     const finalTurnReason: FinalTurnReason = !AGENT_TASK_LIMITS.FINAL_TURN_NUDGE_ENABLED
         ? null
-        : budgetTokens >= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * AGENT_TASK_LIMITS.TOKEN_SOFT_RATIO
+        : pastTokenSoftLimit(budgetTokens)
             ? 'tokens'
             : (turn > p.startTurn && turn === turnCeiling - 1)
                 ? 'turns'
@@ -161,11 +161,11 @@ export async function applyTurnResourceGates(p: TurnGateInput): Promise<TurnGate
         // 표시 없이 저장된 체크포인트를 재개했어도 대화에 이미 있으면 다시 넣지 않는다
         if (!conversation.some((m) => isOneShotNotice(m) && m.content === nudge)) {
             conversation.push(oneShotNotice(nudge));
-            const note = `실행 한도의 ${Math.round(AGENT_TASK_LIMITS.DELIVER_FIRST_RATIO * 100)}%를 넘김(${nearing}) — 산출물 파일부터 만들도록 안내 (턴 ${turn + 1}/${turnCeiling}, ${spent})`;
+            const note = `실행 한도의 ${Math.round(nearing.ratio * 100)}%를 넘김(${nearing.limit}) — 산출물 파일부터 만들도록 안내 (턴 ${turn + 1}/${turnCeiling}, ${spent})`;
             await db.addAgentTaskStep({ taskId, stepNumber: stepNumber++, stepType: 'deliver_first', content: note })
                 .catch(() => { /* 관측 실패가 작업을 죽이지 않게 fail-open */ });
             emitStep('deliver_first', undefined, note);
-            logger.info(`[AgentTask] 산출 턴 안내: ${taskId} (${nearing}, 턴 ${turn + 1}/${turnCeiling}, ${spent})`);
+            logger.info(`[AgentTask] 산출 턴 안내: ${taskId} (${nearing.limit}, 턴 ${turn + 1}/${turnCeiling}, ${spent})`);
         }
     }
     if (hitlDegraded && !flags.approvalDegradeNotified) {
@@ -189,6 +189,32 @@ export async function applyTurnResourceGates(p: TurnGateInput): Promise<TurnGate
     }
 
     return { effectiveTools, finalTurnReason: effectiveFinalReason, continuationReason, stepNumber };
+}
+
+/** PURE: 마무리 턴으로 넘길 만큼 토큰을 썼는가 */
+function pastTokenSoftLimit(budgetTokens: number): boolean {
+    return budgetTokens >= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * AGENT_TASK_LIMITS.TOKEN_SOFT_RATIO;
+}
+
+/**
+ * PURE: 받다가 끊긴 시도의 토큰을 더한 뒤, 다시 묻지 말아야 하면 던질 오류 — 없으면 그대로 다시 묻는다.
+ * 끊긴 시도는 입력을 전액으로 세어(캐시 적중을 알 수 없다) 몇 번이면 상한을 넘긴다. 상한까지 다시 물으면 마무리 턴 없이 실패로 끝나므로
+ * 마무리 턴의 기준에서 멈춘다. 이미 마무리 턴이거나 마무리 턴을 꺼 두었으면 상한까지 다시 묻는다(되돌아가도 같은 턴이라 끝나지 않는다).
+ */
+export function afterLostTokens(budgetTokens: number, finalTurn: boolean): Error | undefined {
+    if (budgetTokens > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS) return new AgentTaskAbort('token_limit');
+    return !finalTurn && AGENT_TASK_LIMITS.FINAL_TURN_NUDGE_ENABLED && pastTokenSoftLimit(budgetTokens) ? new TurnFinalizeNeeded() : undefined;
+}
+
+/**
+ * PURE: 답을 받은 직후의 토큰 상한 검사 — 넘었으면 멈춘다. 마무리 턴의 답은 버리지 않는다: 이미 받은 마지막 답이라, 버리면 쓴 토큰은 그대로인 채 결과만 없다.
+ * 그때는 true 를 돌려주어 부르는 쪽이 이 답으로 끝내게 한다(더 부르려 하면 다음 턴 앞의 assertWithinLimits 가 멈춘다).
+ * 실제 누적의 상한(ACTUAL_TOKEN_CEILING_RATIO)을 넘었으면 마무리 턴이어도 멈춘다.
+ */
+export function pastLimitAfterTurn(totalTokens: number, budgetTokens: number, finalTurn: boolean): boolean {
+    if (budgetTokens <= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS) return false;
+    if (!finalTurn || totalTokens > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * AGENT_TASK_LIMITS.ACTUAL_TOKEN_CEILING_RATIO) throw new AgentTaskAbort('token_limit');
+    return true;
 }
 
 /**

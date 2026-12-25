@@ -299,7 +299,7 @@ export function CompareView() {
                 title={thinking ? t("thinkingOff") : t("thinkingOn")}
                 className={cn(
                   "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition hover:opacity-80",
-                  thinking ? "border-accent bg-accent-soft text-accent" : "border-border text-muted",
+                  thinking ? "border-accent! bg-accent-soft text-accent" : "border-border text-muted",
                 )}
               >
                 <Brain className="h-3.5 w-3.5" aria-hidden />

@@ -99,6 +99,12 @@ describe('slotKindMismatch — 종류를 아는(로컬) 모델만 슬롯과 대�
             expect(slotKindMismatch(s(id), 'bge-m3', 'embedding')).toMatch(/임베딩/);
         }
     });
+    it('계약에 없는 종류는 어느 슬롯에도 배정할 수 없고, 채팅·기능 전용 모델이라고 잘못 말하지 않는다', () => {
+        for (const id of ['agent', 'summary', 'music.generate', 'vision.describe']) {
+            expect(slotKindMismatch(s(id), 'bge-reranker', 'rerank' as never)).toMatch(/모르는 갈래\('rerank'\)라 어느 슬롯에도/);
+        }
+        expect(slotKindMismatch(s('text.embed'), 'bge-reranker', 'rerank' as never)).toMatch(/임베딩 모델이 아니라/);
+    });
     it('종류를 모르면(외부·미등록 모델) 통과 — 틀린 거절을 만들지 않는다', () => {
         expect(slotKindMismatch(s('agent'), 'some-model', undefined)).toBeNull();
         expect(slotKindMismatch(s('music.generate'), 'some-model', undefined)).toBeNull();

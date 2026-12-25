@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import type { IsolationLabel, IsolationTone } from "@/lib/agent-task-isolation";
 
 const TONE: Record<IsolationTone, string> = {
-  accent: "border-accent bg-accent-soft text-accent",
+  accent: "border-accent! bg-accent-soft text-accent",
   neutral: "border-border bg-surface-2 text-muted",
   warn: "border-warn bg-warn-soft text-warn",
 };

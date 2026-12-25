@@ -9,8 +9,8 @@ import { createServer, type Server } from 'http';
 import type { AddressInfo } from 'net';
 
 export type FixtureReply =
-    /** SSE 스트림. dropAfter 가 있으면 그 개수만큼 청크를 보낸 뒤 연결을 끊는다(`[DONE]` 없음). */
-    | { kind: 'stream'; chunks: Record<string, unknown>[]; dropAfter?: number }
+    /** SSE 스트림. dropAfter 가 있으면 그 개수만큼 청크를 보낸 뒤 연결을 끊는다(`[DONE]` 없음). stall 이면 다 보낸 뒤 끝내지 않고 붙잡는다. */
+    | { kind: 'stream'; chunks: Record<string, unknown>[]; dropAfter?: number; stall?: true }
     /** 비스트리밍 JSON 응답. */
     | { kind: 'json'; body: Record<string, unknown> }
     /** HTTP 오류. body 를 주면 그 본문을 그대로 보낸다(공급자 오류 문구 판정 시험). */
@@ -69,6 +69,7 @@ export async function startLlmFixture(reply: (index: number, body: Record<string
                 setTimeout(() => res.socket?.destroy(), 50);
                 return;
             }
+            if (r.stall) return;
             res.end('data: [DONE]\n\n');
         });
     });

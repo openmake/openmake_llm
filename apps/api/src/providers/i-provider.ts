@@ -180,6 +180,8 @@ export interface ChatStreamResult {
     upstreamFinishReason?: string;
     /** 어댑터가 버린 도구 조각(파싱 실패한 텍스트 도구 호출·깨진 인자)이 있었다 — 빈 응답 전환 대상에서 뺀다 */
     droppedToolFragment?: boolean;
+    /** 도중에 끊긴 답의 도구 호출 조각 원문 — 부르는 쪽이 그 호출을 버리며 쓴 토큰을 어림할 때만 쓴다 */
+    cutToolText?: string;
 }
 
 /** 어댑터가 실제로 보낼 도구 요청의 모양과 판정 범위 조각(비밀 없음) — 외부 도구 판정(llm/external-tool-policy)용 */

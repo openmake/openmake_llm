@@ -310,7 +310,7 @@ test('패널에 열린 카드는 옅은 강조 바탕 + 강조색 55% 선 + 그�
   const ui = await mount(t, <ArtifactChip id="page" />, { artifacts: [page], activeArtifactId: 'page', artifactPanelOpen: true });
   const card = ui.$('button');
   assert.ok(card?.hasAttribute('data-shown'));
-  for (const c of ['bg-[color-mix(in_srgb,var(--accent-soft)_60%,var(--surface))]', 'ring-accent/55', 'shadow-1', '[[data-theme=dark]_&]:bg-surface-2']) {
+  for (const c of ['bg-[color-mix(in_srgb,var(--accent-soft)_60%,var(--surface))]', 'ring-accent/75', 'shadow-1', '[[data-theme=dark]_&]:bg-surface-2']) {
     assert.ok(classes(card).includes(c), `open card ${c}`);
   }
   for (const c of ['bg-surface', 'ring-border', 'hover:ring-border-strong', 'border-accent']) assert.ok(!classes(card).includes(c), `open card has no ${c}`);
