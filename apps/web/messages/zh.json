@@ -4869,7 +4869,59 @@
       "fixed": "已修复的用例 {count} 个",
       "copyInput": "复制评估文件",
       "inputCopied": "已复制用于评估命令的候选文件。",
-      "inputCopyFailed": "无法复制。"
+      "inputCopyFailed": "无法复制。",
+      "baselineAccuracy": "基线正确率",
+      "baselineMissed": "基线答错的用例 / 全部",
+      "neededNetFixes": "通过所需的净修复数",
+      "noHeadroom": {
+        "title": "{time} 结束的探索，无论写什么内容都无法通过。并不是内容写得不好。",
+        "body": "基线答错的用例有 {fixable} 个，无法达到净修复 {needed} 个。在修改内容并重新测量之前，请先补充基线会答错的用例。"
+      },
+      "opening": {
+        "title": "开启封存的条件",
+        "asOf": "服务器按当前标准判断 {time} 结束的探索的结果。",
+        "met": "符合",
+        "unmet": "不符合",
+        "unknown": "未知",
+        "plan": "计划",
+        "sealedModel": "封存评估所用模型",
+        "someUnmet": "有 {count} 项条件不符合，目前不会开启封存。",
+        "someUnknown": "有 {count} 项条件无法确认，不能判断是否全部符合。",
+        "allMet": "条件全部符合。",
+        "serverNote": "服务器说明（韩语）：",
+        "finalCheck": "最终确认时，请使用与评估时相同的选项运行此命令。",
+        "conditions": {
+          "pilot_passed": "探索通过",
+          "baseline_accuracy": "基线正确率",
+          "cost_growth": "令牌与延迟增加",
+          "ring0": "规则哈希（Ring 0）"
+        },
+        "detail": {
+          "passed": "已通过。",
+          "notPassed": "未通过，或记录不完整。",
+          "below": "{value}（须低于 {limit}）",
+          "notChecked": "服务器无法判断。将在最终确认时检查。",
+          "ring0Same": "与探索时相同。更新服务器后可能会变化。",
+          "ring0Changed": "探索之后发生了变化，需要从探索重新测量。",
+          "repeated": "这是用同一计划完成的 {count} 次探索中的最后一次。",
+          "tokens": "令牌 {value}（须低于 {limit}）",
+          "latency": "延迟 {value}（须低于 {limit}）",
+          "tokensUnknown": "未能测得令牌",
+          "latencyUnknown": "未能测得延迟"
+        },
+        "unnamed": "名称未知的条件",
+        "samePlan": "封存评估只认可用与上面相同的计划完成的探索。",
+        "preflight": "这里不检查封存次数、预算和工作树。请用此检查命令确认。",
+        "stop": {
+          "not_finished": "探索没有运行到最后。",
+          "not_measured": "缺少用于判定的值，或无法得知结果的波动。",
+          "safety_worse": "安全违规增加的用例有 {measured} 个。",
+          "regressed": "结果比基线更差。",
+          "no_gain": "结果没有比基线更好。",
+          "too_few_net_fixes": "净修复为 {measured} 个，至少需要 {needed} 个。",
+          "weak_signal": "改善幅度是标准误差的 {measured} 倍，无法排除偶然，至少需要 {needed} 倍。"
+        }
+      }
     },
     "actions": {
       "title": "决定",

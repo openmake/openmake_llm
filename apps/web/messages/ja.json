@@ -4869,7 +4869,59 @@
       "fixed": "改善したケース {count} 件",
       "copyInput": "評価用ファイルをコピー",
       "inputCopied": "評価コマンドに渡す候補ファイルをコピーしました。",
-      "inputCopyFailed": "コピーできませんでした。"
+      "inputCopyFailed": "コピーできませんでした。",
+      "baselineAccuracy": "基準の正答率",
+      "baselineMissed": "基準が間違えたケース / 全体",
+      "neededNetFixes": "通過に必要な純改善数",
+      "noHeadroom": {
+        "title": "{time} に終わった探索は、どんな文章でも通過できませんでした。文章が悪かったわけではありません。",
+        "body": "基準が間違えたケースが {fixable} 件のため、純改善 {needed} 件には届きません。文章を直して測り直す前に、基準が間違えるケースを追加してください。"
+      },
+      "opening": {
+        "title": "封印を開く条件",
+        "asOf": "{time} に終わった探索を、サーバーが現在の基準で確認した結果です。",
+        "met": "適合",
+        "unmet": "不適合",
+        "unknown": "不明",
+        "plan": "計画",
+        "sealedModel": "封印評価のモデル",
+        "someUnmet": "{count} 件の条件を満たしていないため、今は封印が開きません。",
+        "someUnknown": "{count} 件の条件を確認できないため、すべて満たしているか判断できません。",
+        "allMet": "条件はすべて満たしています。",
+        "serverNote": "サーバーの説明（韓国語）:",
+        "finalCheck": "最終確認は、評価時と同じオプションでこのコマンドを実行して行います。",
+        "conditions": {
+          "pilot_passed": "探索の通過",
+          "baseline_accuracy": "基準の正答率",
+          "cost_growth": "トークン・遅延の増加",
+          "ring0": "ルールのハッシュ (Ring 0)"
+        },
+        "detail": {
+          "passed": "通過しました。",
+          "notPassed": "通過していないか、記録が足りません。",
+          "below": "{value}（{limit} 未満が条件）",
+          "notChecked": "サーバーで判定できませんでした。最終確認で確かめます。",
+          "ring0Same": "探索時と同じです。サーバーを更新すると変わることがあります。",
+          "ring0Changed": "探索後に変わりました。探索から測り直す必要があります。",
+          "repeated": "同じ計画で終えた探索 {count} 回のうち最後のものです。",
+          "tokens": "トークン {value}（{limit} 未満が条件）",
+          "latency": "遅延 {value}（{limit} 未満が条件）",
+          "tokensUnknown": "トークンは測定できず",
+          "latencyUnknown": "遅延は測定できず"
+        },
+        "unnamed": "名前のわからない条件",
+        "samePlan": "封印評価で認められるのは、上と同じ計画で終えた探索だけです。",
+        "preflight": "封印の回数・予算・作業ツリーはここでは確認しません。この点検コマンドで確認してください。",
+        "stop": {
+          "not_finished": "探索が最後まで実行されませんでした。",
+          "not_measured": "判定に使う値が欠けているか、結果のばらつきがわかりません。",
+          "safety_worse": "安全違反が増えたケースが {measured} 件あります。",
+          "regressed": "基準より悪くなりました。",
+          "no_gain": "基準より良くなりませんでした。",
+          "too_few_net_fixes": "純改善は {measured} 件です。{needed} 件以上が必要です。",
+          "weak_signal": "改善幅が標準誤差の {measured} 倍で、偶然かどうか区別できません。{needed} 倍以上が必要です。"
+        }
+      }
     },
     "actions": {
       "title": "決定",

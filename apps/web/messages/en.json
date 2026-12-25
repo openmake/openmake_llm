@@ -4869,7 +4869,59 @@
       "fixed": "Fixed cases: {count}",
       "copyInput": "Copy evaluation file",
       "inputCopied": "Copied the candidate file for the evaluation command.",
-      "inputCopyFailed": "Couldn't copy."
+      "inputCopyFailed": "Couldn't copy.",
+      "baselineAccuracy": "Baseline accuracy",
+      "baselineMissed": "Cases the baseline missed / all",
+      "neededNetFixes": "Net fixes needed to pass",
+      "noHeadroom": {
+        "title": "No wording could have passed the pilot that finished {time}. The text isn't at fault.",
+        "body": "Cases the baseline missed: {fixable}. That puts the {needed} net fixes needed out of reach. Before rewriting the text and measuring again, add cases the baseline gets wrong."
+      },
+      "opening": {
+        "title": "Conditions for opening the sealed set",
+        "asOf": "How the server currently judges the pilot that finished {time}.",
+        "met": "Met",
+        "unmet": "Not met",
+        "unknown": "Unknown",
+        "plan": "Plan",
+        "sealedModel": "Model for the sealed run",
+        "someUnmet": "Conditions not met: {count}. The sealed set won't open now.",
+        "someUnknown": "Conditions that couldn't be checked: {count}. It isn't known whether all are met.",
+        "allMet": "All conditions are met.",
+        "serverNote": "Server note (in Korean):",
+        "finalCheck": "For the final check, run this command with the same options as the evaluation.",
+        "conditions": {
+          "pilot_passed": "Pilot passed",
+          "baseline_accuracy": "Baseline accuracy",
+          "cost_growth": "Token and latency growth",
+          "ring0": "Rule hash (Ring 0)"
+        },
+        "detail": {
+          "passed": "Passed.",
+          "notPassed": "Not passed, or the record is incomplete.",
+          "below": "{value} (must be below {limit})",
+          "notChecked": "The server couldn't check this. The final check covers it.",
+          "ring0Same": "Same as during the pilot. A server update can change this.",
+          "ring0Changed": "It changed after the pilot. Start again from the pilot.",
+          "repeated": "This is the last of {count} pilots finished with the same plan.",
+          "tokens": "Tokens {value} (must be below {limit})",
+          "latency": "Latency {value} (must be below {limit})",
+          "tokensUnknown": "Tokens not measured",
+          "latencyUnknown": "Latency not measured"
+        },
+        "unnamed": "Unnamed condition",
+        "samePlan": "The sealed evaluation only accepts a pilot that finished with the same plan as above.",
+        "preflight": "Sealed runs left, budget, and the working tree aren't checked here. Check them with this preflight command.",
+        "stop": {
+          "not_finished": "The pilot didn't run to the end.",
+          "not_measured": "A value needed for the decision is missing, or the variation in the results is unknown.",
+          "safety_worse": "Cases with more safety violations: {measured}.",
+          "regressed": "Results got worse than the baseline.",
+          "no_gain": "Results didn't improve on the baseline.",
+          "too_few_net_fixes": "Net fixes: {measured}. At least {needed} needed.",
+          "weak_signal": "The improvement is {measured} times the standard error, so it could be chance. At least {needed} times is needed."
+        }
+      }
     },
     "actions": {
       "title": "Decision",
