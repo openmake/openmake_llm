@@ -23,6 +23,7 @@ import type {
 import { ApiClient } from "@/lib/api-client";
 import { fetchModels, type ModelEntry } from "@/lib/models-api";
 import { useAppStore } from "@/lib/store";
+import { useViewerKnown } from "@/lib/use-viewer-known";
 import { cn } from "@/lib/utils";
 import { toBcp47 } from "@/i18n/config";
 import {
@@ -63,11 +64,13 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
       : "/api/users/me/model-assignments";
 
   const currentUserId = useAppStore((st) => st.auth.currentUser?.id ?? null);
+  const viewerKnown = useViewerKnown();
   // 키가 ["models"] 로 시작한다 — 외부 키 토글·삭제·등록의 invalidateQueries(["models"]) 가 배정·목록·effective 를 다시 읽게 한다
   // (mount 때 한 번만 읽으면 새로고침 전까지 "(목록에 없음)"·키 꺼짐 경고가 남았다)
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ["models", "assignments", scope, currentUserId ?? "guest"],
+    enabled: viewerKnown,
     queryFn: async () => ({ data: (await ApiClient.get<ApiSuccess<ModelAssignmentsResponse>>(base))?.data ?? null }),
     // 다시 읽기가 실패하면 남아 있는 옛 값이 "채우는 중"이어도 멈춘다 — 창을 다시 볼 때 읽는다
     refetchInterval: ({ state }) =>
@@ -78,6 +81,7 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
   // 고를 모델 목록은 따로 읽는다 — 채우기의 진행을 다시 읽을 때마다 함께 부르지 않게 한다
   const lists = useQuery({
     queryKey: ["models", "assignable", currentUserId ?? "guest"],
+    enabled: viewerKnown,
     queryFn: async () => {
       const [usable, all] = await Promise.all([fetchModels({ usableOnly: true }), fetchModels()]);
       return { textModels: usable.models, modalityModels: all.models };
@@ -88,7 +92,7 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
   const data = (lists.data && query.data?.data) ?? null;
   const textModels = lists.data?.textModels ?? [];
   const modalityModels = lists.data?.modalityModels ?? [];
-  const loading = query.isLoading || lists.isLoading;
+  const loading = query.isPending || lists.isPending;
   // 저장 중인 슬롯 → 고른 값. 외부 모델은 저장 전에 서버가 실제로 호출해 보므로(최대 수십 초) 그 슬롯만 잠그고,
   // 그동안 고른 값을 보여 준다(옛 값으로 되돌아가면 "선택이 안 되는" 것처럼 보였다).
   const [pending, setPending] = useState<Record<string, string>>({});
