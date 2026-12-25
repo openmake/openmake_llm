@@ -81,6 +81,10 @@ describeWithDb('rsi_holdout_ledger (실제 Postgres)', () => {
             ['object', {}, idle, false], ['null', null, idle, false], ['text', 'x', idle, false], ['number-in-list', [5], idle, false], ['bad-runs', [{ key: 'd:a', runs: 'x' }], idle, false],
             ['text-runs', [{ key: 'd:a', runs: '2' }], idle, true], ['fraction', [{ key: 'd:a', runs: 0.5 }], idle, true], ['no-discarded', counted, { ...idle, discarded: null }, false],
             ['empty-in-flight', counted, { ...idle, inFlight: '' }, false], ['no-run', counted, null, false],
+            ['true-runs', [{ key: 'd:a', runs: true }], idle, false], ['exponent-runs', [{ key: 'd:a', runs: '1e1' }], idle, false], ['spaced-runs', [{ key: 'd:a', runs: ' 2' }], idle, false], ['list-runs', [{ key: 'd:a', runs: [2] }], idle, false],
+            ['null-in-list', [null], idle, false], ['list-pairs', [{ key: 'd:a', runs: 0, pairs: ['-'] }], idle, false], ['pairs', [{ key: 'd:a', runs: 0, pairs: '=-' }], idle, true],
+            ['false-in-flight', counted, { ...idle, inFlight: false }, false], ['zero-in-flight', counted, { ...idle, inFlight: 0 }, false], ['true-in-flight', counted, { ...idle, inFlight: true }, false], ['in-flight', counted, { ...idle, inFlight: 'd:a#0' }, true],
+            ['text-discarded', counted, { ...idle, discarded: 'd:a#0' }, false], ['discarded', counted, { ...idle, discarded: ['d:a#0'] }, true],
         ];
         for (const [name, results, run, ran] of odd) {
             await evaluations.begin({

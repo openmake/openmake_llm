@@ -140,10 +140,10 @@ const LOCK_CHECK_TIMEOUT_MS = 10_000;
 const arrayOr = (json: string): string => `CASE WHEN jsonb_typeof(${json}) = 'array' THEN ${json} ELSE '[]'::jsonb END`;
 
 /** 후보 쪽을 한 번이라도 돌린 기록인가 — 판정 쪽의 candidateRan(rsi/gate)과 같은 기준이다. row 는 rsi_evaluations 의 이름 */
-export const candidateRanSql = (row: string): string => `(EXISTS (SELECT 1 FROM jsonb_array_elements(${arrayOr(`${row}.case_results`)}) c
+export const candidateRanSql = (row: string): string => `COALESCE(EXISTS (SELECT 1 FROM jsonb_array_elements(${arrayOr(`${row}.case_results`)}) c
                              WHERE CASE WHEN c->>'runs' ~ '^[0-9]+([.][0-9]+)?$' THEN (c->>'runs')::numeric > 0 ELSE FALSE END
-                                OR POSITION('${BASELINE_UNMEASURED}' IN COALESCE(c->>'pairs', '')) > 0)
-                    OR COALESCE(${row}.protocol->'run'->>'inFlight', '') <> '' OR jsonb_array_length(${arrayOr(`${row}.protocol->'run'->'discarded'`)}) > 0)`;
+                                OR (jsonb_typeof(c->'pairs') = 'string' AND POSITION('${BASELINE_UNMEASURED}' IN c->>'pairs') > 0))
+                    OR (jsonb_typeof(${row}.protocol->'run'->'inFlight') = 'string' AND ${row}.protocol->'run'->>'inFlight' <> '') OR jsonb_array_length(${arrayOr(`${row}.protocol->'run'->'discarded'`)}) > 0, FALSE)`;
 
 export function toEvaluationRow(r: RsiEvaluationDbRow): RsiEvaluationRow {
     // 실행 조건과 상태는 계획과 같은 열에 담지만 계획(해시의 원문)은 아니다

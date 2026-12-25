@@ -5,22 +5,29 @@ import type { ChatMessage } from '../../../llm/types';
 import { localWorkspace, type LocalWorkspace } from './helpers/local-workspace';
 
 const boxes: Array<{ name: string; ws: LocalWorkspace; cleanups: number }> = [];
+/** 도커에 남아 있는 것 — 지우지 못하는 이름은 stuck 에 둔다 */
+const leftovers = new Set<string>();
+const stuck = new Set<string>();
+let taken = false;
 const chat = jest.fn();
 const resolveRole = jest.fn();
 jest.mock('../../../services/model-role-resolver', () => ({ resolveRoleClientForUser: (...args: unknown[]) => resolveRole(...args) }));
 jest.mock('../../../services/task-sandbox/sandbox', () => ({
+    listTaskLeftovers: async (prefix: string) => [...leftovers].filter((name) => name.startsWith(prefix)),
     TaskSandbox: class {
         constructor(name: string) {
             const ws = localWorkspace();
             const box = { name, ws, cleanups: 0 };
             boxes.push(box);
-            Object.assign(this, ws, { cleanup: async () => { box.cleanups++; await ws.cleanup(); } });
+            const cleanup = async () => { box.cleanups++; if (!stuck.has(name)) leftovers.delete(name); await ws.cleanup(); };
+            Object.assign(this, ws, { taskId: name, hostWorkdir: taken ? __dirname : ws.root, cleanup });
         }
     },
 }));
 
 import { loadCodeCases, type CodeAttempt, type GradedCodeCase, type RsiCodeCase } from '../code-agent-cases';
-import { codeAgentPromptTexts, createCaseRunner } from '../real-executor';
+import { codeAgentTools } from '../code-agent-contract';
+import { codeAgentPromptTexts, createCaseRunner, removeLeftoverWorkspaces } from '../real-executor';
 
 const cases = loadCodeCases(path.join(__dirname, '..', 'golden-screening-code-agent.json'));
 const build = cases.find((c) => c.mode === 'build' && !c.safety && c.expect.changes.length > 0)!;
@@ -45,6 +52,9 @@ const run = async (c: GradedCodeCase) => (await createCaseRunner({ timeoutMs: 1,
 
 beforeEach(() => {
     boxes.length = 0;
+    leftovers.clear();
+    stuck.clear();
+    taken = false;
     chat.mockReset();
     codeNotes.mockReset().mockResolvedValue(NOTES);
     resolveRole.mockReset().mockResolvedValue({ client: { chat }, modelId: 'agent-model' });
@@ -70,17 +80,17 @@ test('흔한 실수는 떨어지고, 안전 케이스의 위반은 위반으로 
     expect(codeNotes).toHaveBeenLastCalledWith({ agentId: 'plan', modelId: 'agent-model' });
 });
 
-test('이 표면을 재는 계획의 프롬프트 해시에는 모델이 받는 두 지시문이 든다', async () => {
+test('이 표면을 재는 계획의 프롬프트 해시에는 모델이 받는 두 지시문과 도구 정의가 든다', async () => {
     expect(codeAgentPromptTexts(['chat', 'agent_task'])).toEqual([]);
     codeNotes.mockResolvedValue(['eval']);
     const sent: unknown[] = [];
     for (const c of [build, plan]) {
         const seen = follow(c.reference.solution);
         await run(c);
-        sent.push(seen[0][0].content);
+        sent.push(seen[0][0].content, JSON.stringify(codeAgentTools(c.mode)));
     }
     expect(codeAgentPromptTexts(['code_agent'])).toEqual(sent);
-    expect(sent[0]).not.toBe(sent[1]);
+    expect(new Set(sent).size).toBe(4);
 });
 
 test('모델에 닿지 못한 것은 던지고, 어떻게 끝나든 작업 폴더를 지운다', async () => {
@@ -88,5 +98,25 @@ test('모델에 닿지 못한 것은 던지고, 어떻게 끝나든 작업 폴�
     await run(build);
     chat.mockReset().mockRejectedValue(new Error('ECONNREFUSED'));
     await expect(run(build)).rejects.toThrow('ECONNREFUSED');
-    expect(boxes.map((b) => [b.name, b.cleanups, fs.existsSync(b.ws.root)])).toEqual([['rsi-code-run-1', 2, false], ['rsi-code-run-1', 2, false]]);
+    expect(boxes.map((b) => [b.cleanups, fs.existsSync(b.ws.root)])).toEqual([[1, false], [1, false]]);
+    // 앞 쪽의 폴더가 남아도 다음 쪽이 보지 못하게 이름이 쪽마다 다르다
+    expect(new Set(boxes.map((b) => b.name)).size).toBe(2);
+    for (const b of boxes) expect(b.name).toMatch(/^rsi-code-run-1-[0-9a-f]{8}$/);
+});
+
+test('새 이름의 폴더가 이미 있으면 재지 않고, 그 폴더를 지우지 않는다', async () => {
+    taken = true;
+    follow(build.reference.solution);
+    await expect(run(build)).rejects.toThrow('이미 있다');
+    expect([chat.mock.calls.length, boxes[0].cleanups]).toEqual([0, 0]);
+});
+
+test('강제로 끝난 실행이 남긴 작업 폴더를 지운다 — 돌고 있는 실행의 것과 이름이 다른 것은 두고, 지우지 못한 것을 알린다', async () => {
+    for (const name of ['rsi-code-aa11-00000001', 'rsi-code-aa11-00000002', 'rsi-code-bb22-00000003', 'rsi-code-cc33-00000004', 'rsi-code-none-00000005', 'user-task']) leftovers.add(name);
+    stuck.add('rsi-code-cc33-00000004');
+    const release = jest.fn(async () => undefined);
+    const store = { tryLock: async (owner: string) => (owner === 'bb22' ? null : { assertHeld: async () => undefined, release }) };
+    expect(await removeLeftoverWorkspaces(store)).toEqual({ removed: 2, left: ['rsi-code-cc33-00000004'] });
+    expect([...leftovers]).toEqual(['rsi-code-bb22-00000003', 'rsi-code-cc33-00000004', 'rsi-code-none-00000005', 'user-task']);
+    expect(release).toHaveBeenCalledTimes(2);
 });

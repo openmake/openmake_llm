@@ -1,12 +1,14 @@
 /**
  * 실제 모델 실행기 — 케이스 종류마다 기존 평가의 실행기와 채점기를 그대로 쓴다. 후보 지침·토큰 계수·예산은 arm-probe 가 맡는다.
  *
- * 답이 틀렸거나 시간·길이 한도를 넘은 것은 그 팔의 실패다. 모델에 닿지 못했거나 사용량을 받지 못한 것은 재지 못한 것으로 던진다
+ * 답이 틀렸거나 시간·길이 한도를 넘은 것은 그 팔의 실패다(코드 에이전트가 모델의 답을 기다리다 시간이 다 된 것은 재지 못한 것이다 — code-agent-loop).
+ * 모델에 닿지 못했거나 사용량을 받지 못한 것은 재지 못한 것으로 던진다
  * (그 짝을 뺄지 후보의 실패로 셀지는 쌍 평가 실행기가 두 팔을 견주어 정한다).
  *
  * @module evaluation/rsi/real-executor
  */
 import { createHash, randomUUID } from 'crypto';
+import * as fs from 'fs';
 import type { Pool } from 'pg';
 import { AGENT_TASK_MODEL_WAIT_REASON } from '../../config/agent-task-park-reasons';
 import { evalOwnedTaskId, evalTaskKey } from '../../config/evaluation-run';
@@ -21,7 +23,7 @@ import { evaluateTrajectory, stepsToTrajectory, type TrajectoryStepRow } from '.
 import type { ArmProbe } from './arm-probe';
 import type { RsiAgentTaskCase, RsiCasePayload } from './case-catalog';
 import { prepareWorkspace, judgeCodeCase, type RsiCodeCase } from './code-agent-cases';
-import { codeAgentSystem } from './code-agent-contract';
+import { codeAgentSystem, codeAgentTools } from './code-agent-contract';
 import { runCodeAgent } from './code-agent-loop';
 import { besideCandidate, type Companions } from './companion-guidance';
 import type { LockingStore } from './evaluation-resume';
@@ -55,9 +57,9 @@ export interface RealRunnerOptions {
 
 const isTimeout = (e: unknown): boolean => e instanceof Error && e.message.startsWith('시간 초과(');
 
-/** 코드 에이전트의 지시문 — 지침 구획의 머리말까지 든다. 서버의 프롬프트가 아니라 따로 두고, 이 표면을 재는 계획의 해시에만 넣는다 */
+/** 코드 에이전트의 지시문(지침 구획의 머리말까지)과 도구 정의 — 모델이 받는 글 전부다. 서버의 프롬프트가 아니라 따로 두고, 이 표면을 재는 계획의 해시에만 넣는다 */
 export const codeAgentPromptTexts = (surfaces: readonly RsiSurface[]): string[] =>
-    (surfaces.includes('code_agent') ? (['build', 'plan'] as const).map((mode) => codeAgentSystem(mode, ['eval'])) : []);
+    (surfaces.includes('code_agent') ? (['build', 'plan'] as const).flatMap((mode) => [codeAgentSystem(mode, ['eval']), JSON.stringify(codeAgentTools(mode))]) : []);
 
 /** 지금 배포되는 시스템 프롬프트 표본 — 프롬프트 해시와 유출 판정에 쓴다 */
 export async function basePromptTexts(): Promise<string[]> {
@@ -124,16 +126,20 @@ async function runAgentTask(c: RsiAgentTaskCase, { userId, owner }: Pick<RealRun
     }
 }
 
+/** 코드 에이전트 케이스의 작업 폴더 이름 — 뒤에 실행의 이름과 쪽마다 다른 글자가 붙는다 */
+const CODE_WORKSPACE_PREFIX = 'rsi-code-';
+const CODE_WORKSPACE_RE = /^rsi-code-([0-9a-f]+)-[0-9a-f]+$/;
+
 /**
  * 코드 에이전트 케이스 하나 — 서버의 작업 샌드박스에 저장소를 놓고, 실행 계정의 에이전트 모델로 openmake_code 와 같은 순서를 돈다.
- * 작업 폴더의 이름은 이 실행의 이름 하나다. 차례로 도므로 겹치지 않고, 강제로 끝난 앞 실행의 것이 남아 있으면 여기서 지워진다.
+ * 작업 폴더의 이름은 쪽마다 다르다. 컨테이너를 못 지우면 샌드박스가 폴더를 남기므로, 이름이 같으면 다음 쪽이 앞 쪽의 풀이와 숨긴 시험을 보게 된다.
  */
 async function runCodeCase(c: RsiCodeCase, { userId, owner }: Pick<RealRunnerOptions, 'userId' | 'owner'>, codeNotes: ArmProbe['clientNotes']): Promise<CaseRun> {
     const { resolveRoleClientForUser } = await import('../../services/model-role-resolver');
     const { TaskSandbox } = await import('../../services/task-sandbox/sandbox');
     const { client, modelId } = await resolveRoleClientForUser('agent', userId);
-    const workspace = new TaskSandbox(`rsi-code-${owner ?? randomUUID()}`);
-    await workspace.cleanup();
+    const workspace = new TaskSandbox(`${CODE_WORKSPACE_PREFIX}${owner ?? 'none'}-${randomUUID().slice(0, 8)}`);
+    if (fs.existsSync(workspace.hostWorkdir)) throw new Error(`새 작업 폴더의 이름이 이미 있다: ${workspace.taskId}`);
     try {
         await prepareWorkspace(workspace, c);
         const run = await runCodeAgent({
@@ -167,6 +173,33 @@ export async function removeLeftoverTasks(store: LockingStore & { listLeftoverOw
         }
     }
     return removed;
+}
+
+/**
+ * 강제로 끝난 평가가 남긴 코드 에이전트의 컨테이너와 작업 폴더를 지운다 — 봉인 케이스의 저장소와 숨긴 시험이 들어 있다. 위와 같이 지금 돌고 있는 실행의 것은
+ * 건드리지 않는다. 지운 수와, 지우지 못해 남은 이름을 돌려준다.
+ */
+export async function removeLeftoverWorkspaces(store: LockingStore): Promise<{ removed: number; left: string[] }> {
+    const { listTaskLeftovers, TaskSandbox } = await import('../../services/task-sandbox/sandbox');
+    const byOwner = new Map<string, string[]>();
+    for (const name of await listTaskLeftovers(CODE_WORKSPACE_PREFIX)) {
+        const owner = CODE_WORKSPACE_RE.exec(name)?.[1];
+        if (owner) byOwner.set(owner, [...(byOwner.get(owner) ?? []), name]);
+    }
+    const tried: string[] = [];
+    for (const [owner, names] of byOwner) {
+        const lock = await store.tryLock(owner);
+        if (!lock) continue;
+        try {
+            for (const name of names) await new TaskSandbox(name).cleanup();
+            tried.push(...names);
+        } finally {
+            await lock.release();
+        }
+    }
+    const still = tried.length ? new Set(await listTaskLeftovers(CODE_WORKSPACE_PREFIX)) : new Set<string>();
+    const left = tried.filter((name) => still.has(name));
+    return { removed: tried.length - left.length, left };
 }
 
 /** 기존 평가 실행기로 케이스를 돌린다 */

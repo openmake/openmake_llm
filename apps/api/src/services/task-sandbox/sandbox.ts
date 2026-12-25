@@ -306,6 +306,15 @@ export async function reapStaleWorkspaces(
     return removed;
 }
 
+/** 이름이 prefix 로 시작하는 작업 가운데 컨테이너나 작업 폴더가 남아 있는 것 — 평가가 강제로 끝난 뒤 제 것만 찾아 치우는 데 쓴다. docker 가 없으면 폴더만 본다 */
+export async function listTaskLeftovers(prefix: string, cfg: TaskSandboxConfig = getTaskSandboxConfig()): Promise<string[]> {
+    const list = await runProcess(cfg.dockerPath,
+        ['ps', '-a', '--format', '{{.Names}}', '--filter', `name=${CONTAINER_PREFIX}${prefix}`], { timeoutMs: 10_000, outputCap: 65536 });
+    const containers = list.stdout.split('\n').map((name) => name.trim()).filter((name) => name.startsWith(CONTAINER_PREFIX)).map((name) => name.slice(CONTAINER_PREFIX.length));
+    const folders = await readdir(cfg.workspaceRoot).catch(() => [] as string[]);
+    return [...new Set([...containers, ...folders])].filter((name) => name.startsWith(prefix)).sort();
+}
+
 /** 이전 판의 일회성 브라우저 러너 컨테이너 — 배포 직전에 돌던 것이 남을 수 있어 부팅 청소만 남긴다 */
 const LEGACY_BROWSER_RUN_PREFIX = 'omk-brun-';
 

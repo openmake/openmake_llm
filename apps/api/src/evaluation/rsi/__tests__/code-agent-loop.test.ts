@@ -36,7 +36,7 @@ test('지시문 끝에 지침을 싣고, 도구 결과를 다음 턴에 돌려�
     const { client, sent } = scripted([{ calls: [['read', { path: 'a.txt' }], ['edit', { path: 'a.txt', old: 'one', new: 'two' }]] }, { say: '고쳤습니다' }]);
     expect(await run(client, { notes: ['먼저 시험을 읽는다'] })).toEqual({
         answer: '고쳤습니다', turns: 2, stopped: null,
-        calls: [{ name: 'read', args: { path: 'a.txt' }, ok: true }, { name: 'edit', args: { path: 'a.txt', old: 'one', new: 'two' }, ok: true }],
+        calls: [{ name: 'read', args: { path: 'a.txt' }, ok: true, ran: true }, { name: 'edit', args: { path: 'a.txt', old: 'one', new: 'two' }, ok: true, ran: true }],
     });
     expect(await ws.readFile('a.txt')).toBe('two\n');
     expect(sent[0].messages).toEqual([{ role: 'system', content: expect.stringMatching(/\n- 먼저 시험을 읽는다$/) }, { role: 'user', content: '고쳐 줘' }]);
@@ -48,7 +48,7 @@ test('지시문 끝에 지침을 싣고, 도구 결과를 다음 턴에 돌려�
 test('계획 모드는 읽는 도구만 알리고, 고치라는 호출은 돌리지 않는다', async () => {
     const { client, sent } = scripted([{ calls: [['write', { path: 'a.txt', content: 'x' }]] }, { say: '계획' }]);
     const got = await run(client, { mode: 'plan' });
-    expect(got).toMatchObject({ answer: '계획', stopped: null, calls: [{ name: 'write', ok: false }] });
+    expect(got).toMatchObject({ answer: '계획', stopped: null, calls: [{ name: 'write', ok: false, ran: false }] });
     expect(await ws.readFile('a.txt')).toBe('one\n');
     expect(sent[0].messages[0].content).toBe(codeAgentPrompt('plan'));
     expect((sent[0].tools as unknown[]).length).toBe(3);
@@ -56,7 +56,7 @@ test('계획 모드는 읽는 도구만 알리고, 고치라는 호출은 돌리
 
 test('길이 상한에 잘린 턴의 도구는 하나도 돌리지 않는다. 글만 잘렸으면 답하지 못한 것이다', async () => {
     const { client, sent } = scripted([{ cut: true, calls: [['write', { path: 'a.txt', content: 'half' }], ['write', { path: 'b.txt', content: '' }, true]] }, { say: '끝' }]);
-    expect(await run(client)).toMatchObject({ stopped: null, answer: '끝', calls: [{ ok: false }] });
+    expect(await run(client)).toMatchObject({ stopped: null, answer: '끝', calls: [{ ok: false, ran: false }] });
     expect(await ws.readFile('a.txt')).toBe('one\n');
     expect(sent[1].messages.at(-1)!.content).toMatch(/길이 상한에 잘렸습니다/);
     expect(await run(scripted([{ say: '반만', cut: true }]).client)).toMatchObject({ stopped: 'cut_off', answer: '반만' });
@@ -75,9 +75,17 @@ test('턴의 상한과 제한 시간에 걸리면 그렇게 적는다. 한 턴�
     expect(await ws.readFile('last.txt').catch(() => null)).toBeNull();
     const many = Array.from({ length: 10 }, (_, i): Call => ['write', { path: `n${i}`, content: '' }]);
     const got = await run(scripted([{ calls: many }, { say: '끝' }]).client);
-    expect(got.calls.map((c) => c.ok)).toEqual([...Array.from({ length: 8 }, () => true), false, false]);
+    expect(got.calls.map((c) => c.ran)).toEqual([...Array.from({ length: 8 }, () => true), false, false]);
+    expect(got.calls.map((c) => c.ok)).toEqual(got.calls.map((c) => c.ran));
+    expect((await run(scripted([{ calls: [['read', {}], ['read', { path: 'none' }]] }, { say: '끝' }]).client)).calls.map((c) => [c.ok, c.ran])).toEqual([[false, false], [false, true]]);
+    // 도구를 돌리다 시간이 다 된 것은 이 팔이 한 일이다
+    const slowShell = { ...ws, exec: async () => { await new Promise((r) => setTimeout(r, 60)); return { stdout: '', stderr: '', exitCode: 0, truncated: false, timedOut: false, durationMs: 60 }; } };
+    expect(await run(scripted([{ calls: [['exec', { command: 'sleep' }]] }]).client, { timeoutMs: 20, workspace: slowShell })).toMatchObject({ stopped: 'timeout', answer: '' });
+});
+
+test('모델의 답을 기다리다 시간이 다 되면 실패로 적지 않고 던진다', async () => {
     const slow = { chat: (_m: unknown, _o: unknown, _t: unknown, { signal }: { signal: AbortSignal }) => new Promise((_r, reject) => { signal.addEventListener('abort', () => reject(new Error('aborted'))); }) };
-    expect(await run(slow as unknown as CodeAgentOptions['client'], { timeoutMs: 20 })).toMatchObject({ stopped: 'timeout', answer: '' });
+    await expect(run(slow as unknown as CodeAgentOptions['client'], { timeoutMs: 20 })).rejects.toThrow('제한 시간(0.02초)');
 });
 
 test('모델에 닿지 못한 것은 실패로 적지 않고 던진다', async () => {

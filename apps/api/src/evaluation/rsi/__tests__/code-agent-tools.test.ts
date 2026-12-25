@@ -25,8 +25,41 @@ test('목록과 찾기는 자격증명 파일을 건너뛰었다고 알리고 �
     expect(found.text).not.toMatch(/KEY=v|node_modules/);
     expect((await call('code_nav', { op: 'files', path: 'src' })).text).toBe('src/a.py (2줄)\nsrc/b.ts (1줄)');
     expect((await call('code_nav', { op: 'grep', pattern: 'b', glob: '*.py' })).text).toBe('(자격증명 파일 2개 건너뜀)\n(결과 없음)');
-    expect(await call('code_nav', { op: 'grep', pattern: '(' })).toMatchObject({ ok: false, text: expect.stringContaining('정규식 오류') });
+    expect(await call('code_nav', { op: 'grep', pattern: '(' })).toMatchObject({ ok: false, text: expect.stringMatching(/^정규식이 올바르지 않습니다: /) });
+    expect(await call('code_nav', { op: 'grep', pattern: 'x'.repeat(501) })).toEqual({ ok: false, text: 'pattern 이 너무 깁니다 (500자 이하)' });
     expect((await filesIn(ws)).includes('node_modules/p/i.js')).toBe(false);
+});
+
+test('찾기의 상한 — 파일마다 20줄, 전체는 maxResults, 긴 줄은 줄이고, CRLF 의 \\r 은 내지 않는다', async () => {
+    await ws.writeFile('src/many.txt', 'hit\n'.repeat(25));
+    await ws.writeFile('src/long.txt', `${'긴'.repeat(310)}\r\n짧은 줄\r\n`);
+    const grep = async (args: CodeToolArgs) => (await call('code_nav', { op: 'grep', path: 'src', ...args })).text.split('\n');
+    const many = await grep({ pattern: 'HIT', ignoreCase: true });
+    expect([many[0], many.length, many.at(-1)]).toEqual(['(상한에 걸려 일부만 나옴)', 21, 'src/many.txt:20:hit']);
+    expect(await grep({ pattern: 'hit', maxResults: 2 })).toEqual(['(상한에 걸려 일부만 나옴)', 'src/many.txt:1:hit', 'src/many.txt:2:hit']);
+    expect(await grep({ pattern: '긴|줄', glob: 'long.*' })).toEqual([`src/long.txt:1:${'긴'.repeat(300)}…`, 'src/long.txt:2:짧은 줄']);
+    expect(await grep({ pattern: 'x', glob: 'src/**' })).toEqual(['src/a.py:1:x = 1', 'src/b.ts:1:export const b = 1;']);
+});
+
+test('되짚기가 끝나지 않는 무늬도 시간이 되면 멈추고, 그때까지 찾은 것을 낸다', async () => {
+    await ws.writeFile('src/c.txt', `aaa\n${'a'.repeat(60)}b\n`);
+    const hasty = { ...ws, exec: (command: string) => ws.exec(command.replace('"timeoutMs":15000', '"timeoutMs":300')) };
+    const started = Date.now();
+    const r = await callCodeTool(hasty, 'code_nav', { op: 'grep', pattern: '^(a+)+$', path: 'src' });
+    expect(r).toEqual({ ok: true, text: '(상한에 걸려 일부만 나옴)\nsrc/c.txt:1:aaa' });
+    expect(Date.now() - started).toBeLessThan(5_000);
+});
+
+test('실패를 알리는 글에 호스트의 경로와 다른 에이전트의 도구 이름이 없다', async () => {
+    const r = await call('write', { path: 'src/a.py/x.txt', content: '' });
+    expect(r.ok).toBe(false);
+    expect(r.text).toContain('src/a.py/x.txt');
+    expect(r.text).not.toContain(ws.root.split('/')[1]);
+    class WorkspacePathEscapeError extends Error {}
+    const escaping = { ...ws, writeFile: async () => { throw new WorkspacePathEscapeError('workspace 경로 탈출 차단: /srv/box/t1'); } };
+    expect((await callCodeTool(escaping, 'write', { path: 'n.txt', content: '' })).text).toBe('workspace 경로 탈출 차단: n.txt');
+    const full = { ...ws, exec: async () => ({ stdout: '', stderr: '불필요한 파일을 삭제(file_ops delete)한 후 다시 시도하세요.', exitCode: -1, truncated: false, timedOut: false, durationMs: 0 }) };
+    expect((await callCodeTool(full, 'exec', { command: 'ls' })).text).toContain('삭제(delete)한 후');
 });
 
 test('고치기는 정확히 한 곳일 때만 한다', () => {

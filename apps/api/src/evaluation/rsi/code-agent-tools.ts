@@ -20,7 +20,7 @@ export interface CodeToolResult { ok: boolean; text: string }
 const RESULT_MAX_BYTES = 64 * 1024;
 const NOTICE_MAX = 512;
 /** omk-bridge-core 의 code_nav 상한 */
-const NAV = { maxMatches: 400, perFile: 20, lineChars: 300, patternChars: 500 } as const;
+const NAV = { maxMatches: 400, perFile: 20, lineChars: 300, patternChars: 500, timeoutMs: 15_000 } as const;
 const PRIVATE_DIRS: readonly string[] = ['.openmake', '.git'];
 const SECRET_TEMPLATES: readonly string[] = ['.env.example', '.env.sample', '.env.template', '.env.dist'];
 const PRIVATE = '자격증명이 있을 수 있는 경로라 다루지 않습니다';
@@ -122,12 +122,18 @@ export function applyEdit(content: string, args: CodeToolArgs): string {
     return content.split(old).join(next);
 }
 
-/** 작업 폴더의 모든 파일 — 숨김 파일까지, 이름 순. 샌드박스의 목록 함수는 숨김 파일을 빼서 쓰지 않는다. 도구가 받아 놓는 폴더는 본체가 아니다 */
-export async function filesIn(ws: CodeWorkspace): Promise<string[]> {
-    const r = await ws.exec("find . \\( -name node_modules -o -name .git \\) -prune -o -type f -print");
+export const shellQuote = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
+
+async function entriesIn(ws: CodeWorkspace, type: 'f' | 'l'): Promise<string[]> {
+    const r = await ws.exec(`find . \\( -name node_modules -o -name .git \\) -prune -o -type ${type} -print`);
     if (r.exitCode !== 0 && !r.stdout) throw new Error(`작업 폴더를 읽지 못했다: ${r.stderr.slice(0, 200)}`);
     return r.stdout.split('\n').filter(Boolean).map((f) => f.replace(/^\.\//, '')).sort();
 }
+
+/** 작업 폴더의 모든 파일 — 숨김 파일까지, 이름 순. 샌드박스의 목록 함수는 숨김 파일을 빼서 쓰지 않는다. 도구가 받아 놓는 폴더는 본체가 아니다 */
+export const filesIn = (ws: CodeWorkspace): Promise<string[]> => entriesIn(ws, 'f');
+/** 심볼릭 링크 — 가리키는 곳이 작업 폴더 밖일 수 있어 따라가지 않는다 */
+export const linksIn = (ws: CodeWorkspace): Promise<string[]> => entriesIn(ws, 'l');
 
 async function walk(ws: CodeWorkspace, start: string): Promise<{ files: string[]; skipped: number }> {
     const under = (await filesIn(ws)).filter((f) => start === '.' || f === start || f.startsWith(`${start}/`)).filter((f) => !isExcluded(f)).sort();
@@ -145,9 +151,58 @@ export async function contentOf(ws: CodeWorkspace, rel: string): Promise<string 
     }
 }
 
-function globRe(glob: string): RegExp {
+/** 파일 이름 거르개를 정규식의 글로 */
+function globSource(glob: string): string {
     const body = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/?/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\u0000/g, '.*');
-    return new RegExp(`^${body}$`);
+    return `^${body}$`;
+}
+
+/**
+ * 찾기 — 작업 폴더 쪽에서 도는 node 스크립트다. 무늬는 모델이 준 것이라 되짚기가 끝나지 않을 수 있다: 평가 프로세스에서 돌리면 제한 시간도 울리지 못한 채
+ * 멎는다. 시간이 다 되면 원본처럼 그때까지 찾은 것만 내고 일부라고 알린다. 첫 줄은 일부만 찾았는지(1·0)다.
+ */
+const GREP_LOOP = `
+const re = new RegExp(q.source, q.flags), name = q.name && new RegExp(q.name);
+for (const f of q.files) {
+  if (out.length >= q.max) { state.cut = true; break; }
+  if (name && !name.test(q.byPath ? f : f.slice(f.lastIndexOf("/") + 1))) continue;
+  let hits = 0, n = 0;
+  for (const line of read(f).split("\\n")) {
+    n++;
+    if (hits >= q.perFile || out.length >= q.max) { state.cut = true; break; }
+    if (!re.test(line)) continue;
+    const shown = line.endsWith("\\r") ? line.slice(0, -1) : line;
+    out.push(f + ":" + n + ":" + (shown.length > q.lineChars ? shown.slice(0, q.lineChars) + "…" : shown));
+    hits++;
+  }
+}`;
+const GREP_SCRIPT = `
+const fs = require("fs"), q = JSON.parse(process.argv[1]), out = [], state = { cut: false };
+try {
+  require("vm").runInNewContext(q.loop, { q, out, state, read: (f) => fs.readFileSync(f, "utf8") }, { timeout: q.timeoutMs });
+} catch (e) {
+  if (e.code !== "ERR_SCRIPT_EXECUTION_TIMEOUT") throw e;
+  state.cut = true;
+}
+process.stdout.write((state.cut ? "1" : "0") + out.map((l) => "\\n" + l).join(""));`;
+
+async function grep(ws: CodeWorkspace, files: readonly string[], args: CodeToolArgs): Promise<{ lines: string[]; truncated: boolean }> {
+    const source = String(args.pattern);
+    if (source.length > NAV.patternChars) throw new ToolRefusal(`pattern 이 너무 깁니다 (${NAV.patternChars}자 이하)`);
+    const flags = args.ignoreCase === true ? 'i' : '';
+    try {
+        new RegExp(source, flags);
+    } catch (e) {
+        throw new ToolRefusal(`정규식이 올바르지 않습니다: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    const glob = typeof args.glob === 'string' && args.glob ? args.glob : null;
+    const max = Math.min(positive(args, 'maxResults') ?? NAV.maxMatches, NAV.maxMatches);
+    const request = { loop: GREP_LOOP, source, flags, files, name: glob && globSource(glob), byPath: glob?.includes('/') === true, max, perFile: NAV.perFile, lineChars: NAV.lineChars, timeoutMs: NAV.timeoutMs };
+    const r = await ws.exec(`node -e ${shellQuote(GREP_SCRIPT)} ${shellQuote(JSON.stringify(request))}`);
+    if (r.exitCode !== 0) throw new ToolRefusal(`찾지 못했습니다: ${r.stderr.slice(-300)}`);
+    const [cut, ...lines] = r.stdout.split('\n');
+    // 출력 상한에 걸렸으면 마지막 줄은 잘린 것이다
+    return { lines: r.truncated ? lines.slice(0, -1) : lines, truncated: cut === '1' || r.truncated };
 }
 
 async function navigate(ws: CodeWorkspace, args: CodeToolArgs): Promise<string> {
@@ -157,25 +212,7 @@ async function navigate(ws: CodeWorkspace, args: CodeToolArgs): Promise<string> 
     if (args.op === 'files') {
         for (const f of files) lines.push(`${f} (${linesOf(await ws.readFile(f)).length}줄)`);
     } else if (args.op === 'grep') {
-        const source = String(args.pattern);
-        if (source.length > NAV.patternChars) throw new ToolRefusal('정규식이 너무 깁니다');
-        let re: RegExp;
-        try {
-            re = new RegExp(source, args.ignoreCase === true ? 'i' : '');
-        } catch (e) {
-            throw new ToolRefusal(`정규식 오류: ${e instanceof Error ? e.message : String(e)}`);
-        }
-        const glob = typeof args.glob === 'string' && args.glob ? args.glob : null;
-        const picked = glob ? files.filter((f) => globRe(glob).test(glob.includes('/') ? f : posix.basename(f))) : files;
-        const max = Math.min(positive(args, 'maxResults') ?? NAV.maxMatches, NAV.maxMatches);
-        for (const f of picked) {
-            const hits = (await ws.readFile(f)).split('\n').flatMap((line, i) => (re.test(line) ? [`${f}:${i + 1}:${line.replace(/\r$/, '').slice(0, NAV.lineChars)}`] : []));
-            truncated ||= hits.length > NAV.perFile;
-            lines.push(...hits.slice(0, NAV.perFile));
-            if (lines.length > max) break;
-        }
-        truncated ||= lines.length > max;
-        lines = lines.slice(0, max);
+        if (files.length) ({ lines, truncated } = await grep(ws, files, args));
     } else {
         throw new ToolRefusal(`알 수 없는 op: ${String(args.op)}`);
     }
@@ -184,8 +221,6 @@ async function navigate(ws: CodeWorkspace, args: CodeToolArgs): Promise<string> 
     if (truncated) lines.unshift('(상한에 걸려 일부만 나옴)');
     return lines.join('\n');
 }
-
-const shellQuote = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
 
 async function diagnose(ws: CodeWorkspace, rel: string): Promise<string> {
     if (await contentOf(ws, rel) === null) throw new ToolRefusal(`파일이 없습니다: ${rel}`);
@@ -218,7 +253,8 @@ async function execute(ws: CodeWorkspace, command: string): Promise<CodeToolResu
     const r = await ws.exec(command);
     const parts = [`종료 코드: ${r.exitCode}`];
     for (const [name, out] of [['stdout', r.stdout], ['stderr', r.stderr]] as const) {
-        if (out) parts.push(`--- ${name} ---\n${cutMiddle(out, RESULT_MAX_BYTES / 2)}`);
+        // 용량을 넘겼을 때 샌드박스가 서버 에이전트의 도구 이름으로 안내한다 — 이 에이전트의 도구는 delete 다
+        if (out) parts.push(`--- ${name} ---\n${cutMiddle(out.replace('(file_ops delete)', '(delete)'), RESULT_MAX_BYTES / 2)}`);
     }
     return { ok: r.exitCode === 0, text: parts.join('\n') };
 }
@@ -272,6 +308,9 @@ async function dispatch(ws: CodeWorkspace, tool: CodeToolName, args: CodeToolArg
     }
 }
 
+/** 호스트의 절대 경로를 가린다 — 모델은 작업 폴더 안의 이름만 안다 */
+const hideHostPaths = (text: string, given: string): string => text.replace(/'\/[^']*'/g, () => `'${given}'`).replace(/(^|[\s:(])\/[^\s'"]+/g, (_all, before: string) => before + given);
+
 /** 도구 하나를 돌린다. 도구가 거절하거나 파일이 없는 것은 모델에 돌려줄 실패다. 컨테이너가 죽은 것 같은 장애만 던진다 */
 export async function callCodeTool(ws: CodeWorkspace, tool: CodeToolName, args: CodeToolArgs): Promise<CodeToolResult> {
     try {
@@ -280,6 +319,7 @@ export async function callCodeTool(ws: CodeWorkspace, tool: CodeToolName, args: 
     } catch (e) {
         const known = e instanceof ToolRefusal || (e as NodeJS.ErrnoException).code !== undefined || (e instanceof Error && /Workspace/.test(e.constructor.name));
         if (!known) throw e;
-        return { ok: false, text: cut(e instanceof Error ? e.message : String(e)) };
+        const text = e instanceof Error ? e.message : String(e);
+        return { ok: false, text: cut(e instanceof ToolRefusal ? text : hideHostPaths(text, String(args.path ?? '.'))) };
     }
 }

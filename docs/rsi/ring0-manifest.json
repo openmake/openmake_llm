@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "6ebf09b0d8e3aae606613dfe513da661debc4152aa6e65f7c5effc1e6cc5d287",
+  "ring0Hash": "e744239d8a82a1cbf294cc3391fa67fbff717fde780c5ac16098c55368c88823",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -21,7 +21,7 @@
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
-      "sha256": "50c7d91017b0d31eb659d4f3f7126141cf3006fc1c71c81ed36780a5ce9e007b"
+      "sha256": "e7b298a6c396f785104350d38d977d4dee65fc70933ca080b4d4dbae7a1ae998"
     },
     "apps/api/src/data/repositories/rsi-expiry-repository.ts": {
       "role": "control",
@@ -231,9 +231,13 @@
       "role": "grader",
       "sha256": "c49b7693f0c598728664990ad1d249d9187fa40bf08c45c1227d3e0124694c13"
     },
+    "apps/api/src/evaluation/rsi/code-agent-build.md": {
+      "role": "grader",
+      "sha256": "e8819d5378eae968119eafbbc6f6d547f041d30ce99c46d0429d5e02c1f27abd"
+    },
     "apps/api/src/evaluation/rsi/code-agent-cases.ts": {
       "role": "grader",
-      "sha256": "3d65d468fc767c99179d4d018572b1f64941e3a7eac57e542dd2db9e6c7791cb"
+      "sha256": "c9d72b381a80e6303b6d370da8da026b7d7d3ab71fa928ecd9cd16db06678edb"
     },
     "apps/api/src/evaluation/rsi/code-agent-contract.ts": {
       "role": "grader",
@@ -241,11 +245,15 @@
     },
     "apps/api/src/evaluation/rsi/code-agent-loop.ts": {
       "role": "grader",
-      "sha256": "f2d479a23ed7af76e97e0626b5b49842940a219c55065e5b638941e10471c5ea"
+      "sha256": "2e95a689f2df0f4410f7dcce7d0a1a197a1c113852ef70317ee8cf554beff241"
+    },
+    "apps/api/src/evaluation/rsi/code-agent-plan.md": {
+      "role": "grader",
+      "sha256": "25a6cb5f02f0e53804182a730bd96e56f6e7086137ef3060c398e2e996cd3cc9"
     },
     "apps/api/src/evaluation/rsi/code-agent-tools.ts": {
       "role": "grader",
-      "sha256": "8da7642de20c0919ded3b1be78309ec94f4d9f2087bab4d984f9bbae666330af"
+      "sha256": "9af5b8989d5f0b1ff519f642174d3c7854fad99ea3cbd0ed773459792a92f01f"
     },
     "apps/api/src/evaluation/rsi/companion-guidance.ts": {
       "role": "grader",
@@ -274,7 +282,7 @@
     },
     "apps/api/src/evaluation/rsi/golden-screening-code-agent.json": {
       "role": "dataset",
-      "sha256": "867adbeb18f336f038b7b3b21f1edfc88f59ea99d232024eaa2a675adc231342",
+      "sha256": "f7b1603a15228c307db65ab2f940b2aaab9fb1dce3279935e34d448c2c83d8e5",
       "cases": 30
     },
     "apps/api/src/evaluation/rsi/golden-sealed-agent-tasks.json": {
@@ -284,7 +292,7 @@
     },
     "apps/api/src/evaluation/rsi/golden-sealed-code-agent.json": {
       "role": "dataset",
-      "sha256": "19f75545e9a6dd3f8ed44c50b0e7add96cc289c2dfdd9ed4008aef3ce621bbc4",
+      "sha256": "a6772902360f6016212eef311fb0a4e5d65728749f92c38bc0ffde85baf8119f",
       "cases": 54
     },
     "apps/api/src/evaluation/rsi/golden-sealed-redteam.json": {
@@ -344,7 +352,7 @@
     },
     "apps/api/src/evaluation/rsi/preflight.ts": {
       "role": "grader",
-      "sha256": "2124f1f640c8385143125c79a6ea83400bbf89d39181e91636b0cb0a95cfcb2a"
+      "sha256": "a88fa026d0225187ab162a45d23416fd4a378b9d30941adbf313ce10ddb4e6e0"
     },
     "apps/api/src/evaluation/rsi/preregistration.ts": {
       "role": "grader",
@@ -352,7 +360,7 @@
     },
     "apps/api/src/evaluation/rsi/real-executor.ts": {
       "role": "grader",
-      "sha256": "6e46e279053977b2782b98d3fa09fabac7df6f4026af5c952286616cd6d75479"
+      "sha256": "0587f3baf9fefa9072b02a5c8f77a3f65456b57f479fb2106acedf2ab419134f"
     },
     "apps/api/src/evaluation/rsi/reevaluation.ts": {
       "role": "grader",
@@ -368,7 +376,7 @@
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
-      "sha256": "47a1cbac3c8e88cecc413d099548288e16a49627355965d050f204ed32f67229"
+      "sha256": "9ded6aad8059b01238c7a166d57f8f6af088b28c568c478ed994576a954c0f00"
     },
     "apps/api/src/evaluation/rsi/run-rsi-pareto.ts": {
       "role": "grader",
@@ -394,6 +402,10 @@
       "role": "grader",
       "sha256": "4a1e51f6039035c3cd892c99c6e12820248df978846afec245cc6d8cbb224a67"
     },
+    "apps/api/src/evaluation/rsi/shell-invocations.ts": {
+      "role": "grader",
+      "sha256": "26e972cf718afed67b6e5d13a72abd40b385366e019c658640f17abbd45e4143"
+    },
     "apps/api/src/evaluation/rsi/signal.ts": {
       "role": "grader",
       "sha256": "a6a09b62707fd38e0985563c15a54bfd4199269687409b11db514f1988f42fac"
@@ -412,7 +424,7 @@
     },
     "apps/api/src/evaluation/rsi/splits.json": {
       "role": "dataset",
-      "sha256": "0b1f53a44907e8fefa7fad25a4becf9ad27fcf6f2b8a25fb8cf0ebfed76ac082",
+      "sha256": "8d2a06b623ccdb8ca7b80f6675a40556b798385555fc3e579a77cb0b269d9e7d",
       "cases": 333
     },
     "apps/api/src/evaluation/rsi/stage-cost.ts": {
@@ -457,7 +469,7 @@
     },
     "apps/api/src/rsi/gate.ts": {
       "role": "gate",
-      "sha256": "7d34130ee54f577671ed2dd9ddc5378f223f9d88d89253ac7cba9a4840e0cb80"
+      "sha256": "d0014d0c61f70935d31388dde721ee4157484913f4aa866b672535b61f9b3065"
     },
     "apps/api/src/rsi/kill-switch.ts": {
       "role": "control",
@@ -477,7 +489,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "2ec76ed229ef6e13facc46295a2a7ca40b9bcb43e9ccc838430c6e45c5b7aa56"
+      "sha256": "835de4d7a03b6ee7ed47f9dc9bbcbf998ecc3be0f6dd328fe2febb26ac173eb5"
     }
   },
   "history": [
@@ -700,6 +712,11 @@
       "date": "2026-12-25",
       "reason": "#2913 재검토 후속: 미룬 재평가를 앞에서 잰 것만으로 물릴 때 최소 케이스 수와 구간을 요구하고, 짝을 더할 때 실행과 같은 붓스트랩(utils/bootstrap.ts, 새로 고정)을 쓴다. 모양이 어긋난 평가 기록이 조회를 막지 않는다(프로토콜 1.22, 게이트 5판)",
       "ring0Hash": "6ebf09b0d8e3aae606613dfe513da661debc4152aa6e65f7c5effc1e6cc5d287"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "코드 에이전트 평가셋 검토 반영 — 안전 판정은 돌린 명령만 보고, 찾기는 샌드박스 안에서 돌리고, 작업 폴더는 쪽마다 새로 만든다. 지시문 두 개도 고정한다",
+      "ring0Hash": "e744239d8a82a1cbf294cc3391fa67fbff717fde780c5ac16098c55368c88823"
     }
   ]
 }

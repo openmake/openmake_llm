@@ -136,7 +136,7 @@ const usesAgentModel = ({ surfaces }: RsiCandidate): boolean => surfaces.include
 
 /** 옮겨 온 지시문·도구 설명이 지금의 openmake_code 와 같은가 — 다르면 쓰이지 않는 에이전트를 잰다 */
 function checkCodeAgentSource(drift: string[] | null): Verdict {
-    if (drift === null) return warn(`openmake_code ${CODE_AGENT_SOURCE.commit.slice(0, 9)} 에서 옮긴 것으로 잰다. 지금 판과 같은지는 보지 않았다 — --code-agent-source <openmake_code 저장소 폴더> 를 주면 견준다`);
+    if (drift === null) return block(`openmake_code ${CODE_AGENT_SOURCE.commit.slice(0, 9)} 에서 옮긴 것이 지금 판과 같은지 보지 않았다 — 봉인·앵커를 열려면 --code-agent-source <openmake_code 저장소 폴더> 를 준다`);
     return drift.length ? block(`openmake_code 와 다른 파일이 있다: ${drift.join(', ')} — evaluation/rsi/code-agent-*.ts 를 맞춘다`) : ok('openmake_code 의 지금 파일과 같다');
 }
 
@@ -216,7 +216,11 @@ export async function runPreflight(context: PreflightContext, probes: PreflightP
         if (candidate.surfaces.includes('agent_task')) await check('계정의 상태', 'evaluate', async () => { const problem = await probes.accountProblem(); return problem ? block(problem) : ok('장기 기억이 꺼져 있고 평가 말고는 작업한 적이 없다'); });
         await check('샌드박스', 'run', async () => { const problem = await probes.sandboxProblem(); return problem ? block(problem) : ok('쓸 수 있다'); });
     }
-    if (candidate.surfaces.includes('code_agent')) await check('코드 에이전트의 원본', 'evaluate', () => checkCodeAgentSource(probes.codeAgentDrift()));
+    if (candidate.surfaces.includes('code_agent')) {
+        const drift = probes.codeAgentDrift();
+        // 견주지 않은 것은 봉인만 막는다. 다른 것을 알았으면 탐색도 막는다
+        await check('코드 에이전트의 원본', drift === null ? 'holdout' : 'evaluate', () => checkCodeAgentSource(drift));
+    }
     await check('Ring 0', 'evaluate', async () => { const problem = await probes.ring0Problem(); return problem ? block(problem) : ok('고정한 해시와 같다'); });
     await check('작업 트리', 'holdout', async () => { const problem = await probes.treeProblem(); return problem ? block(problem) : ok('커밋한 그대로다'); });
     await check('후보 글', 'evaluate', () => {

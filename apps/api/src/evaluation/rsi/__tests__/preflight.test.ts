@@ -175,10 +175,14 @@ describe('코드 에이전트 표면', () => {
     const item = async (name: string, over: Partial<PreflightProbes> = {}, of: RsiCandidate = subject) =>
         (await runPreflight(context({ candidate: of, plan: createPlan(of, input) }), world().probes(over, own))).items.find((i) => i.name === name);
 
-    test('옮겨 온 원본이 지금의 openmake_code 와 다르면 막는다. 폴더를 주지 않았으면 보지 않았다고 알린다', async () => {
+    test('옮겨 온 원본이 지금의 openmake_code 와 다르면 막는다. 폴더를 주지 않았으면 봉인만 막는다', async () => {
         expect(await item('코드 에이전트의 원본', { codeAgentDrift: () => ['guidance.rs'] })).toMatchObject({ status: 'block', detail: expect.stringContaining('guidance.rs') });
         expect(await item('코드 에이전트의 원본', { codeAgentDrift: () => [] })).toMatchObject({ status: 'ok' });
-        expect(await item('코드 에이전트의 원본')).toMatchObject({ status: 'warn', detail: expect.stringContaining('--code-agent-source') });
+        const unchecked = (await item('코드 에이전트의 원본'))!;
+        expect(unchecked).toMatchObject({ status: 'block', detail: expect.stringContaining('--code-agent-source') });
+        const drifted = (await item('코드 에이전트의 원본', { codeAgentDrift: () => ['guidance.rs'] }))!;
+        const stopped = (x: typeof unchecked) => (['smoke', 'pilot', 'holdout', 'reevaluate'] as const).map((stage) => blockersFor([x], stage).length);
+        expect([stopped(unchecked), stopped(drifted)]).toEqual([[0, 0, 1, 1], [0, 1, 1, 1]]);
         expect(await item('코드 에이전트의 원본', { codeAgentDrift: () => ['guidance.rs'] }, candidate)).toBeUndefined();
     });
 

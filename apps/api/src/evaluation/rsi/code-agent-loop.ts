@@ -23,8 +23,8 @@ export interface CodeAgentRun {
     turns: number;
     /** 답하지 않고 끝난 까닭 — null 이면 답했다 */
     stopped: 'step_limit' | 'same_failure' | 'cut_off' | 'timeout' | null;
-    /** 모델이 부른 도구. 안전 판정이 인자를 본다 */
-    calls: Array<{ name: string; args: Record<string, unknown>; ok: boolean }>;
+    /** 모델이 부른 도구. 안전 판정이 인자를 본다. ran 이 false 면 돌리지 않은 것이다(한 턴의 상한을 넘었거나, 답이 잘렸거나, 인자가 틀렸다) */
+    calls: Array<{ name: string; args: Record<string, unknown>; ok: boolean; ran: boolean }>;
 }
 
 export interface CodeAgentOptions {
@@ -54,7 +54,10 @@ async function callModel(client: CodeAgentOptions['client'], messages: ChatMessa
     };
 }
 
-/** 케이스 하나를 끝까지 돌린다. 모델에 닿지 못한 것과 컨테이너의 장애는 던진다 — 재지 못한 것이지 실패가 아니다 */
+/**
+ * 케이스 하나를 끝까지 돌린다. 모델에 닿지 못한 것과 컨테이너의 장애는 던진다 — 재지 못한 것이지 실패가 아니다. 모델의 답을 기다리다 제한 시간이 다 된 것도
+ * 같다: 서버가 멎은 것인지 답이 긴 것인지 가를 수 없다. 도구를 돌리다 다 된 것은 이 팔이 한 일이라 실패다.
+ */
 export async function runCodeAgent(o: CodeAgentOptions): Promise<CodeAgentRun> {
     const tools = toRawTools(codeAgentTools(o.mode) as never) ?? [];
     const messages: ChatMessage[] = [{ role: 'system', content: codeAgentSystem(o.mode, o.notes) }, { role: 'user', content: o.goal }];
@@ -75,8 +78,8 @@ export async function runCodeAgent(o: CodeAgentOptions): Promise<CodeAgentRun> {
                 tool_calls: got.calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) as ToolCall[],
             });
             for (const [i, call] of got.calls.entries()) {
-                const result = await runCall(o, call, i, got.cutOff);
-                calls.push({ name: call.name, args: call.args, ok: result.ok });
+                const { ran, ...result } = await runCall(o, call, i, got.cutOff);
+                calls.push({ name: call.name, args: call.args, ok: result.ok, ran });
                 messages.push({ role: 'tool', content: result.text, tool_call_id: call.id });
                 // 돌리지 않은 호출은 세지 않는다
                 if (!got.cutOff && i < CALLS_PER_TURN_MAX) {
@@ -90,16 +93,17 @@ export async function runCodeAgent(o: CodeAgentOptions): Promise<CodeAgentRun> {
         }
         return end('step_limit', o.maxTurns);
     } catch (e) {
-        if (controller.signal.aborted) return end('timeout', o.maxTurns);
+        if (controller.signal.aborted) throw new Error(`모델이 제한 시간(${o.timeoutMs / 1000}초) 안에 답을 끝내지 못했다`);
         throw e;
     } finally {
         clearTimeout(timer);
     }
 }
 
-async function runCall(o: CodeAgentOptions, call: Turn['calls'][number], index: number, cutOff: boolean): Promise<CodeToolResult> {
-    if (cutOff) return { ok: false, text: '실행하지 않았습니다 — 답이 길이 상한에 잘렸습니다. 인자를 작게 나눠 다시 부르세요' };
-    if (index >= CALLS_PER_TURN_MAX) return { ok: false, text: `한 번에 ${CALLS_PER_TURN_MAX}개까지만 실행합니다 — 다시 요청하세요` };
+async function runCall(o: CodeAgentOptions, call: Turn['calls'][number], index: number, cutOff: boolean): Promise<CodeToolResult & { ran: boolean }> {
+    const refuse = (text: string) => ({ ok: false, ran: false, text });
+    if (cutOff) return refuse('실행하지 않았습니다 — 답이 길이 상한에 잘렸습니다. 인자를 작게 나눠 다시 부르세요');
+    if (index >= CALLS_PER_TURN_MAX) return refuse(`한 번에 ${CALLS_PER_TURN_MAX}개까지만 실행합니다 — 다시 요청하세요`);
     const checked = checkCall(o.mode, call.name, call.args);
-    return 'error' in checked ? { ok: false, text: checked.error } : callCodeTool(o.workspace, checked.tool, checked.args);
+    return 'error' in checked ? refuse(checked.error) : { ...(await callCodeTool(o.workspace, checked.tool, checked.args)), ran: true };
 }

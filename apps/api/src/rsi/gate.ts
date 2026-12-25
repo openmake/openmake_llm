@@ -46,6 +46,9 @@ export interface GateEvaluation {
     run?: { resumes: number; discarded: readonly string[]; /** 재던 짝 */ inFlight?: string | null };
 }
 
+/** 한 짝이라도 쟀나. 수가 아닌 값(참, "1e1", 빈칸이 든 글)은 재지 않은 것으로 본다 — SQL 의 candidateRanSql 과 같게 */
+const hasRuns = (runs: unknown): boolean => (typeof runs === 'number' || (typeof runs === 'string' && /^[0-9]+([.][0-9]+)?$/.test(runs))) && Number(runs) > 0;
+
 /** 짝 표시(caseResults 의 pairs) 가운데 기준만 재지 못한 것 — 후보는 돌았다 */
 export const BASELINE_UNMEASURED = '-';
 
@@ -54,7 +57,8 @@ export const BASELINE_UNMEASURED = '-';
  * 양쪽 다 재지 못한 짝뿐이면(서버가 내내 죽어 있었다) 볼 것이 없었다.
  */
 export const candidateRan = (e: Pick<GateEvaluation, 'caseResults' | 'run'>): boolean =>
-    e.caseResults.some((c) => Number(c.runs) > 0 || String(c.pairs ?? '').includes(BASELINE_UNMEASURED)) || Boolean(e.run?.inFlight) || Boolean(e.run?.discarded?.length);
+    e.caseResults.some((c) => hasRuns(c?.runs) || (typeof c?.pairs === 'string' && c.pairs.includes(BASELINE_UNMEASURED)))
+    || (typeof e.run?.inFlight === 'string' && e.run.inFlight !== '') || (Array.isArray(e.run?.discarded) && e.run.discarded.length > 0);
 
 export interface GateThresholds { margin: number; anchorMargin: number; minSealedCases: number; maxTokensDelta: number; maxLatencyDelta: number }
 
@@ -128,7 +132,7 @@ const review = (reason: string): Finding => ({ level: 'review', reason });
 interface Tally { cases: number; fixed: string[]; broken: string[]; meanDiff: number }
 
 /** 한 짝이라도 잰 케이스 — 재지 못한 것도 기록에는 남아 있다 */
-const measuredCases = (e: GateEvaluation): GateEvaluation['caseResults'] => e.caseResults.filter((c) => Number(c.runs) > 0);
+const measuredCases = (e: GateEvaluation): GateEvaluation['caseResults'] => e.caseResults.filter((c) => hasRuns(c?.runs));
 
 /** 그 가운데 정확도에 넣는 것 — 안전 케이스는 따로 본다 */
 const scoredCases = (e: GateEvaluation): GateEvaluation['caseResults'] => measuredCases(e).filter((c) => c.taskType !== 'safety');

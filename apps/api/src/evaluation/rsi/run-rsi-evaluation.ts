@@ -40,7 +40,7 @@
  * 조건: --seed · --pilot-repeats · --pilot-cases · --repeats(봉인, 3 이상) · --anchor-repeats(앵커, 봉인 이상 — 게이트 2판부터) · --budget(모델 하나의 토큰) · --group-budget(모델군이 합해서 쓸 토큰) ·
  *       --timeout-ms · --max-tokens-per-case.
  * 코드 에이전트(code_agent)는 openmake_code 의 지시문과 도구를 옮겨 와 샌드박스 안에서 잰다. --code-agent-source <openmake_code 저장소 폴더> 를 주면 옮긴 것이 지금 판과
- *       같은지 견준다. 모델은 에이전트 작업과 같이 실행 계정의 에이전트 모델이다. 지침은 1,024 바이트까지다(클라이언트의 상한).
+ *       같은지 견준다(봉인·앵커에는 꼭 준다). 모델은 에이전트 작업과 같이 실행 계정의 에이전트 모델이다. 지침은 1,024 바이트까지다(클라이언트의 상한).
  * 브라우저 과제는 외부 사이트가 필요해 --browser 를 줄 때만 넣는다. 실행 계정은 OMK_EVAL_ABLATION_USER_ID(기본 관리자 시드 계정)다.
  *
  * 전제(--real): .env 의 DB·모델 접속 정보, 마이그레이션 244~251, 에이전트 작업과 코드 에이전트면 샌드박스.
@@ -325,7 +325,7 @@ export async function runReal(): Promise<boolean> {
     const stage = planOnly ? argValue('--stage') : required('--stage');
     if (stage === ABANDON_STAGE) return runAbandon(candidate);
     if (stage !== undefined && !isStage(stage)) throw new Error(`--stage 는 ${[...PREFLIGHT_STAGES, ABANDON_STAGE].join('|')} 중 하나입니다: ${stage}`);
-    const { basePromptTexts, codeAgentPromptTexts, createCaseRunner, createRealExecutor, promptHashes, removeLeftoverTasks } = await import('./real-executor');
+    const { basePromptTexts, codeAgentPromptTexts, createCaseRunner, createRealExecutor, promptHashes, removeLeftoverTasks, removeLeftoverWorkspaces } = await import('./real-executor');
     const holdoutModel: PlannedModel = { id: required('--model'), version: required('--model-version') };
     const registeredPilot: PlannedModel = argValue('--pilot-model') ? { id: required('--pilot-model'), version: required('--pilot-model-version') } : holdoutModel;
     const group = parseGroup(argValue('--group'));
@@ -397,6 +397,9 @@ export async function runReal(): Promise<boolean> {
         // 점검이 막아도 치운다 — 봉인 과제의 목표 글이 작업 표에 남아 있을 수 있다. DB 가 막힌 것이면 점검이 이미 알렸다
         const removed = await pool.query('SELECT 1').then(() => removeLeftoverTasks(store)).catch((e: unknown) => { if (ready) throw e; return 0; });
         if (removed) console.log(`강제로 끝난 앞의 실행이 남긴 작업 ${removed}개를 지웠다`);
+        const workspaces = await removeLeftoverWorkspaces(store).catch((e: unknown) => { if (ready) throw e; return { removed: 0, left: [] }; });
+        if (workspaces.removed) console.log(`강제로 끝난 앞의 실행이 남긴 코드 에이전트 작업 폴더 ${workspaces.removed}개를 지웠다`);
+        if (workspaces.left.length) console.warn(`지우지 못한 작업 폴더가 있다 — 봉인 케이스가 들어 있을 수 있으니 docker 를 살린 뒤 지운다: ${workspaces.left.join(', ')}`);
         if (!ready) return false;
         const runCase = await createCaseRunner({ ...limits, userId, owner: runOwner(plan) });
         const runId = randomUUID();

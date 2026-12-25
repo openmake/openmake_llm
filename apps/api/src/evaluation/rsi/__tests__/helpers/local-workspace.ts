@@ -27,9 +27,10 @@ export function localWorkspace(): LocalWorkspace {
             const r = spawnSync('bash', ['-c', command], { cwd: root, encoding: 'utf8', timeout: TIMEOUT_MS, env: { PATH: `${bin}:${process.env.PATH ?? ''}`, HOME: home, LANG: 'C.UTF-8' } });
             return { stdout: r.stdout ?? '', stderr: r.stderr ?? '', exitCode: r.status ?? -1, truncated: false, timedOut: r.signal !== null, durationMs: Date.now() - started };
         },
-        writeFile: async (rel, content) => {
+        writeFile: async (rel, content, opts) => {
             fs.mkdirSync(path.dirname(at(rel)), { recursive: true });
             fs.writeFileSync(at(rel), content);
+            if (opts?.executable) fs.chmodSync(at(rel), 0o755);
         },
         readFile: async (rel) => fs.readFileSync(at(rel), 'utf8'),
         deleteFile: async (rel) => fs.rmSync(at(rel)),
