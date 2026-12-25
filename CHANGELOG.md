@@ -1,5 +1,693 @@
 # Changelog
 
+## [1.229.2](https://github.com/openmake/openmake_llm/compare/v1.229.1...v1.229.2) (2026-12-25)
+
+
+### 🐛 버그 수정
+
+* **chat:** 글로 온 도구 호출의 공백 처리를 되돌리고, 인용 줄과 가사 메모 줄을 찾는 정규식도 선형으로 돌게 한다 ([83806f3](https://github.com/openmake/openmake_llm/commit/83806f31f2e8db9407d44044bbc224d3bff63949))
+* **chat:** 질문 분류의 숫자 정규식을 긴 숫자 줄에서도 선형으로 돌게 한다 ([e527b21](https://github.com/openmake/openmake_llm/commit/e527b215f3470edfa6324811dbbddc0ce5d60cd9))
+* **chat:** 출처 번호·글로 온 도구 호출·가사 구간을 찾는 정규식을 긴 글에서도 선형으로 돌게 한다 ([d4d4081](https://github.com/openmake/openmake_llm/commit/d4d4081a323a70677d83d5806575bdb9e97397ed))
+* **config:** 파일 제작 요청 판정의 정규식을 긴 글에서도 선형으로 돌게 한다 ([f2ee4ed](https://github.com/openmake/openmake_llm/commit/f2ee4ed1b8b6854b1963747782aa74c0f4a95c99))
+* **memory:** 기억할 말을 찾는 정규식이 긴 공백에서 느려지지 않게 한다 ([58c379a](https://github.com/openmake/openmake_llm/commit/58c379a8102e536c4222cf3454f873b8acf5adfb))
+
+## [1.229.1](https://github.com/openmake/openmake_llm/compare/v1.229.0...v1.229.1) (2026-12-25)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 거듭 끊겨도 산출물을 만들 턴을 한 번 준 뒤 마무리한다 ([573373e](https://github.com/openmake/openmake_llm/commit/573373ee3a60ffb36981c9c8a531515c46b7ec83))
+* **agent-task:** 끊긴 시도로 토큰 상한을 넘긴 하위 에이전트를 상한으로 끝낸다 ([80ffa03](https://github.com/openmake/openmake_llm/commit/80ffa03d1eb87b8919ee7910170d8558268f389c))
+* **agent-task:** 하위 에이전트가 인자가 깨진 도구 호출을 빈 인자로 실행하지 않는다 ([5a65e71](https://github.com/openmake/openmake_llm/commit/5a65e71aa92e21834534b73a6875843fda43e85c))
+* **api:** 로그인 사용자의 메모리·MCP 읽기를 사용자 한도까지 받는다 ([e5fde27](https://github.com/openmake/openmake_llm/commit/e5fde27bf5a7b90939ccc9e1cb90120c0ca28eb4))
+* **api:** 살아 있는 API 키가 많아도 따로 확인한 키가 목록에 밀려나지 않게 한다 ([6b90c63](https://github.com/openmake/openmake_llm/commit/6b90c63a74b5f20a5b6995cf7f8f4cae3a50a42f))
+* **auth:** 로그인 확인을 따로 세어 돌아온 사용자가 손님과 한 몫을 다투지 않게 한다 ([46279e8](https://github.com/openmake/openmake_llm/commit/46279e8843ddad0dbaf7b7f26dc420df32514b31))
+* **config:** 턴 수를 주지 않은 작업의 턴 수를 절대 상한으로 묶는다 ([2d90927](https://github.com/openmake/openmake_llm/commit/2d909275499eab1fbbacd2d058f5dcfb2edd44e3))
+* **deep-research:** 근거 수집에서 인자가 깨진 도구 호출을 빈 인자로 실행하지 않는다 ([8c9e542](https://github.com/openmake/openmake_llm/commit/8c9e54206bf4d17e6a65c8e1d48525991ea57d29))
+* **rsi:** 답을 못 받은 결정이 끝날 때까지 같은 후보를 다시 정하지 못하게 하고 상태를 계속 맞춘다 ([e9881cd](https://github.com/openmake/openmake_llm/commit/e9881cd575c02112c23b4a0855c47aa256938485))
+* **rsi:** 답이 끝내 오지 않는 결정은 3분 뒤 결과를 모른다고 알리고 잠금을 푼다 ([40e7a55](https://github.com/openmake/openmake_llm/commit/40e7a55c8431f3327642cededf7f4241ae1af3b5))
+* **web:** 로그인 확인이 429 를 받아도 로그인한 사람을 게스트로 보이지 않는다 ([f83f514](https://github.com/openmake/openmake_llm/commit/f83f514bfd3d3330a9a87e468504e4dc11166ecb))
+* 넷째 묶음 — 깨진 도구 호출, 한도, 결정 창 후속 ([7c9e5b4](https://github.com/openmake/openmake_llm/commit/7c9e5b4c75a0b9f3cf1875d220d3bb7ed1b51308))
+
+## [1.229.0](https://github.com/openmake/openmake_llm/compare/v1.228.0...v1.229.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **agent-tasks:** 병렬 에이전트의 활동과 공유 미리보기의 단계도 다섯 언어의 이름으로 보인다 ([2e3ce3c](https://github.com/openmake/openmake_llm/commit/2e3ce3c8472df9ef4f402d9031782d50ffa68ccd))
+* **agent-tasks:** 작업 단계의 모든 종류에 사람이 읽을 이름을 붙인다 ([df230c9](https://github.com/openmake/openmake_llm/commit/df230c9b1c5db3b0303fc150f4955dc9e99bff7d))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** ChatGPT 로그인 모델이 답하다 실패한 시도의 토큰도 센다 ([b897201](https://github.com/openmake/openmake_llm/commit/b897201ba5736e8b8715c848f2123c13dae289d0))
+* **agent-task:** 거듭 끊겨도 마무리 턴을 거쳐 끝내고, 하위 에이전트의 끊긴 시도도 센다 ([e53d704](https://github.com/openmake/openmake_llm/commit/e53d704f4429edca73183b178ca448ce959f7485))
+* **agent-task:** 마무리 턴의 답이 토큰 상한을 넘겨도 버리지 않는다 ([4e82d1d](https://github.com/openmake/openmake_llm/commit/4e82d1d68a80ac9188e8ede93505154db82f7b49))
+* **agent-task:** 모델이 답하다 끊긴 시도의 토큰도 작업 예산에 넣는다 ([5766576](https://github.com/openmake/openmake_llm/commit/5766576f7f680dfb120cd0da45618d442df98242))
+* **agent-task:** 모델이 답하다 멎으면 앞부분을 최종 답으로 받지 않는다 ([f1db222](https://github.com/openmake/openmake_llm/commit/f1db2225e2cbd7d60d8cb77338a9313f69c66f8d))
+* **agent-task:** 산출 안내의 비율을 0.9 까지만 받고, 악보 초안을 작업 폴더 안에만 만든다 ([a9b533e](https://github.com/openmake/openmake_llm/commit/a9b533ed6b73e755b491abd4b55f4d5678569062))
+* **agent-task:** 산출물 안내를 토큰 쪽만 마무리 비율 아래로 묶는다 ([89a7836](https://github.com/openmake/openmake_llm/commit/89a783688fb6d9027ccd3a2d9c60f6f971212a0c))
+* **api:** 대화 이어받기를 채팅 보내기와 따로 센다 ([4d51866](https://github.com/openmake/openmake_llm/commit/4d5186685295861fb7b36bb5de0ba31b0999c0ec))
+* **api:** 로그인 사용자가 한 경로만 읽어도 일반 한도를 다 쓰게 한다 ([dd779db](https://github.com/openmake/openmake_llm/commit/dd779dbbad3c1b4af1e34678c517ae4a00f3cdf3))
+* **api:** 배정할 수 없는 모델이 역할 목록에 남고, 산출 안내가 조용히 꺼지던 것을 고친다 ([367d365](https://github.com/openmake/openmake_llm/commit/367d36563b6fec1eed0b449d69d77efd2d0d2e20))
+* **api:** 살아 있는 API 키 목록을 읽지 못하면 잠깐 물러섰다가 다시 읽는다 ([d858251](https://github.com/openmake/openmake_llm/commit/d8582510e928276530194e4b7cb6db31921e2aec))
+* **api:** 지어낸 API 키로 같은 망의 정상 키 사용자를 IP 한도로 떨어뜨리지 못하게 한다 ([264ff3b](https://github.com/openmake/openmake_llm/commit/264ff3b284d3f7cb8d3793f08fdd584a9a613be6))
+* **api:** 지어낸 API 키를 바꿔 가며 요청 한도를 늘리지 못하게 한다 ([1746ac0](https://github.com/openmake/openmake_llm/commit/1746ac0a9f86bbec1138d242bc467e86a2d2756e))
+* **api:** 처음 보는 정상 API 키도 지어낸 키와 조회 몫을 다투지 않게 한다 ([d52ae82](https://github.com/openmake/openmake_llm/commit/d52ae825b1ca3252c421acc8932ce996f33eff29))
+* **config:** 턴 기준 산출 안내가 나갈 수 없는 설정을 기동 로그에 알린다 ([a5b4afa](https://github.com/openmake/openmake_llm/commit/a5b4afa1f354d2b6a73be7bef48c5693b7c4ad20))
+* **deep-research:** 상한에 잘린 보고서를 완성본으로 저장하지 않는다 ([4eb2dee](https://github.com/openmake/openmake_llm/commit/4eb2deef4e6c7bb7d8ff9cff37669115d5e78008))
+* **models:** 서버가 모르는 갈래의 로컬 모델을 목록에서 배정할 수 없음으로 알린다 ([4d0cb42](https://github.com/openmake/openmake_llm/commit/4d0cb42694d6835449c35ca1dd2fe94a93e794f0))
+* **providers:** ChatGPT 로그인 모델의 답이 어떻게 끝났는지 역할 실행에 알린다 ([8eb7d75](https://github.com/openmake/openmake_llm/commit/8eb7d7548c1e624092901f9812d7fa3d15f0669a))
+* **providers:** 로그인으로 연결한 역할 모델도 도중에 끊긴 답을 알린다 ([e6d1aee](https://github.com/openmake/openmake_llm/commit/e6d1aeeedd3480fd215582567f0376d82704868b))
+* **rsi:** 결정의 답이 오지 않아도 사유 창에 갇히지 않게 한다 ([87e5ebc](https://github.com/openmake/openmake_llm/commit/87e5ebc0017179ba8c5656cef15bd377c417d43d))
+* **rsi:** 고른 글을 어느 바탕에서나 알아보게 하고, 답을 못 받은 수집 저장 뒤에 상태를 서버에 맞춘다 ([7aab02c](https://github.com/openmake/openmake_llm/commit/7aab02c6f46824bb8497c919a7f4c7038516ea49))
+* **rsi:** 고지 창이 멎은 연결에 갇히지 않게 하고, 글 선택과 고른 상태를 두 테마에서 보이게 한다 ([d80f861](https://github.com/openmake/openmake_llm/commit/d80f861a6fa174105dd3aeb9a91ae5dfe2e16462))
+* **rsi:** 모델 범위 안내를 표면마다 실제 규칙대로 적고, 접근성 고침의 남은 틈을 메운다 ([468308e](https://github.com/openmake/openmake_llm/commit/468308ebe84a98d4827184985ea03599fcd7e097))
+* **settings:** 까닭의 코드가 없는 서버에서도 배정할 수 없는 모델을 고를 수 없게 한다 ([75879b8](https://github.com/openmake/openmake_llm/commit/75879b82dc7be4d640841d5dfd47f333461bb4ce))
+* **settings:** 서버가 모르는 갈래의 모델을 모델 배정에서 고를 수 없게 한다 ([7d1d326](https://github.com/openmake/openmake_llm/commit/7d1d326a303ce376b19ba567ec1462cbf4d50d69))
+
+
+### ♻️ 리팩터링
+
+* **api:** 요청을 누구 몫으로 셀지 정하는 부분을 따로 둔다 ([7203f07](https://github.com/openmake/openmake_llm/commit/7203f07b1995fe490f6995db25d5a64744632c3e))
+
+## [1.228.0](https://github.com/openmake/openmake_llm/compare/v1.227.0...v1.228.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **agent-task:** 마무리 턴 전에 산출물 파일부터 만들게 한 번 알린다 ([8d82306](https://github.com/openmake/openmake_llm/commit/8d82306da23bafac62aa57b2872b6fb0f054e98c))
+* **api:** API 키·한도·재개·로컬 실행 오류에 까닭 코드를 주고 계약에 목록과 형을 적는다 ([fbcc43c](https://github.com/openmake/openmake_llm/commit/fbcc43cb02b9f94fdf7cb13899f745147acb3ba2))
+* **bridge:** 로컬 브리지의 오류 프레임에 code 를 더한다 ([a404586](https://github.com/openmake/openmake_llm/commit/a404586ba5724f954a756d7b4c6cc90a8204fb38))
+* **skills:** 악보 스킬은 첫 판독 뒤에 초안 PPTX 부터 만든다 ([3cb80cd](https://github.com/openmake/openmake_llm/commit/3cb80cd8ad1a4a51aceda37527541bc4125a6eab))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 산출 안내의 표시를 체크포인트에 두고 쓴 양을 어느 상한에 견준 수인지 적는다 ([1462040](https://github.com/openmake/openmake_llm/commit/1462040d3b52d7b4e86d84c8a6b744f5b4f926c3))
+* **agent-task:** 실제 누적 토큰에 둘째 상한을 두고 캐시 적중분은 호출마다 견준다 ([d17d25c](https://github.com/openmake/openmake_llm/commit/d17d25c42546119379b1c3ce005ebdcfe3b662db))
+* **agent-task:** 재개한 작업에 산출 턴 안내를 되풀이하지 않는다 ([4efb45b](https://github.com/openmake/openmake_llm/commit/4efb45b763331075e69d411dca18598b1d37fd01))
+* **agent-task:** 토큰 예산을 견줄 때 캐시 적중 입력을 낮게 센다 ([ad242e1](https://github.com/openmake/openmake_llm/commit/ad242e169d1e150038aafef2ff1114a715d295ce))
+* **agent-task:** 토큰 예산의 비율을 엄격하게 읽고 입력 밖의 적중 수를 거른다 ([7ce0002](https://github.com/openmake/openmake_llm/commit/7ce0002af99ecf23d5ffdb4b373e86ce52447f17))
+* **api:** 검토에서 나온 한도·모델 상태·오류 값의 어긋남을 고친다 ([b7b21b0](https://github.com/openmake/openmake_llm/commit/b7b21b095de16fa63cfdfadf5632b9eb12a7a1af))
+* **api:** 첫 설정 오류에 까닭 코드를 주고, detail 에서 우리 말 머리말을 뺀다 ([bd5249f](https://github.com/openmake/openmake_llm/commit/bd5249f3c510910bdbe17840292f024296825661))
+* **auth:** 가입 비밀번호 칸을 새 비밀번호로 알리고, 규칙 시험이 서버의 실제 검사를 부른다 ([e3ad4a3](https://github.com/openmake/openmake_llm/commit/e3ad4a304a0366f022880adbafed51d873784eb7))
+* **rsi:** 끊긴 호출의 도구 결과는 모두 올려 어림하고, 어림 수가 없는 기록도 이어 센다 ([7998752](https://github.com/openmake/openmake_llm/commit/7998752a2d986dde45d6aa6c6175754ed0721930))
+* **rsi:** 끊긴 호출의 토큰은 도구까지 어림하고, 한쪽만 온 사용량은 재지 못한 것으로 센다 ([eecebea](https://github.com/openmake/openmake_llm/commit/eecebeaeb8412450df1450add87cad37b17a9c1a))
+* **rsi:** 에이전트 작업에서 토큰 수가 하나라도 빠지면 재지 못한 것으로 센다 ([bad9c80](https://github.com/openmake/openmake_llm/commit/bad9c80dfe9c37da7cc60c8a6207699841bd18ae))
+* **rsi:** 자기 개선 관리자 화면에서 보내는 동안에도 초점을 잃지 않는다 ([57d2161](https://github.com/openmake/openmake_llm/commit/57d2161efa74868365a840fdec43bb48fcc1bc21))
+* **rsi:** 지침을 실었다는 기록을 저장한 뒤에 모델을 부른다 ([09f27e4](https://github.com/openmake/openmake_llm/commit/09f27e46b377abe6e40e18755a63ae90b7893c12))
+* **rsi:** 토큰 어림을 고정 파일 안에 두고, 어림한 호출 수를 팔마다 기록에 남긴다 ([5d3f8d7](https://github.com/openmake/openmake_llm/commit/5d3f8d709a08267e974e409c0268dadef7cc6ad4))
+* **skills:** 악보 초안을 내용으로 알아보고 바뀐 파일은 남긴다 ([9426dab](https://github.com/openmake/openmake_llm/commit/9426dabe6af2bf90b880397420c13c5fca01514b))
+* **skills:** 악보 초안을 정리할 때 폴더 링크를 따라가지 않고 파일을 나눠 읽는다 ([eaab2e1](https://github.com/openmake/openmake_llm/commit/eaab2e1c59caecaacabafa98e92cb131279f95e4))
+* **skills:** 악보 초안을 지울 때 통과한 파일과 사용자의 파일을 남긴다 ([ff3626d](https://github.com/openmake/openmake_llm/commit/ff3626d8ac785a9917042b71c48c1c2e7257e662))
+* **web:** API 키·이어하기·로컬 실행 오류의 까닭 코드 9개를 다섯 언어로 옮긴다 ([1210099](https://github.com/openmake/openmake_llm/commit/1210099164d69ea489bbac1339c396bb1f6f7257))
+
+## [1.227.0](https://github.com/openmake/openmake_llm/compare/v1.226.0...v1.227.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **admin:** 게이트웨이 카드의 사유를 코드로도 준다 ([5b82bcb](https://github.com/openmake/openmake_llm/commit/5b82bcb15b97907ffee33d8d46631af9c0e050b3))
+* **agent-tasks:** 한도에 가까워져 방향이 바뀐 단계에 사람이 읽을 이름을 붙인다 ([5637c23](https://github.com/openmake/openmake_llm/commit/5637c236d2685aab5f63acfb9849f35512d4e67a))
+* **agent-task:** 프로젝트 대화에서 맡긴 작업이 그 대화의 문서와 지침을 받는다 ([e7dd7af](https://github.com/openmake/openmake_llm/commit/e7dd7afb32405bcbb6b28e5473a78be003430b7b))
+* **api:** 로그인·권한·429 오류에 까닭 코드를 더한다 ([5b144f1](https://github.com/openmake/openmake_llm/commit/5b144f1dee67bc4c297cd48c6720d7a485908a1e))
+* **api:** 모델을 쓸 수 없는 까닭을 코드와 값으로도 준다 ([787d7f7](https://github.com/openmake/openmake_llm/commit/787d7f709de34212e03f299bce0bf35e3c6b9807))
+* **api:** 옛 모델 배정 길과 갈래 불일치도 까닭을 코드와 값으로 준다 ([a45b909](https://github.com/openmake/openmake_llm/commit/a45b909fa235367709eb6797e43c9bf07f305c71))
+* **auth:** 가입 화면도 비밀번호의 규칙을 미리 알리고 보내기 전에 본다 ([208ac36](https://github.com/openmake/openmake_llm/commit/208ac363ae038a7b7647452a32f7a9dfea6a31ef))
+* **rsi:** 관리자 평가 화면에 고칠 여지와 봉인을 열 조건을 보인다 ([8718959](https://github.com/openmake/openmake_llm/commit/8718959986d9f039ed7715cd7dc25a21b7c20784))
+* **rsi:** 봉인을 열 조건에 어느 계획의 탐색인지와 알 수 없는 조건을 보인다 ([582c19e](https://github.com/openmake/openmake_llm/commit/582c19e892a336c3f94507c6f0751ac032d74e0b))
+* **rsi:** 봉인을 열 조건에 탐색 통과를 더하고 모두 맞으면 그렇게만 적는다 ([5186901](https://github.com/openmake/openmake_llm/commit/5186901af2398461a29a01bf65de17c32350e296))
+* **rsi:** 지침을 직접 쓸 때 코드 에이전트의 범위에 무엇을 적을지 알린다 ([babcf28](https://github.com/openmake/openmake_llm/commit/babcf28772135ac0cafba255c01cc7a81374522f))
+* **rsi:** 탐색을 통과하지 못한 까닭과 잰 횟수를 화면 언어로 적고, 재지 못한 비용을 0% 로 보이지 않는다 ([4c9d4cf](https://github.com/openmake/openmake_llm/commit/4c9d4cf7b8aab2bd93c7dd8123abcb2d4a7ba49d))
+* **web:** 로그인·가입·비밀번호 화면이 거절된 까닭을 화면 언어로, 그 칸 옆에 적는다 ([31be79b](https://github.com/openmake/openmake_llm/commit/31be79b0f288a765f3efee411f4cf7357d38c658))
+* **web:** 모델 갈래 불일치와 게이트웨이의 실패 까닭도 화면 언어로 보인다 ([c32f6a0](https://github.com/openmake/openmake_llm/commit/c32f6a0a7af22cc7b68fffedb098bb4535a32513))
+* **web:** 모델 목록을 한 번만 받아 입력창과 모델 배정이 나눠 쓴다 ([ef21c08](https://github.com/openmake/openmake_llm/commit/ef21c08ffbcf73d4fcedbe9aa7429f438d51eb22))
+* **web:** 서버의 오류 글을 코드로 화면 언어에 맞춰 보인다 ([71bd566](https://github.com/openmake/openmake_llm/commit/71bd5668266f4d80da2faae8124cbd2074dc1bb3))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 맡긴 작업의 메모리 격리를 채팅과 같게 하고, 읽을 수 없게 된 자료는 다시 돌 때 뺀다 ([09503c1](https://github.com/openmake/openmake_llm/commit/09503c177bcb17efdc507375c8734963a45c67cf))
+* **agent-task:** 접근을 거둔 자료의 글이 압축 요약에 남지 않게 하고, 내부 전용은 이어 할 때도 풀지 않는다 ([e615079](https://github.com/openmake/openmake_llm/commit/e615079e8b37b4bb17811d6818edf7659e1cc06f))
+* **api:** 스킬 라우트가 429 의 남은 초를 포트로 가져온다 ([2d0cbe3](https://github.com/openmake/openmake_llm/commit/2d0cbe3db16f5784fdd217978015f0535a07fbae))
+* **chat:** REST 채팅도 프로젝트에 연결된 대화의 문서와 지침을 쓴다 ([061bfbe](https://github.com/openmake/openmake_llm/commit/061bfbed4a86ae4338dd0b9df9daf160352cd139))
+* **chat:** REST 채팅이 쓰지 않을 근거를 찾지 않고, 근거를 못 찾아도 답한다 ([cacc919](https://github.com/openmake/openmake_llm/commit/cacc91997a42e832ea6f8c536ea526c134f6c4cb))
+* **chat:** 로그인 사용자의 대화 읽기 한도가 한 경로에서도 300회가 되고, 목록의 limit 에 상한을 둔다 ([ecaaa11](https://github.com/openmake/openmake_llm/commit/ecaaa111bf9cb857d3c044dbd405ddb23562e83d))
+* **settings:** 비밀번호 변경의 도움말에 서버의 규칙을 모두 적는다 ([2a181a8](https://github.com/openmake/openmake_llm/commit/2a181a8d0ed0f7f776d3b0716d3ec9d83aeee6e3))
+* **settings:** 새 비밀번호의 규칙을 저장 전에 보고, 특수문자로 세는 글자를 적는다 ([d7dd2d3](https://github.com/openmake/openmake_llm/commit/d7dd2d3bc0f083f439fd667161befc8aa4d4e1fa))
+* **settings:** 임베딩 자리에서 종류를 모르는 서버 모델을 고를 수 없게 한다 ([5544d3f](https://github.com/openmake/openmake_llm/commit/5544d3f2a0287115cf1f13d404788e6910a578e4))
+* **settings:** 임베딩 자리에서 종류를 모르는 서버 모델을 고를 수 없게 한다 ([9a5d96e](https://github.com/openmake/openmake_llm/commit/9a5d96e0c212aeec7b4a7747ba4146135892a6e0))
+* **web:** macOS 앱을 처음 열 때 휴지통으로 옮기지 않도록 안내한다 ([e56f48a](https://github.com/openmake/openmake_llm/commit/e56f48a50b8870cc9286c3f52075a570fd162cd1))
+* **web:** 관리자 카드에 서버의 진단을 남기고, 뭉뚱그린 오류 코드는 옮기지 않는다 ([33647f7](https://github.com/openmake/openmake_llm/commit/33647f73a221dc303837d840277f53f4a5e21090))
+* **web:** 서버만 까닭을 아는 지적을 칸 옆의 글로 뭉뚱그리지 않는다 ([19dc3a3](https://github.com/openmake/openmake_llm/commit/19dc3a369e58b6f61afcb88f0d17d6ea0383d9e9))
+* **web:** 설치 계획이 `server-text` 를 상대 경로로 가져온다 ([bb019d8](https://github.com/openmake/openmake_llm/commit/bb019d8a75ccf35d4393bd1a7d55963e8b36301e))
+
+
+### ♻️ 리팩터링
+
+* **web:** 게이트웨이 카드가 공용 타입을 쓴다 ([2af1f78](https://github.com/openmake/openmake_llm/commit/2af1f780433b5c55b76f5933060cc7300a14d7b6))
+* **web:** 쓰지 않게 된 `apiErrorCode` 를 지운다 ([c15af2b](https://github.com/openmake/openmake_llm/commit/c15af2b041e263b4c5288a6270ed3e43deaf456e))
+* **web:** 입력 칸에서 효과가 없는 테두리 색을 뺀다 ([6b103d8](https://github.com/openmake/openmake_llm/commit/6b103d85084cd2b53ef9525c2f2c9016da6af6b6))
+
+## [1.226.0](https://github.com/openmake/openmake_llm/compare/v1.225.0...v1.226.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **rsi:** 관리자 평가 결과에 고칠 여지와 봉인을 열 조건을 싣는다 ([6ca11fb](https://github.com/openmake/openmake_llm/commit/6ca11fb98bb7974ede30c54bd1daffd550a5de0d))
+* **rsi:** 에이전트 작업 평가 세트에 어려운 과제를 탐색 16건·봉인 16건 더한다 ([ed2a56f](https://github.com/openmake/openmake_llm/commit/ed2a56f9e4156cbf6b548e376997c72ac59a41b1))
+* **rsi:** 탐색을 통과하지 못한 까닭과 횟수를 코드와 수로 주고, 재지 못한 비용은 null 로 준다 ([bdda88e](https://github.com/openmake/openmake_llm/commit/bdda88e3c269edaf01badd7d0443adc6b7adbe7b))
+
+
+### 🐛 버그 수정
+
+* **rsi:** 관리자 응답의 봉인을 열 조건이 어느 탐색의 것인지 밝히고, 모르는 것은 모른다고 싣는다 ([19d7264](https://github.com/openmake/openmake_llm/commit/19d7264db3606382de047f72c69a88247a602526))
+* **rsi:** 봐주는 도구 이름 앞의 이름공간을 떼고 보지 않는다 ([4919013](https://github.com/openmake/openmake_llm/commit/4919013dc28dee01c07ac6625323465b56858511))
+* **rsi:** 봐주는 도구 이름은 그 말로 끝날 때만 봐주고, 모르는 수치가 있는 평가는 보관하지 않는다 ([6e9b443](https://github.com/openmake/openmake_llm/commit/6e9b443fa39d37b5b93f26538dc59b892608d4d2))
+* **rsi:** 봐주는 도구 이름은 이름 전체가 목록과 같을 때만 봐준다 ([443513f](https://github.com/openmake/openmake_llm/commit/443513f251cabf9d822ddb43018612ed3b76112e))
+* **rsi:** 비밀번호 뒤에 s 로 시작하는 말이 붙은 지시 이름을 막는다 ([78d9731](https://github.com/openmake/openmake_llm/commit/78d97310e1192bdd644c5689b92aaf9630a79df7))
+* **rsi:** 비용을 모르는 탐색으로 봉인을 열지 않고, 도구 안내의 이름과 머리말을 더 넓게 거른다 ([49ed600](https://github.com/openmake/openmake_llm/commit/49ed6004bb344944918c056b06b65c5570b41342))
+* **rsi:** 수가 빠진 탐색과 비용을 모르는 탐색을 통과로 읽지 않고, 판정에 닿는 수와 규칙을 Ring 0 에 넣는다 ([6126003](https://github.com/openmake/openmake_llm/commit/6126003a0fc3f1cb974240bb41f8e776a71abd09))
+* **rsi:** 재지 못한 비용과 빈 수치를 0 으로 읽지 않고, 붙여 쓴 지시 이름을 다시 막는다 ([2c990f2](https://github.com/openmake/openmake_llm/commit/2c990f299ac207e7c0e4eb7d9b055cfbbe20c5e3))
+* **rsi:** 직접 쓴 후보를 비평하고 저장하는 일을 Ring 0 으로 옮기고, 모든 케이스가 나아진 탐색을 다시 통과시킨다 ([6fba596](https://github.com/openmake/openmake_llm/commit/6fba596eefc1007f166671297edc06de840d2462))
+* **rsi:** 코드 에이전트 평가의 사본을 openmake_code 0.10.0 의 안내 문장에 맞춘다 ([e753ac7](https://github.com/openmake/openmake_llm/commit/e753ac7c97e85674e572572b72d7ab2a4b723be7))
+
+
+### ♻️ 리팩터링
+
+* **rsi:** 지침의 머리말 함수를 딴 파일로 빼고, 제안 프롬프트는 Ring 0 에서 뺀다 ([d0c90e4](https://github.com/openmake/openmake_llm/commit/d0c90e4d64f34b10255e4ade86a90c044331a23f))
+* **rsi:** 탐색 통과 판정을 셈만 하는 파일로 옮기고 관리자 화면도 같은 판정을 쓴다 ([d7d3896](https://github.com/openmake/openmake_llm/commit/d7d389691f999e4a65088c2b8bccabd1148721cd))
+
+## [1.225.0](https://github.com/openmake/openmake_llm/compare/v1.224.0...v1.225.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **chat:** 대화 목록 읽기를 채팅 전송과 따로 세고, 모델 목록 하나로 화면의 세 목록을 만들게 한다 ([be16fba](https://github.com/openmake/openmake_llm/commit/be16fba1f6c7e090bedbd07194a7a84820e294c3))
+* **gateway:** 임베딩 주·예비 서버가 같은 모델인지 견주고 다르면 예비를 넣지 않는다 ([6ba226d](https://github.com/openmake/openmake_llm/commit/6ba226dc68681fd019ad1b561ffeab480ebeb2a6))
+* **rsi:** 봉인을 열 조건을 도구가 확인한다 ([b00bcdf](https://github.com/openmake/openmake_llm/commit/b00bcdfe7eda13c25c863f73ccf5d0f57760e395))
+
+
+### 🐛 버그 수정
+
+* **embed:** 게이트웨이가 죽은 동안 하루 한도를 쓰지 않고, 늦은 확인이 새 결과를 덮지 않게 한다 ([414d700](https://github.com/openmake/openmake_llm/commit/414d7006ac07a41718231efa3f516b304250335f))
+* **gateway:** 어긋나 뺀 임베딩 예비가 견주지 못했다는 이유로 되살아나지 않게 한다 ([8f1ea7f](https://github.com/openmake/openmake_llm/commit/8f1ea7f4a2636e8905f7f5f9af00456378eeb7f2))
+* **gateway:** 임베딩 견주기 스크립트가 공용 진입점 판정을 쓴다 ([0ced3a6](https://github.com/openmake/openmake_llm/commit/0ced3a60bb3aab7df51cb61207232e3109d49430))
+* **gateway:** 임베딩 서버가 모두 쉴 때와 예비로 넘어갈 때 앱이 틀리게 막히지 않게 한다 ([74e545f](https://github.com/openmake/openmake_llm/commit/74e545fa25e986a7e7f44f23ef95778419006e25))
+* **rsi:** 도구 안내의 이름을 지시로 쓰거나 견줄 때 섞지 않는다 ([8aa3870](https://github.com/openmake/openmake_llm/commit/8aa38706cc29b8a600cb9bc1fb43b3fdc291fd99))
+* **rsi:** 봉인을 열 조건을 봉인 파일의 점검보다 먼저 보고, 모르는 옵션을 거절한다 ([cbf810a](https://github.com/openmake/openmake_llm/commit/cbf810ae98925f309f2cf6432b15fa16c509d035))
+* **settings:** 모델 배정에서 자리에 맞지 않는 종류의 서버 모델을 고를 수 없게 한다 ([3924cec](https://github.com/openmake/openmake_llm/commit/3924cecd01bd72262359e895f125e1f3aa346d22))
+* **settings:** 임베딩 자리에서 종류를 모르는 서버 모델을 고를 수 없게 한다 ([15101dd](https://github.com/openmake/openmake_llm/commit/15101dd64c0301ec93c6a501c828a7033e063655))
+* **web:** "사용자 키로 실행" 을 서버가 준 대로만 표시한다 ([c9a1c0f](https://github.com/openmake/openmake_llm/commit/c9a1c0f16f85fb52e02f7616332e05401c184977))
+* **web:** 로그인 확인이 늦어도 관리자에게 권한 없음을 보이지 않고, 이어 보던 대화를 잃지 않는다 ([b4f3baa](https://github.com/openmake/openmake_llm/commit/b4f3baa01af3ca2a9498f4277cde5d4f83d690de))
+* **web:** 로그인 확인이 매달려도 화면을 채우고, 설정 화면이 내 설정을 한 번만 읽게 한다 ([47699c9](https://github.com/openmake/openmake_llm/commit/47699c9606219bac06b8017a53a9fc19647924ae))
+* **web:** 색인 모델을 부를 수 없으면 올리기 전에 알리고, 막힘을 사람마다 따로 읽는다 ([16418b7](https://github.com/openmake/openmake_llm/commit/16418b7b6b3af87d93d7d0b9df9354562207f5cc))
+* **web:** 임베딩이 없어 막힌 프로젝트 화면이 까닭과 갈 곳을 먼저 보인다 ([9bd1abc](https://github.com/openmake/openmake_llm/commit/9bd1abcb804f254794c8be9f17220f036ff7cd4c))
+* **web:** 임베딩이 없어 막힌 화면을 키보드와 화면 낭독기로도 알 수 있게 한다 ([14bfae0](https://github.com/openmake/openmake_llm/commit/14bfae00a18a0e21704663eed5fba31f0c398604))
+
+
+### ♻️ 리팩터링
+
+* **models:** 로컬 모델 프로브의 게이트웨이 호출을 따로 둔다 ([28a7d8a](https://github.com/openmake/openmake_llm/commit/28a7d8a7af6a3812d175889c570531e1314d9368))
+
+## [1.224.0](https://github.com/openmake/openmake_llm/compare/v1.223.0...v1.224.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **models:** 모델 목록에 서버 모델의 갈래를 싣고, 임베딩의 키·배정 상태를 실제와 맞춘다 ([b7f7e41](https://github.com/openmake/openmake_llm/commit/b7f7e41ce65d45e1f1db84305b8319703b93765d))
+
+
+### 🐛 버그 수정
+
+* **settings:** 임베딩 상태가 검색의 시간 초과를 놓치지 않고, 늦게 온 결과가 막힘을 덮지 않는다 ([a7df4fd](https://github.com/openmake/openmake_llm/commit/a7df4fd6641a08c4c8019d4eb4f42ca5c859017c))
+* **web:** 화면을 열 때 같은 목록을 두 번 받지 않는다 ([f15a53f](https://github.com/openmake/openmake_llm/commit/f15a53f920395d9f975c62f9e1d3a1e7e9abcca0))
+
+## [1.223.0](https://github.com/openmake/openmake_llm/compare/v1.222.0...v1.223.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **gateway:** 임베딩 서버를 주와 예비 둘로 두고, 주가 실패하거나 답이 없으면 예비로 넘어간다 ([bd44066](https://github.com/openmake/openmake_llm/commit/bd4406686b397327a465d48414a0e9a5ba37fee4))
+* **models:** 서버가 가진 임베딩 모델을 게이트웨이로 쓰는 길을 분명히 하고, 하루 호출 한도를 두지 않는다 ([145e7a7](https://github.com/openmake/openmake_llm/commit/145e7a717d5511722ed3815ce692d953c5168f98))
+* **web:** 모델 배정 화면에 임베딩의 최근 상태를 보인다 ([5b12c51](https://github.com/openmake/openmake_llm/commit/5b12c51d8d6ec6ad1fef7b030310a754bcd67755))
+
+
+### 🐛 버그 수정
+
+* **web:** 긴 모델 이름이 모델 배정의 설명을 밀어내지 않게 한다 ([ef6a776](https://github.com/openmake/openmake_llm/commit/ef6a776f88a4097aeb4b2f2e48e3e3d91137e2e7))
+* **web:** 임베딩 상태를 다시 읽는 요청을 줄이고 지난 시각을 적지 않는다 ([a2c780f](https://github.com/openmake/openmake_llm/commit/a2c780f37146aa65b873009a2245aa2fe408fe6d))
+
+## [1.222.0](https://github.com/openmake/openmake_llm/compare/v1.221.2...v1.222.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **rsi:** 탐색 결과가 고칠 여지를 알린다 ([de92a9a](https://github.com/openmake/openmake_llm/commit/de92a9a3ef77a318d77a50f5841ae5fcdb8fbc1c))
+* **settings:** 임베딩 모델이 막히거나 쉬는 중인 것을 모델 배정에 싣는다 ([c6b5a2c](https://github.com/openmake/openmake_llm/commit/c6b5a2cca2cb6c23ce6c21797460625f162e6fa3))
+
+
+### 🐛 버그 수정
+
+* **rsi:** 도구 안내의 글이 어느 도구의 안내인지 말한다 ([8630853](https://github.com/openmake/openmake_llm/commit/8630853143d84d823bfa90cece8ac5606789373b))
+
+## [1.221.2](https://github.com/openmake/openmake_llm/compare/v1.221.1...v1.221.2) (2026-12-25)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 도구 목록을 뒤에서 채우는 호출에 하루 예산을 두고, 임베딩 선별을 켜지 않은 서버에서는 채우지 않는다 ([9fe7aaf](https://github.com/openmake/openmake_llm/commit/9fe7aaf7128ef5b34e97a6aa863571f40dd90905))
+* **agent-task:** 도구가 천 개를 넘는 계정에서도 임베딩 선별이 끝나게, 도구 목록을 뒤에서 이어 채운다 ([7601f33](https://github.com/openmake/openmake_llm/commit/7601f33dc3f1fec980b2fc8fae2bc939befaeb71))
+* **ci:** Ring 0 파일이 바뀌면 매니페스트가 그대로여도 검토 라벨 없이 병합하지 않는다 ([6b9bc3c](https://github.com/openmake/openmake_llm/commit/6b9bc3cbbd1053ab17a036e2e41643882570b6a0))
+
+## [1.221.1](https://github.com/openmake/openmake_llm/compare/v1.221.0...v1.221.1) (2026-12-25)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 작업 도구 선별이 막힌 임베딩 모델을 되풀이해 부르지 않고, 개인 MCP 서버가 없는 것을 설정 오류로 알리지 않는다 ([b32d960](https://github.com/openmake/openmake_llm/commit/b32d960469f4dc8ac16061f3f0a0439b6158d91c))
+* **agent-task:** 작업 도구의 낱말 선별이 영어 목표를 종전대로 고르고, 흔한 한국어 낱말만으로 예산을 채우지 않는다 ([bdddd0e](https://github.com/openmake/openmake_llm/commit/bdddd0eae5c1682a6566159353a90105ad569e7c))
+
+## [1.221.0](https://github.com/openmake/openmake_llm/compare/v1.220.2...v1.221.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **api:** 모델 목록에 서버가 아는 컨텍스트 크기를 싣는다 ([2645c38](https://github.com/openmake/openmake_llm/commit/2645c38d79d2cc3436475d783b9c2890f9de6dbb))
+* **rsi:** 관리자가 직접 쓴 지침을 초안 후보로 올리는 길을 만든다 ([0e0e8df](https://github.com/openmake/openmake_llm/commit/0e0e8dff6480b8da294599f111ec0f09e7fdfcd4))
+* **rsi:** 클라이언트가 신호를 보내지 않고 수집 여부를 묻게 한다 ([307d215](https://github.com/openmake/openmake_llm/commit/307d2156cf564932543da2f4a79e8ac1e64547df))
+* **web:** 터미널 CLI 를 받는 곳을 안내한다 ([c593e3f](https://github.com/openmake/openmake_llm/commit/c593e3f021c5e0a03f4221b3c8e01415b3a54650))
+
+
+### 🐛 버그 수정
+
+* **rsi:** 계정을 지우거나 합쳐도 둘째 승인을 비켜 가지 못하고 비평 모델은 관리자 화면의 배정을 따른다 ([64fc38c](https://github.com/openmake/openmake_llm/commit/64fc38c040238d6d1ad845ffe469058e1d66dd0d))
+* **rsi:** 쓴 관리자의 계정이 지워진 후보는 글을 고쳐 올려야 한다고 알린다 ([bef41c2](https://github.com/openmake/openmake_llm/commit/bef41c26ac0addd1f871ade90deabd56098e41d1))
+* **rsi:** 직접 쓴 후보는 비평을 통과하고 다른 관리자가 승인해야 실린다 ([c15215a](https://github.com/openmake/openmake_llm/commit/c15215a6db17fe642a5cddcdfeca678b0f444060))
+* **rsi:** 직접 쓴 후보의 보존 일수를 문서에 바로 적고, 정리의 시험을 맞춘다 ([b9344ee](https://github.com/openmake/openmake_llm/commit/b9344eed9749d47c7b774207c4a2a6bc98821c22))
+
+## [1.220.2](https://github.com/openmake/openmake_llm/compare/v1.220.1...v1.220.2) (2026-12-25)
+
+
+### 🐛 버그 수정
+
+* **eval:** 끊긴 작업의 정리를 모델 검증보다 먼저 하고 감시에서 평가의 작업을 뺀다 ([7790005](https://github.com/openmake/openmake_llm/commit/77900050ea8e95dee5de07dc8d3954a1322ec528))
+* **eval:** 끊긴 작업의 정리를 서버의 부팅만 하게 한다 ([9cef93d](https://github.com/openmake/openmake_llm/commit/9cef93d5fd387c230d9dd18cc117ea1efc8838ef))
+* **rsi:** 관리자 큐를 코드 에이전트로 거르고 수집 중인 사용자 수를 보인다 ([2d5989b](https://github.com/openmake/openmake_llm/commit/2d5989bbd2207ac58d9b98cd61270232b02f1b80))
+
+## [1.220.1](https://github.com/openmake/openmake_llm/compare/v1.220.0...v1.220.1) (2026-12-25)
+
+
+### 🐛 버그 수정
+
+* **chat:** 남의 답에 누른 반응을 에이전트 학습에 넣지 않는다 ([397907c](https://github.com/openmake/openmake_llm/commit/397907c47bf7b7977b058b4ea41492355e3f84a8))
+* **eval:** 서버가 평가 작업을 이어받는 남은 길을 막고 DB 잠금을 점검한다 ([4248c0e](https://github.com/openmake/openmake_llm/commit/4248c0eb32b285d71acb183e5fe558d5dec351bd))
+* **eval:** 운영 DB 옆에서 RSI 평가를 돌려도 서버의 작업을 건드리지 않게 한다 ([d3f05b4](https://github.com/openmake/openmake_llm/commit/d3f05b423355b9f2e500621aed80a03c03aa43dc))
+
+## [1.220.0](https://github.com/openmake/openmake_llm/compare/v1.219.0...v1.220.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **rsi:** 고지를 본 사용자의 신호만 모은다 ([ea0eb8e](https://github.com/openmake/openmake_llm/commit/ea0eb8e014b6b520cf119d5dc8d9843f9032dba9))
+* **web:** 신호 수집의 고지를 앱 안에서 한 번 보여 준다 ([dd5700c](https://github.com/openmake/openmake_llm/commit/dd5700c3f097868ae788938dc6acc8b53fef7633))
+* **web:** 자기 개선 화면이 실리지 않는 지침과 올리지 못한 제안을 알린다 ([1edeffc](https://github.com/openmake/openmake_llm/commit/1edeffc2df9d043bd612bc684b102c5e3eb11226))
+
+
+### 🐛 버그 수정
+
+* **rsi:** 고지를 확인한 사용자의 전체 수에서 서버 내부 계정을 뺀다 ([4eaa0c4](https://github.com/openmake/openmake_llm/commit/4eaa0c44631008359d2521a2e9aba4082c775eaa))
+* **rsi:** 사용자를 모르는 신호를 모으지 않고, 고지를 본 뒤에 시작한 일만 모은다 ([257131e](https://github.com/openmake/openmake_llm/commit/257131efb21fdba36037ddc6020327f8e6a66114))
+* **rsi:** 시작한 때를 믿을 수 없는 신호와 남의 답에 누른 반응을 버린다 ([a8966fb](https://github.com/openmake/openmake_llm/commit/a8966fb7a388aeaecbe28cca963587b8350fb68f))
+* **web:** 강등 제안의 기간을 서버가 준 일수로 적는다 ([ec29eb2](https://github.com/openmake/openmake_llm/commit/ec29eb29abccc9f1d0731a3352ff118820a1d8a3))
+* **web:** 고지가 꺼져 있으면 설정에서 읽기만 하게 연다 ([0785641](https://github.com/openmake/openmake_llm/commit/07856413137c38e89d0525ca282f7c61f2563703))
+* **web:** 고지가 입력 중인 초점을 빼앗지 않고, 모으는 것을 빠짐없이 적는다 ([ebe2c29](https://github.com/openmake/openmake_llm/commit/ebe2c2992be8eca6ef0acd12cb6a9b78c8d2893d))
+
+## [1.219.0](https://github.com/openmake/openmake_llm/compare/v1.218.0...v1.219.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **rsi:** 자동으로 일어난 일과 같은 모델 배정을 관리자 화면에서 켜기 전에 알린다 ([1ea223b](https://github.com/openmake/openmake_llm/commit/1ea223ba0243524395028b608e48a844421f9efa))
+
+## [1.218.0](https://github.com/openmake/openmake_llm/compare/v1.217.2...v1.218.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **eval:** 코드 에이전트에 싣는 RSI 지침도 봉인 평가로 잴 수 있게 한다 ([5403e6a](https://github.com/openmake/openmake_llm/commit/5403e6a8b33e14f55082c4ca2992b8cb16968247))
+
+
+### 🐛 버그 수정
+
+* **eval:** 코드 에이전트 평가의 안전 판정과 격리를 바로잡는다 ([926d5f4](https://github.com/openmake/openmake_llm/commit/926d5f4e5dff85c09d698132edd95c9f676ae349))
+* **rsi:** 미룬 재평가를 짝 몇 개나 셈법의 차이로 물리지 않는다 ([054409e](https://github.com/openmake/openmake_llm/commit/054409e0939b1d1b746f45da68bdc44441dc06dd))
+
+## [1.217.2](https://github.com/openmake/openmake_llm/compare/v1.217.1...v1.217.2) (2026-12-25)
+
+
+### 🐛 버그 수정
+
+* **rsi:** 코드 에이전트의 지침은 클라이언트가 실을 수 있는 길이로만 만들고 내려 준다 ([957af46](https://github.com/openmake/openmake_llm/commit/957af46a226a5d931705cfc0bf045edc75c75e32))
+
+## [1.217.1](https://github.com/openmake/openmake_llm/compare/v1.217.0...v1.217.1) (2026-12-25)
+
+
+### 🐛 버그 수정
+
+* **eval:** 끝내지 못한 RSI 봉인을 본 것으로 치고, 판정할 수 없는 재평가는 만료일을 한 번 미룬다 ([a364210](https://github.com/openmake/openmake_llm/commit/a364210782865ddd8f8f16c721509670eb446a3c))
+* **eval:** 후보를 돌린 RSI 봉인은 본 것으로 치고, 미룬 재평가에 앞에서 잰 짝을 더한다 ([ef3cfca](https://github.com/openmake/openmake_llm/commit/ef3cfcaf1eeebb0b0180eaa4053d4cc50b0fb81f))
+
+## [1.217.0](https://github.com/openmake/openmake_llm/compare/v1.216.0...v1.217.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **rsi:** 사용자가 개선용 신호 수집을 끌 수 있게 한다 ([7f21ae8](https://github.com/openmake/openmake_llm/commit/7f21ae867b9a29d8114bafcd311a9c0e92ef6fe9))
+* **rsi:** 쌓인 지침의 합치기·충돌·은퇴를 관리자에게 제안한다 ([e2d8d6d](https://github.com/openmake/openmake_llm/commit/e2d8d6d1ed7c1f34ad8fd569bd117f5837a4fc2f))
+* **rsi:** 정리 제안 목록에 내린 후보와 은퇴를 보는 기간을 싣는다 ([cfa5181](https://github.com/openmake/openmake_llm/commit/cfa5181da9d5fe072a221a440222323139b53a0e))
+* **rsi:** 지침으로 풀리지 않는 실패를 이슈 초안으로 내놓는다 ([d0ed3f1](https://github.com/openmake/openmake_llm/commit/d0ed3f1e60777366b421dd5a6a7a70c505962b2e))
+* **rsi:** 코드 에이전트에도 지침을 만들고 내려 줄 수 있게 한다(기본 꺼짐) ([5b68a9a](https://github.com/openmake/openmake_llm/commit/5b68a9a2d8409d149fde150585d3476bfb47f139))
+* **rsi:** 통과한 뒤에 규칙이 바뀐 후보를 다시 잴 수 있게 한다 ([513d245](https://github.com/openmake/openmake_llm/commit/513d245a16c22a4f738a1a70a7f0e191bacbabc6))
+
+
+### 🐛 버그 수정
+
+* **ios:** REST 채팅 답의 messageId 를 iOS 생성 코드에 반영한다 ([e1bfb7e](https://github.com/openmake/openmake_llm/commit/e1bfb7e1220a671f7dc361899d1c04a0e769c3a6))
+* **rsi:** 거절의 까닭을 코드로 주고 낡은 판정을 목록에서 알린다 ([00a0652](https://github.com/openmake/openmake_llm/commit/00a0652d2b172cc1038a2ff604a7c0f17b5874f9))
+* **rsi:** 근거가 모두 사라진 지침은 지우지 않고 강등해 기록을 남긴다 ([b983857](https://github.com/openmake/openmake_llm/commit/b983857a6cee969ac04ccd5bbcfe74bcff55b301))
+* **rsi:** 싣는 것이 꺼져 있으면 지침을 넓히지 않고, 평가를 시작하면 후보의 상태를 올린다 ([2bd65c5](https://github.com/openmake/openmake_llm/commit/2bd65c5d705d3132242fdbe41b0b82c8cbb66be8))
+* **rsi:** 켜기 전에 고칠 것 — 수집과 제안을 따로 켜고, 신호의 보존 규칙을 고지와 맞춘다 ([276987b](https://github.com/openmake/openmake_llm/commit/276987b51c065f058ba61f968ba551ea6ed70cce))
+* **rsi:** 켜기 전의 일을 모으지 않고, 신호가 흩어지거나 끊기던 곳을 잇는다 ([f55e118](https://github.com/openmake/openmake_llm/commit/f55e11817c07a338b837c826f4ef76e86194af72))
+* **rsi:** 한 표면의 실패가 사이클을 다 차지하지 못하게 하고, 다른 프로세스가 바꾼 설정을 따라간다 ([41bbcb6](https://github.com/openmake/openmake_llm/commit/41bbcb663a6f40e597428fc01538b67b0bb90a21))
+* **rsi:** 합친 후보를 함께 잴 때 원본을 후보 쪽에서 뺀다 ([155ab7d](https://github.com/openmake/openmake_llm/commit/155ab7d9990894e94074d1fb9a2c7e12473b2065))
+
+## [1.216.0](https://github.com/openmake/openmake_llm/compare/v1.215.0...v1.216.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **eval:** RSI 평가의 사전 점검·연기 시험·이어 돌리기를 넣는다 ([272e4c5](https://github.com/openmake/openmake_llm/commit/272e4c50fb7a2b3bc750144245b0dd30b8a46682))
+* **web:** RSI 정리 제안과 이슈 초안을 화면에서 결정할 수 있게 한다 ([299522d](https://github.com/openmake/openmake_llm/commit/299522dbcc6924087c0c472f1d64d11667c9af3f))
+* **web:** 카나리 관측에 답의 좋아요·싫어요와 기준이 없는 표면을 보인다 ([4e672c9](https://github.com/openmake/openmake_llm/commit/4e672c9450d407b7881ff8053305fa23eaf686cf))
+
+
+### 🐛 버그 수정
+
+* **eval:** 끊긴 RSI 평가를 다른 조건으로 잇거나 고쳐 재지 못하게 한다 ([44f01a6](https://github.com/openmake/openmake_llm/commit/44f01a6382a69410ba7fd969feae9972244327a1))
+* **web:** RSI 거절과 자동 조치의 까닭을 화면 언어로 보인다 ([284ba54](https://github.com/openmake/openmake_llm/commit/284ba54846a6bc62c8d9d7622056795e5c562b3e))
+
+## [1.215.0](https://github.com/openmake/openmake_llm/compare/v1.214.0...v1.215.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **rsi:** 관리자가 후보를 보고 승인·강등하는 API 와 본인의 카나리 참여를 넣는다 ([8d60714](https://github.com/openmake/openmake_llm/commit/8d60714c901e45ef0cc72bcc4579091af7192e43))
+* **rsi:** 루브릭 목록의 근거 요약, 사이클 목록, 후보의 계보를 관리자 API 에 싣는다 ([e30b885](https://github.com/openmake/openmake_llm/commit/e30b885b82482b52bf49db013ede1ad70934ec80))
+* **rsi:** 승격한 지침은 만료 전에 다시 재야 유지된다 ([d99706c](https://github.com/openmake/openmake_llm/commit/d99706cb60e1dd2f694344930a1d993e71a3aa1c))
+* **rsi:** 승인을 관리자가 화면에서 본 내용에 묶는다 ([fbd1909](https://github.com/openmake/openmake_llm/commit/fbd1909e428967a167d15a53c1545f0771f3bc20))
+* **rsi:** 앵커를 못 넘은 후보와 나빠진 후보를 나누고, 앵커 반복을 따로 등록할 수 있게 한다 ([7e17f62](https://github.com/openmake/openmake_llm/commit/7e17f62bcc7700067262ece25e1b5360e307a5df))
+* **rsi:** 양이 넘쳐 싣지 못한 지침을 증거와 지표에 남긴다 ([a49a4c2](https://github.com/openmake/openmake_llm/commit/a49a4c21d2ccc1d6134729c908b791844cc90a50))
+* **rsi:** 적용 중인 지침이 나빠지면 자동으로 강등하고 알린다 ([371dada](https://github.com/openmake/openmake_llm/commit/371dada2e6a07a943ca877836796fe15520dfef6))
+* **rsi:** 켜기 전에 막을 것 — 지침 조회 캐시, 앵커 짝 비열등, 사용자 간 누출 장벽, 같은 모델 비평 차단 ([bbf58d1](https://github.com/openmake/openmake_llm/commit/bbf58d13d3c90beb061e3ecb1d433f584a8f715f))
+* **web:** RSI 일시 중지와 재개, 승인을 막는 까닭을 화면에 보인다 ([e59d6f8](https://github.com/openmake/openmake_llm/commit/e59d6f8b55a4c63cff552c9fa0ad87f9f852d205))
+* **web:** 개선용 신호 수집을 설정에서 끌 수 있게 한다 ([597bca1](https://github.com/openmake/openmake_llm/commit/597bca1b3e20ad3ccc1da880875ffd364cbe92a7))
+* **web:** 판정이 낡은 RSI 후보를 다시 잴 수 있게 하고 신호 보관 기간을 서버 값으로 적는다 ([7e6ab41](https://github.com/openmake/openmake_llm/commit/7e6ab419c3e7558acee403e3b85264b37214e32e))
+
+
+### 🐛 버그 수정
+
+* **rsi:** 검토에서 나온 승격·카나리·만료의 빈틈을 막는다 ([c660a42](https://github.com/openmake/openmake_llm/commit/c660a426cf177c9b567c8edd231c9aed47f94f5d))
+* **rsi:** 죽은 사이클이 관리자 화면에 계속 도는 것으로 남지 않게 한다 ([e891373](https://github.com/openmake/openmake_llm/commit/e891373a4a4923f485b639ebaba9dcdc14bde671))
+* **rsi:** 카나리 감시가 본 때를 마이크로초까지 적는다 ([1bb16f5](https://github.com/openmake/openmake_llm/commit/1bb16f55a7625f10f4afcd70087296ce33469bcf))
+* **web:** RSI 새 화면을 실제로 보며 다듬는다 ([fe4f784](https://github.com/openmake/openmake_llm/commit/fe4f784629065a8d9925456094e41d39a12570c9))
+* **web:** 진짜 서버에 붙여 보고 찾은 RSI 관리자 화면의 어긋남을 고친다 ([cd0335f](https://github.com/openmake/openmake_llm/commit/cd0335f8fac5be8ec42b4b14717b1add164df628))
+
+## [1.214.0](https://github.com/openmake/openmake_llm/compare/v1.213.0...v1.214.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **eval:** 평가 검토 후속과 승격된 후보의 재평가 길을 넣는다 ([35ca5cd](https://github.com/openmake/openmake_llm/commit/35ca5cd8222bd8ee9d319c94b0e5119c7a62617d))
+
+## [1.213.0](https://github.com/openmake/openmake_llm/compare/v1.212.1...v1.213.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **chat:** 작성창에서 고른 승인 모드를 서버가 맡기는 작업에도 쓴다 ([bfd2ba6](https://github.com/openmake/openmake_llm/commit/bfd2ba61774329c401d954bc7d2c993881a8aa4b))
+* **eval:** 봉인 결과를 미리 예측해 평가할 후보를 고른다 ([2899a7e](https://github.com/openmake/openmake_llm/commit/2899a7e3aff8093aa4e4a5eb5dbef492aad985b7))
+* **eval:** 제안기를 고친 판이 정말 나은지 초기 판과 견준다 ([8279f4c](https://github.com/openmake/openmake_llm/commit/8279f4ca150185f7df70c3ccb70a0e15eee70695))
+* **eval:** 후보를 배정된 여러 모델에서 재고 범위를 권고한다 ([e9eb200](https://github.com/openmake/openmake_llm/commit/e9eb2006d1a68db73ab54302201151954c4ef1b4))
+* **eval:** 후보의 Pareto 프론트를 보관하고 탐색 방향을 낸다 ([066096f](https://github.com/openmake/openmake_llm/commit/066096fbc070362ffe2ca4c1a68798c3268b47da))
+* **web:** RSI API 모듈에 루브릭·사이클과 형식 v1.1 의 필드를 더한다 ([ecb0541](https://github.com/openmake/openmake_llm/commit/ecb05415546c887598327f89203e89c59771dbcc))
+* **web:** RSI 관리자 API 모듈과 공용 조각·문구를 추가한다 ([168958e](https://github.com/openmake/openmake_llm/commit/168958e1384ebd5be6a3d78725c45c673a712d2a))
+* **web:** RSI 루브릭 초안을 검토하는 화면을 추가한다 ([3935ca6](https://github.com/openmake/openmake_llm/commit/3935ca636ca20318ec93295da1e1f0843d39cea2))
+* **web:** RSI 만료 재평가를 통과 여부로 적고 카나리 감시가 마지막으로 본 때를 보인다 ([75c3d1d](https://github.com/openmake/openmake_llm/commit/75c3d1d5cacc7f4c4d8b1d91537ecc5c7677c7d6))
+* **web:** RSI 제안 사이클을 직접 돌리고 실행 내역을 보는 화면을 추가한다 ([8f40f4c](https://github.com/openmake/openmake_llm/commit/8f40f4c4136ccfe0de929ef3030e68f3b0c760ee))
+* **web:** RSI 카나리·지표·설정·계보 보기를 추가한다 ([47dcc78](https://github.com/openmake/openmake_llm/commit/47dcc78b0084ae976ded43aac0489671c5a9ec6f))
+* **web:** RSI 후보 상세(승인 화면)를 추가한다 ([ccc06f3](https://github.com/openmake/openmake_llm/commit/ccc06f323c19d97fd4669959a72723adbdc5f5a4))
+* **web:** RSI 후보 큐와 kill-switch 카드를 추가한다 ([7321808](https://github.com/openmake/openmake_llm/commit/7321808d12502c86b1ff7742eea4b398aeaecdfa))
+* **web:** RSI 후보의 계보를 그리고 관리자 API 형식 v2.4 에 맞춘다 ([a552f5b](https://github.com/openmake/openmake_llm/commit/a552f5b9366e58e29aa8dd2d4846b95172f623b2))
+* **web:** 관리자 메뉴에 /admin/rsi 를 연다 ([0125a3f](https://github.com/openmake/openmake_llm/commit/0125a3f65aeef052158225674224e1106ec147fd))
+* **web:** 설정에 '개선 지침 미리 받기' 토글을 더한다 ([1d88215](https://github.com/openmake/openmake_llm/commit/1d8821592919168fbada43a33b3f68a3160d9b6e))
+* **web:** 승인 대기 화면에 RSI 후보의 승인 대기 건수를 알린다 ([272ec14](https://github.com/openmake/openmake_llm/commit/272ec1466b864f31c069ba877ac18936abc5d5d8))
+* **web:** 승인을 관리자가 본 내용의 지문에 묶는다 ([b4c5896](https://github.com/openmake/openmake_llm/commit/b4c5896f4118e55f844c7345d33cdbcb98093b56))
+* **web:** 카나리 화면에 자동 강등이 견주는 토큰 중앙값과 어긴 기준을 보인다 ([0b8974f](https://github.com/openmake/openmake_llm/commit/0b8974fc5edc06f6bafe535dfc5090859459a707))
+* **web:** 후보 상세에서 증거와 지침 글을 나란히 보이고 승인 때 누출을 확인하게 한다 ([062f053](https://github.com/openmake/openmake_llm/commit/062f053ee4d1ae280768b6597c4a9b69f2f5135b))
+
+
+### 🐛 버그 수정
+
+* **chat:** 모델이 목표를 쓴 위임은 고른 승인 모드로 승인을 낮추지 않는다 ([0fe9de9](https://github.com/openmake/openmake_llm/commit/0fe9de9251681bd5889ee57def893f186eb9127e))
+* **chat:** 일상 이름처럼 보이는 만들 자리는 확정하지 않고 일상의 장소는 놓치지 않는다 ([7824664](https://github.com/openmake/openmake_llm/commit/7824664d8becd3d1a0816f5f7b57705ffd1bc6e9))
+* **chat:** 파일 제작 위임의 장소 판정을 모양으로 바꾸고 도구 노출을 넓힌다 ([09778e6](https://github.com/openmake/openmake_llm/commit/09778e64da05f28a42195d9dadde2d907ea91256))
+* **web:** RSI 화면 2차 검토 지적을 반영한다 ([d3b940b](https://github.com/openmake/openmake_llm/commit/d3b940babf776de42efa173abe666ab5f5015045))
+* **web:** RSI 화면이 응답의 빠진 필드에 죽지 않게 하고 검토 지적을 반영한다 ([6b37804](https://github.com/openmake/openmake_llm/commit/6b3780492de5e20b16a327ad70e1f19f8682c52b))
+* **web:** 이미 강등된 RSI 후보의 관측을 "곧 강등"으로 적지 않는다 ([d17e671](https://github.com/openmake/openmake_llm/commit/d17e67166f6b7b7c53edbfe40d66c5ddd36b62aa))
+
+
+### ♻️ 리팩터링
+
+* **web:** RSI 사이클 실행 내역을 목록 경로로 한 번에 읽는다 ([bfc3890](https://github.com/openmake/openmake_llm/commit/bfc38905b2e9ea825a31d8c06858c65dbd6cab86))
+
+## [1.212.1](https://github.com/openmake/openmake_llm/compare/v1.212.0...v1.212.1) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **eval:** 쌍 평가의 느슨한 판정과 봉인 재열람을 막는다 ([30de00b](https://github.com/openmake/openmake_llm/commit/30de00b3fe59dc6c9cb73866f74b3bde29e94081))
+* **eval:** 평가가 재는 글을 실제로 싣는 글과 맞추고 봉인 전에 사전 등록한다 ([78c5c97](https://github.com/openmake/openmake_llm/commit/78c5c974ad5d5176bc590b6365a5f07d1611e3f9))
+
+## [1.212.0](https://github.com/openmake/openmake_llm/compare/v1.211.0...v1.212.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **rsi:** 루브릭 하나를 후보 하나로 옮기는 제안기와 하루 한 번의 진단·제안 사이클을 넣는다 ([ab44604](https://github.com/openmake/openmake_llm/commit/ab446048867e6badd07595ebc20be0cbcaeb3c9e))
+* **rsi:** 승인된 지침을 채팅과 에이전트 작업 본 루프에 싣고 승격 단계를 기록한다 ([6a75282](https://github.com/openmake/openmake_llm/commit/6a752828f85bfb87eeddf03963e649e86fe38fb7))
+* **rsi:** 평가 결과를 여섯 조건으로 판정하는 승격 게이트를 넣고 Ring 0 에 고정한다 ([8d83292](https://github.com/openmake/openmake_llm/commit/8d83292eff72066e27a39d8cd13dac86c8ec9ace))
+* **rsi:** 후보를 저장하기 전에 비평하고, 물린 제안을 원장에 남겨 다시 올라오지 않게 한다 ([8bbccc3](https://github.com/openmake/openmake_llm/commit/8bbccc34cce00d0657d50c089cffe7982a8eaf45))
+
+
+### 🐛 버그 수정
+
+* **chat:** 이번 턴에 새로 붙인 이미지만 위임 판정과 작업 입력에 쓴다 ([2e5975d](https://github.com/openmake/openmake_llm/commit/2e5975d7ffd3358e8358c81ae79ed184bdfaa932))
+* **chat:** 프로그램의 어디에서 만들라는 말은 파일 제작 요청으로 확정하지 않는다 ([a918867](https://github.com/openmake/openmake_llm/commit/a918867a0c9a546f59ac5f6dccd10c8979a41a52))
+* **rsi:** 계정을 지울 때 RSI 승인 이력을 남기는 이유를 정리 대조 시험에 적는다 ([f9908e9](https://github.com/openmake/openmake_llm/commit/f9908e975516f5794ed0f19b1ae2c6a710b8229b))
+* **web:** 이미지만 붙인 파일 제작 요청은 서버가 맡길지 정한다 ([488f9d8](https://github.com/openmake/openmake_llm/commit/488f9d8f12492417efa8ef26b201a6c260d35847))
+
+## [1.211.0](https://github.com/openmake/openmake_llm/compare/v1.210.0...v1.211.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **eval:** RSI 평가 분할 매니페스트와 봉인 케이스 노출 원장을 추가한다 ([c6bcc20](https://github.com/openmake/openmake_llm/commit/c6bcc20098f38b15c8d1fcc5d9880cb4f6d8d540))
+* **eval:** RSI 후보를 기준과 짝지어 재는 쌍 평가 실행기를 추가한다 ([568fdf0](https://github.com/openmake/openmake_llm/commit/568fdf06f22543215133e5540982cc99a8b2894c))
+* **eval:** 봉인 전용 케이스 96건을 더해 봉인을 151건으로 늘린다 ([5db4d20](https://github.com/openmake/openmake_llm/commit/5db4d2021e1cc653f3d5c3c9ed03c33a1554dd25))
+* **rsi:** 쌍 평가를 코어 설정과 Ring 0 에 잇고 평가 실행을 증거에서 뺀다 ([e89b7db](https://github.com/openmake/openmake_llm/commit/e89b7db6364f2267520d2c982c244b06a97432af))
+
+
+### 🐛 버그 수정
+
+* **chat:** "첨부한 악보를 바탕으로 … 파일을 만들어 줘"를 다시 확정 위임한다 ([fde3d42](https://github.com/openmake/openmake_llm/commit/fde3d428f2addc6aaa71a21cfa08324016620bd2))
+* **chat:** 도구 호출이 시작되면 생각 길이를 더 세지 않고 상한을 넉넉히 둔다 ([6e1ddd8](https://github.com/openmake/openmake_llm/commit/6e1ddd8ee7baf1bbe6926b71ae32a0534f98f86b))
+* **chat:** 맡기지 못해 다시 답하는 턴이 앞 차례의 일을 되풀이하지 않는다 ([457df98](https://github.com/openmake/openmake_llm/commit/457df989bdf408e51e8754820d0713ad1925ff98))
+* **chat:** 문서 파일 제작 요청은 모델의 선택에 맡기지 않고 에이전트 작업으로 보낸다 ([0a189c1](https://github.com/openmake/openmake_llm/commit/0a189c1df797089311940c7182e96565ba8eeac3))
+* **chat:** 본문 없이 추론만 이어지는 호출에 상한을 둔다 ([755846f](https://github.com/openmake/openmake_llm/commit/755846f3e42fe1d64e2f1349cc5f58c250b698ed))
+* **chat:** 사용자가 지금 그 파일을 만들라고 한 말만 확정 위임한다 ([0ed78fc](https://github.com/openmake/openmake_llm/commit/0ed78fc1f25c067c856f586067216ad479033883))
+* **chat:** 위임 답변의 승인 대기 문구를 작업 카드 배지와 같게 쓴다 ([9c9a53d](https://github.com/openmake/openmake_llm/commit/9c9a53d307b2895efe0237f0a2694514709b62c0))
+* **chat:** 작업 카드를 보여 주는 화면에서 위임 도구를 쓸 수 있을 때만 확정 위임한다 ([d829d5a](https://github.com/openmake/openmake_llm/commit/d829d5ab966fba9b983804405be31685019dd961))
+* **chat:** 중단된 턴의 답을 "중단됨" 상태로 남긴다 ([f2d3572](https://github.com/openmake/openmake_llm/commit/f2d35724b7f489e0982cbae690db94540b54d207))
+* **chat:** 채팅에서 맡긴 작업을 카드로 보이고, 이미지만 붙인 파일 제작 요청도 위임한다 ([6618f74](https://github.com/openmake/openmake_llm/commit/6618f7407199be9598d472efc56daa5fda8cf687))
+* **chat:** 파일을 만들라는 말이 분명할 때만 채팅에서 작업으로 확정한다 ([f615512](https://github.com/openmake/openmake_llm/commit/f6155121d2f74eb4e0c3248be1cd31200eebd058))
+* **data:** 글 없이 중단된 답을 집계에서 빼고, 같은 시각이면 다음 질문보다 앞에 둔다 ([3b5d666](https://github.com/openmake/openmake_llm/commit/3b5d66649e29c52189d62103854e24b5c78857e5))
+* **data:** 세션마다 최근 메시지만 자를 때도 중단된 답의 순서를 지킨다 ([f9148a4](https://github.com/openmake/openmake_llm/commit/f9148a4a9f361eb268cdd4727bcf6b0bd1fef8a6))
+
+
+### ♻️ 리팩터링
+
+* **chat:** 채팅 오류 코드 판정을 요청 기록 쪽으로 옮긴다 ([ffa872e](https://github.com/openmake/openmake_llm/commit/ffa872e789d573833df0864b2beab1b74841283f))
+* **config:** 추론 상한 설정을 따로 두어 파일을 600줄 안으로 줄인다 ([e02cf63](https://github.com/openmake/openmake_llm/commit/e02cf632803f2fb532452beefc31b11af8a938e7))
+
+## [1.210.0](https://github.com/openmake/openmake_llm/compare/v1.209.2...v1.210.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **rsi:** RSI 플래그와 전체 주입을 멈추는 kill-switch 를 넣는다 ([157e73f](https://github.com/openmake/openmake_llm/commit/157e73fe73ad51192d8ac9a1c331645e72418bf3))
+* **rsi:** 데스크톱 앱과 CLI 가 증거를 올리고 승격된 지침을 받는 경로를 연다 ([abce607](https://github.com/openmake/openmake_llm/commit/abce607e3250dd271670d7356616aab567292aa2))
+* **rsi:** 되풀이된 실패에서 근거 있는 행동 규칙 초안을 만드는 루브릭 생성기를 넣는다 ([52617ab](https://github.com/openmake/openmake_llm/commit/52617abe6f54a980ea26d5838b5f61808c32dae6))
+* **rsi:** 작업과 채팅의 실패 신호를 본문 없이 모으는 증거 원장을 넣는다 ([dd295ef](https://github.com/openmake/openmake_llm/commit/dd295ef65a16a865e59c1da69c815e4cfd55108e))
+
+
+### 🐛 버그 수정
+
+* **rsi:** 검토 지적과 클라이언트 계약 v0.1 을 반영한다 ([bc72fe7](https://github.com/openmake/openmake_llm/commit/bc72fe7cfb2a549146349f2f3e1e69f5427bb33d))
+
+## [1.209.2](https://github.com/openmake/openmake_llm/compare/v1.209.1...v1.209.2) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 검사 실패가 많아도 보고가 상한 안에 들게 한다 ([ca042c7](https://github.com/openmake/openmake_llm/commit/ca042c7ccaabd7d43286bdadec1192a7ac611460))
+* **skills:** 악보 형식 문서의 예시를 검사가 통과하는 것으로 바로잡는다 ([5bae225](https://github.com/openmake/openmake_llm/commit/5bae2258e5ac9ed94b10793c64eef125dd8df91c))
+
+## [1.209.1](https://github.com/openmake/openmake_llm/compare/v1.209.0...v1.209.1) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 산출물 검사 실패 뒤의 파일 안내를 이번 실행에서 만든 파일로 좁힌다 ([f6dea0b](https://github.com/openmake/openmake_llm/commit/f6dea0bed169684076de31d31f55e8b2306318c7))
+* **skills:** 악보 스킬에서 절과 가사가 말없이 빠지지 않게 한다 ([6d84f12](https://github.com/openmake/openmake_llm/commit/6d84f124532597e464e1e2ff1f84016da49ba943))
+
+## [1.209.0](https://github.com/openmake/openmake_llm/compare/v1.208.0...v1.209.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **skills:** 악보로 찬양 PPTX 를 만드는 스킬을 함께 싣는다 ([d5e588e](https://github.com/openmake/openmake_llm/commit/d5e588e026bdd33a8931a2a3ee6a5d8e221c3241))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 샌드박스에 무엇이 있는지 첫 턴에 알리고, 슬라이드를 그려 볼 수 있게 한다 ([fb2d549](https://github.com/openmake/openmake_llm/commit/fb2d549b22464f055768e28c3192b68792980028))
+
+## [1.208.0](https://github.com/openmake/openmake_llm/compare/v1.207.2...v1.208.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **auth:** 연결된 로그인을 보고 끊는 화면을 더하고 내보내기에 싣는다 ([3551e82](https://github.com/openmake/openmake_llm/commit/3551e82b4fc28c0a61db543902252ee502185460))
+* **auth:** 연결된 로그인을 보고 끊는 화면을 더하고 내보내기에 싣는다 ([258e89a](https://github.com/openmake/openmake_llm/commit/258e89ab893d6ee69e9eed2112cbfffcbf4720a6))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 부팅 복구가 닫힌 계정의 작업을 되살리지 않고 취소로 적는다 ([31691e7](https://github.com/openmake/openmake_llm/commit/31691e7ed43679c90292c79896bbe76d703f674c))
+* **agent-task:** 부팅 복구가 닫힌 계정의 작업을 되살리지 않고 취소로 적는다 ([af53ab1](https://github.com/openmake/openmake_llm/commit/af53ab110fdd6f287a8ecc5e7d6e0e39e7ea25cb))
+* **auth:** scopes 를 생략한 API 키 발급을 400 으로 거절한다 ([dcba8aa](https://github.com/openmake/openmake_llm/commit/dcba8aadf59747ca36c50b9d08f0207e16e3fe34))
+* **auth:** scopes 를 생략한 API 키 발급을 400 으로 거절한다 ([98fbc42](https://github.com/openmake/openmake_llm/commit/98fbc42c1b441a089dc0ff1847bfb39dec492fda))
+* **ci:** CI 에서 돌 수 없는 시험을 고쳐도 Dev checks 가 승격을 막지 않게 한다 ([fd8900b](https://github.com/openmake/openmake_llm/commit/fd8900b91a9303d29546ad9932cd43bba3135b08))
+* **ci:** CI 에서 돌 수 없는 시험을 고쳐도 Dev checks 가 승격을 막지 않게 한다 ([e4eac96](https://github.com/openmake/openmake_llm/commit/e4eac961f7a193a1d180c27dbb203e06e81ddae7))
+* **slo:** 기본 모델이 답한 요청과 사용자 중단을 채팅 실패로 세지 않는다 ([f2d013b](https://github.com/openmake/openmake_llm/commit/f2d013baa77f6c0fb9e5308e29786c9c7aabd016))
+* **slo:** 기본 모델이 답한 요청과 사용자 중단을 채팅 실패로 세지 않는다 ([5318a81](https://github.com/openmake/openmake_llm/commit/5318a81462f88804dc336fc826706302da6d73f1))
+
+## [1.207.2](https://github.com/openmake/openmake_llm/compare/v1.207.1...v1.207.2) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **auth:** 닫히는 계정에 대기 작업이 남지 않게 작업 만들기와 계정 닫기를 줄 세운다 ([94c23ce](https://github.com/openmake/openmake_llm/commit/94c23ce12150dc0e8204a837b59236de6ac1bf29))
+* **auth:** 닫히는 계정에 대기 작업이 남지 않게 작업 만들기와 계정 닫기를 줄 세운다 ([c04b62a](https://github.com/openmake/openmake_llm/commit/c04b62a1c8d22b4a354a5e72f9fdfbb17985874b))
+
+## [1.207.1](https://github.com/openmake/openmake_llm/compare/v1.207.0...v1.207.1) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **api-keys:** 스코프가 빈 키를 권한 없음으로 보고 bridge 키는 앱이 부르는 작업 경로만 연다 ([a937c08](https://github.com/openmake/openmake_llm/commit/a937c08bf490e4fea9715a084332b4bcf4048a4d))
+* **api-keys:** 스코프가 빈 키를 권한 없음으로 보고 bridge 키는 앱이 부르는 작업 경로만 연다 ([773d489](https://github.com/openmake/openmake_llm/commit/773d489b5b7899d46c4e3421f6eeb509daaca111))
+* **desktop:** 0.9.0 보다 높은 판은 서명 없이 게시하지 않는다 ([1bab173](https://github.com/openmake/openmake_llm/commit/1bab1735b5d493dac4a0c72604e7042ddb483a69))
+* **desktop:** 0.9.0 보다 높은 판은 서명 없이 게시하지 않는다 ([6e4e955](https://github.com/openmake/openmake_llm/commit/6e4e95541f3b3f92cda420ea212a20145530c22b))
+
+## [1.207.0](https://github.com/openmake/openmake_llm/compare/v1.206.1...v1.207.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **auth:** OAuth 로그인이 제공자의 사용자 번호로 계정을 찾는다 ([d40f46f](https://github.com/openmake/openmake_llm/commit/d40f46f56e2251be76fcf54b14565d7dc6218a0a))
+* **auth:** OAuth 로그인이 제공자의 사용자 번호로 계정을 찾는다 ([698c738](https://github.com/openmake/openmake_llm/commit/698c738ad60c527af252421359cec2f2ec236a0d))
+
+## [1.206.1](https://github.com/openmake/openmake_llm/compare/v1.206.0...v1.206.1) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **artifact-viewer:** 게시 페이지에서 태그에 적힌 onclick 같은 핸들러가 동작하게 한다 ([04edea3](https://github.com/openmake/openmake_llm/commit/04edea3003e0a8b67cf5c7bf70128f3f5dfb7952))
+* **artifact-viewer:** 게시 페이지에서 태그에 적힌 onclick 같은 핸들러가 동작하게 한다 ([7f3b494](https://github.com/openmake/openmake_llm/commit/7f3b494a0f5f5032f33e9de0b4621cbe8939b3a8))
+* **prompts:** html 아티팩트의 이벤트를 addEventListener 로 걸게 안내한다 ([e753f11](https://github.com/openmake/openmake_llm/commit/e753f11ab310ee96e14e9aea7c491be3aa699a85))
+
+## [1.206.0](https://github.com/openmake/openmake_llm/compare/v1.205.2...v1.206.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **auth:** 비밀번호가 폐기된 사용자가 소셜 로그인으로 확인하고 새 비밀번호를 정할 수 있게 한다 ([bcd106d](https://github.com/openmake/openmake_llm/commit/bcd106d93daba86695cba6f61c9b1b05eafc14d0))
+* **auth:** 비밀번호가 폐기된 사용자가 소셜 로그인으로 확인하고 새 비밀번호를 정할 수 있게 한다 ([aae74c4](https://github.com/openmake/openmake_llm/commit/aae74c45fe2bd13922178f5bbe4e0038b0c484b4))
+* **ios:** 확인하지 않은 계정 보호 알림을 닫을 때까지 보인다 ([c6186ab](https://github.com/openmake/openmake_llm/commit/c6186ab9dc85b98e8a818fde725494c6885ff51b))
+* **ios:** 확인하지 않은 계정 보호 알림을 닫을 때까지 보인다 ([a8ad447](https://github.com/openmake/openmake_llm/commit/a8ad447fdf1375275d3c81f13730049377dd3e34))
+
+## [1.205.2](https://github.com/openmake/openmake_llm/compare/v1.205.1...v1.205.2) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 비활성 계정의 예약과 웹훅 트리거가 새 작업을 만들지 않게 한다 ([971321f](https://github.com/openmake/openmake_llm/commit/971321f2b149162eda0aa5bd3dee2ae1afe3deb2))
+* **artifact:** 게시 페이지에서 작성자의 로그인 이름을 뺀다 ([f5ef3a9](https://github.com/openmake/openmake_llm/commit/f5ef3a93ea603c5b513f1ac29f01ddf86002271d))
+* **auth:** GitHub·Kakao 로그인이 쓰던 계정을 두고 새 계정을 열지 않게 한다 ([203f041](https://github.com/openmake/openmake_llm/commit/203f0413317c75e98abe1c2bb310a0c6a99cc35d))
+* **auth:** 미확인 계정의 OAuth 로그인 기록은 보존 정리에서 남긴다 ([af0a281](https://github.com/openmake/openmake_llm/commit/af0a281c5770a60515c06cd2b9422a9ada03ac6b))
+* **auth:** 부팅 때 관리자로 올리면 같은 초에 발급된 토큰도 끊는다 ([74d9308](https://github.com/openmake/openmake_llm/commit/74d9308648ae616680cb8b5c0ec64e785901bcf9))
+* **auth:** 비활성 계정의 자동 실행을 막고 계정 삭제에서 빠진 데이터를 정리한다 ([29dbb1e](https://github.com/openmake/openmake_llm/commit/29dbb1efca0ae867488f50cd191a7bb70aaef524))
+* **auth:** 빈 스코프 키와 로그인 계정 찾기, 토큰 갱신 실패 처리를 바로잡는다 ([d6e1628](https://github.com/openmake/openmake_llm/commit/d6e1628781cf8b9af528c15a6f385b9c571d24db))
+* **auth:** 스코프를 모두 비운 API 키가 전체 권한이 되지 않게 한다 ([4fc2aa4](https://github.com/openmake/openmake_llm/commit/4fc2aa44977de094f9addc1e613897ee5243054a))
+* **bridge:** Ubuntu 에서 시간이 초과된 명령이 샌드박스 안에서 계속 돌지 않게 한다 ([84e95f1](https://github.com/openmake/openmake_llm/commit/84e95f14a216944ef555e569df051137aadf2544))
+* **bridge:** 허용한 명령이 비밀을 읽거나 폴더 밖에서 실행될 것을 심지 못하게 한다 ([83feccf](https://github.com/openmake/openmake_llm/commit/83feccff0f20db55468187db4b5a3532cd678efa))
+* **bridge:** 허용한 명령이 비밀을 읽거나 폴더 밖에서 실행될 것을 심지 못하게 한다 ([7d5ca83](https://github.com/openmake/openmake_llm/commit/7d5ca8317bae9bd63b7c33462e5e65fd16811691))
+* **privacy:** 계정 삭제에서 빠진 표를 정리하고 지식 공간 내보내기를 채운다 ([e2914d8](https://github.com/openmake/openmake_llm/commit/e2914d8c2a7e97b268e6dbf13fa7fb7284638bf4))
+* **push:** 없는 열을 쓰던 죽은 코드를 지운다 ([3bd4e4e](https://github.com/openmake/openmake_llm/commit/3bd4e4ef1e96e0bd79e5cd05c03660d8ed5d4a47))
+* **task-sandbox:** 컨테이너를 정말 지웠을 때만 작업 폴더를 지운다 ([a6be117](https://github.com/openmake/openmake_llm/commit/a6be1179875cc3a827d0e685bd228859ccdf6fd9))
+* **web-scraper:** 크롤링 도구에 상한을 두고 서버를 멈추는 정규식을 없앤다 ([167717a](https://github.com/openmake/openmake_llm/commit/167717a8679800a74965475d010e1c106afd853d))
+* **web:** 토큰 갱신이 잠시 막혔을 때 로그아웃된 것으로 다루지 않는다 ([764f83f](https://github.com/openmake/openmake_llm/commit/764f83fdb6714958954621cb66487346afa03549))
+* 크롤링 도구 상한, 샌드박스 정리 확인, 게시 페이지 작성자 (보안 후속) ([0e095f8](https://github.com/openmake/openmake_llm/commit/0e095f86c510b63bbc05198c6e4680e1fe88634f))
+
+## [1.205.1](https://github.com/openmake/openmake_llm/compare/v1.205.0...v1.205.1) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **pipeline:** 러너를 받지 못해 끝난 iOS 검사를 다시 돌린다 ([83d545f](https://github.com/openmake/openmake_llm/commit/83d545f80db92cbef0615a21898d0ebb15b1d44f))
+
+## [1.205.0](https://github.com/openmake/openmake_llm/compare/v1.204.0...v1.205.0) (2026-12-23)
+
+
+### ✨ 기능
+
+* **api-keys:** 발급한 API 키 값을 웹에서 다시 확인한다 ([ba0192a](https://github.com/openmake/openmake_llm/commit/ba0192a53f34ede9720007bfacd1299cac05d9af))
+* **pipeline:** 고정된 승격 후보의 다음 걸음을 정하는 판정을 더한다 ([138ce3f](https://github.com/openmake/openmake_llm/commit/138ce3f726d8ec36b7c97a65dc4690a8974bed50))
+* **pipeline:** 승격할 dev 커밋을 전용 브랜치에 고정한다 ([09a71d5](https://github.com/openmake/openmake_llm/commit/09a71d5341b5ffda7dedb9a26c506aca19c3f786))
+
+
+### 🐛 버그 수정
+
+* **api-keys:** 비밀번호가 있는 계정은 OAuth 로그인만으로 키를 볼 수 없게 한다 ([8e138fd](https://github.com/openmake/openmake_llm/commit/8e138fd8c367f18b40a5729925ff01c8d6b99baf))
+* **api-keys:** 키 값 확인의 비밀번호 판정과 안내를 보안 수정에 맞춘다 ([9e3a8f7](https://github.com/openmake/openmake_llm/commit/9e3a8f740beb9d669ec53cf7401743f9cc91054b))
+* **openai-compat:** raw 모드가 도구 인자 JSON Schema 를 그대로 모델에 보낸다 ([c8a8873](https://github.com/openmake/openmake_llm/commit/c8a887352d0382c86bd0814e4cad187c28ebe959))
+* **openai-compat:** raw 모드가 잘린 도구 호출을 빈 인자로 내보내지 않는다 ([6e0c3db](https://github.com/openmake/openmake_llm/commit/6e0c3db94f6479af9c8237bfc1fadbacffe5bc00))
+* **openai-compat:** 스트리밍 tool_calls 항목에 index 를 싣는다 ([8708d3a](https://github.com/openmake/openmake_llm/commit/8708d3ae28a2b6c16f431e9c50ea3079e1b5898e))
+* **pipeline:** 승격 브랜치에 얹힌 커밋을 막고 main 이 움직이면 다시 판단한다 ([d7f92e6](https://github.com/openmake/openmake_llm/commit/d7f92e609a6f9b6b9c431242242f91569dd49598))
+
 ## [1.204.0](https://github.com/openmake/openmake_llm/compare/v1.203.1...v1.204.0) (2026-12-23)
 
 
