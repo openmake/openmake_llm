@@ -11,6 +11,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError, responseError } from '@openmake/api-client';
 import type { ModelAssignmentRefusalReason } from '@openmake/shared-types';
 
+import { QUOTA_TYPES } from '../../apps/api/src/errors/quota-exceeded.error';
+import { SWAGGER_API_ERROR_REASONS } from '../../apps/api/src/swagger/api-error-reasons';
 import AdminAddonsPage from '../../apps/web/app/(workspace)/admin/addons/page';
 import { GatewayModelsCard } from '../../apps/web/components/admin/gateway-models-card';
 import { ModelMenuList } from '../../apps/web/components/chat/model-menu';
@@ -141,8 +143,12 @@ test('다섯 언어의 문구는 어떤 값이 와도 그려지고, 다른 언�
     MODEL_ID_INVALID: true, MODEL_NOT_SERVED: true, MODEL_TIMEOUT: true, MODEL_CALL_FAILED: true, TOOLS_UNSUPPORTED: true, MODEL_KIND_MISMATCH: true,
   };
   const codes = Object.keys(messages.ko.serverErrors.codes);
-  for (const reason of Object.keys(reasons)) assert.ok(codes.includes(reason), reason);
-  const details = [{}, { provider: 'chatgpt', keyOwner: 'server', oauth: true, timeoutSeconds: 20, acceptedKinds: ['chat', 'capability'] }, { provider: 'openrouter', keyOwner: 'user', modelKind: 'capability', acceptedKinds: ['embedding'] },
+  // 로그인·입력 형식·429 등의 까닭 — 서버가 계약 문서에 적는 목록(타입과 같은지는 서버의 시험이 본다)
+  for (const reason of [...Object.keys(reasons), ...Object.keys(SWAGGER_API_ERROR_REASONS)]) assert.ok(codes.includes(reason), reason);
+  const details = [{}, { provider: 'chatgpt', keyOwner: 'server', oauth: true, timeoutSeconds: 20, acceptedKinds: ['chat', 'capability'] }, { provider: 'openrouter', keyOwner: 'user', modelKind: 'capability', acceptedKinds: ['embedding'] }, ...QUOTA_TYPES.map((quotaType) => ({ quotaType, retryAfter: 90 })),
+    { limit: 1, minAge: 14, minLength: 8, rules: ['length', 'uppercase', 'lowercase', 'digit', 'special'], retryAfter: 200_000 },
+    { limit: 50, fields: [{ field: 'items.0.name', issue: 'too_small', minimum: 1 }, { field: 'maxTurns', issue: 'too_big', maximum: 50 }, { field: 'kind', issue: 'invalid_value' }] },
+    { fields: 'not a list', rules: 'length', retryAfter: 'soon', limit: null, minAge: '14' },
     // 다른 까닭이 같은 이름으로 다른 모양의 값을 실어도 던지지 않는다
     { provider: { id: 'x' }, keyOwner: 1, acceptedKinds: 'chat', modelKind: ['chat'], timeoutSeconds: '20' }];
   for (const locale of LOCALES) {
@@ -153,6 +159,30 @@ test('다섯 언어의 문구는 어떤 값이 와도 그려지고, 다른 언�
       assert.equal(HANGUL.test(text), locale === 'ko', at);
     }
   }
+});
+
+test('어느 화면에서든 틀린 값과 다 쓴 한도를 알린다', async () => {
+  const fields = ['name', 'title', 'goal', 'tags', 'model', 'content'].map((field, i) => ({ field, issue: i === 0 ? 'too_small' : 'invalid_type', ...(i === 0 ? { minimum: 3 } : {}) }));
+  assert.deepEqual(await texts('en',
+    refused('BAD_REQUEST', '원문', { reason: 'INVALID_FIELDS', fields }),
+    refused('BAD_REQUEST', '원문', { reason: 'INVALID_FIELDS', fields: [{ field: 'title', issue: 'too_big', maximum: 200 }, { field: 'goal', issue: 'too_big' }] }),
+    refused('BAD_REQUEST', '원문', { reason: 'INVALID_FIELDS', fields: [{ field: '', issue: 'custom' }] }),
+    refused('BAD_REQUEST', '원문', { reason: 'INVALID_FIELDS', fields: [{ field: 'items.0.name', issue: 'invalid_type' }, { field: 'maxTurns', issue: 'too_big', maximum: 50 }] }),
+    refused('BAD_REQUEST', '원문', { reason: 'INVALID_FIELDS', fields: [{ field: '', issue: 'custom' }, { field: 'name', issue: 'custom' }] }),
+    refused('RATE_LIMITED', 'API quota exceeded (org_monthly): 5/5 tokens used', { reason: 'QUOTA_EXCEEDED', quotaType: 'org_monthly', retryAfter: 86_400 * 3 }, 429),
+    refused('RATE_LIMITED', '일일 채팅 제한을 초과했습니다', { reason: 'DAILY_CHAT_LIMIT', limit: 100, retryAfter: 5 * 3600 }, 429),
+  ), [
+    'Check these values: name (at least 3), title, goal, tags, model, and other values.',
+    'Check these values: title (at most 200) and goal.',
+    "Some of the values you entered aren't valid.",
+    // 서버만 아는 이름은 적지 않는다
+    "Some of the values you entered aren't valid.",
+    'Check these values: name and other values.',
+    "You've used up your organization's token budget for this month. (You can try again in about 3 days.)",
+    "You've used all 100 of your chats for today. (You can try again in about 5 hours.)",
+  ]);
+  // 한도 초과의 글은 서버도 영어로 준다 — 한국어 화면은 웹의 문구다
+  assert.deepEqual(await texts('ko', refused('RATE_LIMITED', 'API quota exceeded (weekly): 5/5 tokens used', { reason: 'QUOTA_EXCEEDED', quotaType: 'weekly' }, 429)), ['이번 주의 토큰 한도를 다 썼어요.']);
 });
 
 test('배정 자리에 실린 까닭과 쓸 수 없는 모델의 까닭도 옮긴다', async () => {

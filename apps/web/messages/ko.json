@@ -5524,12 +5524,75 @@
       "DRAFT_LIMIT_EXCEEDED": "검토를 기다리는 초안이 너무 많아요. 초안을 승인하거나 지운 뒤 다시 시도해 주세요.",
       "LLM_PARSE_FAIL": "모델의 답을 읽지 못했어요. 다시 시도해 주세요.",
       "REQUEST_FAILED": "서버가 요청을 처리하지 못했어요({status}).{retry, select, yes { 잠시 뒤 다시 시도해 주세요.} other {}}",
-      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {고른 모델은 {kind}이에요. }}{accepts, select, none {이 자리에 맞지 않는 종류의 모델이에요.} other {이 자리에는 {accepts}만 쓸 수 있어요.}} 목록에서 다른 모델을 고르세요."
+      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {고른 모델은 {kind}이에요. }}{accepts, select, none {이 자리에 맞지 않는 종류의 모델이에요.} other {이 자리에는 {accepts}만 쓸 수 있어요.}} 목록에서 다른 모델을 고르세요.",
+      "EMAIL_PASSWORD_REQUIRED": "이메일과 비밀번호를 입력해 주세요.",
+      "EMAIL_INVALID": "올바른 이메일 주소를 입력해 주세요.",
+      "EMAIL_ALREADY_REGISTERED": "이미 가입된 이메일이에요. 로그인하거나 다른 이메일을 써 주세요.",
+      "PASSWORD_POLICY": "{rules, select, none {비밀번호가 규칙에 맞지 않아요.} other {비밀번호에 필요한 것: {rules}.}}",
+      "GUARDIAN_EMAIL_REQUIRED": "{minAge, plural, =0 {가입하려면 법정대리인의 이메일이 필요해요.} other {만 #세 미만은 법정대리인의 이메일이 있어야 가입할 수 있어요.}}",
+      "REGISTRATION_FAILED": "가입을 마치지 못했어요. 다시 시도해 주세요.",
+      "INVALID_CREDENTIALS": "이메일이나 비밀번호가 맞지 않아요.",
+      "PASSWORDS_REQUIRED": "현재 비밀번호와 새 비밀번호를 모두 입력해 주세요.",
+      "CURRENT_PASSWORD_INCORRECT": "현재 비밀번호가 맞지 않아요.",
+      "AUTH_REQUIRED": "로그인이 필요해요.",
+      "ACCESS_DENIED": "권한이 없어요.",
+      "INVALID_FIELDS": "{fields, select, none {입력한 값 가운데 맞지 않는 것이 있어요.} other {다음 값을 확인해 주세요: {fields}.}}",
+      "APPROVAL_NOT_FOUND": "기다리는 승인 요청이 없어요. 이미 답했거나 시간이 지났을 수 있어요.",
+      "ORGANIZATION_NOT_FOUND": "조직을 찾을 수 없어요.",
+      "TASK_ALREADY_RUNNING": "이미 실행 중이거나 차례나 승인을 기다리는 작업이에요.",
+      "TASK_INSTRUCTIONS_FULL": "보낸 지시가 너무 많이 쌓였어요. 반영된 뒤 다시 보내 주세요.",
+      "RESEARCH_SESSION_NOT_FOUND": "리서치를 찾을 수 없어요.",
+      "RESEARCH_ALREADY_RUNNING": "이미 실행 중인 리서치예요.",
+      "TOO_MANY_REQUESTS": "짧은 시간에 요청이 너무 많았어요.",
+      "DAILY_CHAT_LIMIT": "{limit, plural, =0 {오늘 쓸 수 있는 채팅을 모두 썼어요.} other {오늘 쓸 수 있는 채팅 #회를 모두 썼어요.}}",
+      "SKILL_MONTHLY_LIMIT": "이번 달에 만들 수 있는 스킬을 모두 만들었어요.",
+      "QUOTA_EXCEEDED": "{quota, select, hourly {이번 시간의 토큰 한도를} weekly {이번 주의 토큰 한도를} both {시간과 주간 토큰 한도를} org_monthly {조직의 이번 달 토큰 예산을} cost_monthly {이번 달 비용 예산을} org_cost_monthly {조직의 이번 달 비용 예산을} other {사용 한도를}} 다 썼어요.",
+      "API_KEY_LIMIT": "만들 수 있는 API 키를 모두 만들었어요. 쓰지 않는 키를 지운 뒤 다시 시도해 주세요.",
+      "LIVE_VIEW_LIMIT": "열린 실시간 화면이 너무 많아요. 다른 창을 닫고 다시 시도해 주세요."
     },
     "modelKinds": {
       "chat": "대화 모델",
       "embedding": "임베딩 모델",
       "capability": "기능 전용 모델"
+    },
+    "withWait": "{message} (약 {wait} 뒤에 다시 시도할 수 있어요)",
+    "invalidValue": "{field}{issue, select, too_small { ({minimum} 이상)} too_big { ({maximum} 이하)} other {}}",
+    "otherValues": "그 밖의 값",
+    "fieldNames": {
+      "name": "이름",
+      "title": "제목",
+      "description": "설명",
+      "content": "내용",
+      "instructions": "지침",
+      "goal": "목표",
+      "category": "분류",
+      "tags": "태그",
+      "model": "모델",
+      "username": "이름",
+      "email": "이메일",
+      "password": "비밀번호",
+      "currentPassword": "현재 비밀번호",
+      "newPassword": "새 비밀번호",
+      "birthDate": "생년월일",
+      "guardianEmail": "법정대리인 이메일"
+    },
+    "passwordRules": {
+      "length": "{minLength, plural, =0 {더 많은 글자} other {#자 이상}}",
+      "uppercase": "대문자",
+      "lowercase": "소문자",
+      "digit": "숫자",
+      "special": "특수문자"
+    },
+    "field": {
+      "required": "입력해 주세요.",
+      "tooShort": "{minimum}자 이상 입력해 주세요.",
+      "tooLong": "{maximum}자까지 입력할 수 있어요.",
+      "format": {
+        "text": "쓸 수 없는 값이에요. 다르게 입력해 주세요.",
+        "email": "올바른 이메일 주소를 입력해 주세요.",
+        "date": "날짜를 다시 골라 주세요.",
+        "password": "대문자, 숫자, 특수문자를 각각 1자 이상 넣어 주세요."
+      }
     }
   },
   "providerNames": {

@@ -5524,12 +5524,75 @@
       "DRAFT_LIMIT_EXCEEDED": "待审核的草稿过多。请先批准或删除一些，然后重试。",
       "LLM_PARSE_FAIL": "无法读取模型的回答。请重试。",
       "REQUEST_FAILED": "服务器未能处理请求（{status}）。{retry, select, yes {请稍后重试。} other {}}",
-      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {所选模型是{kind}。}}{accepts, select, none {此类模型不适用于该插槽。} other {该插槽只能使用{accepts}。}}请从列表中选择其他模型。"
+      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {所选模型是{kind}。}}{accepts, select, none {此类模型不适用于该插槽。} other {该插槽只能使用{accepts}。}}请从列表中选择其他模型。",
+      "EMAIL_PASSWORD_REQUIRED": "请输入邮箱和密码。",
+      "EMAIL_INVALID": "请输入有效的邮箱地址。",
+      "EMAIL_ALREADY_REGISTERED": "该邮箱已注册。请登录或使用其他邮箱。",
+      "PASSWORD_POLICY": "{rules, select, none {密码不符合要求。} other {密码需要{rules}。}}",
+      "GUARDIAN_EMAIL_REQUIRED": "{minAge, plural, =0 {注册需要监护人的邮箱。} other {未满 # 岁注册时需要监护人的邮箱。}}",
+      "REGISTRATION_FAILED": "未能完成注册，请重试。",
+      "INVALID_CREDENTIALS": "邮箱或密码不正确。",
+      "PASSWORDS_REQUIRED": "请输入当前密码和新密码。",
+      "CURRENT_PASSWORD_INCORRECT": "当前密码不正确。",
+      "AUTH_REQUIRED": "需要登录。",
+      "ACCESS_DENIED": "没有权限。",
+      "INVALID_FIELDS": "{fields, select, none {输入的部分内容无效。} other {请检查以下内容：{fields}。}}",
+      "APPROVAL_NOT_FOUND": "没有等待中的审批请求，可能已处理或已过期。",
+      "ORGANIZATION_NOT_FOUND": "找不到该组织。",
+      "TASK_ALREADY_RUNNING": "该任务正在运行，或正在排队、等待审批。",
+      "TASK_INSTRUCTIONS_FULL": "等待处理的指示过多。请在处理后再发送。",
+      "RESEARCH_SESSION_NOT_FOUND": "找不到该研究。",
+      "RESEARCH_ALREADY_RUNNING": "该研究正在运行。",
+      "TOO_MANY_REQUESTS": "短时间内请求过多。",
+      "DAILY_CHAT_LIMIT": "{limit, plural, =0 {今天的聊天次数已用完。} other {今天的 # 次聊天已用完。}}",
+      "SKILL_MONTHLY_LIMIT": "已达到本月可创建技能的上限。",
+      "QUOTA_EXCEEDED": "{quota, select, hourly {本小时的令牌额度} weekly {本周的令牌额度} both {每小时和每周的令牌额度} org_monthly {组织本月的令牌预算} cost_monthly {本月的费用预算} org_cost_monthly {组织本月的费用预算} other {使用额度}}已用完。",
+      "API_KEY_LIMIT": "API 密钥数量已达上限。请删除不用的密钥后重试。",
+      "LIVE_VIEW_LIMIT": "打开的实时画面过多。请关闭其他窗口后重试。"
     },
     "modelKinds": {
       "chat": "聊天模型",
       "embedding": "嵌入模型",
       "capability": "专用功能模型"
+    },
+    "withWait": "{message}（约{wait}后可重试）",
+    "invalidValue": "{field}{issue, select, too_small {（至少 {minimum}）} too_big {（至多 {maximum}）} other {}}",
+    "otherValues": "其他值",
+    "fieldNames": {
+      "name": "名称",
+      "title": "标题",
+      "description": "说明",
+      "content": "内容",
+      "instructions": "指令",
+      "goal": "目标",
+      "category": "分类",
+      "tags": "标签",
+      "model": "模型",
+      "username": "姓名",
+      "email": "邮箱",
+      "password": "密码",
+      "currentPassword": "当前密码",
+      "newPassword": "新密码",
+      "birthDate": "出生日期",
+      "guardianEmail": "监护人邮箱"
+    },
+    "passwordRules": {
+      "length": "{minLength, plural, =0 {更多字符} other {至少 # 个字符}}",
+      "uppercase": "大写字母",
+      "lowercase": "小写字母",
+      "digit": "数字",
+      "special": "特殊字符"
+    },
+    "field": {
+      "required": "请填写此项。",
+      "tooShort": "请至少输入 {minimum} 个字符。",
+      "tooLong": "最多可输入 {maximum} 个字符。",
+      "format": {
+        "text": "无法使用该内容，请重新输入。",
+        "email": "请输入有效的邮箱地址。",
+        "date": "请重新选择日期。",
+        "password": "请至少包含一个大写字母、一个数字和一个特殊字符。"
+      }
     }
   },
   "providerNames": {
