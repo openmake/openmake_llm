@@ -4,6 +4,7 @@
  */
 
 import { classifyQuery } from '../chat/query-classifier';
+import { TAIL_GATE_PATTERNS } from '../config/routing-config';
 
 describe('classifyQuery', () => {
     describe('code 분류', () => {
@@ -231,6 +232,17 @@ describe('classifyQuery', () => {
         test('특수문자만 포함된 입력', () => {
             const result = classifyQuery('!@#$%^&*()');
             expect(result).toBeDefined();
+        });
+
+        test('숫자가 길게 이어진 글도 금방 분류하고, 셈·판 번호는 그대로 알아본다', () => {
+            const digits = '1'.repeat(60_000);
+            const started = performance.now();
+            classifyQuery(digits);
+            const facts = [TAIL_GATE_PATTERNS.verifiable_fact, TAIL_GATE_PATTERNS.factual_entity];
+            expect(facts.map((re) => re.test(digits))).toEqual([false, false]);
+            expect(performance.now() - started).toBeLessThan(500);
+            expect(facts.map((re) => re.test('node 26.15'))).toEqual([true, true]);
+            expect(classifyQuery('123 * 456').matchedPatterns.length).toBeGreaterThan(classifyQuery('123 456').matchedPatterns.length);
         });
 
         test('긴 입력도 처리', () => {
