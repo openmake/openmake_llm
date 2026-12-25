@@ -42,6 +42,8 @@ export function settleDelegation(p: {
     taskCards: boolean;
     /** 사용자가 웹 검색을 켰지만 위임이 확정돼 검색하지 않은 턴인가 — 답변이 알린다 */
     webSearchOn?: boolean;
+    /** 작업 목표가 사용자가 친 글 그대로인가(isTypedGoal) — 웹이 카드에 까닭과 "채팅으로 다시 보내기" 를 보인다 */
+    typedGoal?: boolean;
     name: string;
     args: Record<string, unknown>;
     result: string;
@@ -54,7 +56,7 @@ export function settleDelegation(p: {
     recordDelegatedTask(p.ctx, p.name, p.args, p.result);
     if (!p.taskCards) return undefined;
     const goal = String(p.args.goal ?? '').trim();
-    p.onSystemEvent?.({ type: AGENT_TASK_STARTED_EVENT, message: '', metadata: { taskId: made.task_id, goal, status: made.status } });
+    p.onSystemEvent?.({ type: AGENT_TASK_STARTED_EVENT, message: '', metadata: { taskId: made.task_id, goal, status: made.status, ...(p.typedGoal ? { autoDelegated: 'file' } : {}) } });
     const files = Array.isArray(made.attachments?.files) ? made.attachments.files.filter((f): f is string => typeof f === 'string') : [];
     return getDelegatedAnswer({ taskId: made.task_id, goal, status: made.status, attachments: files, needsApproval: made.needs_approval !== false, webSearchOn: p.webSearchOn === true }, p.lang);
 }

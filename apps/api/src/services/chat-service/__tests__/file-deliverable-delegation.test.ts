@@ -134,7 +134,7 @@ it('답변은 맡긴 일·상태·할 일만 적는다 — 승인이 필요하�
 
 it('채팅 화면에 작업이 시작됐음을 알리고, REST 응답에 실을 작업도 남긴다', async () => {
     const r = await chat({ message: MAKE_PPTX, attachments: { images: [IMAGE] } });
-    expect(r.events).toContainEqual({ type: 'agent_task_started', message: '', metadata: { taskId: 'task-1', goal: MAKE_PPTX, status: 'started' } });
+    expect(r.events).toContainEqual({ type: 'agent_task_started', message: '', metadata: { taskId: 'task-1', goal: MAKE_PPTX, status: 'started', autoDelegated: 'file' } });
     expect(r.delegatedTasks).toHaveLength(1);
 });
 
@@ -202,6 +202,15 @@ it('모델이 글을 내보낸 뒤 위임이 실패했으면 되돌아가지 않
     const r = await chat({ message: '위 내용을 엑셀 파일로 만들어줘', history: HISTORY }, { replies: [{ goal: '매출을 xlsx 로', says: '맡길게요.' }, '지금은 맡기지 못했어요'] });
     expect(r.error).toBeUndefined();
     expect(r.content).toContain('지금은 맡기지 못했어요');
+});
+
+it('서버가 사용자의 글을 그대로 맡긴 작업에만 autoDelegated 를 싣는다 — 모델이 목표를 쓴 작업에는 "채팅으로 다시 보내기" 를 보이지 않는다', async () => {
+    const markOf = async (...args: Parameters<typeof chat>): Promise<unknown> =>
+        (await chat(...args)).events.filter((e) => e.type === 'agent_task_started').map((e) => e.metadata?.autoDelegated);
+    expect(await markOf({ message: MAKE_PPTX, attachments: { images: [IMAGE] } })).toEqual(['file']);
+    expect(await markOf({ message: '파일 분석해서 정리한 다음 파일로 저장해둬' }, { replies: [{ goal: '분석' }] })).toEqual([undefined]);
+    // 앞 대화를 가리키면 확정한 위임이어도 목표는 모델이 쓴다
+    expect(await markOf({ message: '위 내용을 엑셀 파일로 만들어줘', history: HISTORY }, { replies: [{ goal: '매출을 xlsx 로' }] })).toEqual([undefined]);
 });
 
 describe('작업 카드를 그리지 않는 클라이언트(iOS·REST·디스코드)', () => {
