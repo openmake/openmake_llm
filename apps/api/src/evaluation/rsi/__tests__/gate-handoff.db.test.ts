@@ -37,7 +37,7 @@ const SEED = 20261225;
         pool = new Pool({ connectionString: CONN, max: 3, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY);
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW());`);
-        for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate']) await pool.query(sql(`${name}.sql`));
+        for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '255_rsi_suggestions']) await pool.query(sql(`${name}.sql`));
     });
     afterAll(async () => {
         await pool.end();
@@ -103,6 +103,29 @@ const SEED = 20261225;
         expect(await statusOf(id)).toBe('gated');
     });
 
+    it('평가를 시작하면 후보의 상태가 예비(pilot)·봉인(sealed)으로 올라간다. 뒤로 가지 않고, 결정됐거나 적용 중인 것은 그대로다', async () => {
+        const start = async (id: string, runId: string, split: 'pilot' | 'sealed' | 'anchor') => new RsiEvaluationRepository(pool).begin({
+            runId, split, candidateId: id, candidateHash: hash(), protocolHash: H1, protocol: {}, splitManifestHash: H2, baselinePromptHash: H3, candidatePromptHash: H4,
+            modelId: 'm', modelVersion: '1', seed: SEED, repeats: 3, budgetTokens: 1_000_000, gitHash: null, conditions: CONTROL_CONDITIONS,
+        });
+        const id = await newCandidate();
+        const seen = [await statusOf(id)];
+        for (const [runId, split] of [['run-1', 'pilot'], ['run-2', 'anchor'], ['run-2', 'sealed'], ['run-3', 'pilot']] as const) {
+            await start(id, runId, split);
+            seen.push(await statusOf(id));
+        }
+        expect(seen).toEqual(['draft', 'pilot', 'pilot', 'sealed', 'sealed']);
+
+        for (const status of ['gated', 'active', 'rejected', 'expired']) {
+            const decided = await newCandidate();
+            await pool.query('UPDATE rsi_candidates SET status = $2 WHERE id = $1', [decided, status]);
+            await start(decided, `run-${status}`, 'sealed');
+            expect(await statusOf(decided)).toBe(status);
+        }
+        // 후보 표에 없는, 파일로만 있는 후보도 잴 수 있다
+        await expect(start('from-a-file', 'run-file', 'sealed')).resolves.toBeUndefined();
+    });
+
     it('연기 시험의 기록은 증거가 아니다 — 그것만 있으면 재지 않은 후보이고, 나쁘게 나왔어도 판정을 바꾸지 않는다', async () => {
         const id = await newCandidate();
         await register(id);
@@ -154,6 +177,6 @@ const SEED = 20261225;
         await evaluate(id, 'run-1', 'anchor', 0, 12);
         await new RsiHoldoutLedgerRepository(pool).record([{ split: 'sealed', caseId: 'golden:sealed-3', caseHash: 'h', exposedTo: 'someone', exposure: 'disclosure', purpose: '확인', candidateId: null, runId: null }]);
         expect(await problems(id)).toEqual(['hold', ['preregistration:case_disclosed']]);
-        expect(await statusOf(id)).toBe('draft');
+        expect(await statusOf(id)).toBe('sealed');
     });
 });

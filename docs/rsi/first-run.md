@@ -2,7 +2,7 @@
 
 후보 하나를 실제 모델로 처음 재는 사람을 위한 순서다. 봉인은 같은 글에 한 번, 한 계보에 세 번만 열 수 있고 되돌릴 수 없다. 그래서 돈이 적게 드는 것부터 확인하고, 봉인은 맨 뒤에 연다.
 
-규칙은 [protocol.md](./protocol.md), 옵션과 내부 동작은 [평가 README](../../apps/api/src/evaluation/rsi/README.md)에 있다. 서버의 설정·승격·되돌리기는 여기서 다루지 않는다.
+규칙은 [protocol.md](./protocol.md), 옵션과 내부 동작은 [평가 README](../../apps/api/src/evaluation/rsi/README.md)에 있다. 서버의 설정·승격·되돌리기는 [운영 안내](./runbook.md)에 있다.
 
 ## 준비
 
@@ -11,7 +11,7 @@
 3. 환경 변수를 이 폴더 루트의 `.env` 에 적는다(셸에서 준 값이 먼저다). `DATABASE_URL` 과 `JWT_SECRET` 은 꼭 있어야 한다. `NODE_ENV` 가 비어 있으면 운영으로 보고 운영용 키까지 요구하며, 점검 표를 내기 전에 오류로 끝난다. 로컬이면 `NODE_ENV=development` 를 적는다. 에이전트 작업을 바꾸는 후보면 `TASK_SANDBOX_ENABLED=true` 와 실행 계정(`OMK_EVAL_ABLATION_USER_ID`, 없으면 `admin-default-001`)도 필요하다.
 4. 실행 계정은 **평가 전용**으로 따로 만든다. 그 계정으로 로그인해 설정의 장기 기억을 끄고, 사람의 작업에는 쓰지 않는다. 기억과 지난 작업의 교훈은 프롬프트에 실려 결과를 바꾼다.
 5. `DATABASE_URL` 은 DB 에 바로 붙인다. 풀러를 거쳐야 하면 세션 방식이어야 한다. 트랜잭션 방식이면 두 실행이 같은 후보를 재는 것을 막지 못한다.
-4. 후보 파일을 만든다. `id`·`rubricId`·`instruction` 은 후보 표(`rsi_candidates`)의 값 그대로다. 한 글자라도 다르면 봉인을 열지 않는다.
+6. 후보 파일을 만든다. `id`·`rubricId`·`instruction` 은 후보 표(`rsi_candidates`)의 값 그대로다. 한 글자라도 다르면 봉인을 열지 않는다. `GET /api/admin/rsi/candidates/{id}` 의 `evaluation_input` 을 그대로 저장하면 된다.
 
 ```json
 { "id": "12", "rubricId": "3", "surfaces": ["agent_task"], "instruction": "후보 표의 content 그대로" }

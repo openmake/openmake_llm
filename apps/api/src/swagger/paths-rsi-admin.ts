@@ -18,12 +18,15 @@ export const SWAGGER_RSI_ADMIN = {
     conditionResults: ['pass', 'review', 'hold', 'fail'],
     rejectionStages: ['critic', 'gate', 'admin', 'canary', 'expiry'],
     canaryViolations: ['safety_event', 'success_drop', 'denial_rise', 'tokens_rise'],
-    blockedBy: ['not_judged', 'gate_not_passed', 'judgment_outdated', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved', 'widest', 'narrowest',
-        'paused', 'not_paused', 'kill_switch'],
-    cycleBlockedBy: ['disabled', 'same_model_critic'],
+    blockedBy: ['not_judged', 'gate_not_passed', 'judgment_outdated', 'judgment_current', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved', 'widest', 'narrowest',
+        'paused', 'not_paused', 'kill_switch', 'injection_off'],
+    cycleBlockedBy: ['disabled', 'switched_off', 'same_model_critic'],
     rubricStatuses: ['draft', 'accepted', 'rejected', 'retired'],
     lineageNodes: ['rubric', 'skill_version', 'candidate', 'step'],
-    lineageKinds: ['proposed', 'revised', 'approved', 'moved', 'renewed', 'paused', 'resumed', 'demoted'],
+    lineageKinds: ['proposed', 'revised', 'approved', 'moved', 'renewed', 'paused', 'resumed', 'demoted', 'consolidated', 'remeasured'],
+    suggestionKinds: ['merge', 'conflict', 'retire', 'issue'],
+    suggestionStatuses: ['open', 'accepted', 'dismissed'],
+    suggestionReasons: ['duplicate', 'crowded', 'conflict', 'superseded', 'paused', 'unused', 'proposal_failed', 'guidance_failed', 'widespread_error'],
     promotionEvents: ['paused', 'resumed'],
     listMax: 200,
     reasonMaxChars: 500,
@@ -52,8 +55,10 @@ const scope = object({ type: oneOf(SWAGGER_RSI.scopeTypes), id: text });
 const queueFields: Record<string, Schema> = {
     id: text, rubric_id: text, kind: oneOf(V.kinds), surface: oneOf(V.surfaces), scope, target: orNull(text), status: oneOf(V.statuses), hypothesis: text,
     verdict: described(orNull(oneOf(V.verdicts)), '마지막 판정 — 판정한 적이 없으면 null'), judged_at: orNull(time),
+    judgment_outdated: described(flag, '통과했지만 그 뒤에 게이트 규칙이나 Ring 0 이 바뀌어 승인할 수 없다 — 다시 재야 한다'),
     step: described(orNull(step), '승격 단계 — 승인된 뒤에만 있다'), step_changed_at: orNull(time), paused_at: pausedAt, created_at: time, updated_at: time, expires_at: time,
 };
+const injectionOff = described(flag, '지침을 싣는 것이 꺼져 있는가(RSI_ENABLED 나 RSI_INJECTION_ENABLED, 코드 에이전트의 지침이면 RSI_CODE_AGENT_SURFACE_ENABLED 도) — true 면 승인·적용 중이어도 아무에게도 실리지 않고, 켤 때까지 넓힐 수 없다');
 const action = object({ allowed: flag, blocked_by: orNull(oneOf(V.blockedBy)) });
 const move = object({ allowed: flag, blocked_by: orNull(oneOf(V.blockedBy)), to: described(orNull(step), '옮겨 갈 단계 — 요청의 `to` 로 그대로 보낸다') });
 
@@ -61,8 +66,13 @@ const rates = { samples: count, success_rate: orNull(number), denial_rate: orNul
 const observed = described(orNull(object({
     since: time, observed_at: time, state: oneOf(['collecting', 'ok', 'breached']), ...rates, baseline: orNull(object(rates)),
     audience: described(oneOf(['admin', 'opt_in', 'all']), '견준 사용자들 — 기준선(baseline)도 이들이 지침 없이 한 일만 센다'),
-    safety_events: described(count, '안전 규칙에 막힌 호출이 있던 건수 — 관리자가 재개하며 확인한 것은 뺀다'), safety_users: described(count, '그것을 일으킨 사용자 수'), violations: list(oneOf(V.canaryViolations)),
+    safety_events: described(count, '안전 규칙에 막힌 호출이 있던 건수 — 관리자가 재개하며 확인한 것은 뺀다'), safety_users: described(count, '그것을 일으킨 사용자 수'),
+    liked: described(count, '지침이 실린 답에 달린 좋아요 수 — 에이전트 작업에는 없다'), disliked: described(count, '싫어요 수. 보여 주기만 하고 자동 강등의 기준으로 쓰지 않는다'),
+    violations: list(oneOf(V.canaryViolations)),
 })), '카나리 감시가 마지막으로 견준 수치 — 지침이 실린 일이 아직 없으면 null');
+
+const reasonCodes = described(list(text), '까닭의 코드 — 사람이 적은 사유와 달리 화면이 제 말로 옮길 수 있다');
+const atThatTime = { ...observed, description: '카나리 감시가 내리거나 멈춘 때의 수치. 사람이 한 것과 옛 기록은 null' };
 
 const evaluation = object({
     run_id: text, split: oneOf(['pilot', 'sealed', 'anchor']), status: oneOf(['running', 'completed', 'budget_exceeded', 'invalid']), status_reason: orNull(text),
@@ -112,14 +122,15 @@ const detail = object({
     evaluations: list(evaluation),
     gate: orNull(gate),
     promotion: orNull(object({
-        id: text, step, approved_by: text, approved_at: time, step_changed_at: time, paused_at: pausedAt,
-        history: list(object({ step, event: described(orNull(oneOf(V.promotionEvents)), '단계를 둔 채 멈추거나 재개한 기록 — 단계를 옮긴 기록이면 null'), by: text, at: text, reason: orNull(text) })), observed,
+        id: text, step, approved_by: described(text, '승인한 관리자의 계정 id. 계정이 지워졌으면 `deleted-account`'), approved_at: time, step_changed_at: time, paused_at: pausedAt,
+        injection_off: injectionOff,
+        history: list(object({ step, event: described(orNull(oneOf(V.promotionEvents)), '단계를 둔 채 멈추거나 재개한 기록 — 단계를 옮긴 기록이면 null'), by: text, at: text, reason: orNull(text), reasons: reasonCodes, observed: atThatTime })), observed,
     })),
     rejection: orNull(object({ stage: oneOf(V.rejectionStages), reasons: list(text), note: orNull(text), created_at: time })),
     lineage: object({ evidence: count, rubric_id: text, cycle_id: orNull(text), parent_version: orNull(text), edges: described(list(object({
         kind: oneOf(V.lineageKinds), from: lineageNode, to: lineageNode, at: time, by: orNull(text), reason: orNull(text),
-    })), '루브릭 → 그 루브릭에서 나온 후보들, 고칠 스킬 판 → 이 후보, 이 후보 → 거친 단계(순서대로)') }),
-    actions: object({ judge: action, approve: action, reject: action, advance: move, rollback: move, resume: action, demote: action }, '지금 할 수 있는 일 — 단추는 이것으로 켜고 끈다'),
+    })), '루브릭 → 그 루브릭에서 나온 후보들, 고칠 스킬 판 → 이 후보, 이 후보 → 거친 단계(순서대로), 합치기의 원본 → 결과(consolidated), 판정이 낡아 닫은 후보 → 같은 글을 다시 재는 후보(remeasured)') }),
+    actions: object({ judge: action, approve: action, reject: action, remeasure: action, advance: move, rollback: move, resume: action, demote: action }, '지금 할 수 있는 일 — 단추는 이것으로 켜고 끈다'),
 });
 
 const metrics = object({
@@ -132,30 +143,46 @@ const metrics = object({
         runs: count, spent_tokens: number, fixes: count, breaks: count, tokens_per_approval: orNull(number),
         sealed_trend: list(object({ candidate_id: text, completed_at: time, mean_diff: number, ci_low: number, ci_high: number })),
     }),
-    load: object({ proposals_per_task: orNull(number), finished_tasks: count, decision_hours_median: orNull(number), decided: count, waiting: count }),
+    load: object({ proposals_per_task: orNull(number), finished_tasks: count, decision_hours_median: orNull(number), decided: count, waiting: count, open_suggestions: described(count, '결정을 기다리는 정리 제안의 수'), open_issues: described(count, '결정을 기다리는 이슈 초안의 수') }),
     last_cycle: orNull(object({
         id: text, trigger: text, status: text, budget_tokens: number, tokens_used: number, started_at: time, completed_at: orNull(time),
     })),
-    cycle_blocked: described(orNull(oneOf(V.cycleBlockedBy)), '지금 사이클을 돌릴 수 없는 까닭'),
+    cycle_blocked: described(orNull(oneOf(V.cycleBlockedBy)), '지금 사이클을 돌릴 수 없는 까닭 — disabled 는 RSI_ENABLED, switched_off 는 RSI_CYCLE_ENABLED 가 꺼진 것이다'),
     canary: object({
-        participants: count, paused: described(count, '멈춰 두어 관리자의 결정을 기다리는 지침의 수'),
+        participants: count,
+        no_baseline: described(list(oneOf(['chat'])), '기준선을 낼 수 없는 표면 — 채팅 요청 기록(CHAT_REQUESTS_ENABLED)이 꺼져 있으면 chat 이다. 그 표면의 지침은 성공률을 견주지 못하고 안전 규칙에 막힌 호출만 본다'),
+        paused: described(count, '멈춰 두어 관리자의 결정을 기다리는 지침의 수'),
         live: list(object({
             candidate_id: text, kind: oneOf(V.kinds), surface: oneOf(V.surfaces), scope, hypothesis: text, step, step_changed_at: time, paused_at: pausedAt, expires_at: time, observed,
         })),
-        demotions: list(object({ candidate_id: text, at: time, from: described(orNull(step), '강등 직전의 단계 — 이력에 없으면 null'), by: text, reasons: list(text), note: orNull(text) })),
-        scopes: described(list(object({ surface: oneOf(V.surfaces), scope, live: count, overflow: count })), '범위마다 적용 중인 지침의 수(live)와, 양이 넘쳐 그 범위의 지침을 싣지 못한 채팅 턴·작업의 수(overflow). 많이 넘친 것부터'),
+        demotions: list(object({ candidate_id: text, at: time, from: described(orNull(step), '강등 직전의 단계 — 이력에 없으면 null'), by: text, reasons: reasonCodes, note: orNull(text), observed: atThatTime })),
+        scopes: described(list(object({ surface: oneOf(V.surfaces), scope, live: count, overflow: count, turns: count, crowded: described(flag, '넘침이 잦은가 — 정리(합치기)를 먼저 제안할 범위') })), '범위마다 적용 중인 지침의 수(live), 그 범위의 지침이 걸린 채팅 턴·작업의 수(turns), 그 가운데 양이 넘쳐 싣지 못한 것이 있는 수(overflow). 많이 넘친 것부터'),
     }),
     expiry: object({ expired: count, demoted: count, auto_demoted: count, expiring: list(object({
         candidate_id: text, step, expires_at: time, reevaluated: described(flag, '만료일을 늘릴 봉인 재평가가 있는가 — false 면 만료일에 강등된다. 재다가 끝내지 못했거나 너무 자주 끊긴 것이면 만료일을 한 번 미룬다'),
     })) }),
 });
 
+const suggestion = object({
+    id: text, kind: oneOf(V.suggestionKinds), surface: oneOf(V.surfaces), scope: described(orNull(scope), '대상이 여러 범위에 걸치면 null'), reasons: list(oneOf(V.suggestionReasons)), status: oneOf(V.suggestionStatuses),
+    members: described(list(object({ candidate_id: text, kind: oneOf(V.kinds), scope, target: orNull(text), content: text, status: oneOf(V.statuses) })), '대상 지침. 충돌이면 둘이고, 은퇴면 하나다. 지워진 것은 빠진다'),
+    draft: described(orNull(object({ content: text, hypothesis: text, generator_model: orNull(text) })), '합친 글 — 열려 있는 합치기에만 있다'),
+    rubric_id: described(orNull(text), '이슈 초안의 근거 루브릭 — 이슈가 아니면 null'),
+    issue: described(orNull(object({ title: text, body: described(text, '마크다운'), generator_model: orNull(text) })), '사람이 옮겨 적을 이슈 초안 — 열려 있거나 받아들인 이슈에만 있다. 서버는 어디에도 보내지 않는다'),
+    decided_by: orNull(text), decided_at: orNull(time), note: orNull(text), result_candidate_id: described(orNull(text), '합치기를 받아들여 만든 후보'),
+    retired_candidate_id: described(orNull(text), '은퇴나 충돌을 받아들여 강등한 후보'), created_at: time,
+});
+const suggestionOutcome = object({
+    id: text, kind: oneOf(V.suggestionKinds), status: oneOf(V.suggestionStatuses), result_candidate_id: orNull(text), retired_candidate_id: described(orNull(text), '강등한 후보'),
+});
+
 const config = object({
-    enabled: flag, injection_enabled: flag, replaces_f2: flag, auto_promote: described(flag, '언제나 false'), kill_switch: flag,
+    enabled: described(flag, '신호를 모으는가(RSI_ENABLED)'), cycle_enabled: described(flag, '제안을 만드는 사이클이 도는가 — RSI_ENABLED 와 RSI_CYCLE_ENABLED 가 모두 켜져 있어야 true'), injection_enabled: flag, replaces_f2: flag, proposes_skill_revisions: flag, auto_promote: described(flag, '언제나 false'), kill_switch: flag,
     cycle_budget_tokens: count, eval_budget_tokens: object({ agent_task: count, chat: count }), candidate_ttl_days: count,
     evidence_retention_days: count, rubric_draft_retention_days: count, canary_stages: list(oneOf(['admin', 'opt_in', 'all'])),
     canary_limits: object({ success_drop: number, denial_rise: number, tokens_rise: number, min_samples: count, min_standard_errors: number, safety_demote_users: count }, '카나리 감시의 기준'),
     proposal_limits: object({ max_per_cycle: count, max_pending: count }), allows_single_org_evidence: flag,
+    code_agent_surface: described(flag, '코드 에이전트의 지침을 만들고 내려 주는가(RSI_CODE_AGENT_SURFACE_ENABLED) — false 면 그 표면은 증거만 모은다'),
 });
 
 const query = (name: string, schema: Schema, description: string) => ({ name, in: 'query', required: false, schema, description });
@@ -175,7 +202,13 @@ const reason = { type: 'string', minLength: 1, maxLength: V.reasonMaxChars, desc
 const decide = (summary: string, description: string, fields: Record<string, Schema> = {}, extra: Record<string, Schema> = {}) => ({
     post: operation(summary, object({ id: text, status: oneOf(V.statuses), step: orNull(step), ...extra }), {
         description, parameters: [pathId], body: object({ reason, ...fields }),
-        errors: { '400': failureResponse('사유가 없거나 형식이 틀림'), '404': failureResponse('후보 없음'), '409': failureResponse('지금 할 수 없음 — 까닭은 message 에') },
+        errors: { '400': failureResponse('사유가 없거나 형식이 틀림'), '404': failureResponse('후보 없음'), '409': failureResponse('지금 할 수 없음 — `error.code` 는 `RSI_` 에 `blocked_by` 의 값을 대문자로 붙인 것이다(`RSI_JUDGMENT_OUTDATED`). 화면을 연 뒤에 바뀌었으면 `RSI_CHANGED`, kill-switch 때문이면 `RSI_KILL_SWITCH_ENGAGED`') },
+    }),
+});
+const suggestionDecision = (summary: string, description: string, optional: Record<string, Schema> = {}) => ({
+    post: operation(summary, suggestionOutcome, {
+        description, parameters: [pathId], body: { type: 'object', required: ['reason'], properties: { reason, ...optional } },
+        errors: { '400': failureResponse('사유가 없거나 형식이 틀림'), '404': failureResponse('제안 없음'), '409': failureResponse('RSI_SUGGESTION_DECIDED — 이미 결정됐거나 대상 지침이 그사이 내려감') },
     }),
 });
 const base = '/api/admin/rsi';
@@ -199,8 +232,9 @@ export const rsiAdminPaths = {
         }),
     },
     [`${base}/candidates/{id}/judge`]: decide('게이트 판정', '쌓인 평가 기록으로 게이트를 돌린다. 평가를 돌리지는 않는다.', {}, { verdict: oneOf(V.verdicts) }),
-    [`${base}/candidates/{id}/approve`]: decide('승인', '게이트를 통과한 후보를 승인한다. 아직 아무에게도 적용되지 않는다. `review_hash` 가 지금 후보와 다르면 409 다 — 화면을 연 뒤 글이나 판정이 바뀐 것이다. 판정한 뒤에 게이트 규칙이나 Ring 0 이 바뀌었거나 kill-switch 가 켜져 있어도 409 다.', { review_hash: reviewHash }),
+    [`${base}/candidates/{id}/approve`]: decide('승인', '게이트를 통과한 후보를 승인한다. 아직 아무에게도 적용되지 않는다. `review_hash` 가 지금 후보와 다르면 409 다 — 화면을 연 뒤 글이나 판정이 바뀐 것이다. 판정한 뒤에 게이트 규칙이나 Ring 0 이 바뀌었거나 kill-switch 가 켜져 있어도 409 다.', { review_hash: reviewHash }, { injection_off: injectionOff }),
     [`${base}/candidates/{id}/reject`]: decide('물리기', '결정 전 후보를 물리고 거부 원장에 남긴다. 같은 제안은 다시 올라오지 않는다.'),
+    [`${base}/candidates/{id}/remeasure`]: decide('다시 재기', '통과한 판정이 낡은(`actions.approve.blocked_by` 가 `judgment_outdated`) 후보를 닫고, 같은 글의 초안 후보를 새로 만든다(`result_candidate_id`). 새 후보는 평가·판정·승인을 처음부터 거친다. 물리는 것과 달리 거부 원장에 남지 않는다. 낡았는지는 서버가 확인하고, 아니면 409 다.', {}, { result_candidate_id: text }),
     [`${base}/candidates/{id}/advance`]: decide('한 단계 넓히기', '`to` 가 지금의 다음 단계와 다르면 409 이고 아무것도 바뀌지 않는다. 멈춰 두었거나 kill-switch 가 켜져 있어도 409 다.', { to: step }),
     [`${base}/candidates/{id}/rollback`]: decide('한 단계 좁히기', '거부 원장에 남지 않고 다시 넓힐 수 있다.', { to: step }),
     [`${base}/candidates/{id}/resume`]: decide('재개', '멈춰 둔 지침을 같은 단계에서 다시 적용한다. 그때까지의 안전 이벤트는 확인한 것으로 보고 감시가 다시 세지 않는다. 멈추지 않았거나 kill-switch 가 켜져 있으면 409 다.'),
@@ -209,7 +243,7 @@ export const rsiAdminPaths = {
         post: operation('사이클 시작', object({ id: text }), {
             description: '진단·루브릭·제안을 한 바퀴 돌린다. 끝을 기다리지 않는다.', status: '202',
             body: object({ budget_tokens: { type: 'integer', minimum: 1, description: '토큰 예산 — 설정한 상한을 넘을 수 없다' } }),
-            errors: { '400': failureResponse('예산이 없거나 상한을 넘음'), '409': failureResponse('꺼져 있거나, 제안과 비평이 같은 모델이거나, 이미 돌고 있음') },
+            errors: { '400': failureResponse('예산이 없거나 상한을 넘음'), '409': failureResponse('RSI_CYCLE_DISABLED(꺼져 있음) · RSI_CYCLE_SAME_MODEL_CRITIC(제안과 비평이 같은 모델) · RSI_CYCLE_RUNNING(이미 돌고 있음)') },
         }),
     },
     [`${base}/rubrics`]: {
@@ -226,6 +260,16 @@ export const rsiAdminPaths = {
             cycle,
         }), { parameters: [pathId], errors: { '404': failureResponse('사이클 없음') } }),
     },
+    [`${base}/suggestions`]: {
+        get: operation('정리 제안 목록', object({ idle_days: described(count, '은퇴의 까닭 `unused`·`paused` 가 보는 기간(일) — 이만큼 실리지 않았거나 멈춰 있었다'), suggestions: list(suggestion) }), {
+            description: '적용 중인 지침의 합치기·충돌·은퇴 제안과, 코드 결함으로 보이는 것의 이슈 초안. 사이클이 만들고, 관리자가 결정하기 전에는 아무것도 바뀌지 않는다. 열린 것 먼저, 같은 묶음에서는 새 것부터.',
+            parameters: [query('status', oneOf(V.suggestionStatuses), '상태'), query('kind', oneOf(V.suggestionKinds), '종류'), limit], errors: { '400': failureResponse('질의가 틀림') },
+        }),
+    },
+    [`${base}/suggestions/{id}/accept`]: suggestionDecision('정리 제안 받아들이기', '합치기는 합친 글로 초안 후보를 만든다(`result_candidate_id`) — 원본은 그대로이고 평가와 승인을 처음부터 거친다. 은퇴와 충돌은 지침 하나를 강등하며, 충돌이면 내릴 쪽을 `retire` 로 고른다. 이슈 초안은 옮겨 적었다는 기록만 남고 아무것도 바뀌지 않는다. 거부 원장에는 남지 않는다.', {
+        retire: { type: 'string', pattern: '^[1-9]\\d{0,17}$', description: '충돌에서 내릴 쪽의 후보 id — 충돌일 때만, 꼭 보낸다' },
+    }),
+    [`${base}/suggestions/{id}/dismiss`]: suggestionDecision('정리 제안 물리기', '아무것도 바꾸지 않고, 같은 제안을 한동안 다시 올리지 않는다.'),
     [`${base}/metrics`]: {
         get: operation('지표', metrics, {
             description: '나눌 것이 없는 비율은 0 이 아니라 null 이다.',

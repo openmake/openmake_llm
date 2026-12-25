@@ -53,13 +53,19 @@ export class SystemSettingsRepository extends BaseRepository {
         return result.rows.map(toRow);
     }
 
+    /** 저장된 설정의 판 — 어느 프로세스가 고치거나 지워도 달라진다. 값을 읽거나 복호화하지 않는다 */
+    async version(): Promise<string> {
+        const result = await this.query<{ version: string }>(`SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at)::text, '') AS version FROM system_settings`);
+        return result.rows[0].version;
+    }
+
     /** 키 하나 조회 — overlay 를 거치지 않고 지금 저장된 값을 봐야 하는 소비자용 */
     async findByKey(key: string): Promise<SystemSettingRow | null> {
         const result = await this.query<DbRow>(`SELECT * FROM system_settings WHERE key = $1`, [key]);
         return result.rows[0] ? toRow(result.rows[0]) : null;
     }
 
-    /** 등록/갱신 — 시크릿은 즉시 암호화 저장 */
+    /** 등록/갱신 — 시크릿은 즉시 암호화 저장. 같은 값을 다시 저장하면 바꾼 때와 사람을 그대로 둔다: 언제부터 이 값인지 읽는 곳이 있다(rsi/collecting-since) */
     async upsert(key: string, value: string, isSecret: boolean, updatedBy: string | null): Promise<void> {
         const stored = isSecret ? encryptToken(value) : value;
         await this.query(
@@ -68,8 +74,8 @@ export class SystemSettingsRepository extends BaseRepository {
              ON CONFLICT (key) DO UPDATE SET
                 value = EXCLUDED.value,
                 is_secret = EXCLUDED.is_secret,
-                updated_by = EXCLUDED.updated_by,
-                updated_at = now()`,
+                updated_by = CASE WHEN system_settings.value IS DISTINCT FROM EXCLUDED.value THEN EXCLUDED.updated_by ELSE system_settings.updated_by END,
+                updated_at = CASE WHEN system_settings.value IS DISTINCT FROM EXCLUDED.value THEN now() ELSE system_settings.updated_at END`,
             [key, stored, isSecret, updatedBy],
         );
     }

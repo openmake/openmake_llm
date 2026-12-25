@@ -170,7 +170,7 @@ const BASE_SYSTEM_SETTINGS: SystemSettingDef[] = [
     { key: EXTENSION_CATALOG_SYNC_KEYS.AUTO_SYNC_ENABLED, group: 'agent', secret: false, requiresRestart: false, validate: z.enum(['true', 'false']) },
     { key: EXTENSION_CATALOG_SYNC_KEYS.SYNC_INTERVAL_MS, group: 'agent', secret: false, requiresRestart: false, validate: positiveIntString },
 
-    // ── RSI(자기개선) — 수집·주입 플래그와 kill-switch. 예산·카나리 단계는 env 로만 바꾼다(config/rsi) ──
+    // ── RSI(자기개선) — 수집·사이클·주입 플래그와 kill-switch. 예산·카나리 단계는 env 로만 바꾼다(config/rsi) ──
     ...RSI_LIVE_FLAG_KEYS.map((key): SystemSettingDef => ({ key, group: 'agent', secret: false, requiresRestart: false, validate: z.enum(['true', 'false']) })),
 
     // ── SLO 목표(F24.8, 145) — 5분 평가 tick 이 호출 시점에 읽는다(실시간) ──

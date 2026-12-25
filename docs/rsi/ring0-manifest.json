@@ -1,15 +1,19 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "05d39f587b3b76660f5c4e406e9d8dcac8b770dcb505130f989550793f2717d1",
+  "ring0Hash": "1dff13eec3008d0c6cef953d9ed979d2923726329363d34600a45f93d3e31706",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
-      "sha256": "aded83f0c6f55f40a65f9475b483d955d60bf0713939075916c3578b18ca667b"
+      "sha256": "a07088473ebb15026178a638d20091cf4bc006bfaba2486c7b8b74a664a01c95"
     },
     "apps/api/src/data/repositories/rsi-canary-watch-repository.ts": {
       "role": "control",
-      "sha256": "26f3e217b103b5ef62b9bd1278988e926529822bbf6d33f41427bdfef94b7b63"
+      "sha256": "3b28d75a8fd6ad458c752c9890cbc1c51d62ed8e9f25b7ed836afff1bf94dbda"
+    },
+    "apps/api/src/data/repositories/rsi-collection-repository.ts": {
+      "role": "control",
+      "sha256": "27a2d84540f67b7905c9e7795f7cf7262e72a8396af8cdcc5386c7aa950b7919"
     },
     "apps/api/src/data/repositories/rsi-editor-repository.ts": {
       "role": "grader",
@@ -17,7 +21,7 @@
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
-      "sha256": "081c0a552b129b166ee2941ff8cf81c78bf38891cfd672c90c55bd9a9ad11dda"
+      "sha256": "bf9c2a7abe32a8877d3ea8b577f954ee17d0bc8a89a83e3c0389338edeb10663"
     },
     "apps/api/src/data/repositories/rsi-expiry-repository.ts": {
       "role": "control",
@@ -29,7 +33,7 @@
     },
     "apps/api/src/data/repositories/rsi-holdout-ledger-repository.ts": {
       "role": "grader",
-      "sha256": "3753b5d9e193fad7462b749325eaa16dc4bfe088c479c86dafedcd42d33e67a8"
+      "sha256": "8a4eeae117028019d3aaba9d4e606aaf7f8ab4cad32ee266d4c6dc4953607c91"
     },
     "apps/api/src/data/repositories/rsi-pareto-repository.ts": {
       "role": "grader",
@@ -41,7 +45,11 @@
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
-      "sha256": "0fee0f2d20abf02bdeb56f853f97125c46e066e057dfc5daa69bd74f567f0e55"
+      "sha256": "bb7a5df89c8158da1c631f1f2ed07d5803539377092d61d8cd7366d01e4325bd"
+    },
+    "apps/api/src/data/repositories/rsi-suggestion-repository.ts": {
+      "role": "gate",
+      "sha256": "64179be90488073cbc0ab32570406159d63beb9fc9c7b33f0032642f6bbf5116"
     },
     "apps/api/src/evaluation/agent-task-dataset.ts": {
       "role": "grader",
@@ -213,7 +221,7 @@
     },
     "apps/api/src/evaluation/rsi/arm-probe.ts": {
       "role": "grader",
-      "sha256": "db6e6652266852c0cb2c7bcb5274534f33aec37c884742e0985d3c70bc109535"
+      "sha256": "ade3a50c90b9d2226f330165ed9a1107ca7f6ef37c4c9d83c646533719e35518"
     },
     "apps/api/src/evaluation/rsi/candidate.ts": {
       "role": "grader",
@@ -225,7 +233,7 @@
     },
     "apps/api/src/evaluation/rsi/companion-guidance.ts": {
       "role": "grader",
-      "sha256": "3a78fb089cbe9df716557aeec7fe2749b9858778db3f15e5b4837ffb46c2dd04"
+      "sha256": "8ce8bd49023b6cf2da047afc27fc4499823e67dadbec6ff2d1d7bceb781365ce"
     },
     "apps/api/src/evaluation/rsi/controls.ts": {
       "role": "grader",
@@ -318,7 +326,7 @@
     },
     "apps/api/src/evaluation/rsi/real-executor.ts": {
       "role": "grader",
-      "sha256": "62886b880793b7e19f4cfc97402e1c96685fb02a7c0ae7b7b49807ae828ad595"
+      "sha256": "7292e088b03b36c98e3097e41892708f41236091c6166d2b253f887082b83ccf"
     },
     "apps/api/src/evaluation/rsi/reevaluation.ts": {
       "role": "grader",
@@ -407,11 +415,11 @@
     },
     "apps/api/src/rsi/canary-rules.ts": {
       "role": "control",
-      "sha256": "c3c5bc6535fe7c422b9edc6035fd142c9db6a2c36ee2131a3b562c69600db9a4"
+      "sha256": "1737479ea2dbc524c5c36cd355379c1dc88d8542e1804d153462cc29fd3a989f"
     },
     "apps/api/src/rsi/canary-watch.ts": {
       "role": "control",
-      "sha256": "fc1477c713c1c57d93f01a8471bfb9abefbc55602f4b6c8872901494faa68e10"
+      "sha256": "9fd08c034435dd9080aff64707c9a14e4fb9467888cffb074f8028c1548a05d6"
     },
     "apps/api/src/rsi/expiry.ts": {
       "role": "control",
@@ -419,7 +427,7 @@
     },
     "apps/api/src/rsi/gate-runner.ts": {
       "role": "gate",
-      "sha256": "fb68dd742e3d01e905ea12ac43c10bb356933aac7376885b9455f84370369e00"
+      "sha256": "bed96bba3d21f9bbc9ad35cbf95b6b2c37e83b5cabcd1d8d31b9cbaeb2b55715"
     },
     "apps/api/src/rsi/gate.ts": {
       "role": "gate",
@@ -427,11 +435,19 @@
     },
     "apps/api/src/rsi/kill-switch.ts": {
       "role": "control",
-      "sha256": "c5112e6e1d605553d93d2ace9f5b01d65cda06c34c5365330270e45ccbba205e"
+      "sha256": "9cb8028dec4ef6475ea3121a40d34cfc72b424ff556d0ef588e028c059cfc3f7"
+    },
+    "apps/api/src/rsi/retention.ts": {
+      "role": "control",
+      "sha256": "e64ec4d52c62d26bf8fc73edfe0dc08c8cbd9e28c801a513cfb836857efd8841"
+    },
+    "apps/api/src/rsi/surfaces.ts": {
+      "role": "control",
+      "sha256": "c925fb15f25c667cc44fcdf12b59466eb9d207df9aee36870ba0a1b4a440eebd"
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "2aae3546145fc88098512547ae7ece1c43cd2ff0fd0760748347744177a18821"
+      "sha256": "59843bcffd1b4f484b566262b07fb46155d4a6be721cc22847d1e097009a12c3"
     }
   },
   "history": [
@@ -572,13 +588,78 @@
     },
     {
       "date": "2026-12-24",
-      "reason": "끝내지 못한 봉인을 본 것으로 치고, 판정할 수 없는 재평가의 만료일을 한 번 미루고, 감춘 파일·여는 순간의 조건·평가 계정을 확인한다(#2903 재검토 9건, 프로토콜 1.14, 게이트 4판)",
-      "ring0Hash": "b510e20346149aa42d26d23ce4654b69effd394a7ec01d141175399f6ad1522b"
+      "reason": "신호 수집을 끈 사용자를 카나리와 기준선에서 뺀다 — 그 조건을 정하는 저장소를 함께 고정하고 프로토콜 1.14 로",
+      "ring0Hash": "4a1ad260834c59fabf05632e49f6a42753d01d6745128fe2863fb7ebb154fc72"
     },
     {
       "date": "2026-12-24",
-      "reason": "#2913 독립 검토 후속: 후보를 돌린 봉인은 본 것으로 치고, 미룬 뒤의 재평가에 앞에서 잰 짝을 더하고, 디스크 내용을 커밋과 견준다",
-      "ring0Hash": "05d39f587b3b76660f5c4e406e9d8dcac8b770dcb505130f989550793f2717d1"
+      "reason": "쌓인 지침의 정리(PR 13): 합친 후보가 원본과 겹치는 것을 게이트가 중복으로 보지 않게 하고, 결정을 관리자로 막는 저장소를 고정한다(프로토콜 1.15)",
+      "ring0Hash": "217c704a9e11a5317fb3026c7ca428c9e8bdbeef15b3af67e1617ecd7fd45e3a"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "통과한 뒤에 규칙이 바뀐 후보를 닫고 같은 글을 새 후보로 다시 재는 길을 둔다 — 그 후보의 평가와 봉인 열람은 같은 글로 치지 않되 계보의 횟수에는 센다(프로토콜 1.16)",
+      "ring0Hash": "c91d1220f293c7c8803df1fdc27d18c0626632cc04d83756c190fef28e4b9edb"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "합친 후보를 적용 중인 지침과 함께 잴 때 그 원본을 후보 쪽에서 뺀다 — 운영이 싣는 모습과 같게",
+      "ring0Hash": "a32b697056c5c3e5f196c4efa1f8bbaed7193735e61b7959e76982287b6a2799"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "이슈 초안(PR 19): 코드 결함으로 보이는 실패를 초안으로만 내놓는 규칙을 적고(프로토콜 1.17), 제안 저장소가 초안을 담는다",
+      "ring0Hash": "f283d8a2197653e1f12db8aa99a826e23164b870057de085bfe6a178e83b0db5"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "RSI API 의 거절에 고유 코드를 주고, 자동으로 내리거나 멈춘 때의 까닭과 수치를 이력에 함께 남긴다",
+      "ring0Hash": "01787452a56c29d0eb18235aa3d4af953441597f5d61e73018ac181ae981dc0a"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "카나리 감시가 지침이 실린 답의 좋아요·싫어요를 함께 센다(보여 주기만 하고 판정에는 쓰지 않는다)",
+      "ring0Hash": "01a24b4afb69922372bca302beaeca70fc42fb4475374748b027a43cb19a6656"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "근거를 낸 사용자가 모두 떠난 지침은 지우지 않고 강등해 승인·판정 기록을 남긴다(프로토콜 1.18)",
+      "ring0Hash": "5854cf63d3e6bba826c63c989b26b283529a8dbde301de46d570159bc1f391ac"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "싣는 것이 꺼져 있으면 지침을 넓히지 않고, 평가를 시작하면 후보의 상태를 올린다(프로토콜 1.18)",
+      "ring0Hash": "1adc03bf4f4581dea776fbf06823a22bdf0ad972a74ff9b5aea648da3431425c"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "받아들인 은퇴·충돌이 어느 후보를 내렸는지 제안에 남긴다",
+      "ring0Hash": "6e2898e57f0096bc6f9399e16b1c3f430667cf0fc2ea0d7006fef8088711267e"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "한 표면이나 한 사용자의 실패가 사이클의 자리를 다 채우지 못하게 표면끼리 나눈다(프로토콜 1.18)",
+      "ring0Hash": "9047dadb5eecdb906909bee14b6f9471c2b1aeb95ef1796bcf19963499863a0d"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "코드 에이전트 표면을 따로 켜는 플래그(평가는 플래그와 상관없이 잰다), 클라이언트 결과는 한 사용자 20건까지(프로토콜 1.19)",
+      "ring0Hash": "c08e0b7aad3ab05dff7eba26e9ee7d85a91fa768f30522f1782426c42b33cd29"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "dev 의 평가 사전 점검·이어 돌리기(#2903, 게이트 3판)와 합친다 — 연기 시험은 후보의 상태를 올리지 않게 하고, 다시 재기로 한 후보의 봉인 열람은 사람이 끝낸 것이라도 같은 글로 치지 않는다. 이쪽의 프로토콜 판은 1.14~1.19 로 옮긴다",
+      "ring0Hash": "c8ab9be90cf010d9976b57cc844029e0daaeb149058ed2a708c244bbcbea3fad"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "프로토콜 1.20: 신호 수집과 제안 사이클을 따로 켜고, 보존 일수를 넘겨 남기는 신호를 승인된 지침의 근거로 좁힘. 보존 정리와 표면 목록도 고정",
+      "ring0Hash": "e3c45a9bbaee98868518a0e1ca18c24b7caa2486d5673f2d1b4ccf36f61e4ad0"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "dev(#2911)와 합친다 — 후보를 돌린 봉인은 본 것으로 치고, 판정할 수 없는 재평가의 만료일을 한 번 미루고 앞에서 잰 짝을 다음 판정에 더하고, 커밋과 다른 파일·바뀐 실행 조건을 막는다(#2903 재검토 9건·#2913 검토 7건, 프로토콜 1.21, 게이트 4판)",
+      "ring0Hash": "1dff13eec3008d0c6cef953d9ed979d2923726329363d34600a45f93d3e31706"
     }
   ]
 }

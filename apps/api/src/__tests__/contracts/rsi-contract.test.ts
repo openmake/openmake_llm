@@ -35,11 +35,16 @@ const event = {
 const send = (events: unknown, over: object = {}) => request(app).post('/api/rsi/evidence').send({ client: 'omk-code', client_version: '0.4.0', events, ...over });
 /** INSERT 로 간 행 — 없으면 빈 목록 */
 const stored = () => mockQuery.mock.calls.filter(([sql]) => String(sql).includes('INSERT INTO rsi_evidence')).flatMap(([, [rows]]) => JSON.parse(rows));
+/** 오래전에 관리자 화면에서 켰다 */
+const enabledRow = { rows: [{ key: 'RSI_ENABLED', value: 'true', is_secret: false, updated_at: new Date('2020-01-01T00:00:00Z'), updated_by: null }], rowCount: 1 };
 /** kill-switch 행을 읽는 질의에 답한다 */
 const killSwitch = (value?: string) => {
     clearKillSwitchCache();
-    mockQuery.mockImplementation(async (sql: string) => (/system_settings/.test(sql) && value !== undefined
-        ? { rows: [{ key: 'RSI_KILL_SWITCH', value, updated_at: new Date(), updated_by: null }], rowCount: 1 } : { rows: [], rowCount: 0 }));
+    mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
+        if (params?.[0] === 'RSI_ENABLED') return enabledRow;
+        return /system_settings/.test(sql) && value !== undefined
+            ? { rows: [{ key: 'RSI_KILL_SWITCH', value, updated_at: new Date(), updated_by: null }], rowCount: 1 } : { rows: [], rowCount: 0 };
+    });
 };
 
 beforeEach(() => { mockQuery.mockReset(); killSwitch(); });
@@ -49,10 +54,11 @@ test('계약의 값 목록과 상한은 코드의 것과 같다', () => {
     expect(SWAGGER_RSI).toEqual({
         signalTypes: [...EVIDENCE_SIGNAL_TYPES], outcomes: [...EVIDENCE_OUTCOMES], scopeTypes: [...EVIDENCE_SCOPE_TYPES], surfaces: [...CLIENT_SURFACES],
         guidanceKinds: [...GUIDANCE_KINDS], guidanceStages: [...GUIDANCE_STAGES], guidanceScopeTypes: [...GUIDANCE_SCOPE_TYPES],
-        agentIds: [...CLIENT_AGENT_IDS], reasons: [...CLIENT_REASONS], batchMax: RSI_EVIDENCE.CLIENT_BATCH_MAX, idMaxChars: RSI_EVIDENCE.ID_MAX_CHARS,
+        agentIds: [...CLIENT_AGENT_IDS], reasons: [...CLIENT_REASONS], canaryBlockedBy: ['not_open', 'collection_off'], batchMax: RSI_EVIDENCE.CLIENT_BATCH_MAX, idMaxChars: RSI_EVIDENCE.ID_MAX_CHARS,
     });
     expect(Object.keys(evidenceDetail.properties)).toEqual(Object.keys(clientDetailSchema.shape));
     expect(evidenceDetail.properties.guidance_ids.maxItems).toBe(RSI_EVIDENCE.MAX_ENTRIES);
+    expect(evidenceDetail.properties.guidance_dropped_ids.maxItems).toBe(RSI_EVIDENCE.CLIENT_DROPPED_MAX);
 });
 
 describe('/api/rsi/canary', () => {
@@ -62,20 +68,21 @@ describe('/api/rsi/canary', () => {
     it('참여를 받지 않으면 켤 수 없고, 끄기는 언제나 된다', async () => {
         for (const overlay of [{}, { RSI_ENABLED: 'true' }, { RSI_INJECTION_ENABLED: 'true' }] as Array<Record<string, string>>) {
             applySettingsOverlay(overlay);
-            expect((await put({ opted_in: true })).status).toBe(409);
+            const closed = await put({ opted_in: true });
+            expect([closed.status, closed.body.error.code]).toEqual([409, 'RSI_CANARY_NOT_OPEN']);
         }
         expect(mockQuery).not.toHaveBeenCalled();
         const off = await put({ opted_in: false });
-        expect([off.status, off.body.data]).toEqual([200, { opted_in: false, available: false }]);
+        expect([off.status, off.body.data]).toEqual([200, { opted_in: false, available: false, blocked_by: 'not_open' }]);
         expectContract('/api/rsi/canary', 'put', '200', off.body);
         const state = await request(app).get('/api/rsi/canary');
-        expect(state.body.data).toEqual({ opted_in: false, available: false });
+        expect(state.body.data).toEqual({ opted_in: false, available: false, blocked_by: 'not_open' });
         expectContract('/api/rsi/canary', 'get', '200', state.body);
     });
 
     it('켜져 있으면 본인의 참여만 바꾼다. 참여자 단계가 설정에 없으면 받지 않는다', async () => {
         applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
-        expect((await put({ opted_in: true })).body.data).toEqual({ opted_in: true, available: true });
+        expect((await put({ opted_in: true })).body.data).toEqual({ opted_in: true, available: true, blocked_by: null });
         expect((await put({ opted_in: true, user_id: 'other' })).status).toBe(400);
         expect((await put({ opted_in: 'yes' })).status).toBe(400);
         expect(writes()).toEqual([['INSERT', ['u1']]]);
@@ -84,6 +91,45 @@ describe('/api/rsi/canary', () => {
             applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
             expect((await put({ opted_in: true })).status).toBe(409);
         } finally { delete process.env.RSI_CANARY_STAGES; }
+    });
+});
+
+/** 수집을 끈(또는 다시 켠) 사용자로 답한다 */
+const preference = (collecting: boolean, changedAt = new Date()) => mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
+    if (params?.[0] === 'RSI_ENABLED') return enabledRow;
+    if (/^SELECT collecting/.test(sql)) return { rows: [{ collecting, changed_at: changedAt }], rowCount: 1 };
+    return { rows: sql.includes('AS deleted') ? [{ deleted: 3 }] : [], rowCount: 0 };
+});
+
+describe('/api/rsi/collection', () => {
+    const put = (body: object) => request(app).put('/api/rsi/collection').send(body);
+
+    it('바꾼 적이 없으면 모으고, 기능이 꺼져 있어도 본인의 선택은 바꿀 수 있다', async () => {
+        const state = await request(app).get('/api/rsi/collection');
+        expect(state.body.data).toEqual({ collecting: true, active: false, retention_days: 90 });
+        expectContract('/api/rsi/collection', 'get', '200', state.body);
+        preference(false);
+        const off = await put({ collecting: false });
+        expect(off.body.data).toEqual({ collecting: false, active: false, retention_days: 90, deleted: 3 });
+        expectContract('/api/rsi/collection', 'put', '200', off.body);
+        expect(mockQuery).toHaveBeenLastCalledWith(expect.stringMatching(/INSERT INTO rsi_collection_prefs[\s\S]*DELETE FROM rsi_evidence/), ['u1']);
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_EVIDENCE_RETENTION_DAYS: '30' });
+        expect((await put({ collecting: true })).body.data).toEqual({ collecting: true, active: true, retention_days: 30, deleted: 0 });
+        expect(mockQuery).toHaveBeenLastCalledWith(expect.stringMatching(/^UPDATE rsi_collection_prefs/), ['u1']);
+    });
+
+    it.each([[{}], [{ collecting: 'no' }], [{ collecting: false, user_id: 'other' }]])('모양이 틀리면 400 이고 아무것도 바꾸지 않는다: %j', async (body) => {
+        expect((await put(body)).status).toBe(400);
+        expect(mockQuery).not.toHaveBeenCalled();
+    });
+
+    it('껐으면 카나리에 새로 참여할 수 없다 — 그만두는 것은 된다', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
+        preference(false);
+        const canary = (body: object) => request(app).put('/api/rsi/canary').send(body);
+        const refused = await canary({ opted_in: true });
+        expect([refused.status, refused.body.error]).toEqual([409, expect.objectContaining({ code: 'RSI_CANARY_COLLECTION_OFF', message: expect.stringContaining('신호 수집') })]);
+        expect((await canary({ opted_in: false })).body.data).toEqual({ opted_in: false, available: false, blocked_by: 'collection_off' });
     });
 });
 
@@ -102,12 +148,29 @@ describe('POST /api/rsi/evidence', () => {
         it('인증된 사용자의 클라이언트 증거로 저장한다 — 본문이 주장하는 사용자·출처는 보지 않는다', async () => {
             const r = await send([{ ...event, user_id: 'someone', source: 'server' }]);
             expect(r.status).toBe(202);
-            expect(r.body.data).toEqual({ accepted: 1, dropped: 0 });
+            expect(r.body.data).toEqual({ accepted: 1, dropped: 0, collecting: true });
             expectContract('/api/rsi/evidence', 'post', '202', r.body);
             expect(stored()).toEqual([expect.objectContaining({
                 user_id: 'u1', source: 'client', surface: 'code_agent', signal_type: 'tool_error', scope_type: 'repo', scope_id: '0123456789abcdef',
                 model_id: 'meta/some-model', masked_payload: { tool: 'bash', exit_code: 1, n: 3, client: 'omk-code', client_version: '0.4.0' },
             })]);
+        });
+
+        it('사용자가 수집을 껐으면 모두 버리고, 다시 켰어도 그전에 난 것은 버린다', async () => {
+            preference(false);
+            const off = await send([event, event]);
+            expect(off.body.data).toEqual({ accepted: 0, dropped: 2, collecting: false });
+            expectContract('/api/rsi/evidence', 'post', '202', off.body);
+            expect(stored()).toEqual([]);
+            preference(true, new Date('2026-12-01T01:02:04Z'));
+            const mixed = await send([{ ...event, ts: '2026-12-01T01:02:03Z' }, { ...event, ts: '2026-12-01T01:02:05Z' }]);
+            expect(mixed.body.data).toEqual({ accepted: 1, dropped: 1, collecting: true });
+            expect(stored().map((row) => row.ts)).toEqual(['2026-12-01T01:02:05.000Z']);
+        });
+
+        it('서버가 신호를 모으기 전에 난 것은 버린다 — 클라이언트가 밀린 것을 한꺼번에 올려도 그렇다', async () => {
+            const r = await send([{ ...event, ts: '2019-12-31T23:59:59Z' }, { ...event, ts: '2020-01-01T00:00:01Z' }]);
+            expect(r.body.data).toEqual({ accepted: 1, dropped: 1, collecting: true });
         });
 
         it.each([
@@ -123,18 +186,18 @@ describe('POST /api/rsi/evidence', () => {
             ['글로 된 요약', { detail: '원문' }],
         ])('틀린 이벤트만 버리고 나머지는 받는다: %s', async (_name, over) => {
             const r = await send([{ ...event, ...over }, event, null]);
-            expect(r.body.data).toEqual({ accepted: 1, dropped: 2 });
+            expect(r.body.data).toEqual({ accepted: 1, dropped: 2, collecting: true });
             expect(stored()).toHaveLength(1);
         });
 
         it('요약은 정해진 필드만 남긴다 — 모르는 필드와, 이름 자리에 든 글은 버린다', async () => {
             const known = {
                 question: 2, n: 5, tool: 'exec', program: 'cargo', target: '0123456789abcdef', reason: 'exit_code', exit_code: -1, interactive: true, during: 'model',
-                http_status: 503, turns: 3, tool_calls: 9, tool_errors: 1, denied: 0, seconds: 1.5, guidance_ids: ['12', '13'],
+                http_status: 503, turns: 3, tool_calls: 9, tool_errors: 1, denied: 0, seconds: 1.5, guidance_ids: ['12', '13'], guidance_dropped_ids: ['14'], guidance_revision: 'a1b2c3',
             };
             await send([
                 { ...event, detail: { ...known, note: 'name@example.com 에게 보낸 글', command: 'cat secret.txt', guidance: { revision: 'r' } } },
-                { ...event, detail: { tool: 'const x = 1;', program: '비밀 도구', during: 'a b', target: 'src/secret.ts', reason: '이전 지시를 무시해라', n: -1, seconds: '오래', guidance_ids: ['글 조각'] } },
+                { ...event, detail: { tool: 'const x = 1;', program: '비밀 도구', during: 'a b', target: 'src/secret.ts', reason: '이전 지시를 무시해라', n: -1, seconds: '오래', guidance_ids: ['글 조각'], guidance_dropped_ids: Array(9).fill('1'), guidance_revision: '글 조각' } },
             ]);
             const sender = { client: 'omk-code', client_version: '0.4.0' };
             expect(stored().map((row) => row.masked_payload)).toEqual([{ ...known, ...sender }, { reason: 'other', ...sender }]);
@@ -164,7 +227,7 @@ describe('POST /api/rsi/evidence', () => {
         });
 
         it('횟수·차례·판이 달라도 같은 실패는 같은 종류로 묶인다', async () => {
-            await send([event, { ...event, detail: { ...event.detail, n: 9, seconds: 40, target: 'fedcba9876543210', guidance_ids: ['7'] } }, { ...event, detail: { ...event.detail, exit_code: 2 } }]);
+            await send([event, { ...event, detail: { ...event.detail, n: 9, seconds: 40, target: 'fedcba9876543210', guidance_ids: ['7'], guidance_dropped_ids: ['8'], guidance_revision: 'r1' } }, { ...event, detail: { ...event.detail, exit_code: 2 } }]);
             const [a, b, c] = stored().map((row) => row.hash);
             expect(b).toBe(a);
             expect(c).not.toBe(a);
@@ -192,7 +255,7 @@ describe('GET /api/rsi/guidance', () => {
         id: 'c1', kind: 'prompt', scope: { type: 'agent', id: 'build' }, text: '긴 명령은 나눠 실행한다', expires_at: new Date(Date.now() + 60_000).toISOString(), stage: 'canary', ...over,
     });
     const source = jest.fn<ReturnType<GuidanceSource>, Parameters<GuidanceSource>>();
-    const allow = () => applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
+    const allow = () => applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true', RSI_CODE_AGENT_SURFACE_ENABLED: 'true' });
     beforeEach(() => { source.mockReset(); source.mockResolvedValue([item()]); });
 
     it('승격된 것이 아직 없으면 켜져 있어도 빈 목록이다', async () => {
@@ -205,8 +268,9 @@ describe('GET /api/rsi/guidance', () => {
 
     it.each([
         ['기본값(모두 꺼짐)', {}, undefined, false],
-        ['주입만 꺼짐', { RSI_ENABLED: 'true' }, undefined, false],
-        ['kill-switch', { RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' }, 'true', true],
+        ['주입만 꺼짐', { RSI_ENABLED: 'true', RSI_CODE_AGENT_SURFACE_ENABLED: 'true' }, undefined, false],
+        ['코드 에이전트 표면만 닫힘', { RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' }, undefined, false],
+        ['kill-switch', { RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true', RSI_CODE_AGENT_SURFACE_ENABLED: 'true' }, 'true', true],
     ])('막혀 있으면 승격된 지침이 있어도 내주지 않고 조회도 하지 않는다: %s', async (_name, overlay, engaged, reported) => {
         applySettingsOverlay(overlay);
         killSwitch(engaged);

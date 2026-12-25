@@ -22,6 +22,9 @@ export interface Observed extends Rates {
     audience: RsiCanaryStage;
     safety_events: number;
     safety_users: number;
+    /** 지침이 실린 답에 달린 좋아요·싫어요 — 보여 주기만 하고 강등의 기준으로 쓰지 않는다. 누르는 사람이 적고, 누른 까닭이 지침인지 알 수 없다 */
+    liked: number;
+    disliked: number;
     violations: CanaryViolation[];
     /** 기준선의 집계와 그것을 센 때 — 매번 다시 세지 않고, 옛 기록이 보존 기간을 지나 지워진 뒤에도 쓴다 */
     baseline_tally: Tally | null;
@@ -75,8 +78,9 @@ export function violationNote(o: Observed): string {
     return `카나리 감시: ${o.violations.map((v) => parts[v]).join(', ')} (표본 ${o.samples}건)`;
 }
 
+export type PublicObserved = Omit<Observed, 'baseline_tally' | 'baseline_at'>;
 /** PURE: 화면에 줄 것 — 다시 쓰려고 둔 기준선의 집계는 뺀다 */
-export function publicObserved(o: Observed | null): Omit<Observed, 'baseline_tally' | 'baseline_at'> | null {
+export function publicObserved(o: Observed | null): PublicObserved | null {
     if (!o) return null;
     const { baseline_tally: _tally, baseline_at: _at, ...shown } = o;
     return shown;

@@ -38,6 +38,9 @@ const hash = () => randomBytes(32).toString('hex');
         const { status = 'gated', kind = 'prompt', scopeType = 'task_type', verdict = 'pass' } = over;
         const rubric = (await pool.query(`INSERT INTO rsi_rubrics (surface, scope_type, scope_id, behavior, context, boundary, counterexamples, content_hash)
             VALUES ('agent_task', 'task_type', 's', 'b', 'c', 'd', '{e}', $1) RETURNING id`, [hash()])).rows[0].id;
+        // 근거가 없는 지침은 실리지 않는다 — 감시가 세지 않는 오래된 신호 하나를 근거로 둔다
+        await pool.query(`WITH e AS (INSERT INTO rsi_evidence (ts, surface, signal_type, outcome, scope_type, scope_id, hash)
+            VALUES (NOW() - INTERVAL '60 days', $2, 'tool_error', 'failure', 'task_type', 's', $3) RETURNING id) INSERT INTO rsi_rubric_evidence SELECT $1, id FROM e`, [rubric, 'agent_task', hash()]);
         const { id, candidate_hash: candidateHash } = (await pool.query(`INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, target, content, hypothesis, editor_id, candidate_hash, status, expires_at)
             VALUES ($1, $2, 'agent_task', $3, 's', $4, '글', 'h', 'e', $5, $6, NOW() + INTERVAL '1 day') RETURNING id::text, candidate_hash`,
         [rubric, kind, scopeType, kind === 'skill' ? 'x' : null, hash(), status])).rows[0];
@@ -56,7 +59,7 @@ const hash = () => randomBytes(32).toString('hex');
         await admin.query(`CREATE SCHEMA ${SCHEMA}`);
         pool = new Pool({ connectionString: CONN, max: 3, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT 'user')`);
-        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '249_rsi_promotions.sql', '253_rsi_canary_watch.sql']) await pool.query(`BEGIN; ${sql(name)}; COMMIT`);
+        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '249_rsi_promotions.sql', '253_rsi_canary_watch.sql', '254_rsi_collection_prefs.sql', '255_rsi_suggestions.sql']) await pool.query(`BEGIN; ${sql(name)}; COMMIT`);
         promotions = new RsiPromotionRepository(pool);
     });
     afterAll(async () => {
@@ -66,10 +69,10 @@ const hash = () => randomBytes(32).toString('hex');
     });
     beforeEach(async () => {
         process.env.RSI_CANARY_STAGES = 'admin,opt_in,all';
-        applySettingsOverlay({});
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
         released = jest.spyOn(killSwitch, 'assertKillSwitchReleased').mockResolvedValue(undefined);
         jest.spyOn(gateRunner, 'readRing0Hash').mockResolvedValue('r');
-        await pool.query('TRUNCATE users, rsi_rubrics, rsi_candidates, rsi_rejections, rsi_promotions, rsi_gate_reports, rsi_canary_opt_ins RESTART IDENTITY CASCADE');
+        await pool.query('TRUNCATE users, rsi_evidence, rsi_rubrics, rsi_candidates, rsi_rejections, rsi_promotions, rsi_gate_reports, rsi_canary_opt_ins RESTART IDENTITY CASCADE');
         await pool.query(`INSERT INTO users VALUES ('root', 'admin'), ('member', 'user'), ('other', 'user')`);
     });
     afterEach(() => { delete process.env.RSI_CANARY_STAGES; applySettingsOverlay({}); jest.restoreAllMocks(); });
@@ -168,8 +171,8 @@ const hash = () => randomBytes(32).toString('hex');
         const id = await approveCandidate(pool, { candidateId: await candidate(), approver: 'root' });
         for (let i = 0; i < 3; i++) await advancePromotion(pool, { id, by: 'root' });
         process.env.RSI_CANARY_STAGES = 'admin,opt_in';
-        applySettingsOverlay({});
-        await expect(advancePromotion(pool, { id, by: 'root' })).rejects.toMatchObject({ statusCode: 409 });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
+        await expect(advancePromotion(pool, { id, by: 'root' })).rejects.toMatchObject({ statusCode: 409, code: 'RSI_WIDEST' });
         expect(await promotions.get(id)).toMatchObject({ stage: 'canary', canary_stage: 'all' });
     });
 
@@ -270,11 +273,11 @@ const hash = () => randomBytes(32).toString('hex');
     });
 
     it('작업에 남긴 지침 스텝을 도구 신호와 함께 읽는다', async () => {
-        await pool.query(`CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, completed_at TIMESTAMPTZ);
+        await pool.query(`CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, completed_at TIMESTAMPTZ, user_id TEXT);
             CREATE TABLE agent_task_steps (task_id TEXT, step_type TEXT, tool_name TEXT, denial JSONB, content TEXT, created_at TIMESTAMPTZ DEFAULT NOW());
             INSERT INTO agent_tasks VALUES ('t', NOW() + INTERVAL '1 minute');`);
         await pool.query(`INSERT INTO agent_task_steps (task_id, step_type, content) VALUES ('t', 'rsi_guidance', $1), ('t', 'tool_result', 'ok'), ('t', 'tool_result', 'Error: x')`, [guidanceNote(['3'])]);
-        const rows = await new RsiEvidenceRepository(pool).listToolSignals(['t']);
+        const rows = await new RsiEvidenceRepository(pool).listToolSignals(['t'], new Date(0));
         expect(rows.map((r) => [r.step_type, r.error_head]).sort()).toEqual([['rsi_guidance', guidanceNote(['3'])], ['tool_result', 'Error: x']]);
     });
 

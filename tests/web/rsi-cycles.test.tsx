@@ -48,7 +48,7 @@ test('예산 상한을 적어야 돌릴 수 있다 — 비었거나 상한을 �
 });
 
 test('돌릴 수 없으면 까닭을 보이고 막는다 — 같은 모델이면 모델 배정으로 안내한다', async () => {
-  for (const [blocked, shown] of [['same_model_critic', config()], ['disabled', config({ enabled: false })]] as const) {
+  for (const [blocked, shown] of [['same_model_critic', config()], ['disabled', config({ enabled: false })], ['switched_off', config({ cycle_enabled: false })]] as const) {
     const v = await open({ [`GET ${BASE}/metrics`]: () => ok({ ...metrics(), cycle_blocked: blocked }) }, {}, shown);
     try {
       assert.ok(testId(v, 'rsi-cycle-run')!.textContent!.includes(t.cycleBlocked[blocked]));

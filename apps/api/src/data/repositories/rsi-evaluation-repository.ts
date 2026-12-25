@@ -162,14 +162,22 @@ export function toEvaluationRow(r: RsiEvaluationDbRow): RsiEvaluationRow {
 /** 적용 중인 후보 — 후보 표의 값과 만료일 */
 export interface PromotionWindow { content: string; surface: string; rubricId: string; expiresAt: string }
 
+/** 통과했지만 그 뒤에 게이트나 Ring 0 이 바뀌어 새 후보로 다시 재기로 한 후보들(rsi-promotion-repository 의 remeasure) */
+export const REMEASURED = `SELECT candidate_id::text FROM rsi_gate_reports WHERE report ? 'remeasured'`;
+
+/** 평가를 시작하면 후보가 어디까지 왔는지 — 앞 단계에 있던 것만 올린다. 고정 묶음(anchor)은 봉인과 함께 재므로 따로 올리지 않고, 결정됐거나 적용 중인 후보는 그대로 둔다 */
+const MOVES_FROM: Record<RsiEvaluationStart['split'], readonly string[]> = { pilot: ['draft'], sealed: ['draft', 'pilot'], anchor: [] };
+
 export class RsiEvaluationRepository extends BaseRepository {
+    /** 평가를 시작했다고 적는다. 후보 표에 있는 후보면 그 상태도 함께 올린다(파일로만 있는 후보는 평가 기록만 남는다) */
     async begin(s: RsiEvaluationStart): Promise<void> {
         await this.query(
-            `INSERT INTO rsi_evaluations (run_id, split, candidate_id, candidate_hash, protocol_hash, protocol, split_manifest_hash, baseline_prompt_hash,
+            `WITH moved AS (UPDATE rsi_candidates SET status = $2, updated_at = NOW() WHERE id::text = $3 AND status = ANY($16::text[]))
+             INSERT INTO rsi_evaluations (run_id, split, candidate_id, candidate_hash, protocol_hash, protocol, split_manifest_hash, baseline_prompt_hash,
                 candidate_prompt_hash, model_id, model_version, seed, repeats, budget_tokens, git_hash)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
             [s.runId, s.split, s.candidateId, s.candidateHash, s.protocolHash, JSON.stringify({ ...s.protocol, conditions: s.conditions, run: FRESH_RUN_STATE }), s.splitManifestHash, s.baselinePromptHash,
-                s.candidatePromptHash, s.modelId, s.modelVersion, s.seed, s.repeats, s.budgetTokens, s.gitHash],
+                s.candidatePromptHash, s.modelId, s.modelVersion, s.seed, s.repeats, s.budgetTokens, s.gitHash, s.protocol.smoke === undefined ? [...MOVES_FROM[s.split]] : []],
         );
     }
 
@@ -281,9 +289,9 @@ export class RsiEvaluationRepository extends BaseRepository {
         return r.rows.map((x) => ({ runId: x.run_id, split: x.split, candidateRan: x.candidate_ran }));
     }
 
-    /** 같은 내용의 후보가 거친 평가 — 오래된 것부터 */
+    /** 같은 내용의 후보가 거친 평가 — 오래된 것부터. 판정 규칙이 바뀌어 다시 재기로 한 후보의 것은 뺀다 */
     async listByCandidate(candidateHash: string): Promise<RsiEvaluationRow[]> {
-        const r = await this.query<RsiEvaluationDbRow>('SELECT * FROM rsi_evaluations WHERE candidate_hash = $1 ORDER BY id', [candidateHash]);
+        const r = await this.query<RsiEvaluationDbRow>(`SELECT * FROM rsi_evaluations WHERE candidate_hash = $1 AND candidate_id NOT IN (${REMEASURED}) ORDER BY id`, [candidateHash]);
         return r.rows.map(toEvaluationRow);
     }
 

@@ -85,6 +85,7 @@ const BASE_AUDIT_ACTION_SEVERITY = {
     'rsi.candidate_judged': null,
     'rsi.candidate_approved': null,
     'rsi.candidate_rejected': null,
+    'rsi.candidate_remeasured': null,
     'rsi.candidate_advanced': null,
     'rsi.candidate_rolled_back': null,
     'rsi.candidate_demoted': 'warning',
@@ -93,6 +94,9 @@ const BASE_AUDIT_ACTION_SEVERITY = {
     'rsi.candidate_held': 'warning',
     'rsi.candidate_paused': 'warning',
     'rsi.candidate_resumed': null,
+    // 정리 제안(합치기·충돌·은퇴)에 대한 관리자의 결정 — 강등한 것은 details 에 있다
+    'rsi.suggestion_accepted': null,
+    'rsi.suggestion_dismissed': null,
     // 쿼터 초과 승인·수동 부여 (F25 PR-3b)
     'quota.overage_decided': 'warning',
     'quota.grant_manual': 'warning',

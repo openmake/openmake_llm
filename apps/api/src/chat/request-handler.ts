@@ -375,6 +375,7 @@ export class ChatRequestHandler {
             ...(turnAttachments ? { attachments: turnAttachments } : {}),
             // 채팅 요청 id(140) — 위임 도구의 중복 판정 범위(같은 요청의 재전송만 같은 작업, 하네스 C1)
             ...(params.clientRequestId ? { clientRequestId: params.clientRequestId } : {}),
+            ...(params.clientMessageId ? { answerMessageId: params.clientMessageId } : {}),
             modes,
             imageMode,
             artifactMode,

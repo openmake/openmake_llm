@@ -15,6 +15,7 @@
  * @requires ClusterManager - LLM 클러스터 관리
  */
 
+import { randomUUID } from 'node:crypto';
 import { Router, Request, Response } from 'express';
 import { collectActiveModes } from '../services/chat-service/chat-modes';
 import { ClusterManager } from '../cluster/manager';
@@ -100,7 +101,9 @@ router.post('/', optionalApiKey, requireChatScope, optionalAuth, chatRateLimiter
 
     try {
         let thinkingTrace = '';
+        const messageId = randomUUID();
         const result = await ChatRequestHandler.processChat({
+            clientMessageId: messageId,
             message,
             model,
             nodeId,
@@ -139,6 +142,7 @@ router.post('/', optionalApiKey, requireChatScope, optionalAuth, chatRateLimiter
         // §10 OpenAI 호환 tool_calls 응답
         res.json(success({
             response: result.response,
+            messageId,
             sessionId: result.sessionId,
             model: result.model,
             ...(thinkingTrace && { thinking: thinkingTrace }),
@@ -197,7 +201,9 @@ router.post('/stream', optionalApiKey, requireChatScope, optionalAuth, chatRateL
     const abortSignal = abortOnClientDisconnect(res);
 
     try {
+        const messageId = randomUUID();
         const result = await ChatRequestHandler.processChat({
+            clientMessageId: messageId,
             message,
             model,
             nodeId,
@@ -234,7 +240,7 @@ router.post('/stream', optionalApiKey, requireChatScope, optionalAuth, chatRateL
                 res.write(`data: ${JSON.stringify({ tool_calls: result.tool_calls, finish_reason: result.finish_reason })}\n\n`);
             }
             // 세션 ID와 완료 이벤트 전송
-            res.write(`data: ${JSON.stringify({ sessionId: result.sessionId })}\n\n`);
+            res.write(`data: ${JSON.stringify({ sessionId: result.sessionId, messageId })}\n\n`);
             res.write(`data: ${JSON.stringify({ done: true, finish_reason: result.finish_reason || 'stop' })}\n\n`);
         }
         res.end();

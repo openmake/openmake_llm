@@ -99,7 +99,7 @@ app.use(errorHandler);
         process.env.TASK_SANDBOX_ENABLED = 'false';
         mockPool = new Pool({ connectionString: CONN, max: 8 });
         for (const [id, role] of [[ADMIN, 'admin'], [MEMBER, 'user']]) await mockPool.query(`INSERT INTO users (id, username, password_hash, role) VALUES ($1, $1, 'x', $2)`, [id, role]);
-        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
     });
     afterAll(async () => {
         applySettingsOverlay({});

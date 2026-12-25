@@ -44,6 +44,14 @@ export class RsiRejectionRepository extends BaseRepository {
         );
     }
 
+    /** 오래된 행의 자세한 기록을 줄인다 — 해시·단계·이유와 사람이 적은 사유는 남으므로 같은 제안은 계속 막힌다. 줄인 행 수를 돌려준다 */
+    async compact(detailDays: number, batch: number): Promise<number> {
+        const result = await this.query(
+            `UPDATE rsi_rejections SET gate_snapshot = jsonb_strip_nulls(jsonb_build_object('compacted', TRUE, 'note', gate_snapshot->'note'))
+              WHERE id IN (SELECT id FROM rsi_rejections WHERE created_at < NOW() - make_interval(days => $1) AND NOT gate_snapshot ? 'compacted' ORDER BY id LIMIT $2)`, [detailDays, batch]);
+        return result.rowCount ?? 0;
+    }
+
     async list(limit: number): Promise<RejectionRow[]> {
         const result = await this.query<RejectionRow>(
             `SELECT id::text, candidate_hash, stage, reasons, rubric_id::text, kind, surface, scope_type, scope_id, gate_snapshot, created_at

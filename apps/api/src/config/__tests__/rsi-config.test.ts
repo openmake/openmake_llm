@@ -5,7 +5,7 @@ import { applySettingsOverlay, loadConfig } from '../env';
 import { RSI_LIVE_FLAG_KEYS } from '../rsi';
 import { SETTING_DEFS_BY_KEY } from '../system-settings-registry';
 
-const KEYS = ['RSI_ENABLED', 'RSI_ALLOW_SAME_MODEL_CRITIC', 'RSI_ALLOW_SINGLE_ORG_EVIDENCE', 'RSI_INJECTION_ENABLED', 'RSI_AUTO_PROMOTE', 'RSI_CYCLE_BUDGET_TOKENS', 'RSI_EVAL_BUDGET_AGENT_TASK_TOKENS', 'RSI_EVAL_BUDGET_CHAT_TOKENS', 'RSI_CANDIDATE_TTL_DAYS', 'RSI_EVIDENCE_RETENTION_DAYS', 'RSI_RUBRIC_DRAFT_RETENTION_DAYS', 'RSI_CANARY_STAGES', 'RSI_KILL_SWITCH', 'RSI_REPLACE_F2'];
+const KEYS = ['RSI_ENABLED', 'RSI_CYCLE_ENABLED', 'RSI_ALLOW_SAME_MODEL_CRITIC', 'RSI_ALLOW_SINGLE_ORG_EVIDENCE', 'RSI_CODE_AGENT_SURFACE_ENABLED', 'RSI_PROPOSE_SKILL_REVISIONS', 'RSI_INJECTION_ENABLED', 'RSI_AUTO_PROMOTE', 'RSI_CYCLE_BUDGET_TOKENS', 'RSI_EVAL_BUDGET_AGENT_TASK_TOKENS', 'RSI_EVAL_BUDGET_CHAT_TOKENS', 'RSI_CANDIDATE_TTL_DAYS', 'RSI_EVIDENCE_RETENTION_DAYS', 'RSI_RUBRIC_DRAFT_RETENTION_DAYS', 'RSI_CANARY_STAGES', 'RSI_KILL_SWITCH', 'RSI_REPLACE_F2'];
 
 describe('RSI 설정', () => {
     const original = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
@@ -21,10 +21,13 @@ describe('RSI 설정', () => {
     it('아무것도 설정하지 않으면 수집·주입이 꺼져 있고 카나리에 전체 공개가 없다', () => {
         expect(loadConfig().rsi).toEqual({
             enabled: false,
+            cycleEnabled: false,
             injectionEnabled: false,
             replacesF2: false,
             allowSameModelCritic: false,
             allowSingleOrgEvidence: false,
+            codeAgentSurface: false,
+            proposesSkillRevisions: false,
             autoPromote: false,
             cycleBudgetTokens: 200_000,
             evalBudgetTokens: { agent_task: 24_000_000, chat: 16_000_000 },
@@ -37,9 +40,12 @@ describe('RSI 설정', () => {
 
     it('env 값이 반영된다', () => {
         process.env.RSI_ENABLED = 'true';
+        process.env.RSI_CYCLE_ENABLED = 'true';
         process.env.RSI_INJECTION_ENABLED = 'true';
         process.env.RSI_ALLOW_SAME_MODEL_CRITIC = 'true';
         process.env.RSI_ALLOW_SINGLE_ORG_EVIDENCE = 'true';
+        process.env.RSI_CODE_AGENT_SURFACE_ENABLED = 'true';
+        process.env.RSI_PROPOSE_SKILL_REVISIONS = 'true';
         process.env.RSI_CYCLE_BUDGET_TOKENS = '1000';
         process.env.RSI_EVAL_BUDGET_AGENT_TASK_TOKENS = '2000';
         process.env.RSI_EVAL_BUDGET_CHAT_TOKENS = '3000';
@@ -48,7 +54,7 @@ describe('RSI 설정', () => {
         process.env.RSI_RUBRIC_DRAFT_RETENTION_DAYS = '14';
         process.env.RSI_CANARY_STAGES = 'admin, opt_in, all';
         expect(loadConfig().rsi).toEqual({
-            enabled: true, injectionEnabled: true, replacesF2: false, allowSameModelCritic: true, allowSingleOrgEvidence: true, autoPromote: false,
+            enabled: true, cycleEnabled: true, injectionEnabled: true, replacesF2: false, allowSameModelCritic: true, allowSingleOrgEvidence: true, codeAgentSurface: true, proposesSkillRevisions: true, autoPromote: false,
             cycleBudgetTokens: 1000, evalBudgetTokens: { agent_task: 2000, chat: 3000 }, candidateTtlDays: 7, evidenceRetentionDays: 30, rubricDraftRetentionDays: 14,
             canaryStages: ['admin', 'opt_in', 'all'],
         });
@@ -61,11 +67,15 @@ describe('RSI 설정', () => {
         expect(loadConfig().rsi.autoPromote).toBe(false);
     });
 
-    it('옛 F2 제안을 대신하는 것은 RSI 를 켰을 때만이다 — 꺼져 있으면 F2 가 그대로 돈다', () => {
+    it('사이클은 수집이 켜져 있어야 켜지고, 옛 F2 제안을 대신하는 것은 사이클이 돌 때만이다 — 수집만 켜면 F2 가 그대로 돈다', () => {
+        const read = () => { const { enabled, cycleEnabled, replacesF2 } = loadConfig().rsi; return [enabled, cycleEnabled, replacesF2]; };
         process.env.RSI_REPLACE_F2 = 'true';
-        expect(loadConfig().rsi.replacesF2).toBe(false);
+        process.env.RSI_CYCLE_ENABLED = 'true';
+        expect(read()).toEqual([false, false, false]);
         process.env.RSI_ENABLED = 'true';
-        expect(loadConfig().rsi.replacesF2).toBe(true);
+        expect(read()).toEqual([true, true, true]);
+        delete process.env.RSI_CYCLE_ENABLED;
+        expect(read()).toEqual([true, false, false]);
     });
 
     it.each([

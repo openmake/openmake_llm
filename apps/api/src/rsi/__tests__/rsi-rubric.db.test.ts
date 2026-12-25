@@ -31,7 +31,9 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         surface: 'agent_task', scopeType: 'task_type', scopeId: 's', behavior: 'b', context: 'c', boundary: 'd', counterexamples: ['e'],
         evidenceIds: [], contentHash: randomUUID().replace(/-/g, '').padEnd(64, '0'), generatorModel: 'm', ...over,
     });
-    const list = () => rubrics.listFailureKinds({ lookbackDays: 14, evidencePerKind: 20, limit: 50 });
+    const list = (over: Partial<Parameters<RsiRubricRepository['listFailureKinds']>[0]> = {}) => rubrics.listFailureKinds({
+        surfaces: ['agent_task', 'chat', 'code_agent'], lookbackDays: 14, minOccurrences: 1, minUsers: 2, scopesPerSurface: 10, kindsPerScope: 20, evidencePerKind: 20, ...over,
+    });
     const ids = async (table: string) => (await pool.query(`SELECT id::text FROM ${table} ORDER BY id`)).rows.map((r) => r.id);
 
     beforeAll(async () => {
@@ -39,7 +41,7 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         await admin.query(`CREATE SCHEMA ${SCHEMA}`);
         pool = new Pool({ connectionString: CONN, max: 2, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY); INSERT INTO users VALUES ('u1'), ('u2');`);
-        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql']) await pool.query(sql(name));
+        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '254_rsi_collection_prefs.sql']) await pool.query(sql(name));
         evidence = new RsiEvidenceRepository(pool);
         rubrics = new RsiRubricRepository(pool);
     });
@@ -73,11 +75,54 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         expect(kinds.some((k) => ['success', 'cancelled'].includes(k.outcome))).toBe(false);
     });
 
+    it('저장소 범위의 실패는 그 에이전트의 것으로 묶는다 — 저장소가 달라도 같은 실패는 한 종류이고, 에이전트를 모르는 것은 뺀다', async () => {
+        const at = (repo: string, userId: string, agentId: string | null, tool = 'edit') => add({
+            surface: 'code_agent', scope: { type: 'repo', id: repo.repeat(16) }, agentId, userId, payload: { tool, reason: 'edit_no_match', target: repo.repeat(16), question: Number(userId.slice(1)), count: 1 },
+        });
+        await at('a', 'u1', 'build');
+        await at('b', 'u2', 'build');
+        await at('b', 'u2', 'plan', 'shell');
+        // 하위 에이전트의 것 — 두 명이 여러 번 겪었어도 차례를 차지하지 않는다
+        for (const userId of ['u1', 'u2', 'u1', 'u2']) await at('c', userId, null);
+        const kinds = await list();
+        expect(kinds.map((k) => [k.place, k.surface, k.scope_type, k.scope_id, k.occurrences, k.payload, k.evidence_ids])).toEqual([
+            [1, 'code_agent', 'agent', 'build', 2, { tool: 'edit', reason: 'edit_no_match' }, ['2', '1']],
+            [2, 'code_agent', 'agent', 'plan', 1, { tool: 'shell', reason: 'edit_no_match' }, ['3']],
+        ]);
+    });
+
+    it('한 범위 안에서도 두 명 이상이 겪은 종류를 먼저 본다 — 한 사람의 여러 실패가 자리를 다 채우지 못한다', async () => {
+        for (const userId of ['u1', 'u2']) await add({ userId, payload: { tool: 'shared', count: 1 } });
+        for (const tool of ['a', 'b', 'c']) await add({ payload: { tool, count: 50 } });
+        expect((await list({ kindsPerScope: 2 })).map((k) => k.payload.tool)).toEqual(['shared', 'c']);
+    });
+
+    it('근거로 남기는 증거는 사용자마다 돌아가며 고른다 — 한 사람이 많이 겪었어도 다른 사람의 것이 함께 남는다', async () => {
+        for (const userId of ['u2', 'u2', 'u1', 'u1', 'u1', 'u1', 'u1']) await add({ userId });
+        expect((await list({ evidencePerKind: 5 })).map((k) => k.evidence_ids)).toEqual([['7', '2', '6', '1', '5']]);
+    });
+
+    it('차례는 표면마다 매긴다 — 두 명 이상이 겪은 범위가 먼저이고, 한 사용자의 실패가 아무리 많아도 다른 표면과 다른 사용자를 밀어내지 못한다', async () => {
+        const at = (surface: EvidenceEvent['surface'], id: string, userId: string, count: number) => add({ surface, scope: { type: 'task_type', id }, userId, payload: { tool: id, count } });
+        for (let i = 0; i < 4; i++) await at('agent_task', `alone-${i}`, 'u1', 90 - i);
+        for (const user of ['u1', 'u2']) await at('agent_task', 'shared', user, 2);
+        await at('chat', 'few', 'u2', 3);
+        await at('chat', 'once', 'u2', 1);
+        await at('code_agent', 'closed', 'u1', 100);
+        const places = (await list({ surfaces: ['agent_task', 'chat'], minOccurrences: 3, scopesPerSurface: 3 })).map((k) => [k.place, k.surface, k.scope_id, k.occurrences]);
+        expect(places).toEqual([[1, 'agent_task', 'shared', 4], [1, 'chat', 'few', 3], [2, 'agent_task', 'alone-0', 90], [3, 'agent_task', 'alone-1', 89]]);
+    });
+
+    it('한 범위에서 보는 종류에도 상한이 있다 — 많이 난 것부터', async () => {
+        for (let i = 1; i <= 4; i++) await add({ payload: { tool: `t${i}`, count: i } });
+        expect((await list({ kindsPerScope: 2 })).map((k) => k.payload.tool)).toEqual(['t4', 't3']);
+    });
+
     it('클라이언트 증거는 다시 올려도 한 번만 남고, 차례·시간이 달라도 같은 실패는 한 종류로 묶인다', async () => {
         const row = (n: number) => {
             const event = toClientEvent({
                 ts: `2026-01-01T00:00:0${n}Z`, signal_type: 'tool_error', outcome: 'failure', surface: 'code_agent',
-                scope: { type: 'repo', id: '0123456789abcdef' }, detail: { tool: 'bash', exit_code: 1, n, seconds: n * 7 },
+                scope: { type: 'repo', id: '0123456789abcdef' }, agent_id: 'build', detail: { tool: 'bash', exit_code: 1, n, seconds: n * 7 },
             }, { userId: 'u1', client: 'omk-code', clientVersion: `0.4.${n}` });
             if (!event) throw new Error('모양이 틀렸다');
             return toEvidenceRow(event);
@@ -85,7 +130,7 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         expect(await evidence.insertMany([row(1), row(2), row(3)])).toBe(3);
         expect(await evidence.insertMany([row(2), row(3), row(4)])).toBe(1);
         expect(await list()).toEqual([expect.objectContaining({
-            surface: 'code_agent', scope_type: 'repo', occurrences: 4, payload: { tool: 'bash', exit_code: 1, client: 'omk-code' }, evidence_ids: expect.any(Array),
+            surface: 'code_agent', scope_type: 'agent', scope_id: 'build', occurrences: 4, payload: { tool: 'bash', exit_code: 1, client: 'omk-code' }, evidence_ids: expect.any(Array),
         })]);
     });
 
@@ -105,15 +150,13 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         expect(await ids('rsi_rubrics')).toEqual([]);
     });
 
-    it('인용된 증거는 보존 기간이 지나도 남고, 초안이 만료되면 함께 정리된다', async () => {
+    it('초안이 인용한 증거도 보존 기간이 지나면 지워지고, 근거를 모두 잃은 초안도 함께 정리된다', async () => {
         await add({});
         await add({});
         await rubrics.insertDraft(record({ evidenceIds: ['1'] }));
         await pool.query(`UPDATE rsi_evidence SET recorded_at = NOW() - interval '91 days'`);
-        expect([await rubrics.purge(90), await evidence.purge(90)]).toEqual([0, 1]);
-        expect(await ids('rsi_evidence')).toEqual(['1']);
-        await pool.query(`UPDATE rsi_rubrics SET created_at = NOW() - interval '91 days'`);
-        expect([await rubrics.purge(90), await evidence.purge(90)]).toEqual([1, 1]);
+        expect(await rubrics.purge(90)).toBe(0);
+        expect([await evidence.purge(90), await rubrics.purge(90)]).toEqual([2, 1]);
     });
 
     it('계정을 지우면 그 사람의 증거로만 만든 루브릭은 정리되고, 다른 근거가 남은 것은 남는다', async () => {
@@ -129,7 +172,7 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
 
     it('롤백은 루브릭 표만 걷는다', async () => {
         // 롤백은 번호의 역순 — 후보 표가 루브릭을 가리킨다
-        await pool.query(sql('rollbacks/246_rsi_candidates.sql'));
+        for (const name of ['254_rsi_collection_prefs', '249_rsi_promotions', '248_rsi_gate', '247_rsi_rejections', '246_rsi_candidates']) await pool.query(sql(`rollbacks/${name}.sql`));
         await pool.query(sql('rollbacks/243_rsi_rubrics.sql'));
         await pool.query(sql('rollbacks/243_rsi_rubrics.sql'));
         const { rows } = await pool.query('SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY 1', [SCHEMA]);

@@ -3,14 +3,18 @@
  * @description `rsi_rubrics`·`rsi_rubric_evidence`(243) — 루브릭으로 묶을 실패 증거 읽기, 초안 저장, 만료 정리. 검증은 rsi/rubric 이 한다.
  */
 import { RSI_EVIDENCE } from '../../config/rsi';
+import { PENDING_STATUSES } from '../../rsi/candidate-types';
 import type { EvidenceOutcome, EvidenceScopeType, EvidenceSignalType, EvidenceSurface } from '../../rsi/evidence-types';
 import { BaseRepository } from './base-repository';
+import { FAILURE_KIND } from './rsi-evidence-repository';
 
 /** 같은 범위에서 되풀이된 실패의 한 종류(같은 지문) */
 export interface FailureKindRow {
     surface: EvidenceSurface;
     scope_type: EvidenceScopeType;
     scope_id: string;
+    /** 이 범위가 그 표면에서 몇 번째 차례인가(1부터) */
+    place: number;
     signal_type: EvidenceSignalType;
     outcome: EvidenceOutcome;
     occurrences: number;
@@ -48,20 +52,42 @@ export interface RubricListRow {
 }
 
 export class RsiRubricRepository extends BaseRepository {
-    /** 아직 루브릭의 근거가 되지 않은 실패 증거를 범위·지문별로 묶는다 — 많이 난 순서. 횟수(count)는 클라이언트 값일 수 있어 범위를 자른다. */
-    async listFailureKinds(p: { lookbackDays: number; evidencePerKind: number; limit: number }): Promise<FailureKindRow[]> {
+    /**
+     * 아직 루브릭의 근거가 되지 않은 실패 증거를 범위·지문별로 묶는다. 횟수(count)는 클라이언트 값일 수 있어 범위를 자른다.
+     * 저장소 범위의 실패는 그 에이전트의 것으로 묶는다 — 저장소의 해시는 클라이언트마다 달라 지침의 범위가 될 수 없다. 에이전트를 모르는 것(하위 에이전트)은 뺀다.
+     * 근거로 남길 증거는 사용자마다 돌아가며 고른다 — 한 사람이 많이 겪었어도 다른 사람의 것이 함께 남아야 여러 명의 실패로 인정된다.
+     * 차례는 표면마다 따로 매긴다 — minUsers 명 이상이 겪은 범위가 먼저, 그다음 많이 난 순서. 범위 안의 종류도 같은 차례다. 한 표면이나 한 사용자의 실패가 많아도 나머지를 밀어내지 못한다.
+     */
+    async listFailureKinds(p: {
+        surfaces: readonly string[]; lookbackDays: number; minOccurrences: number; minUsers: number; scopesPerSurface: number; kindsPerScope: number; evidencePerKind: number;
+    }): Promise<FailureKindRow[]> {
         const result = await this.query<Omit<FailureKindRow, 'occurrences'> & { occurrences: string }>(
-            `SELECT surface, scope_type, scope_id, signal_type, outcome,
-                    SUM(CASE WHEN jsonb_typeof(masked_payload->'count') = 'number'
-                             THEN LEAST(GREATEST((masked_payload->>'count')::numeric, 1), 100) ELSE 1 END)::int::text AS occurrences,
-                    (ARRAY_AGG(masked_payload - $4::text[] ORDER BY id DESC))[1] AS payload,
-                    ((ARRAY_AGG(id ORDER BY id DESC))[1:$2::int])::text[] AS evidence_ids
-               FROM rsi_evidence e
-              WHERE outcome IN ('failure', 'timeout', 'denied') AND recorded_at > NOW() - make_interval(days => $1)
-                AND NOT EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.evidence_id = e.id)
-              GROUP BY surface, scope_type, scope_id, signal_type, outcome, hash
-              ORDER BY COUNT(*) DESC, MAX(id) DESC LIMIT $3`,
-            [p.lookbackDays, p.evidencePerKind, p.limit, [...RSI_EVIDENCE.INSTANCE_KEYS]],
+            `WITH scoped AS (
+                SELECT id, user_id, surface, signal_type, outcome, masked_payload, recorded_at, ${FAILURE_KIND('r', '$3')} AS hash,
+                       CASE scope_type WHEN 'repo' THEN 'agent' ELSE scope_type END AS scope_type,
+                       CASE scope_type WHEN 'repo' THEN agent_id ELSE scope_id END AS scope_id
+                  FROM rsi_evidence r WHERE scope_type <> 'repo' OR agent_id IS NOT NULL
+             ), failures AS (
+                SELECT id, user_id, surface, scope_type, scope_id, signal_type, outcome, hash, masked_payload,
+                       ROW_NUMBER() OVER (PARTITION BY surface, scope_type, scope_id, signal_type, outcome, hash, user_id ORDER BY id DESC) AS nth,
+                       CASE WHEN jsonb_typeof(masked_payload->'count') = 'number' THEN LEAST(GREATEST((masked_payload->>'count')::numeric, 1), 100) ELSE 1 END AS times
+                  FROM scoped e
+                 WHERE outcome IN ('failure', 'timeout', 'denied') AND surface = ANY($4::text[]) AND recorded_at > NOW() - make_interval(days => $1)
+                   AND NOT EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.evidence_id = e.id)
+             ), scopes AS (
+                SELECT surface, scope_type, scope_id,
+                       ROW_NUMBER() OVER (PARTITION BY surface ORDER BY COUNT(DISTINCT user_id) >= $5 DESC, SUM(times) DESC, MAX(id) DESC)::int AS place
+                  FROM failures GROUP BY surface, scope_type, scope_id HAVING SUM(times) >= $6
+             ), kinds AS (
+                SELECT f.surface, f.scope_type, f.scope_id, s.place, f.signal_type, f.outcome, SUM(f.times)::int::text AS occurrences,
+                       (ARRAY_AGG(f.masked_payload - $3::text[] ORDER BY f.id DESC))[1] AS payload,
+                       ((ARRAY_AGG(f.id ORDER BY f.nth, f.id DESC))[1:$2::int])::text[] AS evidence_ids,
+                       ROW_NUMBER() OVER (PARTITION BY f.surface, f.scope_type, f.scope_id ORDER BY COUNT(DISTINCT f.user_id) >= $5 DESC, SUM(f.times) DESC, MAX(f.id) DESC) AS turn
+                  FROM failures f JOIN scopes s USING (surface, scope_type, scope_id) WHERE s.place <= $7
+                 GROUP BY f.surface, f.scope_type, f.scope_id, s.place, f.signal_type, f.outcome, f.hash
+             )
+             SELECT surface, scope_type, scope_id, place, signal_type, outcome, occurrences, payload, evidence_ids FROM kinds WHERE turn <= $8 ORDER BY place, surface, turn`,
+            [p.lookbackDays, p.evidencePerKind, [...RSI_EVIDENCE.INSTANCE_KEYS], [...p.surfaces], p.minUsers, p.minOccurrences, p.scopesPerSurface, p.kindsPerScope],
         );
         return result.rows.map((r) => ({ ...r, occurrences: Number(r.occurrences) }));
     }
@@ -111,14 +137,26 @@ export class RsiRubricRepository extends BaseRepository {
         return (await this.query('SELECT 1 FROM rsi_rubrics WHERE id = $1', [id])).rows.length > 0 ? 'conflict' : 'not_found';
     }
 
-    /** 후보로 이어지지 않은 채 보존 일수가 지난 루브릭과, 근거가 하나도 남지 않은 루브릭(계정 삭제로 증거가 사라진 것)을 지운다. */
+    /**
+     * 후보로 이어지지 않은 채 보존 일수가 지난 루브릭과, 근거가 하나도 남지 않은 루브릭(계정 삭제나 수집 끄기로 증거가 사라진 것)을 지운다. 후보도 함께 지워진다.
+     * 승인된 적이 있는 지침의 루브릭은 지우지 않고 retired 로 둔다 — 지우면 승인·판정·강등의 기록까지 사라진다. 적용 중인 것은 부르는 쪽(rsi/retention)이 먼저 내린다.
+     * retired 는 내용의 해시를 놓아준다: 같은 실패가 다시 모이면 새 루브릭이 될 수 있다.
+     */
     async purge(retentionDays: number): Promise<number> {
+        const unsupported = 'NOT EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.rubric_id = r.id)';
+        const promoted = 'EXISTS (SELECT 1 FROM rsi_candidates c JOIN rsi_promotions p ON p.candidate_id = c.id WHERE c.rubric_id = r.id)';
         const result = await this.query(
             `DELETE FROM rsi_rubrics r
               WHERE (r.created_at < NOW() - make_interval(days => $1) AND NOT EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.rubric_id = r.id))
-                 OR NOT EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.rubric_id = r.id)`,
-            [retentionDays],
-        );
+                 OR (${unsupported} AND NOT ${promoted})`, [retentionDays]);
+        await this.query(
+            `UPDATE rsi_rubrics r SET status = 'retired', updated_at = NOW(), content_hash = encode(sha256(convert_to(r.content_hash || ':' || r.id, 'UTF8')), 'hex')
+              WHERE r.status <> 'retired' AND ${unsupported} AND ${promoted}
+                AND NOT EXISTS (SELECT 1 FROM rsi_candidates c JOIN rsi_promotions p ON p.candidate_id = c.id WHERE c.rubric_id = r.id AND p.stage <> 'demoted')`);
+        // 남은 루브릭에 딸린, 승인되지 않은 채 근거를 잃은 후보
+        await this.query(
+            `DELETE FROM rsi_candidates c USING rsi_rubrics r WHERE r.id = c.rubric_id AND c.status = ANY($1::text[]) AND ${unsupported}
+                AND NOT EXISTS (SELECT 1 FROM rsi_promotions p WHERE p.candidate_id = c.id)`, [[...PENDING_STATUSES]]);
         return result.rowCount ?? 0;
     }
 }

@@ -44,9 +44,10 @@ export async function executeExternalTool(
     signal?: AbortSignal,
     answers?: string[],
     allowedServer?: AllowedServer,
+    agentId?: string,
 ): Promise<string> {
     const side: ToolSideOutput = { resources: [], ...(allowedServer ? { allowedServer } : {}) };
-    const text = await runToolCallWithNotice(deps, toolName, toolArgs, (s) => runExternalTool(deps, toolName, toolArgs, s, signal), {
+    const text = await runToolCallWithNotice(deps, toolName, toolArgs, (s) => runExternalTool(deps, toolName, toolArgs, s, signal, agentId), {
         side, ...(signal ? { signal } : {}),
     });
     if (side.sources) toolSources?.push(side.sources);
@@ -63,6 +64,7 @@ async function runExternalTool(
     toolArgs: Record<string, unknown>,
     side: ToolSideOutput,
     signal?: AbortSignal,
+    agentId?: string,
 ): Promise<string> {
     try {
         const mcpClient = getToolRuntime();
@@ -90,7 +92,7 @@ async function runExternalTool(
             // 종류와 서킷의 남은 차단 시간만 옮긴다(copyToolPolicyDenial).
             if (result.denial) side.denial = copyToolPolicyDenial(result.denial);
             const message = toolContentToText(result.content);
-            if (!signal?.aborted) recordChatToolEvidence({ userId: toolUserId(deps), toolName, message, denial: result.denial });
+            if (!signal?.aborted) recordChatToolEvidence({ userId: toolUserId(deps), agentId, toolName, message, denial: result.denial });
             return `Error: ${message}`;
         }
         // 실패한 호출의 스킬은 쓰이지 않았으니 성공했을 때만 알린다
@@ -131,7 +133,7 @@ async function runExternalTool(
     } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         logger.warn(`외부 LLM 도구 실행 실패 (${toolName}): ${msg}`);
-        if (!signal?.aborted) recordChatToolEvidence({ userId: toolUserId(deps), toolName, message: msg });
+        if (!signal?.aborted) recordChatToolEvidence({ userId: toolUserId(deps), agentId, toolName, message: msg });
         return `Error: ${msg}`;
     }
 }

@@ -61,6 +61,8 @@ export interface ChatTurnAttachments {
  * @interface ChatMessageRequest
  */
 export interface ChatMessageRequest {
+    /** 답변에 붙는 메시지 id(client_message_id) — 뒤에 오는 좋아요·싫어요를 이 턴에 되짚는다 */
+    answerMessageId?: string;
     /** 사용자 입력 메시지 */
     message: string;
     /** 통합(add-on)별 외부 컨텍스트 참조 — add-on id → 참조. 예: 컴포저에서 고정한 노트북. LLM 전용 채널에만 쓰인다(대화 저장 미포함) */
