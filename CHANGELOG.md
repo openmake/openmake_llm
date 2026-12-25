@@ -1,5 +1,37 @@
 # Changelog
 
+## [1.228.0](https://github.com/openmake/openmake_llm/compare/v1.227.0...v1.228.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **agent-task:** 마무리 턴 전에 산출물 파일부터 만들게 한 번 알린다 ([8d82306](https://github.com/openmake/openmake_llm/commit/8d82306da23bafac62aa57b2872b6fb0f054e98c))
+* **api:** API 키·한도·재개·로컬 실행 오류에 까닭 코드를 주고 계약에 목록과 형을 적는다 ([fbcc43c](https://github.com/openmake/openmake_llm/commit/fbcc43cb02b9f94fdf7cb13899f745147acb3ba2))
+* **bridge:** 로컬 브리지의 오류 프레임에 code 를 더한다 ([a404586](https://github.com/openmake/openmake_llm/commit/a404586ba5724f954a756d7b4c6cc90a8204fb38))
+* **skills:** 악보 스킬은 첫 판독 뒤에 초안 PPTX 부터 만든다 ([3cb80cd](https://github.com/openmake/openmake_llm/commit/3cb80cd8ad1a4a51aceda37527541bc4125a6eab))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 산출 안내의 표시를 체크포인트에 두고 쓴 양을 어느 상한에 견준 수인지 적는다 ([1462040](https://github.com/openmake/openmake_llm/commit/1462040d3b52d7b4e86d84c8a6b744f5b4f926c3))
+* **agent-task:** 실제 누적 토큰에 둘째 상한을 두고 캐시 적중분은 호출마다 견준다 ([d17d25c](https://github.com/openmake/openmake_llm/commit/d17d25c42546119379b1c3ce005ebdcfe3b662db))
+* **agent-task:** 재개한 작업에 산출 턴 안내를 되풀이하지 않는다 ([4efb45b](https://github.com/openmake/openmake_llm/commit/4efb45b763331075e69d411dca18598b1d37fd01))
+* **agent-task:** 토큰 예산을 견줄 때 캐시 적중 입력을 낮게 센다 ([ad242e1](https://github.com/openmake/openmake_llm/commit/ad242e169d1e150038aafef2ff1114a715d295ce))
+* **agent-task:** 토큰 예산의 비율을 엄격하게 읽고 입력 밖의 적중 수를 거른다 ([7ce0002](https://github.com/openmake/openmake_llm/commit/7ce0002af99ecf23d5ffdb4b373e86ce52447f17))
+* **api:** 검토에서 나온 한도·모델 상태·오류 값의 어긋남을 고친다 ([b7b21b0](https://github.com/openmake/openmake_llm/commit/b7b21b095de16fa63cfdfadf5632b9eb12a7a1af))
+* **api:** 첫 설정 오류에 까닭 코드를 주고, detail 에서 우리 말 머리말을 뺀다 ([bd5249f](https://github.com/openmake/openmake_llm/commit/bd5249f3c510910bdbe17840292f024296825661))
+* **auth:** 가입 비밀번호 칸을 새 비밀번호로 알리고, 규칙 시험이 서버의 실제 검사를 부른다 ([e3ad4a3](https://github.com/openmake/openmake_llm/commit/e3ad4a304a0366f022880adbafed51d873784eb7))
+* **rsi:** 끊긴 호출의 도구 결과는 모두 올려 어림하고, 어림 수가 없는 기록도 이어 센다 ([7998752](https://github.com/openmake/openmake_llm/commit/7998752a2d986dde45d6aa6c6175754ed0721930))
+* **rsi:** 끊긴 호출의 토큰은 도구까지 어림하고, 한쪽만 온 사용량은 재지 못한 것으로 센다 ([eecebea](https://github.com/openmake/openmake_llm/commit/eecebeaeb8412450df1450add87cad37b17a9c1a))
+* **rsi:** 에이전트 작업에서 토큰 수가 하나라도 빠지면 재지 못한 것으로 센다 ([bad9c80](https://github.com/openmake/openmake_llm/commit/bad9c80dfe9c37da7cc60c8a6207699841bd18ae))
+* **rsi:** 자기 개선 관리자 화면에서 보내는 동안에도 초점을 잃지 않는다 ([57d2161](https://github.com/openmake/openmake_llm/commit/57d2161efa74868365a840fdec43bb48fcc1bc21))
+* **rsi:** 지침을 실었다는 기록을 저장한 뒤에 모델을 부른다 ([09f27e4](https://github.com/openmake/openmake_llm/commit/09f27e46b377abe6e40e18755a63ae90b7893c12))
+* **rsi:** 토큰 어림을 고정 파일 안에 두고, 어림한 호출 수를 팔마다 기록에 남긴다 ([5d3f8d7](https://github.com/openmake/openmake_llm/commit/5d3f8d709a08267e974e409c0268dadef7cc6ad4))
+* **skills:** 악보 초안을 내용으로 알아보고 바뀐 파일은 남긴다 ([9426dab](https://github.com/openmake/openmake_llm/commit/9426dabe6af2bf90b880397420c13c5fca01514b))
+* **skills:** 악보 초안을 정리할 때 폴더 링크를 따라가지 않고 파일을 나눠 읽는다 ([eaab2e1](https://github.com/openmake/openmake_llm/commit/eaab2e1c59caecaacabafa98e92cb131279f95e4))
+* **skills:** 악보 초안을 지울 때 통과한 파일과 사용자의 파일을 남긴다 ([ff3626d](https://github.com/openmake/openmake_llm/commit/ff3626d8ac785a9917042b71c48c1c2e7257e662))
+* **web:** API 키·이어하기·로컬 실행 오류의 까닭 코드 9개를 다섯 언어로 옮긴다 ([1210099](https://github.com/openmake/openmake_llm/commit/1210099164d69ea489bbac1339c396bb1f6f7257))
+
 ## [1.227.0](https://github.com/openmake/openmake_llm/compare/v1.226.0...v1.227.0) (2026-12-25)
 
 
