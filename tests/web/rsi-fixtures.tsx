@@ -92,9 +92,9 @@ export const pilot = (over: Partial<RsiEvaluation> = {}): RsiEvaluation => ({
   headroom: { cases: 12, fixable_cases: 5, baseline_accuracy: 0.708, needed_net_fixes: 2, reason: null },
   opening: {
     conditions: [
-      { id: 'baseline_accuracy', met: true, detail: '서버의 글 가' }, { id: 'cost_growth', met: true, detail: '서버의 글 나' }, { id: 'ring0', met: false, detail: '서버의 글 다' },
+      { id: 'pilot_passed', met: true, detail: '서버의 설명 — 두 번 가운데 마지막' }, { id: 'baseline_accuracy', met: true, detail: '서버의 글 가' }, { id: 'cost_growth', met: true, detail: '서버의 글 나' }, { id: 'ring0', met: false, detail: '서버의 글 다' },
     ],
-    limits: { baseline_accuracy: 0.85, tokens_delta: 0.1, latency_delta: 0.1 }, not_checked: ['pilot_passed'],
+    limits: { baseline_accuracy: 0.85, tokens_delta: 0.1, latency_delta: 0.1 }, not_checked: [],
   },
   ...over,
 });

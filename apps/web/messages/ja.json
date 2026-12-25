@@ -4825,8 +4825,8 @@
         "met": "適合",
         "unmet": "不適合",
         "someUnmet": "{count} 件の条件を満たしていないため、今は封印が開きません。",
-        "allMet": "サーバーが確認した条件はすべて満たしています。封印を開いてよいという意味ではありません。",
-        "notChecked": "サーバーが確認していない条件: {names}",
+        "allMet": "条件はすべて満たしています。",
+        "serverNote": "サーバーの説明（韓国語）:",
         "finalCheck": "最終確認は、評価時と同じオプションでこのコマンドを実行して行います。",
         "conditions": {
           "pilot_passed": "探索の通過",
@@ -4836,7 +4836,7 @@
         },
         "detail": {
           "passed": "通過しました。",
-          "notPassed": "通過していないか、記録が足りません。理由は下のコマンドで確認できます。",
+          "notPassed": "通過していないか、記録が足りません。",
           "below": "{value}（{limit} 未満が条件）",
           "cost": "トークン {tokens}（{tokensLimit} 未満が条件）・遅延 {latency}（{latencyLimit} 未満が条件）",
           "costUnknown": "トークンまたは遅延を測定できませんでした。",

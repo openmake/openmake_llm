@@ -4825,8 +4825,8 @@
         "met": "Met",
         "unmet": "Not met",
         "someUnmet": "Conditions not met: {count}. The sealed set won't open now.",
-        "allMet": "Every condition the server checked is met. That doesn't mean the sealed set may be opened.",
-        "notChecked": "Not checked by the server: {names}",
+        "allMet": "All conditions are met.",
+        "serverNote": "Server note (in Korean):",
         "finalCheck": "For the final check, run this command with the same options as the evaluation.",
         "conditions": {
           "pilot_passed": "Pilot passed",
@@ -4836,7 +4836,7 @@
         },
         "detail": {
           "passed": "Passed.",
-          "notPassed": "Not passed, or the record is incomplete. The command below shows why.",
+          "notPassed": "Not passed, or the record is incomplete.",
           "below": "{value} (must be below {limit})",
           "cost": "Tokens {tokens} (must be below {tokensLimit}) · latency {latency} (must be below {latencyLimit})",
           "costUnknown": "Tokens or latency couldn't be measured.",

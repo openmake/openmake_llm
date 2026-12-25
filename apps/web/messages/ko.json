@@ -4825,8 +4825,8 @@
         "met": "맞음",
         "unmet": "어긋남",
         "someUnmet": "조건 {count}개가 어긋나 지금은 봉인이 열리지 않습니다.",
-        "allMet": "서버가 본 조건은 모두 맞습니다. 봉인을 열어도 된다는 뜻은 아닙니다.",
-        "notChecked": "서버가 보지 않은 조건: {names}",
+        "allMet": "조건이 모두 맞습니다.",
+        "serverNote": "서버의 설명:",
         "finalCheck": "최종 확인은 평가할 때와 같은 옵션으로 이 명령을 돌려서 합니다.",
         "conditions": {
           "pilot_passed": "탐색 통과",
@@ -4836,7 +4836,7 @@
         },
         "detail": {
           "passed": "통과했습니다.",
-          "notPassed": "통과하지 못했거나 기록이 모자랍니다. 까닭은 아래 명령이 보여 줍니다.",
+          "notPassed": "통과하지 못했거나 기록이 모자랍니다.",
           "below": "{value} ({limit}보다 작아야 함)",
           "cost": "토큰 {tokens} ({tokensLimit}보다 작아야 함) · 지연 {latency} ({latencyLimit}보다 작아야 함)",
           "costUnknown": "토큰이나 지연을 재지 못했습니다.",

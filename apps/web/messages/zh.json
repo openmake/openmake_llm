@@ -4825,8 +4825,8 @@
         "met": "符合",
         "unmet": "不符合",
         "someUnmet": "有 {count} 项条件不符合，目前不会开启封存。",
-        "allMet": "服务器查看的条件全部符合。这并不表示可以开启封存。",
-        "notChecked": "服务器未查看的条件：{names}",
+        "allMet": "条件全部符合。",
+        "serverNote": "服务器说明（韩语）：",
         "finalCheck": "最终确认时，请使用与评估时相同的选项运行此命令。",
         "conditions": {
           "pilot_passed": "探索通过",
@@ -4836,7 +4836,7 @@
         },
         "detail": {
           "passed": "已通过。",
-          "notPassed": "未通过，或记录不完整。原因可通过下面的命令查看。",
+          "notPassed": "未通过，或记录不完整。",
           "below": "{value}（须低于 {limit}）",
           "cost": "令牌 {tokens}（须低于 {tokensLimit}）· 延迟 {latency}（须低于 {latencyLimit}）",
           "costUnknown": "未能测得令牌或延迟。",

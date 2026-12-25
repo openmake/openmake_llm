@@ -64,8 +64,11 @@ test('조건은 서버의 글 대신 잰 값과 기준으로 적고, 어긋난 �
       const m = messages.adminRsi.evaluation.opening;
       const box = testId(v, 'rsi-opening')!;
       assert.ok(!box.textContent!.includes('서버의 글'), locale);
-      if (locale !== 'ko') assert.doesNotMatch(box.textContent!, /[가-힣]/, locale);
-      for (const id of ['baseline_accuracy', 'cost_growth', 'ring0'] as const) assert.ok(condition(v, id)!.textContent!.includes(m.conditions[id]), `${locale} ${id}`);
+      // 까닭과 잰 횟수는 서버의 글에만 있다 — 탐색 통과에만 덧붙이고, 나머지는 화면의 말뿐이다
+      const passed = condition(v, 'pilot_passed')!;
+      assert.ok(passed.textContent!.includes(m.detail.passed) && passed.textContent!.includes(`${m.serverNote} 서버의 설명 — 두 번 가운데 마지막`), locale);
+      if (locale !== 'ko') assert.doesNotMatch(box.textContent!.replace(passed.textContent!, ''), /[가-힣]/, locale);
+      for (const id of ['pilot_passed', 'baseline_accuracy', 'cost_growth', 'ring0'] as const) assert.ok(condition(v, id)!.textContent!.includes(m.conditions[id]), `${locale} ${id}`);
       assert.match(condition(v, 'baseline_accuracy')!.textContent!, /70[.,]8%.*85%/);
       assert.match(condition(v, 'cost_growth')!.textContent!, /\+4%.*\+10%.*[-−]2%.*\+10%/);
       assert.equal(condition(v, 'ring0')!.dataset.met, 'false');
@@ -76,32 +79,27 @@ test('조건은 서버의 글 대신 잰 값과 기준으로 적고, 어긋난 �
   }
 });
 
-test('조건이 다 맞아도 열어도 된다고 적지 않는다 — 보지 않은 조건과 최종 확인 명령을 함께 보인다', async () => {
+test('조건이 다 맞아도 열어도 된다고 적지 않는다 — 모두 맞다고만 적고 최종 확인 명령을 보인다', async () => {
   await using([pilot({ opening: opening({ conditions: allMet }) })], (v) => {
     const box = testId(v, 'rsi-opening')!;
-    assert.ok(box.textContent!.includes(t.opening.allMet));
-    assert.equal(testId(v, 'rsi-opening-unchecked')!.textContent, t.opening.notChecked.replace('{names}', t.opening.conditions.pilot_passed));
-    assert.ok(box.textContent!.includes(t.opening.finalCheck) && box.textContent!.includes(FINAL_CHECK));
+    assert.ok(box.textContent!.endsWith(`${t.opening.allMet}${t.opening.finalCheck}npm run eval:rsi -- … ${FINAL_CHECK}`));
+    assert.equal(v.window.document.querySelectorAll('[data-opening][data-met="true"]').length, 4);
   });
+  for (const { adminRsi } of Object.values(LOCALES)) assert.doesNotMatch(adminRsi.evaluation.opening.allMet, /봉인|seal|封|siegel/i, '봉인을 열 수 있다는 말로 읽히지 않는다');
 });
 
-test('서버가 탐색 통과까지 보면 조건에 더하고, 보지 않은 것이 없으면 그 줄을 숨긴다', async () => {
-  for (const met of [true, false]) {
-    const conditions = [{ id: 'pilot_passed', met, detail: '서버의 글' }, ...allMet] as Opening['conditions'];
-    await using([pilot({ opening: opening({ conditions, not_checked: [] }) })], (v) => {
-      assert.ok(condition(v, 'pilot_passed')!.textContent!.includes(met ? t.opening.detail.passed : t.opening.detail.notPassed));
-      assert.ok(!testId(v, 'rsi-opening-unchecked'));
-      assert.ok(testId(v, 'rsi-opening')!.textContent!.includes(met ? t.opening.allMet : t.opening.someUnmet.replace('{count}', '1')));
-      assert.ok(testId(v, 'rsi-opening')!.textContent!.includes(FINAL_CHECK));
-    });
-  }
+test('탐색을 통과하지 못했으면 그 까닭을 서버의 글 그대로 보인다', async () => {
+  const conditions = opening().conditions.map((c) => ({ ...c, met: c.id !== 'pilot_passed', ...(c.id === 'pilot_passed' ? { detail: '순고침이 <b>1건</b>뿐이다' } : {}) }));
+  await using([pilot({ opening: opening({ conditions }) })], (v) => {
+    assert.ok(condition(v, 'pilot_passed')!.textContent!.includes(t.opening.detail.notPassed) && condition(v, 'pilot_passed')!.textContent!.includes('순고침이 <b>1건</b>뿐이다'));
+    assert.ok(testId(v, 'rsi-opening')!.textContent!.includes(t.opening.someUnmet.replace('{count}', '1')));
+  });
 });
 
 test('모르는 조건이 와도 이름과 서버의 글을 글자 그대로 보인다', async () => {
   const conditions = [...allMet, { id: 'new_rule', met: false, detail: '<b>새 조건</b>' }] as Opening['conditions'];
-  await using([pilot({ opening: opening({ conditions, not_checked: ['other_rule'] as never }) })], (v) => {
+  await using([pilot({ opening: opening({ conditions }) })], (v) => {
     assert.ok(condition(v, 'new_rule')!.textContent!.includes('new_rule') && condition(v, 'new_rule')!.textContent!.includes('<b>새 조건</b>'));
-    assert.ok(testId(v, 'rsi-opening-unchecked')!.textContent!.includes('other_rule'));
   });
   await using([pilot({ opening: opening({ conditions: [] }) })], (v) => assert.ok(!testId(v, 'rsi-opening'), '본 조건이 없으면 "모두 맞음" 이라고 적지 않는다'));
 });

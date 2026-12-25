@@ -2,8 +2,9 @@
 
 /**
  * 탐색이 알려 준 것 — 어떤 글로도 통과할 수 없었던 까닭과, 그 탐색으로 봉인을 열 조건.
- * 서버의 글(reason·detail)은 한국어뿐이라 조건의 이름(id)과 수로 화면의 말을 만든다. 모르는 조건만 서버의 글을 그대로 보인다.
- * 조건이 다 맞아도 열어도 된다고 적지 않는다 — 확정은 평가 명령이 한다.
+ * 서버의 글(reason·detail)은 한국어뿐이라 조건의 이름(id)과 수로 화면의 말을 만든다. 수로 옮길 수 없는 것만 서버의 글을 그대로 보인다:
+ * 탐색을 통과하지 못한 까닭과 몇 번 쟀는지, 그리고 모르는 조건.
+ * 조건이 다 맞아도 열어도 된다고 적지 않는다 — 횟수·예산·작업 트리는 평가 명령이 본다.
  */
 import { Fragment } from "react";
 import { StatusBadge } from "@/components/ui/primitives";
@@ -50,7 +51,6 @@ function OpeningConditions({ evaluation, opening }: { evaluation: RsiEvaluation;
     ring0: (met) => t(`evaluation.opening.detail.${met ? "ring0Same" : "ring0Changed"}`),
   };
   const unmet = conditions.filter((c) => c.met !== true).length;
-  const notChecked = opening.not_checked ?? [];
   return (
     <section data-testid="rsi-opening" className="mt-4 rounded-md border border-border px-3 py-2 text-xs">
       <h3 className="text-sm font-medium text-fg">{t("evaluation.opening.title")}</h3>
@@ -62,12 +62,14 @@ function OpeningConditions({ evaluation, opening }: { evaluation: RsiEvaluation;
               <UntrustedText text={label("evaluation.opening.conditions", c.id)} />
               <StatusBadge tone={c.met === true ? "success" : "warning"} label={t(c.met === true ? "evaluation.opening.met" : "evaluation.opening.unmet")} />
             </div>
-            <p className="mt-0.5 text-fg-2">{Object.hasOwn(details, c.id) ? details[c.id](c.met === true) : <UntrustedText text={c.detail} />}</p>
+            {Object.hasOwn(details, c.id) && <p className="mt-0.5 text-fg-2">{details[c.id](c.met === true)}</p>}
+            {(c.id === "pilot_passed" || !Object.hasOwn(details, c.id)) && c.detail && (
+              <p className="mt-0.5 text-muted">{t("evaluation.opening.serverNote")} <UntrustedText text={c.detail} /></p>
+            )}
           </li>
         ))}
       </ul>
       <p className="mt-2 font-medium text-fg">{unmet > 0 ? t("evaluation.opening.someUnmet", { count: int(unmet) }) : t("evaluation.opening.allMet")}</p>
-      {notChecked.length > 0 && <p data-testid="rsi-opening-unchecked" className="mt-1 text-fg-2">{t("evaluation.opening.notChecked", { names: notChecked.map((id) => label("evaluation.opening.conditions", id)).join(", ") })}</p>}
       <p className="mt-1 text-fg-2">{t("evaluation.opening.finalCheck")}</p>
       <code className="mt-1 block break-words rounded bg-surface-2 px-2 py-1 font-mono text-fg">{FINAL_CHECK}</code>
     </section>

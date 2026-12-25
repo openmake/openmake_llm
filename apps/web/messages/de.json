@@ -4825,8 +4825,8 @@
         "met": "Erfüllt",
         "unmet": "Nicht erfüllt",
         "someUnmet": "Nicht erfüllte Bedingungen: {count}. Die Versiegelung lässt sich derzeit nicht öffnen.",
-        "allMet": "Alle vom Server geprüften Bedingungen sind erfüllt. Das heißt nicht, dass die Versiegelung geöffnet werden darf.",
-        "notChecked": "Vom Server nicht geprüft: {names}",
+        "allMet": "Alle Bedingungen sind erfüllt.",
+        "serverNote": "Hinweis des Servers (auf Koreanisch):",
         "finalCheck": "Führen Sie zur abschließenden Prüfung diesen Befehl mit denselben Optionen wie bei der Bewertung aus.",
         "conditions": {
           "pilot_passed": "Pilotlauf bestanden",
@@ -4836,7 +4836,7 @@
         },
         "detail": {
           "passed": "Bestanden.",
-          "notPassed": "Nicht bestanden, oder die Aufzeichnung ist unvollständig. Der Befehl unten zeigt den Grund.",
+          "notPassed": "Nicht bestanden, oder die Aufzeichnung ist unvollständig.",
           "below": "{value} (muss unter {limit} liegen)",
           "cost": "Token {tokens} (muss unter {tokensLimit} liegen) · Latenz {latency} (muss unter {latencyLimit} liegen)",
           "costUnknown": "Token oder Latenz konnten nicht gemessen werden.",
