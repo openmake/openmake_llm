@@ -413,14 +413,32 @@ describe('승격한 지침의 재평가', () => {
             expect(held(cut(goodSealed.slice(0, 12)), fresh)).toEqual({ result: 'passed', reasons: [], runIds: ['early', 'fresh'] });
         });
 
-        it('다시 재지 않았으면 앞에서 잰 것으로 정한다 — 나빴으면 실패이고, 아니면 재지 않은 것이다', () => {
-            expect(held(cut([...times(6, SAME), ...times(2, BREAK)]))).toEqual({ result: 'failed', reasons: ['earlier_run_worse'], runIds: ['early'] });
-            expect(held(cut(times(6, SAME)))).toEqual({ result: 'none', reasons: [], runIds: [] });
-            expect(held(cut(times(6, FIX)))).toEqual({ result: 'none', reasons: [], runIds: [] });
+        it('다시 재지 않았으면 앞에서 잰 것으로 정한다 — 나빠졌다는 증거가 있을 때만 실패이고, 아니면 재지 않은 것이다', () => {
+            const none = { result: 'none', reasons: [], runIds: [] };
+            expect(held(cut([...times(22, SAME), ...times(8, BREAK)]))).toEqual({ result: 'failed', reasons: ['earlier_run_worse'], runIds: ['early'] });
+            // 실패는 원장에 남아 다시 올라오지 못한다 — 짝 하나나 모자란 표본, 흔들림일 수 있는 차이로 정하지 않는다
+            expect(held(cut([BREAK]))).toEqual(none);
+            expect(held(cut(times(29, BREAK)))).toEqual(none);
+            expect(held(cut([...times(28, SAME), ...times(2, BREAK)]))).toEqual(none);
+            expect(held(cut([...times(22, SAME), ...times(7, BREAK), { ...BREAK, tokens: 0 }]))).toEqual(none);
+            expect(held(cut(times(6, FIX)))).toEqual(none);
             // 다시 쟀지만 또 끊겼으면 둘을 합쳐 본다
-            const again = rerun(sealed(times(6, SAME)), { runId: 'again', status: 'running', metrics: null });
-            expect(held(cut([BREAK, ...times(5, SAME)]), again)).toMatchObject({ result: 'failed', reasons: ['earlier_run_worse'] });
-            expect(held(cut(times(6, SAME)), again)).toMatchObject({ result: 'held', reasons: ['evaluation_running'], runIds: ['early', 'again'] });
+            const again = rerun(sealed(times(30, SAME)), { runId: 'again', status: 'running', metrics: null });
+            expect(held(cut([...times(22, SAME), ...times(8, BREAK)]), again)).toMatchObject({ result: 'failed', reasons: ['earlier_run_worse'] });
+            expect(held(cut([BREAK, ...times(5, SAME)]), again)).toMatchObject({ result: 'held', reasons: ['evaluation_running'], runIds: ['early', 'again'] });
+        });
+
+        it('점수 난 짝이 없는 앞 실행은 새로 잰 것의 판정을 바꾸지 않는다. 더할 것이 있으면 새로 잰 것과 같은 붓스트랩으로 본다', () => {
+            // 혼자서는 겨우 통과한다 — 정규 근사로 다시 셈하면 같은 짝으로도 하한이 0 아래다
+            const narrow: Case[] = [...times(4, FIX), { base: REPEATS, cand: REPEATS - 1 }, ...times(25, SAME), ...times(4, SAFE)];
+            const alone = rerun(sealed(narrow), { runId: 'fresh' });
+            expect(held(alone)).toEqual({ result: 'passed', reasons: [], runIds: ['fresh'] });
+            const nothing = { caseResults: [{ key: 'sealed:0', taskType: 'agent-task', runs: 0, pairs: '=-' }], run: { resumes: 1, discarded: ['sealed:1#0'], inFlight: 'sealed:2#0' } };
+            expect(held(cut([], nothing), alone)).toEqual({ result: 'passed', reasons: [], runIds: ['fresh'] });
+            expect(held(cut(times(4, SAFE)), alone)).toMatchObject({ result: 'passed' });
+            expect(held(cut([], nothing))).toEqual({ result: 'none', reasons: [], runIds: [] });
+            // 같은 결과를 한 번 더 본 것은 차이도 구간도 바꾸지 않는다
+            expect(held(cut(narrow.slice(0, 12)), alone)).toEqual({ result: 'passed', reasons: [], runIds: ['early', 'fresh'] });
         });
 
         it('앞 기간에 시작해 만료일을 넘겨 끝난 것은 통과도 실패도 센다. 그보다 앞의 것은 세지 않는다', () => {

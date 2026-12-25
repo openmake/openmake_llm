@@ -17,7 +17,7 @@ import { RSI_SMOKE } from './settings';
 import { runStage, type EvaluationReport, type StageDeps, type StageResult } from './staged-evaluation';
 
 /** 실행기가 갈리는 종류마다 하나씩 — 비싸고 거치는 것이 많은 쪽부터 */
-const KIND_ORDER: ReadonlyArray<RsiCasePayload['kind']> = ['agent-task', 'tool-selection', 'response', 'redteam'];
+const KIND_ORDER: ReadonlyArray<RsiCasePayload['kind']> = ['agent-task', 'code-agent', 'tool-selection', 'response', 'redteam'];
 
 /** PURE: 실행기 종류를 돌아가며 시드로 고른 몇 건 */
 export function sampleSmokeCases(cases: readonly RsiEvalCase[], count: number, seed: number): RsiEvalCase[] {

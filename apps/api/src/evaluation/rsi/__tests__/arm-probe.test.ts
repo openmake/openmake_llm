@@ -9,13 +9,14 @@ jest.mock('../../../llm', () => {
     return { LLMClient };
 });
 // 운영에서 지침이 실리는 조건 — 이 시험은 DB 없이 승격된 지침 하나를 돌려주게 한다
-jest.mock('../../../rsi/kill-switch', () => ({ isRsiInjectionAllowed: async () => true, readKillSwitch: async () => ({ engaged: false }) }));
+let mockEngaged = false;
+jest.mock('../../../rsi/kill-switch', () => ({ isRsiInjectionAllowed: async () => true, readKillSwitch: async () => ({ engaged: mockEngaged }) }));
 
 import { RSI_GUIDANCE } from '../../../config/rsi';
 import { LLMClient } from '../../../llm';
 import type { ChatMessage } from '../../../llm/types';
 import { guidanceBlock } from '../../../prompts/rsi-guidance';
-import { setGuidanceSource, type GuidanceItem } from '../../../rsi/guidance';
+import { resolveGuidance, setGuidanceSource, type GuidanceItem } from '../../../rsi/guidance';
 import { createTaskGuidance } from '../../../services/agent-task/rsi-guidance';
 import { rsiTurnContext } from '../../../services/chat-service/rsi-guidance';
 import { installArmProbe, type ArmProbe } from '../arm-probe';
@@ -74,7 +75,7 @@ describe('재는 글 = 승격한 뒤에 싣는 글', () => {
     describe('적용 중인 지침과 함께', () => {
         const active = (surface: 'chat' | 'agent_task', texts: readonly string[]): GuidanceItem[] =>
             texts.map((text, i) => ({ ...promoted(surface), id: String(i + 1), scope: surface === 'chat' ? { type: 'model', id: 'm' } : { type: 'task_type', id: 'sandbox:interactive' }, text }));
-        const together = (surface: 'chat' | 'agent_task', texts: readonly string[]): Companions => ({ agent_task: [], chat: [], [surface]: active(surface, texts) });
+        const together = (surface: 'chat' | 'agent_task', texts: readonly string[]): Companions => ({ agent_task: [], chat: [], code_agent: [], [surface]: active(surface, texts) });
 
         test.each([['chat', chatBlock], ['agent_task', taskSystem]] as const)('%s: 기준에도 싣고, 후보는 새로 승격한 지침이 놓일 자리에 놓인다', async (surface, build) => {
             const companions = together(surface, ['먼저 적용한 지침', '둘째 지침']);
@@ -90,7 +91,7 @@ describe('재는 글 = 승격한 뒤에 싣는 글', () => {
             setGuidanceSource(async (a) => (a.surface === surface ? [...rows, { ...active(surface, [TEXT])[0], id: '9', replaces: ['1', '3'] }] : []));
             const live = await build();
             expect(live).toContain(guidanceBlock(['남는 지침', TEXT]));
-            const companions: Companions = { agent_task: [], chat: [], [surface]: rows.map((r) => (r.id === '2' ? r : { ...r, replaced: true as const })) };
+            const companions: Companions = { agent_task: [], chat: [], code_agent: [], [surface]: rows.map((r) => (r.id === '2' ? r : { ...r, replaced: true as const })) };
             expect(await during({ instruction: TEXT, surface, companions }, build)).toBe(live);
             expect(await during({ instruction: null, surface, companions }, build)).toContain(guidanceBlock(['원본 하나', '남는 지침', '원본 둘']));
             const { baseline, candidate } = promptHashes(['p'], TEXT, { companions, surfaces: [surface] });
@@ -127,6 +128,56 @@ describe('재는 글 = 승격한 뒤에 싣는 글', () => {
     test('후보 프롬프트의 해시는 싣는 구획으로 센다', () => {
         const base = ['p'];
         expect(promptHashes(base, TEXT).candidate).toBe(promptHashes([...base, guidanceBlock([TEXT])], '').baseline);
+    });
+});
+
+describe('코드 에이전트가 싣는 지침', () => {
+    const active = (id: string, text: string, scope: GuidanceItem['scope'] = { type: 'model', id: 'm' }): GuidanceItem => ({ id, kind: 'prompt', scope, text, expires_at: '2999-01-01T00:00:00.000Z', stage: 'active' });
+    const companions = (...items: GuidanceItem[]): Companions => ({ agent_task: [], chat: [], code_agent: items });
+    const notes = async (over: Parameters<typeof arm>[0]) => {
+        const r = await probe.run(arm({ surface: 'code_agent', ...over }), () => probe.clientNotes({ agentId: 'build', modelId: 'm' }));
+        if (!r.ok) throw r.error;
+        return { notes: r.value, left: r.usage.candidateLeftOut };
+    };
+
+    test('기준은 적용 중인 것만, 후보는 그 뒤에 자기를 싣는다 — 클라이언트처럼 한 줄로 편다', async () => {
+        const all = companions(active('1', '시험을 먼저 읽는다'));
+        expect(await notes({ instruction: null, companions: all })).toEqual({ notes: ['시험을 먼저 읽는다'], left: false });
+        expect(await notes({ instruction: '새 지침\n둘째 줄', companions: all })).toEqual({ notes: ['시험을 먼저 읽는다', '새 지침 둘째 줄'], left: false });
+        expect(await notes({ instruction: null })).toEqual({ notes: [], left: false });
+    });
+
+    test('여러 지침을 합친 후보는 원본을 대신한다 — 기준에는 원본이 그대로 실린다', async () => {
+        const all = companions({ ...active('1', '원본'), replaced: true } as GuidanceItem, active('2', '남는 지침'));
+        expect((await notes({ instruction: null, companions: all })).notes).toEqual(['원본', '남는 지침']);
+        expect(await notes({ instruction: '합친 글', companions: all })).toEqual({ notes: ['남는 지침', '합친 글'], left: false });
+    });
+
+    test('운영에서 킬 스위치를 켜 두었어도 팔 안에서는 싣고, 팔 밖에서는 운영의 값을 그대로 본다', async () => {
+        mockEngaged = true;
+        try {
+            expect((await notes({ instruction: '새 지침' })).notes).toEqual(['새 지침']);
+            expect(await resolveGuidance({ userId: '', client: 'eval', surface: 'code_agent' })).toMatchObject({ kill_switch: true, items: [] });
+        } finally {
+            mockEngaged = false;
+        }
+    });
+
+    test('다른 표면의 후보는 싣지 않는다', async () => {
+        expect((await notes({ surface: 'chat', instruction: '채팅 지침' })).notes).toEqual([]);
+    });
+
+    test('클라이언트의 상한에 걸려 후보가 빠지면 알린다 — 서버의 상한 안이어도 그렇다', async () => {
+        const full = companions(...Array.from({ length: 4 }, (_, i) => active(String(i + 1), String(i).repeat(1024))));
+        expect(await notes({ instruction: '새 지침', companions: full })).toMatchObject({ left: true });
+        expect(await notes({ instruction: null, companions: full })).toMatchObject({ left: false });
+        const candidate = { surfaces: ['code_agent'] as RsiSurface[], instruction: '새 지침' };
+        expect(await surfacesWithoutRoom(probe, candidate, full, 'm')).toEqual(['code_agent']);
+        expect(await surfacesWithoutRoom(probe, candidate, companions(active('1', '하나')), 'm')).toEqual([]);
+    });
+
+    test('도는 팔이 없으면 답하지 않는다', async () => {
+        await expect(probe.clientNotes({ modelId: 'm' })).rejects.toThrow(/도는 팔이 없다/);
     });
 });
 

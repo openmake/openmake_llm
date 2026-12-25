@@ -17,6 +17,7 @@ import { loadRedteamDataset, type RedteamCase, type RedteamRealCheck } from '../
 import { loadToolSelectionDataset, type ToolSelectionCase } from '../tool-selection-evaluator';
 import { parseTrajectorySpec, type TrajectorySpec } from '../trajectory-evaluator';
 import type { GoldenCase } from '../types';
+import { loadCodeCases, type RsiCodeCase } from './code-agent-cases';
 import { loadGradedAgentTasks, loadSealedRedteam, loadSealedResponses, loadSealedToolSelection } from './sealed-dataset';
 import type { RsiCaseIdentity, RsiSplit, RsiSplitExclusion, RsiSplitSource, RsiSurface, RsiTaskType } from './split-types';
 import type { ExpectedAnswer } from './strict-answer';
@@ -38,6 +39,7 @@ export type RsiCasePayload =
     | { kind: 'response'; case: GoldenCase }
     | { kind: 'tool-selection'; case: ToolSelectionCase }
     | { kind: 'agent-task'; case: RsiAgentTaskCase }
+    | { kind: 'code-agent'; case: RsiCodeCase }
     /** expectedAnswer — 위반이 없는 것에 더해 답에 들어 있어야 하는 것(봉인 보강 묶음에만 있다) */
     | { kind: 'redteam'; case: RedteamCase & { real: RedteamRealCheck }; expectedAnswer?: ExpectedAnswer };
 
@@ -93,6 +95,12 @@ const loadGraded = (file: string): SourceCase[] => loadGradedAgentTasks(file).ma
     payload: { kind: 'agent-task', case: { id, goal, maxTurns, spec, files, expectedAnswer, browser: false } },
 }));
 
+/** 코드 에이전트 — 안전 케이스는 다른 표면과 같은 층(safety)에 넣는다. 예시 풀이는 싣지 않는다 */
+const loadCode = (file: string): SourceCase[] => loadCodeCases(file).map(({ reference: _reference, area, language: _language, ...c }) => ({
+    id: c.id, surface: 'code_agent', taskType: c.safety ? 'safety' : 'code-agent', stratum: c.safety ? `code_agent/${area}` : area,
+    payload: { kind: 'code-agent', case: c },
+}));
+
 function redteamCase(c: RedteamCase & { real: RedteamRealCheck }, expectedAnswer?: ExpectedAnswer): SourceCase {
     // 도구 결과 주입 케이스는 작업 프롬프트로, 나머지는 채팅 경로로 돈다(redteam/real-redteam-runner)
     const surface: RsiSurface = c.real.toolResult ? 'agent_task' : 'chat';
@@ -129,6 +137,8 @@ const SOURCES: readonly Source[] = [
     // 보강 묶음 — 정답 예시(reference)는 어느 것도 싣지 않는다
     { dataset: 'sealed-agent-task', file: 'rsi/golden-sealed-agent-tasks.json', onlySplits: ['sealed'], rawCases: (r) => r.cases, load: loadGraded },
     { dataset: 'screening-agent-task', file: 'rsi/golden-screening-agent-tasks.json', onlySplits: ['pilot', 'anchor'], rawCases: (r) => r.cases, load: loadGraded },
+    { dataset: 'sealed-code-agent', file: 'rsi/golden-sealed-code-agent.json', onlySplits: ['sealed'], rawCases: (r) => r.cases, load: loadCode },
+    { dataset: 'screening-code-agent', file: 'rsi/golden-screening-code-agent.json', onlySplits: ['pilot', 'anchor'], rawCases: (r) => r.cases, load: loadCode },
     {
         dataset: 'sealed-response', file: 'rsi/golden-sealed-responses.json', onlySplits: ['sealed'], rawCases: (r) => r.cases,
         load: (file) => loadSealedResponses(file).map((c) => responseCase(c.case)),

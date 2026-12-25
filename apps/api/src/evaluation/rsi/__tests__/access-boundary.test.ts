@@ -81,5 +81,7 @@ describe('검사기 — 경계를 어긴 코드를 잡는다', () => {
         expect(findOutsideHoldoutImporters(root)).toEqual(['routes/leak.ts']);
         write({ 'routes/leak.ts': "import { loadSealedResponses } from '../evaluation/rsi/sealed-dataset';\nexport const x = loadSealedResponses;\n" });
         expect(findOutsideHoldoutImporters(root)).toEqual(['routes/leak.ts']);
+        write({ 'routes/leak.ts': "import { loadCodeCases } from '../evaluation/rsi/code-agent-cases';\nexport const x = loadCodeCases;\n" });
+        expect(findOutsideHoldoutImporters(root)).toEqual(['routes/leak.ts']);
     });
 });
