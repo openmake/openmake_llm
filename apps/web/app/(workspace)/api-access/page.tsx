@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import {
   KeyRound,
@@ -238,7 +239,7 @@ export default function ApiAccessPage() {
                   {copied === "key" ? t("reveal.copied") : t("reveal.copyKey")}
                 </Button>
               </div>
-              {revealed.bridgeOnly && <p className="text-xs text-fg-2">{t("reveal.bridgeHint")}</p>}
+              {revealed.bridgeOnly && <p className="text-xs text-fg-2">{/* 새 탭 — 이 화면을 떠나면 키를 다시 볼 수 없을 수 있다 */}{t.rich("reveal.bridgeHint", { link: (chunks) => <Link href="/desktop-app" target="_blank" className="text-accent hover:underline">{chunks}</Link> })}</p>}
               {revealed.quick_start && !revealed.bridgeOnly && (
                 <div>
                   <p className="mb-1 text-xs font-medium text-fg-2">{t("reveal.curlTitle")}</p>

@@ -351,7 +351,7 @@
       "dismiss": "닫기",
       "copyKey": "키 복사",
       "copied": "복사됨",
-      "bridgeHint": "이 키는 데스크톱 앱과 CLI 연결 전용이에요. 데스크톱 앱의 설정 또는 CLI 의 로그인(openmake-code login)에 넣으세요. 추론 API 호출에는 쓸 수 없어요.",
+      "bridgeHint": "이 키는 데스크톱 앱과 CLI 연결 전용이에요. 데스크톱 앱의 설정 또는 CLI 의 로그인(openmake-code login)에 넣으세요. 추론 API 호출에는 쓸 수 없어요. 앱과 CLI 는 <link>데스크톱 앱 화면</link>에서 받을 수 있어요.",
       "curlTitle": "빠른 시작 (curl)",
       "copyCurl": "curl 복사"
     },
@@ -2913,6 +2913,11 @@
     "notPublished": "이 서버에 게시된 설치 파일이 없어요. 관리자에게 문의하세요.",
     "loadFailed": "설치 파일 정보를 불러오지 못했어요.",
     "retry": "다시 시도",
+    "cli": {
+      "title": "터미널 CLI",
+      "description": "터미널에서 쓰는 openmake-code 예요. 릴리스 화면에서 내 컴퓨터에 맞는 openmake-code 파일을 받으세요. 로그인(openmake-code login)에는 데스크톱 앱·CLI 연결용 키를 넣어요.",
+      "open": "최신 릴리스 열기"
+    },
     "install": {
       "title": "설치 안내",
       "native": "macOS: dmg 를 열어 앱을 응용 프로그램 폴더로 옮겨요. 처음 실행 때 경고가 나오면 시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기를 눌러요.",
