@@ -11,7 +11,7 @@ import type {
     ModelSlotInfo, ModelSlotAssignment, ModelSlotEffective, ModelAssignmentsResponse,
 } from '@openmake/shared-types';
 import {
-    USER_ASSIGNABLE_SLOTS, getModelSlot, slotKindMismatch, type ModelSlotDef,
+    USER_ASSIGNABLE_SLOTS, acceptedModelKinds, getModelSlot, slotKindMismatch, type ModelSlotDef,
 } from '../config/model-slots';
 import {
     CAPABILITY_LIMITS, UNSUPPORTED_CAPABILITIES, GLOBAL_CAPABILITY_SCOPE,
@@ -98,13 +98,14 @@ export async function buildAssignmentsResponse(opts: { scope: string; resolution
 }
 
 /** text 슬롯(역할 축) 배정 검증 — 전역은 서버 공용 키 규칙, 사용자는 BYOK probe 규칙. 통과하면 null */
-async function validateTextSlotAssignment(scope: string, fullId: string): Promise<AssignmentRefusal | null> {
+export async function validateTextSlotAssignment(scope: string, fullId: string): Promise<AssignmentRefusal | null> {
     if (scope === GLOBAL_CAPABILITY_SCOPE) {
-        // admin-model-roles PUT 과 동일: 외부는 카탈로그·openai-compatible·서버 공용 키 활성, 로컬은 태그 해석 가능
+        // admin-model-roles PUT 도 이 검증을 쓴다: 외부는 카탈로그·openai-compatible·서버 공용 키 활성, 로컬은 태그 해석 가능
         if (isExternalFullId(fullId)) {
             const providerId = fullId.slice(0, fullId.indexOf(':'));
             const entry = EXTERNAL_PROVIDER_CATALOG.find((p) => p.id === providerId);
-            if (!entry || entry.sdkType !== 'openai-compatible') return refuseAssignment('CAPABILITY_UNSUPPORTED', `provider '${providerId}' 는 역할 배정을 지원하지 않습니다`, { provider: providerId });
+            if (!entry) return refuseAssignment('CAPABILITY_PROVIDER_UNKNOWN', `카탈로그에 없는 provider: '${providerId}'`, { provider: providerId });
+            if (entry.sdkType !== 'openai-compatible') return refuseAssignment('CAPABILITY_UNSUPPORTED', `provider '${providerId}' 는 역할 배정을 지원하지 않습니다`, { provider: providerId });
             const serverKey = await new ServerExternalKeysRepository(getPool()).get(providerId);
             if (!serverKey || !serverKey.isActive) {
                 return refuseAssignment(serverKey ? 'CAPABILITY_KEY_INACTIVE' : 'CAPABILITY_KEY_MISSING',
@@ -131,13 +132,15 @@ export interface PutAssignmentInput {
  * 슬롯과 모델 종류 대조 — 종류를 아는 로컬 모델만(임베딩 모델을 대화 슬롯에, 채팅 모델을 음악 슬롯에 넣는 실수).
  * 구 역할·기능 배정 엔드포인트도 이 함수를 거친다(role·capability id 가 곧 슬롯 id) — 종전엔 새 슬롯 엔드포인트만
  * 검사해, 구 경로로는 임베딩·기능 전용 모델을 대화형 역할에 넣을 수 있었다.
- * @returns 어긋나면 사유, 맞거나 판단할 수 없으면(외부 모델·모르는 슬롯) null
+ * @returns 어긋나면 받지 않는 까닭, 맞거나 판단할 수 없으면(외부 모델·모르는 슬롯) null
  */
-export function slotKindReason(slotId: string, fullId: string): string | null {
+export function slotKindRefusal(slotId: string, fullId: string): AssignmentRefusal | null {
     const slot = getModelSlot(slotId);
     if (!slot || isExternalFullId(fullId)) return null;
     const tag = toLocalModelTag(fullId);
-    return tag ? slotKindMismatch(slot, tag, findLocalModel(tag)?.role) : null;
+    const modelKind = tag ? findLocalModel(tag)?.role : undefined;
+    const message = tag ? slotKindMismatch(slot, tag, modelKind) : null;
+    return message ? refuseAssignment('MODEL_KIND_MISMATCH', message, { acceptedKinds: acceptedModelKinds(slot), modelKind }) : null;
 }
 
 const refused = ({ message, details }: AssignmentRefusal): AppError => new AppError(message, 400, true, 'ASSIGNMENT_INVALID', details);
@@ -153,8 +156,8 @@ export async function putAssignment(input: PutAssignmentInput): Promise<{ assign
     const cap: Capability | undefined = slot.capabilities[0];
     let params: Record<string, string> = {};
 
-    const mismatch = slotKindReason(slot.id, fullId);
-    if (mismatch) throw new AppError(mismatch, 400, true, 'MODEL_KIND_MISMATCH');
+    const mismatch = slotKindRefusal(slot.id, fullId);
+    if (mismatch) throw new AppError(mismatch.message, 400, true, 'MODEL_KIND_MISMATCH', mismatch.details);
 
     if (slot.kind === 'text') {
         const refusal = await validateTextSlotAssignment(input.scope, fullId)

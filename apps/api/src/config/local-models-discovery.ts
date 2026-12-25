@@ -87,6 +87,7 @@ export function selectLocalEntriesFromModelInfo(
             contextLengthProbed: old?.contextLengthProbed,
             available: old?.available,
             unavailableReason: old?.unavailableReason,
+            unavailableCode: old?.unavailableCode,
             probedCapabilities: old?.probedCapabilities,
             aliases: aliases.length > 0 ? aliases : undefined,
         });

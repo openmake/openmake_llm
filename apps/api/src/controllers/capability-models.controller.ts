@@ -32,7 +32,7 @@ import type { AuditAction } from '../config/audit-actions';
 import { buildCapabilityCatalog } from '../services/capability-catalog';
 import { createLogger } from '../utils/logger';
 import { success, internalError, unauthorized, badRequest, notFound } from '../utils/api-response';
-import { slotKindReason } from '../services/model-assignments-service';
+import { slotKindRefusal } from '../services/model-assignments-service';
 
 const log = createLogger('CapabilityModelsController');
 
@@ -110,8 +110,8 @@ export function createCapabilityModelsController(): Router {
         try {
             const body = req.body as z.infer<typeof putSchema>;
             const fullId = body.model.trim();
-            const reason = slotKindReason(capability, fullId) ?? (await validateCapabilityAssignment(userId, fullId, {}, capability))?.message;
-            if (reason) { res.status(400).json(badRequest(reason)); return; }
+            const refusal = slotKindRefusal(capability, fullId) ?? await validateCapabilityAssignment(userId, fullId, {}, capability);
+            if (refusal) { res.status(400).json(badRequest(refusal.message, refusal.details)); return; }
 
             const params = sanitizeCapabilityParams(capability, body.params);
             const repo = new CapabilityModelsRepository(getPool());

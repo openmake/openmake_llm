@@ -83,6 +83,16 @@ export const RL_CHAT = {
 } as const;
 
 /**
+ * 채팅 읽기 — `/api/chat/*` 의 GET·HEAD(대화 목록·폴더·메시지·대기 중인 승인 등). 화면 한 쪽을 열 때마다 세 건쯤 나가
+ * 채팅 예산(RL_CHAT)과 함께 세면 화면을 빨리 넘기기만 해도 전송이 429 로 막힌다. 모델을 부르지 않는 DB 조회라 넉넉하게 둔다.
+ */
+export const RL_CHAT_READ = {
+    windowMs: WINDOW_1M,
+    ipLimit: Number(process.env.RL_CHAT_READ_IP) || 120,
+    userLimit: Number(process.env.RL_CHAT_READ_USER) || 300,
+} as const;
+
+/**
  * 메시지 첨부 이미지 받기(225 — `GET /api/chat/sessions/:sid/messages/:mid/images/:n`). 다시 연 대화의 썸네일이라 한 화면에서
  * 수십 건이 한꺼번에 나간다 — 채팅 예산(RL_CHAT)에서 빼고 따로 센다(썸네일 때문에 채팅 전송이 429 로 막히지 않게).
  * 이미지는 로그인 사용자 대화에만 있어 IP 예산(비로그인 — 어차피 403)은 작게 둔다.
@@ -358,6 +368,7 @@ const _windowMsInvariant = [
     { name: 'RL_AUTH', cfg: RL_AUTH },
     { name: 'RL_AUTH_REFRESH', cfg: RL_AUTH_REFRESH },
     { name: 'RL_CHAT', cfg: RL_CHAT },
+    { name: 'RL_CHAT_READ', cfg: RL_CHAT_READ },
     { name: 'RL_MESSAGE_IMAGES', cfg: RL_MESSAGE_IMAGES },
     { name: 'RL_RESEARCH', cfg: RL_RESEARCH },
     { name: 'RL_AGENT_TASK', cfg: RL_AGENT_TASK },

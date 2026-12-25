@@ -24,7 +24,7 @@ jest.mock('../../config/model-roles', () => ({
 // 무필터 목록을 쓰기 때문. 채팅용 화면은 usableOnly/chatOnly 쿼리가 거른다.
 const LOCAL_ENTRIES = [
     { id: 'test-model', displayName: 'Test Model', description: '테스트 로컬 모델', role: 'chat', contextLength: 262144 },
-    { id: 'down-model', displayName: 'Down', description: '비가용', role: 'chat', available: false, unavailableReason: 'probe 실패' },
+    { id: 'down-model', displayName: 'Down', description: '비가용', role: 'chat', available: false, unavailableReason: 'probe 실패', unavailableCode: 'unreachable' },
     { id: 'bge-m3', displayName: 'bge-m3', description: '임베딩', role: 'embedding' },
     { id: 'acestep-v15-xl-turbo', displayName: 'acestep-v15-xl-turbo', description: '음악 생성', role: 'capability' },
 ];
@@ -128,6 +128,38 @@ describe('Models 응답 계약', () => {
         const usable = await request(app).get('/api/models').query({ usableOnly: '1' });
         expect(ids(usable)).not.toContain('local-llm:bge-m3');
         expect(ids(usable)).not.toContain('local-llm:acestep-v15-xl-turbo');
+    });
+
+    test('모델마다의 표시로 거르면 chatOnly·usableOnly 의 목록과 같다', async () => {
+        type Entry = { modelId: string; chatCapable: boolean; roleAssignable: boolean };
+        const list = async (query: Record<string, string>): Promise<Entry[]> =>
+            (await request(app).get('/api/models').query(query).set('x-test-user', 'u1')).body.data.models;
+        geminiKey.enabled = true;
+        LOCAL_ENTRIES.push({ id: 'small-8b', displayName: 'Small 8B', description: '소형', role: 'chat' });
+        try {
+            const all = await list({});
+            expect(all.map((m) => [m.modelId, m.chatCapable, m.roleAssignable])).toEqual([
+                ['local-llm:test-model', true, true], ['local-llm:down-model', true, true], ['local-llm:small-8b', true, false],
+                ['local-llm:bge-m3', false, false], ['local-llm:acestep-v15-xl-turbo', false, false], ['gemini:gemini-2.5-flash', true, true],
+            ]);
+            expect(await list({ chatOnly: '1' })).toEqual(all.filter((m) => m.chatCapable));
+            expect(await list({ usableOnly: '1' })).toEqual(all.filter((m) => m.roleAssignable));
+            expect(await list({ forRoleAssignment: '1', chatOnly: '1' })).toEqual(all.filter((m) => m.roleAssignable));
+        } finally {
+            geminiKey.enabled = false;
+            LOCAL_ENTRIES.pop();
+        }
+    });
+
+    test('fields=basic 은 고르는 데 쓰지 않는 필드만 빼고, 다른 값이면 기본 응답이다', async () => {
+        const models = async (query: Record<string, string>): Promise<Array<Record<string, unknown>>> =>
+            (await request(app).get('/api/models').query(query)).body.data.models;
+        const all = await models({});
+        const basic = await models({ fields: 'basic' });
+        expect(all[0]).toMatchObject({ description: expect.any(String), capabilities: expect.any(Object) });
+        expect(basic).toEqual(all.map(({ description: _d, capabilities: _c, pricing: _p, ...rest }) => rest));
+        expect(basic[1]).toMatchObject({ modelId: 'local-llm:down-model', available: false, unavailableReason: 'probe 실패' });
+        expect(await models({ fields: 'all' })).toEqual(all);
     });
 
     test('서버 모델에는 갈래가 실리고, 갈래를 모르는 외부 모델에는 없다', async () => {

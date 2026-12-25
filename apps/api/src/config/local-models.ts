@@ -31,7 +31,7 @@
  *
  * @module config/local-models
  */
-import { EXPLICIT_DISABLED_REASON, NOT_SERVED_REASON } from './local-model-unavailable';
+import { EXPLICIT_DISABLED_REASON, NOT_SERVED_REASON, markAvailable, markUnavailable, type LocalModelUnavailableCode } from './local-model-unavailable';
 import { licenseBlockReason } from './model-profiles';
 import { createLogger } from '../utils/logger';
 import { MODEL_PROBE } from './model-defaults';
@@ -64,6 +64,8 @@ export interface LocalModelEntry {
     available?: boolean;
     /** 가용성 실패 사유 — UI tooltip 표시용 */
     unavailableReason?: string;
+    /** 그 사유의 코드 — 사유를 적는 곳이 함께 적는다(local-model-unavailable 의 markUnavailable) */
+    unavailableCode?: LocalModelUnavailableCode;
     /**
      * 부팅 프로브로 **실측한** 능력 (현재 toolCalling 만). 프리셋에 없는 모델로 교체해도
      * 도구가 조용히 전부 꺼지지 않도록 하는 안전망 — 해석 우선순위는
@@ -444,7 +446,7 @@ export async function probeLocalModelAvailability(
         // demote 한 모델(사유가 있음)은 매 주기 다시 ping 해야 회복된다 — 그렇지 않으면 일시 abort 1회로
         // 재시작 전까지 영구 '사용 불가' 가 된다(2026-09-03 qwen3.8-flash-next 6시간 실측).
         if (m.available === false && (!m.unavailableReason || m.unavailableReason === EXPLICIT_DISABLED_REASON)) {
-            m.unavailableReason = EXPLICIT_DISABLED_REASON;
+            markUnavailable(m, 'disabled', EXPLICIT_DISABLED_REASON);
             skipped.push(m.id);
             continue;
         }
@@ -458,16 +460,14 @@ export async function probeLocalModelAvailability(
         // 가중치 라이선스가 서비스 사용을 막는 모델 — ping 하지 않고 비가용으로 둔다 (config/model-profiles.ts)
         const licenseReason = licenseBlockReason(m.id);
         if (licenseReason) {
-            m.available = false;
-            m.unavailableReason = licenseReason;
+            markUnavailable(m, 'license', licenseReason);
             skipped.push(m.id);
             continue;
         }
         const inProxy = proxyIds.has(m.id)
             || Array.from(proxyIds).some(pid => pid.split(':')[0] === m.id);
         if (!inProxy) {
-            m.available = false;
-            m.unavailableReason = NOT_SERVED_REASON;
+            markUnavailable(m, 'not_served', NOT_SERVED_REASON);
             skipped.push(m.id);
             continue;
         }
@@ -498,12 +498,10 @@ export async function probeLocalModelAvailability(
     const missing: string[] = [];
     for (const { model, result } of pingResults) {
         if (result.ok) {
-            model.available = true;
-            model.unavailableReason = undefined;
+            markAvailable(model);
             available.push(model.id);
         } else {
-            model.available = false;
-            model.unavailableReason = result.reason || 'unknown';
+            markUnavailable(model, 'unreachable', result.reason || 'unknown');
             missing.push(`${model.id} (${result.reason})`);
         }
     }
@@ -573,12 +571,11 @@ export async function reprobeSingleModel(
             ? await pingEmbeddingModel(baseUrl, apiKey, modelId, timeoutMs)
             : await pingChatModel(baseUrl, apiKey, modelId, timeoutMs);
         if (r.ok) {
-            entry.available = true;
-            entry.unavailableReason = undefined;
+            markAvailable(entry);
             logger.info(`[Reprobe] ${modelId} UP — promote (was: ${reason || 'n/a'})`);
         } else {
-            // 여전히 down — reason 만 갱신 (available 은 이미 false)
-            entry.unavailableReason = `runtime: ${r.reason || 'reprobe-failed'}`;
+            // 여전히 down — 사유만 새로 적는다. 그사이 프로브가 되살린 것은 내리지 않는다
+            if (entry.available === false) markUnavailable(entry, 'unreachable', `runtime: ${r.reason || 'reprobe-failed'}`);
             logger.debug(`[Reprobe] ${modelId} still DOWN — ${r.reason}`);
         }
     } finally {

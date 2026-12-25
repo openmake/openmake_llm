@@ -142,6 +142,8 @@ export const coreSchemas = {
                 type: 'string', enum: ['chat', 'embedding', 'capability'],
                 description: '서버 모델(local-llm)의 갈래 — 대화·임베딩·기능 전용(음악·이미지 등). 외부 모델과 옛 서버에는 없다',
             },
+            chatCapable: { type: 'boolean', description: '채팅에 쓸 수 있다 — `chatOnly=1` 이 남기는 모델. 옛 서버에는 없다' },
+            roleAssignable: { type: 'boolean', description: '대화형 자리(역할·커스텀 에이전트)에 배정할 수 있다 — `usableOnly=1` 이 남기는 모델. 옛 서버에는 없다' },
             capabilities: { $ref: '#/components/schemas/ModelCapabilities' },
             available: { type: 'boolean', description: 'startup probe 결과 — false 면 UI dimmed' },
             unavailableReason: { type: 'string', description: '비가용 사유의 글 — 한국어이거나 게이트웨이의 원문이다. 화면은 unavailableCode 로 제 언어의 글을 만든다' },
@@ -225,11 +227,10 @@ export const coreSchemas = {
             error: { type: 'string', description: '모델을 정하지 못한 까닭의 한국어 글 — 옛 화면용. 있으면 code 도 있다' },
             code: {
                 type: 'string',
-                enum: [
-                    'CAPABILITY_UNASSIGNED', 'CAPABILITY_DISABLED', 'CAPABILITY_PROVIDER_UNKNOWN', 'CAPABILITY_PROVIDER_NOT_GATEWAY', 'CAPABILITY_KEY_MISSING',
-                    'CAPABILITY_KEY_INACTIVE', 'CAPABILITY_KEY_BUDGET', 'CAPABILITY_LOOKUP_FAILED', 'CAPABILITY_UNSUPPORTED', 'CAPABILITY_CUSTOM_ENDPOINT',
-                ],
-                description: '까닭의 코드 — 화면이 제 언어의 글을 만든다. 모르는 코드면 error 를 보인다',
+                description: '까닭의 코드 — 화면이 제 언어의 글을 만들고, 모르는 코드면 error 를 보인다. 늘어날 수 있어 목록으로 고정하지 않는다 — '
+                    + 'CAPABILITY_UNASSIGNED=배정이 없다 · CAPABILITY_DISABLED=관리자가 기능을 껐다 · CAPABILITY_PROVIDER_UNKNOWN=모르는 제공자 · CAPABILITY_PROVIDER_NOT_GATEWAY=서버가 그 제공자를 부르지 못한다 · '
+                    + 'CAPABILITY_KEY_MISSING=키가 없다 · CAPABILITY_KEY_INACTIVE=키가 꺼져 있다 · CAPABILITY_KEY_BUDGET=서버 키의 토큰 상한을 다 썼다 · CAPABILITY_LOOKUP_FAILED=배정을 읽지 못했다 · '
+                    + 'CAPABILITY_UNSUPPORTED=그 기능에 쓸 수 없다 · CAPABILITY_CUSTOM_ENDPOINT=키의 사용자 지정 주소 때문에 부를 수 없다',
             },
             errorParams: {
                 type: 'object',
