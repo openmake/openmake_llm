@@ -692,14 +692,14 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         expect(await read('/canary/participants')).toMatchObject({ total: 1, participants: [{ user_id: 'u1' }] });
     });
 
-    it('지표는 지금 판의 고지를 본 사용자의 수와 켜져 있는 계정의 수를 준다 — 누구인지는 주지 않는다', async () => {
+    it('지표는 지금 판의 고지를 본 사용자, 그 가운데 수집을 끄지 않은 사용자, 켜져 있는 계정의 수를 준다 — 누구인지는 주지 않는다', async () => {
         await mockPool.query(`UPDATE rsi_collection_prefs SET notice_version = notice_version - 1 WHERE user_id = 'u1'`);
         await mockPool.query(`UPDATE users SET is_active = FALSE WHERE id = 'u2'`);
         await mockPool.query(`UPDATE rsi_collection_prefs SET collecting = FALSE WHERE user_id = 'u3'`);
         await mockPool.query(`INSERT INTO users VALUES ('system', 'system', 'user')`);
         // 수집을 끈 사용자도 고지는 보았다. 로그인할 수 없는 서버 내부 계정은 세지 않는다
-        expect((await read('/metrics')).notice).toEqual({ seen: 2, total_active: 3 });
+        expect((await read('/metrics')).notice).toEqual({ seen: 2, collecting: 1, total_active: 3 });
         await mockPool.query('DELETE FROM rsi_collection_prefs');
-        expect((await read('/metrics')).notice).toEqual({ seen: 0, total_active: 3 });
+        expect((await read('/metrics')).notice).toEqual({ seen: 0, collecting: 0, total_active: 3 });
     });
 });

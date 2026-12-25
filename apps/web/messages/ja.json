@@ -4917,6 +4917,7 @@
       "cycleTokens": "使用トークン / 予算",
       "cycleStarted": "開始",
       "noticeSeen": "お知らせを確認したユーザー",
+      "noticeCollecting": "うち信号の収集をオンにしているユーザー",
       "noticeSeenOf": "{seen} / {total} 人"
     },
     "settings": {

@@ -149,7 +149,7 @@ const metrics = object({
         id: text, trigger: text, status: text, budget_tokens: number, tokens_used: number, started_at: time, completed_at: orNull(time),
     })),
     cycle_blocked: described(orNull(oneOf(V.cycleBlockedBy)), '지금 사이클을 돌릴 수 없는 까닭 — disabled 는 RSI_ENABLED, switched_off 는 RSI_CYCLE_ENABLED 가 꺼진 것이다'),
-    notice: described(object({ seen: count, total_active: count }), '지금 판의 고지를 본 사용자 수와 켜져 있는 계정의 수(서버 내부 계정 제외). 기간과 상관없이 지금의 수다'),
+    notice: described(object({ seen: count, collecting: count, total_active: count }), '지금 판의 고지를 본 사용자 수, 그 가운데 수집을 끄지 않은 수, 켜져 있는 계정의 수(서버 내부 계정 제외). 기간과 상관없이 지금의 수다'),
     canary: object({
         participants: count,
         no_baseline: described(list(oneOf(['chat'])), '기준선을 낼 수 없는 표면 — 채팅 요청 기록(CHAT_REQUESTS_ENABLED)이 꺼져 있으면 chat 이다. 그 표면의 지침은 성공률을 견주지 못하고 안전 규칙에 막힌 호출만 본다'),

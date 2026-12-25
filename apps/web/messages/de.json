@@ -4917,6 +4917,7 @@
       "cycleTokens": "Tokens verbraucht / Budget",
       "cycleStarted": "Gestartet",
       "noticeSeen": "Benutzer, die die Mitteilung bestätigt haben",
+      "noticeCollecting": "Davon mit eingeschalteter Signalerfassung",
       "noticeSeenOf": "{seen} / {total}"
     },
     "settings": {

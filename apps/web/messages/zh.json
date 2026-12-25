@@ -4917,6 +4917,7 @@
       "cycleTokens": "已用令牌 / 预算",
       "cycleStarted": "开始",
       "noticeSeen": "已确认通知的用户",
+      "noticeCollecting": "其中开启信号收集的用户",
       "noticeSeenOf": "{seen} / {total} 人"
     },
     "settings": {
