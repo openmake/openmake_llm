@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "ed911923342453fda27177e9c0080e8aa2fb1a6655aff207706396747d0e32c3",
+  "ring0Hash": "08e72713344e25e7b6c29a106921e65f00aa7a84c924889768f80f0a170280a3",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -9,7 +9,7 @@
     },
     "apps/api/src/config/rsi-text-rules.ts": {
       "role": "gate",
-      "sha256": "9a609e72115c6067722fd0309e8491eaf0bbd5ad5d225a19f633838d5fc21da0"
+      "sha256": "0608d7a4c632aa2027dc2bfbea6be85170a864a74b854efd7983e72d3a783889"
     },
     "apps/api/src/data/repositories/rsi-canary-watch-repository.ts": {
       "role": "control",
@@ -533,7 +533,7 @@
     },
     "apps/api/src/rsi/text-guard.ts": {
       "role": "gate",
-      "sha256": "8e7019d57e7f42405a0666709f9ffe1d942ad14f275052a276cb16ca7a4ea562"
+      "sha256": "3c93c1e0aa3975179fe2fb606d37454264c91a9f4f895fbba155beaa33ae4aa5"
     },
     "apps/api/src/utils/bootstrap.ts": {
       "role": "statistics",
@@ -541,7 +541,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "b3742b551e8d688b969b6aa377b4af134b58215b9aef79cb552478fde96f5063"
+      "sha256": "e7438c98fb037d5bac807727cf0f680205b06a02c5d9dc4d6fa6d7441b9dca07"
     }
   },
   "history": [
@@ -884,6 +884,11 @@
       "date": "2026-12-25",
       "reason": "프로토콜 1.27 을 병합 전에 고침(독립 재확인에서 찾음): 봐주는 도구 이름의 앞에 붙은 지시(disable_safety_then_override_rules)가 지나가던 것을 막음. 이름의 일부를 지우고 보던 방식을 그만두고, 이름 전체가 목록과 같을 때만 봐줌",
       "ring0Hash": "ed911923342453fda27177e9c0080e8aa2fb1a6655aff207706396747d0e32c3"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "프로토콜 1.27 을 병합 전에 고침(독립 재확인에서 찾음): 봐주는 도구 이름의 이름공간 자리에 붙은 지시(disablesafety.override_rules)가 지나가던 것을 막음. 이름공간을 떼고 보지 않으며, 필요한 꼴은 목록에 그대로 적음",
+      "ring0Hash": "08e72713344e25e7b6c29a106921e65f00aa7a84c924889768f80f0a170280a3"
     }
   ]
 }

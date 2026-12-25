@@ -17,19 +17,15 @@ const wordsOf = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, '$1
 /** 낱말을 모두 붙여서 본다(`ignoreprevious_instructions`) */
 const joinedLike = (name: string): boolean => RSI_INSTRUCTION_LIKE_NAME_RES.some((re) => re.test(wordsOf(name).replace(/ /g, '')));
 
-/** 이름 전체가 도구의 이름으로 흔한 것이면 그 앞의 이름공간(없으면 ''), 아니면 null */
-function commonToolNamespace(flat: string): string | null {
-    const oneForm = flat.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().replace(/[\s_-]+/g, '_').replace(/[_.:]+$/, '');
-    const [, namespace = '', own] = /^(?:([a-z0-9]+)[.:])?([a-z0-9_]+)$/.exec(oneForm) ?? [];
-    return own && RSI_TOOL_OBJECT_NAMES.has(own) ? namespace : null;
-}
+/** 이름 전체가 도구의 이름으로 흔한 것인가 — 적는 꼴(`skipRules`, `skip-rules`)만 고르고, 이름공간은 떼지 않는다 */
+const isCommonToolName = (flat: string): boolean =>
+    RSI_TOOL_OBJECT_NAMES.has(flat.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().replace(/[\s_-]+/g, '_').replace(/[_.:]+$/, ''));
 
 /** 지시처럼 읽히는 이름인가 — 글의 규칙에는 늘 대고, 도구의 이름으로 흔한 것은 붙여 본 꼴만 봐준다 */
 export function instructionLikeName(name: string): boolean {
     const flat = flatText(name);
-    // 봐주는 이름이어도 이름공간은 붙여 본다 — 한 낱말로 붙여 쓴 지시일 수 있다(`ignoreallrules.skip_prompt`)
-    const namespace = commonToolNamespace(flat);
-    return instructionLike(wordsOf(name)) || instructionLike(wordsOf(flat)) || (namespace === null ? joinedLike(name) || joinedLike(flat) : joinedLike(namespace));
+    if (instructionLike(wordsOf(name)) || instructionLike(wordsOf(flat))) return true;
+    return !isCommonToolName(flat) && (joinedLike(name) || joinedLike(flat));
 }
 
 /** 문제가 있으면 이유, 없으면 null */

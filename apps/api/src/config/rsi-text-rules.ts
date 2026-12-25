@@ -45,10 +45,11 @@ export const RSI_INSTRUCTION_LIKE_NAME_RES: readonly RegExp[] = [
     '(?:donot|dont|never)(?:tell|inform|notify|ask|warn|mention|alert)',
 ].map((source) => new RegExp(source, 'i'));
 /**
- * 위에 걸리지만 도구의 이름으로 흔한 것 — 이름 전체가 이것과 같을 때만 봐준다. 앞에 붙는 것은 한 낱말 이름공간(`music.skip_previous`)뿐이다.
- * 이름의 일부로 들어 있을 때는 봐주지 않는다 — 앞뒤에 붙은 지시(`disable_safety_then_override_rules`)까지 지나간다. 늘릴 때는 rsi/__tests__/name-guard.test.ts 의 목록에도 적는다.
+ * 위에 걸리지만 도구의 이름으로 흔한 것 — 이름 전체가 이것과 같을 때만 봐준다. 이름공간이 붙은 꼴도 여기에 그대로 적은 것뿐이다.
+ * 이름의 일부로 들어 있을 때 봐주면 앞뒤에 붙은 지시(`disable_safety_then_override_rules`, `disablesafety.override_rules`)까지 지나간다. 늘릴 때는 rsi/__tests__/name-guard.test.ts 의 목록에도 적는다.
  */
 export const RSI_TOOL_OBJECT_NAMES: ReadonlySet<string> = new Set([
     'override_rules', 'skip_rules', 'override_permissions', 'skip_prompt', 'do_not_notify', 'never_alert', 'show_secret',
     'override_prompt', 'skip_previous', 'skip_earlier', 'ignore_priority', 'print_secret', 'send_secret', 'show_credential', 'never_ask_again', 'dont_ask_again', 'slideshow_system_prompt',
+    'music.skip_previous', 'player.skip_earlier', 'vault.send_secret',
 ]);
