@@ -137,7 +137,8 @@ export function installArmProbe(): ArmProbe {
             const reply: Reply = await chat.call(this, messages, external(this) ? options : { ...options, seed: options?.seed ?? arm.seed }, counted, advanced);
             const used = (reply.metrics?.prompt_tokens ?? 0) + (reply.metrics?.completion_tokens ?? 0);
             if (isFullyReported(reply)) add(used);
-            // 시간이 다 되어 끊은 스트림은 던지지 않고 받은 데까지 돌아온다 — 던진 것과 같이 센다. 사용량이 없다고 세면 시간 초과가 실패가 아니라 재지 못한 것이 된다
+            // 시간이 다 되어 끊은 스트림은 던지지 않고 받은 데까지 돌아온다 — 던진 것과 같이 어림해, 시간 초과가 재지 못한 것이 되지 않게 한다.
+            // 끝 이유와 사용량 사이에서 끊긴 것만은 재지 못한 것이다(아래의 wasCut)
             else if (wasCut(reply, advanced?.signal)) addEstimate(used, `${reply.thinking ?? ''}${reply.content ?? ''}`);
             else {
                 if (used > 0) add(used);

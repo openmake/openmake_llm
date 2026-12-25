@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "465913982d961e01c95a92d9c2b81e9e88fe3fc754588808a55ef59bf03e1cdd",
+  "ring0Hash": "87b88215d758b928f8bd5310b895509f4b1032c6bcd8869fbb5d9e5bd495bb15",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -237,7 +237,7 @@
     },
     "apps/api/src/evaluation/rsi/arm-probe.ts": {
       "role": "grader",
-      "sha256": "fa4ce828becfaf4a8a5279148b8bd6e2f4be169944a2e4c0e1e1a5c3fcdadb46"
+      "sha256": "2e353da0e6db7b472e06c5b362fc95d6b8c111b7f5225bc7fcc21e79e9e6d09b"
     },
     "apps/api/src/evaluation/rsi/candidate.ts": {
       "role": "grader",
@@ -361,7 +361,7 @@
     },
     "apps/api/src/evaluation/rsi/paired-runner.ts": {
       "role": "grader",
-      "sha256": "cfacae90494110d0480821b0b7d84c93680129c7fd221ab92397183b917a6f23"
+      "sha256": "1e5fe777f456207404ce266184275078d05cb86ab1e7740387e933396020f578"
     },
     "apps/api/src/evaluation/rsi/pareto.ts": {
       "role": "grader",
@@ -478,7 +478,7 @@
     },
     "apps/api/src/evaluation/rsi/token-estimate.ts": {
       "role": "grader",
-      "sha256": "edae4fb328ce3844cb162e704732ae32d3229c1eebf5049402e93326f50af736"
+      "sha256": "aa12a98d3b233169ddbabcd50960e22339530ebdbfcdeb0799428a7b1fe6c931"
     },
     "apps/api/src/evaluation/tool-selection-evaluator.ts": {
       "role": "grader",
@@ -550,7 +550,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "fb453ee85527de20b649d1e8f75579698d2c96a2e676bb8d104b1204b7da6902"
+      "sha256": "cb3309b0f0861ae29c24f147a59669cdd129922ac8f01b5a3b759b2184397514"
     }
   },
   "history": [
@@ -920,9 +920,14 @@
       "ring0Hash": "a67229eccb464995560537841f8ea9816c1af1242edbbbdff95b3810cb65610b"
     },
     {
-      "date": "2026-12-25",
-      "reason": "토큰 어림을 고정 파일 안으로 옮기고(라우팅용 추정기에 기대지 않는다), 어림한 호출 수를 케이스마다 팔을 나누어 남긴다",
+      "date": "2026-12-26",
+      "reason": "토큰 어림을 고정 파일 안으로 옮기고(라우팅용 추정기에 기대지 않는다), 어림한 호출 수를 케이스마다 팔을 나누어 남긴다(프로토콜 1.31)",
       "ring0Hash": "465913982d961e01c95a92d9c2b81e9e88fe3fc754588808a55ef59bf03e1cdd"
+    },
+    {
+      "date": "2026-12-26",
+      "reason": "끊긴 호출의 어림에서 도구 결과를 모양과 상관없이 올려 세고, 어림한 호출 수가 없는 기록을 이을 때 0 으로 읽는다(프로토콜 1.32)",
+      "ring0Hash": "87b88215d758b928f8bd5310b895509f4b1032c6bcd8869fbb5d9e5bd495bb15"
     }
   ]
 }

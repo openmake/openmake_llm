@@ -13,13 +13,11 @@ const TOKENS_PER_MESSAGE = 4;
 const TOKENS_PER_IMAGE = 1500;
 
 /**
- * JSON 에 곱하는 값 — 글자로 세는 어림은 산문에서는 실제보다 조금 크지만 JSON 에서는 실제의 61% 만 나온다(llm/exact-tokenizer 의 실측).
+ * 도구 정의·도구 호출 인자·도구 결과에 곱하는 값 — 글자로 세는 어림은 산문에서는 실제보다 조금 크지만 JSON 에서는 실제의 61% 만 나온다
+ * (llm/exact-tokenizer 의 실측). 도구 결과는 모양을 가리지 않는다 — 앞에 글이 붙은 JSON·XML·로그를 놓쳐 모자라는 것보다 산문에서 넘치는 쪽이 낫다.
  * base64·hex 처럼 병합되지 않는 글은 이래도 모자랄 수 있다.
  */
-const JSON_FACTOR = 1.7;
-
-/** JSON 으로 시작하는 글 — 도구 결과는 상한에서 잘리므로 끝까지 맞는 JSON 인지는 보지 않는다. "[INFO] …" 같은 로그는 아니다 */
-const STARTS_AS_JSON = /^\s*(?:\{\s*["}]|\[\s*[[{"])/;
+const STRUCTURED_FACTOR = 1.7;
 
 /** 한글·한자·가나·전각 1, ASCII 0.25, 나머지 0.5 에 5% 를 더한다 */
 export function estimateText(text: string): number {
@@ -32,16 +30,16 @@ export function estimateText(text: string): number {
     return Math.ceil(tokens * 1.05);
 }
 
-const estimateJson = (value: unknown): number => Math.ceil(estimateText(typeof value === 'string' ? value : JSON.stringify(value)) * JSON_FACTOR);
+const estimateStructured = (text: string): number => Math.ceil(estimateText(text) * STRUCTURED_FACTOR);
 
 function estimateMessage({ role, content, images, tool_calls }: ChatMessage): number {
     const text = content || '';
     return TOKENS_PER_MESSAGE + (images?.length ?? 0) * TOKENS_PER_IMAGE
-        + (role === 'tool' && STARTS_AS_JSON.test(text) ? estimateJson(text) : estimateText(text))
-        + (tool_calls?.length ? estimateJson(tool_calls) : 0);
+        + (role === 'tool' ? estimateStructured(text) : estimateText(text))
+        + (tool_calls?.length ? estimateStructured(JSON.stringify(tool_calls)) : 0);
 }
 
 /** 보낸 글과 도구 정의, 받은 데까지의 글. 받다 만 도구 호출은 보이지 않아 빠진다 */
 export function estimateCall(messages: readonly ChatMessage[], tools: unknown, received: string): number {
-    return messages.reduce((n, m) => n + estimateMessage(m), 0) + (tools ? estimateJson(tools) : 0) + estimateText(received);
+    return messages.reduce((n, m) => n + estimateMessage(m), 0) + (tools ? estimateStructured(JSON.stringify(tools)) : 0) + estimateText(received);
 }

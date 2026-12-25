@@ -272,7 +272,8 @@ function restore(opts: Pick<PairedRunOptions, 'cases' | 'repeats' | 'resume'>): 
             throw new Error(`끊긴 평가의 기록이 지금 케이스와 맞지 않는다(${counts.key}) — 이어 돌리지 않는다`);
         }
         pairs.set(counts.key, marks);
-        if (counts.runs > 0) outcomes.set(counts.key, counts);
+        // 어림한 호출 수를 적기 전의 기록에는 그 칸이 없다
+        if (counts.runs > 0) outcomes.set(counts.key, { ...counts, baselineEstimatedCalls: counts.baselineEstimatedCalls ?? 0, candidateEstimatedCalls: counts.candidateEstimatedCalls ?? 0 });
     }
     return { outcomes, pairs };
 }
