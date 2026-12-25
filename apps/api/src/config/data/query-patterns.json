@@ -63,7 +63,7 @@
       "patterns": [
         { "source": "(이미지|사진|그림|\\bpicture\\b|\\bimage\\b|\\bphoto\\b)", "flags": "i" },
         { "source": "(보여|봐|보이는|\\blook\\b|\\bsee\\b|\\bshow\\b).*(이미지|사진|그림)", "flags": "i" },
-        { "source": "(\\bocr\\b|텍스트.*추출|extract.*text)", "flags": "i" }
+        { "source": "\\bocr\\b|텍스트.*추출|extract.*text", "flags": "i" }
       ],
       "keywords": [
         "이미지", "사진", "그림", "스크린샷", "캡처", "시각", "비전",

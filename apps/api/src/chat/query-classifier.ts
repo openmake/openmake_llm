@@ -13,6 +13,7 @@
 
 import type { QueryType, QueryClassification } from './model-selector-types';
 import queryPatternsData from '../config/data/query-patterns.json';
+import { compileClassifierRule } from '../utils/in-order-rule';
 import { CONFIDENCE_DIVISORS } from '../config/llm-parameters';
 
 // ============================================================
@@ -49,7 +50,7 @@ interface RawQueryPattern {
 function compileQueryPatterns(raw: RawQueryPattern[]): QueryPattern[] {
     return raw.map((item) => ({
         type: item.type as QueryType,
-        patterns: item.patterns.map((p) => new RegExp(p.source, p.flags)),
+        patterns: item.patterns.map((p) => compileClassifierRule(p.source, p.flags)),
         keywords: item.keywords,
         weight: item.weight,
     }));
