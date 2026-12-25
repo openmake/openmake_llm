@@ -301,3 +301,16 @@ test('생성 중이 아닐 때 떠나면 보던 대화만 적고, 새 대화면 
     await h.cleanup();
   }
 });
+test('로그인 확인의 답이 오기 전에는 기다리는 시간이 지나도 표식을 쓰지 않는다 — 손님으로 열려다 잃지 않는다', async () => {
+  const h = await mountSocket({
+    marker: { sessionId: 's1', streamId: 'st-1', lane: 'tab_1', at: Date.now() }, messages: history,
+    before: () => useAppStore.setState({ authResolved: false, authWaitOver: true }),
+  });
+  try {
+    assert.ok(!h.fetched.some((path) => path.includes('/sessions/s1/')), '아직 열지 않는다');
+    assert.ok(h.dom.window.sessionStorage.getItem(KEY), '표식이 남아 있다');
+    await act(async () => useAppStore.setState({ authResolved: true }));
+    await h.settle(10);
+    assert.equal(useAppStore.getState().currentSessionId, 's1');
+  } finally { useAppStore.setState({ authWaitOver: false }); await h.cleanup(); }
+});
