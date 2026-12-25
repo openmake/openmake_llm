@@ -13554,7 +13554,7 @@
           },
           "roleAssignable": {
             "type": "boolean",
-            "description": "대화형 자리(역할·커스텀 에이전트)에 배정할 수 있다 — `usableOnly=1` 이 남기는 모델. 옛 서버에는 없다"
+            "description": "대화형 자리(역할·커스텀 에이전트)에 배정할 수 있다 — `usableOnly=1` 이 남기는 모델. 서버가 모르는 갈래의 서버 모델은 기본 대화 모델이어도 false 다. 옛 서버에는 없다"
           },
           "capabilities": {
             "$ref": "#/components/schemas/ModelCapabilities"

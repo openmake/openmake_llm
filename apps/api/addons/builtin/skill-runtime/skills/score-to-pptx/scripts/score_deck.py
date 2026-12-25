@@ -340,8 +340,8 @@ def cmd_build(args):
         fail('이 작업 공간에 없는 도구: ' + ', '.join(lost))
     crossed = cross_reading(score)
     if args.draft:
-        if args.out and not inside(args.out):
-            fail('초안은 작업 폴더 안에만 만듭니다 — --out 에 작업 폴더 안의 이름을 주세요')  # 밖의 파일은 지우지 않으므로 초안이 남는다
+        if args.out and not swept(args.out):
+            fail('초안은 작업 폴더 안의, 숨기지 않은 폴더에만 만듭니다 — --out 에 그런 이름을 주세요')  # 훑지 않는 곳의 초안은 정리하지 못하고 남는다
         return build_deck(args, plan, score, played, unconfirmed=score['questions'] + crossed)
     if score['questions'] and not args.answered:
         fail('확신이 없는 마디가 남아 있습니다 — ask_human 으로 묻고 답을 반영한 뒤 unsure 를 지우세요'
@@ -400,6 +400,12 @@ def remember_drafts(*paths):
 
 def inside(path):
     return os.path.realpath(path).startswith(os.path.realpath('.') + os.sep)
+
+
+def swept(path):
+    """draft_like 가 훑는 폴더에 놓이는 이름인가 — 작업 폴더 안이고 숨은 폴더가 아니다. 폴더 링크는 가리키는 곳으로 본다."""
+    folder = os.path.relpath(os.path.realpath(os.path.dirname(path) or '.'), os.path.realpath('.'))
+    return folder == '.' or not any(part.startswith('.') for part in folder.split(os.sep))  # 밖이면 '..' 로 시작한다
 
 
 def is_draft(path):

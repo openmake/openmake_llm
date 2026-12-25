@@ -107,6 +107,8 @@ router.get('/models', optionalAuth, asyncHandler(async (req: Request, res: Respo
         ...localModels.filter(m => m.id !== defaultChat && m.role !== 'chat'),
     ];
 
+    /** 서버가 모르는 갈래의 모델 — 어느 자리에도 배정할 수 없다(slotKindMismatch). 기본 대화 모델이어도 같다 */
+    const unassignable = new Set<string>();
     const models: ModelEntry[] = ordered.map((m): ModelEntry => {
         const caps = capsFor(m.id);
         const ctxNote = m.contextLength
@@ -129,8 +131,9 @@ router.get('/models', optionalAuth, asyncHandler(async (req: Request, res: Respo
                 streaming: caps.streaming,
             },
         };
+        if (!knownKind) unassignable.add(entry.modelId);
         if (!knownKind && m.id !== defaultChat) {
-            // 어느 자리에 골라도 저장이 거절된다(slotKindMismatch) — 고르기 전에 알린다. 기본 대화 모델은 배정 없이도 대화에 쓰이므로 뺀다
+            // 고르기 전에 알린다. 기본 대화 모델은 배정 없이도 대화에 쓰이므로 쓸 수 없다고 하지 않는다
             markUnavailable(entry, 'unsupported_kind', UNSUPPORTED_KIND_REASON);
         } else if (m.available === false) {
             entry.available = false;
@@ -227,7 +230,7 @@ router.get('/models', optionalAuth, asyncHandler(async (req: Request, res: Respo
     const usableOnly = req.query.usableOnly === '1' || req.query.forRoleAssignment === '1';
     const chatOnly = req.query.chatOnly === '1';
     // 두 판정을 모델마다 함께 싣는다 — 화면이 목록을 한 번만 받아 셋(전체·채팅·역할)을 만들 수 있게.
-    const marked = models.map((m): ModelEntry => ({ ...m, chatCapable: isChatCapableModel(m), roleAssignable: isRoleAssignableModel(m) }));
+    const marked = models.map((m): ModelEntry => ({ ...m, chatCapable: isChatCapableModel(m), roleAssignable: !unassignable.has(m.modelId) && isRoleAssignableModel(m) }));
     const listed = marked.filter((m) => (usableOnly ? m.roleAssignable : !chatOnly || m.chatCapable));
     // fields=basic — 고르는 화면이 쓰지 않는 필드를 뺀다(외부 키가 많으면 모델이 수백 개다). 기본 응답은 그대로다.
     const outModels = req.query.fields === 'basic'

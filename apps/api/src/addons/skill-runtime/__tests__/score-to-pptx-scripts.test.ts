@@ -497,10 +497,10 @@ print(json.dumps(out, ensure_ascii=False))
         expect(passed.text).toContain('초안을 지웠습니다: out/노래-초안-미리보기.png, out/노래-초안.pptx');
     });
 
-    it('초안은 작업 폴더 밖에 만들지 않는다 — 정리할 수 없는 파일이 남는다', () => {
-        for (const out of ['../밖', '바깥/밖']) {
-            const [, refused] = play([{ run: ['plan'] }, { link: '바깥', to: '..' }, { run: ['build', '--draft', '--out', out] }]);
-            expect(refused).toMatchObject({ code: 1, outside: [], text: expect.stringContaining('작업 폴더 안의 이름') });
+    it('초안은 작업 폴더 밖이나 숨은 폴더에 만들지 않는다 — 정리할 수 없는 파일이 남는다', () => {
+        for (const out of ['../밖', '바깥/밖', '.숨김/안', 'out/.숨김/안', '.score/안', '보임/안']) {
+            const [, refused] = play([{ run: ['plan'] }, { link: '바깥', to: '..' }, { link: '보임', to: '.score' }, { run: ['build', '--draft', '--out', out] }]);
+            expect(refused).toMatchObject({ code: 1, outside: [], text: expect.stringContaining('숨기지 않은 폴더에만') });
         }
         const [, made] = play([{ run: ['plan'] }, { run: ['build', '--draft', '--out', './안'] }]);
         expect(made).toMatchObject({ code: 0, files: ['안-초안-미리보기.png', '안-초안.pptx'] });

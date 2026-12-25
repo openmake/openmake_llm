@@ -26,6 +26,12 @@ function ratioInRange(key: string, fallback: number, min: number, max: number): 
     return used;
 }
 
+/** 마무리 턴 전환 토큰 비율 — 설명은 AGENT_TASK_LIMITS.TOKEN_SOFT_RATIO */
+const TOKEN_SOFT_RATIO = parseFloat(process.env.AGENT_TASK_TOKEN_SOFT_RATIO || '') || 0.7;
+/** 산출 안내와 마무리 턴 사이에 남기는 최소 간격, 그리고 그 간격을 둔 산출 안내 비율의 상한(1 이상으로 연 마무리 비율에서도 0.9 를 넘지 않는다) */
+const DELIVER_FIRST_GAP = 0.05;
+const DELIVER_FIRST_MAX = Math.min(0.9, Math.max(0, Number((TOKEN_SOFT_RATIO - DELIVER_FIRST_GAP).toFixed(2))));
+
 /**
  * 응답 스크립트 순수성 교정 (2026-08-02) — 한글 문장에 섞인 한자·가나를 후단에서 교정.
  * 프롬프트 강화로는 혼입률이 내려가지 않아(A/B 45% 유지) 후단 교정으로 처리한다.
@@ -303,12 +309,13 @@ export const AGENT_TASK_LIMITS = {
      * 상한을 넘겨, 정리시키려던 턴에서 오히려 산출 없이 종료될 수 있다.
      * 완료 작업 실측(30일) p95 538K·최대 618K 가 700K 아래라 정상 작업은 이 경계에 닿지 않는다.
      */
-    TOKEN_SOFT_RATIO: parseFloat(process.env.AGENT_TASK_TOKEN_SOFT_RATIO || '') || 0.7,
+    TOKEN_SOFT_RATIO,
     /** 산출 턴 — 토큰·턴·시간 가운데 하나라도 상한의 이 비율을 넘으면 도구를 그대로 둔 채 "산출물 파일부터 만들어 두라" 고 한 번 알린다.
      *  마무리 턴은 도구가 없어 그때는 이미 파일을 만들 수 없다(2026-12-25 운영: 악보→PPTX 작업이 읽기만 되풀이하다 마무리 턴에 들어가
      *  산출물 없이 끝났다). 토큰만 보지 않는 이유: 캐시 적중분을 낮게 세면(CACHED_TOKEN_WEIGHT) 턴 상한이 먼저 닿는다.
-     *  TOKEN_SOFT_RATIO 보다 낮아야 뜻이 있다. 0 이면 끔, 0.9 까지만 받는다(더 높으면 마무리 턴이 먼저 와서 알리지 못한다). AGENT_TASK_DELIVER_FIRST_RATIO 로 오버라이드(기본 0.55) */
-    DELIVER_FIRST_RATIO: ratioInRange('AGENT_TASK_DELIVER_FIRST_RATIO', 0.55, 0, 0.9),
+     *  0 이면 끔. TOKEN_SOFT_RATIO 보다 DELIVER_FIRST_GAP 만큼 낮은 값까지만 쓴다(그보다 높으면 토큰이 닿았을 때 마무리 턴이 먼저 와서 알리지 못한다).
+     *  AGENT_TASK_DELIVER_FIRST_RATIO 로 오버라이드(기본 0.55 — 마무리 비율을 낮추면 함께 내려간다) */
+    DELIVER_FIRST_RATIO: ratioInRange('AGENT_TASK_DELIVER_FIRST_RATIO', Math.min(0.55, DELIVER_FIRST_MAX), 0, DELIVER_FIRST_MAX),
     /** 검색류 도구 호출 횟수 하드 상한 — 초과 시 다음 턴부터 검색 도구를 제거해 강제 종합.
      *  AGENT_MAX_SEARCH_CALLS 환경변수로 오버라이드 가능 (기본 5). */
     MAX_SEARCH_CALLS: parseInt(process.env.AGENT_MAX_SEARCH_CALLS || '5', 10),

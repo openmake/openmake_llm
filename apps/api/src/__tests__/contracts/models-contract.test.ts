@@ -144,7 +144,7 @@ describe('Models 응답 계약', () => {
             const all = await list({});
             expect(all.map((m) => [m.modelId, m.chatCapable, m.roleAssignable])).toEqual([
                 ['local-llm:test-model', true, true], ['local-llm:down-model', true, true], ['local-llm:small-8b', true, false],
-                ['local-llm:bge-m3', false, false], ['local-llm:acestep-v15-xl-turbo', false, false], ['local-llm:odd-model', true, true],
+                ['local-llm:bge-m3', false, false], ['local-llm:acestep-v15-xl-turbo', false, false], ['local-llm:odd-model', true, false],
                 ['gemini:gemini-2.5-flash', true, true],
             ]);
             expect(await list({ chatOnly: '1' })).toEqual(all.filter((m) => m.chatCapable));
@@ -204,9 +204,11 @@ describe('Models 응답 계약', () => {
         try {
             expect(await odd()).toMatchObject(refused);
             mockDefaultChat = 'odd-model';
-            expect(await odd()).toMatchObject({ available: false, unavailableReason: 'HTTP 400', unavailableCode: 'unreachable' });
+            // 기본 대화 모델은 대화에 쓸 수 있지만 배정은 여전히 거절된다
+            expect(await odd()).toMatchObject({ available: false, unavailableReason: 'HTTP 400', unavailableCode: 'unreachable', chatCapable: true, roleAssignable: false });
             Object.assign(entry, { available: undefined, unavailableReason: undefined, unavailableCode: undefined });
             expect(await odd()).not.toHaveProperty('available');
+            expect(await odd()).toMatchObject({ chatCapable: true, roleAssignable: false });
         } finally {
             mockDefaultChat = 'test-model';
             Object.assign(entry, { available: undefined, unavailableReason: undefined, unavailableCode: undefined });
