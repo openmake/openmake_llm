@@ -14,7 +14,14 @@ import SettingsPage from '../../apps/web/app/(workspace)/settings/settings-scree
 import { ServedModelBadge } from '../../apps/web/components/chat/served-model-badge';
 import { ModelAssignmentsSection } from '../../apps/web/components/settings/model-assignments-section';
 import { RoleModelFallbackRow } from '../../apps/web/components/settings/role-model-fallback-row';
+import { AdminGuard } from '../../apps/web/components/admin-guard';
+import { CommandPalette } from '../../apps/web/components/command-palette';
 import { ConfirmHost } from '../../apps/web/components/confirm-host';
+import { ExtensionsWorkspace } from '../../apps/web/components/extensions/extensions-workspace';
+import { InstallPage } from '../../apps/web/components/install/install-page';
+import { syncAuthFromServer } from '../../apps/web/lib/auth-sync';
+import { CLIENT_TIMING } from '../../apps/web/lib/config';
+import { readMyPreferences, saveMyPreferences } from '../../apps/web/lib/my-preferences';
 import { Sidebar } from '../../apps/web/components/sidebar';
 import { useAppStore } from '../../apps/web/lib/store';
 import ko from '../../apps/web/messages/ko.json';
@@ -151,4 +158,143 @@ test('설정 — 채팅 모델 목록은 기본 모델을 고르는 탭에서만
       assert.deepEqual(reads(v, /\/api\/models\?chatOnly/), expected, tab);
     } finally { await v.cleanup(); }
   }
+});
+
+test('명령 팔레트 — 확인 전에 열어도 최근 대화를 묻지 않고, 끝나면 한 번 받는다', async () => {
+  const v = await opened(<CommandPalette />);
+  try {
+    await act(async () => { useAppStore.getState().setCommandPaletteOpen(true); });
+    await v.settle(20);
+    assert.ok(!!v.window.document.querySelector('[role="dialog"], dialog'), '열림');
+    assert.deepEqual(reads(v, /\/api\/chat/), {});
+    await resolved(v, USER);
+    await v.until(() => v.text().includes('분기 보고서'), '최근 대화');
+    assert.deepEqual(reads(v, /\/api\/chat\/conversations/), { 'chat/conversations?excludeHidden=true': 1 });
+  } finally { useAppStore.getState().setCommandPaletteOpen(false); await v.cleanup(); }
+});
+
+/** 답을 기다리는 시간을 줄여(또는 0 으로) 로그인 확인을 매단다 — 끝내는 함수를 돌려준다 */
+async function hanging(waitMs: number, node: ReactNode, run: (v: View, finish: () => Promise<void>) => Promise<void>): Promise<void> {
+  const wait = CLIENT_TIMING.AUTH_SYNC_WAIT_MS;
+  let answer: (r: Response) => void = () => {};
+  const v = await opened(node, '', {
+    'GET /api/auth/me': () => new Promise<Response>((done) => { answer = done; }), 'GET /api/users/me/agents': () => ok({ agents: [] }),
+  });
+  try {
+    Object.assign(CLIENT_TIMING, { AUTH_SYNC_WAIT_MS: waitMs });
+    const checking = syncAuthFromServer();
+    await v.settle(10);
+    await run(v, async () => {
+      await act(async () => { answer(ok({ user: { id: 'u1', email: USER.email, username: USER.name, role: 'admin' } })); assert.equal(await checking, true); });
+    });
+  } finally { Object.assign(CLIENT_TIMING, { AUTH_SYNC_WAIT_MS: wait }); await v.cleanup(); }
+}
+
+test('로그인 확인이 매달리면 잠시 뒤 목록을 손님으로 채우고, 늦은 답은 오는 대로 반영한다', async () => {
+  await hanging(40, <><Sidebar /><HistoryPage /></>, async (v, finish) => {
+    assert.deepEqual(reads(v, /\/api\/chat/), {}, '아직 기다린다');
+    await v.until(() => v.text().includes('분기 보고서') && !v.text().includes(ko.history.loading), '손님으로 채움');
+    assert.equal(useAppStore.getState().auth.currentUser, null);
+    await finish();
+    await v.until(() => reads(v, /\/api\/chat\/folders/)['chat/folders'] === 1, '내 폴더');
+    assert.equal(useAppStore.getState().auth.currentUser?.id, 'u1');
+  });
+});
+
+test('기다리는 시간이 지나도 권한과 로그인은 답이 온 뒤에 판정한다 — 관리자에게 권한 없음을, 로그인한 사람에게 로그인을 권하지 않는다', async () => {
+  const { denied } = ko.admin.guard;
+  await hanging(20, <><AdminGuard><p>관리 화면</p></AdminGuard><InstallPage /><ExtensionsWorkspace /></>, async (v, finish) => {
+    await v.until(() => useAppStore.getState().authWaitOver, '기다림 끝');
+    await v.settle(20);
+    assert.equal(useAppStore.getState().authResolved, false);
+    for (const text of [denied, '관리 화면', ko.install.signInFirst]) assert.ok(!v.text().includes(text), text);
+    assert.ok(!v.window.document.querySelector('a[href*="/login"]'), '로그인 링크');
+    await finish();
+    await v.until(() => v.text().includes('관리 화면'), '관리자');
+    assert.ok(!v.text().includes(denied));
+  });
+});
+
+test('기다리는 시간이 0 이면 끈 것이다 — 답이 올 때까지 목록도 기다린다', async () => {
+  assert.equal(CLIENT_TIMING.AUTH_SYNC_WAIT_MS, 5000, '정하지 않으면 5초');
+  await hanging(0, <Sidebar />, async (v, finish) => {
+    await v.settle(60);
+    assert.deepEqual(reads(v, /\/api\/chat/), {});
+    await finish();
+    await v.until(() => v.text().includes('분기 보고서'), '최근 대화');
+  });
+});
+
+test('설정의 모델 탭 — 로그인 확인과 함께 열려도 내 설정을 한 번만 받는다', async () => {
+  const v = await opened(<SettingsPage />, 'tab=model', { 'GET /api/auth/me': () => ok({ user: { id: 'u1', email: USER.email, username: USER.name, role: 'user' } }) });
+  try {
+    await act(async () => { await syncAuthFromServer(); });
+    await v.until(() => !!v.window.document.querySelector('#role-model-fallback:not([disabled])'), '모델 바꿈 설정');
+    await v.settle(30);
+    assert.deepEqual(reads(v, /preferences/), { 'users/me/preferences': 1 });
+  } finally { await v.cleanup(); }
+});
+
+test('답변 모델이 실패했을 때의 설정 — 읽기 전에는 잠그고 기본값을 말하지 않는다', async () => {
+  const v = await opened(<RoleModelFallbackRow />, '', { 'GET /api/users/me/preferences': () => ok({ preferences: {}, roleModelFallback: { default: 'never', orgMin: null } }) });
+  const select = () => v.window.document.querySelector<HTMLSelectElement>('#role-model-fallback')!;
+  const s = ko.modelSwitch.setting;
+  try {
+    assert.equal(select().disabled, true);
+    assert.ok(!v.text().includes(s.default.replace('{mode}', s.ask)));
+    await resolved(v, USER);
+    await v.until(() => !select().disabled, '열림');
+    assert.ok(v.text().includes(s.default.replace('{mode}', s.never)));
+  } finally { await v.cleanup(); }
+});
+
+test('내 설정 — 가는 중인 읽기는 같은 사람끼리만 나누고, 저장한 뒤에는 새로 읽는다', async () => {
+  const answers: Array<(r: Response) => void> = [];
+  const v = await opened(<div />, '', {
+    'GET /api/users/me/preferences': () => new Promise<Response>((done) => { answers.push(done); }),
+    'PUT /api/users/me/preferences': () => ok({}),
+  });
+  const gets = () => reads(v, /preferences/)['users/me/preferences'] ?? 0;
+  const body = (n: number) => ok({ preferences: { n } });
+  try {
+    const both = Promise.all([readMyPreferences('u1'), readMyPreferences('u1')]);
+    const other = readMyPreferences('u2');
+    const old = readMyPreferences('u2');
+    await v.settle(5);
+    assert.equal(gets(), 2);
+    await saveMyPreferences({ n: 3 });
+    const fresh = readMyPreferences('u2');
+    await v.settle(5);
+    assert.equal(gets(), 3, '저장하기 전에 떠난 읽기는 나눠 쓰지 않는다');
+    answers.forEach((done, i) => done(body(i + 1)));
+    assert.deepEqual((await both).map((x) => x?.preferences.n), [1, 1]);
+    assert.deepEqual([(await other)?.preferences.n, (await old)?.preferences.n, (await fresh)?.preferences.n], [2, 2, 3]);
+    const again = readMyPreferences('u2');
+    await v.settle(5);
+    assert.equal(gets(), 4, '답이 온 뒤에는 새로 읽는다');
+    answers.at(-1)!(body(4));
+    assert.equal((await again)?.preferences.n, 4);
+  } finally { await v.cleanup(); }
+});
+
+test('내 설정 — 저장하기 전, 저장하는 동안, 저장한 뒤의 읽기는 서로 나눠 쓰지 않는다', async () => {
+  const gets: Array<(r: Response) => void> = [];
+  let saved: (r: Response) => void = () => {};
+  const v = await opened(<div />, '', {
+    'GET /api/users/me/preferences': () => new Promise<Response>((done) => { gets.push(done); }),
+    'PUT /api/users/me/preferences': () => new Promise<Response>((done) => { saved = done; }),
+  });
+  try {
+    const before = readMyPreferences('u1');
+    const saving = saveMyPreferences({ n: 1 });
+    const during = readMyPreferences('u1');
+    await v.settle(5);
+    assert.equal(gets.length, 2);
+    saved(ok({}));
+    await saving;
+    const after = readMyPreferences('u1');
+    await v.settle(5);
+    gets.forEach((done, n) => done(ok({ preferences: { n } })));
+    assert.deepEqual((await Promise.all([before, during, after])).map((x) => x?.preferences.n), [0, 1, 2]);
+  } finally { await v.cleanup(); }
 });

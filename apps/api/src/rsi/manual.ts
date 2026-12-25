@@ -24,7 +24,7 @@ import type { TransactionClient } from '../data/retry-wrapper';
 import { AppError, AuthorizationError } from '../utils/error-handler';
 import { createLogger } from '../utils/logger';
 import { authorTag } from './author-tag';
-import { candidateHash, type CritiqueResult, type ProposableKind } from './candidate-types';
+import { candidateHash, rejectionHashes, type CritiqueResult, type ProposableKind } from './candidate-types';
 import { itemMaxBytes, kindDelivered } from './client-limits';
 import { rsiConflict } from './conflict';
 import type { EvidenceSurface } from './evidence-types';
@@ -111,7 +111,7 @@ export async function submitManualCandidate(pool: Pool, p: ManualProposal & { by
     const repo = new RsiManualRepository(pool);
     const limits = { maxPending: RSI_PROPOSAL.MAX_PENDING, maxOpenPerScope: RSI_PROPOSAL.MAX_OPEN_PER_SCOPE };
     // 물린 글은 같은 글의 후보가 남아 있기도 하다 — "이미 있다" 보다 "이미 물렸다" 가 맞는 까닭이다
-    if (await new RsiRejectionRepository(pool).has(draft.candidateHash)) throw refusal(['rejected_before'], '이미 물린 글입니다. 띄어쓰기나 문장부호만 고친 것도 같은 글로 봅니다');
+    if (await new RsiRejectionRepository(pool).has(rejectionHashes(content))) throw refusal(['rejected_before'], '이미 물린 글입니다. 띄어쓰기나 문장부호만 고친 것도 같은 글로 봅니다');
     const saved = await critiqueOnce(pool, draft.candidateHash, { by: p.by, ...deps }, async (critique) => {
         const full = await repo.blockedBy(draft, limits);
         if (full) throw blocked(full);

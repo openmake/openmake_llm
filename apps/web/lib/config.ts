@@ -12,6 +12,11 @@ function envNum(v: string | undefined, d: number): number {
   return Number.isFinite(n) && n > 0 ? n : d;
 }
 
+/** 0 이 "끄기"인 설정 — envNum 은 0 을 기본값으로 되돌린다 */
+function envNumOrOff(v: string | undefined, d: number): number {
+  return v?.trim() && Number(v) === 0 ? 0 : envNum(v, d);
+}
+
 const WS_LIVENESS_TIMEOUT_MS = envNum(process.env.NEXT_PUBLIC_WS_LIVENESS_TIMEOUT_MS, 10_000);
 
 export const CLIENT_TIMING = {
@@ -38,6 +43,8 @@ export const CLIENT_TIMING = {
   AUTH_SYNC_RETRY_MAX_MS: envNum(process.env.NEXT_PUBLIC_AUTH_SYNC_RETRY_MAX_MS, 10_000),
   /** 위 재시도 최대 횟수 — 기본값이면 약 1분 동안 다시 묻는다 */
   AUTH_SYNC_RETRY_LIMIT: envNum(process.env.NEXT_PUBLIC_AUTH_SYNC_RETRY_LIMIT, 9),
+  /** 로그인 확인의 답을 이만큼(ms) 기다려도 없으면 우선 손님으로 목록을 채운다 — 늦은 답은 오는 대로 반영한다. 0 이면 끝까지 기다린다 */
+  AUTH_SYNC_WAIT_MS: envNumOrOff(process.env.NEXT_PUBLIC_AUTH_SYNC_WAIT_MS, 5000),
   /** WebSocket 재연결 backoff 상한(ms) */
   WS_RECONNECT_MAX_MS: envNum(process.env.NEXT_PUBLIC_WS_RECONNECT_MAX_MS, 10_000),
   /** WebSocket 생존 확인 — 마지막 수신 뒤 이만큼 조용하면 앱 ping(ms). half-open 소켓을 onclose 보다 먼저 알아챈다 */

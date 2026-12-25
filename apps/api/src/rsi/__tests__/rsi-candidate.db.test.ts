@@ -122,8 +122,9 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
     it('도구 이름은 식별자 모양만 주고, 같은 범위의 열린 후보 수를 함께 준다. 후보가 된 루브릭은 다시 나오지도, 물리지도 못한다', async () => {
         const first = await rubricBy(['u1', 'u2']);
         const second = await rubricBy(['u1', 'u2'], { tool: '이상한 도구 이름' });
+        const named = await rubricBy(['u1', 'u2'], { tool: 'server::list.items-2', scopeId: 'other' });
         await candidates.insert(record(first), 90);
-        expect((await list()).map((r) => [r.id, r.tools, r.open_in_scope])).toEqual([[second, [], 1]]);
+        expect((await list()).map((r) => [r.id, r.tools, r.open_in_scope])).toEqual([[second, [], 1], [named, ['server::list.items-2'], 0]]);
         expect(await rubrics.review(first, 'rejected')).toBe('conflict');
         expect(await candidates.countPending()).toBe(1);
     });
@@ -197,13 +198,13 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
             const c = await candidates.insert(record(id, { ...agent, content, ...over }), 90);
             await pool.query('UPDATE rsi_candidates SET status = $2 WHERE id = $1', [c, status]);
         };
-        await put('쓰는 중', 'active');
+        await put('쓰는 중', 'active', { kind: 'tool_guide', target: 'bash' });
         await put('물림', 'rejected');
         await put('만료', 'expired');
         await put('다른 범위', 'active', { scopeId: 'other' });
         await pool.query(`INSERT INTO agent_prompt_suggestions (id, agent_id, suggestion, status) VALUES ('a', 'writer', '옛 지침', 'approved'), ('b', 'writer', '승인 전', 'pending'), ('c', 'other', '남의 것', 'approved')`);
-        expect((await candidates.listNearby({ ...agent, limit: 10 })).map((n) => [n.ref, n.content, n.in_force]))
-            .toEqual([['candidate:1', '쓰는 중', true], ['candidate:2', '물림', false], ['f2:a', '옛 지침', true]]);
+        expect((await candidates.listNearby({ ...agent, limit: 10 })).map((n) => [n.ref, n.kind, n.target, n.content, n.in_force]))
+            .toEqual([['candidate:1', 'tool_guide', 'bash', '쓰는 중', true], ['candidate:2', 'prompt', null, '물림', false], ['f2:a', null, null, '옛 지침', true]]);
         expect(await candidates.listNearby({ ...agent, scopeType: 'model', limit: 10 })).toEqual([]);
     });
 
@@ -211,11 +212,11 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         const rejections = new RsiRejectionRepository(pool);
         const rubricId = await rubricBy(['u1', 'u2']);
         const c = record(rubricId);
-        expect(await rejections.has(c.candidateHash)).toBe(false);
+        expect(await rejections.has([hash(), c.candidateHash])).toBe(false);
         await rejections.record({ ...c, stage: 'critic', reasons: ['overfit'], snapshot: { matched: [] } });
         await rejections.record({ ...c, stage: 'gate', reasons: ['sealed'], snapshot: {} });
         await pool.query('DELETE FROM rsi_rubrics');
-        expect(await rejections.has(c.candidateHash)).toBe(true);
+        expect(await rejections.has([hash(), c.candidateHash])).toBe(true);
         expect((await rejections.list(10)).map((r) => [r.stage, r.reasons, r.rubric_id, r.gate_snapshot])).toEqual([['critic', ['overfit'], rubricId, { matched: [] }]]);
         await expect(rejections.record({ ...c, candidateHash: hash(), stage: 'admin', reasons: [], snapshot: {} })).rejects.toThrow(/check/i);
         await pool.query(sql('rollbacks/247_rsi_rejections.sql'));

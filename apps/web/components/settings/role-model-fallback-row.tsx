@@ -8,9 +8,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
-import type { ApiSuccess } from "@openmake/shared-types";
 import { NativeSelect } from "@/components/ui/primitives";
-import { ApiClient } from "@/lib/api-client";
+import { readMyPreferences, saveMyPreferences } from "@/lib/my-preferences";
 import { useAppStore } from "@/lib/store";
 import { useViewerKnown } from "@/lib/use-viewer-known";
 import { cn } from "@/lib/utils";
@@ -30,11 +29,6 @@ export function isModeAllowed(mode: RoleModelFallbackMode, orgMin: RoleModelFall
   return !orgMin || STRICTNESS[mode] >= STRICTNESS[orgMin];
 }
 
-interface PreferencesResponse {
-  preferences: Record<string, unknown>;
-  roleModelFallback?: { default: string; orgMin: string | null };
-}
-
 export function RoleModelFallbackRow() {
   const t = useTranslations("modelSwitch.setting");
   const tSettings = useTranslations("settings");
@@ -45,7 +39,7 @@ export function RoleModelFallbackRow() {
   const query = useQuery({
     queryKey: ["preferences", "roleModelFallback", currentUserId ?? "guest"],
     enabled: viewerKnown,
-    queryFn: async () => (await ApiClient.get<ApiSuccess<PreferencesResponse>>("/api/users/me/preferences"))?.data ?? null,
+    queryFn: () => readMyPreferences(currentUserId ?? "guest"),
   });
   const [picked, setPicked] = useState<RoleModelFallbackMode | null>(null);
   const [saving, setSaving] = useState(false);
@@ -65,7 +59,7 @@ export function RoleModelFallbackRow() {
     setSavedAt(null);
     setSaveError(null);
     try {
-      await ApiClient.put("/api/users/me/preferences", { roleModelFallback: mode });
+      await saveMyPreferences({ roleModelFallback: mode });
       setSavedAt(new Date().toLocaleTimeString(bcp47));
       void query.refetch();
     } catch (e) {
@@ -84,7 +78,7 @@ export function RoleModelFallbackRow() {
           id="role-model-fallback"
           className={`w-auto ${SELECT_MIN_WIDTH_CLASS}`}
           value={shown}
-          disabled={saving || query.isLoading}
+          disabled={saving || query.isPending}
           onChange={(e) => { if (isMode(e.target.value)) void save(e.target.value); }}
         >
           {ROLE_MODEL_FALLBACK_MODES.map((m) => (
@@ -93,7 +87,7 @@ export function RoleModelFallbackRow() {
         </NativeSelect>
       </div>
       <p className="text-xs text-muted">{t("hint")}</p>
-      {!ownMode && !picked && !query.isLoading && <p className="text-xs text-muted">{t("default", { mode: t(defaultMode) })}</p>}
+      {!ownMode && !picked && !query.isPending && <p className="text-xs text-muted">{t("default", { mode: t(defaultMode) })}</p>}
       {orgMin && <p className="text-xs text-muted">{t("orgMin", { mode: t(orgMin) })}</p>}
       {(saving || savedAt) && (
         <p className={cn("text-xs", saving ? "text-muted" : "text-success")} role="status">

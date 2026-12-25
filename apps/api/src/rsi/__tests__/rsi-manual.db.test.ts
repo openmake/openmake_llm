@@ -39,12 +39,14 @@ import { RSI_CANARY_STAGE_ORDER, RSI_EVIDENCE, RSI_MANUAL, RSI_PROPOSAL } from '
 import { RSI_GATE_VERSION } from '../../config/rsi-gate';
 import * as auditChain from '../../data/audit-chain';
 import { RsiPromotionRepository } from '../../data/repositories/rsi-promotion-repository';
+import { RsiRejectionRepository } from '../../data/repositories/rsi-rejection-repository';
 import { RsiRubricRepository } from '../../data/repositories/rsi-rubric-repository';
 import { withBoundary } from '../../prompts/rsi-proposal';
 import rsiAdminRouter from '../../routes/rsi-admin.routes';
 import { clearGlobalRolesCache } from '../../services/model-role-resolver';
 import { errorHandler } from '../../utils/error-handler';
 import { authorTag } from '../author-tag';
+import { rejectionHashes } from '../candidate-types';
 import { cycleBlockedBy } from '../cycle';
 import { createEvidenceTick } from '../evidence-scheduler';
 import { readRing0Hash } from '../gate-runner';
@@ -242,6 +244,21 @@ const models = (of: (role: string) => string) => jest.spyOn(modelRoles, 'getMode
         expect(await act(id, 'reject')).toEqual([200, null]);
         expect(await refusedBy({})).toEqual([409, 'RSI_REJECTED_BEFORE', ['rejected_before']]);
         expect(await count('rsi_candidates')).toBe(1);
+    });
+
+    it('글에 도구 이름을 붙이기 전의 방식으로 물린 도구 안내도 이미 물린 글이다', async () => {
+        const content = `bash 도구를 쓸 때: ${WRITTEN.text}\n적용하지 않는 경우: ${WRITTEN.boundary}`;
+        const { type: scopeType, id: scopeId } = WRITTEN.scope;
+        const guide = { kind: 'tool_guide', surface: WRITTEN.surface, scopeType, scopeId, target: 'bash', replaces: '', content } as Parameters<typeof rejectionHashes>[0];
+        const [now, before] = rejectionHashes(guide);
+        expect(before).not.toBe(now);
+        await new RsiRejectionRepository(mockPool).record({ ...guide, candidateHash: before, rubricId: null, stage: 'critic', reasons: ['duplicate'], snapshot: {} });
+        expect(await refusedBy({ kind: 'tool_guide', target: 'bash' })).toEqual([409, 'RSI_REJECTED_BEFORE', ['rejected_before']]);
+        // 같은 글의 후보가 남아 있어도 까닭은 "이미 있다" 가 아니라 "이미 물렸다" 다
+        await mockPool.query('DELETE FROM rsi_rejections');
+        await write({ kind: 'tool_guide', target: 'bash' });
+        await new RsiRejectionRepository(mockPool).record({ ...guide, candidateHash: before, rubricId: null, stage: 'critic', reasons: ['duplicate'], snapshot: {} });
+        expect(await refusedBy({ kind: 'tool_guide', target: 'bash' })).toEqual([409, 'RSI_REJECTED_BEFORE', ['rejected_before']]);
     });
 
     it('두 번 눌러도 하나만 생기고, 기다리는 후보와 한 범위의 자리가 차면 막힌다', async () => {
