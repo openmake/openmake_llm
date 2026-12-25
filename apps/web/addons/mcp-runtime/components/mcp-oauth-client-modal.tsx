@@ -117,7 +117,7 @@ export function McpOAuthClientModal({ catalogId, name, onClose }: { catalogId: s
       <div ref={trapRef} role="dialog" aria-modal="true" aria-label={t("title", { name })} tabIndex={-1}
         className="relative mx-4 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-surface p-6 shadow-xl outline-none"
         onClick={(ev) => ev.stopPropagation()}>
-        <button onClick={onClose} className="absolute right-4 top-4 text-faint hover:text-fg" aria-label={t("close")}>
+        <button onClick={onClose} className="absolute right-4 top-4 text-muted hover:text-fg" aria-label={t("close")}>
           <X className="h-4 w-4" />
         </button>
         <h2 className="mb-1 text-base font-semibold text-fg">{t("title", { name })}</h2>

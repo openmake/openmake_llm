@@ -589,12 +589,12 @@ function AgentTaskCard({ task, approvals, taskId }: { task: AgentTaskState; appr
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-3">
               <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${pct}%` }} />
             </div>
-            <span className="shrink-0 font-mono text-[11px] tabular-nums text-faint">{pct}% · {t("agentTask.turn", { turn: task.currentTurn ?? 0 })}</span>
+            <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted">{pct}% · {t("agentTask.turn", { turn: task.currentTurn ?? 0 })}</span>
           </div>
         )}
         {/* 현재 단계(4-5 실시간 스트림) — 실행 중일 때 방금 수행한 스텝을 라이브 표시. */}
         {showProgress && task.lastStep && (
-          <p className="truncate font-mono text-[11px] text-faint">
+          <p className="truncate font-mono text-[11px] text-muted">
             {task.lastStep.toolName
               ? <><Wrench className="mr-1 inline h-3 w-3 align-[-1px]" />{task.lastStep.toolName}</>
               : <><Pencil className="mr-1 inline h-3 w-3 align-[-1px]" />{stepName(task.lastStep.stepType)}</>}

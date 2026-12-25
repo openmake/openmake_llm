@@ -411,7 +411,7 @@ function EnvEditModal({
                 <label className="mb-1 block font-mono text-xs font-medium text-fg-2">
                   {key}
                   {isSecret && (
-                    <span className="ml-2 font-sans text-xs text-faint">
+                    <span className="ml-2 font-sans text-xs text-muted">
                       {t("envSecretHint")}
                     </span>
                   )}

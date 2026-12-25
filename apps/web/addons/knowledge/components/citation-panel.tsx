@@ -44,7 +44,7 @@ export function CitationPanel({
           type="button"
           aria-label={t("close")}
           onClick={onClose}
-          className="grid h-7 w-7 shrink-0 place-items-center rounded text-faint transition hover:bg-surface-3 hover:text-fg"
+          className="grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition hover:bg-surface-3 hover:text-fg"
         >
           <X className="h-4 w-4" />
         </button>

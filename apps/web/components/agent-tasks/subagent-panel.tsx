@@ -53,7 +53,7 @@ const STATUS_TONE: Record<SubagentStatus, "neutral" | "accent" | "success" | "da
 };
 
 const STATUS_COLOR: Record<SubagentStatus, string> = {
-  queued: "text-faint",
+  queued: "text-muted",
   running: "text-accent",
   awaiting_approval: "text-warn",
   completed: "text-success",
@@ -90,7 +90,7 @@ export function SubagentPanel({ traces }: { traces: SubagentTraceView[] }) {
     <div className="rounded-md border border-border bg-surface-1 p-3">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <p className="text-xs font-medium text-fg-2">{t("subagents.title", { count: traces.length })}</p>
-        <span className="font-mono text-[11px] text-faint">
+        <span className="font-mono text-[11px] text-muted">
           {t("subagents.summary", { done, total: traces.length })}
           {running > 0 ? ` · ${t("subagents.runningCount", { count: running })}` : ""}
         </span>
@@ -143,7 +143,7 @@ export function SubagentPanel({ traces }: { traces: SubagentTraceView[] }) {
                       <span className={cn(
                         "shrink-0",
                         st.tool && "font-mono",
-                        st.type === "error" ? "text-danger" : st.type === "final" ? "text-success" : "text-faint",
+                        st.type === "error" ? "text-danger" : st.type === "final" ? "text-success" : "text-muted",
                       )}>
                         {st.tool ?? stepName(st.type)}
                       </span>

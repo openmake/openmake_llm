@@ -376,7 +376,7 @@ export function ProviderKeysSection() {
                               <span>{p.display_name}</span>
                               <ProviderSiteLink provider={p} />
                             </div>
-                            <div className="text-xs text-faint">
+                            <div className="text-xs text-muted">
                               {t(SDK_LABEL_KEY[p.sdk_type])}
                             </div>
                             {u && u.calls > 0 && (

@@ -192,7 +192,7 @@ function AgentForm({
             </option>
           ))}
         </select>
-        <span className="text-xs text-faint">{t("modelHelp")}</span>
+        <span className="text-xs text-muted">{t("modelHelp")}</span>
       </label>
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-fg-2">{t("systemPromptLabel")}</span>
@@ -200,7 +200,7 @@ function AgentForm({
           rows={6}
           placeholder={t("systemPromptPlaceholder")}
           className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg outline-none focus:border-accent resize-none" />
-        <span className="text-xs text-faint">{systemPrompt.length}/8000</span>
+        <span className="text-xs text-muted">{systemPrompt.length}/8000</span>
       </label>
       {formError && <p className="text-xs text-danger">{formError}</p>}
       <div className="flex justify-end gap-2 pt-1">

@@ -62,7 +62,7 @@ export function MarketplacePublishSection({ onPublishedAction }: { onPublishedAc
   const list = <T extends { id: string; name: string }>(kind: "skills" | "agents" | "mcp", items: T[], label: string, extra?: (x: T) => string) => (
     <div>
       <p className="mb-1 text-xs font-medium text-muted">{label} ({items.length})</p>
-      {items.length === 0 ? <p className="text-xs text-faint">{t("none")}</p> : (
+      {items.length === 0 ? <p className="text-xs text-muted">{t("none")}</p> : (
         <ul className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-border p-2">
           {items.map((x) => (
             <li key={x.id}>
@@ -72,7 +72,7 @@ export function MarketplacePublishSection({ onPublishedAction }: { onPublishedAc
                     이름·부가 정보만 한 덩어리로 줄바꿈한다. sm 이상은 종전 한 줄 말줄임 그대로 */}
                 <span className="flex min-w-0 flex-1 items-center gap-2 max-sm:flex-wrap max-sm:gap-y-0.5">
                   <span className="max-sm:line-clamp-2 max-sm:break-words sm:truncate">{x.name}</span>
-                  {extra && <span className="ml-auto text-xs text-faint">{extra(x)}</span>}
+                  {extra && <span className="ml-auto text-xs text-muted">{extra(x)}</span>}
                 </span>
               </label>
             </li>

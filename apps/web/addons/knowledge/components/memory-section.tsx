@@ -79,7 +79,7 @@ export function MemorySection({ spaceId, canEdit }: { spaceId: string; canEdit: 
         )}
       </div>
 
-      <p className="text-xs text-faint">{t("memory.hint")}</p>
+      <p className="text-xs text-muted">{t("memory.hint")}</p>
 
       {adding && (
         <div className="space-y-2">
@@ -104,7 +104,7 @@ export function MemorySection({ spaceId, canEdit }: { spaceId: string; canEdit: 
       {error && <p className="text-xs text-danger">{error}</p>}
 
       {memories.length === 0 && !adding ? (
-        <p className="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-faint">
+        <p className="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-muted">
           {t("memory.empty")}
         </p>
       ) : (
@@ -124,7 +124,7 @@ export function MemorySection({ spaceId, canEdit }: { spaceId: string; canEdit: 
                     <button type="button" aria-label={t("save")} onClick={saveEdit} className="text-accent disabled:opacity-50" disabled={busy}>
                       <Check className="h-4 w-4" />
                     </button>
-                    <button type="button" aria-label={t("cancel")} onClick={() => setEditId(null)} className="text-faint">
+                    <button type="button" aria-label={t("cancel")} onClick={() => setEditId(null)} className="text-muted">
                       <X className="h-4 w-4" />
                     </button>
                   </div>
@@ -138,7 +138,7 @@ export function MemorySection({ spaceId, canEdit }: { spaceId: string; canEdit: 
                         type="button"
                         aria-label={t("rename")}
                         onClick={() => { setEditId(m.id); setEditText(m.content); }}
-                        className="text-faint hover:text-fg"
+                        className="text-muted hover:text-fg"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
@@ -146,7 +146,7 @@ export function MemorySection({ spaceId, canEdit }: { spaceId: string; canEdit: 
                         type="button"
                         aria-label={t("memory.delete")}
                         onClick={() => void remove(m.id)}
-                        className="text-faint hover:text-danger"
+                        className="text-muted hover:text-danger"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>

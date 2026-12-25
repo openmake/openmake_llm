@@ -347,7 +347,7 @@ export function ResearchPage() {
             <Card className="lg:sticky lg:top-0">
               <CardHeader className="flex items-center justify-between">
                 <CardTitle>{t("pastResearch")}</CardTitle>
-                <span className="font-mono text-xs text-faint">{sessionList.length}</span>
+                <span className="font-mono text-xs text-muted">{sessionList.length}</span>
               </CardHeader>
               <CardContent className="max-h-[60vh] space-y-1.5 overflow-y-auto">
                 {sessionList.length === 0 ? (
@@ -390,7 +390,7 @@ export function ResearchPage() {
                         onClick={() => void deleteSession(s)}
                         title={t("deleteTitle")}
                         aria-label={t("deleteTitle")}
-                        className="flex w-8 shrink-0 items-center justify-center rounded-r-md text-faint opacity-0 transition hover:bg-danger-soft hover:text-danger focus:opacity-100 group-hover:opacity-100"
+                        className="flex w-8 shrink-0 items-center justify-center rounded-r-md text-muted opacity-0 transition hover:bg-danger-soft hover:text-danger focus:opacity-100 group-hover:opacity-100"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -501,7 +501,7 @@ export function ResearchPage() {
               >
                 <span className="flex items-center gap-2 text-sm font-semibold text-fg">
                   {t("collectedSources")}
-                  <span className="font-mono text-xs text-faint">
+                  <span className="font-mono text-xs text-muted">
                     {t("sourceCount", { count: sources.length })}
                   </span>
                 </span>

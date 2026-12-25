@@ -233,7 +233,7 @@ export function LiveView({ taskId, status, onEligibleChange }: {
             <div className="mt-2 space-y-0.5 text-[11px]">
               {browser.title && <p className="truncate text-fg-2" title={browser.title}>{browser.title}</p>}
               {browser.url && <p className="truncate font-mono text-muted" title={browser.url}>{browser.url}</p>}
-              {age !== null && <p className="text-faint">{t("frameAge", { seconds: age })}</p>}
+              {age !== null && <p className="text-muted">{t("frameAge", { seconds: age })}</p>}
             </div>
           )}
         </div>

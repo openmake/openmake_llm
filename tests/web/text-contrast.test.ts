@@ -1,7 +1,7 @@
 /**
  * 글자색은 놓이는 바탕에서 4.5 이상으로 읽힌다(두 테마).
  * - 토큰: 본문·보조 글은 모든 바탕, 상태색은 카드·배경·옅은 회색과 제 옅은 바탕, `faint` 는 배경·카드에서.
- * - `faint` 글자는 옅은 바탕 위에 쓰지 않는다 — 마우스를 올려 바탕이 옅어지는 줄도 같다. 거기서는 `muted` 를 쓴다. 아이콘은 3 이상이면 되므로 보지 않는다.
+ * - `faint` 는 아이콘에만 쓴다(3 이상이면 된다). 글자는 `muted` 다 — 옅은 바탕에 놓여도 읽히고, 어느 바탕에 놓이는지 따질 일이 없다.
  */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -60,56 +60,64 @@ test('글자로 쓰는 토큰은 놓이는 바탕에서 두 테마 모두 4.5 �
   }
 });
 
-const LOW = /(?:^|\s)(?:[^\s:]+:)*bg-(?:surface-[23](?:\/\d+)?|(?:accent|danger|warn|success)-soft)(?=\s|$)/;
-const OPAQUE = /(?:^|\s)bg-(?:surface|bg|canvas|fg)(?=\s|$)/;
-const isElement = (n: ts.Node): n is ts.JsxElement | ts.JsxSelfClosingElement => ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n);
+/** `text-faint` 를 뜻해서 남긴 아이콘 — 파일마다 요소 이름. 글자면 `text-muted` 로 쓰고, 아이콘이면 여기에 더한다 */
+const FAINT_ICONS: Record<string, string> = {
+  'addons/deep-research/pages/research-page.tsx': 'FileText ChevronDown Link',
+  'addons/knowledge/components/bind-picker.tsx': 'Link2',
+  'addons/knowledge/pages/space-list.tsx': 'Search AlertTriangle Library',
+  'addons/mcp-runtime/components/connectors-section.tsx': 'Server',
+  'addons/mcp-runtime/components/mcp-oauth-client-modal.tsx': 'Loader2',
+  'addons/mcp-runtime/pages/admin-mcp-catalog-page.tsx': 'Boxes',
+  'addons/skill-runtime/components/skill-drafts.tsx': 'Loader2 Library',
+  'addons/skill-runtime/pages/skill-library-page.tsx': 'Library Library',
+  'app/(workspace)/admin/conversations/page.tsx': 'Search',
+  'app/(workspace)/admin/users/page.tsx': 'Search',
+  'app/(workspace)/artifacts/page.tsx': 'Boxes Boxes',
+  'app/(workspace)/custom-agents/page.tsx': 'Bot Bot',
+  'app/shared/conversation/[shareId]/viewer.tsx': 'Lock',
+  'app/shared/task/[shareId]/viewer.tsx': 'Lock',
+  'components/admin-guard.tsx': 'Hourglass ShieldOff',
+  'components/admin/debug-queue-panel.tsx': 'Loader2',
+  'components/agent-tasks/subagent-panel.tsx': 'ChevronRight',
+  'components/approvals/custom-agent-drafts.tsx': 'Bot',
+  'components/chat/artifact-detail-modal.tsx': 'Loader2',
+  'components/chat/diff-view.tsx': 'Chevron',
+  'components/chat/message-list.tsx': 'Circle',
+  'components/chat/tool-call-cards.tsx': 'ChevronRight',
+  'components/settings/provider-keys-section.tsx': 'KeyRound',
+};
 
-/** 요소의 className 에 적힌 글 — `cn(…)`·조건 안의 것까지 */
-function classesOf(el: ts.JsxElement | ts.JsxSelfClosingElement): string {
-  const out: string[] = [];
-  const collect = (n: ts.Node) => {
-    if (ts.isStringLiteralLike(n) || ts.isTemplateHead(n) || ts.isTemplateMiddleOrTemplateTail(n)) out.push(n.text);
-    else if (!isElement(n)) ts.forEachChild(n, collect);
-  };
-  for (const p of (ts.isJsxElement(el) ? el.openingElement : el).attributes.properties) if (ts.isJsxAttribute(p) && p.name.getText() === 'className' && p.initializer) collect(p.initializer);
-  return out.join(' ');
-}
-
-/** 옅은 바탕 위의 `faint` 글자 — 줄 번호. 같은 파일 안의 조상만 본다 */
-function faintOnLow(name: string, text: string): number[] {
+/** `text-faint` 를 쓴 곳 — 스스로 닫는 요소(아이콘)의 이름과, 그 밖(글자·이름 붙인 클래스·입력칸)의 줄 번호 */
+function faintUses(name: string, text: string): { icons: string[]; words: number[] } {
   const sf = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const found: number[] = [];
+  const icons: string[] = [], words: number[] = [];
   const visit = (n: ts.Node) => {
-    if (ts.isJsxElement(n)) {
-      const own = classesOf(n);
-      const written = n.children.some((c) => (ts.isJsxText(c) ? c.text.trim() !== '' : ts.isJsxExpression(c) && c.expression !== undefined));
-      // 올리면 글자색도 바뀌는 것은 아이콘 단추다
-      if (written && /(?:^|\s)text-faint(?=\s|$)/.test(own) && !/hover:text-/.test(own)) {
-        for (let p: ts.Node = n; p; p = p.parent) {
-          if (!isElement(p)) continue;
-          const classes = classesOf(p);
-          if (LOW.test(classes)) { found.push(sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1); break; }
-          if (OPAQUE.test(classes)) break;
-        }
-      }
+    if ((ts.isStringLiteralLike(n) || ts.isTemplateHead(n) || ts.isTemplateMiddleOrTemplateTail(n)) && /text-faint|--(?:color-)?faint/.test(n.text)) {
+      let el: ts.Node | undefined = n;
+      while (el && !ts.isJsxOpeningElement(el) && !ts.isJsxSelfClosingElement(el)) el = el.parent;
+      const tag = el && ts.isJsxSelfClosingElement(el) ? el.tagName.getText(sf) : '';
+      if (tag && !/^(?:input|textarea|select)$/i.test(tag)) icons.push(tag);
+      else words.push(sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1);
     }
     ts.forEachChild(n, visit);
   };
   visit(sf);
-  return found;
+  return { icons, words };
 }
 
-test('찾는 법 — 제 바탕·조상의 바탕·올렸을 때의 바탕을 보고, 그 사이에 불투명한 바탕이 있으면 거기까지다', () => {
-  const at = (jsx: string) => faintOnLow('x.tsx', `const X = () => ${jsx};`).length;
-  assert.equal(at('<p className="bg-surface-2 text-faint">글</p>'), 1);
-  assert.equal(at('<li className={cn("p-1", on && "bg-accent-soft")}><b><i className="text-faint">{n}</i></b></li>'), 1);
-  assert.equal(at('<li className="hover:bg-surface-3"><i className="text-faint">글</i></li>'), 1);
-  assert.equal(at('<div className="bg-surface-2"><div className="bg-surface"><i className="text-faint">글</i></div></div>'), 0);
-  assert.equal(at('<div className="bg-surface-2"><Icon className="text-faint" /><i className="text-muted">글</i></div>'), 0);
+test('찾는 법 — 글자·입력칸·이름 붙인 클래스는 줄로, 스스로 닫는 요소는 이름으로 낸다', () => {
+  const at = (code: string) => faintUses('x.tsx', code);
+  assert.deepEqual(at('const X = () => <p className="text-xs text-faint">글</p>;'), { icons: [], words: [1] });
+  assert.deepEqual(at('const X = () => <p className={cn("p-1", off && "hover:text-faint")}>{n}</p>;'), { icons: [], words: [1] });
+  assert.deepEqual(at('const X = () => <input className="placeholder:text-faint" />;'), { icons: [], words: [1] });
+  assert.deepEqual(at('const C = { queued: "text-faint" };\nconst X = () => <b className="text-[var(--faint)]">글</b>;'), { icons: [], words: [1, 2] });
+  assert.deepEqual(at('const X = () => <p className="text-muted"><Search className={`h-4 ${on} text-faint`} />글</p>;'), { icons: ['Search'], words: [] });
 });
 
-test('faint 글자를 옅은 바탕 위에 쓰지 않는다', () => {
-  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : e.name.endsWith('.tsx') ? [join(dir, e.name)] : []));
-  const sites = ['app', 'components', 'addons'].flatMap((d) => files(join(WEB, d))).flatMap((f) => faintOnLow(f, readFileSync(f, 'utf8')).map((line) => `${relative(WEB, f)}:${line}`));
-  assert.deepEqual(sites, []);
+test('글자에는 text-faint 를 쓰지 않고, 남긴 아이콘은 목록과 같다', () => {
+  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
+  const uses = ['app', 'components', 'addons', 'lib'].flatMap((d) => files(join(WEB, d))).map((f) => ({ file: relative(WEB, f), ...faintUses(f, readFileSync(f, 'utf8')) }));
+  assert.ok(uses.length > 300, '파일을 찾았다');
+  assert.deepEqual(uses.flatMap((u) => u.words.map((line) => `${u.file}:${line}`)), []);
+  assert.deepEqual(Object.fromEntries(uses.filter((u) => u.icons.length).map((u) => [u.file, u.icons.join(' ')])), FAINT_ICONS);
 });

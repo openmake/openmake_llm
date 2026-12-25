@@ -245,7 +245,7 @@ export function McpMonitoringPage() {
                   <div key={s.name}>
                     <div className="mb-1 flex items-center justify-between text-xs">
                       <span className="font-mono text-fg-2">{s.name}</span>
-                      <span className="text-faint">
+                      <span className="text-muted">
                         {t("callCount", { count: s.calls.toLocaleString(locale) })} ·{" "}
                         <span className={highErr ? "text-danger" : "text-muted"}>
                           {t("sampledErrorRate", { pct: (s.errorRate * 100).toFixed(1) })}
@@ -376,7 +376,7 @@ export function McpMonitoringPage() {
                       <div key={item.hour}>
                         <div className="mb-0.5 flex items-center justify-between text-[11px]">
                           <span className="font-mono text-muted">{item.hour}</span>
-                          <span className="text-faint">
+                          <span className="text-muted">
                             {t("trendRecords", { count: item.spawned })} ·{" "}
                             <span className={item.crashed > 0 ? "text-danger" : "text-muted"}>
                               {t("trendCrashed", { count: item.crashed })}

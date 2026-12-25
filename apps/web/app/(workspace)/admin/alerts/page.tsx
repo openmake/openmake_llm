@@ -171,7 +171,7 @@ export default function AdminAlertsPage() {
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <Badge tone={SEV_TONE[e.severity]}>{t(SEV_LABEL_KEY[e.severity])}</Badge>
-                          <span className="font-mono text-[11px] text-faint">{fmt(e.timestamp, locale)}</span>
+                          <span className="font-mono text-[11px] text-muted">{fmt(e.timestamp, locale)}</span>
                           {isAcked && (
                             <Badge tone="success">
                               <Check className="h-3 w-3" />

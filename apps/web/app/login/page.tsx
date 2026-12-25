@@ -208,7 +208,7 @@ export default function LoginPage() {
               <>
                 <div className="my-4 flex items-center gap-3">
                   <div className="h-px flex-1 bg-border" />
-                  <span className="text-xs text-faint">{t("or")}</span>
+                  <span className="text-xs text-muted">{t("or")}</span>
                   <div className="h-px flex-1 bg-border" />
                 </div>
 
@@ -246,7 +246,7 @@ export default function LoginPage() {
 
         {/* 자매 서비스 링크 — 비로그인 사용자의 유일한 진입점 (로그인 후엔 사이드바 계정 메뉴). 설정된 것만 보인다 */}
         {(EXTERNAL_LINKS.homepage || EXTERNAL_LINKS.bench) && (
-          <p className="mt-5 text-center text-xs text-faint">
+          <p className="mt-5 text-center text-xs text-muted">
             {EXTERNAL_LINKS.homepage && (
               <a href={EXTERNAL_LINKS.homepage} target="_blank" rel="noopener noreferrer" className="transition hover:text-fg">
                 {t("homepage")}

@@ -454,14 +454,14 @@ function SkillCard({
           title={assigned ? t("card.unassignTitle") : t("card.assignTitle")}
           className={cn(
             "flex h-7 w-7 items-center justify-center rounded-md transition",
-            assigned ? "text-accent hover:bg-accent-soft" : "text-faint hover:bg-surface-2 hover:text-fg",
+            assigned ? "text-accent hover:bg-accent-soft" : "text-muted hover:bg-surface-2 hover:text-fg",
           )}>
           <Star className="h-3.5 w-3.5" fill={assigned ? "currentColor" : "none"} />
         </button>
         <button
           onClick={() => onExport(skill)}
           title={t("card.exportTitle")}
-          className="flex h-7 w-7 items-center justify-center rounded-md text-faint transition hover:bg-surface-2 hover:text-fg">
+          className="flex h-7 w-7 items-center justify-center rounded-md text-muted transition hover:bg-surface-2 hover:text-fg">
           <Download className="h-3.5 w-3.5" />
         </button>
         <div className="flex-1" />
@@ -472,7 +472,7 @@ function SkillCard({
         </button>
         <button
           onClick={() => onDelete(skill)}
-          className="flex h-7 w-7 items-center justify-center rounded-md text-faint transition hover:bg-danger-soft hover:text-danger">
+          className="flex h-7 w-7 items-center justify-center rounded-md text-muted transition hover:bg-danger-soft hover:text-danger">
           <Trash2 className="h-3.5 w-3.5" />
         </button>
       </div>

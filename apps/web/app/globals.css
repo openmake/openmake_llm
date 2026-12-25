@@ -113,7 +113,7 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   --fg: #14161a;
   --fg-2: #3b424c;
   --muted: #5c6470;
-  --faint: #6a727f; /* 글자로 쓸 수 있는 것은 배경·카드 위까지(4.57 · 4.85) — 옅은 바탕(surface-2·3 · *-soft) 위의 글자는 muted */
+  --faint: #6a727f; /* 아이콘에만 쓴다 — 글자는 muted. 배경·카드 위 4.57 · 4.85 */
   --border: #e1e4ea;
   --border-strong: #d5d9e0;
 
@@ -217,7 +217,7 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   --fg: #e7eaef;
   --fg-2: #b5bcc7;
   --muted: #8b93a0;
-  --faint: #768090; /* 배경·카드 위 4.80 · 4.58 — 라이트와 같은 규칙 */
+  --faint: #768090; /* 아이콘에만 쓴다. 배경·카드 위 4.80 · 4.58 */
   --border: #262b33;
   --border-strong: #343a45;
 
