@@ -7,7 +7,8 @@ jest.mock('../config', () => ({
     getConfig: () => ({ storageBackend: 'memory', redisUrl: '', trustedProxies: [] }),
 }));
 const mockGetApiKeyByHash = jest.fn();
-jest.mock('../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ getApiKeyByHash: mockGetApiKeyByHash }) }));
+const mockListLiveApiKeyHashes = jest.fn();
+jest.mock('../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ getApiKeyByHash: mockGetApiKeyByHash, listLiveApiKeyHashes: mockListLiveApiKeyHashes }) }));
 
 import express from 'express';
 import request from 'supertest';
@@ -42,6 +43,8 @@ beforeEach(() => {
     rows.set(hashApiKey(LIVE), {});
     rows.set(hashApiKey(OTHER), {});
     mockGetApiKeyByHash.mockReset().mockImplementation(async (hash: string) => rows.get(hash));
+    mockListLiveApiKeyHashes.mockReset().mockImplementation(async (limit: number) =>
+        [...rows].filter(([, row]) => !row.expires_at || new Date(row.expires_at) > new Date()).map(([hash]) => hash).slice(0, limit));
 });
 afterEach(() => jest.useRealTimers());
 
@@ -76,6 +79,57 @@ test('캐시가 끝난 뒤에도, 지어낸 키가 IP 의 조회 몫을 채운 �
     expect(await passed(6, () => ({ 'X-API-Key': LIVE }))).toBe(4);
 });
 
+/** 지어낸 키로 이 IP 의 조회 몫을 다 쓴다 */
+const flood = async (from = 0): Promise<void> => { for (let i = 0; i < API_KEY_LOOKUP.UNKNOWN_PER_IP; i++) expect(await isKnownApiKey(keyOf(from + i), IP)).toBe(false); };
+
+test('이 프로세스가 처음 보는 정상 키도, 지어낸 키가 먼저 IP 의 조회 몫을 채운 뒤에 제 몫을 갖는다', async () => {
+    await passed(API_KEY_LOOKUP.UNKNOWN_PER_IP + 5, (i) => ({ 'X-API-Key': keyOf(i) }));
+    expect(await passed(1, () => ({}))).toBe(0); // 이 IP 의 몫은 떨어졌다
+    expect(await passed(6, () => ({ 'X-API-Key': LIVE }))).toBe(4);
+    expect(await passed(6, () => ({ 'X-API-Key': OTHER }))).toBe(4);
+});
+
+test('살아 있는 키의 목록은 지어낸 키가 아무리 와도 정한 시간에 한 번만 읽는다', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    await Promise.all(Array.from({ length: 200 }, (_v, i) => isKnownApiKey(keyOf(i), `198.51.100.${i}`)));
+    expect(mockListLiveApiKeyHashes.mock.calls).toEqual([[API_KEY_LOOKUP.MAX_ENTRIES]]);
+    jest.setSystemTime(Date.now() + API_KEY_LOOKUP.TTL_MS + 1);
+    await isKnownApiKey(keyOf(999), IP);
+    expect(mockListLiveApiKeyHashes).toHaveBeenCalledTimes(2);
+});
+
+test('목록을 읽은 뒤 만든 키는 바로 확인하고, IP 의 조회 몫이 찼으면 다음 목록부터 제 몫을 갖는다', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    expect(await isKnownApiKey(LIVE, IP)).toBe(true);
+    const [early, late] = [keyOf(0xabc), keyOf(0xdef)];
+    rows.set(hashApiKey(early), {});
+    expect(await isKnownApiKey(early, IP)).toBe(true);
+    await flood();
+    rows.set(hashApiKey(late), {});
+    expect(await isKnownApiKey(late, IP)).toBe(false);
+    jest.setSystemTime(Date.now() + API_KEY_LOOKUP.TTL_MS + 1);
+    await flood(100);
+    expect(await isKnownApiKey(late, IP)).toBe(true);
+});
+
+test('목록이 넘치면 오래 쓰지 않은 키부터 밀려난다', async () => {
+    const filler = Array.from({ length: API_KEY_LOOKUP.MAX_ENTRIES - 2 }, (_v, i) => `filler-${i}`);
+    mockListLiveApiKeyHashes.mockResolvedValue([hashApiKey(LIVE), ...filler, hashApiKey(OTHER)]); // 최근에 쓴 것부터
+    const late = keyOf(0xdef);
+    rows.set(hashApiKey(late), {});
+    expect(await isKnownApiKey(late, IP)).toBe(true);
+    await flood();
+    expect(await isKnownApiKey(LIVE, IP)).toBe(true);
+    expect(await isKnownApiKey(OTHER, IP)).toBe(false);
+});
+
+test('목록을 읽지 못하면 한 키씩 찾고, 다음 요청이 목록을 다시 읽는다', async () => {
+    mockListLiveApiKeyHashes.mockRejectedValueOnce(new Error('connection refused'));
+    expect(await isKnownApiKey(LIVE, IP)).toBe(true);
+    await flood();
+    expect(await isKnownApiKey(OTHER, IP)).toBe(true);
+});
+
 test('전에 확인한 키라도 끄면 다시 확인할 때 빠지고, 그 뒤로는 처음 보는 키와 같다', async () => {
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
     expect(await isKnownApiKey(LIVE, IP)).toBe(true);
@@ -83,7 +137,7 @@ test('전에 확인한 키라도 끄면 다시 확인할 때 빠지고, 그 뒤�
     jest.setSystemTime(Date.now() + API_KEY_LOOKUP.TTL_MS + 1);
     expect(await isKnownApiKey(LIVE, IP)).toBe(false);
     jest.setSystemTime(Date.now() + API_KEY_LOOKUP.TTL_MS + 1);
-    for (let i = 0; i < API_KEY_LOOKUP.UNKNOWN_PER_IP; i++) await isKnownApiKey(keyOf(i), IP);
+    await flood();
     mockGetApiKeyByHash.mockClear();
     expect(await isKnownApiKey(LIVE, IP)).toBe(false);
     expect(mockGetApiKeyByHash).not.toHaveBeenCalled();
@@ -130,13 +184,15 @@ test('같은 키는 한 번만 찾고, 한 IP 의 모르는 키는 정해진 수
 test('찾은 결과와 IP 별 셈은 정한 시간 뒤에 새로 한다 — 끈 키는 그때부터 IP 로 센다', async () => {
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
     expect(await isKnownApiKey(LIVE, IP)).toBe(true);
-    for (let i = 0; i < API_KEY_LOOKUP.UNKNOWN_PER_IP; i++) await isKnownApiKey(keyOf(i), IP);
-    expect(await isKnownApiKey(OTHER, IP)).toBe(false);
+    await flood();
+    const late = keyOf(0xdef);
+    rows.set(hashApiKey(late), {}); // 목록을 읽은 뒤에 만든 키 — 이 IP 의 몫이 차서 찾지 않는다
+    expect(await isKnownApiKey(late, IP)).toBe(false);
     rows.delete(hashApiKey(LIVE));
     expect(await isKnownApiKey(LIVE, IP)).toBe(true);
     jest.setSystemTime(Date.now() + API_KEY_LOOKUP.TTL_MS + 1);
     expect(await isKnownApiKey(LIVE, IP)).toBe(false);
-    expect(await isKnownApiKey(OTHER, IP)).toBe(true);
+    expect(await isKnownApiKey(late, IP)).toBe(true);
 });
 
 test('DB 를 읽지 못하면 IP 로 세고, 그 결과를 기억하지 않는다', async () => {

@@ -472,6 +472,10 @@ export class UnifiedDatabase {
         return this.apiKeyRepository.getApiKeyByHash(keyHash);
     }
 
+    async listLiveApiKeyHashes(limit: number): Promise<string[]> {
+        return this.apiKeyRepository.listLiveApiKeyHashes(limit);
+    }
+
     async getApiKeyById(keyId: string): Promise<UserApiKey | undefined> {
         return this.apiKeyRepository.getApiKeyById(keyId);
     }
