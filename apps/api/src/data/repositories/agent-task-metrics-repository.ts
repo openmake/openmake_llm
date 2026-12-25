@@ -13,6 +13,7 @@
  * 전부 파라미터화 쿼리, read-only. 숫자 파싱(COUNT 는 문자열로 옴)은 응답 조립부에 남긴다.
  */
 import { BaseRepository } from './base-repository';
+import { notEvaluationTaskSql } from './agent-task-lease-sql';
 
 /** 도구 실행 오류 요약 (총량/오류율/작업 분포) */
 interface ToolErrorSummaryRow {
@@ -66,6 +67,9 @@ interface PlanCoverageRow {
     attributed_steps: string;
 }
 
+/** 사용자의 작업이 남긴 단계 — 평가의 작업은 이 화면의 어느 수에도 들지 않는다 */
+const USER_TASK_STEP = `EXISTS (SELECT 1 FROM agent_tasks t WHERE t.id = agent_task_steps.task_id AND ${notEvaluationTaskSql('t')})`;
+
 export class AgentTaskMetricsRepository extends BaseRepository {
     /**
      * 기간별 도구 오류 요약 — 총 도구 실행 수, 오류 수, 오류 발생 고유 작업 수.
@@ -78,7 +82,7 @@ export class AgentTaskMetricsRepository extends BaseRepository {
                     COUNT(*) FILTER (WHERE step_type = 'tool_result' AND content LIKE 'Error:%') AS error_count,
                     COUNT(DISTINCT task_id) FILTER (WHERE step_type = 'tool_result' AND content LIKE 'Error:%') AS affected_tasks
              FROM agent_task_steps
-             WHERE created_at >= NOW() - ($1 || ' days')::interval`,
+             WHERE ${USER_TASK_STEP} AND created_at >= NOW() - ($1 || ' days')::interval`,
             [String(days)]
         );
         return result.rows[0] ?? { total_tool_executions: '0', error_count: '0', affected_tasks: '0' };
@@ -91,7 +95,7 @@ export class AgentTaskMetricsRepository extends BaseRepository {
                     COUNT(DISTINCT t.id) AS tasks
              FROM agent_tasks t
              JOIN agent_task_steps s ON s.task_id = t.id
-             WHERE s.step_type = 'tool_result'
+             WHERE ${notEvaluationTaskSql('t')} AND s.step_type = 'tool_result'
                AND s.content LIKE 'Error:%'
                AND s.created_at >= NOW() - ($1 || ' days')::interval
              GROUP BY t.status
@@ -110,7 +114,7 @@ export class AgentTaskMetricsRepository extends BaseRepository {
             `SELECT left(regexp_replace(content, E'\\n.*', '', 'g'), 120) AS signature,
                     COUNT(*) AS count
              FROM agent_task_steps
-             WHERE step_type = 'tool_result'
+             WHERE ${USER_TASK_STEP} AND step_type = 'tool_result'
                AND content LIKE 'Error:%'
                AND created_at >= NOW() - ($1 || ' days')::interval
              GROUP BY 1
@@ -127,7 +131,7 @@ export class AgentTaskMetricsRepository extends BaseRepository {
             `SELECT tool_name,
                     COUNT(*) AS count
              FROM agent_task_steps
-             WHERE step_type = 'tool_result'
+             WHERE ${USER_TASK_STEP} AND step_type = 'tool_result'
                AND content LIKE 'Error:%'
                AND tool_name IS NOT NULL
                AND created_at >= NOW() - ($1 || ' days')::interval
@@ -149,7 +153,7 @@ export class AgentTaskMetricsRepository extends BaseRepository {
                     judge_verdict,
                     COUNT(*) AS tasks
              FROM agent_tasks
-             WHERE status = 'completed'
+             WHERE ${notEvaluationTaskSql('agent_tasks')} AND status = 'completed'
                AND created_at >= NOW() - ($1 || ' days')::interval
              GROUP BY completion_path, judge_verdict
              ORDER BY tasks DESC`,
@@ -166,7 +170,7 @@ export class AgentTaskMetricsRepository extends BaseRepository {
         const result = await this.query<{ verification_status: string | null; tasks: string }>(
             `SELECT verification_status, COUNT(*) AS tasks
              FROM agent_tasks
-             WHERE status IN ('completed', 'failed')
+             WHERE ${notEvaluationTaskSql('agent_tasks')} AND status IN ('completed', 'failed')
                AND created_at >= NOW() - ($1 || ' days')::interval
              GROUP BY verification_status
              ORDER BY tasks DESC`,
@@ -184,7 +188,7 @@ export class AgentTaskMetricsRepository extends BaseRepository {
             `SELECT left(regexp_replace(COALESCE(error, '(unknown)'), E'\\n.*', '', 'g'), 80) AS reason,
                     COUNT(*) AS tasks
              FROM agent_tasks
-             WHERE status = 'failed'
+             WHERE ${notEvaluationTaskSql('agent_tasks')} AND status = 'failed'
                AND created_at >= NOW() - ($1 || ' days')::interval
              GROUP BY 1
              ORDER BY tasks DESC, reason
@@ -210,7 +214,7 @@ export class AgentTaskMetricsRepository extends BaseRepository {
                  FROM agent_task_steps
                  WHERE task_id = t.id
              ) s ON TRUE
-             WHERE t.created_at >= NOW() - ($1 || ' days')::interval`,
+             WHERE ${notEvaluationTaskSql('t')} AND t.created_at >= NOW() - ($1 || ' days')::interval`,
             [String(days)]
         );
         return result.rows[0] ?? { total_tasks: '0', retry_tasks: '0', hitl_degrade_tasks: '0' };
@@ -227,7 +231,7 @@ export class AgentTaskMetricsRepository extends BaseRepository {
                     COUNT(s.plan_step_index) AS attributed_steps
              FROM agent_tasks t
              JOIN agent_task_steps s ON s.task_id = t.id
-             WHERE t.plan IS NOT NULL
+             WHERE ${notEvaluationTaskSql('t')} AND t.plan IS NOT NULL
                AND t.created_at >= NOW() - ($1 || ' days')::interval`,
             [String(days)]
         );

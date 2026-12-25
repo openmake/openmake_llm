@@ -160,9 +160,11 @@ async function runCodeCase(c: RsiCodeCase, { userId, owner }: Pick<RealRunnerOpt
  * 강제로 끝난 평가가 치우지 못한 작업을 지운다. 지운 수를 돌려준다. 어느 후보의 것이든 지운다 — 봉인 과제의 목표 글이 남아 있는데 그 후보를 다시
  * 돌릴 때만 치우면 영영 남을 수 있다. 그 실행의 잠금을 잡아 보고, 잡히지 않으면(지금 돌고 있으면) 건드리지 않는다.
  */
-export async function removeLeftoverTasks(store: LockingStore & { listLeftoverOwners(): Promise<string[]>; listLeftoverTasks(owner: string): Promise<string[]> }): Promise<number> {
+export async function removeLeftoverTasks(
+    store: LockingStore & { listLeftoverOwners(kind: 'rsi' | 'ablation'): Promise<string[]>; listLeftoverTasks(owner: string): Promise<string[]> }, kind: 'rsi' | 'ablation' = 'rsi',
+): Promise<number> {
     let removed = 0;
-    for (const owner of await store.listLeftoverOwners()) {
+    for (const owner of await store.listLeftoverOwners(kind)) {
         const lock = await store.tryLock(owner);
         if (!lock) continue;
         try {

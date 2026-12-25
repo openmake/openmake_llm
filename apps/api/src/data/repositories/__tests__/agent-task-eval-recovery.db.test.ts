@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { AGENT_TASK_MODEL_WAIT_REASON, AGENT_TASK_PARKED_REASON } from '../../../config/agent-task-park-reasons';
 import { evalTaskKey } from '../../../config/evaluation-run';
+import { failInterruptedWork } from '../../models/interrupted-work';
 import { initSchema } from '../../models/schema-initializer';
 import { AgentTaskLeaseRepository } from '../agent-task-lease-repository';
 import { AgentTaskRepository } from '../agent-task-repository';
@@ -60,13 +61,26 @@ describeOrSkip('평가의 작업과 서버의 복구', () => {
         expect(mine(await repo.listParkedTasks()).filter((x) => x.endsWith(reason))).toEqual(users);
     });
 
+    it('DB 를 여는 것만으로는 사용자의 작업과 리서치가 바뀌지 않는다 — 평가 명령과 마이그레이션 명령이 돌고 있는 서버 옆에서 연다', async () => {
+        await add('open-task', null, { status: 'running' });
+        await pool.query(`INSERT INTO research_sessions (id, topic, status) VALUES ($1, 't', 'running')`, [id('open-research')]);
+        try {
+            await initSchema(pool);
+            const status = async (table: string, name: string) => (await pool.query<{ status: string }>(`SELECT status FROM ${table} WHERE id = $1`, [id(name)])).rows[0].status;
+            expect([await status('agent_tasks', 'open-task'), await status('research_sessions', 'open-research')]).toEqual(['running', 'running']);
+        } finally {
+            await pool.query('DELETE FROM research_sessions WHERE id = $1', [id('open-research')]);
+            await pool.query('DELETE FROM agent_tasks WHERE id = $1', [id('open-task')]);
+        }
+    });
+
     it('소유권을 끈 서버가 다시 떠도 돌고 있는 평가의 작업을 실패로 바꾸지 않는다', async () => {
         await pool.query(`INSERT INTO agent_tasks (id, goal, status, create_idempotency_key) VALUES ($1, 'g', 'running', NULL), ($2, 'g', 'running', $3)`,
             [id('boot-user'), id('boot-eval'), evalTaskKey(id('boot-eval'))]);
         // 부팅 때의 문장을 받아 둔다. 조건을 고르느라 묻는 것만 DB 에 닿는다 — 다른 시험의 작업은 바꾸지 않는다
         const sent: string[] = [];
         const boot = { query: async (sql: string) => { sent.push(sql); return /^SELECT /.test(sql) ? pool.query(sql) : { rows: [], rowCount: 0 }; } } as unknown as Pool;
-        await initSchema(boot);
+        await failInterruptedWork(boot);
         const marking = sent.filter((sql) => /^UPDATE agent_tasks SET status = 'failed'/.test(sql));
         expect(marking).toHaveLength(1);
         const client = await pool.connect();

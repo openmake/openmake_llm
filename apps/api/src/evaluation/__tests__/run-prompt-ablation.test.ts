@@ -14,7 +14,22 @@ const db = {
     createAgentTask: jest.fn(async () => { order.push('create'); }),
     getAgentTask: jest.fn(async (): Promise<Record<string, unknown>> => ({ status: 'completed', current_turn: 1, total_tokens: 1 })),
     getAgentTaskSteps: jest.fn(async (): Promise<unknown[]> => []),
+    updateAgentTask: jest.fn(async () => undefined),
 };
+/** 이 실행의 잠금 — 이름과, 지난 실험의 것을 치우고 끝날 때 푸는 순서 */
+const mockLock = { holds: true, owner: '', trace: [] as string[] };
+const mockEnd = jest.fn(async () => undefined);
+jest.mock('pg', () => ({ ...jest.requireActual('pg'), Pool: class { on() { return this; } end() { return mockEnd(); } } }));
+jest.mock('../../data/repositories/rsi-evaluation-repository', () => ({
+    RsiEvaluationRepository: class {
+        async sessionLocksHold(): Promise<boolean> { return mockLock.holds; }
+        async tryLock(owner: string) {
+            mockLock.owner = owner; mockLock.trace.push('lock');
+            return { assertHeld: async () => undefined, release: async () => { mockLock.trace.push(`release after ${db.createAgentTask.mock.calls.length}`); } };
+        }
+    },
+}));
+jest.mock('../rsi/real-executor', () => ({ removeLeftoverTasks: async (_store: unknown, kind: string) => { mockLock.trace.push(`clean ${kind}`); return 1; } }));
 const written: string[] = [];
 
 // 결과 파일은 쓰지 않는다(과제 묶음 읽기는 실제 fs 그대로).
@@ -43,6 +58,9 @@ describe('run-prompt-ablation', () => {
             jest.spyOn(process, 'exit').mockImplementation(((code?: number) => { resolve(code); }) as never);
         });
         db.createAgentTask.mockClear();
+        db.updateAgentTask.mockClear();
+        mockEnd.mockClear();
+        mockLock.trace = [];
         written.length = 0;
         jest.isolateModules(() => { require('../run-prompt-ablation'); });
         return exited;
@@ -75,7 +93,36 @@ describe('run-prompt-ablation', () => {
     it('만드는 작업마다 평가 표식을 붙인다 — 봉인 과제의 실패가 RSI 증거로 들어가지 않게', async () => {
         await runCli(['--variants', 'baseline', '--limit', '2']);
         expect(createdKeys()).toHaveLength(2);
-        for (const key of createdKeys()) expect(key).toMatch(/^eval:(\S+) \1$/);
+        for (const key of createdKeys()) expect(key).toMatch(/^eval:[0-9a-f]{16}:ablation:(\S+) \1$/);
+    });
+
+    it('제 이름을 잠그고 지난 실험이 남긴 것을 치운 뒤에 돌리고, 다 돌린 뒤에 푼다', async () => {
+        await runCli(['--variants', 'baseline', '--limit', '2']);
+        expect(mockLock.trace).toEqual(['lock', 'clean ablation', 'release after 2']);
+        for (const key of createdKeys()) expect(key).toContain(`eval:${mockLock.owner}:`);
+        expect(mockEnd).toHaveBeenCalledTimes(1);
+    });
+
+    it('잠금이 서지 않는 주소면 치우지도 이름을 적지도 않는다 — 다른 실행이 돌고 있는 이 실행의 것을 지우지 못한다', async () => {
+        mockLock.holds = false;
+        const warned = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            expect(await runCli(['--variants', 'baseline', '--limit', '1'])).toBe(0);
+        } finally {
+            mockLock.holds = true;
+        }
+        expect(mockLock.trace).toEqual([]);
+        expect(createdKeys()[0]).toMatch(/^eval:(\S+) \1$/);
+        expect(warned.mock.calls.join()).toContain('잠금이 서지 않는다');
+        expect(mockEnd).toHaveBeenCalledTimes(1);
+    });
+
+    it('사람에게 묻고 멈춘 작업은 닫는다 — 결과에는 멈춘 것으로 적는다', async () => {
+        db.getAgentTask.mockResolvedValueOnce({ status: 'paused', current_turn: 1, total_tokens: 1 });
+        await runCli(['--variants', 'baseline', '--limit', '2']);
+        const [first] = (db.createAgentTask.mock.calls as unknown as Array<[{ id: string }]>).map(([t]) => t.id);
+        expect(db.updateAgentTask.mock.calls).toEqual([[first, { status: 'cancelled' }]]);
+        expect(written.join()).toContain('"status": "paused"');
     });
 
     it('--only 로 지목한 과제만 돌린다', async () => {

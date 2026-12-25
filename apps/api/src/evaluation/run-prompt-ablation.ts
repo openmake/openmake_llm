@@ -26,13 +26,13 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import { randomUUID } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 
 require('dotenv').config({ path: path.resolve(__dirname, '../../../../.env') });
 
 import { ablatePrompt, summarizeAblation, gateAgentTaskSuite, selectCases, compareAblationVariants, type AblationRun } from './prompt-ablation';
 import { runBesideServer } from '../config/beside-server';
-import { evalTaskKey } from '../config/evaluation-run';
+import { evalOwnedTaskId, evalTaskKey } from '../config/evaluation-run';
 import { formatPaired } from './paired-comparison';
 import { judgeExpectedAnswer } from './agent-task-dataset';
 import { evaluateTrajectory, parseTrajectorySpec, stepsToTrajectory, type TrajectorySpec, type TrajectoryStepRow } from './trajectory-evaluator';
@@ -62,10 +62,33 @@ function argValue(flag: string): string | undefined {
     return i >= 0 ? process.argv[i + 1] : undefined;
 }
 
+/**
+ * 이 실행의 이름을 정하고 끝날 때까지 잠근 뒤, 강제로 끝난 지난 실험이 남긴 작업을 지운다. 잠금이 잡히지 않는 실행은 지금 돌고 있는 것이라 두고,
+ * 끝난 작업도 둔다(들여다보라고 남긴 것이다). 잠금이 서지 않는 주소(트랜잭션 방식의 풀러)면 돌고 있는지 알 수 없어, 이름을 적지도 지우지도 않는다.
+ */
+async function claimRun(): Promise<{ mark: (taskId: string) => string; release: () => Promise<void> }> {
+    const { Pool } = await import('pg');
+    const { getConfig } = await import('../config/env');
+    const { RsiEvaluationRepository } = await import('../data/repositories/rsi-evaluation-repository');
+    const { removeLeftoverTasks } = await import('./rsi/real-executor');
+    const pool = new Pool({ connectionString: getConfig().databaseUrl, max: 3 });
+    pool.on('error', (e) => console.warn(`[prompt-ablation] DB 연결이 끊겼다: ${e.message}`));
+    const store = new RsiEvaluationRepository(pool);
+    const owner = randomBytes(8).toString('hex');
+    const lock = await store.sessionLocksHold() ? await store.tryLock(owner) : null;
+    if (!lock) {
+        console.warn('[prompt-ablation] 이 DB 주소로는 잠금이 서지 않는다 — 강제로 끝난 지난 실험의 작업을 치우지 않는다');
+        return { mark: (taskId) => taskId, release: () => pool.end() };
+    }
+    const removed = await removeLeftoverTasks(store, 'ablation');
+    if (removed) console.log(`[prompt-ablation] 강제로 끝난 지난 실험이 남긴 작업 ${removed}개를 지웠다`);
+    return { mark: (taskId) => evalOwnedTaskId(owner, 'ablation', taskId), release: async () => { await lock.release(); await pool.end(); } };
+}
+
 async function main(): Promise<void> {
-    // 돌고 있는 서버의 DB 에 붙을 수 있다 — 서버의 작업·리서치·컨테이너를 정리하지 않는다(config/beside-server)
+    // 돌고 있는 서버의 DB 에 붙을 수 있다 — 서버의 컨테이너와 폴더를 정리하지 않는다(config/beside-server)
     runBesideServer();
-    // 실행 소유권 이름을 서버와 다르게 잡는다 — 같은 호스트의 서버·다른 평가 실행이 부팅 정리로 서로의 실행 중 작업을 failed 로 바꾸지 않게(config/lease-owner).
+    // 실행 소유권 이름을 서버와 다르게 잡는다 — 같은 호스트의 서버·다른 평가 실행이 서로의 실행 중 작업을 제 것으로 보지 않게(config/lease-owner).
     process.env.OMK_LEASE_INSTANCE ??= `eval-${process.pid}`;
     const dataset = JSON.parse(fs.readFileSync(argValue('--dataset') ?? path.resolve(__dirname, 'golden-agent-tasks.json'), 'utf8')) as AblationDataset;
     const repeats = Number(argValue('--repeats') ?? '1');
@@ -91,6 +114,7 @@ async function main(): Promise<void> {
     const { AgentTaskService } = await import('../services/AgentTaskService');
     const db = getUnifiedDatabase();
     await db.ensureReady();
+    const own = await claimRun();
     const runs: AblationRun[] = [];
 
     for (let rep = 0; rep < repeats; rep++) {
@@ -99,13 +123,15 @@ async function main(): Promise<void> {
                 dropRules = v.dropRules;
                 const taskId = randomUUID();
                 const started = Date.now();
-                await db.createAgentTask({ id: taskId, userId, goal: c.goal, maxTurns: c.maxTurns, idempotencyKey: evalTaskKey(taskId) });
+                await db.createAgentTask({ id: taskId, userId, goal: c.goal, maxTurns: c.maxTurns, idempotencyKey: evalTaskKey(own.mark(taskId)) });
                 try {
                     await new AgentTaskService().execute({ taskId, goal: c.goal, userId, userRole: 'admin', maxTurns: c.maxTurns, approvalPolicy: 'none', ...(c.files ? { files: c.files } : {}) });
                 } catch (e) {
                     console.error(`  ! ${c.id}/${v.id} 실행 오류: ${e instanceof Error ? e.message : e}`);
                 }
                 const task = await db.getAgentTask(taskId);
+                // 사람에게 묻고 멈췄다 — 답할 사람도, 만료시킬 서버도 없다
+                if (task?.status === 'paused') await db.updateAgentTask(taskId, { status: 'cancelled' });
                 const calls = stepsToTrajectory((await db.getAgentTaskSteps(taskId)) as unknown as TrajectoryStepRow[]);
                 const check = evaluateTrajectory(c.spec, calls);
                 const run: AblationRun = {
@@ -125,6 +151,7 @@ async function main(): Promise<void> {
             }
         }
     }
+    await own.release();
 
     const summary = summarizeAblation(runs);
     console.log(`\n프롬프트 규칙 제거 실험 — v${dataset.version}, 과제 ${cases.length}개 × 조건 ${dataset.variants.length}개 × ${repeats}회`);

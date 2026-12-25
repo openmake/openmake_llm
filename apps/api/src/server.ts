@@ -204,7 +204,11 @@ export class DashboardServer {
         try {
             // 스키마가 먼저다 — 스키마 초기화가 실패하면 여기서 reject 되어 아래 Fail-Fast 로 간다.
             const { getUnifiedDatabase } = await import('./data/models/unified-database');
-            await getUnifiedDatabase().ensureReady();
+            const db = getUnifiedDatabase();
+            await db.ensureReady();
+            // 이전 서버가 끊긴 채 남긴 작업을 정리한다 — 이 DB 를 여는 다른 프로세스는 하지 않는다
+            const { failInterruptedWork } = await import('./data/models/interrupted-work');
+            await failInterruptedWork(db.getPool());
             await getConversationDB().ensureReady();
             console.log('[Server] DB 초기화 완료');
         } catch (err) {

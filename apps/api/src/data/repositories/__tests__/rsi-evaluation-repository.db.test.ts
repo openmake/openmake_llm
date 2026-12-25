@@ -160,6 +160,7 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
         const tasks: Array<[string, string | null, string]> = [
             ['holdout-done', evalOwnedTaskId('own', 'holdout', '1'), 'completed'], ['holdout-paused', evalOwnedTaskId('own', 'holdout', '2'), 'paused'],
             ['pilot-done', evalOwnedTaskId('own', 'pilot', '3'), 'completed'], ['pilot-running', evalOwnedTaskId('own', 'pilot', '4'), 'running'],
+            ['ablation-done', evalOwnedTaskId('0d1e', 'ablation', '8'), 'completed'], ['ablation-running', evalOwnedTaskId('0d1e', 'ablation', '9'), 'running'], ['ablation-ended', evalOwnedTaskId('0f', 'ablation', '10'), 'failed'],
             ['other', evalOwnedTaskId('0a1b', 'holdout', '5'), 'completed'], ['other-pilot-done', evalOwnedTaskId('0c', 'pilot', '7'), 'completed'], ['plain', '6', 'running'], ['user', null, 'completed'],
         ];
         await pool.query(`INSERT INTO users (id, username, password_hash) VALUES ($1, $1, 'x') ON CONFLICT DO NOTHING`, [HASH]);
@@ -169,7 +170,11 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
             }
             expect((await repo.listLeftoverTasks('own')).sort()).toEqual(['holdout-done', 'holdout-paused', 'pilot-running'].map((id) => `${HASH}-${id}`));
             expect(await repo.listLeftoverTasks('nobody')).toEqual([]);
-            expect((await repo.listLeftoverOwners()).filter((o) => tasks.some(([, mark]) => mark?.startsWith(`${o}:`)))).toEqual(['0a1b']);
+            const owners = async (kind?: 'rsi' | 'ablation') => (await repo.listLeftoverOwners(kind)).filter((o) => tasks.some(([, mark]) => mark?.startsWith(`${o}:`)));
+            expect(await owners()).toEqual(['0a1b']);
+            // 규칙 제거 실험(eval:ablation)은 제 것만 보고, RSI 평가도 실험의 것을 보지 않는다
+            expect(await owners('ablation')).toEqual(['0d1e']);
+            expect(await repo.listLeftoverTasks('0d1e')).toEqual([`${HASH}-ablation-running`]);
             // 평가가 만든 작업은 같은 계정의 다음 작업에 교훈으로 실리지도, 검색되지도 않는다
             const history = new AgentTaskHistoryRepository(pool);
             const user = `${HASH}-user`;

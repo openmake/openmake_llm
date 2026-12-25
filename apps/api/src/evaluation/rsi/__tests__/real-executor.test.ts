@@ -142,7 +142,10 @@ test('강제로 끝난 실행이 남긴 작업을 어느 후보의 것이든 지
         listLeftoverOwners: async () => Object.keys(tasks), listLeftoverTasks: async (owner: string) => tasks[owner],
         tryLock: async (owner: string) => (owner === 'running' ? null : { assertHeld: async () => undefined, release }),
     };
-    expect(await removeLeftoverTasks({ ...store, listLeftoverOwners: async () => [] })).toBe(0);
+    const asked = jest.fn(async (_kind: 'rsi' | 'ablation'): Promise<string[]> => []);
+    expect(await removeLeftoverTasks({ ...store, listLeftoverOwners: asked })).toBe(0);
+    expect(await removeLeftoverTasks({ ...store, listLeftoverOwners: asked }, 'ablation')).toBe(0);
+    expect(asked.mock.calls).toEqual([['rsi'], ['ablation']]);
     expect(await removeLeftoverTasks(store)).toBe(3);
     expect(db.deleteAgentTask.mock.calls.map(([id]) => id)).toEqual(['t1', 't2', 't4']);
     // 서버의 청소는 평가의 컨테이너를 건드리지 않으므로 여기서 치운다

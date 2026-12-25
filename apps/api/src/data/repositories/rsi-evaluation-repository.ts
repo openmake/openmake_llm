@@ -260,24 +260,24 @@ export class RsiEvaluationRepository extends BaseRepository {
 
     /**
      * 강제로 끝난 평가가 치우지 못한 에이전트 작업 — 봉인 과제의 목표 글이 작업 목록에 남아 있고, 서버가 이어 돌릴 수도 있다.
-     * 봉인 과제는 상태와 관계없이, 탐색 과제는 끝나지 않은 것만 돌려준다(끝난 탐색 작업은 들여다보라고 남긴 것이다).
+     * 봉인 과제는 상태와 관계없이, 탐색과 규칙 제거 실험(eval:ablation)의 과제는 끝나지 않은 것만 돌려준다(끝난 것은 들여다보라고 남긴 것이다).
      */
     async listLeftoverTasks(owner: string): Promise<string[]> {
         const r = await this.query<{ id: string }>(
             `SELECT id FROM agent_tasks
-              WHERE starts_with(create_idempotency_key, $1) OR (starts_with(create_idempotency_key, $2) AND status NOT IN ('completed', 'failed', 'cancelled'))`,
-            [evalTaskKey(evalOwnedTaskId(owner, 'holdout', '')), evalTaskKey(evalOwnedTaskId(owner, 'pilot', ''))],
+              WHERE starts_with(create_idempotency_key, $1) OR ((starts_with(create_idempotency_key, $2) OR starts_with(create_idempotency_key, $3)) AND status NOT IN ('completed', 'failed', 'cancelled'))`,
+            [evalTaskKey(evalOwnedTaskId(owner, 'holdout', '')), evalTaskKey(evalOwnedTaskId(owner, 'pilot', '')), evalTaskKey(evalOwnedTaskId(owner, 'ablation', ''))],
         );
         return r.rows.map((x) => x.id);
     }
 
-    /** 위의 작업을 남긴 실행의 이름들 — 어느 후보의 것이든. 지금 돌고 있는 실행의 것도 나온다 */
-    async listLeftoverOwners(): Promise<string[]> {
+    /** 위의 작업을 남긴 실행의 이름들 — 어느 후보의 것이든. 지금 돌고 있는 실행의 것도 나온다. RSI 평가와 규칙 제거 실험은 서로의 것을 보지 않는다 */
+    async listLeftoverOwners(kind: 'rsi' | 'ablation' = 'rsi'): Promise<string[]> {
         const r = await this.query<{ owner: string }>(
             `SELECT DISTINCT m[1] AS owner
                FROM agent_tasks, regexp_match(create_idempotency_key, $1) AS m
               WHERE m IS NOT NULL AND (m[2] = 'holdout' OR status NOT IN ('completed', 'failed', 'cancelled'))`,
-            [`^${evalTaskKey('')}([0-9a-f]+):(holdout|pilot):`],
+            [`^${evalTaskKey('')}([0-9a-f]+):(${kind === 'rsi' ? 'holdout|pilot' : 'ablation'}):`],
         );
         return r.rows.map((x) => x.owner);
     }
