@@ -213,7 +213,8 @@ export async function runExternalStream(
     let suppressTools = false;
     /** 시간·횟수로 도구를 껐다 — 위임 도구가 있던 턴이면 그것만은 남긴다(external-loop-guards) */
     let handoffLeft = false;
-    let thinkingCut = false; // 추론만 이어져 끊었다(thinking-cap) — 남은 호출은 추론을 끈다
+    let thinkingOff = false; // 추론만 이어져 끊었거나(thinking-cap) 맡기고 끝낼 턴이다 — 남은 호출은 추론을 끈다
+    const thinkingNow = (): boolean | 'low' | 'medium' | 'high' => (thinkingOff ? false : resolveThinking(req, caps.thinking));
     /** 도구명별 누적 호출 수 — 인자를 바꿔가며 같은 도구를 반복하는 경우를 잡는다. */
     const toolUseCounts = new Map<string, number>();
     /** 도구별 과다 사용 경고를 이미 넣었는지 (중복 주입 방지). */
@@ -260,6 +261,7 @@ export async function runExternalStream(
                 suppressTools = handoffLeft = true;
             }
             const offered = !suppressTools ? tools : handoffLeft ? handoffTools() : [];
+            if (suppressTools && offered.length > 0) thinkingOff = true; // 한도를 넘긴 뒤의 호출이 둘(맡기기, 못 맡긴 까닭)까지 는다 — 오래 생각하지 않게 한다
             const forcedGuard = turn === 0 ? toolRouter.forcedTurn(forcedName, offered, onToken) : null;
             const turnTools = toolRouter.beforeCall(offered, forcedGuard);
             const forced = turnTools.length > 0 ? forcedGuard : null; // 도구를 실제로 보낸 턴만 확인한다
@@ -279,8 +281,8 @@ export async function runExternalStream(
                 }
                 timings.turns++;
                 const replayTool = turn === 0 && forcedName && turnTools.length > 0 ? { type: 'function', function: { name: forcedName } } : undefined;
-                captureReplay(req.sessionId, { requestId: provenance.requestId, provider: resolved, messages: fittedMessages, tools: turnTools, tool_choice: replayTool, thinking: resolveThinking(req, caps.thinking) }); // 재현 번들(F24.7)
-                const thinking = thinkingCut ? false : resolveThinking(req, caps.thinking);
+                captureReplay(req.sessionId, { requestId: provenance.requestId, provider: resolved, messages: fittedMessages, tools: turnTools, tool_choice: replayTool, thinking: thinkingNow() }); // 재현 번들(F24.7)
+                const thinking = thinkingNow();
                 const cap = createThinkingCap({ thinkingRequested: thinking !== false, model: resolved.fullId, callerSignal: req.abortSignal });
                 const received = await resolved.provider.streamChat(
                     {
@@ -322,7 +324,7 @@ export async function runExternalStream(
                 if (!received) { turn--; continue; }
                 // 추론만 이어져 끊은 호출은 본문 없이 끝난 턴이다 — 아래 빈 응답 방어가 추론도 끄고 다시 답하게 한다
                 const cutTurn = cap.cut();
-                if (cutTurn) thinkingCut = true;
+                if (cutTurn) thinkingOff = true;
                 const streamed = cutTurn ?? received;
                 result = streamed;
                 toolRouter.afterResult(streamed, turnTools);
@@ -342,7 +344,7 @@ export async function runExternalStream(
                 const noTools = !result.toolCalls || result.toolCalls.length === 0;
                 if (!suppressTools && noText && noTools) {
                     // 확정한 위임인데 모델이 작업 목표를 쓰지 못했다 — 아래 강제 도구 규칙(실패로 끝낼 수 있다) 대신 일반 경로로 답한다
-                    if (delegating && turn === 0) throw new DelegationNotMadeError('모델이 작업 목표를 쓰지 못했다', thinkingCut);
+                    if (delegating && turn === 0) throw new DelegationNotMadeError('모델이 작업 목표를 쓰지 못했다', thinkingOff);
                     // 필수 도구를 쓰기 전 확정된 빈 stop 은 재질문 대신 내부 전환(외부 하네스 P1 — enforce + EXTERNAL_EMPTY_FALLBACK)
                     const routeErr = toolRouter.emptyStop(result, 'first', hasDeterministicAnswerOf(state));
                     if (routeErr) throw routeErr;
@@ -479,12 +481,12 @@ export async function runExternalStream(
                 content: '도구 호출 한도에 도달했습니다. 추가 도구 호출 없이 지금까지 수집한 정보로 사용자 요청에 대한 답변(필요 시 <artifact> 산출물 포함)을 반드시 완성하세요. (이 제한은 이번 응답 1회에만 적용되는 일시 조치입니다 — 당신의 웹 검색·도구 능력이 사라진 것이 아니므로, 답변에서 "검색 불가/오프라인"이라고 말하지 마세요.)',
             });
             const fittedFinal = fitExternal(messages);
-            captureReplay(req.sessionId, { requestId: provenance.requestId, provider: resolved, messages: fittedFinal, thinking: resolveThinking(req, caps.thinking) });
+            captureReplay(req.sessionId, { requestId: provenance.requestId, provider: resolved, messages: fittedFinal, thinking: thinkingNow() });
             result = await resolved.provider.streamChat(
                 {
                     messages: fittedFinal,
                     modelId: resolved.modelId,
-                    thinking: resolveThinking(req, caps.thinking),
+                    thinking: thinkingNow(),
                     ...(req.abortSignal ? { abortSignal: req.abortSignal } : {}),
                 },
                 {

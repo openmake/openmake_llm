@@ -27,7 +27,7 @@ const GOAL = '자료를 정리한 엑셀 파일';
 const FINAL = '모은 정보로 쓴 답변입니다.';
 const CLOSED = /추가 도구 호출 없이|더 검색하지 말고/;
 
-interface Seen { messages: ChatMessage[]; tools: string[] }
+interface Seen { messages: ChatMessage[]; tools: string[]; thinking: unknown }
 type Call = { name: string; args: Record<string, unknown> };
 /** 턴마다 모델이 하는 일 — 도구 호출 목록이나 글. 정하지 않은 턴은 글로 끝낸다 */
 type Step = Call[] | string;
@@ -45,11 +45,11 @@ async function chat(steps: readonly Step[], req: Partial<ChatMessageRequest> = {
         providerId: 'local-llm', modelId: 'm', fullId: 'local-llm:m',
         provider: {
             id: 'local-llm', sdkType: 'local-llm', displayName: 'local-llm',
-            getCapabilities: () => ({ streaming: true, toolCalling: true, vision: true, thinking: false }),
+            getCapabilities: () => ({ streaming: true, toolCalling: true, vision: true, thinking: true }),
             listModels: async () => [], validateCredentials: async () => ({ ok: true }),
-            streamChat: async (opts: { messages: ChatMessage[]; tools?: Array<{ function: { name: string } }> }, cb: { onToken?: (t: string) => void }) => {
+            streamChat: async (opts: { messages: ChatMessage[]; thinking?: unknown; tools?: Array<{ function: { name: string } }> }, cb: { onToken?: (t: string) => void }) => {
                 const step = steps[seen.length] ?? FINAL;
-                seen.push({ messages: [...opts.messages], tools: (opts.tools ?? []).map((t) => t.function.name) });
+                seen.push({ messages: [...opts.messages], tools: (opts.tools ?? []).map((t) => t.function.name), thinking: opts.thinking });
                 if (typeof step !== 'string') return { content: '', toolCalls: step.map((c, i) => ({ id: `c${seen.length}_${i}`, ...c })), usage: {}, finishReason: 'tool_calls' };
                 cb.onToken?.(step);
                 return { content: step, usage: {}, finishReason: 'stop' };
@@ -138,6 +138,19 @@ describe('시간·횟수로 도구를 끄는 턴에 위임 도구를 남긴다',
         expect(seen[seen.length - 1].messages.some((m) => m.role === 'tool' && String(m.content).includes('진행 중인 작업이 너무 많습니다'))).toBe(true);
         expect(seen.flatMap((s) => s.messages.filter((m) => m.content === CLOSING_HANDOFF_NUDGE)).length).toBe(2); // 한 번 넣은 것이 뒤 호출에도 실린다
         expect(answer).toBe(FINAL);
+    });
+
+    it.each(causes)('$cause — 추론을 켠 대화라도 맡기는 호출과 그 뒤의 설명은 추론을 끄고 부른다', async ({ before, prepare }) => {
+        prepare?.();
+        mockRunOrchestrationTool.mockResolvedValue('Error: 진행 중인 작업이 너무 많습니다');
+        const { seen } = await chat([...before, [delegateCall]], { thinkingMode: true, thinkingLevel: 'high' });
+        expect(seen.map((s) => s.thinking)).toEqual([...before.map(() => 'high'), false, false]);
+    });
+
+    it.each(causes)('$cause — 위임 도구가 없는 턴의 마지막 답은 종전대로 고른 추론 강도로 쓴다', async ({ before, prepare }) => {
+        prepare?.();
+        const { seen } = await chat(before, { message: '요즘 환율이 어떤지 알아봐', thinkingMode: true, thinkingLevel: 'high' });
+        expect(seen.map((s) => s.thinking)).toEqual([...before.map(() => 'high'), 'high']);
     });
 
     it('앞에서 이미 맡겨 봤다가 실패했으면 남기지 않는다', async () => {
