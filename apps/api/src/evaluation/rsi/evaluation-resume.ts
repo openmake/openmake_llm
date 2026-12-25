@@ -8,11 +8,12 @@
  */
 import { createHash } from 'crypto';
 import { RSI_GATE } from '../../config/rsi-gate';
-import { FRESH_RUN_STATE, type RsiEvaluationProgress, type RsiEvaluationRow, type RsiRunConditions, type RsiRunLock, type RsiRunState } from '../../data/repositories/rsi-evaluation-repository';
+import { FRESH_RUN_STATE, type RsiEvaluationProgress, type RsiEvaluationRepository, type RsiEvaluationRow, type RsiRunConditions, type RsiRunLock, type RsiRunState } from '../../data/repositories/rsi-evaluation-repository';
 import type { RsiEvalCase } from './case-catalog';
 import { planHash, type EvaluationPlan, type PlannedModel } from './evaluation-plan';
-import { caseKeyOf, type CaseOutcome, type PairedProgress } from './paired-runner';
-import { changedConditions } from './run-conditions';
+import { caseKeyOf, EvaluationPausedError, type CaseOutcome, type PairedProgress } from './paired-runner';
+import { changedConditions, sealedConditionsRefusal } from './run-conditions';
+import { RSI_STATUS_REASON_MAX_CHARS } from './settings';
 import { expectedPairTokens } from './stage-cost';
 
 const OWNER_CHARS = 16;
@@ -57,8 +58,34 @@ export function resumedRun(row: Pick<RsiEvaluationRow, 'run' | 'caseResults'>, c
     return {
         run: { ...before, resumes: before.resumes + 1, discarded: inFlight === null ? before.discarded : [...before.discarded, inFlight], inFlight: null },
         // 강제로 끝난 짝이 얼마를 썼는지는 아무도 모른다 — 안 쓴 것으로 치면 끊을수록 예산이 는다
-        lostTokens: lost ? expectedPairTokens(lost, row.caseResults) : 0,
+        lostTokens: inFlight === null ? 0 : Math.max(0, ...(lost ? [lost] : cases).map((c) => expectedPairTokens(c, row.caseResults))),
     };
+}
+
+/** 처음 읽은 실행 조건과, 지금 다시 읽는 길 */
+export interface WatchedConditions { conditions: RsiRunConditions; rereadConditions: () => Promise<RsiRunConditions> }
+
+/** 봉인·앵커를 여는 순간의 조건 — 처음 읽은 뒤에 바꾼 것이 있으면 기록에 적힌 조건으로 재는 것이 아니다 */
+export async function openingRefusal({ conditions, rereadConditions }: WatchedConditions): Promise<string | null> {
+    return sealedConditionsRefusal(conditions) ?? changedConditions(conditions, await rereadConditions());
+}
+
+/** 다 재고 난 뒤의 조건 — 바뀌었으면 이유. 읽지 못한 것은 바뀐 것이 아니므로 멈춰 두고 다음에 다시 본다(잰 짝은 기록에 있다) */
+export async function driftSinceStart({ conditions, rereadConditions }: WatchedConditions): Promise<string | null> {
+    const now = await rereadConditions();
+    if (now.commit === null) throw new EvaluationPausedError('다 쟀지만 커밋을 읽지 못해(git) 조건이 그대로인지 확인하지 못했다');
+    const changed = changedConditions(conditions, now);
+    return changed && `재는 동안 실행 조건이 바뀌었다 — ${changed}`;
+}
+
+/** 잇지 않기로 한 끊긴 기록을 끝난 것으로 닫는다 — running 으로 남기면 영영 도는 것으로 보이고, 모델군의 다른 모델에게 예산을 다 쓴 것으로 세진다 */
+export async function closeUnfinished(store: Pick<RsiEvaluationRepository, 'finish'>, row: RsiEvaluationRow, reason: string, cases: readonly RsiEvalCase[]): Promise<void> {
+    const runs = row.caseResults.map((c) => Number(c.runs));
+    await store.finish(row.runId, row.split, {
+        status: 'invalid', statusReason: reason.slice(0, RSI_STATUS_REASON_MAX_CHARS), plannedCases: cases.length, comparedCases: runs.filter((n) => n > 0).length,
+        excludedPairs: row.caseResults.reduce((n, c) => n + String(c.pairs ?? '').length, 0) - runs.reduce((n, r) => n + r, 0),
+        spentTokens: row.spentTokens + resumedRun(row, cases).lostTokens, metrics: null, caseResults: row.caseResults,
+    });
 }
 
 export function resumeNotice(row: Pick<RsiEvaluationRow, 'split' | 'runId' | 'spentTokens' | 'run' | 'caseResults'>): string {

@@ -1,11 +1,13 @@
 /** rsi_evaluations(245) — 실제 Postgres 에서 시작·완료·조회와 표의 제약, 마이그레이션의 멱등·되돌리기를 본다. */
 import { readdirSync, readFileSync } from 'node:fs';
+import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import { evalOwnedTaskId, evalTaskKey } from '../../../config/evaluation-run';
 import { CONTROL_CONDITIONS } from '../../../evaluation/rsi/controls';
 import { pendingRsiMigrations } from '../../../evaluation/rsi/preflight-probes';
-import { FRESH_RUN_STATE, RsiEvaluationRepository, type RsiEvaluationFinish, type RsiEvaluationMetrics, type RsiEvaluationStart } from '../rsi-evaluation-repository';
+import { AgentTaskHistoryRepository } from '../agent-task-history-repository';
+import { FRESH_RUN_STATE, RsiEvaluationRepository, type RsiEvaluationFinish, type RsiEvaluationMetrics, type RsiEvaluationProgress, type RsiEvaluationStart } from '../rsi-evaluation-repository';
 import { RsiReviewRepository } from '../rsi-review-repository';
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -99,11 +101,37 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
         await dying.end();
     });
 
+    test('연결은 살아 있는데 답이 없으면 정한 시간 뒤에 잠금을 잃은 것으로 본다', async () => {
+        const url = new URL(connectionString!);
+        const [port, host] = [Number(url.port || 5432), url.hostname];
+        const sockets: Socket[] = [];
+        const proxy = createServer((near) => {
+            const far = connect(port, host);
+            near.pipe(far).pipe(near);
+            sockets.push(near, far);
+        });
+        await new Promise<void>((done) => proxy.listen(0, '127.0.0.1', done));
+        [url.hostname, url.port] = ['127.0.0.1', String((proxy.address() as AddressInfo).port)];
+        const through = new Pool({ connectionString: url.href, max: 1 });
+        through.on('error', () => undefined);
+        try {
+            const lock = await new RsiEvaluationRepository(through).tryLock(`${HASH}-stalled`, 300);
+            await lock?.assertHeld();
+            for (const s of sockets) { s.unpipe(); s.pause(); }
+            await expect(lock?.assertHeld()).rejects.toThrow(/잠금을 잃었다: Query read timeout/);
+            await lock?.release();
+        } finally {
+            for (const s of sockets) s.destroy();
+            await through.end();
+            await new Promise((done) => proxy.close(done));
+        }
+    });
+
     test('강제로 끝난 실행이 남긴 작업 — 제 것만, 봉인 과제는 모두, 탐색 과제는 끝나지 않은 것만', async () => {
         const tasks: Array<[string, string | null, string]> = [
             ['holdout-done', evalOwnedTaskId('own', 'holdout', '1'), 'completed'], ['holdout-paused', evalOwnedTaskId('own', 'holdout', '2'), 'paused'],
             ['pilot-done', evalOwnedTaskId('own', 'pilot', '3'), 'completed'], ['pilot-running', evalOwnedTaskId('own', 'pilot', '4'), 'running'],
-            ['other', evalOwnedTaskId('0a1b', 'holdout', '5'), 'completed'], ['other-pilot-done', evalOwnedTaskId('0c', 'pilot', '7'), 'completed'], ['plain', '6', 'running'], ['user', null, 'running'],
+            ['other', evalOwnedTaskId('0a1b', 'holdout', '5'), 'completed'], ['other-pilot-done', evalOwnedTaskId('0c', 'pilot', '7'), 'completed'], ['plain', '6', 'running'], ['user', null, 'completed'],
         ];
         await pool.query(`INSERT INTO users (id, username, password_hash) VALUES ($1, $1, 'x') ON CONFLICT DO NOTHING`, [HASH]);
         try {
@@ -113,6 +141,12 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
             expect((await repo.listLeftoverTasks('own')).sort()).toEqual(['holdout-done', 'holdout-paused', 'pilot-running'].map((id) => `${HASH}-${id}`));
             expect(await repo.listLeftoverTasks('nobody')).toEqual([]);
             expect((await repo.listLeftoverOwners()).filter((o) => tasks.some(([, mark]) => mark?.startsWith(`${o}:`)))).toEqual(['0a1b']);
+            // 평가가 만든 작업은 같은 계정의 다음 작업에 교훈으로 실리지도, 검색되지도 않는다
+            const history = new AgentTaskHistoryRepository(pool);
+            const user = `${HASH}-user`;
+            expect((await history.getLessonCandidates(HASH, 20, { skipScheduled: false, skipFailureClasses: [] })).map((t) => t.id)).toEqual([user]);
+            expect((await history.searchTasks(HASH, [], { limit: 20 })).map((t) => t.id)).toEqual([user]);
+            expect(await history.getTaskSummary(HASH, `${HASH}-pilot-done`, 10)).toBeNull();
         } finally {
             await pool.query('DELETE FROM agent_tasks WHERE user_id = $1', [HASH]);
             await pool.query('DELETE FROM users WHERE id = $1', [HASH]);
@@ -131,11 +165,12 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
         expect((await listed())[0].case_results).toEqual(finish().caseResults);
     });
 
-    test('다시 잴 때 무효로 돌리는 것은 케이스를 하나도 재지 못한 봉인뿐이다', async () => {
-        const rows: Array<[string, RsiEvaluationStart['split'], boolean]> = [['seen', 'sealed', true], ['unseen', 'sealed', false], ['pilot', 'pilot', false]];
-        for (const [name, split, seen] of rows) {
+    test('다시 잴 때 무효로 돌리는 것은 후보를 한 번도 돌리지 못한 봉인뿐이다', async () => {
+        const untouched = { ...measured, comparedCases: 0, caseResults: [{ key: 'd:a', runs: 0, pairs: '=' }], run: { ...measured.run, discarded: [] } };
+        const rows: Array<[string, RsiEvaluationStart['split'], RsiEvaluationProgress]> = [['seen', 'sealed', measured], ['unseen', 'sealed', untouched], ['pilot', 'pilot', untouched]];
+        for (const [name, split, saved] of rows) {
             await repo.begin(start({ runId: `${HASH}-${name}`, split }));
-            await repo.progress(`${HASH}-${name}`, split, { ...measured, ...(seen ? {} : { comparedCases: 0, caseResults: [{ key: 'd:a', runs: 0, pairs: '-' }] }) });
+            await repo.progress(`${HASH}-${name}`, split, saved);
         }
         await repo.voidUnfinished(rows.map(([name]) => `${HASH}-${name}`), '다시 잼');
         expect((await repo.listByCandidate(HASH)).map((r) => [r.status, r.statusReason])).toEqual([['running', null], ['invalid', '다시 잼'], ['running', null]]);
@@ -147,7 +182,7 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
         await repo.begin(start({ runId: `${HASH}-2`, modelId: 'other' }));
         await repo.begin(start({ runId: `${HASH}-3` }));
         await repo.finish(`${HASH}-3`, 'pilot', finish());
-        expect(await repo.abandon(HASH, 'm', '사람이 끝냄')).toEqual([{ runId: `${HASH}-1`, split: 'sealed', measured: true }]);
+        expect(await repo.abandon(HASH, 'm', '사람이 끝냄')).toEqual([{ runId: `${HASH}-1`, split: 'sealed', candidateRan: true }]);
         const rows = await repo.listByCandidate(HASH);
         expect(rows.map((r) => r.status)).toEqual(['invalid', 'running', 'completed']);
         expect(rows[0]).toMatchObject({ statusReason: '사람이 끝냄', caseResults: measured.caseResults, run: { ...measured.run, abandoned: true }, protocol: start().protocol });

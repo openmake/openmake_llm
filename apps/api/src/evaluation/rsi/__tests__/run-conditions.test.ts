@@ -3,6 +3,8 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { envFilePath } from '../../../config/env-file';
+import type { RsiRunConditions } from '../../../data/repositories/rsi-evaluation-repository';
 import { changedConditions, envFingerprint, readRunConditions, sealedConditionsRefusal } from '../run-conditions';
 
 const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'rsi-conditions-'));
@@ -20,11 +22,11 @@ beforeAll(() => {
 afterAll(() => { for (const dir of [repo, outside]) fs.rmSync(dir, { recursive: true }); });
 afterEach(() => { git('checkout', '-q', '--', '.'); fs.rmSync(path.join(repo, 'apps/api/.env'), { force: true }); });
 
-const read = (env: Record<string, string> = {}, over: object = {}) => readRunConditions({ repoRoot: repo, env: env as NodeJS.ProcessEnv, timeoutMs: 1, maxTokensPerCase: 2, ...over });
+const read = (env: Record<string, string> = {}, over: object = {}) => readRunConditions({ repoRoot: repo, env: env as NodeJS.ProcessEnv, timeoutMs: 1, maxTokensPerCase: 2, envFile: path.join(repo, 'apps/api/.env'), ...over });
 
 test('같은 조건이면 달라진 것이 없고, 커밋한 그대로면 봉인을 막지 않는다', async () => {
     const started = await read({ OMK_LONG_TIMEOUT_MS: '5' });
-    expect(started).toMatchObject({ commit: git('rev-parse', 'HEAD'), localChanges: null, timeoutMs: 1, maxTokensPerCase: 2 });
+    expect(started).toMatchObject({ commit: git('rev-parse', 'HEAD'), localChanges: null, hiddenFiles: [], timeoutMs: 1, maxTokensPerCase: 2 });
     expect(changedConditions(started, await read({ OMK_LONG_TIMEOUT_MS: '5' }))).toBeNull();
     expect(sealedConditionsRefusal(started)).toBeNull();
     // 기록(JSON)에서 읽어도 같다
@@ -47,6 +49,96 @@ test('추적 파일의 커밋하지 않은 변경은 내용까지 견준다. 스
     expect(changedConditions(one, await read())).toMatch(/커밋하지 않은 변경이 다르다/);
 });
 
+test.each([['skip-worktree', '--skip-worktree', '--no-skip-worktree'], ['assume-unchanged', '--assume-unchanged', '--no-assume-unchanged']])(
+    '변경을 감추는 표시(%s)가 붙은 추적 파일이 있으면 봉인을 막는다 — git diff 는 그 변경을 보지 못한다', async (_n, mark, unmark) => {
+        const clean = await read();
+        git('update-index', mark, 'apps/api/src/a.ts');
+        try {
+            fs.appendFileSync(source, '// 숨은 변경\n');
+            const hidden = await read();
+            expect(hidden).toMatchObject({ localChanges: null, hiddenFiles: ['apps/api/src/a.ts'] });
+            expect(sealedConditionsRefusal(hidden)).toMatch(/apps\/api\/src\/a\.ts/);
+            expect(changedConditions(clean, hidden)).toMatch(/apps\/api\/src\/a\.ts/);
+        } finally {
+            git('update-index', unmark, 'apps/api/src/a.ts');
+        }
+    });
+
+test('저장소 안의 필터가 커밋한 내용을 대신 내놓아도 디스크의 내용을 커밋과 견주어 봉인을 막는다', async () => {
+    fs.writeFileSync(path.join(repo, 'apps/api/src/kept.sh'), 'echo 1\n', { mode: 0o755 });
+    fs.symlinkSync('a.ts', path.join(repo, 'apps/api/src/link'));
+    git('add', '.');
+    git('commit', '-q', '-m', 'more');
+    const clean = await read();
+    expect(clean).toMatchObject({ localChanges: null, hiddenFiles: [] });
+    const attributes = path.join(repo, '.git/info/attributes');
+    fs.mkdirSync(path.dirname(attributes), { recursive: true });
+    fs.writeFileSync(attributes, '* filter=hide\n');
+    git('config', 'filter.hide.clean', 'git show HEAD:%f');
+    const original = fs.readFileSync(source, 'utf8');
+    try {
+        fs.appendFileSync(source, '// 필터가 감춘 변경\n');
+        // git 은 달라진 것이 없다고 한다
+        expect(git('diff', 'HEAD')).toBe('');
+        const hidden = await read();
+        expect(hidden).toMatchObject({ localChanges: null, hiddenFiles: ['apps/api/src/a.ts'] });
+        expect(sealedConditionsRefusal(hidden)).toMatch(/apps\/api\/src\/a\.ts/);
+        expect(changedConditions(clean, hidden)).toMatch(/apps\/api\/src\/a\.ts/);
+    } finally {
+        fs.rmSync(attributes);
+        git('config', '--remove-section', 'filter.hide');
+        fs.writeFileSync(source, original);
+    }
+});
+
+test('저장소 설정이 파일 감시 훅의 답을 믿게 해 두어도 변경을 본다', async () => {
+    const hook = path.join(outside, 'nothing-changed.sh');
+    fs.writeFileSync(hook, '#!/bin/sh\nprintf "token\\0"\n', { mode: 0o755 });
+    git('config', 'core.fsmonitor', hook);
+    git('status');
+    try {
+        fs.appendFileSync(source, '// 훅이 모르는 변경\n');
+        expect((await read()).localChanges).not.toBeNull();
+    } finally {
+        git('config', '--unset', 'core.fsmonitor');
+    }
+});
+
+test('기록에 적힌 조건의 모양이 다르면 던지지 않고 거절한다', async () => {
+    const now = await read();
+    for (const broken of [{}, null, [], 'x', { ...now, env: null }, { ...now, env: { A_B: 1 } }, { ...now, hiddenFiles: undefined }]) {
+        expect(changedConditions(broken as unknown as RsiRunConditions, now)).toMatch(/실행 조건/);
+    }
+});
+
+test('설정 파일은 로더와 같은 것을 읽는다 — 실행한 폴더의 .env 가 먼저다', async () => {
+    const cwd = jest.spyOn(process, 'cwd').mockReturnValue(outside);
+    const own = path.join(outside, '.env');
+    try {
+        expect(envFilePath()).not.toBe(own);
+        fs.writeFileSync(own, 'OMK_FROM_FILE=7\n');
+        expect(envFilePath()).toBe(own);
+        const started = await read({}, { envFile: undefined });
+        expect(Object.keys(started.env)).toEqual(['OMK_FROM_FILE']);
+        fs.writeFileSync(own, 'OMK_FROM_FILE=8\n');
+        expect(changedConditions(started, await read({}, { envFile: undefined }))).toMatch(/OMK_FROM_FILE/);
+    } finally {
+        cwd.mockRestore();
+        fs.rmSync(own, { force: true });
+    }
+});
+
+test('빈 값으로 준 환경 변수 — 설정 로더처럼 파일의 값을 보되, 비워 준 것도 조건으로 적는다', () => {
+    const names = new Set(['OMK_A']);
+    const [unset, empty, file, both] = [{}, { OMK_A: '' }, {}, { OMK_A: '' }].map((env, i) => envFingerprint(env as NodeJS.ProcessEnv, i > 1 ? { OMK_A: '3' } : {}, names));
+    expect(unset).toEqual({});
+    expect(Object.keys(empty)).toEqual(['OMK_A']);
+    expect(both.OMK_A.startsWith(file.OMK_A)).toBe(true);
+    expect(new Set([empty.OMK_A, file.OMK_A, both.OMK_A]).size).toBe(3);
+    // 설정을 읽으면 파일의 값이 process.env 로 옮겨진다. 평가를 시작할 때와 끝낼 때 사이에 옮겨져도 바뀐 것이 아니다
+    for (const OMK_A of ['', '3']) expect(envFingerprint({ OMK_A } as unknown as NodeJS.ProcessEnv, { OMK_A }, names)).toEqual(envFingerprint({} as NodeJS.ProcessEnv, { OMK_A }, names));
+});
+
 test('소스가 읽는 환경 변수만, 값은 해시로, 비밀은 있다는 것만 적는다', async () => {
     fs.writeFileSync(path.join(repo, 'apps/api/.env'), 'OMK_FROM_FILE=7\n');
     const { env } = await read({ OMK_LONG_TIMEOUT_MS: '600000', API_SECRET: 'top-secret-value', LOG_LEVEL: 'warn', OMK_UNREAD: '1', HOME: '/x' });
@@ -60,7 +152,7 @@ test('소스가 읽는 환경 변수만, 값은 해시로, 비밀은 있다는 �
 
 test('비밀번호가 든 주소도 비밀로 본다', () => {
     const names = new Set(['DATABASE_URL', 'LLM_BASE_URL']);
-    const print = (database: string) => envFingerprint({ DATABASE_URL: database, LLM_BASE_URL: 'http://localhost:4000' } as unknown as NodeJS.ProcessEnv, names);
+    const print = (database: string) => envFingerprint({ DATABASE_URL: database, LLM_BASE_URL: 'http://localhost:4000' } as unknown as NodeJS.ProcessEnv, {}, names);
     expect(print('postgresql://user:one@localhost/db')).toEqual({ DATABASE_URL: 'secret', LLM_BASE_URL: expect.stringMatching(/^[0-9a-f]{16}$/) });
 });
 

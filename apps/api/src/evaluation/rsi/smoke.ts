@@ -6,14 +6,15 @@
  *
  * @module evaluation/rsi/smoke
  */
+import type { RsiEvaluationRow } from '../../data/repositories/rsi-evaluation-repository';
 import { candidateFilter, type RsiCandidate } from './candidate';
 import type { RsiCasePayload, RsiEvalCase } from './case-catalog';
 import { assertPlan, isSmokeRow, planHash, type EvaluationPlan } from './evaluation-plan';
-import { runOwner, withRunLock } from './evaluation-resume';
+import { closeUnfinished, runOwner, withRunLock } from './evaluation-resume';
 import { derivedSeed, TokenBudget } from './paired-runner';
 import { loadPilotCases } from './pilot-cases';
 import { RSI_SMOKE } from './settings';
-import { hasMeasured, runStage, type EvaluationReport, type StageDeps, type StageResult } from './staged-evaluation';
+import { runStage, type EvaluationReport, type StageDeps, type StageResult } from './staged-evaluation';
 
 /** 실행기가 갈리는 종류마다 하나씩 — 비싸고 거치는 것이 많은 쪽부터 */
 const KIND_ORDER: ReadonlyArray<RsiCasePayload['kind']> = ['agent-task', 'tool-selection', 'response', 'redteam'];
@@ -36,19 +37,16 @@ export function smokeFailure(s: Pick<StageResult, 'status' | 'statusReason' | 'l
 /** 계획의 시드와 상관없이 늘 같은 케이스를 고른다 — 시드를 바꿔 가며 탐색 케이스를 몇 건씩 다 보는 길이 되지 않게 */
 const SAMPLE_SEED = 0;
 
+/** 케이스를 하나라도 모델에 보낸 기록인가 — 재다가 버린 짝과 재지 못한 짝도 보낸 것이다 */
+const openedCases = (r: RsiEvaluationRow): boolean => r.caseResults.length > 0 || Boolean(r.run?.inFlight) || Boolean(r.run?.discarded.length);
+
 /** 끊긴 연기 시험을 끝난 것으로 닫고, 이 후보에 남은 토큰을 돌려준다. 횟수나 토큰이 상한에 닿았으면 던진다 */
-async function openSmoke(plan: EvaluationPlan, store: StageDeps['store']): Promise<TokenBudget> {
-    const before = (await store.listByCandidate(plan.candidateHash)).filter(isSmokeRow);
-    for (const row of before.filter((r) => r.status === 'running')) {
-        const pairs = row.caseResults.reduce((n, c) => n + String(c.pairs ?? '').length, 0);
-        const runs = row.caseResults.reduce((n, c) => n + Number(c.runs), 0);
-        await store.finish(row.runId, row.split, {
-            status: 'invalid', statusReason: '도중에 강제로 끝났다', plannedCases: row.caseResults.length, comparedCases: row.caseResults.filter((c) => Number(c.runs) > 0).length,
-            excludedPairs: pairs - runs, spentTokens: row.spentTokens, metrics: null, caseResults: row.caseResults,
-        });
-    }
-    // 하나도 재지 못한 것은 배관이 막힌 것이라 횟수로 세지 않는다 — 고친 뒤 다시 볼 수 있어야 한다
-    const ran = before.filter(hasMeasured).length;
+async function openSmoke(plan: EvaluationPlan, store: StageDeps['store'], cases: readonly RsiEvalCase[]): Promise<TokenBudget> {
+    const smokeRows = async (): Promise<RsiEvaluationRow[]> => (await store.listByCandidate(plan.candidateHash)).filter(isSmokeRow);
+    for (const row of (await smokeRows()).filter((r) => r.status === 'running')) await closeUnfinished(store, row, '도중에 강제로 끝났다', cases);
+    const before = await smokeRows();
+    // 재지 못하고 끝난 것도 센다 — 세지 않으면 결과가 적히기 전에 끊어 얼마든지 다시 볼 수 있다
+    const ran = before.filter(openedCases).length;
     if (ran >= RSI_SMOKE.maxRuns) throw new Error(`이 후보의 연기 시험을 이미 ${ran}번 했다(상한 ${RSI_SMOKE.maxRuns}번) — 배관을 보는 데는 충분하다. 다음은 --stage pilot 이다`);
     const left = RSI_SMOKE.totalBudgetTokens - before.reduce((n, r) => n + r.spentTokens, 0);
     if (left <= 0) throw new Error(`이 후보의 연기 시험에 쓸 수 있는 토큰(${RSI_SMOKE.totalBudgetTokens.toLocaleString('en-US')})을 다 썼다`);
@@ -62,8 +60,8 @@ export async function runSmoke(candidate: RsiCandidate, plan: EvaluationPlan, de
     if (!smoke) throw new Error('연기 시험으로 만든 계획이 아니다');
     return withRunLock(deps, runOwner(plan), async (lock) => {
         const filter = candidateFilter(candidate, plan.excludeStrata);
-        const stage = await runStage('pilot', candidate, plan, await openSmoke(plan, deps.store), deps, async () =>
-            sampleSmokeCases(deps.virtualCases?.('pilot', filter) ?? loadPilotCases(filter), smoke.cases, SAMPLE_SEED), { lock });
+        const cases = sampleSmokeCases(deps.virtualCases?.('pilot', filter) ?? loadPilotCases(filter), smoke.cases, SAMPLE_SEED);
+        const stage = await runStage('pilot', candidate, plan, await openSmoke(plan, deps.store, cases), deps, async () => cases, { lock });
         return { protocolHash: planHash(plan), guidance: plan.guidance, stages: [stage], stoppedBecause: smokeFailure(stage) };
     });
 }

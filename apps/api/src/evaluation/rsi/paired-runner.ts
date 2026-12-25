@@ -13,6 +13,7 @@
  * @module evaluation/rsi/paired-runner
  */
 import { createHash } from 'crypto';
+import { BASELINE_UNMEASURED } from '../../rsi/gate';
 import { comparePaired, type PairedComparison } from '../paired-comparison';
 import type { RsiEvalCase } from './case-catalog';
 import type { RsiSplit, RsiTaskType } from './split-types';
@@ -109,15 +110,14 @@ export interface CaseOutcome {
     candidateViolations: number;
     /** 후보만 재지 못해 실패로 센 횟수 */
     candidateErrors: number;
-    /** 반복마다 한 글자, 돌린 차례대로 — P 둘 다 통과, F 둘 다 실패, B 기준만 통과(깨짐), X 후보만 통과(고침), - 뺀 짝. 합만 보면 깨짐과 고침이 지워진다 */
+    /** 반복마다 한 글자, 돌린 차례대로 — P 둘 다 통과, F 둘 다 실패, B 기준만 통과(깨짐), X 후보만 통과(고침), - 기준만 재지 못해 뺀 짝, = 양쪽 다 재지 못해 뺀 짝. 합만 보면 깨짐과 고침이 지워진다 */
     pairs: string;
 }
 
 type CaseCounts = Omit<CaseOutcome, 'pairs'>;
 
 /**
- * 도중까지의 집계 — 케이스마다 pairs 의 길이가 끝낸 반복 수다. 여기서는 뺀 짝을 둘로 나눠 적는다(- 기준만, = 양쪽 다 재지 못함).
- * 뺀 짝만 있는 케이스도 runs 0 으로 들어 있다.
+ * 도중까지의 집계 — 케이스마다 pairs 의 길이가 끝낸 반복 수다. 뺀 짝만 있는 케이스도 runs 0 으로 들어 있다.
  */
 export interface PairedProgress {
     cases: CaseOutcome[];
@@ -126,7 +126,7 @@ export interface PairedProgress {
     inFlight: string | null;
     /** 재다가 버린 짝. 다시 재면 처음 결과와 다를 수 있으므로 몇 개였는지 남긴다 */
     discarded: string[];
-    /** 케이스마다 장애로 보고 멈추게 한 횟수 */
+    /** 짝(케이스#반복)마다 장애로 보고 멈추게 한 횟수 — 같은 케이스의 다른 반복과 섞지 않는다 */
     outages: Record<string, number>;
 }
 
@@ -134,7 +134,7 @@ const PAIR_SEPARATOR = '#';
 const pairIdOf = (key: string, repeat: number): string => `${key}${PAIR_SEPARATOR}${repeat}`;
 export const caseKeyOf = (pairId: string): string => pairId.slice(0, pairId.lastIndexOf(PAIR_SEPARATOR));
 
-const EXCLUDED_BASELINE = '-';
+const EXCLUDED_BASELINE = BASELINE_UNMEASURED;
 const EXCLUDED_BOTH = '=';
 const countMark = (pairs: Iterable<string>, mark: string): number => [...pairs].reduce((n, p) => n + p.split(mark).length - 1, 0);
 
@@ -159,7 +159,10 @@ export interface PairedRunResult {
     status: 'completed' | 'budget_exceeded' | 'invalid';
     statusReason: string | null;
     plannedCases: number;
+    /** 한 짝이라도 잰 케이스 */
     outcomes: CaseOutcome[];
+    /** 뺀 짝만 있는 케이스(runs 0) — 셈에는 넣지 않고 기록에만 남긴다 */
+    unmeasured: CaseOutcome[];
     /** 기준을 재지 못해 뺀 짝 수와 마지막 이유 */
     excludedPairs: number;
     /** 뺀 짝 가운데 기준만 재지 못한 것과 양쪽 다 재지 못한 것 — 양쪽이면 장애일 가능성이 크다 */
@@ -279,7 +282,7 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
     const candidateErrors = (): number => [...outcomes.values()].reduce((n, o) => n + o.candidateErrors, 0);
     let lastExclusion = excludedPairs() ? BEFORE_RESUME : null;
     let lastCandidateError = candidateErrors() ? BEFORE_RESUME : null;
-    /** 잇달아 양쪽 다 재지 못한 케이스 — 한 짝이라도 재면 비운다 */
+    /** 잇달아 양쪽 다 재지 못한 짝 — 한 짝이라도 재면 비운다 */
     let outage: string[] = [];
     const strikes = { ...opts.resume?.outages };
     const discarded = [...(opts.resume?.discarded ?? [])];
@@ -331,8 +334,9 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
     const runPair = async (c: RsiEvalCase, repeat: number): Promise<void> => {
         const order: RsiArm[] = derivedSeed(seed, 'order', c.key, repeat) % 2 ? ['candidate', 'baseline'] : ['baseline', 'candidate'];
         const seen = {} as Record<RsiArm, ArmObservation | ArmUnmeasuredError>;
+        const pairId = pairIdOf(c.key, repeat);
         await stopIfAsked();
-        inFlight = pairIdOf(c.key, repeat);
+        inFlight = pairId;
         await opts.onPair?.(progress());
         for (const arm of order) {
             seen[arm] = await tryArm(c, arm, repeat);
@@ -345,7 +349,7 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
             lastExclusion = baseline.message;
             mark(c.key, both ? EXCLUDED_BOTH : EXCLUDED_BASELINE);
             if (!both) outage = [];
-            else if (opts.outage && (strikes[c.key] ?? 0) < opts.outage.strikes) outage = [...outage, c.key];
+            else if (opts.outage && !settled(c.key, repeat, opts.outage.strikes)) outage = [...outage, pairId];
             return;
         }
         outage = [];
@@ -369,18 +373,24 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
     };
 
     const result = (status: PairedRunResult['status'], statusReason: string | null): PairedRunResult => {
-        const list = [...outcomes.values()].map((o) => ({ ...o, pairs: (pairs.get(o.key) ?? '').replaceAll(EXCLUDED_BOTH, EXCLUDED_BASELINE) })).sort((a, b) => (a.key < b.key ? -1 : 1));
+        const seen = progress().cases.sort((a, b) => (a.key < b.key ? -1 : 1));
+        const list = seen.filter((o) => o.runs > 0);
         return {
-            status, statusReason, plannedCases: cases.length, outcomes: list, excludedPairs: excludedPairs(), excludedByArm: excludedByArm(), lastExclusion,
+            status, statusReason, plannedCases: cases.length, outcomes: list, unmeasured: seen.filter((o) => o.runs === 0), excludedPairs: excludedPairs(), excludedByArm: excludedByArm(), lastExclusion,
             candidateErrors: candidateErrors(), lastCandidateError, spentTokens: budget.spent - spentBefore,
             summary: status === 'completed' ? summarizeOutcomes(list, { seed, bootstrapIterations: opts.bootstrapIterations }) : null,
         };
     };
 
+    /** 서버가 아니라 그 케이스의 문제로 본 짝인가 — 이 짝이나, 끝내 재지 못한 앞 반복의 짝이 이미 정한 만큼 멈추게 했다 */
+    const settled = (key: string, repeat: number, limit: number): boolean => Array.from({ length: repeat + 1 }, (_, i) => i)
+        .some((i) => (strikes[pairIdOf(key, i)] ?? 0) >= limit && (i === repeat || pairs.get(key)?.[i] === EXCLUDED_BOTH));
+
     /** 끊긴 동안의 짝은 어느 팔에 대해서도 알려 주는 것이 없다 — 무르고 나중에 다시 재도 한쪽에 유리해지지 않는다 */
     const pauseForOutage = async (): Promise<never> => {
-        for (const key of new Set(outage)) strikes[key] = (strikes[key] ?? 0) + 1;
-        for (const key of outage) {
+        for (const pairId of outage) {
+            strikes[pairId] = (strikes[pairId] ?? 0) + 1;
+            const key = caseKeyOf(pairId);
             const kept = (pairs.get(key) ?? '').slice(0, -1);
             if (kept) pairs.set(key, kept); else pairs.delete(key);
         }

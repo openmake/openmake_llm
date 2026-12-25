@@ -2,7 +2,7 @@
 import type { MeasuredEffect, OutcomePrediction, PredictionOutcome } from '../../../data/repositories/rsi-prediction-repository';
 import { getOutcomeMessages } from '../../../prompts/rsi-outcome';
 import type { RsiCandidate } from '../candidate';
-import { CONTROL_CONDITIONS, MemoryEvaluationStore } from '../controls';
+import { CONTROL_RUN, MemoryEvaluationStore } from '../controls';
 import { createOutcomeFilter, predictorName } from '../outcome-filter';
 import { createOutcomeJudge } from '../outcome-judge';
 import { derivedSeed, type ArmExecutor } from '../paired-runner';
@@ -32,7 +32,7 @@ function setup(p: { effects?: MeasuredEffect[]; outcomes?: PredictionOutcome[]; 
     };
     let n = 0;
     const deps = (over: Partial<EvaluationDeps> = {}): EvaluationDeps => ({
-        execute: better, store, ledger: { record: async () => { events.push('봉인'); }, listOpenings: async () => [] }, preregister: async () => { events.push('등록'); }, runId: `r${++n}`, conditions: CONTROL_CONDITIONS, beforeSealed: createOutcomeFilter(predictions, p.filter), ...over,
+        execute: better, store, ledger: { record: async () => { events.push('봉인'); }, listOpenings: async () => [] }, preregister: async () => { events.push('등록'); }, runId: `r${++n}`, ...CONTROL_RUN, beforeSealed: createOutcomeFilter(predictions, p.filter), ...over,
     });
     const run = async (over: Partial<EvaluationDeps> = {}, more: Partial<PlanInput> = {}) => {
         const plan = createPlan(candidate, { ...input, ...more });

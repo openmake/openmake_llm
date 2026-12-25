@@ -46,7 +46,7 @@ afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
 test('DB 가 없으면 DB 를 보는 확인은 모두 던진다 — 괜찮다고 하지 않는다', async () => {
     const { probes } = probesOf({}, { pool: null });
-    for (const probe of [probes.pendingMigrations, probes.registrationRefusal, probes.formProblems, probes.holdout, probes.proposalModel, probes.agentModel, probes.accountExists, probes.measured]) {
+    for (const probe of [probes.pendingMigrations, probes.registrationRefusal, probes.formProblems, probes.holdout, probes.proposalModel, probes.agentModel, probes.accountExists, probes.accountProblem, probes.measured]) {
         await expect(probe()).rejects.toThrow('DATABASE_URL 이 없다');
     }
 });
@@ -54,7 +54,7 @@ test('DB 가 없으면 DB 를 보는 확인은 모두 던진다 — 괜찮다고
 test('DB 에 닿지 않으면 한 번만 두드리고 모두 같은 까닭으로 던진다', async () => {
     const query = jest.fn().mockRejectedValue(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }));
     const probes = createPreflightProbes(context, { pool: { query } as unknown as Pool, repoRoot: repo, conditions: CONTROL_CONDITIONS, userId: 'u' });
-    for (const probe of [probes.pendingMigrations, probes.holdout, probes.agentModel, probes.accountExists, probes.measured]) await expect(probe()).rejects.toThrow('ECONNREFUSED');
+    for (const probe of [probes.pendingMigrations, probes.holdout, probes.agentModel, probes.accountExists, probes.accountProblem, probes.measured]) await expect(probe()).rejects.toThrow('ECONNREFUSED');
     expect(query).toHaveBeenCalledTimes(1);
 });
 
@@ -127,9 +127,17 @@ test('비용은 이번에 돌릴 모델의 탐색으로, 없으면 연기 시험
     expect(await measured([row({ split: 'sealed' }, 'sealed')])).toEqual([]);
 });
 
+test('평가 계정 — 장기 기억이 꺼져 있고 평가가 아닌 작업을 한 적이 없어야 한다', async () => {
+    const account = (preferences: object | null, tasks: unknown[] = []) => probesOf({ 'SELECT preferences': [{ preferences }], 'FROM agent_tasks': tasks }).probes.accountProblem();
+    // 설정한 적이 없으면 켜진 것이다
+    for (const preferences of [null, {}, { memoryLearning: true }]) expect(await account(preferences)).toMatch(/장기 기억이 켜져 있다/);
+    expect(await account({ memoryLearning: false }, [{ id: 't' }])).toMatch(/평가 전용 계정/);
+    expect(await account({ memoryLearning: false })).toBeNull();
+});
+
 test('무엇을 확인하든 DB 에는 읽기만 한다', async () => {
     const { probes, query } = probesOf({ 'FROM rsi_candidates c': [stored()] });
-    await Promise.allSettled([probes.pendingMigrations(), probes.registrationRefusal(), probes.formProblems(), probes.holdout(), probes.proposalModel(), probes.agentModel(), probes.accountExists(), probes.measured()]);
+    await Promise.allSettled([probes.pendingMigrations(), probes.registrationRefusal(), probes.formProblems(), probes.holdout(), probes.proposalModel(), probes.agentModel(), probes.accountExists(), probes.accountProblem(), probes.measured()]);
     expect(query.mock.calls.length).toBeGreaterThan(8);
     for (const [sql] of query.mock.calls) expect(sql).not.toMatch(/\b(INSERT|UPDATE|DELETE|CREATE|ALTER|TRUNCATE)\b/);
 });
