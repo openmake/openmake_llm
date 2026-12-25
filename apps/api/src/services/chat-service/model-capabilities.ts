@@ -54,6 +54,7 @@ export type CachedModelRow = {
     capabilities: Partial<ProviderCapabilities>;
     /** listModels 가 휴리스틱으로 채운 값이면 true (undefined = 레거시 행, 추정으로 간주) */
     capabilitiesInferred?: boolean;
+    contextWindow?: number;
     isFree?: boolean;
     pricing?: { input: number; output: number };
 };
@@ -73,6 +74,7 @@ export function toCachedModelEntry(m: ProviderModel): CachedModelRow {
         displayName: m.displayName,
         capabilities: m.capabilities,
         capabilitiesInferred: m.capabilitiesInferred,
+        contextWindow: m.contextWindow,
         isFree: m.isFree,
         pricing: m.pricing,
     };

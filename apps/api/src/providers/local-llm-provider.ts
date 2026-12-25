@@ -51,7 +51,6 @@ const logger = createLogger('LocalLLMProvider');
 const PROVIDER_ID = 'local-llm';
 const PROVIDER_DISPLAY_NAME = 'Local LLM';
 
-const DEFAULT_CONTEXT_WINDOW = 8192;
 const DEFAULT_OUTPUT_LIMIT = 4096;
 
 /**
@@ -92,7 +91,6 @@ export class LocalLLMProvider implements IProvider {
             id: m.name,
             fullId: buildFullModelId(PROVIDER_ID, m.name),
             displayName: m.name,
-            contextWindow: DEFAULT_CONTEXT_WINDOW,
             outputLimit: DEFAULT_OUTPUT_LIMIT,
             capabilities: this.getCapabilities(m.name),
         }));

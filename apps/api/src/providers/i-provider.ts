@@ -54,8 +54,8 @@ export interface ProviderModel {
     fullId: string;
     /** UI 노출용 표시 이름 */
     displayName: string;
-    /** 컨텍스트 윈도우 길이 (토큰) */
-    contextWindow: number;
+    /** 컨텍스트 윈도우 길이 (토큰) — provider 가 알려 주지 않으면 없다 */
+    contextWindow?: number;
     /** 최대 출력 토큰 */
     outputLimit: number;
     /** 모델별 지원 능력 */
