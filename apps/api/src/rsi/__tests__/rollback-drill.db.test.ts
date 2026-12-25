@@ -150,6 +150,6 @@ app.use(errorHandler);
         expect(await runMany(ADMIN, 1)).toEqual(['completed']);
         clearGuidanceCache();
         expect(await runMany(ADMIN, 1)).toEqual(['completed']);
-        expect(await new RsiRejectionRepository(mockPool).has(hash)).toBe(true);
+        expect(await new RsiRejectionRepository(mockPool).has([hash])).toBe(true);
     }, 120_000);
 });

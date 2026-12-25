@@ -2,6 +2,7 @@
  * @module data/repositories/rsi-candidate-repository
  * @description `rsi_candidates`(246) — 후보로 옮길 루브릭 읽기, 후보 저장, 만료. 검증은 rsi/proposer 가 한다.
  */
+import { RSI_TOOL_NAME_PATTERN } from '../../config/rsi';
 import { LIVE_STATUSES, PENDING_STATUSES, type CandidateKind, type CandidateRecord, type CritiqueResult } from '../../rsi/candidate-types';
 import type { EvidenceScopeType, EvidenceSurface } from '../../rsi/evidence-types';
 import { BaseRepository } from './base-repository';
@@ -26,6 +27,9 @@ export interface ProposableRubric {
 export interface NearbyGuidance {
     /** 무엇인지 가리키는 이름 — `candidate:<id>` 또는 `f2:<id>` */
     ref: string;
+    /** 후보의 종류와 대상 — 옛 F2 지침이면 null */
+    kind: string | null;
+    target: string | null;
     content: string;
     /** 지금 쓰고 있거나 대기 중인가. 물렸거나 강등된 것은 거짓 */
     in_force: boolean;
@@ -41,6 +45,7 @@ export interface JudgedCandidate {
     surface: EvidenceSurface;
     scopeType: EvidenceScopeType;
     scopeId: string;
+    target: string | null;
     replaces: string;
     content: string;
     hypothesis: string;
@@ -72,7 +77,7 @@ export class RsiCandidateRepository extends BaseRepository {
             `WITH ready AS (
              SELECT r.id, r.status, r.surface, r.scope_type, r.scope_id, r.behavior, r.context, r.boundary, r.counterexamples,
                     COALESCE(ARRAY_AGG(DISTINCT e.masked_payload->>'tool')
-                             FILTER (WHERE e.masked_payload->>'tool' ~ '^[A-Za-z0-9_.:-]{1,64}$'), '{}') AS tools,
+                             FILTER (WHERE e.masked_payload->>'tool' ~ $7), '{}') AS tools,
                     COALESCE(ARRAY_AGG(DISTINCT e.user_id) FILTER (WHERE e.user_id IS NOT NULL), '{}') AS user_ids, COUNT(*) AS evidence,
                     (SELECT COUNT(*)::int FROM rsi_candidates c
                       WHERE c.surface = r.surface AND c.scope_type = r.scope_type AND c.scope_id = r.scope_id AND c.status = ANY($5::text[])) AS open_in_scope
@@ -86,7 +91,7 @@ export class RsiCandidateRepository extends BaseRepository {
              SELECT id::text, surface, scope_type, scope_id, behavior, context, boundary, counterexamples, tools, open_in_scope FROM ready
               WHERE status = 'accepted' OR (cardinality(user_ids) >= $2 AND ($6::boolean OR NOT ${WITHIN_ONE_ORG('user_ids')}))
               ORDER BY (status = 'accepted') DESC, evidence DESC, id LIMIT $4`,
-            [[...p.surfaces], p.minUsers, p.maxAttempts, p.limit, [...PENDING_STATUSES, ...LIVE_STATUSES], p.allowSingleOrg],
+            [[...p.surfaces], p.minUsers, p.maxAttempts, p.limit, [...PENDING_STATUSES, ...LIVE_STATUSES], p.allowSingleOrg, RSI_TOOL_NAME_PATTERN],
         );
         return result.rows;
     }
@@ -97,11 +102,11 @@ export class RsiCandidateRepository extends BaseRepository {
      */
     async listNearby(p: { surface: EvidenceSurface; scopeType: EvidenceScopeType; scopeId: string; limit: number }): Promise<NearbyGuidance[]> {
         const result = await this.query<NearbyGuidance>(
-            `(SELECT 'candidate:' || id AS ref, content, status = ANY($4::text[]) AS in_force
+            `(SELECT 'candidate:' || id AS ref, kind, target, content, status = ANY($4::text[]) AS in_force
                 FROM rsi_candidates WHERE surface = $1 AND scope_type = $2 AND scope_id = $3 AND status <> 'expired'
                ORDER BY (status = ANY($4::text[])) DESC, id DESC LIMIT $5)
              UNION ALL
-             (SELECT 'f2:' || id, suggestion, TRUE FROM agent_prompt_suggestions
+             (SELECT 'f2:' || id, NULL, NULL, suggestion, TRUE FROM agent_prompt_suggestions
                WHERE $2 = 'agent' AND agent_id = $3 AND status = 'approved' ORDER BY created_at DESC LIMIT $5)`,
             [p.surface, p.scopeType, p.scopeId, [...PENDING_STATUSES, ...LIVE_STATUSES], p.limit],
         );
@@ -111,7 +116,7 @@ export class RsiCandidateRepository extends BaseRepository {
     async getForGate(id: string): Promise<JudgedCandidate | null> {
         const result = await this.query<JudgedCandidate>(
             `SELECT id::text, rubric_id::text AS "rubricId", parent_version AS "parentVersion", candidate_hash AS "candidateHash", kind, surface, scope_type AS "scopeType", scope_id AS "scopeId",
-                    replaces, content, hypothesis, status,
+                    target, replaces, content, hypothesis, status,
                     (SELECT COUNT(*)::int FROM rsi_rubric_evidence l WHERE l.rubric_id = c.rubric_id) AS "evidenceCount",
                     (SELECT jsonb_build_object('critique', m.critique) FROM rsi_manual_rubrics m WHERE m.rubric_id = c.rubric_id) AS manual
                FROM rsi_candidates c WHERE id = $1`,
