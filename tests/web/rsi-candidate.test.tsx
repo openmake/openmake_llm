@@ -288,7 +288,7 @@ test('내 승인의 답보다 새 상태가 먼저 읽혀도: 성공하면 상�
   } finally { await v.cleanup(); }
 });
 
-test('늦게 온 답은 그사이 새로 연 창을 닫지 않는다', async () => {
+test('답이 오기 전에 상태가 넘어가도 답이 올 때까지 다음 결정을 묻지 않는다', async () => {
   const client = newClient();
   let shown = detail();
   let answer = (_: Response) => {};
@@ -299,10 +299,13 @@ test('늦게 온 답은 그사이 새로 연 창을 닫지 않는다', async () 
     shown = promoted();
     await act(async () => { await client.invalidateQueries(); });
     await v.until(() => action(v, 'advance') !== null, '승인된 상태');
+    assert.equal(action(v, 'advance')!.getAttribute('aria-disabled'), 'true');
     await v.click(action(v, 'advance')!);
+    assert.ok(dialog(v) === null);
     await act(async () => { answer(ok({})); });
-    await v.settle(20);
-    assert.ok(dialog(v));
+    await v.until(() => action(v, 'advance')!.getAttribute('aria-disabled') === null, '풀림');
+    await v.click(action(v, 'advance')!);
+    assert.ok(dialog(v) !== null);
   } finally { await v.cleanup(); }
 });
 

@@ -29,9 +29,9 @@ const DETAIL = `${BASE}/candidates/12`;
 const never = () => new Promise<Response>(() => {});
 
 /** 시험하는 동안만 기다리는 시간을 바꾼다 */
-async function waiting(times: { RSI_DECISION_WAIT_MS?: number; RSI_CRITIQUE_WAIT_MS?: number }, run: () => Promise<void>): Promise<void> {
-  const timing = CLIENT_TIMING as Record<'RSI_DECISION_WAIT_MS' | 'RSI_CRITIQUE_WAIT_MS', number>;
-  const before = { RSI_DECISION_WAIT_MS: timing.RSI_DECISION_WAIT_MS, RSI_CRITIQUE_WAIT_MS: timing.RSI_CRITIQUE_WAIT_MS };
+async function waiting(times: { RSI_DECISION_WAIT_MS?: number; RSI_CRITIQUE_WAIT_MS?: number; RSI_RECHECK_MS?: number }, run: () => Promise<void>): Promise<void> {
+  const timing = CLIENT_TIMING as Record<'RSI_DECISION_WAIT_MS' | 'RSI_CRITIQUE_WAIT_MS' | 'RSI_RECHECK_MS', number>;
+  const before = { RSI_DECISION_WAIT_MS: timing.RSI_DECISION_WAIT_MS, RSI_CRITIQUE_WAIT_MS: timing.RSI_CRITIQUE_WAIT_MS, RSI_RECHECK_MS: timing.RSI_RECHECK_MS };
   Object.assign(timing, times);
   try { await run(); } finally { Object.assign(timing, before); }
 }
@@ -46,9 +46,9 @@ const retire = (id: string) => ({
   draft: null, rubric_id: null, issue: null, decided_by: null, decided_at: null, note: null, result_candidate_id: null, created_at: '2026-12-25T06:00:00.000Z',
 });
 
-/** [화면, 결정을 보내는 길, 상태를 읽는 길, 그 답, 결정의 답, 첫 단추, 답을 기다리는 사이 새로 여는 단추] */
+/** [화면, 결정을 보내는 길, 상태를 읽는 길, 그 답, 결정의 답, 첫 단추, 답을 기다리는 사이 새로 여는 다른 것의 단추] */
 const SCREENS: Array<[string, React.ReactNode, string, string, object, object, string, string | null]> = [
-  ['후보 상세', <CandidateDetail key="c" id="12" />, `POST ${DETAIL}/approve`, DETAIL, detail(), {}, '[data-action="approve"]', '[data-action="reject"]'],
+  ['후보 상세', <CandidateDetail key="c" id="12" />, `POST ${DETAIL}/approve`, DETAIL, detail(), {}, '[data-action="approve"]', null],
   ['루브릭', <RubricReview key="r" />, `POST ${BASE}/rubrics/4/review`, `${BASE}/rubrics`, { rubrics: [rubric('4'), rubric('5')] }, { id: '4', status: 'accepted' },
     '[data-rubric="4"] [data-decision="accept"]', '[data-rubric="5"] [data-decision="accept"]'],
   ['제안', <SuggestionsView key="s" />, `POST ${BASE}/suggestions/1/accept`, `${BASE}/suggestions`, { suggestions: [retire('1'), retire('2')] },
@@ -56,6 +56,7 @@ const SCREENS: Array<[string, React.ReactNode, string, string, object, object, s
   ['전체 중단 스위치', <Kill key="k" />, `POST ${BASE}/kill-switch`, `${BASE}/kill-switch`, killSwitch(), killSwitch({ engaged: true }), '[data-testid="rsi-kill-switch"] button', null],
 ];
 const pick = (v: View, selector: string) => v.window.document.querySelector<HTMLButtonElement>(selector)!;
+const blocked = (v: View, selector: string) => pick(v, selector)?.getAttribute('aria-disabled') === 'true';
 const submitOf = (v: View) => dialog(v)!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
 const lateText = (v: View) => dialog(v)?.querySelector('[role="alert"]')?.textContent;
 const posts = (v: View) => v.calls.filter((c) => c.method === 'POST').length;
@@ -89,29 +90,140 @@ test('답이 늦으면 창을 닫을 수 있고 상태를 다시 읽는다. 늦�
         if (second) await v.click(leave); else await v.press(submitOf(v), 'Escape');
         assert.ok(dialog(v) === null, `${name}: 닫힘`);
         await v.until(() => reads(v, read) > before, `${name} 다시 읽음`);
+        // 같은 것은 끝날 때까지 다시 정하지 못한다 — 급할 때 쓰는 전체 중단 스위치만 막지 않는다
+        const held = name !== '전체 중단 스위치';
+        assert.equal(blocked(v, first), held, `${name}: 막힘`);
+        assert.equal(v.text().includes(t.dialog.pending), held, `${name}: 까닭`);
         if (second) { await v.click(pick(v, second)); assert.ok(dialog(v) !== null); }
         await act(async () => { answer(ok(outcome)); });
         await v.until(() => toasts.includes('success'), `${name} 늦은 답`);
         assert.equal(dialog(v) !== null, second !== null, `${name}: 새로 연 창`);
+        await v.until(() => !blocked(v, first), `${name} 풀림`);
       } finally { release(); await v.cleanup(); }
     }
   });
 });
 
-test('닫은 뒤의 다시 읽기마저 멎었으면 다시 열 때 한 번 더 읽는다', async () => {
+/** 화면을 오간다 — 같은 client 안에서 후보를 바꾸거나 떠났다가 돌아온다 */
+function Pages() {
+  const [id, go] = React.useState<string | null>('12');
+  return <>{['12', '13'].map((x) => <button key={x} type="button" data-go={x} onClick={() => go(x)}>{x}</button>)}<button type="button" data-go="none" onClick={() => go(null)}>-</button>{id && <CandidateDetail key={id} id={id} />}</>;
+}
+const OTHER = `${BASE}/candidates/13`;
+const other = () => detail({ candidate: { ...detail().candidate, id: '13' } });
+/** 승인을 보내고 늦기를 기다려 닫는다 */
+async function leaveLate(v: View) {
+  await v.until(() => pick(v, '[data-action="approve"]') !== null, '단추');
+  // 브라우저는 누른 단추에 초점을 준다 — 창이 닫히며 돌려줄 자리다
+  await act(async () => { (pick(v, '[data-action="approve"]') as HTMLElement).focus(); });
+  await v.click(pick(v, '[data-action="approve"]'));
+  await confirmWith(v, '근거가 충분함');
+  await v.until(() => lateText(v) === t.dialog.late, '늦음');
+  await v.press(submitOf(v), 'Escape');
+  assert.ok(dialog(v) === null);
+}
+
+test('답이 오지 않은 결정이 있는 후보는 끝날 때까지 다시 정할 수 없다 — 화면을 떠났다가 돌아와도 같고, 다른 후보는 막지 않는다', async () => {
   await waiting({ RSI_DECISION_WAIT_MS: 20 }, async () => {
-    let stuck = false;
-    const v = await mount(frame(<CandidateDetail id="12" />), routes({ [`GET ${DETAIL}`]: () => (stuck ? never() : ok(detail())), [`POST ${DETAIL}/approve`]: never }));
+    let answer = (_: Response) => {};
+    const v = await mount(frame(<Pages />), routes({ [`GET ${DETAIL}`]: () => ok(detail()), [`GET ${OTHER}`]: () => ok(other()), [`POST ${DETAIL}/approve`]: () => new Promise<Response>((resolve) => { answer = resolve; }) }));
     try {
-      await v.until(() => pick(v, '[data-action="approve"]') !== null, '단추');
-      await v.click(pick(v, '[data-action="approve"]'));
-      await confirmWith(v, '근거가 충분함');
+      await leaveLate(v);
+      assert.ok(v.window.document.activeElement === pick(v, '[data-action="approve"]'), '초점이 단추로 돌아온다');
+      for (const action of ['approve', 'reject']) {
+        assert.ok(blocked(v, `[data-action="${action}"]`), action);
+        await v.click(pick(v, `[data-action="${action}"]`));
+        assert.ok(dialog(v) === null, `${action}: 묻지 않는다`);
+      }
+      assert.ok(v.text().includes(t.dialog.pending));
+      // 다른 후보는 정할 수 있고, 창을 열 때마다 상태를 다시 읽는다
+      await v.click(pick(v, '[data-go="13"]'));
+      await v.until(() => reads(v, OTHER) >= 1 && pick(v, '[data-action="reject"]') !== null, '다른 후보');
+      assert.ok(!blocked(v, '[data-action="reject"]') && !v.text().includes(t.dialog.pending));
+      for (const time of ['처음', '다시']) {
+        const before = reads(v, OTHER);
+        await v.click(pick(v, '[data-action="reject"]'));
+        await v.until(() => reads(v, OTHER) > before, `${time} 열며 읽음`);
+        await v.press(dialog(v)!.querySelector('textarea')!, 'Escape');
+        assert.ok(dialog(v) === null);
+      }
+      // 떠났다가 돌아오면 옛 값을 보이지 않고 다시 읽는다. 여전히 막혀 있다
+      await v.click(pick(v, '[data-go="none"]'));
+      const before = reads(v, DETAIL);
+      await v.click(pick(v, '[data-go="12"]'));
+      await v.until(() => reads(v, DETAIL) > before && blocked(v, '[data-action="approve"]'), '돌아와 읽음');
+      await act(async () => { answer(fail(500, 'INTERNAL', 'x')); });
+      await v.until(() => pick(v, '[data-action="approve"]') !== null && !blocked(v, '[data-action="approve"]'), '풀림');
+      assert.ok(!v.text().includes(t.dialog.pending));
+    } finally { await v.cleanup(); }
+  });
+});
+
+test('닫은 뒤에 서버가 결정을 끝내면 답이 오지 않아도 화면이 따라간다', async () => {
+  await waiting({ RSI_DECISION_WAIT_MS: 20, RSI_RECHECK_MS: 60 }, async () => {
+    let done = false;
+    const settled = { allowed: false, blocked_by: 'already_decided' };
+    const after = detail({ candidate: { ...detail().candidate, status: 'approved' }, actions: Object.fromEntries(Object.keys(detail().actions!).map((a) => [a, settled])) as never });
+    const v = await mount(frame(<CandidateDetail id="12" />), routes({ [`GET ${DETAIL}`]: () => ok(done ? after : detail()), [`POST ${DETAIL}/approve`]: never }));
+    try {
+      await leaveLate(v);
+      await v.until(() => reads(v, DETAIL) >= 3, '되풀이해 읽음');
+      assert.ok(pick(v, '[data-action="approve"]') !== null, '아직 옛 상태');
+      done = true;
+      await v.until(() => pick(v, '[data-action="approve"]') === null, '끝난 상태');
+      assert.ok(!v.text().includes(t.dialog.pending), '정할 것이 없으면 기다린다고 하지 않는다');
+    } finally { await v.cleanup(); }
+  });
+});
+
+test('닫은 뒤에 온 실패는 무엇이 왜 안 됐는지 알림으로 준다. 창이 있으면 창에만 보인다', async () => {
+  await waiting({ RSI_DECISION_WAIT_MS: 20 }, async () => {
+    for (const leave of [true, false]) {
+      let answer = (_: Response) => {};
+      const toasts: Array<{ tone?: string; message: string }> = [];
+      const release = connectToastHost((x) => { toasts.push(x as never); });
+      const v = await mount(frame(<CandidateDetail id="12" />), routes({ [`GET ${DETAIL}`]: () => ok(detail()), [`POST ${DETAIL}/approve`]: () => new Promise<Response>((resolve) => { answer = resolve; }) }));
+      try {
+        if (leave) await leaveLate(v);
+        else {
+          await v.until(() => pick(v, '[data-action="approve"]') !== null, '단추');
+          await v.click(pick(v, '[data-action="approve"]'));
+          await confirmWith(v, '근거가 충분함');
+        }
+        const before = reads(v, DETAIL);
+        await act(async () => { answer(fail(500, 'INTERNAL', 'x')); });
+        if (leave) {
+          await v.until(() => toasts.length > 0, '알림');
+          assert.equal(toasts[0]!.tone, 'error');
+          assert.ok(toasts[0]!.message.startsWith(`${t.actions.approve}: `) && toasts[0]!.message.length > t.actions.approve.length + 2, toasts[0]!.message);
+          await v.until(() => reads(v, DETAIL) > before, '다시 읽음');
+        } else {
+          await v.until(() => Boolean(lateText(v)), '창의 까닭');
+          assert.equal(toasts.length, 0);
+        }
+      } finally { release(); await v.cleanup(); }
+    }
+  });
+});
+
+test('전체 중단 스위치는 앞선 요청이 멎어도 다시 보낼 수 있다 — 급할 때 쓰는 것이라 막지 않는다', async () => {
+  await waiting({ RSI_DECISION_WAIT_MS: 20 }, async () => {
+    let stuck = true;
+    const v = await mount(frame(<Kill />), routes({ [`GET ${BASE}/kill-switch`]: () => ok(killSwitch({ engaged: !stuck })), [`POST ${BASE}/kill-switch`]: () => (stuck ? never() : ok(killSwitch({ engaged: true }))) }));
+    const button = '[data-testid="rsi-kill-switch"] button';
+    try {
+      await v.until(() => pick(v, button) !== null, '스위치');
+      await v.click(pick(v, button));
+      await confirmWith(v, '답이 나빠짐');
       await v.until(() => lateText(v) === t.dialog.late, '늦음');
-      stuck = true;
       await v.press(submitOf(v), 'Escape');
-      await v.until(() => reads(v, DETAIL) === 2, '닫으며 읽음');
-      await v.click(pick(v, '[data-action="approve"]'));
-      await v.until(() => reads(v, DETAIL) === 3, '열며 읽음');
+      const before = reads(v, `${BASE}/kill-switch`);
+      await v.click(pick(v, button));
+      await v.until(() => dialog(v) !== null && reads(v, `${BASE}/kill-switch`) > before, '다시 열며 읽음');
+      stuck = false;
+      await confirmWith(v, '답이 나빠짐');
+      await v.until(() => dialog(v) === null && v.text().includes(t.kill.release), '중단됨');
+      assert.equal(posts(v), 2);
     } finally { await v.cleanup(); }
   });
 });

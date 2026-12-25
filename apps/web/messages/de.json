@@ -5012,6 +5012,7 @@
       "cancel": "Abbrechen",
       "failed": "Vorgang nicht möglich.",
       "late": "Die Antwort dauert länger als erwartet. Der Vorgang ist möglicherweise schon abgeschlossen. Schließen Sie den Dialog und prüfen Sie den aktuellen Status.",
+      "pending": "Die Antwort auf eine frühere Entscheidung steht noch aus. Bis dahin ist keine neue Entscheidung möglich. Der Status wird laufend aktualisiert.",
       "close": "Schließen"
     },
     "refused": {

@@ -9,6 +9,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { anotherModalOpen, Button, Dialog } from "@/components/ui/primitives";
+import { CLIENT_TIMING } from "@/lib/config";
 import { useRequestErrorText } from "@/lib/error-text";
 import { RSI_NOTICE_VERSION, RsiCollectionApi, rsiRefusalCode, rsiKeys, type RsiCollection } from "@/lib/rsi-admin";
 import { useAppStore } from "@/lib/store";
@@ -46,8 +47,12 @@ export function useRsiCollection() {
     // 수집을 끄거나 고지를 보면 카나리에 참여할 수 있는지가 달라진다. 다시 읽기를 기다리지 않는다 — 읽기가 멎으면 저장을 마친 창도 닫히지 않는다
     void client.invalidateQueries({ queryKey: rsiKeys.canary });
   };
-  /** 답을 못 받은 저장도 서버에서는 끝났을 수 있다 — 화면의 값을 서버에 맞춘다 */
-  const reread = () => { void client.invalidateQueries({ queryKey }); };
+  /** 답을 못 받은 저장도 서버에서는 끝났을 수 있다 — 화면의 값을 서버에 맞춘다. 지금 읽은 뒤에 끝낼 수도 있어 잠시 뒤 한 번 더 읽는다 */
+  const reread = () => {
+    const read = () => void client.invalidateQueries({ queryKey });
+    read();
+    setTimeout(read, CLIENT_TIMING.RSI_RECHECK_MS);
+  };
   return { data, save, reread };
 }
 

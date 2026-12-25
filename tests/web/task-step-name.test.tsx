@@ -124,11 +124,11 @@ test('병렬 에이전트의 활동도 다섯 언어의 말로 보인다 — 도
   }
 });
 
-test('공유 미리보기의 도구 없는 단계와, 종류가 없는 단계도 코드가 아니라 말로 보인다', async () => {
+test('공유 미리보기의 도구 없는 단계와, 종류가 없거나 빈 단계도 코드가 아니라 말로 보인다', async () => {
   for (const [locale, messages] of NAMES) {
     const m = messages.agentTasks;
     const preview = { goal: '목표', status: 'completed', steps: [{ n: 1, type: 'judge', text: '글 1' }, { n: 2, type: 'tool_result', tool: 'web_search', text: '글 2' }], artifacts: [], diffs: [] };
-    const v = await mount(<><SharePanel taskId={TASK_ID} /><StepEntry as="div" step={{ id: 'x', turn: 1, content: '종류 없는 본문' } as unknown as ApiTaskStep} /></>, {
+    const v = await mount(<><SharePanel taskId={TASK_ID} />{[undefined, ''].map((step_type, i) => <section key={i} data-nameless=""><StepEntry as="div" step={{ id: `x${i}`, turn: 1, step_type, content: '종류 없는 본문' } as unknown as ApiTaskStep} /></section>)}</>, {
       [`GET /api/agent-tasks/${TASK_ID}/share`]: () => ok({ share: null }),
       [`POST /api/agent-tasks/${TASK_ID}/share/preview`]: () => ok({ preview }),
     }, { locale: locale as 'ko', messages });
@@ -138,7 +138,9 @@ test('공유 미리보기의 도구 없는 단계와, 종류가 없는 단계도
       await v.click(button()!);
     };
     try {
-      assert.ok(v.text().includes(m.stepUnnamed), `${locale}: ${v.text()}`);
+      const nameless = [...v.window.document.querySelectorAll('[data-nameless]')].map((e) => e.textContent!);
+      assert.equal(nameless.length, 2);
+      for (const text of nameless) assert.ok(text.includes(m.stepUnnamed), `${locale}: ${text}`);
       await press(m.share.title);
       await press(m.share.previewBtn);
       await v.until(() => v.text().includes('글 2'), `${locale} 미리보기`);

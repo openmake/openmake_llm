@@ -15,6 +15,7 @@ import {
   type RsiSuggestion, type RsiSuggestionList, type RsiSuggestionMember, type RsiSuggestionOutcome,
 } from "@/lib/rsi-admin";
 import { notify } from "@/lib/toast";
+import { DecideButton, DecidingNote, useRereadWhileDeciding } from "./deciding";
 import { candidateHref } from "./candidate-queue";
 import { Actor, CandidateStatusBadge, ReasonDialog, RsiEmpty, RsiQuery, ScopeLabel, UntrustedText, useRefusalText, useRsiFormat } from "./rsi-ui";
 
@@ -50,6 +51,7 @@ function Decisions({ status, onStatus, query, statuses, empty, emptyFiltered, on
   const refusal = useRefusalText();
   const client = useQueryClient();
   const [asking, setAsking] = useState<Asking | null>(null);
+  useRereadWhileDeciding(asking !== null);
 
   const decide = async (reason: string) => {
     if (!asking) return;
@@ -73,13 +75,14 @@ function Decisions({ status, onStatus, query, statuses, empty, emptyFiltered, on
         {RSI_SUGGESTION_STATUSES.map((s) => <option key={s} value={s}>{label(statuses, s)}</option>)}
         <option value="">{t("queue.allStatuses")}</option>
       </NativeSelect>
+      <DecidingNote asking={asking !== null} />
       <RsiQuery query={query}>
         {({ suggestions }) => suggestions.length === 0
           ? <RsiEmpty title={status === OPEN ? empty : emptyFiltered} />
           : <>{suggestions.map((s) => children(s, setAsking))}</>}
       </RsiQuery>
       {asking && (
-        <ReasonDialog title={asking.title} description={asking.description} confirmLabel={asking.title} danger={asking.danger} onClose={() => setAsking(null)} onConfirm={decide} />
+        <ReasonDialog target={`suggestion:${asking.id}`} title={asking.title} description={asking.description} confirmLabel={asking.title} danger={asking.danger} onClose={() => setAsking(null)} onConfirm={decide} />
       )}
     </>
   );
@@ -175,7 +178,7 @@ function GuidanceSuggestion({ item: s, idleDays, ask }: { item: RsiSuggestion; i
           </p>
           <UntrustedText text={m.content} className={`block ${GUIDANCE_TEXT}`} />
           {open && s.kind === "conflict" && (
-            <div className="mt-auto pt-3"><Button size="sm" variant="danger" data-decision="accept" className="pointer-coarse:h-11" onClick={() => demote(m)}>{t("suggestions.demote", { id: m.candidate_id })}</Button></div>
+            <div className="mt-auto pt-3"><DecideButton target={`suggestion:${s.id}`} size="sm" variant="danger" data-decision="accept" className="pointer-coarse:h-11" onClick={() => demote(m)}>{t("suggestions.demote", { id: m.candidate_id })}</DecideButton></div>
           )}
         </li>
       ))}
@@ -202,14 +205,14 @@ function GuidanceSuggestion({ item: s, idleDays, ask }: { item: RsiSuggestion; i
       {open && (
         <Footer>
           {s.kind === "merge" && s.draft && (
-            <Button data-decision="accept" className="pointer-coarse:h-11" onClick={() => ask({
+            <DecideButton target={`suggestion:${s.id}`} data-decision="accept" className="pointer-coarse:h-11" onClick={() => ask({
               id: s.id, decision: "accept", title: t("suggestions.merge"), done: t("suggestions.mergeDone"), description: <p>{t("suggestions.mergeConfirm")}</p>,
-            })}>{t("suggestions.merge")}</Button>
+            })}>{t("suggestions.merge")}</DecideButton>
           )}
-          {s.kind === "retire" && only && <Button variant="danger" data-decision="accept" className="pointer-coarse:h-11" onClick={() => demote(only)}>{t("suggestions.demote", { id: only.candidate_id })}</Button>}
-          <Button variant="outline" data-decision="dismiss" className="pointer-coarse:h-11" onClick={() => ask({
+          {s.kind === "retire" && only && <DecideButton target={`suggestion:${s.id}`} variant="danger" data-decision="accept" className="pointer-coarse:h-11" onClick={() => demote(only)}>{t("suggestions.demote", { id: only.candidate_id })}</DecideButton>}
+          <DecideButton target={`suggestion:${s.id}`} variant="outline" data-decision="dismiss" className="pointer-coarse:h-11" onClick={() => ask({
             id: s.id, decision: "dismiss", title: t("suggestions.dismiss"), done: t("suggestions.dismissDone"), description: <p>{t("suggestions.dismissConfirm")}</p>,
-          })}>{t("suggestions.dismiss")}</Button>
+          })}>{t("suggestions.dismiss")}</DecideButton>
         </Footer>
       )}
     </SuggestionCard>
@@ -256,12 +259,12 @@ function IssueDraft({ item: s, ask }: { item: RsiSuggestion; ask: Ask }) {
       ) : <p className="text-sm text-muted">{t("issues.erased")}</p>}
       {s.status === OPEN && (
         <Footer>
-          <Button data-decision="accept" className="pointer-coarse:h-11" onClick={() => ask({
+          <DecideButton target={`suggestion:${s.id}`} data-decision="accept" className="pointer-coarse:h-11" onClick={() => ask({
             id: s.id, decision: "accept", title: t("issues.accept"), done: t("issues.acceptDone"), description: <p>{t("issues.acceptConfirm")}</p>,
-          })}>{t("issues.accept")}</Button>
-          <Button variant="outline" data-decision="dismiss" className="pointer-coarse:h-11" onClick={() => ask({
+          })}>{t("issues.accept")}</DecideButton>
+          <DecideButton target={`suggestion:${s.id}`} variant="outline" data-decision="dismiss" className="pointer-coarse:h-11" onClick={() => ask({
             id: s.id, decision: "dismiss", danger: true, title: t("suggestions.dismiss"), done: t("issues.dismissDone"), description: <p>{t("issues.dismissConfirm")}</p>,
-          })}>{t("suggestions.dismiss")}</Button>
+          })}>{t("suggestions.dismiss")}</DecideButton>
         </Footer>
       )}
     </SuggestionCard>

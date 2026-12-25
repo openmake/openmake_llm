@@ -118,7 +118,8 @@ function Activity({ step, running }: { step: ApiTaskStep | undefined; running: b
   const t = useTranslations("agentTasks.page");
   const stepName = useTaskStepName();
   if (!step) return null;
-  const name = step.tool_name || stepName(step.step_type || step.type || "");
+  const type = step.step_type || step.type;
+  const name = step.tool_name || (type && stepName(type));
   if (!name) return null;
   return (
     <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[13px] text-fg-2">

@@ -36,6 +36,8 @@ export const CLIENT_TIMING = {
   RSI_DECISION_WAIT_MS: envNum(process.env.NEXT_PUBLIC_RSI_DECISION_WAIT_MS, 15_000),
   /** 비평 모델을 부르는 결정에서 위의 시간(ms) — 서버가 비평을 기다리는 상한(`RSI.CRITIC.TIMEOUT_MS`, 1분)보다 길어야 한다 */
   RSI_CRITIQUE_WAIT_MS: envNum(process.env.NEXT_PUBLIC_RSI_CRITIQUE_WAIT_MS, 90_000),
+  /** 답을 못 받은 결정·저장 뒤에 서버의 상태를 다시 읽는 간격(ms) */
+  RSI_RECHECK_MS: envNum(process.env.NEXT_PUBLIC_RSI_RECHECK_MS, 10_000),
   /** 신호 수집의 고지·설정을 저장하는 요청 하나를 기다리는 상한(ms) — 넘으면 끊고 다시 시도하게 한다 */
   RSI_COLLECTION_SAVE_TIMEOUT_MS: envNum(process.env.NEXT_PUBLIC_RSI_COLLECTION_SAVE_TIMEOUT_MS, 10_000),
   /** WebSocket 재연결 backoff 기본값(ms) — 실제 지연 = base * 2^attempt (MAX 상한) */

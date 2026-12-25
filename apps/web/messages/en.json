@@ -5012,6 +5012,7 @@
       "cancel": "Cancel",
       "failed": "Couldn't complete this.",
       "late": "This is taking longer than expected. It may already have gone through, so close this dialog and check the current status.",
+      "pending": "Still waiting for a response to an earlier decision. You can't decide again until it finishes. The status keeps refreshing.",
       "close": "Close"
     },
     "refused": {
