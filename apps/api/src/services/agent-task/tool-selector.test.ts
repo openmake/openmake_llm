@@ -29,6 +29,20 @@ describe('scoreTool', () => {
     });
 });
 
+describe('selectRelevantTools — 한국어 목표', () => {
+    const KO = [tool('web_search', '웹에서 최신 정보를 검색한다'), tool('research_topic', '주제를 깊이 조사해 보고서를 쓴다'), tool('db_query', '데이터베이스 질의')];
+    const names = (goal: string) => selectRelevantTools(goal, KO, { budget: 5 }).map((t) => t.function.name);
+
+    it('조사·어미가 붙은 낱말도 설명의 낱말과 맞춘다', () => {
+        expect(names('프로젝트 문서를 검색해서 답해줘')).toEqual(['web_search']);
+        expect(names('논문을 조사해서 정리해줘')).toEqual(['research_topic']);
+    });
+
+    it('기능어로는 고르지 않는다 — 무관한 목표는 0개', () => {
+        expect(names('이것을 하고 저것을 해서 주세요')).toEqual([]);
+    });
+});
+
 describe('selectRelevantTools', () => {
     it('관련 도구를 점수순으로 예산 내에서 선별', () => {
         const picked = selectRelevantTools('postgres 에서 사용자 수를 조회', CATALOG, { budget: 3 });

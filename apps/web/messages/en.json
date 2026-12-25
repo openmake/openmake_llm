@@ -4315,7 +4315,7 @@
       },
       "text_embed": {
         "title": "Embeddings",
-        "description": "Embedding model for indexing and searching documents (projects) — external models run on the user's own API key, and local models can also be selected. A changed model applies to new projects; existing projects change only after “Re-index”"
+        "description": "Embedding model for indexing and searching documents (projects) — external models run on the user's own API key, and local models can also be selected. It can also re-order web search results and pick tools for agent tasks (without an assignment, results keep their order and tools are picked by keywords). A changed model applies to new projects; existing projects change only after “Re-index”"
       }
     }
   },

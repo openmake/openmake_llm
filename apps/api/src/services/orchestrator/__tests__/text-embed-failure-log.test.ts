@@ -5,7 +5,7 @@
  */
 jest.mock('../../../data/models/unified-database', () => ({ getPool: () => ({}) }));
 
-import { clearTextEmbedFailureLogMemo, logTextEmbedFailure } from '../text-embed';
+import { clearTextEmbedFailureLogMemo, EmbedSkippedError, logTextEmbedFailure } from '../text-embed';
 import { HttpCallError, httpErrorDetail } from '../http-call';
 import { CapabilityUnavailableError } from '../capability-resolver';
 import { redactForLog } from '../../../utils/logger';
@@ -30,6 +30,15 @@ beforeEach(() => {
     jest.spyOn(Date, 'now').mockImplementation(() => now);
 });
 afterEach(() => { jest.restoreAllMocks(); });
+
+describe('logTextEmbedFailure — 부르지 않은 실패', () => {
+    it('최근 실패 기억으로 부르지 않은 것은 경고하지 않는다 — 첫 실패가 이미 남아 있다', () => {
+        const { log, warn, debug } = fakeLog();
+        logTextEmbedFailure(log, 'p', new EmbedSkippedError('최근 막힘', 403));
+        expect(warn).not.toHaveBeenCalled();
+        expect(debug).toHaveBeenCalledWith('p: 최근 막힘');
+    });
+});
 
 describe('logTextEmbedFailure — HTTP 실패의 upstream 사유', () => {
     it('오류 문구 뒤에 상태·단서 헤더·본문 앞부분을 붙인다 — 160자 뒤의 사유가 남는다', () => {

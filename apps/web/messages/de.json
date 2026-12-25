@@ -4315,7 +4315,7 @@
       },
       "text_embed": {
         "title": "Embeddings",
-        "description": "Embedding-Modell zum Indexieren und Durchsuchen von Dokumenten (Projekten) — externe Modelle laufen mit dem eigenen API-Schlüssel des Nutzers, lokale Modelle sind ebenfalls wählbar. Ein geändertes Modell gilt für neue Projekte; bestehende Projekte wechseln erst nach „Neu indexieren“"
+        "description": "Embedding-Modell zum Indexieren und Durchsuchen von Dokumenten (Projekten) — externe Modelle laufen mit dem eigenen API-Schlüssel des Nutzers, lokale Modelle sind ebenfalls wählbar. Es kann auch Websuchergebnisse neu ordnen und Werkzeuge für Agentenaufgaben auswählen (ohne Zuweisung bleibt die Reihenfolge der Ergebnisse, und Werkzeuge werden nach Stichwörtern gewählt). Ein geändertes Modell gilt für neue Projekte; bestehende Projekte wechseln erst nach „Neu indexieren“"
       }
     }
   },

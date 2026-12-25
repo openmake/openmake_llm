@@ -8,6 +8,7 @@
  * @module services/agent-task/tool-assembly
  */
 import type { ToolDefinition } from '../../llm/types';
+import { MCP_NAMESPACE_SEPARATOR } from '../../tool-contract/types';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
@@ -21,14 +22,37 @@ import { createLogger } from '../../utils/logger';
 
 const logger = createLogger('AgentTaskService');
 
-/**
- * 카탈로그에 없는 extraTools 이름 중 이미 warn 한 것 — 작업마다 같은 경고가 되풀이되지 않게 이름당 한 번만 warn,
- * 그 뒤로는 debug. 사용자별 카탈로그 차이는 구분하지 않는다(설정 오류를 한 번 알리는 것이 목적).
- */
+/** 카탈로그에 없다고 이미 알린 extraTools 이름(또는 `서버::`) — 작업마다 같은 줄이 되풀이되지 않게 처음 한 번만 알리고 그 뒤로는 debug. */
 const warnedMissingExtraTools = new Set<string>();
 
 /** 테스트 전용 — 경고 기록을 비운다. */
 export function __resetMissingExtraToolWarningsForTest(): void { warnedMissingExtraTools.clear(); }
+
+/**
+ * 카탈로그에 없는 extraTools 를 알린다. TASK_SANDBOX_EXTRA_TOOLS 는 서버 전체 설정이지만 개인 MCP 서버의 도구(`서버::도구`)는
+ * 그 서버를 연결한 사용자의 카탈로그에만 있다 — 작업 소유자에게 그 서버가 통째로 없으면 설정 오류가 아니므로 서버마다 한 줄 info 로,
+ * 서버는 있는데 도구만 없거나(이름이 바뀜) 내장 도구 이름이면 고칠 것이므로 이름마다 warn 으로 남긴다.
+ */
+function reportMissingExtraTools(missing: readonly string[], catalog: readonly ToolDefinition[]): void {
+    const tell = (key: string, level: 'info' | 'warn', msg: string): void => {
+        if (warnedMissingExtraTools.has(key)) { logger.debug(msg); return; }
+        warnedMissingExtraTools.add(key);
+        logger[level](msg);
+    };
+    const absentServers = new Map<string, string[]>();
+    for (const name of missing) {
+        const at = name.indexOf(MCP_NAMESPACE_SEPARATOR);
+        const prefix = at > 0 ? name.slice(0, at + MCP_NAMESPACE_SEPARATOR.length) : null;
+        if (prefix && !catalog.some((t) => t.function.name.startsWith(prefix))) {
+            absentServers.set(prefix, [...(absentServers.get(prefix) ?? []), name.slice(prefix.length)]);
+        } else {
+            tell(name, 'warn', `[AgentTask] extraTools '${name}' 를 도구 카탈로그에서 찾지 못함 — 노출 생략 (TASK_SANDBOX_EXTRA_TOOLS 확인, 이 경고는 이름마다 한 번만)`);
+        }
+    }
+    for (const [prefix, tools] of absentServers) {
+        tell(prefix, 'info', `[AgentTask] extraTools 의 MCP 서버 '${prefix.slice(0, -MCP_NAMESPACE_SEPARATOR.length)}' 가 이 작업의 소유자에게 연결돼 있지 않아 도구 ${tools.length}개(${tools.join(', ')}) 생략 — 개인 연결이면 그 서버를 연결한 사용자의 작업에만 실린다(서버마다 한 번만 알림)`);
+    }
+}
 
 interface AssembledTools {
     tools: ToolDefinition[];
@@ -122,6 +146,7 @@ export async function assembleAgentTools(params: {
     // 샌드박스로 대체 불가한 소수 고가치 내장 도구(extraTools 화이트리스트)를 이름으로 선별.
     const buildExtra = (sandboxToolNames: Set<string>): ToolDefinition[] => {
         const extra: ToolDefinition[] = [];
+        const missing: string[] = [];
         for (const name of sandboxCfg.extraTools) {
             // 샌드박스 도구와 이름 충돌 시 제외(중복 function.name 으로 인한 요청 거부·섀도잉 방지).
             if (sandboxToolNames.has(name)) {
@@ -131,17 +156,13 @@ export async function assembleAgentTools(params: {
             const tool = mcpTools.find((t) => t.function.name === name);
             if (!tool) {
                 if (removedForInternalOnly.includes(name) || hiddenByFloor.has(name)) continue; // 내부 전용·정책 none 으로 뺀 것 — 설정 오류가 아니다
-                if (warnedMissingExtraTools.has(name)) {
-                    logger.debug(`[AgentTask] extraTools '${name}' 를 도구 카탈로그에서 찾지 못함 — 노출 생략`);
-                } else {
-                    warnedMissingExtraTools.add(name);
-                    logger.warn(`[AgentTask] extraTools '${name}' 를 도구 카탈로그에서 찾지 못함 — 노출 생략 (TASK_SANDBOX_EXTRA_TOOLS 확인, 이 경고는 이름마다 한 번만)`);
-                }
+                missing.push(name);
                 continue;
             }
             extra.push(tool);
             extraToolNames.add(name);
         }
+        reportMissingExtraTools(missing, params.mcpTools);
         return extra;
     };
 
