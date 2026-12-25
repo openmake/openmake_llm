@@ -94,8 +94,7 @@ export interface LocalModelEntry {
  *
  * 이미지 생성 모델은 채팅 모델이 아니라 오케스트레이터 `image.generate` capability 배정으로만 호출되므로
  * 본 채팅 카탈로그에 없다 (종전 로컬 이미지 모델은 비상업 라이선스라 2026-09-18 제거 — capabilities.ts 주석 참고).
- * (embedding 모델 bge-m3 은 2026-05-29 카탈로그에서 제거 — 앱 소비처 0건.
- *  embedding 인프라는 재도입 대비 보존. 라이브 :8003 은 운영자 별도 관리.)
+ * 임베딩 모델 bge-m3 도 여기 적지 않는다 — 게이트웨이 `/model/info` 에서 발견해 role 'embedding' 으로 싣고, 기능 배정 `text.embed` 로만 불린다.
  */
 const DEFAULT_LOCAL_MODELS: LocalModelEntry[] = [
     {

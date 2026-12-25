@@ -262,6 +262,17 @@ describe('도구 목록 채우기', () => {
         expect(callJsonMock).not.toHaveBeenCalled();
     });
 
+    it('서버가 가진 모델은 한도가 없다고 보이고, 캐시 상한보다 큰 목록만 너무 크다고 한다', async () => {
+        const local = { costOwner: 'local' };
+        resolveMock.mockResolvedValue(target(local));
+        void run(257); // 5묶음 — 한도 4 를 넘는다
+        await pass(10_000);
+        expect(embedModelStatus(te('u1', local))).toEqual({ ...NONE, state: 'ok', fill: { done: 257, total: 257 } });
+        set('DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS', 9);
+        await run(10, 'big');
+        expect(embedModelStatus(te('u1', local))).toMatchObject({ state: 'too_large', budget: null });
+    });
+
     it('다 채운 목록은 여러 목록을 합쳐 상한을 넘었어도 너무 크다고 하지 않는다', async () => {
         set('DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS', 100);
         batchMs = 2000;

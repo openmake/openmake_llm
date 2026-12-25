@@ -51,7 +51,7 @@ export interface EmbedModelStatus {
   until: string | null;
   /** 마지막으로 도구를 고를 때 본 목록 가운데 임베딩한 수 — 최근 24시간 동안 고른 적이 없으면 null */
   fill: { done: number; total: number } | null;
-  /** 도구 목록을 채우는 데 쓴 호출(첫 호출부터 24시간) — fill 과 함께 있거나 없다 */
+  /** 도구 목록을 채우는 데 쓴 호출(첫 호출부터 24시간) — fill 이 없거나, 서버가 가진 모델이라 하루 한도가 없으면 null */
   budget: { used: number; limit: number } | null;
 }
 

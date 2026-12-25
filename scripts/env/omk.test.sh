@@ -293,9 +293,20 @@ litellm_render_config "$LX/repo.yaml" "$LX/l.env" "$LX/out.yaml"; ok "litellm co
 printf 'OMK_UPSTREAM_MODEL=qwen3.5:397b-cloud\n' > "$LX/l.env"; litellm_render_config "$LX/repo.yaml" "$LX/l.env" "$LX/out.yaml"
 eq "litellm config: 업스트림 모델 한 항목 추가" "$(grep -c 'model_name' "$LX/out.yaml")|$(grep -c 'openai/qwen3.5:397b-cloud' "$LX/out.yaml")|$(grep -c 'os.environ/OMK_UPSTREAM_API_BASE' "$LX/out.yaml")" "2|1|1"
 # DGX 채팅 모델 전환(OMK_DGX_MODEL) — 실제 레포 config 로 본다. 새 이름이 정식 항목, 옛 이름·gpt-3.5-turbo 는 같은 upstream 호환 라우트.
-RC="$HERE/../vllm/litellm.config.yaml"; RN="$(grep -c 'model_name:' "$RC")"
-printf 'OMK_DGX_MODEL=qwen3.8-flash-next\n' > "$LX/l.env"; litellm_render_config "$RC" "$LX/l.env" "$LX/out.yaml" >/dev/null
-ok "litellm config: 기본 DGX 모델이면 레포 것 그대로" 'cmp -s "$RC" "$LX/out.yaml"'
+# 임베딩(bge-m3)은 주·예비 배포 둘이고, 주소가 있는 것만 들어간다 — RN 은 둘 다 없을 때의 항목 수.
+RC="$HERE/../vllm/litellm.config.yaml"; RN="$(( $(grep -c 'model_name:' "$RC") - 2 ))"
+BG1='BGE_VLLM_API_BASE=http://127.0.0.1:18791/v1'; BG2='BGE_STANDBY_API_BASE=https://standby.example/v1'
+printf 'OMK_DGX_MODEL=qwen3.8-flash-next\n%s\n%s\n' "$BG1" "$BG2" > "$LX/l.env"; litellm_render_config "$RC" "$LX/l.env" "$LX/out.yaml" >/dev/null
+ok "litellm config: 기본 DGX 모델이고 임베딩 주소가 둘 다 있으면 레포 것 그대로" 'cmp -s "$RC" "$LX/out.yaml"'
+bge_in() { # litellm.env 내용 → 들어간 배포의 주소 이름과 전체 항목 수
+    printf '%s\n' "$@" > "$LX/l.env"; litellm_render_config "$RC" "$LX/l.env" "$LX/out.yaml" >/dev/null
+    printf '%s|%s' "$(grep -A3 'model_name: bge-m3' "$LX/out.yaml" | sed -nE 's|.*api_base: os.environ/([A-Z_]+).*|\1|p' | paste -sd, -)" "$(grep -c 'model_name:' "$LX/out.yaml")"
+}
+eq "litellm config: 임베딩 주·예비"      "$(bge_in "$BG1" "$BG2")" "BGE_VLLM_API_BASE,BGE_STANDBY_API_BASE|$((RN + 2))"
+eq "litellm config: 임베딩 주만"         "$(bge_in "$BG1")" "BGE_VLLM_API_BASE|$((RN + 1))"
+eq "litellm config: 임베딩 예비만"       "$(bge_in "$BG2" 'BGE_VLLM_API_BASE=')" "BGE_STANDBY_API_BASE|$((RN + 1))"
+eq "litellm config: 임베딩 주소가 없으면 항목도 없다" "$(bge_in '')|$(grep -c 'BGE_' "$LX/out.yaml")" "|$RN|0"
+eq "litellm config: 업스트림 항목과 함께여도 같다" "$(bge_in 'OMK_UPSTREAM_MODEL=qwen3.5:397b-cloud' "$BG1")" "BGE_VLLM_API_BASE|$((RN + 2))"
 printf 'OMK_DGX_MODEL=chat-next-32b\n' > "$LX/l.env"; litellm_render_config "$RC" "$LX/l.env" "$LX/out.yaml" >/dev/null
 eq "litellm config: DGX 정식 항목 + 호환 라우트" \
    "$(grep -c 'model_name:' "$LX/out.yaml")|$(grep -c 'model_name: "chat-next-32b"' "$LX/out.yaml")|$(grep -c 'model_name: qwen3.8-flash-next' "$LX/out.yaml")|$(grep -c 'openai/qwen3.8-flash-next' "$LX/out.yaml")|$(grep -c 'model: "openai/chat-next-32b"' "$LX/out.yaml")|$(grep -c 'model: openai/jev-decision' "$LX/out.yaml")" \
@@ -341,6 +352,19 @@ eq "litellm ensure: litellm.env 에 DEFAULT_MAX_RETRIES=0" "$rc|$(dotenv_get "$(
 dotenv_set "$(litellm_dir rt)/litellm.env" DEFAULT_MAX_RETRIES 2
 ( litellm_pm2_start() { return 0; }; curl() { printf 200; }; litellm_ensure "$RT" rt >/dev/null 2>&1 ); rc=$?
 eq "litellm ensure: 적힌 DEFAULT_MAX_RETRIES 는 그대로" "$rc|$(dotenv_get "$(litellm_dir rt)/litellm.env" DEFAULT_MAX_RETRIES)" "0|2"
+# 업스트림 주소를 하나도 적지 않은 호스트(다른 설치, CI 설치 스모크)에서도 게이트웨이는 뜬다 — 시작 스크립트가 레포 config 가 읽는 env 를 모두 채운다.
+# 비워 두면 어디로 보낼지가 게이트웨이의 기본값에 달린다. 가짜 litellm 이 받은 환경을 적는다.
+RL="$(litellm_dir rt)"; printf '#!/bin/sh\nenv > "%s"\n' "$RL/seen" > "$RL/venv/bin/litellm"
+rt_missing() { # 시작 스크립트를 빈 환경에서 돌리고, config 가 읽는데 비어 있는 env 이름을 적는다
+    env -i PATH="$PATH" HOME="$HOME" bash "$RL/start_litellm.sh"
+    local n; for n in $(grep -oE 'os\.environ/[A-Z][A-Z0-9_]*' "$RC" | sed 's|.*/||' | sort -u); do grep -qE "^$n=." "$RL/seen" || printf '%s ' "$n"; done
+}
+eq "litellm start: 업스트림 env 가 없어도 config 가 읽는 값이 모두 있다" "$(rt_missing)|$(sed -n 's/^BGE_VLLM_API_BASE=//p' "$RL/seen")" "|http://127.0.0.1:9/v1"
+eq "litellm start: 임베딩 주소가 없으면 환경의 config 에 항목이 없다" "$(grep -c 'model_name: bge-m3' "$RL/litellm.config.yaml")" "0"
+dotenv_set "$RL/litellm.env" BGE_VLLM_API_BASE http://127.0.0.1:18791/v1
+litellm_rerender rt "$RT"; eq "litellm start: 손으로 적은 주소는 'env start' 가 config 에 넣는다" "$(grep -c 'model_name: bge-m3' "$RL/litellm.config.yaml")" "1"
+( litellm_pm2_start() { return 0; }; curl() { printf 200; }; litellm_ensure "$RT" rt >/dev/null 2>&1 ); rc=$?
+eq "litellm start: 손으로 적은 임베딩 주소는 update 뒤에도 그대로 쓴다" "$rc|$(rt_missing)|$(sed -n 's/^BGE_VLLM_API_BASE=//p' "$RL/seen")" "0||http://127.0.0.1:18791/v1"
 # 앱 .env 의 LLM_GATEWAY_PROVIDERS — 키가 없으면 config wildcard 로 채우고, 적힌 값(빈값 포함)은 그대로.
 eq "litellm gateway providers: config wildcard 목록" "$(litellm_gateway_providers "$RC")" "openrouter,ollama-cloud,nvidia,hasa,bai,orcarouter,gemini"
 # 원샷 설치 질문(setup/common/questions.sh)이 고르게 하는 외부 provider 는 게이트웨이 wildcard 와 업스트림 주소가 있어야 한다
