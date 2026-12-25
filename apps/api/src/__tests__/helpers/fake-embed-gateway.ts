@@ -39,7 +39,7 @@ export async function startFakeGateway(vectorOf: (model: string, text: string) =
             const body = await bodyOf(req);
             if (req.headers.authorization !== `Bearer ${MASTER_KEY}`) return send(401, { error: { message: 'bad gateway key' } });
             if (url === '/model/info') return send(200, { data: entries });
-            if (url === '/v1/models') return send(200, { data: entries.map((e) => ({ id: e.model_name })) });
+            if (url === '/v1/models') return send(200, { data: [...new Set(entries.map((e) => e.model_name))].map((id) => ({ id })) });
             const inputs = [body.input ?? []].flat();
             calls.push({ path: url, model: body.model ?? '', auth: req.headers.authorization, userKey: req.headers['x-api-key'] as string | undefined, inputs });
             if (url === '/v1/embeddings') {

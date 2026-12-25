@@ -1,4 +1,4 @@
-// LiteLLM 게이트웨이 설정(scripts/vllm/litellm.config.yaml)은 omk 가 서버로 그대로 복사하는 배포 파일이다 —
+// LiteLLM 게이트웨이 설정(scripts/vllm/litellm.config.yaml)은 omk 가 서버로 옮기는 배포 파일이다(omk:only-if-env 항목만 가린다) —
 // 파싱 실패·중복 모델명·평문 키·임의 http 주소가 저장소에서 걸리도록 실제 파일을 검사한다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,13 +22,16 @@ test('litellm.config.yaml 이 파싱되고 model_list 는 비어 있지 않은 �
   assert.ok(config.model_list.length > 0, 'model_list 가 비어 있다');
 });
 
-test('각 항목에 model_name(중복 없음)·litellm_params.model 문자열이 있다', () => {
-  const seen = new Set();
+test('각 항목에 model_name(중복 없음 — order 가 다른 주·예비 배포는 된다)·litellm_params.model 문자열이 있다', () => {
+  const seen = new Map();
   for (const [index, entry] of models().entries()) {
     assert.equal(typeof entry?.model_name, 'string', `model_list[${index}].model_name`);
     assert.ok(entry.model_name.length > 0, `model_list[${index}].model_name 이 비어 있다`);
-    assert.ok(!seen.has(entry.model_name), `model_name 중복: ${entry.model_name}`);
-    seen.add(entry.model_name);
+    const order = entry.litellm_params?.order;
+    const before = seen.get(entry.model_name) ?? [];
+    assert.ok(before.length === 0 || [...before, order].every(Number.isInteger), `model_name 중복: ${entry.model_name}`);
+    assert.ok(!before.includes(order), `order 중복: ${entry.model_name}`);
+    seen.set(entry.model_name, [...before, order]);
     assert.equal(typeof entry.litellm_params?.model, 'string', `${entry.model_name}: litellm_params.model`);
     assert.ok(entry.litellm_params.model.length > 0, `${entry.model_name}: litellm_params.model 이 비어 있다`);
   }
@@ -50,11 +53,16 @@ test('api_key 는 os.environ/ 참조만 허용한다(평문 키 금지)', () => 
   }
 });
 
-test('bge-m3 는 임베딩 모델로 표시되고, 주소는 호스트마다 다른 값이라 env 로만 받는다', () => {
-  const entry = models().find((m) => m.model_name === 'bge-m3');
-  assert.equal(entry?.model_info?.mode, 'embedding'); // 앱이 채팅 목록·채팅 ping 에서 빼는 근거
-  assert.deepEqual(entry.litellm_params, {
-    model: 'openai/bge-m3', api_base: 'os.environ/BGE_VLLM_API_BASE', api_key: 'os.environ/VLLM_API_KEY',
+test('bge-m3 는 임베딩 모델로 표시된 주·예비 배포 둘이고, 주소와 키는 env 로만 받는다', () => {
+  const [main, standby, ...rest] = models().filter((m) => m.model_name === 'bge-m3');
+  assert.deepEqual(rest, []);
+  for (const m of [main, standby]) assert.equal(m.model_info.mode, 'embedding'); // 앱이 채팅 목록·채팅 ping 에서 빼는 근거
+  assert.deepEqual(main.litellm_params, {
+    model: 'openai/bge-m3', api_base: 'os.environ/BGE_VLLM_API_BASE', api_key: 'os.environ/VLLM_API_KEY', order: 1, timeout: 45,
+  });
+  // 주 서버의 키를 다른 기기로 보내지 않는다
+  assert.deepEqual(standby.litellm_params, {
+    model: 'openai/bge-m3', api_base: 'os.environ/BGE_STANDBY_API_BASE', api_key: 'os.environ/BGE_STANDBY_API_KEY', order: 2,
   });
 });
 

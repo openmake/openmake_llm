@@ -275,7 +275,7 @@ Base 에는 웹 검색을 끄는 스위치가 아직 없다(모델은 오프라�
 `LITELLM_MASTER_KEY`)·`OMK_LITELLM_PORT` 가 채워진다.
 
 - **config 는 레포의 `scripts/vllm/litellm.config.yaml` 그대로** 복사한다(`update` 때마다). 호스트마다 다른 값은 `litellm.env`(600) 뿐이다 —
-  `QWEN_VLLM_API_BASE` · `BGE_VLLM_API_BASE` · `VLLM_API_KEY`. 설치 때 `--qwen-vllm-base U --bge-vllm-base U --vllm-api-key K` 로 주거나,
+  `QWEN_VLLM_API_BASE` · `BGE_VLLM_API_BASE` · `VLLM_API_KEY`(임베딩 예비 서버는 [아래](#임베딩-모델--자기-키가-없는-사용자도-문서를-쓰게)). 설치 때 `--qwen-vllm-base U --bge-vllm-base U --vllm-api-key K` 로 주거나,
   나중에 파일에 넣고 `omk env start <env>`. 비어 있어도 게이트웨이는 뜨고 BYOK 경로는 동작한다(요약에 `[할 일]` 이 나온다).
 - **vLLM 이 없는 호스트**(Ollama 만 있는 개발 PC 등)도 자기 게이트웨이를 거친다: `--llm-base-url U --llm-api-key K --llm-model M` 은
   "게이트웨이 뒤의 업스트림"이다. 값은 `litellm.env` 의 `OMK_UPSTREAM_*` 에 기억되고, 환경의 config 사본에 그 모델 한 항목이 추가된다
@@ -292,20 +292,24 @@ Base 에는 웹 검색을 끄는 스위치가 아직 없다(모델은 오프라�
 문서 올리기·문서 검색(프로젝트·지식 공간)은 임베딩 모델 배정(`text.embed`)이 있어야 한다. 기본값이 없어, 전역 배정도 개인 배정도 없는 사용자는
 412 `EMBEDDING_UNASSIGNED` 로 막힌다. 외부 모델을 전역으로 배정해도 실행은 사용자 자신의 키로 하므로, 키가 없는 사용자까지 쓰게 하려면 **서버가 가진 모델**을 배정한다.
 
-레포 config 에 `bge-m3`(임베딩) 항목이 이미 있다. 주소만 `litellm.env` 의 `BGE_VLLM_API_BASE` 로 준다 — OpenAI 호환 `/v1/embeddings` 면 된다.
+레포 config 에 `bge-m3`(임베딩) 항목이 있고, 주소만 `litellm.env` 로 준다. OpenAI 호환 `/v1/embeddings` 면 된다. 서버를 둘까지 둘 수 있다.
 
-| 어디서 도나 | 값의 모양 |
-|---|---|
-| DGX vLLM (`--dgx-host H` 가 채운다) | `http://<DGX 호스트>:8003/v1` |
-| 앱 호스트의 `llama-server --embedding` | `http://127.0.0.1:<포트>/v1` |
+| `litellm.env` | 뜻 | 값의 모양 |
+|---|---|---|
+| `BGE_VLLM_API_BASE` | 주 서버. 키는 `VLLM_API_KEY`(읽지 않는 서버면 그대로 둔다) | DGX `http://<DGX 호스트>:8003/v1` · 앱 호스트의 `llama-server --embedding` `http://127.0.0.1:<포트>/v1` |
+| `BGE_STANDBY_API_BASE` | 예비 서버(없어도 된다). 주 서버가 실패하거나 45초 안에 답하지 않으면 간다 | `https://<다른 기기>/v1` |
+| `BGE_STANDBY_API_KEY` | 예비 서버의 키 | 키 없는 서버면 비워 둔다 |
 
-1. `~/.openmake/<env>/litellm/litellm.env` 의 `BGE_VLLM_API_BASE` 를 고친다(되돌릴 때 쓰게 앞의 값을 적어 둔다). 새로 설치할 때는 `--bge-vllm-base U`.
-   `--dgx-host` 로 다시 설치하면 DGX 주소로 돌아가므로 `--bge-vllm-base` 를 함께 준다. `omk env update` 는 적힌 값을 그대로 둔다.
-2. 게이트웨이만 다시 시작한다: `pm2 restart openmake-litellm[-<env>]` (시작 스크립트가 `litellm.env` 를 다시 읽는다. 앱은 그대로 둔다).
+환경의 config 에는 주소가 있는 배포만 들어간다. 둘 다 없으면 `bge-m3` 항목 자체가 없고, 게이트웨이와 다른 모델은 그대로다.
+**두 서버는 같은 모델이어야 한다** — 벡터가 한 색인에 섞인다. 다른 구현이면 같은 글의 벡터를 견주어 본다(코사인 0.999 이상).
+
+1. `~/.openmake/<env>/litellm/litellm.env` 를 고친다(되돌릴 때 쓰게 앞의 값을 적어 둔다). 새로 설치할 때 주 서버는 `--bge-vllm-base U` 로 준다.
+   `--dgx-host` 로 다시 설치하면 주 서버가 DGX 로 돌아가므로 `--bge-vllm-base` 를 함께 준다. `omk env update` 는 적힌 값을 그대로 둔다.
+2. `omk env start <env>` — config 를 다시 만들고 게이트웨이를 다시 띄운다(앱도 다시 시작한다). 이미 들어 있는 배포의 주소만 바꿨으면 `pm2 restart openmake-litellm[-<env>]` 로 충분하다.
 3. 관리자 → 모델 배정에서 임베딩을 `bge-m3` 로 — API 로는 `PUT /api/admin/model-assignments/text.embed`, 본문 `{"model":"local-llm:bge-m3"}`. 해제는 같은 경로의 `DELETE`.
 
 - 개인 배정이 있는 사용자는 자기 것이 이긴다. 공간마다 처음 정한 모델의 색인에 고정되고 색인은 모델·차원별로 따로라, 차원이 다른 모델이 섞이지 않는다.
-- `BGE_VLLM_API_BASE` 가 없어도 게이트웨이와 다른 모델은 그대로다 — 시작 스크립트가 닫힌 주소로 채워 `bge-m3` 호출만 실패한다.
+- 예비가 느려도 문서 색인은 된다(한 묶음 기한 120초). 작업 도구 선별은 3초 안에 답이 없으면 그 작업만 낱말로 고른다.
 - `llama-server` 는 글 하나가 `--ubatch-size`(기본 512토큰)보다 길면 거절한다. 문서 조각의 기본 크기가 512토큰(앱의 셈)이라 넘을 수 있으니 `--batch-size`·`--ubatch-size` 를 모델의 문맥(8192)에 맞춘다.
   `--ctx-size` 는 `--parallel` 수로 나뉜다.
 - 서버가 가진 모델에는 에이전트 작업 도구 선별의 하루 호출 한도(`AGENT_TASK_DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS`)가 없다. 막힌 모델을 잠시 쉬게 하는 것은 같다.

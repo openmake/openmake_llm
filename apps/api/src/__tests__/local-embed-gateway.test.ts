@@ -14,7 +14,7 @@ jest.mock('../data/repositories/external-keys-repo', () => ({ ExternalKeysReposi
 jest.mock('../services/cost/cost-ledger-service', () => ({ recordCost: jest.fn() }));
 
 import { assignmentRows, MASTER_KEY, startFakeGateway, userKeys, type FakeGateway } from './helpers/fake-embed-gateway';
-import { findLocalModel, getLocalChatModels, probeLocalModelAvailability } from '../config/local-models';
+import { findLocalModel, getLocalChatModels, getLocalModels, probeLocalModelAvailability } from '../config/local-models';
 import { AGENT_TASK_LIMITS } from '../config/runtime-limits';
 import { deleteAssignment, putAssignment } from '../services/model-assignments-service';
 import { clearGlobalCapabilityCache } from '../services/orchestrator/capability-resolver';
@@ -56,7 +56,13 @@ describe('카탈로그', () => {
         expect(gateway.calls.some((c) => c.path === '/v1/chat/completions')).toBe(true); // 채팅 모델은 전처럼 부른다
     });
 
-    it('임베딩 서버가 없는 호스트에서는 이 모델만 쓸 수 없다고 하고, 다른 모델은 그대로다', async () => {
+    it('주·예비 서버로 배포가 둘이어도 앱에는 모델 하나고, 한 번만 확인한다', async () => {
+        await probeLocalModelAvailability(gateway.url, MASTER_KEY, 5000);
+        expect(getLocalModels().filter((m) => m.id === 'bge-m3')).toHaveLength(1);
+        expect(gateway.calls.filter((c) => c.model === 'bge-m3')).toHaveLength(1);
+    });
+
+    it('임베딩 서버가 모두 꺼져 있으면 이 모델만 쓸 수 없다고 하고, 다른 모델은 그대로다', async () => {
         gateway.embedDown = true;
         const r = await probeLocalModelAvailability(gateway.url, MASTER_KEY, 5000);
         expect(findLocalModel('bge-m3')).toMatchObject({ available: false, unavailableReason: 'HTTP 500' });
