@@ -123,11 +123,23 @@ test('목록이 넘치면 오래 쓰지 않은 키부터 밀려난다', async ()
     expect(await isKnownApiKey(OTHER, IP)).toBe(false);
 });
 
-test('목록을 읽지 못하면 한 키씩 찾고, 다음 요청이 목록을 다시 읽는다', async () => {
-    mockListLiveApiKeyHashes.mockRejectedValueOnce(new Error('connection refused'));
+test('목록을 읽지 못하면 한 키씩 찾고, 지어낸 키가 쏟아져도 물러섰다가 다시 읽는다', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    mockListLiveApiKeyHashes.mockRejectedValue(new Error('connection refused'));
     expect(await isKnownApiKey(LIVE, IP)).toBe(true);
     await flood();
+    expect(await isKnownApiKey(OTHER, IP)).toBe(false);
+    expect(mockListLiveApiKeyHashes).toHaveBeenCalledTimes(1);
+    // 물러선 뒤에도 실패하면 또 물러선다
+    jest.setSystemTime(Date.now() + API_KEY_LOOKUP.LIST_RETRY_MS + 1);
+    await flood(100);
+    expect(mockListLiveApiKeyHashes).toHaveBeenCalledTimes(2);
+    // 다시 읽히면 IP 의 조회 몫이 찬 채로도 정상 키가 제 몫을 갖는다
+    mockListLiveApiKeyHashes.mockResolvedValue([hashApiKey(LIVE), hashApiKey(OTHER)]);
+    expect(await isKnownApiKey(OTHER, IP)).toBe(false);
+    jest.setSystemTime(Date.now() + API_KEY_LOOKUP.LIST_RETRY_MS + 1);
     expect(await isKnownApiKey(OTHER, IP)).toBe(true);
+    expect(mockListLiveApiKeyHashes).toHaveBeenCalledTimes(3);
 });
 
 test('전에 확인한 키라도 끄면 다시 확인할 때 빠지고, 그 뒤로는 처음 보는 키와 같다', async () => {
