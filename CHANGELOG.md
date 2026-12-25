@@ -1,5 +1,38 @@
 # Changelog
 
+## [1.230.0](https://github.com/openmake/openmake_llm/compare/v1.229.2...v1.230.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **chat:** 서버가 사용자의 글을 그대로 맡긴 작업임을 채팅 화면에 알린다 ([312181d](https://github.com/openmake/openmake_llm/commit/312181dd4f954a683c2f4d1d84d96c46a0b524fa))
+* **web:** 루브릭의 결정에 관리자가 본 상태를 함께 보낸다 ([273456a](https://github.com/openmake/openmake_llm/commit/273456aeebac78dc473ede0df2e6543bd01fc099))
+* **web:** 서버가 맡긴 작업의 카드에도 "채팅으로 다시 보내기"를 그린다 ([3069578](https://github.com/openmake/openmake_llm/commit/3069578757f9d040cb484487e63534c7e5771878))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 먼저 준 산출 턴이 토큰 상한을 넘겨도 받은 답을 버리지 않는다 ([c60c733](https://github.com/openmake/openmake_llm/commit/c60c7330b5a7c76d12524f4bf4f0901c39b2126a))
+* **chat:** 다른 언어의 파일 제작 판정도 인용 줄을 줄 바꿈 글자가 많은 글에서 느려지지 않게 찾는다 ([68895e2](https://github.com/openmake/openmake_llm/commit/68895e20a07e24eceed17efc9cdb738ecdd1dd9f))
+* **chat:** 부탁이 맨 뒤에 오거나 일본어·중국어·독일어·스페인어인 파일 제작 요청도 작업으로 넘긴다 ([37c8104](https://github.com/openmake/openmake_llm/commit/37c810483bf58148ba7b4cabd0343c0016f95f4c))
+* **chat:** 붙인 파일에 대한 글을 달라는 외국어 요청을 작업으로 넘기지 않고, 글이 길어도 판정이 느려지지 않게 한다 ([ecb353f](https://github.com/openmake/openmake_llm/commit/ecb353fd6e0a4a48bc86fe5bb1dcc51c1515200e))
+* **chat:** 시간·횟수로 도구를 끌 때 작업으로 맡기는 도구는 남긴다 ([2e7d46a](https://github.com/openmake/openmake_llm/commit/2e7d46a10fa453183c18f844a5ce11f4cbb5afca))
+* **chat:** 첨부가 있는 긴 파일 제작 요청을 채팅이 아니라 작업으로 넘긴다 ([54b901e](https://github.com/openmake/openmake_llm/commit/54b901ebaa31f1803f35eab64a41d1c47995357a))
+* **chat:** 첨부에 관한 글을 달라는 다른 언어의 말은 작업으로 넘기지 않는다 ([582793d](https://github.com/openmake/openmake_llm/commit/582793d335eeddd45ad32422e2579c7cc9205f42))
+* **chat:** 한도를 넘긴 뒤 작업으로 맡기는 호출은 추론을 끄고 부른다 ([7c02f3e](https://github.com/openmake/openmake_llm/commit/7c02f3e3ce9b41276b525668c5392275797586fd))
+* **chat:** 형식 낱말 뒤의 조사와 공백을 겹치지 않게 찾는다 ([c00fa55](https://github.com/openmake/openmake_llm/commit/c00fa555efa469c37b81c7c8515fee7fffa31973))
+* **chat:** 형식 낱말이 문서를 꾸미는 말을 찾는 규칙도 조사와 공백을 겹치지 않게 한다 ([9aa7310](https://github.com/openmake/openmake_llm/commit/9aa7310384749144ac41b7b9577721e067ed0d7d))
+* **config:** 작업의 턴 수 환경 변수는 1 이상의 정수만 받는다 ([d6fab5a](https://github.com/openmake/openmake_llm/commit/d6fab5ac0a3ec331303733bdab968fc9daec657d))
+* **rsi:** 루브릭 결정은 관리자가 본 상태와 같을 때만 받는다 ([65b201c](https://github.com/openmake/openmake_llm/commit/65b201c5c1cf5036b5184de9d16da02f8c09267c))
+* **rsi:** 이미 결정한 루브릭의 결정을 뒤집지 못하게 한다 ([192eb18](https://github.com/openmake/openmake_llm/commit/192eb1876b9b17b34a2bffcdfcb56033b96ba4bb))
+* **web:** 가장 흐린 글자색을 아이콘에만 쓰고, 글자는 어느 바탕에서도 읽히는 색으로 바꾼다 ([8f99daf](https://github.com/openmake/openmake_llm/commit/8f99dafa6e452d244f9dfe206bedb5fa69f5fa0b))
+* **web:** 강등한 지침을 서버가 적어 둔 대로 보이고, 화면의 견본을 서버 계약과 견준다 ([1db399a](https://github.com/openmake/openmake_llm/commit/1db399adf2b01fdcdb62756be36165eea8ca59eb))
+* **web:** 꺼진 단추와 입력칸이 켜진 것과 똑같이 보이던 곳에 꺼진 모습을 넣는다 ([c02ffc8](https://github.com/openmake/openmake_llm/commit/c02ffc8b86971108704b79526c2a9e2cc39fe7e9))
+* **web:** 본문 없는 429 의 기다릴 시간도 따르고, 결정의 기한은 RSI 화면을 떠나면 재지 않는다 ([3d9ede7](https://github.com/openmake/openmake_llm/commit/3d9ede757e38ab47526ac551abaf845d5941d115))
+* **web:** 자기 개선 목록에서 결정하거나 상세에서 돌아와도 초점을 잃지 않고, 거른 결과의 수를 알린다 ([7f041c4](https://github.com/openmake/openmake_llm/commit/7f041c4ebd70e1ebaf757c0e2e2630e5c283d51a))
+* **web:** 흐린 글자와 상태색 글자를 두 테마에서 4.5 이상으로 읽히게 한다 ([07eca25](https://github.com/openmake/openmake_llm/commit/07eca255acc61f7d894786620289d11b125fdb67))
+* 다섯째 묶음 — 채팅에서 작업으로 넘기기, 루브릭 결정 보호, 웹 후속 ([635181d](https://github.com/openmake/openmake_llm/commit/635181d496aaff52c5a46f0325bc945645a1aba6))
+
 ## [1.229.2](https://github.com/openmake/openmake_llm/compare/v1.229.1...v1.229.2) (2026-12-25)
 
 
