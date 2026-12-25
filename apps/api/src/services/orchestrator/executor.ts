@@ -6,7 +6,8 @@
  *    작업당 TASK_TIMEOUT_MS · 턴 전체 TURN_DEADLINE_MS · 사용자 취소(ctx.signal) 전파.
  *  - provider 별 세마포어·429 백오프는 http-call → external-throttle 이 담당.
  */
-import { ORCHESTRATOR, ORCHESTRATOR_CONNECT_FAILURE_CODES } from '../../config/capabilities';
+import { ORCHESTRATOR } from '../../config/capabilities';
+import { isConnectFailure } from './connect-failure';
 import { CapabilityUnavailableError } from './capability-resolver';
 import { executorFor, UnsupportedCapabilityError } from './executors';
 import { combineSignals, HttpCallError, QueueTimeoutError, queueTimeoutError } from './http-call';
@@ -87,13 +88,6 @@ class Gate {
     }
 }
 const globalGate = new Gate(Math.max(1, ORCHESTRATOR.GLOBAL_MAX_INFLIGHT));
-
-/** fetch 연결 단계 실패 — cause.code(한 단계) 또는 자체 code 가 연결 실패 코드 집합에 있을 때. 문구로 판정하지 않는다 */
-function isConnectFailure(err: unknown): boolean {
-    const e = err as { code?: unknown; cause?: unknown } | null;
-    const code = (e?.cause as { code?: unknown } | null | undefined)?.code ?? e?.code;
-    return typeof code === 'string' && ORCHESTRATOR_CONNECT_FAILURE_CODES.has(code);
-}
 
 /**
  * kind 는 결과 text 의 `[kind]`(종합 모델 입력·저장 규약 — 그대로), reason 은 실패 이벤트에만 싣는 세분 사유(없으면 kind).

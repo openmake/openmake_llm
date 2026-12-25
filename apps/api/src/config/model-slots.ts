@@ -81,12 +81,13 @@ const GENERATIVE_SLOTS: ReadonlySet<string> = new Set(['image.generate', 'image.
 const EMBEDDING_SLOT = 'text.embed';
 
 /**
- * 슬롯과 모델 종류가 어긋나면 사유, 맞거나 **종류를 모르면** null.
+ * 슬롯과 모델 종류가 어긋나면 사유, 맞거나 **종류를 모르면** null. 다만 임베딩 슬롯은 종류를 모르는 로컬 모델도 거절한다 — 외부 모델을 잘못 적은
+ * 글(`gemini/<모델>`)이 서버 모델로 저장되면 서버의 게이트웨이 키로 나가고, 청구되지 않는 모델로 세어진다.
  * 종류는 로컬 모델만 안다(게이트웨이 발견 — chat·embedding·capability). 외부 모델 목록에는 종류 정보가 없어
  * (능력 값이 전부 추정) 대조하지 않는다 — 틀린 거절을 만드는 것보다 종전처럼 통과시키는 쪽이 안전하다.
  */
 export function slotKindMismatch(slot: ModelSlotDef, modelId: string, localRole: LocalModelRole | undefined): string | null {
-    if (!localRole) return null;
+    if (!localRole) return slot.id === EMBEDDING_SLOT ? `'${modelId}' 는 이 서버의 모델 목록에 없습니다 — 목록에 있는 임베딩 모델이나 '<공급자>:<모델>' 을 고르세요` : null;
     if (slot.id === EMBEDDING_SLOT) {
         return localRole === 'embedding' ? null : `'${modelId}' 는 임베딩 모델이 아니라 이 슬롯에 배정할 수 없습니다`;
     }
