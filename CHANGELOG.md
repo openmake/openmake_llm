@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.223.0](https://github.com/openmake/openmake_llm/compare/v1.222.0...v1.223.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **gateway:** 임베딩 서버를 주와 예비 둘로 두고, 주가 실패하거나 답이 없으면 예비로 넘어간다 ([bd44066](https://github.com/openmake/openmake_llm/commit/bd4406686b397327a465d48414a0e9a5ba37fee4))
+* **models:** 서버가 가진 임베딩 모델을 게이트웨이로 쓰는 길을 분명히 하고, 하루 호출 한도를 두지 않는다 ([145e7a7](https://github.com/openmake/openmake_llm/commit/145e7a717d5511722ed3815ce692d953c5168f98))
+* **web:** 모델 배정 화면에 임베딩의 최근 상태를 보인다 ([5b12c51](https://github.com/openmake/openmake_llm/commit/5b12c51d8d6ec6ad1fef7b030310a754bcd67755))
+
+
+### 🐛 버그 수정
+
+* **web:** 긴 모델 이름이 모델 배정의 설명을 밀어내지 않게 한다 ([ef6a776](https://github.com/openmake/openmake_llm/commit/ef6a776f88a4097aeb4b2f2e48e3e3d91137e2e7))
+* **web:** 임베딩 상태를 다시 읽는 요청을 줄이고 지난 시각을 적지 않는다 ([a2c780f](https://github.com/openmake/openmake_llm/commit/a2c780f37146aa65b873009a2245aa2fe408fe6d))
+
 ## [1.222.0](https://github.com/openmake/openmake_llm/compare/v1.221.2...v1.222.0) (2026-12-25)
 
 
