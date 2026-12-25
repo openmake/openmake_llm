@@ -22,7 +22,7 @@
 
 import { Router, Request, Response } from 'express';
 import { createLogger } from '../../../utils/logger';
-import { success, notFound, unauthorized, forbidden } from '../../../utils/api-response';
+import { because, success, notFound, unauthorized, forbidden } from '../../../utils/api-response';
 import { asyncHandler } from '../../../utils/error-handler';
 import { getSkillManager } from '../skill-manager';
 import { getUnifiedDatabase } from '../../../data/models/unified-database';
@@ -42,6 +42,7 @@ import { LLMClient } from '../../../llm/client';
 import { SKILL_CREATOR } from '../../../config/constants';
 import { RL_SKILL_CREATE, RL_SKILL_CREATE_SHORT } from '../../../config/rate-limits';
 import rateLimit from 'express-rate-limit';
+import { retryAfterOf } from '../../../middlewares/retry-after';
 import { skillCreateKeyGen } from './skills-route-helpers';
 
 // ────────────────────────────────────────────────────────────────────
@@ -59,8 +60,8 @@ const skillCreateMonthlyLimiter = rateLimit({
     keyGenerator: skillCreateKeyGen('skill-create'),
     standardHeaders: true,
     legacyHeaders: false,
-    handler: (_req: Request, res: Response): void => {
-        res.status(429).json({ success: false, error: { code: 'RATE_LIMITED', message: '월간 스킬 생성 한도를 초과했습니다.' } });
+    handler: (req: Request, res: Response): void => {
+        res.status(429).json({ success: false, error: { code: 'RATE_LIMITED', message: '월간 스킬 생성 한도를 초과했습니다.', details: because('SKILL_MONTHLY_LIMIT', retryAfterOf(req)) } });
     },
     skipFailedRequests: true,  // LLM 실패 시 quota 차감 안 함
 });
@@ -71,8 +72,8 @@ const skillCreateBurstLimiter = rateLimit({
     keyGenerator: skillCreateKeyGen('skill-create-burst'),
     standardHeaders: true,
     legacyHeaders: false,
-    handler: (_req: Request, res: Response): void => {
-        res.status(429).json({ success: false, error: { code: 'RATE_LIMITED', message: '단시간 내 너무 많은 요청 (burst). 잠시 후 다시 시도하세요.' } });
+    handler: (req: Request, res: Response): void => {
+        res.status(429).json({ success: false, error: { code: 'RATE_LIMITED', message: '단시간 내 너무 많은 요청 (burst). 잠시 후 다시 시도하세요.', details: because('TOO_MANY_REQUESTS', retryAfterOf(req)) } });
     },
     skipFailedRequests: true,
 });

@@ -13,7 +13,7 @@
  */
 import { Router, Request, Response } from 'express';
 import { createLogger } from '../utils/logger';
-import { success, badRequest, notFound, serviceUnavailable } from '../utils/api-response';
+import { because, success, badRequest, notFound, serviceUnavailable } from '../utils/api-response';
 import { asyncHandler } from '../utils/error-handler';
 import { getPool } from '../data/models/unified-database';
 import { AgentTaskRepository } from '../data/repositories/agent-task-repository';
@@ -134,7 +134,7 @@ router.post('/approvals/:approvalId/reassign', asyncHandler(async (req: Request,
     if (!toUserId) return res.status(400).json(badRequest('toUserId 가 필요합니다.'));
     const registry = getApprovalRegistry();
     const pending = await registry.get(approvalId);
-    if (!pending) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).'));
+    if (!pending) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).', because('APPROVAL_NOT_FOUND')));
     assertApprovalActor(pending, req.user!);
     if (req.user!.role !== 'admin' && !(await areOrgPeers(String(req.user!.id), toUserId))) {
         return res.status(403).json(badRequest('같은 조직의 멤버에게만 이관할 수 있습니다.'));
@@ -152,7 +152,7 @@ router.post('/approvals/:approvalId/escalate', asyncHandler(async (req: Request,
     const reason = String((req.body as { reason?: unknown })?.reason ?? '').trim().slice(0, 500) || null;
     const registry = getApprovalRegistry();
     const pending = await registry.get(approvalId);
-    if (!pending) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).'));
+    if (!pending) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).', because('APPROVAL_NOT_FOUND')));
     assertApprovalActor(pending, req.user!);
     const target = await escalationTarget(pending.userId);
     if (!target) return res.status(400).json(badRequest('에스컬레이션할 조직 관리자가 없습니다(조직 미가입 또는 관리자 부재).'));
@@ -185,7 +185,7 @@ router.post('/approvals/:approvalId/answer', asyncHandler(async (req: Request, r
     if (text.length > AGENT_TASK_LIMITS.HITL_ANSWER_MAX_CHARS) return res.status(400).json(badRequest(`답변은 ${AGENT_TASK_LIMITS.HITL_ANSWER_MAX_CHARS}자를 넘을 수 없습니다.`));
     const registry = getApprovalRegistry();
     const pending = await registry.get(approvalId);
-    if (!pending) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).'));
+    if (!pending) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).', because('APPROVAL_NOT_FOUND')));
     assertApprovalActor(pending, req.user!);
     // 선택지가 정해진 질문(역할 모델 전환 등)은 선택지 하나로만 답한다 — id·번호·라벨을 id 로 바꿔 저장(task-sandbox/fixed-choice-answer)
     const choices = fixedAnswerChoices(pending.args);
@@ -197,11 +197,11 @@ router.post('/approvals/:approvalId/answer', asyncHandler(async (req: Request, r
     if (isBrowserHandoffQuestion(pending.toolName, pending.args)) {
         const out = await answerHandoffQuestion({ taskId: pending.taskId, approvalId, text, actorId: String(req.user!.id) });
         if (out.answer === 'failed') return res.status(503).json(serviceUnavailable('답을 저장하지 못했습니다. 다시 보내 주세요.'));
-        if (out.answer === 'expired') return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).'));
+        if (out.answer === 'expired') return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).', because('APPROVAL_NOT_FOUND')));
         return res.json(success({ approvalId, answered: true, resumed: out.resumed }));
     }
     const ok = await registry.answer(approvalId, answer, String(req.user!.id));
-    if (!ok) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).'));
+    if (!ok) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).', because('APPROVAL_NOT_FOUND')));
     res.json(success({ approvalId, answered: true, resumed: await resumeIfParked(pending.taskId) }));
 }));
 
@@ -217,13 +217,13 @@ router.post('/approvals/:approvalId/:decision', asyncHandler(async (req: Request
     }
     const registry = getApprovalRegistry();
     const pending = await registry.get(approvalId);
-    if (!pending) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).'));
+    if (!pending) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).', because('APPROVAL_NOT_FOUND')));
     assertApprovalActor(pending, req.user!);
 
     const rawReason = (req.body as { reason?: unknown } | undefined)?.reason;
     const reason = typeof rawReason === 'string' ? rawReason.trim().slice(0, APPROVAL_REJECT_REASON_MAX_CHARS) || undefined : undefined;
     const ok = await (decision === 'approve' ? registry.approve(approvalId, String(req.user!.id)) : registry.reject(approvalId, String(req.user!.id), reason));
-    if (!ok) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).'));
+    if (!ok) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).', because('APPROVAL_NOT_FOUND')));
     res.json(success({ approvalId, decision, resumed: await resumeIfParked(pending.taskId) }));
 }));
 

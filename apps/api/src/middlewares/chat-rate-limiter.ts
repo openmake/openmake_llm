@@ -13,6 +13,7 @@ import { Request, Response, NextFunction } from 'express';
 import { getPool } from '../data/models/unified-database';
 import { isAdminRole } from '../data/user-manager';
 import { createLogger } from '../utils/logger';
+import { because, ErrorCodes } from '../utils/api-response';
 
 const logger = createLogger('ChatRateLimiter');
 
@@ -229,7 +230,9 @@ export function chatRateLimiter(req: Request, res: Response, next: NextFunction)
         res.status(429).json({
             success: false,
             error: {
+                code: ErrorCodes.RATE_LIMITED,
                 message: '일일 채팅 제한을 초과했습니다',
+                details: because('DAILY_CHAT_LIMIT', { limit, retryAfter }),
                 limit,
                 retryAfterSeconds: retryAfter
             }

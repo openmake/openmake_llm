@@ -5,7 +5,8 @@ import { Request, Response, NextFunction } from 'express';
 import { ZodSchema, ZodError, ZodIssue } from 'zod';
 import * as fs from 'fs';
 import * as path from 'path';
-import { badRequest } from '../utils/api-response';
+import type { InvalidField } from '@openmake/shared-types';
+import { because, badRequest } from '../utils/api-response';
 import { detectMaliciousPatterns, sanitizeTextInput, stripControlChars, hasExcessiveSpecialCharacters } from '../schemas/security.schema';
 import { VALIDATION_DEFAULTS } from '../config/http-data-limits';
 
@@ -138,6 +139,18 @@ function findSecurityViolations(payload: unknown, specialCharacterRatioLimit: nu
     return Array.from(new Set(violations));
 }
 
+/** 응답에 싣는 틀린 값의 수 — 긴 배열의 항목마다 틀리면 글은 다 이어 붙지만 화면이 쓸 것은 앞의 몇 개다 */
+const INVALID_FIELDS_MAX = 20;
+
+/** PURE: 검증기의 지적 하나 → 어느 값이 어떻게 틀렸는가. 받은 값은 싣지 않는다 */
+function invalidField(issue: ZodIssue): InvalidField {
+    const { minimum, maximum } = issue as { minimum?: unknown; maximum?: unknown };
+    return {
+        field: issue.path.join('.'), issue: issue.code,
+        ...(typeof minimum === 'number' ? { minimum } : {}), ...(typeof maximum === 'number' ? { maximum } : {}),
+    };
+}
+
 function createValidationMiddleware<T>(schema: ZodSchema<T>, options: SecurityValidationOptions, mode: 'body' | 'query') {
     const merged = { ...DEFAULT_SECURITY_OPTIONS, ...options };
 
@@ -183,7 +196,7 @@ function createValidationMiddleware<T>(schema: ZodSchema<T>, options: SecurityVa
                 const messages = error.issues.map((e: ZodIssue) =>
                     e.path.length > 0 ? `${e.path.join('.')}: ${e.message}` : e.message
                 );
-                return res.status(400).json(badRequest(messages.join('; ')));
+                return res.status(400).json(badRequest(messages.join('; '), because('INVALID_FIELDS', { fields: error.issues.slice(0, INVALID_FIELDS_MAX).map(invalidField) })));
             }
             next(error);
         }

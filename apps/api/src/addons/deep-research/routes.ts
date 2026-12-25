@@ -25,7 +25,7 @@
 
 import { Router, Request, Response } from 'express';
 import { createLogger } from '../../utils/logger';
-import { success, badRequest, notFound } from '../../utils/api-response';
+import { because, success, badRequest, notFound } from '../../utils/api-response';
 import { asyncHandler } from '../../utils/error-handler';
 import { requireAuth } from '../../auth';
 import { assertResourceOwnerOrAdmin } from '../../auth/ownership';
@@ -115,7 +115,7 @@ router.get('/sessions/:sessionId', asyncHandler(async (req: Request, res: Respon
     const session = await db.getResearchSession(sessionId);
 
     if (!session) {
-        return res.status(404).json(notFound('리서치 세션을 찾을 수 없습니다.'));
+        return res.status(404).json(notFound('리서치 세션을 찾을 수 없습니다.', because('RESEARCH_SESSION_NOT_FOUND')));
     }
 
     assertResourceOwnerOrAdmin(
@@ -141,7 +141,7 @@ router.put('/sessions/:sessionId', validate(updateResearchSessionSchema), asyncH
     const session = await db.getResearchSession(sessionId);
 
     if (!session) {
-        return res.status(404).json(notFound('리서치 세션을 찾을 수 없습니다.'));
+        return res.status(404).json(notFound('리서치 세션을 찾을 수 없습니다.', because('RESEARCH_SESSION_NOT_FOUND')));
     }
 
     assertResourceOwnerOrAdmin(
@@ -179,7 +179,7 @@ router.post('/sessions/:sessionId/steps', validate(addResearchStepSchema), async
     const session = await db.getResearchSession(sessionId);
 
     if (!session) {
-        return res.status(404).json(notFound('리서치 세션을 찾을 수 없습니다.'));
+        return res.status(404).json(notFound('리서치 세션을 찾을 수 없습니다.', because('RESEARCH_SESSION_NOT_FOUND')));
     }
 
     assertResourceOwnerOrAdmin(
@@ -214,7 +214,7 @@ router.get('/sessions/:sessionId/steps', asyncHandler(async (req: Request, res: 
     const session = await db.getResearchSession(sessionId);
 
     if (!session) {
-        return res.status(404).json(notFound('리서치 세션을 찾을 수 없습니다.'));
+        return res.status(404).json(notFound('리서치 세션을 찾을 수 없습니다.', because('RESEARCH_SESSION_NOT_FOUND')));
     }
 
     assertResourceOwnerOrAdmin(
@@ -240,7 +240,7 @@ router.post('/sessions/:sessionId/execute', validate(executeResearchSchema), asy
     const session = await db.getResearchSession(sessionId);
 
     if (!session) {
-        return res.status(404).json(notFound('리서치 세션을 찾을 수 없습니다.'));
+        return res.status(404).json(notFound('리서치 세션을 찾을 수 없습니다.', because('RESEARCH_SESSION_NOT_FOUND')));
     }
 
     assertResourceOwnerOrAdmin(
@@ -250,7 +250,7 @@ router.post('/sessions/:sessionId/execute', validate(executeResearchSchema), asy
     );
 
     if (session.status === 'running') {
-        return res.status(400).json(badRequest('이미 실행 중인 리서치입니다.'));
+        return res.status(400).json(badRequest('이미 실행 중인 리서치입니다.', because('RESEARCH_ALREADY_RUNNING')));
     }
 
     if (session.status === 'completed') {
@@ -297,7 +297,7 @@ router.post('/sessions/:sessionId/cancel', requireAuth, asyncHandler(async (req:
     const db = getUnifiedDatabase();
     const session = await db.getResearchSession(sessionId);
     if (!session) {
-        return res.status(404).json(notFound('리서치 세션을 찾을 수 없습니다.'));
+        return res.status(404).json(notFound('리서치 세션을 찾을 수 없습니다.', because('RESEARCH_SESSION_NOT_FOUND')));
     }
     assertResourceOwnerOrAdmin(String(session.user_id), String(req.user!.id), req.user!.role || 'user');
 
@@ -320,7 +320,7 @@ router.delete('/sessions/:sessionId', requireAuth, asyncHandler(async (req: Requ
     const session = await db.getResearchSession(sessionId);
 
     if (!session) {
-        return res.status(404).json(notFound('리서치 세션을 찾을 수 없습니다.'));
+        return res.status(404).json(notFound('리서치 세션을 찾을 수 없습니다.', because('RESEARCH_SESSION_NOT_FOUND')));
     }
 
     assertResourceOwnerOrAdmin(

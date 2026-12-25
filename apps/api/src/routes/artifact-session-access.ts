@@ -53,11 +53,11 @@ export function sendSessionAccessError(res: Response, error: unknown): boolean {
         return true;
     }
     if (statusCode === 401) {
-        res.status(401).json(unauthorized('인증이 필요합니다'));
+        res.status(401).json(unauthorized());
         return true;
     }
     if (statusCode === 403) {
-        res.status(403).json(forbidden('권한이 없습니다'));
+        res.status(403).json(forbidden());
         return true;
     }
     return false;

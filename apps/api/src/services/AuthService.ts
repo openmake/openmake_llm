@@ -12,7 +12,9 @@ import { generateToken, clearSessionsForUser } from '../auth';
 import { reauthRequired, requireReauth, type ReauthMethod } from '../auth/reauth';
 import { createLogger } from '../utils/logger';
 import { getConfig } from '../config/env';
+import type { ApiErrorReasonDetails, PasswordRule } from '@openmake/shared-types';
 import { PASSWORD_POLICY } from '../config/runtime-limits';
+import { because } from '../utils/api-response';
 import { getPool } from '../data/models/unified-database';
 import { withTransaction } from '../data/retry-wrapper';
 import { CURRENT_POLICY_VERSION } from '../config/policy';
@@ -76,6 +78,8 @@ interface ChangePasswordRequest {
 interface AuthResult {
     success: boolean;
     error?: string;
+    /** 실패한 까닭의 코드와 값 — 컨트롤러가 오류 응답의 details 로 싣는다 */
+    errorDetails?: ApiErrorReasonDetails;
     user?: PublicUser;
     token?: string;
     // GDPR Phase D — 14세 미만 가입 시 활성화 대기 표시
@@ -96,27 +100,35 @@ interface AuthResult {
  * - At least one number
  * - At least one special character
  */
-export function validatePasswordComplexity(password: string): { valid: boolean; errors: string[] } {
+export function validatePasswordComplexity(password: string): { valid: boolean; errors: string[]; details: ApiErrorReasonDetails } {
     const errors: string[] = [];
+    const rules: PasswordRule[] = [];
 
     if (password.length < PASSWORD_POLICY.MIN_LENGTH) {
         errors.push(`비밀번호는 ${PASSWORD_POLICY.MIN_LENGTH}자 이상이어야 합니다`);
+        rules.push('length');
     }
     if (!PASSWORD_POLICY.UPPERCASE.test(password)) {
         errors.push('대문자를 1개 이상 포함해야 합니다');
+        rules.push('uppercase');
     }
     if (!PASSWORD_POLICY.LOWERCASE.test(password)) {
         errors.push('소문자를 1개 이상 포함해야 합니다');
+        rules.push('lowercase');
     }
     if (!PASSWORD_POLICY.DIGIT.test(password)) {
         errors.push('숫자를 1개 이상 포함해야 합니다');
+        rules.push('digit');
     }
     if (!PASSWORD_POLICY.SPECIAL.test(password)) {
         errors.push('특수문자를 1개 이상 포함해야 합니다');
+        rules.push('special');
     }
 
-    return { valid: errors.length === 0, errors };
+    return { valid: errors.length === 0, errors, details: because('PASSWORD_POLICY', { rules, minLength: PASSWORD_POLICY.MIN_LENGTH }) };
 }
+
+const refuse = (error: string, errorDetails: ApiErrorReasonDetails): AuthResult => ({ success: false, error, errorDetails });
 
 export class AuthService {
     private userManager = getUserManager();
@@ -129,17 +141,17 @@ export class AuthService {
 
         // 유효성 검사
         if (!email || !password) {
-            return { success: false, error: '이메일과 비밀번호를 입력하세요' };
+            return refuse('이메일과 비밀번호를 입력하세요', because('EMAIL_PASSWORD_REQUIRED'));
         }
 
         const passwordValidation = validatePasswordComplexity(password);
         if (!passwordValidation.valid) {
-            return { success: false, error: passwordValidation.errors.join(', ') };
+            return refuse(passwordValidation.errors.join(', '), passwordValidation.details);
         }
 
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
         if (!emailRegex.test(email)) {
-            return { success: false, error: '유효한 이메일 주소를 입력하세요' };
+            return refuse('유효한 이메일 주소를 입력하세요', because('EMAIL_INVALID'));
         }
 
         // 보안(A1): 셀프 가입은 항상 일반 사용자다. 클라이언트 입력(data.role)도, ADMIN_EMAILS 일치도 믿지 않는다 —
@@ -157,7 +169,7 @@ export class AuthService {
         const user = await this.userManager.createUser({ username, email, password, role });
 
         if (!user) {
-            return { success: false, error: '이미 등록된 이메일입니다' };
+            return refuse('이미 등록된 이메일입니다', because('EMAIL_ALREADY_REGISTERED'));
         }
 
         // GDPR Phase D — 14세 미만 셀프 동의 흐름.
@@ -174,7 +186,7 @@ export class AuthService {
                     if (!data.guardianEmail) {
                         // user 는 이미 생성 — 정리 후 fail
                         await this.userManager.deleteUser(user.id);
-                        return { success: false, error: `${threshold}세 미만 가입 시 법정대리인 이메일이 필요합니다` };
+                        return refuse(`${threshold}세 미만 가입 시 법정대리인 이메일이 필요합니다`, because('GUARDIAN_EMAIL_REQUIRED', { minAge: threshold }));
                     }
                     // UPDATE(is_active=FALSE) + INSERT(동의 대기) 를 한 트랜잭션으로 묶어 원자성 보장.
                     // 부분 실패 시 '로그인 불가 + 활성화 경로 없는' 고아 계정이 생기므로, 실패하면 user 를 롤백.
@@ -193,7 +205,7 @@ export class AuthService {
                     } catch (txErr) {
                         log.error(`[GDPR-D] 미성년 등록 트랜잭션 실패, user 롤백 (user=${user.id}):`, txErr);
                         await this.userManager.deleteUser(user.id);
-                        return { success: false, error: '가입 처리 중 오류가 발생했습니다. 다시 시도해주세요.' };
+                        return refuse('가입 처리 중 오류가 발생했습니다. 다시 시도해주세요.', because('REGISTRATION_FAILED'));
                     }
                     log.info(`[GDPR-D] 14세 미만 가입 대기 user=${user.id} locale=${locale} age=${age} threshold=${threshold}`);
                     pendingGuardianConsent = true;
@@ -264,14 +276,14 @@ export class AuthService {
         const { email, password } = data;
 
         if (!email || !password) {
-            return { success: false, error: '이메일과 비밀번호를 입력하세요' };
+            return refuse('이메일과 비밀번호를 입력하세요', because('EMAIL_PASSWORD_REQUIRED'));
         }
 
         const { user, locked } = await this.userManager.authenticateDetailed(email, password);
 
         if (!user) {
-            // 잠긴 계정도 같은 문구 — 계정 존재·잠금 여부를 응답으로 드러내지 않는다.
-            return { success: false, error: '이메일 또는 비밀번호가 올바르지 않습니다', locked };
+            // 잠긴 계정도 같은 문구와 코드 — 계정 존재·잠금 여부를 응답으로 드러내지 않는다.
+            return { ...refuse('이메일 또는 비밀번호가 올바르지 않습니다', because('INVALID_CREDENTIALS')), locked };
         }
 
         // 보안 점검 G-3 — 비밀번호를 비교하는 사이 이메일 주인의 로그인이 그 비밀번호를 폐기했을 수 있다. 발급 직전에 다시 읽고,
@@ -281,7 +293,7 @@ export class AuthService {
         const issuedAtSec = tokenIssueTime();
         const current = await this.userManager.getUserById(user.id);
         if (!current?.is_active || !isSameInvalidation(current.tokens_valid_after, user.tokens_valid_after)) {
-            return { success: false, error: '이메일 또는 비밀번호가 올바르지 않습니다' };
+            return refuse('이메일 또는 비밀번호가 올바르지 않습니다', because('INVALID_CREDENTIALS'));
         }
 
         const token = generateToken(user, issuedAtSec);
@@ -298,12 +310,12 @@ export class AuthService {
         const { userId, currentEmail, currentPassword, newPassword, token } = data;
 
         if (currentPassword === '' || !newPassword) {
-            return { success: false, error: '현재 비밀번호와 새 비밀번호를 입력하세요' };
+            return refuse('현재 비밀번호와 새 비밀번호를 입력하세요', because('PASSWORDS_REQUIRED'));
         }
 
         const passwordValidation = validatePasswordComplexity(newPassword);
         if (!passwordValidation.valid) {
-            return { success: false, error: passwordValidation.errors.join(', ') };
+            return refuse(passwordValidation.errors.join(', '), passwordValidation.details);
         }
 
         // 본인 확인 — 현재 비밀번호, 없으면 방금 끝난 OAuth 로그인
@@ -312,7 +324,7 @@ export class AuthService {
         if (currentPassword !== undefined) {
             const user = await this.userManager.authenticate(currentEmail, currentPassword);
             if (!user) {
-                return { success: false, error: '현재 비밀번호가 올바르지 않습니다' };
+                return refuse('현재 비밀번호가 올바르지 않습니다', because('CURRENT_PASSWORD_INCORRECT'));
             }
         } else {
             ({ method: reauthMethod, verifiedAt } = await requireReauth({ userId, token }));
@@ -322,7 +334,7 @@ export class AuthService {
         const cutAt = await this.userManager.changePassword(userId, newPassword, verifiedAt);
         if (cutAt === null) {
             if (currentPassword === undefined) throw reauthRequired();
-            return { success: false, error: '현재 비밀번호가 올바르지 않습니다' };
+            return refuse('현재 비밀번호가 올바르지 않습니다', because('CURRENT_PASSWORD_INCORRECT'));
         }
         // 보안 점검 A2 — 이전에 발급된 토큰(이 요청의 토큰 포함)은 위 UPDATE 가 tokens_valid_after 로 함께 끊었다.
         // 남은 리프레시 세션도 정리한다. 비밀번호를 바꾼 기기의 새 토큰은 컨트롤러(PUT /api/auth/password)가 발급한다.
@@ -366,7 +378,7 @@ export class AuthService {
                 });
 
                 if (!publicUser) {
-                    return { success: false, error: '사용자 생성 실패' };
+                    return refuse('사용자 생성 실패', because('REGISTRATION_FAILED'));
                 }
 
                 if (isAdminEmail) await this.auditAllowlistPromotion(publicUser, provider);
