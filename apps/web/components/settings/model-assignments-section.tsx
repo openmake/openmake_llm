@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { Cpu, Loader2, RotateCcw, Save } from "lucide-react";
 import {
@@ -34,8 +34,12 @@ import {
   LOCAL_MODEL_PREFIX,
   PARAM_VALUE_MAX_CHARS,
   SELECT_MIN_WIDTH_CLASS,
+  slotAnchorId,
+  slotControlId,
 } from "./model-assignments-constants";
+import { useSlotAnchor } from "./use-slot-anchor";
 import { useErrorText } from "@/lib/error-text";
+import { refreshModelSetupDependents } from "@/lib/model-setup-queries";
 import { RoleModelFallbackRow } from "./role-model-fallback-row";
 import { parseEmbedStatus } from "./embed-status";
 import { EmbedStatusLine } from "./embed-status-line";
@@ -64,6 +68,7 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
   const viewerKnown = useViewerKnown();
   // 키가 ["models"] 로 시작한다 — 외부 키 토글·삭제·등록의 invalidateQueries(["models"]) 가 배정·목록·effective 를 다시 읽게 한다
   // (mount 때 한 번만 읽으면 새로고침 전까지 "(목록에 없음)"·키 꺼짐 경고가 남았다)
+  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ["models", "assignments", scope, currentUserId ?? "guest"],
     enabled: viewerKnown,
@@ -101,6 +106,7 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
   // 슬롯별 params 초안 — 사용자가 고친 값만 둔다(보여 줄 값 = 초안 ?? 서버 값). 배경 다시 읽기가 입력을 날리지 않고,
   // 저장 성공 뒤 그 슬롯의 초안만 지운다.
   const [paramDrafts, setParamDrafts] = useState<Record<string, Record<string, string>>>({});
+  useSlotAnchor(!!data);
 
   const assignments = useMemo(
     () => new Map((data?.assignments ?? []).map((a) => [a.slot, a])),
@@ -133,6 +139,7 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
       }
       // 다시 읽기가 끝난 뒤에 초안을 지운다 — 먼저 지우면 읽는 동안 입력칸이 옛 서버 값으로 돌아가고,
       // 다시 읽기가 실패하면(refetch 는 throw 하지 않는다) 저장한 값 대신 옛 값이 남는다.
+      refreshModelSetupDependents(queryClient);
       const refetched = await query.refetch();
       if (!refetched.isError) {
         setParamDrafts((d) => omitKey(d, slot.id));
@@ -306,7 +313,7 @@ function SlotRow({
     <div className="flex flex-col gap-2 rounded-lg border p-3 @xl:flex-row @xl:items-start @xl:justify-between">
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium">{label}</span>
+          <span id={slotAnchorId(slot.id)} className="text-sm font-medium">{label}</span>
           {assigned !== DEFAULT_VALUE && (
             <Badge tone="accent" className="shrink-0 whitespace-nowrap">
               {t("assignedBadge")}
@@ -379,6 +386,7 @@ function SlotRow({
           value={shown}
           disabled={busy || unavailable}
           aria-label={label}
+          id={slotControlId(slot.id)}
           onChange={(e) => onAssign(e.target.value)}
         >
           <option value={DEFAULT_VALUE}>{empty.option}</option>
@@ -426,7 +434,7 @@ function EffectiveLine({
         <Badge tone="warn" className="shrink-0 whitespace-nowrap">
           {t("unavailableBadge")}
         </Badge>
-        <span className="text-warn">{eff.error}</span>
+        <span className="text-warn">{eff.code === "CAPABILITY_UNASSIGNED" ? t("unassigned") : eff.error}</span>
       </div>
     );
   }
