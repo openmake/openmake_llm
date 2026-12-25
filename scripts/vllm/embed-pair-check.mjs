@@ -6,8 +6,7 @@
 //   끝 코드: 0 같다 · 3 다르다 · 4 답하지 않은 서버가 있어 견주지 못했다. 표준 출력은 까닭 한 줄 — 주소와 키는 적지 않는다.
 //
 // 부르는 곳: scripts/env/omk.sh litellm_standby_mismatch (게이트웨이 config 를 다시 만들 때)
-import { realpathSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { isEntrypoint } from '../ci/entrypoint.mjs';
 
 /** 같은 모델로 보는 코사인의 아래 끝 — 같은 가중치라도 구현·양자화가 다르면 1 에서 조금 벗어난다(실측 0.9997~0.9999) */
 export const MIN_COSINE = 0.999;
@@ -58,8 +57,7 @@ export async function comparePair({ main, standby, model, timeoutMs = TIMEOUT_MS
   return { code: low >= MIN_COSINE ? SAME : DIFFERENT, detail: `코사인 ${low.toFixed(4)}` };
 }
 
-// 링크를 지난 경로로 불러도 돈다 — import.meta.url 은 실제 경로다
-if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
+if (isEntrypoint(import.meta.url)) {
   const e = process.env;
   const { code, detail } = await comparePair({
     model: process.argv[2],

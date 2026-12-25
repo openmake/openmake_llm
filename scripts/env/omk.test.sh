@@ -407,7 +407,7 @@ dotenv_set "$RL/litellm.env" BGE_VLLM_API_BASE http://127.0.0.1:18791/v1
 litellm_rerender rt "$RT"; eq "litellm start: 손으로 적은 주소는 'env start' 가 config 에 넣는다" "$(grep -c 'model_name: bge-m3' "$RL/litellm.config.yaml")" "1"
 # 'env start' 와 설치·update 모두 견준 결과를 따른다
 pair_both() { ( litellm_rerender rt "$RT" ) >/dev/null 2>&1; grep -c 'model_name: bge-m3' "$RL/litellm.config.yaml"; ( litellm_pm2_start() { return 0; }; curl() { printf 200; }; litellm_ensure "$RT" rt ) >/dev/null 2>&1; grep -c 'model_name: bge-m3' "$RL/litellm.config.yaml"; }
-cp "$HERE/../vllm/embed-pair-check.mjs" "$RT/scripts/vllm/"; cp "$RL/litellm.env" "$TMP/rl.env"
+mkdir -p "$RT/scripts/ci"; cp "$HERE/../ci/entrypoint.mjs" "$RT/scripts/ci/"; cp "$HERE/../vllm/embed-pair-check.mjs" "$RT/scripts/vllm/"; cp "$RL/litellm.env" "$TMP/rl.env"
 pair_env same far "$TMP/pair.env"; cat "$TMP/rl.env" "$TMP/pair.env" > "$RL/litellm.env"
 eq "임베딩 견주기: 'env start'·설치에서 어긋난 예비는 들어가지 않는다" "$(pair_both | paste -sd, -)" "1,1"
 pair_env same same "$TMP/pair.env"; cat "$TMP/rl.env" "$TMP/pair.env" > "$RL/litellm.env"
