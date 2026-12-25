@@ -1257,7 +1257,7 @@ public enum Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ModelEntry/chatCapable`.
             public var chatCapable: Swift.Bool?
-            /// 대화형 자리(역할·커스텀 에이전트)에 배정할 수 있다 — `usableOnly=1` 이 남기는 모델. 옛 서버에는 없다
+            /// 대화형 자리(역할·커스텀 에이전트)에 배정할 수 있다 — `usableOnly=1` 이 남기는 모델. 서버가 모르는 갈래의 서버 모델은 기본 대화 모델이어도 false 다. 옛 서버에는 없다
             ///
             /// - Remark: Generated from `#/components/schemas/ModelEntry/roleAssignable`.
             public var roleAssignable: Swift.Bool?
@@ -1271,7 +1271,7 @@ public enum Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ModelEntry/unavailableReason`.
             public var unavailableReason: Swift.String?
-            /// 비가용 사유의 코드(available 이 false 인 서버 모델에만). 늘어날 수 있어 목록으로 고정하지 않는다 — disabled=운영자가 껐다 · license=가중치의 라이선스가 막는다 · not_served=게이트웨이에 없다 · unreachable=불러 봤지만 답하지 않았다(저절로 풀릴 수 있다). 옛 서버에는 없다
+            /// 비가용 사유의 코드(available 이 false 인 서버 모델에만). 늘어날 수 있어 목록으로 고정하지 않는다 — disabled=운영자가 껐다 · license=가중치의 라이선스가 막는다 · not_served=게이트웨이에 없다 · unreachable=불러 봤지만 답하지 않았다(저절로 풀릴 수 있다) · unsupported_kind=서버가 모르는 갈래라 어느 자리에도 배정할 수 없다. 옛 서버에는 없다
             ///
             /// - Remark: Generated from `#/components/schemas/ModelEntry/unavailableCode`.
             public var unavailableCode: Swift.String?
@@ -1311,11 +1311,11 @@ public enum Components {
             ///   - provider:
             ///   - kind: 서버 모델(local-llm)의 갈래 — 대화·임베딩·기능 전용(음악·이미지 등). 외부 모델과 옛 서버에는 없다
             ///   - chatCapable: 채팅에 쓸 수 있다 — `chatOnly=1` 이 남기는 모델. 옛 서버에는 없다
-            ///   - roleAssignable: 대화형 자리(역할·커스텀 에이전트)에 배정할 수 있다 — `usableOnly=1` 이 남기는 모델. 옛 서버에는 없다
+            ///   - roleAssignable: 대화형 자리(역할·커스텀 에이전트)에 배정할 수 있다 — `usableOnly=1` 이 남기는 모델. 서버가 모르는 갈래의 서버 모델은 기본 대화 모델이어도 false 다. 옛 서버에는 없다
             ///   - capabilities:
             ///   - available: startup probe 결과 — false 면 UI dimmed
             ///   - unavailableReason: 비가용 사유의 글 — 한국어이거나 게이트웨이의 원문이다. 화면은 unavailableCode 로 제 언어의 글을 만든다
-            ///   - unavailableCode: 비가용 사유의 코드(available 이 false 인 서버 모델에만). 늘어날 수 있어 목록으로 고정하지 않는다 — disabled=운영자가 껐다 · license=가중치의 라이선스가 막는다 · not_served=게이트웨이에 없다 · unreachable=불러 봤지만 답하지 않았다(저절로 풀릴 수 있다). 옛 서버에는 없다
+            ///   - unavailableCode: 비가용 사유의 코드(available 이 false 인 서버 모델에만). 늘어날 수 있어 목록으로 고정하지 않는다 — disabled=운영자가 껐다 · license=가중치의 라이선스가 막는다 · not_served=게이트웨이에 없다 · unreachable=불러 봤지만 답하지 않았다(저절로 풀릴 수 있다) · unsupported_kind=서버가 모르는 갈래라 어느 자리에도 배정할 수 없다. 옛 서버에는 없다
             ///   - isFree:
             ///   - pricing:
             public init(

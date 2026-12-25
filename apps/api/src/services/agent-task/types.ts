@@ -25,6 +25,14 @@ export class AgentTaskAbort extends Error {
     }
 }
 
+/** 끊긴 시도까지 더한 누적이 마무리 턴의 토큰 기준에 닿았다 — 같은 물음을 되풀이하지 않고 그 턴을 마무리 턴으로 다시 시작하라는 뜻(turn-gate.afterLostTokens). */
+export class TurnFinalizeNeeded extends Error {
+    constructor() {
+        super('finalize_needed');
+        this.name = 'TurnFinalizeNeeded';
+    }
+}
+
 /** 질문형 승인(ask_human·mcp_elicit)이 만료돼 작업을 주차(paused)로 내려놓는다(F16.7).
  *  던지는 쪽(turn-executor)이 체크포인트와 주차 표식을 남기고, AgentTaskService 는 실행만 끝낸다(슬롯 반납). */
 export class AgentTaskParked extends Error {

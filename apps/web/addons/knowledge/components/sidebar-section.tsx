@@ -87,7 +87,7 @@ function SpaceRow({
                   className={cn(
                     "w-full truncate rounded-md px-2 py-1 text-left text-[12px] leading-tight transition",
                     active
-                      ? "bg-accent-soft font-medium text-accent"
+                      ? "bg-accent-soft font-medium text-accent ring-1 ring-inset ring-accent"
                       : "text-muted hover:bg-surface-3 hover:text-fg",
                   )}
                 >

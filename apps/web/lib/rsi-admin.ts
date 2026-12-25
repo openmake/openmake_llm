@@ -8,6 +8,8 @@
  */
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient, ApiError } from "@/lib/api-client";
+import { CLIENT_TIMING } from "@/lib/config";
+import { withDeadline } from "@/lib/deadline";
 
 const BASE = "/api/admin/rsi";
 const CANARY_PATH = "/api/rsi/canary";
@@ -562,10 +564,14 @@ export const RsiCanaryApi = {
 };
 
 /** 개선용 신호 수집 — 로그인한 본인의 설정(관리자 경로가 아니다). 끄면 모은 신호도 지워진다 */
+/** 저장은 둘 다 같은 것을 다시 보내도 된다 — 답이 없으면 끊는다(고지는 화면을 덮는 창이라 답을 끝없이 기다리면 닫을 수 없다) */
+const saveCollection = async (send: (options: { signal: AbortSignal }) => Promise<ApiSuccess<RsiCollection>>): Promise<RsiCollection> =>
+  (await withDeadline(CLIENT_TIMING.RSI_COLLECTION_SAVE_TIMEOUT_MS, (signal) => send({ signal }))).data;
+
 export const RsiCollectionApi = {
   get: () => read<RsiCollection>(COLLECTION_PATH, "collecting"),
-  set: async (collecting: boolean): Promise<RsiCollection> => (await ApiClient.put<ApiSuccess<RsiCollection>>(COLLECTION_PATH, { collecting })).data,
-  markNoticeSeen: async (): Promise<RsiCollection> => (await ApiClient.post<ApiSuccess<RsiCollection>>(`${COLLECTION_PATH}/notice-seen`, { version: RSI_NOTICE_VERSION })).data,
+  set: (collecting: boolean) => saveCollection((options) => ApiClient.put(COLLECTION_PATH, { collecting }, options)),
+  markNoticeSeen: () => saveCollection((options) => ApiClient.post(`${COLLECTION_PATH}/notice-seen`, { version: RSI_NOTICE_VERSION }, options)),
 };
 
 /** react-query 키 — 결정·전환 뒤에는 `all` 을 무효화해 떠 있는 화면이 모두 다시 읽는다 */

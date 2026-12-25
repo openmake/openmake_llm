@@ -11,18 +11,18 @@ import { Button, Card, CardContent } from "@/components/ui/primitives";
 import { RsiNoticeDialog, useRsiCollection } from "@/components/rsi-notice";
 import { FieldRow } from "@/components/settings/field-row";
 import { confirmDialog } from "@/lib/confirm-dialog";
-import { useErrorText } from "@/lib/error-text";
+import { useRequestErrorText } from "@/lib/error-text";
 import { RsiCollectionApi } from "@/lib/rsi-admin";
 import { notify } from "@/lib/toast";
 
 export function RsiCollectionSetting() {
   const t = useTranslations("settings.rsiCollection");
   const format = useFormatter();
-  const errorText = useErrorText();
+  const errorText = useRequestErrorText();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
-  const { data, save } = useRsiCollection();
+  const { data, save, reread } = useRsiCollection();
   if (!data) return null;
 
   const change = async (next: boolean) => {
@@ -31,9 +31,10 @@ export function RsiCollectionSetting() {
     setError(null);
     try {
       const saved = await RsiCollectionApi.set(next);
-      await save(saved);
+      save(saved);
       if (!next) notify({ tone: "success", message: t("turnedOff", { count: format.number(saved.deleted ?? 0) }) });
     } catch (e) {
+      reread();
       setError(errorText(e, t("failed")) || t("failed"));
     } finally {
       setSaving(false);

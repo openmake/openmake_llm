@@ -534,7 +534,7 @@ export default function HistoryPage() {
               aria-pressed={viewAll}
               className={`flex h-10 flex-shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm transition ${
                 viewAll
-                  ? "border-accent bg-accent-soft text-accent"
+                  ? "border-accent! bg-accent-soft text-accent"
                   : "border-border-strong bg-surface text-fg-2 hover:text-fg"
               }`}
             >

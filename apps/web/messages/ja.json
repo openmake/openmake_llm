@@ -1266,8 +1266,43 @@
     "noSteps": "ステップ記録がありません。",
     "stepsLabel": "実行ステップ ({count})",
     "stepNames": {
+      "plan": "計画",
+      "assistant": "回答",
+      "assistant_tool_call": "ツール呼び出し",
+      "tool_result": "ツールの結果",
+      "artifact": "成果物",
+      "diff": "変更差分",
+      "steering": "新しい指示",
+      "plan_edit": "計画の編集",
+      "retry": "再試行",
+      "thinking_downgrade": "推論レベルの引き下げ",
+      "context_trim": "コンテキストの切り詰め",
+      "output_repetition": "出力の繰り返し",
+      "model_switch": "モデル切り替えの確認",
+      "model_fallback": "モデルの切り替え",
+      "sandbox_wait": "実行環境の待機",
+      "sandbox_unavailable": "実行環境を準備できませんでした",
+      "hitl_degrade": "承認の応答なし",
+      "rsi_guidance": "改善指針を適用",
       "deliver_first": "成果物を先に作成",
-      "final_turn": "仕上げ"
+      "final_turn": "仕上げ",
+      "test_verify": "テストによる検証",
+      "spreadsheet_verify": "スプレッドシートの検証",
+      "judge": "目標判定",
+      "judge_shadow": "目標判定（反映なし）",
+      "verify_skipped": "検証をスキップ"
+    },
+    "stepUnnamed": "ステップ",
+    "subagentSteps": {
+      "queued": "待機中",
+      "started": "開始",
+      "awaiting": "承認待ち",
+      "parked": "承認待ちで保留",
+      "resumed": "再開",
+      "tool_call": "ツール呼び出し",
+      "tool_result": "ツールの結果",
+      "final": "結果",
+      "error": "エラー"
     },
     "reject": "却下",
     "approve": "承認",
@@ -4676,9 +4711,10 @@
       "scopeType": "範囲の種類",
       "scopeHint": {
         "agent": "エージェントの ID。このエージェントが担当するリクエストにだけ適用されます。",
-        "model": "モデル名。このモデルが答えるときだけ適用されます。名前をドット(.)やハイフン(-)の前まで書くと、そのモデル群すべてに一致します(qwen3 は qwen3.6-35b にも一致)。名前を最後まで書いても、同じ名前を含むほかのモデルにも一致します(qwen3.6-35b は openrouter:qwen/qwen3.6-35b:free と qwen3.6-35b-fp8 にも一致)。外部プロバイダーの名前や latest のようなタグだけを書くと、それを含むモデルすべてに一致します。",
+        "model": "モデル名。このモデルが答えるときだけ適用されます。モデル名の先頭か、コロン(:)・スラッシュ(/)の直後から始まり、その後ろに英字や数字が続かなければ一致します。大文字と小文字は区別しません。qwen3 は qwen3.6-35b に、qwen3.6-35b は qwen/qwen3.6-35b:free と qwen3.6-35b-fp8 にも一致します。latest のようなタグだけを書くと、そのタグが付いたモデルすべてに一致します。エージェントタスクのモデル名の前にはプロバイダーが付かないため、プロバイダー名でそのプロバイダーのモデルをすべて選ぶことはできません。openrouter は、openrouter/auto のように名前にその語を含むモデルにだけ一致します。",
+        "chatModel": "モデル名。このモデルが答えるときだけ適用されます。モデル名の先頭か、コロン(:)・スラッシュ(/)の直後から始まり、その後ろに英字や数字が続かなければ一致します。大文字と小文字は区別しません。qwen3 は local-llm:qwen3.6-35b に、qwen3.6-35b は openrouter:qwen/qwen3.6-35b:free と local-llm:qwen3.6-35b-fp8 にも一致します。openrouter や local-llm のようなプロバイダー名、latest のようなタグだけを書くと、それが付いたモデルすべてに一致します。",
         "codeAgent": "build または plan。コードエージェントのエージェント名はこの2つだけです。ほかの名前では誰にも適用されません。",
-        "codeAgentModel": "GET /api/v1/models が返す ID をそのまま入力してください。サーバーモデルの前に local-llm: を付けると一致しません。0.10.0 のクライアントは名前が完全に同じときだけ適用します。それより後のバージョンでは、ドット(.)やハイフン(-)の前まで書くだけでそのモデル群すべてに一致し(qwen3 は qwen3.6-35b にも一致)、名前を最後まで書いても、同じ名前を含むほかのモデルにも一致します(qwen3.6-35b は openrouter:qwen/qwen3.6-35b:free と qwen3.6-35b-fp8 にも一致)。外部プロバイダーの名前や latest のようなタグだけなら、それを含むモデルすべてに一致します。"
+        "codeAgentModel": "GET /api/v1/models が返す ID をそのまま入力してください。サーバーモデルの前に local-llm: を付けると一致しません。0.10.0 のクライアントは名前が完全に同じときだけ適用します。それより後のバージョンでは、ID の先頭か、コロン(:)・スラッシュ(/)の直後から始まり、その後ろに英字や数字が続かなければ一致します。大文字と小文字は区別しません。qwen3 は qwen3.6-35b に、qwen3.6-35b は openrouter:qwen/qwen3.6-35b:free と qwen3.6-35b-fp8 にも一致します。外部プロバイダーの名前や latest のようなタグだけを書くと、それが付いたモデルすべてに一致します。"
       },
       "target": "ツール名",
       "targetHint": "対象のツール 1 つの名前をそのまま入力します。指針の先頭に付き、文字数に含まれます。",
@@ -4974,7 +5010,9 @@
       "reasonPlaceholder": "この決定をした理由",
       "reasonHint": "必須です。監査ログに残ります。",
       "cancel": "キャンセル",
-      "failed": "処理できませんでした。"
+      "failed": "処理できませんでした。",
+      "late": "応答が遅れています。すでに処理されている可能性があるため、ダイアログを閉じて現在の状態を確認してください。",
+      "close": "閉じる"
     },
     "refused": {
       "critic_unavailable": "批評モデルが応答しなかったため、何も保存していません。しばらくしてからもう一度お試しください。",
@@ -5677,6 +5715,7 @@
     "disabled": "管理者がオフにしています",
     "license": "ライセンスにより使えません",
     "not_served": "サーバーにありません",
-    "unreachable": "応答がありません"
+    "unreachable": "応答がありません",
+    "unsupported_kind": "割り当てできない種類"
   }
 }

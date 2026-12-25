@@ -13,7 +13,7 @@ const CONFIDENCE_KEY: Record<StructuredAnswerData["confidence"], string> = {
 };
 
 const CONFIDENCE_STYLE: Record<StructuredAnswerData["confidence"], string> = {
-  high: "border-accent bg-accent-soft text-accent",
+  high: "border-accent! bg-accent-soft text-accent",
   medium: "border-border bg-surface-2 text-fg-2",
   low: "border-border bg-surface-2 text-muted",
 };
@@ -76,7 +76,7 @@ export function StructuredAnswer({ data }: { data: StructuredAnswerData }) {
       </div>
 
       {/* 결론 — 강조 카드 (가장 먼저) */}
-      <div className="rounded-lg border border-accent bg-accent-soft px-3.5 py-3">
+      <div className="rounded-lg border border-accent! bg-accent-soft px-3.5 py-3">
         <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-accent">{t("structured.conclusion")}</p>
         <div className="text-sm leading-relaxed text-fg">
           <Markdown content={data.conclusion} />

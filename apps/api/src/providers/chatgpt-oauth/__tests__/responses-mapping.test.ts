@@ -237,7 +237,9 @@ describe('ResponsesStreamCollector', () => {
             { type: 'response.incomplete', response: { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } } },
         ];
         for (const e of events) collector.handleEvent(e, callbacks);
-        expect(collector.finalize(callbacks, false).toolCalls).toEqual([
+        const result = collector.finalize(callbacks, false);
+        expect(result).toMatchObject({ finishReason: 'tool_calls', upstreamFinishReason: 'length' }); // 도구 호출이 있어도 상한을 알 수 있다
+        expect(result.toolCalls).toEqual([
             { id: 'c1', name: 'f', args: { q: 1 } },
             { id: 'c2', name: 'f', args: {}, argumentsInvalid: true },
         ]);

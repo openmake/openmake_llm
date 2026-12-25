@@ -32,7 +32,7 @@ export function PageTabs({ tabs, label }: { tabs: PageTab[]; label?: string }) {
             className={cn(
               "whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition",
               active
-                ? "bg-accent-soft text-accent"
+                ? "bg-accent-soft text-accent ring-1 ring-inset ring-accent"
                 : "text-fg-2 hover:bg-surface-2 hover:text-fg",
             )}
           >

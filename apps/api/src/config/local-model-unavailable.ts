@@ -9,6 +9,8 @@ import type { LocalModelUnavailableCode } from '@openmake/shared-types';
 export const EXPLICIT_DISABLED_REASON = 'explicit disabled';
 /** 게이트웨이의 모델 목록에 없다 */
 export const NOT_SERVED_REASON = 'proxy 카탈로그 미등록';
+/** 갈래(role)가 계약에 없다 — 목록에서 모델 이름 옆 괄호에 붙는 글이라 짧게 */
+export const UNSUPPORTED_KIND_REASON = '배정할 수 없음';
 
 export type { LocalModelUnavailableCode };
 

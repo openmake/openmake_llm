@@ -154,7 +154,7 @@ export function CitationChip({ nums, sources }: { nums: number[]; sources: Searc
           // 시안 .x-cite — 22px · 12px/500 · 여백 0 8 0 4 · 글자 원 15px(간격 5) · 2px 올림. 단락 · 목록 · 표 어디서나 같은 크기다.
           className={cn(
             "mx-0.5 inline-flex h-[22px] max-w-[16em] items-center rounded-full bg-surface-2 pl-1 pr-2 align-[2px] text-[12px] font-medium leading-none text-fg-2 transition-colors hover:bg-accent-soft hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
-            open && "bg-accent-soft text-accent",
+            open && "bg-accent-soft text-accent ring-1 ring-inset ring-accent",
           )}
         >
           <SourceMark domain={domain} className="mr-[5px] size-[15px] before:text-[length:0.68em]" />

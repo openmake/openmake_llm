@@ -122,6 +122,8 @@ export function getLocalModels(): LocalModelEntry[] {
             const parsed = JSON.parse(envJson) as LocalModelEntry[];
             if (Array.isArray(parsed) && parsed.every(m => m.id && m.role && m.displayName)) {
                 logger.info(`LLM_LOCAL_MODELS_JSON override: ${parsed.length} models`);
+                const odd = parsed.filter((m) => !LOCAL_MODEL_ROLES.includes(m.role));
+                if (odd.length > 0) logger.warn(`LLM_LOCAL_MODELS_JSON 의 role 은 ${LOCAL_MODEL_ROLES.join('·')} 중 하나여야 합니다 — 배정할 수 없는 모델: ${odd.map((m) => `${m.id}(${m.role})`).join(', ')}`);
                 _cached = parsed;
                 return _cached;
             }
