@@ -16,11 +16,11 @@ import type { Pool } from 'pg';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { getConfig } from '../config/env';
-import { RSI_CLIENT_GUIDANCE, RSI_CRITIC, RSI_PROPOSAL } from '../config/rsi';
+import { RSI_CLIENT_GUIDANCE, RSI_CRITIC, RSI_PROPOSAL, RSI_TOOL_NAME_PATTERN } from '../config/rsi';
 import { RSI_UNSCOPED_IDS } from '../config/rsi-gate';
 import type { ProposableRubric, RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import type { FormatOption } from '../llm/types';
-import { getProposalMessages, withBoundary, withToolName, type ProposalPromptInput } from '../prompts/rsi-proposal';
+import { getProposalMessages, withBoundary, withoutToolName, withToolName, type ProposalPromptInput } from '../prompts/rsi-proposal';
 import { getSkillRuntime } from '../runtime-ports/skill-runtime';
 import { extractJson } from '../services/agent-spawn/output-schema';
 import { createLogger } from '../utils/logger';
@@ -30,7 +30,7 @@ import type { CandidateReview } from './critic';
 import { callWithinBudget, createRsiCall, type RsiLlmCall } from './llm-json';
 import { roleModel } from './role-model';
 import { openSurfaces } from './surfaces';
-import { unsafeTextReason } from './text-guard';
+import { instructionLikeName, unsafeTextReason } from './text-guard';
 
 const logger = createLogger('RsiProposer');
 
@@ -106,7 +106,11 @@ export function validateProposal(raw: unknown, ctx: ProposalContext): ProposalVe
         if (replaces.length > RSI_PROPOSAL.CONTENT_MAX_CHARS.skill) return no('edit_budget');
         parentVersion = sha256(skill.content);
     } else if (kind === 'tool_guide') {
-        if (!ctx.rubric.tools.includes(target)) return no('target');
+        if (!ctx.rubric.tools.includes(target) || !new RegExp(RSI_TOOL_NAME_PATTERN).test(target)) return no('target');
+        // 이름은 프롬프트에 글로 실린다 — 밖에서 온 이름이 지시가 되지 않게
+        if (instructionLikeName(target)) return no('instruction_like');
+        // 이름만 적고 할 일이 없는 글
+        if (withoutToolName(parsed.data.content, target).trim().length < RSI_PROPOSAL.FIELD_MIN_CHARS) return no('schema:content');
     } else if (target !== '') return no('target');
 
     if (replaces !== '' && normalizeText(replaces) === normalizeText(parsed.data.content)) return no('no_change');
@@ -114,7 +118,7 @@ export function validateProposal(raw: unknown, ctx: ProposalContext): ProposalVe
     const content = kind === 'tool_guide' ? withToolName(written, target) : written;
     if (content.length > RSI_PROPOSAL.CONTENT_MAX_CHARS[kind] || content.split('\n').length > RSI_PROPOSAL.CONTENT_MAX_LINES[kind]) return no('edit_budget');
     if (!fitsSurface(ctx.rubric.surface, content)) return no('edit_budget');
-    // 도구 이름은 근거에 있거나 서버가 아는 것만 받는다 — 긴 이름을 비밀 값으로 잘못 보지 않게 쓴 글만 본다
+    // 도구 이름은 위에서 따로 봤다 — 긴 이름을 비밀 값으로 잘못 보지 않게 쓴 글만 본다
     const unsafe = unsafeTextReason([written, hypothesis]);
     if (unsafe) return no(unsafe);
     const { surface, scope_type: scopeType, scope_id: scopeId } = ctx.rubric;
