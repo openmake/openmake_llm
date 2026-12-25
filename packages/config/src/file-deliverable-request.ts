@@ -236,6 +236,8 @@ function leadsToOwnFile(before: string): boolean {
 
 /** 할 수 있느냐는 물음은 무엇을 만들지까지 말해야 부탁이다("엑셀 파일로 만들어 줄 수 있어?" 는 능력을 묻는 말이다) */
 const HAS_OBJECT_RE = new RegExp(`[가-힣]{2,}(?:을|를)\\s|(?:이거|이걸|이것|그거|그걸|위|첨부한?)(?=\\s)|(?:${MATERIAL})\\s*$`);
+/** 붙인 것을 재료로 가리키는 말("이 이미지로 CSV 파일 만들어 줄 수 있어?") — 첨부가 있으면 무엇으로 만들지 말한 것이다 */
+const WITH_THIS_RE = new RegExp(`(?:^|\\s)(?:이|위|첨부한?|올린|보낸)\\s*(?:${MATERIAL})(?:으)?로\\s*$`);
 
 /** 산출물을 정하는 줄("최종 결과: pptx 파일 생성", "결과물은 pptx 파일로 저장한다") — 명령하는 말끝이 없어도 만들 것을 정한 말이다 */
 const DELIVERABLE_LINE_RE = /^(?:최종\s*|완성\s*)?(?:결과물?|산출물|출력물|제출물)\s*(?:은|는|:|：)\s*/;
@@ -273,7 +275,7 @@ function koreanOrdersFile(sentence: string, kind: KoreanTail, turn: Reading): bo
     if (kind === "spec") return SPEC_TAIL_RE.test(tail);
     if (!leadsToOwnFile(before)) return false;
     const command = COMMAND_TAIL_RE.exec(tail);
-    if (command) return !command.groups?.ability || HAS_OBJECT_RE.test(before);
+    if (command) return !command.groups?.ability || HAS_OBJECT_RE.test(before) || (!!turn.fromAttachment && WITH_THIS_RE.test(before));
     if (THEN_REQUEST_RE.test(tail) || (turn.fromAttachment && AND_THEN_TAIL_RE.test(tail))) return true;
     const more = COMMAND_RUN_ON_RE.exec(tail)?.groups?.more;
     if (more) return readsAsTerms([{ text: more, listed: false }]);
@@ -308,13 +310,13 @@ const EN_ORDER_RES: readonly { re: RegExp; hasObject: boolean; needsAttachment?:
 const EN_GREETING_RE = /^(?:(?:hi|hello|hey|ok(?:ay)?|sure|great|thanks)(?:\s+(?:there|claude))?[\s,!]+)+/i;
 const EN_MATERIAL_LEAD_RE = /^(?:using|from|with|based\s+on)\s+(?:the|this|these|my|our|attached)\s[^\n.?!:;,]{0,80},\s*|^here(?:['’]s|\s+(?:is|are))\s+(?:the|my|our)\s[^\n.?!:;,]{0,60},\s*/i;
 const EN_POLITE_RE = /^(?:(?:please|pls|plz|now|then|also|kindly)[\s,]+|(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+|pls\s+)?|(?:i|we)(?:\s+(?:want|need)|\s+would\s+like|['’]d\s+like)\s+you\s+to\s+)+/i;
-const EN_FIRST_STEP_RE = /^(?:read|use|take|look|open|analy[sz]e|summari[sz]e|extract|translate|review|collect|combine|merge|organi[sz]e|gather|clean|transcribe)\b[^\n.?!:;]{0,160}?\b(?:and|then)\s+(?:then\s+)?/i;
+const EN_FIRST_STEP_RE = /^(?:read|use|take|look|open|analy[sz]e|summari[sz]e|extract|translate|review|collect|combine|merge|organi[sz]e|gather|clean|tidy|sort|transcribe)\b[^\n.?!:;]{0,160}?\b(?:and|then)\s+(?:then\s+)?/i;
 const EN_NOT_ORDER_RE = /\b(?:how|why|what|which|when|if(?!\s+possible)|whenever|does|did|code|scripts?|functions?|macros?|formulas?\s+(?:to|for|that)|programs?|quer(?:y|ies)|apps?|websites?|buttons?|api|json|xml|html|(?:(?:js|npm|node|open-?source|third-?party|external|pdf|excel)\s+|(?:using|with|via)\s+(?:an?|some|any)\s+(?:[\w-]+\s+)?)library|users?|clicks?|says?|automatically|(?:every|each)\s+(?:minute|hour|night)|every\s+(?:day|week|month))\b/i;
 
 /** 형식 뒤에 이어져도 되는 말 — 그 파일의 내용이나 이름 */
 const EN_TAIL_START_RE = /^(?:\s*$|\s+w\/\s|[\s,]+(?:with|from|(?:out\s+)?of|for|on|containing|based\s+on|that|to\s+(?:track|log|record|plan|organi[sz]e|compare)|(?:i|we)\s+can|named|called|titled|showing|listing|about|so|where|in|using|please|and\s+(?:then\s+)?(?:include|add|name|call|use|make|format|save|attach|put|highlight|sort|keep|bold|(?:give|send)\s+(?:me|it))|thanks?)\b)/i;
 /** 형식 낱말뿐일 때("an excel that sums column A" 의 excel 은 수식일 수 있다) */
-const EN_BARE_TAIL_START_RE = /^(?:\s*$|[\s,]+(?:with|from|of|for|containing|based\s+on|named|called|titled|showing|listing|please|thanks?)\b)/i;
+const EN_BARE_TAIL_START_RE = /^(?:\s*$|[\s,]+(?:with|from|(?:out\s+)?of|for|containing|based\s+on|named|called|titled|showing|listing|please|thanks?)\b)/i;
 const EN_IN_OK_RE = /^(?:the|this|my|our|a|an|each|one|two|three|\d+|korean|english|japanese|chinese|spanish|french|german|landscape|portrait|colou?r|black|bold|room|hall|building|section|unit|alphabetical|chronological|date|descending|ascending|order|a[345]|usd|krw|euros?|dollars?)$/i;
 /** 때("in May", "in 2027")와 고유명사 — "our trip to Rome in May", "a wedding in Busan". 도구 이름은 위의 목록과 INFRA_PLACE_RE 가 본다 */
 const EN_MONTH_RE = /^(?:january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|autumn|fall|winter|(?:19|20)\d\d)$/i;

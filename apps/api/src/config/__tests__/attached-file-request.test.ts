@@ -165,3 +165,20 @@ it('붙여 넣은 긴 글에서도 오래 걸리지 않는다', () => {
     for (const paste of pastes) for (const text of [`${ORDER}\n${paste}`, `${paste}\n${ORDER}`]) attached(text);
     expect(Date.now() - startedAt).toBeLessThan(3000);
 });
+
+it('재료를 가리키며 할 수 있느냐고 묻거나, 먼저 정리하고 파일로 달라는 말도 넘긴다', () => {
+    for (const text of ['이 이미지로 CSV 파일 만들어 줄 수 있어?', '첨부한 표로 엑셀 파일 만들어 줄 수 있나요?', 'Make a PDF out of this, please.', 'Tidy up this table and export it as an Excel file.']) expect([text, attached(text)]).toEqual([text, true]);
+    for (const text of ['엑셀로 CSV 파일 만들어 줄 수 있어?', '이 프로그램으로 CSV 파일 만들어 줄 수 있어?', '이 이미지로 표 만들어 줄 수 있어?', 'Tidy up this table and explain the Excel file.']) expect([text, attached(text)]).toEqual([text, false]);
+    expect(alone('이 이미지로 CSV 파일 만들어 줄 수 있어?')).toBe(false);
+});
+
+it('앞의 말이 아주 길어도 "…면 알려 줘" 를 찾는 규칙은 한 번만 훑는다', () => {
+    // 채팅에서는 긴 문장을 줄여 넘기므로 판정 함수를 바로 부른다
+    const { isAttachedFileOrder } = jest.requireActual<{ isAttachedFileOrder(sentences: object[], rules: object): boolean }>('../../../../../packages/config/src/attached-file-request');
+    const rules = { ordersFile: (s: string) => s === ORDER, isNeutralLead: () => false, undoes: () => false, readsAsTerm: () => true };
+    const judge = (lead: string): boolean => isAttachedFileOrder([{ text: lead, listed: false }, { text: ORDER, listed: false }], rules);
+    expect([judge('읽지 못한 마디가 있으면 검토해 줘. 끝에 알려 줘'), judge('이 글을 검토해 줘')]).toEqual([true, false]);
+    const startedAt = performance.now();
+    judge(`${'하면 '.repeat(40_000)}검토해 줘`);
+    expect(performance.now() - startedAt).toBeLessThan(1000);
+});

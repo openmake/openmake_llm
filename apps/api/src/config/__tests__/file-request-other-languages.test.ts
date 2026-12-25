@@ -62,9 +62,57 @@ const ABOUT_THE_FILE = [
     'dame un ejemplo de este pdf', 'necesito ayuda con este excel', 'da un vistazo a este pdf', 'haz una crítica de este pdf', 'Prepara una lista de errores de este excel.', '¿Puedes hacer un análisis de mi pdf?',
     'Gib mir eine Zusammenfassung zu diesem PDF', 'Schreibe einen Kommentar zu dieser PDF', 'Mach mir einen Vorschlag zu dieser Word-Datei', 'Erstelle eine Liste aus der Excel-Datei.', 'Ich brauche Feedback zu dem PDF.',
     '请给我一个例子关于这个PDF。', '请给我一个关于这个PDF的总结。', '帮我做一份根据这份Excel的分析。', 'このPDFの一覧を作ってください。', '添付のエクセルの一覧を作ってください。',
+    // 형식 이름에 다른 말이 붙거나(Excel-Formel), 이미 보낸 파일이거나, 채팅에 적어 달라는 말
+    'Erstelle mir eine Excel-Tabelle hier im Chat aus diesen Daten.',
+    'Bring mir Excel anhand dieser Datei bei.',
+    'Gib mir Word-Tipps für dieses Dokument.',
+    'Schreib mir eine Excel-Formel für diese Tabelle.',
+    'Erstelle mir ein Excel-Makro für diese Tabelle.',
+    'Gib mir PDF-Seite 3 dieses Dokuments als Text.',
+    'Mach mir eine kurze PDF-Zusammenfassung von diesem Dokument.',
+    'Schreib mir, was in PDF Seite 3 dieser Datei steht.',
+    'Gib mir eine Word-Datei-Beschreibung von diesem Anhang.',
+    'Erstelle eine Excel-Auswertung hier im Chat aus dieser Tabelle.',
+    'Gib mir eine PDF-Inhaltsangabe von diesem Anhang.',
+    'Dame un listado de PDF parecidos a este.',
+    'Hazme un informe de Excel sobre esta tabla aquí en el chat.',
+    'Pásame a texto lo que pone en esta foto de un Excel.',
+    '送ったPDFのまとめをお願いします。',
+    'アップロードしたPDFのまとめをお願いします。',
+    '添付PDFのまとめをお願いします。',
+    'この写真のPDFのまとめをお願いします。',
+    '送ったエクセルのデータの出力をお願いします。',
+    'この文章をワードで直してください。',
+    '附件是合同，请帮我写一份PDF内容的摘要。',
+    '请帮我做一份PDF内容的总结，就是附件。',
+    '附件请做一个PDF内容分析。',
+    '请根据附件写一份Word文档修改意见。',
+    '请帮我写一个Excel公式处理这张表。',
+    '这个附件请做一个PDF要点说明。',
+    '请写一份Excel使用心得，参考这个附件。',
 ];
 it.each(ABOUT_THE_FILE)('붙인 파일에 대한 글을 달라는 말은 채팅에 남는다 — %s', (text) => {
     expect(attached(text)).toBe(false);
+});
+it.each([
+    'この資料を要約してPDFにしてください。',
+    '添付の文章を英語に翻訳してWordファイルにしてください。',
+    'このPDFを要約して、Wordファイルにまとめてください。',
+    'この文章をワードに直してください。',
+    '添付ファイルからpptxファイルを作成お願いします。',
+    '把这篇文章翻译成英文，做成Word文档。',
+    '帮我总结这个PDF，然后生成一个Word文件。',
+    '请根据附件生成一份Word会议纪要。',
+    'Übersetze diesen Text ins Englische und erstelle daraus eine Word-Datei.',
+    'Bitte ordne diese Tabelle und exportiere sie als Excel-Datei.',
+    'Fasse diese Notizen in einer Word-Datei zusammen.',
+    'Resume este documento y guárdalo como PDF.',
+    'Traduce este texto al inglés y crea un archivo de Word.',
+    'Ordena esta tabla y expórtala como archivo de Excel.',
+    'Resume este PDF y haz un documento de Word con el resumen.',
+])('먼저 요약·번역·정리하고 파일로 달라는 말은 넘긴다 — %s', (text) => {
+    expect(attached(text)).toBe(true);
+    expect(hasTaskDelegateIntent(text)).toBe(true);
 });
 it('같은 동사라도 그 형식의 파일을 달라면 넘긴다', () => {
     for (const text of [
@@ -90,6 +138,8 @@ describe('같은 말이 이어지거나 짝이 닫히지 않은 글에서도 오
     const LEADS = ['', '请把这个PDF生成', '帮我整理成一份', 'この資料を', 'Wandle das zu einer ', 'Hola a todos, conviérteme esto en un archivo ', '첨부한 자료로 '];
     const UNITS = ['能', '可以', '标准', '新的', '个', '请', '給我', 'を', 'エクセル', 'a ', 'eine ', 'zu ', 'un ', 'de ', ' ', '\n', '\t ', '"', '“', '「', '(', '1', '. ', '。', '면 ', '알려', '혼자', '이메일', '다시말', '지금 '];
     /** 짧은 글은 되풀이가 겹친 규칙을, 긴 글은 글 길이의 제곱으로 느려지는 규칙을 찾는다 */
+    // 정규식은 처음 쓸 때 만들어진다 — 그 시간을 재지 않게 한 번씩 돌려 둔다
+    beforeAll(() => LEADS.forEach((lead) => [attached(lead), hasTaskDelegateIntent(lead)]));
     it.each([['짧은 글', 30, 300], ['아주 긴 글', 40_000, 1500]])('%s', (_name, chars, limitMs) => {
         for (const lead of LEADS) for (const unit of UNITS) for (const tail of ['', 'X']) {
             const text = `${lead}${unit.repeat(Math.ceil(chars / unit.length))}${tail}`;
@@ -108,6 +158,12 @@ describe('같은 말이 이어지거나 짝이 닫히지 않은 글에서도 오
             expect([mark, performance.now() - startedAt < 1000]).toEqual([mark, true]);
         }
         expect(attached('\u3000> 请把附件里的表格做成Excel文件。')).toBe(false); // 전각 공백으로 들여 쓴 인용 줄
+    });
+    it('한 문장이 아주 길면 부탁의 규칙을 돌리지 않는다 — 문장 길이의 상한을 빼면 여기서 몇 초가 걸린다', () => {
+        const startedAt = performance.now();
+        attached('pdfの'.repeat(25_000));
+        expect(performance.now() - startedAt).toBeLessThan(1500);
+        expect(attached(`请把附件里的表格做成Excel文件${'，标题加粗'.repeat(60)}。`)).toBe(false);
     });
     it('문장 상한보다 짧은 줄이 많이 이어진 글', () => {
         for (const lead of ['hola,', '请给我', 'Kannst du mir', '生成']) {

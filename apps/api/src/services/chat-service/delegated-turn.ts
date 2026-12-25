@@ -42,7 +42,10 @@ export function settleDelegation(p: {
     taskCards: boolean;
     /** 사용자가 웹 검색을 켰지만 위임이 확정돼 검색하지 않은 턴인가 — 답변이 알린다 */
     webSearchOn?: boolean;
-    /** 작업 목표가 사용자가 친 글 그대로인가(isTypedGoal) — 웹이 카드에 까닭과 "채팅으로 다시 보내기" 를 보인다 */
+    /**
+     * 작업 목표가 사용자가 친 글 그대로인가(isTypedGoal) — 웹이 카드에 까닭과 "채팅으로 다시 보내기" 를 보인다.
+     * 값은 첨부가 없어도 'file'(파일을 만들라는 글) 하나다. 웹은 이 값일 때만 단추를 그리므로 나누려면 웹과 함께 바꾼다.
+     */
     typedGoal?: boolean;
     name: string;
     args: Record<string, unknown>;

@@ -208,6 +208,8 @@ it('서버가 사용자의 글을 그대로 맡긴 작업에만 autoDelegated �
     const markOf = async (...args: Parameters<typeof chat>): Promise<unknown> =>
         (await chat(...args)).events.filter((e) => e.type === 'agent_task_started').map((e) => e.metadata?.autoDelegated);
     expect(await markOf({ message: MAKE_PPTX, attachments: { images: [IMAGE] } })).toEqual(['file']);
+    // 첨부가 없어도 같은 값이다 — 웹은 이 값일 때만 단추를 그린다
+    expect(await markOf({ message: '행성 여덟 개의 이름을 엑셀 파일로 만들어줘' })).toEqual(['file']);
     expect(await markOf({ message: '파일 분석해서 정리한 다음 파일로 저장해둬' }, { replies: [{ goal: '분석' }] })).toEqual([undefined]);
     // 앞 대화를 가리키면 확정한 위임이어도 목표는 모델이 쓴다
     expect(await markOf({ message: '위 내용을 엑셀 파일로 만들어줘', history: HISTORY }, { replies: [{ goal: '매출을 xlsx 로' }] })).toEqual([undefined]);
