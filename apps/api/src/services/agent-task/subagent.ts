@@ -39,10 +39,12 @@ import type { SubagentTrace } from './subagent-trace';
 import { AgentTaskParked } from './types';
 import { findDanglingToolCalls } from './turn-reentry';
 import { tokensOfCutAttempt } from './turn-context';
+import { isRejectedCall } from './turn-call-guards';
 import { createLogger } from '../../utils/logger';
 import { detectLanguage, LANGUAGE_DISPLAY_NAMES } from '../../chat/language-policy';
 import { buildSubagentDelegationRules, SUBAGENT_FINAL_TURN_NOTICE, partialSubagentResult, getSubagentToolNotExposedNotice, getSubagentApprovalRequiredNotice } from '../../prompts/subagent-system';
 import { getApprovalRejectedNotice } from '../../prompts/agent-task-approval';
+import { getMalformedToolArgsResult } from '../../prompts/agent-task-turn-loop';
 import { prepareToolArgs } from './tool-args';
 import { exitReasonForError, type SubagentExitReason } from '../../config/agent-task-delegation';
 
@@ -307,11 +309,14 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
     async function runCalls(calls: ToolCall[], turn: number): Promise<void> {
         {
             const items: CallItem[] = calls.map((tc) => ({ id: tc.id, name: tc.function.name, args: (tc.function.arguments ?? {}) as Record<string, unknown>, tc }));
+            // 인자가 깨져 {} 로 강등된 호출 — 부모 턴처럼 실행하지 않고 모델에게 돌려준다. 받지 않은 도구는 종전대로 노출 거절이 먼저다.
+            // 인자를 모르므로 승인을 묻지 않고, 오염 판정과 오염 뒤 검색 수에도 넣지 않는다.
+            const broken = new Set(items.filter((c) => exposed.has(c.name) && isRejectedCall(c.tc)));
             // 검색 결과 주소는 이 배치의 시작 문맥으로 근거를 정한다 — 오염되지 않았으면 오염 전 근거, 오염돼 있었으면 검색어 규칙을 통과한 검색만 오염 뒤 근거
             // (한 번에 부른 호출은 배치 시작 문맥에서 정해졌다 — 부모 루프와 같다). 서브에는 승인 창이 없어 사용자가 승인한 검색은 없다(approvedByUser=false).
             // 오염 뒤 검색어 규칙도 이 배치의 시작 문맥으로 판정한다(chat-taint-rules.batchTaintJudge — 부모 루프와 같은 함수).
             const taintedAtStart = tainted;
-            judge = batchTaintJudge(items, { taintedAtStart: !!p.chatTaint && taintedAtStart, ctx: taintCtx, budget: queryBudget });
+            judge = batchTaintJudge(items.filter((c) => !broken.has(c)), { taintedAtStart: !!p.chatTaint && taintedAtStart, ctx: taintCtx, budget: queryBudget });
             const sourcesOf = (c: CallItem) => {
                 const basis = p.chatTaint ? judge.resultBasis(c, false) : null;
                 if (basis === 'pre') return (sources: Array<{ url: string; readPage?: boolean }>) => noteSearchResultUrls(taintCtx, sources);
@@ -332,7 +337,7 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
             const prefetched = await prefetchReadOnlyCalls(
                 items,
                 // 받은 도구만, 채팅 서브는 승인이 필요 없는 호출만 선실행한다(나머지는 아래 순차 경로가 거절한다).
-                (c) => exposed.has(c.name) && (!requiresApproval(p.sandboxCfg.approvalPolicy, c.name, c.args, approvalOpts(c))
+                (c) => exposed.has(c.name) && !broken.has(c) && (!requiresApproval(p.sandboxCfg.approvalPolicy, c.name, c.args, approvalOpts(c))
                     || (!p.sandboxCfg.skipApprovalGate && getApprovalRegistry().autoApproves(p.taskId, c.name, c.args))),
                 async (c) => {
                     const { name, args, tc } = c;
@@ -352,6 +357,13 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
             );
             for (const c of items) {
                 const { name, args, tc } = c;
+                if (broken.has(c)) {
+                    const text = getMalformedToolArgsResult(name);
+                    reportOutcome(name, text, false);
+                    p.trace?.record('tool_result', text, name);
+                    conversation.push({ role: 'tool', content: text, tool_name: name, tool_call_id: tc.id });
+                    continue;
+                }
                 const pre = tc.id !== undefined ? prefetched.get(tc.id) : undefined;
                 if (pre !== undefined) {
                     // 선실행 결과는 원래 순서대로 소비하면서 taint 를 켠다 — 같은 응답의 뒤 호출(쓰기 등)이 그 결과 뒤에 판정되게.
