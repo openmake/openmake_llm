@@ -4874,6 +4874,7 @@
         "cycle": "サイクル（提案の作成）",
         "enabled": "証拠の収集と提案",
         "injection": "承認した指針の適用",
+        "codeAgentSurface": "コードエージェントの指針",
         "killSwitch": "すべての適用を停止",
         "replacesF2": "旧自動提案の停止",
         "autoPromote": "自動昇格 (オンにできません)",

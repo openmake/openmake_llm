@@ -15,7 +15,7 @@ const EXPIRES = '2027-03-25T01:00:00.000Z';
 export const PAUSED_AT = '2026-12-26T03:05:00.000Z';
 
 export const config = (over: Partial<RsiConfig> = {}): RsiConfig => ({
-  enabled: true, cycle_enabled: true, injection_enabled: true, replaces_f2: false, auto_promote: false, kill_switch: false,
+  enabled: true, cycle_enabled: true, injection_enabled: true, code_agent_surface: true, replaces_f2: false, auto_promote: false, kill_switch: false,
   cycle_budget_tokens: 200000, eval_budget_tokens: { agent_task: 14000000, chat: 10000000 },
   candidate_ttl_days: 90, evidence_retention_days: 60, rubric_draft_retention_days: 30,
   canary_stages: ['admin', 'opt_in'], canary_limits: { success_drop: 0.05, denial_rise: 0.04, min_samples: 40, min_standard_errors: 2.5, safety_demote_users: 3 },
