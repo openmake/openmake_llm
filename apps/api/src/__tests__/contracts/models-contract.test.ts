@@ -24,7 +24,7 @@ jest.mock('../../config/model-roles', () => ({
 // 무필터 목록을 쓰기 때문. 채팅용 화면은 usableOnly/chatOnly 쿼리가 거른다.
 const LOCAL_ENTRIES = [
     { id: 'test-model', displayName: 'Test Model', description: '테스트 로컬 모델', role: 'chat', contextLength: 262144 },
-    { id: 'down-model', displayName: 'Down', description: '비가용', role: 'chat', available: false, unavailableReason: 'probe 실패' },
+    { id: 'down-model', displayName: 'Down', description: '비가용', role: 'chat', available: false, unavailableReason: 'probe 실패', unavailableCode: 'unreachable' },
     { id: 'bge-m3', displayName: 'bge-m3', description: '임베딩', role: 'embedding' },
     { id: 'acestep-v15-xl-turbo', displayName: 'acestep-v15-xl-turbo', description: '음악 생성', role: 'capability' },
     // LLM_LOCAL_MODELS_JSON 에 적은 계약 밖의 갈래

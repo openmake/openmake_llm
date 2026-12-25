@@ -227,11 +227,10 @@ export const coreSchemas = {
             error: { type: 'string', description: '모델을 정하지 못한 까닭의 한국어 글 — 옛 화면용. 있으면 code 도 있다' },
             code: {
                 type: 'string',
-                enum: [
-                    'CAPABILITY_UNASSIGNED', 'CAPABILITY_DISABLED', 'CAPABILITY_PROVIDER_UNKNOWN', 'CAPABILITY_PROVIDER_NOT_GATEWAY', 'CAPABILITY_KEY_MISSING',
-                    'CAPABILITY_KEY_INACTIVE', 'CAPABILITY_KEY_BUDGET', 'CAPABILITY_LOOKUP_FAILED', 'CAPABILITY_UNSUPPORTED', 'CAPABILITY_CUSTOM_ENDPOINT',
-                ],
-                description: '까닭의 코드 — 화면이 제 언어의 글을 만든다. 모르는 코드면 error 를 보인다',
+                description: '까닭의 코드 — 화면이 제 언어의 글을 만들고, 모르는 코드면 error 를 보인다. 늘어날 수 있어 목록으로 고정하지 않는다 — '
+                    + 'CAPABILITY_UNASSIGNED=배정이 없다 · CAPABILITY_DISABLED=관리자가 기능을 껐다 · CAPABILITY_PROVIDER_UNKNOWN=모르는 제공자 · CAPABILITY_PROVIDER_NOT_GATEWAY=서버가 그 제공자를 부르지 못한다 · '
+                    + 'CAPABILITY_KEY_MISSING=키가 없다 · CAPABILITY_KEY_INACTIVE=키가 꺼져 있다 · CAPABILITY_KEY_BUDGET=서버 키의 토큰 상한을 다 썼다 · CAPABILITY_LOOKUP_FAILED=배정을 읽지 못했다 · '
+                    + 'CAPABILITY_UNSUPPORTED=그 기능에 쓸 수 없다 · CAPABILITY_CUSTOM_ENDPOINT=키의 사용자 지정 주소 때문에 부를 수 없다',
             },
             errorParams: {
                 type: 'object',

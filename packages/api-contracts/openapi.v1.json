@@ -3463,7 +3463,7 @@
             }
           },
           "400": {
-            "description": "검증 실패 — error.code: MODEL_KIND_MISMATCH(서버 모델의 갈래가 자리와 다름), UNKNOWN_SLOT, SLOT_NOT_ASSIGNABLE, ASSIGNMENT_INVALID(그 밖: 모델·키). ASSIGNMENT_INVALID 의 까닭은 error.details.reason 이다 — 실효(effective)의 code 와 같은 이름이거나 MODEL_ID_INVALID(id 를 읽을 수 없음), MODEL_NOT_SERVED(서버에 없음), MODEL_TIMEOUT(error.details.timeoutSeconds 초 안에 답하지 않음), MODEL_CALL_FAILED(이 키로 부르지 못함), TOOLS_UNSUPPORTED(도구가 필요한 자리). error.details 의 provider·keyOwner·oauth 는 effective 의 errorParams 와 같다",
+            "description": "검증 실패 — error.code: MODEL_KIND_MISMATCH(서버 모델의 갈래가 자리와 다름 — error.details 의 modelKind 는 모델의 갈래, acceptedKinds 는 자리가 받는 갈래들), UNKNOWN_SLOT, SLOT_NOT_ASSIGNABLE, ASSIGNMENT_INVALID(그 밖: 모델·키). ASSIGNMENT_INVALID 의 까닭은 error.details.reason 이다 — 실효(effective)의 code 와 같은 이름이거나 MODEL_ID_INVALID(id 를 읽을 수 없음), MODEL_NOT_SERVED(서버에 없음), MODEL_TIMEOUT(error.details.timeoutSeconds 초 안에 답하지 않음), MODEL_CALL_FAILED(이 키로 부르지 못함), TOOLS_UNSUPPORTED(도구가 필요한 자리). error.details 의 provider·keyOwner·oauth 는 effective 의 errorParams 와 같다",
             "content": {
               "application/json": {
                 "schema": {
@@ -3693,7 +3693,7 @@
             }
           },
           "400": {
-            "description": "검증 실패 — error.code: MODEL_KIND_MISMATCH(서버 모델의 갈래가 자리와 다름), UNKNOWN_SLOT, SLOT_NOT_ASSIGNABLE, ASSIGNMENT_INVALID(그 밖: 모델·키). ASSIGNMENT_INVALID 의 까닭은 error.details.reason 이다 — 실효(effective)의 code 와 같은 이름이거나 MODEL_ID_INVALID(id 를 읽을 수 없음), MODEL_NOT_SERVED(서버에 없음), MODEL_TIMEOUT(error.details.timeoutSeconds 초 안에 답하지 않음), MODEL_CALL_FAILED(이 키로 부르지 못함), TOOLS_UNSUPPORTED(도구가 필요한 자리). error.details 의 provider·keyOwner·oauth 는 effective 의 errorParams 와 같다",
+            "description": "검증 실패 — error.code: MODEL_KIND_MISMATCH(서버 모델의 갈래가 자리와 다름 — error.details 의 modelKind 는 모델의 갈래, acceptedKinds 는 자리가 받는 갈래들), UNKNOWN_SLOT, SLOT_NOT_ASSIGNABLE, ASSIGNMENT_INVALID(그 밖: 모델·키). ASSIGNMENT_INVALID 의 까닭은 error.details.reason 이다 — 실효(effective)의 code 와 같은 이름이거나 MODEL_ID_INVALID(id 를 읽을 수 없음), MODEL_NOT_SERVED(서버에 없음), MODEL_TIMEOUT(error.details.timeoutSeconds 초 안에 답하지 않음), MODEL_CALL_FAILED(이 키로 부르지 못함), TOOLS_UNSUPPORTED(도구가 필요한 자리). error.details 의 provider·keyOwner·oauth 는 effective 의 errorParams 와 같다",
             "content": {
               "application/json": {
                 "schema": {
@@ -14072,19 +14072,7 @@
           },
           "code": {
             "type": "string",
-            "enum": [
-              "CAPABILITY_UNASSIGNED",
-              "CAPABILITY_DISABLED",
-              "CAPABILITY_PROVIDER_UNKNOWN",
-              "CAPABILITY_PROVIDER_NOT_GATEWAY",
-              "CAPABILITY_KEY_MISSING",
-              "CAPABILITY_KEY_INACTIVE",
-              "CAPABILITY_KEY_BUDGET",
-              "CAPABILITY_LOOKUP_FAILED",
-              "CAPABILITY_UNSUPPORTED",
-              "CAPABILITY_CUSTOM_ENDPOINT"
-            ],
-            "description": "까닭의 코드 — 화면이 제 언어의 글을 만든다. 모르는 코드면 error 를 보인다"
+            "description": "까닭의 코드 — 화면이 제 언어의 글을 만들고, 모르는 코드면 error 를 보인다. 늘어날 수 있어 목록으로 고정하지 않는다 — CAPABILITY_UNASSIGNED=배정이 없다 · CAPABILITY_DISABLED=관리자가 기능을 껐다 · CAPABILITY_PROVIDER_UNKNOWN=모르는 제공자 · CAPABILITY_PROVIDER_NOT_GATEWAY=서버가 그 제공자를 부르지 못한다 · CAPABILITY_KEY_MISSING=키가 없다 · CAPABILITY_KEY_INACTIVE=키가 꺼져 있다 · CAPABILITY_KEY_BUDGET=서버 키의 토큰 상한을 다 썼다 · CAPABILITY_LOOKUP_FAILED=배정을 읽지 못했다 · CAPABILITY_UNSUPPORTED=그 기능에 쓸 수 없다 · CAPABILITY_CUSTOM_ENDPOINT=키의 사용자 지정 주소 때문에 부를 수 없다"
           },
           "errorParams": {
             "type": "object",

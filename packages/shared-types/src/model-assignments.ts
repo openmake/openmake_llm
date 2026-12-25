@@ -89,8 +89,13 @@ export interface ModelSlotErrorParams {
   oauth?: true;
 }
 
+/** 서버 모델의 갈래 — 대화 · 임베딩 · 기능 전용(음악·이미지 등) */
+export type ServerModelKind = "chat" | "embedding" | "capability";
+
 export type ModelAssignmentRefusalReason =
   | ModelSlotErrorCode
+  /** 서버 모델의 갈래(`modelKind`)가 자리가 받는 갈래(`acceptedKinds`)가 아니다 */
+  | "MODEL_KIND_MISMATCH"
   /** 모델 id 가 비었거나 읽을 수 없다 */
   | "MODEL_ID_INVALID"
   /** 서버(게이트웨이)에 없는 서버 모델이다 */
@@ -102,10 +107,13 @@ export type ModelAssignmentRefusalReason =
   /** 도구가 필요한 자리인데 이 키·경로에서 도구 호출을 받지 않는다 */
   | "TOOLS_UNSUPPORTED";
 
-/** PUT 이 `ASSIGNMENT_INVALID` 로 거절할 때의 `error.details` */
+/** PUT 이 `ASSIGNMENT_INVALID`·`MODEL_KIND_MISMATCH` 로 거절할 때의 `error.details` — 옛 역할·기능 배정 API 의 400 에도 같은 모양으로 싣는다 */
 export interface ModelAssignmentRefusal extends ModelSlotErrorParams {
   reason: ModelAssignmentRefusalReason;
   timeoutSeconds?: number;
+  /** MODEL_KIND_MISMATCH 에만 */
+  acceptedKinds?: ServerModelKind[];
+  modelKind?: ServerModelKind;
 }
 
 export interface ModelSlotEffective {

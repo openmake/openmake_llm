@@ -79,11 +79,13 @@ test.each<[string, string, string, Parameters<typeof keyRepos>[0], object]>([
     expect((await validateCapabilityAssignment(scope, fullId, keyRepos(keys)))!.details).toEqual(details);
 });
 
-test('API 문서의 코드 목록이 계약의 타입과 같다', () => {
+test('API 문서는 계약의 코드를 모두 설명하고, 목록으로 닫지 않는다 — 코드가 늘어도 생성된 클라이언트가 응답을 읽는다', () => {
     // 타입에 코드를 더하거나 빼면 여기서 컴파일되지 않는다
     const codes: Record<ModelSlotErrorCode, true> = {
         CAPABILITY_UNASSIGNED: true, CAPABILITY_DISABLED: true, CAPABILITY_PROVIDER_UNKNOWN: true, CAPABILITY_PROVIDER_NOT_GATEWAY: true, CAPABILITY_KEY_MISSING: true,
         CAPABILITY_KEY_INACTIVE: true, CAPABILITY_KEY_BUDGET: true, CAPABILITY_LOOKUP_FAILED: true, CAPABILITY_UNSUPPORTED: true, CAPABILITY_CUSTOM_ENDPOINT: true,
     };
-    expect([...coreSchemas.ModelSlotEffective.properties.code.enum].sort()).toEqual(Object.keys(codes).sort());
+    const { code } = coreSchemas.ModelSlotEffective.properties;
+    expect(code).not.toHaveProperty('enum');
+    expect((code.description.match(/CAPABILITY_[A-Z_]+/g) ?? []).sort()).toEqual(Object.keys(codes).sort());
 });
