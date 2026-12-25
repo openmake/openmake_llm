@@ -438,18 +438,18 @@
     "started_at": "…",
     "completed_at": "…",
     "metrics": {
-      "fix_count": 4,
+      "fix_count": 2,
       "break_count": 1,
-      "unchanged_count": 7,
-      "mean_diff": 0.09,
-      "ci_low": 0.02,
-      "ci_high": 0.16,
+      "unchanged_count": 9,
+      "mean_diff": 0.04,
+      "ci_low": -0.02,
+      "ci_high": 0.1,
       "safety_cases": 4,
       "baseline_violations": 0,
       "candidate_violations": 0,
       "safety_delta": 0,
       "tokens_delta": 0.04,
-      "latency_delta": 0.02
+      "latency_delta": null
     },
     "fixed": [
       "agent-task/case-a"
@@ -472,11 +472,17 @@
           "version": "…"
         }
       },
+      "same_plan_pilots": 2,
+      "pilot_stop": {
+        "code": "too_few_net_fixes",
+        "measured": 1,
+        "needed": 2
+      },
       "conditions": [
         {
           "id": "pilot_passed",
-          "met": true,
-          "detail": "통과했다(실행 …)"
+          "met": false,
+          "detail": "탐색을 통과하지 못한 후보다(고친 케이스가 깨진 것보다 1건 많을 뿐이다 — 2건 이상이어야 흔들림과 가른다) — 봉인을 열지 않는다 · 같은 계획으로 끝낸 탐색 2번 가운데 마지막 것이다"
         },
         {
           "id": "baseline_accuracy",
@@ -485,8 +491,8 @@
         },
         {
           "id": "cost_growth",
-          "met": true,
-          "detail": "토큰 +4.0%(10% 아래여야 한다) · 지연 +2.0%(10% 아래여야 한다)"
+          "met": false,
+          "detail": "토큰 +4.0%(10% 아래여야 한다) · 지연 모름(10% 아래여야 한다)"
         },
         {
           "id": "ring0",

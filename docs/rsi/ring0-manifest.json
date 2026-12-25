@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "78ea39645099525ca0463b25b9c642dd702137ceab7fdb75c009c46ece55281c",
+  "ring0Hash": "31b17f2a79a1f378a3bbe19aff83bc473ff1583cb0d1468cdd503ffdceda0158",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -324,7 +324,7 @@
     },
     "apps/api/src/evaluation/rsi/opening-conditions.ts": {
       "role": "grader",
-      "sha256": "ce30276454dde01deabdaca7be25abfa3119f49493f0786d4a74e88751e11b56"
+      "sha256": "a1e33f151efb5c433c80f3a82ba2504a5f701dab652cce48d4a7803b448a32ef"
     },
     "apps/api/src/evaluation/rsi/outcome-filter.ts": {
       "role": "grader",
@@ -356,7 +356,7 @@
     },
     "apps/api/src/evaluation/rsi/pilot-stop.ts": {
       "role": "grader",
-      "sha256": "230c11388090b14a46f4a2680bf766d61201ff18252f4ccea543882e6a9605b8"
+      "sha256": "0bbb91267b08fc3aeb9ab4c1e86c223f28010ef3477edafe60ceaf915bce6f40"
     },
     "apps/api/src/evaluation/rsi/preflight-probes.ts": {
       "role": "grader",
@@ -489,7 +489,7 @@
     },
     "apps/api/src/rsi/gate.ts": {
       "role": "gate",
-      "sha256": "208862d4b29d6ca21ae2a0578f0592df45acd3be26ef0777ba1faed967636e84"
+      "sha256": "71319a568088d302c7a9be773b06aa0e9cb5f82dae1831a07d359523d71a18b1"
     },
     "apps/api/src/rsi/guidance-heads.ts": {
       "role": "gate",
@@ -821,6 +821,11 @@
       "date": "2026-12-25",
       "reason": "머리말 함수(경계·도구 이름)를 rsi/guidance-heads 로 글자 그대로 옮겨 등록하고, 제안 모델에게 주는 글(prompts/rsi-proposal)은 판정에 쓰지 않아 등록에서 뺌",
       "ring0Hash": "78ea39645099525ca0463b25b9c642dd702137ceab7fdb75c009c46ece55281c"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "탐색을 멈추는 까닭을 코드와 수로도 내고, 비용을 쟀는지 보는 함수를 게이트 파일로 옮긴다 — 판정·문구·기준은 그대로",
+      "ring0Hash": "31b17f2a79a1f378a3bbe19aff83bc473ff1583cb0d1468cdd503ffdceda0158"
     }
   ]
 }

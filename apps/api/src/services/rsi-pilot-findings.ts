@@ -13,7 +13,7 @@ import type { RsiEvaluationRow } from '../data/repositories/rsi-evaluation-repos
 import { RsiReviewRepository } from '../data/repositories/rsi-review-repository';
 import { noHeadroomReason, pilotHeadroom } from '../evaluation/rsi/headroom';
 import { openingConditions, PILOT_PASSED } from '../evaluation/rsi/opening-conditions';
-import { pilotRefusalReason, type PilotRule } from '../evaluation/rsi/pilot-stop';
+import { pilotRefusalReason, pilotStop, type PilotRule } from '../evaluation/rsi/pilot-stop';
 import { readRing0Hash } from '../rsi/gate-runner';
 
 export type OpeningConditionId = 'pilot_passed' | 'baseline_accuracy' | 'cost_growth' | 'ring0';
@@ -58,8 +58,11 @@ export function openingItem(pilot: PilotRow, ring0Hash: string | null, finishedP
     if (!rule) return null;
     // 서버에 매니페스트가 없으면 "바뀌었다" 가 아니라 모르는 것이다
     const notChecked: OpeningConditionId[] = ring0Hash === null ? ['ring0'] : [];
+    const stop = pilotStop(pilot.metrics, rule);
     return {
-        plan: planItem(pilot),
+        plan: planItem(pilot), same_plan_pilots: finishedPilots,
+        // 조건의 글(detail)은 한국어뿐이다 — 화면이 다른 언어로 적을 수 있게 통과하지 못한 까닭을 코드와 수로도 준다
+        pilot_stop: stop && { code: stop.code, measured: stop.measured, needed: stop.needed },
         conditions: openingConditions({ pilot, finishedPilots, pilotRefusal: pilotRefusalReason(pilot, rule), ring0Hash }).map(({ name, met, detail }) => ({ id: CONDITION_IDS[name], met, detail }))
             .filter(({ id }) => !notChecked.includes(id)),
         limits: { baseline_accuracy: RSI_OPENING.MAX_PILOT_BASELINE_ACCURACY, tokens_delta: RSI_GATE.MAX_TOKENS_DELTA, latency_delta: RSI_GATE.MAX_LATENCY_DELTA },

@@ -9,6 +9,7 @@
  */
 import { RSI_GATE, RSI_OPENING } from '../../config/rsi-gate';
 import type { RsiEvaluationRow } from '../../data/repositories/rsi-evaluation-repository';
+import { hasMeasuredCost } from '../../rsi/gate';
 import { pilotHeadroom } from './headroom';
 
 export interface OpeningCondition {
@@ -51,16 +52,12 @@ function baselineAccuracy(pilot: PilotRow | undefined): OpeningCondition {
     return { name: '탐색 기준 정답률', met: isBelow(measured, limit), detail: `${pilot ? percent(measured) : NO_PILOT} — ${mustBeBelow(limit)}` };
 }
 
-/** 양쪽의 비용을 잰 케이스가 있는가 — 하나도 없으면 실행기(paired-runner)가 증가를 0 으로 적는다. 0% 로 읽지 않는다 */
-const hasCost = ({ caseResults }: PilotRow, kind: 'Tokens' | 'LatencyMs'): boolean =>
-    caseResults.some((c) => Number(c[`baseline${kind}`]) > 0 && Number(c[`candidate${kind}`]) > 0 && Number(c.candidateErrors) === 0);
-
 function costGrowth(pilot: PilotRow | undefined): OpeningCondition {
     const name = '탐색 토큰·지연 증가';
     const { MAX_TOKENS_DELTA: tokens, MAX_LATENCY_DELTA: latency } = RSI_GATE;
     if (!pilot?.metrics) return { name, met: false, detail: `${NO_PILOT} — 토큰은 ${mustBeBelow(tokens)}. 지연은 ${mustBeBelow(latency)}` };
-    const tokensDelta = hasCost(pilot, 'Tokens') ? pilot.metrics.tokensDelta : NaN;
-    const latencyDelta = hasCost(pilot, 'LatencyMs') ? pilot.metrics.latencyDelta : NaN;
+    const tokensDelta = hasMeasuredCost(pilot.caseResults, 'Tokens') ? pilot.metrics.tokensDelta : NaN;
+    const latencyDelta = hasMeasuredCost(pilot.caseResults, 'LatencyMs') ? pilot.metrics.latencyDelta : NaN;
     return {
         name, met: isBelow(tokensDelta, tokens) && isBelow(latencyDelta, latency),
         detail: `토큰 ${signed(tokensDelta)}(${mustBeBelow(tokens)}) · 지연 ${signed(latencyDelta)}(${mustBeBelow(latency)})`,

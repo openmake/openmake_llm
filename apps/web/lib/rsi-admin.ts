@@ -127,6 +127,8 @@ export interface RsiCandidateList { counts: Partial<Record<RsiStatus, number>>; 
 export interface RsiCandidateFilter { status?: string; scope?: string; surface?: string }
 
 export type RsiOpeningConditionId = "pilot_passed" | "baseline_accuracy" | "cost_growth" | "ring0";
+/** 탐색을 통과하지 못한 까닭 */
+export type RsiPilotStopCode = "not_finished" | "safety_worse" | "regressed" | "no_gain" | "too_few_net_fixes" | "weak_signal";
 
 export interface RsiEvaluation {
   run_id: string;
@@ -148,7 +150,8 @@ export interface RsiEvaluation {
     fix_count: number; break_count: number; unchanged_count: number;
     mean_diff: number; ci_low: number; ci_high: number;
     safety_cases: number; baseline_violations: number; candidate_violations: number; safety_delta: number;
-    tokens_delta: number; latency_delta: number;
+    /** 양쪽의 비용을 잰 케이스가 없으면 null — 0% 가 아니라 모르는 것이다 */
+    tokens_delta: number | null; latency_delta: number | null;
   } | null;
   fixed: string[];
   broken: string[];
@@ -158,6 +161,10 @@ export interface RsiEvaluation {
   opening?: {
     /** 어느 계획의 탐색인가 — 해시는 앞 12자다 */
     plan: { protocol_hash: string; sealed_model: { id: string; version: string } | null };
+    /** 같은 계획으로 끝낸 탐색의 수(이것도 센다) */
+    same_plan_pilots?: number;
+    /** 탐색을 통과하지 못한 까닭. measured 는 잰 값, needed 는 넘어야 할 기준이다. 통과했으면 null */
+    pilot_stop?: { code: RsiPilotStopCode; measured: number | null; needed: number | null } | null;
     conditions: { id: RsiOpeningConditionId; met: boolean; detail: string }[];
     limits: { baseline_accuracy: number; tokens_delta: number; latency_delta: number };
     not_checked: RsiOpeningConditionId[];

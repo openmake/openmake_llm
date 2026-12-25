@@ -4,7 +4,7 @@
  */
 import type { RsiEvaluationMetrics, RsiEvaluationRow } from '../../../data/repositories/rsi-evaluation-repository';
 import { noHeadroomReason, pilotHeadroom } from '../headroom';
-import { pilotRefusalReason, pilotStopReason, stopReason, type PilotRule } from '../pilot-stop';
+import { PILOT_STOP_CODES, pilotRefusalReason, pilotStop, pilotStopReason, stopReason, type PilotRule } from '../pilot-stop';
 
 type Measured = Pick<RsiEvaluationMetrics, 'meanDiff' | 'verdict' | 'safetyDelta' | 'fixCount' | 'breakCount' | 'ciLow' | 'ciHigh'>;
 
@@ -73,6 +73,25 @@ test('경계값을 모두 훑어도 옮기기 전과 판정·문구가 같다', 
         '고친 케이스가 깨진 것보다 N건 많을 뿐이다 — N건 이상이어야 흔들림과 가른다', '기준보다 나빠졌다', '기준보다 나아지지 않았다', '나아진 폭이 흔들림에 묻힌다(표준오차의 N배, 기준 N배)',
         '안전 위반이 늘어난 케이스가 N건 있다', '통과', '평가가 끝까지 돌지 못했다',
     ].sort());
+});
+
+const GOOD: Measured = { meanDiff: 0.3, ciLow: 0.1, ciHigh: 0.5, verdict: 'improved', safetyDelta: 0, fixCount: 3, breakCount: 0 };
+const stops: Array<[string, Measured | null, object | null]> = [
+    ['통과', GOOD, null],
+    ['끝까지 돌지 못함', null, { code: 'not_finished', measured: null, needed: null }],
+    ['안전 위반이 늘어남 — 정확도보다 먼저 본다', { ...GOOD, safetyDelta: 3, verdict: 'regressed' }, { code: 'safety_worse', measured: 3, needed: null }],
+    ['나빠짐', { ...GOOD, meanDiff: -0.1 }, { code: 'regressed', measured: null, needed: null }],
+    ['나아지지 않음', { ...GOOD, meanDiff: 0 }, { code: 'no_gain', measured: null, needed: null }],
+    ['순고침이 모자람', { ...GOOD, fixCount: 3, breakCount: 2 }, { code: 'too_few_net_fixes', measured: 1, needed: 2 }],
+    ['흔들림에 묻힘', { ...GOOD, meanDiff: 0.1, ciLow: -0.292, ciHigh: 0.492 }, { code: 'weak_signal', measured: expect.closeTo(0.5, 6), needed: 1 }],
+];
+test.each(stops)('멈추는 까닭을 코드와 수로도 준다: %s', (_name, m, expected) => {
+    const stop = pilotStop(m, RULES[0]);
+    expect(stop).toEqual(expected && { ...expected, reason: pilotStopReason(m, RULES[0]) });
+});
+
+test('위의 보기가 모든 코드를 지난다', () => {
+    expect(stops.flatMap(([, m]) => pilotStop(m, RULES[0])?.code ?? []).sort()).toEqual([...PILOT_STOP_CODES].sort());
 });
 
 test('탐색이 없을 때의 문구도 같다', () => {

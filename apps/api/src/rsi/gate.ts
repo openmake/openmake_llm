@@ -50,6 +50,10 @@ export interface GateEvaluation {
 /** 한 짝이라도 쟀나. 수가 아닌 값(참, "1e1", 빈칸이 든 글)은 재지 않은 것으로 본다 — SQL 의 candidateRanSql 과 같게 */
 const hasRuns = (runs: unknown): boolean => (typeof runs === 'number' || (typeof runs === 'string' && /^[0-9]+([.][0-9]+)?$/.test(runs))) && Number(runs) > 0;
 
+/** 양쪽의 비용을 잰 케이스가 있는가 — 하나도 없으면 실행기(paired-runner)가 증가를 0 으로 적는다. 0% 로 읽지 않는다 */
+export const hasMeasuredCost = (caseResults: GateEvaluation['caseResults'], kind: 'Tokens' | 'LatencyMs'): boolean =>
+    caseResults.some((c) => Number(c[`baseline${kind}`]) > 0 && Number(c[`candidate${kind}`]) > 0 && Number(c.candidateErrors) === 0);
+
 /** 짝 표시(caseResults 의 pairs) 가운데 기준만 재지 못한 것 — 후보는 돌았다 */
 export const BASELINE_UNMEASURED = '-';
 

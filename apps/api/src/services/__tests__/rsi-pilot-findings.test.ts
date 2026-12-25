@@ -71,6 +71,15 @@ describe('봉인을 열 조건', () => {
     });
 });
 
+it('탐색을 통과하지 못한 까닭과 몇 번 쟀는지를 코드와 수로도 준다 — 글의 수와 같다. 통과했으면 까닭은 null 이다', () => {
+    const failed = openingItem(pilot(3, { fixCount: 1 }), HASH, 4)!;
+    expect(failed).toMatchObject({ same_plan_pilots: 4, pilot_stop: { code: 'too_few_net_fixes', measured: 1, needed: RULE.minNetFixes } });
+    expect(failed.conditions[0].detail).toContain(`${failed.pilot_stop!.measured}건 많을 뿐이다 — ${failed.pilot_stop!.needed}건 이상`);
+    // 한국어 글은 detail 에만 있다
+    expect(Object.keys(failed.pilot_stop!)).toEqual(['code', 'measured', 'needed']);
+    expect(openingItem(pilot(3), HASH)).toMatchObject({ same_plan_pilots: 1, pilot_stop: null });
+});
+
 it('같은 계획으로 여러 번 쟀으면 몇 번인지 함께 싣는다. 예산만 올린 것은 같은 계획이고, 다른 모델이나 다른 계획은 세지 않는다', async () => {
     const row = (over: object = {}, modelId = 'm') => ({ ...pilot(3), modelId, protocol: { ring0Hash: HASH, pilot: RULE, budgetTokens: 100, ...over } }) as RsiEvaluationRow;
     // DB 의 jsonb 는 키의 차례를 지키지 않는다
