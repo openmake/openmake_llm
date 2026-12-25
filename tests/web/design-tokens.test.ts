@@ -195,18 +195,18 @@ function contrast(a: number[], b: number[]): number {
 const SURFACES = ['--bg', '--surface', '--surface-2', '--surface-3'];
 const THEMES = () => [['밝음', root], ['어둠', vars('[data-theme="dark"]')]] as const;
 
-test('고른 글은 두 테마의 어느 바탕에서나 보이고, 고른 채로도 읽힌다', () => {
-  assert.match(css, /::selection \{\s*background: var\(--selection\);/);
+test('고른 글은 두 테마의 어느 바탕에서나 3 이상으로 갈리고, 링크까지 모든 글자가 4.5 이상으로 읽힌다', () => {
+  // 글자색을 함께 정해야 강조색 링크가 강조색 채움에 묻히지 않는다
+  assert.match(css, /::selection \{\s*background: var\(--accent\);\s*color: var\(--accent-fg\);\s*\}/);
+  assert.match(css, /\.bg-accent::selection,\s*\.bg-accent \*::selection \{\s*background: var\(--accent-fg\);\s*color: var\(--accent\);\s*\}/);
   for (const [name, theme] of THEMES()) {
+    const picked = painted(theme.get('--accent')!);
     for (const under of [...SURFACES, '--accent-soft']) {
-      const base = painted(theme.get(under)!);
-      const picked = painted(theme.get('--selection')!, base);
-      assert.ok(contrast(picked, base) >= 1.5, `${name} ${under} 위 선택 ${contrast(picked, base).toFixed(2)}`);
-      for (const [ink, least] of [['--fg', 4.5], ['--fg-2', 4.5], ['--muted', 3]] as const) {
-        const read = contrast(painted(theme.get(ink)!), picked);
-        assert.ok(read >= least, `${name} ${under} 위 고른 글자 ${ink} ${read.toFixed(2)}`);
-      }
+      const fill = contrast(picked, painted(theme.get(under)!));
+      assert.ok(fill >= 3, `${name} ${under} 위 선택 ${fill.toFixed(2)}`);
     }
+    const read = contrast(painted(theme.get('--accent-fg')!), picked);
+    assert.ok(read >= 4.5, `${name} 고른 글자 ${read.toFixed(2)}`);
   }
 });
 
@@ -228,6 +228,10 @@ test('선택·눌림은 옅은 채움에만 기대지 않는다 — 어느 바�
       assert.ok(line, `${path}: ${classes}`);
       alphas.add(Number(line[1] ?? 100) / 100);
     }
+  }
+  // 상태가 아닌 배지·칩도 마찬가지다 — 옅은 채움 옆의 테두리가 덮이면 칠해지지 않는 선을 적어 둔 것이 된다
+  for (const [path, source] of screens) for (const [, classes] of source.matchAll(/["`]([^"`]*)["`]/g)) {
+    if (/(?:^|\s)bg-accent-soft(?=\s|$)/.test(classes)) assert.ok(!/(?:^|\s)border-accent(?=\s|$)/.test(classes), `${path}: ${classes}`);
   }
   assert.ok(states >= 18, `고른 상태를 ${states}곳만 찾았다`);
   for (const source of screens) for (const [, alpha] of source[1].matchAll(/rounded-t bg-accent\/(\d+)/g)) alphas.add(Number(alpha) / 100);

@@ -22,7 +22,7 @@ export function RsiCollectionSetting() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
-  const { data, save } = useRsiCollection();
+  const { data, save, reread } = useRsiCollection();
   if (!data) return null;
 
   const change = async (next: boolean) => {
@@ -34,6 +34,7 @@ export function RsiCollectionSetting() {
       save(saved);
       if (!next) notify({ tone: "success", message: t("turnedOff", { count: format.number(saved.deleted ?? 0) }) });
     } catch (e) {
+      reread();
       setError(errorText(e, t("failed")) || t("failed"));
     } finally {
       setSaving(false);

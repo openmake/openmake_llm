@@ -40,11 +40,15 @@ export function useRsiCollection() {
   const queryKey = [...rsiKeys.collection, userId];
   const { data } = useQuery({ queryKey, queryFn: RsiCollectionApi.get });
   const save = (next: RsiCollection) => {
+    // 앞서 시작한 다시 읽기가 늦게 와서 방금 저장한 값을 덮지 않게 한다
+    void client.cancelQueries({ queryKey });
     client.setQueryData(queryKey, next);
     // 수집을 끄거나 고지를 보면 카나리에 참여할 수 있는지가 달라진다. 다시 읽기를 기다리지 않는다 — 읽기가 멎으면 저장을 마친 창도 닫히지 않는다
     void client.invalidateQueries({ queryKey: rsiKeys.canary });
   };
-  return { data, save };
+  /** 답을 못 받은 저장도 서버에서는 끝났을 수 있다 — 화면의 값을 서버에 맞춘다 */
+  const reread = () => { void client.invalidateQueries({ queryKey }); };
+  return { data, save, reread };
 }
 
 /** 워크스페이스의 고지 자리 — 서버가 띄우라고 할 때만, 이 화면이 가진 글이 지금 판일 때만 띄운다 */
@@ -78,7 +82,7 @@ export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () =>
   const format = useFormatter();
   const errorText = useRequestErrorText();
   const isAdmin = useAppStore((s) => s.auth.currentUser?.role) === "admin";
-  const { data, save } = useRsiCollection();
+  const { data, save, reread } = useRsiCollection();
   const [full, setFull] = useState(startFull);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -119,6 +123,8 @@ export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () =>
         onClose();
         return;
       }
+      // 판이 바뀌었으면 다시 읽지 않는다 — 이 화면의 글은 띄울 것이 아니게 되어, 새로 고치라는 안내까지 창과 함께 사라진다
+      if (code !== "notice_outdated") reread();
       setError(code === "notice_outdated" ? t("outdated") : errorText(e, t("failed")) || t("failed"));
       setSaving(false);
     }
