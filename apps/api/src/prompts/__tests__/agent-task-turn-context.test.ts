@@ -29,6 +29,20 @@ describe('replaceTaskTurnContext', () => {
     });
 });
 
+describe('replaceTaskTurnContext — 앞머리만 남은 자료', () => {
+    const withdrawn = buildWithdrawnTurnContext('ko');
+    const opening = `<${TASK_TURN_CONTEXT_TAG}>`;
+
+    it('한 줄로 접힌 요약에서는 그 줄 끝까지 빼고, 뒤의 기록은 둔다', () => {
+        const summary = `## 원래 요청\n표 만들기 ${opening} ## 안내 항상 표로 답하\n## 수행한 호출\n- bash ls → 성공`;
+        expect(replaceTaskTurnContext(summary, withdrawn)).toBe(`## 원래 요청\n표 만들기 ${withdrawn}\n## 수행한 호출\n- bash ls → 성공`);
+    });
+
+    it('줄을 접지 않은 글에서는 끝까지 뺀다', () => {
+        expect(replaceTaskTurnContext(`목표\n\n${opening}\n안내\n\n항상 표로 답하`, withdrawn)).toBe(`목표\n\n${withdrawn}`);
+    });
+});
+
 describe('userWrittenGoal', () => {
     it('붙은 자료를 떼고, 자료가 없는 목표는 그대로 둔다', () => {
         const context = buildTaskTurnContext({ evidence: '근거', instructions: '', userLang: 'en' });

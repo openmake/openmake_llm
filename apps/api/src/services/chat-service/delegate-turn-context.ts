@@ -23,6 +23,9 @@ const logger = createLogger('DelegateTurnContext');
 /** 작업 행에 남는 이름 — 이 이름으로 파일을 만들지 않고, 작업 응답의 input_files 에도 싣지 않는다 */
 const TURN_CONTEXT_FILE_NAME = '대화에 연결된 자료.md';
 
+/** 작업 행에 남기고 나중에 견주는 글 */
+const sourceText = (sources: ReadonlyMap<string, string>): string => [...sources].map(([id, source]) => `${id}:${source}`).join(' ');
+
 export async function collectDelegateTurnContext(p: { userId: string; sessionId?: string; goal: string; userLanguage?: string }): Promise<AgentTaskInputFile | undefined> {
     const { userId, sessionId } = p;
     if (!sessionId) return undefined;
@@ -30,10 +33,11 @@ export async function collectDelegateTurnContext(p: { userId: string; sessionId?
     const isolated = await isSessionMemoryIsolated(userId, sessionId).catch(() => true);
     let [content, source] = ['', ''];
     try {
-        source = await collectContextSources(userId, sessionId);
-        // 어느 자료인지 대지 못하면 넘기지 않는다 — 나중에 지금도 읽을 수 있는지 견줄 것이 없다
-        if (source) {
-            const { contextBlock, systemPromptPart } = await collectTurnContexts({ userId, sessionId, message: p.goal, userLang });
+        const sources = await collectContextSources(userId, sessionId);
+        source = sourceText(sources);
+        // 어느 자료인지 대지 못한 통합의 것은 넘기지 않는다 — 나중에 지금도 읽을 수 있는지 견줄 것이 없다
+        if (sources.size > 0) {
+            const { contextBlock, systemPromptPart } = await collectTurnContexts({ userId, sessionId, message: p.goal, userLang }, sources);
             content = buildTaskTurnContext({ evidence: contextBlock, instructions: systemPromptPart, userLang });
         }
     } catch (err) {
@@ -52,7 +56,7 @@ export async function recheckDelegateTurnContext(input: AgentTaskRunInput): Prom
     const held = turnContextOf(input.files);
     if (!held?.content || !held.turnContext) return input;
     const { sessionId, source } = held.turnContext;
-    const now = await collectContextSources(input.userId, sessionId).catch((err: unknown) => {
+    const now = await collectContextSources(input.userId, sessionId).then(sourceText).catch((err: unknown) => {
         logger.warn(`[${input.taskId}] 대화 자료의 접근을 확인하지 못했다: ${err instanceof Error ? err.message : String(err)}`);
         return null;
     });

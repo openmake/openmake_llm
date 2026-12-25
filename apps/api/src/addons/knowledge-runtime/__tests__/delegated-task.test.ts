@@ -119,6 +119,19 @@ describe('프로젝트에 연결된 대화에서 맡긴 작업', () => {
         expect(await goalMessage(files)).toBe(GOAL);
     });
 
+    it('어느 자료인지 대지 못하는 통합의 것은 넘기지 않는다 — 나중에 지금도 읽을 수 있는지 견줄 수 없다', async () => {
+        const other = (id: string, source?: () => Promise<undefined>) => ({ id, prepareTurnContext: jest.fn(async () => ({ contextBlock: `${id} 의 근거`, systemPromptPart: `${id} 의 지침` })), ...(source ? { contextSource: source } : {}) });
+        const [silent, unbound] = [other('no-hook'), other('no-source', async () => undefined)];
+        turnIntegrations.__setChatTurnIntegrationsForTest([silent, knowledgeChatIntegration, unbound]);
+        const { files } = await delegate({ sessionId: 'bound-session' });
+        expect(silent.prepareTurnContext).not.toHaveBeenCalled();
+        expect(unbound.prepareTurnContext).not.toHaveBeenCalled();
+        const message = await goalMessage(files);
+        expect(message).toContain('연차는 15일');
+        expect(message).not.toMatch(/no-hook|no-source/);
+        expect(turnContextOf(files)!.turnContext!.source).toBe(`${knowledgeChatIntegration.id}:sA`);
+    });
+
     it('작업을 밖의 모델로 보내도 되는지는 넘긴 자료의 글까지 보고 정한다', async () => {
         (retrieve as jest.Mock).mockResolvedValue({ contextBlock: '<근거>[대외비] 인수 계획</근거>', sources: [], hadEvidence: true });
         const { files } = await delegate({ sessionId: 'bound-session' });

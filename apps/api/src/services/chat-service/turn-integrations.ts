@@ -351,17 +351,18 @@ export function collectContextRefs(msg: Record<string, unknown>): Record<string,
 
 /**
  * 모든 통합의 턴 전 컨텍스트를 모은다 — 기능 훅 게이트(관리자 토글·상태 확인)를 통과한 통합만, 통합마다 시간 상한을 두고, 실패·초과한 통합은 건너뛴다(채팅은 계속).
- * 출처 번호는 통합 순서대로 이어 붙도록 각 통합에 오프셋을 넘긴다.
+ * 출처 번호는 통합 순서대로 이어 붙도록 각 통합에 오프셋을 넘긴다. only 를 주면 그 통합들의 것만 모은다.
  */
 export async function collectTurnContexts(
     input: Omit<TurnContextInput, 'sourceOffset'> & { sourceOffset?: number },
+    only?: { has(integrationId: string): boolean },
 ): Promise<{ contextBlock: string; sources: import('../../tools/web-search/types').SearchSourceRef[]; systemPromptPart: string }> {
     const sources: import('../../tools/web-search/types').SearchSourceRef[] = [];
     const blocks: string[] = [];
     const systemPromptParts: string[] = [];
     let offset = input.sourceOffset ?? 0;
     for (const integration of getChatTurnIntegrations()) {
-        if (!integration.prepareTurnContext) continue;
+        if (!integration.prepareTurnContext || (only && !only.has(integration.id))) continue;
         // 시간 상한이 먼저 끝나면 표시 — 버려진 준비(IIFE)는 계속 돌지만, 게이트가 늦게 풀려도 prepareTurnContext 를 부르지 않는다.
         // 이미 시작된 prepareTurnContext 를 멈추는 것은 범위 밖이다(통합 계약에 취소 신호가 없다)
         let timedOut = false;
@@ -392,18 +393,18 @@ export async function collectTurnContexts(
 }
 
 /**
- * 이 대화의 자료가 지금 어디서 오는가 — 게이트를 지난 통합들의 식별자를 이은 글(없으면 ''). 같은 대화·사용자에 대해 앞서 받은 값과 다르면
+ * 이 대화의 자료가 지금 어디서 오는가 — 게이트를 지난 통합마다의 식별자(자료가 없는 통합은 빠진다). 같은 대화·사용자에 대해 앞서 받은 값과 다르면
  * 자료가 바뀌었거나 더는 읽을 수 없다. 확인하지 못하면 던진다(호출부가 읽을 수 없다고 본다).
  */
-export async function collectContextSources(userId: string, sessionId: string): Promise<string> {
-    const found: string[] = [];
+export async function collectContextSources(userId: string, sessionId: string): Promise<Map<string, string>> {
+    const found = new Map<string, string>();
     for (const integration of getChatTurnIntegrations()) {
         if (!integration.contextSource) continue;
         const source = await withTurnContextTimeout((async () => ((await integrationGate(integration.id, userId)).allowed
             ? integration.contextSource!(userId, sessionId) : undefined))(), integration.id, () => undefined);
-        if (source) found.push(`${integration.id}:${source}`);
+        if (source) found.set(integration.id, source);
     }
-    return found.join(' ');
+    return found;
 }
 
 /**

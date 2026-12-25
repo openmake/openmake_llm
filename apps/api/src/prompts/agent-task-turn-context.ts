@@ -14,6 +14,8 @@ export const TASK_TURN_CONTEXT_TAG = 'delegating_conversation_context';
 const OPENING = `<${TASK_TURN_CONTEXT_TAG}>`;
 const CLOSING = `</${TASK_TURN_CONTEXT_TAG}>`;
 const ANY_TAG = new RegExp(`<\\s*(/?)\\s*${TASK_TURN_CONTEXT_TAG}\\s*>`, 'gi');
+/** 닫히지 않은 자료의 글 — 줄이 접힌 요약이면 그 줄 끝까지(뒤는 수행한 호출과 인계 노트다), 아니면 글 끝까지 */
+const UNCLOSED = new RegExp(`${OPENING}(?:\\n[\\s\\S]*|[^\\n]*)`, 'g');
 
 const NOTE = {
     ko: [
@@ -51,11 +53,16 @@ export function buildWithdrawnTurnContext(userLang: string): string {
     return `${OPENING}\n${WITHDRAWN[userLang.toLowerCase().startsWith('ko') ? 'ko' : 'en']}\n${CLOSING}`;
 }
 
-/** PURE: 메시지에 붙은 연결된 자료의 글을 바꾼다. 없으면 그대로다 — 목표 끝에 붙고 안쪽 글의 같은 태그는 만들 때 바꿔 두어, 마지막 여는 태그부터 그 글이다 */
+/**
+ * PURE: 메시지에 붙은 연결된 자료의 글을 바꾼다. 없으면 그대로다 — 목표 끝에 붙고 안쪽 글의 같은 태그는 만들 때 바꿔 두어, 마지막 여는 태그부터 그 글이다.
+ * 닫는 태그가 없으면 앞머리만 남은 조각이다(종전의 인계 요약은 목표를 자료까지 한 줄로 접어 앞 몇백 자를 옮겼고, 저장된 대화에 남아 있을 수 있다).
+ */
 export function replaceTaskTurnContext(message: string, replacement: string): string {
     const from = message.lastIndexOf(OPENING);
-    const to = from < 0 ? -1 : message.indexOf(CLOSING, from);
-    return to < 0 ? message : message.slice(0, from) + replacement + message.slice(to + CLOSING.length);
+    if (from < 0) return message;
+    const to = message.indexOf(CLOSING, from);
+    // 바꿀 글을 함수로 준다 — 문자열로 주면 그 안의 `$` 를 치환 기호로 읽는다
+    return to < 0 ? message.replace(UNCLOSED, () => replacement) : message.slice(0, from) + replacement + message.slice(to + CLOSING.length);
 }
 
 /** PURE: 목표 메시지에서 사용자가 준 부분 — 연결된 자료의 글을 사용자의 요청으로 읽지 않게 잘라 낸다 */

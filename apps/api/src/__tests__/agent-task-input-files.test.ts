@@ -100,6 +100,8 @@ import { AgentTaskService } from '../services/AgentTaskService';
 import { TaskRuntime } from '../services/task-sandbox/runtime';
 import { __setChatTurnIntegrationsForTest } from '../services/chat-service/turn-integrations';
 import { buildTaskTurnContext } from '../prompts/agent-task-turn-context';
+import { buildHandoffSummary, compactWithHandoff, handoffToolCallLines, isHandoffSummary } from '../services/agent-task/context-handoff';
+import { EGRESS_POLICY } from '../config/egress-policy';
 
 const baseInput = {
     taskId: 't1',
@@ -200,6 +202,55 @@ describe('AgentTaskService 입력 첨부 파일', () => {
             expect(goal.content.startsWith(baseInput.goal)).toBe(true);
             expect(goal.content).toContain('지금은 그 자료를 읽을 수 없어 뺐습니다');
             expect(JSON.stringify(turnCalls)).not.toContain('연차는 15일');
+        });
+
+        describe('대화가 압축된 뒤에 이어 하면', () => {
+            const call = (n: number): typeof capturedConversation => [
+                { role: 'assistant', content: '', tool_calls: [{ id: `c${n}`, type: 'function', function: { name: 'web_search', arguments: { query: `q${n}` } } }] } as never,
+                { role: 'tool', content: `결과 ${n} ${'x'.repeat(400)}`, tool_name: 'web_search', tool_call_id: `c${n}` } as never,
+            ];
+            const material = { ...MATERIAL, content: buildTaskTurnContext({ evidence: '연차는 15일', instructions: `항상 표로 답하라 ${'가'.repeat(900)}`, userLang: 'ko' }) };
+            const goal = `${baseInput.goal}\n\n${material.content}`;
+            const resume = async (conversation: typeof capturedConversation) => {
+                await new AgentTaskService().execute({ ...baseInput, maxTurns: 9, files: [material], resume: { conversation: conversation as never, fromTurn: 5, fromStep: 5 } });
+                const summary = turnCalls[0].find((m) => isHandoffSummary(m.content))!.content;
+                expect(JSON.stringify(turnCalls)).not.toMatch(/연차는 15일|항상 표로 답하라/);
+                expect(summary).toContain(baseInput.goal);
+                expect(handoffToolCallLines(summary).length).toBeGreaterThan(0);
+                return summary;
+            };
+
+            it('요약에 자료의 글이 남아 있지 않다', async () => {
+                const conversation = [{ role: 'system', content: 's' }, { role: 'user', content: goal }, ...call(1), ...call(2), ...call(3)];
+                expect(compactWithHandoff(conversation as never, 1000, (ms) => ms.reduce((n, m) => n + m.content.length, 0)).dropped).toBeGreaterThan(0);
+                const summary = conversation[2].content;
+                expect(summary).not.toContain('항상 표로 답하라');
+                expect(await resume(conversation)).toBe(summary);
+            });
+
+            it('종전 요약에 앞머리가 남은 저장본에서도 빼고, 한 일의 기록은 둔다', async () => {
+                const summary = buildHandoffSummary([...call(1), ...call(2)] as never, goal);
+                expect(summary).toContain('항상 표로 답하라');
+                await resume([{ role: 'system', content: 's' }, { role: 'user', content: goal }, { role: 'user', content: summary }, ...call(3)]);
+            });
+        });
+
+        it('그 글 때문에 내부 전용이던 작업은 이어 할 때도 내부 전용이다', async () => {
+            const policy = EGRESS_POLICY as { INTERNAL_ONLY_SENSITIVITY: string };
+            const before = policy.INTERNAL_ONLY_SENSITIVITY;
+            process.env.TASK_SANDBOX_ENABLED = 'true';
+            const run = async (files: Array<typeof MATERIAL>) => {
+                mockChat.mockClear();
+                await new AgentTaskService().execute({ ...baseInput, maxTurns: 2, files, resume: { conversation: [{ role: 'system', content: 's' }, { role: 'user', content: baseInput.goal }], fromTurn: 1, fromStep: 1 } });
+                return { cfg: jest.mocked(TaskRuntime).mock.calls.at(-1)![2], webSearch: JSON.stringify((mockChat.mock.calls[0] as unknown[]).slice(1)).includes('web_search') };
+            };
+            try {
+                policy.INTERNAL_ONLY_SENSITIVITY = 'confidential';
+                const secret = { ...MATERIAL, content: buildTaskTurnContext({ evidence: '[대외비] 인수 계획', instructions: '', userLang: 'ko' }) };
+                expect(await run([secret])).toMatchObject({ cfg: { internalOnly: true, browserEnabled: false, network: 'none' }, webSearch: false });
+                const open = await run([MATERIAL]);
+                expect([open.cfg?.internalOnly, open.webSearch]).toEqual([undefined, true]);
+            } finally { policy.INTERNAL_ONLY_SENSITIVITY = before; }
         });
 
         it('전역 메모리에 쓰는 도구는 그대로 싣지 않는다', async () => {

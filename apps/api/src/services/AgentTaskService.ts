@@ -135,7 +135,8 @@ export class AgentTaskService {
         let totalTimeoutMs = Math.max(input.totalTimeoutMs ?? AGENT_TASK_LIMITS.TOTAL_TIMEOUT_MS,
             turnCeiling * AGENT_TASK_LIMITS.TURN_TIME_BUDGET_MS);
 
-        // 반출 판정(하네스 P0-2) — 로컬 실행기·민감도 기준. 역할 모델·실행기·감사가 같은 판정을 쓴다(agent-task/task-egress).
+        // 반출 판정(하네스 P0-2) — 로컬 실행기·민감도 기준. 역할 모델·실행기·감사가 같은 판정을 쓴다(agent-task/task-egress). 저장된 입력으로 한 번만 정한다 —
+        // 자료의 접근을 거둬 이번 입력에서 빠져도(recheckDelegateTurnContext) 그 글로 하던 대화를 이어받으므로 내부 전용은 풀리지 않는다.
         const taskEgress = decideTaskEgress(input);
         // 디스패처의 실행 게이트가 읽는다(tool-contract/tool-dispatch) — 내부 전용이면 외부 도구 호출을 실행하지 않는다.
         const userCtx: UserContext = { userId, role: userRole, auditTaskId: taskId, language: detectLanguage(goal).language, ...(taskEgress.internalOnly ? { egressInternalOnly: true } : {}) };
@@ -279,7 +280,7 @@ export class AgentTaskService {
             // 설정은 한 번만 읽어 스냅샷 공유. 승인 3모드는 input.approvalPolicy 로 이 실행에만 override
             // (비영속, resume은 전역 폴백; requiresApproval 호출부 2곳이 이 cfg 를 읽어 단일 지점 주입).
             // Cowork D1a: 실행 백엔드(docker/local)·승인 정책 결정 — 상세는 agent-task/executor-select.
-            const { sandboxCfg, runtimeEnabled, remoteExecutor } = resolveExecutorPlan({ ...input, approvalPolicy }, taskId, userId, preTask?.continuation?.worktreeKey);
+            const { sandboxCfg, runtimeEnabled, remoteExecutor } = resolveExecutorPlan({ ...input, approvalPolicy, internalOnly: taskEgress.internalOnly }, taskId, userId, preTask?.continuation?.worktreeKey);
             // 서브에이전트(delegate·spawn)도 내부 전용이면 외부 도구를 받지 않는다 — 부모 도구 조립(tool-assembly)과 같은 허용 목록.
             const subagentMcpTools = sandboxCfg.internalOnly ? splitInternalOnlyTools(mcpTools).kept : mcpTools;
             if (runtimeEnabled) {
