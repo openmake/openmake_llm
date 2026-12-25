@@ -1400,10 +1400,43 @@ litellm_pm2_start() { # $1=env
 # upstream 을 새 이름으로 바꾼다 — 옛 대화는 옛 이름으로 계속 불리고, 앱 발견은 같은 upstream 을 정식 이름 하나로 접는다.
 # `# omk:only-if-env <이름>` 줄이 붙은 항목(빈 줄까지)은 그 값이 litellm.env 에 있을 때만 넣는다 — 주소가 없는 모델을 목록에 올리지 않는다.
 litellm_absent_envs() { # $1=레포 config $2=litellm.env → 조건에 쓰였는데 값이 없는 이름 — 앞뒤로 빈칸
-    local n; printf ' '
-    for n in $(sed -nE 's/^[[:space:]]*# omk:only-if-env ([A-Z][A-Z0-9_]*)[[:space:]]*$/\1/p' "$1"); do [[ -n "$(dotenv_get "$2" "$n")" ]] || printf '%s ' "$n"; done
+    # 값은 시작 스크립트처럼 셸로 읽는다 — 손으로 적은 `KEY= # 메모` 는 빈 값이고 `export KEY=…` 는 있는 값이다.
+    # shellcheck disable=SC2016,SC2046  # 안쪽 셸이 푼다 · 이름에는 빈칸이 없다
+    env -i PATH="$PATH" HOME="$HOME" bash -c 'set -a; . "$1" >/dev/null 2>&1; shift; printf " "; for n; do [[ -n "${!n:-}" ]] || printf "%s " "$n"; done' _ "$2" \
+        $(sed -nE 's/^[[:space:]]*# omk:only-if-env ([A-Z][A-Z0-9_]*)[[:space:]]*$/\1/p' "$1")
 }
-litellm_render_config() { # $1=레포 config $2=litellm.env $3=출력
+# 임베딩 주·예비가 다른 모델이면 벡터가 한 색인에 섞인다 — 둘 다 있으면 같은 글의 벡터를 견주고(scripts/vllm/embed-pair-check.mjs),
+# 어긋나면 예비의 이름을 낸다(렌더가 그 항목을 뺀다). 답하지 않는 서버가 있으면 알리기만 하고 넣는다 — 예비는 잠들 수 있는 기기다.
+# 어긋난 결과는 standby-mismatch 에 남긴다 — 뺀 예비가 잠든 채 다시 켜면 견주지 못했다는 이유로 되살아나기 때문이다. 주소가 바뀌면 옛 결과를 쓰지 않는다.
+litellm_standby_mismatch() { # $1=레포 config $2=litellm.env → 뺄 이름(없으면 빈 글). 경고는 stderr
+    local check model why pair mark rc=0; check="$(dirname "$1")/embed-pair-check.mjs"; mark="$(dirname "$2")/standby-mismatch"
+    [[ "$(litellm_absent_envs "$1" "$2")" != *" BGE_"* ]] || return 0
+    model="$(awk '$2 == "omk:only-if-env" { on = $3 == "BGE_STANDBY_API_BASE" } on && $1 == "model:" { sub(/^openai\//, "", $2); print $2; exit }' "$1")"
+    [[ -n "$model" ]] || return 0
+    # 어느 두 서버의 결과인지 — 주소는 적지 않고 지문만 남긴다. 값은 시작 스크립트처럼 셸로 읽는다.
+    # shellcheck disable=SC2016  # 안쪽 셸이 푼다
+    pair="$(env -i PATH="$PATH" HOME="$HOME" bash -c '. "$1" >/dev/null 2>&1; printf "%s\n" "$BGE_VLLM_API_BASE" "$BGE_STANDBY_API_BASE" "$2"' _ "$2" "$model" | cksum)"
+    if ! has node; then why="node 없음"; rc=4
+    else
+        # 키는 환경으로만 넘긴다 — 프로세스 목록이나 화면에 보이지 않게
+        # shellcheck disable=SC2016  # 안쪽 셸이 푼다
+        why="$(env -i PATH="$PATH" HOME="$HOME" bash -c 'set -a; . "$1" >/dev/null 2>&1; exec node "$2" "$3" 2>/dev/null' _ "$2" "$check" "$model")" || rc=$?
+        [[ -n "$why" ]] || rc=4   # 까닭이 없으면 견주지 않은 것이다 — 같다고 보지 않는다
+    fi
+    case "$rc" in
+        0) rm -f "$mark"; log_info "임베딩 주·예비 서버가 같은 모델입니다 ($why)" >&2 ;;
+        3) printf '%s\n' "$pair" > "$mark" || true
+           log_warn "임베딩 주·예비 서버의 벡터가 다릅니다 ($why) — 예비를 게이트웨이에 넣지 않습니다. 두 서버가 같은 모델($model)인지 확인하고 다시 실행하세요" >&2
+           printf 'BGE_STANDBY_API_BASE' ;;
+        *) if [[ "$(cat "$mark" 2>/dev/null)" == "$pair" ]]; then
+               log_warn "임베딩 주·예비 서버를 견주지 못했습니다 (${why:-실행 실패}) — 앞서 벡터가 달라 뺀 예비라 계속 빼 둡니다. 두 서버가 모두 답할 때 'omk env start' 로 다시 견주세요" >&2
+               printf 'BGE_STANDBY_API_BASE'
+           else
+               log_warn "임베딩 주·예비 서버를 견주지 못했습니다 (${why:-실행 실패}) — 예비를 그대로 넣습니다. 두 서버가 모두 답할 때 'omk env start' 로 다시 견주세요" >&2
+           fi ;;
+    esac
+}
+litellm_render_config() { # $1=레포 config $2=litellm.env $3=출력 [$4=값이 있어도 뺄 이름]
     local model dgx why; model="$(dotenv_get "$2" OMK_UPSTREAM_MODEL)"; dgx="$(dotenv_get "$2" OMK_DGX_MODEL)"
     # 잘못된 값이면 출력 파일을 건드리지 않고 실패한다 — 레포 것을 복사해 성공 처리하면 앱 기본 모델과 게이트웨이가 어긋난다.
     # 기본값(retired-chat-model)도 업스트림과 겹치는지는 본다. 기본값이면 레포 config 의 정적 항목을 그대로 쓴다.
@@ -1414,7 +1447,10 @@ litellm_render_config() { # $1=레포 config $2=litellm.env $3=출력
         log_err "OMK_UPSTREAM_MODEL 을 게이트웨이에 반영할 수 없습니다 — $why ($2)"; return 1
     fi
     [[ "$dgx" != "$OMK_DGX_LEGACY_MODEL" ]] || dgx=""
-    awk -v m="$model" -v d="$dgx" -v legacy="$OMK_DGX_LEGACY_MODEL" -v absent="$(litellm_absent_envs "$1" "$2")" '
+    # 만들다 멈추거나 끊겨도 쓰던 config 는 그대로고 임시 파일도 남지 않는다 — 이름은 실행마다 다르다(동시에 만들어도 섞이지 않는다)
+    ( tmp="$(mktemp "$3.XXXXXX")" || exit 1
+      trap 'rm -f "$tmp"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
+      awk -v m="$model" -v d="$dgx" -v legacy="$OMK_DGX_LEGACY_MODEL" -v absent="$(litellm_absent_envs "$1" "$2")${4:+$4 }" '
         $1 == "#" && $2 == "omk:only-if-env" { drop = index(absent, " " $3 " ") > 0 }
         /^[[:space:]]*$/ { drop = 0 }
         drop { next }
@@ -1437,14 +1473,14 @@ litellm_render_config() { # $1=레포 config $2=litellm.env $3=출력
                 print "      api_base: os.environ/QWEN_VLLM_API_BASE"
                 print "      api_key: os.environ/VLLM_API_KEY"
             }
-            done = 1 }' "$1" > "$3"
+            done = 1 }' "$1" > "$tmp" && mv "$tmp" "$3" )
 }
 # 손으로 고친 litellm.env 를 config 사본에 반영한다('env start') — 넣는 항목이 값의 유무에 달렸다. 실패하면 기존 사본을 그대로 쓴다.
 litellm_rerender() { # $1=env $2=llm dir
     local d src; d="$(litellm_dir "$1")"; src="$2/scripts/vllm/litellm.config.yaml"
     [[ -x "$d/start_litellm.sh" && -f "$d/litellm.env" && -f "$src" ]] || return 0
-    dgx_lib_require "$2"
-    litellm_render_config "$src" "$d/litellm.env" "$d/litellm.config.yaml" || log_warn "LiteLLM config 를 다시 만들지 못했습니다 — 기존 것을 그대로 씁니다"
+    # 앱은 이미 떠 있다 — 라이브러리가 없어도(die) 여기서 끝내지 않고 게이트웨이를 기존 config 로 띄운다
+    ( dgx_lib_require "$2"; litellm_render_config "$src" "$d/litellm.env" "$d/litellm.config.yaml" "$(litellm_standby_mismatch "$src" "$d/litellm.env")" ) || log_warn "LiteLLM config 를 다시 만들지 못했습니다 — 기존 것을 그대로 씁니다"
 }
 # LiteLLM 은 python >= 3.10 이 필요하다. 예약 실행(PM2)의 PATH 에는 ~/.local/bin 이 없어 uv 를 못 찾고 macOS 의
 # /usr/bin/python3(3.9)로 venv 를 만들어 설치가 실패했다 — uv 는 흔한 위치까지 찾고, 없으면 3.10 이상인 python 만 쓴다.
@@ -1498,7 +1534,7 @@ litellm_venv_relink() { # $1=venv 경로 — uv 가 만든 venv 에는 pip 이 �
 }
 LITELLM_CHANGED=0
 litellm_ensure() { # $1=llm dir $2=env [$3=QWEN base $4=BGE base $5=vLLM key $6=업스트림 base $7=업스트림 key $8=업스트림 model]
-    local ldir="$1" env="$2" envf="$1/.env" d lenv port key url i dgx why
+    local ldir="$1" env="$2" envf="$1/.env" d lenv port key url i dgx why skip
     LITELLM_CHANGED=0
     [[ "$(dotenv_get "$envf" OMK_LITELLM)" != "off" ]] || { log_info "LiteLLM 생략 (OMK_LITELLM=off)"; return 0; }
     [[ -f "$ldir/scripts/vllm/litellm.config.yaml" ]] || { log_warn "litellm.config.yaml 없음 — LiteLLM 을 건너뜁니다"; return 0; }
@@ -1530,7 +1566,8 @@ litellm_ensure() { # $1=llm dir $2=env [$3=QWEN base $4=BGE base $5=vLLM key $6=
     if [[ -n "${6:-}" && -n "${8:-}" ]]; then
         dotenv_set "$lenv" OMK_UPSTREAM_API_BASE "$6"; dotenv_set "$lenv" OMK_UPSTREAM_API_KEY "${7:-none}"; dotenv_set "$lenv" OMK_UPSTREAM_MODEL "$8"
     fi
-    litellm_render_config "$ldir/scripts/vllm/litellm.config.yaml" "$lenv" "$d/litellm.config.yaml" \
+    skip="$(litellm_standby_mismatch "$ldir/scripts/vllm/litellm.config.yaml" "$lenv")"
+    litellm_render_config "$ldir/scripts/vllm/litellm.config.yaml" "$lenv" "$d/litellm.config.yaml" "$skip" \
         || die "LiteLLM config 를 만들지 못했습니다 — $lenv 의 OMK_DGX_MODEL·OMK_UPSTREAM_MODEL 을 고친 뒤 다시 실행하세요 (기존 config·게이트웨이는 그대로)"
     port="$(dotenv_get "$envf" OMK_LITELLM_PORT)"
     # .env 에 없으면 이미 준비된 게이트웨이의 포트를 이어 쓴다 — 같은 게이트웨이를 쓰는 다른 설치본(작업 클론이 둘일 때)의 주소가 바뀌지 않게.
