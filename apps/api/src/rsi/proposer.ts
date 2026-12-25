@@ -20,7 +20,7 @@ import { RSI_CLIENT_GUIDANCE, RSI_CRITIC, RSI_PROPOSAL } from '../config/rsi';
 import { RSI_UNSCOPED_IDS } from '../config/rsi-gate';
 import type { ProposableRubric, RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import type { FormatOption } from '../llm/types';
-import { getProposalMessages, withBoundary, type ProposalPromptInput } from '../prompts/rsi-proposal';
+import { getProposalMessages, withBoundary, withToolName, type ProposalPromptInput } from '../prompts/rsi-proposal';
 import { getSkillRuntime } from '../runtime-ports/skill-runtime';
 import { extractJson } from '../services/agent-spawn/output-schema';
 import { createLogger } from '../utils/logger';
@@ -110,10 +110,12 @@ export function validateProposal(raw: unknown, ctx: ProposalContext): ProposalVe
     } else if (target !== '') return no('target');
 
     if (replaces !== '' && normalizeText(replaces) === normalizeText(parsed.data.content)) return no('no_change');
-    const content = withBoundary(parsed.data.content, parsed.data.boundary);
+    const written = withBoundary(parsed.data.content, parsed.data.boundary);
+    const content = kind === 'tool_guide' ? withToolName(written, target) : written;
     if (content.length > RSI_PROPOSAL.CONTENT_MAX_CHARS[kind] || content.split('\n').length > RSI_PROPOSAL.CONTENT_MAX_LINES[kind]) return no('edit_budget');
     if (!fitsSurface(ctx.rubric.surface, content)) return no('edit_budget');
-    const unsafe = unsafeTextReason([content, hypothesis]);
+    // 도구 이름은 근거에 있거나 서버가 아는 것만 받는다 — 긴 이름을 비밀 값으로 잘못 보지 않게 쓴 글만 본다
+    const unsafe = unsafeTextReason([written, hypothesis]);
     if (unsafe) return no(unsafe);
     const { surface, scope_type: scopeType, scope_id: scopeId } = ctx.rubric;
     return { ok: true, proposal: { kind, surface, scopeType, scopeId, target: target || null, replaces, content, parentVersion, hypothesis } };

@@ -22,7 +22,7 @@ export const byteLimit = (maxBytes: number): string =>
 
 const KIND_GUIDE: Record<string, string> = {
     prompt: '시스템 프롬프트에 더할 짧은 행동 지침. target 과 replaces 는 비웁니다.',
-    tool_guide: '도구 하나를 쓰는 요령. target 에 tools 에 있는 도구 이름을 그대로 적고 replaces 는 비웁니다.',
+    tool_guide: '도구 하나를 쓰는 요령. target 에 tools 에 있는 도구 이름을 그대로 적고 replaces 는 비웁니다. 도구 이름은 글의 맨 앞에 저절로 붙고 글자 수에 듭니다.',
     procedural: '순서가 중요한 일을 단계로 적은 절차. 명령이나 스크립트가 아니라 사람이 읽는 단계로 씁니다. target 과 replaces 는 비웁니다.',
     skill: '이미 있는 스킬 본문의 한 곳을 고칩니다. target 에 스킬 id 를 적고, replaces 에 바꿀 본문을 글자 그대로 옮겨 적습니다(본문에 한 번만 나오는 부분). 더하기만 하려면 replaces 를 비웁니다.',
 };
@@ -62,3 +62,13 @@ export function getProposalMessages(p: ProposalPromptInput): { system: string; u
 export const BOUNDARY_LABEL = '적용하지 않는 경우:';
 /** 후보에 저장할 글 — 경계는 모델이 빠뜨릴 수 없게 늘 마지막 줄에 붙인다 */
 export const withBoundary = (content: string, boundary: string): string => `${content}\n${BOUNDARY_LABEL} ${boundary}`;
+
+const TOOL_HEAD = ' 도구를 쓸 때: ';
+const TOOL_HEAD_RE = new RegExp(`^[A-Za-z0-9_.:-]{1,64}${TOOL_HEAD}`);
+/**
+ * 도구 안내에 저장할 글 — 프롬프트에도 코딩 클라이언트에도 글만 가므로, 어느 도구의 안내인지 글이 스스로 말하게 이름을 맨 앞에 붙인다.
+ * 싣는 자리에서 붙이지 않는 것은 평가가 잰 글과 싣는 글이 같아야 해서다.
+ */
+export const withToolName = (content: string, tool: string): string => (content.startsWith(`${tool}${TOOL_HEAD}`) ? content : `${tool}${TOOL_HEAD}${content}`);
+/** 도구 이름을 뗀 글 — 같은 도구의 안내끼리 이름 때문에 비슷해 보이지 않게, 견줄 때 쓴다 */
+export const withoutToolName = (content: string): string => content.replace(TOOL_HEAD_RE, '');
