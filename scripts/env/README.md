@@ -308,12 +308,16 @@ omk 없이 `scripts/vllm/litellm.config.yaml` 을 손으로 옮겨 쓰는 게이
 |---|---|
 | 차원이 같고 코사인이 0.999 이상 | 둘 다 넣는다 |
 | 차원이나 벡터가 다르다 | 경고하고 **예비를 넣지 않는다** |
-| 15초 안에 답하지 않은 서버가 있다 | 경고하고 둘 다 넣는다 — 두 서버가 모두 답할 때 `omk env start` 로 다시 견준다 |
+| 15초 안에 답하지 않은 서버가 있거나 `node` 가 없다 | 경고하고 둘 다 넣는다 — 두 서버가 모두 답할 때 `omk env start` 로 다시 견준다. **앞서 어긋나 뺀 예비면 계속 빼 둔다**(주소를 바꾸면 새 서버로 본다) |
+
+- 기준은 `litellm.env` 의 `BGE_PAIR_MIN_COSINE` 으로 바꾼다(기본 0.999, 0 초과 1 이하). 양자화가 낮은 GGUF(Q4·Q5)는 같은 모델이라도 기본 기준에 못 미칠 수 있다(재지 않았다). 낮추면 그만큼 다른 벡터가 한 색인에 섞인다.
+- 문서 조각(512 토큰)보다 긴 글도 하나 견준다 — 한쪽만 뒤를 잘라 읽는 설정을 잡는다. 긴 글만 받지 못하는 서버는 "긴 글에 HTTP 500" 처럼 나온다. llama.cpp 라면 물리 배치(`-ub`)를 늘린다.
 
 1. `~/.openmake/<env>/litellm/litellm.env` 를 고친다(되돌릴 때 쓰게 앞의 값을 적어 둔다). 새로 설치할 때 주 서버는 `--bge-vllm-base U` 로 준다.
    `--dgx-host` 로 다시 설치하면 주 서버가 DGX 로 돌아가므로 `--bge-vllm-base` 를 함께 준다. `omk env update` 는 적힌 값을 그대로 둔다.
 2. `omk env start <env>` — config 를 다시 만들고 게이트웨이를 다시 띄운다(앱도 다시 시작한다). 서버가 하나이고 그 주소만 바꿨으면 `pm2 restart openmake-litellm[-<env>]` 로 충분하다. 둘이면 `omk env start` 로 다시 견준다.
 3. 관리자 → 모델 배정에서 임베딩을 `bge-m3` 로 — API 로는 `PUT /api/admin/model-assignments/text.embed`, 본문 `{"model":"local-llm:bge-m3"}`. 해제는 같은 경로의 `DELETE`.
+   앱이 모델 목록을 게이트웨이에서 읽지 않는 설정(`LLM_LOCAL_MODELS_JSON` 을 적었거나 `LLM_LOCAL_MODELS_DISCOVERY=false`)이면 목록에 없는 모델이라 400 이다 — `LLM_LOCAL_MODELS_JSON` 에 `{"id":"bge-m3","displayName":"BGE-M3","description":"Embedding","role":"embedding"}` 을 적는다.
 
 - 개인 배정이 있는 사용자는 자기 것이 이긴다. 공간마다 처음 정한 모델의 색인에 고정되고 색인은 모델·차원별로 따로라, 차원이 다른 모델이 섞이지 않는다.
 - 예비가 느려도 문서 색인은 된다(한 묶음 기한 120초). 작업 도구 선별은 3초 안에 답이 없으면 그 작업만 낱말로 고른다.

@@ -314,6 +314,7 @@ cat > "$LX/pair.mjs" <<'PAIR'
 import { createServer } from 'node:http';
 import { appendFileSync, writeFileSync } from 'node:fs';
 const [dir] = process.argv.slice(2);
+const [port1, port2] = (process.env.PAIR_PORTS ?? '0 0').split(' ').map(Number);
 const answer = { same: [1, 2, 3], far: [3, -2, 1], wide: [1, 2, 3, 0] };
 const listen = (name) => new Promise((ok) => {
   const s = createServer((req, res) => {
@@ -322,7 +323,7 @@ const listen = (name) => new Promise((ok) => {
       appendFileSync(`${dir}/seen`, `${name} ${req.headers.authorization} ${model}\n`);
       res.writeHead(v ? 200 : 503, { 'content-type': 'application/json' }).end(JSON.stringify({ data: v && input.map((_, index) => ({ index, embedding: v })) }));
     });
-  }).listen(0, '127.0.0.1', () => ok(s.address().port));
+  }).listen(name === 'main' ? port1 : port2, '127.0.0.1', () => ok(s.address().port));
 });
 writeFileSync(`${dir}/ports.tmp`, `${await listen('main')} ${await listen('standby')}`);
 (await import('node:fs')).renameSync(`${dir}/ports.tmp`, `${dir}/ports`);
@@ -336,11 +337,23 @@ pair() { # $1=주 $2=예비 → 들어간 배포 | 화면에 나온 표시 | 화
     litellm_render_config "$RC" "$LX/l.env" "$LX/out.yaml" "$(litellm_standby_mismatch "$RC" "$LX/l.env" 2>"$LX/said")" >/dev/null
     printf '%s|%s|%s' "$(sed -nE 's|.*api_base: os.environ/(BGE_[A-Z_]+).*|\1|p' "$LX/out.yaml" | paste -sd, -)" "$(grep -oE 'INFO|WARN' "$LX/said" | paste -sd, -)" "$(grep -cE '127\.0\.0\.1|-key' "$LX/said")"
 }
-eq "임베딩 견주기: 같은 모델이면 예비도 넣는다" "$(pair same same)|$(sort "$LX/seen" | paste -sd, -)" "BGE_VLLM_API_BASE,BGE_STANDBY_API_BASE|INFO|0|main Bearer main-key bge-m3,standby Bearer standby-key bge-m3"
+eq "임베딩 견주기: 같은 모델이면 예비도 넣는다" "$(pair same same)|$(sort -u "$LX/seen" | paste -sd, -)" "BGE_VLLM_API_BASE,BGE_STANDBY_API_BASE|INFO|0|main Bearer main-key bge-m3,standby Bearer standby-key bge-m3"
 eq "임베딩 견주기: 벡터가 다르면 예비를 빼고 경고한다" "$(pair same far)" "BGE_VLLM_API_BASE|WARN|0"
 eq "임베딩 견주기: 차원이 다르면 예비를 빼고 경고한다" "$(pair same wide)" "BGE_VLLM_API_BASE|WARN|0"
 eq "임베딩 견주기: 예비가 답하지 않으면 경고만 한다"   "$(pair same down)" "BGE_VLLM_API_BASE,BGE_STANDBY_API_BASE|WARN|0"
 eq "임베딩 견주기: 주가 답하지 않아도 경고만 한다"     "$(pair down same)" "BGE_VLLM_API_BASE,BGE_STANDBY_API_BASE|WARN|0"
+# 한 번 어긋나 뺀 예비는 견주지 못했다는 이유로 되살아나지 않는다 — 같다고 나오거나 주소가 바뀌어야 다시 들어간다
+flip() { sed -i.bak "s|^const answer = .*|const answer = { same: [1, 2, 3], far: [3, -2, 1], wide: [1, 2, 3, 0], flip: $1 };|" "$LX/pair.mjs"; kill "$PAIR_PID" 2>/dev/null; wait "$PAIR_PID" 2>/dev/null; rm -f "$LX/ports"
+    PAIR_PORTS="$P1 $P2" node "$LX/pair.mjs" "$LX" & PAIR_PID=$!; for ((i = 0; i < 100; i++)); do [[ -f "$LX/ports" ]] && break; sleep 0.1; done; }
+rm -f "$LX/standby-mismatch"; flip '[3, -2, 1]'; F1="$(pair same flip)"; flip null; F2="$(pair same flip)"; F2W="$(grep -c '계속 빼 둡니다' "$LX/said")"; F3="$(pair same down)"
+flip '[1, 2, 3]'; F4="$(pair same flip)"; flip null; F5="$(pair same flip)"
+eq "임베딩 견주기: 어긋나 뺀 예비는 답하지 않아도 계속 뺀다" "$F1,$F2|$F2W" "BGE_VLLM_API_BASE|WARN|0,BGE_VLLM_API_BASE|WARN|0|1"
+eq "임베딩 견주기: 주소를 바꾼 예비에는 앞의 결과를 쓰지 않는다" "$F3" "BGE_VLLM_API_BASE,BGE_STANDBY_API_BASE|WARN|0"
+eq "임베딩 견주기: 같다고 나오면 앞의 결과를 잊는다" "$F4,$F5" "BGE_VLLM_API_BASE,BGE_STANDBY_API_BASE|INFO|0,BGE_VLLM_API_BASE,BGE_STANDBY_API_BASE|WARN|0"
+pair same far >/dev/null; eq "임베딩 견주기: 남긴 결과에 주소와 키가 없다" "$([[ -s "$LX/standby-mismatch" ]] && echo 있음)|$(grep -cE '127\.0\.0\.1|-key|http' "$LX/standby-mismatch")" "있음|0"
+eq "임베딩 견주기: node 가 없으면 경고하고 넣는다" "$( ( has() { [[ "$1" != node ]] && command -v "$1" >/dev/null 2>&1; }; pair_env same same "$LX/l.env"; litellm_standby_mismatch "$RC" "$LX/l.env" 2>&1 ) | grep -c '견주지 못했습니다 (node 없음) — 예비를 그대로')" "1"
+printf 'BGE_PAIR_MIN_COSINE=0.1\n' > "$LX/min.env"; flip '[1, 2, 2]'; F6="$(pair same flip)"; pair_env same flip "$LX/l.env"; cat "$LX/min.env" >> "$LX/l.env"
+eq "임베딩 견주기: 기준은 litellm.env 에서 바꾼다" "$F6|$(litellm_standby_mismatch "$RC" "$LX/l.env" 2>/dev/null)" "BGE_VLLM_API_BASE|WARN|0|"
 mkdir -p "$LX/quiet"; cp "$RC" "$LX/quiet/repo.yaml"; : > "$LX/quiet/embed-pair-check.mjs"; pair_env same same "$LX/l.env"
 eq "임베딩 견주기: 아무 말 없이 끝나면 같다고 보지 않는다" "$(litellm_standby_mismatch "$LX/quiet/repo.yaml" "$LX/l.env" 2>&1 | grep -c '견주지 못했습니다 (실행 실패)')" "1"
 : > "$LX/seen"; printf '%s\n' "$BG1" > "$LX/l.env"
@@ -348,6 +361,8 @@ eq "임베딩 견주기: 서버가 하나면 부르지 않는다" "$(litellm_sta
 # 만들다 멈춰도(awk 실패) 쓰던 config 는 잘리지 않는다
 printf '%s\n' "$BG1" > "$LX/l.env"; printf 'previous\n' > "$LX/out.yaml"; ( awk() { command awk "$@" | head -3; return 1; }; litellm_render_config "$RC" "$LX/l.env" "$LX/out.yaml" ) >/dev/null 2>&1; rc=$?
 eq "litellm config: 렌더가 도중에 멈추면 기존 config 그대로" "$([[ $rc -ne 0 ]] && echo fail || echo ok)|$(cat "$LX/out.yaml")|$(ls "$LX"/out.yaml* | wc -l | tr -d ' ')" "fail|previous|1"
+printf 'previous\n' > "$LX/out.yaml"; ( awk() { sh -c 'kill -TERM $PPID'; sleep 1; }; litellm_render_config "$RC" "$LX/l.env" "$LX/out.yaml" ) >/dev/null 2>&1; rc=$?
+eq "litellm config: 렌더하는 동안 끊겨도 기존 config 그대로·임시 파일 없음" "$([[ $rc -ne 0 ]] && echo fail || echo ok)|$(cat "$LX/out.yaml")|$(ls "$LX"/out.yaml* | wc -l | tr -d ' ')" "fail|previous|1"
 eq "litellm config: 업스트림 항목과 함께여도 같다" "$(bge_in 'OMK_UPSTREAM_MODEL=qwen3.5:397b-cloud' "$BG1")" "BGE_VLLM_API_BASE|$((RN + 2))"
 printf 'OMK_DGX_MODEL=chat-next-32b\n' > "$LX/l.env"; litellm_render_config "$RC" "$LX/l.env" "$LX/out.yaml" >/dev/null
 eq "litellm config: DGX 정식 항목 + 호환 라우트" \

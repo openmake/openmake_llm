@@ -1407,20 +1407,33 @@ litellm_absent_envs() { # $1=레포 config $2=litellm.env → 조건에 쓰였�
 }
 # 임베딩 주·예비가 다른 모델이면 벡터가 한 색인에 섞인다 — 둘 다 있으면 같은 글의 벡터를 견주고(scripts/vllm/embed-pair-check.mjs),
 # 어긋나면 예비의 이름을 낸다(렌더가 그 항목을 뺀다). 답하지 않는 서버가 있으면 알리기만 하고 넣는다 — 예비는 잠들 수 있는 기기다.
+# 어긋난 결과는 standby-mismatch 에 남긴다 — 뺀 예비가 잠든 채 다시 켜면 견주지 못했다는 이유로 되살아나기 때문이다. 주소가 바뀌면 옛 결과를 쓰지 않는다.
 litellm_standby_mismatch() { # $1=레포 config $2=litellm.env → 뺄 이름(없으면 빈 글). 경고는 stderr
-    local check model why rc=0; check="$(dirname "$1")/embed-pair-check.mjs"
-    [[ -f "$check" ]] && has node && [[ "$(litellm_absent_envs "$1" "$2")" != *" BGE_"* ]] || return 0
+    local check model why pair mark rc=0; check="$(dirname "$1")/embed-pair-check.mjs"; mark="$(dirname "$2")/standby-mismatch"
+    [[ "$(litellm_absent_envs "$1" "$2")" != *" BGE_"* ]] || return 0
     model="$(awk '$2 == "omk:only-if-env" { on = $3 == "BGE_STANDBY_API_BASE" } on && $1 == "model:" { sub(/^openai\//, "", $2); print $2; exit }' "$1")"
     [[ -n "$model" ]] || return 0
-    # 값은 시작 스크립트처럼 셸로 읽어 환경으로만 넘긴다 — 키가 프로세스 목록이나 화면에 보이지 않게
+    # 어느 두 서버의 결과인지 — 주소는 적지 않고 지문만 남긴다. 값은 시작 스크립트처럼 셸로 읽는다.
     # shellcheck disable=SC2016  # 안쪽 셸이 푼다
-    why="$(env -i PATH="$PATH" HOME="$HOME" bash -c 'set -a; . "$1" >/dev/null 2>&1; exec node "$2" "$3" 2>/dev/null' _ "$2" "$check" "$model")" || rc=$?
-    [[ -n "$why" ]] || rc=4   # 까닭이 없으면 견주지 않은 것이다 — 같다고 보지 않는다
+    pair="$(env -i PATH="$PATH" HOME="$HOME" bash -c '. "$1" >/dev/null 2>&1; printf "%s\n" "$BGE_VLLM_API_BASE" "$BGE_STANDBY_API_BASE" "$2"' _ "$2" "$model" | cksum)"
+    if ! has node; then why="node 없음"; rc=4
+    else
+        # 키는 환경으로만 넘긴다 — 프로세스 목록이나 화면에 보이지 않게
+        # shellcheck disable=SC2016  # 안쪽 셸이 푼다
+        why="$(env -i PATH="$PATH" HOME="$HOME" bash -c 'set -a; . "$1" >/dev/null 2>&1; exec node "$2" "$3" 2>/dev/null' _ "$2" "$check" "$model")" || rc=$?
+        [[ -n "$why" ]] || rc=4   # 까닭이 없으면 견주지 않은 것이다 — 같다고 보지 않는다
+    fi
     case "$rc" in
-        0) log_info "임베딩 주·예비 서버가 같은 모델입니다 ($why)" >&2 ;;
-        3) log_warn "임베딩 주·예비 서버의 벡터가 다릅니다 ($why) — 예비를 게이트웨이에 넣지 않습니다. 두 서버가 같은 모델($model)인지 확인하고 다시 실행하세요" >&2
+        0) rm -f "$mark"; log_info "임베딩 주·예비 서버가 같은 모델입니다 ($why)" >&2 ;;
+        3) printf '%s\n' "$pair" > "$mark" || true
+           log_warn "임베딩 주·예비 서버의 벡터가 다릅니다 ($why) — 예비를 게이트웨이에 넣지 않습니다. 두 서버가 같은 모델($model)인지 확인하고 다시 실행하세요" >&2
            printf 'BGE_STANDBY_API_BASE' ;;
-        *) log_warn "임베딩 주·예비 서버를 견주지 못했습니다 (${why:-실행 실패}) — 예비를 그대로 넣습니다. 두 서버가 모두 답할 때 'omk env start' 로 다시 견주세요" >&2 ;;
+        *) if [[ "$(cat "$mark" 2>/dev/null)" == "$pair" ]]; then
+               log_warn "임베딩 주·예비 서버를 견주지 못했습니다 (${why:-실행 실패}) — 앞서 벡터가 달라 뺀 예비라 계속 빼 둡니다. 두 서버가 모두 답할 때 'omk env start' 로 다시 견주세요" >&2
+               printf 'BGE_STANDBY_API_BASE'
+           else
+               log_warn "임베딩 주·예비 서버를 견주지 못했습니다 (${why:-실행 실패}) — 예비를 그대로 넣습니다. 두 서버가 모두 답할 때 'omk env start' 로 다시 견주세요" >&2
+           fi ;;
     esac
 }
 litellm_render_config() { # $1=레포 config $2=litellm.env $3=출력 [$4=값이 있어도 뺄 이름]
@@ -1434,7 +1447,10 @@ litellm_render_config() { # $1=레포 config $2=litellm.env $3=출력 [$4=값이
         log_err "OMK_UPSTREAM_MODEL 을 게이트웨이에 반영할 수 없습니다 — $why ($2)"; return 1
     fi
     [[ "$dgx" != "$OMK_DGX_LEGACY_MODEL" ]] || dgx=""
-    awk -v m="$model" -v d="$dgx" -v legacy="$OMK_DGX_LEGACY_MODEL" -v absent="$(litellm_absent_envs "$1" "$2")${4:+$4 }" '
+    # 만들다 멈추거나 끊겨도 쓰던 config 는 그대로고 임시 파일도 남지 않는다 — 이름은 실행마다 다르다(동시에 만들어도 섞이지 않는다)
+    ( tmp="$(mktemp "$3.XXXXXX")" || exit 1
+      trap 'rm -f "$tmp"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
+      awk -v m="$model" -v d="$dgx" -v legacy="$OMK_DGX_LEGACY_MODEL" -v absent="$(litellm_absent_envs "$1" "$2")${4:+$4 }" '
         $1 == "#" && $2 == "omk:only-if-env" { drop = index(absent, " " $3 " ") > 0 }
         /^[[:space:]]*$/ { drop = 0 }
         drop { next }
@@ -1457,8 +1473,7 @@ litellm_render_config() { # $1=레포 config $2=litellm.env $3=출력 [$4=값이
                 print "      api_base: os.environ/QWEN_VLLM_API_BASE"
                 print "      api_key: os.environ/VLLM_API_KEY"
             }
-            done = 1 }' "$1" > "$3.tmp" && mv "$3.tmp" "$3" && return 0
-    rm -f "$3.tmp"; return 1   # 만들다 멈춰도 쓰던 config 는 그대로다
+            done = 1 }' "$1" > "$tmp" && mv "$tmp" "$3" )
 }
 # 손으로 고친 litellm.env 를 config 사본에 반영한다('env start') — 넣는 항목이 값의 유무에 달렸다. 실패하면 기존 사본을 그대로 쓴다.
 litellm_rerender() { # $1=env $2=llm dir
