@@ -159,7 +159,8 @@ export function toEvaluationRow(r: RsiEvaluationDbRow): RsiEvaluationRow {
         modelId: String(r.model_id), modelVersion: String(r.model_version), seed: Number(r.seed), repeats: Number(r.repeats), budgetTokens: Number(r.budget_tokens),
         gitHash: r.git_hash === null ? null : String(r.git_hash), status: r.status as RsiEvaluationStatus, statusReason: r.status_reason as string | null, spentTokens: Number(r.spent_tokens),
         metrics: r.status === 'completed'
-            ? Object.fromEntries(METRIC_COLUMNS.map(([key, col]) => [key, key === 'verdict' ? r[col] : Number(r[col])])) as unknown as RsiEvaluationMetrics
+            // 빈 값은 0 이 아니라 모르는 것이다 — 0 으로 읽으면 구간에 너비가 없거나 안전 위반이 늘지 않은 것이 된다
+            ? Object.fromEntries(METRIC_COLUMNS.map(([key, col]) => [key, key === 'verdict' ? r[col] : Number(r[col] ?? NaN)])) as unknown as RsiEvaluationMetrics
             : null,
         caseResults: Array.isArray(r.case_results) ? r.case_results as unknown as RsiEvaluationRow['caseResults'] : [],
         startedAt: (r.started_at as Date).toISOString(),
