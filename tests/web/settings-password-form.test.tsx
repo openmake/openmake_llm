@@ -71,6 +71,8 @@ async function mount(get: Reply, puts: Reply[] = []) {
 test('비밀번호가 있는 계정은 종전대로 현재 비밀번호를 묻는다', async () => {
   const h = await mount(options(true), [saved]);
   try {
+    // 서버가 저장할 때 보는 규칙을 모두 미리 알린다(AuthService 의 비밀번호 규칙)
+    for (const rule of ['8자 이상', '대문자', '소문자', '숫자', '특수문자']) assert.ok(document.body.textContent!.includes(rule), rule);
     assert.ok(h.link(t.verify) === undefined);
     await h.type(t.new, NEW);
     await h.type(t.confirm, NEW);

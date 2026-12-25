@@ -243,7 +243,7 @@
     "password": {
       "current": "Aktuelles Passwort",
       "new": "Neues Passwort",
-      "newHint": "8 Zeichen oder mehr",
+      "newHint": "8 Zeichen oder mehr, davon mindestens ein Großbuchstabe, ein Kleinbuchstabe, eine Ziffer und ein Sonderzeichen",
       "confirm": "Neues Passwort bestätigen",
       "mismatch": "Die neuen Passwörter stimmen nicht überein.",
       "tooShort": "Das neue Passwort muss mindestens 8 Zeichen lang sein.",
@@ -4656,7 +4656,9 @@
       "scopeType": "Art des Geltungsbereichs",
       "scopeHint": {
         "agent": "Agenten-ID. Gilt nur für Anfragen, die dieser Agent bearbeitet.",
-        "model": "Modellname. Gilt nur, wenn dieses Modell antwortet."
+        "model": "Modellname. Gilt nur, wenn dieses Modell antwortet. Ein Name bis vor einen Punkt oder Bindestrich passt auf die ganze Modellfamilie (qwen3 passt auch auf qwen3.6-35b). Nur ein Anbietername oder ein Tag wie latest passt auf alle Modelle, die ihn enthalten.",
+        "codeAgent": "build oder plan. Der Code-Agent hat nur diese beiden Agentennamen. Mit einem anderen Namen gilt die Anweisung für niemanden.",
+        "codeAgentModel": "Geben Sie die ID genau so ein, wie GET /api/v1/models sie liefert. Ein Servermodell mit vorangestelltem local-llm: passt nicht. Client 0.10.0 wendet Anweisungen nur bei exakt gleichem Namen an. In späteren Versionen passt ein Name bis vor einen Punkt oder Bindestrich auf die ganze Modellfamilie (qwen3 passt auch auf qwen3.6-35b), und nur ein Anbietername oder ein Tag wie latest passt auf alle Modelle, die ihn enthalten."
       },
       "target": "Tool-Name",
       "targetHint": "Geben Sie den genauen Namen des einen Tools ein, um das es geht. Er wird dem Hinweis vorangestellt und zählt zur Länge.",
