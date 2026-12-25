@@ -142,6 +142,8 @@ export const coreSchemas = {
                 type: 'string', enum: ['chat', 'embedding', 'capability'],
                 description: '서버 모델(local-llm)의 갈래 — 대화·임베딩·기능 전용(음악·이미지 등). 외부 모델과 옛 서버에는 없다',
             },
+            chatCapable: { type: 'boolean', description: '채팅에 쓸 수 있다 — `chatOnly=1` 이 남기는 모델. 옛 서버에는 없다' },
+            roleAssignable: { type: 'boolean', description: '대화형 자리(역할·커스텀 에이전트)에 배정할 수 있다 — `usableOnly=1` 이 남기는 모델. 옛 서버에는 없다' },
             capabilities: { $ref: '#/components/schemas/ModelCapabilities' },
             available: { type: 'boolean', description: 'startup probe 결과 — false 면 UI dimmed' },
             unavailableReason: { type: 'string', description: '비가용 사유의 글 — 한국어이거나 게이트웨이의 원문이다. 화면은 unavailableCode 로 제 언어의 글을 만든다' },

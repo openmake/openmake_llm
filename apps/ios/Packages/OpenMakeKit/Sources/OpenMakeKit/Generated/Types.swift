@@ -1101,6 +1101,14 @@ public enum Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ModelEntry/kind`.
             public var kind: Components.Schemas.ModelEntry.kindPayload?
+            /// 채팅에 쓸 수 있다 — `chatOnly=1` 이 남기는 모델. 옛 서버에는 없다
+            ///
+            /// - Remark: Generated from `#/components/schemas/ModelEntry/chatCapable`.
+            public var chatCapable: Swift.Bool?
+            /// 대화형 자리(역할·커스텀 에이전트)에 배정할 수 있다 — `usableOnly=1` 이 남기는 모델. 옛 서버에는 없다
+            ///
+            /// - Remark: Generated from `#/components/schemas/ModelEntry/roleAssignable`.
+            public var roleAssignable: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ModelEntry/capabilities`.
             public var capabilities: Components.Schemas.ModelCapabilities
             /// startup probe 결과 — false 면 UI dimmed
@@ -1150,6 +1158,8 @@ public enum Components {
             ///   - description:
             ///   - provider:
             ///   - kind: 서버 모델(local-llm)의 갈래 — 대화·임베딩·기능 전용(음악·이미지 등). 외부 모델과 옛 서버에는 없다
+            ///   - chatCapable: 채팅에 쓸 수 있다 — `chatOnly=1` 이 남기는 모델. 옛 서버에는 없다
+            ///   - roleAssignable: 대화형 자리(역할·커스텀 에이전트)에 배정할 수 있다 — `usableOnly=1` 이 남기는 모델. 옛 서버에는 없다
             ///   - capabilities:
             ///   - available: startup probe 결과 — false 면 UI dimmed
             ///   - unavailableReason: 비가용 사유의 글 — 한국어이거나 게이트웨이의 원문이다. 화면은 unavailableCode 로 제 언어의 글을 만든다
@@ -1162,6 +1172,8 @@ public enum Components {
                 description: Swift.String,
                 provider: Swift.String,
                 kind: Components.Schemas.ModelEntry.kindPayload? = nil,
+                chatCapable: Swift.Bool? = nil,
+                roleAssignable: Swift.Bool? = nil,
                 capabilities: Components.Schemas.ModelCapabilities,
                 available: Swift.Bool? = nil,
                 unavailableReason: Swift.String? = nil,
@@ -1174,6 +1186,8 @@ public enum Components {
                 self.description = description
                 self.provider = provider
                 self.kind = kind
+                self.chatCapable = chatCapable
+                self.roleAssignable = roleAssignable
                 self.capabilities = capabilities
                 self.available = available
                 self.unavailableReason = unavailableReason
@@ -1187,6 +1201,8 @@ public enum Components {
                 case description
                 case provider
                 case kind
+                case chatCapable
+                case roleAssignable
                 case capabilities
                 case available
                 case unavailableReason
@@ -8001,16 +8017,40 @@ public enum Operations {
                 @frozen public enum usableOnlyPayload: String, Codable, Hashable, Sendable, CaseIterable {
                     case _1 = "1"
                 }
-                /// 1 이면 역할 배정 가능(streaming+toolCalling) 모델만 반환
+                /// 1 이면 대화형 자리에 배정할 수 있는 모델(`roleAssignable`)만 — 채팅에 쓸 수 없는 것과 소형 모델을 뺀다
                 ///
                 /// - Remark: Generated from `#/paths/api/models/GET/query/usableOnly`.
                 public var usableOnly: Operations.get_sol_api_sol_models.Input.Query.usableOnlyPayload?
+                /// - Remark: Generated from `#/paths/api/models/GET/query/chatOnly`.
+                @frozen public enum chatOnlyPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case _1 = "1"
+                }
+                /// 1 이면 채팅에 쓸 수 있는 모델(`chatCapable`)만. `usableOnly` 와 함께 주면 `usableOnly` 를 따른다
+                ///
+                /// - Remark: Generated from `#/paths/api/models/GET/query/chatOnly`.
+                public var chatOnly: Operations.get_sol_api_sol_models.Input.Query.chatOnlyPayload?
+                /// - Remark: Generated from `#/paths/api/models/GET/query/fields`.
+                @frozen public enum fieldsPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case basic = "basic"
+                }
+                /// `basic` 이면 모델마다 `description`·`capabilities`·`pricing` 을 뺀다. 이 스키마로 해석하는 클라이언트는 쓰지 않는다(앞의 둘이 필수 필드다)
+                ///
+                /// - Remark: Generated from `#/paths/api/models/GET/query/fields`.
+                public var fields: Operations.get_sol_api_sol_models.Input.Query.fieldsPayload?
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
-                ///   - usableOnly: 1 이면 역할 배정 가능(streaming+toolCalling) 모델만 반환
-                public init(usableOnly: Operations.get_sol_api_sol_models.Input.Query.usableOnlyPayload? = nil) {
+                ///   - usableOnly: 1 이면 대화형 자리에 배정할 수 있는 모델(`roleAssignable`)만 — 채팅에 쓸 수 없는 것과 소형 모델을 뺀다
+                ///   - chatOnly: 1 이면 채팅에 쓸 수 있는 모델(`chatCapable`)만. `usableOnly` 와 함께 주면 `usableOnly` 를 따른다
+                ///   - fields: `basic` 이면 모델마다 `description`·`capabilities`·`pricing` 을 뺀다. 이 스키마로 해석하는 클라이언트는 쓰지 않는다(앞의 둘이 필수 필드다)
+                public init(
+                    usableOnly: Operations.get_sol_api_sol_models.Input.Query.usableOnlyPayload? = nil,
+                    chatOnly: Operations.get_sol_api_sol_models.Input.Query.chatOnlyPayload? = nil,
+                    fields: Operations.get_sol_api_sol_models.Input.Query.fieldsPayload? = nil
+                ) {
                     self.usableOnly = usableOnly
+                    self.chatOnly = chatOnly
+                    self.fields = fields
                 }
             }
             public var query: Operations.get_sol_api_sol_models.Input.Query
