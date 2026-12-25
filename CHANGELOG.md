@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.221.1](https://github.com/openmake/openmake_llm/compare/v1.221.0...v1.221.1) (2026-12-25)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 작업 도구 선별이 막힌 임베딩 모델을 되풀이해 부르지 않고, 개인 MCP 서버가 없는 것을 설정 오류로 알리지 않는다 ([b32d960](https://github.com/openmake/openmake_llm/commit/b32d960469f4dc8ac16061f3f0a0439b6158d91c))
+* **agent-task:** 작업 도구의 낱말 선별이 영어 목표를 종전대로 고르고, 흔한 한국어 낱말만으로 예산을 채우지 않는다 ([bdddd0e](https://github.com/openmake/openmake_llm/commit/bdddd0eae5c1682a6566159353a90105ad569e7c))
+
 ## [1.221.0](https://github.com/openmake/openmake_llm/compare/v1.220.2...v1.221.0) (2026-12-25)
 
 
