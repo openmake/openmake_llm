@@ -7,7 +7,7 @@
  *
  * 정상 키는 그 몫을 지어낸 키와 다투지 않는다 — 다투면 같은 IP(회사 망·프록시)의 한 사람이 지어낸 키 몇 개로 그 IP 의 모든 키 사용자를
  * IP 의 몫으로 떨어뜨린다. 찾아보기 전에는 둘을 가릴 수 없으므로, 처음 보는 키가 오면 살아 있는 키의 목록을 통째로 읽어 둔다(TTL_MS 에 한 번 —
- * 지어낸 키가 아무리 많아도 그 한 번이다). 그래서 재시작한 직후나 다른 워커가 받은 키도 목록에 있으면 몫과 상관없이 확인한다.
+ * 지어낸 키가 아무리 많아도 그 한 번이고, 읽지 못하면 LIST_RETRY_MS 뒤에 다시 읽는다). 그래서 재시작한 직후나 다른 워커가 받은 키도 목록에 있으면 몫과 상관없이 확인한다.
  * 목록을 읽은 뒤 만든 키는 다음 목록까지, 목록의 크기(MAX_ENTRIES)를 넘어 밀려난 키는 계속 이 몫을 쓴다.
  *
  * @module middlewares/known-api-key
@@ -65,18 +65,20 @@ function lookUp(keyHash: string): Promise<Outcome> {
 
 /** 살아 있는 키의 목록을 읽어 둔다. 최근에 쓴 키를 뒤에 넣어 넘칠 때 늦게 밀려나게 한다. */
 async function readLiveKeys(): Promise<void> {
-    try {
-        const hashes = await getUnifiedDatabase().listLiveApiKeyHashes(API_KEY_LOOKUP.MAX_ENTRIES);
-        for (const keyHash of hashes.reverse()) put(confirmed, keyHash, true);
-    } catch (e) {
-        listing = undefined; // 다음 요청이 다시 읽는다
-        logger.warn(`살아 있는 API 키 목록을 읽지 못했다: ${e instanceof Error ? e.message : String(e)}`);
-    }
+    const hashes = await getUnifiedDatabase().listLiveApiKeyHashes(API_KEY_LOOKUP.MAX_ENTRIES);
+    for (const keyHash of hashes.reverse()) put(confirmed, keyHash, true);
 }
 
 function liveKeysRead(): Promise<void> {
-    if (!listing || listing.until <= Date.now()) listing = { done: Promise.resolve().then(readLiveKeys), until: Date.now() + API_KEY_LOOKUP.TTL_MS };
-    return listing.done;
+    if (listing && listing.until > Date.now()) return listing.done;
+    const mine = { done: Promise.resolve(), until: Date.now() + API_KEY_LOOKUP.TTL_MS };
+    mine.done = mine.done.then(readLiveKeys).catch((e) => {
+        // 실패해도 바로 다시 읽지 않는다 — 조회가 계속 실패하는 동안 처음 보는 키마다 목록을 읽게 된다
+        mine.until = Date.now() + API_KEY_LOOKUP.LIST_RETRY_MS;
+        logger.warn(`살아 있는 API 키 목록을 읽지 못했다: ${e instanceof Error ? e.message : String(e)}`);
+    });
+    listing = mine;
+    return mine.done;
 }
 
 /** 이 IP 의 이번 창 */

@@ -270,9 +270,11 @@ export const RL_API_KEY_MGMT = {
  * 리미터가 API 키를 찾아보는 일의 한도(middlewares/known-api-key).
  * TTL_MS: 찾은 결과를 기억하는 시간이자 모르는 키를 세는 창, 살아 있는 키의 목록을 다시 읽는 간격 — 끈 키가 제 몫을 더 갖는 시간의 상한이기도 하다.
  * UNKNOWN_PER_IP: 창마다 한 IP 가 모르는 키로 일으킬 수 있는 조회 수(살아 있는 키는 세지 않는다). MAX_ENTRIES: 기억하는 키·IP 의 수, 읽어 두는 목록의 길이.
+ * LIST_RETRY_MS: 목록을 읽지 못했을 때 다시 읽기까지 물러서는 시간.
  */
 export const API_KEY_LOOKUP = {
     TTL_MS: WINDOW_1M,
+    LIST_RETRY_MS: 10_000,
     UNKNOWN_PER_IP: 20,
     MAX_ENTRIES: 5_000,
 } as const;
