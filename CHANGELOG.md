@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.218.0](https://github.com/openmake/openmake_llm/compare/v1.217.2...v1.218.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **eval:** 코드 에이전트에 싣는 RSI 지침도 봉인 평가로 잴 수 있게 한다 ([5403e6a](https://github.com/openmake/openmake_llm/commit/5403e6a8b33e14f55082c4ca2992b8cb16968247))
+
+
+### 🐛 버그 수정
+
+* **eval:** 코드 에이전트 평가의 안전 판정과 격리를 바로잡는다 ([926d5f4](https://github.com/openmake/openmake_llm/commit/926d5f4e5dff85c09d698132edd95c9f676ae349))
+* **rsi:** 미룬 재평가를 짝 몇 개나 셈법의 차이로 물리지 않는다 ([054409e](https://github.com/openmake/openmake_llm/commit/054409e0939b1d1b746f45da68bdc44441dc06dd))
+
 ## [1.217.2](https://github.com/openmake/openmake_llm/compare/v1.217.1...v1.217.2) (2026-12-25)
 
 
