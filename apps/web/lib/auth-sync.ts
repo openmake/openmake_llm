@@ -86,16 +86,17 @@ export async function syncAuthFromServer(): Promise<boolean> {
  * 그대로 게스트로 굳어, 서버가 뜨는 도중 열린(다시 로드된) 탭이 쿠키가 멀쩡한데도 "로그인 안 됨"으로 남았다
  * (2026-10-03 재현: 재기동 중 /api/auth/me 프록시 실패 → 새로고침해야 풀림).
  */
-let retryAttempt = 0;
+/** 몰려서 막힌 것(429)과 서버 오류는 따로 센다 — 오래 막혀 있던 뒤에 난 서버 오류도 처음부터 다시 시도한다 */
+const attempts = { busy: 0, failed: 0 };
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** @param askedMs 서버가 기다리라고 한 시간(ms) — 있으면 그 뒤에 묻고, 횟수를 다 썼어도 멈추지 않는다. @returns 다시 묻기로 했는가 */
-function scheduleRetry(askedMs = 0): boolean {
+function scheduleRetry(kind: keyof typeof attempts, askedMs = 0): boolean {
   if (retryTimer) return true;
-  if (askedMs <= 0 && retryAttempt >= CLIENT_TIMING.AUTH_SYNC_RETRY_LIMIT) return false;
-  const backoff = Math.min(CLIENT_TIMING.AUTH_SYNC_RETRY_BASE_MS * 2 ** retryAttempt, CLIENT_TIMING.AUTH_SYNC_RETRY_MAX_MS);
+  if (askedMs <= 0 && attempts[kind] >= CLIENT_TIMING.AUTH_SYNC_RETRY_LIMIT) return false;
+  const backoff = Math.min(CLIENT_TIMING.AUTH_SYNC_RETRY_BASE_MS * 2 ** attempts[kind], CLIENT_TIMING.AUTH_SYNC_RETRY_MAX_MS);
   const delay = Math.max(backoff, Math.min(askedMs, CLIENT_TIMING.AUTH_SYNC_BUSY_MAX_MS));
-  retryAttempt += 1;
+  attempts[kind] += 1;
   retryTimer = setTimeout(() => {
     retryTimer = null;
     void syncAuthFromServer();
@@ -103,16 +104,16 @@ function scheduleRetry(askedMs = 0): boolean {
   return true;
 }
 
-/** 429 가 알려 준 기다릴 시간(ms). 알려 주지 않았으면 0 */
+/** 429 가 알려 준 기다릴 시간(ms) — 앞단 프록시가 낸 것은 본문이 없어 머리말을 본다. 알려 주지 않았으면 0 */
 function askedWaitMs(e: ApiError): number {
   const seconds = Number(codedServerText(e, () => true).params?.retryAfter);
-  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : e.retryAfterMs ?? 0;
 }
 
 async function syncAuthInner(): Promise<boolean> {
   try {
     const signedIn = await syncAuthOnce();
-    retryAttempt = 0; // 서버가 답했다(로그인이든 게스트든) — 다음 장애 때 처음부터 다시 센다
+    attempts.busy = attempts.failed = 0; // 서버가 답했다(로그인이든 게스트든) — 다음 장애 때 처음부터 다시 센다
     useAppStore.getState().setAuthBusy(false);
     return signedIn;
   } catch (e) {
@@ -122,7 +123,7 @@ async function syncAuthInner(): Promise<boolean> {
     const { auth, setAuthBusy } = useAppStore.getState();
     if (e instanceof ApiError && e.status === 429) {
       // 누구인지 답하지 않은 것이지 손님이라고 한 것이 아니다 — 아는 사람은 그대로 두고, 모르면 모른다고 보인다
-      setAuthBusy(scheduleRetry(askedWaitMs(e)) && !auth.currentUser);
+      setAuthBusy(scheduleRetry("busy", askedWaitMs(e)) && !auth.currentUser);
       return false;
     }
     if (e instanceof ApiError && e.status === 401) {
@@ -131,7 +132,7 @@ async function syncAuthInner(): Promise<boolean> {
       if (auth.currentUser) useAppStore.getState().setAuth({ currentUser: null, isGuestMode: true });
     } else if (!(e instanceof ApiError) || e.status >= 500) {
       // 더 묻지 않기로 했으면 "다시 확인합니다" 라고 하지 않는다
-      if (!scheduleRetry()) setAuthBusy(false);
+      if (!scheduleRetry("failed")) setAuthBusy(false);
     }
     gaSetVisitor(null, "guest");
     return false;

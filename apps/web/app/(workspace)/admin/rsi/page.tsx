@@ -14,6 +14,7 @@ import { Power, RefreshCw } from "lucide-react";
 import { Button, PageBody, PageHeader } from "@/components/ui/primitives";
 import { AdminTabs } from "@/components/hub-tabs";
 import { CandidateQueue } from "@/components/admin/rsi/candidate-queue";
+import { useDecisionDeadlines } from "@/components/admin/rsi/deciding";
 import { KillSwitchCard } from "@/components/admin/rsi/kill-switch-card";
 import { RsiLoading } from "@/components/admin/rsi/rsi-ui";
 import { SameModelNotice } from "@/components/admin/rsi/same-model-notice";
@@ -45,6 +46,7 @@ function RsiScreen() {
   const params = useSearchParams();
   const client = useQueryClient();
   const fetching = useIsFetching({ queryKey: rsiKeys.all }) > 0;
+  useDecisionDeadlines();
   const candidate = params?.get("candidate") ?? null;
   const asked = params?.get("view");
   const view: View = VIEWS.find((v) => v === asked) ?? "queue";
