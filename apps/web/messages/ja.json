@@ -4227,6 +4227,42 @@
     "embedUserOption": "グローバル割り当てを使用",
     "embedGlobalResetLabel": "埋め込みの割り当てを解除",
     "embedUserResetLabel": "グローバルの埋め込み割り当てを使用",
+    "embedStatus": {
+      "scope": "ツール選択・検索順",
+      "state": {
+        "unknown": "記録なし",
+        "ok": "正常",
+        "blocked": "プロバイダーが拒否",
+        "resting": "休止中",
+        "failed": "直近の呼び出しに失敗",
+        "filling": "ツール一覧を準備中",
+        "budget_exhausted": "1日の準備上限",
+        "too_large": "ツールが多すぎます"
+      },
+      "detail": {
+        "unknown": "最近このモデルは呼び出されていません。",
+        "ok": "直近の呼び出しは成功しました。",
+        "budget_exhausted": "残りの呼び出し回数では一覧を準備しきれないため、ツールをキーワードで選びます。",
+        "too_large": "サーバーが準備できる数よりツールが多いため、キーワードで選びます。"
+      },
+      "why": {
+        "key_rejected": "プロバイダーが API キーを拒否しました。キーを確認してください。",
+        "forbidden": "プロバイダーがこのモデルの利用を許可していません。API キーとモデルの利用権限を確認してください。",
+        "not_found": "プロバイダーにこのモデルが見つかりませんでした。別のモデルを選んでください。",
+        "rate_limited": "プロバイダーの呼び出し上限に達しました。",
+        "timeout": "モデルが時間内に応答しませんでした。",
+        "upstream_error": "プロバイダー側でエラーが発生しました。",
+        "server_model": "サーバーのモデルを使用できません。管理者に知らせてください。",
+        "other": "モデルを呼び出せませんでした。"
+      },
+      "since": "{time}から失敗しています。",
+      "until": "{time}まで呼び出しません。",
+      "retry": "次に使うときに再度呼び出します。",
+      "fill": "ツール {total, number} 件のうち {done, number} 件が準備できました。",
+      "budget": "1日 {limit, number} 回のうち {used, number} 回を使いました。",
+      "budgetReset": "{time}から準備を再開できます。",
+      "openKeys": "プロバイダーキーの設定へ"
+    },
     "notInList": "（一覧にありません）",
     "paramsApply": "パラメータ適用",
     "paramsHint": "provider 規格のパラメータ — 空欄で既定値",

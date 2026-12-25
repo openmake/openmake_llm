@@ -4227,6 +4227,42 @@
     "embedUserOption": "Globale Zuweisung verwenden",
     "embedGlobalResetLabel": "Embedding-Zuweisung aufheben",
     "embedUserResetLabel": "Globale Embedding-Zuweisung verwenden",
+    "embedStatus": {
+      "scope": "Werkzeugauswahl und Suchreihenfolge",
+      "state": {
+        "unknown": "Kein Eintrag",
+        "ok": "In Ordnung",
+        "blocked": "Vom Anbieter abgelehnt",
+        "resting": "Pausiert",
+        "failed": "Letzter Aufruf fehlgeschlagen",
+        "filling": "Werkzeugliste wird vorbereitet",
+        "budget_exhausted": "Tageslimit für die Vorbereitung",
+        "too_large": "Zu viele Werkzeuge"
+      },
+      "detail": {
+        "unknown": "Dieses Modell wurde zuletzt nicht aufgerufen.",
+        "ok": "Der letzte Aufruf war erfolgreich.",
+        "budget_exhausted": "Die verbleibenden Aufrufe reichen nicht für die ganze Liste; Werkzeuge werden nach Stichwörtern gewählt.",
+        "too_large": "Es gibt mehr Werkzeuge, als der Server vorbereiten kann; sie werden nach Stichwörtern gewählt."
+      },
+      "why": {
+        "key_rejected": "Der Anbieter hat den API-Schlüssel abgelehnt. Bitte den Schlüssel prüfen.",
+        "forbidden": "Der Anbieter erlaubt den Zugriff auf dieses Modell nicht. Bitte API-Schlüssel und Berechtigungen prüfen.",
+        "not_found": "Der Anbieter hat dieses Modell nicht gefunden. Bitte ein anderes Modell wählen.",
+        "rate_limited": "Das Aufruflimit des Anbieters ist erreicht.",
+        "timeout": "Das Modell hat nicht rechtzeitig geantwortet.",
+        "upstream_error": "Beim Anbieter ist ein Fehler aufgetreten.",
+        "server_model": "Das Modell des Servers kann nicht verwendet werden. Bitte dem Administrator melden.",
+        "other": "Das Modell konnte nicht aufgerufen werden."
+      },
+      "since": "Schlägt fehl seit: {time}.",
+      "until": "Keine Aufrufe bis: {time}.",
+      "retry": "Bei der nächsten Verwendung wird es erneut aufgerufen.",
+      "fill": "{done, number} von {total, number} Werkzeugen sind bereit.",
+      "budget": "{used, number} von {limit, number} täglichen Aufrufen sind verbraucht.",
+      "budgetReset": "Vorbereitung wieder möglich ab: {time}.",
+      "openKeys": "Zu den Anbieterschlüsseln"
+    },
     "notInList": "(nicht in der Liste)",
     "paramsApply": "Parameter anwenden",
     "paramsHint": "Provider-spezifische Parameter — leer lassen für Standard",
