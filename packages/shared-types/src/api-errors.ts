@@ -83,12 +83,12 @@ export interface ApiErrorReasonDetails {
 export interface McpConnectFailureDetails {
   /** 원인의 갈래(`auth_required`, `timeout`, `process_exited` 등) — MCP 서버 목록의 연결 오류 코드와 같다 */
   connectCode: string;
-  /** 상대가 준 글(`error.message` 에 든 것과 같다). 준 것이 없으면 생략 */
+  /** 상대가 준 글(`error.message` 에 든 것과 같다). 준 것이 없으면 생략. 연결 전에 우리 서버의 설정이 잘못된 것을 알았으면 그 진단(한국어)이다 */
   detail?: string;
 }
 
 /** `MCP_CATALOG_INVALID`(카탈로그에 넣을 내용이 형식에 맞지 않음)의 `error.details` */
 export interface McpCatalogInvalidDetails {
-  /** 어느 값이 어떻게 틀렸는지 — 검증기의 글 */
+  /** 어느 값이 어떻게 틀렸는지 — 검증기의 글(규칙에 따라 한국어일 수 있다) */
   detail: string;
 }

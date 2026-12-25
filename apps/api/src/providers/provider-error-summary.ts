@@ -9,6 +9,18 @@ import {
     PROVIDER_ERROR_WORD_BACKTRACK_CHARS,
 } from '../config/provider-error-display';
 import { redactSecrets } from '../utils/redact';
+import { ProviderError } from './provider-errors';
+
+/**
+ * PURE: 공급자가 준 글만 — 분류하며 앞에 붙인 우리 말("OpenAI 호환 인증 실패: ")은 뺀다. 다른 언어의 화면이 제 글에 끼울 값이다.
+ * 공급자의 글 없이 우리가 지은 오류(재로그인 안내 등)면 ''.
+ */
+export function upstreamErrorText(err: unknown): string {
+    const textOf = (e: unknown) => (e instanceof Error ? e.message : String(e ?? ''));
+    if (!(err instanceof ProviderError)) return textOf(err);
+    const upstream = textOf(err.cause);
+    return err.message.endsWith(upstream) ? upstream : '';
+}
 
 /** 게이트웨이 표시를 걷고 자격증명을 가린 뒤 상한까지 싣는다. 잘리면 낱말 경계에서 끊고 `…` 로 알린다 */
 export function summarizeProviderError(message: string): string {
