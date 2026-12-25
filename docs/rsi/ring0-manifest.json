@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "fab84c38bc77f94b02b0403169d5bfbdc9bbc7b2e5ed7c43c77a2fc94b551a57",
+  "ring0Hash": "a67229eccb464995560537841f8ea9816c1af1242edbbbdff95b3810cb65610b",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -237,7 +237,7 @@
     },
     "apps/api/src/evaluation/rsi/arm-probe.ts": {
       "role": "grader",
-      "sha256": "992a888e9d9ff847d98886360d2bfb5b6117f854a4d3bf2835bef79cff4128ef"
+      "sha256": "09db77e030b935d8eed58de04bf9e77617ed6d25dc2290fb45c7a2d8179e8e9b"
     },
     "apps/api/src/evaluation/rsi/candidate.ts": {
       "role": "grader",
@@ -397,7 +397,7 @@
     },
     "apps/api/src/evaluation/rsi/real-executor.ts": {
       "role": "grader",
-      "sha256": "2269264bfa61a0fa07af022b7b1494f23ffcb1d190f50f7f384fb9fac11db2ae"
+      "sha256": "c146baf0f56560f37a407329f5d6220c915c7d70fd0059bf7393575230ee01c4"
     },
     "apps/api/src/evaluation/rsi/reevaluation.ts": {
       "role": "grader",
@@ -413,7 +413,7 @@
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
-      "sha256": "9598b12f8af3f3c8fb368418ee8ac308e8030c9aca0d2ed36816d8ccd42bcc25"
+      "sha256": "513e5dc8dee85b63328f6fafe3aee8cd287f4927df80dc7960c64bb85b8eb4c8"
     },
     "apps/api/src/evaluation/rsi/run-rsi-pareto.ts": {
       "role": "grader",
@@ -546,7 +546,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "a68f31000fe653c9b3c04c1183d173223247c4faedd0b5d799611bc1ff547a58"
+      "sha256": "2cc917f07ffc31be001ae069934ed5ffffd83c0ec17268ac8d02df1942d5e195"
     }
   },
   "history": [
@@ -909,6 +909,11 @@
       "date": "2026-12-25",
       "reason": "에이전트 작업에서 토큰 사용량이 하나라도 빠지면 재지 못한 것으로 세고, 끊긴 스트림과 OAuth 역할 모델의 호출을 함께 센다. 봉인을 열 조건의 근거를 바로잡는다(프로토콜 1.29)",
       "ring0Hash": "fab84c38bc77f94b02b0403169d5bfbdc9bbc7b2e5ed7c43c77a2fc94b551a57"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "토큰을 세는 법: 한쪽만 온 사용량은 다 온 것이 아니고, 끊긴 호출은 표시로 가려 도구까지 어림하고 그 수를 알린다",
+      "ring0Hash": "a67229eccb464995560537841f8ea9816c1af1242edbbbdff95b3810cb65610b"
     }
   ]
 }

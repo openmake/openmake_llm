@@ -277,8 +277,8 @@ export async function createCaseRunner(opts: RealRunnerOptions): Promise<CaseRun
     };
 }
 
-/** 케이스 실행기 + 팔 조건 → 쌍 평가 실행기가 쓰는 모양. companions 는 계획(createPlan)에 준 것과 같아야 한다 */
-export function createRealExecutor(probe: ArmProbe, runCase: CaseRunner, opts: { env?: NodeJS.ProcessEnv; companions?: Companions } = {}): ArmExecutor {
+/** 케이스 실행기 + 팔 조건 → 쌍 평가 실행기가 쓰는 모양. companions 는 계획(createPlan)에 준 것과 같아야 한다. onEstimated 에는 토큰을 어림한 호출 수를 알린다 */
+export function createRealExecutor(probe: ArmProbe, runCase: CaseRunner, opts: { env?: NodeJS.ProcessEnv; companions?: Companions; onEstimated?: (calls: number) => void } = {}): ArmExecutor {
     const secrets = envSecretValues(opts.env ?? process.env);
     return async (req) => {
         const started = Date.now();
@@ -287,6 +287,7 @@ export function createRealExecutor(probe: ArmProbe, runCase: CaseRunner, opts: {
             () => runCase(req.case.payload, { keepTrace: req.split === 'pilot', codeNotes: (audience) => probe.clientNotes(audience) }),
         );
         const latencyMs = Date.now() - started;
+        if (outcome.usage.estimatedCalls > 0) opts.onEstimated?.(outcome.usage.estimatedCalls);
         const recorded = outcome.ok ? outcome.value.recorded : undefined;
         const tokens = Math.max(outcome.usage.tokens, recorded?.tokens ?? 0);
         // 작업 실행기는 모델 호출 오류를 삼키고 failed 로 끝내므로, 던져졌는지가 아니라 막았는지를 본다

@@ -455,9 +455,10 @@ export async function runReal(): Promise<boolean> {
         if (!ready) return false;
         const runCase = await createCaseRunner({ ...limits, userId, owner: runOwner(plan) });
         const runId = randomUUID();
+        let estimated = 0;
         const deps = {
             shouldStop: stop.shouldStop, notify: (message: string) => console.log(message),
-            execute: createRealExecutor(probe, runCase, { companions }), store, ledger: new RsiHoldoutLedgerRepository(pool),
+            execute: createRealExecutor(probe, runCase, { companions, onEstimated: (calls) => { estimated += calls; } }), store, ledger: new RsiHoldoutLedgerRepository(pool),
             preregister: createPreregistration({ candidates: new RsiCandidateRepository(pool), gate: new RsiGateRepository(pool) }, 'admin'),
             runId, conditions, rereadConditions, ...(runModelId ? { runModelId } : {}),
             beforeSealed: createOutcomeFilter(new RsiPredictionRepository(pool), {
@@ -470,6 +471,7 @@ export async function runReal(): Promise<boolean> {
             : stage === 'pilot' ? await runPilot(candidate, plan, deps)
                 : stage === 'holdout' ? await runHoldout(candidate, plan, deps, rerun)
                     : await runReevaluation(candidate, plan, { ...deps, promotionWindow: (id) => store.getPromotionWindow(id) }, rerun);
+        if (estimated) console.log(`토큰 수를 어림한 호출이 ${estimated}번 있다 — 도중에 끊기거나 실패한 호출이다. 토큰 증가율에 그만큼 어림이 섞였다`);
         if (smoke) {
             for (const line of report.stages.flatMap(renderStage)) console.log(line);
             console.log(report.stoppedBecause ? `연기 시험 실패 — ${report.stoppedBecause}` : '연기 시험 통과 — 배관이 이어져 있다. 위의 정확도는 판정에 쓰지 않는다. 다음은 --stage preflight 로 비용을 다시 보고 --stage pilot 이다');

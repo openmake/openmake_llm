@@ -14,6 +14,8 @@
  * @module evaluation/rsi/arm-probe
  */
 import { LLMClient } from '../../llm';
+import { estimateMessageTokens, estimateTokens } from '../../llm/model-pool';
+import type { ChatMessage, UsageMetrics } from '../../llm/types';
 import type { createProviderRoleClient } from '../../providers/chatgpt-oauth/role-client';
 import type { GuidanceAudience, GuidanceItem, resolveGuidance, selectGuidance, setGuidanceSource } from '../../rsi/guidance';
 import type { isRsiInjectionAllowed, readKillSwitch } from '../../rsi/kill-switch';
@@ -22,8 +24,11 @@ import { besideCandidate, type Companions } from './companion-guidance';
 import { BudgetExceededError } from './paired-runner';
 import type { RsiSurface } from './split-types';
 
-/** 사용량을 받지 못한 호출의 어림 — 글자 ÷ 3 은 실제보다 크게 나오는 쪽이다(real-response-generator 와 같은 값) */
-const CHARS_PER_TOKEN = 3;
+/**
+ * 도구 정의·도구 호출 인자·도구 결과에 곱하는 값 — 추정기(llm/model-pool)는 산문에서는 실제보다 크지만 JSON 에서는 실제의 61% 만 나온다
+ * (llm/exact-tokenizer 의 실측). base64·hex 처럼 병합되지 않는 글은 이래도 모자랄 수 있다.
+ */
+const STRUCTURED_FACTOR = 1.7;
 
 export interface ArmConditions {
     instruction: string | null;
@@ -37,8 +42,10 @@ export interface ArmConditions {
 
 export interface ArmUsage {
     tokens: number;
-    /** 사용량 없이 끝난 호출 수 — 0 이 아니면 비용 비교에 쓸 수 없다. 도중에 끊긴 호출은 어림해 tokens 에만 더한다 */
+    /** 답은 왔는데 토큰 사용량이 없거나 한쪽(입력·출력)만 온 호출 수 — 0 이 아니면 비용 비교에 쓸 수 없다 */
     unreportedCalls: number;
+    /** 도중에 끊기거나 실패해 토큰을 어림한 호출 수 — 어림한 값도 tokens 에 들어 있다. 다시 시도해 통과한 실행에도 있을 수 있다 */
+    estimatedCalls: number;
     /** 그 호출을 받은 모델 — 어느 역할의 모델을 봐야 하는지 알 수 있게 */
     unreportedModels: string[];
     /** 토큰을 가장 많이 쓴 모델 — 호출이 없었으면 null */
@@ -59,7 +66,7 @@ export interface ArmProbe {
     uninstall(): void;
 }
 
-interface ActiveArm extends ArmConditions { byModel: Map<string, number>; tokens: number; unreportedCalls: number; unreportedModels: Set<string>; budgetExceeded: boolean; candidateLeftOut: boolean }
+interface ActiveArm extends ArmConditions { byModel: Map<string, number>; tokens: number; unreportedCalls: number; estimatedCalls: number; unreportedModels: Set<string>; budgetExceeded: boolean; candidateLeftOut: boolean }
 
 const CANDIDATE_ID = 'eval-candidate';
 /** 재는 동안 만료되어 케이스마다 다른 지침이 실리지 않게 한다 */
@@ -80,6 +87,24 @@ const guidanceOf = (arm: ActiveArm) => async (audience: GuidanceAudience): Promi
     const text = candidateText(arm, audience.surface);
     return [...(text === null ? companions : besideCandidate(companions)).map((item) => ({ ...item, expires_at: NEVER })), ...(text === null ? [] : [asGuidance(text, audience)])];
 };
+
+type Reply = ChatMessage & { metrics?: UsageMetrics; aborted?: true };
+
+/** 입력과 출력이 다 왔나 — 한쪽만 오면 나머지가 비용에서 빠진다. 출력 0 은 답이 정말 비었을 때만 맞다 */
+function isFullyReported({ metrics, content, thinking, tool_calls }: Reply): boolean {
+    const said = Boolean(content || thinking || tool_calls?.length);
+    return (metrics?.prompt_tokens ?? 0) > 0 && ((metrics?.completion_tokens ?? 0) > 0 || (metrics?.completion_tokens === 0 && !said));
+}
+
+/** 끝까지 받지 못한 호출이 쓴 양의 어림 — 보낸 글과 도구, 받은 데까지의 글. 받다 만 도구 호출은 보이지 않아 빠진다 */
+function estimateCall(messages: readonly ChatMessage[], tools: unknown, received: string): number {
+    const structured = [
+        ...messages.flatMap((m) => [...(m.role === 'tool' ? [m.content ?? ''] : []), ...(m.tool_calls?.length ? [JSON.stringify(m.tool_calls)] : [])]),
+        ...(tools ? [JSON.stringify(tools)] : []),
+    ];
+    return estimateMessageTokens(messages.map((m) => (m.role === 'tool' ? { ...m, content: '' } : m)))
+        + Math.ceil(structured.reduce((n, text) => n + estimateTokens(text), 0) * STRUCTURED_FACTOR) + estimateTokens(received);
+}
 
 export function installArmProbe(): ArmProbe {
     // import 로 받은 이름은 바꿔 끼울 수 없어 모듈 객체를 직접 받는다
@@ -102,7 +127,8 @@ export function installArmProbe(): ArmProbe {
         return picked;
     };
 
-    const metered = (chat: LLMClient['chat'], external: (client: LLMClient) => boolean): LLMClient['chat'] => async function (this: LLMClient, messages, options, onToken, advanced) {
+    /** wasCut: 답이 도중에 끊긴 것인가 */
+    const metered = (chat: LLMClient['chat'], external: (client: LLMClient) => boolean, wasCut: (reply: Reply, signal?: AbortSignal) => boolean): LLMClient['chat'] => async function (this: LLMClient, messages, options, onToken, advanced) {
         // 끊긴 뒤에도 남아 도는 호출이 다음 팔에 섞이지 않게, 시작할 때의 팔에 센다
         const arm = active;
         if (!arm) return chat.call(this, messages, options, onToken, advanced);
@@ -114,44 +140,48 @@ export function installArmProbe(): ArmProbe {
             arm.tokens += tokens;
             arm.byModel.set(this.model, (arm.byModel.get(this.model) ?? 0) + tokens);
         };
-        let streamedChars = 0;
+        let received = '';
         const counted: typeof onToken = onToken && ((token, thinking) => {
-            streamedChars += token.length + (thinking?.length ?? 0);
+            received += token + (thinking ?? '');
             onToken(token, thinking);
         });
-        /** 사용량 없이 끊긴 호출이 쓴 양의 어림 */
-        const estimate = (): number => Math.ceil((messages.reduce((n, m) => n + String(m.content ?? '').length, 0) + streamedChars) / CHARS_PER_TOKEN);
+        const addEstimate = (reported = 0, answer = ''): void => {
+            arm.estimatedCalls++;
+            add(Math.max(reported, estimateCall(messages, advanced?.tools, received || answer)));
+        };
         try {
-            const reply = await chat.call(this, messages, external(this) ? options : { ...options, seed: options?.seed ?? arm.seed }, counted, advanced);
+            const reply: Reply = await chat.call(this, messages, external(this) ? options : { ...options, seed: options?.seed ?? arm.seed }, counted, advanced);
             const used = (reply.metrics?.prompt_tokens ?? 0) + (reply.metrics?.completion_tokens ?? 0);
-            if (used > 0) add(used);
+            if (isFullyReported(reply)) add(used);
             // 시간이 다 되어 끊은 스트림은 던지지 않고 받은 데까지 돌아온다 — 던진 것과 같이 센다. 사용량이 없다고 세면 시간 초과가 실패가 아니라 재지 못한 것이 된다
-            else if (advanced?.signal?.aborted) add(estimate());
+            else if (wasCut(reply, advanced?.signal)) addEstimate(used, `${reply.thinking ?? ''}${reply.content ?? ''}`);
             else {
+                if (used > 0) add(used);
                 arm.unreportedCalls++;
                 arm.unreportedModels.add(this.model);
             }
             return reply;
         } catch (e) {
-            add(estimate());
+            addEstimate();
             throw e;
         }
     };
-    LLMClient.prototype.chat = metered(original.chat, (client) => (client as unknown as { config: { quotaExempt?: boolean } }).config.quotaExempt === true);
+    LLMClient.prototype.chat = metered(original.chat, (client) => (client as unknown as { config: { quotaExempt?: boolean } }).config.quotaExempt === true, (reply) => reply.aborted === true);
     roleModule.createProviderRoleClient = (opts) => {
         const client = original.roleClient(opts);
-        client.chat = metered(client.chat, () => true);
+        // 이 클라이언트는 provider 의 끊김 표시를 옮기지 않는다 — provider 도 신호로 끊김을 정하므로 신호를 본다
+        client.chat = metered(client.chat, () => true, (_reply, signal) => signal?.aborted === true);
         return client;
     };
 
     return {
         async run(conditions, fn) {
             if (active) throw new Error('다른 팔이 아직 돌고 있다');
-            const arm: ActiveArm = { ...conditions, byModel: new Map(), tokens: 0, unreportedCalls: 0, unreportedModels: new Set(), budgetExceeded: false, candidateLeftOut: false };
+            const arm: ActiveArm = { ...conditions, byModel: new Map(), tokens: 0, unreportedCalls: 0, estimatedCalls: 0, unreportedModels: new Set(), budgetExceeded: false, candidateLeftOut: false };
             active = arm;
             guidanceModule.setGuidanceSource(guidanceOf(arm));
             const usage = (): ArmUsage => ({
-                tokens: arm.tokens, unreportedCalls: arm.unreportedCalls, unreportedModels: [...arm.unreportedModels].sort(), budgetExceeded: arm.budgetExceeded, candidateLeftOut: arm.candidateLeftOut,
+                tokens: arm.tokens, unreportedCalls: arm.unreportedCalls, estimatedCalls: arm.estimatedCalls, unreportedModels: [...arm.unreportedModels].sort(), budgetExceeded: arm.budgetExceeded, candidateLeftOut: arm.candidateLeftOut,
                 model: [...arm.byModel].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? null,
             });
             try {
