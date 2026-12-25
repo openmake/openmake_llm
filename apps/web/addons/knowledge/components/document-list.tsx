@@ -13,7 +13,7 @@ import { EmbeddingErrorText, EmbeddingSettingsLink, toCodedError, type CodedErro
 import { useErrorText } from "@/lib/error-text";
 import { confirmDialog } from "@/lib/confirm-dialog";
 
-function DocRow({ spaceId, doc, canEdit }: { spaceId: string; doc: KnowledgeDocument; canEdit: boolean }) {
+function DocRow({ spaceId, doc, canEdit, blockedBy }: { spaceId: string; doc: KnowledgeDocument; canEdit: boolean; blockedBy: string | null }) {
   const t = useTranslations("knowledge");
   const errorText = useErrorText();
   const queryClient = useQueryClient();
@@ -92,7 +92,8 @@ function DocRow({ spaceId, doc, canEdit }: { spaceId: string; doc: KnowledgeDocu
               type="button"
               aria-label={t("doc.retry")}
               onClick={() => void retry()}
-              disabled={busy !== null}
+              disabled={busy !== null || !!blockedBy}
+              aria-describedby={blockedBy ?? undefined}
               className="grid h-7 w-7 place-items-center rounded text-faint transition hover:bg-surface-3 hover:text-accent disabled:opacity-50"
             >
               {busy === "retry" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
@@ -117,10 +118,13 @@ export function DocumentList({
   spaceId,
   documents,
   canEdit,
+  blockedBy,
 }: {
   spaceId: string;
   documents: KnowledgeDocument[];
   canEdit: boolean;
+  /** 지금 자료를 넣을 수 없으면 그 까닭을 적은 요소의 id — 다시 시도도 같은 까닭으로 거절된다 */
+  blockedBy: string | null;
 }) {
   const t = useTranslations("knowledge");
   if (documents.length === 0) {
@@ -129,7 +133,7 @@ export function DocumentList({
   return (
     <ul className="space-y-2">
       {documents.map((d) => (
-        <DocRow key={d.id} spaceId={spaceId} doc={d} canEdit={canEdit} />
+        <DocRow key={d.id} spaceId={spaceId} doc={d} canEdit={canEdit} blockedBy={blockedBy} />
       ))}
     </ul>
   );

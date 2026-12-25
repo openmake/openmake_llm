@@ -6,7 +6,8 @@
  */
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { embeddingErrorKey, needsEmbeddingSettings } from "../helpers";
+import { blockedReasonKey, embeddingErrorKey, needsEmbeddingSettings } from "../helpers";
+import { slotAnchorId } from "@/components/settings/model-assignments-constants";
 import type { ErrorTextFn } from "@/lib/error-text";
 
 /** 호출부가 잡은 오류 — api.ts 의 withCode 가 status·code 를 단다 */
@@ -25,22 +26,42 @@ export function toCodedError(e: unknown, fallback: string, text: ErrorTextFn): C
   return { message: fallback };
 }
 
-export function EmbeddingSettingsLink() {
+const UNASSIGNED = "EMBEDDING_UNASSIGNED";
+
+/** 고칠 곳으로 가는 링크 — 미배정이면 모델 배정의 임베딩 자리, 키 문제면 외부 키가 있는 모델 탭 */
+export function EmbeddingSettingsLink({ code, label = "embedding.openSettings", onClick }: { code?: string | null; label?: string; onClick?: () => void }) {
   const t = useTranslations("knowledge");
   return (
-    <Link href="/settings" className="ml-1 font-medium text-accent underline-offset-2 hover:underline">
-      {t("embedding.openSettings")}
+    <Link
+      href={`/settings?tab=model${code === UNASSIGNED ? `#${slotAnchorId("text.embed")}` : ""}`}
+      onClick={onClick}
+      className="ml-1 font-medium text-accent underline-offset-2 hover:underline"
+    >
+      {t(label)}
     </Link>
   );
 }
 
-export function EmbeddingErrorText({ error, className }: { error: CodedError; className?: string }) {
+/** 누르기 전에 보이는 막힌 까닭 — 막은 단추가 `id` 를 aria-describedby 로 가리킨다. `onLeave` 는 링크로 떠날 때(창을 닫는 데 쓴다) */
+export function EmbeddingBlockNotice({ id, code, action, onLeave }: { id: string; code: string; action: "create" | "upload" | "reindex"; onLeave?: () => void }) {
+  const t = useTranslations("knowledge");
+  const key = blockedReasonKey(code);
+  return (
+    <p id={id} data-embedding-block={action} className="rounded-md border border-warn/40 bg-warn-soft/30 px-3 py-2 text-xs text-warn">
+      {t(`embedding.blocked.${action}`, { reason: key ? t(key) : code })}{" "}
+      {/* 이 문구에는 어디서 고치는지가 없어 링크가 길을 적는다 */}
+      {needsEmbeddingSettings(code) && <EmbeddingSettingsLink code={code} label={code === UNASSIGNED ? "embedding.openAssignment" : undefined} onClick={onLeave} />}
+    </p>
+  );
+}
+
+export function EmbeddingErrorText({ error, className, onLeave }: { error: CodedError; className?: string; onLeave?: () => void }) {
   const t = useTranslations("knowledge");
   const key = embeddingErrorKey(error.code);
   return (
     <p className={className ?? "text-xs text-danger"}>
       {key ? t(key) : error.message}
-      {needsEmbeddingSettings(error.code) && <EmbeddingSettingsLink />}
+      {needsEmbeddingSettings(error.code) && <EmbeddingSettingsLink code={error.code} onClick={onLeave} />}
     </p>
   );
 }

@@ -32,7 +32,9 @@ import {
   LOCAL_MODEL_PREFIX,
   PARAM_VALUE_MAX_CHARS,
   SELECT_MIN_WIDTH_CLASS,
+  slotAnchorId,
 } from "./model-assignments-constants";
+import { useSlotAnchor } from "./use-slot-anchor";
 import { useErrorText } from "@/lib/error-text";
 import { RoleModelFallbackRow } from "./role-model-fallback-row";
 
@@ -85,6 +87,7 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
   // 슬롯별 params 초안 — 사용자가 고친 값만 둔다(보여 줄 값 = 초안 ?? 서버 값). 배경 다시 읽기가 입력을 날리지 않고,
   // 저장 성공 뒤 그 슬롯의 초안만 지운다.
   const [paramDrafts, setParamDrafts] = useState<Record<string, Record<string, string>>>({});
+  useSlotAnchor(!!data);
 
   const assignments = useMemo(
     () => new Map((data?.assignments ?? []).map((a) => [a.slot, a])),
@@ -289,7 +292,7 @@ function SlotRow({
     <div className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium">{label}</span>
+          <span id={slotAnchorId(slot.id)} className="text-sm font-medium">{label}</span>
           {assigned !== DEFAULT_VALUE && (
             <Badge tone="accent" className="shrink-0 whitespace-nowrap">
               {t("assignedBadge")}
@@ -405,7 +408,7 @@ function EffectiveLine({
         <Badge tone="warn" className="shrink-0 whitespace-nowrap">
           {t("unavailableBadge")}
         </Badge>
-        <span className="text-warn">{eff.error}</span>
+        <span className="text-warn">{eff.code === "CAPABILITY_UNASSIGNED" ? t("unassigned") : eff.error}</span>
       </div>
     );
   }
@@ -415,7 +418,8 @@ function EffectiveLine({
       <Badge tone={SOURCE_TONE[eff.source]} className="shrink-0 whitespace-nowrap">
         {t(`source.${eff.source}`)}
       </Badge>
-      {eff.keyPolicy === "actor-byok" && (
+      {/* 서버 모델은 키를 쓰지 않는다 — 서버가 이 자리의 모든 배정에 keyPolicy 를 붙인다 */}
+      {eff.keyPolicy === "actor-byok" && !eff.fullId?.startsWith(LOCAL_MODEL_PREFIX) && (
         <Badge tone="neutral" className="shrink-0 whitespace-nowrap">
           {t("actorByokBadge")}
         </Badge>

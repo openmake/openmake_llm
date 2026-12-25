@@ -4164,8 +4164,13 @@
       "reindexConfirmTitle": "Neu indexieren",
       "reindexConfirmBody": "{count} Dokumente werden mit Ihrem aktuellen Modell ({model}) neu indexiert. Externe Modelle laufen mit Ihrem eigenen API-Schlüssel und können Kosten verursachen. Bis zum Abschluss wird weiter im bisherigen Index gesucht. Fehlgeschlagene Dokumente werden ebenfalls mit dem neuen Modell erneut verarbeitet.",
       "createNotice": "Dieses Projekt wird mit {model} indexiert",
-      "createWarn": "Mit Ihrer aktuellen Embedding-Einstellung lässt sich das Projekt eventuell nicht anlegen — prüfen Sie die Einstellungen",
+      "blocked": {
+        "create": "Derzeit lässt sich kein Projekt anlegen — {reason}.",
+        "upload": "Derzeit lassen sich keine Dateien hinzufügen — {reason}.",
+        "reindex": "Derzeit ist keine Neuindizierung möglich — {reason}."
+      },
       "openSettings": "Einstellungen öffnen",
+      "openAssignment": "Unter Einstellungen → Modellzuweisungen → Embeddings wählen",
       "status": {
         "ready": "Index in Ordnung",
         "unpinned": "Index nicht festgelegt",
@@ -4220,6 +4225,7 @@
     "defaultOption": "Standard (automatisch)",
     "assignedBadge": "Zugewiesen",
     "unavailableBadge": "Nicht verfügbar",
+    "unassigned": "Kein Modell zugewiesen. Bitte eines aus der Liste wählen.",
     "actorByokBadge": "Läuft mit dem Schlüssel des jeweiligen Nutzers",
     "resetLabel": "Auf Standard zurücksetzen",
     "embedGlobalOption": "Nicht zugewiesen",

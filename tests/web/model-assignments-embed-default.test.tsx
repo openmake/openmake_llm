@@ -112,7 +112,7 @@ test('개인 scope: 임베딩 빈 선택은 "전역 배정 사용", 초기화하
     const after = select(k.slots.text_embed.title);
     assert.equal(after.value, '');
     assert.equal(after.selectedOptions[0]?.textContent, k.embedUserOption);
-    assert.ok(document.body.textContent!.includes(UNASSIGNED_ERROR), '상속 선택 상태에서도 서버 미배정 오류가 보여야 한다');
+    assert.ok(document.body.textContent!.includes(messages.modelAssignments.unassigned), '상속 선택 상태에서도 미배정 안내가 보여야 한다');
     assert.ok(button(k.embedUserResetLabel) === undefined, '배정이 없으면 초기화 버튼이 없다');
   });
 });
@@ -138,8 +138,21 @@ test('관리자 scope: 임베딩 빈 선택은 "미배정", 초기화는 "임베
     assert.deepEqual(deletes, ['/api/admin/model-assignments/text.embed']);
     const after = select(k.slots.text_embed.title);
     assert.equal(after.selectedOptions[0]?.textContent, k.embedGlobalOption);
-    assert.ok(document.body.textContent!.includes(UNASSIGNED_ERROR));
+    assert.ok(document.body.textContent!.includes(messages.modelAssignments.unassigned));
   });
+});
+
+test('관리자 scope: "사용자 키로 실행" 은 외부 모델에만 붙는다 — 서버 모델은 키를 쓰지 않는다', async () => {
+  for (const [fullId, shown] of [['openai:fixture-embed', true], ['local-llm:fixture-embed', false]] as const) {
+    const server = {
+      assignments: [{ slot: 'text.embed', fullId, params: {}, updatedAt: '2026-11-10T00:00:00.000Z' }] as Assignment[],
+      effective: (): Effective[] => [{ slot: 'text.embed', fullId, source: 'global', keyPolicy: 'actor-byok' }],
+    };
+    await withSection('global', server, async () => {
+      assert.equal(document.body.textContent!.includes(k.actorByokBadge), shown, fullId);
+      assert.ok(document.body.textContent!.includes(k.source.global));
+    });
+  }
 });
 
 test('다른 슬롯은 종전 "기본(자동)" · "기본값으로 되돌리기" 를 유지한다', async () => {

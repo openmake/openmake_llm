@@ -7,7 +7,7 @@
  * ?doc=&chunk= 가 있으면 우측에 인용 미리보기 패널을 연다.
  * 레이아웃 계약: main(flex-col) 안에서 flex-1 행 — 왼쪽 스크롤 컬럼 + 오른쪽 인용 패널.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -30,8 +30,9 @@ import { useTranslations } from "next-intl";
 import { Badge, Button, Dialog } from "@/components/ui/primitives";
 import { knowledgeApi } from "../api";
 import { qk, PROCESSING_POLL_MS } from "../constants";
-import { canOfferReindex, embeddingStatusKey, isProcessing, splitBlockedReasons } from "../helpers";
-import { EmbeddingErrorText, toCodedError, type CodedError } from "../components/embedding-notice";
+import { canOfferReindex, embeddingBlock, embeddingErrorKey, embeddingStatusKey, isProcessing, splitBlockedReasons, uploadBlock } from "../helpers";
+import { useKnowledgeCapabilities } from "../use-capabilities";
+import { EmbeddingBlockNotice, EmbeddingErrorText, toCodedError, type CodedError } from "../components/embedding-notice";
 import { useErrorText } from "@/lib/error-text";
 import { useSessionActions } from "../session-actions";
 import { DocumentList } from "../components/document-list";
@@ -56,6 +57,9 @@ export function SpaceDetail({
   const { openSession, startConversation } = useSessionActions();
   const fileRef = useRef<HTMLInputElement>(null);
 
+  const noUploadId = useId();
+  const noReindexId = useId();
+
   const [bindOpen, setBindOpen] = useState(false);
   const [editName, setEditName] = useState<string | null>(null);
   const [editDesc, setEditDesc] = useState<string | null>(null);
@@ -67,11 +71,7 @@ export function SpaceDetail({
   const [reindexError, setReindexError] = useState<CodedError | null>(null);
   const [citationOpen, setCitationOpen] = useState<boolean>(!!(docId && chunkId));
 
-  const { data: caps } = useQuery({
-    queryKey: qk.capabilities(),
-    queryFn: knowledgeApi.capabilities,
-    retry: false,
-  });
+  const caps = useKnowledgeCapabilities();
 
   const { data: space, isLoading } = useQuery({
     queryKey: qk.space(spaceId),
@@ -129,6 +129,11 @@ export function SpaceDetail({
       const e2 = toCodedError(err, t("serverError"), errorText);
       // 412(임베딩 키·미배정)는 코드별 안내 + 설정 열기 — EmbeddingErrorText 가 code 로 고른다
       setUploadError(e2.status === 409 || e2.code === "DUPLICATE_DOCUMENT" ? { message: t("upload.duplicate") } : e2);
+      // 화면을 연 뒤에 막혔다 — 다시 읽어 까닭을 보이고 단추를 막는다
+      if (embeddingErrorKey(e2.code)) {
+        void invalidate();
+        void queryClient.invalidateQueries({ queryKey: qk.capabilities() });
+      }
     } finally {
       setUploading(false);
     }
@@ -166,6 +171,9 @@ export function SpaceDetail({
   const accept = caps?.supportedMimeTypes?.join(",");
   const embedding = space?.embedding;
   const offerReindex = !!space && canOfferReindex(space);
+  const noUpload = canEdit ? uploadBlock(embedding, caps) : null;
+  const noReindex = offerReindex ? embeddingBlock(caps) : null;
+  const uploadProps = { disabled: uploading || !!noUpload, "aria-describedby": noUpload ? noUploadId : undefined };
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -222,7 +230,7 @@ export function SpaceDetail({
               {t("newConversation")}
             </Button>
             {canEdit && (
-              <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()} disabled={uploading}>
+              <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()} {...uploadProps}>
                 {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
                 {t("upload.add")}
               </Button>
@@ -322,7 +330,13 @@ export function SpaceDetail({
                   </Badge>
                 )}
                 {offerReindex && (
-                  <Button size="sm" variant="outline" onClick={() => { setReindexError(null); setReindexOpen(true); }}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!!noReindex}
+                    aria-describedby={noReindex ? noReindexId : undefined}
+                    onClick={() => { setReindexError(null); setReindexOpen(true); }}
+                  >
                     <RefreshCw className="h-3.5 w-3.5" />
                     {t("embedding.reindex")}
                   </Button>
@@ -334,7 +348,9 @@ export function SpaceDetail({
             </section>
           )}
 
-          {uploadError && <EmbeddingErrorText error={uploadError} className="text-sm text-danger" />}
+          {noReindex && <EmbeddingBlockNotice id={noReindexId} code={noReindex} action="reindex" />}
+          {noUpload && <EmbeddingBlockNotice id={noUploadId} code={noUpload} action="upload" />}
+          {uploadError && uploadError.code !== noUpload && <EmbeddingErrorText error={uploadError} className="text-sm text-danger" />}
           {/* 플랫폼 사유만 — 임베딩 설정·키 사유는 위 공간 embedding 절이 공간 색인 기준으로 보인다 */}
           {caps && !caps.ready && splitBlockedReasons(caps.blockedReasons).platform.length > 0 && (
             <p className="rounded-md border border-warn/40 bg-warn-soft/30 px-3 py-2 text-xs text-warn">
@@ -350,13 +366,13 @@ export function SpaceDetail({
                 {t("doc.section", { count: space?.documentCount ?? 0 })}
               </h2>
               {canEdit && (
-                <Button size="sm" variant="ghost" onClick={() => fileRef.current?.click()} disabled={uploading}>
+                <Button size="sm" variant="ghost" onClick={() => fileRef.current?.click()} {...uploadProps}>
                   <Upload className="h-3.5 w-3.5" />
                   {t("upload.add")}
                 </Button>
               )}
             </div>
-            {space && <DocumentList spaceId={spaceId} documents={space.documents} canEdit={canEdit} />}
+            {space && <DocumentList spaceId={spaceId} documents={space.documents} canEdit={canEdit} blockedBy={noUpload ? noUploadId : null} />}
           </section>
 
           {/* 메모리 (수동) */}
