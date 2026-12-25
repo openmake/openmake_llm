@@ -36,7 +36,7 @@ import { getApprovalRegistry } from './task-sandbox/approval-gate';
 import { marksUnattendedApproval } from '../config/agent-task-approval';
 import { currentPlanStepIndex } from './task-sandbox/planning';
 import { withMemorySaveExposure, type TurnGateFlags } from './agent-task/turn-gate';
-import { AgentTaskAbort, AgentTaskParked, assertWithinLimits, type AgentTaskRunInput, type AgentTaskStepDenial } from './agent-task/types';
+import { AgentTaskAbort, AgentTaskParked, assertWithinLimits, turnContextOf, type AgentTaskRunInput, type AgentTaskStepDenial } from './agent-task/types';
 import { parkForMissingDevice } from './agent-task/device-wait';
 import { parkForModelOutage } from './agent-task/model-wait';
 import { callTurnWithModelSwitch, parkForModelSwitch, startModelSwitch } from './agent-task/model-switch';
@@ -45,7 +45,8 @@ import { splitInternalOnlyTools } from '../config/internal-only-policy';
 import { touchProgress, clearProgress } from './agent-task/progress-tracker';
 import { auditInternalOnly } from './agent-task/internal-only-audit';
 import { partialResultOf } from './agent-task/turn-call';
-import { injectTaskInputs, turnContextOf } from './agent-task/task-inputs';
+import { injectTaskInputs } from './agent-task/task-inputs';
+import { recheckDelegateTurnContext } from './chat-service/delegate-turn-context';
 import { finalizeTask, finalizeMaxTurnsExhausted, type VerifyHold } from './agent-task/finalize';
 import { initialVerifyRetries, bumpVerifyRetries } from './agent-task/verify-retry';
 import { sandboxEnvironment } from './agent-task/sandbox-environment';
@@ -214,6 +215,7 @@ export class AgentTaskService {
             // 부팅 claimAgentTaskForRecovery→pending) 여기서 보이는 cancelled 는 항상 claim 뒤에 들어온 새 취소다.
             // (종전엔 resume 이 영속 cancelled 를 무시했다 — 취소된 작업 재개가 202 직후 다시 aborted 로 끝나던 2026-08-26 문제는 claim 이 해결한다.)
             const preTask = await db.getAgentTask(taskId);
+            input = await recheckDelegateTurnContext(input); // 맡긴 대화의 자료를 지금도 읽을 수 있는가 — 아니면 입력과 이어받은 대화에서 뺀다
             if (input.resume) restoreExecutionProof(taskId, preTask?.checkpoint, roleState);
             if (signal.aborted || preTask?.status === 'cancelled') throw new AgentTaskAbort('aborted');
             let chainCtx = await loadChainContext(taskId, preTask); // 장기 실행 체인(188)이면 현재·루트 행 — 아니면 null(종전과 같다)
@@ -254,9 +256,7 @@ export class AgentTaskService {
             await getToolRuntime().ensureUserToolsForTask(userId, taskId);
 
             // 역할 게이팅(채팅 경로와 동일) — 고위험 전역 도구(Python REPL 등)를 역할 미달 user 에게서 제거.
-            const allTools = filterRestrictedTools((await mcp.listLLMTools({
-                userId,
-            })) as unknown as ToolDefinition[], userRole);
+            const allTools = filterRestrictedTools((await mcp.listLLMTools({ userId })) as unknown as ToolDefinition[], userRole);
 
             // 활성 스킬(global+user)의 tool_bindings 머지 — 상세는 agent-task/skill-block.
             const { mcpTools, skillBindings } = await resolveSkillToolBindings({ userId, allTools, ...(allowedSkills ? { allowedSkills } : {}) });

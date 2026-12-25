@@ -4,7 +4,7 @@
  */
 import { TASK_UPLOAD_DIR } from '../../config/task-sandbox';
 import type { TaskRuntime } from '../task-sandbox/runtime';
-import type { AgentTaskInputFile } from './types';
+import { turnContextOf, type AgentTaskInputFile } from './types';
 import { resolveStoredPath } from './upload-store';
 import { createLogger } from '../../utils/logger';
 import { AGENT_TASK_LIMITS, DOC_EXTRACT_LIMITS } from '../../config/runtime-limits';
@@ -128,11 +128,6 @@ export function inputImageUploadName(dataUrl: string, i: number): string | null 
     if (!m) return null;
     const ext = m[1] === 'jpeg' ? 'jpg' : m[1].replace(/[^a-zA-Z0-9]/g, '') || 'img';
     return `image_${i + 1}.${ext}`;
-}
-
-/** PURE: 작업을 맡긴 대화의 자료 — 있으면 그 대화의 문서 내용이 이 작업에 들어온다 */
-export function turnContextOf(files: readonly AgentTaskInputFile[] | undefined): AgentTaskInputFile | undefined {
-    return files?.find((f) => f?.turnContext === true);
 }
 
 /**

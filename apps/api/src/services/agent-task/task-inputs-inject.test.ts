@@ -34,7 +34,7 @@ describe('injectTaskInputs', () => {
     });
 
     describe('작업을 맡긴 대화의 자료(turnContext)', () => {
-        const context = { name: '대화에 연결된 자료.md', content: '<자료>연차는 15일</자료>', turnContext: true as const };
+        const context = { name: '대화에 연결된 자료.md', content: '<자료>연차는 15일</자료>', turnContext: { sessionId: 's1', source: 'p:sA' } };
         const runtime = () => ({ writeWorkspaceFile: jest.fn(async () => undefined), importWorkspaceFile: jest.fn() });
 
         it('작업 폴더에 파일로 쓰지 않고 목표 끝에 붙인다', async () => {
@@ -53,6 +53,12 @@ describe('injectTaskInputs', () => {
             expect(c[1].content).toContain('a.txt');
             expect(c[1].content.endsWith('</자료>')).toBe(true);
             expect(c[1].content.split('연차는 15일')).toHaveLength(2);
+        });
+
+        it('넘긴 글 없이 표시만 있으면 목표를 건드리지 않는다', async () => {
+            const c = conv();
+            await injectTaskInputs({ files: [{ ...context, content: '' }] }, c, null);
+            expect(c).toEqual(conv());
         });
 
         it('재개면 다시 붙이지 않는다', async () => {

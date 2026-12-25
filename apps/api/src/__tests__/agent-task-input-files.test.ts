@@ -7,12 +7,15 @@
  */
 
 let capturedConversation: Array<{ role: string; content: string; images?: string[] }> = [];
+/** 모델 호출마다의 대화 스냅샷(부른 차례) */
+let turnCalls: Array<typeof capturedConversation> = [];
 let chatContent = 'final answer';
 /** 다중 턴/judge 시나리오용 응답 큐 — 비어 있으면 chatContent 사용 */
 let chatQueue: string[] = [];
 
 const mockChat = jest.fn(async (conv: Array<{ role: string; content: string }>) => {
     capturedConversation = conv.map((m) => ({ ...m })); // 호출 시점 스냅샷(이후 push 로 변형됨)
+    turnCalls.push(capturedConversation);
     const content = chatQueue.length > 0 ? chatQueue.shift()! : chatContent;
     return { content, metrics: { prompt_tokens: 1, completion_tokens: 1 } };
 });
@@ -72,6 +75,8 @@ jest.mock('../runtime-ports/skill-runtime', () => ({
     }),
 }));
 
+jest.mock('../services/addon/integration-gate', () => ({ integrationGate: async () => ({ allowed: true }) }));
+
 // 샌드박스 ON 테스트용 TaskRuntime 목 — 파일 기록 호출을 캡처.
 const writeWorkspaceFile = jest.fn().mockResolvedValue(undefined);
 jest.mock('../services/task-sandbox/runtime', () => ({
@@ -93,6 +98,8 @@ jest.mock('../services/task-sandbox/runtime', () => ({
 
 import { AgentTaskService } from '../services/AgentTaskService';
 import { TaskRuntime } from '../services/task-sandbox/runtime';
+import { __setChatTurnIntegrationsForTest } from '../services/chat-service/turn-integrations';
+import { buildTaskTurnContext } from '../prompts/agent-task-turn-context';
 
 const baseInput = {
     taskId: 't1',
@@ -102,6 +109,13 @@ const baseInput = {
     maxTurns: 1,
 };
 
+/** 지금 읽을 수 있는 자료 — 맡긴 대화(s1)가 연결된 곳. undefined 면 권한을 잃었거나 연결이 풀렸다 */
+let readable: string | undefined;
+const MATERIAL = {
+    name: '자료.md', content: buildTaskTurnContext({ evidence: '연차는 15일', instructions: '', userLang: 'ko' }),
+    turnContext: { sessionId: 's1', source: 'p:sA' },
+};
+
 function goalMessage(): string {
     return capturedConversation.find((m) => m.role === 'user')?.content ?? '';
 }
@@ -109,13 +123,17 @@ function goalMessage(): string {
 describe('AgentTaskService 입력 첨부 파일', () => {
     beforeEach(() => {
         capturedConversation = [];
+        turnCalls = [];
         chatContent = 'final answer';
         chatQueue = [];
         mockChat.mockClear();
         updateAgentTask.mockClear();
         writeWorkspaceFile.mockClear();
         process.env.TASK_SANDBOX_ENABLED = 'false';
+        readable = 'sA';
+        __setChatTurnIntegrationsForTest([{ id: 'p', contextSource: async (_userId, sessionId) => (sessionId === 's1' ? readable : undefined) }]);
     });
+    afterAll(() => __setChatTurnIntegrationsForTest(null));
 
     it('샌드박스 OFF: files 내용이 goal 메시지에 fileContext 로 주입된다', async () => {
         await new AgentTaskService().execute({
@@ -156,9 +174,39 @@ describe('AgentTaskService 입력 첨부 파일', () => {
 
     it.each([['false'], ['true']])('맡긴 대화의 자료는 파일로 쓰지 않고 목표 끝에 붙인다 (샌드박스 %s)', async (sandbox) => {
         process.env.TASK_SANDBOX_ENABLED = sandbox;
-        await new AgentTaskService().execute({ ...baseInput, files: [{ name: '자료.md', content: '<자료>연차는 15일</자료>', turnContext: true }] });
-        expect(goalMessage()).toBe(`${baseInput.goal}\n\n<자료>연차는 15일</자료>`);
+        await new AgentTaskService().execute({ ...baseInput, files: [MATERIAL] });
+        expect(goalMessage()).toBe(`${baseInput.goal}\n\n${MATERIAL.content}`);
         expect(writeWorkspaceFile).not.toHaveBeenCalled();
+    });
+
+    describe('맡긴 대화의 자료를 더는 읽을 수 없으면', () => {
+        beforeEach(() => { readable = undefined; });
+
+        it('처음부터 다시 돌 때 그 글을 싣지 않고 뺐다고 알린다', async () => {
+            await new AgentTaskService().execute({ ...baseInput, files: [MATERIAL] });
+            expect(goalMessage()).toContain(baseInput.goal);
+            expect(goalMessage()).not.toContain('연차는 15일');
+            expect(goalMessage()).toContain('지금은 그 자료를 읽을 수 없어 뺐습니다');
+        });
+
+        it('이어 할 때 저장된 대화의 목표에서도 뺀다', async () => {
+            const conversation = [
+                { role: 'system' as const, content: 's' }, { role: 'user' as const, content: `${baseInput.goal}\n\n${MATERIAL.content}` },
+                { role: 'assistant' as const, content: '하던 일' },
+            ];
+            await new AgentTaskService().execute({ ...baseInput, maxTurns: 2, files: [MATERIAL], resume: { conversation, fromTurn: 1, fromStep: 1 } });
+            const [system, goal, reply] = turnCalls[0]; // 마지막 호출은 목표 달성 판정이다
+            expect([system.content, reply.content]).toEqual(['s', '하던 일']);
+            expect(goal.content.startsWith(baseInput.goal)).toBe(true);
+            expect(goal.content).toContain('지금은 그 자료를 읽을 수 없어 뺐습니다');
+            expect(JSON.stringify(turnCalls)).not.toContain('연차는 15일');
+        });
+
+        it('전역 메모리에 쓰는 도구는 그대로 싣지 않는다', async () => {
+            process.env.TASK_SANDBOX_ENABLED = 'true';
+            await new AgentTaskService().execute({ ...baseInput, files: [MATERIAL] });
+            expect(jest.mocked(TaskRuntime).mock.calls.at(-1)![7]?.memoryIsolated).toBe(true);
+        });
     });
 
     it('맡긴 대화의 자료를 받은 작업에는 전역 메모리에 쓰는 도구를 싣지 않는다', async () => {
@@ -167,7 +215,8 @@ describe('AgentTaskService 입력 첨부 파일', () => {
             await new AgentTaskService().execute({ ...baseInput, files });
             return (jest.mocked(TaskRuntime).mock.calls.at(-1)![7])?.memoryIsolated;
         };
-        expect(await isolated([{ name: '자료.md', content: '근거', turnContext: true }])).toBe(true);
+        expect(await isolated([MATERIAL])).toBe(true);
+        expect(await isolated([{ ...MATERIAL, content: '' }])).toBe(true); // 검색이 실패해 넘긴 글이 없는 작업
         expect(await isolated([{ name: 'a.md', content: '붙인 파일' }])).toBe(false);
     });
 

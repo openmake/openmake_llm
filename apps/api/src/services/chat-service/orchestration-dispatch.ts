@@ -195,7 +195,7 @@ async function runDelegateAgentTask(params: {
             needs_approval: needsApproval,
             note: '백그라운드 에이전트 작업으로 위임되었습니다. 위험 도구 사용 시 채팅/작업 페이지에 승인 요청이 표시됩니다. '
                 + '진행 상황은 agent_task_get 도구 또는 "에이전트 작업" 페이지에서 확인할 수 있습니다.'
-                + (turnContext ? DELEGATE_TURN_CONTEXT_NOTE : ''),
+                + (turnContext?.content ? DELEGATE_TURN_CONTEXT_NOTE : ''),
             attachments: delegateAttachmentsResult(picked),
         });
     } catch (err) {

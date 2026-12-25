@@ -30,7 +30,7 @@ import { withOrgApprovalFloor } from './org-approval-floor';
 import { storedThinkingLevel } from './thinking-level-restore';
 import { resolveScheduleRunInputs } from './schedule-run-inputs';
 import type { TaskRuntime } from '../task-sandbox/runtime';
-import type { ContinuationInfo, ContinuationReason, LongRunningBudget, AgentTaskUserRole, AgentTaskInputFile, AgentTaskRunInput, AgentTaskThinkingLevel } from './types';
+import { turnContextOf, type ContinuationInfo, type ContinuationReason, type LongRunningBudget, type AgentTaskUserRole, type AgentTaskInputFile, type AgentTaskRunInput, type AgentTaskThinkingLevel } from './types';
 import { CONTINUATION_NO_NEXT_STEPS, getContinuationNextStepsPrompt, getContinuationNotice } from '../../prompts/agent-task-continuation';
 import { carryToolAnswers } from './tool-answers';
 import { handoffNoteLimits, handoffNotesOf, splitHandoffAnswer, tidyNote, type HandoffNotes } from './handoff-notes';
@@ -278,7 +278,10 @@ async function runContinuation(p: ContinueInput, track: ContinueTrack, abandon: 
     // fork 와 같은 시드: [원 system 그대로, 목표, 인계 요약+안내] — 체크포인트와 resume 둘 다 이 배열을 쓴다
     const systemMsg = p.conversation[0]?.role === 'system' ? p.conversation[0] : { role: 'system' as const, content: '' };
     const notice = getContinuationNotice(segmentIndex, p.reason, { facts: handoffNotesOf(summary).facts.length > 0 });
-    const seeded: ChatMessage[] = [systemMsg, { role: 'user', content: p.task.goal }, { role: 'user', content: `${summary}\n\n${notice}`, ...carryToolAnswers(p.conversation) }];
+    // 맡긴 대화의 자료는 목표 메시지에만 있다(파일로 쓰지 않는다) — 같이 싣지 않으면 후속이 근거와 지침을 잃는다. 지금도 읽을 수 있는지는 실행이 본다
+    const material = turnContextOf(Array.isArray(p.task.input_files) ? p.task.input_files as AgentTaskInputFile[] : undefined)?.content;
+    const goalText = material ? `${p.task.goal}\n\n${material}` : p.task.goal;
+    const seeded: ChatMessage[] = [systemMsg, { role: 'user', content: goalText }, { role: 'user', content: `${summary}\n\n${notice}`, ...carryToolAnswers(p.conversation) }];
     // 선점과 완전한 후속을 한 트랜잭션으로(#1473) — forked_from·턴은 후속의 작업 공간 복원(initWorkspaceBaseline)이, 승인 정책·추론 수준은
     // 재개 실행이 행에서 읽는다. 소유권은 이 프로세스의 기존 owner·TTL — 디스패치된 실행이 같은 owner 로 이어 잡고, 디스패치 전에 죽으면
     // 만료 뒤 소유권 점검(R2)이 회수한다. 소유권을 끄면 비워 둔다(R2 가 없으니 레거시 R3 가 회수한다).

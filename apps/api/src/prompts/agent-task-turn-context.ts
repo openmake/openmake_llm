@@ -41,6 +41,23 @@ export function buildTaskTurnContext(parts: { evidence: string; instructions: st
     return `${OPENING}\n${note.join('\n')}\n\n${body}\n${CLOSING}`;
 }
 
+const WITHDRAWN = {
+    ko: '작업을 맡길 때 이 자리에 대화에 연결된 자료가 있었지만, 지금은 그 자료를 읽을 수 없어 뺐습니다. 이 자료에 기댄 내용은 확인할 수 없다고 밝히세요.',
+    en: 'Material connected to the delegating conversation was here when the task was delegated. It can no longer be read, so it was removed. Say that anything relying on it cannot be verified.',
+} as const;
+
+/** PURE: 넘겼던 자료를 뺀 자리에 남기는 글 — 모델이 있던 근거를 지어내 잇지 않게 뺐다고 알린다 */
+export function buildWithdrawnTurnContext(userLang: string): string {
+    return `${OPENING}\n${WITHDRAWN[userLang.toLowerCase().startsWith('ko') ? 'ko' : 'en']}\n${CLOSING}`;
+}
+
+/** PURE: 메시지에 붙은 연결된 자료의 글을 바꾼다. 없으면 그대로다 — 목표 끝에 붙고 안쪽 글의 같은 태그는 만들 때 바꿔 두어, 마지막 여는 태그부터 그 글이다 */
+export function replaceTaskTurnContext(message: string, replacement: string): string {
+    const from = message.lastIndexOf(OPENING);
+    const to = from < 0 ? -1 : message.indexOf(CLOSING, from);
+    return to < 0 ? message : message.slice(0, from) + replacement + message.slice(to + CLOSING.length);
+}
+
 /** PURE: 목표 메시지에서 사용자가 준 부분 — 연결된 자료의 글을 사용자의 요청으로 읽지 않게 잘라 낸다 */
 export function userWrittenGoal(goalMessage: string): string {
     const at = goalMessage.indexOf(OPENING);

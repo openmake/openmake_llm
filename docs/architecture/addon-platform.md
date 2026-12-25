@@ -127,6 +127,7 @@ env 차단은 모든 경로에서 "관리자가 끔"과 같게 취급한다(항�
 | 훅 | 종류 | 꺼진 add-on | 판정 실패 |
 |---|---|---|---|
 | `prepareTurnContext`, 오케스트레이션 도구 `run` | 기능 | **멈춘다(턴마다 `integrationGate`)** | 그 통합만 건너뜀 |
+| `contextSource`(대화에 연결된 자료가 어느 것인가 — `prepareTurnContext` 의 자료를 작업에 넘기려면 함께 선언한다) | 기능 | **멈춘다(부를 때마다 `integrationGate`)** — 맡길 때와 그 작업이 돌 때마다(처음부터 다시·이어 하기·분기·복구) 부른다. 맡길 때와 다르면 저장된 자료를 빼고 돌린다 | 읽을 수 없는 것으로 본다(fail-closed — 자료 없이 시작하거나 뺀다) |
 | `userSystemPromptPart`(사용자별 고정 조각 — 예: 연결된 MCP 서버 목록·그 서버를 쓸 수 있을 때만의 서버별 산출물 안내) | 기능(프롬프트) | **멈춘다(턴마다 `integrationGate`)** — 게스트는 부르지 않는다 | 그 통합만 건너뜀(실패·시간 초과 `TURN_CONTEXT_TIMEOUT_MS`) |
 | `plannerContextPart`(계획 단계에 알릴 연결된 자료원 — 예: 연결된 MCP 서버 목록) | 기능(프롬프트) | **멈춘다(턴마다 `integrationGate`)** — 게스트는 부르지 않는다 | 그 통합만 건너뜀(실패·시간 초과 `TURN_CONTEXT_TIMEOUT_MS`) — 자료원이 없는 사용자와 똑같이 계획한다 |
 | `agentTaskIncludeTools`(에이전트 작업에 실을 카탈로그 도구 — 예: 연결된 서버가 있는 사용자의 메타 도구) | 기능(노출) | **멈춘다(작업 실행마다 `integrationGate`)** — 게스트는 부르지 않는다 | 그 통합만 건너뜀(실패·시간 초과 `TURN_CONTEXT_TIMEOUT_MS`, 고른 것이 없는 것과 같다) |

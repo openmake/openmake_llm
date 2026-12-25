@@ -131,6 +131,11 @@ export interface ChatTurnIntegration {
      */
     prepareTurnContext?(input: TurnContextInput): Promise<TurnContextContribution | undefined>;
     /**
+     * 이 대화에 연결된 자료가 어느 것인가(통합 안의 식별자) — 지금 이 사용자가 읽을 수 있을 때만. 연결이 없거나 권한을 잃었으면 undefined.
+     * 맡긴 작업에 저장된 자료를 다시 돌 때 계속 써도 되는지 이 값으로 견준다 — 이 훅이 없는 통합의 자료는 작업에 넘기지 않는다.
+     */
+    contextSource?(userId: string, sessionId: string): Promise<string | undefined>;
+    /**
      * 이 세션이 이 통합의 "메모리 격리" 세션인가 — true 면 그 대화의 사용자 메시지를 전역 메모리
      * (`user_memories`)로 쓰지 않는다(자동 형성·과거 백필 모두). 예: 문서 작업공간에 연결된 대화의
      * 문맥이 일반 채팅으로 새 나가지 않게 한다. 판정 실패는 호출부가 fail-closed 로 격리 처리한다.
@@ -384,6 +389,21 @@ export async function collectTurnContexts(
         }
     }
     return { contextBlock: blocks.join('\n\n'), sources, systemPromptPart: systemPromptParts.join('\n\n') };
+}
+
+/**
+ * 이 대화의 자료가 지금 어디서 오는가 — 게이트를 지난 통합들의 식별자를 이은 글(없으면 ''). 같은 대화·사용자에 대해 앞서 받은 값과 다르면
+ * 자료가 바뀌었거나 더는 읽을 수 없다. 확인하지 못하면 던진다(호출부가 읽을 수 없다고 본다).
+ */
+export async function collectContextSources(userId: string, sessionId: string): Promise<string> {
+    const found: string[] = [];
+    for (const integration of getChatTurnIntegrations()) {
+        if (!integration.contextSource) continue;
+        const source = await withTurnContextTimeout((async () => ((await integrationGate(integration.id, userId)).allowed
+            ? integration.contextSource!(userId, sessionId) : undefined))(), integration.id, () => undefined);
+        if (source) found.push(`${integration.id}:${source}`);
+    }
+    return found.join(' ');
 }
 
 /**
