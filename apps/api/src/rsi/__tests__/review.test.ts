@@ -95,7 +95,8 @@ describe('평가 결과의 토큰·지연 증가', () => {
     };
     it.each([
         ['잰 값이 0 이면 0 이다', [measured], [0, 0]],
-        ['한 케이스라도 쟀으면 그 값이다', [{ ...measured, baselineTokens: 0, candidateTokens: 0, candidateLatencyMs: 0 }, measured], [0, 0]],
+        ['거의 다 쟀으면 그 값이다', [...Array(4).fill(measured), { ...measured, baselineTokens: 0, candidateLatencyMs: 0 }], [0, 0]],
+        ['절반만 쟀으면 모르는 것이다', [{ ...measured, baselineTokens: 0, candidateLatencyMs: 0 }, measured], [null, null]],
         ['토큰만 재지 못했다', [{ ...measured, baselineTokens: 0, candidateTokens: 0 }], [null, 0]],
         ['지연의 한쪽만 쟀다', [{ ...measured, candidateLatencyMs: 0 }], [0, null]],
         ['후보가 실패한 케이스뿐이다', [{ ...measured, candidateErrors: 1 }], [null, null]],

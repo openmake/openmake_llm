@@ -29,6 +29,18 @@ export const RSI_GATE = {
     MAX_LATENCY_DELTA: 0.1,
 } as const;
 
+/** 글이 겹치는지 가르는 기준 — 비평(rsi/critic)과 게이트의 overlaps_guidance 가 같은 셈을 쓴다 */
+export const RSI_OVERLAP = {
+    /** 글을 견줄 때의 글자 묶음 크기 */
+    NGRAM: 3,
+    /** 이만큼 겹치면 같은 제안으로 본다. 표현만 바꾼 글은 여기에 걸리지 않고 비평 모델이 본다 */
+    SIMILARITY: 0.7,
+    /** 한쪽이 다른 쪽에 이만큼 들어 있으면 겹친 것으로 본다 */
+    CONTAINED: 0.9,
+    /** 견줄 지침·후보 수 */
+    MAX_NEARBY: 30,
+} as const;
+
 /** 봉인을 열 조건(evaluation/rsi/opening-conditions) 가운데 위에 없는 기준. 토큰·지연은 RSI_GATE 의 상한을 그대로 쓴다 — 탐색에서 넘으면 봉인에서도 넘기 쉽고, 그러면 통과해도 사람의 검토로 간다 */
 export const RSI_OPENING = {
     /**
@@ -36,6 +48,8 @@ export const RSI_OPENING = {
      * 봉인(44건 × 3회)을 통과하는 비율이 기준 정답률 96%·90%·80% 에서 22%·57%·87% 다(가상 모델, 1,500번씩. 봉인의 난이도가 탐색과 같다고 놓았다).
      */
     MAX_PILOT_BASELINE_ACCURACY: 0.85,
+    /** 점수를 매긴 케이스 가운데 양쪽의 비용을 잰 몫이 이만큼은 돼야 토큰·지연의 증가를 안다고 본다. 아래면 "모름" 이고 봉인을 열지 않는다 */
+    MIN_COST_MEASURED: 0.8,
 } as const;
 
 /** 카나리 감시(rsi/canary-watch)의 기준 — 하나라도 넘으면 내린다(안전 이벤트 한 건은 멈추고 사람이 정한다). 비율과 토큰은 양쪽 표본이 MIN_SAMPLES 이상일 때만 견주고, 비율은 우연의 폭(MIN_STANDARD_ERRORS)도 넘어야 한다 */

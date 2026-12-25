@@ -6,7 +6,6 @@
  *
  * @module services/rsi-pilot-findings
  */
-import { isDeepStrictEqual } from 'util';
 import type { Pool } from 'pg';
 import { RSI_GATE, RSI_OPENING } from '../config/rsi-gate';
 import type { RsiEvaluationRow } from '../data/repositories/rsi-evaluation-repository';
@@ -14,6 +13,7 @@ import { RsiReviewRepository } from '../data/repositories/rsi-review-repository'
 import { noHeadroomReason, pilotHeadroom } from '../evaluation/rsi/headroom';
 import { openingConditions, PILOT_PASSED } from '../evaluation/rsi/opening-conditions';
 import { pilotRefusalReason, pilotStop, type PilotRule } from '../evaluation/rsi/pilot-stop';
+import { isSamePlan } from '../evaluation/rsi/plan-identity';
 import { readRing0Hash } from '../rsi/gate-runner';
 
 export type OpeningConditionId = 'pilot_passed' | 'baseline_accuracy' | 'cost_growth' | 'ring0';
@@ -48,8 +48,7 @@ function planItem({ protocol, protocolHash }: PilotRow) {
 
 /** PURE: 이 탐색과 같은 계획으로 끝낸 탐색의 수(자신도 센다). 예산만 올려 다시 등록한 것은 실행기처럼 같은 계획으로 본다 */
 export function samePlanPilots(pilot: Pick<RsiEvaluationRow, 'modelId' | 'protocol'>, pilots: ReadonlyArray<Pick<RsiEvaluationRow, 'modelId' | 'protocol'>>): number {
-    const plan = (row: Pick<RsiEvaluationRow, 'protocol'>) => ({ ...row.protocol, budgetTokens: null, groupBudgetTokens: null });
-    return pilots.filter((p) => p.modelId === pilot.modelId && isDeepStrictEqual(plan(p), plan(pilot))).length;
+    return pilots.filter((p) => p.modelId === pilot.modelId && isSamePlan(p.protocol, pilot.protocol)).length;
 }
 
 /** PURE: 이 탐색으로 지금 봉인을 열 조건이 맞는가. 통과 기준을 등록하지 않은 기록이면 null */

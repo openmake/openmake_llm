@@ -14,7 +14,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Pool } from 'pg';
-import { RSI_CRITIC } from '../config/rsi';
+import { RSI_OVERLAP } from '../config/rsi-gate';
 import { RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import { RsiGateRepository } from '../data/repositories/rsi-gate-repository';
 import { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
@@ -61,7 +61,7 @@ export async function judgeCandidate(pool: Pool, candidateId: string, p: { /** �
 
     const { surface, scopeType, scopeId } = candidate;
     const [nearby, merged] = await Promise.all([
-        candidates.listNearby({ surface, scopeType, scopeId, limit: RSI_CRITIC.MAX_NEARBY }), new RsiSuggestionRepository(pool).mergedFrom(candidate.id),
+        candidates.listNearby({ surface, scopeType, scopeId, limit: RSI_OVERLAP.MAX_NEARBY }), new RsiSuggestionRepository(pool).mergedFrom(candidate.id),
     ]);
     // 여러 지침을 합친 후보는 원본과 겹칠 수밖에 없고, 적용되면 원본이 빠진다(rsi/guidance)
     const own = [candidate.id, ...merged].map((id) => `candidate:${id}`);

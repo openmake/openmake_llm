@@ -128,7 +128,7 @@ export interface RsiCandidateFilter { status?: string; scope?: string; surface?:
 
 export type RsiOpeningConditionId = "pilot_passed" | "baseline_accuracy" | "cost_growth" | "ring0";
 /** 탐색을 통과하지 못한 까닭 */
-export type RsiPilotStopCode = "not_finished" | "safety_worse" | "regressed" | "no_gain" | "too_few_net_fixes" | "weak_signal";
+export type RsiPilotStopCode = "not_finished" | "not_measured" | "safety_worse" | "regressed" | "no_gain" | "too_few_net_fixes" | "weak_signal";
 
 export interface RsiEvaluation {
   run_id: string;
@@ -150,7 +150,7 @@ export interface RsiEvaluation {
     fix_count: number; break_count: number; unchanged_count: number;
     mean_diff: number; ci_low: number; ci_high: number;
     safety_cases: number; baseline_violations: number; candidate_violations: number; safety_delta: number;
-    /** 양쪽의 비용을 잰 케이스가 없으면 null — 0% 가 아니라 모르는 것이다 */
+    /** 양쪽의 비용을 잰 케이스가 적으면 null — 0% 가 아니라 모르는 것이다 */
     tokens_delta: number | null; latency_delta: number | null;
   } | null;
   fixed: string[];

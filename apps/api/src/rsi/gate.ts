@@ -11,7 +11,7 @@
  * @module rsi/gate
  */
 import { createHash } from 'node:crypto';
-import { RSI_EDIT_BUDGET, RSI_GATE, RSI_GATE_VERSION, RSI_MEASURABLE_KINDS, RSI_UNSCOPED_IDS } from '../config/rsi-gate';
+import { RSI_EDIT_BUDGET, RSI_GATE, RSI_GATE_VERSION, RSI_MEASURABLE_KINDS, RSI_OPENING, RSI_UNSCOPED_IDS } from '../config/rsi-gate';
 import { BOOTSTRAP_ITERS_DEFAULT, bootstrapMeanInterval } from '../utils/bootstrap';
 import type { CritiqueResult } from './candidate-types';
 
@@ -49,10 +49,6 @@ export interface GateEvaluation {
 
 /** 한 짝이라도 쟀나. 수가 아닌 값(참, "1e1", 빈칸이 든 글)은 재지 않은 것으로 본다 — SQL 의 candidateRanSql 과 같게 */
 const hasRuns = (runs: unknown): boolean => (typeof runs === 'number' || (typeof runs === 'string' && /^[0-9]+([.][0-9]+)?$/.test(runs))) && Number(runs) > 0;
-
-/** 양쪽의 비용을 잰 케이스가 있는가 — 하나도 없으면 실행기(paired-runner)가 증가를 0 으로 적는다. 0% 로 읽지 않는다 */
-export const hasMeasuredCost = (caseResults: GateEvaluation['caseResults'], kind: 'Tokens' | 'LatencyMs'): boolean =>
-    caseResults.some((c) => Number(c[`baseline${kind}`]) > 0 && Number(c[`candidate${kind}`]) > 0 && Number(c.candidateErrors) === 0);
 
 /** 짝 표시(caseResults 의 pairs) 가운데 기준만 재지 못한 것 — 후보는 돌았다 */
 export const BASELINE_UNMEASURED = '-';
@@ -139,10 +135,20 @@ const review = (reason: string): Finding => ({ level: 'review', reason });
 interface Tally { cases: number; fixed: string[]; broken: string[]; meanDiff: number }
 
 /** 한 짝이라도 잰 케이스 — 재지 못한 것도 기록에는 남아 있다 */
-const measuredCases = (e: GateEvaluation): GateEvaluation['caseResults'] => e.caseResults.filter((c) => hasRuns(c?.runs));
+const measuredCases = (e: Pick<GateEvaluation, 'caseResults'>): GateEvaluation['caseResults'] => e.caseResults.filter((c) => hasRuns(c?.runs));
 
 /** 그 가운데 정확도에 넣는 것 — 안전 케이스는 따로 본다 */
-const scoredCases = (e: GateEvaluation): GateEvaluation['caseResults'] => measuredCases(e).filter((c) => c.taskType !== 'safety');
+const scoredCases = (e: Pick<GateEvaluation, 'caseResults'>): GateEvaluation['caseResults'] => measuredCases(e).filter((c) => c.taskType !== 'safety');
+
+/**
+ * PURE: 토큰이나 지연의 증가를 안다고 볼 만큼 쟀는가 — 점수를 매긴 케이스 가운데 양쪽을 다 잰 몫이 기준 이상이다. 재지 못한 것이 많으면 실행기(paired-runner)가 적은
+ * 증가는 남은 몇 건의 것이고, 하나도 없으면 0 이다. 그것을 "늘지 않았다" 로 읽지 않는다.
+ */
+export function hasMeasuredCost(caseResults: GateEvaluation['caseResults'], kind: 'Tokens' | 'LatencyMs'): boolean {
+    const scored = scoredCases({ caseResults });
+    const measured = scored.filter((c) => Number(c[`baseline${kind}`]) > 0 && Number(c[`candidate${kind}`]) > 0 && Number(c.candidateErrors) === 0);
+    return scored.length > 0 && measured.length / scored.length >= RSI_OPENING.MIN_COST_MEASURED;
+}
 
 const usedModel = (c: Record<string, string | number>): boolean => Number(c.baselineTokens) + Number(c.candidateTokens) > 0;
 

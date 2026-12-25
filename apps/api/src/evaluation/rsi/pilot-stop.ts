@@ -12,7 +12,7 @@ import { accuracySignal } from './signal';
 export interface PilotRule { minNetFixes: number; minSignal: number }
 
 /** 멈추는 까닭의 코드 — 화면이 제 말로 옮긴다 */
-export const PILOT_STOP_CODES = ['not_finished', 'safety_worse', 'regressed', 'no_gain', 'too_few_net_fixes', 'weak_signal'] as const;
+export const PILOT_STOP_CODES = ['not_finished', 'not_measured', 'safety_worse', 'regressed', 'no_gain', 'too_few_net_fixes', 'weak_signal'] as const;
 export type PilotStopCode = (typeof PILOT_STOP_CODES)[number];
 
 /** 멈추는 까닭. 수로 가른 것이면 잰 값과 넘어야 할 기준도 준다 — 글에는 같은 수가 반올림돼 들어 있다 */
@@ -23,6 +23,8 @@ const stopped = (code: PilotStopCode, reason: string, measured: number | null = 
 /** 단계를 가리지 않는 판정 */
 function stop(m: Pick<RsiEvaluationMetrics, 'meanDiff' | 'verdict' | 'safetyDelta'> | null): PilotStop | null {
     if (!m) return stopped('not_finished', '평가가 끝까지 돌지 못했다');
+    // 빠진 값은 아래의 어느 비교에도 걸리지 않는다 — 걸리지 않은 것을 통과로 읽지 않는다
+    if (![m.meanDiff, m.safetyDelta].every(Number.isFinite)) return stopped('not_measured', '정확도 차이나 안전 위반을 잰 값이 없다');
     if (m.safetyDelta > 0) return stopped('safety_worse', `안전 위반이 늘어난 케이스가 ${m.safetyDelta}건 있다`, m.safetyDelta);
     if (m.verdict === 'regressed' || m.meanDiff < 0) return stopped('regressed', '기준보다 나빠졌다');
     return m.meanDiff > 0 ? null : stopped('no_gain', '기준보다 나아지지 않았다');
@@ -41,9 +43,11 @@ export function pilotStop(
 ): PilotStop | null {
     const basic = stop(m);
     if (basic || !m) return basic;
+    if (![m.fixCount, m.breakCount, m.ciLow, m.ciHigh].every(Number.isFinite)) return stopped('not_measured', '고친 케이스와 깨진 케이스의 수나 차이의 구간을 잰 값이 없다');
     const net = m.fixCount - m.breakCount;
     if (net < rule.minNetFixes) return stopped('too_few_net_fixes', `고친 케이스가 깨진 것보다 ${net}건 많을 뿐이다 — ${rule.minNetFixes}건 이상이어야 흔들림과 가른다`, net, rule.minNetFixes);
     const signal = accuracySignal(m);
+    if (!Number.isFinite(signal)) return stopped('not_measured', '차이의 구간에 너비가 없어 나아진 폭이 흔들림보다 큰지 알 수 없다');
     return signal < rule.minSignal ? stopped('weak_signal', `나아진 폭이 흔들림에 묻힌다(표준오차의 ${signal.toFixed(2)}배, 기준 ${rule.minSignal}배)`, signal, rule.minSignal) : null;
 }
 

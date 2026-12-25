@@ -15,7 +15,7 @@ import { candidateRan } from '../../rsi/gate';
 import { candidateFilter, type RsiCandidate } from './candidate';
 import type { RsiEvalCase } from './case-catalog';
 import type { PlannedGuidance } from './companion-guidance';
-import { assertPlan, isSamePlan, isSmokeRow, planHash, repeatsOf, type EvaluationPlan, type PlannedModel } from './evaluation-plan';
+import { assertPlan, isSmokeRow, planHash, repeatsOf, type EvaluationPlan, type PlannedModel } from './evaluation-plan';
 import { pilotHeadroom, type PilotHeadroom } from './headroom';
 import {
     closeUnfinished, driftSinceStart, openingRefusal, resumedRun, resumeNotice, resumeRefusal, runOwner, savedProgress, toProgressRow, withRunLock, type LockingStore, type WatchedConditions,
@@ -24,6 +24,7 @@ import { openingConditions, openingConditionsRefusal, type OpeningCondition } fr
 import { derivedSeed, EvaluationPausedError, runPairedEvaluation, TokenBudget, type ArmExecutor, type PairedProgress, type PairedRunResult } from './paired-runner';
 import { loadPilotCases } from './pilot-cases';
 import { pilotRefusalReason, pilotStopReason, stopReason } from './pilot-stop';
+import { isSamePlan } from './plan-identity';
 import { sealedConditionsRefusal } from './run-conditions';
 import { HOLDOUT_EVALUATOR, openHoldoutCases, type HoldoutLedgerWriter } from './sealed-cases';
 import { RSI_MAX_SEALED_OPENINGS, RSI_OUTAGE_PAIRS, RSI_OUTAGE_STRIKES, RSI_RERUN_REASON_MIN_CHARS, RSI_STATUS_REASON_MAX_CHARS } from './settings';
@@ -236,7 +237,7 @@ export function estimateHoldoutTokens(pilotCases: RsiEvaluationRow['caseResults'
 
 /** 같은 계획에 등록한 모델군의 다른 모델이 남긴 기록인가. 계획의 탐색 모델이 남긴 탐색 기록은 모두가 함께 쓴다 */
 function isSiblingRow(row: RsiEvaluationRow, plan: EvaluationPlan, running: PlannedModel): boolean {
-    return row.modelId !== running.id && isSamePlan(row, plan) && !(row.split === 'pilot' && row.modelId === plan.pilot.model.id);
+    return row.modelId !== running.id && isSamePlan(row.protocol, plan) && !(row.split === 'pilot' && row.modelId === plan.pilot.model.id);
 }
 
 const spentIn = (rows: readonly RsiEvaluationRow[]): number => rows.reduce((n, r) => n + r.spentTokens, 0);
@@ -334,7 +335,7 @@ const startedRow = (rows: readonly RsiEvaluationRow[], split: HoldoutSplit, plan
 /** 탐색 기록에서 정해지는 것 */
 function pilotState(rows: readonly RsiEvaluationRow[], plan: EvaluationPlan, running: PlannedModel): Pick<HoldoutState, 'pilot' | 'pilotRefusal' | 'conditions' | 'sealedBefore'> {
     const pilots = rows.filter((r) => r.split === 'pilot' && r.modelId === plan.pilot.model.id && r.status === 'completed');
-    const samePlan = pilots.filter((r) => isSamePlan(r, plan));
+    const samePlan = pilots.filter((r) => isSamePlan(r.protocol, plan));
     const pilot = samePlan.at(-1);
     const pilotRefusal = pilotRefusalReason(pilot, plan.pilot);
     const sealedBefore = startedRow(rows, 'sealed', plan, running);

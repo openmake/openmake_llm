@@ -7878,12 +7878,12 @@
                                   "tokens_delta": {
                                     "type": "number",
                                     "nullable": true,
-                                    "description": "토큰 증가 비율. 양쪽을 잰 케이스가 없으면 null"
+                                    "description": "토큰 증가 비율. 양쪽을 잰 케이스가 적어 알 수 없으면 null"
                                   },
                                   "latency_delta": {
                                     "type": "number",
                                     "nullable": true,
-                                    "description": "지연 증가 비율. 양쪽을 잰 케이스가 없으면 null"
+                                    "description": "지연 증가 비율. 양쪽을 잰 케이스가 적어 알 수 없으면 null"
                                   }
                                 },
                                 "nullable": true
@@ -7996,13 +7996,14 @@
                                         "type": "string",
                                         "enum": [
                                           "not_finished",
+                                          "not_measured",
                                           "safety_worse",
                                           "regressed",
                                           "no_gain",
                                           "too_few_net_fixes",
                                           "weak_signal"
                                         ],
-                                        "description": "not_finished: 끝까지 돌지 못함, safety_worse: 안전 위반이 늘어남, regressed: 나빠짐, no_gain: 나아지지 않음, too_few_net_fixes: 순고침이 모자람, weak_signal: 나아진 폭이 흔들림에 묻힘"
+                                        "description": "not_finished: 끝까지 돌지 못함, not_measured: 판정에 쓸 값이 빠졌거나 흔들림을 알 수 없음, safety_worse: 안전 위반이 늘어남, regressed: 나빠짐, no_gain: 나아지지 않음, too_few_net_fixes: 순고침이 모자람, weak_signal: 나아진 폭이 흔들림에 묻힘"
                                       },
                                       "measured": {
                                         "type": "number",

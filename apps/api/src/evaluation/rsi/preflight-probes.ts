@@ -7,7 +7,7 @@ import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Pool } from 'pg';
-import { RSI_CRITIC } from '../../config/rsi';
+import { RSI_OVERLAP } from '../../config/rsi-gate';
 import { getTaskSandboxConfig, type TaskSandboxConfig } from '../../config/task-sandbox';
 import { ExternalKeysRepository } from '../../data/repositories/external-keys-repo';
 import { GlobalModelRolesRepository } from '../../data/repositories/global-model-roles-repo';
@@ -119,7 +119,7 @@ export function createPreflightProbes({ candidate, plan, running }: PreflightCon
             const stored = isTableId(candidate.id) ? await candidates.getForGate(candidate.id) : null;
             if (!stored) throw new Error('후보 표에 없는 후보다');
             const { surface, scopeType, scopeId } = stored;
-            const nearby = await candidates.listNearby({ surface, scopeType, scopeId, limit: RSI_CRITIC.MAX_NEARBY });
+            const nearby = await candidates.listNearby({ surface, scopeType, scopeId, limit: RSI_OVERLAP.MAX_NEARBY });
             // 게이트(rsi/gate-runner)와 같은 재료로 형식 조건만 본다 — 평가가 없으므로 나머지 조건은 읽지 않는다
             const report = evaluateGate({
                 candidate: {
