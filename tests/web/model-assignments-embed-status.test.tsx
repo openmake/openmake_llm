@@ -25,7 +25,7 @@ const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString(
 environmentManager.setIsServer(() => false);
 const status = (over: Record<string, unknown>) => ({ state: 'ok', reason: null, since: null, until: null, fill: null, budget: null, ...over });
 
-type Shown = { line: () => HTMLElement | null; text: () => string; reads: () => number; lists: () => number; wait: (ms: number) => Promise<void>; leave: () => void };
+type Shown = { line: () => HTMLElement | null; text: () => string; reads: () => number; lists: () => number; wait: (ms: number) => Promise<void>; settle: () => Promise<void>; leave: () => void };
 
 /** embed 는 임베딩 항목에 더할 칸 — 배열이면 읽을 때마다 다음 것을 준다. null 이면 그 읽기는 실패한다 */
 async function show(embed: Record<string, unknown> | (Record<string, unknown> | null)[], run: (p: Shown) => Promise<void> | void, node = <ModelAssignmentsSection scope="user" />) {
@@ -52,15 +52,17 @@ async function show(embed: Record<string, unknown> | (Record<string, unknown> | 
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const root = createRoot(document.getElementById('root')!);
   const wait = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+  /** 받은 응답을 화면에 다 그릴 때까지 — 시간이 아니라 차례를 센다 */
+  const settle = async () => { for (let i = 0; i < 20; i++) await wait(0); };
   try {
     await act(async () => root.render(
       <QueryClientProvider client={queryClient}><NextIntlClientProvider locale="ko" messages={messages} timeZone="Asia/Seoul">{node}</NextIntlClientProvider></QueryClientProvider>
     ));
-    for (let i = 0; i < 20; i++) await wait(0);
+    await settle();
     const lines = document.querySelectorAll<HTMLElement>('[data-embed-state]');
     assert.ok(lines.length <= 1, '상태는 임베딩 항목에만 보인다');
     const line = () => document.querySelector<HTMLElement>('[data-embed-state]');
-    await run({ line, text: () => line()?.textContent ?? '', reads: () => reads, lists: () => lists, wait, leave: () => act(() => root.render(null)) });
+    await run({ line, text: () => line()?.textContent ?? '', reads: () => reads, lists: () => lists, wait, settle, leave: () => act(() => root.render(null)) });
   } finally {
     await act(async () => root.unmount());
     queryClient.clear();
@@ -158,54 +160,64 @@ test('채우기의 진행과 하루 한도를 보인다', async () => {
 });
 
 const filling = (done: number) => ({ status: status({ state: 'filling', fill: { done, total: 1206 } }) });
-const POLL_MS = 20;
-/** 다시 읽는 간격(15초)만 짧게 줄여 돌린다 */
-async function polling(run: () => Promise<void>) {
-  const original = globalThis.setInterval;
-  globalThis.setInterval = ((f: () => void, ms?: number) => original(f, ms === EMBED_FILL_REFRESH_MS ? POLL_MS : ms)) as typeof setInterval;
+type Tick = (p: Shown) => Promise<void>;
+/** 다시 읽는 간격은 시계 대신 시험이 넘긴다(`tick`). 짧게 줄여 시계로 돌리면 느린 장비에서는 화면을 다 그리기 전에 다음 것을 읽는다 */
+async function polling(run: (tick: Tick) => Promise<void>) {
+  const { setInterval: set, clearInterval: clear } = globalThis;
+  const due = new Map<unknown, () => void>();
+  globalThis.setInterval = ((f: () => void, ms?: number) => {
+    if (ms !== EMBED_FILL_REFRESH_MS) return set(f, ms);
+    const id = {};
+    due.set(id, f);
+    return id;
+  }) as typeof setInterval;
+  globalThis.clearInterval = ((id: Parameters<typeof clear>[0]) => { if (!due.delete(id)) clear(id); }) as typeof clearInterval;
   try {
-    await run();
+    await run(async (p) => {
+      for (const f of [...due.values()]) f();
+      await p.settle();
+    });
   } finally {
-    globalThis.setInterval = original;
+    Object.assign(globalThis, { setInterval: set, clearInterval: clear });
   }
 }
-const until = async (p: Shown, n: number) => { for (let i = 0; i < 60 && p.reads() < n; i++) await p.wait(10); };
 
-test('채우는 동안만 진행을 다시 읽고, 모델 목록은 함께 읽지 않는다', () => polling(async () => {
+test('채우는 동안만 진행을 다시 읽고, 모델 목록은 함께 읽지 않는다', () => polling(async (tick) => {
   await show([filling(64), filling(128), { status: status({}) }], async (p) => {
-    await until(p, 3);
-    await p.wait(POLL_MS * 5);
+    assert.equal(p.reads(), 1);
+    await tick(p);
+    assert.equal(p.reads(), 2);
+    assert.ok(p.text().includes('128개를 채웠어요'), p.text());
+    await tick(p);
+    await tick(p);
     assert.equal(p.reads(), 3, '채우기가 끝나면 그만 읽는다');
     assert.ok(p.text().startsWith(k.scope + k.state.ok));
     assert.equal(p.lists(), 2, '모델 목록 둘은 처음 한 번만 읽는다');
   });
 }));
 
-test('다시 읽기가 실패하면 옛 값이 채우는 중이어도 멈춘다', () => polling(async () => {
+test('다시 읽기가 실패하면 옛 값이 채우는 중이어도 멈춘다', () => polling(async (tick) => {
   await show([filling(64), null, filling(128)], async (p) => {
-    await until(p, 2);
-    await p.wait(POLL_MS * 5);
+    await tick(p);
+    await tick(p);
     assert.equal(p.reads(), 2);
     assert.ok(p.text().includes('64개를 채웠어요'), '직전에 읽은 것은 남는다');
   });
 }));
 
-test('화면을 떠나거나 탭이 숨으면 다시 읽지 않는다', () => polling(async () => {
+test('화면을 떠나거나 탭이 숨으면 다시 읽지 않는다', () => polling(async (tick) => {
   await show([filling(64)], async (p) => {
-    await until(p, 2);
     act(() => focusManager.setFocused(false));
-    await p.wait(POLL_MS);
-    const hidden = p.reads();
-    await p.wait(POLL_MS * 5);
-    assert.equal(p.reads(), hidden, '숨은 탭');
+    await tick(p);
+    assert.equal(p.reads(), 1, '숨은 탭');
     act(() => focusManager.setFocused(true));
-    await until(p, hidden + 2);
-    assert.ok(p.reads() >= hidden + 2, '다시 보이면 이어 읽는다');
+    await p.settle();
+    const back = p.reads();
+    await tick(p);
+    assert.equal(p.reads(), back + 1, '다시 보이면 이어 읽는다');
     p.leave();
-    await p.wait(POLL_MS);
-    const left = p.reads();
-    await p.wait(POLL_MS * 5);
-    assert.equal(p.reads(), left, '떠난 화면');
+    await tick(p);
+    assert.equal(p.reads(), back + 1, '떠난 화면');
   }).finally(() => focusManager.setFocused(undefined));
 }));
 
@@ -224,12 +236,13 @@ test('지난 시각까지 부르지 않는다고 적지 않는다', async () => 
   });
 });
 
-test('화면 낭독기에는 상태가 바뀔 때만 알린다', () => polling(async () => {
+test('화면 낭독기에는 상태가 바뀔 때만 알린다', () => polling(async (tick) => {
   await show([filling(64), filling(128), { status: status({}) }], async (p) => {
     const region = p.line()!.querySelector('[role="status"]')!;
     assert.equal(region.textContent, k.scope + k.state.filling, '진행 숫자는 알림 밖에 있다');
-    await until(p, 3);
-    await p.wait(POLL_MS);
+    await tick(p);
+    assert.equal(region.textContent, k.scope + k.state.filling, '숫자만 바뀌면 알리지 않는다');
+    await tick(p);
     assert.ok(p.line()!.querySelector('[role="status"]') === region, '같은 자리에서 글만 바뀌어야 읽힌다');
     assert.equal(region.textContent, k.scope + k.state.ok);
   });
