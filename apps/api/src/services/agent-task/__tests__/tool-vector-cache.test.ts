@@ -350,7 +350,6 @@ describe('캐시의 도구 수 상한', () => {
         await pick(tools('a', 5));
         await pick(tools('a', 5));
         expect(sent).toEqual([]);
-        expect(resolveMock).not.toHaveBeenCalled();
         expect(logs('warn')).toEqual([expect.stringContaining('도구 후보 5개가 벡터 캐시 상한 4개보다 많아')]);
     });
 

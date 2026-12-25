@@ -16,7 +16,7 @@
 import type { ToolDefinition } from '../../llm/types';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { selectRelevantTools, type SelectToolsOptions } from './tool-selector';
-import { cachedVector, embedRecorded, fillsInBackground, fillVectors, noteStalled, throwIfStalled, unitVector, type Deadline } from './tool-vector-cache';
+import { cachedVector, embedRecorded, fillsInBackground, fillVectors, noteStalled, noteToolList, throwIfStalled, unitVector, type Deadline } from './tool-vector-cache';
 import { CapabilityUnavailableError } from '../orchestrator/capability-resolver';
 import { QueueTimeoutError } from '../orchestrator/http-call';
 import { resolveTextEmbed, logTextEmbedFailure, EmbedSkippedError } from '../orchestrator/text-embed';
@@ -82,12 +82,6 @@ export async function selectRelevantToolsEmbedding(
     const exclude = opts.exclude ?? new Set<string>();
     const candidates = catalog.filter((t) => !exclude.has(t.function.name));
     if (candidates.length === 0) return [];
-    if (candidates.length > AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS) {
-        // 다 담지 못하면 채울 때마다 앞의 것이 밀려나 끝나지 않는다 — 비용만 쓰므로 부르지 않는다
-        if (!warnedTooMany) logger.warn(`[ToolEmbed] 도구 후보 ${candidates.length}개가 벡터 캐시 상한 ${AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS}개보다 많아 낱말로 고른다(AGENT_TASK_DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS)`);
-        warnedTooMany = true;
-        return selectRelevantTools(goal, catalog, opts);
-    }
 
     const deadlineMs = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_TIMEOUT_MS;
     const texts = [...new Set(candidates.map(toolText))];
@@ -97,10 +91,19 @@ export async function selectRelevantToolsEmbedding(
     try {
         // 해석(DB 조회·키 복호화)도 기한 안이다. 해석이 기한을 다 썼으면 부르지 않는다 — 모델 탓이 아니므로 쉬게 하지도 않는다.
         const te = await untilAborted(resolveTextEmbed(opts.costUserId), deadline.signal);
-        throwIfStalled(te);
+        const max = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS;
+        if (texts.length > max) {
+            // 다 담지 못하면 채울 때마다 앞의 것이 밀려나 끝나지 않는다 — 비용만 쓰므로 부르지 않는다
+            noteToolList(te, texts.length, texts.length);
+            if (!warnedTooMany) logger.warn(`[ToolEmbed] 도구 후보 ${texts.length}개가 벡터 캐시 상한 ${max}개보다 많아 낱말로 고른다(AGENT_TASK_DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS)`);
+            warnedTooMany = true;
+            return selectRelevantTools(goal, catalog, opts);
+        }
         const missing = texts.filter((text) => !cachedVector(te, text));
+        noteToolList(te, texts.length, missing.length); // 쉬는 중이어도 남긴다 — 설정 화면이 진행을 보인다
+        throwIfStalled(te);
         stage = 'fill';
-        if (missing.length > 0 && !(await fillVectors(te, missing, deadline))) {
+        if (missing.length > 0 && !(await fillVectors(te, missing, texts.length, deadline))) {
             const ready = texts.filter((text) => cachedVector(te, text)).length;
             logger.info(`[ToolEmbed] 도구 ${texts.length}개 가운데 ${ready}개 임베딩됨 — 이번에는 낱말로 고르고 나머지는 ${fillsInBackground() ? '뒤에서' : '다음 실행이'} 이어 채운다`);
             return selectRelevantTools(goal, catalog, opts);

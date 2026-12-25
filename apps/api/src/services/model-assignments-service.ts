@@ -27,6 +27,8 @@ import { toolContractReason, validateModelAssignment } from './model-assignment-
 import {
     describeEffectiveCapabilityTarget, validateCapabilityAssignment, CapabilityUnavailableError,
 } from './orchestrator/capability-resolver';
+import { resolveTextEmbed } from './orchestrator/text-embed';
+import { embedModelStatus } from './embed-model-status';
 import { resolveRoleClientForUser } from './model-role-resolver';
 import { buildCapabilityCatalog } from './capability-catalog';
 import { invalidateGlobalAssignmentCaches } from './model-assignment-cache';
@@ -65,6 +67,10 @@ async function effectiveForSlot(slot: ModelSlotDef, resolutionUserId: string | u
     if (slot.capabilities.length > 0) {
         const cap = slot.capabilities[0];
         try {
+            if (cap === 'text.embed' && resolutionUserId) {
+                const te = await resolveTextEmbed(resolutionUserId);
+                return { slot: slot.id, fullId: te.target.fullId, source: te.target.source, status: embedModelStatus(te) };
+            }
             // actor-byok(text.embed)는 사용자 문맥이 없으면(관리자 전역) 키 검사 없이 배정 + keyPolicy — 실행은 각 사용자 키
             return { slot: slot.id, ...(await describeEffectiveCapabilityTarget(cap, resolutionUserId)) };
         } catch (err) {
