@@ -497,6 +497,15 @@ print(json.dumps(out, ensure_ascii=False))
         expect(passed.text).toContain('초안을 지웠습니다: out/노래-초안-미리보기.png, out/노래-초안.pptx');
     });
 
+    it('초안은 작업 폴더 밖에 만들지 않는다 — 정리할 수 없는 파일이 남는다', () => {
+        for (const out of ['../밖', '바깥/밖']) {
+            const [, refused] = play([{ run: ['plan'] }, { link: '바깥', to: '..' }, { run: ['build', '--draft', '--out', out] }]);
+            expect(refused).toMatchObject({ code: 1, outside: [], text: expect.stringContaining('작업 폴더 안의 이름') });
+        }
+        const [, made] = play([{ run: ['plan'] }, { run: ['build', '--draft', '--out', './안'] }]);
+        expect(made).toMatchObject({ code: 0, files: ['안-초안-미리보기.png', '안-초안.pptx'] });
+    });
+
     it.each(['memory', 'denied'] as const)('초안 이름의 파일을 읽지 못하면(%s) 초안이 아닌 것으로 보고 비켜 간다', (why) => {
         const [, , again, passed] = play([
             { run: ['plan'] }, { run: ['build', '--draft'] }, { unreadable: '은혜_노래-초안.pptx', why }, { run: ['build', '--draft'] },

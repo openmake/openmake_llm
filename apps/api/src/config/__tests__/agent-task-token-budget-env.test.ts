@@ -25,7 +25,7 @@ type Case = [string | undefined, number, boolean];
 describe.each<[keyof typeof ENV, number, Case[]]>([
     ['CACHED_TOKEN_WEIGHT', 0.1, [['0', 0, false], ['0.25', 0.25, false], ['.5', 0.5, false], ['1', 1, false], ['1.5', 1, true]]],
     ['ACTUAL_TOKEN_CEILING_RATIO', 3, [['1', 1, false], ['5', 5, false], ['10', 10, false], ['0', 1, true], ['0.5', 1, true], ['11', 10, true], ['3x', 3, true]]],
-    ['DELIVER_FIRST_RATIO', 0.55, [['0', 0, false], ['0.4', 0.4, false], ['1', 1, false], ['1.5', 1, true]]],
+    ['DELIVER_FIRST_RATIO', 0.55, [['0', 0, false], ['0.4', 0.4, false], ['0.9', 0.9, false], ['1', 0.9, true], ['1.5', 0.9, true]]],
 ])('%s', (key, fallback, cases) => {
     it.each<Case>([
         [undefined, fallback, false], ['', fallback, false], ...cases,
