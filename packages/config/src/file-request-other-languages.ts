@@ -134,7 +134,7 @@ const SPANISH: OtherLanguage = {
 const LANGUAGES: readonly OtherLanguage[] = [JAPANESE, CHINESE, GERMAN, SPANISH];
 
 /** 따옴표 속의 문장과 인용 줄 — 사용자가 부탁한 말이 아니다 */
-const QUOTED_RE = /^[^\S\n]*>.*$|“[^“”\n]{6,}”|„[^„“”\n]{6,}[“”]|«[^«»\n]{6,}»|「[^「」\n]{6,}」|『[^『』\n]{6,}』|"[^"\n]{6,}"/gm;
+const QUOTED_RE = /^[^\S\n\r\u2028\u2029]*>.*$|“[^“”\n]{6,}”|„[^„“”\n]{6,}[“”]|«[^«»\n]{6,}»|「[^「」\n]{6,}」|『[^『』\n]{6,}』|"[^"\n]{6,}"/gm;
 const LIST_MARK_RE = /^(?:[-*•·・▪◦‣□☐✓]|\(?\d{1,2}[.)、．]|[①-⑳])\s*(?=\S)/;
 /** 인사와 제목 줄 — 부탁 앞뒤 어디에 와도 된다 */
 const NEUTRAL_RE = /^(?:#{1,6}\s.*|[[【<■●◆▶].{1,40}|(?:こんにちは|こんばんは|おはようございます|お疲れ(?:様|さま)です|お世話になっております|よろしくお願い(?:します|いたします|致します)|ありがとう(?:ございます)?|你好|您好|大家好|谢谢|謝謝|多谢|感谢|辛苦了|拜托了|hallo|hi|hey|guten\s+(?:tag|morgen|abend)|danke|vielen\s+dank|(?:viele|liebe|beste)\s+grüße|hola|buen[ao]s(?:\s+(?:días|tardes|noches))?|gracias|muchas\s+gracias|un\s+saludo)[^\n]{0,12})$/iu;

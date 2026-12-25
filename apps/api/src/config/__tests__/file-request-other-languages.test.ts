@@ -100,6 +100,15 @@ describe('같은 말이 이어지거나 짝이 닫히지 않은 글에서도 오
             if (performance.now() - startedAt > limitMs) throw new Error(`느리다: ${JSON.stringify([lead, unit, tail])}`);
         }
     });
+    it('줄을 바꾸는 글자가 길게 이어진 글', () => {
+        for (const mark of ['\r', '\u2028', '\u2029', '\r ', '\n']) {
+            const text = `请把附件里的表格做成Excel文件。\n${mark.repeat(Math.ceil(60_000 / mark.length))}x`;
+            const startedAt = performance.now();
+            attached(text);
+            expect([mark, performance.now() - startedAt < 1000]).toEqual([mark, true]);
+        }
+        expect(attached('\u3000> 请把附件里的表格做成Excel文件。')).toBe(false); // 전각 공백으로 들여 쓴 인용 줄
+    });
     it('문장 상한보다 짧은 줄이 많이 이어진 글', () => {
         for (const lead of ['hola,', '请给我', 'Kannst du mir', '生成']) {
             const text = `${lead}${' '.repeat(280)}x\n`.repeat(300);
