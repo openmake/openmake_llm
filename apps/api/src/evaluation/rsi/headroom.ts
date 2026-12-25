@@ -1,6 +1,6 @@
 /**
  * 탐색의 고칠 여지 — 기준이 이미 거의 다 맞히면 어떤 글로도 탐색을 통과할 수 없는데, "나아지지 않았다" 만 보면 글 탓으로 읽힌다.
- * 알리기만 한다. 통과했는지는 staged-evaluation 의 pilotStopReason 이 전과 같이 정한다. PURE.
+ * 알리기만 한다. 통과했는지는 pilot-stop 의 pilotStopReason 이 전과 같이 정한다. PURE.
  *
  * @module evaluation/rsi/headroom
  */

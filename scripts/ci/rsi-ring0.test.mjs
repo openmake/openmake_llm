@@ -130,5 +130,7 @@ test('규칙: 시험 폴더·실행기·기준선은 고정 대상이 아니다'
     assert.equal(roleOf('apps/api/src/data/repositories/rsi-gate-repository.ts'), 'gate');
     assert.equal(roleOf('apps/api/src/prompts/rsi-outcome.ts'), 'grader');
     assert.equal(roleOf('apps/api/src/data/repositories/rsi-evidence-repository.ts'), undefined);
+    // 게이트의 "글이 겹친다" 를 정하는 셈. 비평 모델에 주는 글은 판정에 쓰지 않아 두지 않는다
+    for (const f of ['rsi/critic', 'rsi/candidate-types', 'prompts/rsi-proposal']) assert.equal(roleOf(`apps/api/src/${f}.ts`), 'gate', f);
     assert.equal(roleOf('apps/api/src/prompts/rsi-critic.ts'), undefined);
 });

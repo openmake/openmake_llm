@@ -6,11 +6,12 @@ import type { RsiCandidate } from '../candidate';
 import { CONTROL_CONDITIONS, MemoryEvaluationStore, runControl } from '../controls';
 import { EvaluationPausedError, type ArmExecutor } from '../paired-runner';
 import { loadPilotCases } from '../pilot-cases';
+import { pilotStopReason, stopReason } from '../pilot-stop';
 import { RSI_EVAL_DEFAULTS, RSI_MAX_SEALED_OPENINGS } from '../settings';
 import { loadSplitManifest } from '../split-manifest';
 import { RSI_TASK_TYPES } from '../split-types';
 import {
-    countSealedOpenings, createPlan, estimateHoldoutTokens, pilotStopReason, planHash, repeatsOf, runHoldout, runPilot, samplePilotCases, stopReason,
+    countSealedOpenings, createPlan, estimateHoldoutTokens, planHash, repeatsOf, runHoldout, runPilot, samplePilotCases,
     type EvaluationDeps, type EvaluationPlan, type EvaluationReport, type HoldoutLedger, type PlanInput,
 } from '../staged-evaluation';
 

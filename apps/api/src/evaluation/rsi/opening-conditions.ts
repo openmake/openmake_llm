@@ -1,7 +1,8 @@
 /**
  * 봉인을 열 조건 — 봉인은 같은 글에 한 번뿐이다. 열어도 얻을 것이 적은 후보를 사람의 눈이 아니라 여기서 막는다(docs/rsi/protocol.md 3절).
  *
- * 탐색 기록과 지금의 Ring 0 해시만 본다. 봉인 파일은 읽지 않는다. 하나라도 어긋나면 실행기(staged-evaluation)가 봉인을 읽지 않고 멈추고, 건너뛰는 길은 없다.
+ * 탐색 기록과 지금의 Ring 0 해시만 본다. 봉인 파일은 읽지 않는다. 평가 명령은 봉인 파일의 해시를 내는 점검들보다 이것을 먼저 보고, 봉인 단계(staged-evaluation)는
+ * 케이스를 열기 직전에 다시 본다. 하나라도 어긋나면 봉인 파일을 읽지 않고 멈추고, 건너뛰는 길은 없다.
  * 기준값은 config/rsi-gate 한 곳에만 있다. PURE.
  *
  * @module evaluation/rsi/opening-conditions
@@ -22,6 +23,8 @@ type PilotRow = Pick<RsiEvaluationRow, 'runId' | 'metrics' | 'caseResults' | 'pr
 export interface OpeningEvidence {
     /** 같은 계획으로 끝낸 탐색 */
     pilot?: PilotRow;
+    /** 같은 계획으로 끝낸 탐색의 수. pilot 은 그 가운데 마지막 것이다 */
+    finishedPilots?: number;
     /** 탐색이 없거나 통과하지 못한 이유 */
     pilotRefusal: string | null;
     /** 계획이 달라도, 이 후보가 마지막에 끝낸 탐색 — Ring 0 이 바뀌면 같은 계획의 탐색은 없어진다 */
@@ -48,14 +51,19 @@ function baselineAccuracy(pilot: PilotRow | undefined): OpeningCondition {
     return { name: '탐색 기준 정답률', met: isBelow(measured, limit), detail: `${pilot ? percent(measured) : NO_PILOT} — ${mustBeBelow(limit)}` };
 }
 
+/** 양쪽의 비용을 잰 케이스가 있는가 — 하나도 없으면 실행기(paired-runner)가 증가를 0 으로 적는다. 0% 로 읽지 않는다 */
+const hasCost = ({ caseResults }: PilotRow, kind: 'Tokens' | 'LatencyMs'): boolean =>
+    caseResults.some((c) => Number(c[`baseline${kind}`]) > 0 && Number(c[`candidate${kind}`]) > 0 && Number(c.candidateErrors) === 0);
+
 function costGrowth(pilot: PilotRow | undefined): OpeningCondition {
     const name = '탐색 토큰·지연 증가';
     const { MAX_TOKENS_DELTA: tokens, MAX_LATENCY_DELTA: latency } = RSI_GATE;
-    const metrics = pilot?.metrics;
-    if (!metrics) return { name, met: false, detail: `${NO_PILOT} — 토큰은 ${mustBeBelow(tokens)}. 지연은 ${mustBeBelow(latency)}` };
+    if (!pilot?.metrics) return { name, met: false, detail: `${NO_PILOT} — 토큰은 ${mustBeBelow(tokens)}. 지연은 ${mustBeBelow(latency)}` };
+    const tokensDelta = hasCost(pilot, 'Tokens') ? pilot.metrics.tokensDelta : NaN;
+    const latencyDelta = hasCost(pilot, 'LatencyMs') ? pilot.metrics.latencyDelta : NaN;
     return {
-        name, met: isBelow(metrics.tokensDelta, tokens) && isBelow(metrics.latencyDelta, latency),
-        detail: `토큰 ${signed(metrics.tokensDelta)}(${mustBeBelow(tokens)}) · 지연 ${signed(metrics.latencyDelta)}(${mustBeBelow(latency)})`,
+        name, met: isBelow(tokensDelta, tokens) && isBelow(latencyDelta, latency),
+        detail: `토큰 ${signed(tokensDelta)}(${mustBeBelow(tokens)}) · 지연 ${signed(latencyDelta)}(${mustBeBelow(latency)})`,
     };
 }
 
@@ -70,9 +78,11 @@ function sameRing0(last: PilotRow | undefined, now: string | null): OpeningCondi
         : { name, met: false, detail: `탐색 때 ${shown(then)}, 지금 ${shown(now)} — 탐색부터 다시 잰다` };
 }
 
-export function openingConditions({ pilot, pilotRefusal, lastPilot, ring0Hash }: OpeningEvidence): OpeningCondition[] {
+export function openingConditions({ pilot, finishedPilots = 1, pilotRefusal, lastPilot, ring0Hash }: OpeningEvidence): OpeningCondition[] {
+    // 여러 번 재면 우연히 맞는 것이 나온다 — 막지는 않고 몇 번 쟀는지 보인다
+    const repeated = pilot && finishedPilots > 1 ? ` · 같은 계획으로 끝낸 탐색 ${finishedPilots}번 가운데 마지막 것이다` : '';
     return [
-        { name: PILOT_PASSED, met: pilotRefusal === null, detail: pilotRefusal ?? `통과했다(실행 ${pilot?.runId})` },
+        { name: PILOT_PASSED, met: pilotRefusal === null, detail: `${pilotRefusal ?? `통과했다(실행 ${pilot?.runId})`}${repeated}` },
         baselineAccuracy(pilot),
         costGrowth(pilot),
         sameRing0(pilot ?? lastPilot, ring0Hash),

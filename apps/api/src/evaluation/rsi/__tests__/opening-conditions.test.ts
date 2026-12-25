@@ -6,7 +6,7 @@ import path from 'path';
 const mockPoolEnd = jest.fn(async () => undefined);
 jest.mock('pg', () => ({ Pool: class { on() { return this; } async query() { return { rows: [] }; } end() { return mockPoolEnd(); } } }));
 // 실행 조건은 커밋한 파일을 모두 읽어 견준다 — 봉인 파일도 든다. 커밋하지 않은 변경이 있으면 읽기 전에 끝나므로 파일 감시로는 늘 잡히지 않는다
-jest.mock('../run-conditions', () => ({ ...jest.requireActual<typeof RunConditions>('../run-conditions'), readRunConditions: async () => { throw new Error('미리 보기는 실행 조건을 읽지 않는다'); } }));
+jest.mock('../run-conditions', () => ({ ...jest.requireActual<typeof RunConditions>('../run-conditions'), readRunConditions: async () => { throw new Error('실행 조건을 읽는다'); } }));
 
 import { RSI_GATE, RSI_OPENING } from '../../../config/rsi-gate';
 import { RsiEvaluationRepository } from '../../../data/repositories/rsi-evaluation-repository';
@@ -17,18 +17,18 @@ import type { ArmExecutor } from '../paired-runner';
 import type * as RunConditions from '../run-conditions';
 import { runReal } from '../run-rsi-evaluation';
 import { driftedHoldoutCases } from '../sealed-cases';
-import { createPlan, runHoldout, runPilot, type EvaluationDeps, type EvaluationPlan } from '../staged-evaluation';
+import { createPlan, inspectOpeningConditions, runHoldout, runPilot, type EvaluationDeps, type EvaluationPlan } from '../staged-evaluation';
 
 type AnyFunction = (...args: unknown[]) => unknown;
 
-/** 봉인 파일을 여는 것을 모두 적는다 — 동기·비동기 어느 길이든 */
-function watchSealedReads(): string[] {
+/** 케이스 파일을 여는 것을 모두 적는다 — 동기·비동기 어느 길이든. 봉인 케이스는 golden-sealed-* 말고 예전부터 쓰던 golden-* 에도 섞여 있다 */
+function watchCaseReads(): string[] {
     const reads: string[] = [];
     const watch = (owner: object, names: readonly string[]): void => {
         for (const name of names) {
             const real = (owner as Record<string, AnyFunction>)[name];
             jest.spyOn(owner as Record<string, AnyFunction>, name).mockImplementation((...args) => {
-                if (String(args[0]).includes('golden-sealed')) reads.push(path.basename(String(args[0])));
+                if (String(args[0]).includes('golden-')) reads.push(path.basename(String(args[0])));
                 return real.apply(owner, args);
             });
         }
@@ -41,16 +41,18 @@ function watchSealedReads(): string[] {
 afterEach(() => { jest.restoreAllMocks(); });
 
 test('봉인 파일을 읽으면 이 시험의 감시에 걸린다', () => {
-    const reads = watchSealedReads();
+    const reads = watchCaseReads();
     driftedHoldoutCases();
     expect(reads.length).toBeGreaterThan(0);
 });
 
 describe('조건', () => {
     /** 기준이 runs 번 가운데 passes 번 맞힌 케이스들 */
-    const pilot = (over: { passes?: number[]; runs?: number; tokens?: number; latency?: number; ring0Hash?: string | null } = {}): NonNullable<OpeningEvidence['pilot']> => ({
+    const pilot = (over: { passes?: number[]; runs?: number; tokens?: number; latency?: number; ring0Hash?: string | null; cost?: object } = {}): NonNullable<OpeningEvidence['pilot']> => ({
         runId: 'r1', metrics: { tokensDelta: over.tokens ?? 0.05, latencyDelta: over.latency ?? 0.02 },
-        caseResults: (over.passes ?? [10, 20]).map((baselinePasses) => ({ taskType: 'agent-task', runs: over.runs ?? 20, baselinePasses })), protocol: { ring0Hash: over.ring0Hash === undefined ? 'ring-now' : over.ring0Hash },
+        caseResults: (over.passes ?? [10, 20]).map((baselinePasses) => ({
+            taskType: 'agent-task', runs: over.runs ?? 20, baselinePasses, baselineTokens: 100, candidateTokens: 105, baselineLatencyMs: 50, candidateLatencyMs: 51, candidateErrors: 0, ...over.cost,
+        })), protocol: { ring0Hash: over.ring0Hash === undefined ? 'ring-now' : over.ring0Hash },
     }) as unknown as NonNullable<OpeningEvidence['pilot']>;
     const refusal = (over: Parameters<typeof pilot>[0] = {}, evidence: Partial<OpeningEvidence> = {}): string | null =>
         openingConditionsRefusal(openingConditions({ pilot: pilot(over), pilotRefusal: null, ring0Hash: 'ring-now', ...evidence }));
@@ -72,6 +74,26 @@ describe('조건', () => {
         expect(text).toMatch(/4개 가운데 1개가 어긋나 봉인을 읽지 않고 멈춘다/);
         expect(text).toContain(`${name}: `);
         expect(text).toMatch(detail);
+    });
+
+    test.each([
+        ['기준 토큰이 0', { baselineTokens: 0 }, /토큰 모름\(.*지연 \+2\.0%/],
+        ['후보 토큰이 0', { candidateTokens: 0 }, /토큰 모름\(/],
+        ['기준 지연이 0', { baselineLatencyMs: 0 }, /토큰 \+0\.0%.*지연 모름\(/],
+        ['후보가 실패한 케이스뿐', { candidateErrors: 1 }, /토큰 모름\(.*지연 모름\(/],
+        ['비용을 적지 않은 기록', { baselineTokens: undefined, candidateTokens: undefined }, /토큰 모름\(/],
+    ])('비용을 잰 케이스가 없으면 0%% 로 읽지 않고 모르는 것으로 막는다: %s', (_name, cost, shown) => {
+        const text = refusal({ tokens: 0, cost });
+        expect(text).toMatch(/4개 가운데 1개가 어긋나/);
+        expect(text).toMatch(shown);
+    });
+
+    test('같은 계획으로 여러 번 쟀으면 몇 번 가운데 마지막 것인지 적는다. 횟수만으로 막지는 않는다', () => {
+        const first = (over: Partial<OpeningEvidence>) => openingConditions({ pilot: pilot(), pilotRefusal: null, ring0Hash: 'ring-now', ...over })[0];
+        expect(first({ finishedPilots: 1 })).toEqual({ name: '탐색 통과', met: true, detail: '통과했다(실행 r1)' });
+        expect(first({ finishedPilots: 3 })).toEqual({ name: '탐색 통과', met: true, detail: '통과했다(실행 r1) · 같은 계획으로 끝낸 탐색 3번 가운데 마지막 것이다' });
+        expect(first({ finishedPilots: 2, pilotRefusal: '통과하지 못했다' })).toMatchObject({ met: false, detail: '통과하지 못했다 · 같은 계획으로 끝낸 탐색 2번 가운데 마지막 것이다' });
+        expect(first({ finishedPilots: 0, pilot: undefined, pilotRefusal: '탐색이 없다' }).detail).toBe('탐색이 없다');
     });
 
     test('기준과 같은 값은 아래가 아니고, 잰 값을 모르면 맞는다고 하지 않는다', () => {
@@ -131,7 +153,7 @@ describe('봉인 단계', () => {
     ])('%s — 봉인을 읽지 않고, 등록도 하지 않고 멈춘다', async (_, measuredWith, execute, reason) => {
         const w = world();
         await runPilot(candidate, measuredWith as EvaluationPlan, w.deps({ execute }));
-        const reads = watchSealedReads();
+        const reads = watchCaseReads();
         await expect(runHoldout(candidate, plan, w.deps())).rejects.toThrow(reason);
         expect({ reads, touched: w.touched, splits: w.store.rows.map((r) => r.split) }).toEqual({ reads: [], touched: [], splits: ['pilot'] });
     });
@@ -146,6 +168,14 @@ describe('봉인 단계', () => {
         expect(w.store.rows.map((r) => `${r.split} ${r.status}`)).toEqual(['pilot completed', 'sealed completed', 'anchor running']);
         jest.replaceProperty(RSI_OPENING as { MAX_PILOT_BASELINE_ACCURACY: number }, 'MAX_PILOT_BASELINE_ACCURACY', 0);
         expect((await runHoldout(candidate, plan, w.deps({ virtualCases }))).stages.map((s) => s.split)).toEqual(['anchor']);
+    });
+
+    test('탐색을 다시 재면 마지막 것으로 판정하고, 몇 번째인지 알린다. 앞의 통과를 골라 쓰지 않는다', async () => {
+        const { deps } = world();
+        await runPilot(candidate, plan, deps());
+        await runPilot(candidate, plan, deps({ execute: pilotRunner(0) }));
+        const conditions = await inspectOpeningConditions(candidate, plan, deps());
+        expect(conditions?.[0]).toMatchObject({ name: '탐색 통과', met: false, detail: expect.stringMatching(/같은 계획으로 끝낸 탐색 2번 가운데 마지막 것이다$/) });
     });
 
     test('탐색만 다른 모델로 재도 탐색을 마치면 조건이 나온다', async () => {
@@ -185,6 +215,12 @@ describe('--stage check-open-conditions', () => {
         process.argv = [...argv.slice(0, 2), '--real', '--candidate', file, '--model', 'm', '--model-version', '1', ...args];
         return runReal();
     };
+    const planHashNow = async (): Promise<string> => {
+        await run('--plan');
+        const hash = /프로토콜 해시: (\S+)/.exec(logs.join('\n'))![1];
+        logs = [];
+        return hash;
+    };
     /** 명령이 만드는 계획으로 잰 탐색 — 기록은 저장소 대신 여기서 준다 */
     async function measured(execute: ArmExecutor, over: Partial<EvaluationPlan> = {}): Promise<MemoryEvaluationStore> {
         await run('--plan');
@@ -199,7 +235,7 @@ describe('--stage check-open-conditions', () => {
     test('조건이 모두 맞으면 잰 값과 함께 알리고 0 으로 끝난다. 봉인 파일을 열지 않고 기록도 남기지 않는다', async () => {
         const store = await measured(pilotRunner(8));
         const begin = jest.spyOn(RsiEvaluationRepository.prototype, 'begin');
-        const reads = watchSealedReads();
+        const reads = watchCaseReads();
         expect(await run('--stage', 'check-open-conditions')).toBe(true);
         expect(logs.join('\n')).toMatch(/✓ 탐색 통과.*\n.*✓ 탐색 기준 정답률: 66\.7%.*\n.*✓ 탐색 토큰·지연 증가.*\n.*✓ Ring 0 해시: 탐색 때와 같다[\s\S]*조건이 모두 맞는다/);
         expect({ reads, begun: begin.mock.calls.length, rows: store.rows.length, closed: mockPoolEnd.mock.calls.length }).toEqual({ reads: [], begun: 0, rows: 1, closed: 1 });
@@ -210,14 +246,37 @@ describe('--stage check-open-conditions', () => {
         ['기준이 이미 잘 맞힘', pilotRunner(3), {}, /✗ 탐색 기준 정답률: 87\.5% — 85% 아래여야 한다[\s\S]*어긋난 조건 1개/],
     ])('%s — 어긋난 조건과 잰 값을 적고 1 로 끝난다. 그때도 봉인 파일을 열지 않는다', async (_, execute, over, shown) => {
         await measured(execute, over);
-        const reads = watchSealedReads();
+        const reads = watchCaseReads();
         expect(await run('--stage', 'check-open-conditions')).toBe(false);
         expect(logs.join('\n')).toMatch(shown);
         expect(reads).toEqual([]);
     });
 
+    test.each([
+        ['탐색을 통과하지 못함', pilotRunner(0), {}, /✗ 탐색 통과/],
+        ['기준이 이미 잘 맞힘', pilotRunner(3), {}, /✗ 탐색 기준 정답률/],
+        ['토큰이 늘어남', pilotRunner(8, 1.5), {}, /✗ 탐색 토큰·지연 증가/],
+        ['Ring 0 이 바뀜', pilotRunner(8), { ring0Hash: 'ring-then' }, /✗ Ring 0 해시/],
+    ])('--stage holdout 도 조건을 먼저 본다: %s — 케이스 파일을 한 번도 읽지 않고 1 로 끝난다', async (_, execute, over, shown) => {
+        const hash = await planHashNow();
+        const store = await measured(execute, over);
+        const reads = watchCaseReads();
+        expect(await run('--stage', 'holdout', '--expect-protocol', hash)).toBe(false);
+        expect(logs.join('\n')).toMatch(shown);
+        expect(logs.at(-1)).toMatch(/어긋난 조건 \d개 — --stage holdout 은 봉인을 읽지 않고 멈춘다/);
+        expect({ reads, rows: store.rows.map((r) => r.split), closed: mockPoolEnd.mock.calls.length }).toEqual({ reads: [], rows: ['pilot'], closed: 1 });
+    });
+
+    test('--stage holdout 은 조건이 모두 맞아야 봉인 파일을 읽는 점검들로 넘어간다', async () => {
+        const hash = await planHashNow();
+        await measured(pilotRunner(8));
+        // 실행 조건은 봉인 파일까지 커밋과 견준다 — 여기서는 부르면 던지게 해 두었다
+        await expect(run('--stage', 'holdout', '--expect-protocol', hash)).rejects.toThrow('실행 조건을 읽는다');
+        expect(logs.join('\n')).toMatch(/조건이 모두 맞는다/);
+    });
+
     test('옵션으로 적으면 봉인을 여는 대신 멈춘다', async () => {
-        const reads = watchSealedReads();
+        const reads = watchCaseReads();
         await expect(run('--stage', 'holdout', '--expect-protocol', 'x', '--check-open-conditions')).rejects.toThrow('--stage check-open-conditions');
         expect(reads).toEqual([]);
     });

@@ -467,6 +467,11 @@
     "opening": {
       "conditions": [
         {
+          "id": "pilot_passed",
+          "met": true,
+          "detail": "통과했다(실행 …)"
+        },
+        {
           "id": "baseline_accuracy",
           "met": true,
           "detail": "70.8% — 85% 아래여야 한다"
@@ -487,9 +492,7 @@
         "tokens_delta": 0.1,
         "latency_delta": 0.1
       },
-      "not_checked": [
-        "pilot_passed"
-      ]
+      "not_checked": []
     }
   },
   "decided": {

@@ -14,7 +14,7 @@ describe('저장소 — 제안기는 봉인 케이스에 닿지 않는다', () =
         expect(findHoldoutAccess(SRC_ROOT)).toEqual([]);
     });
 
-    test('봉인 본문을 다루는 모듈은 평가 폴더 밖에서 부르지 않는다', () => {
+    test('봉인 본문을 다루는 모듈은 평가 폴더 밖에서 부르지 않는다 — 다른 모듈을 거쳐서도', () => {
         expect(findOutsideHoldoutImporters(SRC_ROOT)).toEqual([]);
     });
 });
@@ -83,5 +83,20 @@ describe('검사기 — 경계를 어긴 코드를 잡는다', () => {
         expect(findOutsideHoldoutImporters(root)).toEqual(['routes/leak.ts']);
         write({ 'routes/leak.ts': "import { loadCodeCases } from '../evaluation/rsi/code-agent-cases';\nexport const x = loadCodeCases;\n" });
         expect(findOutsideHoldoutImporters(root)).toEqual(['routes/leak.ts']);
+    });
+
+    test('평가 폴더 안의 다른 모듈을 거쳐 봉인 모듈에 닿는 것도 잡고, 지나온 순서를 보여 준다', () => {
+        write({
+            'evaluation/rsi/pure.ts': 'export const score = 1;\n',
+            'evaluation/rsi/runner.ts': "import { open } from './sealed-cases';\nexport const run = open;\n",
+            'evaluation/rsi/stage.ts': "import { score } from './pure';\nimport { run } from './runner';\nexport const stage = [score, run];\n",
+            'services/fine.ts': "import { score } from '../evaluation/rsi/pure';\nimport { pilot } from '../evaluation/rsi/pilot-cases';\nexport const x = [score, pilot];\n",
+        });
+        // 셈만 하는 모듈과, 제안기에 열어 둔 통로는 괜찮다
+        expect(findOutsideHoldoutImporters(root)).toEqual([]);
+        write({ 'services/leak.ts': "import { stage } from '../evaluation/rsi/stage';\nexport const x = stage;\n" });
+        expect(findOutsideHoldoutImporters(root)).toEqual(['services/leak.ts → evaluation/rsi/stage.ts → evaluation/rsi/runner.ts → evaluation/rsi/sealed-cases.ts']);
+        write({ 'services/leak.ts': "export const x = async () => (await import('../evaluation/rsi/runner')).run;\n" });
+        expect(findOutsideHoldoutImporters(root)).toEqual(['services/leak.ts → evaluation/rsi/runner.ts → evaluation/rsi/sealed-cases.ts']);
     });
 });
