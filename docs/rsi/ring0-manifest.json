@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "24d3c9bf82e6c25f04336d4a473885031b10cb4395e93a48e13fa38c110e3a94",
+  "ring0Hash": "a071e49fcfe1a22c6c68f8549bfcb9cdc696ac99f4ba400b885243eb313de221",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -257,7 +257,7 @@
     },
     "apps/api/src/evaluation/rsi/code-agent-contract.ts": {
       "role": "grader",
-      "sha256": "5f8ceab19d6517c0641b42f787b062edbec451314ebdf944d4ef7f74eaed22a1"
+      "sha256": "98b6ba02b8520b54360118f44264b6e546c3de042140ce07cc4eb99892e163bc"
     },
     "apps/api/src/evaluation/rsi/code-agent-loop.ts": {
       "role": "grader",
@@ -546,7 +546,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "9ffb82405ea7de1d6fb9dc6252a6c23cacbd0c5b51b6d5f543264c7e7e00f0bd"
+      "sha256": "548d23c0ef1cf3d7aeda4d2b6c5f2e7e4e287ed7b8437e576fdd13bd6d2084b1"
     }
   },
   "history": [
@@ -899,6 +899,11 @@
       "date": "2026-12-25",
       "reason": "프로토콜 1.28: 어려운 에이전트 작업 과제를 탐색 16건·봉인 16건 더하고 분할 매니페스트를 다시 만듦. 에이전트 작업의 평가 예산을 3,000만으로 올리고, 봉인을 열 기준의 근거 수치를 봉인 60건으로 다시 잼(기준은 그대로)",
       "ring0Hash": "24d3c9bf82e6c25f04336d4a473885031b10cb4395e93a48e13fa38c110e3a94"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "프로토콜 1.28 을 병합 전에 고침: 코드 에이전트 평가의 사본을 openmake_code 0.10.0 의 안내 문장에 맞춤(지시문과 도구 정의는 그대로)",
+      "ring0Hash": "a071e49fcfe1a22c6c68f8549bfcb9cdc696ac99f4ba400b885243eb313de221"
     }
   ]
 }
