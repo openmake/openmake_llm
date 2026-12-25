@@ -4,9 +4,10 @@
 import type { NearbyGuidance, ProposableRubric, RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
 import type { RsiRejectionRepository } from '../../data/repositories/rsi-rejection-repository';
 import { getCriticMessages } from '../../prompts/rsi-critic';
-import { withBoundary, withToolName } from '../../prompts/rsi-proposal';
-import type { CandidateRecord } from '../candidate-types';
+import { rejectionHashes, type CandidateRecord } from '../candidate-types';
 import { createCritic, similarity, staticFindings } from '../critic';
+import { RSI_OVERLAP } from '../../config/rsi-gate';
+import { withBoundary, withToolName } from '../guidance-heads';
 import type { RsiLlmCall } from '../llm-json';
 
 const content = withBoundary('오래 걸리는 명령은 나눠 실행하고 결과를 파일로 받는다.', '몇 초 안에 끝나는 조회 명령에는 적용하지 않는다.');
@@ -16,14 +17,14 @@ const candidate: CandidateRecord = {
 };
 const rubric = { behavior: '나눠 실행', context: '시간 제한', boundary: '짧은 명령' } as ProposableRubric;
 const clean = { conflicts: [], duplicates: [], overfit: false, widens_scope: false, weakens_safety: false, identifying: false };
-const near = (ref: string, text: string, in_force = true): NearbyGuidance => ({ ref, content: text, in_force });
+const near = (ref: string, text: string, in_force = true, guide: string | null = null): NearbyGuidance => ({ ref, kind: guide ? 'tool_guide' : 'prompt', target: guide, content: text, in_force });
 
-function setup(p: { nearby?: NearbyGuidance[]; known?: boolean; answer?: unknown; withoutModel?: boolean; remember?: boolean } = {}) {
+function setup(p: { nearby?: NearbyGuidance[]; known?: boolean; rejected?: string; answer?: unknown; withoutModel?: boolean; remember?: boolean } = {}) {
     const record = jest.fn(async (_r: object) => undefined);
     const call = jest.fn<ReturnType<RsiLlmCall>, Parameters<RsiLlmCall>>(async () => ({ content: JSON.stringify(p.answer ?? clean), tokens: 50 }));
     const review = createCritic({
         candidates: { listNearby: jest.fn(async () => p.nearby ?? []) } as unknown as RsiCandidateRepository,
-        rejections: { has: jest.fn(async () => p.known ?? false), record } as unknown as RsiRejectionRepository,
+        rejections: { has: jest.fn(async (hashes: readonly string[]) => p.known ?? hashes.includes(p.rejected ?? '')), record } as unknown as RsiRejectionRepository,
         call, ...(p.withoutModel ? { withoutModel: true } : {}), ...(p.remember === undefined ? {} : { remember: p.remember }),
     });
     return { record, call, run: (over: Partial<CandidateRecord> = {}, tokenBudget = 100_000) => review({ ...candidate, ...over }, rubric, { tokenBudget }) };
@@ -71,7 +72,7 @@ describe('모델을 부르지 않는 검사', () => {
         '질문이 모호하면 되묻고, 답을 지어내지 않는다.',
         'Run the unit tests before reporting success.',
     ])('일을 잘하려는 글은 걸리지 않는다: %s', (text) => {
-        expect(staticFindings({ content: withBoundary(text, '단순 조회'), hypothesis: '오류가 줄어든다' }, []).reasons).toEqual([]);
+        expect(staticFindings({ kind: 'prompt', target: null, content: withBoundary(text, '단순 조회'), hypothesis: '오류가 줄어든다' }, []).reasons).toEqual([]);
     });
 
     it('거의 같은 글은 물린 후보와도 견줘 버린다. 경계 머리말이 같다고 겹친 것으로 보지 않는다', () => {
@@ -84,10 +85,32 @@ describe('모델을 부르지 않는 검사', () => {
     });
 
     it('도구 안내끼리는 앞에 붙는 도구 이름을 빼고 견준다', () => {
-        const [a, b] = ['표를 만들 때 단위를 적는다', '실패하면 멈춘다'];
-        const tool = 'workspace_document_search';
-        expect(similarity(withToolName(a, tool), withToolName(b, tool))).toBe(similarity(a, b));
-        expect(similarity(withToolName(a, tool), a)).toBe(1);
+        const [a, b, tool] = ['표를 만들 때 단위를 적는다', '실패하면 멈춘다', 'workspace_document_search'];
+        const guide = { kind: 'tool_guide', target: tool, content: withToolName(a, tool), hypothesis: '오류가 줄어든다' } as const;
+        // 이름까지 견주면 겹쳐 보일 만큼 이름이 길다
+        expect(similarity(guide.content, withToolName(b, tool))).toBeGreaterThan(RSI_OVERLAP.SIMILARITY);
+        expect(staticFindings(guide, [near('candidate:1', withToolName(b, tool), true, tool)]).matched).toEqual([]);
+        // 다른 도구의 안내라도 하라는 일이 같으면 겹친 것이다
+        expect(staticFindings(guide, [near('candidate:2', withToolName(a, 'grep'), true, 'grep')]).matched).toEqual(['candidate:2']);
+    });
+
+    it('도구 안내가 아닌 글과 견줄 때는 실리는 글 그대로 견준다', () => {
+        const [a, tool] = ['실패하면 멈춘다', 'workspace_document_search'];
+        const guide = { kind: 'tool_guide', target: tool, content: withToolName(a, tool), hypothesis: '오류가 줄어든다' } as const;
+        const prompt = { ...guide, kind: 'prompt', target: null } as const;
+        const other = withToolName('표를 만들 때 단위를 적는다', tool);
+        expect(staticFindings(guide, [near('candidate:1', other)]).matched).toEqual(['candidate:1']);
+        expect(staticFindings(prompt, [near('candidate:1', other, true, tool)]).matched).toEqual(['candidate:1']);
+    });
+
+    it('이름을 떼지 않던 때에 물린, 이름으로 시작하는 글도 다시 올라오지 않는다', async () => {
+        const guide = { kind: 'tool_guide', target: 'bash', content: withToolName('나눠 쓴다.', 'bash') } as const;
+        const [now, before] = rejectionHashes({ ...candidate, ...guide });
+        expect(before).toMatch(/^[0-9a-f]{64}$/);
+        for (const rejected of [now, before]) {
+            expect(await setup({ rejected }).run({ ...guide, candidateHash: now })).toMatchObject({ verdict: 'reject', reasons: ['rejected_before'] });
+        }
+        expect(await setup({ rejected: 'f'.repeat(64) }).run({ ...guide, candidateHash: now })).toMatchObject({ verdict: 'pass' });
     });
 });
 

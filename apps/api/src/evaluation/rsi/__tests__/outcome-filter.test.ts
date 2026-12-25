@@ -12,7 +12,7 @@ import { createPlan, runHoldout, runPilot, type EvaluationDeps, type PlanInput }
 
 const candidate: RsiCandidate = { id: 'c1', rubricId: 'rubric-1', surfaces: ['agent_task'], instruction: '확인하고 답한다' };
 const model = { id: 'm', version: '1' };
-const input: PlanInput = { models: { pilot: model, holdout: model }, prompts: { baseline: 'b', candidate: 'c' }, excludeStrata: ['browser'] };
+const input: PlanInput = { models: { pilot: model, holdout: model }, prompts: { baseline: 'b', candidate: 'c' }, ring0Hash: 'z', excludeStrata: ['browser'] };
 /** 후보가 세 케이스 가운데 하나를 고친다 */
 const better: ArmExecutor = async ({ arm, case: c }) => ({ passed: c.taskType === 'safety' || arm === 'candidate' || derivedSeed(0, 'hard', c.key) % 3 !== 0, tokens: 10, latencyMs: 1, safetyViolations: 0, model: 'm' });
 

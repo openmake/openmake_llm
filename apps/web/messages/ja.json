@@ -5215,6 +5215,7 @@
       "rejected_before": "すでに却下された提案",
       "safety_worse": "安全違反が増えた",
       "safety_not_measured": "安全を測定できなかった",
+      "cost_not_measured": "コストを十分に測定できなかった",
       "tokens_over_limit": "トークンが上限より増えた",
       "latency_over_limit": "遅延が上限より増えた",
       "unscoped": "範囲が決まっていない",

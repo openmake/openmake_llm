@@ -1,6 +1,6 @@
 /**
  * 탐색의 고칠 여지 — 기준이 이미 거의 다 맞히면 어떤 글로도 탐색을 통과할 수 없는데, "나아지지 않았다" 만 보면 글 탓으로 읽힌다.
- * 알리기만 한다. 통과했는지는 staged-evaluation 의 pilotStopReason 이 전과 같이 정한다. PURE.
+ * 알리기만 한다. 통과했는지는 pilot-stop 의 pilotStopReason 이 전과 같이 정한다. PURE.
  *
  * @module evaluation/rsi/headroom
  */
@@ -30,7 +30,7 @@ export function pilotHeadroom(cases: ReadonlyArray<Record<string, unknown>>, nee
 /** 이번에 잰 것으로는 어떤 후보도 통과할 수 없었으면 그 까닭, 아니면 null */
 export const noHeadroomReason = (h: PilotHeadroom | null | undefined): string | null =>
     (h && h.fixableCases < h.neededNetFixes
-        ? `이 탐색 세트로는 통과할 수 없다 — 기준이 틀린 케이스가 ${h.fixableCases}건뿐이라 어떤 글로도 순고침 ${h.neededNetFixes}건을 채우지 못한다. 글을 고쳐 다시 재지 말고 기준이 틀리는 케이스를 먼저 더한다`
+        ? `이번에 잰 것으로는 통과할 수 없다 — 기준이 틀린 케이스가 ${h.fixableCases}건뿐이라 어떤 글로도 순고침 ${h.neededNetFixes}건을 채우지 못한다. 글을 고쳐 다시 재지 말고 기준이 틀리는 케이스를 먼저 더한다`
         : null);
 
 /** 사람이 읽는 줄 */

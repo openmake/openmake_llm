@@ -16,9 +16,9 @@ import { RSI_SLEEP } from '../../config/rsi';
 import { RsiMetricsRepository } from '../../data/repositories/rsi-metrics-repository';
 import { RsiRejectionRepository } from '../../data/repositories/rsi-rejection-repository';
 import { RsiSuggestionRepository } from '../../data/repositories/rsi-suggestion-repository';
-import { withBoundary } from '../../prompts/rsi-proposal';
 import { judgeCandidate } from '../gate-runner';
 import { clearGuidanceCache, resolveGuidance } from '../guidance';
+import { withBoundary } from '../guidance-heads';
 import { clearKillSwitchCache } from '../kill-switch';
 import { purgeStored } from '../retention';
 import { reviewCandidate } from '../review';
@@ -311,7 +311,7 @@ const PASS = { conflicts: [], duplicates: [], overfit: false, widens_scope: fals
         expect(rows.find((r) => r.candidate_hash === old)).toMatchObject({ stage: 'gate', reasons: ['sealed:low'], gate_snapshot: { compacted: true, note: '사유' } });
         expect(rows.find((r) => r.candidate_hash === old)?.gate_snapshot).not.toHaveProperty('numbers');
         expect(rows.find((r) => r.candidate_hash === recent)?.gate_snapshot).toHaveProperty('numbers');
-        expect(await ledger.has(old)).toBe(true);
+        expect(await ledger.has([old])).toBe(true);
     });
 
     it('결정을 기다리는 제안이 상한까지 쌓이면 더 올리지 않는다', async () => {

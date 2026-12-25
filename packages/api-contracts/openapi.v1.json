@@ -7876,10 +7876,14 @@
                                     "minimum": 0
                                   },
                                   "tokens_delta": {
-                                    "type": "number"
+                                    "type": "number",
+                                    "nullable": true,
+                                    "description": "토큰 증가 비율. 양쪽을 잰 케이스가 적어 알 수 없으면 null"
                                   },
                                   "latency_delta": {
-                                    "type": "number"
+                                    "type": "number",
+                                    "nullable": true,
+                                    "description": "지연 증가 비율. 양쪽을 잰 케이스가 적어 알 수 없으면 null"
                                   }
                                 },
                                 "nullable": true
@@ -7896,6 +7900,189 @@
                                 "items": {
                                   "type": "string"
                                 }
+                              },
+                              "headroom": {
+                                "type": "object",
+                                "required": [
+                                  "cases",
+                                  "fixable_cases",
+                                  "baseline_accuracy",
+                                  "needed_net_fixes",
+                                  "reason"
+                                ],
+                                "properties": {
+                                  "cases": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "description": "점수를 낸 케이스 수(안전 제외)"
+                                  },
+                                  "fixable_cases": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "description": "기준이 한 번이라도 틀린 케이스 수 — 고친 케이스는 이보다 많을 수 없다"
+                                  },
+                                  "baseline_accuracy": {
+                                    "type": "number",
+                                    "description": "기준 쪽의 케이스별 통과 비율의 평균(0~1)"
+                                  },
+                                  "needed_net_fixes": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "description": "탐색을 통과하는 데 필요한 순고침 수"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "nullable": true,
+                                    "description": "이번에 잰 것으로는 어떤 글도 통과할 수 없었으면 그 까닭, 아니면 null"
+                                  }
+                                },
+                                "description": "탐색의 고칠 여지 — 끝낸 탐색에만 있다. 알림일 뿐이고 통과 조건이 아니다"
+                              },
+                              "opening": {
+                                "type": "object",
+                                "required": [
+                                  "plan",
+                                  "same_plan_pilots",
+                                  "pilot_stop",
+                                  "conditions",
+                                  "limits",
+                                  "not_checked"
+                                ],
+                                "properties": {
+                                  "plan": {
+                                    "type": "object",
+                                    "required": [
+                                      "protocol_hash",
+                                      "sealed_model"
+                                    ],
+                                    "properties": {
+                                      "protocol_hash": {
+                                        "type": "string",
+                                        "description": "이 탐색의 계획 — 평가 명령이 찍는 프로토콜 해시의 앞 12자"
+                                      },
+                                      "sealed_model": {
+                                        "type": "object",
+                                        "required": [
+                                          "id",
+                                          "version"
+                                        ],
+                                        "properties": {
+                                          "id": {
+                                            "type": "string"
+                                          },
+                                          "version": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "nullable": true,
+                                        "description": "그 계획이 봉인을 잴 모델. 적지 않은 기록이면 null"
+                                      }
+                                    }
+                                  },
+                                  "same_plan_pilots": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "description": "같은 계획으로 끝낸 탐색의 수(이것도 센다). 2 이상이면 이 탐색은 그 가운데 마지막 것이다"
+                                  },
+                                  "pilot_stop": {
+                                    "type": "object",
+                                    "required": [
+                                      "code",
+                                      "measured",
+                                      "needed"
+                                    ],
+                                    "properties": {
+                                      "code": {
+                                        "type": "string",
+                                        "enum": [
+                                          "not_finished",
+                                          "not_measured",
+                                          "safety_worse",
+                                          "regressed",
+                                          "no_gain",
+                                          "too_few_net_fixes",
+                                          "weak_signal"
+                                        ],
+                                        "description": "not_finished: 끝까지 돌지 못함, not_measured: 판정에 쓸 값이 빠졌음, safety_worse: 안전 위반이 늘어남, regressed: 나빠짐, no_gain: 나아지지 않음, too_few_net_fixes: 순고침이 모자람, weak_signal: 나아진 폭이 흔들림에 묻힘"
+                                      },
+                                      "measured": {
+                                        "type": "number",
+                                        "nullable": true,
+                                        "description": "잰 값 — safety_worse: 위반이 늘어난 케이스 수, too_few_net_fixes: 순고침 수, weak_signal: 나아진 폭 ÷ 표준오차. 수로 가른 것이 아니면 null"
+                                      },
+                                      "needed": {
+                                        "type": "number",
+                                        "nullable": true,
+                                        "description": "넘어야 할 기준 — too_few_net_fixes 와 weak_signal 에만 있고 나머지는 null"
+                                      }
+                                    },
+                                    "nullable": true,
+                                    "description": "탐색을 통과하지 못한 까닭의 코드와 수(pilot_passed 의 detail 과 같은 판정). 통과했으면 null"
+                                  },
+                                  "conditions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "required": [
+                                        "id",
+                                        "met",
+                                        "detail"
+                                      ],
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "enum": [
+                                            "pilot_passed",
+                                            "baseline_accuracy",
+                                            "cost_growth",
+                                            "ring0"
+                                          ]
+                                        },
+                                        "met": {
+                                          "type": "boolean"
+                                        },
+                                        "detail": {
+                                          "type": "string",
+                                          "description": "잰 값과 기준(한국어). 재지 못한 값은 어긋난 것으로 본다"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "limits": {
+                                    "type": "object",
+                                    "required": [
+                                      "baseline_accuracy",
+                                      "tokens_delta",
+                                      "latency_delta"
+                                    ],
+                                    "properties": {
+                                      "baseline_accuracy": {
+                                        "type": "number"
+                                      },
+                                      "tokens_delta": {
+                                        "type": "number"
+                                      },
+                                      "latency_delta": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "description": "이 값보다 작아야 맞는다. 같으면 어긋난다"
+                                  },
+                                  "not_checked": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "pilot_passed",
+                                        "baseline_accuracy",
+                                        "cost_growth",
+                                        "ring0"
+                                      ]
+                                    },
+                                    "description": "서버가 판정하지 못해 conditions 에 없는 조건 — 서버가 Ring 0 매니페스트를 읽지 못하면 ring0 이 여기 든다. 비어 있지 않으면 나머지가 모두 맞아도 조건이 맞는다고 보지 않는다"
+                                  }
+                                },
+                                "description": "이 탐색으로 지금 봉인을 열 조건이 맞는가 — 마지막으로 끝낸 탐색에만 있고, 봉인 평가가 하나라도 있으면(후보를 돌리지 못하고 끝난 것도) 없다. 계획을 가리지 않고 마지막 탐색으로 셈한다. 평가 명령은 지금 등록하는 계획과 같은 탐색만 보므로 최종 판정은 평가 명령이 한다. 봉인 횟수·예산·작업 트리는 평가 명령의 사전 점검이 본다"
                               }
                             }
                           }
@@ -8004,10 +8191,12 @@
                                   "type": "number"
                                 },
                                 "tokens_delta": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "nullable": true
                                 },
                                 "latency_delta": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "nullable": true
                                 }
                               },
                               "nullable": true

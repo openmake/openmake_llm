@@ -15,6 +15,7 @@ import type { RsiCandidate } from './candidate';
 import { CODE_AGENT_SOURCE } from './code-agent-contract';
 import type { EvaluationPlan, PlannedModel } from './evaluation-plan';
 import { interruptedTooOften, resumedRun } from './evaluation-resume';
+import { PILOT_PASSED } from './opening-conditions';
 import type { TokenBudget } from './paired-runner';
 import type { ReevaluationState } from './reevaluation';
 import { RSI_CANDIDATE_MAX_CHARS, RSI_MAX_SEALED_OPENINGS, RSI_MIN_SEALED_CASES, RSI_RERUN_REASON_MIN_CHARS, RSI_SMOKE } from './settings';
@@ -135,6 +136,16 @@ const checkReason = (needed: string | null, reason: string | undefined): Verdict
 function checkPilot(s: HoldoutState): Verdict {
     if (s.pilotRefusal) return s.pilot ? block(s.pilotRefusal) : warn('같은 계획으로 끝낸 탐색이 아직 없다 — 다음은 --stage pilot 이다');
     return ok(`통과한 탐색이 있다(실행 ${s.pilot?.runId}) — 다음은 --stage holdout 이다`);
+}
+
+/** 탐색을 통과했는지는 '탐색' 이 본다 — 여기서는 나머지 조건을 잰 값과 함께 보인다 */
+function checkOpeningConditions({ conditions, pilot }: HoldoutState): Verdict {
+    if (!conditions) return ok('봉인을 이미 시작했다 — 다시 묻지 않는다');
+    const rest = conditions.filter((c) => c.name !== PILOT_PASSED);
+    const unmet = rest.filter((c) => !c.met);
+    const list = (cs: typeof rest): string => cs.map((c) => `${c.name} ${c.detail}`).join(' / ');
+    if (!pilot) return warn(`탐색을 잰 뒤에 본다. ${list(rest)}`);
+    return unmet.length ? block(list(unmet)) : ok(list(rest));
 }
 
 /** 판정 모델이 후보를 지은 모델이나 재는 모델과 같으면 제 답을 제가 매기는 셈이다 */
@@ -265,6 +276,7 @@ export async function runPreflight(context: PreflightContext, probes: PreflightP
     });
     const state = probes.holdout();
     await check('탐색', 'holdout', async () => checkPilot(await state));
+    await check('봉인을 열 조건', 'holdout', async () => checkOpeningConditions(await state));
     await check('봉인 열람', 'holdout', async () => checkOpenings(await state));
     await check('다시 여는 사유', 'holdout', async () => checkReason((await state).rerun ? HOLDOUT_REASON_NEEDED : null, context.rerunReason));
     // 연기 시험의 상한은 따로다 — 그 상한에 탐색·봉인을 견주면 늘 넘는다고 나온다

@@ -2,14 +2,18 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import type { OpeningCondition } from '../opening-conditions';
 import type { PreflightProbes } from '../preflight';
 import type * as StagedEvaluation from '../staged-evaluation';
 
 const stages = { pilot: jest.fn(), holdout: jest.fn(), smoke: jest.fn(), abandon: jest.fn() };
 const mockStages = stages;
+/** 봉인을 열 조건 — null 은 이미 시작한 봉인이라 묻지 않는다는 뜻이다 */
+const mockConditions = jest.fn(async (): Promise<OpeningCondition[] | null> => null);
 jest.mock('../staged-evaluation', () => ({
     ...jest.requireActual<typeof StagedEvaluation>('../staged-evaluation'),
     runPilot: (...a: unknown[]) => mockStages.pilot(...a), runHoldout: (...a: unknown[]) => mockStages.holdout(...a), abandonEvaluation: (...a: unknown[]) => mockStages.abandon(...a),
+    inspectOpeningConditions: () => mockConditions(),
 }));
 jest.mock('../smoke', () => ({ runSmoke: (...a: unknown[]) => mockStages.smoke(...a) }));
 const mockRemoveLeftoverTasks = jest.fn(async () => 0);
@@ -27,7 +31,7 @@ jest.mock('../run-conditions', () => ({ readRunConditions: async (o: { timeoutMs
 const mockPoolEnd = jest.fn(async () => undefined);
 jest.mock('pg', () => ({ Pool: class { on() { return this; } async query() { return { rows: [] }; } end() { return mockPoolEnd(); } } }));
 
-import { runReal, watchStopSignals } from '../run-rsi-evaluation';
+import { runReal, SWITCH_ARGS, VALUE_ARGS, watchStopSignals } from '../run-rsi-evaluation';
 
 const PASSING: Partial<PreflightProbes> = {
     env: { DATABASE_URL: 'x', JWT_SECRET: 'x' } as unknown as NodeJS.ProcessEnv,
@@ -77,7 +81,18 @@ describe('점검이 막으면 시작하지 않는다', () => {
         // 막혀도 앞의 실행이 남긴 봉인 과제의 글은 치운다
         expect(mockRemoveLeftoverTasks).toHaveBeenCalledTimes(1);
         expect(mockRemoveLeftoverWorkspaces).toHaveBeenCalledTimes(1);
-        expect(mockPoolEnd).toHaveBeenCalledTimes(1);
+        // 봉인 단계는 조건을 볼 때 연결을 하나 더 쓰고 닫는다
+        expect(mockPoolEnd).toHaveBeenCalledTimes(stage === 'holdout' ? 2 : 1);
+    });
+
+    test('봉인을 열 조건이 어긋나면 점검도 시작하지 않는다', async () => {
+        const hash = await expected();
+        const probed: string[] = [];
+        mockProbes = new Proxy(PASSING, { get: (probes, name) => { probed.push(String(name)); return Reflect.get(probes, name); } });
+        mockConditions.mockResolvedValueOnce([{ name: '탐색 통과', met: true, detail: '통과했다' }, { name: 'Ring 0 해시', met: false, detail: '탐색 때와 다르다' }]);
+        expect(await run('--stage', 'holdout', '--expect-protocol', hash)).toBe(false);
+        expect(logs.join('\n')).toMatch(/✗ Ring 0 해시: 탐색 때와 다르다\n어긋난 조건 1개/);
+        expect({ probed, started: stages.holdout.mock.calls.length, closed: mockPoolEnd.mock.calls.length }).toEqual({ probed: [], started: 0, closed: 1 });
     });
 
     test('지우지 못한 코드 에이전트 작업 폴더는 이름을 알린다', async () => {
@@ -111,8 +126,21 @@ test('탐색을 마치면 고칠 여지를 화면과 결과 파일에 남긴다'
     await run('--stage', 'pilot');
     const saved = path.resolve(logs.find((l) => l.startsWith('→ '))!.slice(2));
     try {
-        expect(logs.join('\n')).toMatch(/다음 단계로 가지 않음: 한 건 많을 뿐이다\n고칠 여지: 기준 정답률 91\.7% .*1\/12건.*\n이 탐색 세트로는 통과할 수 없다/);
+        expect(logs.join('\n')).toMatch(/다음 단계로 가지 않음: 한 건 많을 뿐이다\n고칠 여지: 기준 정답률 91\.7% .*1\/12건.*\n이번에 잰 것으로는 통과할 수 없다/);
         expect(JSON.parse(fs.readFileSync(saved, 'utf8'))).toMatchObject({ candidateId: '7', headroom });
+    } finally {
+        fs.rmSync(saved);
+    }
+});
+
+test('탐색을 통과하면 봉인을 열 조건을 화면과 결과 파일에 남긴다 — 통과했어도 어긋난 것이 있으면 바로 안다', async () => {
+    const conditions = [{ name: '탐색 통과', met: true, detail: '통과했다' }, { name: '탐색 기준 정답률', met: false, detail: '91.7% — 85% 아래여야 한다' }];
+    stages.pilot.mockResolvedValueOnce({ protocolHash: 'h', stages: [], stoppedBecause: null, conditions });
+    await run('--stage', 'pilot');
+    const saved = path.resolve(logs.find((l) => l.startsWith('→ '))!.slice(2));
+    try {
+        expect(logs.join('\n')).toMatch(/봉인을 열 조건\n {2}✓ 탐색 통과: 통과했다\n {2}✗ 탐색 기준 정답률: 91\.7%.*\n어긋난 조건 1개/);
+        expect(JSON.parse(fs.readFileSync(saved, 'utf8'))).toMatchObject({ conditions });
     } finally {
         fs.rmSync(saved);
     }
@@ -145,4 +173,28 @@ test('첫 신호에는 멈춰 달라고만 하고, 두 번째 신호에는 곧�
     expect(exit).toHaveBeenCalledWith(1);
     stop.dispose();
     expect(process.listenerCount('SIGINT')).toBe(before);
+});
+
+describe('모르는 인자와 되풀이한 옵션은 아무것도 돌리지 않고 거절한다', () => {
+    test.each([
+        ['단계를 두 번 — 미리 보기를 뒤에 붙임', ['--stage', 'check-open-conditions'], '--stage 를 두 번 줬습니다'],
+        ['같은 단계를 두 번', ['--stage', 'holdout'], '--stage 를 두 번 줬습니다'],
+        ['미리 보기로 알고 붙임', ['--dry-run'], '모르는 인자입니다: --dry-run'],
+        ['미리 보기로 알고 붙임 2', ['--preview'], '모르는 인자입니다: --preview'],
+        ['등호로 적음', ['--stage=check-open-conditions'], '모르는 인자입니다: --stage=check-open-conditions'],
+        ['줄표로 바뀐 옵션', ['—dry-run'], '모르는 인자입니다: —dry-run'],
+        ['옵션 표시를 빠뜨림', ['dry-run'], '모르는 인자입니다: dry-run'],
+    ])('%s', async (_name, extra, message) => {
+        const hash = await expected();
+        await expect(run('--stage', 'holdout', '--expect-protocol', hash, ...extra)).rejects.toThrow(message);
+        await expect(run('--stage', 'pilot', ...extra)).rejects.toThrow(message);
+        expect([mockConditions, stages.holdout, stages.pilot, mockPoolEnd].map((f) => f.mock.calls.length)).toEqual([0, 0, 0, 0]);
+    });
+
+    test('실행기가 읽는 옵션은 모두 받는다', () => {
+        const code = fs.readFileSync(path.resolve(__dirname, '../run-rsi-evaluation.ts'), 'utf8');
+        const read = (re: RegExp): string[] => [...new Set([...code.matchAll(re)].map((m) => m[1]))].sort();
+        expect([...VALUE_ARGS].sort()).toEqual(read(/(?:argValue|required|intArg)\('(--[a-z-]+)'\)/g));
+        expect([...SWITCH_ARGS].sort()).toEqual(read(/argv\.includes\('(--[a-z-]+)'\)/g).filter((flag) => !VALUE_ARGS.includes(flag)));
+    });
 });

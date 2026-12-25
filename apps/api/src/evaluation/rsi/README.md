@@ -34,6 +34,7 @@ golden 파일을 바꾸고 매니페스트를 다시 만들지 않으면 `case-a
 
 - 제안기가 평가에서 읽을 수 있는 통로는 탐색 케이스(`pilot-cases.ts`)와 탐색 결과의 요약(`pilot-direction.ts`) 둘이다. 봉인 케이스를 지목하면 없는 케이스와 같은 오류가 난다.
 - `src/rsi` 에서 평가기 안쪽에 닿는 길(바로 import, 다른 모듈을 거친 길, `require`, 동적 import, 파일 직접 읽기)이 생기면 `__tests__/access-boundary.test.ts` 가 실패한다. eslint 는 바로 적은 import 를 편집 중에 잡는다.
+- 관리자 화면은 저장된 탐색 기록에서 고칠 여지와 봉인을 열 조건을 셈해 보인다(`services/rsi-pilot-findings.ts`). 셈만 하는 `headroom.ts`·`pilot-stop.ts`·`opening-conditions.ts` 를 부르고, 봉인을 여는 모듈은 서버에 싣지 않는다. 평가 폴더 밖의 코드가 그 모듈에 닿으면(다른 모듈을 거쳐서도) `access-boundary.test.ts` 가 실패한다.
 - 봉인·앵커는 `sealed-cases.ts` 로만 열고, 열기 전에 `rsi_holdout_ledger`(244)에 누가·무슨 목적으로 읽는지 적는다. 적지 못하면 열리지 않는다.
 - 노출은 `evaluation`(평가 실행기가 읽고 집계만 내보냄)과 `disclosure`(본문을 봄)로 나눈다. `disclosure` 가 하나라도 있으면 다음 분할에서 교체한다. 케이스를 짓거나 검토하려고 저장소에서 읽은 것은 적지 않는다(프로토콜 3절 4항).
 
@@ -47,12 +48,13 @@ golden 파일을 바꾸고 매니페스트를 다시 만들지 않으면 `case-a
 
 ```bash
 npm run eval:rsi                                # 대조 시험(CI Gate 13) — 가상 모델, LLM·DB 없음
-A="--real --candidate 후보.json --model <배정 모델> --model-version <판> --pilot-model <로컬 모델> --pilot-model-version <판>"
-npm run eval:rsi -- $A --plan                   # 계획과 해시를 찍는다
-npm run eval:rsi -- $A --stage preflight        # 모델을 부르지 않고 막힐 것과 예상 비용을 본다
-npm run eval:rsi -- $A --stage smoke            # 탐색 3건 × 1회로 배관만 본다
-npm run eval:rsi -- $A --stage pilot            # 탐색 소표본
-npm run eval:rsi -- $A --stage holdout --expect-protocol <해시>   # 봉인 → 앵커
+A=(--real --candidate 후보.json --model '<배정 모델>' --model-version '<판>' --pilot-model '<로컬 모델>' --pilot-model-version '<판>')
+npm run eval:rsi -- "${A[@]}" --plan                   # 계획과 해시를 찍는다
+npm run eval:rsi -- "${A[@]}" --stage preflight        # 모델을 부르지 않고 막힐 것과 예상 비용을 본다
+npm run eval:rsi -- "${A[@]}" --stage smoke            # 탐색 3건 × 1회로 배관만 본다
+npm run eval:rsi -- "${A[@]}" --stage pilot            # 탐색 소표본
+npm run eval:rsi -- "${A[@]}" --stage check-open-conditions   # 봉인을 열 조건만 본다. 봉인 파일은 읽지 않는다
+npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol <해시>   # 봉인 → 앵커
 ```
 
 처음 돌리는 순서와 비용·결과 읽는 법은 [처음 돌리기](../../../../../docs/rsi/first-run.md)에 있다.
@@ -66,6 +68,7 @@ npm run eval:rsi -- $A --stage holdout --expect-protocol <해시>   # 봉인 →
 - **끊긴 기록**: `protocol` 의 `run` 에 이어 돌린 횟수, 버린 짝, 장애로 멈추게 한 케이스를 적는다. 이어 돌리기 5번이나 버린 짝 3개를 넘으면 게이트가 보류한다. 이을 수 없는 평가는 `--stage abandon --rerun-reason "<사유>"` 로 끝낸다.
 - **장애에서 멈추기**: 양쪽 다 재지 못한 짝이 잇달아 3개 나오면 그 짝들을 빼지 않고 멈춘다. 서버가 살아난 뒤 그 짝부터 다시 잰다. 몇 분의 장애로 봉인이 `invalid` 가 되지 않게 하려는 것이다. 같은 짝이 두 번 멈추게 했으면 뺀 짝으로 세고 계속 간다. 그 케이스를 끝내 재지 못했으면 다음 반복에서도 멈추지 않는다.
 - **사전 점검**(`preflight.ts`): `--stage preflight` 가 DB·Ring 0·사전 등록·게이트의 형식 조건·봉인 횟수·판정 모델·실행 모델·계정과 그 상태(장기 기억, 지난 작업)·샌드박스(이미지, 작업 폴더가 컨테이너에서 보이는지)·예산을 보고, 하나라도 막히면 1 로 끝난다. 마지막 줄에 그래도 돌릴 수 있는 단계를 적는다. 봉인을 열 수 있는지는 실행기와 같은 함수(`inspectHoldout`)로 본다. 실제 단계도 시작하기 전에 같은 점검을 한다.
+- **봉인을 열 조건**(`opening-conditions.ts`): 탐색 통과, 탐색의 기준 정답률, 탐색의 토큰·지연 증가, 탐색 때와 같은 Ring 0 해시. `--stage holdout` 은 계획의 해시를 확인한 바로 다음에 본다 — 그 뒤의 실행 조건과 점검은 봉인 파일의 해시를 내느라 그 파일을 읽는다. 하나라도 어긋나면 어느 것인지와 잰 값을 적고, 봉인 파일을 읽지 않은 채 멈춘다. `runHoldout` 도 케이스를 열기 직전에 다시 본다. 기준값은 `config/rsi-gate.ts` 에만 있고 건너뛰는 옵션은 없다. `--stage check-open-conditions` 는 같은 함수를 부르되 평가 기록만 읽는다. 점검은 봉인 파일의 해시를 다시 내느라 그 파일을 읽으므로 부르지 않는다.
 - **연기 시험**(`smoke.ts`): 계획에 `smoke` 표시가 있어 해시부터 다르다. 봉인으로 가는 탐색 기록, 후보의 예산, 모델 맞춤, Pareto 보관, 예측에서 빠지고, 게이트는 탐색 기록을 읽지 않는다. 시드를 바꿔도 같은 3건이고, 후보마다 케이스를 연 실행 3번(재지 못한 것도 센다)·토큰 합계 100만까지다(`RSI_SMOKE`). RSI 지표의 평가 토큰·실행 수에는 들어간다.
 - **사전 등록**: 봉인을 열 후보는 후보 표(`rsi_candidates`)에 있어야 한다. 후보 파일의 `id`·`rubricId`·`instruction` 은 그 표의 값 그대로다. 실행기가 봉인을 열기 직전에 계획을 등록하고(`preregistration.ts`), 표와 다르거나 이미 다른 조건으로 등록했으면 열지 않는다. 승격 게이트가 물릴 평가에 봉인을 쓰지 않기 위해서다.
 - **반복별 기록**: 케이스마다 `pairs` 에 반복의 결과를 차례대로 남긴다(`P` 둘 다 통과, `F` 둘 다 실패, `B` 깨짐, `X` 고침, `-` 뺀 짝). 통과 수의 합만 보면 깨짐과 고침이 서로 지워진다.
@@ -135,9 +138,9 @@ openmake_code 는 지침을 서버에서 받아 자기 시스템 지시문 끝�
 ```bash
 npm run eval:rsi -- --real --assigned-models                 # 지금 배정된 모델과 역할
 G='--group <모델>=<판>,<모델>=<판>'                          # 봉인 모델을 포함해 계획에 등록한다
-npm run eval:rsi -- $A $G --plan
-npm run eval:rsi -- $A $G --stage pilot                      # 탐색은 한 번 — 모두가 함께 쓴다
-npm run eval:rsi -- $A $G --stage holdout --run-model <모델> --expect-protocol <해시>   # 모델마다 한 번씩
+npm run eval:rsi -- "${A[@]}" $G --plan
+npm run eval:rsi -- "${A[@]}" $G --stage pilot                      # 탐색은 한 번 — 모두가 함께 쓴다
+npm run eval:rsi -- "${A[@]}" $G --stage holdout --run-model <모델> --expect-protocol <해시>   # 모델마다 한 번씩
 npm run eval:rsi -- --real --candidate 후보.json --align sealed   # 기록을 맞춰 본다(모델을 부르지 않는다)
 ```
 
@@ -162,8 +165,8 @@ npm run eval:rsi -- --real --candidate 후보.json --align sealed   # 기록을 
 승격한 지침은 만료 전에 봉인을 다시 통과해야 유지된다. 처음 평가의 길은 같은 글에 봉인을 다시 열지 않으므로 따로 연다(`reevaluation.ts`).
 
 ```bash
-npm run eval:rsi -- $A --stage reevaluate --plan                       # 만료 30일 전부터
-npm run eval:rsi -- $A --stage reevaluate --expect-protocol <해시>     # 봉인만 잰다
+npm run eval:rsi -- "${A[@]}" --stage reevaluate --plan                       # 만료 30일 전부터
+npm run eval:rsi -- "${A[@]}" --stage reevaluate --expect-protocol <해시>     # 봉인만 잰다
 ```
 
 - 후보 표에서 적용 중(카나리·전체)인 후보만 열리고, 글·표면·루브릭이 표와 같아야 한다.
@@ -194,8 +197,8 @@ npm run eval:rsi:pareto -- --split sealed   # 봉인 프론트(사람만 본다)
 
 ```bash
 npm run eval:rsi:predictions     # 예측이 맞은 정도, 거르는 중인지, 게이트에 올릴 후보 하나에 든 토큰
-npm run eval:rsi -- $A --stage holdout --expect-protocol <해시> --ignore-filter   # 걸러진 후보를 그래도 평가한다
-npm run eval:rsi -- $A --stage holdout --expect-protocol <해시> --judge           # LLM 판정을 예측에 섞는다
+npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol <해시> --ignore-filter   # 걸러진 후보를 그래도 평가한다
+npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol <해시> --judge           # LLM 판정을 예측에 섞는다
 ```
 
 - **게이트를 대신하지 않는다.** 걸러진 후보는 `skip`(평가 안 함)으로 남을 뿐 거부가 아니다. 봉인을 쓰지 않았으므로 같은 계획으로 언제든 평가할 수 있고, 종료 코드도 0 이다. 걸러지지 않았다고 승격에 가까워지는 것도 아니다.

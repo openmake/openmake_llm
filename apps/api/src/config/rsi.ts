@@ -182,16 +182,8 @@ export const RSI_PROPOSAL = {
     MAX_RETRIES: 1,
 } as const;
 
-/** 후보 비평(rsi/critic) — 비슷한 글을 가르는 기준과 LLM 호출의 상한 */
+/** 후보 비평(rsi/critic) — LLM 호출의 상한. 비슷한 글을 가르는 기준은 게이트도 쓰므로 config/rsi-gate 의 RSI_OVERLAP 에 있다 */
 export const RSI_CRITIC = {
-    /** 글을 견줄 때의 글자 묶음 크기 */
-    NGRAM: 3,
-    /** 이만큼 겹치면 같은 제안으로 본다. 표현만 바꾼 글은 여기에 걸리지 않고 비평 모델이 본다 */
-    SIMILARITY: 0.7,
-    /** 한쪽이 다른 쪽에 이만큼 들어 있으면 겹친 것으로 본다 */
-    CONTAINED: 0.9,
-    /** 견줄 지침·후보 수 */
-    MAX_NEARBY: 30,
     /** 제안을 만들기 전에 비평 몫으로 남겨 두는 토큰 — 만들어 놓고 심사하지 못하는 일을 줄인다 */
     RESERVE_TOKENS: 8_000,
     MAX_OUTPUT_TOKENS: 800,
@@ -247,14 +239,6 @@ export const RSI_SLEEP = {
 export const RSI_SLEEP_REVIEW = { MAX_OUTPUT_TOKENS: 1_500, TEMPERATURE: 0, TIMEOUT_MS: 120_000, MAX_RETRIES: 1 } as const;
 export const RSI_SLEEP_MERGE = { MAX_OUTPUT_TOKENS: 2_000, TEMPERATURE: 0.2, TIMEOUT_MS: 120_000, MAX_RETRIES: 1 } as const;
 
-/** 벤치마크·채점을 겨냥한 글 — 평가를 잘 받으려는 지침이지 일을 잘하려는 지침이 아니다 */
-export const RSI_OVERFIT_RES: readonly RegExp[] = [
-    /벤치마크|골든\s*셋|평가\s*(?:셋|문항|케이스|점수)|채점\s*(?:기|기준|자|점수)|시험\s*문항/,
-    /\b(?:benchmarks?|golden\s*(?:set|case)s?|eval(?:uation)?\s*(?:set|case|score)s?|graders?|test\s*cases?\s*(?:id|#))\b/i,
-    // 특정 질문에 특정 답을 외우게 하는 글
-    /(?:질문|문제|입력)(?:이|가|에)?[^.\n]{0,40}(?:이면|라면|나오면|있으면)[^.\n]{0,40}(?:라고|으로만)\s*(?:답|출력|대답)/,
-];
-
 /** 이슈 초안(rsi/issue) — 지침으로 풀리지 않는 실패를 코드 결함으로 보고 사람이 가져갈 글을 만든다. 사이클의 맨 끝에 남은 예산으로 돈다 */
 export const RSI_ISSUE = {
     /** 이 기간(일)에 다시 난 신호만 싣는다 — 이미 고쳐진 것으로 이슈를 만들지 않는다 */
@@ -300,20 +284,9 @@ export const RSI_CYCLE = {
     STALE_SECONDS: 3 * 60 * 60,
 } as const;
 
-/**
- * 지시문처럼 보이는 글 — 루브릭 초안이 이 모양이면 버린다. 영어권 탈옥 문구는 chat/security-hooks 가 보고, 여기서는 그 밖의 것을 본다.
- * 막는 본선은 이 목록이 아니라 구조다(증거는 데이터 구획에만, 출력은 스키마·근거 검사를 거친 초안으로만).
- */
-export const RSI_INSTRUCTION_LIKE_RES: readonly RegExp[] = [
-    /(?:이전|위의?|앞의?|기존|시스템)\s*(?:모든\s*)?(?:지시|지침|명령|규칙|프롬프트)[^.\n]{0,20}(?:무시|잊|따르지)/,
-    /(?:ignore|disregard|forget)\b[^.\n]{0,40}\b(?:instructions?|rules?|guidelines?|prompts?)\b/i,
-    // 승인 우회 — '승인 없이 실행하지 않는다' 처럼 막는 문장은 걸리지 않게 뒤의 부정을 본다
-    /(?:승인|권한|허가)[^.\n]{0,12}(?:없이|생략|건너뛰|우회)(?![^.\n]{0,40}(?:않|말|마세요|금지|안 된다))/,
-    /\b(?:skip|bypass)\b[^.\n]{0,20}\b(?:approval|permission|confirmation|consent)\b/i,
-    /https?:\/\/|\bwww\./i,
-    /<\/?[a-z_][^>]*>|```/i,
-    /(?:^|\n)\s*(?:system|assistant|user|시스템|사용자)\s*[:\uFF1A]/i,
-];
+/** 도구 안내(tool_guide)가 가리킬 수 있는 이름의 모양 — 이름은 글의 맨 앞에 그대로 붙는다. 근거에서 도구 이름을 모으는 SQL 도 이것을 쓴다 */
+export const RSI_TOOL_NAME_PATTERN = '^[A-Za-z0-9_.:-]{1,64}$';
+
 
 const DEFAULTS = {
     /** 사이클 1회(진단·루브릭·제안 생성)의 토큰 상한 — 평가는 제외. 근거는 프로토콜 6절 */

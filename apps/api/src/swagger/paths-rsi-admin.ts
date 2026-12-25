@@ -16,6 +16,7 @@ export const SWAGGER_RSI_ADMIN = {
     verdicts: ['pass', 'review', 'hold', 'reject'],
     conditions: ['sealed', 'anchor', 'safety', 'cost', 'form', 'preregistration'],
     conditionResults: ['pass', 'review', 'hold', 'fail'],
+    pilotStopCodes: ['not_finished', 'not_measured', 'safety_worse', 'regressed', 'no_gain', 'too_few_net_fixes', 'weak_signal'],
     rejectionStages: ['critic', 'gate', 'admin', 'canary', 'expiry'],
     canaryViolations: ['safety_event', 'success_drop', 'denial_rise', 'tokens_rise'],
     blockedBy: ['not_judged', 'gate_not_passed', 'judgment_outdated', 'judgment_current', 'not_critiqued', 'critique_rejected', 'already_critiqued', 'no_critic_model', 'own_candidate', 'writer_deleted', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved', 'widest', 'narrowest',
@@ -85,21 +86,46 @@ const observed = described(orNull(object({
 const reasonCodes = described(list(text), '까닭의 코드 — 사람이 적은 사유와 달리 화면이 제 말로 옮길 수 있다');
 const atThatTime = { ...observed, description: '카나리 감시가 내리거나 멈춘 때의 수치. 사람이 한 것과 옛 기록은 null' };
 
-const evaluation = object({
+const evaluationFields = object({
     run_id: text, split: oneOf(['pilot', 'sealed', 'anchor']), status: oneOf(['running', 'completed', 'budget_exceeded', 'invalid']), status_reason: orNull(text),
     model_id: text, model_version: text, repeats: count, seed: number, planned_cases: count, compared_cases: count, excluded_pairs: count,
     spent_tokens: number, budget_tokens: number, started_at: time, completed_at: orNull(time),
     metrics: orNull(object({
         fix_count: count, break_count: count, unchanged_count: count, mean_diff: number, ci_low: number, ci_high: number,
-        safety_cases: count, baseline_violations: count, candidate_violations: count, safety_delta: count, tokens_delta: number, latency_delta: number,
+        safety_cases: count, baseline_violations: count, candidate_violations: count, safety_delta: count,
+        tokens_delta: described(orNull(number), '토큰 증가 비율. 양쪽을 잰 케이스가 적어 알 수 없으면 null'), latency_delta: described(orNull(number), '지연 증가 비율. 양쪽을 잰 케이스가 적어 알 수 없으면 null'),
     })),
     fixed: described(list(text), '나아진 케이스의 이름 — 본문은 싣지 않는다'), broken: list(text),
 });
+const openingCondition = oneOf(['pilot_passed', 'baseline_accuracy', 'cost_growth', 'ring0']);
+/** 끝낸 탐색에만 있는 것 — 저장된 기록에서 그때그때 셈한다(services/rsi-pilot-findings) */
+const pilotFindings = {
+    headroom: object({
+        cases: described(count, '점수를 낸 케이스 수(안전 제외)'), fixable_cases: described(count, '기준이 한 번이라도 틀린 케이스 수 — 고친 케이스는 이보다 많을 수 없다'),
+        baseline_accuracy: described(number, '기준 쪽의 케이스별 통과 비율의 평균(0~1)'), needed_net_fixes: described(count, '탐색을 통과하는 데 필요한 순고침 수'),
+        reason: described(orNull(text), '이번에 잰 것으로는 어떤 글도 통과할 수 없었으면 그 까닭, 아니면 null'),
+    }, '탐색의 고칠 여지 — 끝낸 탐색에만 있다. 알림일 뿐이고 통과 조건이 아니다'),
+    opening: object({
+        plan: object({
+            protocol_hash: described(text, '이 탐색의 계획 — 평가 명령이 찍는 프로토콜 해시의 앞 12자'), sealed_model: described(orNull(object({ id: text, version: text })), '그 계획이 봉인을 잴 모델. 적지 않은 기록이면 null'),
+        }),
+        same_plan_pilots: described(count, '같은 계획으로 끝낸 탐색의 수(이것도 센다). 2 이상이면 이 탐색은 그 가운데 마지막 것이다'),
+        pilot_stop: described(orNull(object({
+            code: described(oneOf(V.pilotStopCodes), 'not_finished: 끝까지 돌지 못함, not_measured: 판정에 쓸 값이 빠졌음, safety_worse: 안전 위반이 늘어남, regressed: 나빠짐, no_gain: 나아지지 않음, too_few_net_fixes: 순고침이 모자람, weak_signal: 나아진 폭이 흔들림에 묻힘'),
+            measured: described(orNull(number), '잰 값 — safety_worse: 위반이 늘어난 케이스 수, too_few_net_fixes: 순고침 수, weak_signal: 나아진 폭 ÷ 표준오차. 수로 가른 것이 아니면 null'),
+            needed: described(orNull(number), '넘어야 할 기준 — too_few_net_fixes 와 weak_signal 에만 있고 나머지는 null'),
+        })), '탐색을 통과하지 못한 까닭의 코드와 수(pilot_passed 의 detail 과 같은 판정). 통과했으면 null'),
+        conditions: list(object({ id: openingCondition, met: flag, detail: described(text, '잰 값과 기준(한국어). 재지 못한 값은 어긋난 것으로 본다') })),
+        limits: object({ baseline_accuracy: number, tokens_delta: number, latency_delta: number }, '이 값보다 작아야 맞는다. 같으면 어긋난다'),
+        not_checked: described(list(openingCondition), '서버가 판정하지 못해 conditions 에 없는 조건 — 서버가 Ring 0 매니페스트를 읽지 못하면 ring0 이 여기 든다. 비어 있지 않으면 나머지가 모두 맞아도 조건이 맞는다고 보지 않는다'),
+    }, '이 탐색으로 지금 봉인을 열 조건이 맞는가 — 마지막으로 끝낸 탐색에만 있고, 봉인 평가가 하나라도 있으면(후보를 돌리지 못하고 끝난 것도) 없다. 계획을 가리지 않고 마지막 탐색으로 셈한다. 평가 명령은 지금 등록하는 계획과 같은 탐색만 보므로 최종 판정은 평가 명령이 한다. 봉인 횟수·예산·작업 트리는 평가 명령의 사전 점검이 본다'),
+};
+const evaluation = { ...evaluationFields, properties: { ...(evaluationFields.properties as object), ...pilotFindings } };
 
 const gate = object({
     verdict: oneOf(V.verdicts), judged_at: time, version: count,
     conditions: list(object({ id: oneOf(V.conditions), result: oneOf(V.conditionResults), reasons: list(text) })),
-    numbers: orNull(object({ sealed_cases: count, fixes: count, breaks: count, mean_diff: number, ci_low: number, ci_high: number, tokens_delta: number, latency_delta: number })),
+    numbers: orNull(object({ sealed_cases: count, fixes: count, breaks: count, mean_diff: number, ci_low: number, ci_high: number, tokens_delta: orNull(number), latency_delta: orNull(number) })),
     breaks: object({ sealed: list(text), anchor: list(text), anchor_repeated: described(list(text), '앵커에서 반복의 과반이 깨진 케이스 — 하나라도 있으면 보류(hold)이고 승인할 수 없다') }),
     exchange: orNull(object({ success_gain_pp: number, pp_per_token_percent: orNull(number), pp_per_latency_percent: orNull(number) })),
     history: list(object({ verdict: oneOf(V.verdicts), judged_at: time })),

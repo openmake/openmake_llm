@@ -160,8 +160,3 @@ export function assertPlan(candidate: RsiCandidate, plan: EvaluationPlan): void 
 
 /** PURE: 연기 시험의 기록인가 — 배관만 본 것이라 판정·보관·예측·예산에서 뺀다 */
 export const isSmokeRow = (row: Pick<RsiEvaluationRow, 'protocol'>): boolean => (row.protocol as { smoke?: unknown }).smoke !== undefined;
-
-/** 예산만 올려 다시 등록한 계획은 같은 계획으로 본다 */
-export const isSamePlan = (row: RsiEvaluationRow, plan: EvaluationPlan): boolean => row.protocolHash === planHash({
-    ...plan, budgetTokens: row.budgetTokens, ...(plan.group ? { groupBudgetTokens: Number(row.protocol.groupBudgetTokens) } : {}),
-});

@@ -14,23 +14,19 @@
  */
 import type { Pool } from 'pg';
 import { getAgentById } from '../agents/agent-data';
-import { getConfig } from '../config/env';
 import { RSI_MANUAL, RSI_PROPOSAL } from '../config/rsi';
 import { insertAuditRow } from '../data/audit-chain';
 import type { ProposableRubric } from '../data/repositories/rsi-candidate-repository';
-import { RsiManualRepository, type ManualCandidate } from '../data/repositories/rsi-manual-repository';
-import { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
 import type { TransactionClient } from '../data/retry-wrapper';
 import { AppError, AuthorizationError } from '../utils/error-handler';
 import { createLogger } from '../utils/logger';
-import { authorTag } from './author-tag';
-import { candidateHash, type CritiqueResult, type ProposableKind } from './candidate-types';
+import type { CritiqueResult, ProposableKind } from './candidate-types';
 import { itemMaxBytes, kindDelivered } from './client-limits';
 import { rsiConflict } from './conflict';
 import type { EvidenceSurface } from './evidence-types';
 import { assertKillSwitchReleased } from './kill-switch';
 import { toolKnown } from './known-tools';
-import { critiqueOnce, REFUSED_RECENTLY, type CritiqueDeps, type CritiqueMissing } from './manual-critique';
+import { saveCritiqued, type CritiqueMissing, type SavedCandidate } from './manual-critique';
 import { validateProposal } from './proposer';
 import { criticAssigned } from './role-model';
 import { openSurfaces } from './surfaces';
@@ -93,7 +89,7 @@ const MISSING: Record<Exclude<CritiqueMissing, 'no_model'>, () => AppError> = {
 export const critiqueMissing = (missing: CritiqueMissing): AppError =>
     (missing === 'no_model' ? rsiConflict('no_critic_model', "비평할 모델이 없습니다 — 관리자 화면의 모델 배정 관리에서 '목표 판정'(judge)에 모델을 배정하거나 OMK_JUDGE_MODEL 을 정하세요") : MISSING[missing]());
 
-export async function submitManualCandidate(pool: Pool, p: ManualProposal & { by: string }, deps: CritiqueDeps = {}): Promise<{ id: string; critique: CritiqueResult | null }> {
+export async function submitManualCandidate(pool: Pool, p: ManualProposal & { by: string }): Promise<{ id: string; critique: CritiqueResult | null }> {
     await assertKillSwitchReleased();
     if (!openSurfaces().includes(p.surface)) throw refusal(['surface_closed'], '지침을 만들지 않는 표면입니다 — 코드 에이전트는 RSI_CODE_AGENT_SURFACE_ENABLED 를 켜야 합니다');
     if (!scopeReachable(p.surface, p.scope)) throw refusal(['scope_unreachable'], '이 표면에서 맞는 요청이 없는 범위입니다 — 승인해도 아무에게도 실리지 않습니다');
@@ -105,34 +101,11 @@ export async function submitManualCandidate(pool: Pool, p: ManualProposal & { by
     };
     const verdict = validateProposal({ kind: p.kind, target: p.target ?? '', replaces: '', content: p.text, boundary: p.boundary, hypothesis: p.rationale }, { rubric, skills: [] });
     if (!verdict.ok) throw refusal([verdict.reason], `후보로 쓸 수 없는 글입니다(${verdict.reason})`);
-    const { parentVersion, ...content } = verdict.proposal;
-    const draft: ManualCandidate = { ...content, editorId: MANUAL_EDITOR_ID, budgetUsed: 0, candidateHash: candidateHash(content) };
-
-    const repo = new RsiManualRepository(pool);
-    const limits = { maxPending: RSI_PROPOSAL.MAX_PENDING, maxOpenPerScope: RSI_PROPOSAL.MAX_OPEN_PER_SCOPE };
-    // 물린 글은 같은 글의 후보가 남아 있기도 하다 — "이미 있다" 보다 "이미 물렸다" 가 맞는 까닭이다
-    if (await new RsiRejectionRepository(pool).has(draft.candidateHash)) throw refusal(['rejected_before'], '이미 물린 글입니다. 띄어쓰기나 문장부호만 고친 것도 같은 글로 봅니다');
-    const saved = await critiqueOnce(pool, draft.candidateHash, { by: p.by, ...deps }, async (critique) => {
-        const full = await repo.blockedBy(draft, limits);
-        if (full) throw blocked(full);
-        const review = await critique({ ...draft, rubricId: null, cycleId: null, parentVersion, generatorModel: null }, rubric);
-        if (review.result === 'rejected') throw refusal(review.reasons, `비평에서 물렸습니다(${review.reasons.join(', ')})`, review.matched);
-        if (review.result === null && review.missing !== 'no_model') throw critiqueMissing(review.missing);
-        // 비평이 도는 사이에 누가 멈췄을 수 있다
-        await assertKillSwitchReleased();
-        const inserted = await repo.insert({ ...draft, budgetUsed: review.tokens }, {
-            by: p.by, tag: authorTag(p.by), behavior: p.text, boundary: p.boundary, critique: review.result, ttlDays: getConfig().rsi.candidateTtlDays, ...limits,
-            onCreated: (id, tx) => recordWritten(tx, id, p, review.result),
-        });
-        return { inserted, critique: review.result };
-    });
-    if (saved === 'running') throw critiqueMissing('running');
-    if (saved === 'refused') throw refusal([REFUSED_RECENTLY], '지난 24시간 안에 비평에서 물린 글입니다. 고쳐서 올리세요 — 띄어쓰기나 문장부호만 고친 것도 같은 글로 봅니다');
-    const { inserted, critique } = saved;
-    if (!inserted) throw new AuthorizationError('관리자만 후보를 올릴 수 있습니다');
-    if ('blocked' in inserted) throw blocked(inserted.blocked);
-    logger.info(`관리자가 쓴 후보 ${inserted.id} — ${p.surface} ${p.scope.type}:${p.scope.id}, 비평 ${critique ?? '없음(배정된 모델 없음)'}`);
-    return { id: inserted.id, critique };
+    // 비평하고 저장하는 일은 등록된 파일이 한다 — 이 파일은 비평의 답을 듣기만 한다
+    const saved = await saveCritiqued(pool, { ...verdict.proposal, editorId: MANUAL_EDITOR_ID }, rubric, { by: p.by, onCreated: (id, critique, tx) => recordWritten(tx, id, p, critique) });
+    if ('refused' in saved) throw notSaved(saved);
+    logger.info(`관리자가 쓴 후보 ${saved.id} — ${p.surface} ${p.scope.type}:${p.scope.id}, 비평 ${saved.critique ?? '없음(배정된 모델 없음)'}`);
+    return saved;
 }
 
 /**
@@ -156,4 +129,15 @@ const BLOCKED = {
     pending_full: `결정을 기다리는 후보가 ${RSI_PROPOSAL.MAX_PENDING}건입니다. 먼저 결정하세요`,
     scope_full: `같은 표면과 범위에 후보와 지침이 이미 ${RSI_PROPOSAL.MAX_OPEN_PER_SCOPE}건입니다`,
 } as const;
-const blocked = ({ reason, matched }: { reason: keyof typeof BLOCKED; matched: string[] }): AppError => refusal([reason], BLOCKED[reason], matched);
+
+/** 저장하지 않은 까닭 → 응답 */
+function notSaved(why: Extract<SavedCandidate, { refused: string }>): AppError {
+    switch (why.refused) {
+        case 'not_admin': return new AuthorizationError('관리자만 후보를 올릴 수 있습니다');
+        case 'rejected_before': return refusal([why.refused], '이미 물린 글입니다. 띄어쓰기나 문장부호만 고친 것도 같은 글로 봅니다');
+        case 'refused_recently': return refusal([why.refused], '지난 24시간 안에 비평에서 물린 글입니다. 고쳐서 올리세요 — 띄어쓰기나 문장부호만 고친 것도 같은 글로 봅니다');
+        case 'critique_rejected': return refusal(why.reasons, `비평에서 물렸습니다(${why.reasons.join(', ')})`, why.matched);
+        case 'not_critiqued': return critiqueMissing(why.missing);
+        case 'blocked': return refusal([why.block.reason], BLOCKED[why.block.reason], why.block.matched);
+    }
+}
