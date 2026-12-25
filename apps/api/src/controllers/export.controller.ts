@@ -74,10 +74,10 @@ const exportLimiter = rateLimit({
     keyGenerator: exportKeyGen,
     standardHeaders: true,
     legacyHeaders: false,
-    handler: (req: Request, res: Response): void => {
+    handler: (_req: Request, res: Response): void => {
         res.status(429).json({
             success: false,
-            error: { code: 'RATE_LIMITED', message: '데이터 export 시간당 한도를 초과했습니다. 잠시 후 다시 시도하세요.', details: because('TOO_MANY_REQUESTS', retryAfterOf(req)) },
+            error: { code: 'RATE_LIMITED', message: '데이터 export 시간당 한도를 초과했습니다. 잠시 후 다시 시도하세요.', details: because('TOO_MANY_REQUESTS', retryAfterOf(res)) },
         });
     },
 });

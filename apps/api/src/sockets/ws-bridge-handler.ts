@@ -26,37 +26,42 @@ function sanitizeInstanceId(raw: unknown): string | undefined {
     return v && v.length <= 64 ? v : undefined;
 }
 
+/** 오류 프레임 — code 로 앱이 제 언어의 글을 고른다. 연결을 닫을 때는 닫는 사유와 같은 값이다. 옛 앱은 message 만 읽는다. */
+function sendBridgeError(ws: WebSocket, code: string, message: string): void {
+    ws.send(JSON.stringify({ type: 'error', code, message }));
+}
+
 export async function handleBridgeMessage(ws: WebSocket, msg: WSMessage): Promise<void> {
     const extWs = ws as ExtendedWebSocket;
     const userId = extWs._authenticatedUserId;
     if (!userId) {
         // 인증 실패(키 폐기·만료·비활성, 계정 비활성)로 게스트가 된 연결 — 사유를 알아듣는 새 코어(hello.authClose)는
         // 사유를 실어 닫는다. 구버전 앱은 닫으면 짧은 간격으로 계속 다시 연결하므로 종전대로 오류만 보내고 열어 둔다.
+        const reason = extWs._authFailure ?? 'api_key_invalid';
         if (msg.type === 'bridge_hello' && msg.authClose === true) {
-            const reason = extWs._authFailure ?? 'api_key_invalid';
-            ws.send(JSON.stringify({ type: 'error', message: BRIDGE_AUTH_FAILURE_MESSAGES[reason] }));
+            sendBridgeError(ws, reason, BRIDGE_AUTH_FAILURE_MESSAGES[reason]);
             const code = BRIDGE_AUTH_RETRYABLE.has(reason) ? BRIDGE_CLOSE_CODES.TRY_AGAIN_LATER : BRIDGE_CLOSE_CODES.POLICY;
             try { ws.close(code, reason); } catch { /* already closing */ }
             return;
         }
-        ws.send(JSON.stringify({ type: 'error', message: '로컬 브리지는 로그인이 필요합니다' }));
+        sendBridgeError(ws, reason, '로컬 브리지는 로그인이 필요합니다');
         return;
     }
     if (!LOCAL_BRIDGE.ENABLED) {
-        ws.send(JSON.stringify({ type: 'error', message: '로컬 실행 기능이 비활성화되어 있습니다 (LOCAL_EXECUTOR_ENABLED)' }));
+        sendBridgeError(ws, 'local_executor_disabled', '로컬 실행 기능이 비활성화되어 있습니다 (LOCAL_EXECUTOR_ENABLED)');
         return;
     }
     // 브리지는 API key 연결만 받는다 — Companion·CLI 가 이 경로다(ws-auth 는 API key 연결에 항상
     // 스코프 배열을 싣는다: 빈 키는 []). JWT/쿠키 연결(_apiKeyScopes=undefined)로 등록하던 것은
     // 구 Electron 데스크톱 앱뿐이었고, macOS 는 네이티브 컴패니언만 지원하므로(2026-09-11) 거부한다.
     if (extWs._apiKeyScopes === undefined) {
-        ws.send(JSON.stringify({ type: 'error', message: '로컬 실행은 OpenMake 데스크톱 앱 또는 CLI 로만 연결할 수 있습니다 — bridge 스코프 API key 로 접속하세요' }));
+        sendBridgeError(ws, 'bridge_api_key_required', '로컬 실행은 OpenMake 데스크톱 앱 또는 CLI 로만 연결할 수 있습니다 — bridge 스코프 API key 로 접속하세요');
         try { ws.close(1008, 'bridge_api_key_required'); } catch { /* already closing */ }
         return;
     }
     // API key 연결이면 bridge 스코프 필수 — 스코프 없는(예: chat 전용) 키의 브리지 등록 차단.
     if (!apiKeyHasScope(extWs._apiKeyScopes, API_KEY_SCOPES.BRIDGE)) {
-        ws.send(JSON.stringify({ type: 'error', message: `이 API key 는 '${API_KEY_SCOPES.BRIDGE}' 스코프가 없습니다 — bridge 스코프 키를 발급하세요` }));
+        sendBridgeError(ws, 'bridge_scope_required', `이 API key 는 '${API_KEY_SCOPES.BRIDGE}' 스코프가 없습니다 — bridge 스코프 키를 발급하세요`);
         try { ws.close(1008, 'bridge_scope_required'); } catch { /* already closing */ }
         return;
     }
@@ -79,12 +84,12 @@ export async function handleBridgeMessage(ws: WebSocket, msg: WSMessage): Promis
         }
         if (outcome === 'closed') return;
         if (outcome === 'conflict') {
-            ws.send(JSON.stringify({ type: 'error', message: BRIDGE_DEVICE_CONFLICT_MESSAGE }));
+            sendBridgeError(ws, BRIDGE_DEVICE_CONFLICT_REASON, BRIDGE_DEVICE_CONFLICT_MESSAGE);
             try { ws.close(BRIDGE_CLOSE_CODES.POLICY, BRIDGE_DEVICE_CONFLICT_REASON); } catch { /* already closing */ }
             return;
         }
         if (outcome === 'limit') {
-            ws.send(JSON.stringify({ type: 'error', message: `브리지 디바이스 상한(${LOCAL_BRIDGE.MAX_DEVICES}대)을 초과했습니다 — 다른 디바이스 연결을 해제하세요` }));
+            sendBridgeError(ws, 'bridge_device_limit', `브리지 디바이스 상한(${LOCAL_BRIDGE.MAX_DEVICES}대)을 초과했습니다 — 다른 디바이스 연결을 해제하세요`);
             // 미등록 소켓을 열어두면 좀비로 남아 MAX_CONNECTIONS_PER_USER 만 갉아먹는다 — 명시 종료.
             try { ws.close(1008, 'bridge_device_limit'); } catch { /* already closing */ }
             return;

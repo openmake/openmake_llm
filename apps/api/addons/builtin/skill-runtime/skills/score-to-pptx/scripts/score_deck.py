@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """악보 → 가사·오선 PPTX. 단계마다 한 명령이다: env · scan · check · plan · compare · build · verify (사용법은 SKILL.md)."""
 import argparse
+import contextlib
+import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -15,6 +18,8 @@ import score_model as model  # noqa: E402
 WORK = '.score'
 SCORE, PLAN, LAYOUT = f'{WORK}/score.json', f'{WORK}/plan.json', f'{WORK}/layout.json'
 SECOND = f'{WORK}/second.txt'
+DRAFTS = f'{WORK}/drafts'  # build --draft 가 만든 파일의 내용(SHA-256) — 검사를 통과한 정식 build 가 그 파일을 지운다
+DRAFT_NAME = re.compile(r'-초안(-\d+)?(\.pptx|-미리보기\.png)$')
 
 
 def fail(message):
@@ -50,7 +55,6 @@ def write(path, text):
 
 def missing_tools(engrave=False):
     import importlib.util
-    import shutil
     need = {'numpy': 'numpy', 'PIL': 'Pillow', 'pptx': 'python-pptx', 'pymupdf': 'PyMuPDF'}
     if engrave:
         need.update(verovio='verovio(기보 엔진)', resvg_py='resvg-py')
@@ -61,7 +65,6 @@ def missing_tools(engrave=False):
 
 
 def _has_impress():
-    import shutil
     program = os.path.dirname(os.path.realpath(shutil.which('soffice') or ''))
     return any(os.path.exists(os.path.join(program, name)) for name in ('libsdlo.so', 'libsdlo.dylib'))
 
@@ -329,20 +332,28 @@ def staff_images(plan, score, args):
 
 
 def cmd_build(args):
-    import deck
     plan = read(PLAN, '먼저 plan 을 실행하세요')
     score, played = load()
     engraved = any(line.get('staff', plan.get('staff')) == 'engrave' for line in plan['lines'])
     lost = missing_tools(engrave=engraved)
     if lost:
         fail('이 작업 공간에 없는 도구: ' + ', '.join(lost))
+    crossed = cross_reading(score)
+    if args.draft:
+        return build_deck(args, plan, score, played, unconfirmed=score['questions'] + crossed)
     if score['questions'] and not args.answered:
         fail('확신이 없는 마디가 남아 있습니다 — ask_human 으로 묻고 답을 반영한 뒤 unsure 를 지우세요'
              '(사용자가 그대로 진행하라고 답했으면 --answered)\n  ' + '\n  '.join(score['questions']))
-    crossed = cross_reading(score)
     if crossed and not args.answered:
         fail('두 판독이 맞지 않습니다 — 어긋난 단의 그림을 다시 보고 틀린 쪽을 고치세요. 그래도 알 수 없으면 ask_human 으로 쪽·마디를 짚어 묻고, '
              '답을 반영한 뒤 --answered 로 만드세요\n  ' + '\n  '.join(crossed))
+    drop_drafts(keep=build_deck(args, plan, score, played))
+
+
+def build_deck(args, plan, score, played, unconfirmed=None):
+    """PPTX 를 만들고 검사한다. unconfirmed 가 있으면(None 이 아니면) 초안이다 — 확인하지 못한 곳을 알리고, 검사에 걸려도 실패로 끝내지 않는다. 만든 파일 이름을 돌려준다."""
+    import deck
+    draft = unconfirmed is not None
     try:
         images, problems = staff_images(plan, score, args)
         lines = placed_lines(plan, score)
@@ -354,11 +365,76 @@ def cmd_build(args):
             problems.append(f"{line['line']}번 줄({line['span']}): 오선에서 먼 음표가 잘렸습니다 — 이 줄은 \"staff\": \"engrave\" 로 다시 그리세요")
     title = str(args.title or score['title'])
     name = args.out or re.sub(r'[\\/:*?"<>|\s]+', '_', title).strip('_.-') or '악보'  # '-' 로 시작하는 파일 이름은 명령의 옵션으로 읽힌다
-    pptx = f"{name[:-5] if name.lower().endswith('.pptx') else name}.pptx"
+    stem = name[:-5] if name.lower().endswith('.pptx') else name
+    pptx = draft_name(stem) if draft else f'{stem}.pptx'
     made = deck.build(lines, pptx, title=title, background=args.background, text_color=args.text_color, staff_color=args.staff_color,
                       outline=args.outline)
     print(f"만듦: {pptx} (가사 {made['font_size']}pt)")
-    finish(pptx, lines, score, played, plan, problems + made['problems'])
+    if draft:
+        remember_drafts(pptx)  # 그림을 그리다 멈춰도 초안인 줄 알게 먼저 적는다
+    finish(pptx, lines, score, played, plan, problems + made['problems'], unconfirmed)
+    if draft:
+        remember_drafts(preview_of(pptx))
+    return pptx
+
+
+def preview_of(pptx):
+    return f'{pptx[:-5]}-미리보기.png'
+
+
+def digest(path):
+    whole = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for piece in iter(lambda: f.read(1 << 20), b''):  # 1MB 씩 — 큰 파일을 통째로 올리지 않는다
+            whole.update(piece)
+    return whole.hexdigest()
+
+
+def remember_drafts(*paths):
+    """만든 초안의 내용을 적어 둔다. 초안마다 파일 하나이고 이름이 내용의 SHA-256 이라, 하나가 깨져도 나머지를 알아본다."""
+    for path in paths:
+        write(f'{DRAFTS}/{digest(path)}', path)
+
+
+def is_draft(path):
+    """이 스크립트가 만든 그대로인 초안인가 — 작업 폴더 안의 초안 이름이고 내용이 만들 때와 같다. 사용자가 고치거나 바꿔 넣은 파일, 읽지 못하는 파일은 아니다."""
+    inside = os.path.realpath(path).startswith(os.path.realpath('.') + os.sep)
+    try:
+        return bool(DRAFT_NAME.search(path)) and inside and os.path.isfile(path) and os.path.exists(f'{DRAFTS}/{digest(path)}')
+    except (OSError, MemoryError):
+        return False
+
+
+def draft_like():
+    """작업 폴더에서 이름이 초안인 파일. 폴더 링크는 따라가지 않는다 — 고리가 되는 링크가 있으면 끝나지 않는다. 숨은 폴더는 보지 않는다."""
+    found = []
+    for folder, inner, names in os.walk('.', followlinks=False):
+        inner[:] = [name for name in inner if not name.startswith('.')]
+        found += [os.path.normpath(os.path.join(folder, name)) for name in names if DRAFT_NAME.search(name)]
+    return sorted(found)
+
+
+def draft_name(stem):
+    """초안의 파일 이름. 같은 이름의 파일이 있는데 이 스크립트의 초안이 아니면(사용자의 파일·완성본) 번호를 붙여 비켜 간다."""
+    pptx, number = f'{stem}-초안.pptx', 1
+    while any(os.path.lexists(path) and not is_draft(path) for path in (pptx, preview_of(pptx))):
+        number += 1
+        pptx = f'{stem}-초안-{number}.pptx'
+    return pptx
+
+
+def drop_drafts(keep):
+    """검사를 통과한 파일이 생겼으니 이 스크립트가 만든 초안을 지운다 — 어느 것이 완성본인지 헷갈리지 않게"""
+    kept, gone = {os.path.realpath(path) for path in (keep, preview_of(keep))}, []
+    for path in draft_like():
+        with contextlib.suppress(OSError):  # 지울 수 없는 파일 때문에 통과한 build 가 실패로 끝나지 않게
+            if os.path.realpath(path) not in kept and is_draft(path):
+                os.remove(path)
+                gone.append(path)
+    # 적어 둔 것은 늘 지운다 — 남기면 방금 통과한 파일을 다음 build 가 초안으로 알고 지운다
+    shutil.rmtree(DRAFTS, ignore_errors=True)
+    if gone:
+        print('초안을 지웠습니다: ' + ', '.join(gone))
 
 
 def placed_lines(plan, score):
@@ -376,8 +452,8 @@ def placed_lines(plan, score):
     return lines
 
 
-def finish(pptx, lines, score, played, plan, problems):
-    """모든 슬라이드를 그리고 기계로 검사한다 — 하나라도 걸리면 실패로 끝난다."""
+def finish(pptx, lines, score, played, plan, problems, unconfirmed=None):
+    """모든 슬라이드를 그리고 기계로 검사한다 — 하나라도 걸리면 실패로 끝난다(초안이면 알리기만 한다)."""
     import deck
     by_n = {m['n']: m for m in score['measures']}
     found, shown = deck.inspect_file(pptx, lines)
@@ -386,11 +462,17 @@ def finish(pptx, lines, score, played, plan, problems):
     shots, pdf = deck.render(pptx, f'{WORK}/render')
     problems += deck.inspect_render(pdf, lines)
     numbered = list(enumerate(shots, 1))
-    preview = deck.sheet(numbered, f'{pptx[:-5]}-미리보기.png', min(4, max(2, len(shots))), 480)
+    preview = deck.sheet(numbered, preview_of(pptx), min(4, max(2, len(shots))), 480)
     for old in [f for f in os.listdir(f'{WORK}/render') if f.startswith('check-')]:
         os.remove(f'{WORK}/render/{old}')
     sheets = [deck.sheet(numbered[i:i + 6], f'{WORK}/render/check-{i // 6 + 1}.png', 2, 960) for i in range(0, len(numbered), 6)]
     print(f'미리보기: {preview} (슬라이드 {len(shots)}장)')
+    if unconfirmed is not None:
+        print('\n초안입니다 — 확인을 마치고 정식 build 를 하기 전에는 완성본으로 보고하지 마세요.')
+        for title, items in (('아직 확인하지 못한 곳', unconfirmed), ('자동 검사에서 걸린 곳', problems)):
+            if items:
+                print(f'{title}:\n  - ' + '\n  - '.join(dict.fromkeys(items)))
+        return
     print('눈으로 확인할 그림(analyze_image): ' + ', '.join(sheets))
     for note in score['notes']:
         print(f'최종 답변에 적을 것: {note}')
@@ -442,6 +524,7 @@ def main():
     build.add_argument('--staff-color', default='#000000')
     build.add_argument('--chords', action='store_true', help='원본의 코드 이름도 남긴다')
     build.add_argument('--answered', action='store_true', help='확신 없는 마디를 사용자에게 확인받았다')
+    build.add_argument('--draft', action='store_true', help='확인하지 못한 곳이 남아 있어도 "제목-초안.pptx" 를 만든다')
     args = parser.parse_args()
     {'env': cmd_env, 'scan': cmd_scan, 'check': cmd_check, 'plan': cmd_plan, 'compare': cmd_compare, 'build': cmd_build,
      'verify': cmd_verify}[args.command](args)

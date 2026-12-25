@@ -12,12 +12,14 @@
 import { Router, type Request, type Response } from 'express';
 import * as path from 'path';
 import { z } from 'zod';
-import { validate } from '../middlewares/validation';
+import type { PasswordRule } from '@openmake/shared-types';
+import { invalidFields, validate } from '../middlewares/validation';
 import { asyncHandler } from '../utils/error-handler';
-import { success, badRequest, forbidden } from '../utils/api-response';
+import { because, success, badRequest, forbidden } from '../utils/api-response';
 import { getUserManager } from '../data/user-manager';
 import { withAdvisoryLock } from '../data/advisory-lock';
 import { FIRST_RUN_SETUP_ADVISORY_LOCK_KEY } from '../config/constants';
+import { PASSWORD_POLICY } from '../config/runtime-limits';
 import { getSystemSettingsService } from '../services/system-settings-service';
 import { SETTING_DEFS_BY_KEY } from '../config/system-settings-registry';
 import { getAuditService } from '../services/AuditService';
@@ -27,16 +29,30 @@ import { createLogger } from '../utils/logger';
 
 const logger = createLogger('FirstRunSetupRoutes');
 
-// ADMIN_PASSWORD 정책과 동일 (8자+, 대문자/숫자/특수문자)
+// ADMIN_PASSWORD 정책과 동일 (8자+, 대문자/숫자/특수문자) — 규칙마다 화면이 읽을 이름과 글
+const PASSWORD_RULE_TEXT = {
+    length: '비밀번호는 8자 이상이어야 합니다',
+    uppercase: '대문자를 1자 이상 포함해야 합니다',
+    digit: '숫자를 1자 이상 포함해야 합니다',
+    special: '특수문자를 1자 이상 포함해야 합니다',
+} satisfies Partial<Record<PasswordRule, string>>;
+
+/** 비밀번호 규칙을 어겼으면 가입과 같은 까닭을 준다 — 다른 값도 틀렸으면 가입처럼 비밀번호를 먼저 말한다 */
+function passwordPolicyReason(issues: z.core.$ZodIssue[]) {
+    const broken = new Set(issues.filter((i) => i.path[0] === 'adminPassword').map((i) => i.message));
+    const rules = (Object.keys(PASSWORD_RULE_TEXT) as Array<keyof typeof PASSWORD_RULE_TEXT>).filter((rule) => broken.has(PASSWORD_RULE_TEXT[rule]));
+    return rules.length > 0 ? because('PASSWORD_POLICY', { rules, minLength: PASSWORD_POLICY.MIN_LENGTH }) : undefined;
+}
+
 const setupSchema = z.object({
     adminEmail: z.string().trim().email('올바른 이메일 형식이 아닙니다').max(200),
     adminPassword: z
         .string()
-        .min(8, '비밀번호는 8자 이상이어야 합니다')
+        .min(PASSWORD_POLICY.MIN_LENGTH, PASSWORD_RULE_TEXT.length)
         .max(200)
-        .regex(/[A-Z]/, '대문자를 1자 이상 포함해야 합니다')
-        .regex(/[0-9]/, '숫자를 1자 이상 포함해야 합니다')
-        .regex(/[^A-Za-z0-9]/, '특수문자를 1자 이상 포함해야 합니다'),
+        .regex(/[A-Z]/, PASSWORD_RULE_TEXT.uppercase)
+        .regex(/[0-9]/, PASSWORD_RULE_TEXT.digit)
+        .regex(/[^A-Za-z0-9]/, PASSWORD_RULE_TEXT.special),
     llmBaseUrl: z.string().trim().max(2000).optional(),
     llmApiKey: z.string().trim().max(2000).optional(),
 });
@@ -55,7 +71,7 @@ firstRunSetupRouter.get('/status', asyncHandler(async (_req: Request, res: Respo
         : { setupNeeded }));
 }));
 
-firstRunSetupRouter.post('/', validate(setupSchema), asyncHandler(async (req: Request, res: Response) => {
+firstRunSetupRouter.post('/', validate(setupSchema, passwordPolicyReason), asyncHandler(async (req: Request, res: Response) => {
     // admin 존재 확인 → 생성 사이를 advisory lock 으로 직렬화 — 동시 요청이 각각 "admin 없음"을 보고
     // 복수 관리자를 만드는 경합 차단 (2026-09-02 보안 리뷰 L5). 세션 락이라 전용 client 로 잡는다.
     await withAdvisoryLock(FIRST_RUN_SETUP_ADVISORY_LOCK_KEY, () => runSetup(req, res));
@@ -75,7 +91,7 @@ async function runSetup(req: Request, res: Response): Promise<void> {
     for (const [key, raw] of Object.entries(llmEntries)) {
         const parsed = SETTING_DEFS_BY_KEY.get(key)!.validate.safeParse(raw);
         if (!parsed.success) {
-            res.status(400).json(badRequest(`'${key}': ${parsed.error.issues[0]?.message ?? '형식 오류'}`));
+            res.status(400).json(badRequest(`'${key}': ${parsed.error.issues[0]?.message ?? '형식 오류'}`, invalidFields(parsed.error.issues, key === 'LLM_BASE_URL' ? 'llmBaseUrl' : 'llmApiKey')));
             return;
         }
         llmEntries[key] = parsed.data;
@@ -88,7 +104,7 @@ async function runSetup(req: Request, res: Response): Promise<void> {
         emailVerified: true,
     });
     if (!admin) {
-        res.status(400).json(badRequest('해당 이메일의 사용자가 이미 존재합니다'));
+        res.status(400).json(badRequest('해당 이메일의 사용자가 이미 존재합니다', because('EMAIL_ALREADY_REGISTERED')));
         return;
     }
 

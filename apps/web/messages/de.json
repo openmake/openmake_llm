@@ -2178,7 +2178,13 @@
     },
     "researchDetail": {
       "empty": "Keine Rechercheschritte",
-      "step": "Schritt {n}"
+      "step": "Schritt {n}",
+      "types": {
+        "decompose": "Frage zerlegen",
+        "search": "Quellen suchen",
+        "synthesize": "Ergebnisse zusammenführen",
+        "report": "Bericht schreiben"
+      }
     },
     "pagination": {
       "info": "{total} gesamt · Seite {page}/{pages}",
@@ -4670,9 +4676,9 @@
       "scopeType": "Art des Geltungsbereichs",
       "scopeHint": {
         "agent": "Agenten-ID. Gilt nur für Anfragen, die dieser Agent bearbeitet.",
-        "model": "Modellname. Gilt nur, wenn dieses Modell antwortet. Ein Name bis vor einen Punkt oder Bindestrich passt auf die ganze Modellfamilie (qwen3 passt auch auf qwen3.6-35b). Nur ein Anbietername oder ein Tag wie latest passt auf alle Modelle, die ihn enthalten.",
+        "model": "Modellname. Gilt nur, wenn dieses Modell antwortet. Ein Name bis vor einen Punkt oder Bindestrich passt auf die ganze Modellfamilie (qwen3 passt auch auf qwen3.6-35b). Auch ein vollständiger Name passt auf andere Modelle, die ihn enthalten (qwen3.6-35b passt auch auf openrouter:qwen/qwen3.6-35b:free und qwen3.6-35b-fp8). Nur der Name eines externen Anbieters oder ein Tag wie latest passt auf alle Modelle, die ihn enthalten.",
         "codeAgent": "build oder plan. Der Code-Agent hat nur diese beiden Agentennamen. Mit einem anderen Namen gilt die Anweisung für niemanden.",
-        "codeAgentModel": "Geben Sie die ID genau so ein, wie GET /api/v1/models sie liefert. Ein Servermodell mit vorangestelltem local-llm: passt nicht. Client 0.10.0 wendet Anweisungen nur bei exakt gleichem Namen an. In späteren Versionen passt ein Name bis vor einen Punkt oder Bindestrich auf die ganze Modellfamilie (qwen3 passt auch auf qwen3.6-35b), und nur ein Anbietername oder ein Tag wie latest passt auf alle Modelle, die ihn enthalten."
+        "codeAgentModel": "Geben Sie die ID genau so ein, wie GET /api/v1/models sie liefert. Ein Servermodell mit vorangestelltem local-llm: passt nicht. Client 0.10.0 wendet Anweisungen nur bei exakt gleichem Namen an. In späteren Versionen passt ein Name bis vor einen Punkt oder Bindestrich auf die ganze Modellfamilie (qwen3 passt auch auf qwen3.6-35b), und auch ein vollständiger Name passt auf andere Modelle, die ihn enthalten (qwen3.6-35b passt auch auf openrouter:qwen/qwen3.6-35b:free und qwen3.6-35b-fp8). Nur der Name eines externen Anbieters oder ein Tag wie latest passt auf alle Modelle, die ihn enthalten."
       },
       "target": "Tool-Name",
       "targetHint": "Geben Sie den genauen Namen des einen Tools ein, um das es geht. Er wird dem Hinweis vorangestellt und zählt zur Länge.",
@@ -5592,11 +5598,20 @@
       "PASSWORDS_REQUIRED": "Geben Sie das aktuelle und das neue Passwort ein.",
       "CURRENT_PASSWORD_INCORRECT": "Das aktuelle Passwort ist falsch.",
       "AUTH_REQUIRED": "Sie müssen sich anmelden.",
+      "API_KEY_INVALID": "Der API-Schlüssel fehlt oder ist ungültig.",
+      "API_KEY_EXPIRED": "Der API-Schlüssel ist abgelaufen. Erstellen Sie einen neuen.",
+      "API_KEY_INACTIVE": "Der API-Schlüssel ist deaktiviert.",
+      "ACCOUNT_DISABLED": "Das Konto zu diesem API-Schlüssel ist deaktiviert oder existiert nicht.",
+      "API_KEY_SCOPE_REQUIRED": "Dieser API-Schlüssel hat keine Berechtigung für diese Funktion. Verwenden Sie einen Schlüssel mit der nötigen Berechtigung.",
       "ACCESS_DENIED": "Sie haben keine Berechtigung.",
       "INVALID_FIELDS": "{fields, select, none {Einige Ihrer Angaben sind ungültig.} other {Prüfen Sie diese Angaben: {fields}.}}",
       "APPROVAL_NOT_FOUND": "Es wartet keine Genehmigungsanfrage. Sie wurde vielleicht schon beantwortet oder ist abgelaufen.",
       "ORGANIZATION_NOT_FOUND": "Die Organisation wurde nicht gefunden.",
       "TASK_ALREADY_RUNNING": "Diese Aufgabe läuft bereits oder wartet, bis sie an der Reihe ist oder genehmigt wird.",
+      "TASK_ALREADY_COMPLETED": "Diese Aufgabe ist bereits abgeschlossen. Erstellen Sie eine neue.",
+      "TASK_NOT_RESUMABLE": "Diese Aufgabe kann nicht fortgesetzt werden, weil kein gespeicherter Stand mehr vorhanden ist.",
+      "LOCAL_EXECUTOR_DISABLED": "Die lokale Ausführung ist auf diesem Server deaktiviert.",
+      "LOCAL_DEVICE_NOT_CONNECTED": "Es ist kein lokales Gerät verbunden. Verbinden Sie zuerst einen Arbeitsordner über die Desktop-App oder die CLI.",
       "TASK_INSTRUCTIONS_FULL": "Es warten zu viele Anweisungen. Senden Sie weitere, sobald sie übernommen wurden.",
       "RESEARCH_SESSION_NOT_FOUND": "Die Recherche wurde nicht gefunden.",
       "RESEARCH_ALREADY_RUNNING": "Diese Recherche läuft bereits.",

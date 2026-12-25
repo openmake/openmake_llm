@@ -132,6 +132,9 @@ describe('registry 관리자', () => {
         const p = await request(app()).post(`${BASE}/registry/admin/entries/promote`).send({ serverName: entry.serverName });
         expect(p.status).toBe(409);
         expect(p.body.error.code).toBe('REGISTRY_PROMOTE_NOT_APPROVED');
+        createMcpCatalogDraft.mockResolvedValueOnce({ status: 'invalid', message: 'urlTemplate: Invalid url' });
+        const bad = await request(app()).post(`${BASE}/registry/admin/entries/promote`).send({ serverName: entry.serverName });
+        expect([bad.status, bad.body.error]).toEqual([422, { code: 'MCP_CATALOG_INVALID', message: '카탈로그 입력이 올바르지 않습니다: urlTemplate: Invalid url', details: { detail: 'urlTemplate: Invalid url' } }]);
         createMcpCatalogDraft.mockResolvedValueOnce({ status: 'unavailable' });
         const u = await request(app()).post(`${BASE}/registry/admin/entries/promote`).send({ serverName: entry.serverName });
         expect(u.status).toBe(409);

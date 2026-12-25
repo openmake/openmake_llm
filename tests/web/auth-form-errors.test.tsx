@@ -96,6 +96,14 @@ test('너무 자주 시도했으면 남은 시간을 화면 언어로 붙인다'
   assert.equal(await above('ko', 180), '로그인 시도가 너무 많습니다. (약 3분 뒤에 다시 시도할 수 있어요)');
 });
 
+test('가입: 비밀번호 칸은 새 비밀번호라고 알려 비밀번호 관리자가 저장된 것을 채우지 않게 한다', async () => {
+  const v = await mount(
+    <AppRouterContext.Provider value={router as never}><QueryClientProvider client={new QueryClient()}><RegisterPage /></QueryClientProvider></AppRouterContext.Provider>,
+    { 'GET /api/setup/status': () => ok({ setupNeeded: false }), 'GET /api/auth/providers': () => ok({ providers: [] }) },
+  );
+  try { assert.equal(v.window.document.querySelector('input[type="password"]')!.getAttribute('autocomplete'), 'new-password'); } finally { await v.cleanup(); }
+});
+
 test('가입: 칸 하나의 일은 그 칸 옆에 적고 위에는 적지 않는다', async () => {
   const taken = because(409, 'CONFLICT', '이미 등록된 이메일입니다', 'EMAIL_ALREADY_REGISTERED');
   assert.deepEqual(await refusedOn('register', 'en', taken), { above: [], beside: { email: 'An account with this email already exists. Sign in or use a different email.' } });

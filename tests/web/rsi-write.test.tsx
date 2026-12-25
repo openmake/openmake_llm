@@ -5,7 +5,7 @@
 import './dom-before-react';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import React from 'react';
+import React, { act } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fail, mount, ok, type Routes, type View } from './install-harness';
 import { BASE, blocked, candidate, choose, config, confirmWith, detail, dialog, frame, GATED_ACTIONS, metrics, promoted, queue, routes, rubric, testId, WRITE_OPTIONS } from './rsi-fixtures';
@@ -109,9 +109,38 @@ test('범위 안내는 다섯 언어 모두 같은 이름과 보기를 적는다
     const { agent, model, codeAgent, codeAgentModel } = adminRsi.write.scopeHint;
     for (const hint of [model, codeAgentModel]) for (const part of ['qwen3', 'qwen3.6-35b', 'latest']) assert.ok(hint.includes(part), hint);
     for (const part of ['/api/v1/models', 'local-llm:', '0.10.0']) assert.ok(codeAgentModel.includes(part), codeAgentModel);
-    assert.match(codeAgent, /build.*plan/);
-    assert.ok(!/\b(build|plan)\b/.test(agent), agent);
+    assert.match(codeAgent, /\bbuild\b.*\bplan\b/);
+    assert.ok(!/\b(build|plan)/.test(agent), agent);
   }
+  // 서버 모델의 id 에는 제공자가 없다 — 외부 제공자의 이름만 맞는다고 적는다
+  for (const [{ adminRsi }, external] of [[ko, '외부 제공자의 이름'], [en, 'name of an external provider'], [ja, '外部プロバイダーの名前'], [zh, '外部提供商的名称'], [de, 'Name eines externen Anbieters']] as const) {
+    for (const hint of [adminRsi.write.scopeHint.model, adminRsi.write.scopeHint.codeAgentModel]) assert.ok(hint.includes(external), hint);
+  }
+});
+
+test('올리는 동안과 거절된 뒤에도 초점이 단추에 남고, 그사이 칸은 바뀌지 않으며 다시 보내지 않는다. 꺼진 단추에는 까닭이 묶인다', async () => {
+  let answer = (_: Response) => {};
+  const v = await opened({}, { [POST]: () => new Promise<Response>((resolve) => { answer = resolve; }) });
+  try {
+    const why = submit(v).getAttribute('aria-describedby');
+    assert.equal(submit(v).disabled, true);
+    assert.equal(v.window.document.getElementById(why!)?.textContent, t.write.minimum.replace('{min}', String(WRITE_OPTIONS.min_chars)));
+    await fill(v);
+    assert.equal(submit(v).getAttribute('aria-describedby'), null);
+    submit(v).focus();
+    await v.click(submit(v));
+    // 끈 단추나 칸은 브라우저가 초점을 문서 맨 앞으로 떨어뜨린다
+    assert.ok(!v.window.document.activeElement!.matches(':disabled'));
+    assert.ok(v.window.document.activeElement === submit(v) && submit(v).getAttribute('aria-disabled') === 'true');
+    assert.ok(testId(v, 'rsi-write')!.querySelector(':disabled') === null);
+    await v.type(field<HTMLTextAreaElement>(v, 'text'), '보내는 사이에 바꾼 글');
+    await v.click(submit(v));
+    assert.deepEqual([field(v, 'text').value, v.calls.filter((c) => c.method === 'POST').length], [TEXT, 1]);
+    submit(v).focus();
+    await act(async () => { answer(fail(409, 'RSI_DUPLICATE', '서버의 문장', { reasons: ['duplicate'], matched: [] })); });
+    await v.until(() => Boolean(alertOf(v)), '거절');
+    assert.ok(v.window.document.activeElement === submit(v) && submit(v).getAttribute('aria-disabled') === null);
+  } finally { await v.cleanup(); }
 });
 
 test('검사에 걸리면 까닭과 겹친 후보를 보이고 적은 글은 남는다. 접었다 펴도 남는다', async () => {

@@ -40,6 +40,9 @@ test('후보 큐: 서버가 준 순서대로 그리고 승인 대기 후보를 �
     assert.match(drawn[1].textContent!, new RegExp(t.queue.notJudged));
     assert.match(drawn[2].textContent!, new RegExp(t.steps.canary_opt_in));
     assert.match(drawn[0].textContent!, /sandbox:interactive/);
+    // 승인 대기 줄은 바탕을 물들이지 않는다 — 그 위 상태 배지의 대비가 어두운 테마에서 4.5 아래로 떨어진다
+    assert.deepEqual(drawn.map((r) => /shadow-\[inset/.test(r.className)), [true, false, false]);
+    assert.ok(!/(^| )bg-/.test(drawn[0].className), drawn[0].className);
     // 상태 목록 — 승인 대기가 맨 앞이고 건수가 붙는다
     const options = [...byLabel<HTMLSelectElement>(v, 'select', t.queue.status).options].map((o) => o.textContent);
     assert.deepEqual(options.slice(0, 2), [t.queue.allStatuses, `${t.statuses.gated} (1)`]);

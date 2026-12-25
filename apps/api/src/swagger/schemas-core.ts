@@ -8,7 +8,7 @@
  * OpenAPI components.schemas 로 표현한다. 백엔드 실응답과의 일치는
  * 계약 테스트(express-openapi-validator)가 검증한다 (축 1 Step 4).
  */
-import { API_ERROR_DETAILS_DESCRIPTION } from './api-error-reasons';
+import { apiErrorDetailsSchema, apiErrorReasonDetailsSchema } from './api-error-reasons';
 
 /**
  * 폴더 색 이름(227) — 계약 문서의 설명에 적는 목록. 값의 출처는 `@openmake/config` 의 CONVERSATION_FOLDER_COLORS 다.
@@ -28,6 +28,7 @@ export const coreSchemas = {
             requestId: { type: 'string' }
         }
     },
+    ApiErrorReasonDetails: apiErrorReasonDetailsSchema,
     ApiFailure: {
         type: 'object',
         required: ['success', 'error', 'meta'],
@@ -39,7 +40,7 @@ export const coreSchemas = {
                 properties: {
                     code: { type: 'string' },
                     message: { type: 'string' },
-                    details: { description: API_ERROR_DETAILS_DESCRIPTION }
+                    details: apiErrorDetailsSchema
                 }
             },
             meta: { $ref: '#/components/schemas/ApiMeta' }

@@ -485,6 +485,21 @@ describe('쌍 평가 실행기', () => {
         expect(report).toMatchObject({ status: 'completed', excludedPairs: 14, candidateErrors: 6 });
     });
 
+    test('어림한 호출 수를 적기 전의 기록을 이어도 수가 깨지지 않는다 — 다 잰 케이스는 0, 이어 잰 케이스는 이어 잰 만큼', async () => {
+        const seen: PairedProgress[] = [];
+        await runPairedEvaluation(options({ onPair: async (p) => { seen.push(p); } }));
+        // 다 잰 케이스와 덜 잰 케이스가 섞인 때
+        const saved = seen[seen.length - 20];
+        const before = new Map(saved.cases.map((c) => [c.key, c.pairs.length]));
+        const old = saved.cases.map((c) => Object.fromEntries(Object.entries(c).filter(([k]) => !k.endsWith('EstimatedCalls')))) as unknown as PairedProgress['cases'];
+        const { outcomes } = await runPairedEvaluation(options({
+            resume: { ...saved, cases: old }, budget: new TokenBudget(1_000_000, saved.spentTokens), execute: async (r) => ({ ...(await steady(r)), estimatedCalls: 1 }),
+        }));
+        const added = outcomes.map((o) => o.pairs.length - (before.get(o.key) ?? 0));
+        expect(outcomes.map((o) => [o.baselineEstimatedCalls, o.candidateEstimatedCalls])).toEqual(added.map((n) => [n, n]));
+        expect(added).toEqual(expect.arrayContaining([0, 1]));
+    });
+
     test('다른 평가의 기록은 잇지 않는다', async () => {
         const seen: PairedProgress[] = [];
         await runPairedEvaluation(options({ onPair: async (p) => { seen.push(p); } }));

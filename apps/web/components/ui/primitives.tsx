@@ -12,7 +12,7 @@ const BTN_VARIANT: Record<ButtonVariant, string> = {
   outline:
     "border border-border-strong bg-surface text-fg hover:bg-surface-2",
   ghost: "text-fg-2 hover:bg-surface-2 hover:text-fg",
-  danger: "bg-danger text-white hover:opacity-90",
+  danger: "bg-danger text-danger-fg hover:opacity-90",
 };
 const BTN_SIZE: Record<ButtonSize, string> = {
   sm: "h-8 px-3 text-xs",
@@ -362,6 +362,7 @@ export function Dialog({
   open,
   onClose,
   title,
+  describedBy,
   children,
   className,
 }: {
@@ -369,6 +370,8 @@ export function Dialog({
   onClose: () => void;
   /** 스크린리더 이름(aria-label)과 머리글 */
   title: string;
+  /** 열릴 때 이름 다음에 읽을 글의 id — 첫 초점이 그 글을 지나쳐 입력 칸으로 가는 창에 준다 */
+  describedBy?: string;
   children: React.ReactNode;
   className?: string;
 }) {
@@ -381,6 +384,7 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        aria-describedby={describedBy}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         className={cn("w-full max-w-md rounded-xl border border-border bg-surface p-5 shadow-xl outline-none", className)}

@@ -111,6 +111,8 @@ export type ModelAssignmentRefusalReason =
 export interface ModelAssignmentRefusal extends ModelSlotErrorParams {
   reason: ModelAssignmentRefusalReason;
   timeoutSeconds?: number;
+  /** MODEL_CALL_FAILED 에만 — 공급자가 준 글(자격증명은 가림). 준 것이 없으면 생략 */
+  detail?: string;
   /** MODEL_KIND_MISMATCH 에만 */
   acceptedKinds?: ServerModelKind[];
   modelKind?: ServerModelKind;

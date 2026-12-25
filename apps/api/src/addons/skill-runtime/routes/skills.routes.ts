@@ -60,8 +60,8 @@ const skillCreateMonthlyLimiter = rateLimit({
     keyGenerator: skillCreateKeyGen('skill-create'),
     standardHeaders: true,
     legacyHeaders: false,
-    handler: (req: Request, res: Response): void => {
-        res.status(429).json({ success: false, error: { code: 'RATE_LIMITED', message: '월간 스킬 생성 한도를 초과했습니다.', details: because('SKILL_MONTHLY_LIMIT', retryAfterOf(req)) } });
+    handler: (_req: Request, res: Response): void => {
+        res.status(429).json({ success: false, error: { code: 'RATE_LIMITED', message: '월간 스킬 생성 한도를 초과했습니다.', details: because('SKILL_MONTHLY_LIMIT', retryAfterOf(res)) } });
     },
     skipFailedRequests: true,  // LLM 실패 시 quota 차감 안 함
 });
@@ -72,8 +72,8 @@ const skillCreateBurstLimiter = rateLimit({
     keyGenerator: skillCreateKeyGen('skill-create-burst'),
     standardHeaders: true,
     legacyHeaders: false,
-    handler: (req: Request, res: Response): void => {
-        res.status(429).json({ success: false, error: { code: 'RATE_LIMITED', message: '단시간 내 너무 많은 요청 (burst). 잠시 후 다시 시도하세요.', details: because('TOO_MANY_REQUESTS', retryAfterOf(req)) } });
+    handler: (_req: Request, res: Response): void => {
+        res.status(429).json({ success: false, error: { code: 'RATE_LIMITED', message: '단시간 내 너무 많은 요청 (burst). 잠시 후 다시 시도하세요.', details: because('TOO_MANY_REQUESTS', retryAfterOf(res)) } });
     },
     skipFailedRequests: true,
 });
