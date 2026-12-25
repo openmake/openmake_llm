@@ -24,6 +24,9 @@ export function initialVerifyRetries(): VerifyRetryCounts {
     return { deliverable: 0, workspace_tests: 0, spreadsheet: 0 };
 }
 
+/** 더 고쳐 달라고 할 수 없는 횟수 — 토큰 상한을 넘긴 마무리 턴의 답에 쓴다. 검사는 그대로 돌고, 실패는 그 답의 결과로 남는다. */
+export const VERIFY_RETRIES_SPENT: VerifyRetryCounts = { deliverable: Infinity, workspace_tests: Infinity, spreadsheet: Infinity };
+
 /** PURE: 되돌려 보낸 게이트의 수정 요청 횟수만 올린다. */
 export function bumpVerifyRetries(counts: VerifyRetryCounts, gate: VerifyGate): VerifyRetryCounts {
     return { ...counts, [gate]: counts[gate] + 1 };

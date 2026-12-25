@@ -35,7 +35,7 @@ import { TaskRuntime } from './task-sandbox/runtime';
 import { getApprovalRegistry } from './task-sandbox/approval-gate';
 import { marksUnattendedApproval } from '../config/agent-task-approval';
 import { currentPlanStepIndex } from './task-sandbox/planning';
-import { afterLostTokens, withMemorySaveExposure, type TurnGateFlags } from './agent-task/turn-gate';
+import { afterLostTokens, pastLimitAfterTurn, withMemorySaveExposure, type TurnGateFlags } from './agent-task/turn-gate';
 import { AgentTaskAbort, AgentTaskParked, TurnFinalizeNeeded, assertWithinLimits, turnContextOf, type AgentTaskRunInput, type AgentTaskStepDenial } from './agent-task/types';
 import { parkForMissingDevice } from './agent-task/device-wait';
 import { parkForModelOutage } from './agent-task/model-wait';
@@ -48,7 +48,7 @@ import { partialResultOf } from './agent-task/turn-call';
 import { injectTaskInputs } from './agent-task/task-inputs';
 import { recheckDelegateTurnContext } from './chat-service/delegate-turn-context';
 import { finalizeTask, finalizeMaxTurnsExhausted, type VerifyHold } from './agent-task/finalize';
-import { initialVerifyRetries, bumpVerifyRetries } from './agent-task/verify-retry';
+import { initialVerifyRetries, bumpVerifyRetries, VERIFY_RETRIES_SPENT } from './agent-task/verify-retry';
 import { sandboxEnvironment } from './agent-task/sandbox-environment';
 import { markRunStart } from './agent-task/workspace-result-files';
 import { buildJudgeToolEvidence } from './agent-task/goal-judge';
@@ -435,8 +435,8 @@ export class AgentTaskService {
                 totalTokens += (result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0);
                 cacheUsage.add(result.metrics);
                 // 토큰 상한을 호출 직후 즉시 검사 — 큰 도구 결과로 컨텍스트가 부풀어
-                // 한도를 넘겼을 때 다음 턴까지 기다리지 않고 바로 중단(runaway 방어 강화).
-                if (budgetTokens() > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS) throw new AgentTaskAbort('token_limit');
+                // 한도를 넘겼을 때 다음 턴까지 기다리지 않고 바로 중단(runaway 방어 강화). 마무리 턴의 답은 받는다(turn-gate).
+                const overLimit = pastLimitAfterTurn(totalTokens, budgetTokens(), !!finalTurnReason);
 
                 // 도구 호출 정리(마무리 턴 차단·텍스트 도구 호출 승격·id 정리) — agent-task/turn-response.
                 const screened = await normalizeTurnToolCalls({ result, finalTurnReason, taskId, userId: String(userId), turn, conversation, stepNumber, emitStep, sharedBrowser: !!taskRuntime?.usesSharedBrowser });
@@ -486,7 +486,7 @@ export class AgentTaskService {
                     const fin = await finalizeTask({
                         taskId, goal, userId: String(userId), path: 'final_answer',
                         rawContent: result.content ?? '',
-                        taskRuntime, sandboxCfg, usedTools, conversation, toolEvidence: buildJudgeToolEvidence(conversation), turn, stepNumber, verifyRetries, hold: verifyHold,
+                        taskRuntime, sandboxCfg, usedTools, conversation, toolEvidence: buildJudgeToolEvidence(conversation), turn, stepNumber, verifyRetries: overLimit ? VERIFY_RETRIES_SPENT : verifyRetries, hold: verifyHold,
                         signal: callSignal, update, emitStep,
                     });
                     stepNumber = fin.stepNumber;
