@@ -4226,6 +4226,42 @@
     "embedUserOption": "Use global assignment",
     "embedGlobalResetLabel": "Clear embedding assignment",
     "embedUserResetLabel": "Use global embedding assignment",
+    "embedStatus": {
+      "scope": "Tool selection and search order",
+      "state": {
+        "unknown": "No record",
+        "ok": "Working",
+        "blocked": "Rejected by provider",
+        "resting": "Paused",
+        "failed": "Last call failed",
+        "filling": "Preparing tool list",
+        "budget_exhausted": "Daily preparation limit",
+        "too_large": "Too many tools"
+      },
+      "detail": {
+        "unknown": "This model has not been called recently.",
+        "ok": "The last call succeeded.",
+        "budget_exhausted": "The remaining calls cannot cover the whole list, so tools are picked by keywords.",
+        "too_large": "There are more tools than the server can prepare, so they are picked by keywords."
+      },
+      "why": {
+        "key_rejected": "The provider rejected the API key. Check the key.",
+        "forbidden": "The provider does not allow access to this model. Check the API key and its permissions.",
+        "not_found": "The provider could not find this model. Choose another model.",
+        "rate_limited": "The provider's rate limit was reached.",
+        "timeout": "The model did not respond in time.",
+        "upstream_error": "The provider returned an error.",
+        "server_model": "The server's model can't be used. Tell your administrator.",
+        "other": "The model could not be called."
+      },
+      "since": "Failing since: {time}.",
+      "until": "No calls until: {time}.",
+      "retry": "It will be called again on next use.",
+      "fill": "{done, number} of {total, number} tools are ready.",
+      "budget": "{used, number} of {limit, number} daily calls are used.",
+      "budgetReset": "Preparation can resume from {time}.",
+      "openKeys": "Go to provider keys"
+    },
     "notInList": "(not in list)",
     "paramsApply": "Apply params",
     "paramsHint": "Provider-spec params — leave empty for defaults",

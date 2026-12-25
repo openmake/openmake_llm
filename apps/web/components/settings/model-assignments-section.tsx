@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 import { toBcp47 } from "@/i18n/config";
 import {
   DEFAULT_VALUE,
+  EMBED_FILL_REFRESH_MS,
   EMBED_SLOT_ID,
   GROUP_ORDER,
   LOCAL_MODEL_PREFIX,
@@ -35,6 +36,8 @@ import {
 } from "./model-assignments-constants";
 import { useErrorText } from "@/lib/error-text";
 import { RoleModelFallbackRow } from "./role-model-fallback-row";
+import { parseEmbedStatus } from "./embed-status";
+import { EmbedStatusLine } from "./embed-status-line";
 
 /**
  * 모델 배정 — 역할별(ModelRole)·기능별(Capability) 배정을 합친 **단일 슬롯 배정** 화면.
@@ -68,6 +71,8 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
       ]);
       return { data: res?.data ?? null, textModels: usable.models, modalityModels: all.models };
     },
+    refetchInterval: ({ state }) =>
+      parseEmbedStatus(state.data?.data?.effective?.find((e) => e.slot === EMBED_SLOT_ID))?.state === "filling" && EMBED_FILL_REFRESH_MS,
   });
   // 다시 읽기가 실패해도 직전 데이터를 유지한다(useQuery 기본) — 첫 읽기만 로딩 표시
   const data = query.data?.data ?? null;
@@ -280,6 +285,7 @@ function SlotRow({
   const label = t(`slots.${key}.title`);
   const empty = emptyChoiceLabels(slot.id, scope, t);
   const unavailable = !slot.available;
+  const embedStatus = slot.id === EMBED_SLOT_ID && !eff?.error ? parseEmbedStatus(eff) : null;
   const busy = pending !== undefined;
   const shown = pending ?? assigned;
   const dirty =
@@ -304,6 +310,9 @@ function SlotRow({
         </div>
         <p className="text-xs text-muted">{t(`slots.${key}.description`)}</p>
         <EffectiveLine eff={eff} t={t} />
+        {embedStatus && (
+          <EmbedStatusLine status={embedStatus} external={!eff?.fullId?.startsWith(LOCAL_MODEL_PREFIX)} />
+        )}
         {/* 저장 중 → 저장됨 이 한 요소에서 바뀌어 화면 읽기 프로그램이 바뀐 문구를 읽는다.
             고친 params 를 아직 적용하지 않았으면 "저장됨" 을 내린다(입력한 값이 저장된 것처럼 보이지 않게). */}
         {(busy || (savedLabel && !dirty)) && (
