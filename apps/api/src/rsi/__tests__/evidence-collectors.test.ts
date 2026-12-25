@@ -270,13 +270,29 @@ describe('주기 작업', () => {
     const UNSUPPORTED = /p\.stage <> 'demoted' AND NOT \(EXISTS \(SELECT 1 FROM rsi_rubric_evidence/;
     afterEach(() => jest.useRealTimers());
 
-    it('켠 적 없는 설치에서는 남은 것이 있는지 한 번만 확인하고, 그 뒤로 DB 를 건드리지 않는다', async () => {
+    it('켠 적 없는 설치에서는 남은 것이 있는지 정리 주기마다 한 번만 확인하고, 그 밖에는 DB 를 건드리지 않는다', async () => {
         jest.useFakeTimers();
         stored(false);
         const tick = createEvidenceTick(() => pool);
-        for (let i = 0; i < 5; i++) { await tick(); jest.advanceTimersByTime(hour); }
-        expect(query).toHaveBeenCalledTimes(1);
+        for (let i = 0; i < 12; i++) { await tick(); jest.advanceTimersByTime(RSI_EVIDENCE.SWEEP_MS); }
+        expect(query.mock.calls.map(([sql]) => sql)).toEqual([expect.stringContaining('AS stored')]);
+        jest.advanceTimersByTime(hour);
+        await tick();
+        expect(query).toHaveBeenCalledTimes(2);
         expect(purges()).toEqual([]);
+    });
+
+    it('꺼진 채로 쉬다가 관리자가 쓴 후보가 생기면, 켜지 않아도 다음 정리 주기부터 정리한다', async () => {
+        jest.useFakeTimers();
+        stored(false);
+        const tick = createEvidenceTick(() => pool);
+        await tick();
+        stored(true);
+        await tick();
+        expect(purges()).toEqual([]);
+        jest.advanceTimersByTime(hour);
+        await tick();
+        expect(purges().map(([table]) => table)).toContain('rsi_rubrics');
     });
 
     it('켰다가 끈 설치에 남은 증거는 주기마다 한 번 정리한다 — 루브릭 초안과 증거의 보존 일수는 따로다', async () => {

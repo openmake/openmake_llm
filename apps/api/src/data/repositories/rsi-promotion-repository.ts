@@ -27,7 +27,14 @@ export interface PromotionRow {
     stage_changed_at: Date;
     /** 주입을 멈춘 때 — 멈추지 않았으면 null. 단계는 그대로다 */
     paused_at: Date | null;
+    /** 직접 쓴 관리자가 스스로 승인했다(RSI_MANUAL_SECOND_APPROVER 를 껐을 때만) */
+    self_approved: boolean;
+    /** 승인할 때 쓴 관리자의 계정이 이미 지워져 있어, 승인자가 쓴 이와 다른지 확인하지 못했다 */
+    writer_deleted: boolean;
 }
+
+/** 승인할 때 이력의 첫 줄에 적은 표시 — p 는 rsi_promotions */
+export const APPROVAL_FLAG = (name: 'self_approved' | 'writer_deleted'): string => `COALESCE((p.history->0->>'${name}')::boolean, FALSE)`;
 
 /**
  * 뒷받침이 있는 루브릭인가 — 남아 있는 실패 증거가 하나라도 있거나, 관리자가 직접 쓴 것이다(258). 직접 쓴 것에는 처음부터 증거가 없으므로 "잃었다" 고 보지 않는다.
@@ -50,22 +57,25 @@ export class RsiPromotionRepository extends BaseRepository {
     /**
      * 승인 — 승인자가 관리자이고, 후보가 승인 대기이며, 마지막 판정이 지금 내용에 대한 pass·review 이고, 승인자가 본 것(reviewHash)이 지금 것과 같을 때만. 아니면 null.
      * 판정이 지금의 게이트 판과 Ring 0 으로 낸 것이어야 한다 — 규칙이나 평가 셋이 바뀐 뒤의 옛 판정은 근거가 되지 못한다.
-     * 만료는 승인한 때부터 다시 센다.
+     * 관리자가 직접 쓴 것은 비평을 통과해야 하고, 쓴 관리자가 아닌 다른 관리자만 승인할 수 있다(secondApprover 를 끄면 스스로 승인할 수 있고 이력에 남는다).
+     * 쓴 관리자의 계정이 지워졌으면 견줄 수 없으므로 막지 않고 이력에 적는다. 만료는 승인한 때부터 다시 센다.
      */
-    async approve(p: { candidateId: string; approver: string; reviewHash: string; reason?: string; kinds: readonly string[]; scopeTypes: readonly string[]; ttlDays: number; gateVersion: number; ring0Hash: string }): Promise<string | null> {
+    async approve(p: { candidateId: string; approver: string; reviewHash: string; reason?: string; kinds: readonly string[]; scopeTypes: readonly string[]; ttlDays: number; gateVersion: number; ring0Hash: string; secondApprover: boolean }): Promise<string | null> {
         const result = await this.query<{ id: string }>(
             `WITH ready AS (
-                SELECT c.id, g.id AS report_id FROM rsi_candidates c
+                SELECT c.id, g.id AS report_id, CASE WHEN m.created_by = $2 THEN TRUE END AS self_approved, CASE WHEN m.created_by IS NULL AND NOT m.merged THEN TRUE END AS writer_deleted
+                  FROM rsi_candidates c LEFT JOIN rsi_manual_rubrics m ON m.rubric_id = c.rubric_id
                   JOIN LATERAL (SELECT id, verdict, candidate_hash, gate_version, ring0_hash FROM rsi_gate_reports WHERE candidate_id = c.id ORDER BY id DESC LIMIT 1) g ON TRUE
                  WHERE c.id = $1 AND c.status = 'gated' AND c.expires_at > NOW() AND c.kind = ANY($3::text[]) AND c.scope_type = ANY($4::text[])
                    AND g.verdict IN ('pass', 'review') AND g.candidate_hash = c.candidate_hash AND g.gate_version = $8 AND g.ring0_hash = $9 AND ${REVIEW_HASH('g.id')} = $7 AND ${IS_ADMIN('$2')}
+                   AND (m.rubric_id IS NULL OR (m.critique = 'passed' AND (NOT $10::boolean OR m.created_by IS DISTINCT FROM $2)))
              ), moved AS (
                 UPDATE rsi_candidates SET status = 'approved', expires_at = NOW() + make_interval(days => $5), updated_at = NOW()
                  WHERE id IN (SELECT id FROM ready) AND status = 'gated' RETURNING id)
              INSERT INTO rsi_promotions (candidate_id, gate_report_id, approved_by, history)
-             SELECT ready.id, ready.report_id, $2::text, jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('stage', 'approved', 'by', $2::text, 'at', NOW(), 'reason', $6::text)))
+             SELECT ready.id, ready.report_id, $2::text, jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('stage', 'approved', 'by', $2::text, 'at', NOW(), 'reason', $6::text, 'self_approved', ready.self_approved, 'writer_deleted', ready.writer_deleted)))
                FROM ready JOIN moved USING (id) RETURNING id::text`,
-            [p.candidateId, p.approver, [...p.kinds], [...p.scopeTypes], p.ttlDays, p.reason ?? null, p.reviewHash, p.gateVersion, p.ring0Hash],
+            [p.candidateId, p.approver, [...p.kinds], [...p.scopeTypes], p.ttlDays, p.reason ?? null, p.reviewHash, p.gateVersion, p.ring0Hash, p.secondApprover],
         );
         return result.rows[0]?.id ?? null;
     }
@@ -112,7 +122,7 @@ export class RsiPromotionRepository extends BaseRepository {
 
     async get(id: string): Promise<PromotionRow | null> {
         const result = await this.query<PromotionRow>(
-            `SELECT p.id::text, p.candidate_id::text, c.candidate_hash, c.surface, p.stage, p.canary_stage, p.approved_by, p.stage_changed_at, p.paused_at
+            `SELECT p.id::text, p.candidate_id::text, c.candidate_hash, c.surface, p.stage, p.canary_stage, p.approved_by, p.stage_changed_at, p.paused_at, ${APPROVAL_FLAG('self_approved')} AS self_approved, ${APPROVAL_FLAG('writer_deleted')} AS writer_deleted
                FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id WHERE p.id = $1`,
             [id],
         );

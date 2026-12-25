@@ -322,21 +322,26 @@ const SETTLE_MS = 300;
         ]));
     }, 60_000);
 
-    it('관리자가 직접 쓴 글은 RSI 가 꺼져 있어도 초안이 되고, 재고 승인해야 실린다', async () => {
+    it('관리자가 직접 쓴 글은 RSI 가 꺼져 있어도 초안이 되고, 비평과 평가를 거쳐 다른 관리자가 승인해야 실린다', async () => {
         const { scope } = (await detail(candidate.task)).candidate;
         const body = { surface: 'agent_task', kind: 'prompt', scope, text: WRITTEN_RULE, boundary: '사용자가 형식을 따로 정한 경우', rationale: '결론을 찾느라 글을 다시 읽는 일이 잦다' };
         expect((await server.api('POST', '/api/admin/rsi/candidates', ann.token, body)).status).toBe(403);
         await setFlags(false);
-        const { id, critique_skipped: skipped } = await ok(server.api('POST', '/api/admin/rsi/candidates', admin.token, body));
-        expect(skipped).toBe('disabled');
+        const { id, critique } = await ok(server.api('POST', '/api/admin/rsi/candidates', admin.token, body));
+        expect(critique).toBe('passed');
         await setFlags(true);
-        expect((await decide(id, 'approve', { review_hash: (await detail(id)).candidate.review_hash })).status).toBe(409);
+        const approve = async (by = approver) => { const res = await decide(id, 'approve', { review_hash: (await detail(id)).candidate.review_hash }, by); return [res.status, res.error?.code ?? null]; };
+        expect(await approve()).toEqual([409, 'RSI_NOT_JUDGED']);
 
         expect(await evaluate(id, 'e2e-agent', 'first')).toBeNull();
-        // 비평 모델을 거치지 않은 것은 통과로 묻히지 않고 사람이 따로 보게 나온다
-        expect((await decide(id, 'judge')).data.verdict).toBe('review');
+        expect((await decide(id, 'judge')).data.verdict).toBe('pass');
+        // 비평할 모델이 없을 때 올린 것과 같은 상태로 되돌린다 — 비평 없는 후보의 승인은 판정을 통과해 있어도 거부된다
+        await server.pool.query(`UPDATE rsi_manual_rubrics SET critique = NULL, critiqued_at = NULL WHERE rubric_id = (SELECT rubric_id FROM rsi_candidates WHERE id = $1)`, [id]);
+        expect(await approve()).toEqual([409, 'RSI_NOT_CRITIQUED']);
         expect((await task(admin)).prompt).not.toContain(WRITTEN_RULE);
-        await ok(decide(id, 'approve', { review_hash: (await detail(id)).candidate.review_hash }));
+        expect((await ok(decide(id, 'critique'))).critique).toBe('passed');
+        expect(await approve(admin)).toEqual([409, 'RSI_OWN_CANDIDATE']);
+        expect(await approve()).toEqual([200, null]);
         await ok(decide(id, 'advance', { to: 'canary:admin' }));
         await round();
         expect((await detail(id)).candidate).toMatchObject({ status: 'canary', origin: 'manual' });

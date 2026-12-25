@@ -38,10 +38,10 @@ export async function rsiMetrics(pool: Pool, days: number) {
         repo.lastCycle(), repo.canaryParticipants(), repo.listLive(), repo.listDemotions(days, RSI_REVIEW.MAX_DEMOTIONS), listExpiringPromotions(pool),
         repo.guidanceScopes(days, RSI_REVIEW.MAX_SCOPES), new RsiSuggestionRepository(pool).countOpen(), repo.noticeSeen(),
     ]);
-    const { proposed, manual, judged, approved, waiting, expired, demoted, auto_demoted } = funnel;
+    const { proposed, manual, self_approved, judged, approved, waiting, expired, demoted, auto_demoted } = funnel;
     return {
         days,
-        candidates: { proposed, manual, judged, approved, promotion_rate: ratio(approved, judged) },
+        candidates: { proposed, manual, judged, approved, self_approved, promotion_rate: ratio(approved, judged) },
         rejections: {
             total: rejections.byStage.reduce((sum, s) => sum + s.n, 0),
             by_stage: Object.fromEntries(REJECTION_STAGES.map((stage) => [stage, rejections.byStage.find((s) => s.stage === stage)?.n ?? 0])),

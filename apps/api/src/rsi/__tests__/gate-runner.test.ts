@@ -17,14 +17,14 @@ const candidate = {
 const query = jest.fn();
 const pool = { query } as unknown as Pool;
 const callsOf = (part: string) => query.mock.calls.filter(([sql]) => String(sql).includes(part)).map(([, params]) => params as unknown[]);
-let row: typeof candidate | null;
+let row: (typeof candidate & { manual?: { critique: string } }) | null;
 let nearby: object[];
 let recorded: object[];
 
-function verdict(v: GateReport['verdict'], reasons: string[] = []) {
+function verdict(v: GateReport['verdict'], reasons: string[] = [], id: GateReport['conditions'][number]['id'] = 'sealed') {
     const report: GateReport = {
         version: 1, verdict: v, requiresApproval: true, breaks: { sealed: [], anchor: [], anchorRepeated: [] }, numbers: null, exchange: null,
-        conditions: [{ id: 'sealed', result: reasons.length ? 'fail' : 'pass', reasons }, { id: 'cost', result: 'hold', reasons: ['not_evaluated'] }],
+        conditions: [{ id, result: reasons.length ? 'fail' : 'pass', reasons }, { id: 'cost', result: 'hold', reasons: ['not_evaluated'] }],
     };
     return jest.spyOn(gate, 'evaluateGate').mockReturnValue(report);
 }
@@ -64,6 +64,19 @@ it('물리면 어긴 조건만 이유로 원장에 남긴다. 보류한 조건�
     const [params] = callsOf('INTO rsi_rejections');
     expect(params.slice(0, 4)).toEqual([candidate.candidateHash, 'gate', ['sealed:regressed', 'sealed:no_gain'], '3']);
     expect(String(params.at(-1))).not.toContain('나눠 실행');
+});
+
+it('직접 쓴 글은 재어 본 결과로 물렸을 때만 원장에 남긴다 — 비평이나 형식으로만 물린 글이 사이클이 낼 같은 글을 막지 않게', async () => {
+    const ledgered = async (reason: string, id: 'form' | 'sealed') => {
+        const before = callsOf('INTO rsi_rejections').length;
+        verdict('reject', [reason], id);
+        await judgeCandidate(pool, '7');
+        return callsOf('INTO rsi_rejections').length - before;
+    };
+    expect(await ledgered('edit_budget', 'form')).toBe(1);
+    row = { ...candidate, manual: { critique: 'rejected' } };
+    expect([await ledgered('critique_rejected', 'form'), await ledgered('regressed', 'sealed')]).toEqual([0, 1]);
+    expect(callsOf('INTO rsi_gate_reports').map((p) => p[1])).toEqual(['rejected', 'rejected', 'rejected']);
 });
 
 it('노출 기록과 경계·겹침을 게이트에 넘긴다', async () => {

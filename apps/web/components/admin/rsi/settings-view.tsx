@@ -33,6 +33,8 @@ function Settings({ config: c }: { config: RsiConfig }) {
     ["autoPromote", "RSI_AUTO_PROMOTE", flag(c.auto_promote)],
     ["singleOrgEvidence", "RSI_ALLOW_SINGLE_ORG_EVIDENCE", flag(c.allows_single_org_evidence)],
     ["skillRevisions", "RSI_PROPOSE_SKILL_REVISIONS", flag(c.proposes_skill_revisions)],
+    ["manualSecondApprover", "RSI_MANUAL_SECOND_APPROVER", flag(c.manual_second_approver)],
+    ["manualCritiqueTokens", "RSI_MANUAL_CRITIQUE_DAILY_TOKENS", c.manual_critique_daily_tokens === undefined ? "—" : count(c.manual_critique_daily_tokens)],
     ["cycleBudget", "RSI_CYCLE_BUDGET_TOKENS", count(c.cycle_budget_tokens)],
     ["evalBudgetTask", "RSI_EVAL_BUDGET_AGENT_TASK_TOKENS", count(c.eval_budget_tokens.agent_task)],
     ["evalBudgetChat", "RSI_EVAL_BUDGET_CHAT_TOKENS", count(c.eval_budget_tokens.chat)],

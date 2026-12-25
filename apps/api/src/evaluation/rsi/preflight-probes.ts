@@ -48,7 +48,8 @@ const FORM_REASONS: Record<string, string> = {
     overlaps_guidance: '적용 중인 지침이나 결정을 기다리는 다른 후보와 글이 겹친다(남길 하나를 빼고 물린다)',
     unscoped: '범위가 정해져 있지 않다',
     kind_not_measurable: '이 종류의 후보는 아직 재지 못한다',
-    not_critiqued: '비평을 거치지 않았다(직접 쓴 후보)',
+    not_critiqued: '직접 쓴 후보인데 아직 비평하지 않았다 — 봉인을 열기 전에 후보 화면에서 비평을 돌린다',
+    critique_rejected: '비평에서 물렸다',
 };
 
 interface CommandResult { code: number; output: string }
@@ -112,7 +113,7 @@ export function createPreflightProbes({ candidate, plan, running }: PreflightCon
         },
         treeProblem: async () => sealedConditionsRefusal(o.conditions),
         registrationRefusal: async () => registrationRefusal(candidate, plan, { candidates: new RsiCandidateRepository(await db()), gate: new RsiGateRepository(await db()) }),
-        written: async () => (isTableId(candidate.id) ? (await new RsiCandidateRepository(await db()).getForGate(candidate.id))?.manual ?? null : null),
+        written: async () => isTableId(candidate.id) && (await new RsiCandidateRepository(await db()).getForGate(candidate.id))?.manual != null,
         formProblems: async () => {
             const candidates = new RsiCandidateRepository(await db());
             const stored = isTableId(candidate.id) ? await candidates.getForGate(candidate.id) : null;
@@ -127,9 +128,7 @@ export function createPreflightProbes({ candidate, plan, running }: PreflightCon
                 },
                 registration: null, evaluations: [], ledger: { disclosedCases: [], sealedRunIds: [] }, ring0Hash: null,
             });
-            const form = report.conditions.find((c) => c.id === 'form');
-            // review 는 재는 것을 막지 않는다 — 승인할 때 사람이 따로 본다
-            return (form && form.result !== 'review' ? form.reasons : []).map((r) => FORM_REASONS[r] ?? r);
+            return (report.conditions.find((c) => c.id === 'form')?.reasons ?? []).map((r) => FORM_REASONS[r] ?? r);
         },
         holdout: async () => inspectHoldout(candidate, plan, await holdoutDeps()),
         reevaluation: async () => {

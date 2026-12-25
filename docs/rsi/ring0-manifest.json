@@ -1,11 +1,11 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "9ca7b225c3d527c21add891cba062076e6248306b6f1070c4f97d004999e51f0",
+  "ring0Hash": "2f600a7f706b5e3699dc7af4066099d3155c940ff853fa84717dfd5387eed193",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
-      "sha256": "05169a7f773419e45c60e45fe751515bdd08fe18023fe67e8a2724d37e54bcab"
+      "sha256": "67b1cf3f81a438310511fbb3f66e38594cb0c424e365818574298654c7a07c46"
     },
     "apps/api/src/data/repositories/rsi-canary-watch-repository.ts": {
       "role": "control",
@@ -45,11 +45,11 @@
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
-      "sha256": "f761f500acbbd75cf7601d3aaa418642e0e380168cc67c7cf965b44b970d021a"
+      "sha256": "697a627930d2a7323023ecf46c47eefb788ae0a619468704afd8ebc5a957c015"
     },
     "apps/api/src/data/repositories/rsi-suggestion-repository.ts": {
       "role": "gate",
-      "sha256": "64179be90488073cbc0ab32570406159d63beb9fc9c7b33f0032642f6bbf5116"
+      "sha256": "895a7ee142eab2cf5f221dd29e6c863fc6d6d1fef7522157bc301b738addc42c"
     },
     "apps/api/src/evaluation/agent-task-dataset.ts": {
       "role": "grader",
@@ -241,7 +241,7 @@
     },
     "apps/api/src/evaluation/rsi/code-agent-contract.ts": {
       "role": "grader",
-      "sha256": "8f65e557348a6aeb09f5028eba772ab33458497b05c7d2969cf07f1ee1a8b10e"
+      "sha256": "5f8ceab19d6517c0641b42f787b062edbec451314ebdf944d4ef7f74eaed22a1"
     },
     "apps/api/src/evaluation/rsi/code-agent-loop.ts": {
       "role": "grader",
@@ -348,11 +348,11 @@
     },
     "apps/api/src/evaluation/rsi/preflight-probes.ts": {
       "role": "grader",
-      "sha256": "fe1fcdd76a05ce7157ce3266614b5b60be75929356df1c4ee36796691f7fac0b"
+      "sha256": "50a3a68654ae91e40b50da2237fef45933e2716e76f431992acb37b027b7649a"
     },
     "apps/api/src/evaluation/rsi/preflight.ts": {
       "role": "grader",
-      "sha256": "2cfa27156b169c232d3d3e95a6e9a799b77258a8378039b810a9a332ee1545ff"
+      "sha256": "d278d2e4416a42fc817971c0ccffdcf775e69942a60a12977caf66ee6f1ae238"
     },
     "apps/api/src/evaluation/rsi/preregistration.ts": {
       "role": "grader",
@@ -465,11 +465,11 @@
     },
     "apps/api/src/rsi/gate-runner.ts": {
       "role": "gate",
-      "sha256": "bed96bba3d21f9bbc9ad35cbf95b6b2c37e83b5cabcd1d8d31b9cbaeb2b55715"
+      "sha256": "4202441e073d308f4ff53ecf48fd8204659d4919c956238b37d5d2517fd486bb"
     },
     "apps/api/src/rsi/gate.ts": {
       "role": "gate",
-      "sha256": "d0014d0c61f70935d31388dde721ee4157484913f4aa866b672535b61f9b3065"
+      "sha256": "208862d4b29d6ca21ae2a0578f0592df45acd3be26ef0777ba1faed967636e84"
     },
     "apps/api/src/rsi/kill-switch.ts": {
       "role": "control",
@@ -489,7 +489,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "28ddeb1b32e4913277290e75f794eb2210e7d8199b731bb17b3811a205fd0755"
+      "sha256": "59f8cf02b696ffae29cbf44550a6b5e041bf0730509ba8ac428f4710f7938840"
     }
   },
   "history": [
@@ -737,6 +737,11 @@
       "date": "2026-12-25",
       "reason": "평가가 서버 옆에서 서버의 작업·정리를 건드리지 않게 하고, 모델 장애를 재지 못함으로 끝내며, 사전 점검이 작업 폴더와 세션 잠금을 확인한다",
       "ring0Hash": "9ca7b225c3d527c21add891cba062076e6248306b6f1070c4f97d004999e51f0"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "직접 쓴 후보는 비평을 통과하고 쓴 관리자가 아닌 다른 관리자가 승인해야 실린다 (#2929 검토)",
+      "ring0Hash": "2f600a7f706b5e3699dc7af4066099d3155c940ff853fa84717dfd5387eed193"
     }
   ]
 }

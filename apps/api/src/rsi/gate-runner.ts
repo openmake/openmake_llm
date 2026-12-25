@@ -5,6 +5,8 @@
  *   · reject      → 후보를 `rejected` 로 옮기고 거부 원장에 남긴다
  *   · hold        → 후보를 그대로 둔다
  *
+ * 관리자가 직접 쓴 후보를 아직 비평하지 않았으면 먼저 비평한다. 비평할 수 없으면 보류하고(not_critiqued), 비평에서 물렸으면 물린다.
+ *
  * 평가를 돌리지는 않는다. 평가 실행기(evaluation/rsi)가 남긴 기록과 노출 원장을 읽기만 하고, 없으면 보류한다.
  *
  * @module rsi/gate-runner
@@ -24,6 +26,8 @@ import { createLogger } from '../utils/logger';
 import { JUDGEABLE_STATUSES } from './candidate-types';
 import { staticFindings } from './critic';
 import { evaluateGate, type GateReport } from './gate';
+import type { RsiLlmCall } from './llm-json';
+import { critiqueCandidate } from './manual-critique';
 
 const logger = createLogger('RsiGate');
 
@@ -41,12 +45,13 @@ export async function readRing0Hash(file: string = RING0_MANIFEST): Promise<stri
 }
 
 /** 후보 하나를 판정하고 남긴다. 이미 결정된 후보는 다시 판정하지 않는다(409). */
-export async function judgeCandidate(pool: Pool, candidateId: string): Promise<GateReport> {
+export async function judgeCandidate(pool: Pool, candidateId: string, deps: { /** 비평 모델 */ call?: RsiLlmCall } = {}): Promise<GateReport> {
     const candidates = new RsiCandidateRepository(pool);
     const gate = new RsiGateRepository(pool);
     const candidate = await candidates.getForGate(candidateId);
     if (!candidate) throw new AppError('후보를 찾을 수 없습니다', 404);
     if (!(JUDGEABLE_STATUSES as readonly string[]).includes(candidate.status)) throw rsiConflict('already_decided', `이미 결정된 후보입니다(${candidate.status})`);
+    const manual = candidate.manual && { critique: candidate.manual.critique ?? (await critiqueCandidate(pool, candidate.id, deps)).critique };
 
     const { surface, scopeType, scopeId } = candidate;
     const [nearby, merged] = await Promise.all([
@@ -58,15 +63,16 @@ export async function judgeCandidate(pool: Pool, candidateId: string): Promise<G
     const [registration, evidence, ring0Hash] = await Promise.all([gate.getRegistration(candidate.id), gate.getEvidence(candidate.id), readRing0Hash()]);
     const report = evaluateGate({
         candidate: {
-            ...candidate,
+            ...candidate, manual,
             hasBoundary: candidate.content.split('\n').at(-1)?.startsWith(`${BOUNDARY_LABEL} `) ?? false,
             overlaps: staticFindings(candidate, others).matched,
         },
         registration, ...evidence, ring0Hash,
     });
 
-    if (report.verdict === 'reject') {
-        const failed = report.conditions.filter((c) => c.result === 'fail');
+    const failed = report.conditions.filter((c) => c.result === 'fail');
+    // 직접 쓴 글은 재어 본 결과로 물렸을 때만 원장에 적는다 — 비평이나 형식으로만 물린 글이 사이클이 낼 같은 글을 막지 않게
+    if (report.verdict === 'reject' && (!manual || failed.some((c) => c.id !== 'form'))) {
         // 원장을 먼저 적는다 — 뒤 단계가 실패하면 다시 판정하면 되고, 원장은 같은 해시를 두 번 적지 않는다
         await new RsiRejectionRepository(pool).record({
             ...candidate, kind: candidate.kind, stage: 'gate', reasons: failed.flatMap((c) => c.reasons.map((r) => `${c.id}:${r}`)),

@@ -253,7 +253,7 @@ describe('후보의 결정', () => {
 
     it.each(ACTIONS)('%s: 사유와 함께 실행하고 감사 기록을 남긴 뒤 바뀐 상태를 준다', async (what) => {
         const res = await request(app).post(`${base}/12/${what}`).send(bodyOf(what, ' 확인함 '));
-        expect([res.status, res.body.data]).toEqual([200, { id: '12', status: 'canary', step: 'canary:admin', ...(what === 'judge' ? { verdict: 'pass' } : {}), ...(what === 'approve' ? { injection_off: true } : {}) }]);
+        expect([res.status, res.body.data]).toEqual([200, { id: '12', status: 'canary', step: 'canary:admin', ...(what === 'judge' ? { verdict: 'pass' } : {}), ...(what === 'approve' ? { injection_off: true, self_approved: false, writer_deleted: false } : {}) }]);
         expect(calls[what]).toHaveBeenCalledTimes(1);
         expect(logAudit).toHaveBeenCalledTimes(1);
         expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ userId: 'test-admin', resourceId: '12', resourceType: 'rsi', details: expect.objectContaining({ reason: '확인함', step: 'canary:admin' }) }));
@@ -284,7 +284,7 @@ describe('후보의 결정', () => {
         for (const what of ['advance', 'rollback']) expect((await request(app).post(`${base}/12/${what}`).send({ reason: '확인' })).status).toBe(400);
         promotion.advancePromotion.mockRejectedValue(new AppError('그사이 단계가 바뀌었습니다', 409));
         expect((await request(app).post(`${base}/12/advance`).send(bodyOf('advance'))).body.error.message).toBe('그사이 단계가 바뀌었습니다');
-        expect(explainConflict).toHaveBeenLastCalledWith(expect.anything(), '12', 'advance', expect.any(AppError));
+        expect(explainConflict).toHaveBeenLastCalledWith(expect.anything(), '12', 'advance', expect.any(AppError), 'test-admin');
         promotionIdOf.mockResolvedValue(null);
         const codeOf = async (what: string) => { const { status, body } = await request(app).post(`${base}/12/${what}`).send(bodyOf(what)); return [status, body.error.code]; };
         for (const what of ['advance', 'rollback', 'resume', 'demote']) expect(await codeOf(what)).toEqual([409, 'RSI_NOT_APPROVED']);

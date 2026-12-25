@@ -9,12 +9,15 @@ import type { Observed } from '../../rsi/canary-rules';
 import { SYSTEM_USER_ID } from '../../utils/user-id-validation';
 import { BaseRepository } from './base-repository';
 import type { CycleRow } from './rsi-cycle-repository';
+import { APPROVAL_FLAG } from './rsi-promotion-repository';
 import type { QueueRow, StageRecord } from './rsi-review-repository';
 
 export interface FunnelCounts {
     proposed: number;
     /** 그 가운데 관리자가 직접 쓴 것 */
     manual: number;
+    /** 이 기간에 승인된 것 가운데 쓴 관리자가 스스로 승인한 것 */
+    self_approved: number;
     /** 그 기간에 판정이 끝난 후보와, 그 가운데 승인된 수 */
     judged: number;
     approved: number;
@@ -29,7 +32,7 @@ export interface EvaluationTotals { runs: number; spent_tokens: number; fixes: n
 export interface TrendPoint { candidate_id: string; completed_at: Date; mean_diff: number; ci_low: number; ci_high: number }
 export interface LoadCounts { finished_tasks: number; decided: number; decision_hours_median: number | null }
 export interface DemotionRow { candidate_id: string; at: Date; previous: StageRecord | null; last: StageRecord; reasons: string[] | null }
-export type LiveRow = Pick<QueueRow, 'id' | 'kind' | 'surface' | 'scope_type' | 'scope_id' | 'hypothesis' | 'manual' | 'stage' | 'canary_stage' | 'stage_changed_at' | 'paused_at' | 'expires_at'> & { observed: Observed | null };
+export type LiveRow = Pick<QueueRow, 'id' | 'kind' | 'surface' | 'scope_type' | 'scope_id' | 'hypothesis' | 'manual' | 'merged' | 'stage' | 'canary_stage' | 'stage_changed_at' | 'paused_at' | 'expires_at'> & { observed: Observed | null };
 
 const WITHIN = (column: string): string => `${column} > NOW() - make_interval(days => $1)`;
 
@@ -42,6 +45,7 @@ export class RsiMetricsRepository extends BaseRepository {
                   down AS (SELECT history->-1->>'by' AS by FROM rsi_promotions WHERE stage = 'demoted' AND ${WITHIN('stage_changed_at')})
              SELECT (SELECT COUNT(*)::int FROM rsi_candidates WHERE ${WITHIN('created_at')}) AS proposed,
                     (SELECT COUNT(*)::int FROM rsi_candidates c JOIN rsi_manual_rubrics m ON m.rubric_id = c.rubric_id WHERE ${WITHIN('c.created_at')}) AS manual,
+                    (SELECT COUNT(*)::int FROM rsi_promotions p WHERE ${WITHIN('p.approved_at')} AND ${APPROVAL_FLAG('self_approved')}) AS self_approved,
                     (SELECT COUNT(*)::int FROM judged) AS judged,
                     (SELECT COUNT(*)::int FROM judged JOIN rsi_promotions USING (candidate_id)) AS approved,
                     (SELECT COUNT(*)::int FROM rsi_candidates WHERE status = 'gated') AS waiting,
@@ -116,7 +120,7 @@ export class RsiMetricsRepository extends BaseRepository {
     /** 승인됐거나 적용 중인 지침 — 넓은 것부터 */
     async listLive(): Promise<LiveRow[]> {
         const result = await this.query<LiveRow>(
-            `SELECT c.id::text, c.kind, c.surface, c.scope_type, c.scope_id, c.hypothesis, m.rubric_id IS NOT NULL AS manual, p.stage, p.canary_stage, p.stage_changed_at, p.paused_at, c.expires_at, p.observed
+            `SELECT c.id::text, c.kind, c.surface, c.scope_type, c.scope_id, c.hypothesis, m.rubric_id IS NOT NULL AS manual, COALESCE(m.merged, FALSE) AS merged, p.stage, p.canary_stage, p.stage_changed_at, p.paused_at, c.expires_at, p.observed
                FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id LEFT JOIN rsi_manual_rubrics m ON m.rubric_id = c.rubric_id
               WHERE p.stage = ANY($1::text[]) AND c.status = p.stage
               ORDER BY array_position($1::text[], p.stage) DESC, p.stage_changed_at DESC, p.id DESC`, [[...LIVE_STATUSES]]);

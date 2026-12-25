@@ -8,7 +8,7 @@ import { AppError } from '../utils/error-handler';
 
 /** 후보에 지금 할 수 없는 까닭 — 상세의 actions 가 쓴다 */
 export const BLOCKED_BY = [
-    'not_judged', 'gate_not_passed', 'judgment_outdated', 'judgment_current', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved',
+    'not_judged', 'gate_not_passed', 'judgment_outdated', 'judgment_current', 'not_critiqued', 'critique_rejected', 'already_critiqued', 'no_critic_model', 'own_candidate', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved',
     'widest', 'narrowest', 'paused', 'not_paused', 'kill_switch', 'injection_off',
 ] as const;
 export type BlockedBy = typeof BLOCKED_BY[number];

@@ -196,11 +196,13 @@ describe('⑤ 범위·예산·형식', () => {
     });
 
     it('관리자가 직접 쓴 후보는 근거가 없어도 통과하고, 비평 모델을 거치지 않았으면 사람이 보고 정하게 한다', () => {
-        expect(evaluateGate(withCandidate({ evidenceCount: 0, manual: { critiqued: true } })).verdict).toBe('pass');
-        const report = evaluateGate(withCandidate({ evidenceCount: 0, manual: { critiqued: false } }));
-        expect([report.verdict, reasonsOf(report, 'form')]).toEqual(['review', ['not_critiqued']]);
+        expect(evaluateGate(withCandidate({ evidenceCount: 0, manual: { critique: 'passed' } })).verdict).toBe('pass');
+        const report = evaluateGate(withCandidate({ evidenceCount: 0, manual: { critique: null } }));
+        expect([report.verdict, reasonsOf(report, 'form')]).toEqual(['hold', ['not_critiqued']]);
+        const refused = evaluateGate(withCandidate({ evidenceCount: 0, manual: { critique: 'rejected' } }));
+        expect([refused.verdict, reasonsOf(refused, 'form')]).toEqual(['reject', ['critique_rejected']]);
         // 다른 조건에서 걸리면 그쪽이 앞선다
-        expect(evaluateGate(withCandidate({ evidenceCount: 0, manual: { critiqued: false }, hasBoundary: false })).verdict).toBe('reject');
+        expect(evaluateGate(withCandidate({ evidenceCount: 0, manual: { critique: null }, hasBoundary: false })).verdict).toBe('reject');
     });
 
     it('예산에 꼭 맞으면 통과하고, 짝 평가로 잴 수 없는 스킬 개정은 보류한다', () => {

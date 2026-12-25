@@ -46,6 +46,13 @@ describe('errorHandler × 알 수 없는 오류 문구', () => {
         expect(JSON.parse(JSON.stringify(plain.body)).error).toEqual({ code: 'X_BLOCKED', message: '막힘' });
     });
 
+    it('AppError 가 아닌 오류에 붙은 details 는 내보내지 않는다 — DB·외부 호출의 오류는 이런 이름으로 내부 정보를 갖고 온다', () => {
+        process.env.NODE_ENV = 'development';
+        const res = mockRes();
+        errorHandler(Object.assign(new Error('실패'), { details: { table: 'users' }, detail: 'Key (id)=(1)' }), mockReq(), res, next);
+        expect(JSON.stringify({ ...res.body, stack: '' })).not.toMatch(/users|Key/);
+    });
+
     it('production: 알 수 없는 오류 → 500 + 고정 문구, 원문·stack 없음', () => {
         process.env.NODE_ENV = 'production';
         const res = mockRes();

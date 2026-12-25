@@ -262,7 +262,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         }
         steps.push((await act(id, 'demote')).body.data);
         expect(steps).toEqual([
-            { id, status: 'approved', step: 'approved', injection_off: false }, { id, status: 'canary', step: 'canary:admin' }, { id, status: 'canary', step: 'canary:opt_in' }, { id, status: 'canary', step: 'canary:admin' },
+            { id, status: 'approved', step: 'approved', injection_off: false, self_approved: false, writer_deleted: false }, { id, status: 'canary', step: 'canary:admin' }, { id, status: 'canary', step: 'canary:opt_in' }, { id, status: 'canary', step: 'canary:admin' },
             { id, status: 'canary', step: 'canary:opt_in' }, { id, status: 'demoted', step: 'demoted' },
         ]);
         expect(mockAudit.mock.calls.map(([e]) => [e.action.replace('rsi.candidate_', ''), e.userId, e.resourceId, e.details.reason, e.details.step])).toEqual([
@@ -363,6 +363,8 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         await mockPool.query(`UPDATE rsi_candidates SET expires_at = NOW() - INTERVAL '1 hour' WHERE id = $1`, [lapsed]);
         mockAudit.mockClear();
 
+        // 직접 쓴 후보에서만 나는 까닭은 rsi-manual.db 가 본다
+        const MANUAL_ONLY = ['not_critiqued', 'critique_rejected', 'no_critic_model', 'own_candidate'];
         const seen = new Set<string>();
         for (const id of [draft, held, ready, outdated, rejected, skill, first, widest, paused, demoted, lapsed]) {
             for (const [what, { blocked_by: why }] of Object.entries((await detail(id)).actions as Record<string, { blocked_by: string | null }>)) {
@@ -373,7 +375,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
                 seen.add(why);
             }
         }
-        expect([...seen].sort()).toEqual(BLOCKED_BY.filter((why) => !['kill_switch', 'injection_off', 'scope_not_supported'].includes(why)).sort());
+        expect([...seen].sort()).toEqual(BLOCKED_BY.filter((why) => ![...MANUAL_ONLY, 'kill_switch', 'injection_off', 'scope_not_supported'].includes(why)).sort());
         expect(mockAudit).not.toHaveBeenCalled();
 
         // 할 수 있는 상태인데 화면이 본 것과 다르다
@@ -473,7 +475,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
             ('e', 'completed', NOW(), $1)`, [`${(await import('../../config/evaluation-run')).EVAL_TASK_KEY_PREFIX}1`]);
         await mockPool.query(`INSERT INTO rsi_rejections (candidate_hash, stage, reasons, kind, surface, scope_type, scope_id) SELECT candidate_hash, 'gate', '{sealed:no_gain}', kind, surface, scope_type, scope_id FROM rsi_candidates WHERE id = $1`, [rejected]);
         const m = await read('/metrics?days=30');
-        expect(m.candidates).toEqual({ proposed: 3, manual: 0, judged: 2, approved: 1, promotion_rate: 0.5 });
+        expect(m.candidates).toEqual({ proposed: 3, manual: 0, judged: 2, approved: 1, self_approved: 0, promotion_rate: 0.5 });
         expect(m.rejections).toEqual({ total: 1, by_stage: { critic: 0, gate: 1, admin: 0, canary: 0, expiry: 0 }, by_reason: [{ reason: 'sealed:no_gain', count: 1 }] });
         expect(m.evaluation).toMatchObject({ runs: 1, spent_tokens: 500, tokens_per_approval: 500, fixes: 1, breaks: 1, sealed_trend: [{ candidate_id: approved, mean_diff: 0.1 }] });
         expect(m.load).toMatchObject({ finished_tasks: 2, proposals_per_task: 1.5, decided: 1, waiting: 1 });

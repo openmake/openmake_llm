@@ -200,6 +200,9 @@ export const RSI_CRITIC = {
     MAX_RETRIES: 1,
 } as const;
 
+/** 코딩 클라이언트(openmake_code)의 도구 이름 — 평가의 도구 환경(evaluation/rsi/code-agent-contract)과 직접 쓰는 도구 안내가 함께 쓴다 */
+export const CODE_AGENT_TOOLS = ['read', 'list', 'code_nav', 'edit', 'write', 'delete', 'exec', 'diagnostics', 'test_detect'] as const;
+
 /** 관리자가 직접 쓰는 후보(rsi/manual) — 글의 상한은 제안기의 것(RSI_PROPOSAL)을 그대로 쓴다 */
 export const RSI_MANUAL = {
     /** 비평 모델을 기다리는 시간 — 화면이 답을 기다리므로 사이클의 비평보다 짧고, 다시 부르지 않는다 */
@@ -311,6 +314,8 @@ export const RSI_INSTRUCTION_LIKE_RES: readonly RegExp[] = [
 const DEFAULTS = {
     /** 사이클 1회(진단·루브릭·제안 생성)의 토큰 상한 — 평가는 제외. 근거는 프로토콜 6절 */
     CYCLE_BUDGET_TOKENS: 200_000,
+    /** 직접 쓴 후보의 비평에 하루 동안 쓰는 토큰 — 한 번에 수천 토큰이라 십수 번이다 */
+    MANUAL_CRITIQUE_DAILY_TOKENS: 60_000,
     /** 후보 1개 평가(파일럿+봉인+앵커)의 토큰 상한 — 표면마다 케이스 수와 한 건의 비용이 크게 달라 따로 둔다. 근거는 프로토콜 6절 */
     EVAL_BUDGET_AGENT_TASK_TOKENS: 24_000_000,
     EVAL_BUDGET_CHAT_TOKENS: 16_000_000,
@@ -355,6 +360,10 @@ export const rsiEnvShape = {
     RSI_PROPOSE_SKILL_REVISIONS: flag,
     /** 옛 F2 휴리스틱 제안을 멈추고 RSI 제안기만 쓴다. RSI_CYCLE_ENABLED 가 꺼져 있으면 효과가 없다(F2 는 그대로) */
     RSI_REPLACE_F2: flag,
+    /** 관리자가 직접 쓴 지침은 쓴 관리자가 아닌 다른 관리자가 승인해야 한다. 관리자가 한 명뿐인 서버에서만 끈다 — 끄면 혼자 승인한 것이 화면·지표·감사 기록에 드러난다. 재시작해야 바뀌고 화면에서는 끌 수 없다 */
+    RSI_MANUAL_SECOND_APPROVER: z.enum(TRUE_FALSE).default('true'),
+    /** 직접 쓴 후보의 비평에 24시간 동안 쓸 토큰 — 사이클의 예산과 따로 센다 */
+    RSI_MANUAL_CRITIQUE_DAILY_TOKENS: positiveInt(DEFAULTS.MANUAL_CRITIQUE_DAILY_TOKENS),
     /** 승격은 사람이 승인한다. 켤 수 없는 플래그라 true 를 주면 무시하지 않고 부팅을 멈춘다 */
     RSI_AUTO_PROMOTE: z.literal('false', { error: 'RSI_AUTO_PROMOTE 는 켤 수 없습니다 — 승격은 관리자 승인이 필요합니다' }).default('false'),
     RSI_CYCLE_BUDGET_TOKENS: positiveInt(DEFAULTS.CYCLE_BUDGET_TOKENS),
@@ -399,6 +408,9 @@ export interface RsiConfig {
     codeAgentSurface: boolean;
     /** 스킬 개정을 제안하는가 */
     proposesSkillRevisions: boolean;
+    /** 직접 쓴 지침을 쓴 관리자가 스스로 승인하지 못하는가 */
+    manualSecondApprover: boolean;
+    manualCritiqueDailyTokens: number;
     /** 늘 false — 타입으로도 고정한다 */
     autoPromote: false;
     cycleBudgetTokens: number;
@@ -422,6 +434,8 @@ export function toRsiConfig(env: RsiEnv): RsiConfig {
         allowSingleOrgEvidence: env.RSI_ALLOW_SINGLE_ORG_EVIDENCE === 'true',
         codeAgentSurface: env.RSI_CODE_AGENT_SURFACE_ENABLED === 'true',
         proposesSkillRevisions: env.RSI_PROPOSE_SKILL_REVISIONS === 'true',
+        manualSecondApprover: env.RSI_MANUAL_SECOND_APPROVER === 'true',
+        manualCritiqueDailyTokens: env.RSI_MANUAL_CRITIQUE_DAILY_TOKENS,
         autoPromote: false,
         cycleBudgetTokens: env.RSI_CYCLE_BUDGET_TOKENS,
         evalBudgetTokens: { agent_task: env.RSI_EVAL_BUDGET_AGENT_TASK_TOKENS, chat: env.RSI_EVAL_BUDGET_CHAT_TOKENS, code_agent: env.RSI_EVAL_BUDGET_CODE_AGENT_TOKENS },
@@ -432,8 +446,8 @@ export function toRsiConfig(env: RsiEnv): RsiConfig {
     };
 }
 
-/** 아무것도 설정하지 않았을 때의 값 — 전부 꺼짐 */
+/** 아무것도 설정하지 않았을 때의 값 — 기능은 전부 꺼져 있고, 직접 쓴 지침의 두 번째 승인자만 켜져 있다 */
 export const DEFAULT_RSI_CONFIG: RsiConfig = toRsiConfig(rsiEnvSchema.parse({}));
 
-/** 관리자가 재시작 없이 바꿀 수 있는 키 — system-settings-registry 가 등록한다. RSI_AUTO_PROMOTE 는 넣지 않는다 */
+/** 관리자가 재시작 없이 바꿀 수 있는 키 — system-settings-registry 가 등록한다. RSI_AUTO_PROMOTE 와 RSI_MANUAL_SECOND_APPROVER 는 넣지 않는다 */
 export const RSI_LIVE_FLAG_KEYS = ['RSI_NOTICE_ENABLED', 'RSI_ENABLED', 'RSI_CYCLE_ENABLED', 'RSI_INJECTION_ENABLED', RSI_KILL_SWITCH_KEY] as const;

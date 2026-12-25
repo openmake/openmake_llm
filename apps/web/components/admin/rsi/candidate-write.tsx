@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, PenLine } from "lucide-react";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, NativeSelect, Textarea } from "@/components/ui/primitives";
-import { isCriticUnavailable, RsiAdminApi, rsiKeys, rsiWriteRefusal, type RsiWriteOptions } from "@/lib/rsi-admin";
+import { RsiAdminApi, rsiKeys, rsiWriteRefusal, type RsiWriteOptions } from "@/lib/rsi-admin";
 import { notify } from "@/lib/toast";
 import { candidateHref } from "./candidate-queue";
 import { ReasonList, useRefusalText, useRsiFormat } from "./rsi-ui";
@@ -85,7 +85,7 @@ function WriteForm({ options, stopped, draft, onDraft }: { options: RsiWriteOpti
       router.push(candidateHref(id));
     } catch (failure) {
       const refused = rsiWriteRefusal(failure);
-      setError(refused ? { text: t("write.refused"), ...refused } : { text: isCriticUnavailable(failure) ? t("refused.critic_unavailable") : refusalText(failure), reasons: [], matched: [] });
+      setError(refused ? { text: t("write.refused"), ...refused } : { text: refusalText(failure), reasons: [], matched: [] });
       setBusy(false);
     }
   };
@@ -132,7 +132,7 @@ function WriteForm({ options, stopped, draft, onDraft }: { options: RsiWriteOpti
               {(ids) => <Textarea {...ids} name="rationale" rows={2} maxLength={options.rationale_max_chars} value={draft.rationale} onChange={set("rationale")} />}
             </Field>
             <p data-testid="rsi-write-critique" className="text-xs text-fg-2">
-              {options.critique_skipped ? t("write.critiqueWillSkip", { reason: label("write.skipReasons", options.critique_skipped) }) : t("write.critiqueWillRun")}
+              {t(options.critic_assigned ? "write.critiqueWillRun" : "write.critiqueWillSkip")}
             </p>
             {error && (
               <div role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">

@@ -18,9 +18,10 @@ export const SWAGGER_RSI_ADMIN = {
     conditionResults: ['pass', 'review', 'hold', 'fail'],
     rejectionStages: ['critic', 'gate', 'admin', 'canary', 'expiry'],
     canaryViolations: ['safety_event', 'success_drop', 'denial_rise', 'tokens_rise'],
-    blockedBy: ['not_judged', 'gate_not_passed', 'judgment_outdated', 'judgment_current', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved', 'widest', 'narrowest',
+    blockedBy: ['not_judged', 'gate_not_passed', 'judgment_outdated', 'judgment_current', 'not_critiqued', 'critique_rejected', 'already_critiqued', 'no_critic_model', 'own_candidate', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved', 'widest', 'narrowest',
         'paused', 'not_paused', 'kill_switch', 'injection_off'],
-    origins: ['evidence', 'manual'],
+    origins: ['evidence', 'manual', 'merged_manual'],
+    critiques: ['passed', 'rejected'],
     manualKinds: ['prompt', 'tool_guide', 'procedural'],
     manualScopeTypes: ['task_type', 'agent', 'model'],
     textMinChars: 10,
@@ -59,8 +60,9 @@ const step = oneOf(V.steps);
 const reviewHash: Schema = { type: 'string', pattern: '^[0-9a-f]{64}$' };
 const pausedAt = described(orNull(time), '주입을 멈춘 때 — 멈추지 않았으면 null. 단계는 그대로다');
 const scope = object({ type: oneOf(SWAGGER_RSI.scopeTypes), id: text });
-const origin = described(oneOf(V.origins), 'evidence 는 쌓인 실패 신호에서 사이클이 낸 것, manual 은 관리자가 직접 쓴 것 — 직접 쓴 것에는 근거가 되는 신호가 없다');
-const critiqueSkipped = described(orNull(oneOf(V.cycleBlockedBy)), '비평 모델을 거치지 않은 까닭 — 거쳤으면 null. 값의 뜻은 지표의 `cycle_blocked` 와 같다');
+const origin = described(oneOf(V.origins), 'evidence 는 쌓인 실패 신호에서 사이클이 낸 것, manual 은 관리자가 직접 쓴 것, merged_manual 은 직접 쓴 것끼리 모델이 합친 것 — 뒤의 둘에는 근거가 되는 신호가 없다');
+const critique = described(orNull(oneOf(V.critiques)), '다른 역할의 모델이 비평한 결과 — 아직 하지 않았으면 null 이고, passed 가 아니면 승인할 수 없다');
+const critiqueReasons = described(list(text), '비평에서 물린 까닭의 코드 — 물리지 않았으면 비어 있다');
 const queueFields: Record<string, Schema> = {
     id: text, rubric_id: text, origin, kind: oneOf(V.kinds), surface: oneOf(V.surfaces), scope, target: orNull(text), status: oneOf(V.statuses), hypothesis: text,
     verdict: described(orNull(oneOf(V.verdicts)), '마지막 판정 — 판정한 적이 없으면 null'), judged_at: orNull(time),
@@ -122,7 +124,10 @@ const detail = object({
         ...queueFields, content: text, replaces: text, cycle_id: orNull(text), parent_version: orNull(text), generator_model: orNull(text), editor_id: text, budget_used: count,
         review_hash: described(reviewHash, '지금 보고 있는 글·범위·마지막 판정의 지문 — 승인할 때 그대로 보낸다'),
     }),
-    manual: described(orNull(object({ by: described(orNull(text), '올린 관리자의 계정 id. 계정이 지워졌으면 null'), at: time, critique_skipped: critiqueSkipped })), '관리자가 직접 쓴 것일 때만 있다'),
+    manual: described(orNull(object({
+        by: described(orNull(text), '올린 관리자의 계정 id. 계정이 지워졌거나 직접 쓴 것끼리 합친 글이면 null'), at: time, merged: described(flag, '직접 쓴 것끼리 모델이 합친 글인가'),
+        critique, critique_reasons: critiqueReasons, critiqued_at: orNull(time),
+    })), '관리자가 직접 쓴 것일 때만 있다'),
     rubric: orNull(object(rubricFields)),
     evidence,
     diff: object({
@@ -133,6 +138,8 @@ const detail = object({
     gate: orNull(gate),
     promotion: orNull(object({
         id: text, step, approved_by: described(text, '승인한 관리자의 계정 id. 계정이 지워졌으면 `deleted-account`'), approved_at: time, step_changed_at: time, paused_at: pausedAt,
+        self_approved: described(flag, '직접 쓴 관리자가 스스로 승인했는가 — 설정이 두 번째 승인자를 요구하지 않을 때만 있을 수 있다'),
+        writer_deleted: described(flag, '승인할 때 쓴 관리자의 계정이 이미 지워져 있어, 승인자가 쓴 이와 다른지 확인하지 못했는가'),
         injection_off: injectionOff,
         history: list(object({ step, event: described(orNull(oneOf(V.promotionEvents)), '단계를 둔 채 멈추거나 재개한 기록 — 단계를 옮긴 기록이면 null'), by: text, at: text, reason: orNull(text), reasons: reasonCodes, observed: atThatTime })), observed,
     })),
@@ -140,12 +147,12 @@ const detail = object({
     lineage: object({ evidence: count, rubric_id: text, cycle_id: orNull(text), parent_version: orNull(text), edges: described(list(object({
         kind: oneOf(V.lineageKinds), from: lineageNode, to: lineageNode, at: time, by: orNull(text), reason: orNull(text),
     })), '루브릭 → 그 루브릭에서 나온 후보들, 고칠 스킬 판 → 이 후보, 이 후보 → 거친 단계(순서대로), 합치기의 원본 → 결과(consolidated), 판정이 낡아 닫은 후보 → 같은 글을 다시 재는 후보(remeasured)') }),
-    actions: object({ judge: action, approve: action, reject: action, remeasure: action, advance: move, rollback: move, resume: action, demote: action }, '지금 할 수 있는 일 — 단추는 이것으로 켜고 끈다'),
+    actions: object({ critique: action, judge: action, approve: action, reject: action, remeasure: action, advance: move, rollback: move, resume: action, demote: action }, '지금 할 수 있는 일 — 단추는 이것으로 켜고 끈다'),
 });
 
 const metrics = object({
     days: count,
-    candidates: object({ proposed: count, manual: described(count, 'proposed 가운데 관리자가 직접 쓴 것'), judged: count, approved: count, promotion_rate: orNull(number) }),
+    candidates: object({ proposed: count, manual: described(count, 'proposed 가운데 관리자가 직접 쓴 것'), judged: count, approved: count, self_approved: described(count, '이 기간에 직접 쓴 관리자가 스스로 승인한 것'), promotion_rate: orNull(number) }),
     rejections: object({
         total: count, by_stage: object(Object.fromEntries(V.rejectionStages.map((s) => [s, count]))), by_reason: list(object({ reason: text, count })),
     }),
@@ -201,8 +208,11 @@ const config = object({
             surface: oneOf(V.surfaces), scope_types: list(oneOf(V.manualScopeTypes)), task_types: described(list(text), '작업 유형으로 쓸 수 있는 이름'),
             max_bytes: described(orNull(count), '경계 문장까지 더한 글의 UTF-8 바이트 상한 — 없으면 null'), kinds: list(object({ kind: oneOf(V.manualKinds), max_chars: count, max_lines: count }))
         })),
-        min_chars: count, rationale_max_chars: count, critique_skipped: critiqueSkipped,
+        min_chars: count, rationale_max_chars: count,
+        critic_assigned: described(flag, "비평할 모델('judge')이 배정돼 있는가 — 아니면 올릴 수는 있지만 비평을 돌리기 전에는 승인할 수 없다"),
     }), '후보를 직접 쓸 때 고를 수 있는 것 — 글자와 줄의 상한은 경계 문장까지 더해 센다'),
+    manual_second_approver: described(flag, '직접 쓴 지침을 쓴 관리자가 아닌 다른 관리자가 승인해야 하는가 — 재시작해야 바뀐다'),
+    manual_critique_daily_tokens: described(count, '직접 쓴 후보의 비평에 24시간 동안 쓸 토큰'),
 });
 
 const events = object({
@@ -230,10 +240,14 @@ const operation = (summary: string, data: Schema, over: { description?: string; 
 
 const written = (maxLength: number, description: string): Schema => ({ type: 'string', minLength: V.textMinChars, maxLength, description });
 const reason = { type: 'string', minLength: 1, maxLength: V.reasonMaxChars, description: '사유 — 감사 기록에 남는다' };
-const decide = (summary: string, description: string, fields: Record<string, Schema> = {}, extra: Record<string, Schema> = {}) => ({
+const critiqueErrors = {
+    '429': failureResponse('RSI_CRITIQUE_BUDGET — 비평에 쓸 하루 예산이 남지 않음. 짧은 동안 너무 자주 불러도 429 다'),
+    '503': failureResponse('RSI_CRITIC_UNAVAILABLE — 비평 모델이 답하지 못함. 아무것도 바뀌지 않는다'),
+};
+const decide = (summary: string, description: string, fields: Record<string, Schema> = {}, extra: Record<string, Schema> = {}, errors: Record<string, ReturnType<typeof failureResponse>> = {}) => ({
     post: operation(summary, object({ id: text, status: oneOf(V.statuses), step: orNull(step), ...extra }), {
         description, parameters: [pathId], body: object({ reason, ...fields }),
-        errors: { '400': failureResponse('사유가 없거나 형식이 틀림'), '404': failureResponse('후보 없음'), '409': failureResponse('지금 할 수 없음 — `error.code` 는 `RSI_` 에 `blocked_by` 의 값을 대문자로 붙인 것이다(`RSI_JUDGMENT_OUTDATED`). 화면을 연 뒤에 바뀌었으면 `RSI_CHANGED`, kill-switch 때문이면 `RSI_KILL_SWITCH_ENGAGED`') },
+        errors: { '400': failureResponse('사유가 없거나 형식이 틀림'), '404': failureResponse('후보 없음'), '409': failureResponse('지금 할 수 없음 — `error.code` 는 `RSI_` 에 `blocked_by` 의 값을 대문자로 붙인 것이다(`RSI_JUDGMENT_OUTDATED`). 화면을 연 뒤에 바뀌었으면 `RSI_CHANGED`, kill-switch 때문이면 `RSI_KILL_SWITCH_ENGAGED`'), ...errors },
     }),
 });
 const suggestionDecision = (summary: string, description: string, optional: Record<string, Schema> = {}) => ({
@@ -261,8 +275,8 @@ export const rsiAdminPaths = {
             ],
             errors: { '400': failureResponse('질의가 틀림') },
         }),
-        post: operation('후보 직접 쓰기', object({ id: text, status: oneOf(['draft']), critique_skipped: critiqueSkipped }), {
-            description: '관리자가 쓴 글을 초안 후보로 올린다. 사이클이 낸 후보와 같은 검사(길이·금지 내용·겹침·거부 원장·비평)를 지나고, 평가와 승인을 처음부터 거친다. 프롬프트에 바로 실리지 않는다. RSI_ENABLED 가 꺼져 있어도 되지만, 사이클을 돌릴 수 없는 설정이면 비평 모델을 거치지 않고 그 까닭을 남긴다. 비평 모델을 부르면 답하는 데 1분까지 걸린다.',
+        post: operation('후보 직접 쓰기', object({ id: text, status: oneOf(['draft']), critique }), {
+            description: '관리자가 쓴 글을 초안 후보로 올린다. 사이클이 낸 후보와 같은 검사(길이·금지 내용·겹침·거부 원장·비평)를 지나고, 평가와 승인을 처음부터 거친다. 프롬프트에 바로 실리지 않는다. RSI_ENABLED 가 꺼져 있어도 된다. 비평 모델은 답하는 데 1분까지 걸린다. 비평할 모델이 배정돼 있지 않으면 비평 없이 올라가고(`critique` 가 null), 나중에 비평을 돌리기 전에는 승인할 수 없다. 물린 글은 거부 원장에 남지 않는다.',
             status: '201',
             body: {
                 type: 'object', additionalProperties: false, required: ['surface', 'kind', 'scope', 'text', 'boundary', 'rationale'],
@@ -277,7 +291,8 @@ export const rsiAdminPaths = {
             errors: {
                 '400': failureResponse('빠진 항목이 있거나 형식이 틀림'),
                 '409': failureResponse('저장하지 않음 — `error.code` 는 `RSI_` 에 첫 까닭을 대문자로 붙인 것이다(`RSI_DUPLICATE`, `RSI_EDIT_BUDGET`). 까닭이 여럿이면 `error.details.reasons` 에, 겹치거나 부딪히는 지침은 `error.details.matched` 에 있다. kill-switch 때문이면 `RSI_KILL_SWITCH_ENGAGED`'),
-                '503': failureResponse('RSI_CRITIC_UNAVAILABLE — 비평 모델이 답하지 못해 저장하지 않음. 다시 올리면 된다'),
+                '429': critiqueErrors['429'],
+                '503': failureResponse('저장하지 않음 — RSI_CRITIC_UNAVAILABLE(비평 모델이 답하지 못함) · RSI_AUDIT_UNAVAILABLE(감사 기록을 남기지 못함). 다시 올리면 된다'),
             },
         }),
     },
@@ -287,8 +302,9 @@ export const rsiAdminPaths = {
             parameters: [pathId], errors: { '404': failureResponse('후보 없음') },
         }),
     },
-    [`${base}/candidates/{id}/judge`]: decide('게이트 판정', '쌓인 평가 기록으로 게이트를 돌린다. 평가를 돌리지는 않는다.', {}, { verdict: oneOf(V.verdicts) }),
-    [`${base}/candidates/{id}/approve`]: decide('승인', '게이트를 통과한 후보를 승인한다. 아직 아무에게도 적용되지 않는다. `review_hash` 가 지금 후보와 다르면 409 다 — 화면을 연 뒤 글이나 판정이 바뀐 것이다. 판정한 뒤에 게이트 규칙이나 Ring 0 이 바뀌었거나 kill-switch 가 켜져 있어도 409 다.', { review_hash: reviewHash }, { injection_off: injectionOff }),
+    [`${base}/candidates/{id}/critique`]: decide('비평 돌리기', "직접 쓴 후보를 'judge' 역할의 모델로 비평한다. 아직 비평하지 않은 것에만 한 번 한다(`actions.critique`). 물려도 후보를 닫지는 않고, 판정하면 게이트가 물린다.", {}, { critique, critique_reasons: critiqueReasons }, critiqueErrors),
+    [`${base}/candidates/{id}/judge`]: decide('게이트 판정', '쌓인 평가 기록으로 게이트를 돌린다. 평가를 돌리지는 않는다. 직접 쓴 후보를 아직 비평하지 않았으면 먼저 비평하고, 비평할 수 없으면 보류한다.', {}, { verdict: oneOf(V.verdicts) }, { '429': failureResponse('아직 비평하지 않은 직접 쓴 후보를 짧은 동안 너무 자주 판정함') }),
+    [`${base}/candidates/{id}/approve`]: decide('승인', '게이트를 통과한 후보를 승인한다. 아직 아무에게도 적용되지 않는다. `review_hash` 가 지금 후보와 다르면 409 다 — 화면을 연 뒤 글이나 판정이 바뀐 것이다. 판정한 뒤에 게이트 규칙이나 Ring 0 이 바뀌었거나 kill-switch 가 켜져 있어도 409 다. 직접 쓴 후보는 쓴 관리자가 아닌 다른 관리자가 승인한다(`RSI_OWN_CANDIDATE`).', { review_hash: reviewHash }, { self_approved: described(flag, '직접 쓴 관리자가 스스로 승인했다'), writer_deleted: described(flag, '쓴 관리자의 계정이 이미 없어 승인자와 다른지 확인하지 못했다'), injection_off: injectionOff }),
     [`${base}/candidates/{id}/reject`]: decide('물리기', '결정 전 후보를 물리고 거부 원장에 남긴다. 같은 제안은 다시 올라오지 않는다.'),
     [`${base}/candidates/{id}/remeasure`]: decide('다시 재기', '통과한 판정이 낡은(`actions.approve.blocked_by` 가 `judgment_outdated`) 후보를 닫고, 같은 글의 초안 후보를 새로 만든다(`result_candidate_id`). 새 후보는 평가·판정·승인을 처음부터 거친다. 물리는 것과 달리 거부 원장에 남지 않는다. 낡았는지는 서버가 확인하고, 아니면 409 다.', {}, { result_candidate_id: text }),
     [`${base}/candidates/{id}/advance`]: decide('한 단계 넓히기', '`to` 가 지금의 다음 단계와 다르면 409 이고 아무것도 바뀌지 않는다. 멈춰 두었거나 kill-switch 가 켜져 있어도 409 다.', { to: step }),

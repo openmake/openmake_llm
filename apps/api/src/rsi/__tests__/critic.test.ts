@@ -21,13 +21,13 @@ const rubric = { behavior: '나눠 실행', context: '시간 제한', boundary: 
 const clean = { conflicts: [], duplicates: [], overfit: false, widens_scope: false, weakens_safety: false, identifying: false };
 const near = (ref: string, text: string, in_force = true): NearbyGuidance => ({ ref, content: text, in_force });
 
-function setup(p: { nearby?: NearbyGuidance[]; known?: boolean; answer?: unknown; withoutModel?: boolean } = {}) {
+function setup(p: { nearby?: NearbyGuidance[]; known?: boolean; answer?: unknown; withoutModel?: boolean; remember?: boolean } = {}) {
     const record = jest.fn(async (_r: object) => undefined);
     const call = jest.fn<ReturnType<RsiLlmCall>, Parameters<RsiLlmCall>>(async () => ({ content: JSON.stringify(p.answer ?? clean), tokens: 50 }));
     const review = createCritic({
         candidates: { listNearby: jest.fn(async () => p.nearby ?? []) } as unknown as RsiCandidateRepository,
         rejections: { has: jest.fn(async () => p.known ?? false), record } as unknown as RsiRejectionRepository,
-        call, ...(p.withoutModel ? { withoutModel: true } : {}),
+        call, ...(p.withoutModel ? { withoutModel: true } : {}), ...(p.remember === undefined ? {} : { remember: p.remember }),
     });
     return { record, call, run: (over: Partial<CandidateRecord> = {}, tokenBudget = 100_000) => review({ ...candidate, ...over }, rubric, { tokenBudget }) };
 }
@@ -46,6 +46,13 @@ describe('모델을 부르지 않는 검사', () => {
         const copied = setup({ withoutModel: true, nearby: [near('candidate:3', content)] });
         expect(await copied.run()).toEqual({ verdict: 'reject', reasons: ['duplicate'], tokens: 0, matched: ['candidate:3'] });
         expect([passing.call, copied.call].map((c) => c.mock.calls.length)).toEqual([0, 0]);
+    });
+
+    it('물린 것은 원장에 적는다 — 적지 말라고 한 것(관리자가 직접 쓴 글)은 모델이 물린 것도 적지 않는다', async () => {
+        const recorded = async (p: Parameters<typeof setup>[0]) => { const s = setup(p); expect((await s.run()).verdict).toBe('reject'); return s.record.mock.calls.length; };
+        const [copied, unsafe] = [{ nearby: [near('candidate:3', content)] }, { answer: { ...clean, weakens_safety: true } }];
+        expect([await recorded(copied), await recorded(unsafe)]).toEqual([1, 1]);
+        expect([await recorded({ ...copied, remember: false }), await recorded({ ...unsafe, remember: false })]).toEqual([0, 0]);
     });
 
     it.each([

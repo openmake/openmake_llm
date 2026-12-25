@@ -9,6 +9,7 @@
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { CODE_AGENT_TOOLS } from '../../config/rsi';
 import type { ToolDefinition } from '../../llm/types';
 
 /** build — 파일을 고치고 명령을 돌린다, plan — 읽기만 하고 계획을 쓴다. openmake_code 가 서버에 알리는 agent_id 와 같다 */
@@ -48,7 +49,7 @@ type ArgKind = 'string' | 'integer' | 'boolean';
 interface ArgSpec { name: string; kind: ArgKind; need: 'required' | 'may_be_empty' | 'optional'; description: string; enum?: string[] }
 interface ToolSpec { name: CodeToolName; description: string; args: readonly ArgSpec[] }
 
-export const CODE_TOOLS = ['read', 'list', 'code_nav', 'edit', 'write', 'delete', 'exec', 'diagnostics', 'test_detect'] as const;
+export const CODE_TOOLS = CODE_AGENT_TOOLS;
 export type CodeToolName = (typeof CODE_TOOLS)[number];
 const READ_ONLY_TOOLS: readonly CodeToolName[] = ['read', 'list', 'code_nav'];
 

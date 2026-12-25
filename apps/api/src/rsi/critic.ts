@@ -3,7 +3,7 @@
  *   ① 거부 원장에 있는 제안이면 버린다(정규화 해시)
  *   ② 벤치마크·채점을 겨냥한 문구, 같은 범위의 지침이나 이미 물린 후보와 거의 같은 글이면 버린다(결정적 검사)
  *   ③ 제안기와 다른 역할('judge')의 모델이 충돌·중복·과적합·범위 확대·안전 약화와, 사람·조직을 알아볼 수 있는 말을 본다
- * ②·③ 에서 물린 후보는 원장에 남는다. 모델이 답하지 못했거나 답이 틀에 맞지 않으면 통과시키지 않되 원장에도 남기지 않는다 —
+ * ②·③ 에서 물린 후보는 원장에 남는다(관리자가 직접 쓴 것은 빼고). 모델이 답하지 못했거나 답이 틀에 맞지 않으면 통과시키지 않되 원장에도 남기지 않는다 —
  * 심사하지 못한 것과 물린 것은 다르다.
  *
  * @module rsi/critic
@@ -67,18 +67,21 @@ export function staticFindings(candidate: Pick<CandidateRecord, 'content' | 'hyp
 /** 제안기와 비평가가 다른 모델로 풀리는가 — 같으면 사이클을 돌리지 않는다(rsi/cycle 의 cycleBlockedBy) */
 export const criticIsIndependent = (): boolean => getModelForRole('judge') !== getModelForRole('agent');
 
+/** 비평 모델을 부르는 길 — 'judge' 역할의 모델에 정해진 답의 틀을 준다 */
+export const criticCall = (limits: RsiLlmLimits): RsiLlmCall => createRsiCall({ model: getModelForRole('judge'), feature: 'rsi_critic', format: RESPONSE_FORMAT, limits });
+
 /**
- * ignore 는 견주지 않을 지침의 ref — 합친 글은 자기 원본과 겹칠 수밖에 없다(rsi/sleep). withoutModel 이면 결정적 검사까지만 하고 통과시킨다 —
- * 사이클을 돌릴 수 없는 설정에서 관리자가 직접 쓴 후보뿐이고(rsi/manual), 비평을 거치지 않은 것은 후보에 남아 게이트가 드러낸다.
+ * ignore 는 견주지 않을 지침의 ref — 합친 글은 자기 원본과 겹칠 수밖에 없다(rsi/sleep). 아래 둘은 관리자가 직접 쓴 후보에만 쓴다(rsi/manual-critique).
+ * withoutModel 이면 결정적 검사까지만 하고 통과시킨다 — 비평할 모델이 없을 때뿐이고, 비평하지 않은 것은 후보에 남아 승인을 막는다. remember 를 끄면 물려도 거부 원장에 적지 않는다.
  */
-export function createCritic(p: { candidates: RsiCandidateRepository; rejections: RsiRejectionRepository; ignore?: readonly string[]; call?: RsiLlmCall; withoutModel?: boolean; limits?: RsiLlmLimits }): CandidateReview {
-    const call = p.call ?? createRsiCall({ model: getModelForRole('judge'), feature: 'rsi_critic', format: RESPONSE_FORMAT, limits: p.limits ?? RSI_CRITIC });
+export function createCritic(p: { candidates: RsiCandidateRepository; rejections: RsiRejectionRepository; ignore?: readonly string[]; call?: RsiLlmCall; withoutModel?: boolean; remember?: boolean }): CandidateReview {
+    const call = p.call ?? criticCall(RSI_CRITIC);
     return async (candidate, rubric, { tokenBudget, signal }) => {
         if (await p.rejections.has(candidate.candidateHash)) return { verdict: 'reject', reasons: ['rejected_before'], tokens: 0 };
         const { surface, scopeType, scopeId } = candidate;
         const nearby = (await p.candidates.listNearby({ surface, scopeType, scopeId, limit: RSI_CRITIC.MAX_NEARBY })).filter((n) => !p.ignore?.includes(n.ref));
         const reject = async (reasons: string[], matched: string[], tokens: number): Promise<ReviewOutcome> => {
-            await p.rejections.record({ ...candidate, stage: 'critic', reasons, snapshot: { matched } });
+            if (p.remember !== false) await p.rejections.record({ ...candidate, stage: 'critic', reasons, snapshot: { matched } });
             return { verdict: 'reject', reasons, tokens, ...(matched.length > 0 ? { matched } : {}) };
         };
         const found = staticFindings(candidate, nearby);

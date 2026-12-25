@@ -52,6 +52,7 @@ export interface RubricListRow {
     has_candidate: boolean;
     /** 관리자가 직접 쓴 후보의 것인가(258) */
     manual: boolean;
+    merged: boolean;
 }
 
 export class RsiRubricRepository extends BaseRepository {
@@ -119,7 +120,7 @@ export class RsiRubricRepository extends BaseRepository {
             `SELECT r.id::text, r.surface, r.scope_type, r.scope_id, r.behavior, r.context, r.boundary, r.counterexamples, r.status, r.created_at,
                     COUNT(l.evidence_id)::int AS evidence, COUNT(DISTINCT e.user_id)::int AS users,
                     EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.rubric_id = r.id) AS has_candidate,
-                    EXISTS (SELECT 1 FROM rsi_manual_rubrics m WHERE m.rubric_id = r.id) AS manual
+                    EXISTS (SELECT 1 FROM rsi_manual_rubrics m WHERE m.rubric_id = r.id) AS manual, EXISTS (SELECT 1 FROM rsi_manual_rubrics m WHERE m.rubric_id = r.id AND m.merged) AS merged
                FROM rsi_rubrics r
                LEFT JOIN rsi_rubric_evidence l ON l.rubric_id = r.id
                LEFT JOIN rsi_evidence e ON e.id = l.evidence_id

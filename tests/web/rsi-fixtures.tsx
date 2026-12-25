@@ -20,14 +20,15 @@ export const WRITE_OPTIONS: NonNullable<RsiConfig['manual_candidate']> = {
     { surface: 'agent_task', scope_types: ['task_type', 'model'], task_types: ['sandbox:interactive', 'local:interactive'], max_bytes: null, kinds: [{ kind: 'prompt', max_chars: 600, max_lines: 6 }, { kind: 'tool_guide', max_chars: 400, max_lines: 4 }] },
     { surface: 'code_agent', scope_types: ['agent', 'model'], task_types: [], max_bytes: 1500, kinds: [{ kind: 'prompt', max_chars: 600, max_lines: 6 }] },
   ],
-  min_chars: 10, rationale_max_chars: 300, critique_skipped: null,
+  min_chars: 10, rationale_max_chars: 300, critic_assigned: true,
 };
 export const config = (over: Partial<RsiConfig> = {}): RsiConfig => ({
   notice_enabled: true, enabled: true, cycle_enabled: true, injection_enabled: true, code_agent_surface: true, replaces_f2: false, auto_promote: false, kill_switch: false,
   cycle_budget_tokens: 200000, eval_budget_tokens: { agent_task: 14000000, chat: 10000000 },
   candidate_ttl_days: 90, evidence_retention_days: 60, rubric_draft_retention_days: 30,
   canary_stages: ['admin', 'opt_in'], canary_limits: { success_drop: 0.05, denial_rise: 0.04, min_samples: 40, min_standard_errors: 2.5, safety_demote_users: 3 },
-  allows_single_org_evidence: false, proposes_skill_revisions: true, proposal_limits: { max_per_cycle: 5, max_pending: 20 }, manual_candidate: WRITE_OPTIONS, ...over,
+  allows_single_org_evidence: false, proposes_skill_revisions: true, proposal_limits: { max_per_cycle: 5, max_pending: 20 }, manual_candidate: WRITE_OPTIONS,
+  manual_second_approver: true, manual_critique_daily_tokens: 60000, ...over,
 });
 
 export const candidate = (id: string, over: Partial<RsiCandidate> = {}): RsiCandidate => ({
@@ -45,12 +46,12 @@ export const blocked = (blocked_by: string, to?: null): RsiActionState => ({ all
 const allowed = (to?: string): RsiActionState => ({ allowed: true, blocked_by: null, ...(to ? { to } : {}) });
 /** 승인 대기 — 게이트를 통과한 후보 */
 export const GATED_ACTIONS: Record<RsiAction, RsiActionState> = {
-  judge: blocked('already_decided'), approve: allowed(), reject: allowed(), remeasure: blocked('judgment_current'),
+  critique: blocked('already_critiqued'), judge: blocked('already_decided'), approve: allowed(), reject: allowed(), remeasure: blocked('judgment_current'),
   advance: blocked('not_approved', null), rollback: blocked('not_approved', null), resume: blocked('not_approved'), demote: blocked('not_approved'),
 };
 /** 카나리 · 관리자 단계 */
 export const CANARY_ACTIONS: Record<RsiAction, RsiActionState> = {
-  judge: blocked('already_decided'), approve: blocked('already_decided'), reject: blocked('already_decided'), remeasure: blocked('already_decided'),
+  critique: blocked('already_decided'), judge: blocked('already_decided'), approve: blocked('already_decided'), reject: blocked('already_decided'), remeasure: blocked('already_decided'),
   advance: allowed('canary:opt_in'), rollback: allowed('approved'), resume: blocked('not_paused'), demote: allowed(),
 };
 /** 카나리 · 관리자 단계에서 안전 이벤트로 멈췄다 */

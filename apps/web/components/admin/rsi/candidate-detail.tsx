@@ -17,7 +17,7 @@ import { EvaluationSection } from "./evaluation-section";
 import { LineageGraph, successorsOf } from "./lineage-view";
 import { ObservedTable } from "./observed-table";
 import { EvidenceSummary, PauseFacts, RubricFields } from "./review-parts";
-import { Actor, CandidateStatusBadge, OriginBadge, PausedBadge, ReasonList, RsiEmpty, RsiFact, RsiQuery, ScopeLabel, StageCause, UntrustedText, useRsiFormat, VerdictBadge } from "./rsi-ui";
+import { Actor, CandidateStatusBadge, OriginBadge, PausedBadge, ReasonList, RsiEmpty, RsiFact, RsiQuery, ScopeLabel, StageCause, UntrustedText, useNoEvidenceText, useRsiFormat, VerdictBadge } from "./rsi-ui";
 
 export function CandidateDetail({ id }: { id: string }) {
   const { t } = useRsiFormat();
@@ -91,7 +91,7 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
       {promotion && <Split aside={actions}><PromotionSection promotion={promotion} surface={c.surface} /></Split>}
       <div data-testid="rsi-side-by-side" className="grid items-start gap-5 md:grid-cols-2">
         <Section title={t("detail.evidence")}>
-          {manual ? <ManualSource manual={manual} /> : evidence ? <EvidenceSummary evidence={evidence} /> : <p className="text-xs text-muted">{t("detail.noEvidence")}</p>}
+          {manual ? <ManualSource manual={manual} origin={c.origin} /> : evidence ? <EvidenceSummary evidence={evidence} /> : <p className="text-xs text-muted">{t("detail.noEvidence")}</p>}
         </Section>
         <DiffSection detail={detail} />
       </div>
@@ -122,17 +122,20 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
   );
 }
 
-/** 증거 자리 — 직접 쓴 것에는 신호가 없으니 누가 언제 썼고 다른 모델의 비평을 거쳤는지를 적는다 */
-function ManualSource({ manual }: { manual: NonNullable<RsiCandidateDetail["manual"]> }) {
-  const { t, label, date } = useRsiFormat();
+/** 증거 자리 — 직접 쓴 것에는 신호가 없으니 누가 언제 썼고 비평을 거쳤는지를 적는다 */
+function ManualSource({ manual, origin }: { manual: NonNullable<RsiCandidateDetail["manual"]>; origin: string | undefined }) {
+  const { t, date } = useRsiFormat();
+  const noEvidence = useNoEvidenceText();
+  const critique = manual.critique === "passed" ? "write.critiquePassed" : manual.critique ? "write.critiqueRejected" : "write.critiquePending";
   return (
     <div data-testid="rsi-manual-source">
-      <p className="text-sm text-fg-2">{t("write.noEvidence")}</p>
+      <p className="text-sm text-fg-2">{noEvidence(origin)}</p>
       <dl className="mt-2">
-        <RsiFact name={t("write.by")}>{manual.by ? <UntrustedText text={manual.by} /> : t("write.deletedAccount")}</RsiFact>
+        <RsiFact name={t("write.by")}>{manual.by ? <UntrustedText text={manual.by} /> : t(manual.merged ? "write.mergedBy" : "write.deletedAccount")}</RsiFact>
         <RsiFact name={t("write.at")}>{date(manual.at)}</RsiFact>
-        <RsiFact name={t("write.critique")}>{manual.critique_skipped ? t("write.critiqueSkipped", { reason: label("write.skipReasons", manual.critique_skipped) }) : t("write.critiquePassed")}</RsiFact>
+        <RsiFact name={t("write.critique")}><span className={manual.critique === "passed" ? undefined : "text-warn"}>{t(critique)}</span></RsiFact>
       </dl>
+      <ReasonList codes={manual.critique_reasons} />
     </div>
   );
 }
@@ -151,6 +154,10 @@ function PromotionSection({ promotion, surface }: { promotion: NonNullable<RsiCa
           <p className="mt-0.5 text-xs text-fg-2">{t("paused.help")}</p>
           <PauseFacts promotion={promotion} />
         </div>
+      )}
+      {/* 한 사람이 쓰고 승인한 지침은 적용 중에도 그렇다고 보여야 한다 */}
+      {(promotion.self_approved || promotion.writer_deleted) && (
+        <p role="status" data-testid="rsi-one-admin" className="mb-4 rounded-md bg-warn-soft px-3 py-2 text-xs text-warn">{t(promotion.self_approved ? "detail.selfApproved" : "detail.writerDeleted")}</p>
       )}
       {promotion.injection_off && promotion.step !== "demoted" && (
         <p role="status" data-testid="rsi-injection-off" className="mb-4 rounded-md bg-warn-soft px-3 py-2 text-xs text-warn">{t(isCodeAgent ? "canary.codeAgentOff" : "canary.injectionOff")}</p>

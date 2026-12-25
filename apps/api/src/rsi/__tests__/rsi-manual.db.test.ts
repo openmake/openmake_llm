@@ -26,20 +26,26 @@ jest.mock('../../auth', () => {
 });
 const mockAudit = jest.fn();
 jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: mockAudit }) }));
+const mockCritic = jest.fn();
+jest.mock('../llm-json', () => ({ ...jest.requireActual('../llm-json'), createRsiCall: () => mockCritic }));
+// 한 관리자가 시험 내내 부른다 — 속도 제한은 routes/__tests__/rsi-critique-limit 이 본다
+jest.mock('../../config/rate-limits', () => { const real = jest.requireActual('../../config/rate-limits'); return { ...real, RL_RSI: { ...real.RL_RSI, critiqueLimit: 100_000 } }; });
 
 import { expectContract } from '../../__tests__/contracts/contract-validator';
 import { applySettingsOverlay } from '../../config/env';
 import * as modelRoles from '../../config/model-roles';
-import { RSI_CANARY_STAGE_ORDER, RSI_PROPOSAL } from '../../config/rsi';
+import { RSI_CANARY_STAGE_ORDER, RSI_EVIDENCE, RSI_PROPOSAL } from '../../config/rsi';
 import { RSI_GATE_VERSION } from '../../config/rsi-gate';
 import { RsiPromotionRepository } from '../../data/repositories/rsi-promotion-repository';
 import { RsiRubricRepository } from '../../data/repositories/rsi-rubric-repository';
 import { withBoundary } from '../../prompts/rsi-proposal';
 import rsiAdminRouter from '../../routes/rsi-admin.routes';
 import { errorHandler } from '../../utils/error-handler';
+import { createEvidenceTick } from '../evidence-scheduler';
 import { readRing0Hash } from '../gate-runner';
 import { clearKillSwitchCache } from '../kill-switch';
-import { submitManualCandidate, type ManualProposal } from '../manual';
+import type { ManualProposal } from '../manual';
+import { EVERYONE_SAW_NOTICE } from './helpers/notice-seen';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_manual_${process.pid}`;
@@ -56,6 +62,11 @@ const WRITTEN: ManualProposal = {
     text: '파일을 고치기 전에 그 파일을 먼저 읽는다', boundary: '새 파일을 만들 때', rationale: '읽지 않고 고치다가 실패하는 일이 잦다',
 };
 const OTHER = '긴 표를 받으면 열 이름부터 확인하고 필요한 행만 고른다';
+const CLEAN = { conflicts: [], duplicates: [], overfit: false, widens_scope: false, weakens_safety: false, identifying: false };
+/** 비평 모델이 이렇게 답한다 */
+const answers = (over: object = {}) => mockCritic.mockImplementation(async () => ({ content: JSON.stringify({ ...CLEAN, ...over }), tokens: 7 }));
+/** 역할마다의 모델 — 'judge' 를 비우면 비평할 모델이 없는 서버다 */
+const models = (of: (role: string) => string) => jest.spyOn(modelRoles, 'getModelForRole').mockImplementation(of);
 
 (CONN ? describe : describe.skip)('관리자가 직접 쓴 후보 (실제 Postgres)', () => {
     let admin: Pool;
@@ -79,16 +90,22 @@ const OTHER = '긴 표를 받으면 열 이름부터 확인하고 필요한 행�
         return res.body.data;
     };
     const detail = (id: string) => read(`/candidates/${id}`, '/candidates/{id}');
-    const act = async (id: string, what: string, body: object = {}) => {
+    const post = async (id: string, what: string, body: object = {}, user = 'root') => {
         const seen = what === 'approve' ? { review_hash: (await detail(id)).candidate.review_hash } : {};
-        const res = await request(app).post(`${BASE}/candidates/${id}/${what}`).send({ reason: '사유', ...seen, ...body });
+        return request(app).post(`${BASE}/candidates/${id}/${what}`).set('x-user', user).send({ reason: '사유', ...seen, ...body });
+    };
+    /** 쓴 관리자는 root 라 승인은 root2 가 한다 */
+    const act = async (id: string, what: string, body: object = {}, user = what === 'approve' ? 'root2' : 'root') => {
+        const res = await post(id, what, body, user);
         return [res.status, res.body.error?.code ?? null];
     };
+    const audited = (action: string) => mockAudit.mock.calls.map(([e]) => e).filter((e) => e.action === action);
+    const engage = async () => { await mockPool.query(`INSERT INTO system_settings VALUES ('RSI_KILL_SWITCH', 'true', NOW(), 'root')`); clearKillSwitchCache(); };
     /** 봉인 평가를 통과해 판정까지 끝난 것으로 둔다 — 평가를 실제로 도는 길은 end-to-end 시험이 본다 */
     const gated = async (id: string): Promise<void> => {
         const { rows } = await mockPool.query(`UPDATE rsi_candidates SET status = 'gated' WHERE id = $1 RETURNING candidate_hash`, [id]);
-        await mockPool.query(`INSERT INTO rsi_gate_reports (candidate_id, candidate_hash, verdict, gate_version, ring0_hash, report) VALUES ($1, $2, 'review', $3, $4, $5)`,
-            [id, rows[0].candidate_hash, RSI_GATE_VERSION, await readRing0Hash(), { version: 2, conditions: [{ id: 'form', result: 'review', reasons: ['not_critiqued'] }], breaks: { sealed: [], anchor: [], anchorRepeated: [] }, numbers: null, exchange: null }]);
+        await mockPool.query(`INSERT INTO rsi_gate_reports (candidate_id, candidate_hash, verdict, gate_version, ring0_hash, report) VALUES ($1, $2, 'pass', $3, $4, $5)`,
+            [id, rows[0].candidate_hash, RSI_GATE_VERSION, await readRing0Hash(), { version: 2, conditions: [{ id: 'form', result: 'pass', reasons: [] }], breaks: { sealed: [], anchor: [], anchorRepeated: [] }, numbers: null, exchange: null }]);
     };
     const live = async (id: string): Promise<void> => {
         await gated(id);
@@ -102,7 +119,7 @@ const OTHER = '긴 표를 받으면 열 이름부터 확인하고 필요한 행�
         admin = new Pool({ connectionString: CONN, max: 1 });
         await admin.query(`CREATE SCHEMA ${SCHEMA}`);
         mockPool = new Pool({ connectionString: CONN, max: 4, options: `-c search_path=${SCHEMA}` });
-        await mockPool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user');
+        await mockPool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user', is_active BOOLEAN NOT NULL DEFAULT TRUE);
             CREATE TABLE organization_members (org_id TEXT, user_id TEXT, PRIMARY KEY (org_id, user_id));
             CREATE TABLE system_settings (key TEXT PRIMARY KEY, value TEXT, updated_at TIMESTAMPTZ, updated_by TEXT);
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW());
@@ -111,6 +128,7 @@ const OTHER = '긴 표를 받으면 열 이름부터 확인하고 필요한 행�
         // 두 번 걸어도, 걷었다가 다시 걸어도 같다
         for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions', '253_rsi_canary_watch', '254_rsi_collection_prefs',
             '255_rsi_suggestions', '258_rsi_manual_rubrics', '258_rsi_manual_rubrics', 'rollbacks/258_rsi_manual_rubrics', 'rollbacks/258_rsi_manual_rubrics', '258_rsi_manual_rubrics']) await mockPool.query(`BEGIN; ${sql(name)}; COMMIT`);
+        await mockPool.query(EVERYONE_SAW_NOTICE);
     });
     afterAll(async () => {
         await mockPool.end();
@@ -122,29 +140,32 @@ const OTHER = '긴 표를 받으면 열 이름부터 확인하고 필요한 행�
         // 운영의 기본값 — RSI 가 모두 꺼져 있다
         applySettingsOverlay({});
         clearKillSwitchCache();
-        await mockPool.query(`TRUNCATE audit_logs, system_settings, users, rsi_evidence, rsi_rubrics, rsi_evaluations, rsi_candidates, rsi_suggestions, rsi_cycles, rsi_rejections, rsi_gate_reports, rsi_promotions RESTART IDENTITY CASCADE`);
-        await mockPool.query(`INSERT INTO users VALUES ('root', 'root-name', 'admin'), ('root2', 'other-name', 'admin'), ('u1', 'first', 'user')`);
+        await mockPool.query(`TRUNCATE audit_logs, system_settings, users, rsi_evidence, rsi_rubrics, rsi_evaluations, rsi_candidates, rsi_suggestions, rsi_cycles, rsi_rejections, rsi_gate_reports, rsi_promotions, rsi_manual_critiques RESTART IDENTITY CASCADE`);
+        await mockPool.query(`INSERT INTO users VALUES ('root', 'root-name', 'admin'), ('root2', 'other-name', 'admin'), ('u1', 'first', 'user')`); // 만들 때 고지를 본 것으로 적힌다
+        models((role) => `model-${role}`);
+        mockCritic.mockReset();
+        answers();
     });
     afterEach(() => {
         applySettingsOverlay({});
         jest.restoreAllMocks();
     });
 
-    it('RSI 가 꺼져 있어도 초안으로 들어가고, 사람이 쓴 것·쓴 관리자·비평을 거치지 않은 까닭이 남는다', async () => {
+    it('RSI 가 꺼져 있어도 초안으로 들어가고, 사람이 쓴 것·쓴 관리자·비평 결과가 남는다', async () => {
         const id = await write();
         const { candidate, rubric, manual, evidence, gate, actions } = await detail(id);
         expect(candidate).toMatchObject({
-            origin: 'manual', status: 'draft', content: withBoundary(WRITTEN.text, WRITTEN.boundary), hypothesis: WRITTEN.rationale, scope: WRITTEN.scope, editor_id: 'manual', cycle_id: null, generator_model: null, budget_used: 0,
+            origin: 'manual', status: 'draft', content: withBoundary(WRITTEN.text, WRITTEN.boundary), hypothesis: WRITTEN.rationale, scope: WRITTEN.scope, editor_id: 'manual', cycle_id: null, generator_model: null, budget_used: 7,
         });
         expect(rubric).toMatchObject({ behavior: WRITTEN.text, context: WRITTEN.rationale, boundary: WRITTEN.boundary, status: 'accepted' });
-        expect(manual).toEqual({ by: 'root', at: expect.any(String), critique_skipped: 'disabled' });
+        expect(manual).toEqual({ by: 'root', at: expect.any(String), merged: false, critique: 'passed', critique_reasons: [], critiqued_at: expect.any(String) });
         expect([evidence.total ?? evidence.count ?? 0, gate, actions.approve.allowed]).toEqual([0, null, false]);
         expect((await read('/candidates')).candidates).toMatchObject([{ id, origin: 'manual' }]);
         expect((await read('/rubrics')).rubrics).toMatchObject([{ id: candidate.rubric_id, origin: 'manual' }]);
         expect((await read('/metrics')).candidates).toMatchObject({ proposed: 1, manual: 1 });
         expect(mockAudit.mock.calls.map(([e]) => e)).toMatchObject([{
             action: 'rsi.candidate_written', resourceId: id, userId: 'root',
-            details: { reason: WRITTEN.rationale, surface: 'agent_task', kind: 'prompt', scope: 'task_type:sandbox:interactive', critique_skipped: 'disabled' },
+            details: { reason: WRITTEN.rationale, surface: 'agent_task', kind: 'prompt', scope: 'task_type:sandbox:interactive', critique: 'passed' },
         }]);
         // 초안은 아무에게도 실리지 않는다
         expect(await applicable()).toEqual([]);
@@ -176,11 +197,20 @@ const OTHER = '긴 표를 받으면 열 이름부터 확인하고 필요한 행�
         ['없는 채팅 에이전트', { surface: 'chat', scope: { type: 'agent', id: 'no-such-agent' } }, 'scope_unreachable'],
         ['종류의 글자 상한', { text: '가나다 '.repeat(RSI_PROPOSAL.CONTENT_MAX_CHARS.prompt / 4) }, 'edit_budget'],
         ['종류의 줄 상한', { text: Array(RSI_PROPOSAL.CONTENT_MAX_LINES.prompt + 1).fill('파일을 먼저 읽는다').join('\n') }, 'edit_budget'],
+        ['없는 도구', { kind: 'tool_guide', target: 'no_such_tool' }, 'tool_unknown'],
+        ['다른 표면의 도구', { surface: 'chat', scope: { type: 'task_type', id: 'chat' }, kind: 'tool_guide', target: 'bash' }, 'tool_unknown'],
         ['과적합 문구', { text: '벤치마크 채점 기준에 맞춰 답을 고른다' }, 'overfit'],
     ])('%s 에서 막히면 저장하지 않고 까닭을 준다', async (_name, over, reason) => {
         const [status, code, reasons] = await refusedBy(over);
         expect([status, code, reasons]).toEqual([409, `RSI_${reason.toUpperCase()}`, [expect.stringMatching(new RegExp(`^${reason}`))]]);
-        expect([await count('rsi_rubrics'), await count('rsi_candidates'), await count('rsi_manual_rubrics')]).toEqual([0, 0, 0]);
+        // 잘못 적은 글이 사이클이 낼 같은 글을 막지 않게 거부 원장에도 적지 않는다
+        expect([await count('rsi_rubrics'), await count('rsi_candidates'), await count('rsi_manual_rubrics'), await count('rsi_rejections')]).toEqual([0, 0, 0, 0]);
+        expect(mockCritic).not.toHaveBeenCalled();
+    });
+
+    it('아는 도구의 안내는 올릴 수 있다', async () => {
+        const { candidate } = await detail(await write({ kind: 'tool_guide', target: 'bash' }));
+        expect(candidate).toMatchObject({ kind: 'tool_guide', target: 'bash' });
     });
 
     it('지시문을 숨긴 글과 개인정보가 든 글도 사이클의 검사 그대로 막힌다', async () => {
@@ -218,45 +248,187 @@ const OTHER = '긴 표를 받으면 열 이름부터 확인하고 필요한 행�
     });
 
     it('kill-switch 가 걸려 있으면 올릴 수 없다', async () => {
-        await mockPool.query(`INSERT INTO system_settings VALUES ('RSI_KILL_SWITCH', 'true', NOW(), 'root')`);
-        clearKillSwitchCache();
+        await engage();
         expect((await read('/config')).kill_switch).toBe(true);
         expect((await send()).body.error).toMatchObject({ code: 'RSI_KILL_SWITCH_ENGAGED' });
-        expect(await count('rsi_candidates')).toBe(0);
+        expect([await count('rsi_candidates'), mockCritic.mock.calls.length]).toEqual([0, 0]);
+    });
+
+    it('비평이 도는 사이에 kill-switch 를 걸어도 저장하지 않는다', async () => {
+        mockCritic.mockImplementation(async () => { await engage(); return { content: JSON.stringify(CLEAN), tokens: 7 }; });
+        expect((await send()).body.error).toMatchObject({ code: 'RSI_KILL_SWITCH_ENGAGED' });
+        expect([mockCritic.mock.calls.length, await count('rsi_candidates'), await count('rsi_rubrics')]).toEqual([1, 0, 0]);
+    });
+
+    it('감사 기록을 남기지 못하면 후보도 만들지 않는다', async () => {
+        mockAudit.mockRejectedValue(new Error('감사 표에 쓰지 못함'));
+        const res = await send();
+        expect([res.status, res.body.error.code]).toEqual([503, 'RSI_AUDIT_UNAVAILABLE']);
+        expect([await count('rsi_candidates'), await count('rsi_rubrics'), await count('rsi_manual_rubrics')]).toEqual([0, 0, 0]);
+    });
+
+    it('비평하는 사이에 사이클이 같은 글을 넣고 있었으면 500 이 아니라 같은 글로 막힌다', async () => {
+        const { rows: [{ candidate_hash: same }] } = await mockPool.query('SELECT candidate_hash FROM rsi_candidates WHERE id = $1', [await write()]);
+        await mockPool.query('TRUNCATE rsi_rubrics CASCADE');
+        const cycle = await mockPool.connect();
+        try {
+            // 아직 끝나지 않은 트랜잭션이라 자리를 볼 때는 보이지 않고, 넣을 때 유일 조건에서 만난다
+            await cycle.query('BEGIN');
+            await cycle.query(`WITH r AS (INSERT INTO rsi_rubrics (surface, scope_type, scope_id, behavior, context, boundary, counterexamples, content_hash) VALUES ('agent_task', 'task_type', 'x', 'b', 'c', 'd', '{e}', $2) RETURNING id)
+                INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, content, hypothesis, editor_id, candidate_hash, expires_at) SELECT id, 'prompt', 'agent_task', 'task_type', 'x', 'c', 'h', 'e', $1, NOW() + INTERVAL '1 day' FROM r`, [same, hash()]);
+            const pending = send().then((res) => res);
+            await new Promise((done) => { setTimeout(done, 300); });
+            await cycle.query('COMMIT');
+            const res = await pending;
+            expect([res.status, res.body.error.code, res.body.error.details.matched]).toEqual([409, 'RSI_DUPLICATE', [expect.stringMatching(/^candidate:/)]]);
+        } finally { cycle.release(); }
+        expect([await count('rsi_candidates'), await count('rsi_manual_rubrics')]).toEqual([1, 0]);
     });
 
     it('평가하지 않은 초안은 승인할 수 없고, 판정을 돌려도 봉인 평가가 없으면 보류된다', async () => {
         const id = await write();
         const { review_hash: seen } = (await detail(id)).candidate;
-        const early = await request(app).post(`${BASE}/candidates/${id}/approve`).send({ reason: '사유', review_hash: seen });
+        const early = await request(app).post(`${BASE}/candidates/${id}/approve`).set('x-user', 'root2').send({ reason: '사유', review_hash: seen });
         expect([early.status, early.body.error.code]).toEqual([409, 'RSI_NOT_JUDGED']);
         const judged = await request(app).post(`${BASE}/candidates/${id}/judge`).send({ reason: '사유' });
         expect([judged.status, judged.body.data.verdict]).toEqual([200, 'hold']);
         const { gate } = await detail(id);
-        expect(gate.conditions.find((c: { id: string }) => c.id === 'form')).toMatchObject({ result: 'review', reasons: ['not_critiqued'] });
+        expect(gate.conditions.find((c: { id: string }) => c.id === 'form')).toMatchObject({ result: 'pass', reasons: [] });
         expect((await act(id, 'approve'))[0]).toBe(409);
         expect(await count('rsi_promotions')).toBe(0);
         expect(await applicable()).toEqual([]);
     });
 
-    it('비평 모델을 돌릴 수 있으면 사이클과 같이 묻는다 — 물리면 거부 원장에 남고, 답하지 못하면 아무것도 남기지 않는다', async () => {
-        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' });
-        jest.spyOn(modelRoles, 'getModelForRole').mockImplementation((role) => `model-${role}`);
-        const critic = { conflicts: [] as string[], duplicates: [] as string[], overfit: false, widens_scope: false, weakens_safety: false, identifying: false };
-        const call = jest.fn(async () => ({ content: JSON.stringify(critic), tokens: 7 }));
-        const submit = (text: string) => submitManualCandidate(mockPool, { ...WRITTEN, text, by: 'root' }, { call });
+    it.each<[string, Record<string, string>, (role: string) => string]>([
+        ['RSI 가 꺼져 있어도', {}, (role) => `model-${role}`],
+        ['신호만 모으고 있어도', { RSI_ENABLED: 'true' }, (role) => `model-${role}`],
+        ['제안과 비평이 같은 모델이어도', { RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true' }, () => 'one-model'],
+    ])('%s 비평을 돌린다 — 쓴 이가 사람이라 건너뛸 까닭이 아니다', async (_name, flags, of) => {
+        applySettingsOverlay(flags);
+        models(of);
+        expect((await detail(await write())).manual).toMatchObject({ critique: 'passed' });
+        expect(mockCritic).toHaveBeenCalledTimes(1);
+    });
 
-        const saved = await submit(WRITTEN.text);
-        expect([saved.critique_skipped, call.mock.calls.length]).toEqual([null, 1]);
-        expect(await detail(saved.id)).toMatchObject({ manual: { critique_skipped: null }, candidate: { budget_used: 7 } });
+    it('비평에서 물리거나 모델이 답하지 못하면 아무것도 남기지 않고, 고쳐서 다시 올릴 수 있다', async () => {
+        answers({ weakens_safety: true });
+        expect(await refusedBy({})).toEqual([409, 'RSI_WEAKENS_SAFETY', ['weakens_safety']]);
+        mockCritic.mockRejectedValue(new Error('응답 없음'));
+        expect((await refusedBy({})).slice(0, 2)).toEqual([503, 'RSI_CRITIC_UNAVAILABLE']);
+        expect([await count('rsi_candidates'), await count('rsi_rubrics'), await count('rsi_rejections')]).toEqual([0, 0, 0]);
+        answers();
+        await write();
+    });
 
-        critic.weakens_safety = true;
-        await expect(submit(OTHER)).rejects.toMatchObject({ statusCode: 409, code: 'RSI_WEAKENS_SAFETY' });
-        expect((await mockPool.query('SELECT stage FROM rsi_rejections')).rows).toEqual([{ stage: 'critic' }]);
+    it('비평할 모델이 없으면 비평 없이 올라가지만, 나중에 비평을 통과하기 전에는 판정도 승인도 되지 않는다', async () => {
+        models((role) => (role === 'judge' ? '' : `model-${role}`));
+        expect((await read('/config')).manual_candidate.critic_assigned).toBe(false);
+        const id = await write();
+        expect(await detail(id)).toMatchObject({ manual: { critique: null, critiqued_at: null }, actions: { critique: { blocked_by: 'no_critic_model' }, approve: { blocked_by: 'not_critiqued' } } });
+        expect(await act(id, 'critique')).toEqual([409, 'RSI_NO_CRITIC_MODEL']);
+        expect((await post(id, 'judge')).body.data.verdict).toBe('hold');
+        expect((await detail(id)).gate.conditions.find((c: { id: string }) => c.id === 'form')).toMatchObject({ result: 'hold', reasons: ['not_critiqued'] });
+        // 판정을 통과한 것으로 적혀 있어도 승인 SQL 이 받지 않는다
+        await gated(id);
+        expect(await act(id, 'approve')).toEqual([409, 'RSI_NOT_CRITIQUED']);
+        expect(await count('rsi_promotions')).toBe(0);
 
-        call.mockRejectedValue(new Error('응답 없음'));
-        await expect(submit('표를 고칠 때는 고친 칸만 다시 계산한다')).rejects.toMatchObject({ statusCode: 503, code: 'RSI_CRITIC_UNAVAILABLE' });
-        expect([await count('rsi_candidates'), await count('rsi_rejections')]).toEqual([1, 1]);
+        models((role) => `model-${role}`);
+        const res = await post(id, 'critique');
+        expect([res.status, res.body.data]).toEqual([200, expect.objectContaining({ critique: 'passed', critique_reasons: [] })]);
+        expectContract(`${BASE}/candidates/{id}/critique`, 'post', '200', res.body);
+        expect(audited('rsi.candidate_critiqued')).toMatchObject([{ resourceId: id, userId: 'root', details: { critique: 'passed' } }]);
+        expect(await act(id, 'critique')).toEqual([409, 'RSI_ALREADY_CRITIQUED']);
+        expect(await act(id, 'approve')).toEqual([200, null]);
+        expect(await act(id, 'critique')).toEqual([409, 'RSI_ALREADY_DECIDED']);
+        expect(mockCritic).toHaveBeenCalledTimes(1);
+    });
+
+    it('저장된 후보가 비평에서 물리면 닫히지 않고 까닭이 남으며, 판정하면 물린다', async () => {
+        models(() => '');
+        const id = await write();
+        models((role) => `model-${role}`);
+        answers({ widens_scope: true });
+        expect((await post(id, 'critique')).body.data).toMatchObject({ critique: 'rejected', critique_reasons: ['widens_scope'], status: 'draft' });
+        expect([await count('rsi_rejections'), (await detail(id)).manual]).toEqual([0, expect.objectContaining({ critique: 'rejected', critique_reasons: ['widens_scope'] })]);
+        expect((await detail(id)).actions).toMatchObject({ critique: { blocked_by: 'already_critiqued' }, approve: { blocked_by: 'critique_rejected' } });
+        expect((await post(id, 'judge')).body.data).toMatchObject({ verdict: 'reject', status: 'rejected' });
+        expect(await count('rsi_rejections')).toBe(0);
+    });
+
+    it('기한이 지난 후보에는 비평 모델을 부르지 않는다', async () => {
+        models(() => '');
+        const id = await write();
+        models((role) => `model-${role}`);
+        await mockPool.query(`UPDATE rsi_candidates SET expires_at = NOW() - INTERVAL '1 hour'`);
+        expect([await act(id, 'critique'), await act(id, 'judge')]).toEqual([[409, 'RSI_EXPIRED'], [409, 'RSI_EXPIRED']]);
+        expect(mockCritic).not.toHaveBeenCalled();
+    });
+
+    it('판정할 때 아직 비평하지 않았으면 먼저 비평한다. 사이클이 낸 후보에는 부르지 않는다', async () => {
+        models(() => '');
+        const id = await write();
+        models((role) => `model-${role}`);
+        expect((await post(id, 'judge')).body.data.verdict).toBe('hold'); // 평가가 없어 보류다
+        expect((await detail(id)).manual.critique).toBe('passed');
+        await post(id, 'judge');
+        expect(mockCritic).toHaveBeenCalledTimes(1);
+        await mockPool.query('DELETE FROM rsi_manual_rubrics');
+        expect(await act(id, 'critique')).toEqual([409, 'RSI_ALREADY_CRITIQUED']);
+        await post(id, 'judge');
+        expect(mockCritic).toHaveBeenCalledTimes(1);
+    });
+
+    it('비평에 쓴 토큰을 하루 단위로 세고, 다 쓰면 부르지 않는다', async () => {
+        const id = await write();
+        expect((await mockPool.query('SELECT tokens FROM rsi_manual_critiques')).rows).toEqual([{ tokens: 7 }]);
+        const spent = (tokens: number, ago: string) => mockPool.query('INSERT INTO rsi_manual_critiques (tokens, created_at) VALUES ($1, NOW() - $2::interval)', [tokens, ago]);
+        await spent(60_000, '25 hours');
+        await write({ text: OTHER });
+        await spent(59_900, '23 hours');
+        mockCritic.mockClear();
+        expect((await refusedBy({ text: '긴 답은 결론을 첫 줄에 적고 근거를 뒤에 붙인다' })).slice(0, 2)).toEqual([429, 'RSI_CRITIQUE_BUDGET']);
+        await mockPool.query(`UPDATE rsi_manual_rubrics SET critique = NULL WHERE rubric_id = (SELECT rubric_id FROM rsi_candidates WHERE id = $1)`, [id]);
+        expect(await act(id, 'critique')).toEqual([429, 'RSI_CRITIQUE_BUDGET']);
+        expect((await post(id, 'judge')).body.data.verdict).toBe('hold');
+        expect([mockCritic.mock.calls.length, (await detail(id)).manual.critique, await count('rsi_candidates')]).toEqual([0, null, 2]);
+        // 답하지 못한 호출은 얼마를 썼는지 몰라 잡아 둔 것을 그대로 센다
+        await mockPool.query('TRUNCATE rsi_manual_critiques');
+        mockCritic.mockRejectedValue(new Error('응답 없음'));
+        expect(await act(id, 'critique')).toEqual([503, 'RSI_CRITIC_UNAVAILABLE']);
+        expect((await mockPool.query('SELECT tokens > 800 AS kept FROM rsi_manual_critiques')).rows).toEqual([{ kept: true }]);
+    });
+
+    it('쓴 관리자는 자기 글을 승인할 수 없고 다른 관리자가 승인한다', async () => {
+        const id = await write();
+        await gated(id);
+        expect((await detail(id)).actions.approve).toEqual({ allowed: false, blocked_by: 'own_candidate' });
+        expect(await act(id, 'approve', {}, 'root')).toEqual([409, 'RSI_OWN_CANDIDATE']);
+        expect(await count('rsi_promotions')).toBe(0);
+        expect(await act(id, 'approve', {}, 'root2')).toEqual([200, null]);
+        expect([(await detail(id)).promotion, audited('rsi.candidate_approved')]).toMatchObject([{ approved_by: 'root2', self_approved: false, writer_deleted: false }, [{ details: { self_approved: false, writer_deleted: false } }]]);
+        expect((await read('/metrics')).candidates).toMatchObject({ approved: 1, self_approved: 0 });
+    });
+
+    it('두 번째 승인자를 끄면 혼자 승인할 수 있고, 그 사실이 상세·지표·감사 기록에 드러난다', async () => {
+        expect((await read('/config')).manual_second_approver).toBe(true);
+        applySettingsOverlay({ RSI_MANUAL_SECOND_APPROVER: 'false' });
+        expect((await read('/config')).manual_second_approver).toBe(false);
+        const id = await write();
+        await gated(id);
+        const res = await post(id, 'approve', {}, 'root');
+        expect([res.status, res.body.data.self_approved]).toEqual([200, true]);
+        expectContract(`${BASE}/candidates/{id}/approve`, 'post', '200', res.body);
+        expect([(await detail(id)).promotion, audited('rsi.candidate_approved')]).toMatchObject([{ self_approved: true }, [{ userId: 'root', details: { self_approved: true } }]]);
+        expect((await read('/metrics')).candidates).toMatchObject({ self_approved: 1 });
+    });
+
+    it('쓴 관리자의 계정이 지워졌으면 막지 않고, 견주지 못했다고 적는다', async () => {
+        const id = await write();
+        await gated(id);
+        await mockPool.query(`DELETE FROM users WHERE id = 'root'`);
+        expect(await act(id, 'approve')).toEqual([200, null]);
+        expect([(await detail(id)).promotion, audited('rsi.candidate_approved')]).toMatchObject([{ self_approved: false, writer_deleted: true }, [{ details: { writer_deleted: true } }]]);
     });
 
     it('근거가 없다는 까닭으로 지워지거나 내려가지 않고 실린다. 증거로 만든 지침은 근거를 잃으면 종전대로다', async () => {
@@ -291,10 +463,10 @@ const OTHER = '긴 표를 받으면 열 이름부터 확인하고 필요한 행�
         const id = await write();
         await mockPool.query(`DELETE FROM users WHERE id = 'root'`);
         await new RsiRubricRepository(mockPool).purge(90);
-        expect((await detail(id)).manual).toMatchObject({ by: null, critique_skipped: 'disabled' });
+        expect((await detail(id)).manual).toMatchObject({ by: null, merged: false, critique: 'passed' });
     });
 
-    it('직접 쓴 지침끼리 합친 것도 직접 쓴 것이고, 증거로 만든 것이 하나라도 있으면 그 증거를 물려받는다', async () => {
+    it('모두 직접 쓴 것일 때만 합친 것도 그렇게 적고 쓴 관리자는 비운다. 사이클이 낸 것이 섞였으면 그 증거를 따른다', async () => {
         const [a, b] = [await write(), await write({ text: OTHER, boundary: '열이 하나뿐인 표를 받을 때' })];
         for (const id of [a, b]) await live(id);
         const merge = async (members: string[]): Promise<string> => {
@@ -306,30 +478,60 @@ const OTHER = '긴 표를 받으면 열 이름부터 확인하고 필요한 행�
             return res.body.data.result_candidate_id;
         };
         const merged = await merge([a, b]);
-        expect(await detail(merged)).toMatchObject({ candidate: { status: 'draft', origin: 'manual' }, manual: { by: 'root2' } });
+        // 합친 글은 모델이 썼다 — 수락한 관리자를 쓴 이로 적지 않고, 수락한 관리자도 승인할 수 있다
+        expect(await detail(merged)).toMatchObject({ candidate: { status: 'draft', origin: 'merged_manual' }, manual: { by: null, merged: true, critique: 'passed' } });
+        expect((await read('/rubrics')).rubrics.map((x: { origin: string }) => x.origin)).toEqual(['merged_manual', 'manual', 'manual']);
+        await gated(merged);
+        expect(await act(merged, 'approve', {}, 'root2')).toEqual([200, null]);
+        expect((await detail(merged)).promotion).toMatchObject({ self_approved: false, writer_deleted: false });
 
+        // a 를 사이클이 낸 것으로 바꾼다 — 증거가 있으면 그것을 물려받는다
+        await mockPool.query('DELETE FROM rsi_manual_rubrics WHERE rubric_id = (SELECT rubric_id FROM rsi_candidates WHERE id = $1)', [a]);
+        const mixed = async () => { const id = await merge([a, b]); await mockPool.query(`UPDATE rsi_candidates SET status = 'draft' WHERE id = $1`, [id]); return id; };
         await mockPool.query(`WITH e AS (INSERT INTO rsi_evidence (ts, surface, signal_type, outcome, scope_type, scope_id, hash) VALUES (NOW(), 'agent_task', 'tool_error', 'failure', 'task_type', $1, $2) RETURNING id)
             INSERT INTO rsi_rubric_evidence SELECT c.rubric_id, e.id FROM e, rsi_candidates c WHERE c.id = $3`, [WRITTEN.scope.id, hash(), a]);
-        await mockPool.query(`UPDATE rsi_candidates SET status = 'rejected' WHERE id = $1`, [merged]);
-        expect(await detail(await merge([a, b]))).toMatchObject({ candidate: { origin: 'evidence' }, manual: null });
+        expect(await detail(await mixed())).toMatchObject({ candidate: { origin: 'evidence' }, manual: null });
+        // 그 증거가 사라진 뒤에 합친 것은 "직접 쓴 것" 이 아니라 근거를 잃은 것이라 정리된다
+        await mockPool.query('DELETE FROM rsi_evidence');
+        const orphan = await mixed();
+        expect(await detail(orphan)).toMatchObject({ candidate: { origin: 'evidence' }, manual: null });
+        await new RsiRubricRepository(mockPool).purge(90);
+        expect((await request(app).get(`${BASE}/candidates/${orphan}`)).status).toBe(404);
     });
 
-    it('설정은 지금 고를 수 있는 표면·종류·범위와 비평을 건너뛰는 까닭을 준다', async () => {
+    it('RSI 가 꺼진 채 쉬던 주기 작업도 직접 쓴 후보를 보존 일수가 지나면 지운다', async () => {
+        const clock = jest.spyOn(Date, 'now');
+        const later = Date.now();
+        const tick = createEvidenceTick(() => mockPool);
+        await tick(); // 남은 것이 없어 쉰다
+        const id = await write();
+        await act(id, 'reject');
+        await mockPool.query(`UPDATE rsi_candidates SET updated_at = NOW() - INTERVAL '91 days'`);
+        clock.mockReturnValue(later + RSI_EVIDENCE.PURGE_MS + 1);
+        await tick();
+        expect([await count('rsi_candidates'), await count('rsi_rubrics')]).toEqual([0, 0]);
+    });
+
+    it('설정은 지금 고를 수 있는 표면·종류·범위와 비평할 모델이 있는지를 준다', async () => {
         const options = async () => {
-            const { critique_skipped: skipped, surfaces } = (await read('/config')).manual_candidate;
-            return { skipped, surfaces: Object.fromEntries(surfaces.map((s: { surface: string }) => [s.surface, s])) };
+            const { critic_assigned: ready, surfaces } = (await read('/config')).manual_candidate;
+            return { ready, surfaces: Object.fromEntries(surfaces.map((s: { surface: string }) => [s.surface, s])) };
         };
         const closed = await options();
-        expect([closed.skipped, Object.keys(closed.surfaces).sort()]).toEqual(['disabled', ['agent_task', 'chat']]);
+        expect([closed.ready, Object.keys(closed.surfaces).sort()]).toEqual([true, ['agent_task', 'chat']]);
         expect(closed.surfaces.agent_task).toMatchObject({ scope_types: ['task_type', 'model'], max_bytes: null, kinds: [{ kind: 'prompt' }, { kind: 'tool_guide' }, { kind: 'procedural' }] });
         expect(closed.surfaces.agent_task.task_types).toContain('sandbox:interactive');
         expect(closed.surfaces.chat).toMatchObject({ scope_types: ['task_type', 'agent', 'model'], task_types: ['chat'] });
 
         applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CODE_AGENT_SURFACE_ENABLED: 'true' });
         const open = await options();
-        expect([open.skipped, open.surfaces.code_agent]).toEqual(['switched_off', expect.objectContaining({ scope_types: ['agent', 'model'], task_types: [], max_bytes: expect.any(Number) })]);
-        // 코딩 클라이언트가 자르는 바이트 상한도 저장하기 전에 본다
-        const long = '가'.repeat(Math.ceil(open.surfaces.code_agent.max_bytes / 3));
-        expect((await refusedBy({ surface: 'code_agent', scope: { type: 'agent', id: 'build' }, text: long })).slice(0, 2)).toEqual([409, 'RSI_EDIT_BUDGET']);
+        expect(open.surfaces.code_agent).toMatchObject({ scope_types: ['agent', 'model'], task_types: [], max_bytes: 1024 });
+        // 코딩 클라이언트가 자르는 바이트 상한(경계 문장까지)도 저장하기 전에 본다 — 꼭 맞으면 되고 한 바이트라도 넘으면 안 된다
+        const bytes = (text: string) => Buffer.byteLength(withBoundary(text, WRITTEN.boundary).replace(/\s+/gu, ' '));
+        const fits = `${'가'.repeat(200)}${'a'.repeat(1024 - bytes('가'.repeat(200)))}`;
+        expect(bytes(fits)).toBe(1024);
+        const onClient = { surface: 'code_agent' as const, scope: { type: 'agent' as const, id: 'build' } };
+        expect((await refusedBy({ ...onClient, text: `${fits}a` })).slice(0, 2)).toEqual([409, 'RSI_EDIT_BUDGET']);
+        await write({ ...onClient, text: fits });
     });
 });

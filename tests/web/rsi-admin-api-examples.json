@@ -16,8 +16,10 @@
       ],
       "min_chars": 10,
       "rationale_max_chars": 300,
-      "critique_skipped": "switched_off"
+      "critic_assigned": true
     },
+    "manual_second_approver": true,
+    "manual_critique_daily_tokens": 60000,
     "injection_enabled": false,
     "code_agent_surface": false,
     "replaces_f2": false,
@@ -122,7 +124,7 @@
       "budget_used": 5200,
       "review_hash": "<64자 16진수>"
     },
-    "manual": { "by": "…", "at": "2026-12-25T00:30:00.000Z", "critique_skipped": "disabled" },
+    "manual": { "by": "…", "at": "2026-12-25T00:30:00.000Z", "merged": false, "critique": "passed", "critique_reasons": [], "critiqued_at": "2026-12-25T00:30:20.000Z" },
     "rubric": {
       "id": "4",
       "behavior": "…",
@@ -283,6 +285,8 @@
       "approved_at": "…",
       "step_changed_at": "…",
       "paused_at": null,
+      "self_approved": false,
+      "writer_deleted": false,
       "injection_off": false,
       "history": [
         {
@@ -332,6 +336,10 @@
       ]
     },
     "actions": {
+      "critique": {
+        "allowed": false,
+        "blocked_by": "already_critiqued"
+      },
       "remeasure": {
         "allowed": false,
         "blocked_by": "judgment_current"
@@ -386,6 +394,7 @@
       "manual": 1,
       "judged": 8,
       "approved": 2,
+      "self_approved": 0,
       "promotion_rate": 0.25
     },
     "rejections": {

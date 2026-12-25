@@ -4600,7 +4600,7 @@
       "open": "Kandidat selbst schreiben",
       "close": "Schließen",
       "title": "Kandidat selbst schreiben",
-      "help": "Ihr Text wird als Entwurf angelegt. Er gilt für niemanden, bis er ausgewertet und genehmigt ist.",
+      "help": "Ihr Text wird als Entwurf angelegt. Er gilt für niemanden, bevor er bewertet und genehmigt wurde.",
       "badge": "Von Admin verfasst",
       "kind": "Art",
       "scopeType": "Art des Geltungsbereichs",
@@ -4618,8 +4618,8 @@
       "rationale": "Begründung",
       "rationaleHint": "Wann und warum das nötig ist, bis zu {max} Zeichen. Wird zum Titel des Kandidaten und bleibt im Audit-Protokoll.",
       "minimum": "Hinweis, „Wann er nicht gilt“ und Begründung brauchen jeweils mindestens {min} Zeichen.",
-      "critiqueWillSkip": "Der Text wird ohne Kritik durch ein anderes Modell angelegt ({reason}). Im Urteil steht dann „Keine Kritik“. Lesen Sie ihn vor der Genehmigung genauer.",
-      "critiqueWillRun": "Zuerst prüft ihn ein anderes Modell. Das kann bis zu einer Minute dauern.",
+      "critiqueWillSkip": "Es ist kein Kritikmodell (judge) zugewiesen, daher wird der Text ohne Kritik angelegt. Er kann erst genehmigt werden, wenn ein Modell zugewiesen ist und er die Kritik bestanden hat.",
+      "critiqueWillRun": "Das Kritikmodell prüft den Text zuerst. Besteht er nicht, wird er nicht angelegt. Das kann bis zu einer Minute dauern. Genehmigen muss ihn ein anderer Admin.",
       "submit": "Als Entwurf anlegen",
       "saved": "Als Entwurf angelegt.",
       "refused": "Der Text hat die Prüfung nicht bestanden und wurde nicht angelegt. Ändern Sie ihn und versuchen Sie es erneut.",
@@ -4629,13 +4629,12 @@
       "at": "Verfasst am",
       "deletedAccount": "Gelöschtes Konto",
       "critique": "Kritik",
-      "critiquePassed": "Kritik durch ein anderes Modell bestanden",
-      "critiqueSkipped": "Keine Kritik: {reason}",
-      "skipReasons": {
-        "disabled": "die Selbstverbesserung ist ausgeschaltet",
-        "switched_off": "der Vorschlagszyklus ist ausgeschaltet",
-        "same_model_critic": "dasselbe Modell schlägt vor und kritisiert"
-      }
+      "critiquePassed": "Kritik bestanden",
+      "badgeMerged": "Aus Admin-Texten zusammengeführt",
+      "mergedNoEvidence": "Ein Modell hat von Admins verfasste Anweisungen zusammengeführt, daher liegen keine Signale zugrunde.",
+      "mergedBy": "Von einem Modell zusammengeführt",
+      "critiquePending": "Noch nicht erfolgt",
+      "critiqueRejected": "Kritik nicht bestanden"
     },
     "title": "Selbstverbesserung (RSI)",
     "description": "Prüfen Sie aus früheren Fehlern vorgeschlagene Hinweise zusammen mit ihrer Bewertung und führen Sie Genehmigtes schrittweise ein.",
@@ -4780,7 +4779,9 @@
       "anchorRepeated": "Wiederholt verschlechterte Fälle",
       "remeasured": "Dieser Kandidat wurde geschlossen, weil sein Ergebnis veraltet war. Derselbe Text wird als neuer Kandidat erneut gemessen:",
       "anchorBlocked": "Zurückgestellt: Bisher gelöste Fälle haben sich wiederholt verschlechtert. So ist keine Genehmigung möglich.",
-      "judgmentOutdated": "Nach dem Urteil haben sich die Regeln geändert. Dieses Ergebnis ist veraltet und reicht für eine Genehmigung nicht aus."
+      "judgmentOutdated": "Nach dem Urteil haben sich die Regeln geändert. Dieses Ergebnis ist veraltet und reicht für eine Genehmigung nicht aus.",
+      "selfApproved": "Der Admin, der diesen Text verfasst hat, hat ihn selbst genehmigt. Kein anderer Admin hat ihn geprüft.",
+      "writerDeleted": "Das Konto des Verfassers war bei der Genehmigung bereits gelöscht. Ob ein anderer Admin genehmigt hat, lässt sich daher nicht bestätigen."
     },
     "evaluation": {
       "title": "Bewertung",
@@ -4839,7 +4840,10 @@
       "stoppedMeanwhile": "Inzwischen wurden alle Hinweise gestoppt, daher wurde diese Entscheidung nicht übernommen.",
       "resume": "Fortsetzen",
       "resumeConfirm": "Wendet die Hinweise wieder in derselben Stufe an. Die Sicherheitsereignisse unten gelten als geprüft und zählen nicht mehr. Bei einem neuen Ereignis wird erneut pausiert.",
-      "resumeDone": "Fortgesetzt."
+      "resumeDone": "Fortgesetzt.",
+      "critique": "Kritik ausführen",
+      "critiqueConfirm": "Das Kritikmodell (judge) prüft diesen Text. Das kann bis zu einer Minute dauern, und das Ergebnis lässt sich nicht durch erneutes Ausführen ändern. Besteht der Text nicht, kann dieser Kandidat nicht genehmigt werden.",
+      "critiqueDone": "Kritik abgeschlossen. Das Ergebnis steht im Bereich „Belege“."
     },
     "dialog": {
       "reason": "Grund",
@@ -4849,10 +4853,12 @@
       "failed": "Vorgang nicht möglich."
     },
     "refused": {
-      "critic_unavailable": "Das Kritikmodell hat nicht geantwortet, daher wurde nichts angelegt. Versuchen Sie es gleich noch einmal.",
+      "critic_unavailable": "Das Kritikmodell hat nicht geantwortet, daher wurde nichts gespeichert. Versuchen Sie es gleich noch einmal.",
       "rubric_has_candidate": "Aus dieser Rubrik ist bereits ein Kandidat entstanden. Entscheiden Sie beim Kandidaten.",
       "cycle_running": "Es läuft bereits ein Zyklus. Starten Sie den nächsten, wenn er beendet ist.",
-      "suggestion_decided": "Darüber wurde bereits entschieden oder der Hinweis ist nicht mehr aktiv. Die Liste wurde neu geladen."
+      "suggestion_decided": "Darüber wurde bereits entschieden oder der Hinweis ist nicht mehr aktiv. Die Liste wurde neu geladen.",
+      "critique_budget": "Das Tagesbudget an Tokens für Kritiken ist aufgebraucht. Versuchen Sie es später erneut oder erhöhen Sie das Limit in den Servereinstellungen.",
+      "audit_unavailable": "Das Audit-Protokoll konnte nicht geschrieben werden, daher wurde nichts angelegt. Versuchen Sie es gleich noch einmal."
     },
     "blocked": {
       "unknown": "Derzeit nicht möglich.",
@@ -4870,7 +4876,12 @@
       "not_paused": "Nicht pausiert, daher gibt es nichts fortzusetzen.",
       "kill_switch": "Alle Hinweise sind gestoppt, daher ist dies nicht möglich. Heben Sie zuerst oben auf der Seite den Stopp auf.",
       "injection_off": "Hinweise werden derzeit nicht angewendet und können nicht ausgeweitet werden. Schalten Sie sie zuerst in den Systemeinstellungen ein.",
-      "no_review_hash": "Der Wert, der die Genehmigung an den angezeigten Inhalt bindet, fehlt. Daher ist keine Genehmigung möglich. Aktualisieren Sie und prüfen Sie den Inhalt erneut."
+      "no_review_hash": "Der Wert, der die Genehmigung an den angezeigten Inhalt bindet, fehlt. Daher ist keine Genehmigung möglich. Aktualisieren Sie und prüfen Sie den Inhalt erneut.",
+      "not_critiqued": "Ohne Kritik ist keine Genehmigung möglich. Führen Sie zuerst die Kritik aus.",
+      "critique_rejected": "Die Kritik wurde nicht bestanden, daher ist keine Genehmigung möglich. Lehnen Sie den Kandidaten ab und legen Sie eine korrigierte Fassung an.",
+      "already_critiqued": "Kritik bereits abgeschlossen.",
+      "no_critic_model": "Es ist kein Kritikmodell (judge) zugewiesen. Weisen Sie zuerst eines zu.",
+      "own_candidate": "Selbst verfasste Texte können Sie nicht genehmigen. Das muss ein anderer Admin tun."
     },
     "canary": {
       "empty": "Keine genehmigten Hinweise.",
@@ -4960,7 +4971,8 @@
       "cycleTokens": "Tokens verbraucht / Budget",
       "cycleStarted": "Gestartet",
       "noticeSeen": "Benutzer, die die Mitteilung bestätigt haben",
-      "noticeSeenOf": "{seen} / {total}"
+      "noticeSeenOf": "{seen} / {total}",
+      "selfApproved": "({count} vom Verfasser selbst genehmigt)"
     },
     "settings": {
       "title": "Aktuelle Werte",
@@ -4992,7 +5004,9 @@
         "canaryLimits": "Automatische Rückstufung und Pause",
         "proposalLimits": "Grenzen für Vorschläge",
         "singleOrgEvidence": "Vorschläge aus Belegen nur einer Organisation",
-        "skillRevisions": "Vorschläge für Skill-Überarbeitungen"
+        "skillRevisions": "Vorschläge für Skill-Überarbeitungen",
+        "manualSecondApprover": "Von Admins verfasste Anweisungen genehmigt ein anderer Admin",
+        "manualCritiqueTokens": "Tagesbudget für Kritik an Admin-Texten"
       }
     },
     "lineage": {
@@ -5130,7 +5144,7 @@
       "pending_full": "Zu viele Kandidaten warten auf eine Entscheidung",
       "surface_closed": "Für diese Oberfläche werden keine Hinweise erstellt",
       "scope_unreachable": "Auf dieser Oberfläche passt keine Anfrage zum Geltungsbereich",
-      "not_critiqued": "Nicht durch ein anderes Modell kritisiert",
+      "not_critiqued": "Noch keine Kritik erfolgt",
       "answer_schema": "Antwort im falschen Format",
       "merge_schema": "Zusammengeführter Text im falschen Format",
       "review_schema": "Antwort der Überschneidungsprüfung im falschen Format",
@@ -5203,7 +5217,9 @@
       "scope_full": "Zu viele offene Kandidaten im selben Bereich",
       "critic_error": "Die Kritik endete mit einem Fehler",
       "critic_schema": "Die Kritik hatte das falsche Format",
-      "tokens_rise": "Tokenverbrauch über die Basis gestiegen"
+      "tokens_rise": "Tokenverbrauch über die Basis gestiegen",
+      "critique_rejected": "Kritik nicht bestanden",
+      "tool_unknown": "Werkzeug auf dem Server nicht vorhanden"
     },
     "leak": {
       "check": "Prüfen Sie, dass der Text keine Namen, Organisationen oder internen Begriffe anderer Personen enthält. Automatische Prüfungen können sie übersehen, deshalb muss ein Mensch hinsehen.",
