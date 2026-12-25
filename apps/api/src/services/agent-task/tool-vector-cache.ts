@@ -9,7 +9,8 @@
  * 호출은 사용자의 키로 나가므로 다음을 지킨다.
  * - 같은 행위자·모델의 채우기는 하나뿐이다. 도는 동안 온 작업은 새로 부르지 않고 모자란 것만 보탠다(함께 시작한 작업들이 같은 묶음을 저마다 임베딩하지 않게).
  * - 행위자·모델마다 하루 EMBED_FILL_DAILY_CALLS 번까지만 부른다. 모자란 것을 다 채울 만큼 남지 않았으면 시작하지 않는다 — 목록이 너무 크거나,
- *   다른 사용자의 도구에 자꾸 밀려나거나, 서버가 설명을 매번 바꿔도 비용이 끝없이 늘지 않는다.
+ *   다른 사용자의 도구에 자꾸 밀려나거나, 서버가 설명을 매번 바꿔도 비용이 끝없이 늘지 않는다. 서버가 가진 모델(costOwner local)은 사용자에게
+ *   청구되지 않고 공급자의 한도도 없어 예산을 두지 않는다 — 나머지(하나씩·간격·동시 상한·쉼)는 같다.
  * - 한 채우기는 묶음을 하나씩 보내고, 기다리는 작업이 없으면 사이를 띄운다(같은 모델·키를 쓰는 검색 재정렬까지 호출 한도에 걸리지 않게).
  *   프로세스 전체로는 EMBED_FILL_CONCURRENCY 개까지만 돈다.
  * - 실패하면 멈춘다. 끝난 묶음은 남고, 다음 작업이 남은 것부터 다시 시작한다. 막힌 모델(403·404·429)은 text-embed 가, 답이 없는 모델은 여기가 잠시 쉬게 한다.
@@ -104,11 +105,16 @@ function spentOf(te: TextEmbedTarget): Spent {
     return s;
 }
 
+/** 하루에 부를 수 있는 수 — 서버가 가진 모델은 예산이 없다(undefined) */
+const dailyCallsOf = (te: TextEmbedTarget): number | undefined =>
+    te.target.costOwner === 'local' ? undefined : AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS;
+
 /** 남은 예산으로 다 채울 수 없으면 부르지 않고 던진다 — 일부만 채운 목록은 쓰지 못하므로 비용만 든다 */
 function throwIfOverBudget(te: TextEmbedTarget, tools: number): void {
+    const limit = dailyCallsOf(te);
+    if (limit === undefined) return;
     const spent = spentOf(te);
     const need = Math.ceil(tools / BATCH_SIZE);
-    const limit = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS;
     if (spent.calls + need <= limit) return;
     const why = `도구 ${tools}개를 마저 임베딩하려면 ${need}번 불러야 하는데 하루 한도 ${limit}번 가운데 ${spent.calls}번을 썼다`;
     if (!spent.warned) logger.warn(`[ToolEmbed] ${why} — 하루가 지날 때까지 낱말로 고른다(user=${te.actorUserId ?? ''} model=${te.target.model}, AGENT_TASK_DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS)`);
@@ -274,8 +280,8 @@ export interface ToolListStatus {
     done: number; total: number;
     /** 채우는 중이면 시작한 시각(ms) */
     fillingSince?: number;
-    /** 채우기에 쓴 호출과 하루 한도 */
-    used: number; limit: number;
+    /** 채우기에 쓴 호출과 하루 한도 — 예산이 없는 모델이면 없다 */
+    budget?: { used: number; limit: number };
     /** 다 채울 수 없는 까닭 — too_large 는 하루를 기다려도 안 되고, budget 은 resetsAt 에 다시 된다 */
     shortage?: 'too_large' | 'budget';
     resetsAt?: number;
@@ -291,12 +297,12 @@ export function toolListStatus(te: TextEmbedTarget): ToolListStatus | undefined 
     const { total, left } = fill ? { total: fill.total, left: fill.pending.size } : seen!;
     const spent = spentByKey.get(key);
     const live = spent && now - spent.since < DAY_MS ? spent : undefined;
-    const limit = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS;
-    const status: ToolListStatus = { done: total - left, total, used: live?.calls ?? 0, limit };
+    const limit = dailyCallsOf(te);
+    const status: ToolListStatus = { done: total - left, total, ...(limit === undefined ? {} : { budget: { used: live?.calls ?? 0, limit } }) };
     if (fill) return { ...status, fillingSince: fill.startedAt };
     const need = Math.ceil(left / BATCH_SIZE);
-    if (left > 0 && (need > limit || total > AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS)) return { ...status, shortage: 'too_large' };
-    if (live && live.calls + need > limit) return { ...status, shortage: 'budget', resetsAt: live.since + DAY_MS };
+    if (left > 0 && (need > (limit ?? Infinity) || total > AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS)) return { ...status, shortage: 'too_large' };
+    if (live && live.calls + need > (limit ?? Infinity)) return { ...status, shortage: 'budget', resetsAt: live.since + DAY_MS };
     return status;
 }
 
