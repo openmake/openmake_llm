@@ -253,12 +253,15 @@ test('5개 언어 모두 까닭·버튼 문구가 있다(문구 오류 없음)',
         { role: 'assistant', content: '', taskId: TASK_ID, agentTask: { goal: '보고서', status: 'running', currentTurn: 1, progress: 10, autoDelegated: 'report' } },
         { role: 'user', content: '파일' },
         { role: 'assistant', content: '', taskId: 'other', agentTask: { goal: '파일', status: 'running', currentTurn: 1, progress: 10, autoDelegated: 'file' } },
+        { role: 'user', content: '문서' },
+        { role: 'assistant', content: '', taskId: 'third', agentTask: { goal: '문서', status: 'running', currentTurn: 1, progress: 10, autoDelegated: 'document' } },
       ]));
       await view.settle();
       const m = messages.chat.agentTask;
       assert.ok(view.text().includes(m.autoDelegatedReport), `${locale} 보고서 까닭`);
       assert.ok(view.text().includes(m.autoDelegatedFile), `${locale} 파일 까닭`);
-      assert.equal([...view.window.document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === m.rerouteToChat).length, 2, `${locale} 버튼`);
+      assert.ok(view.text().includes(m.autoDelegatedDocument), `${locale} 문서 까닭`);
+      assert.equal([...view.window.document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === m.rerouteToChat).length, 3, `${locale} 버튼`);
       assert.deepEqual(view.intlErrors, [], `${locale} 문구 오류 없음`);
     } finally {
       await view.cleanup();

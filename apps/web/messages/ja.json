@@ -636,6 +636,7 @@
       "downloadFailed": "ダウンロードに失敗しました: {error}",
       "autoDelegatedReport": "調査レポートの依頼のため、エージェントタスクとして送信しました。",
       "autoDelegatedFile": "添付ファイルの作業依頼のため、エージェントタスクとして送信しました。",
+      "autoDelegatedDocument": "文書ファイルの作成依頼のため、エージェントタスクとして送信しました。",
       "rerouteToChat": "チャットで送り直す",
       "rerouting": "チャットに送信中…",
       "rerouteCancelFailed": "タスクを停止できなかったため、チャットには送信していません。もう一度お試しください。",

@@ -636,6 +636,7 @@
       "downloadFailed": "다운로드 실패: {error}",
       "autoDelegatedReport": "보고서 조사 요청이라 에이전트 작업으로 보냈어요.",
       "autoDelegatedFile": "첨부 파일 작업 요청이라 에이전트 작업으로 보냈어요.",
+      "autoDelegatedDocument": "문서 파일을 만드는 요청이라 에이전트 작업으로 보냈어요.",
       "rerouteToChat": "채팅으로 다시 보내기",
       "rerouting": "채팅으로 보내는 중…",
       "rerouteCancelFailed": "작업을 멈추지 못해 채팅으로 보내지 않았어요. 다시 눌러 주세요.",

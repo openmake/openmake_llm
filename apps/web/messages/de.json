@@ -636,6 +636,7 @@
       "downloadFailed": "Download fehlgeschlagen: {error}",
       "autoDelegatedReport": "Als Rechercheauftrag für einen Bericht erkannt und daher als Agentenaufgabe gesendet.",
       "autoDelegatedFile": "Als Aufgabe mit den angehängten Dateien erkannt und daher als Agentenaufgabe gesendet.",
+      "autoDelegatedDocument": "Als Auftrag zum Erstellen einer Dokumentdatei erkannt und daher als Agentenaufgabe gesendet.",
       "rerouteToChat": "Stattdessen im Chat senden",
       "rerouting": "Wird an den Chat gesendet…",
       "rerouteCancelFailed": "Die Aufgabe konnte nicht gestoppt werden, daher wurde nichts an den Chat gesendet. Bitte versuchen Sie es erneut.",

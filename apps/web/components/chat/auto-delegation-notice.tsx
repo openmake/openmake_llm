@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 const NOTICE_KEY: Readonly<Record<AgentTaskAutoDelegation, string>> = {
   report: "autoDelegatedReport",
   file: "autoDelegatedFile",
+  document: "autoDelegatedDocument",
 };
 /** 실패 까닭 → 문구 키 */
 const FAILURE_KEY: Readonly<Record<"cancel" | "send", string>> = {

@@ -636,6 +636,7 @@
       "downloadFailed": "下载失败: {error}",
       "autoDelegatedReport": "这看起来是调研报告请求，因此已作为智能体任务发送。",
       "autoDelegatedFile": "这看起来是处理附件的请求，因此已作为智能体任务发送。",
+      "autoDelegatedDocument": "这看起来是制作文档文件的请求，因此已作为智能体任务发送。",
       "rerouteToChat": "改为在聊天中发送",
       "rerouting": "正在发送到聊天…",
       "rerouteCancelFailed": "未能停止任务，因此没有发送到聊天。请重试。",
