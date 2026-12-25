@@ -1,10 +1,11 @@
 /**
  * 게이트웨이 모델 상태 (UX·게이트웨이 PR-14). 관리자 전용.
  *   GET /api/admin/gateway/models — LiteLLM `/model/info` 의 라우트 목록 + 로컬 카탈로그 가용성 + 기본 모델.
- * 게이트웨이 조회 실패는 502 가 아니라 200 `{ ok:false, reason }` — 카드가 사유를 그대로 보여 준다.
+ * 게이트웨이 조회 실패는 502 가 아니라 200 `{ ok:false, reason, reasonCode }` — 카드가 코드로 제 언어의 글을 만들고, 모르는 코드면 사유를 그대로 보여 준다.
  * @module routes/admin-gateway
  */
 import { Router, Request, Response } from 'express';
+import type { GatewayModelStatus, GatewayModelsPayload } from '@openmake/shared-types';
 import { requireAuth, requireAdmin } from '../auth';
 import { asyncHandler } from '../utils/error-handler';
 import { success } from '../utils/api-response';
@@ -12,19 +13,7 @@ import { getConfig } from '../config';
 import { LLM_TIMEOUTS } from '../config/timeouts';
 import { fetchGatewayModelInfo, type GatewayModelInfoEntry } from '../config/local-models-discovery';
 import { getLocalModels, type LocalModelEntry } from '../config/local-models';
-
-export interface GatewayModelStatus {
-    name: string;
-    /** litellm_params.model — 업스트림 모델(`hosted_vllm/…`, `openrouter/*` 등) */
-    upstream: string | null;
-    mode: string | null;
-    /** provider prefix 없는 이름 = 로컬(DGX vLLM) 라우트 */
-    local: boolean;
-    /** 로컬 카탈로그 프로브 결과 — 카탈로그에 없으면 null */
-    available: boolean | null;
-    unavailableReason: string | null;
-    isDefault: boolean;
-}
+import { localModelUnavailableCode } from '../config/local-model-unavailable';
 
 /** PURE: `/model/info` 항목 + 로컬 카탈로그 → 카드 행(로컬 먼저, 이름순) */
 export function summarizeGatewayModels(
@@ -44,6 +33,7 @@ export function summarizeGatewayModels(
                 local,
                 available: entry ? entry.available !== false : null,
                 unavailableReason: entry?.unavailableReason ?? null,
+                unavailableCode: entry?.available === false ? localModelUnavailableCode(entry) : null,
                 isDefault: e.model_name === defaultModel,
             };
         })
@@ -57,11 +47,15 @@ adminGatewayRouter.get('/gateway/models', asyncHandler(async (_req: Request, res
     const cfg = getConfig();
     const r = await fetchGatewayModelInfo(cfg.llmBaseUrl, cfg.llmApiKey, LLM_TIMEOUTS.GATEWAY_MODEL_STATUS_TIMEOUT_MS);
     if (!r.ok) {
-        res.json(success({ ok: false, reason: r.reason, defaultModel: cfg.llmDefaultModel, models: [] }));
+        const failed: GatewayModelsPayload = {
+            ok: false, reason: r.reason, reasonCode: r.code, ...(r.httpStatus ? { httpStatus: r.httpStatus } : {}), defaultModel: cfg.llmDefaultModel, models: [],
+        };
+        res.json(success(failed));
         return;
     }
-    res.json(success({
+    const payload: GatewayModelsPayload = {
         ok: true, defaultModel: cfg.llmDefaultModel,
         models: summarizeGatewayModels(r.data, getLocalModels(), cfg.llmDefaultModel),
-    }));
+    };
+    res.json(success(payload));
 }));
