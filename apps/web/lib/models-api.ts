@@ -14,6 +14,8 @@ export interface ModelEntry {
   roleAssignable?: boolean;
   available?: boolean;
   capabilities?: Record<string, unknown>;
+  /** 서버 모델(local-llm)의 갈래 — capability 는 음악·이미지 등 기능 전용. 외부 모델과 옛 서버에는 없다(모른다) */
+  kind?: "chat" | "embedding" | "capability";
 }
 
 export interface ModelsPayload {
