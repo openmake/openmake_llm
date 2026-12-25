@@ -127,6 +127,7 @@ function getProviderRoleClientCtor(): new (opts: ProviderRoleClientOptions) => L
                             tool_calls: toolCalls.map((tc) => ({
                                 id: tc.id,
                                 type: 'function' as const,
+                                ...(tc.argumentsInvalid && { argumentsInvalid: true as const }),
                                 function: {
                                     name: tc.name,
                                     arguments: (tc.args ?? {}) as Record<string, unknown>,
@@ -135,7 +136,8 @@ function getProviderRoleClientCtor(): new (opts: ProviderRoleClientOptions) => L
                         }
                         : {}),
                     ...(result.cutToolText && { droppedToolText: result.cutToolText }),
-                    metrics: result.usage,
+                    // 이 API 에는 끝 이유가 없다 — 길이 상한에 닿은 것과 다 받은 뒤 끊긴 것만 알리고, 정상 종료(stop)는 전처럼 모르는 것으로 둔다
+                    metrics: { ...result.usage, ...(result.upstreamFinishReason && { finish_reason: result.upstreamFinishReason }) },
                 });
             } catch (err) {
                 if (err instanceof ProviderError) {

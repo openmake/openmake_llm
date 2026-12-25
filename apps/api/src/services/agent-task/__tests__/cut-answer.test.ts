@@ -93,6 +93,16 @@ describe('chatTurnWithRoleFallback — 도중에 끊긴 답', () => {
         expect(fixture.requests).toHaveLength(2);
     });
 
+    it('OAuth 모델도 끝까지 왔으면 연결이 붙잡혀 있어도 그 답을 쓴다 — 도구를 부르며 끝난 답은 다시 묻는다', async () => {
+        replies = [stalled(oauth.text('온전한 답'), oauth.done)];
+        expect((await chatTurnWithRoleFallback(oauthState(), { ...params(), callTimeoutMs: 500 })).content).toBe('온전한 답');
+        expect(fixture.requests).toHaveLength(1);
+        fixture.requests.length = 0;
+        replies = [stalled(oauth.text('만들게요.'), ...oauth.cutCall, oauth.done), whole(oauth.text('온전한 답'), oauth.done)];
+        expect((await chatTurnWithRoleFallback(oauthState(), { ...params(), callTimeoutMs: 500 })).content).toBe('온전한 답');
+        expect(fixture.requests).toHaveLength(2);
+    });
+
     it('OAuth 모델이 거듭 상한에 끊기면 앞부분을 답으로 받지 않고 상한 초과로 끝난다', async () => {
         replies = [stalled(oauth.text('앞부분만'))];
         await expect(chatTurnWithRoleFallback(oauthState(), { ...params(), callTimeoutMs: 400 })).rejects.toBeInstanceOf(TurnCallCapExceeded);
