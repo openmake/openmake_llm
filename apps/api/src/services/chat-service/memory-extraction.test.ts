@@ -23,6 +23,15 @@ describe('extractHeuristicMemories', () => {
         expect(extractHeuristicMemories('오늘 날씨 어때?')).toEqual([]);
         expect(extractHeuristicMemories('이 코드 리뷰해줘')).toEqual([]);
     });
+    it('공백이 길어도 금방 끝나고, 뽑는 말은 같다', () => {
+        for (const gap of [' ', '\t', '\n', ' \n']) {
+            const started = performance.now();
+            extractHeuristicMemories(`품목${gap.repeat(400)}수량 표를 기억하고 잊지 않게 적었다`);
+            expect([gap, performance.now() - started < 500]).toEqual([gap, true]);
+        }
+        expect(extractHeuristicMemories('내  생일은   3월 5일이야     기억해줘')).toEqual(extractHeuristicMemories('내 생일은 3월 5일이야 기억해줘'));
+        expect(extractHeuristicMemories('표 제목\n\n회의는 매주 월요일 오전 10시\n\n잊지 마')).toEqual(['회의는 매주 월요일 오전 10시']);
+    });
     it('빈 입력', () => {
         expect(extractHeuristicMemories('')).toEqual([]);
     });
