@@ -92,6 +92,31 @@ it('이미지만 첨부한 파일 제작 요청은 모델을 부르지 않고 �
     expect(r.streamed).toBe(r.content);
 });
 
+describe('이미지와 긴 지시문', () => {
+    const LONG = ['이번 주일 예배에서 쓸 자료입니다.', '첨부한 악보로 16:9 PowerPoint(.pptx)를 만들어 줘.', '', '[구성]', ...Array.from({ length: 30 }, (_, i) => `- ${i + 1}번째 단의 음표와 가사를 그대로 옮긴다.`), '', '사용자가 바로 편집할 수 있어야 한다.', '읽지 못한 마디가 있으면 알려 줘.'].join('\n');
+
+    it('평범한 줄이 섞여 있어도 모델을 부르지 않고 글 그대로 맡긴다', async () => {
+        const r = await chat({ message: LONG, attachments: { images: [IMAGE] } });
+        expect(r.calls).toHaveLength(0);
+        expect(mockRunOrchestrationTool.mock.calls[0][0]).toMatchObject({ args: { goal: LONG }, attachments: { images: [IMAGE] } });
+        expect(r.content).toContain('/agent-tasks?task=task-1');
+    });
+
+    it('승인 방식은 사용자가 고른 그대로 넘긴다 — 고르지 않았으면 서버 기본값에 맡기고 자동 승인을 지어내지 않는다', async () => {
+        await chat({ message: LONG, attachments: { images: [IMAGE] }, taskApprovalPolicy: 'manual' as never });
+        expect(mockRunOrchestrationTool.mock.calls[0][0].approval).toEqual({ chosen: 'manual', typedGoal: true });
+        mockRunOrchestrationTool.mockClear();
+        await chat({ message: LONG, attachments: { images: [IMAGE] } });
+        expect(mockRunOrchestrationTool.mock.calls[0][0]).not.toHaveProperty('approval');
+    });
+
+    it.each(['이 악보 무슨 조야?', '첨부한 pptx 파일을 설명해 줘', '첨부한 악보로 pptx 파일을 만들어 줘. 아니다, 그냥 조표만 알려 줘.'])('질문·설명·거둔 부탁은 채팅이 답한다 — %s', async (message) => {
+        const r = await chat({ message, attachments: { images: [IMAGE] } }, { replies: ['채팅 답변'] });
+        expect(r.content).toBe('채팅 답변');
+        expect(mockRunOrchestrationTool).not.toHaveBeenCalled();
+    });
+});
+
 it.each(['ko', 'en'])('답변의 승인 대기 문구는 작업 카드 배지와 같다(%s)', (lang) => {
     const answer = getDelegatedAnswer({ taskId: 'task-1', goal: MAKE_PPTX, status: 'started', attachments: [], needsApproval: true }, lang);
     expect(answer).toContain(`"${cardLabel(lang)}"`);

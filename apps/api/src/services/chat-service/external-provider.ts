@@ -15,7 +15,7 @@
 import { randomUUID } from 'crypto';
 import { createLogger } from '../../utils/logger';
 import { SPAWN_AGENTS_TOOL_NAME } from '../agent-spawn/spawn-agents';
-import { LOOP_DETECTION, AGENT_LOOP_LIMITS, SPAWN_INTENT_PATTERNS, EXTERNAL_LLM_INPUT_TOKEN_BUDGET, EXTERNAL_CHAT_FALLBACK } from '../../config/runtime-limits';
+import { AGENT_LOOP_LIMITS, SPAWN_INTENT_PATTERNS, EXTERNAL_LLM_INPUT_TOKEN_BUDGET, EXTERNAL_CHAT_FALLBACK } from '../../config/runtime-limits';
 import { createChatToolRouter, forcedToolForAttempt, hasDeterministicAnswerOf, preSearchMet } from './external-tool-routing';
 import { collectIntegrationSystemPromptParts, collectUserSystemPromptParts, detectIntegrationIntents } from './turn-integrations';
 import { estimateMessageTokens, truncateMessagesPreservingSystem } from '../../llm/model-pool';
@@ -27,7 +27,7 @@ import { getEmptyAnswerNotice } from '../../prompts/chat-empty-answer';
 import { captureReplay } from '../../observability/replay-capture';
 import { createToolBatchState, noteSearchResultUrls, resolveToolCallNames, runToolCallBatch } from './external-tool-batch';
 import { carriedToolMessages, noteToolTurn } from './fallback-tool-ledger';
-import { applyWallClockGuard, applyToolOveruseGuard } from './external-loop-guards';
+import { applyRepeatedBatchGuard, applyToolOveruseGuard, applyTurnLimitGuard, applyWallClockGuard, handoffCallsOf, handoffToolsOf, type BatchRepeat } from './external-loop-guards';
 import { DELEGATE_AGENT_TASK_TOOL_NAME, isOrchestrationTool } from './orchestration-dispatch';
 import { ASK_USER_TOOL_NAME, findAskUserCall, formatAskUserQuestion } from './ask-user';
 import type { ChatMessageRequest } from '../chat-service-types';
@@ -209,13 +209,10 @@ export async function runExternalStream(
     let directCostUsdMicrosTotal: number | undefined;
     const MAX_TOOL_TURNS = AGENT_LOOP_LIMITS.MAX_TURNS;
 
-    // Doom-loop 가드 (strategy 경로의 detectLoop 경량 이식):
-    // 동일 도구 호출 배치가 연속 반복되면 도구를 끈 최종 턴으로 강제 전환해
-    // 남은 턴 낭비 + 컨텍스트 무한 누적을 차단한다. (5턴 예산상 BREAK_AT(5)는
-    // 도달 불가하므로 WARN_AT(3)를 조기 종료 트리거로 사용)
-    let lastBatchSig: string | null = null;
-    let repeatCount = 0;
+    const repeat: BatchRepeat = { sig: null, count: 0 };
     let suppressTools = false;
+    /** 시간·횟수로 도구를 껐다 — 위임 도구가 있던 턴이면 그것만은 남긴다(external-loop-guards) */
+    let handoffLeft = false;
     let thinkingCut = false; // 추론만 이어져 끊었다(thinking-cap) — 남은 호출은 추론을 끈다
     /** 도구명별 누적 호출 수 — 인자를 바꿔가며 같은 도구를 반복하는 경우를 잡는다. */
     const toolUseCounts = new Map<string, number>();
@@ -225,6 +222,7 @@ export async function runExternalStream(
     // external-tool-batch 가 소유한다 — 각 필드의 의미는 그 모듈의 ToolBatchState 참고.
     const said = req.originalMessage ?? req.message;
     const state = createToolBatchState(said);
+    const handoffTools = (): typeof tools => handoffToolsOf(tools, { toolUseCounts, orchestrationCalls: state.orchestrationCalls });
     // 오케스트레이터 산출물(성공분만) — 모델이 최종 응답에서 빠뜨려도 결정적으로 첨부한다
     if (ctx.orchestratorMedia?.length) state.generatedMediaMarkdowns.push(...ctx.orchestratorMedia);
     // 오케스트레이터 검색 출처 — 도구 출처와 같이 번호표(state.toolSources, 시도마다 새 state)에 넣고, 화면·저장(search_sources)은
@@ -250,16 +248,20 @@ export async function runExternalStream(
     });
 
     try {
-        for (let turn = 0; turn < MAX_TOOL_TURNS; turn++) {
+        // 턴을 다 써도 위임 도구가 남아 있으면 그것만으로 한 번 더 돈다
+        for (let turn = 0; turn < MAX_TOOL_TURNS || (turn === MAX_TOOL_TURNS && (!suppressTools || handoffLeft) && handoffTools().length > 0); turn++) {
             // 도구 실행 중 중단됐으면 다음 턴(최종 턴 전환 포함)을 돌지 않는다.
             throwIfAborted(req, 0);
             // Wall-clock 예산 가드 — 상세는 external-loop-guards.
             // 채팅 승인 대기(사람이 결정하는 시간, W3 S3)는 예산에서 뺀다 — 시작 시각을 기다린 만큼 뒤로 민다.
-            if (!suppressTools && applyWallClockGuard({ startedAt: startedAt + state.approvalWaitMs, messages })) {
-                suppressTools = true;
+            const handoff = handoffTools().length > 0;
+            if (!suppressTools && (applyWallClockGuard({ startedAt: startedAt + state.approvalWaitMs, messages, handoff })
+                || applyTurnLimitGuard({ turn, maxTurns: MAX_TOOL_TURNS, messages, handoff }))) {
+                suppressTools = handoffLeft = true;
             }
-            const forcedGuard = turn === 0 ? toolRouter.forcedTurn(forcedName, suppressTools ? [] : tools, onToken) : null;
-            const turnTools = toolRouter.beforeCall(suppressTools ? [] : tools, forcedGuard);
+            const offered = !suppressTools ? tools : handoffLeft ? handoffTools() : [];
+            const forcedGuard = turn === 0 ? toolRouter.forcedTurn(forcedName, offered, onToken) : null;
+            const turnTools = toolRouter.beforeCall(offered, forcedGuard);
             const forced = turnTools.length > 0 ? forcedGuard : null; // 도구를 실제로 보낸 턴만 확인한다
             // A. context-fit 안전망: external 경로는 LLMClient.chat 의 model-pool truncate 를
             // 우회하므로, 도구 루프로 누적된 messages 가 예산을 넘으면 system 보존 + 최근 우선
@@ -330,7 +332,9 @@ export async function runExternalStream(
             }
             throwIfAborted(req, result.toolCalls?.length ?? 0);
 
-            if (suppressTools || !result.toolCalls || result.toolCalls.length === 0) {
+            const handedOff = suppressTools ? handoffCallsOf(result.toolCalls, turnTools) : null;
+            if (handedOff) result = { ...result, toolCalls: handedOff };
+            if ((suppressTools && !handedOff) || !result.toolCalls || result.toolCalls.length === 0) {
                 // B. 빈 응답 방어: 도구를 아직 끄지 않았는데 모델이 도구 호출도 텍스트도 없이
                 // 종료하면(큰 컨텍스트에서 관측된 회귀 — 텍스트 스트리밍 0) 도구를 끈 최종 턴으로
                 // 한 번 더 유도해 답변 본문을 강제한다. (재시도는 1회 — suppressTools 진입 후 break)
@@ -382,27 +386,9 @@ export async function runExternalStream(
                 continue;
             }
 
-            // 동일 도구 배치 연속 반복 감지 (name + args hash 정렬 후 비교)
-            const batchSig = result.toolCalls
-                .map((tc) => `${tc.name}:${JSON.stringify(tc.args).slice(0, LOOP_DETECTION.ARGS_HASH_MAX_LENGTH)}`)
-                .sort()
-                .join('|');
-            if (batchSig === lastBatchSig) {
-                repeatCount++;
-            } else {
-                repeatCount = 1;
-                lastBatchSig = batchSig;
-            }
-
-            if (repeatCount >= LOOP_DETECTION.SAME_CALL_WARN_AT) {
-                logger.warn(`🔁 외부 LLM doom-loop 감지 (동일 도구 배치 ${repeatCount}회 반복) — 도구 비활성 최종 턴으로 전환`);
-                // 반복된 도구 호출은 실행하지 않고 폐기 — 도구를 끈 다음 턴에서 최종 답변 유도.
-                // (assistant tool_calls 를 push 하지 않으므로 messages 정합성 유지)
-                suppressTools = true;
-                messages.push({
-                    role: 'user',
-                    content: '동일한 도구 호출이 반복되고 있습니다. 추가 도구 호출 없이 현재까지 수집한 정보로 답변을 완성하세요.',
-                });
+            // 같은 도구 배치의 연속 반복 — 상세는 external-loop-guards
+            if (applyRepeatedBatchGuard({ toolCalls: result.toolCalls, repeat, messages, handoff: handoffTools().length > 0 })) {
+                suppressTools = handoffLeft = true;
                 continue;
             }
 
@@ -475,8 +461,8 @@ export async function runExternalStream(
             }
 
             // 같은 도구 반복 사용 가드 (인자 무관, WARN/BREAK) — 상세는 external-loop-guards.
-            if (applyToolOveruseGuard({ toolCalls: result.toolCalls, toolUseCounts, warnedTools, messages })) {
-                suppressTools = true;
+            if (applyToolOveruseGuard({ toolCalls: result.toolCalls, toolUseCounts, warnedTools, messages, handoff: () => handoffTools().length > 0 })) {
+                suppressTools = handoffLeft = true;
                 continue;
             }
         }
