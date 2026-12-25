@@ -150,6 +150,14 @@ export interface RsiEvaluation {
   } | null;
   fixed: string[];
   broken: string[];
+  /** 탐색의 고칠 여지 — 끝낸 탐색에만 있다. reason 은 어떤 글도 통과할 수 없었을 때의 까닭 */
+  headroom?: { cases: number; fixable_cases: number; baseline_accuracy: number; needed_net_fixes: number; reason: string | null };
+  /** 봉인을 열 조건 — 마지막으로 끝낸 탐색에만 있고, 봉인 평가가 있으면 없다. not_checked 의 조건은 서버가 판정하지 않는다 */
+  opening?: {
+    conditions: { id: "baseline_accuracy" | "cost_growth" | "ring0"; met: boolean; detail: string }[];
+    limits: { baseline_accuracy: number; tokens_delta: number; latency_delta: number };
+    not_checked: "pilot_passed"[];
+  };
 }
 
 export interface RsiGate {

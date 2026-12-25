@@ -30,8 +30,10 @@ const WEB = resolve(process.cwd(), 'apps/web');
 const TYPES = {
   config: 'Full<Api.RsiConfig>',
   queue: 'Full<Api.RsiCandidateList>',
-  // 동작에 따라 `to` 가 없다
-  detail: "Full<Omit<Api.RsiCandidateDetail, 'actions'>> & Pick<Api.RsiCandidateDetail, 'actions'>",
+  // 동작에 따라 `to` 가 없고, 고칠 여지와 봉인을 열 조건은 끝낸 탐색에만 있다
+  detail: `Full<Omit<Api.RsiCandidateDetail, 'actions' | 'evaluations'>> & Pick<Api.RsiCandidateDetail, 'actions'>
+    & { evaluations: (Full<Omit<Api.RsiEvaluation, 'headroom' | 'opening'>> & Pick<Api.RsiEvaluation, 'headroom' | 'opening'>)[] }`,
+  pilotEvaluation: 'Full<Api.RsiEvaluation>',
   metrics: 'Full<Api.RsiMetrics>',
   observed: 'Full<Api.RsiObserved>',
   events: 'Full<Api.RsiEvents>',

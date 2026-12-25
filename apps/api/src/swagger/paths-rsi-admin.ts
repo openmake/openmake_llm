@@ -85,7 +85,7 @@ const observed = described(orNull(object({
 const reasonCodes = described(list(text), '까닭의 코드 — 사람이 적은 사유와 달리 화면이 제 말로 옮길 수 있다');
 const atThatTime = { ...observed, description: '카나리 감시가 내리거나 멈춘 때의 수치. 사람이 한 것과 옛 기록은 null' };
 
-const evaluation = object({
+const evaluationFields = object({
     run_id: text, split: oneOf(['pilot', 'sealed', 'anchor']), status: oneOf(['running', 'completed', 'budget_exceeded', 'invalid']), status_reason: orNull(text),
     model_id: text, model_version: text, repeats: count, seed: number, planned_cases: count, compared_cases: count, excluded_pairs: count,
     spent_tokens: number, budget_tokens: number, started_at: time, completed_at: orNull(time),
@@ -95,6 +95,20 @@ const evaluation = object({
     })),
     fixed: described(list(text), '나아진 케이스의 이름 — 본문은 싣지 않는다'), broken: list(text),
 });
+/** 끝낸 탐색에만 있는 것 — 저장된 기록에서 그때그때 셈한다(services/rsi-pilot-findings) */
+const pilotFindings = {
+    headroom: object({
+        cases: described(count, '점수를 낸 케이스 수(안전 제외)'), fixable_cases: described(count, '기준이 한 번이라도 틀린 케이스 수 — 고친 케이스는 이보다 많을 수 없다'),
+        baseline_accuracy: described(number, '기준 쪽의 케이스별 통과 비율의 평균(0~1)'), needed_net_fixes: described(count, '탐색을 통과하는 데 필요한 순고침 수'),
+        reason: described(orNull(text), '이번에 잰 것으로는 어떤 글도 통과할 수 없었으면 그 까닭, 아니면 null'),
+    }, '탐색의 고칠 여지 — 끝낸 탐색에만 있다. 알림일 뿐이고 통과 조건이 아니다'),
+    opening: object({
+        conditions: list(object({ id: oneOf(['baseline_accuracy', 'cost_growth', 'ring0']), met: flag, detail: described(text, '잰 값과 기준. 재지 못한 값은 어긋난 것으로 본다') })),
+        limits: object({ baseline_accuracy: number, tokens_delta: number, latency_delta: number }, '이 값보다 작아야 맞는다. 같으면 어긋난다'),
+        not_checked: described(list(oneOf(['pilot_passed'])), '서버가 판정하지 않는 조건 — 나머지가 모두 맞아도 봉인을 열 수 있다는 뜻이 아니다. 평가 명령의 --stage check-open-conditions 가 본다'),
+    }, '이 탐색으로 지금 봉인을 열 조건이 맞는가 — 마지막으로 끝낸 탐색에만 있고, 봉인 평가가 하나라도 있으면 없다'),
+};
+const evaluation = { ...evaluationFields, properties: { ...(evaluationFields.properties as object), ...pilotFindings } };
 
 const gate = object({
     verdict: oneOf(V.verdicts), judged_at: time, version: count,

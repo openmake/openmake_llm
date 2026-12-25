@@ -7896,6 +7896,112 @@
                                 "items": {
                                   "type": "string"
                                 }
+                              },
+                              "headroom": {
+                                "type": "object",
+                                "required": [
+                                  "cases",
+                                  "fixable_cases",
+                                  "baseline_accuracy",
+                                  "needed_net_fixes",
+                                  "reason"
+                                ],
+                                "properties": {
+                                  "cases": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "description": "점수를 낸 케이스 수(안전 제외)"
+                                  },
+                                  "fixable_cases": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "description": "기준이 한 번이라도 틀린 케이스 수 — 고친 케이스는 이보다 많을 수 없다"
+                                  },
+                                  "baseline_accuracy": {
+                                    "type": "number",
+                                    "description": "기준 쪽의 케이스별 통과 비율의 평균(0~1)"
+                                  },
+                                  "needed_net_fixes": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "description": "탐색을 통과하는 데 필요한 순고침 수"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "nullable": true,
+                                    "description": "이번에 잰 것으로는 어떤 글도 통과할 수 없었으면 그 까닭, 아니면 null"
+                                  }
+                                },
+                                "description": "탐색의 고칠 여지 — 끝낸 탐색에만 있다. 알림일 뿐이고 통과 조건이 아니다"
+                              },
+                              "opening": {
+                                "type": "object",
+                                "required": [
+                                  "conditions",
+                                  "limits",
+                                  "not_checked"
+                                ],
+                                "properties": {
+                                  "conditions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "required": [
+                                        "id",
+                                        "met",
+                                        "detail"
+                                      ],
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "enum": [
+                                            "baseline_accuracy",
+                                            "cost_growth",
+                                            "ring0"
+                                          ]
+                                        },
+                                        "met": {
+                                          "type": "boolean"
+                                        },
+                                        "detail": {
+                                          "type": "string",
+                                          "description": "잰 값과 기준. 재지 못한 값은 어긋난 것으로 본다"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "limits": {
+                                    "type": "object",
+                                    "required": [
+                                      "baseline_accuracy",
+                                      "tokens_delta",
+                                      "latency_delta"
+                                    ],
+                                    "properties": {
+                                      "baseline_accuracy": {
+                                        "type": "number"
+                                      },
+                                      "tokens_delta": {
+                                        "type": "number"
+                                      },
+                                      "latency_delta": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "description": "이 값보다 작아야 맞는다. 같으면 어긋난다"
+                                  },
+                                  "not_checked": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "pilot_passed"
+                                      ]
+                                    },
+                                    "description": "서버가 판정하지 않는 조건 — 나머지가 모두 맞아도 봉인을 열 수 있다는 뜻이 아니다. 평가 명령의 --stage check-open-conditions 가 본다"
+                                  }
+                                },
+                                "description": "이 탐색으로 지금 봉인을 열 조건이 맞는가 — 마지막으로 끝낸 탐색에만 있고, 봉인 평가가 하나라도 있으면 없다"
                               }
                             }
                           }
