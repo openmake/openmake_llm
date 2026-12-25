@@ -18,7 +18,7 @@ export interface CodeTranslator<V> {
   has(key: string): boolean;
 }
 
-/** `usable` — 한국어 화면에서 서버의 글을 그대로 쓸 만한지 */
+/** `usable` — 한국어 화면에서 서버의 글을 그대로 쓸 만한지. 기본은 문장일 때다 */
 export function serverOrTranslated<V>(
   t: CodeTranslator<V>, locale: string, { code, message }: { code: string | null; message: string }, values: V, usable: RegExp = SERVER_SENTENCE_RE,
 ): string {

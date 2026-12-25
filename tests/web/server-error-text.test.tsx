@@ -81,14 +81,21 @@ test('아는 코드는 화면 언어로 옮기고, 한국어 화면이거나 모
   assert.deepEqual(await texts('ko', ...errors), [known.message, general.message, later.message, '서버 오류', wrapped.message, '화면이 던진 오류', '대체 글']);
   // 앞단 프록시의 오류 화면처럼 응답에 글이 없으면 웹이 지은 글이 나간다 — 어느 언어에서나 옮긴다
   for (const locale of LOCALES) {
-    const [empty, legacy] = await texts(locale, responseError(502, null), responseError(403, { message: '허용하지 않습니다' }));
-    assert.equal(empty, messages[locale].serverErrors.codes.REQUEST_FAILED.replace('{status}', '502'));
+    const [empty, legacy, absent] = await texts(locale, responseError(502, null), responseError(403, { message: '허용하지 않습니다' }), responseError(404, null));
+    const said = messages[locale].serverErrors.codes.REQUEST_FAILED.split('{status}')[0];
+    assert.ok(empty!.startsWith(`${said}502`) && absent!.startsWith(`${said}404`), `${empty} / ${absent}`);
+    // 다시 해 보라는 말은 서버의 일(5xx)일 때만 한다
+    assert.ok(empty!.length > absent!.length + 5, `${empty} / ${absent}`);
     assert.equal(legacy, '허용하지 않습니다');
   }
   // 옮길 수 없는 까닭이 함께 와도 코드의 글을 잃지 않는다
   assert.deepEqual(await texts('en', refused('FOLDER_NOT_FOUND', known.message, { reason: 'LATER_REASON' }, 404)), [messages.en.serverErrors.codes.FOLDER_NOT_FOUND]);
-  // 한국어 화면이라도 서버의 글이 문장이 아니면(영어 원문·조각) 옮긴다
-  assert.deepEqual(await texts('ko', refused('RATE_LIMITED', 'Too many requests', undefined, 429)), [messages.ko.serverErrors.codes.RATE_LIMITED]);
+  // 한국어 화면이라도 외부 서비스의 영어 원문은 옮기고, 자리의 이름처럼 문구에 없는 값이 든 서버의 글은 조각이라도 그대로 보인다
+  const slot = "배정할 수 없는 슬롯: 'x' (허용: chat, vision)";
+  assert.deepEqual(await texts('ko', refused('AUTHENTICATION_ERROR', 'Unauthenticated', undefined, 401), refused('SLOT_NOT_ASSIGNABLE', slot)), [messages.ko.serverErrors.codes.AUTHENTICATION_ERROR, slot]);
+  // 여러 한도가 함께 쓰는 코드는 옮기지 않는다 — 어느 한도인지가 서버의 글에만 있다
+  const limits = [refused('RATE_LIMITED', '월간 스킬 생성 한도를 초과했습니다.', undefined, 429), refused('PAYLOAD_TOO_LARGE', '10MB 까지 올릴 수 있습니다', undefined, 413)];
+  assert.deepEqual(await texts('en', ...limits), limits.map((e) => e.message));
 });
 
 test('모델을 배정하지 못한 까닭은 누가 고칠지에 따라 글이 다르다', async () => {
@@ -124,6 +131,11 @@ test('갈래가 맞지 않으면 무엇을 받는 자리인지 알리고, 서버
   assert.equal(later, none);
 });
 
+test('걸린 시간을 모르면 0초라고 하지 않는다', async () => {
+  const [known, unknown] = await texts('en', refused('MODEL_TIMEOUT', '원문', { timeoutSeconds: 20 }), refused('MODEL_TIMEOUT', '원문'));
+  assert.ok(known!.startsWith("The model didn't respond within 20 seconds,") && unknown!.startsWith("The model didn't respond in time,"), `${known} / ${unknown}`);
+});
+
 test('다섯 언어의 문구는 어떤 값이 와도 그려지고, 다른 언어에 한국어가 섞이지 않는다', async () => {
   const reasons: Record<ModelAssignmentRefusalReason, true> = {
     CAPABILITY_UNASSIGNED: true, CAPABILITY_DISABLED: true, CAPABILITY_PROVIDER_UNKNOWN: true, CAPABILITY_PROVIDER_NOT_GATEWAY: true, CAPABILITY_KEY_MISSING: true,
@@ -136,7 +148,9 @@ test('다섯 언어의 문구는 어떤 값이 와도 그려지고, 다른 언�
   const details = [{}, { provider: 'chatgpt', keyOwner: 'server', oauth: true, timeoutSeconds: 20, acceptedKinds: ['chat', 'capability'] }, { provider: 'openrouter', keyOwner: 'user', modelKind: 'capability', acceptedKinds: ['embedding'] }, ...QUOTA_TYPES.map((quotaType) => ({ quotaType, retryAfter: 90 })),
     { limit: 1, minAge: 14, minLength: 8, rules: ['length', 'uppercase', 'lowercase', 'digit', 'special'], retryAfter: 200_000 },
     { limit: 50, fields: [{ field: 'items.0.name', issue: 'too_small', minimum: 1 }, { field: 'maxTurns', issue: 'too_big', maximum: 50 }, { field: 'kind', issue: 'invalid_value' }] },
-    { fields: 'not a list', rules: 'length', retryAfter: 'soon', limit: null, minAge: '14' }];
+    { fields: 'not a list', rules: 'length', retryAfter: 'soon', limit: null, minAge: '14' },
+    // 다른 까닭이 같은 이름으로 다른 모양의 값을 실어도 던지지 않는다
+    { provider: { id: 'x' }, keyOwner: 1, acceptedKinds: 'chat', modelKind: ['chat'], timeoutSeconds: '20' }];
   for (const locale of LOCALES) {
     const shown = await texts(locale, ...codes.flatMap((code) => details.map((d) => refused(code, 'raw', d))));
     for (const [i, text] of shown.entries()) {
@@ -195,14 +209,16 @@ test('배정 자리에 실린 까닭과 쓸 수 없는 모델의 까닭도 옮�
   assert.ok(picker.includes(`m (${messages.ja.modelUnavailable.unreachable})`), picker);
   const badge = () => [...document.querySelectorAll('[title]')].map((e) => e.getAttribute('title')).join();
   const gateway = { ok: true, defaultModel: '', models: [{ name: 'm', upstream: null, mode: null, local: true, isDefault: false, ...down, unavailableCode: 'license' }] };
-  assert.equal(await show('zh', <GatewayModelsCard />, { '/api/admin/gateway/models': gateway }, badge), messages.zh.modelUnavailable.license);
+  assert.equal(await show('zh', <GatewayModelsCard />, { '/api/admin/gateway/models': gateway }, badge), `${messages.zh.modelUnavailable.license} — proxy 카탈로그 미등록`);
+  const later = { ...gateway, models: [{ ...gateway.models[0], unavailableCode: 'later' }] };
+  assert.equal(await show('zh', <GatewayModelsCard />, { '/api/admin/gateway/models': later }, badge), 'proxy 카탈로그 미등록');
 });
 
-test('게이트웨이를 읽지 못한 까닭을 옮기고, 모르는 코드면 서버의 글을 보인다', async () => {
+test('게이트웨이를 읽지 못한 까닭을 옮기되 서버의 진단을 뒤에 남기고, 모르는 코드면 서버의 글을 보인다', async () => {
   const card = (over: Record<string, unknown>) => show('de', <GatewayModelsCard />, { '/api/admin/gateway/models': { ok: false, defaultModel: '', models: [], reason: '연결 실패', ...over } });
   const { failure, unreachable } = messages.de.adminGatewayModels;
-  assert.ok((await card({ reasonCode: 'http_error', httpStatus: 503 })).includes(failure.http_error.replace('{status}', '503')));
-  assert.ok((await card({ reasonCode: 'timeout' })).includes(failure.timeout));
+  assert.ok((await card({ reasonCode: 'http_error', httpStatus: 503 })).includes(`${failure.http_error.replace('{status}', '503')} (연결 실패)`));
+  assert.ok((await card({ reasonCode: 'timeout' })).includes(`${failure.timeout} (연결 실패)`));
   for (const over of [{}, { reasonCode: 'later' }]) assert.ok((await card(over)).includes(unreachable.replace('{reason}', '연결 실패')));
 });
 

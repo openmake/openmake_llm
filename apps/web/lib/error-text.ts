@@ -20,6 +20,9 @@ function isServerResponse(e: Error): boolean {
   return e instanceof ApiError || typeof (e as { status?: unknown }).status === "number";
 }
 
+/** 서버에 닿지 못한 요청인지 — 브라우저의 원문으로 안다 */
+const isNetworkFailure = (e: Error): boolean => localizeNetworkFailureText(e.message, "") !== e.message;
+
 /**
  * `e instanceof Error ? e.message : fallback` 과 같되, 서버에 닿지 못한 요청의 브라우저 원문만 `networkFailure` 로 바꾼다.
  * `serverText` 를 주면 서버가 응답한 오류의 글을 그것으로 만든다.
@@ -42,4 +45,13 @@ export function useErrorText(): ErrorTextFn {
   const networkFailure = useTranslations("toast")("networkFailure");
   const serverText = useServerText().ofError;
   return useCallback((e: unknown, fallback: string) => errorText(e, fallback, networkFailure, serverText), [networkFailure, serverText]);
+}
+
+/**
+ * 요청 하나를 보내는 양식의 오류 글 — 서버가 거절했거나 닿지 못한 것만 까닭을 말하고, 그 밖의 오류(코드의 `TypeError` 등)는 화면의 글(`fallback`)을 보인다.
+ * 화면이 제 글로 오류를 던지는 자리에서는 쓰지 않는다 — 그 글이 사라진다.
+ */
+export function useRequestErrorText(): ErrorTextFn {
+  const errorText = useErrorText();
+  return useCallback((e: unknown, fallback: string) => (e instanceof Error && (isServerResponse(e) || isNetworkFailure(e)) ? errorText(e, fallback) : fallback), [errorText]);
 }

@@ -138,7 +138,7 @@ test('multipart 경로 — 서버가 글 없이 실패하면 상태와 함께 �
       await h.attach(h.file('표.xlsx', 'PK', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));
       await h.type('첨부 표 정리');
       await h.send();
-      const shown = ko.serverErrors.codes.REQUEST_FAILED.replace('{status}', '502');
+      const shown = ko.serverErrors.codes.REQUEST_FAILED.split('{status}')[0] + '502';
       await h.view.until(() => history().some((m) => m.content.includes(shown)), '실패한 까닭이 대화에 남는다');
     }, serverOn, { beforeRender: (w) => { globalThis.FormData = w.FormData as unknown as typeof FormData; } });
   } finally {

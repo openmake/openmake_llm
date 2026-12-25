@@ -8,7 +8,7 @@
 import { useCallback } from "react";
 import { useTranslations } from "next-intl";
 import type { ApiErrorReason, InvalidField } from "@openmake/shared-types";
-import { useErrorText } from "@/lib/error-text";
+import { useRequestErrorText } from "@/lib/error-text";
 import { serverErrorReason } from "@/lib/server-error-text";
 
 /** 칸의 갈래 — 형식이 틀렸을 때 무엇을 넣으라고 할지 정한다 */
@@ -31,7 +31,7 @@ export interface FormErrors<F extends string> {
 export const NO_FORM_ERRORS = { banner: null, fields: {} };
 
 export function useFormErrors<F extends string>(form: FormShape<F>): (e: unknown, fallback: string) => FormErrors<F> {
-  const errorText = useErrorText();
+  const errorText = useRequestErrorText();
   const t = useTranslations("serverErrors.field");
   return useCallback((e: unknown, fallback: string): FormErrors<F> => {
     const { reason, fields: invalid } = serverErrorReason(e);
