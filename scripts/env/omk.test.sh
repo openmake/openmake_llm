@@ -306,6 +306,12 @@ eq "litellm config: 임베딩 주·예비"      "$(bge_in "$BG1" "$BG2")" "BGE_V
 eq "litellm config: 임베딩 주만"         "$(bge_in "$BG1")" "BGE_VLLM_API_BASE|$((RN + 1))"
 eq "litellm config: 임베딩 예비만"       "$(bge_in "$BG2" 'BGE_VLLM_API_BASE=')" "BGE_STANDBY_API_BASE|$((RN + 1))"
 eq "litellm config: 임베딩 주소가 없으면 항목도 없다" "$(bge_in '')|$(grep -c 'BGE_' "$LX/out.yaml")" "|$RN|0"
+# 값이 있는지는 시작 스크립트(셸)와 같게 본다 — 빈 값을 있다고 보면 죽은 주소의 항목이 목록에 오른다.
+eq "litellm config: 빈칸·메모뿐인 값은 없는 값" "$(bge_in 'BGE_VLLM_API_BASE=   ' 'BGE_STANDBY_API_BASE= # 나중에')" "|$RN"
+eq "litellm config: export 로 적은 값도 있는 값" "$(bge_in "export $BG1" "$BG2   # 다른 기기")" "BGE_VLLM_API_BASE,BGE_STANDBY_API_BASE|$((RN + 2))"
+# 만들다 멈춰도(awk 실패) 쓰던 config 는 잘리지 않는다
+printf '%s\n' "$BG1" > "$LX/l.env"; printf 'previous\n' > "$LX/out.yaml"; ( awk() { command awk "$@" | head -3; return 1; }; litellm_render_config "$RC" "$LX/l.env" "$LX/out.yaml" ) >/dev/null 2>&1; rc=$?
+eq "litellm config: 렌더가 도중에 멈추면 기존 config 그대로" "$([[ $rc -ne 0 ]] && echo fail || echo ok)|$(cat "$LX/out.yaml")|$(ls "$LX"/out.yaml* | wc -l | tr -d ' ')" "fail|previous|1"
 eq "litellm config: 업스트림 항목과 함께여도 같다" "$(bge_in 'OMK_UPSTREAM_MODEL=qwen3.5:397b-cloud' "$BG1")" "BGE_VLLM_API_BASE|$((RN + 2))"
 printf 'OMK_DGX_MODEL=chat-next-32b\n' > "$LX/l.env"; litellm_render_config "$RC" "$LX/l.env" "$LX/out.yaml" >/dev/null
 eq "litellm config: DGX 정식 항목 + 호환 라우트" \
@@ -363,6 +369,9 @@ eq "litellm start: 업스트림 env 가 없어도 config 가 읽는 값이 모�
 eq "litellm start: 임베딩 주소가 없으면 환경의 config 에 항목이 없다" "$(grep -c 'model_name: bge-m3' "$RL/litellm.config.yaml")" "0"
 dotenv_set "$RL/litellm.env" BGE_VLLM_API_BASE http://127.0.0.1:18791/v1
 litellm_rerender rt "$RT"; eq "litellm start: 손으로 적은 주소는 'env start' 가 config 에 넣는다" "$(grep -c 'model_name: bge-m3' "$RL/litellm.config.yaml")" "1"
+# 'env start' 의 다시 만들기가 실패해도 뒤의 게이트웨이 시작까지 간다 — 앱만 뜬 채 끝나지 않는다
+S1="$(cat "$RL/litellm.config.yaml")"; eq "litellm start: 다시 만들지 못하면 경고하고 기존 config 로 계속한다" \
+   "$( ( dgx_lib_require() { die "라이브러리 없음"; }; litellm_rerender rt "$RT" >/dev/null 2>"$TMP/rr.err"; echo "계속" ) )|$([[ "$(cat "$RL/litellm.config.yaml")" == "$S1" ]] && echo same)" "계속|same"
 ( litellm_pm2_start() { return 0; }; curl() { printf 200; }; litellm_ensure "$RT" rt >/dev/null 2>&1 ); rc=$?
 eq "litellm start: 손으로 적은 임베딩 주소는 update 뒤에도 그대로 쓴다" "$rc|$(rt_missing)|$(sed -n 's/^BGE_VLLM_API_BASE=//p' "$RL/seen")" "0||http://127.0.0.1:18791/v1"
 # 앱 .env 의 LLM_GATEWAY_PROVIDERS — 키가 없으면 config wildcard 로 채우고, 적힌 값(빈값 포함)은 그대로.

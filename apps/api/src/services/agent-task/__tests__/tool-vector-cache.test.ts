@@ -29,6 +29,7 @@ const TARGET = {
     capability: 'text.embed', fullId: 'openai:emb', providerId: 'openai', model: 'openai/emb', baseUrl: 'http://gw.test',
     endpoint: '/v1/embeddings', headers: {}, params: {}, source: 'user', costOwner: 'user', transport: 'gateway',
 };
+const LOCAL = { ...TARGET, fullId: 'local-llm:emb', providerId: 'local-llm', model: 'emb', costOwner: 'local', source: 'global' };
 const tool = (name: string, description = name) => ({ type: 'function', function: { name, description, parameters: {} } });
 const tools = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => tool(`${prefix}::t${i}`));
 /** 목표와 뜻이 맞는 도구 하나 — 낱말은 겹치지 않아 키워드로는 고르지 못한다. 목록의 맨 뒤라 마지막 묶음에 든다 */
@@ -76,7 +77,7 @@ const toolTexts = (): string[] => sent.flat().filter((text) => text !== GOAL);
 /** 두 번 넘게 나간 도구 글 — 있으면 비용을 두 번 낸 것이다 */
 const repeats = (): string[] => { const all = toolTexts(); return all.filter((text, i) => all.indexOf(text) !== i); };
 const fillCalls = (): number => sent.filter((input) => input[0] !== GOAL).length;
-const set = (key: 'DYNAMIC_TOOLS_MODE' | 'DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS' | 'DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS' | 'DYNAMIC_TOOLS_EMBED_BATCH_TIMEOUT_MS', value: unknown): void => {
+const set = (key: 'DYNAMIC_TOOLS_MODE' | 'DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS' | 'DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS' | 'DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS_LOCAL' | 'DYNAMIC_TOOLS_EMBED_BATCH_TIMEOUT_MS', value: unknown): void => {
     jest.replaceProperty(AGENT_TASK_LIMITS, key, value as never);
 };
 
@@ -303,19 +304,42 @@ describe('하루 호출 예산', () => {
         expect(sent).toHaveLength(3);
     });
 
-    it('서버가 가진 모델은 한도 없이 채운다 — 막히면 쉬는 것은 같다', async () => {
-        resolveMock.mockResolvedValue({ ...TARGET, fullId: 'local-llm:emb', providerId: 'local-llm', model: 'emb', costOwner: 'local', source: 'global' });
+    it('서버가 가진 모델은 따로 둔 큰 한도까지 채운다 — 막히면 쉬는 것은 같다', async () => {
+        resolveMock.mockResolvedValue(LOCAL);
+        set('DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS_LOCAL', 9);
         set('DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS', 1);
         expect((await pick([...tools('a', 199), CALENDAR])).names).toEqual(['cal::create_event']); // 4묶음
         for (let i = 0; i < 3; i++) await pick([tool('x::now', `지금은 ${i}시다`)]);
         expect(fillCalls()).toBe(7);
         expect(logs('warn')).toEqual([]);
 
-        failAt = () => new HttpCallError('HTTP 429', 429);
+        failAt = () => new HttpCallError('HTTP 404', 404);
         await pick(tools('b', 10));
         const calls = sent.length;
         await pick(tools('c', 10));
         expect(sent.length).toBe(calls);
+    });
+
+    it('서버가 가진 모델도 한도를 넘으면 부르지 않고, 어느 설정인지 적는다', async () => {
+        resolveMock.mockResolvedValue(LOCAL);
+        set('DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS_LOCAL', 3);
+        for (let i = 0; i < 2; i++) expect((await pick([...tools('a', 199), CALENDAR])).names).toEqual([]); // 4묶음
+        expect(sent).toEqual([]);
+        expect(logs('warn')).toEqual([expect.stringContaining('AGENT_TASK_DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS_LOCAL')]);
+    });
+
+    it('한 사용자는 모델을 바꿔 가며 채워도 자리를 하나만 쓴다 — 다른 사용자가 기다리지 않는다', async () => {
+        batchMs = 5000;
+        await pick(tools('a', 10), 'u1');
+        resolveMock.mockResolvedValue({ ...TARGET, fullId: 'openai:emb2', model: 'openai/emb2' });
+        await pick(tools('b', 10), 'u1'); // 앞의 채우기가 끝나기를 기다린다
+        expect(running).toBe(1);
+        void start(tools('c', 10), 'u2');
+        await pass(0);
+        expect(running).toBe(2);
+        expect(toolTexts().some((text) => text.startsWith('b::'))).toBe(false);
+        await pass(15_000);
+        expect(toolTexts().filter((text) => text.startsWith('b::'))).toHaveLength(10);
     });
 
     it('막힌 모델이라 부르지 않은 것은 세지 않는다', async () => {

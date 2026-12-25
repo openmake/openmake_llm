@@ -49,7 +49,8 @@ export const EXPLICIT_DISABLED_REASON = 'explicit disabled';
  * ⚠️ capability 모델은 **프로브 ping 대상이 아니다**: 호출 한 번이 곧 생성 작업이라
  * (ACE-Step 은 ping 1회 = 곡 1개) 주기 프로브가 GPU 작업을 만들어 버린다.
  */
-export type LocalModelRole = 'chat' | 'embedding' | 'capability';
+export const LOCAL_MODEL_ROLES = ['chat', 'embedding', 'capability'] as const;
+export type LocalModelRole = (typeof LOCAL_MODEL_ROLES)[number];
 
 export interface LocalModelEntry {
     /** model ID — proxy 가 라우팅 key 로 사용 (LLM_BASE_URL 의 body.model 필드) */
@@ -358,7 +359,7 @@ async function pingEmbeddingModel(
     apiKey: string | undefined,
     modelId: string,
     timeoutMs: number,
-): Promise<{ ok: boolean; reason?: string }> {
+): Promise<{ ok: boolean; reason?: string; timedOut?: boolean }> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -373,7 +374,7 @@ async function pingEmbeddingModel(
         }
         return { ok: true };
     } catch (e) {
-        return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+        return { ok: false, reason: e instanceof Error ? e.message : String(e), timedOut: controller.signal.aborted };
     } finally {
         clearTimeout(timer);
     }
@@ -498,14 +499,20 @@ export async function probeLocalModelAvailability(
 
     const available: string[] = [];
     const missing: string[] = [];
+    const settle = (model: LocalModelEntry, r: { ok: boolean; reason?: string }): void => {
+        model.available = r.ok;
+        model.unavailableReason = r.ok ? undefined : r.reason || 'unknown';
+    };
     for (const { model, result } of pingResults) {
-        if (result.ok) {
-            model.available = true;
-            model.unavailableReason = undefined;
-            available.push(model.id);
-        } else {
-            model.available = false;
-            model.unavailableReason = result.reason || 'unknown';
+        if ('timedOut' in result && result.timedOut) {
+            // 주 임베딩 서버가 멈춰도 게이트웨이가 예비로 답할 수 있다 — 지금 값은 두고 예비까지 기다려 정한다
+            void pingEmbeddingModel(llmBaseUrl, apiKey, model.id, MODEL_PROBE.EMBED_STANDBY_TIMEOUT_MS).then((r) => settle(model, r));
+            missing.push(`${model.id} (아직 답 없음 — 더 기다린다)`);
+            continue;
+        }
+        settle(model, result);
+        if (result.ok) available.push(model.id);
+        else {
             missing.push(`${model.id} (${result.reason})`);
         }
     }

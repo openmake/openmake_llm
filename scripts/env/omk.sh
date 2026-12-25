@@ -1400,8 +1400,10 @@ litellm_pm2_start() { # $1=env
 # upstream 을 새 이름으로 바꾼다 — 옛 대화는 옛 이름으로 계속 불리고, 앱 발견은 같은 upstream 을 정식 이름 하나로 접는다.
 # `# omk:only-if-env <이름>` 줄이 붙은 항목(빈 줄까지)은 그 값이 litellm.env 에 있을 때만 넣는다 — 주소가 없는 모델을 목록에 올리지 않는다.
 litellm_absent_envs() { # $1=레포 config $2=litellm.env → 조건에 쓰였는데 값이 없는 이름 — 앞뒤로 빈칸
-    local n; printf ' '
-    for n in $(sed -nE 's/^[[:space:]]*# omk:only-if-env ([A-Z][A-Z0-9_]*)[[:space:]]*$/\1/p' "$1"); do [[ -n "$(dotenv_get "$2" "$n")" ]] || printf '%s ' "$n"; done
+    # 값은 시작 스크립트처럼 셸로 읽는다 — 손으로 적은 `KEY= # 메모` 는 빈 값이고 `export KEY=…` 는 있는 값이다.
+    # shellcheck disable=SC2016,SC2046  # 안쪽 셸이 푼다 · 이름에는 빈칸이 없다
+    env -i PATH="$PATH" HOME="$HOME" bash -c 'set -a; . "$1" >/dev/null 2>&1; shift; printf " "; for n; do [[ -n "${!n:-}" ]] || printf "%s " "$n"; done' _ "$2" \
+        $(sed -nE 's/^[[:space:]]*# omk:only-if-env ([A-Z][A-Z0-9_]*)[[:space:]]*$/\1/p' "$1")
 }
 litellm_render_config() { # $1=레포 config $2=litellm.env $3=출력
     local model dgx why; model="$(dotenv_get "$2" OMK_UPSTREAM_MODEL)"; dgx="$(dotenv_get "$2" OMK_DGX_MODEL)"
@@ -1437,14 +1439,15 @@ litellm_render_config() { # $1=레포 config $2=litellm.env $3=출력
                 print "      api_base: os.environ/QWEN_VLLM_API_BASE"
                 print "      api_key: os.environ/VLLM_API_KEY"
             }
-            done = 1 }' "$1" > "$3"
+            done = 1 }' "$1" > "$3.tmp" && mv "$3.tmp" "$3" && return 0
+    rm -f "$3.tmp"; return 1   # 만들다 멈춰도 쓰던 config 는 그대로다
 }
 # 손으로 고친 litellm.env 를 config 사본에 반영한다('env start') — 넣는 항목이 값의 유무에 달렸다. 실패하면 기존 사본을 그대로 쓴다.
 litellm_rerender() { # $1=env $2=llm dir
     local d src; d="$(litellm_dir "$1")"; src="$2/scripts/vllm/litellm.config.yaml"
     [[ -x "$d/start_litellm.sh" && -f "$d/litellm.env" && -f "$src" ]] || return 0
-    dgx_lib_require "$2"
-    litellm_render_config "$src" "$d/litellm.env" "$d/litellm.config.yaml" || log_warn "LiteLLM config 를 다시 만들지 못했습니다 — 기존 것을 그대로 씁니다"
+    # 앱은 이미 떠 있다 — 라이브러리가 없어도(die) 여기서 끝내지 않고 게이트웨이를 기존 config 로 띄운다
+    ( dgx_lib_require "$2"; litellm_render_config "$src" "$d/litellm.env" "$d/litellm.config.yaml" ) || log_warn "LiteLLM config 를 다시 만들지 못했습니다 — 기존 것을 그대로 씁니다"
 }
 # LiteLLM 은 python >= 3.10 이 필요하다. 예약 실행(PM2)의 PATH 에는 ~/.local/bin 이 없어 uv 를 못 찾고 macOS 의
 # /usr/bin/python3(3.9)로 venv 를 만들어 설치가 실패했다 — uv 는 흔한 위치까지 찾고, 없으면 3.10 이상인 python 만 쓴다.

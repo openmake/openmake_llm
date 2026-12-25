@@ -23,6 +23,15 @@ describe('slotKindReason', () => {
             await expect(putAssignment({ scope: 'u1', slotId, admin: false, model: `local-llm:${model}` })).rejects.toMatchObject({ statusCode: 400, code: 'MODEL_KIND_MISMATCH' });
         }
     });
+    it('임베딩 자리에는 서버의 목록에 있는 것만 — 공급자를 잘못 적은 글이 서버 모델로 저장되지 않는다', async () => {
+        expect(slotKindReason('text.embed', 'local-llm:bge-m3')).toBeNull();
+        for (const model of ['gemini/gemini-embedding-001', 'local-llm:bge-m4']) {
+            expect(slotKindReason('text.embed', model)).toContain('모델 목록에 없습니다');
+            await expect(putAssignment({ scope: 'u1', slotId: 'text.embed', admin: false, model })).rejects.toMatchObject({ statusCode: 400, code: 'MODEL_KIND_MISMATCH' });
+        }
+        expect(slotKindReason('text.embed', 'gemini:gemini-embedding-001')).toBeNull();
+        expect(slotKindReason('planner', 'local-llm:unknown')).toBeNull(); // 다른 자리는 전처럼 모르면 지나간다
+    });
     it('외부 모델·모르는 슬롯은 판단하지 않는다(null)', () => {
         expect(slotKindReason('planner', 'hasa:nemotron-super-120b')).toBeNull();
         expect(slotKindReason('no-such-slot', 'local-llm:bge-m3')).toBeNull();
