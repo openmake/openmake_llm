@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 const ROOT = process.cwd(); // run-tests.mjs 가 저장소 루트를 cwd 로 준다
-const API = join(ROOT, 'apps/api/src');
-const read = (rel: string) => readFileSync(join(API, rel), 'utf8');
+// 서버 파일은 저장소 경로를 그대로 적는다 — scripts/ci/web-tests-needed.mjs 가 이것을 보고, 그 파일을 바꾼 PR 에서 웹 시험을 돌린다
+const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -29,16 +29,16 @@ function tableKeys(source: string, name: string): string[] {
 const NOT_A_FAILURE = /_FILE_(?:NOT_FOUND|TOO_LARGE)$|^INTERNAL_BUNDLE_(?:UNSUPPORTED|TOO_MANY_ENTRIES)$|^INVALID_OCI_REFERENCE$/;
 
 const codes = new Set([
-  ...tableKeys(read('errors/install.error.ts'), 'INSTALL_ERROR_STATUS'),
-  ...tableKeys(read('config/install-address.ts'), 'ADDRESS_MESSAGES'),
-  ...tableKeys(read('addons/mcp-runtime/sign-in-error.ts'), 'SIGN_IN_MESSAGES'),
+  ...tableKeys(read('apps/api/src/errors/install.error.ts'), 'INSTALL_ERROR_STATUS'),
+  ...tableKeys(read('apps/api/src/config/install-address.ts'), 'ADDRESS_MESSAGES'),
+  ...tableKeys(read('apps/api/src/addons/mcp-runtime/sign-in-error.ts'), 'SIGN_IN_MESSAGES'),
   'MCP_CONNECT_FAILED',
-  ...[read('errors/install.error.ts'), ...sources(join(API, 'install'))]
+  ...[read('apps/api/src/errors/install.error.ts'), ...sources(join(ROOT, 'apps/api/src/install'))]
     .flatMap((s) => [...s.matchAll(/new InstallError\(\s*'([A-Z][A-Z0-9_]+)'/g)].map((m) => m[1])),
   // 계획의 안내와 막힌 사유 — NOTICE 는 코드 없이 글로 남은 안내다
-  ...sources(join(API, 'install')).flatMap((s) => [...s.matchAll(/\bcode: '([A-Z][A-Z0-9_]+)'/g)].map((m) => m[1])).filter((c) => c !== 'NOTICE'),
+  ...sources(join(ROOT, 'apps/api/src/install')).flatMap((s) => [...s.matchAll(/\bcode: '([A-Z][A-Z0-9_]+)'/g)].map((m) => m[1])).filter((c) => c !== 'NOTICE'),
   // 원본을 읽는 계층은 `CODE: 사유` 문자열 오류를 던진다
-  ...sources(join(API, 'agents/git-ingest'))
+  ...sources(join(ROOT, 'apps/api/src/agents/git-ingest'))
     .flatMap((s) => [...s.matchAll(/new Error\(\s*['`]([A-Z][A-Z0-9_]+):/g)].map((m) => m[1]))
     .filter((c) => !NOT_A_FAILURE.test(c)),
 ]);
@@ -52,7 +52,7 @@ for (const locale of ['ko', 'en', 'ja', 'zh', 'de']) {
 }
 
 /** 연결 실패 사유 — 설치 결과와 커넥터 화면이 같은 문구를 쓴다 */
-const reasons = [.../type McpConnectErrorCode =([\s\S]*?);/.exec(read('config/mcp-connect-errors.ts'))![1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+const reasons = [.../type McpConnectErrorCode =([\s\S]*?);/.exec(read('apps/api/src/config/mcp-connect-errors.ts'))![1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
 
 for (const locale of ['ko', 'en', 'ja', 'zh', 'de']) {
   test(`연결 실패 사유의 문구 — ${locale}`, () => {
