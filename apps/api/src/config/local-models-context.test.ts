@@ -64,5 +64,24 @@ describe('local model context discovery', () => {
             headers: { Authorization: 'Bearer direct-key' },
         }));
         expect(requestedLimits.includes(99_999_999)).toBe(legacyProbe);
+        expect((await import('./model-pool')).knownContext(MODEL)).toBe(expected);
+    });
+
+    it('밖에는 운영자가 적었거나 잰 값만 알린다 — 코드의 기본 카탈로그 값은 짐작이라 모르는 것으로 본다', async () => {
+        const known = async (env: Record<string, string>, id = MODEL) => {
+            jest.resetModules();
+            delete process.env.LLM_LOCAL_MODELS_JSON;
+            delete process.env.LLM_POOL_DEFAULT_CTX;
+            Object.assign(process.env, env);
+            const pool = await import('./model-pool');
+            return { known: pool.knownContext(id), used: pool.resolveEffectiveContext(id) > 0 };
+        };
+        expect(await known({})).toEqual({ known: undefined, used: true });
+        expect((await known({ LLM_LOCAL_MODELS_JSON: 'not json' })).known).toBeUndefined();
+        expect((await known({ LLM_LOCAL_MODELS_JSON: JSON.stringify([model]) })).known).toBeUndefined();
+        const declared = { LLM_LOCAL_MODELS_JSON: JSON.stringify([{ ...model, contextLength: 65_536 }]) };
+        expect((await known(declared)).known).toBe(65_536);
+        expect((await known(declared, 'other-model')).known).toBeUndefined();
+        expect((await known({ ...declared, LLM_POOL_DEFAULT_CTX: '40000' })).known).toBe(40_000);
     });
 });
