@@ -38,6 +38,13 @@ describe('폴더에서 읽기', () => {
         expect(options.filter((option) => !cli.includes(`'${option}'`))).toEqual([]);
     });
 
+    it('악보 스킬은 읽은 뒤 초안 파일부터 만들고, 묻기와 정식 build 는 그 뒤다', () => {
+        const at = ['analyze_image` 로 본다', 'build --draft', '`ask_human` 으로 묻는다', 'python3 $S build --title'].map((text) => score.content.indexOf(text));
+        expect(at.every((i) => i > 0)).toBe(true);
+        expect([...at].sort((a, b) => a - b)).toEqual(at);
+        expect(score.content).toContain('같은 그림을 다시 읽는 것은 한 번까지다');
+    });
+
     it('점 파일과 파이썬 캐시는 빼고, 이름이 없는 SKILL.md 는 알린다', () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bundled-'));
         try {

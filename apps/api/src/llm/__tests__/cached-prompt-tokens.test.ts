@@ -1,5 +1,5 @@
 /**
- * usage 에서 캐시 적중(cached) 프롬프트 토큰 읽기 — OpenAI·vLLM / Responses / Anthropic 형식.
+ * usage 에서 캐시 적중(cached) 프롬프트 토큰 읽기 — OpenAI·vLLM / Responses 형식.
  * 서버가 값을 주지 않으면 undefined 다(0 으로 꾸미지 않는다 — "안 줌"과 "적중 0"을 구분).
  */
 import { readCachedPromptTokens } from '../cached-prompt-tokens';
@@ -13,9 +13,14 @@ describe('readCachedPromptTokens', () => {
         expect(readCachedPromptTokens({ input_tokens: 100, input_tokens_details: { cached_tokens: 32 } })).toBe(32);
     });
 
-    it('Anthropic 형식 — cache_read_input_tokens (cache_creation_input_tokens 는 적중이 아니다)', () => {
-        expect(readCachedPromptTokens({ prompt_tokens: 100, cache_read_input_tokens: 80, cache_creation_input_tokens: 20 })).toBe(80);
-        expect(readCachedPromptTokens({ prompt_tokens: 100, cache_creation_input_tokens: 20 })).toBeUndefined();
+    it('Anthropic 형식만 오면 안 준 것으로 본다 — 입력 밖에서 센 값이라 입력 중 적중분이 아니다', () => {
+        expect(readCachedPromptTokens({ prompt_tokens: 100, cache_read_input_tokens: 5000, cache_creation_input_tokens: 20 })).toBeUndefined();
+        expect(readCachedPromptTokens({ input_tokens: 100, cache_read_input_tokens: 80 })).toBeUndefined();
+    });
+
+    it('그 호출의 입력보다 많으면 입력까지만', () => {
+        expect(readCachedPromptTokens({ prompt_tokens: 100, prompt_tokens_details: { cached_tokens: 5000 } })).toBe(100);
+        expect(readCachedPromptTokens({ input_tokens: 100, input_tokens_details: { cached_tokens: 5000 } })).toBe(100);
     });
 
     it('서버가 준 0 은 0 으로 둔다(적중 0)', () => {

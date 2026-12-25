@@ -26,6 +26,7 @@ jest.mock('../../config/runtime-limits', () => {
     const actual = jest.requireActual('../../config/runtime-limits');
     return { ...actual, AGENT_TASK_LIMITS: { ...actual.AGENT_TASK_LIMITS, FINAL_TURN_NUDGE_ENABLED: true } };
 });
+import { getAgentTaskDeliverFirstNudge } from '../../prompts/agent-task-prompt';
 import { loadChainContext, chainGateInput, finishAsContinued, finishIfAlreadyContinued, gateTurnWithContinuation, prepareSegmentWorkspace, segmentHasProgress, effectiveSegmentTimeoutMs } from './continuation-hook';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { AGENT_TASK_LONG_RUNNING } from '../../config/agent-task-long-running';
@@ -98,6 +99,15 @@ describe('gateTurnWithContinuation', () => {
     const freshFlags = () => ({ searchLimitNotified: false, browserLimitNotified: false, finalTurnNotified: false, approvalDegradeNotified: false });
     const seed = (): ChatMessage[] => [{ role: 'system', content: 's' }, { role: 'user', content: 'g' }, { role: 'user', content: `${HANDOFF_SUMMARY_MARKER} 메시지 0개를 정리` }];
 
+    it('산출 턴 안내 — 쓴 활성 시간의 비율을 게이트에 넘긴다(장기 실행이 아닌 작업)', async () => {
+        const noticesAt = async (activeMs: number): Promise<number> => {
+            const conversation = worked();
+            await gateTurnWithContinuation({ chain: null, model: 'm', cont: { ...cont, activeMs, segmentTimeoutMs: 10_000 }, gate: gateInput(1, conversation, freshFlags()) });
+            return conversation.filter((m) => m.content === getAgentTaskDeliverFirstNudge()).length;
+        };
+        expect(await noticesAt(5_499)).toBe(0);
+        expect(await noticesAt(5_500)).toBe(1);
+    });
     it('폭주 방지 — 세그먼트 첫 턴(시드뿐)에 컨텍스트 0.95 여도 이어가지 않고 경고만 남긴다', async () => {
         ratioMock.mockReturnValue(0.95);
         const r = await gateTurnWithContinuation({ chain: chain(), model: 'm', cont, gate: gateInput(0, seed(), freshFlags()) });

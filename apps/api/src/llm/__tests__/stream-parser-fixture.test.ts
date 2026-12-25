@@ -50,10 +50,12 @@ describe('streamChat — 정상 스트림', () => {
         expect(none.metrics).not.toHaveProperty('cached_prompt_tokens');
     });
 
-    it('비스트림 응답도 캐시 적중 토큰을 싣는다 — Anthropic 형식 포함', async () => {
+    it('비스트림 응답도 캐시 적중 토큰을 싣는다 — 입력 밖에서 센 값(Anthropic 형식)은 싣지 않는다', async () => {
         const body = (usage: Record<string, unknown>) => ({ kind: 'json' as const, body: { choices: [{ message: { content: '답' }, finish_reason: 'stop' }], usage } });
-        reply = () => body({ prompt_tokens: 70, completion_tokens: 3, cache_read_input_tokens: 50, cache_creation_input_tokens: 20 });
+        reply = () => body({ prompt_tokens: 70, completion_tokens: 3, prompt_tokens_details: { cached_tokens: 50 }, cache_read_input_tokens: 50 });
         expect((await nonStreamChat(client(), request)).metrics?.cached_prompt_tokens).toBe(50);
+        reply = () => body({ prompt_tokens: 70, completion_tokens: 3, cache_read_input_tokens: 50, cache_creation_input_tokens: 20 });
+        expect((await nonStreamChat(client(), request)).metrics).not.toHaveProperty('cached_prompt_tokens');
         reply = () => body({ prompt_tokens: 70, completion_tokens: 3 });
         expect((await nonStreamChat(client(), request)).metrics).not.toHaveProperty('cached_prompt_tokens');
     });
