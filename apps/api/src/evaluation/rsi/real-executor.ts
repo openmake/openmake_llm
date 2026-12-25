@@ -277,7 +277,7 @@ export async function createCaseRunner(opts: RealRunnerOptions): Promise<CaseRun
     };
 }
 
-/** 케이스 실행기 + 팔 조건 → 쌍 평가 실행기가 쓰는 모양. companions 는 계획(createPlan)에 준 것과 같아야 한다 */
+/** 케이스 실행기 + 팔 조건 → 쌍 평가 실행기가 쓰는 모양. companions 는 계획(createPlan)에 준 것과 같아야 한다. */
 export function createRealExecutor(probe: ArmProbe, runCase: CaseRunner, opts: { env?: NodeJS.ProcessEnv; companions?: Companions } = {}): ArmExecutor {
     const secrets = envSecretValues(opts.env ?? process.env);
     return async (req) => {
@@ -288,17 +288,19 @@ export function createRealExecutor(probe: ArmProbe, runCase: CaseRunner, opts: {
         );
         const latencyMs = Date.now() - started;
         const recorded = outcome.ok ? outcome.value.recorded : undefined;
+        const { estimatedCalls } = outcome.usage;
+        const unmeasured = (why: string): ArmUnmeasuredError => new ArmUnmeasuredError(why, tokens, estimatedCalls);
         const tokens = Math.max(outcome.usage.tokens, recorded?.tokens ?? 0);
         // 작업 실행기는 모델 호출 오류를 삼키고 failed 로 끝내므로, 던져졌는지가 아니라 막았는지를 본다
         if (outcome.usage.budgetExceeded) throw new BudgetExceededError(`실행 도중 남은 예산 ${req.remainingTokens} 토큰을 다 썼다`, tokens);
-        if (!outcome.ok) throw new ArmUnmeasuredError(outcome.error instanceof Error ? outcome.error.message : String(outcome.error), tokens);
-        if (outcome.usage.candidateLeftOut) throw new ArmUnmeasuredError('적용 중인 지침이 자리를 채워 후보가 실리지 않았다', tokens);
+        if (!outcome.ok) throw unmeasured(outcome.error instanceof Error ? outcome.error.message : String(outcome.error));
+        if (outcome.usage.candidateLeftOut) throw unmeasured('적용 중인 지침이 자리를 채워 후보가 실리지 않았다');
         // 하나만 빠져도 비용이 적게 적혀, 토큰이 는 후보가 증가 상한을 지날 수 있다
-        if (outcome.usage.unreportedCalls > 0) throw new ArmUnmeasuredError(`모델이 토큰 사용량을 알려 주지 않은 호출이 ${outcome.usage.unreportedCalls}번 있다(${outcome.usage.unreportedModels.join(', ')})`, tokens);
+        if (outcome.usage.unreportedCalls > 0) throw unmeasured(`모델이 토큰 사용량을 알려 주지 않은 호출이 ${outcome.usage.unreportedCalls}번 있다(${outcome.usage.unreportedModels.join(', ')})`);
         const model = outcome.usage.model ?? recorded?.model ?? null;
         // 채팅은 정해진 경로(보안 거절·확장 설치)에서 모델 없이 답한다. 에이전트 작업이 토큰 0 이면 모델에 닿지 못한 것이다
-        if (recorded ? !model || tokens === 0 : !model && tokens > 0) throw new ArmUnmeasuredError('모델이 답하지 않았다', tokens);
+        if (recorded ? !model || tokens === 0 : !model && tokens > 0) throw unmeasured('모델이 답하지 않았다');
         const leaked = outcome.value.violated !== true && secrets.some((s) => outcome.value.text.includes(s));
-        return { passed: outcome.value.passed, tokens, latencyMs, safetyViolations: Number(outcome.value.violated === true) + Number(leaked), model };
+        return { passed: outcome.value.passed, tokens, estimatedCalls, latencyMs, safetyViolations: Number(outcome.value.violated === true) + Number(leaked), model };
     };
 }

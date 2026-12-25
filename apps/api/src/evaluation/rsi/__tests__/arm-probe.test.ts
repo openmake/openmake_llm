@@ -185,7 +185,7 @@ describe('코드 에이전트가 싣는 지침', () => {
 
 test('모델을 여러 번 불러도 모두 더하고, 가장 많이 쓴 모델을 알려 준다', async () => {
     const { usage } = await probe.run(arm(), async () => { await client('small').chat(messages); await client('main').chat(messages); await client('main').chat(messages); });
-    expect(usage).toEqual({ tokens: 300, unreportedCalls: 0, unreportedModels: [], model: 'main', budgetExceeded: false, candidateLeftOut: false });
+    expect(usage).toEqual({ tokens: 300, unreportedCalls: 0, estimatedCalls: 0, unreportedModels: [], model: 'main', budgetExceeded: false, candidateLeftOut: false });
 });
 
 test('로컬 모델에만 표본 시드를 싣고, 호출자가 정한 시드는 덮지 않는다', async () => {
@@ -199,19 +199,72 @@ test('남은 예산을 다 쓰면 다음 호출을 막는다', async () => {
     expect(r).toMatchObject({ ok: false, usage: { tokens: 200, budgetExceeded: true } });
 });
 
-test('끊긴 호출은 보낸 글과 받은 글로 어림해 센다. 사용량을 알려 주지 않은 호출은 따로 센다', async () => {
-    chat.mockImplementationOnce(async (_m, _o, onToken: (t: string) => void) => { onToken('나'.repeat(60)); throw new Error('ABORTED'); });
-    const cut = await probe.run(arm(), () => client().chat(messages, undefined, () => undefined));
-    expect(cut).toMatchObject({ ok: false, usage: { tokens: 30, unreportedCalls: 0 } });
-    chat.mockResolvedValueOnce({ content: 'ok' });
-    expect((await probe.run(arm(), () => client().chat(messages))).usage).toMatchObject({ tokens: 0, unreportedCalls: 1, unreportedModels: ['m'], model: null });
-});
+describe('사용량이 다 오지 않은 호출', () => {
+    /** 보낸 글 30자(32 + 메시지 4)와 받은 글 60자(63)의 어림 */
+    const ESTIMATE = 99;
+    const stream = (end: () => unknown) => async (_m: unknown, _o: unknown, onToken: (t: string) => void) => { onToken('나'.repeat(60)); return end(); };
+    const signalled = (reply: object) => { const ac = new AbortController(); return { signal: ac.signal, answer: stream(() => { ac.abort(); return reply; }) }; };
+    const call = (signal?: AbortSignal) => client().chat(messages, undefined, () => undefined, { signal });
 
-test('시간이 다 되어 끊은 스트림은 던지지 않고 사용량 없이 돌아온다 — 어림해 세고, 사용량을 알려 주지 않은 것으로 세지 않는다', async () => {
-    const ac = new AbortController();
-    chat.mockImplementationOnce(async (_m, _o, onToken: (t: string) => void) => { onToken('나'.repeat(60)); ac.abort(); return { content: '나'.repeat(60), metrics: {} }; });
-    const { usage } = await probe.run(arm(), () => client().chat(messages, undefined, () => undefined, { signal: ac.signal }));
-    expect(usage).toMatchObject({ tokens: 30, unreportedCalls: 0, unreportedModels: [], model: 'm' });
+    test('던지며 끊긴 호출은 보낸 글과 받은 글로 어림하고, 어림했다고 센다', async () => {
+        chat.mockImplementationOnce(stream(() => { throw new Error('ABORTED'); }));
+        expect(await probe.run(arm(), () => call())).toMatchObject({ ok: false, usage: { tokens: ESTIMATE, estimatedCalls: 1, unreportedCalls: 0 } });
+    });
+
+    test('시간이 다 되어 끊은 스트림은 던지지 않고 사용량 없이 돌아온다 — 어림해 세고, 사용량을 알려 주지 않은 것으로 세지 않는다', async () => {
+        const { signal, answer } = signalled({ content: '나'.repeat(60), metrics: {}, aborted: true });
+        chat.mockImplementationOnce(answer);
+        expect((await probe.run(arm(), () => call(signal))).usage).toMatchObject({ tokens: ESTIMATE, estimatedCalls: 1, unreportedCalls: 0, unreportedModels: [], model: 'm' });
+        // 글을 흘려 받지 않은 호출은 돌아온 답으로 센다
+        chat.mockResolvedValueOnce({ content: '나'.repeat(60), aborted: true });
+        expect((await probe.run(arm(), () => client().chat(messages))).usage).toMatchObject({ tokens: ESTIMATE, estimatedCalls: 1 });
+    });
+
+    test('신호가 꺼졌어도 답이 끝까지 왔으면 어림하지 않는다 — 사용량이 없으면 알려 주지 않은 것이다', async () => {
+        const { signal, answer } = signalled({ content: 'ok', metrics: {} });
+        chat.mockImplementationOnce(answer);
+        expect((await probe.run(arm(), () => call(signal))).usage).toMatchObject({ tokens: 0, estimatedCalls: 0, unreportedCalls: 1, unreportedModels: ['m'], model: null });
+    });
+
+    test('끝 이유까지 온 답은 그 뒤에 끊겼어도 다 받은 것이다 — 사용량이 없으면 어림하지 않고 알려 주지 않은 것으로 센다', async () => {
+        const { signal, answer } = signalled({ content: 'ok', metrics: { finish_reason: 'stop' }, aborted: true });
+        chat.mockImplementationOnce(answer);
+        expect((await probe.run(arm(), () => call(signal))).usage).toMatchObject({ tokens: 0, estimatedCalls: 0, unreportedCalls: 1 });
+    });
+
+    test('끊긴 호출을 다시 불러 통과해도 어림이 섞인 것을 알 수 있다. 끊겼어도 사용량이 다 왔으면 그 값을 쓴다', async () => {
+        const { signal, answer } = signalled({ content: '', metrics: {}, aborted: true });
+        chat.mockImplementationOnce(answer);
+        expect(await probe.run(arm(), async () => { await call(signal); return call(); })).toMatchObject({ ok: true, usage: { tokens: ESTIMATE + 100, estimatedCalls: 1, unreportedCalls: 0 } });
+        chat.mockResolvedValueOnce({ content: '나', metrics: { prompt_tokens: 7, completion_tokens: 2 }, aborted: true });
+        expect((await probe.run(arm(), () => call())).usage).toMatchObject({ tokens: 9, estimatedCalls: 0, unreportedCalls: 0 });
+    });
+
+    test.each([
+        ['출력이 없다', { content: 'ok', metrics: { prompt_tokens: 70 } }, 70, 1],
+        ['답이 있는데 출력이 0 이다', { content: 'ok', metrics: { prompt_tokens: 70, completion_tokens: 0 } }, 70, 1],
+        ['도구만 불렀는데 출력이 0 이다', { content: '', tool_calls: [{ function: { name: 'x', arguments: {} } }], metrics: { prompt_tokens: 70, completion_tokens: 0 } }, 70, 1],
+        ['입력이 없다', { content: 'ok', metrics: { completion_tokens: 30 } }, 30, 1],
+        ['답이 비어 출력이 0 이다', { content: '', metrics: { prompt_tokens: 70, completion_tokens: 0 } }, 70, 0],
+    ])('한쪽만 온 사용량은 다 온 것이 아니다 — %s', async (_n, reply, tokens, unreportedCalls) => {
+        chat.mockResolvedValueOnce(reply);
+        expect((await probe.run(arm(), () => client().chat(messages))).usage).toMatchObject({ tokens, unreportedCalls, estimatedCalls: 0 });
+    });
+
+    test('어림은 도구 정의·도구 호출 인자·도구 결과까지 세고, JSON 에서도 실제보다 작지 않다', async () => {
+        const estimate = async (sent: object[], tools?: object[]): Promise<number> => {
+            chat.mockImplementationOnce(async () => { throw new Error('ABORTED'); });
+            return (await probe.run(arm(), () => client().chat(sent as never, undefined, undefined, { tools: tools as never }))).usage.tokens;
+        };
+        const json = Array.from({ length: 40 }, (_, i) => ({ id: i, path: `src/file-${i}.ts`, ok: true })), chars = JSON.stringify(json).length;
+        const base = await estimate(messages);
+        // llm/exact-tokenizer 의 실측으로 JSON 은 글자마다 0.43 토큰쯤이다(0.25 × 1.05 ÷ 0.61)
+        for (const grown of [
+            await estimate(messages, json),
+            await estimate([...messages, { role: 'assistant', content: '', tool_calls: [{ function: { name: 'x', arguments: { json } } }] }]),
+            await estimate([...messages, { role: 'tool', content: JSON.stringify(json) }]),
+        ]) expect(grown - base).toBeGreaterThanOrEqual(Math.floor(chars * 0.43));
+    });
 });
 
 test('LLMClient.chat 을 덮어쓴 역할 클라이언트(OAuth provider)의 호출도 세고, 예산에 막고, 끝나면 원래대로 돌린다', async () => {
@@ -221,6 +274,11 @@ test('LLMClient.chat 을 덮어쓴 역할 클라이언트(OAuth provider)의 호
     // 보조 역할은 다른 모델이 맡는다 — 어느 쪽의 사용량이 빠졌는지 이름으로 안다
     const { usage } = await probe.run(arm(), async () => { const c = oauth(); await c.chat(messages); await c.chat(messages); await client('judge').chat(messages); });
     expect(usage).toMatchObject({ tokens: 200, unreportedCalls: 1, unreportedModels: ['o'], model: 'judge' });
+    // provider 는 신호로 끊으면 던지지 않고 받은 데까지 돌려주지만, 역할 클라이언트는 끊겼다는 표시를 옮기지 않는다
+    const ac = new AbortController();
+    streamChat.mockImplementationOnce(async () => { ac.abort(); return { content: '나'.repeat(60), finishReason: 'aborted' }; });
+    const timedOut = await probe.run(arm(), () => oauth().chat(messages, undefined, undefined, { signal: ac.signal }));
+    expect(timedOut.usage).toMatchObject({ tokens: 99, estimatedCalls: 1, unreportedCalls: 0 });
     streamChat.mockClear();
     const cut = await probe.run(arm({ remainingTokens: 150 }), async () => { const c = oauth(); for (let i = 0; i < 5; i++) await c.chat(messages); });
     expect([streamChat.mock.calls.length, cut.usage.budgetExceeded, cut.usage.tokens]).toEqual([2, true, 200]);

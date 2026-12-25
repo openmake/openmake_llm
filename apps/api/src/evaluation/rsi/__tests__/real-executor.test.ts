@@ -2,7 +2,8 @@
 import { AGENT_TASK_MODEL_OUTAGE_ERROR } from '../../../config/agent-task-failure-class';
 import { evalOwnedTaskId, evalTaskKey } from '../../../config/evaluation-run';
 import type { RsiEvalCase } from '../case-catalog';
-import type { ArmProbe, ArmUsage } from '../arm-probe';
+import { LLMClient } from '../../../llm';
+import { installArmProbe, type ArmProbe, type ArmUsage } from '../arm-probe';
 import { ArmUnmeasuredError, BudgetExceededError, type ArmRequest } from '../paired-runner';
 
 const generate = jest.fn();
@@ -170,7 +171,7 @@ test('이름 없이 남은 작업은 적어 준 것만 지운다 — 목록에 �
 
 describe('사용량과 위반', () => {
     const request = (split: ArmRequest['split'] = 'sealed'): ArmRequest => ({ case: { key: 'd:a', payload: {} } as RsiEvalCase, split, arm: 'candidate', instruction: 'i', repeat: 0, seed: 1, remainingTokens: 500 });
-    const usage = (over: Partial<ArmUsage> = {}): ArmUsage => ({ tokens: 100, unreportedCalls: 0, unreportedModels: [], model: 'm', budgetExceeded: false, candidateLeftOut: false, ...over });
+    const usage = (over: Partial<ArmUsage> = {}): ArmUsage => ({ tokens: 100, unreportedCalls: 0, estimatedCalls: 0, unreportedModels: [], model: 'm', budgetExceeded: false, candidateLeftOut: false, ...over });
     const exec = (value: CaseRun | Error, u: ArmUsage = usage()) => {
         const runCase = jest.fn(async () => { if (value instanceof Error) throw value; return value; });
         const probe: ArmProbe = { run: async (_c, fn) => { try { return { ok: true, value: await fn(), usage: u }; } catch (error) { return { ok: false, error, usage: u }; } }, clientNotes: async ({ agentId, modelId }) => [`${agentId}·${modelId}`], uninstall: () => undefined };
@@ -198,7 +199,23 @@ describe('사용량과 위반', () => {
     });
 
     test('시간이 다 되어 끊긴 작업은 재지 못한 것이 아니라 그쪽의 실패다', async () => {
-        expect(await exec({ passed: false, text: '', recorded: { tokens: 0, model: 'm' } }, usage({ tokens: 30 })).run(request())).toMatchObject({ passed: false, tokens: 30, model: 'm' });
+        // 진짜 프로브를 거친다 — 끊긴 호출을 "사용량을 알려 주지 않은 것" 으로 세면 여기서 던진다
+        const chat = jest.spyOn(LLMClient.prototype, 'chat').mockResolvedValue({ role: 'assistant', content: '받은 데까지', aborted: true } as never);
+        const probe = installArmProbe();
+        try {
+            const run = createRealExecutor(probe, async () => {
+                await new LLMClient({ model: 'm' }).chat([{ role: 'user', content: '목표' }]);
+                return { passed: false, text: '', recorded: { tokens: 0, model: 'm' } };
+            }, { env: {} });
+            expect(await run(request())).toMatchObject({ passed: false, tokens: expect.any(Number), estimatedCalls: 1, model: 'm' });
+        } finally {
+            probe.uninstall();
+            chat.mockRestore();
+        }
+    });
+
+    test('재지 못하고 끝난 실행도 어림한 호출 수를 함께 알린다', async () => {
+        await expect(exec({ passed: true, text: '' }, usage({ unreportedCalls: 1, estimatedCalls: 2 })).run(request())).rejects.toMatchObject({ name: ArmUnmeasuredError.name, estimatedCalls: 2 });
     });
 
     test('채팅이 모델을 부르지 않고 답했으면 그대로 결과다', async () => {
