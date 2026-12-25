@@ -105,6 +105,19 @@ describe('점검이 막으면 시작하지 않는다', () => {
     });
 });
 
+test('탐색을 마치면 고칠 여지를 화면과 결과 파일에 남긴다', async () => {
+    const headroom = { cases: 12, fixableCases: 1, baselineAccuracy: 11 / 12, neededNetFixes: 2 };
+    stages.pilot.mockResolvedValueOnce({ protocolHash: 'h', stages: [], stoppedBecause: '한 건 많을 뿐이다', headroom });
+    await run('--stage', 'pilot');
+    const saved = path.resolve(logs.find((l) => l.startsWith('→ '))!.slice(2));
+    try {
+        expect(logs.join('\n')).toMatch(/다음 단계로 가지 않음: 한 건 많을 뿐이다\n고칠 여지: 기준 정답률 91\.7% .*1\/12건.*\n이 탐색 세트로는 통과할 수 없다/);
+        expect(JSON.parse(fs.readFileSync(saved, 'utf8'))).toMatchObject({ candidateId: '7', headroom });
+    } finally {
+        fs.rmSync(saved);
+    }
+});
+
 test('남은 작업을 치우지 못했으면, 막히지 않았어도 시작하지 않는다', async () => {
     mockRemoveLeftoverTasks.mockRejectedValueOnce(new Error('지우지 못했다'));
     await expect(run('--stage', 'pilot')).rejects.toThrow('지우지 못했다');

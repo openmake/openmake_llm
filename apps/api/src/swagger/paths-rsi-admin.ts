@@ -283,7 +283,7 @@ export const rsiAdminPaths = {
                 type: 'object', additionalProperties: false, required: ['surface', 'kind', 'scope', 'text', 'boundary', 'rationale'],
                 properties: {
                     surface: oneOf(V.surfaces), kind: oneOf(V.manualKinds), scope: described(object({ type: oneOf(V.manualScopeTypes), id: text }), '전역은 없다'),
-                    target: described(text, '도구 이름 — tool_guide 일 때만, 꼭 보낸다'),
+                    target: described(text, '도구 이름 — tool_guide 일 때만, 꼭 보낸다. 글의 맨 앞에 붙고 글자 수에 든다'),
                     text: written(V.textMaxChars, '지침의 글. 상한은 종류와 표면마다 더 작다(설정의 `manual_candidate`)'),
                     boundary: written(V.textMaxChars, '적용하지 않는 경우 — 한 줄. 글의 마지막 줄에 붙는다'),
                     rationale: written(V.rationaleMaxChars, '어떤 상황에서 왜 필요한가 — 후보의 가설이 되고 감사 기록에 남는다'),
