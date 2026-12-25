@@ -176,7 +176,8 @@ test('답을 못 받은 저장이 서버에서는 끝났으면 화면도 그 상
     await w.until(() => confirm() !== undefined, '확인');
     await w.click(confirm()!);
     await w.until(() => reads(w) >= 2 && on(w) === false, '다시 읽어 꺼짐');
-    assert.ok(w.text().includes(ko.settings.rsiCollection.failed));
+    // 꺼졌는데 바꾸지 못했다고 하지 않는다
+    assert.ok(w.text().includes(ko.settings.rsiCollection.offAfterAll) && !w.text().includes(ko.settings.rsiCollection.failed), w.text());
   } finally { await w.cleanup(); }
   // 앞의 다시 읽기가 늦게 와도 그사이 저장한 값을 덮지 않는다
   let old: (r: Response) => void = () => {}, gets = 0;

@@ -322,6 +322,8 @@
       "turnOff": "Ausschalten und löschen",
       "turnedOff": "Die Signalerfassung ist ausgeschaltet. Gelöschte Signale: {count}.",
       "failed": "Änderung nicht möglich. Versuchen Sie es gleich noch einmal.",
+      "onAfterAll": "Die Antwort ging verloren, aber die Signalerfassung ist jetzt eingeschaltet.",
+      "offAfterAll": "Die Antwort ging verloren, aber die Signalerfassung ist jetzt ausgeschaltet und die gesammelten Signale sind gelöscht.",
       "readNotice": "Mitteilung vollständig lesen",
       "noticeUnseen": "Ihre Signale werden noch nicht erfasst, weil Sie die Mitteilung noch nicht bestätigt haben."
     },
@@ -3736,19 +3738,26 @@
     "importApplied": "Angewendet — Einstellungen {systemSettings} · Modellzuweisungen {modelAssignments} · Organisationen {organizations} · Richtlinien {policies}.",
     "costBudget": "Monatliches Kostenbudget (USD)"
   },
+  "authBusy": {
+    "title": "Anmeldung wird geprüft",
+    "note": "Zu viele Anfragen. Wir prüfen es gleich erneut."
+  },
   "adminCostRates": {
     "title": "Kostensätze",
-    "description": "Stückpreise (USD micros) je kind × rate_key × unit. Nicht registrierte Kombinationen fallen auf Code/env zurück (extern: eingebaute Tabelle, lokal: LOCAL_LLM_COST_*), sonst 0.",
+    "description": "Stückpreise (USD micros) je Art × Gilt für × Einheit. Nicht registrierte Kombinationen fallen auf Code/env zurück (extern: eingebaute Tabelle, lokal: LOCAL_LLM_COST_*), sonst 0.",
     "loadError": "Laden fehlgeschlagen.",
     "saveFailed": "Speichern fehlgeschlagen.",
     "addTitle": "Satz hinzufügen / aktualisieren",
-    "rateKeyPlaceholder": "rate_key (Modell-ID · provider:model · *)",
+    "rateKeyPlaceholder": "Gilt für (Modell-ID · provider:model · *)",
     "valuePlaceholder": "Satz",
     "notePlaceholder": "Notiz (optional)",
     "unitHelp": "Token-Einheiten (token_in/out/think) als USD je 1M Token eingeben (1 USD/1M = 1 micro/Token). call·image·second·char·gb_day sind micros je Einheit.",
     "save": "Speichern",
     "listTitle": "Registrierte Sätze",
     "empty": "Keine Sätze registriert (alles Fallback).",
+    "kind": "Art",
+    "rateKey": "Gilt für",
+    "unit": "Einheit",
     "value": "Satz (micros/Einheit)",
     "note": "Notiz",
     "delete": "Löschen",
@@ -5012,6 +5021,8 @@
       "cancel": "Abbrechen",
       "failed": "Vorgang nicht möglich.",
       "late": "Die Antwort dauert länger als erwartet. Der Vorgang ist möglicherweise schon abgeschlossen. Schließen Sie den Dialog und prüfen Sie den aktuellen Status.",
+      "pending": "Die Antwort auf eine frühere Entscheidung steht noch aus. Bis dahin ist keine neue Entscheidung möglich. Der Status wird laufend aktualisiert.",
+      "unknown": "Das Ergebnis konnte nicht bestätigt werden. Prüfen Sie den aktuellen Status erneut.",
       "close": "Schließen"
     },
     "refused": {

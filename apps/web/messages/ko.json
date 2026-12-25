@@ -322,6 +322,8 @@
       "turnOff": "끄고 지우기",
       "turnedOff": "신호 수집을 껐습니다. 모은 신호 {count}건을 지웠습니다.",
       "failed": "바꾸지 못했습니다. 잠시 뒤 다시 시도하세요.",
+      "onAfterAll": "응답은 늦었지만 신호 수집이 켜졌습니다.",
+      "offAfterAll": "응답은 늦었지만 신호 수집이 꺼졌습니다. 모은 신호도 지웠습니다.",
       "readNotice": "고지 전문 보기",
       "noticeUnseen": "아직 고지를 확인하지 않아 신호를 모으지 않습니다."
     },
@@ -3736,19 +3738,26 @@
     "importApplied": "적용 완료 — 설정 {systemSettings} · 모델 배정 {modelAssignments} · 조직 {organizations} · 정책 {policies}.",
     "costBudget": "월 비용 예산(USD)"
   },
+  "authBusy": {
+    "title": "로그인 확인 중",
+    "note": "요청이 많아 잠시 뒤 다시 확인합니다."
+  },
   "adminCostRates": {
     "title": "비용 단가표",
-    "description": "kind × rate_key × unit 당 단가(USD micros). 미등록 조합은 코드/env 폴백(외부는 상수표, 로컬은 LOCAL_LLM_COST_*), 그것도 없으면 0 이에요.",
+    "description": "종류 × 적용 대상 × 단위 당 단가(USD micros). 미등록 조합은 코드/env 폴백(외부는 상수표, 로컬은 LOCAL_LLM_COST_*), 그것도 없으면 0 이에요.",
     "loadError": "불러오기에 실패했어요.",
     "saveFailed": "저장에 실패했어요.",
     "addTitle": "단가 등록/갱신",
-    "rateKeyPlaceholder": "rate_key (모델 id · provider:model · *)",
+    "rateKeyPlaceholder": "적용 대상 (모델 id · provider:model · *)",
     "valuePlaceholder": "단가",
     "notePlaceholder": "메모(선택)",
     "unitHelp": "토큰 unit(token_in/out/think)은 1M 토큰당 USD 로 입력하면 돼요(1 USD/1M = 1 micro/token). call·image·second·char·gb_day 는 단위당 micros.",
     "save": "저장",
     "listTitle": "등록된 단가",
     "empty": "등록된 단가가 없어요(전부 폴백).",
+    "kind": "종류",
+    "rateKey": "적용 대상",
+    "unit": "단위",
     "value": "단가(micros/unit)",
     "note": "메모",
     "delete": "삭제",
@@ -5012,6 +5021,8 @@
       "cancel": "취소",
       "failed": "처리하지 못했습니다.",
       "late": "답이 늦어지고 있습니다. 이미 처리됐을 수 있으니 창을 닫고 지금 상태를 확인하세요.",
+      "pending": "앞서 보낸 결정의 답을 기다리고 있습니다. 끝날 때까지 다시 정할 수 없습니다. 상태는 계속 새로 읽습니다.",
+      "unknown": "결과를 확인하지 못했습니다. 지금 상태를 다시 확인하세요.",
       "close": "닫기"
     },
     "refused": {
