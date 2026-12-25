@@ -1,4 +1,5 @@
 /** 연기 시험 — 몇 건만 돌고, 봉인을 건드리지 않으며, 그 기록이 어떤 판정에도 쓰이지 않는다. */
+import { candidateRan } from '../../../rsi/gate';
 import type { RsiEvaluationRow } from '../../../data/repositories/rsi-evaluation-repository';
 import { evaluateGate, type GateInput } from '../../../rsi/gate';
 import type { RsiCandidate } from '../candidate';
@@ -23,11 +24,11 @@ function setup() {
     const ledger: EvaluationDeps['ledger'] = {
         record: async (xs) => { opened.push(...xs); },
         listOpenings: async () => store.rows.filter((r) => r.split !== 'pilot').map((r) => ({
-            runId: r.runId, split: r.split as 'sealed' | 'anchor', status: r.status, sameContent: true, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: null, abandoned: false,
+            runId: r.runId, split: r.split as 'sealed' | 'anchor', status: r.status, sameContent: true, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: null, candidateRan: candidateRan(r),
         })),
     };
     let n = 0;
-    const deps = (over: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, conditions: CONTROL_CONDITIONS, ...over });
+    const deps = (over: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, conditions: CONTROL_CONDITIONS, rereadConditions: async () => over.conditions ?? CONTROL_CONDITIONS, ...over });
     return { store, opened, deps };
 }
 
@@ -64,7 +65,7 @@ test('한 짝이라도 재지 못하면 실패다 — 틀린 답은 실패가 �
 describe('후보마다 상한이 있다', () => {
     const smokeWith = (seed: number) => createPlan(candidate, { ...input, smoke: true, seed });
 
-    test('시드를 바꿔도 같은 케이스만 보고, 케이스를 잰 실행은 정한 횟수까지다', async () => {
+    test('시드를 바꿔도 같은 케이스만 보고, 케이스를 연 실행은 정한 횟수까지다', async () => {
         const { store, deps } = setup();
         const execute = jest.fn(better);
         for (let seed = 1; seed <= RSI_SMOKE.maxRuns; seed++) await runSmoke(candidate, smokeWith(seed), deps({ execute }));
@@ -76,10 +77,27 @@ describe('후보마다 상한이 있다', () => {
         expect((await runSmoke(other, createPlan(other, { ...input, smoke: true }), deps())).stoppedBecause).toBeNull();
     });
 
-    test('하나도 재지 못한 실행은 횟수로 세지 않는다 — 배관을 고친 뒤 다시 볼 수 있다', async () => {
+    test('재지 못한 실행도 센다. 케이스를 열지 못한 것만 세지 않는다', async () => {
         const { deps } = setup();
-        for (let i = 0; i <= RSI_SMOKE.maxRuns; i++) await runSmoke(candidate, smokePlan, deps({ execute: async () => { throw new Error('ECONNREFUSED'); } }));
-        expect((await runSmoke(candidate, smokePlan, deps())).stoppedBecause).toBeNull();
+        for (let i = 0; i <= RSI_SMOKE.maxRuns; i++) await expect(runSmoke(candidate, smokePlan, deps({ shouldStop: () => true }))).rejects.toThrow(/시작하기 전에/);
+        for (let i = 0; i < RSI_SMOKE.maxRuns; i++) await runSmoke(candidate, smokePlan, deps({ execute: async () => { throw new Error('ECONNREFUSED'); } }));
+        await expect(runSmoke(candidate, smokePlan, deps())).rejects.toThrow(/이미 3번 했다/);
+    });
+
+    test('첫 결과가 적히기 전에 강제로 끝내도 횟수와 토큰에 든다', async () => {
+        const { store, deps } = setup();
+        const { progress } = MemoryEvaluationStore.prototype;
+        for (let i = 0; i < RSI_SMOKE.maxRuns; i++) {
+            let saved = 0;
+            // 첫 짝을 재기 시작했다는 것만 적히고 죽는다
+            store.progress = async function (...args) { if (++saved > 1) throw new Error('강제 종료'); return progress.apply(this, args); };
+            await expect(runSmoke(candidate, smokePlan, deps())).rejects.toThrow('강제 종료');
+            expect(store.rows.at(-1)).toMatchObject({ status: 'running', caseResults: [], spentTokens: 0 });
+        }
+        store.progress = progress;
+        await expect(runSmoke(candidate, smokePlan, deps())).rejects.toThrow(/이미 3번 했다/);
+        const closed = store.rows.map((r) => r.finish);
+        expect(closed.every((f) => f?.status === 'invalid' && f.spentTokens > 0)).toBe(true);
     });
 
     test('누적 토큰을 다 쓰면 시작하지 않고, 조금 남았으면 남은 만큼만 쓴다', async () => {

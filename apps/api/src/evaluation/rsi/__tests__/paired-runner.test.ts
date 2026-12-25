@@ -122,6 +122,7 @@ describe('재지 못한 짝', () => {
         const r = await run(execute, { cases: many, repeats: 1 });
         expect(r).toMatchObject({ status: 'completed', excludedPairs: 2, excludedByArm: { baselineOnly: 1, both: 1 }, candidateErrors: 0, lastExclusion: 'baseline 끊김' });
         expect(r.outcomes.map((o) => o.key)).toEqual(expect.not.arrayContaining(['d:0', 'd:1']));
+        expect(r.unmeasured.map((o) => [o.key, o.runs, o.pairs])).toEqual([['d:0', 0, '-'], ['d:1', 0, '=']]);
         expect(r.summary?.broken).toEqual([]);
         // 한쪽이 터져도 다른 쪽을 마저 돌린다 — 어느 쪽 탓인지 알려면 둘 다 봐야 한다
         expect(execute).toHaveBeenCalledTimes(many.length * 2);

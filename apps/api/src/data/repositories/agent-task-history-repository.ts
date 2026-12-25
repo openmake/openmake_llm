@@ -1,6 +1,7 @@
 /**
  * 과거 에이전트 작업 조회 — 교훈 주입(task-learning)과 과거 작업 검색 도구(task-history-tool)가 쓰는 읽기 전용 쿼리.
  * 모든 쿼리는 user_id 로 범위를 제한한다(agent_tasks 에는 조직 칸이 없다 — 작업은 사용자 소유).
+ * 평가 실행이 만든 작업(config/evaluation-run)은 보이지 않는다 — 보이면 앞서 돌린 팔의 결과가 다음 팔의 프롬프트에 교훈으로 실린다.
  * agent-task-repository 가 파일 크기 상한에 가까워 조회 전용을 따로 둔다.
  *
  * @module data/repositories/agent-task-history-repository
@@ -8,6 +9,10 @@
 import { BaseRepository, QueryParam } from './base-repository';
 import type { AgentTask } from '../models/unified-database.types';
 import { TASK_HISTORY_TOOL } from '../../config/agent-task-skill-memory';
+import { EVAL_TASK_KEY_PREFIX } from '../../config/evaluation-run';
+
+/** 평가가 만든 작업은 사용자의 작업이 아니다. starts_with() 는 PostgreSQL 11 부터라 쓰지 않는다. 앞머리에는 LIKE 의 특수 글자(%·_·\\)가 없다 */
+const NOT_EVALUATION = `COALESCE(t.create_idempotency_key, '') NOT LIKE '${EVAL_TASK_KEY_PREFIX}%'`;
 
 export type LessonCandidate = Pick<AgentTask, 'id' | 'goal' | 'status' | 'error' | 'current_turn'>;
 
@@ -39,7 +44,7 @@ export class AgentTaskHistoryRepository extends BaseRepository {
     /** 교훈 후보 — 사용자의 최근 종료 작업 경량 메타(checkpoint 등 대형 컬럼 제외). */
     async getLessonCandidates(userId: string, limit: number, filter: LessonCandidateFilter): Promise<LessonCandidate[]> {
         const params: QueryParam[] = [userId];
-        const conds = [`t.user_id = $1`, `t.status IN ('completed', 'failed', 'cancelled')`];
+        const conds = [`t.user_id = $1`, `t.status IN ('completed', 'failed', 'cancelled')`, NOT_EVALUATION];
         if (filter.skipScheduled) conds.push('NOT EXISTS (SELECT 1 FROM agent_task_schedule_runs r WHERE r.task_id = t.id)');
         if (filter.skipFailureClasses.length > 0) {
             params.push([...filter.skipFailureClasses]);
@@ -60,7 +65,7 @@ export class AgentTaskHistoryRepository extends BaseRepository {
      */
     async searchTasks(userId: string, words: readonly string[], opts: { limit: number; excludeTaskId?: string }): Promise<TaskHistoryItem[]> {
         const params: QueryParam[] = [userId];
-        const conds = ['t.user_id = $1'];
+        const conds = ['t.user_id = $1', NOT_EVALUATION];
         if (opts.excludeTaskId) {
             params.push(opts.excludeTaskId);
             conds.push(`t.id <> $${params.length}`);
@@ -83,7 +88,7 @@ export class AgentTaskHistoryRepository extends BaseRepository {
     async getTaskSummary(userId: string, taskId: string, resultMaxChars: number): Promise<TaskHistorySummary | null> {
         const task = await this.query<Omit<TaskHistorySummary, 'tools'>>(
             `SELECT t.id, t.goal, t.status, t.error, left(t.result, $3) AS result, t.current_turn, t.created_at, t.completed_at FROM agent_tasks t
-              WHERE t.id = $1 AND t.user_id = $2`,
+              WHERE t.id = $1 AND t.user_id = $2 AND ${NOT_EVALUATION}`,
             [taskId, userId, resultMaxChars],
         );
         if (task.rows.length === 0) return null;

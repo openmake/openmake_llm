@@ -4,6 +4,7 @@
  * 도중에 죽은 봉인 평가도 행이 남아, 같은 후보가 봉인 케이스를 다시 보는 일을 막는다. 이어 돌리는 실행은 그 행을 이어받는다.
  */
 import { evalOwnedTaskId, evalTaskKey } from '../../config/evaluation-run';
+import { BASELINE_UNMEASURED } from '../../rsi/gate';
 import type { QueryConfig } from 'pg';
 import { BaseRepository } from './base-repository';
 
@@ -37,6 +38,8 @@ export interface RsiRunConditions {
     commit: string | null;
     /** 추적 파일의 커밋하지 않은 변경 — 없으면 null */
     localChanges: string | null;
+    /** git 이 변경을 보지 않게 표시한 추적 파일(처음 몇 개) — 있으면 localChanges 를 믿을 수 없다 */
+    hiddenFiles: string[];
     timeoutMs: number;
     maxTokensPerCase: number;
     /** 서버 코드가 읽는 환경 변수의 이름 → 값의 해시. 비밀은 있다는 것만 적는다 */
@@ -51,7 +54,7 @@ export interface RsiRunState {
     discarded: string[];
     /** 지금 재고 있는 짝 — 여기 남은 채 끊겼으면 버려진 것이다 */
     inFlight: string | null;
-    /** 케이스마다 장애로 보고 멈추게 한 횟수 */
+    /** 짝(케이스#반복)마다 장애로 보고 멈추게 한 횟수 */
     outages: Record<string, number>;
     /** 사람이 끝내기로 한 평가 */
     abandoned?: true;
@@ -90,11 +93,11 @@ export interface RsiEvaluationFinish {
     /** 이 분할에 쓴 토큰(버린 실행 포함) */
     spentTokens: number;
     metrics: RsiEvaluationMetrics | null;
-    /** 케이스 키와 통과 수만 — 본문·답변·실패 사유를 싣지 않는다 */
+    /** 케이스 키와 통과 수만 — 본문·답변·실패 사유를 싣지 않는다. 한 짝도 재지 못한 케이스는 runs 가 0 이고, 뺀 짝의 표시(pairs)가 남는다 */
     caseResults: ReadonlyArray<Record<string, string | number>>;
 }
 
-/** 도는 동안 적는 것 — 판정에 쓰는 수치는 없다. case_results 에는 뺀 짝만 있는 케이스(runs 0)도 들어간다 */
+/** 도는 동안 적는 것 — 판정에 쓰는 수치는 없다 */
 export type RsiEvaluationProgress = Pick<RsiEvaluationFinish, 'plannedCases' | 'comparedCases' | 'excludedPairs' | 'spentTokens' | 'caseResults'> & { run: RsiRunState };
 
 /** 한 후보를 재는 실행이 하나뿐이게 하는 잠금 — 프로세스가 죽으면 연결과 함께 풀린다 */
@@ -126,15 +129,17 @@ const METRIC_COLUMNS: ReadonlyArray<[keyof RsiEvaluationMetrics, string]> = [
 
 export type RsiEvaluationDbRow = Record<string, string | number | Date | null | Record<string, unknown>>;
 
-export interface AbandonedEvaluation { runId: string; split: RsiEvaluationStart['split']; measured: boolean }
+export interface AbandonedEvaluation { runId: string; split: RsiEvaluationStart['split']; candidateRan: boolean }
 
 export const FRESH_RUN_STATE: Readonly<RsiRunState> = { resumes: 0, discarded: [], inFlight: null, outages: {} };
 
 /** 잠금 연결이 이 안에 답하지 않으면 잃은 것으로 본다 */
 const LOCK_CHECK_TIMEOUT_MS = 10_000;
 
-/** 케이스를 하나라도 잰 기록인가 — 뺀 짝만 있으면 본 것이 없다 */
-const MEASURED_SQL = `jsonb_path_exists(case_results, '$[*] ? (@.runs > 0)')`;
+/** 후보 쪽을 한 번이라도 돌린 기록인가 — 판정 쪽의 candidateRan(rsi/gate)과 같은 기준이다. row 는 rsi_evaluations 의 이름 */
+export const candidateRanSql = (row: string): string => `(EXISTS (SELECT 1 FROM jsonb_array_elements(${row}.case_results) c
+                             WHERE (c->>'runs')::numeric > 0 OR POSITION('${BASELINE_UNMEASURED}' IN COALESCE(c->>'pairs', '')) > 0)
+                    OR ${row}.protocol->'run'->>'inFlight' IS NOT NULL OR COALESCE(${row}.protocol->'run'->'discarded', '[]') <> '[]')`;
 
 export function toEvaluationRow(r: RsiEvaluationDbRow): RsiEvaluationRow {
     // 실행 조건과 상태는 계획과 같은 열에 담지만 계획(해시의 원문)은 아니다
@@ -187,16 +192,21 @@ export class RsiEvaluationRepository extends BaseRepository {
         if (rowCount !== 1) throw new Error(`진행 중인 평가 기록이 없다: ${runId}/${split}`);
     }
 
-    /** 잠금을 잡는다 — 다른 실행이 쥐고 있으면 null. 잠금은 연결에 묶이므로 풀 때까지 연결 하나를 따로 쓴다 */
-    async tryLock(key: string): Promise<RsiRunLock | null> {
+    /**
+     * 잠금을 잡는다 — 다른 실행이 쥐고 있으면 null. 잠금은 연결에 묶이므로 풀 때까지 연결 하나를 따로 쓴다.
+     * 사이에 트랜잭션 방식의 풀러가 있으면 질의마다 서버 쪽 연결이 달라져 잠금이 지켜지지 않는다 — 잡은 연결이 아닌 곳이 답하면 잃은 것으로 본다.
+     */
+    async tryLock(key: string, checkTimeoutMs = LOCK_CHECK_TIMEOUT_MS): Promise<RsiRunLock | null> {
         const client = await this.pool.connect();
         let lost: Error | null = null;
+        let backend: number;
         const onError = (e: Error): void => { lost = e; };
         client.on('error', onError);
         const giveBack = (): void => { client.off('error', onError); client.release(lost ?? undefined); };
         try {
-            const r = await client.query<{ locked: boolean }>('SELECT pg_try_advisory_lock(hashtext($1)) AS locked', [`rsi-eval:${key}`]);
+            const r = await client.query<{ locked: boolean; pid: number }>('SELECT pg_try_advisory_lock(hashtext($1)) AS locked, pg_backend_pid() AS pid', [`rsi-eval:${key}`]);
             if (!r.rows[0].locked) { giveBack(); return null; }
+            backend = r.rows[0].pid;
         } catch (e) {
             giveBack();
             throw e;
@@ -204,7 +214,11 @@ export class RsiEvaluationRepository extends BaseRepository {
         return {
             assertHeld: async () => {
                 // 노는 연결은 끊겨도 스스로 알려 주지 않는다 — 물어봐야 안다
-                if (!lost) await client.query({ text: 'SELECT 1', query_timeout: LOCK_CHECK_TIMEOUT_MS } as QueryConfig).catch((e: Error) => { lost = e; });
+                if (!lost) {
+                    await client.query<{ pid: number }>({ text: 'SELECT pg_backend_pid() AS pid', query_timeout: checkTimeoutMs } as QueryConfig).then(({ rows }) => {
+                        if (rows[0].pid !== backend) lost = new Error('잠금을 잡은 연결이 아닌 곳이 답했다 — DATABASE_URL 이 트랜잭션 방식의 풀러를 가리키면 DB 에 바로 붙인다');
+                    }).catch((e: Error) => { lost = e; });
+                }
                 if (lost) throw new Error(`DB 연결이 끊겨 평가의 잠금을 잃었다: ${lost.message}`);
             },
             release: async () => {
@@ -258,21 +272,21 @@ export class RsiEvaluationRepository extends BaseRepository {
     async voidUnfinished(runIds: readonly string[], reason: string): Promise<void> {
         await this.query(
             `UPDATE rsi_evaluations SET status = 'invalid', status_reason = concat_ws(' — ', status_reason, $2::text), completed_at = COALESCE(completed_at, NOW())
-              WHERE run_id = ANY($1::text[]) AND split = 'sealed' AND status IN ('running', 'budget_exceeded') AND NOT ${MEASURED_SQL}`,
+              WHERE run_id = ANY($1::text[]) AND split = 'sealed' AND status IN ('running', 'budget_exceeded') AND NOT ${candidateRanSql('rsi_evaluations')}`,
             [[...runIds], reason],
         );
     }
 
     /** 이 후보를 이 모델로 재다 끊긴 평가를 사람이 끝낸다 — 잰 것이 있으면 결과를 본 평가로 남는다(run.abandoned) */
     async abandon(candidateHash: string, modelId: string, reason: string): Promise<AbandonedEvaluation[]> {
-        const r = await this.query<{ run_id: string; split: RsiEvaluationStart['split']; measured: boolean }>(
+        const r = await this.query<{ run_id: string; split: RsiEvaluationStart['split']; candidate_ran: boolean }>(
             `UPDATE rsi_evaluations SET status = 'invalid', status_reason = $3, completed_at = NOW(),
                     protocol = jsonb_set(protocol, '{run}', COALESCE(protocol->'run', $4::jsonb) || '{"abandoned": true}')
               WHERE candidate_hash = $1 AND model_id = $2 AND status = 'running'
-              RETURNING run_id, split, ${MEASURED_SQL} AS measured`,
+              RETURNING run_id, split, ${candidateRanSql('rsi_evaluations')} AS candidate_ran`,
             [candidateHash, modelId, reason, JSON.stringify(FRESH_RUN_STATE)],
         );
-        return r.rows.map((x) => ({ runId: x.run_id, split: x.split, measured: x.measured }));
+        return r.rows.map((x) => ({ runId: x.run_id, split: x.split, candidateRan: x.candidate_ran }));
     }
 
     /** 같은 내용의 후보가 거친 평가 — 오래된 것부터. 판정 규칙이 바뀌어 다시 재기로 한 후보의 것은 뺀다 */

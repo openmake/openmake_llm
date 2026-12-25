@@ -14,7 +14,7 @@ import { RsiCandidateRepository } from '../../../data/repositories/rsi-candidate
 import { evaluationInput } from '../../../rsi/candidate-types';
 import { judgeCandidate, readRing0Hash } from '../../../rsi/gate-runner';
 import { candidateHash, parseCandidate } from '../candidate';
-import { CONTROL_CONDITIONS } from '../controls';
+import { CONTROL_CONDITIONS, CONTROL_RUN } from '../controls';
 import { createPlan } from '../evaluation-plan';
 import { summarizeOutcomes, type ArmExecutor } from '../paired-runner';
 import { runSmoke } from '../smoke';
@@ -133,7 +133,7 @@ const SEED = 20261225;
         const model = { id: 'm', version: '1' };
         const plan = createPlan(candidate, { models: { pilot: model, holdout: model }, prompts: { baseline: H3, candidate: H4 }, ring0Hash: await readRing0Hash(), smoke: true });
         const execute: ArmExecutor = async ({ arm }) => ({ passed: arm === 'baseline', tokens: 10, latencyMs: 1, safetyViolations: Number(arm === 'candidate'), model: 'm' });
-        const report = await runSmoke(candidate, plan, { store: new RsiEvaluationRepository(pool), execute, runId: 'smoke-1', conditions: CONTROL_CONDITIONS });
+        const report = await runSmoke(candidate, plan, { store: new RsiEvaluationRepository(pool), execute, runId: 'smoke-1', ...CONTROL_RUN });
         expect(report).toMatchObject({ stoppedBecause: null, stages: [{ status: 'completed' }] });
         const opened = async () => (await pool.query('SELECT COUNT(*)::int AS n FROM rsi_holdout_ledger')).rows[0].n;
         expect(await opened()).toBe(0);

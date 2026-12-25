@@ -159,7 +159,7 @@ const metrics = object({
         scopes: described(list(object({ surface: oneOf(V.surfaces), scope, live: count, overflow: count, turns: count, crowded: described(flag, '넘침이 잦은가 — 정리(합치기)를 먼저 제안할 범위') })), '범위마다 적용 중인 지침의 수(live), 그 범위의 지침이 걸린 채팅 턴·작업의 수(turns), 그 가운데 양이 넘쳐 싣지 못한 것이 있는 수(overflow). 많이 넘친 것부터'),
     }),
     expiry: object({ expired: count, demoted: count, auto_demoted: count, expiring: list(object({
-        candidate_id: text, step, expires_at: time, reevaluated: described(flag, '만료일을 늘릴 봉인 재평가가 있는가 — false 면 만료일에 강등된다'),
+        candidate_id: text, step, expires_at: time, reevaluated: described(flag, '만료일을 늘릴 봉인 재평가가 있는가 — false 면 만료일에 강등된다. 재다가 끝내지 못했거나 너무 자주 끊긴 것이면 만료일을 한 번 미룬다'),
     })) }),
 });
 

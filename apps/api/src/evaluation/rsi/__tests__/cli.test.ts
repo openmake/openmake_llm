@@ -105,7 +105,7 @@ describe('출력', () => {
     const outcomes = [outcome('d:a', 0, 3), outcome('d:b', 3, 1), { ...outcome('d:c', 3, 3), baselineTokens: 0, candidateTokens: 0 }];
     const stage = {
         split: 'sealed' as const, runId: 'r1', status: 'completed' as const, statusReason: null, plannedCases: 3, outcomes, spentTokens: 1234,
-        excludedPairs: 0, excludedByArm: { baselineOnly: 0, both: 0 }, lastExclusion: null, candidateErrors: 0, lastCandidateError: null,
+        excludedPairs: 0, excludedByArm: { baselineOnly: 0, both: 0 }, unmeasured: [], lastExclusion: null, candidateErrors: 0, lastCandidateError: null,
     };
 
     test('뺀 짝은 어느 쪽 탓인지, 후보만 터진 짝은 실패로 센 수를 보인다', () => {
