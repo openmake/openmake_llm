@@ -349,6 +349,24 @@ describe('문서 파일을 달라는 말에는 동사가 없어도 위임 도구
     });
 });
 
+it('따옴표가 많은 긴 글도 금방 판정한다', () => {
+    for (const mark of ['“', '‘', '「', '『', '"', "'", '`', '“a ', '‘a ', '「a ', '『a ', '"a ', " 'a ", '`a ']) {
+        const text = `엑셀 파일로 만들어줘\n${mark.repeat(Math.ceil(9_000 / mark.length))}`;
+        const started = performance.now();
+        verdicts(text);
+        expect([mark, performance.now() - started < 1_000]).toEqual([mark, true]);
+    }
+});
+
+it('따옴표 안에서 부탁하는 말은 사용자의 부탁이 아니다', () => {
+    for (const quoted of ['“엑셀 파일로 만들어줘”', '‘엑셀 파일로 만들어줘’', '「엑셀 파일로 만들어줘」', '『엑셀 파일로 만들어줘』', '"엑셀 파일로 만들어줘"', "'엑셀 파일로 만들어줘'", '`엑셀 파일로 만들어줘`']) {
+        expect([quoted, verdicts(quoted)]).toEqual([quoted, [false, false]]);
+    }
+    for (const text of ['표 제목은 “매출”로 하고 엑셀 파일로 만들어줘', '“분기 매출” 엑셀 파일을 만들어줘', '엑셀 파일로 만들어줘. 제목은 “분기 매출”']) {
+        expect([text, verdicts(text)]).toEqual([text, [true, true]]);
+    }
+});
+
 it('파일 형식을 말하지 않은 발표자료 요청은 채팅에서 만든다', () => {
     expect(detectPresentationChatIntent('이 내용으로 발표자료 만들어줘')).toBe(true);
     expect(verdicts('이 내용으로 발표자료 만들어줘')).toEqual([false, false]);
