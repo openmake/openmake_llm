@@ -32,8 +32,7 @@ const never = () => new Promise<Response>(() => {});
 async function waiting(times: { RSI_DECISION_WAIT_MS?: number; RSI_CRITIQUE_WAIT_MS?: number; RSI_RECHECK_MS?: number; RSI_DECISION_GIVE_UP_MS?: number }, run: () => Promise<void>): Promise<void> {
   const timing = CLIENT_TIMING as Record<'RSI_DECISION_WAIT_MS' | 'RSI_CRITIQUE_WAIT_MS' | 'RSI_RECHECK_MS' | 'RSI_DECISION_GIVE_UP_MS', number>;
   const before = { RSI_DECISION_WAIT_MS: timing.RSI_DECISION_WAIT_MS, RSI_CRITIQUE_WAIT_MS: timing.RSI_CRITIQUE_WAIT_MS, RSI_RECHECK_MS: timing.RSI_RECHECK_MS, RSI_DECISION_GIVE_UP_MS: timing.RSI_DECISION_GIVE_UP_MS };
-  // 기한의 타이머는 화면을 떠나도 남는다 — 답이 오지 않는 시험이 끝난 뒤까지 프로세스를 붙잡지 않게 짧게 둔다
-  Object.assign(timing, { RSI_DECISION_GIVE_UP_MS: 1500 }, times);
+  Object.assign(timing, times);
   try { await run(); } finally { Object.assign(timing, before); }
 }
 
@@ -56,6 +55,20 @@ const SCREENS: Array<[string, React.ReactNode, string, string, object, object, s
     { id: '1', kind: 'retire', status: 'accepted', result_candidate_id: null, retired_candidate_id: '31' }, '[data-suggestion="1"] [data-decision="accept"]', '[data-suggestion="2"] [data-decision="accept"]'],
   ['전체 중단 스위치', <Kill key="k" />, `POST ${BASE}/kill-switch`, `${BASE}/kill-switch`, killSwitch(), killSwitch({ engaged: true }), '[data-testid="rsi-kill-switch"] button', null],
 ];
+
+/**
+ * 결정의 기한 타이머는 화면을 내려도 남는다. 알림 창구는 앱에 하나라, 앞 시험이 답을 받지 못한 채 남긴 타이머가 느린 러너에서 뒤 시험 중에
+ * 울리면 그 시험이 남의 알림을 받는다 — 시험마다 끝나면 치운다(프로세스도 붙잡지 않는다).
+ */
+const deadlines = new Set<ReturnType<typeof setTimeout>>();
+const realSetTimeout = globalThis.setTimeout;
+globalThis.setTimeout = Object.assign((run: () => void, ms?: number, ...rest: []) => {
+  const timer = realSetTimeout(run, ms, ...rest);
+  if (ms === CLIENT_TIMING.RSI_DECISION_GIVE_UP_MS) deadlines.add(timer);
+  return timer;
+}, realSetTimeout) as typeof setTimeout;
+test.afterEach(() => { deadlines.forEach((timer) => clearTimeout(timer)); deadlines.clear(); });
+
 const pick = (v: View, selector: string) => v.window.document.querySelector<HTMLButtonElement>(selector)!;
 const blocked = (v: View, selector: string) => pick(v, selector)?.getAttribute('aria-disabled') === 'true';
 const submitOf = (v: View) => dialog(v)!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
@@ -64,7 +77,7 @@ const posts = (v: View) => v.calls.filter((c) => c.method === 'POST').length;
 const reads = (v: View, path: string) => v.calls.filter((c) => c.method === 'GET' && c.path.split('?')[0] === path).length;
 
 test('답이 늦으면 창을 닫을 수 있고 상태를 다시 읽는다. 늦게 온 답은 알리되 그사이 새로 연 창은 닫지 않는다', async () => {
-  await waiting({ RSI_DECISION_WAIT_MS: 150 }, async () => {
+  await waiting({ RSI_DECISION_WAIT_MS: 400 }, async () => {
     for (const [name, ui, send, read, state, outcome, first, second] of SCREENS) {
       let answer = (_: Response) => {};
       const toasts: string[] = [];
@@ -270,7 +283,7 @@ test('늦을 때의 글과 닫기는 다섯 언어에 모두 있고 취소와 �
 });
 
 test('답이 끝내 오지 않으면 결과를 모른다고 알리고 단추를 풀며, 되읽기도 멎는다. 뒤늦게 온 답은 그래도 알린다', async () => {
-  await waiting({ RSI_DECISION_WAIT_MS: 20, RSI_RECHECK_MS: 30, RSI_DECISION_GIVE_UP_MS: 250 }, async () => {
+  await waiting({ RSI_DECISION_WAIT_MS: 20, RSI_RECHECK_MS: 30, RSI_DECISION_GIVE_UP_MS: 1000 }, async () => {
     let answer = (_: Response) => {};
     const toasts: Array<{ tone?: string; message: string }> = [];
     const release = connectToastHost((x) => { toasts.push(x as never); });
