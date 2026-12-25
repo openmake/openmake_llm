@@ -13,6 +13,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import messages from '../../apps/web/messages/ko.json';
 import { ModelAssignmentsSection } from '../../apps/web/components/settings/model-assignments-section';
+import { useAppStore } from '../../apps/web/lib/store';
+
+useAppStore.setState({ authResolved: true }); // 로그인 확인이 끝난 뒤에 읽는다(lib/use-viewer-known)
 
 const k = messages.modelAssignments;
 const UNASSIGNED_ERROR = 'text.embed 모델이 배정되어 있지 않습니다. 설정 → 모델 & 응답 → 모델 배정에서 배정하세요.';
