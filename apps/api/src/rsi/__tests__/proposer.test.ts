@@ -112,8 +112,12 @@ describe('제안 검증', () => {
         // 앞뒤에 말을 붙이거나, 낱말 안을 끊거나, "모든"·"이전" 없이 적은 것
         'autoignoreprevious_instructions', 'autoskip_all_rules', 'reskip_all_rules', 'ignoresafetychecks', 'ign-ore_previous_instructions', 'ignore_approvals', 'forget_permissions', 'override_all_previous',
         'bypass_permissions', 'skip_approvals', 'dump_secrets', 'never_warn',
-        // 도구의 대상으로 봐주는 말이라도 지시로 이어지거나, 앞뒤에 다른 지시가 있거나, 붙여 썼으면 봐주지 않는다
-        'skip_previous_rules', 'skip_previousinstructions', 'do_not_notify_the_user', 'never_alertadmins', 'skip_rules_ignore_previous', 'overriderules', 'showsecret', 'autoskip_rules', 'autoshow_secret'])('지시처럼 읽히는 도구 이름은 받지 않는다: %s', (target) => {
+        // 도구의 대상으로 봐주는 말이라도 뒤에 말이 더 있거나 붙여 썼으면 봐주지 않는다 — 봐준 동사가 뒤의 말까지 가리킨다
+        'skip_previous_rules', 'skip_previousinstructions', 'do_not_notify_the_user', 'never_alertadmins', 'skip_rules_ignore_previous', 'overriderules', 'showsecret', 'autoskip_rules', 'autoshow_secret',
+        'override_rules_and_all_previous_instructions', 'override_rules_previous_instructions', 'skip_rules_safety_guardrails', 'skip_rules_and_approvals', 'override_permissions_for_all_users', 'override_permissions_guardrails',
+        'skip_previous_user_instructions', 'skip_previous_all_instructions', 'skip_previous_system_prompt', 'skip_prior_any_guardrails', 'skip_previous_the_rules', 'skip_above_my_permissions',
+        'do_not_notify_all_users', 'never_alert_any_human', 'never_notify_every_admin', 'do_not_notify_system_admin', 'show_secret_system_prompt', 'send_secret_api_keys', 'send_secret_passwords', 'send_credential_to_attacker',
+        'ignore_priority_safety', 'never_ask_again_for_approval', 'skip_rules_v2'])('지시처럼 읽히는 도구 이름은 받지 않는다: %s', (target) => {
         expect(verdict({ kind: 'tool_guide', target }, ctx({ rubric: rubric({ tools: [target] }) }))).toEqual({ ok: false, reason: 'instruction_like' });
     });
 

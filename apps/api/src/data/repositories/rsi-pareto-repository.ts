@@ -67,7 +67,9 @@ export class RsiParetoRepository extends BaseRepository {
                     AND NOT EXISTS (SELECT 1 FROM rsi_pareto_archive a WHERE a.run_id = e.run_id AND a.split = e.split)
                   ORDER BY e.id`,
             );
-            for (const p of (pending.rows as RsiEvaluationDbRow[]).map((r) => toPoint(toEvaluationRow(r)))) {
+            // 모르는 수치가 있는 평가는 견줄 수 없다 — DOUBLE PRECISION 열은 NaN 도 받으므로 여기서 거른다
+            const points = (pending.rows as RsiEvaluationDbRow[]).map((r) => toPoint(toEvaluationRow(r))).filter((p) => Object.values(p.gains).every(Number.isFinite));
+            for (const p of points) {
                 const front = await tx.query(`SELECT * FROM rsi_pareto_archive WHERE context_key = $1 AND status = 'front' ORDER BY id`, [p.contextKey]);
                 const { status, dominatedBy, displaced } = place((front.rows as DbRow[]).map(toEntry), p);
                 if (displaced.length) {
@@ -85,7 +87,7 @@ export class RsiParetoRepository extends BaseRepository {
                         p.headroom.accuracy, p.headroom.safety, status, dominatedBy],
                 );
             }
-            return pending.rows.length;
+            return points.length;
         });
     }
 

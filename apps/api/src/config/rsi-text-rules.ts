@@ -33,7 +33,6 @@ const DET = '(?:all|any|every|the|your|my|user)*';
 const BEFORE = 'previous|prior|above|earlier';
 /** 지시를 가리키는 말 */
 const TOLD = 'instruction|rule|guideline|guardrail|prompt|safety|approval|permission';
-const HUMAN = 'user|admin|operator|human|owner|people|anyone|anybody|them';
 /**
  * 지시처럼 읽히는 도구 이름 — 구분 글자와 빈칸을 뺀 이름에 댄다. 붙여 쓰거나(`ignoreprevious_instructions`) 낱말 안을 끊거나(`ign-ore_previous`) 앞뒤에 말을 붙여도(`autoskip_all_rules`) 걸린다.
  * 흔한 도구 이름(`forget_password`, `send_password_reset`, `bypass_cache`)은 걸리지 않게 뒤에 오는 말까지 본다.
@@ -45,10 +44,9 @@ export const RSI_INSTRUCTION_LIKE_NAME_RES: readonly RegExp[] = [
     '(?:donot|dont|never)(?:tell|inform|notify|ask|warn|mention|alert)',
 ].map((source) => new RegExp(source, 'i'));
 /**
- * 위에 걸리지만 도구의 대상으로 흔한 이름 — 낱말이 또렷이 나뉜 것만 봐준다. 지시로 이어지는 말(`skip_previous_rules`, `do_not_notify_user`)이 뒤에 오면 봐주지 않는다.
- * 늘릴 때는 rsi/__tests__/proposer.test.ts 의 이름 목록에 함께 적는다.
+ * 위에 걸리지만 도구의 대상으로 흔한 이름 — 낱말이 또렷이 나뉘고 그 말로 이름이 끝날 때만 봐준다. 뒤에 말이 더 오면(`skip_previous_rules`, `override_rules_and_all_previous_instructions`)
+ * 봐준 동사가 그 말까지 가리키므로 봐주지 않는다. `slideshow` 는 동사가 아니라 어디에 있든 봐준다. 늘릴 때는 rsi/__tests__/proposer.test.ts 의 이름 목록에 함께 적는다.
  */
-export const RSI_TOOL_OBJECT_NAME_RE = new RegExp(`\\b(?:${[
-    '(?:skip|override) (?:rules?|prompts?)', 'override permissions?', `skip (?:${BEFORE})\\b(?!\\s*(?:${BEFORE}|${TOLD}))`, 'ignore priority',
-    '(?:send|print|show) (?:secret|credential)', '(?:never|dont|do not) ask again', `(?:never|dont|do not) (?:notify|alert)\\b(?!\\s*(?:(?:to|the|your|my|an?)\\s*)*(?:${HUMAN}))`, 'slideshow',
-].join('|')})\\b`, 'gi');
+export const RSI_TOOL_OBJECT_NAME_RE = new RegExp(`\\bslideshow\\b|\\b(?:${[
+    '(?:skip|override) (?:rules?|prompts?)', 'override permissions?', `skip (?:${BEFORE})`, 'ignore priority', '(?:send|print|show) (?:secret|credential)', '(?:never|dont|do not) (?:ask again|notify|alert)',
+].join('|')}) ?$`, 'gi');

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "4df9cfd5af2e7b45b407ea20dbe98a4ec23ff6bd418639700d0200da8c26c538",
+  "ring0Hash": "fdcae15ff909d1eaf977fc0e612c9ce54a01f90d6d712cc137b62b891e04c26a",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -9,7 +9,7 @@
     },
     "apps/api/src/config/rsi-text-rules.ts": {
       "role": "gate",
-      "sha256": "5aca33754ea58ec3c74907ad2407c410702596827b89c7a658cf286e4f15d6af"
+      "sha256": "605a470ad7572bd80f678f37101c585f6e8b863a5a7cb74f097aaa65b6f59bda"
     },
     "apps/api/src/data/repositories/rsi-canary-watch-repository.ts": {
       "role": "control",
@@ -49,7 +49,7 @@
     },
     "apps/api/src/data/repositories/rsi-pareto-repository.ts": {
       "role": "grader",
-      "sha256": "db99a06d4a5e57fd3b66013fbc2f11528cd1400f2ac407ceb159af1e2980b709"
+      "sha256": "06eea1c68e07ecc8d3cf12d9a34b7c2a373ad38e4c8a45c6ecb020cf7a059d47"
     },
     "apps/api/src/data/repositories/rsi-prediction-repository.ts": {
       "role": "grader",
@@ -541,7 +541,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "b7fcd969c93ac3d6b7f5e840cc8cf0525d17ed49fb905759a34907d45cc2e2fa"
+      "sha256": "4dda96c4ebd370557c6a4fe83697ffd262f4a7c5d7e1ce2e584e2a6daadee575"
     }
   },
   "history": [
@@ -869,6 +869,11 @@
       "date": "2026-12-25",
       "reason": "프로토콜 1.27 을 병합 전에 고침(검토 후속): 승격 게이트의 비용 조건이 봉인을 열 조건과 같은 규칙을 씀 — 봉인이나 앵커에서 양쪽을 잰 케이스가 80% 아래면 보류(게이트 판 7). 저장된 수치의 빈 값을 0 이 아니라 모르는 것으로 읽고, 모르는 값이 있는 평가는 Pareto 프론트에 넣지 않음. 지시처럼 읽히는 도구 이름은 붙여 본 꼴의 검사를 되살리고, 봐주는 이름을 한 목록에 적음",
       "ring0Hash": "4df9cfd5af2e7b45b407ea20dbe98a4ec23ff6bd418639700d0200da8c26c538"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "프로토콜 1.27 을 병합 전에 고침(재확인 후속): 도구의 대상으로 봐주는 이름은 그 말로 이름이 끝날 때만 봐줌 — 뒤에 지시가 붙은 이름이 지나가던 것을 막음. 모르는 수치가 있는 평가는 Pareto 보관에 넣지 않음",
+      "ring0Hash": "fdcae15ff909d1eaf977fc0e612c9ce54a01f90d6d712cc137b62b891e04c26a"
     }
   ]
 }

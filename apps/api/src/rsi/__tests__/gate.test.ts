@@ -193,6 +193,12 @@ describe('④ 비용', () => {
         expect((['tokensDelta', 'latencyDelta'] as const).filter((key) => report.numbers?.[key] === null)).toEqual(unknown);
     });
 
+    it.each(['candidateErrors', 'baselineLatencyMs', 'candidateLatencyMs'])('케이스별 %s 가 없는 옛 기록은 비용을 모르는 것이라 보류한다', (missing) => {
+        const without = (e: GateEvaluation): GateEvaluation => ({ ...e, caseResults: e.caseResults.map((c) => Object.fromEntries(Object.entries(c).filter(([key]) => key !== missing))) });
+        const report = judge({ evaluations: [without(sealed()), without(anchor())] });
+        expect([report.verdict, reasonsOf(report, 'cost')]).toEqual(['hold', ['cost_not_measured']]);
+    });
+
     it('한쪽 비용을 모르면 다른 쪽이 상한을 넘었어도 교환비로 넘기지 않고 보류한다', () => {
         const report = judge({ evaluations: [unmeasured(sealed(goodSealed, {}, { tokensDelta: 0.5 }), 30, { candidateLatencyMs: 0 }), anchor()] });
         expect([report.verdict, reasonsOf(report, 'cost'), report.exchange]).toEqual(['hold', ['cost_not_measured', 'tokens_over_limit'], null]);
@@ -423,6 +429,8 @@ describe('승격한 지침의 재평가', () => {
         expect(again(rerun(sealed(goodSealed.slice(-12))))).toMatchObject({ result: 'failed' });
         expect(again(rerun(sealed(goodSealed, {}, { safetyDelta: 1 })))).toMatchObject({ result: 'failed', reasons: ['safety_worse'] });
         expect(again(rerun(sealed(goodSealed, {}, { safetyCases: 0 })))).toMatchObject({ result: 'failed', reasons: ['safety_not_measured'] });
+        // 저장된 수치가 비어 있는 것도 끝까지 잰 것이다 — 승격 판정에서는 보류지만 여기서는 실패다
+        expect(again(rerun(sealed(goodSealed, {}, { ciLow: NaN })))).toMatchObject({ result: 'failed', reasons: ['inconsistent_record'] });
         const strict = { ...registration, thresholds: { ...registration.thresholds, minSealedCases: 1_000 } };
         expect(judgeReevaluation({ ...input({ registration: strict }), evaluations: [rerun(passedBefore)], since: SINCE })).toMatchObject({ result: 'failed', reasons: ['sample_too_small'] });
     });
