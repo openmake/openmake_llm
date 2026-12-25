@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.217.2](https://github.com/openmake/openmake_llm/compare/v1.217.1...v1.217.2) (2026-12-25)
+
+
+### 🐛 버그 수정
+
+* **rsi:** 코드 에이전트의 지침은 클라이언트가 실을 수 있는 길이로만 만들고 내려 준다 ([957af46](https://github.com/openmake/openmake_llm/commit/957af46a226a5d931705cfc0bf045edc75c75e32))
+
 ## [1.217.1](https://github.com/openmake/openmake_llm/compare/v1.217.0...v1.217.1) (2026-12-25)
 
 
