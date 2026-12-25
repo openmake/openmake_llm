@@ -227,6 +227,8 @@ export const CAPABILITY_LIMITS = {
     MUSIC_LYRICS_MAX_CHARS: parseInt(process.env.CAPABILITY_MUSIC_LYRICS_MAX_CHARS || '4000', 10),
     /** text.embed(도구 선별·검색 리랭킹) 사용자 키 거절 메모 TTL — 그동안 같은 (사용자, 공급자) 로 호출하지 않는다 */
     EMBED_KEY_REJECT_MEMO_MS: parseInt(process.env.CAPABILITY_EMBED_KEY_REJECT_MEMO_MS || '600000', 10),
+    /** text.embed 호출이 막히거나(403·404·429) 도구 선별이 기한만 쓰고 끝난 뒤, 같은 모델·키를 다시 부르지 않고 폴백하는 시간 */
+    EMBED_FAILURE_MEMO_MS: parseInt(process.env.CAPABILITY_EMBED_FAILURE_MEMO_MS || '300000', 10),
     /** audio.analyze·music.analyze·video.analyze — 네이티브 콘텐츠 파트를 chat/completions 로 보내는 비스트림 1회. */
     MEDIA_ANALYZE_TIMEOUT_MS: parseInt(process.env.CAPABILITY_MEDIA_ANALYZE_TIMEOUT_MS || '180000', 10),
     MEDIA_ANALYZE_MAX_TOKENS: parseInt(process.env.CAPABILITY_MEDIA_ANALYZE_MAX_TOKENS || '1500', 10),

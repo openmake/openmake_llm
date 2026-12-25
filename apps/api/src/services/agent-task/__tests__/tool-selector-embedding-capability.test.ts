@@ -22,15 +22,18 @@ jest.mock('../../orchestrator/http-call', () => ({
     ...jest.requireActual('../../orchestrator/http-call'),
     callJson: (...a: unknown[]) => callJsonMock(...a),
 }));
+const mockLog = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
+jest.mock('../../../utils/logger', () => ({ ...jest.requireActual('../../../utils/logger'), createLogger: () => mockLog }));
 const recordCostMock = jest.fn();
 jest.mock('../../cost/cost-ledger-service', () => ({ recordCost: (...a: unknown[]) => recordCostMock(...a) }));
 
 import { selectRelevantToolsEmbedding, clearToolVectorCache } from '../tool-selector-embedding';
 import { selectRelevantTools } from '../tool-selector';
 import { CapabilityUnavailableError } from '../../orchestrator/capability-resolver';
-import { HttpCallError } from '../../orchestrator/http-call';
+import { HttpCallError, QueueTimeoutError } from '../../orchestrator/http-call';
 import { clearTextEmbedKeyRejections } from '../../orchestrator/text-embed';
 import { AGENT_TASK_LIMITS } from '../../../config/runtime-limits';
+import { CAPABILITY_LIMITS } from '../../../config/capabilities';
 
 const TARGET = {
     capability: 'text.embed', fullId: 'local-llm:assigned-embed', providerId: 'local-llm', model: 'assigned-embed',
@@ -52,7 +55,9 @@ beforeEach(() => {
     recordCostMock.mockReset();
     clearToolVectorCache();
     clearTextEmbedKeyRejections();
+    Object.values(mockLog).forEach((f) => f.mockReset());
 });
+const warns = (): string[] => mockLog.warn.mock.calls.map(([m]) => String(m)).filter((m) => m.includes('[ToolEmbed]'));
 
 it('배정된 text.embed 모델로 임베딩한다 — env 기본값 bge-m3 를 부르지 않는다', async () => {
     resolveMock.mockResolvedValue(TARGET);
@@ -235,4 +240,91 @@ it('사용자 키 거절 뒤 같은 사용자의 재선별은 공급자를 다�
     expect(callJsonMock).toHaveBeenCalledTimes(1);
     expect(await selectRelevantToolsEmbedding('calendar', catalog, opts)).toEqual(selectRelevantTools('calendar', catalog, opts));
     expect(callJsonMock).toHaveBeenCalledTimes(1);
+});
+
+describe('실패를 되풀이하지 않는다', () => {
+    const catalog = [tool('calendar_create')] as never;
+    const opts = { budget: 1, costUserId: 'u1' };
+    const pick = () => selectRelevantToolsEmbedding('calendar', catalog, opts);
+    const fallback = selectRelevantTools('calendar', catalog, opts);
+    /** 신호가 끊을 때까지 걸려 있는 호출 — make 가 끊길 때의 오류를 만든다 */
+    const hang = (make: (s: AbortSignal) => unknown) => (_t: unknown, o: { signal: AbortSignal }) => new Promise((_, rej) => {
+        o.signal.addEventListener('abort', () => rej(make(o.signal)));
+    });
+    const settle = () => new Promise((r) => setTimeout(r, 5));
+    let restore: { restore(): void };
+    beforeEach(() => { restore = jest.replaceProperty(AGENT_TASK_LIMITS, 'DYNAMIC_TOOLS_EMBED_TIMEOUT_MS', 30); });
+    afterEach(() => { restore.restore(); jest.restoreAllMocks(); });
+
+    it('공급자가 403 으로 막으면 잠시 부르지 않고 바로 폴백하고, 경고는 첫 번만 — 시간이 지나면 다시 부른다', async () => {
+        resolveMock.mockResolvedValue({ ...TARGET, fullId: 'hasa:emb', providerId: 'hasa', model: 'hasa/emb', costOwner: 'user', source: 'user' });
+        callJsonMock.mockRejectedValue(new HttpCallError('HTTP 403 {"error":{"message":"litellm.PermissionDeniedError"}}', 403));
+        expect(await pick()).toEqual(fallback);
+        expect(await pick()).toEqual(fallback);
+        expect(callJsonMock).toHaveBeenCalledTimes(1);
+        expect(warns()).toHaveLength(1);
+        expect(mockLog.debug.mock.calls.some(([m]) => String(m).includes('최근 HTTP 403 로 막혀'))).toBe(true);
+
+        const later = Date.now() + CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS;
+        jest.spyOn(Date, 'now').mockReturnValue(later);
+        callJsonMock.mockImplementation(okEmbed());
+        await pick();
+        expect(callJsonMock).toHaveBeenCalledTimes(3); // 카탈로그 1 + 목표 1
+    });
+
+    it('요청을 보내고 기한 안에 하나도 끝나지 않으면 다음 작업은 기한을 쓰지 않고 바로 폴백한다', async () => {
+        resolveMock.mockResolvedValue(TARGET);
+        callJsonMock.mockImplementation(hang((s) => s.reason));
+        expect(await pick()).toEqual(fallback);
+        await settle();
+        expect(await pick()).toEqual(fallback);
+        expect(callJsonMock).toHaveBeenCalledTimes(1);
+        expect(warns()).toHaveLength(1);
+        expect(warns()[0]).toContain('기한 30ms 초과(도구 0/1개까지 임베딩)');
+    });
+
+    it('끝난 배치가 있으면 쉬지 않는다 — 다음 작업이 캐시에서 이어 간다', async () => {
+        resolveMock.mockResolvedValue(TARGET);
+        callJsonMock.mockImplementationOnce(okEmbed()).mockImplementationOnce(hang((s) => s.reason)).mockImplementation(okEmbed());
+        expect(await pick()).toEqual(fallback);
+        await settle();
+        expect(warns()[0]).toContain('도구 1/1개까지 임베딩');
+        await pick();
+        expect(callJsonMock).toHaveBeenCalledTimes(3); // 카탈로그 1(캐시에 남음) + 끊긴 목표 1 + 목표 1
+    });
+
+    it('공급자 차례를 기다리다 기한이 지난 것은 기억하지 않고, 그 사실을 로그에 적는다', async () => {
+        resolveMock.mockResolvedValue(TARGET);
+        callJsonMock.mockImplementationOnce(hang(() => new QueueTimeoutError('The operation was aborted due to timeout'))).mockImplementation(okEmbed());
+        expect(await pick()).toEqual(fallback);
+        expect(warns()[0]).toContain('도구 0/1개까지 임베딩, 공급자 차례를 기다리는 중이었음');
+        await settle();
+        await pick();
+        expect(callJsonMock).toHaveBeenCalledTimes(3);
+    });
+
+    it('모델 배정을 찾다가 기한이 지나면 임베딩을 부르지 않고, 다음 작업도 쉬지 않는다', async () => {
+        let finish!: (t: unknown) => void;
+        resolveMock.mockImplementationOnce(() => new Promise((r) => { finish = r; })).mockResolvedValue(TARGET);
+        callJsonMock.mockImplementation(okEmbed());
+        expect(await pick()).toEqual(fallback);
+        expect(warns()[0]).toContain('모델 배정과 키를 찾는 중 — 임베딩은 부르지 않음');
+        finish(TARGET);
+        await settle();
+        expect(callJsonMock).not.toHaveBeenCalled();
+        await pick();
+        expect(callJsonMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('배정이 없으면 "실패"가 아니라 낱말로 고른다고 한 번만 알린다', async () => {
+        resolveMock.mockRejectedValue(new CapabilityUnavailableError('미배정', 'CAPABILITY_UNASSIGNED'));
+        await pick();
+        await pick();
+        expect(callJsonMock).not.toHaveBeenCalled();
+        // info 는 프로세스당 한 번(앞 시험이 이미 썼을 수 있다), 나머지는 debug — 어느 쪽이든 "실패"라고 적지 않는다
+        const all = [...mockLog.info.mock.calls, ...mockLog.debug.mock.calls].map(([m]) => String(m)).filter((m) => m.includes('[ToolEmbed]'));
+        expect(all).toHaveLength(2);
+        expect(all.every((m) => m.includes('임베딩 모델이 없어 작업 도구를 낱말로 고른다') && !m.includes('실패'))).toBe(true);
+        expect(warns()).toEqual([]);
+    });
 });
