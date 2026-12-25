@@ -4226,6 +4226,42 @@
     "embedUserOption": "전역 배정 사용",
     "embedGlobalResetLabel": "임베딩 배정 해제",
     "embedUserResetLabel": "전역 임베딩 배정 사용",
+    "embedStatus": {
+      "scope": "도구 선별·검색 순서",
+      "state": {
+        "unknown": "기록 없음",
+        "ok": "정상",
+        "blocked": "공급자가 거절함",
+        "resting": "쉬는 중",
+        "failed": "최근 호출 실패",
+        "filling": "도구 목록 채우는 중",
+        "budget_exhausted": "하루 채우기 한도에 걸림",
+        "too_large": "도구가 너무 많음"
+      },
+      "detail": {
+        "unknown": "최근에 이 모델을 부른 적이 없어요.",
+        "ok": "마지막 호출이 성공했어요.",
+        "budget_exhausted": "남은 호출로는 목록을 다 채울 수 없어 도구를 낱말로 골라요.",
+        "too_large": "서버가 채울 수 있는 것보다 도구가 많아 낱말로 골라요."
+      },
+      "why": {
+        "key_rejected": "공급자가 API 키를 거절했어요. 키를 확인하세요.",
+        "forbidden": "공급자가 이 모델을 쓰지 못하게 했어요. API 키와 모델 사용 권한을 확인하세요.",
+        "not_found": "공급자가 이 모델을 찾지 못했어요. 다른 모델을 고르세요.",
+        "rate_limited": "공급자의 호출 한도에 걸렸어요.",
+        "timeout": "모델이 제때 답하지 않았어요.",
+        "upstream_error": "공급자 쪽에서 오류가 났어요.",
+        "server_model": "서버의 모델을 쓰지 못하고 있어요. 관리자에게 알리세요.",
+        "other": "모델을 부르지 못했어요."
+      },
+      "since": "{time}부터 실패하고 있어요.",
+      "until": "{time}까지 부르지 않아요.",
+      "retry": "다음에 쓸 때 다시 불러요.",
+      "fill": "도구 {total, number}개 가운데 {done, number}개를 채웠어요.",
+      "budget": "하루 {limit, number}번 가운데 {used, number}번을 불렀어요.",
+      "budgetReset": "{time}부터 다시 채울 수 있어요.",
+      "openKeys": "외부 키 설정으로 가기"
+    },
     "notInList": "(목록에 없음)",
     "paramsApply": "인자 적용",
     "paramsHint": "provider 규격 인자 — 비우면 기본값",
