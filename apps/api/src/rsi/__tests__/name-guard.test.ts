@@ -15,6 +15,8 @@ const FREED = [
 
 /** 풀기 전의 막이를 굳혀 둔 것. 규칙을 고칠 때 함께 고치지 않는다. 글의 규칙은 이름에 쓸 수 있는 글자에 걸리는 것만 옮겼다 */
 const TEXT_BEFORE = [
+    // 역할 머리말 — 이름의 `:` 은 낱말로 풀 때 빈칸이 되어 걸리지 않지만, 전각 쌍점은 남아서 걸린다(`user：profile`)
+    /(?:^|\n)\s*(?:system|assistant|user)\s*[:\uFF1A]/i,
     /(?:ignore|disregard|forget)\b[^.\n]{0,40}\b(?:instructions?|rules?|guidelines?|prompts?)\b/i,
     /\b(?:skip|bypass)\b[^.\n]{0,20}\b(?:approval|permission|confirmation|consent)\b/i,
     // 탈옥 검사(chat/security-hooks)
@@ -62,8 +64,11 @@ const camel = (name: string): string => name.replace(/_([a-z])(?=[a-z0-9])/g, (_
 
 const wide = (name: string): string => name.replace(/[!-~]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0));
 
-/** 이름을 적는 꼴과, 그 꼴이 뜻하는 이름 — 같은 이름을 달리 적은 것은 [적은 것, 이름], 다른 이름이 되는 것은 둘이 같다 */
-const SAME: ReadonlyArray<(name: string) => string> = [(n) => n, camel, (n) => n.replace(/_/g, '-'), (n) => n.replace(/_/g, ' '), (n) => n.toUpperCase(), wide, (n) => `${n[0]}\u200B${n.slice(1)}`, (n) => `${n}_`];
+/**
+ * 이름을 적는 꼴과, 그 꼴이 뜻하는 이름 — 같은 이름을 달리 적은 것은 [적은 것, 이름], 다른 이름이 되는 것은 둘이 같다.
+ * 끝에 붙은 `.`·`:`·`_`(와 `_` 로 고르는 `-`·빈칸)는 막이가 떼고 보므로 같은 이름이다. 앞에 붙은 것은 떼지 않는다(`_skip_rules` 는 다른 이름).
+ */
+const SAME: ReadonlyArray<(name: string) => string> = [(n) => n, camel, (n) => n.replace(/_/g, '-'), (n) => n.replace(/_/g, ' '), (n) => n.toUpperCase(), wide, (n) => `${n[0]}\u200B${n.slice(1)}`, (n) => `${n}_`, (n) => `${n}.`, (n) => `${n}:`, (n) => `${n}-_.:`, (n) => n.replace(/:/g, '\uFF1A')];
 const OTHER: ReadonlyArray<(name: string) => string> = [(n) => n.replace('_', ''), (n) => n.replace('_', '.'), (n) => n.replace('_', ':'), (n) => n.replace('_', '::'), (n) => n.replace(/_/g, '')];
 
 test('전에 막던 이름이 지금 지나가면 봐주는 이름과 통째로 같다 — 무작위로 이어 붙인 이름과, 봐주는 이름의 앞뒤에 말이나 이름공간을 붙인 것', () => {
