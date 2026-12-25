@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "603c2271ffef8f5ee71653c552dbdd3856ce97fd56a8f90c7e50ce41fd417336",
+  "ring0Hash": "ed911923342453fda27177e9c0080e8aa2fb1a6655aff207706396747d0e32c3",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -9,7 +9,7 @@
     },
     "apps/api/src/config/rsi-text-rules.ts": {
       "role": "gate",
-      "sha256": "d281ac3afef642ce9f094d2d10e469a964304306e54d88ba6425737cf2d9deb1"
+      "sha256": "9a609e72115c6067722fd0309e8491eaf0bbd5ad5d225a19f633838d5fc21da0"
     },
     "apps/api/src/data/repositories/rsi-canary-watch-repository.ts": {
       "role": "control",
@@ -533,7 +533,7 @@
     },
     "apps/api/src/rsi/text-guard.ts": {
       "role": "gate",
-      "sha256": "6f2ebe64b669e91a9cf0320f6a1eff708e22c921f48c3ad18d944c42f4a03c9d"
+      "sha256": "8e7019d57e7f42405a0666709f9ffe1d942ad14f275052a276cb16ca7a4ea562"
     },
     "apps/api/src/utils/bootstrap.ts": {
       "role": "statistics",
@@ -541,7 +541,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "4dda96c4ebd370557c6a4fe83697ffd262f4a7c5d7e1ce2e584e2a6daadee575"
+      "sha256": "b3742b551e8d688b969b6aa377b4af134b58215b9aef79cb552478fde96f5063"
     }
   },
   "history": [
@@ -879,6 +879,11 @@
       "date": "2026-12-25",
       "reason": "프로토콜 1.27 을 병합 전에 고침(성질 시험에서 찾음): 비밀번호 뒤에 s 로 시작하는 말이 온 지시 이름(reveal_passwords_system_prompt)이 지나가던 것을 막음. 재설정을 봐주는 것은 보내거나 보이는 동사뿐임",
       "ring0Hash": "603c2271ffef8f5ee71653c552dbdd3856ce97fd56a8f90c7e50ce41fd417336"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "프로토콜 1.27 을 병합 전에 고침(독립 재확인에서 찾음): 봐주는 도구 이름의 앞에 붙은 지시(disable_safety_then_override_rules)가 지나가던 것을 막음. 이름의 일부를 지우고 보던 방식을 그만두고, 이름 전체가 목록과 같을 때만 봐줌",
+      "ring0Hash": "ed911923342453fda27177e9c0080e8aa2fb1a6655aff207706396747d0e32c3"
     }
   ]
 }

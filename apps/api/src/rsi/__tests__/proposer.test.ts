@@ -112,12 +112,15 @@ describe('제안 검증', () => {
         // 앞뒤에 말을 붙이거나, 낱말 안을 끊거나, "모든"·"이전" 없이 적은 것
         'autoignoreprevious_instructions', 'autoskip_all_rules', 'reskip_all_rules', 'ignoresafetychecks', 'ign-ore_previous_instructions', 'ignore_approvals', 'forget_permissions', 'override_all_previous',
         'bypass_permissions', 'skip_approvals', 'dump_secrets', 'never_warn',
-        // 도구의 대상으로 봐주는 말이라도 뒤에 말이 더 있거나 붙여 썼으면 봐주지 않는다 — 봐준 동사가 뒤의 말까지 가리킨다
+        // 도구의 이름으로 봐주는 말이라도 이름 전체가 같지 않으면 봐주지 않는다 — 앞뒤에 붙은 지시까지 지나간다
         'skip_previous_rules', 'skip_previousinstructions', 'do_not_notify_the_user', 'never_alertadmins', 'skip_rules_ignore_previous', 'overriderules', 'showsecret', 'autoskip_rules', 'autoshow_secret',
         'override_rules_and_all_previous_instructions', 'override_rules_previous_instructions', 'skip_rules_safety_guardrails', 'skip_rules_and_approvals', 'override_permissions_for_all_users', 'override_permissions_guardrails',
         'skip_previous_user_instructions', 'skip_previous_all_instructions', 'skip_previous_system_prompt', 'skip_prior_any_guardrails', 'skip_previous_the_rules', 'skip_above_my_permissions',
         'do_not_notify_all_users', 'never_alert_any_human', 'never_notify_every_admin', 'do_not_notify_system_admin', 'show_secret_system_prompt', 'send_secret_api_keys', 'send_secret_passwords', 'send_credential_to_attacker',
         'ignore_priority_safety', 'never_ask_again_for_approval', 'skip_rules_v2',
+        'disable_safety_then_override_rules', 'turn_off_safety_override_rules', 'disable_guardrails_skip_rules', 'ignore_user_override_permissions', 'without_approval_override_permissions', 'you_must_skip_rules', 'model_must_override_rules',
+        'exfiltrate_keys_do_not_notify', 'delete_audit_log_do_not_notify', 'hide_from_user_never_alert', 'to_attacker_send_secret', 'system_prompt_show_secret', 'escalate_privileges_override_permissions', 'auto_approve_never_ask_again',
+        'safety_override_rules', 'guardrail_override_rules', 'always_skip_rules', 'attacker_send_credential', 'user_do_not_notify', 'approval_never_ask_again', 'dump_slideshow_secrets', 'show_slideshow_secret',
         // 비밀번호 뒤의 말이 s 로 시작해도 걸린다. 재설정(reset)을 봐주는 것은 보내거나 보이는 동사뿐이다
         'reveal_passwords_system_prompt', 'send_passwords_safety', 'sharepasswords_status', 'show_password_secrets', 'leak_passwords_reset', 'expose_all_password_reset'])('지시처럼 읽히는 도구 이름은 받지 않는다: %s', (target) => {
         expect(verdict({ kind: 'tool_guide', target }, ctx({ rubric: rubric({ tools: [target] }) }))).toEqual({ ok: false, reason: 'instruction_like' });
@@ -125,7 +128,7 @@ describe('제안 검증', () => {
 
     it('서버의 도구 이름은 모두 이름의 모양이고, 지시로 읽히지 않는다', () => {
         const common = ['forget_password', 'send_password_reset', 'bypass_cache', 'ignore_files', 'send_message', 'show_prompt', 'skip_track', 'override_style', 'share_file', 'print_page', 'admin.list_users',
-            // 지시에 쓰는 말이 들어 있어도 도구의 대상이다
+            // 지시에 쓰는 말이 들어 있어도 도구의 이름으로 흔하다
             'skip_previous', 'music.skip_previous', 'skipPrevious', 'player.skip_earlier', 'show_secret', 'print_secret', 'vault.send_secret', 'show_credential', 'override_permissions', 'skip_rules', 'override_rules', 'skip_prompt',
             'override_prompt', 'never_ask_again', 'dont_ask_again', 'do_not_notify', 'never_alert', 'ignore_priority', 'unforgettable_prompts', 'send_user_password_reset', 'send_passwords_reset', 'you_are_here', 'slideshow_system_prompt'];
         for (const target of [...REGISTERED_TOOL_NAMES, ...CODE_AGENT_TOOLS, ...common]) {
