@@ -229,6 +229,20 @@ eq "검증 실패: config·.env 그대로, 백업·게이트웨이 재시작·pm
 ok "검증 실패: 임시 파일이 남지 않는다" '! ls "$CFG".tmp.* >/dev/null 2>&1'
 eq "검증 실패: 앱은 옛 이름으로 재시작" "$(grep '^pm2_restart_app' "$LOG")" "pm2_restart_app openmake-llm app=qwen3.8-flash-next"
 
+# ── 10c. 같은 이름의 주·예비는 같은 모델 둘, 1 이상의 서로 다른 order 만 — 다른 모델이면 벡터가 한 색인에 섞인다 ──
+standby_cfg() { # $1=예비 항목에 적용할 sed 식 — 두 번째 bge-m3 항목부터 끝까지
+    awk '/model_name: bge-m3/ { n++ } { print (n == 2 ? "S:" : "M:") $0 }' "$REPO_CFG" | sed -E "/^S:/{ $1; }" | sed -E 's/^[SM]://' > "$TMP/standby.yaml"
+}
+standby_why() { # $1=sed 식 → 배포가 적은 까닭(없으면 '통과')
+    standby_cfg "$1"; setup "$TMP/standby.yaml" 'LLM_DEFAULT_MODEL=qwen3.8-flash-next\n'; FAKE_VLLM='qwen3.8-flash-next chat-next' run >/dev/null
+    sed -nE 's/.*게이트웨이 config 를 만들 수 없습니다\(([^)]*)\).*/\1/p' "$OUT" | grep . || printf '통과'
+}
+eq "주·예비: 레포 것은 통과" "$(standby_why 's/$//')" "통과"
+eq "주·예비: 다른 모델은 거절" "$(standby_why 's#openai/bge-m3#openai/other-embed#')" "bge-m3 의 주·예비 배포가 서로 다른 모델"
+eq "주·예비: order 0·음수·같은 값은 거절" "$(standby_why 's/order: 2/order: 0/')|$(standby_why 's/order: 2/order: -1/')|$(standby_why 's/order: 2/order: 1/')" "model_name 중복|model_name 중복|model_name 중복"
+REPO_CFG_SAVED="$REPO_CFG"; awk '{ print } /^model_list:/ { print "  - model_name: bge-m3"; print "    litellm_params:"; print "      model: openai/bge-m3"; print "      order: 3" }' "$REPO_CFG_SAVED" > "$TMP/three.yaml"
+REPO_CFG="$TMP/three.yaml"; eq "주·예비: 셋은 거절" "$(standby_why 's/$//')" "model_name 중복"; REPO_CFG="$REPO_CFG_SAVED"
+
 # ── 2b. vLLM 목록은 한 번만 읽는다 — 운영 상태(앱 기본값이 served 에만 있는 이름)에서 두 번째 조회가 실패하는 vLLM 이어도
 #        "앱 기본 모델이 DGX 이름이 아님" 으로 오판하지 않는다 ──
 setup "$OPS_CFG" 'LLM_DEFAULT_MODEL=qwen3.8-flash-next\n'

@@ -62,7 +62,7 @@ test('bge-m3 는 임베딩 모델로 표시된 주·예비 배포 둘이고, 주
   });
   // 주 서버의 키를 다른 기기로 보내지 않는다
   assert.deepEqual(standby.litellm_params, {
-    model: 'openai/bge-m3', api_base: 'os.environ/BGE_STANDBY_API_BASE', api_key: 'os.environ/BGE_STANDBY_API_KEY', order: 2,
+    model: 'openai/bge-m3', api_base: 'os.environ/BGE_STANDBY_API_BASE', api_key: 'os.environ/BGE_STANDBY_API_KEY', order: 2, timeout: 45,
   });
 });
 

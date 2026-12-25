@@ -16,6 +16,8 @@
 #
 # ⚠️ 공개 저장소 — 실제 Tailscale IP·키를 기재하지 않는다. api_base host 는
 #    전용 env 파일(0600, litellm.env)의 *_API_BASE 로 주입.
+# ⚠️ omk 없이 이 파일을 손으로 옮겨 쓰면 주소를 주지 않은 항목을 지운다 — 비워 두면 LiteLLM 의 기본 주소(외부 공급자)로 글이 나갈 수 있다.
+#    omk 는 `omk:only-if-env` 항목을 빼고, 나머지 빈 주소는 닫힌 포트로 채운다.
 
 model_list:
   # ---------- 로컬 (DGX vLLM inference plane) — 모델명 무프리픽스 유지 (앱 콜사이트 변경 0) ----------
@@ -41,7 +43,7 @@ model_list:
   # OpenAI 호환 `/v1/embeddings` 면 무엇이든 된다(DGX vLLM :8003, 앱 호스트의 llama-server, 다른 기기의 Ollama). 켜는 법: scripts/env/README.md "임베딩 모델".
   # 서버를 둘까지 둔다 — order 1(주)이 실패하거나 timeout 안에 답하지 않으면 order 2(예비)로 간다. 앱이 재시도를 꺼도(x-litellm-num-retries: 0)
   # 넘어간다(LiteLLM 1.114.2 로 확인). 두 서버는 같은 모델이어야 한다 — 벡터가 한 색인에 섞인다.
-  # timeout 45초: 문서 색인 한 묶음(조각 32개)의 앱 기한 120초 안에 예비까지 부를 수 있게. cooldown_time: 답이 없던 주 서버를 쉬는 시간(기본 5초).
+  # timeout 45초: 문서 색인 한 묶음(조각 32개)의 앱 기한 120초 안에 둘 다 기다릴 수 있게. cooldown_time: 답이 없던 주 서버를 쉬는 시간(기본 5초).
   # `omk:only-if-env 이름` 줄이 붙은 항목은 omk 가 그 값이 litellm.env 에 있을 때만 환경의 사본에 넣는다(빈 줄까지가 한 항목이다).
   # omk:only-if-env BGE_VLLM_API_BASE
   - model_name: bge-m3
@@ -62,6 +64,7 @@ model_list:
       api_base: os.environ/BGE_STANDBY_API_BASE
       api_key: os.environ/BGE_STANDBY_API_KEY      # 주 서버의 키를 다른 기기로 보내지 않게 따로 둔다
       order: 2
+      timeout: 45
     model_info:
       mode: embedding
 
