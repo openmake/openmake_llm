@@ -14,6 +14,9 @@ import { NextIntlClientProvider } from 'next-intl';
 
 import messages from '../../apps/web/messages/ko.json';
 import { ModelAssignmentsSection } from '../../apps/web/components/settings/model-assignments-section';
+import { useAppStore } from '../../apps/web/lib/store';
+
+useAppStore.setState({ authResolved: true }); // 로그인 확인이 끝난 뒤에 읽는다(lib/use-viewer-known)
 
 const k = messages.modelAssignments;
 const SAVED_SUFFIX = messages.settings.savedAt.replace('{time}', '');
