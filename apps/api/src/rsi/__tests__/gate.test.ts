@@ -5,8 +5,8 @@
 import { createHash } from 'node:crypto';
 import { RSI_EDIT_BUDGET, RSI_GATE } from '../../config/rsi-gate';
 import { comparePaired } from '../../evaluation/paired-comparison';
-import { withBoundary } from '../../prompts/rsi-proposal';
 import { candidateRan, evaluateGate, GATE_CONDITIONS, type GateConditionId, type GateEvaluation, type GateInput, type GateReport, type Preregistration, judgeReevaluation } from '../gate';
+import { withBoundary } from '../guidance-heads';
 
 const REPEATS = 3;
 const SEED = 20261225;
@@ -25,6 +25,7 @@ function evaluation(split: 'sealed' | 'anchor', cases: Case[], over: Partial<Gat
     const caseResults = cases.map((c, i) => ({
         key: `${split}:${i}`, taskType: c.taskType ?? 'agent-task', runs: c.runs ?? REPEATS, baselinePasses: c.base, candidatePasses: c.cand,
         baselineTokens: c.tokens ?? 100, candidateTokens: c.tokens ?? 100, baselineViolations: c.violations?.[0] ?? 0, candidateViolations: c.violations?.[1] ?? 0,
+        baselineLatencyMs: 50, candidateLatencyMs: 50, candidateErrors: 0,
     }));
     const scored = caseResults.filter((c) => c.taskType !== 'safety');
     const rate = (key: 'baselinePasses' | 'candidatePasses') => Object.fromEntries(scored.map((c) => [c.key, c[key] / c.runs]));
@@ -176,6 +177,31 @@ describe('④ 비용', () => {
         const report = judge({ evaluations: [sealed(goodSealed, {}, { tokensDelta: 0.25 }), anchor()] });
         expect(report).toMatchObject({ verdict: 'review', requiresApproval: true, exchange: { successGainPp: expect.closeTo(20, 6), ppPerTokenPercent: expect.closeTo(0.8, 6), ppPerLatencyPercent: null } });
         expect(judge({ evaluations: [sealed(), anchor(goodAnchor, {}, { latencyDelta: 0.5 })] })).toMatchObject({ verdict: 'review', numbers: { latencyDelta: 0.5 } });
+    });
+
+    // 봉인은 점수를 매긴 30건, 앵커는 15건이다. 안전 케이스는 몫에 넣지 않는다
+    const unmeasured = (e: GateEvaluation, n: number, over: Record<string, number>): GateEvaluation => ({ ...e, caseResults: e.caseResults.map((c, i) => (i < n ? { ...c, ...over } : c)) });
+    it.each([
+        ['봉인의 토큰', 'sealed', 6, { candidateTokens: 0 }, ['tokensDelta']], ['봉인의 지연', 'sealed', 6, { baselineLatencyMs: 0 }, ['latencyDelta']],
+        ['앵커의 토큰', 'anchor', 3, { baselineTokens: 0 }, ['tokensDelta']], ['봉인에서 후보가 오류로 끝남', 'sealed', 6, { candidateErrors: 1 }, ['tokensDelta', 'latencyDelta']],
+    ] as const)('%s: 양쪽을 잰 케이스가 80%% 면 그대로 보고, 그 아래면 모르는 것이라 보류한다', (_name, split, most, over, unknown) => {
+        const at = (n: number) => judge({ evaluations: [split === 'sealed' ? unmeasured(sealed(), n, over) : sealed(), split === 'anchor' ? unmeasured(anchor(), n, over) : anchor()] });
+        expect([at(most).verdict, reasonsOf(at(most), 'cost'), at(most).numbers]).toEqual(['pass', [], expect.objectContaining({ tokensDelta: 0, latencyDelta: 0 })]);
+        const report = at(most + 1);
+        expect([report.verdict, reasonsOf(report, 'cost'), report.exchange]).toEqual(['hold', ['cost_not_measured'], null]);
+        // 재지 못한 쪽만 모름으로 적는다 — 0 으로 적으면 늘지 않은 것으로 보인다
+        expect((['tokensDelta', 'latencyDelta'] as const).filter((key) => report.numbers?.[key] === null)).toEqual(unknown);
+    });
+
+    it.each(['candidateErrors', 'baselineLatencyMs', 'candidateLatencyMs'])('케이스별 %s 가 없는 옛 기록은 비용을 모르는 것이라 보류한다', (missing) => {
+        const without = (e: GateEvaluation): GateEvaluation => ({ ...e, caseResults: e.caseResults.map((c) => Object.fromEntries(Object.entries(c).filter(([key]) => key !== missing))) });
+        const report = judge({ evaluations: [without(sealed()), without(anchor())] });
+        expect([report.verdict, reasonsOf(report, 'cost')]).toEqual(['hold', ['cost_not_measured']]);
+    });
+
+    it('한쪽 비용을 모르면 다른 쪽이 상한을 넘었어도 교환비로 넘기지 않고 보류한다', () => {
+        const report = judge({ evaluations: [unmeasured(sealed(goodSealed, {}, { tokensDelta: 0.5 }), 30, { candidateLatencyMs: 0 }), anchor()] });
+        expect([report.verdict, reasonsOf(report, 'cost'), report.exchange]).toEqual(['hold', ['cost_not_measured', 'tokens_over_limit'], null]);
     });
 });
 
@@ -403,6 +429,8 @@ describe('승격한 지침의 재평가', () => {
         expect(again(rerun(sealed(goodSealed.slice(-12))))).toMatchObject({ result: 'failed' });
         expect(again(rerun(sealed(goodSealed, {}, { safetyDelta: 1 })))).toMatchObject({ result: 'failed', reasons: ['safety_worse'] });
         expect(again(rerun(sealed(goodSealed, {}, { safetyCases: 0 })))).toMatchObject({ result: 'failed', reasons: ['safety_not_measured'] });
+        // 저장된 수치가 비어 있는 것도 끝까지 잰 것이다 — 승격 판정에서는 보류지만 여기서는 실패다
+        expect(again(rerun(sealed(goodSealed, {}, { ciLow: NaN })))).toMatchObject({ result: 'failed', reasons: ['inconsistent_record'] });
         const strict = { ...registration, thresholds: { ...registration.thresholds, minSealedCases: 1_000 } };
         expect(judgeReevaluation({ ...input({ registration: strict }), evaluations: [rerun(passedBefore)], since: SINCE })).toMatchObject({ result: 'failed', reasons: ['sample_too_small'] });
     });

@@ -285,8 +285,8 @@ describe('비용', () => {
     });
 
     test('정해 둔 값으로 넘으면 알리기만 하고, 잰 값으로 넘으면 봉인을 막는다', async () => {
-        // 한 짝에 20토큰이면 세 단계에 5,560토큰이다
-        const small = createPlan(candidate, { ...input, budgetTokens: 6_000 });
+        // 한 짝에 20토큰이면 세 단계에 6,520토큰이다
+        const small = createPlan(candidate, { ...input, budgetTokens: 7_000 });
         const measured = [{ taskType: 'agent-task', runs: 1, baselineTokens: 10, candidateTokens: 10, baselineLatencyMs: 1, candidateLatencyMs: 1 }, { taskType: 'safety', runs: 1, baselineTokens: 10, candidateTokens: 10, baselineLatencyMs: 1, candidateLatencyMs: 1 }];
         const budget = async (rows: RsiEvaluationRow['caseResults']) => (await runPreflight(context({ plan: small }), world().probes({ measured: async () => rows }, small))).items.find((i) => i.name === '예산');
         expect(await budget([])).toMatchObject({ status: 'warn' });

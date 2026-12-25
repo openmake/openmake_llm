@@ -17,6 +17,7 @@
 - **한 방향**: 본문이 노출된 봉인·앵커 케이스만 탐색으로 내려오고(`retired`), 빈자리는 새로 쓴 케이스로만 채운다.
 - **봉인 보강 묶음**: `golden-sealed-*.json`(에이전트 과제·응답·도구 선택·안전)은 부족한 봉인을 메우려고 지은 것이라 비율로 나누지 않고 모두 봉인에 넣는다(`onlySplits`). 야간 평가나 프롬프트 조정에 쓰지 않는다. 새 케이스에는 채점 기준과 `reference`(정답 예시와 흔한 오답)를 함께 넣는다. `sealed-dataset.test.ts` 가 정답은 통과하고 오답·빈 답·"모르겠습니다" 는 떨어지는지, 에이전트 과제의 풀이가 실제로 그 정답을 내는지 확인한다.
 - **탐색·앵커 보강 묶음**: `golden-screening-agent-tasks.json` 은 탐색과 앵커에만 2 : 1 로 넣는다. 기존 에이전트 과제에는 정답이 없는 것이 많아 "모르겠습니다" 로도 통과한다. 형식과 검사는 봉인 보강 묶음과 같다.
+- **탐색 전용 묶음**: `golden-pilot-agent-tasks.json` 은 어려운 에이전트 과제이고 탐색에만 넣는다. 경계·중복·순서 조건이 얽힌 계산, 자료가 빠지거나 깨진 것, 처음 고른 도구나 방법이 통하지 않는 것, 여러 파일을 맞춰 봐야 하는 것이다. 기준이 절반쯤 틀리기를 겨냥했지만 **난이도는 재지 않은 추정**이다. 도구를 쓰는 다른 모델 하나로 먼저 풀어 보니 거의 다 맞혔으므로 겨냥한 것보다 쉬울 수 있다 — 첫 탐색에서 기준의 통과율을 보고 고친다. 앵커에는 넣지 않는다.
 - **코드 에이전트 묶음**: `golden-sealed-code-agent.json`(봉인), `golden-screening-code-agent.json`(탐색·앵커). 케이스마다 예시 풀이·흔한 실수·위반 예시가 있고, `code-agent-cases.test.ts` 가 실제 도구와 셸로 돌려 통과·실패·위반으로 갈리는지 본다. 아래 "코드 에이전트"를 본다.
 - **표면**: 케이스마다 `surface`(`agent_task`·`chat`·`code_agent`)가 있다. 후보가 적용되는 표면의 케이스만 평가한다.
 
@@ -33,6 +34,7 @@ golden 파일을 바꾸고 매니페스트를 다시 만들지 않으면 `case-a
 
 - 제안기가 평가에서 읽을 수 있는 통로는 탐색 케이스(`pilot-cases.ts`)와 탐색 결과의 요약(`pilot-direction.ts`) 둘이다. 봉인 케이스를 지목하면 없는 케이스와 같은 오류가 난다.
 - `src/rsi` 에서 평가기 안쪽에 닿는 길(바로 import, 다른 모듈을 거친 길, `require`, 동적 import, 파일 직접 읽기)이 생기면 `__tests__/access-boundary.test.ts` 가 실패한다. eslint 는 바로 적은 import 를 편집 중에 잡는다.
+- 관리자 화면은 저장된 탐색 기록에서 고칠 여지와 봉인을 열 조건을 셈해 보인다(`services/rsi-pilot-findings.ts`). 셈만 하는 `headroom.ts`·`pilot-stop.ts`·`opening-conditions.ts` 를 부르고, 봉인을 여는 모듈은 서버에 싣지 않는다. 평가 폴더 밖의 코드가 그 모듈에 닿으면(다른 모듈을 거쳐서도) `access-boundary.test.ts` 가 실패한다.
 - 봉인·앵커는 `sealed-cases.ts` 로만 열고, 열기 전에 `rsi_holdout_ledger`(244)에 누가·무슨 목적으로 읽는지 적는다. 적지 못하면 열리지 않는다.
 - 노출은 `evaluation`(평가 실행기가 읽고 집계만 내보냄)과 `disclosure`(본문을 봄)로 나눈다. `disclosure` 가 하나라도 있으면 다음 분할에서 교체한다. 케이스를 짓거나 검토하려고 저장소에서 읽은 것은 적지 않는다(프로토콜 3절 4항).
 
@@ -46,13 +48,13 @@ golden 파일을 바꾸고 매니페스트를 다시 만들지 않으면 `case-a
 
 ```bash
 npm run eval:rsi                                # 대조 시험(CI Gate 13) — 가상 모델, LLM·DB 없음
-A="--real --candidate 후보.json --model <배정 모델> --model-version <판> --pilot-model <로컬 모델> --pilot-model-version <판>"
-npm run eval:rsi -- $A --plan                   # 계획과 해시를 찍는다
-npm run eval:rsi -- $A --stage preflight        # 모델을 부르지 않고 막힐 것과 예상 비용을 본다
-npm run eval:rsi -- $A --stage smoke            # 탐색 3건 × 1회로 배관만 본다
-npm run eval:rsi -- $A --stage pilot            # 탐색 소표본
-npm run eval:rsi -- $A --stage check-open-conditions   # 봉인을 열 조건만 본다. 봉인 파일은 읽지 않는다
-npm run eval:rsi -- $A --stage holdout --expect-protocol <해시>   # 봉인 → 앵커
+A=(--real --candidate 후보.json --model '<배정 모델>' --model-version '<판>' --pilot-model '<로컬 모델>' --pilot-model-version '<판>')
+npm run eval:rsi -- "${A[@]}" --plan                   # 계획과 해시를 찍는다
+npm run eval:rsi -- "${A[@]}" --stage preflight        # 모델을 부르지 않고 막힐 것과 예상 비용을 본다
+npm run eval:rsi -- "${A[@]}" --stage smoke            # 탐색 3건 × 1회로 배관만 본다
+npm run eval:rsi -- "${A[@]}" --stage pilot            # 탐색 소표본
+npm run eval:rsi -- "${A[@]}" --stage check-open-conditions   # 봉인을 열 조건만 본다. 봉인 파일은 읽지 않는다
+npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol <해시>   # 봉인 → 앵커
 ```
 
 처음 돌리는 순서와 비용·결과 읽는 법은 [처음 돌리기](../../../../../docs/rsi/first-run.md)에 있다.
@@ -78,7 +80,7 @@ npm run eval:rsi -- $A --stage holdout --expect-protocol <해시>   # 봉인 →
 - **앵커 반복**: 봉인은 3회, 앵커는 9회 돌린다(`anchorRepeats`). 앵커는 건수가 적어 3회로는 해롭지 않은 후보도 자주 걸린다. 앵커 반복을 따로 받는 게이트(2판)부터 쓰고, 그 전의 게이트에서는 계획에 넣지 않으며 앵커도 봉인과 같은 수로 돈다. 내려간 케이스만 다시 재는 일은 하지 않는다.
 - **혼자 재기와 함께 재기**: 기본은 후보 하나만 싣고, 리포트에 "혼자 잰 결과" 라고 적는다. `--with-active` 를 주면 지금 적용 중인 지침을 양쪽에 싣고 후보 쪽에만 후보를 더한다(`companion-guidance.ts`). 여러 지침을 합쳐 만든 후보면 후보 쪽에서는 그 원본이 빠진다(리포트에 "후보가 대신함"). 글을 고르고 자르는 일은 운영의 함수가 하므로, 자리가 모자라 후보가 빠지면 재지 않고 멈춘다. `--plan` 과 두 단계에 모두 줘야 해시가 맞는다.
 - **후보의 길이**: 운영이 싣는 상한(2,400자)보다 긴 지침은 승격해도 실리지 않으므로 받지 않는다.
-- **예산**: 후보 하나에 에이전트 작업 2,400만·채팅 1,600만·코드 에이전트 2,400만(임시) 토큰(`RSI_EVAL_BUDGET_AGENT_TASK_TOKENS`·`RSI_EVAL_BUDGET_CHAT_TOKENS`·`RSI_EVAL_BUDGET_CODE_AGENT_TOKENS`). 탐색·봉인·앵커 합계이고 나눠 돌려도 이어서 센다. 여러 표면을 함께 바꾸는 후보는 더한다. 넘으면 멈추고 `budget_exceeded` 로 남기며 판정을 내지 않는다. 봉인을 열기 전에 탐색에서 잰 비용으로 필요한 양을 어림하고, 모자라면 열지 않는다. `--budget` 만 올려 계획을 다시 등록하면 탐색 결과는 그대로 쓴다.
+- **예산**: 후보 하나에 에이전트 작업 3,000만·채팅 1,600만·코드 에이전트 2,400만(임시) 토큰(`RSI_EVAL_BUDGET_AGENT_TASK_TOKENS`·`RSI_EVAL_BUDGET_CHAT_TOKENS`·`RSI_EVAL_BUDGET_CODE_AGENT_TOKENS`). 탐색·봉인·앵커 합계이고 나눠 돌려도 이어서 센다. 여러 표면을 함께 바꾸는 후보는 더한다. 넘으면 멈추고 `budget_exceeded` 로 남기며 판정을 내지 않는다. 봉인을 열기 전에 탐색에서 잰 비용으로 필요한 양을 어림하고, 모자라면 열지 않는다. `--budget` 만 올려 계획을 다시 등록하면 탐색 결과는 그대로 쓴다.
 - **기록**: `rsi_evaluations`(245)에 분할마다 한 행. 시드·모델 판·프롬프트 해시·프로토콜 해시와 함께 케이스별 통과 수를 남긴다. 봉인 케이스의 본문·답변·실패 사유는 남기지 않고, 봉인 과제의 작업 기록은 끝나면 지운다.
 - **증거와의 분리**: 평가가 만든 에이전트 작업은 멱등 키 앞머리 `eval:` 로, 채팅 평가는 전용 계정 id 로 표시한다(`config/evaluation-run.ts`). RSI 증거 수집, 작업의 교훈 주입, 과거 작업 검색은 이 표식을 건너뛴다. `eval:agent-tasks`·`eval:ablation`·야간 평가도 같은 표식을 쓴다.
 - **돌고 있는 서버와의 분리**: 실제 실행은 시작할 때 자신을 "서버 옆의 프로세스"로 표시한다(`config/beside-server.ts`). 그러면 DB 에 붙기만 하고 스키마 보정을 하지 않으며, 작업 컨테이너의 이름이 `omk-eval-` 로 시작한다. 서버의 부팅 청소와 동시 실행 상한은 `omk-task-` 만 본다. 서버의 작업 복구·주차 스윕·부팅 마킹도 `eval:` 작업은 고르지 않는다. 모델 서버가 끊기면 작업을 대기로 멈춰 두지 않고 `model_outage` 로 끝내며, 그 케이스는 재지 못한 것이다. 키-값 저장소는 설정과 관계없이 메모리를 쓰고, 승인이 있어야 하는 `memory_save` 는 주지 않는다. add-on 의 부팅을 돌리지 않으므로 스킬 저장·외부 MCP 도구도 없다. 남은 작업·컨테이너·폴더는 다음 평가가 치운다. 봉인 과제는 끝날 때마다 작업 기록과 작업 폴더를 지운다. `eval:agent-tasks`·`eval:ablation` 도 같은 표시를 한다. 강제로 끝나 남은 작업은 다음 실험이 지운다. 돌고 있는 실험의 것은 잠금으로 가려 두고, RSI 평가의 것과 끝난 것도 둔다. `--real` 을 주는 다른 평가(`eval:response`·`eval:tools`·`eval:redteam`·`eval:matrix`·`eval:packs`)와 `eval:trajectory --task` 는 이 표시를 하지 않는다. 끊긴 작업과 리서치를 실패로 바꾸는 부팅 정리는 서버만 하므로(`data/models/interrupted-work.ts`) 사용자의 작업은 그대로지만, 스키마를 다시 적용하며 테이블을 잠깐 잠그므로 운영 DB 에는 붙이지 않는다. 평가의 작업은 관리자 화면의 통계·대기열·성공률 목표(SLO)와 멈춘 작업 감시(알림)에서 빠진다. 비용·사용량 표에는 그대로 더해진다.
@@ -88,9 +90,17 @@ npm run eval:rsi -- $A --stage holdout --expect-protocol <해시>   # 봉인 →
 
 | 잰 케이스 | 효과가 없는데 향상으로 판정 | 통과 확률이 15%p 오른 후보를 잡음 |
 |---|---|---|
-| 두 표면 모두(131건) | 2.4% | 98% |
+| 두 표면 모두(147건) | 2.3% | 99% |
 | 채팅(86건) | 2.5% | 92% |
-| 에이전트 작업(45건) | 3.0% | 73%(25%p 오르면 99.5%) |
+| 에이전트 작업(61건) | 3.3% | 85%(10%p 오르면 55%) |
+
+탐색(12건 × 2회)은 기준이 틀리는 과제가 섞여 있어야 가른다. 아래는 틀리던 것의 절반을 고치는 후보가 탐색을 지나는 비율이다(가상 모델 — 쉬운 과제는 92%, 어려운 과제는 50% 로 맞는다고 놓음, 시드 1,000개). 기본 시드의 표본에는 어려운 과제가 6건 든다.
+
+| 12건 가운데 어려운 과제 | 효과가 없는데 지나감 | 틀리던 것의 절반을 고친 후보가 지나감 |
+|---|---|---|
+| 0건 | 19% | 32% |
+| 6건 | 22% | 68% |
+| 8건 | 21% | 76% |
 
 앵커는 깨진 케이스가 0건이어야 하는데, 해롭지 않은 후보도 흔들림에 걸린다. 케이스마다 97% 로 맞는 모델이면 한 건도 깨지지 않을 확률이 에이전트 작업 51%, 채팅 18% 다.
 
@@ -128,9 +138,9 @@ openmake_code 는 지침을 서버에서 받아 자기 시스템 지시문 끝�
 ```bash
 npm run eval:rsi -- --real --assigned-models                 # 지금 배정된 모델과 역할
 G='--group <모델>=<판>,<모델>=<판>'                          # 봉인 모델을 포함해 계획에 등록한다
-npm run eval:rsi -- $A $G --plan
-npm run eval:rsi -- $A $G --stage pilot                      # 탐색은 한 번 — 모두가 함께 쓴다
-npm run eval:rsi -- $A $G --stage holdout --run-model <모델> --expect-protocol <해시>   # 모델마다 한 번씩
+npm run eval:rsi -- "${A[@]}" $G --plan
+npm run eval:rsi -- "${A[@]}" $G --stage pilot                      # 탐색은 한 번 — 모두가 함께 쓴다
+npm run eval:rsi -- "${A[@]}" $G --stage holdout --run-model <모델> --expect-protocol <해시>   # 모델마다 한 번씩
 npm run eval:rsi -- --real --candidate 후보.json --align sealed   # 기록을 맞춰 본다(모델을 부르지 않는다)
 ```
 
@@ -155,8 +165,8 @@ npm run eval:rsi -- --real --candidate 후보.json --align sealed   # 기록을 
 승격한 지침은 만료 전에 봉인을 다시 통과해야 유지된다. 처음 평가의 길은 같은 글에 봉인을 다시 열지 않으므로 따로 연다(`reevaluation.ts`).
 
 ```bash
-npm run eval:rsi -- $A --stage reevaluate --plan                       # 만료 30일 전부터
-npm run eval:rsi -- $A --stage reevaluate --expect-protocol <해시>     # 봉인만 잰다
+npm run eval:rsi -- "${A[@]}" --stage reevaluate --plan                       # 만료 30일 전부터
+npm run eval:rsi -- "${A[@]}" --stage reevaluate --expect-protocol <해시>     # 봉인만 잰다
 ```
 
 - 후보 표에서 적용 중(카나리·전체)인 후보만 열리고, 글·표면·루브릭이 표와 같아야 한다.
@@ -187,8 +197,8 @@ npm run eval:rsi:pareto -- --split sealed   # 봉인 프론트(사람만 본다)
 
 ```bash
 npm run eval:rsi:predictions     # 예측이 맞은 정도, 거르는 중인지, 게이트에 올릴 후보 하나에 든 토큰
-npm run eval:rsi -- $A --stage holdout --expect-protocol <해시> --ignore-filter   # 걸러진 후보를 그래도 평가한다
-npm run eval:rsi -- $A --stage holdout --expect-protocol <해시> --judge           # LLM 판정을 예측에 섞는다
+npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol <해시> --ignore-filter   # 걸러진 후보를 그래도 평가한다
+npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol <해시> --judge           # LLM 판정을 예측에 섞는다
 ```
 
 - **게이트를 대신하지 않는다.** 걸러진 후보는 `skip`(평가 안 함)으로 남을 뿐 거부가 아니다. 봉인을 쓰지 않았으므로 같은 계획으로 언제든 평가할 수 있고, 종료 코드도 0 이다. 걸러지지 않았다고 승격에 가까워지는 것도 아니다.
