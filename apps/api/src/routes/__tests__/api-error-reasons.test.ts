@@ -23,6 +23,8 @@ import { validate } from '../../middlewares/validation';
 const REASONS: Record<ApiErrorReason, true> = {
     EMAIL_PASSWORD_REQUIRED: true, EMAIL_INVALID: true, EMAIL_ALREADY_REGISTERED: true, PASSWORD_POLICY: true, GUARDIAN_EMAIL_REQUIRED: true,
     REGISTRATION_FAILED: true, INVALID_CREDENTIALS: true, PASSWORDS_REQUIRED: true, CURRENT_PASSWORD_INCORRECT: true,
+    API_KEY_INVALID: true, API_KEY_EXPIRED: true, API_KEY_INACTIVE: true, ACCOUNT_DISABLED: true, API_KEY_SCOPE_REQUIRED: true,
+    TASK_ALREADY_COMPLETED: true, TASK_NOT_RESUMABLE: true, LOCAL_EXECUTOR_DISABLED: true, LOCAL_DEVICE_NOT_CONNECTED: true,
     AUTH_REQUIRED: true, ACCESS_DENIED: true, INVALID_FIELDS: true, APPROVAL_NOT_FOUND: true, ORGANIZATION_NOT_FOUND: true,
     TASK_ALREADY_RUNNING: true, TASK_INSTRUCTIONS_FULL: true, RESEARCH_SESSION_NOT_FOUND: true, RESEARCH_ALREADY_RUNNING: true,
     TOO_MANY_REQUESTS: true, DAILY_CHAT_LIMIT: true, SKILL_MONTHLY_LIMIT: true, QUOTA_EXCEEDED: true, API_KEY_LIMIT: true, LIVE_VIEW_LIMIT: true,
@@ -33,6 +35,14 @@ const thrower = (error: () => never) => (_req: Request, _res: Response, _next: N
 
 it('계약 문서의 목록이 공용 타입의 코드와 같다', () => {
     expect(Object.keys(SWAGGER_API_ERROR_REASONS).sort()).toEqual(Object.keys(REASONS).sort());
+});
+
+it('내보낸 계약에서 코드의 목록과 남은 초의 형을 읽을 수 있고, 모르는 코드나 다른 모양의 details 도 막지 않는다', () => {
+    const contract = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../../../packages/api-contracts/openapi.v1.json'), 'utf8'));
+    const { ApiErrorReasonDetails, ApiFailure } = contract.components.schemas;
+    expect([...ApiErrorReasonDetails.properties.reason.enum].sort()).toEqual(Object.keys(REASONS).sort());
+    expect(ApiErrorReasonDetails.properties.retryAfter).toMatchObject({ type: 'integer', minimum: 0 });
+    expect(ApiFailure.properties.error.properties.details.anyOf).toEqual([{ $ref: '#/components/schemas/ApiErrorReasonDetails' }, {}]);
 });
 
 describe('되풀이 문장 — 어느 자리에서 쓰든 코드가 함께 간다', () => {
@@ -56,10 +66,18 @@ describe('되풀이 문장 — 어느 자리에서 쓰든 코드가 함께 간�
         ['이미 실행 중(또는 대기', 'TASK_ALREADY_RUNNING', 6],
         ['리서치 세션을 찾을 수 없습니다', 'RESEARCH_SESSION_NOT_FOUND', 7],
         ['이미 실행 중인 리서치', 'RESEARCH_ALREADY_RUNNING', 1],
+        ['이미 완료된 작업입니다', 'TASK_ALREADY_COMPLETED', 2],
+        ['이어할 체크포인트가 없는', 'TASK_NOT_RESUMABLE', 1],
     ])('%s…', (sentence, reason, atLeast) => {
         const used = lines.filter(({ line }) => opens(line, sentence));
         expect(used.length).toBeGreaterThanOrEqual(atLeast);
         expect(used.filter(({ line }) => !line.includes(`because('${reason}')`)).map(({ at }) => at)).toEqual([]);
+    });
+
+    it('로컬 실행의 거절 — REST 로 나가는 자리에는 코드가 있다(브리지 소켓은 프레임의 code 로 준다)', () => {
+        const refusals = lines.filter(({ line }) => line.includes('badRequest(') && /LOCAL_EXECUTOR_ENABLED\)|로컬 디바이스가 (?:없습니다|연결되어)/.test(line));
+        expect(refusals.length).toBeGreaterThanOrEqual(7);
+        expect(refusals.filter(({ line }) => !/because\('LOCAL_(?:EXECUTOR_DISABLED|DEVICE_NOT_CONNECTED)'\)/.test(line)).map(({ at }) => at)).toEqual([]);
     });
 
     it("권한 없음 — 기본 문구를 손으로 적은 자리가 없다(도우미가 코드를 붙인다)", () => {

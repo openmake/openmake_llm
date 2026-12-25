@@ -593,6 +593,73 @@ public enum Components {
                 case requestId
             }
         }
+        /// 까닭 코드가 있는 오류의 `error.details`. 화면은 `message`(한국어) 대신 이 코드로 제 언어의 글을 만들 수 있다. 코드에 딸린 값은 코드의 설명에 적었다.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ApiErrorReasonDetails`.
+        public struct ApiErrorReasonDetails: Codable, Hashable, Sendable {
+            /// 이 판의 서버가 주는 코드. 늘어날 수 있다 — 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · API_KEY_INVALID: API 키가 없거나 올바르지 않다 · API_KEY_EXPIRED: API 키가 만료됐다 · API_KEY_INACTIVE: API 키를 꺼 두었다 · ACCOUNT_DISABLED: API 키 주인의 계정이 비활성이거나 없다 · API_KEY_SCOPE_REQUIRED: API 키에 이 기능의 권한(scope)이 없다 — scope 가 * 면 전체 권한 키가 필요하다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_ALREADY_COMPLETED: 이미 끝난 작업이다 · TASK_NOT_RESUMABLE: 이어서 할 지점이 남아 있지 않다 · LOCAL_EXECUTOR_DISABLED: 이 서버는 사용자 컴퓨터에서 돌리는 기능을 꺼 두었다 · LOCAL_DEVICE_NOT_CONNECTED: 작업을 돌릴 사용자 컴퓨터가 연결돼 있지 않다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
+            ///
+            /// - Remark: Generated from `#/components/schemas/ApiErrorReasonDetails/reason`.
+            @frozen public enum reasonPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case EMAIL_PASSWORD_REQUIRED = "EMAIL_PASSWORD_REQUIRED"
+                case EMAIL_INVALID = "EMAIL_INVALID"
+                case EMAIL_ALREADY_REGISTERED = "EMAIL_ALREADY_REGISTERED"
+                case PASSWORD_POLICY = "PASSWORD_POLICY"
+                case GUARDIAN_EMAIL_REQUIRED = "GUARDIAN_EMAIL_REQUIRED"
+                case REGISTRATION_FAILED = "REGISTRATION_FAILED"
+                case INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
+                case PASSWORDS_REQUIRED = "PASSWORDS_REQUIRED"
+                case CURRENT_PASSWORD_INCORRECT = "CURRENT_PASSWORD_INCORRECT"
+                case AUTH_REQUIRED = "AUTH_REQUIRED"
+                case API_KEY_INVALID = "API_KEY_INVALID"
+                case API_KEY_EXPIRED = "API_KEY_EXPIRED"
+                case API_KEY_INACTIVE = "API_KEY_INACTIVE"
+                case ACCOUNT_DISABLED = "ACCOUNT_DISABLED"
+                case API_KEY_SCOPE_REQUIRED = "API_KEY_SCOPE_REQUIRED"
+                case ACCESS_DENIED = "ACCESS_DENIED"
+                case INVALID_FIELDS = "INVALID_FIELDS"
+                case APPROVAL_NOT_FOUND = "APPROVAL_NOT_FOUND"
+                case ORGANIZATION_NOT_FOUND = "ORGANIZATION_NOT_FOUND"
+                case TASK_ALREADY_RUNNING = "TASK_ALREADY_RUNNING"
+                case TASK_ALREADY_COMPLETED = "TASK_ALREADY_COMPLETED"
+                case TASK_NOT_RESUMABLE = "TASK_NOT_RESUMABLE"
+                case LOCAL_EXECUTOR_DISABLED = "LOCAL_EXECUTOR_DISABLED"
+                case LOCAL_DEVICE_NOT_CONNECTED = "LOCAL_DEVICE_NOT_CONNECTED"
+                case TASK_INSTRUCTIONS_FULL = "TASK_INSTRUCTIONS_FULL"
+                case RESEARCH_SESSION_NOT_FOUND = "RESEARCH_SESSION_NOT_FOUND"
+                case RESEARCH_ALREADY_RUNNING = "RESEARCH_ALREADY_RUNNING"
+                case TOO_MANY_REQUESTS = "TOO_MANY_REQUESTS"
+                case DAILY_CHAT_LIMIT = "DAILY_CHAT_LIMIT"
+                case SKILL_MONTHLY_LIMIT = "SKILL_MONTHLY_LIMIT"
+                case QUOTA_EXCEEDED = "QUOTA_EXCEEDED"
+                case API_KEY_LIMIT = "API_KEY_LIMIT"
+                case LIVE_VIEW_LIMIT = "LIVE_VIEW_LIMIT"
+            }
+            /// 이 판의 서버가 주는 코드. 늘어날 수 있다 — 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · API_KEY_INVALID: API 키가 없거나 올바르지 않다 · API_KEY_EXPIRED: API 키가 만료됐다 · API_KEY_INACTIVE: API 키를 꺼 두었다 · ACCOUNT_DISABLED: API 키 주인의 계정이 비활성이거나 없다 · API_KEY_SCOPE_REQUIRED: API 키에 이 기능의 권한(scope)이 없다 — scope 가 * 면 전체 권한 키가 필요하다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_ALREADY_COMPLETED: 이미 끝난 작업이다 · TASK_NOT_RESUMABLE: 이어서 할 지점이 남아 있지 않다 · LOCAL_EXECUTOR_DISABLED: 이 서버는 사용자 컴퓨터에서 돌리는 기능을 꺼 두었다 · LOCAL_DEVICE_NOT_CONNECTED: 작업을 돌릴 사용자 컴퓨터가 연결돼 있지 않다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
+            ///
+            /// - Remark: Generated from `#/components/schemas/ApiErrorReasonDetails/reason`.
+            public var reason: Components.Schemas.ApiErrorReasonDetails.reasonPayload
+            /// 다시 해 볼 수 있을 때까지 남은 초
+            ///
+            /// - Remark: Generated from `#/components/schemas/ApiErrorReasonDetails/retryAfter`.
+            public var retryAfter: Swift.Int?
+            /// Creates a new `ApiErrorReasonDetails`.
+            ///
+            /// - Parameters:
+            ///   - reason: 이 판의 서버가 주는 코드. 늘어날 수 있다 — 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · API_KEY_INVALID: API 키가 없거나 올바르지 않다 · API_KEY_EXPIRED: API 키가 만료됐다 · API_KEY_INACTIVE: API 키를 꺼 두었다 · ACCOUNT_DISABLED: API 키 주인의 계정이 비활성이거나 없다 · API_KEY_SCOPE_REQUIRED: API 키에 이 기능의 권한(scope)이 없다 — scope 가 * 면 전체 권한 키가 필요하다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_ALREADY_COMPLETED: 이미 끝난 작업이다 · TASK_NOT_RESUMABLE: 이어서 할 지점이 남아 있지 않다 · LOCAL_EXECUTOR_DISABLED: 이 서버는 사용자 컴퓨터에서 돌리는 기능을 꺼 두었다 · LOCAL_DEVICE_NOT_CONNECTED: 작업을 돌릴 사용자 컴퓨터가 연결돼 있지 않다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
+            ///   - retryAfter: 다시 해 볼 수 있을 때까지 남은 초
+            public init(
+                reason: Components.Schemas.ApiErrorReasonDetails.reasonPayload,
+                retryAfter: Swift.Int? = nil
+            ) {
+                self.reason = reason
+                self.retryAfter = retryAfter
+            }
+            public enum CodingKeys: String, CodingKey {
+                case reason
+                case retryAfter
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/ApiFailure`.
         public struct ApiFailure: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/ApiFailure/success`.
@@ -603,20 +670,67 @@ public enum Components {
                 public var code: Swift.String
                 /// - Remark: Generated from `#/components/schemas/ApiFailure/error/message`.
                 public var message: Swift.String
-                /// 까닭의 코드와 값. 아래 경우에는 `reason` 이 있다 — 화면은 `message`(한국어) 대신 이 코드로 제 언어의 글을 만들 수 있다. 코드는 늘어날 수 있다: 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
+                /// 까닭의 코드와 값. 오류에 따라 다르고 없을 수 있다.
                 ///
                 /// - Remark: Generated from `#/components/schemas/ApiFailure/error/details`.
-                public var details: OpenAPIRuntime.OpenAPIValueContainer?
+                public struct detailsPayload: Codable, Hashable, Sendable {
+                    /// - Remark: Generated from `#/components/schemas/ApiFailure/error/details/value1`.
+                    public var value1: Components.Schemas.ApiErrorReasonDetails?
+                    /// - Remark: Generated from `#/components/schemas/ApiFailure/error/details/value2`.
+                    public var value2: OpenAPIRuntime.OpenAPIValueContainer?
+                    /// Creates a new `detailsPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - value1:
+                    ///   - value2:
+                    public init(
+                        value1: Components.Schemas.ApiErrorReasonDetails? = nil,
+                        value2: OpenAPIRuntime.OpenAPIValueContainer? = nil
+                    ) {
+                        self.value1 = value1
+                        self.value2 = value2
+                    }
+                    public init(from decoder: any Swift.Decoder) throws {
+                        var errors: [any Swift.Error] = []
+                        do {
+                            self.value1 = try .init(from: decoder)
+                        } catch {
+                            errors.append(error)
+                        }
+                        do {
+                            self.value2 = try .init(from: decoder)
+                        } catch {
+                            errors.append(error)
+                        }
+                        try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                            [
+                                self.value1,
+                                self.value2
+                            ],
+                            type: Self.self,
+                            codingPath: decoder.codingPath,
+                            errors: errors
+                        )
+                    }
+                    public func encode(to encoder: any Swift.Encoder) throws {
+                        try self.value1?.encode(to: encoder)
+                        try self.value2?.encode(to: encoder)
+                    }
+                }
+                /// 까닭의 코드와 값. 오류에 따라 다르고 없을 수 있다.
+                ///
+                /// - Remark: Generated from `#/components/schemas/ApiFailure/error/details`.
+                public var details: Components.Schemas.ApiFailure.errorPayload.detailsPayload?
                 /// Creates a new `errorPayload`.
                 ///
                 /// - Parameters:
                 ///   - code:
                 ///   - message:
-                ///   - details: 까닭의 코드와 값. 아래 경우에는 `reason` 이 있다 — 화면은 `message`(한국어) 대신 이 코드로 제 언어의 글을 만들 수 있다. 코드는 늘어날 수 있다: 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
+                ///   - details: 까닭의 코드와 값. 오류에 따라 다르고 없을 수 있다.
                 public init(
                     code: Swift.String,
                     message: Swift.String,
-                    details: OpenAPIRuntime.OpenAPIValueContainer? = nil
+                    details: Components.Schemas.ApiFailure.errorPayload.detailsPayload? = nil
                 ) {
                     self.code = code
                     self.message = message
@@ -2031,13 +2145,13 @@ public enum Operations {
                 /// Creates a new `TooManyRequests`.
                 public init() {}
             }
-            /// Rate limit or user quota exceeded
+            /// Rate limit or user quota exceeded. `error.details` carries `reason` (`TOO_MANY_REQUESTS` or `QUOTA_EXCEEDED`) and `retryAfter` in seconds; a quota that runs out mid-stream arrives as an SSE error event with the same `error` object
             ///
             /// - Remark: Generated from `#/paths//api/v1/chat/completions/post/responses/429`.
             ///
             /// HTTP response code: `429 tooManyRequests`.
             case tooManyRequests(Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Output.TooManyRequests)
-            /// Rate limit or user quota exceeded
+            /// Rate limit or user quota exceeded. `error.details` carries `reason` (`TOO_MANY_REQUESTS` or `QUOTA_EXCEEDED`) and `retryAfter` in seconds; a quota that runs out mid-stream arrives as an SSE error event with the same `error` object
             ///
             /// - Remark: Generated from `#/paths//api/v1/chat/completions/post/responses/429`.
             ///

@@ -24,6 +24,14 @@ export type ApiErrorReason =
   | AuthErrorReason
   /** 로그인하지 않았다 */
   | "AUTH_REQUIRED"
+  /** API 키가 없거나 올바르지 않다. API 키의 코드 넷은 로컬 브리지가 연결을 닫는 사유(`api_key_invalid` 등)와 같은 이름이다 */
+  | "API_KEY_INVALID"
+  | "API_KEY_EXPIRED"
+  | "API_KEY_INACTIVE"
+  /** API 키 주인의 계정이 비활성이거나 없다 */
+  | "ACCOUNT_DISABLED"
+  /** API 키에 이 기능의 권한이 없다 — 필요한 권한은 `scope`(`*` 는 전체 권한) */
+  | "API_KEY_SCOPE_REQUIRED"
   /** 이 사용자가 볼 수 없거나 할 수 없다 */
   | "ACCESS_DENIED"
   /** 요청의 값이 형식에 맞지 않는다 — 어느 값인지는 `fields` */
@@ -33,6 +41,13 @@ export type ApiErrorReason =
   | "ORGANIZATION_NOT_FOUND"
   /** 작업이 이미 돌고 있거나 대기·승인 대기 중이다 */
   | "TASK_ALREADY_RUNNING"
+  | "TASK_ALREADY_COMPLETED"
+  /** 이어서 할 지점(체크포인트)이 남아 있지 않다 */
+  | "TASK_NOT_RESUMABLE"
+  /** 이 서버는 사용자 컴퓨터에서 작업을 돌리는 기능을 꺼 두었다 */
+  | "LOCAL_EXECUTOR_DISABLED"
+  /** 작업을 돌릴 사용자 컴퓨터가 연결돼 있지 않다 */
+  | "LOCAL_DEVICE_NOT_CONNECTED"
   /** 작업에 보낸 지시가 아직 반영되지 않은 채 너무 많이 쌓였다 */
   | "TASK_INSTRUCTIONS_FULL"
   | "RESEARCH_SESSION_NOT_FOUND"
@@ -73,6 +88,8 @@ export interface ApiErrorReasonDetails {
   used?: number;
   /** 한도를 늘려 달라는 승인 요청을 대신 올렸으면 그 id */
   approvalRequestId?: string;
+  /** `API_KEY_SCOPE_REQUIRED` 가 요구하는 권한 */
+  scope?: string;
   rules?: PasswordRule[];
   minLength?: number;
   minAge?: number;

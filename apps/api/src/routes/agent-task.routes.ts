@@ -127,7 +127,7 @@ router.post('/', createBodyMw, asyncHandler(async (req: Request, res: Response) 
     if (executor === 'local') {
         const localErr = validateLocalExecutorInput(userId, deviceId, folderRel);
         if (localErr) {
-            res.status(400).json(badRequest(localErr));
+            res.status(400).json(localErr);
             return;
         }
     }
@@ -292,17 +292,17 @@ router.post('/:taskId/execute', validate(executeAgentTaskSchema), asyncHandler(a
         return res.status(400).json(badRequest('이미 실행 중(또는 대기·승인 대기 중)인 작업입니다.', because('TASK_ALREADY_RUNNING')));
     }
     if (task.status === 'completed') {
-        return res.status(400).json(badRequest('이미 완료된 작업입니다. 새 작업을 생성하세요.'));
+        return res.status(400).json(badRequest('이미 완료된 작업입니다. 새 작업을 생성하세요.', because('TASK_ALREADY_COMPLETED')));
     }
 
     // 로컬 실행 작업 재실행 가드 — create 와 동일 검증. execute 재진입(재시도) 경로에
     // 이 가드가 없으면 디바이스 미연결 시 명시 400 대신 조용한 degrade 실행으로 빠진다.
     if (task.executor === 'local') {
         if (!LOCAL_BRIDGE.ENABLED) {
-            return res.status(400).json(badRequest('로컬 실행 기능이 비활성화되어 있습니다 (LOCAL_EXECUTOR_ENABLED)'));
+            return res.status(400).json(badRequest('로컬 실행 기능이 비활성화되어 있습니다 (LOCAL_EXECUTOR_ENABLED)', because('LOCAL_EXECUTOR_DISABLED')));
         }
         if (!getLocalBridgeRegistry().getDevice(String(req.user!.id), task.device_id ?? undefined)) {
-            return res.status(400).json(badRequest('작업 대상 로컬 디바이스가 연결되어 있지 않습니다 — 데스크톱 앱 또는 CLI 로 작업 폴더를 먼저 연결하세요'));
+            return res.status(400).json(badRequest('작업 대상 로컬 디바이스가 연결되어 있지 않습니다 — 데스크톱 앱 또는 CLI 로 작업 폴더를 먼저 연결하세요', because('LOCAL_DEVICE_NOT_CONNECTED')));
         }
     }
 
@@ -372,20 +372,20 @@ router.post('/:taskId/resume', asyncHandler(async (req: Request, res: Response) 
     }
     // 완료 작업 재개 차단 — 신규 완료분은 checkpoint 가 정리되지만 legacy 행 방어.
     if (task.status === 'completed') {
-        return res.status(400).json(badRequest('이미 완료된 작업입니다. 새 작업을 생성하세요.'));
+        return res.status(400).json(badRequest('이미 완료된 작업입니다. 새 작업을 생성하세요.', because('TASK_ALREADY_COMPLETED')));
     }
     const cp = task.checkpoint as { conversation?: unknown[]; completedTurn?: number } | null | undefined;
     if (!cp || !Array.isArray(cp.conversation) || cp.conversation.length === 0) {
-        return res.status(400).json(badRequest('이어할 체크포인트가 없는 작업입니다.'));
+        return res.status(400).json(badRequest('이어할 체크포인트가 없는 작업입니다.', because('TASK_NOT_RESUMABLE')));
     }
     // 로컬 실행 작업 재개 가드 — execute 와 대칭. 없으면 로컬 작업이 조용히 docker 샌드박스로
     // 폴백해(RemoteExecutor 미생성) 사용자 폴더/worktree 가 없는 채로 오작동한다.
     if (task.executor === 'local') {
         if (!LOCAL_BRIDGE.ENABLED) {
-            return res.status(400).json(badRequest('로컬 실행 기능이 비활성화되어 있습니다 (LOCAL_EXECUTOR_ENABLED)'));
+            return res.status(400).json(badRequest('로컬 실행 기능이 비활성화되어 있습니다 (LOCAL_EXECUTOR_ENABLED)', because('LOCAL_EXECUTOR_DISABLED')));
         }
         if (!getLocalBridgeRegistry().getDevice(String(req.user!.id), task.device_id ?? undefined)) {
-            return res.status(400).json(badRequest('작업 대상 로컬 디바이스가 연결되어 있지 않습니다 — 데스크톱 앱 또는 CLI 로 작업 폴더를 먼저 연결하세요'));
+            return res.status(400).json(badRequest('작업 대상 로컬 디바이스가 연결되어 있지 않습니다 — 데스크톱 앱 또는 CLI 로 작업 폴더를 먼저 연결하세요', because('LOCAL_DEVICE_NOT_CONNECTED')));
         }
     }
 

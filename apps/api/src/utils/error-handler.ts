@@ -22,6 +22,7 @@ import type { ApiErrorReasonDetails } from '@openmake/shared-types';
 import { createLogger } from './logger';
 import { because, error as apiError, badRequest as apiBadRequest, ErrorCodes, ApiErrorResponse } from './api-response';
 import { QuotaExceededError } from '../errors/quota-exceeded.error';
+import { quotaExceededDetails } from './quota-error-details';
 import { QuotaUnavailableError } from '../errors/quota-unavailable.error';
 import { ContextOverflowError } from '../errors/context-overflow.error';
 import { ProviderError, PROVIDER_ERROR_HTTP_STATUS } from '../providers/provider-errors';
@@ -141,13 +142,7 @@ export function errorHandler(
     if (err instanceof QuotaExceededError) {
         logger.warn(`Quota exceeded: ${err.message}`, { path: req.path });
         res.set('Retry-After', String(err.retryAfterSeconds));
-        res.status(429).json(apiError(ErrorCodes.RATE_LIMITED, err.message, because('QUOTA_EXCEEDED', {
-            quotaType: err.quotaType,
-            used: err.used,
-            limit: err.limit,
-            retryAfter: err.retryAfterSeconds,
-            ...(err.approvalRequestId ? { approvalRequestId: err.approvalRequestId } : {}),
-        })));
+        res.status(429).json(apiError(ErrorCodes.RATE_LIMITED, err.message, quotaExceededDetails(err)));
         return;
     }
 

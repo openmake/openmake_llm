@@ -89,10 +89,10 @@ describe('requireAuth — 비활성 계정 403', () => {
 });
 
 describe('requireScope — API key 스코프 부족 403', () => {
-    it('응답은 그대로이고 키 id·요구 스코프만 남긴다(키 값은 넣지 않는다)', async () => {
+    it('응답은 까닭 코드와 요구 스코프만 더하고, 감사에는 키 id·요구 스코프만 남긴다(키 값은 넣지 않는다)', async () => {
         const res = await request(app()).post('/api/bridge').set('X-API-Key', SECRET_KEY);
         expect(res.status).toBe(403);
-        expect(withoutMeta(res.body)).toEqual({ success: false, error: { code: 'FORBIDDEN', message: "이 API key 는 'bridge' 스코프가 없습니다. 해당 스코프의 키를 발급하세요." } });
+        expect(withoutMeta(res.body)).toEqual({ success: false, error: { code: 'FORBIDDEN', message: "이 API key 는 'bridge' 스코프가 없습니다. 해당 스코프의 키를 발급하세요.", details: { reason: 'API_KEY_SCOPE_REQUIRED', scope: 'bridge' } } });
         await flush();
         expect(auditCalls()).toEqual([expect.objectContaining({
             action: 'security.authz_denied', userId: 'u-2', resourceType: 'http', resourceId: 'POST /api/bridge',
