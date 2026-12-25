@@ -9,6 +9,7 @@ import React, { act, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
+import CustomAgentsPage from '../../apps/web/app/(workspace)/custom-agents/page';
 import HistoryPage from '../../apps/web/app/(workspace)/history/page';
 import SettingsPage from '../../apps/web/app/(workspace)/settings/settings-screen';
 import { ServedModelBadge } from '../../apps/web/components/chat/served-model-badge';
@@ -17,11 +18,18 @@ import { RoleModelFallbackRow } from '../../apps/web/components/settings/role-mo
 import { ConfirmHost } from '../../apps/web/components/confirm-host';
 import { Sidebar } from '../../apps/web/components/sidebar';
 import { useAppStore } from '../../apps/web/lib/store';
+import { useChatModels } from '../../apps/web/lib/use-chat-models';
 import ko from '../../apps/web/messages/ko.json';
 
 const NOW = new Date().toISOString();
 const USER = { id: 'u1', email: 'name@example.com', name: '유저', role: 'user' as const };
 const FOLDERS = [{ id: 'f1', name: '업무', position: 0, sessionCount: 1, createdAt: NOW, updatedAt: NOW }];
+/** 서버는 모델마다 채팅·배정에 쓸 수 있는지 단다 */
+const MODELS = [
+  { modelId: 'local-llm:fixture', name: '시험 모델', provider: 'local-llm', chatCapable: true, roleAssignable: true },
+  { modelId: 'acme:small', name: '작은 모델', provider: 'acme', chatCapable: true, roleAssignable: false },
+  { modelId: 'acme:drawer', name: '그림 모델', provider: 'acme', chatCapable: false, roleAssignable: false },
+];
 const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
 
 const routes = (extra: Routes = {}): Routes => ({
@@ -33,7 +41,7 @@ const routes = (extra: Routes = {}): Routes => ({
   'GET /api/agent-tasks/approvals/pending': () => ok({ pending: [] }),
   'GET /api/users/me/agents/pending': () => ok({ total: 0 }),
   'GET /api/usage/quota': () => ok({ quota: null }),
-  'GET /api/models': () => ok({ defaultModel: 'local-llm:fixture', models: [{ modelId: 'local-llm:fixture', name: '시험 모델', provider: 'local-llm' }] }),
+  'GET /api/models': () => ok({ defaultModel: 'local-llm:fixture', models: MODELS }),
   'GET /api/users/me/model-assignments': () => ok({ slots: [], assignments: [], effective: [] }),
   'GET /api/users/me/preferences': () => ok({ preferences: {} }),
   'GET /api/users/me/custom-instructions': () => ok({ customInstructions: null }),
@@ -137,18 +145,82 @@ test('모델 목록 — 답변의 모델 이름과 모델 배정은 확인이 �
     await resolved(v, USER);
     await v.until(() => v.text().includes('시험 모델'), '모델 이름');
     assert.deepEqual(reads(v, /\/api\/(models|users)/), {
-      'models?chatOnly=1': 1, 'models?usableOnly=1': 1, models: 1, 'users/me/model-assignments': 1, 'users/me/preferences': 1,
+      'models?fields=basic': 1, 'users/me/model-assignments': 1, 'users/me/preferences': 1,
     });
   } finally { await v.cleanup(); }
 });
 
+/** 자리의 선택 상자에 나온 모델 */
+const offered = (v: View, label: string) => [...v.window.document.querySelectorAll<HTMLOptionElement>(`select[aria-label="${label}"] option`)].map((o) => o.value).filter(Boolean);
+const slot = (id: string, kind: string, group: string) => ({ id, group, kind, roles: [], capabilities: [], paramKeys: [], available: true });
+const SLOTS = { slots: [slot('code', 'text', 'quality'), slot('image.generate', 'modality', 'multimodal')], assignments: [], effective: [] };
+const [CODE, IMAGE] = [ko.modelAssignments.slots.code.title, ko.modelAssignments.slots.image_generate.title];
+
+test('모델 목록 — 하나를 받아 채팅·대화형 자리·기능 자리로 가르고, 표시가 없는 옛 서버에는 쓰임마다 따로 묻는다', async () => {
+  const strip = (models: typeof MODELS) => models.map(({ modelId, name, provider }) => ({ modelId, name, provider }));
+  const old: Routes = {
+    'GET /api/models': () => ok({ defaultModel: '', models: strip(MODELS) }),
+    'GET /api/models?chatOnly=1': () => ok({ defaultModel: '', models: strip(MODELS.filter((m) => m.chatCapable)) }),
+    'GET /api/models?usableOnly=1': () => ok({ defaultModel: '', models: strip(MODELS.filter((m) => m.roleAssignable)) }),
+  };
+  for (const [name, server, calls] of [
+    ['새 서버', {}, { 'models?fields=basic': 1 }],
+    ['옛 서버', old, { 'models?fields=basic': 1, 'models?chatOnly=1': 1, 'models?usableOnly=1': 1 }],
+  ] as const) {
+    let chat: string[] | undefined;
+    const Chat = () => { chat = useChatModels().data?.models.map((m) => m.modelId); return null; };
+    const v = await opened(<><Chat /><ModelAssignmentsSection scope="user" /></>, '', { 'GET /api/users/me/model-assignments': () => ok(SLOTS), ...server });
+    try {
+      await resolved(v, USER);
+      await v.until(() => offered(v, CODE).length > 0, `${name} 목록`);
+      assert.deepEqual(chat, ['local-llm:fixture', 'acme:small'], name);
+      assert.deepEqual(offered(v, CODE), ['local-llm:fixture'], name);
+      assert.deepEqual(offered(v, IMAGE), ['local-llm:fixture', 'acme:small', 'acme:drawer'], name);
+      assert.deepEqual(reads(v, /\/api\/models/), calls, name);
+    } finally { await v.cleanup(); }
+  }
+});
+
+test('모델 목록 — 받지 못하면 모델 배정이 까닭을 보이고, 옛 서버의 둘째 요청이 실패해도 같다', async () => {
+  const broken = () => Response.json({ success: false, error: { code: 'X', message: '목록 실패' } }, { status: 500 });
+  const unmarked = () => ok({ defaultModel: '', models: [{ modelId: 'local-llm:fixture', name: '시험 모델', provider: 'local-llm' }] });
+  for (const server of [{ 'GET /api/models': broken }, { 'GET /api/models': unmarked, 'GET /api/models?usableOnly=1': broken }] as Routes[]) {
+    const v = await opened(<ModelAssignmentsSection scope="user" />, '', { 'GET /api/users/me/model-assignments': () => ok(SLOTS), ...server });
+    try {
+      await resolved(v, USER);
+      await v.until(() => v.text().includes('목록 실패'), '까닭');
+      assert.ok(!v.text().includes(ko.modelAssignments.loading));
+    } finally { await v.cleanup(); }
+  }
+});
+
+test('모델 목록 — 응답에 목록이 없어도 화면이 멈추지 않는다', async () => {
+  const v = await opened(<ServedModelBadge model="local-llm:fixture" />, '', { 'GET /api/models': () => ok({}) });
+  try {
+    await resolved(v, USER);
+    assert.ok(v.text().includes('local-llm:fixture'));
+  } finally { await v.cleanup(); }
+});
+
+test('커스텀 에이전트 — 대화형 자리에 배정할 수 있는 모델만 고르게 하고, 받아 둔 목록을 쓴다', async () => {
+  const v = await opened(<><ServedModelBadge model="local-llm:fixture" /><CustomAgentsPage /></>, '', { 'GET /api/users/me/agents': () => ok({ agents: [] }) });
+  try {
+    await resolved(v, USER);
+    await v.until(() => !!v.button(ko.customAgents.createNewAgent), '만들기');
+    await v.click(v.button(ko.customAgents.createNewAgent));
+    const values = [...v.window.document.querySelectorAll<HTMLOptionElement>('select option')].map((o) => o.value);
+    assert.ok(values.includes('local-llm:fixture') && !values.includes('acme:small') && !values.includes('acme:drawer'), values.join());
+    assert.deepEqual(reads(v, /\/api\/models/), { 'models?fields=basic': 1 });
+  } finally { await v.cleanup(); }
+});
+
 test('설정 — 채팅 모델 목록은 기본 모델을 고르는 탭에서만 받는다', async () => {
-  for (const [tab, expected] of [['general', {}], ['model', { 'models?chatOnly=1': 1 }]] as const) {
+  for (const [tab, expected] of [['general', {}], ['model', { 'models?fields=basic': 1 }]] as const) {
     const v = await opened(<SettingsPage />, `tab=${tab}`);
     try {
       await resolved(v, USER);
       await v.settle(30);
-      assert.deepEqual(reads(v, /\/api\/models\?chatOnly/), expected, tab);
+      assert.deepEqual(reads(v, /\/api\/models/), expected, tab);
     } finally { await v.cleanup(); }
   }
 });

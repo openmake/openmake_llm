@@ -177,7 +177,7 @@ test('채우는 동안만 진행을 다시 읽고, 모델 목록은 함께 읽�
     await p.wait(POLL_MS * 5);
     assert.equal(p.reads(), 3, '채우기가 끝나면 그만 읽는다');
     assert.ok(p.text().startsWith(k.scope + k.state.ok));
-    assert.equal(p.lists(), 2, '모델 목록 둘은 처음 한 번만 읽는다');
+    assert.equal(p.lists(), 1, '모델 목록은 처음 한 번만 읽는다');
   });
 }));
 

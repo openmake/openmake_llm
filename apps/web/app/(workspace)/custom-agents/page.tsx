@@ -16,7 +16,7 @@ import {
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
-import { fetchModels, type ModelEntry } from "@/lib/models-api";
+import { useAssignableModels } from "@/lib/use-chat-models";
 import { workspaceTargetId } from "@/lib/workspace-targets";
 import { useAppStore } from "@/lib/store";
 import { useErrorText } from "@/lib/error-text";
@@ -121,15 +121,11 @@ function AgentForm({
   const [systemPrompt, setSystemPrompt] = useState(initial?.systemPrompt ?? "");
   const [icon, setIcon] = useState(initial?.emoji ?? "🤖");
   const [model, setModel] = useState(initial?.model ?? "");
-  const [models, setModels] = useState<ModelEntry[]>([]);
+  const models = useAssignableModels().data?.models ?? [];
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const isEdit = !!initial;
-
-  useEffect(() => {
-    void fetchModels({ usableOnly: true }).then((p) => setModels(p.models)).catch(() => setModels([]));
-  }, []);
 
   async function handleSubmit() {
     if (!name.trim()) { setFormError(t("nameRequired")); return; }

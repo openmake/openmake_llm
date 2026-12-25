@@ -21,8 +21,9 @@ import type {
   ModelSlotInfo,
 } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
-import { fetchModels, type ModelEntry } from "@/lib/models-api";
+import type { ModelEntry } from "@/lib/models-api";
 import { useAppStore } from "@/lib/store";
+import { useAssignableModels } from "@/lib/use-chat-models";
 import { useViewerKnown } from "@/lib/use-viewer-known";
 import { cn } from "@/lib/utils";
 import { toBcp47 } from "@/i18n/config";
@@ -74,20 +75,13 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
       EMBED_FILL_REFRESH_MS,
   });
   // 고를 모델 목록은 따로 읽는다 — 채우기의 진행을 다시 읽을 때마다 함께 부르지 않게 한다
-  const lists = useQuery({
-    queryKey: ["models", "assignable", currentUserId ?? "guest"],
-    enabled: viewerKnown,
-    queryFn: async () => {
-      const [usable, all] = await Promise.all([fetchModels({ usableOnly: true }), fetchModels()]);
-      return { textModels: usable.models, modalityModels: all.models };
-    },
-  });
+  const lists = useAssignableModels();
   // 다시 읽기가 실패해도 직전 데이터를 유지한다(useQuery 기본) — 첫 읽기만 로딩 표시
   // 둘 다 읽기 전에는 그리지 않는다 — 목록이 없으면 배정한 모델이 모두 "(목록에 없음)" 으로 보인다
   const data = (lists.data && query.data?.data) ?? null;
-  const textModels = lists.data?.textModels ?? [];
-  const modalityModels = lists.data?.modalityModels ?? [];
-  const loading = query.isPending || lists.isPending;
+  const textModels = lists.data?.models ?? [];
+  const modalityModels = lists.all ?? [];
+  const loading = query.isPending || (!lists.data && !lists.error);
   // 저장 중인 슬롯 → 고른 값. 외부 모델은 저장 전에 서버가 실제로 호출해 보므로(최대 수십 초) 그 슬롯만 잠그고,
   // 그동안 고른 값을 보여 준다(옛 값으로 되돌아가면 "선택이 안 되는" 것처럼 보였다).
   const [pending, setPending] = useState<Record<string, string>>({});
