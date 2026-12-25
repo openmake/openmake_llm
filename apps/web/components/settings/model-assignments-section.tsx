@@ -63,22 +63,27 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
   // (mount 때 한 번만 읽으면 새로고침 전까지 "(목록에 없음)"·키 꺼짐 경고가 남았다)
   const query = useQuery({
     queryKey: ["models", "assignments", scope, currentUserId ?? "guest"],
-    queryFn: async () => {
-      const [res, usable, all] = await Promise.all([
-        ApiClient.get<ApiSuccess<ModelAssignmentsResponse>>(base),
-        fetchModels({ usableOnly: true }),
-        fetchModels(),
-      ]);
-      return { data: res?.data ?? null, textModels: usable.models, modalityModels: all.models };
-    },
+    queryFn: async () => ({ data: (await ApiClient.get<ApiSuccess<ModelAssignmentsResponse>>(base))?.data ?? null }),
+    // 다시 읽기가 실패하면 남아 있는 옛 값이 "채우는 중"이어도 멈춘다 — 창을 다시 볼 때 읽는다
     refetchInterval: ({ state }) =>
-      parseEmbedStatus(state.data?.data?.effective?.find((e) => e.slot === EMBED_SLOT_ID))?.state === "filling" && EMBED_FILL_REFRESH_MS,
+      state.status !== "error" &&
+      parseEmbedStatus(state.data?.data?.effective?.find((e) => e.slot === EMBED_SLOT_ID))?.state === "filling" &&
+      EMBED_FILL_REFRESH_MS,
+  });
+  // 고를 모델 목록은 따로 읽는다 — 채우기의 진행을 다시 읽을 때마다 함께 부르지 않게 한다
+  const lists = useQuery({
+    queryKey: ["models", "assignable", currentUserId ?? "guest"],
+    queryFn: async () => {
+      const [usable, all] = await Promise.all([fetchModels({ usableOnly: true }), fetchModels()]);
+      return { textModels: usable.models, modalityModels: all.models };
+    },
   });
   // 다시 읽기가 실패해도 직전 데이터를 유지한다(useQuery 기본) — 첫 읽기만 로딩 표시
-  const data = query.data?.data ?? null;
-  const textModels = query.data?.textModels ?? [];
-  const modalityModels = query.data?.modalityModels ?? [];
-  const loading = query.isLoading;
+  // 둘 다 읽기 전에는 그리지 않는다 — 목록이 없으면 배정한 모델이 모두 "(목록에 없음)" 으로 보인다
+  const data = (lists.data && query.data?.data) ?? null;
+  const textModels = lists.data?.textModels ?? [];
+  const modalityModels = lists.data?.modalityModels ?? [];
+  const loading = query.isLoading || lists.isLoading;
   // 저장 중인 슬롯 → 고른 값. 외부 모델은 저장 전에 서버가 실제로 호출해 보므로(최대 수십 초) 그 슬롯만 잠그고,
   // 그동안 고른 값을 보여 준다(옛 값으로 되돌아가면 "선택이 안 되는" 것처럼 보였다).
   const [pending, setPending] = useState<Record<string, string>>({});
@@ -86,7 +91,8 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
   // 슬롯별 마지막 저장 성공 시각 — 고르면 바로 저장돼 저장 버튼이 없으므로 그 줄에 "저장됨" 을 남긴다.
   // 다음 저장을 시작하면 지우고(저장 중 문구로 바뀐다), 성공하면 새 시각, 실패하면 사유만 남는다.
   const [savedAt, setSavedAt] = useState<Record<string, string>>({});
-  const error = query.error ? errorText(query.error, t("loadError")) : null;
+  const loadError = query.error ?? lists.error;
+  const error = loadError ? errorText(loadError, t("loadError")) : null;
   // 슬롯별 params 초안 — 사용자가 고친 값만 둔다(보여 줄 값 = 초안 ?? 서버 값). 배경 다시 읽기가 입력을 날리지 않고,
   // 저장 성공 뒤 그 슬롯의 초안만 지운다.
   const [paramDrafts, setParamDrafts] = useState<Record<string, Record<string, string>>>({});

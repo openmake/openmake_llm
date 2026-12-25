@@ -22,7 +22,7 @@ export interface EmbedStatus {
   since: Date | null;
   /** blocked·resting: 이때까지 부르지 않는다(null 이면 다음에 쓸 때 다시 부른다) · budget_exhausted: 한도가 새로 시작하는 때 */
   until: Date | null;
-  /** 도구 목록 채우기의 진행 */
+  /** 도구 목록 채우기의 진행 — 말이 되지 않는 값(0개 가운데, 전체보다 많음)이면 null */
   fill: { done: number; total: number } | null;
   /** 채우기가 하루에 부를 수 있는 횟수와 쓴 횟수 */
   budget: { used: number; limit: number } | null;
@@ -44,7 +44,10 @@ export function parseEmbedStatus(effective: unknown): EmbedStatus | null {
     reason: oneOf(REASONS, raw.reason),
     since: time(raw.since),
     until: time(raw.until),
-    fill: isObject(fill) && isCount(fill.done) && isCount(fill.total) ? { done: fill.done, total: fill.total } : null,
+    fill:
+      isObject(fill) && isCount(fill.done) && isCount(fill.total) && fill.total > 0 && fill.done <= fill.total
+        ? { done: fill.done, total: fill.total }
+        : null,
     budget: isObject(budget) && isCount(budget.used) && isCount(budget.limit) ? { used: budget.used, limit: budget.limit } : null,
   };
 }
