@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.220.1](https://github.com/openmake/openmake_llm/compare/v1.220.0...v1.220.1) (2026-12-25)
+
+
+### 🐛 버그 수정
+
+* **chat:** 남의 답에 누른 반응을 에이전트 학습에 넣지 않는다 ([397907c](https://github.com/openmake/openmake_llm/commit/397907c47bf7b7977b058b4ea41492355e3f84a8))
+* **eval:** 서버가 평가 작업을 이어받는 남은 길을 막고 DB 잠금을 점검한다 ([4248c0e](https://github.com/openmake/openmake_llm/commit/4248c0eb32b285d71acb183e5fe558d5dec351bd))
+* **eval:** 운영 DB 옆에서 RSI 평가를 돌려도 서버의 작업을 건드리지 않게 한다 ([d3f05b4](https://github.com/openmake/openmake_llm/commit/d3f05b423355b9f2e500621aed80a03c03aa43dc))
+
 ## [1.220.0](https://github.com/openmake/openmake_llm/compare/v1.219.0...v1.220.0) (2026-12-25)
 
 
