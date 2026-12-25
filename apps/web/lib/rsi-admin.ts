@@ -77,6 +77,9 @@ export interface RsiConfig {
   cycle_enabled?: boolean;
   /** 제안과 비평이 같은 모델로 풀려 사이클을 켜도 돌지 않는 배정인가 — 꺼져 있어도 답한다 */
   same_model_critic?: boolean;
+  /** 제안과 비평에 쓰는 모델 — 역할 배정이 가리키는 이름이고, 없으면 null */
+  proposer_model?: string | null;
+  critic_model?: string | null;
   /** 코드 에이전트의 지침을 만들고 내려 주는가 */
   code_agent_surface?: boolean;
   /** 후보를 직접 쓸 때 고를 수 있는 것 — 그 길이 없는 서버는 주지 않는다 */
@@ -296,9 +299,8 @@ export interface RsiCandidateDetail {
   gate: RsiGate | null;
   promotion: {
     id: string; step: string; approved_by: string; approved_at: string; step_changed_at: string; paused_at?: string | null;
-    /** 직접 쓴 관리자가 스스로 승인했다 · 승인할 때 쓴 관리자의 계정이 없어 견주지 못했다 */
+    /** 이 글을 만든 관리자가 스스로 승인했다 */
     self_approved?: boolean;
-    writer_deleted?: boolean;
     /** 승인됐거나 적용 중이어도 지금은 아무에게도 실리지 않는다 */
     injection_off?: boolean;
     /** `event` 는 `paused`·`resumed` — 단계가 바뀐 줄이면 null */

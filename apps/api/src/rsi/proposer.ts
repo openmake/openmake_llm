@@ -8,14 +8,14 @@
  *   · 경계 문장은 늘 글의 마지막 줄에 붙는다
  * 검증을 통과한 답도 비평(rsi/critic)을 거쳐야 저장된다. 저장한 후보는 초안이다. 원본 스킬도 프롬프트도 고치지 않는다 — 스킬 개정은 "그 범위에서 쓸 새 판" 의 제안이고, 적용은 게이트와 승인 뒤의 일이다.
  *
- * 모델은 전역 'agent' 역할만 쓴다. 여러 사용자의 증거에서 나온 글이라 개인 배정 모델로 보내지 않고, 비평은 다른 역할('judge')이 맡는다.
+ * 모델은 서버 전체에 배정한 'agent' 만 쓴다(rsi/role-model). 여러 사용자의 증거에서 나온 글이라 개인 배정 모델로 보내지 않고, 비평은 다른 역할('judge')이 맡는다.
  *
  * @module rsi/proposer
  */
+import type { Pool } from 'pg';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { getConfig } from '../config/env';
-import { getModelForRole } from '../config/model-roles';
 import { RSI_CLIENT_GUIDANCE, RSI_CRITIC, RSI_PROPOSAL } from '../config/rsi';
 import { RSI_UNSCOPED_IDS } from '../config/rsi-gate';
 import type { ProposableRubric, RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
@@ -28,6 +28,7 @@ import { candidateHash, normalizeText, PROPOSABLE_KINDS, type CandidateContent, 
 import { fitsSurface, itemMaxBytes, kindDelivered } from './client-limits';
 import type { CandidateReview } from './critic';
 import { callWithinBudget, createRsiCall, type RsiLlmCall } from './llm-json';
+import { roleModel } from './role-model';
 import { openSurfaces } from './surfaces';
 import { unsafeTextReason } from './text-guard';
 
@@ -139,14 +140,14 @@ export interface ProposalRunResult {
 }
 
 /** 후보가 될 수 있는 루브릭을 차례로 옮긴다. 사이클이 꺼져 있으면(RSI_CYCLE_ENABLED) 아무것도 읽지 않는다. 하나의 실패는 다음 것을 막지 않는다. */
-export async function proposeCandidates(repo: RsiCandidateRepository, p: {
+export async function proposeCandidates(pool: Pool, repo: RsiCandidateRepository, p: {
     cycleId: string | null; tokenBudget: number; limit: number; review: CandidateReview; call?: RsiLlmCall; signal?: AbortSignal;
 }): Promise<ProposalRunResult> {
     const result: ProposalRunResult = { saved: 0, rejected: {}, tokens: 0, skippedForBudget: 0, failedRubrics: [] };
     if (!getConfig().rsi.cycleEnabled || p.limit <= 0) return result;
     const reject = (reason: string): void => { result.rejected[reason] = (result.rejected[reason] ?? 0) + 1; };
-    const model = getModelForRole('agent');
-    const call = p.call ?? createRsiCall({ model, feature: 'rsi_proposal', format: RESPONSE_FORMAT, limits: RSI_PROPOSAL });
+    const model = await roleModel(pool, 'agent');
+    const call = p.call ?? createRsiCall({ pool, role: 'agent', model, feature: 'rsi_proposal', format: RESPONSE_FORMAT, limits: RSI_PROPOSAL });
     const rubrics = await repo.listProposable({
         surfaces: openSurfaces(), minUsers: RSI_PROPOSAL.MIN_USERS, allowSingleOrg: getConfig().rsi.allowSingleOrgEvidence, maxAttempts: RSI_PROPOSAL.MAX_ATTEMPTS, limit: RSI_PROPOSAL.MAX_PENDING,
     });

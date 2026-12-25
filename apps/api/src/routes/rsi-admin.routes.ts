@@ -58,6 +58,7 @@ import { isInjectionOff, readKillSwitch, setKillSwitch } from '../rsi/kill-switc
 import { rsiMetrics } from '../rsi/metrics';
 import { advancePromotion, approveCandidate, demotePromotion, remeasureCandidate, resumePromotion, rollbackPromotion } from '../rsi/promotion';
 import { explainConflict, listCandidates, listRubrics, reviewCandidate, type CandidateAction } from '../rsi/review';
+import { roleModel } from '../rsi/role-model';
 import { SUGGESTION_KINDS, SUGGESTION_STATUSES } from '../rsi/sleep-rules';
 import { acceptSuggestion, dismissSuggestion, listSuggestions } from '../rsi/suggestion';
 import { getAuditService } from '../services/AuditService';
@@ -175,7 +176,7 @@ router.post('/rubrics/:id/review', validate(reviewSchema), asyncHandler(async (r
 router.post('/cycles/run', validate(runCycleSchema), asyncHandler(async (req: Request, res: Response) => {
     const { budget_tokens: budgetTokens } = req.body as z.infer<typeof runCycleSchema>;
     const { cycleBudgetTokens } = getConfig().rsi;
-    const blocked = cycleBlockedBy();
+    const blocked = await cycleBlockedBy(getPool());
     if (blocked) throw rsiConflict(`cycle_${blocked}`, CYCLE_BLOCKED[blocked]);
     if (budgetTokens > cycleBudgetTokens) throw new ValidationError(`예산은 ${cycleBudgetTokens} 토큰을 넘을 수 없습니다`);
     const cycle = await startRsiCycle(getPool(), { trigger: 'admin', budgetTokens });
@@ -202,6 +203,7 @@ router.get('/rejections', validateQuery(listQuerySchema), asyncHandler(async (re
 
 router.get('/config', asyncHandler(async (_req: Request, res: Response) => {
     const c = getConfig().rsi;
+    const [proposer, critic] = await Promise.all([roleModel(getPool(), 'agent'), roleModel(getPool(), 'judge')]);
     res.json(success({
         notice_enabled: c.noticeEnabled, enabled: c.enabled, cycle_enabled: c.cycleEnabled, injection_enabled: c.injectionEnabled, replaces_f2: c.replacesF2, proposes_skill_revisions: c.proposesSkillRevisions, code_agent_surface: c.codeAgentSurface, auto_promote: c.autoPromote, kill_switch: (await readKillSwitch()).engaged,
         cycle_budget_tokens: c.cycleBudgetTokens, eval_budget_tokens: c.evalBudgetTokens, candidate_ttl_days: c.candidateTtlDays,
@@ -209,7 +211,7 @@ router.get('/config', asyncHandler(async (_req: Request, res: Response) => {
         canary_limits: { success_drop: RSI_CANARY_LIMITS.SUCCESS_DROP, denial_rise: RSI_CANARY_LIMITS.DENIAL_RISE, tokens_rise: RSI_CANARY_LIMITS.TOKENS_RISE, min_samples: RSI_CANARY_LIMITS.MIN_SAMPLES,
             min_standard_errors: RSI_CANARY_LIMITS.MIN_STANDARD_ERRORS, safety_demote_users: RSI_CANARY_LIMITS.SAFETY_DEMOTE_USERS },
         proposal_limits: { max_per_cycle: RSI_PROPOSAL.MAX_PER_CYCLE, max_pending: RSI_PROPOSAL.MAX_PENDING }, allows_single_org_evidence: c.allowSingleOrgEvidence,
-        same_model_critic: sameModelBlocks(), manual_candidate: manualCandidateOptions(), manual_second_approver: c.manualSecondApprover, manual_critique_daily_tokens: c.manualCritiqueDailyTokens,
+        same_model_critic: await sameModelBlocks(getPool()), proposer_model: proposer || null, critic_model: critic || null, manual_candidate: await manualCandidateOptions(getPool()), manual_second_approver: c.manualSecondApprover, manual_critique_daily_tokens: c.manualCritiqueDailyTokens,
     }));
 }));
 
@@ -267,17 +269,17 @@ const limitJudgeThatCritiques = asyncHandler(async (req: Request, res: Response,
 });
 
 decision('critique', decisionSchema, 'rsi.candidate_critiqued', async (d) => {
-    const { critique, reasons, missing, ran } = await critiqueCandidate(getPool(), d.candidateId);
+    const { critique, reasons, missing, ran } = await critiqueCandidate(getPool(), d.candidateId, { by: d.by });
     if (missing) throw critiqueMissing(missing);
     if (!ran) throw refused('비평할 것이 없는 후보입니다');
     return { critique, critique_reasons: reasons };
 }, [rsiCritiqueLimiter]);
-decision('judge', decisionSchema, 'rsi.candidate_judged', async (d) => ({ verdict: (await judgeCandidate(getPool(), d.candidateId)).verdict }), [limitJudgeThatCritiques]);
+decision('judge', decisionSchema, 'rsi.candidate_judged', async (d) => ({ verdict: (await judgeCandidate(getPool(), d.candidateId, { by: d.by })).verdict }), [limitJudgeThatCritiques]);
 decision('approve', approveSchema, 'rsi.candidate_approved', async (d) => {
     const id = await approveCandidate(getPool(), { candidateId: d.candidateId, approver: d.by, reviewHash: d.reviewHash ?? '', reason: d.reason });
     const p = await new RsiPromotionRepository(getPool()).get(id);
-    // 혼자 승인했거나 쓴 관리자를 확인하지 못했으면 응답과 감사 기록에 드러낸다
-    return { injection_off: isInjectionOff(p?.surface), self_approved: p?.self_approved ?? false, writer_deleted: p?.writer_deleted ?? false };
+    // 혼자 승인했으면 응답과 감사 기록에 드러낸다
+    return { injection_off: isInjectionOff(p?.surface), self_approved: p?.self_approved ?? false };
 });
 decision('reject', decisionSchema, 'rsi.candidate_rejected', async (d) => {
     if (!(await new RsiCandidateRepository(getPool()).reject(d.candidateId, d.reason))) throw rsiConflict('already_decided', '이미 결정된 후보입니다 — 승인한 뒤에는 강등하세요');

@@ -156,8 +156,8 @@ function PromotionSection({ promotion, surface }: { promotion: NonNullable<RsiCa
         </div>
       )}
       {/* 한 사람이 쓰고 승인한 지침은 적용 중에도 그렇다고 보여야 한다 */}
-      {(promotion.self_approved || promotion.writer_deleted) && (
-        <p role="status" data-testid="rsi-one-admin" className="mb-4 rounded-md bg-warn-soft px-3 py-2 text-xs text-warn">{t(promotion.self_approved ? "detail.selfApproved" : "detail.writerDeleted")}</p>
+      {promotion.self_approved && (
+        <p role="status" data-testid="rsi-one-admin" className="mb-4 rounded-md bg-warn-soft px-3 py-2 text-xs text-warn">{t("detail.selfApproved")}</p>
       )}
       {promotion.injection_off && promotion.step !== "demoted" && (
         <p role="status" data-testid="rsi-injection-off" className="mb-4 rounded-md bg-warn-soft px-3 py-2 text-xs text-warn">{t(isCodeAgent ? "canary.codeAgentOff" : "canary.injectionOff")}</p>

@@ -262,7 +262,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         }
         steps.push((await act(id, 'demote')).body.data);
         expect(steps).toEqual([
-            { id, status: 'approved', step: 'approved', injection_off: false, self_approved: false, writer_deleted: false }, { id, status: 'canary', step: 'canary:admin' }, { id, status: 'canary', step: 'canary:opt_in' }, { id, status: 'canary', step: 'canary:admin' },
+            { id, status: 'approved', step: 'approved', injection_off: false, self_approved: false }, { id, status: 'canary', step: 'canary:admin' }, { id, status: 'canary', step: 'canary:opt_in' }, { id, status: 'canary', step: 'canary:admin' },
             { id, status: 'canary', step: 'canary:opt_in' }, { id, status: 'demoted', step: 'demoted' },
         ]);
         expect(mockAudit.mock.calls.map(([e]) => [e.action.replace('rsi.candidate_', ''), e.userId, e.resourceId, e.details.reason, e.details.step])).toEqual([
@@ -364,7 +364,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         mockAudit.mockClear();
 
         // 직접 쓴 후보에서만 나는 까닭은 rsi-manual.db 가 본다
-        const MANUAL_ONLY = ['not_critiqued', 'critique_rejected', 'no_critic_model', 'own_candidate'];
+        const MANUAL_ONLY = ['not_critiqued', 'critique_rejected', 'no_critic_model', 'own_candidate', 'writer_deleted'];
         const seen = new Set<string>();
         for (const id of [draft, held, ready, outdated, rejected, skill, first, widest, paused, demoted, lapsed]) {
             for (const [what, { blocked_by: why }] of Object.entries((await detail(id)).actions as Record<string, { blocked_by: string | null }>)) {

@@ -4634,7 +4634,8 @@
       "mergedNoEvidence": "Ein Modell hat von Admins verfasste Anweisungen zusammengeführt, daher liegen keine Signale zugrunde.",
       "mergedBy": "Von einem Modell zusammengeführt",
       "critiquePending": "Noch nicht erfolgt",
-      "critiqueRejected": "Kritik nicht bestanden"
+      "critiqueRejected": "Kritik nicht bestanden",
+      "criticModel": "Kritikmodell: {model}"
     },
     "title": "Selbstverbesserung (RSI)",
     "description": "Prüfen Sie aus früheren Fehlern vorgeschlagene Hinweise zusammen mit ihrer Bewertung und führen Sie Genehmigtes schrittweise ein.",
@@ -4780,8 +4781,7 @@
       "remeasured": "Dieser Kandidat wurde geschlossen, weil sein Ergebnis veraltet war. Derselbe Text wird als neuer Kandidat erneut gemessen:",
       "anchorBlocked": "Zurückgestellt: Bisher gelöste Fälle haben sich wiederholt verschlechtert. So ist keine Genehmigung möglich.",
       "judgmentOutdated": "Nach dem Urteil haben sich die Regeln geändert. Dieses Ergebnis ist veraltet und reicht für eine Genehmigung nicht aus.",
-      "selfApproved": "Der Admin, der diesen Text verfasst hat, hat ihn selbst genehmigt. Kein anderer Admin hat ihn geprüft.",
-      "writerDeleted": "Das Konto des Verfassers war bei der Genehmigung bereits gelöscht. Ob ein anderer Admin genehmigt hat, lässt sich daher nicht bestätigen."
+      "selfApproved": "Ein Admin, der diesen Text erstellt hat, hat ihn selbst genehmigt. Kein anderer Admin hat ihn geprüft."
     },
     "evaluation": {
       "title": "Bewertung",
@@ -4857,8 +4857,10 @@
       "rubric_has_candidate": "Aus dieser Rubrik ist bereits ein Kandidat entstanden. Entscheiden Sie beim Kandidaten.",
       "cycle_running": "Es läuft bereits ein Zyklus. Starten Sie den nächsten, wenn er beendet ist.",
       "suggestion_decided": "Darüber wurde bereits entschieden oder der Hinweis ist nicht mehr aktiv. Die Liste wurde neu geladen.",
-      "critique_budget": "Das Tagesbudget an Tokens für Kritiken ist aufgebraucht. Versuchen Sie es später erneut oder erhöhen Sie das Limit in den Servereinstellungen.",
-      "audit_unavailable": "Das Audit-Protokoll konnte nicht geschrieben werden, daher wurde nichts angelegt. Versuchen Sie es gleich noch einmal."
+      "critique_budget": "Das Tagesbudget an Tokens für Kritiken ist aufgebraucht. Ein Admin kann höchstens die Hälfte des Gesamtbudgets nutzen. Versuchen Sie es später erneut oder erhöhen Sie das Limit in den Servereinstellungen.",
+      "audit_unavailable": "Das Audit-Protokoll konnte nicht geschrieben werden, daher wurde nichts angelegt. Versuchen Sie es gleich noch einmal.",
+      "critique_running": "Dieser Text wird gerade geprüft. Versuchen Sie es erneut, wenn die Kritik abgeschlossen ist.",
+      "refused_recently": "Dieser Text hat die Kritik in den letzten 24 Stunden nicht bestanden. Ändern Sie ihn, bevor Sie ihn erneut einreichen. Texte, die sich nur in Leerzeichen oder Satzzeichen unterscheiden, gelten als gleich."
     },
     "blocked": {
       "unknown": "Derzeit nicht möglich.",
@@ -4881,7 +4883,8 @@
       "critique_rejected": "Die Kritik wurde nicht bestanden, daher ist keine Genehmigung möglich. Lehnen Sie den Kandidaten ab und legen Sie eine korrigierte Fassung an.",
       "already_critiqued": "Kritik bereits abgeschlossen.",
       "no_critic_model": "Es ist kein Kritikmodell (judge) zugewiesen. Weisen Sie zuerst eines zu.",
-      "own_candidate": "Selbst verfasste Texte können Sie nicht genehmigen. Das muss ein anderer Admin tun."
+      "own_candidate": "Texte, die Sie verfasst oder mit zusammengeführt haben, können Sie nicht genehmigen. Das muss ein anderer Admin tun.",
+      "writer_deleted": "Das Konto des Admins, der diesen Text eingereicht hat, wurde gelöscht. Er kann daher nicht genehmigt werden. Lehnen Sie ihn ab und lassen Sie ihn von einem anderen Admin neu verfassen."
     },
     "canary": {
       "empty": "Keine genehmigten Hinweise.",
@@ -5220,7 +5223,8 @@
       "critic_schema": "Die Kritik hatte das falsche Format",
       "tokens_rise": "Tokenverbrauch über die Basis gestiegen",
       "critique_rejected": "Kritik nicht bestanden",
-      "tool_unknown": "Werkzeug auf dem Server nicht vorhanden"
+      "tool_unknown": "Werkzeug auf dem Server nicht vorhanden",
+      "refused_recently": "Kritik in den letzten 24 Stunden nicht bestanden"
     },
     "leak": {
       "check": "Prüfen Sie, dass der Text keine Namen, Organisationen oder internen Begriffe anderer Personen enthält. Automatische Prüfungen können sie übersehen, deshalb muss ein Mensch hinsehen.",

@@ -12,6 +12,7 @@ import { getConfig } from '../config/env';
 import { RsiReviewRepository } from '../data/repositories/rsi-review-repository';
 import { RsiSuggestionRepository, type IssueDraft, type MergeDraft, type RetiredDetail, type SuggestionRow } from '../data/repositories/rsi-suggestion-repository';
 import { AppError, ValidationError } from '../utils/error-handler';
+import { authorTag } from './author-tag';
 import { rsiConflict } from './conflict';
 import { demotePromotion } from './promotion';
 import { mergedRubric } from './sleep';
@@ -59,7 +60,7 @@ export async function acceptSuggestion(pool: Pool, p: SuggestionDecision): Promi
     const outcome = { kind: row.kind, status: 'accepted' as const, result_candidate_id: null, retired_candidate_id: null };
     if (row.kind === 'merge') {
         const originals = await repo.listRubrics(row.member_ids);
-        const created = await repo.acceptMerge({ id: row.id, by: p.by, note: p.reason, rubric: mergedRubric(originals), draft: row.detail as MergeDraft, ttlDays: getConfig().rsi.candidateTtlDays });
+        const created = await repo.acceptMerge({ id: row.id, by: p.by, tag: authorTag(p.by), note: p.reason, rubric: mergedRubric(originals), draft: row.detail as MergeDraft, ttlDays: getConfig().rsi.candidateTtlDays });
         if (!created) throw decided();
         return { ...outcome, result_candidate_id: created };
     }

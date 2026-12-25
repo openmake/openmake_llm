@@ -18,7 +18,7 @@ export const SWAGGER_RSI_ADMIN = {
     conditionResults: ['pass', 'review', 'hold', 'fail'],
     rejectionStages: ['critic', 'gate', 'admin', 'canary', 'expiry'],
     canaryViolations: ['safety_event', 'success_drop', 'denial_rise', 'tokens_rise'],
-    blockedBy: ['not_judged', 'gate_not_passed', 'judgment_outdated', 'judgment_current', 'not_critiqued', 'critique_rejected', 'already_critiqued', 'no_critic_model', 'own_candidate', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved', 'widest', 'narrowest',
+    blockedBy: ['not_judged', 'gate_not_passed', 'judgment_outdated', 'judgment_current', 'not_critiqued', 'critique_rejected', 'already_critiqued', 'no_critic_model', 'own_candidate', 'writer_deleted', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved', 'widest', 'narrowest',
         'paused', 'not_paused', 'kill_switch', 'injection_off'],
     origins: ['evidence', 'manual', 'merged_manual'],
     critiques: ['passed', 'rejected'],
@@ -138,8 +138,7 @@ const detail = object({
     gate: orNull(gate),
     promotion: orNull(object({
         id: text, step, approved_by: described(text, '승인한 관리자의 계정 id. 계정이 지워졌으면 `deleted-account`'), approved_at: time, step_changed_at: time, paused_at: pausedAt,
-        self_approved: described(flag, '직접 쓴 관리자가 스스로 승인했는가 — 설정이 두 번째 승인자를 요구하지 않을 때만 있을 수 있다'),
-        writer_deleted: described(flag, '승인할 때 쓴 관리자의 계정이 이미 지워져 있어, 승인자가 쓴 이와 다른지 확인하지 못했는가'),
+        self_approved: described(flag, '이 글을 만든 관리자가 스스로 승인했는가 — 설정이 두 번째 승인자를 요구하지 않을 때만 있을 수 있다'),
         injection_off: injectionOff,
         history: list(object({ step, event: described(orNull(oneOf(V.promotionEvents)), '단계를 둔 채 멈추거나 재개한 기록 — 단계를 옮긴 기록이면 null'), by: text, at: text, reason: orNull(text), reasons: reasonCodes, observed: atThatTime })), observed,
     })),
@@ -203,6 +202,8 @@ const config = object({
     proposal_limits: object({ max_per_cycle: count, max_pending: count }), allows_single_org_evidence: flag,
     code_agent_surface: described(flag, '코드 에이전트의 지침을 만들고 내려 주는가(RSI_CODE_AGENT_SURFACE_ENABLED) — false 면 그 표면은 증거만 모은다'),
     same_model_critic: described(flag, "제안('agent')과 비평('judge')이 같은 모델로 풀려, 사이클을 켜도 돌지 않는 배정인가 — 꺼져 있어도 답한다"),
+    proposer_model: described(orNull(text), "제안·합치기에 쓰는 모델 — 'agent' 역할의 서버 전체 배정(관리자 화면 → 환경변수). 로컬 모델은 태그, 외부 모델은 `제공자:모델`, 없으면 null"),
+    critic_model: described(orNull(text), "루브릭·비평·검토에 쓰는 모델 — 'judge' 역할의 서버 전체 배정. 적는 법은 proposer_model 과 같다"),
     manual_candidate: described(object({
         surfaces: list(object({
             surface: oneOf(V.surfaces), scope_types: list(oneOf(V.manualScopeTypes)), task_types: described(list(text), '작업 유형으로 쓸 수 있는 이름'),
@@ -241,7 +242,7 @@ const operation = (summary: string, data: Schema, over: { description?: string; 
 const written = (maxLength: number, description: string): Schema => ({ type: 'string', minLength: V.textMinChars, maxLength, description });
 const reason = { type: 'string', minLength: 1, maxLength: V.reasonMaxChars, description: '사유 — 감사 기록에 남는다' };
 const critiqueErrors = {
-    '429': failureResponse('RSI_CRITIQUE_BUDGET — 비평에 쓸 하루 예산이 남지 않음. 짧은 동안 너무 자주 불러도 429 다'),
+    '429': failureResponse('RSI_CRITIQUE_BUDGET — 비평에 쓸 하루 예산이나 관리자 한 명의 몫(그 절반)이 남지 않음. 짧은 동안 너무 자주 불러도 429 다'),
     '503': failureResponse('RSI_CRITIC_UNAVAILABLE — 비평 모델이 답하지 못함. 아무것도 바뀌지 않는다'),
 };
 const decide = (summary: string, description: string, fields: Record<string, Schema> = {}, extra: Record<string, Schema> = {}, errors: Record<string, ReturnType<typeof failureResponse>> = {}) => ({
@@ -290,7 +291,7 @@ export const rsiAdminPaths = {
             },
             errors: {
                 '400': failureResponse('빠진 항목이 있거나 형식이 틀림'),
-                '409': failureResponse('저장하지 않음 — `error.code` 는 `RSI_` 에 첫 까닭을 대문자로 붙인 것이다(`RSI_DUPLICATE`, `RSI_EDIT_BUDGET`). 까닭이 여럿이면 `error.details.reasons` 에, 겹치거나 부딪히는 지침은 `error.details.matched` 에 있다. kill-switch 때문이면 `RSI_KILL_SWITCH_ENGAGED`'),
+                '409': failureResponse('저장하지 않음 — `error.code` 는 `RSI_` 에 첫 까닭을 대문자로 붙인 것이다(`RSI_DUPLICATE`, `RSI_EDIT_BUDGET`). 까닭이 여럿이면 `error.details.reasons` 에, 겹치거나 부딪히는 지침은 `error.details.matched` 에 있다. 비평 모델이 물린 글은 24시간 동안 다시 받지 않는다(`RSI_REFUSED_RECENTLY`). 같은 글을 다른 요청이 비평하고 있으면 `RSI_CRITIQUE_RUNNING`. kill-switch 때문이면 `RSI_KILL_SWITCH_ENGAGED`'),
                 '429': critiqueErrors['429'],
                 '503': failureResponse('저장하지 않음 — RSI_CRITIC_UNAVAILABLE(비평 모델이 답하지 못함) · RSI_AUDIT_UNAVAILABLE(감사 기록을 남기지 못함). 다시 올리면 된다'),
             },
@@ -302,9 +303,9 @@ export const rsiAdminPaths = {
             parameters: [pathId], errors: { '404': failureResponse('후보 없음') },
         }),
     },
-    [`${base}/candidates/{id}/critique`]: decide('비평 돌리기', "직접 쓴 후보를 'judge' 역할의 모델로 비평한다. 아직 비평하지 않은 것에만 한 번 한다(`actions.critique`). 물려도 후보를 닫지는 않고, 판정하면 게이트가 물린다.", {}, { critique, critique_reasons: critiqueReasons }, critiqueErrors),
-    [`${base}/candidates/{id}/judge`]: decide('게이트 판정', '쌓인 평가 기록으로 게이트를 돌린다. 평가를 돌리지는 않는다. 직접 쓴 후보를 아직 비평하지 않았으면 먼저 비평하고, 비평할 수 없으면 보류한다.', {}, { verdict: oneOf(V.verdicts) }, { '429': failureResponse('아직 비평하지 않은 직접 쓴 후보를 짧은 동안 너무 자주 판정함') }),
-    [`${base}/candidates/{id}/approve`]: decide('승인', '게이트를 통과한 후보를 승인한다. 아직 아무에게도 적용되지 않는다. `review_hash` 가 지금 후보와 다르면 409 다 — 화면을 연 뒤 글이나 판정이 바뀐 것이다. 판정한 뒤에 게이트 규칙이나 Ring 0 이 바뀌었거나 kill-switch 가 켜져 있어도 409 다. 직접 쓴 후보는 쓴 관리자가 아닌 다른 관리자가 승인한다(`RSI_OWN_CANDIDATE`).', { review_hash: reviewHash }, { self_approved: described(flag, '직접 쓴 관리자가 스스로 승인했다'), writer_deleted: described(flag, '쓴 관리자의 계정이 이미 없어 승인자와 다른지 확인하지 못했다'), injection_off: injectionOff }),
+    [`${base}/candidates/{id}/critique`]: decide('비평 돌리기', "직접 쓴 후보를 'judge' 역할의 모델로 비평한다. 아직 비평하지 않은 것에만 한 번 한다(`actions.critique`). 다른 요청이 비평하고 있으면 409(`RSI_CRITIQUE_RUNNING`) 다. 물려도 후보를 닫지는 않고, 판정하면 게이트가 물린다.", {}, { critique, critique_reasons: critiqueReasons }, critiqueErrors),
+    [`${base}/candidates/{id}/judge`]: decide('게이트 판정', '쌓인 평가 기록으로 게이트를 돌린다. 평가를 돌리지는 않는다. 직접 쓴 후보를 아직 비평하지 않았으면 먼저 비평하고, 비평할 수 없으면 보류한다. 다른 요청이 비평하고 있으면 409(`RSI_CRITIQUE_RUNNING`) 다.', {}, { verdict: oneOf(V.verdicts) }, { '429': failureResponse('아직 비평하지 않은 직접 쓴 후보를 짧은 동안 너무 자주 판정함') }),
+    [`${base}/candidates/{id}/approve`]: decide('승인', '게이트를 통과한 후보를 승인한다. 아직 아무에게도 적용되지 않는다. `review_hash` 가 지금 후보와 다르면 409 다 — 화면을 연 뒤 글이나 판정이 바뀐 것이다. 판정한 뒤에 게이트 규칙이나 Ring 0 이 바뀌었거나 kill-switch 가 켜져 있어도 409 다. 직접 쓴 후보는 그 글을 만든 관리자(쓴 이, 합친 글이면 받아들인 이와 원본을 쓴 이)가 아닌 다른 관리자가 승인한다(`RSI_OWN_CANDIDATE`). 올린 관리자의 계정이 지워졌으면 아무도 승인할 수 없다(`RSI_WRITER_DELETED`) — 다시 써서 올린다.', { review_hash: reviewHash }, { self_approved: described(flag, '이 글을 만든 관리자가 스스로 승인했다'), injection_off: injectionOff }),
     [`${base}/candidates/{id}/reject`]: decide('물리기', '결정 전 후보를 물리고 거부 원장에 남긴다. 같은 제안은 다시 올라오지 않는다.'),
     [`${base}/candidates/{id}/remeasure`]: decide('다시 재기', '통과한 판정이 낡은(`actions.approve.blocked_by` 가 `judgment_outdated`) 후보를 닫고, 같은 글의 초안 후보를 새로 만든다(`result_candidate_id`). 새 후보는 평가·판정·승인을 처음부터 거친다. 물리는 것과 달리 거부 원장에 남지 않는다. 낡았는지는 서버가 확인하고, 아니면 409 다.', {}, { result_candidate_id: text }),
     [`${base}/candidates/{id}/advance`]: decide('한 단계 넓히기', '`to` 가 지금의 다음 단계와 다르면 409 이고 아무것도 바뀌지 않는다. 멈춰 두었거나 kill-switch 가 켜져 있어도 409 다.', { to: step }),

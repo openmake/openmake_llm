@@ -68,7 +68,7 @@ export interface PreflightProbes {
     reevaluation(): Promise<ReevaluationState>;
     /** 후보를 제안한 모델 — 사람이 썼으면 null */
     proposalModel(): Promise<string | null>;
-    judgeModel(): string;
+    judgeModel(): Promise<string>;
     /** 실행 계정의 에이전트 작업이 실제로 부를 모델 */
     agentModel(): Promise<{ modelId: string; degraded?: string }>;
     /** 게이트웨이가 내놓는 모델 목록 — 목록만 읽는다 */
@@ -144,7 +144,7 @@ function checkJudge(c: PreflightContext, judge: string, proposal: string | null)
     const who = `판정 ${judge || '(배정 없음)'} · 제안 ${proposal ?? '기록 없음(사람이 썼거나 표에 없다)'} · 평가 대상 ${[...new Set(measured)].join(', ')}`;
     if (!c.usesJudge) return ok(`LLM 판정을 쓰지 않는다. ${who}${same.length ? ` — --judge 를 주면 막힌다(${same.join('·')}과 같다)` : ''}`);
     if (!judge) return block(`판정 역할에 모델이 없다. ${who}`);
-    return same.length ? block(`판정 모델이 ${same.join('·')}과 같다 — OMK_JUDGE_MODEL 로 다른 모델을 배정하거나 --judge 를 뺀다. ${who}`) : ok(who);
+    return same.length ? block(`판정 모델이 ${same.join('·')}과 같다 — 관리자 화면의 모델 배정(또는 OMK_JUDGE_MODEL)에서 'judge' 역할에 다른 모델을 배정하거나 --judge 를 뺀다. ${who}`) : ok(who);
 }
 
 /** 에이전트 작업과 코드 에이전트는 실행 계정의 에이전트 모델로, 샌드박스 안에서 돈다 */
@@ -248,7 +248,7 @@ export async function runPreflight(context: PreflightContext, probes: PreflightP
         return length > RSI_CANDIDATE_MAX_CHARS ? block(`${count(length)}자 — 상한 ${count(RSI_CANDIDATE_MAX_CHARS)}자를 넘어 운영에 실리지 않는다`) : ok(`${count(length)}자(상한 ${count(RSI_CANDIDATE_MAX_CHARS)}자)`);
     });
     await check('케이스', 'holdout', () => checkSealedCases(stages, probes.driftedCases()));
-    await check('판정 모델', 'holdout', async () => checkJudge(context, probes.judgeModel(), await probes.proposalModel()));
+    await check('판정 모델', 'holdout', async () => checkJudge(context, await probes.judgeModel(), await probes.proposalModel()));
 
     if (plan.reevaluation) {
         const state = probes.reevaluation();

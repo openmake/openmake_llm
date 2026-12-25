@@ -38,7 +38,7 @@ function world() {
         env: { DATABASE_URL: SECRET, JWT_SECRET: 'very-secret-too' } as unknown as NodeJS.ProcessEnv,
         pendingMigrations: async () => [], sessionLocksHold: async () => true, ring0Problem: async () => null, treeProblem: async () => null, registrationRefusal: async () => null, formProblems: async () => [],
         holdout: () => inspectHoldout(candidate, p, deps()), reevaluation: async () => { throw new Error('재평가가 아니다'); },
-        proposalModel: async () => 'proposer', judgeModel: () => 'judge', agentModel: async () => ({ modelId: 'm' }), gatewayModels: async () => ['m'],
+        proposalModel: async () => 'proposer', judgeModel: async () => 'judge', agentModel: async () => ({ modelId: 'm' }), gatewayModels: async () => ['m'],
         accountExists: async () => true, accountProblem: async () => null, codeAgentDrift: () => null, sandboxProblem: async () => null, driftedCases: () => [], measured: async () => [], ...over,
     });
     return { store, opened, deps, probes, openElsewhere: (times: number) => { extra = times; } };
@@ -150,7 +150,7 @@ test('관리자가 직접 쓴 후보는 점검 표에 드러난다', async () =>
 
 describe('판정 모델', () => {
     const judged = async (usesJudge: boolean, judge: string, proposal: string | null = 'proposer', p = plan) =>
-        (await runPreflight(context({ usesJudge, plan: p }), world().probes({ judgeModel: () => judge, proposalModel: async () => proposal }))).items.find((i) => i.name === '판정 모델');
+        (await runPreflight(context({ usesJudge, plan: p }), world().probes({ judgeModel: async () => judge, proposalModel: async () => proposal }))).items.find((i) => i.name === '판정 모델');
     test('--judge 를 줄 때 평가 대상이나 제안 모델과 같으면 막는다', async () => {
         expect(await judged(true, 'judge')).toMatchObject({ status: 'ok' });
         expect(await judged(true, 'm')).toMatchObject({ status: 'block', detail: expect.stringContaining('평가 대상 모델과 같다') });

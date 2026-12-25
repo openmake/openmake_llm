@@ -253,7 +253,7 @@ describe('후보의 결정', () => {
 
     it.each(ACTIONS)('%s: 사유와 함께 실행하고 감사 기록을 남긴 뒤 바뀐 상태를 준다', async (what) => {
         const res = await request(app).post(`${base}/12/${what}`).send(bodyOf(what, ' 확인함 '));
-        expect([res.status, res.body.data]).toEqual([200, { id: '12', status: 'canary', step: 'canary:admin', ...(what === 'judge' ? { verdict: 'pass' } : {}), ...(what === 'approve' ? { injection_off: true, self_approved: false, writer_deleted: false } : {}) }]);
+        expect([res.status, res.body.data]).toEqual([200, { id: '12', status: 'canary', step: 'canary:admin', ...(what === 'judge' ? { verdict: 'pass' } : {}), ...(what === 'approve' ? { injection_off: true, self_approved: false } : {}) }]);
         expect(calls[what]).toHaveBeenCalledTimes(1);
         expect(logAudit).toHaveBeenCalledTimes(1);
         expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ userId: 'test-admin', resourceId: '12', resourceType: 'rsi', details: expect.objectContaining({ reason: '확인함', step: 'canary:admin' }) }));

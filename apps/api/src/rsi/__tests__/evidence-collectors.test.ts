@@ -304,10 +304,10 @@ describe('주기 작업', () => {
             const tick = createEvidenceTick(() => pool);
             await tick();
             await tick();
-            expect(purges()).toEqual([['rsi_evidence', undefined], ['rsi_candidates', [90]], ['rsi_evidence', [90]], ['rsi_rubrics', [30, PENDING_STATUSES]], ['rsi_candidates', [PENDING_STATUSES]], ['rsi_suggestions', [90]]]);
+            expect(purges()).toEqual([['rsi_evidence', undefined], ['rsi_candidates', [90]], ['rsi_evidence', [90]], ['rsi_rubrics', [30, PENDING_STATUSES]], ['rsi_candidates', [PENDING_STATUSES]], ['rsi_manual_critiques', [7]], ['rsi_manual_checks', [24]], ['rsi_suggestions', [90]]]);
             jest.advanceTimersByTime(hour);
             await tick();
-            expect(purges()).toHaveLength(12);
+            expect(purges()).toHaveLength(16);
         } finally { delete process.env.RSI_RUBRIC_DRAFT_RETENTION_DAYS; }
     });
 
@@ -347,13 +347,13 @@ describe('주기 작업', () => {
         jest.advanceTimersByTime(hour);
         await tick();
         expect(query.mock.calls.some(([sql]) => String(sql).includes('FROM agent_tasks'))).toBe(true);
-        expect(purges()).toHaveLength(6);
+        expect(purges()).toHaveLength(8);
     });
 
     it('수집이 실패해도 정리는 하고, 밖으로 던지지 않는다', async () => {
         applySettingsOverlay({ RSI_ENABLED: 'true' });
         query.mockImplementation(async (sql: string) => { if (sql.includes('FROM agent_tasks')) throw new Error('syntax'); return { rows: rowsFor(sql, true), rowCount: 0 }; });
         await expect(createEvidenceTick(() => pool)()).resolves.toBeUndefined();
-        expect(purges()).toHaveLength(6);
+        expect(purges()).toHaveLength(8);
     });
 });

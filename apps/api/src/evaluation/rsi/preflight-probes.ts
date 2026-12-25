@@ -7,7 +7,6 @@ import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Pool } from 'pg';
-import { getModelForRole } from '../../config/model-roles';
 import { RSI_CRITIC } from '../../config/rsi';
 import { getTaskSandboxConfig, type TaskSandboxConfig } from '../../config/task-sandbox';
 import { ExternalKeysRepository } from '../../data/repositories/external-keys-repo';
@@ -21,6 +20,7 @@ import { UserModelRolesRepository } from '../../data/repositories/user-model-rol
 import { BOUNDARY_LABEL } from '../../prompts/rsi-proposal';
 import { staticFindings } from '../../rsi/critic';
 import { evaluateGate } from '../../rsi/gate';
+import { roleModel } from '../../rsi/role-model';
 import { ensurePrivateRoot } from '../../services/task-sandbox/sandbox-host-write';
 import { sourceDrift } from './code-agent-contract';
 import { isSmokeRow } from './evaluation-plan';
@@ -140,7 +140,7 @@ export function createPreflightProbes({ candidate, plan, running }: PreflightCon
             const model = await (await evaluations()).getProposalModel(candidate.id);
             return model === null ? null : toModelId(model);
         },
-        judgeModel: () => toModelId(getModelForRole('judge')),
+        judgeModel: async () => toModelId(await roleModel(await db(), 'judge')),
         agentModel: async () => {
             // resolveRoleClientForUser 는 서버의 DB 싱글턴을 띄운다 — 그러면 스키마 초기화와 남은 작업 정리가 함께 돈다. 점검은 아무것도 고치지 않는다
             const pool = await db();

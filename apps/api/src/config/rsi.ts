@@ -207,6 +207,10 @@ export const CODE_AGENT_TOOLS = ['read', 'list', 'code_nav', 'edit', 'write', 'd
 export const RSI_MANUAL = {
     /** 비평 모델을 기다리는 시간 — 화면이 답을 기다리므로 사이클의 비평보다 짧고, 다시 부르지 않는다 */
     CRITIC: { ...RSI_CRITIC, TIMEOUT_MS: 60_000, MAX_RETRIES: 0 },
+    /** 비평을 맡은 요청이 이만큼(초) 지나도 끝나지 않으면 멈춘 것으로 보고 다른 요청이 맡는다 — 비평 모델을 기다리는 시간보다 길어야 한다 */
+    CHECK_STALE_SECONDS: 180,
+    /** 관리자 한 명이 쓸 수 있는 몫 — 하루 예산(RSI_MANUAL_CRITIQUE_DAILY_TOKENS)에 대한 비율. 한 사람이 다른 관리자의 몫까지 쓰지 못하게 한다 */
+    ADMIN_SHARE: 0.5,
     /** 채팅·에이전트 작업에서 지침을 가리는 작업 유형 — 여기에 없는 이름은 어느 요청에도 맞지 않는다. 작업의 것은 `<실행 위치>:<시킨 쪽>` 이다(rsi/agent-task-evidence) */
     TASK_TYPES: {
         chat: ['chat'],

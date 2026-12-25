@@ -15,6 +15,7 @@ import { RsiRubricRepository } from '../data/repositories/rsi-rubric-repository'
 import { RsiReviewRepository, type CandidateFilter, type CandidateRow, type EvaluationRow, type QueueRow, type StageRecord } from '../data/repositories/rsi-review-repository';
 import { RsiSuggestionRepository } from '../data/repositories/rsi-suggestion-repository';
 import { guidanceBlock } from '../prompts/rsi-guidance';
+import { authorTag } from './author-tag';
 import { publicObserved } from './canary-rules';
 import { CANDIDATE_STATUSES, evaluationInput, JUDGEABLE_STATUSES, PENDING_STATUSES } from './candidate-types';
 import { isUnexplained, rsiConflict, type BlockedBy } from './conflict';
@@ -24,8 +25,8 @@ import { readRing0Hash } from './gate-runner';
 import { GUIDANCE_SCOPE_TYPES } from './guidance';
 import { isInjectionOff, readKillSwitch } from './kill-switch';
 import { lineageEdges } from './lineage';
-import { criticAssigned } from './manual-critique';
 import { nextStep, previousStep, stepName } from './promotion';
+import { criticAssigned } from './role-model';
 
 const includes = (list: readonly string[], value: string): boolean => list.includes(value);
 
@@ -60,21 +61,21 @@ type Move = Action & { to: string | null };
 
 const action = (blockedBy: BlockedBy | null): Action => ({ allowed: blockedBy === null, blocked_by: blockedBy });
 
-type Decidable = Pick<CandidateRow, 'status' | 'kind' | 'scope_type' | 'expires_at' | 'verdict' | 'gate_version' | 'ring0_hash' | 'stage' | 'canary_stage' | 'paused_at' | 'manual' | 'critique' | 'written_by'>;
-/** 후보 밖의 사정 — ring0Hash 는 지금 배포본의 것(읽지 못하면 null), viewer 는 화면을 보는 관리자, criticAssigned 는 비평할 모델이 있는가 */
+type Decidable = Pick<CandidateRow, 'status' | 'kind' | 'scope_type' | 'expires_at' | 'verdict' | 'gate_version' | 'ring0_hash' | 'stage' | 'canary_stage' | 'paused_at' | 'manual' | 'critique' | 'written_by' | 'author_tags'>;
+/** 후보 밖의 사정 — ring0Hash 는 지금 배포본의 것(읽지 못하면 null), viewerTag 는 화면을 보는 관리자의 표시(rsi/author-tag), criticAssigned 는 비평할 모델이 있는가 */
 export interface ActionContext {
     stages: readonly RsiCanaryStage[]; now: number; killSwitch: boolean; injectionOff: boolean; ring0Hash: string | null;
-    viewer: string | null; secondApprover: boolean; criticAssigned: boolean;
+    viewerTag: string | null; secondApprover: boolean; criticAssigned: boolean;
 }
 
-async function actionContext(surface: EvidenceSurface, viewer: string | null): Promise<ActionContext> {
-    const [{ engaged: killSwitch }, ring0Hash] = await Promise.all([readKillSwitch(), readRing0Hash()]);
+async function actionContext(pool: Pool, surface: EvidenceSurface, viewer: string | null): Promise<ActionContext> {
+    const [{ engaged: killSwitch }, ring0Hash, hasCritic] = await Promise.all([readKillSwitch(), readRing0Hash(), criticAssigned(pool)]);
     const { canaryStages: stages, manualSecondApprover: secondApprover } = getConfig().rsi;
-    return { stages, now: Date.now(), killSwitch, injectionOff: isInjectionOff(surface), ring0Hash, viewer, secondApprover, criticAssigned: criticAssigned() };
+    return { stages, now: Date.now(), killSwitch, injectionOff: isInjectionOff(surface), ring0Hash, viewerTag: viewer && authorTag(viewer), secondApprover, criticAssigned: hasCritic };
 }
 
 /** PURE: 지금 이 후보에 할 수 있는 일과, 없으면 그 까닭 */
-export function allowedActions(c: Decidable, { stages, now, killSwitch, injectionOff, ring0Hash, viewer, secondApprover, criticAssigned: hasCritic }: ActionContext) {
+export function allowedActions(c: Decidable, { stages, now, killSwitch, injectionOff, ring0Hash, viewerTag, secondApprover, criticAssigned: hasCritic }: ActionContext) {
     const lapsed = c.status === 'expired' || c.expires_at.getTime() <= now;
     const pending = includes(PENDING_STATUSES, c.status);
     const undecided: BlockedBy | null = !pending && c.status !== 'expired' ? 'already_decided' : lapsed ? 'expired' : null;
@@ -85,7 +86,8 @@ export function allowedActions(c: Decidable, { stages, now, killSwitch, injectio
         if (!RSI_MEASURABLE_KINDS.includes(c.kind)) return 'kind_not_supported';
         if (!includes(GUIDANCE_SCOPE_TYPES, c.scope_type)) return 'scope_not_supported';
         if (c.manual && c.critique !== 'passed') return c.critique === 'rejected' ? 'critique_rejected' : 'not_critiqued';
-        if (c.manual && secondApprover && viewer !== null && c.written_by === viewer) return 'own_candidate';
+        if (c.manual && c.written_by === null) return 'writer_deleted';
+        if (c.manual && secondApprover && viewerTag !== null && c.author_tags?.includes(viewerTag)) return 'own_candidate';
         if (judged) return judged;
         if (!current) return 'judgment_outdated';
         return killSwitch ? 'kill_switch' : null;
@@ -115,7 +117,7 @@ export type CandidateAction = keyof ReturnType<typeof allowedActions>;
 export async function explainConflict(pool: Pool, candidateId: string, name: CandidateAction, error: unknown, viewer: string | null = null): Promise<unknown> {
     if (!isUnexplained(error)) return error;
     const c = await new RsiReviewRepository(pool).getCandidate(candidateId);
-    const why = c && allowedActions(c, await actionContext(c.surface, viewer))[name].blocked_by;
+    const why = c && allowedActions(c, await actionContext(pool, c.surface, viewer))[name].blocked_by;
     // 승인·넓히기·재개는 kill-switch 를 먼저 보고 그 코드로 거절한다. 여기서 켜져 있으면 그사이 켠 것이다
     return rsiConflict(why && why !== 'kill_switch' ? why : 'changed', error.message);
 }
@@ -179,7 +181,7 @@ export async function reviewCandidate(pool: Pool, id: string, viewer: string | n
     const [rubric, summaries, evaluations, reports, rejection, siblings, merges, remeasures, context] = await Promise.all([
         repo.getRubric(c.rubric_id), repo.summarizeEvidence([c.rubric_id], { instanceKeys: RSI_EVIDENCE.INSTANCE_KEYS, limit: RSI_REVIEW.MAX_EVIDENCE_KINDS }),
         repo.listEvaluations(c.id), new RsiGateRepository(pool).listReports(c.id, RSI_REVIEW.MAX_GATE_REPORTS), repo.getRejection(c.candidate_hash),
-        repo.listSiblings({ rubricId: c.rubric_id, candidateId: c.id, limit: RSI_REVIEW.MAX_SIBLINGS }), new RsiSuggestionRepository(pool).listMerges(c.id), new RsiPromotionRepository(pool).listRemeasures(c.id), actionContext(c.surface, viewer),
+        repo.listSiblings({ rubricId: c.rubric_id, candidateId: c.id, limit: RSI_REVIEW.MAX_SIBLINGS }), new RsiSuggestionRepository(pool).listMerges(c.id), new RsiPromotionRepository(pool).listRemeasures(c.id), actionContext(pool, c.surface, viewer),
     ]);
     const { content, replaces, cycle_id, parent_version, generator_model, editor_id, budget_used, review_hash } = c;
     const item = queueItem(c, context.ring0Hash);
@@ -187,14 +189,14 @@ export async function reviewCandidate(pool: Pool, id: string, viewer: string | n
     const evidence = summaries.get(c.rubric_id);
     return {
         candidate: { ...item, content, replaces, cycle_id, parent_version, generator_model, editor_id, budget_used, review_hash },
-        manual: c.manual ? { by: c.written_by, at: c.written_at, merged: c.merged, critique: c.critique, critique_reasons: c.critique_reasons ?? [], critiqued_at: c.critiqued_at } : null,
+        manual: c.manual ? { by: c.merged ? null : c.written_by, at: c.written_at, merged: c.merged, critique: c.critique, critique_reasons: c.critique_reasons ?? [], critiqued_at: c.critiqued_at } : null,
         rubric, evidence, diff: diffOf(c),
         // 평가 명령에 넘길 후보 파일 — 손으로 옮겨 적다가 계보가 빠지지 않게
         evaluation_input: evaluationInput({ ...c, rubricId: c.rubric_id, parentVersion: parent_version }),
         evaluations: evaluations.map(evaluationItem), gate: gateItem(reports),
         promotion: c.promotion_id === null ? null : {
             id: c.promotion_id, step: item.step, approved_by: c.approved_by, approved_at: c.approved_at, step_changed_at: c.stage_changed_at, paused_at: c.paused_at,
-            self_approved: c.history?.[0]?.self_approved ?? false, writer_deleted: c.history?.[0]?.writer_deleted ?? false,
+            self_approved: c.history?.[0]?.self_approved ?? false,
             injection_off: context.injectionOff, history, observed: publicObserved(c.observed),
         },
         rejection,

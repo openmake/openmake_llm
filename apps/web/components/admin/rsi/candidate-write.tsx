@@ -37,7 +37,7 @@ export function CandidateWrite() {
           <PenLine className="h-4 w-4" aria-hidden /> {t(open ? "write.close" : "write.open")}
         </Button>
       </div>
-      {open && <WriteForm options={options} stopped={config.kill_switch} draft={draft} onDraft={setDraft} />}
+      {open && <WriteForm options={options} criticModel={config.critic_model ?? null} stopped={config.kill_switch} draft={draft} onDraft={setDraft} />}
     </div>
   );
 }
@@ -53,7 +53,7 @@ function Field({ name, hint, children }: { name: string; hint?: string; children
   );
 }
 
-function WriteForm({ options, stopped, draft, onDraft }: { options: RsiWriteOptions; stopped: boolean; draft: Draft; onDraft: (next: Draft) => void }) {
+function WriteForm({ options, criticModel, stopped, draft, onDraft }: { options: RsiWriteOptions; criticModel: string | null; stopped: boolean; draft: Draft; onDraft: (next: Draft) => void }) {
   const { t, label, int } = useRsiFormat();
   const refusalText = useRefusalText();
   const router = useRouter();
@@ -133,6 +133,7 @@ function WriteForm({ options, stopped, draft, onDraft }: { options: RsiWriteOpti
             </Field>
             <p data-testid="rsi-write-critique" className="text-xs text-fg-2">
               {t(options.critic_assigned ? "write.critiqueWillRun" : "write.critiqueWillSkip")}
+              {criticModel !== null && ` ${t("write.criticModel", { model: criticModel })}`}
             </p>
             {error && (
               <div role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">

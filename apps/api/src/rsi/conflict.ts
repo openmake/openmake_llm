@@ -8,14 +8,14 @@ import { AppError } from '../utils/error-handler';
 
 /** 후보에 지금 할 수 없는 까닭 — 상세의 actions 가 쓴다 */
 export const BLOCKED_BY = [
-    'not_judged', 'gate_not_passed', 'judgment_outdated', 'judgment_current', 'not_critiqued', 'critique_rejected', 'already_critiqued', 'no_critic_model', 'own_candidate', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved',
+    'not_judged', 'gate_not_passed', 'judgment_outdated', 'judgment_current', 'not_critiqued', 'critique_rejected', 'already_critiqued', 'no_critic_model', 'own_candidate', 'writer_deleted', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved',
     'widest', 'narrowest', 'paused', 'not_paused', 'kill_switch', 'injection_off',
 ] as const;
 export type BlockedBy = typeof BLOCKED_BY[number];
 
 /** blocked_by 에 없는 까닭 — changed 는 화면을 연 뒤에 바뀐 것이라 다시 불러오면 풀린다 */
 export const CONFLICT_REASONS = [
-    'changed', 'rubric_has_candidate', 'cycle_disabled', 'cycle_switched_off', 'cycle_same_model_critic', 'cycle_running', 'suggestion_decided', 'canary_not_open', 'canary_collection_off', 'canary_notice_unseen', 'notice_outdated', 'notice_off',
+    'changed', 'rubric_has_candidate', 'cycle_disabled', 'cycle_switched_off', 'cycle_same_model_critic', 'cycle_running', 'suggestion_decided', 'critique_running', 'canary_not_open', 'canary_collection_off', 'canary_notice_unseen', 'notice_outdated', 'notice_off',
 ] as const;
 export type ConflictReason = Exclude<BlockedBy, 'kill_switch'> | typeof CONFLICT_REASONS[number];
 

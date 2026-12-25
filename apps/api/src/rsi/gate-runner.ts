@@ -23,11 +23,10 @@ import { BOUNDARY_LABEL } from '../prompts/rsi-proposal';
 import { AppError } from '../utils/error-handler';
 import { rsiConflict } from './conflict';
 import { createLogger } from '../utils/logger';
-import { JUDGEABLE_STATUSES } from './candidate-types';
+import { JUDGEABLE_STATUSES, type CritiqueResult } from './candidate-types';
 import { staticFindings } from './critic';
 import { evaluateGate, type GateReport } from './gate';
-import type { RsiLlmCall } from './llm-json';
-import { critiqueCandidate } from './manual-critique';
+import { critiqueCandidate, type CritiqueDeps } from './manual-critique';
 
 const logger = createLogger('RsiGate');
 
@@ -44,14 +43,21 @@ export async function readRing0Hash(file: string = RING0_MANIFEST): Promise<stri
     }
 }
 
+/** 비평할 수 없었으면 null(보류). 다른 요청이 이 후보를 비평하고 있으면 보류를 남기지 않고 409 — 곧 결과가 나온다 */
+async function critiqueFirst(pool: Pool, candidateId: string, p: { by: string } & CritiqueDeps): Promise<CritiqueResult | null> {
+    const { critique, missing } = await critiqueCandidate(pool, candidateId, p);
+    if (missing === 'running') throw rsiConflict('critique_running', '이 후보를 지금 비평하고 있습니다. 끝난 뒤 다시 판정하세요');
+    return critique;
+}
+
 /** 후보 하나를 판정하고 남긴다. 이미 결정된 후보는 다시 판정하지 않는다(409). */
-export async function judgeCandidate(pool: Pool, candidateId: string, deps: { /** 비평 모델 */ call?: RsiLlmCall } = {}): Promise<GateReport> {
+export async function judgeCandidate(pool: Pool, candidateId: string, p: { /** 판정을 시킨 관리자 — 비평을 돌리면 그 사람의 하루 몫에서 센다 */ by: string } & CritiqueDeps): Promise<GateReport> {
     const candidates = new RsiCandidateRepository(pool);
     const gate = new RsiGateRepository(pool);
     const candidate = await candidates.getForGate(candidateId);
     if (!candidate) throw new AppError('후보를 찾을 수 없습니다', 404);
     if (!(JUDGEABLE_STATUSES as readonly string[]).includes(candidate.status)) throw rsiConflict('already_decided', `이미 결정된 후보입니다(${candidate.status})`);
-    const manual = candidate.manual && { critique: candidate.manual.critique ?? (await critiqueCandidate(pool, candidate.id, deps)).critique };
+    const manual = candidate.manual && { critique: candidate.manual.critique ?? await critiqueFirst(pool, candidate.id, p) };
 
     const { surface, scopeType, scopeId } = candidate;
     const [nearby, merged] = await Promise.all([

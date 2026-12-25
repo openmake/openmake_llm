@@ -21,7 +21,7 @@ const DANGER: readonly RsiAction[] = ["reject", "demote"];
 /** 본 내용의 지문을 받지 못했다 — 서버의 코드가 아니라 화면이 막는 까닭이다 */
 const NO_REVIEW_HASH = "no_review_hash";
 /** 관리자가 먼저 할 일이 있는 까닭 — 눈에 띄게 적는다 */
-const NEEDS_STEP: readonly (string | null)[] = ["judgment_outdated", "not_critiqued", "critique_rejected", "no_critic_model", "own_candidate", "paused", "kill_switch", NO_REVIEW_HASH];
+const NEEDS_STEP: readonly (string | null)[] = ["judgment_outdated", "not_critiqued", "critique_rejected", "no_critic_model", "own_candidate", "writer_deleted", "paused", "kill_switch", NO_REVIEW_HASH];
 /** 이 단계부터는 참여하지 않은 사용자에게도 실린다 */
 const EVERYONE_STEPS: readonly string[] = ["canary:all", "active"];
 

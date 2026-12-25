@@ -47,6 +47,8 @@
     },
     "allows_single_org_evidence": false,
     "same_model_critic": true,
+    "proposer_model": "<모델>",
+    "critic_model": "<모델>",
     "proposes_skill_revisions": false,
     "proposal_limits": {
       "max_per_cycle": 5,
@@ -286,7 +288,6 @@
       "step_changed_at": "…",
       "paused_at": null,
       "self_approved": false,
-      "writer_deleted": false,
       "injection_off": false,
       "history": [
         {

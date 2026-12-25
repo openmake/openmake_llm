@@ -171,10 +171,11 @@ export class RsiSuggestionRepository extends BaseRepository {
     /**
      * 합치기를 받아들인다 — 원본들의 근거를 모두 이은 루브릭과, 합친 글의 초안 후보를 함께 만든다. 원본은 그대로 둔다.
      * 원본이 **모두** 관리자가 직접 쓴 것이면 이을 근거가 없으므로 합친 것도 그런 것으로 적는다(258) — 적지 않으면 근거를 잃은 것으로 보여 지워진다. 하나라도 사이클이 낸 것이면
-     * 적지 않는다: 그 근거가 이미 사라졌다면 합친 것도 근거를 잃은 것이다. 합친 글은 모델이 썼으므로 쓴 관리자를 비우고, 정리 제안이 비평을 거쳐야 만들어지므로(rsi/sleep) 비평은 통과로 적는다.
+     * 적지 않는다: 그 근거가 이미 사라졌다면 합친 것도 근거를 잃은 것이다. 올린 관리자에는 받아들인 이(by)를, 만든 이들의 표시에는 그와 원본을 쓴 이들을 적는다 — 이들은 승인할 수 없다.
+     * 정리 제안이 비평을 거쳐야 만들어지므로(rsi/sleep) 비평은 통과로 적는다.
      * 관리자가 아니거나, 이미 결정됐거나, 그사이 원본이 내려갔거나, 같은 글의 후보가 이미 있으면 아무것도 하지 않고 null.
      */
-    async acceptMerge(p: { id: string; by: string; note: string; rubric: MergedRubric; draft: MergeDraft; ttlDays: number }): Promise<string | null> {
+    async acceptMerge(p: { id: string; by: string; /** by 의 표시(rsi/author-tag) */ tag: string; note: string; rubric: MergedRubric; draft: MergeDraft; ttlDays: number }): Promise<string | null> {
         return this.inTransaction('rsi suggestion accept', async (tx) => {
             const open = await tx.query(
                 `SELECT s.id FROM rsi_suggestions s WHERE s.id = $1 AND s.status = 'open' AND s.kind = 'merge' AND ${MEMBERS_LIVE} AND ${IS_ADMIN('$2')} FOR UPDATE OF s`, [p.id, p.by]);
@@ -191,12 +192,14 @@ export class RsiSuggestionRepository extends BaseRepository {
                     INSERT INTO rsi_rubric_evidence (rubric_id, evidence_id)
                     SELECT DISTINCT rubric.id, l.evidence_id FROM rubric CROSS JOIN s JOIN rsi_candidates c ON c.id = ANY(s.member_ids) JOIN rsi_rubric_evidence l ON l.rubric_id = c.rubric_id),
                  manual AS (
-                    INSERT INTO rsi_manual_rubrics (rubric_id, merged, critique, critiqued_at) SELECT rubric.id, TRUE, 'passed', s.created_at FROM rubric, s
+                    INSERT INTO rsi_manual_rubrics (rubric_id, created_by, author_tags, merged, critique, critiqued_at)
+                    SELECT rubric.id, $13::text, ARRAY(SELECT DISTINCT t FROM rsi_candidates c JOIN rsi_manual_rubrics m ON m.rubric_id = c.rubric_id CROSS JOIN unnest(m.author_tags || $14::text) AS w(t) WHERE c.id = ANY(s.member_ids)),
+                           TRUE, 'passed', s.created_at FROM rubric, s
                      WHERE NOT EXISTS (SELECT 1 FROM unnest(s.member_ids) AS u(id) WHERE NOT EXISTS (
                          SELECT 1 FROM rsi_candidates c JOIN rsi_manual_rubrics m ON m.rubric_id = c.rubric_id WHERE c.id = u.id)))
                  INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, target, content, hypothesis, editor_id, generator_model, budget_used, candidate_hash, expires_at)
                  SELECT rubric.id, first.kind, s.surface, s.scope_type, s.scope_id, first.target, $7, $8, $9, $6::text, $10, $11, NOW() + make_interval(days => $12) FROM rubric, s, first RETURNING id::text`,
-                [p.id, r.behavior, r.context, r.boundary, r.counterexamples, d.generator_model, d.content, d.hypothesis, d.editor_id, d.budget_used, d.candidate_hash, p.ttlDays]);
+                [p.id, r.behavior, r.context, r.boundary, r.counterexamples, d.generator_model, d.content, d.hypothesis, d.editor_id, d.budget_used, d.candidate_hash, p.ttlDays, p.by, p.tag]);
             const candidateId = (created.rows[0] as { id?: string } | undefined)?.id;
             if (!candidateId) throw new Error(`정리 제안 ${p.id} 의 후보를 만들지 못했습니다`);
             await tx.query(`UPDATE rsi_suggestions SET status = 'accepted', decided_by = $2, decided_at = NOW(), note = $3, detail = '{}', result_candidate_id = $4 WHERE id = $1`, [p.id, p.by, p.note, candidateId]);

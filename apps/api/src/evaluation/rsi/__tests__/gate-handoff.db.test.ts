@@ -89,7 +89,7 @@ const SEED = 20261225;
         });
     };
     const problems = async (id: string) => {
-        const r = await judgeCandidate(pool, id);
+        const r = await judgeCandidate(pool, id, { by: 'judge-admin' });
         return [r.verdict, r.conditions.flatMap((c) => c.reasons.map((x) => `${c.id}:${x}`))];
     };
     const statusOf = async (id: string) => (await pool.query('SELECT status FROM rsi_candidates WHERE id = $1', [id])).rows[0].status;

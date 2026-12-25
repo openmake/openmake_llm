@@ -4634,7 +4634,8 @@
       "mergedNoEvidence": "由模型合并管理员撰写的指引而成，因此没有作为依据的信号。",
       "mergedBy": "由模型合并",
       "critiquePending": "尚未进行",
-      "critiqueRejected": "未通过评审"
+      "critiqueRejected": "未通过评审",
+      "criticModel": "评审模型：{model}"
     },
     "title": "自我改进（RSI）",
     "description": "结合评估结果审核从过去的失败中生成的指引候选，并从小范围开始启用已批准的指引。",
@@ -4780,8 +4781,7 @@
       "remeasured": "因判定已过时，此候选已关闭，相同的文本将作为新候选重新测量：",
       "anchorBlocked": "因原本成功的用例反复被破坏而暂缓。目前不能批准。",
       "judgmentOutdated": "判定之后规则已更改，此结果已过时，不能据此批准。",
-      "selfApproved": "该指引由撰写它的管理员自行批准，其他管理员尚未确认。",
-      "writerDeleted": "批准时撰写者的账号已被删除，因此无法确认是否由另一位管理员批准。"
+      "selfApproved": "该指引由创建它的管理员自行批准，其他管理员尚未确认。"
     },
     "evaluation": {
       "title": "评估",
@@ -4857,8 +4857,10 @@
       "rubric_has_candidate": "此评分准则已转为候选。请在候选中作出决定。",
       "cycle_running": "已有周期正在运行。请在其结束后再启动。",
       "suggestion_decided": "此建议已有决定，或其指引已不再应用。列表已重新加载。",
-      "critique_budget": "今天的评审令牌额度已用完。请稍后重试，或在服务器设置中提高上限。",
-      "audit_unavailable": "无法写入审计日志，因此没有添加。请稍后重试。"
+      "critique_budget": "当天的评审令牌额度已用完。每位管理员最多可使用总额的一半。请稍后重试，或在服务器设置中提高上限。",
+      "audit_unavailable": "无法写入审计日志，因此没有添加。请稍后重试。",
+      "critique_running": "该内容正在评审中。请在完成后重试。",
+      "refused_recently": "该内容在过去 24 小时内未通过评审。请修改后再提交。仅修改空格或标点仍视为相同内容。"
     },
     "blocked": {
       "unknown": "目前无法执行。",
@@ -4881,7 +4883,8 @@
       "critique_rejected": "未通过评审，无法批准。请拒绝该候选，修改内容后重新添加。",
       "already_critiqued": "评审已完成。",
       "no_critic_model": "尚未分配评审模型（judge）。请先分配模型。",
-      "own_candidate": "不能批准自己撰写的内容，须由另一位管理员批准。"
+      "own_candidate": "不能批准自己撰写或参与合并的内容，须由另一位管理员批准。",
+      "writer_deleted": "提交该内容的管理员账号已被删除，因此无法批准。请拒绝它，并由另一位管理员重新撰写提交。"
     },
     "canary": {
       "empty": "没有已批准的指引。",
@@ -5220,7 +5223,8 @@
       "critic_schema": "评审的回答格式不正确",
       "tokens_rise": "令牌用量高于基线",
       "critique_rejected": "未通过评审",
-      "tool_unknown": "服务器上没有该工具"
+      "tool_unknown": "服务器上没有该工具",
+      "refused_recently": "24 小时内未通过评审的内容"
     },
     "leak": {
       "check": "请确认文字中不含其他用户的姓名、组织或内部用语。自动检查可能会遗漏，需要由人来查看。",

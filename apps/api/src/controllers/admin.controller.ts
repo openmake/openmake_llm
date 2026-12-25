@@ -126,6 +126,9 @@ class AdminController {
             }
 
             log.info(`관리자가 사용자 생성: ${newUser.email} (${userRole})`);
+            // 관리자로 만든 것은 역할을 올린 것과 같은 일이다 — 같은 동작으로 남겨 운영자에게 알린다
+            const asAdmin = userRole === USER_ROLES.ADMIN;
+            this.auditUserChange(req, asAdmin ? 'user.role_changed' : 'user.register', String(newUser.id), { ...(asAdmin ? { newRole: userRole } : {}), targetEmail: newUser.email, createdByAdmin: true });
             res.status(201).json(success({ user: newUser }));
         } catch (error) {
             // 이미 있는 이름(USERNAME_TAKEN 409)은 그 상태·문구로

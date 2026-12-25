@@ -4634,7 +4634,8 @@
       "mergedNoEvidence": "A model merged guidance written by admins, so there are no signals behind it.",
       "mergedBy": "Merged by a model",
       "critiquePending": "Not done yet",
-      "critiqueRejected": "Failed the critique"
+      "critiqueRejected": "Failed the critique",
+      "criticModel": "Critic model: {model}"
     },
     "title": "Self-improvement (RSI)",
     "description": "Review guidance proposed from past failures together with its evaluation, and roll out what you approve starting small.",
@@ -4780,8 +4781,7 @@
       "remeasured": "This candidate was closed because its result was outdated. The same text is being measured again as a new candidate:",
       "anchorBlocked": "On hold: cases that used to work broke repeatedly. It can't be approved as is.",
       "judgmentOutdated": "The rules changed after this was judged, so this result is out of date and can't be used to approve it.",
-      "selfApproved": "The admin who wrote this approved it themselves. No other admin has checked it.",
-      "writerDeleted": "The author’s account was already deleted at approval, so we can’t confirm that a different admin approved it."
+      "selfApproved": "An admin who made this approved it themselves. No other admin has checked it."
     },
     "evaluation": {
       "title": "Evaluation",
@@ -4857,8 +4857,10 @@
       "rubric_has_candidate": "This rubric already became a candidate. Decide on the candidate instead.",
       "cycle_running": "A cycle is already running. Start another when it finishes.",
       "suggestion_decided": "This was already decided, or its guidance is no longer in use. The list has been reloaded.",
-      "critique_budget": "Today’s critique token budget is used up. Try again later, or raise the limit in the server settings.",
-      "audit_unavailable": "The audit log couldn’t be written, so this wasn’t added. Try again in a moment."
+      "critique_budget": "The critique token budget for the day is used up. One admin can use up to half of the total. Try again later, or raise the limit in the server settings.",
+      "audit_unavailable": "The audit log couldn’t be written, so this wasn’t added. Try again in a moment.",
+      "critique_running": "This text is being critiqued right now. Try again when it finishes.",
+      "refused_recently": "This text failed the critique within the last 24 hours. Change it before submitting again. Text that differs only in spacing or punctuation counts as the same."
     },
     "blocked": {
       "unknown": "Not available right now.",
@@ -4881,7 +4883,8 @@
       "critique_rejected": "This failed the critique, so it can’t be approved. Reject it, then add a corrected version.",
       "already_critiqued": "Already critiqued.",
       "no_critic_model": "No critic model (judge) is assigned. Assign one first.",
-      "own_candidate": "You can’t approve text you wrote. Another admin has to approve it."
+      "own_candidate": "You can’t approve text you wrote or helped merge. Another admin has to approve it.",
+      "writer_deleted": "The account of the admin who submitted this was deleted, so it can’t be approved. Reject it and have another admin write it again."
     },
     "canary": {
       "empty": "No approved guidance.",
@@ -5220,7 +5223,8 @@
       "critic_schema": "The critique's answer was malformed",
       "tokens_rise": "Token use rose above the baseline",
       "critique_rejected": "Failed the critique",
-      "tool_unknown": "The server has no such tool"
+      "tool_unknown": "The server has no such tool",
+      "refused_recently": "Failed the critique within the last 24 hours"
     },
     "leak": {
       "check": "Check that the text contains no other user's name, organization or internal terms. Automatic checks can miss them, so a person has to look.",

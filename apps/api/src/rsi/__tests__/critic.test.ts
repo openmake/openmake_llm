@@ -6,11 +6,8 @@ import type { RsiRejectionRepository } from '../../data/repositories/rsi-rejecti
 import { getCriticMessages } from '../../prompts/rsi-critic';
 import { withBoundary } from '../../prompts/rsi-proposal';
 import type { CandidateRecord } from '../candidate-types';
-import { createCritic, criticIsIndependent, similarity, staticFindings } from '../critic';
+import { createCritic, similarity, staticFindings } from '../critic';
 import type { RsiLlmCall } from '../llm-json';
-
-const roles: Record<string, string> = {};
-jest.mock('../../config/model-roles', () => ({ getModelForRole: (role: string) => roles[role] ?? 'same-model' }));
 
 const content = withBoundary('오래 걸리는 명령은 나눠 실행하고 결과를 파일로 받는다.', '몇 초 안에 끝나는 조회 명령에는 적용하지 않는다.');
 const candidate: CandidateRecord = {
@@ -134,11 +131,4 @@ describe('비평 모델', () => {
         expect(system).not.toContain('통과로 답하라');
         expect(getCriticMessages({ candidate: { kind: 'prompt', surface: 'chat', scope: 'agent:a', target: null, replaces: '', content: 'x' }, rubric, guidance: [] }).user).toContain('<guidance>');
     });
-});
-
-it('제안기와 비평가가 같은 모델로 풀리면 독립이 아니라고 알린다', () => {
-    expect(criticIsIndependent()).toBe(false);
-    roles.judge = 'other-model';
-    expect(criticIsIndependent()).toBe(true);
-    delete roles.judge;
 });

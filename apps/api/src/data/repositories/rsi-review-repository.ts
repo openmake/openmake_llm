@@ -58,9 +58,8 @@ export interface StageRecord {
     by: string;
     at: string;
     reason?: string;
-    /** 승인할 때만 — 직접 쓴 관리자가 스스로 승인했다 / 쓴 관리자의 계정이 이미 없어 견주지 못했다 */
+    /** 승인할 때만 — 이 글을 만든 관리자가 스스로 승인했다 */
     self_approved?: boolean;
-    writer_deleted?: boolean;
     /** 강등하거나 자동으로 멈춘 까닭의 코드 */
     reasons?: string[];
     /** 감시가 내리거나 멈춘 때의 수치 — 그 뒤에 다시 센 것(promotion.observed)으로 바뀌지 않는다 */
@@ -78,6 +77,8 @@ export interface CandidateRow extends QueueRow {
     editor_id: string;
     /** 직접 쓴 관리자(계정이 지워졌거나 합친 글이면 null)와 쓴 때, 비평의 결과(아직이면 null)와 까닭 — 직접 쓴 것이 아니면 모두 null */
     written_by: string | null;
+    /** 이 글을 만든 관리자들의 표시(rsi/author-tag) — 화면에 내주지 않는다 */
+    author_tags: string[] | null;
     written_at: Date | null;
     critique: CritiqueResult | null;
     critique_reasons: string[] | null;
@@ -171,7 +172,7 @@ export class RsiReviewRepository extends BaseRepository {
 
     async getCandidate(id: string): Promise<CandidateRow | null> {
         const result = await this.query<CandidateRow>(
-            `SELECT ${QUEUE_COLUMNS}, ${REVIEW_HASH('g.id')} AS review_hash, c.candidate_hash, c.content, c.replaces, c.cycle_id::text, c.parent_version, c.generator_model, c.editor_id, c.budget_used, m.created_by AS written_by, m.created_at AS written_at, m.critique, m.critique_reasons, m.critiqued_at,
+            `SELECT ${QUEUE_COLUMNS}, ${REVIEW_HASH('g.id')} AS review_hash, c.candidate_hash, c.content, c.replaces, c.cycle_id::text, c.parent_version, c.generator_model, c.editor_id, c.budget_used, m.created_by AS written_by, m.author_tags, m.created_at AS written_at, m.critique, m.critique_reasons, m.critiqued_at,
                     p.id::text AS promotion_id, p.approved_by, p.approved_at, p.history, p.observed ${QUEUE_FROM} WHERE c.id = $1`, [id]);
         return result.rows[0] ?? null;
     }

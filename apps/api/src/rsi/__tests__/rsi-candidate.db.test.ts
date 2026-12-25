@@ -236,12 +236,12 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         expect(await gate.getRegistration(id)).toEqual({ ...plan, candidateHash: c.candidateHash, registeredAt: expect.any(String) });
 
         // 경계 문장이 없는 글이라 평가 전에 형식에서 물린다
-        const report = await judgeCandidate(pool, id);
+        const report = await judgeCandidate(pool, id, { by: 'judge-admin' });
         expect(report.verdict).toBe('reject');
         expect((await pool.query('SELECT status FROM rsi_candidates')).rows).toEqual([{ status: 'rejected' }]);
         expect((await gate.listReports(id, 5)).map((r) => [r.verdict, r.report.requiresApproval])).toEqual([['reject', true]]);
         expect((await new RsiRejectionRepository(pool).list(5)).map((r) => [r.stage, r.reasons])).toEqual([['gate', ['form:no_boundary']]]);
-        await expect(judgeCandidate(pool, id)).rejects.toMatchObject({ statusCode: 409 });
+        await expect(judgeCandidate(pool, id, { by: 'judge-admin' })).rejects.toMatchObject({ statusCode: 409 });
         expect(await gate.record({ candidateId: id, report, ring0Hash: 'r' })).toBe(false);
 
         const other = String(await candidates.insert(record(c.rubricId), 90));

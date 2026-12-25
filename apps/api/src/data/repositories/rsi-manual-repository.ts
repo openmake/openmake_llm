@@ -1,8 +1,10 @@
 /**
  * @module data/repositories/rsi-manual-repository
- * @description 관리자가 직접 쓴 RSI 후보 — 루브릭·출처(`rsi_manual_rubrics`, 258)·초안 후보를 함께 넣고, 비평의 결과와 그 하루 예산(`rsi_manual_critiques`)을 적는다. 글의 검증은 rsi/manual 이 한다.
+ * @description 관리자가 직접 쓴 RSI 후보 — 루브릭·출처(`rsi_manual_rubrics`, 258)·초안 후보·감사 기록을 함께 넣고, 비평의 결과와 그 하루 예산(`rsi_manual_critiques`),
+ * 지금 비평 중이거나 하루 안에 물린 글(`rsi_manual_checks`)을 적는다. 글의 검증은 rsi/manual 이 한다.
  */
 import { LIVE_STATUSES, PENDING_STATUSES, type CandidateRecord, type CritiqueResult } from '../../rsi/candidate-types';
+import type { TransactionClient } from '../retry-wrapper';
 import { BaseRepository, type QueryParam } from './base-repository';
 import type { ProposableRubric } from './rsi-candidate-repository';
 import { IS_ADMIN } from './rsi-promotion-repository';
@@ -20,6 +22,8 @@ const LOCK = 'rsi-manual-candidate';
 const BUDGET_LOCK = 'rsi-manual-critique';
 /** 예산을 세는 기록을 두는 날 수 — 하루치만 세므로 그보다 조금 길면 된다 */
 const CRITIQUE_LOG_DAYS = 7;
+/** 비평 모델이 물린 글을 다시 받지 않는 시간 */
+const REFUSED_HOURS = 24;
 const UNIQUE_VIOLATION = '23505';
 
 export class RsiManualRepository extends BaseRepository {
@@ -31,9 +35,9 @@ export class RsiManualRepository extends BaseRepository {
     /**
      * 초안 후보를 넣는다. 관리자가 아니면 null. 단추를 두 번 눌러도 하나만 생기게 차례를 세우고, 그사이 사이클이 같은 글을 넣었으면 duplicate 다.
      * 루브릭의 행동·맥락·경계는 관리자가 적은 글 그대로다. 반례 칸은 비울 수 없어 경계를 적는다.
-     * onCreated 가 던지면 아무것도 남지 않는다 — 감사 기록 없이 후보만 생기는 일이 없게 한다.
+     * onCreated 는 같은 트랜잭션(tx)에서 돈다 — 던지면 아무것도 남지 않고, 감사 기록 없이 후보만 생기거나 후보 없이 감사 기록만 남는 일이 없다.
      */
-    async insert(c: ManualCandidate, p: { by: string; boundary: string; behavior: string; critique: CritiqueResult | null; ttlDays: number; onCreated: (id: string) => Promise<void> } & ManualLimits): Promise<{ id: string } | { blocked: ManualBlock } | null> {
+    async insert(c: ManualCandidate, p: { by: string; /** by 의 표시(rsi/author-tag) */ tag: string; boundary: string; behavior: string; critique: CritiqueResult | null; ttlDays: number; onCreated: (id: string, tx: TransactionClient) => Promise<void> } & ManualLimits): Promise<{ id: string } | { blocked: ManualBlock } | null> {
         try {
             return await this.inTransaction('rsi manual candidate', async (tx) => {
                 await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [LOCK]);
@@ -44,12 +48,12 @@ export class RsiManualRepository extends BaseRepository {
                         INSERT INTO rsi_rubrics (surface, scope_type, scope_id, behavior, context, boundary, counterexamples, content_hash, status)
                         SELECT $2, $3, $4, $5, $6, $7, ARRAY[$7::text], encode(sha256(convert_to('manual:' || $8::text || ':' || clock_timestamp(), 'UTF8')), 'hex'), 'accepted' WHERE ${IS_ADMIN('$1::text')}
                         RETURNING id, surface, scope_type, scope_id),
-                     source AS (INSERT INTO rsi_manual_rubrics (rubric_id, created_by, critique, critiqued_at) SELECT id, $1::text, $9::text, CASE WHEN $9::text IS NULL THEN NULL ELSE NOW() END FROM rubric)
+                     source AS (INSERT INTO rsi_manual_rubrics (rubric_id, created_by, author_tags, critique, critiqued_at) SELECT id, $1::text, ARRAY[$17::text], $9::text, CASE WHEN $9::text IS NULL THEN NULL ELSE NOW() END FROM rubric)
                      INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, target, replaces, content, hypothesis, editor_id, budget_used, candidate_hash, expires_at)
                      SELECT id, $10, surface, scope_type, scope_id, $11, $12, $13, $6, $14, $15, $8::text, NOW() + make_interval(days => $16) FROM rubric RETURNING id::text`,
-                    [p.by, c.surface, c.scopeType, c.scopeId, p.behavior, c.hypothesis, p.boundary, c.candidateHash, p.critique, c.kind, c.target, c.replaces, c.content, c.editorId, c.budgetUsed, p.ttlDays]);
+                    [p.by, c.surface, c.scopeType, c.scopeId, p.behavior, c.hypothesis, p.boundary, c.candidateHash, p.critique, c.kind, c.target, c.replaces, c.content, c.editorId, c.budgetUsed, p.ttlDays, p.tag]);
                 const row = created.rows[0] as { id: string } | undefined;
-                if (row) await p.onCreated(row.id);
+                if (row) await p.onCreated(row.id, tx);
                 return row ?? null;
             });
         } catch (e) {
@@ -78,20 +82,54 @@ export class RsiManualRepository extends BaseRepository {
         return updated.rows.length > 0;
     }
 
-    /** 비평에 쓸 토큰을 미리 잡는다 — 지난 24시간에 쓴 것과 더해 상한을 넘으면 null. 끝나면 settleCritique 로 실제 쓴 것으로 고친다 */
-    async reserveCritique(tokens: number, dailyLimit: number): Promise<string | null> {
+    /**
+     * 비평에 쓸 토큰을 미리 잡는다 — 지난 24시간에 쓴 것과 더해 서버 전체나 관리자 한 명의 상한을 넘으면 어느 쪽인지 돌려준다. 끝나면 settleCritique 로 실제 쓴 것으로 고친다.
+     * 관리자의 상한이 비평 한 번에 못 미쳐도 하루 한 번은 할 수 있다.
+     */
+    async reserveCritique(tokens: number, p: { tag: string; dailyLimit: number; adminLimit: number }): Promise<{ id: string } | 'daily_budget' | 'admin_budget'> {
         return this.inTransaction('rsi manual critique budget', async (tx) => {
             await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [BUDGET_LOCK]);
-            await tx.query('DELETE FROM rsi_manual_critiques WHERE created_at < NOW() - make_interval(days => $1)', [CRITIQUE_LOG_DAYS]);
-            const reserved = await tx.query(
-                `INSERT INTO rsi_manual_critiques (tokens) SELECT $1::int
-                  WHERE $1::int + (SELECT COALESCE(SUM(tokens), 0) FROM rsi_manual_critiques WHERE created_at > NOW() - INTERVAL '24 hours') <= $2::int RETURNING id::text`, [tokens, dailyLimit]);
-            return (reserved.rows[0] as { id: string } | undefined)?.id ?? null;
+            const spent = await tx.query(
+                `SELECT COALESCE(SUM(tokens), 0)::int AS total, COALESCE(SUM(tokens) FILTER (WHERE admin_tag = $1), 0)::int AS mine
+                   FROM rsi_manual_critiques WHERE created_at > NOW() - INTERVAL '24 hours'`, [p.tag]);
+            const { total, mine } = spent.rows[0] as { total: number; mine: number };
+            if (total + tokens > p.dailyLimit) return 'daily_budget';
+            if (mine > 0 && mine + tokens > p.adminLimit) return 'admin_budget';
+            const reserved = await tx.query('INSERT INTO rsi_manual_critiques (admin_tag, tokens) VALUES ($1, $2) RETURNING id::text', [p.tag, tokens]);
+            return reserved.rows[0] as { id: string };
         });
     }
 
     async settleCritique(id: string, tokens: number): Promise<void> {
         await this.query('UPDATE rsi_manual_critiques SET tokens = $2 WHERE id = $1', [id, tokens]);
+    }
+
+    /**
+     * 이 글의 비평을 맡는다 — 다른 요청이 비평하고 있으면 running, 하루 안에 비평 모델이 물렸으면 refused. 맡았으면 끝나고 finishCheck 를 부른다.
+     * staleSeconds 가 지나도 끝나지 않은 것은 멈춘 것으로 보고 넘겨받는다.
+     */
+    async claimCheck(hash: string, staleSeconds: number): Promise<'claimed' | 'running' | 'refused'> {
+        const claimed = await this.query(
+            `INSERT INTO rsi_manual_checks AS k (candidate_hash) VALUES ($1)
+             ON CONFLICT (candidate_hash) DO UPDATE SET refused = FALSE, checked_at = NOW()
+              WHERE k.checked_at < NOW() - CASE WHEN k.refused THEN make_interval(hours => $2) ELSE make_interval(secs => $3) END RETURNING candidate_hash`, [hash, REFUSED_HOURS, staleSeconds]);
+        if (claimed.rows.length > 0) return 'claimed';
+        const { rows } = await this.query<{ refused: boolean }>('SELECT refused FROM rsi_manual_checks WHERE candidate_hash = $1', [hash]);
+        return rows[0]?.refused ? 'refused' : 'running';
+    }
+
+    /** 맡은 비평을 끝낸다 — 비평 모델이 물렸으면 그 글을 하루 동안 적어 두고, 아니면 자리만 비운다 */
+    async finishCheck(hash: string, refused: boolean): Promise<void> {
+        await this.query(refused
+            ? 'UPDATE rsi_manual_checks SET refused = TRUE, checked_at = NOW() WHERE candidate_hash = $1'
+            : 'DELETE FROM rsi_manual_checks WHERE candidate_hash = $1 AND NOT refused', [hash]);
+    }
+
+    /** 예산을 세는 기록과 물린 글의 지문 가운데 묵은 것을 지운다 */
+    async purge(): Promise<number> {
+        const critiques = await this.query('DELETE FROM rsi_manual_critiques WHERE created_at < NOW() - make_interval(days => $1)', [CRITIQUE_LOG_DAYS]);
+        const checks = await this.query('DELETE FROM rsi_manual_checks WHERE checked_at < NOW() - make_interval(hours => $1)', [REFUSED_HOURS]);
+        return (critiques.rowCount ?? 0) + (checks.rowCount ?? 0);
     }
 }
 

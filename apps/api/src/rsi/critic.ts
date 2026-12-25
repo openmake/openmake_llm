@@ -8,8 +8,8 @@
  *
  * @module rsi/critic
  */
+import type { Pool } from 'pg';
 import { z } from 'zod';
-import { getModelForRole } from '../config/model-roles';
 import { RSI_CRITIC, RSI_OVERFIT_RES } from '../config/rsi';
 import type { NearbyGuidance, ProposableRubric, RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import type { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
@@ -20,6 +20,7 @@ import { extractJson } from '../services/agent-spawn/output-schema';
 import { createLogger } from '../utils/logger';
 import { normalizeText, type CandidateRecord } from './candidate-types';
 import { callWithinBudget, createRsiCall, type RsiLlmCall, type RsiLlmLimits } from './llm-json';
+import { roleModel } from './role-model';
 
 const logger = createLogger('RsiCritic');
 
@@ -64,18 +65,16 @@ export function staticFindings(candidate: Pick<CandidateRecord, 'content' | 'hyp
     return { reasons, matched };
 }
 
-/** 제안기와 비평가가 다른 모델로 풀리는가 — 같으면 사이클을 돌리지 않는다(rsi/cycle 의 cycleBlockedBy) */
-export const criticIsIndependent = (): boolean => getModelForRole('judge') !== getModelForRole('agent');
-
 /** 비평 모델을 부르는 길 — 'judge' 역할의 모델에 정해진 답의 틀을 준다 */
-export const criticCall = (limits: RsiLlmLimits): RsiLlmCall => createRsiCall({ model: getModelForRole('judge'), feature: 'rsi_critic', format: RESPONSE_FORMAT, limits });
+export const criticCall = (pool: Pool, limits: RsiLlmLimits): RsiLlmCall => async (messages, signal) =>
+    createRsiCall({ pool, role: 'judge', model: await roleModel(pool, 'judge'), feature: 'rsi_critic', format: RESPONSE_FORMAT, limits })(messages, signal);
 
 /**
  * ignore 는 견주지 않을 지침의 ref — 합친 글은 자기 원본과 겹칠 수밖에 없다(rsi/sleep). 아래 둘은 관리자가 직접 쓴 후보에만 쓴다(rsi/manual-critique).
  * withoutModel 이면 결정적 검사까지만 하고 통과시킨다 — 비평할 모델이 없을 때뿐이고, 비평하지 않은 것은 후보에 남아 승인을 막는다. remember 를 끄면 물려도 거부 원장에 적지 않는다.
  */
-export function createCritic(p: { candidates: RsiCandidateRepository; rejections: RsiRejectionRepository; ignore?: readonly string[]; call?: RsiLlmCall; withoutModel?: boolean; remember?: boolean }): CandidateReview {
-    const call = p.call ?? criticCall(RSI_CRITIC);
+export function createCritic(p: { candidates: RsiCandidateRepository; rejections: RsiRejectionRepository; ignore?: readonly string[]; /** 비평 모델을 부르는 길 — criticCall */ call: RsiLlmCall; withoutModel?: boolean; remember?: boolean }): CandidateReview {
+    const { call } = p;
     return async (candidate, rubric, { tokenBudget, signal }) => {
         if (await p.rejections.has(candidate.candidateHash)) return { verdict: 'reject', reasons: ['rejected_before'], tokens: 0 };
         const { surface, scopeType, scopeId } = candidate;

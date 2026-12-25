@@ -10,7 +10,7 @@ import { SYSTEM_USER_ID } from '../../utils/user-id-validation';
 import { BaseRepository } from './base-repository';
 import { COLLECTED } from './rsi-collection-repository';
 import type { CycleRow } from './rsi-cycle-repository';
-import { APPROVAL_FLAG } from './rsi-promotion-repository';
+import { SELF_APPROVED } from './rsi-promotion-repository';
 import type { QueueRow, StageRecord } from './rsi-review-repository';
 
 export interface FunnelCounts {
@@ -46,7 +46,7 @@ export class RsiMetricsRepository extends BaseRepository {
                   down AS (SELECT history->-1->>'by' AS by FROM rsi_promotions WHERE stage = 'demoted' AND ${WITHIN('stage_changed_at')})
              SELECT (SELECT COUNT(*)::int FROM rsi_candidates WHERE ${WITHIN('created_at')}) AS proposed,
                     (SELECT COUNT(*)::int FROM rsi_candidates c JOIN rsi_manual_rubrics m ON m.rubric_id = c.rubric_id WHERE ${WITHIN('c.created_at')}) AS manual,
-                    (SELECT COUNT(*)::int FROM rsi_promotions p WHERE ${WITHIN('p.approved_at')} AND ${APPROVAL_FLAG('self_approved')}) AS self_approved,
+                    (SELECT COUNT(*)::int FROM rsi_promotions p WHERE ${WITHIN('p.approved_at')} AND ${SELF_APPROVED}) AS self_approved,
                     (SELECT COUNT(*)::int FROM judged) AS judged,
                     (SELECT COUNT(*)::int FROM judged JOIN rsi_promotions USING (candidate_id)) AS approved,
                     (SELECT COUNT(*)::int FROM rsi_candidates WHERE status = 'gated') AS waiting,

@@ -48,14 +48,14 @@ async function fill(v: View) {
 test('적은 글을 고른 표면·종류·범위와 함께 올리고 상세로 간다', async () => {
   const visited: string[] = [];
   const bodies: unknown[] = [];
-  const v = await opened({}, { [POST]: ({ body }) => { bodies.push(body); return ok({ id: '41', status: 'draft', critique: 'passed' }); } }, visited);
+  const v = await opened({ critic_model: 'judge-model' }, { [POST]: ({ body }) => { bodies.push(body); return ok({ id: '41', status: 'draft', critique: 'passed' }); } }, visited);
   try {
     assert.deepEqual([options(v, 'surface'), options(v, 'kind'), options(v, 'scopeType'), options(v, 'scopeId')],
       [['agent_task', 'code_agent'], ['prompt', 'tool_guide'], ['task_type', 'model'], ['sandbox:interactive', 'local:interactive']]);
     assert.ok(submit(v).disabled, '빈 글은 올릴 수 없다');
     await fill(v);
     await choose(v, field<HTMLSelectElement>(v, 'scopeId'), 'local:interactive');
-    assert.equal(testId(v, 'rsi-write-critique')!.textContent, t.write.critiqueWillRun);
+    assert.equal(testId(v, 'rsi-write-critique')!.textContent, `${t.write.critiqueWillRun} ${t.write.criticModel.replace('{model}', 'judge-model')}`);
     await v.click(submit(v));
     await v.until(() => visited.length > 0, '상세로 이동');
     assert.deepEqual(visited, ['/admin/rsi?candidate=41']);
@@ -114,7 +114,7 @@ test('비평하지 못한 것·감사 기록을 남기지 못한 것·그사이 
 });
 
 test('RSI 가 꺼져 있어도 쓸 수 있고, 비평할 모델이 없으면 비평 없이 올라간다고 알린다. 중단이 걸려 있으면 막고, 이 길이 없는 서버면 단추가 없다', async () => {
-  const off = await opened({ enabled: false, manual_candidate: { ...WRITE_OPTIONS, critic_assigned: false } });
+  const off = await opened({ enabled: false, manual_candidate: { ...WRITE_OPTIONS, critic_assigned: false }, critic_model: null });
   try {
     await fill(off);
     assert.ok(!submit(off).disabled);
@@ -210,7 +210,14 @@ test('쓴 관리자에게는 다른 관리자가 승인해야 한다고 알리�
     assert.ok(action(own, 'approve')!.disabled);
     assert.equal(own.window.document.getElementById('rsi-blocked-approve')!.textContent, t.blocked.own_candidate);
   } finally { await own.cleanup(); }
-  for (const [over, text] of [[{ self_approved: true }, t.detail.selfApproved], [{ writer_deleted: true }, t.detail.writerDeleted], [{ self_approved: false, writer_deleted: false }, null]] as const) {
+  // 쓴 관리자의 계정이 지워졌으면 아무도 승인할 수 없다 — 할 일(거부하고 다시 쓰기)이 있어 눈에 띄게 적는다
+  const gone = await openDetail(() => detail({ manual: { ...MANUAL, by: null, critique: 'passed', critique_reasons: [] }, actions: { ...GATED_ACTIONS, approve: blocked('writer_deleted') } }, { origin: 'manual' }));
+  try {
+    assert.ok(action(gone, 'approve')!.disabled);
+    const why = gone.window.document.getElementById('rsi-blocked-approve')!;
+    assert.deepEqual([why.textContent, why.classList.contains('text-warn')], [t.blocked.writer_deleted, true]);
+  } finally { await gone.cleanup(); }
+  for (const [over, text] of [[{ self_approved: true }, t.detail.selfApproved], [{ self_approved: false }, null]] as const) {
     const v = await openDetail(() => promoted({ promotion: { ...promoted().promotion!, ...over } }));
     try { assert.equal(testId(v, 'rsi-one-admin')?.textContent ?? null, text); } finally { await v.cleanup(); }
   }

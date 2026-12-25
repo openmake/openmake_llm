@@ -44,7 +44,7 @@ beforeEach(() => {
 });
 
 it('평가 기록이 없으면 보류하고 후보의 상태를 바꾸지 않는다', async () => {
-    const report = await judgeCandidate(pool, '7');
+    const report = await judgeCandidate(pool, '7', { by: 'judge-admin' });
     expect(report.verdict).toBe('hold');
     expect(callsOf('INTO rsi_gate_reports')[0].slice(0, 2)).toEqual(['7', null]);
     expect(callsOf('INTO rsi_rejections')).toEqual([]);
@@ -52,7 +52,7 @@ it('평가 기록이 없으면 보류하고 후보의 상태를 바꾸지 않는
 
 it.each([['pass', 'gated'], ['review', 'gated'], ['reject', 'rejected'], ['hold', null]] as const)('%s 이면 후보를 %s 로 옮긴다 — 승인된 상태로 옮기는 판정은 없다', async (v, status) => {
     verdict(v, v === 'reject' ? ['regressed', 'no_gain'] : []);
-    await judgeCandidate(pool, '7');
+    await judgeCandidate(pool, '7', { by: 'judge-admin' });
     const [params] = callsOf('INTO rsi_gate_reports');
     expect([params[1], params[3]]).toEqual([status, v]);
     expect(query.mock.calls.some(([, p]) => (p as unknown[] | undefined)?.some((x) => ['approved', 'canary', 'active'].includes(x as string)))).toBe(false);
@@ -60,7 +60,7 @@ it.each([['pass', 'gated'], ['review', 'gated'], ['reject', 'rejected'], ['hold'
 
 it('물리면 어긴 조건만 이유로 원장에 남긴다. 보류한 조건은 적지 않는다', async () => {
     verdict('reject', ['regressed', 'no_gain']);
-    await judgeCandidate(pool, '7');
+    await judgeCandidate(pool, '7', { by: 'judge-admin' });
     const [params] = callsOf('INTO rsi_rejections');
     expect(params.slice(0, 4)).toEqual([candidate.candidateHash, 'gate', ['sealed:regressed', 'sealed:no_gain'], '3']);
     expect(String(params.at(-1))).not.toContain('나눠 실행');
@@ -70,7 +70,7 @@ it('직접 쓴 글은 재어 본 결과로 물렸을 때만 원장에 남긴다 
     const ledgered = async (reason: string, id: 'form' | 'sealed') => {
         const before = callsOf('INTO rsi_rejections').length;
         verdict('reject', [reason], id);
-        await judgeCandidate(pool, '7');
+        await judgeCandidate(pool, '7', { by: 'judge-admin' });
         return callsOf('INTO rsi_rejections').length - before;
     };
     expect(await ledgered('edit_budget', 'form')).toBe(1);
@@ -84,27 +84,27 @@ it('노출 기록과 경계·겹침을 게이트에 넘긴다', async () => {
     nearby = [
         { ref: 'candidate:7', content: candidate.content, in_force: true }, { ref: 'candidate:8', content: candidate.content, in_force: false }, { ref: 'f2:x', content: candidate.content, in_force: true },
     ];
-    await judgeCandidate(pool, '7');
+    await judgeCandidate(pool, '7', { by: 'judge-admin' });
     const passed = evaluate.mock.calls[0][0];
     // 자기 자신과 이미 물린 후보는 겹친 것으로 보지 않는다
     expect(passed.candidate).toMatchObject({ id: '7', hasBoundary: true, overlaps: ['f2:x'], evidenceCount: 2 });
     expect(passed).toMatchObject({ registration: null, evaluations: [], ledger: { disclosedCases: ['golden:a'], sealedRunIds: ['r'] }, ring0Hash: expect.stringMatching(/^[0-9a-f]{64}$/) });
 
     row = { ...candidate, content: '경계가 없는 글' };
-    await judgeCandidate(pool, '7');
+    await judgeCandidate(pool, '7', { by: 'judge-admin' });
     expect(evaluate.mock.calls[1][0].candidate.hasBoundary).toBe(false);
 });
 
 it('없는 후보는 404, 이미 결정된 후보와 판정 중에 상태가 바뀐 후보는 409', async () => {
     row = null;
-    await expect(judgeCandidate(pool, '7')).rejects.toMatchObject({ statusCode: 404 });
+    await expect(judgeCandidate(pool, '7', { by: 'judge-admin' })).rejects.toMatchObject({ statusCode: 404 });
     for (const status of ['gated', 'approved', 'rejected', 'expired']) {
         row = { ...candidate, status };
-        await expect(judgeCandidate(pool, '7')).rejects.toMatchObject({ statusCode: 409 });
+        await expect(judgeCandidate(pool, '7', { by: 'judge-admin' })).rejects.toMatchObject({ statusCode: 409 });
     }
     expect(callsOf('INTO rsi_gate_reports')).toEqual([]);
     [row, recorded] = [candidate, []];
-    await expect(judgeCandidate(pool, '7')).rejects.toMatchObject({ statusCode: 409 });
+    await expect(judgeCandidate(pool, '7', { by: 'judge-admin' })).rejects.toMatchObject({ statusCode: 409 });
 });
 
 it('Ring 0 해시는 저장소의 매니페스트에서 읽고, 없거나 깨졌으면 null 이다', async () => {

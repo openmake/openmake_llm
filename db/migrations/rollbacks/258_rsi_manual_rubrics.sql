@@ -6,5 +6,6 @@
 -- 257(고지)까지 되돌릴 때는 258 을 먼저 되돌린다.
 SET LOCAL lock_timeout = '5s';
 
+DROP TABLE IF EXISTS rsi_manual_checks;
 DROP TABLE IF EXISTS rsi_manual_critiques;
 DROP TABLE IF EXISTS rsi_manual_rubrics;
