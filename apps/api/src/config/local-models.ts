@@ -178,6 +178,15 @@ async function discoverLocalModels(
     return true;
 }
 
+/**
+ * 이 모델의 컨텍스트로 아는 값 — 부팅 때 쟀거나 운영자가 `LLM_LOCAL_MODELS_JSON` 에 적은 것. 코드의 기본 카탈로그 값은 짐작이라 돌려주지 않는다.
+ */
+export function measuredOrDeclaredContext(modelId: string): number | undefined {
+    const entry = findLocalModel(modelId);
+    const declared = !!process.env.LLM_LOCAL_MODELS_JSON && !!entry && !DEFAULT_LOCAL_MODELS.includes(entry);
+    return entry?.contextLength && (entry.contextLengthProbed || declared) ? entry.contextLength : undefined;
+}
+
 /** id 로 카탈로그 엔트리 조회 (프로브 실측치 참조용). alias 는 정식 엔트리로. 미등록이면 undefined. */
 export function findLocalModel(modelId: string): LocalModelEntry | undefined {
     const id = resolveLocalModelId(modelId);

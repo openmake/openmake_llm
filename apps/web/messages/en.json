@@ -351,7 +351,7 @@
       "dismiss": "Dismiss",
       "copyKey": "Copy key",
       "copied": "Copied",
-      "bridgeHint": "This key only connects the desktop app and the CLI. Enter it in the desktop app settings or in the CLI login (openmake-code login). It cannot call the inference API.",
+      "bridgeHint": "This key only connects the desktop app and the CLI. Enter it in the desktop app settings or in the CLI login (openmake-code login). It cannot call the inference API. You can get the app and the CLI from the <link>desktop app page</link>.",
       "curlTitle": "Quick start (curl)",
       "copyCurl": "Copy curl"
     },
@@ -2913,6 +2913,11 @@
     "notPublished": "No installers are published on this server. Please contact your administrator.",
     "loadFailed": "Could not load installer information.",
     "retry": "Retry",
+    "cli": {
+      "title": "Terminal CLI",
+      "description": "openmake-code runs in your terminal. On the release page, download the openmake-code file for your computer. To log in (openmake-code login), use a key for connecting the desktop app and the CLI.",
+      "open": "Open latest release"
+    },
     "install": {
       "title": "Installation",
       "native": "macOS: Open the dmg and move the app to the Applications folder. If a warning appears on first launch, go to System Settings → Privacy & Security → Open Anyway.",
@@ -5399,7 +5404,7 @@
       "brief": "Guidance that is still being tested is applied to all users in its final stage of testing. To receive none of it, turn off “{collection}”."
     },
     "admin": "Approved guidance is applied to administrator accounts first. If answers seem worse, you can stop it from “Self-improvement” in the admin console.",
-    "start": "Only signals from after you confirm are collected.",
+    "start": "Only signals from after you confirm are collected. Coding tools pick up your confirmation within a day.",
     "alreadyOff": "“{collection}” is off, so your signals are not collected.",
     "showFull": "Read full notice",
     "showSummary": "Show summary",

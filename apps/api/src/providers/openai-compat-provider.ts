@@ -45,6 +45,7 @@ import { GATEWAY_NO_RETRY_HEADERS } from '../llm/gateway-headers';
 import { createExternalStreamMonitor } from './external-stream-monitor';
 import { compatDescribeToolWire, compatSendableToolChoice, compatToolWireBase } from './openai-compat-tool-wire';
 import type { CompatStreamChunk } from './openai-compat-stream-chunk';
+import { statedContext } from './stated-context';
 
 // 오류 분류는 openai-compat-errors.ts 로 분리 — 기존 import 경로 호환을 위해 re-export.
 export { mapOpenAIError };
@@ -55,11 +56,10 @@ const PROVIDER_DISPLAY_NAME = 'OpenAI Compatible';
 const DEFAULT_MAX_TOKENS = 4096;
 
 /**
- * provider 가 context_length / max_completion_tokens 를 응답에 포함하지 않을 때
+ * provider 가 max_completion_tokens 를 응답에 포함하지 않을 때
  * 사용하는 보수적 기본값. 카탈로그(L2 config) 가 아니라 런타임 fallback 이므로
  * 본 모듈 안에서만 의미 있음.
  */
-const FALLBACK_CONTEXT_WINDOW_TOKENS = 32_000;
 const FALLBACK_OUTPUT_LIMIT_TOKENS = 8_000;
 /** 모델 목록의 리소스 경로 접두사(Gemini API) — 모델 id 에서는 뗀다. */
 const MODEL_RESOURCE_PREFIX = 'models/';
@@ -245,7 +245,7 @@ export class OpenAICompatProvider implements IProvider {
                     id,
                     fullId: buildFullModelId(this.id, id),
                     displayName: id,
-                    contextWindow: FALLBACK_CONTEXT_WINDOW_TOKENS,
+                    contextWindow: statedContext(m),
                     outputLimit: FALLBACK_OUTPUT_LIMIT_TOKENS,
                     capabilities: inferCapabilitiesFromModelId(this.id, id),
                     capabilitiesInferred: true,
@@ -307,7 +307,7 @@ export class OpenAICompatProvider implements IProvider {
                     id: m.id,
                     fullId: buildFullModelId('openrouter', m.id),
                     displayName: m.name ?? m.id,
-                    contextWindow: m.context_length ?? FALLBACK_CONTEXT_WINDOW_TOKENS,
+                    contextWindow: statedContext(m),
                     outputLimit: m.top_provider?.max_completion_tokens ?? FALLBACK_OUTPUT_LIMIT_TOKENS,
                     capabilities: {
                         streaming: true,

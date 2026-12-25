@@ -175,6 +175,8 @@ v1Router.get('/models', asyncHandler(async (req, res) => {
         name: m.name,
         description: m.description,
         capabilities: m.capabilities,
+        // 모르면 JSON 에서 빠진다 — 아래 외부 모델도 같다
+        context_length: m.contextLength,
     }));
 
     // 외부 provider 모델 노출 (Phase 2, 2026-07-26): API 키 사용자가 등록한
@@ -190,7 +192,7 @@ v1Router.get('/models', asyncHandler(async (req, res) => {
             // 실사용 불가 모델 제외 (083) — /api/models 와 동일 규칙
             const unusable = await repo.listUnusableModels(apiUserId).catch(() => new Set<string>());
             for (const keyRow of keys) {
-                let list: Array<{ id?: string; fullId?: string }> | null;
+                let list: Array<{ id?: string; fullId?: string; contextWindow?: number }> | null;
                 try {
                     list = await resolveExternalModels(repo, apiUserId, keyRow);
                 } catch (err) {
@@ -207,6 +209,7 @@ v1Router.get('/models', asyncHandler(async (req, res) => {
                         object: 'model',
                         created,
                         owned_by: keyRow.providerId,
+                        context_length: m.contextWindow,
                     });
                 }
             }

@@ -3,9 +3,10 @@
 import { useTranslations } from "next-intl";
 import { PageHeader, PageBody, PageFrame } from "@/components/ui/primitives";
 import { DeveloperTabs } from "@/components/hub-tabs";
+import { CliDownload } from "@/components/desktop-app/cli-download";
 import { DesktopAppDownloads } from "@/components/desktop-app/desktop-app-downloads";
 
-/** 개발자 허브 — 데스크톱 앱(Companion) 내려받기 */
+/** 개발자 허브 — 데스크톱 앱(Companion)과 터미널 CLI 내려받기 */
 export default function DesktopAppPage() {
   const t = useTranslations("desktopApp");
   return (
@@ -15,6 +16,7 @@ export default function DesktopAppPage() {
       <DeveloperTabs />
       <PageBody className="space-y-5">
         <DesktopAppDownloads />
+        <CliDownload />
       </PageBody>
     </PageFrame>
   );
