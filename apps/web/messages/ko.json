@@ -4913,6 +4913,7 @@
         "notice": "수집 고지",
         "enabled": "증거 수집과 제안",
         "injection": "승인한 지침 적용",
+        "codeAgentSurface": "코드 에이전트의 지침",
         "killSwitch": "전체 적용 중단",
         "replacesF2": "옛 자동 제안 멈춤",
         "autoPromote": "자동 승격 (켤 수 없음)",

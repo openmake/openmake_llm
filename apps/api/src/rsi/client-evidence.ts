@@ -8,15 +8,15 @@
  */
 import { z } from 'zod';
 import { getConfig } from '../config/env';
-import { RSI_EVIDENCE } from '../config/rsi';
+import { RSI_EVIDENCE, RSI_GUIDANCE } from '../config/rsi';
 import { getPool } from '../data/models/unified-database';
 import { collectedSince, RsiCollectionRepository } from '../data/repositories/rsi-collection-repository';
+import { CLIENT_SURFACES } from './client-limits';
 import { collectingSince } from './collecting-since';
 import { appendEvidence } from './evidence-ledger';
 import { EVIDENCE_OUTCOMES, EVIDENCE_SCOPE_TYPES, EVIDENCE_SIGNAL_TYPES, type EvidenceEvent } from './evidence-types';
+import { withheldGuidance } from './guidance';
 
-/** 클라이언트가 증거를 올리고 지침을 받는 표면 */
-export const CLIENT_SURFACES = ['code_agent'] as const;
 /** 코드 에이전트의 에이전트 id — 범위 id 로 그대로 쓴다 */
 export const CLIENT_AGENT_IDS = ['build', 'plan'] as const;
 /** 끝난 까닭·실패의 갈래 — 여기 없는 낱말은 other 로 적는다 */
@@ -111,6 +111,21 @@ export function toClientEvent(raw: unknown, sender: { userId: string; client: st
     };
 }
 
+/** 너무 길어 서버가 내려 주지 않은 지침을 끝난 질문의 넘침에 더한다 — 클라이언트는 받은 적이 없어 알릴 수 없다. 적지 않으면 승격했는데 실리지 않는 것을 아무도 모른다 */
+async function withWithheld(userId: string, client: string, events: readonly EvidenceEvent[]): Promise<EvidenceEvent[]> {
+    const found = new Map<string, Promise<readonly string[]>>();
+    return Promise.all(events.map(async (e) => {
+        if (e.signalType !== 'task_outcome') return e;
+        const key = JSON.stringify([e.surface, e.agentId, e.modelId]);
+        const lookup = found.get(key) ?? withheldGuidance({ userId, client, surface: e.surface, agentId: e.agentId, modelId: e.modelId });
+        found.set(key, lookup);
+        const withheld = await lookup;
+        if (withheld.length === 0) return e;
+        const { guidance_ids: ids = [], guidance_dropped_ids: told = [] } = e.payload as { guidance_ids?: string[]; guidance_dropped_ids?: string[] };
+        return { ...e, payload: { ...e.payload, guidance_ids: ids, guidance_dropped_ids: [...new Set([...told, ...withheld])].slice(0, RSI_GUIDANCE.MAX_DROPPED_IDS) } };
+    }));
+}
+
 /**
  * 묶음을 저장한다. accepted 는 받아들인 수(이미 있던 것 포함 — 다시 보낼 필요가 없다는 뜻), dropped 는 버린 수다.
  * RSI_ENABLED 가 꺼져 있거나, 사용자가 수집을 껐거나 고지를 보지 않았으면 전부 버린다(다시 켜거나 본 뒤에도 그전에 난 것은 버린다).
@@ -122,6 +137,6 @@ export async function acceptClientEvidence(userId: string, batch: ClientEvidence
     const [mine, since] = await Promise.all([new RsiCollectionRepository(getPool()).get(userId).then(collectedSince), collectingSince(getPool())]);
     const events = mine ? batch.events.map((raw) => toClientEvent(raw, sender))
         .filter((e): e is EvidenceEvent => e !== null && !(e.ts && (e.ts < since || e.ts < mine))) : [];
-    await appendEvidence(events);
+    await appendEvidence(await withWithheld(userId, batch.client, events));
     return { accepted: events.length, dropped: batch.events.length - events.length, collecting: mine !== null };
 }

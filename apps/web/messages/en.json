@@ -4913,6 +4913,7 @@
         "notice": "Collection notice",
         "enabled": "Evidence collection and proposals",
         "injection": "Applying approved guidance",
+        "codeAgentSurface": "Guidance for code agents",
         "killSwitch": "Stop all guidance",
         "replacesF2": "Legacy automatic proposals stopped",
         "autoPromote": "Automatic promotion (can't be turned on)",

@@ -77,6 +77,12 @@ export const RSI_GUIDANCE = {
     CACHE_MAX: 1_000,
 } as const;
 
+/**
+ * 코딩 클라이언트(openmake_code)가 싣는 지침 한 건의 상한(UTF-8 바이트) — 클라이언트에 고정된 값과 같아야 한다. 한국어는 한 글자가 3바이트다.
+ * 한 번에 싣는 양(8건, 합 4,096바이트)은 클라이언트가 지키고, 넘어서 뺀 것은 증거로 알려 온다.
+ */
+export const RSI_CLIENT_GUIDANCE = { ITEM_MAX_BYTES: 1_024 } as const;
+
 /** 증거 원장(rsi/evidence-ledger) — 크기 상한과 수집 주기 */
 export const RSI_EVIDENCE = {
     /** 끝난 에이전트 작업을 읽어 오는 주기(ms) */

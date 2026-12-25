@@ -5,6 +5,7 @@
  * 지침은 우리가 승인한 글이지만 재료는 믿을 수 없는 증거다. 그래서 데이터 구획의 JSON 으로만 싣는다.
  */
 import { dataBlock } from './rsi-data-block';
+import { byteLimit } from './rsi-proposal';
 
 export interface SleepReviewInput {
     surface: string;
@@ -32,6 +33,8 @@ export interface SleepMergeInput {
     kind: string;
     scope: string;
     maxChars: number;
+    /** 클라이언트가 싣는 표면의 UTF-8 바이트 상한 */
+    maxBytes?: number;
     maxLines: number;
     members: ReadonlyArray<{ content: string; behavior: string; context: string; boundary: string }>;
 }
@@ -54,7 +57,7 @@ export function getSleepMergeMessages(p: SleepMergeInput): { system: string; use
         '- 한국어로 쓰고 {"content","boundary","hypothesis"} 모양의 JSON 하나만 출력하세요.',
     ].join('\n');
     const user = [
-        `종류: ${p.kind}. 범위: ${p.scope}. 경계까지 합쳐 ${p.maxChars}자, ${p.maxLines}줄 이내.`, '',
+        `종류: ${p.kind}. 범위: ${p.scope}. 경계까지 합쳐 ${p.maxChars}자, ${p.maxLines}줄 이내.`, ...(p.maxBytes ? [byteLimit(p.maxBytes)] : []), '',
         dataBlock('guidance', p.members), '',
         '위 지침들을 하나로 합쳐 JSON 으로 답하세요.',
     ].join('\n');

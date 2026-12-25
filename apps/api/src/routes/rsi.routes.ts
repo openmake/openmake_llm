@@ -23,8 +23,9 @@ import { RsiCanaryRepository } from '../data/repositories/rsi-canary-repository'
 import { RsiCollectionRepository, sawNotice } from '../data/repositories/rsi-collection-repository';
 import { requireAuthOrApiKeyScope } from '../middlewares/api-key-auth';
 import { validate, validateQuery } from '../middlewares/validation';
-import { acceptClientEvidence, CLIENT_SURFACES, clientEvidenceSchema, clientName, type ClientEvidenceBatch } from '../rsi/client-evidence';
+import { acceptClientEvidence, clientEvidenceSchema, clientName, type ClientEvidenceBatch } from '../rsi/client-evidence';
 import { rsiConflict } from '../rsi/conflict';
+import { CLIENT_SURFACES } from '../rsi/client-limits';
 import { clearGuidanceCache, resolveGuidance } from '../rsi/guidance';
 import { success } from '../utils/api-response';
 import { AppError, asyncHandler } from '../utils/error-handler';

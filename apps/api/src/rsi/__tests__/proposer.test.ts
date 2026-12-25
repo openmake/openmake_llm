@@ -3,7 +3,7 @@
  */
 import type { Pool } from 'pg';
 import { applySettingsOverlay } from '../../config/env';
-import { RSI_CYCLE, RSI_EVIDENCE, RSI_PROPOSAL } from '../../config/rsi';
+import { RSI_CLIENT_GUIDANCE, RSI_CYCLE, RSI_EVIDENCE, RSI_PROPOSAL } from '../../config/rsi';
 import type { ProposableRubric, RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
 import { getProposalMessages } from '../../prompts/rsi-proposal';
 import { registerSkillRuntime, resetSkillRuntime, type SkillRuntime } from '../../runtime-ports/skill-runtime';
@@ -55,6 +55,24 @@ describe('제안 검증', () => {
         ['고칠 스킬이 없음', { kind: 'skill', target: 'sk1' }, 'kind'],
     ])('%s 이면 버린다', (_name, over, reason) => {
         expect(verdict(over)).toEqual({ ok: false, reason });
+    });
+
+    it('코드 에이전트의 지침은 클라이언트가 싣는 1,024바이트를 넘으면 버린다 — 서버가 싣는 표면은 글자로만 본다', () => {
+        const code = ctx({ rubric: rubric({ surface: 'code_agent', scope_type: 'agent', scope_id: 'build' }) });
+        const tail = Buffer.byteLength(`\n적용하지 않는 경우: ${answer.boundary}`);
+        // 한국어는 한 글자가 3바이트라 글자 예산(600자) 안에서도 넘는다. 남는 바이트는 영문으로 채운다
+        const room = RSI_CLIENT_GUIDANCE.ITEM_MAX_BYTES - tail;
+        const full = '가'.repeat(Math.floor(room / 3)) + 'a'.repeat(room % 3);
+        expect(verdict({ content: full }, code)).toMatchObject({ ok: true, proposal: { surface: 'code_agent' } });
+        expect(verdict({ content: `${full}a` }, code)).toEqual({ ok: false, reason: 'edit_budget' });
+        expect(verdict({ content: `${full}a` })).toMatchObject({ ok: true, proposal: { surface: 'agent_task' } });
+    });
+
+    it('코드 에이전트에는 절차를 제안하지 않는다 — 클라이언트에 내려 주지 않는 종류라 승인해도 실리지 않는다', () => {
+        const code = ctx({ rubric: rubric({ surface: 'code_agent', scope_type: 'agent', scope_id: 'build' }) });
+        expect(verdict({ kind: 'procedural' }, code)).toEqual({ ok: false, reason: 'kind' });
+        expect(verdict({ kind: 'procedural' })).toMatchObject({ ok: true });
+        expect(verdict({ kind: 'tool_guide', target: 'bash' }, code)).toMatchObject({ ok: true });
     });
 
     it('도구 가이드는 근거에 나온 도구를 가리키면 받는다', () => {
@@ -122,6 +140,20 @@ describe('제안 실행', () => {
         expect(insert).toHaveBeenCalledWith(expect.objectContaining({
             rubricId: '1', cycleId: '5', budgetUsed: 100, scopeId: 'sandbox', editorId: expect.stringMatching(/^proposer:[0-9a-f]{16}$/), candidateHash: expect.stringMatching(/^[0-9a-f]{64}$/),
         }), 90);
+    });
+
+    it('바이트 상한과 실리지 않는 종류는 코드 에이전트의 프롬프트에만 드러난다', async () => {
+        const system = async (over: Partial<ProposableRubric>): Promise<string> => {
+            const call = reply();
+            await run(setup([rubric(over)]).repo, call);
+            return JSON.stringify(call.mock.calls[0]);
+        };
+        const code = await system({ surface: 'code_agent', scope_type: 'agent', scope_id: 'build' });
+        expect(code).toContain('UTF-8 1024바이트 이내');
+        expect(code).not.toContain('- procedural:');
+        const server = await system({});
+        expect(server).not.toContain('바이트');
+        expect(server).toContain('- procedural:');
     });
 
     it('한 조직의 증거를 막는 조건은 설정으로만 끈다', async () => {

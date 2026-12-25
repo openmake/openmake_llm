@@ -4913,6 +4913,7 @@
         "notice": "收集通知",
         "enabled": "证据收集与提议",
         "injection": "启用已批准的指引",
+        "codeAgentSurface": "代码智能体的指引",
         "killSwitch": "停止全部指引",
         "replacesF2": "停用旧的自动提议",
         "autoPromote": "自动晋升（无法开启）",
