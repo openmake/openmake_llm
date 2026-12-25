@@ -16,6 +16,7 @@ import { RequestGuard } from '../request-guard';
 import { BridgeCore } from '../core';
 import type { BridgeMsg, BridgeResult } from '../types';
 import * as constants from '../constants';
+import { stallFs } from './stalled-fs';
 
 const DIR = path.join(__dirname, '..', '..', 'conformance');
 const KNOWN_SUITES = ['code-nav', 'constants', 'denylist', 'diagnostics-parse', 'exec-cache', 'exec-env', 'exec-gate', 'exec-path', 'file-kinds', 'glob', 'home-read', 'platform', 'request-guard', 'sandbox-profile', 'scope', 'test-runner', 'worktree'];
@@ -404,7 +405,6 @@ describe('file-kinds', () => {
     });
 
     describe('시간 제한 (OMK_BRIDGE_FS_TIMEOUT_MS 를 바꿔 코어를 새로 읽는다)', () => {
-        const nodeFs = require('fs') as typeof import('fs');
         const saved = process.env.OMK_BRIDGE_FS_TIMEOUT_MS;
         function withEnv<T>(value: string | null, load: () => T): T {
             if (value === null) delete process.env.OMK_BRIDGE_FS_TIMEOUT_MS; else process.env.OMK_BRIDGE_FS_TIMEOUT_MS = value;
@@ -424,7 +424,7 @@ describe('file-kinds', () => {
             try {
                 fs.writeFileSync(path.join(tmp, 'hello.txt'), 'world');
                 // 블록된 FS 호출 — 끝나지 않는 약속으로 바꾼다(fs-timeout.test.ts 와 같은 방식).
-                jest.spyOn(nodeFs.promises, c.input.kind === 'read' ? 'open' : 'readdir').mockImplementation((() => new Promise(() => { /* never */ })) as never);
+                stallFs(c.input.kind === 'read' ? 'open' : 'readdir', tmp);
                 const core = new Core({ folder: tmp, confirm: async () => 'no', sandboxProfileDir: tmp });
                 const m: BridgeMsg = c.input.kind === 'read' ? { kind: 'read', path: 'hello.txt' } : { kind: c.input.kind };
                 expect(await exec(core, m)).toStrictEqual({ ok: false, error: c.expect.error });
