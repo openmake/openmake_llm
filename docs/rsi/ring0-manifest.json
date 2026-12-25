@@ -1,11 +1,11 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "2245b558df91ba54624c2c8c4f789d4171a8dcfcdbaacf0f9c4cd9f57dd3d32f",
+  "ring0Hash": "6ebf09b0d8e3aae606613dfe513da661debc4152aa6e65f7c5effc1e6cc5d287",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
-      "sha256": "a07088473ebb15026178a638d20091cf4bc006bfaba2486c7b8b74a664a01c95"
+      "sha256": "05169a7f773419e45c60e45fe751515bdd08fe18023fe67e8a2724d37e54bcab"
     },
     "apps/api/src/data/repositories/rsi-canary-watch-repository.ts": {
       "role": "control",
@@ -21,7 +21,7 @@
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
-      "sha256": "bf9c2a7abe32a8877d3ea8b577f954ee17d0bc8a89a83e3c0389338edeb10663"
+      "sha256": "50c7d91017b0d31eb659d4f3f7126141cf3006fc1c71c81ed36780a5ce9e007b"
     },
     "apps/api/src/data/repositories/rsi-expiry-repository.ts": {
       "role": "control",
@@ -172,7 +172,7 @@
     },
     "apps/api/src/evaluation/paired-comparison.ts": {
       "role": "statistics",
-      "sha256": "19e97f311c5f7a6dc406fc534b42a78330319cb42588455b903066ccb1092c4b"
+      "sha256": "7adf71aa593e54490665912d315cdd64aa903ae5204b637ddc63c6a6c3246787"
     },
     "apps/api/src/evaluation/real-response-generator.ts": {
       "role": "grader",
@@ -449,7 +449,7 @@
     },
     "apps/api/src/rsi/expiry.ts": {
       "role": "control",
-      "sha256": "aee1aa2ca66d2311539a3e5e5ec3a86570dd41124291b08bfd0303e767e2fa14"
+      "sha256": "bc9d6112781711061aa8c717e04d20b41642f942f42468363031461e3a9d06d4"
     },
     "apps/api/src/rsi/gate-runner.ts": {
       "role": "gate",
@@ -457,7 +457,7 @@
     },
     "apps/api/src/rsi/gate.ts": {
       "role": "gate",
-      "sha256": "3985d5b2d39aec65384eda83ce2fa74c9dca95603787b001dade87f85135824d"
+      "sha256": "7d34130ee54f577671ed2dd9ddc5378f223f9d88d89253ac7cba9a4840e0cb80"
     },
     "apps/api/src/rsi/kill-switch.ts": {
       "role": "control",
@@ -471,9 +471,13 @@
       "role": "control",
       "sha256": "c925fb15f25c667cc44fcdf12b59466eb9d207df9aee36870ba0a1b4a440eebd"
     },
+    "apps/api/src/utils/bootstrap.ts": {
+      "role": "statistics",
+      "sha256": "5790efc5c7d8274c1c69011183ce948c8183722f7ade99262109d1f95b713149"
+    },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "89f5447bdfde1e45f7cf96658dee02caeb183797a022bce3b63faeb7b30801d8"
+      "sha256": "2ec76ed229ef6e13facc46295a2a7ca40b9bcb43e9ccc838430c6e45c5b7aa56"
     }
   },
   "history": [
@@ -684,13 +688,18 @@
     },
     {
       "date": "2026-12-25",
-      "reason": "dev(#2911)와 합친다 — 후보를 돌린 봉인은 본 것으로 치고, 판정할 수 없는 재평가의 만료일을 한 번 미루고 앞에서 잰 짝을 다음 판정에 더하고, 커밋과 다른 파일·바뀐 실행 조건을 막는다(#2903 재검토 9건·#2913 검토 7건, 프로토콜 1.21, 게이트 4판)",
+      "reason": "dev(#2911)와 합친다 — 후보를 돌린 봉인은 본 것으로 치고, 판정할 수 없는 재평가의 만료일을 한 번 미루고 앞에서 잰 짝을 다음 판정에 더하고, 커밋과 다른 파일·바뀐 실행 조건을 막는다(#2903 재검토 9건·#2913 검토 7건, 프로토콜 1.21, 게이트 4판). 합치기 전 이 브랜치의 이력은 b510e20346149aa42d26d23ce4654b69effd394a7ec01d141175399f6ad1522b(재검토 9건)와 05d39f587b3b76660f5c4e406e9d8dcac8b770dcb505130f989550793f2717d1(검토 7건)이다",
       "ring0Hash": "1dff13eec3008d0c6cef953d9ed979d2923726329363d34600a45f93d3e31706"
     },
     {
       "date": "2026-12-25",
       "reason": "코드 에이전트 표면의 평가셋·채점기·재현 코드를 더한다(봉인 54건, 프로토콜 1.22)",
       "ring0Hash": "2245b558df91ba54624c2c8c4f789d4171a8dcfcdbaacf0f9c4cd9f57dd3d32f"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "#2913 재검토 후속: 미룬 재평가를 앞에서 잰 것만으로 물릴 때 최소 케이스 수와 구간을 요구하고, 짝을 더할 때 실행과 같은 붓스트랩(utils/bootstrap.ts, 새로 고정)을 쓴다. 모양이 어긋난 평가 기록이 조회를 막지 않는다(프로토콜 1.22, 게이트 5판)",
+      "ring0Hash": "6ebf09b0d8e3aae606613dfe513da661debc4152aa6e65f7c5effc1e6cc5d287"
     }
   ]
 }

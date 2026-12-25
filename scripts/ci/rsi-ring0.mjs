@@ -18,7 +18,7 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', '__tests__']);
 // 고정하는 것은 승격 판정의 입력과 채점기뿐이다(Base 의 evaluation/). add-on 의 평가셋은 승격에 쓰지 않으므로 규칙에 걸리지 않는다.
 export const RULES = [
   { role: 'protocol', pattern: /^docs\/rsi\/protocol\.md$/ },
-  { role: 'statistics', pattern: /^apps\/api\/src\/evaluation\/paired-comparison\.ts$/ },
+  { role: 'statistics', pattern: /^apps\/api\/src\/(?:evaluation\/paired-comparison|utils\/bootstrap)\.ts$/ },
   { role: 'control', pattern: /^apps\/api\/src\/(?:rsi\/(?:kill-switch|canary-(?:watch|rules)|expiry|retention|surfaces)|data\/repositories\/rsi-(?:canary-watch|collection|expiry)-repository)\.ts$/ },
   { role: 'gate', pattern: /^apps\/api\/src\/(?:rsi\/gate(?:-runner)?|config\/rsi-gate|data\/repositories\/rsi-(?:promotion|suggestion)-repository)\.ts$/ },
   { role: 'dataset', pattern: /^apps\/api\/src\/evaluation\/(?:.+\/)?golden-[^/]+\.json$/ },

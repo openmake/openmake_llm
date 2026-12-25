@@ -41,6 +41,7 @@ test('저장소: 추적 중인 골든 데이터는 고정돼 있거나, 고정�
     }
     assert.equal(files['docs/rsi/protocol.md']?.role, 'protocol');
     assert.equal(files[`${E}/paired-comparison.ts`]?.role, 'statistics');
+    assert.equal(files['apps/api/src/utils/bootstrap.ts']?.role, 'statistics');
 });
 
 test('저장소: 프로토콜과 매니페스트는 git 이 추적한다(docs/* 는 기본이 추적 제외)', () => {

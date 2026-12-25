@@ -8,12 +8,10 @@
  * @module evaluation/paired-comparison
  */
 
-/** 부트스트랩 반복 수 기본값 — env `OMK_EVAL_BOOTSTRAP_ITERS` 로 덮는다 */
-const BOOTSTRAP_ITERS_DEFAULT = 2000;
+import { BOOTSTRAP_ITERS_DEFAULT, bootstrapMeanInterval, CI_TAIL } from '../utils/bootstrap';
+
 /** 고정 시드 — 같은 입력이면 같은 구간 */
 const BOOTSTRAP_SEED_DEFAULT = 20261104;
-/** 양쪽 꼬리 확률 — 95% 구간 */
-const CI_TAIL = 0.025;
 
 export type PairedVerdict = 'improved' | 'regressed' | 'no-change';
 
@@ -31,21 +29,10 @@ export interface PairedComparison {
     note?: string;
 }
 
+/** 되풀이 수 — env `OMK_EVAL_BOOTSTRAP_ITERS` 로 덮는다 */
 export function bootstrapIterations(): number {
     const v = Number(process.env.OMK_EVAL_BOOTSTRAP_ITERS);
     return process.env.OMK_EVAL_BOOTSTRAP_ITERS && Number.isInteger(v) && v > 0 ? v : BOOTSTRAP_ITERS_DEFAULT;
-}
-
-/** mulberry32 — 시드 고정 의사 난수 [0,1) */
-function seededRandom(seed: number): () => number {
-    let a = seed >>> 0;
-    return () => {
-        a = (a + 0x6d2b79f5) >>> 0;
-        let t = a;
-        t = Math.imul(t ^ (t >>> 15), t | 1);
-        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
 }
 
 const mean = (xs: readonly number[]): number => xs.reduce((s, x) => s + x, 0) / xs.length;
@@ -66,16 +53,7 @@ export function comparePaired(
 
     const diffs = shared.map((id) => candidate[id] - baseline[id]);
     const iterations = opts.iterations ?? bootstrapIterations();
-    const rand = seededRandom(opts.seed ?? BOOTSTRAP_SEED_DEFAULT);
-    const means: number[] = [];
-    for (let i = 0; i < iterations; i++) {
-        let sum = 0;
-        for (let j = 0; j < diffs.length; j++) sum += diffs[Math.floor(rand() * diffs.length)];
-        means.push(sum / diffs.length);
-    }
-    means.sort((a, b) => a - b);
-    const lo = means[Math.floor(tail * iterations)];
-    const hi = means[Math.max(0, Math.ceil((1 - tail) * iterations) - 1)];
+    const [lo, hi] = bootstrapMeanInterval(diffs, { seed: opts.seed ?? BOOTSTRAP_SEED_DEFAULT, iterations, tail });
     const verdict: PairedVerdict = lo > 0 ? 'improved' : hi < 0 ? 'regressed' : 'no-change';
     return { cases: shared.length, meanDiff: mean(diffs), ci: [lo, hi], verdict, excluded, ...(note ? { note } : {}) };
 }
