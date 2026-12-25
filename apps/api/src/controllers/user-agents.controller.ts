@@ -152,9 +152,9 @@ export function createUserAgentsController(): Router {
         try {
             const body = req.body as z.infer<typeof createSchema>;
             if (body.model) {
-                const reason = await validateModelAssignment(userId, body.model.trim())
+                const refusal = await validateModelAssignment(userId, body.model.trim())
                     ?? await toolContractReason({ slot: CUSTOM_AGENT_TOOL_SLOT, fullId: body.model.trim(), owner: { userId } });
-                if (reason) { res.status(400).json(badRequest(reason)); return; }
+                if (refusal) { res.status(400).json(badRequest(refusal.message, refusal.details)); return; }
             }
             const repo = new UserAgentRepository(getPool());
             const agent = await repo.create({
@@ -188,10 +188,10 @@ export function createUserAgentsController(): Router {
             const body = req.body as z.infer<typeof updateSchema>;
             if (body.model) {
                 // 같은 모델로 다시 저장하는 기존 설정은 도구 계약 검사를 하지 않는다(신규·변경 배정만, 외부 하네스 P1)
-                const reason = await validateModelAssignment(userId, body.model.trim())
+                const refusal = await validateModelAssignment(userId, body.model.trim())
                     ?? await toolContractReason({ slot: CUSTOM_AGENT_TOOL_SLOT, fullId: body.model.trim(), owner: { userId },
                         current: async () => (await new UserAgentRepository(getPool()).getByIdForUser(req.params.id, userId))?.model });
-                if (reason) { res.status(400).json(badRequest(reason)); return; }
+                if (refusal) { res.status(400).json(badRequest(refusal.message, refusal.details)); return; }
             }
             const repo = new UserAgentRepository(getPool());
             const agent = await repo.update(req.params.id, userId, {

@@ -13,7 +13,7 @@
  */
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../auth';
-import { success, notFound } from '../utils/api-response';
+import { because, success, notFound } from '../utils/api-response';
 import { asyncHandler, AuthorizationError, ValidationError } from '../utils/error-handler';
 import { getChatApprovalRegistry } from '../services/chat-service/chat-approval';
 import { approveWithGrant, hasGrantOffer, revokeGrant } from '../services/chat-service/chat-approval-grant';
@@ -34,7 +34,7 @@ function decide(decision: 'approve' | 'reject') {
         const { approvalId } = req.params;
         const registry = getChatApprovalRegistry();
         const pending = await registry.get(approvalId);
-        if (!pending) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).'));
+        if (!pending) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).', because('APPROVAL_NOT_FOUND')));
         const me = String(req.user!.id);
         if (String(pending.userId) !== me) throw new AuthorizationError('이 승인에 대한 권한이 없습니다');
 
@@ -47,7 +47,7 @@ function decide(decision: 'approve' | 'reject') {
         const reason = typeof rawReason === 'string' ? rawReason.trim().slice(0, APPROVAL_REJECT_REASON_MAX_CHARS) || undefined : undefined;
         const ok = await (allowServer ? approveWithGrant(approvalId, me)
             : decision === 'approve' ? registry.approve(approvalId, me) : registry.reject(approvalId, me, reason));
-        if (!ok) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).'));
+        if (!ok) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).', because('APPROVAL_NOT_FOUND')));
         res.json(success({ ok: true }));
     });
 }

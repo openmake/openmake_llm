@@ -31,11 +31,12 @@ import {
   Td,
 } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
-import { ApiClient, ApiError } from "@/lib/api-client";
+import { ApiClient } from "@/lib/api-client";
 import { COPY_FEEDBACK_RESET_MS } from "@/lib/constants/ui-limits";
 import { useEnabledWebAddons } from "@/addons/registry";
 import { DeveloperTabs } from "@/components/hub-tabs";
 import { confirmDialog } from "@/lib/confirm-dialog";
+import { useRequestErrorText } from "@/lib/error-text";
 import { ViewKeyDialog } from "@/components/api-access/view-key-dialog";
 
 /* ── 타입 (백엔드 /api/api-keys 응답) ──────────────── */
@@ -88,6 +89,7 @@ type ScopePreset = string;
 
 export default function ApiAccessPage() {
   const t = useTranslations("apiAccess");
+  const errorText = useRequestErrorText();
   const locale = useLocale();
 
   const [keys, setKeys] = useState<ApiKeyRow[]>([]);
@@ -115,11 +117,11 @@ export default function ApiAccessPage() {
       const res = await ApiClient.get<ApiSuccess<{ api_keys: ApiKeyRow[] }>>("/api/api-keys?include_inactive=true");
       setKeys(res?.data?.api_keys ?? []);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : t("loadFailed"));
+      setError(errorText(e, t("loadFailed")));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, errorText]);
 
   useEffect(() => {
     void load();
@@ -140,7 +142,7 @@ export default function ApiAccessPage() {
       setNewScope("full");
       await load();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : t("createFailed"));
+      setError(errorText(e, t("createFailed")));
     } finally {
       setCreating(false);
     }
@@ -153,7 +155,7 @@ export default function ApiAccessPage() {
       await ApiClient.patch(`/api/api-keys/${k.id}`, { is_active: !k.is_active });
       await load();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : t("updateFailed"));
+      setError(errorText(e, t("updateFailed")));
     } finally {
       setBusyId(null);
     }
@@ -168,7 +170,7 @@ export default function ApiAccessPage() {
       setRevealed({ ...res.data, bridgeOnly: isBridgeOnly(k.scopes) });
       await load();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : t("rotateFailed"));
+      setError(errorText(e, t("rotateFailed")));
     } finally {
       setBusyId(null);
     }
@@ -182,7 +184,7 @@ export default function ApiAccessPage() {
       await ApiClient.del(`/api/api-keys/${k.id}`);
       await load();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : t("deleteFailed"));
+      setError(errorText(e, t("deleteFailed")));
     } finally {
       setBusyId(null);
     }

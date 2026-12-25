@@ -51,6 +51,7 @@ function fmt(v: unknown): string {
 /** 정책 값 편집기 — 키별 입력 형태(JSON / enum / CSV) 를 서버 스키마와 맞춘다. */
 function PolicyEditor({ orgId, policies, onChanged }: { orgId: string; policies: PolicyRow[]; onChanged: () => void }) {
   const t = useTranslations("adminOrganizations");
+  const errorText = useErrorText();
   const [busy, setBusy] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const current = (key: string) => policies.find((p) => p.key === key)?.value;
@@ -78,7 +79,7 @@ function PolicyEditor({ orgId, policies, onChanged }: { orgId: string; policies:
       await ApiClient.put(`/api/admin/organizations/${orgId}/policies/${key}`, { value });
       onChanged();
     } catch (e) {
-      notify({ tone: "error", message: t("policySaveFailed", { error: e instanceof Error ? e.message : String(e) }) });
+      notify({ tone: "error", message: t("policySaveFailed", { error: errorText(e, String(e))}) });
     } finally {
       setBusy(null);
     }
@@ -90,7 +91,7 @@ function PolicyEditor({ orgId, policies, onChanged }: { orgId: string; policies:
       await ApiClient.put(`/api/admin/organizations/${orgId}/policies/${BROWSER_SITE_POLICY_SETTING_KEY}`, { value: JSON.parse(json) });
       onChanged();
     } catch (e) {
-      notify({ tone: "error", message: t("policySaveFailed", { error: e instanceof Error ? e.message : String(e) }) });
+      notify({ tone: "error", message: t("policySaveFailed", { error: errorText(e, String(e))}) });
     } finally {
       setBusy(null);
     }
@@ -98,7 +99,7 @@ function PolicyEditor({ orgId, policies, onChanged }: { orgId: string; policies:
   async function reset(key: string) {
     setBusy(key);
     try { await ApiClient.del(`/api/admin/organizations/${orgId}/policies/${key}`); onChanged(); }
-    catch (e) { notify({ tone: "error", message: t("policySaveFailed", { error: e instanceof Error ? e.message : String(e) }) }); }
+    catch (e) { notify({ tone: "error", message: t("policySaveFailed", { error: errorText(e, String(e))}) }); }
     finally { setBusy(null); }
   }
 

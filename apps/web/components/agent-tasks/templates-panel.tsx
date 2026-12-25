@@ -7,6 +7,7 @@ import { FileStack, Play, Plus, Trash2, Users } from "lucide-react";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { Button, Card } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 import { notify } from "@/lib/toast";
 import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,7 @@ const isMultiline = (text: string): boolean => text.includes("\n") || text.lengt
 
 export function TemplatesPanel() {
   const t = useTranslations("agentTasks");
+  const errorText = useErrorText();
   const [templates, setTemplates] = useState<ApiTemplate[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -48,7 +50,7 @@ export function TemplatesPanel() {
   async function run(id: string, fn: () => Promise<unknown>) {
     setBusy(id);
     try { await fn(); await load(); }
-    catch (err) { notify({ tone: "error", message: t("processFailed", { message: err instanceof Error ? err.message : t("error") }) }); }
+    catch (err) { notify({ tone: "error", message: t("processFailed", { message: errorText(err, t("error"))}) }); }
     finally { setBusy(null); }
   }
 

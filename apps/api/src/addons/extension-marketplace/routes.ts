@@ -8,7 +8,7 @@
  */
 import { Router, type Request } from 'express';
 import { z } from 'zod';
-import { success } from '../../utils/api-response';
+import { because, success } from '../../utils/api-response';
 import { AppError, asyncHandler, ValidationError } from '../../utils/error-handler';
 import { getCatalogVerdicts } from './service';
 import { registryRouter } from './registry/routes';
@@ -18,7 +18,7 @@ const verdictQuerySchema = z.object({ catalogId: z.string().min(1).max(200) });
 function assertSignedIn(req: Request): void {
     const u = req.user as { id?: unknown; userId?: unknown } | undefined;
     if (!u || (u.id === undefined && u.userId === undefined)) {
-        throw new AppError('인증이 필요합니다', 401, true, 'UNAUTHORIZED');
+        throw new AppError('인증이 필요합니다', 401, true, 'UNAUTHORIZED', because('AUTH_REQUIRED'));
     }
 }
 

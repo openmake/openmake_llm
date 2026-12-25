@@ -11,6 +11,7 @@ import { useTranslations } from "next-intl";
 import { Webhook, Plus, Trash2, RotateCcw, Power, Copy } from "lucide-react";
 import { Button, Badge, Card } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 import { notify } from "@/lib/toast";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { confirmDialog } from "@/lib/confirm-dialog";
@@ -40,6 +41,7 @@ const POLICIES = ["all", "high-risk", "none"] as const;
 
 export function TriggersPanel() {
   const t = useTranslations("agentTasks.triggers");
+  const errorText = useErrorText();
   const [triggers, setTriggers] = useState<ApiTrigger[]>([]);
   const [templates, setTemplates] = useState<TemplateLite[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -64,7 +66,7 @@ export function TriggersPanel() {
   async function run(id: string, fn: () => Promise<unknown>) {
     setBusy(id);
     try { await fn(); await load(); }
-    catch (err) { notify({ tone: "error", message: t("failed", { message: err instanceof Error ? err.message : "" }) }); }
+    catch (err) { notify({ tone: "error", message: t("failed", { message: errorText(err, "")}) }); }
     finally { setBusy(null); }
   }
 

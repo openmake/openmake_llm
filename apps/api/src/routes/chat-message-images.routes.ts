@@ -45,7 +45,7 @@ chatMessageImagesRouter.get('/:sessionId/messages/:messageId/images/:index', mes
         },
     );
     // 메시지 조회와 같게 — 없는 세션도 권한 없음으로(관리자만 404)
-    if (!allowed) throw new AuthorizationError('권한이 없습니다');
+    if (!allowed) throw new AuthorizationError();
     if (!session || !POSITIVE_INT.test(messageId) || !INDEX.test(index) || Number(index) >= FILE_ATTACH_LIMITS.MAX_IMAGES) throw notFound();
 
     const ref = await getMessageImageRef(sessionId, Number(messageId), Number(index));
