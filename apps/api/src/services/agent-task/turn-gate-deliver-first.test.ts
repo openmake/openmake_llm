@@ -4,7 +4,7 @@
  */
 const addAgentTaskStep = jest.fn().mockResolvedValue(undefined);
 jest.mock('../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ addAgentTaskStep }) }));
-const mockLimits = { FINAL_TURN_NUDGE_ENABLED: true, MAX_TOTAL_TOKENS: 1000, TOKEN_SOFT_RATIO: 0.7, DELIVER_FIRST_RATIO: 0.55 };
+const mockLimits = { FINAL_TURN_NUDGE_ENABLED: true, MAX_TOTAL_TOKENS: 1000, TOKEN_SOFT_RATIO: 0.7, DELIVER_FIRST_RATIO: 0.55, DELIVER_FIRST_TOKEN_RATIO: 0.55 };
 jest.mock('../../config/runtime-limits', () => {
     const actual = jest.requireActual('../../config/runtime-limits');
     return { ...actual, AGENT_TASK_LIMITS: new Proxy(actual.AGENT_TASK_LIMITS, { get: (t, k) => (k in mockLimits ? mockLimits[k as keyof typeof mockLimits] : t[k]) }) };
@@ -25,7 +25,7 @@ const input = (over: Partial<Parameters<typeof applyTurnResourceGates>[0]> = {})
 });
 const told = (p: { conversation: ChatMessage[] }): number => p.conversation.filter((m) => m.content === getAgentTaskDeliverFirstNudge()).length;
 
-beforeEach(() => { addAgentTaskStep.mockClear(); mockLimits.DELIVER_FIRST_RATIO = 0.55; });
+beforeEach(() => { addAgentTaskStep.mockClear(); mockLimits.DELIVER_FIRST_RATIO = 0.55; mockLimits.DELIVER_FIRST_TOKEN_RATIO = 0.55; });
 
 describe('산출 턴 안내', () => {
     it('토큰이 0.55 를 넘으면 도구를 그대로 둔 채 한 번만 알리고 단계로 남긴다', async () => {
@@ -64,6 +64,19 @@ describe('산출 턴 안내', () => {
         const p = input({ totalTokens: 700 });
         expect((await applyTurnResourceGates(p)).effectiveTools).toEqual([]);
         expect(told(p)).toBe(0);
+    });
+
+    it.each([
+        ['토큰은 묶인 비율에서 알린다', 0.65, { totalTokens: 650 }, '65%를 넘김(토큰 예산)'], ['턴은 적은 비율까지 기다린다', 0.65, { turn: 25 }, null],
+        ['턴은 적은 비율에서 알린다', 0.65, { turn: 26 }, '80%를 넘김(턴)'], ['시간도 적은 비율까지 기다린다', 0.65, { timeRatio: 0.79 }, null],
+        ['토큰 쪽이 0 이면 토큰으로는 알리지 않는다', 0, { totalTokens: 600 }, null], ['토큰 쪽이 0 이어도 턴은 알린다', 0, { turn: 26 }, '80%를 넘김(턴)'],
+    ])('토큰만 따로 묶는다 — %s', async (_name, tokenRatio, over, note) => {
+        mockLimits.DELIVER_FIRST_RATIO = 0.8;
+        mockLimits.DELIVER_FIRST_TOKEN_RATIO = tokenRatio;
+        const p = input(over);
+        await applyTurnResourceGates(p);
+        expect(told(p)).toBe(note ? 1 : 0);
+        if (note) expect(addAgentTaskStep.mock.calls[0][0].content).toContain(note);
     });
 
     it('0 이면 끈다', async () => {

@@ -75,13 +75,13 @@ interface TurnGateResult {
     stepNumber: number;
 }
 
-/** PURE: 상한이 다가오는가 — 토큰·턴·시간 가운데 DELIVER_FIRST_RATIO 를 넘은 것. 턴은 이번 실행이 쓴 몫만 센다(재개는 앞 실행의 턴을 이어받는다). */
-function nearingLimit(p: TurnGateInput, budgetTokens: number): string | null {
-    const ratio = AGENT_TASK_LIMITS.DELIVER_FIRST_RATIO;
+/** PURE: 상한이 다가오는가 — 토큰·턴·시간 가운데 산출 턴 비율(토큰은 DELIVER_FIRST_TOKEN_RATIO)을 넘은 것과 그 비율. 턴은 이번 실행이 쓴 몫만 센다(재개는 앞 실행의 턴을 이어받는다). */
+function nearingLimit(p: TurnGateInput, budgetTokens: number): { limit: string; ratio: number } | null {
+    const { DELIVER_FIRST_RATIO: ratio, DELIVER_FIRST_TOKEN_RATIO: tokenRatio } = AGENT_TASK_LIMITS;
     if (ratio <= 0) return null;
-    if (budgetTokens >= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * ratio) return '토큰 예산';
-    if (p.turn > p.startTurn && p.turn - p.startTurn >= (p.turnCeiling - p.startTurn) * ratio) return '턴';
-    return (p.timeRatio ?? 0) >= ratio ? '시간' : null;
+    if (tokenRatio > 0 && budgetTokens >= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * tokenRatio) return { limit: '토큰 예산', ratio: tokenRatio };
+    if (p.turn > p.startTurn && p.turn - p.startTurn >= (p.turnCeiling - p.startTurn) * ratio) return { limit: '턴', ratio };
+    return (p.timeRatio ?? 0) >= ratio ? { limit: '시간', ratio } : null;
 }
 
 /**
@@ -161,11 +161,11 @@ export async function applyTurnResourceGates(p: TurnGateInput): Promise<TurnGate
         // 표시 없이 저장된 체크포인트를 재개했어도 대화에 이미 있으면 다시 넣지 않는다
         if (!conversation.some((m) => isOneShotNotice(m) && m.content === nudge)) {
             conversation.push(oneShotNotice(nudge));
-            const note = `실행 한도의 ${Math.round(AGENT_TASK_LIMITS.DELIVER_FIRST_RATIO * 100)}%를 넘김(${nearing}) — 산출물 파일부터 만들도록 안내 (턴 ${turn + 1}/${turnCeiling}, ${spent})`;
+            const note = `실행 한도의 ${Math.round(nearing.ratio * 100)}%를 넘김(${nearing.limit}) — 산출물 파일부터 만들도록 안내 (턴 ${turn + 1}/${turnCeiling}, ${spent})`;
             await db.addAgentTaskStep({ taskId, stepNumber: stepNumber++, stepType: 'deliver_first', content: note })
                 .catch(() => { /* 관측 실패가 작업을 죽이지 않게 fail-open */ });
             emitStep('deliver_first', undefined, note);
-            logger.info(`[AgentTask] 산출 턴 안내: ${taskId} (${nearing}, 턴 ${turn + 1}/${turnCeiling}, ${spent})`);
+            logger.info(`[AgentTask] 산출 턴 안내: ${taskId} (${nearing.limit}, 턴 ${turn + 1}/${turnCeiling}, ${spent})`);
         }
     }
     if (hitlDegraded && !flags.approvalDegradeNotified) {
