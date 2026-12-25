@@ -85,7 +85,8 @@ test('없거나, 아직 이 경로가 없는 서버거나, 읽지 못하면 띠�
     try {
       await v.until(() => role === 'user' || asked(v).length > 0, '물어봄');
       await v.settle();
-      assert.deepEqual([testId(v, 'rsi-events'), v.window.document.querySelector(`[title^="${ko.nav.rsiUnread.split('{')[0]}"]`)], [null, null]);
+      assert.ok(testId(v, 'rsi-events') === null);
+      assert.ok(v.window.document.querySelector(`[title^="${ko.nav.rsiUnread.split('{')[0]}"]`) === null);
       assert.equal(asked(v).length > 0, role === 'admin');
       assert.ok(!v.text().includes('· 0'));
     } finally { await v.cleanup(); }
