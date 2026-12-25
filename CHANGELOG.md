@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.221.2](https://github.com/openmake/openmake_llm/compare/v1.221.1...v1.221.2) (2026-12-25)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 도구 목록을 뒤에서 채우는 호출에 하루 예산을 두고, 임베딩 선별을 켜지 않은 서버에서는 채우지 않는다 ([9fe7aaf](https://github.com/openmake/openmake_llm/commit/9fe7aaf7128ef5b34e97a6aa863571f40dd90905))
+* **agent-task:** 도구가 천 개를 넘는 계정에서도 임베딩 선별이 끝나게, 도구 목록을 뒤에서 이어 채운다 ([7601f33](https://github.com/openmake/openmake_llm/commit/7601f33dc3f1fec980b2fc8fae2bc939befaeb71))
+* **ci:** Ring 0 파일이 바뀌면 매니페스트가 그대로여도 검토 라벨 없이 병합하지 않는다 ([6b9bc3c](https://github.com/openmake/openmake_llm/commit/6b9bc3cbbd1053ab17a036e2e41643882570b6a0))
+
 ## [1.221.1](https://github.com/openmake/openmake_llm/compare/v1.221.0...v1.221.1) (2026-12-25)
 
 
