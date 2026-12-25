@@ -3,7 +3,8 @@
  * 상한과 견주는 수는 캐시 적중 입력을 낮게 센 budgetTokens 이고, 기록에는 실제 누적도 남긴다.
  */
 const addAgentTaskStep = jest.fn().mockResolvedValue(undefined);
-jest.mock('../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ addAgentTaskStep }) }));
+const mockQuery = jest.fn();
+jest.mock('../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ addAgentTaskStep }), getPool: () => ({ query: (...a: unknown[]) => mockQuery(...a) }) }));
 const mockLimits = { FINAL_TURN_NUDGE_ENABLED: true, MAX_TOTAL_TOKENS: 1000, TOKEN_SOFT_RATIO: 0.7, DELIVER_FIRST_RATIO: 0.55 };
 jest.mock('../../config/runtime-limits', () => {
     const actual = jest.requireActual('../../config/runtime-limits');
@@ -25,7 +26,7 @@ const input = (over: Partial<Parameters<typeof applyTurnResourceGates>[0]> = {})
 });
 const told = (p: { conversation: ChatMessage[] }): number => p.conversation.filter((m) => m.content === getAgentTaskDeliverFirstNudge()).length;
 
-beforeEach(() => { addAgentTaskStep.mockClear(); mockLimits.DELIVER_FIRST_RATIO = 0.55; });
+beforeEach(() => { addAgentTaskStep.mockClear(); mockQuery.mockReset().mockResolvedValue({ rows: [] }); mockLimits.DELIVER_FIRST_RATIO = 0.55; });
 
 describe('산출 턴 안내', () => {
     it('토큰이 0.55 를 넘으면 도구를 그대로 둔 채 한 번만 알리고 단계로 남긴다', async () => {
@@ -71,6 +72,24 @@ describe('산출 턴 안내', () => {
         const p = input({ totalTokens: 600, turn: 30, timeRatio: 0.9 });
         await applyTurnResourceGates(p);
         expect(told(p)).toBe(0);
+    });
+
+    it('압축으로 안내가 빠진 뒤 재개해도, 남긴 단계가 있으면 다시 넣지 않는다', async () => {
+        mockQuery.mockResolvedValue({ rows: [{ '?column?': 1 }] });
+        const resumed = input({ totalTokens: 600, startTurn: 3, turn: 3 });
+        expect((await applyTurnResourceGates(resumed)).stepNumber).toBe(7);
+        expect(told(resumed)).toBe(0);
+        expect(addAgentTaskStep).not.toHaveBeenCalled();
+        expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('FROM agent_task_steps'), ['t', 'deliver_first']);
+        await applyTurnResourceGates({ ...resumed, turn: 4 });
+        expect(mockQuery).toHaveBeenCalledTimes(1); // 실행마다 한 번만 묻는다
+    });
+
+    it('단계를 조회하지 못하면 알린다', async () => {
+        mockQuery.mockRejectedValue(new Error('db down'));
+        const p = input({ totalTokens: 600 });
+        await applyTurnResourceGates(p);
+        expect(told(p)).toBe(1);
     });
 
     it('재개해도 대화에 이미 있으면 다시 넣지 않고, fork 는 물려받지 않는다', async () => {
