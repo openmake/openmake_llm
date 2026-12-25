@@ -19,7 +19,7 @@ describe('고칠 여지', () => {
         expect([0, 1, 2, 3].map((n) => noHeadroomReason(of(n)) !== null)).toEqual([true, true, false, false]);
         expect(noHeadroomReason(null)).toBeNull();
         expect(renderHeadroom(of(1)!)).toEqual([
-            '고칠 여지: 기준 정답률 95.8% · 기준이 틀린 케이스 1/12건(통과하려면 순고침 2건)', expect.stringMatching(/^이 탐색 세트로는 통과할 수 없다 — 기준이 틀린 케이스가 1건뿐/),
+            '고칠 여지: 기준 정답률 95.8% · 기준이 틀린 케이스 1/12건(통과하려면 순고침 2건)', expect.stringMatching(/^이번에 잰 것으로는 통과할 수 없다 — 기준이 틀린 케이스가 1건뿐/),
         ]);
         expect(renderHeadroom(of(2)!)).toHaveLength(1);
     });
@@ -28,7 +28,7 @@ describe('고칠 여지', () => {
 describe('탐색 평가의 결과', () => {
     const candidate: RsiCandidate = { id: 'c1', rubricId: 'rubric-1', surfaces: ['agent_task'], instruction: '확인하고 답한다' };
     const model = { id: 'm', version: '1' };
-    const plan = createPlan(candidate, { models: { pilot: model, holdout: model }, prompts: { baseline: 'b', candidate: 'c' } });
+    const plan = createPlan(candidate, { models: { pilot: model, holdout: model }, prompts: { baseline: 'b', candidate: 'c' }, ring0Hash: 'z' });
     const ledger: HoldoutLedger = { record: async () => undefined, listOpenings: async () => [] };
 
     /** 기준이 앞의 wrong 건을 틀리고 후보는 다 맞힌다 */
@@ -51,7 +51,7 @@ describe('탐색 평가의 결과', () => {
         // 멈춘 까닭은 전과 같은 규칙의 말이다
         expect(report.stoppedBecause).toMatch(/1건 많을 뿐/);
         expect(report.stoppedBecause).not.toMatch(/통과할 수 없다/);
-        expect(state.pilotRefusal).toMatch(/1건 많을 뿐.*봉인을 열지 않는다\. 이 탐색 세트로는 통과할 수 없다/);
+        expect(state.pilotRefusal).toMatch(/1건 많을 뿐.*봉인을 열지 않는다\. 이번에 잰 것으로는 통과할 수 없다/);
     });
 
     test('여지가 있으면 수만 알리고 통과를 막지 않는다', async () => {

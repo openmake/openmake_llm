@@ -300,6 +300,9 @@ export const RSI_CYCLE = {
     STALE_SECONDS: 3 * 60 * 60,
 } as const;
 
+/** 도구 안내(tool_guide)가 가리킬 수 있는 이름의 모양 — 이름은 글의 맨 앞에 그대로 붙는다. 근거에서 도구 이름을 모으는 SQL 도 이것을 쓴다 */
+export const RSI_TOOL_NAME_PATTERN = '^[A-Za-z0-9_.:-]{1,64}$';
+
 /**
  * 지시문처럼 보이는 글 — 루브릭 초안이 이 모양이면 버린다. 영어권 탈옥 문구는 chat/security-hooks 가 보고, 여기서는 그 밖의 것을 본다.
  * 막는 본선은 이 목록이 아니라 구조다(증거는 데이터 구획에만, 출력은 스키마·근거 검사를 거친 초안으로만).
