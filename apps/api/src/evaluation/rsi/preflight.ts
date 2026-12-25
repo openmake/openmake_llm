@@ -50,6 +50,9 @@ export interface PreflightContext {
     rerunReason?: string;
 }
 
+/** 관리자 화면에 저장된 모델 서버 설정 가운데 평가가 쓰는 값과 다른 것과, 풀지 못해 견주지 못한 것 — 이름만 */
+export interface ModelServerGap { differs: string[]; unreadable: string[] }
+
 export interface PreflightProbes {
     env: NodeJS.ProcessEnv;
     /** 아직 적용되지 않은 RSI 마이그레이션 */
@@ -72,6 +75,7 @@ export interface PreflightProbes {
     judgeModel(): Promise<string>;
     /** 실행 계정의 에이전트 작업이 실제로 부를 모델 */
     agentModel(): Promise<{ modelId: string; degraded?: string }>;
+    modelServerGap(): Promise<ModelServerGap>;
     /** 게이트웨이가 내놓는 모델 목록 — 목록만 읽는다 */
     gatewayModels(): Promise<string[]>;
     accountExists(): Promise<boolean>;
@@ -96,6 +100,9 @@ const block = (detail: string): Verdict => ({ status: 'block', detail });
 const count = (n: number): string => n.toLocaleString('en-US');
 
 const MIGRATIONS_SHOWN = 3;
+
+/** 계정에서 막혔을 때 갈 곳 */
+export const EVAL_ACCOUNT_GUIDE = '평가 전용 계정을 새로 만들고 그 id 를 OMK_EVAL_ABLATION_USER_ID 에 적는다. 관리자로 로그인한 화면에서 비밀번호 없이 만들 수 있다(docs/rsi/first-run.md 의 "실행 계정 만들기")';
 
 /** 없으면 시작할 수 없는 것과, 없으면 기본값으로 도는 것 */
 const REQUIRED_ENV = ['DATABASE_URL', 'JWT_SECRET'] as const;
@@ -183,6 +190,15 @@ async function checkRunningModel(c: PreflightContext, p: PreflightProbes): Promi
     return other ? warn(`${c.running.id}.${other}`) : ok(c.running.id);
 }
 
+/** 서버는 관리자 화면에 저장된 값을 .env 보다 먼저 쓰고, 평가는 .env 만 읽는다. 일부러 다른 서버로 재기도 하므로 막지 않는다 */
+function checkModelServer({ differs, unreadable }: ModelServerGap): Verdict {
+    const problems = [
+        ...(differs.length ? [`관리자 화면에 저장된 값이 이 폴더의 것과 다르다: ${differs.join(', ')} — 서버는 저장된 값을 쓰고 평가는 .env 만 읽어, 운영과 다른 모델 서버를 잴 수 있다. 저장된 값을 .env 에 옮긴다`] : []),
+        ...(unreadable.length ? [`저장된 값을 풀지 못해 견주지 못했다: ${unreadable.join(', ')} — TOKEN_ENCRYPTION_KEY 를 서버와 같게 준다`] : []),
+    ];
+    return problems.length ? warn(problems.join(' · ')) : ok('관리자 화면에 저장된 값이 없거나 이 폴더의 것과 같다(서버의 .env 와는 견주지 않는다)');
+}
+
 function checkSealedCases(stages: readonly StageCost[], drifted: readonly string[]): Verdict {
     if (drifted.length) return block(`분할 매니페스트와 다른 봉인·앵커 케이스가 있다(eval:rsi:split 로 확인): ${drifted.join(', ')}`);
     const sealed = stages.find((s) => s.split === 'sealed')?.cases ?? 0;
@@ -236,8 +252,9 @@ export async function runPreflight(context: PreflightContext, probes: PreflightP
     await check('DB 연결', 'run', async () => ((await probes.sessionLocksHold()) ? ok('한 연결에서 잡은 잠금이 다른 연결을 막는다')
         : block('한 연결에서 잡은 잠금이 지켜지지 않는다 — DATABASE_URL 이 트랜잭션 방식의 풀러를 가리킨다. 두 번째 평가가 돌고 있는 평가의 작업과 컨테이너를 지울 수 있다. DB 에 바로 붙는 주소를 준다')));
     await check('실행 모델', 'run', () => checkRunningModel(context, probes));
+    await check('모델 서버 설정', 'evaluate', async () => checkModelServer(await probes.modelServerGap()));
     if (usesAgentModel(candidate)) {
-        await check('실행 계정', 'run', async () => ((await probes.accountExists()) ? ok('있다') : block('에이전트를 돌릴 계정이 DB 에 없다 — 평가 전용 계정을 만들고 그 id 를 OMK_EVAL_ABLATION_USER_ID 로 준다(docs/rsi/first-run.md)')));
+        await check('실행 계정', 'run', async () => ((await probes.accountExists()) ? ok('있다') : block(`에이전트를 돌릴 계정이 DB 에 없다 — ${EVAL_ACCOUNT_GUIDE}`)));
         // 코드 에이전트의 프롬프트에는 기억도 지난 작업도 실리지 않는다
         if (candidate.surfaces.includes('agent_task')) await check('계정의 상태', 'evaluate', async () => {
             // 막는 것은 '실행 계정' 이 이미 했다

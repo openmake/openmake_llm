@@ -14,14 +14,14 @@
    |---|---|
    | `DATABASE_URL`, `JWT_SECRET` | 꼭 있어야 한다. 후보가 있는 DB 다 |
    | `NODE_ENV` | 비어 있으면 운영으로 보고 운영용 키까지 요구하며, 점검 표를 내기 전에 오류로 끝난다. 로컬이면 `development` |
-   | `LLM_BASE_URL`, `LLM_API_KEY` | 모델 서버 |
+   | `LLM_BASE_URL`, `LLM_API_KEY` | 모델 서버. 관리자 화면에서 바꾼 값이 있으면 그 값을 적는다 — 서버는 그것을 먼저 쓰지만 평가는 이 파일만 읽는다. 점검의 `모델 서버 설정` 이 다르면 알린다 |
    | `OMK_EVAL_ABLATION_USER_ID` | 실행 계정의 id(4번). 비우면 `admin-default-001` 인데, 새로 설치한 서버에는 그런 계정이 없다 |
    | `TASK_SANDBOX_ENABLED` | `true`. 이 줄부터는 에이전트 작업·코드 에이전트를 잴 때만 필요하다 |
    | `TASK_SANDBOX_IMAGE` | `docker images` 에 있는 작업용 이미지. 비우면 `openmake-task-runtime:latest` 다 |
    | `TASK_SANDBOX_ROOT` | 작업 폴더의 뿌리. 평가만 쓰는 새 폴더를 준다. **컨테이너에서 보이는 곳이어야 한다** — Colima 는 홈 폴더만 함께 쓰므로 기본값(`/tmp` 아래)이면 에이전트가 파일을 하나도 보지 못한다. 점검이 실제로 붙여 보고 막는다 |
    | `DOCKER_HOST` | docker 가 기본 소켓에 없을 때(Colima 의 이름 있는 프로필 등) |
 
-4. 실행 계정은 **평가 전용**으로 따로 만들고 장기 기억을 끈다. 사람의 작업에는 쓰지 않는다. 기억과 지난 작업의 교훈은 프롬프트에 실려 결과를 바꾼다. 만드는 명령은 [아래](#실행-계정-만들기)에 있다.
+4. 실행 계정은 **평가 전용**으로 따로 만들고 장기 기억을 끈다. 사람의 작업에는 쓰지 않는다. 기억과 지난 작업의 교훈은 프롬프트에 실려 결과를 바꾼다. 만드는 법은 [아래](#실행-계정-만들기)에 있다.
 5. `DATABASE_URL` 은 DB 에 바로 붙인다. 풀러를 거쳐야 하면 세션 방식이어야 한다. 트랜잭션 방식이면 평가끼리 거는 잠금이 서지 않아, 두 번째 평가가 돌고 있는 평가의 작업과 컨테이너를 지운다. 점검의 `DB 연결` 이 잠금을 실제로 걸어 보고 막는다.
 6. 후보 파일을 만든다. `id`·`rubricId`·`instruction` 은 후보 표(`rsi_candidates`)의 값 그대로다. 한 글자라도 다르면 봉인을 열지 않는다. `GET /api/admin/rsi/candidates/{id}` 의 `data.evaluation_input` 을 그대로 저장하면 된다(관리자로 로그인한 브라우저에서 그 주소를 열어도 나온다).
 
@@ -33,7 +33,46 @@
 
 ### 실행 계정 만들기
 
-관리자 화면의 사용자 관리에서 만들고, 그 계정으로 로그인해 설정에서 장기 기억을 꺼도 된다. 명령으로 하면 필요한 id 가 바로 나온다. `bash` 에서 괄호까지 한 번에 붙여 넣는다. `B` 는 서버의 주소다. 운영은 로그인 쿠키를 https 로만 보내므로 https 주소를 준다. 비밀번호는 괄호 안에서만 쓰이고, 도중에 멈춰도 쉘에 남지 않는다. 로그인이 틀리면 거기서 멈춘다. 끝까지 갔으면 응답 다섯 줄이 모두 `{"success":true` 로 시작한다.
+평가는 계정의 id 만 쓴다. 비밀번호를 아는 사람이 없어도 된다. 한 번 작업을 시킨 계정은 되돌릴 수 없으니, 점검이 `계정의 상태` 에서 막으면 새로 만든다. 장기 기억을 꺼도 지난 작업의 교훈은 실린다.
+
+**관리자 화면에서, 비밀번호 없이** — 관리자로 로그인한 화면의 개발자 도구 콘솔에 붙여 넣는다. 비밀번호는 무작위로 만들어 쓰고 버리며, 화면에도 결과에도 나오지 않는다. 관리자 로그인은 그대로 남는다.
+
+```js
+(async () => {
+  const csrf = () => ({ 'content-type': 'application/json', 'X-CSRF-Token': decodeURIComponent((document.cookie.match(/(?:^|; )csrf_token=([^;]+)/) ?? [])[1] ?? '') });
+  const read = async (name, r) => { const j = await r.json().catch(() => null); if (!r.ok) throw new Error(`${name} ${r.status} ${j?.error?.message ?? j?.code ?? ''}`); return j.data; };
+  const whoami = async () => (await read('로그인 확인', await fetch('/api/auth/me', { credentials: 'include' }))).user;
+  const admin = await whoami();
+  if (admin?.role !== 'admin') return '✗ 관리자로 로그인된 페이지가 아니다. 만든 것은 없다';
+  const name = 'rsi-eval', email = `${name}@example.com`;
+  const password = 'Aa1!' + Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const out = {};
+  try {
+    if (!/(?:^|; )csrf_token=/.test(document.cookie)) await fetch('/api/csrf-token', { credentials: 'include' });
+    out.id = (await read('만들기', await fetch('/api/admin/users', { method: 'POST', credentials: 'include', headers: csrf(), body: JSON.stringify({ username: name, email, password, role: 'user' }) }))).user.id;
+    const { token } = await read('로그인', await fetch('/api/auth/login', { method: 'POST', credentials: 'include', headers: csrf(), body: JSON.stringify({ email, password, returnRefreshToken: true }) }));
+    const as = { credentials: 'omit', headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` } };
+    await read('기억 끄기', await fetch('/api/users/me/preferences', { ...as, method: 'PUT', body: JSON.stringify({ memoryLearning: false }) }));
+    const prefs = await read('설정 확인', await fetch('/api/users/me/preferences', as));
+    out.memoryLearning = (prefs.preferences ?? prefs).memoryLearning;
+  } catch (e) { out.실패 = e.message; }
+  out.관리자_로그인_그대로 = (await whoami().catch(() => null))?.id === admin.id;
+  return JSON.stringify(out);
+})()
+```
+
+`{"id":"…","memoryLearning":false,"관리자_로그인_그대로":true}` 가 나와야 한다. 그 id 를 평가 폴더의 `.env` 에 `OMK_EVAL_ABLATION_USER_ID` 로 적는다.
+
+| 나온 것 | 할 일 |
+|---|---|
+| `✗ 관리자로 로그인된 페이지가 아니다`, `로그인 확인 401` | 만든 것이 없다. 화면을 새로 고치고, 그래도 같으면 다시 로그인한다 |
+| `만들기 409` | 같은 이름이 이미 있다. `rsi-eval` 을 다른 이름으로 바꿔 다시 한다 |
+| `로그인 …`, `기억 끄기 …` 실패 | 계정은 생겼지만 장기 기억이 켜져 있다. 이름을 바꿔 새로 만든다 |
+| `"관리자_로그인_그대로":false` | 멈추고, 화면을 새로 고쳐 누구로 로그인돼 있는지 본다 |
+
+새 계정은 서버 전체의 에이전트 모델을 쓴다. 다른 모델로 재려면 `--run-model` 로 준다. 탐색을 시작한 뒤에는 계정을 바꾸지 않는다. 조건이 달라져 이어지지 않는다.
+
+**명령으로** — 비밀번호를 직접 정할 때 쓴다. `bash` 에서 괄호까지 한 번에 붙여 넣는다. `B` 는 서버의 주소다. 운영은 로그인 쿠키를 https 로만 보내므로 https 주소를 준다. 비밀번호는 괄호 안에서만 쓰이고, 도중에 멈춰도 쉘에 남지 않는다. 로그인이 틀리면 거기서 멈춘다. 끝까지 갔으면 응답 다섯 줄이 모두 `{"success":true` 로 시작한다.
 
 ```bash
 (
@@ -173,14 +212,15 @@ npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol '<해시>'
 |---|---|---|
 | DB 연결 | 한 연결에서 잡은 잠금이 다른 연결을 막지 못한다. `DATABASE_URL` 이 트랜잭션 방식의 풀러를 가리킨다 | DB 에 바로 붙는 주소를 준다 |
 | 실행 모델 | 실행 계정의 에이전트 작업이 다른 모델로 돈다. 그대로 돌리면 모든 짝이 빠진다 | 배정을 바꾸거나 `--run-model` 을 준다 |
-| 실행 계정 | 계정이 DB 에 없다 | 위의 명령으로 만들고 `OMK_EVAL_ABLATION_USER_ID` 에 id 를 적는다 |
+| 실행 계정 | 계정이 DB 에 없다 | [새로 만들고](#실행-계정-만들기) `OMK_EVAL_ABLATION_USER_ID` 에 id 를 적는다 |
 | 샌드박스 | 꺼져 있거나, 이미지가 없거나, 작업 폴더가 컨테이너에서 보이지 않는다 | 준비 3번의 `TASK_SANDBOX_*` 를 맞춘다 |
 | DB·마이그레이션(알림) | RSI 가 아닌 마이그레이션이 적용되지 않았다. 이 폴더가 서버보다 새 판이다 | 서버와 같은 판을 받는다 |
 | 판정 모델 | `--judge` 의 판정 모델이 재는 모델이나 제안한 모델과 같다 | 관리자 화면에서 `judge` 에 다른 모델을 배정하거나([배정하는 법](./runbook.md#4-2-두-모델-나누기)) `--judge` 를 뺀다 |
 | 사전 등록 | 후보 표와 글이 다르거나, 다른 조건으로 이미 등록했거나, 이미 결정된 후보다 | 이유에 적힌 대로 맞춘다. 조건을 바꾸려면 새 후보가 필요하다 |
 | 봉인을 열 조건 | 탐색 전이면 `!` 로 나오고 정상이다. 탐색 뒤에 `✗` 면 조건이 어긋나 봉인만 막혔다 | 어긋난 조건마다 할 일이 다르다([뜻과 할 일](#봉인을-열-조건)) |
 | 게이트 형식 조건 | 점수가 좋아도 글의 모양 때문에 떨어질 후보다 | 봉인을 열지 말고 후보를 고친다 |
-| 계정의 상태 | 실행 계정의 장기 기억이 켜져 있거나, 평가가 아닌 작업을 한 적이 있다 | 평가 전용 계정을 따로 만들고 장기 기억을 끈다 |
+| 계정의 상태 | 실행 계정의 장기 기억이 켜져 있거나, 평가가 아닌 작업을 한 적이 있다 | 평가 전용 계정을 [새로 만들고](#실행-계정-만들기) `OMK_EVAL_ABLATION_USER_ID` 를 바꾼다. 작업한 적이 있는 계정은 장기 기억을 꺼도 풀리지 않는다 |
+| 모델 서버 설정(알림) | 관리자 화면에 저장된 모델 서버의 주소나 키가 이 폴더의 것과 다르다. 운영과 다른 모델 서버를 잴 수 있다 | 저장된 값을 `.env` 에 옮긴다. 일부러 다른 서버로 재는 것이면 그대로 둔다. 풀지 못했다고 나오면 `TOKEN_ENCRYPTION_KEY` 를 서버와 같게 준다 |
 | 작업 트리 | 커밋하지 않은 변경이 있거나, 변경을 감추는 표시가 붙은 파일이 있거나, 디스크의 내용이 커밋과 다르거나, git 을 읽지 못했다. 봉인만 막는다 | 커밋한 상태로 돌린다. 감춘 파일은 `git ls-files -v` 로 찾아 `git update-index --no-skip-worktree`(또는 `--no-assume-unchanged`)로 푼다. 그런 표시도 없는데 막히면 `.git/info/attributes` 와 `git config --get-regexp "^filter"` 에 걸린 필터를 푼다. 재는 동안에는 그 작업 폴더에서 커밋·체크아웃을 하지 않는다 |
 
 ## 예상 비용 읽는 법
@@ -201,13 +241,11 @@ npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol '<해시>'
 
 ## 멈추고 이어 돌리기
 
-- **멈추기**: 다른 터미널에서 아래 명령을 **한 번** 돌린다. 지금 도는 실행이 끝나면 잰 데까지를 남기고 끝난다. 한 번 더 보내면 바로 끝난다.
+- **멈추기**: `Ctrl+C` 를 한 번 누른다. 지금 도는 실행이 끝나면 잰 데까지를 남기고 끝난다. 2초 넘게 지나 한 번 더 누르면 바로 끝난다. 화면 없이 돌고 있으면 다른 터미널에서 아래 명령을 돌린다.
 
   ```bash
   kill -INT "$(pgrep -f 'ts-node src/evaluation/rsi/run-rsi-evaluatio[n]')"
   ```
-
-  `npm run` 으로 돌리는 화면에서 `Ctrl+C` 를 누르지 않는다. 터미널이 보낸 신호에 npm 이 보낸 것이 더해져, 한 번만 눌러도 두 번 누른 것이 되어 바로 끝난다.
 - **이어 돌리기**: 같은 조건에서 **같은 명령**을 다시 돌린다. "끊긴 … 평가를 이어 돌린다" 가 나오면 이어진 것이다. 이미 잰 짝은 다시 재지 않고, 봉인 횟수도 늘지 않는다.
 - **같은 조건**은 커밋, 커밋하지 않은 변경, `--timeout-ms`, `--max-tokens-per-case`, 환경 변수(`.env` 포함)다. 하나라도 다르면 무엇이 다른지 알리고 잇지 않는다.
 - 봉인·앵커를 **멈추는 것은 세 번까지**로 생각한다. 멈출 때마다 재던 짝 하나를 버리는데, 버린 짝이 3개를 넘거나 이어 돌리기가 5번을 넘으면 점수가 좋아도 승격이 보류된다.
@@ -261,7 +299,7 @@ install -m 600 "$SRV/.env" .env && mkdir -m 700 "$E-work" &&
 printf '\nTASK_SANDBOX_ENABLED=true\nTASK_SANDBOX_ROOT=%s\nOMK_EVAL_ABLATION_USER_ID=%s\nDB_POOL_MAX=4\n' "$E-work" '<실행 계정 id>' >> .env
 ```
 
-서버가 도는 릴리스의 태그로 만든다. 서버 폴더가 태그에 있지 않으면 둘째 줄에서 멈춘다. `.env` 는 서버의 것을 옮기므로 DB·모델 서버·키가 서버와 같다.
+서버가 도는 릴리스의 태그로 만든다. 서버 폴더가 태그에 있지 않으면 둘째 줄에서 멈춘다. `.env` 는 서버의 것을 옮기므로 DB·키가 서버와 같다. 모델 서버는 관리자 화면에서 바꾼 적이 없을 때만 같다.
 
 ### 이미 만든 폴더를 새 판으로 옮기기
 
