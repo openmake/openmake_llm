@@ -32,6 +32,9 @@ export interface CandidateContent {
     content: string;
 }
 
+/** 관리자가 직접 쓴 후보의 비평 결과(258) — 아직 비평하지 않았으면 null 로 적는다. 사이클이 낸 후보는 비평을 통과해야 저장되므로 따로 적지 않는다 */
+export type CritiqueResult = 'passed' | 'rejected';
+
 /** 저장할 후보 */
 export interface CandidateRecord extends CandidateContent {
     rubricId: string;

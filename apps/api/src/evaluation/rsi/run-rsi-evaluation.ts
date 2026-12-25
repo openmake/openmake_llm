@@ -411,7 +411,7 @@ export async function runReal(): Promise<boolean> {
             preregister: createPreregistration({ candidates: new RsiCandidateRepository(pool), gate: new RsiGateRepository(pool) }, 'admin'),
             runId, conditions, rereadConditions, ...(runModelId ? { runModelId } : {}),
             beforeSealed: createOutcomeFilter(new RsiPredictionRepository(pool), {
-                override: process.argv.includes('--ignore-filter'), ...(process.argv.includes('--judge') ? { judge: createOutcomeJudge() } : {}),
+                override: process.argv.includes('--ignore-filter'), ...(process.argv.includes('--judge') ? { judge: createOutcomeJudge(pool) } : {}),
             }),
         };
         console.log(`RSI 쌍 평가 — 후보 ${candidate.id}, ${stage}${runModelId ? `, 모델 ${runModelId}` : ''}, 실행 ${runId}\n프로토콜 해시: ${hash}`);

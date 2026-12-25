@@ -53,17 +53,21 @@ export class AppError extends Error {
     public readonly statusCode: number;
     public readonly isOperational: boolean;
     public readonly code?: string;
+    /** 응답의 error.details 로 그대로 나간다 — 까닭이 여럿일 때처럼 코드 하나로 모자란 것만 싣는다. 내부 정보를 넣지 않는다 */
+    public readonly details?: unknown;
 
     constructor(
         message: string,
         statusCode: number = 500,
         isOperational: boolean = true,
-        code?: string
+        code?: string,
+        details?: unknown
     ) {
         super(message);
         this.statusCode = statusCode;
         this.isOperational = isOperational;
         this.code = code;
+        this.details = details;
         
         Object.setPrototypeOf(this, new.target.prototype);
         Error.captureStackTrace(this, this.constructor);
@@ -106,7 +110,7 @@ function formatError(err: Error, includeStack: boolean, exposeMessage: boolean):
         : ErrorCodes.INTERNAL_ERROR;
     
     const message = exposeMessage || err instanceof AppError ? err.message : GENERIC_INTERNAL_ERROR_MESSAGE;
-    const response = apiError(code, message);
+    const response = apiError(code, message, err instanceof AppError ? err.details : undefined);
     
     if (includeStack && err.stack) {
         return { ...response, stack: err.stack };

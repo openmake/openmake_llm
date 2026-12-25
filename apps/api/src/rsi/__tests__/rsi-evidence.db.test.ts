@@ -53,7 +53,7 @@ describeOrSkip('증거 원장 (실제 Postgres)', () => {
         // 보존 정리가 승인된 지침의 인용을 보므로 249 까지 있어야 한다
         for (const name of CITING) await pool.query(readFileSync(resolve(DB_DIR, `${name}.sql`), 'utf8'));
         // 증거를 넣는 문장이 수집을 끈 사용자를 본다
-        await pool.query(readFileSync(resolve(DB_DIR, '254_rsi_collection_prefs.sql'), 'utf8'));
+        for (const name of ['254_rsi_collection_prefs', '258_rsi_manual_rubrics']) await pool.query(readFileSync(resolve(DB_DIR, `${name}.sql`), 'utf8'));
         await pool.query(EVERYONE_SAW_NOTICE);
         repo = new RsiEvidenceRepository(pool);
         applySettingsOverlay({ RSI_ENABLED: 'true' });
@@ -167,7 +167,7 @@ describeOrSkip('증거 원장 (실제 Postgres)', () => {
     it('마이그레이션은 다시 돌려도 행을 지우지 않고, 롤백은 증거 표만 걷는다', async () => {
         await pool.query(migration);
         expect(await evidence()).toHaveLength(2);
-        for (const name of [...CITING].reverse()) await pool.query(readFileSync(resolve(DB_DIR, `rollbacks/${name}.sql`), 'utf8'));
+        for (const name of ['258_rsi_manual_rubrics', ...[...CITING].reverse()]) await pool.query(readFileSync(resolve(DB_DIR, `rollbacks/${name}.sql`), 'utf8'));
         await pool.query(rollback);
         await pool.query(rollback);
         const { rows } = await pool.query('SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY 1', [SCHEMA]);

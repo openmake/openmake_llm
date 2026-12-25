@@ -11,7 +11,7 @@ import { Button, Card, CardContent, CardHeader, CardTitle, NativeSelect, StatusB
 import { isRsiConflict, RSI_RUBRIC_STATUSES, RsiAdminApi, rsiKeys, type RsiRubric, type RsiRubricStatus } from "@/lib/rsi-admin";
 import { notify } from "@/lib/toast";
 import { EvidenceSummary, LeakCheck, RubricFields } from "./review-parts";
-import { ReasonDialog, RsiEmpty, RsiQuery, ScopeLabel, useRefusalText, useRsiFormat } from "./rsi-ui";
+import { OriginBadge, ReasonDialog, RsiEmpty, RsiQuery, ScopeLabel, useNoEvidenceText, useRefusalText, useRsiFormat } from "./rsi-ui";
 
 type Decision = "accept" | "reject";
 const TONE: Record<RsiRubricStatus, StatusTone> = { draft: "accent", accepted: "success", rejected: "danger", retired: "neutral" };
@@ -79,6 +79,7 @@ export function RubricReview() {
 
 function RubricCard({ rubric: r, onAsk }: { rubric: RsiRubric; onAsk: (decision: Decision) => void }) {
   const { t, label, date } = useRsiFormat();
+  const noEvidence = useNoEvidenceText();
   const decisions = decisionsFor(r);
   return (
     <Card data-rubric={r.id}>
@@ -86,6 +87,7 @@ function RubricCard({ rubric: r, onAsk }: { rubric: RsiRubric; onAsk: (decision:
         <CardTitle className="flex flex-wrap items-center gap-2">
           <span>{t("detail.rubric")} #{r.id}</span>
           <StatusBadge tone={TONE[r.status] ?? "neutral"} label={label("rubricStatuses", r.status)} />
+          <OriginBadge origin={r.origin} />
         </CardTitle>
         <p className="mt-1 text-xs text-muted">{label("surfaces", r.surface)} · <ScopeLabel scope={{ type: r.scope_type, id: r.scope_id }} /> · {date(r.created_at)}</p>
       </CardHeader>
@@ -94,7 +96,7 @@ function RubricCard({ rubric: r, onAsk }: { rubric: RsiRubric; onAsk: (decision:
           <RubricFields rubric={r} />
           <section className="min-w-0 border-t border-border pt-4 md:border-l md:border-t-0 md:pl-5 md:pt-0">
             <h4 className="mb-1 text-xs font-medium text-muted">{t("detail.evidence")}</h4>
-            <EvidenceSummary evidence={evidenceOf(r)} />
+            {noEvidence(r.origin) ? <p className="text-xs text-muted">{noEvidence(r.origin)}</p> : <EvidenceSummary evidence={evidenceOf(r)} />}
           </section>
         </div>
         <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">

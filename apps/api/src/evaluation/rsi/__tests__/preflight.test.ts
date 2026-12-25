@@ -38,7 +38,7 @@ function world() {
         env: { DATABASE_URL: SECRET, JWT_SECRET: 'very-secret-too' } as unknown as NodeJS.ProcessEnv,
         pendingMigrations: async () => [], sessionLocksHold: async () => true, ring0Problem: async () => null, treeProblem: async () => null, registrationRefusal: async () => null, formProblems: async () => [],
         holdout: () => inspectHoldout(candidate, p, deps()), reevaluation: async () => { throw new Error('재평가가 아니다'); },
-        proposalModel: async () => 'proposer', judgeModel: () => 'judge', agentModel: async () => ({ modelId: 'm' }), gatewayModels: async () => ['m'],
+        proposalModel: async () => 'proposer', judgeModel: async () => 'judge', agentModel: async () => ({ modelId: 'm' }), gatewayModels: async () => ['m'],
         accountExists: async () => true, accountProblem: async () => null, codeAgentDrift: () => null, sandboxProblem: async () => null, driftedCases: () => [], measured: async () => [], ...over,
     });
     return { store, opened, deps, probes, openElsewhere: (times: number) => { extra = times; } };
@@ -72,7 +72,7 @@ test.each<[string, Partial<PreflightProbes>, PreflightStage[], RegExp]>([
     ['작업 트리', { treeProblem: async () => '커밋하지 않은 변경이 있다' }, HOLDOUT, /커밋하지 않은 변경/],
     ['케이스', { driftedCases: () => ['d:1'] }, HOLDOUT, /d:1/],
     ['사전 등록', { registrationRefusal: async () => '후보 표에 없는 후보다' }, HOLDOUT, /후보 표에 없는/],
-    ['게이트 형식 조건', { formProblems: async () => ['글이 상한을 넘는다'] }, HOLDOUT, /게이트가 물린다: 글이 상한을 넘는다/],
+    ['게이트 형식 조건', { formProblems: async () => ['글이 상한을 넘는다'] }, HOLDOUT, /게이트가 통과시키지 않는다: 글이 상한을 넘는다/],
 ])('%s 이(가) 막는 단계 (%#)', async (name, over, stages, detail) => {
     const report = await runPreflight(context(), world().probes(over));
     for (const stage of ALL) expect({ stage, blocked: names(report, stage) }).toEqual({ stage, blocked: stages.includes(stage) ? [name] : [] });
@@ -138,9 +138,19 @@ test('후보 글이 운영에 실리는 상한을 넘으면 연기 시험 말고
     expect([names(report, 'pilot'), names(report, 'smoke')]).toEqual([['후보 글'], []]);
 });
 
+test('관리자가 직접 쓴 후보는 점검 표에 드러난다', async () => {
+    const form = async (written: boolean) => {
+        const report = await runPreflight(context(), world().probes({ written: async () => written }));
+        const { status, detail } = report.items.find((i) => i.name === '게이트 형식 조건')!;
+        return [status, detail, names(report, 'holdout').includes('게이트 형식 조건')];
+    };
+    expect(await form(false)).toEqual(['ok', '걸리는 것이 없다', false]);
+    expect(await form(true)).toEqual(['ok', expect.stringContaining('직접 쓴 후보'), false]);
+});
+
 describe('판정 모델', () => {
     const judged = async (usesJudge: boolean, judge: string, proposal: string | null = 'proposer', p = plan) =>
-        (await runPreflight(context({ usesJudge, plan: p }), world().probes({ judgeModel: () => judge, proposalModel: async () => proposal }))).items.find((i) => i.name === '판정 모델');
+        (await runPreflight(context({ usesJudge, plan: p }), world().probes({ judgeModel: async () => judge, proposalModel: async () => proposal }))).items.find((i) => i.name === '판정 모델');
     test('--judge 를 줄 때 평가 대상이나 제안 모델과 같으면 막는다', async () => {
         expect(await judged(true, 'judge')).toMatchObject({ status: 'ok' });
         expect(await judged(true, 'm')).toMatchObject({ status: 'block', detail: expect.stringContaining('평가 대상 모델과 같다') });

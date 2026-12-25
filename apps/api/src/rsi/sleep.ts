@@ -14,7 +14,6 @@ import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { getConfig } from '../config/env';
-import { getModelForRole } from '../config/model-roles';
 import { RSI_CRITIC, RSI_PROPOSAL, RSI_REVIEW, RSI_SLEEP, RSI_SLEEP_MERGE, RSI_SLEEP_REVIEW } from '../config/rsi';
 import { RsiCandidateRepository, type ProposableRubric } from '../data/repositories/rsi-candidate-repository';
 import { RsiMetricsRepository } from '../data/repositories/rsi-metrics-repository';
@@ -26,8 +25,9 @@ import { extractJson } from '../services/agent-spawn/output-schema';
 import { createLogger } from '../utils/logger';
 import { candidateHash, type ProposableKind } from './candidate-types';
 import { itemMaxBytes } from './client-limits';
-import { createCritic } from './critic';
+import { createCritic, criticCall } from './critic';
 import { callWithinBudget, createRsiCall, type RsiLlmCall } from './llm-json';
+import { roleModel } from './role-model';
 import { validateProposal } from './proposer';
 import { coApplies, isCrowded, mergeGroups, retireReason, scopeKey, suggestionFingerprint, surfaceState, type GuidanceSuggestionKind, type LiveGuidance, type MergeGroup } from './sleep-rules';
 import { openSurfaces } from './surfaces';
@@ -90,10 +90,10 @@ export async function consolidateGuidance(pool: Pool, p: { tokenBudget: number; 
 
     const crowded = new Set((await new RsiMetricsRepository(pool).guidanceScopes(RSI_SLEEP.CROWDED_DAYS, RSI_REVIEW.MAX_SCOPES)).filter(isCrowded).map(scopeKey));
     const before = await repo.lastChecked();
-    const model = getModelForRole('agent');
+    const [model, reviewer] = await Promise.all([roleModel(pool, 'agent'), roleModel(pool, 'judge')]);
     const calls = p.calls ?? {
-        review: createRsiCall({ model: getModelForRole('judge'), feature: 'rsi_sleep_review', format: formatOf(reviewSchema), limits: RSI_SLEEP_REVIEW }),
-        merge: createRsiCall({ model, feature: 'rsi_sleep_merge', format: formatOf(mergeSchema), limits: RSI_SLEEP_MERGE }),
+        review: createRsiCall({ pool, role: 'judge', model: reviewer, feature: 'rsi_sleep_review', format: formatOf(reviewSchema), limits: RSI_SLEEP_REVIEW }),
+        merge: createRsiCall({ pool, role: 'agent', model, feature: 'rsi_sleep_merge', format: formatOf(mergeSchema), limits: RSI_SLEEP_MERGE }),
     };
     const remaining = (): number => p.tokenBudget - result.tokens;
     let merges = 0;
@@ -166,7 +166,7 @@ export async function consolidateGuidance(pool: Pool, p: { tokenBudget: number; 
         if (content.content.length >= members.reduce((sum, g) => sum + g.content.length, 0)) { reject('no_gain'); return true; }
         const hash = candidateHash(content);
         const critic = createCritic({
-            candidates: new RsiCandidateRepository(pool), rejections: new RsiRejectionRepository(pool), ignore: members.map((g) => `candidate:${g.id}`), ...(calls.critic ? { call: calls.critic } : {}),
+            candidates: new RsiCandidateRepository(pool), rejections: new RsiRejectionRepository(pool), ignore: members.map((g) => `candidate:${g.id}`), call: calls.critic ?? criticCall(pool, RSI_CRITIC),
         });
         const review = await critic({
             ...content, parentVersion, hypothesis, rubricId: first.rubric_id, cycleId: null, editorId: MERGE_EDITOR_ID, generatorModel: model, budgetUsed: 0, candidateHash: hash,

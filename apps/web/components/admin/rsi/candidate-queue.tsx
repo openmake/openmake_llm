@@ -9,7 +9,8 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Card, Input, NativeSelect, Table, Td, Th } from "@/components/ui/primitives";
 import { RSI_SCOPE_TYPES, RSI_STATUSES, RSI_SURFACES, RsiAdminApi, rsiKeys, type RsiCandidate, type RsiCandidateFilter } from "@/lib/rsi-admin";
 import { cn } from "@/lib/utils";
-import { CandidateStatusBadge, PausedBadge, RsiEmpty, RsiQuery, ScopeLabel, UntrustedText, useRsiFormat, VerdictBadge } from "./rsi-ui";
+import { CandidateWrite } from "./candidate-write";
+import { CandidateStatusBadge, OriginBadge, PausedBadge, RsiEmpty, RsiQuery, ScopeLabel, UntrustedText, useRsiFormat, VerdictBadge } from "./rsi-ui";
 
 /** 후보 상세 주소 — 뒤로 가기와 링크 공유가 되게 주소에 둔다 */
 export const candidateHref = (id: string): string => `/admin/rsi?candidate=${encodeURIComponent(id)}`;
@@ -28,6 +29,7 @@ export function CandidateQueue({ filter, onFilter }: { filter: RsiCandidateFilte
 
   return (
     <div className="space-y-4">
+      <CandidateWrite />
       <div className="flex flex-wrap items-end gap-2">
         <NativeSelect className="w-auto" aria-label={t("queue.status")} value={filter.status ?? ""} onChange={(e) => onFilter({ ...filter, status: e.target.value || undefined })}>
           <option value="">{t("queue.allStatuses")}</option>
@@ -73,7 +75,7 @@ function QueueTable({ candidates }: { candidates: RsiCandidate[] }) {
             <tr key={c.id} data-candidate={c.id} className={cn("hover:bg-surface-2", c.status === "gated" && "bg-accent-soft/40")}>
               <Td className="min-w-64">
                 <Link href={candidateHref(c.id)} className="font-medium text-fg hover:text-accent hover:underline"><UntrustedText text={c.hypothesis} /></Link>
-                <span className="mt-0.5 block text-xs text-muted">{label("kinds", c.kind)} · {label("surfaces", c.surface)}</span>
+                <span className="mt-0.5 block text-xs text-muted">{label("kinds", c.kind)} · {label("surfaces", c.surface)} <OriginBadge origin={c.origin} /></span>
               </Td>
               <Td><ScopeLabel scope={c.scope} /></Td>
               <Td className="whitespace-nowrap">

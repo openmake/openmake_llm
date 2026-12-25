@@ -2,6 +2,7 @@
  * 코드 에이전트 표면의 플래그 — 꺼져 있으면 루브릭·후보를 만들 때 이 표면을 묻지 않고, 앞서 승격한 지침도 내려 주지 않는가.
  * 채팅과 에이전트 작업은 이 플래그와 상관없이 그대로인가.
  */
+import type { Pool } from 'pg';
 import { applySettingsOverlay } from '../../config/env';
 import type { RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
 import type { RsiRubricRepository } from '../../data/repositories/rsi-rubric-repository';
@@ -29,8 +30,8 @@ afterAll(() => setGuidanceSource());
 async function asked(): Promise<unknown[]> {
     const listFailureKinds = jest.fn().mockResolvedValue([]);
     const listProposable = jest.fn().mockResolvedValue([]);
-    await draftRubrics({ listFailureKinds } as unknown as RsiRubricRepository);
-    await proposeCandidates({ listProposable } as unknown as RsiCandidateRepository, { cycleId: null, tokenBudget: 1000, limit: 1, review: jest.fn() });
+    await draftRubrics({} as Pool, { listFailureKinds } as unknown as RsiRubricRepository);
+    await proposeCandidates({} as Pool, { listProposable } as unknown as RsiCandidateRepository, { cycleId: null, tokenBudget: 1000, limit: 1, review: jest.fn() });
     return [listFailureKinds, listProposable].map((list) => list.mock.calls[0][0].surfaces);
 }
 const received = async (surface: 'code_agent' | 'chat'): Promise<string[]> =>

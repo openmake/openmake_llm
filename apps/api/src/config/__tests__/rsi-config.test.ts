@@ -5,7 +5,7 @@ import { applySettingsOverlay, loadConfig } from '../env';
 import { RSI_LIVE_FLAG_KEYS } from '../rsi';
 import { SETTING_DEFS_BY_KEY } from '../system-settings-registry';
 
-const KEYS = ['RSI_NOTICE_ENABLED', 'RSI_ENABLED', 'RSI_CYCLE_ENABLED', 'RSI_ALLOW_SAME_MODEL_CRITIC', 'RSI_ALLOW_SINGLE_ORG_EVIDENCE', 'RSI_CODE_AGENT_SURFACE_ENABLED', 'RSI_PROPOSE_SKILL_REVISIONS', 'RSI_INJECTION_ENABLED', 'RSI_AUTO_PROMOTE', 'RSI_CYCLE_BUDGET_TOKENS', 'RSI_EVAL_BUDGET_AGENT_TASK_TOKENS', 'RSI_EVAL_BUDGET_CHAT_TOKENS', 'RSI_EVAL_BUDGET_CODE_AGENT_TOKENS', 'RSI_CANDIDATE_TTL_DAYS', 'RSI_EVIDENCE_RETENTION_DAYS', 'RSI_RUBRIC_DRAFT_RETENTION_DAYS', 'RSI_CANARY_STAGES', 'RSI_KILL_SWITCH', 'RSI_REPLACE_F2'];
+const KEYS = ['RSI_MANUAL_SECOND_APPROVER', 'RSI_MANUAL_CRITIQUE_DAILY_TOKENS', 'RSI_NOTICE_ENABLED', 'RSI_ENABLED', 'RSI_CYCLE_ENABLED', 'RSI_ALLOW_SAME_MODEL_CRITIC', 'RSI_ALLOW_SINGLE_ORG_EVIDENCE', 'RSI_CODE_AGENT_SURFACE_ENABLED', 'RSI_PROPOSE_SKILL_REVISIONS', 'RSI_INJECTION_ENABLED', 'RSI_AUTO_PROMOTE', 'RSI_CYCLE_BUDGET_TOKENS', 'RSI_EVAL_BUDGET_AGENT_TASK_TOKENS', 'RSI_EVAL_BUDGET_CHAT_TOKENS', 'RSI_EVAL_BUDGET_CODE_AGENT_TOKENS', 'RSI_CANDIDATE_TTL_DAYS', 'RSI_EVIDENCE_RETENTION_DAYS', 'RSI_RUBRIC_DRAFT_RETENTION_DAYS', 'RSI_CANARY_STAGES', 'RSI_KILL_SWITCH', 'RSI_REPLACE_F2'];
 
 describe('RSI 설정', () => {
     const original = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
@@ -29,6 +29,8 @@ describe('RSI 설정', () => {
             allowSingleOrgEvidence: false,
             codeAgentSurface: false,
             proposesSkillRevisions: false,
+            manualSecondApprover: true,
+            manualCritiqueDailyTokens: 60_000,
             autoPromote: false,
             cycleBudgetTokens: 200_000,
             evalBudgetTokens: { agent_task: 24_000_000, chat: 16_000_000, code_agent: 24_000_000 },
@@ -37,6 +39,12 @@ describe('RSI 설정', () => {
             rubricDraftRetentionDays: 90,
             canaryStages: ['admin', 'opt_in'],
         });
+    });
+
+    it('직접 쓴 지침의 두 번째 승인자는 화면에서 끌 수 없다 — 재시작이 필요한 env 로만 바뀐다', () => {
+        // 설정 화면과 그 API 는 등록된 키만 받는다
+        expect(RSI_LIVE_FLAG_KEYS).not.toContain('RSI_MANUAL_SECOND_APPROVER');
+        expect(SETTING_DEFS_BY_KEY.has('RSI_MANUAL_SECOND_APPROVER')).toBe(false);
     });
 
     it('env 값이 반영된다', () => {
@@ -56,9 +64,11 @@ describe('RSI 설정', () => {
         process.env.RSI_EVIDENCE_RETENTION_DAYS = '30';
         process.env.RSI_RUBRIC_DRAFT_RETENTION_DAYS = '14';
         process.env.RSI_CANARY_STAGES = 'admin, opt_in, all';
+        process.env.RSI_MANUAL_SECOND_APPROVER = 'false';
+        process.env.RSI_MANUAL_CRITIQUE_DAILY_TOKENS = '5000';
         expect(loadConfig().rsi).toEqual({
             noticeEnabled: true, enabled: true, cycleEnabled: true, injectionEnabled: true, replacesF2: false, allowSameModelCritic: true, allowSingleOrgEvidence: true, codeAgentSurface: true, proposesSkillRevisions: true, autoPromote: false,
-            cycleBudgetTokens: 1000, evalBudgetTokens: { agent_task: 2000, chat: 3000, code_agent: 4000 }, candidateTtlDays: 7, evidenceRetentionDays: 30, rubricDraftRetentionDays: 14,
+            manualSecondApprover: false, manualCritiqueDailyTokens: 5000, cycleBudgetTokens: 1000, evalBudgetTokens: { agent_task: 2000, chat: 3000, code_agent: 4000 }, candidateTtlDays: 7, evidenceRetentionDays: 30, rubricDraftRetentionDays: 14,
             canaryStages: ['admin', 'opt_in', 'all'],
         });
     });

@@ -42,7 +42,7 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         await admin.query(`CREATE SCHEMA ${SCHEMA}`);
         pool = new Pool({ connectionString: CONN, max: 2, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY); INSERT INTO users VALUES ('u1'), ('u2');`);
-        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '254_rsi_collection_prefs.sql']) await pool.query(sql(name));
+        for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '254_rsi_collection_prefs.sql', '258_rsi_manual_rubrics.sql']) await pool.query(sql(name));
         await pool.query(EVERYONE_SAW_NOTICE);
         evidence = new RsiEvidenceRepository(pool);
         rubrics = new RsiRubricRepository(pool);
@@ -174,7 +174,7 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
 
     it('롤백은 루브릭 표만 걷는다', async () => {
         // 롤백은 번호의 역순 — 후보 표가 루브릭을 가리킨다
-        for (const name of ['254_rsi_collection_prefs', '249_rsi_promotions', '248_rsi_gate', '247_rsi_rejections', '246_rsi_candidates']) await pool.query(sql(`rollbacks/${name}.sql`));
+        for (const name of ['258_rsi_manual_rubrics', '254_rsi_collection_prefs', '249_rsi_promotions', '248_rsi_gate', '247_rsi_rejections', '246_rsi_candidates']) await pool.query(sql(`rollbacks/${name}.sql`));
         await pool.query(sql('rollbacks/243_rsi_rubrics.sql'));
         await pool.query(sql('rollbacks/243_rsi_rubrics.sql'));
         const { rows } = await pool.query('SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY 1', [SCHEMA]);

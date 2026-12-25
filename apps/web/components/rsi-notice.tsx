@@ -10,7 +10,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { anotherModalOpen, Button, Dialog } from "@/components/ui/primitives";
 import { useErrorText } from "@/lib/error-text";
-import { RSI_NOTICE_VERSION, RsiCollectionApi, rsiConflictCode, rsiKeys, type RsiCollection } from "@/lib/rsi-admin";
+import { RSI_NOTICE_VERSION, RsiCollectionApi, rsiRefusalCode, rsiKeys, type RsiCollection } from "@/lib/rsi-admin";
 import { useAppStore } from "@/lib/store";
 import { notify } from "@/lib/toast";
 
@@ -110,7 +110,7 @@ export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () =>
       await save(await RsiCollectionApi.markNoticeSeen());
       onClose();
     } catch (e) {
-      const code = rsiConflictCode(e);
+      const code = rsiRefusalCode(e);
       if (code === "notice_off") {
         // 읽는 사이에 관리자가 고지를 껐다 — 적을 것이 없으니 닫는다
         await save({ ...latest, notice_enabled: false, notice_due: false });

@@ -20,8 +20,9 @@ const clearSessionsForUser = jest.fn();
 
 const getUserById = jest.fn();
 const updateUser = jest.fn();
+const createUser = jest.fn();
 jest.mock('../data/user-manager', () => ({
-    getUserManager: () => ({ getUserById, updateUser }),
+    getUserManager: () => ({ getUserById, updateUser, createUser }),
     USER_ROLES: { ADMIN: 'admin', USER: 'user' },
     isUserRole: (r: unknown) => r === 'admin' || r === 'user',
 }));
@@ -203,5 +204,27 @@ describe('PUT /api/admin/users/:id 비밀번호 재설정 시 세션 정리', ()
 
         expect(res.status).toBe(404);
         expect(clearSessionsForUser).not.toHaveBeenCalled();
+    });
+});
+
+describe('POST /api/admin/users 감사 기록', () => {
+    beforeEach(() => logAudit.mockReset().mockResolvedValue(undefined));
+    const create = async (role?: string) => {
+        createUser.mockResolvedValue({ id: 'u-9', email: 'new@example.com', role: role ?? 'user' });
+        const res = await request(makeApp()).post('/api/admin/users').send({ email: 'new@example.com', password: NEW_PASSWORD, role });
+        await flush();
+        expect([res.status, logAudit.mock.calls.length]).toEqual([201, 1]);
+        expect(JSON.stringify(logAudit.mock.calls)).not.toContain(NEW_PASSWORD);
+        return logAudit.mock.calls[0][0];
+    };
+
+    it('관리자 계정을 만들면 역할을 올린 것과 같은 동작으로, 만든 관리자와 함께 남는다', async () => {
+        expect(await create('admin')).toMatchObject({ action: 'user.role_changed', userId: 'admin-1', resourceId: 'u-9', details: { newRole: 'admin', targetEmail: 'new@example.com', createdByAdmin: true } });
+    });
+
+    it('보통 계정을 만들면 가입으로 남는다', async () => {
+        const entry = await create();
+        expect(entry).toMatchObject({ action: 'user.register', userId: 'admin-1', resourceId: 'u-9', details: { createdByAdmin: true } });
+        expect(entry.details).not.toHaveProperty('newRole');
     });
 });

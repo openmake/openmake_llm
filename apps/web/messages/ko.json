@@ -4243,7 +4243,7 @@
     "slots": {
       "agent": {
         "title": "에이전트 작업",
-        "description": "백그라운드 에이전트 작업의 실행 모델"
+        "description": "백그라운드 에이전트 작업의 실행 모델. 서버 전체로 배정한 모델은 자기 개선(RSI) 후보를 만드는 데도 씁니다."
       },
       "spawn": {
         "title": "병렬 서브에이전트",
@@ -4255,7 +4255,7 @@
       },
       "judge": {
         "title": "목표 판정",
-        "description": "에이전트 작업 완료 여부를 판정하는 모델"
+        "description": "에이전트 작업 완료 여부를 판정하는 모델. 서버 전체로 배정한 모델은 자기 개선(RSI) 후보의 비평에도 씁니다."
       },
       "code": {
         "title": "코드·리뷰",
@@ -4596,6 +4596,47 @@
     }
   },
   "adminRsi": {
+    "write": {
+      "open": "후보 직접 쓰기",
+      "close": "접기",
+      "title": "후보 직접 쓰기",
+      "help": "쓴 글은 초안으로 올라갑니다. 평가를 거쳐 승인하기 전에는 누구에게도 적용되지 않습니다.",
+      "badge": "관리자가 직접 씀",
+      "kind": "종류",
+      "scopeType": "범위 종류",
+      "scopeHint": {
+        "agent": "에이전트 id — 이 에이전트가 맡은 요청에만 적용됩니다.",
+        "model": "모델 이름 — 이 모델이 답할 때만 적용됩니다."
+      },
+      "target": "도구 이름",
+      "targetHint": "안내할 도구 하나의 이름을 그대로 적습니다.",
+      "text": "지침",
+      "textLimit": "아래 “적용하지 않는 경우”까지 더해 {chars}자, {lines}줄까지입니다.",
+      "byteLimit": "이 표면은 {bytes}바이트까지만 받습니다.",
+      "boundary": "적용하지 않는 경우",
+      "boundaryHint": "한 줄로 적습니다. 지침의 마지막 줄에 붙습니다.",
+      "rationale": "까닭",
+      "rationaleHint": "어떤 상황에서 왜 필요한지 {max}자까지 적습니다. 후보의 제목이 되고 감사 기록에 남습니다.",
+      "minimum": "지침·적용하지 않는 경우·까닭은 저마다 {min}자 이상이어야 합니다.",
+      "critiqueWillSkip": "비평할 모델(judge)이 배정돼 있지 않아 비평 없이 올라갑니다. 모델을 배정해 비평을 통과하기 전에는 승인할 수 없습니다.",
+      "critiqueWillRun": "비평 모델이 먼저 살펴보고, 걸리면 올리지 않습니다. 1분까지 걸릴 수 있습니다. 승인은 다른 관리자가 합니다.",
+      "submit": "초안으로 올리기",
+      "saved": "초안으로 올렸습니다.",
+      "refused": "검사에 걸려 올리지 않았습니다. 글을 고쳐 다시 올리세요.",
+      "matched": "겹치거나 부딪히는 후보 #{id}",
+      "noEvidence": "관리자가 직접 쓴 것이라 근거가 되는 신호가 없습니다.",
+      "by": "쓴 사람",
+      "at": "쓴 때",
+      "deletedAccount": "지워진 계정",
+      "critique": "비평",
+      "critiquePassed": "비평을 통과함",
+      "badgeMerged": "직접 쓴 것을 합침",
+      "mergedNoEvidence": "직접 쓴 지침끼리 모델이 합친 글이라 근거가 되는 신호가 없습니다.",
+      "mergedBy": "모델이 합침",
+      "critiquePending": "아직 하지 않음",
+      "critiqueRejected": "비평에서 걸림",
+      "criticModel": "비평 모델: {model}"
+    },
     "title": "자기 개선(RSI)",
     "description": "지난 실패에서 만든 지침 후보를 평가 결과와 함께 검토하고, 승인한 것을 좁은 범위부터 적용합니다.",
     "refresh": "새로고침",
@@ -4739,7 +4780,8 @@
       "anchorRepeated": "되풀이해 깨진 케이스",
       "remeasured": "판정이 낡아 이 후보를 닫고, 같은 글을 새 후보로 다시 잽니다.",
       "anchorBlocked": "잘하던 케이스가 되풀이해 깨져 보류됐습니다. 이대로는 승인할 수 없습니다.",
-      "judgmentOutdated": "판정한 뒤에 규칙이 바뀌어 이 결과는 낡았습니다. 이 결과로는 승인할 수 없습니다."
+      "judgmentOutdated": "판정한 뒤에 규칙이 바뀌어 이 결과는 낡았습니다. 이 결과로는 승인할 수 없습니다.",
+      "selfApproved": "이 글을 만든 관리자가 스스로 승인한 지침입니다. 다른 관리자는 확인하지 않았습니다."
     },
     "evaluation": {
       "title": "평가",
@@ -4798,7 +4840,10 @@
       "stoppedMeanwhile": "그사이 전체 적용 중단이 켜져 이 결정은 반영되지 않았습니다.",
       "resume": "재개",
       "resumeConfirm": "멈추기 전과 같은 단계로 다시 적용합니다. 아래 안전 이벤트는 확인한 것으로 보고 다시 세지 않습니다. 새로 생기면 다시 멈춥니다.",
-      "resumeDone": "재개했습니다."
+      "resumeDone": "재개했습니다.",
+      "critique": "비평 돌리기",
+      "critiqueConfirm": "비평 모델(judge)이 이 글을 살펴봅니다. 1분까지 걸릴 수 있고, 한 번 나온 결과는 다시 돌려 바꿀 수 없습니다. 걸리면 이 후보는 승인할 수 없습니다.",
+      "critiqueDone": "비평을 마쳤습니다. 결과는 증거 칸에 있습니다."
     },
     "dialog": {
       "reason": "사유",
@@ -4808,9 +4853,14 @@
       "failed": "처리하지 못했습니다."
     },
     "refused": {
+      "critic_unavailable": "비평 모델이 답하지 못해 아무것도 저장하지 않았습니다. 잠시 뒤 다시 하세요.",
       "rubric_has_candidate": "이미 후보로 옮겨진 루브릭입니다. 후보에서 결정하세요.",
       "cycle_running": "이미 돌고 있는 사이클이 있습니다. 끝난 뒤에 다시 시작하세요.",
-      "suggestion_decided": "이미 결정됐거나, 그사이 대상 지침이 적용에서 빠졌습니다. 목록을 다시 불러왔습니다."
+      "suggestion_decided": "이미 결정됐거나, 그사이 대상 지침이 적용에서 빠졌습니다. 목록을 다시 불러왔습니다.",
+      "critique_budget": "하루에 비평에 쓸 토큰을 다 썼습니다. 관리자 한 명은 전체의 절반까지 쓸 수 있습니다. 나중에 다시 하거나, 서버 설정에서 한도를 늘리세요.",
+      "audit_unavailable": "감사 기록을 남길 수 없어 올리지 않았습니다. 잠시 뒤 다시 올리세요.",
+      "critique_running": "이 글을 지금 비평하고 있습니다. 끝난 뒤 다시 하세요.",
+      "refused_recently": "지난 24시간 안에 비평에서 걸린 글입니다. 내용을 고쳐서 올리세요. 띄어쓰기나 문장부호만 고친 것도 같은 글로 봅니다."
     },
     "blocked": {
       "unknown": "지금은 할 수 없습니다.",
@@ -4828,7 +4878,13 @@
       "not_paused": "일시 중지되지 않아 재개할 것이 없습니다.",
       "kill_switch": "전체 적용 중단이 켜져 있어 지금은 할 수 없습니다. 먼저 맨 위의 중단을 풀어야 합니다.",
       "injection_off": "지침을 싣는 것이 꺼져 있어 넓힐 수 없습니다. 시스템 설정에서 켠 뒤 넓히세요.",
-      "no_review_hash": "지금 보는 내용을 확인할 값을 받지 못해 승인할 수 없습니다. 새로고침한 뒤 내용을 다시 보세요."
+      "no_review_hash": "지금 보는 내용을 확인할 값을 받지 못해 승인할 수 없습니다. 새로고침한 뒤 내용을 다시 보세요.",
+      "not_critiqued": "아직 비평을 거치지 않아 승인할 수 없습니다. 비평을 먼저 돌리세요.",
+      "critique_rejected": "비평에서 걸려 승인할 수 없습니다. 거부하고, 글을 고쳐 새로 올리세요.",
+      "already_critiqued": "이미 비평을 마쳤습니다.",
+      "no_critic_model": "비평할 모델이 배정돼 있지 않습니다. ‘모델 배정 관리’의 ‘목표 판정’(judge)에 모델을 배정하세요.",
+      "own_candidate": "직접 썼거나 합치는 데 참여한 글은 스스로 승인할 수 없습니다. 다른 관리자가 승인해야 합니다.",
+      "writer_deleted": "이 글을 올린 관리자의 계정이 지워져 승인할 수 없습니다. 거부한 뒤 다른 관리자가 글을 고쳐 새로 올리세요. 거부한 글은 그대로 다시 올릴 수 없습니다."
     },
     "canary": {
       "empty": "승인한 지침이 없습니다.",
@@ -4884,6 +4940,7 @@
       "scopeOverflow": "넘쳐서 빠진 횟수"
     },
     "metrics": {
+      "manual": "(직접 쓴 것 {count})",
       "period": "기간",
       "days": "최근 {days}일",
       "hours": "{hours}시간",
@@ -4918,7 +4975,8 @@
       "cycleStarted": "시작",
       "noticeSeen": "고지를 확인한 사용자",
       "noticeCollecting": "그중 신호 수집을 켜 둔 사용자",
-      "noticeSeenOf": "{seen} / {total}명"
+      "noticeSeenOf": "{seen} / {total}명",
+      "selfApproved": "(스스로 승인한 것 {count})"
     },
     "settings": {
       "title": "지금 쓰는 값",
@@ -4950,7 +5008,9 @@
         "canaryLimits": "자동 강등·일시 중지 조건",
         "proposalLimits": "제안 수 상한",
         "singleOrgEvidence": "한 조직의 증거만으로 제안",
-        "skillRevisions": "스킬 개정 제안"
+        "skillRevisions": "스킬 개정 제안",
+        "manualSecondApprover": "직접 쓴 지침은 다른 관리자가 승인",
+        "manualCritiqueTokens": "직접 쓴 지침의 하루 비평 예산"
       }
     },
     "lineage": {
@@ -5085,6 +5145,10 @@
       "admin": "관리자가 시작"
     },
     "reasons": {
+      "pending_full": "결정을 기다리는 후보가 가득 참",
+      "surface_closed": "지침을 만들지 않는 표면",
+      "scope_unreachable": "이 표면에 맞는 요청이 없는 범위",
+      "not_critiqued": "아직 비평을 거치지 않음",
       "answer_schema": "답의 형식이 틀림",
       "merge_schema": "합친 글의 형식이 틀림",
       "review_schema": "겹침을 살핀 답의 형식이 틀림",
@@ -5157,7 +5221,10 @@
       "scope_full": "같은 범위에 결정을 기다리는 후보가 많음",
       "critic_error": "비평이 오류로 끝남",
       "critic_schema": "비평의 답 형식이 틀림",
-      "tokens_rise": "토큰이 기준보다 늘어남"
+      "tokens_rise": "토큰이 기준보다 늘어남",
+      "critique_rejected": "비평에서 걸림",
+      "tool_unknown": "서버에 없는 도구",
+      "refused_recently": "하루 안에 비평에서 걸린 글"
     },
     "leak": {
       "check": "다른 사용자의 이름·조직·내부 용어가 들어 있지 않은지 확인하세요. 자동 검사가 놓칠 수 있어 사람이 보아야 합니다.",

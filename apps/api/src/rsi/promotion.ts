@@ -17,6 +17,7 @@ import { RsiPromotionRepository, type PromotionRow } from '../data/repositories/
 import type { RejectionStage } from '../data/repositories/rsi-rejection-repository';
 import { AppError } from '../utils/error-handler';
 import { createLogger } from '../utils/logger';
+import { authorTag } from './author-tag';
 import type { PublicObserved } from './canary-rules';
 import { refused, rsiConflict } from './conflict';
 import { readRing0Hash } from './gate-runner';
@@ -63,10 +64,10 @@ export async function approveCandidate(pool: Pool, p: { candidateId: string; app
     const ring0Hash = await readRing0Hash();
     if (!ring0Hash) throw rsiConflict('judgment_outdated', '승인할 수 없습니다 — Ring 0 매니페스트를 읽지 못해 판정이 지금 것인지 확인할 수 없습니다');
     const id = await new RsiPromotionRepository(pool).approve({
-        ...p, kinds: RSI_MEASURABLE_KINDS, scopeTypes: GUIDANCE_SCOPE_TYPES, ttlDays: getConfig().rsi.candidateTtlDays, gateVersion: RSI_GATE_VERSION, ring0Hash,
+        ...p, approverTag: authorTag(p.approver), kinds: RSI_MEASURABLE_KINDS, scopeTypes: GUIDANCE_SCOPE_TYPES, ttlDays: getConfig().rsi.candidateTtlDays, gateVersion: RSI_GATE_VERSION, ring0Hash, secondApprover: getConfig().rsi.manualSecondApprover,
     });
     if (!id) {
-        throw refused('승인할 수 없습니다 — 관리자가, 게이트를 통과해 승인을 기다리는 후보만 승인할 수 있습니다. 화면을 연 뒤 후보나 판정이 바뀌었으면 다시 불러온 뒤 결정하세요. 판정한 뒤에 게이트 규칙이나 Ring 0 이 바뀌었으면 다시 재야 합니다');
+        throw refused('승인할 수 없습니다 — 관리자가, 게이트를 통과해 승인을 기다리는 후보만 승인할 수 있습니다. 화면을 연 뒤 후보나 판정이 바뀌었으면 다시 불러온 뒤 결정하세요. 판정한 뒤에 게이트 규칙이나 Ring 0 이 바뀌었으면 다시 재야 합니다. 직접 쓴 후보는 비평을 통과해야 하고, 그 글을 만든 관리자가 아닌 다른 관리자가 승인합니다. 올린 관리자의 계정이 지워졌으면 다시 써서 올려야 합니다');
     }
     clearGuidanceCache();
     logger.info(`후보 ${p.candidateId} 승인(승격 ${id})`);

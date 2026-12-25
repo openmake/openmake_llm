@@ -37,7 +37,7 @@ export const RSI_LIVE_STEPS = ["active", "canary:all", "canary:opt_in", "canary:
 
 export type RsiVerdict = "pass" | "review" | "hold" | "reject";
 export type RsiConditionResult = "pass" | "review" | "hold" | "fail";
-export type RsiAction = "judge" | "approve" | "reject" | "remeasure" | "advance" | "rollback" | "resume" | "demote";
+export type RsiAction = "critique" | "judge" | "approve" | "reject" | "remeasure" | "advance" | "rollback" | "resume" | "demote";
 export interface RsiScope { type: string; id: string }
 
 export interface RsiKillSwitch {
@@ -77,14 +77,34 @@ export interface RsiConfig {
   cycle_enabled?: boolean;
   /** 제안과 비평이 같은 모델로 풀려 사이클을 켜도 돌지 않는 배정인가 — 꺼져 있어도 답한다 */
   same_model_critic?: boolean;
+  /** 제안과 비평에 쓰는 모델 — 역할 배정이 가리키는 이름이고, 없으면 null */
+  proposer_model?: string | null;
+  critic_model?: string | null;
   /** 코드 에이전트의 지침을 만들고 내려 주는가 */
   code_agent_surface?: boolean;
+  /** 후보를 직접 쓸 때 고를 수 있는 것 — 그 길이 없는 서버는 주지 않는다 */
+  manual_candidate?: RsiWriteOptions | null;
+  /** 직접 쓴 지침을 쓴 관리자가 아닌 다른 관리자가 승인해야 하는가 */
+  manual_second_approver?: boolean;
+  manual_critique_daily_tokens?: number;
   proposal_limits: { max_per_cycle: number; max_pending: number } | null;
 }
+
+export interface RsiWriteOptions {
+  /** `max_bytes`·`max_chars`·`max_lines` 는 경계 문장까지 더해 센다 */
+  surfaces: Array<{ surface: string; scope_types: string[]; task_types: string[]; max_bytes: number | null; kinds: Array<{ kind: string; max_chars: number; max_lines: number }> }>;
+  min_chars: number;
+  rationale_max_chars: number;
+  /** 비평할 모델이 배정돼 있는가 — 아니면 비평 없이 올라가고, 비평을 통과하기 전에는 승인할 수 없다 */
+  critic_assigned: boolean;
+}
+export interface RsiWrittenCandidate { surface: string; kind: string; scope: RsiScope; target?: string; text: string; boundary: string; rationale: string }
 
 export interface RsiCandidate {
   id: string;
   rubric_id: string;
+  /** `manual` 은 관리자가 직접 쓴 것, `merged_manual` 은 직접 쓴 것끼리 모델이 합친 것 — 둘 다 근거가 되는 신호가 없다 */
+  origin?: string;
   kind: string;
   surface: string;
   scope: RsiScope;
@@ -202,6 +222,7 @@ export interface RsiRubric {
   users: number;
   /** 후보가 된 루브릭은 여기서 바꿀 수 없다(서버가 409) */
   has_candidate: boolean;
+  origin?: string;
   /** 후보 상세의 `evidence` 와 같은 요약 — 형식 v1.1 의 루브릭 목록에는 아직 없다. 없으면 건수와 사용자 수만 보인다 */
   evidence_summary?: RsiEvidence | null;
 }
@@ -267,6 +288,8 @@ export interface RsiCandidateDetail {
     /** 글·범위·마지막 판정의 지문 — 승인할 때 본 것을 그대로 보낸다 */
     review_hash?: string;
   };
+  /** 직접 쓴 관리자(계정이 지워졌거나 모델이 합친 글이면 null)와 때, 비평의 결과(`passed`·`rejected`, 아직이면 null) — 직접 쓴 것이 아니면 null */
+  manual?: { by: string | null; at: string; merged?: boolean; critique: string | null; critique_reasons: string[]; critiqued_at?: string | null } | null;
   rubric: { id: string; behavior: string; context: string; boundary: string; counterexamples: string[]; status: string; created_at: string } | null;
   evidence: RsiEvidence | null;
   /** 평가 명령에 넘길 후보 파일 그대로 — 화면은 복사만 한다 */
@@ -276,6 +299,8 @@ export interface RsiCandidateDetail {
   gate: RsiGate | null;
   promotion: {
     id: string; step: string; approved_by: string; approved_at: string; step_changed_at: string; paused_at?: string | null;
+    /** 이 글을 만든 관리자가 스스로 승인했다 */
+    self_approved?: boolean;
     /** 승인됐거나 적용 중이어도 지금은 아무에게도 실리지 않는다 */
     injection_off?: boolean;
     /** `event` 는 `paused`·`resumed` — 단계가 바뀐 줄이면 null */
@@ -293,7 +318,7 @@ export interface RsiCandidateDetail {
 
 export interface RsiMetrics {
   days: number;
-  candidates: { proposed: number; judged: number; approved: number; promotion_rate: number | null };
+  candidates: { proposed: number; /** 그 가운데 직접 쓴 것 */ manual?: number; judged: number; approved: number; /** 직접 쓴 관리자가 스스로 승인한 것 */ self_approved?: number; promotion_rate: number | null };
   rejections: { total: number; by_stage: Record<string, number>; by_reason: Array<{ reason: string; count: number }> };
   evaluation: {
     runs: number; spent_tokens: number; tokens_per_approval: number | null; fixes: number; breaks: number;
@@ -314,7 +339,7 @@ export interface RsiMetrics {
     /** 지금 일시 중지된 지침의 수 — 관리자가 재개나 강등을 정해야 한다 */
     paused: number;
     live: Array<{
-      candidate_id: string; kind: string; surface: string; scope: RsiScope; hypothesis: string;
+      candidate_id: string; kind: string; surface: string; scope: RsiScope; hypothesis: string; origin?: string;
       step: string; step_changed_at: string; paused_at?: string | null; expires_at: string; observed: RsiObserved | null;
     }>;
     /** `live` 는 그 범위에서 적용 중인 지침, `overflow` 는 그 기간에 양이 넘쳐 다 싣지 못한 채팅 턴·작업의 수. v2.8 부터 지침이 걸린 수(`turns`)와 넘침이 잦은지(`crowded`)도 온다 */
@@ -364,6 +389,7 @@ const NO_SCOPE: RsiScope = { type: "", id: "" };
 const completeConfig = (c: RsiConfig): RsiConfig => ({
   ...c, eval_budget_tokens: c.eval_budget_tokens ?? {}, canary_stages: list(c.canary_stages),
   canary_limits: c.canary_limits ?? null, proposal_limits: c.proposal_limits ?? null,
+  manual_candidate: c.manual_candidate ? { ...c.manual_candidate, surfaces: list(c.manual_candidate.surfaces).map((s) => ({ ...s, scope_types: list(s.scope_types), task_types: list(s.task_types), kinds: list(s.kinds) })) } : null,
 });
 const completeEvents = (e: RsiEvents): RsiEvents => ({
   ...e, events: list(e.events).map((v) => ({ ...v, reasons: list(v.reasons) })), expiring: list(e.expiring), seen_through: e.seen_through ?? null,
@@ -398,6 +424,7 @@ const completeDetail = (d: RsiCandidateDetail): RsiCandidateDetail => ({
   ...d,
   candidate: completeCandidate(d.candidate),
   rubric: d.rubric ? { ...d.rubric, counterexamples: list(d.rubric.counterexamples) } : null,
+  manual: d.manual ? { ...d.manual, critique: d.manual.critique ?? null, critique_reasons: list(d.manual.critique_reasons) } : null,
   evidence: completeEvidence(d.evidence),
   evaluation_input: d.evaluation_input ?? null,
   diff: { ...d.diff, mode: d.diff?.mode ?? "add", removed: d.diff?.removed ?? null, added: d.diff?.added ?? d.candidate.content ?? "", prompt_block: d.diff?.prompt_block ?? null },
@@ -433,10 +460,21 @@ const completeMetrics = (m: RsiMetrics): RsiMetrics => ({
 /** 그사이 상태가 바뀌어 할 수 없게 된 요청 — 같은 물음을 다시 보내도 되지 않는다 */
 export const isRsiConflict = (e: unknown): e is ApiError => e instanceof ApiError && e.status === 409;
 
-/** 거절한 까닭의 코드 — `RSI_ALREADY_DECIDED` 면 `already_decided`. 까닭을 코드로 주지 않는 서버면 null */
-export function rsiConflictCode(e: unknown): string | null {
-  const code = isRsiConflict(e) ? (e.body as { error?: { code?: unknown } } | null | undefined)?.error?.code : null;
+const errorOf = (e: unknown) => (e instanceof ApiError ? (e.body as { error?: { code?: unknown; details?: { reasons?: unknown; matched?: unknown } | null } } | null | undefined)?.error : null);
+
+const REFUSED_STATUSES: readonly number[] = [409, 429, 503];
+/** 거절했거나(409) 지금 하지 못한(429·503) 까닭의 코드 — `RSI_ALREADY_DECIDED` 면 `already_decided`. 까닭을 코드로 주지 않는 서버면 null */
+export function rsiRefusalCode(e: unknown): string | null {
+  const code = e instanceof ApiError && REFUSED_STATUSES.includes(e.status) ? errorOf(e)?.code : null;
   return typeof code === "string" && code.startsWith("RSI_") ? code.slice("RSI_".length).toLowerCase() : null;
+}
+
+/** 직접 쓴 후보를 저장하지 않은 까닭 모두와 겹치거나 부딪힌 지침(`candidate:<id>`) — 까닭의 목록이 없는 거절이면 null */
+export function rsiWriteRefusal(e: unknown): { reasons: string[]; matched: string[] } | null {
+  const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+  const details = errorOf(e)?.details;
+  const reasons = strings(details?.reasons);
+  return reasons.length > 0 ? { reasons, matched: strings(details?.matched) } : null;
 }
 
 /**
@@ -467,6 +505,8 @@ export const RsiAdminApi = {
   candidates: ({ status, scope, surface }: RsiCandidateFilter) =>
     read<RsiCandidateList>(`${BASE}/candidates${queryOf({ status, scope, surface })}`, "candidates", completeList),
   candidate: (id: string) => read<RsiCandidateDetail>(`${BASE}/candidates/${encodeURIComponent(id)}`, "candidate", completeDetail),
+  /** 직접 쓴 글을 초안으로 올린다 — 비평 모델을 부르면 1분까지 걸린다 */
+  writeCandidate: async (body: RsiWrittenCandidate) => (await ApiClient.post<ApiSuccess<{ id: string; critique: string | null }>>(`${BASE}/candidates`, body)).data,
   /** `to` 는 화면이 보여 준 다음 단계, `review_hash` 는 승인자가 본 내용의 지문(승인에만) — 그사이 바뀌었으면 서버가 409 로 막는다 */
   act: (id: string, action: RsiAction, body: { reason: string; to?: string; review_hash?: string }) =>
     ApiClient.post(`${BASE}/candidates/${encodeURIComponent(id)}/${action}`, body),
