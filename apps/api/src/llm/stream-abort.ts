@@ -24,14 +24,20 @@ export function markAborted<T extends object>(aborted: boolean, result: T): T & 
     return aborted ? { ...result, aborted: true as const } : result;
 }
 
+interface StreamEnd { aborted?: true; metrics?: { finish_reason?: string } }
+
 /**
- * 답이 다 오기 전에 끊겼으면 던진다. SDK 는 본문 도중의 중단을 오류 없이 끝내므로, 그대로 두면 받은 데까지가 끝난 답으로 쓰인다.
- * 끝 이유가 이미 왔으면 답은 다 받은 것이라 돌려준다(뒤처리를 하지 않는 상류가 연결만 붙잡은 경우). 도구를 부르며 끝난 답은
- * 중단 때 그 호출을 버렸으므로 온전하지 않다.
+ * 답이 다 오기 전에 끊겼는가. 끝 이유가 이미 왔으면 답은 다 받은 것이다(뒤처리를 하지 않는 상류가 연결만 붙잡은 경우).
+ * 도구를 부르며 끝난 답은 중단 때 그 호출을 버렸으므로 온전하지 않다.
  */
-export function rejectCutAnswer<T extends { aborted?: true; metrics?: { finish_reason?: string } }>(out: T, onCut?: (cut: T) => void): T {
+export function isCutAnswer(out: StreamEnd): boolean {
     const finish = out.metrics?.finish_reason;
-    if (out.aborted && (!finish || finish === 'tool_calls')) {
+    return out.aborted === true && (!finish || finish === 'tool_calls');
+}
+
+/** 다 오기 전에 끊긴 답이면 던진다. SDK 는 본문 도중의 중단을 오류 없이 끝내므로, 그대로 두면 받은 데까지가 끝난 답으로 쓰인다. */
+export function rejectCutAnswer<T extends StreamEnd>(out: T, onCut?: (cut: T) => void): T {
+    if (isCutAnswer(out)) {
         onCut?.(out);
         throw new DOMException('Request was aborted.', 'AbortError');
     }

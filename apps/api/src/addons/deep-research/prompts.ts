@@ -280,6 +280,15 @@ const RESEARCH_MESSAGES: Record<string, Record<string, string>> = {
         de: 'Berichterstellung fehlgeschlagen',
         fr: 'Échec de la génération du rapport',
     },
+    reportCut: {
+        ko: '보고서를 끝까지 쓰지 못했습니다. 아래는 받은 데까지이며 뒷부분이 빠져 있습니다.',
+        en: 'This report was cut off before it was finished. The text below is what was received, and the rest is missing.',
+        ja: 'レポートは最後まで書き終わっていません。以下は受信できた部分までで、続きが欠けています。',
+        zh: '报告未能写完。以下是已收到的部分，后面的内容缺失。',
+        es: 'El informe se cortó antes de terminar. A continuación aparece lo recibido; falta el resto.',
+        de: 'Der Bericht wurde vor dem Ende abgebrochen. Unten steht der empfangene Teil, der Rest fehlt.',
+        fr: 'Le rapport a été interrompu avant la fin. Voici la partie reçue ; la suite manque.',
+    },
     subtopicParseFailed: {
         ko: '서브 토픽 JSON 파싱 실패',
         en: 'Subtopic JSON parsing failed',
