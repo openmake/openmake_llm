@@ -4174,8 +4174,14 @@
       "reindexConfirmTitle": "Re-index",
       "reindexConfirmBody": "Re-index {count} documents with your current model ({model}). External models run on your own API key and may incur cost. Search keeps using the current index until it finishes. Failed documents are also re-ingested with the new model.",
       "createNotice": "This project will be indexed with {model}",
-      "createWarn": "Your current embedding setting may not allow creating a project — check your settings",
+      "blocked": {
+        "create": "You can't create a project right now. {reason}.",
+        "upload": "You can't add files right now. {reason}.",
+        "reindex": "You can't re-index right now. {reason}.",
+        "uploadReindex": "You can't add files or re-index right now. {reason}."
+      },
       "openSettings": "Open settings",
+      "openAssignment": "Choose one in Settings → Model assignments → Embeddings",
       "status": {
         "ready": "Index OK",
         "unpinned": "Index not set",
@@ -4231,6 +4237,7 @@
     "defaultOption": "Default (auto)",
     "assignedBadge": "Assigned",
     "unavailableBadge": "Unavailable",
+    "unassigned": "No model is assigned. Choose one from the list.",
     "actorByokBadge": "Runs with each user's key",
     "resetLabel": "Reset to default",
     "embedGlobalOption": "Unassigned",

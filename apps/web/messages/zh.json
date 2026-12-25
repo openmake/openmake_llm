@@ -4174,8 +4174,14 @@
       "reindexConfirmTitle": "重新索引",
       "reindexConfirmBody": "将用当前设置的模型({model})重新索引 {count} 个文档。外部模型使用我的 API 密钥运行，可能产生费用。完成前仍使用现有索引检索。失败的文档也会用新模型重新导入。",
       "createNotice": "此项目将使用 {model} 建立索引",
-      "createWarn": "按当前嵌入设置可能无法创建项目 — 请检查设置",
+      "blocked": {
+        "create": "目前无法创建项目 — {reason}。",
+        "upload": "目前无法添加资料 — {reason}。",
+        "reindex": "目前无法重新建立索引 — {reason}。",
+        "uploadReindex": "目前无法添加资料或重新建立索引 — {reason}。"
+      },
       "openSettings": "打开设置",
+      "openAssignment": "前往 设置 → 模型分配 → 嵌入 选择",
       "status": {
         "ready": "索引正常",
         "unpinned": "索引未确定",
@@ -4231,6 +4237,7 @@
     "defaultOption": "默认（自动）",
     "assignedBadge": "已分配",
     "unavailableBadge": "不可用",
+    "unassigned": "尚未分配模型。请从列表中选择模型。",
     "actorByokBadge": "使用各用户的密钥运行",
     "resetLabel": "恢复默认",
     "embedGlobalOption": "未分配",
