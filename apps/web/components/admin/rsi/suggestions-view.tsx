@@ -95,7 +95,7 @@ function SuggestionCard({ item: s, title, statuses, reasons, children }: {
   children: ReactNode;
 }) {
   const { t, label, date } = useRsiFormat();
-  const why = (code: string) => (t.has(`${reasons}.${code}`) ? t(`${reasons}.${code}`, { days: RSI_IDLE_DAYS }) : code);
+  const why = (code: string) => (t.has(`${reasons}.${code}`) ? t(`${reasons}.${code}`, { days: s.idle_days ?? RSI_IDLE_DAYS }) : code);
   return (
     <Card data-suggestion={s.id}>
       <CardHeader>

@@ -4811,12 +4811,15 @@
       "paused": "Paused guidance can't be widened. Resume or demote it first.",
       "not_paused": "It isn't paused, so there is nothing to resume.",
       "kill_switch": "All guidance is stopped, so this isn't available. Release the stop at the top of the page first.",
+      "injection_off": "Guidance is not being applied, so it can't be widened. Turn it on in system settings first.",
       "no_review_hash": "The server didn't send the value that ties an approval to what you see, so this can't be approved. Refresh, then review it again."
     },
     "canary": {
       "empty": "No approved guidance.",
       "emptyHint": "Approve a candidate to follow its stage and metrics here.",
       "injectionOff": "Applying guidance is off (RSI_INJECTION_ENABLED), so approved guidance is not used.",
+      "codeAgentOff": "Guidance for code agents is turned off, so this guidance isn't applied to anyone. Check RSI_INJECTION_ENABLED and RSI_CODE_AGENT_SURFACE_ENABLED.",
+      "codeAgentSamples": "For code agents, only some of each user's most recent questions are counted, so the real number of questions may be higher.",
       "limits": "Demoted automatically if success moves {success} or denials move {denial} against the baseline (from {samples} samples).",
       "state": "Monitoring",
       "states": {
@@ -5230,6 +5233,7 @@
       "started": "Cycle #{id} started.",
       "recent": "Recent runs",
       "skipped": "Skipped {count} because the budget ran out",
+      "skippedForLimit": "Suggestions not added because too many are open: {count}",
       "failedRubrics": "Rubrics that couldn't be turned into candidates: {ids}",
       "sameModel": "The same model proposed and critiqued, so the critique is not independent",
       "rubrics": "Rubric drafts",

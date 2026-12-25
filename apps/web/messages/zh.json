@@ -4811,12 +4811,15 @@
       "paused": "已暂停的指引不能扩大。请先恢复或降级。",
       "not_paused": "未暂停，无需恢复。",
       "kill_switch": "全部指引已停止，目前无法执行。请先在页面顶部解除停止。",
+      "injection_off": "指引的应用已关闭，无法扩大范围。请先在系统设置中开启。",
       "no_review_hash": "未收到用于确认当前所见内容的值，因此无法批准。请刷新后重新查看内容。"
     },
     "canary": {
       "empty": "没有已批准的指引。",
       "emptyHint": "批准候选后，可在此查看阶段和指标。",
       "injectionOff": "启用指引已关闭（RSI_INJECTION_ENABLED），已批准的指引也不会使用。",
+      "codeAgentOff": "面向代码智能体的指引已关闭，因此该指引不会应用于任何人。请检查 RSI_INJECTION_ENABLED 和 RSI_CODE_AGENT_SURFACE_ENABLED。",
+      "codeAgentSamples": "对于代码智能体，每位用户只统计最近的部分问题，因此可能少于实际问题数。",
       "limits": "与基线相比，成功率变化达到 {success} 或拒绝率变化达到 {denial} 时自动降级（样本满 {samples} 个起）。",
       "state": "监控",
       "states": {
@@ -5230,6 +5233,7 @@
       "started": "已启动周期 #{id}。",
       "recent": "最近的运行",
       "skipped": "因预算不足跳过 {count} 项",
+      "skippedForLimit": "待处理的整理建议已满，有 {count} 条未能添加",
       "failedRubrics": "未能变为候选的评分准则：{ids}",
       "sameModel": "提议和评审由同一模型完成，评审不独立",
       "rubrics": "评分准则草稿",

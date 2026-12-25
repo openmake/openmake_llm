@@ -4811,12 +4811,15 @@
       "paused": "Pausierte Hinweise lassen sich nicht erweitern. Setzen Sie sie zuerst fort oder stufen Sie sie zurück.",
       "not_paused": "Nicht pausiert, daher gibt es nichts fortzusetzen.",
       "kill_switch": "Alle Hinweise sind gestoppt, daher ist dies nicht möglich. Heben Sie zuerst oben auf der Seite den Stopp auf.",
+      "injection_off": "Hinweise werden derzeit nicht angewendet und können nicht ausgeweitet werden. Schalten Sie sie zuerst in den Systemeinstellungen ein.",
       "no_review_hash": "Der Wert, der die Genehmigung an den angezeigten Inhalt bindet, fehlt. Daher ist keine Genehmigung möglich. Aktualisieren Sie und prüfen Sie den Inhalt erneut."
     },
     "canary": {
       "empty": "Keine genehmigten Hinweise.",
       "emptyHint": "Nach einer Genehmigung sehen Sie hier Stufe und Kennzahlen.",
       "injectionOff": "Das Anwenden von Hinweisen ist aus (RSI_INJECTION_ENABLED), daher werden auch genehmigte Hinweise nicht verwendet.",
+      "codeAgentOff": "Hinweise für Code-Agenten sind ausgeschaltet, daher wird dieser Hinweis bei niemandem angewendet. Prüfen Sie RSI_INJECTION_ENABLED und RSI_CODE_AGENT_SURFACE_ENABLED.",
+      "codeAgentSamples": "Bei Code-Agenten wird pro Benutzer nur ein Teil der letzten Fragen gezählt. Die tatsächliche Zahl kann höher sein.",
       "limits": "Automatische Rückstufung, wenn sich gegenüber der Basis die Erfolgsquote um {success} oder die Ablehnungsquote um {denial} verändert (ab {samples} Stichproben).",
       "state": "Überwachung",
       "states": {
@@ -5230,6 +5233,7 @@
       "started": "Zyklus #{id} gestartet.",
       "recent": "Letzte Läufe",
       "skipped": "{count} wegen fehlenden Budgets übersprungen",
+      "skippedForLimit": "Wegen zu vieler offener Vorschläge nicht hinzugefügt: {count}",
       "failedRubrics": "Rubriken, aus denen kein Kandidat wurde: {ids}",
       "sameModel": "Vorschlag und Kritik stammen vom selben Modell, die Kritik ist daher nicht unabhängig",
       "rubrics": "Rubrikentwürfe",
