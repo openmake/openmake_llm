@@ -207,6 +207,17 @@ export function afterLostTokens(budgetTokens: number, finalTurn: boolean): Error
 }
 
 /**
+ * PURE: 답을 받은 직후의 토큰 상한 검사 — 넘었으면 멈춘다. 마무리 턴의 답은 버리지 않는다: 이미 받은 마지막 답이라, 버리면 쓴 토큰은 그대로인 채 결과만 없다.
+ * 그때는 true 를 돌려주어 부르는 쪽이 이 답으로 끝내게 한다(더 부르려 하면 다음 턴 앞의 assertWithinLimits 가 멈춘다).
+ * 실제 누적의 상한(ACTUAL_TOKEN_CEILING_RATIO)을 넘었으면 마무리 턴이어도 멈춘다.
+ */
+export function pastLimitAfterTurn(totalTokens: number, budgetTokens: number, finalTurn: boolean): boolean {
+    if (budgetTokens <= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS) return false;
+    if (!finalTurn || totalTokens > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * AGENT_TASK_LIMITS.ACTUAL_TOKEN_CEILING_RATIO) throw new AgentTaskAbort('token_limit');
+    return true;
+}
+
+/**
  * 마무리 턴(자원 상한으로 도구를 막은 턴)에서 모델이 도구 호출과 본문을 함께 뱉었을 때,
  * 본문을 최종 답변으로 채택할지 판정한다.
  *
