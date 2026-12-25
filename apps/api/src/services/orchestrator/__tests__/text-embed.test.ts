@@ -191,6 +191,35 @@ describe('embedTexts — 막힘 메모(키 거절로 알아볼 수 없는 실패
         callJsonMock.mockResolvedValue({ data: [{ index: 0, embedding: [1] }] });
         await expect(embedTexts(te(LOCAL), ['a'], OPTS)).resolves.toEqual([[1]]);
     });
+
+    it('서버 공용 키 모델이 막히면 다른 사용자의 호출도 함께 쉰다 — 같은 키가 같은 이유로 막힌다', async () => {
+        const SERVER = { ...USER, costOwner: 'server', source: 'global', headers: { 'x-api-key': 'sk-server' } } as CapabilityTarget;
+        await twice(te(SERVER, 'u1'), new HttpCallError('HTTP 403', 403));
+        await expect(embedTexts(te(SERVER, 'u2'), ['a'], OPTS)).rejects.toBeInstanceOf(EmbedSkippedError);
+        expect(callJsonMock).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        ['초', '20', 20_000],
+        ['HTTP 날짜', new Date(1_800_000_020_000).toUTCString(), 20_000],
+        ['기억 시간보다 긴 값', '99999', CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS],
+        ['읽을 수 없는 값', 'soon', CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS],
+    ])('429 는 Retry-After(%s)와 기억 시간 중 짧은 쪽만 쉰다', async (_n, header, waitMs) => {
+        const now = 1_800_000_000_000;
+        const spy = jest.spyOn(Date, 'now').mockReturnValue(now);
+        const err = new HttpCallError('HTTP 429', 429, 'http', false, { hintHeaders: { 'retry-after': header }, bodyHead: '' });
+        expect(await twice(te(USER, 'u1'), err)).toBeInstanceOf(EmbedSkippedError);
+        callJsonMock.mockResolvedValue({ data: [{ index: 0, embedding: [1] }] });
+        spy.mockReturnValue(now + waitMs - 1);
+        await expect(embedTexts(te(USER, 'u1'), ['a'], OPTS)).rejects.toBeInstanceOf(EmbedSkippedError);
+        spy.mockReturnValue(now + waitMs);
+        await expect(embedTexts(te(USER, 'u1'), ['a'], OPTS)).resolves.toEqual([[1]]);
+    });
+
+    it('403 의 Retry-After 는 보지 않는다', async () => {
+        const err = new HttpCallError('HTTP 403', 403, 'http', false, { hintHeaders: { 'retry-after': '0' }, bodyHead: '' });
+        expect(await twice(te(USER, 'u1'), err)).toBeInstanceOf(EmbedSkippedError);
+    });
 });
 
 describe('resolveTextEmbed', () => {

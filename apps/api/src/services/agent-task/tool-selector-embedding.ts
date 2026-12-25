@@ -57,15 +57,16 @@ export function clearToolVectorCache(): void {
 }
 
 /** 폴백 이유를 로그에 남긴다 — 배정이 없는 것은 실패가 아니라 설정 상태이고, 기한 초과는 어디서 시간을 썼는지 적는다. */
-function logFallback(e: unknown, deadline: number, progress: { done: number; total: number }): void {
+function logFallback(e: unknown, deadline: number, progress: { asked: boolean; done: number; total: number }): void {
     if (e instanceof CapabilityUnavailableError && e.code === 'CAPABILITY_UNASSIGNED') {
         logTextEmbedFailure(logger, '[ToolEmbed] 임베딩 모델이 없어 작업 도구를 낱말로 고른다', e);
         return;
     }
     const timedOut = (e as { name?: unknown } | null)?.name === 'TimeoutError'; // DOMException(AbortSignal.timeout)도 이름으로 본다
-    logTextEmbedFailure(logger, '[ToolEmbed] 임베딩 선별 실패 — 키워드 폴백', timedOut
-        ? new Error(`기한 ${deadline}ms 초과(도구 ${progress.done}/${progress.total}개까지 임베딩${e instanceof QueueTimeoutError ? ', 공급자 차례를 기다리는 중이었음' : ''})`)
-        : e);
+    const where = progress.asked
+        ? `도구 ${progress.done}/${progress.total}개까지 임베딩${e instanceof QueueTimeoutError ? ', 공급자 차례를 기다리는 중이었음' : ''}`
+        : '모델 배정과 키를 찾는 중 — 임베딩은 부르지 않음';
+    logTextEmbedFailure(logger, '[ToolEmbed] 임베딩 선별 실패 — 키워드 폴백', timedOut ? new Error(`기한 ${deadline}ms 초과(${where})`) : e);
 }
 
 function cosine(a: number[], b: number[]): number {
@@ -94,13 +95,14 @@ export async function selectRelevantToolsEmbedding(
     if (candidates.length === 0) return [];
 
     const deadline = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_TIMEOUT_MS;
-    const progress = { done: 0, total: 0 };
+    const progress = { asked: false, done: 0, total: 0 };
     try {
         // 한 신호를 모든 호출이 나눠 쓴다 — 기한이 지나면 진행 중 호출이 실제로 끊기고 work 의 finally 를 지난다.
         const signal = AbortSignal.timeout(deadline);
         const work = (async () => {
             // 해석(DB 조회·키 복호화)도 기한 안이다. 미배정·키 없음은 throw → 키워드 폴백.
             const te = await resolveTextEmbed(opts.costUserId);
+            signal.throwIfAborted(); // 해석이 기한을 다 썼으면 부르지 않는다 — 모델 탓이 아니므로 쉬게 하지도 않는다
             const stallKey = `${opts.costUserId ?? ''}\u0000${te.modelKey}`;
             if (Date.now() < (stalledUntil.get(stallKey) ?? 0)) {
                 throw new EmbedSkippedError(`임베딩 모델 '${te.target.model}' 이 최근 기한 안에 답하지 않아 잠시 부르지 않습니다`);
@@ -113,6 +115,7 @@ export async function selectRelevantToolsEmbedding(
             try {
                 // 캐시 미스 도구만 배치 임베딩(설명 변경 시 재임베딩).
                 const misses = candidates.filter((t) => cache.get(t.function.name)?.desc !== toolText(t));
+                progress.asked = true;
                 progress.total = misses.length;
                 for (let i = 0; i < misses.length; i += 64) {
                     const batch = misses.slice(i, i + 64);

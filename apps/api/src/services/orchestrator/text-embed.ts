@@ -5,13 +5,14 @@
  * 사용자 키를 공급자가 거절하면 (사용자, 공급자, 키 지문) 을 TTL 동안 기억해 그 사이 호출을 막는다 — 키를 교체하면 풀린다
  * (knowledge-runtime 의 거절 메모와 별개 — add-on 경계 때문에 합치지 않는다).
  * 게이트웨이는 403 의 사유를 옮기지 않는 일이 많아(상류 error 가 글자인 공급자) 키 거절인지 알 수 없다 — 그 밖의 막힘(403·404·429)도
- * (모델, 키 지문) 으로 더 짧게 기억한다. 기억 때문에 부르지 않은 것은 EmbedSkippedError 로 던진다.
+ * (모델, 키 지문) 으로 더 짧게 기억한다(공급자가 Retry-After 로 더 이른 때를 알려 주면 그때까지만). 기억은 프로세스마다 따로다. 기억 때문에 부르지 않은 것은 EmbedSkippedError 로 던진다.
  *
  * @module services/orchestrator/text-embed
  */
 import { createHash } from 'crypto';
 import { resolveCapabilityTarget, CapabilityUnavailableError, type CapabilityTarget } from './capability-resolver';
 import { callJson, HttpCallError } from './http-call';
+import { retryAfterMs } from '../../llm/external-throttle';
 import { CAPABILITY_HTTP_ERROR_LOG, CAPABILITY_LIMITS } from '../../config/capabilities';
 import { createLogger } from '../../utils/logger';
 
@@ -25,7 +26,7 @@ export interface TextEmbedTarget {
     actorUserId?: string;
 }
 
-/** 최근 실패를 기억하고 있어 **부르지 않고** 던진 오류 — 첫 실패가 이미 로그에 남았으므로 되풀이는 debug 로만 적는다. */
+/** 최근 실패를 기억하고 있어 **부르지 않고** 던진 오류 — 기억을 만든 실패가 이미 경고로 남았으므로 debug 로만 적는다. */
 export class EmbedSkippedError extends HttpCallError {}
 
 /** 행위자의 text.embed 배정(개인 → 전역)을 해석한다. 미배정·키 문제는 CapabilityUnavailableError. */
@@ -34,7 +35,7 @@ export async function resolveTextEmbed(actorUserId?: string): Promise<TextEmbedT
     return { target, modelKey: `${target.fullId}|${target.params.dimensions ?? ''}`, actorUserId };
 }
 
-/** 이미 경고한 설정 상태(호출처 접두 × 해석기 코드) — 미배정 환경에서 요청마다 경고가 쌓이지 않게 */
+/** 이미 알린 설정 상태(호출처 접두 × 해석기 코드) — 미배정 환경에서 요청마다 같은 줄이 쌓이지 않게 */
 const warnedUnavailable = new Set<string>();
 
 /** upstream 본문을 남긴 시각 — `${호출처}\u0000${상태}\u0000${본문 지문}` → ms. 같은 오류가 몰려도 본문은 TTL 에 한 번만 */
@@ -73,8 +74,8 @@ function httpFailureTail(prefix: string, err: HttpCallError, now: number): strin
 }
 
 /**
- * 임베딩 실패 로그 — 설정 상태(CapabilityUnavailableError: 미배정·키 없음)는 호출처·코드별로 프로세스당 한 번만 warn,
- * 그 뒤는 debug. 최근 실패 기억으로 부르지 않은 것(EmbedSkippedError)은 늘 debug. 그 밖의 실패는 매번 warn. HTTP 실패면 upstream 상태·단서 헤더(retry-after·x-ratelimit-*)·본문 앞부분
+ * 임베딩 실패 로그 — 설정 상태(CapabilityUnavailableError)는 호출처·코드별로 프로세스당 한 번만 알리고 그 뒤는 debug 다. 배정이 없는 것은
+ * 고장이 아니므로 info, 배정했는데 키가 없는 것 등은 warn. 최근 실패 기억으로 부르지 않은 것(EmbedSkippedError)은 늘 debug. 그 밖의 실패는 매번 warn. HTTP 실패면 upstream 상태·단서 헤더(retry-after·x-ratelimit-*)·본문 앞부분
  * (HttpCallError.detail — 오류 문구는 앞 160자에서 잘린다)을 덧붙인다. 출력은 로거의 자격증명 마스킹(redactForLog)을 지난다.
  */
 export function logTextEmbedFailure(log: ReturnType<typeof createLogger>, prefix: string, err: unknown): void {
@@ -84,6 +85,7 @@ export function logTextEmbedFailure(log: ReturnType<typeof createLogger>, prefix
         const k = `${prefix}\u0000${err.code}`;
         if (warnedUnavailable.has(k)) { log.debug(msg); return; }
         warnedUnavailable.add(k);
+        if (err.code === 'CAPABILITY_UNASSIGNED') { log.info(msg); return; }
     }
     log.warn(err instanceof HttpCallError ? `${msg}${httpFailureTail(prefix, err, Date.now())}` : msg);
 }
@@ -119,21 +121,27 @@ function noteRejected(key: string, now: number): void {
     rejectedAt.set(key, now);
 }
 
-/** `${modelKey}\u0000${키 지문}` → 막힌 기록. 키 거절과 달리 서버 키·로컬 모델도 기억한다(같은 키를 쓰는 모두가 같은 이유로 막힌다) */
-const blockedAt = new Map<string, { at: number; status: number }>();
+/** `${modelKey}\u0000${키 지문}` → 막힌 상태와 다시 부를 시각(ms). 키 거절과 달리 서버 키·로컬 모델도 기억한다(같은 키를 쓰는 모두가 같은 이유로 막힌다) */
+const blocks = new Map<string, { until: number; status: number }>();
 
 /** 다시 불러도 한동안 같은 답이 오는 상태(권한 없음·없는 모델·한도) — 입력 탓일 수 있는 400·413·422 와 금방 풀릴 수 있는 5xx 는 기억하지 않는다 */
 const BLOCKED_STATUSES: ReadonlySet<number> = new Set([403, 404, 429]);
 
-function noteBlocked(key: string, status: number, now: number): void {
-    for (const [k, b] of blockedAt) if (now - b.at >= CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS) blockedAt.delete(k);
-    blockedAt.set(key, { at: now, status });
+/** 429 는 공급자가 알려 준 대기(Retry-After)와 기억 시간 중 짧은 쪽만 기억한다 — 곧 풀리는 한도를 오래 쉬지 않게 */
+function blockMs(err: HttpCallError): number {
+    const wait = err.status === 429 ? retryAfterMs({ headers: err.detail?.hintHeaders }) : undefined;
+    return Math.min(CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS, wait ?? Infinity);
+}
+
+function noteBlocked(key: string, status: number, err: HttpCallError, now: number): void {
+    for (const [k, b] of blocks) if (now >= b.until) blocks.delete(k);
+    blocks.set(key, { until: now + blockMs(err), status });
 }
 
 /** 테스트용 초기화 */
 export function clearTextEmbedKeyRejections(): void {
     rejectedAt.clear();
-    blockedAt.clear();
+    blocks.clear();
 }
 
 interface EmbeddingResponse {
@@ -158,8 +166,8 @@ export async function embedTexts(
         throw new EmbedSkippedError(`'${target.providerId}' 공급자가 API 키를 거절했습니다(최근 기록) — 설정 → 외부 API 키에서 키를 교체하세요`, 401, 'http', true);
     }
     const blockKey = `${t.modelKey}\u0000${keyFingerprint(target.headers)}`;
-    const blocked = blockedAt.get(blockKey);
-    if (blocked && Date.now() - blocked.at < CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS) {
+    const blocked = blocks.get(blockKey);
+    if (blocked && Date.now() < blocked.until) {
         throw new EmbedSkippedError(`임베딩 모델 '${target.model}' 이 최근 HTTP ${blocked.status} 로 막혀 잠시 부르지 않습니다`, blocked.status);
     }
     const body: Record<string, unknown> = { model: target.model, input: texts };
@@ -172,7 +180,7 @@ export async function embedTexts(
             noteRejected(key, Date.now());
             logger.warn(`임베딩 키 거절 기록: user=${t.actorUserId} provider=${target.providerId} — ${CAPABILITY_LIMITS.EMBED_KEY_REJECT_MEMO_MS}ms 동안 호출하지 않는다`);
         } else if (err instanceof HttpCallError && err.kind === 'http' && err.status !== undefined && BLOCKED_STATUSES.has(err.status)) {
-            noteBlocked(blockKey, err.status, Date.now());
+            noteBlocked(blockKey, err.status, err, Date.now());
         }
         throw err;
     }

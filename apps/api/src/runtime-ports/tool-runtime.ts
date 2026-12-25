@@ -46,6 +46,9 @@ export { executeToolSecurely } from '../tool-contract/tool-execution-guard';
  */
 export { serverToolNotFoundMessage } from '../prompts/tool-name-notices';
 
+/** 이름으로 본 MCP 서버의 처지 — on 이 사용자에게 켜져 있음, off 있지만 꺼져 있거나 승인 전, elsewhere 다른 사용자에게만 있음, unknown 아무에게도 없음 */
+export type McpServerNameState = 'on' | 'off' | 'elsewhere' | 'unknown';
+
 /** 사용자 MCP 서버의 연결 상태 — 설치 결과 화면이 본다 */
 export interface McpServerConnection {
     id: string;
@@ -102,6 +105,8 @@ export interface ToolRuntime {
     connectServers?(userId: string, serverIds: readonly string[]): Promise<void>;
     /** 사용자 서버의 지금 연결 상태(소유한 것만) */
     describeServers?(userId: string, serverIds: readonly string[]): Promise<McpServerConnection[]>;
+    /** 설정에 이름으로 적힌 서버들의 처지 — 떠 있는지는 보지 않는다. 외부 런타임이 없으면 이 함수도 없다 */
+    locateServers?(userId: string, names: readonly string[]): Promise<Record<string, McpServerNameState>>;
     /** 회수한 서버 — 연결을 닫고 그 서버만 쓰던 샌드박스 자원을 치운다. 실패해도 던지지 않는다 */
     disposeServers?(userId: string, serverIds: readonly string[]): Promise<void>;
     /**

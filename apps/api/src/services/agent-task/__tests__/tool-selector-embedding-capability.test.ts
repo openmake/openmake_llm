@@ -303,15 +303,28 @@ describe('실패를 되풀이하지 않는다', () => {
         expect(callJsonMock).toHaveBeenCalledTimes(3);
     });
 
+    it('모델 배정을 찾다가 기한이 지나면 임베딩을 부르지 않고, 다음 작업도 쉬지 않는다', async () => {
+        let finish!: (t: unknown) => void;
+        resolveMock.mockImplementationOnce(() => new Promise((r) => { finish = r; })).mockResolvedValue(TARGET);
+        callJsonMock.mockImplementation(okEmbed());
+        expect(await pick()).toEqual(fallback);
+        expect(warns()[0]).toContain('모델 배정과 키를 찾는 중 — 임베딩은 부르지 않음');
+        finish(TARGET);
+        await settle();
+        expect(callJsonMock).not.toHaveBeenCalled();
+        await pick();
+        expect(callJsonMock).toHaveBeenCalledTimes(2);
+    });
+
     it('배정이 없으면 "실패"가 아니라 낱말로 고른다고 한 번만 알린다', async () => {
         resolveMock.mockRejectedValue(new CapabilityUnavailableError('미배정', 'CAPABILITY_UNASSIGNED'));
         await pick();
         await pick();
         expect(callJsonMock).not.toHaveBeenCalled();
-        // 경고는 프로세스당 한 번(앞 시험이 이미 썼을 수 있다), 나머지는 debug — 어느 쪽이든 "실패"라고 적지 않는다
-        const all = [...mockLog.warn.mock.calls, ...mockLog.debug.mock.calls].map(([m]) => String(m)).filter((m) => m.includes('[ToolEmbed]'));
+        // info 는 프로세스당 한 번(앞 시험이 이미 썼을 수 있다), 나머지는 debug — 어느 쪽이든 "실패"라고 적지 않는다
+        const all = [...mockLog.info.mock.calls, ...mockLog.debug.mock.calls].map(([m]) => String(m)).filter((m) => m.includes('[ToolEmbed]'));
         expect(all).toHaveLength(2);
         expect(all.every((m) => m.includes('임베딩 모델이 없어 작업 도구를 낱말로 고른다') && !m.includes('실패'))).toBe(true);
-        expect(warns().length).toBeLessThanOrEqual(1);
+        expect(warns()).toEqual([]);
     });
 });

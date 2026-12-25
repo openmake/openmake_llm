@@ -20,7 +20,8 @@ const http403 = (body = BODY, headers: Record<string, string> = { 'retry-after':
 const fakeLog = () => {
     const warn = jest.fn();
     const debug = jest.fn();
-    return { log: { warn, debug, info: jest.fn(), error: jest.fn() } as never, warn, debug };
+    const info = jest.fn();
+    return { log: { warn, debug, info, error: jest.fn() } as never, info, warn, debug };
 };
 
 let now = 1_000_000;
@@ -95,9 +96,19 @@ describe('logTextEmbedFailure — HTTP 실패의 upstream 사유', () => {
         expect(warn.mock.calls.map((c) => c[0])).toEqual(['p: The operation was aborted due to timeout', 'p: 취소됨']);
     });
 
-    it('설정 상태(미배정)는 종전대로 호출처·코드별 한 번 warn, 그 뒤 debug', () => {
+    it('배정이 없는 것은 고장이 아니므로 호출처마다 한 번 info, 그 뒤 debug — 경고하지 않는다', () => {
+        const { log, info, warn, debug } = fakeLog();
+        const unassigned = new CapabilityUnavailableError('text.embed 미배정', 'CAPABILITY_UNASSIGNED');
+        logTextEmbedFailure(log, 'p-none', unassigned);
+        logTextEmbedFailure(log, 'p-none', unassigned);
+        expect(info).toHaveBeenCalledTimes(1);
+        expect(warn).not.toHaveBeenCalled();
+        expect(debug).toHaveBeenCalledTimes(1);
+    });
+
+    it('배정했는데 쓸 수 없는 설정 상태(키 없음 등)는 호출처·코드별 한 번 warn, 그 뒤 debug', () => {
         const { log, warn, debug } = fakeLog();
-        const unassigned = new CapabilityUnavailableError('text.embed 미배정', 'unassigned' as never);
+        const unassigned = new CapabilityUnavailableError('text.embed 키 없음', 'CAPABILITY_KEY_MISSING');
         logTextEmbedFailure(log, 'p-unassigned', unassigned);
         logTextEmbedFailure(log, 'p-unassigned', unassigned);
         expect(warn).toHaveBeenCalledTimes(1);
