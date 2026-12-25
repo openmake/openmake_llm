@@ -19,7 +19,7 @@ const TERMINAL_SQL_WRITES: Record<string, string> = {
     'data/repositories/agent-task-lifecycle-repository.ts#failParkedTask': REFLECTED, // 주차 만료 — 질문·승인·기기·브라우저 인계·모델 대기
     'data/repositories/agent-task-run-repository.ts#failRecoveryLimit': REFLECTED, // 부팅 복구·소유권 점검의 복구 상한
     'data/repositories/agent-task-run-repository.ts#failUnstartedClaim': REFLECTED, // 소유권을 못 잡은 claim 닫기
-    'data/models/schema-initializer.ts#initSchema': '부팅 좀비 마킹(server restarted) — 복구가 이어 실행하면 그 실행의 종료가 반영한다',
+    'data/models/interrupted-work.ts#failInterruptedWork': '부팅 좀비 마킹(server restarted) — 복구가 이어 실행하면 그 실행의 종료가 반영한다',
     'data/user-delegated-access.ts#cancelUserTasks': '자격증명 폐기·계정 비활성화·삭제 — 사용자 취소와 같다. 결과 알림이 먼저 가입한 사람의 기기나 닫힌 계정으로 가지 않게 한다',
     'data/user-delegated-access.ts#cancelInterruptedTaskOfClosedAccount': '닫힌 계정의 끊긴 작업을 부팅 복구가 취소로 적음 — 위와 같다',
 };
@@ -41,7 +41,7 @@ const TERMINAL_UPDATE_CALLS: Record<string, { inside: boolean[]; why?: string }>
     'routes/agent-task-cancel.routes.ts': { inside: [false], why: '사용자 취소 — 사람이 일부러 끊었다(결과 반영으로도 무시, 종전에도 알림 없음)' },
     'services/agent-task/shutdown-drain.ts': { inside: [false], why: '서버 종료 중단(server restarted) — 다음 부팅의 복구가 이어 실행하면 그 실행의 종료가 반영한다' },
     'services/agent-task/continuation.ts': { inside: [false], why: '이어가기 후속 준비 실패 — 후속은 돌지 않았고 앞 세그먼트가 마무리해 그 종료가 반영한다' },
-    'evaluation/rsi/real-executor.ts': { inside: [false], why: '평가가 돌린 작업 — 사람에게 묻고 멈춘 것을 닫는다. 사용자의 결과가 아니라 반영하거나 알릴 곳이 없다' },
+    'evaluation/rsi/real-executor.ts': { inside: [false], why: '평가가 돌린 작업 — 사람에게 묻고 멈춘 것을 닫는다(eval:ablation 도 이것을 쓴다). 사용자의 결과가 아니라 반영하거나 알릴 곳이 없다' },
 };
 
 /** endTaskOutOfRun 을 부르는 곳 — 실행 루프(AgentTaskService·finalize 등)에는 없다 */

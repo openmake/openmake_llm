@@ -12,7 +12,7 @@
  *   샌드박스 workspace 의 mtime 을 갱신해 stale workspace 스윕(TTL 72h)에 지워지지 않게 한다.
  * - `expireParkedTasks`(더 짧은 주기): 상한 초과분만 실패로 바꾼다 — 본 스윕 주기(기본 10분)만큼 늦게 실패로 바뀌지 않게.
  *
- * 부팅 시 좀비 마킹(schema-initializer)·부팅 복구는 주차 작업을 건드리지 않는다(parkedTaskCondition).
+ * 부팅 시 좀비 마킹(data/models/interrupted-work)·부팅 복구는 주차 작업을 건드리지 않는다(parkedTaskCondition).
  *
  * @module services/agent-task/hitl-park
  */

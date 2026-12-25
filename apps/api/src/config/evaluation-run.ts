@@ -22,7 +22,7 @@ export function evalTaskKey(taskId: string): string {
 }
 
 /** 어느 실행이 어느 단계에서 만든 작업인지까지 적은 이름 — 강제로 끝난 실행이 남긴 작업을 찾는 데 쓴다(evalTaskKey 에 넣는다) */
-export const evalOwnedTaskId = (owner: string, stage: 'pilot' | 'holdout', taskId: string): string => `${owner}:${stage}:${taskId}`;
+export const evalOwnedTaskId = (owner: string, stage: 'pilot' | 'holdout' | 'ablation', taskId: string): string => `${owner}:${stage}:${taskId}`;
 
 export function isEvalChatUserId(userId: string | null | undefined): boolean {
     return (Object.values(EVAL_CHAT_USER_IDS) as Array<string | null | undefined>).includes(userId);

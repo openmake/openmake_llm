@@ -4,6 +4,7 @@
  */
 import { BaseRepository } from './base-repository';
 import type { RatioCounts, SloEvaluation } from '../../monitoring/slo-evaluator';
+import { notEvaluationTaskSql } from './agent-task-lease-sql';
 
 type WindowCounts = Map<number, RatioCounts>;
 
@@ -65,7 +66,7 @@ export class SloRepository extends BaseRepository {
         const r = await this.query<CountRow>(
             `SELECT w, count(t.id) AS total, count(t.id) FILTER (WHERE t.status = 'failed') AS bad
              FROM unnest($1::float8[]) AS w
-             LEFT JOIN agent_tasks t ON COALESCE(t.completed_at, t.updated_at) >= NOW() - make_interval(secs => w * 3600) AND t.status IN ('completed', 'failed')
+             LEFT JOIN agent_tasks t ON COALESCE(t.completed_at, t.updated_at) >= NOW() - make_interval(secs => w * 3600) AND t.status IN ('completed', 'failed') AND ${notEvaluationTaskSql('t')}
              GROUP BY w`,
             [windowsHours.map(String)],
         );

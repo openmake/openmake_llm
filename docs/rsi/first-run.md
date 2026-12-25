@@ -183,7 +183,7 @@ npm run eval:rsi -- $A --stage abandon --rerun-reason "<끝내는 까닭>"
 
 ## 운영에서 돌리기
 
-`omk` 로 설치한 서버(`~/.openmake/online`)를 기준으로 적었다. 운영 DB 에는 `eval:rsi` 만 돌린다. 다른 평가 명령은 돌리지 않는다. `--real` 을 주는 것(`eval:response`·`eval:tools`·`eval:redteam`·`eval:matrix`·`eval:packs`)과 `eval:trajectory --task` 는 DB 를 여는 순간 서버의 부팅 정리를 함께 돌려, 진행 중인 리서치와 작업을 실패로 바꾼다.
+`omk` 로 설치한 서버(`~/.openmake/online`)를 기준으로 적었다. 운영 DB 에는 `eval:rsi` 만 돌린다. 다른 평가 명령은 돌리지 않는다. `--real` 을 주는 것(`eval:response`·`eval:tools`·`eval:redteam`·`eval:matrix`·`eval:packs`)과 `eval:trajectory --task` 도 서버의 작업과 리서치를 건드리지는 않는다. 그래도 DB 를 열 때 스키마를 다시 적용하느라 쓰는 중인 테이블을 잠깐 잠근다.
 
 **어디서** — 운영 호스트에서, 서버의 폴더가 아닌 새 폴더에서 돌린다. `omk env update`(자동 업데이트도)는 서버 폴더의 커밋을 바꾸고 다시 빌드하므로, 거기서 재면 배포 한 번에 봉인을 잃는다. 다른 컴퓨터에서 돌리려면 운영 DB 와 모델 서버에 바로 닿아야 하고 샌드박스 이미지도 있어야 해서 더 어렵다.
 
@@ -224,7 +224,7 @@ printf '\nTASK_SANDBOX_ENABLED=true\nTASK_SANDBOX_ROOT=%s\nOMK_EVAL_ABLATION_USE
 
 **사용량 표** — 평가의 토큰도 운영의 비용·사용량 표에 더해진다. 에이전트 작업과 코드 에이전트는 실행 계정의 것으로 적힌다. 채팅은 토큰의 대부분(답을 만드는 요청)이 **사용자 없이** 적히고, 나머지만 `eval-real-runner`·`eval-redteam-runner` 의 것으로 적힌다. 이름만 빼서는 걸러지지 않으니, 채팅 후보를 잰 날은 평가를 돌린 시간의 사용자 없는 기록도 빼고 본다.
 
-**실행 계정** — 관리자 화면에는 보통 사용자로 보이고, 저절로 지워지지 않는다. 탐색 과제의 작업 기록은 다른 사용자의 것처럼 보존 기간이 지나면 지워진다. 그때까지는 관리자 화면의 작업 통계(완료율 등)에 섞인다. 평가 기록(`rsi_evaluations`)은 남는다.
+**실행 계정** — 관리자 화면에는 보통 사용자로 보이고, 저절로 지워지지 않는다. 탐색 과제의 작업 기록은 다른 사용자의 것처럼 보존 기간이 지나면 지워진다. 관리자 화면의 작업 통계와 대기열에는 들지 않는다. 평가 기록(`rsi_evaluations`)은 남는다.
 
 **끝나면** — 판정까지 마친 뒤 `apps/api/logs/rsi-evaluation-*.json` 을 옮겨 두고 두 폴더(`~/rsi-eval`, `~/rsi-eval-work`)를 지운다. 앞의 것에는 운영의 키가 든 `.env` 가, 뒤의 것에는 탐색 과제의 작업 파일이 남아 있다.
 

@@ -2,7 +2,7 @@
  * 실행 소유권(lease)의 owner — 이 프로세스를 가리키는 이름. `호스트명:PM2 인스턴스 번호`.
  *
  * 같은 자리에서 다시 뜬 프로세스는 같은 이름을 가져, 부팅 때 "내 작업"을 바로 알아본다(다른 서버의 실행 중 작업은 건드리지 않는다).
- * 부팅 초기화(data/models/schema-initializer)와 작업 실행(services/agent-task/task-lease)이 같이 쓴다.
+ * 부팅 정리(data/models/interrupted-work)와 작업 실행(services/agent-task/task-lease)이 같이 쓴다.
  *
  * @module config/lease-owner
  */
