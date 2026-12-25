@@ -4884,7 +4884,7 @@
       "already_critiqued": "Kritik bereits abgeschlossen.",
       "no_critic_model": "Es ist kein Kritikmodell zugewiesen. Weisen Sie unter „Modellzuweisungs-Admin“ bei „Zielbewertung“ (judge) eines zu.",
       "own_candidate": "Texte, die Sie verfasst oder mit zusammengeführt haben, können Sie nicht genehmigen. Das muss ein anderer Admin tun.",
-      "writer_deleted": "Das Konto des Admins, der diesen Text eingereicht hat, wurde gelöscht. Er kann daher nicht genehmigt werden. Lehnen Sie ihn ab und lassen Sie ihn von einem anderen Admin neu verfassen."
+      "writer_deleted": "Das Konto des Admins, der diesen Text eingereicht hat, wurde gelöscht. Er kann daher nicht genehmigt werden. Lehnen Sie ihn ab und lassen Sie einen anderen Admin eine geänderte Fassung einreichen. Abgelehnte Texte können nicht unverändert erneut eingereicht werden."
     },
     "canary": {
       "empty": "Keine genehmigten Hinweise.",

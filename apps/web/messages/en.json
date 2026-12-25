@@ -4884,7 +4884,7 @@
       "already_critiqued": "Already critiqued.",
       "no_critic_model": "No critic model is assigned. Assign one to “Goal judgment” (judge) in Model Assignments Admin.",
       "own_candidate": "You can’t approve text you wrote or helped merge. Another admin has to approve it.",
-      "writer_deleted": "The account of the admin who submitted this was deleted, so it can’t be approved. Reject it and have another admin write it again."
+      "writer_deleted": "The account of the admin who submitted this was deleted, so it can’t be approved. Reject it, then have another admin submit a reworded version. Rejected text can’t be submitted again as is."
     },
     "canary": {
       "empty": "No approved guidance.",
