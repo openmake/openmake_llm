@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.229.2](https://github.com/openmake/openmake_llm/compare/v1.229.1...v1.229.2) (2026-12-25)
+
+
+### 🐛 버그 수정
+
+* **chat:** 글로 온 도구 호출의 공백 처리를 되돌리고, 인용 줄과 가사 메모 줄을 찾는 정규식도 선형으로 돌게 한다 ([83806f3](https://github.com/openmake/openmake_llm/commit/83806f31f2e8db9407d44044bbc224d3bff63949))
+* **chat:** 질문 분류의 숫자 정규식을 긴 숫자 줄에서도 선형으로 돌게 한다 ([e527b21](https://github.com/openmake/openmake_llm/commit/e527b215f3470edfa6324811dbbddc0ce5d60cd9))
+* **chat:** 출처 번호·글로 온 도구 호출·가사 구간을 찾는 정규식을 긴 글에서도 선형으로 돌게 한다 ([d4d4081](https://github.com/openmake/openmake_llm/commit/d4d4081a323a70677d83d5806575bdb9e97397ed))
+* **config:** 파일 제작 요청 판정의 정규식을 긴 글에서도 선형으로 돌게 한다 ([f2ee4ed](https://github.com/openmake/openmake_llm/commit/f2ee4ed1b8b6854b1963747782aa74c0f4a95c99))
+* **memory:** 기억할 말을 찾는 정규식이 긴 공백에서 느려지지 않게 한다 ([58c379a](https://github.com/openmake/openmake_llm/commit/58c379a8102e536c4222cf3454f873b8acf5adfb))
+
 ## [1.229.1](https://github.com/openmake/openmake_llm/compare/v1.229.0...v1.229.1) (2026-12-25)
 
 
