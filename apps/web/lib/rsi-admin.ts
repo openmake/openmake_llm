@@ -75,6 +75,8 @@ export interface RsiConfig {
   cycle_enabled?: boolean;
   /** 제안과 비평이 같은 모델로 풀려 사이클을 켜도 돌지 않는 배정인가 — 꺼져 있어도 답한다 */
   same_model_critic?: boolean;
+  /** 코드 에이전트의 지침을 만들고 내려 주는가 */
+  code_agent_surface?: boolean;
   proposal_limits: { max_per_cycle: number; max_pending: number } | null;
 }
 

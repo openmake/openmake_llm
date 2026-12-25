@@ -254,6 +254,30 @@ const repoOf = (user: User, n = 0): { type: 'repo'; id: string } => ({ type: 're
         await setFlags(true);
     });
 
+    it('클라이언트가 싣지 못하는 길이의 지침은 내려 주지 않고, 그 지침을 받았어야 할 질문을 넘침으로 센다', async () => {
+        const overflow = async (): Promise<number> => (await get('/api/admin/rsi/metrics?days=1')).canary.scopes
+            .find((s: { surface: string; scope: { id: string } }) => s.surface === 'code_agent' && s.scope.id === 'build').overflow;
+        // 승인한 뒤에 상한이 생기거나 줄어든 때 — 제안기는 이런 글을 만들지 않는다. 카나리 참여를 다시 적으면 지침 캐시가 비워진다
+        const rewrite = async (to: string): Promise<string> => {
+            const { rows } = await server.pool.query('UPDATE rsi_candidates c SET content = $2 FROM rsi_candidates old WHERE c.id = $1 AND old.id = c.id RETURNING old.content', [candidate.code, to]);
+            await ok(server.api('PUT', '/api/rsi/canary', ann.token, { opted_in: true }));
+            return rows[0].content;
+        };
+        const original = await rewrite('가'.repeat(342));
+        expect(await receives(admin, ann, cat)).toEqual([false, false, false]);
+        const before = await overflow();
+        // 받을 사람이 받을 에이전트로 물은 것만 넘침이다. 도중의 실패는 세지 않는다
+        await upload(ann, [...answered(ann, 'long', 1, () => ({})), ...answered(ann, 'long-plan', 1, () => ({ agent_id: 'plan' })), { task_ref: 'long-error' }]);
+        await upload(cat, answered(cat, 'long', 1, () => ({})));
+        expect((await evidence("task_ref LIKE 'long%'")).filter((e) => 'guidance_dropped_ids' in e.masked_payload)
+            .map((e) => [e.user_id, e.task_ref, e.masked_payload.guidance_ids, e.masked_payload.guidance_dropped_ids])).toEqual([[ann.id, `long-${ann.id}-0`, [], [promotion.code]]]);
+        expect(await overflow()).toBe(before + 1);
+
+        await server.pool.query("DELETE FROM rsi_evidence WHERE task_ref LIKE 'long%'");
+        await rewrite(original);
+        expect(await receives(admin, ann, cat)).toEqual([true, true, false]);
+    });
+
     it('대상이 아닌 사용자가 지침의 id 를 적어 올린 실패는 세지 않고, 받은 사용자들의 성공률이 기준선보다 떨어지면 강등한다', async () => {
         await ok(server.api('PUT', '/api/rsi/canary', ben.token, { opted_in: true }));
         const withGuidance = { guidance_ids: [promotion.code] };

@@ -4890,6 +4890,7 @@
         "cycle": "Zyklen (Vorschläge erstellen)",
         "enabled": "Belege sammeln und vorschlagen",
         "injection": "Genehmigte Hinweise anwenden",
+        "codeAgentSurface": "Hinweise für Code-Agenten",
         "killSwitch": "Alle Hinweise stoppen",
         "replacesF2": "Frühere automatische Vorschläge gestoppt",
         "autoPromote": "Automatische Einführung (nicht einschaltbar)",

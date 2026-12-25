@@ -10,9 +10,15 @@ export interface ProposalPromptInput {
     rubric: { surface: string; scope: string; behavior: string; context: string; boundary: string; counterexamples: readonly string[] };
     /** 고를 수 있는 종류와 글자·줄 상한 */
     kinds: ReadonlyArray<{ kind: string; maxChars: number; maxLines: number }>;
+    /** 클라이언트가 싣는 표면의 UTF-8 바이트 상한 */
+    maxBytes?: number;
     tools: readonly string[];
     skills: ReadonlyArray<{ id: string; name: string; content: string }>;
 }
+
+/** 모델은 바이트를 세지 못하므로 글자로도 알린다 */
+export const byteLimit = (maxBytes: number): string =>
+    `경계까지 합쳐 UTF-8 ${maxBytes}바이트 이내여야 합니다. 한국어로는 약 ${Math.floor(maxBytes / 3)}자입니다. 넘으면 쓰이지 못하고 버려집니다.`;
 
 const KIND_GUIDE: Record<string, string> = {
     prompt: '시스템 프롬프트에 더할 짧은 행동 지침. target 과 replaces 는 비웁니다.',
@@ -29,6 +35,7 @@ export function getProposalMessages(p: ProposalPromptInput): { system: string; u
         '',
         '아래 가운데 이 루브릭에 가장 잘 맞는 종류를 하나만 고르세요. 가장 작은 변경으로 끝나는 쪽을 고릅니다.',
         ...p.kinds.map((k) => `- ${k.kind}: ${KIND_GUIDE[k.kind]} 경계까지 합쳐 ${k.maxChars}자, ${k.maxLines}줄 이내.`),
+        ...(p.maxBytes ? [`어느 종류든 ${byteLimit(p.maxBytes)}`] : []),
         '',
         '항목',
         '- kind, target, replaces: 위 설명대로. 쓰지 않는 항목은 빈 문자열로 둡니다.',
