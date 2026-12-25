@@ -25,7 +25,7 @@ function ProgressBanner({ progress }: { progress: unknown }) {
       Icon={Telescope}
       title={t("research.inProgress")}
       extras={rp.totalLoops > 0 && (
-        <span className="text-faint">· {t("research.loop", { current: rp.currentLoop, total: rp.totalLoops })}</span>
+        <span className="text-muted">· {t("research.loop", { current: rp.currentLoop, total: rp.totalLoops })}</span>
       )}
       message={rp.message}
       progress={rp.progress}

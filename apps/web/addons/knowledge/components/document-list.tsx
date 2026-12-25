@@ -63,7 +63,7 @@ function DocRow({ spaceId, doc, canEdit, blockedBy }: { spaceId: string; doc: Kn
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <p className="truncate text-sm font-medium text-fg">{doc.name}</p>
-          <span className="shrink-0 text-xs text-faint">{formatBytes(doc.sizeBytes)}</span>
+          <span className="shrink-0 text-xs text-muted">{formatBytes(doc.sizeBytes)}</span>
         </div>
         <p className="mt-0.5 text-xs text-muted">
           {t(statusLabelKey(doc.status))}
@@ -94,7 +94,7 @@ function DocRow({ spaceId, doc, canEdit, blockedBy }: { spaceId: string; doc: Kn
               onClick={() => void retry()}
               disabled={busy !== null}
               {...blockedProps(blockedBy)}
-              className="grid h-7 w-7 place-items-center rounded text-faint transition hover:bg-surface-3 hover:text-accent disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50"
+              className="grid h-7 w-7 place-items-center rounded text-muted transition hover:bg-surface-3 hover:text-accent disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50"
             >
               {busy === "retry" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
             </button>
@@ -104,7 +104,7 @@ function DocRow({ spaceId, doc, canEdit, blockedBy }: { spaceId: string; doc: Kn
             aria-label={t("doc.delete")}
             onClick={() => void remove()}
             disabled={busy !== null}
-            className="grid h-7 w-7 place-items-center rounded text-faint transition hover:bg-surface-3 hover:text-danger disabled:opacity-50"
+            className="grid h-7 w-7 place-items-center rounded text-muted transition hover:bg-surface-3 hover:text-danger disabled:opacity-50"
           >
             {busy === "delete" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
           </button>
@@ -128,7 +128,7 @@ export function DocumentList({
 }) {
   const t = useTranslations("knowledge");
   if (documents.length === 0) {
-    return <p className="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-faint">{t("doc.empty")}</p>;
+    return <p className="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-muted">{t("doc.empty")}</p>;
   }
   return (
     <ul className="space-y-2">

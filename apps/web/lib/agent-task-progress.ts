@@ -18,24 +18,44 @@ type AgentTaskProgressEvent = Extract<WsServerEvent, { type: "agent_task_progres
 /** 서버가 채팅에서 에이전트 작업을 맡겼다는 system_event — apps/api services/chat-service/delegated-turn 과 같은 값 */
 export const AGENT_TASK_STARTED_EVENT = "agent_task_started";
 
+/** 이 탭이 방금 채팅으로 보낸 글과 첨부 — 첨부 원본은 웹에만 있어, 다시 보내려면 들고 있어야 한다 */
+export interface SentTurn {
+  content: string;
+  attachments: RerouteAttachments;
+}
+type RerouteAttachments = NonNullable<ReturnType<typeof useAppStore.getState>["chatHistory"][number]["rerouteAttachments"]>;
+
 export interface StartedAgentTask {
   taskId: string;
   goal: string;
+  /** 있으면 서버가 사용자의 글을 그대로 맡긴 작업이다 — 카드에 까닭과 "채팅으로 다시 보내기" 를 그리고, 그때 이 첨부를 다시 보낸다 */
+  reroute?: RerouteAttachments;
 }
 
-/** 시작 알림의 metadata → 카드에 쓸 값. 작업 id 가 없으면 null */
-export function startedTaskOf(metadata: Record<string, unknown> | undefined): StartedAgentTask | null {
+/**
+ * 시작 알림의 metadata → 카드에 쓸 값. 작업 id 가 없으면 null.
+ * 서버는 모델을 거치지 않고 사용자의 글을 그대로 맡겼을 때만 autoDelegated: "file" 을 싣는다. 이 탭이 보낸 글(sent)과 목표가 같을 때만
+ * 다시 보낼 수 있다 — 답변 도중에 새로 고친 탭은 첨부를 모르므로, 버튼을 그리면 첨부가 빠진 채 나간다.
+ */
+export function startedTaskOf(metadata: Record<string, unknown> | undefined, sent: SentTurn | null): StartedAgentTask | null {
   const taskId = typeof metadata?.taskId === "string" ? metadata.taskId : "";
-  return taskId ? { taskId, goal: typeof metadata?.goal === "string" ? metadata.goal : "" } : null;
+  if (!taskId) return null;
+  const goal = typeof metadata?.goal === "string" ? metadata.goal : "";
+  const canReroute = metadata?.autoDelegated === "file" && sent?.content === goal;
+  return { taskId, goal, ...(canReroute ? { reroute: sent.attachments } : {}) };
 }
 
 /** 맡긴 작업의 카드를 연다(이미 있으면 그대로). 카드를 열기 전에 지나간 진행은 작업을 한 번 읽어 맞춘다. */
 export function openAgentTaskCard(started: StartedAgentTask, gens: Map<string, number>): void {
-  const { taskId, goal } = started;
+  const { taskId, goal, reroute } = started;
   useAppStore.getState().setChatHistory((prev) =>
     prev.some((m) => m.taskId === taskId)
       ? prev
-      : [...prev, { role: "assistant", taskId, content: "", agentTask: { goal, status: "pending", currentTurn: 0, progress: 0 } }],
+      : [...prev, {
+          role: "assistant", taskId, content: "",
+          agentTask: { goal, status: "pending", currentTurn: 0, progress: 0, ...(reroute ? { autoDelegated: "document" } : {}) },
+          ...(reroute ? { rerouteAttachments: reroute } : {}),
+        }],
   );
   void syncAgentTaskCard(taskId, gens);
 }

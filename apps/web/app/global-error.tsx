@@ -34,7 +34,7 @@ export default function GlobalError({
               불러오지 못했어요. 다시 시도해 주세요.
             </p>
             {error.digest && (
-              <p className="mt-2 font-mono text-xs text-faint">ref: {error.digest}</p>
+              <p className="mt-2 font-mono text-xs text-muted">ref: {error.digest}</p>
             )}
             <div className="mt-6 flex items-center justify-center gap-2">
               <button

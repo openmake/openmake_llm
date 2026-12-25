@@ -138,14 +138,14 @@ export function ArtifactComments({
               <button type="button" className="text-accent hover:underline pointer-coarse:min-h-11" onClick={() => setReplyTo(c.id)}>{t("reply")}</button>
             )}
             {canWrite && !isReply && (
-              <button type="button" className="text-muted hover:text-fg pointer-coarse:min-h-11" onClick={() => toggleResolved(c)} disabled={busy}>
+              <button type="button" className="text-muted hover:text-fg disabled:opacity-50 pointer-coarse:min-h-11" onClick={() => toggleResolved(c)} disabled={busy}>
                 {c.resolved_at ? t("unresolve") : t("resolve")}
               </button>
             )}
             {canWrite && (
               <button
                 type="button"
-                className="inline-flex items-center text-muted hover:text-danger pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                className="inline-flex items-center text-muted hover:text-danger disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                 onClick={() => void remove(c)}
                 disabled={busy}
                 aria-label={t("delete")}

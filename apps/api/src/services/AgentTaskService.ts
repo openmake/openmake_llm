@@ -35,7 +35,7 @@ import { TaskRuntime } from './task-sandbox/runtime';
 import { getApprovalRegistry } from './task-sandbox/approval-gate';
 import { marksUnattendedApproval } from '../config/agent-task-approval';
 import { currentPlanStepIndex } from './task-sandbox/planning';
-import { afterLostTokens, pastLimitAfterTurn, withMemorySaveExposure, type TurnGateFlags } from './agent-task/turn-gate';
+import { afterLostTokens, endsAfterTools, pastLimitAfterTurn, withMemorySaveExposure, type TurnGateFlags } from './agent-task/turn-gate';
 import { AgentTaskAbort, AgentTaskParked, TurnFinalizeNeeded, assertWithinLimits, turnContextOf, type AgentTaskRunInput, type AgentTaskStepDenial } from './agent-task/types';
 import { parkForMissingDevice } from './agent-task/device-wait';
 import { parkForModelOutage } from './agent-task/model-wait';
@@ -435,8 +435,8 @@ export class AgentTaskService {
                 totalTokens += (result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0);
                 cacheUsage.add(result.metrics);
                 // 토큰 상한을 호출 직후 즉시 검사 — 큰 도구 결과로 컨텍스트가 부풀어
-                // 한도를 넘겼을 때 다음 턴까지 기다리지 않고 바로 중단(runaway 방어 강화). 마무리 턴의 답은 받는다(turn-gate).
-                const overLimit = pastLimitAfterTurn(totalTokens, budgetTokens(), !!finalTurnReason);
+                // 한도를 넘겼을 때 다음 턴까지 기다리지 않고 바로 중단(runaway 방어 강화). 마무리 턴과 그보다 먼저 준 산출 턴의 답은 받는다(turn-gate).
+                const overLimit = pastLimitAfterTurn(totalTokens, budgetTokens(), !!finalTurnReason || gate.beforeFinal);
 
                 // 도구 호출 정리(마무리 턴 차단·텍스트 도구 호출 승격·id 정리) — agent-task/turn-response.
                 const screened = await normalizeTurnToolCalls({ result, finalTurnReason, taskId, userId: String(userId), turn, conversation, stepNumber, emitStep, sharedBrowser: !!taskRuntime?.usesSharedBrowser });
@@ -474,7 +474,8 @@ export class AgentTaskService {
                 if (!hasToolCalls) {
                     // 계획만 쓰고 멈춘 첫 턴(산출물 없음)은 1회, 이후 턴의 "이제 ~하겠습니다"식 행동 예고는 상한까지 재촉하고 계속한다.
                     // 수행 불가 선언(마커)은 재촉하지 않고 관문으로 보낸다 — 판정은 agent-task/turn-stall.
-                    const stall = pickNoToolNudge({ firstTurn: turn === startTurn && isFirstModelTurn(conversation), content: stepContent, artifactCount: extracted!.artifacts.length,
+                    // 상한을 넘긴 턴의 답은 재촉하지 않는다 — 다시 부를 수 없어 재촉하면 답만 잃는다.
+                    const stall = overLimit ? null : pickNoToolNudge({ firstTurn: turn === startTurn && isFirstModelTurn(conversation), content: stepContent, artifactCount: extracted!.artifacts.length,
                         canAct: !finalTurnReason && turn < turnCeiling - 1, stallNudges });
                     if (stall) {
                         if (stall.note) { stallNudges++; await db.addAgentTaskStep({ taskId, stepNumber: stepNumber++, stepType: 'retry', content: stall.note, planStepIndex: planIdx() }); }
@@ -525,12 +526,13 @@ export class AgentTaskService {
                 // terminate 도구 호출 — 깔끔한 완료 시그널(max_turns 소진 아님).
                 // 종전엔 이 경로가 판정 없이 바로 completed 였다(빈 terminate 로 산출물 0 완료가
                 // 라이브 재현). 최종 답변 경로와 같은 관문을 지나게 한다(091).
-                if (terminated) {
+                // 상한을 넘긴 산출 턴은 함께 온 본문이 충분하면 그것으로 끝낸다(turn-gate).
+                if (terminated || (overLimit && endsAfterTools(result.content))) {
                     checkExecution();
                     const fin = await finalizeTask({
-                        taskId, goal, userId: String(userId), path: 'terminate',
+                        taskId, goal, userId: String(userId), path: terminated ? 'terminate' : 'final_answer',
                         rawContent: result.content ?? '', terminateSummary,
-                        taskRuntime, sandboxCfg, usedTools, conversation, toolEvidence: buildJudgeToolEvidence(conversation), turn, stepNumber, verifyRetries, hold: verifyHold,
+                        taskRuntime, sandboxCfg, usedTools, conversation, toolEvidence: buildJudgeToolEvidence(conversation), turn, stepNumber, verifyRetries: overLimit ? VERIFY_RETRIES_SPENT : verifyRetries, hold: verifyHold,
                         signal: callSignal, update, emitStep,
                     });
                     stepNumber = fin.stepNumber;

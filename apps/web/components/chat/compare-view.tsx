@@ -67,7 +67,7 @@ function LaneMessages({ lane }: { lane: CompareLane }) {
   if (lane.messages.length === 0) {
     return (
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
-        <p className="text-center text-xs text-faint">{t("emptyPane")}</p>
+        <p className="text-center text-xs text-muted">{t("emptyPane")}</p>
       </div>
     );
   }

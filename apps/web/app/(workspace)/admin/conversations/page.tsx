@@ -534,7 +534,7 @@ export default function AdminConversationsPage() {
               </div>
               <button
                 onClick={() => setDetail(null)}
-                className="shrink-0 text-faint hover:text-fg"
+                className="shrink-0 text-muted hover:text-fg"
                 aria-label={t("detail.close")}
               >
                 <X className="h-4 w-4" />
@@ -578,7 +578,7 @@ export default function AdminConversationsPage() {
               </div>
               <button
                 onClick={() => setResearchDetail(null)}
-                className="shrink-0 text-faint hover:text-fg"
+                className="shrink-0 text-muted hover:text-fg"
                 aria-label={t("detail.close")}
               >
                 <X className="h-4 w-4" />

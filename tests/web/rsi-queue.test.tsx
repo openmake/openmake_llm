@@ -75,7 +75,7 @@ test('후보 큐: 로딩 → 빈 상태', async () => {
   const gate = new Promise<void>((r) => { release = r; });
   const v = await mountQueue({ [`GET ${BASE}/candidates`]: async () => { await gate; return ok(queue([])); } });
   try {
-    assert.match(v.window.document.querySelector('[role="status"]')!.textContent!, new RegExp(t.state.loading));
+    assert.match(v.window.document.querySelector('section [role="status"]')!.textContent!, new RegExp(t.state.loading));
     release();
     await v.until(() => v.text().includes(t.queue.empty), '빈 상태');
     assert.ok(v.window.document.querySelector('[role="alert"]') === null);

@@ -92,6 +92,31 @@ it('이미지만 첨부한 파일 제작 요청은 모델을 부르지 않고 �
     expect(r.streamed).toBe(r.content);
 });
 
+describe('이미지와 긴 지시문', () => {
+    const LONG = ['이번 주일 예배에서 쓸 자료입니다.', '첨부한 악보로 16:9 PowerPoint(.pptx)를 만들어 줘.', '', '[구성]', ...Array.from({ length: 30 }, (_, i) => `- ${i + 1}번째 단의 음표와 가사를 그대로 옮긴다.`), '', '사용자가 바로 편집할 수 있어야 한다.', '읽지 못한 마디가 있으면 알려 줘.'].join('\n');
+
+    it('평범한 줄이 섞여 있어도 모델을 부르지 않고 글 그대로 맡긴다', async () => {
+        const r = await chat({ message: LONG, attachments: { images: [IMAGE] } });
+        expect(r.calls).toHaveLength(0);
+        expect(mockRunOrchestrationTool.mock.calls[0][0]).toMatchObject({ args: { goal: LONG }, attachments: { images: [IMAGE] } });
+        expect(r.content).toContain('/agent-tasks?task=task-1');
+    });
+
+    it('승인 방식은 사용자가 고른 그대로 넘긴다 — 고르지 않았으면 서버 기본값에 맡기고 자동 승인을 지어내지 않는다', async () => {
+        await chat({ message: LONG, attachments: { images: [IMAGE] }, taskApprovalPolicy: 'manual' as never });
+        expect(mockRunOrchestrationTool.mock.calls[0][0].approval).toEqual({ chosen: 'manual', typedGoal: true });
+        mockRunOrchestrationTool.mockClear();
+        await chat({ message: LONG, attachments: { images: [IMAGE] } });
+        expect(mockRunOrchestrationTool.mock.calls[0][0]).not.toHaveProperty('approval');
+    });
+
+    it.each(['이 악보 무슨 조야?', '첨부한 pptx 파일을 설명해 줘', '첨부한 악보로 pptx 파일을 만들어 줘. 아니다, 그냥 조표만 알려 줘.'])('질문·설명·거둔 부탁은 채팅이 답한다 — %s', async (message) => {
+        const r = await chat({ message, attachments: { images: [IMAGE] } }, { replies: ['채팅 답변'] });
+        expect(r.content).toBe('채팅 답변');
+        expect(mockRunOrchestrationTool).not.toHaveBeenCalled();
+    });
+});
+
 it.each(['ko', 'en'])('답변의 승인 대기 문구는 작업 카드 배지와 같다(%s)', (lang) => {
     const answer = getDelegatedAnswer({ taskId: 'task-1', goal: MAKE_PPTX, status: 'started', attachments: [], needsApproval: true }, lang);
     expect(answer).toContain(`"${cardLabel(lang)}"`);
@@ -109,7 +134,7 @@ it('답변은 맡긴 일·상태·할 일만 적는다 — 승인이 필요하�
 
 it('채팅 화면에 작업이 시작됐음을 알리고, REST 응답에 실을 작업도 남긴다', async () => {
     const r = await chat({ message: MAKE_PPTX, attachments: { images: [IMAGE] } });
-    expect(r.events).toContainEqual({ type: 'agent_task_started', message: '', metadata: { taskId: 'task-1', goal: MAKE_PPTX, status: 'started' } });
+    expect(r.events).toContainEqual({ type: 'agent_task_started', message: '', metadata: { taskId: 'task-1', goal: MAKE_PPTX, status: 'started', autoDelegated: 'file' } });
     expect(r.delegatedTasks).toHaveLength(1);
 });
 
@@ -177,6 +202,17 @@ it('모델이 글을 내보낸 뒤 위임이 실패했으면 되돌아가지 않
     const r = await chat({ message: '위 내용을 엑셀 파일로 만들어줘', history: HISTORY }, { replies: [{ goal: '매출을 xlsx 로', says: '맡길게요.' }, '지금은 맡기지 못했어요'] });
     expect(r.error).toBeUndefined();
     expect(r.content).toContain('지금은 맡기지 못했어요');
+});
+
+it('서버가 사용자의 글을 그대로 맡긴 작업에만 autoDelegated 를 싣는다 — 모델이 목표를 쓴 작업에는 "채팅으로 다시 보내기" 를 보이지 않는다', async () => {
+    const markOf = async (...args: Parameters<typeof chat>): Promise<unknown> =>
+        (await chat(...args)).events.filter((e) => e.type === 'agent_task_started').map((e) => e.metadata?.autoDelegated);
+    expect(await markOf({ message: MAKE_PPTX, attachments: { images: [IMAGE] } })).toEqual(['file']);
+    // 첨부가 없어도 같은 값이다 — 웹은 이 값일 때만 단추를 그린다
+    expect(await markOf({ message: '행성 여덟 개의 이름을 엑셀 파일로 만들어줘' })).toEqual(['file']);
+    expect(await markOf({ message: '파일 분석해서 정리한 다음 파일로 저장해둬' }, { replies: [{ goal: '분석' }] })).toEqual([undefined]);
+    // 앞 대화를 가리키면 확정한 위임이어도 목표는 모델이 쓴다
+    expect(await markOf({ message: '위 내용을 엑셀 파일로 만들어줘', history: HISTORY }, { replies: [{ goal: '매출을 xlsx 로' }] })).toEqual([undefined]);
 });
 
 describe('작업 카드를 그리지 않는 클라이언트(iOS·REST·디스코드)', () => {

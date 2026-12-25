@@ -111,7 +111,7 @@ export function ArtifactDetailModal({
         <div className="flex items-center gap-3 border-b border-border px-4 py-3">
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-sm font-medium text-fg">{target.title}</h2>
-            <span className="font-mono text-[11px] text-faint">
+            <span className="font-mono text-[11px] text-muted">
               {target.kind}
               {target.lang ? `·${target.lang}` : ""}
             </span>

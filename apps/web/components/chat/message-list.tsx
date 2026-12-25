@@ -589,12 +589,12 @@ function AgentTaskCard({ task, approvals, taskId }: { task: AgentTaskState; appr
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-3">
               <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${pct}%` }} />
             </div>
-            <span className="shrink-0 font-mono text-[11px] tabular-nums text-faint">{pct}% · {t("agentTask.turn", { turn: task.currentTurn ?? 0 })}</span>
+            <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted">{pct}% · {t("agentTask.turn", { turn: task.currentTurn ?? 0 })}</span>
           </div>
         )}
         {/* 현재 단계(4-5 실시간 스트림) — 실행 중일 때 방금 수행한 스텝을 라이브 표시. */}
         {showProgress && task.lastStep && (
-          <p className="truncate font-mono text-[11px] text-faint">
+          <p className="truncate font-mono text-[11px] text-muted">
             {task.lastStep.toolName
               ? <><Wrench className="mr-1 inline h-3 w-3 align-[-1px]" />{task.lastStep.toolName}</>
               : <><Pencil className="mr-1 inline h-3 w-3 align-[-1px]" />{stepName(task.lastStep.stepType)}</>}
@@ -713,7 +713,7 @@ function OrchestratorProgressBanner() {
           <LoaderCircle className="h-3.5 w-3.5 animate-spin text-accent" />
           {t(`orchestrator.phase.${op.phase}`)}
           {op.tasks.length > 0 && (
-            <span className="text-faint">· {t("orchestrator.tasksCount", { count: op.tasks.length })}</span>
+            <span className="text-muted">· {t("orchestrator.tasksCount", { count: op.tasks.length })}</span>
           )}
         </div>
         {op.detail && <p className="mb-1.5 text-xs text-muted">{op.detail}</p>}
@@ -735,14 +735,14 @@ function OrchestratorProgressBanner() {
                 ) : task.summary ? (
                   <span className="truncate text-muted">{task.summary}</span>
                 ) : task.instruction ? (
-                  <span className="truncate text-faint">{task.instruction}</span>
+                  <span className="truncate text-muted">{task.instruction}</span>
                 ) : null}
                 {task.model && <ServedModelBadge model={task.model} kind="task" />}
                 {typeof task.ms === "number" && task.status !== "running" && task.status !== "pending" && (
-                  <span className="ml-auto shrink-0 font-mono text-[11px] text-faint">{(task.ms / 1000).toFixed(1)}s</span>
+                  <span className="ml-auto shrink-0 font-mono text-[11px] text-muted">{(task.ms / 1000).toFixed(1)}s</span>
                 )}
                 {task.status === "running" && typeof task.startedAt === "number" && (
-                  <span className="ml-auto shrink-0 font-mono text-[11px] text-faint" aria-hidden>{formatElapsed(now - task.startedAt)}</span>
+                  <span className="ml-auto shrink-0 font-mono text-[11px] text-muted" aria-hidden>{formatElapsed(now - task.startedAt)}</span>
                 )}
               </li>
               );
@@ -887,7 +887,8 @@ function FeedbackButtons({ messageId, initial }: { messageId: string; initial?: 
           "rounded-md p-1 transition",
           on ? "text-accent" : "text-muted",
           !sent && "hover:bg-surface-2 hover:text-fg",
-          sent && "cursor-default",
+          // 보낸 쪽은 눌린 채로 또렷하게, 고르지 않은 쪽은 이제 누를 수 없다
+          sent && (on ? "cursor-default" : "opacity-40"),
         )}
       >
         <Icon className="h-3.5 w-3.5" fill={on ? "currentColor" : "none"} />

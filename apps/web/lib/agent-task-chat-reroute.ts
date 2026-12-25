@@ -3,10 +3,12 @@
  * @description 문구를 보고 자동 위임한 에이전트 작업을 "채팅으로 다시 보내기"(2026-12-06).
  *
  * 컴포저는 "조사해서 보고서로"(lib/report-task-intent)·첨부 + 파일 가공(lib/file-task-intent) 문장을
- * 토글 없이 에이전트 작업으로 보낸다. 그 카드(AgentTaskState.autoDelegated)의 버튼을 누르면:
+ * 토글 없이 에이전트 작업으로 보낸다. 채팅으로 보낸 문서 파일 제작 요청은 서버가 맡기기도 한다(autoDelegated: document).
+ * 그 카드(AgentTaskState.autoDelegated)의 버튼을 누르면:
  *  1. 끝나지 않은 작업(대기·실행 중·승인 대기·주차)은 먼저 취소한다 — 취소하지 못하면 채팅으로 보내지 않는다(둘이 함께 돌지 않게).
  *     실패·취소로 끝난 작업은 취소 없이 보낸다. 완료된 작업엔 버튼을 그리지 않는다(결과가 있는 카드를 지우지 않게).
- *  2. 그 작업의 사용자 말풍선과 카드를 걷고 같은 문장(파일 위임이면 같은 첨부)을 sendChat 으로 보낸다 — sendChat 이
+ *  2. 그 작업의 사용자 말풍선과 카드(서버가 맡겼으면 그 사이의 "맡겼다" 는 답변도 — 남기면 서버가 이미 맡긴 턴으로 읽는다)를 걷고
+ *     같은 문장(첨부가 있었으면 같은 첨부)을 sendChat 으로 보낸다 — sendChat 이
  *     말풍선을 다시 붙이므로 하나만 남는다. 컴포저 submit() 의 자동 위임 판정을 거치지 않아 다시 위임되지 않는다.
  *  3. 보내지 못하면(소켓이 열려 있지 않음 등) 걷은 말풍선·카드를 되돌리고 카드가 까닭을 보인다(작업은 이미 취소됐으니 다시 누르면 바로 보낸다).
  * 소켓은 Composer 만 가지므로 처리는 Composer 가 부르고(store.chatReroute 요청), 카드(MessageList)는 요청·상태만 본다.
@@ -97,7 +99,9 @@ export async function rerouteTaskToChat(taskId: string, send: RerouteSend): Prom
   for (let i = cardIndex - 1; i >= 0; i--) {
     if (before[i].role === "user" && before[i].content === goal) { userIndex = i; break; }
   }
-  const without = before.filter((_, i) => i !== cardIndex && i !== userIndex);
+  // 서버가 맡긴 작업은 카드가 그 턴의 답변 바로 아래에 열린다 — 사용자 말풍선과 카드 사이가 모두 그 턴의 답변·안내다
+  const answered = card.agentTask!.autoDelegated === "document" && userIndex >= 0;
+  const without = before.filter((m, i) => i !== cardIndex && i !== userIndex && !(answered && i > userIndex && i < cardIndex && !m.taskId));
   store().setChatHistory(() => without);
   const attachments = card.rerouteAttachments;
   const sent = send(

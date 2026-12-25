@@ -27,7 +27,7 @@ html[data-astryx-theme="neutral"] {
   --color-text-accent: var(--accent);
   --color-icon-accent: var(--accent);
   --color-on-accent: var(--accent-fg);
-  /* 색 — 글자·아이콘 (faint 는 비활성에만 — 글자 대비 미달) */
+  /* 색 — 글자·아이콘 (faint 글자는 배경·카드 위에만) */
   --color-text-primary: var(--fg);
   --color-text-secondary: var(--muted);
   --color-text-disabled: var(--faint);
@@ -113,7 +113,7 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   --fg: #14161a;
   --fg-2: #3b424c;
   --muted: #5c6470;
-  --faint: #949ba6;
+  --faint: #6a727f; /* 아이콘에만 쓴다 — 글자는 muted. 배경·카드 위 4.57 · 4.85 */
   --border: #e1e4ea;
   --border-strong: #d5d9e0;
 
@@ -128,11 +128,11 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   --second-fg: #ffffff;
   --second-soft: #e0f5f8;
 
-  --success: #149a6b;
+  --success: #107c56; /* 상태색은 글자로도 쓴다 — 제 옅은 바탕과 surface-2 위에서도 4.5 이상 */
   --success-soft: #e2f5ee;
-  --warn: #b5730a;
+  --warn: #986108;
   --warn-soft: #fbefd8;
-  --danger: #d5392f;
+  --danger: #c53128;
   --danger-fg: #ffffff;
   --danger-soft: #fbe6e4;
 
@@ -217,7 +217,7 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   --fg: #e7eaef;
   --fg-2: #b5bcc7;
   --muted: #8b93a0;
-  --faint: #616977;
+  --faint: #768090; /* 아이콘에만 쓴다. 배경·카드 위 4.80 · 4.58 */
   --border: #262b33;
   --border-strong: #343a45;
 
@@ -258,7 +258,7 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   /* v2 — 다크는 그림자 대신 1px 안쪽 하이라이트로 층을 만든다 */
   --border-control: #6b7380;
   --canvas: #111419; /* bg(#0d0f13)와 surface(#12151a) 사이, surface 쪽 */
-  --code-block-bg: #0a0c10; /* 시안 .x-code 다크 — 캔버스보다 한 단계 깊게. 코드 글자 대비가 오른다(주석 faint 3.05 → 3.54, 나머지 5.77 이상) */
+  --code-block-bg: #0a0c10; /* 시안 .x-code 다크 — 캔버스보다 한 단계 깊게. 코드 글자 대비가 오른다(주석 5.46 → 6.32, 나머지 5.77 이상) */
   --sh-float: 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.04),
     0 14px 36px -10px rgba(0, 0, 0, 0.7);
   --sh-pop: 0 0 0 1px rgba(255, 255, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.05),
@@ -410,6 +410,11 @@ h4 {
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;
   }
+  /* 꺼진 것은 색이나 흐림만으로 알리지 않는다 — 가리키면 모양도 바뀐다 */
+  :disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
   @media (forced-colors: active) {
     * {
       scrollbar-color: auto;
@@ -533,15 +538,6 @@ h4 {
   }
 }
 
-/* 모노 라벨 (uppercase 메타·섹션 킥커) — 기준안 label 규격 */
-.label-mono {
-  font-family: var(--mono);
-  font-size: 0.6875rem;
-  letter-spacing: var(--ls-label);
-  text-transform: uppercase;
-  color: var(--faint);
-}
-
 /* 고른 글 — 옅은 채움은 어느 농도로도 바탕과 3:1, 글자와 4.5:1 을 함께 채우지 못한다. 강조색을 그대로 칠하고 글자색도 바꾼다(링크·흐린 글자도 같은 색으로 읽힌다) */
 ::selection {
   background: var(--accent);
@@ -595,7 +591,7 @@ h4 {
 /* 코드 하이라이트 (rehype-highlight / highlight.js) — Instrument 토큰 기반, 라이트/다크 자동 */
 .hljs-comment,
 .hljs-quote {
-  color: var(--faint);
+  color: var(--muted);
   font-style: italic;
 }
 .hljs-keyword,

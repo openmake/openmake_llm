@@ -229,7 +229,7 @@ export function McpInstancesPanel({ servers }: { servers: Array<{ id: string; na
           {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
           {t("refresh")}
         </Button>
-        <span className="ml-auto text-xs text-faint">{t("autoRefresh")}</span>
+        <span className="ml-auto text-xs text-muted">{t("autoRefresh")}</span>
       </div>
 
       {notice && (
@@ -254,7 +254,7 @@ export function McpInstancesPanel({ servers }: { servers: Array<{ id: string; na
         </div>
       )}
       {metrics?.lastErrorMessage && (
-        <p className="text-xs text-faint">
+        <p className="text-xs text-muted">
           {t("lastError", {
             at: fmtDateTime(metrics.lastErrorAt),
             message: metrics.lastErrorMessage,
@@ -297,7 +297,7 @@ export function McpInstancesPanel({ servers }: { servers: Array<{ id: string; na
                   <Td className="max-w-[280px]">
                     {i.last_error
                       ? <InstanceNote status={i.status} note={i.last_error} label={(key) => t(key)} />
-                      : <span className="text-faint">—</span>}
+                      : <span className="text-muted">—</span>}
                   </Td>
                 </tr>
               ))

@@ -56,7 +56,7 @@ function SpaceCard({ space }: { space: KnowledgeSpaceSummary }) {
             <MessageSquare className="h-3.5 w-3.5" />
             {t("card.conversations", { count: space.conversationCount })}
           </span>
-          {last && <span className="text-faint">{t("card.lastUsed", { date: last.toLocaleDateString() })}</span>}
+          {last && <span className="text-muted">{t("card.lastUsed", { date: last.toLocaleDateString() })}</span>}
         </div>
         {(space.processingCount > 0 || space.failedCount > 0 || embeddingIssue) && (
           <div className="mt-2 flex flex-wrap gap-1.5">

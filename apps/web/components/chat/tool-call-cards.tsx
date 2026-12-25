@@ -91,7 +91,7 @@ export function ToolCallCards({ calls, sources = [] }: { calls: readonly ToolCal
 function ToolCallBlock({ title, body, danger }: { title: string; body: string; danger?: boolean }) {
   return (
     <div>
-      <p className="mb-0.5 text-[10px] font-medium uppercase tracking-wide text-faint">{title}</p>
+      <p className="mb-0.5 text-[10px] font-medium uppercase tracking-wide text-muted">{title}</p>
       <pre className={cn("max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-3 px-2 py-1 font-mono text-[11px]", danger ? "text-danger" : "text-fg-2")}>
         {body}
       </pre>

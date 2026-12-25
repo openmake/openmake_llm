@@ -66,7 +66,7 @@ function Modal({ onClose, children }: { onClose: () => void; children: React.Rea
       >
         <button
           onClick={onClose}
-          className="absolute right-4 top-4 text-faint hover:text-fg"
+          className="absolute right-4 top-4 text-muted hover:text-fg"
           aria-label={t("close")}
         >
           <X className="h-4 w-4" />

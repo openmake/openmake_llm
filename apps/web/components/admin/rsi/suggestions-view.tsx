@@ -17,6 +17,7 @@ import {
 import { notify } from "@/lib/toast";
 import { DecideButton, DecidingNote, useRereadWhileDeciding } from "./deciding";
 import { candidateHref } from "./candidate-queue";
+import { FilteredCount, FocusKeeper } from "./focus-keeper";
 import { Actor, CandidateStatusBadge, ReasonDialog, RsiEmpty, RsiQuery, ScopeLabel, UntrustedText, useRefusalText, useRsiFormat } from "./rsi-ui";
 
 const OPEN = "open";
@@ -36,7 +37,9 @@ interface Asking {
 type Ask = (asking: Asking) => void;
 
 /** 목록과 결정 — 두 보기가 함께 쓴다 */
-function Decisions({ status, onStatus, query, statuses, empty, emptyFiltered, onDecided, children }: {
+function Decisions({ label: name, status, onStatus, query, statuses, empty, emptyFiltered, onDecided, children }: {
+  /** 목록의 이름 */
+  label: string;
   status: string;
   onStatus: (status: string) => void;
   query: UseQueryResult<RsiSuggestionList | null>;
@@ -75,11 +78,14 @@ function Decisions({ status, onStatus, query, statuses, empty, emptyFiltered, on
         {RSI_SUGGESTION_STATUSES.map((s) => <option key={s} value={s}>{label(statuses, s)}</option>)}
         <option value="">{t("queue.allStatuses")}</option>
       </NativeSelect>
-      <RsiQuery query={query}>
-        {({ suggestions }) => suggestions.length === 0
-          ? <RsiEmpty title={status === OPEN ? empty : emptyFiltered} />
-          : <>{suggestions.map((s) => children(s, setAsking, asking !== null))}</>}
-      </RsiQuery>
+      <FilteredCount filter={status} query={query} count={({ suggestions }) => suggestions.length} />
+      <FocusKeeper as="section" label={name} className="space-y-4">
+        <RsiQuery query={query}>
+          {({ suggestions }) => suggestions.length === 0
+            ? <RsiEmpty title={status === OPEN ? empty : emptyFiltered} />
+            : <>{suggestions.map((s) => children(s, setAsking, asking !== null))}</>}
+        </RsiQuery>
+      </FocusKeeper>
       {asking && (
         <ReasonDialog target={`suggestion:${asking.id}`} title={asking.title} description={asking.description} confirmLabel={asking.title} danger={asking.danger} onClose={() => setAsking(null)} onConfirm={decide} />
       )}
@@ -146,7 +152,7 @@ export function SuggestionsView() {
           {t("suggestions.merged")} <Link href={candidateHref(created)} className="font-medium text-accent hover:underline">{t("actions.openNext", { id: created })}</Link>
         </p>
       )}
-      <Decisions status={status} onStatus={setStatus} query={query} statuses="suggestions.statuses" empty={t("suggestions.empty")} emptyFiltered={t("suggestions.emptyFiltered")}
+      <Decisions label={t("views.suggestions")} status={status} onStatus={setStatus} query={query} statuses="suggestions.statuses" empty={t("suggestions.empty")} emptyFiltered={t("suggestions.emptyFiltered")}
         onDecided={(outcome) => setCreated(outcome?.result_candidate_id ?? null)}>
         {(s, ask, asking) => <GuidanceSuggestion key={s.id} item={s} idleDays={query.data?.idle_days} ask={ask} asking={asking} />}
       </Decisions>
@@ -162,15 +168,16 @@ function GuidanceSuggestion({ item: s, idleDays, ask, asking }: { item: RsiSugge
     title: t("suggestions.demote", { id: m.candidate_id }), done: t("suggestions.demoteDone"),
     description: <><p>{t("suggestions.demoteConfirm")}</p><UntrustedText text={m.content} className={`block ${GUIDANCE_TEXT}`} /></>,
   });
-  // 여기서 강등한 지침은 거부 원장에 남지 않게 `expired` 로 닫힌다. 닫힌 것이 하나뿐이면 그것이 강등한 쪽이다
+  // 여기서 강등한 지침은 거부 원장에 남지 않게 `expired` 로 닫힌다. 서버가 어느 쪽인지 적지 않았으면, 닫힌 것이 하나뿐일 때 그것이 강등한 쪽이다
   const closed = s.status === "accepted" && s.kind !== "merge" ? s.members.filter((m) => m.status === "expired") : [];
+  const demoted = s.retired_candidate_id ?? (closed.length === 1 ? closed[0].candidate_id : null);
   const members = (
     <ul className={s.kind === "conflict" ? "grid gap-3 md:grid-cols-2" : "space-y-3"}>
       {s.members.map((m) => (
         <li key={m.candidate_id} data-member={m.candidate_id} className="flex min-w-0 flex-col rounded-md border border-border px-3 py-2.5">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <Link href={candidateHref(m.candidate_id)} className="font-medium text-accent hover:underline">#{m.candidate_id}</Link>
-            <CandidateStatusBadge status={closed.length === 1 && closed[0] === m ? "demoted" : m.status} />
+            <CandidateStatusBadge status={m.candidate_id === demoted ? "demoted" : m.status} />
             <span className="text-muted">{label("kinds", m.kind)}</span>
             {m.target && <UntrustedText text={m.target} className="break-all font-mono text-muted" />}
             {!s.scope && <ScopeLabel scope={m.scope} />}
@@ -233,7 +240,7 @@ export function IssueDraftsView() {
   return (
     <div className="space-y-4">
       <p className="text-sm text-fg-2">{t("issues.help")}</p>
-      <Decisions status={status} onStatus={setStatus} query={query} statuses="issues.statuses" empty={t("issues.empty")} emptyFiltered={t("issues.emptyFiltered")}>
+      <Decisions label={t("views.issues")} status={status} onStatus={setStatus} query={query} statuses="issues.statuses" empty={t("issues.empty")} emptyFiltered={t("issues.emptyFiltered")}>
         {(s, ask, asking) => <IssueDraft key={s.id} item={s} ask={ask} asking={asking} />}
       </Decisions>
     </div>
