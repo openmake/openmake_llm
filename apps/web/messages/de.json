@@ -5680,6 +5680,7 @@
     "disabled": "Von der Administration deaktiviert",
     "license": "Durch die Lizenz gesperrt",
     "not_served": "Nicht auf dem Server",
-    "unreachable": "Keine Antwort"
+    "unreachable": "Keine Antwort",
+    "unsupported_kind": "Nicht zuweisbarer Modelltyp"
   }
 }

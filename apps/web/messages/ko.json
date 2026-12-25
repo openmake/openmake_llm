@@ -5680,6 +5680,7 @@
     "disabled": "관리자가 꺼 둠",
     "license": "라이선스로 막힘",
     "not_served": "서버에 없음",
-    "unreachable": "응답 없음"
+    "unreachable": "응답 없음",
+    "unsupported_kind": "배정할 수 없는 종류"
   }
 }
