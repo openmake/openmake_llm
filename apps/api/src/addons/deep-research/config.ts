@@ -176,6 +176,8 @@ export const RESEARCH_CONTEXT = {
     MCP_TOOL_BUDGET: parseInt(process.env.RESEARCH_MCP_TOOL_BUDGET || '8', 10),
     /** 1회 수집에서 실행할 도구 호출 상한. RESEARCH_MCP_MAX_CALLS */
     MCP_MAX_CALLS: parseInt(process.env.RESEARCH_MCP_MAX_CALLS || '3', 10),
+    /** 인자가 깨진 도구 호출(출력 절단 등)을 모델에게 돌려주고 다시 받을 횟수 — 0 이면 그 호출만 건너뛴다. RESEARCH_MCP_BROKEN_CALL_RETRIES */
+    MCP_BROKEN_CALL_RETRIES: Math.max(0, parseInt(process.env.RESEARCH_MCP_BROKEN_CALL_RETRIES || '1', 10) || 0),
     /** 수집 턴의 출력 토큰 상한 (도구 호출 인자만 필요). RESEARCH_MCP_MAX_TOKENS */
     MCP_MAX_TOKENS: parseInt(process.env.RESEARCH_MCP_MAX_TOKENS || '1024', 10),
     MCP_MIN_RESULT_CHARS: parseInt(process.env.RESEARCH_MCP_MIN_RESULT_CHARS || '40', 10),
