@@ -130,6 +130,53 @@ describe('Models 응답 계약', () => {
         expect(ids(usable)).not.toContain('local-llm:acestep-v15-xl-turbo');
     });
 
+    test('모델마다의 표시로 거르면 chatOnly·usableOnly 의 목록과 같다', async () => {
+        type Entry = { modelId: string; chatCapable: boolean; roleAssignable: boolean };
+        const list = async (query: Record<string, string>): Promise<Entry[]> =>
+            (await request(app).get('/api/models').query(query).set('x-test-user', 'u1')).body.data.models;
+        geminiKey.enabled = true;
+        LOCAL_ENTRIES.push({ id: 'small-8b', displayName: 'Small 8B', description: '소형', role: 'chat' });
+        try {
+            const all = await list({});
+            expect(all.map((m) => [m.modelId, m.chatCapable, m.roleAssignable])).toEqual([
+                ['local-llm:test-model', true, true], ['local-llm:down-model', true, true], ['local-llm:small-8b', true, false],
+                ['local-llm:bge-m3', false, false], ['local-llm:acestep-v15-xl-turbo', false, false], ['gemini:gemini-2.5-flash', true, true],
+            ]);
+            expect(await list({ chatOnly: '1' })).toEqual(all.filter((m) => m.chatCapable));
+            expect(await list({ usableOnly: '1' })).toEqual(all.filter((m) => m.roleAssignable));
+            expect(await list({ forRoleAssignment: '1', chatOnly: '1' })).toEqual(all.filter((m) => m.roleAssignable));
+        } finally {
+            geminiKey.enabled = false;
+            LOCAL_ENTRIES.pop();
+        }
+    });
+
+    test('fields=basic 은 고르는 데 쓰지 않는 필드만 빼고, 다른 값이면 기본 응답이다', async () => {
+        const models = async (query: Record<string, string>): Promise<Array<Record<string, unknown>>> =>
+            (await request(app).get('/api/models').query(query)).body.data.models;
+        const all = await models({});
+        const basic = await models({ fields: 'basic' });
+        expect(all[0]).toMatchObject({ description: expect.any(String), capabilities: expect.any(Object) });
+        expect(basic).toEqual(all.map(({ description: _d, capabilities: _c, pricing: _p, ...rest }) => rest));
+        expect(basic[1]).toMatchObject({ modelId: 'local-llm:down-model', available: false, unavailableReason: 'probe 실패' });
+        expect(await models({ fields: 'all' })).toEqual(all);
+    });
+
+    test('서버 모델에는 갈래가 실리고, 갈래를 모르는 외부 모델에는 없다', async () => {
+        geminiKey.enabled = true;
+        try {
+            const r = await request(app).get('/api/models').set('x-test-user', 'u1');
+            expectContract('/api/models', 'get', '200', r.body);
+            const kinds = Object.fromEntries((r.body.data.models as Array<{ modelId: string; kind?: string }>).map((m) => [m.modelId, m.kind]));
+            expect(kinds).toEqual({
+                'local-llm:test-model': 'chat', 'local-llm:down-model': 'chat', 'local-llm:bge-m3': 'embedding',
+                'local-llm:acestep-v15-xl-turbo': 'capability', 'gemini:gemini-2.5-flash': undefined,
+            });
+        } finally {
+            geminiKey.enabled = false;
+        }
+    });
+
     test('비인증 → defaultModelSelection 은 auto', async () => {
         const r = await request(app).get('/api/models');
         expect(r.body.data.defaultModelSelection).toEqual({ saved: null, effective: 'default', status: 'auto' });

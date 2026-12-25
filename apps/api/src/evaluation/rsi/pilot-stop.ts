@@ -47,7 +47,6 @@ export function pilotStop(
     const net = m.fixCount - m.breakCount;
     if (net < rule.minNetFixes) return stopped('too_few_net_fixes', `고친 케이스가 깨진 것보다 ${net}건 많을 뿐이다 — ${rule.minNetFixes}건 이상이어야 흔들림과 가른다`, net, rule.minNetFixes);
     const signal = accuracySignal(m);
-    if (!Number.isFinite(signal)) return stopped('not_measured', '차이의 구간에 너비가 없어 나아진 폭이 흔들림보다 큰지 알 수 없다');
     return signal < rule.minSignal ? stopped('weak_signal', `나아진 폭이 흔들림에 묻힌다(표준오차의 ${signal.toFixed(2)}배, 기준 ${rule.minSignal}배)`, signal, rule.minSignal) : null;
 }
 

@@ -4,7 +4,7 @@
 import { ADDRESS, PLAN_ID, PLAN_ID_2, appliedPlan, connection, fail, fastPolling, mcp, mount, ok, readyPlan, skill, type Call, type View } from './install-harness';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import React from 'react';
+import React, { act } from 'react';
 import ko from '../../apps/web/messages/ko.json';
 import en from '../../apps/web/messages/en.json';
 import ja from '../../apps/web/messages/ja.json';
@@ -14,6 +14,10 @@ import { InstallDialog } from '../../apps/web/components/install/install-dialog'
 import { InstallFlow } from '../../apps/web/components/install/install-flow';
 import { InstallPage } from '../../apps/web/components/install/install-page';
 import type { ReadyPlan } from '../../apps/web/lib/install-plan';
+import { useAppStore } from '../../apps/web/lib/store';
+
+// 설치 페이지는 로그인한 사용자에게만 흐름을 보인다
+useAppStore.setState({ auth: { currentUser: { id: 'u1', email: 'name@example.com', name: '유저', role: 'user' }, isGuestMode: false } });
 
 const m = ko.install;
 const PLANS = '/api/install/plans';
@@ -454,6 +458,18 @@ test('만료된 계획을 열면 사유를 보이고 처음으로 돌아갈 수 
     assert.ok(areaOf(v));
     assert.equal(v.window.location.pathname, '/install');
   } finally { await v.cleanup(); }
+});
+
+test('설치 페이지: 로그인 확인이 끝나기 전에는 로그인하라고 하지 않는다', async () => {
+  const before = useAppStore.getState().auth;
+  useAppStore.setState({ auth: { currentUser: null, isGuestMode: true } });
+  const v = await mount(<InstallPage initialAddress={ADDRESS} />, {}, { authResolved: false });
+  try {
+    assert.equal(areaOf(v).value, ADDRESS);
+    assert.ok(!v.text().includes(m.signInFirst));
+    await act(async () => { useAppStore.getState().setAuthResolved(true); });
+    assert.ok(v.text().includes(m.signInFirst));
+  } finally { await v.cleanup(); useAppStore.setState({ auth: before }); }
 });
 
 test('설치 페이지: 계획이 만들어지면 주소창이 그 계획을 가리키고, 주소는 채우기만 한다', async () => {

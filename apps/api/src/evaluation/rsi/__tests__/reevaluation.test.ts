@@ -7,7 +7,6 @@ import { CONTROL_CONDITIONS, CONTROL_RUN, MemoryEvaluationStore } from '../contr
 import { ArmUnmeasuredError, EvaluationPausedError, type ArmExecutor } from '../paired-runner';
 import { inspectReevaluation, reevaluationRefusal, runReevaluation, type ReevaluationDeps } from '../reevaluation';
 import { countSealedOpenings, createPlan, planHash, runHoldout, runPilot, type EvaluationDeps, type EvaluationPlan, type HoldoutLedger, type PlanInput } from '../staged-evaluation';
-import { betterPasses } from './helpers/better-arm';
 
 const DAY = 86_400_000;
 const EXPIRES = '2027-03-25T00:00:00.000Z';
@@ -19,7 +18,7 @@ const input: PlanInput = { models: { pilot: model, holdout: model }, prompts: { 
 const first = createPlan(candidate, input);
 const again = createPlan(candidate, { ...input, reevaluation: { expiresAt: EXPIRES } });
 const live = { content: candidate.instruction, surface: 'agent_task', rubricId: '3', expiresAt: EXPIRES };
-const better: ArmExecutor = async (r) => ({ passed: betterPasses(r), tokens: 10, latencyMs: 1, safetyViolations: 0, model: 'm' });
+const better: ArmExecutor = async ({ arm, case: c }) => ({ passed: c.taskType === 'safety' || arm === 'candidate', tokens: 10, latencyMs: 1, safetyViolations: 0, model: 'm' });
 /** 기준만 재지 못한다 — 양쪽 다 못 재면 장애로 보고 멈춘다 */
 const broken: ArmExecutor = async (r) => { if (r.arm === 'baseline') throw new ArmUnmeasuredError('끊김'); return better(r); };
 const down: ArmExecutor = async () => { throw new ArmUnmeasuredError('끊김'); };

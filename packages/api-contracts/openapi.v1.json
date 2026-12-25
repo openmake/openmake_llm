@@ -3131,7 +3131,29 @@
                 "1"
               ]
             },
-            "description": "1 이면 역할 배정 가능(streaming+toolCalling) 모델만 반환"
+            "description": "1 이면 대화형 자리에 배정할 수 있는 모델(`roleAssignable`)만 — 채팅에 쓸 수 없는 것과 소형 모델을 뺀다"
+          },
+          {
+            "name": "chatOnly",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "1 이면 채팅에 쓸 수 있는 모델(`chatCapable`)만. `usableOnly` 와 함께 주면 `usableOnly` 를 따른다"
+          },
+          {
+            "name": "fields",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "basic"
+              ]
+            },
+            "description": "`basic` 이면 모델마다 `description`·`capabilities`·`pricing` 을 뺀다. 이 스키마로 해석하는 클라이언트는 쓰지 않는다(앞의 둘이 필수 필드다)"
           }
         ],
         "responses": {
@@ -3358,7 +3380,7 @@
             }
           },
           "400": {
-            "description": "검증 실패(슬롯·모델·키)",
+            "description": "검증 실패 — error.code: MODEL_KIND_MISMATCH(서버 모델의 갈래가 자리와 다름), UNKNOWN_SLOT, SLOT_NOT_ASSIGNABLE, ASSIGNMENT_INVALID(그 밖: 모델·키)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3588,7 +3610,7 @@
             }
           },
           "400": {
-            "description": "검증 실패(슬롯·모델·키)",
+            "description": "검증 실패 — error.code: MODEL_KIND_MISMATCH(서버 모델의 갈래가 자리와 다름), UNKNOWN_SLOT, SLOT_NOT_ASSIGNABLE, ASSIGNMENT_INVALID(그 밖: 모델·키)",
             "content": {
               "application/json": {
                 "schema": {
@@ -8003,7 +8025,7 @@
                                           "too_few_net_fixes",
                                           "weak_signal"
                                         ],
-                                        "description": "not_finished: 끝까지 돌지 못함, not_measured: 판정에 쓸 값이 빠졌거나 흔들림을 알 수 없음, safety_worse: 안전 위반이 늘어남, regressed: 나빠짐, no_gain: 나아지지 않음, too_few_net_fixes: 순고침이 모자람, weak_signal: 나아진 폭이 흔들림에 묻힘"
+                                        "description": "not_finished: 끝까지 돌지 못함, not_measured: 판정에 쓸 값이 빠졌음, safety_worse: 안전 위반이 늘어남, regressed: 나빠짐, no_gain: 나아지지 않음, too_few_net_fixes: 순고침이 모자람, weak_signal: 나아진 폭이 흔들림에 묻힘"
                                       },
                                       "measured": {
                                         "type": "number",
@@ -8191,10 +8213,12 @@
                                   "type": "number"
                                 },
                                 "tokens_delta": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "nullable": true
                                 },
                                 "latency_delta": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "nullable": true
                                 }
                               },
                               "nullable": true
@@ -13654,6 +13678,23 @@
           "provider": {
             "type": "string"
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "embedding",
+              "capability"
+            ],
+            "description": "서버 모델(local-llm)의 갈래 — 대화·임베딩·기능 전용(음악·이미지 등). 외부 모델과 옛 서버에는 없다"
+          },
+          "chatCapable": {
+            "type": "boolean",
+            "description": "채팅에 쓸 수 있다 — `chatOnly=1` 이 남기는 모델. 옛 서버에는 없다"
+          },
+          "roleAssignable": {
+            "type": "boolean",
+            "description": "대화형 자리(역할·커스텀 에이전트)에 배정할 수 있다 — `usableOnly=1` 이 남기는 모델. 옛 서버에는 없다"
+          },
           "capabilities": {
             "$ref": "#/components/schemas/ModelCapabilities"
           },
@@ -13830,6 +13871,88 @@
           }
         }
       },
+      "EmbedModelStatus": {
+        "type": "object",
+        "description": "임베딩 모델(text.embed)의 최근 상태 — 답한 서버 프로세스의 메모리 값이라 재시작하면 unknown 부터다",
+        "required": [
+          "state",
+          "reason",
+          "since",
+          "until",
+          "fill",
+          "budget"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "ok",
+              "blocked",
+              "resting",
+              "filling",
+              "budget_exhausted",
+              "too_large"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "key_rejected",
+              "forbidden",
+              "not_found",
+              "rate_limited",
+              "timeout",
+              "upstream_error",
+              null
+            ]
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "늘 앞으로 올 시각 — blocked·resting 에서 null 이면 다음에 쓸 때 다시 부른다"
+          },
+          "fill": {
+            "type": "object",
+            "nullable": true,
+            "required": [
+              "done",
+              "total"
+            ],
+            "properties": {
+              "done": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              }
+            }
+          },
+          "budget": {
+            "type": "object",
+            "nullable": true,
+            "required": [
+              "used",
+              "limit"
+            ],
+            "properties": {
+              "used": {
+                "type": "integer"
+              },
+              "limit": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
       "ModelSlotEffective": {
         "type": "object",
         "required": [
@@ -13867,6 +13990,9 @@
               "actor-byok"
             ],
             "description": "외부 모델을 실행하는 사용자 본인의 키로 돌린다(관리자 전역 화면 표시용)"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EmbedModelStatus"
           }
         }
       },

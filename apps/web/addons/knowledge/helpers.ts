@@ -2,7 +2,7 @@
  * Knowledge add-on(웹) 순수 헬퍼 — 상태·실패코드 → i18n 키 매핑, 크기 표시. 부수효과 없음.
  * 컴포넌트는 useTranslations("knowledge") 로 받은 t 에 이 키를 넣어 문자열을 만든다.
  */
-import type { KnowledgeEmbeddingStatus, KnowledgeSpaceSummary, KnowledgeVersionStatus } from "@openmake/shared-types";
+import type { KnowledgeCapabilities, KnowledgeEmbeddingState, KnowledgeEmbeddingStatus, KnowledgeSpaceSummary, KnowledgeVersionStatus } from "@openmake/shared-types";
 
 /** 처리 중(uploaded~verifying)으로 볼 상태 — 이 상태가 하나라도 있으면 상세가 폴링한다. */
 const PROCESSING_STATUSES: ReadonlySet<KnowledgeVersionStatus> = new Set([
@@ -74,7 +74,7 @@ export function needsEmbeddingSettings(code: string | null | undefined): boolean
 }
 
 /** "현재 설정 모델로 다시 색인" 을 보일 상태 — 서버가 준 status·mismatch 로만 고른다 */
-const REINDEX_OFFER_STATUSES: ReadonlySet<KnowledgeEmbeddingStatus> = new Set(["key_missing", "key_rejected", "unpinned"]);
+const REINDEX_OFFER_STATUSES: ReadonlySet<KnowledgeEmbeddingStatus> = new Set(["key_missing", "key_rejected", "provider_unavailable", "unpinned"]);
 
 export function canOfferReindex(space: Pick<KnowledgeSpaceSummary, "canEdit" | "embedding">): boolean {
   const e = space.embedding;
@@ -111,6 +111,30 @@ export function splitBlockedReasons(reasons: readonly string[]): { platform: str
     platform: reasons.filter((r) => !EMBEDDING_BLOCKED_REASONS.has(r)),
     embedding: reasons.filter((r) => EMBEDDING_BLOCKED_REASONS.has(r)),
   };
+}
+
+/** 이 사용자가 새 프로젝트를 만들거나 다시 색인할 수 없는 까닭(코드) — 둘 다 내 임베딩 배정으로 색인을 정한다. 막히지 않았거나 아직 모르면 null */
+export function embeddingBlock(caps: Pick<KnowledgeCapabilities, "blockedReasons"> | undefined): string | null {
+  return splitBlockedReasons(caps?.blockedReasons ?? []).embedding[0] ?? null;
+}
+
+/** 색인 모델을 지금 쓸 수 없는 공간 상태 → 까닭 코드 */
+const INDEX_BLOCKS: Partial<Record<KnowledgeEmbeddingStatus, string>> = {
+  key_missing: "EMBEDDING_KEY_MISSING",
+  key_rejected: "EMBEDDING_KEY_REJECTED",
+  provider_unavailable: "EMBEDDING_PROVIDER_UNAVAILABLE",
+};
+
+/**
+ * 이 공간에 자료를 올리거나 다시 시도할 수 없는 까닭(코드) — 서버의 올리기 선검사와 같은 갈래다.
+ * 색인이 정해진 공간은 그 색인 모델로 넣으므로 내 배정이 없어도(status `unassigned`) 막지 않고, 색인이 없는 공간만 내 배정을 본다.
+ */
+export function uploadBlock(
+  embedding: Pick<KnowledgeEmbeddingState, "index" | "status"> | undefined,
+  caps: Pick<KnowledgeCapabilities, "blockedReasons"> | undefined,
+): string | null {
+  if (!embedding) return null;
+  return embedding.index ? (INDEX_BLOCKS[embedding.status] ?? null) : embeddingBlock(caps);
 }
 
 /** 색인 카탈로그 상태 값 → i18n 키(`admin.indexStatusValue.<status>`). 미등록 값은 null(원문을 보인다) */

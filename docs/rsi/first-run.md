@@ -72,14 +72,25 @@ echo '{"model":"<모델>"}' | call eval PUT /api/users/me/model-roles/agent  # �
 ```bash
 A=(--real --candidate 후보.json --model '<모델>' --model-version '<판>')
 
-npm run eval:rsi -- "${A[@]}" --stage preflight     # 1. 점검 — 모델을 부르지 않는다
-npm run eval:rsi -- "${A[@]}" --stage smoke         # 2. 연기 시험 — 3건 × 1회
-npm run eval:rsi -- "${A[@]}" --stage preflight     # 3. 비용을 다시 본다
-npm run eval:rsi -- "${A[@]}" --stage pilot         # 4. 탐색
-npm run eval:rsi -- "${A[@]}" --stage check-open-conditions   # 5. 봉인을 열 조건 — 하나라도 ✗ 면 여기서 멈춘다
-npm run eval:rsi -- "${A[@]}" --stage preflight     # 6. 그 밖에 막힌 것이 없는지 보고 해시를 적어 둔다
-# ───── 여기까지는 되돌릴 수 있다. 아래는 되돌릴 수 없다 ─────
-npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol <해시>   # 7. 봉인 → 앵커
+npm run eval:rsi -- "${A[@]}" --stage preflight
+npm run eval:rsi -- "${A[@]}" --stage smoke
+npm run eval:rsi -- "${A[@]}" --stage preflight
+npm run eval:rsi -- "${A[@]}" --stage pilot
+npm run eval:rsi -- "${A[@]}" --stage check-open-conditions
+npm run eval:rsi -- "${A[@]}" --stage preflight
+```
+
+1. 점검. 모델을 부르지 않는다
+2. 연기 시험. 3건을 한 번씩 돌린다
+3. 점검. 잰 값으로 바뀐 비용을 다시 본다
+4. 탐색
+5. 봉인을 열 조건. 하나라도 `✗` 면 여기서 멈춘다
+6. 점검. 그 밖에 막힌 것이 없는지 보고 해시를 적어 둔다
+
+**여기까지는 되돌릴 수 있다. 아래의 7번(봉인 → 앵커)은 되돌릴 수 없다.**
+
+```bash
+npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol '<해시>'
 ```
 
 | 단계 | 하는 일 | 되돌릴 수 있나 |
@@ -236,28 +247,30 @@ npm run eval:rsi -- "${A[@]}" --stage abandon --rerun-reason "<끝내는 까닭>
 
 ```bash
 SRV=~/.openmake/online; E=~/rsi-eval
-V=$(git -C "$SRV" describe --tags --exact-match) &&              # 서버가 도는 릴리스. 태그에 있지 않으면 여기서 멈춘다
+V=$(git -C "$SRV" describe --tags --exact-match) &&
 git clone "$SRV" "$E" && cd "$E" && git checkout --detach "$V" &&
 npm ci && npm run build:packages &&
-install -m 600 "$SRV/.env" .env && mkdir -m 700 "$E-work" &&     # 서버의 DB·모델 서버·키를 그대로 쓴다
+install -m 600 "$SRV/.env" .env && mkdir -m 700 "$E-work" &&
 printf '\nTASK_SANDBOX_ENABLED=true\nTASK_SANDBOX_ROOT=%s\nOMK_EVAL_ABLATION_USER_ID=%s\nDB_POOL_MAX=4\n' "$E-work" '<실행 계정 id>' >> .env
 ```
+
+서버가 도는 릴리스의 태그로 만든다. 서버 폴더가 태그에 있지 않으면 둘째 줄에서 멈춘다. `.env` 는 서버의 것을 옮기므로 DB·모델 서버·키가 서버와 같다.
 
 ### 이미 만든 폴더를 새 판으로 옮기기
 
-앞의 판으로 만들어 둔 평가 폴더가 있으면 지우지 않고 서버가 도는 태그로 옮긴다. **재는 도중에는 하지 않는다.** 봉인을 시작했으면 앵커까지 끝난 뒤에, 탐색만 했으면 탐색을 다시 잴 생각일 때만 옮긴다.
+앞의 판으로 만들어 둔 평가 폴더가 있으면 지우지 않고 서버가 도는 태그로 옮긴다. **재는 도중에는 하지 않는다.** 봉인을 시작했으면 앵커까지 끝난 뒤에, 탐색만 했으면 탐색을 다시 잴 생각일 때만 옮긴다. `git status` 는 아무것도 내지 않아야 한다. 나오면 무엇인지 보고 정한 뒤에 나머지를 돌린다.
 
 ```bash
 SRV=~/.openmake/online; E=~/rsi-eval
-git -C "$E" status --porcelain -uno                              # 아무것도 나오지 않아야 한다. 나오면 무엇인지 보고 정한다
-V=$(git -C "$SRV" describe --tags --exact-match) && echo "$V" &&  # 서버가 도는 릴리스
+git -C "$E" status --porcelain -uno
+V=$(git -C "$SRV" describe --tags --exact-match) && echo "$V" &&
 git -C "$E" fetch "$SRV" tag "$V" && git -C "$E" checkout --detach "$V" && cd "$E" &&
 npm ci && npm run build:packages &&
-install -m 600 "$SRV/.env" .env && mkdir -p -m 700 "$E-work" &&  # 앞의 .env 를 고쳐 쓰지 않고 서버의 것에서 다시 만든다
+install -m 600 "$SRV/.env" .env && mkdir -p -m 700 "$E-work" &&
 printf '\nTASK_SANDBOX_ENABLED=true\nTASK_SANDBOX_ROOT=%s\nOMK_EVAL_ABLATION_USER_ID=%s\nDB_POOL_MAX=4\n' "$E-work" '<실행 계정 id>' >> .env
 ```
 
-`.env` 를 다시 만드는 까닭은 둘이다. 새 판이 요구하는 이름이 앞의 파일에는 없을 수 있고, 서버가 그 사이 키나 모델 서버를 바꿨을 수 있다. 실행 계정은 앞에서 만든 것을 그대로 쓴다. 준비에서 손으로 바꾼 줄(`DATABASE_URL` 을 바로 붙는 주소로 바꾼 것, `TASK_SANDBOX_IMAGE`·`DOCKER_HOST` 등)은 다시 적는다.
+`.env` 는 앞의 것을 고쳐 쓰지 않고 서버의 것에서 다시 만든다. 까닭은 둘이다. 새 판이 요구하는 이름이 앞의 파일에는 없을 수 있고, 서버가 그 사이 키나 모델 서버를 바꿨을 수 있다. 실행 계정은 앞에서 만든 것을 그대로 쓴다. 준비에서 손으로 바꾼 줄(`DATABASE_URL` 을 바로 붙는 주소로 바꾼 것, `TASK_SANDBOX_IMAGE`·`DOCKER_HOST` 등)은 다시 적는다.
 
 ### 서버와 같은 판인지 확인하기
 
@@ -269,9 +282,12 @@ ring0() { node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"
 same() { [ -n "$2" ] && [ "$2" = "$3" ] && echo "$1 같다: $2" || echo "$1 다르다: 서버 $2 / 평가 $3"; }
 same HEAD "$(git -C "$SRV" rev-parse HEAD)" "$(git -C "$E" rev-parse HEAD)"
 same 'Ring 0' "$(ring0 "$SRV")" "$(ring0 "$E")"
-(cd "$E" && node scripts/ci/rsi-ring0.mjs)                        # "검증 통과" 와 위의 해시가 나온다. 파일이 매니페스트와 같다는 뜻이다
-git -C "$E" status --porcelain -uno                               # 아무것도 나오지 않아야 한다. 커밋한 파일이 그대로라는 뜻이다
+(cd "$E" && node scripts/ci/rsi-ring0.mjs)
+git -C "$E" status --porcelain -uno
 ```
+
+- `rsi-ring0.mjs` 는 "검증 통과" 와 위의 해시를 낸다. 파일이 매니페스트와 같다는 뜻이다.
+- 마지막 줄은 아무것도 내지 않아야 한다. 커밋한 파일이 그대로라는 뜻이다.
 
 이것은 서버의 **폴더**를 본 것이다. 폴더만 새 판이고 서버가 아직 다시 시작하지 않았을 수 있다. 관리자로 로그인한 브라우저에서 `/api/health` 를 열어 `build.gitHash` 가 위의 HEAD 와 앞부분이 같은지도 본다. HEAD 가 다르면 재지 않는다. Ring 0 만 다르면 다 재고도 승인이 막힌다.
 

@@ -18,7 +18,6 @@ import type * as RunConditions from '../run-conditions';
 import { runReal } from '../run-rsi-evaluation';
 import { driftedHoldoutCases } from '../sealed-cases';
 import { createPlan, inspectOpeningConditions, runHoldout, runPilot, type EvaluationDeps, type EvaluationPlan } from '../staged-evaluation';
-import { betterPasses } from './helpers/better-arm';
 
 type AnyFunction = (...args: unknown[]) => unknown;
 
@@ -192,7 +191,7 @@ describe('봉인 단계', () => {
     test('탐색만 다른 모델로 재도 탐색을 마치면 조건이 나온다', async () => {
         const w = world();
         const small = createPlan(candidate, { models: { pilot: { id: 'small', version: '1' }, holdout: model }, prompts: { baseline: 'b', candidate: 'c' }, ring0Hash: 'ring-now' });
-        const execute: ArmExecutor = async (r) => ({ ...(await pilotRunner(0)(r)), passed: betterPasses(r), model: 'small' });
+        const execute: ArmExecutor = async (r) => ({ ...(await pilotRunner(0)(r)), passed: r.arm === 'candidate', model: 'small' });
         const { stoppedBecause, conditions } = await runPilot(candidate, small, w.deps({ execute, runModelId: 'small' }));
         expect({ stoppedBecause, met: conditions?.map((c) => c.met) }).toEqual({ stoppedBecause: null, met: [true, true, true, true] });
     });

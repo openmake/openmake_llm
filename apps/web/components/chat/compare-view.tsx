@@ -8,14 +8,13 @@
  * 입력창은 하나 — 한 번의 전송이 두 레인에 같은 프롬프트를 같은 틱에 실어 보낸다.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Brain, RotateCcw, Send, Square } from "lucide-react";
 import { ModelPicker, type PickerModel } from "@/components/model-picker";
 import { Markdown } from "@/components/chat/markdown";
 import { ThinkingMarkdown } from "@/components/chat/thinking-markdown";
-import { fetchModels } from "@/lib/models-api";
 import { useAppStore } from "@/lib/store";
+import { useChatModels } from "@/lib/use-chat-models";
 import { useCompareLane, type CompareLane, type CompareMessage } from "@/lib/use-compare-lane";
 import { cn } from "@/lib/utils";
 
@@ -184,13 +183,8 @@ export function CompareView() {
   const laneA = useCompareLane("a");
   const laneB = useCompareLane("b");
 
-  const currentUserId = useAppStore((s) => s.auth.currentUser?.id ?? null);
   const selectedModel = useAppStore((s) => s.selectedModel);
-  const { data: modelsData } = useQuery({
-    queryKey: ["models", "chat", currentUserId ?? "guest"],
-    queryFn: () => fetchModels({ chatOnly: true }),
-    staleTime: 60_000,
-  });
+  const { data: modelsData } = useChatModels();
   const models: PickerModel[] = useMemo(() => modelsData?.models ?? [], [modelsData]);
 
   const [modelA, setModelA] = useState<string>("default");

@@ -9,7 +9,8 @@
  * 호출은 사용자의 키로 나가므로 다음을 지킨다.
  * - 같은 행위자·모델의 채우기는 하나뿐이다. 도는 동안 온 작업은 새로 부르지 않고 모자란 것만 보탠다(함께 시작한 작업들이 같은 묶음을 저마다 임베딩하지 않게).
  * - 행위자·모델마다 하루 EMBED_FILL_DAILY_CALLS 번까지만 부른다. 모자란 것을 다 채울 만큼 남지 않았으면 시작하지 않는다 — 목록이 너무 크거나,
- *   다른 사용자의 도구에 자꾸 밀려나거나, 서버가 설명을 매번 바꿔도 비용이 끝없이 늘지 않는다.
+ *   다른 사용자의 도구에 자꾸 밀려나거나, 서버가 설명을 매번 바꿔도 비용이 끝없이 늘지 않는다. 서버가 가진 모델(costOwner local)은 사용자에게
+ *   청구되지 않고 공급자의 한도도 없어 예산을 두지 않는다 — 나머지(하나씩·간격·동시 상한·쉼)는 같다.
  * - 한 채우기는 묶음을 하나씩 보내고, 기다리는 작업이 없으면 사이를 띄운다(같은 모델·키를 쓰는 검색 재정렬까지 호출 한도에 걸리지 않게).
  *   프로세스 전체로는 EMBED_FILL_CONCURRENCY 개까지만 돈다.
  * - 실패하면 멈춘다. 끝난 묶음은 남고, 다음 작업이 남은 것부터 다시 시작한다. 막힌 모델(403·404·429)은 text-embed 가, 답이 없는 모델은 여기가 잠시 쉬게 한다.
@@ -28,6 +29,7 @@ import { ledgerOwnerOfTarget } from '../../config/cost-kinds';
 import { Semaphore } from '../../llm/external-throttle';
 import { recordCost } from '../cost/cost-ledger-service';
 import { HttpCallError, QueueTimeoutError } from '../orchestrator/http-call';
+import { noteEmbedProblem } from '../orchestrator/embed-health';
 import { embedTexts, logTextEmbedFailure, EmbedSkippedError, type TextEmbedTarget } from '../orchestrator/text-embed';
 import { createLogger } from '../../utils/logger';
 
@@ -68,7 +70,9 @@ const fillKey = (te: TextEmbedTarget): string => `${te.actorUserId ?? ''}\u0000$
 export function noteStalled(te: TextEmbedTarget): void {
     const now = Date.now();
     for (const [k, until] of stalledUntil) if (now >= until) stalledUntil.delete(k);
-    stalledUntil.set(fillKey(te), now + CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS);
+    const until = now + CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS;
+    stalledUntil.set(fillKey(te), until);
+    noteEmbedProblem(te, { reason: 'timeout', at: now, until });
 }
 
 /** 최근 답이 없던 대상이면 부르지 않고 던진다 */
@@ -76,6 +80,17 @@ export function throwIfStalled(te: TextEmbedTarget): void {
     if (Date.now() < (stalledUntil.get(fillKey(te)) ?? 0)) {
         throw new EmbedSkippedError(`임베딩 모델 '${te.target.model}' 이 최근 기한 안에 답하지 않아 잠시 부르지 않습니다`);
     }
+}
+
+/** 마지막으로 도구를 고를 때 본 목록 — 도는 채우기가 없을 때 진행을 보이는 데 쓴다. 열쇠는 채우기와 같다 */
+interface SeenList { total: number; left: number; at: number }
+const seenLists = new Map<string, SeenList>();
+
+/** 도구 목록 가운데 아직 임베딩하지 않은 수를 남긴다 */
+export function noteToolList(te: TextEmbedTarget, total: number, left: number): void {
+    const now = Date.now();
+    for (const [k, s] of seenLists) if (now - s.at >= DAY_MS) seenLists.delete(k);
+    seenLists.set(fillKey(te), { total, left, at: now });
 }
 
 /** 채우기에 쓴 호출 — 첫 호출부터 하루가 지나면 새로 센다 */
@@ -90,11 +105,16 @@ function spentOf(te: TextEmbedTarget): Spent {
     return s;
 }
 
+/** 하루에 부를 수 있는 수 — 서버가 가진 모델은 예산이 없다(undefined) */
+const dailyCallsOf = (te: TextEmbedTarget): number | undefined =>
+    te.target.costOwner === 'local' ? undefined : AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS;
+
 /** 남은 예산으로 다 채울 수 없으면 부르지 않고 던진다 — 일부만 채운 목록은 쓰지 못하므로 비용만 든다 */
 function throwIfOverBudget(te: TextEmbedTarget, tools: number): void {
+    const limit = dailyCallsOf(te);
+    if (limit === undefined) return;
     const spent = spentOf(te);
     const need = Math.ceil(tools / BATCH_SIZE);
-    const limit = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS;
     if (spent.calls + need <= limit) return;
     const why = `도구 ${tools}개를 마저 임베딩하려면 ${need}번 불러야 하는데 하루 한도 ${limit}번 가운데 ${spent.calls}번을 썼다`;
     if (!spent.warned) logger.warn(`[ToolEmbed] ${why} — 하루가 지날 때까지 낱말로 고른다(user=${te.actorUserId ?? ''} model=${te.target.model}, AGENT_TASK_DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS)`);
@@ -135,6 +155,9 @@ interface Fill {
     pending: Set<string>;
     waiters: Set<Waiter>;
     stop: AbortController;
+    /** 채우는 목록의 도구 수 — 이미 임베딩된 것까지 */
+    total: number;
+    startedAt: number;
     /** 다른 채우기가 끝나기를 기다리는 중 */
     queued: boolean;
     /** 지금 보낸 호출의 시작(ms) — 보내지 않는 동안은 없다 */
@@ -165,7 +188,6 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 
 /** 채우기 하나를 끝까지 돌린다 — 던지지 않는다(실패는 기다리는 작업에 알리고, 없으면 적는다) */
 async function runFill(te: TextEmbedTarget, fill: Fill): Promise<void> {
-    const startedAt = Date.now();
     const spent = spentOf(te);
     let filled = 0;
     let release: (() => void) | undefined;
@@ -186,7 +208,7 @@ async function runFill(te: TextEmbedTarget, fill: Fill): Promise<void> {
             if (!fillsInBackground()) return; // 기다리는 실행이 없으면 남은 것은 다음 실행의 몫이다
             await pause(AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_FILL_GAP_MS, fill.stop.signal);
         }
-        if (fill.left) logger.info(`[ToolEmbed] 도구 ${filled}개의 임베딩을 뒤에서 마쳤다(${Date.now() - startedAt}ms) — 다음 작업부터 쓴다`);
+        if (fill.left) logger.info(`[ToolEmbed] 도구 ${filled}개의 임베딩을 뒤에서 마쳤다(${Date.now() - fill.startedAt}ms) — 다음 작업부터 쓴다`);
     } catch (e) {
         // 실패한 호출도 보냈으면 센다 — 공급자가 청구했을 수 있다
         if (fill.sentAt !== undefined && !(e instanceof EmbedSkippedError) && !(e instanceof QueueTimeoutError)) spent.calls++;
@@ -197,7 +219,10 @@ async function runFill(te: TextEmbedTarget, fill: Fill): Promise<void> {
         for (const w of [...fill.waiters]) w.fail(e);
     } finally {
         // 위 반복문이 끝난 것과 이 줄 사이에 await 가 없어 그사이 보탠 글이 사라지지 않는다
-        if (fills.get(fillKey(te)) === fill) fills.delete(fillKey(te));
+        if (fills.get(fillKey(te)) === fill) {
+            fills.delete(fillKey(te));
+            noteToolList(te, fill.total, fill.pending.size);
+        }
         release?.();
     }
 }
@@ -212,18 +237,18 @@ function estimateMs(te: TextEmbedTarget, fill: Fill, texts: readonly string[]): 
 }
 
 /**
- * 모자란 글을 채운다. 이 글들이 기한 안에 다 채워지면 true, 아니면 false(뒤에서 이어 채우거나, 뒤에서 채우지 않는 서버면 멈춘다).
+ * 모자란 글을 채운다(total 은 목록 전체의 도구 수). 이 글들이 기한 안에 다 채워지면 true, 아니면 false(뒤에서 이어 채우거나, 뒤에서 채우지 않는 서버면 멈춘다).
  * 채우기가 실패하면 그 오류를, 예산이 모자라거나 서버가 종료 중이면 EmbedSkippedError 를 던진다.
  */
-export async function fillVectors(te: TextEmbedTarget, missing: readonly string[], deadline: Deadline): Promise<boolean> {
+export async function fillVectors(te: TextEmbedTarget, missing: readonly string[], total: number, deadline: Deadline): Promise<boolean> {
     if (stopping) throw new EmbedSkippedError('서버가 종료 중이라 임베딩하지 않습니다');
     const key = fillKey(te);
     throwIfOverBudget(te, new Set([...(fills.get(key)?.pending ?? []), ...missing]).size);
     let fill = fills.get(key);
     if (fill) {
-        for (const text of missing) fill.pending.add(text);
+        for (const text of missing) if (!fill.pending.has(text)) { fill.pending.add(text); fill.total++; }
     } else {
-        fill = { pending: new Set(missing), waiters: new Set(), stop: new AbortController(), queued: !fillSlots.free, left: false };
+        fill = { pending: new Set(missing), waiters: new Set(), stop: new AbortController(), total, startedAt: Date.now(), queued: !fillSlots.free, left: false };
         fills.set(key, fill);
         void runFill(te, fill);
     }
@@ -251,6 +276,36 @@ export async function fillVectors(te: TextEmbedTarget, missing: readonly string[
     });
 }
 
+export interface ToolListStatus {
+    done: number; total: number;
+    /** 채우는 중이면 시작한 시각(ms) */
+    fillingSince?: number;
+    /** 채우기에 쓴 호출과 하루 한도 — 예산이 없는 모델이면 없다 */
+    budget?: { used: number; limit: number };
+    /** 다 채울 수 없는 까닭 — too_large 는 하루를 기다려도 안 되고, budget 은 resetsAt 에 다시 된다 */
+    shortage?: 'too_large' | 'budget';
+    resetsAt?: number;
+}
+
+/** 이 행위자·모델의 도구 목록이 얼마나 채워졌는지 — 최근 하루 동안 고른 적이 없으면 undefined. 읽기만 한다 */
+export function toolListStatus(te: TextEmbedTarget): ToolListStatus | undefined {
+    const now = Date.now();
+    const key = fillKey(te);
+    const fill = fills.get(key);
+    const seen = seenLists.get(key);
+    if (!fill && (!seen || now - seen.at >= DAY_MS)) return undefined;
+    const { total, left } = fill ? { total: fill.total, left: fill.pending.size } : seen!;
+    const spent = spentByKey.get(key);
+    const live = spent && now - spent.since < DAY_MS ? spent : undefined;
+    const limit = dailyCallsOf(te);
+    const status: ToolListStatus = { done: total - left, total, ...(limit === undefined ? {} : { budget: { used: live?.calls ?? 0, limit } }) };
+    if (fill) return { ...status, fillingSince: fill.startedAt };
+    const need = Math.ceil(left / BATCH_SIZE);
+    if (left > 0 && (need > (limit ?? Infinity) || total > AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS)) return { ...status, shortage: 'too_large' };
+    if (live && live.calls + need > (limit ?? Infinity)) return { ...status, shortage: 'budget', resetsAt: live.since + DAY_MS };
+    return status;
+}
+
 /** 서버 종료 — 도는 채우기를 끊고 새로 시작하지 않는다 */
 export function stopToolVectorFills(): void {
     stopping = true;
@@ -262,6 +317,6 @@ export function clearToolVectorCache(): void {
     stopToolVectorFills();
     fills.clear();
     fillSlots = new Semaphore(AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_FILL_CONCURRENCY);
-    vectors.clear(); stalledUntil.clear(); spentByKey.clear(); lastCallMs.clear();
+    vectors.clear(); stalledUntil.clear(); spentByKey.clear(); seenLists.clear(); lastCallMs.clear();
     stopping = false;
 }

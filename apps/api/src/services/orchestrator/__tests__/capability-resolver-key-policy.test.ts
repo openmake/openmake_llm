@@ -237,6 +237,9 @@ describe('describeCapabilityAssignment — 키 검사·복호화 없이 배정�
         const d = deps({ global: g });
         expect(await describeEffectiveCapabilityTarget('text.embed', undefined, d)).toEqual({ fullId: 'openrouter:emb-1', source: 'global', keyPolicy: 'actor-byok' });
         expect(d.userKeys.getByUserAndProvider).not.toHaveBeenCalled();
+        clearGlobalCapabilityCache();
+        expect(await describeEffectiveCapabilityTarget('text.embed', undefined, deps({ global: [row('__global__', 'text.embed', 'local-llm:emb-local')] }))).toEqual({ fullId: 'local-llm:emb-local', source: 'global' });
+        clearGlobalCapabilityCache();
         // 사용자 문맥이 있으면 그 사용자의 키로 실제 해석(키 없으면 명시 실패)
         await expect(describeEffectiveCapabilityTarget('text.embed', 'u1', deps({ global: g, keyRow: null }))).rejects.toMatchObject({ code: 'CAPABILITY_KEY_MISSING' });
         // assignment-scope 는 종전 — 서버 키 없으면 실패
