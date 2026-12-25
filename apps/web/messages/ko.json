@@ -5226,6 +5226,7 @@
       "rejected_before": "이미 물린 제안",
       "safety_worse": "안전 위반이 늘어남",
       "safety_not_measured": "안전을 재지 못함",
+      "cost_not_measured": "비용을 충분히 재지 못함",
       "tokens_over_limit": "토큰이 상한보다 늘어남",
       "latency_over_limit": "지연이 상한보다 늘어남",
       "unscoped": "범위가 정해지지 않음",

@@ -62,6 +62,7 @@ import { roleModel } from '../rsi/role-model';
 import { SUGGESTION_KINDS, SUGGESTION_STATUSES } from '../rsi/sleep-rules';
 import { acceptSuggestion, dismissSuggestion, listSuggestions } from '../rsi/suggestion';
 import { getAuditService } from '../services/AuditService';
+import { withPilotFindings } from '../services/rsi-pilot-findings';
 import { success } from '../utils/api-response';
 import { AppError, asyncHandler, ValidationError } from '../utils/error-handler';
 import { createLogger } from '../utils/logger';
@@ -233,7 +234,7 @@ router.post('/candidates', validate(writeCandidateSchema), rsiCritiqueLimiter, a
 router.get('/candidates/:id', asyncHandler(async (req: Request, res: Response) => {
     const review = await reviewCandidate(getPool(), rowId(req, '후보'), actorOf(req));
     if (!review) throw notFound('후보');
-    res.json(success(review));
+    res.json(success({ ...review, evaluations: await withPilotFindings(getPool(), review.candidate.id, review.evaluations) }));
 }));
 
 interface Decision { candidateId: string; by: string; reason: string; to?: string; reviewHash?: string }
