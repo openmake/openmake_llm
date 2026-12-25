@@ -4,8 +4,8 @@
  * @module rsi/candidate-types
  */
 import { createHash } from 'node:crypto';
-import { withoutToolName } from '../prompts/rsi-proposal';
 import type { EvidenceScopeType, EvidenceSurface } from './evidence-types';
+import { withoutToolName } from './guidance-heads';
 
 export const CANDIDATE_KINDS = ['prompt', 'skill', 'procedural', 'tool_guide', 'code_patch'] as const;
 export type CandidateKind = (typeof CANDIDATE_KINDS)[number];

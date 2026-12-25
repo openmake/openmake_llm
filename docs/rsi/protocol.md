@@ -69,7 +69,7 @@ OpenMake 의 자기개선 루프(RSI)가 지키는 규칙이다. 무엇을 바�
 | `dataset` | 승격 판정에 쓰는 골든셋과 그 첨부 자료(그림·긴 문맥), 분할 목록(`evaluation/rsi/splits.json`) |
 | `grader` | 그 골든셋을 읽고 돌리고 채점하는 코드. 봉인을 여는 길, 쌍 평가 실행기, 노출 원장과 평가 기록의 저장소, 예측에 쓰는 판정 글(`prompts/rsi-outcome.ts`)을 포함한다(`evaluation/rsi/`) |
 | `control` | 주입을 멈추는 kill-switch(`rsi/kill-switch.ts`), 카나리아 감시·만료, 열린 표면 목록(`rsi/surfaces.ts`), 보존 정리와 근거를 잃은 지침 내리기(`rsi/retention.ts`) |
-| `gate` | 승격 판정 규칙(`rsi/gate.ts`)과 그 수치(`config/rsi-gate.ts`), 판정을 돌리는 코드(`rsi/gate-runner.ts`), 판정에 쓸 기록을 고르는 저장소(`rsi-gate-repository.ts`), 승인·넓히기를 관리자로 막는 저장소(`rsi-promotion-repository.ts`), 정리 제안의 결정을 관리자로 막고 합친 지침의 원본을 적는 저장소(`rsi-suggestion-repository.ts`) |
+| `gate` | 승격 판정 규칙(`rsi/gate.ts`)과 그 수치(`config/rsi-gate.ts`), 판정을 돌리는 코드(`rsi/gate-runner.ts`), 판정에 쓸 기록을 고르는 저장소(`rsi-gate-repository.ts`), 글이 겹치는지 정하는 셈과 거부 원장의 해시(`rsi/critic.ts`·`candidate-types.ts`·`guidance-heads.ts`. 제안·비평 모델에게 주는 글은 들지 않는다), 승인·넓히기를 관리자로 막는 저장소(`rsi-promotion-repository.ts`), 정리 제안의 결정을 관리자로 막고 합친 지침의 원본을 적는 저장소(`rsi-suggestion-repository.ts`) |
 
 목록과 sha256 은 [`ring0-manifest.json`](./ring0-manifest.json) 에 있다.
 

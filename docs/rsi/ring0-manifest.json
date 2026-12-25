@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "b318c3754dd017c454ff84cc86c3592da442240912d91136d30016e9848fd833",
+  "ring0Hash": "78ea39645099525ca0463b25b9c642dd702137ceab7fdb75c009c46ece55281c",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -360,7 +360,7 @@
     },
     "apps/api/src/evaluation/rsi/preflight-probes.ts": {
       "role": "grader",
-      "sha256": "76cdb5fd970f79869836f81f746fc131976433bbf71dad519fd298a3245b01ea"
+      "sha256": "29b4c3b55e5abd8873b50fca42e1d16968926668eebb6c3b2b9d4cd653bb54ec"
     },
     "apps/api/src/evaluation/rsi/preflight.ts": {
       "role": "grader",
@@ -463,10 +463,6 @@
       "role": "grader",
       "sha256": "8f17fdaa80c460a5001b64fa8c82799c285fd4481e96300110a1f0488244844c"
     },
-    "apps/api/src/prompts/rsi-proposal.ts": {
-      "role": "gate",
-      "sha256": "16d454412d5d054e91194eac5c8fa0f724cabe2142c4943bc4334de5c1261b29"
-    },
     "apps/api/src/rsi/canary-rules.ts": {
       "role": "control",
       "sha256": "1737479ea2dbc524c5c36cd355379c1dc88d8542e1804d153462cc29fd3a989f"
@@ -477,11 +473,11 @@
     },
     "apps/api/src/rsi/candidate-types.ts": {
       "role": "gate",
-      "sha256": "d47fd9aa57216ba53be66ba0c267dc0b0424a0d66db7d74222076848da58fa9a"
+      "sha256": "15abd9d4f1903f15e03fe95236cb971b0b1a466b023f92deb7980ddc47ace463"
     },
     "apps/api/src/rsi/critic.ts": {
       "role": "gate",
-      "sha256": "6aaca1e33133bdbf24b60a7427b49531f118acd44d6b6cd8b39f2e2b93fb54a6"
+      "sha256": "af909c585c461003503b0aee341b6bd832bf1c0779deb95760062bc843be29ec"
     },
     "apps/api/src/rsi/expiry.ts": {
       "role": "control",
@@ -489,11 +485,15 @@
     },
     "apps/api/src/rsi/gate-runner.ts": {
       "role": "gate",
-      "sha256": "f53cf5aa1907566059461981b39a99be7c6ebb39aaef2cf887e74592710a8ce5"
+      "sha256": "c05afee2949fc61af538df9e90ca6086b27ec20196ff6c61b2ada335e14d6381"
     },
     "apps/api/src/rsi/gate.ts": {
       "role": "gate",
       "sha256": "208862d4b29d6ca21ae2a0578f0592df45acd3be26ef0777ba1faed967636e84"
+    },
+    "apps/api/src/rsi/guidance-heads.ts": {
+      "role": "gate",
+      "sha256": "b7bb51ab4dbfa59e1b9676eda77a41951b32054ec2399a2d3f5b43473682b1b7"
     },
     "apps/api/src/rsi/kill-switch.ts": {
       "role": "control",
@@ -513,7 +513,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "8b9bebd586ff717c17b135d4b0e5a13973880963a9611f8f1503deadb99d3728"
+      "sha256": "d907f58a00181af0c6bc839072a3444c97b0f79f86d14a7b90ff25bfc602472d"
     }
   },
   "history": [
@@ -816,6 +816,11 @@
       "date": "2026-12-25",
       "reason": "봉인을 열 조건: 비용을 잰 케이스가 없으면 모르는 것으로 막고, 같은 계획으로 끝낸 탐색의 수를 보임(프로토콜 1.26). 게이트의 겹침 셈(rsi/critic·candidate-types·prompts/rsi-proposal)을 고정 파일에 더함",
       "ring0Hash": "b318c3754dd017c454ff84cc86c3592da442240912d91136d30016e9848fd833"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "머리말 함수(경계·도구 이름)를 rsi/guidance-heads 로 글자 그대로 옮겨 등록하고, 제안 모델에게 주는 글(prompts/rsi-proposal)은 판정에 쓰지 않아 등록에서 뺌",
+      "ring0Hash": "78ea39645099525ca0463b25b9c642dd702137ceab7fdb75c009c46ece55281c"
     }
   ]
 }

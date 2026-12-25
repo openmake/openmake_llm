@@ -31,7 +31,6 @@ import { RsiEvaluationRepository } from '../../data/repositories/rsi-evaluation-
 import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
 import { CONTROL_CONDITIONS } from '../../evaluation/rsi/controls';
 import { guidanceBlock } from '../../prompts/rsi-guidance';
-import { withBoundary } from '../../prompts/rsi-proposal';
 import rsiAdminRouter from '../../routes/rsi-admin.routes';
 import rsiRouter from '../../routes/rsi.routes';
 import { errorHandler } from '../../utils/error-handler';
@@ -39,6 +38,7 @@ import { toEvidenceRow } from '../evidence-ledger';
 import { settleExpiringPromotions } from '../expiry';
 import { BLOCKED_BY } from '../conflict';
 import { readRing0Hash } from '../gate-runner';
+import { withBoundary } from '../guidance-heads';
 import { clearKillSwitchCache } from '../kill-switch';
 import { RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
 import { RsiSuggestionRepository } from '../../data/repositories/rsi-suggestion-repository';

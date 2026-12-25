@@ -20,13 +20,14 @@ import { RSI_CLIENT_GUIDANCE, RSI_CRITIC, RSI_PROPOSAL, RSI_TOOL_NAME_PATTERN } 
 import { RSI_UNSCOPED_IDS } from '../config/rsi-gate';
 import type { ProposableRubric, RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import type { FormatOption } from '../llm/types';
-import { getProposalMessages, startsWithToolHead, withBoundary, withoutToolName, withToolName, type ProposalPromptInput } from '../prompts/rsi-proposal';
+import { getProposalMessages, type ProposalPromptInput } from '../prompts/rsi-proposal';
 import { getSkillRuntime } from '../runtime-ports/skill-runtime';
 import { extractJson } from '../services/agent-spawn/output-schema';
 import { createLogger } from '../utils/logger';
 import { candidateHash, normalizeText, PROPOSABLE_KINDS, type CandidateContent, type CandidateRecord, type ProposableKind } from './candidate-types';
 import { fitsSurface, itemMaxBytes, kindDelivered } from './client-limits';
 import type { CandidateReview } from './critic';
+import { startsWithToolHead, withBoundary, withoutToolName, withToolName } from './guidance-heads';
 import { callWithinBudget, createRsiCall, type RsiLlmCall } from './llm-json';
 import { roleModel } from './role-model';
 import { openSurfaces } from './surfaces';

@@ -5,8 +5,8 @@
 import { createHash } from 'node:crypto';
 import { RSI_EDIT_BUDGET, RSI_GATE } from '../../config/rsi-gate';
 import { comparePaired } from '../../evaluation/paired-comparison';
-import { withBoundary } from '../../prompts/rsi-proposal';
 import { candidateRan, evaluateGate, GATE_CONDITIONS, type GateConditionId, type GateEvaluation, type GateInput, type GateReport, type Preregistration, judgeReevaluation } from '../gate';
+import { withBoundary } from '../guidance-heads';
 
 const REPEATS = 3;
 const SEED = 20261225;

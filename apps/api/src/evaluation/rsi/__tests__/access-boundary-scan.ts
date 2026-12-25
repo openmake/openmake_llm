@@ -29,14 +29,14 @@ function listSources(dir: string): string[] {
     });
 }
 
-function resolveModule(srcRoot: string, from: string, specifier: string): string | null {
+export function resolveModule(srcRoot: string, from: string, specifier: string): string | null {
     const base = specifier.startsWith('.') ? path.resolve(path.dirname(from), specifier) : specifier.startsWith('@/') ? path.join(srcRoot, specifier.slice(2)) : null;
     if (!base) return null;
     return [base, `${base}.ts`, path.join(base, 'index.ts')].find((f) => fs.existsSync(f) && fs.statSync(f).isFile()) ?? null;
 }
 
 /** 파일 하나에 적힌 import·export from·require·import() 의 모듈 이름과, 문자열로 정해지지 않은 동적 import 의 줄 번호 */
-function readModule(file: string): { specifiers: string[]; literals: string[]; dynamicLines: number[] } {
+export function readModule(file: string): { specifiers: string[]; literals: string[]; dynamicLines: number[] } {
     const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.ES2022, true);
     const specifiers: string[] = [];
     const literals: string[] = [];

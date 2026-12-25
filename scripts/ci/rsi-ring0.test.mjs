@@ -59,6 +59,18 @@ test('갱신한 직후에는 통과하고, 케이스 수를 함께 적는다', (
     assert.equal(manifest.files[`${E}/run-something.ts`], undefined);
 });
 
+test('제안 모델에게 주는 글을 고쳐도 해시는 그대로이고, 머리말 함수를 고치면 어긋난다', (t) => {
+    const { root, put } = fixture(t);
+    put('apps/api/src/prompts/rsi-proposal.ts', "export const SYSTEM = '가장 작은 변경을 고릅니다';\n");
+    put('apps/api/src/rsi/guidance-heads.ts', "export const BOUNDARY_LABEL = '적용하지 않는 경우:';\n");
+    const before = write(root, '최초 고정').ring0Hash;
+    put('apps/api/src/prompts/rsi-proposal.ts', "export const SYSTEM = '한 문장으로 씁니다';\n");
+    assert.deepEqual(verify(root), []);
+    assert.equal(write(root, '다시').ring0Hash, before);
+    put('apps/api/src/rsi/guidance-heads.ts', "export const BOUNDARY_LABEL = '예외:';\n");
+    assert.deepEqual(verify(root), ['바뀜: apps/api/src/rsi/guidance-heads.ts']);
+});
+
 test('바뀜·없어짐·미등록을 각각 짚어 준다', (t) => {
     const { root, put } = fixture(t);
     put(`${E}/golden-b.json`, '{"cases":[]}');
@@ -130,7 +142,7 @@ test('규칙: 시험 폴더·실행기·기준선은 고정 대상이 아니다'
     assert.equal(roleOf('apps/api/src/data/repositories/rsi-gate-repository.ts'), 'gate');
     assert.equal(roleOf('apps/api/src/prompts/rsi-outcome.ts'), 'grader');
     assert.equal(roleOf('apps/api/src/data/repositories/rsi-evidence-repository.ts'), undefined);
-    // 게이트의 "글이 겹친다" 를 정하는 셈. 비평 모델에 주는 글은 판정에 쓰지 않아 두지 않는다
-    for (const f of ['rsi/critic', 'rsi/candidate-types', 'prompts/rsi-proposal']) assert.equal(roleOf(`apps/api/src/${f}.ts`), 'gate', f);
-    assert.equal(roleOf('apps/api/src/prompts/rsi-critic.ts'), undefined);
+    // 게이트의 "글이 겹친다" 를 정하는 셈. 제안·비평 모델에 주는 글은 판정에 쓰지 않아 두지 않는다 — 고칠 때마다 탐색이 무효가 되지 않게
+    for (const f of ['critic', 'candidate-types', 'guidance-heads']) assert.equal(roleOf(`apps/api/src/rsi/${f}.ts`), 'gate', f);
+    for (const f of ['rsi-critic', 'rsi-proposal']) assert.equal(roleOf(`apps/api/src/prompts/${f}.ts`), undefined, f);
 });

@@ -19,13 +19,13 @@ import { RsiCandidateRepository } from '../data/repositories/rsi-candidate-repos
 import { RsiGateRepository } from '../data/repositories/rsi-gate-repository';
 import { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
 import { RsiSuggestionRepository } from '../data/repositories/rsi-suggestion-repository';
-import { BOUNDARY_LABEL } from '../prompts/rsi-proposal';
 import { AppError } from '../utils/error-handler';
 import { rsiConflict } from './conflict';
 import { createLogger } from '../utils/logger';
 import { JUDGEABLE_STATUSES, type CritiqueResult } from './candidate-types';
 import { staticFindings } from './critic';
 import { evaluateGate, type GateReport } from './gate';
+import { BOUNDARY_LABEL } from './guidance-heads';
 import { critiqueCandidate, type CritiqueDeps } from './manual-critique';
 
 const logger = createLogger('RsiGate');
