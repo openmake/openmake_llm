@@ -23,6 +23,7 @@ jest.mock('../../data/models/token-blacklist', () => ({ resetTokenBlacklist: () 
 jest.mock('../../storage', () => ({ closeKeyValueStore: async () => { calls.push('redis'); } }));
 jest.mock('../../observability/otel', () => ({ shutdownTelemetry: async () => { calls.push('otel'); } }));
 jest.mock('../../data/models/unified-database', () => ({ closeDatabase: async () => { calls.push('db'); } }));
+jest.mock('../../services/agent-task/tool-vector-cache', () => ({ stopToolVectorFills: () => { calls.push('tool-vectors:stop'); } }));
 jest.mock('../../services/agent-task/shutdown-drain', () => ({
     beginAgentTaskShutdown: () => { calls.push('agent-tasks:block'); },
     drainAgentTasksForShutdown: async () => { calls.push('agent-tasks'); return { aborted: 0, remaining: 0 }; },

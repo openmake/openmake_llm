@@ -162,6 +162,9 @@ function serverShutdownSteps(server: { stop(): Promise<void> }): ShutdownStep[] 
             run: async () => {
                 const { beginAgentTaskShutdown } = await import('../services/agent-task/shutdown-drain');
                 beginAgentTaskShutdown();
+                // 사용자의 키로 도구 목록을 임베딩하던 것도 멈춘다 — 종료를 붙잡지는 않지만, 곧 버릴 벡터에 비용을 쓰지 않게
+                const { stopToolVectorFills } = await import('../services/agent-task/tool-vector-cache');
+                stopToolVectorFills();
             },
         },
         {

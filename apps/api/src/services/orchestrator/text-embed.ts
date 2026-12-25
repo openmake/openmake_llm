@@ -146,7 +146,7 @@ export function clearTextEmbedKeyRejections(): void {
 
 interface EmbeddingResponse {
     data?: Array<{ index?: number; embedding?: number[] }>;
-    /** 공급자 사용량(OpenAI 호환) — 있으면 onUsage 로 넘겨 원장 meta 에 남긴다(공급자 청구 대조용) */
+    /** 공급자 사용량(OpenAI 호환) — 있으면 onAnswered 로 넘겨 원장 meta 에 남긴다(공급자 청구 대조용) */
     usage?: { prompt_tokens?: unknown };
 }
 
@@ -157,8 +157,11 @@ interface EmbeddingResponse {
 export async function embedTexts(
     t: TextEmbedTarget,
     texts: string[],
-    /** onUsage: 성공한 호출에서 공급자가 입력 토큰 수를 주면 한 번 부른다(없으면 부르지 않는다 — 0 으로 간주하지 않는다) */
-    opts: { timeoutMs: number; signal?: AbortSignal; onUsage?: (u: { promptTokens: number }) => void },
+    /**
+     * onAnswered: 공급자가 200 으로 답하면 한 번 부른다 — 벡터가 틀렸거나 모자라 아래에서 던지더라도(청구됐을 수 있다).
+     * promptTokens 는 공급자가 입력 토큰 수를 줬을 때만 있다(없는 것을 0 으로 보지 않는다).
+     */
+    opts: { timeoutMs: number; signal?: AbortSignal; onAnswered?: (a: { promptTokens?: number }) => void },
 ): Promise<number[][]> {
     const { target } = t;
     const key = target.costOwner === 'user' && t.actorUserId ? memoKey(t.actorUserId, target) : undefined;
@@ -184,6 +187,9 @@ export async function embedTexts(
         }
         throw err;
     }
+    const promptTokens = json.usage?.prompt_tokens;
+    const known = typeof promptTokens === 'number' && Number.isFinite(promptTokens) && promptTokens >= 0;
+    try { opts.onAnswered?.(known ? { promptTokens } : {}); } catch { /* 관측 훅 실패는 결과에 영향 없음 */ }
     const data = json.data ?? [];
     const out: number[][] = new Array(texts.length);
     for (let i = 0; i < data.length; i++) {
@@ -193,9 +199,5 @@ export async function embedTexts(
         out[idx] = vec;
     }
     for (let i = 0; i < texts.length; i++) if (!out[i]) throw new Error('임베딩 응답 개수가 입력과 다릅니다');
-    const promptTokens = json.usage?.prompt_tokens;
-    if (typeof promptTokens === 'number' && Number.isFinite(promptTokens) && promptTokens >= 0) {
-        try { opts.onUsage?.({ promptTokens }); } catch { /* 관측 훅 실패는 결과에 영향 없음 */ }
-    }
     return out;
 }
