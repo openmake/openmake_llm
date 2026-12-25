@@ -16,6 +16,7 @@ import type { RsiEvalCase } from './case-catalog';
 import { RSI_EVAL_DEFAULTS } from './settings';
 import { loadSplitManifest } from './split-manifest';
 import { matchesFilter, type RsiCaseFilter, type RsiSplit } from './split-types';
+import { openingConditionsRefusal } from './opening-conditions';
 import { createPlan, runHoldout, runPilot, type EvaluationDeps, type EvaluationReport, type EvaluationStore, type HoldoutLedger } from './staged-evaluation';
 
 export const SIMULATED_MODEL = 'simulated-model';
@@ -138,10 +139,12 @@ const NO_REGISTRATION: EvaluationDeps['preregister'] = async () => undefined;
 export async function runControl(name: ControlName, seed: number = RSI_EVAL_DEFAULTS.seed, over: Partial<EvaluationDeps> = {}): Promise<EvaluationReport> {
     const candidate = controlCandidate(name);
     const model = { id: SIMULATED_MODEL, version: '1' };
-    const plan = createPlan(candidate, { models: { pilot: model, holdout: model }, prompts: { baseline: 'simulated', candidate: `simulated+${name}` }, seed });
+    const plan = createPlan(candidate, { models: { pilot: model, holdout: model }, prompts: { baseline: 'simulated', candidate: `simulated+${name}` }, ring0Hash: 'simulated', seed });
     const deps: EvaluationDeps = { execute: simulatedExecutor, store: new MemoryEvaluationStore(), ledger: NO_LEDGER, preregister: NO_REGISTRATION, runId: `control-${name}-${seed}`, ...CONTROL_RUN, virtualCases, ...over };
     const pilot = await runPilot(candidate, plan, deps);
-    if (pilot.stoppedBecause) return pilot;
+    // 실제 평가와 같이, 탐색을 통과해도 봉인을 열 조건이 어긋나면 여기서 끝난다(토큰을 절반 더 쓰는 후보가 그렇다)
+    const stoppedBecause = pilot.stoppedBecause ?? openingConditionsRefusal(pilot.conditions ?? []);
+    if (stoppedBecause) return { ...pilot, stoppedBecause };
     const holdout = await runHoldout(candidate, plan, deps);
     return { ...holdout, stages: [...pilot.stages, ...holdout.stages] };
 }

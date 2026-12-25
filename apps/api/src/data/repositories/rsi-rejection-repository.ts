@@ -31,8 +31,9 @@ export interface RejectionRow {
 }
 
 export class RsiRejectionRepository extends BaseRepository {
-    async has(candidateHash: string): Promise<boolean> {
-        return (await this.query('SELECT 1 FROM rsi_rejections WHERE candidate_hash = $1', [candidateHash])).rows.length > 0;
+    /** 이 해시 가운데 하나라도 물린 적이 있는가 — 같은 글의 해시가 둘일 수 있다(rsi/candidate-types 의 rejectionHashes) */
+    async has(candidateHashes: readonly string[]): Promise<boolean> {
+        return (await this.query('SELECT 1 FROM rsi_rejections WHERE candidate_hash = ANY($1::text[]) LIMIT 1', [[...candidateHashes]])).rows.length > 0;
     }
 
     /** 이미 있으면 먼저 남은 이유를 지킨다. */
