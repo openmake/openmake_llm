@@ -4243,7 +4243,7 @@
     "slots": {
       "agent": {
         "title": "Agent tasks",
-        "description": "Model that runs background agent tasks"
+        "description": "Model that runs background agent tasks. The server-wide assignment also drafts self-improvement (RSI) candidates."
       },
       "spawn": {
         "title": "Parallel sub-agents",
@@ -4255,7 +4255,7 @@
       },
       "judge": {
         "title": "Goal judgment",
-        "description": "Model that judges whether an agent task is complete"
+        "description": "Model that judges whether an agent task is complete. The server-wide assignment also critiques self-improvement (RSI) candidates."
       },
       "code": {
         "title": "Code & review",
@@ -4596,6 +4596,47 @@
     }
   },
   "adminRsi": {
+    "write": {
+      "open": "Write a candidate",
+      "close": "Close",
+      "title": "Write a candidate",
+      "help": "Your text is added as a draft. It doesn’t apply to anyone until it has been evaluated and approved.",
+      "badge": "Written by an admin",
+      "kind": "Type",
+      "scopeType": "Scope type",
+      "scopeHint": {
+        "agent": "Agent ID. Applies only to requests this agent handles.",
+        "model": "Model name. Applies only when this model answers."
+      },
+      "target": "Tool name",
+      "targetHint": "Enter the exact name of the one tool this is about.",
+      "text": "Guidance",
+      "textLimit": "Up to {chars} characters and {lines} lines, including the “When it doesn’t apply” line below.",
+      "byteLimit": "This surface accepts at most {bytes} bytes.",
+      "boundary": "When it doesn’t apply",
+      "boundaryHint": "One line. It is added as the last line of the guidance.",
+      "rationale": "Reason",
+      "rationaleHint": "When and why this is needed, up to {max} characters. It becomes the candidate’s title and is kept in the audit log.",
+      "minimum": "Guidance, when it doesn’t apply and reason each need at least {min} characters.",
+      "critiqueWillSkip": "No critic model (judge) is assigned, so this will be added without a critique. It can’t be approved until a model is assigned and it passes one.",
+      "critiqueWillRun": "The critic model checks the text first, and it isn’t added if it fails. This can take up to a minute. Another admin has to approve it.",
+      "submit": "Add as draft",
+      "saved": "Added as a draft.",
+      "refused": "It didn’t pass the checks, so it wasn’t added. Edit the text and try again.",
+      "matched": "Overlapping or conflicting candidate #{id}",
+      "noEvidence": "An admin wrote this, so there are no signals behind it.",
+      "by": "Written by",
+      "at": "Written on",
+      "deletedAccount": "Deleted account",
+      "critique": "Critique",
+      "critiquePassed": "Passed the critique",
+      "badgeMerged": "Merged from admin-written",
+      "mergedNoEvidence": "A model merged guidance written by admins, so there are no signals behind it.",
+      "mergedBy": "Merged by a model",
+      "critiquePending": "Not done yet",
+      "critiqueRejected": "Failed the critique",
+      "criticModel": "Critic model: {model}"
+    },
     "title": "Self-improvement (RSI)",
     "description": "Review guidance proposed from past failures together with its evaluation, and roll out what you approve starting small.",
     "refresh": "Refresh",
@@ -4739,7 +4780,8 @@
       "anchorRepeated": "Cases that broke repeatedly",
       "remeasured": "This candidate was closed because its result was outdated. The same text is being measured again as a new candidate:",
       "anchorBlocked": "On hold: cases that used to work broke repeatedly. It can't be approved as is.",
-      "judgmentOutdated": "The rules changed after this was judged, so this result is out of date and can't be used to approve it."
+      "judgmentOutdated": "The rules changed after this was judged, so this result is out of date and can't be used to approve it.",
+      "selfApproved": "An admin who made this approved it themselves. No other admin has checked it."
     },
     "evaluation": {
       "title": "Evaluation",
@@ -4798,7 +4840,10 @@
       "stoppedMeanwhile": "All guidance was stopped in the meantime, so this decision was not applied.",
       "resume": "Resume",
       "resumeConfirm": "Applies it again at the stage it was in. The safety events below count as reviewed and aren't counted again. It pauses again if a new one occurs.",
-      "resumeDone": "Resumed."
+      "resumeDone": "Resumed.",
+      "critique": "Run the critique",
+      "critiqueConfirm": "The critic model (judge) checks this text. It can take up to a minute, and you can’t run it again to change the result. If the text fails, this candidate can’t be approved.",
+      "critiqueDone": "Critique complete. The result is in the Evidence section."
     },
     "dialog": {
       "reason": "Reason",
@@ -4808,9 +4853,14 @@
       "failed": "Couldn't complete this."
     },
     "refused": {
+      "critic_unavailable": "The critic model didn’t answer, so nothing was saved. Try again in a moment.",
       "rubric_has_candidate": "This rubric already became a candidate. Decide on the candidate instead.",
       "cycle_running": "A cycle is already running. Start another when it finishes.",
-      "suggestion_decided": "This was already decided, or its guidance is no longer in use. The list has been reloaded."
+      "suggestion_decided": "This was already decided, or its guidance is no longer in use. The list has been reloaded.",
+      "critique_budget": "The critique token budget for the day is used up. One admin can use up to half of the total. Try again later, or raise the limit in the server settings.",
+      "audit_unavailable": "The audit log couldn’t be written, so this wasn’t added. Try again in a moment.",
+      "critique_running": "This text is being critiqued right now. Try again when it finishes.",
+      "refused_recently": "This text failed the critique within the last 24 hours. Change it before submitting again. Text that differs only in spacing or punctuation counts as the same."
     },
     "blocked": {
       "unknown": "Not available right now.",
@@ -4828,7 +4878,13 @@
       "not_paused": "It isn't paused, so there is nothing to resume.",
       "kill_switch": "All guidance is stopped, so this isn't available. Release the stop at the top of the page first.",
       "injection_off": "Guidance is not being applied, so it can't be widened. Turn it on in system settings first.",
-      "no_review_hash": "The server didn't send the value that ties an approval to what you see, so this can't be approved. Refresh, then review it again."
+      "no_review_hash": "The server didn't send the value that ties an approval to what you see, so this can't be approved. Refresh, then review it again.",
+      "not_critiqued": "This can’t be approved until it has been critiqued. Run the critique first.",
+      "critique_rejected": "This failed the critique, so it can’t be approved. Reject it, then add a corrected version.",
+      "already_critiqued": "Already critiqued.",
+      "no_critic_model": "No critic model is assigned. Assign one to “Goal judgment” (judge) in Model Assignments Admin.",
+      "own_candidate": "You can’t approve text you wrote or helped merge. Another admin has to approve it.",
+      "writer_deleted": "The account of the admin who submitted this was deleted, so it can’t be approved. Reject it, then have another admin submit a reworded version. Rejected text can’t be submitted again as is."
     },
     "canary": {
       "empty": "No approved guidance.",
@@ -4884,6 +4940,7 @@
       "scopeOverflow": "Times left out"
     },
     "metrics": {
+      "manual": "({count} written by admins)",
       "period": "Period",
       "days": "Last {days} days",
       "hours": "{hours} h",
@@ -4918,7 +4975,8 @@
       "cycleStarted": "Started",
       "noticeSeen": "Users who confirmed the notice",
       "noticeCollecting": "Of those, signal collection on",
-      "noticeSeenOf": "{seen} / {total}"
+      "noticeSeenOf": "{seen} / {total}",
+      "selfApproved": "({count} approved by their author)"
     },
     "settings": {
       "title": "Current values",
@@ -4950,7 +5008,9 @@
         "canaryLimits": "Automatic demotion and pause",
         "proposalLimits": "Proposal limits",
         "singleOrgEvidence": "Proposals from a single organization's evidence",
-        "skillRevisions": "Skill revision proposals"
+        "skillRevisions": "Skill revision proposals",
+        "manualSecondApprover": "Admin-written guidance needs another admin’s approval",
+        "manualCritiqueTokens": "Daily critique budget for admin-written guidance"
       }
     },
     "lineage": {
@@ -5085,6 +5145,10 @@
       "admin": "Started by an admin"
     },
     "reasons": {
+      "pending_full": "Too many candidates waiting for a decision",
+      "surface_closed": "Guidance isn’t made for this surface",
+      "scope_unreachable": "No requests on this surface match the scope",
+      "not_critiqued": "Not critiqued yet",
       "answer_schema": "Answer had the wrong format",
       "merge_schema": "Merged text had the wrong format",
       "review_schema": "Overlap check answer had the wrong format",
@@ -5157,7 +5221,10 @@
       "scope_full": "Too many undecided candidates in the same scope",
       "critic_error": "The critique ended in an error",
       "critic_schema": "The critique's answer was malformed",
-      "tokens_rise": "Token use rose above the baseline"
+      "tokens_rise": "Token use rose above the baseline",
+      "critique_rejected": "Failed the critique",
+      "tool_unknown": "The server has no such tool",
+      "refused_recently": "Failed the critique within the last 24 hours"
     },
     "leak": {
       "check": "Check that the text contains no other user's name, organization or internal terms. Automatic checks can miss them, so a person has to look.",

@@ -14,14 +14,14 @@ import { candidateHref } from "./candidate-queue";
 import { LeakCheck, PauseFacts } from "./review-parts";
 import { ReasonDialog, ReasonList, useRefusalText, useRsiFormat } from "./rsi-ui";
 
-const BEFORE_APPROVAL: readonly RsiAction[] = ["approve", "remeasure", "reject", "judge"];
+const BEFORE_APPROVAL: readonly RsiAction[] = ["critique", "approve", "remeasure", "reject", "judge"];
 const AFTER_APPROVAL: readonly RsiAction[] = ["resume", "advance", "rollback", "demote"];
 /** 되돌릴 수 없거나 적용을 멈추는 일 */
 const DANGER: readonly RsiAction[] = ["reject", "demote"];
 /** 본 내용의 지문을 받지 못했다 — 서버의 코드가 아니라 화면이 막는 까닭이다 */
 const NO_REVIEW_HASH = "no_review_hash";
 /** 관리자가 먼저 할 일이 있는 까닭 — 눈에 띄게 적는다 */
-const NEEDS_STEP: readonly (string | null)[] = ["judgment_outdated", "paused", "kill_switch", NO_REVIEW_HASH];
+const NEEDS_STEP: readonly (string | null)[] = ["judgment_outdated", "not_critiqued", "critique_rejected", "no_critic_model", "own_candidate", "writer_deleted", "paused", "kill_switch", NO_REVIEW_HASH];
 /** 이 단계부터는 참여하지 않은 사용자에게도 실린다 */
 const EVERYONE_STEPS: readonly string[] = ["canary:all", "active"];
 
@@ -52,7 +52,12 @@ export function CandidateActions({ detail, next, asking, onAsk, conflict, onConf
     // 멈추지 않은 지침에 꺼진 재개 단추를 두면 멈춘 적이 있는 것으로 읽힌다
     ? AFTER_APPROVAL.filter((a) => a !== "resume" || detail.promotion?.paused_at)
     // 다시 재기는 판정이 낡았을 때만 뜻이 있다. 판정이 이미 끝난 후보에 "이미 결정됨"인 판정 단추를 두면 승인까지 끝난 것으로 읽힌다
-    : BEFORE_APPROVAL.filter((a) => (a === "remeasure" ? stateOf(a).allowed : a !== "judge" || stateOf(a).blocked_by !== "already_decided"));
+    : BEFORE_APPROVAL.filter((a) => {
+      const { allowed, blocked_by: why } = stateOf(a);
+      // 비평은 직접 쓴 것에 한 번만 한다 — 할 것이 남았을 때만 둔다
+      if (a === "critique") return allowed || why === "no_critic_model";
+      return a === "remeasure" ? allowed : a !== "judge" || why !== "already_decided";
+    });
   /** 결정이 끝나 더 할 일이 없다 — 누를 수 없는 단추마다 같은 까닭을 되풀이하지 않는다 */
   const settled = group.every((a) => stateOf(a).blocked_by === "already_decided");
   const nameOf = (action: RsiAction, to: string | null | undefined) =>

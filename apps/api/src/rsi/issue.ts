@@ -6,14 +6,13 @@
  *   ② 모델은 코드 결함인지 가리고 글만 쓴다. 재료는 루브릭과 신호의 이름·건수뿐이다(대화·작업·오류의 원문은 없다)
  *   ③ 건수와 까닭은 우리가 붙인다. 지시문·개인정보·파일 위치·평가 기준이 섞였거나, 자기개선의 규칙(Ring 0)이나 보호 장치를 바꾸라는 초안은 버린다
  *
- * 여러 사용자의 증거가 섞이므로 전역 'judge' 역할(내부 모델)만 쓴다.
+ * 여러 사용자의 증거가 섞이므로 서버 전체에 배정한 'judge' 모델만 쓴다(rsi/role-model).
  *
  * @module rsi/issue
  */
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { getConfig } from '../config/env';
-import { getModelForRole } from '../config/model-roles';
 import { RSI_CODE_LOCATION_RES, RSI_ISSUE, RSI_OVERFIT_RES, RSI_PROPOSAL, RSI_PROTECTED_RES } from '../config/rsi';
 import { RsiIssueRepository, type IssueRubric, type IssueSignal } from '../data/repositories/rsi-issue-repository';
 import { RsiSuggestionRepository } from '../data/repositories/rsi-suggestion-repository';
@@ -23,6 +22,7 @@ import { extractJson } from '../services/agent-spawn/output-schema';
 import { createLogger } from '../utils/logger';
 import type { EvidenceSurface } from './evidence-types';
 import { callWithinBudget, createRsiCall, type RsiLlmCall } from './llm-json';
+import { roleModel } from './role-model';
 import { suggestionFingerprint, type SuggestionReason } from './sleep-rules';
 import { openSurfaces } from './surfaces';
 import { unsafeTextReason } from './text-guard';
@@ -117,8 +117,8 @@ export async function proposeIssues(pool: Pool, p: { tokenBudget: number; signal
         surfaces: openSurfaces(), lookbackDays: RSI_ISSUE.LOOKBACK_DAYS, minUsers: RSI_PROPOSAL.MIN_USERS, allowSingleOrg: config.allowSingleOrgEvidence, maxAttempts: RSI_PROPOSAL.MAX_ATTEMPTS,
         wideUsers: RSI_ISSUE.WIDE_USERS, wideModels: RSI_ISSUE.WIDE_MODELS, wideErrors: RSI_ISSUE.WIDE_ERRORS, maxSignals: RSI_ISSUE.MAX_SIGNALS, limit: Math.min(room, RSI_ISSUE.MAX_PER_CYCLE),
     });
-    const model = getModelForRole('judge');
-    const call = p.call ?? createRsiCall({ model, feature: 'rsi_issue', format: RESPONSE_FORMAT, limits: RSI_ISSUE });
+    const model = await roleModel(pool, 'judge');
+    const call = p.call ?? createRsiCall({ pool, role: 'judge', model, feature: 'rsi_issue', format: RESPONSE_FORMAT, limits: RSI_ISSUE });
     for (const found of rubrics) {
         if (p.signal?.aborted || !getConfig().rsi.cycleEnabled) break;
         const rubric = { ...found, signals: quotableSignals(found.signals) };

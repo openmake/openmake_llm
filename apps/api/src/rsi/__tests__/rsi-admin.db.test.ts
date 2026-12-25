@@ -125,7 +125,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
             CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, status TEXT, completed_at TIMESTAMPTZ, create_idempotency_key TEXT);
             CREATE TABLE audit_logs (id SERIAL PRIMARY KEY, timestamp TIMESTAMPTZ DEFAULT NOW(), action TEXT NOT NULL, user_id TEXT, resource_type TEXT, resource_id TEXT, details JSONB)`);
         for (const n of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions']) await mockPool.query(sql(`${n}.sql`));
-        await mockPool.query(`BEGIN; ${sql('253_rsi_canary_watch.sql')}; ${sql('254_rsi_collection_prefs.sql')}; ${sql('255_rsi_suggestions.sql')}; COMMIT`);
+        await mockPool.query(`BEGIN; ${sql('253_rsi_canary_watch.sql')}; ${sql('254_rsi_collection_prefs.sql')}; ${sql('255_rsi_suggestions.sql')}; ${sql('258_rsi_manual_rubrics.sql')}; COMMIT`);
         await mockPool.query(EVERYONE_SAW_NOTICE);
     });
     afterAll(async () => {
@@ -150,7 +150,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         const { counts, candidates } = await read('/candidates');
         expect([Object.values(counts), candidates]).toEqual([Array(10).fill(0), []]);
         expect(await read('/metrics')).toMatchObject({
-            days: 30, candidates: { proposed: 0, promotion_rate: null }, rejections: { total: 0, by_stage: { critic: 0, gate: 0, admin: 0, canary: 0, expiry: 0 } }, evaluation: { tokens_per_approval: null, sealed_trend: [] },
+            days: 30, candidates: { proposed: 0, manual: 0, promotion_rate: null }, rejections: { total: 0, by_stage: { critic: 0, gate: 0, admin: 0, canary: 0, expiry: 0 } }, evaluation: { tokens_per_approval: null, sealed_trend: [] },
             load: { proposals_per_task: null, decision_hours_median: null }, last_cycle: null, cycle_blocked: 'disabled', canary: { participants: 0, no_baseline: [], paused: 0, live: [], demotions: [], scopes: [] },
         });
         expect(await read('/canary/participants')).toEqual({ total: 0, participants: [] });
@@ -262,7 +262,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         }
         steps.push((await act(id, 'demote')).body.data);
         expect(steps).toEqual([
-            { id, status: 'approved', step: 'approved', injection_off: false }, { id, status: 'canary', step: 'canary:admin' }, { id, status: 'canary', step: 'canary:opt_in' }, { id, status: 'canary', step: 'canary:admin' },
+            { id, status: 'approved', step: 'approved', injection_off: false, self_approved: false }, { id, status: 'canary', step: 'canary:admin' }, { id, status: 'canary', step: 'canary:opt_in' }, { id, status: 'canary', step: 'canary:admin' },
             { id, status: 'canary', step: 'canary:opt_in' }, { id, status: 'demoted', step: 'demoted' },
         ]);
         expect(mockAudit.mock.calls.map(([e]) => [e.action.replace('rsi.candidate_', ''), e.userId, e.resourceId, e.details.reason, e.details.step])).toEqual([
@@ -363,6 +363,8 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         await mockPool.query(`UPDATE rsi_candidates SET expires_at = NOW() - INTERVAL '1 hour' WHERE id = $1`, [lapsed]);
         mockAudit.mockClear();
 
+        // 직접 쓴 후보에서만 나는 까닭은 rsi-manual.db 가 본다
+        const MANUAL_ONLY = ['not_critiqued', 'critique_rejected', 'no_critic_model', 'own_candidate', 'writer_deleted'];
         const seen = new Set<string>();
         for (const id of [draft, held, ready, outdated, rejected, skill, first, widest, paused, demoted, lapsed]) {
             for (const [what, { blocked_by: why }] of Object.entries((await detail(id)).actions as Record<string, { blocked_by: string | null }>)) {
@@ -373,7 +375,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
                 seen.add(why);
             }
         }
-        expect([...seen].sort()).toEqual(BLOCKED_BY.filter((why) => !['kill_switch', 'injection_off', 'scope_not_supported'].includes(why)).sort());
+        expect([...seen].sort()).toEqual(BLOCKED_BY.filter((why) => ![...MANUAL_ONLY, 'kill_switch', 'injection_off', 'scope_not_supported'].includes(why)).sort());
         expect(mockAudit).not.toHaveBeenCalled();
 
         // 할 수 있는 상태인데 화면이 본 것과 다르다
@@ -473,7 +475,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
             ('e', 'completed', NOW(), $1)`, [`${(await import('../../config/evaluation-run')).EVAL_TASK_KEY_PREFIX}1`]);
         await mockPool.query(`INSERT INTO rsi_rejections (candidate_hash, stage, reasons, kind, surface, scope_type, scope_id) SELECT candidate_hash, 'gate', '{sealed:no_gain}', kind, surface, scope_type, scope_id FROM rsi_candidates WHERE id = $1`, [rejected]);
         const m = await read('/metrics?days=30');
-        expect(m.candidates).toEqual({ proposed: 3, judged: 2, approved: 1, promotion_rate: 0.5 });
+        expect(m.candidates).toEqual({ proposed: 3, manual: 0, judged: 2, approved: 1, self_approved: 0, promotion_rate: 0.5 });
         expect(m.rejections).toEqual({ total: 1, by_stage: { critic: 0, gate: 1, admin: 0, canary: 0, expiry: 0 }, by_reason: [{ reason: 'sealed:no_gain', count: 1 }] });
         expect(m.evaluation).toMatchObject({ runs: 1, spent_tokens: 500, tokens_per_approval: 500, fixes: 1, breaks: 1, sealed_trend: [{ candidate_id: approved, mean_diff: 0.1 }] });
         expect(m.load).toMatchObject({ finished_tasks: 2, proposals_per_task: 1.5, decided: 1, waiting: 1 });

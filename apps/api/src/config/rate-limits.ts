@@ -302,6 +302,8 @@ export const RL_RSI = {
     ipLimit: Number(process.env.RL_RSI_IP) || 240,
     userLimit: Number(process.env.RL_RSI_USER) || 120,
     evidenceLimit: Number(process.env.RL_RSI_EVIDENCE) || 30,
+    /** 관리자 한 명이 비평 모델을 부르는 일(직접 쓰기·비평 돌리기·판정). 하루 예산(RSI_MANUAL_CRITIQUE_DAILY_TOKENS)과 따로 건다 */
+    critiqueLimit: Number(process.env.RL_RSI_CRITIQUE) || 20,
 } as const;
 
 /**

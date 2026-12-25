@@ -4,6 +4,22 @@
     "notice_enabled": true,
     "enabled": true,
     "cycle_enabled": false,
+    "manual_candidate": {
+      "surfaces": [
+        {
+          "surface": "agent_task",
+          "scope_types": ["task_type", "model"],
+          "task_types": ["sandbox:interactive", "local:interactive"],
+          "max_bytes": null,
+          "kinds": [{ "kind": "prompt", "max_chars": 600, "max_lines": 6 }, { "kind": "tool_guide", "max_chars": 400, "max_lines": 4 }]
+        }
+      ],
+      "min_chars": 10,
+      "rationale_max_chars": 300,
+      "critic_assigned": true
+    },
+    "manual_second_approver": true,
+    "manual_critique_daily_tokens": 60000,
     "injection_enabled": false,
     "code_agent_surface": false,
     "replaces_f2": false,
@@ -31,6 +47,8 @@
     },
     "allows_single_org_evidence": false,
     "same_model_critic": true,
+    "proposer_model": "<모델>",
+    "critic_model": "<모델>",
     "proposes_skill_revisions": false,
     "proposal_limits": {
       "max_per_cycle": 5,
@@ -54,6 +72,7 @@
       {
         "id": "12",
         "rubric_id": "4",
+        "origin": "evidence",
         "kind": "prompt",
         "surface": "agent_task",
         "scope": {
@@ -79,6 +98,7 @@
     "candidate": {
       "id": "12",
       "rubric_id": "4",
+      "origin": "evidence",
       "kind": "prompt",
       "surface": "agent_task",
       "scope": {
@@ -106,6 +126,7 @@
       "budget_used": 5200,
       "review_hash": "<64자 16진수>"
     },
+    "manual": { "by": "…", "at": "2026-12-25T00:30:00.000Z", "merged": false, "critique": "passed", "critique_reasons": [], "critiqued_at": "2026-12-25T00:30:20.000Z" },
     "rubric": {
       "id": "4",
       "behavior": "…",
@@ -266,6 +287,7 @@
       "approved_at": "…",
       "step_changed_at": "…",
       "paused_at": null,
+      "self_approved": false,
       "injection_off": false,
       "history": [
         {
@@ -315,6 +337,10 @@
       ]
     },
     "actions": {
+      "critique": {
+        "allowed": false,
+        "blocked_by": "already_critiqued"
+      },
       "remeasure": {
         "allowed": false,
         "blocked_by": "judgment_current"
@@ -366,8 +392,10 @@
     "days": 30,
     "candidates": {
       "proposed": 12,
+      "manual": 1,
       "judged": 8,
       "approved": 2,
+      "self_approved": 0,
       "promotion_rate": 0.25
     },
     "rejections": {
@@ -434,6 +462,7 @@
             "id": "sandbox:interactive"
           },
           "hypothesis": "…",
+          "origin": "evidence",
           "step": "canary:admin",
           "step_changed_at": "…",
           "paused_at": null,

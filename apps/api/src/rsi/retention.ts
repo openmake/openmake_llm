@@ -12,6 +12,7 @@ import { RSI_SLEEP } from '../config/rsi';
 import { RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import { RsiCollectionRepository } from '../data/repositories/rsi-collection-repository';
 import { RsiEvidenceRepository } from '../data/repositories/rsi-evidence-repository';
+import { RsiManualRepository } from '../data/repositories/rsi-manual-repository';
 import { RsiPromotionRepository } from '../data/repositories/rsi-promotion-repository';
 import { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
 import { RsiRubricRepository } from '../data/repositories/rsi-rubric-repository';
@@ -76,6 +77,7 @@ export async function purgeStored(pool: Pool, { withdraw = true }: { withdraw?: 
     await step('후보 만료·삭제', async () => { const { expired, purged } = await new RsiCandidateRepository(pool).expire(candidateTtlDays); return expired + purged; });
     await step('증거 삭제', () => new RsiEvidenceRepository(pool).purge(evidenceRetentionDays));
     await step('루브릭 삭제', () => new RsiRubricRepository(pool).purge(rubricDraftRetentionDays));
+    await step('직접 쓴 후보의 비평 기록 삭제', () => new RsiManualRepository(pool).purge());
     await step('지워진 계정 비움', () => new RsiPromotionRepository(pool).forgetAccounts());
     await step('정리 제안 삭제', () => new RsiSuggestionRepository(pool).purge(candidateTtlDays));
     await step('거부 원장 줄임', () => new RsiRejectionRepository(pool).compact(RSI_SLEEP.LEDGER_DETAIL_DAYS, RSI_SLEEP.LEDGER_BATCH));

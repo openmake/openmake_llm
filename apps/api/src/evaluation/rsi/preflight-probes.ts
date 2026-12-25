@@ -7,7 +7,6 @@ import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Pool } from 'pg';
-import { getModelForRole } from '../../config/model-roles';
 import { RSI_CRITIC } from '../../config/rsi';
 import { getTaskSandboxConfig, type TaskSandboxConfig } from '../../config/task-sandbox';
 import { ExternalKeysRepository } from '../../data/repositories/external-keys-repo';
@@ -21,6 +20,7 @@ import { UserModelRolesRepository } from '../../data/repositories/user-model-rol
 import { BOUNDARY_LABEL } from '../../prompts/rsi-proposal';
 import { staticFindings } from '../../rsi/critic';
 import { evaluateGate } from '../../rsi/gate';
+import { roleModel } from '../../rsi/role-model';
 import { ensurePrivateRoot } from '../../services/task-sandbox/sandbox-host-write';
 import { sourceDrift } from './code-agent-contract';
 import { isSmokeRow } from './evaluation-plan';
@@ -48,6 +48,8 @@ const FORM_REASONS: Record<string, string> = {
     overlaps_guidance: '적용 중인 지침이나 결정을 기다리는 다른 후보와 글이 겹친다(남길 하나를 빼고 물린다)',
     unscoped: '범위가 정해져 있지 않다',
     kind_not_measurable: '이 종류의 후보는 아직 재지 못한다',
+    not_critiqued: '직접 쓴 후보인데 아직 비평하지 않았다 — 봉인을 열기 전에 후보 화면에서 비평을 돌린다',
+    critique_rejected: '비평에서 물렸다',
 };
 
 interface CommandResult { code: number; output: string }
@@ -111,6 +113,7 @@ export function createPreflightProbes({ candidate, plan, running }: PreflightCon
         },
         treeProblem: async () => sealedConditionsRefusal(o.conditions),
         registrationRefusal: async () => registrationRefusal(candidate, plan, { candidates: new RsiCandidateRepository(await db()), gate: new RsiGateRepository(await db()) }),
+        written: async () => isTableId(candidate.id) && (await new RsiCandidateRepository(await db()).getForGate(candidate.id))?.manual != null,
         formProblems: async () => {
             const candidates = new RsiCandidateRepository(await db());
             const stored = isTableId(candidate.id) ? await candidates.getForGate(candidate.id) : null;
@@ -137,7 +140,7 @@ export function createPreflightProbes({ candidate, plan, running }: PreflightCon
             const model = await (await evaluations()).getProposalModel(candidate.id);
             return model === null ? null : toModelId(model);
         },
-        judgeModel: () => toModelId(getModelForRole('judge')),
+        judgeModel: async () => toModelId(await roleModel(await db(), 'judge')),
         agentModel: async () => {
             // resolveRoleClientForUser 는 서버의 DB 싱글턴을 띄운다 — 그러면 스키마 초기화와 남은 작업 정리가 함께 돈다. 점검은 아무것도 고치지 않는다
             const pool = await db();

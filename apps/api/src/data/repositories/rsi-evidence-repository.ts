@@ -118,7 +118,7 @@ export class RsiEvidenceRepository extends BaseRepository {
 
     /** 정리할 것이 하나라도 있는가 — 켠 적 없는 설치에서는 거짓이다 */
     async hasStored(): Promise<boolean> {
-        const result = await this.query<{ stored: boolean }>('SELECT EXISTS (SELECT 1 FROM rsi_evidence) OR EXISTS (SELECT 1 FROM rsi_rubrics) AS stored');
+        const result = await this.query<{ stored: boolean }>('SELECT EXISTS (SELECT 1 FROM rsi_evidence) OR EXISTS (SELECT 1 FROM rsi_rubrics) OR EXISTS (SELECT 1 FROM rsi_manual_critiques) OR EXISTS (SELECT 1 FROM rsi_manual_checks) AS stored');
         return result.rows[0]?.stored ?? false;
     }
 

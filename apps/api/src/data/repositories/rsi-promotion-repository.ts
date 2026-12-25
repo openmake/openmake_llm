@@ -27,10 +27,22 @@ export interface PromotionRow {
     stage_changed_at: Date;
     /** 주입을 멈춘 때 — 멈추지 않았으면 null. 단계는 그대로다 */
     paused_at: Date | null;
+    /** 이 글을 만든 관리자가 스스로 승인했다(RSI_MANUAL_SECOND_APPROVER 를 껐을 때만) */
+    self_approved: boolean;
 }
 
+/** 만든 관리자가 스스로 승인했는가 — 승인할 때 이력의 첫 줄에 적은 표시. p 는 rsi_promotions */
+export const SELF_APPROVED = "COALESCE((p.history->0->>'self_approved')::boolean, FALSE)";
+
+/**
+ * 뒷받침이 있는 루브릭인가 — 남아 있는 실패 증거가 하나라도 있거나, 관리자가 직접 쓴 것이다(258). 직접 쓴 것에는 처음부터 증거가 없으므로 "잃었다" 고 보지 않는다.
+ * 지침을 싣고 내리는 것, 루브릭을 지우는 것이 모두 이 조건을 쓴다. rubricId 는 그 문장에서 루브릭 id 를 가리키는 식.
+ */
+export const SUPPORTED = (rubricId: string): string => `(EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.rubric_id = ${rubricId})
+    OR EXISTS (SELECT 1 FROM rsi_manual_rubrics m WHERE m.rubric_id = ${rubricId}))`;
+
 const jsonOrNull = (value: unknown): string | null => (value ? JSON.stringify(value) : null);
-const IS_ADMIN = (param: string): string => `EXISTS (SELECT 1 FROM users u WHERE u.id = ${param} AND u.role = 'admin')`;
+export const IS_ADMIN = (param: string): string => `EXISTS (SELECT 1 FROM users u WHERE u.id = ${param} AND u.role = 'admin')`;
 
 /**
  * 승인자가 화면에서 본 것의 지문 — 적용될 글과 범위, 그리고 마지막 판정. 상세 조회가 내주고, 승인이 지금 것과 같은지 본다.
@@ -43,22 +55,25 @@ export class RsiPromotionRepository extends BaseRepository {
     /**
      * 승인 — 승인자가 관리자이고, 후보가 승인 대기이며, 마지막 판정이 지금 내용에 대한 pass·review 이고, 승인자가 본 것(reviewHash)이 지금 것과 같을 때만. 아니면 null.
      * 판정이 지금의 게이트 판과 Ring 0 으로 낸 것이어야 한다 — 규칙이나 평가 셋이 바뀐 뒤의 옛 판정은 근거가 되지 못한다.
-     * 만료는 승인한 때부터 다시 센다.
+     * 관리자가 직접 쓴 것은 비평을 통과해야 하고, 그 글을 만든 관리자(쓴 이, 합친 글이면 받아들인 이와 원본을 쓴 이)가 아닌 다른 관리자만 승인할 수 있다(secondApprover 를 끄면 스스로 승인할 수 있고 이력에 남는다).
+     * 올린 관리자의 계정이 지워졌으면 승인할 수 없다 — 둘째 계정으로 올리고 그 계정을 지우는 길을 막는다. 만료는 승인한 때부터 다시 센다.
      */
-    async approve(p: { candidateId: string; approver: string; reviewHash: string; reason?: string; kinds: readonly string[]; scopeTypes: readonly string[]; ttlDays: number; gateVersion: number; ring0Hash: string }): Promise<string | null> {
+    async approve(p: { candidateId: string; approver: string; /** approver 의 표시(rsi/author-tag) */ approverTag: string; reviewHash: string; reason?: string; kinds: readonly string[]; scopeTypes: readonly string[]; ttlDays: number; gateVersion: number; ring0Hash: string; secondApprover: boolean }): Promise<string | null> {
         const result = await this.query<{ id: string }>(
             `WITH ready AS (
-                SELECT c.id, g.id AS report_id FROM rsi_candidates c
+                SELECT c.id, g.id AS report_id, CASE WHEN m.created_by = $2 OR $11 = ANY(m.author_tags) THEN TRUE END AS self_approved
+                  FROM rsi_candidates c LEFT JOIN rsi_manual_rubrics m ON m.rubric_id = c.rubric_id
                   JOIN LATERAL (SELECT id, verdict, candidate_hash, gate_version, ring0_hash FROM rsi_gate_reports WHERE candidate_id = c.id ORDER BY id DESC LIMIT 1) g ON TRUE
                  WHERE c.id = $1 AND c.status = 'gated' AND c.expires_at > NOW() AND c.kind = ANY($3::text[]) AND c.scope_type = ANY($4::text[])
                    AND g.verdict IN ('pass', 'review') AND g.candidate_hash = c.candidate_hash AND g.gate_version = $8 AND g.ring0_hash = $9 AND ${REVIEW_HASH('g.id')} = $7 AND ${IS_ADMIN('$2')}
+                   AND (m.rubric_id IS NULL OR (m.critique = 'passed' AND m.created_by IS NOT NULL AND (NOT $10::boolean OR (m.created_by <> $2 AND $11 <> ALL(m.author_tags)))))
              ), moved AS (
                 UPDATE rsi_candidates SET status = 'approved', expires_at = NOW() + make_interval(days => $5), updated_at = NOW()
                  WHERE id IN (SELECT id FROM ready) AND status = 'gated' RETURNING id)
              INSERT INTO rsi_promotions (candidate_id, gate_report_id, approved_by, history)
-             SELECT ready.id, ready.report_id, $2::text, jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('stage', 'approved', 'by', $2::text, 'at', NOW(), 'reason', $6::text)))
+             SELECT ready.id, ready.report_id, $2::text, jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('stage', 'approved', 'by', $2::text, 'at', NOW(), 'reason', $6::text, 'self_approved', ready.self_approved)))
                FROM ready JOIN moved USING (id) RETURNING id::text`,
-            [p.candidateId, p.approver, [...p.kinds], [...p.scopeTypes], p.ttlDays, p.reason ?? null, p.reviewHash, p.gateVersion, p.ring0Hash],
+            [p.candidateId, p.approver, [...p.kinds], [...p.scopeTypes], p.ttlDays, p.reason ?? null, p.reviewHash, p.gateVersion, p.ring0Hash, p.secondApprover, p.approverTag],
         );
         return result.rows[0]?.id ?? null;
     }
@@ -105,7 +120,7 @@ export class RsiPromotionRepository extends BaseRepository {
 
     async get(id: string): Promise<PromotionRow | null> {
         const result = await this.query<PromotionRow>(
-            `SELECT p.id::text, p.candidate_id::text, c.candidate_hash, c.surface, p.stage, p.canary_stage, p.approved_by, p.stage_changed_at, p.paused_at
+            `SELECT p.id::text, p.candidate_id::text, c.candidate_hash, c.surface, p.stage, p.canary_stage, p.approved_by, p.stage_changed_at, p.paused_at, ${SELF_APPROVED} AS self_approved
                FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id WHERE p.id = $1`,
             [id],
         );
@@ -178,7 +193,7 @@ export class RsiPromotionRepository extends BaseRepository {
     async listUnsupported(): Promise<Array<{ id: string; candidate_id: string; stage: PromotionStage; canary_stage: RsiCanaryStage | null }>> {
         const result = await this.query<{ id: string; candidate_id: string; stage: PromotionStage; canary_stage: RsiCanaryStage | null }>(
             `SELECT p.id::text, p.candidate_id::text, p.stage, p.canary_stage FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id
-              WHERE p.stage <> 'demoted' AND NOT EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.rubric_id = c.rubric_id) ORDER BY p.id`);
+              WHERE p.stage <> 'demoted' AND NOT ${SUPPORTED('c.rubric_id')} ORDER BY p.id`);
         return result.rows;
     }
 
@@ -205,7 +220,7 @@ export class RsiPromotionRepository extends BaseRepository {
     /**
      * 이 사용자에게 적용 중인 지침 — 전체 적용이거나, 사용자가 그 카나리 단계의 대상일 때. 멈춘 것은 뺀다. 먼저 승인된 것부터.
      * 지금 신호를 모으지 않는 사용자(수집을 껐거나 고지를 보지 않음)에게는 카나리의 지침을 주지 않는다 — 나빠져도 감시가 볼 수 없다.
-     * 근거가 하나도 남지 않은 지침은 아무에게도 주지 않는다. 내렸다는 기록은 보존 정리가 하루에 한 번 남긴다(rsi/retention).
+     * 근거가 하나도 남지 않은 지침은 아무에게도 주지 않는다(관리자가 직접 쓴 것은 빼고 — SUPPORTED). 내렸다는 기록은 보존 정리가 하루에 한 번 남긴다(rsi/retention).
      * 여러 지침을 합쳐 만든 것이면 그 원본의 승격 id 를 replaces 로 준다(255). 원본을 빼는 것은 범위를 가린 뒤에 rsi/guidance 가 한다.
      */
     async listApplicable(p: { surface: EvidenceSurface; userId: string; canaryStages: readonly RsiCanaryStage[]; limit: number }): Promise<SourcedGuidance[]> {
@@ -214,7 +229,7 @@ export class RsiPromotionRepository extends BaseRepository {
                     ARRAY(SELECT o.id::text FROM rsi_suggestions s JOIN rsi_promotions o ON o.candidate_id = ANY(s.member_ids) WHERE s.result_candidate_id = c.id) AS replaces
                FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id
               WHERE c.surface = $1 AND c.status = p.stage AND c.expires_at > NOW() AND p.paused_at IS NULL
-                AND EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.rubric_id = c.rubric_id)
+                AND ${SUPPORTED('c.rubric_id')}
                 AND (p.stage = 'active' OR (p.stage = 'canary' AND p.canary_stage = ANY($3::text[])
                     AND ${COLLECTED('$2::text', 'NOW()')} AND (
                         p.canary_stage = 'all' OR ${IS_ADMIN('$2')}

@@ -369,6 +369,7 @@ export class AuthService {
                     return { success: false, error: '사용자 생성 실패' };
                 }
 
+                if (isAdminEmail) await this.auditAllowlistPromotion(publicUser, provider);
                 log.info(`[OAuth] ${provider} 신규 사용자 생성: ${email}`);
             } else if (!existing?.emailVerified) {
                 // 보안 점검 A1-1·G-1 — 셀프 가입은 이메일 소유를 확인하지 않는다. 미확인 계정이면 먼저 심어 둔 자격증명과 실행 통로를
@@ -384,6 +385,7 @@ export class AuthService {
         if (isAdminEmail && publicUser.role !== USER_ROLES.ADMIN) {
             await this.userManager.changeRole(publicUser.id, USER_ROLES.ADMIN);
             publicUser.role = USER_ROLES.ADMIN;
+            await this.auditAllowlistPromotion(publicUser, provider);
         }
 
         await this.userManager.updateLastLogin(publicUser.id);
@@ -392,6 +394,17 @@ export class AuthService {
         log.info(`[OAuth] ${provider} 로그인 성공: ${email}`);
 
         return { success: true, token, user: publicUser };
+    }
+
+    /** ADMIN_EMAILS 에 있어 로그인하면서 관리자가 된 것(새로 만든 계정도) — 화면에서 바꾼 것과 같은 동작으로 남긴다. 기록이 실패해도 로그인은 막지 않는다 */
+    private async auditAllowlistPromotion(user: PublicUser, provider: string): Promise<void> {
+        try {
+            const { getAuditService } = await import('./AuditService');
+            await getAuditService().logAudit({
+                action: 'user.role_changed', userId: user.id, resourceType: 'user', resourceId: user.id,
+                details: { newRole: USER_ROLES.ADMIN, targetEmail: user.email, via: 'admin_emails', provider },
+            });
+        } catch (e) { log.warn('[audit] user.role_changed 기록 실패:', e); }
     }
 
     /**

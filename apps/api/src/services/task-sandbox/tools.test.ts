@@ -2,6 +2,7 @@
 const findBlockedBrowserUrls = jest.fn(async (_actions: readonly unknown[]): Promise<Array<{ index: number; url: string; reason: string }>> => []);
 jest.mock('./browser-url-guard', () => ({ findBlockedBrowserUrls: (a: readonly unknown[]) => findBlockedBrowserUrls(a) }));
 
+import { REGISTERED_TOOL_NAMES } from '../../config/tool-policy';
 import { createTaskTools, TASK_TERMINATE_SENTINEL, TASK_ASK_HUMAN_SENTINEL } from './tools';
 import { procedureChecksum, SKILL_RUN_CHECKSUM_ARG } from './skill-run-binding';
 import type { TaskSandbox, ExecResult } from './sandbox';
@@ -50,6 +51,11 @@ describe('task-sandbox tools', () => {
     it('13개 도구 제공 (5 sandbox + 2 code-nav + 3 plan + delegate + terminate + ask_human)', () => {
         const names = createTaskTools(fakeSandbox()).map((t) => t.tool.name);
         expect(names).toEqual(['bash', 'python_execute', 'str_replace_editor', 'file_ops', 'grep_code', 'repo_map', 'browser', 'plan_create', 'plan_update', 'plan_view', 'delegate', 'terminate', 'ask_human']);
+    });
+
+    it('도구마다 위험 등급이 있다 — 등급표의 이름을 아는 도구의 목록으로도 쓴다(rsi/known-tools)', () => {
+        const names = createTaskTools(fakeSandbox()).map((t) => t.tool.name);
+        expect(names.filter((name) => !REGISTERED_TOOL_NAMES.has(name))).toEqual([]);
     });
 
     it('실행기가 브라우저를 지원하지 않으면(로컬 실행기 등) browser 도구를 노출하지 않는다', () => {

@@ -7,14 +7,14 @@
  *   ③ 증거의 글을 그대로 옮겼거나, 지시문·주소·비밀 값·승인 우회처럼 보이는 초안은 버린다
  *   ④ 남은 것도 초안일 뿐이다 — 프롬프트에 넣는 길은 여기에 없다
  *
- * 모델은 전역 'judge' 역할(내부 모델)만 쓴다. 여러 사용자의 증거가 섞이므로 개인 배정 외부 모델로 내보내지 않는다.
+ * 모델은 서버 전체에 배정한 'judge' 만 쓴다(rsi/role-model). 여러 사용자의 증거가 섞이므로 개인 배정 모델로 내보내지 않는다.
  *
  * @module rsi/rubric
  */
+import type { Pool } from 'pg';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { getConfig } from '../config/env';
-import { getModelForRole } from '../config/model-roles';
 import { RSI_PROPOSAL, RSI_RUBRIC } from '../config/rsi';
 import type { FailureKindRow, RsiRubricRepository, RubricRecord } from '../data/repositories/rsi-rubric-repository';
 import type { FormatOption } from '../llm/types';
@@ -22,6 +22,7 @@ import { getRubricMessages, type RubricPromptItem } from '../prompts/rsi-rubric'
 import { extractJson } from '../services/agent-spawn/output-schema';
 import { createLogger } from '../utils/logger';
 import { callWithinBudget, createRsiCall, type RsiLlmCall } from './llm-json';
+import { roleModel } from './role-model';
 import { openSurfaces } from './surfaces';
 import { unsafeTextReason } from './text-guard';
 
@@ -161,13 +162,13 @@ export interface RubricRunResult {
  * 쌓인 실패 증거로 초안을 만들어 저장한다. 사이클이 꺼져 있으면(RSI_CYCLE_ENABLED) 증거를 읽지도, 모델을 부르지도 않는다.
  * 토큰은 받은 예산(없으면 RSI_CYCLE_BUDGET_TOKENS)을 넘지 않는다. 묶음 하나의 실패는 다음 묶음을 막지 않는다.
  */
-export async function draftRubrics(repo: RsiRubricRepository, p: { call?: RsiLlmCall; tokenBudget?: number; signal?: AbortSignal } = {}): Promise<RubricRunResult> {
+export async function draftRubrics(pool: Pool, repo: RsiRubricRepository, p: { call?: RsiLlmCall; tokenBudget?: number; signal?: AbortSignal } = {}): Promise<RubricRunResult> {
     const result: RubricRunResult = { saved: 0, rejected: {}, tokens: 0, skippedForBudget: 0 };
     const config = getConfig().rsi;
     if (!config.cycleEnabled) return result;
     const reject = (reason: string): void => { result.rejected[reason] = (result.rejected[reason] ?? 0) + 1; };
-    const model = getModelForRole('judge');
-    const call = p.call ?? createRsiCall({ model, feature: 'rsi_rubric', format: RESPONSE_FORMAT, limits: RSI_RUBRIC });
+    const model = await roleModel(pool, 'judge');
+    const call = p.call ?? createRsiCall({ pool, role: 'judge', model, feature: 'rsi_rubric', format: RESPONSE_FORMAT, limits: RSI_RUBRIC });
     const budget = p.tokenBudget ?? config.cycleBudgetTokens;
     const groups = groupFailures(await repo.listFailureKinds({
         surfaces: openSurfaces(), lookbackDays: RSI_RUBRIC.LOOKBACK_DAYS, minOccurrences: RSI_RUBRIC.MIN_OCCURRENCES, minUsers: RSI_PROPOSAL.MIN_USERS,
