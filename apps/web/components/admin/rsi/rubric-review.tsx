@@ -55,11 +55,10 @@ export function RubricReview() {
         {RSI_RUBRIC_STATUSES.map((s) => <option key={s} value={s}>{label("rubricStatuses", s)}</option>)}
         <option value="">{t("queue.allStatuses")}</option>
       </NativeSelect>
-      <DecidingNote asking={asking !== null} />
       <RsiQuery query={query}>
         {({ rubrics }) => rubrics.length === 0
           ? <RsiEmpty title={t(status === "draft" ? "rubrics.empty" : "rubrics.emptyFiltered")} hint={status === "draft" ? t("queue.emptyHint") : undefined} />
-          : <>{rubrics.map((r) => <RubricCard key={r.id} rubric={r} onAsk={(decision) => setAsking({ rubric: r, decision })} />)}</>}
+          : <>{rubrics.map((r) => <RubricCard key={r.id} rubric={r} asking={asking !== null} onAsk={(decision) => setAsking({ rubric: r, decision })} />)}</>}
       </RsiQuery>
       {asking && (
         <ReasonDialog
@@ -81,7 +80,7 @@ export function RubricReview() {
   );
 }
 
-function RubricCard({ rubric: r, onAsk }: { rubric: RsiRubric; onAsk: (decision: Decision) => void }) {
+function RubricCard({ rubric: r, asking, onAsk }: { rubric: RsiRubric; asking: boolean; onAsk: (decision: Decision) => void }) {
   const { t, label, date } = useRsiFormat();
   const noEvidence = useNoEvidenceText();
   const decisions = decisionsFor(r);
@@ -105,6 +104,7 @@ function RubricCard({ rubric: r, onAsk }: { rubric: RsiRubric; onAsk: (decision:
         </div>
         <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
           {r.has_candidate && <p className="mr-auto text-xs text-muted">{t("rubrics.hasCandidate")} <Link href="/admin/rsi" className="font-medium text-accent hover:underline">{t("detail.back")}</Link></p>}
+          <DecidingNote target={`rubric:${r.id}`} asking={asking} />
           {decisions.map((d) => (
             <DecideButton key={d} target={`rubric:${r.id}`} data-decision={d} variant={d === "reject" ? "outline" : "default"} className="pointer-coarse:h-11" onClick={() => onAsk(d)}>{t(`rubrics.${d}`)}</DecideButton>
           ))}

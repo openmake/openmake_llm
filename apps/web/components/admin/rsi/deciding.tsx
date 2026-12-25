@@ -9,6 +9,7 @@ import { useIsMutating, useMutation, useQueryClient, type QueryClient } from "@t
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/primitives";
 import { CLIENT_TIMING } from "@/lib/config";
+import { withDeadline } from "@/lib/deadline";
 import { rsiKeys } from "@/lib/rsi-admin";
 
 /** 무엇을 정하는가 — 같은 것에 걸린 결정만 서로 막는다 */
@@ -18,10 +19,14 @@ const DECIDE = "rsi-decide";
 const keyOf = (target?: DecisionTarget) => (target ? [DECIDE, target] : [DECIDE]);
 export const reread = (client: QueryClient) => void client.invalidateQueries({ queryKey: rsiKeys.all });
 
-/** 결정을 보낸다. 오프라인이라고 붙잡아 두었다가 나중에 보내지 않는다 — 그때는 다른 결정이 되어 있을 수 있다 */
+/**
+ * 결정을 보낸다. 오프라인이라고 붙잡아 두었다가 나중에 보내지 않는다 — 그때는 다른 결정이 되어 있을 수 있다.
+ * 기한이 지나면 결과를 모르는 채로 끝난다(`DeadlineError`). 요청은 끊지 않는다: 뒤늦게라도 답이 오면 `send` 가 마저 알린다.
+ * 이미 정해진 것은 서버가 다시 받지 않으므로, 잠금을 풀어도 두 번 정해지지 않는다.
+ */
 export function useDecide(target: DecisionTarget, send: (reason: string) => Promise<void>): (reason: string) => Promise<void> {
   // gcTime — 창이 닫힌 뒤의 기록을 지우려는 타이머는 답이 올 때까지 끝없이 다시 걸린다. 남는 것은 결정마다 몇 글자뿐이다
-  return useMutation({ mutationKey: keyOf(target), mutationFn: send, networkMode: "always", gcTime: Infinity }).mutateAsync;
+  return useMutation({ mutationKey: keyOf(target), mutationFn: (reason: string) => withDeadline(CLIENT_TIMING.RSI_DECISION_GIVE_UP_MS, () => send(reason)), networkMode: "always", gcTime: Infinity }).mutateAsync;
 }
 
 /** 열릴 때 — 앞서 보낸 결정이 아직 끝나지 않았으면 지금 상태를 다시 읽는다 */
@@ -50,9 +55,9 @@ export function DecideButton({ target, onClick, ...rest }: ComponentProps<typeof
   return <Button {...rest} aria-disabled={deciding || undefined} onClick={deciding ? undefined : onClick} />;
 }
 
-/** 단추가 막힌 까닭 — 창이 열려 있는 동안은 창이 알린다. `target` 이 없으면 어느 결정이든 */
-export function DecidingNote({ target, asking }: { target?: DecisionTarget; asking: boolean }) {
+/** 단추가 막힌 까닭 — 막힌 단추 곁에 둔다. 창이 열려 있는 동안은 창이 알린다 */
+export function DecidingNote({ target, asking }: { target: DecisionTarget; asking: boolean }) {
   const t = useTranslations("adminRsi.dialog");
   const deciding = useIsMutating({ mutationKey: keyOf(target) }) > 0;
-  return deciding && !asking ? <p role="status" className="text-xs text-warn">{t("pending")}</p> : null;
+  return deciding && !asking ? <p role="status" className="mr-auto text-xs text-warn">{t("pending")}</p> : null;
 }

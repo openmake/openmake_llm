@@ -11,6 +11,7 @@ import { Button, Dialog, StatusBadge, Textarea, type StatusTone } from "@/compon
 import { toBcp47 } from "@/i18n/config";
 import { CLIENT_TIMING } from "@/lib/config";
 import { formatFull } from "@/lib/date-format";
+import { DeadlineError } from "@/lib/deadline";
 import { useErrorText } from "@/lib/error-text";
 import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -266,6 +267,7 @@ export function ReasonDialog({ target, title, description, confirmLabel, danger 
   const client = useQueryClient();
   const trimmed = reason.trim();
   const send = useDecide(target, onConfirm);
+  const sending = useRef(false);
   /** 창이 아직 있는가 — 닫았거나 화면을 떠났으면 답을 창에 보일 수 없다 */
   const here = useRef(true);
   useEffect(() => {
@@ -286,19 +288,22 @@ export function ReasonDialog({ target, title, description, confirmLabel, danger 
   }, [busy, waitMs]);
 
   const submit = async () => {
-    if (!trimmed || busy) return;
+    // 상태가 다시 그려지기 전의 두 번째 Enter 는 `busy` 를 아직 모른다
+    if (!trimmed || sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
     try {
       await send(trimmed);
     } catch (e) {
-      setError(refusal(e));
+      const unknown = e instanceof DeadlineError;
+      const why = unknown ? t("unknown") : refusal(e);
+      setError(why);
       // 조용히 사라지면 된 줄 안다
-      if (!here.current) {
-        notify({ tone: "error", message: `${confirmLabel}: ${refusal(e)}` });
-        reread(client);
-      }
+      if (!here.current) notify({ tone: "error", message: `${confirmLabel}: ${why}` });
+      if (unknown || !here.current) reread(client);
     } finally {
+      sending.current = false;
       setLate(false);
       setBusy(false);
     }

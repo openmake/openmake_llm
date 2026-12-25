@@ -29,10 +29,11 @@ const DETAIL = `${BASE}/candidates/12`;
 const never = () => new Promise<Response>(() => {});
 
 /** 시험하는 동안만 기다리는 시간을 바꾼다 */
-async function waiting(times: { RSI_DECISION_WAIT_MS?: number; RSI_CRITIQUE_WAIT_MS?: number; RSI_RECHECK_MS?: number }, run: () => Promise<void>): Promise<void> {
-  const timing = CLIENT_TIMING as Record<'RSI_DECISION_WAIT_MS' | 'RSI_CRITIQUE_WAIT_MS' | 'RSI_RECHECK_MS', number>;
-  const before = { RSI_DECISION_WAIT_MS: timing.RSI_DECISION_WAIT_MS, RSI_CRITIQUE_WAIT_MS: timing.RSI_CRITIQUE_WAIT_MS, RSI_RECHECK_MS: timing.RSI_RECHECK_MS };
-  Object.assign(timing, times);
+async function waiting(times: { RSI_DECISION_WAIT_MS?: number; RSI_CRITIQUE_WAIT_MS?: number; RSI_RECHECK_MS?: number; RSI_DECISION_GIVE_UP_MS?: number }, run: () => Promise<void>): Promise<void> {
+  const timing = CLIENT_TIMING as Record<'RSI_DECISION_WAIT_MS' | 'RSI_CRITIQUE_WAIT_MS' | 'RSI_RECHECK_MS' | 'RSI_DECISION_GIVE_UP_MS', number>;
+  const before = { RSI_DECISION_WAIT_MS: timing.RSI_DECISION_WAIT_MS, RSI_CRITIQUE_WAIT_MS: timing.RSI_CRITIQUE_WAIT_MS, RSI_RECHECK_MS: timing.RSI_RECHECK_MS, RSI_DECISION_GIVE_UP_MS: timing.RSI_DECISION_GIVE_UP_MS };
+  // 기한의 타이머는 화면을 떠나도 남는다 — 답이 오지 않는 시험이 끝난 뒤까지 프로세스를 붙잡지 않게 짧게 둔다
+  Object.assign(timing, { RSI_DECISION_GIVE_UP_MS: 1500 }, times);
   try { await run(); } finally { Object.assign(timing, before); }
 }
 
@@ -266,4 +267,86 @@ test('비평 모델을 부르는 결정은 서버가 비평을 기다리는 시�
 
 test('늦을 때의 글과 닫기는 다섯 언어에 모두 있고 취소와 다른 말이다', () => {
   for (const { adminRsi: { dialog: d } } of [ko, en, ja, zh, de]) assert.ok(d.late && d.close && d.close !== d.cancel, d.late);
+});
+
+test('답이 끝내 오지 않으면 결과를 모른다고 알리고 단추를 풀며, 되읽기도 멎는다. 뒤늦게 온 답은 그래도 알린다', async () => {
+  await waiting({ RSI_DECISION_WAIT_MS: 20, RSI_RECHECK_MS: 30, RSI_DECISION_GIVE_UP_MS: 250 }, async () => {
+    let answer = (_: Response) => {};
+    const toasts: Array<{ tone?: string; message: string }> = [];
+    const release = connectToastHost((x) => { toasts.push(x as never); });
+    const v = await mount(frame(<CandidateDetail id="12" />), routes({ [`GET ${DETAIL}`]: () => ok(detail()), [`POST ${DETAIL}/approve`]: () => new Promise<Response>((resolve) => { answer = resolve; }) }));
+    try {
+      await leaveLate(v);
+      assert.ok(blocked(v, '[data-action="reject"]'));
+      await v.until(() => toasts.length > 0, '알림');
+      assert.deepEqual([toasts[0]!.tone, toasts[0]!.message], ['error', `${t.actions.approve}: ${t.dialog.unknown}`]);
+      await v.until(() => !blocked(v, '[data-action="reject"]') && !blocked(v, '[data-action="approve"]'), '풀림');
+      assert.ok(!v.text().includes(t.dialog.pending));
+      await v.settle(40);
+      const read = reads(v, DETAIL);
+      await v.settle(150);
+      assert.equal(reads(v, DETAIL), read, '더 읽지 않는다');
+      await act(async () => { answer(ok({})); });
+      await v.until(() => toasts.some((x) => x.tone === 'success'), '뒤늦은 답');
+    } finally { release(); await v.cleanup(); }
+  });
+});
+
+test('창을 열어 둔 채 기한이 지나면 창에서 알리고, 적은 사유로 다시 보낼 수 있다', async () => {
+  await waiting({ RSI_DECISION_WAIT_MS: 20, RSI_DECISION_GIVE_UP_MS: 120 }, async () => {
+    const toasts: unknown[] = [];
+    const release = connectToastHost((x) => { toasts.push(x); });
+    const v = await mount(frame(<CandidateDetail id="12" />), routes({ [`GET ${DETAIL}`]: () => ok(detail()), [`POST ${DETAIL}/approve`]: never }));
+    try {
+      await v.until(() => pick(v, '[data-action="approve"]') !== null, '단추');
+      await v.click(pick(v, '[data-action="approve"]'));
+      await confirmWith(v, '근거가 충분함');
+      const before = reads(v, DETAIL);
+      await v.until(() => lateText(v) === t.dialog.unknown, '기한');
+      await v.until(() => reads(v, DETAIL) > before, '다시 읽음');
+      assert.equal(toasts.length, 0);
+      assert.equal(dialog(v)!.querySelector('textarea')!.value, '근거가 충분함');
+      await v.click(submitOf(v));
+      assert.equal(posts(v), 2);
+    } finally { release(); await v.cleanup(); }
+  });
+});
+
+test('막힌 까닭은 막힌 것 곁에만 보인다 — 다른 카드에도, 다른 것을 정하는 화면에도 보이지 않는다', async () => {
+  await waiting({ RSI_DECISION_WAIT_MS: 20 }, async () => {
+    const v = await mount(frame(<><CandidateDetail id="12" /><RubricReview /></>), routes({
+      [`GET ${DETAIL}`]: () => ok(detail()), [`POST ${DETAIL}/approve`]: never,
+      [`GET ${BASE}/rubrics`]: () => ok({ rubrics: [rubric('4'), rubric('5')] }), [`POST ${BASE}/rubrics/4/review`]: never,
+    }));
+    const notes = () => [...v.window.document.querySelectorAll('[role="status"]')].filter((e) => e.textContent === t.dialog.pending);
+    try {
+      await v.until(() => pick(v, '[data-rubric="5"]') !== null, '루브릭');
+      await leaveLate(v);
+      assert.equal(notes().length, 1, '후보의 것뿐');
+      assert.ok(notes()[0]!.closest('[data-rubric]') === null);
+      await v.click(pick(v, '[data-rubric="4"] [data-decision="accept"]'));
+      await confirmWith(v, '근거가 충분함');
+      await v.until(() => lateText(v) === t.dialog.late, '늦음');
+      await v.press(submitOf(v), 'Escape');
+      assert.deepEqual(notes().map((e) => e.closest('[data-rubric]')?.getAttribute('data-rubric') ?? '후보'), ['후보', '4']);
+    } finally { await v.cleanup(); }
+  });
+});
+
+test('다시 그려지기 전에 Enter 를 두 번 눌러도 한 번만 보낸다', async () => {
+  await waiting({}, async () => {
+    for (const [name, ui, send, read, state, , first] of SCREENS) {
+      const v = await mount(frame(ui), routes({ [`GET ${read}`]: () => ok(state), [send]: never }));
+      try {
+        await v.until(() => pick(v, first) !== null, `${name} 단추`);
+        await v.click(pick(v, first));
+        await v.type(dialog(v)!.querySelector('textarea')!, '근거가 충분함');
+        const form = dialog(v)!.querySelector('form')!;
+        await act(async () => { for (let i = 0; i < 2; i++) form.dispatchEvent(new v.window.Event('submit', { bubbles: true, cancelable: true })); });
+        await v.until(() => posts(v) >= 1, `${name} 보냄`);
+        await v.settle(20);
+        assert.equal(posts(v), 1, name);
+      } finally { await v.cleanup(); }
+    }
+  });
 });

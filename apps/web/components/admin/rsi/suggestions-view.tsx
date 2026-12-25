@@ -45,7 +45,7 @@ function Decisions({ status, onStatus, query, statuses, empty, emptyFiltered, on
   empty: string;
   emptyFiltered: string;
   onDecided?: (outcome: RsiSuggestionOutcome | null) => void;
-  children: (item: RsiSuggestion, ask: Ask) => ReactNode;
+  children: (item: RsiSuggestion, ask: Ask, asking: boolean) => ReactNode;
 }) {
   const { t, label } = useRsiFormat();
   const refusal = useRefusalText();
@@ -75,11 +75,10 @@ function Decisions({ status, onStatus, query, statuses, empty, emptyFiltered, on
         {RSI_SUGGESTION_STATUSES.map((s) => <option key={s} value={s}>{label(statuses, s)}</option>)}
         <option value="">{t("queue.allStatuses")}</option>
       </NativeSelect>
-      <DecidingNote asking={asking !== null} />
       <RsiQuery query={query}>
         {({ suggestions }) => suggestions.length === 0
           ? <RsiEmpty title={status === OPEN ? empty : emptyFiltered} />
-          : <>{suggestions.map((s) => children(s, setAsking))}</>}
+          : <>{suggestions.map((s) => children(s, setAsking, asking !== null))}</>}
       </RsiQuery>
       {asking && (
         <ReasonDialog target={`suggestion:${asking.id}`} title={asking.title} description={asking.description} confirmLabel={asking.title} danger={asking.danger} onClose={() => setAsking(null)} onConfirm={decide} />
@@ -149,13 +148,13 @@ export function SuggestionsView() {
       )}
       <Decisions status={status} onStatus={setStatus} query={query} statuses="suggestions.statuses" empty={t("suggestions.empty")} emptyFiltered={t("suggestions.emptyFiltered")}
         onDecided={(outcome) => setCreated(outcome?.result_candidate_id ?? null)}>
-        {(s, ask) => <GuidanceSuggestion key={s.id} item={s} idleDays={query.data?.idle_days} ask={ask} />}
+        {(s, ask, asking) => <GuidanceSuggestion key={s.id} item={s} idleDays={query.data?.idle_days} ask={ask} asking={asking} />}
       </Decisions>
     </div>
   );
 }
 
-function GuidanceSuggestion({ item: s, idleDays, ask }: { item: RsiSuggestion; idleDays?: number; ask: Ask }) {
+function GuidanceSuggestion({ item: s, idleDays, ask, asking }: { item: RsiSuggestion; idleDays?: number; ask: Ask; asking: boolean }) {
   const { t, label } = useRsiFormat();
   const open = s.status === OPEN;
   const demote = (m: RsiSuggestionMember) => ask({
@@ -204,6 +203,7 @@ function GuidanceSuggestion({ item: s, idleDays, ask }: { item: RsiSuggestion; i
       {s.result_candidate_id && <p className="text-sm"><Link href={candidateHref(s.result_candidate_id)} className="font-medium text-accent hover:underline">{t("actions.openNext", { id: s.result_candidate_id })}</Link></p>}
       {open && (
         <Footer>
+          <DecidingNote target={`suggestion:${s.id}`} asking={asking} />
           {s.kind === "merge" && s.draft && (
             <DecideButton target={`suggestion:${s.id}`} data-decision="accept" className="pointer-coarse:h-11" onClick={() => ask({
               id: s.id, decision: "accept", title: t("suggestions.merge"), done: t("suggestions.mergeDone"), description: <p>{t("suggestions.mergeConfirm")}</p>,
@@ -234,13 +234,13 @@ export function IssueDraftsView() {
     <div className="space-y-4">
       <p className="text-sm text-fg-2">{t("issues.help")}</p>
       <Decisions status={status} onStatus={setStatus} query={query} statuses="issues.statuses" empty={t("issues.empty")} emptyFiltered={t("issues.emptyFiltered")}>
-        {(s, ask) => <IssueDraft key={s.id} item={s} ask={ask} />}
+        {(s, ask, asking) => <IssueDraft key={s.id} item={s} ask={ask} asking={asking} />}
       </Decisions>
     </div>
   );
 }
 
-function IssueDraft({ item: s, ask }: { item: RsiSuggestion; ask: Ask }) {
+function IssueDraft({ item: s, ask, asking }: { item: RsiSuggestion; ask: Ask; asking: boolean }) {
   const { t } = useRsiFormat();
   return (
     <SuggestionCard item={s} title={s.issue ? <UntrustedText text={s.issue.title} /> : t("issues.untitled")} statuses="issues.statuses" reasons="issues.reasons">
@@ -259,6 +259,7 @@ function IssueDraft({ item: s, ask }: { item: RsiSuggestion; ask: Ask }) {
       ) : <p className="text-sm text-muted">{t("issues.erased")}</p>}
       {s.status === OPEN && (
         <Footer>
+          <DecidingNote target={`suggestion:${s.id}`} asking={asking} />
           <DecideButton target={`suggestion:${s.id}`} data-decision="accept" className="pointer-coarse:h-11" onClick={() => ask({
             id: s.id, decision: "accept", title: t("issues.accept"), done: t("issues.acceptDone"), description: <p>{t("issues.acceptConfirm")}</p>,
           })}>{t("issues.accept")}</DecideButton>
