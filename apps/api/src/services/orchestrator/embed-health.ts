@@ -3,7 +3,8 @@
  *
  * text-embed 의 거절·막힘 기억은 다시 부를 때까지만(몇 분) 남으므로, 나중에 설정을 연 사용자에게는 이미 지워져 있다. 여기서는 다음에
  * 성공할 때까지(늦어도 EMBED_STATUS_TTL_MS) 남긴다. 열쇠는 행위자와 모델이고, 키를 바꾸면 앞의 기록은 쓰지 않는다. 키 원문·공급자의
- * 응답 본문은 담지 않는다. 프로세스 메모리의 값이라 재시작하면 처음부터다.
+ * 응답 본문은 담지 않는다. 프로세스 메모리의 값이라 재시작하면 처음부터다. 서버 키의 모델이 막혀 있으면 since 는 같은 모델을 먼저 부른
+ * 사람이 막힌 시각일 수 있다(누구인지는 넘어오지 않는다).
  *
  * @module services/orchestrator/embed-health
  */
@@ -43,13 +44,15 @@ export function keyFingerprint(headers: Record<string, string>): string {
 const subjectKey = (s: EmbedSubject): string => `${s.actorUserId}\u0000${s.modelKey}`;
 const expired = (h: Health, now: number): boolean => now - h.at >= CAPABILITY_LIMITS.EMBED_STATUS_TTL_MS;
 
+/** 쉬는 동안(until 전)에는 언제까지 쉬는지 모르는 결과로 덮지 않는다 — 막히기 전에 보낸 호출이 늦게 끝나도 다음 호출은 여전히 걸러진다 */
 function save(s: EmbedSubject, problem: EmbedProblem | undefined): void {
     const now = Date.now();
+    if (problem?.until === undefined && (embedHealth(s)?.problem?.until ?? 0) > now) return;
     for (const [k, h] of healthBySubject) if (expired(h, now)) healthBySubject.delete(k);
     healthBySubject.set(subjectKey(s), { key: keyFingerprint(s.target.headers), at: now, problem });
 }
 
-/** 성공 — 앞의 문제를 지운다. 사용자가 없는 호출은 보일 사람이 없어 남기지 않는다 */
+/** 성공 — 쉬는 중이 아니면 앞의 문제를 지운다. 사용자가 없는 호출은 보일 사람이 없어 남기지 않는다 */
 export function noteEmbedOk(s: EmbedSubject): void {
     if (s.actorUserId) save(s, undefined);
 }

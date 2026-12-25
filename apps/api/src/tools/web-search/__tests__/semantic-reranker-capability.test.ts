@@ -27,8 +27,9 @@ jest.mock('../../../services/cost/cost-ledger-service', () => ({ recordCost: (..
 
 import { rerankBySemantics, logSemanticRerankShadow } from '../semantic-reranker';
 import { CapabilityUnavailableError } from '../../../services/orchestrator/capability-resolver';
-import { HttpCallError } from '../../../services/orchestrator/http-call';
-import { clearTextEmbedKeyRejections } from '../../../services/orchestrator/text-embed';
+import { HttpCallError, QueueTimeoutError } from '../../../services/orchestrator/http-call';
+import { clearTextEmbedKeyRejections, resolveTextEmbed } from '../../../services/orchestrator/text-embed';
+import { embedModelStatus } from '../../../services/embed-model-status';
 import type { SearchResult } from '../types';
 
 const TARGET = {
@@ -206,5 +207,43 @@ describe('리랭킹 기한(SEARCH_RERANK_TIMEOUT_MS 기본 2500) — 해석부�
         await expect(p).resolves.toBe(input);
         expect(seen?.aborted).toBe(true);
         expect(recordCostMock).not.toHaveBeenCalled();
+    });
+
+    /** 요청을 보냈는데 답이 없는 모델 — 끊기면 신호의 까닭 그대로 던진다(실제 callJson 과 같다) */
+    const hang = (why: (reason: unknown) => unknown = (r) => r) => (_t: unknown, o: { signal: AbortSignal }) =>
+        new Promise((_, rej) => { o.signal.addEventListener('abort', () => rej(why(o.signal.reason))); });
+    const statusOf = async (userId: string) => embedModelStatus(await resolveTextEmbed(userId));
+    async function searchPastDeadline(): Promise<void> {
+        const p = rerankBySemantics('q', results(3), 'u1');
+        await jest.advanceTimersByTimeAsync(2500);
+        await p;
+        await jest.advanceTimersByTimeAsync(0);
+    }
+
+    it('답이 없어 끊은 것은 모델 상태에 남고, 다음에 답하면 풀린다', async () => {
+        jest.useFakeTimers();
+        resolveMock.mockResolvedValue(TARGET);
+        callJsonMock.mockImplementation(hang());
+        await searchPastDeadline();
+        expect(await statusOf('u1')).toMatchObject({ state: 'resting', reason: 'timeout', until: null });
+        expect((await statusOf('u2')).state).toBe('unknown');
+
+        callJsonMock.mockImplementation(rankingEmbed());
+        await rerankBySemantics('q', results(3), 'u1');
+        expect((await statusOf('u1')).state).toBe('ok');
+    });
+
+    it('차례를 기다리다 끝났거나 해석이 기한을 다 쓴 것은 모델 탓으로 남기지 않는다', async () => {
+        jest.useFakeTimers();
+        resolveMock.mockResolvedValue(TARGET);
+        callJsonMock.mockImplementation(hang(() => new QueueTimeoutError('차례를 기다리다 끝남')));
+        await searchPastDeadline();
+        expect((await statusOf('u1')).state).toBe('unknown');
+
+        resolveMock.mockImplementationOnce(() => new Promise((r) => setTimeout(() => r(TARGET), 2600)));
+        await searchPastDeadline();
+        await jest.advanceTimersByTimeAsync(100);
+        expect((await statusOf('u1')).state).toBe('unknown');
+        expect(callJsonMock).toHaveBeenCalledTimes(1);
     });
 });

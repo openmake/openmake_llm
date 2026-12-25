@@ -74,7 +74,7 @@ export function needsEmbeddingSettings(code: string | null | undefined): boolean
 }
 
 /** "현재 설정 모델로 다시 색인" 을 보일 상태 — 서버가 준 status·mismatch 로만 고른다 */
-const REINDEX_OFFER_STATUSES: ReadonlySet<KnowledgeEmbeddingStatus> = new Set(["key_missing", "key_rejected", "unpinned"]);
+const REINDEX_OFFER_STATUSES: ReadonlySet<KnowledgeEmbeddingStatus> = new Set(["key_missing", "key_rejected", "provider_unavailable", "unpinned"]);
 
 export function canOfferReindex(space: Pick<KnowledgeSpaceSummary, "canEdit" | "embedding">): boolean {
   const e = space.embedding;
