@@ -7,6 +7,7 @@
  *   … --stage preflight                      # 모델을 부르지 않고 막힐 것과 예상 비용을 표로 낸다. 하나라도 막히면 종료 코드 1. 재평가를 볼 때는 --reevaluate 를 더한다
  *   … --stage smoke                          # 탐색 케이스 3건 × 1회만 실제 모델로 돌려 배관을 본다. 어떤 판정에도 쓰지 않는다
  *   npm run eval:rsi -- --real --candidate 후보.json --model <id> --model-version <판> --stage pilot
+ *   … --stage check-open-conditions          # 봉인을 열 조건(protocol.md 3절)과 잰 값만 보고 끝낸다. 봉인 파일은 읽지 않는다. 하나라도 어긋나면 종료 코드 1
  *   npm run eval:rsi -- --real --candidate 후보.json --model <id> --model-version <판> --stage holdout --expect-protocol <해시>
  *                                          # 봉인 → 앵커. 탐색을 통과한 기록과 위에서 찍은 해시가 있어야 하고, 열기 직전에 후보 표에 사전 등록한다
  *
@@ -52,6 +53,26 @@ import * as path from 'path';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const isMain = require.main === module;
+/** 값을 받는 옵션 */
+export const VALUE_ARGS: readonly string[] = [
+    '--align', '--anchor-repeats', '--budget', '--candidate', '--code-agent-source', '--control', '--expect-protocol', '--group', '--group-budget', '--max-tokens-per-case', '--model', '--model-version',
+    '--pilot-cases', '--pilot-model', '--pilot-model-version', '--pilot-repeats', '--repeats', '--rerun-reason', '--run-model', '--seed', '--stage', '--surfaces', '--timeout-ms',
+];
+/** 값이 없는 옵션 */
+export const SWITCH_ARGS: readonly string[] = ['--assigned-models', '--browser', '--ignore-filter', '--judge', '--plan', '--real', '--reevaluate', '--with-active'];
+
+/** 모르는 인자와 되풀이한 옵션을 거절한다 — 조용히 넘기면 미리 보기로 알고 붙인 `--dry-run` 이나 두 번째 `--stage` 가 무시된 채 봉인이 열린다 */
+function assertKnownArgs(args: readonly string[]): void {
+    const seen = new Set<string>();
+    for (let i = 0; i < args.length; i++) {
+        const arg = args[i];
+        if (!VALUE_ARGS.includes(arg) && !SWITCH_ARGS.includes(arg)) throw new Error(`모르는 인자입니다: ${arg} — 아무것도 돌리지 않았습니다. 봉인을 열 조건만 보려면 --stage ${CHECK_STAGE} 를 줍니다`);
+        if (seen.has(arg)) throw new Error(`${arg} 를 두 번 줬습니다 — 하나만 줍니다. 아무것도 돌리지 않았습니다`);
+        seen.add(arg);
+        if (VALUE_ARGS.includes(arg) && args[i + 1] !== undefined && !args[i + 1].startsWith('--')) i++;
+    }
+}
+
 const useReal = process.argv.includes('--real');
 const readsAssignments = process.argv.includes('--align') || process.argv.includes('--assigned-models');
 
@@ -93,6 +114,7 @@ import { CONTROL_NAMES, runControl, runControlChecks, type ControlName } from '.
 import { runOwner } from './evaluation-resume';
 import { renderHeadroom } from './headroom';
 import { alignModels, renderAlignment } from './model-alignment';
+import { openingConditionsRefusal, renderOpeningConditions } from './opening-conditions';
 import { EvaluationPausedError } from './paired-runner';
 import { blockersFor, PREFLIGHT_STAGES, preflightSummary, renderPreflight, runPreflight, type PreflightContext, type PreflightReport, type PreflightStage } from './preflight';
 import type { ProbeOptions } from './preflight-probes';
@@ -102,13 +124,14 @@ import { RSI_MIN_SEALED_CASES } from './settings';
 import { runSmoke } from './smoke';
 import { loadSplitManifest, splitManifestHash } from './split-manifest';
 import { RSI_SPLITS, type RsiSplit } from './split-types';
-import { abandonEvaluation, createPlan, planHash, runHoldout, runningModel, runPilot, type EvaluationPlan, type EvaluationReport, type PlannedModel, type StageResult } from './staged-evaluation';
+import { abandonEvaluation, createPlan, inspectOpeningConditions, planHash, runHoldout, runningModel, runPilot, type EvaluationPlan, type EvaluationReport, type PlannedModel, type StageResult } from './staged-evaluation';
 
 const LOGS_DIR = path.resolve(__dirname, '../../../logs');
 const DEFAULT_USER_ID = 'admin-default-001';
 const TIMEOUT_MS_DEFAULT = 180_000;
 const MAX_TOKENS_PER_CASE_DEFAULT = 2_000;
 const ABANDON_STAGE = 'abandon';
+const CHECK_STAGE = 'check-open-conditions';
 const BROWSER_STRATUM = 'browser';
 const RING0_MANIFEST = 'docs/rsi/ring0-manifest.json';
 const PROTOCOL_DOC = 'docs/rsi/protocol.md';
@@ -160,6 +183,7 @@ function printReport(report: EvaluationReport): void {
     if (report.stoppedBecause) console.log(`다음 단계로 가지 않음: ${report.stoppedBecause}`);
     if (report.headroom) for (const line of renderHeadroom(report.headroom)) console.log(line);
     const cost = report.holdoutTokens;
+    if (report.conditions && !report.stoppedBecause) for (const line of ['봉인을 열 조건', ...renderOpeningConditions(report.conditions)]) console.log(line);
     if (cost && !report.stoppedBecause) {
         const count = (n: number): string => n.toLocaleString('en-US');
         console.log(`봉인·앵커에 약 ${count(cost.estimated)}토큰이 든다(남은 예산 ${count(cost.remaining)})${cost.estimated > cost.remaining ? ' — 모자라다. --budget 을 올려 계획을 다시 등록해야 봉인을 열 수 있다' : ''}`);
@@ -319,7 +343,27 @@ async function runAbandon(candidate: RsiCandidate): Promise<boolean> {
     }
 }
 
+/**
+ * 봉인을 열 조건을 찍는다. 평가 기록만 읽는다 — 점검(preflight)과 실행 조건은 해시를 내느라 봉인 파일까지 읽으므로, 봉인 단계도 그 둘보다 이것을 먼저 부른다.
+ * 봉인을 이미 시작했으면 null
+ */
+async function showOpeningConditions(candidate: RsiCandidate, plan: EvaluationPlan, hash: string, runModelId: string | undefined): Promise<{ met: boolean } | null> {
+    if (!process.env.DATABASE_URL) throw new Error('탐색 기록을 읽으려면 DATABASE_URL 이 필요합니다');
+    const { Pool } = await import('pg');
+    const { RsiEvaluationRepository } = await import('../../data/repositories/rsi-evaluation-repository');
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+    try {
+        const conditions = await inspectOpeningConditions(candidate, plan, { store: new RsiEvaluationRepository(pool), runModelId });
+        console.log(`봉인을 열 조건 — 후보 ${candidate.id}. 탐색 기록만 읽고, 봉인은 열지 않는다\n프로토콜 해시: ${hash}\n`);
+        for (const line of renderOpeningConditions(conditions)) console.log(line);
+        return conditions && { met: openingConditionsRefusal(conditions) === null };
+    } finally {
+        await pool.end();
+    }
+}
+
 export async function runReal(): Promise<boolean> {
+    assertKnownArgs(process.argv.slice(2));
     // 서버의 DB 와 docker 를 함께 쓴다 — 서버의 것을 정리하지 않고, 서버가 다시 떠도 재던 컨테이너가 지워지지 않게 한다
     runBesideServer();
     if (readsAssignments) return runModelReport();
@@ -328,7 +372,7 @@ export async function runReal(): Promise<boolean> {
     const planOnly = process.argv.includes('--plan');
     const stage = planOnly ? argValue('--stage') : required('--stage');
     if (stage === ABANDON_STAGE) return runAbandon(candidate);
-    if (stage !== undefined && !isStage(stage)) throw new Error(`--stage 는 ${[...PREFLIGHT_STAGES, ABANDON_STAGE].join('|')} 중 하나입니다: ${stage}`);
+    if (stage !== undefined && stage !== CHECK_STAGE && !isStage(stage)) throw new Error(`--stage 는 ${[...PREFLIGHT_STAGES, CHECK_STAGE, ABANDON_STAGE].join('|')} 중 하나입니다: ${stage}`);
     const { basePromptTexts, codeAgentPromptTexts, createCaseRunner, createRealExecutor, promptHashes, removeLeftoverTasks, removeLeftoverWorkspaces } = await import('./real-executor');
     const holdoutModel: PlannedModel = { id: required('--model'), version: required('--model-version') };
     const registeredPilot: PlannedModel = argValue('--pilot-model') ? { id: required('--pilot-model'), version: required('--pilot-model-version') } : holdoutModel;
@@ -357,10 +401,14 @@ export async function runReal(): Promise<boolean> {
     }
     if (stage === undefined) throw new Error('--stage 가 필요합니다');
     const expected = argValue('--expect-protocol');
-    if (opensHoldout(stage) && !expected) throw new Error('봉인 평가에는 --expect-protocol 이 필요합니다 — 먼저 --plan 으로 계획을 등록하세요');
+    const checksConditions = stage === CHECK_STAGE;
+    if (!checksConditions && opensHoldout(stage) && !expected) throw new Error('봉인 평가에는 --expect-protocol 이 필요합니다 — 먼저 --plan 으로 계획을 등록하세요');
     if (expected && !smoke && expected !== hash) throw new Error(`등록한 계획과 다릅니다(등록 ${expected}, 지금 ${hash}) — 봉인을 열지 않습니다`);
-    if (opensHoldout(stage) && control) throw new Error('대조 지침으로는 봉인 케이스를 열지 않습니다');
+    if (control && (checksConditions || opensHoldout(stage))) throw new Error('대조 지침으로는 봉인 케이스를 열지 않습니다');
+    if (checksConditions) return (await showOpeningConditions(candidate, plan, hash, runModelId))?.met ?? false;
     if (stage !== 'preflight' && !process.env.DATABASE_URL) throw new Error('평가 기록과 노출 원장을 쓰려면 DATABASE_URL 이 필요합니다');
+    // 이미 시작한 봉인을 잇는 것이면 조건을 다시 묻지 않는다. 재평가는 탐색 없이 봉인만 잰다
+    if (stage === 'holdout' && (await showOpeningConditions(candidate, plan, hash, runModelId))?.met === false) return false;
 
     const { Pool } = await import('pg');
     const running = runningModel(smoke || stage === 'pilot' ? 'pilot' : 'sealed', plan, { runModelId });
