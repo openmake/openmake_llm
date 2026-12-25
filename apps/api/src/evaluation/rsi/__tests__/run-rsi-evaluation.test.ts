@@ -32,12 +32,13 @@ const mockPoolEnd = jest.fn(async () => undefined);
 jest.mock('pg', () => ({ Pool: class { on() { return this; } async query() { return { rows: [] }; } end() { return mockPoolEnd(); } } }));
 
 import { runReal, SWITCH_ARGS, VALUE_ARGS, watchStopSignals } from '../run-rsi-evaluation';
+import { RSI_STOP_SIGNAL_WINDOW_MS } from '../settings';
 
 const PASSING: Partial<PreflightProbes> = {
     env: { DATABASE_URL: 'x', JWT_SECRET: 'x' } as unknown as NodeJS.ProcessEnv,
     pendingMigrations: async () => [], sessionLocksHold: async () => true, ring0Problem: async () => null, treeProblem: async () => null, registrationRefusal: async () => null, formProblems: async () => [],
     holdout: async () => { throw new Error('아직 탐색이 없다'); }, reevaluation: async () => { throw new Error('재평가가 아니다'); },
-    proposalModel: async () => 'proposer', judgeModel: async () => 'judge', agentModel: async () => ({ modelId: 'm' }), gatewayModels: async () => ['m'],
+    proposalModel: async () => 'proposer', judgeModel: async () => 'judge', agentModel: async () => ({ modelId: 'm' }), modelServerGap: async () => ({ differs: [], unreadable: [] }), gatewayModels: async () => ['m'],
     accountExists: async () => true, accountProblem: async () => null, codeAgentDrift: () => null, sandboxProblem: async () => null, driftedCases: () => [], measured: async () => [],
 };
 const { argv } = process;
@@ -162,17 +163,39 @@ test('끝내기는 계획과 점검 없이 되고, 사유가 있어야 한다', 
     expect(await run('--stage', 'abandon', '--rerun-reason', '커밋을 되돌릴 수 없다')).toBe(false);
 });
 
-test('첫 신호에는 멈춰 달라고만 하고, 두 번째 신호에는 곧바로 끝낸다', () => {
-    const exit = jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    const before = process.listenerCount('SIGINT');
-    const stop = watchStopSignals();
-    expect(stop.shouldStop()).toBe(false);
-    process.emit('SIGINT');
-    expect([stop.shouldStop(), exit.mock.calls]).toEqual([true, []]);
-    process.emit('SIGTERM');
-    expect(exit).toHaveBeenCalledWith(1);
-    stop.dispose();
-    expect(process.listenerCount('SIGINT')).toBe(before);
+describe('중지 신호', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const watch = () => {
+        const exit = jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+        return { exit, stop: watchStopSignals() };
+    };
+
+    test('첫 신호에는 멈춰 달라고만 하고, 시간이 지난 뒤의 두 번째 신호에는 곧바로 끝낸다', () => {
+        const before = process.listenerCount('SIGINT');
+        const { exit, stop } = watch();
+        expect(stop.shouldStop()).toBe(false);
+        process.emit('SIGINT');
+        expect([stop.shouldStop(), exit.mock.calls]).toEqual([true, []]);
+        jest.advanceTimersByTime(RSI_STOP_SIGNAL_WINDOW_MS);
+        process.emit('SIGTERM');
+        expect(exit.mock.calls).toEqual([[1]]);
+        stop.dispose();
+        expect(process.listenerCount('SIGINT')).toBe(before);
+    });
+
+    test('npm 으로 띄우고 Ctrl+C 를 한 번 누르면 신호가 둘 온다 — 한 번으로 보고, 잇달아 와도 끝낼 수 있는 때를 미루지 않는다', () => {
+        const { exit, stop } = watch();
+        process.emit('SIGINT');
+        process.emit('SIGINT');
+        jest.advanceTimersByTime(RSI_STOP_SIGNAL_WINDOW_MS - 1);
+        process.emit('SIGINT');
+        expect([stop.shouldStop(), exit.mock.calls]).toEqual([true, []]);
+        jest.advanceTimersByTime(1);
+        process.emit('SIGINT');
+        expect(exit.mock.calls).toEqual([[1]]);
+        stop.dispose();
+    });
 });
 
 describe('모르는 인자와 되풀이한 옵션은 아무것도 돌리지 않고 거절한다', () => {

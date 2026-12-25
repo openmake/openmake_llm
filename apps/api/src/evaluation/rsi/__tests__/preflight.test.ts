@@ -1,10 +1,12 @@
 /** 사전 점검 — 무엇이 어느 단계를 막는지, 모르는 것을 괜찮다고 하지 않는지, 비용을 무엇으로 어림하는지(환경은 대역). */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { candidateRan } from '../../../rsi/gate';
 import type { RsiEvaluationRow } from '../../../data/repositories/rsi-evaluation-repository';
 import type { RsiCandidate } from '../candidate';
 import { CONTROL_CONDITIONS, MemoryEvaluationStore } from '../controls';
 import { EvaluationPausedError, TokenBudget, type ArmExecutor } from '../paired-runner';
-import { blockersFor, preflightSummary, renderPreflight, runPreflight, type PreflightContext, type PreflightProbes, type PreflightStage } from '../preflight';
+import { blockersFor, EVAL_ACCOUNT_GUIDE, preflightSummary, renderPreflight, runPreflight, type PreflightContext, type PreflightProbes, type PreflightStage } from '../preflight';
 import { pendingMigrations } from '../preflight-probes';
 import { registrationRefusal } from '../preregistration';
 import { RSI_CANDIDATE_MAX_CHARS, RSI_TOKENS_PER_RUN } from '../settings';
@@ -38,7 +40,7 @@ function world() {
         env: { DATABASE_URL: SECRET, JWT_SECRET: 'very-secret-too' } as unknown as NodeJS.ProcessEnv,
         pendingMigrations: async () => [], sessionLocksHold: async () => true, ring0Problem: async () => null, treeProblem: async () => null, registrationRefusal: async () => null, formProblems: async () => [],
         holdout: () => inspectHoldout(candidate, p, deps()), reevaluation: async () => { throw new Error('재평가가 아니다'); },
-        proposalModel: async () => 'proposer', judgeModel: async () => 'judge', agentModel: async () => ({ modelId: 'm' }), gatewayModels: async () => ['m'],
+        proposalModel: async () => 'proposer', judgeModel: async () => 'judge', agentModel: async () => ({ modelId: 'm' }), modelServerGap: async () => ({ differs: [], unreadable: [] }), gatewayModels: async () => ['m'],
         accountExists: async () => true, accountProblem: async () => null, codeAgentDrift: () => null, sandboxProblem: async () => null, driftedCases: () => [], measured: async () => [], ...over,
     });
     return { store, opened, deps, probes, openElsewhere: (times: number) => { extra = times; } };
@@ -83,6 +85,25 @@ test('RSI 의 것이 아닌 마이그레이션이 남았으면 막지 않고, �
     const report = await runPreflight(context(), world().probes({ pendingMigrations: async () => ['260_a.sql', '261_b.sql', '262_c.sql', '263_d.sql'] }));
     expect(names(report, 'holdout')).toEqual([]);
     expect(report.items.find((i) => i.name === 'DB·마이그레이션')).toMatchObject({ status: 'warn', detail: expect.stringMatching(/다른 것 4개.*260_a\.sql, 261_b\.sql, 262_c\.sql\).*서버와 같은 판/) });
+});
+
+test('관리자 화면에 저장된 모델 서버 설정이 다르면 알리되 막지 않는다', async () => {
+    const seen = async (gap: { differs?: string[]; unreadable?: string[] }) => {
+        const report = await runPreflight(context(), world().probes({ modelServerGap: async () => ({ differs: [], unreadable: [], ...gap }) }));
+        expect(names(report, 'pilot')).toEqual([]);
+        return report.items.find((i) => i.name === '모델 서버 설정');
+    };
+    expect(await seen({})).toMatchObject({ status: 'ok' });
+    expect(await seen({ differs: ['LLM_BASE_URL', 'LLM_API_KEY'] })).toMatchObject({ status: 'warn', detail: expect.stringMatching(/다르다: LLM_BASE_URL, LLM_API_KEY .*\.env 에 옮긴다/) });
+    expect(await seen({ unreadable: ['LLM_API_KEY'] })).toMatchObject({ status: 'warn', detail: expect.stringMatching(/견주지 못했다: LLM_API_KEY .*TOKEN_ENCRYPTION_KEY/) });
+});
+
+test('실행 계정이 없으면 만드는 길을 가리킨다', async () => {
+    const report = await runPreflight(context(), world().probes({ accountExists: async () => false }));
+    expect(report.items.find((i) => i.name === '실행 계정')?.detail).toContain(EVAL_ACCOUNT_GUIDE);
+    // 가리키는 곳이 문서에 있어야 한다
+    const [, file, heading] = /\((docs\/\S+\.md) 의 "(.+)"\)/.exec(EVAL_ACCOUNT_GUIDE) ?? [];
+    expect(readFileSync(resolve(__dirname, '../../../../../..', file), 'utf8')).toMatch(new RegExp(`^#+ ${heading}$`, 'm'));
 });
 
 test('계정이 없으면 그 상태는 보지 못했다고 한다 — 장기 기억이 켜져 있다고 읽히지 않는다', async () => {

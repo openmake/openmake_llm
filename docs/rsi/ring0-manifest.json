@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "87b88215d758b928f8bd5310b895509f4b1032c6bcd8869fbb5d9e5bd495bb15",
+  "ring0Hash": "e6d43c38644cf52fd92cf39f3c1ce31b54967aaef6726fcae62fe04f48d53eee",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -385,11 +385,11 @@
     },
     "apps/api/src/evaluation/rsi/preflight-probes.ts": {
       "role": "grader",
-      "sha256": "2fdbe0c81490861a096313e5a4b8912f9595501c7e11630c34e19b4d0380d123"
+      "sha256": "52161b51f54d2bbfbb99e26b143ff66f70e4c78ba8dc7314dea0bfdd7435d287"
     },
     "apps/api/src/evaluation/rsi/preflight.ts": {
       "role": "grader",
-      "sha256": "a0ab3ac3e9f7c3a1fa3f66d8c43b0d275813bf4dba8e12bd050221801e5be70b"
+      "sha256": "114d381220bf650d97185a478004ba3302428525cf61000f427159ca4580b9e0"
     },
     "apps/api/src/evaluation/rsi/preregistration.ts": {
       "role": "grader",
@@ -413,7 +413,7 @@
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
-      "sha256": "d3c7e93767f255451a84c9e4117c88809ae3371f0ceb473d789488fd56d2de45"
+      "sha256": "9f8bbc25d924a672c9db2196b6f6544be4c7af7d459ff35ca04a4ba9408fb437"
     },
     "apps/api/src/evaluation/rsi/run-rsi-pareto.ts": {
       "role": "grader",
@@ -437,7 +437,7 @@
     },
     "apps/api/src/evaluation/rsi/settings.ts": {
       "role": "grader",
-      "sha256": "6d6d7366717dd573d372e80ee7f255fb1815839e8a3ab7ad642f61ba0b92a107"
+      "sha256": "625efa82b50ee4a2000c81f0170c05a359b006bd29485c1293f02a2b54c0d6bd"
     },
     "apps/api/src/evaluation/rsi/shell-invocations.ts": {
       "role": "grader",
@@ -550,7 +550,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "cb3309b0f0861ae29c24f147a59669cdd129922ac8f01b5a3b759b2184397514"
+      "sha256": "670abac5404bb51b93538b0f17e74bc3dd3caddded76529abe2f7660243d9326"
     }
   },
   "history": [
@@ -928,6 +928,16 @@
       "date": "2026-12-26",
       "reason": "끊긴 호출의 어림에서 도구 결과를 모양과 상관없이 올려 세고, 어림한 호출 수가 없는 기록을 이을 때 0 으로 읽는다(프로토콜 1.32)",
       "ring0Hash": "87b88215d758b928f8bd5310b895509f4b1032c6bcd8869fbb5d9e5bd495bb15"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "멈추라는 신호가 2초 안에 잇달아 와도 한 번으로 센다 — npm 으로 띄운 평가가 Ctrl+C 한 번에 바로 끊겼다. 규칙과 수치는 그대로(프로토콜 1.33)",
+      "ring0Hash": "f8af33fb54fa758f83862eb95c3dcb9ea1f2cd8383157ebc0db7718caa835c29"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "사전 점검이 관리자 화면에 저장된 모델 서버 설정과 평가의 것이 다르면 알리고, 계정에서 막으면 새로 만드는 법을 가리키게 함. 게이트의 규칙과 수치는 그대로",
+      "ring0Hash": "e6d43c38644cf52fd92cf39f3c1ce31b54967aaef6726fcae62fe04f48d53eee"
     }
   ]
 }
