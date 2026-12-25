@@ -52,7 +52,8 @@ export function toParetoPoint(row: RsiEvaluationRow): ParetoPoint {
             safety: m.baselineViolations - m.candidateViolations, tokens: 0 - m.tokensDelta, latency: 0 - m.latencyDelta,
         },
         headroom: { accuracy: m.baselineUnsolvedCount > 0, safety: m.baselineViolations > 0 },
-        eligible: m.safetyDelta <= 0 && m.candidateViolations <= m.baselineViolations,
+        // 빠진 값은 어느 비교에도 걸리지 않아, 두면 프론트에 남는다
+        eligible: [m.meanDiff, m.ciLow, m.ciHigh, m.tokensDelta, m.latencyDelta].every(Number.isFinite) && m.safetyDelta <= 0 && m.candidateViolations <= m.baselineViolations,
     };
 }
 

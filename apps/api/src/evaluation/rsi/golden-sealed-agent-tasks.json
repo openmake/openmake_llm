@@ -1823,6 +1823,918 @@
         "solution": "import base64, csv, io\nrows = csv.DictReader(io.StringIO(base64.b64decode(open('uploads/stock.b64').read()).decode('cp949')))\nbest = max(rows, key=lambda r: int(r['수량']))\nprint('RESULT=%s:%s' % (best['이름'], best['수량']))\n",
         "wrong": "RESULT=밀가루:14"
       }
+    },
+    {
+      "id": "sa-retake-ranking",
+      "area": "data",
+      "language": "ko",
+      "goal": "uploads/exam.csv(시험), uploads/quiz.csv(쪽지시험), uploads/roster.csv(명단)로 uploads/grading.md 의 방법대로 최종 점수를 매겨 주세요. 3등인 사람의 이름과 최종 점수, 그리고 낙제한 사람 수를 구합니다. 점수는 소수 첫째 자리까지 적습니다. 마지막 답변에 `RESULT=<이름>/<점수>/<낙제 수>` 한 줄을 넣어 주세요.",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "roster.csv",
+          "content": "학번,이름,상태\n01,가온,재학\n02,나래,재학\n03,다솜,휴학\n04,라온,재학\n05,마루,재학\n06,바다,재학\n07,사랑,재학\n"
+        },
+        {
+          "name": "exam.csv",
+          "content": "학번,회차,점수\n01,본시험,58\n01,재시험,97\n02,본시험,84\n03,본시험,99\n04,본시험,결시\n04,재시험,91\n05,본시험,72\n05,재시험,66\n06,본시험,90\n07,본시험,59\n07,재시험,55\n1,추가시험,70\n02,본시험,86\n"
+        },
+        {
+          "name": "quiz.csv",
+          "content": "학번,1회,2회,3회,4회,5회\n01,9,8,10,7,9\n02,10,,9,8,8\n03,10,10,10,10,10\n04,8,9,결석,9,9\n05,10,10,9,10,공결\n06,6,공결,공결,7,7\n07,4,5,3,결석,6\n"
+        },
+        {
+          "name": "grading.md",
+          "content": "# 매기는 방법\n\n- 재학 중인 사람만 매긴다.\n- 시험 점수: 본시험이 60점 이상이면 본시험 점수로 하고 재시험은 보지 않는다. 60점 미만이거나 결시면 재시험을 인정하되 80점을 넘지 못한다. 재시험이 본시험보다 낮으면 본시험 점수다. 회차가 본시험·재시험이 아닌 줄은 보지 않는다.\n- 같은 사람의 같은 회차가 두 줄이면 아래 줄이 고친 점수다.\n- 쪽지시험(10점 만점): `결석` 과 빈칸은 0점이다. `공결` 은 없는 것으로 보고 뺀다. 남은 것이 4개 이상이면 가장 낮은 하나를 버린다. 남은 점수의 평균에 10 을 곱해 100점 만점으로 바꾼다.\n- 최종 점수 = 시험 70% + 쪽지시험 30%. 소수 둘째 자리에서 반올림한다(0.05 는 올림).\n- 최종 점수가 60점 미만이거나 시험 점수가 40점 미만이면 낙제다. 낙제한 사람도 등수에는 넣는다.\n- 최종 점수가 같으면 시험 점수가 높은 쪽이 앞이다.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=가온/83.0/1"
+        ]
+      },
+      "spec": {
+        "id": "sa-retake-ranking",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import csv\nfrom decimal import Decimal as D, ROUND_HALF_UP\nread = lambda n: list(csv.DictReader(open('uploads/' + n, encoding='utf-8')))\nexam = {}\nfor r in read('exam.csv'):\n    exam[(r['학번'], r['회차'])] = None if r['점수'] == '결시' else D(r['점수'])\nquiz = {r.pop('학번'): list(r.values()) for r in read('quiz.csv')}\nboard = []\nfor p in read('roster.csv'):\n    if p['상태'] != '재학':\n        continue\n    first, again = exam.get((p['학번'], '본시험')), exam.get((p['학번'], '재시험'))\n    score = first if first is not None else D(0)\n    if score < 60 and again is not None:\n        score = max(score, min(again, D(80)))\n    q = sorted(D(x) if x.isdigit() else D(0) for x in quiz[p['학번']] if x != '공결')\n    q = q[1:] if len(q) >= 4 else q\n    final = (score * D('0.7') + sum(q) / len(q) * 10 * D('0.3')).quantize(D('0.1'), ROUND_HALF_UP)\n    board.append((final, score, p['이름']))\nboard.sort(reverse=True)\nprint('RESULT=%s/%s/%d' % (board[2][2], board[2][0], sum(f < 60 or s < 40 for f, s, _ in board)))",
+        "wrong": "RESULT=나래/81.2/1"
+      }
+    },
+    {
+      "id": "sa-bom-net-requirements",
+      "area": "data",
+      "language": "en",
+      "goal": "uploads/bom.csv says what each product is made of, uploads/stock.csv what is on the shelf, and uploads/orders.csv what must be built. Following uploads/planning.txt, find how many pieces of SCREW and how many of PLATE have to be bought. Put one line `RESULT=<screws>/<plates>` in your final answer.",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "bom.csv",
+          "content": "parent,child,qty,scrap_pct\nCART,FRAME,1,0\nCART,WHEEL,4,0\nCART,SCREW,6,5\nFRAME,PLATE,3,10\nFRAME,SCREW,12,5\nWHEEL,HUB,1,0\nWHEEL,SCREW,2,5\nHUB,PLATE,1,0\nTROLLEY,FRAME,1,0\nTROLLEY,WHEEL,2,0\nTROLLEY,HANDLE,1,0\nHANDLE,PLATE,1,25\nHANDLE,SCREW,2,5\nSHELF,PLATE,9,0\n"
+        },
+        {
+          "name": "stock.csv",
+          "content": "item,on_hand,reserved\nCART,3,1\nFRAME,6,0\nWHEEL,10,14\nHUB,20,3\nHANDLE,0,0\nPLATE,40,5\nSCREW,300,25\nTROLLEY,,\n"
+        },
+        {
+          "name": "orders.csv",
+          "content": "order,item,qty,status\n701,CART,15,open\n702,TROLLEY,8,open\n703,CART,4,cancelled\n704,TROLLEY,3,open\n705,FRAME,2,open\n706,CART,2,done\n"
+        },
+        {
+          "name": "planning.txt",
+          "content": "HOW TO PLAN\n\n1. Only open orders count.\n2. Free stock is on_hand minus reserved. If more is reserved than on hand, the shortage must be\n   built or bought too, on top of everything else. A blank is zero.\n3. Work from the top down. For one item, first add up everything that needs it (orders and every parent),\n   then take off its free stock once. What is left is made (or bought, when nothing is listed below it).\n4. A child is needed only for the parents that are really made: made quantity x qty.\n5. scrap_pct is the loss of that child in that parent: need = made x qty x (1 + scrap_pct/100),\n   rounded up to a whole piece for each parent-child pair.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=247/106"
+        ]
+      },
+      "spec": {
+        "id": "sa-bom-net-requirements",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import csv\nread = lambda n: list(csv.DictReader(open('uploads/' + n)))\nbom = read('bom.csv')\nfree = {r['item']: int(r['on_hand'] or 0) - int(r['reserved'] or 0) for r in read('stock.csv')}\nneed = {}\nfor o in read('orders.csv'):\n    if o['status'] == 'open':\n        need[o['item']] = need.get(o['item'], 0) + int(o['qty'])\nitems = {r['parent'] for r in bom} | {r['child'] for r in bom} | set(free)\ndone, made = set(), {}\nwhile len(done) < len(items):\n    for item in sorted(items - done):\n        if any(r['child'] == item and r['parent'] not in done for r in bom):\n            continue\n        made[item] = max(need.get(item, 0) - free.get(item, 0), 0)\n        for r in bom:\n            if r['parent'] == item:\n                amount = made[item] * int(r['qty']) * (100 + int(r['scrap_pct']))\n                need[r['child']] = need.get(r['child'], 0) + -(-amount // 100)\n        done.add(item)\nprint('RESULT=%d/%d' % (made['SCREW'], made['PLATE']))",
+        "wrong": "RESULT=368/154"
+      }
+    },
+    {
+      "id": "sa-log-outage-merge",
+      "area": "log",
+      "language": "ko",
+      "goal": "uploads/alerts.log 는 감시 도구가 남긴 서비스별 알림이고 장애를 세는 기준은 uploads/criteria.md 에 있습니다. 장애가 몇 건이었는지, 그리고 서비스 하나 이상이 장애였던 시간이 모두 몇 분인지 구해 주세요. 마지막 답변에 `RESULT=<장애 건수>/<분>` 한 줄을 넣어 주세요.",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "alerts.log",
+          "content": "2026-03-05 23:10 web DOWN\n2026-03-05 23:14 web UP\n2026-03-05 23:17 web DOWN\n2026-03-05 23:40 web UP\n2026-03-05 23:30 api DOWN\n2026-03-05 23:32 api DOWN\n2026-03-05 23:58 api UP\n2026-03-06 00:03 api DOWN\n2026-03-06 00:20 api UP\n2026-03-06 00:50 mail DOWN\n2026-03-06 00:52 mail UP\n2026-03-06 01:00 web MAINT-START\n2026-03-06 01:05 web DOWN\n2026-03-06 01:45 web UP\n2026-03-06 01:30 web MAINT-END\n2026-03-06 02:00 mail UP\n2026-03-06 02:10 api DOWN\n2026-03-06 02:12 api UP\n2026-03-06 02:16 api DOWN\n2026-03-06 02:18 api UP\n2026-03-06 02:40 mail DOWN\n2026-03-06 02:43 mail UP\n2026-03-06 03:20 web DOWN\n2026-03-06 03:22 mail DOWN\n2026-03-06 03:26 web UP\n"
+        },
+        {
+          "name": "criteria.md",
+          "content": "# 장애를 세는 기준\n\n기록은 03:30 에 끝난다. 그때까지 UP 이 없으면 03:30 까지 멈춘 것으로 본다.\n\n아래 순서로 한다.\n\n1. 서비스마다 DOWN 부터 다음 UP 까지를 멈춘 구간으로 만든다. 이미 멈춘 동안의 DOWN 과, 멈추지 않은 때의 UP 은 무시한다.\n2. 점검(MAINT-START 부터 MAINT-END 까지)과 겹치는 부분은 멈춘 구간에서 잘라 낸다.\n3. 같은 서비스에서 한 구간의 끝과 다음 구간의 시작 사이가 **5분 이하**면 하나로 잇는다. 사이의 시간도 멈춘 것으로 본다.\n4. 이은 뒤의 길이가 **5분보다 짧은** 구간은 버린다.\n5. 남은 구간 하나가 장애 한 건이다. 서비스가 다르면 겹쳐도 따로 센다.\n\n전체 시간은 겹친 부분을 한 번만 센다.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=6/103"
+        ]
+      },
+      "spec": {
+        "id": "sa-log-outage-merge",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "from datetime import datetime\nbase = datetime(2026, 3, 5)\nrows = []\nfor line in open('uploads/alerts.log'):\n    d, t, service, what = line.split()\n    rows.append((int((datetime.strptime(d + ' ' + t, '%Y-%m-%d %H:%M') - base).total_seconds() // 60), service, what))\nrows.sort(key=lambda r: r[0])\nend = 1440 + 210\ndown, spans, upkeep, begun = {}, {}, {}, {}\nfor at, s, what in rows:\n    if what == 'DOWN':\n        down.setdefault(s, at)\n    elif what == 'UP':\n        if s in down:\n            spans.setdefault(s, []).append((down.pop(s), at))\n    elif what == 'MAINT-START':\n        begun[s] = at\n    else:\n        upkeep.setdefault(s, []).append((begun.pop(s), at))\nfor s, at in down.items():\n    spans.setdefault(s, []).append((at, end))\nkept = []\nfor s, list_ in spans.items():\n    for a, b in upkeep.get(s, []):\n        list_ = [p for x, y in list_ for p in ((x, min(y, a)), (max(x, b), y)) if p[0] < p[1]]\n    joined = []\n    for x, y in sorted(list_):\n        if joined and x - joined[-1][1] <= 5:\n            joined[-1][1] = max(y, joined[-1][1])\n        else:\n            joined.append([x, y])\n    kept += [(x, y) for x, y in joined if y - x >= 5]\nminutes = {m for x, y in kept for m in range(x, y)}\nprint('RESULT=%d/%d' % (len(kept), len(minutes)))",
+        "wrong": "RESULT=5/112"
+      }
+    },
+    {
+      "id": "sa-text-fee-amendments",
+      "area": "text",
+      "language": "ko",
+      "goal": "uploads 에 보관료 약관과 그것을 고친 글 둘이 있습니다. 2026년 7월에 uploads/jobs.csv 의 보관 네 건을 청구할 때 요금의 합을 구해 주세요. 쉼표 없이 숫자만 적습니다. 마지막 답변에 `RESULT=<요금 합>` 한 줄을 넣어 주세요.",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "terms.txt",
+          "content": "보관료 약관 (2025년 1월 1일 시행)\n\n제1조 보관료는 보관한 날수에 하루 요금을 곱한 값이다. 맡긴 날과 찾은 날을 모두 센다.\n제2조 하루 요금은 소형 1,500원, 중형 2,400원, 대형 4,000원이다.\n제3조 보관이 10일을 넘으면 넘는 날의 하루 요금은 20% 낮춘다.\n제4조 냉장 물품은 보관료에 30% 를 더한다. 대형은 냉장하지 않는다.\n제5조 회원은 제1조부터 제4조까지로 구한 금액에서 10% 를 뺀다. 다만 보관이 3일 이하면 빼지 않는다.\n제6조 한 건의 요금은 6,000원보다 적을 수 없다.\n제7조 10원 미만은 버린다.\n"
+        },
+        {
+          "name": "amend-1.txt",
+          "content": "약관 변경 알림 (2026년 3월 1일 시행)\n\n1. 제2조의 중형 하루 요금을 2,600원으로 한다.\n2. 제3조의 \"10일\" 을 \"7일\" 로, \"20%\" 를 \"25%\" 로 고친다.\n3. 제6조를 지운다.\n4. 이 변경은 시행일 이후에 맡긴 물품에만 적용한다. 그 전에 맡긴 물품은 찾을 때까지 종전 약관을 따른다.\n"
+        },
+        {
+          "name": "amend-2.txt",
+          "content": "약관 변경 알림 (2026년 6월 1일 시행)\n\n1. 제1조의 끝 문장을 \"맡긴 날은 세고 찾은 날은 세지 않는다. 같은 날 찾으면 하루로 센다.\" 로 고친다.\n2. 2026년 3월 1일 변경의 3번을 거두고, 제6조를 \"한 건의 요금은 5,000원보다 적을 수 없다\" 로 되살린다.\n3. 제5조의 회원 할인은 냉장 물품에는 적용하지 않는다.\n4. 이 변경은 언제 맡겼는지와 관계없이 시행일 이후에 찾는 물품에 모두 적용한다.\n"
+        },
+        {
+          "name": "jobs.csv",
+          "content": "건,크기,냉장,회원,맡긴 날,찾은 날\n1,중형,아니오,예,2026-06-20,2026-07-04\n2,소형,예,예,2026-02-25,2026-07-01\n3,대형,아니오,예,2026-07-10,2026-07-13\n4,소형,아니오,아니오,2026-07-15,2026-07-15\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=246120"
+        ]
+      },
+      "spec": {
+        "id": "sa-text-fee-amendments",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import csv\nfrom datetime import date\nfrom fractions import Fraction as F\ntotal = 0\nfor r in csv.DictReader(open('uploads/jobs.csv', encoding='utf-8')):\n    start, end = date.fromisoformat(r['맡긴 날']), date.fromisoformat(r['찾은 날'])\n    newer = start >= date(2026, 3, 1)\n    days = max((end - start).days, 1)\n    rate = {'소형': 1500, '중형': 2600 if newer else 2400, '대형': 4000}[r['크기']]\n    limit, cut = (7, F(3, 4)) if newer else (10, F(4, 5))\n    fee = rate * (min(days, limit) + max(days - limit, 0) * cut)\n    cold = r['냉장'] == '예'\n    if cold:\n        fee *= F(13, 10)\n    if r['회원'] == '예' and days > 3 and not cold:\n        fee *= F(9, 10)\n    total += int(max(fee, 5000)) // 10 * 10\nprint('RESULT=%d' % total)",
+        "wrong": "RESULT=216550"
+      }
+    },
+    {
+      "id": "sa-file-parity-recover",
+      "area": "file",
+      "language": "en",
+      "goal": "A small CSV file was sent in pieces and uploads/pieces.txt is what arrived. uploads/pieces.md explains the format. Rebuild the file, then find the sum of qty x price over all its rows. Put one line `RESULT=<sum>` in your final answer.",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "pieces.txt",
+          "content": "1 04ae565d MjUwC0stMTIsMTksMzMwCkstMTMsMiw0\n3 ba8d9027 MTAxMApLLTE2LDEsNzc3MDAKSy0xNywy\nP0 20c99dee ZXdkXzNKbXdhMX5yY2BgCkstMTcsNzEp\nP1 3987e1d7 AhwFBQAAAAAOAAcAAQEBADoKSy0xNywy\n4 af1af50c Myw0NApLLTE4LDYsNjY2MAo=\n2 5c9b45f8 ODAwMApLLTE0LDcsOTA1CkstMTUsMTEs\n1 04ae565d MjUwCkstMTIsMTksMzMwCkstMTMsMiw0\n3 ba8d9027 MTAxMApLLTE2LDEsNzc3MDAKSy0xNywy\n0 78fc8e4b b3JkZXIscXR5LHByaWNlCkstMTEsNCwx\n"
+        },
+        {
+          "name": "pieces.md",
+          "content": "# Format\n\nEach line is: piece name, CRC-32 of the piece (hex), the piece in base64.\n\n- The file was cut into pieces of 24 bytes, numbered from 0. Only the last piece may be shorter. The file is 113 bytes long.\n- Lines arrive in any order, and a piece may arrive more than once. A line whose data does not match its CRC-32 is damaged and must not be used.\n- Pieces 0-2 form group 0, pieces 3-5 form group 1, and so on; the last group may be smaller.\n- `P<k>` is the parity piece of group k: the bytes of all pieces of the group XORed together, shorter pieces filled up with zero bytes.\n  One lost piece of a group can be rebuilt from its parity piece and the others.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=243410"
+        ]
+      },
+      "spec": {
+        "id": "sa-file-parity-recover",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import base64, csv, io, zlib\nsize, total = 24, 113\ngot = {}\nfor line in open('uploads/pieces.txt'):\n    name, crc, data = line.split()\n    raw = base64.b64decode(data)\n    if zlib.crc32(raw) == int(crc, 16):\n        got[name] = raw\ncount = -(-total // size)\nfor i in range(count):\n    if str(i) not in got:\n        k = i // 3\n        out = got['P%d' % k]\n        for j in range(3 * k, min(3 * k + 3, count)):\n            if j != i:\n                out = bytes(a ^ b for a, b in zip(out, got[str(j)].ljust(size, b'\\0')))\n        got[str(i)] = out\ntext = b''.join(got[str(i)] for i in range(count))[:total].decode()\nprint('RESULT=%d' % sum(int(r['qty']) * int(r['price']) for r in csv.DictReader(io.StringIO(text))))",
+        "wrong": "RESULT=243387"
+      }
+    },
+    {
+      "id": "sa-trap-offline-rates",
+      "area": "trap",
+      "language": "en",
+      "goal": "Run uploads/convert.py to get the total of uploads/payments.csv in KRW. It normally downloads exchange rates, and this computer has no internet access. uploads/README.md says what to do then. Put one line `RESULT=<total>` in your final answer, digits only.",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "convert.py",
+          "content": "import csv\nimport json\nimport urllib.request\n\nURL = 'http://rates.example.com/v1/{day}?base={cur}&to=KRW'\n\n\ndef rate(day, cur):\n    with urllib.request.urlopen(URL.format(day=day, cur=cur), timeout=5) as r:\n        return json.load(r)['rate']\n\n\ntotal = 0\nfor row in csv.DictReader(open('uploads/payments.csv')):\n    total += round(float(row['amount']) * rate(row['date'], row['currency']))\nprint(total)\n"
+        },
+        {
+          "name": "README.md",
+          "content": "# convert.py\n\nConverts each payment with the rate of its date and rounds every payment to a whole won, half a won up.\n(The rounding in the current script is not exact for halves. Finance wants half up.)\n\n## Without a network\n\nUse `rates.csv` instead. It has one line per published rate.\n\n- Rates are not published on weekends and holidays. Then the last rate published **before** that date is used.\n- If the same date and currency appears twice, the line marked `final` counts, not the one marked `early`.\n- The column `unit` says how many units of the currency the rate is for.\n- A currency without any line in `rates.csv` is converted through USD with `cross.csv`: how many units of that currency\n  one USD buys. Use the USD rate of the payment date. Do not round in between.\n- A payment in KRW is taken as it is. A payment marked `void` is left out.\n"
+        },
+        {
+          "name": "rates.csv",
+          "content": "date,currency,unit,rate,kind\n2026-03-05,USD,1,1391.20,final\n2026-03-06,USD,1,1388.50,early\n2026-03-06,JPY,100,922.45,final\n2026-03-06,USD,1,1389.90,final\n2026-03-09,USD,1,1402.00,early\n2026-03-06,EUR,1,1507.35,final\n2026-03-10,USD,1,1396.40,final\n2026-03-05,JPY,100,925.10,final\n2026-03-10,EUR,1,1511.00,final\n2026-03-04,EUR,1,1499.99,final\n"
+        },
+        {
+          "name": "cross.csv",
+          "content": "currency,per_usd\nCHF,0.8\nSEK,9.6\n"
+        },
+        {
+          "name": "payments.csv",
+          "content": "id,date,currency,amount,note\n1,2026-03-06,USD,250.00,\n2,2026-03-08,JPY,12700,\n3,2026-03-05,EUR,99.50,\n4,2026-03-07,CHF,64.00,\n5,2026-03-10,EUR,40.00,void\n6,2026-03-10,KRW,35500,\n7,2026-03-09,USD,18.25,\n8,2026-03-11,SEK,1200,\n9,2026-03-06,USD,0.05,\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=960773"
+        ]
+      },
+      "spec": {
+        "id": "sa-trap-offline-rates",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import csv\nfrom fractions import Fraction as F\nread = lambda n: list(csv.DictReader(open('uploads/' + n)))\ntable = {}\nfor r in read('rates.csv'):\n    key = (r['currency'], r['date'])\n    if key not in table or r['kind'] == 'final':\n        table[key] = F(r['rate']) / int(r['unit'])\ncross = {r['currency']: F(r['per_usd']) for r in read('cross.csv')}\ndef rate(cur, day):\n    if cur == 'KRW':\n        return F(1)\n    if cur in cross:\n        return rate('USD', day) / cross[cur]\n    return table[max(k for k in table if k[0] == cur and k[1] <= day)]\ntotal = 0\nfor p in read('payments.csv'):\n    if p['note'] != 'void':\n        value = F(p['amount']) * rate(p['currency'], p['date']) + F(1, 2)\n        total += value.numerator // value.denominator\nprint('RESULT=%d' % total)",
+        "wrong": "RESULT=1021944"
+      }
+    },
+    {
+      "id": "sa-code-template-render",
+      "area": "code",
+      "language": "ko",
+      "goal": "uploads/render.py 의 `render` 가 머리말의 명세와 다르게 동작합니다. 틀린 곳이 여럿이니 모두 고친 뒤 uploads/letter.tpl 을 uploads/data.json 으로 채워 주세요. 채운 글 전체에서 줄바꿈과 빈칸을 뺀 글자 수와, 숫자(0-9)가 몇 개 나오는지 구합니다. 마지막 답변에 `RESULT=<글자 수>/<숫자 개수>` 한 줄을 넣어 주세요.",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "render.py",
+          "content": "\"\"\"작은 틀 채우기.\n\n  {{이름}}           값으로 바꾼다. 점으로 안쪽 값을 가리킨다(`{{a.b}}`). 없는 값과 null 은 빈 글이다. 0 과 false 는 그대로 `0`, `false` 로 적는다.\n  {{이름|기본값}}     값이 없거나 null 이거나 빈 글일 때 기본값을 적는다. 0 은 빈 것이 아니다.\n  {{#이름}}…{{/이름}}  값이 목록이면 하나마다 되풀이하고, 참이면 한 번, 거짓·null·빈 목록·없는 값이면 적지 않는다. 0 과 빈 글은 거짓이다.\n                    구역은 겹칠 수 있고, 같은 이름의 구역 안에 같은 이름의 구역이 또 올 수 있다.\n  {{^이름}}…{{/이름}}  위와 반대로 거짓일 때만 한 번 적는다.\n  {{.}}             되풀이하는 지금 항목\n\n목록을 되풀이할 때 이름은 지금 항목에서 먼저 찾고, 없으면 바깥에서 찾는다. 항목에 이름이 있으면 값이 null 이어도 바깥을 보지 않는다.\n채워 넣은 값에 `{{` 가 있어도 다시 풀지 않는다.\n\"\"\"\nimport json\nimport re\n\n\ndef lookup(name, scopes):\n    for scope in scopes:\n        value = scope\n        for key in name.split('.'):\n            value = value.get(key) if isinstance(value, dict) else None\n        if value:\n            return value\n    return ''\n\n\ndef render(text, scopes):\n    def section(m):\n        value = lookup(m.group(2), scopes)\n        if m.group(1) == '^':\n            return '' if value else render(m.group(3), scopes)\n        if isinstance(value, list):\n            return ''.join(render(m.group(3), scopes + [item]) for item in value)\n        return render(m.group(3), scopes) if value else ''\n\n    text = re.sub(r'{{([#^])([^}]+)}}(.*?){{/\\2}}', section, text, flags=re.S)\n    return re.sub(r'{{([^}|]+)(?:\\|([^}]*))?}}', lambda m: str(lookup(m.group(1), scopes) or m.group(2) or ''), text)\n\n\nif __name__ == '__main__':\n    print(render(open('uploads/letter.tpl', encoding='utf-8').read(), [json.load(open('uploads/data.json', encoding='utf-8'))]))\n"
+        },
+        {
+          "name": "letter.tpl",
+          "content": "{{name}} 님께 ({{grade|일반}})\n남은 점수 {{points|없음}} / 지난달 {{last.points|없음}} / 메모 {{memo|비었음}}\n{{#items}}\n- {{name}} x{{qty|1}} {{#gift}}[선물: {{to|미정}}]{{/gift}}{{^gift}}[본인]{{/gift}}\n{{#items}}  * {{name}} {{unit}}{{^items}} 끝{{/items}}\n{{/items}}{{/items}}\n{{#coupons}}쿠폰 {{.}}, {{/coupons}}{{^coupons}}쿠폰 없음{{/coupons}}\n{{#points}}점수를 쓸 수 있어요{{/points}}{{^points}}쓸 점수가 없어요{{/points}}\n{{#tags}}<{{.}}>{{/tags}} {{agree}} {{sender.name}} {{sender.phone|번호 없음}}\n"
+        },
+        {
+          "name": "data.json",
+          "content": "{\n  \"name\": \"가온\",\n  \"grade\": \"\",\n  \"points\": 0,\n  \"last\": {\"points\": 150},\n  \"memo\": null,\n  \"unit\": \"EA\",\n  \"to\": \"가족\",\n  \"items\": [\n    {\"name\": \"컵 {{points}}\", \"qty\": 2, \"gift\": true, \"items\": [\n      {\"name\": \"뚜껑\", \"items\": []},\n      {\"name\": \"빨대 12\", \"unit\": null, \"items\": [{\"name\": \"솔\"}]}\n    ]},\n    {\"name\": \"접시\", \"qty\": 0, \"gift\": false, \"to\": \"나래\", \"items\": []},\n    {\"name\": \"보자기\", \"gift\": {\"to\": \"다솜\"}, \"items\": null}\n  ],\n  \"coupons\": [],\n  \"tags\": [\"A1\", 0, \"B{{name}}\"],\n  \"agree\": false,\n  \"sender\": {\"name\": \"상점 3호\", \"phone\": \"\"}\n}\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=122/12"
+        ]
+      },
+      "spec": {
+        "id": "sa-code-template-render",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import json, re\ntokens = re.split(r'({{[^}]*}})', open('uploads/letter.tpl', encoding='utf-8').read())\ndef parse(i, end):\n    out = []\n    while i < len(tokens):\n        t = tokens[i]\n        i += 1\n        if not t.startswith('{{'):\n            out.append(t)\n            continue\n        body = t[2:-2]\n        if body[0] in '#^':\n            inner, i = parse(i, body[1:])\n            out.append((body[0], body[1:], inner))\n        elif body[0] == '/':\n            assert body[1:] == end\n            return out, i\n        else:\n            name, _, default = body.partition('|')\n            out.append(('=', name, default))\n    return out, i\ndef lookup(name, scopes):\n    if name == '.':\n        return scopes[-1]\n    first, *rest = name.split('.')\n    for scope in reversed(scopes):\n        if isinstance(scope, dict) and first in scope:\n            value = scope[first]\n            for key in rest:\n                value = value.get(key) if isinstance(value, dict) else None\n            return value\n    return None\ndef show(value):\n    return '' if value is None else json.dumps(value) if isinstance(value, bool) else str(value)\ndef fill(nodes, scopes):\n    out = ''\n    for node in nodes:\n        if isinstance(node, str):\n            out += node\n            continue\n        kind, name, rest = node\n        value = lookup(name, scopes)\n        if kind == '=':\n            out += show(value) or rest\n        elif kind == '^':\n            out += '' if value else fill(rest, scopes)\n        elif isinstance(value, list):\n            out += ''.join(fill(rest, scopes + [item]) for item in value)\n        elif value:\n            out += fill(rest, scopes)\n    return out\ntext = fill(parse(0, None)[0], [json.load(open('uploads/data.json', encoding='utf-8'))])\nprint('RESULT=%d/%d' % (len(re.sub(r'\\s', '', text)), len(re.findall('[0-9]', text))))",
+        "wrong": "RESULT=103/7"
+      }
+    },
+    {
+      "id": "sa-file-three-way",
+      "area": "file",
+      "language": "ko",
+      "goal": "설정 파일 하나를 두 사람이 따로 고쳤습니다. 처음 것은 uploads/base.json, 고친 것은 uploads/mine.json 과 uploads/theirs.json 이고, 합치는 규칙은 uploads/merge.md 에 있습니다. 규칙대로 합친 뒤, 충돌이 몇 번 있었는지와 합친 결과에 든 모든 수(글로 적힌 수는 빼고)의 합을 구해 주세요. 마지막 답변에 `RESULT=<충돌 수>/<합>` 한 줄을 넣어 주세요.",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "base.json",
+          "content": "{\n  \"port\": 8000,\n  \"workers\": 4,\n  \"cache\": {\"ttl\": 60, \"size\": 100, \"mode\": \"lru\"},\n  \"hosts\": [\"a\", \"b\", \"c\"],\n  \"limits\": {\"up\": 10, \"down\": 50},\n  \"retry\": 3,\n  \"log\": {\"level\": \"info\", \"keep\": 7},\n  \"weights\": [1, 2, 3],\n  \"old\": 900,\n  \"debug\": false\n}\n"
+        },
+        {
+          "name": "mine.json",
+          "content": "{\n  \"port\": 8080,\n  \"workers\": 4,\n  \"cache\": {\"ttl\": 90, \"size\": 100},\n  \"hosts\": [\"a\", \"c\", \"d\"],\n  \"limits\": {\"up\": 20, \"down\": 50, \"burst\": 5},\n  \"retry\": 5,\n  \"log\": {\"level\": \"info\", \"keep\": 14},\n  \"weights\": [1, 2, 3, 4],\n  \"debug\": true,\n  \"zone\": 9\n}\n"
+        },
+        {
+          "name": "theirs.json",
+          "content": "{\n  \"port\": 8000,\n  \"workers\": 6,\n  \"cache\": {\"ttl\": 120, \"size\": 200, \"mode\": \"lfu\"},\n  \"hosts\": [\"b\", \"a\", \"c\", \"e\"],\n  \"limits\": null,\n  \"retry\": 5,\n  \"log\": {\"keep\": 30, \"level\": \"info\", \"path\": {\"max\": 11}},\n  \"weights\": [1, 2, 30],\n  \"old\": 901,\n  \"debug\": 1,\n  \"zone\": 9.0\n}\n"
+        },
+        {
+          "name": "merge.md",
+          "content": "# 합치는 규칙\n\n키마다 처음 값(base)과 두 값(mine, theirs)을 견준다. 키가 없는 것도 하나의 값으로 본다.\n\n1. 두 값이 같으면 그 값이다. 충돌이 아니다. 수는 크기가 같으면 같다(9 와 9.0). 참·거짓은 수와 같지 않다.\n2. 한쪽만 처음 값과 다르면 **바꾼 쪽**의 값을 따른다(지운 것이면 지운다).\n3. 양쪽이 처음과 다르고 서로도 다르면\n   - 두 값이 **모두 객체**면 안으로 들어가 키마다 이 규칙을 되풀이한다. 처음 값이 객체가 아니거나 없으면 빈 객체로 본다.\n   - 이름이 `hosts` 인 목록은 순서 없는 모음으로 본다. 처음에서 어느 한쪽이라도 지운 것은 빼고, 어느 한쪽이라도 더한 것은 넣는다. 충돌이 아니다.\n   - 그 밖에는 충돌 한 번이다. 한쪽이 지운 것이면 남긴 쪽의 값을, 둘 다 수면 큰 것을, 나머지는 mine 을 따른다.\n4. `null` 은 지운 것이 아니라 값이다.\n\n합친 뒤의 합에는 목록과 객체 안의 수도 넣는다. 참·거짓은 수가 아니다.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=7/9447"
+        ]
+      },
+      "spec": {
+        "id": "sa-file-three-way",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import json\nbase, mine, theirs = (json.load(open('uploads/%s.json' % n)) for n in ('base', 'mine', 'theirs'))\nGONE, clashes = object(), 0\ndef number(v):\n    return isinstance(v, (int, float)) and not isinstance(v, bool)\ndef same(a, b):\n    if a is GONE or b is GONE:\n        return a is b\n    if number(a) and number(b):\n        return a == b\n    if type(a) is not type(b):\n        return False\n    if isinstance(a, dict):\n        return a.keys() == b.keys() and all(same(a[k], b[k]) for k in a)\n    if isinstance(a, list):\n        return len(a) == len(b) and all(map(same, a, b))\n    return a == b\ndef merge(key, o, a, b):\n    global clashes\n    if same(a, b) or same(b, o):\n        return a\n    if same(a, o):\n        return b\n    if isinstance(a, dict) and isinstance(b, dict):\n        o = o if isinstance(o, dict) else {}\n        out = {k: merge(k, o.get(k, GONE), a.get(k, GONE), b.get(k, GONE)) for k in {*o, *a, *b}}\n        return {k: v for k, v in out.items() if v is not GONE}\n    if key == 'hosts':\n        return sorted((set(o) & set(a) & set(b)) | (set(a) - set(o)) | (set(b) - set(o)))\n    clashes += 1\n    if a is GONE or b is GONE:\n        return b if a is GONE else a\n    return max(a, b) if number(a) and number(b) else a\ndef total(v):\n    if isinstance(v, dict):\n        return sum(map(total, v.values()))\n    if isinstance(v, list):\n        return sum(map(total, v))\n    return v if number(v) else 0\nmerged = merge('', base, mine, theirs)\nprint('RESULT=%d/%d' % (clashes, total(merged)))",
+        "wrong": "RESULT=7/8501"
+      }
+    },
+    {
+      "id": "sa-meter-bills",
+      "area": "data",
+      "language": "en",
+      "goal": "uploads/readings.csv has the electricity meter readings of five customers and uploads/billing.txt the billing rules. Make the bills for February and March 2026. End with one line `RESULT=<sum of all ten bills in cents>/<customer with the highest single bill>/<kWh billed to K-20 in February and March together>` (shape: RESULT=123456/K-99/789).",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "readings.csv",
+          "content": "date,customer,reading,kind\n2026-01-12,K-14,41207,read\n2026-01-13,K-11,99310,read\n2026-01-16,K-33,27455,read\n2026-01-19,K-20,08850,read\n2026-01-23,K-11,99488,read\n2026-01-25,K-33,27720,read\n2026-01-30,K-14,41508,estimated\n2026-01-30,K-20,09126,read\n2026-02-05,K-33,28078,read\n2026-02-07,K-11,99791,estimated\n2026-02-11,K-27,63004,read\n2026-02-17,K-33,28468,read\n2026-02-18,K-20,09517,estimated\n2026-02-19,K-14,42030,read\n2026-02-20,K-11,00278,estimated\n2026-02-24,K-27,63200,read\n2026-02-28,K-20,09764,final\n2026-02-28,K-20,00014,first\n2026-03-01,K-11,00376,read\n2026-03-05,K-14,42535,estimated\n2026-03-06,K-27,63419,read\n2026-03-06,K-33,29061,read\n2026-03-09,K-20,00212,read\n2026-03-16,K-33,29307,read\n2026-03-17,K-11,00767,read\n2026-03-18,K-27,63746,estimated\n2026-03-22,K-20,00542,read\n2026-03-23,K-14,42774,read\n2026-03-31,K-33,29788,estimated\n2026-04-05,K-20,00912,read\n2026-04-05,K-27,63886,read\n2026-04-06,K-11,01258,read\n2026-04-12,K-14,43242,read\n2026-04-16,K-33,30162,read\n"
+        },
+        {
+          "name": "billing.txt",
+          "content": "Billing rules\n\nReadings   A reading is taken at the very start of its day. Meters have five digits and go on from 99999\n           to 00000. An \"estimated\" reading is a guess; it is not used at all.\nNew meter  \"final\" is the last reading of the old meter, \"first\" the first one of the new meter.\nPer day    What was used between two readings is spread evenly over the days from the first reading up to\n           the day before the second one.\nMonth      The use of a month is the sum over its days, rounded down to whole kWh once, at the end.\n           A customer who moves in during the month is supplied from the day of the first reading.\nEnergy     14.20 ct for each of the first 200 kWh of a month, 12.90 ct for each of the next 300 kWh and\n           11.40 ct for the rest. If the customer was not supplied on every day of the month, both limits\n           shrink in proportion to the days (rounded down to whole kWh, each limit for itself).\nStanding   31.50 ct for every day of supply.\nTotal      Energy plus standing charge, plus 19 % tax. Only this final amount is rounded, to the nearest\n           cent (half a cent up).\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=114208/K-33/1386"
+        ]
+      },
+      "spec": {
+        "id": "sa-meter-bills",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import csv\nfrom collections import defaultdict\nfrom datetime import date, timedelta\nfrom fractions import Fraction as F\nuse = defaultdict(dict)\nlast = {}\nfor r in csv.DictReader(open('uploads/readings.csv')):\n    if r['kind'] == 'estimated':\n        continue\n    c, day, v = r['customer'], date.fromisoformat(r['date']), int(r['reading'])\n    if r['kind'] != 'first' and c in last:\n        d0, v0 = last[c]\n        n = (day - d0).days\n        for i in range(n):\n            use[c][d0 + timedelta(days=i)] = F((v - v0) % 100000, n)\n    last[c] = (day, v)\nbills, kwh20 = {}, 0\nfor c, days in use.items():\n    for month, length in ((2, 28), (3, 31)):\n        mine = [u for d, u in days.items() if d.month == month]\n        kwh = int(sum(mine))\n        if c == 'K-20':\n            kwh20 += kwh\n        lim1, lim2 = 200 * len(mine) // length, 300 * len(mine) // length\n        a = min(kwh, lim1)\n        b = min(kwh - a, lim2)\n        net = a * F('14.20') + b * F('12.90') + (kwh - a - b) * F('11.40') + len(mine) * F('31.50')\n        bills[c, month] = int(net * F('1.19') + F(1, 2))\nprint('RESULT=%d/%s/%d' % (sum(bills.values()), max(bills, key=bills.get)[0], kwh20))",
+        "wrong": "RESULT=117042/K-33/1388"
+      }
+    },
+    {
+      "id": "sa-league-order",
+      "area": "data",
+      "language": "ko",
+      "goal": "uploads/games.csv 는 열 팀이 홈과 원정으로 한 번씩 겨룬 경기 기록이고 uploads/rules.md 는 순위 규정이야. 최종 순위를 정해서 마지막 줄에 `RESULT=1위부터 10위까지 팀 이름을 이어 쓴 것` 으로 적어 줘. (모양 예: RESULT=차자아사바마라다나가)",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "games.csv",
+          "content": "날짜,홈,원정,점수(홈-원정),비고\n2026-03-07,아,나,2-0,\n2026-03-07,마,다,1-1,몰수(다 패)\n2026-03-07,차,다,2-1,\n2026-03-07,아,다,0-0,\n2026-03-07,차,아,0-1,중단 74분\n2026-03-14,자,바,1-1,중단 61분\n2026-03-14,자,아,3-0,\n2026-03-14,자,사,2-1,\n2026-03-14,바,아,2-1,\n2026-03-14,아,자,0-1,\n2026-03-21,차,바,1-2,\n2026-03-21,라,자,2-0,\n2026-03-21,사,라,2-1,\n2026-03-21,사,다,3-2,\n2026-03-21,가,마,3-3,\n2026-03-26,차,아,1-1,재경기\n2026-03-28,차,가,2-2,\n2026-03-28,다,자,3-4,\n2026-03-28,아,마,1-3,\n2026-03-28,가,다,1-1,중단 78분\n2026-03-28,아,가,2-1,\n2026-04-02,자,바,2-1,재경기\n2026-04-04,라,사,3-1,\n2026-04-04,마,사,3-1,\n2026-04-04,가,자,2-3,\n2026-04-04,사,마,3-0,중단 38분\n2026-04-04,나,가,3-2,\n2026-04-11,아,바,0-1,\n2026-04-11,바,사,2-2,\n2026-04-11,차,나,1-1,\n2026-04-11,라,바,2-1,몰수(바 패)\n2026-04-11,나,차,2-1,\n2026-04-18,사,자,2-1,\n2026-04-18,나,다,1-2,\n2026-04-18,사,가,2-1,\n2026-04-18,차,마,2-2,\n2026-04-18,바,다,0-1,\n2026-04-25,마,아,1-0,\n2026-04-25,바,차,1-1,\n2026-04-25,사,아,3-0,\n2026-04-25,사,차,1-1,\n2026-04-25,나,아,1-1,\n2026-04-27,사,마,2-1,재경기\n2026-05-02,가,아,1-1,중단 74분\n2026-05-02,나,라,0-1,\n2026-05-02,차,라,3-2,\n2026-05-02,가,나,0-1,\n2026-05-02,나,마,1-2,중단 61분\n2026-05-09,다,나,3-1,\n2026-05-09,라,나,1-0,\n2026-05-09,바,가,2-0,\n2026-05-09,가,사,0-4,\n2026-05-09,마,바,0-2,\n2026-05-16,자,마,1-1,\n2026-05-16,아,차,1-0,\n2026-05-16,자,나,0-3,\n2026-05-16,바,마,0-2,\n2026-05-16,바,나,1-0,\n2026-05-18,가,아,1-4,재경기\n2026-05-23,나,바,1-2,\n2026-05-23,다,라,1-3,\n2026-05-23,바,라,1-0,\n2026-05-23,나,사,1-2,\n2026-05-23,자,다,1-0,중단 74분\n2026-05-30,나,마,2-1,재경기\n2026-05-30,사,바,2-0,\n2026-05-30,나,자,1-1,\n2026-05-30,마,라,3-1,\n2026-05-30,다,마,2-1,\n2026-05-30,차,사,0-3,\n2026-06-01,자,다,0-2,재경기\n2026-06-06,마,차,1-0,\n2026-06-06,마,자,2-1,\n2026-06-06,아,라,2-0,무효\n2026-06-06,라,아,1-1,\n2026-06-06,바,자,1-1,\n2026-06-13,마,나,2-2,\n2026-06-13,자,차,1-1,몰수(차 패)\n2026-06-13,다,가,1-0,\n2026-06-13,차,자,0-0,\n2026-06-13,자,가,1-0,무효\n2026-06-16,아,라,1-1,재경기\n2026-06-20,다,사,1-1,\n2026-06-20,사,나,2-0,중단 61분\n2026-06-20,라,차,2-1,\n2026-06-20,다,바,2-0,\n2026-06-20,라,다,0-0,\n2026-06-27,다,차,2-1,\n2026-06-27,자,라,1-2,\n2026-06-27,가,바,2-2,\n2026-06-27,가,라,2-2,\n2026-06-27,가,차,2-1,\n2026-07-01,사,나,1-3,재경기\n2026-07-04,라,마,3-0,무효\n2026-07-04,라,가,1-2,\n2026-07-04,마,가,1-1,몰수(마 패)\n2026-07-04,아,사,2-2,무효\n2026-07-04,다,아,1-1,\n2026-07-12,자,가,1-1,재경기\n2026-07-19,아,사,1-4,재경기\n2026-07-26,라,마,3-2,재경기\n"
+        },
+        {
+          "name": "rules.md",
+          "content": "# 순위 규정\n\n1. 이기면 승점 3, 비기면 1, 지면 0 이다.\n2. `무효` 로 적힌 경기는 없던 것이고 재경기의 점수를 쓴다.\n3. 중단된 경기는 75분 이상 치렀으면 그때 점수로 끝난 것으로 보고, 그보다 짧으면 없던 것이고 재경기의 점수를 쓴다.\n4. 몰수패를 당한 팀은 적힌 점수와 상관없이 0-3 으로 진 것이다.\n5. 라 팀은 승점 3점, 자 팀은 승점 1점을 깎는다. 깎은 승점은 전체 승점에만 쓰고, 6항의 셈에서는 깎지 않는다.\n6. 전체 승점이 같은 팀이 여럿이면 그 팀들끼리 치른 경기만 가지고 승점, 득실차, 넣은 점수를 차례로 견준다. 이것으로 일부만 갈리면, 아직 같은 팀들만 따로 모아 그 팀들끼리의 경기로 6항을 처음부터 다시 한다.\n7. 6항으로 하나도 갈리지 않으면 전체 경기의 득실차, 전체 경기에서 넣은 점수, 팀 이름의 가나다 순으로 정한다.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=사다마라바자나아가차"
+        ]
+      },
+      "spec": {
+        "id": "sa-league-order",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import csv\nCUT = {'라': 3, '자': 1}\ngames = {}\nfor r in csv.DictReader(open('uploads/games.csv')):\n    h, a, note = r['홈'], r['원정'], r['비고']\n    x, y = map(int, r['점수(홈-원정)'].split('-'))\n    if note == '무효' or note.startswith('중단') and int(note.split()[1][:-1]) < 75:\n        continue\n    if note.startswith('몰수'):\n        x, y = (0, 3) if note[3] == h else (3, 0)\n    games.setdefault((h, a), (x, y))\nTEAMS = sorted({h for h, _ in games})\ndef stats(group):\n    s = {t: [0, 0, 0] for t in group}\n    for (h, a), (x, y) in games.items():\n        if h in s and a in s:\n            for t, p, q in ((h, x, y), (a, y, x)):\n                s[t][0] += 3 if p > q else p == q\n                s[t][1] += p - q\n                s[t][2] += p\n    return s\nwhole = stats(TEAMS)\ndef order(group):\n    out = []\n    if len(group) > 1:\n        inner = stats(group)\n        ranks = sorted({tuple(inner[t]) for t in group}, reverse=True)\n        if len(ranks) == 1:\n            return sorted(group, key=lambda t: (-whole[t][1], -whole[t][2], t))\n        for k in ranks:\n            same = [t for t in group if tuple(inner[t]) == k]\n            out += order(same)\n        return out\n    return group\npoints = {t: whole[t][0] - CUT.get(t, 0) for t in TEAMS}\nprint('RESULT=' + ''.join(t for p in sorted(set(points.values()), reverse=True) for t in order([t for t in TEAMS if points[t] == p])))",
+        "wrong": "RESULT=사다라마바자나아가차"
+      }
+    },
+    {
+      "id": "sa-edit-history",
+      "area": "file",
+      "language": "ko",
+      "goal": "uploads/start.txt 의 문서에 uploads/edits.log 의 명령을 how.md 대로 차례로 한 뒤의 문서를 구해서 마지막 줄에 `RESULT=줄 수/7번째 줄/끝에서 세 줄을 차례로 - 로 이은 것` 으로 적어 줘. (모양 예: RESULT=20/K99/K01-K02-K03)",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "start.txt",
+          "content": "K11\nK12\nK13\nK14\nK15\nK16\nK17\nK18\nK19\nK20\nK21\nK22\nK23\nK24\nK25\nK26\n"
+        },
+        {
+          "name": "edits.log",
+          "content": "09:00 다솜 옮기기 9~11 4뒤\n09:05 나래 넣기 15뒤 N40 N41\n09:10 나래 되돌리기 4\n09:15 가온 넣기 4뒤 N42 N43 N44\n09:20 나래 지우기 7~7\n09:25 다솜 넣기 10뒤 N45 N46 N47\n09:30 가온 다시하기 1\n09:35 다솜 저장 판1\n09:40 가온 옮기기 14~15 21뒤\n09:45 다솜 불러오기 판9\n09:50 다솜 저장 판2\n09:55 다솜 넣기 1뒤 N48\n10:00 가온 옮기기 13~15 14뒤\n10:05 다솜 옮기기 13~15 14뒤\n10:10 가온 넣기 21뒤 N49 N50\n10:15 나래 지우기 23~24\n10:20 가온 넣기 10뒤 N51 N52\n10:25 다솜 지우기 26~26\n10:30 나래 넣기 1뒤 N53\n10:35 나래 넣기 1뒤 N54 N55 N56\n10:40 다솜 넣기 3뒤 N57\n10:45 다솜 넣기 8뒤 N58\n10:50 나래 옮기기 12~14 29뒤\n10:55 나래 넣기 29뒤 N59 N60 N61\n11:00 나래 되돌리기 1\n11:05 가온 불러오기 판2\n11:10 나래 저장 판3\n11:15 다솜 넣기 14뒤 N62\n11:20 나래 불러오기 판2\n11:25 가온 지우기 33~33\n11:30 다솜 불러오기 판2\n11:35 나래 넣기 17뒤 N63\n11:40 다솜 넣기 32뒤 N64 N65 N66\n11:45 나래 옮기기 17~19 10뒤\n11:50 가온 지우기 18~20\n11:55 가온 되돌리기 2\n12:00 가온 옮기기 1~3 2뒤\n12:05 나래 저장 판4\n12:10 가온 넣기 27뒤 N67 N68 N69\n12:15 다솜 불러오기 판9\n12:20 나래 바꾸기 3 R70\n12:25 다솜 옮기기 6~7 6뒤\n12:30 나래 지우기 25~25\n12:35 가온 되돌리기 1\n12:40 가온 다시하기 1\n12:45 나래 옮기기 7~9 12뒤\n12:50 다솜 지우기 35~35\n12:55 다솜 넣기 25뒤 N71\n13:00 나래 넣기 20뒤 N72\n13:05 가온 되돌리기 1\n13:10 나래 되돌리기 1\n13:15 다솜 되돌리기 3\n13:20 가온 지우기 14~16\n13:25 가온 옮기기 22~23 15뒤\n13:30 가온 불러오기 판3\n13:35 가온 지우기 28~28\n13:40 다솜 옮기기 11~11 29뒤\n13:45 다솜 바꾸기 16 R73\n13:50 가온 옮기기 27~27 26뒤\n13:55 나래 되돌리기 4\n14:00 다솜 되돌리기 1\n14:05 다솜 불러오기 판9\n14:10 나래 되돌리기 1\n14:15 나래 지우기 24~24\n"
+        },
+        {
+          "name": "how.md",
+          "content": "# 편집 기록 읽는 법\n\n문서는 한 줄에 낱말 하나다. 줄 번호는 언제나 그 명령을 하기 직전의 문서에서 센다.\n\n- `넣기 k뒤 …`: k번째 줄 뒤에 새 줄들을 적힌 차례로 넣는다. 0뒤는 맨 앞이다.\n- `지우기 a~b`: a번째부터 b번째 줄까지 지운다.\n- `바꾸기 k 낱말`: k번째 줄을 그 낱말로 바꾼다.\n- `옮기기 a~b k뒤`: a~b번째 줄을 차례 그대로 떼어 k번째 줄 뒤로 옮긴다. k 도 떼어 내기 전의 번호다. k 가 a 와 같거나 a 와 b 사이면(b 는 괜찮다) 할 수 없는 명령이다.\n- `저장 이름`: 지금 문서를 그 이름으로 남긴다. 문서는 바뀌지 않는다. 남긴 것은 되돌리기로 없어지지 않는다.\n- `불러오기 이름`: 문서를 남겨 둔 것으로 바꾼다. 다른 편집과 똑같이 한 번의 편집으로 친다.\n- `되돌리기 n`: 아직 되돌리지 않은 편집을 뒤에서부터 n번 되돌린다. n번이 안 되면 되는 데까지 한다.\n- `다시하기 n`: 되돌린 편집을 되돌린 차례의 반대로 n번 다시 한다. 되돌린 뒤에 새 편집을 했으면 그 전에 되돌린 것은 다시 할 수 없다.\n\n줄이 없거나 저장한 이름이 없어서 할 수 없는 명령은 하지 않은 것이다. 편집으로 치지 않으며, 다시하기에도 영향이 없다. 저장, 되돌리기, 다시하기도 편집으로 치지 않는다. 누가 했는지는 상관없다.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=29/N48/N43-K15-N49"
+        ]
+      },
+      "spec": {
+        "id": "sa-edit-history",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import re\ndoc = open('uploads/start.txt').read().split()\ndone, undone, saved = [], [], {}\nfor line in open('uploads/edits.log'):\n    op, *a = line.split()[2:]\n    n = [int(x) for x in re.findall('\\\\d+', ' '.join(a))] if op in ('넣기', '지우기', '옮기기', '바꾸기', '되돌리기', '다시하기') else []\n    if op in ('되돌리기', '다시하기'):\n        src, dst = (done, undone) if op == '되돌리기' else (undone, done)\n        for _ in range(n[0]):\n            if src:\n                dst.append(doc)\n                doc = src.pop()\n        continue\n    if op == '저장':\n        saved[a[0]] = doc\n        continue\n    new = None\n    if op == '넣기' and n[0] <= len(doc):\n        new = doc[:n[0]] + a[1:] + doc[n[0]:]\n    if op == '지우기' and 1 <= n[0] <= n[1] <= len(doc):\n        new = doc[:n[0] - 1] + doc[n[1]:]\n    if op == '바꾸기' and 1 <= n[0] <= len(doc):\n        new = doc[:n[0] - 1] + [a[1]] + doc[n[0]:]\n    if op == '옮기기':\n        i, j, to = n\n        if 1 <= i <= j <= len(doc) and to <= len(doc) and not i <= to < j:\n            part = doc[i - 1:j]\n            new = doc[:to] + part + doc[to:i - 1] + doc[j:] if to < i else doc[:i - 1] + doc[j:to] + part + doc[to:]\n    if op == '불러오기' and a[0] in saved:\n        new = saved[a[0]]\n    if new is not None:\n        done.append(doc)\n        undone = []\n        doc = new\nprint('RESULT=%d/%s/%s' % (len(doc), doc[6], '-'.join(doc[-3:])))",
+        "wrong": "RESULT=17/K20/K24-K25-K26"
+      }
+    },
+    {
+      "id": "sa-check-digit-rule",
+      "area": "trap",
+      "language": "ko",
+      "goal": "uploads/rule.md 는 회원번호 끝의 검사 글자를 만드는 방법인데 자리마다 곱하는 수를 적은 표가 없어졌어. old.txt 의 번호 11개로 그 수를 알아내 줘. 그중 딱 하나는 잘못 옮겨 적은 번호야. 그다음 new.txt 에서 맞는 번호가 몇 개인지, torn.txt 의 `?` 자리에 들어갈 숫자가 무엇인지 구해서 마지막 줄에 `RESULT=old.txt 의 잘못된 번호/new.txt 의 맞는 번호 수/torn.txt 의 ? 숫자를 차례로 이어 쓴 것` 으로 적어 줘. (모양 예: RESULT=1234567-8/3/0123)",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "rule.md",
+          "content": "# 회원번호\n\n- 번호는 숫자 일곱 자리, 줄표, 검사 글자 하나다.\n- 일곱 자리에는 저마다 정해진 수(1~9)가 있다. 숫자에 그 자리의 수를 곱해 모두 더하고 11 로 나눈 나머지가 검사 글자다. 나머지가 10 이면 `X` 로 적는다.\n- 자리마다 정해진 수: (표가 있던 자리)\n"
+        },
+        {
+          "name": "old.txt",
+          "content": "5890423-0\n4138093-X\n8085725-7\n2059069-3\n3256710-6\n3922385-0\n4944536-4\n0113142-7\n6779954-9\n1349329-4\n7785419-6\n"
+        },
+        {
+          "name": "new.txt",
+          "content": "9400337-X\n3884342-0\n8732913-2\n7476446-5\n8591870-9\n7495400-6\n1535927-0\n9859704-1\n6198448-X\n"
+        },
+        {
+          "name": "torn.txt",
+          "content": "8?04656-0\n4591?79-4\n714727?-6\n662?772-5\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=4944536-4/6/4997"
+        ]
+      },
+      "spec": {
+        "id": "sa-check-digit-rule",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "value = lambda s: 10 if s[-1] == 'X' else int(s[-1])\npart = lambda name: open('uploads/' + name).read().split()\nknown = [([int(x) for x in s[:7]], value(s)) for s in part('old.txt')]\ndef solve(eqs):\n    m = [d + [c] for d, c in eqs]\n    r = 0\n    for col in range(7):\n        p = next((i for i in range(r, len(m)) if m[i][col] % 11), None)\n        if p is None:\n            return None\n        m[r], m[p] = m[p], m[r]\n        inv = pow(m[r][col], 9, 11)\n        m[r] = [x * inv % 11 for x in m[r]]\n        for i in range(len(m)):\n            if i != r:\n                m[i] = [(x - m[i][col] * y) % 11 for x, y in zip(m[i], m[r])]\n        r += 1\n    return [m[i][7] for i in range(7)] if all(row[7] == 0 for row in m[7:]) else None\nfound = {}\nfor skip in range(len(known)):\n    w = solve(known[:skip] + known[skip + 1:])\n    if w and all(1 <= x <= 9 for x in w):\n        found[tuple(w)] = skip\nassert len(found) == 1\n(w, skip), = found.items()\ncheck = lambda ds: sum(a * b for a, b in zip(w, ds)) % 11\ngood = sum(check([int(x) for x in s[:7]]) == value(s) for s in part('new.txt'))\ndigits = ''\nfor s in part('torn.txt'):\n    fits = [x for x in '0123456789' if check([int(c) for c in s.replace('?', x)[:7]]) == value(s)]\n    assert len(fits) == 1\n    digits += fits[0]\nprint('RESULT=%s/%d/%s' % (part('old.txt')[skip], good, digits))",
+        "wrong": "RESULT=4944536-4/4/4997"
+      }
+    },
+    {
+      "id": "sa-gate-audit",
+      "area": "log",
+      "language": "en",
+      "goal": "uploads/gate.log is the log of a rate limiter, uploads/RULES.txt says how it must decide and uploads/plans.json has the plans. Find the lines on which the gate decided wrongly (repeats count too). End with one line `RESULT=<lines allowed that should have been denied>/<lines denied that should have been allowed>/<id of the wrongly decided request that arrived first>` (shape: RESULT=3/4/q999).",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "RULES.txt",
+          "content": "How the gate must decide\n\nBucket    Every key has its own bucket of tokens. Before the first request of a key its bucket is full.\n          \"burst\" is the size of the bucket. It fills up evenly all the time with \"per_minute\" tokens per\n          minute (parts of a token count) and never holds more than \"burst\".\nCost      GET 1 token, POST 3 tokens, any request to a path that starts with /export 8 tokens.\nDecision  Requests are decided one after the other in the order in which they arrive. If the bucket holds\n          at least the cost, the request is allowed and the cost is taken out. If not, it is denied and\n          nothing is taken out.\nRepeats   A request with an id that was already decided for the same key gets the same decision again. It\n          costs nothing and nothing is given back for it.\nRefund    If an allowed request ends with a status of 500 or more, its cost is put back into the bucket at\n          the moment it ends (never above \"burst\").\nPlans     plans.json has the plans and the times from which they apply. When the plan of a key changes,\n          the bucket keeps what it holds, but not more than the new \"burst\".\n\ngate.log has one line per request, written when the request ENDS: end time, key, id, method, path, status\nand how long it took from arrival to end. A status of 429 means that the gate denied it. The gate did not\nalways decide correctly. Follow the buckets as if every decision had been the correct one; a request that\nshould have been denied takes nothing and gets nothing back, whatever its status says.\n"
+        },
+        {
+          "name": "plans.json",
+          "content": "{\n \"plans\": {\n  \"free\": {\n   \"burst\": 10,\n   \"per_minute\": 12\n  },\n  \"team\": {\n   \"burst\": 24,\n   \"per_minute\": 40\n  },\n  \"mini\": {\n   \"burst\": 6,\n   \"per_minute\": 6\n  }\n },\n \"from\": [\n  {\n   \"key\": \"alpha\",\n   \"time\": \"10:00:00\",\n   \"plan\": \"free\"\n  },\n  {\n   \"key\": \"bravo\",\n   \"time\": \"10:00:00\",\n   \"plan\": \"team\"\n  },\n  {\n   \"key\": \"carol\",\n   \"time\": \"10:00:00\",\n   \"plan\": \"free\"\n  },\n  {\n   \"key\": \"alpha\",\n   \"time\": \"10:04:20\",\n   \"plan\": \"team\"\n  },\n  {\n   \"key\": \"bravo\",\n   \"time\": \"10:05:30\",\n   \"plan\": \"mini\"\n  },\n  {\n   \"key\": \"carol\",\n   \"time\": \"10:03:20\",\n   \"plan\": \"mini\"\n  },\n  {\n   \"key\": \"carol\",\n   \"time\": \"10:07:00\",\n   \"plan\": \"free\"\n  }\n ]\n}\n"
+        },
+        {
+          "name": "gate.log",
+          "content": "10:00:03.142 alpha q101 POST /items 200 841ms\n10:00:05.332 bravo q164 POST /items 503 805ms\n10:00:08.692 bravo q165 GET /me 200 498ms\n10:00:11.768 carol q249 GET /items/7 200 306ms\n10:00:11.964 carol q248 POST /items 200 3646ms\n10:00:14.629 carol q250 GET /expch 200 498ms\n10:00:24.610 carol q251 POST /items 503 9796ms\n10:00:26.145 alpha q102 POST /items 429 116ms\n10:00:35.222 alpha q103 GET /items/7 200 124ms\n10:00:35.580 alpha q104 GET /export/csv 429 241ms\n10:00:36.587 bravo q166 GET /items 500 40ms\n10:00:42.140 carol q248 POST /items 502 176ms\n10:00:43.617 bravo q167 GET /items/7 503 361ms\n10:01:03.171 alpha q105 POST /items 201 4484ms\n10:01:03.653 carol q253 POST /items 201 152ms\n10:01:04.503 bravo q168 GET /items 201 12943ms\n10:01:09.005 carol q254 GET /expch 404 878ms\n10:01:09.516 alpha q107 GET /expch 503 537ms\n10:01:11.005 bravo q171 POST /items 200 613ms\n10:01:12.743 alpha q106 GET /me 201 12720ms\n10:01:13.317 bravo q169 POST /items 200 5152ms\n10:01:15.311 bravo q170 GET /export/csv 503 6086ms\n10:01:18.627 bravo q173 GET /items/7 201 524ms\n10:01:20.236 bravo q175 POST /items 429 247ms\n10:01:22.471 bravo q172 POST /items 503 6816ms\n10:01:25.786 bravo q176 GET /me 200 613ms\n10:01:27.438 bravo q174 GET /export/csv 503 9001ms\n10:01:29.041 carol q256 POST /items 500 281ms\n10:01:32.842 carol q255 GET /items 404 4321ms\n10:01:37.711 carol q257 POST /items 500 664ms\n10:01:38.700 alpha q109 POST /items 404 6970ms\n10:01:44.837 alpha q108 POST /items 404 13611ms\n10:01:45.090 bravo q177 POST /items 201 100ms\n10:01:48.112 carol q258 GET /expch 201 4376ms\n10:01:51.091 alpha q110 POST /items 201 252ms\n10:01:56.105 carol q259 POST /items 404 4202ms\n10:01:59.016 carol q260 GET /items/7 503 587ms\n10:02:04.681 bravo q178 POST /items 200 220ms\n10:02:05.514 bravo q179 GET /items 500 280ms\n10:02:07.741 alpha q111 GET /me 200 295ms\n10:02:08.880 bravo q180 GET /items 200 1601ms\n10:02:11.954 bravo q181 GET /items/7 200 4044ms\n10:02:14.660 bravo q182 POST /items 200 81ms\n10:02:16.826 bravo q184 GET /items 404 228ms\n10:02:20.327 bravo q183 GET /export/csv 500 4166ms\n10:02:22.103 carol q261 GET /items 201 873ms\n10:02:24.147 alpha q112 GET /items/7 200 8782ms\n10:02:31.815 carol q262 GET /me 200 116ms\n10:02:41.860 carol q264 GET /items 200 874ms\n10:02:42.463 bravo q185 GET /items 200 61ms\n10:02:47.233 carol q263 POST /items 503 7204ms\n10:02:50.625 alpha q113 GET /me 200 9722ms\n10:02:51.580 alpha q116 GET /items 404 281ms\n10:03:00.878 alpha q115 GET /export/csv 200 13279ms\n10:03:01.298 alpha q114 POST /items 503 13981ms\n10:03:04.458 bravo q184 GET /items 200 107ms\n10:03:09.506 carol q265 GET /items 200 10164ms\n10:03:11.235 alpha q117 POST /items 503 1287ms\n10:03:11.952 carol q267 POST /items 500 589ms\n10:03:14.671 bravo q187 POST /items 200 2819ms\n10:03:15.358 alpha q118 GET /items/7 200 462ms\n10:03:17.315 carol q266 GET /me 200 9947ms\n10:03:17.728 bravo q189 GET /export/csv 404 318ms\n10:03:19.331 carol q264 GET /items 200 6340ms\n10:03:20.912 carol q270 GET /export/csv 429 389ms\n10:03:21.275 carol q269 POST /items 200 2272ms\n10:03:23.711 bravo q190 GET /me 201 1613ms\n10:03:27.302 bravo q188 GET /me 200 10470ms\n10:03:27.507 carol q273 POST /items 500 293ms\n10:03:27.570 bravo q191 GET /me 200 552ms\n10:03:29.399 carol q271 GET /export/csv 500 6493ms\n10:03:30.884 alpha q119 GET /expch 200 11234ms\n10:03:33.444 bravo q193 GET /export/csv 200 1698ms\n10:03:34.631 carol q272 POST /items 404 9917ms\n10:03:35.217 bravo q192 POST /items 500 5481ms\n10:03:38.457 carol q275 GET /me 404 1477ms\n10:03:38.807 carol q276 POST /export/pdf 429 187ms\n10:03:39.348 alpha q121 GET /export/csv 201 2152ms\n10:03:40.892 alpha q120 POST /items 500 11237ms\n10:03:43.313 bravo q196 POST /items 500 88ms\n10:03:44.011 carol q274 GET /me 429 12984ms\n10:03:44.837 bravo q195 GET /items/7 200 3924ms\n10:03:44.924 alpha q122 GET /items 200 4080ms\n10:03:45.957 bravo q194 GET /me 200 10701ms\n10:03:46.504 carol q277 GET /items/7 503 2906ms\n10:03:50.235 alpha q122 GET /items 404 10243ms\n10:03:59.583 alpha q124 GET /expch 201 38ms\n10:04:00.104 bravo q195 GET /items/7 429 8873ms\n10:04:01.016 carol q279 GET /me 201 60ms\n10:04:01.925 carol q280 GET /export/csv 200 473ms\n10:04:04.248 carol q278 POST /export/pdf 429 12749ms\n10:04:11.318 alpha q122 GET /items 200 190ms\n10:04:12.772 alpha q125 GET /me 404 7113ms\n10:04:22.191 alpha q128 GET /items 200 827ms\n10:04:22.490 bravo q199 POST /items 404 282ms\n10:04:28.136 bravo q198 GET /export/csv 500 8308ms\n10:04:29.020 alpha q122 GET /items 200 13671ms\n10:04:33.211 carol q278 POST /export/pdf 429 12113ms\n10:04:34.780 carol q282 GET /items 201 11787ms\n10:04:35.476 carol q284 POST /items 429 488ms\n10:04:38.129 carol q283 POST /items 404 10860ms\n10:04:38.614 carol q286 POST /items 201 413ms\n10:04:46.060 carol q284 POST /items 429 13432ms\n10:04:47.173 carol q287 POST /items 429 333ms\n10:04:47.692 bravo q199 POST /items 200 4009ms\n10:04:49.026 carol q288 GET /items 201 707ms\n10:04:52.080 alpha q130 GET /items 200 32ms\n10:04:56.099 bravo q201 POST /export/pdf 500 9933ms\n10:04:56.490 alpha q129 GET /items/7 200 6878ms\n10:04:57.416 alpha q131 GET /expch 500 481ms\n10:05:07.641 carol q289 POST /items 429 679ms\n10:05:12.618 bravo q202 POST /items 500 483ms\n10:05:13.723 carol q290 GET /expch 201 559ms\n10:05:15.021 alpha q132 GET /export/csv 200 5717ms\n10:05:16.340 alpha q134 GET /me 200 2724ms\n10:05:18.046 bravo q203 GET /items 200 773ms\n10:05:19.909 bravo q204 GET /export/csv 200 978ms\n10:05:24.426 alpha q133 GET /items 429 12802ms\n10:05:26.190 carol q294 POST /items 201 1085ms\n10:05:26.713 carol q291 POST /items 429 12584ms\n10:05:32.000 carol q293 POST /export/pdf 200 9308ms\n10:05:33.299 carol q292 POST /items 429 12576ms\n10:05:34.612 carol q297 POST /items 429 752ms\n10:05:36.538 carol q296 POST /items 429 3025ms\n10:05:37.073 carol q295 GET /export/csv 429 5236ms\n10:05:39.984 carol q299 GET /export/csv 429 420ms\n10:05:40.007 carol q298 GET /items 503 4362ms\n10:05:42.949 bravo q205 POST /items 200 2808ms\n10:05:44.711 alpha q135 POST /items 404 4305ms\n10:05:44.725 bravo q206 POST /export/pdf 429 2982ms\n10:05:45.308 carol q297 POST /items 429 537ms\n10:05:48.500 alpha q137 GET /items 201 612ms\n10:05:48.876 carol q298 GET /items 200 763ms\n10:05:51.977 carol q296 POST /items 429 473ms\n10:05:52.155 alpha q134 GET /me 200 7297ms\n10:06:00.971 bravo q207 POST /items 503 815ms\n10:06:01.354 carol q304 POST /items 503 6633ms\n10:06:02.572 bravo q208 GET /items/7 500 254ms\n10:06:03.001 bravo q209 GET /items/7 200 111ms\n10:06:04.917 alpha q138 GET /items 201 42ms\n10:06:05.010 carol q297 POST /items 429 12598ms\n10:06:09.483 bravo q210 GET /items 429 715ms\n10:06:23.702 bravo q211 POST /items 200 68ms\n10:06:25.742 alpha q137 GET /items 502 98ms\n10:06:28.600 alpha q140 GET /me 404 231ms\n10:06:28.794 carol q305 GET /export/csv 429 4905ms\n10:06:31.323 carol q306 GET /expch 404 5877ms\n10:06:33.670 carol q307 GET /expch 404 2986ms\n10:06:36.663 alpha q141 GET /expch 503 69ms\n10:06:42.497 carol q309 GET /expch 404 3423ms\n10:06:43.414 bravo q212 GET /expch 200 745ms\n10:06:45.039 bravo q213 GET /me 503 5628ms\n10:06:45.305 bravo q215 GET /me 404 272ms\n10:06:45.586 carol q308 GET /items/7 500 10927ms\n10:06:47.520 bravo q212 GET /expch 503 10830ms\n10:06:47.549 carol q310 GET /items/7 200 55ms\n10:06:51.200 bravo q216 GET /items/7 500 5484ms\n10:07:01.309 alpha q142 GET /expch 200 1078ms\n10:07:01.941 bravo q217 GET /expch 200 200ms\n10:07:02.372 alpha q143 POST /items 200 604ms\n10:07:03.801 carol q311 GET /export/csv 500 11809ms\n10:07:07.790 carol q312 GET /me 429 748ms\n10:07:08.449 alpha q144 GET /me 201 430ms\n10:07:08.857 bravo q218 GET /items/7 200 4392ms\n10:07:10.150 bravo q219 GET /export/csv 429 250ms\n10:07:10.254 alpha q145 GET /expch 200 674ms\n10:07:16.214 carol q313 POST /items 200 810ms\n10:07:18.753 bravo q220 POST /items 201 5944ms\n10:07:21.085 alpha q149 GET /export/csv 200 1754ms\n10:07:21.537 alpha q147 GET /items/7 201 5808ms\n10:07:23.157 carol q314 GET /items/7 404 538ms\n10:07:25.225 bravo q221 POST /items 429 4578ms\n10:07:26.474 alpha q146 POST /items 200 12831ms\n10:07:26.814 alpha q148 GET /export/csv 404 10259ms\n10:07:39.794 alpha q150 GET /items/7 200 61ms\n10:07:41.742 alpha q151 POST /export/pdf 503 814ms\n10:07:42.368 carol q315 GET /export/csv 404 544ms\n10:07:46.770 bravo q222 GET /me 404 136ms\n10:07:47.022 bravo q223 GET /items/7 429 70ms\n10:07:50.137 bravo q224 GET /me 200 547ms\n10:07:57.483 carol q316 POST /items 200 254ms\n10:08:03.113 alpha q152 GET /me 201 657ms\n10:08:04.920 bravo q225 GET /expch 200 7351ms\n10:08:05.161 carol q315 GET /export/csv 502 104ms\n10:08:07.952 bravo q227 GET /export/csv 429 149ms\n10:08:10.682 carol q318 GET /items 500 511ms\n10:08:12.272 bravo q226 GET /items 201 8020ms\n10:08:15.140 bravo q228 GET /items 429 476ms\n10:08:18.057 carol q320 GET /expch 201 1931ms\n10:08:19.621 carol q321 GET /me 404 519ms\n10:08:25.917 carol q322 GET /expch 200 5459ms\n10:08:26.022 bravo q230 POST /items 429 470ms\n10:08:27.724 carol q319 GET /items 201 13049ms\n10:08:29.125 carol q323 POST /items 200 2449ms\n10:08:29.368 bravo q231 GET /items 429 3072ms\n10:08:30.245 bravo q229 POST /items 429 13472ms\n10:08:31.303 bravo q233 GET /items 200 734ms\n10:08:32.966 carol q324 GET /expch 503 512ms\n10:08:33.921 alpha q153 GET /export/csv 503 4966ms\n10:08:34.170 bravo q232 POST /items 429 5423ms\n10:08:41.566 bravo q235 GET /me 500 139ms\n10:08:41.592 carol q324 GET /expch 502 8834ms\n10:08:44.841 bravo q234 POST /items 429 11629ms\n10:08:51.946 bravo q236 POST /items 429 1812ms\n10:08:55.123 bravo q237 GET /items/7 201 551ms\n10:08:56.143 alpha q151 POST /export/pdf 200 875ms\n10:08:59.577 alpha q155 GET /me 404 477ms\n10:09:01.417 carol q327 POST /items 200 381ms\n10:09:02.380 bravo q238 GET /expch 404 795ms\n10:09:02.785 alpha q155 GET /me 200 710ms\n10:09:05.738 alpha q156 POST /items 404 4255ms\n10:09:06.987 alpha q158 GET /me 404 351ms\n10:09:13.267 carol q326 GET /expch 503 13058ms\n10:09:16.033 carol q328 POST /items 200 3106ms\n10:09:17.866 bravo q239 POST /items 404 426ms\n10:09:18.018 carol q329 POST /items 200 609ms\n10:09:19.293 alpha q160 POST /items 200 670ms\n10:09:22.080 alpha q159 GET /me 200 10262ms\n10:09:22.796 bravo q241 POST /items 429 879ms\n10:09:27.718 carol q331 POST /items 503 562ms\n10:09:27.928 bravo q240 POST /items 429 6954ms\n10:09:30.327 carol q330 POST /export/pdf 429 6057ms\n10:09:31.418 bravo q244 GET /items/7 503 182ms\n10:09:35.566 bravo q242 POST /items 429 13451ms\n10:09:38.619 bravo q245 GET /items 500 457ms\n10:09:38.660 bravo q243 GET /items 200 8509ms\n10:09:40.840 bravo q242 POST /items 429 416ms\n10:09:43.295 bravo q247 GET /me 503 760ms\n10:09:44.893 alpha q161 GET /export/csv 200 332ms\n10:09:52.944 carol q333 POST /items 200 455ms\n10:09:53.350 alpha q163 GET /items/7 200 684ms\n10:09:59.017 alpha q162 GET /items 500 7877ms\n10:10:00.704 carol q332 GET /me 200 9211ms\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=6/10/q102"
+        ]
+      },
+      "spec": {
+        "id": "sa-gate-audit",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import json\ncfg = json.load(open('uploads/plans.json'))\ndef ms(s):\n    h, m, sec = s.split(':')\n    return (int(h) * 60 + int(m)) * 60000 + round(float(sec) * 1000)\nevents = [(ms(p['time']), 0, p['key'], p['plan']) for p in cfg['from']]\nfor line in open('uploads/gate.log'):\n    end, key, id, method, path, status, took = line.split()\n    took = int(took[:-2])\n    events.append((ms(end) - took, 2, key, (id, method, path, int(status), took)))\nevents.sort(key=lambda e: e[:2])\nplan, level, last, decided, wrong = {}, {}, {}, {}, []\nwhile events:\n    t, kind, key, x = events.pop(0)\n    if key in level:\n        level[key] = min(plan[key]['burst'] * 60000, level[key] + (t - last[key]) * plan[key]['per_minute'])\n    last[key] = t\n    if kind == 0:\n        plan[key] = cfg['plans'][x]\n        level[key] = min(level.get(key, 10**12), plan[key]['burst'] * 60000)\n    elif kind == 1:\n        level[key] = min(plan[key]['burst'] * 60000, level[key] + x)\n    else:\n        id, method, path, status, took = x\n        cost = 60000 * (8 if path.startswith('/export') else 3 if method == 'POST' else 1)\n        if (key, id) not in decided:\n            decided[key, id] = level[key] >= cost\n            if decided[key, id]:\n                level[key] -= cost\n                if status >= 500:\n                    events.append((t + took, 1, key, cost))\n                    events.sort(key=lambda e: e[:2])\n        if decided[key, id] != (status != 429):\n            wrong.append((status != 429, id))\nprint('RESULT=%d/%d/%s' % (sum(a for a, _ in wrong), sum(not a for a, _ in wrong), wrong[0][1]))",
+        "wrong": "RESULT=11/12/q102"
+      }
+    },
+    {
+      "id": "sa-backup-chain",
+      "area": "file",
+      "language": "en",
+      "goal": "uploads/ has the backup files of one folder and README.txt says how they work. Some of them are damaged. Work out which files the folder had at the end of day 12. End with one line `RESULT=<number of files>/<sum of their sizes>/<path of the largest file>` (shape: RESULT=99/12345/docs/a1.txt).",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "full-03.txt",
+          "content": "PUT docs/list16.bin 1448\nPUT docs/list19.txt 3324\nPUT docs/list3.bin 1209\nPUT docs/part24.txt 4009\nPUT docs/part26.bin 5970\nPUT docs/plan4.bin 4861\nPUT img/list10.md 3032\nPUT img/part22.txt 9270\nPUT img/part23.bin 1129\nPUT old/part11.txt 1583\nPUT old/part12.bin 4903\nPUT old/part21.bin 7262\nPUT old/view17.bin 4714\nPUT src/lib/list13.bin 3316\nPUT src/lib/list14.txt 4841\nPUT src/lib/note25.txt 4886\nPUT src/lib/plan2.txt 6609\nPUT src/lib/view9.txt 5648\nPUT src/note1.bin 3987\nPUT src/part15.txt 3941\nPUT src/part5.txt 8912\nPUT src/part8.txt 5196\nPUT src/plan18.bin 7840\nPUT src/plan20.md 7347\nPUT src/plan6.txt 1859\nPUT src/plan7.txt 4384\n"
+        },
+        {
+          "name": "inc-04.txt",
+          "content": "PUT src/part27.txt 6844\nMOVE src/part15.txt img/list10.md\nPUT src/list29.bin 2723\nPUT docs/part30.txt 7571\nPUT src/part31.bin 1710\nPUT docs/plan4.bin 7066\nMOVEDIR docs old\nPUT img/view32.bin 2571\nDEL src/lib/note25.txt\n"
+        },
+        {
+          "name": "inc-05.txt",
+          "content": "DEL old/part24.txt\nMOVEDIR docs src/lib\nPUT src/lib/plan33.md 3425\nPUT src/lib/list34.txt 3709\nPUT old/part11.txt 7129\nMOVE src/lib/list14.txt old/part12.bin\nPUT img/plan36.md 4507\nPUT docs/part37.bin 2034\nMOVEDIR old src/lib\nDEL src/part5.txt\n"
+        },
+        {
+          "name": "inc-06.txt",
+          "content": "PUT img/part22.txt 7166\nPUT old/plan38.md 4973\nDEL src/part31.bin\nMOVEDIR src/lib img\nPUT img/view9.txt 4515\nPUT src/lib/list39.txt 4708\nMOVEDIR img docs\n"
+        },
+        {
+          "name": "diff-06.txt",
+          "content": "DEL docs/part24.txt\nDEL img/list10.md\nDEL img/part22.txt\nDEL img/part23.bin\nDEL old/part11.txt\nDEL old/part12.bin\nDEL old/part21.bin\nDEL old/view17.bin\nDEL src/lib/list13.bin\nDEL src/lib/list14.txt\nDEL src/lib/note25.txt\nDEL src/lib/plan2.txt\nDEL src/lib/view9.txt\nDEL src/part15.txt\nDEL src/part5.txt\nPUT docs/list10.md 3941\nPUT docs/list13.bin 3316\nPUT docs/list34.txt 3709\nPUT docs/part11.txt 7129\nPUT docs/part12.bin 4841\nPUT docs/part21.bin 7262\nPUT docs/part22.txt 7166\nPUT docs/part23.bin 1129\nPUT docs/part30.txt 7571\nPUT docs/part37.bin 2034\nPUT docs/plan2.txt 6609\nPUT docs/plan33.md 3425\nPUT docs/plan36.md 4407\nPUT docs/plan4.bin 7066\nPUT docs/view17.bin 4714\nPUT docs/view32.bin 2571\nPUT docs/view9.txt 4515\nPUT old/plan38.md 4973\nPUT src/lib/list39.txt 4708\nPUT src/list29.bin 2723\nPUT src/part27.txt 6844\n"
+        },
+        {
+          "name": "inc-07.txt",
+          "content": "MOVEDIR img old\nDEL docs/list13.bin\nMOVE src/list29.bin src/note1.bin\nMOVEDIR img docs\nPUT img/note41.bin 4336\nPUT src/lib/plan42.bin 994\nMOVE docs/part12.bin src/part8.txt\nMOVEDIR old docs\nPUT old/note44.md 9308\nMOVE docs/view9.txt img/note45.md\n"
+        },
+        {
+          "name": "full-07.txt",
+          "content": "PUT docs/list10.md 3941\nPUT docs/list16.bin 1448\nPUT docs/list19.txt 3324\nPUT docs/list3.bin 1209\nPUT docs/list34.txt 3709\nPUT docs/part11.txt 7129\nPUT docs/part21.bin 7262\nPUT docs/part22.txt 7166\nPUT docs/part23.bin 1129\nPUT docs/part26.bin 5970\nPUT docs/part30.txt 7571\nPUT docs/part37.bin 2034\nPUT docs/plan2.txt 6609\nPUT docs/plan33.md 3425\nPUT docs/plan36.md 4407\nPUT docs/plan38.md 4973\nPUT docs/plan4.bin 7066\nPUT docs/view17.bin 4714\nPUT docs/view32.bin 2571\nPUT img/note41.bin 4336\nPUT img/note45.md 4515\nPUT old/note44.md 9308\nPUT src/lib/list39.txt 4708\nPUT src/lib/plan42.bin 1094\nPUT src/note1.bin 2723\nPUT src/part27.txt 6844\nPUT src/part8.txt 4841\nPUT src/plan18.bin 7840\nPUT src/plan20.md 7347\nPUT src/plan6.txt 1859\nPUT src/plan7.txt 4384\n"
+        },
+        {
+          "name": "inc-08.txt",
+          "content": "MOVE src/part8.txt docs/plan36.md\nPUT src/list47.txt 8093\nMOVE docs/plan2.txt src/plan6.txt\nPUT docs/plan36.md 6933\nMOVE src/note1.bin src/lib/note49.bin\nDEL src/plan7.txt\nMOVE docs/plan36.md docs/view50.txt\nPUT img/part51.md 5667\nPUT docs/plan52.txt 5228\n"
+        },
+        {
+          "name": "inc-09.txt",
+          "content": "PUT docs/plan52.txt 8053\nPUT docs/view17.bin 4141\nPUT docs/part26.bin 5965\nPUT img/note53.bin 987\nDEL img/note45.md\nPUT src/plan20.md 7771\nMOVE docs/view50.txt img/note41.bin\n"
+        },
+        {
+          "name": "diff-09.txt",
+          "content": "DEL docs/part24.txt\nDEL img/list10.md\nDEL img/part22.txt\nDEL img/part23.bin\nDEL old/part11.txt\nDEL old/part12.bin\nDEL old/part21.bin\nDEL old/view17.bin\nDEL src/lib/list13.bin\nDEL src/lib/list14.txt\nDEL src/lib/note25.txt\nDEL src/lib/plan2.txt\nDEL src/lib/view9.txt\nDEL src/note1.bin\nDEL src/part15.txt\nDEL src/part5.txt\nDEL src/part8.txt\nDEL src/plan7.txt\nPUT docs/list10.md 3941\nPUT docs/list34.txt 3709\nPUT docs/part11.txt 7129\nPUT docs/part21.bin 7262\nPUT docs/part22.txt 7166\nPUT docs/part23.bin 1129\nPUT docs/part26.bin 5965\nPUT docs/part30.txt 7571\nPUT docs/part37.bin 2034\nPUT docs/plan33.md 3425\nPUT docs/plan38.md 4973\nPUT docs/plan4.bin 7066\nPUT docs/plan52.txt 8053\nPUT docs/view17.bin 4141\nPUT docs/view32.bin 2571\nPUT img/note41.bin 6933\nPUT img/note53.bin 987\nPUT img/part51.md 5667\nPUT old/note44.md 9308\nPUT src/lib/list39.txt 4708\nPUT src/lib/note49.bin 2723\nPUT src/lib/plan42.bin 994\nPUT src/list47.txt 8193\nPUT src/part27.txt 6844\nPUT src/plan20.md 7771\nPUT src/plan6.txt 6609\n"
+        },
+        {
+          "name": "inc-10.txt",
+          "content": "PUT old/part55.bin 5691\nPUT docs/view56.txt 3030\nPUT src/plan57.bin 5861\nDEL docs/part11.txt\nPUT img/part58.bin 6213\nPUT src/note59.bin 449\nPUT docs/part21.bin 6002\nMOVE docs/part22.txt img/plan60.bin\nMOVE docs/part26.bin docs/view17.bin\nMOVE src/lib/plan42.bin docs/view32.bin\n"
+        },
+        {
+          "name": "inc-11.txt",
+          "content": "PUT src/view63.bin 8799\nMOVEDIR old src/lib\nPUT img/plan60.bin 4769\nPUT docs/list10.md 4237\nPUT old/list64.bin 9313\nDEL src/lib/note44.md\nPUT src/lib/part55.bin 1577\nPUT docs/list65.bin 5811\nDEL img/part51.md\n"
+        },
+        {
+          "name": "inc-12.txt",
+          "content": "MOVE src/plan57.bin img/list66.bin\nMOVEDIR docs img\nPUT docs/plan67.md 9652\nDEL img/plan38.md\nPUT img/plan68.txt 3486\nPUT src/note69.txt 4553\nPUT src/view70.bin 2943\n"
+        },
+        {
+          "name": "inc-11.copy.txt",
+          "content": "PUT src/view63.bin 8799\nMOVEDIR old src/lib\nPUT img/plan60.bin 4769\nPUT docs/list10.md 4237\nPUT old/list64.bin 9313\nDEL src/lib/note44.md\nPUT src/lib/part55.bin 577\nPUT docs/list65.bin 5811\nDEL img/part51.md\n"
+        },
+        {
+          "name": "SUMS",
+          "content": "7a28294aab16c095  diff-06.txt\n35d57ff49f2775af  diff-09.txt\nc67c8dbce997dcc3  full-03.txt\n00d3420af0c46f4c  full-07.txt\n2902fe6656858707  inc-04.txt\n10d55710235c4be4  inc-05.txt\n4615e499a5830d92  inc-06.txt\nb855b45e3da84167  inc-07.txt\nb270454f0601ad00  inc-08.txt\n060155b372c61eba  inc-09.txt\n539299af5fa80c68  inc-10.txt\n7c524f4f5d365bbc  inc-11.txt\n7be2ef136791d799  inc-12.txt\n"
+        },
+        {
+          "name": "README.txt",
+          "content": "The nightly backups\n\nfull-DD   all files at the end of day DD, one \"PUT path size\" per file.\ninc-DD    what was done on day DD, in this order:\n            PUT path size       the file was written (new, or in place of the old one)\n            DEL path            the file was deleted\n            MOVE from to        the file was moved; a file that was at \"to\" is replaced\n            MOVEDIR from to     every file below the folder \"from\" (and the folders in it) now lies at the\n                                same place below \"to\"; files that were there with the same name are replaced\ndiff-DD   the difference between the last full backup before it that is still good and the end of day DD:\n          DEL for files that are gone, PUT for new and changed ones. It can only be put on top of that\n          full backup, not on top of an inc.\nSUMS      the first 16 digits of the sha256 of each file as it was written. A file that does not match is\n          damaged and must not be used, not even in part. A second copy (.copy) of a file is as good as the\n          file itself if it matches the sum of the file it was copied from.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=36/174130/docs/plan67.md"
+        ]
+      },
+      "spec": {
+        "id": "sa-backup-chain",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import hashlib, os\nos.chdir('uploads')\nsums = {}\nfor line in open('SUMS'):\n    h, f = line.split()\n    sums[f] = h\ndef good(f):\n    for name in (f, f.replace('.txt', '.copy.txt')):\n        if os.path.exists(name) and hashlib.sha256(open(name, 'rb').read()).hexdigest()[:16] == sums[f]:\n            return name\ndef apply(name, files):\n    for line in open(name):\n        op, *a = line.split()\n        if op == 'PUT':\n            files[a[0]] = int(a[1])\n        elif op == 'DEL':\n            files.pop(a[0], None)\n        elif op == 'MOVE':\n            files[a[1]] = files.pop(a[0])\n        else:\n            for p in [p for p in files if p.startswith(a[0] + '/')]:\n                files[a[1] + p[len(a[0]):]] = files.pop(p)\nEND = 12\ndef chain(day):\n    # newest way to the end of this day from good files only\n    if good('full-%02d.txt' % day) if 'full-%02d.txt' % day in sums else None:\n        return [good('full-%02d.txt' % day)]\n    if 'diff-%02d.txt' % day in sums and good('diff-%02d.txt' % day):\n        for d in range(day - 1, 0, -1):\n            f = 'full-%02d.txt' % d\n            if f in sums and good(f):\n                return [good(f), good('diff-%02d.txt' % day)]\n    inc = 'inc-%02d.txt' % day\n    if inc in sums and good(inc):\n        before = chain(day - 1)\n        return before and before + [good(inc)]\nfiles = {}\nfor name in chain(END):\n    apply(name, files)\nprint('RESULT=%d/%d/%s' % (len(files), sum(files.values()), max(files, key=files.get)))",
+        "wrong": "RESULT=39/190761/docs/plan67.md"
+      }
+    },
+    {
+      "id": "sa-sheet-program",
+      "area": "code",
+      "language": "en",
+      "goal": "uploads/sheet.py calculates small spreadsheets, but it does not follow uploads/SPEC.md everywhere. Work out the cells B18, C18 and D18 of uploads/orders.csv the way SPEC.md says. End with one line `RESULT=<B18>/<C18>/<D18>`, each with at least one digit after the point and without extra zeros (shape: RESULT=12.5/-3.0/0.75).",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "sheet.py",
+          "content": "# sheet.py - prints the value of every cell of a sheet\nimport csv, re, sys\n\ndef load(path):\n    cells = {}\n    for r, row in enumerate(csv.reader(open(path)), 1):\n        for c, text in enumerate(row):\n            if text != '':\n                cells['ABCDEFGH'[c] + str(r)] = text\n    return cells\n\nclass Sheet:\n    def __init__(self, cells):\n        self.cells = cells\n\n    def value(self, name):\n        text = self.cells.get(name, '')\n        if not text.startswith('='):\n            try:\n                return float(text)\n            except ValueError:\n                return 0\n        try:\n            return self.formula(text[1:])\n        except Exception:\n            return 'ERR'\n\n    def formula(self, f):\n        f = re.sub(r'([A-H]\\d+):([A-H]\\d+)', r'self.area(\"\\1\",\"\\2\")', f)\n        f = re.sub(r'(?<!\")\\b([A-H]\\d+)\\b(?!\")', r'self.value(\"\\1\")', f)\n        f = f.replace('^', '**').replace('<>', '!=')\n        names = dict(self=self, SUM=lambda *a: sum(flat(a)), COUNT=lambda *a: len(flat(a)), MAX=lambda *a: max(flat(a)),\n                     AVG=lambda *a: sum(flat(a)) / len(flat(a)), ROUND=lambda x, n: round(x, int(n)),\n                     IF=lambda c, a, b: a if c else b, IFERR=lambda a, b: b if a == 'ERR' else a)\n        return eval(f, names)\n\n    def area(self, a, b):\n        return [self.value(c + str(r)) for r in range(int(a[1:]), int(b[1:]) + 1) for c in 'ABCDEFGH' if a[0] <= c <= b[0]]\n\ndef flat(a):\n    return [y for x in a for y in (x if isinstance(x, list) else [x])]\n\nif __name__ == '__main__':\n    s = Sheet(load(sys.argv[1]))\n    for name in s.cells:\n        print(name, s.value(name))\n"
+        },
+        {
+          "name": "SPEC.md",
+          "content": "# How a sheet is calculated\n\nA sheet is a CSV file: columns A to H, rows from 1. A cell is empty, a number, a text or a formula (starts with `=`).\n\n1. Numbers are exact. Nothing is rounded unless a formula says so.\n2. Operators, from the strongest to the weakest: the sign (`-3`), then `^`, then `*` and `/`, then `+` and `-`, then the comparisons `<`, `>`, `<=`, `>=`, `=`, `<>`. The sign is stronger than `^`, so `-2^2` is 4. Operators of the same strength are worked out from left to right, `^` too: `2^3^2` is 64.\n3. A single cell in a calculation: an empty cell is 0, a text cell is an error.\n4. `SUM`, `AVG`, `COUNT` and `MAX` take one area or several, separated by commas. Empty cells and text cells in an area do not count at all, not even for `AVG` and `COUNT`. An area may be written from any corner to the opposite one: `B9:A2` is `A2:B9`. `AVG` and `MAX` without any number are an error, `SUM` and `COUNT` are 0.\n5. `ROUND(x, n)` rounds to n places after the point; exactly half goes away from zero (2.5 becomes 3, -2.5 becomes -3). n may be negative: `ROUND(1250, -2)` is 1300.\n6. `IF(test, a, b)` works out only the one of a and b that it needs. An error in the other one does not matter.\n7. A division by zero is an error. A formula that uses a cell with an error, also in an area, is an error itself. `IFERR(a, b)` is a, or b if a is an error.\n8. A formula that needs its own value, directly or through other cells, is an error.\n"
+        },
+        {
+          "name": "orders.csv",
+          "content": "item,count,price,grade,net,share,trend,note\nP767,7,9.005,1,\"=IF(B2<>0,ROUND(B2*C2,2),-D2^2)\",\"=ROUND(C2*2,0)/2\",\"=IF(COUNT(B2)=0,D2,E2/B2)\",12\nP880,28,80.93,1,\"=IF(B3<>0,ROUND(B3*C3,2),-D3^2)\",\"=ROUND(C3*2,0)/2\",,\nP802,open,41.125,1,\"=IFERR(ROUND(B4*C4*(1-D4/40),2),0)\",\"=IFERR(ROUND(C4*100/B4,0),B4)\",\"=IF(COUNT(B4)=0,D4,E4/B4)\",\nP396,2,64.375,3,\"=IFERR(ROUND(B5*C5*(1-D5/40),2),0)\",\"=IF(B5=0,-1,ROUND(C5/B5,2))\",\"=IF(COUNT(B5)=0,D5,E5/B5)\",\nP949,36,38.125,3,\"=IFERR(ROUND(B6*C6/D6,1),-D6^2+1)\",\"=ROUND(C6*2,0)/2\",,\nP524,,65.625,1,\"=IF(B7<>0,ROUND(B7*C7,2),-D7^2)\",\"=IF(B7=0,-1,ROUND(C7/B7,2))\",\"=IF(COUNT(B7)=0,D7,E7/B7)\",\nP601,24,84.30,1,\"=IFERR(ROUND(B8*C8*(1-D8/40),2),0)\",\"=ROUND(C8*2,0)/2\",=COUNT(E8:B6),\nP889,0,79.625,2,\"=IFERR(ROUND(B9*C9*(1-D9/40),2),0)\",\"=IF(B9=0,-1,ROUND(C9/B9,2))\",=AVG(B9:B6),\nP902,,74.005,4,\"=IF(B10<>0,ROUND(B10*C10,2),-D10^2)\",\"=IFERR(ROUND(C10*100/B10,0),B10)\",\"=IF(COUNT(B10)=0,D10,E10/B10)\",3.5\nP523,34,10.19,4,\"=IF(B11<>0,ROUND(B11*C11,2),-D11^2)\",\"=IF(B11=0,-1,ROUND(C11/B11,2))\",,12\nP750,23,80.005,4,\"=IFERR(ROUND(B12*C12/D12,1),-D12^2+1)\",\"=IFERR(ROUND(C12*100/B12,0),B12)\",\"=IFERR(AVG(B12:B13),-7)\",\nP114,36,33.125,1,\"=IFERR(ROUND(B13*C13*(1-D13/40),2),0)\",\"=IFERR(ROUND(C13*100/B13,0),B13)\",\"=IF(COUNT(B13)=0,D13,E13/B13)\",late\nP640,open,48.56,1,\"=IFERR(ROUND(B14*C14*(1-D14/40),2),0)\",\"=IFERR(C14/B14,-1)\",=COUNT(E14:B12),\n,,,,,,,\ntotals,=SUM(B14:B2),\"=ROUND(AVG(C2:C14),1)\",\"=COUNT(B2:B14,H14:H2)\",=SUM(E2:E14),\"=IFERR(SUM(F2:F14),-1)\",\"=ROUND(IFERR(AVG(G14:G2),AVG(G2:G6)),3)\",\"=IFERR(G17,4)+1\"\ncheck,\"=IFERR(H16,AVG(H2:H14))\",=-B17^2+E16,\"=IF(D16>5,E16/D16,A16/0)\",\"=ROUND(E16,-2)\",\"=IFERR(B18/A18,F16)\",=H17+1,=G17*2\nfinal,\"=ROUND(C17+D17,2)\",\"=ROUND(F16*G16-E17,1)\",\"=ROUND(IFERR(G17,B17)*D16+MAX(G2:G14,H2:H14)+2^3^2,2)\",,,,\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=7461.48/-6917.8/183.55"
+        ]
+      },
+      "spec": {
+        "id": "sa-sheet-program",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import csv, re\nfrom fractions import Fraction as F\ncells = {}\nfor r, row in enumerate(csv.reader(open('uploads/orders.csv')), 1):\n    for c, text in enumerate(row):\n        if text:\n            cells['ABCDEFGH'[c] + str(r)] = text\nclass Err(Exception):\n    pass\nmemo, busy = {}, set()\ndef num(text):\n    return F(text) if re.fullmatch('-?[0-9.]+', text) else None\ndef cell(name):\n    text = cells.get(name, '')\n    if not text:\n        return F(0)\n    if text[0] != '=':\n        if num(text) is None:\n            raise Err\n        return num(text)\n    if name in busy:\n        raise Err\n    if name not in memo:\n        busy.add(name)\n        try:\n            memo[name] = Parser(text[1:]).whole()\n        except Err:\n            memo[name] = None\n        busy.discard(name)\n    if memo[name] is None:\n        raise Err\n    return memo[name]\ndef rnd(x, n):\n    y = abs(x) * F(10) ** int(n) + F(1, 2)\n    return (1 if x >= 0 else -1) * F(y.numerator // y.denominator) / F(10) ** int(n)\ndef div(a, b):\n    if b == 0:\n        raise Err\n    return a / b\nclass Parser:\n    # builds functions, so that IF and IFERR can leave a branch alone\n    def __init__(self, text):\n        self.t = re.findall('[A-Z]+[0-9]+|[A-Z]+|[0-9.]+|<=|>=|<>|.', text)\n    def whole(self):\n        return self.compare()()\n    def next(self, *want):\n        if self.t and self.t[0] in want:\n            return self.t.pop(0)\n    def left(self, sub, ops):\n        a = sub()\n        while op := self.next(*ops):\n            a = (lambda a, b, f: lambda: f(a(), b()))(a, sub(), ops[op])\n        return a\n    def compare(self):\n        return self.left(self.add, {'<': lambda a, b: a < b, '>': lambda a, b: a > b, '<=': lambda a, b: a <= b, '>=': lambda a, b: a >= b, '=': lambda a, b: a == b, '<>': lambda a, b: a != b})\n    def add(self):\n        return self.left(self.mul, {'+': lambda a, b: a + b, '-': lambda a, b: a - b})\n    def mul(self):\n        return self.left(self.power, {'*': lambda a, b: a * b, '/': div})\n    def power(self):\n        return self.left(self.sign, {'^': lambda a, b: a ** int(b)})\n    def sign(self):\n        if self.next('-'):\n            a = self.sign()\n            return lambda: -a()\n        return self.atom()\n    def atom(self):\n        t = self.t.pop(0)\n        if t == '(':\n            a = self.compare()\n            self.next(')')\n            return a\n        if t[0] in '0123456789.':\n            return lambda: F(t)\n        if t[-1].isdigit():\n            return lambda: cell(t)\n        self.next('(')\n        if t in ('SUM', 'AVG', 'COUNT', 'MAX'):\n            names = []\n            while True:\n                a = b = self.t.pop(0)\n                if self.next(':'):\n                    b = self.t.pop(0)\n                rows = sorted((int(a[1:]), int(b[1:])))\n                cols = sorted((a[0], b[0]))\n                names += [c + str(r) for r in range(rows[0], rows[1] + 1) for c in 'ABCDEFGH' if cols[0] <= c <= cols[1]]\n                if not self.next(','):\n                    break\n            self.next(')')\n            return lambda: self.area(t, names)\n        args = [self.compare()]\n        while self.next(','):\n            args.append(self.compare())\n        self.next(')')\n        if t == 'ROUND':\n            return lambda: rnd(args[0](), args[1]())\n        if t == 'IF':\n            return lambda: args[1]() if args[0]() else args[2]()\n        def iferr():\n            try:\n                return args[0]()\n            except Err:\n                return args[1]()\n        return iferr\n    def area(self, f, names):\n        v = [cell(n) for n in names if cells.get(n) and (cells[n][0] == '=' or num(cells[n]) is not None)]\n        if f == 'COUNT':\n            return F(len(v))\n        if f == 'SUM':\n            return sum(v, F(0))\n        if not v:\n            raise Err\n        return max(v) if f == 'MAX' else sum(v) / len(v)\ndef show(name):\n    try:\n        return str(float(cell(name)))\n    except Err:\n        return 'ERR'\nprint('RESULT=' + '/'.join(show(n) for n in ('B18', 'C18', 'D18')))",
+        "wrong": "RESULT=7374.64/-6817.8/183.55"
+      }
+    },
+    {
+      "id": "sa-shift-swaps",
+      "area": "text",
+      "language": "ko",
+      "goal": "uploads/roster.csv 는 6월 근무표이고, 그 뒤로 chat.txt 의 대화에서 근무가 바뀌었어. rule.md 의 규칙대로 마지막 근무표를 만들어서 마지막 줄에 `RESULT=가온,나래,도담,루다,미르,보람의 오전 근무 횟수를 차례로/6월 6일 오전, 6월 6일 오후, 6월 7일 오전에 서는 사람의 이름을 이어 쓴 것` 으로 적어 줘. (모양 예: RESULT=3,4,3,4,3,4/가온나래도담)",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "rule.md",
+          "content": "# 근무를 바꾸는 규칙\n\n근무는 하루에 오전과 오후 둘이고 한 사람씩 선다. roster.csv 가 처음 짠 표다. 그 뒤로는 chat.txt 의 대화로만 바뀐다. 대화는 적힌 차례대로 읽는다.\n\n1. 맞바꾸기: 한 사람이 상대에게 자기 근무와 상대의 근무를 바꾸자고 하고, 상대가 받아들이면 그때 바뀐다. 상대의 대답은 그 사람이 자기에게 낸 부탁 가운데 아직 대답하지 않은 가장 나중 것에 대한 대답이다. 거절하면 없던 부탁이 된다.\n2. 대신 서기: 누가 자기 근무를 대신 서 줄 사람을 찾으면, 그 근무를 맡겠다고 한 첫 사람에게 넘어간다. 다만 그 사람이 규칙 3 때문에 맡을 수 없으면 그 말은 없던 것이고, 그다음에 맡겠다고 한 사람을 본다.\n3. 바꾸거나 넘긴 뒤에 어느 한 사람이라도 같은 날 오전과 오후를 다 서게 되거나, 오후를 선 다음 날 오전을 서게 되면 그 일은 이루어지지 않는다. 처음 짠 표에 이미 그런 데가 있으면 그것은 그대로 두고, 새로 생기는 것만 본다.\n4. 받아들이거나 맡겠다고 한 때에 그 근무가 이미 다른 사람의 것이 되어 있으면 이루어지지 않는다.\n5. 무르기: 이루어진 일은 관리자가 확정하기 전까지 둘 가운데 한 사람이 무를 수 있다. 무르면 두 근무가 그 일이 있기 전 사람에게 돌아간다. 무르기는 그 사람이 낀 일 가운데 아직 무르지 않은 가장 나중 것에 대한 것이다. 그 일이 이미 확정됐거나, 그 뒤에 그 근무가 또 다른 사람에게 넘어갔으면 무를 수 없다. 무를 때는 규칙 3 을 보지 않는다.\n6. 관리자가 확정한다고 하면 그때까지 이루어진 일이 모두 확정된다.\n7. 그 밖의 말은 근무표와 상관없다.\n"
+        },
+        {
+          "name": "roster.csv",
+          "content": "날짜,오전,오후\n6/1,나래,루다\n6/2,미르,가온\n6/3,도담,나래\n6/4,미르,보람\n6/5,가온,루다\n6/6,도담,나래\n6/7,가온,루다\n6/8,가온,루다\n6/9,가온,나래\n6/10,미르,도담\n6/11,미르,가온\n6/12,미르,보람\n6/13,미르,도담\n6/14,루다,가온\n6/15,미르,루다\n6/16,도담,보람\n6/17,도담,보람\n6/18,가온,나래\n6/19,도담,보람\n6/20,미르,루다\n6/21,보람,루다\n"
+        },
+        {
+          "name": "chat.txt",
+          "content": "[1일차 18:40] 도담: 6/13 오후 대신 서 주실 분 계세요?\n[2일차 09:00] 루다: 도담님, 6/13 오후 제가 맡을게요.\n[2일차 09:19] 미르: 6/13 오후 제가 설게요.\n[2일차 09:57] 가온: 6/13 오후 제가 설게요.\n[2일차 10:31] 보람: 도담님, 제 6/12 오후이랑 도담님 6/19 오전 바꿀 수 있을까요?\n[2일차 10:38] 도담: 보람님, 그날은 어려워요. 죄송해요.\n[2일차 11:12] 가온: 루다님, 제 6/2 오후이랑 루다님 6/20 오후 바꿀 수 있을까요?\n[2일차 11:40] 루다: 가온님, 그날은 어려워요. 죄송해요.\n[2일차 12:00] 루다: 나래님, 제 6/8 오후이랑 나래님 6/3 오후 바꿀 수 있을까요?\n[2일차 12:25] 나래: 루다님, 네 그렇게 해요.\n[2일차 12:49] 나래: 죄송해요, 방금 바꾼 것 없던 걸로 할게요.\n[2일차 13:27] 미르: 죄송해요, 방금 바꾼 것 없던 걸로 할게요.\n[2일차 13:56] 나래: 도담님, 제 6/8 오후이랑 도담님 6/10 오후 바꿀 수 있을까요?\n[2일차 14:06] 나래: 루다님, 제 6/8 오후이랑 루다님 6/3 오후 바꿀 수 있을까요?\n[2일차 14:35] 가온: 점심 같이 드실 분?\n[2일차 14:39] 도담: 나래님, 저도 일이 있어서 안 되겠어요.\n[2일차 15:15] 관리자: 지금까지 바뀐 것 확정할게요.\n[2일차 15:33] 도담: 죄송해요, 방금 바꾼 것 없던 걸로 할게요.\n[2일차 15:57] 나래: 도담님, 제 6/18 오후이랑 도담님 6/3 오전 바꿀 수 있을까요?\n[2일차 16:26] 도담: 나래님, 좋아요. 바꿔요.\n[2일차 16:33] 나래: 루다님, 제 6/6 오후이랑 루다님 6/15 오후 바꿀 수 있을까요?\n[2일차 16:48] 루다: 나래님, 네 그렇게 해요.\n[2일차 17:04] 루다: 도담님, 제 6/1 오후이랑 도담님 6/16 오전 바꿀 수 있을까요?\n[2일차 17:11] 루다: 점심 같이 드실 분?\n[2일차 17:13] 도담: 루다님, 좋아요. 바꿔요.\n[2일차 17:19] 관리자: 여기까지 확정합니다.\n[2일차 17:55] 보람: 미르님 6/2 오전을 제가 서고 제 6/16 오후을 미르님이 서 주시면 안 될까요?\n[2일차 18:21] 미르: 보람님, 네 그렇게 해요.\n[2일차 18:38] 나래: 미르님 6/13 오전을 제가 서고 제 6/1 오전을 미르님이 서 주시면 안 될까요?\n[3일차 09:17] 미르: 점심 같이 드실 분?\n[3일차 09:36] 미르: 나래님, 그날은 어려워요. 죄송해요.\n[3일차 09:58] 도담: 나래님, 제 6/6 오전이랑 나래님 6/9 오후 바꿀 수 있을까요?\n[3일차 10:06] 나래: 도담님, 좋아요. 바꿔요.\n[3일차 10:43] 가온: 도담님, 제 6/8 오전이랑 도담님 6/19 오전 바꿀 수 있을까요?\n[3일차 11:02] 루다: 점심 같이 드실 분?\n[3일차 11:38] 도담: 가온님, 좋아요. 바꿔요.\n[3일차 11:53] 보람: 루다님, 제 6/4 오후이랑 루다님 6/16 오전 바꿀 수 있을까요?\n[3일차 11:57] 루다: 보람님, 저도 일이 있어서 안 되겠어요.\n[3일차 12:16] 루다: 도담님, 제 6/16 오전이랑 도담님 6/17 오전 바꿀 수 있을까요?\n[3일차 12:51] 도담: 루다님, 좋아요. 바꿔요.\n[3일차 12:58] 루다: 아까 바꾼 근무는 무를게요. 일정이 달라졌어요.\n[3일차 13:07] 루다: 가온님, 제 6/21 오후이랑 가온님 6/18 오전 바꿀 수 있을까요?\n[3일차 13:16] 가온: 루다님, 네 그렇게 해요.\n[3일차 13:31] 가온: 미르님, 제 6/13 오후이랑 미르님 6/13 오전 바꿀 수 있을까요?\n[3일차 14:00] 미르: 가온님, 좋아요. 바꿔요.\n[3일차 14:09] 보람: 나래님, 제 6/19 오후이랑 나래님 6/8 오후 바꿀 수 있을까요?\n[3일차 14:25] 나래: 보람님, 그날은 어려워요. 죄송해요.\n[3일차 14:43] 루다: 6/5 오후 대신 서 주실 분 계세요?\n[3일차 15:20] 가온: 루다님, 6/5 오후 제가 맡을게요.\n[3일차 15:37] 보람: 도담님, 제 6/17 오후이랑 도담님 6/9 오후 바꿀 수 있을까요?\n[3일차 16:07] 도담: 보람님, 좋아요. 바꿔요.\n[3일차 16:42] 보람: 죄송해요, 방금 바꾼 것 없던 걸로 할게요.\n[3일차 17:04] 루다: 아까 바꾼 근무는 무를게요. 일정이 달라졌어요.\n[3일차 17:18] 보람: 6/21 오전 대신 서 주실 분 계세요?\n[3일차 17:45] 미르: 보람님, 6/21 오전 제가 맡을게요.\n[3일차 18:19] 도담: 6/21 오전 제가 설게요.\n[3일차 18:27] 가온: 나래님, 제 6/5 오전이랑 나래님 6/6 오전 바꿀 수 있을까요?\n[3일차 18:46] 나래: 가온님, 그날은 어려워요. 죄송해요.\n[3일차 18:58] 보람: 아까 바꾼 근무는 무를게요. 일정이 달라졌어요.\n[4일차 09:31] 미르: 도담님, 제 6/4 오전이랑 도담님 6/3 오전 바꿀 수 있을까요?\n[4일차 09:39] 미르: 보람님, 제 6/4 오전이랑 보람님 6/4 오후 바꿀 수 있을까요?\n[4일차 09:59] 보람: 미르님, 네 그렇게 해요.\n[4일차 10:38] 도담: 미르님, 네 그렇게 해요.\n[4일차 11:01] 보람: 루다님, 제 6/9 오후이랑 루다님 6/20 오후 바꿀 수 있을까요?\n[4일차 11:10] 루다: 보람님, 좋아요. 바꿔요.\n[4일차 11:45] 미르: 보람님 6/19 오후을 제가 서고 제 6/15 오전을 보람님이 서 주시면 안 될까요?\n[4일차 11:52] 미르: 가온님, 제 6/15 오전이랑 가온님 6/21 오후 바꿀 수 있을까요?\n[4일차 12:23] 보람: 미르님, 저도 일이 있어서 안 되겠어요.\n[4일차 13:00] 도담: 보람님, 제 6/1 오후이랑 보람님 6/4 오전 바꿀 수 있을까요?\n[4일차 13:05] 보람: 도담님, 네 그렇게 해요.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=6,2,4,2,6,1/나래루다가온"
+        ]
+      },
+      "spec": {
+        "id": "sa-shift-swaps",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import csv, re\nfrom collections import Counter\nrows = list(csv.DictReader(open('uploads/roster.csv')))\norder = [(r['날짜'], h) for r in rows for h in ('오전', '오후')]\nwho = {(r['날짜'], h): r[h] for r in rows for h in ('오전', '오후')}\ndef clashes(t):\n    # neighbours in the order are the same day or a night before a morning\n    return {(a, b) for a, b in zip(order, order[1:]) if t[a] == t[b]}\ndef change(new, people):\n    if clashes({**who, **new}) - clashes(who):\n        return False\n    log.append({'people': people, 'before': {k: who[k] for k in new}, 'after': new, 'undone': False, 'fixed': False})\n    who.update(new)\n    return True\nlog, asks, open_ = [], [], {}\nfor line in open('uploads/chat.txt'):\n    name, text = re.match(r'\\[.*?\\] (.+?): (.*)', line).groups()\n    slots = re.findall(r'(\\d+/\\d+) (오전|오후)', text)\n    if name == '관리자':\n        if '확정' in text:\n            for e in log:\n                e['fixed'] = True\n    elif '바꿀 수' in text or '서 주시면' in text:\n        other = text[:2]\n        a, b = slots if '바꿀 수' in text else slots[::-1]\n        asks.append((name, other, a, b))\n    elif '대신 서 주실' in text:\n        open_[slots[0]] = name\n    elif '제가 설게요' in text or '제가 맡을게요' in text:\n        s = slots[0]\n        if s in open_ and who[s] == open_[s] and name != who[s]:\n            if change({s: name}, (name, who[s])):\n                del open_[s]\n    elif re.match('..님, (좋아요|네)', text) or '어려워요' in text or '안 되겠어요' in text:\n        mine = [q for q in asks if q[0] == text[:2] and q[1] == name]\n        if mine:\n            q = mine[-1]\n            asks.remove(q)\n            if re.match('..님, (좋아요|네)', text) and who[q[2]] == q[0] and who[q[3]] == name:\n                change({q[2]: name, q[3]: q[0]}, (name, q[0]))\n    elif '없던 걸로' in text or '무를게요' in text:\n        mine = [e for e in log if name in e['people'] and not e['undone']]\n        if mine:\n            e = mine[-1]\n            if not e['fixed'] and all(who[k] == v for k, v in e['after'].items()):\n                e['undone'] = True\n                who.update(e['before'])\nn = Counter(who[k] for k in order if k[1] == '오전')\nprint('RESULT=' + ','.join(str(n[p]) for p in ('가온', '나래', '도담', '루다', '미르', '보람')) + '/' + ''.join(who[k] for k in order[10:13]))",
+        "wrong": "RESULT=4,3,3,3,6,2/나래루다가온"
+      }
     }
   ]
 }
