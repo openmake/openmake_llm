@@ -162,6 +162,15 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
         tokens += used;
         p.onTokens?.(used, metrics);
     };
+    /** 위임당 고정 상한 + 부모 잔여 — 종전엔 서브가 부모의 남은 예산과 무관하게 고정 상한까지 썼다. */
+    const overBudget = (): boolean => tokens > AGENT_TASK_LIMITS.SUBAGENT_MAX_TOKENS || (p.remainingTokens !== undefined && p.remainingTokens() <= 0);
+    /** 상한을 넘겨 끝낸다 — 받은 데까지를 부분 결과로 돌려준다. */
+    const stopAtBudget = (content: string): string => {
+        logger.warn(`[Subagent] 토큰 상한 초과 — 조기 종료 (${tokens})`);
+        p.trace?.record('final', `[토큰 상한 ${tokens}] ${content || '(부분 결과 없음)'}`);
+        p.onExit?.('tokens');
+        return partialSubagentResult('tokens', content);
+    };
     /** 승인 대기가 유예를 넘김 → 대화를 남기고 부모 주차. 저장 실패는 주차를 막지 않는다(재개 때 처음부터). */
     const parkHere = async (turn: number, toolName: string): Promise<never> => {
         p.trace?.record('parked', toolName); // 저장 전에 남긴다 — 체크포인트의 다음 순번에 포함
@@ -267,16 +276,12 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
                 // 받다가 끊긴 답의 사용량은 오지 않는다 — 부모 턴처럼 어림해 이 위임과 부모의 예산에 넣는다. 받은 것이 없으면 세지 않는다
                 const cut = cutAttemptOf(cutAnswer ?? { content: receivedTextOf(e) }, 0);
                 if (cut) spend(tokensOfCutAttempt(conversation, tools, cut));
+                // 그것으로 상한을 넘겼으면 오류가 아니라 상한으로 끝낸다 — 오류로 끝난 위임은 재개나 재위임 때 처음부터 다시 돈다. 상위 작업이 멈춘 것이면 그대로 던진다
+                if (cut && !p.signal?.aborted && overBudget()) return stopAtBudget(cutAnswer?.content ?? '');
                 throw e;
             }
             spend((result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0), result.metrics);
-            // 위임당 고정 상한 + 부모 잔여 — 종전엔 서브가 부모의 남은 예산과 무관하게 고정 상한까지 썼다.
-            if (tokens > AGENT_TASK_LIMITS.SUBAGENT_MAX_TOKENS || (p.remainingTokens !== undefined && p.remainingTokens() <= 0)) {
-                logger.warn(`[Subagent] 토큰 상한 초과 — 조기 종료 (${tokens})`);
-                p.trace?.record('final', `[토큰 상한 ${tokens}] ${result.content || '(부분 결과 없음)'}`);
-                p.onExit?.('tokens');
-                return partialSubagentResult('tokens', result.content || '');
-            }
+            if (overBudget()) return stopAtBudget(result.content || '');
 
             // 노출 목록 대조·승인 판정·기록·실행이 모두 같은 이름을 보게 별칭부터 실제 이름으로 바꾼다
             await canonicalizeToolNames(mcp, String(p.userCtx.userId), (result.tool_calls ?? []).map((tc) => tc.function));
