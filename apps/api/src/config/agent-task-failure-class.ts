@@ -15,6 +15,9 @@
 export const AGENT_TASK_FAILURE_CLASSES = ['goal_incomplete', 'max_turns', 'timeout', 'token_limit', 'llm_error', 'interrupted', 'unknown'] as const;
 export type AgentTaskFailureClass = typeof AGENT_TASK_FAILURE_CLASSES[number];
 
+/** 모델 서버가 끝내 응답하지 않아 끝낸 작업의 error 코드 — 대기로 멈춰 두지 않는 평가 프로세스만 쓴다(agent-task/model-wait) */
+export const AGENT_TASK_MODEL_OUTAGE_ERROR = 'model_outage';
+
 /** error 값이 코드 문자열인 경우 — 정확히 일치. */
 const EXACT: Readonly<Record<string, AgentTaskFailureClass>> = {
     goal_incomplete: 'goal_incomplete',
@@ -30,6 +33,7 @@ const EXACT: Readonly<Record<string, AgentTaskFailureClass>> = {
     'server restarted': 'interrupted',
     lease_held_elsewhere: 'interrupted', // 다른 서버의 살아 있는 실행 소유권 때문에 시작하지 못함(task-lease) — 다시 실행하면 된다
     model_wait_expired: 'llm_error', // 모델 대기 상한 초과(agent-task/model-wait) — 모델 서버가 끝내 돌아오지 않았다
+    [AGENT_TASK_MODEL_OUTAGE_ERROR]: 'llm_error',
     recovery_limit: 'interrupted', // 진행 없이 되풀이된 자동 복구를 멈춤(boot-recovery) — 체크포인트가 남아 사용자가 이어 할 수 있다
     sandbox_unavailable: 'interrupted', // 실행 환경(샌드박스)을 받지 못해 끝냄(정책 fail) — 작업 탓이 아니고 다시 실행하면 될 수 있다
     role_model_switch_refused: 'llm_error', // 배정 외부 모델을 못 써 멈춤 — 설정이 '전환하지 않음'(config/role-model-fallback)

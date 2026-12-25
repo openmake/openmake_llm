@@ -30,12 +30,23 @@ export function oneShotContainer(kind: string, timeoutMs: number): OneShotContai
     return { name, args: ['--name', name, '--label', C.ROLE_LABEL, '--label', `${C.DEADLINE_LABEL_KEY}=${deadline}`] };
 }
 
-/** 컨테이너를 지우고 결과를 돌려준다. docker 가 이름을 되돌려 주면 지운 것이다 — 없는 컨테이너에 `rm -f` 는 판에 따라 종료 코드 0 을 낸다. 그 밖의 값은 지우지 못한 까닭. */
+/** 이 이름의 컨테이너가 있는가 — docker 가 답하지 않아 알 수 없으면 있는 것으로 본다. */
+export async function mayHaveContainer(dockerPath: string, name: string): Promise<boolean> {
+    const r = await runProcess(dockerPath, ['inspect', '-f', '{{.Id}}', name], { timeoutMs: C.DOCKER_TIMEOUT_MS, outputCap: 4096 });
+    return r.exitCode === 0 || !/no such (object|container)/i.test(r.stderr);
+}
+
+/**
+ * 컨테이너를 지우고 결과를 돌려준다. docker 가 이름을 되돌려 주면 지운 것이다. 그 밖의 값은 지우지 못한 까닭.
+ * 없는 컨테이너에 `rm -f` 는 판에 따라 아무 말 없이 종료 코드 0 을 낸다 — 그때는 정말 없는지 따로 묻는다.
+ */
 export async function forceRemoveContainer(dockerPath: string, ref: string): Promise<'removed' | 'missing' | string> {
     const r = await runProcess(dockerPath, ['rm', '-f', ref], { timeoutMs: C.DOCKER_TIMEOUT_MS, outputCap: 4096 });
     if (r.stdout.includes(ref)) return 'removed';
     const why = (r.stderr || r.stdout).trim();
-    return /no such container/i.test(why) ? 'missing' : why || `exit ${r.exitCode}`;
+    if (/no such container/i.test(why)) return 'missing';
+    if (why) return why;
+    return r.exitCode === 0 && !(await mayHaveContainer(dockerPath, ref)) ? 'missing' : `exit ${r.exitCode}`;
 }
 
 /**

@@ -43,6 +43,7 @@ if (require.main === module) {
 }
 
 import { randomUUID } from 'crypto';
+import { runBesideServer } from '../../config/beside-server';
 import type { EditorIdentity } from '../../data/repositories/rsi-editor-repository';
 import { currentGitHash } from '../eval-run-recorder';
 import { controlCandidate, SIMULATED_MODEL, simulatedExecutor, virtualCases, type ControlName } from './controls';
@@ -101,7 +102,9 @@ async function withPool<T>(work: (pool: import('pg').Pool) => Promise<T>): Promi
     }
 }
 
-async function runReal(): Promise<boolean> {
+export async function runReal(): Promise<boolean> {
+    // 서버의 것을 정리하지 않는다(run-rsi-evaluation 과 같은 이유)
+    runBesideServer();
     const model = { id: argValue('--model'), version: argValue('--model-version') };
     const budgetTokens = Number(argValue('--budget'));
     const comparison = await loadComparison(argValue('--module'));

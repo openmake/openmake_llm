@@ -7,7 +7,7 @@
 import { BaseRepository } from './base-repository';
 import type { AgentTask } from '../models/unified-database.types';
 import { parkedTaskCondition } from './agent-task-repository';
-import { claimableLeaseSql, expiredLeaseSql } from './agent-task-lease-sql';
+import { claimableLeaseSql, expiredLeaseSql, notEvaluationTaskSql } from './agent-task-lease-sql';
 import { lockActiveTaskOwner } from '../active-account-lock';
 
 /** 지난 소유권 조건은 agent-task-lease-sql 로 옮겼다(#1473) — 기존 import 를 위해 다시 내보낸다. */
@@ -62,7 +62,7 @@ export class AgentTaskLeaseRepository extends BaseRepository {
         const r = await this.query<AgentTask>(
             `SELECT * FROM agent_tasks
              WHERE status IN ('running', 'paused', 'pending') AND ${expiredLeaseSql()}
-               AND NOT ${parkedTaskCondition('agent_tasks')}
+               AND NOT ${parkedTaskCondition('agent_tasks')} AND ${notEvaluationTaskSql('agent_tasks')}
              ORDER BY lease_until ASC LIMIT 50`);
         return r.rows;
     }
