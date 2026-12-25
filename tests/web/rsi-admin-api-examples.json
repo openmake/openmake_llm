@@ -29,6 +29,7 @@
       "safety_demote_users": 2
     },
     "allows_single_org_evidence": false,
+    "same_model_critic": true,
     "proposes_skill_revisions": false,
     "proposal_limits": {
       "max_per_cycle": 5,
@@ -500,6 +501,14 @@
     "liked": 3,
     "disliked": 1,
     "violations": []
+  },
+  "events": {
+    "events": [
+      { "candidate_id": "12", "kind": "demoted", "at": "2026-12-25T01:20:00.123456Z", "step": "canary:all", "reasons": ["success_drop"] }
+    ],
+    "expiring": [{ "candidate_id": "14", "step": "active", "expires_at": "2027-01-20T00:00:00.000Z" }],
+    "unread": 2,
+    "seen_through": "2026-12-25T01:20:00.123456Z"
   },
   "canary": {
     "opted_in": false,

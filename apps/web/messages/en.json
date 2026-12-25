@@ -39,7 +39,8 @@
       "addonsAdmin": "Server modules",
       "extensionsAdmin": "Extension installations"
     },
-    "pendingApprovals": "{count} approvals pending"
+    "pendingApprovals": "{count} approvals pending",
+    "rsiUnread": "{count} unreviewed self-improvement events"
   },
   "activity": {
     "title": "Activity",
@@ -4574,6 +4575,21 @@
     },
     "offNotice": "Self-improvement is off (RSI_ENABLED). No evidence is collected, no candidates are created, and approved guidance is not applied.",
     "openSystemSettings": "Open system settings",
+    "events": {
+      "title": "{count} automatic changes since you last reviewed",
+      "confirm": "Mark as reviewed",
+      "guidance": "Guidance #{id}",
+      "more": "and {count} more",
+      "openMetrics": "View in metrics",
+      "expiring": "Expiring soon — it will be demoted on {date} unless it is re-evaluated",
+      "kinds": {
+        "demoted": "Demoted by canary monitoring",
+        "paused": "Paused by canary monitoring — resume or demote it",
+        "held": "Re-evaluation was inconclusive, so expiry was postponed once",
+        "expired": "Expired and demoted",
+        "evidence_lost": "Demoted after losing its evidence"
+      }
+    },
     "on": "On",
     "off": "Off",
     "points": "{value} pp",
@@ -5079,6 +5095,7 @@
       "success_drop": "Success rate fell below the baseline",
       "denial_rise": "Denial rate rose above the baseline",
       "safety_event": "A safety event occurred",
+      "evidence_withdrawn": "All supporting signals were deleted",
       "not_reevaluated": "Not re-evaluated before expiry",
       "reevaluation_failed": "Did not pass re-evaluation before expiry",
       "identifying": "Contains words that identify a person or organization",
@@ -5198,6 +5215,7 @@
       "proposals": "Candidates",
       "saved": "{count} created",
       "dropped": "Why others were dropped",
+      "sameModelAhead": "The same model is assigned to propose (agent) and to critique (judge). Cycles will not run even if you turn on RSI_CYCLE_ENABLED. Assign different models first.",
       "openModelRoles": "Open model assignments",
       "pollStopped": "Still not finished after {minutes} minutes, so automatic checks have stopped. The cycle may be stuck on the server.",
       "checkAgain": "Refresh"

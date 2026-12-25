@@ -43,6 +43,14 @@ export const RSI_REVIEW = {
     MAX_DEMOTIONS: 50,
 } as const;
 
+/** 관리자 화면 맨 위의 "확인하지 않은 일"(rsi/events) */
+export const RSI_EVENTS = {
+    /** 처음 보는 화면에는 이만큼(일) 거슬러 보인다 */
+    FIRST_VISIT_DAYS: 30,
+    /** 한 번에 싣는 수 — 확인하지 않은 수는 자르지 않고 센다 */
+    MAX_LISTED: 20,
+} as const;
+
 /** 카나리 감시(rsi/canary-watch)의 주기 — 기준은 config/rsi-gate 의 RSI_CANARY_LIMITS 다 */
 export const RSI_CANARY_WATCH = {
     INTERVAL_MS: 5 * 60_000,

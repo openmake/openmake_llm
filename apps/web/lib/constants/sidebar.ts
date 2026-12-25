@@ -21,3 +21,6 @@ export const SIDEBAR_USAGE_STALE_MS = 60_000;
 
 /** 사이드바 승인 대기 합계를 다시 세는 주기(ms). */
 export const SIDEBAR_APPROVALS_POLL_MS = 30_000;
+
+/** 자기 개선에서 확인하지 않은 일을 다시 묻는 주기(ms) — 서버의 카나리 감시도 5분마다 돈다. */
+export const RSI_EVENTS_POLL_MS = 5 * 60_000;

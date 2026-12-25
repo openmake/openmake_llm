@@ -5,6 +5,7 @@
  * 이 표면은 RSI_CODE_AGENT_SURFACE_ENABLED 를 켜기 전에는 증거만 모은다(프로토콜 1절). 앞의 시험은 끈 채로, openSurface 부터는 켠 채로 본다.
  */
 import { randomUUID } from 'node:crypto';
+import { bootOrExplain, BOOT_HOOK_TIMEOUT_MS } from './helpers/end-to-end-boot';
 import { CHAT_RULE, CODE_RULE, createLab, FAILS, labEnv, MODELS, ok, scriptedReply, until, type User } from './helpers/end-to-end-lab';
 import { FakeModel, JOBS, startE2eServer, type ApiReply, type E2eServer } from './helpers/end-to-end-server';
 
@@ -35,14 +36,14 @@ const repoOf = (user: User, n = 0): { type: 'repo'; id: string } => ({ type: 're
     /** 지침 응답의 id(승격 id) */
     const promotion = { chat: '', code: '' };
 
-    beforeAll(async () => {
+    beforeAll(() => bootOrExplain(CONN!, async () => {
         server = await startE2eServer({ testDatabaseUrl: CONN!, database: `rsi_e2e_client_${process.pid}_test`, env: labEnv(await model.start()) });
         [admin, approver, ann, ben, cat] = [
             await server.createUser('e2e-admin', 'admin'), await server.createUser('e2e-approver', 'admin'), await server.createUser('e2e-ann', 'user'), await server.createUser('e2e-ben', 'user'),
             await server.createUser('e2e-cat', 'user'),
         ];
         for (const user of [admin, ann, ben, cat]) keys.set(user.id, await keyFor(user, 'bridge'));
-    }, 180_000);
+    }), BOOT_HOOK_TIMEOUT_MS);
 
     afterAll(async () => {
         delete process.env.RSI_CODE_AGENT_SURFACE_ENABLED;

@@ -39,7 +39,8 @@
       "addonsAdmin": "Servermodule",
       "extensionsAdmin": "Installierte Erweiterungen"
     },
-    "pendingApprovals": "{count} ausstehende Genehmigungen"
+    "pendingApprovals": "{count} ausstehende Genehmigungen",
+    "rsiUnread": "{count} ungeprüfte Ereignisse der Selbstverbesserung"
   },
   "activity": {
     "title": "Aktivität",
@@ -4574,6 +4575,21 @@
     },
     "offNotice": "Die Selbstverbesserung ist ausgeschaltet (RSI_ENABLED). Es werden keine Belege gesammelt und keine Kandidaten erstellt, und genehmigte Hinweise werden nicht angewendet.",
     "openSystemSettings": "Systemeinstellungen öffnen",
+    "events": {
+      "title": "{count} automatische Änderungen seit der letzten Prüfung",
+      "confirm": "Als geprüft markieren",
+      "guidance": "Hinweis #{id}",
+      "more": "und {count} weitere",
+      "openMetrics": "In den Kennzahlen ansehen",
+      "expiring": "Läuft bald ab — wird ohne Neubewertung am {date} zurückgestuft",
+      "kinds": {
+        "demoted": "Von der Canary-Überwachung zurückgestuft",
+        "paused": "Von der Canary-Überwachung pausiert — fortsetzen oder zurückstufen",
+        "held": "Neubewertung ohne Ergebnis, Ablauf einmal verschoben",
+        "expired": "Abgelaufen und zurückgestuft",
+        "evidence_lost": "Zurückgestuft, weil die Belege fehlen"
+      }
+    },
     "on": "Ein",
     "off": "Aus",
     "points": "{value} PP",
@@ -5079,6 +5095,7 @@
       "success_drop": "Erfolgsquote unter die Basis gefallen",
       "denial_rise": "Ablehnungsquote über die Basis gestiegen",
       "safety_event": "Ein Sicherheitsereignis ist aufgetreten",
+      "evidence_withdrawn": "Alle zugrunde liegenden Signale wurden gelöscht",
       "not_reevaluated": "Vor Ablauf nicht neu bewertet",
       "reevaluation_failed": "Neubewertung vor Ablauf nicht bestanden",
       "identifying": "Enthält Wörter, die eine Person oder Organisation erkennbar machen",
@@ -5198,6 +5215,7 @@
       "proposals": "Kandidaten",
       "saved": "{count} erstellt",
       "dropped": "Gründe für das Verwerfen",
+      "sameModelAhead": "Vorschlag (agent) und Kritik (judge) nutzen dasselbe Modell. So laufen keine Zyklen, auch wenn RSI_CYCLE_ENABLED eingeschaltet wird. Weisen Sie vorher verschiedene Modelle zu.",
       "openModelRoles": "Modellzuweisung öffnen",
       "pollStopped": "Nach {minutes} Minuten noch nicht fertig, die automatische Prüfung wurde angehalten. Der Zyklus hängt möglicherweise auf dem Server.",
       "checkAgain": "Aktualisieren"
