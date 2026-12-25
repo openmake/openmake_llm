@@ -6,6 +6,7 @@ import { canFallback, modelFailure } from '../../llm/execution-policy';
  * @module services/agent-task/role-client
  */
 import { createClient, type LLMClient } from '../../llm';
+import { rejectCutAnswer } from '../../llm/stream-abort';
 import type { ChatMessage, ToolDefinition } from '../../llm/types';
 import { getModelForRole } from '../../config/model-roles';
 import { resolveRoleClientForUser } from '../model-role-resolver';
@@ -399,7 +400,8 @@ export async function chatTurnWithRoleFallback(
             : undefined;
         let chatErr: unknown;
         try {
-            const out = await call(signals.length > 1 ? AbortSignal.any(signals) : p.signal, watch?.onChunk, slot);
+            // 감시·상한·예산이 도중에 끊은 답은 던져서 아래의 재시도·시간 초과 처리로 보낸다
+            const out = rejectCutAnswer(await call(signals.length > 1 ? AbortSignal.any(signals) : p.signal, watch?.onChunk, slot));
             // 끊기지는 않았지만 기한의 절반을 넘긴 간격 — 기한(AGENT_TASK_TURN_STREAM_IDLE_MS)을 조정할 근거로 남긴다.
             if (watch && limits && watch.maxGapMs() > limits.gapMs / 2) logger.warn(`[AgentTask] ${p.taskId} 청크 간격 ${watch.maxGapMs()}ms — 무응답 기한 ${limits.gapMs}ms 의 절반 초과${state.external ? ' (외부)' : ''}`);
             // 외부 필수 턴의 확정된 빈 stop 은 내부로 한 번 전환해 같은 턴을 다시(하네스 P1 — enforce + EXTERNAL_EMPTY_FALLBACK)

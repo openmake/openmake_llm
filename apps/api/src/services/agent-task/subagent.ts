@@ -17,6 +17,7 @@
  * @module services/agent-task/subagent
  */
 import type { LLMClient } from '../../llm';
+import { rejectCutAnswer } from '../../llm/stream-abort';
 import type { ChatMessage, ToolCall, ToolDefinition, UsageMetrics } from '../../llm/types';
 import { getToolRuntime } from '../../runtime-ports/tool-runtime';
 import type { UserContext } from '../../tool-contract/types';
@@ -249,7 +250,7 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
                 think: false,
                 requestClass: 'fanout',
             });
-            const result = await (p.taskId.startsWith('__') ? callLlm() : runWithCostSession(p.taskId, callLlm));
+            const result = rejectCutAnswer(await (p.taskId.startsWith('__') ? callLlm() : runWithCostSession(p.taskId, callLlm)));
             const used = (result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0);
             tokens += used;
             p.onTokens?.(used, result.metrics);
