@@ -38,7 +38,8 @@ function NoHeadroom({ evaluation, headroom }: { evaluation: RsiEvaluation; headr
 
 function OpeningConditions({ evaluation, opening }: { evaluation: RsiEvaluation; opening: NonNullable<RsiEvaluation["opening"]> }) {
   const { t, label, int, pct, change, date } = useRsiFormat();
-  const { limits, conditions } = opening;
+  const { limits, conditions, plan } = opening;
+  const unknown = opening.not_checked ?? [];
   const { metrics, headroom } = evaluation;
   // 비용을 재지 못한 탐색은 증가가 0 으로 적혀 있다 — 어긋났는데 둘 다 기준 아래면 잰 값이 아니다
   const costInLimits = isBelow(metrics?.tokens_delta, limits?.tokens_delta) && isBelow(metrics?.latency_delta, limits?.latency_delta);
@@ -51,10 +52,21 @@ function OpeningConditions({ evaluation, opening }: { evaluation: RsiEvaluation;
     ring0: (met) => t(`evaluation.opening.detail.${met ? "ring0Same" : "ring0Changed"}`),
   };
   const unmet = conditions.filter((c) => c.met !== true).length;
+  // 판정하지 못한 조건이 있으면 나머지가 모두 맞아도 맞는다고 적지 않는다
+  const summary = unmet > 0 ? t("evaluation.opening.someUnmet", { count: int(unmet) })
+    : unknown.length > 0 ? t("evaluation.opening.someUnknown", { count: int(unknown.length) }) : t("evaluation.opening.allMet");
   return (
     <section data-testid="rsi-opening" className="mt-4 rounded-md border border-border px-3 py-2 text-xs">
       <h3 className="text-sm font-medium text-fg">{t("evaluation.opening.title")}</h3>
       <p className="mt-0.5 text-muted">{t("evaluation.opening.asOf", { time: date(evaluation.completed_at) })}</p>
+      {plan && (
+        <p className="mt-0.5 break-words text-muted" data-testid="rsi-opening-plan">
+          {t("evaluation.opening.plan")} <span className="font-mono"><UntrustedText text={plan.protocol_hash} /></span>
+          {plan.sealed_model && (
+            <> · {t("evaluation.opening.sealedModel")} <span className="font-mono"><UntrustedText text={[plan.sealed_model.id, plan.sealed_model.version].filter(Boolean).join(" · ")} /></span></>
+          )}
+        </p>
+      )}
       <ul className="mt-1">
         {conditions.map((c, i) => (
           <li key={i} data-opening={c.id} data-met={c.met === true} className="border-b border-border py-2">
@@ -68,8 +80,17 @@ function OpeningConditions({ evaluation, opening }: { evaluation: RsiEvaluation;
             )}
           </li>
         ))}
+        {unknown.map((id) => (
+          <li key={id} data-opening={id} data-met="unknown" className="border-b border-border py-2">
+            <div className="flex items-center justify-between gap-2 text-sm text-fg">
+              <UntrustedText text={label("evaluation.opening.conditions", id)} />
+              <StatusBadge tone="neutral" label={t("evaluation.opening.unknown")} />
+            </div>
+            <p className="mt-0.5 text-fg-2">{t("evaluation.opening.detail.notChecked")}</p>
+          </li>
+        ))}
       </ul>
-      <p className="mt-2 font-medium text-fg">{unmet > 0 ? t("evaluation.opening.someUnmet", { count: int(unmet) }) : t("evaluation.opening.allMet")}</p>
+      <p className="mt-2 font-medium text-fg">{summary}</p>
       <p className="mt-1 text-fg-2">{t("evaluation.opening.finalCheck")}</p>
       <code className="mt-1 block break-words rounded bg-surface-2 px-2 py-1 font-mono text-fg">{FINAL_CHECK}</code>
     </section>

@@ -4824,7 +4824,11 @@
         "asOf": "How the server currently judges the pilot that finished {time}.",
         "met": "Met",
         "unmet": "Not met",
+        "unknown": "Unknown",
+        "plan": "Plan",
+        "sealedModel": "Model for the sealed run",
         "someUnmet": "Conditions not met: {count}. The sealed set won't open now.",
+        "someUnknown": "Conditions that couldn't be checked: {count}. It isn't known whether all are met.",
         "allMet": "All conditions are met.",
         "serverNote": "Server note (in Korean):",
         "finalCheck": "For the final check, run this command with the same options as the evaluation.",
@@ -4840,8 +4844,9 @@
           "below": "{value} (must be below {limit})",
           "cost": "Tokens {tokens} (must be below {tokensLimit}) · latency {latency} (must be below {latencyLimit})",
           "costUnknown": "Tokens or latency couldn't be measured.",
+          "notChecked": "The server couldn't check this. The final check covers it.",
           "ring0Same": "Same as during the pilot. A server update can change this.",
-          "ring0Changed": "It changed after the pilot, or the current value couldn't be read. If it changed, start again from the pilot."
+          "ring0Changed": "It changed after the pilot. Start again from the pilot."
         }
       }
     },

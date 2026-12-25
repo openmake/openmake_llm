@@ -91,6 +91,7 @@ export const pilot = (over: Partial<RsiEvaluation> = {}): RsiEvaluation => ({
   ...detail().evaluations[0], run_id: 'run-0', split: 'pilot', repeats: 1, planned_cases: 16, compared_cases: 16, excluded_pairs: 0,
   headroom: { cases: 12, fixable_cases: 5, baseline_accuracy: 0.708, needed_net_fixes: 2, reason: null },
   opening: {
+    plan: { protocol_hash: '0f3a9c21b7de', sealed_model: { id: 'model-b', version: '2026-12-01' } },
     conditions: [
       { id: 'pilot_passed', met: true, detail: '서버의 설명 — 두 번 가운데 마지막' }, { id: 'baseline_accuracy', met: true, detail: '서버의 글 가' }, { id: 'cost_growth', met: true, detail: '서버의 글 나' }, { id: 'ring0', met: false, detail: '서버의 글 다' },
     ],

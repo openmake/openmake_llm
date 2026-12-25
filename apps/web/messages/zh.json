@@ -4824,7 +4824,11 @@
         "asOf": "服务器按当前标准判断 {time} 结束的探索的结果。",
         "met": "符合",
         "unmet": "不符合",
+        "unknown": "未知",
+        "plan": "计划",
+        "sealedModel": "封存评估所用模型",
         "someUnmet": "有 {count} 项条件不符合，目前不会开启封存。",
+        "someUnknown": "有 {count} 项条件无法确认，不能判断是否全部符合。",
         "allMet": "条件全部符合。",
         "serverNote": "服务器说明（韩语）：",
         "finalCheck": "最终确认时，请使用与评估时相同的选项运行此命令。",
@@ -4840,8 +4844,9 @@
           "below": "{value}（须低于 {limit}）",
           "cost": "令牌 {tokens}（须低于 {tokensLimit}）· 延迟 {latency}（须低于 {latencyLimit}）",
           "costUnknown": "未能测得令牌或延迟。",
+          "notChecked": "服务器无法判断。将在最终确认时检查。",
           "ring0Same": "与探索时相同。更新服务器后可能会变化。",
-          "ring0Changed": "探索之后发生了变化，或无法读取当前值。如果已变化，需要从探索重新测量。"
+          "ring0Changed": "探索之后发生了变化，需要从探索重新测量。"
         }
       }
     },

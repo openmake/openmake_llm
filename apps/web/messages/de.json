@@ -4824,7 +4824,11 @@
         "asOf": "So beurteilt der Server derzeit den Pilotlauf, der {time} endete.",
         "met": "Erfüllt",
         "unmet": "Nicht erfüllt",
+        "unknown": "Unbekannt",
+        "plan": "Plan",
+        "sealedModel": "Modell für den versiegelten Lauf",
         "someUnmet": "Nicht erfüllte Bedingungen: {count}. Die Versiegelung lässt sich derzeit nicht öffnen.",
+        "someUnknown": "Nicht prüfbare Bedingungen: {count}. Ob alle erfüllt sind, ist nicht bekannt.",
         "allMet": "Alle Bedingungen sind erfüllt.",
         "serverNote": "Hinweis des Servers (auf Koreanisch):",
         "finalCheck": "Führen Sie zur abschließenden Prüfung diesen Befehl mit denselben Optionen wie bei der Bewertung aus.",
@@ -4840,8 +4844,9 @@
           "below": "{value} (muss unter {limit} liegen)",
           "cost": "Token {tokens} (muss unter {tokensLimit} liegen) · Latenz {latency} (muss unter {latencyLimit} liegen)",
           "costUnknown": "Token oder Latenz konnten nicht gemessen werden.",
+          "notChecked": "Der Server konnte dies nicht prüfen. Die abschließende Prüfung klärt es.",
           "ring0Same": "Wie beim Pilotlauf. Ein Server-Update kann das ändern.",
-          "ring0Changed": "Hat sich seit dem Pilotlauf geändert, oder der aktuelle Wert war nicht lesbar. Bei einer Änderung muss ab dem Pilotlauf neu gemessen werden."
+          "ring0Changed": "Hat sich seit dem Pilotlauf geändert. Es muss ab dem Pilotlauf neu gemessen werden."
         }
       }
     },

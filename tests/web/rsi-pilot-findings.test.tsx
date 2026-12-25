@@ -117,3 +117,31 @@ test('비용을 재지 못한 탐색을 0% 로 적지 않는다', async () => {
   await using([pilot({ metrics: { ...metrics, tokens_delta: 0.1 }, opening: opening({ conditions }) })], (v) =>
     assert.match(condition(v, 'cost_growth')!.textContent!, /\+10%.*\+10%/));
 });
+
+test('서버가 판정하지 못한 조건은 알 수 없음으로 보이고, 나머지가 다 맞아도 모두 맞는다고 적지 않는다', async () => {
+  const three = allMet.filter((c) => c.id !== 'ring0');
+  for (const [locale, messages] of Object.entries(LOCALES)) {
+    const m = messages.adminRsi.evaluation.opening;
+    await using([pilot({ opening: opening({ conditions: three, not_checked: ['ring0'] }) })], (v) => {
+      const box = testId(v, 'rsi-opening')!;
+      const ring0 = condition(v, 'ring0')!;
+      assert.equal(box.querySelectorAll('li').length, 4);
+      assert.equal(ring0.dataset.met, 'unknown');
+      for (const text of [m.conditions.ring0, m.unknown, m.detail.notChecked]) assert.ok(ring0.textContent!.includes(text), `${locale} ${text}`);
+      assert.ok(box.textContent!.includes(m.someUnknown.replace('{count}', '1')) && !box.textContent!.includes(m.allMet), locale);
+    }, locale as keyof typeof LOCALES);
+  }
+  // 어긋난 것이 있으면 그것이 먼저다
+  await using([pilot({ opening: opening({ conditions: three.map((c) => ({ ...c, met: c.id !== 'cost_growth' })), not_checked: ['ring0'] }) })], (v) => {
+    assert.ok(testId(v, 'rsi-opening')!.textContent!.includes(t.opening.someUnmet.replace('{count}', '1')));
+  });
+});
+
+test('어느 계획의 탐색인지 — 해시와 봉인을 잴 모델을 글자 그대로 보이고, 없는 것은 적지 않는다', async () => {
+  const plan = (sealed_model: Opening['plan']['sealed_model']) => [pilot({ opening: opening({ plan: { protocol_hash: '0f3a9c21b7de', sealed_model } }) })];
+  await using(plan({ id: '<b>model-b</b>', version: '3' }), (v) => {
+    assert.equal(testId(v, 'rsi-opening-plan')!.textContent, `${t.opening.plan} 0f3a9c21b7de · ${t.opening.sealedModel} <b>model-b</b> · 3`);
+  });
+  await using(plan(null), (v) => { assert.equal(testId(v, 'rsi-opening-plan')!.textContent, `${t.opening.plan} 0f3a9c21b7de`); });
+  await using([pilot({ opening: opening({ plan: undefined }) })], (v) => { assert.ok(!!testId(v, 'rsi-opening') && !testId(v, 'rsi-opening-plan')); });
+});
