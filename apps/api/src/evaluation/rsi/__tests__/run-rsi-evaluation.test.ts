@@ -118,6 +118,19 @@ test('탐색을 마치면 고칠 여지를 화면과 결과 파일에 남긴다'
     }
 });
 
+test('탐색을 통과하면 봉인을 열 조건을 화면과 결과 파일에 남긴다 — 통과했어도 어긋난 것이 있으면 바로 안다', async () => {
+    const conditions = [{ name: '탐색 통과', met: true, detail: '통과했다' }, { name: '탐색 기준 정답률', met: false, detail: '91.7% — 85% 아래여야 한다' }];
+    stages.pilot.mockResolvedValueOnce({ protocolHash: 'h', stages: [], stoppedBecause: null, conditions });
+    await run('--stage', 'pilot');
+    const saved = path.resolve(logs.find((l) => l.startsWith('→ '))!.slice(2));
+    try {
+        expect(logs.join('\n')).toMatch(/봉인을 열 조건\n {2}✓ 탐색 통과: 통과했다\n {2}✗ 탐색 기준 정답률: 91\.7%.*\n어긋난 조건 1개/);
+        expect(JSON.parse(fs.readFileSync(saved, 'utf8'))).toMatchObject({ conditions });
+    } finally {
+        fs.rmSync(saved);
+    }
+});
+
 test('남은 작업을 치우지 못했으면, 막히지 않았어도 시작하지 않는다', async () => {
     mockRemoveLeftoverTasks.mockRejectedValueOnce(new Error('지우지 못했다'));
     await expect(run('--stage', 'pilot')).rejects.toThrow('지우지 못했다');

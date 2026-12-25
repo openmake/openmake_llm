@@ -28,7 +28,7 @@ describe('고칠 여지', () => {
 describe('탐색 평가의 결과', () => {
     const candidate: RsiCandidate = { id: 'c1', rubricId: 'rubric-1', surfaces: ['agent_task'], instruction: '확인하고 답한다' };
     const model = { id: 'm', version: '1' };
-    const plan = createPlan(candidate, { models: { pilot: model, holdout: model }, prompts: { baseline: 'b', candidate: 'c' } });
+    const plan = createPlan(candidate, { models: { pilot: model, holdout: model }, prompts: { baseline: 'b', candidate: 'c' }, ring0Hash: 'z' });
     const ledger: HoldoutLedger = { record: async () => undefined, listOpenings: async () => [] };
 
     /** 기준이 앞의 wrong 건을 틀리고 후보는 다 맞힌다 */

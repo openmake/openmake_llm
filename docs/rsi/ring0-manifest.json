@@ -1,11 +1,11 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "205b8c3b1aaebede64a5518aa3c27cf475376cd56f6131c4638bdee48b0cfc94",
+  "ring0Hash": "ec1d7c7476d7f6ebe125e01845e7d16dbc28e50372ff10438b9df4b9200ae839",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
-      "sha256": "67b1cf3f81a438310511fbb3f66e38594cb0c424e365818574298654c7a07c46"
+      "sha256": "6c4fe63c04063d66c90f59bb473d353308e6a1697e24cdec1c7c2df664012aed"
     },
     "apps/api/src/data/repositories/rsi-canary-watch-repository.ts": {
       "role": "control",
@@ -261,7 +261,7 @@
     },
     "apps/api/src/evaluation/rsi/controls.ts": {
       "role": "grader",
-      "sha256": "ba2f840b29ba789c9650d0bc210b7aae19620cfc7c4c7535fe297ce1c6fe15c8"
+      "sha256": "62a61457294f53b30a67d44b23a4eb56bb9dfa1e3dbac391ab26537a0d790e98"
     },
     "apps/api/src/evaluation/rsi/editor-advantage.ts": {
       "role": "grader",
@@ -322,6 +322,10 @@
       "role": "grader",
       "sha256": "4de7afae52228999e33e442448333f0d20663178a9fdc095de5a5680e6c0af2e"
     },
+    "apps/api/src/evaluation/rsi/opening-conditions.ts": {
+      "role": "grader",
+      "sha256": "905cb93a94221cd911ad8635b08a5fb9d321c6349a2e69632a149bfa66816710"
+    },
     "apps/api/src/evaluation/rsi/outcome-filter.ts": {
       "role": "grader",
       "sha256": "e645681ee76fa6c1db067f62c2a11d9da6c6fcd73113fe73cc30e22016c1ec4f"
@@ -356,7 +360,7 @@
     },
     "apps/api/src/evaluation/rsi/preflight.ts": {
       "role": "grader",
-      "sha256": "899b33a8fe432e1c7cdf22c624b5ec740e17cfac6987f50e742e9fb0420a35c0"
+      "sha256": "a0ab3ac3e9f7c3a1fa3f66d8c43b0d275813bf4dba8e12bd050221801e5be70b"
     },
     "apps/api/src/evaluation/rsi/preregistration.ts": {
       "role": "grader",
@@ -380,7 +384,7 @@
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
-      "sha256": "27b4b4fbb9eb84da6c43458b7a4b5a8d97749a59c3df95e07e9a34fc51c820de"
+      "sha256": "dea56a2fbd2fa64c6cee03d8448b9305165a98a269832525183c230e7aea5606"
     },
     "apps/api/src/evaluation/rsi/run-rsi-pareto.ts": {
       "role": "grader",
@@ -437,7 +441,7 @@
     },
     "apps/api/src/evaluation/rsi/staged-evaluation.ts": {
       "role": "grader",
-      "sha256": "4e403281c8b3f982efe969b4f8d3cbc400bdb2f684f933857d1e311242e56146"
+      "sha256": "45e1d4538f0797d1373a051e3c4dee1b767a8276470bfd2d1ea6d08d3d13607b"
     },
     "apps/api/src/evaluation/rsi/strict-answer.ts": {
       "role": "grader",
@@ -493,7 +497,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "1eb9750ebf6e978c14095660cd6fad19a61c8213904676231a3710c330ec5d70"
+      "sha256": "455675421278b9edf64b2dc928da4ce8a9494eabe6dbe601a328fafd89cc797a"
     }
   },
   "history": [
@@ -771,6 +775,11 @@
       "date": "2026-12-25",
       "reason": "탐색 결과가 고칠 여지(기준이 틀린 케이스 수·기준 정답률)를 알린다. 판정 규칙과 수치는 그대로다",
       "ring0Hash": "205b8c3b1aaebede64a5518aa3c27cf475376cd56f6131c4638bdee48b0cfc94"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "봉인을 열 조건 넷(탐색 통과, 탐색 기준 정답률, 탐색 토큰·지연 증가, 탐색 때와 같은 Ring 0)을 실행기가 봉인을 읽기 전에 확인하고, 조건만 보는 단계를 더함(프로토콜 1.25). 승격 게이트의 규칙과 수치는 그대로",
+      "ring0Hash": "ec1d7c7476d7f6ebe125e01845e7d16dbc28e50372ff10438b9df4b9200ae839"
     }
   ]
 }
