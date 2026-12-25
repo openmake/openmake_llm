@@ -6,7 +6,7 @@
 #
 # 토폴로지:
 #   앱(LLM_BASE_URL=http://127.0.0.1:13401) → 이 게이트웨이
-#     ├─ 로컬: Tailscale → DGX vLLM (:8002 qwen / :8003 bge)
+#     ├─ 로컬: Tailscale → DGX vLLM (:8002 qwen / :8003 bge). 임베딩(bge-m3)은 앱 호스트의 llama-server 로도 둘 수 있다
 #     └─ 외부: openrouter/* · ollama-cloud/* · nvidia/* · hasa/* · bai/* · orcarouter/* · gemini/* wildcard (사용자 BYOK 는 요청 헤더)
 #
 # 헤더 계약 (LiteLLM 1.89.4 라이브 검증):
@@ -37,11 +37,17 @@ model_list:
       api_base: os.environ/QWEN_VLLM_API_BASE      # http://<VLLM_TAILSCALE_HOST>:8002/v1
       api_key: os.environ/VLLM_API_KEY
 
+  # 임베딩 — 앱의 text.embed 배정(전역·개인)에서 local-llm:bge-m3 로 고른다. 문서 색인·문서 검색·도구 선별·검색 재정렬이 쓴다.
+  # OpenAI 호환 `/v1/embeddings` 면 무엇이든 된다: DGX vLLM(:8003) 또는 앱 호스트의 llama-server(127.0.0.1). 키를 받지 않는 서버에는
+  # VLLM_API_KEY 가 그대로 가도 된다(읽지 않는다). BGE_VLLM_API_BASE 가 없는 호스트에서는 시작 스크립트가 닫힌 주소로 채워
+  # 이 모델 호출만 실패하고 게이트웨이와 다른 모델은 그대로다. 켜는 법: scripts/env/README.md "임베딩 모델".
   - model_name: bge-m3
     litellm_params:
       model: openai/bge-m3
-      api_base: os.environ/BGE_VLLM_API_BASE       # http://<VLLM_TAILSCALE_HOST>:8003/v1
+      api_base: os.environ/BGE_VLLM_API_BASE       # http://<VLLM_TAILSCALE_HOST>:8003/v1 또는 http://127.0.0.1:<포트>/v1
       api_key: os.environ/VLLM_API_KEY
+    model_info:
+      mode: embedding                              # 앱이 임베딩 모델로 분류해 채팅 목록·채팅 ping 에서 뺀다
 
   # 음악 생성 (ACE-Step 1.5, DGX :8005) — **카탈로그 발견용 항목**.
   # 실제 호출은 general_settings.pass_through_endpoints 로 간다(응답이 OpenAI 스펙과 달라

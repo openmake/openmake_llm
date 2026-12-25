@@ -50,6 +50,14 @@ test('api_key 는 os.environ/ 참조만 허용한다(평문 키 금지)', () => 
   }
 });
 
+test('bge-m3 는 임베딩 모델로 표시되고, 주소는 호스트마다 다른 값이라 env 로만 받는다', () => {
+  const entry = models().find((m) => m.model_name === 'bge-m3');
+  assert.equal(entry?.model_info?.mode, 'embedding'); // 앱이 채팅 목록·채팅 ping 에서 빼는 근거
+  assert.deepEqual(entry.litellm_params, {
+    model: 'openai/bge-m3', api_base: 'os.environ/BGE_VLLM_API_BASE', api_key: 'os.environ/VLLM_API_KEY',
+  });
+});
+
 test('검사 규칙은 위반을 실제로 잡는다', () => {
   assert.ok(ENV_REF.test('os.environ/VLLM_API_KEY'));
   assert.ok(!ENV_REF.test('sk-live-123'));
