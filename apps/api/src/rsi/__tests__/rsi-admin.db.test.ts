@@ -203,7 +203,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
 
     it('끝낸 탐색에는 고칠 여지를, 마지막 탐색에는 봉인을 열 조건도 싣는다. 봉인을 재기 시작하면 조건은 싣지 않는다', async () => {
         const id = await candidate();
-        const pilot = { minNetFixes: 2 };
+        const pilot = { minNetFixes: 2, minSignal: 1 };
         await evaluated(id, 0.1, { split: 'pilot', run: 'old', protocol: { pilot, ring0Hash: 'a'.repeat(64) } });
         await evaluated(id, 0.1, { split: 'pilot', protocol: { pilot, ring0Hash: ring0 } });
         const [old, last] = (await detail(id)).evaluations;
@@ -212,7 +212,11 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         expect([old.headroom, last.headroom]).toEqual([expect.objectContaining(headroom), expect.objectContaining(headroom)]);
         expect(last.headroom.baseline_accuracy).toBeCloseTo(2 / 3);
         expect(old).not.toHaveProperty('opening');
-        expect(last.opening).toMatchObject({ conditions: [{ id: 'baseline_accuracy', met: true }, { id: 'cost_growth', met: true }, { id: 'ring0', met: true }], not_checked: ['pilot_passed'] });
+        expect(last.opening).toMatchObject({ not_checked: [], conditions: [
+            // 고친 것과 깨진 것이 하나씩이라 통과하지 못한 탐색이다
+            { id: 'pilot_passed', met: false, detail: expect.stringMatching(/^탐색을 통과하지 못한 후보다\(고친 케이스가 깨진 것보다 0건 많을 뿐이다/) },
+            { id: 'baseline_accuracy', met: true }, { id: 'cost_growth', met: true }, { id: 'ring0', met: true },
+        ] });
         expect(JSON.stringify([old, last])).not.toMatch(/baselinePasses|protocol|minNetFixes|case_results/);
 
         // 같은 실행의 봉인 기록과 섞이지 않는다

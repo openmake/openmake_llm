@@ -33,7 +33,7 @@ golden 파일을 바꾸고 매니페스트를 다시 만들지 않으면 `case-a
 
 - 제안기가 평가에서 읽을 수 있는 통로는 탐색 케이스(`pilot-cases.ts`)와 탐색 결과의 요약(`pilot-direction.ts`) 둘이다. 봉인 케이스를 지목하면 없는 케이스와 같은 오류가 난다.
 - `src/rsi` 에서 평가기 안쪽에 닿는 길(바로 import, 다른 모듈을 거친 길, `require`, 동적 import, 파일 직접 읽기)이 생기면 `__tests__/access-boundary.test.ts` 가 실패한다. eslint 는 바로 적은 import 를 편집 중에 잡는다.
-- 관리자 화면은 저장된 탐색 기록에서 고칠 여지와 봉인을 열 조건을 셈해 보인다(`services/rsi-pilot-findings.ts`). 셈만 하는 `headroom.ts`·`opening-conditions.ts` 를 부르고, 봉인을 여는 모듈은 서버에 싣지 않는다 — 그래서 탐색을 통과했는지는 판정하지 않는다.
+- 관리자 화면은 저장된 탐색 기록에서 고칠 여지와 봉인을 열 조건을 셈해 보인다(`services/rsi-pilot-findings.ts`). 셈만 하는 `headroom.ts`·`pilot-stop.ts`·`opening-conditions.ts` 를 부르고, 봉인을 여는 모듈은 서버에 싣지 않는다. 평가 폴더 밖의 코드가 그 모듈에 닿으면(다른 모듈을 거쳐서도) `access-boundary.test.ts` 가 실패한다.
 - 봉인·앵커는 `sealed-cases.ts` 로만 열고, 열기 전에 `rsi_holdout_ledger`(244)에 누가·무슨 목적으로 읽는지 적는다. 적지 못하면 열리지 않는다.
 - 노출은 `evaluation`(평가 실행기가 읽고 집계만 내보냄)과 `disclosure`(본문을 봄)로 나눈다. `disclosure` 가 하나라도 있으면 다음 분할에서 교체한다. 케이스를 짓거나 검토하려고 저장소에서 읽은 것은 적지 않는다(프로토콜 3절 4항).
 

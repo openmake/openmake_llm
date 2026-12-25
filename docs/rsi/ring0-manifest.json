@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "1d878885f5f2239c357a65f852dbf351ebe3d8d11df92b2032af1e0ec0977741",
+  "ring0Hash": "dd788a1d8b781e67a851341831cc3c2df5a76c92936e9dbbcc4e3244c879dcf6",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -312,7 +312,7 @@
     },
     "apps/api/src/evaluation/rsi/headroom.ts": {
       "role": "grader",
-      "sha256": "e700023100b9cf74167aefefde33fff966f5284d85d494d3c3a86743cfd17460"
+      "sha256": "07dd0e1f2f332ae5cd25ec5d07aba4f5ee004323454c15ea4179238b243cbc7f"
     },
     "apps/api/src/evaluation/rsi/model-alignment.ts": {
       "role": "grader",
@@ -353,6 +353,10 @@
     "apps/api/src/evaluation/rsi/pilot-direction.ts": {
       "role": "grader",
       "sha256": "b091f82eed87416d3d03241dd97b4c50a82cb9ae06b23c5e2e95040d8d81bea3"
+    },
+    "apps/api/src/evaluation/rsi/pilot-stop.ts": {
+      "role": "grader",
+      "sha256": "230c11388090b14a46f4a2680bf766d61201ff18252f4ccea543882e6a9605b8"
     },
     "apps/api/src/evaluation/rsi/preflight-probes.ts": {
       "role": "grader",
@@ -441,7 +445,7 @@
     },
     "apps/api/src/evaluation/rsi/staged-evaluation.ts": {
       "role": "grader",
-      "sha256": "45e1d4538f0797d1373a051e3c4dee1b767a8276470bfd2d1ea6d08d3d13607b"
+      "sha256": "985ac9ed89c3d1a51017f909153d4c8e3682445282de4a164fa94a620e05000c"
     },
     "apps/api/src/evaluation/rsi/strict-answer.ts": {
       "role": "grader",
@@ -497,7 +501,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "455675421278b9edf64b2dc928da4ce8a9494eabe6dbe601a328fafd89cc797a"
+      "sha256": "3711f900be451ac5f6762e658a7f9af66fa00aab06dbe2f7fc832d2e6fed17ee"
     }
   },
   "history": [
@@ -785,6 +789,11 @@
       "date": "2026-12-25",
       "reason": "통과할 수 없었다는 알림의 문구를 '이번에 잰 것으로는' 으로 고침 — 기준의 답은 잴 때마다 조금 다르다. 규칙과 수치는 그대로",
       "ring0Hash": "1d878885f5f2239c357a65f852dbf351ebe3d8d11df92b2032af1e0ec0977741"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "탐색 통과 판정(stopReason·pilotStopReason)과 봉인을 열지 않는 이유의 글을 셈만 하는 pilot-stop.ts 로 글자 그대로 옮김 — 서버도 봉인 모듈을 싣지 않고 같은 판정을 쓴다(프로토콜 1.26). 규칙·수치·문구는 그대로",
+      "ring0Hash": "dd788a1d8b781e67a851341831cc3c2df5a76c92936e9dbbcc4e3244c879dcf6"
     }
   ]
 }

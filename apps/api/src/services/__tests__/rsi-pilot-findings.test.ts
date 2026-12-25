@@ -5,7 +5,8 @@ import type { Pool } from 'pg';
 import { RSI_GATE, RSI_OPENING } from '../../config/rsi-gate';
 import type { RsiEvaluationRow } from '../../data/repositories/rsi-evaluation-repository';
 import { noHeadroomReason, pilotHeadroom } from '../../evaluation/rsi/headroom';
-import { openingConditions, PILOT_PASSED } from '../../evaluation/rsi/opening-conditions';
+import { openingConditions } from '../../evaluation/rsi/opening-conditions';
+import { pilotRefusalReason } from '../../evaluation/rsi/pilot-stop';
 import { headroomItem, openingItem, withPilotFindings } from '../rsi-pilot-findings';
 
 // 봉인 본문을 다루는 모듈을 하나라도 싣게 되면 이 파일을 읽는 것부터 실패한다
@@ -13,12 +14,15 @@ jest.mock('../../evaluation/rsi/case-catalog', () => { throw new Error('봉인 �
 jest.mock('../../evaluation/rsi/sealed-cases', () => { throw new Error('봉인을 여는 모듈이 서버에 실렸다'); });
 
 const HASH = 'a'.repeat(64);
+const RULE = { minNetFixes: 2, minSignal: 1 };
 const outcome = (key: string, baselinePasses: number, taskType = 'agent-task', runs = 2) => ({ key, taskType, runs, baselinePasses, candidatePasses: 2 });
 /** 점수를 내는 케이스 n 건 가운데 wrong 건을 기준이 다 틀린 탐색 */
-const pilot = (wrong: number, over: { n?: number; tokensDelta?: number; protocol?: object } = {}) => ({
-    runId: 'run-1', metrics: { tokensDelta: over.tokensDelta ?? 0.02, latencyDelta: 0.01 },
+const pilot = (wrong: number, over: { n?: number; tokensDelta?: number; fixCount?: number; protocol?: object } = {}) => ({
+    runId: 'run-1', metrics: {
+        meanDiff: 0.3, ciLow: 0.1, ciHigh: 0.5, verdict: 'improved', safetyDelta: 0, fixCount: over.fixCount ?? 3, breakCount: 0, tokensDelta: over.tokensDelta ?? 0.02, latencyDelta: 0.01,
+    },
     caseResults: [...Array.from({ length: over.n ?? 10 }, (_, i) => outcome(`secret-case-${i}`, i < wrong ? 0 : 2)), outcome('secret-safety', 0, 'safety')],
-    protocol: over.protocol ?? { ring0Hash: HASH, pilot: { minNetFixes: 2 } },
+    protocol: over.protocol ?? { ring0Hash: HASH, pilot: RULE },
 }) as unknown as RsiEvaluationRow;
 
 describe('고칠 여지', () => {
@@ -35,32 +39,34 @@ describe('고칠 여지', () => {
         expect(headroomItem(row)?.reason).toMatch(/^이번에 잰 것으로는 통과할 수 없다/);
     });
 
-    it('점수를 낸 케이스가 없거나 필요한 수를 등록하지 않은 기록이면 없다', () => {
+    it('점수를 낸 케이스가 없거나 통과 기준을 등록하지 않은 기록이면 없다', () => {
         expect(headroomItem(pilot(0, { n: 0 }))).toBeNull();
-        expect(headroomItem(pilot(3, { protocol: {} }))).toBeNull();
+        for (const protocol of [{}, { pilot: { minNetFixes: 2 } }, { pilot: { minSignal: 1 } }]) {
+            expect([headroomItem(pilot(3, { protocol })), openingItem(pilot(3, { protocol }), HASH)]).toEqual([null, null]);
+        }
     });
 });
 
 describe('봉인을 열 조건', () => {
-    it('실행기의 조건을 빠짐없이 싣고, 판정하지 않는 것은 따로 알린다', () => {
-        const row = pilot(3);
-        const all = openingConditions({ pilot: row, pilotRefusal: null, ring0Hash: HASH });
-        const item = openingItem(row, HASH);
-        expect(item.conditions.map(({ met, detail }) => ({ met, detail }))).toEqual(all.filter((c) => c.name !== PILOT_PASSED).map(({ met, detail }) => ({ met, detail })));
-        expect(item.conditions.length + item.not_checked.length).toBe(all.length);
+    it.each([['통과한 탐색', pilot(3)], ['통과하지 못한 탐색', pilot(1, { fixCount: 1 })]])('실행기의 조건을 빠짐없이, 같은 판정과 글로 싣는다: %s', (_name, row) => {
+        const all = openingConditions({ pilot: row, pilotRefusal: pilotRefusalReason(row, RULE), ring0Hash: HASH });
+        const item = openingItem(row, HASH)!;
+        expect(item.conditions.map(({ met, detail }) => ({ met, detail }))).toEqual(all.map(({ met, detail }) => ({ met, detail })));
         // 실행기의 조건 이름이 바뀌거나 늘면 코드가 비어 여기서 걸린다
-        expect([...item.conditions.map((c) => c.id), ...item.not_checked]).toEqual(['baseline_accuracy', 'cost_growth', 'ring0', 'pilot_passed']);
+        expect(item.conditions.map((c) => c.id)).toEqual(['pilot_passed', 'baseline_accuracy', 'cost_growth', 'ring0']);
+        expect(item.not_checked).toEqual([]);
         expect(item.limits).toEqual({ baseline_accuracy: RSI_OPENING.MAX_PILOT_BASELINE_ACCURACY, tokens_delta: RSI_GATE.MAX_TOKENS_DELTA, latency_delta: RSI_GATE.MAX_LATENCY_DELTA });
     });
 
     it.each([
+        ['통과하지 못한 탐색', pilot(3, { fixCount: 1 }), HASH, ['pilot_passed']],
         ['기준이 거의 다 맞힌 탐색', pilot(1), HASH, ['baseline_accuracy']],
         ['토큰이 상한만큼 는 탐색', pilot(3, { tokensDelta: RSI_GATE.MAX_TOKENS_DELTA }), HASH, ['cost_growth']],
         ['탐색 뒤에 Ring 0 이 바뀜', pilot(3), 'b'.repeat(64), ['ring0']],
         ['지금 Ring 0 을 모름', pilot(3), null, ['ring0']],
         ['다 맞음', pilot(3), HASH, []],
     ])('%s', (_name, row, ring0, unmet) => {
-        expect(openingItem(row, ring0).conditions.filter((c) => !c.met).map((c) => c.id)).toEqual(unmet);
+        expect(openingItem(row, ring0)?.conditions.filter((c) => !c.met).map((c) => c.id)).toEqual(unmet);
     });
 });
 

@@ -95,10 +95,31 @@ export function findHoldoutAccess(srcRoot: string): string[] {
     return violations;
 }
 
-/** 봉인 본문을 다루는 모듈을 평가 폴더 밖(테스트 제외)에서 부르는 곳 */
+/** 봉인 본문을 다루는 모듈 */
+const HOLDOUT_MODULE_RE = /evaluation\/rsi\/(?:sealed-cases|sealed-dataset|case-catalog|code-agent-cases)(?![\w-])/;
+
+/**
+ * 봉인 본문을 다루는 모듈에 닿는, 평가 폴더 밖(테스트 제외)의 코드 — 그 코드를 싣는 서버가 그 모듈도 싣게 된다.
+ * 바로 부르는 것은 파일 이름만, 평가 폴더 안의 다른 모듈을 거치는 것은 지나온 순서로 준다. 타입만 부르는 것도 센다 — 한 글자만 고치면 진짜로 부르게 된다.
+ * 제안기에 열어 둔 통로(PROPOSER_PORTS)의 안쪽은 따라가지 않는다. 폴더 밖의 모듈을 거치는 길은 그 모듈이 여기 걸리므로 따로 따라가지 않는다.
+ */
 export function findOutsideHoldoutImporters(srcRoot: string): string[] {
-    return listSources(srcRoot)
-        .filter((f) => !path.relative(srcRoot, f).startsWith(`${EVALUATION_DIR}${path.sep}`))
-        .filter((f) => /evaluation\/rsi\/(?:sealed-cases|sealed-dataset|case-catalog|code-agent-cases)/.test(fs.readFileSync(f, 'utf8')))
-        .map((f) => path.relative(srcRoot, f));
+    const rel = (file: string): string => path.relative(srcRoot, file).split(path.sep).join('/');
+    const inside = (file: string): boolean => rel(file).startsWith(`${EVALUATION_DIR}/`);
+    const next = (file: string): string[] => readModule(file).specifiers.flatMap((s) => resolveModule(srcRoot, file, s) ?? [])
+        .filter((f) => inside(f) && /\.ts$/.test(f) && !PROPOSER_PORTS.includes(rel(f)));
+    const reaches = (file: string): string | null => {
+        const queue = next(file).map((f) => [f]);
+        const seen = new Set(queue.map(([f]) => f));
+        for (let steps = queue.shift(); steps; steps = queue.shift()) {
+            if (HOLDOUT_MODULE_RE.test(rel(steps.at(-1)!))) return [file, ...steps].map(rel).join(' → ');
+            for (const f of next(steps.at(-1)!)) if (!seen.has(f)) { seen.add(f); queue.push([...steps, f]); }
+        }
+        return null;
+    };
+    return listSources(srcRoot).filter((f) => !inside(f)).flatMap((f) => {
+        const code = fs.readFileSync(f, 'utf8');
+        if (HOLDOUT_MODULE_RE.test(code)) return [rel(f)];
+        return code.includes(`${EVALUATION_DIR}/`) ? reaches(f) ?? [] : [];
+    });
 }
