@@ -28,7 +28,8 @@
     "cycle_budget_tokens": 200000,
     "eval_budget_tokens": {
       "agent_task": 14000000,
-      "chat": 10000000
+      "chat": 10000000,
+      "code_agent": 0
     },
     "candidate_ttl_days": 90,
     "evidence_retention_days": 90,
@@ -88,9 +89,9 @@
         "step": null,
         "step_changed_at": null,
         "paused_at": null,
-        "created_at": "…",
-        "updated_at": "…",
-        "expires_at": "…"
+        "created_at": "2026-12-25T02:00:00.000Z",
+        "updated_at": "2026-12-25T02:00:00.000Z",
+        "expires_at": "2026-12-25T02:00:00.000Z"
       }
     ]
   },
@@ -114,9 +115,9 @@
       "step": null,
       "step_changed_at": null,
       "paused_at": null,
-      "created_at": "…",
-      "updated_at": "…",
-      "expires_at": "…",
+      "created_at": "2026-12-25T02:00:00.000Z",
+      "updated_at": "2026-12-25T02:00:00.000Z",
+      "expires_at": "2026-12-25T02:00:00.000Z",
       "content": "파일을 고치기 전에 먼저 읽는다.\n적용하지 않는 경우: 새 파일을 만들 때",
       "replaces": "",
       "cycle_id": "7",
@@ -124,7 +125,7 @@
       "generator_model": "…",
       "editor_id": "…",
       "budget_used": 5200,
-      "review_hash": "<64자 16진수>"
+      "review_hash": "3f9a3f9a3f9a3f9a3f9a3f9a3f9a3f9a3f9a3f9a3f9a3f9a3f9a3f9a3f9a3f9a"
     },
     "manual": { "by": "…", "at": "2026-12-25T00:30:00.000Z", "merged": false, "critique": "passed", "critique_reasons": [], "critiqued_at": "2026-12-25T00:30:20.000Z" },
     "rubric": {
@@ -136,14 +137,14 @@
         "…"
       ],
       "status": "accepted",
-      "created_at": "…"
+      "created_at": "2026-12-25T02:00:00.000Z"
     },
     "evidence": {
       "total": 14,
       "users": 3,
       "one_organization": false,
-      "first_at": "…",
-      "last_at": "…",
+      "first_at": "2026-12-25T02:00:00.000Z",
+      "last_at": "2026-12-25T02:00:00.000Z",
       "kinds": [
         {
           "signal_type": "tool_error",
@@ -185,8 +186,8 @@
         "excluded_pairs": 0,
         "spent_tokens": 900000,
         "budget_tokens": 14000000,
-        "started_at": "…",
-        "completed_at": "…",
+        "started_at": "2026-12-25T02:00:00.000Z",
+        "completed_at": "2026-12-25T02:00:00.000Z",
         "metrics": {
           "fix_count": 4,
           "break_count": 1,
@@ -229,8 +230,8 @@
         "excluded_pairs": 0,
         "spent_tokens": 9800000,
         "budget_tokens": 14000000,
-        "started_at": "…",
-        "completed_at": "…",
+        "started_at": "2026-12-25T02:00:00.000Z",
+        "completed_at": "2026-12-25T02:00:00.000Z",
         "metrics": {
           "fix_count": 6,
           "break_count": 1,
@@ -255,7 +256,7 @@
     ],
     "gate": {
       "verdict": "pass",
-      "judged_at": "…",
+      "judged_at": "2026-12-25T02:00:00.000Z",
       "version": 1,
       "conditions": [
         {
@@ -316,11 +317,11 @@
       "history": [
         {
           "verdict": "hold",
-          "judged_at": "…"
+          "judged_at": "2026-12-25T02:00:00.000Z"
         },
         {
           "verdict": "pass",
-          "judged_at": "…"
+          "judged_at": "2026-12-25T02:00:00.000Z"
         }
       ]
     },
@@ -328,8 +329,8 @@
       "id": "3",
       "step": "canary:admin",
       "approved_by": "<사용자 id>",
-      "approved_at": "…",
-      "step_changed_at": "…",
+      "approved_at": "2026-12-25T02:00:00.000Z",
+      "step_changed_at": "2026-12-25T02:00:00.000Z",
       "paused_at": null,
       "self_approved": false,
       "injection_off": false,
@@ -338,7 +339,7 @@
           "step": "approved",
           "event": null,
           "by": "<사용자 id>",
-          "at": "…",
+          "at": "2026-12-25T02:00:00.000Z",
           "reason": "…",
           "reasons": [],
           "observed": null
@@ -347,7 +348,7 @@
           "step": "canary:admin",
           "event": null,
           "by": "<사용자 id>",
-          "at": "…",
+          "at": "2026-12-25T02:00:00.000Z",
           "reason": "…",
           "reasons": [],
           "observed": null
@@ -374,7 +375,7 @@
             "id": "12",
             "status": "gated"
           },
-          "at": "…",
+          "at": "2026-12-25T02:00:00.000Z",
           "by": null,
           "reason": null
         }
@@ -435,8 +436,8 @@
     "excluded_pairs": 0,
     "spent_tokens": 900000,
     "budget_tokens": 14000000,
-    "started_at": "…",
-    "completed_at": "…",
+    "started_at": "2026-12-25T02:00:00.000Z",
+    "completed_at": "2026-12-25T02:00:00.000Z",
     "metrics": {
       "fix_count": 2,
       "break_count": 1,
@@ -511,7 +512,9 @@
   "decided": {
     "id": "12",
     "status": "canary",
-    "step": "canary:admin"
+    "step": "canary:admin",
+    "self_approved": false,
+    "injection_off": false
   },
   "judged": {
     "id": "12",
@@ -534,7 +537,9 @@
       "by_stage": {
         "critic": 5,
         "gate": 3,
-        "admin": 1
+        "admin": 1,
+        "canary": 0,
+        "expiry": 0
       },
       "by_reason": [
         {
@@ -552,7 +557,7 @@
       "sealed_trend": [
         {
           "candidate_id": "12",
-          "completed_at": "…",
+          "completed_at": "2026-12-25T02:00:00.000Z",
           "mean_diff": 0.09,
           "ci_low": 0.02,
           "ci_high": 0.16
@@ -574,8 +579,8 @@
       "status": "completed",
       "budget_tokens": 200000,
       "tokens_used": 41000,
-      "started_at": "…",
-      "completed_at": "…"
+      "started_at": "2026-12-25T02:00:00.000Z",
+      "completed_at": "2026-12-25T02:00:00.000Z"
     },
     "cycle_blocked": null,
     "notice": { "seen": 3, "collecting": 2, "total_active": 10 },
@@ -595,16 +600,16 @@
           "hypothesis": "…",
           "origin": "evidence",
           "step": "canary:admin",
-          "step_changed_at": "…",
+          "step_changed_at": "2026-12-25T02:00:00.000Z",
           "paused_at": null,
-          "expires_at": "…",
+          "expires_at": "2026-12-25T02:00:00.000Z",
           "observed": null
         }
       ],
       "demotions": [
         {
           "candidate_id": "9",
-          "at": "…",
+          "at": "2026-12-25T02:00:00.000Z",
           "from": "canary:opt_in",
           "by": "system:canary",
           "reasons": [
@@ -636,7 +641,7 @@
         {
           "candidate_id": "12",
           "step": "canary:admin",
-          "expires_at": "…",
+          "expires_at": "2026-12-25T02:00:00.000Z",
           "reevaluated": false
         }
       ]
@@ -684,7 +689,7 @@
       {
         "user_id": "…",
         "username": "…",
-        "opted_in_at": "…"
+        "opted_in_at": "2026-12-25T02:00:00.000Z"
       }
     ]
   },
@@ -725,6 +730,7 @@
         "decided_at": null,
         "note": null,
         "result_candidate_id": null,
+        "retired_candidate_id": null,
         "created_at": "2026-12-25T03:05:00.000Z"
       }
     ]
@@ -747,6 +753,7 @@
         "decided_at": null,
         "note": null,
         "result_candidate_id": null,
+        "retired_candidate_id": null,
         "created_at": "2026-12-25T03:05:00.000Z"
       }
     ]

@@ -168,15 +168,16 @@ function GuidanceSuggestion({ item: s, idleDays, ask, asking }: { item: RsiSugge
     title: t("suggestions.demote", { id: m.candidate_id }), done: t("suggestions.demoteDone"),
     description: <><p>{t("suggestions.demoteConfirm")}</p><UntrustedText text={m.content} className={`block ${GUIDANCE_TEXT}`} /></>,
   });
-  // 여기서 강등한 지침은 거부 원장에 남지 않게 `expired` 로 닫힌다. 닫힌 것이 하나뿐이면 그것이 강등한 쪽이다
+  // 여기서 강등한 지침은 거부 원장에 남지 않게 `expired` 로 닫힌다. 서버가 어느 쪽인지 적지 않았으면, 닫힌 것이 하나뿐일 때 그것이 강등한 쪽이다
   const closed = s.status === "accepted" && s.kind !== "merge" ? s.members.filter((m) => m.status === "expired") : [];
+  const demoted = s.retired_candidate_id ?? (closed.length === 1 ? closed[0].candidate_id : null);
   const members = (
     <ul className={s.kind === "conflict" ? "grid gap-3 md:grid-cols-2" : "space-y-3"}>
       {s.members.map((m) => (
         <li key={m.candidate_id} data-member={m.candidate_id} className="flex min-w-0 flex-col rounded-md border border-border px-3 py-2.5">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <Link href={candidateHref(m.candidate_id)} className="font-medium text-accent hover:underline">#{m.candidate_id}</Link>
-            <CandidateStatusBadge status={closed.length === 1 && closed[0] === m ? "demoted" : m.status} />
+            <CandidateStatusBadge status={m.candidate_id === demoted ? "demoted" : m.status} />
             <span className="text-muted">{label("kinds", m.kind)}</span>
             {m.target && <UntrustedText text={m.target} className="break-all font-mono text-muted" />}
             {!s.scope && <ScopeLabel scope={m.scope} />}

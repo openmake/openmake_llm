@@ -12721,6 +12721,7 @@
                                   "surface",
                                   "scope",
                                   "hypothesis",
+                                  "origin",
                                   "step",
                                   "step_changed_at",
                                   "paused_at",
@@ -12772,6 +12773,15 @@
                                   },
                                   "hypothesis": {
                                     "type": "string"
+                                  },
+                                  "origin": {
+                                    "type": "string",
+                                    "enum": [
+                                      "evidence",
+                                      "manual",
+                                      "merged_manual"
+                                    ],
+                                    "description": "evidence 는 쌓인 실패 신호에서 사이클이 낸 것, manual 은 관리자가 직접 쓴 것, merged_manual 은 직접 쓴 것끼리 모델이 합친 것 — 뒤의 둘에는 근거가 되는 신호가 없다"
                                   },
                                   "step": {
                                     "type": "string",

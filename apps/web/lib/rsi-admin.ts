@@ -297,6 +297,8 @@ export interface RsiSuggestion {
   note: string | null;
   /** 합치기를 받아들여 생긴 후보 */
   result_candidate_id: string | null;
+  /** 충돌이나 강등을 받아들여 강등한 지침 — 서버가 적기 전에 받아들인 것은 null 이고, 옛 서버는 주지 않는다 */
+  retired_candidate_id?: string | null;
   created_at: string;
 }
 /** `idle_days` 는 까닭 `paused`·`unused` 가 보는 일수 — 제안마다가 아니라 목록에 하나다 */
