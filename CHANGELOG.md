@@ -1,5 +1,37 @@
 # Changelog
 
+## [1.225.0](https://github.com/openmake/openmake_llm/compare/v1.224.0...v1.225.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **chat:** 대화 목록 읽기를 채팅 전송과 따로 세고, 모델 목록 하나로 화면의 세 목록을 만들게 한다 ([be16fba](https://github.com/openmake/openmake_llm/commit/be16fba1f6c7e090bedbd07194a7a84820e294c3))
+* **gateway:** 임베딩 주·예비 서버가 같은 모델인지 견주고 다르면 예비를 넣지 않는다 ([6ba226d](https://github.com/openmake/openmake_llm/commit/6ba226dc68681fd019ad1b561ffeab480ebeb2a6))
+* **rsi:** 봉인을 열 조건을 도구가 확인한다 ([b00bcdf](https://github.com/openmake/openmake_llm/commit/b00bcdfe7eda13c25c863f73ccf5d0f57760e395))
+
+
+### 🐛 버그 수정
+
+* **embed:** 게이트웨이가 죽은 동안 하루 한도를 쓰지 않고, 늦은 확인이 새 결과를 덮지 않게 한다 ([414d700](https://github.com/openmake/openmake_llm/commit/414d7006ac07a41718231efa3f516b304250335f))
+* **gateway:** 어긋나 뺀 임베딩 예비가 견주지 못했다는 이유로 되살아나지 않게 한다 ([8f1ea7f](https://github.com/openmake/openmake_llm/commit/8f1ea7f4a2636e8905f7f5f9af00456378eeb7f2))
+* **gateway:** 임베딩 견주기 스크립트가 공용 진입점 판정을 쓴다 ([0ced3a6](https://github.com/openmake/openmake_llm/commit/0ced3a60bb3aab7df51cb61207232e3109d49430))
+* **gateway:** 임베딩 서버가 모두 쉴 때와 예비로 넘어갈 때 앱이 틀리게 막히지 않게 한다 ([74e545f](https://github.com/openmake/openmake_llm/commit/74e545fa25e986a7e7f44f23ef95778419006e25))
+* **rsi:** 도구 안내의 이름을 지시로 쓰거나 견줄 때 섞지 않는다 ([8aa3870](https://github.com/openmake/openmake_llm/commit/8aa38706cc29b8a600cb9bc1fb43b3fdc291fd99))
+* **rsi:** 봉인을 열 조건을 봉인 파일의 점검보다 먼저 보고, 모르는 옵션을 거절한다 ([cbf810a](https://github.com/openmake/openmake_llm/commit/cbf810ae98925f309f2cf6432b15fa16c509d035))
+* **settings:** 모델 배정에서 자리에 맞지 않는 종류의 서버 모델을 고를 수 없게 한다 ([3924cec](https://github.com/openmake/openmake_llm/commit/3924cecd01bd72262359e895f125e1f3aa346d22))
+* **settings:** 임베딩 자리에서 종류를 모르는 서버 모델을 고를 수 없게 한다 ([15101dd](https://github.com/openmake/openmake_llm/commit/15101dd64c0301ec93c6a501c828a7033e063655))
+* **web:** "사용자 키로 실행" 을 서버가 준 대로만 표시한다 ([c9a1c0f](https://github.com/openmake/openmake_llm/commit/c9a1c0f16f85fb52e02f7616332e05401c184977))
+* **web:** 로그인 확인이 늦어도 관리자에게 권한 없음을 보이지 않고, 이어 보던 대화를 잃지 않는다 ([b4f3baa](https://github.com/openmake/openmake_llm/commit/b4f3baa01af3ca2a9498f4277cde5d4f83d690de))
+* **web:** 로그인 확인이 매달려도 화면을 채우고, 설정 화면이 내 설정을 한 번만 읽게 한다 ([47699c9](https://github.com/openmake/openmake_llm/commit/47699c9606219bac06b8017a53a9fc19647924ae))
+* **web:** 색인 모델을 부를 수 없으면 올리기 전에 알리고, 막힘을 사람마다 따로 읽는다 ([16418b7](https://github.com/openmake/openmake_llm/commit/16418b7b6b3af87d93d7d0b9df9354562207f5cc))
+* **web:** 임베딩이 없어 막힌 프로젝트 화면이 까닭과 갈 곳을 먼저 보인다 ([9bd1abc](https://github.com/openmake/openmake_llm/commit/9bd1abcb804f254794c8be9f17220f036ff7cd4c))
+* **web:** 임베딩이 없어 막힌 화면을 키보드와 화면 낭독기로도 알 수 있게 한다 ([14bfae0](https://github.com/openmake/openmake_llm/commit/14bfae00a18a0e21704663eed5fba31f0c398604))
+
+
+### ♻️ 리팩터링
+
+* **models:** 로컬 모델 프로브의 게이트웨이 호출을 따로 둔다 ([28a7d8a](https://github.com/openmake/openmake_llm/commit/28a7d8a7af6a3812d175889c570531e1314d9368))
+
 ## [1.224.0](https://github.com/openmake/openmake_llm/compare/v1.223.0...v1.224.0) (2026-12-25)
 
 
