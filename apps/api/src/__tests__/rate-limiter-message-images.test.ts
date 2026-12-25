@@ -11,17 +11,18 @@ import * as path from 'node:path';
 import express from 'express';
 import request from 'supertest';
 import { resetKeyValueStoreForTests } from '../storage';
-import { RL_CHAT, RL_MESSAGE_IMAGES } from '../config/rate-limits';
+import { RL_CHAT, RL_CHAT_READ, RL_MESSAGE_IMAGES } from '../config/rate-limits';
 
 const { chatLimiter } = require('../middlewares/rate-limiters');
 const { messageImageLimiter, skipMessageImageReads } = require('../middlewares/message-image-limiter');
+const { countChatReadsApart } = require('../middlewares/chat-read-limiter');
 
 const IMAGE = '/api/chat/sessions/s-1/messages/7/images/0';
 
 function makeApp() {
     const app = express();
     app.set('trust proxy', true);
-    app.use('/api/chat', skipMessageImageReads(chatLimiter));
+    app.use('/api/chat', skipMessageImageReads(countChatReadsApart(chatLimiter)));
     app.get('/api/chat/sessions/:sid/messages/:mid/images/:n', messageImageLimiter, (_req, res) => res.json({ ok: true }));
     app.get('/api/chat/sessions', (_req, res) => res.json({ ok: true }));
     app.post('/api/chat', (_req, res) => res.json({ ok: true }));
@@ -55,7 +56,7 @@ describe('메시지 첨부 이미지 레이트 리밋(225)', () => {
 
     test('앱 미들웨어 설정이 채팅 리미터를 이 앞단으로 감싼다', () => {
         const src = readFileSync(path.join(__dirname, '../middlewares/setup.ts'), 'utf8');
-        expect(src).toContain("app.use('/api/chat', skipMessageImageReads(chatLimiter));");
+        expect(src).toContain("app.use('/api/chat', skipMessageImageReads(countChatReadsApart(chatLimiter)));");
         expect(src).not.toContain("app.use('/api/chat', chatLimiter);");
         const route = readFileSync(path.join(__dirname, '../routes/chat-message-images.routes.ts'), 'utf8');
         expect(route).toMatch(/\.get\('\/:sessionId\/messages\/:messageId\/images\/:index', messageImageLimiter,/);
@@ -70,10 +71,32 @@ describe('메시지 첨부 이미지 레이트 리밋(225)', () => {
         expect((await request(app).get(`${IMAGE}?anonSessionId=a`).set('X-Forwarded-For', ip)).status).toBe(200);
     });
 
-    test('이미지가 아닌 세션 조회(GET)는 종전처럼 채팅 예산으로 센다', async () => {
+    test('대화 목록을 채팅 예산보다 많이 읽어도 전송은 막히지 않는다', async () => {
         const app = makeApp();
         const ip = '203.0.113.34';
-        for (let i = 0; i < RL_CHAT.ipLimit + 2; i++) await request(app).get('/api/chat/sessions').set('X-Forwarded-For', ip);
+        for (let i = 0; i < RL_CHAT.ipLimit + 2; i++) {
+            expect((await request(app).get('/api/chat/sessions').set('X-Forwarded-For', ip)).status).toBe(200);
+            expect((await request(app).head('/api/chat/sessions').set('X-Forwarded-For', ip)).status).toBe(200);
+        }
+        expect((await request(app).post('/api/chat').set('X-Forwarded-For', ip).send({})).status).toBe(200);
+    });
+
+    test('읽기에도 한도가 있고, 전송을 다 써도 목록은 읽는다', async () => {
+        const app = makeApp();
+        const ip = '203.0.113.36';
+        for (let i = 0; i < RL_CHAT.ipLimit + 2; i++) await request(app).post('/api/chat').set('X-Forwarded-For', ip).send({});
+        expect((await request(app).post('/api/chat').set('X-Forwarded-For', ip).send({})).status).toBe(429);
+        for (let i = 0; i < RL_CHAT_READ.ipLimit; i++) {
+            expect((await request(app).get('/api/chat/sessions').set('X-Forwarded-For', ip)).status).toBe(200);
+        }
         expect((await request(app).get('/api/chat/sessions').set('X-Forwarded-For', ip)).status).toBe(429);
+    });
+
+    test('이름 바꾸기·삭제 같은 쓰기는 종전대로 전송과 함께 센다', async () => {
+        const app = makeApp();
+        app.delete('/api/chat/sessions/:sid', (_req, res) => res.json({ ok: true }));
+        const ip = '203.0.113.37';
+        for (let i = 0; i < RL_CHAT.ipLimit + 2; i++) await request(app).delete('/api/chat/sessions/s-1').set('X-Forwarded-For', ip);
+        expect((await request(app).post('/api/chat').set('X-Forwarded-For', ip).send({})).status).toBe(429);
     });
 });
