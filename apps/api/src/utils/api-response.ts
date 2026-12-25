@@ -1,3 +1,4 @@
+import type { ApiErrorReason, ApiErrorReasonDetails } from '@openmake/shared-types';
 import { objectParticle } from './korean-particle';
 /**
  * ============================================================
@@ -120,6 +121,9 @@ export function error(
     return response;
 }
 
+/** 까닭의 코드와 값 — 오류 응답의 details 로 싣는다. 화면이 글 대신 이것으로 제 언어의 안내를 만든다(목록은 shared-types 의 api-errors) */
+export const because = (reason: ApiErrorReason, values: Omit<ApiErrorReasonDetails, 'reason'> = {}): ApiErrorReasonDetails => ({ reason, ...values });
+
 // ===== HTTP Status Code Helpers =====
 
 /** 400 Bad Request */
@@ -127,14 +131,14 @@ export function badRequest(message: string, details?: unknown): ApiErrorResponse
     return error(ErrorCodes.BAD_REQUEST, message, details);
 }
 
-/** 401 Unauthorized */
-export function unauthorized(message = '인증이 필요합니다'): ApiErrorResponse {
-    return error(ErrorCodes.UNAUTHORIZED, message);
+/** 401 Unauthorized — 문구를 주지 않으면 "로그인하지 않았다" 이고 그 코드를 함께 싣는다 */
+export function unauthorized(message?: string, details?: ApiErrorReasonDetails): ApiErrorResponse {
+    return error(ErrorCodes.UNAUTHORIZED, message ?? '인증이 필요합니다', details ?? (message === undefined ? because('AUTH_REQUIRED') : undefined));
 }
 
-/** 403 Forbidden */
-export function forbidden(message = '권한이 없습니다'): ApiErrorResponse {
-    return error(ErrorCodes.FORBIDDEN, message);
+/** 403 Forbidden — 문구를 주지 않으면 "권한이 없다" 이고 그 코드를 함께 싣는다 */
+export function forbidden(message?: string, details?: ApiErrorReasonDetails): ApiErrorResponse {
+    return error(ErrorCodes.FORBIDDEN, message ?? '권한이 없습니다', details ?? (message === undefined ? because('ACCESS_DENIED') : undefined));
 }
 
 /** 404 Not Found */
@@ -147,8 +151,8 @@ export function forbidden(message = '권한이 없습니다'): ApiErrorResponse 
  * 사용자에게 그대로 나갔다(2026-09-13 라이브 점검). 이미 문장이면 그대로 쓰고,
  * 명사일 때만 한국어 조사(받침 유무)에 맞춰 붙인다.
  */
-export function notFound(resource = '리소스'): ApiErrorResponse {
-    return error(ErrorCodes.NOT_FOUND, notFoundMessage(resource));
+export function notFound(resource = '리소스', details?: ApiErrorReasonDetails): ApiErrorResponse {
+    return error(ErrorCodes.NOT_FOUND, notFoundMessage(resource), details);
 }
 
 /** PURE: notFound 메시지 조립 — 문장/서술은 그대로, 명사는 조사 교정 후 접미. */
@@ -167,8 +171,8 @@ export function notFoundMessage(resource: string): string {
 }
 
 /** 409 Conflict */
-export function conflict(message: string): ApiErrorResponse {
-    return error(ErrorCodes.CONFLICT, message);
+export function conflict(message: string, details?: ApiErrorReasonDetails): ApiErrorResponse {
+    return error(ErrorCodes.CONFLICT, message, details);
 }
 
 /** 422 Validation Error */
@@ -177,8 +181,8 @@ export function validationError(message: string, details?: unknown): ApiErrorRes
 }
 
 /** 429 Rate Limited */
-export function rateLimited(message = '요청이 너무 많습니다. 잠시 후 다시 시도하세요.'): ApiErrorResponse {
-    return error(ErrorCodes.RATE_LIMITED, message);
+export function rateLimited(message = '요청이 너무 많습니다. 잠시 후 다시 시도하세요.', details?: ApiErrorReasonDetails): ApiErrorResponse {
+    return error(ErrorCodes.RATE_LIMITED, message, details);
 }
 
 /** 500 Internal Error */

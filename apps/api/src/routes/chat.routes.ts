@@ -84,7 +84,7 @@ router.post('/', optionalApiKey, requireChatScope, optionalAuth, chatRateLimiter
     // 인증 확인 (ChatRequestHandler로 통합)
     const userContext = ChatRequestHandler.resolveUserContextFromRequest(req);
     if (!userContext) {
-        res.status(401).json(unauthorized('인증이 필요합니다'));
+        res.status(401).json(unauthorized());
         return;
     }
 
@@ -185,7 +185,7 @@ router.post('/stream', optionalApiKey, requireChatScope, optionalAuth, chatRateL
     // 인증 확인 (ChatRequestHandler로 통합)
     const userContext = ChatRequestHandler.resolveUserContextFromRequest(req);
     if (!userContext) {
-        res.status(401).json(unauthorized('인증이 필요합니다'));
+        res.status(401).json(unauthorized());
         return;
     }
 
@@ -308,7 +308,7 @@ router.post('/structured', optionalApiKey, requireChatScope, optionalAuth, chatR
 
     const userContext = ChatRequestHandler.resolveUserContextFromRequest(req);
     if (!userContext) {
-        res.status(401).json(unauthorized('인증이 필요합니다'));
+        res.status(401).json(unauthorized());
         return;
     }
 

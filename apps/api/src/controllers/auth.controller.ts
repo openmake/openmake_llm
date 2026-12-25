@@ -8,6 +8,7 @@
  */
 
 import { Request, Response, Router } from 'express';
+import type { ApiErrorReason } from '@openmake/shared-types';
 import { getAuthService } from '../services/AuthService';
 import { getUserManager } from '../data/user-manager';
 import { requireAuth, optionalAuth, extractToken, blacklistToken, verifySignatureIgnoringExpiry, setTokenCookie, clearTokenCookie, setRefreshTokenCookie, generateRefreshToken, generateToken, verifyRefreshToken, removeSessionFromMap } from '../auth';
@@ -31,6 +32,9 @@ import { auditLoginSucceeded } from './auth-login-audit';
 export { stopOAuthCleanup } from './auth-oauth.controller';
 
 const log = createLogger('AuthController');
+
+/** 비밀번호 변경에서 본인 확인이 안 된 까닭 — 401 로 답한다(나머지는 400) */
+const CURRENT_PASSWORD_REASONS: ReadonlySet<ApiErrorReason | undefined> = new Set<ApiErrorReason>(['CURRENT_PASSWORD_INCORRECT', 'PASSWORDS_REQUIRED']);
 
 /**
  * 인증 관련 API 컨트롤러
@@ -94,11 +98,11 @@ class AuthController {
             });
 
             if (!result.success) {
-                const isConflict = result.error?.includes('이미 등록된');
+                const isConflict = result.errorDetails?.reason === 'EMAIL_ALREADY_REGISTERED';
                 res.status(isConflict ? 409 : 400).json(
                     isConflict
-                        ? conflict(result.error || '이미 등록된 사용자입니다')
-                        : badRequest(result.error || '회원가입 요청이 올바르지 않습니다')
+                        ? conflict(result.error || '이미 등록된 사용자입니다', result.errorDetails)
+                        : badRequest(result.error || '회원가입 요청이 올바르지 않습니다', result.errorDetails)
                 );
                 return;
             }
@@ -156,7 +160,7 @@ class AuthController {
                         });
                     } catch (e) { log.warn('[audit] login.failed 기록 실패:', e); }
                 })();
-                res.status(401).json(unauthorized(result.error || '로그인에 실패했습니다'));
+                res.status(401).json(unauthorized(result.error || '로그인에 실패했습니다', result.errorDetails));
                 return;
             }
 
@@ -247,7 +251,7 @@ class AuthController {
         //  - 토큰이 있었으나 user 없음 = 만료/무효 → 401 (ApiClient refresh 흐름으로 세션 복구 유도)
         const hadToken = !!(req.cookies?.[AUTH_COOKIES.ACCESS] || req.headers.authorization);
         if (hadToken) {
-            res.status(401).json(unauthorized('인증이 필요합니다'));
+            res.status(401).json(unauthorized());
             return;
         }
         res.json(success({ user: null }));
@@ -286,11 +290,11 @@ class AuthController {
             });
 
             if (!result.success) {
-                const isAuthFail = result.error?.includes('현재 비밀번호');
+                const isAuthFail = CURRENT_PASSWORD_REASONS.has(result.errorDetails?.reason);
                 res.status(isAuthFail ? 401 : 400).json(
                     isAuthFail
-                        ? unauthorized(result.error || '현재 비밀번호가 일치하지 않습니다')
-                        : badRequest(result.error || '비밀번호 변경 요청이 올바르지 않습니다')
+                        ? unauthorized(result.error || '현재 비밀번호가 일치하지 않습니다', result.errorDetails)
+                        : badRequest(result.error || '비밀번호 변경 요청이 올바르지 않습니다', result.errorDetails)
                 );
                 return;
             }

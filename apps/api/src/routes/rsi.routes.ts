@@ -27,7 +27,7 @@ import { acceptClientEvidence, clientEvidenceSchema, clientName, type ClientEvid
 import { rsiConflict } from '../rsi/conflict';
 import { CLIENT_SURFACES } from '../rsi/client-limits';
 import { clearGuidanceCache, resolveGuidance } from '../rsi/guidance';
-import { success } from '../utils/api-response';
+import { because, success } from '../utils/api-response';
 import { AppError, asyncHandler } from '../utils/error-handler';
 
 const guidanceQuerySchema = z.object({
@@ -39,7 +39,7 @@ const guidanceQuerySchema = z.object({
 
 function requesterId(req: Request): string {
     const id = req.user?.id;
-    if (id === undefined || id === null) throw new AppError('인증이 필요합니다', 401);
+    if (id === undefined || id === null) throw new AppError('인증이 필요합니다', 401, true, undefined, because('AUTH_REQUIRED'));
     return String(id);
 }
 

@@ -15,7 +15,7 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireAdmin } from '../auth/middleware';
 import { asyncHandler, AuthorizationError } from '../utils/error-handler';
-import { success, badRequest, notFound } from '../utils/api-response';
+import { because, success, badRequest, notFound } from '../utils/api-response';
 import { getPool } from '../data/models/unified-database';
 import { OrganizationRepository } from '../data/repositories/organization-repository';
 import { OrganizationPolicyRepository } from '../data/repositories/organization-policy-repository';
@@ -53,13 +53,13 @@ function attach(router: Router, prefix: string, gate: 'admin' | 'org'): void {
     const guard = gate === 'admin' ? [requireAuth, requireAdmin] : [requireAuth];
 
     router.get(`${prefix}/:id/policies`, ...guard, asyncHandler(async (req: Request, res: Response) => {
-        if (!(await orgRepo().get(req.params.id))) return res.status(404).json(notFound('조직을 찾을 수 없습니다.'));
+        if (!(await orgRepo().get(req.params.id))) return res.status(404).json(notFound('조직을 찾을 수 없습니다.', because('ORGANIZATION_NOT_FOUND')));
         if (gate === 'org') await assertOrgAdmin(req, req.params.id);
         res.json(success({ policies: await policyRepo().list(req.params.id), keys: Object.keys(ORG_POLICY_SCHEMAS) }));
     }));
 
     router.get(`${prefix}/:id/policies/history`, ...guard, asyncHandler(async (req: Request, res: Response) => {
-        if (!(await orgRepo().get(req.params.id))) return res.status(404).json(notFound('조직을 찾을 수 없습니다.'));
+        if (!(await orgRepo().get(req.params.id))) return res.status(404).json(notFound('조직을 찾을 수 없습니다.', because('ORGANIZATION_NOT_FOUND')));
         if (gate === 'org') await assertOrgAdmin(req, req.params.id);
         const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? String(PAGINATION.ADMIN_DEFAULT_LIMIT)), 10) || PAGINATION.ADMIN_DEFAULT_LIMIT, 1), PAGINATION.ADMIN_MAX_LIMIT);
         res.json(success({ history: await historyRepo().listOrgPolicies(req.params.id, limit) }));
@@ -68,7 +68,7 @@ function attach(router: Router, prefix: string, gate: 'admin' | 'org'): void {
     router.put(`${prefix}/:id/policies/:key`, ...guard, asyncHandler(async (req: Request, res: Response) => {
         const { id, key } = req.params;
         if (!isOrgPolicyKey(key)) return res.status(400).json(badRequest(`허용되지 않은 정책 키: ${key}`));
-        if (!(await orgRepo().get(id))) return res.status(404).json(notFound('조직을 찾을 수 없습니다.'));
+        if (!(await orgRepo().get(id))) return res.status(404).json(notFound('조직을 찾을 수 없습니다.', because('ORGANIZATION_NOT_FOUND')));
         if (gate === 'org') await assertOrgAdmin(req, id);
         const body = putSchema.safeParse(req.body);
         const parsed = body.success ? ORG_POLICY_SCHEMAS[key].safeParse(body.data.value) : null;
