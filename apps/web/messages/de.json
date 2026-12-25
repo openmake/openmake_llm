@@ -243,10 +243,9 @@
     "password": {
       "current": "Aktuelles Passwort",
       "new": "Neues Passwort",
-      "newHint": "8 Zeichen oder mehr, davon mindestens ein Großbuchstabe, ein Kleinbuchstabe, eine Ziffer und ein Sonderzeichen",
+      "newHint": "8 Zeichen oder mehr, davon mindestens ein Großbuchstabe (A–Z), ein Kleinbuchstabe (a–z), eine Ziffer und ein Sonderzeichen. Als Sonderzeichen zählen: {symbols}",
       "confirm": "Neues Passwort bestätigen",
       "mismatch": "Die neuen Passwörter stimmen nicht überein.",
-      "tooShort": "Das neue Passwort muss mindestens 8 Zeichen lang sein.",
       "changed": "Passwort geändert.",
       "changeFailed": "Passwort konnte nicht geändert werden.",
       "verifyHint": "Für dieses Konto lässt sich kein nutzbares Passwort bestätigen. Sie haben sich über ein soziales Konto registriert, oder Ihr altes Passwort wurde aus Sicherheitsgründen entfernt. Bestätigen Sie Ihre Identität über die Anmeldung mit einem sozialen Konto, um ein neues Passwort festzulegen.",

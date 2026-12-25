@@ -110,7 +110,7 @@ test('범위 안내는 다섯 언어 모두 같은 이름과 보기를 적는다
     for (const hint of [model, codeAgentModel]) for (const part of ['qwen3', 'qwen3.6-35b', 'latest']) assert.ok(hint.includes(part), hint);
     for (const part of ['/api/v1/models', 'local-llm:', '0.10.0']) assert.ok(codeAgentModel.includes(part), codeAgentModel);
     assert.match(codeAgent, /build.*plan/);
-    assert.ok(!/build|plan\b/.test(agent), agent);
+    assert.ok(!/\b(build|plan)\b/.test(agent), agent);
   }
 });
 

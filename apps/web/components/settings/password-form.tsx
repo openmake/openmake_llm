@@ -13,6 +13,8 @@ import { Button, Input } from "@/components/ui/primitives";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { fieldChange, NO_FORM_ERRORS, useFormErrors, type FormErrors, type FormShape } from "@/lib/form-errors";
 import { loginHref } from "@/lib/login-return";
+import { missingPasswordRules, PASSWORD_MIN_LENGTH, PASSWORD_SYMBOLS } from "@/lib/password-rules";
+import { useServerText } from "@/lib/server-error-text";
 import { cn } from "@/lib/utils";
 
 /** 서버가 알려 주는 본인 확인 수단(GET /api/auth/password) — 보일 칸을 고르는 데만 쓴다. 허용 판정은 저장할 때 서버가 다시 한다 */
@@ -24,7 +26,6 @@ interface PasswordOptions {
 const OPTIONS_KEY = ["auth", "password-options"];
 const PASSWORD_PATH = "/api/auth/password";
 const RETURN_PATH = "/settings?tab=security";
-const MIN_LENGTH = 8;
 
 type Field = "currentPassword" | "newPassword";
 const FORM: FormShape<Field> = {
@@ -48,6 +49,7 @@ const REFUSALS: Record<string, { options: PasswordOptions; message: "verifyExpir
 export function PasswordForm() {
   const t = useTranslations("settings");
   const formErrors = useFormErrors(FORM);
+  const serverText = useServerText();
   const errorId = useId();
   const queryClient = useQueryClient();
   const { data: options, isPending } = useQuery({
@@ -80,8 +82,11 @@ export function PasswordForm() {
       setMessage({ text: t("password.mismatch"), ok: false });
       return;
     }
-    if (newPassword.length < MIN_LENGTH) {
-      setMessage({ text: t("password.tooShort"), ok: false });
+    const rules = missingPasswordRules(newPassword);
+    if (rules.length > 0) {
+      // 서버가 같은 까닭으로 거절할 때의 문구를 그대로 쓴다
+      setErrors({ banner: null, fields: { newPassword: serverText({ code: "PASSWORD_POLICY", message: "", params: { rules, minLength: PASSWORD_MIN_LENGTH } }) } });
+      setMessage(null);
       return;
     }
     setSaving(true);
@@ -160,7 +165,7 @@ export function PasswordForm() {
           ) : (
             <p className="border-b border-border py-3.5 text-[13px] leading-[1.45] text-muted">{t("password.verified")}</p>
           )}
-          <FieldRow title={t("password.new")} description={t("password.newHint")} headingLevel={4}>
+          <FieldRow title={t("password.new")} description={t("password.newHint", { symbols: PASSWORD_SYMBOLS })} descriptionId={`${errorId}-new-hint`} headingLevel={4}>
             <Input
               type="password"
               autoComplete="new-password"
@@ -169,7 +174,7 @@ export function PasswordForm() {
               onChange={change("newPassword", setNewPassword)}
               placeholder="••••••••"
               aria-invalid={fieldErrors.newPassword ? true : undefined}
-              aria-describedby={fieldErrors.newPassword ? `${errorId}-new` : undefined}
+              aria-describedby={`${fieldErrors.newPassword ? `${errorId}-new ` : ""}${errorId}-new-hint`}
             />
             <FieldError id={`${errorId}-new`}>{fieldErrors.newPassword}</FieldError>
           </FieldRow>
