@@ -245,7 +245,7 @@ export function AgentTasksListScreen() {
                     onClick={() => setFilter(f)}
                     className={cn(
                       "inline-flex h-8 items-center gap-1.5 rounded-pill border px-3 text-xs font-medium transition",
-                      filter === f ? "border-accent bg-accent-soft text-accent" : "border-border bg-surface text-fg-2 hover:bg-surface-2",
+                      filter === f ? "border-accent! bg-accent-soft text-accent" : "border-border bg-surface text-fg-2 hover:bg-surface-2",
                     )}
                   >
                     {t(`page.filter.${f}`)}

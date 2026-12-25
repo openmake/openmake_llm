@@ -102,7 +102,7 @@ export function DictationButton({ dictation }: { dictation: Dictation }) {
         title={listening ? t("stopHint") : t("label")}
         className={cn(
           "grid h-8 w-8 shrink-0 place-items-center rounded-full transition pointer-coarse:h-11 pointer-coarse:w-11",
-          listening ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-fg",
+          listening ? "bg-accent-soft text-accent ring-1 ring-inset ring-accent" : "text-muted hover:bg-surface-2 hover:text-fg",
         )}
       >
         <Mic className={cn("h-4 w-4", listening && "motion-safe:animate-pulse")} aria-hidden />

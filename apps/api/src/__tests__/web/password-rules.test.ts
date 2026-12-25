@@ -24,6 +24,8 @@ const server = (password: string): PasswordRule[] => {
 };
 
 it('글자마다 서버와 같게 센다', () => {
+    // 서버에 규칙이 늘면 화면에도 더한다 — 여기 적은 글자와 길이만으로는 새 규칙을 알아채지 못한다
+    expect(Object.keys(PASSWORD_POLICY).sort()).toEqual(['DIGIT', 'LOWERCASE', 'MIN_LENGTH', 'SPECIAL', 'UPPERCASE']);
     const wrong: string[] = [];
     for (let code = 0; code <= 0xffff; code += 1) {
         const char = String.fromCharCode(code);

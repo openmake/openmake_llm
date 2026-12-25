@@ -27,6 +27,8 @@ afterAll(() => setGuidanceSource());
 describe('범위', () => {
     it.each([
         ['qwen3', 'local-llm:qwen3-35b', true], ['qwen3', 'local-llm:qwen35', false], ['Qwen3.6', 'qwen3.6:35b', true], ['3.6', 'qwen3.6', false],
+        // 화면의 범위 안내가 드는 보기 — 에이전트 작업의 모델 이름에는 제공자가 붙지 않는다
+        ['openrouter', 'openrouter/auto', true], ['openrouter', 'qwen/qwen3.6-35b:free', false],
         ['claude-opus', 'openrouter:anthropic/claude-opus-5', true], ['local-llm:qwen3-35b', 'local-llm:qwen3-35b', true], ['opus', 'claude-opus-5', false],
     ])('모델 범위 %s 과 모델 %s → %s', (scope, model, want) => {
         expect(modelInScope(scope, model)).toBe(want);

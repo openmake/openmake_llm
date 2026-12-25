@@ -6,6 +6,7 @@
  * - 로고 보조색은 `[data-brand="off"]` 로 Instrument 강조색 · 보조색으로 바뀐다.
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -191,13 +192,77 @@ function contrast(a: number[], b: number[]): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
+const SURFACES = ['--bg', '--surface', '--surface-2', '--surface-3'];
+const THEMES = () => [['밝음', root], ['어둠', vars('[data-theme="dark"]')]] as const;
+
+test('고른 글은 두 테마의 어느 바탕에서나 3 이상으로 갈리고, 링크까지 모든 글자가 4.5 이상으로 읽힌다', () => {
+  // 글자색을 함께 정해야 강조색 링크가 강조색 채움에 묻히지 않는다
+  assert.match(css, /::selection \{\s*background: var\(--accent\);\s*color: var\(--accent-fg\);\s*\}/);
+  assert.match(css, /\.bg-accent::selection,\s*\.bg-accent \*::selection \{\s*background: var\(--accent-fg\);\s*color: var\(--accent\);\s*\}/);
+  for (const [name, theme] of THEMES()) {
+    const picked = painted(theme.get('--accent')!);
+    for (const under of [...SURFACES, '--accent-soft']) {
+      const fill = contrast(picked, painted(theme.get(under)!));
+      assert.ok(fill >= 3, `${name} ${under} 위 선택 ${fill.toFixed(2)}`);
+    }
+    const read = contrast(painted(theme.get('--accent-fg')!), picked);
+    assert.ok(read >= 4.5, `${name} 고른 글자 ${read.toFixed(2)}`);
+  }
+});
+
+/** 화면 소스의 글 — [경로, 내용] */
+const screens = execFileSync('git', ['ls-files', '--', 'apps/web/*.tsx'], { cwd: ROOT, encoding: 'utf8' }).trim().split('\n')
+  .map((path) => [path, readFileSync(join(ROOT, path), 'utf8')] as const);
+
+test('선택·눌림은 옅은 채움에만 기대지 않는다 — 어느 바탕에서나 3 이상으로 갈리는 강조색 테두리나 고리를 두른다', () => {
+  // 옅은 채움은 바탕에 따라 1.02 까지 떨어진다. 조건에 따라 붙는 채움(`? "…"` · `&& "…"`)이 고른 상태다. 옅기를 낮춘 채움(/40)과 hover 는 아니다.
+  // 테두리는 `!` 가 있어야 칠해진다: globals.css 의 레이어 밖 `* { border-color }` 가 레이어 안의 테두리 색 유틸리티를 모두 덮는다(고리는 그림자라 덮이지 않는다)
+  assert.match(css, /\n\* \{\s*border-color: var\(--border\);\s*\}/);
+  let states = 0;
+  const alphas = new Set<number>();
+  for (const [path, source] of screens) {
+    for (const [, classes] of source.matchAll(/(?:\?|&&)\s*"([^"]*)"/g)) {
+      if (!/(?:^|\s)(?:max-sm:)?bg-(?:accent-soft(?=\s|$)|\[[^\]]*--accent-soft)/.test(classes)) continue;
+      states++;
+      const line = /(?:^|\s)(?:max-sm:)?(?:border-accent!|ring-accent(?:\/(\d+))?)(?=\s|$)/.exec(classes);
+      assert.ok(line, `${path}: ${classes}`);
+      alphas.add(Number(line[1] ?? 100) / 100);
+    }
+  }
+  // 상태가 아닌 배지·칩도 마찬가지다 — 옅은 채움 옆의 테두리가 덮이면 칠해지지 않는 선을 적어 둔 것이 된다
+  for (const [path, source] of screens) for (const [, classes] of source.matchAll(/["`]([^"`]*)["`]/g)) {
+    if (/(?:^|\s)bg-accent-soft(?=\s|$)/.test(classes)) assert.ok(!/(?:^|\s)border-accent(?=\s|$)/.test(classes), `${path}: ${classes}`);
+  }
+  assert.ok(states >= 18, `고른 상태를 ${states}곳만 찾았다`);
+  for (const source of screens) for (const [, alpha] of source[1].matchAll(/rounded-t bg-accent\/(\d+)/g)) alphas.add(Number(alpha) / 100);
+  for (const [name, theme] of THEMES()) for (const under of SURFACES) for (const alpha of alphas) {
+    const base = painted(theme.get(under)!);
+    const line = painted(theme.get('--accent')!).map((c, i) => c * alpha + base[i]! * (1 - alpha));
+    assert.ok(contrast(line, base) >= 3, `${name} ${under} 위 강조 ${alpha} ${contrast(line, base).toFixed(2)}`);
+  }
+});
+
+test('막대그래프는 옅은 채움으로 그리지 않는다', () => {
+  for (const [path, source] of screens) assert.ok(!/rounded-t bg-accent-soft/.test(source), path);
+});
+
+test('누른 강조 단추의 글자는 4.5 이상으로 갈리고, 그 색은 글자에 쓰지 않는다 — 옅은 바탕 위에서는 3.74 다', () => {
+  for (const [name, theme] of THEMES()) {
+    const pressed = contrast(painted(theme.get('--accent-fg')!), painted(theme.get('--accent-press')!));
+    assert.ok(pressed >= 4.5, `${name} ${pressed.toFixed(2)}`);
+  }
+  for (const [path, source] of screens) assert.ok(!/text-accent-press/.test(source), path);
+});
+
 test('위험 단추와 강조 배지의 글자는 두 테마 모두 바탕과 4.5 이상으로 갈린다', () => {
   for (const [name, theme] of [['밝음', root], ['어둠', vars('[data-theme="dark"]')]] as const) {
     const color = (token: string, under?: number[]) => painted(theme.get(token)!, under);
     const button = contrast(color('--danger-fg'), color('--danger'));
-    const badge = contrast(color('--accent'), color('--accent-soft', color('--surface')));
     assert.ok(button >= 4.5, `${name} 위험 단추 ${button.toFixed(2)}`);
-    assert.ok(badge >= 4.5, `${name} 강조 배지 ${badge.toFixed(2)}`);
+    for (const under of ['--surface', '--surface-2', '--surface-3']) {
+      const badge = contrast(color('--accent'), color('--accent-soft', color(under)));
+      assert.ok(badge >= 4.5, `${name} ${under} 위 강조 배지 ${badge.toFixed(2)}`);
+    }
   }
   assert.match(css, /--color-danger-fg: var\(--danger-fg\);/);
   assert.match(readFileSync(join(ROOT, 'apps/web/components/ui/primitives.tsx'), 'utf8'), /danger: "bg-danger text-danger-fg /);

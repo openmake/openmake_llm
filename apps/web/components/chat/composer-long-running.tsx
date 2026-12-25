@@ -35,7 +35,7 @@ export function LongRunningToggle({ defaults, on, onChange }: {
         onClick={() => onChange(!on)}
         className={cn(
           "min-h-8 max-w-full truncate rounded-md border px-2 text-xs pointer-coarse:min-h-11",
-          on ? "border-accent bg-accent-soft text-accent" : "border-border bg-surface-2 text-fg-2",
+          on ? "border-accent! bg-accent-soft text-accent" : "border-border bg-surface-2 text-fg-2",
         )}
       >
         {on ? t("on") : t("off")}

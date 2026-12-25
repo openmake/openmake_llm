@@ -359,7 +359,7 @@ export function ResearchPage() {
                       className={cn(
                         "group relative flex items-stretch rounded-md border transition",
                         s.id === activeSession?.id
-                          ? "border-accent bg-accent-soft"
+                          ? "border-accent! bg-accent-soft"
                           : "border-border bg-surface-2 hover:bg-surface-3",
                       )}
                     >
@@ -414,7 +414,7 @@ export function ResearchPage() {
                         className={cn(
                           "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
                           stage.status === "done" && "bg-success-soft text-success",
-                          stage.status === "running" && "bg-accent-soft text-accent",
+                          stage.status === "running" && "bg-accent-soft text-accent ring-1 ring-inset ring-accent",
                           stage.status === "pending" && "bg-surface-2 text-faint",
                         )}
                         title={t(stage.descKey)}

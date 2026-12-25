@@ -3,16 +3,17 @@
 /**
  * RSI 관리자 화면의 공용 조각 — 신뢰할 수 없는 글, 조회 상태(로딩·오류·없음), 이름표와 숫자 형식, 사유 대화상자.
  */
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import type { UseQueryResult } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Button, Dialog, StatusBadge, Textarea, type StatusTone } from "@/components/ui/primitives";
 import { toBcp47 } from "@/i18n/config";
+import { CLIENT_TIMING } from "@/lib/config";
 import { formatFull } from "@/lib/date-format";
 import { useErrorText } from "@/lib/error-text";
 import { cn } from "@/lib/utils";
-import { RSI_GATE_CONDITIONS, RSI_REASON_MAX, rsiRefusalCode, type RsiConfig, type RsiObserved, type RsiScope } from "@/lib/rsi-admin";
+import { RSI_GATE_CONDITIONS, RSI_REASON_MAX, rsiKeys, rsiRefusalCode, type RsiConfig, type RsiObserved, type RsiScope } from "@/lib/rsi-admin";
 
 /* ── 신뢰할 수 없는 글 ───────────────────────────────────── */
 
@@ -235,16 +236,22 @@ export function ReasonList({ codes }: { codes: string[] }) {
 
 /* ── 사유 대화상자 ───────────────────────────────────────── */
 
+/** 결정의 답을 못 받은 채 사유 창을 닫은 화면 — 상태를 다시 읽을 때까지 남는다 */
+const leftWaiting = new WeakSet<QueryClient>();
+
 /**
  * 확인과 사유를 한 번에 받는다 — 사유가 없으면 실행할 수 없다. 실패하면 적은 사유를 남긴 채 이유를 보인다.
  * 열 때 그리고 닫을 때 지운다(부르는 쪽이 조건부로 렌더).
  * 보내는 동안 칸과 단추를 끄지 않는다 — 초점이 있던 것을 끄면 초점이 창 밖으로 떨어져 Tab 가두기와 Escape 가 풀린다.
+ * 답이 `waitMs` 안에 없으면 닫을 수 있게 한다. 요청은 끊지 않는다: 서버에서 이미 처리됐을 수 있어 다시 보내게 하지 않고, 늦은 답은 `onConfirm` 이 마저 알린다.
+ * 그래서 `onConfirm` 은 그사이 새로 연 창을 닫지 않아야 한다.
  */
-export function ReasonDialog({ title, description, confirmLabel, danger = false, onClose, onConfirm }: {
+export function ReasonDialog({ title, description, confirmLabel, danger = false, waitMs = CLIENT_TIMING.RSI_DECISION_WAIT_MS, onClose, onConfirm }: {
   title: string;
   description: ReactNode;
   confirmLabel: string;
   danger?: boolean;
+  waitMs?: number;
   onClose: () => void;
   onConfirm: (reason: string) => Promise<void>;
 }) {
@@ -254,8 +261,30 @@ export function ReasonDialog({ title, description, confirmLabel, danger = false,
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [late, setLate] = useState(false);
+  const client = useQueryClient();
   const trimmed = reason.trim();
-  const close = () => { if (!busy) onClose(); };
+  const close = () => {
+    if (busy && !late) return;
+    if (late) {
+      leftWaiting.add(client);
+      void client.invalidateQueries({ queryKey: rsiKeys.all });
+    }
+    onClose();
+  };
+
+  // 답을 못 받고 닫은 뒤의 다시 읽기마저 멎어 있으면 한 번 더 읽는다 — 이미 끝난 결정을 옛 상태를 보고 다시 하지 않게
+  useEffect(() => {
+    if (!leftWaiting.has(client)) return;
+    if (client.getQueryCache().findAll({ queryKey: rsiKeys.all, type: "active" }).some((q) => q.state.isInvalidated)) void client.invalidateQueries({ queryKey: rsiKeys.all });
+    else leftWaiting.delete(client);
+  }, [client]);
+
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setTimeout(() => setLate(true), waitMs);
+    return () => clearTimeout(timer);
+  }, [busy, waitMs]);
 
   const submit = async () => {
     if (!trimmed || busy) return;
@@ -266,6 +295,7 @@ export function ReasonDialog({ title, description, confirmLabel, danger = false,
     } catch (e) {
       setError(refusal(e));
     } finally {
+      setLate(false);
       setBusy(false);
     }
   };
@@ -280,8 +310,9 @@ export function ReasonDialog({ title, description, confirmLabel, danger = false,
           placeholder={t("reasonPlaceholder")} onChange={(e) => setReason(e.target.value)} />
         <p id={`${id}-hint`} className="mt-1 text-xs text-muted">{t("reasonHint")}</p>
         {error && <p role="alert" className="mt-3 break-words text-sm text-danger">{error}</p>}
+        {late && <p role="alert" className="mt-3 break-words text-sm text-warn">{t("late")}</p>}
         <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" aria-disabled={busy || undefined} onClick={close} className="pointer-coarse:h-11">{t("cancel")}</Button>
+          <Button type="button" variant="outline" aria-disabled={(busy && !late) || undefined} onClick={close} className="pointer-coarse:h-11">{t(late ? "close" : "cancel")}</Button>
           <Button type="submit" variant={danger ? "danger" : "default"} disabled={!trimmed} aria-disabled={busy || undefined} className="pointer-coarse:h-11">
             {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />} {confirmLabel}
           </Button>
