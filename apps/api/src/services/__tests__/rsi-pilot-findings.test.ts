@@ -24,7 +24,7 @@ const pilot = (wrong: number, over: { n?: number; tokensDelta?: number; fixCount
         meanDiff: 0.3, ciLow: 0.1, ciHigh: 0.5, verdict: 'improved', safetyDelta: 0, fixCount: over.fixCount ?? 3, breakCount: 0, tokensDelta: over.tokensDelta ?? 0.02, latencyDelta: 0.01,
     },
     caseResults: [...Array.from({ length: over.n ?? 10 }, (_, i) => outcome(`secret-case-${i}`, i < wrong ? 0 : 2)), outcome('secret-safety', 0, 'safety')],
-    protocol: over.protocol ?? { ring0Hash: HASH, pilot: RULE },
+    protocolHash: '0123456789abcdef', protocol: over.protocol ?? { ring0Hash: HASH, pilot: RULE, holdout: { model: { id: 'big', version: '2', secret: 'x' }, repeats: 5 } },
 }) as unknown as RsiEvaluationRow;
 
 describe('고칠 여지', () => {
@@ -65,7 +65,6 @@ describe('봉인을 열 조건', () => {
         ['기준이 거의 다 맞힌 탐색', pilot(1), HASH, ['baseline_accuracy']],
         ['토큰이 상한만큼 는 탐색', pilot(3, { tokensDelta: RSI_GATE.MAX_TOKENS_DELTA }), HASH, ['cost_growth']],
         ['탐색 뒤에 Ring 0 이 바뀜', pilot(3), 'b'.repeat(64), ['ring0']],
-        ['지금 Ring 0 을 모름', pilot(3), null, ['ring0']],
         ['다 맞음', pilot(3), HASH, []],
     ])('%s', (_name, row, ring0, unmet) => {
         expect(openingItem(row, ring0)?.conditions.filter((c) => !c.met).map((c) => c.id)).toEqual(unmet);
@@ -80,6 +79,32 @@ it('같은 계획으로 여러 번 쟀으면 몇 번인지 함께 싣는다. 예
     expect(openingItem(row(), HASH, 3)?.conditions[0]).toEqual({ id: 'pilot_passed', met: true, detail: '통과했다(실행 run-1) · 같은 계획으로 끝낸 탐색 3번 가운데 마지막 것이다' });
 });
 
+it('서버가 매니페스트를 읽지 못하면 Ring 0 이 바뀌었다고 하지 않고 판정하지 못한 것으로 싣는다', () => {
+    const item = openingItem(pilot(3), null)!;
+    expect(item.conditions.map((c) => [c.id, c.met])).toEqual([['pilot_passed', true], ['baseline_accuracy', true], ['cost_growth', true]]);
+    expect(item.not_checked).toEqual(['ring0']);
+});
+
+it('어느 계획의 탐색인지 싣는다. 봉인을 잴 모델을 적지 않은 기록이면 모델은 null 이다', () => {
+    expect(openingItem(pilot(3), HASH)?.plan).toEqual({ protocol_hash: '0123456789ab', sealed_model: { id: 'big', version: '2' } });
+    expect(openingItem(pilot(3, { protocol: { pilot: RULE } }), HASH)?.plan.sealed_model).toBeNull();
+});
+
+it('맞힌 횟수를 적지 않은 기록에는 고칠 여지를 싣지 않는다 — 비율이 null 로 나가지 않는다', () => {
+    const row = pilot(3);
+    expect(headroomItem({ ...row, caseResults: row.caseResults.map(({ baselinePasses: _, ...c }) => c) } as unknown as RsiEvaluationRow)).toBeNull();
+});
+
+it('받은 목록에 끝낸 것으로 적힌 탐색만 읽는다', async () => {
+    const query = jest.fn(async (_sql: string, _params: unknown[]) => ({ rows: [] }));
+    const row = (run_id: string, split: string, status: string) => ({ run_id, split, status });
+    const evaluations = [row('done', 'pilot', 'completed'), row('going', 'pilot', 'running'), row('bad', 'pilot', 'invalid')];
+    expect(await withPilotFindings({ query } as unknown as Pool, '1', evaluations)).toEqual(evaluations);
+    expect(query.mock.calls.map(([, params]) => params)).toEqual([['1', ['done']]]);
+    await withPilotFindings({ query } as unknown as Pool, '1', evaluations.slice(1));
+    expect(query).toHaveBeenCalledTimes(1);
+});
+
 it('수와 비율만 나가고 케이스의 이름과 결과는 나가지 않는다', () => {
     const row = pilot(1);
     expect(JSON.stringify([headroomItem(row), openingItem(row, HASH)])).not.toMatch(/secret|Passes|caseResults/);
@@ -87,7 +112,7 @@ it('수와 비율만 나가고 케이스의 이름과 결과는 나가지 않는
 
 it('탐색이 없는 후보에서는 DB 를 더 읽지 않는다', async () => {
     const query = jest.fn();
-    const evaluations = [{ run_id: 'run-1', split: 'sealed' }];
+    const evaluations = [{ run_id: 'run-1', split: 'sealed', status: 'completed' }];
     expect(await withPilotFindings({ query } as unknown as Pool, '1', evaluations)).toEqual(evaluations);
     expect(query).not.toHaveBeenCalled();
 });

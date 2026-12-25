@@ -154,8 +154,10 @@ export interface RsiEvaluation {
   broken: string[];
   /** 탐색의 고칠 여지 — 끝낸 탐색에만 있다. reason 은 어떤 글도 통과할 수 없었을 때의 까닭 */
   headroom?: { cases: number; fixable_cases: number; baseline_accuracy: number; needed_net_fixes: number; reason: string | null };
-  /** 봉인을 열 조건 — 마지막으로 끝낸 탐색에만 있고, 봉인 평가가 있으면 없다. not_checked 는 서버가 판정하지 못한 조건이다(지금은 늘 빈 목록) */
+  /** 봉인을 열 조건 — 마지막으로 끝낸 탐색에만 있고, 봉인 평가가 있으면 없다. not_checked 는 서버가 판정하지 못해 conditions 에 없는 조건이다 */
   opening?: {
+    /** 어느 계획의 탐색인가 — 해시는 앞 12자다 */
+    plan: { protocol_hash: string; sealed_model: { id: string; version: string } | null };
     conditions: { id: RsiOpeningConditionId; met: boolean; detail: string }[];
     limits: { baseline_accuracy: number; tokens_delta: number; latency_delta: number };
     not_checked: RsiOpeningConditionId[];

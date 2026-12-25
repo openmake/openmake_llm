@@ -85,6 +85,17 @@ describe('검사기 — 경계를 어긴 코드를 잡는다', () => {
         expect(findOutsideHoldoutImporters(root)).toEqual(['routes/leak.ts']);
     });
 
+    test.each(['sealed-cases', 'sealed-dataset', 'case-catalog', 'code-agent-cases', 'staged-evaluation', '../dataset-loader'])('관리자 응답의 셈이 %s 에 닿으면 잡는다 — 셈 파일이 끌어들여도', (module) => {
+        write({
+            [`evaluation/rsi/${module}.ts`]: 'export const open = 1;\n',
+            'evaluation/rsi/headroom.ts': 'export const h = 1;\n',
+            'services/rsi-pilot-findings.ts': "import { h } from '../evaluation/rsi/headroom';\nexport const x = h;\n",
+        });
+        expect(findOutsideHoldoutImporters(root)).toEqual([]);
+        write({ 'evaluation/rsi/headroom.ts': `import './${module}';\nexport const h = 1;\n` });
+        expect(findOutsideHoldoutImporters(root)).toEqual([expect.stringMatching(/^services\/rsi-pilot-findings\.ts → evaluation\/rsi\/headroom\.ts → /)]);
+    });
+
     test('평가 폴더 안의 다른 모듈을 거쳐 봉인 모듈에 닿는 것도 잡고, 지나온 순서를 보여 준다', () => {
         write({
             'evaluation/rsi/pure.ts': 'export const score = 1;\n',

@@ -465,6 +465,13 @@
       "reason": null
     },
     "opening": {
+      "plan": {
+        "protocol_hash": "cccccccccccc",
+        "sealed_model": {
+          "id": "…",
+          "version": "…"
+        }
+      },
       "conditions": [
         {
           "id": "pilot_passed",

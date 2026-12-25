@@ -96,7 +96,7 @@ export function findHoldoutAccess(srcRoot: string): string[] {
 }
 
 /** 봉인 본문을 다루는 모듈 */
-const HOLDOUT_MODULE_RE = /evaluation\/rsi\/(?:sealed-cases|sealed-dataset|case-catalog|code-agent-cases)(?![\w-])/;
+const HOLDOUT_MODULE_RE = /evaluation\/(?:rsi\/(?:sealed-cases|sealed-dataset|case-catalog|code-agent-cases|staged-evaluation)|dataset-loader)(?![\w-])/;
 
 /**
  * 봉인 본문을 다루는 모듈에 닿는, 평가 폴더 밖(테스트 제외)의 코드 — 그 코드를 싣는 서버가 그 모듈도 싣게 된다.
