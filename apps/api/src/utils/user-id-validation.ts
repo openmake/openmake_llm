@@ -12,6 +12,9 @@
  * @module utils/user-id-validation
  */
 
+/** 서버가 내부 작업에 쓰려고 만드는 계정(`UserManager`) — 로그인할 수 없다. 사람 수를 셀 때는 뺀다 */
+export const SYSTEM_USER_ID = 'system';
+
 /**
  * users 테이블에 실제로 존재하는 user_id 인지 type-guard 로 판별.
  *

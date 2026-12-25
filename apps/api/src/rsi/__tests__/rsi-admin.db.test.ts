@@ -696,7 +696,8 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         await mockPool.query(`UPDATE rsi_collection_prefs SET notice_version = notice_version - 1 WHERE user_id = 'u1'`);
         await mockPool.query(`UPDATE users SET is_active = FALSE WHERE id = 'u2'`);
         await mockPool.query(`UPDATE rsi_collection_prefs SET collecting = FALSE WHERE user_id = 'u3'`);
-        // 수집을 끈 사용자도 고지는 보았다
+        await mockPool.query(`INSERT INTO users VALUES ('system', 'system', 'user')`);
+        // 수집을 끈 사용자도 고지는 보았다. 로그인할 수 없는 서버 내부 계정은 세지 않는다
         expect((await read('/metrics')).notice).toEqual({ seen: 2, total_active: 3 });
         await mockPool.query('DELETE FROM rsi_collection_prefs');
         expect((await read('/metrics')).notice).toEqual({ seen: 0, total_active: 3 });

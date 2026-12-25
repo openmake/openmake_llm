@@ -6,6 +6,7 @@ import { EVAL_TASK_KEY_PREFIX } from '../../config/evaluation-run';
 import { RSI_NOTICE_VERSION } from '../../config/rsi';
 import { LIVE_STATUSES } from '../../rsi/candidate-types';
 import type { Observed } from '../../rsi/canary-rules';
+import { SYSTEM_USER_ID } from '../../utils/user-id-validation';
 import { BaseRepository } from './base-repository';
 import type { CycleRow } from './rsi-cycle-repository';
 import type { QueueRow, StageRecord } from './rsi-review-repository';
@@ -101,11 +102,11 @@ export class RsiMetricsRepository extends BaseRepository {
         return (await this.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM rsi_canary_opt_ins')).rows[0]?.n ?? 0;
     }
 
-    /** 지금 판의 고지를 본 사용자 수와 켜져 있는 계정의 수 — 누구인지는 내보내지 않는다 */
+    /** 지금 판의 고지를 본 사용자 수와 켜져 있는 계정의 수(로그인할 수 없는 서버 내부 계정은 뺀다) — 누구인지는 내보내지 않는다 */
     async noticeSeen(): Promise<{ seen: number; total_active: number }> {
         const result = await this.query<{ seen: number; total_active: number }>(
             `SELECT COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM rsi_collection_prefs cp WHERE cp.user_id = u.id AND cp.notice_version >= $1))::int AS seen, COUNT(*)::int AS total_active
-               FROM users u WHERE u.is_active`, [RSI_NOTICE_VERSION]);
+               FROM users u WHERE u.is_active AND u.id <> $2`, [RSI_NOTICE_VERSION, SYSTEM_USER_ID]);
         return result.rows[0] ?? { seen: 0, total_active: 0 };
     }
 
