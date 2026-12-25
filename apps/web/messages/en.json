@@ -4971,6 +4971,7 @@
       "cycleTokens": "Tokens used / budget",
       "cycleStarted": "Started",
       "noticeSeen": "Users who confirmed the notice",
+      "noticeCollecting": "Of those, signal collection on",
       "noticeSeenOf": "{seen} / {total}",
       "selfApproved": "({count} approved by their author)"
     },

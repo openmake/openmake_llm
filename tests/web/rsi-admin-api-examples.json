@@ -446,7 +446,7 @@
       "completed_at": "…"
     },
     "cycle_blocked": null,
-    "notice": { "seen": 3, "total_active": 10 },
+    "notice": { "seen": 3, "collecting": 2, "total_active": 10 },
     "canary": {
       "participants": 4,
       "no_baseline": ["chat"],

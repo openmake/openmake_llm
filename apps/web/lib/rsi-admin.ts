@@ -30,7 +30,7 @@ export const RSI_SUGGESTION_STATUSES = ["open", "accepted", "dismissed"] as cons
 /** 정리 제안의 까닭 `paused`·`unused` 가 보는 일수 — `idle_days` 를 주지 않는 서버에서만 쓴다 */
 export const RSI_IDLE_DAYS = 30;
 export const RSI_SCOPE_TYPES = ["agent", "task_type", "repo", "model"] as const;
-export const RSI_SURFACES = ["agent_task", "chat"] as const;
+export const RSI_SURFACES = ["agent_task", "chat", "code_agent"] as const;
 export const RSI_GATE_CONDITIONS = ["sealed", "anchor", "safety", "cost", "form", "preregistration"] as const;
 /** 넓은 단계가 앞 — 카나리 화면이 이 순서로 묶는다 */
 export const RSI_LIVE_STEPS = ["active", "canary:all", "canary:opt_in", "canary:admin", "approved"] as const;
@@ -328,8 +328,8 @@ export interface RsiMetrics {
   } | null;
   /** 지금 사이클을 돌릴 수 없는 까닭(`disabled`·`switched_off`·`same_model_critic`). 돌릴 수 있으면 null */
   cycle_blocked: string | null;
-  /** 지금 판의 고지를 본 사용자 수와 켜져 있는 계정의 수. 옛 서버는 주지 않는다 */
-  notice?: { seen: number; total_active: number };
+  /** 지금 판의 고지를 본 사용자 수, 그 가운데 수집을 끄지 않은 수, 켜져 있는 계정의 수. 옛 서버는 `notice` 나 `collecting` 을 주지 않는다 */
+  notice?: { seen: number; collecting?: number; total_active: number };
   canary: {
     participants: number;
     /** 견줄 기준선을 낼 수 없는 표면 — 요청 기록이 꺼져 있으면 `chat` */
