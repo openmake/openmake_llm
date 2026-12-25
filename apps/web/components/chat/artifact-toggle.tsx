@@ -21,7 +21,7 @@ export function ArtifactToggle() {
       className={cn(
         // 머리줄 공유 단추와 같은 시안 ghost sm(28 · 13px · 모서리 8, 터치 44) — 눌림(패널 열림)은 강조 바탕
         "inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-element)] px-2.5 text-[13px] font-medium transition-colors pointer-coarse:min-h-11",
-        open ? "bg-accent-soft text-accent" : "text-fg-2 hover:bg-[var(--color-overlay-hover)] hover:text-fg",
+        open ? "bg-accent-soft text-accent ring-1 ring-inset ring-accent" : "text-fg-2 hover:bg-[var(--color-overlay-hover)] hover:text-fg",
       )}
     >
       <PanelRight aria-hidden className="h-[15px] w-[15px]" />

@@ -120,7 +120,7 @@ export function SystemTokenMonitor() {
                       {fmtNum(tokens, locale)}
                     </span>
                     <div
-                      className="w-full rounded-t bg-accent-soft transition group-hover:bg-accent"
+                      className="w-full rounded-t bg-accent/75 transition group-hover:bg-accent"
                       style={{ height: `${pct}%` }}
                     />
                     <span className="font-mono text-[9px] text-faint">

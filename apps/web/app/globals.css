@@ -225,7 +225,7 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   --accent-hover: #6f94ff;
   --accent-press: #4b74ee;
   --accent-fg: #0d0f13;
-  --accent-soft: rgba(91, 132, 255, 0.13); /* 0.14 면 그 위 강조색 글자의 대비가 4.5 에 못 미친다 */
+  --accent-soft: #1b2338; /* 라이트처럼 불투명 — 반투명이면 surface-2·3 위에서 강조색 글자의 대비가 4.5 아래로 떨어진다(4.19 · 3.80). 채움만으로는 surface-2·3 과 갈리지 않는다: 선택·눌림은 강조색 테두리나 고리를 함께 두른다 */
   --accent-ring: rgba(91, 132, 255, 0.36);
 
   --second: #2fd4e4;
@@ -542,8 +542,16 @@ h4 {
   color: var(--faint);
 }
 
+/* 고른 글 — 옅은 채움은 어느 농도로도 바탕과 3:1, 글자와 4.5:1 을 함께 채우지 못한다. 강조색을 그대로 칠하고 글자색도 바꾼다(링크·흐린 글자도 같은 색으로 읽힌다) */
 ::selection {
-  background: var(--accent-soft);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+/* 이미 강조색으로 칠한 곳(배지·단추)은 뒤집는다 — 같은 색이면 고른 것이 보이지 않는다 */
+.bg-accent::selection,
+.bg-accent *::selection {
+  background: var(--accent-fg);
+  color: var(--accent);
 }
 
 /* 아티팩트 패널 코드 보기(components/chat/artifact-body.tsx CodeLines) — 원문 한 줄 = 한 칸(번호 44 + 코드).

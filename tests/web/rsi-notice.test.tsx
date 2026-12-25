@@ -14,6 +14,9 @@ import { RsiNotice } from '../../apps/web/components/rsi-notice';
 import { RsiCanaryOptIn } from '../../apps/web/components/settings/rsi-canary-opt-in';
 import { RsiCollectionSetting } from '../../apps/web/components/settings/rsi-collection';
 import { confirmDialog } from '../../apps/web/lib/confirm-dialog';
+import { CLIENT_TIMING } from '../../apps/web/lib/config';
+import { ConfirmHost } from '../../apps/web/components/confirm-host';
+import { withDeadline } from '../../apps/web/lib/deadline';
 import { RSI_NOTICE_VERSION } from '../../apps/web/lib/rsi-admin';
 import { useAppStore } from '../../apps/web/lib/store';
 import { connectToastHost } from '../../apps/web/lib/toast';
@@ -95,10 +98,144 @@ test('답을 적는 동안에도 초점이 창 안에 남고 다시 보내지 �
     assert.ok(v.window.document.activeElement === button(v, t.ok) && dialog(v)!.querySelector(':disabled') === null);
     for (const name of [t.turnOff, t.ok]) { assert.equal(button(v, name)!.getAttribute('aria-disabled'), 'true'); await v.click(button(v, name)!); }
     assert.equal(writes(v).length, 1);
+    // 닫으면 실패한 까닭을 볼 창이 없어진다
+    await v.press(button(v, t.ok)!, 'Escape');
+    await v.click(dialog(v)!.parentElement!);
+    assert.ok(dialog(v) !== null, '보내는 동안에는 닫히지 않는다');
+    button(v, t.ok)!.focus();
     await act(async () => { answer(fail(500, 'INTERNAL', '서버 오류')); });
     await v.until(() => dialog(v)?.querySelector('[role="alert"]') !== null, '까닭');
     assert.ok(v.window.document.activeElement === button(v, t.ok) && !button(v, t.ok)!.hasAttribute('aria-disabled'));
+    await v.press(button(v, t.ok)!, 'Escape');
+    assert.ok(dialog(v) === null);
   } finally { await v.cleanup(); }
+});
+
+/** 저장을 기다리는 상한을 줄인다 — 되돌리는 함수를 돌려준다 */
+function shortDeadline(): () => void {
+  const timing = CLIENT_TIMING as { RSI_COLLECTION_SAVE_TIMEOUT_MS: number };
+  const before = timing.RSI_COLLECTION_SAVE_TIMEOUT_MS;
+  timing.RSI_COLLECTION_SAVE_TIMEOUT_MS = 30;
+  return () => { timing.RSI_COLLECTION_SAVE_TIMEOUT_MS = before; };
+}
+const never = () => new Promise<Response>(() => {});
+
+test('답이 오지 않으면 정한 시간 뒤에 요청을 끊고 다시 시도하라고 알린다 — 창을 닫을 수 있고, 다시 누를 수도 있다', async () => {
+  const restore = shortDeadline();
+  signIn('user');
+  for (const [name, path] of [[t.ok, `POST ${SEEN}`], [t.turnOff, `PUT ${PATH}`]] as const) {
+    let stuck = true;
+    const v = await open(DUE, { [path]: () => (stuck ? never() : ok(path.startsWith('PUT') ? { ...DUE, collecting: false } : DONE)) });
+    try {
+      await shown(v);
+      await v.click(button(v, name)!);
+      await v.until(() => dialog(v)?.querySelector('[role="alert"]')?.textContent === t.failed, `${name} 까닭`);
+      assert.ok(!button(v, name)!.hasAttribute('aria-disabled'));
+      assert.equal(writes(v).length, 1, '저절로 다시 보내지 않는다');
+      stuck = false;
+      await v.click(button(v, name)!);
+      await v.until(() => dialog(v) === null, `${name} 다시 눌러 닫힘`);
+    } finally { await v.cleanup(); }
+    const w = await open(DUE, { [path]: never });
+    try {
+      await shown(w);
+      await w.click(button(w, name)!);
+      await w.until(() => dialog(w)?.querySelector('[role="alert"]') !== null, `${name} 풀림`);
+      await w.press(button(w, name)!, 'Escape');
+      assert.ok(dialog(w) === null, `${name} Esc`);
+    } finally { await w.cleanup(); }
+  }
+  restore();
+});
+
+test('답을 못 받은 저장이 서버에서는 끝났으면 화면도 그 상태로 맞춘다 — 닫아도 켜져 있다고 남지 않는다', async () => {
+  const restore = shortDeadline();
+  signIn('user');
+  const reads = (v: View) => v.calls.filter((c) => c.method === 'GET' && c.path === PATH).length;
+  const on = (v: View) => v.window.document.querySelector<HTMLInputElement>('[role="switch"]')?.checked;
+  // 서버는 끄기를 마쳤지만 답이 오지 않는다. 본 것으로는 아직 적지 않아 고지는 남는다
+  let server: object = DUE;
+  const routes = { [`GET ${PATH}`]: () => ok(server), [`PUT ${PATH}`]: () => { server = { ...DUE, collecting: false }; return never(); } };
+  const v = await open(DUE, routes, {}, <><RsiCollectionSetting /><RsiNotice /></>);
+  try {
+    await shown(v);
+    assert.equal(on(v), true);
+    await v.click(button(v, t.turnOff)!);
+    await v.until(() => dialog(v)?.querySelector('[role="alert"]')?.textContent === t.failed, '까닭');
+    await v.press(button(v, t.ok)!, 'Escape');
+    assert.ok(dialog(v) === null);
+    await v.until(() => on(v) === false, '설정의 스위치가 꺼짐');
+  } finally { await v.cleanup(); }
+  // 설정의 스위치도 같다
+  server = DONE;
+  const w = await open(DONE, { ...routes, [`PUT ${PATH}`]: () => { server = { ...DONE, collecting: false }; return never(); } }, {}, <><RsiCollectionSetting /><ConfirmHost /></>);
+  try {
+    await w.until(() => on(w) === true, '켜짐');
+    await w.click(w.window.document.querySelector('[role="switch"]')!);
+    const confirm = () => [...w.window.document.querySelectorAll('button')].find((b) => b.textContent === ko.settings.rsiCollection.turnOff);
+    await w.until(() => confirm() !== undefined, '확인');
+    await w.click(confirm()!);
+    await w.until(() => reads(w) >= 2 && on(w) === false, '다시 읽어 꺼짐');
+    assert.ok(w.text().includes(ko.settings.rsiCollection.failed));
+  } finally { await w.cleanup(); }
+  // 앞의 다시 읽기가 늦게 와도 그사이 저장한 값을 덮지 않는다
+  let old: (r: Response) => void = () => {}, gets = 0;
+  const y = await open(DONE, {
+    [`GET ${PATH}`]: () => (gets++ === 0 ? ok({ ...DONE, collecting: false }) : new Promise<Response>((r) => { old = r; })),
+    [`PUT ${PATH}`]: () => (gets === 1 ? fail(500, 'INTERNAL', 'x') : ok(DONE)),
+  }, {}, <RsiCollectionSetting />);
+  try {
+    await y.until(() => on(y) === false, '꺼짐');
+    await y.click(y.window.document.querySelector('[role="switch"]')!);
+    await y.until(() => gets === 2 && y.window.document.querySelector('[role="switch"]:not(:disabled, [aria-disabled="true"])') !== null, '다시 읽는 중');
+    await y.click(y.window.document.querySelector('[role="switch"]')!);
+    await y.until(() => on(y) === true, '켜짐');
+    await act(async () => { old(ok({ ...DONE, collecting: false })); await new Promise((r) => setTimeout(r, 30)); });
+    assert.equal(on(y), true, '늦은 옛 값');
+  } finally { await y.cleanup(); }
+  // 판이 바뀌었다는 거절에는 다시 읽지 않는다: 안내가 창과 함께 사라진다
+  const x = await open(DUE, { [`POST ${SEEN}`]: () => fail(409, 'RSI_NOTICE_OUTDATED', 'x') });
+  try {
+    await shown(x);
+    const before = reads(x);
+    await x.click(button(x, t.ok)!);
+    await x.until(() => dialog(x)?.querySelector('[role="alert"]') !== null, '안내');
+    assert.equal(reads(x), before);
+  } finally { await x.cleanup(); restore(); }
+});
+
+test('저장을 마치면 카나리를 다시 읽는 것이 멎어도 설정에서 연 창이 닫히고 스위치도 풀린다', async () => {
+  signIn('user');
+  let reads = 0;
+  const canary = { 'GET /api/rsi/canary': () => (reads++ === 0 ? ok({ opted_in: false, available: true }) : never()) };
+  const card = <><RsiCollectionSetting /><RsiCanaryOptIn /></>;
+  // 자동으로 뜬 고지는 상태가 바뀌면 사라지지만, 설정에서 연 창은 스스로 닫아야 한다
+  const v = await open({ ...DUE, notice_due: false }, canary, {}, card);
+  try {
+    await v.until(() => v.text().includes(ko.settings.rsiCanary.title), '카나리');
+    await readFromSettings(v);
+    await v.click(button(v, t.ok)!);
+    await v.until(() => dialog(v) === null, '닫힘');
+    assert.ok(reads >= 2, '다시 읽기는 했다');
+  } finally { await v.cleanup(); }
+  reads = 0;
+  const w = await open(DONE, { ...canary, [`PUT ${PATH}`]: () => ok({ ...DONE, collecting: true }), [`GET ${PATH}`]: () => ok({ ...DONE, collecting: false }) }, {}, card);
+  const collect = () => w.window.document.querySelector<HTMLInputElement>('[role="switch"]')!;
+  try {
+    await w.until(() => collect() !== null && w.text().includes(ko.settings.rsiCanary.title), '스위치');
+    await w.click(collect());
+    await w.until(() => reads >= 2 && !collect().matches(':disabled, [aria-disabled="true"]'), '스위치가 풀림');
+  } finally { await w.cleanup(); }
+});
+
+test('기다리는 상한은 신호를 보지 않는 단계에도 걸리고, 제때 온 답과 오류는 그대로 준다', async () => {
+  let signal: AbortSignal | undefined;
+  const late = withDeadline(5, (s) => { signal = s; return new Promise(() => {}); });
+  await assert.rejects(Promise.race([late, new Promise((_, no) => setTimeout(() => no(new Error('풀리지 않음')), 500))]), /no response/);
+  assert.equal(signal!.aborted, true);
+  assert.equal(await withDeadline(1000, async (s) => { signal = s; return 7; }), 7);
+  await assert.rejects(withDeadline(1000, async () => { throw new Error('거절'); }), /거절/);
+  assert.equal(signal!.aborted, false);
 });
 
 test('Esc 와 바깥 누르기는 닫기만 하고 적지 않는다 — 다음에 열면 다시 뜬다', async () => {

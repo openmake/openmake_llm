@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { cn } from "@/lib/utils";
+import { useSubagentStepName } from "@/lib/task-step-name";
 
 /** 진행 중 갱신 주기(ms) — 작업 상세 폴링과 같은 리듬. */
 const LIVE_POLL_MS = 2500;
@@ -72,6 +73,7 @@ function lastActivity(tr: SubagentTraceView): { tool: string | null; text: strin
 
 export function SubagentPanel({ traces }: { traces: SubagentTraceView[] }) {
   const t = useTranslations("agentTasks");
+  const stepName = useSubagentStepName();
   const [open, setOpen] = useState<Set<string>>(new Set());
   if (traces.length === 0) return null;
 
@@ -139,10 +141,11 @@ export function SubagentPanel({ traces }: { traces: SubagentTraceView[] }) {
                   {tr.steps.map((st) => (
                     <li key={st.seq} className="flex gap-2 text-[11px]">
                       <span className={cn(
-                        "shrink-0 font-mono",
+                        "shrink-0",
+                        st.tool && "font-mono",
                         st.type === "error" ? "text-danger" : st.type === "final" ? "text-success" : "text-faint",
                       )}>
-                        {st.tool ?? st.type}
+                        {st.tool ?? stepName(st.type)}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-muted" title={st.content ?? ""}>{st.content}</span>
                     </li>

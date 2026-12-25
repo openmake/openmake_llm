@@ -20,6 +20,7 @@ const USES = {
  * 사용자는 수백 개짜리 목록을 세 번 받는다. 옛 서버의 모델에는 표시가 없다 — 그때만 그 쓰임의 목록을 따로 받는다.
  * 외부 provider 모델은 인증 사용자에게만 실리므로 사용자 단위로 캐시한다 — 로그아웃/로그인 전환 시 게스트 목록(로컬 1개)이
  * 재사용돼 저장 선택을 지우던 결함이 있었다. 키는 `["models"]` 로 시작한다 — 외부 키를 바꾸면 함께 다시 받는다.
+ * 이 목록에는 description·capabilities·pricing 이 없다(`fields=basic`) — 비전·도구 능력이 필요한 화면은 쓰지 않는다.
  */
 function useModelsFor(use: keyof typeof USES, enabled: boolean) {
   const { fits, ask } = USES[use];

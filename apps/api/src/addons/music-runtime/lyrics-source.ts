@@ -10,8 +10,9 @@ import {
 } from './lyrics-config';
 
 function sectionName(line: string): string | null {
-    if (line.trim().length > LYRICS_HEADER_MAX_CHARS) return null;
-    const m = LYRICS_SECTION_HEADER_PATTERN.exec(line);
+    const trimmed = line.trim(); // 공백까지 넣어 돌리면 겹친 `\s*` 가 긴 빈 줄에서 급격히 느려진다
+    if (trimmed.length > LYRICS_HEADER_MAX_CHARS) return null;
+    const m = LYRICS_SECTION_HEADER_PATTERN.exec(trimmed);
     return m ? m[1].replace(/\s+/g, ' ').trim() : null;
 }
 
@@ -28,7 +29,7 @@ export function extractLyrics(text: string): string {
     for (const line of lines.slice(headerIdx[0])) {
         const name = sectionName(line);
         if (name) { out.push(`[${name}]`); continue; }
-        if (LYRICS_NOTE_LINE_PATTERN.test(line)) continue;
+        if (LYRICS_NOTE_LINE_PATTERN.test(line.trim())) continue;
         out.push(line.trim());
     }
     while (out.length > 0) {

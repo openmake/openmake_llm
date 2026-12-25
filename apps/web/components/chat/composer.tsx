@@ -661,7 +661,7 @@ export function Composer() {
               className={cn(
                 "min-h-8 max-w-full truncate rounded-md border px-2 text-xs pointer-coarse:min-h-11",
                 agentLocalExecutor && bridgeConnected
-                  ? "border-accent bg-accent-soft text-accent"
+                  ? "border-accent! bg-accent-soft text-accent"
                   : "border-border bg-surface-2 text-fg-2",
                 !bridgeConnected && "opacity-50",
               )}
@@ -837,7 +837,7 @@ export function Composer() {
               <button
                 type="button"
                 onClick={() => { setAgentLocalFolderRel(folderBrowsePath || null); setFolderPickerOpen(false); }}
-                className="shrink-0 rounded border border-accent bg-accent-soft px-1.5 py-0.5 text-accent"
+                className="shrink-0 rounded border border-accent! bg-accent-soft px-1.5 py-0.5 text-accent"
               >
                 {t("localExec.folderSelectHere")}
               </button>
@@ -1066,7 +1066,7 @@ export function Composer() {
                 "relative gap-1.5 max-sm:w-8 max-sm:justify-center max-sm:px-0 max-sm:pointer-coarse:w-11",
                 modeMenuOpen ? "bg-surface-2 text-fg" : "text-fg-2 hover:bg-surface-2 hover:text-fg",
                 // 좁은 폭에서는 켠 모드 칩을 숨기고 이 단추가 켜짐을 알린다(시안 v2 모바일 — ＋ · 모드 · 🎤 · 보내기만, L18)
-                modesOnText && !modeMenuOpen && "max-sm:bg-accent-soft max-sm:text-accent",
+                modesOnText && !modeMenuOpen && "max-sm:bg-accent-soft max-sm:text-accent max-sm:ring-1 max-sm:ring-inset max-sm:ring-accent",
               )}
             >
               <SlidersHorizontal className="h-4 w-4" aria-hidden />

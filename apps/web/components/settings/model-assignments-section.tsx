@@ -46,7 +46,7 @@ import { refreshModelSetupDependents } from "@/lib/model-setup-queries";
 import { RoleModelFallbackRow } from "./role-model-fallback-row";
 import { parseEmbedStatus } from "./embed-status";
 import { EmbedStatusLine } from "./embed-status-line";
-import { fitsSlot } from "./slot-model-kind";
+import { asListed, fitsSlot, isUnassignable } from "./slot-model-kind";
 
 /**
  * 모델 배정 — 역할별(ModelRole)·기능별(Capability) 배정을 합친 **단일 슬롯 배정** 화면.
@@ -394,9 +394,9 @@ function SlotRow({
             </option>
           )}
           {models.map((m) => (
-            <option key={m.modelId} value={m.modelId}>
+            <option key={m.modelId} value={m.modelId} disabled={isUnassignable(m)}>
               {m.name}
-              {optionNote(m)}
+              {optionNote(asListed(m))}
             </option>
           ))}
         </NativeSelect>

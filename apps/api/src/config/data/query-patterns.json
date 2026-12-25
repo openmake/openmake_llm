@@ -76,7 +76,7 @@
       "type": "math",
       "patterns": [
         { "source": "(계산|수학|\\bmath\\b|\\bcalculate\\b|\\bequation\\b)", "flags": "i" },
-        { "source": "\\d+\\s*[\\+\\-\\*\\/\\^]\\s*\\d+", "flags": "" },
+        { "source": "\\d\\s*[\\+\\-\\*\\/\\^]\\s*\\d", "flags": "" },
         { "source": "(미적분|미분|적분|행렬|선형대수|통계)", "flags": "i" },
         { "source": "(증명|\\bproof\\b|\\btheorem\\b|\\blemma\\b|공리)", "flags": "i" }
       ],

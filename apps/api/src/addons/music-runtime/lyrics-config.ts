@@ -18,8 +18,8 @@ export const LYRICS_HEADER_MAX_CHARS = 72;
 /** 가사로 인정하는 최소 구간 수 — 하나뿐이면 우연한 단어("Hook: …")일 수 있다 */
 export const LYRICS_MIN_SECTIONS = 2;
 
-/** 노래로 부르지 않을 메모 줄 — 괄호·이탤릭 괄호만으로 된 줄(`(spoken)`·`*(서브 베이스 증폭)*`)과 구분선 */
-export const LYRICS_NOTE_LINE_PATTERN = /^\s*(?:[*_]{1,2})?\s*\([^\n]*\)\s*(?:[*_]{1,2})?\s*$|^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+/** 노래로 부르지 않을 메모 줄 — 괄호·이탤릭 괄호만으로 된 줄(`(spoken)`·`*(서브 베이스 증폭)*`)과 구분선. 앞뒤 공백을 뗀 줄에 쓴다(공백까지 받으면 `\s*` 가 겹쳐 느려진다) */
+export const LYRICS_NOTE_LINE_PATTERN = /^(?:[*_]{1,2}\s*)?\([^\n]*\)(?:\s*[*_]{1,2})?$|^(?:-{3,}|\*{3,}|_{3,})$/;
 
 /** 가사 끝에 붙은 요청 문장("위 가사로 노래를 만들어줘") — 끝에서부터만 걷어낸다 */
 export const LYRICS_TRAILING_REQUEST_PATTERN = /(만들어|생성해|불러\s*줘|노래로|음원|작곡해|make\b|create\b|generate\b|sing\b|turn (?:it|this) into)/i;

@@ -34,7 +34,7 @@ function KillSwitch({ state, config }: { state: RsiKillSwitch; config: RsiConfig
   const change = async (reason: string) => {
     const engage = asking === "engage";
     await RsiAdminApi.setKillSwitch(engage, reason);
-    setAsking(null);
+    setAsking((now) => (now === asking ? null : now));
     notify({ tone: "success", message: t(engage ? "kill.engaged" : "kill.released") });
     await client.invalidateQueries({ queryKey: rsiKeys.all });
   };

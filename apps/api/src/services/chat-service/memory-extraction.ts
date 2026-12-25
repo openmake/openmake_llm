@@ -13,13 +13,18 @@ import { createLogger } from '../../utils/logger';
 
 const logger = createLogger('MemoryExtraction');
 
+/** 긴 공백을 마지막 네 글자로 줄인다 — 패턴의 겹친 `\s*` 가 긴 공백에서 급격히 느려진다. 패턴의 최소 길이가 4라 뽑는 말은 같다. */
+function shortenGaps(text: string): string {
+    return text.replace(/\s{5,}/g, (gap) => (/[\n\r\u2028\u2029]/.test(gap) ? '\n' : '') + gap.slice(-4));
+}
+
 /** PURE: 휴리스틱 추출 — 명시적 저장 의도 문장에서 메모리 콘텐츠 후보(중복 제거). */
 export function extractHeuristicMemories(text: string): string[] {
-    const t = (text || '').trim();
+    const t = shortenGaps((text || '').trim());
     if (!t) return [];
     const found: string[] = [];
     for (const p of MEMORY_EXTRACTION.heuristicPatterns) {
-        const m = t.match(p.re);
+        const m = t.includes(p.needs) ? t.match(p.re) : null;
         if (!m) continue;
         const c = (m[p.group] || m[0] || '').trim().replace(/\s+/g, ' ');
         if (c.length >= MEMORY_EXTRACTION.minLen) found.push(c.slice(0, MEMORY_EXTRACTION.maxLen));

@@ -63,7 +63,7 @@ function Decisions({ status, onStatus, query, statuses, empty, emptyFiltered, on
       if (!isRsiConflict(e)) throw e;
       notify({ tone: "error", message: refusal(e) });
     }
-    setAsking(null);
+    setAsking((now) => (now === asking ? null : now));
     await client.invalidateQueries({ queryKey: rsiKeys.all });
   };
 

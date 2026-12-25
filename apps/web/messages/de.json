@@ -1266,8 +1266,43 @@
     "noSteps": "Keine Schrittaufzeichnungen.",
     "stepsLabel": "Schritte ({count})",
     "stepNames": {
+      "plan": "Plan",
+      "assistant": "Antwort",
+      "assistant_tool_call": "Tool-Aufruf",
+      "tool_result": "Tool-Ergebnis",
+      "artifact": "Ergebnisdatei",
+      "diff": "Änderungen",
+      "steering": "Neue Anweisung",
+      "plan_edit": "Plan bearbeitet",
+      "retry": "Erneuter Versuch",
+      "thinking_downgrade": "Denkstufe gesenkt",
+      "context_trim": "Kontextkürzung",
+      "output_repetition": "Ausgabewiederholung",
+      "model_switch": "Modellwechsel klären",
+      "model_fallback": "Modell gewechselt",
+      "sandbox_wait": "Warten auf die Ausführungsumgebung",
+      "sandbox_unavailable": "Ausführungsumgebung nicht verfügbar",
+      "hitl_degrade": "Keine Freigabe-Antwort",
+      "rsi_guidance": "Verbesserungshinweise angewendet",
       "deliver_first": "Zuerst Ergebnisdateien",
-      "final_turn": "Abschluss"
+      "final_turn": "Abschluss",
+      "test_verify": "Prüfung durch Tests",
+      "spreadsheet_verify": "Tabellenprüfung",
+      "judge": "Zielbewertung",
+      "judge_shadow": "Zielbewertung (ohne Wirkung)",
+      "verify_skipped": "Prüfung übersprungen"
+    },
+    "stepUnnamed": "Schritt",
+    "subagentSteps": {
+      "queued": "In Warteschlange",
+      "started": "Gestartet",
+      "awaiting": "Wartet auf Freigabe",
+      "parked": "Für Freigabe pausiert",
+      "resumed": "Fortgesetzt",
+      "tool_call": "Tool-Aufruf",
+      "tool_result": "Tool-Ergebnis",
+      "final": "Ergebnis",
+      "error": "Fehler"
     },
     "reject": "Ablehnen",
     "approve": "Freigeben",
@@ -4676,9 +4711,10 @@
       "scopeType": "Art des Geltungsbereichs",
       "scopeHint": {
         "agent": "Agenten-ID. Gilt nur für Anfragen, die dieser Agent bearbeitet.",
-        "model": "Modellname. Gilt nur, wenn dieses Modell antwortet. Ein Name bis vor einen Punkt oder Bindestrich passt auf die ganze Modellfamilie (qwen3 passt auch auf qwen3.6-35b). Auch ein vollständiger Name passt auf andere Modelle, die ihn enthalten (qwen3.6-35b passt auch auf openrouter:qwen/qwen3.6-35b:free und qwen3.6-35b-fp8). Nur der Name eines externen Anbieters oder ein Tag wie latest passt auf alle Modelle, die ihn enthalten.",
+        "model": "Modellname. Gilt nur, wenn dieses Modell antwortet. Er passt, wenn er am Anfang des Modellnamens oder direkt nach einem Doppelpunkt (:) oder Schrägstrich (/) beginnt und danach kein Buchstabe und keine Ziffer folgt. Groß- und Kleinschreibung spielt keine Rolle. qwen3 passt auch auf qwen3.6-35b, und qwen3.6-35b passt auch auf qwen/qwen3.6-35b:free und qwen3.6-35b-fp8. Nur ein Tag wie latest passt auf alle Modelle mit diesem Tag. Modellnamen in Agentenaufgaben steht kein Anbieter voran, daher wählt ein Anbietername nicht alle Modelle dieses Anbieters aus. openrouter passt nur auf Modelle, die dieses Wort im Namen tragen, etwa openrouter/auto.",
+        "chatModel": "Modellname. Gilt nur, wenn dieses Modell antwortet. Er passt, wenn er am Anfang des Modellnamens oder direkt nach einem Doppelpunkt (:) oder Schrägstrich (/) beginnt und danach kein Buchstabe und keine Ziffer folgt. Groß- und Kleinschreibung spielt keine Rolle. qwen3 passt auch auf local-llm:qwen3.6-35b, und qwen3.6-35b passt auch auf openrouter:qwen/qwen3.6-35b:free und local-llm:qwen3.6-35b-fp8. Nur ein Anbietername wie openrouter oder local-llm oder ein Tag wie latest passt auf alle Modelle, die damit versehen sind.",
         "codeAgent": "build oder plan. Der Code-Agent hat nur diese beiden Agentennamen. Mit einem anderen Namen gilt die Anweisung für niemanden.",
-        "codeAgentModel": "Geben Sie die ID genau so ein, wie GET /api/v1/models sie liefert. Ein Servermodell mit vorangestelltem local-llm: passt nicht. Client 0.10.0 wendet Anweisungen nur bei exakt gleichem Namen an. In späteren Versionen passt ein Name bis vor einen Punkt oder Bindestrich auf die ganze Modellfamilie (qwen3 passt auch auf qwen3.6-35b), und auch ein vollständiger Name passt auf andere Modelle, die ihn enthalten (qwen3.6-35b passt auch auf openrouter:qwen/qwen3.6-35b:free und qwen3.6-35b-fp8). Nur der Name eines externen Anbieters oder ein Tag wie latest passt auf alle Modelle, die ihn enthalten."
+        "codeAgentModel": "Geben Sie die ID genau so ein, wie GET /api/v1/models sie liefert. Ein Servermodell mit vorangestelltem local-llm: passt nicht. Client 0.10.0 wendet Anweisungen nur bei exakt gleichem Namen an. In späteren Versionen passt die Angabe, wenn sie am Anfang der ID oder direkt nach einem Doppelpunkt (:) oder Schrägstrich (/) beginnt und danach kein Buchstabe und keine Ziffer folgt. Groß- und Kleinschreibung spielt keine Rolle. qwen3 passt auch auf qwen3.6-35b, und qwen3.6-35b passt auch auf openrouter:qwen/qwen3.6-35b:free und qwen3.6-35b-fp8. Nur der Name eines externen Anbieters oder ein Tag wie latest passt auf alle Modelle, die damit versehen sind."
       },
       "target": "Tool-Name",
       "targetHint": "Geben Sie den genauen Namen des einen Tools ein, um das es geht. Er wird dem Hinweis vorangestellt und zählt zur Länge.",
@@ -4974,7 +5010,9 @@
       "reasonPlaceholder": "Warum Sie so entscheiden",
       "reasonHint": "Erforderlich. Wird im Audit-Protokoll gespeichert.",
       "cancel": "Abbrechen",
-      "failed": "Vorgang nicht möglich."
+      "failed": "Vorgang nicht möglich.",
+      "late": "Die Antwort dauert länger als erwartet. Der Vorgang ist möglicherweise schon abgeschlossen. Schließen Sie den Dialog und prüfen Sie den aktuellen Status.",
+      "close": "Schließen"
     },
     "refused": {
       "critic_unavailable": "Das Kritikmodell hat nicht geantwortet, daher wurde nichts gespeichert. Versuchen Sie es gleich noch einmal.",
@@ -5677,6 +5715,7 @@
     "disabled": "Von der Administration deaktiviert",
     "license": "Durch die Lizenz gesperrt",
     "not_served": "Nicht auf dem Server",
-    "unreachable": "Keine Antwort"
+    "unreachable": "Keine Antwort",
+    "unsupported_kind": "Nicht zuweisbarer Modelltyp"
   }
 }

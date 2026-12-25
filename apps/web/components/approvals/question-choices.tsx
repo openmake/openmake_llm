@@ -41,7 +41,7 @@ export function QuestionChoices({ intro, questions, disabled, recommendedLabel, 
                   disabled={disabled}
                   aria-pressed={picks[i] === o}
                   onClick={() => pick(i, o)}
-                  className={`rounded-md border px-2.5 py-1 text-xs disabled:opacity-50 ${picks[i] === o ? "border-accent bg-accent-soft text-accent" : "border-border bg-surface text-fg hover:bg-surface-2"}`}
+                  className={`rounded-md border px-2.5 py-1 text-xs disabled:opacity-50 ${picks[i] === o ? "border-accent! bg-accent-soft text-accent" : "border-border bg-surface text-fg hover:bg-surface-2"}`}
                 >
                   {o}
                   {q.recommended === o && <span className="ml-1 text-[11px] text-muted">· {recommendedLabel}</span>}
