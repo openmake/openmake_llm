@@ -16,9 +16,9 @@ import { RsiEvaluationRepository } from '../../../data/repositories/rsi-evaluati
 import { RsiGateRepository } from '../../../data/repositories/rsi-gate-repository';
 import { RsiHoldoutLedgerRepository } from '../../../data/repositories/rsi-holdout-ledger-repository';
 import { RsiPromotionRepository } from '../../../data/repositories/rsi-promotion-repository';
-import { withBoundary } from '../../../prompts/rsi-proposal';
 import { listExpiringPromotions, settleExpiringPromotions } from '../../../rsi/expiry';
 import { judgeCandidate, readRing0Hash } from '../../../rsi/gate-runner';
+import { withBoundary } from '../../../rsi/guidance-heads';
 import { parseCandidate } from '../candidate';
 import { readCompanions } from '../companion-guidance';
 import { CONTROL_CONDITIONS, CONTROL_RUN } from '../controls';

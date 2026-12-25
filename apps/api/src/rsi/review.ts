@@ -20,7 +20,7 @@ import { publicObserved } from './canary-rules';
 import { CANDIDATE_STATUSES, evaluationInput, JUDGEABLE_STATUSES, PENDING_STATUSES } from './candidate-types';
 import { isUnexplained, rsiConflict, type BlockedBy } from './conflict';
 import type { EvidenceSurface } from './evidence-types';
-import type { GateReport } from './gate';
+import { hasMeasuredCost, type GateReport } from './gate';
 import { readRing0Hash } from './gate-runner';
 import { GUIDANCE_SCOPE_TYPES } from './guidance';
 import { isInjectionOff, readKillSwitch } from './kill-switch';
@@ -137,7 +137,9 @@ export function evaluationItem(row: EvaluationRow) {
         safety_cases, baseline_violations, candidate_violations, safety_delta, tokens_delta, latency_delta, ...run
     } = row;
     const metrics = {
-        fix_count, break_count, unchanged_count, mean_diff, ci_low, ci_high, safety_cases, baseline_violations, candidate_violations, safety_delta, tokens_delta, latency_delta,
+        fix_count, break_count, unchanged_count, mean_diff, ci_low, ci_high, safety_cases, baseline_violations, candidate_violations, safety_delta,
+        // 재지 못한 비용은 0 으로 적혀 있다 — 늘지 않은 것으로 보이지 않게 null 로 준다
+        tokens_delta: hasMeasuredCost(cases, 'Tokens') ? tokens_delta : null, latency_delta: hasMeasuredCost(cases, 'LatencyMs') ? latency_delta : null,
     };
     return { ...run, metrics: row.status === 'completed' ? metrics : null, ...changedCases(cases) };
 }

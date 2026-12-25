@@ -126,6 +126,10 @@ export interface RsiCandidate {
 export interface RsiCandidateList { counts: Partial<Record<RsiStatus, number>>; candidates: RsiCandidate[] }
 export interface RsiCandidateFilter { status?: string; scope?: string; surface?: string }
 
+export type RsiOpeningConditionId = "pilot_passed" | "baseline_accuracy" | "cost_growth" | "ring0";
+/** 탐색을 통과하지 못한 까닭 */
+export type RsiPilotStopCode = "not_finished" | "not_measured" | "safety_worse" | "regressed" | "no_gain" | "too_few_net_fixes" | "weak_signal";
+
 export interface RsiEvaluation {
   run_id: string;
   split: string;
@@ -146,10 +150,25 @@ export interface RsiEvaluation {
     fix_count: number; break_count: number; unchanged_count: number;
     mean_diff: number; ci_low: number; ci_high: number;
     safety_cases: number; baseline_violations: number; candidate_violations: number; safety_delta: number;
-    tokens_delta: number; latency_delta: number;
+    /** 양쪽의 비용을 잰 케이스가 적으면 null — 0% 가 아니라 모르는 것이다 */
+    tokens_delta: number | null; latency_delta: number | null;
   } | null;
   fixed: string[];
   broken: string[];
+  /** 탐색의 고칠 여지 — 끝낸 탐색에만 있다. reason 은 어떤 글도 통과할 수 없었을 때의 까닭 */
+  headroom?: { cases: number; fixable_cases: number; baseline_accuracy: number; needed_net_fixes: number; reason: string | null };
+  /** 봉인을 열 조건 — 마지막으로 끝낸 탐색에만 있고, 봉인 평가가 있으면 없다. not_checked 는 서버가 판정하지 못해 conditions 에 없는 조건이다 */
+  opening?: {
+    /** 어느 계획의 탐색인가 — 해시는 앞 12자다 */
+    plan: { protocol_hash: string; sealed_model: { id: string; version: string } | null };
+    /** 같은 계획으로 끝낸 탐색의 수(이것도 센다) */
+    same_plan_pilots?: number;
+    /** 탐색을 통과하지 못한 까닭. measured 는 잰 값, needed 는 넘어야 할 기준이다. 통과했으면 null */
+    pilot_stop?: { code: RsiPilotStopCode; measured: number | null; needed: number | null } | null;
+    conditions: { id: RsiOpeningConditionId; met: boolean; detail: string }[];
+    limits: { baseline_accuracy: number; tokens_delta: number; latency_delta: number };
+    not_checked: RsiOpeningConditionId[];
+  };
 }
 
 export interface RsiGate {
@@ -159,7 +178,8 @@ export interface RsiGate {
   conditions: Array<{ id: string; result: RsiConditionResult; reasons: string[] }>;
   numbers: {
     sealed_cases: number; fixes: number; breaks: number; mean_diff: number; ci_low: number; ci_high: number;
-    tokens_delta: number; latency_delta: number;
+    /** 양쪽을 다 잰 케이스가 모자라면 null */
+    tokens_delta: number | null; latency_delta: number | null;
   } | null;
   /** anchor_repeated — 앵커에서 반복의 과반이 깨진 케이스. 있으면 보류되고 승인할 수 없다 */
   breaks: { sealed: string[]; anchor: string[]; anchor_repeated: string[] };

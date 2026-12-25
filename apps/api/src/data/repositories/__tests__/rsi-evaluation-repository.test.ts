@@ -1,6 +1,6 @@
 /** 쌍 평가 기록 저장소 — 값의 순서와 돌려주는 모양(DB 없이). 실제 SQL 은 .db.test 가 본다. */
 import type { Pool } from 'pg';
-import { RsiEvaluationRepository, type RsiEvaluationFinish, type RsiEvaluationProgress, type RsiEvaluationMetrics } from '../rsi-evaluation-repository';
+import { RsiEvaluationRepository, toEvaluationRow, type RsiEvaluationDbRow, type RsiEvaluationFinish, type RsiEvaluationProgress, type RsiEvaluationMetrics } from '../rsi-evaluation-repository';
 
 const repoWith = (result: { rows?: unknown[]; rowCount?: number }) => {
     const query = jest.fn().mockResolvedValue({ rows: [], rowCount: 1, ...result });
@@ -28,6 +28,14 @@ test('판정이 없는 평가는 통계를 비워 둔다', async () => {
     const { query, repo } = repoWith({});
     await repo.finish('r1', 'pilot', { ...finish, status: 'budget_exceeded', statusReason: '예산', metrics: null });
     expect((query.mock.calls[0][1] as unknown[]).slice(9)).toEqual(Object.keys(metrics).map(() => null));
+});
+
+test('저장된 빈 값은 0 이 아니라 모르는 것으로 읽는다', () => {
+    const columns = { fix_count: 2, break_count: 0, mean_diff: 0.5, ci_low: null, ci_high: null, verdict: 'improved', safety_delta: null, candidate_tokens: '10', baseline_tokens: 0 };
+    const stored = { protocol: {}, status: 'completed', started_at: new Date(0), git_hash: null, status_reason: null, ...columns } as unknown as RsiEvaluationDbRow;
+    // 없는 열(tokensDelta)도 같다. 적힌 0 은 0 이고, BIGINT 는 글로 온다
+    expect(toEvaluationRow(stored).metrics).toMatchObject({ fixCount: 2, breakCount: 0, meanDiff: 0.5, ciLow: NaN, ciHigh: NaN, verdict: 'improved', safetyDelta: NaN, tokensDelta: NaN, candidateTokens: 10, baselineTokens: 0 });
+    expect(toEvaluationRow({ ...stored, status: 'invalid' }).metrics).toBeNull();
 });
 
 test('진행 중인 행이 없으면 던진다 — 끝난 평가를 덮어쓰지 않는다', async () => {
