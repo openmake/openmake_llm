@@ -245,5 +245,11 @@ describe('리랭킹 기한(SEARCH_RERANK_TIMEOUT_MS 기본 2500) — 해석부�
         await jest.advanceTimersByTimeAsync(100);
         expect((await statusOf('u1')).state).toBe('unknown');
         expect(callJsonMock).toHaveBeenCalledTimes(1);
+
+        callJsonMock.mockImplementation(hang()); // 해석이 느려 모델에는 500ms 만 줬다
+        resolveMock.mockImplementationOnce(() => new Promise((r) => setTimeout(() => r(TARGET), 2000)));
+        await searchPastDeadline();
+        expect(callJsonMock).toHaveBeenCalledTimes(2);
+        expect((await statusOf('u1')).state).toBe('unknown');
     });
 });
