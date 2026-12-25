@@ -1,5 +1,52 @@
 # Changelog
 
+## [1.227.0](https://github.com/openmake/openmake_llm/compare/v1.226.0...v1.227.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **admin:** 게이트웨이 카드의 사유를 코드로도 준다 ([5b82bcb](https://github.com/openmake/openmake_llm/commit/5b82bcb15b97907ffee33d8d46631af9c0e050b3))
+* **agent-tasks:** 한도에 가까워져 방향이 바뀐 단계에 사람이 읽을 이름을 붙인다 ([5637c23](https://github.com/openmake/openmake_llm/commit/5637c236d2685aab5f63acfb9849f35512d4e67a))
+* **agent-task:** 프로젝트 대화에서 맡긴 작업이 그 대화의 문서와 지침을 받는다 ([e7dd7af](https://github.com/openmake/openmake_llm/commit/e7dd7afb32405bcbb6b28e5473a78be003430b7b))
+* **api:** 로그인·권한·429 오류에 까닭 코드를 더한다 ([5b144f1](https://github.com/openmake/openmake_llm/commit/5b144f1dee67bc4c297cd48c6720d7a485908a1e))
+* **api:** 모델을 쓸 수 없는 까닭을 코드와 값으로도 준다 ([787d7f7](https://github.com/openmake/openmake_llm/commit/787d7f709de34212e03f299bce0bf35e3c6b9807))
+* **api:** 옛 모델 배정 길과 갈래 불일치도 까닭을 코드와 값으로 준다 ([a45b909](https://github.com/openmake/openmake_llm/commit/a45b909fa235367709eb6797e43c9bf07f305c71))
+* **auth:** 가입 화면도 비밀번호의 규칙을 미리 알리고 보내기 전에 본다 ([208ac36](https://github.com/openmake/openmake_llm/commit/208ac363ae038a7b7647452a32f7a9dfea6a31ef))
+* **rsi:** 관리자 평가 화면에 고칠 여지와 봉인을 열 조건을 보인다 ([8718959](https://github.com/openmake/openmake_llm/commit/8718959986d9f039ed7715cd7dc25a21b7c20784))
+* **rsi:** 봉인을 열 조건에 어느 계획의 탐색인지와 알 수 없는 조건을 보인다 ([582c19e](https://github.com/openmake/openmake_llm/commit/582c19e892a336c3f94507c6f0751ac032d74e0b))
+* **rsi:** 봉인을 열 조건에 탐색 통과를 더하고 모두 맞으면 그렇게만 적는다 ([5186901](https://github.com/openmake/openmake_llm/commit/5186901af2398461a29a01bf65de17c32350e296))
+* **rsi:** 지침을 직접 쓸 때 코드 에이전트의 범위에 무엇을 적을지 알린다 ([babcf28](https://github.com/openmake/openmake_llm/commit/babcf28772135ac0cafba255c01cc7a81374522f))
+* **rsi:** 탐색을 통과하지 못한 까닭과 잰 횟수를 화면 언어로 적고, 재지 못한 비용을 0% 로 보이지 않는다 ([4c9d4cf](https://github.com/openmake/openmake_llm/commit/4c9d4cf7b8aab2bd93c7dd8123abcb2d4a7ba49d))
+* **web:** 로그인·가입·비밀번호 화면이 거절된 까닭을 화면 언어로, 그 칸 옆에 적는다 ([31be79b](https://github.com/openmake/openmake_llm/commit/31be79b0f288a765f3efee411f4cf7357d38c658))
+* **web:** 모델 갈래 불일치와 게이트웨이의 실패 까닭도 화면 언어로 보인다 ([c32f6a0](https://github.com/openmake/openmake_llm/commit/c32f6a0a7af22cc7b68fffedb098bb4535a32513))
+* **web:** 모델 목록을 한 번만 받아 입력창과 모델 배정이 나눠 쓴다 ([ef21c08](https://github.com/openmake/openmake_llm/commit/ef21c08ffbcf73d4fcedbe9aa7429f438d51eb22))
+* **web:** 서버의 오류 글을 코드로 화면 언어에 맞춰 보인다 ([71bd566](https://github.com/openmake/openmake_llm/commit/71bd5668266f4d80da2faae8124cbd2074dc1bb3))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 맡긴 작업의 메모리 격리를 채팅과 같게 하고, 읽을 수 없게 된 자료는 다시 돌 때 뺀다 ([09503c1](https://github.com/openmake/openmake_llm/commit/09503c177bcb17efdc507375c8734963a45c67cf))
+* **agent-task:** 접근을 거둔 자료의 글이 압축 요약에 남지 않게 하고, 내부 전용은 이어 할 때도 풀지 않는다 ([e615079](https://github.com/openmake/openmake_llm/commit/e615079e8b37b4bb17811d6818edf7659e1cc06f))
+* **api:** 스킬 라우트가 429 의 남은 초를 포트로 가져온다 ([2d0cbe3](https://github.com/openmake/openmake_llm/commit/2d0cbe3db16f5784fdd217978015f0535a07fbae))
+* **chat:** REST 채팅도 프로젝트에 연결된 대화의 문서와 지침을 쓴다 ([061bfbe](https://github.com/openmake/openmake_llm/commit/061bfbed4a86ae4338dd0b9df9daf160352cd139))
+* **chat:** REST 채팅이 쓰지 않을 근거를 찾지 않고, 근거를 못 찾아도 답한다 ([cacc919](https://github.com/openmake/openmake_llm/commit/cacc91997a42e832ea6f8c536ea526c134f6c4cb))
+* **chat:** 로그인 사용자의 대화 읽기 한도가 한 경로에서도 300회가 되고, 목록의 limit 에 상한을 둔다 ([ecaaa11](https://github.com/openmake/openmake_llm/commit/ecaaa111bf9cb857d3c044dbd405ddb23562e83d))
+* **settings:** 비밀번호 변경의 도움말에 서버의 규칙을 모두 적는다 ([2a181a8](https://github.com/openmake/openmake_llm/commit/2a181a8d0ed0f7f776d3b0716d3ec9d83aeee6e3))
+* **settings:** 새 비밀번호의 규칙을 저장 전에 보고, 특수문자로 세는 글자를 적는다 ([d7dd2d3](https://github.com/openmake/openmake_llm/commit/d7dd2d3bc0f083f439fd667161befc8aa4d4e1fa))
+* **settings:** 임베딩 자리에서 종류를 모르는 서버 모델을 고를 수 없게 한다 ([5544d3f](https://github.com/openmake/openmake_llm/commit/5544d3f2a0287115cf1f13d404788e6910a578e4))
+* **settings:** 임베딩 자리에서 종류를 모르는 서버 모델을 고를 수 없게 한다 ([9a5d96e](https://github.com/openmake/openmake_llm/commit/9a5d96e0c212aeec7b4a7747ba4146135892a6e0))
+* **web:** macOS 앱을 처음 열 때 휴지통으로 옮기지 않도록 안내한다 ([e56f48a](https://github.com/openmake/openmake_llm/commit/e56f48a50b8870cc9286c3f52075a570fd162cd1))
+* **web:** 관리자 카드에 서버의 진단을 남기고, 뭉뚱그린 오류 코드는 옮기지 않는다 ([33647f7](https://github.com/openmake/openmake_llm/commit/33647f73a221dc303837d840277f53f4a5e21090))
+* **web:** 서버만 까닭을 아는 지적을 칸 옆의 글로 뭉뚱그리지 않는다 ([19dc3a3](https://github.com/openmake/openmake_llm/commit/19dc3a369e58b6f61afcb88f0d17d6ea0383d9e9))
+* **web:** 설치 계획이 `server-text` 를 상대 경로로 가져온다 ([bb019d8](https://github.com/openmake/openmake_llm/commit/bb019d8a75ccf35d4393bd1a7d55963e8b36301e))
+
+
+### ♻️ 리팩터링
+
+* **web:** 게이트웨이 카드가 공용 타입을 쓴다 ([2af1f78](https://github.com/openmake/openmake_llm/commit/2af1f780433b5c55b76f5933060cc7300a14d7b6))
+* **web:** 쓰지 않게 된 `apiErrorCode` 를 지운다 ([c15af2b](https://github.com/openmake/openmake_llm/commit/c15af2b041e263b4c5288a6270ed3e43deaf456e))
+* **web:** 입력 칸에서 효과가 없는 테두리 색을 뺀다 ([6b103d8](https://github.com/openmake/openmake_llm/commit/6b103d85084cd2b53ef9525c2f2c9016da6af6b6))
+
 ## [1.226.0](https://github.com/openmake/openmake_llm/compare/v1.225.0...v1.226.0) (2026-12-25)
 
 
