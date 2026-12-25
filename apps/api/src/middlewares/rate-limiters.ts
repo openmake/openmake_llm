@@ -7,18 +7,15 @@ import { Request, Response, NextFunction } from 'express';
 import { because, rateLimited } from '../utils/api-response';
 import {
     RL_GENERAL, RL_AUTH, RL_CHAT, RL_RESEARCH, RL_UPLOAD, RL_CHUNK_UPLOAD,
-    RL_WEB_SEARCH, RL_MEMORY, RL_MCP, RL_API_KEY_MGMT, RL_PUSH, RL_ADMIN,
-    RL_AGENT_TASK, BROWSER_SESSION_PATH,
+    RL_WEB_SEARCH, RL_MEMORY, RL_MCP, RL_API_KEY_MGMT, RL_PUSH, RL_ADMIN, RL_AGENT_TASK, BROWSER_SESSION_PATH,
 } from '../config/rate-limits';
-import { createHash } from 'crypto';
 import { getKeyValueStore } from '../storage';
 import { STORAGE_POLICY, RATE_LIMIT_POLICY, AUTH_COOKIES } from '../config/security';
 import { ARTIFACT_EXEC } from '../config/artifact-exec';
 import { ARTIFACT_COMMENT_LIMITS } from '../config/runtime-limits';
 import { ARTIFACT_EXPORT } from '../config/artifact-export';
 import { verifyToken, looksLikeJWT } from '../auth/auth-core';
-import { isValidApiKeyFormat } from '../auth/api-key-utils';
-import { extractApiKey } from './api-key-auth';
+import { resolveActorKey } from './limiter-actor';
 import { isAdminRole } from '../data/user-manager';
 
 // ================================================
@@ -103,21 +100,6 @@ export function getRequestIP(req: Request): string {
         if (cf && isPlausibleIP(cf)) return cf;
     }
     return peer;
-}
-
-/**
- * 액터 키 — "이 요청을 누구 몫으로 셀 것인가". JWT 사용자 > API key(X-API-Key 또는 Bearer omk_live_ — Discord 봇·OpenAI SDK 는 Bearer 가 표준) > IP 순.
- * **API key 를 IP 로 세면 안 된다**: 프록시 뒤에서는 CLI·데스크톱 클라이언트가 사이트 전체 트래픽과 한 버킷을 쓰게 되어, 남의 요청 때문에 429 를 맞는다(실측). 키 원문은 넣지 않고 해시 앞부분만 쓴다.
- * 검증되지 않은 헤더이므로 형식 검사만 한다. 형식이 맞는 임의 키로 버킷을 늘리는 것까지는 막지 못하므로 API 키와 무관한 리미터는 `apiKeyActor:false` 로 둔다.
- */
-function resolveActorKey(req: Request, userId: string | null, ip: string, apiKeyActor: boolean): string {
-    if (userId) return `user:${userId}`;
-    if (apiKeyActor) {
-        const apiKey = extractApiKey(req);
-        // 형식이 맞는 키만 자기 버킷 — 임의 문자열이 버킷을 만들면 헤더만 바꿔 리밋을 우회한다
-        if (apiKey && isValidApiKeyFormat(apiKey)) return `key:${createHash('sha256').update(apiKey).digest('hex').slice(0, 16)}`;
-    }
-    return `ip:${ip}`;
 }
 
 /**
@@ -314,7 +296,7 @@ export function createAdvancedRateLimiter(options: AdvancedRateLimiterOptions, r
         const ip = getRequestIP(req);
         const identity = await resolveIdentity(req);
         const userKey = identity?.userId ?? null;
-        const actorKey = resolveActorKey(req, userKey, ip, options.apiKeyActor !== false);
+        const actorKey = await resolveActorKey(req, userKey, ip, options.apiKeyActor !== false);
 
         // Admin은 높은 배수의 제한 적용 (완전 우회 방지)
         const effectiveIpLimit = isAdminRole(identity?.role) ? options.ipLimit * RATE_LIMIT_POLICY.ADMIN_MULTIPLIER : options.ipLimit;
@@ -381,6 +363,9 @@ export const generalLimiter = createAdvancedRateLimiter({
         { path: /^POST:\/api\/chat\/stream(?:\/|$)/, limit: RL_GENERAL.chatStreamLimit },
         { path: /^POST:\/api\/research(?:\/|$)/, limit: RL_GENERAL.researchLimit },
         { path: /^POST:\/api\/documents\/upload(?:\/|$)/, limit: RL_GENERAL.uploadLimit },
+        // 읽기 — 규칙이 없으면 경로마다의 몫이 ipLimit 로 떨어져, 로그인 사용자가 한 경로만 읽으면 userLimit 을 쓰지 못한다. 둘 중 큰 값이라 경로의 몫이
+        // 액터 예산보다 먼저 막지 않는다. 익명과 API 키는 액터 예산이 ipLimit 이라 그대로다. 쓰기는 경로마다 ipLimit 를 지킨다.
+        { path: /^(?:GET|HEAD):/, limit: Math.max(RL_GENERAL.ipLimit, RL_GENERAL.userLimit) },
     ],
     message: '요청이 너무 많습니다. 잠시 후 다시 시도하세요.',
 });
