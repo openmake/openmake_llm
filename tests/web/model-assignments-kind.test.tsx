@@ -97,17 +97,19 @@ async function withSection(
 test('화면의 규칙은 모든 자리와 갈래에서 서버와 같다', () => {
   for (const s of MODEL_SLOTS) {
     for (const kind of ['chat', 'embedding', 'capability', undefined] as const) {
-      assert.equal(fitsSlot(s, kind), slotKindMismatch(s, 'm', kind) === null, `${s.id} · ${kind}`);
+      assert.equal(fitsSlot(s, { kind, provider: 'local-llm' }), slotKindMismatch(s, 'm', kind) === null, `${s.id} · ${kind}`);
     }
+    // 외부 모델은 갈래를 알 수 없어 서버도 대조하지 않는다
+    assert.equal(fitsSlot(s, { provider: 'acme' }), true, `${s.id} · 외부`);
   }
 });
 
-test('자리마다 맞는 갈래만 고를 수 있고, 갈래를 모르는 모델은 남는다', async () => {
+test('자리마다 맞는 갈래만 고를 수 있고, 갈래를 모르는 모델은 임베딩 자리에서만 서버 모델을 뺀다', async () => {
   await withSection({}, async (s) => {
     const seen = Object.fromEntries(slots.map(({ id }) => [id, s.options(id).filter((v) => models.some((m) => m.modelId === v)).sort()]));
     assert.deepEqual(seen, {
       code: [CHAT, UNKNOWN, EXTERNAL].sort(),
-      'text.embed': [EMBED, UNKNOWN, EXTERNAL].sort(),
+      'text.embed': [EMBED, EXTERNAL].sort(),
       'image.generate': [MUSIC, UNKNOWN, EXTERNAL].sort(),
       'vision.describe': [CHAT, MUSIC, UNKNOWN, EXTERNAL].sort(),
     });
