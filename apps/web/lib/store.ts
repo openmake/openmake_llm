@@ -392,6 +392,11 @@ interface AppState {
   auth: { currentUser: AuthUser | null; isGuestMode: boolean };
   /** /api/auth/me 1회 동기화가 끝났는가 — 끝나기 전엔 게스트로 보이므로 role 가드가 판정을 미룬다 */
   authResolved: boolean;
+  /**
+   * 로그인 확인의 답을 충분히 기다렸다(답은 아직 없다) — 목록을 손님으로 우선 채우는 데만 쓴다(lib/use-viewer-known).
+   * 권한·로그인 권유·이어 보기처럼 누구인지 알아야 하는 판정은 `authResolved` 를 본다.
+   */
+  authWaitOver: boolean;
   /** 서버가 적어 둔, 아직 확인하지 않은 보안 알림(components/account-protection-notice) — 다른 계정으로 바뀌면 보이지 않는다 */
   accountProtection: { userId: string; notice: AccountProtectionNotice } | null;
 
@@ -472,6 +477,7 @@ interface AppState {
   setThinkingLevel: (v: ThinkingLevel) => void;
   setAuth: (auth: AppState["auth"]) => void;
   setAuthResolved: (v: boolean) => void;
+  setAuthWaitOver: (v: boolean) => void;
 }
 
 const STYLE_ORDER: ChatStyle[] = ["default", "concise", "verbose"];
@@ -616,6 +622,7 @@ export const useAppStore = create<AppState>()(
 
   auth: { currentUser: null, isGuestMode: true },
   authResolved: false,
+  authWaitOver: false,
   accountProtection: null,
 
   setPrivacyPrefs: (patch) => set(() => ({ ...patch })),
@@ -933,6 +940,7 @@ export const useAppStore = create<AppState>()(
   setThinkingLevel: (v) => set({ thinkingLevel: v }),
   setAuth: (auth) => set({ auth }),
   setAuthResolved: (v) => set({ authResolved: v }),
+  setAuthWaitOver: (v) => set({ authWaitOver: v }),
     }),
     {
       name: "openmake-prefs",
