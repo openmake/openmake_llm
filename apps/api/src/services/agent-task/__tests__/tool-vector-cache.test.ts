@@ -303,6 +303,21 @@ describe('하루 호출 예산', () => {
         expect(sent).toHaveLength(3);
     });
 
+    it('서버가 가진 모델은 한도 없이 채운다 — 막히면 쉬는 것은 같다', async () => {
+        resolveMock.mockResolvedValue({ ...TARGET, fullId: 'local-llm:emb', providerId: 'local-llm', model: 'emb', costOwner: 'local', source: 'global' });
+        set('DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS', 1);
+        expect((await pick([...tools('a', 199), CALENDAR])).names).toEqual(['cal::create_event']); // 4묶음
+        for (let i = 0; i < 3; i++) await pick([tool('x::now', `지금은 ${i}시다`)]);
+        expect(fillCalls()).toBe(7);
+        expect(logs('warn')).toEqual([]);
+
+        failAt = () => new HttpCallError('HTTP 429', 429);
+        await pick(tools('b', 10));
+        const calls = sent.length;
+        await pick(tools('c', 10));
+        expect(sent.length).toBe(calls);
+    });
+
     it('막힌 모델이라 부르지 않은 것은 세지 않는다', async () => {
         set('DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS', 2);
         failAt = (_input, nth) => (nth === 1 ? new HttpCallError('HTTP 403', 403) : undefined);
