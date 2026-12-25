@@ -1,5 +1,6 @@
 /**
  * RSI 루브릭 검토 — 루브릭과 근거가 나란히 있고, 받아들일 때 누출을 확인하게 하며, 후보가 된 것은 바꾸지 않는다.
+ * 결정에는 본 상태를 함께 보내, 그사이 바뀐 루브릭은 서버가 물리게 한다.
  */
 import './dom-before-react';
 import assert from 'node:assert/strict';
@@ -10,8 +11,11 @@ import { BASE, byLabel, choose, confirmWith, detail, dialog, frame, routes, rubr
 import { RubricReview } from '../../apps/web/components/admin/rsi/rubric-review';
 import type { RsiRubric } from '../../apps/web/lib/rsi-admin';
 import { connectToastHost } from '../../apps/web/lib/toast';
+import de from '../../apps/web/messages/de.json';
 import en from '../../apps/web/messages/en.json';
+import ja from '../../apps/web/messages/ja.json';
 import ko from '../../apps/web/messages/ko.json';
+import zh from '../../apps/web/messages/zh.json';
 
 const t = ko.adminRsi;
 const LIST = `GET ${BASE}/rubrics`;
@@ -45,7 +49,7 @@ test('받아들이기: 사유 없이는 막히고, 확인 창이 무슨 일이 �
     await confirmWith(v, '남의 정보가 없음');
     await v.until(() => v.text().includes(t.rubrics.empty), '검토할 것이 없어짐');
     assert.ok(dialog(v) === null);
-    assert.deepEqual(v.calls.filter((c) => c.method === 'POST').map((c) => c.body), [{ decision: 'accept', reason: '남의 정보가 없음' }]);
+    assert.deepEqual(v.calls.filter((c) => c.method === 'POST').map((c) => c.body), [{ decision: 'accept', reason: '남의 정보가 없음', from: 'draft' }]);
   } finally { await v.cleanup(); }
 });
 
@@ -62,6 +66,39 @@ test('물리기는 누출을 묻지 않고, 그사이 후보가 되었으면(409
     assert.deepEqual(toasts, [['error', '이미 후보로 옮겨진 루브릭입니다']]);
     assert.ok(lists(v).length > before, '다시 읽음');
   } finally { release(); await v.cleanup(); }
+});
+
+test('결정에 본 상태를 함께 보낸다 — 처음 정할 때도, 정한 것을 바꿀 때도', async () => {
+  for (const [status, decision] of [['draft', 'reject'], ['accepted', 'reject'], ['rejected', 'accept']] as const) {
+    const v = await open([rubric('4', { status })], { [REVIEW]: () => ok({ id: '4', status: 'x' }) });
+    try {
+      await v.click(button(v, '4', decision)!);
+      await confirmWith(v, '근거를 다시 봄');
+      await v.until(() => dialog(v) === null, '닫힘');
+      assert.deepEqual(v.calls.filter((c) => c.method === 'POST').map((c) => c.body), [{ decision, reason: '근거를 다시 봄', from: status }]);
+    } finally { await v.cleanup(); }
+  }
+});
+
+test('그사이 상태가 바뀌었으면(409) 창을 닫고 적용하지 않았다고 알리며 새 상태를 보인다 — 다섯 언어', async () => {
+  for (const [locale, messages] of Object.entries({ ko, en, ja, zh, de })) {
+    assert.ok(messages.adminRsi.rubrics.changed, locale);
+    const toasts: unknown[] = [];
+    const release = connectToastHost((toast) => { toasts.push([toast.tone, toast.message]); });
+    let status: RsiRubric['status'] = 'rejected';
+    const v = await open([], {
+      [LIST]: () => ok({ rubrics: [rubric('4', { status })] }),
+      [REVIEW]: () => { status = 'accepted'; return fail(409, 'RSI_ALREADY_DECIDED', '그사이 결정이 바뀐 루브릭입니다'); },
+    }, { locale, messages });
+    try {
+      await v.click(button(v, '4', 'accept')!);
+      await confirmWith(v, 'ok');
+      await v.until(() => dialog(v) === null && button(v, '4', 'reject') !== null, `${locale} 새 상태`);
+      assert.deepEqual(toasts, [['error', messages.adminRsi.rubrics.changed]], locale);
+      assert.ok(button(v, '4', 'accept') === null, '이미 받아들인 것이다');
+      assert.deepEqual(v.intlErrors, []);
+    } finally { release(); await v.cleanup(); }
+  }
 });
 
 test('상태에 따라 할 수 있는 결정만 있다 — 후보가 되었거나 쓰지 않는 루브릭은 바꿀 수 없다', async () => {

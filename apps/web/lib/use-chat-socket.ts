@@ -5,7 +5,7 @@ import { WEB_CHAT_MODES } from "@/addons/registry";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import type { WsChatRequest, WsServerEvent, WsAttachedFile, WsStreamEnvelope } from "@openmake/shared-types";
-import { AGENT_TASK_STARTED_EVENT, applyAgentTaskProgress, openAgentTaskCard, startedTaskOf, syncAgentTaskCard, type StartedAgentTask } from "./agent-task-progress";
+import { AGENT_TASK_STARTED_EVENT, applyAgentTaskProgress, openAgentTaskCard, startedTaskOf, syncAgentTaskCard, type SentTurn, type StartedAgentTask } from "./agent-task-progress";
 import { WS_CONNECT_QUERY, WS_STREAM_ABORT_SUPERSEDED } from "@openmake/config";
 import { wsBaseUrlFor } from "./ws-url";
 import { nextFollowup } from "./followup-queue";
@@ -206,6 +206,8 @@ export function useChatSocket() {
   const terminalFetchGenRef = useRef(new Map<string, number>());
   /** 답변이 흐르는 중에 시작 알림을 받은 에이전트 작업 — 답변이 끝나면 카드를 연다 */
   const startedTasksRef = useRef<StartedAgentTask[]>([]);
+  /** 지금 답변을 기다리는 글과 첨부 — 서버가 이 글을 작업으로 맡기면 카드의 "채팅으로 다시 보내기" 가 쓴다 */
+  const sentTurnRef = useRef<SentTurn | null>(null);
   // 답변이 정상 종료되면 대기열(답변 중에 보낸 후속 메시지)의 첫 항목을 보낸다 — sendChat 은 아래에서 정의되므로 ref 경유.
   // 전송에 성공했을 때만 대기열에서 뺀다(소켓이 닫혀 실패하면 남는다).
   const sendChatRef = useRef<(message: string, images?: string[], files?: AttachedFileUI[], contextRefs?: Record<string, { id: string; title: string }>) => boolean>(() => false);
@@ -456,6 +458,7 @@ export function useChatSocket() {
       void queryClient.invalidateQueries({ queryKey: ["conversations"] });
       // 이번 턴이 맡긴 에이전트 작업의 카드 — 답변 아래에 연다
       for (const started of startedTasksRef.current.splice(0)) openAgentTaskCard(started, terminalFetchGenRef.current);
+      sentTurnRef.current = null; // 끝난 턴의 첨부를 들고 있지 않는다
       if (moduleReloadPending) {
         moduleReloadPending = false;
         location.reload();
@@ -690,7 +693,7 @@ export function useChatSocket() {
             applyOrchestratorEvent(data.payload.type, data.payload.metadata);
           } else if (data.payload?.type === AGENT_TASK_STARTED_EVENT) {
             // 답변이 흐르는 중에는 카드를 끼워 넣지 않는다(마지막 메시지가 답변이어야 이어 붙는다) — 끝나면 답변 아래에 연다
-            const started = startedTaskOf(data.payload.metadata);
+            const started = startedTaskOf(data.payload.metadata, sentTurnRef.current);
             if (started && useAppStore.getState().isGenerating) startedTasksRef.current.push(started);
             else if (started) openAgentTaskCard(started, terminalFetchGenRef.current);
           } else if (data.payload?.type === "model_fallback") {
@@ -898,6 +901,7 @@ export function useChatSocket() {
       // hasAttachments: 첨부 원본은 히스토리에 보존되지 않으므로 재생성 대상에서 제외하는 표식
       const userMessage: ChatMessage = { role: "user", content: displayContent, images, ...(hasFiles ? { hasAttachments: true } : {}) };
       appendMessage(userMessage);
+      sentTurnRef.current = { content: displayContent, attachments: { files, images } };
       setActiveAgent(null); // 새 질문 — 이전 에이전트/스킬 표시 초기화
       setActiveSkills([]);
       useAppStore.setState({ turnToolCalls: [], pendingChatApprovals: [] }); // 새 질문 — 이전 답변의 미확정 도구 표시·승인 카드를 비운다
@@ -1005,6 +1009,8 @@ export function useChatSocket() {
     const switched = prev.isGenerating && state.currentSessionId !== null
       && state.currentSessionId !== prev.currentSessionId && !adoptingSessionIdRef.current;
     if (!cleared && !switched) return;
+    startedTasksRef.current = []; // 이전 대화가 맡긴 작업의 카드를 새로 연 대화에 열지 않는다(작업은 그대로 돌고 작업 목록에 있다)
+    sentTurnRef.current = null;
     // 열리기를 기다리던 채팅은 보내지 않는다 — 서버에 가지 않았으니 걸러낼 스트림도 없다.
     //  - 다른 대화로 전환: 보내지 않은 말풍선을 이전 대화에서 걷고(새로 연 대화에 섞이지 않게) 본문·첨부를 입력창에 되돌린다(중단과 같다).
     //    전환은 입력창을 비우지 않는다(컴포저는 새 대화에서만 비운다) — 그대로 두면 쓴 메시지가 말없이 사라진다.

@@ -8,10 +8,11 @@ import { useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, NativeSelect, StatusBadge, type StatusTone } from "@/components/ui/primitives";
-import { isRsiConflict, RSI_RUBRIC_STATUSES, RsiAdminApi, rsiKeys, type RsiRubric, type RsiRubricStatus } from "@/lib/rsi-admin";
+import { isRsiConflict, RSI_RUBRIC_STATUSES, RsiAdminApi, rsiKeys, rsiRefusalCode, type RsiRubric, type RsiRubricStatus } from "@/lib/rsi-admin";
 import { notify } from "@/lib/toast";
 import { DecideButton, DecidingNote, useRereadWhileDeciding } from "./deciding";
 import { EvidenceSummary, LeakCheck, RubricFields } from "./review-parts";
+import { FilteredCount, FocusKeeper } from "./focus-keeper";
 import { OriginBadge, ReasonDialog, RsiEmpty, RsiQuery, ScopeLabel, useNoEvidenceText, useRefusalText, useRsiFormat } from "./rsi-ui";
 
 type Decision = "accept" | "reject";
@@ -37,12 +38,12 @@ export function RubricReview() {
   const review = async (reason: string) => {
     if (!asking) return;
     try {
-      await RsiAdminApi.reviewRubric(asking.rubric.id, asking.decision, reason);
+      await RsiAdminApi.reviewRubric(asking.rubric, asking.decision, reason);
       notify({ tone: "success", message: t(`rubrics.${asking.decision}Done`) });
     } catch (e) {
-      // 그사이 후보가 되었다 — 닫고 새 상태를 보인다. 목록이 길 수 있어 까닭은 화면 어디서나 보이는 알림으로 준다
+      // 그사이 후보가 되었거나 다른 결정이 먼저 닿았다 — 닫고 새 상태를 보인다. 목록이 길 수 있어 까닭은 화면 어디서나 보이는 알림으로 준다
       if (!isRsiConflict(e)) throw e;
-      notify({ tone: "error", message: refusal(e) });
+      notify({ tone: "error", message: rsiRefusalCode(e) === "already_decided" ? t("rubrics.changed") : refusal(e) });
     }
     setAsking((now) => (now === asking ? null : now));
     await client.invalidateQueries({ queryKey: rsiKeys.all });
@@ -55,11 +56,14 @@ export function RubricReview() {
         {RSI_RUBRIC_STATUSES.map((s) => <option key={s} value={s}>{label("rubricStatuses", s)}</option>)}
         <option value="">{t("queue.allStatuses")}</option>
       </NativeSelect>
-      <RsiQuery query={query}>
-        {({ rubrics }) => rubrics.length === 0
-          ? <RsiEmpty title={t(status === "draft" ? "rubrics.empty" : "rubrics.emptyFiltered")} hint={status === "draft" ? t("queue.emptyHint") : undefined} />
-          : <>{rubrics.map((r) => <RubricCard key={r.id} rubric={r} asking={asking !== null} onAsk={(decision) => setAsking({ rubric: r, decision })} />)}</>}
-      </RsiQuery>
+      <FilteredCount filter={status} query={query} count={({ rubrics }) => rubrics.length} />
+      <FocusKeeper as="section" label={t("views.rubrics")} className="space-y-4">
+        <RsiQuery query={query}>
+          {({ rubrics }) => rubrics.length === 0
+            ? <RsiEmpty title={t(status === "draft" ? "rubrics.empty" : "rubrics.emptyFiltered")} hint={status === "draft" ? t("queue.emptyHint") : undefined} />
+            : <>{rubrics.map((r) => <RubricCard key={r.id} rubric={r} asking={asking !== null} onAsk={(decision) => setAsking({ rubric: r, decision })} />)}</>}
+        </RsiQuery>
+      </FocusKeeper>
       {asking && (
         <ReasonDialog
           target={`rubric:${asking.rubric.id}`}

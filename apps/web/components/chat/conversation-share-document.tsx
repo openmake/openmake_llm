@@ -16,7 +16,7 @@ function useComponents(): Components {
   const t = useTranslations("conversationShare");
   return {
     a: ({ children }) => <span className="underline decoration-dotted underline-offset-2">{children}</span>,
-    img: ({ alt }) => <span className="text-faint">{t("imageOmitted")}{alt ? ` ${alt}` : ""}</span>,
+    img: ({ alt }) => <span className="text-muted">{t("imageOmitted")}{alt ? ` ${alt}` : ""}</span>,
   };
 }
 

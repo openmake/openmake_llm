@@ -234,7 +234,7 @@ function CostEstimateSection() {
             </Table>
           </div>
         )}
-        <p className="text-[11px] text-faint">
+        <p className="text-[11px] text-muted">
           {data.coverage?.since && (
             <>
               {t("costCoverage", { since: data.coverage.since })}
@@ -521,14 +521,14 @@ export default function UsagePage() {
                             className="group flex h-full flex-1 flex-col items-center justify-end gap-1"
                             title={t("tokenTooltip", { date: d.date, count: fmtNum(tokens, locale) })}
                           >
-                            <span className="text-[10px] text-faint opacity-0 transition group-hover:opacity-100">
+                            <span className="text-[10px] text-muted opacity-0 transition group-hover:opacity-100">
                               {fmtNum(tokens, locale)}
                             </span>
                             <div
                               className="w-full rounded-t bg-accent/75 transition group-hover:bg-accent"
                               style={{ height: `${pct}%` }}
                             />
-                            <span className="font-mono text-[9px] text-faint">
+                            <span className="font-mono text-[9px] text-muted">
                               {d.date.slice(5)}
                             </span>
                           </div>

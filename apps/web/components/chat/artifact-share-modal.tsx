@@ -146,7 +146,7 @@ export function ArtifactShareModal({
           </button>
         </div>
 
-        <fieldset className="space-y-2" disabled={busy}>
+        <fieldset className="space-y-2 disabled:opacity-50" disabled={busy}>
           {OPTIONS.map((opt) => {
             const Icon = opt.icon;
             return (

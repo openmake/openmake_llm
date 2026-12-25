@@ -35,7 +35,7 @@ export default function WorkspaceError({
           중 예기치 못한 오류가 발생했어요.
         </p>
         {error.digest && (
-          <p className="mt-2 font-mono text-xs text-faint">ref: {error.digest}</p>
+          <p className="mt-2 font-mono text-xs text-muted">ref: {error.digest}</p>
         )}
         <div className="mt-6 flex items-center justify-center gap-2">
           <Button onClick={() => reset()}>

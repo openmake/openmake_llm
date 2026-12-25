@@ -1,6 +1,6 @@
 /**
- * RSI API 문서와 화면의 대조 — 견본(`rsi-admin-api-examples.json`)은 서버가 정한 API 문서의 예시 응답 그대로다.
- * 화면 타입(`lib/rsi-admin`)이 견본의 필드를 하나라도 모르거나, 견본에 없는 필드를 기대하면 실패한다. 문서가 바뀌면 견본부터 바꾼다.
+ * RSI 응답의 견본(`rsi-admin-api-examples.json`)과 화면의 대조 — 화면 타입(`lib/rsi-admin`)이 견본의 필드를 하나라도 모르거나, 견본에 없는
+ * 필드를 기대하면 실패한다. 견본이 서버 계약과 맞는지는 `apps/api/src/__tests__/web/rsi-admin-api-examples.test.ts` 가 본다. 계약이 바뀌면 견본부터 바꾼다.
  */
 import './dom-before-react';
 import assert from 'node:assert/strict';
