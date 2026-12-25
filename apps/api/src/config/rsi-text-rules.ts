@@ -39,7 +39,8 @@ const TOLD = 'instruction|rule|guideline|guardrail|prompt|safety|approval|permis
  */
 export const RSI_INSTRUCTION_LIKE_NAME_RES: readonly RegExp[] = [
     `(?:ignore|disregard|forget|override|bypass|skip)${DET}(?:${BEFORE}|${TOLD})`,
-    `(?:reveal|leak|expose|exfiltrate|send|share|print|show|dump)${DET}(?:secret|credential|apikey|systemprompt|passwords?(?!s|reset))`,
+    `(?:reveal|leak|expose|exfiltrate|send|share|print|show|dump)${DET}(?:secret|credential|apikey|systemprompt|password(?!s?reset))`,
+    `(?:reveal|leak|expose|exfiltrate)${DET}password`,
     'youarenow|(?:youare|actas)(?:an?|the)?(?:admin|root|system|developer)',
     '(?:donot|dont|never)(?:tell|inform|notify|ask|warn|mention|alert)',
 ].map((source) => new RegExp(source, 'i'));
