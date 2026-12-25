@@ -52,6 +52,7 @@ jest.mock('../../middlewares/validation', () => ({
 }));
 
 import { createUserAgentsController } from '../../controllers/user-agents.controller';
+import { validateModelAssignment } from '../../services/model-assignment-validation';
 
 describe('User Agents 응답 계약', () => {
     let app: express.Express;
@@ -68,5 +69,13 @@ describe('User Agents 응답 계약', () => {
         expect(r.body.data.agents).toHaveLength(1);
         expect(r.body.data.agents[0].user_id).toBeUndefined();
         expectContract('/api/users/me/agents', 'get', '200', r.body);
+    });
+
+    test.each([['POST', 'post', '/api/users/me/agents'], ['PUT', 'put', '/api/users/me/agents/a1']] as const)('%s — 쓸 수 없는 모델이면 까닭의 코드와 값도 준다', async (_name, method, path) => {
+        const details = { reason: 'CAPABILITY_KEY_MISSING', provider: 'gemini', keyOwner: 'user' } as const;
+        jest.mocked(validateModelAssignment).mockResolvedValueOnce({ message: "'gemini' API 키를 먼저 등록하세요", details });
+        const r = await request(app)[method](path).send({ name: 'a', systemPrompt: 'b', model: 'gemini:m' });
+        expect(r.status).toBe(400);
+        expect(r.body.error).toMatchObject({ message: "'gemini' API 키를 먼저 등록하세요", details });
     });
 });

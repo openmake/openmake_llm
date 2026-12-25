@@ -28,13 +28,14 @@
  */
 import { Router, Request, Response } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import { retryAfterOf } from '../middlewares/retry-after';
 import { requireAuth } from '../auth/middleware';
 import { getAddonDataModules } from '../addon-host/addon-data';
 import { getPool } from '../data/models/unified-database';
 import { RL_GDPR_EXPORT } from '../config/rate-limits';
 import { DATA_EXPORT_LIMITS } from '../config/http-data-limits';
 import { createLogger } from '../utils/logger';
-import { internalError, badRequest } from '../utils/api-response';
+import { because, internalError, badRequest } from '../utils/api-response';
 import type { QueryResultRow } from 'pg';
 import { isAdminRole } from '../data/user-manager';
 import { exportMessageImageRefs } from '../data/message-image-refs';
@@ -76,7 +77,7 @@ const exportLimiter = rateLimit({
     handler: (_req: Request, res: Response): void => {
         res.status(429).json({
             success: false,
-            error: { code: 'RATE_LIMITED', message: '데이터 export 시간당 한도를 초과했습니다. 잠시 후 다시 시도하세요.' },
+            error: { code: 'RATE_LIMITED', message: '데이터 export 시간당 한도를 초과했습니다. 잠시 후 다시 시도하세요.', details: because('TOO_MANY_REQUESTS', retryAfterOf(res)) },
         });
     },
 });

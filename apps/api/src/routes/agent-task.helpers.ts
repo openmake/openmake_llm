@@ -5,7 +5,7 @@
  */
 import { Request, Response } from 'express';
 import { basename, dirname, extname, sep } from 'path';
-import { badRequest, notFound, error } from '../utils/api-response';
+import { because, badRequest, notFound, error, type ApiErrorResponse } from '../utils/api-response';
 import { WorkspaceFileReadError, WorkspacePathEscapeError } from '../services/task-sandbox/executor';
 import { heldPath } from '../services/task-sandbox/held-dir';
 import { withWorkspaceFile } from '../services/task-sandbox/sandbox-workspace-fs';
@@ -26,19 +26,19 @@ const logger = createLogger('AgentTaskHelpers');
  * executor='local' 작업 생성 전 검증 — 기능 게이트/디바이스 연결/폴더 선택(102).
  * folderRel 은 deviceId 지정 시에만 유효하며, 디바이스가 folders 열거로 스스로 보고한
  * 값만 통과(세션 캐시 검증) — 웹발 임의 경로가 디바이스로 내려가지 않는 불변식.
- * 문제 시 사용자 메시지 반환, 정상이면 null.
+ * 문제가 있으면 400 으로 보낼 본문을, 정상이면 null 을 돌려준다.
  */
-export function validateLocalExecutorInput(userId: string, deviceId?: string, folderRel?: string): string | null {
-    if (!LOCAL_BRIDGE.ENABLED) return '로컬 실행 기능이 비활성화되어 있습니다 (LOCAL_EXECUTOR_ENABLED)';
+export function validateLocalExecutorInput(userId: string, deviceId?: string, folderRel?: string): ApiErrorResponse | null {
+    if (!LOCAL_BRIDGE.ENABLED) return badRequest('로컬 실행 기능이 비활성화되어 있습니다 (LOCAL_EXECUTOR_ENABLED)', because('LOCAL_EXECUTOR_DISABLED'));
     if (!getLocalBridgeRegistry().getDevice(userId, deviceId)) {
-        return deviceId
+        return badRequest(deviceId
             ? `지정한 디바이스(${deviceId.slice(0, 12)}…)가 연결되어 있지 않습니다 — 디바이스에서 폴더를 다시 연결하세요`
-            : '연결된 로컬 디바이스가 없습니다 — 데스크톱 앱 또는 CLI 로 작업 폴더를 먼저 연결하세요';
+            : '연결된 로컬 디바이스가 없습니다 — 데스크톱 앱 또는 CLI 로 작업 폴더를 먼저 연결하세요', because('LOCAL_DEVICE_NOT_CONNECTED'));
     }
     if (folderRel) {
-        if (!deviceId) return 'folderRel 은 deviceId 와 함께 지정해야 합니다';
+        if (!deviceId) return badRequest('folderRel 은 deviceId 와 함께 지정해야 합니다');
         if (!getLocalBridgeRegistry().isEnumeratedFolder(userId, deviceId, folderRel)) {
-            return '디바이스가 보고하지 않은 폴더입니다 — 폴더 목록을 다시 조회한 뒤 선택하세요';
+            return badRequest('디바이스가 보고하지 않은 폴더입니다 — 폴더 목록을 다시 조회한 뒤 선택하세요');
         }
     }
     return null;
@@ -156,8 +156,10 @@ export function toPublicTask(t: Record<string, unknown>) {
     void create_idempotency_key; void terminal_notify_pending; // 내부 운영 컬럼(174) — 응답에서 제외
     void lease_owner; void lease_until; void in_flight_tool_call_id; // 내부 운영 컬럼(172·176) — 서버 이름이 드러난다
     void schedule_id; // 내부 연결 컬럼(235) — 다시 도는 실행이 예약을 찾는 데만 쓴다. 응답 계약을 바꾸지 않는다
-    const fileMetas = Array.isArray(input_files)
-        ? (input_files as AgentTaskInputFile[]).map((f) => ({ name: f?.name, type: f?.type, size: f?.size }))
+    // 맡긴 대화의 자료(turnContext)는 사용자가 붙인 파일이 아니다 — 목록에 싣지 않고, 그것뿐이면 첨부가 없는 작업과 같다
+    const attached = Array.isArray(input_files) ? (input_files as AgentTaskInputFile[]).filter((f) => !f?.turnContext) : [];
+    const fileMetas = attached.length > 0 || (Array.isArray(input_files) && input_files.length === 0)
+        ? attached.map((f) => ({ name: f?.name, type: f?.type, size: f?.size }))
         : undefined;
     // resume 라우트가 허용하는 범위와 일치 — failed/cancelled + checkpoint. (웹 Resume 버튼은 여기에
     // RESUMABLE_ERROR_CODES 를 추가로 거르므로 cancelled 포함이 웹 노출을 바꾸지 않는다.)

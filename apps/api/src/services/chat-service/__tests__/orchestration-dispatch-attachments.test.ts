@@ -25,6 +25,8 @@ const loadLatestUserMessageImages = jest.fn();
 jest.mock('../../../data/message-images', () => ({
     loadLatestUserMessageImages: (...args: unknown[]) => loadLatestUserMessageImages(...args),
 }));
+// 이 시험의 대화는 프로젝트에 연결되지 않았다 — 메모리 격리를 판정하는 데이터 모듈이 없는 것으로 둔다
+jest.mock('../../../addon-host/addon-data', () => ({ getAddonDataModules: () => [] }));
 const claimDelegatedTaskDurable = jest.fn();
 const releaseDelegatedTask = jest.fn();
 jest.mock('../../agent-task/create-idempotency', () => ({

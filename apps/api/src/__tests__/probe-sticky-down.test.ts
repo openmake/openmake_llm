@@ -8,8 +8,8 @@
 import {
     probeLocalModelAvailability,
     getLocalModels,
-    EXPLICIT_DISABLED_REASON,
 } from '../config/local-models';
+import { EXPLICIT_DISABLED_REASON } from '../config/local-model-unavailable';
 import { GATEWAY_NO_RETRY_HEADERS } from '../llm/gateway-headers';
 
 type LocalModelEntry = ReturnType<typeof getLocalModels>[number];

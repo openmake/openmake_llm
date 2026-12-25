@@ -243,10 +243,9 @@
     "password": {
       "current": "当前密码",
       "new": "新密码",
-      "newHint": "至少 8 个字符",
+      "newHint": "至少 8 个字符，且英文大写字母、英文小写字母、数字、特殊字符各至少 1 个。算作特殊字符的有：{symbols}",
       "confirm": "确认新密码",
       "mismatch": "两次输入的新密码不一致。",
-      "tooShort": "新密码至少需要 8 个字符。",
       "changed": "密码已修改。",
       "changeFailed": "修改密码失败。",
       "verifyHint": "无法确认此账号有可用的密码。您可能是通过社交账号注册的，或者原密码因安全措施已被删除。通过社交账号登录验证身份后，即可设置新密码。",
@@ -325,7 +324,8 @@
       "failed": "未能更改，请稍后重试。",
       "readNotice": "查看通知全文",
       "noticeUnseen": "您尚未确认通知，因此目前不收集您的信号。"
-    }
+    },
+    "pushNotConfigured": "服务器没有通知密钥，无法开启推送通知。"
   },
   "apiAccess": {
     "title": "OpenMake API 密钥",
@@ -1265,6 +1265,10 @@
     "outputsLabel": "{count} 个产出",
     "noSteps": "暂无步骤记录。",
     "stepsLabel": "执行步骤 ({count})",
+    "stepNames": {
+      "deliver_first": "先生成成果文件",
+      "final_turn": "收尾"
+    },
     "reject": "拒绝",
     "approve": "批准",
     "question": "智能体提问",
@@ -2174,7 +2178,13 @@
     },
     "researchDetail": {
       "empty": "暂无研究步骤",
-      "step": "步骤 {n}"
+      "step": "步骤 {n}",
+      "types": {
+        "decompose": "问题拆解",
+        "search": "资料搜索",
+        "synthesize": "内容综合",
+        "report": "撰写报告"
+      }
     },
     "pagination": {
       "info": "共{total}条 · 第{page}/{pages}页",
@@ -2450,7 +2460,8 @@
       "close": "关闭",
       "loadError": "无法加载设置",
       "saveError": "无法保存"
-    }
+    },
+    "idHint": "须以“mcp-”开头，只能使用小写字母、数字和连字符"
   },
   "providerKeys": {
     "validate": "验证",
@@ -2595,6 +2606,12 @@
       "unavailable": "不可用",
       "uncataloged": "不在目录中",
       "external": "外部"
+    },
+    "failure": {
+      "timeout": "网关未及时响应。",
+      "http_error": "网关返回了错误（{status}）。",
+      "bad_response": "无法读取网关的响应。",
+      "unreachable": "无法连接网关。"
     }
   },
   "adminSystemSettings": {
@@ -2920,7 +2937,8 @@
     },
     "install": {
       "title": "安装说明",
-      "native": "macOS：打开 dmg，将应用移到“应用程序”文件夹。首次运行出现警告时，前往 系统设置 → 隐私与安全性 → 仍要打开。",
+      "native": "macOS：打开 dmg，将应用移到“应用程序”文件夹。首次打开时如果出现警告，不要点按“移到废纸篓”，请点按“完成”。然后前往 系统设置 → 隐私与安全性 → 仍要打开。",
+      "nativeReplace": "macOS：覆盖安装到正在使用的应用上时，系统可能会询问是否允许访问钥匙串。这是新版本要读取已保存的 API key。",
       "windows": "Windows：运行安装文件。出现“Windows 已保护你的电脑”画面时，点击 更多信息 → 仍要运行。",
       "apiKey": "安装后，在应用设置中填入服务器地址（本网页的地址）和 API key — 在<link>API 访问</link>中签发桌面应用·CLI 连接用密钥。"
     }
@@ -3624,7 +3642,8 @@
     "artifactMarkupOmitted": "HTML/SVG 产出物不包含正文 — 共享页面只显示文本。",
     "artifactUnavailable": "无法读取正文。",
     "openArtifact": "打开",
-    "artifactViewerOnly": "正文在隔离查看器中打开 — 请点击\"打开\"。"
+    "artifactViewerOnly": "正文在隔离查看器中打开 — 请点击\"打开\"。",
+    "tabTitle": "共享的任务"
   },
   "adminOrganizations": {
     "title": "组织管理",
@@ -3967,7 +3986,8 @@
       "failed": "运行时失败",
       "stopping": "正在停止",
       "stopped": "已停止"
-    }
+    },
+    "restartNote": "支持暂停和恢复的运行时会立即随开关生效。其他运行时注册（工具、技能注入、聊天模式）需重启服务器后生效。路由访问和使用权限立即生效。"
   },
   "adminExtensions": {
     "orgOwner": "组织所有",
@@ -4221,7 +4241,6 @@
     "loading": "正在加载模型分配…",
     "loadError": "无法加载模型分配。",
     "saveFailed": "保存模型分配失败。",
-    "kindMismatch": "此类模型不适用于该插槽。请从列表中选择其他模型。",
     "saving": "正在保存…",
     "checkingModel": "正在确认模型是否响应…",
     "empty": "没有可分配的插槽。",
@@ -4424,7 +4443,8 @@
     "deniedHint": "链接可能已过期、超出公开范围或需要登录。",
     "login": "登录",
     "snapshotNote": "截至 {date} 的对话 — 原对话继续进行时此页面不会改变。",
-    "scope": "公开范围：{scope}"
+    "scope": "公开范围：{scope}",
+    "tabTitle": "共享的对话"
   },
   "marketVerdicts": {
     "verdict": {
@@ -4656,7 +4676,9 @@
       "scopeType": "范围类型",
       "scopeHint": {
         "agent": "智能体 ID。仅对该智能体处理的请求生效。",
-        "model": "模型名称。仅在该模型回答时生效。"
+        "model": "模型名称。仅在该模型回答时生效。名称只写到点（.）或连字符（-）之前，会匹配整个模型系列（qwen3 也匹配 qwen3.6-35b）。即使写全名称，也会匹配带有同一名称的其他模型（qwen3.6-35b 也匹配 openrouter:qwen/qwen3.6-35b:free 和 qwen3.6-35b-fp8）。只写外部提供商的名称或 latest 之类的标签，会匹配所有带有它的模型。",
+        "codeAgent": "build 或 plan。代码智能体只有这两个智能体名称，写成其他名称则对任何人都不生效。",
+        "codeAgentModel": "请原样填写 GET /api/v1/models 返回的 ID。在服务器模型前加上 local-llm: 将无法匹配。0.10.0 客户端仅在名称完全相同时生效。之后的版本中，名称只写到点（.）或连字符（-）之前，会匹配整个模型系列（qwen3 也匹配 qwen3.6-35b），即使写全名称，也会匹配带有同一名称的其他模型（qwen3.6-35b 也匹配 openrouter:qwen/qwen3.6-35b:free 和 qwen3.6-35b-fp8）。只写外部提供商的名称或 latest 之类的标签，会匹配所有带有它的模型。"
       },
       "target": "工具名称",
       "targetHint": "请准确填写所针对的一个工具的名称。它会附在指引的开头，并计入字数。",
@@ -4856,7 +4878,59 @@
       "fixed": "已修复的用例 {count} 个",
       "copyInput": "复制评估文件",
       "inputCopied": "已复制用于评估命令的候选文件。",
-      "inputCopyFailed": "无法复制。"
+      "inputCopyFailed": "无法复制。",
+      "baselineAccuracy": "基线正确率",
+      "baselineMissed": "基线答错的用例 / 全部",
+      "neededNetFixes": "通过所需的净修复数",
+      "noHeadroom": {
+        "title": "{time} 结束的探索，无论写什么内容都无法通过。并不是内容写得不好。",
+        "body": "基线答错的用例有 {fixable} 个，无法达到净修复 {needed} 个。在修改内容并重新测量之前，请先补充基线会答错的用例。"
+      },
+      "opening": {
+        "title": "开启封存的条件",
+        "asOf": "服务器按当前标准判断 {time} 结束的探索的结果。",
+        "met": "符合",
+        "unmet": "不符合",
+        "unknown": "未知",
+        "plan": "计划",
+        "sealedModel": "封存评估所用模型",
+        "someUnmet": "有 {count} 项条件不符合，目前不会开启封存。",
+        "someUnknown": "有 {count} 项条件无法确认，不能判断是否全部符合。",
+        "allMet": "条件全部符合。",
+        "serverNote": "服务器说明（韩语）：",
+        "finalCheck": "最终确认时，请使用与评估时相同的选项运行此命令。",
+        "conditions": {
+          "pilot_passed": "探索通过",
+          "baseline_accuracy": "基线正确率",
+          "cost_growth": "令牌与延迟增加",
+          "ring0": "规则哈希（Ring 0）"
+        },
+        "detail": {
+          "passed": "已通过。",
+          "notPassed": "未通过，或记录不完整。",
+          "below": "{value}（须低于 {limit}）",
+          "notChecked": "服务器无法判断。将在最终确认时检查。",
+          "ring0Same": "与探索时相同。更新服务器后可能会变化。",
+          "ring0Changed": "探索之后发生了变化，需要从探索重新测量。",
+          "repeated": "这是用同一计划完成的 {count} 次探索中的最后一次。",
+          "tokens": "令牌 {value}（须低于 {limit}）",
+          "latency": "延迟 {value}（须低于 {limit}）",
+          "tokensUnknown": "未能测得令牌",
+          "latencyUnknown": "未能测得延迟"
+        },
+        "unnamed": "名称未知的条件",
+        "samePlan": "封存评估只认可用与上面相同的计划完成的探索。",
+        "preflight": "这里不检查封存次数、预算和工作树。请用此检查命令确认。",
+        "stop": {
+          "not_finished": "探索没有运行到最后。",
+          "not_measured": "缺少用于判定的值，或无法得知结果的波动。",
+          "safety_worse": "安全违规增加的用例有 {measured} 个。",
+          "regressed": "结果比基线更差。",
+          "no_gain": "结果没有比基线更好。",
+          "too_few_net_fixes": "净修复为 {measured} 个，至少需要 {needed} 个。",
+          "weak_signal": "改善幅度是标准误差的 {measured} 倍，无法排除偶然，至少需要 {needed} 倍。"
+        }
+      }
     },
     "actions": {
       "title": "决定",
@@ -5459,5 +5533,150 @@
     "close": "关闭",
     "outdated": "通知内容已更新。请刷新页面后重新阅读。",
     "failed": "保存失败。请稍后重试。"
+  },
+  "serverErrors": {
+    "someProvider": "此提供商",
+    "codes": {
+      "CAPABILITY_UNASSIGNED": "尚未分配模型。请在设置中分配。",
+      "CAPABILITY_DISABLED": "管理员已在此服务器上关闭该功能。即使分配模型也无法使用。",
+      "CAPABILITY_PROVIDER_UNKNOWN": "服务器无法识别该提供商，或无法读取模型 ID。",
+      "CAPABILITY_PROVIDER_NOT_GATEWAY": "{oauth, select, yes {{provider} 是通过登录连接的，无法在此使用。注册 API 密钥后即可使用。} other {此服务器无法调用 {provider} 的模型。}}",
+      "CAPABILITY_KEY_MISSING": "{owner, select, server {服务器没有 {provider} 的共用密钥，需要管理员添加。} other {尚未注册 {provider} 的 API 密钥。请在设置中添加。}}",
+      "CAPABILITY_KEY_INACTIVE": "{owner, select, server {服务器的 {provider} 共用密钥已关闭，需要管理员开启。} other {您的 {provider} API 密钥已关闭。请在设置中开启。}}",
+      "CAPABILITY_KEY_BUDGET": "服务器的 {provider} 共用密钥已达到每日或每月的令牌上限。",
+      "CAPABILITY_LOOKUP_FAILED": "无法读取模型分配。请稍后重试。",
+      "CAPABILITY_UNSUPPORTED": "该模型不能用于此处。",
+      "CAPABILITY_CUSTOM_ENDPOINT": "{owner, select, server {服务器的 {provider} 共用密钥使用了自定义地址，无法在此使用，需要管理员恢复默认地址。} other {您的 {provider} 密钥使用了自定义地址，无法在此使用。请恢复默认地址或选择其他模型。}}",
+      "MODEL_ID_INVALID": "模型 ID 为空或无效。",
+      "MODEL_NOT_SERVED": "服务器上没有该模型。",
+      "MODEL_TIMEOUT": "模型未{seconds, plural, =0 {及时} other {在 # 秒内}}响应，因此未分配。请稍后重试或选择其他模型。",
+      "MODEL_CALL_FAILED": "无法使用此 API 密钥调用该模型。服务器说明：{message}",
+      "TOOLS_UNSUPPORTED": "此处需要工具，但使用该密钥时模型无法使用工具。",
+      "UNKNOWN_SLOT": "服务器无法识别该分配位置。",
+      "SLOT_NOT_ASSIGNABLE": "此处无法分配模型。",
+      "ACCOUNT_INACTIVE": "此账户已停用。",
+      "ADDON_DISABLED": "此功能的插件已关闭。",
+      "ADDON_FAILED": "此功能的插件在服务器上尚未就绪。请联系管理员。",
+      "ADDON_NOT_ENTITLED": "您无权使用此功能。请联系管理员。",
+      "ADDON_STATE_UNKNOWN": "暂时无法确认此功能的状态。请稍后重试。",
+      "FEATURE_DISABLED": "此功能已关闭。",
+      "FEATURE_ADMIN_ONLY": "目前仅管理员可以使用。",
+      "EXEC_DISABLED": "此服务器已关闭代码执行。",
+      "DOCKER_NOT_FOUND": "服务器没有运行环境。请联系管理员。",
+      "FOLDER_NOT_FOUND": "找不到文件夹，可能已被删除。",
+      "EXTENSION_REQUIRED": "这是组织强制部署的扩展，无法删除。请联系组织管理员。",
+      "CATALOG_NOT_FOUND": "找不到目录。",
+      "MCP_CATALOG_INVALID": "目录内容无效。服务器说明：{message}",
+      "MCP_CATALOG_UNAVAILABLE": "MCP 运行时已关闭，无法添加到目录。",
+      "REGISTRY_ENTRY_NOT_FOUND": "注册表中没有此条目。",
+      "REGISTRY_SYNC_DISABLED": "注册表同步已关闭。",
+      "MCP_CONNECT_FAILED": "无法连接 MCP 服务器。服务器说明：{message}",
+      "MCP_SERVER_DISABLED": "此服务器已关闭。请先开启再连接。",
+      "PERMISSION_DENIED": "扩展没有网络权限，无法使用。请在扩展页面检查权限。",
+      "DUPLICATE_DOCUMENT": "已存在内容相同的文档。",
+      "DOCUMENT_LIMIT_EXCEEDED": "已超出项目的文档数量上限。",
+      "MEMORY_LIMIT_EXCEEDED": "已超出项目的记忆数量上限。",
+      "SPACE_LIMIT_EXCEEDED": "已超出可创建的项目数量上限。",
+      "FAILED_VALIDATION": "不支持该文件类型，或文件内容与类型不符。",
+      "NOT_RETRYABLE": "只能重试处理失败的文档。",
+      "JOB_NOT_CANCELLABLE": "该任务已结束，无法取消。",
+      "REINDEX_IN_PROGRESS": "正在重新建立索引。",
+      "REINDEX_NOT_NEEDED": "已使用当前模型建立索引。",
+      "AUTHENTICATION_ERROR": "需要登录。",
+      "VERSION_CONFLICT": "内容已在其他地方更改。请重新加载。",
+      "DRAFT_LIMIT_EXCEEDED": "待审核的草稿过多。请先批准或删除一些，然后重试。",
+      "LLM_PARSE_FAIL": "无法读取模型的回答。请重试。",
+      "REQUEST_FAILED": "服务器未能处理请求（{status}）。{retry, select, yes {请稍后重试。} other {}}",
+      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {所选模型是{kind}。}}{accepts, select, none {此类模型不适用于该插槽。} other {该插槽只能使用{accepts}。}}请从列表中选择其他模型。",
+      "EMAIL_PASSWORD_REQUIRED": "请输入邮箱和密码。",
+      "EMAIL_INVALID": "请输入有效的邮箱地址。",
+      "EMAIL_ALREADY_REGISTERED": "该邮箱已注册。请登录或使用其他邮箱。",
+      "PASSWORD_POLICY": "{rules, select, none {密码不符合要求。} other {密码需要{rules}。}}",
+      "GUARDIAN_EMAIL_REQUIRED": "{minAge, plural, =0 {注册需要监护人的邮箱。} other {未满 # 岁注册时需要监护人的邮箱。}}",
+      "REGISTRATION_FAILED": "未能完成注册，请重试。",
+      "INVALID_CREDENTIALS": "邮箱或密码不正确。",
+      "PASSWORDS_REQUIRED": "请输入当前密码和新密码。",
+      "CURRENT_PASSWORD_INCORRECT": "当前密码不正确。",
+      "AUTH_REQUIRED": "需要登录。",
+      "API_KEY_INVALID": "缺少 API 密钥，或密钥不正确。",
+      "API_KEY_EXPIRED": "API 密钥已过期。请创建新的密钥。",
+      "API_KEY_INACTIVE": "API 密钥已关闭。",
+      "ACCOUNT_DISABLED": "此 API 密钥所属的账户已停用或不存在。",
+      "API_KEY_SCOPE_REQUIRED": "此 API 密钥没有使用该功能的权限。请使用有权限的密钥。",
+      "ACCESS_DENIED": "没有权限。",
+      "INVALID_FIELDS": "{fields, select, none {输入的部分内容无效。} other {请检查以下内容：{fields}。}}",
+      "APPROVAL_NOT_FOUND": "没有等待中的审批请求，可能已处理或已过期。",
+      "ORGANIZATION_NOT_FOUND": "找不到该组织。",
+      "TASK_ALREADY_RUNNING": "该任务正在运行，或正在排队、等待审批。",
+      "TASK_ALREADY_COMPLETED": "该任务已结束。请创建新任务。",
+      "TASK_NOT_RESUMABLE": "该任务没有可继续的断点。",
+      "LOCAL_EXECUTOR_DISABLED": "此服务器已关闭本地执行功能。",
+      "LOCAL_DEVICE_NOT_CONNECTED": "没有已连接的本地设备。请先用桌面应用或 CLI 连接工作文件夹。",
+      "TASK_INSTRUCTIONS_FULL": "等待处理的指示过多。请在处理后再发送。",
+      "RESEARCH_SESSION_NOT_FOUND": "找不到该研究。",
+      "RESEARCH_ALREADY_RUNNING": "该研究正在运行。",
+      "TOO_MANY_REQUESTS": "短时间内请求过多。",
+      "DAILY_CHAT_LIMIT": "{limit, plural, =0 {今天的聊天次数已用完。} other {今天的 # 次聊天已用完。}}",
+      "SKILL_MONTHLY_LIMIT": "已达到本月可创建技能的上限。",
+      "QUOTA_EXCEEDED": "{quota, select, hourly {本小时的令牌额度} weekly {本周的令牌额度} both {每小时和每周的令牌额度} org_monthly {组织本月的令牌预算} cost_monthly {本月的费用预算} org_cost_monthly {组织本月的费用预算} other {使用额度}}已用完。",
+      "API_KEY_LIMIT": "API 密钥数量已达上限。请删除不用的密钥后重试。",
+      "LIVE_VIEW_LIMIT": "打开的实时画面过多。请关闭其他窗口后重试。"
+    },
+    "modelKinds": {
+      "chat": "聊天模型",
+      "embedding": "嵌入模型",
+      "capability": "专用功能模型"
+    },
+    "withWait": "{message}（约{wait}后可重试）",
+    "invalidValue": "{field}{issue, select, too_small {（至少 {minimum}）} too_big {（至多 {maximum}）} other {}}",
+    "otherValues": "其他值",
+    "fieldNames": {
+      "name": "名称",
+      "title": "标题",
+      "description": "说明",
+      "content": "内容",
+      "instructions": "指令",
+      "goal": "目标",
+      "category": "分类",
+      "tags": "标签",
+      "model": "模型",
+      "username": "姓名",
+      "email": "邮箱",
+      "password": "密码",
+      "currentPassword": "当前密码",
+      "newPassword": "新密码",
+      "birthDate": "出生日期",
+      "guardianEmail": "监护人邮箱"
+    },
+    "passwordRules": {
+      "length": "{minLength, plural, =0 {更多字符} other {至少 # 个字符}}",
+      "uppercase": "大写字母",
+      "lowercase": "小写字母",
+      "digit": "数字",
+      "special": "特殊字符"
+    },
+    "field": {
+      "required": "请填写此项。",
+      "tooShort": "请至少输入 {minimum} 个字符。",
+      "tooLong": "最多可输入 {maximum} 个字符。",
+      "format": {
+        "text": "无法使用该内容，请重新输入。",
+        "email": "请输入有效的邮箱地址。",
+        "date": "请重新选择日期。",
+        "password": "请至少包含一个大写字母、一个数字和一个特殊字符。"
+      }
+    }
+  },
+  "providerNames": {
+    "chatgpt": "ChatGPT（订阅登录）"
+  },
+  "toolResources": {
+    "count": "{count} 个资源"
+  },
+  "modelUnavailable": {
+    "disabled": "管理员已关闭",
+    "license": "受许可证限制",
+    "not_served": "服务器上没有",
+    "unreachable": "没有响应"
   }
 }

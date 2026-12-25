@@ -37,7 +37,13 @@ jest.mock('../../runtime-ports/tool-runtime', () => ({
 }));
 jest.mock('../../data/models/unified-database', () => {
     const { AgentTaskRepository } = jest.requireActual('../../data/repositories/agent-task-repository');
-    return { getPool: () => mockPool, getUnifiedDatabase: () => Object.assign(new AgentTaskRepository(mockPool), { getPool: () => mockPool }) };
+    // 단계 저장이 모델의 답보다 느린 때 — 지침을 실었다는 기록이 작업이 끝난 뒤에 남으면 증거가 그 작업을 지침 없이 끝난 것으로 센다
+    const slowDb = () => {
+        const tasks = new AgentTaskRepository(mockPool);
+        const save = tasks.addAgentTaskStep.bind(tasks);
+        return Object.assign(tasks, { getPool: () => mockPool, addAgentTaskStep: async (step: unknown) => { await new Promise((done) => setTimeout(done, 20)); return save(step); } });
+    };
+    return { getPool: () => mockPool, getUnifiedDatabase: slowDb };
 });
 jest.mock('../../auth', () => ({
     requireAuth: (req: Request, _res: Response, next: NextFunction) => { req.user = { id: req.get('x-user'), role: 'admin' } as never; next(); },

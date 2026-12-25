@@ -16,7 +16,8 @@
  */
 import { Router, type Request } from 'express';
 import { z } from 'zod';
-import { success } from '../../../utils/api-response';
+import type { McpCatalogInvalidDetails } from '@openmake/shared-types';
+import { because, success } from '../../../utils/api-response';
 import { AppError, asyncHandler, ValidationError } from '../../../utils/error-handler';
 import { createLogger } from '../../../utils/logger';
 import { getPool } from '../../../runtime-ports/db-access';
@@ -56,7 +57,7 @@ const defaultDeps: RegistryRouteDeps = {
 function userId(req: Request): string {
     const u = req.user as { id?: unknown; userId?: unknown } | undefined;
     const id = u?.userId ?? u?.id;
-    if (id === undefined || id === null) throw new AppError('인증이 필요합니다', 401, true, 'UNAUTHORIZED');
+    if (id === undefined || id === null) throw new AppError('인증이 필요합니다', 401, true, 'UNAUTHORIZED', because('AUTH_REQUIRED'));
     return String(id);
 }
 
@@ -85,7 +86,7 @@ async function promoteEntry(repo: RegistryRepository, serverName: string, by: st
     if (!plan.ok) throw new AppError('카탈로그로 올릴 수 없는 항목입니다', 409, true, `REGISTRY_PROMOTE_${plan.reason}`);
     const result = await createMcpCatalogDraft(plan.input);
     if (result.status === 'unavailable') throw new AppError('MCP 런타임이 꺼져 있어 카탈로그에 올릴 수 없습니다', 409, true, 'MCP_CATALOG_UNAVAILABLE');
-    if (result.status === 'invalid') throw new AppError(`카탈로그 입력이 올바르지 않습니다: ${result.message}`, 422, true, 'MCP_CATALOG_INVALID');
+    if (result.status === 'invalid') throw new AppError(`카탈로그 입력이 올바르지 않습니다: ${result.message}`, 422, true, 'MCP_CATALOG_INVALID', { detail: result.message } satisfies McpCatalogInvalidDetails);
     await repo.setPromoted(entry.serverName, result.id);
     await recordAddonAudit({
         action: REGISTRY_PROMOTED_AUDIT_ACTION, userId: by, resourceType: 'mcp_registry_entry', resourceId: entry.serverName,

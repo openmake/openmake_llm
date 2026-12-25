@@ -5,7 +5,8 @@ import { Request, Response, NextFunction } from 'express';
 import { ZodSchema, ZodError, ZodIssue } from 'zod';
 import * as fs from 'fs';
 import * as path from 'path';
-import { badRequest } from '../utils/api-response';
+import type { ApiErrorReasonDetails, InvalidField } from '@openmake/shared-types';
+import { because, badRequest } from '../utils/api-response';
 import { detectMaliciousPatterns, sanitizeTextInput, stripControlChars, hasExcessiveSpecialCharacters } from '../schemas/security.schema';
 import { VALIDATION_DEFAULTS } from '../config/http-data-limits';
 
@@ -138,7 +139,28 @@ function findSecurityViolations(payload: unknown, specialCharacterRatioLimit: nu
     return Array.from(new Set(violations));
 }
 
-function createValidationMiddleware<T>(schema: ZodSchema<T>, options: SecurityValidationOptions, mode: 'body' | 'query') {
+/** 응답에 싣는 틀린 값의 수 — 긴 배열의 항목마다 틀리면 글은 다 이어 붙지만 화면이 쓸 것은 앞의 몇 개다 */
+const INVALID_FIELDS_MAX = 20;
+
+/** PURE: 검증기의 지적 하나 → 어느 값이 어떻게 틀렸는가. 받은 값은 싣지 않는다 */
+function invalidField(issue: ZodIssue): InvalidField {
+    const { minimum, maximum } = issue as { minimum?: unknown; maximum?: unknown };
+    return {
+        field: issue.path.join('.'), issue: issue.code,
+        ...(typeof minimum === 'number' ? { minimum } : {}), ...(typeof maximum === 'number' ? { maximum } : {}),
+    };
+}
+
+/** PURE: 검증기의 지적들 → 응답의 `error.details`. at 은 검증한 값이 요청의 한 자리일 때 그 자리 */
+export function invalidFields(issues: ZodIssue[], at?: string): ApiErrorReasonDetails {
+    const fields = issues.slice(0, INVALID_FIELDS_MAX).map(invalidField);
+    return because('INVALID_FIELDS', { fields: at ? fields.map((f) => ({ ...f, field: [at, f.field].filter(Boolean).join('.') })) : fields });
+}
+
+/** 지적들에 더 알맞은 까닭이 있으면 그것을, 없으면 undefined(`INVALID_FIELDS`) */
+type ReasonOfIssues = (issues: ZodIssue[]) => ApiErrorReasonDetails | undefined;
+
+function createValidationMiddleware<T>(schema: ZodSchema<T>, options: SecurityValidationOptions, mode: 'body' | 'query', reasonOf?: ReasonOfIssues) {
     const merged = { ...DEFAULT_SECURITY_OPTIONS, ...options };
 
     return (req: Request, res: Response, next: NextFunction) => {
@@ -183,7 +205,7 @@ function createValidationMiddleware<T>(schema: ZodSchema<T>, options: SecurityVa
                 const messages = error.issues.map((e: ZodIssue) =>
                     e.path.length > 0 ? `${e.path.join('.')}: ${e.message}` : e.message
                 );
-                return res.status(400).json(badRequest(messages.join('; ')));
+                return res.status(400).json(badRequest(messages.join('; '), reasonOf?.(error.issues) ?? invalidFields(error.issues)));
             }
             next(error);
         }
@@ -226,8 +248,8 @@ function isAllowedMagicNumber(header: Buffer, extension: string): boolean {
  * Validation middleware factory
  * Returns 400 with formatted error messages on validation failure
  */
-export function validate<T>(schema: ZodSchema<T>) {
-    return createValidationMiddleware(schema, {}, 'body');
+export function validate<T>(schema: ZodSchema<T>, reasonOf?: ReasonOfIssues) {
+    return createValidationMiddleware(schema, {}, 'body', reasonOf);
 }
 
 /**

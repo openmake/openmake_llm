@@ -80,6 +80,13 @@ export const USER_ASSIGNABLE_SLOTS: readonly ModelSlotDef[] = MODEL_SLOTS.filter
 const GENERATIVE_SLOTS: ReadonlySet<string> = new Set(['image.generate', 'image.edit', 'music.generate', 'video.generate', 'audio.speech']);
 const EMBEDDING_SLOT = 'text.embed';
 
+/** 이 슬롯이 받는 모델 종류 — 기능 슬롯 가운데 생성(그림·음악·영상·음성)이 아닌 것은 채팅 모델도 할 수 있다(이미지 읽기 등) */
+export function acceptedModelKinds(slot: ModelSlotDef): LocalModelRole[] {
+    if (slot.id === EMBEDDING_SLOT) return ['embedding'];
+    if (slot.kind === 'text') return ['chat'];
+    return GENERATIVE_SLOTS.has(slot.id) ? ['capability'] : ['chat', 'capability'];
+}
+
 /**
  * 슬롯과 모델 종류가 어긋나면 사유, 맞거나 **종류를 모르면** null. 다만 임베딩 슬롯은 종류를 모르는 로컬 모델도 거절한다 — 외부 모델을 잘못 적은
  * 글(`gemini/<모델>`)이 서버 모델로 저장되면 서버의 게이트웨이 키로 나가고, 청구되지 않는 모델로 세어진다.
@@ -88,15 +95,9 @@ const EMBEDDING_SLOT = 'text.embed';
  */
 export function slotKindMismatch(slot: ModelSlotDef, modelId: string, localRole: LocalModelRole | undefined): string | null {
     if (!localRole) return slot.id === EMBEDDING_SLOT ? `'${modelId}' 는 이 서버의 모델 목록에 없습니다 — 목록에 있는 임베딩 모델이나 '<공급자>:<모델>' 을 고르세요` : null;
-    if (slot.id === EMBEDDING_SLOT) {
-        return localRole === 'embedding' ? null : `'${modelId}' 는 임베딩 모델이 아니라 이 슬롯에 배정할 수 없습니다`;
-    }
+    if (acceptedModelKinds(slot).includes(localRole)) return null;
+    if (slot.id === EMBEDDING_SLOT) return `'${modelId}' 는 임베딩 모델이 아니라 이 슬롯에 배정할 수 없습니다`;
     if (localRole === 'embedding') return `'${modelId}' 는 임베딩 전용 모델이라 이 슬롯에 배정할 수 없습니다`;
-    if (slot.kind === 'text') {
-        return localRole === 'chat' ? null : `'${modelId}' 는 기능 전용 모델(음악·이미지 등)이라 대화형 슬롯에 배정할 수 없습니다`;
-    }
-    if (GENERATIVE_SLOTS.has(slot.id) && localRole === 'chat') {
-        return `'${modelId}' 는 채팅 모델이라 생성 슬롯(${slot.id})에 배정할 수 없습니다 — 그 기능 전용 모델을 고르세요`;
-    }
-    return null;
+    if (slot.kind === 'text') return `'${modelId}' 는 기능 전용 모델(음악·이미지 등)이라 대화형 슬롯에 배정할 수 없습니다`;
+    return `'${modelId}' 는 채팅 모델이라 생성 슬롯(${slot.id})에 배정할 수 없습니다 — 그 기능 전용 모델을 고르세요`;
 }

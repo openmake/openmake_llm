@@ -12,8 +12,9 @@
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { Request, Response, NextFunction } from 'express';
 import { API_KEY_LIMITS } from '../data/models/unified-database';
-import { error as apiError, ErrorCodes } from '../utils/api-response';
-import { isTPMExceeded } from './rate-limit-headers';
+import { because, error as apiError, ErrorCodes } from '../utils/api-response';
+import { retryAfterOf } from './retry-after';
+import { isTPMExceeded, tpmResetSeconds } from './rate-limit-headers';
 
 /**
  * API Key 인증 요청에 대한 RPM Rate Limiter
@@ -22,9 +23,6 @@ import { isTPMExceeded } from './rate-limit-headers';
  * - limit: 모든 키 공통 단일 한도 (tier 차등 제거)
  * - windowMs: 1분 (RPM)
  */
-/** retry-after(초) — RPM 윈도우에서 파생. */
-const API_KEY_RETRY_AFTER_SECONDS = Math.ceil(API_KEY_LIMITS.windowMs / 1000);
-
 export const apiKeyRateLimiter = rateLimit({
     windowMs: API_KEY_LIMITS.windowMs,
     limit: (): number => API_KEY_LIMITS.rpm,
@@ -47,7 +45,8 @@ export const apiKeyRateLimiter = rateLimit({
             ErrorCodes.RATE_LIMITED,
             'Rate limit exceeded. Please wait before making more requests.',
             {
-                retry_after_seconds: API_KEY_RETRY_AFTER_SECONDS,
+                ...because('TOO_MANY_REQUESTS', retryAfterOf(res)),
+                retry_after_seconds: retryAfterOf(res).retryAfter,
                 documentation_url: '/developer#rate-limits'
             }
         ));
@@ -72,13 +71,16 @@ export function apiKeyTPMLimiter(req: Request, res: Response, next: NextFunction
     }
 
     if (isTPMExceeded(req.apiKeyId)) {
+        const retryAfter = tpmResetSeconds(req.apiKeyId);
+        res.setHeader('Retry-After', String(retryAfter));
         res.status(429).json(apiError(
             ErrorCodes.RATE_LIMITED,
             `Token rate limit exceeded. Maximum ${API_KEY_LIMITS.tpm.toLocaleString()} tokens per minute.`,
             {
+                ...because('TOO_MANY_REQUESTS', { retryAfter }),
                 type: 'tokens_per_minute',
                 limit: API_KEY_LIMITS.tpm,
-                retry_after_seconds: API_KEY_RETRY_AFTER_SECONDS,
+                retry_after_seconds: retryAfter,
                 documentation_url: '/developer#rate-limits'
             }
         ));

@@ -65,6 +65,9 @@ interface ApiResearchSession {
 
 type ResearchListResponse = ApiSuccess<{ sessions: ApiResearchSession[] }>;
 
+/** 심층 조사가 적는 단계의 종류. 모르는 종류는 서버의 글을 그대로 보인다 */
+const RESEARCH_STEP_TYPES = ["decompose", "search", "synthesize", "report"] as const;
+
 interface ApiResearchStep {
   step_number: number;
   step_type: string;
@@ -264,6 +267,11 @@ export default function AdminConversationsPage() {
     } catch {
       setDetailMsgs([]);
     }
+  };
+
+  const researchStepName = (type: string) => {
+    const named = RESEARCH_STEP_TYPES.find((name) => name === type);
+    return named ? t(`researchDetail.types.${named}`) : type;
   };
 
   // 리서치 상세: 프론트 /research 페이지는 소유자 목록 전제라 딥링크가 없어, 상세 API
@@ -588,7 +596,7 @@ export default function AdminConversationsPage() {
                       <Badge tone="neutral">
                         {t("researchDetail.step", { n: step.step_number })}
                       </Badge>
-                      <span className="text-xs text-muted">{step.step_type}</span>
+                      <span className="text-xs text-muted">{researchStepName(step.step_type)}</span>
                     </div>
                     {step.query && (
                       <p className="mt-1 text-sm font-medium text-fg-2">{step.query}</p>

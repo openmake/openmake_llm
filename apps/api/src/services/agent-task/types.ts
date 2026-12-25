@@ -48,16 +48,17 @@ export class AgentTaskRecordError extends Error {
 export { AGENT_TASK_PARKED_REASON, AGENT_TASK_DEVICE_WAIT_REASON, AGENT_TASK_BROWSER_TAKEOVER_REASON, AGENT_TASK_PARK_REASONS };
 
 /** runaway 가드 — 한도 초과 시 종류별 AgentTaskAbort throw (AgentTaskService 에서 분리 — 파일 크기 가드).
- *  pausedMs(승인 대기 누적)는 활성 시간이 아니므로 타임아웃 예산에서 제외(4-1). */
+ *  pausedMs(승인 대기 누적)는 활성 시간이 아니므로 타임아웃 예산에서 제외(4-1).
+ *  budgetTokens 는 cache-usage.budgetTokens 의 값이다 — 낮게 센 누적과 실제 누적의 상한이 함께 들어 있다. */
 export function assertWithinLimits(
-    signal: AbortSignal, startedAt: number, pausedMs: number, totalTokens: number,
+    signal: AbortSignal, startedAt: number, pausedMs: number, budgetTokens: number,
     totalTimeoutMs: number = AGENT_TASK_LIMITS.TOTAL_TIMEOUT_MS,
 ): void {
     if (signal.aborted) throw new AgentTaskAbort('aborted');
     if (Date.now() - startedAt - pausedMs > totalTimeoutMs) {
         throw new AgentTaskAbort('timeout');
     }
-    if (totalTokens > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS) {
+    if (budgetTokens > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS) {
         throw new AgentTaskAbort('token_limit');
     }
 }
@@ -69,6 +70,15 @@ export interface AgentTaskInputFile extends AttachedFileInput {
     /** multipart 업로드 원본의 디스크 저장 상대 경로(upload-store ROOT 기준) —
      *  base64(data) 대신 사용. 실행 시 샌드박스 uploads/ 로 스트리밍 복사. */
     storedPath?: string;
+    /** 사용자가 붙인 파일이 아니라 작업을 맡긴 대화에 연결된 자료(chat-service/delegate-turn-context) — 파일로 쓰지 않고 목표에 붙인다.
+     *  content 가 비었으면 넘긴 글은 없고 전역 메모리에 쓰지 않는 작업이라는 표시만이다. source 는 어느 자료였는지 — 다시 돌 때 지금 읽을 수 있는 것과 견준다.
+     *  서버만 붙인다: 생성 라우트는 요청의 파일에서 정해진 필드만 옮긴다. */
+    turnContext?: { sessionId: string; source: string };
+}
+
+/** PURE: 작업을 맡긴 대화의 자료 표시 — 있으면 이 작업은 전역 메모리에 쓰지 않는다(글이 비었어도) */
+export function turnContextOf(files: readonly AgentTaskInputFile[] | undefined): AgentTaskInputFile | undefined {
+    return files?.find((f) => !!f?.turnContext);
 }
 
 /** 종료 상태(completed·failed·cancelled)를 쓸 때의 요약 — onTerminal 이 받는다. */

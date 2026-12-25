@@ -17,6 +17,7 @@ import { ApprovalPreview, isMemorySaveApproval, summarizeApprovalArgs } from "@/
 import { QuestionChoices } from "@/components/approvals/question-choices";
 import { Badge, Button } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 import { notify } from "@/lib/toast";
 import { shouldSubmitOnEnter } from "@/lib/approval-input";
 import { elicitationHint, isApprovalQuestion, isBrowserHandoffQuestion, isQuestionApproval, modelSwitchQuestion, structuredQuestions } from "@/lib/hitl-question";
@@ -41,6 +42,7 @@ const ARGS_SUMMARY_MAX_CHARS = 160;
 
 export function StepApprovals({ items, onDone }: { items: PendingTaskApproval[]; onDone: () => void }) {
   const t = useTranslations("agentTasks");
+  const errorText = useErrorText();
   const tApprovals = useTranslations("approvals");
   const [busy, setBusy] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -51,7 +53,7 @@ export function StepApprovals({ items, onDone }: { items: PendingTaskApproval[];
     try {
       await fn();
     } catch (err) {
-      notify({ tone: "error", message: tApprovals("tasks.actionFailed", { error: err instanceof Error ? err.message : "" }) });
+      notify({ tone: "error", message: tApprovals("tasks.actionFailed", { error: errorText(err, "")}) });
     } finally {
       setBusy(null);
       onDone();

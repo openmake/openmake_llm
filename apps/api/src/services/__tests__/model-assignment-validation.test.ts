@@ -30,6 +30,8 @@ jest.mock('../../providers/provider-router', () => ({
 import { validateModelAssignment, toolContractReason, CUSTOM_AGENT_TOOL_SLOT } from '../model-assignment-validation';
 import { keyRefOf, observe, resetToolEvidenceForTest, CHAT_COMPLETIONS_PATH } from '../external-tool-evidence';
 import { EXTERNAL_PROVIDER_CATALOG } from '../../config/external-providers';
+import { mapOpenAIError } from '../../providers/openai-compat-errors';
+import { ProviderError } from '../../providers/provider-errors';
 
 describe('validateModelAssignment — 로컬 태그', () => {
     beforeEach(() => listModels.mockReset());
@@ -39,14 +41,16 @@ describe('validateModelAssignment — 로컬 태그', () => {
         const external = Array.from({ length: 300 }, (_, i) => ({ name: `openrouter/vendor/model-${i}` }));
         listModels.mockResolvedValue({ models: [...local, ...external, { name: 'nvidia/*' }] });
 
-        const reason = await validateModelAssignment('3', 'local-llm:nope');
+        const refusal = await validateModelAssignment('3', 'local-llm:nope');
+        expect(refusal!.details).toEqual({ reason: 'MODEL_NOT_SERVED' });
+        const reason = refusal!.message;
         expect(reason).toContain("'nope'");
         expect(reason).toContain('local-0');
         expect(reason).toContain('local-9');
         expect(reason).not.toContain('local-10');
         expect(reason).toContain('외 2개');
         expect(reason).not.toContain('openrouter/');
-        expect(reason!.length).toBeLessThan(400);
+        expect(reason.length).toBeLessThan(400);
     });
 
     it('존재하는 로컬 태그는 통과', async () => {
@@ -65,14 +69,14 @@ describe('validateModelAssignment — 외부 키 켜짐 여부', () => {
 
     it('꺼진 키 → "꺼져 있습니다" 로 거부, 복호화·실호출하지 않는다', async () => {
         keysRepo.getByUserAndProvider.mockResolvedValue({ isActive: true, enabled: false, authMethod: 'api_key', baseUrl: null });
-        expect(await validateModelAssignment('3', 'gemini:gemini-x')).toBe("'gemini' API 키가 꺼져 있습니다");
+        expect(await validateModelAssignment('3', 'gemini:gemini-x')).toEqual({ message: "'gemini' API 키가 꺼져 있습니다", details: { reason: 'CAPABILITY_KEY_INACTIVE', provider: 'gemini', keyOwner: 'user' } });
         expect(keysRepo.getByUserAndProvider).toHaveBeenCalledWith('3', 'gemini', { includeDisabled: true });
         expect(keysRepo.decryptKey).not.toHaveBeenCalled();
     });
 
     it('미등록 키 → 종전 문구', async () => {
         keysRepo.getByUserAndProvider.mockResolvedValue(null);
-        expect(await validateModelAssignment('3', 'gemini:gemini-x')).toBe("'gemini' API 키를 먼저 등록하세요");
+        expect(await validateModelAssignment('3', 'gemini:gemini-x')).toEqual({ message: "'gemini' API 키를 먼저 등록하세요", details: { reason: 'CAPABILITY_KEY_MISSING', provider: 'gemini', keyOwner: 'user' } });
     });
 });
 
@@ -91,7 +95,9 @@ describe('validateModelAssignment — 실호출 확인', () => {
         }));
         const result = validateModelAssignment('3', 'nvidia:z-ai/slow');
         await jest.advanceTimersByTimeAsync(20_000);
-        const reason = await result;
+        const refusal = await result;
+        expect(refusal!.details).toEqual({ reason: 'MODEL_TIMEOUT', provider: 'nvidia', timeoutSeconds: 20 });
+        const reason = refusal!.message;
         expect(reason).toContain("'nvidia:z-ai/slow'");
         expect(reason).toContain('초 안에 응답하지 않아');
         expect(reason).not.toContain('호출 중단');
@@ -99,7 +105,7 @@ describe('validateModelAssignment — 실호출 확인', () => {
 
     it('다른 오류는 그 사유를 그대로 알린다', async () => {
         streamChat.mockRejectedValue(new Error('404 model not found'));
-        expect(await validateModelAssignment('3', 'nvidia:gone')).toContain('404 model not found');
+        expect(await validateModelAssignment('3', 'nvidia:gone')).toEqual({ message: expect.stringContaining('404 model not found'), details: { reason: 'MODEL_CALL_FAILED', provider: 'nvidia', keyOwner: 'user', detail: '404 model not found' } });
     });
 
     it('게이트웨이 표시에 밀려 이유가 잘리지 않는다', async () => {
@@ -108,10 +114,24 @@ describe('validateModelAssignment — 실호출 확인', () => {
             + "{'error': {'code': 'model_access_denied', 'message': '이 키로는 이 모델을 쓸 수 없습니다'}}"
             + "\n\nLiteLLM: model group 'hasa/gone' failed with the error above. No fallback was attempted.\n",
         ));
-        const reason = await validateModelAssignment('3', 'hasa:gone');
+        const reason = (await validateModelAssignment('3', 'hasa:gone'))!.message;
         expect(reason).toContain('OpenAI 호환 인증 실패: 403 Error code: 403');
         expect(reason).toContain('이 키로는 이 모델을 쓸 수 없습니다');
         expect(reason).not.toMatch(/litellm/i);
+    });
+
+    it('detail 은 공급자가 준 글만 — 우리가 붙인 한국어 머리말은 message 에만 있다', async () => {
+        streamChat.mockRejectedValue(mapOpenAIError(Object.assign(new Error('401 Incorrect API key provided'), { status: 401 })));
+        const refused = (await validateModelAssignment('3', 'nvidia:x'))!;
+        expect(refused.message).toContain('OpenAI 호환 인증 실패: 401 Incorrect API key provided');
+        expect(refused.details).toMatchObject({ detail: '401 Incorrect API key provided' });
+    });
+
+    it('공급자의 글이 없는 오류면 detail 도 없다', async () => {
+        streamChat.mockRejectedValue(new ProviderError('INVALID_API_KEY', '토큰 갱신 실패 — 재로그인이 필요합니다'));
+        const refused = (await validateModelAssignment('3', 'nvidia:x'))!;
+        expect(refused.message).toContain('재로그인이 필요합니다');
+        expect(refused.details).toEqual({ reason: 'MODEL_CALL_FAILED', provider: 'nvidia', keyOwner: 'user' });
     });
 
     it('응답하면 통과', async () => {
@@ -152,16 +172,17 @@ describe('toolContractReason — 도구 필수 슬롯 배정 보호(외부 하�
             observe({ owner: 'user:3', keyRef: keyRefOf({ key: USER_KEY }), fullId,
                 endpoint: mockRoutes.llmBaseUrl + '#' + P.id, pathVersion: CHAT_COMPLETIONS_PATH,
                 via: 'gateway', stream: false, choice: 'implicit-auto' }, 'unsupported', Date.now());
-            expect(await toolContractReason(input)).toContain(fullId);
+            expect((await toolContractReason(input))!.message).toContain(fullId);
             expect(await toolContractReason({ ...input, owner: 'global' })).toBeNull();
         } finally { mockRoutes.llmGatewayProviders = []; }
     });
 
     it('사용자: 같은 경로에서 미지원이 관찰된 외부 모델의 신규 배정만 사유·대안과 함께 거절', async () => {
         unsupportedFor('user:3', USER_KEY);
-        const reason = await toolContractReason({ slot: 'agent', fullId, owner: { userId: '3' } });
-        expect(reason).toContain(fullId);
-        expect(reason).toContain('다른 모델');
+        const { message, details } = (await toolContractReason({ slot: 'agent', fullId, owner: { userId: '3' } }))!;
+        expect(message).toContain(fullId);
+        expect(message).toContain('다른 모델');
+        expect(details).toEqual({ reason: 'TOOLS_UNSUPPORTED', provider: P.id, keyOwner: 'user' });
     });
 
     it('기존 설정 재저장(현재 값과 같음)은 통과', async () => {

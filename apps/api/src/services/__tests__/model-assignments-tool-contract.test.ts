@@ -55,7 +55,7 @@ afterEach(() => { for (const k of ENV) { if (saved[k] === undefined) delete proc
 describe('putAssignment — 도구 필수 슬롯(R6 연결)', () => {
     it('전역 agent 슬롯의 신규 배정은 400 사유로 거절, 저장하지 않는다', async () => {
         await expect(putAssignment({ scope: GLOBAL_CAPABILITY_SCOPE, slotId: 'agent', admin: true, model: fullId }))
-            .rejects.toMatchObject({ statusCode: 400 });
+            .rejects.toMatchObject({ statusCode: 400, code: 'ASSIGNMENT_INVALID', details: { reason: 'TOOLS_UNSUPPORTED', provider: P.id, keyOwner: 'server' } });
         expect(mockStore.size).toBe(0);
     });
 

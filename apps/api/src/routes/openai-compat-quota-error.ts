@@ -1,5 +1,6 @@
 /**
- * OpenAI 호환 API(`/v1/chat/completions`)의 사용자 쿼터 오류 — OpenAI 오류 형식 `{ error: { message, type, code } }`.
+ * OpenAI 호환 API(`/v1/chat/completions`)의 사용자 쿼터 오류 — OpenAI 오류 형식 `{ error: { message, type, code } }` 에
+ * REST 오류와 같은 `details`(까닭 코드·남은 초)를 더한다. 스트리밍 도중의 오류에는 Retry-After 머리말이 없어 여기에만 남은 초가 있다.
  *
  * - 쿼터 초과(QuotaExceededError) → 429 + Retry-After. type·code 는 OpenAI 가 같은 상황에 쓰는 값이다:
  *   토큰 한도(시간·주·조직 월)는 토큰 rate limit(`tokens` / `rate_limit_exceeded`),
@@ -13,16 +14,18 @@
  * @module routes/openai-compat-quota-error
  */
 import type { Response } from 'express';
+import type { ApiErrorReasonDetails } from '@openmake/shared-types';
 import { QuotaExceededError, QUOTA_TYPE_UNIT } from '../errors/quota-exceeded.error';
 import { QuotaUnavailableError, QUOTA_UNAVAILABLE_PUBLIC_MESSAGES } from '../errors/quota-unavailable.error';
 import { assertUserQuotaAvailable } from '../llm/user-quota';
 import { getConfig } from '../config';
 import { createLogger } from '../utils/logger';
+import { quotaExceededDetails } from '../utils/quota-error-details';
 
 const log = createLogger('OpenAICompatQuota');
 
 export interface OpenAICompatErrorBody {
-    error: { message: string; type: string; code: string };
+    error: { message: string; type: string; code: string; details?: ApiErrorReasonDetails | { retryAfter: number } };
 }
 
 export interface OpenAICompatQuotaError {
@@ -57,12 +60,12 @@ export function toOpenAICompatQuotaError(error: unknown): OpenAICompatQuotaError
         return {
             status: QUOTA_EXCEEDED_STATUS,
             retryAfterSeconds: error.retryAfterSeconds,
-            body: { error: { message: error.message, type, code } },
+            body: { error: { message: error.message, type, code, details: quotaExceededDetails(error) } },
         };
     }
     if (error instanceof QuotaUnavailableError) {
         const { status, type, code, message } = QUOTA_UNAVAILABLE_SHAPE;
-        return { status, retryAfterSeconds: error.retryAfterSeconds, body: { error: { message, type, code } } };
+        return { status, retryAfterSeconds: error.retryAfterSeconds, body: { error: { message, type, code, details: { retryAfter: error.retryAfterSeconds } } } };
     }
     return null;
 }

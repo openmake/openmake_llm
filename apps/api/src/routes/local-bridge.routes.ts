@@ -6,7 +6,7 @@
 import { Router, Request, Response } from 'express';
 import { requireAuthOrApiKeyScope } from '../middlewares/api-key-auth';
 import { API_KEY_ACCESS } from '../config/api-key-scopes';
-import { success, badRequest } from '../utils/api-response';
+import { because, success, badRequest } from '../utils/api-response';
 import { asyncHandler } from '../utils/error-handler';
 import { LOCAL_BRIDGE } from '../config/local-bridge';
 import { getLocalBridgeRegistry } from '../services/local-bridge/registry';
@@ -40,7 +40,7 @@ router.get('/status', requireAuthOrApiKeyScope(API_KEY_ACCESS.bridge), (req: Req
  */
 router.get('/folders', requireAuthOrApiKeyScope(API_KEY_ACCESS.bridge), asyncHandler(async (req: Request, res: Response) => {
     if (!LOCAL_BRIDGE.ENABLED) {
-        res.status(400).json(badRequest('로컬 실행 기능이 비활성화되어 있습니다 (LOCAL_EXECUTOR_ENABLED)'));
+        res.status(400).json(badRequest('로컬 실행 기능이 비활성화되어 있습니다 (LOCAL_EXECUTOR_ENABLED)', because('LOCAL_EXECUTOR_DISABLED')));
         return;
     }
     const userId = String(req.user!.id);
@@ -48,7 +48,7 @@ router.get('/folders', requireAuthOrApiKeyScope(API_KEY_ACCESS.bridge), asyncHan
     const deviceId = typeof req.query.deviceId === 'string' && req.query.deviceId ? req.query.deviceId : undefined;
     const dev = registry.getDevice(userId, deviceId);
     if (!dev) {
-        res.status(400).json(badRequest('연결된 로컬 디바이스가 없습니다 — 데스크톱 앱 또는 CLI 로 작업 폴더를 먼저 연결하세요'));
+        res.status(400).json(badRequest('연결된 로컬 디바이스가 없습니다 — 데스크톱 앱 또는 CLI 로 작업 폴더를 먼저 연결하세요', because('LOCAL_DEVICE_NOT_CONNECTED')));
         return;
     }
     const rel = typeof req.query.path === 'string' ? req.query.path : '';

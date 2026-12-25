@@ -238,6 +238,7 @@ export function ReasonList({ codes }: { codes: string[] }) {
 /**
  * 확인과 사유를 한 번에 받는다 — 사유가 없으면 실행할 수 없다. 실패하면 적은 사유를 남긴 채 이유를 보인다.
  * 열 때 그리고 닫을 때 지운다(부르는 쪽이 조건부로 렌더).
+ * 보내는 동안 칸과 단추를 끄지 않는다 — 초점이 있던 것을 끄면 초점이 창 밖으로 떨어져 Tab 가두기와 Escape 가 풀린다.
  */
 export function ReasonDialog({ title, description, confirmLabel, danger = false, onClose, onConfirm }: {
   title: string;
@@ -271,17 +272,17 @@ export function ReasonDialog({ title, description, confirmLabel, danger = false,
 
   return (
     // 확인할 글과 경고가 함께 들어가면 낮은 화면을 넘는다 — 단추까지 닿게 창 안에서 굴린다
-    <Dialog open onClose={close} title={title} className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+    <Dialog open onClose={close} title={title} describedBy={`${id}-about`} className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
       <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <div className="space-y-2 text-sm leading-relaxed text-fg-2">{description}</div>
+        <div id={`${id}-about`} className="space-y-2 text-sm leading-relaxed text-fg-2">{description}</div>
         <label htmlFor={id} className="mt-4 block text-xs font-medium text-fg">{t("reason")}</label>
-        <Textarea id={id} className="mt-1.5" rows={3} required maxLength={RSI_REASON_MAX} value={reason} disabled={busy}
+        <Textarea id={id} className="mt-1.5" rows={3} required maxLength={RSI_REASON_MAX} value={reason} readOnly={busy} aria-describedby={`${id}-hint`}
           placeholder={t("reasonPlaceholder")} onChange={(e) => setReason(e.target.value)} />
-        <p className="mt-1 text-xs text-muted">{t("reasonHint")}</p>
+        <p id={`${id}-hint`} className="mt-1 text-xs text-muted">{t("reasonHint")}</p>
         {error && <p role="alert" className="mt-3 break-words text-sm text-danger">{error}</p>}
         <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" disabled={busy} onClick={close} className="pointer-coarse:h-11">{t("cancel")}</Button>
-          <Button type="submit" variant={danger ? "danger" : "default"} disabled={!trimmed || busy} className="pointer-coarse:h-11">
+          <Button type="button" variant="outline" aria-disabled={busy || undefined} onClick={close} className="pointer-coarse:h-11">{t("cancel")}</Button>
+          <Button type="submit" variant={danger ? "danger" : "default"} disabled={!trimmed} aria-disabled={busy || undefined} className="pointer-coarse:h-11">
             {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />} {confirmLabel}
           </Button>
         </div>

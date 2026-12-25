@@ -89,6 +89,10 @@
                     "type": "string",
                     "description": "사용자 메시지"
                   },
+                  "sessionId": {
+                    "type": "string",
+                    "description": "이어 갈 대화 — 없으면 새 대화를 만든다. 프로젝트에 연결된 대화면 그 프로젝트의 문서와 지침을 쓴다(`tools` 를 실은 요청은 제외)"
+                  },
                   "model": {
                     "type": "string",
                     "description": "사용할 모델",
@@ -142,6 +146,13 @@
                     "model": {
                       "type": "string"
                     },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SearchSourceRef"
+                      },
+                      "description": "이 답변의 출처 — 본문 [N] 과 같은 번호. 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다. 없으면 필드가 없다"
+                    },
                     "tokensUsed": {
                       "type": "integer"
                     }
@@ -158,6 +169,89 @@
           },
           "500": {
             "description": "서버 오류"
+          }
+        }
+      }
+    },
+    "/api/chat/stream": {
+      "post": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "채팅 메시지 전송(스트리밍)",
+        "description": "답을 SSE(`data: <JSON>`)로 보낸다. 이벤트마다 아래 필드 가운데 일부만 있다 — 모르는 필드는 무시한다.\n\n- `token` · `thinking`: 이어 붙일 글\n- `sources`: 이 답변의 출처 전체. 답을 쓰기 전에 오고, 도구가 출처를 더하면 다시 온다(마지막 것을 쓴다). 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다\n- `tool_calls`, `finish_reason`: 요청에 `tools` 를 실었을 때\n- `sessionId`, `messageId`: 저장된 대화와 답변의 id\n- `error`(있으면 `code`, `status`, `retryAfter`): 실패\n- `done`: 끝",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "message"
+                ],
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "description": "사용자 메시지"
+                  },
+                  "sessionId": {
+                    "type": "string",
+                    "description": "이어 갈 대화 — 없으면 새 대화를 만든다. 프로젝트에 연결된 대화면 그 프로젝트의 문서와 지침을 쓴다(`tools` 를 실은 요청은 제외)"
+                  },
+                  "model": {
+                    "type": "string",
+                    "description": "사용할 모델",
+                    "default": "default"
+                  },
+                  "memory": {
+                    "type": "array",
+                    "description": "대화 히스토리",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "role": {
+                          "type": "string"
+                        },
+                        "content": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "webSearch": {
+                    "type": "boolean",
+                    "description": "웹 검색 활성화",
+                    "default": false
+                  },
+                  "thinking": {
+                    "type": "boolean",
+                    "description": "Sequential Thinking 활성화",
+                    "default": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "SSE 스트림",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "잘못된 요청"
+          },
+          "401": {
+            "description": "인증 필요"
+          },
+          "403": {
+            "description": "다른 사용자의 대화"
           }
         }
       }
@@ -223,7 +317,7 @@
           "Chat"
         ],
         "summary": "OpenAI-compatible chat completions",
-        "description": "OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses.\n\n**Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.\n\n**Raw mode** (`X-OpenMake-Raw: 1`) calls the requested model only. Guarantees:\n\n- No system prompt, persona, memory, built-in tool or session is added, and no fallback model is used.\n- `messages` keep their order, count and `role`. The last message may be a `tool` result.\n- `tool_call_id` and the `id`, name and arguments of assistant `tool_calls` are forwarded (arguments are re-serialized JSON).\n- `tools` are forwarded with name, description and the complete `parameters` JSON Schema, unchanged (nested `properties`, `items`, `enum`, `type` lists, `$defs`, ...). Local models enforce the schema (`strict`) unless `function.strict` is `false`; a `$ref` that cannot be resolved is removed for them.\n- `tool_choice` is forwarded to local models when `tools` is not empty.\n- Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one `delta.tool_calls` chunk (`index`, `id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` (`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.\n- Truncated output: `finish_reason` is `length`. A tool call whose arguments were cut off is left out; calls completed before the cut are kept. `tool_calls` therefore means every call is complete.\n- A failure after streaming started is sent as `data: {\"error\": {...}}` followed by `data: [DONE]`, without a `finish_reason`.\n\nCurrent limits of raw mode (may be lifted; do not rely on them):\n\n- `tool_choice`, `top_p` and `stop` are not forwarded to external provider models.\n- With a local model that returns no separate reasoning, text written before the tool calls may be missing from the response.\n- Only text content is forwarded; image parts are dropped.\n- For the default local model, the oldest messages may be dropped when the prompt exceeds the server context budget.",
+        "description": "OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses. Project conversations are not supported: project documents, instructions and memory are not used here. Use `POST /api/chat` or `/api/chat/stream` with the `sessionId` of a project conversation instead.\n\n**Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.\n\n**Raw mode** (`X-OpenMake-Raw: 1`) calls the requested model only. Guarantees:\n\n- No system prompt, persona, memory, built-in tool or session is added, and no fallback model is used.\n- `messages` keep their order, count and `role`. The last message may be a `tool` result.\n- `tool_call_id` and the `id`, name and arguments of assistant `tool_calls` are forwarded (arguments are re-serialized JSON).\n- `tools` are forwarded with name, description and the complete `parameters` JSON Schema, unchanged (nested `properties`, `items`, `enum`, `type` lists, `$defs`, ...). Local models enforce the schema (`strict`) unless `function.strict` is `false`; a `$ref` that cannot be resolved is removed for them.\n- `tool_choice` is forwarded to local models when `tools` is not empty.\n- Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one `delta.tool_calls` chunk (`index`, `id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` (`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.\n- Truncated output: `finish_reason` is `length`. A tool call whose arguments were cut off is left out; calls completed before the cut are kept. `tool_calls` therefore means every call is complete.\n- A failure after streaming started is sent as `data: {\"error\": {...}}` followed by `data: [DONE]`, without a `finish_reason`.\n\nCurrent limits of raw mode (may be lifted; do not rely on them):\n\n- `tool_choice`, `top_p` and `stop` are not forwarded to external provider models.\n- With a local model that returns no separate reasoning, text written before the tool calls may be missing from the response.\n- Only text content is forwarded; image parts are dropped.\n- For the default local model, the oldest messages may be dropped when the prompt exceeds the server context budget.",
         "security": [
           {
             "apiKeyAuth": []
@@ -328,7 +422,7 @@
             "description": "Unknown model"
           },
           "429": {
-            "description": "Rate limit or user quota exceeded"
+            "description": "Rate limit or user quota exceeded. `error.details` carries `reason` (`TOO_MANY_REQUESTS` or `QUOTA_EXCEEDED`) and `retryAfter` in seconds; a quota that runs out mid-stream arrives as an SSE error event with the same `error` object"
           },
           "502": {
             "description": "Raw mode only, non-streaming: the model call failed (`error.code` = `raw_upstream_failed`). No fallback model is tried"
@@ -1321,7 +1415,7 @@
             }
           },
           "401": {
-            "description": "인증 실패 (이메일/비밀번호 불일치)",
+            "description": "인증 실패 (이메일/비밀번호 불일치) — details.reason 은 INVALID_CREDENTIALS",
             "content": {
               "application/json": {
                 "schema": {
@@ -1420,7 +1514,7 @@
             }
           },
           "400": {
-            "description": "유효성 검사 실패",
+            "description": "유효성 검사 실패 — details.reason 은 INVALID_FIELDS · PASSWORD_POLICY · GUARDIAN_EMAIL_REQUIRED 등",
             "content": {
               "application/json": {
                 "schema": {
@@ -1430,7 +1524,7 @@
             }
           },
           "409": {
-            "description": "이미 존재하는 이메일",
+            "description": "이미 존재하는 이메일 — details.reason 은 EMAIL_ALREADY_REGISTERED",
             "content": {
               "application/json": {
                 "schema": {
@@ -2268,7 +2362,7 @@
               "type": "integer",
               "default": 50
             },
-            "description": "최대 조회 개수"
+            "description": "최대 조회 개수 — 서버 상한(기본 200)을 넘으면 상한만큼만 준다"
           },
           {
             "name": "q",
@@ -2686,7 +2780,7 @@
               "type": "integer",
               "default": 100
             },
-            "description": "최대 조회 개수"
+            "description": "최대 조회 개수 — 서버 상한(기본 1000)을 넘으면 상한만큼만 준다"
           }
         ],
         "responses": {
@@ -3114,7 +3208,7 @@
           "Models"
         ],
         "summary": "사용 가능 모델 목록",
-        "description": "로컬 모델 카탈로그(기본 모델이 첫 entry) + 인증 사용자의 외부 provider 등록 모델을 반환합니다. 비인증도 로컬 카탈로그는 조회 가능.",
+        "description": "로컬 모델 카탈로그(기본 모델이 첫 entry) + 인증 사용자의 외부 provider 등록 모델을 반환합니다. 비인증도 로컬 카탈로그는 조회 가능. `?fields=basic` 을 붙이면 모델마다 `description`·`capabilities`·`pricing` 을 뺀 응답이 온다 — 아래 스키마(앞의 둘이 필수)와 모양이 달라 파라미터로 적지 않는다.",
         "security": [
           {
             "bearerAuth": []
@@ -3143,17 +3237,6 @@
               ]
             },
             "description": "1 이면 채팅에 쓸 수 있는 모델(`chatCapable`)만. `usableOnly` 와 함께 주면 `usableOnly` 를 따른다"
-          },
-          {
-            "name": "fields",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "basic"
-              ]
-            },
-            "description": "`basic` 이면 모델마다 `description`·`capabilities`·`pricing` 을 뺀다. 이 스키마로 해석하는 클라이언트는 쓰지 않는다(앞의 둘이 필수 필드다)"
           }
         ],
         "responses": {
@@ -3380,7 +3463,7 @@
             }
           },
           "400": {
-            "description": "검증 실패 — error.code: MODEL_KIND_MISMATCH(서버 모델의 갈래가 자리와 다름), UNKNOWN_SLOT, SLOT_NOT_ASSIGNABLE, ASSIGNMENT_INVALID(그 밖: 모델·키)",
+            "description": "검증 실패 — error.code: MODEL_KIND_MISMATCH(서버 모델의 갈래가 자리와 다름 — error.details 의 modelKind 는 모델의 갈래, acceptedKinds 는 자리가 받는 갈래들), UNKNOWN_SLOT, SLOT_NOT_ASSIGNABLE, ASSIGNMENT_INVALID(그 밖: 모델·키). ASSIGNMENT_INVALID 의 까닭은 error.details.reason 이다 — 실효(effective)의 code 와 같은 이름이거나 MODEL_ID_INVALID(id 를 읽을 수 없음), MODEL_NOT_SERVED(서버에 없음), MODEL_TIMEOUT(error.details.timeoutSeconds 초 안에 답하지 않음), MODEL_CALL_FAILED(이 키로 부르지 못함 — error.details.detail 은 공급자가 준 글), TOOLS_UNSUPPORTED(도구가 필요한 자리). error.details 의 provider·keyOwner·oauth 는 effective 의 errorParams 와 같다. 옛 배정 API(이 문서에 없는 `PUT /api/users/me/model-roles/{role}`·`PUT /api/users/me/capability-models/{capability}` 와 그 관리자용, 커스텀 에이전트의 모델)도 400 에 같은 error.details 를 싣는다 — 그쪽의 error.code 는 BAD_REQUEST 다",
             "content": {
               "application/json": {
                 "schema": {
@@ -3610,7 +3693,7 @@
             }
           },
           "400": {
-            "description": "검증 실패 — error.code: MODEL_KIND_MISMATCH(서버 모델의 갈래가 자리와 다름), UNKNOWN_SLOT, SLOT_NOT_ASSIGNABLE, ASSIGNMENT_INVALID(그 밖: 모델·키)",
+            "description": "검증 실패 — error.code: MODEL_KIND_MISMATCH(서버 모델의 갈래가 자리와 다름 — error.details 의 modelKind 는 모델의 갈래, acceptedKinds 는 자리가 받는 갈래들), UNKNOWN_SLOT, SLOT_NOT_ASSIGNABLE, ASSIGNMENT_INVALID(그 밖: 모델·키). ASSIGNMENT_INVALID 의 까닭은 error.details.reason 이다 — 실효(effective)의 code 와 같은 이름이거나 MODEL_ID_INVALID(id 를 읽을 수 없음), MODEL_NOT_SERVED(서버에 없음), MODEL_TIMEOUT(error.details.timeoutSeconds 초 안에 답하지 않음), MODEL_CALL_FAILED(이 키로 부르지 못함 — error.details.detail 은 공급자가 준 글), TOOLS_UNSUPPORTED(도구가 필요한 자리). error.details 의 provider·keyOwner·oauth 는 effective 의 errorParams 와 같다. 옛 배정 API(이 문서에 없는 `PUT /api/users/me/model-roles/{role}`·`PUT /api/users/me/capability-models/{capability}` 와 그 관리자용, 커스텀 에이전트의 모델)도 400 에 같은 error.details 를 싣는다 — 그쪽의 error.code 는 BAD_REQUEST 다",
             "content": {
               "application/json": {
                 "schema": {
@@ -13343,6 +13426,59 @@
           }
         }
       },
+      "ApiErrorReasonDetails": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "description": "까닭 코드가 있는 오류의 `error.details`. 화면은 `message`(한국어) 대신 이 코드로 제 언어의 글을 만들 수 있다. 코드에 딸린 값은 코드의 설명에 적었다.",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "EMAIL_PASSWORD_REQUIRED",
+              "EMAIL_INVALID",
+              "EMAIL_ALREADY_REGISTERED",
+              "PASSWORD_POLICY",
+              "GUARDIAN_EMAIL_REQUIRED",
+              "REGISTRATION_FAILED",
+              "INVALID_CREDENTIALS",
+              "PASSWORDS_REQUIRED",
+              "CURRENT_PASSWORD_INCORRECT",
+              "AUTH_REQUIRED",
+              "API_KEY_INVALID",
+              "API_KEY_EXPIRED",
+              "API_KEY_INACTIVE",
+              "ACCOUNT_DISABLED",
+              "API_KEY_SCOPE_REQUIRED",
+              "ACCESS_DENIED",
+              "INVALID_FIELDS",
+              "APPROVAL_NOT_FOUND",
+              "ORGANIZATION_NOT_FOUND",
+              "TASK_ALREADY_RUNNING",
+              "TASK_ALREADY_COMPLETED",
+              "TASK_NOT_RESUMABLE",
+              "LOCAL_EXECUTOR_DISABLED",
+              "LOCAL_DEVICE_NOT_CONNECTED",
+              "TASK_INSTRUCTIONS_FULL",
+              "RESEARCH_SESSION_NOT_FOUND",
+              "RESEARCH_ALREADY_RUNNING",
+              "TOO_MANY_REQUESTS",
+              "DAILY_CHAT_LIMIT",
+              "SKILL_MONTHLY_LIMIT",
+              "QUOTA_EXCEEDED",
+              "API_KEY_LIMIT",
+              "LIVE_VIEW_LIMIT"
+            ],
+            "description": "이 판의 서버가 주는 코드. 늘어날 수 있다 — 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · API_KEY_INVALID: API 키가 없거나 올바르지 않다 · API_KEY_EXPIRED: API 키가 만료됐다 · API_KEY_INACTIVE: API 키를 꺼 두었다 · ACCOUNT_DISABLED: API 키 주인의 계정이 비활성이거나 없다 · API_KEY_SCOPE_REQUIRED: API 키에 이 기능의 권한(scope)이 없다 — scope 가 * 면 전체 권한 키가 필요하다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_ALREADY_COMPLETED: 이미 끝난 작업이다 · TASK_NOT_RESUMABLE: 이어서 할 지점이 남아 있지 않다 · LOCAL_EXECUTOR_DISABLED: 이 서버는 사용자 컴퓨터에서 돌리는 기능을 꺼 두었다 · LOCAL_DEVICE_NOT_CONNECTED: 작업을 돌릴 사용자 컴퓨터가 연결돼 있지 않다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다"
+          },
+          "retryAfter": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "다시 해 볼 수 있을 때까지 남은 초"
+          }
+        }
+      },
       "ApiFailure": {
         "type": "object",
         "required": [
@@ -13370,7 +13506,15 @@
               "message": {
                 "type": "string"
               },
-              "details": {}
+              "details": {
+                "description": "까닭의 코드와 값. 오류에 따라 다르고 없을 수 있다.",
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ApiErrorReasonDetails"
+                  },
+                  {}
+                ]
+              }
             }
           },
           "meta": {
@@ -13703,7 +13847,12 @@
             "description": "startup probe 결과 — false 면 UI dimmed"
           },
           "unavailableReason": {
-            "type": "string"
+            "type": "string",
+            "description": "비가용 사유의 글 — 한국어이거나 게이트웨이의 원문이다. 화면은 unavailableCode 로 제 언어의 글을 만든다"
+          },
+          "unavailableCode": {
+            "type": "string",
+            "description": "비가용 사유의 코드(available 이 false 인 서버 모델에만). 늘어날 수 있어 목록으로 고정하지 않는다 — disabled=운영자가 껐다 · license=가중치의 라이선스가 막는다 · not_served=게이트웨이에 없다 · unreachable=불러 봤지만 답하지 않았다(저절로 풀릴 수 있다). 옛 서버에는 없다"
           },
           "isFree": {
             "type": "boolean"
@@ -13979,10 +14128,37 @@
             ]
           },
           "error": {
-            "type": "string"
+            "type": "string",
+            "description": "모델을 정하지 못한 까닭의 한국어 글 — 옛 화면용. 있으면 code 도 있다"
           },
           "code": {
-            "type": "string"
+            "type": "string",
+            "description": "까닭의 코드 — 화면이 제 언어의 글을 만들고, 모르는 코드면 error 를 보인다. 늘어날 수 있어 목록으로 고정하지 않는다 — CAPABILITY_UNASSIGNED=배정이 없다 · CAPABILITY_DISABLED=관리자가 기능을 껐다 · CAPABILITY_PROVIDER_UNKNOWN=모르는 제공자 · CAPABILITY_PROVIDER_NOT_GATEWAY=서버가 그 제공자를 부르지 못한다 · CAPABILITY_KEY_MISSING=키가 없다 · CAPABILITY_KEY_INACTIVE=키가 꺼져 있다 · CAPABILITY_KEY_BUDGET=서버 키의 토큰 상한을 다 썼다 · CAPABILITY_LOOKUP_FAILED=배정을 읽지 못했다 · CAPABILITY_UNSUPPORTED=그 기능에 쓸 수 없다 · CAPABILITY_CUSTOM_ENDPOINT=키의 사용자 지정 주소 때문에 부를 수 없다"
+          },
+          "errorParams": {
+            "type": "object",
+            "description": "까닭의 글에 넣을 값 — 모르거나 필요 없는 것은 없다",
+            "properties": {
+              "provider": {
+                "type": "string",
+                "description": "제공자 id"
+              },
+              "keyOwner": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "server"
+                ],
+                "description": "문제가 된 키의 주인 — user=본인의 키 · server=관리자가 고치는 서버 공용 키"
+              },
+              "oauth": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ],
+                "description": "CAPABILITY_PROVIDER_NOT_GATEWAY 가 OAuth 연결 때문일 때만 — API 키로 등록하면 풀린다"
+              }
+            }
           },
           "keyPolicy": {
             "type": "string",

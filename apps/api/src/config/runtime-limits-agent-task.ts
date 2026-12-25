@@ -12,6 +12,18 @@ function positiveInt(raw: string | undefined, fallback: number): number {
     return raw?.trim() && Number.isFinite(n) && n >= 1 ? n : fallback;
 }
 
+/** 비율 하나를 읽는다. 숫자만 적힌 값(3, 0.25)만 받는다 — parseFloat 는 '3x' 를 3 으로, '1e9' 를 10억으로 읽어 상한이 소리 없이 사라진다.
+ * 못 읽는 값은 기본값, 범위를 벗어난 값은 가까운 끝으로 당기고, 둘 다 기동 로그에 알린다. */
+function ratioInRange(key: string, fallback: number, min: number, max: number): number {
+    const raw = process.env[key]?.trim();
+    if (!raw) return fallback;
+    const value = /^(\d+(\.\d+)?|\.\d+)$/.test(raw) ? Number(raw) : NaN;
+    const used = Number.isNaN(value) ? fallback : Math.min(max, Math.max(min, value));
+    // config 는 Logger 보다 먼저 읽힌다(env-validate 와 같다)
+    if (used !== value) console.warn(`[Config] ${key}='${raw}' 대신 ${used} 을(를) 씁니다 — ${min}~${max} 의 숫자여야 합니다`);
+    return used;
+}
+
 /**
  * 응답 스크립트 순수성 교정 (2026-08-02) — 한글 문장에 섞인 한자·가나를 후단에서 교정.
  * 프롬프트 강화로는 혼입률이 내려가지 않아(A/B 45% 유지) 후단 교정으로 처리한다.
@@ -123,7 +135,8 @@ export const AGENT_TASK_LIMITS = {
      *  반면 천장(32)을 지정한 12건은 상한 도달이 0건(최대 28턴)이라 32 는 사실상 여유가 있다.
      *  턴 상한은 "여기까지만 돌린다"는 안전판이지 예산이 아니다 — 작업이 일찍 끝나면 남는 턴은
      *  소모되지 않으므로, 상향의 비용은 실패·루프 작업이 더 오래 도는 경우로 한정된다. 그 경우도
-     *  MAX_TOTAL_TOKENS·TOKEN_SOFT_RATIO 가 별도로 먼저 걸린다.
+     *  MAX_TOTAL_TOKENS·TOKEN_SOFT_RATIO 가 별도로 걸린다 — 다만 모델 서버가 캐시 적중 수를 알려 주면 적중분을 낮게 세므로
+     *  (CACHED_TOKEN_WEIGHT, 2026-12-25) 이 턴 상한이 먼저 닿는 작업이 많다.
      *  AGENT_TASK_DEFAULT_MAX_TURNS 로 오버라이드(상한은 MAX_TURNS_CEILING). */
     DEFAULT_MAX_TURNS: parseInt(process.env.AGENT_TASK_DEFAULT_MAX_TURNS || '', 10) || 32,
     /**
@@ -156,6 +169,16 @@ export const AGENT_TASK_LIMITS = {
      *  멀티턴 도구 작업은 매 턴 prompt_tokens(전체 컨텍스트)를 누적 카운트하므로 200k 는
      *  3턴 만에 소진됐다(샌드박스 도구 작업이 terminate 전에 실패). 기본 1M 으로 상향. */
     MAX_TOTAL_TOKENS: parseInt(process.env.AGENT_MAX_TOTAL_TOKENS || '', 10) || 1_000_000,
+    /** 위 상한을 견줄 때 캐시 적중 입력 토큰 하나를 몇으로 세는가(0~1). 서버가 적중 수를 알려 줄 때만 쓰고, 알려 주지 않으면 전액이다.
+     *  작업은 턴마다 앞선 대화 전체를 다시 보내므로 누적의 대부분이 캐시 적중분이다 — 2026-12-25 운영: 17턴·749,859토큰 가운데
+     *  607,302 가 적중분이라, 새로 한 일은 14만 토큰인데 예산이 다 된 것으로 보고 산출물 없이 끝냈다. 적중분을 낮게 세면 203,288 이고, 아래 둘째 상한까지 보면 249,953 이다.
+     *  예산 판정에만 쓴다 — 저장·표시·과금하는 토큰 수는 그대로다. 실제 누적의 상한은 아래 비율이 따로 둔다. 1 이면 종전처럼 전액.
+     *  AGENT_TASK_CACHED_TOKEN_WEIGHT 로 오버라이드(기본 0.1) */
+    CACHED_TOKEN_WEIGHT: ratioInRange('AGENT_TASK_CACHED_TOKEN_WEIGHT', 0.1, 0, 1),
+    /** 실제 누적 토큰의 상한 — MAX_TOTAL_TOKENS 의 몇 배까지인가(1~10 — 기본 턴 상한 32턴을 컨텍스트 창 262K 로 채워도 840만이라 10 이면 사실상 끈 것이다). 적중분도 공짜가 아니므로, 낮게 센 값이 아무리 작아도 실제 누적은 이보다 늘지 않는다
+     *  (없으면 턴당 26만이 거의 다 적중인 32턴 작업이 800만까지 간다). 마무리 전환·산출 턴·서브에이전트에 넘기는 남은 예산도 같은 비율로 당겨진다(cache-usage.budgetTokens).
+     *  AGENT_TASK_ACTUAL_TOKEN_CEILING_RATIO 로 오버라이드(기본 3 → 300만) */
+    ACTUAL_TOKEN_CEILING_RATIO: ratioInRange('AGENT_TASK_ACTUAL_TOKEN_CEILING_RATIO', 3, 1, 10),
     /** 턴 LLM 호출의 일시적 오류(5xx·408·429·connection/timeout) 재시도 횟수 — 후향 실측
      *  (2026-08-05, failed 20건 중 6~7건이 timeout/connection 류)에 근거한 노드 retry 정책 1단계.
      *  0 이면 비활성. 사용자 취소·예산 소진(signal abort)은 재시도하지 않는다.
@@ -279,6 +302,11 @@ export const AGENT_TASK_LIMITS = {
      * 완료 작업 실측(30일) p95 538K·최대 618K 가 700K 아래라 정상 작업은 이 경계에 닿지 않는다.
      */
     TOKEN_SOFT_RATIO: parseFloat(process.env.AGENT_TASK_TOKEN_SOFT_RATIO || '') || 0.7,
+    /** 산출 턴 — 토큰·턴·시간 가운데 하나라도 상한의 이 비율을 넘으면 도구를 그대로 둔 채 "산출물 파일부터 만들어 두라" 고 한 번 알린다.
+     *  마무리 턴은 도구가 없어 그때는 이미 파일을 만들 수 없다(2026-12-25 운영: 악보→PPTX 작업이 읽기만 되풀이하다 마무리 턴에 들어가
+     *  산출물 없이 끝났다). 토큰만 보지 않는 이유: 캐시 적중분을 낮게 세면(CACHED_TOKEN_WEIGHT) 턴 상한이 먼저 닿는다.
+     *  TOKEN_SOFT_RATIO 보다 낮아야 뜻이 있다. 0 이면 끔. AGENT_TASK_DELIVER_FIRST_RATIO 로 오버라이드(기본 0.55) */
+    DELIVER_FIRST_RATIO: ratioInRange('AGENT_TASK_DELIVER_FIRST_RATIO', 0.55, 0, 1),
     /** 검색류 도구 호출 횟수 하드 상한 — 초과 시 다음 턴부터 검색 도구를 제거해 강제 종합.
      *  AGENT_MAX_SEARCH_CALLS 환경변수로 오버라이드 가능 (기본 5). */
     MAX_SEARCH_CALLS: parseInt(process.env.AGENT_MAX_SEARCH_CALLS || '5', 10),

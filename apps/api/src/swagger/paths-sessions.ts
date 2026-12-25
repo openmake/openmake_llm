@@ -84,7 +84,7 @@ export const sessionPaths = {
             description: '사용자의 채팅 세션 목록을 조회합니다. `?q=` 지정 시 제목+본문 검색 (결과에 snippet 포함). cursor 페이지네이션 없음 (limit-only).',
             security: [{ bearerAuth: [] }],
             parameters: [
-                { name: 'limit', in: 'query', schema: { type: 'integer', default: 50 }, description: '최대 조회 개수' },
+                { name: 'limit', in: 'query', schema: { type: 'integer', default: 50 }, description: '최대 조회 개수 — 서버 상한(기본 200)을 넘으면 상한만큼만 준다' },
                 { name: 'q', in: 'query', schema: { type: 'string' }, description: '제목+메시지 본문 검색어' },
                 { name: 'folderId', in: 'query', schema: { type: 'string' }, description: '폴더 필터(157) — `none` 이면 미분류' },
                 { name: 'tag', in: 'query', schema: { type: 'string' }, description: '태그 필터(157)' }
@@ -231,7 +231,7 @@ export const sessionPaths = {
             security: [{ bearerAuth: [] }],
             parameters: [
                 sessionIdParam,
-                { name: 'limit', in: 'query', schema: { type: 'integer', default: 100 }, description: '최대 조회 개수' }
+                { name: 'limit', in: 'query', schema: { type: 'integer', default: 100 }, description: '최대 조회 개수 — 서버 상한(기본 1000)을 넘으면 상한만큼만 준다' }
             ],
             responses: {
                 '200': {

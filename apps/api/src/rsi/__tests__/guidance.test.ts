@@ -190,6 +190,25 @@ describe('에이전트 작업', () => {
         } finally { applySettingsOverlay({}); }
     });
 
+    it('지침과 모델의 기록이 저장된 뒤에 모델을 부르게 한다 — 곧바로 실패한 작업의 증거에서 지침이 빠지지 않게', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        try {
+            source.mockResolvedValue([live]);
+            const saves: Array<() => void> = [];
+            const t = start('글');
+            t.onNote.mockImplementation(() => new Promise<void>((saved) => { saves.push(saved); }));
+            let ready = false;
+            const synced = t.sync().then(() => { ready = true; });
+            for (const stepType of ['rsi_model', 'rsi_guidance']) {
+                await new Promise(setImmediate);
+                expect([t.onNote.mock.calls.at(-1)?.[0], ready]).toEqual([stepType, false]);
+                saves.at(-1)!();
+            }
+            await synced;
+            expect(ready).toBe(true);
+        } finally { applySettingsOverlay({}); }
+    });
+
     it('막혀 있으면 대화를 건드리지 않고 기록도 남기지 않는다', async () => {
         allowed.mockResolvedValue(false);
         const t = start('원래 글');
