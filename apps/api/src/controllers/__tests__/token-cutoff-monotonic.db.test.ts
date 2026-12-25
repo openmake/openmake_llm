@@ -138,11 +138,29 @@ describeOrSkip('토큰 무효화 시각은 앞으로만 간다 (실제 Postgres)
         expect(await works(token)).toBe(false);
     });
 
-    it('확인됨으로 적기 전에 무효화 시각이 앞당겨져 있으면 로그인을 거절하고 미확인으로 남긴다', async () => {
-        const { id, email } = await signUp('lowered');
+    /** 폐기가 무효화 시각을 적은 직후에 누가 그 시각을 1분 전으로 앞당긴다 — 저장이 초 경계를 넘기는지는 시계를 붙잡아 정한다 */
+    const loweredDuringReset = async (name: string, crossSecond: boolean) => {
+        const { id, email } = await signUp(name);
+        const old = await login(email);
         afterCut(() => mockPool.query('UPDATE users SET tokens_valid_after = NOW() - INTERVAL \'1 minute\' WHERE id = $1', [id]));
-        await expect(getAuthService().findOrCreateOAuthUser(email, 'google', email)).rejects.toThrow('무효화');
-        expect((await mockPool.query('SELECT email_verified_at FROM users WHERE id = $1', [id])).rows[0].email_verified_at).toBeNull();
+        holdClock(Date.now(), crossSecond);
+        const verifiedAt = async () => (await mockPool.query('SELECT email_verified_at FROM users WHERE id = $1', [id])).rows[0].email_verified_at as Date | null;
+        return { old, verifiedAt, signIn: getAuthService().findOrCreateOAuthUser(email, 'google', email) };
+    };
+
+    it('확인됨으로 적기 전에 무효화 시각이 앞당겨져 있으면 로그인을 거절하고 미확인으로 남긴다', async () => {
+        const { verifiedAt, signIn } = await loweredDuringReset('lowered', false);
+        await expect(signIn).rejects.toThrow('무효화');
+        expect(await verifiedAt()).toBeNull();
+    });
+
+    it('앞당겨진 뒤 폐기가 시각을 다시 올렸으면(저장이 초 경계를 넘김) 로그인되고, 옛 토큰은 죽어 있다', async () => {
+        const { old, verifiedAt, signIn } = await loweredDuringReset('lowered-again', true);
+        const owner = await signIn;
+        expect(await verifiedAt()).not.toBeNull();
+        expect(await works(old.token)).toBe(false);
+        expect((await refresh(old.refreshToken)).status).toBe(401);
+        expect(await works(owner.token!)).toBe(true);
     });
 
     it('재사용이 드러나면 같은 초에 갱신해 둔 토큰도 끊고, 바로 다시 로그인한 사용자는 통한다', async () => {
