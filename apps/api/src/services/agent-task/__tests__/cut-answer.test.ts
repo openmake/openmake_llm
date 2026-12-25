@@ -118,6 +118,7 @@ describe('끊긴 시도가 쓴 토큰', () => {
         ['도구 호출을 쓰다 멎은 내부 모델', internalState, stalled(chat.cutCall), { chunks: 1 }],
         ['글을 보내다 연결이 끊긴 내부 모델', internalState, drop(chat.text('앞부'), chat.text('분만')), { chunks: 2 }],
         ['도구 호출을 쓰다 멎은 OAuth 모델', oauthState, stalled(oauth.text('만들게요.'), ...oauth.cutCall), { text: '만들게요.write_file{"path":"a', chunks: 0 }],
+        ['글을 보내다 연결이 끊긴 OAuth 모델', oauthState, drop(oauth.text('만들게요.'), ...oauth.cutCall), { text: '만들게요.write_file{"path":"a', chunks: 0 }],
     ])('%s 의 시도를 한 번 알리고 다시 묻는다', async (_name, state, first, expected) => {
         replies = [first, state === internalState ? ok : whole(oauth.text('온전한 답'), oauth.done)];
         const onCutAttempt = jest.fn(() => true);
@@ -131,6 +132,10 @@ describe('끊긴 시도가 쓴 토큰', () => {
         const onCutAttempt = jest.fn(() => true);
         await chatTurnWithRoleFallback(internalState(), { ...params(), idle: IDLE, onCutAttempt });
         expect(fixture.requests).toHaveLength(3);
+        fixture.requests.length = 0;
+        replies = [{ kind: 'error', status: 503 }, whole(oauth.text('온전한 답'), oauth.done)];
+        await chatTurnWithRoleFallback(oauthState(), { ...params(), callTimeoutMs: 5_000, onCutAttempt });
+        expect(fixture.requests).toHaveLength(2);
         expect(onCutAttempt).not.toHaveBeenCalled();
     });
 

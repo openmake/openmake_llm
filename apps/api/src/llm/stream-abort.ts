@@ -47,6 +47,18 @@ export interface CutAttempt {
     metrics?: UsageMetrics;
 }
 
+const RECEIVED = Symbol('receivedText');
+
+/** 답을 받다가 난 오류에 받은 데까지를 붙인다 — 받은 것을 돌려줄 길이 오류뿐인 클라이언트용. 로그와 응답에 나가지 않게 열거되지 않는 칸에 둔다. */
+export function withReceivedText<E extends Error>(err: E, text: string | undefined): E {
+    return text ? Object.defineProperty(err, RECEIVED, { value: text }) : err;
+}
+
+/** 위에서 붙인 글 — 없으면 빈 글 */
+export function receivedTextOf(err: unknown): string {
+    return (err as { [RECEIVED]?: string } | undefined)?.[RECEIVED] ?? '';
+}
+
 /** 끊긴 답에서 받은 것을 모은다. 아무것도 오지 않았으면 null — 모델이 일을 시작했는지 알 수 없다. */
 export function cutAttemptOf(cut: { content?: string; thinking?: string; droppedToolText?: string; metrics?: UsageMetrics } | undefined, chunks: number): CutAttempt | null {
     const text = `${cut?.thinking ?? ''}${cut?.content ?? ''}${cut?.droppedToolText ?? ''}`;

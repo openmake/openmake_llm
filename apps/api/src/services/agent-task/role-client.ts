@@ -6,7 +6,7 @@ import { canFallback, modelFailure } from '../../llm/execution-policy';
  * @module services/agent-task/role-client
  */
 import { createClient, type LLMClient } from '../../llm';
-import { cutAttemptOf, rejectCutAnswer, type CutAttempt } from '../../llm/stream-abort';
+import { cutAttemptOf, receivedTextOf, rejectCutAnswer, type CutAttempt } from '../../llm/stream-abort';
 import type { ChatMessage, ToolDefinition } from '../../llm/types';
 import { getModelForRole } from '../../config/model-roles';
 import { resolveRoleClientForUser } from '../model-role-resolver';
@@ -424,7 +424,7 @@ export async function chatTurnWithRoleFallback(
         }
         {
             // 받다가 끊긴 답의 사용량은 오지 않는다 — 다시 묻는 동안 쓴 토큰이 예산 밖에 쌓이지 않게 여기서 알린다
-            const cut = cutAttemptOf(cutAnswer, watch?.chunks() ?? 0);
+            const cut = cutAttemptOf(cutAnswer ?? { content: receivedTextOf(chatErr) }, watch?.chunks() ?? 0);
             if (cut && p.onCutAttempt?.(cut) === false && !p.signal.aborted) throw new AgentTaskAbort('token_limit');
             const idleMs = watch?.firedMs() ?? null;
             if (idleMs !== null && !p.signal.aborted && !cap?.aborted) {

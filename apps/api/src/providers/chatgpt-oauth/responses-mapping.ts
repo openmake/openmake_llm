@@ -270,6 +270,15 @@ export class ResponsesStreamCollector {
         return this.failure;
     }
 
+    private toolText(): string {
+        return [...this.toolBuffers.values()].map((buf) => buf.name + buf.jsonBuffer).join('');
+    }
+
+    /** 지금까지 받은 글·추론·도구 호출 조각 — 도중에 실패한 호출이 쓴 토큰을 어림할 때 쓴다 */
+    receivedText(): string {
+        return this.thinking + this.content + this.toolText();
+    }
+
     finalize(callbacks: ChatStreamCallbacks, aborted: boolean): ChatStreamResult {
         const toolCalls: NonNullable<ChatStreamResult['toolCalls']> = [];
         for (const buf of this.toolBuffers.values()) {
@@ -297,7 +306,7 @@ export class ResponsesStreamCollector {
             ...(this.thinking ? { thinking: this.thinking } : {}),
             ...(toolCalls.length > 0 ? { toolCalls } : {}),
             usage: this.usage,
-            ...(aborted && toolCalls.length > 0 && { cutToolText: [...this.toolBuffers.values()].map((buf) => buf.name + buf.jsonBuffer).join('') }),
+            ...(aborted && toolCalls.length > 0 && { cutToolText: this.toolText() }),
             finishReason: aborted
                 ? 'aborted'
                 : toolCalls.length > 0
