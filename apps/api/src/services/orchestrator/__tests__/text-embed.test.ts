@@ -9,7 +9,7 @@ jest.mock('../http-call', () => ({
     callJson: (...a: unknown[]) => callJsonMock(...a),
 }));
 
-import { resolveTextEmbed, embedTexts, clearTextEmbedKeyRejections, type TextEmbedTarget } from '../text-embed';
+import { resolveTextEmbed, embedTexts, clearTextEmbedKeyRejections, EmbedSkippedError, type TextEmbedTarget } from '../text-embed';
 import { HttpCallError } from '../http-call';
 import { CAPABILITY_LIMITS } from '../../../config/capabilities';
 import type { CapabilityTarget } from '../capability-resolver';
@@ -145,11 +145,80 @@ describe('embedTexts — 사용자 키 거절 메모', () => {
         expect(callJsonMock).toHaveBeenCalledTimes(4);
     });
 
-    it('키 거절이 아닌 실패는 메모하지 않는다', async () => {
-        callJsonMock.mockRejectedValue(new HttpCallError('HTTP 500', 500));
-        await expect(embedTexts(te(USER, 'u1'), ['a'], OPTS)).rejects.toThrow();
-        await expect(embedTexts(te(USER, 'u1'), ['a'], OPTS)).rejects.toThrow();
+});
+
+describe('embedTexts — 막힘 메모(키 거절로 알아볼 수 없는 실패)', () => {
+    afterEach(() => jest.restoreAllMocks());
+    const twice = async (target: TextEmbedTarget, err: Error): Promise<unknown> => {
+        callJsonMock.mockRejectedValue(err);
+        await expect(embedTexts(target, ['a'], OPTS)).rejects.toBe(err);
+        return embedTexts(target, ['a'], OPTS).catch((e: unknown) => e);
+    };
+
+    it.each([403, 404, 429])('HTTP %i 뒤에는 부르지 않고 EmbedSkippedError 로 던진다', async (status) => {
+        const second = await twice(te(USER, 'u1'), new HttpCallError(`HTTP ${status}`, status));
+        expect(second).toBeInstanceOf(EmbedSkippedError);
+        expect(second).toMatchObject({ status, keyRejected: false });
+        expect(callJsonMock).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([400, 413, 422, 500, 503])('입력 탓이거나 금방 풀릴 수 있는 HTTP %i 는 기억하지 않는다', async (status) => {
+        const second = await twice(te(USER, 'u1'), new HttpCallError(`HTTP ${status}`, status));
+        expect(second).not.toBeInstanceOf(EmbedSkippedError);
         expect(callJsonMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('크기 초과·시간 초과처럼 공급자가 막은 것이 아닌 실패는 기억하지 않는다', async () => {
+        await twice(te(USER, 'u1'), new HttpCallError('너무 큼', 403, 'size'));
+        await twice(te(USER, 'u1'), new DOMException('timeout', 'TimeoutError'));
+        expect(callJsonMock).toHaveBeenCalledTimes(4);
+    });
+
+    it('다른 모델이나 다른 키는 막지 않는다 — 배정이나 키를 바꾸면 곧바로 다시 부른다', async () => {
+        await twice(te(USER, 'u1'), new HttpCallError('HTTP 403', 403));
+        callJsonMock.mockResolvedValue({ data: [{ index: 0, embedding: [1] }] });
+        await expect(embedTexts({ ...te(USER, 'u1'), modelKey: 'other|' }, ['a'], OPTS)).resolves.toEqual([[1]]);
+        await expect(embedTexts(te({ ...USER, headers: { 'x-api-key': 'sk-new' } } as CapabilityTarget, 'u1'), ['a'], OPTS)).resolves.toEqual([[1]]);
+        expect(callJsonMock).toHaveBeenCalledTimes(3);
+    });
+
+    it('TTL 뒤에는 다시 시도한다', async () => {
+        const now = Date.now();
+        const spy = jest.spyOn(Date, 'now').mockReturnValue(now);
+        await twice(te(LOCAL), new HttpCallError('HTTP 429', 429));
+        expect(callJsonMock).toHaveBeenCalledTimes(1);
+        spy.mockReturnValue(now + CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS);
+        callJsonMock.mockResolvedValue({ data: [{ index: 0, embedding: [1] }] });
+        await expect(embedTexts(te(LOCAL), ['a'], OPTS)).resolves.toEqual([[1]]);
+    });
+
+    it('서버 공용 키 모델이 막히면 다른 사용자의 호출도 함께 쉰다 — 같은 키가 같은 이유로 막힌다', async () => {
+        const SERVER = { ...USER, costOwner: 'server', source: 'global', headers: { 'x-api-key': 'sk-server' } } as CapabilityTarget;
+        await twice(te(SERVER, 'u1'), new HttpCallError('HTTP 403', 403));
+        await expect(embedTexts(te(SERVER, 'u2'), ['a'], OPTS)).rejects.toBeInstanceOf(EmbedSkippedError);
+        expect(callJsonMock).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        ['초', '20', 20_000],
+        ['HTTP 날짜', new Date(1_800_000_020_000).toUTCString(), 20_000],
+        ['기억 시간보다 긴 값', '99999', CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS],
+        ['읽을 수 없는 값', 'soon', CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS],
+    ])('429 는 Retry-After(%s)와 기억 시간 중 짧은 쪽만 쉰다', async (_n, header, waitMs) => {
+        const now = 1_800_000_000_000;
+        const spy = jest.spyOn(Date, 'now').mockReturnValue(now);
+        const err = new HttpCallError('HTTP 429', 429, 'http', false, { hintHeaders: { 'retry-after': header }, bodyHead: '' });
+        expect(await twice(te(USER, 'u1'), err)).toBeInstanceOf(EmbedSkippedError);
+        callJsonMock.mockResolvedValue({ data: [{ index: 0, embedding: [1] }] });
+        spy.mockReturnValue(now + waitMs - 1);
+        await expect(embedTexts(te(USER, 'u1'), ['a'], OPTS)).rejects.toBeInstanceOf(EmbedSkippedError);
+        spy.mockReturnValue(now + waitMs);
+        await expect(embedTexts(te(USER, 'u1'), ['a'], OPTS)).resolves.toEqual([[1]]);
+    });
+
+    it('403 의 Retry-After 는 보지 않는다', async () => {
+        const err = new HttpCallError('HTTP 403', 403, 'http', false, { hintHeaders: { 'retry-after': '0' }, bodyHead: '' });
+        expect(await twice(te(USER, 'u1'), err)).toBeInstanceOf(EmbedSkippedError);
     });
 });
 

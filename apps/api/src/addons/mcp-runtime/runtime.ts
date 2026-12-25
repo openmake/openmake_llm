@@ -15,6 +15,7 @@ import { createLogger } from '../../utils/logger';
 import { getPool } from '../../runtime-ports/db-access';
 import { MCP_SETTINGS_PATH } from '../../config/mcp-oauth';
 import { McpCatalogRepository } from './data/mcp-catalog-repository';
+import { McpServerNameRepository } from './data/mcp-server-name-repository';
 import { parseConnectError } from './connect-error';
 import { getUnifiedMCPClient } from './index';
 import { getLifecycleSupervisor } from './lifecycle-supervisor';
@@ -187,6 +188,10 @@ export const mcpToolRuntime: ToolRuntime = {
                 ? { ...base, state: 'needs_sign_in', signInPath: `/api/mcp/servers/${encodeURIComponent(s.id)}/oauth/start` }
                 : { ...base, state: 'failed', errorCode: failure.code, error: failure.message };
         });
+    },
+
+    async locateServers(userId: string, names: readonly string[]) {
+        return new McpServerNameRepository(getPool()).locate(userId, names);
     },
 
     async disposeServers(userId: string, serverIds: readonly string[]): Promise<void> {
