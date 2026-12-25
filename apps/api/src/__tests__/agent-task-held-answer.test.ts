@@ -69,6 +69,7 @@ jest.mock('../services/agent-task/finalize', () => ({
 process.env.TASK_SANDBOX_ENABLED = 'false';
 
 import { AgentTaskService } from '../services/AgentTaskService';
+import { AGENT_TASK_LIMITS } from '../config/runtime-limits';
 import { startTestApprover, type TestApprover } from './utils/test-approver';
 
 // 샌드박스 OFF + 승인 정책 all(기본) — 호스트 도구 호출마다 승인을 기다린다(#1469). 이 파일의 주제는 검증 보류 답변이라
@@ -106,5 +107,18 @@ describe('Agent Task — 검증이 보류한 답변', () => {
         await new AgentTaskService().execute({ taskId: 't1', userId: 'u1', goal: '버그를 고쳐 줘', maxTurns: 3 } as never);
         expect(finalizeMaxTurnsExhausted).toHaveBeenCalledTimes(1);
         expect((finalizeMaxTurnsExhausted.mock.calls[0][0] as { held?: Held }).held).toBeUndefined();
+    });
+
+    it('마무리 턴의 답이 토큰 상한을 넘겼으면 관문이 되돌려 보내지 못하게 한다 — 되돌리면 다시 부를 수 없어 답을 잃는다', async () => {
+        finalizeTask.mockImplementation(async (input: { stepNumber: number }) => ({ kind: 'completed', stepNumber: input.stepNumber }));
+        const retriesAt = async (tokens: number): Promise<number[]> => {
+            finalizeTask.mockClear();
+            mockChat.mockReset().mockResolvedValueOnce(toolTurn).mockResolvedValue({ ...answer, metrics: { prompt_tokens: tokens, completion_tokens: 0 } });
+            await new AgentTaskService().execute({ taskId: 't1', userId: 'u1', goal: '버그를 고쳐 줘', maxTurns: 2 } as never);
+            expect(finalizeTask).toHaveBeenCalledTimes(1);
+            return Object.values((finalizeTask.mock.calls[0][0] as { verifyRetries: Record<string, number> }).verifyRetries);
+        };
+        expect(await retriesAt(5)).toEqual([0, 0, 0]);
+        expect(await retriesAt(AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS + 1)).toEqual([Infinity, Infinity, Infinity]);
     });
 });
