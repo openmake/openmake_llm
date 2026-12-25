@@ -31,7 +31,7 @@ import { runReal, watchStopSignals } from '../run-rsi-evaluation';
 
 const PASSING: Partial<PreflightProbes> = {
     env: { DATABASE_URL: 'x', JWT_SECRET: 'x' } as unknown as NodeJS.ProcessEnv,
-    pendingMigrations: async () => [], ring0Problem: async () => null, treeProblem: async () => null, registrationRefusal: async () => null, formProblems: async () => [],
+    pendingMigrations: async () => [], sessionLocksHold: async () => true, ring0Problem: async () => null, treeProblem: async () => null, registrationRefusal: async () => null, formProblems: async () => [],
     holdout: async () => { throw new Error('아직 탐색이 없다'); }, reevaluation: async () => { throw new Error('재평가가 아니다'); },
     proposalModel: async () => 'proposer', judgeModel: () => 'judge', agentModel: async () => ({ modelId: 'm' }), gatewayModels: async () => ['m'],
     accountExists: async () => true, accountProblem: async () => null, codeAgentDrift: () => null, sandboxProblem: async () => null, driftedCases: () => [], measured: async () => [],

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "18124d61ee348ddb2e6f5ebf7fcb3104f012be55bee758d922c8f7a53861fd7b",
+  "ring0Hash": "9ca7b225c3d527c21add891cba062076e6248306b6f1070c4f97d004999e51f0",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -21,7 +21,7 @@
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
-      "sha256": "e7b298a6c396f785104350d38d977d4dee65fc70933ca080b4d4dbae7a1ae998"
+      "sha256": "2dee67359b9edd5b38c9965f0acea19766f416d994f0486674b0fa8f7bdc9e33"
     },
     "apps/api/src/data/repositories/rsi-expiry-repository.ts": {
       "role": "control",
@@ -348,11 +348,11 @@
     },
     "apps/api/src/evaluation/rsi/preflight-probes.ts": {
       "role": "grader",
-      "sha256": "8bc0e2e3b720c78b7eb5683fec38acb80ca4a1af039e06416f2c91da7b95afe1"
+      "sha256": "fe1fcdd76a05ce7157ce3266614b5b60be75929356df1c4ee36796691f7fac0b"
     },
     "apps/api/src/evaluation/rsi/preflight.ts": {
       "role": "grader",
-      "sha256": "a88fa026d0225187ab162a45d23416fd4a378b9d30941adbf313ce10ddb4e6e0"
+      "sha256": "2cfa27156b169c232d3d3e95a6e9a799b77258a8378039b810a9a332ee1545ff"
     },
     "apps/api/src/evaluation/rsi/preregistration.ts": {
       "role": "grader",
@@ -360,7 +360,7 @@
     },
     "apps/api/src/evaluation/rsi/real-executor.ts": {
       "role": "grader",
-      "sha256": "0587f3baf9fefa9072b02a5c8f77a3f65456b57f479fb2106acedf2ab419134f"
+      "sha256": "8149f8a340210113cdd9d75e9871712a2963fc1d7c7e2f832d425dface1b1c62"
     },
     "apps/api/src/evaluation/rsi/reevaluation.ts": {
       "role": "grader",
@@ -372,11 +372,11 @@
     },
     "apps/api/src/evaluation/rsi/run-rsi-editor.ts": {
       "role": "grader",
-      "sha256": "40d8062db2ad8a3f5ec995c0c49eaa727db3ed75fe66f0e83f5551179669a3d3"
+      "sha256": "50cc27dcf5b26f2ff241099928cfeb41955b60fbb71ee692f63e82885e8c860f"
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
-      "sha256": "9ded6aad8059b01238c7a166d57f8f6af088b28c568c478ed994576a954c0f00"
+      "sha256": "63c7539c6a6d9da7e7d53f14bf810743f0753e741883fced727b340499652c2f"
     },
     "apps/api/src/evaluation/rsi/run-rsi-pareto.ts": {
       "role": "grader",
@@ -732,6 +732,11 @@
       "date": "2026-12-25",
       "reason": "보기 전에 물은 답·남의 답에 누른 반응과 시작한 때를 알 수 없는 신호를 버린다",
       "ring0Hash": "18124d61ee348ddb2e6f5ebf7fcb3104f012be55bee758d922c8f7a53861fd7b"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "평가가 서버 옆에서 서버의 작업·정리를 건드리지 않게 하고, 모델 장애를 재지 못함으로 끝내며, 사전 점검이 작업 폴더와 세션 잠금을 확인한다",
+      "ring0Hash": "9ca7b225c3d527c21add891cba062076e6248306b6f1070c4f97d004999e51f0"
     }
   ]
 }

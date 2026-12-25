@@ -15,18 +15,20 @@ import { KeyValueStore } from './types';
 import { MemoryStore } from './memory-store';
 import { RedisStore } from './redis-store';
 import { getConfig } from '../config';
+import { isBesideServer } from '../config/beside-server';
 
 let cachedInstance: KeyValueStore | null = null;
 
 /**
  * STORAGE_BACKEND 설정에 따라 KeyValueStore 싱글톤 인스턴스 반환.
  * Rate limiter / OAuth state 등 공용 저장이 필요한 서브시스템이 호출.
+ * 서버 옆에서 도는 평가(config/beside-server)는 설정과 관계없이 메모리를 쓴다 — 서버와 나눠 쓰면 평가의 요청이 사용자의 한도 계산에 섞인다.
  */
 export function getKeyValueStore(): KeyValueStore {
     if (cachedInstance) return cachedInstance;
 
     const cfg = getConfig();
-    switch (cfg.storageBackend) {
+    switch (isBesideServer() ? 'memory' : cfg.storageBackend) {
         case 'memory':
             cachedInstance = new MemoryStore();
             return cachedInstance;

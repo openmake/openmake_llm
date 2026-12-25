@@ -4,8 +4,8 @@ import type { RsiEvaluationRow } from '../../../data/repositories/rsi-evaluation
 import type { RsiCandidate } from '../candidate';
 import { CONTROL_CONDITIONS, MemoryEvaluationStore } from '../controls';
 import { EvaluationPausedError, TokenBudget, type ArmExecutor } from '../paired-runner';
-import { blockersFor, renderPreflight, runPreflight, type PreflightContext, type PreflightProbes, type PreflightStage } from '../preflight';
-import { pendingRsiMigrations } from '../preflight-probes';
+import { blockersFor, preflightSummary, renderPreflight, runPreflight, type PreflightContext, type PreflightProbes, type PreflightStage } from '../preflight';
+import { pendingMigrations } from '../preflight-probes';
 import { registrationRefusal } from '../preregistration';
 import { RSI_CANDIDATE_MAX_CHARS, RSI_TOKENS_PER_RUN } from '../settings';
 import { loadSplitManifest } from '../split-manifest';
@@ -36,7 +36,7 @@ function world() {
     const deps = (over: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, conditions: CONTROL_CONDITIONS, rereadConditions: async () => over.conditions ?? CONTROL_CONDITIONS, ...over });
     const probes = (over: Partial<PreflightProbes> = {}, p = plan): PreflightProbes => ({
         env: { DATABASE_URL: SECRET, JWT_SECRET: 'very-secret-too' } as unknown as NodeJS.ProcessEnv,
-        pendingMigrations: async () => [], ring0Problem: async () => null, treeProblem: async () => null, registrationRefusal: async () => null, formProblems: async () => [],
+        pendingMigrations: async () => [], sessionLocksHold: async () => true, ring0Problem: async () => null, treeProblem: async () => null, registrationRefusal: async () => null, formProblems: async () => [],
         holdout: () => inspectHoldout(candidate, p, deps()), reevaluation: async () => { throw new Error('재평가가 아니다'); },
         proposalModel: async () => 'proposer', judgeModel: () => 'judge', agentModel: async () => ({ modelId: 'm' }), gatewayModels: async () => ['m'],
         accountExists: async () => true, accountProblem: async () => null, codeAgentDrift: () => null, sandboxProblem: async () => null, driftedCases: () => [], measured: async () => [], ...over,
@@ -63,6 +63,7 @@ test.each<[string, Partial<PreflightProbes>, PreflightStage[], RegExp]>([
     ['환경 변수', { env: { JWT_SECRET: 'x' } as unknown as NodeJS.ProcessEnv }, ALL, /DATABASE_URL 없음/],
     ['DB·마이그레이션', { pendingMigrations: async () => ['251_rsi_outcome_predictions.sql'] }, ALL, /251_rsi/],
     ['DB·마이그레이션', { pendingMigrations: async () => { throw new Error('ECONNREFUSED'); } }, ALL, /확인하지 못했다: ECONNREFUSED/],
+    ['DB 연결', { sessionLocksHold: async () => false }, ALL, /풀러/],
     ['실행 모델', { agentModel: async () => ({ modelId: 'other', degraded: '키 없음' }) }, ALL, /에이전트 모델은 other 이다\(키 없음\).*--run-model m/],
     ['실행 계정', { accountExists: async () => false }, ALL, /계정이 DB 에 없다/],
     ['계정의 상태', { accountProblem: async () => '장기 기억이 켜져 있다' }, ALL.filter((s) => s !== 'smoke'), /장기 기억/],
@@ -76,6 +77,37 @@ test.each<[string, Partial<PreflightProbes>, PreflightStage[], RegExp]>([
     const report = await runPreflight(context(), world().probes(over));
     for (const stage of ALL) expect({ stage, blocked: names(report, stage) }).toEqual({ stage, blocked: stages.includes(stage) ? [name] : [] });
     expect(report.items.find((i) => i.name === name)?.detail).toMatch(detail);
+});
+
+test('RSI 의 것이 아닌 마이그레이션이 남았으면 막지 않고, 서버보다 새 판이라고 알린다', async () => {
+    const report = await runPreflight(context(), world().probes({ pendingMigrations: async () => ['260_a.sql', '261_b.sql', '262_c.sql', '263_d.sql'] }));
+    expect(names(report, 'holdout')).toEqual([]);
+    expect(report.items.find((i) => i.name === 'DB·마이그레이션')).toMatchObject({ status: 'warn', detail: expect.stringMatching(/다른 것 4개.*260_a\.sql, 261_b\.sql, 262_c\.sql\).*서버와 같은 판/) });
+});
+
+test('계정이 없으면 그 상태는 보지 못했다고 한다 — 장기 기억이 켜져 있다고 읽히지 않는다', async () => {
+    const accountProblem = jest.fn(async () => '장기 기억이 켜져 있다');
+    const report = await runPreflight(context(), world().probes({ accountExists: async () => false, accountProblem }));
+    expect(report.items.find((i) => i.name === '계정의 상태')).toMatchObject({ status: 'warn', detail: '실행 계정이 없어 보지 못했다' });
+    expect(accountProblem).not.toHaveBeenCalled();
+});
+
+test('점검의 끝줄은 막힌 것과, 그래도 돌릴 수 있는 단계를 말한다', async () => {
+    const summary = async (over: Partial<PreflightProbes>, stage: PreflightStage = 'preflight') => preflightSummary((await runPreflight(context(), world().probes(over))).items, stage, plan);
+    expect(await summary({})).toBe('막힌 것이 없다');
+    expect(await summary({ registrationRefusal: async () => '표에 없다' })).toBe('막힌 것 1개: 사전 등록 — 봉인을 열 수 없다. 지금 돌릴 수 있는 단계: --stage smoke, --stage pilot');
+    expect(await summary({ ring0Problem: async () => '바뀜' })).toMatch(/지금 돌릴 수 있는 단계: --stage smoke$/);
+    expect(await summary({ sandboxProblem: async () => '이미지가 없다' })).toMatch(/지금 돌릴 수 있는 단계: 없다$/);
+    expect(await summary({ sandboxProblem: async () => '이미지가 없다' }, 'pilot')).toBe('막힌 것 1개: 샌드박스 — 돌리지 않는다');
+});
+
+test('연기 시험은 제 비용만 보인다 — 그 상한에 탐색·봉인을 견주지 않는다', async () => {
+    const smokePlan = createPlan(candidate, { ...input, smoke: true });
+    const report = await runPreflight(context({ plan: smokePlan }), world().probes({}, smokePlan));
+    expect(report.items.map((i) => i.name)).not.toContain('예산');
+    const text = renderPreflight(report, smokePlan).join('\n');
+    expect(text).toContain('연기  케이스');
+    expect(text).not.toMatch(/탐색  케이스|봉인  케이스|앵커  케이스|합계/);
 });
 
 test('연결 오류의 글이 비어 있어도 까닭을 보인다', async () => {
@@ -256,10 +288,11 @@ test('재평가 계획이면 만료일·앞선 결과를 보고, 탐색·사전 
     expect(names(await run({ reasonNeeded: '끝내지 못한 재평가가 있다' }), 'reevaluate')).toEqual(['다시 여는 사유']);
 });
 
-test('적용되지 않은 RSI 마이그레이션만 이름으로 찾는다', () => {
+test('적용되지 않은 마이그레이션을 이름으로 찾는다', () => {
     const files = ['244_rsi_holdout_ledger.sql', '245_rsi_evaluations.sql', '122_mcp_server_version_bumps.sql', '251_rsi_outcome_predictions.sql', 'README.md'];
-    expect(pendingRsiMigrations(files, ['122', '244'])).toEqual(['245_rsi_evaluations.sql', '251_rsi_outcome_predictions.sql']);
-    expect(pendingRsiMigrations(files, ['244', '245', '251'])).toEqual([]);
+    expect(pendingMigrations(files, ['122', '244'])).toEqual(['245_rsi_evaluations.sql', '251_rsi_outcome_predictions.sql']);
+    expect(pendingMigrations(files, ['244', '245', '251'])).toEqual(['122_mcp_server_version_bumps.sql']);
+    expect(pendingMigrations(files, ['122', '244', '245', '251'])).toEqual([]);
 });
 
 describe('사전 등록 미리 보기', () => {
