@@ -13,10 +13,12 @@
  *     옮겨 적은 문장이거나 거둔 말일 수 있다. 목록이 이어지는 긴 지시문은 받아들인다.
  *
  * 이번 턴에 첨부가 있으면 1·2·4 를 느슨하게 본다(attached-file-request) — 3 은 그대로다.
+ * 한국어·영어가 아닌 말은 첨부가 있을 때만 확정한다(file-request-other-languages).
  *
  * @module file-deliverable-request
  */
 import { isAttachedFileOrder, withdrawsOrder } from "./attached-file-request";
+import { isAttachedFileOrderInOtherLanguage } from "./file-request-other-languages";
 import {
   EN_DOCUMENT_FORMATS, EN_FILE_VERBS, EN_MODIFIERS, detectPresentationChatIntent, hasTaskDelegateIntent,
 } from "./task-delegate-intent";
@@ -52,8 +54,8 @@ interface Sentence {
 }
 
 const LIST_MARK_RE = /^(?:[-*•·▪◦‣□☐✓]|\(?\d{1,2}[.)]|[①-⑳]|\[[ x]?\])\s*(?=\S)/i;
-/** 따옴표 속 문장·인라인 코드·인용 줄 — 사용자가 부탁한 말이 아니다 */
-const QUOTED_RE = /^[^\S\n]*>.*$|“[^”]*\s[^”]*”|‘[^’]*\s[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*\s[^"\n]*"|`[^`\n]*`|(?<=^|[\s(])'[^'\n]*\s[^'\n]*'/gm;
+/** 따옴표 속 문장·인라인 코드·인용 줄 — 사용자가 부탁한 말이 아니다. 닫히지 않은 따옴표가 많은 긴 글에서도 한 번씩만 훑게, 안에서 여는 따옴표를 다시 만나면 멈춘다 */
+const QUOTED_RE = /^[^\S\n]*>.*$|“(?=[^“”]*\s)[^“”]*”|‘(?=[^‘’]*\s)[^‘’]*’|「[^「」]*」|『[^『』]*』|"(?=[^"\n]*\s)[^"\n]*"|`[^`\n]*`|(?<=^|[\s(])'(?=[^'\n]*\s)[^'\n]*'/gm;
 
 function sentencesOf(text: string): Sentence[] {
   return text.replace(QUOTED_RE, " ").split("\n").flatMap((line) => {
@@ -145,6 +147,8 @@ const COMMAND_TAIL_RE = new RegExp(
 const COMMAND_RUN_ON_RE = new RegExp(`^(?:어|아|해|하여)?\\s*${GIVE}[\\s,~ㅎㅋㅠㅜ^]+(?<more>\\S.*)$`, "u");
 /** 이어진 말이 앞말을 옮긴 것으로 만든다("…만들어줘 를 영어로", "…만들어줘 라고 했는데") */
 const QUOTING_PARTICLE_RE = /^(?:(?:를|을|는|은|가|이|의|에|로|와|과|도|만|래|라)(?=[\s,.!?]|$)|라고|라는|하고|하는|하면|했|그랬|이랬|같은|처럼|말고)/;
+/** "같은 품번이 두 번 나오면 …" — 앞말을 옮긴 것이 아니라 조건의 첫머리다 */
+const SAME_THING_RE = /^같은\s+[가-힣A-Za-z0-9]+(?:이|가|은|는|을|를|에|끼리|별로)\s/;
 /** 말끝이 짧은 요청("엑셀 파일 만들어", "PDF 파일 생성") — 사실을 적은 말과 모양이 같아 그것뿐인 메시지에서만 요청으로 본다 */
 const SHORT_TAIL_RE = new RegExp(`^(?:어|해|자|하자)?${END}`, "iu");
 /** 이어지는 요청("만들어서 보내줘", "저장하고 합계도 알려줘") — 지난 일("저장해서 보냈는데")이면 아니다 */
@@ -449,17 +453,21 @@ function ordersInFull(sentences: readonly Sentence[], turn: FileRequestTurn): bo
 }
 
 const isCodingTalk = (text: string): boolean => [...CODING_RES, CODE_PLACE_NAME_RE, PROGRAM_REQUEST_RE].some((re) => re.test(text));
+/** 돌다가 잘못됐다는 말 — 코딩 이야기와 한 문장에 있으면 코드를 고쳐 달라는 글이다("openpyxl 오류가 나") */
+const TROUBLE_RE = /오류|에러|실패|예외|안\s*(?:돼|되|나와|나오|열려|열리)|왜(?=\s|$)|\b(?:errors?|exceptions?|traceback|fail(?:s|ed|ure)?|crash(?:es|ed)?|bugs?|doesn['’]?t\s+work|not\s+working)\b|\w(?:Error|Exception)\b/i;
 
-/** 첨부가 있는 턴 — 코딩 이야기는 부탁 문장에서만 보고(지시문에 "python-pptx 로 넣지 말고" 같은 말이 섞인다), 코드 블록은 어디에 있어도 뺀다 */
+/** 첨부가 있는 턴 — 코딩 이야기는 부탁 문장에서만 보고(지시문에 "python-pptx 로 넣지 말고" 같은 말이 섞인다), 코드 블록과 코드가 잘못됐다는 말은 어디에 있어도 뺀다 */
 function ordersFromAttachment(text: string, sentences: readonly Sentence[], turn: FileRequestTurn): boolean {
   if (!turn.hasAttachment || CODING_RES[0].test(text)) return false;
   const opening = sentences.map((s) => openingOf(s.text));
   const reading: Reading = { ...turn, fromAttachment: true };
+  if (isAttachedFileOrderInOtherLanguage(text, (s) => !isCodingTalk(s))) return true;
   return isAttachedFileOrder(sentences.map(endsOnly), {
-    ordersFile: (s, alone) => s.length <= REQUEST_SENTENCE_MAX_CHARS && !isCodingTalk(s) && opening.filter((o) => o === openingOf(s)).length === 1
-      && (koreanOrdersFile(s, alone ? "order-or-short" : "order", reading) || englishOrdersFile(s.replace(/\b(excel)\s+(?=sheets?\b)/i, "$1 spread"), turn)),
+    ordersFile: (s, alone) => s.length <= REQUEST_SENTENCE_MAX_CHARS && !isCodingTalk(s)
+      && (koreanOrdersFile(s, alone ? "order-or-short" : "order", reading) || englishOrdersFile(s.replace(/\b(excel)\s+(?=sheets?\b)/i, "$1 spread"), turn))
+      && opening.indexOf(openingOf(s)) === opening.lastIndexOf(openingOf(s)),
     isNeutralLead: (s) => NEUTRAL_LEAD_RES.some((re) => re.test(s)),
-    undoes: (s) => QUOTING_PARTICLE_RE.test(s) || PROGRAM_REQUEST_RE.test(s) || UNDOES_REQUEST_RES.some((re) => re.test(s)),
+    undoes: (s) => (QUOTING_PARTICLE_RE.test(s) && !SAME_THING_RE.test(s)) || (TROUBLE_RE.test(s) && isCodingTalk(s)) || PROGRAM_REQUEST_RE.test(s) || UNDOES_REQUEST_RES.some((re) => re.test(s)),
     readsAsTerm: (s) => s.listed || /^[#[【<(]|[:：]$/.test(s.text) || KO_TERMS_RE.test(s.text) || EN_TERMS_RE.test(s.text) || isDataLine(s.text),
   });
 }

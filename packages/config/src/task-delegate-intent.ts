@@ -8,6 +8,8 @@
  *     그래서 1단계를 넓히면 2단계 모양에 맞는 말의 확정도 함께 넓어진다.
  */
 
+import { mentionsFileOrderInOtherLanguage } from "./file-request-other-languages";
+
 /** 문서 파일 형식 — 채팅 글로는 만들 수 없고 샌드박스에서 파일로 만들어야 하는 것 */
 const DOCUMENT_FORMATS = "엑셀|스프레드시트|xlsx|csv|pdf|pptx?|docx?";
 /** 그 밖의 산출물 — 채팅의 코드 블록으로도 답할 수 있어 모델이 고른다 */
@@ -79,7 +81,7 @@ function wantsDocumentFile(text: string): boolean {
 
 /** 맡긴다면 샌드박스가 있어야 하는 일인가 — 파일을 만들거나 코드를 돌린다 */
 export function needsTaskSandbox(text: string): boolean {
-  return SANDBOX_INTENT_RES.some((re) => re.test(text)) || wantsDocumentFile(text);
+  return SANDBOX_INTENT_RES.some((re) => re.test(text)) || wantsDocumentFile(text) || mentionsFileOrderInOtherLanguage(text);
 }
 
 /** 위임 의도 — 위임 도구(delegate_agent_task) 노출 조건 */

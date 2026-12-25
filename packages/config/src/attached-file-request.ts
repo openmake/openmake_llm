@@ -6,6 +6,9 @@
  * **부탁을 거두는 말**만 본다 — 취소·보류, 앞의 문장을 글로 다루는 말, 남의 말을 옮겼다는 말, 직접 하는 법·코드·다른 일을 달라는 말, 물음.
  * 첨부를 가리키지 않으면 조건이 여섯 줄 이상 이어지는 지시문만 받는다.
  *
+ * 부탁이 **맨 뒤**에 오는 지시문(배경·조건·목록을 먼저 적고 끝에 "…파일로 만들어 줘")도 받는다. 붙여 넣은 메일의 끝 문장도 같은 모양이라,
+ * 앞의 줄이 모두 그 파일의 배경이나 조건으로 읽히고 편지·전한 말의 흔적이 없어야 한다(endsWithOrder).
+ *
  * 부탁 문장 자체의 잣대는 그대로다(부르는 쪽이 ordersFile 로 넘긴다).
  *
  * @module attached-file-request
@@ -32,20 +35,20 @@ const TREATS_AS_TEXT_RES: readonly RegExp[] = [
   /(?:위|이|앞|방금|저)\s*(?:의\s*)?(?:문장|문구|발화|프롬프트|부탁|지시|멘트|대사|말)(?=[\s을를이은는의]|에서|이랑|처럼)/,
   /(?:문장|문구|멘트|제목|발화|대사|라벨|프롬프트|지시|요구\s*사항|유저\s*스토리|숙제|과제|문제)(?:인데|이야|야|이에요|예요|입니다|이고|임)/,
   /(?:이렇게|이런\s*식으로|저렇게|요렇게)(?:만|도)?\s*(?:(?:부탁|요청)(?:했|하면|하는데|하셨|하네|받)|말|시키|시켰|요구|지시|입력|써|쓰|적(?!어\s*(?:줘|주))|물|보냈|왔|이야기|얘기)/,
-  /←|⬅|<-|<<|캡션|슬로건|명령조|어감|뉘앙스|챗봇|발화|인수\s*조건/,
+  /←|⬅|<-|<<|(?:캡션|슬로건)(?:(?:으)?로\s*(?:쓰|쓸|어때|괜찮|좋)|(?:인데|이야|이에요|예요|입니다|이고|임)(?=[\s.,!?]|$)|\s*(?:후보|문구|어때)|(?:을|를)?\s*(?:좀\s*|하나\s*)?(?:추천|골라|지어|다듬|고쳐|써\s*(?:줘|주)))|명령조|어감|뉘앙스|챗봇|발화|인수\s*조건/,
   /\b(?:that['’]?s|that\s+(?:is|was)|this\s+(?:is|was))\s+(?:what|the\s+(?:label|text|sentence|prompt|message|task|question|instruction)|a\s+(?:question|quote|line|prompt)|my\s+(?:homework|assignment))\b/i,
   /\b(?:texted|e-?mailed|messaged|sent|wrote|told|asked)\s+(?:me|us)\b|\b(?:user\s+stor(?:y|ies)|acceptance\s+criteria|chatbot)\b/i,
 ];
 
 /** 지금 만들지 말라거나 파일이 필요 없다는 말 */
 const PUTS_OFF_RES: readonly RegExp[] = [
-  /(?:지금|아직|당장|오늘)\s*(?:은|는|당장)?\s*(?:말고|필요|시작|만들지|하지|안\s*(?:해도|만들))|시작하지(?:는)?\s*(?:마|말)|보류|(?:그때|나중에|이따가?|다음에)\s*(?:다시|가서|말|할|하는|하자|하죠|부탁|만들|진행|시작|해\s*줘)|(?:다시|따로)\s*(?:말|얘기|이야기|부탁|요청|연락)\S*\s*(?:할게|드릴게|하겠|드리겠)|말(?:할게|씀드릴게)/,
+  /(?:지금|아직|당장|오늘)\s*(?:은|는|당장)?\s*(?:말고|필요|시작|만들지|하지|안\s*(?:해도|만들))|시작하지(?:는)?\s*(?:마|말)|보류|(?:그때|나중에|이따가?|다음에)\s*(?:다시|가서|말(?!이\s)|할|하는|하자|하죠|부탁|만들|진행|시작|해\s*줘)|(?:다시|따로)\s*(?:말|얘기|이야기|부탁|요청|연락)\S*\s*(?:할게|드릴게|하겠|드리겠)|말(?:할게|씀드릴게)/,
   /파일(?:까진|까지는|까지|은|는|로는?|로)?\s*(?:안\s*(?:만들|줘|주셔)|필요\s*(?:없|는\s*없)|말고|대신)|(?:만들|저장하|변환하)(?:지|진|지는)\s*(?:마|말|않아도|않으셔도)|(?:만들|변환할|저장할)\s*필요\s*(?:는|가|도)?\s*없/,
   /\bnot\s+(?:the\s+(?:document|file)|yet|now|right\s+now)\b|\b(?:don['’]?t|do\s+not|no\s+need\s+to)\s+(?:actually\s+)?(?:create|make|start|build|generate|convert)\b|\b(?:hold\s+off|later\s+on|no\s+file|instead\s+of\s+a\s+file)\b/i,
 ];
 
 /** 이미 끝났거나 안 해도 된다는 말, 정해지면 하겠다는 말 */
-const NO_LONGER_NEEDED_RE = /(?:벌써|이미)\s*(?:했|하셨|끝|만드셨|만들었|정리했|정리하셨)|안\s*(?:하셔도|해도|만드셔도|만들어도|해\s*주셔도)\s*(?:돼|되|됩|괜찮)|보고\s*(?:나서\s*)?(?:결정|정할|정하)|면(?:요)?[\s.!~]*$/;
+const NO_LONGER_NEEDED_RE = /(?:벌써|이미)\s*(?:했|하셨|끝|만드셨|만들었|정리했|정리하셨)|안\s*(?:하셔도|해도|만드셔도|만들어도|해\s*주셔도)\s*(?:돼|되|됩|괜찮)|보고\s*(?:나서\s*)?(?:결정|정할|정하)|(?<!화|장|도|측|표|전|후|정|양|단|평|대|반|곡|앞|뒷|옆|윗|첫|한|두|[\s\d]|(?:^|\s)[서지수라이])면(?:요)?[\s.!~]*$/;
 /** 조건을 단 부탁("unless the handwriting is too messy") */
 const CONDITIONAL_RE = /\b(?:unless|only\s+if|as\s+long\s+as)\b/i;
 
@@ -76,6 +79,17 @@ const NOT_BACKGROUND_RE = /[?？]|줘|주세요|주십시오|주실|달라|달�
 const MAX_BACKGROUND_LINES = 6;
 /** 첨부를 가리키지 않는 부탁은 조건이 이만큼 이어져야 지시문으로 본다 */
 const BRIEF_MIN_LINES = 6;
+/** 부탁은 글의 이만큼 안에 있어야 한다 — 더 뒤면 붙여 넣은 글이다(긴 글에서 오래 걸리지 않게 하는 상한이기도 하다) */
+const MAX_SENTENCES_TO_ORDER = 80;
+/** 맨 뒤의 부탁 다음에 올 수 있는 말의 수 — 인사나 당부 */
+const MAX_AFTER_LATE_ORDER = 3;
+/** 남에게서 온 글이거나 남의 말을 전하는 줄 — 편지의 머리와 끝, 과제·문의·대화 */
+const OTHERS_LETTER_RE = /메일|이메일|프롬프트|답장|회신|댓글|티켓|(?:카톡|단톡)(?:으로|에서|방에서)?\s*(?:온|왔|받|보냈|보낸|내용)|숙제|과제|문의\s*(?:내용|드|사항|글)|공지|(?:고객|손님|거래처|팀장|부장|과장|대리|사장|상사|선생|교수|담당자|원장|대표)\S{0,3}(?:이|가|께서|한테|에게)\s.{0,80}(?:요청|부탁|말씀|말했|달라|하래|보냈|보내\s*(?:셨|주셨|왔)|시켰|시키|물어|(?:라|다)고\s*(?:했|하셨|하시|합니다|해요|하는데)|왔(?:어|습|는))|^.{0,20}님(?:께|[,.!]|\s*(?:안녕|귀하))|(?:드림|올림|배상)[\s.]*$|(?:보낸|받는)\s*사람|^(?:(?:from|to|cc|subject|sent)\s*:|(?:dear|hi|hello)\s.{0,60},)|\b(?:regards|sincerely|cheers|e-?mail|ticket|assignment|homework|client|customer|boss|manager|professor|teacher)\b/i;
+/** 채팅에서 답할 것을 시키는 줄 — "읽지 못한 마디가 있으면 알려 줘" 는 파일을 만들며 지킬 조건이다 */
+const ANSWERS_HERE_RE = /(?:알려|설명해|요약해|번역해|검토해|확인해|찾아|봐|말해|추천해|골라|비교해|분석해|다듬어|고쳐|교정해|평가해|손봐|써|지어)\s*(?:줘|주세요|주십시오|주실|줄래)|\b(?:tell|explain|summari[sz]e|translate|review|check|compare|recommend|suggest)\s+(?:me|us|this|the|which|what|whether)\b/i;
+/** 그 파일을 어떻게 만들지 시키는 줄 — "그대로 둬 줘", "따로 모아서 적을 것" */
+const INSTRUCTION_RE = /(?:줘요?|주세요|주십시오|하세요|할\s*것|말\s*것|을\s*것|는\s*것)[\s.!~]*$/;
+const WHEN_NOTED_RE = /(?:면|경우|경우에는|때는)\s.*(?:알려|말해|확인해)|\bif\b/i;
 
 export interface AttachedOrderRules {
   /** 이 문장이 문서 파일을 만들라는 명령인가 — alone: 메시지에 이 문장뿐인가 */
@@ -88,21 +102,27 @@ export interface AttachedOrderRules {
   readsAsTerm: (sentence: RequestSentence) => boolean;
 }
 
+/** 배경과 조건을 먼저 적고 부탁으로 끝나는 지시문인가 — 앞의 줄이 거의 다 배경이나 그 파일의 조건으로 읽히고, 편지·전한 말·다른 부탁이 없다 */
+function endsWithOrder(lead: readonly RequestSentence[], following: readonly RequestSentence[], before: readonly RequestSentence[], rules: AttachedOrderRules): boolean {
+  if (following.length > MAX_AFTER_LATE_ORDER || [...before, ...following].some(({ text }) => OTHERS_LETTER_RE.test(text))) return false;
+  const own = lead.filter((s) => !s.listed);
+  if (own.some(({ text }) => withdrawsOrder(text) || rules.undoes(text) || (ANSWERS_HERE_RE.test(text) && !WHEN_NOTED_RE.test(text)))) return false;
+  const unclear = own.filter((s) => ![KO_STATEMENT_RE, EN_STATEMENT_RE, INSTRUCTION_RE].some((re) => re.test(s.text)) && !rules.readsAsTerm(s));
+  return unclear.length * 3 <= lead.length;
+}
+
 /** 첨부가 있는 턴의 글이 문서 파일 제작 요청인가 */
 export function isAttachedFileOrder(sentences: readonly RequestSentence[], rules: AttachedOrderRules): boolean {
   const isOrder = ({ text, listed }: RequestSentence): boolean => !listed && !TREATS_AS_TEXT_RES.some((re) => re.test(text)) && rules.ordersFile(text, sentences.length === 1);
   const isBackground = ({ text, listed }: RequestSentence): boolean => !listed && (KO_STATEMENT_RE.test(text) || EN_STATEMENT_RE.test(text))
     && !NOT_BACKGROUND_RE.test(text) && !withdrawsOrder(text) && !rules.undoes(text);
-  let background = 0;
-  let at = 0;
-  for (; at < sentences.length && !isOrder(sentences[at]); at++) {
-    if (HEADING_RE.test(sentences[at].text) || rules.isNeutralLead(sentences[at].text)) continue;
-    background++;
-    if (background > MAX_BACKGROUND_LINES || !isBackground(sentences[at])) return false;
-  }
-  if (at === sentences.length) return false;
+  const at = sentences.slice(0, MAX_SENTENCES_TO_ORDER).findIndex(isOrder);
+  if (at < 0) return false;
+  const lead = sentences.slice(0, at).filter(({ text }) => !HEADING_RE.test(text) && !rules.isNeutralLead(text));
   const following = sentences.slice(at + 1);
+  if ((lead.length > MAX_BACKGROUND_LINES || !lead.every(isBackground)) && !endsWithOrder(lead, following, sentences.slice(0, at), rules)) return false;
   if (following.some((s) => !s.listed && (withdrawsOrder(s.text) || rules.undoes(s.text)))) return false;
   if (ORDER_POINTS_RE.test(sentences[at].text) || sentences.slice(0, at + 1).some((s) => POINTS_AT_ATTACHMENT_RE.test(s.text))) return true;
-  return following.length >= BRIEF_MIN_LINES && following.filter(rules.readsAsTerm).length * 2 >= following.length;
+  const terms = lead.length > following.length ? lead : following;
+  return terms.length >= BRIEF_MIN_LINES && terms.filter(rules.readsAsTerm).length * 2 >= terms.length;
 }

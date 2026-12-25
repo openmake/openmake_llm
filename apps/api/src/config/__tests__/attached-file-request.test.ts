@@ -57,7 +57,55 @@ describe('뒤따르는 평범한 줄은 부탁을 떨어뜨리지 않는다', ()
     });
 });
 
+/** 운영에서 놓친 요청의 꼴 — 첫 문단에 부탁, 이어서 조건 문단들, 대괄호 머리말, 번호 목록(내용은 지어냈다) */
+const CONDITIONS = [
+    '원본의 음표와 가사는 빠짐없이 옮겨야 한다. 흐려서 확실하지 않은 음은 추측하지 말고 따로 표시한다.', '',
+    '[화면 구성]', '1. 첫 화면에는 제목과 조성을 크게 적는다.', '2. 한 화면에 두 단씩 넣고, 절이 바뀌면 새 화면에서 시작한다.', '3. 후렴은 되풀이할 때마다 다시 보여 준다.', '',
+    '[글꼴과 색]', '1. 가사는 고딕 32pt 이상.', '2. 배경은 흰색, 글자는 검은색.', '',
+    '예배실 화면이 멀어서 작은 글자는 보이지 않는다. 가사와 음표가 겹치지 않게 간격을 넉넉히 둔다.', '빠진 마디가 있으면 알려 줘.',
+].join('\n');
+
+describe('긴 지시문', () => {
+    it('첫 문단에 부탁이 있고 조건 문단·대괄호 머리말·번호 목록이 이어진다', () => {
+        expect(attached(`첨부한 악보 사진으로 예배 때 띄울 PPTX 파일을 만들어 줘. 화면 비율은 16:9 이다.\n\n${CONDITIONS}`)).toBe(true);
+        expect(attached(`다음 주 예배에서 쓸 자료다. 첨부한 악보 사진으로 PPTX 파일을 만들어 줘. 화면 비율은 16:9 이다.\n\n${CONDITIONS}`)).toBe(true);
+    });
+
+    it('부탁이 맨 뒤에 온다 — 앞에 목록이 있어도, 배경과 조건이 여섯 줄을 넘어도', () => {
+        for (const end of ['첨부한 악보 사진으로 PPTX 파일을 만들어 줘.', '위 조건대로 첨부한 악보를 PPTX 파일로 만들어 주세요. 감사합니다.', 'Turn the attached score into a PowerPoint file.']) {
+            expect([end, attached(`${CONDITIONS}\n\n${end}`), alone(`${CONDITIONS}\n\n${end}`)]).toEqual([end, true, false]);
+        }
+    });
+
+    it.each([
+        ['받은 메일을 붙였다', '안녕하세요, 지난주에 말씀드린 자료입니다.', '감사합니다. 총무팀 드림'],
+        ['앞에서 다른 것을 시킨다', '아래 글을 자연스럽게 다듬어 줘.', ''],
+        ['앞에서 묻는다', '이 악보는 무슨 조야?', ''],
+        ['남의 말을 옮겼다', '거래처에서 온 메일이다.', ''],
+        ['끝에서 거둔다', '예배 자료다.', '아니다, 지금 말고 내일 다시 말할게.'],
+    ])('부탁이 맨 뒤에 있어도 넘기지 않는다 — %s', (_why, first, last) => {
+        expect(attached(`${first}\n\n${CONDITIONS}\n\n첨부한 악보 사진으로 PPTX 파일을 만들어 주세요.\n${last}`)).toBe(false);
+    });
+});
+
+describe('조건을 "거두는 말"로 읽지 않는다', () => {
+    it.each(['첫 장은 제목만 있는 화면.', '글자는 표의 왼쪽 측면.', '배경은 악보의 앞면', '사진마다 캡션을 넣는다.', '슬로건은 표지 아래에 작게 적는다.', '캡션 글꼴은 고딕.'])('%s', (line) => {
+        expect(attached(`${ORDER}\n${line}`)).toBe(true);
+        expect(attached(`${ORDER}\n${BRIEF}\n${line}`)).toBe(true);
+    });
+    it.each(['사장님이 괜찮다고 하시면요.', '재고가 다 맞으면.', '캡션으로 쓸 만해?', '이걸 슬로건으로 쓰면 어때', '캡션 추천해 줘.'])('거두는 말은 그대로 걸린다 — %s', (line) => {
+        expect(attached(`${ORDER}\n${line}`)).toBe(false);
+    });
+});
+
 describe('넘기지 않아야 할 것', () => {
+    it('코드가 잘못됐다는 말이 부탁 문장 밖에 있어도 코딩 이야기다', () => {
+        for (const line of ['openpyxl 오류가 나.', '파이썬으로 돌리면 왜 안 돼?', 'pandas raises a ValueError here.']) {
+            expect([line, attached(`첨부한 표를 엑셀 파일로 만들어 줘. ${line}`), attached(`${line} 첨부한 표를 엑셀 파일로 만들어 줘.`)]).toEqual([line, false, false]);
+        }
+        expect(attached('첨부한 표를 엑셀 파일로 만들어 줘. 수식 오류가 없는지 확인한다.')).toBe(true);
+    });
+
     it.each([
         // 짧은 질문에 첨부만 있는 것
         '이 사진 뭐야?', '이 엑셀 파일에서 합계가 왜 안 맞아?', '이 pptx 파일 디자인 어때?', '첨부한 악보의 조표를 알려 줘', '이거 pdf 로 바꿀 수 있어?', 'What is in this PDF?',
@@ -96,11 +144,12 @@ describe('넘기지 않아야 할 것', () => {
         expect(attached(`${order}\n\n${BRIEF}\n\n${line}`)).toBe(true);
     });
 
-    it('코드 블록이 있거나, 부탁이 글의 한참 뒤에 있거나, 같은 부탁이 되풀이되면 넘기지 않는다', () => {
+    it('코드 블록이 있거나, 부탁이 긴 글의 가운데 묻혀 있거나, 같은 부탁이 되풀이되면 넘기지 않는다', () => {
         expect(attached(`${ORDER}\n\`\`\`\nprint(1)\n\`\`\``)).toBe(false);
         const background = (lines: number): string => Array.from({ length: lines }, (_, i) => `회의에서 ${i + 1}번째 안건을 정했다.`).join('\n');
-        expect(attached(`${background(6)}\n${ORDER}`)).toBe(true);
-        expect(attached(`${background(7)}\n${ORDER}`)).toBe(false);
+        expect(attached(`${background(6)}\n${ORDER}\n${background(8)}`)).toBe(true);
+        expect(attached(`${background(7)}\n${ORDER}\n${background(8)}`)).toBe(false);
+        expect(attached(`${background(90)}\n${ORDER}`)).toBe(false);
         expect(attached('첨부한 표를 엑셀 파일로 만들어 줘.\n첨부한 표를 엑셀 파일로 만들어 주세요.\n둘 다 써 봤다.')).toBe(false);
     });
 });
@@ -111,7 +160,7 @@ it('첨부가 없으면 새 규칙을 쓰지 않는다', () => {
 });
 
 it('붙여 넣은 긴 글에서도 오래 걸리지 않는다', () => {
-    const pastes = ['가'.repeat(100_000), 'abc '.repeat(25_000), '이 사진 '.repeat(20_000), '첨부한 표를 '.repeat(15_000), '그 전에 '.repeat(20_000), 'write the '.repeat(10_000), Array.from({ length: 5_000 }, () => '이번 주에 쓸 자료입니다.').join('\n')];
+    const pastes = ['“'.repeat(50_000), `“${'a '.repeat(50_000)}`, `"${'a '.repeat(50_000)}`, '“a '.repeat(30_000), '「あ '.repeat(30_000), 'エクセルに'.repeat(20_000), '请把附件做成'.repeat(16_000), 'bitte erstelle eine '.repeat(5_000), '가'.repeat(100_000), 'abc '.repeat(25_000), '이 사진 '.repeat(20_000), '첨부한 표를 '.repeat(15_000), '그 전에 '.repeat(20_000), 'write the '.repeat(10_000), Array.from({ length: 5_000 }, () => '이번 주에 쓸 자료입니다.').join('\n')];
     const startedAt = Date.now();
     for (const paste of pastes) for (const text of [`${ORDER}\n${paste}`, `${paste}\n${ORDER}`]) attached(text);
     expect(Date.now() - startedAt).toBeLessThan(3000);
