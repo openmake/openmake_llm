@@ -274,7 +274,8 @@ export const platformPaths = {
                                                 owned_by: { type: 'string', example: 'openmake' },
                                                 name: { type: 'string', example: 'OpenMake LLM' },
                                                 description: { type: 'string' },
-                                                capabilities: { type: 'array', items: { type: 'string' } }
+                                                capabilities: { type: 'array', items: { type: 'string' } },
+                                                context_length: { type: 'integer', minimum: 1, description: '모델이 한 번에 받는 토큰 수. 서버가 모르면 싣지 않는다' }
                                             }
                                         }
                                     }

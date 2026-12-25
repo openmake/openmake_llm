@@ -19,6 +19,7 @@ const isSlow = (r: ModelRequest) => r.messages.some((m) => m.role === 'user' && 
     const model = new FakeModel(MODELS, async (r) => { if (isSlow(r)) await released; return scriptedReply(r, null); });
     let server: E2eServer;
     let admin: User, dan: User, eve: User, fay: User;
+    let dansKey: string;
 
     beforeAll(async () => {
         server = await startE2eServer({ testDatabaseUrl: CONN!, database: `rsi_e2e_notice_${process.pid}_test`, env: labEnv(await model.start()) });
@@ -26,6 +27,7 @@ const isSlow = (r: ModelRequest) => r.messages.some((m) => m.role === 'user' && 
         dan = await server.createUser('e2e-dan', 'user', false);
         eve = await server.createUser('e2e-eve', 'user', false);
         fay = await server.createUser('e2e-fay', 'user', false);
+        dansKey = (await ok(server.api('POST', '/api/api-keys', dan.token, { name: 'e2e bridge', scopes: ['bridge'] }))).key;
     }, 180_000);
 
     afterAll(async () => {
@@ -35,6 +37,8 @@ const isSlow = (r: ModelRequest) => r.messages.some((m) => m.role === 'user' && 
 
     const { setFlags, evidence, chat, task, sessionOf } = createLab(() => ({ server, model, admin, approver: admin }));
     const state = () => ok(server.api('GET', '/api/rsi/collection', dan.token));
+    /** 코딩 클라이언트가 이벤트를 보내지 않고 묻는 길 */
+    const askedByKey = async (): Promise<boolean> => (await ok(server.api('GET', '/api/rsi/collection', dansKey))).collecting;
     const seen = (version: number, user = dan) => server.api('POST', '/api/rsi/collection/notice-seen', user.token, { version });
     const showNotice = (on: boolean) => ok(server.api('PUT', '/api/admin/system-settings', admin.token, { entries: { RSI_NOTICE_ENABLED: String(on) } }));
     const dislike = async (token: string, messageId: string) =>
@@ -84,8 +88,10 @@ const isSlow = (r: ModelRequest) => r.messages.some((m) => m.role === 'user' && 
 
     it('지금 판을 보았다고 적은 뒤에 난 것부터 세 길 모두에서 모은다', async () => {
         expect((await seen(RSI_NOTICE_VERSION + 1)).status).toBe(409);
-        expect(await state()).toMatchObject({ notice_due: true });
+        expect(await state()).toMatchObject({ collecting: true, notice_due: true });
+        expect(await askedByKey()).toBe(false);
         expect(await ok(seen(RSI_NOTICE_VERSION))).toMatchObject({ collecting: true, notice: { version: RSI_NOTICE_VERSION, seen_at: expect.any(String) }, notice_due: false });
+        expect(await askedByKey()).toBe(true);
         const seenAt = await passed(await state());
         await JOBS.round();
         expect(await surfaces()).toEqual([]);

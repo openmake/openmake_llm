@@ -68,7 +68,7 @@ const BRIDGE_CLIENT_CALLS: readonly Call[] = [
     ['get', '/api/agent-tasks/t1/share'], ['post', '/api/agent-tasks/t1/share'], ['delete', '/api/agent-tasks/t1/share'],
     ['post', '/api/agent-tasks/t1/share/preview'], ['get', '/api/shared-tasks/s1'], ['get', '/api/shared-tasks/s1/artifacts/0/open'],
     ['get', '/api/local-bridge/status'], ['get', '/api/local-bridge/folders?deviceId=d1'],
-    ['post', '/api/rsi/evidence'], ['get', '/api/rsi/guidance?client=omk-code&surface=code_agent'],
+    ['post', '/api/rsi/evidence'], ['get', '/api/rsi/guidance?client=omk-code&surface=code_agent'], ['get', '/api/rsi/collection'],
 ];
 const CHAT_CALLS: readonly Call[] = [['post', '/api/chat'], ['post', '/api/chat/stream'], ['post', '/api/chat/structured']];
 const SCREEN_CALLS: readonly Call[] = [
@@ -139,14 +139,14 @@ describe('키 값 확인(reveal)은 웹 세션 전용 — 스코프 표의 "키 
     });
 });
 
-describe('RSI 신호 수집과 미리 받기는 본인만 바꾼다 — 어떤 키로도 읽거나 바꿀 수 없다', () => {
+describe('RSI 신호 수집과 미리 받기는 본인만 바꾼다 — 어떤 키로도 바꿀 수 없다', () => {
     const cases = ['full', 'bridge', 'chat', 'both'].flatMap((key) => (['X-API-Key', 'Authorization'] as const).map((header) => [key, header] as const));
     test.each(cases)('%s 키(%s)는 401', async (key, header) => {
         const value = header === 'Authorization' ? `Bearer omk_live_${key}` : `omk_live_${key}`;
         for (const [path, body] of [['/api/rsi/collection', { collecting: false }], ['/api/rsi/canary', { opted_in: true }]] as const) {
-            expect((await request(app).get(path).set(header, value)).status).toBe(401);
             expect((await request(app).put(path).set(header, value).send(body)).status).toBe(401);
         }
+        expect((await request(app).get('/api/rsi/canary').set(header, value)).status).toBe(401);
         expect((await request(app).post('/api/rsi/collection/notice-seen').set(header, value).send({ version: 1 })).status).toBe(401);
     });
 });

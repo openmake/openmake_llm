@@ -351,7 +351,7 @@
       "dismiss": "关闭",
       "copyKey": "复制密钥",
       "copied": "已复制",
-      "bridgeHint": "此密钥仅用于连接桌面应用和 CLI。请在桌面应用设置或 CLI 登录(openmake-code login)中输入。它不能调用推理 API。",
+      "bridgeHint": "此密钥仅用于连接桌面应用和 CLI。请在桌面应用设置或 CLI 登录(openmake-code login)中输入。它不能调用推理 API。应用和 CLI 可从<link>桌面应用页面</link>获取。",
       "curlTitle": "快速开始 (curl)",
       "copyCurl": "复制 curl"
     },
@@ -2913,6 +2913,11 @@
     "notPublished": "此服务器上没有发布的安装文件。请联系管理员。",
     "loadFailed": "无法加载安装文件信息。",
     "retry": "重试",
+    "cli": {
+      "title": "终端 CLI",
+      "description": "openmake-code 在终端中使用。请在发布页面下载适合您电脑的 openmake-code 文件。登录(openmake-code login)时，请输入用于连接桌面应用和 CLI 的密钥。",
+      "open": "打开最新发布"
+    },
     "install": {
       "title": "安装说明",
       "native": "macOS：打开 dmg，将应用移到“应用程序”文件夹。首次运行出现警告时，前往 系统设置 → 隐私与安全性 → 仍要打开。",
@@ -5399,7 +5404,7 @@
       "brief": "仍在测试的指引在最后阶段也会应用于所有用户。如果完全不想收到，请关闭“{collection}”。"
     },
     "admin": "已批准的指引会最先应用于管理员账户。如果觉得回答变差，可以在管理后台的“自我改进”中停止。",
-    "start": "从您确认之后产生的信号开始收集。",
+    "start": "从您确认之后产生的信号开始收集。编程工具会在一天之内获知您已确认。",
     "alreadyOff": "“{collection}”已关闭，因此不会收集您的信号。",
     "showFull": "查看全文",
     "showSummary": "查看摘要",

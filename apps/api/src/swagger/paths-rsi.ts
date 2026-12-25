@@ -56,7 +56,7 @@ export const evidenceDetail = {
         tool_calls: count('도구를 부른 횟수'),
         tool_errors: count('실패한 도구 호출 수'),
         denied: count('거절된 도구 호출 수'),
-        seconds: { type: 'number', minimum: 0, maximum: 604800, nullable: true, description: '그 일을 시작한 때부터 `ts` 까지의 시간(초). 서버는 `ts` 에서 이만큼 뺀 때를 시작한 때로 보고, 사용자가 고지를 본 뒤에 시작한 것만 모은다. 없으면 `ts` 가 시작한 때다. 값이 틀리면 이벤트를 버린다' },
+        seconds: { type: 'integer', minimum: 0, maximum: 604800, nullable: true, description: '그 일을 시작한 때부터 `ts` 까지의 시간(초). 서버는 `ts` 에서 이만큼 뺀 때를 시작한 때로 보고, 사용자가 고지를 본 뒤에 시작한 것만 모은다. 없으면 `ts` 가 시작한 때다. 값이 틀리면 이벤트를 버린다' },
         guidance_ids: { type: 'array', maxItems: 30, items: { type: 'string', pattern: '^[\\w.:-]{1,64}$' }, description: '이 턴에 넣은 지침의 `id`' },
         guidance_dropped_ids: { type: 'array', maxItems: 8, items: { type: 'string', pattern: '^[\\w.:-]{1,64}$' }, description: '받았지만 상한을 넘어 넣지 못한 지침의 `id`' },
         guidance_revision: name('그 지침들을 받은 답의 `revision`'),
@@ -106,7 +106,7 @@ const canaryState = envelope({
     },
 });
 const collection = {
-    collecting: { type: 'boolean', description: '이 사용자가 수집을 끄지 않았는가 — 바꾼 적이 없으면 true. true 라도 지금 판의 고지를 보기 전에는 모으지 않는다' },
+    collecting: { type: 'boolean', description: '로그인 토큰으로 부르면 이 사용자가 수집을 끄지 않았는가 — 바꾼 적이 없으면 true 이고, true 라도 지금 판의 고지를 보기 전에는 모으지 않는다. API 키로 부르면 이 사용자의 신호를 지금 모으는가 — 수집을 껐거나, 지금 판의 고지를 보지 않았거나, 서버가 기능을 껐으면 false 다' },
     active: { type: 'boolean', description: '서버가 지금 신호를 모으고 있는가 — false 면 아무에게서도 모으지 않는다. 그래도 선택은 바꿀 수 있다' },
     retention_days: { type: 'integer', minimum: 1, description: '모은 신호를 며칠 보관하는가 — 지침이나 그 초안의 근거로 쓰인 신호는 그것이 끝날 때까지 더 남는다. 수집을 끄거나 계정을 지우면 그것도 바로 지운다' },
     notice: {
@@ -143,8 +143,9 @@ export const rsiPaths = {
         get: {
             tags: ['RSI'],
             summary: '개선용 신호 수집 보기',
-            security: [{ bearerAuth: [] }],
-            responses: { '200': collectionResponse(collection), '401': failureResponse('인증 필요') },
+            description: '클라이언트는 이벤트를 보내기 전에 이것으로 지금 모으는지 묻는다. API 키는 `bridge` 스코프가 필요하고, 바꾸기는 받지 않는다.',
+            security,
+            responses: { '200': collectionResponse(collection), '401': failureResponse('인증 필요'), '403': failureResponse('API 키 스코프 부족') },
         },
         put: {
             tags: ['RSI'],
@@ -190,6 +191,7 @@ export const rsiPaths = {
                             properties: {
                                 client: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,31}$', description: '클라이언트 이름(예: omk-code)' },
                                 client_version: { type: 'string', pattern: '^[\\w.+-]{1,64}$' },
+                                sent_at: { type: 'string', format: 'date-time', nullable: true, description: '묶음을 보낸 때 — 이벤트의 `ts` 와 같은 시계로 적는다. 서버의 지금보다 앞서면 그 차이만큼 모든 이벤트의 `ts` 를 당긴다. 늦으면 그대로 둔다. 없으면 당기지 않는다. 형식이 틀리면 묶음을 거절한다(400)' },
                                 events: { type: 'array', minItems: 1, maxItems: SWAGGER_RSI.batchMax, items: evidenceEvent },
                             },
                         },
