@@ -38,7 +38,7 @@
 | `RSI_MANUAL_SECOND_APPROVER` | `true` | 관리자가 직접 쓴 지침은 쓴 관리자가 아닌 다른 관리자가 승인한다. 관리자가 한 명뿐인 서버에서만 끈다. 화면에서는 바꿀 수 없다 |
 | `RSI_MANUAL_CRITIQUE_DAILY_TOKENS` | `60000` | 직접 쓴 지침의 비평에 24시간 동안 쓸 토큰. 사이클의 예산과 따로 세고, 관리자 한 명은 그 절반까지 쓴다 |
 | `RSI_CYCLE_BUDGET_TOKENS` | `200000` | 사이클 한 번의 토큰 상한 |
-| `RSI_EVAL_BUDGET_AGENT_TASK_TOKENS` | `24000000` | 후보 하나의 평가 상한 — 에이전트 작업 |
+| `RSI_EVAL_BUDGET_AGENT_TASK_TOKENS` | `30000000` | 후보 하나의 평가 상한 — 에이전트 작업 |
 | `RSI_EVAL_BUDGET_CHAT_TOKENS` | `16000000` | 후보 하나의 평가 상한 — 채팅 |
 | `RSI_EVAL_BUDGET_CODE_AGENT_TOKENS` | `24000000` | 후보 하나의 평가 상한 — 코딩 클라이언트. 재 본 적 없는 임시 값이다(4-7) |
 | `RSI_CANDIDATE_TTL_DAYS` | `90` | 승격한 지침의 만료 |
@@ -61,7 +61,7 @@
 - [ ] [고지](user-notice.md)의 글이 이 서버와 맞는지 읽었다. 화면의 고지는 모델을 "이 서버가 쓰는 AI 모델" 로만 적는다. 두 역할의 모델이 외부 서비스면 그 이름을 따로 알린다.
 - [ ] 설정 화면에서 "개선용 신호 수집" 을 꺼 봤고, 꺼진다.
 - [ ] kill-switch 를 켰다 풀어 봤고, 운영 알림이 왔다. 관리자 화면의 알림(`/admin/alerts`)에 채널이 `console` 뿐이면 알림은 서버 로그에만 남는다. 그때는 `/admin/rsi` 맨 위의 띠로 본다 — 자동 강등·일시 중지·만료일을 미룸·근거를 잃어 강등·만료 임박이 나오고, 관리자 메뉴에 확인하지 않은 수가 붙는다. 확인을 누를 때까지 남으며, 어디까지 확인했는지는 계정과 브라우저마다 따로다.
-- [ ] 예산을 정했다. 사이클은 하루 최대 20만 토큰, 평가는 후보 하나에 에이전트 작업 2,400만·채팅 1,600만·코딩 클라이언트 2,400만 토큰까지 쓴다.
+- [ ] 예산을 정했다. 사이클은 하루 최대 20만 토큰, 평가는 후보 하나에 에이전트 작업 3,000만·채팅 1,600만·코딩 클라이언트 2,400만 토큰까지 쓴다.
 - [ ] 평가를 맡을 사람과 돌릴 곳을 정했다. 평가 없이는 어떤 후보도 승인할 수 없다.
 
 ## 4. 켜는 순서
@@ -233,13 +233,23 @@
 2. `apps/api` 에서 차례로 돌린다.
 
    ```bash
-   A="--real --candidate 후보.json --model <배정 모델> --model-version <판>"
-   npm run eval:rsi -- $A --stage preflight                          # 점검. 막힐 것, 예상 비용, 해시. 모델을 부르지 않는다
-   npm run eval:rsi -- $A --stage smoke                              # 연기 시험. 탐색 케이스 3건으로 연결만 본다
-   npm run eval:rsi -- $A --stage pilot                              # 탐색
-   npm run eval:rsi -- $A --stage check-open-conditions              # 봉인을 열 조건 넷. 하나라도 어긋나면 봉인은 열리지 않는다
-   npm run eval:rsi -- $A --stage preflight                          # 그 밖에 막힌 것이 없는지 다시 본다
-   npm run eval:rsi -- $A --stage holdout --expect-protocol <해시>   # 봉인 → 앵커
+   A=(--real --candidate 후보.json --model '<배정 모델>' --model-version '<판>')
+   npm run eval:rsi -- "${A[@]}" --stage preflight
+   npm run eval:rsi -- "${A[@]}" --stage smoke
+   npm run eval:rsi -- "${A[@]}" --stage pilot
+   npm run eval:rsi -- "${A[@]}" --stage check-open-conditions
+   npm run eval:rsi -- "${A[@]}" --stage preflight
+   ```
+
+   - `preflight`: 점검. 막힐 것, 예상 비용, 해시를 보여 주고 모델을 부르지 않는다. 마지막에 한 번 더 돌려 그 밖에 막힌 것이 없는지 본다.
+   - `smoke`: 연기 시험. 탐색 케이스 3건으로 연결만 본다.
+   - `pilot`: 탐색.
+   - `check-open-conditions`: 봉인을 열 조건 넷. 하나라도 어긋나면 봉인은 열리지 않는다.
+
+   봉인과 앵커를 잰다. **되돌릴 수 없다.** `<해시>` 는 점검이 찍은 "프로토콜 해시" 다.
+
+   ```bash
+   npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol '<해시>'
    ```
 
 3. `/admin/rsi` 에서 후보를 판정한다. `pass` 나 `review` 면 승인할 수 있다.
