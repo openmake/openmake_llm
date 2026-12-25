@@ -40,7 +40,7 @@
 | `RSI_EVAL_BUDGET_CODE_AGENT_TOKENS` | `24000000` | 후보 하나의 평가 상한 — 코딩 클라이언트. 재 본 적 없는 임시 값이다(4-7) |
 | `RSI_CANDIDATE_TTL_DAYS` | `90` | 승격한 지침의 만료 |
 | `RSI_EVIDENCE_RETENTION_DAYS` | `90` | 신호의 보관 기간 |
-| `RSI_RUBRIC_DRAFT_RETENTION_DAYS` | `90` | 후보가 되지 않은 루브릭의 보관 기간 |
+| `RSI_RUBRIC_DRAFT_RETENTION_DAYS` | `90` | 후보가 되지 않은 루브릭과, 직접 썼지만 승인되지 않고 끝난 후보의 보관 기간 |
 | `RSI_CANARY_STAGES` | `admin,opt_in` | 넓힐 수 있는 단계. 전체 공개는 `admin,opt_in,all` 로 적어야 한다 |
 
 - ★ 는 재시작 없이 바뀐다: `PUT /api/admin/system-settings`. kill-switch 는 `/admin/rsi` 의 단추나 `POST /api/admin/rsi/kill-switch` 로 바꾼다.

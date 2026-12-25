@@ -239,7 +239,7 @@ describe('주기 작업', () => {
     const stored = (value: boolean) => query.mockImplementation(async (sql: string) => ({ rows: rowsFor(sql, value), rowCount: 0 }));
     const hour = RSI_EVIDENCE.PURGE_MS;
     /** 근거를 잃은 지침을 찾는 조회 */
-    const UNSUPPORTED = /p\.stage <> 'demoted' AND NOT EXISTS \(SELECT 1 FROM rsi_rubric_evidence/;
+    const UNSUPPORTED = /p\.stage <> 'demoted' AND NOT \(EXISTS \(SELECT 1 FROM rsi_rubric_evidence/;
     afterEach(() => jest.useRealTimers());
 
     it('켠 적 없는 설치에서는 남은 것이 있는지 한 번만 확인하고, 그 뒤로 DB 를 건드리지 않는다', async () => {
@@ -260,7 +260,7 @@ describe('주기 작업', () => {
             const tick = createEvidenceTick(() => pool);
             await tick();
             await tick();
-            expect(purges()).toEqual([['rsi_evidence', undefined], ['rsi_candidates', [90]], ['rsi_evidence', [90]], ['rsi_rubrics', [30]], ['rsi_candidates', [PENDING_STATUSES]], ['rsi_suggestions', [90]]]);
+            expect(purges()).toEqual([['rsi_evidence', undefined], ['rsi_candidates', [90]], ['rsi_evidence', [90]], ['rsi_rubrics', [30, PENDING_STATUSES]], ['rsi_candidates', [PENDING_STATUSES]], ['rsi_suggestions', [90]]]);
             jest.advanceTimersByTime(hour);
             await tick();
             expect(purges()).toHaveLength(12);

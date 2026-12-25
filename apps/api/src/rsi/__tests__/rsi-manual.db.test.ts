@@ -276,8 +276,9 @@ const OTHER = '긴 표를 받으면 열 이름부터 확인하고 필요한 행�
     });
 
     it('승인되지 않은 채 끝난 것은 보존 일수가 지나면 지워지고, 기다리는 것과 승인됐던 것은 남는다', async () => {
-        const [closed, recent, waiting, promoted] = [await write(), await write({ text: OTHER }), await write({ text: '긴 답은 결론을 첫 줄에 적고 근거를 뒤에 붙인다' }), await write({ text: '표를 고칠 때는 고친 칸만 다시 계산한다' })];
-        for (const id of [closed, recent]) await act(id, 'reject');
+        const [closed, recent] = [await write(), await write({ text: OTHER })];
+        for (const id of [closed, recent]) await act(id, 'reject'); // 한 범위에 셋까지라 먼저 물려 자리를 비운다
+        const [waiting, promoted] = [await write({ text: '긴 답은 결론을 첫 줄에 적고 근거를 뒤에 붙인다' }), await write({ text: '표를 고칠 때는 고친 칸만 다시 계산한다' })];
         await live(promoted);
         expect(await act(promoted, 'demote')).toEqual([200, null]);
         await mockPool.query(`UPDATE rsi_rubrics SET created_at = NOW() - INTERVAL '200 days'`);

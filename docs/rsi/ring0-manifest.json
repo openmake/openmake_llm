@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "734e699a673ec9207cd4cdc6ee36a7e2336b8a1bce6bd48872f2fa270ed188e9",
+  "ring0Hash": "9e8492fd4dccb0f5b522020cc5b15441bc9b6e828ef41994df4fa9a0ec78cec9",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -489,7 +489,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "20a29050da5f18ab9ac90e7ed39a2f25658196bd8a4dd023c4cf90b3d4e4e43b"
+      "sha256": "ca5a8af8d5a5aebc8dc46241e401df6ae967ae8a0737586b4f268743e7a0a7c1"
     }
   },
   "history": [
@@ -721,7 +721,7 @@
     {
       "date": "2026-12-25",
       "reason": "관리자가 직접 쓴 후보 — 증거 대신 쓴 기록(rsi_manual_rubrics)으로 근거를 보고, 비평을 거치지 않았으면 형식 조건이 review 로 드러낸다(게이트 6판). 점수의 기준은 그대로",
-      "ring0Hash": "734e699a673ec9207cd4cdc6ee36a7e2336b8a1bce6bd48872f2fa270ed188e9"
+      "ring0Hash": "9e8492fd4dccb0f5b522020cc5b15441bc9b6e828ef41994df4fa9a0ec78cec9"
     }
   ]
 }
