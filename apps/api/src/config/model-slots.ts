@@ -98,6 +98,8 @@ export function slotKindMismatch(slot: ModelSlotDef, modelId: string, localRole:
     if (acceptedModelKinds(slot).includes(localRole)) return null;
     if (slot.id === EMBEDDING_SLOT) return `'${modelId}' 는 임베딩 모델이 아니라 이 슬롯에 배정할 수 없습니다`;
     if (localRole === 'embedding') return `'${modelId}' 는 임베딩 전용 모델이라 이 슬롯에 배정할 수 없습니다`;
-    if (slot.kind === 'text') return `'${modelId}' 는 기능 전용 모델(음악·이미지 등)이라 대화형 슬롯에 배정할 수 없습니다`;
-    return `'${modelId}' 는 채팅 모델이라 생성 슬롯(${slot.id})에 배정할 수 없습니다 — 그 기능 전용 모델을 고르세요`;
+    if (localRole === 'capability') return `'${modelId}' 는 기능 전용 모델(음악·이미지 등)이라 대화형 슬롯에 배정할 수 없습니다`;
+    if (localRole === 'chat') return `'${modelId}' 는 채팅 모델이라 생성 슬롯(${slot.id})에 배정할 수 없습니다 — 그 기능 전용 모델을 고르세요`;
+    // LLM_LOCAL_MODELS_JSON 의 role 은 아무 글이나 될 수 있다(rerank 등)
+    return `'${modelId}' 는 서버가 모르는 갈래('${String(localRole)}')라 어느 슬롯에도 배정할 수 없습니다`;
 }

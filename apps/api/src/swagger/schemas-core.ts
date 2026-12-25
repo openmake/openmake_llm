@@ -152,7 +152,7 @@ export const coreSchemas = {
             unavailableReason: { type: 'string', description: '비가용 사유의 글 — 한국어이거나 게이트웨이의 원문이다. 화면은 unavailableCode 로 제 언어의 글을 만든다' },
             unavailableCode: {
                 type: 'string',
-                description: '비가용 사유의 코드(available 이 false 인 서버 모델에만). 늘어날 수 있어 목록으로 고정하지 않는다 — disabled=운영자가 껐다 · license=가중치의 라이선스가 막는다 · not_served=게이트웨이에 없다 · unreachable=불러 봤지만 답하지 않았다(저절로 풀릴 수 있다). 옛 서버에는 없다',
+                description: '비가용 사유의 코드(available 이 false 인 서버 모델에만). 늘어날 수 있어 목록으로 고정하지 않는다 — disabled=운영자가 껐다 · license=가중치의 라이선스가 막는다 · not_served=게이트웨이에 없다 · unreachable=불러 봤지만 답하지 않았다(저절로 풀릴 수 있다) · unsupported_kind=서버가 모르는 갈래라 어느 자리에도 배정할 수 없다. 옛 서버에는 없다',
             },
             isFree: { type: 'boolean' },
             pricing: {

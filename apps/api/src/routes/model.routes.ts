@@ -20,7 +20,7 @@ import { createLogger } from '../utils/logger';
 import { getModelForRole } from '../config/model-roles';
 import { resolveLocalCapabilities } from '../config/model-defaults';
 import { getLocalModels, findLocalModel, LOCAL_MODEL_ROLES, type LocalModelRole } from '../config/local-models';
-import { localModelUnavailableCode, type LocalModelUnavailableCode } from '../config/local-model-unavailable';
+import { localModelUnavailableCode, markUnavailable, UNSUPPORTED_KIND_REASON, type LocalModelUnavailableCode } from '../config/local-model-unavailable';
 import { requireAuth, requireAdmin, optionalAuth } from '../auth';
 import { getModelHealthMonitor } from '../services/model-health-monitor';
 import { ExternalKeysRepository } from '../data/repositories/external-keys-repo';
@@ -112,13 +112,15 @@ router.get('/models', optionalAuth, asyncHandler(async (req: Request, res: Respo
         const ctxNote = m.contextLength
             ? ` · ${(m.contextLength / 1024).toFixed(0)}K`
             : '';
+        // LLM_LOCAL_MODELS_JSON 의 role 은 아무 글이나 될 수 있다(rerank 등)
+        const knownKind = LOCAL_MODEL_ROLES.includes(m.role);
         const entry: ModelEntry = {
             name: m.displayName || m.id,
             modelId: buildFullModelId('local-llm', m.id),
             description: `${m.description}${ctxNote}`,
             provider: 'local-llm',
-            // LLM_LOCAL_MODELS_JSON 의 role 은 아무 글이나 될 수 있다 — 계약에 없는 값이면 싣지 않는다(iOS 는 목록 전체를 읽지 못한다)
-            ...(LOCAL_MODEL_ROLES.includes(m.role) ? { kind: m.role } : {}),
+            // 계약에 없는 값이면 싣지 않는다(iOS 는 목록 전체를 읽지 못한다)
+            ...(knownKind ? { kind: m.role } : {}),
             capabilities: {
                 executionStrategy: 'single',
                 thinking: caps.thinking ? 'medium' : 'off',
@@ -127,7 +129,10 @@ router.get('/models', optionalAuth, asyncHandler(async (req: Request, res: Respo
                 streaming: caps.streaming,
             },
         };
-        if (m.available === false) {
+        if (!knownKind && m.id !== defaultChat) {
+            // 어느 자리에 골라도 저장이 거절된다(slotKindMismatch) — 고르기 전에 알린다. 기본 대화 모델은 배정 없이도 대화에 쓰이므로 뺀다
+            markUnavailable(entry, 'unsupported_kind', UNSUPPORTED_KIND_REASON);
+        } else if (m.available === false) {
             entry.available = false;
             entry.unavailableReason = m.unavailableReason || 'unavailable';
             entry.unavailableCode = localModelUnavailableCode(m);
