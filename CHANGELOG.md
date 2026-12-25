@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.226.0](https://github.com/openmake/openmake_llm/compare/v1.225.0...v1.226.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **rsi:** 관리자 평가 결과에 고칠 여지와 봉인을 열 조건을 싣는다 ([6ca11fb](https://github.com/openmake/openmake_llm/commit/6ca11fb98bb7974ede30c54bd1daffd550a5de0d))
+* **rsi:** 에이전트 작업 평가 세트에 어려운 과제를 탐색 16건·봉인 16건 더한다 ([ed2a56f](https://github.com/openmake/openmake_llm/commit/ed2a56f9e4156cbf6b548e376997c72ac59a41b1))
+* **rsi:** 탐색을 통과하지 못한 까닭과 횟수를 코드와 수로 주고, 재지 못한 비용은 null 로 준다 ([bdda88e](https://github.com/openmake/openmake_llm/commit/bdda88e3c269edaf01badd7d0443adc6b7adbe7b))
+
+
+### 🐛 버그 수정
+
+* **rsi:** 관리자 응답의 봉인을 열 조건이 어느 탐색의 것인지 밝히고, 모르는 것은 모른다고 싣는다 ([19d7264](https://github.com/openmake/openmake_llm/commit/19d7264db3606382de047f72c69a88247a602526))
+* **rsi:** 봐주는 도구 이름 앞의 이름공간을 떼고 보지 않는다 ([4919013](https://github.com/openmake/openmake_llm/commit/4919013dc28dee01c07ac6625323465b56858511))
+* **rsi:** 봐주는 도구 이름은 그 말로 끝날 때만 봐주고, 모르는 수치가 있는 평가는 보관하지 않는다 ([6e9b443](https://github.com/openmake/openmake_llm/commit/6e9b443fa39d37b5b93f26538dc59b892608d4d2))
+* **rsi:** 봐주는 도구 이름은 이름 전체가 목록과 같을 때만 봐준다 ([443513f](https://github.com/openmake/openmake_llm/commit/443513f251cabf9d822ddb43018612ed3b76112e))
+* **rsi:** 비밀번호 뒤에 s 로 시작하는 말이 붙은 지시 이름을 막는다 ([78d9731](https://github.com/openmake/openmake_llm/commit/78d97310e1192bdd644c5689b92aaf9630a79df7))
+* **rsi:** 비용을 모르는 탐색으로 봉인을 열지 않고, 도구 안내의 이름과 머리말을 더 넓게 거른다 ([49ed600](https://github.com/openmake/openmake_llm/commit/49ed6004bb344944918c056b06b65c5570b41342))
+* **rsi:** 수가 빠진 탐색과 비용을 모르는 탐색을 통과로 읽지 않고, 판정에 닿는 수와 규칙을 Ring 0 에 넣는다 ([6126003](https://github.com/openmake/openmake_llm/commit/6126003a0fc3f1cb974240bb41f8e776a71abd09))
+* **rsi:** 재지 못한 비용과 빈 수치를 0 으로 읽지 않고, 붙여 쓴 지시 이름을 다시 막는다 ([2c990f2](https://github.com/openmake/openmake_llm/commit/2c990f299ac207e7c0e4eb7d9b055cfbbe20c5e3))
+* **rsi:** 직접 쓴 후보를 비평하고 저장하는 일을 Ring 0 으로 옮기고, 모든 케이스가 나아진 탐색을 다시 통과시킨다 ([6fba596](https://github.com/openmake/openmake_llm/commit/6fba596eefc1007f166671297edc06de840d2462))
+* **rsi:** 코드 에이전트 평가의 사본을 openmake_code 0.10.0 의 안내 문장에 맞춘다 ([e753ac7](https://github.com/openmake/openmake_llm/commit/e753ac7c97e85674e572572b72d7ab2a4b723be7))
+
+
+### ♻️ 리팩터링
+
+* **rsi:** 지침의 머리말 함수를 딴 파일로 빼고, 제안 프롬프트는 Ring 0 에서 뺀다 ([d0c90e4](https://github.com/openmake/openmake_llm/commit/d0c90e4d64f34b10255e4ade86a90c044331a23f))
+* **rsi:** 탐색 통과 판정을 셈만 하는 파일로 옮기고 관리자 화면도 같은 판정을 쓴다 ([d7d3896](https://github.com/openmake/openmake_llm/commit/d7d389691f999e4a65088c2b8bccabd1148721cd))
+
 ## [1.225.0](https://github.com/openmake/openmake_llm/compare/v1.224.0...v1.225.0) (2026-12-25)
 
 
