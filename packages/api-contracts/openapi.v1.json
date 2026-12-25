@@ -89,6 +89,10 @@
                     "type": "string",
                     "description": "사용자 메시지"
                   },
+                  "sessionId": {
+                    "type": "string",
+                    "description": "이어 갈 대화 — 없으면 새 대화를 만든다. 프로젝트에 연결된 대화면 그 프로젝트의 문서와 지침을 쓴다(`tools` 를 실은 요청은 제외)"
+                  },
                   "model": {
                     "type": "string",
                     "description": "사용할 모델",
@@ -175,7 +179,60 @@
           "Chat"
         ],
         "summary": "채팅 메시지 전송(스트리밍)",
-        "description": "요청 본문은 `POST /api/chat` 과 같다. 답을 SSE(`data: <JSON>`)로 보낸다. 이벤트마다 아래 필드 가운데 일부만 있다 — 모르는 필드는 무시한다.\n\n- `token` · `thinking`: 이어 붙일 글\n- `sources`: 이 답변의 출처 전체. 답을 쓰기 전에 오고, 도구가 출처를 더하면 다시 온다(마지막 것을 쓴다). 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다\n- `tool_calls`, `finish_reason`: 요청에 `tools` 를 실었을 때\n- `sessionId`, `messageId`: 저장된 대화와 답변의 id\n- `error`(있으면 `code`, `status`, `retryAfter`): 실패\n- `done`: 끝",
+        "description": "답을 SSE(`data: <JSON>`)로 보낸다. 이벤트마다 아래 필드 가운데 일부만 있다 — 모르는 필드는 무시한다.\n\n- `token` · `thinking`: 이어 붙일 글\n- `sources`: 이 답변의 출처 전체. 답을 쓰기 전에 오고, 도구가 출처를 더하면 다시 온다(마지막 것을 쓴다). 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다\n- `tool_calls`, `finish_reason`: 요청에 `tools` 를 실었을 때\n- `sessionId`, `messageId`: 저장된 대화와 답변의 id\n- `error`(있으면 `code`, `status`, `retryAfter`): 실패\n- `done`: 끝",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "message"
+                ],
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "description": "사용자 메시지"
+                  },
+                  "sessionId": {
+                    "type": "string",
+                    "description": "이어 갈 대화 — 없으면 새 대화를 만든다. 프로젝트에 연결된 대화면 그 프로젝트의 문서와 지침을 쓴다(`tools` 를 실은 요청은 제외)"
+                  },
+                  "model": {
+                    "type": "string",
+                    "description": "사용할 모델",
+                    "default": "default"
+                  },
+                  "memory": {
+                    "type": "array",
+                    "description": "대화 히스토리",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "role": {
+                          "type": "string"
+                        },
+                        "content": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "webSearch": {
+                    "type": "boolean",
+                    "description": "웹 검색 활성화",
+                    "default": false
+                  },
+                  "thinking": {
+                    "type": "boolean",
+                    "description": "Sequential Thinking 활성화",
+                    "default": true
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "SSE 스트림",

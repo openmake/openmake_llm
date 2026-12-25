@@ -105,7 +105,7 @@ router.post('/', optionalApiKey, requireChatScope, optionalAuth, chatRateLimiter
         let thinkingTrace = '';
         let sources: SearchSourceRef[] = [];
         const messageId = randomUUID();
-        const turn = await prepareRestTurn({ userContext, sessionId, message, messageId, onSources: (all) => { sources = all; } });
+        const turn = await prepareRestTurn({ userContext, sessionId, message, tools, messageId, onSources: (all) => { sources = all; } });
         const result = await ChatRequestHandler.processChat({
             ...turn,
             clientMessageId: messageId,
@@ -209,7 +209,7 @@ router.post('/stream', optionalApiKey, requireChatScope, optionalAuth, chatRateL
     try {
         const messageId = randomUUID();
         const turn = await prepareRestTurn({
-            userContext, sessionId, message, messageId,
+            userContext, sessionId, message, tools, messageId,
             // 답을 쓰기 전에 한 번, 도구가 출처를 더할 때마다 다시 — 늘 전체 목록이라 받는 쪽은 마지막 것을 쓴다
             onSources: (sources) => { if (!abortSignal.aborted) res.write(`data: ${JSON.stringify({ sources })}\n\n`); },
         });

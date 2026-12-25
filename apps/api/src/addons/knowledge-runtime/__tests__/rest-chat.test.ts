@@ -29,7 +29,7 @@ import chatRouter from '../../../routes/chat.routes';
 import { ChatRequestHandler } from '../../../chat/request-handler';
 import { takeMessageSources } from '../../../chat/message-sources';
 import type { ChatRequestParams } from '../../../chat/request-handler-types';
-import { __setChatTurnIntegrationsForTest } from '../../../services/chat-service/turn-integrations';
+import * as turnIntegrations from '../../../services/chat-service/turn-integrations';
 import { knowledgeChatIntegration } from '../chat-integration';
 import { retrieve } from '../retrieval/service';
 
@@ -72,9 +72,9 @@ async function post(path: '/' | '/stream', body: Record<string, unknown>, userId
 beforeEach(() => {
     model = () => undefined;
     (retrieve as jest.Mock).mockReset().mockResolvedValue({ contextBlock: '<근거>연차는 15일</근거>', sources: [DOC], hadEvidence: true });
-    __setChatTurnIntegrationsForTest([knowledgeChatIntegration]);
+    turnIntegrations.__setChatTurnIntegrationsForTest([knowledgeChatIntegration]);
 });
-afterEach(() => { __setChatTurnIntegrationsForTest(null); jest.restoreAllMocks(); });
+afterEach(() => { turnIntegrations.__setChatTurnIntegrationsForTest(null); jest.restoreAllMocks(); });
 
 describe.each(['/', '/stream'] as const)('POST /api/chat%s', (path) => {
     it('프로젝트에 연결된 대화면 그 프로젝트의 근거·지침·메모리를 한 번 찾아 모델에 싣는다', async () => {
@@ -104,6 +104,22 @@ describe.each(['/', '/stream'] as const)('POST /api/chat%s', (path) => {
         expect(r.status).toBe(403);
         expect(retrieve).not.toHaveBeenCalled();
         expect(r.params).toBeUndefined();
+    });
+
+    it('외부 도구를 실은 요청은 근거를 쓰지 않는 길로 가므로 찾지도 출처를 싣지도 않는다', async () => {
+        const { params, data, events } = await post(path, { sessionId: 'bound-session', tools: [{ type: 'function', function: { name: 'f' } }] });
+        expect(retrieve).not.toHaveBeenCalled();
+        expect(params!.fileContext).toBeUndefined();
+        expect(data ?? {}).not.toHaveProperty('sources');
+        expect(events.some((e) => 'sources' in e)).toBe(false);
+    });
+
+    it('통합을 불러오지 못해도 근거 없이 답한다', async () => {
+        jest.spyOn(turnIntegrations, 'collectTurnContexts').mockRejectedValue(new Error('불러오기 실패'));
+        const r = await post(path, { sessionId: 'bound-session' });
+        expect(r.status).toBe(200);
+        expect(r.params).toMatchObject({ message: '연차가 며칠이야?', sessionId: 'bound-session' });
+        expect(r.params!.fileContext).toBeUndefined();
     });
 
     it('검색이 실패해도 답은 온다', async () => {
