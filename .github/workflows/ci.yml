@@ -236,13 +236,14 @@ jobs:
 
       # 웹 시험(tests/web)은 결과가 바뀔 수 있는 PR 에서만 돈다 — 화면·그 시험·패키지와, 시험이 견주는 서버 파일(web-tests-needed.mjs 가 뽑는다).
       # 위 selection 은 origin/main 과 견줘 앞서 병합된 것까지 세므로, 여기서는 머지 커밋의 첫 부모(기준 브랜치의 끝)와 견줘 이 PR 의 것만 본다.
+      # 답이 비어도 돌린다 — 닿지 않는다고 분명히 답한 때만 건너뛴다.
       - name: "PR: web tests needed?"
         id: web-tests
         if: github.event_name == 'pull_request'
         run: node scripts/ci/web-tests-needed.mjs HEAD^1 HEAD >> "$GITHUB_OUTPUT"
 
       - name: "PR: web tests"
-        if: github.event_name == 'pull_request' && steps.web-tests.outputs.web_tests == 'true'
+        if: github.event_name == 'pull_request' && steps.web-tests.outputs.web_tests != 'false'
         run: npm run test:web
 
       # ─── Gate 3: File Size Guard (max 600 lines) ───

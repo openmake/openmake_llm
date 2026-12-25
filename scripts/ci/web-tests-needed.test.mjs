@@ -7,7 +7,7 @@ import { reachesWebTests, webTestInputs, webTestsNeeded } from './web-tests-need
 const inputs = webTestInputs();
 
 test('화면·그 시험·패키지·의존성·이 판정이 바뀌면 웹 시험을 돌린다', () => {
-  for (const file of ['apps/web/lib/rsi-admin.ts', 'apps/web/messages/ko.json', 'tests/web/run-tests.mjs', 'packages/shared-types/src/anything.ts', 'package-lock.json', 'scripts/ci/web-tests-needed.mjs', '.github/workflows/ci.yml']) {
+  for (const file of ['apps/web/lib/rsi-admin.ts', 'apps/web/messages/ko.json', 'tests/web/run-tests.mjs', 'packages/shared-types/src/anything.ts', 'package-lock.json', '.node-version', '.npm-version', 'scripts/ci/web-tests-needed.mjs', 'scripts/ci/entrypoint.mjs', '.github/workflows/ci.yml']) {
     assert.equal(reachesWebTests(['README.md', file], inputs), file);
   }
 });
@@ -50,7 +50,7 @@ test('ci.yml 은 빌드 뒤에, PR 의 머지 커밋을 기준 브랜치의 끝�
   assert.ok(build >= 0 && build < ask && ask < run);
   assert.equal(steps[ask].run, 'node scripts/ci/web-tests-needed.mjs HEAD^1 HEAD >> "$GITHUB_OUTPUT"');
   assert.equal(steps[run].run, 'npm run test:web');
-  assert.equal(steps[run].if, `github.event_name == 'pull_request' && steps.${steps[ask].id}.outputs.web_tests == 'true'`);
+  assert.equal(steps[run].if, `github.event_name == 'pull_request' && steps.${steps[ask].id}.outputs.web_tests != 'false'`); // 답이 비면 돌린다
   // 첫 부모까지 받아 온 체크아웃이라야 견줄 수 있다
   assert.equal(steps.find((step) => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'], 0);
 });
