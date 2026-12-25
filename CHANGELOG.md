@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.217.1](https://github.com/openmake/openmake_llm/compare/v1.217.0...v1.217.1) (2026-12-25)
+
+
+### 🐛 버그 수정
+
+* **eval:** 끝내지 못한 RSI 봉인을 본 것으로 치고, 판정할 수 없는 재평가는 만료일을 한 번 미룬다 ([a364210](https://github.com/openmake/openmake_llm/commit/a364210782865ddd8f8f16c721509670eb446a3c))
+* **eval:** 후보를 돌린 RSI 봉인은 본 것으로 치고, 미룬 재평가에 앞에서 잰 짝을 더한다 ([ef3cfca](https://github.com/openmake/openmake_llm/commit/ef3cfcaf1eeebb0b0180eaa4053d4cc50b0fb81f))
+
 ## [1.217.0](https://github.com/openmake/openmake_llm/compare/v1.216.0...v1.217.0) (2026-12-25)
 
 
