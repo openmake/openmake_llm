@@ -240,8 +240,6 @@ export interface RsiSuggestion {
   /** 지침들의 범위가 서로 다르면 null */
   scope: RsiScope | null;
   reasons: string[];
-  /** 까닭 `paused`·`unused` 가 보는 일수 */
-  idle_days?: number;
   status: string;
   members: RsiSuggestionMember[];
   /** 합친 글 — 결정하면 서버가 지운다 */
@@ -256,7 +254,8 @@ export interface RsiSuggestion {
   result_candidate_id: string | null;
   created_at: string;
 }
-export interface RsiSuggestionList { suggestions: RsiSuggestion[] }
+/** `idle_days` 는 까닭 `paused`·`unused` 가 보는 일수 — 제안마다가 아니라 목록에 하나다 */
+export interface RsiSuggestionList { suggestions: RsiSuggestion[]; idle_days?: number }
 export interface RsiSuggestionOutcome { id: string; kind: string; status: string; result_candidate_id: string | null; retired_candidate_id: string | null }
 
 export interface RsiCandidateDetail {
@@ -374,8 +373,8 @@ const completeSuggestion = (s: RsiSuggestion): RsiSuggestion => ({
 const ISSUE = "issue";
 /** 정리 제안이나 이슈 초안. 둘은 같은 경로에서 오지만 결정의 뜻이 달라 따로 보인다 */
 const readSuggestions = (status: string, kind?: string) =>
-  read<RsiSuggestionList>(`${BASE}/suggestions${queryOf({ status, kind })}`, "suggestions", ({ suggestions }) =>
-    ({ suggestions: list(suggestions).map(completeSuggestion).filter((s) => (s.kind === ISSUE) === (kind === ISSUE)) }));
+  read<RsiSuggestionList>(`${BASE}/suggestions${queryOf({ status, kind })}`, "suggestions", ({ suggestions, ...rest }) =>
+    ({ ...rest, suggestions: list(suggestions).map(completeSuggestion).filter((s) => (s.kind === ISSUE) === (kind === ISSUE)) }));
 
 const completeObserved = (o: RsiObserved | null | undefined): RsiObserved | null => (o ? { ...o, violations: list(o.violations) } : null);
 const completeCause = <T extends { reasons?: string[]; observed?: RsiObserved | null }>(r: T) => ({ ...r, reasons: list(r.reasons), observed: completeObserved(r.observed) });

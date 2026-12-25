@@ -89,7 +89,7 @@ test('충돌: 강등할 쪽을 고르고, 그 글을 확인한 뒤 고른 후보
 });
 
 test('강등 제안의 기간은 서버가 준 일수로 적는다', async () => {
-  const v = await open(<SuggestionsView />, { [LIST]: () => ok({ suggestions: [{ ...retire('unused'), idle_days: 45 }] }) });
+  const v = await open(<SuggestionsView />, { [LIST]: () => ok({ suggestions: [retire('unused')], idle_days: 45 }) });
   try { assert.ok(card(v, '3')!.textContent!.includes('45일 동안')); } finally { await v.cleanup(); }
 });
 

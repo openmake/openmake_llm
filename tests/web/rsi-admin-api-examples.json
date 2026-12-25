@@ -265,6 +265,7 @@
       "approved_at": "…",
       "step_changed_at": "…",
       "paused_at": null,
+      "injection_off": false,
       "history": [
         {
           "step": "approved",
@@ -535,6 +536,7 @@
     "deleted": 12
   },
   "suggestions": {
+    "idle_days": 30,
     "suggestions": [
       {
         "id": "12",
@@ -556,6 +558,7 @@
     ]
   },
   "issues": {
+    "idle_days": 30,
     "suggestions": [
       {
         "id": "20",
