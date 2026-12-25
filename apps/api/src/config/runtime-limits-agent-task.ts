@@ -5,7 +5,7 @@
  * @module config/runtime-limits-agent-task
  */
 import { boolEnvDefault } from './secure-defaults';
-import { DELIVER_FIRST_RATIO, deliverFirstTokenRatio, ratioInRange, TOKEN_SOFT_RATIO } from './agent-task-token-ratios';
+import { DELIVER_FIRST_RATIO, deliverFirstTokenRatio, ratioInRange, TOKEN_SOFT_RATIO, warnTurnNudgeUnreachable } from './agent-task-token-ratios';
 
 /** 1 이상의 정수가 아니면(글자·0·음수·무한) 기본값 — NaN 이 상한·동시 수로 들어가 한도가 사라지거나 영영 기다리지 않게 */
 function positiveInt(raw: string | undefined, fallback: number): number {
@@ -589,3 +589,4 @@ export const AGENT_TASK_LIMITS = {
     EXECUTE_MAX_ALLOWED_SKILLS: parseInt(process.env.AGENT_TASK_EXECUTE_MAX_ALLOWED_SKILLS || '50', 10),
 } as const;
 
+warnTurnNudgeUnreachable(AGENT_TASK_LIMITS.DEFAULT_MAX_TURNS);
