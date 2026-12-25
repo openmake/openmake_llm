@@ -3,11 +3,11 @@
  * @description 새 비밀번호의 규칙. 가입과 비밀번호 변경이 서버에 보내기 전에 먼저 보고 어긋난 것을 알린다.
  *
  * 서버의 `PASSWORD_POLICY`(apps/api/src/config/runtime-limits-context.ts)와 같은 규칙이다. 막는 것은 서버이고,
- * 둘이 갈리면 tests/web/password-rules.test.ts 가 실패한다. 첫 설정(`/setup`)은 서버의 규칙이 달라 이것을 쓰지 않는다.
+ * 둘이 갈리면 apps/api/src/__tests__/web/password-rules.test.ts 가 실패한다. 첫 설정(`/setup`)은 서버의 규칙이 달라 이것을 쓰지 않는다.
  */
 import { useTranslations } from "next-intl";
 import type { PasswordRule } from "@openmake/shared-types";
-import { useServerText } from "@/lib/server-error-text";
+import { useServerText } from "./server-error-text";
 
 export const PASSWORD_MIN_LENGTH = 8;
 /** 서버가 특수문자로 세는 글자 전부 — `~` 나 `€` 는 들어 있지 않다 */

@@ -175,3 +175,30 @@ test('답 본문(.prose-chat)은 15.5px / 1.75', () => {
   assert.equal(root.get('--text-prose-leading'), '1.75');
   assert.match(css, /\n\.prose-chat \{\n {2}font-size: var\(--text-prose-size\);\n {2}line-height: var\(--text-prose-leading\);/);
 });
+
+/** `#rrggbb` 나 `rgba(r, g, b, a)` 를 바탕 위에 칠한 색 */
+function painted(value: string, under: number[] = [255, 255, 255]): number[] {
+  if (value.startsWith('#')) return [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16));
+  const [r, g, b, a] = value.match(/[\d.]+/g)!.map(Number);
+  return [r, g, b].map((v, i) => Math.ceil(v * a + under[i] * (1 - a)));
+}
+function contrast(a: number[], b: number[]): number {
+  const luminance = (rgb: number[]) => {
+    const [r, g, bl] = rgb.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+test('위험 단추와 강조 배지의 글자는 두 테마 모두 바탕과 4.5 이상으로 갈린다', () => {
+  for (const [name, theme] of [['밝음', root], ['어둠', vars('[data-theme="dark"]')]] as const) {
+    const color = (token: string, under?: number[]) => painted(theme.get(token)!, under);
+    const button = contrast(color('--danger-fg'), color('--danger'));
+    const badge = contrast(color('--accent'), color('--accent-soft', color('--surface')));
+    assert.ok(button >= 4.5, `${name} 위험 단추 ${button.toFixed(2)}`);
+    assert.ok(badge >= 4.5, `${name} 강조 배지 ${badge.toFixed(2)}`);
+  }
+  assert.match(css, /--color-danger-fg: var\(--danger-fg\);/);
+  assert.match(readFileSync(join(ROOT, 'apps/web/components/ui/primitives.tsx'), 'utf8'), /danger: "bg-danger text-danger-fg /);
+});

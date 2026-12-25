@@ -133,6 +133,7 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   --warn: #b5730a;
   --warn-soft: #fbefd8;
   --danger: #d5392f;
+  --danger-fg: #ffffff;
   --danger-soft: #fbe6e4;
 
   /* 7 모델 프로파일 컬러 — default 는 프라이머리, code 는 보조(시안) */
@@ -224,7 +225,7 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   --accent-hover: #6f94ff;
   --accent-press: #4b74ee;
   --accent-fg: #0d0f13;
-  --accent-soft: rgba(91, 132, 255, 0.14);
+  --accent-soft: rgba(91, 132, 255, 0.13); /* 0.14 면 그 위 강조색 글자의 대비가 4.5 에 못 미친다 */
   --accent-ring: rgba(91, 132, 255, 0.36);
 
   --second: #2fd4e4;
@@ -236,6 +237,7 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   --warn: #e0a040;
   --warn-soft: rgba(224, 160, 64, 0.14);
   --danger: #f1685e;
+  --danger-fg: #0d0f13;
   --danger-soft: rgba(241, 104, 94, 0.14);
 
   --m-default: #5b84ff;
@@ -332,6 +334,7 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   --color-warn: var(--warn);
   --color-warn-soft: var(--warn-soft);
   --color-danger: var(--danger);
+  --color-danger-fg: var(--danger-fg);
   --color-danger-soft: var(--danger-soft);
 
   --color-m-default: var(--m-default);

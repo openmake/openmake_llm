@@ -2178,7 +2178,13 @@
     },
     "researchDetail": {
       "empty": "Keine Rechercheschritte",
-      "step": "Schritt {n}"
+      "step": "Schritt {n}",
+      "types": {
+        "decompose": "Frage zerlegen",
+        "search": "Quellen suchen",
+        "synthesize": "Ergebnisse zusammenführen",
+        "report": "Bericht schreiben"
+      }
     },
     "pagination": {
       "info": "{total} gesamt · Seite {page}/{pages}",
@@ -4670,9 +4676,9 @@
       "scopeType": "Art des Geltungsbereichs",
       "scopeHint": {
         "agent": "Agenten-ID. Gilt nur für Anfragen, die dieser Agent bearbeitet.",
-        "model": "Modellname. Gilt nur, wenn dieses Modell antwortet. Ein Name bis vor einen Punkt oder Bindestrich passt auf die ganze Modellfamilie (qwen3 passt auch auf qwen3.6-35b). Nur ein Anbietername oder ein Tag wie latest passt auf alle Modelle, die ihn enthalten.",
+        "model": "Modellname. Gilt nur, wenn dieses Modell antwortet. Ein Name bis vor einen Punkt oder Bindestrich passt auf die ganze Modellfamilie (qwen3 passt auch auf qwen3.6-35b). Auch ein vollständiger Name passt auf andere Modelle, die ihn enthalten (qwen3.6-35b passt auch auf openrouter:qwen/qwen3.6-35b:free und qwen3.6-35b-fp8). Nur der Name eines externen Anbieters oder ein Tag wie latest passt auf alle Modelle, die ihn enthalten.",
         "codeAgent": "build oder plan. Der Code-Agent hat nur diese beiden Agentennamen. Mit einem anderen Namen gilt die Anweisung für niemanden.",
-        "codeAgentModel": "Geben Sie die ID genau so ein, wie GET /api/v1/models sie liefert. Ein Servermodell mit vorangestelltem local-llm: passt nicht. Client 0.10.0 wendet Anweisungen nur bei exakt gleichem Namen an. In späteren Versionen passt ein Name bis vor einen Punkt oder Bindestrich auf die ganze Modellfamilie (qwen3 passt auch auf qwen3.6-35b), und nur ein Anbietername oder ein Tag wie latest passt auf alle Modelle, die ihn enthalten."
+        "codeAgentModel": "Geben Sie die ID genau so ein, wie GET /api/v1/models sie liefert. Ein Servermodell mit vorangestelltem local-llm: passt nicht. Client 0.10.0 wendet Anweisungen nur bei exakt gleichem Namen an. In späteren Versionen passt ein Name bis vor einen Punkt oder Bindestrich auf die ganze Modellfamilie (qwen3 passt auch auf qwen3.6-35b), und auch ein vollständiger Name passt auf andere Modelle, die ihn enthalten (qwen3.6-35b passt auch auf openrouter:qwen/qwen3.6-35b:free und qwen3.6-35b-fp8). Nur der Name eines externen Anbieters oder ein Tag wie latest passt auf alle Modelle, die ihn enthalten."
       },
       "target": "Tool-Name",
       "targetHint": "Geben Sie den genauen Namen des einen Tools ein, um das es geht. Er wird dem Hinweis vorangestellt und zählt zur Länge.",

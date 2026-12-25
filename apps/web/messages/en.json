@@ -2178,7 +2178,13 @@
     },
     "researchDetail": {
       "empty": "No research steps",
-      "step": "Step {n}"
+      "step": "Step {n}",
+      "types": {
+        "decompose": "Break down question",
+        "search": "Search sources",
+        "synthesize": "Combine findings",
+        "report": "Write report"
+      }
     },
     "pagination": {
       "info": "{total} total · page {page}/{pages}",
@@ -4670,9 +4676,9 @@
       "scopeType": "Scope type",
       "scopeHint": {
         "agent": "Agent ID. Applies only to requests this agent handles.",
-        "model": "Model name. Applies only when this model answers. A name cut off before a dot or hyphen matches the whole model family (qwen3 also matches qwen3.6-35b). A provider name or a tag such as latest on its own matches every model that has it.",
+        "model": "Model name. Applies only when this model answers. A name cut off before a dot or hyphen matches the whole model family (qwen3 also matches qwen3.6-35b). Even a full name also matches other models that carry it (qwen3.6-35b also matches openrouter:qwen/qwen3.6-35b:free and qwen3.6-35b-fp8). The name of an external provider or a tag such as latest on its own matches every model that has it.",
         "codeAgent": "build or plan. The code agent has only these two agent names. With any other name, the guidance applies to no one.",
-        "codeAgentModel": "Enter the ID exactly as GET /api/v1/models returns it. A server model with local-llm: in front doesn't match. Client 0.10.0 applies guidance only when the name is exactly the same. In later versions, a name cut off before a dot or hyphen matches the whole model family (qwen3 also matches qwen3.6-35b), and a provider name or a tag such as latest on its own matches every model that has it."
+        "codeAgentModel": "Enter the ID exactly as GET /api/v1/models returns it. A server model with local-llm: in front doesn't match. Client 0.10.0 applies guidance only when the name is exactly the same. In later versions, a name cut off before a dot or hyphen matches the whole model family (qwen3 also matches qwen3.6-35b), and even a full name also matches other models that carry it (qwen3.6-35b also matches openrouter:qwen/qwen3.6-35b:free and qwen3.6-35b-fp8). The name of an external provider or a tag such as latest on its own matches every model that has it."
       },
       "target": "Tool name",
       "targetHint": "Enter the exact name of the one tool this is about. It is added at the start of the guidance and counts toward the length limit.",
