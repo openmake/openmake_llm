@@ -5404,7 +5404,7 @@
       "brief": "Guidance that is still being tested is applied to all users in its final stage of testing. To receive none of it, turn off “{collection}”."
     },
     "admin": "Approved guidance is applied to administrator accounts first. If answers seem worse, you can stop it from “Self-improvement” in the admin console.",
-    "start": "Only signals from after you confirm are collected.",
+    "start": "Only signals from after you confirm are collected. Coding tools pick up your confirmation within a day.",
     "alreadyOff": "“{collection}” is off, so your signals are not collected.",
     "showFull": "Read full notice",
     "showSummary": "Show summary",

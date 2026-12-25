@@ -59,7 +59,7 @@ export const clientDetailSchema = z.object({
     tool_calls: count,
     tool_errors: count,
     denied: count,
-    seconds: z.number().min(0).max(RSI_EVIDENCE.CLIENT_SECONDS_MAX).nullish(),
+    seconds: z.int().min(0).max(RSI_EVIDENCE.CLIENT_SECONDS_MAX).nullish(),
     /** 이 턴에 넣은 지침의 id */
     guidance_ids: z.array(z.string().regex(NAME_RE)).max(RSI_EVIDENCE.MAX_ENTRIES).optional().catch(undefined),
     /** 받았지만 상한을 넘어 넣지 못한 지침의 id */
@@ -93,16 +93,21 @@ const eventSchema = z.object({
 export const clientEvidenceSchema = z.object({
     client: clientName,
     client_version: z.string().regex(/^[\w.+-]{1,64}$/),
+    /** 보낸 때 — `ts` 와 같은 시계로 적는다. 틀리면 묶음을 거절한다. 무시하면 고지를 보기 전에 시작한 일이 지나간다 */
+    sent_at: z.iso.datetime({ offset: true }).nullish(),
     events: z.array(z.unknown()).min(1).max(RSI_EVIDENCE.CLIENT_BATCH_MAX),
 });
 export type ClientEvidenceBatch = z.infer<typeof clientEvidenceSchema>;
 
-/** PURE: 올라온 이벤트 하나 → 증거. 모양이 틀리면 null. 앞선 시각은 지금으로 자른 뒤에 걸린 시간을 뺀다. */
-export function toClientEvent(raw: unknown, sender: { userId: string; client: string; clientVersion: string }, now: Date = new Date()): EvidenceEvent | null {
+/** PURE: 클라이언트의 시계가 앞선 만큼(밀리초). 늦거나 보낸 때를 모르면 0 — 늦은 시계는 시작을 이르게 보여 버리는 쪽이라 그대로 둔다 */
+export const clockAhead = (sentAt: string | null | undefined, now: Date): number => (sentAt ? Math.max(0, Date.parse(sentAt) - now.getTime()) : 0);
+
+/** PURE: 올라온 이벤트 하나 → 증거. 모양이 틀리면 null. 시계가 앞선 만큼(aheadMs) 당기고, 그래도 앞선 시각은 지금으로 자른 뒤에 걸린 시간을 뺀다. */
+export function toClientEvent(raw: unknown, sender: { userId: string; client: string; clientVersion: string }, now: Date = new Date(), aheadMs = 0): EvidenceEvent | null {
     const parsed = eventSchema.safeParse(raw);
     if (!parsed.success) return null;
     const e = parsed.data;
-    const ts = new Date(Math.min(Date.parse(e.ts), now.getTime()));
+    const ts = new Date(Math.min(Date.parse(e.ts) - aheadMs, now.getTime()));
     return {
         // 걸린 시간을 알리면 그만큼 앞이 시작한 때다
         surface: e.surface, signalType: e.signal_type, outcome: e.outcome, scope: e.scope, ts, startedAt: new Date(ts.getTime() - (e.detail?.seconds ?? 0) * 1000), source: 'client',
@@ -136,8 +141,10 @@ async function withWithheld(userId: string, client: string, events: readonly Evi
 export async function acceptClientEvidence(userId: string, batch: ClientEvidenceBatch): Promise<{ accepted: number; dropped: number; collecting?: boolean }> {
     if (!getConfig().rsi.enabled) return { accepted: 0, dropped: batch.events.length };
     const sender = { userId, client: batch.client, clientVersion: batch.client_version };
+    const now = new Date();
+    const aheadMs = clockAhead(batch.sent_at, now);
     const [mine, since] = await Promise.all([new RsiCollectionRepository(getPool()).get(userId).then(collectedSince), collectingSince(getPool())]);
-    const events = mine ? batch.events.map((raw) => toClientEvent(raw, sender))
+    const events = mine ? batch.events.map((raw) => toClientEvent(raw, sender, now, aheadMs))
         .filter((e): e is EvidenceEvent => e !== null && !((e.ts && e.ts < since) || (e.startedAt && e.startedAt < mine))) : [];
     await appendEvidence(await withWithheld(userId, batch.client, events));
     return { accepted: events.length, dropped: batch.events.length - events.length, collecting: mine !== null };

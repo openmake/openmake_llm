@@ -6,8 +6,8 @@
  *   GET  /guidance?client=&surface=&agent=&model= — { revision, kill_switch, items }. If-None-Match 가 같으면 304
  *   GET  /canary — 시험 중인 지침을 먼저 받아 볼지 → { opted_in, available, blocked_by }. 로그인한 본인만(API 키로는 못 바꾼다)
  *   PUT  /canary { opted_in } — 참여하거나 그만둔다. 지금 참여를 받지 않거나, 신호 수집을 껐거나 고지를 보지 않았으면 켤 수 없고(409), 끄기는 언제나 된다
- *   GET  /collection — 개선용 신호를 모으는가, 고지를 보았는가 → { collecting, active, retention_days, notice, notice_enabled, current_notice_version, notice_due }. 로그인한 본인만
- *   PUT  /collection { collecting } — 끄면 새 신호를 저장하지 않고 이미 모은 것도 지운다 → 위와 같은 것과 deleted
+ *   GET  /collection — 개선용 신호를 모으는가, 고지를 보았는가 → { collecting, active, retention_days, notice, notice_enabled, current_notice_version, notice_due }. collecting 은 로그인한 화면에는 본인의 설정, API 키에는 지금 모으는가(증거 올리기의 답과 같다)
+ *   PUT  /collection { collecting } — 로그인한 본인만. 끄면 새 신호를 저장하지 않고 이미 모은 것도 지운다 → 위와 같은 것과 deleted
  *   POST /collection/notice-seen { version } — 그 판의 고지를 보았다고 적는다. 지금 판이 아니거나 고지를 띄우고 있지 않으면 409. 본 뒤에 난 신호부터 모은다
  *
  * @module routes/rsi.routes
@@ -20,7 +20,7 @@ import { getConfig } from '../config/env';
 import { RSI_EVIDENCE, RSI_NOTICE_VERSION } from '../config/rsi';
 import { getPool } from '../data/models/unified-database';
 import { RsiCanaryRepository } from '../data/repositories/rsi-canary-repository';
-import { RsiCollectionRepository, sawNotice } from '../data/repositories/rsi-collection-repository';
+import { collectedSince, RsiCollectionRepository, sawNotice } from '../data/repositories/rsi-collection-repository';
 import { requireAuthOrApiKeyScope } from '../middlewares/api-key-auth';
 import { validate, validateQuery } from '../middlewares/validation';
 import { acceptClientEvidence, clientEvidenceSchema, clientName, type ClientEvidenceBatch } from '../rsi/client-evidence';
@@ -64,12 +64,12 @@ async function canaryBlockedBy(userId: string): Promise<keyof typeof CANARY_BLOC
     return sawNotice(mine) ? null : 'notice_unseen';
 }
 
-/** 이 사용자의 수집 상태 — notice_due 면 화면이 고지를 띄운다 */
-async function collectionState(userId: string) {
+/** 이 사용자의 수집 상태 — notice_due 면 화면이 고지를 띄운다. 화면의 스위치는 설정을 보이고, 클라이언트(forClient)는 지금 모으는지를 묻는다 */
+async function collectionState(userId: string, forClient = false) {
     const { enabled, noticeEnabled, evidenceRetentionDays } = getConfig().rsi;
     const mine = await new RsiCollectionRepository(getPool()).get(userId);
     return {
-        collecting: mine.collecting, active: enabled, retention_days: evidenceRetentionDays,
+        collecting: forClient ? enabled && collectedSince(mine) !== null : mine.collecting, active: enabled, retention_days: evidenceRetentionDays,
         notice: { version: mine.noticeVersion, seen_at: mine.noticeSeenAt }, notice_enabled: noticeEnabled, current_notice_version: RSI_NOTICE_VERSION, notice_due: noticeEnabled && !sawNotice(mine),
     };
 }
@@ -92,8 +92,9 @@ router.put('/canary', requireAuth, validate(canarySchema), asyncHandler(async (r
     res.json(success({ opted_in: optedIn, available: blockedBy === null, blocked_by: blockedBy }));
 }));
 
-router.get('/collection', requireAuth, asyncHandler(async (req: Request, res: Response) => {
-    res.json(success(await collectionState(requesterId(req))));
+// 클라이언트가 이벤트를 보내지 않고도 지금 모으는지 알 수 있게 API 키도 받는다
+router.get('/collection', requireAuthOrApiKeyScope(API_KEY_ACCESS.rsi), asyncHandler(async (req: Request, res: Response) => {
+    res.json(success(await collectionState(requesterId(req), !!req.apiKeyRecord)));
 }));
 
 // 기능이 꺼져 있어도 바꿀 수 있다 — 켜기 전에 미리 끌 수 있어야 한다

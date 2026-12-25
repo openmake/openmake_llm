@@ -5404,7 +5404,7 @@
       "brief": "Hinweise, die noch getestet werden, werden in der letzten Testphase für alle Benutzer angewendet. Wenn Sie keine davon erhalten möchten, schalten Sie „{collection}“ aus."
     },
     "admin": "Genehmigte Hinweise werden zuerst für Administratorkonten angewendet. Wenn Antworten schlechter wirken, können Sie die Hinweise in der Verwaltung unter „Selbstverbesserung“ stoppen.",
-    "start": "Erfasst werden nur Signale, die nach Ihrer Bestätigung entstehen.",
+    "start": "Erfasst werden nur Signale, die nach Ihrer Bestätigung entstehen. Programmierwerkzeuge übernehmen Ihre Bestätigung innerhalb eines Tages.",
     "alreadyOff": "„{collection}“ ist ausgeschaltet, daher werden Ihre Signale nicht erfasst.",
     "showFull": "Vollständig lesen",
     "showSummary": "Zusammenfassung zeigen",

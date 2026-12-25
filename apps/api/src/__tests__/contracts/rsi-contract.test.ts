@@ -9,7 +9,11 @@ const mockQuery = jest.fn();
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({ query: mockQuery }) }));
 jest.mock('../../auth', () => ({ requireAuth: (req: Request, _res: Response, next: NextFunction) => { req.user = { id: 'u1' } as never; next(); } }));
 jest.mock('../../middlewares/api-key-auth', () => ({
-    requireAuthOrApiKeyScope: () => (req: Request, _res: Response, next: NextFunction) => { req.user = { id: 'u1' } as never; next(); },
+    requireAuthOrApiKeyScope: () => (req: Request, _res: Response, next: NextFunction) => {
+        req.user = { id: 'u1' } as never;
+        if (req.get('X-API-Key')) req.apiKeyRecord = { id: 'k1', user_id: 'u1' } as never;
+        next();
+    },
 }));
 
 import { applySettingsOverlay } from '../../config/env';
@@ -62,6 +66,7 @@ test('계약의 값 목록과 상한은 코드의 것과 같다', () => {
         agentIds: [...CLIENT_AGENT_IDS], reasons: [...CLIENT_REASONS], canaryBlockedBy: ['not_open', 'collection_off', 'notice_unseen'], batchMax: RSI_EVIDENCE.CLIENT_BATCH_MAX, idMaxChars: RSI_EVIDENCE.ID_MAX_CHARS,
     });
     expect(Object.keys(evidenceDetail.properties)).toEqual(Object.keys(clientDetailSchema.shape));
+    expect(evidenceDetail.properties.seconds.type).toBe('integer');
     expect(evidenceDetail.properties.seconds.maximum).toBe(RSI_EVIDENCE.CLIENT_SECONDS_MAX);
     expect(evidenceDetail.properties.guidance_ids.maxItems).toBe(RSI_EVIDENCE.MAX_ENTRIES);
     expect(evidenceDetail.properties.guidance_dropped_ids.maxItems).toBe(RSI_EVIDENCE.CLIENT_DROPPED_MAX);
@@ -124,6 +129,23 @@ describe('/api/rsi/collection', () => {
         preference({});
         expect((await put({ collecting: true })).body.data).toEqual({ collecting: true, active: true, retention_days: 30, deleted: 0, ...seen });
         expect(mockQuery).toHaveBeenCalledWith(expect.stringMatching(/^UPDATE rsi_collection_prefs/), ['u1']);
+    });
+
+    it('API 키로 물으면 지금 모으는지를 답한다 — 끄지 않았고, 지금 판의 고지를 보았고, 서버가 켜져 있을 때만 true 다', async () => {
+        const asked = async (over: object | null, enabled = true) => {
+            applySettingsOverlay({ RSI_ENABLED: String(enabled), RSI_NOTICE_ENABLED: 'true' });
+            preference(over);
+            const r = await request(app).get('/api/rsi/collection').set('X-API-Key', 'omk_live_test');
+            expectContract('/api/rsi/collection', 'get', '200', r.body);
+            const screen = await request(app).get('/api/rsi/collection');
+            return [r.body.data.collecting, screen.body.data.collecting];
+        };
+        // 뒤의 것은 화면이 보는 본인의 설정이다
+        expect(await asked({})).toEqual([true, true]);
+        expect(await asked({}, false)).toEqual([false, true]);
+        expect(await asked(null)).toEqual([false, true]);
+        expect(await asked({ notice_version: RSI_NOTICE_VERSION - 1 })).toEqual([false, true]);
+        expect(await asked({ collecting: false })).toEqual([false, false]);
     });
 
     it.each([[{}], [{ collecting: 'no' }], [{ collecting: false, user_id: 'other' }]])('모양이 틀리면 400 이고 아무것도 바꾸지 않는다: %j', async (body) => {
@@ -241,7 +263,7 @@ describe('POST /api/rsi/evidence', () => {
             expect(mixed.body.data).toEqual({ accepted: 1, dropped: 1, collecting: true });
             expect(stored().map((row) => row.ts)).toEqual(['2026-12-01T01:02:05.000Z']);
             // 본 뒤에 끝났어도 걸린 시간을 빼면 보기 전에 시작한 것이다
-            const across = await send([{ ...event, ts: '2026-12-01T01:02:05Z', detail: { ...event.detail, seconds: 2 } }, { ...event, ts: '2026-12-01T01:02:05Z', detail: { ...event.detail, seconds: 0.5 } }]);
+            const across = await send([{ ...event, ts: '2026-12-01T01:02:05Z', detail: { ...event.detail, seconds: 2 } }, { ...event, ts: '2026-12-01T01:02:05Z', detail: { ...event.detail, seconds: 1 } }]);
             expect(across.body.data).toEqual({ accepted: 1, dropped: 1, collecting: true });
         });
 
@@ -252,13 +274,42 @@ describe('POST /api/rsi/evidence', () => {
             // 한 시간 앞선 시각에서 20분을 빼면 40분 뒤에 시작한 것이 된다. 지금에서 빼면 보기 전이다
             expect((await send([at(minutesAgo(-60), 20 * 60)])).body.data).toMatchObject({ accepted: 0, dropped: 1 });
             expect((await send([at(minutesAgo(-60), 5 * 60)])).body.data).toMatchObject({ accepted: 1, dropped: 0 });
-            for (const seconds of [1e20, RSI_EVIDENCE.CLIENT_SECONDS_MAX + 1, -1, '오래']) {
+            for (const seconds of [1e20, RSI_EVIDENCE.CLIENT_SECONDS_MAX + 1, -1, 1.5, '오래']) {
                 expect((await send([at(minutesAgo(0), seconds)])).body.data).toMatchObject({ accepted: 0, dropped: 1 });
             }
             // 적지 않은 것은 난 때가 시작한 때다
             expect((await send([at(minutesAgo(1), null)])).body.data).toMatchObject({ accepted: 1, dropped: 0 });
             preference({ notice_seen_at: minutesAgo(60 * 24 * 30) });
             expect((await send([at(minutesAgo(0), RSI_EVIDENCE.CLIENT_SECONDS_MAX)])).body.data).toMatchObject({ accepted: 1, dropped: 0 });
+        });
+
+        it('보낸 때(sent_at)가 앞서면 그만큼 모든 이벤트를 당긴다 — 늦거나 없으면 그대로 둔다', async () => {
+            const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+            preference({ notice_seen_at: new Date(at(-10)) });
+            const events = (shift: number) => [{ ...event, ts: at(shift - 20) }, { ...event, ts: at(shift - 5) }];
+            // 시계가 한 시간 앞서면 20분 전에 난 것도 40분 뒤로 적힌다
+            expect((await send(events(60))).body.data).toMatchObject({ accepted: 2, dropped: 0 });
+            mockQuery.mockClear();
+            expect((await send(events(60), { sent_at: at(60) })).body.data).toMatchObject({ accepted: 1, dropped: 1 });
+            const [{ ts }] = stored();
+            expect(Math.abs(Date.parse(ts) - Date.parse(at(-5)))).toBeLessThan(5_000);
+            // 늦은 시계를 당기면 보기 전에 난 것이 지나간다
+            expect((await send([{ ...event, ts: at(-12) }], { sent_at: at(-5) })).body.data).toMatchObject({ accepted: 0, dropped: 1 });
+            expect((await send([{ ...event, ts: at(-5) }], { sent_at: null })).body.data).toMatchObject({ accepted: 1, dropped: 0 });
+        });
+
+        it.each(['방금', 1_766_600_000, '2026-12-25'])('보낸 때의 형식이 틀리면 묶음을 거절한다 — 무시하면 앞선 시계를 모르고 받는다: %j', async (sent_at) => {
+            expect((await send([event], { sent_at })).status).toBe(400);
+            expect(stored()).toEqual([]);
+        });
+
+        it('시계를 당겨도 같은 이벤트를 다시 보내면 같은 것으로 본다', async () => {
+            const { ts, ...rest } = event;
+            await send([{ ...rest, ts }], { sent_at: new Date(Date.now() + 60_000).toISOString() });
+            await send([{ ...rest, ts }], { sent_at: new Date(Date.now() + 120_000).toISOString() });
+            const keys = stored().map((row) => row.dedupe_key);
+            expect(keys).toHaveLength(2);
+            expect(keys[0]).toBe(keys[1]);
         });
 
         it('서버가 신호를 모으기 전에 난 것은 버린다 — 클라이언트가 밀린 것을 한꺼번에 올려도 그렇다', async () => {
@@ -286,7 +337,7 @@ describe('POST /api/rsi/evidence', () => {
         it('요약은 정해진 필드만 남긴다 — 모르는 필드와, 이름 자리에 든 글은 버린다', async () => {
             const known = {
                 question: 2, n: 5, tool: 'exec', program: 'cargo', target: '0123456789abcdef', reason: 'exit_code', exit_code: -1, interactive: true, during: 'model',
-                http_status: 503, turns: 3, tool_calls: 9, tool_errors: 1, denied: 0, seconds: 1.5, guidance_ids: ['12', '13'], guidance_dropped_ids: ['14'], guidance_revision: 'a1b2c3',
+                http_status: 503, turns: 3, tool_calls: 9, tool_errors: 1, denied: 0, seconds: 2, guidance_ids: ['12', '13'], guidance_dropped_ids: ['14'], guidance_revision: 'a1b2c3',
             };
             await send([
                 { ...event, detail: { ...known, note: 'name@example.com 에게 보낸 글', command: 'cat secret.txt', guidance: { revision: 'r' } } },

@@ -5176,9 +5176,13 @@
           "RSI"
         ],
         "summary": "개선용 신호 수집 보기",
+        "description": "클라이언트는 이벤트를 보내기 전에 이것으로 지금 모으는지 묻는다. API 키는 `bridge` 스코프가 필요하고, 바꾸기는 받지 않는다.",
         "security": [
           {
             "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
           }
         ],
         "responses": {
@@ -5214,7 +5218,7 @@
                       "properties": {
                         "collecting": {
                           "type": "boolean",
-                          "description": "이 사용자가 수집을 끄지 않았는가 — 바꾼 적이 없으면 true. true 라도 지금 판의 고지를 보기 전에는 모으지 않는다"
+                          "description": "로그인 토큰으로 부르면 이 사용자가 수집을 끄지 않았는가 — 바꾼 적이 없으면 true 이고, true 라도 지금 판의 고지를 보기 전에는 모으지 않는다. API 키로 부르면 이 사용자의 신호를 지금 모으는가 — 수집을 껐거나, 지금 판의 고지를 보지 않았거나, 서버가 기능을 껐으면 false 다"
                         },
                         "active": {
                           "type": "boolean",
@@ -5269,6 +5273,16 @@
           },
           "401": {
             "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API 키 스코프 부족",
             "content": {
               "application/json": {
                 "schema": {
@@ -5342,7 +5356,7 @@
                       "properties": {
                         "collecting": {
                           "type": "boolean",
-                          "description": "이 사용자가 수집을 끄지 않았는가 — 바꾼 적이 없으면 true. true 라도 지금 판의 고지를 보기 전에는 모으지 않는다"
+                          "description": "로그인 토큰으로 부르면 이 사용자가 수집을 끄지 않았는가 — 바꾼 적이 없으면 true 이고, true 라도 지금 판의 고지를 보기 전에는 모으지 않는다. API 키로 부르면 이 사용자의 신호를 지금 모으는가 — 수집을 껐거나, 지금 판의 고지를 보지 않았거나, 서버가 기능을 껐으면 false 다"
                         },
                         "active": {
                           "type": "boolean",
@@ -5488,7 +5502,7 @@
                       "properties": {
                         "collecting": {
                           "type": "boolean",
-                          "description": "이 사용자가 수집을 끄지 않았는가 — 바꾼 적이 없으면 true. true 라도 지금 판의 고지를 보기 전에는 모으지 않는다"
+                          "description": "로그인 토큰으로 부르면 이 사용자가 수집을 끄지 않았는가 — 바꾼 적이 없으면 true 이고, true 라도 지금 판의 고지를 보기 전에는 모으지 않는다. API 키로 부르면 이 사용자의 신호를 지금 모으는가 — 수집을 껐거나, 지금 판의 고지를 보지 않았거나, 서버가 기능을 껐으면 false 다"
                         },
                         "active": {
                           "type": "boolean",
@@ -5609,6 +5623,12 @@
                   "client_version": {
                     "type": "string",
                     "pattern": "^[\\w.+-]{1,64}$"
+                  },
+                  "sent_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "nullable": true,
+                    "description": "묶음을 보낸 때 — 이벤트의 `ts` 와 같은 시계로 적는다. 서버의 지금보다 앞서면 그 차이만큼 모든 이벤트의 `ts` 를 당긴다. 늦으면 그대로 둔다. 없으면 당기지 않는다. 형식이 틀리면 묶음을 거절한다(400)"
                   },
                   "events": {
                     "type": "array",
@@ -5795,7 +5815,7 @@
                               "description": "거절된 도구 호출 수"
                             },
                             "seconds": {
-                              "type": "number",
+                              "type": "integer",
                               "minimum": 0,
                               "maximum": 604800,
                               "nullable": true,
