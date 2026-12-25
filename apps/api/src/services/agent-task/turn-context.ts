@@ -38,8 +38,8 @@ const SAFETY_BUFFER = 256;
 type TurnContextInput = Parameters<typeof callAgentTurnWithBudget>[0] & {
     /** 로그용 턴 번호(0부터). */
     turn: number;
-    /** 끊긴 시도가 쓴 토큰의 어림 — 부르는 쪽이 누적에 더하고, 더 불러도 되는지를 돌려준다 */
-    onLostTokens?: (tokens: number) => boolean;
+    /** 끊긴 시도가 쓴 토큰의 어림 — 부르는 쪽이 누적에 더하고, 다시 묻지 말아야 하면 던질 오류를 돌려준다(turn-gate.afterLostTokens) */
+    onLostTokens?: (tokens: number) => Error | undefined;
 };
 
 /**
@@ -78,7 +78,7 @@ function inputTokensOf(conversation: ChatMessage[], tools: ToolDefinition[]): nu
 }
 
 /** 끊긴 시도가 쓴 토큰 — 서버가 준 수가 있으면 그 수, 없으면 보낸 입력의 어림과 받은 데까지의 출력(글의 어림과 청크 수 가운데 큰 쪽). */
-function tokensOfCutAttempt(conversation: ChatMessage[], tools: ToolDefinition[], cut: CutAttempt): number {
+export function tokensOfCutAttempt(conversation: ChatMessage[], tools: ToolDefinition[], cut: CutAttempt): number {
     const input = cut.metrics?.prompt_tokens || Math.ceil(inputTokensOf(conversation, tools));
     return input + (cut.metrics?.completion_tokens || Math.max(cut.chunks, estimateTokens(cut.text)));
 }
