@@ -36,7 +36,7 @@ const routes = (more: Routes): Routes => ({
   'GET /api/knowledge/spaces/s1/memories': () => ok({ memories: [] }),
   'GET /api/users/me/model-assignments': () => ok({ slots: [SLOT], assignments: [], effective: [] }),
   'PUT /api/users/me/model-assignments/text.embed': () => ok({}),
-  'GET /api/models': () => ok({ defaultModel: '', models: [{ name: 'e', modelId: 'local-llm:e', provider: 'local-llm' }] }),
+  'GET /api/models': () => ok({ defaultModel: '', models: [{ name: 'e', modelId: 'local-llm:e', provider: 'local-llm', kind: 'embedding' }] }),
   'GET /api/external-keys': () => ok({ providers: [{ provider_id: 'hasa', display_name: 'Hasa', sdk_type: 'openai-compatible', default_base_url: null,
     user_key: { display_name: 'my key', key_prefix: 'sk-', base_url: null, last_validation_ok: true, last_used_at: null, created_at: '2026-12-25T00:00:00.000Z', enabled: true } }] }),
   'GET /api/external-keys/usage/summary': () => ok({ days: 30, totals_by_provider: [] }),
