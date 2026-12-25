@@ -31,6 +31,7 @@ import {
 import { EXTERNAL_KEYS_ID } from "./model-assignments-constants";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import { useProviderName } from "@/lib/provider-name";
 import { notify } from "@/lib/toast";
 import { toBcp47 } from "@/i18n/config";
 import { useErrorText } from "@/lib/error-text";
@@ -114,6 +115,7 @@ function formatDate(iso: string | null | undefined, locale: string) {
 export function ProviderKeysSection() {
   const t = useTranslations("apiKeys");
   const errorText = useErrorText();
+  const providerName = useProviderName();
   const pt = useTranslations("providerKeys");
   const locale = toBcp47(useLocale());
   const queryClient = useQueryClient();
@@ -151,7 +153,7 @@ export function ProviderKeysSection() {
         "/api/external-keys",
       );
       if (seq !== loadSeq.current) return;
-      setProviders(res?.data?.providers ?? []);
+      setProviders((res?.data?.providers ?? []).map((p) => ({ ...p, display_name: providerName(p.provider_id, p.display_name) })));
     } catch (e) {
       if (seq !== loadSeq.current) return;
       setError(errorText(e, t("loadError")));
@@ -181,7 +183,7 @@ export function ProviderKeysSection() {
       if (seq === loadSeq.current) setUsage({});
     }
     // locale 변경(t) 시 목업 폴백 라벨 재생성
-  }, [t, errorText]);
+  }, [t, errorText, providerName]);
 
   const handleValidate = useCallback(
     async (providerId: string) => {
@@ -231,7 +233,7 @@ export function ProviderKeysSection() {
       notify({
         tone: "error",
         message: t("deleteFailed", {
-          error: e instanceof Error ? e.message : t("serverError"),
+          error: errorText(e, t("serverError")),
         }),
       });
     }
@@ -258,7 +260,7 @@ export function ProviderKeysSection() {
       notify({
         tone: "error",
         message: pt("toggleFailed", {
-          error: e instanceof Error ? e.message : t("serverError"),
+          error: errorText(e, t("serverError")),
         }),
       });
     } finally {

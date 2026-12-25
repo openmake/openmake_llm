@@ -27,6 +27,7 @@
  * 실패는 조용히 폴백하지 않고 CapabilityUnavailableError(code) 로 명시한다 — 도구가
  * 사용자에게 사유를 안내해야 "이미지가 안 나온다" 가 설정 문제임을 알 수 있다.
  */
+import type { ModelSlotErrorCode, ModelSlotErrorParams } from '@openmake/shared-types';
 import { getConfig } from '../../config';
 import {
     GLOBAL_CAPABILITY_SCOPE,
@@ -46,6 +47,7 @@ import { CapabilityModelsRepository, type CapabilityModelRow } from '../../data/
 import { ExternalKeysRepository } from '../../data/repositories/external-keys-repo';
 import { ServerExternalKeysRepository } from '../../data/repositories/server-external-keys-repo';
 import { isCustomBaseUrl } from '../../providers/base-url';
+import { refuseAssignment, type AssignmentRefusal } from '../model-assignment-refusal';
 import { checkServerKeyBudget } from '../server-key-quota';
 import { AppError } from '../../utils/error-handler';
 import { createLogger } from '../../utils/logger';
@@ -53,23 +55,21 @@ import type { DirectTransport } from '../../capability-contract/types';
 
 const logger = createLogger('CapabilityResolver');
 
-export type CapabilityUnavailableCode =
-    | 'CAPABILITY_UNASSIGNED'
-    | 'CAPABILITY_DISABLED'
-    | 'CAPABILITY_PROVIDER_UNKNOWN'
-    | 'CAPABILITY_PROVIDER_NOT_GATEWAY'
-    | 'CAPABILITY_KEY_MISSING'
-    | 'CAPABILITY_KEY_INACTIVE'
-    | 'CAPABILITY_KEY_BUDGET'
-    | 'CAPABILITY_LOOKUP_FAILED'
-    | 'CAPABILITY_UNSUPPORTED'
-    | 'CAPABILITY_CUSTOM_ENDPOINT'
-    | 'CAPABILITY_INTERNAL_ONLY';
+/** 내부 전용 문맥은 배정 화면에 오지 않으므로 계약(ModelSlotErrorCode)에 없다 */
+export type CapabilityUnavailableCode = ModelSlotErrorCode | 'CAPABILITY_INTERNAL_ONLY';
 
 export class CapabilityUnavailableError extends AppError {
-    constructor(message: string, code: CapabilityUnavailableCode) {
+    /** params 는 화면이 제 언어로 까닭을 적는 데 쓰는 값이다 */
+    constructor(message: string, code: CapabilityUnavailableCode, public readonly params?: ModelSlotErrorParams) {
         super(message, 400, true, code);
     }
+}
+
+/** 실효 모델을 정하지 못한 오류 → 응답에 싣는 까닭. 해석기가 낸 것이 아니면(DB 장애 등) 읽지 못한 것으로 본다 */
+export function effectiveFailure(err: unknown): { error: string; code: ModelSlotErrorCode; errorParams?: ModelSlotErrorParams } {
+    const error = err instanceof Error ? err.message : String(err);
+    if (!(err instanceof CapabilityUnavailableError)) return { error, code: 'CAPABILITY_LOOKUP_FAILED' };
+    return { error, code: err.code as ModelSlotErrorCode, ...(err.params ? { errorParams: err.params } : {}) };
 }
 
 export interface CapabilityTarget {
@@ -99,46 +99,48 @@ export async function validateCapabilityAssignment(
     fullId: string,
     deps: { userKeys?: ExternalKeysRepository; serverKeys?: ServerExternalKeysRepository } = {},
     capability?: Capability,
-): Promise<string | null> {
+): Promise<AssignmentRefusal | null> {
     // 소유 handler 의 provider 지원 판정(P06 `describeProviderSupport`) — 기능별 제약은 그 add-on 이 선언한다
     if (capability) {
         const { getCapabilityRegistry } = await import('../../runtime-ports/capability-runtime');
         const support = getCapabilityRegistry().get(capability)?.handler.describeProviderSupport?.({
             fullId, providerId: isExternalFullId(fullId) ? splitFullId(fullId).providerId : 'local-llm', isExternal: isExternalFullId(fullId),
         });
-        if (support && !support.supported) return support.reason;
+        if (support && !support.supported) return refuseAssignment('CAPABILITY_UNSUPPORTED', support.reason, isExternalFullId(fullId) ? { provider: splitFullId(fullId).providerId } : {});
     }
     if (!isExternalFullId(fullId)) {
-        return toLocalModelTag(fullId) ? null : `해석 불가한 모델 id: '${fullId}'`;
+        return toLocalModelTag(fullId) ? null : refuseAssignment('MODEL_ID_INVALID', `해석 불가한 모델 id: '${fullId}'`);
     }
     const { providerId, modelId } = splitFullId(fullId);
-    if (!modelId) return `모델 id 가 비어 있습니다: '${fullId}'`;
+    const provider = { provider: providerId };
+    if (!modelId) return refuseAssignment('MODEL_ID_INVALID', `모델 id 가 비어 있습니다: '${fullId}'`);
     const entry = EXTERNAL_PROVIDER_CATALOG.find((p) => p.id === providerId);
-    if (!entry) return `카탈로그에 없는 provider: '${providerId}'`;
-    if (entry.sdkType !== 'openai-compatible') return `provider '${providerId}' 는 OpenAI 호환이 아니라 capability 배정을 지원하지 않습니다`;
+    if (!entry) return refuseAssignment('CAPABILITY_PROVIDER_UNKNOWN', `카탈로그에 없는 provider: '${providerId}'`, provider);
+    if (entry.sdkType !== 'openai-compatible') return refuseAssignment('CAPABILITY_UNSUPPORTED', `provider '${providerId}' 는 OpenAI 호환이 아니라 capability 배정을 지원하지 않습니다`, provider);
     if (!getConfig().llmGatewayProviders.includes(providerId)) {
-        return `provider '${providerId}' 는 LiteLLM 게이트웨이에 편입되지 않아 배정할 수 없습니다 (LLM_GATEWAY_PROVIDERS)`;
+        return refuseAssignment('CAPABILITY_PROVIDER_NOT_GATEWAY', `provider '${providerId}' 는 LiteLLM 게이트웨이에 편입되지 않아 배정할 수 없습니다 (LLM_GATEWAY_PROVIDERS)`, provider);
     }
     let baseUrl: string | null;
+    const keyOwner = scope === GLOBAL_CAPABILITY_SCOPE ? 'server' : 'user';
     if (scope === GLOBAL_CAPABILITY_SCOPE) {
         // actor-byok 는 전역 배정도 행위자 사용자의 키로 실행한다 — 서버 공용 키를 요구하지 않는다
         if (capability && capabilityKeyPolicy(capability) === 'actor-byok') return null;
         const repo = deps.serverKeys ?? new ServerExternalKeysRepository(getPool());
         const row = await repo.get(providerId);
-        if (!row || !row.isActive) return `'${providerId}' 서버 공용 키가 등록·활성 상태여야 전역 배정할 수 있습니다`;
+        if (!row || !row.isActive) return refuseAssignment(row ? 'CAPABILITY_KEY_INACTIVE' : 'CAPABILITY_KEY_MISSING', `'${providerId}' 서버 공용 키가 등록·활성 상태여야 전역 배정할 수 있습니다`, { ...provider, keyOwner });
         baseUrl = row.baseUrl ?? null;
     } else {
         const repo = deps.userKeys ?? new ExternalKeysRepository(getPool());
         const row = await repo.getByUserAndProvider(scope, providerId, { includeDisabled: true });
-        if (!row) return `'${providerId}' API 키를 먼저 등록하세요`;
-        if (!row.enabled) return `'${providerId}' API 키가 꺼져 있습니다 — 켠 뒤 배정하세요`;
-        if (row.authMethod === 'oauth') return `'${providerId}' OAuth 연결은 게이트웨이를 거치지 않아 배정할 수 없습니다`;
+        if (!row) return refuseAssignment('CAPABILITY_KEY_MISSING', `'${providerId}' API 키를 먼저 등록하세요`, { ...provider, keyOwner });
+        if (!row.enabled) return refuseAssignment('CAPABILITY_KEY_INACTIVE', `'${providerId}' API 키가 꺼져 있습니다 — 켠 뒤 배정하세요`, { ...provider, keyOwner });
+        if (row.authMethod === 'oauth') return refuseAssignment('CAPABILITY_PROVIDER_NOT_GATEWAY', `'${providerId}' OAuth 연결은 게이트웨이를 거치지 않아 배정할 수 없습니다`, { ...provider, keyOwner, oauth: true });
         baseUrl = row.baseUrl ?? null;
     }
     // 게이트웨이 api_base 는 서버 통제 값만 쓴다 — 사용자 지정 endpoint 는 direct transport capability 만 받는다
     const direct = capability ? await directTransportFor(capability, fullId, providerId) : null;
     if (!direct && isCustomBaseUrl(providerId, baseUrl)) {
-        return `'${providerId}' 키의 사용자 지정 endpoint 는 capability 배정을 지원하지 않습니다 — 카탈로그 기본 주소로 되돌리거나 다른 모델을 배정하세요`;
+        return refuseAssignment('CAPABILITY_CUSTOM_ENDPOINT', `'${providerId}' 키의 사용자 지정 endpoint 는 capability 배정을 지원하지 않습니다 — 카탈로그 기본 주소로 되돌리거나 다른 모델을 배정하세요`, { ...provider, keyOwner });
     }
     return null;
 }
@@ -201,10 +203,10 @@ interface CheckedExternal {
     direct: DirectTransport | null;
 }
 
-function customEndpointError(providerId: string, capability: Capability): CapabilityUnavailableError {
+function customEndpointError(providerId: string, capability: Capability, keyOwner: ModelSlotErrorParams['keyOwner']): CapabilityUnavailableError {
     return new CapabilityUnavailableError(
         `'${providerId}' 키에 사용자 지정 endpoint 가 설정되어 있어 ${capability} 에 쓸 수 없습니다 — capability 호출은 카탈로그 기본 주소(게이트웨이)만 지원합니다`,
-        'CAPABILITY_CUSTOM_ENDPOINT',
+        'CAPABILITY_CUSTOM_ENDPOINT', { provider: providerId, keyOwner },
     );
 }
 
@@ -220,10 +222,11 @@ async function checkExternal(
     deps: Pick<ResolveDeps, 'userKeys' | 'serverKeys'>,
 ): Promise<CheckedExternal> {
     const { providerId, modelId } = splitFullId(fullId);
+    const [mine, servers] = (['user', 'server'] as const).map((keyOwner) => ({ provider: providerId, keyOwner }));
     const entry = EXTERNAL_PROVIDER_CATALOG.find((p) => p.id === providerId);
-    if (!entry) throw new CapabilityUnavailableError(`카탈로그에 없는 provider '${providerId}'`, 'CAPABILITY_PROVIDER_UNKNOWN');
+    if (!entry) throw new CapabilityUnavailableError(`카탈로그에 없는 provider '${providerId}'`, 'CAPABILITY_PROVIDER_UNKNOWN', { provider: providerId });
     if (!getConfig().llmGatewayProviders.includes(providerId)) {
-        throw new CapabilityUnavailableError(`provider '${providerId}' 는 LiteLLM 게이트웨이 미편입 — capability 호출 불가`, 'CAPABILITY_PROVIDER_NOT_GATEWAY');
+        throw new CapabilityUnavailableError(`provider '${providerId}' 는 LiteLLM 게이트웨이 미편입 — capability 호출 불가`, 'CAPABILITY_PROVIDER_NOT_GATEWAY', { provider: providerId });
     }
     // direct transport 는 키 행 주소(userBaseUrl)를 그대로 쓴다 — 사용자 지정 endpoint 검사는 게이트웨이 경로에만
     const direct = await directTransportFor(capability, fullId, providerId);
@@ -231,22 +234,22 @@ async function checkExternal(
     if (source === 'user' || capabilityKeyPolicy(capability) === 'actor-byok') {
         if (!userId) {
             throw new CapabilityUnavailableError(
-                `${capability} 외부 모델은 사용자 키로만 실행됩니다 — 사용자 문맥 없이 '${providerId}' 모델을 부를 수 없습니다`, 'CAPABILITY_KEY_MISSING',
+                `${capability} 외부 모델은 사용자 키로만 실행됩니다 — 사용자 문맥 없이 '${providerId}' 모델을 부를 수 없습니다`, 'CAPABILITY_KEY_MISSING', mine,
             );
         }
         // 실행 직전 BYOK 상태 검증 — 누락·OAuth(direct 전용) 는 각각 명시 실패. 전역/서버 키로 전환하지 않는다.
         const keyRow = await deps.userKeys.getByUserAndProvider(userId, providerId, { includeDisabled: true });
-        if (!keyRow) throw new CapabilityUnavailableError(`'${providerId}' API 키가 등록되어 있지 않아 ${capability} 를 실행할 수 없습니다`, 'CAPABILITY_KEY_MISSING');
-        if (!keyRow.enabled) throw new CapabilityUnavailableError(`'${providerId}' API 키가 꺼져 있어 ${capability} 를 실행할 수 없습니다`, 'CAPABILITY_KEY_INACTIVE');
-        if (keyRow.authMethod === 'oauth') throw new CapabilityUnavailableError(`'${providerId}' OAuth 연결은 게이트웨이를 거치지 않아 ${capability} 에 쓸 수 없습니다`, 'CAPABILITY_PROVIDER_NOT_GATEWAY');
-        if (!direct && isCustomBaseUrl(providerId, keyRow.baseUrl)) throw customEndpointError(providerId, capability);
+        if (!keyRow) throw new CapabilityUnavailableError(`'${providerId}' API 키가 등록되어 있지 않아 ${capability} 를 실행할 수 없습니다`, 'CAPABILITY_KEY_MISSING', mine);
+        if (!keyRow.enabled) throw new CapabilityUnavailableError(`'${providerId}' API 키가 꺼져 있어 ${capability} 를 실행할 수 없습니다`, 'CAPABILITY_KEY_INACTIVE', mine);
+        if (keyRow.authMethod === 'oauth') throw new CapabilityUnavailableError(`'${providerId}' OAuth 연결은 게이트웨이를 거치지 않아 ${capability} 에 쓸 수 없습니다`, 'CAPABILITY_PROVIDER_NOT_GATEWAY', { ...mine, oauth: true });
+        if (!direct && isCustomBaseUrl(providerId, keyRow.baseUrl)) throw customEndpointError(providerId, capability, 'user');
         return { providerId, modelId, entry, key: { kind: 'user', userId, baseUrl: keyRow.baseUrl ?? null }, direct };
     }
     // 서버 공용 키 — 역할 경로(model-role-resolver)와 같은 정책: 등록·활성·일/월 상한을 실행 전에 검사(Codex 검토 1, 2026-09-12)
     const row = await deps.serverKeys.get(providerId);
-    if (!row) throw new CapabilityUnavailableError(`'${providerId}' 서버 공용 키가 등록되어 있지 않아 ${capability} 를 실행할 수 없습니다`, 'CAPABILITY_KEY_MISSING');
-    if (!row.isActive) throw new CapabilityUnavailableError(`'${providerId}' 서버 공용 키가 비활성 상태입니다 (${capability})`, 'CAPABILITY_KEY_INACTIVE');
-    if (!direct && isCustomBaseUrl(providerId, row.baseUrl)) throw customEndpointError(providerId, capability);
+    if (!row) throw new CapabilityUnavailableError(`'${providerId}' 서버 공용 키가 등록되어 있지 않아 ${capability} 를 실행할 수 없습니다`, 'CAPABILITY_KEY_MISSING', servers);
+    if (!row.isActive) throw new CapabilityUnavailableError(`'${providerId}' 서버 공용 키가 비활성 상태입니다 (${capability})`, 'CAPABILITY_KEY_INACTIVE', servers);
+    if (!direct && isCustomBaseUrl(providerId, row.baseUrl)) throw customEndpointError(providerId, capability, 'server');
     return { providerId, modelId, entry, key: { kind: 'server', row }, direct };
 }
 
@@ -271,7 +274,7 @@ async function externalTarget(
     } else {
         const { row } = key;
         const budget = await checkServerKeyBudget(providerId, row.dailyTokenLimit, row.monthlyTokenLimit, Date.now());
-        if (budget) throw new CapabilityUnavailableError(budget, 'CAPABILITY_KEY_BUDGET');
+        if (budget) throw new CapabilityUnavailableError(budget, 'CAPABILITY_KEY_BUDGET', { provider: providerId, keyOwner: 'server' });
         apiKey = await deps.serverKeys.decryptKey(providerId);
         userBaseUrl = row.baseUrl ?? null;
         serverBudget = { dailyTokenLimit: row.dailyTokenLimit, monthlyTokenLimit: row.monthlyTokenLimit };
@@ -280,14 +283,14 @@ async function externalTarget(
     if (!apiKey) {
         throw new CapabilityUnavailableError(
             `'${providerId}' 키가 없어 ${capability} 모델 '${modelId}' 를 호출할 수 없습니다 (${key.kind === 'user' ? 'BYOK 키' : '서버 공용 키'} 필요)`,
-            'CAPABILITY_KEY_MISSING',
+            'CAPABILITY_KEY_MISSING', { provider: providerId, keyOwner: key.kind },
         );
     }
     if (direct) {
         // 게이트웨이가 프록시 못 하는 provider API(소유 handler 가 선언) — 사용자/서버 키로 provider 직결(SSRF 고정 fetch)
         // native: 카탈로그에 고정된 네이티브 주소·인증 헤더만 쓴다(등록 base URL 은 OpenAI 호환 주소용이라 쓰지 않는다)
         if (direct.api === 'native' && !entry.nativeApi) {
-            throw new CapabilityUnavailableError(`provider '${providerId}' 는 네이티브 API 직결을 지원하지 않습니다 (${capability})`, 'CAPABILITY_UNSUPPORTED');
+            throw new CapabilityUnavailableError(`provider '${providerId}' 는 네이티브 API 직결을 지원하지 않습니다 (${capability})`, 'CAPABILITY_UNSUPPORTED', { provider: providerId });
         }
         const native = direct.api === 'native' ? entry.nativeApi : undefined;
         return {

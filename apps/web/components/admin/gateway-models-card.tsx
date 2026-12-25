@@ -9,28 +9,18 @@ import { useTranslations } from "next-intl";
 import { Network, RefreshCw } from "lucide-react";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Table, Td, Th } from "@/components/ui/primitives";
+import type { GatewayModelsPayload } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { useErrorText } from "@/lib/error-text";
-
-interface GatewayModelRow {
-  name: string;
-  upstream: string | null;
-  mode: string | null;
-  local: boolean;
-  available: boolean | null;
-  unavailableReason: string | null;
-  isDefault: boolean;
-}
-interface GatewayModelsPayload {
-  ok: boolean;
-  reason?: string;
-  defaultModel: string;
-  models: GatewayModelRow[];
-}
+import { useModelUnavailableText, type ModelAvailability } from "@/lib/model-unavailable";
 
 export function GatewayModelsCard() {
   const t = useTranslations("adminGatewayModels");
   const errorText = useErrorText();
+  const unavailableText = useModelUnavailableText();
+  // 관리자는 서버의 진단(게이트웨이의 상태, 막힌 라이선스 등)까지 본다. 사용자의 모델 목록은 짧은 까닭만 보인다
+  const diagnosis = (m: ModelAvailability): string | undefined =>
+    [...new Set([unavailableText(m), m.unavailableReason])].filter(Boolean).join(" — ") || undefined;
   const [payload, setPayload] = useState<GatewayModelsPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +58,7 @@ export function GatewayModelsCard() {
         {error && <p className="text-sm text-danger" role="alert">{error}</p>}
         {payload && !payload.ok && (
           <p className="rounded bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">
-            {t("unreachable", { reason: payload.reason ?? "" })}
+            {t.has(`failure.${payload.reasonCode}`) ? `${t(`failure.${payload.reasonCode}`, { status: payload.httpStatus ?? 0 })} (${payload.reason})` : t("unreachable", { reason: payload.reason })}
           </p>
         )}
         {payload?.ok && (
@@ -104,7 +94,7 @@ export function GatewayModelsCard() {
                       ) : m.available ? (
                         <Badge tone="success">{t("status.available")}</Badge>
                       ) : (
-                        <Badge tone="danger" title={m.unavailableReason ?? undefined}>{t("status.unavailable")}</Badge>
+                        <Badge tone="danger" title={diagnosis(m)}>{t("status.unavailable")}</Badge>
                       )}
                     </Td>
                   </tr>

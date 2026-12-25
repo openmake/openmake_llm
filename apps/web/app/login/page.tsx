@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { EXTERNAL_LINKS } from "@/lib/external-links";
+import { fieldChange, NO_FORM_ERRORS, useFormErrors, type FormErrors, type FormShape } from "@/lib/form-errors";
 import { ArrowRight, LoaderCircle } from "lucide-react";
 import Image from "next/image";
 import type { ApiResponse } from "@openmake/shared-types";
@@ -13,6 +14,7 @@ import { gaEvent, GA_EVENTS, markOAuthLoginPending } from "@/lib/analytics";
 import { syncAuthFromServer } from "@/lib/auth-sync";
 import { rememberReturnPath, safeReturnPath } from "@/lib/login-return";
 import { OAUTH_PROVIDER_LABELS, type OAuthProvider } from "@/lib/oauth-providers";
+import { AuthField } from "@/components/auth/auth-field";
 import { Button } from "@/components/ui/primitives";
 
 const OAUTH_PROVIDERS_PATH = "/api/auth/providers";
@@ -25,13 +27,18 @@ const OAUTH_BUTTONS = new Map<OAuthProvider, { label: string; className: string 
   ["kakao", { label: OAUTH_PROVIDER_LABELS.kakao, className: "bg-[#FEE500] text-[#191600] hover:brightness-95" }],
 ]);
 
+type Field = "email" | "password";
+const FORM: FormShape<Field> = { fields: { email: "email", password: "text" } };
+
 export default function LoginPage() {
   const t = useTranslations("auth.login");
+  const formErrors = useFormErrors(FORM);
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<FormErrors<Field>>(NO_FORM_ERRORS);
+  const change = fieldChange(setErrors);
   // 비밀번호가 거절됐는지(401) — 소셜 로그인이 붙으면서 가입 때 비밀번호가 폐기된 계정일 수 있어 그 길을 안내한다.
   // 계정이 있는지는 알 수 없으므로 모든 401 에 같은 문구를 보인다.
   const [passwordRejected, setPasswordRejected] = useState(false);
@@ -68,7 +75,7 @@ export default function LoginPage() {
   // 소셜 로그인 콜백이 실패하면 ?error=<코드> 로 돌아온다 — 코드 원문은 주소에서 온 값이라 화면에 싣지 않는다.
   useEffect(() => {
     const code = new URLSearchParams(window.location.search).get("error");
-    if (code) setError(t(code === "email_required" ? "oauthEmailRequired" : code === "account_conflict" ? "oauthAccountConflict" : "oauthFailed"));
+    if (code) setErrors({ banner: t(code === "email_required" ? "oauthEmailRequired" : code === "account_conflict" ? "oauthAccountConflict" : "oauthFailed"), fields: {} });
   }, [t]);
   useEffect(() => {
     setReturnPath(safeReturnPath(new URLSearchParams(window.location.search).get("next")));
@@ -99,7 +106,7 @@ export default function LoginPage() {
 
   const submit = async () => {
     setLoading(true);
-    setError(null);
+    setErrors(NO_FORM_ERRORS);
     setPasswordRejected(false);
     try {
       await ApiClient.post(AUTH_LOGIN_PATH, { email, password });
@@ -109,7 +116,7 @@ export default function LoginPage() {
       await syncAuthFromServer();
       afterLogin();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t("loginFailed"));
+      setErrors(formErrors(err, t("loginFailed")));
       setPasswordRejected(err instanceof ApiError && err.status === 401);
     } finally {
       setLoading(false);
@@ -155,9 +162,9 @@ export default function LoginPage() {
           }}
           className="rounded-xl border border-border bg-surface p-6 shadow-2"
         >
-          {error && (
-            <div className="mb-4 rounded-md bg-danger-soft px-3 py-2 text-xs text-danger">
-              {error}
+          {errors.banner && (
+            <div role="alert" className="mb-4 rounded-md bg-danger-soft px-3 py-2 text-xs text-danger">
+              {errors.banner}
               {passwordRejected && oauthButtons.length > 0 && (
                 <p className="mt-1 text-fg-2">
                   {t("socialLoginHint", { providers: oauthButtons.map(([, { label }]) => label).join(" · ") })}
@@ -166,26 +173,25 @@ export default function LoginPage() {
             </div>
           )}
 
-          <label className="block text-xs font-medium text-fg-2">{t("emailLabel")}</label>
-          <input
+          <AuthField
+            label={t("emailLabel")}
+            error={errors.fields.email}
             type="email"
             required
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={change("email", setEmail)}
             placeholder="you@example.com"
-            className="mt-1.5 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg outline-none transition placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-[var(--accent-ring)]"
           />
 
-          <label className="mt-4 block text-xs font-medium text-fg-2">
-            {t("passwordLabel")}
-          </label>
-          <input
+          <AuthField
+            label={t("passwordLabel")}
+            error={errors.fields.password}
+            className="mt-4"
             type="password"
             required
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={change("password", setPassword)}
             placeholder="••••••••"
-            className="mt-1.5 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg outline-none transition placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-[var(--accent-ring)]"
           />
 
           <Button type="submit" disabled={loading} className="mt-5 w-full">

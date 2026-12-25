@@ -7,7 +7,11 @@ import { NextIntlClientProvider } from 'next-intl';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { DesktopLatestPayload, DesktopReleaseBlock } from '@openmake/shared-types';
 
+import de from '../../apps/web/messages/de.json';
+import en from '../../apps/web/messages/en.json';
+import ja from '../../apps/web/messages/ja.json';
 import messages from '../../apps/web/messages/ko.json';
+import zh from '../../apps/web/messages/zh.json';
 import { DesktopAppDownloads } from '../../apps/web/components/desktop-app/desktop-app-downloads';
 
 // 지어낸 게시 정보 — 실제 서버(/api/desktop/latest) 응답 모양을 따른다
@@ -123,6 +127,7 @@ test('macOS 만 게시: macOS 줄은 정확히 1개(최상위 복제값을 따�
     assert.equal(osRows('Windows'), 0);
     assert.equal(downloads().length, 1);
     assert.ok(text().includes(messages.desktopApp.install.native));
+    assert.ok(text().includes(messages.desktopApp.install.nativeReplace));
     assert.ok(!text().includes(messages.desktopApp.install.windows));
   });
 });
@@ -133,6 +138,7 @@ test('Windows 만 게시(최상위·native 없음): macOS 줄·설치 안내 없
     assert.equal(osRows('Windows'), 1);
     assert.deepEqual(downloads().map((a) => a.getAttribute('href')), [win.url]);
     assert.ok(!text().includes(messages.desktopApp.install.native));
+    assert.ok(!text().includes(messages.desktopApp.install.nativeReplace));
     assert.ok(text().includes(messages.desktopApp.install.windows));
   });
 });
@@ -251,4 +257,20 @@ test('macos 가 있을 때 macOS 복사 버튼은 macos 해시를 복사한다',
     await click(copyMac);
     assert.deepEqual(writes, [SHA_CODE]);
   });
+});
+
+test('macOS 를 처음 여는 안내 — 경고 창에서 앱을 지우지 않게, macOS 의 단추 이름 그대로 완료를 먼저 말한다', () => {
+  // macOS 의 번역(CoreServicesUIAgent, 개인정보 보호 및 보안)에서 옮긴 이름: 완료 · 휴지통으로 이동 · 그래도 열기
+  const buttons = [
+    [messages, '완료', '휴지통으로 이동', '그래도 열기'],
+    [en, 'Done', 'Move to Trash', 'Open Anyway'],
+    [ja, '完了', 'ゴミ箱に入れる', 'このまま開く'],
+    [zh, '完成', '移到废纸篓', '仍要打开'],
+    [de, 'Fertig', 'In den Papierkorb legen', 'Dennoch öffnen'],
+  ] as const;
+  for (const [{ desktopApp }, done, trash, openAnyway] of buttons) {
+    const guide = desktopApp.install.native;
+    for (const name of [done, trash, openAnyway]) assert.ok(guide.includes(name), `${name} — ${guide}`);
+    assert.ok(guide.indexOf(done) < guide.indexOf(openAnyway), `완료가 먼저다 — ${guide}`);
+  }
 });

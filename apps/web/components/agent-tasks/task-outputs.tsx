@@ -14,6 +14,7 @@ import { Badge, Button, Dialog } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { openSandboxedDocument } from "@/lib/open-sandboxed-document";
+import { useTaskStepName } from "@/lib/task-step-name";
 import { retryAtOf, useDeniedLabel, useRetryNow } from "@/lib/tool-denial-labels";
 import { errorReasonLabel, isTerminal, type ApiAgentTask, type ApiTaskStep } from "./task-model";
 
@@ -209,6 +210,7 @@ export function ResultBlock({ task, steps }: { task: ApiAgentTask; steps: ApiTas
 export function StepEntry({ step, as: Tag = "li" }: { step: ApiTaskStep; as?: "li" | "div" }) {
   const t = useTranslations("agentTasks");
   const deniedLabel = useDeniedLabel();
+  const stepName = useTaskStepName();
   // 서킷 차단의 남은 시간 기준 — 서버가 스텝을 기록한 시각(저장된 스텝을 나중에 열어도 지금 기준으로 다시 셈한다, 지났으면 시간을 빼고 보인다)
   const deniedSince = step.created_at ? Date.parse(step.created_at) : undefined;
   const now = useRetryNow([step.denial ? retryAtOf(step.denial, deniedSince) : null]);
@@ -221,7 +223,7 @@ export function StepEntry({ step, as: Tag = "li" }: { step: ApiTaskStep; as?: "l
   return (
     <Tag className="min-w-0">
       <div className="mb-0.5 flex flex-wrap items-center gap-2 text-xs text-muted">
-        <Badge tone="neutral">{stepType ?? "step"}</Badge>
+        <Badge tone="neutral">{stepName(stepType ?? "step")}</Badge>
         {typeof step.plan_step_index === "number" && <Badge tone="accent">{t("planNode", { n: step.plan_step_index + 1 })}</Badge>}
         {step.tool_name && <span className="font-mono">{step.tool_name}</span>}
         {/* 실행하지 않은 호출 — 서버가 거절한 자리에서 실은 표지(denial)만 본다(본문 글로 되짚지 않는다). 없으면(옛 스텝 포함) 종전 그대로 */}

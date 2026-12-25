@@ -131,7 +131,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     const token = (req.cookies?.[AUTH_COOKIES.ACCESS]) || extractToken(authHeader);
 
     if (!token) {
-        res.status(401).json(unauthorized('인증이 필요합니다'));
+        res.status(401).json(unauthorized());
         return;
     }
 
@@ -172,7 +172,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
  */
 export function requireAdmin(req: Request, res: Response, next: NextFunction): void {
     if (!req.user) {
-        res.status(401).json(unauthorized('인증이 필요합니다'));
+        res.status(401).json(unauthorized());
         return;
     }
 

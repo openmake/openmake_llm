@@ -35,7 +35,7 @@ interface AddonRow {
   modelRequirement?: { ok: boolean; satisfiedBy: string[]; reason?: string };
   verifiedModels?: Array<{ model: string; passRate: number; totalCases: number; verified: boolean; evaluatedAt: string }>;
 }
-type Payload = ApiSuccess<{ addons: AddonRow[]; restartNote: string }>;
+type Payload = ApiSuccess<{ addons: AddonRow[] }>;
 
 interface ProfileRow {
   id: string;
@@ -65,7 +65,6 @@ export default function AdminAddonsPage() {
   const t = useTranslations("adminAddons");
   const errorText = useErrorText();
   const [addons, setAddons] = useState<AddonRow[]>([]);
-  const [restartNote, setRestartNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
@@ -77,7 +76,6 @@ export default function AdminAddonsPage() {
         ApiClient.get<ProfilePayload>("/api/admin/model-profiles"),
       ]);
       setAddons(r?.data?.addons ?? []);
-      setRestartNote(r?.data?.restartNote ?? "");
       setProfiles(p?.data?.profiles ?? []);
     } catch (e) {
       setError(errorText(e, t("loadError")));
@@ -105,7 +103,7 @@ export default function AdminAddonsPage() {
       <PageBody>
         <div className="space-y-6">
           {error && <p className="text-sm text-danger" role="alert">{error}</p>}
-          {restartNote && <p className="text-xs text-muted">{restartNote}</p>}
+          {addons.length > 0 && <p className="text-xs text-muted">{t("restartNote")}</p>}
           <Card>
             <CardHeader><CardTitle className="flex items-center gap-2"><Blocks className="h-4 w-4" /> {t("listTitle")}</CardTitle></CardHeader>
             <CardContent>

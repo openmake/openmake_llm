@@ -45,6 +45,16 @@ describe('toPublicTask', () => {
         expect(pub).toMatchObject({ id: 't1', user_id: 'u1', goal: 'g', status: 'failed' });
     });
 
+    it('맡긴 대화의 자료는 붙인 파일이 아니라 첨부 목록에 싣지 않는다 — 그것뿐이면 첨부가 없는 작업과 같다', () => {
+        const material = { name: '대화에 연결된 자료.md', type: 'text/markdown', size: 6, content: '근거', turnContext: { sessionId: 's1', source: 'p:sA' } };
+        const both = toPublicTask({ ...row, input_files: [...row.input_files, material] }) as Record<string, unknown>;
+        expect(both.input_files).toEqual([{ name: 'a.txt', type: 'text/plain', size: 3 }]);
+        const only = toPublicTask({ ...row, input_files: [material] });
+        expect(only).toEqual(toPublicTask({ ...row, input_files: null }));
+        expect(JSON.stringify([both, only])).not.toMatch(/연결된 자료|sA/);
+        expect(toPublicTask({ ...row, input_files: [] })).toHaveProperty('input_files', []);
+    });
+
     it('worktree 격리 상태(200)를 그대로 내보낸다', () => {
         const isolation = { state: 'worktree', branch: 'omk-task/abcd1234', worktreeRel: '.openmake/worktrees/t1', outcome: 'kept' };
         expect((toPublicTask({ ...row, isolation }) as Record<string, unknown>).isolation).toEqual(isolation);

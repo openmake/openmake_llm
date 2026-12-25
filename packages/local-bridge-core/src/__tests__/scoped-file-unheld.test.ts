@@ -51,6 +51,8 @@ const NEVER: readonly string[] = ['readdir', 'rm'];
         for (const name of CALLS) {
             const orig = fs.promises[name] as (...a: unknown[]) => Promise<unknown>;
             jest.spyOn(fs.promises, name).mockImplementation((async (...a: unknown[]) => {
+                // fs 는 같은 작업자의 시험 파일끼리 한 객체다 — 앞 파일이 남긴 뒷일의 호출은 세지 않는다
+                if (!String(a[0]).startsWith(root)) return orig.apply(fs.promises, a);
                 if (name === call) seen++;
                 if (seen >= nth && !swapped && open === 0) { swapped = true; fs.renameSync(sub, path.join(root, 'moved')); fs.symlinkSync(out, sub); }
                 if (name !== 'open') return orig.apply(fs.promises, a);

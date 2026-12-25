@@ -6,6 +6,7 @@
  *
  * @module config/local-models-discovery
  */
+import type { GatewayFailureCode } from '@openmake/shared-types';
 import type { LocalModelEntry } from './local-models';
 
 /** 게이트웨이 `/model/info` 한 항목 — 발견에 필요한 필드만 */
@@ -87,6 +88,7 @@ export function selectLocalEntriesFromModelInfo(
             contextLengthProbed: old?.contextLengthProbed,
             available: old?.available,
             unavailableReason: old?.unavailableReason,
+            unavailableCode: old?.unavailableCode,
             probedCapabilities: old?.probedCapabilities,
             aliases: aliases.length > 0 ? aliases : undefined,
         });
@@ -95,25 +97,31 @@ export function selectLocalEntriesFromModelInfo(
 }
 
 
-/** 게이트웨이 `/model/info` 조회 — 실패는 throw 하지 않고 undefined (호출부 fail-open) */
+export type GatewayModelInfoResult =
+    | { ok: true; data: GatewayModelInfoEntry[] }
+    | { ok: false; reason: string; code: GatewayFailureCode; httpStatus?: number };
+
+/** 게이트웨이 `/model/info` 조회 — 실패는 throw 하지 않고 까닭의 글과 코드로 돌려준다(호출부 fail-open) */
 export async function fetchGatewayModelInfo(
     llmBaseUrl: string,
     apiKey: string | undefined,
     timeoutMs: number,
-): Promise<{ ok: true; data: GatewayModelInfoEntry[] } | { ok: false; reason: string }> {
+): Promise<GatewayModelInfoResult> {
     const url = llmBaseUrl.replace(/\/$/, '') + '/model/info';
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let code: GatewayFailureCode = 'unreachable';
     try {
         const res = await fetch(url, {
             headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
             signal: controller.signal,
         });
-        if (!res.ok) return { ok: false, reason: `${url} → ${res.status}` };
+        if (!res.ok) return { ok: false, reason: `${url} → ${res.status}`, code: 'http_error', httpStatus: res.status };
+        code = 'bad_response';
         const json = await res.json() as { data?: GatewayModelInfoEntry[] };
         return { ok: true, data: json.data ?? [] };
     } catch (e) {
-        return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+        return { ok: false, reason: e instanceof Error ? e.message : String(e), code: controller.signal.aborted ? 'timeout' : code };
     } finally {
         clearTimeout(timer);
     }

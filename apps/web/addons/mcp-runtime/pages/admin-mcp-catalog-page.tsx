@@ -142,7 +142,7 @@ function TemplateFormModal({ initial, onClose, onSaved }: TemplateFormProps) {
               placeholder="mcp-my-server"
               /* 서버 스키마(createCatalogTemplateSchema)와 동일한 제약 — 어긋나면 400 */
               pattern="mcp-[a-z0-9][a-z0-9-]*"
-              title='"mcp-" 로 시작하는 소문자/숫자/하이픈만 허용'
+              title={t("idHint")}
             />
           </div>
         )}

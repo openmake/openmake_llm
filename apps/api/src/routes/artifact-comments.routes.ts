@@ -18,7 +18,7 @@ import { requireAuth, optionalAuth } from '../auth';
 import { validateWithSecurity } from '../middlewares/validation';
 import { artifactCommentLimiter } from '../middlewares/rate-limiters';
 import { asyncHandler, AppError } from '../utils/error-handler';
-import { success } from '../utils/api-response';
+import { because, success } from '../utils/api-response';
 import { getPool } from '../data/models/unified-database';
 import { ArtifactRepository } from '../data/repositories/artifact-repository';
 import { ArtifactPublicationRepository } from '../data/repositories/artifact-publication-repository';
@@ -59,7 +59,7 @@ async function resolveAccess(req: Request, sessionId: string, artifactId: string
 function deny(access: CommentAccess): AppError {
     return access.userId
         ? new AppError('이 아티팩트에 댓글 권한이 없습니다.', 403, true, 'AUTHORIZATION_ERROR')
-        : new AppError('인증이 필요합니다.', 401, true, 'AUTHENTICATION_ERROR');
+        : new AppError('인증이 필요합니다.', 401, true, 'AUTHENTICATION_ERROR', because('AUTH_REQUIRED'));
 }
 
 async function latestVersion(sessionId: string, artifactId: string): Promise<number> {

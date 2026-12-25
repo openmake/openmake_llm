@@ -12,7 +12,7 @@
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { Request, Response, NextFunction } from 'express';
 import { API_KEY_LIMITS } from '../data/models/unified-database';
-import { error as apiError, ErrorCodes } from '../utils/api-response';
+import { because, error as apiError, ErrorCodes } from '../utils/api-response';
 import { isTPMExceeded } from './rate-limit-headers';
 
 /**
@@ -47,6 +47,7 @@ export const apiKeyRateLimiter = rateLimit({
             ErrorCodes.RATE_LIMITED,
             'Rate limit exceeded. Please wait before making more requests.',
             {
+                ...because('TOO_MANY_REQUESTS', { retryAfter: API_KEY_RETRY_AFTER_SECONDS }),
                 retry_after_seconds: API_KEY_RETRY_AFTER_SECONDS,
                 documentation_url: '/developer#rate-limits'
             }
@@ -76,6 +77,7 @@ export function apiKeyTPMLimiter(req: Request, res: Response, next: NextFunction
             ErrorCodes.RATE_LIMITED,
             `Token rate limit exceeded. Maximum ${API_KEY_LIMITS.tpm.toLocaleString()} tokens per minute.`,
             {
+                ...because('TOO_MANY_REQUESTS', { retryAfter: API_KEY_RETRY_AFTER_SECONDS }),
                 type: 'tokens_per_minute',
                 limit: API_KEY_LIMITS.tpm,
                 retry_after_seconds: API_KEY_RETRY_AFTER_SECONDS,

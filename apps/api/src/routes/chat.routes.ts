@@ -30,6 +30,7 @@ import { validateWithSecurity } from '../middlewares/validation';
 import { chatRequestSchema } from '../schemas';
 import { ChatRequestHandler, ChatRequestError } from '../chat/request-handler';
 import { ensureSession, saveUserMessage, saveAssistantMessage } from '../chat/request-persistence';
+import { prepareRestTurn } from '../chat/rest-turn-context';
 import { createClient } from '../llm/client';
 import { AppError } from '../utils/error-handler';
 import { parseFullModelId } from '../providers/i-provider';
@@ -49,6 +50,7 @@ import { toResponseFormat } from '../llm/stream-parser';
  */
 const STRUCTURED_MAX_OUTPUT_TOKENS = parseInt(process.env.STRUCTURED_MAX_OUTPUT_TOKENS || '4096', 10);
 import { buildWebSearchContext } from '../tools/web-search/build-search-context';
+import type { SearchSourceRef } from '../tools/web-search/types';
 import { detectLanguage } from '../chat/language-policy';
 import { getCurrentDate } from '../utils/datetime';
 import { getConversationDB } from '../data/conversation-db';
@@ -82,7 +84,7 @@ router.post('/', optionalApiKey, requireChatScope, optionalAuth, chatRateLimiter
     // 인증 확인 (ChatRequestHandler로 통합)
     const userContext = ChatRequestHandler.resolveUserContextFromRequest(req);
     if (!userContext) {
-        res.status(401).json(unauthorized('인증이 필요합니다'));
+        res.status(401).json(unauthorized());
         return;
     }
 
@@ -101,8 +103,11 @@ router.post('/', optionalApiKey, requireChatScope, optionalAuth, chatRateLimiter
 
     try {
         let thinkingTrace = '';
+        let sources: SearchSourceRef[] = [];
         const messageId = randomUUID();
+        const turn = await prepareRestTurn({ userContext, sessionId, message, tools, messageId, onSources: (all) => { sources = all; } });
         const result = await ChatRequestHandler.processChat({
+            ...turn,
             clientMessageId: messageId,
             message,
             model,
@@ -145,6 +150,7 @@ router.post('/', optionalApiKey, requireChatScope, optionalAuth, chatRateLimiter
             messageId,
             sessionId: result.sessionId,
             model: result.model,
+            ...(sources.length > 0 && { sources }),
             ...(thinkingTrace && { thinking: thinkingTrace }),
             ...(result.tool_calls && { tool_calls: result.tool_calls }),
             ...(result.finish_reason && { finish_reason: result.finish_reason }),
@@ -179,7 +185,7 @@ router.post('/stream', optionalApiKey, requireChatScope, optionalAuth, chatRateL
     // 인증 확인 (ChatRequestHandler로 통합)
     const userContext = ChatRequestHandler.resolveUserContextFromRequest(req);
     if (!userContext) {
-        res.status(401).json(unauthorized('인증이 필요합니다'));
+        res.status(401).json(unauthorized());
         return;
     }
 
@@ -202,7 +208,13 @@ router.post('/stream', optionalApiKey, requireChatScope, optionalAuth, chatRateL
 
     try {
         const messageId = randomUUID();
+        const turn = await prepareRestTurn({
+            userContext, sessionId, message, tools, messageId,
+            // 답을 쓰기 전에 한 번, 도구가 출처를 더할 때마다 다시 — 늘 전체 목록이라 받는 쪽은 마지막 것을 쓴다
+            onSources: (sources) => { if (!abortSignal.aborted) res.write(`data: ${JSON.stringify({ sources })}\n\n`); },
+        });
         const result = await ChatRequestHandler.processChat({
+            ...turn,
             clientMessageId: messageId,
             message,
             model,
@@ -285,7 +297,7 @@ router.post('/stream', optionalApiKey, requireChatScope, optionalAuth, chatRateL
  * 구조화 답변 API (비스트리밍, opt-in) — Response Formatter Layer.
  * Answer Planner → JSON Schema(strict) 출력 → Validator → formatAnswer 마크다운 조립.
  * 스트리밍 기본 경로(/stream)와 별개 — 완성형 카드/리포트가 필요한 호출 전용.
- * 응답: { intent, structured(StructuredAnswer JSON), markdown }.
+ * 응답: { intent, structured(StructuredAnswer JSON), markdown } — 이 턴의 출처가 있으면 sources 도.
  */
 router.post('/structured', optionalApiKey, requireChatScope, optionalAuth, chatRateLimiter, asyncHandler(async (req: Request, res: Response) => {
     const { message, sessionId } = req.body;
@@ -296,7 +308,7 @@ router.post('/structured', optionalApiKey, requireChatScope, optionalAuth, chatR
 
     const userContext = ChatRequestHandler.resolveUserContextFromRequest(req);
     if (!userContext) {
-        res.status(401).json(unauthorized('인증이 필요합니다'));
+        res.status(401).json(unauthorized());
         return;
     }
 
@@ -386,21 +398,29 @@ router.post('/structured', optionalApiKey, requireChatScope, optionalAuth, chatR
 
         // 웹검색 — 일반 채팅(ws-handler)과 동일 정책. 사용자 토글(webSearch) 또는 시사 질의 자동 감지.
         // (구조화 모드가 웹검색을 건너뛰어 2024 학습지식으로만 답하던 결함 수정.)
-        const { webSearchContext } = await buildWebSearchContext({
+        // 대화에 연결된 자료(프로젝트 문서·지침)도 일반 채팅과 같은 훅으로 받는다. 웹 결과 번호는 그 출처 뒤로 잇는다.
+        let sources: SearchSourceRef[] = [];
+        const messageId = randomUUID();
+        const turn = await prepareRestTurn({ userContext, sessionId, message, messageId, onSources: (all) => { sources = all; } });
+        const preSearch = await buildWebSearchContext({
             message,
             userLang: userLanguage,
+            numberOffset: turn.sourceNumberBase,
             webSearchEnabled: req.body.webSearch === true,
             explicitlyDisabled: req.body.enabledTools?.web_search === false,
             signal: abortSignal,
             userId: userContext.userId,
         });
+        turn.onMcpToolResult?.({ toolName: 'web_search', resources: [], sources: preSearch.sources });
 
         const startTime = Date.now();
         const composed = await composeStructuredAnswer({
             message,
             userLanguage,
             chat,
-            webContext: webSearchContext || undefined,
+            webContext: preSearch.webSearchContext || undefined,
+            turnContext: turn.fileContext,
+            systemPromptPart: turn.turnSystemPromptPart,
             currentDate: getCurrentDate(),
         });
 
@@ -427,6 +447,7 @@ router.post('/structured', optionalApiKey, requireChatScope, optionalAuth, chatR
                 : JSON.stringify(composed.markdown);
             await saveAssistantMessage(
                 currentSessionId, auditUserId, assistantContent, usedModel, Date.now() - startTime, persistContent,
+                undefined, { clientMessageId: messageId }, // 이 id 로 모은 출처를 답과 함께 남긴다
             );
             savedSessionId = currentSessionId;
         } catch (persistErr) {
@@ -441,6 +462,7 @@ router.post('/structured', optionalApiKey, requireChatScope, optionalAuth, chatR
             structured: composed.structured,
             markdown: composed.markdown,
             model: usedModel,
+            ...(sources.length > 0 ? { sources } : {}),
             // 정상 경로가 아니면 사유를 함께 노출 — 클라이언트가 신뢰도를 판단할 수 있게.
             ...(composed.degraded ? { degraded: composed.degraded } : {}),
             ...(savedSessionId ? { sessionId: savedSessionId } : {}),

@@ -1,5 +1,4 @@
 import type { ModelSlotInfo } from "@openmake/shared-types";
-import { apiErrorCode } from "@/lib/error-text";
 import type { ModelEntry } from "@/lib/models-api";
 import { EMBED_SLOT_ID } from "./model-assignments-constants";
 
@@ -17,6 +16,3 @@ export function fitsSlot(slot: Pick<ModelSlotInfo, "id" | "kind">, { kind, provi
   if (slot.kind === "text") return kind === "chat";
   return kind !== "chat" || !GENERATIVE_SLOTS.has(slot.id);
 }
-
-/** 서버가 갈래 때문에 저장을 거절했는가 — 갈래를 모르고 고른 때에 생긴다 */
-export const isKindMismatch = (e: unknown): boolean => apiErrorCode(e) === "MODEL_KIND_MISMATCH";
