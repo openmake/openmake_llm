@@ -271,9 +271,9 @@ export class AgentTaskService {
                 });
             };
             // 재시도·컨텍스트 절단·출력 반복·모델 전환을 스텝으로 남긴다 — 발동 빈도·사유를 DB 로 집계(관측 실패가 작업을 죽이지 않게 fail-open).
-            const addNote = (stepType: string, note: string): void => {
-                void db.addAgentTaskStep({ taskId, stepNumber: stepNumber++, stepType, content: note, planStepIndex: planIdx() }).catch(() => undefined);
+            const addNote = (stepType: string, note: string): Promise<void> => {
                 if (stepType !== MODEL_STEP_TYPE) emitStep(stepType, undefined, note);
+                return db.addAgentTaskStep({ taskId, stepNumber: stepNumber++, stepType, content: note, planStepIndex: planIdx() }).catch(() => undefined);
             };
 
             // 영속 샌드박스(Manus화, 플래그 ON 시만). 생성 실패는 상한이면 기다리고, 끝내 못 만들면 정책대로 알리거나 끝낸다(agent-task/sandbox-unavailable).
