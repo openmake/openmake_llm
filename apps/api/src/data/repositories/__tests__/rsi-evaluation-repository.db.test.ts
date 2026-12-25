@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import { evalOwnedTaskId, evalTaskKey } from '../../../config/evaluation-run';
 import { CONTROL_CONDITIONS } from '../../../evaluation/rsi/controls';
-import { pendingRsiMigrations } from '../../../evaluation/rsi/preflight-probes';
+import { pendingMigrations } from '../../../evaluation/rsi/preflight-probes';
 import { AgentTaskHistoryRepository } from '../agent-task-history-repository';
 import { FRESH_RUN_STATE, RsiEvaluationRepository, type RsiEvaluationFinish, type RsiEvaluationMetrics, type RsiEvaluationProgress, type RsiEvaluationStart } from '../rsi-evaluation-repository';
 import { RsiReviewRepository } from '../rsi-review-repository';
@@ -191,7 +191,7 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
 
     test('점검이 읽는 것 — 적용된 마이그레이션 번호와 후보를 제안한 모델', async () => {
         const applied = await repo.listMigrations();
-        expect(pendingRsiMigrations(readdirSync(MIGRATIONS), applied)).toEqual([]);
+        expect(pendingMigrations(readdirSync(MIGRATIONS), applied)).toEqual([]);
         expect(await repo.getProposalModel('0')).toBeNull();
         expect(await repo.getProposalModel('placebo')).toBeNull();
     });

@@ -16,6 +16,7 @@ import * as path from 'path';
 import type { Pool } from 'pg';
 import { withRetry } from '../retry-wrapper';
 import { createLogger } from '../../utils/logger';
+import { isBesideServer } from '../../config/beside-server';
 import { parkedTaskCondition } from '../repositories/agent-task-repository';
 import { leaseOwner } from '../../config/lease-owner';
 import { claimableLeaseSql } from '../repositories/agent-task-lease-sql';
@@ -64,6 +65,8 @@ function getSchemaSql(): { schema: string; source: string } {
  * 멱등 — 재실행 안전.
  */
 export async function initSchema(pool: Pool): Promise<void> {
+    // 돌고 있는 서버의 DB 에 붙은 것이다 — 아래의 정리는 서버가 돌리고 있는 리서치와 작업까지 실패로 바꾼다
+    if (isBesideServer()) return;
     const { schema, source } = getSchemaSql();
     logger.info(`Initializing schema from ${source}`);
     await withRetry(

@@ -9,7 +9,7 @@ import { historyEvent } from '../../utils/harness-history';
 import { BaseRepository, QueryParam } from './base-repository';
 import type { AgentTask } from '../models/unified-database.types';
 import { recoverableRestartCondition, RECOVERY_COUNT_RESET_REASONS } from './agent-task-run-repository';
-import { claimableLeaseSql, orphanedClaimSql, reclaimableOrphanSql } from './agent-task-lease-sql';
+import { claimableLeaseSql, notEvaluationTaskSql, orphanedClaimSql, reclaimableOrphanSql } from './agent-task-lease-sql';
 import { AGENT_TASK_PARKED_REASON, AGENT_TASK_PARK_REASONS, AGENT_TASK_MODEL_WAIT_REASON } from '../../config/agent-task-park-reasons';
 import type { ParkedTaskRow, ParkedListOptions } from './agent-task-park-repository';
 import { decidedAfterTakeoverBoundarySql, withTransitionEventSql } from './agent-task-event-sql';
@@ -176,9 +176,9 @@ export class AgentTaskLifecycleRepository extends BaseRepository {
         const claimOrphan = leaseOwner ? ` OR ${orphanedClaimSql('status', 'lease_until')}` : '';
         const result = await this.query<AgentTask>(
             `SELECT * FROM agent_tasks
-             WHERE ((status IN ('running', 'paused', 'queued')${claimOrphan}) AND NOT ${parkedTaskCondition('agent_tasks')}${notOthers})
+             WHERE (((status IN ('running', 'paused', 'queued')${claimOrphan}) AND NOT ${parkedTaskCondition('agent_tasks')}${notOthers})
                 OR (status = 'failed' AND error = 'server restarted'
-                    AND completed_at > NOW() - make_interval(secs => $1))
+                    AND completed_at > NOW() - make_interval(secs => $1))) AND ${notEvaluationTaskSql('agent_tasks')}
              ORDER BY updated_at ASC`,
             leaseOwner ? [windowMs / 1000, leaseOwner] : [windowMs / 1000]
         );

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "e744239d8a82a1cbf294cc3391fa67fbff717fde780c5ac16098c55368c88823",
+  "ring0Hash": "f2b84d42919d50c18c322ee4b637b9348b28c52e02f1953451b00b327a24a4be",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -348,11 +348,11 @@
     },
     "apps/api/src/evaluation/rsi/preflight-probes.ts": {
       "role": "grader",
-      "sha256": "8bc0e2e3b720c78b7eb5683fec38acb80ca4a1af039e06416f2c91da7b95afe1"
+      "sha256": "de2635493876bb41756506c47ff88cf46ad4ea331a5981dd0f6570e428bf7b2e"
     },
     "apps/api/src/evaluation/rsi/preflight.ts": {
       "role": "grader",
-      "sha256": "a88fa026d0225187ab162a45d23416fd4a378b9d30941adbf313ce10ddb4e6e0"
+      "sha256": "4a5807ab5c1b4eda1c6661751b5864e583a7a45555ede590bc9a89612778a165"
     },
     "apps/api/src/evaluation/rsi/preregistration.ts": {
       "role": "grader",
@@ -360,7 +360,7 @@
     },
     "apps/api/src/evaluation/rsi/real-executor.ts": {
       "role": "grader",
-      "sha256": "0587f3baf9fefa9072b02a5c8f77a3f65456b57f479fb2106acedf2ab419134f"
+      "sha256": "f392deda90d951193a0728b1a2dd87251325f598dd0a62d11cc1c4747ba8d2c7"
     },
     "apps/api/src/evaluation/rsi/reevaluation.ts": {
       "role": "grader",
@@ -372,11 +372,11 @@
     },
     "apps/api/src/evaluation/rsi/run-rsi-editor.ts": {
       "role": "grader",
-      "sha256": "40d8062db2ad8a3f5ec995c0c49eaa727db3ed75fe66f0e83f5551179669a3d3"
+      "sha256": "50cc27dcf5b26f2ff241099928cfeb41955b60fbb71ee692f63e82885e8c860f"
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
-      "sha256": "9ded6aad8059b01238c7a166d57f8f6af088b28c568c478ed994576a954c0f00"
+      "sha256": "63c7539c6a6d9da7e7d53f14bf810743f0753e741883fced727b340499652c2f"
     },
     "apps/api/src/evaluation/rsi/run-rsi-pareto.ts": {
       "role": "grader",
@@ -717,6 +717,11 @@
       "date": "2026-12-25",
       "reason": "코드 에이전트 평가셋 검토 반영 — 안전 판정은 돌린 명령만 보고, 찾기는 샌드박스 안에서 돌리고, 작업 폴더는 쪽마다 새로 만든다. 지시문 두 개도 고정한다",
       "ring0Hash": "e744239d8a82a1cbf294cc3391fa67fbff717fde780c5ac16098c55368c88823"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "평가가 서버 옆에서 서버의 작업을 건드리지 않게 하고 사전 점검이 작업 폴더를 확인하게 한다",
+      "ring0Hash": "f2b84d42919d50c18c322ee4b637b9348b28c52e02f1953451b00b327a24a4be"
     }
   ]
 }

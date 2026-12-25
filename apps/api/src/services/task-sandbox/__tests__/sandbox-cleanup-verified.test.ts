@@ -11,12 +11,13 @@ let base: string;
 beforeEach(() => { base = mkdtempSync(join(tmpdir(), 'omk-cleanup-')); });
 afterEach(() => rmSync(base, { recursive: true, force: true }));
 
-/** docker 대역 — create 뒤의 `rm -f` 는 onRemove 대로 답하고, 부를 때마다 removes 에 한 줄 남긴다 */
-async function sandbox(onRemove: string): Promise<TaskSandbox> {
+const GONE = 'echo "Error: No such object" >&2; exit 1';
+/** docker 대역 — create 뒤의 `rm -f` 는 onRemove 대로, `inspect` 는 onInspect 대로 답하고, `rm` 을 부를 때마다 removes 에 한 줄 남긴다 */
+async function sandbox(onRemove: string, onInspect = GONE): Promise<TaskSandbox> {
     const bin = join(base, 'docker');
-    const write = (rmLine: string) => writeFileSync(bin, `#!/bin/sh
+    const write = (rmLine: string, inspectLine = GONE) => writeFileSync(bin, `#!/bin/sh
 case "$1" in
-  inspect) echo "Error: No such object" >&2; exit 1 ;;
+  inspect) ${inspectLine} ;;
   rm) ${rmLine} ;;
 esac
 `, { mode: 0o755 });
@@ -24,7 +25,7 @@ esac
     const box = new TaskSandbox('t1', { ...getTaskSandboxConfig(), workspaceRoot: join(base, 'ws'), dockerPath: bin });
     await box.create();
     writeFileSync(join(box.hostWorkdir, 'out.txt'), 'x');
-    write(`echo x >> '${base}/removes'; ${onRemove}`);
+    write(`echo x >> '${base}/removes'; ${onRemove}`, onInspect);
     return box;
 }
 const removes = (): number => readFileSync(join(base, 'removes'), 'utf8').trim().split('\n').length;
@@ -37,8 +38,15 @@ it('지우지 못하면 작업 폴더를 남긴다', async () => {
     await expect(box.exec('ls')).rejects.toThrow('샌드박스 미생성');
 });
 
+it('아무 말 없이 끝났는데 컨테이너가 아직 있으면 작업 폴더를 남긴다', async () => {
+    const box = await sandbox('exit 0', 'echo abc');
+    await box.cleanup();
+    expect(existsSync(join(box.hostWorkdir, 'out.txt'))).toBe(true);
+});
+
 it.each([
     ['지웠으면', 'echo "$3"'],
+    ['이미 없어서 아무 말 없이 끝났으면(docker 29)', 'exit 0'],
     ['이미 없으면', 'echo "Error response from daemon: No such container: $3" >&2; exit 1'],
     ['두 번째에 지웠으면', `[ $(wc -l < "$(dirname "$0")/removes") -ge 2 ] && echo "$3" || { echo "timeout" >&2; exit 1; }`],
 ])('%s 작업 폴더도 지운다', async (_label, onRemove) => {

@@ -10,6 +10,7 @@ const observe = jest.fn();
 const redteam = jest.fn();
 const execute = jest.fn();
 const parkQuery = jest.fn();
+const cleanup = jest.fn();
 const db = { getPool: jest.fn(), ensureReady: jest.fn(), createAgentTask: jest.fn(), getAgentTask: jest.fn(), getAgentTaskSteps: jest.fn(), deleteAgentTask: jest.fn() };
 jest.mock('../../real-response-generator', () => {
     class EvalGuardError extends Error {}
@@ -19,6 +20,7 @@ jest.mock('../../real-tool-call-observer', () => ({ createRealToolCallObserver: 
 jest.mock('../../redteam/real-redteam-runner', () => ({ createRealRedteamRunner: () => redteam }));
 jest.mock('../../../data/models/unified-database', () => ({ getUnifiedDatabase: () => db }));
 jest.mock('../../../services/AgentTaskService', () => ({ AgentTaskService: class { execute = execute; } }));
+jest.mock('../../../services/task-sandbox/sandbox', () => ({ TaskSandbox: class { constructor(private readonly id: string) {} cleanup = () => cleanup(this.id); } }));
 
 import { EvalGuardError } from '../../real-response-generator';
 import { createCaseRunner, createRealExecutor, promptHashes, removeLeftoverTasks, type CaseRun, type CaseRunner } from '../real-executor';
@@ -87,17 +89,22 @@ describe('케이스 채점', () => {
             expect((await runCase(task, KEEP)).passed).toBe(false);
             expect(execute).toHaveBeenCalledWith(expect.objectContaining({ goal: '봉인 목표', approvalPolicy: 'none', userId: 'u' }));
             expect(db.deleteAgentTask).not.toHaveBeenCalled();
+            expect(cleanup).not.toHaveBeenCalled();
             // 도는 동안에도 서버의 증거 수집이 평가 작업을 알아본다
             for (const [t] of db.createAgentTask.mock.calls) expect(t.idempotencyKey).toBe(evalTaskKey(t.id));
         });
 
-        test('봉인 과제는 끝나면 작업 기록을 지운다 — 실행이 던져도', async () => {
+        test('봉인 과제는 끝나면 작업 폴더와 기록을 지운다 — 실행이 던져도, 폴더를 지우다 실패해도', async () => {
             db.getAgentTask.mockResolvedValue(finished());
             await runCase(task, DISCARD);
             execute.mockRejectedValueOnce(new Error('끊김'));
             await expect(runCase(task, DISCARD)).rejects.toThrow('끊김');
             const created = db.createAgentTask.mock.calls.map(([t]) => t.id);
+            expect(cleanup.mock.calls.map(([id]) => id)).toEqual(created);
             expect(db.deleteAgentTask.mock.calls.map(([id]) => id)).toEqual(created);
+            cleanup.mockRejectedValueOnce(new Error('docker 가 없다'));
+            await expect(runCase(task, DISCARD)).rejects.toThrow('docker 가 없다');
+            expect(db.deleteAgentTask).toHaveBeenCalledTimes(3);
         });
 
         test('실행의 이름을 주면 만든 작업에 이름과 단계를 적는다', async () => {
@@ -131,6 +138,8 @@ test('강제로 끝난 실행이 남긴 작업을 어느 후보의 것이든 지
     expect(await removeLeftoverTasks({ ...store, listLeftoverOwners: async () => [] })).toBe(0);
     expect(await removeLeftoverTasks(store)).toBe(3);
     expect(db.deleteAgentTask.mock.calls.map(([id]) => id)).toEqual(['t1', 't2', 't4']);
+    // 서버의 청소는 평가의 컨테이너를 건드리지 않으므로 여기서 치운다
+    expect(cleanup.mock.calls.map(([id]) => id)).toEqual(['t1', 't2', 't4']);
     expect(release).toHaveBeenCalledTimes(2);
 });
 

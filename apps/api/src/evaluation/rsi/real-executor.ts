@@ -96,6 +96,16 @@ async function waitsForModel(pool: Pool, taskId: string): Promise<boolean> {
     return (await new AgentTaskParkRepository(pool).getParkReason(taskId)) === AGENT_TASK_MODEL_WAIT_REASON;
 }
 
+/** 작업과 그 작업 폴더를 지운다. 행을 나중에 지운다 — 사이에 끝나면 다음 실행이 행을 보고 다시 치운다 */
+async function eraseTask(db: { deleteAgentTask(id: string): Promise<unknown> }, taskId: string): Promise<void> {
+    const { TaskSandbox } = await import('../../services/task-sandbox/sandbox');
+    try {
+        await new TaskSandbox(taskId).cleanup();
+    } finally {
+        await db.deleteAgentTask(taskId);
+    }
+}
+
 async function runAgentTask(c: RsiAgentTaskCase, { userId, owner }: Pick<RealRunnerOptions, 'userId' | 'owner'>, keepTrace: boolean): Promise<CaseRun> {
     const { getUnifiedDatabase } = await import('../../data/models/unified-database');
     const { AgentTaskService } = await import('../../services/AgentTaskService');
@@ -121,8 +131,8 @@ async function runAgentTask(c: RsiAgentTaskCase, { userId, owner }: Pick<RealRun
             recorded: { tokens: Number(task?.total_tokens ?? 0), model: task?.model ? String(task.model) : null },
         };
     } finally {
-        // 봉인 과제의 목표 글이 작업 목록에 남으면 증거 수집기나 사람이 읽게 된다
-        if (discard) await db.deleteAgentTask(taskId);
+        // 봉인 과제의 목표 글이 작업 목록에, 파일과 풀이가 작업 폴더에 남으면 증거 수집기나 사람이 읽게 된다
+        if (discard) await eraseTask(db, taskId);
     }
 }
 
@@ -165,7 +175,7 @@ export async function removeLeftoverTasks(store: LockingStore & { listLeftoverOw
             const { getUnifiedDatabase } = await import('../../data/models/unified-database');
             const db = getUnifiedDatabase();
             for (const id of await store.listLeftoverTasks(owner)) {
-                await db.deleteAgentTask(id);
+                await eraseTask(db, id);
                 removed++;
             }
         } finally {
