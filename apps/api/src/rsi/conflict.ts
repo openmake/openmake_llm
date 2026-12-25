@@ -15,7 +15,7 @@ export type BlockedBy = typeof BLOCKED_BY[number];
 
 /** blocked_by 에 없는 까닭 — changed 는 화면을 연 뒤에 바뀐 것이라 다시 불러오면 풀린다 */
 export const CONFLICT_REASONS = [
-    'changed', 'rubric_has_candidate', 'cycle_disabled', 'cycle_switched_off', 'cycle_same_model_critic', 'cycle_running', 'suggestion_decided', 'canary_not_open', 'canary_collection_off', 'canary_notice_unseen', 'notice_outdated',
+    'changed', 'rubric_has_candidate', 'cycle_disabled', 'cycle_switched_off', 'cycle_same_model_critic', 'cycle_running', 'suggestion_decided', 'canary_not_open', 'canary_collection_off', 'canary_notice_unseen', 'notice_outdated', 'notice_off',
 ] as const;
 export type ConflictReason = Exclude<BlockedBy, 'kill_switch'> | typeof CONFLICT_REASONS[number];
 

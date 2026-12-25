@@ -17,7 +17,7 @@ import type { TerminalTaskRow, ToolSignalRow } from '../../data/repositories/rsi
 import { recordChatRequestFireAndForget } from '../../services/chat-service/chat-request-recorder';
 import { executeExternalTool } from '../../services/chat-service/external-tool-exec';
 import { agentTaskEvents, sweepAgentTaskEvidence } from '../agent-task-evidence';
-import { chatTurnEvents } from '../chat-evidence';
+import { chatTurnEvents, recordChatFeedbackEvidence } from '../chat-evidence';
 import { PENDING_STATUSES } from '../candidate-types';
 import { createEvidenceTick } from '../evidence-scheduler';
 import { guidanceNote } from '../guidance-note';
@@ -124,6 +124,22 @@ describe('채팅 → 증거', () => {
             signalType: 'task_outcome', outcome: 'success', payload: { guidance_ids: ['3', '5'] },
         })]);
         expect(chatTurnEvents({ ...turn, status: 'aborted', guidanceIds: ['3'] })[0]).toMatchObject({ outcome: 'cancelled', payload: { guidance_ids: ['3'] } });
+    });
+});
+
+describe('반응 → 증거', () => {
+    const press = async (answer: object[]) => {
+        query.mockImplementation(async (sql: string) => ({ rows: sql.includes('FROM conversation_messages') ? answer : nowRow(sql), rowCount: 0 }));
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        recordChatFeedbackEvidence({ clientMessageId: 'm1', userId: '7', signal: 'thumbs_down' });
+        await settle();
+        return written();
+    };
+    it('답을 만든 때를 시작한 때로 싣는다', async () => {
+        expect(await press([{ id: 1, session_id: 's', agent_id: 'writer', content: '비밀', created_at: at }])).toEqual([expect.objectContaining({ signal_type: 'user_feedback', scope_id: 'writer', started_at: at.toISOString() })]);
+    });
+    it('저장된 답이 없으면 남기지 않는다 — 고지를 보기 전의 답인지 알 수 없다', async () => {
+        expect(await press([])).toEqual([]);
     });
 });
 

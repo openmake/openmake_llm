@@ -162,12 +162,12 @@ export const rsiPaths = {
         post: {
             tags: ['RSI'],
             summary: '신호 수집의 고지를 보았다고 적기',
-            description: '본인의 것만 적는다. API 키로는 적을 수 없다. 이 뒤에 난 신호부터 모은다. 같은 판을 또 적어도 처음 본 때가 그대로고, 꺼 둔 수집을 켜지 않는다.',
+            description: '본인의 것만 적는다. API 키로는 적을 수 없다. 이 뒤에 시작한 일의 신호부터 모은다. 고지를 띄우고 있지 않으면(`RSI_NOTICE_ENABLED`) 적지 않는다. 같은 판을 또 적어도 처음 본 때가 그대로고, 꺼 둔 수집을 켜지 않는다.',
             security: [{ bearerAuth: [] }],
             requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['version'], properties: { version: { type: 'integer', minimum: 1, description: '사용자가 본 글의 판' } } } } } },
             responses: {
                 '200': collectionResponse(collection), '400': failureResponse('형식이 틀림'), '401': failureResponse('인증 필요'),
-                '409': failureResponse('RSI_NOTICE_OUTDATED — 지금 판이 아니다. 화면을 새로 고쳐 다시 읽는다'),
+                '409': failureResponse('RSI_NOTICE_OUTDATED — 지금 판이 아니다. 화면을 새로 고쳐 다시 읽는다. RSI_NOTICE_OFF — 고지를 띄우고 있지 않다'),
             },
         },
     },

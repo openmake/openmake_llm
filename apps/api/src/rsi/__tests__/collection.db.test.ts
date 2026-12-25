@@ -37,8 +37,9 @@ const hash = () => randomBytes(32).toString('hex');
     /** 고지를 본 적이 없는 사용자로 되돌린다 */
     const unseen = (userId: string) => pool.query('DELETE FROM rsi_collection_prefs WHERE user_id = $1', [userId]);
     const owners = async () => (await pool.query<{ user_id: string | null }>('SELECT user_id FROM rsi_evidence ORDER BY id')).rows.map((r) => r.user_id);
-    const task = (id: string, userId: string | null, minutesAgo: number) => pool.query(
-        `INSERT INTO agent_tasks (id, user_id, goal, status, completed_at) VALUES ($1, $2, 'g', 'failed', NOW() - make_interval(mins => $3))`, [id, userId, minutesAgo]);
+    const task = (id: string, userId: string | null, minutesAgo: number, startedMinutesAgo = minutesAgo) => pool.query(
+        `INSERT INTO agent_tasks (id, user_id, goal, status, created_at, completed_at)
+         VALUES ($1, $2, 'g', 'failed', NOW() - make_interval(mins => $4), NOW() - make_interval(mins => $3))`, [id, userId, minutesAgo, startedMinutesAgo]);
     const toolError = (taskId: string, tool: string, minutesAgo: number) => pool.query(
         `INSERT INTO agent_task_steps (task_id, step_number, step_type, tool_name, content, created_at) VALUES ($1, 1, 'tool_result', $2, 'Error: x', NOW() - make_interval(mins => $3))`, [taskId, tool, minutesAgo]);
     /** 이 사용자들의 증거에서 나온 지침 하나. 승격과 후보의 id 를 돌려준다 */
@@ -84,12 +85,12 @@ const hash = () => randomBytes(32).toString('hex');
     });
     afterEach(() => applySettingsOverlay({}));
 
-    it('끄면 이미 모은 것을 지우고 새 것을 넣지 않는다 — 다른 사용자와 손님의 것은 그대로다', async () => {
+    it('끄면 이미 모은 것을 지우고 새 것을 넣지 않는다 — 다른 사용자의 것은 그대로고, 사용자를 모르는 것은 처음부터 넣지 않는다', async () => {
         for (const user of ['off', 'on', 'off', null]) await signal(user);
         expect(await collection.turnOff('off')).toBe(2);
         expect(await signal('off')).toBe(0);
         expect(await signal('on')).toBe(1);
-        expect(await owners()).toEqual(['on', null, 'on']);
+        expect(await owners()).toEqual(['on', 'on']);
         expect(await collection.get('off')).toMatchObject({ collecting: false });
         expect(await collection.get('on')).toMatchObject({ collecting: true });
     });
@@ -109,7 +110,7 @@ const hash = () => randomBytes(32).toString('hex');
         expect(await signal('off')).toBe(1);
     });
 
-    it('끈 사용자의 작업은 읽지도 세지도 않고, 꺼 둔 동안 끝난 작업과 그동안의 도구 신호는 다시 켠 뒤에도 옮기지 않는다', async () => {
+    it('끈 사용자의 작업은 읽지도 세지도 않고, 꺼 둔 동안 시작한 작업은 다시 켠 뒤에 끝나도 옮기지 않는다', async () => {
         await task('t-on', 'on', 30);
         await task('t-off', 'off', 30);
         await collection.turnOff('off');
@@ -118,12 +119,15 @@ const hash = () => randomBytes(32).toString('hex');
         expect(await sweepAgentTaskEvidence(pool)).toBe(1);
         await collection.turnOn('off');
         await pool.query(`UPDATE rsi_collection_prefs SET changed_at = NOW() - INTERVAL '10 minutes' WHERE user_id = 'off'`);
-        await task('t-later', 'off', 1);
-        await toolError('t-later', 'before', 20);
+        await task('t-across', 'off', 1, 20);
+        await toolError('t-across', 'web', 5);
+        await task('t-later', 'off', 1, 9);
         await toolError('t-later', 'after', 5);
         expect(await sweepAgentTaskEvidence(pool)).toBe(2);
         expect((await pool.query(`SELECT task_ref, masked_payload->>'tool' AS tool FROM rsi_evidence WHERE user_id = 'off' ORDER BY id`)).rows)
             .toEqual([{ task_ref: 't-later', tool: null }, { task_ref: 't-later', tool: 'after' }]);
+        // 넣지 않을 작업은 읽지도 않는다 — 두면 회차마다 다시 읽는다
+        expect(await evidence.listUnrecordedTerminalTasks({ since: new Date(0), lookbackHours: 24, limit: 10 })).toEqual([]);
         expect(await evidence.agentTaskCoverage(24)).toEqual({ terminal: 2, recorded: 2 });
     });
 
@@ -147,12 +151,15 @@ const hash = () => randomBytes(32).toString('hex');
         }], evidence);
         await task('t-before', 'off', 30);
         expect([await signal('off'), await sweepAgentTaskEvidence(pool), await upload(0)]).toEqual([0, 0, 0]);
-        expect(await signal(null)).toBe(1);
+        // 주인을 모르는 작업은 읽지도 세지도 않는다
+        await task('t-nobody', null, 1);
+        expect([await signal(null), await sweepAgentTaskEvidence(pool)]).toEqual([0, 0]);
         expect(await evidence.agentTaskCoverage(24)).toEqual({ terminal: 0, recorded: 0 });
 
         await collection.markNoticeSeen('off');
         await pool.query(`UPDATE rsi_collection_prefs SET changed_at = NOW() - INTERVAL '10 minutes', notice_seen_at = NOW() - INTERVAL '10 minutes' WHERE user_id = 'off'`);
-        await task('t-after', 'off', 1);
+        await task('t-across', 'off', 1, 20);
+        await task('t-after', 'off', 1, 5);
         expect([await signal('off', new Date(Date.now() - 20 * 60_000)), await signal('off')]).toEqual([0, 1]);
         expect([await upload(20), await upload(0)]).toEqual([0, 1]);
         expect(await sweepAgentTaskEvidence(pool)).toBe(1);

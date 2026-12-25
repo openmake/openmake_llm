@@ -3,6 +3,7 @@
  * @description RSI 지표 집계 — 후보·거부·평가 비용·사람이 들인 시간·승격과 강등. 읽기만 한다. 비율은 rsi/metrics 가 계산한다.
  */
 import { EVAL_TASK_KEY_PREFIX } from '../../config/evaluation-run';
+import { RSI_NOTICE_VERSION } from '../../config/rsi';
 import { LIVE_STATUSES } from '../../rsi/candidate-types';
 import type { Observed } from '../../rsi/canary-rules';
 import { BaseRepository } from './base-repository';
@@ -98,6 +99,14 @@ export class RsiMetricsRepository extends BaseRepository {
 
     async canaryParticipants(): Promise<number> {
         return (await this.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM rsi_canary_opt_ins')).rows[0]?.n ?? 0;
+    }
+
+    /** 지금 판의 고지를 본 사용자 수와 켜져 있는 계정의 수 — 누구인지는 내보내지 않는다 */
+    async noticeSeen(): Promise<{ seen: number; total_active: number }> {
+        const result = await this.query<{ seen: number; total_active: number }>(
+            `SELECT COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM rsi_collection_prefs cp WHERE cp.user_id = u.id AND cp.notice_version >= $1))::int AS seen, COUNT(*)::int AS total_active
+               FROM users u WHERE u.is_active`, [RSI_NOTICE_VERSION]);
+        return result.rows[0] ?? { seen: 0, total_active: 0 };
     }
 
     /** 승인됐거나 적용 중인 지침 — 넓은 것부터 */

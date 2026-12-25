@@ -18,7 +18,7 @@ import rsiRouter from '../../routes/rsi.routes';
 import { CLIENT_AGENT_IDS, CLIENT_REASONS, clientDetailSchema } from '../../rsi/client-evidence';
 import { CLIENT_SURFACES, GUIDANCE_KINDS } from '../../rsi/client-limits';
 import { EVIDENCE_OUTCOMES, EVIDENCE_SCOPE_TYPES, EVIDENCE_SIGNAL_TYPES } from '../../rsi/evidence-types';
-import { GUIDANCE_SCOPE_TYPES, GUIDANCE_STAGES, setGuidanceSource, type GuidanceItem, type GuidanceSource } from '../../rsi/guidance';
+import { clearGuidanceCache, GUIDANCE_SCOPE_TYPES, GUIDANCE_STAGES, selectGuidance, setGuidanceSource, type GuidanceItem, type GuidanceSource } from '../../rsi/guidance';
 import { clearKillSwitchCache } from '../../rsi/kill-switch';
 import { evidenceDetail, SWAGGER_RSI } from '../../swagger/paths-rsi';
 import { errorHandler } from '../../utils/error-handler';
@@ -156,8 +156,33 @@ describe('/api/rsi/collection', () => {
         expectContract('/api/rsi/canary', 'get', '200', canary.body);
     });
 
+    const post = (body: object) => request(app).post('/api/rsi/collection/notice-seen').send(body);
+
+    it('고지를 띄우고 있지 않으면 보았다고 적지 않는다', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        const refused = await post({ version: RSI_NOTICE_VERSION });
+        expect([refused.status, refused.body.error.code]).toEqual([409, 'RSI_NOTICE_OFF']);
+        expect(mockQuery).not.toHaveBeenCalled();
+    });
+
+    it('처음 보았을 때만 받아 둔 지침을 버리고 다시 찾는다', async () => {
+        applySettingsOverlay({ RSI_NOTICE_ENABLED: 'true', RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
+        const lookups = () => mockQuery.mock.calls.filter(([sql]) => String(sql).includes('FROM rsi_promotions')).length;
+        const loadGuidance = () => selectGuidance({ surface: 'chat', userId: 'u1' });
+        const after = async (rowCount: number) => {
+            mockQuery.mockImplementation(async (sql: string) => (/^SELECT collecting/.test(sql) ? prefRow() : { rows: [], rowCount: sql.startsWith('INSERT') ? rowCount : 0 }));
+            expect((await post({ version: RSI_NOTICE_VERSION })).status).toBe(200);
+            const before = lookups();
+            await loadGuidance();
+            return lookups() - before;
+        };
+        clearGuidanceCache();
+        await loadGuidance();
+        expect([await after(0), await after(1)]).toEqual([0, 1]);
+    });
+
     it('본 글의 판이 지금 판일 때만 보았다고 적는다', async () => {
-        const post = (body: object) => request(app).post('/api/rsi/collection/notice-seen').send(body);
+        applySettingsOverlay({ RSI_NOTICE_ENABLED: 'true' });
         for (const body of [{}, { version: 0 }, { version: '1' }, { version: RSI_NOTICE_VERSION, user_id: 'other' }]) expect((await post(body)).status).toBe(400);
         const outdated = await post({ version: RSI_NOTICE_VERSION + 1 });
         expect([outdated.status, outdated.body.error.code]).toEqual([409, 'RSI_NOTICE_OUTDATED']);
@@ -214,6 +239,9 @@ describe('POST /api/rsi/evidence', () => {
             const mixed = await send([{ ...event, ts: '2026-12-01T01:02:03Z' }, { ...event, ts: '2026-12-01T01:02:05Z' }]);
             expect(mixed.body.data).toEqual({ accepted: 1, dropped: 1, collecting: true });
             expect(stored().map((row) => row.ts)).toEqual(['2026-12-01T01:02:05.000Z']);
+            // 본 뒤에 끝났어도 걸린 시간을 빼면 보기 전에 시작한 것이다
+            const across = await send([{ ...event, ts: '2026-12-01T01:02:05Z', detail: { ...event.detail, seconds: 2 } }, { ...event, ts: '2026-12-01T01:02:05Z', detail: { ...event.detail, seconds: 0.5 } }]);
+            expect(across.body.data).toEqual({ accepted: 1, dropped: 1, collecting: true });
         });
 
         it('서버가 신호를 모으기 전에 난 것은 버린다 — 클라이언트가 밀린 것을 한꺼번에 올려도 그렇다', async () => {

@@ -21,6 +21,8 @@ export interface EvidenceEvent {
     scope: { type: EvidenceScopeType; id: string };
     /** 신호가 난 때 — 없으면 기록하는 때 */
     ts?: Date;
+    /** 신호를 낸 일(채팅 턴·반응을 누른 답)이 시작한 때 — 없으면 ts. 저장하지 않는다. 사용자가 고지를 본 뒤에 시작한 일만 모으는 데 쓴다. 에이전트 작업은 읽을 때 만든 때로 이미 가른다 */
+    startedAt?: Date;
     userId?: string | null;
     agentId?: string | null;
     modelId?: string | null;
@@ -36,6 +38,8 @@ export interface EvidenceEvent {
 /** 저장 직전의 행 — 마스킹과 지문 계산이 끝난 값 */
 export interface EvidenceRow {
     ts: string;
+    /** 표에는 없는 값 — 넣을지 가리는 데만 쓴다 */
+    started_at: string;
     user_id: string | null;
     surface: EvidenceSurface;
     source: 'server' | 'client';

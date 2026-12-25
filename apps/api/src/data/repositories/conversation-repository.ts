@@ -196,9 +196,9 @@ export class ConversationRepository extends BaseRepository {
      */
     async getAssistantMessageByClientId(
         clientMessageId: string,
-    ): Promise<{ id: number; session_id: string; agent_id: string | null; content: string } | null> {
-        const result = await this.query<{ id: number; session_id: string; agent_id: string | null; content: string }>(
-            `SELECT id, session_id, agent_id, content
+    ): Promise<{ id: number; session_id: string; agent_id: string | null; content: string; created_at: Date } | null> {
+        const result = await this.query<{ id: number; session_id: string; agent_id: string | null; content: string; created_at: Date }>(
+            `SELECT id, session_id, agent_id, content, created_at
                FROM conversation_messages
               WHERE client_message_id = $1 AND role = 'assistant'
               ORDER BY created_at DESC

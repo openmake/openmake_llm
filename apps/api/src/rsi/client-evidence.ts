@@ -102,8 +102,10 @@ export function toClientEvent(raw: unknown, sender: { userId: string; client: st
     const parsed = eventSchema.safeParse(raw);
     if (!parsed.success) return null;
     const e = parsed.data;
+    const ts = new Date(e.ts);
     return {
-        surface: e.surface, signalType: e.signal_type, outcome: e.outcome, scope: e.scope, ts: new Date(e.ts), source: 'client',
+        // 걸린 시간을 알리면 그만큼 앞이 시작한 때다
+        surface: e.surface, signalType: e.signal_type, outcome: e.outcome, scope: e.scope, ts, startedAt: new Date(ts.getTime() - (e.detail?.seconds ?? 0) * 1000), source: 'client',
         userId: sender.userId, agentId: e.agent_id, modelId: e.model_id, taskRef: e.task_ref,
         payload: { ...e.detail, client: sender.client, client_version: sender.clientVersion },
         // 응답을 못 받은 클라이언트는 같은 묶음을 다시 보낸다. id 가 있으면 그것으로, 없으면 내용으로 겹침을 거른다
@@ -136,7 +138,7 @@ export async function acceptClientEvidence(userId: string, batch: ClientEvidence
     const sender = { userId, client: batch.client, clientVersion: batch.client_version };
     const [mine, since] = await Promise.all([new RsiCollectionRepository(getPool()).get(userId).then(collectedSince), collectingSince(getPool())]);
     const events = mine ? batch.events.map((raw) => toClientEvent(raw, sender))
-        .filter((e): e is EvidenceEvent => e !== null && !(e.ts && (e.ts < since || e.ts < mine))) : [];
+        .filter((e): e is EvidenceEvent => e !== null && !((e.ts && e.ts < since) || (e.startedAt && e.startedAt < mine))) : [];
     await appendEvidence(await withWithheld(userId, batch.client, events));
     return { accepted: events.length, dropped: batch.events.length - events.length, collecting: mine !== null };
 }

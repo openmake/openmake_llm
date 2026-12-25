@@ -5414,7 +5414,7 @@
           "RSI"
         ],
         "summary": "신호 수집의 고지를 보았다고 적기",
-        "description": "본인의 것만 적는다. API 키로는 적을 수 없다. 이 뒤에 난 신호부터 모은다. 같은 판을 또 적어도 처음 본 때가 그대로고, 꺼 둔 수집을 켜지 않는다.",
+        "description": "본인의 것만 적는다. API 키로는 적을 수 없다. 이 뒤에 시작한 일의 신호부터 모은다. 고지를 띄우고 있지 않으면(`RSI_NOTICE_ENABLED`) 적지 않는다. 같은 판을 또 적어도 처음 본 때가 그대로고, 꺼 둔 수집을 켜지 않는다.",
         "security": [
           {
             "bearerAuth": []
@@ -5542,7 +5542,7 @@
             }
           },
           "409": {
-            "description": "RSI_NOTICE_OUTDATED — 지금 판이 아니다. 화면을 새로 고쳐 다시 읽는다",
+            "description": "RSI_NOTICE_OUTDATED — 지금 판이 아니다. 화면을 새로 고쳐 다시 읽는다. RSI_NOTICE_OFF — 고지를 띄우고 있지 않다",
             "content": {
               "application/json": {
                 "schema": {
@@ -11127,6 +11127,7 @@
                         "load",
                         "last_cycle",
                         "cycle_blocked",
+                        "notice",
                         "canary",
                         "expiry"
                       ],
@@ -11383,6 +11384,24 @@
                           ],
                           "nullable": true,
                           "description": "지금 사이클을 돌릴 수 없는 까닭 — disabled 는 RSI_ENABLED, switched_off 는 RSI_CYCLE_ENABLED 가 꺼진 것이다"
+                        },
+                        "notice": {
+                          "type": "object",
+                          "required": [
+                            "seen",
+                            "total_active"
+                          ],
+                          "properties": {
+                            "seen": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "total_active": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "description": "지금 판의 고지를 본 사용자 수와 켜져 있는 계정의 수. 기간과 상관없이 지금의 수다"
                         },
                         "canary": {
                           "type": "object",

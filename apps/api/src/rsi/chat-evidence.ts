@@ -10,7 +10,7 @@ import { ConversationRepository } from '../data/repositories/conversation-reposi
 import { RsiEvidenceRepository } from '../data/repositories/rsi-evidence-repository';
 import type { ToolPolicyDenial } from '../tool-contract/types';
 import { classifyToolError } from '../tool-contract/tool-error-classifier';
-import { getRequestId } from '../utils/request-context';
+import { getRequestId, getRequestStartedAt } from '../utils/request-context';
 import { recordEvidence } from './evidence-ledger';
 import type { EvidenceEvent } from './evidence-types';
 
@@ -60,18 +60,19 @@ export function chatTurnEvents(turn: ChatTurnEnd): EvidenceEvent[] {
 }
 
 export function recordChatTurnEvidence(turn: ChatTurnEnd): void {
-    recordEvidence(() => chatTurnEvents(turn));
+    const startedAt = getRequestStartedAt();
+    recordEvidence(() => chatTurnEvents(turn).map((e) => ({ ...e, startedAt })));
 }
 
 /** 채팅 도구 호출의 실패·거절. 사용자가 멈춘 호출은 도구 오류가 아니므로 부르는 쪽이 거른다. */
 export function recordChatToolEvidence(p: { userId?: string; /** 그 턴을 맡은 에이전트 — 턴의 실패와 같은 범위에 쌓이게 */ agentId?: string; toolName: string; message: string; denial?: ToolPolicyDenial }): void {
-    const requestId = getRequestId();
+    const [requestId, startedAt] = [getRequestId(), getRequestStartedAt()];
     recordEvidence(() => {
         const kind = classifyToolError(p.message).category;
         const denied = p.denial !== undefined && p.denial.kind !== 'circuit';
         return [{
             surface: 'chat', signalType: 'tool_error', outcome: denied ? 'denied' : kind === 'timeout' ? 'timeout' : 'failure',
-            scope: chatScope(p.agentId), userId: p.userId, agentId: p.agentId, taskRef: requestId,
+            scope: chatScope(p.agentId), userId: p.userId, agentId: p.agentId, taskRef: requestId, startedAt,
             payload: { tool: p.toolName, ...(p.denial ? { policy: p.denial.kind } : { error_kind: kind }) },
         }];
     });
@@ -79,16 +80,17 @@ export function recordChatToolEvidence(p: { userId?: string; /** 그 턴을 맡�
 
 type FeedbackSignal = 'thumbs_up' | 'thumbs_down' | 'regenerate';
 
-/** 좋아요·싫어요·재생성. 담당 에이전트는 저장된 답변 행에서, 그 답에 실린 지침은 턴의 증거에서 찾는다 — 같은 버튼을 여러 번 눌러도 한 건이다. */
+/** 좋아요·싫어요·재생성. 담당 에이전트는 저장된 답변 행에서, 그 답에 실린 지침은 턴의 증거에서 찾는다 — 같은 버튼을 여러 번 눌러도 한 건이다. 저장된 답이 없으면 언제 만든 답인지 몰라 남기지 않는다. */
 export function recordChatFeedbackEvidence(p: { clientMessageId: string; userId?: string; signal: FeedbackSignal }): void {
     recordEvidence(async () => {
         const [row, answeredWith] = await Promise.all([
             new ConversationRepository(getPool()).getAssistantMessageByClientId(p.clientMessageId), new RsiEvidenceRepository(getPool()).guidanceOfAnswer(p.clientMessageId, p.userId),
         ]);
+        if (!row) return [];
         return [{
             surface: 'chat', signalType: 'user_feedback', outcome: p.signal === 'thumbs_up' ? 'success' : 'failure',
-            scope: chatScope(row?.agent_id), userId: p.userId, agentId: row?.agent_id, taskRef: p.clientMessageId,
-            dedupeKey: `chat:${p.clientMessageId}:feedback:${p.userId ?? 'guest'}:${p.signal}`, 
+            scope: chatScope(row.agent_id), userId: p.userId, agentId: row.agent_id, taskRef: p.clientMessageId, startedAt: row.created_at,
+            dedupeKey: `chat:${p.clientMessageId}:feedback:${p.userId}:${p.signal}`,
             payload: { signal: p.signal, ...(answeredWith.length > 0 ? { answered_with: answeredWith } : {}) },
         }];
     });

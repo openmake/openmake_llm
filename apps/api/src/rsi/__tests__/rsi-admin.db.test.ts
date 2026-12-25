@@ -117,7 +117,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         admin = new Pool({ connectionString: CONN, max: 1 });
         await admin.query(`CREATE SCHEMA ${SCHEMA}`);
         mockPool = new Pool({ connectionString: CONN, max: 10, options: `-c search_path=${SCHEMA}` });
-        await mockPool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user');
+        await mockPool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user', is_active BOOLEAN NOT NULL DEFAULT TRUE);
             CREATE TABLE organization_members (org_id TEXT, user_id TEXT, PRIMARY KEY (org_id, user_id));
             CREATE TABLE system_settings (key TEXT PRIMARY KEY, value TEXT, updated_at TIMESTAMPTZ, updated_by TEXT);
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW());
@@ -614,5 +614,15 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         expect(await read('/canary/participants?limit=1')).toMatchObject({ total: 2, participants: [{ user_id: 'u2', username: 'second' }] });
         await mockPool.query(`DELETE FROM users WHERE id = 'u2'`);
         expect(await read('/canary/participants')).toMatchObject({ total: 1, participants: [{ user_id: 'u1' }] });
+    });
+
+    it('지표는 지금 판의 고지를 본 사용자의 수와 켜져 있는 계정의 수를 준다 — 누구인지는 주지 않는다', async () => {
+        await mockPool.query(`UPDATE rsi_collection_prefs SET notice_version = notice_version - 1 WHERE user_id = 'u1'`);
+        await mockPool.query(`UPDATE users SET is_active = FALSE WHERE id = 'u2'`);
+        await mockPool.query(`UPDATE rsi_collection_prefs SET collecting = FALSE WHERE user_id = 'u3'`);
+        // 수집을 끈 사용자도 고지는 보았다
+        expect((await read('/metrics')).notice).toEqual({ seen: 2, total_active: 3 });
+        await mockPool.query('DELETE FROM rsi_collection_prefs');
+        expect((await read('/metrics')).notice).toEqual({ seen: 0, total_active: 3 });
     });
 });

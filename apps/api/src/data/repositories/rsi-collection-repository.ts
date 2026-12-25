@@ -17,12 +17,12 @@ export interface CollectionPreference {
 }
 
 /**
- * 이때 난 이 사용자의 신호를 모아도 되는가 — 지금 판의 고지를 보지 않았거나 꺼 두었으면 거짓이고, 고지를 보기 전과 다시 켜기 전에 난 것도 거짓이다.
- * 사용자가 없는 신호(NULL)는 참. 아래 collectedSince 와 같은 규칙이다.
+ * 이때 시작한 이 사용자의 일에서 신호를 모아도 되는가 — 지금 판의 고지를 보지 않았거나 꺼 두었으면 거짓이고, 고지를 보기 전과 다시 켜기 전에 시작한 것도 거짓이다.
+ * 사용자를 모르면(NULL) 거짓. 아래 collectedSince 와 같은 규칙이다.
  */
 export const COLLECTED = (userId: string, at: string): string =>
-    `(${userId} IS NULL OR EXISTS (SELECT 1 FROM rsi_collection_prefs cp WHERE cp.user_id = ${userId} AND cp.collecting AND cp.notice_version >= ${RSI_NOTICE_VERSION}
-        AND ${at} >= cp.changed_at AND ${at} >= cp.notice_seen_at))`;
+    `EXISTS (SELECT 1 FROM rsi_collection_prefs cp WHERE cp.user_id = ${userId} AND cp.collecting AND cp.notice_version >= ${RSI_NOTICE_VERSION}
+        AND ${at} >= cp.changed_at AND ${at} >= cp.notice_seen_at)`;
 
 export const sawNotice = (p: CollectionPreference): boolean => p.noticeVersion !== null && p.noticeVersion >= RSI_NOTICE_VERSION;
 
@@ -41,12 +41,13 @@ export class RsiCollectionRepository extends BaseRepository {
             : { collecting: true, changedAt: null, noticeVersion: null, noticeSeenAt: null };
     }
 
-    /** 지금 판의 고지를 보았다고 적는다. 이미 보았으면 처음 본 때를 그대로 둔다. 꺼 둔 수집을 켜지 않는다. */
-    async markNoticeSeen(userId: string): Promise<void> {
-        await this.query(
+    /** 지금 판의 고지를 보았다고 적는다. 이미 보았으면 처음 본 때를 그대로 두고 false 를 돌려준다. 꺼 둔 수집을 켜지 않는다. */
+    async markNoticeSeen(userId: string): Promise<boolean> {
+        const result = await this.query(
             `INSERT INTO rsi_collection_prefs (user_id, collecting, notice_seen_at, notice_version) VALUES ($1, TRUE, NOW(), $2)
              ON CONFLICT (user_id) DO UPDATE SET notice_seen_at = NOW(), notice_version = $2
               WHERE rsi_collection_prefs.notice_version IS NULL OR rsi_collection_prefs.notice_version < $2`, [userId, RSI_NOTICE_VERSION]);
+        return (result.rowCount ?? 0) > 0;
     }
 
     /** 다시 모은다. 끈 적이 없으면 아무것도 바꾸지 않는다. */

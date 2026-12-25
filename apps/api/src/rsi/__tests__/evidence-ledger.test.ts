@@ -1,6 +1,7 @@
 /**
  * 증거 원장 — 꺼져 있으면 아무것도 하지 않고, 켜져 있어도 실패가 밖으로 나가지 않는지.
  */
+import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -43,6 +44,11 @@ describe('증거 원장', () => {
             expect(JSON.parse(params[0])).toHaveLength(2);
         });
 
+        it('사용자를 모르는 신호는 넣지 않는다', async () => {
+            expect(await appendEvidence([undefined, null, '', 'guest', 'anonymous', 'anon-1'].map((userId) => ({ ...event, userId })))).toBe(0);
+            expect(query).not.toHaveBeenCalled();
+        });
+
         it.each([
             ['DB 가 실패해도', () => { query.mockRejectedValue(new Error('no table')); return [event]; }],
             ['조립이 던져도', () => { throw new Error('bug'); }],
@@ -69,12 +75,34 @@ describe('증거 원장', () => {
         expect(hash({ scope: { type: 'agent', id: 'coder' } })).not.toBe(base);
     });
 
-    it('손님은 사용자 없이 남기고, 앞선 시각은 지금으로 고치고, 열쇠는 해시로만 남긴다', () => {
+    it('앞선 시각은 지금으로 고치고, 열쇠는 해시로만 남긴다', () => {
         const now = new Date('2026-12-25T00:00:00Z');
-        const row = toEvidenceRow({ ...event, userId: 'guest', ts: new Date('2030-01-01'), dedupeKey: 'chat:name@example.com', agentId: ' ' }, now);
-        expect(row).toMatchObject({ user_id: null, agent_id: null, ts: now.toISOString(), source: 'server' });
+        const row = toEvidenceRow({ ...event, ts: new Date('2030-01-01'), dedupeKey: 'chat:name@example.com', agentId: ' ' }, now);
+        expect(row).toMatchObject({ agent_id: null, ts: now.toISOString(), source: 'server' });
         expect(row.dedupe_key).toMatch(/^[0-9a-f]{64}$/);
         expect(toEvidenceRow({ ...event, ts: new Date(NaN) }, now).ts).toBe(now.toISOString());
         expect(toEvidenceRow({ ...event, taskRef: 'name@example.com' }).task_ref).toBe('<email>');
+    });
+
+    it('시작한 때를 함께 싣는다 — 모르거나 난 때보다 뒤면 난 때로 본다', () => {
+        const ts = new Date('2026-12-25T00:00:00Z');
+        const started = (startedAt?: Date) => toEvidenceRow({ ...event, ts, startedAt }).started_at;
+        expect(started(new Date('2026-12-24T23:00:00Z'))).toBe('2026-12-24T23:00:00.000Z');
+        expect([started(), started(new Date('2026-12-25T01:00:00Z'))]).toEqual([ts.toISOString(), ts.toISOString()]);
+    });
+
+    it('원본을 가리키는 번호는 UUID 면 그대로 남고, 그 밖의 글과 다른 칸은 전처럼 가려진다', () => {
+        // 첫 번호는 숫자 줄이 전화번호로 보인다
+        for (const id of ['ab010123-4567-4890-8abc-0123456789ab', ...Array.from({ length: 100_000 }, () => randomUUID())]) {
+            const row = toEvidenceRow({ ...event, taskRef: id, payload: { message_id: id } });
+            if (row.task_ref !== id || row.masked_payload.message_id !== id) throw new Error(`가려졌다: ${id}`);
+        }
+        const [phone, looksLikeOne] = ['010-1234-5678', 'aaaaa010-1234-5678-9abc-abcdefabcdef'];
+        const row = toEvidenceRow({ ...event, taskRef: `req ${phone}`, payload: { message_id: phone, tool: phone, note: looksLikeOne } });
+        expect([row.task_ref, row.masked_payload]).toEqual(['req <phone>', { message_id: '<phone>', tool: '<phone>', note: expect.stringContaining('<phone>') }]);
+        expect(toEvidenceRow({ ...event, taskRef: looksLikeOne }).task_ref).toBe(looksLikeOne);
+        // 번호를 품었을 뿐인 글은 번호가 아니다
+        const id = '0b0e7a52-9c1d-4e3f-8a6b-5c4d3e2f1a0b';
+        expect([`${phone} ${id}`, `${id} ${phone}`].map((taskRef) => toEvidenceRow({ ...event, taskRef }).task_ref)).toEqual([`<phone> ${id}`, `${id} <phone>`]);
     });
 });

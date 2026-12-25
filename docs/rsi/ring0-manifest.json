@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "0c052b7067915d9375b7f3b83ba3da14869780322638e8d36a2523e409b799bf",
+  "ring0Hash": "baf61777b0071a6c4a2281c8267b528bde299b33c30017ec1603139ffdbd9e8a",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -13,7 +13,7 @@
     },
     "apps/api/src/data/repositories/rsi-collection-repository.ts": {
       "role": "control",
-      "sha256": "a36c55b6c5a497ba412e4b35ddaa7cdd19f06a7c6542e5fa0f1bdf3a0f4f8c07"
+      "sha256": "f1428dbf99a5dc59d3528e3bd1a30438d581febad6ac41dca8adeb483ed53e90"
     },
     "apps/api/src/data/repositories/rsi-editor-repository.ts": {
       "role": "grader",
@@ -489,7 +489,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "26fb527e287ed7dbd60538278b656115a7d0b18226c8453adb1496680f591cb2"
+      "sha256": "52a210c435cf275230755f7831a533b50a4e7f5fe70673a5ad4304ff9f19d27d"
     }
   },
   "history": [
@@ -722,6 +722,11 @@
       "date": "2026-12-25",
       "reason": "신호 수집의 고지를 본 사용자의 신호만, 본 뒤에 난 것부터 모은다",
       "ring0Hash": "0c052b7067915d9375b7f3b83ba3da14869780322638e8d36a2523e409b799bf"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "사용자를 모르는 신호를 모으지 않고, 고지를 본 뒤에 시작한 일의 신호만 모은다",
+      "ring0Hash": "baf61777b0071a6c4a2281c8267b528bde299b33c30017ec1603139ffdbd9e8a"
     }
   ]
 }

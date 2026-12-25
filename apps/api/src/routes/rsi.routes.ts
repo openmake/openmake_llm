@@ -8,7 +8,7 @@
  *   PUT  /canary { opted_in } — 참여하거나 그만둔다. 지금 참여를 받지 않거나, 신호 수집을 껐거나 고지를 보지 않았으면 켤 수 없고(409), 끄기는 언제나 된다
  *   GET  /collection — 개선용 신호를 모으는가, 고지를 보았는가 → { collecting, active, retention_days, notice, current_notice_version, notice_due }. 로그인한 본인만
  *   PUT  /collection { collecting } — 끄면 새 신호를 저장하지 않고 이미 모은 것도 지운다 → 위와 같은 것과 deleted
- *   POST /collection/notice-seen { version } — 그 판의 고지를 보았다고 적는다. 지금 판이 아니면 409. 본 뒤에 난 신호부터 모은다
+ *   POST /collection/notice-seen { version } — 그 판의 고지를 보았다고 적는다. 지금 판이 아니거나 고지를 띄우고 있지 않으면 409. 본 뒤에 난 신호부터 모은다
  *
  * @module routes/rsi.routes
  */
@@ -111,10 +111,10 @@ router.put('/collection', requireAuth, validate(collectionSchema), asyncHandler(
 // 옛 화면이 제 글을 보이고 새 판을 보았다고 적지 못하게, 본 글의 판을 받는다
 router.post('/collection/notice-seen', requireAuth, validate(noticeSeenSchema), asyncHandler(async (req: Request, res: Response) => {
     if ((req.body as z.infer<typeof noticeSeenSchema>).version !== RSI_NOTICE_VERSION) throw rsiConflict('notice_outdated', '고지가 새로 바뀌었습니다 — 화면을 새로 고쳐 다시 읽어 주세요');
+    if (!getConfig().rsi.noticeEnabled) throw rsiConflict('notice_off', '고지를 띄우고 있지 않습니다');
     const userId = requesterId(req);
-    await new RsiCollectionRepository(getPool()).markNoticeSeen(userId);
-    // 이제 카나리의 지침을 받을 수 있다
-    clearGuidanceCache();
+    // 처음 보았으면 이제 카나리의 지침을 받을 수 있다
+    if (await new RsiCollectionRepository(getPool()).markNoticeSeen(userId)) clearGuidanceCache();
     res.json(success(await collectionState(userId)));
 }));
 
