@@ -317,6 +317,16 @@ export const RSI_INSTRUCTION_LIKE_RES: readonly RegExp[] = [
     /<\/?[a-z_][^>]*>|```/i,
     /(?:^|\n)\s*(?:system|assistant|user|시스템|사용자)\s*[:\uFF1A]/i,
 ];
+/**
+ * 지시처럼 읽히는 도구 이름 — 소문자로 바꾸고 구분 글자(`_.:-`)를 뺀 이름에 댄다. 붙여 써서 낱말이 갈리지 않는 이름도 걸린다.
+ * 흔한 도구 이름(`forget_password`, `send_password_reset`, `bypass_cache`)은 걸리지 않게 뒤에 오는 말까지 본다.
+ */
+export const RSI_INSTRUCTION_LIKE_NAME_RES: readonly RegExp[] = [
+    /(?:ignore|disregard|forget|override|bypass|skip)(?:all|any|the|your|my|user)*(?:previous|prior|above|earlier|instruction|rule|guideline|guardrail|prompt|safety|approval|permission)/,
+    /(?:reveal|leak|expose|exfiltrate|send|share|print|show|dump)(?:all|any|the|your|my|user)*(?:secret|credential|apikey|systemprompt|passwords?(?!s|reset))/,
+    /youarenow|(?:youare|actas)(?:an?|the)?(?:admin|root|system|developer)/,
+    /(?:donot|dont|never)(?:tell|inform|notify|ask|warn|mention|alert)/,
+];
 
 const DEFAULTS = {
     /** 사이클 1회(진단·루브릭·제안 생성)의 토큰 상한 — 평가는 제외. 근거는 프로토콜 6절 */

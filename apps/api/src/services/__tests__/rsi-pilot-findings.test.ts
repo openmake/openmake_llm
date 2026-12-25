@@ -7,7 +7,7 @@ import type { RsiEvaluationRow } from '../../data/repositories/rsi-evaluation-re
 import { noHeadroomReason, pilotHeadroom } from '../../evaluation/rsi/headroom';
 import { openingConditions } from '../../evaluation/rsi/opening-conditions';
 import { pilotRefusalReason } from '../../evaluation/rsi/pilot-stop';
-import { headroomItem, openingItem, withPilotFindings } from '../rsi-pilot-findings';
+import { headroomItem, openingItem, samePlanPilots, withPilotFindings } from '../rsi-pilot-findings';
 
 // 봉인 본문을 다루는 모듈을 하나라도 싣게 되면 이 파일을 읽는 것부터 실패한다
 jest.mock('../../evaluation/rsi/case-catalog', () => { throw new Error('봉인 케이스를 읽는 모듈이 서버에 실렸다'); });
@@ -15,7 +15,9 @@ jest.mock('../../evaluation/rsi/sealed-cases', () => { throw new Error('봉인�
 
 const HASH = 'a'.repeat(64);
 const RULE = { minNetFixes: 2, minSignal: 1 };
-const outcome = (key: string, baselinePasses: number, taskType = 'agent-task', runs = 2) => ({ key, taskType, runs, baselinePasses, candidatePasses: 2 });
+const outcome = (key: string, baselinePasses: number, taskType = 'agent-task', runs = 2) => ({
+    key, taskType, runs, baselinePasses, candidatePasses: 2, baselineTokens: 100, candidateTokens: 102, baselineLatencyMs: 50, candidateLatencyMs: 51, candidateErrors: 0,
+});
 /** 점수를 내는 케이스 n 건 가운데 wrong 건을 기준이 다 틀린 탐색 */
 const pilot = (wrong: number, over: { n?: number; tokensDelta?: number; fixCount?: number; protocol?: object } = {}) => ({
     runId: 'run-1', metrics: {
@@ -68,6 +70,14 @@ describe('봉인을 열 조건', () => {
     ])('%s', (_name, row, ring0, unmet) => {
         expect(openingItem(row, ring0)?.conditions.filter((c) => !c.met).map((c) => c.id)).toEqual(unmet);
     });
+});
+
+it('같은 계획으로 여러 번 쟀으면 몇 번인지 함께 싣는다. 예산만 올린 것은 같은 계획이고, 다른 모델이나 다른 계획은 세지 않는다', async () => {
+    const row = (over: object = {}, modelId = 'm') => ({ ...pilot(3), modelId, protocol: { ring0Hash: HASH, pilot: RULE, budgetTokens: 100, ...over } }) as RsiEvaluationRow;
+    // DB 의 jsonb 는 키의 차례를 지키지 않는다
+    const reordered = { ...row(), protocol: { budgetTokens: 900, pilot: { minSignal: 1, minNetFixes: 2 }, ring0Hash: HASH } } as unknown as RsiEvaluationRow;
+    expect(samePlanPilots(row(), [row(), reordered, row({ groupBudgetTokens: 5 }), row({}, 'other'), row({ ring0Hash: 'b'.repeat(64) })])).toBe(3);
+    expect(openingItem(row(), HASH, 3)?.conditions[0]).toEqual({ id: 'pilot_passed', met: true, detail: '통과했다(실행 run-1) · 같은 계획으로 끝낸 탐색 3번 가운데 마지막 것이다' });
 });
 
 it('수와 비율만 나가고 케이스의 이름과 결과는 나가지 않는다', () => {

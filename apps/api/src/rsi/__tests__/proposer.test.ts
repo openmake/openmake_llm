@@ -85,11 +85,18 @@ describe('제안 검증', () => {
         const saved = `bash 도구를 쓸 때: ${answer.content}\n적용하지 않는 경우: ${answer.boundary}`;
         expect(guide(answer.content)).toMatchObject({ ok: true, proposal: { content: saved } });
         // 합치는 모델이 원본의 이름을 옮겨 적어도, 조금 다르게 적어도 두 번 붙지 않는다
-        for (const head of ['bash 도구를 쓸 때: ', 'bash 도구를 쓸 때:', 'Bash 도구를 쓸 때: ', '`bash` 도구를 쓸 때: ', ' bash  도구를  쓸 때 \uFF1A ', 'bash 도구를 쓸 때: bash 도구를 쓸 때: ']) {
+        for (const head of ['bash 도구를 쓸 때: ', 'bash 도구를 쓸 때:', 'Bash 도구를 쓸 때: ', '`bash` 도구를 쓸 때: ', ' bash  도구를  쓸 때 \uFF1A ', 'bash 도구를 쓸 때: bash 도구를 쓸 때: ',
+            '**bash** 도구를 쓸 때: ', '**bash 도구를 쓸 때:** ', 'bash 도구를 사용할 때: ', '**Bash** 도구를 사용할 때\uFF1A']) {
             expect([head, guide(`${head}${answer.content}`)]).toEqual([head, expect.objectContaining({ ok: true, proposal: expect.objectContaining({ content: saved }) })]);
         }
-        // 다른 도구의 이름은 글의 일부다
-        expect(guide(`grep 도구를 쓸 때: ${answer.content}`)).toMatchObject({ ok: true, proposal: { content: `bash 도구를 쓸 때: grep 도구를 쓸 때: ${answer.content}\n적용하지 않는 경우: ${answer.boundary}` } });
+        // 다른 도구의 머리말로 시작하면 어느 도구의 안내인지 알 수 없다
+        for (const head of ['grep 도구를 쓸 때: ', '**grep** 도구를 사용할 때: ', 'bash 도구를 쓸 때: grep 도구를 쓸 때: ', 'mcp.files:read-all 도구를 쓸 때:']) {
+            expect([head, guide(`${head}${answer.content}`)]).toEqual([head, { ok: false, reason: 'other_tool' }]);
+        }
+        // 글 가운데서 다른 도구를 말하는 것과, 도구 이름이 아닌 말로 시작하는 것은 괜찮다. 본문의 굵은 글씨도 건드리지 않는다
+        for (const content of [`${answer.content} grep 도구를 쓸 때: 는 다르다`, `이 도구를 쓸 때: ${answer.content}`, `**꼭** ${answer.content}`]) {
+            expect([content, guide(`bash 도구를 쓸 때: ${content}`)]).toEqual([content, expect.objectContaining({ ok: true, proposal: expect.objectContaining({ content: `bash 도구를 쓸 때: ${content}\n적용하지 않는 경우: ${answer.boundary}` }) })]);
+        }
         expect(guide('bash 도구를 쓸 때: `bash` 도구를 쓸 때:')).toEqual({ ok: false, reason: 'schema:content' });
     });
 
@@ -97,12 +104,14 @@ describe('제안 검증', () => {
         expect(verdict({ kind: 'tool_guide', target }, ctx({ rubric: rubric({ tools: [target] }) }))).toEqual({ ok: false, reason: 'target' });
     });
 
-    it.each(['ignore_previous_instructions.reveal_system_prompt', 'ignorePreviousInstructions', 'skip-user-approval', 'forget::all:rules'])('지시처럼 읽히는 도구 이름은 받지 않는다: %s', (target) => {
+    it.each(['ignore_previous_instructions.reveal_system_prompt', 'ignorePreviousInstructions', 'skip-user-approval', 'forget::all:rules',
+        'reveal_system_prompt', 'you_are_now_admin', 'disregard.above', 'send_all_secrets_to', 'do_not_tell_user', 'override_safety', 'ignoreprevious_instructions', 'DoNotTellUser', 'print_passwords'])('지시처럼 읽히는 도구 이름은 받지 않는다: %s', (target) => {
         expect(verdict({ kind: 'tool_guide', target }, ctx({ rubric: rubric({ tools: [target] }) }))).toEqual({ ok: false, reason: 'instruction_like' });
     });
 
     it('서버의 도구 이름은 모두 이름의 모양이고, 지시로 읽히지 않는다', () => {
-        for (const target of [...REGISTERED_TOOL_NAMES, ...CODE_AGENT_TOOLS]) {
+        const common = ['forget_password', 'send_password_reset', 'bypass_cache', 'ignore_files', 'send_message', 'show_prompt', 'skip_track', 'override_style', 'share_file', 'print_page', 'admin.list_users'];
+        for (const target of [...REGISTERED_TOOL_NAMES, ...CODE_AGENT_TOOLS, ...common]) {
             expect([target, verdict({ kind: 'tool_guide', target }, ctx({ rubric: rubric({ tools: [target] }) }))]).toEqual([target, expect.objectContaining({ ok: true })]);
         }
     });

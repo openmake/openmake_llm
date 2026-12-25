@@ -6,6 +6,7 @@
  *
  * @module services/rsi-pilot-findings
  */
+import { isDeepStrictEqual } from 'util';
 import type { Pool } from 'pg';
 import { RSI_GATE, RSI_OPENING } from '../config/rsi-gate';
 import type { RsiEvaluationRow } from '../data/repositories/rsi-evaluation-repository';
@@ -37,12 +38,18 @@ export function headroomItem(pilot: Pick<PilotRow, 'caseResults' | 'protocol'>) 
     return h && { cases: h.cases, fixable_cases: h.fixableCases, baseline_accuracy: h.baselineAccuracy, needed_net_fixes: h.neededNetFixes, reason: noHeadroomReason(h) };
 }
 
+/** PURE: 이 탐색과 같은 계획으로 끝낸 탐색의 수(자신도 센다). 예산만 올려 다시 등록한 것은 실행기처럼 같은 계획으로 본다 */
+export function samePlanPilots(pilot: Pick<RsiEvaluationRow, 'modelId' | 'protocol'>, pilots: ReadonlyArray<Pick<RsiEvaluationRow, 'modelId' | 'protocol'>>): number {
+    const plan = (row: Pick<RsiEvaluationRow, 'protocol'>) => ({ ...row.protocol, budgetTokens: null, groupBudgetTokens: null });
+    return pilots.filter((p) => p.modelId === pilot.modelId && isDeepStrictEqual(plan(p), plan(pilot))).length;
+}
+
 /** PURE: 이 탐색으로 지금 봉인을 열 조건이 맞는가. 통과 기준을 등록하지 않은 기록이면 null */
-export function openingItem(pilot: PilotRow, ring0Hash: string | null) {
+export function openingItem(pilot: PilotRow, ring0Hash: string | null, finishedPilots = 1) {
     const rule = ruleOf(pilot);
     if (!rule) return null;
     return {
-        conditions: openingConditions({ pilot, pilotRefusal: pilotRefusalReason(pilot, rule), ring0Hash }).map(({ name, met, detail }) => ({ id: CONDITION_IDS[name], met, detail })),
+        conditions: openingConditions({ pilot, finishedPilots, pilotRefusal: pilotRefusalReason(pilot, rule), ring0Hash }).map(({ name, met, detail }) => ({ id: CONDITION_IDS[name], met, detail })),
         limits: { baseline_accuracy: RSI_OPENING.MAX_PILOT_BASELINE_ACCURACY, tokens_delta: RSI_GATE.MAX_TOKENS_DELTA, latency_delta: RSI_GATE.MAX_LATENCY_DELTA },
         /** 서버가 판정하지 못하는 조건 — 지금은 없다 */
         not_checked: [] as OpeningConditionId[],
@@ -60,7 +67,7 @@ export async function withPilotFindings<E extends { run_id: string; split: strin
     return evaluations.map((e) => {
         const pilot = e.split === 'pilot' ? pilots.find((p) => p.runId === e.run_id) : undefined;
         const headroom = pilot && headroomItem(pilot);
-        const opening = pilot && pilot === last ? openingItem(pilot, ring0Hash) : null;
+        const opening = pilot && pilot === last ? openingItem(pilot, ring0Hash, samePlanPilots(pilot, pilots)) : null;
         return { ...e, ...(headroom ? { headroom } : {}), ...(opening ? { opening } : {}) };
     });
 }

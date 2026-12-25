@@ -17,7 +17,7 @@ import type { ArmExecutor } from '../paired-runner';
 import type * as RunConditions from '../run-conditions';
 import { runReal } from '../run-rsi-evaluation';
 import { driftedHoldoutCases } from '../sealed-cases';
-import { createPlan, runHoldout, runPilot, type EvaluationDeps, type EvaluationPlan } from '../staged-evaluation';
+import { createPlan, inspectOpeningConditions, runHoldout, runPilot, type EvaluationDeps, type EvaluationPlan } from '../staged-evaluation';
 
 type AnyFunction = (...args: unknown[]) => unknown;
 
@@ -48,9 +48,11 @@ test('봉인 파일을 읽으면 이 시험의 감시에 걸린다', () => {
 
 describe('조건', () => {
     /** 기준이 runs 번 가운데 passes 번 맞힌 케이스들 */
-    const pilot = (over: { passes?: number[]; runs?: number; tokens?: number; latency?: number; ring0Hash?: string | null } = {}): NonNullable<OpeningEvidence['pilot']> => ({
+    const pilot = (over: { passes?: number[]; runs?: number; tokens?: number; latency?: number; ring0Hash?: string | null; cost?: object } = {}): NonNullable<OpeningEvidence['pilot']> => ({
         runId: 'r1', metrics: { tokensDelta: over.tokens ?? 0.05, latencyDelta: over.latency ?? 0.02 },
-        caseResults: (over.passes ?? [10, 20]).map((baselinePasses) => ({ taskType: 'agent-task', runs: over.runs ?? 20, baselinePasses })), protocol: { ring0Hash: over.ring0Hash === undefined ? 'ring-now' : over.ring0Hash },
+        caseResults: (over.passes ?? [10, 20]).map((baselinePasses) => ({
+            taskType: 'agent-task', runs: over.runs ?? 20, baselinePasses, baselineTokens: 100, candidateTokens: 105, baselineLatencyMs: 50, candidateLatencyMs: 51, candidateErrors: 0, ...over.cost,
+        })), protocol: { ring0Hash: over.ring0Hash === undefined ? 'ring-now' : over.ring0Hash },
     }) as unknown as NonNullable<OpeningEvidence['pilot']>;
     const refusal = (over: Parameters<typeof pilot>[0] = {}, evidence: Partial<OpeningEvidence> = {}): string | null =>
         openingConditionsRefusal(openingConditions({ pilot: pilot(over), pilotRefusal: null, ring0Hash: 'ring-now', ...evidence }));
@@ -72,6 +74,26 @@ describe('조건', () => {
         expect(text).toMatch(/4개 가운데 1개가 어긋나 봉인을 읽지 않고 멈춘다/);
         expect(text).toContain(`${name}: `);
         expect(text).toMatch(detail);
+    });
+
+    test.each([
+        ['기준 토큰이 0', { baselineTokens: 0 }, /토큰 모름\(.*지연 \+2\.0%/],
+        ['후보 토큰이 0', { candidateTokens: 0 }, /토큰 모름\(/],
+        ['기준 지연이 0', { baselineLatencyMs: 0 }, /토큰 \+0\.0%.*지연 모름\(/],
+        ['후보가 실패한 케이스뿐', { candidateErrors: 1 }, /토큰 모름\(.*지연 모름\(/],
+        ['비용을 적지 않은 기록', { baselineTokens: undefined, candidateTokens: undefined }, /토큰 모름\(/],
+    ])('비용을 잰 케이스가 없으면 0%% 로 읽지 않고 모르는 것으로 막는다: %s', (_name, cost, shown) => {
+        const text = refusal({ tokens: 0, cost });
+        expect(text).toMatch(/4개 가운데 1개가 어긋나/);
+        expect(text).toMatch(shown);
+    });
+
+    test('같은 계획으로 여러 번 쟀으면 몇 번 가운데 마지막 것인지 적는다. 횟수만으로 막지는 않는다', () => {
+        const first = (over: Partial<OpeningEvidence>) => openingConditions({ pilot: pilot(), pilotRefusal: null, ring0Hash: 'ring-now', ...over })[0];
+        expect(first({ finishedPilots: 1 })).toEqual({ name: '탐색 통과', met: true, detail: '통과했다(실행 r1)' });
+        expect(first({ finishedPilots: 3 })).toEqual({ name: '탐색 통과', met: true, detail: '통과했다(실행 r1) · 같은 계획으로 끝낸 탐색 3번 가운데 마지막 것이다' });
+        expect(first({ finishedPilots: 2, pilotRefusal: '통과하지 못했다' })).toMatchObject({ met: false, detail: '통과하지 못했다 · 같은 계획으로 끝낸 탐색 2번 가운데 마지막 것이다' });
+        expect(first({ finishedPilots: 0, pilot: undefined, pilotRefusal: '탐색이 없다' }).detail).toBe('탐색이 없다');
     });
 
     test('기준과 같은 값은 아래가 아니고, 잰 값을 모르면 맞는다고 하지 않는다', () => {
@@ -146,6 +168,14 @@ describe('봉인 단계', () => {
         expect(w.store.rows.map((r) => `${r.split} ${r.status}`)).toEqual(['pilot completed', 'sealed completed', 'anchor running']);
         jest.replaceProperty(RSI_OPENING as { MAX_PILOT_BASELINE_ACCURACY: number }, 'MAX_PILOT_BASELINE_ACCURACY', 0);
         expect((await runHoldout(candidate, plan, w.deps({ virtualCases }))).stages.map((s) => s.split)).toEqual(['anchor']);
+    });
+
+    test('탐색을 다시 재면 마지막 것으로 판정하고, 몇 번째인지 알린다. 앞의 통과를 골라 쓰지 않는다', async () => {
+        const { deps } = world();
+        await runPilot(candidate, plan, deps());
+        await runPilot(candidate, plan, deps({ execute: pilotRunner(0) }));
+        const conditions = await inspectOpeningConditions(candidate, plan, deps());
+        expect(conditions?.[0]).toMatchObject({ name: '탐색 통과', met: false, detail: expect.stringMatching(/같은 계획으로 끝낸 탐색 2번 가운데 마지막 것이다$/) });
     });
 
     test('탐색만 다른 모델로 재도 탐색을 마치면 조건이 나온다', async () => {

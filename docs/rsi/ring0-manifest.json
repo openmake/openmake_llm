@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "4750f87de633c55c49ac60fa86b9b12ea5c345bba088f48ec9b525f5506de874",
+  "ring0Hash": "b318c3754dd017c454ff84cc86c3592da442240912d91136d30016e9848fd833",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -324,7 +324,7 @@
     },
     "apps/api/src/evaluation/rsi/opening-conditions.ts": {
       "role": "grader",
-      "sha256": "0b4375bd9b6b1c80063c4cb3cb4e1df2aaf78f2d9595a4af8f66dad114ec0c7c"
+      "sha256": "ce30276454dde01deabdaca7be25abfa3119f49493f0786d4a74e88751e11b56"
     },
     "apps/api/src/evaluation/rsi/outcome-filter.ts": {
       "role": "grader",
@@ -445,7 +445,7 @@
     },
     "apps/api/src/evaluation/rsi/staged-evaluation.ts": {
       "role": "grader",
-      "sha256": "985ac9ed89c3d1a51017f909153d4c8e3682445282de4a164fa94a620e05000c"
+      "sha256": "f3ea5f5b8984a232997e409ab4af67b8e5a17f45db724f41b7014d9ded5b30c9"
     },
     "apps/api/src/evaluation/rsi/strict-answer.ts": {
       "role": "grader",
@@ -463,6 +463,10 @@
       "role": "grader",
       "sha256": "8f17fdaa80c460a5001b64fa8c82799c285fd4481e96300110a1f0488244844c"
     },
+    "apps/api/src/prompts/rsi-proposal.ts": {
+      "role": "gate",
+      "sha256": "16d454412d5d054e91194eac5c8fa0f724cabe2142c4943bc4334de5c1261b29"
+    },
     "apps/api/src/rsi/canary-rules.ts": {
       "role": "control",
       "sha256": "1737479ea2dbc524c5c36cd355379c1dc88d8542e1804d153462cc29fd3a989f"
@@ -470,6 +474,14 @@
     "apps/api/src/rsi/canary-watch.ts": {
       "role": "control",
       "sha256": "9fd08c034435dd9080aff64707c9a14e4fb9467888cffb074f8028c1548a05d6"
+    },
+    "apps/api/src/rsi/candidate-types.ts": {
+      "role": "gate",
+      "sha256": "d47fd9aa57216ba53be66ba0c267dc0b0424a0d66db7d74222076848da58fa9a"
+    },
+    "apps/api/src/rsi/critic.ts": {
+      "role": "gate",
+      "sha256": "6aaca1e33133bdbf24b60a7427b49531f118acd44d6b6cd8b39f2e2b93fb54a6"
     },
     "apps/api/src/rsi/expiry.ts": {
       "role": "control",
@@ -501,7 +513,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "accbb20a3ef786403607a592c9146ce36d21bca5e4d20962d538a6cbae04a095"
+      "sha256": "8b9bebd586ff717c17b135d4b0e5a13973880963a9611f8f1503deadb99d3728"
     }
   },
   "history": [
@@ -799,6 +811,11 @@
       "date": "2026-12-25",
       "reason": "탐색 통과 판정(stopReason·pilotStopReason)과 봉인을 열지 않는 이유의 글을 셈만 하는 pilot-stop.ts 로 글자 그대로 옮김 — 서버도 봉인 모듈을 싣지 않고 같은 판정을 쓴다(프로토콜 1.26). 규칙·수치·문구는 그대로",
       "ring0Hash": "4750f87de633c55c49ac60fa86b9b12ea5c345bba088f48ec9b525f5506de874"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "봉인을 열 조건: 비용을 잰 케이스가 없으면 모르는 것으로 막고, 같은 계획으로 끝낸 탐색의 수를 보임(프로토콜 1.26). 게이트의 겹침 셈(rsi/critic·candidate-types·prompts/rsi-proposal)을 고정 파일에 더함",
+      "ring0Hash": "b318c3754dd017c454ff84cc86c3592da442240912d91136d30016e9848fd833"
     }
   ]
 }

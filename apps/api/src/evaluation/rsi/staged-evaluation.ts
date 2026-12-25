@@ -334,10 +334,11 @@ const startedRow = (rows: readonly RsiEvaluationRow[], split: HoldoutSplit, plan
 /** 탐색 기록에서 정해지는 것 */
 function pilotState(rows: readonly RsiEvaluationRow[], plan: EvaluationPlan, running: PlannedModel): Pick<HoldoutState, 'pilot' | 'pilotRefusal' | 'conditions' | 'sealedBefore'> {
     const pilots = rows.filter((r) => r.split === 'pilot' && r.modelId === plan.pilot.model.id && r.status === 'completed');
-    const pilot = pilots.filter((r) => isSamePlan(r, plan)).at(-1);
+    const samePlan = pilots.filter((r) => isSamePlan(r, plan));
+    const pilot = samePlan.at(-1);
     const pilotRefusal = pilotRefusalReason(pilot, plan.pilot);
     const sealedBefore = startedRow(rows, 'sealed', plan, running);
-    return { pilot, pilotRefusal, sealedBefore, conditions: sealedBefore ? null : openingConditions({ pilot, pilotRefusal, lastPilot: pilots.at(-1), ring0Hash: plan.ring0Hash }) };
+    return { pilot, pilotRefusal, sealedBefore, conditions: sealedBefore ? null : openingConditions({ pilot, finishedPilots: samePlan.length, pilotRefusal, lastPilot: pilots.at(-1), ring0Hash: plan.ring0Hash }) };
 }
 
 /** 봉인을 열 조건만 본다 — 평가 기록만 읽는다. 봉인 파일도 원장도 읽지 않고, 아무것도 적지 않는다. 봉인을 이미 시작했으면 null */

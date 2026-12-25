@@ -20,7 +20,7 @@ import { RSI_CLIENT_GUIDANCE, RSI_CRITIC, RSI_PROPOSAL, RSI_TOOL_NAME_PATTERN } 
 import { RSI_UNSCOPED_IDS } from '../config/rsi-gate';
 import type { ProposableRubric, RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import type { FormatOption } from '../llm/types';
-import { getProposalMessages, withBoundary, withoutToolName, withToolName, type ProposalPromptInput } from '../prompts/rsi-proposal';
+import { getProposalMessages, startsWithToolHead, withBoundary, withoutToolName, withToolName, type ProposalPromptInput } from '../prompts/rsi-proposal';
 import { getSkillRuntime } from '../runtime-ports/skill-runtime';
 import { extractJson } from '../services/agent-spawn/output-schema';
 import { createLogger } from '../utils/logger';
@@ -109,8 +109,11 @@ export function validateProposal(raw: unknown, ctx: ProposalContext): ProposalVe
         if (!ctx.rubric.tools.includes(target) || !new RegExp(RSI_TOOL_NAME_PATTERN).test(target)) return no('target');
         // 이름은 프롬프트에 글로 실린다 — 밖에서 온 이름이 지시가 되지 않게
         if (instructionLikeName(target)) return no('instruction_like');
+        const guide = withoutToolName(parsed.data.content, target);
+        // 이름을 붙이면 "bash 도구를 쓸 때: grep 도구를 쓸 때: …" 가 된다 — 어느 도구의 안내인지 알 수 없다
+        if (startsWithToolHead(guide)) return no('other_tool');
         // 이름만 적고 할 일이 없는 글
-        if (withoutToolName(parsed.data.content, target).trim().length < RSI_PROPOSAL.FIELD_MIN_CHARS) return no('schema:content');
+        if (guide.trim().length < RSI_PROPOSAL.FIELD_MIN_CHARS) return no('schema:content');
     } else if (target !== '') return no('target');
 
     if (replaces !== '' && normalizeText(replaces) === normalizeText(parsed.data.content)) return no('no_change');
