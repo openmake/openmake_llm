@@ -19,7 +19,7 @@ import { asyncHandler } from '../utils/error-handler';
 import { createLogger } from '../utils/logger';
 import { getModelForRole } from '../config/model-roles';
 import { resolveLocalCapabilities } from '../config/model-defaults';
-import { getLocalModels, findLocalModel } from '../config/local-models';
+import { getLocalModels, findLocalModel, type LocalModelRole } from '../config/local-models';
 import { requireAuth, requireAdmin, optionalAuth } from '../auth';
 import { getModelHealthMonitor } from '../services/model-health-monitor';
 import { ExternalKeysRepository } from '../data/repositories/external-keys-repo';
@@ -62,6 +62,12 @@ router.get('/models', optionalAuth, asyncHandler(async (req: Request, res: Respo
         modelId: string;
         description: string;
         provider: string;
+        /** 서버 모델의 갈래 — 모델 배정 화면이 자리에 맞는 것만 보이는 데 쓴다. 외부 모델은 갈래를 몰라 없다 */
+        kind?: LocalModelRole;
+        /** 채팅에 쓸 수 있는가 — `chatOnly=1` 이 남기는 모델 */
+        chatCapable?: boolean;
+        /** 대화형 자리(역할·커스텀 에이전트)에 배정할 수 있는가 — `usableOnly=1` 이 남기는 모델 */
+        roleAssignable?: boolean;
         capabilities: {
             executionStrategy: 'single';
             thinking: 'off' | 'medium';
@@ -108,6 +114,7 @@ router.get('/models', optionalAuth, asyncHandler(async (req: Request, res: Respo
             modelId: buildFullModelId('local-llm', m.id),
             description: `${m.description}${ctxNote}`,
             provider: 'local-llm',
+            kind: m.role,
             capabilities: {
                 executionStrategy: 'single',
                 thinking: caps.thinking ? 'medium' : 'off',
@@ -209,11 +216,13 @@ router.get('/models', optionalAuth, asyncHandler(async (req: Request, res: Respo
     // (forRoleAssignment 는 usableOnly 의 하위호환 별칭)
     const usableOnly = req.query.usableOnly === '1' || req.query.forRoleAssignment === '1';
     const chatOnly = req.query.chatOnly === '1';
-    const outModels = usableOnly
-        ? models.filter((m) => isRoleAssignableModel({ modelId: m.modelId, name: m.name, capabilities: m.capabilities as { streaming?: boolean; toolCalling?: boolean; vision?: boolean } }))
-        : chatOnly
-            ? models.filter((m) => isChatCapableModel({ modelId: m.modelId, name: m.name }))
-            : models;
+    // 두 판정을 모델마다 함께 싣는다 — 화면이 목록을 한 번만 받아 셋(전체·채팅·역할)을 만들 수 있게.
+    const marked = models.map((m): ModelEntry => ({ ...m, chatCapable: isChatCapableModel(m), roleAssignable: isRoleAssignableModel(m) }));
+    const listed = marked.filter((m) => (usableOnly ? m.roleAssignable : !chatOnly || m.chatCapable));
+    // fields=basic — 고르는 화면이 쓰지 않는 필드를 뺀다(외부 키가 많으면 모델이 수백 개다). 기본 응답은 그대로다.
+    const outModels = req.query.fields === 'basic'
+        ? listed.map(({ description: _description, capabilities: _capabilities, pricing: _pricing, ...basic }) => basic)
+        : listed;
 
     res.json(success({
         defaultModel: buildFullModelId('local-llm', defaultChat),

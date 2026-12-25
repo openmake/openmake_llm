@@ -19,7 +19,19 @@ export const modelPaths = {
                     name: 'usableOnly',
                     in: 'query',
                     schema: { type: 'string', enum: ['1'] },
-                    description: '1 이면 역할 배정 가능(streaming+toolCalling) 모델만 반환'
+                    description: '1 이면 대화형 자리에 배정할 수 있는 모델(`roleAssignable`)만 — 채팅에 쓸 수 없는 것과 소형 모델을 뺀다'
+                },
+                {
+                    name: 'chatOnly',
+                    in: 'query',
+                    schema: { type: 'string', enum: ['1'] },
+                    description: '1 이면 채팅에 쓸 수 있는 모델(`chatCapable`)만. `usableOnly` 와 함께 주면 `usableOnly` 를 따른다'
+                },
+                {
+                    name: 'fields',
+                    in: 'query',
+                    schema: { type: 'string', enum: ['basic'] },
+                    description: '`basic` 이면 모델마다 `description`·`capabilities`·`pricing` 을 뺀다. 이 스키마로 해석하는 클라이언트는 쓰지 않는다(앞의 둘이 필수 필드다)'
                 }
             ],
             responses: {

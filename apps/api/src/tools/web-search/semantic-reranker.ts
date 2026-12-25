@@ -15,6 +15,8 @@ import { createLogger } from '../../utils/logger';
 import { recordCost } from '../../services/cost/cost-ledger-service';
 import { ledgerOwnerOfTarget } from '../../config/cost-kinds';
 import { resolveTextEmbed, embedTexts, logTextEmbedFailure, type TextEmbedTarget } from '../../services/orchestrator/text-embed';
+import { noteEmbedProblem } from '../../services/orchestrator/embed-health';
+import { QueueTimeoutError } from '../../services/orchestrator/http-call';
 import type { SearchResult } from './types';
 
 const logger = createLogger('RerankShadow');
@@ -29,13 +31,14 @@ const RERANK_TIMEOUT_MS = Number(process.env.SEARCH_RERANK_TIMEOUT_MS) || 2500;
 /**
  * 행위자 배정으로 해석해 한 번 임베딩한다. 재시도 없음.
  * 기한 하나가 해석(DB 조회·키 복호화)부터 임베딩까지 덮는다 — 지나면 공유 신호로 진행 중 요청이 끊기고(callJson) throw.
+ * 요청을 보낸 뒤 기한에 끊긴 것은 모델이 답하지 않은 것으로 남긴다(설정 화면). 해석이 기한을 다 썼거나 차례를 기다린 것은 남기지 않는다.
  */
 async function embedForRerank(texts: string[], costUserId: string | undefined): Promise<{ te: TextEmbedTarget; embs: number[][]; promptTokens?: number }> {
     const ac = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, rej) => {
         timer = setTimeout(() => {
-            const err = new Error(`리랭킹 임베딩 타임아웃(${RERANK_TIMEOUT_MS}ms)`);
+            const err = Object.assign(new Error(`리랭킹 임베딩 타임아웃(${RERANK_TIMEOUT_MS}ms)`), { name: 'TimeoutError' });
             ac.abort(err);
             rej(err);
         }, RERANK_TIMEOUT_MS);
@@ -45,7 +48,11 @@ async function embedForRerank(texts: string[], costUserId: string | undefined): 
         const te = await resolveTextEmbed(costUserId);
         ac.signal.throwIfAborted(); // 해석이 기한 뒤에 끝났으면 호출하지 않는다
         let promptTokens: number | undefined;
-        const embs = await embedTexts(te, texts, { timeoutMs: RERANK_TIMEOUT_MS, signal: ac.signal, onAnswered: (a) => { promptTokens = a.promptTokens; } });
+        const embs = await embedTexts(te, texts, { timeoutMs: RERANK_TIMEOUT_MS, signal: ac.signal, onAnswered: (a) => { promptTokens = a.promptTokens; } })
+            .catch((e: unknown) => {
+                if (ac.signal.aborted && (e as { name?: unknown } | null)?.name === 'TimeoutError' && !(e instanceof QueueTimeoutError)) noteEmbedProblem(te, { reason: 'timeout' });
+                throw e;
+            });
         return { te, embs, ...(promptTokens !== undefined ? { promptTokens } : {}) };
     })();
     work.catch(() => undefined); // 기한 초과 뒤의 늦은 실패는 race 가 이미 처리했다

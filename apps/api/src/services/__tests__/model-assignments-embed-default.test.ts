@@ -40,6 +40,10 @@ jest.mock('../../data/repositories/model-assignments-repo', () => ({
 
 import { buildAssignmentsResponse, putAssignment, deleteAssignment } from '../model-assignments-service';
 import { clearGlobalCapabilityCache } from '../orchestrator/capability-resolver';
+import { clearEmbedHealth, noteEmbedProblem } from '../orchestrator/embed-health';
+import { resolveTextEmbed } from '../orchestrator/text-embed';
+import { expectContract } from '../../__tests__/contracts/contract-validator';
+import { success } from '../../utils/api-response';
 import { CAPABILITY_DEFAULTS, GLOBAL_CAPABILITY_SCOPE } from '../../config/capabilities';
 
 const USER = 'u-fixture';
@@ -55,6 +59,7 @@ async function embedEffective(scope: 'user' | 'global') {
 
 beforeEach(() => {
     mockStore.clear();
+    clearEmbedHealth();
     clearGlobalCapabilityCache();
 });
 
@@ -66,10 +71,14 @@ describe('buildAssignmentsResponse — text.embed 실효 모델', () => {
         }
     });
 
-    it('전역 배정 → 개인 미배정 사용자는 상속(source global), 관리자는 actor-byok 표시', async () => {
+    it('전역 배정 → 개인 미배정 사용자는 상속(source global), 관리자는 외부 모델에만 actor-byok 표시', async () => {
         await putAssignment({ scope: GLOBAL_CAPABILITY_SCOPE, slotId: 'text.embed', admin: true, model: GLOBAL_EMBED });
-        expect(await embedEffective('user')).toEqual({ slot: 'text.embed', fullId: GLOBAL_EMBED, source: 'global' });
-        expect(await embedEffective('global')).toEqual({ slot: 'text.embed', fullId: GLOBAL_EMBED, source: 'global', keyPolicy: 'actor-byok' });
+        expect(await embedEffective('user')).toEqual({ slot: 'text.embed', fullId: GLOBAL_EMBED, source: 'global', status: expect.objectContaining({ state: 'unknown' }) });
+        expect(await embedEffective('global')).toEqual({ slot: 'text.embed', fullId: GLOBAL_EMBED, source: 'global' }); // 서버 모델은 사용자 키를 쓰지 않는다
+
+        mockStore.get(mockKey(GLOBAL_CAPABILITY_SCOPE, 'text.embed'))!.fullId = 'openrouter:fixture-embed';
+        clearGlobalCapabilityCache();
+        expect(await embedEffective('global')).toEqual({ slot: 'text.embed', fullId: 'openrouter:fixture-embed', source: 'global', keyPolicy: 'actor-byok' });
     });
 
     it('개인 배정은 전역보다 우선, 개인 삭제 → 전역 상속, 전역 삭제 → none (캐시 무효화 반영)', async () => {
@@ -83,6 +92,23 @@ describe('buildAssignmentsResponse — text.embed 실효 모델', () => {
         await deleteAssignment({ scope: GLOBAL_CAPABILITY_SCOPE, slotId: 'text.embed', admin: true });
         expect(await embedEffective('user')).toMatchObject({ fullId: null, source: 'none', code: 'CAPABILITY_UNASSIGNED' });
         expect(await embedEffective('global')).toMatchObject({ fullId: null, source: 'none', code: 'CAPABILITY_UNASSIGNED' });
+    });
+
+    it('그 사용자의 최근 상태는 개인 화면의 임베딩 항목에만 싣는다 — 관리자 전역·모델을 정하지 못한 항목·다른 슬롯에는 없다', async () => {
+        await putAssignment({ scope: USER, slotId: 'text.embed', admin: false, model: USER_EMBED });
+        noteEmbedProblem(await resolveTextEmbed(USER), { reason: 'forbidden' });
+        const data = await buildAssignmentsResponse({ scope: USER, resolutionUserId: USER });
+        expectContract('/api/users/me/model-assignments', 'get', '200', success(data));
+        const { effective } = data;
+        expect(effective.filter((e) => 'status' in e).map((e) => e.slot)).toEqual(['text.embed']);
+        expect(await embedEffective('user')).toMatchObject({ fullId: USER_EMBED, source: 'user', status: { state: 'blocked', reason: 'forbidden', until: null, fill: null, budget: null } });
+
+        await putAssignment({ scope: GLOBAL_CAPABILITY_SCOPE, slotId: 'text.embed', admin: true, model: GLOBAL_EMBED });
+        expect(await embedEffective('global')).not.toHaveProperty('status');
+        await deleteAssignment({ scope: USER, slotId: 'text.embed', admin: false }); // 다른 모델로 바뀌면 앞 모델의 막힘을 보이지 않는다
+        expect(await embedEffective('user')).toMatchObject({ fullId: GLOBAL_EMBED, status: { state: 'unknown' } });
+        await deleteAssignment({ scope: GLOBAL_CAPABILITY_SCOPE, slotId: 'text.embed', admin: true });
+        expect(await embedEffective('user')).not.toHaveProperty('status');
     });
 
     it('개인 배정만 있으면 전역 없이도 동작, 관리자 전역 조회는 개인 배정을 보지 않는다', async () => {

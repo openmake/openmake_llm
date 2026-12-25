@@ -17,12 +17,13 @@ import { describeRequestFailure, requestFailureText, type RequestFailure } from 
 import { toBcp47 } from "@/i18n/config";
 import { appendAnonSessionId } from "@/lib/anon-session";
 import { useAppStore } from "@/lib/store";
+import { useViewerKnown } from "@/lib/use-viewer-known";
 import { openChatSession } from "@/lib/open-chat-session";
 import { parseHistoryTotals, type HistoryTotals } from "@/lib/history-totals";
 import { notify } from "@/lib/toast";
 import { FolderRail, type FolderPatch, type HistoryFilter } from "@/components/history/folder-rail";
 import { SessionOrganizeDialog } from "@/components/history/session-organize-dialog";
-import { conversationMenuItems, useConversationActions } from "@/components/sidebar/conversation-actions";
+import { conversationMenuItems, useConversationActions, useConversationFolders } from "@/components/sidebar/conversation-actions";
 import { FolderColorDot } from "@/components/folder-color";
 import { folderColorOf } from "@/lib/constants/folder-colors";
 import { ConversationShareModal } from "@/components/chat/conversation-share-modal";
@@ -231,11 +232,13 @@ export default function HistoryPage() {
   // 시스템 관리자 모니터링 용도 (agent-tasks 페이지 토글과 동일 관용구).
   const isAdmin = auth.currentUser?.role === "admin";
   const myUserId = auth.currentUser?.id;
+  const viewerKnown = useViewerKnown();
   const [viewAll, setViewAll] = useState(false);
   // 폴더·태그(157) — 로그인 사용자 본인 목록에서만(전체 보기·게스트 제외)
   const canOrganize = !!auth.currentUser && !viewAll;
   const [folderCreating, setFolderCreating] = useState(false);
-  const [folders, setFolders] = useState<ConversationFolder[]>([]);
+  const myFolders = useConversationFolders();
+  const folders = (canOrganize && myFolders) || NO_FOLDERS;
   const [filter, setFilter] = useState<HistoryFilter>({});
   const [allTags, setAllTags] = useState<string[]>([]);
   const [organizing, setOrganizing] = useState<Session | null>(null);
@@ -263,17 +266,10 @@ export default function HistoryPage() {
     };
   }, [canOrganize, myUserId, reloadTick]);
 
-  const loadFolders = async () => {
-    try {
-      const r = await ApiClient.get<ApiSuccess<{ folders: ConversationFolder[] }>>("/api/chat/folders");
-      setFolders(r?.data?.folders ?? []);
-    } catch {
-      setFolders([]);
-    }
-  };
+  // 폴더 목록은 사이드바와 같은 캐시다 — 바꾼 뒤 이것 하나만 다시 읽으면 두 곳의 이름·색·개수가 함께 맞는다
+  const loadFolders = () => queryClient.invalidateQueries({ queryKey: ["chat-folders"] });
   useEffect(() => {
-    if (canOrganize) void loadFolders();
-    else { setFolders([]); setFilter({}); }
+    if (!canOrganize) setFilter({});
   }, [canOrganize]);
   // 명령 팔레트에서 고른 폴더(K1) — 본인 목록에서 그 폴더로 거른다(관리자 전체 보기면 본인 목록으로 돌아온다)
   const folderRequest = useAppStore((s) => s.historyFolderRequest);
@@ -287,16 +283,13 @@ export default function HistoryPage() {
     useAppStore.getState().requestHistoryFolder(null);
   }, [folderRequest, auth.currentUser, viewAll]);
 
-  // 폴더를 만들거나 고치면 사이드바 폴더 묶음(같은 폴더 캐시)도 다시 받는다 — 색 점이 두 곳에서 같게
   const createFolder = async (name: string, color: ConversationFolderColor | null) => {
     await ApiClient.post("/api/chat/folders", { name, ...(color ? { color } : {}) });
     await loadFolders();
-    void queryClient.invalidateQueries({ queryKey: ["chat-folders"] });
   };
   const renameFolder = async (id: string, patch: FolderPatch) => {
     await ApiClient.patch(`/api/chat/folders/${encodeURIComponent(id)}`, patch);
     await loadFolders();
-    void queryClient.invalidateQueries({ queryKey: ["chat-folders"] });
   };
   // 고정 · 풀기(227) — 사이드바 · 머리줄과 같은 동작(같은 PATCH · 같은 안내). 이 화면 목록은 먼저 바꾸고 실패하면 되돌린다
   const togglePin = async (s: Session) => {
@@ -375,6 +368,7 @@ export default function HistoryPage() {
   };
 
   useEffect(() => {
+    if (!viewerKnown) return; // 손님으로 한 번, 내 이름으로 또 한 번 받지 않게 로그인 확인을 기다린다
     let cancelled = false;
     (async () => {
       // 대화·에이전트 작업을 병렬 조회해 한 목록으로 합친다(B 방식 — 데이터 이동 없는 read-only 조합).
@@ -408,7 +402,7 @@ export default function HistoryPage() {
     // locale/t 변경 시 라벨 재매핑 위해 재조회, viewAll 토글·폴더/태그 필터 변경 시 범위 재조회,
     // 사용자 전환(토큰 복구 전 게스트 → 로그인) 시 게스트 빈 목록이 굳지 않게 재조회, 결과를 모르는 삭제 뒤 재조회(reloadTick)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, tChat, locale, viewAll, filter.folderId, filter.tag, myUserId, reloadTick]);
+  }, [t, tChat, locale, viewAll, filter.folderId, filter.tag, myUserId, viewerKnown, reloadTick]);
 
   // 본문 검색 — 서버 ?q= (제목+메시지 ILIKE). 제목 클라 필터에 매칭 세션 id 를 합류시키고,
   // 메인 목록(limit=100) 밖의 매칭 세션은 별도(searchExtras)로 목록에 병합한다.
@@ -750,3 +744,4 @@ export default function HistoryPage() {
 }
 
 const EMPTY_TAGS: string[] = [];
+const NO_FOLDERS: ConversationFolder[] = [];

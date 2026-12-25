@@ -91,7 +91,7 @@ summary() {
     local url
     url="$(env_value OMK_APP_URL)"
     add_todo "첫 로그인 후 관리자 비밀번호 변경 (초기 비밀번호는 .env 에 평문 저장)"
-    [[ "$LLM_MODE" == "dgx" ]] && add_todo "관리자 → 모델 배정 → text.embed = bge-m3 (Knowledge Space 사용에 필요)"
+    [[ "$LLM_MODE" == "dgx" ]] && add_todo "관리자 → 모델 배정 → 임베딩(text.embed) = bge-m3 — 배정하지 않으면 자기 임베딩 키가 없는 사용자는 문서 올리기·문서 검색을 쓸 수 없습니다"
     add_todo "(선택) 관리자 → 시스템 설정에서 검색 API 키 입력 — EXA·Tavily·Naver·Kakao 등, 서버마다 새로 발급"
     # 관측 에이전트는 openmake/monitor 소관이라 여기서 깔지 않는다(제출 키가 모니터 서버에 있어야 한다). 이미 있으면 안내하지 않는다.
     pm2 describe "openmake-monitor-agent-$(omk_env_name)" >/dev/null 2>&1 \

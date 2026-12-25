@@ -533,7 +533,8 @@ export const AGENT_TASK_LIMITS = {
     /** 도구 목록을 채우는 일의 프로세스 전체 동시 상한 — 하나가 임베딩 호출 하나씩만 보낸다(기본 2). */
     DYNAMIC_TOOLS_EMBED_FILL_CONCURRENCY: positiveInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_FILL_CONCURRENCY, 2),
     /** 사용자·모델마다 도구 목록을 채우는 데 하루에 쓸 호출 수(호출 하나가 도구 64개, 기본 40 = 2,560개). 모자란 것을 다 채울 만큼
-     *  남지 않았으면 키워드로 고른다 — 큰 목록, 서로 밀어내기, 바뀌는 설명으로 사용자의 비용이 끝없이 늘지 않게. */
+     *  남지 않았으면 키워드로 고른다 — 큰 목록, 서로 밀어내기, 바뀌는 설명으로 사용자의 비용이 끝없이 늘지 않게.
+     *  서버가 가진 모델(local-llm)에는 두지 않는다. */
     DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS: positiveInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS, 40),
     /** 기다리는 작업 없이 뒤에서 채울 때 호출 사이의 간격(ms, 기본 1000) — 같은 모델·키를 쓰는 다른 기능의 호출 한도를 다 쓰지 않게. */
     DYNAMIC_TOOLS_EMBED_FILL_GAP_MS: positiveInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_FILL_GAP_MS, 1000),

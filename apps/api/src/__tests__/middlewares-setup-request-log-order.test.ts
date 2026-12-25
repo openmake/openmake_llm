@@ -24,6 +24,8 @@ jest.mock('../middlewares/index', () => {
         },
     });
 });
+// 읽기를 따로 세는 리미터는 저장소 설정이 필요하다 — 여기서는 순서만 본다
+jest.mock('../middlewares/chat-read-limiter', () => ({ countChatReadsApart: (limiter: unknown) => limiter }));
 jest.mock('../config', () => ({ getConfig: () => ({ trustedProxies: [] }) }));
 
 import express from 'express';

@@ -98,10 +98,12 @@ export function fastPolling(limit: number): () => void {
 export async function mount(
   ui: ReactNode,
   routes: Routes = {},
-  { locale = 'ko', messages = ko as object, url = 'http://localhost/', beforeRender }: {
+  { locale = 'ko', messages = ko as object, url = 'http://localhost/', beforeRender, authResolved = true }: {
     locale?: string; messages?: object; url?: string;
     /** 첫 그리기 전에 창을 손본다(예: matchMedia — 화면 폭에 따라 다르게 그리는 요소) */
     beforeRender?: (window: JSDOM['window']) => void;
+    /** 로그인 확인이 끝났는가 — 실제로는 앱 틀(providers 의 AuthSync)이 끝낸다. 확인 전을 보는 시험만 false */
+    authResolved?: boolean;
   } = {},
 ): Promise<View> {
   let left = 0;
@@ -146,6 +148,8 @@ export async function mount(
   const byText = <T extends HTMLElement = HTMLButtonElement>(selector: string, text: string) =>
     [...doc.querySelectorAll<T>(selector)].find((el) => el.textContent?.trim() === text);
 
+  // 저장소는 여기서 읽는다 — 파일 머리에서 읽으면 localStorage 를 바꿔 끼우는 시험보다 먼저 굳는다
+  (await import('../../apps/web/lib/store')).useAppStore.setState({ authResolved, authWaitOver: false });
   beforeRender?.(dom.window);
   await act(async () => { root.render(wrap(ui)); });
   await settle();
