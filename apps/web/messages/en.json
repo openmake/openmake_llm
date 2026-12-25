@@ -1265,6 +1265,10 @@
     "outputsLabel": "{count} output(s)",
     "noSteps": "No step records.",
     "stepsLabel": "Steps ({count})",
+    "stepNames": {
+      "deliver_first": "Output files first",
+      "final_turn": "Wrapping up"
+    },
     "reject": "Reject",
     "approve": "Approve",
     "question": "The agent is asking",

@@ -1265,6 +1265,10 @@
     "outputsLabel": "산출물 {count}개",
     "noSteps": "스텝 기록이 없어요.",
     "stepsLabel": "실행 스텝 ({count})",
+    "stepNames": {
+      "deliver_first": "산출물부터 만들기",
+      "final_turn": "마무리"
+    },
     "reject": "거절",
     "approve": "승인",
     "question": "에이전트가 질문해요",

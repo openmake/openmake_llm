@@ -1265,6 +1265,10 @@
     "outputsLabel": "{count} Ausgabe(n)",
     "noSteps": "Keine Schrittaufzeichnungen.",
     "stepsLabel": "Schritte ({count})",
+    "stepNames": {
+      "deliver_first": "Zuerst Ergebnisdateien",
+      "final_turn": "Abschluss"
+    },
     "reject": "Ablehnen",
     "approve": "Freigeben",
     "question": "Der Agent fragt",

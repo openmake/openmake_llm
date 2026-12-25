@@ -1265,6 +1265,10 @@
     "outputsLabel": "{count} 个产出",
     "noSteps": "暂无步骤记录。",
     "stepsLabel": "执行步骤 ({count})",
+    "stepNames": {
+      "deliver_first": "先生成成果文件",
+      "final_turn": "收尾"
+    },
     "reject": "拒绝",
     "approve": "批准",
     "question": "智能体提问",
