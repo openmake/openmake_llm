@@ -347,6 +347,18 @@ describe('문서 파일을 달라는 말에는 동사가 없어도 위임 도구
         expect(needsTaskSandbox('백그라운드로 매출을 엑셀 파일로 만들어줘')).toBe(true);
         expect(needsTaskSandbox('파이썬 코드를 실행해줘')).toBe(true);
     });
+    it('형식 낱말과 달라는 말 사이의 조사·공백이 어떻게 놓여도 같게 판정하고, 공백이 아주 길어도 금방 끝난다', () => {
+        for (const between of ['', ' ', '   ', '를', '를 ', ' 를 ', '  를\t', '\u3000를\u3000', ' 좀 ', '를 좀 ', '  를  좀  빨리  ']) {
+            expect([between, needsTaskSandbox(`pdf${between}줘`), needsTaskSandbox(`pdf${between}네`)]).toEqual([between, true, false]);
+        }
+        needsTaskSandbox('pdf를 줘'); // 정규식을 처음 쓰는 시간은 재지 않는다
+        for (const lead of ['この資料をpdf', 'pdf 좀', 'pdf를', 'pdf를 좀']) for (const space of [' ', '\t', '\u3000']) {
+            const text = lead + space.repeat(60_000);
+            const started = performance.now();
+            expect([lead, needsTaskSandbox(text)]).toEqual([lead, false]);
+            expect([lead, space, performance.now() - started < 1_000]).toEqual([lead, space, true]);
+        }
+    });
 });
 
 it('따옴표가 많은 긴 글도 금방 판정한다', () => {
