@@ -103,7 +103,7 @@ describe('validateModelAssignment — 실호출 확인', () => {
 
     it('다른 오류는 그 사유를 그대로 알린다', async () => {
         streamChat.mockRejectedValue(new Error('404 model not found'));
-        expect(await validateModelAssignment('3', 'nvidia:gone')).toEqual({ message: expect.stringContaining('404 model not found'), details: { reason: 'MODEL_CALL_FAILED', provider: 'nvidia', keyOwner: 'user' } });
+        expect(await validateModelAssignment('3', 'nvidia:gone')).toEqual({ message: expect.stringContaining('404 model not found'), details: { reason: 'MODEL_CALL_FAILED', provider: 'nvidia', keyOwner: 'user', detail: '404 model not found' } });
     });
 
     it('게이트웨이 표시에 밀려 이유가 잘리지 않는다', async () => {

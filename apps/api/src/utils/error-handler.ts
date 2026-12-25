@@ -141,14 +141,13 @@ export function errorHandler(
     if (err instanceof QuotaExceededError) {
         logger.warn(`Quota exceeded: ${err.message}`, { path: req.path });
         res.set('Retry-After', String(err.retryAfterSeconds));
-        res.status(429).json(apiError(ErrorCodes.RATE_LIMITED, err.message, {
-            ...because('QUOTA_EXCEEDED'),
+        res.status(429).json(apiError(ErrorCodes.RATE_LIMITED, err.message, because('QUOTA_EXCEEDED', {
             quotaType: err.quotaType,
             used: err.used,
             limit: err.limit,
             retryAfter: err.retryAfterSeconds,
             ...(err.approvalRequestId ? { approvalRequestId: err.approvalRequestId } : {}),
-        }));
+        })));
         return;
     }
 

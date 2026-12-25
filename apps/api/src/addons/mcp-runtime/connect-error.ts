@@ -5,6 +5,7 @@
  *
  * @module mcp/connect-error
  */
+import type { McpConnectFailureDetails } from '@openmake/shared-types';
 import {
     MCP_CONNECT_ERROR_RULES,
     MCP_CONNECT_ERROR_MAX_CHARS,
@@ -55,10 +56,17 @@ export interface ClassifiedConnectError {
     message: string;
 }
 
+/** 로그인이 필요한데 상대가 아무 글도 주지 않았을 때 우리가 적는 글 */
+const AUTH_REQUIRED_TEXT = 'OAuth 로그인이 필요합니다';
+
+/** 화면이 제 언어의 글에 끼울 값 — 우리가 적은 한국어 글은 상대의 글이 아니라 싣지 않는다 */
+const failureDetails = ({ code, message }: ClassifiedConnectError): McpConnectFailureDetails =>
+    ({ connectCode: code, ...(message && message !== AUTH_REQUIRED_TEXT ? { detail: message } : {}) });
+
 /** 서버에 연결하지 못했다 — 상대가 준 상태 코드(401 등)와 본문은 우리 응답이 되지 않는다 */
 class McpConnectError extends AppError {
     constructor(readonly failure: ClassifiedConnectError, readonly cause: unknown) {
-        super(`MCP 서버에 연결하지 못했습니다 — ${failure.message}`, UPSTREAM_FAILED_STATUS, true, 'MCP_CONNECT_FAILED');
+        super(`MCP 서버에 연결하지 못했습니다 — ${failure.message}`, UPSTREAM_FAILED_STATUS, true, 'MCP_CONNECT_FAILED', failureDetails(failure));
         this.name = 'McpConnectError';
     }
 }
@@ -90,7 +98,7 @@ export function classifyConnectError(error: unknown, { remote = true }: { remote
     // SDK 의 UnauthorizedError 는 메시지가 빈 문자열일 수 있다(authProvider 가 REDIRECT 를 돌려준 경우)
     // — 패턴표로는 못 잡으므로 이름으로 먼저 본다.
     if (remote && error instanceof Error && error.name === 'UnauthorizedError') {
-        return { code: 'auth_required', message: (raw || 'OAuth 로그인이 필요합니다').slice(0, MCP_CONNECT_ERROR_MAX_CHARS) };
+        return { code: 'auth_required', message: (raw || AUTH_REQUIRED_TEXT).slice(0, MCP_CONNECT_ERROR_MAX_CHARS) };
     }
     const message = raw.slice(0, MCP_CONNECT_ERROR_MAX_CHARS);
     const mark = raw.indexOf(STDERR_MARK);

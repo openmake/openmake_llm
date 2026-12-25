@@ -96,34 +96,40 @@ export const TOOL_RESULT_TRUNCATION = {
  */
 export const FILE_VIEW_MAX_CHARS = parseInt(process.env.AGENT_TASK_FILE_VIEW_MAX_CHARS || '', 10) || Math.max(1000, MAX_TOOL_RESULT_CHARS - 500);
 
+/** 0 이상의 수가 아니면(글자·음수) 기본값 — NaN 이나 음수가 LIMIT 으로 가면 조회가 DB 오류로 끝난다 */
+function countOr(raw: string | undefined, fallback: number): number {
+    const n = parseInt(raw ?? '', 10);
+    return n >= 0 ? n : fallback;
+}
+
 /** 대화 조회 limit (conversation-sessions / conversation-messages). */
 export const CONVERSATION_LIMITS = {
     /** getSession() 단일 세션 상세의 메시지 로드 상한 */
-    SESSION_DETAIL_MESSAGES: parseInt(process.env.CONVERSATION_SESSION_DETAIL_MESSAGES || '500', 10),
+    SESSION_DETAIL_MESSAGES: countOr(process.env.CONVERSATION_SESSION_DETAIL_MESSAGES, 500),
     /** 세션 목록 기본 조회 수 (user/anon) */
-    SESSION_LIST_DEFAULT: parseInt(process.env.CONVERSATION_SESSION_LIST_DEFAULT || '50', 10),
+    SESSION_LIST_DEFAULT: countOr(process.env.CONVERSATION_SESSION_LIST_DEFAULT, 50),
     /** 대화 목록·검색의 limit 상한 — 한 대화마다 메시지를 LIST_MESSAGES_PER_SESSION 개까지 함께 읽는다. 웹이 쓰는 가장 큰 값은 100(대화 기록) */
-    SESSION_LIST_MAX: parseInt(process.env.CONVERSATION_SESSION_LIST_MAX || '200', 10),
+    SESSION_LIST_MAX: countOr(process.env.CONVERSATION_SESSION_LIST_MAX, 200),
     /** getMessages() 기본 조회 수 */
-    MESSAGES_DEFAULT: parseInt(process.env.CONVERSATION_MESSAGES_DEFAULT || '200', 10),
+    MESSAGES_DEFAULT: countOr(process.env.CONVERSATION_MESSAGES_DEFAULT, 200),
     /** getMessages() 최대 조회 상한(cap) */
-    MESSAGES_MAX: parseInt(process.env.CONVERSATION_MESSAGES_MAX || '1000', 10),
+    MESSAGES_MAX: countOr(process.env.CONVERSATION_MESSAGES_MAX, 1000),
     /** 목록 view 에서 세션당 로드할 최근 메시지 수 (대용량 사용자 메모리 spike 방지) */
-    LIST_MESSAGES_PER_SESSION: parseInt(process.env.CONVERSATION_LIST_MESSAGES_PER_SESSION || '50', 10),
+    LIST_MESSAGES_PER_SESSION: countOr(process.env.CONVERSATION_LIST_MESSAGES_PER_SESSION, 50),
     /** getAllSessions() 전체 세션 목록 기본 조회 수 */
-    SESSION_LIST_ALL_DEFAULT: parseInt(process.env.CONVERSATION_SESSION_LIST_ALL_DEFAULT || '100', 10),
+    SESSION_LIST_ALL_DEFAULT: countOr(process.env.CONVERSATION_SESSION_LIST_ALL_DEFAULT, 100),
     /** 본문 검색 발췌(snippet)의 매칭 지점 전후 문자 수 */
-    SEARCH_SNIPPET_RADIUS: parseInt(process.env.CONVERSATION_SEARCH_SNIPPET_RADIUS || '60', 10),
+    SEARCH_SNIPPET_RADIUS: countOr(process.env.CONVERSATION_SEARCH_SNIPPET_RADIUS, 60),
     /** 대화 폴더·태그(F19.5, 157) — 사용자당 폴더 수·세션당 태그 수·길이 상한 */
-    MAX_FOLDERS_PER_USER: parseInt(process.env.CONVERSATION_MAX_FOLDERS_PER_USER || '50', 10),
-    MAX_TAGS_PER_SESSION: parseInt(process.env.CONVERSATION_MAX_TAGS_PER_SESSION || '8', 10),
+    MAX_FOLDERS_PER_USER: countOr(process.env.CONVERSATION_MAX_FOLDERS_PER_USER, 50),
+    MAX_TAGS_PER_SESSION: countOr(process.env.CONVERSATION_MAX_TAGS_PER_SESSION, 8),
     TAG_MAX_CHARS: 32,
     FOLDER_NAME_MAX_CHARS: 64,
     /**
      * 사용자당 고정 대화 수(227) — 넘으면 409 PIN_LIMIT. 목록은 고정 대화를 먼저 골라 담으므로(getSessionsByUserId)
      * 목록 기본 조회 수(SESSION_LIST_DEFAULT · 웹 사이드바 기본 50)보다 작아야 고정 대화가 목록에서 빠지지 않는다.
      */
-    MAX_PINNED_PER_USER: parseInt(process.env.CONVERSATION_MAX_PINNED_PER_USER || '10', 10),
+    MAX_PINNED_PER_USER: countOr(process.env.CONVERSATION_MAX_PINNED_PER_USER, 10),
 } as const;
 
 // ============================================

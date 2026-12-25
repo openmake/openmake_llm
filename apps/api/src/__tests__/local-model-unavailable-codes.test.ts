@@ -12,7 +12,7 @@ jest.mock('../config/model-profiles', () => ({
     licenseBlockReason: (id: string) => (id === 'nc' ? licenseText : null),
 }));
 
-import { localModelUnavailableCode } from '../config/local-model-unavailable';
+import { localModelUnavailableCode, markUnavailable, NOT_SERVED_REASON } from '../config/local-model-unavailable';
 import { findLocalModel, getLocalModels, probeLocalModelAvailability, reprobeSingleModel } from '../config/local-models';
 import { tryFallbackAfterFailure } from '../providers/local-llm-fallback';
 
@@ -50,8 +50,45 @@ test('돌다가 내려간 모델은 unreachable 이고, 답하면 코드가 지�
     expect(codes()).toEqual({ off: 'disabled', nc: 'license', gone: 'not_served' });
 });
 
-test('늦게 끝난 재확인이 실패해도, 그사이 되살아난 모델을 내리지 않는다', async () => {
-    down = new Set(['down']);
-    await reprobeSingleModel('down', 'http://test', 'k');
-    expect(findLocalModel('down')?.available).toBe(true);
+describe('늦게 끝난 재확인 — 재는 사이 다른 확인이 새로 판정했으면 손대지 않는다', () => {
+    /** ok 를 런타임이 내린 상태로 두고, 재확인의 응답을 붙잡아 둔 사이 meanwhile 을 돌린 뒤 놓아준다 */
+    async function lateReprobe(answers: 'up' | 'down', meanwhile: () => Promise<unknown> | void) {
+        down = new Set(['down']);
+        await probe();
+        markUnavailable(findLocalModel('ok')!, 'unreachable', 'runtime: UPSTREAM_ERROR');
+        const probing = global.fetch;
+        let release!: () => void;
+        const held = new Promise<void>((r) => { release = r; });
+        global.fetch = (async () => { await held; return new Response('{}', { status: answers === 'up' ? 200 : 503 }); }) as typeof fetch;
+        const late = reprobeSingleModel('ok', 'http://late', 'k');
+        global.fetch = probing;
+        await meanwhile();
+        release();
+        await late;
+        const { available, unavailableReason, unavailableCode } = findLocalModel('ok')!;
+        return { available, unavailableReason, unavailableCode };
+    }
+
+    it.each(['up', 'down'] as const)('그사이 아무 일도 없었으면 결과를 적는다 — %s', async (answers) => {
+        expect(await lateReprobe(answers, () => undefined)).toEqual(answers === 'up'
+            ? { available: true, unavailableReason: undefined, unavailableCode: undefined }
+            : { available: false, unavailableReason: expect.stringMatching(/^runtime: .*503/), unavailableCode: 'unreachable' });
+    });
+
+    it('실패해도, 그사이 되살아난 모델을 내리지 않는다', async () => {
+        expect(await lateReprobe('down', probe)).toEqual({ available: true, unavailableReason: undefined, unavailableCode: undefined });
+    });
+
+    it.each([['up', 'license', 'license: X'], ['down', 'license', 'license: X'], ['up', 'not_served', NOT_SERVED_REASON], ['down', 'not_served', NOT_SERVED_REASON]] as const)(
+        '%s 로 끝나도, 그사이 내려진 판정(%s)을 덮지 않는다', async (answers, code, reason) => {
+            expect(await lateReprobe(answers, () => markUnavailable(findLocalModel('ok')!, code, reason))).toEqual({ available: false, unavailableReason: reason, unavailableCode: code });
+        });
+});
+
+test('JSON 으로 끄면서 사유를 적은 모델 — 첫 확인 전에는 disabled, 그 뒤에는 다시 재서 답하면 켠다(.env.example)', async () => {
+    const entry = { available: false, unavailableReason: '점검 중' };
+    expect(localModelUnavailableCode(entry)).toBe('disabled');
+    Object.assign(findLocalModel('ok')!, entry, { unavailableCode: undefined });
+    await probe();
+    expect(findLocalModel('ok')).toMatchObject({ available: true, unavailableReason: undefined });
 });

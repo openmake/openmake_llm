@@ -42,7 +42,7 @@ export type ApiErrorReason =
   /** 하루 채팅 횟수(`limit`)를 다 썼다 — `retryAfter` 초 뒤에 풀린다 */
   | "DAILY_CHAT_LIMIT"
   | "SKILL_MONTHLY_LIMIT"
-  /** 토큰이나 비용 한도를 다 썼다 — 어느 한도인지는 `quotaType` */
+  /** 토큰이나 비용 한도를 다 썼다 — 어느 한도인지는 `quotaType`, 쓴 양은 `used`, 한도는 `limit` */
   | "QUOTA_EXCEEDED"
   /** 만들 수 있는 API 키의 수를 다 썼다 */
   | "API_KEY_LIMIT"
@@ -61,13 +61,34 @@ export interface InvalidField {
   maximum?: number;
 }
 
+/** 다 쓴 한도 — `cost_monthly`·`org_cost_monthly` 의 `used`·`limit` 은 USD 의 백만분의 1, 나머지는 토큰이다. `both` 는 시간·주 한도를 모두 넘은 것 */
+export type QuotaLimitType = "hourly" | "weekly" | "both" | "org_monthly" | "cost_monthly" | "org_cost_monthly";
+
 export interface ApiErrorReasonDetails {
   reason: ApiErrorReason;
   /** 다시 해 볼 수 있을 때까지 남은 초 */
   retryAfter?: number;
   limit?: number;
+  quotaType?: QuotaLimitType;
+  used?: number;
+  /** 한도를 늘려 달라는 승인 요청을 대신 올렸으면 그 id */
+  approvalRequestId?: string;
   rules?: PasswordRule[];
   minLength?: number;
   minAge?: number;
   fields?: InvalidField[];
+}
+
+/** `MCP_CONNECT_FAILED`(MCP 서버에 연결하지 못함)의 `error.details` */
+export interface McpConnectFailureDetails {
+  /** 원인의 갈래(`auth_required`, `timeout`, `process_exited` 등) — MCP 서버 목록의 연결 오류 코드와 같다 */
+  connectCode: string;
+  /** 상대가 준 글(`error.message` 에 든 것과 같다). 준 것이 없으면 생략 */
+  detail?: string;
+}
+
+/** `MCP_CATALOG_INVALID`(카탈로그에 넣을 내용이 형식에 맞지 않음)의 `error.details` */
+export interface McpCatalogInvalidDetails {
+  /** 어느 값이 어떻게 틀렸는지 — 검증기의 글 */
+  detail: string;
 }

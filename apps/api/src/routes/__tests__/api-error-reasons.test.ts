@@ -14,7 +14,8 @@ import { AuthorizationError, errorHandler } from '../../utils/error-handler';
 import { QuotaExceededError } from '../../errors/quota-exceeded.error';
 import { assertCanAccess } from '../../security/authorize';
 import { createAdvancedRateLimiter } from '../../middlewares/rate-limiters';
-import { apiKeyRateLimiter } from '../../middlewares/api-key-limiter';
+import { apiKeyRateLimiter, apiKeyTPMLimiter } from '../../middlewares/api-key-limiter';
+import { recordTokenUsage } from '../../middlewares/rate-limit-headers';
 import { chatRateLimiter } from '../../middlewares/chat-rate-limiter';
 import { retryAfterOf } from '../../middlewares/retry-after';
 import { validate } from '../../middlewares/validation';
@@ -40,21 +41,29 @@ describe('되풀이 문장 — 어느 자리에서 쓰든 코드가 함께 간�
         .filter((f) => f.endsWith('.ts') && !f.includes('__tests__') && !f.endsWith('.test.ts') && !f.startsWith('swagger'))
         .flatMap((f) => fs.readFileSync(path.join(SRC, f), 'utf8').split('\n').map((line, i) => ({ at: `${f}:${i + 1}`, line })));
 
+    /** 이 문장으로 시작하는 문자열이 있는 줄인가 — 따옴표 셋을 모두 본다. 주석은 빼고 */
+    const opens = (line: string, sentence: string) => ["'", '"', '`'].some((q) => line.includes(q + sentence)) && !/^\s*(\*|\/\*|\/\/)/.test(line);
+
+    it('훑는 도구 자체 — 따옴표를 바꿔 적어도 찾고, 주석은 지나친다', () => {
+        for (const line of ["f('조직을 x')", 'f("조직을 x")', 'f(`조직을 x`)']) expect(opens(line, '조직을')).toBe(true);
+        for (const line of [" * '조직을 x'", "// '조직을 x'", "f('이 조직을 x')"]) expect(opens(line, '조직을')).toBe(false);
+    });
+
     it.each<[string, ApiErrorReason, number]>([
-        ["'인증이 필요합니다", 'AUTH_REQUIRED', 5],
-        ["'대기 중인 승인 요청을 찾을 수 없습니다", 'APPROVAL_NOT_FOUND', 9],
-        ["'조직을 찾을 수 없습니다", 'ORGANIZATION_NOT_FOUND', 8],
-        ["'이미 실행 중(또는 대기", 'TASK_ALREADY_RUNNING', 6],
-        ["'리서치 세션을 찾을 수 없습니다", 'RESEARCH_SESSION_NOT_FOUND', 7],
-        ["'이미 실행 중인 리서치", 'RESEARCH_ALREADY_RUNNING', 1],
+        ['인증이 필요합니다', 'AUTH_REQUIRED', 5],
+        ['대기 중인 승인 요청을 찾을 수 없습니다', 'APPROVAL_NOT_FOUND', 9],
+        ['조직을 찾을 수 없습니다', 'ORGANIZATION_NOT_FOUND', 8],
+        ['이미 실행 중(또는 대기', 'TASK_ALREADY_RUNNING', 6],
+        ['리서치 세션을 찾을 수 없습니다', 'RESEARCH_SESSION_NOT_FOUND', 7],
+        ['이미 실행 중인 리서치', 'RESEARCH_ALREADY_RUNNING', 1],
     ])('%s…', (sentence, reason, atLeast) => {
-        const used = lines.filter(({ line }) => line.includes(sentence) && !/^\s*(\*|\/\/)/.test(line));
+        const used = lines.filter(({ line }) => opens(line, sentence));
         expect(used.length).toBeGreaterThanOrEqual(atLeast);
         expect(used.filter(({ line }) => !line.includes(`because('${reason}')`)).map(({ at }) => at)).toEqual([]);
     });
 
     it("권한 없음 — 기본 문구를 손으로 적은 자리가 없다(도우미가 코드를 붙인다)", () => {
-        expect(lines.filter(({ line }) => /(?:forbidden|AuthorizationError)\('권한이 없습니다'\)/.test(line)).map(({ at }) => at)).toEqual([]);
+        expect(lines.filter(({ line }) => /(?:forbidden|AuthorizationError)\((['"`])권한이 없습니다\1\)/.test(line)).map(({ at }) => at)).toEqual([]);
     });
 });
 
@@ -111,6 +120,12 @@ describe('입력 검증', () => {
 });
 
 describe('429', () => {
+    /** 시계를 그 시각으로 두고 한 번 부른다 */
+    const at = async (now: number, app: express.Express) => {
+        const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+        try { return await request(app).get('/'); } finally { clock.mockRestore(); }
+    };
+
     it('공용 리미터 — 헤더와 같은 남은 초', async () => {
         const app = serve(createAdvancedRateLimiter({ name: 'reason-test', windowMs: 60_000, ipLimit: 1, message: '요청이 너무 많습니다.' }, async () => null));
         expect((await request(app).get('/')).status).toBe(200);
@@ -121,12 +136,27 @@ describe('429', () => {
         expect(res.body.error).toEqual({ code: 'RATE_LIMITED', message: '요청이 너무 많습니다.', details: { reason: 'TOO_MANY_REQUESTS', retryAfter } });
     });
 
-    it('API 키 — 전부터 있던 retry_after_seconds 도 그대로', async () => {
+    it('API 키의 요청 수 — 본문의 두 값이 헤더의 남은 초와 같다', async () => {
         const app = serve((req, _res, next) => { Object.assign(req, { apiKeyId: 'k1' }); next(); }, apiKeyRateLimiter);
         await request(app).get('/');
-        const res = await request(app).get('/');
+        // 창이 절반쯤 지난 뒤 — 창 전체(60초)가 아니라 남은 초를 말한다
+        const res = await at(Date.now() + 25_000, app);
         expect(res.status).toBe(429);
-        expect(res.body.error.details).toEqual({ reason: 'TOO_MANY_REQUESTS', retryAfter: 60, retry_after_seconds: 60, documentation_url: '/developer#rate-limits' });
+        const retryAfter = Number(res.headers['retry-after']);
+        expect(retryAfter).toBeGreaterThan(30);
+        expect(retryAfter).toBeLessThanOrEqual(35);
+        expect(res.body.error.details).toEqual({ reason: 'TOO_MANY_REQUESTS', retryAfter, retry_after_seconds: retryAfter, documentation_url: '/developer#rate-limits' });
+    });
+
+    it('API 키의 토큰 수 — 창이 넘어갈 때까지 남은 초를 헤더와 본문에 같이 싣는다', async () => {
+        const start = Date.now();
+        recordTokenUsage('k-tpm', 10);
+        const app = serve((req, _res, next) => { Object.assign(req, { apiKeyId: 'k-tpm', apiKeyRecord: {} }); next(); }, apiKeyTPMLimiter);
+        const res = await at(start + 45_000, app);
+        expect(res.status).toBe(429);
+        const retryAfter = Number(res.headers['retry-after']);
+        expect([15, 16]).toContain(retryAfter);
+        expect(res.body.error.details).toMatchObject({ reason: 'TOO_MANY_REQUESTS', retryAfter, retry_after_seconds: retryAfter, limit: 10 });
     });
 
     it('하루 채팅 한도 — 없던 error.code 가 생기고 전부터 있던 값은 그대로', async () => {
@@ -139,12 +169,9 @@ describe('429', () => {
         expect(res.body.error).toEqual({ code: 'RATE_LIMITED', message: '일일 채팅 제한을 초과했습니다', limit, retryAfterSeconds, details: { reason: 'DAILY_CHAT_LIMIT', limit, retryAfter: retryAfterSeconds } });
     });
 
-    it('라이브러리 리미터의 남은 초 — 창의 끝을 모르면 지어내지 않는다', () => {
-        const now = Date.UTC(2026, 0, 1);
-        const at = (resetTime: unknown) => retryAfterOf({ rateLimit: { resetTime } } as unknown as Request, now);
-        expect(at(new Date(now + 1_500))).toEqual({ retryAfter: 2 });
-        expect(at(new Date(now - 5_000))).toEqual({ retryAfter: 1 });
-        expect(at(undefined)).toEqual({});
-        expect(retryAfterOf({} as Request, now)).toEqual({});
+    it('라이브러리 리미터의 남은 초 — 헤더를 그대로 읽고, 헤더가 없으면 지어내지 않는다', () => {
+        const read = (header?: string | number) => retryAfterOf({ getHeader: () => header });
+        expect([read('12'), read(0), read('0')]).toEqual([{ retryAfter: 12 }, { retryAfter: 0 }, { retryAfter: 0 }]);
+        expect([read(undefined), read(''), read('Wed, 21 Oct 2026 07:28:00 GMT')]).toEqual([{}, {}, {}]);
     });
 });

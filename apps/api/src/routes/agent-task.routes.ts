@@ -25,7 +25,7 @@ import { storedApprovalPolicy } from '../services/agent-task/approval-policy-res
 import { storedThinkingLevel } from '../services/agent-task/thinking-level-restore';
 import { Router, Request, Response } from 'express';
 import { createLogger } from '../utils/logger';
-import { because, success, badRequest, conflict } from '../utils/api-response';
+import { because, success, badRequest, conflict, rateLimited } from '../utils/api-response';
 import { asyncHandler } from '../utils/error-handler';
 import { requireAuthOrApiKeyScope } from '../middlewares/api-key-auth';
 import { agentTaskRouteScope } from '../config/api-key-scopes';
@@ -476,7 +476,7 @@ router.post('/:taskId/steer', asyncHandler(async (req: Request, res: Response) =
         return res.status(400).json(badRequest(`지시는 ${AGENT_TASK_LIMITS.STEERING_MAX_CHARS}자를 넘을 수 없습니다.`));
     }
     const ok = getSteeringRegistry().submit(task.id, message, AGENT_TASK_LIMITS.STEERING_MAX_PENDING);
-    if (!ok) return res.status(429).json(badRequest('대기 중인 지시가 너무 많습니다. 반영된 후 다시 시도하세요.', because('TASK_INSTRUCTIONS_FULL')));
+    if (!ok) return res.status(429).json(rateLimited('대기 중인 지시가 너무 많습니다. 반영된 후 다시 시도하세요.', because('TASK_INSTRUCTIONS_FULL')));
     logger.info(`[AgentTaskRoutes] steering 접수: ${task.id} (user ${req.user!.id})`);
     res.json(success({ taskId: task.id, queued: getSteeringRegistry().count(task.id) }));
 }));

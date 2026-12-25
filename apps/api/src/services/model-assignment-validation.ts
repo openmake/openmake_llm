@@ -92,7 +92,8 @@ async function validateExternalAssignment(userId: string, fullId: string): Promi
             const timeoutSeconds = Math.round(ASSIGNMENT_PROBE_TIMEOUT_MS / 1000);
             return refuseAssignment('MODEL_TIMEOUT', `'${fullId}' 모델이 ${timeoutSeconds}초 안에 응답하지 않아 배정하지 않았습니다. 잠시 뒤 다시 시도하거나 다른 모델을 선택하세요`, { provider: providerId, timeoutSeconds });
         }
-        return refuseAssignment('MODEL_CALL_FAILED', `'${fullId}' 모델은 현재 이 API 키로 응답하지 않습니다 (역할 수행 불가): ${summarizeProviderError(msg)}`, mine);
+        const detail = summarizeProviderError(msg);
+        return refuseAssignment('MODEL_CALL_FAILED', `'${fullId}' 모델은 현재 이 API 키로 응답하지 않습니다 (역할 수행 불가): ${detail}`, { ...mine, ...(detail ? { detail } : {}) });
     }
     return null;
 }

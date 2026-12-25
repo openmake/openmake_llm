@@ -117,8 +117,10 @@ export async function fetchGatewayModelInfo(
             signal: controller.signal,
         });
         if (!res.ok) return { ok: false, reason: `${url} → ${res.status}`, code: 'http_error', httpStatus: res.status };
+        // 본문을 다 받은 뒤의 실패만 "읽을 수 없는 답" 이다 — 받다가 끊기면 닿지 못한 것이다
+        const body = await res.text();
         code = 'bad_response';
-        const json = await res.json() as { data?: GatewayModelInfoEntry[] };
+        const json = JSON.parse(body) as { data?: GatewayModelInfoEntry[] };
         return { ok: true, data: json.data ?? [] };
     } catch (e) {
         return { ok: false, reason: e instanceof Error ? e.message : String(e), code: controller.signal.aborted ? 'timeout' : code };
