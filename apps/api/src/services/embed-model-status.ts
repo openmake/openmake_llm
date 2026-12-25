@@ -21,7 +21,7 @@ export function embedModelStatus(te: TextEmbedTarget): EmbedModelStatus {
     const base = {
         reason: null, since: null, until: null,
         fill: list ? { done: list.done, total: list.total } : null,
-        budget: list ? { used: list.used, limit: list.limit } : null,
+        budget: list?.budget ?? null,
     };
     if (health?.problem) {
         const { reason, since, until } = health.problem;
