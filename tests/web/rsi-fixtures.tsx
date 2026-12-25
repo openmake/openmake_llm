@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { ok, type Routes, type View } from './install-harness';
-import type { RsiAction, RsiActionState, RsiCandidate, RsiCandidateDetail, RsiConfig, RsiCycle, RsiGate, RsiLineageEdge, RsiMetrics, RsiObserved, RsiRubric } from '../../apps/web/lib/rsi-admin';
+import type { RsiAction, RsiActionState, RsiCandidate, RsiCandidateDetail, RsiEvaluation, RsiConfig, RsiCycle, RsiGate, RsiLineageEdge, RsiMetrics, RsiObserved, RsiRubric } from '../../apps/web/lib/rsi-admin';
 
 export const BASE = '/api/admin/rsi';
 const AT = '2026-12-25T01:00:00.000Z';
@@ -84,6 +84,19 @@ export const detail = (over: Partial<RsiCandidateDetail> = {}, row: Partial<RsiC
   gate: gate(), promotion: null, rejection: null,
   lineage: { evidence: 14, rubric_id: '4', cycle_id: '7', parent_version: null, edges: [] },
   actions: GATED_ACTIONS, ...over,
+});
+
+/** 끝낸 탐색 — 고칠 여지와 봉인을 열 조건이 실린다. 글(reason·detail)은 서버의 한국어다 */
+export const pilot = (over: Partial<RsiEvaluation> = {}): RsiEvaluation => ({
+  ...detail().evaluations[0], run_id: 'run-0', split: 'pilot', repeats: 1, planned_cases: 16, compared_cases: 16, excluded_pairs: 0,
+  headroom: { cases: 12, fixable_cases: 5, baseline_accuracy: 0.708, needed_net_fixes: 2, reason: null },
+  opening: {
+    conditions: [
+      { id: 'baseline_accuracy', met: true, detail: '서버의 글 가' }, { id: 'cost_growth', met: true, detail: '서버의 글 나' }, { id: 'ring0', met: false, detail: '서버의 글 다' },
+    ],
+    limits: { baseline_accuracy: 0.85, tokens_delta: 0.1, latency_delta: 0.1 }, not_checked: ['pilot_passed'],
+  },
+  ...over,
 });
 
 const STEPS = [['approved', 'approved', '7'], ['moved', 'canary:admin', '7'], ['renewed', 'canary:admin', 'system:expiry'], ['paused', 'canary:admin', 'system:canary'], ['resumed', 'canary:admin', '7'], ['demoted', 'demoted', 'system:canary']] as const;

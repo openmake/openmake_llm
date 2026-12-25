@@ -7,7 +7,7 @@ import test from 'node:test';
 import React, { type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { mount, ok } from './install-harness';
-import { BASE, candidate, config, cycle, detail, frame, gate, lineageEdges, metrics, observed, paused, promoted, queue, routes, rubric, testId } from './rsi-fixtures';
+import { BASE, candidate, config, cycle, detail, frame, gate, lineageEdges, metrics, observed, paused, pilot, promoted, queue, routes, rubric, testId } from './rsi-fixtures';
 import { CanaryDashboard } from '../../apps/web/components/admin/rsi/canary-dashboard';
 import { CandidateDetail } from '../../apps/web/components/admin/rsi/candidate-detail';
 import { CandidateQueue } from '../../apps/web/components/admin/rsi/candidate-queue';
@@ -56,6 +56,7 @@ const SCREENS: Array<[string, ReactNode, string, object]> = [
   ['사이클', <Cycles key="y" />, 'cycles', { cycles: [cycle('7', { result: { ...cycle('7').result, proposals: { saved: 0, rejected: { duplicate: 2 }, skipped_for_budget: 1 }, proposals_blocked: 'pending_full', failed_rubrics: ['4'], error: 'error' } })] }],
   ['후보 큐', <CandidateQueue key="q" filter={{}} onFilter={() => {}} />, 'candidates', queue([candidate('12')])],
   ['승인 전 상세', <CandidateDetail key="d" id="12" />, 'candidates/12', detail({ gate: review, rejection })],
+  ['탐색을 끝낸 상세', <CandidateDetail key="o" id="12" />, 'candidates/12', { ...detail(), evaluations: [pilot({ headroom: { ...pilot().headroom!, reason: '서버의 글' } })] }],
   ['승인 뒤 상세', <CandidateDetail key="p" id="12" />, 'candidates/12', promoted({ promotion: { ...promoted().promotion!, observed: observed({ median_tokens: 30000, violations: ['success_drop'] }) } })],
   ['계보', <LineageView key="l" />, 'candidates/12', detail({ lineage: { ...detail().lineage!, edges: lineageEdges().slice(2) } })],
 ];

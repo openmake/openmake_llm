@@ -4811,7 +4811,39 @@
       "fixed": "Behobene Fälle: {count}",
       "copyInput": "Bewertungsdatei kopieren",
       "inputCopied": "Kandidatendatei für den Bewertungsbefehl kopiert.",
-      "inputCopyFailed": "Kopieren nicht möglich."
+      "inputCopyFailed": "Kopieren nicht möglich.",
+      "baselineAccuracy": "Trefferquote der Basis",
+      "baselineMissed": "Von der Basis verfehlte Fälle / alle",
+      "neededNetFixes": "Zum Bestehen nötige Netto-Behebungen",
+      "noHeadroom": {
+        "title": "Den Pilotlauf, der {time} endete, hätte kein Text bestehen können. Das liegt nicht am Text.",
+        "body": "Von der Basis verfehlte Fälle: {fixable}. Damit sind {needed} Netto-Behebungen nicht erreichbar. Ergänzen Sie zuerst Fälle, die die Basis verfehlt, bevor Sie den Text ändern und erneut messen."
+      },
+      "opening": {
+        "title": "Bedingungen zum Öffnen der Versiegelung",
+        "asOf": "So beurteilt der Server derzeit den Pilotlauf, der {time} endete.",
+        "met": "Erfüllt",
+        "unmet": "Nicht erfüllt",
+        "someUnmet": "Nicht erfüllte Bedingungen: {count}. Die Versiegelung lässt sich derzeit nicht öffnen.",
+        "allMet": "Alle vom Server geprüften Bedingungen sind erfüllt. Das heißt nicht, dass die Versiegelung geöffnet werden darf.",
+        "notChecked": "Vom Server nicht geprüft: {names}",
+        "finalCheck": "Führen Sie zur abschließenden Prüfung diesen Befehl mit denselben Optionen wie bei der Bewertung aus.",
+        "conditions": {
+          "pilot_passed": "Pilotlauf bestanden",
+          "baseline_accuracy": "Trefferquote der Basis",
+          "cost_growth": "Anstieg von Token und Latenz",
+          "ring0": "Regel-Hash (Ring 0)"
+        },
+        "detail": {
+          "passed": "Bestanden.",
+          "notPassed": "Nicht bestanden, oder die Aufzeichnung ist unvollständig. Der Befehl unten zeigt den Grund.",
+          "below": "{value} (muss unter {limit} liegen)",
+          "cost": "Token {tokens} (muss unter {tokensLimit} liegen) · Latenz {latency} (muss unter {latencyLimit} liegen)",
+          "costUnknown": "Token oder Latenz konnten nicht gemessen werden.",
+          "ring0Same": "Wie beim Pilotlauf. Ein Server-Update kann das ändern.",
+          "ring0Changed": "Hat sich seit dem Pilotlauf geändert, oder der aktuelle Wert war nicht lesbar. Bei einer Änderung muss ab dem Pilotlauf neu gemessen werden."
+        }
+      }
     },
     "actions": {
       "title": "Entscheidung",

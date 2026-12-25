@@ -4811,7 +4811,39 @@
       "fixed": "Fixed cases: {count}",
       "copyInput": "Copy evaluation file",
       "inputCopied": "Copied the candidate file for the evaluation command.",
-      "inputCopyFailed": "Couldn't copy."
+      "inputCopyFailed": "Couldn't copy.",
+      "baselineAccuracy": "Baseline accuracy",
+      "baselineMissed": "Cases the baseline missed / all",
+      "neededNetFixes": "Net fixes needed to pass",
+      "noHeadroom": {
+        "title": "No wording could have passed the pilot that finished {time}. The text isn't at fault.",
+        "body": "Cases the baseline missed: {fixable}. That puts the {needed} net fixes needed out of reach. Before rewriting the text and measuring again, add cases the baseline gets wrong."
+      },
+      "opening": {
+        "title": "Conditions for opening the sealed set",
+        "asOf": "How the server currently judges the pilot that finished {time}.",
+        "met": "Met",
+        "unmet": "Not met",
+        "someUnmet": "Conditions not met: {count}. The sealed set won't open now.",
+        "allMet": "Every condition the server checked is met. That doesn't mean the sealed set may be opened.",
+        "notChecked": "Not checked by the server: {names}",
+        "finalCheck": "For the final check, run this command with the same options as the evaluation.",
+        "conditions": {
+          "pilot_passed": "Pilot passed",
+          "baseline_accuracy": "Baseline accuracy",
+          "cost_growth": "Token and latency growth",
+          "ring0": "Rule hash (Ring 0)"
+        },
+        "detail": {
+          "passed": "Passed.",
+          "notPassed": "Not passed, or the record is incomplete. The command below shows why.",
+          "below": "{value} (must be below {limit})",
+          "cost": "Tokens {tokens} (must be below {tokensLimit}) · latency {latency} (must be below {latencyLimit})",
+          "costUnknown": "Tokens or latency couldn't be measured.",
+          "ring0Same": "Same as during the pilot. A server update can change this.",
+          "ring0Changed": "It changed after the pilot, or the current value couldn't be read. If it changed, start again from the pilot."
+        }
+      }
     },
     "actions": {
       "title": "Decision",

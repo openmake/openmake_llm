@@ -1,0 +1,121 @@
+/**
+ * 관리자 평가 결과의 고칠 여지와 봉인을 열 조건 — 서버의 한국어 글 대신 조건의 이름과 수로 다섯 언어를 만들고,
+ * 조건이 다 맞아도 열어도 된다고 적지 않는다. 고칠 여지가 없었던 것은 오류가 아니라 알림이다.
+ */
+import './dom-before-react';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import React from 'react';
+import { mount, type View } from './install-harness';
+import { detail, frame, pilot, testId } from './rsi-fixtures';
+import { EvaluationSection } from '../../apps/web/components/admin/rsi/evaluation-section';
+import type { RsiEvaluation } from '../../apps/web/lib/rsi-admin';
+import de from '../../apps/web/messages/de.json';
+import en from '../../apps/web/messages/en.json';
+import ja from '../../apps/web/messages/ja.json';
+import ko from '../../apps/web/messages/ko.json';
+import zh from '../../apps/web/messages/zh.json';
+
+const LOCALES = { ko, en, ja, zh, de };
+const t = ko.adminRsi.evaluation;
+const FINAL_CHECK = '--stage check-open-conditions';
+type Opening = NonNullable<RsiEvaluation['opening']>;
+
+async function using(evaluations: RsiEvaluation[], run: (v: View) => void, locale: keyof typeof LOCALES = 'ko'): Promise<void> {
+  const v = await mount(frame(<EvaluationSection evaluations={evaluations} input={null} />), {}, { locale, messages: LOCALES[locale] });
+  try { run(v); assert.deepEqual(v.intlErrors, []); } finally { await v.cleanup(); }
+}
+const row = (v: View, name: string) => [...v.window.document.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => c.textContent)).find(([first]) => first === name);
+const condition = (v: View, id: string) => v.window.document.querySelector<HTMLElement>(`[data-opening="${id}"]`);
+const opening = (over: Partial<Opening> = {}): Opening => ({ ...pilot().opening!, ...over });
+const allMet = opening().conditions.map((c) => ({ ...c, met: true }));
+
+test('표 — 고칠 여지는 끝낸 탐색의 열에만 수로 보이고, 없으면 줄을 더하지 않는다', async () => {
+  await using([pilot(), ...detail().evaluations], (v) => {
+    assert.deepEqual(row(v, t.baselineAccuracy), [t.baselineAccuracy, '70.8%', '—']);
+    assert.deepEqual(row(v, t.baselineMissed), [t.baselineMissed, '5 / 12', '—']);
+    assert.deepEqual(row(v, t.neededNetFixes), [t.neededNetFixes, '2', '—']);
+    assert.ok(!testId(v, 'rsi-no-headroom'), '통과할 여지가 있었으면 알리지 않는다');
+  });
+  await using(detail().evaluations, (v) => {
+    assert.ok(!row(v, t.baselineAccuracy) && !row(v, t.baselineMissed) && !row(v, t.neededNetFixes));
+    assert.ok(!testId(v, 'rsi-opening') && !testId(v, 'rsi-no-headroom'));
+  });
+});
+
+test('고칠 여지가 없었으면 글 탓이 아니라고 다섯 언어로 알린다 — 오류로 그리지 않는다', async () => {
+  const none = pilot({ headroom: { cases: 12, fixable_cases: 1, baseline_accuracy: 0.97, needed_net_fixes: 2, reason: '서버가 한국어로 쓴 까닭' }, opening: undefined });
+  for (const [locale, messages] of Object.entries(LOCALES)) {
+    await using([none], (v) => {
+      const note = testId(v, 'rsi-no-headroom')!;
+      const { title, body } = messages.adminRsi.evaluation.noHeadroom;
+      assert.ok(note.textContent!.includes(title.split('{time}')[1]), locale);
+      assert.ok(note.textContent!.includes(body.replace('{fixable}', '1').replace('{needed}', '2')), locale);
+      assert.equal(note.getAttribute('role'), 'note');
+      assert.ok(!v.text().includes('서버가 한국어로 쓴 까닭'));
+      assert.ok(!v.window.document.querySelector('[role="alert"]'));
+    }, locale as keyof typeof LOCALES);
+  }
+});
+
+test('조건은 서버의 글 대신 잰 값과 기준으로 적고, 어긋난 것이 있으면 열리지 않는다고 적는다', async () => {
+  for (const [locale, messages] of Object.entries(LOCALES)) {
+    await using([pilot()], (v) => {
+      const m = messages.adminRsi.evaluation.opening;
+      const box = testId(v, 'rsi-opening')!;
+      assert.ok(!box.textContent!.includes('서버의 글'), locale);
+      if (locale !== 'ko') assert.doesNotMatch(box.textContent!, /[가-힣]/, locale);
+      for (const id of ['baseline_accuracy', 'cost_growth', 'ring0'] as const) assert.ok(condition(v, id)!.textContent!.includes(m.conditions[id]), `${locale} ${id}`);
+      assert.match(condition(v, 'baseline_accuracy')!.textContent!, /70[.,]8%.*85%/);
+      assert.match(condition(v, 'cost_growth')!.textContent!, /\+4%.*\+10%.*[-−]2%.*\+10%/);
+      assert.equal(condition(v, 'ring0')!.dataset.met, 'false');
+      assert.ok(condition(v, 'ring0')!.textContent!.includes(m.unmet) && condition(v, 'ring0')!.textContent!.includes(m.detail.ring0Changed));
+      assert.ok(box.textContent!.includes(m.someUnmet.replace('{count}', '1')) && !box.textContent!.includes(m.allMet));
+      assert.ok(box.textContent!.includes(FINAL_CHECK));
+    }, locale as keyof typeof LOCALES);
+  }
+});
+
+test('조건이 다 맞아도 열어도 된다고 적지 않는다 — 보지 않은 조건과 최종 확인 명령을 함께 보인다', async () => {
+  await using([pilot({ opening: opening({ conditions: allMet }) })], (v) => {
+    const box = testId(v, 'rsi-opening')!;
+    assert.ok(box.textContent!.includes(t.opening.allMet));
+    assert.equal(testId(v, 'rsi-opening-unchecked')!.textContent, t.opening.notChecked.replace('{names}', t.opening.conditions.pilot_passed));
+    assert.ok(box.textContent!.includes(t.opening.finalCheck) && box.textContent!.includes(FINAL_CHECK));
+  });
+});
+
+test('서버가 탐색 통과까지 보면 조건에 더하고, 보지 않은 것이 없으면 그 줄을 숨긴다', async () => {
+  for (const met of [true, false]) {
+    const conditions = [{ id: 'pilot_passed', met, detail: '서버의 글' }, ...allMet] as Opening['conditions'];
+    await using([pilot({ opening: opening({ conditions, not_checked: [] }) })], (v) => {
+      assert.ok(condition(v, 'pilot_passed')!.textContent!.includes(met ? t.opening.detail.passed : t.opening.detail.notPassed));
+      assert.ok(!testId(v, 'rsi-opening-unchecked'));
+      assert.ok(testId(v, 'rsi-opening')!.textContent!.includes(met ? t.opening.allMet : t.opening.someUnmet.replace('{count}', '1')));
+      assert.ok(testId(v, 'rsi-opening')!.textContent!.includes(FINAL_CHECK));
+    });
+  }
+});
+
+test('모르는 조건이 와도 이름과 서버의 글을 글자 그대로 보인다', async () => {
+  const conditions = [...allMet, { id: 'new_rule', met: false, detail: '<b>새 조건</b>' }] as Opening['conditions'];
+  await using([pilot({ opening: opening({ conditions, not_checked: ['other_rule'] as never }) })], (v) => {
+    assert.ok(condition(v, 'new_rule')!.textContent!.includes('new_rule') && condition(v, 'new_rule')!.textContent!.includes('<b>새 조건</b>'));
+    assert.ok(testId(v, 'rsi-opening-unchecked')!.textContent!.includes('other_rule'));
+  });
+  await using([pilot({ opening: opening({ conditions: [] }) })], (v) => assert.ok(!testId(v, 'rsi-opening'), '본 조건이 없으면 "모두 맞음" 이라고 적지 않는다'));
+});
+
+test('비용을 재지 못한 탐색을 0% 로 적지 않는다', async () => {
+  const conditions = opening().conditions.map((c) => ({ ...c, met: c.id !== 'cost_growth' }));
+  const metrics = { ...pilot().metrics!, tokens_delta: 0, latency_delta: 0 };
+  for (const evaluation of [pilot({ metrics, opening: opening({ conditions }) }), pilot({ metrics: null, opening: opening({ conditions }) })]) {
+    await using([evaluation], (v) => {
+      assert.ok(condition(v, 'cost_growth')!.textContent!.includes(t.opening.detail.costUnknown));
+      assert.ok(!condition(v, 'cost_growth')!.textContent!.includes('0%'));
+    });
+  }
+  // 잰 값이 기준에 걸렸으면(같아도 어긋난다) 그 값을 보인다
+  await using([pilot({ metrics: { ...metrics, tokens_delta: 0.1 }, opening: opening({ conditions }) })], (v) =>
+    assert.match(condition(v, 'cost_growth')!.textContent!, /\+10%.*\+10%/));
+});

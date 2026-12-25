@@ -4811,7 +4811,39 @@
       "fixed": "고친 케이스 {count}건",
       "copyInput": "평가용 파일 복사",
       "inputCopied": "평가 명령에 넘길 후보 파일을 복사했습니다.",
-      "inputCopyFailed": "복사하지 못했습니다."
+      "inputCopyFailed": "복사하지 못했습니다.",
+      "baselineAccuracy": "기준 정답률",
+      "baselineMissed": "기준이 틀린 케이스 / 전체",
+      "neededNetFixes": "통과에 필요한 순고침",
+      "noHeadroom": {
+        "title": "{time}에 끝난 탐색은 어떤 글로도 통과할 수 없었습니다. 글이 나빠서가 아닙니다.",
+        "body": "기준이 틀린 케이스가 {fixable}건이라 순고침 {needed}건을 채울 수 없습니다. 글을 고쳐 다시 재기 전에 기준이 틀리는 케이스를 먼저 더하세요."
+      },
+      "opening": {
+        "title": "봉인을 열 조건",
+        "asOf": "{time}에 끝난 탐색을 서버가 지금 기준으로 본 것입니다.",
+        "met": "맞음",
+        "unmet": "어긋남",
+        "someUnmet": "조건 {count}개가 어긋나 지금은 봉인이 열리지 않습니다.",
+        "allMet": "서버가 본 조건은 모두 맞습니다. 봉인을 열어도 된다는 뜻은 아닙니다.",
+        "notChecked": "서버가 보지 않은 조건: {names}",
+        "finalCheck": "최종 확인은 평가할 때와 같은 옵션으로 이 명령을 돌려서 합니다.",
+        "conditions": {
+          "pilot_passed": "탐색 통과",
+          "baseline_accuracy": "기준 정답률",
+          "cost_growth": "토큰·지연 증가",
+          "ring0": "규칙 해시(Ring 0)"
+        },
+        "detail": {
+          "passed": "통과했습니다.",
+          "notPassed": "통과하지 못했거나 기록이 모자랍니다. 까닭은 아래 명령이 보여 줍니다.",
+          "below": "{value} ({limit}보다 작아야 함)",
+          "cost": "토큰 {tokens} ({tokensLimit}보다 작아야 함) · 지연 {latency} ({latencyLimit}보다 작아야 함)",
+          "costUnknown": "토큰이나 지연을 재지 못했습니다.",
+          "ring0Same": "탐색할 때와 같습니다. 서버를 업데이트하면 달라질 수 있습니다.",
+          "ring0Changed": "탐색한 뒤로 바뀌었거나 지금 값을 읽지 못했습니다. 바뀌었다면 탐색부터 다시 재야 합니다."
+        }
+      }
     },
     "actions": {
       "title": "결정",
