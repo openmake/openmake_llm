@@ -34,7 +34,8 @@ const ascii = (words: string): string => `(?<![a-z0-9_-])(?:${words})(?![a-z0-9_
 // ── 일본어 ──────────────────────────────────────────────────────
 
 const JA_FILE = "(?:\\s*(?:の|形式の?)?\\s*(?:ファイル|文書|ドキュメント|シート|表|一覧|データ|形式))";
-const JA_FORMAT = `(?:(?:エクセル|スプレッドシート|ワード(?!プレス)|${ascii("excel|word|xlsx|csv|pdf|pptx|docx?")})${JA_FILE}{0,2}|(?:パワーポイント|パワポ|${ascii("power\\s?point|ppt")})(?:\\s*(?:の|形式の?)?\\s*(?:ファイル|データ)))(?:\\s*[(（][^()（）]{0,20}[)）])?`;
+// "このPDFの一覧" 처럼 이미 있는 파일을 가리키는 말은 만들 파일이 아니다
+const JA_FORMAT = `(?<!(?:[こそあ]の|添付(?:の|した|された))\\s?)(?:(?:エクセル|スプレッドシート|ワード(?!プレス)|${ascii("excel|word|xlsx|csv|pdf|pptx|docx?")})${JA_FILE}{0,2}|(?:パワーポイント|パワポ|${ascii("power\\s?point|ppt")})(?:\\s*(?:の|形式の?)?\\s*(?:ファイル|データ)))(?:\\s*[(（][^()（）]{0,20}[)）])?`;
 const JA_ASK = "(?:(?:ください|下さい)(?:ませ|ませんか)?|ちょうだい|頂戴|(?:ほしい|欲しい)(?:です|の(?:です)?(?:が|けど)?)?|くれ(?:る|ます|ません|ない)?か?な?|(?:もらえ|貰え|いただけ|頂け)(?:る|ます|ません|ない|たら)[^。]{0,12}|(?:もらいたい|いただきたい|頂きたい)(?:です)?|お願い(?:します|いたします|致します|できますか|したいです)?|(?:もらっ|いただい|頂い)ても?(?:いい|よろしい)です?(?:か|でしょうか)|[ねよ])?";
 const JA_END = "[。．.!！?？〜~…\\s]*$";
 const JA_MAKE = "(?:作成し|作っ|制作し|生成し|出力し|用意し)て";
@@ -58,13 +59,14 @@ const JAPANESE: OtherLanguage = {
 
 const ZH_FILE = "(?:\\s*(?:格式的?|的)?\\s*(?:文件|文档|文檔|文稿|档案|檔案|檔|工作表|工作簿|活頁簿|表格|表|版本|版|格式))";
 const ZH_FORMAT = `(?:(?:电子表格|電子表格|試算表|${ascii("excel|word|xlsx?|csv|pdf|pptx|docx?")})${ZH_FILE}{0,2}|${ascii("ppt|power\\s?point")}(?:\\s*格式的?)?\\s*(?:文件|文档|文檔|檔案|檔)|[\\u4e00-\\u9fff]{1,6}\\s*[（(]\\s*(?:xlsx?|csv|pdf|docx?|pptx)\\s*[)）])`;
-const ZH_COUNT = "(?:(?:一|1)?\\s*[个個份张張]|新的|(?:能|可以?|方便|标准|標準)[\\u4e00-\\u9fff]{0,4}的?)*\\s*";
+// 되풀이는 둘까지이고 "能…的" 은 的 로 끝나야 한다 — 상한 없이 겹치면 같은 글자가 이어진 글에서 끝나지 않는다
+const ZH_COUNT = "(?:(?:(?:一|1)?\\s?[个個份张張]|新的|标准|標準|(?:能|可以?|方便|标准|標準)[\\u4e00-\\u9fff]{0,4}的)\\s?){0,2}";
 const ZH_TAIL = "\\s*(?:出来|出來)?\\s*(?:给我|給我|发给我|發給我|吧|呗|就行|就好|即可|好吗|好嗎|可以吗|可以嗎|行吗|行嗎|吗|嗎|呢)?\\s*(?:$|[，,。.！!？?；;：:(（~～])";
-const ZH_ASK = "(?=.*(?:请|請|帮|幫|麻烦|麻煩|给我|給我|劳烦|勞煩|辛苦|拜托|拜託|我(?:想|要|需要)|需要|(?:能|可)(?:不能|否|不可以|以)|(?:^|[，,。\\s])(?:把|将|將|用|根据|根據|按照?|照着|依照)))";
+const ZH_ASK = "^(?=.*(?:请|請|帮|幫|麻烦|麻煩|给我|給我|劳烦|勞煩|辛苦|拜托|拜託|我(?:想|要|需要)|需要|(?:能|可)(?:不能|否|不可以|以)|(?:^|[，,。\\s])(?:把|将|將|用|根据|根據|按照?|照着|依照)))";
 const CHINESE: OtherLanguage = {
   orders: [
     new RegExp(`${ZH_ASK}.*?(?:做|整理|转|轉|转换|轉換|转化|改|生成|制作|製作|导出|導出|匯出|输出|輸出|保存|存|另存|汇总|彙整|彙總|合并|合併|排版?|录入|錄入|录|抄|填|放|写|寫|弄|变|變|搞|打|誊|謄|登记|登記)\\s*(?:成|为|為|到|进|進)\\s*${ZH_COUNT}${ZH_FORMAT}(?:里|裡|中)?${ZH_TAIL}`, "iu"),
-    new RegExp(`${ZH_ASK}.*?(?:做|生成|制作|製作|创建|創建|新建|建|出|写|寫|整理|导出|導出|匯出|输出|輸出|给我|給我|要)\\s*(?:出)?\\s*(?:(?:一|1)?\\s*[个個份张張]\\s*[^，。,！？!?]{0,14}?)?${ZH_FORMAT}${ZH_TAIL}`, "iu"),
+    new RegExp(`${ZH_ASK}.*?(?:做|生成|制作|製作|创建|創建|新建|建|出|写|寫|整理|导出|導出|匯出|输出|輸出|给我|給我|要)\\s*(?:出)?\\s*(?:(?:一|1)?\\s*[个個份张張]\\s*[^，。,！？!?这這那]{0,14}?)?${ZH_FORMAT}${ZH_TAIL}`, "iu"),
     // "生成一份Word会议纪要" — 형식이 문서를 꾸민다
     new RegExp(`${ZH_ASK}.*?(?:做|生成|制作|製作|写|寫|整理|出)\\s*(?:出|成)?\\s*(?:一|1)?\\s*[个個份张張]\\s*${ZH_FORMAT}[\\u4e00-\\u9fff]{2,8}${ZH_TAIL}`, "iu"),
     new RegExp(`^(?:生成|制作|製作|做成?|整理成|转成|轉成|导出(?:为|成)?|匯出(?:為|成)?)\\s*${ZH_COUNT}${ZH_FORMAT}${ZH_TAIL}`, "iu"),
@@ -81,11 +83,16 @@ const DE_FILE = "(?:[\\s-]*(?:dateien|datei|tabellen|tabelle|dokumente?|listen?|
 const DE_FORMAT = `(?:${latin(`(?:excel|word|xlsx|csv|pdf|pptx|docx?)${DE_FILE}?`)}|${latin("(?:power\\s?point|ppt)[\\s-]*(?:dateien|datei|files?)")}|[\\p{L}-]+\\s*\\(\\s*\\.?(?:xlsx|csv|pdf|docx?|pptx)\\s*\\))`;
 const DE_VERB = "(?:erstell|mach|konvertier|exportier|übertrag|bring|pack|fass|generier|bau|leg|schreib|setz|tipp|trag|füg)(?:e|en\\s+sie|t)?|(?:wand|verwand)(?:le|el|eln\\s+sie)|speicher(?:e|n\\s+sie)?|gib|geben\\s+sie";
 const DE_INFINITIVE = "erstellen|machen|umwandeln|verwandeln|konvertieren|speichern|übertragen|exportieren|anlegen|generieren|packen|bringen|zusammenfassen|eintragen|schreiben|abtippen|ausgeben|bauen|umsetzen|überführen";
-const DE_ARTICLE = "(?:(?:in|als|zu|zur|zum|im|ins|per)\\s+(?:(?:eine[rmn]?|ein|die|das|der|den)\\s+)?|(?:eine?n?|mir)\\s+)(?:[\\p{L}\\d-]+\\s+){0,3}?";
+/** 결과를 꾸미는 낱말 — 전치사나 "이·그·내" 가 오면 만들 파일이 아니라 이미 있는 파일 이야기다("eine Zusammenfassung zu diesem PDF") */
+const DE_WORD = "(?!(?:zu[mr]?|vo[nm]|über|aus|mit|für|in[ms]?|an|am|auf|bei|nach|als|und|oder|dies\\p{L}*|jene\\p{L}*|d(?:er|ie|as|en|em|es)|(?:mein|dein|unser|ihr|sein)\\p{L}*)\\s)[\\p{L}\\d-]+\\s+";
+const DE_ARTICLE = `(?<![\\p{L}\\d_-])(?:(?:in|als|per)\\s+(?:eine?[rmn]?\\s+)?(?:${DE_WORD}){0,2}?|(?:im|ins|zum|zur|in\\s+d(?:as|ie|en))\\s+(?=\\S{1,12}[\\s-]?format)|(?:eine?n?|mir)\\s+(?:${DE_WORD}){0,3}?)`;
+/** "zu einer PDF" 는 바꾸라는 동사일 때만 결과다 */
+const DE_TURN_INTO = `(?<![\\p{L}\\d_-])zu\\s+(?:eine[rm]\\s+)?(?:${DE_WORD}){0,2}?`;
 const DE_GREETING = "^(?:(?:hallo|hi|hey|guten\\s+(?:tag|morgen|abend)|moin)[^,!.\\n]{0,20}[,!.]\\s*)?";
 const GERMAN: OtherLanguage = {
   orders: [
     new RegExp(`${DE_GREETING}(?:bitte[,\\s]+)?(?:${DE_VERB})\\s[^.?!]{0,160}?${DE_ARTICLE}${DE_FORMAT}`, "iu"),
+    new RegExp(`${DE_GREETING}(?:bitte[,\\s]+)?(?:(?:ver|um)?wand(?:le|el|eln\\s+sie)|konvertier(?:e|en\\s+sie)?)\\s[^.?!]{0,160}?${DE_TURN_INTO}${DE_FORMAT}`, "iu"),
     new RegExp(`${DE_GREETING}(?:kannst|könntest|würdest|können|könnten|würden)\\s+(?:du|sie)\\s[^.?!]{0,160}?${DE_ARTICLE}${DE_FORMAT}[^.?!]{0,60}?${latin(DE_INFINITIVE)}`, "iu"),
     new RegExp(`(?=.*${latin("bitte")})^[^.?!]{3,160}?${DE_ARTICLE}${DE_FORMAT}[^.?!]{0,40}?${latin(DE_INFINITIVE)}`, "iu"),
     new RegExp(`${DE_GREETING}(?:ich|wir)\\s+(?:brauchen?|benötigen?|hätten?\\s+gerne?|möchten?|bräuchten?)\\s[^.?!]{0,120}?${DE_ARTICLE}${DE_FORMAT}`, "iu"),
@@ -105,7 +112,10 @@ const ES_OBJECT = "(?:me|lo|la|los|las|melo|mela|melos|melas)?";
 const ES_VERB = `(?:convi[eé]rt[ea]|cr[eé][ae]|haz|h[aá]ga|gen[eé]r[ae]|p[aá]s[ae]|transf[oó]rm[ae]|prep[aá]r[ae]|exp[oó]rt[ae]|gu[aá]rd[ae]|p[oó]n(?:ga)?|elab[oó]r[ae]|[aá]rm[ae]|red[aá]ct[ae]|m[oó]nt[ae]|d[aá]|organ[ií][zc][ae]|m[eé]t[ea]|v[uú][eé]lc[a]|j[uú]nt[ae]|re[uú]ne|transcr[ií]b[ea])${ES_OBJECT}`;
 const ES_INFINITIVE = `(?:convertir|crear|hacer|generar|pasar|transformar|preparar|exportar|guardar|poner|elaborar|armar|redactar|montar|organizar|meter|volcar|juntar|transcribir)${ES_OBJECT}`;
 const ES_SUBJUNCTIVE = "(?:conviertas|crees|hagas|generes|pases|transformes|prepares|exportes|guardes|pongas|elabores|armes|montes|organices|metas|vuelques|juntes|transcribas)";
-const ES_RESULT = "(?:(?:en|a|como)\\s+(?:(?:un[ao]?|el|la|formato)\\s+)?|un[ao]?\\s+)(?:[\\p{L}\\d-]+\\s+){0,4}?";
+/** 만들 파일을 부르는 말 — "un archivo de Excel" 은 결과지만 "un ejemplo de este pdf" 는 이미 있는 파일 이야기다 */
+const ES_FILE = "(?:archivo|fichero|documento|hoja(?:\\s+de\\s+cálculo)?|tabla|planilla|lista(?:do)?|informe|reporte|libro|plantilla|versión|copia|presentación|formato)";
+const ES_QUALITY = "(?:nuev[oa]|sol[oa]|únic[oa]|mism[oa]|buen|simple|sencill[oa]|editable|limpi[oa]|ordenad[oa])";
+const ES_RESULT = `(?<![\\p{L}\\d_-])(?:(?:en|a|como)\\s+(?:un[ao]?\\s+|(?:el\\s+)?(?=formato))?|un[ao]?\\s+)(?:${ES_QUALITY}\\s+)?(?:${ES_FILE}\\s+(?:${ES_QUALITY}\\s+)?(?:(?:de|en|tipo|formato)\\s+){0,2})?`;
 const ES_GREETING = "^[¡¿\\s]*(?:(?:hola|buenas|buenos\\s+días|buenas\\s+tardes)[^,!.\\n]{0,20}[,!.]\\s*[¿¡]?\\s*)?(?:por\\s+favor[,\\s]+)?(?:(?:con|a\\s+partir\\s+de|de|desde)\\s[^.?!]{2,80}?,?\\s+[¿¡]?|[^.?!]{3,100}?así\\s+que\\s+)?";
 const SPANISH: OtherLanguage = {
   orders: [
@@ -115,7 +125,7 @@ const SPANISH: OtherLanguage = {
     new RegExp(`${ES_GREETING}(?:necesito|quiero|quisiera|querría|me\\s+gustaría)\\s(?!que|saber|entender)[^.?!]{0,120}?${ES_RESULT}${ES_FORMAT}`, "iu"),
     new RegExp(`${ES_GREETING}(?:l[oa]s?\\s+(?:quiero|necesito|quisiera|querría)\\s[^.?!]{0,60}?${ES_RESULT}|(?:gen[eé]ra|cr[eé]a|haz|prep[aá]ra)(?:me)?\\s+el\\s+)${ES_FORMAT}`, "iu"),
   ],
-  notOrder: new RegExp(latin("cómo|por\\s+qué|código|script|macro|función|fórmula|python|vba|pasos|botón|expl[ií]c\\p{L}*|traduc\\p{L}*|resum\\p{L}*|no\\s+(?:me|lo|la|hagas|hace|es|puedo|se|sé|consigo)|dijo|dice|pidió|ayer|error(?:es)?"), "iu"),
+  notOrder: new RegExp(latin("cómo|por\\s+qué|ayuda|código|script|macro|función|fórmula|python|vba|pasos|botón|expl[ií]c\\p{L}*|traduc\\p{L}*|resum\\p{L}*|no\\s+(?:me|lo|la|hagas|hace|es|puedo|se|sé|consigo)|dijo|dice|pidió|ayer|error(?:es)?"), "iu"),
   points: new RegExp(latin("adjunt\\p{L}*|est[aeo]s?|fotos?|fotografías?|imagen|imágenes|escane\\p{L}*|capturas?|sub[ií]\\p{L}*|aquí|a\\s+mano|manuscrit\\p{L}*|conv\\p{L}*|p[aá]s[ae]\\p{L}*"), "iu"),
   withdraws: new RegExp(`${latin("(?:todavía|aún)\\s+no|no\\s+(?:hace\\s+falta|lo\\s+hagas|la\\s+hagas|es\\s+necesario|hagas|lo\\s+conviertas|hace)|olvíd\\p{L}*|espera|perdón|me\\s+equivoqué|déjalo|mejor|más\\s+(?:tarde|adelante)|luego|cancela|en\\s+(?:vez|lugar)\\s+de|antes\\s+de|primero|traduc\\p{L}*|traduz\\p{L}*|respond\\p{L}*|respuesta|contest\\p{L}*|expl[ií]c\\p{L}*|resum\\p{L}*|dime|suena|código|script|macro|función|cliente|jef[ea]|profesora?|compañer[ao]|me\\s+(?:dijo|escribió|pidió|mandó|dijeron|pidieron)|correo|mensaje|estimad[oa]s?|atentamente|cómo|qué")}|\\?\\s*$`, "iu"),
   condition: new RegExp(`^${latin("si|cuando")}`, "iu"),
@@ -138,7 +148,9 @@ function sentencesOf(text: string): OtherSentence[] {
   return text.replace(QUOTED_RE, " ").split("\n").flatMap((line) => {
     const trimmed = line.trim();
     const listed = LIST_MARK_RE.test(trimmed);
-    return trimmed.replace(LIST_MARK_RE, "").split(/(?<=[.!?〜～])\s+|(?<=[。！？])/).map((s) => s.trim()).filter(Boolean).map((s) => ({ text: s, listed }));
+    return trimmed.replace(LIST_MARK_RE, "").split(/(?<=[.!?〜～])\s+|(?<=[。！？])/)
+      // 이어진 공백은 한 칸으로 — 아래 규칙들의 `\s*` 가 겹쳐도 느려지지 않는다
+      .map((s) => s.trim().replace(/\s+/g, " ")).filter(Boolean).map((s) => ({ text: s, listed }));
   });
 }
 

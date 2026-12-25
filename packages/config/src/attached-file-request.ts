@@ -42,7 +42,7 @@ const TREATS_AS_TEXT_RES: readonly RegExp[] = [
 
 /** 지금 만들지 말라거나 파일이 필요 없다는 말 */
 const PUTS_OFF_RES: readonly RegExp[] = [
-  /(?:지금|아직|당장|오늘)\s*(?:은|는|당장)?\s*(?:말고|필요|시작|만들지|하지|안\s*(?:해도|만들))|시작하지(?:는)?\s*(?:마|말)|보류|(?:그때|나중에|이따가?|다음에)\s*(?:다시|가서|말(?!이\s)|할|하는|하자|하죠|부탁|만들|진행|시작|해\s*줘)|(?:다시|따로)\s*(?:말|얘기|이야기|부탁|요청|연락)\S*\s*(?:할게|드릴게|하겠|드리겠)|말(?:할게|씀드릴게)/,
+  /(?:지금|아직|당장|오늘)(?:\s?(?:은|는|당장))?\s{0,3}(?:말고|필요|시작|만들지|하지|안\s*(?:해도|만들))|시작하지(?:는)?\s*(?:마|말)|보류|(?:그때|나중에|이따가?|다음에)\s*(?:다시|가서|말(?!이\s)|할|하는|하자|하죠|부탁|만들|진행|시작|해\s*줘)|(?:다시|따로)\s*(?:말|얘기|이야기|부탁|요청|연락)\S{0,12}\s*(?:할게|드릴게|하겠|드리겠)|말(?:할게|씀드릴게)/,
   /파일(?:까진|까지는|까지|은|는|로는?|로)?\s*(?:안\s*(?:만들|줘|주셔)|필요\s*(?:없|는\s*없)|말고|대신)|(?:만들|저장하|변환하)(?:지|진|지는)\s*(?:마|말|않아도|않으셔도)|(?:만들|변환할|저장할)\s*필요\s*(?:는|가|도)?\s*없/,
   /\bnot\s+(?:the\s+(?:document|file)|yet|now|right\s+now)\b|\b(?:don['’]?t|do\s+not|no\s+need\s+to)\s+(?:actually\s+)?(?:create|make|start|build|generate|convert)\b|\b(?:hold\s+off|later\s+on|no\s+file|instead\s+of\s+a\s+file)\b/i,
 ];
@@ -54,10 +54,10 @@ const CONDITIONAL_RE = /\b(?:unless|only\s+if|as\s+long\s+as)\b/i;
 
 /** 파일 대신 다른 것을 달라는 말 — 직접 하는 법, 코드, 앞서 할 다른 일, 다른 글 */
 const ASKS_OTHER_THING_RES: readonly RegExp[] = [
-  /(?:내가|제가|직접|혼자|스스로)\s*(?:\S+\s*)?(?:하려면|하려고|해\s*보려|만들려|만들어\s*보)|(?:하는|만드는|바꾸는|저장하는|변환하는)\s*(?:법|방법)|어떻게\s*(?:하|만드|바꾸|저장|변환)\S*(?:는지|면|나|냐|야)/,
+  /(?:내가|제가|직접|혼자|스스로)\s{0,3}(?:\S{1,20}\s{0,3})?(?:하려면|하려고|해\s*보려|만들려|만들어\s*보)|(?:하는|만드는|바꾸는|저장하는|변환하는)\s*(?:법|방법)|어떻게\s*(?:하|만드|바꾸|저장|변환)\S*(?:는지|면|나|냐|야)/,
   /(?:코드|함수|스크립트|매크로|쿼리|프로그램)(?:로|를|을|도|만)?\s*(?:좀\s*|하나\s*|직접\s*)?(?:짜|작성|만들|구현|알려|보여|줘|주세요|필요해|부탁)/,
   /(?:(?:그|(?<![가-힣])하기|만들기|바꾸기|옮기기|(?:변환|정리|작업|시작)하기)\s*전에|그보다)[\s,].*(?:줘|주세요|봐|주실|줄래)|(?:^(?:우선|일단)|(?:^|\s)먼저)\s.*(?:알려|봐|말해|얘기|설명|확인|검토)\S*\s*(?:줘|주세요|주실|줄래)/,
-  /(?:메일|이메일|답장|문자|메시지|댓글|문구|답변|회신문?)\S*\s*(?:좀\s*|하나\s*)?(?:써|작성|만들|골라|추천)/,
+  /(?:메일|이메일|답장|문자|메시지|댓글|문구|답변|회신문?)\S{0,12}\s{0,3}(?:좀\s*|하나\s*)?(?:써|작성|만들|골라|추천)/,
   /\b(?:write|give|show|share|need|want|send)\b[^.?!]{0,40}\b(?:code|scripts?|macros?|functions?|snippets?|quer(?:y|ies))\b|\b(?:before\s+(?:that|you\s+(?:do|start|make))|but\s+first|first\s+tell|by\s+myself|on\s+my\s+own|step\s+by\s+step)\b|\b(?:how\s+(?:to|do\s+i|can\s+i|would\s+i)|any\s+idea)\b/i,
 ];
 
@@ -89,7 +89,11 @@ const OTHERS_LETTER_RE = /메일|이메일|프롬프트|답장|회신|댓글|티
 const ANSWERS_HERE_RE = /(?:알려|설명해|요약해|번역해|검토해|확인해|찾아|봐|말해|추천해|골라|비교해|분석해|다듬어|고쳐|교정해|평가해|손봐|써|지어)\s*(?:줘|주세요|주십시오|주실|줄래)|\b(?:tell|explain|summari[sz]e|translate|review|check|compare|recommend|suggest)\s+(?:me|us|this|the|which|what|whether)\b/i;
 /** 그 파일을 어떻게 만들지 시키는 줄 — "그대로 둬 줘", "따로 모아서 적을 것" */
 const INSTRUCTION_RE = /(?:줘요?|주세요|주십시오|하세요|할\s*것|말\s*것|을\s*것|는\s*것)[\s.!~]*$/;
-const WHEN_NOTED_RE = /(?:면|경우|경우에는|때는)\s.*(?:알려|말해|확인해)|\bif\b/i;
+const WHEN_RE = /(?:면|경우(?:에는)?|때는)\s/;
+const tellsWhenNoted = (text: string): boolean => {
+  const when = WHEN_RE.exec(text);
+  return (when !== null && /알려|말해|확인해/.test(text.slice(when.index + when[0].length))) || /\bif\b/i.test(text);
+};
 
 export interface AttachedOrderRules {
   /** 이 문장이 문서 파일을 만들라는 명령인가 — alone: 메시지에 이 문장뿐인가 */
@@ -106,7 +110,7 @@ export interface AttachedOrderRules {
 function endsWithOrder(lead: readonly RequestSentence[], following: readonly RequestSentence[], before: readonly RequestSentence[], rules: AttachedOrderRules): boolean {
   if (following.length > MAX_AFTER_LATE_ORDER || [...before, ...following].some(({ text }) => OTHERS_LETTER_RE.test(text))) return false;
   const own = lead.filter((s) => !s.listed);
-  if (own.some(({ text }) => withdrawsOrder(text) || rules.undoes(text) || (ANSWERS_HERE_RE.test(text) && !WHEN_NOTED_RE.test(text)))) return false;
+  if (own.some(({ text }) => withdrawsOrder(text) || rules.undoes(text) || (ANSWERS_HERE_RE.test(text) && !tellsWhenNoted(text)))) return false;
   const unclear = own.filter((s) => ![KO_STATEMENT_RE, EN_STATEMENT_RE, INSTRUCTION_RE].some((re) => re.test(s.text)) && !rules.readsAsTerm(s));
   return unclear.length * 3 <= lead.length;
 }

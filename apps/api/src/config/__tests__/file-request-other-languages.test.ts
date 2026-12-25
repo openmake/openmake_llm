@@ -57,6 +57,22 @@ it('첨부를 가리키지 않거나, 형식이 만들 것이 아니라 읽을 �
     ]) expect([text, attached(text)]).toEqual([text, false]);
 });
 
+/** 붙인 파일에 대해 글을 달라는 말 — 형식의 이름이 나와도 만들 파일이 아니라 이미 있는 파일이다 */
+const ABOUT_THE_FILE = [
+    'dame un ejemplo de este pdf', 'necesito ayuda con este excel', 'da un vistazo a este pdf', 'haz una crítica de este pdf', 'Prepara una lista de errores de este excel.', '¿Puedes hacer un análisis de mi pdf?',
+    'Gib mir eine Zusammenfassung zu diesem PDF', 'Schreibe einen Kommentar zu dieser PDF', 'Mach mir einen Vorschlag zu dieser Word-Datei', 'Erstelle eine Liste aus der Excel-Datei.', 'Ich brauche Feedback zu dem PDF.',
+    '请给我一个例子关于这个PDF。', '请给我一个关于这个PDF的总结。', '帮我做一份根据这份Excel的分析。', 'このPDFの一覧を作ってください。', '添付のエクセルの一覧を作ってください。',
+];
+it.each(ABOUT_THE_FILE)('붙인 파일에 대한 글을 달라는 말은 채팅에 남는다 — %s', (text) => {
+    expect(attached(text)).toBe(false);
+});
+it('같은 동사라도 그 형식의 파일을 달라면 넘긴다', () => {
+    for (const text of [
+        'Hazme un archivo de Excel con esta tabla.', 'Pasa este texto a un documento de Word.', 'Prepárame una presentación pptx con este artículo.', 'Convierte esta foto en un pdf.',
+        'Mach mir aus diesem Foto eine Excel-Datei.', 'Wandle dieses Bild zu einer PDF um.', 'Schreib diese Notizen in eine Word-Datei.', '请把这份PDF做成一个Excel表格。', 'このPDFをエクセルにしてください。',
+    ]) expect([text, attached(text)]).toEqual([text, true]);
+});
+
 it('PowerPoint·PPT 는 "파일" 이라는 말이 붙어야 넘긴다 — 채팅의 발표자료와 겹친다(한국어와 같다)', () => {
     expect(['この資料をパワポにして。', '请把附件做成PPT。', 'Mach aus dem angehängten Text ein PowerPoint.'].map(attached)).toEqual([false, false, false]);
     expect(['この資料をパワポのファイルにして。', '请把附件做成PPT文件。', 'Mach aus dem angehängten Text eine PowerPoint-Datei.', 'Convierte el texto adjunto en un archivo de PowerPoint.'].map(attached)).toEqual([true, true, true, true]);
@@ -68,4 +84,28 @@ it('부탁 문장에 라이브러리 이름이 있으면 코딩 이야기다', (
 
 it('한글이 섞인 글은 한국어 판정이 본다', () => {
     expect(attached('請把附件的表格整理成Excel檔案。\n이 말 무슨 뜻이야?')).toBe(false);
+});
+
+describe('같은 말이 이어지거나 짝이 닫히지 않은 글에서도 오래 걸리지 않는다', () => {
+    const LEADS = ['', '请把这个PDF生成', '帮我整理成一份', 'この資料を', 'Wandle das zu einer ', 'Hola a todos, conviérteme esto en un archivo ', '첨부한 자료로 '];
+    const UNITS = ['能', '可以', '标准', '新的', '个', '请', '給我', 'を', 'エクセル', 'a ', 'eine ', 'zu ', 'un ', 'de ', ' ', '\n', '\t ', '"', '“', '「', '(', '1', '. ', '。', '면 ', '알려', '혼자', '이메일', '다시말', '지금 '];
+    /** 짧은 글은 되풀이가 겹친 규칙을, 긴 글은 글 길이의 제곱으로 느려지는 규칙을 찾는다 */
+    it.each([['짧은 글', 30, 300], ['아주 긴 글', 40_000, 1500]])('%s', (_name, chars, limitMs) => {
+        for (const lead of LEADS) for (const unit of UNITS) for (const tail of ['', 'X']) {
+            const text = `${lead}${unit.repeat(Math.ceil(chars / unit.length))}${tail}`;
+            const startedAt = performance.now();
+            attached(text);
+            hasTaskDelegateIntent(text);
+            // 하나라도 느리면 바로 멈춘다 — 끝까지 돌면 실패를 알리는 데 몇 분이 걸린다
+            if (performance.now() - startedAt > limitMs) throw new Error(`느리다: ${JSON.stringify([lead, unit, tail])}`);
+        }
+    });
+    it('문장 상한보다 짧은 줄이 많이 이어진 글', () => {
+        for (const lead of ['hola,', '请给我', 'Kannst du mir', '生成']) {
+            const text = `${lead}${' '.repeat(280)}x\n`.repeat(300);
+            const startedAt = performance.now();
+            attached(text);
+            expect([lead, performance.now() - startedAt < 1000]).toEqual([lead, true]);
+        }
+    });
 });
