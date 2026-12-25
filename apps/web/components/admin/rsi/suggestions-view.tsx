@@ -86,16 +86,17 @@ function Decisions({ status, onStatus, query, statuses, empty, emptyFiltered, on
 }
 
 /** 카드의 머리와 결정 기록 */
-function SuggestionCard({ item: s, title, statuses, reasons, children }: {
+function SuggestionCard({ item: s, title, statuses, reasons, idleDays = RSI_IDLE_DAYS, children }: {
   item: RsiSuggestion;
   title: ReactNode;
   statuses: string;
   /** 까닭의 문구 묶음 */
   reasons: string;
+  idleDays?: number;
   children: ReactNode;
 }) {
   const { t, label, date } = useRsiFormat();
-  const why = (code: string) => (t.has(`${reasons}.${code}`) ? t(`${reasons}.${code}`, { days: RSI_IDLE_DAYS }) : code);
+  const why = (code: string) => (t.has(`${reasons}.${code}`) ? t(`${reasons}.${code}`, { days: idleDays }) : code);
   return (
     <Card data-suggestion={s.id}>
       <CardHeader>
@@ -145,13 +146,13 @@ export function SuggestionsView() {
       )}
       <Decisions status={status} onStatus={setStatus} query={query} statuses="suggestions.statuses" empty={t("suggestions.empty")} emptyFiltered={t("suggestions.emptyFiltered")}
         onDecided={(outcome) => setCreated(outcome?.result_candidate_id ?? null)}>
-        {(s, ask) => <GuidanceSuggestion key={s.id} item={s} ask={ask} />}
+        {(s, ask) => <GuidanceSuggestion key={s.id} item={s} idleDays={query.data?.idle_days} ask={ask} />}
       </Decisions>
     </div>
   );
 }
 
-function GuidanceSuggestion({ item: s, ask }: { item: RsiSuggestion; ask: Ask }) {
+function GuidanceSuggestion({ item: s, idleDays, ask }: { item: RsiSuggestion; idleDays?: number; ask: Ask }) {
   const { t, label } = useRsiFormat();
   const open = s.status === OPEN;
   const demote = (m: RsiSuggestionMember) => ask({
@@ -182,7 +183,7 @@ function GuidanceSuggestion({ item: s, ask }: { item: RsiSuggestion; ask: Ask })
   );
   const [only] = s.members;
   return (
-    <SuggestionCard item={s} title={label("suggestions.kinds", s.kind)} statuses="suggestions.statuses" reasons="suggestions.reasons">
+    <SuggestionCard item={s} title={label("suggestions.kinds", s.kind)} statuses="suggestions.statuses" reasons="suggestions.reasons" idleDays={idleDays}>
       {s.draft ? (
         <div className="grid gap-5 md:grid-cols-2">
           <section className="min-w-0">

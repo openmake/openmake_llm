@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { getConfig } from '../config/env';
 import { RSI_EVIDENCE, RSI_GUIDANCE } from '../config/rsi';
 import { getPool } from '../data/models/unified-database';
-import { RsiCollectionRepository } from '../data/repositories/rsi-collection-repository';
+import { collectedSince, RsiCollectionRepository } from '../data/repositories/rsi-collection-repository';
 import { CLIENT_SURFACES } from './client-limits';
 import { collectingSince } from './collecting-since';
 import { appendEvidence } from './evidence-ledger';
@@ -39,7 +39,7 @@ const NAME_RE = /^[\w.:-]{1,64}$/;
 const count = z.int().min(0).optional().catch(undefined);
 const name = z.string().regex(NAME_RE).optional().catch(undefined);
 
-/** 이벤트의 요약 — 틀린 값은 그 필드만 버린다 */
+/** 이벤트의 요약 — 틀린 값은 그 필드만 버린다. seconds 는 다르다: 시작한 때를 셈하는 값이라, 이것만 버리면 고지를 보기 전에 시작한 일이 지나간다 */
 export const clientDetailSchema = z.object({
     /** 세션 안의 몇째 질문 / 그 질문 안의 몇째 이벤트 */
     question: count,
@@ -59,7 +59,7 @@ export const clientDetailSchema = z.object({
     tool_calls: count,
     tool_errors: count,
     denied: count,
-    seconds: z.number().min(0).optional().catch(undefined),
+    seconds: z.number().min(0).max(RSI_EVIDENCE.CLIENT_SECONDS_MAX).nullish(),
     /** 이 턴에 넣은 지침의 id */
     guidance_ids: z.array(z.string().regex(NAME_RE)).max(RSI_EVIDENCE.MAX_ENTRIES).optional().catch(undefined),
     /** 받았지만 상한을 넘어 넣지 못한 지침의 id */
@@ -97,13 +97,15 @@ export const clientEvidenceSchema = z.object({
 });
 export type ClientEvidenceBatch = z.infer<typeof clientEvidenceSchema>;
 
-/** PURE: 올라온 이벤트 하나 → 증거. 모양이 틀리면 null. */
-export function toClientEvent(raw: unknown, sender: { userId: string; client: string; clientVersion: string }): EvidenceEvent | null {
+/** PURE: 올라온 이벤트 하나 → 증거. 모양이 틀리면 null. 앞선 시각은 지금으로 자른 뒤에 걸린 시간을 뺀다. */
+export function toClientEvent(raw: unknown, sender: { userId: string; client: string; clientVersion: string }, now: Date = new Date()): EvidenceEvent | null {
     const parsed = eventSchema.safeParse(raw);
     if (!parsed.success) return null;
     const e = parsed.data;
+    const ts = new Date(Math.min(Date.parse(e.ts), now.getTime()));
     return {
-        surface: e.surface, signalType: e.signal_type, outcome: e.outcome, scope: e.scope, ts: new Date(e.ts), source: 'client',
+        // 걸린 시간을 알리면 그만큼 앞이 시작한 때다
+        surface: e.surface, signalType: e.signal_type, outcome: e.outcome, scope: e.scope, ts, startedAt: new Date(ts.getTime() - (e.detail?.seconds ?? 0) * 1000), source: 'client',
         userId: sender.userId, agentId: e.agent_id, modelId: e.model_id, taskRef: e.task_ref,
         payload: { ...e.detail, client: sender.client, client_version: sender.clientVersion },
         // 응답을 못 받은 클라이언트는 같은 묶음을 다시 보낸다. id 가 있으면 그것으로, 없으면 내용으로 겹침을 거른다
@@ -128,15 +130,15 @@ async function withWithheld(userId: string, client: string, events: readonly Evi
 
 /**
  * 묶음을 저장한다. accepted 는 받아들인 수(이미 있던 것 포함 — 다시 보낼 필요가 없다는 뜻), dropped 는 버린 수다.
- * RSI_ENABLED 가 꺼져 있거나 사용자가 수집을 껐으면 전부 버린다(다시 켠 뒤에도 그전에 난 것은 버린다). collecting 은
- * 이 사용자의 수집 설정이다. 기능이 꺼져 있으면 설정을 읽지 않으므로 싣지 않는다. DB 오류는 던진다 — 클라이언트가 나중에 다시 보낸다.
+ * RSI_ENABLED 가 꺼져 있거나, 사용자가 수집을 껐거나 고지를 보지 않았으면 전부 버린다(다시 켜거나 본 뒤에도 그전에 난 것은 버린다).
+ * collecting 은 이 사용자의 신호를 지금 모으는가이다. 기능이 꺼져 있으면 설정을 읽지 않으므로 싣지 않는다. DB 오류는 던진다 — 클라이언트가 나중에 다시 보낸다.
  */
 export async function acceptClientEvidence(userId: string, batch: ClientEvidenceBatch): Promise<{ accepted: number; dropped: number; collecting?: boolean }> {
     if (!getConfig().rsi.enabled) return { accepted: 0, dropped: batch.events.length };
     const sender = { userId, client: batch.client, clientVersion: batch.client_version };
-    const [{ collecting, changedAt }, since] = await Promise.all([new RsiCollectionRepository(getPool()).get(userId), collectingSince(getPool())]);
-    const events = collecting ? batch.events.map((raw) => toClientEvent(raw, sender))
-        .filter((e): e is EvidenceEvent => e !== null && !(e.ts && (e.ts < since || (changedAt && e.ts < changedAt)))) : [];
+    const [mine, since] = await Promise.all([new RsiCollectionRepository(getPool()).get(userId).then(collectedSince), collectingSince(getPool())]);
+    const events = mine ? batch.events.map((raw) => toClientEvent(raw, sender))
+        .filter((e): e is EvidenceEvent => e !== null && !((e.ts && e.ts < since) || (e.startedAt && e.startedAt < mine))) : [];
     await appendEvidence(await withWithheld(userId, batch.client, events));
-    return { accepted: events.length, dropped: batch.events.length - events.length, collecting };
+    return { accepted: events.length, dropped: batch.events.length - events.length, collecting: mine !== null };
 }

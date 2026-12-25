@@ -196,14 +196,30 @@ export class ConversationRepository extends BaseRepository {
      */
     async getAssistantMessageByClientId(
         clientMessageId: string,
-    ): Promise<{ id: number; session_id: string; agent_id: string | null; content: string } | null> {
-        const result = await this.query<{ id: number; session_id: string; agent_id: string | null; content: string }>(
-            `SELECT id, session_id, agent_id, content
+    ): Promise<{ id: number; session_id: string; agent_id: string | null; content: string; created_at: Date } | null> {
+        const result = await this.query<{ id: number; session_id: string; agent_id: string | null; content: string; created_at: Date }>(
+            `SELECT id, session_id, agent_id, content, created_at
                FROM conversation_messages
               WHERE client_message_id = $1 AND role = 'assistant'
               ORDER BY created_at DESC
               LIMIT 1`,
             [clientMessageId]
+        );
+        return result.rows[0] ?? null;
+    }
+
+    /**
+     * 이 사용자의 대화에 있는 답. 남의 대화의 것이면 null.
+     * turn_started_at 은 그 답을 낳은 질문을 저장한 때다 — 답의 행은 턴이 끝날 때 생겨 시작한 때를 알려 주지 않는다.
+     */
+    async getOwnAnswer(clientMessageId: string, userId: string): Promise<{ agent_id: string | null; turn_started_at: Date | null } | null> {
+        const result = await this.query<{ agent_id: string | null; turn_started_at: Date | null }>(
+            `SELECT a.agent_id, (SELECT q.created_at FROM conversation_messages q
+                                  WHERE q.session_id = a.session_id AND q.role = 'user' AND q.id < a.id ORDER BY q.id DESC LIMIT 1) AS turn_started_at
+               FROM conversation_messages a JOIN conversation_sessions s ON s.id = a.session_id
+              WHERE a.client_message_id = $1 AND a.role = 'assistant' AND s.user_id = $2
+              ORDER BY a.id DESC LIMIT 1`,
+            [clientMessageId, userId]
         );
         return result.rows[0] ?? null;
     }

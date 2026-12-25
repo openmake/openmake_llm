@@ -16,6 +16,7 @@ import { RsiRubricRepository } from '../../data/repositories/rsi-rubric-reposito
 import type { CandidateRecord } from '../candidate-types';
 import { toEvidenceRow } from '../evidence-ledger';
 import { judgeCandidate } from '../gate-runner';
+import { EVERYONE_SAW_NOTICE } from './helpers/notice-seen';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const describeOrSkip = CONN ? describe : describe.skip;
@@ -36,7 +37,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         const evidenceIds: string[] = [];
         for (const userId of users) {
             const row = toEvidenceRow({ surface, signalType: 'tool_error', outcome: 'failure', scope: { type: 'task_type', id: scopeId }, userId, payload: { tool }, dedupeKey: randomUUID() });
-            await new RsiEvidenceRepository(pool).insertMany([row]);
+            await new RsiEvidenceRepository(pool).insertMany([row!]);
             evidenceIds.push((await pool.query('SELECT MAX(id)::text AS id FROM rsi_evidence')).rows[0].id);
         }
         const id = await rubrics.insertDraft({
@@ -60,6 +61,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
             CREATE TABLE organization_members (org_id TEXT, user_id TEXT, PRIMARY KEY (org_id, user_id));
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
         for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '244_rsi_holdout_ledger.sql', '245_rsi_evaluations.sql', '246_rsi_candidates.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '254_rsi_collection_prefs.sql', '255_rsi_suggestions.sql']) await pool.query(sql(name));
+        await pool.query(EVERYONE_SAW_NOTICE);
         candidates = new RsiCandidateRepository(pool);
         cycles = new RsiCycleRepository(pool);
         rubrics = new RsiRubricRepository(pool);
