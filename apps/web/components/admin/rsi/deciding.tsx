@@ -22,7 +22,7 @@ export const reread = (client: QueryClient) => void client.invalidateQueries({ q
 /**
  * 결정을 보낸다. 오프라인이라고 붙잡아 두었다가 나중에 보내지 않는다 — 그때는 다른 결정이 되어 있을 수 있다.
  * 기한이 지나면 결과를 모르는 채로 끝난다(`DeadlineError`). 요청은 끊지 않는다: 뒤늦게라도 답이 오면 `send` 가 마저 알린다.
- * 이미 정해진 것은 서버가 다시 받지 않으므로, 잠금을 풀어도 두 번 정해지지 않는다.
+ * 후보와 제안은 서버가 지금 상태를 보고 한 번만 받는다. 루브릭과 전체 중단은 다시 정할 수 있는 것이라, 뒤늦게 닿은 앞의 요청이 나중 결정을 덮을 수 있다.
  */
 export function useDecide(target: DecisionTarget, send: (reason: string) => Promise<void>): (reason: string) => Promise<void> {
   // gcTime — 창이 닫힌 뒤의 기록을 지우려는 타이머는 답이 올 때까지 끝없이 다시 걸린다. 남는 것은 결정마다 몇 글자뿐이다
