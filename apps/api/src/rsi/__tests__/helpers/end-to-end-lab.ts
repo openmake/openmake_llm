@@ -80,7 +80,7 @@ export function labEnv(modelUrl: string): Record<string, string> {
     return {
         LLM_BASE_URL: modelUrl, LLM_API_KEY: 'x', LLM_DEFAULT_MODEL: 'e2e-chat', OMK_AGENT_MODEL: 'e2e-agent', OMK_JUDGE_MODEL: 'e2e-judge',
         LLM_MODEL_CAPABILITIES_JSON: JSON.stringify({ 'e2e-': { toolCalling: true } }),
-        RSI_ENABLED: 'false', RSI_CYCLE_ENABLED: 'false', RSI_INJECTION_ENABLED: 'false', RSI_CANARY_STAGES: 'admin,opt_in,all', RSI_CANDIDATE_TTL_DAYS: String(TTL_DAYS), TASK_SANDBOX_ENABLED: 'false',
+        RSI_NOTICE_ENABLED: 'true', RSI_ENABLED: 'false', RSI_CYCLE_ENABLED: 'false', RSI_INJECTION_ENABLED: 'false', RSI_CANARY_STAGES: 'admin,opt_in,all', RSI_CANDIDATE_TTL_DAYS: String(TTL_DAYS), TASK_SANDBOX_ENABLED: 'false',
         ...Object.fromEntries(unlimited.map((name) => [name, '10000'])),
     };
 }

@@ -12,6 +12,7 @@ import { RsiRubricRepository, type RubricRecord } from '../../data/repositories/
 import { toClientEvent } from '../client-evidence';
 import { toEvidenceRow } from '../evidence-ledger';
 import type { EvidenceEvent } from '../evidence-types';
+import { EVERYONE_SAW_NOTICE } from './helpers/notice-seen';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const describeOrSkip = CONN ? describe : describe.skip;
@@ -26,7 +27,7 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
 
     const add = (over: Partial<EvidenceEvent>) => evidence.insertMany([toEvidenceRow({
         surface: 'agent_task', signalType: 'tool_error', outcome: 'failure', scope: { type: 'task_type', id: 's' }, userId: 'u1', payload: { tool: 'bash', count: 2 }, ...over,
-    })]);
+    })!]);
     const record = (over: Partial<RubricRecord>): RubricRecord => ({
         surface: 'agent_task', scopeType: 'task_type', scopeId: 's', behavior: 'b', context: 'c', boundary: 'd', counterexamples: ['e'],
         evidenceIds: [], contentHash: randomUUID().replace(/-/g, '').padEnd(64, '0'), generatorModel: 'm', ...over,
@@ -42,6 +43,7 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         pool = new Pool({ connectionString: CONN, max: 2, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY); INSERT INTO users VALUES ('u1'), ('u2');`);
         for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '254_rsi_collection_prefs.sql']) await pool.query(sql(name));
+        await pool.query(EVERYONE_SAW_NOTICE);
         evidence = new RsiEvidenceRepository(pool);
         rubrics = new RsiRubricRepository(pool);
     });
@@ -125,7 +127,7 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
                 scope: { type: 'repo', id: '0123456789abcdef' }, agent_id: 'build', detail: { tool: 'bash', exit_code: 1, n, seconds: n * 7 },
             }, { userId: 'u1', client: 'omk-code', clientVersion: `0.4.${n}` });
             if (!event) throw new Error('모양이 틀렸다');
-            return toEvidenceRow(event);
+            return toEvidenceRow(event)!;
         };
         expect(await evidence.insertMany([row(1), row(2), row(3)])).toBe(3);
         expect(await evidence.insertMany([row(2), row(3), row(4)])).toBe(1);

@@ -46,15 +46,15 @@ const EVAL_TASK_KEY_PATTERN = `${EVAL_TASK_KEY_PREFIX}%`;
 export const FAILURE_KIND = (e: string, keys: string): string => `CASE ${e}.scope_type WHEN 'repo' THEN md5((${e}.masked_payload - ${keys}::text[])::text) ELSE ${e}.hash END`;
 
 export class RsiEvidenceRepository extends BaseRepository {
-    /** 한 문장으로, 받은 차례대로 넣는다 — 일부만 들어가는 일이 없다. 이미 있는 dedupe_key 와, 수집을 끈 사용자의 신호는 건너뛴다. */
+    /** 한 문장으로, 받은 차례대로 넣는다 — 일부만 들어가는 일이 없다. 이미 있는 dedupe_key 와, 고지를 보기 전이나 수집을 꺼 둔 동안 시작한 일의 신호는 건너뛴다. */
     async insertMany(rows: readonly EvidenceRow[]): Promise<number> {
         if (rows.length === 0) return 0;
         const result = await this.query(
             `INSERT INTO rsi_evidence (ts, user_id, surface, source, signal_type, outcome, scope_type, scope_id, agent_id, model_id, task_ref, masked_payload, hash, dedupe_key)
              SELECT ts, user_id, surface, source, signal_type, outcome, scope_type, scope_id, agent_id, model_id, task_ref, masked_payload, hash, dedupe_key
-               FROM jsonb_to_recordset($1::jsonb) AS r(ts timestamptz, user_id text, surface text, source text, signal_type text, outcome text,
+               FROM jsonb_to_recordset($1::jsonb) AS r(ts timestamptz, started_at timestamptz, user_id text, surface text, source text, signal_type text, outcome text,
                     scope_type text, scope_id text, agent_id text, model_id text, task_ref text, masked_payload jsonb, hash text, dedupe_key text, seq int)
-              WHERE ${COLLECTED('r.user_id', 'r.ts')} ORDER BY r.seq
+              WHERE ${COLLECTED('r.user_id', 'r.started_at')} ORDER BY r.seq
              ON CONFLICT (dedupe_key) DO NOTHING`,
             [JSON.stringify(rows.map((row, seq) => ({ ...row, seq })))],
         );
@@ -69,7 +69,7 @@ export class RsiEvidenceRepository extends BaseRepository {
                FROM agent_tasks t
               WHERE t.status IN ('completed', 'failed', 'cancelled')
                 AND t.completed_at > NOW() - make_interval(hours => $1) AND t.completed_at >= $4
-                AND ${notEvalSql('$3')} AND ${COLLECTED('t.user_id', 't.completed_at')}
+                AND ${notEvalSql('$3')} AND ${COLLECTED('t.user_id', 't.created_at')}
                 AND NOT EXISTS (SELECT 1 FROM rsi_evidence e WHERE e.dedupe_key = encode(sha256(convert_to(${END_KEY_SQL}, 'UTF8')), 'hex'))
               ORDER BY t.completed_at LIMIT $2`,
             [p.lookbackHours, p.limit, EVAL_TASK_KEY_PATTERN, p.since.toISOString()],
@@ -85,7 +85,7 @@ export class RsiEvidenceRepository extends BaseRepository {
                FROM agent_task_steps s
                JOIN agent_tasks t ON t.id = s.task_id
               WHERE s.task_id = ANY($1::text[]) AND (s.step_type = ANY($2) OR (s.step_type = 'tool_result' AND (s.denial IS NOT NULL OR s.content LIKE 'Error:%')))
-                AND s.created_at <= t.completed_at AND s.created_at >= $3 AND ${COLLECTED('t.user_id', 's.created_at')}
+                AND s.created_at <= t.completed_at AND s.created_at >= $3
                 AND s.created_at > COALESCE((SELECT MAX(e.ts) FROM rsi_evidence e
                                               WHERE e.task_ref = s.task_id AND e.surface = 'agent_task' AND e.signal_type = 'task_outcome'), '-infinity'::timestamptz)
               ORDER BY s.created_at`,
@@ -110,7 +110,7 @@ export class RsiEvidenceRepository extends BaseRepository {
                                                     WHERE e.dedupe_key = encode(sha256(convert_to(${END_KEY_SQL}, 'UTF8')), 'hex')))::text AS recorded
                FROM agent_tasks t
               WHERE t.status IN ('completed', 'failed', 'cancelled') AND t.completed_at > NOW() - make_interval(hours => $1) AND ($3::timestamptz IS NULL OR t.completed_at >= $3)
-                AND ${notEvalSql('$2')} AND ${COLLECTED('t.user_id', 't.completed_at')}`,
+                AND ${notEvalSql('$2')} AND ${COLLECTED('t.user_id', 't.created_at')}`,
             [hours, EVAL_TASK_KEY_PATTERN, since?.toISOString() ?? null],
         );
         return { terminal: Number(result.rows[0]?.terminal ?? 0), recorded: Number(result.rows[0]?.recorded ?? 0) };

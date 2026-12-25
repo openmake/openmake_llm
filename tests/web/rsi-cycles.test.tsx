@@ -97,12 +97,13 @@ test('최근 실행: 서버가 준 순서대로 멈춘 까닭과 버린 까닭�
     [LIST]: () => ok({ cycles: [cycle('7', { result: {
       rubrics: { saved: 2, rejected: { 'schema:rubrics.0': 1, copied_evidence: 3 }, skipped_for_budget: 1 },
       proposals: { saved: 0, rejected: { critic_error: 1, brand_new: 1 }, skipped_for_budget: 2 }, critic_independent: false, failed_rubrics: ['4', '9'],
+      sleep: { suggested: {}, rejected: {}, skipped_for_budget: 0, skipped_for_limit: 2 },
     } }), cycle('5', { status: 'failed', result: { failed_rubrics: [], error: 'stale', proposals_blocked: 'pending_full' } })] }),
   });
   try {
     await v.until(() => card(v, '5') !== null, '최근 실행');
     assert.deepEqual([...v.window.document.querySelectorAll('[data-cycle]')].map((c) => c.getAttribute('data-cycle')), ['7', '5']);
-    assert.deepEqual(notes(v, '7'), ['예산이 모자라 3건을 건너뜀', '후보로 만들지 못한 루브릭: #4, #9', t.cycles.sameModel]);
+    assert.deepEqual(notes(v, '7'), ['예산이 모자라 3건을 건너뜀', '열린 정리 제안이 가득 차 2건을 올리지 못함', '후보로 만들지 못한 루브릭: #4, #9', t.cycles.sameModel]);
     assert.deepEqual(notes(v, '5'), [t.cycleErrors.stale, t.cycleBlocked.pending_full]);
     const text = card(v, '7')!.textContent!;
     assert.ok(text.includes(`${t.reasons.copied_evidence} 3 · 답의 형식이 틀림: rubrics.0 1`) && text.includes(`${t.reasons.critic_error} 1 · brand_new 1`), text);

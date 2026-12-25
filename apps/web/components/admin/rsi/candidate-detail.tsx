@@ -88,7 +88,7 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
           {rejection.note && !promotion?.history.some((h) => h.observed && h.reason === rejection.note) && <p className="mt-2 text-sm"><UntrustedText text={rejection.note} /></p>}
         </Section>
       )}
-      {promotion && <Split aside={actions}><PromotionSection promotion={promotion} /></Split>}
+      {promotion && <Split aside={actions}><PromotionSection promotion={promotion} surface={c.surface} /></Split>}
       <div data-testid="rsi-side-by-side" className="grid items-start gap-5 md:grid-cols-2">
         <Section title={t("detail.evidence")}>
           {evidence ? <EvidenceSummary evidence={evidence} /> : <p className="text-xs text-muted">{t("detail.noEvidence")}</p>}
@@ -122,7 +122,8 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
   );
 }
 
-function PromotionSection({ promotion }: { promotion: NonNullable<RsiCandidateDetail["promotion"]> }) {
+function PromotionSection({ promotion, surface }: { promotion: NonNullable<RsiCandidateDetail["promotion"]>; surface: string }) {
+  const isCodeAgent = surface === "code_agent";
   const { t, label, date } = useRsiFormat();
   const last = promotion.history.at(-1);
   // 관리자가 내린 것까지 자동으로 내려갔다고 적지 않는다
@@ -136,8 +137,11 @@ function PromotionSection({ promotion }: { promotion: NonNullable<RsiCandidateDe
           <PauseFacts promotion={promotion} />
         </div>
       )}
+      {promotion.injection_off && promotion.step !== "demoted" && (
+        <p role="status" data-testid="rsi-injection-off" className="mb-4 rounded-md bg-warn-soft px-3 py-2 text-xs text-warn">{t(isCodeAgent ? "canary.codeAgentOff" : "canary.injectionOff")}</p>
+      )}
       {promotion.observed
-        ? <ObservedTable rows={[{ id: promotion.id, observed: promotion.observed, outcome }]} />
+        ? <><ObservedTable rows={[{ id: promotion.id, observed: promotion.observed, outcome }]} />{isCodeAgent && <p className="mt-1 text-xs text-muted">{t("canary.codeAgentSamples")}</p>}</>
         : <p className="text-xs text-muted">{t("canary.notObserved")}</p>}
       <h4 className="mt-4 text-xs font-medium text-muted">{t("detail.history")}</h4>
       <Table>

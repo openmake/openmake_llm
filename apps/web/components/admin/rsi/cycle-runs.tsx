@@ -137,6 +137,7 @@ function CycleCard({ cycle: c }: { cycle: RsiCycle }) {
     error && label("cycleErrors", error),
     proposals_blocked && label("cycleBlocked", proposals_blocked),
     skipped > 0 && t("cycles.skipped", { count: int(skipped) }),
+    sleep?.skipped_for_limit && t("cycles.skippedForLimit", { count: int(sleep.skipped_for_limit) }),
     failed_rubrics.length > 0 && t("cycles.failedRubrics", { ids: failed_rubrics.map((id) => `#${id}`).join(", ") }),
     critic_independent === false && t("cycles.sameModel"),
   ].filter((n): n is string => Boolean(n));

@@ -4,6 +4,7 @@ import { WorkspaceMain } from "@/components/workspace-main";
 import { CommandPalette } from "@/components/command-palette";
 import { ToastHost } from "@/components/toast-host";
 import { ConfirmHost } from "@/components/confirm-host";
+import { RsiNotice } from "@/components/rsi-notice";
 import { AccountProtectionNotice } from "@/components/account-protection-notice";
 
 export default function WorkspaceLayout({
@@ -16,6 +17,8 @@ export default function WorkspaceLayout({
     // 빠져나와 문서(html) 높이를 늘린다. 그러면 메시지 목록 끝에서 굴린 휠이 문서로 이어져 셸 전체가
     // 위로 밀리고 아래가 빈 화면이 된다(2026-11-25 신고 — 긴 대화의 "답변 모델" sr-only).
     <div className="relative flex h-dvh overflow-hidden bg-app">
+      {/* 신호 수집의 고지(한 번) — 맨 앞에 두어 떠 있는 동안 열리는 다른 대화상자가 그 위에 그려지게 한다 */}
+      <RsiNotice />
       <div className="hidden lg:block">
         <Sidebar />
       </div>
