@@ -221,7 +221,7 @@ class SessionController {
              const { anonSessionId } = req.body;
 
              if (!user?.id) {
-                 res.status(401).json(unauthorized('인증이 필요합니다'));
+                 res.status(401).json(unauthorized());
                  return;
              }
 
@@ -250,7 +250,7 @@ class SessionController {
          this.router.delete('/', requireAuth, asyncHandler(async (req: Request, res: Response) => {
              const user = req.user;
              if (!user?.id) {
-                 res.status(401).json(unauthorized('인증이 필요합니다'));
+                 res.status(401).json(unauthorized());
                  return;
              }
              const userId = String(user.id);
@@ -288,7 +288,7 @@ class SessionController {
               const { sessionId } = req.params;
               const session = await conversationDb.getSession(sessionId);
               if (!hasSessionAccess(session, req)) {
-                  res.status(403).json(forbidden('권한이 없습니다'));
+                  res.status(403).json(forbidden());
                   return;
               }
 
@@ -303,7 +303,7 @@ class SessionController {
               const { sessionId } = req.params;
               const session = await conversationDb.getSession(sessionId);
               if (!hasSessionAccess(session, req)) {
-                  res.status(403).json(forbidden('권한이 없습니다'));
+                  res.status(403).json(forbidden());
                   return;
               }
 
@@ -339,7 +339,7 @@ class SessionController {
          this.router.post('/:sessionId/clone', optionalAuth, asyncHandler(async (req: Request, res: Response) => {
               const { sessionId } = req.params;
               const session = await conversationDb.getSession(sessionId);
-              if (!hasSessionAccess(session, req)) { res.status(403).json(forbidden('권한이 없습니다')); return; }
+              if (!hasSessionAccess(session, req)) { res.status(403).json(forbidden()); return; }
               const body = (req.body ?? {}) as { uptoMessageId?: unknown; title?: unknown; anonSessionId?: unknown };
               const upto = body.uptoMessageId == null ? null : Number(body.uptoMessageId);
               if (upto !== null && (!Number.isInteger(upto) || upto < 1)) { res.status(400).json(badRequest('uptoMessageId 는 양의 정수여야 합니다')); return; }
@@ -355,7 +355,7 @@ class SessionController {
          this.router.get('/:sessionId/tree', optionalAuth, asyncHandler(async (req: Request, res: Response) => {
               const { sessionId } = req.params;
               const session = await conversationDb.getSession(sessionId);
-              if (!hasSessionAccess(session, req)) { res.status(403).json(forbidden('권한이 없습니다')); return; }
+              if (!hasSessionAccess(session, req)) { res.status(403).json(forbidden()); return; }
               res.json(success({ self: { id: sessionId, title: session?.title ?? '' }, ...(await conversationDb.getSessionTree(sessionId)) }));
           }));
 
@@ -364,7 +364,7 @@ class SessionController {
               const { sessionId } = req.params;
               const session = await conversationDb.getSession(sessionId);
               if (!hasSessionAccess(session, req)) {
-                  res.status(403).json(forbidden('권한이 없습니다'));
+                  res.status(403).json(forbidden());
                   return;
               }
 
@@ -416,7 +416,7 @@ class SessionController {
               const { sessionId } = req.params;
               const session = await conversationDb.getSession(sessionId);
               if (!hasSessionAccess(session, req)) {
-                  res.status(403).json(forbidden('권한이 없습니다'));
+                  res.status(403).json(forbidden());
                   return;
               }
 

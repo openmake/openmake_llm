@@ -225,7 +225,7 @@ describe('쿠키 모드 인증 응답 (A4) · 로그아웃 (A6)', () => {
         });
 
         test('실패 — 새 토큰도 쿠키 변경도 없다', async () => {
-            mockAuthService.changePassword.mockResolvedValue({ success: false, error: '현재 비밀번호가 올바르지 않습니다' });
+            mockAuthService.changePassword.mockResolvedValue({ success: false, error: '현재 비밀번호가 올바르지 않습니다', errorDetails: { reason: 'CURRENT_PASSWORD_INCORRECT' } });
             const r = await request(app)
                 .put('/api/auth/password')
                 .set('Cookie', [`auth_token=${validAccessToken()}`])
