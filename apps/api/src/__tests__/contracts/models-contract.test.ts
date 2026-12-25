@@ -17,8 +17,9 @@ jest.mock('../../auth', () => ({
     },
 }));
 
+let mockDefaultChat = 'test-model';
 jest.mock('../../config/model-roles', () => ({
-    getModelForRole: () => 'test-model',
+    getModelForRole: () => mockDefaultChat,
 }));
 // 라우트는 로컬 **전체**(chat + embedding + capability)를 싣는다 — 기능별 모델 배정 드롭다운이
 // 무필터 목록을 쓰기 때문. 채팅용 화면은 usableOnly/chatOnly 쿼리가 거른다.
@@ -143,7 +144,7 @@ describe('Models 응답 계약', () => {
             const all = await list({});
             expect(all.map((m) => [m.modelId, m.chatCapable, m.roleAssignable])).toEqual([
                 ['local-llm:test-model', true, true], ['local-llm:down-model', true, true], ['local-llm:small-8b', true, false],
-                ['local-llm:bge-m3', false, false], ['local-llm:acestep-v15-xl-turbo', false, false], ['local-llm:odd-model', true, true],
+                ['local-llm:bge-m3', false, false], ['local-llm:acestep-v15-xl-turbo', false, false], ['local-llm:odd-model', true, false],
                 ['gemini:gemini-2.5-flash', true, true],
             ]);
             expect(await list({ chatOnly: '1' })).toEqual(all.filter((m) => m.chatCapable));
@@ -185,8 +186,33 @@ describe('Models 응답 계약', () => {
         const r = await request(app).get('/api/models');
         const { models } = r.body.data as { models: Array<{ modelId: string; unavailableReason?: string; unavailableCode?: string }> };
         expect(models.find((m) => m.modelId === 'local-llm:down-model')).toMatchObject({ available: false, unavailableReason: 'probe 실패', unavailableCode: 'unreachable' });
-        expect(models.filter((m) => 'unavailableCode' in m)).toHaveLength(1);
+        expect(models.filter((m) => 'unavailableCode' in m).map((m) => m.modelId)).toEqual(['local-llm:down-model', 'local-llm:odd-model']);
         expectContract('/api/models', 'get', '200', r.body);
+    });
+
+    test('계약에 없는 갈래의 서버 모델은 배정할 수 없다고 알린다 — 다른 까닭이 있어도 이것이 먼저고, 기본 대화 모델이면 알리지 않는다', async () => {
+        const odd = async (): Promise<Record<string, unknown>> => {
+            const r = await request(app).get('/api/models');
+            expectContract('/api/models', 'get', '200', r.body);
+            return (r.body.data.models as Array<Record<string, unknown>>).find((m) => m.modelId === 'local-llm:odd-model')!;
+        };
+        const refused = { available: false, unavailableReason: '배정할 수 없음', unavailableCode: 'unsupported_kind' };
+        expect(await odd()).toMatchObject(refused);
+        // 갈래를 모르는 모델은 채팅으로 확인하므로(프로브) 흔히 '응답 없음' 이 되는데, 기다려도 풀리지 않는다
+        const entry = LOCAL_ENTRIES.find((m) => m.id === 'odd-model')!;
+        Object.assign(entry, { available: false, unavailableReason: 'HTTP 400', unavailableCode: 'unreachable' });
+        try {
+            expect(await odd()).toMatchObject(refused);
+            mockDefaultChat = 'odd-model';
+            // 기본 대화 모델은 대화에 쓸 수 있지만 배정은 여전히 거절된다
+            expect(await odd()).toMatchObject({ available: false, unavailableReason: 'HTTP 400', unavailableCode: 'unreachable', chatCapable: true, roleAssignable: false });
+            Object.assign(entry, { available: undefined, unavailableReason: undefined, unavailableCode: undefined });
+            expect(await odd()).not.toHaveProperty('available');
+            expect(await odd()).toMatchObject({ chatCapable: true, roleAssignable: false });
+        } finally {
+            mockDefaultChat = 'test-model';
+            Object.assign(entry, { available: undefined, unavailableReason: undefined, unavailableCode: undefined });
+        }
     });
 
     test('비인증 → defaultModelSelection 은 auto', async () => {

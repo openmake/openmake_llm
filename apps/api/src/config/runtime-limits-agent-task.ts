@@ -5,23 +5,12 @@
  * @module config/runtime-limits-agent-task
  */
 import { boolEnvDefault } from './secure-defaults';
+import { DELIVER_FIRST_RATIO, deliverFirstTokenRatio, ratioInRange, TOKEN_SOFT_RATIO } from './agent-task-token-ratios';
 
 /** 1 이상의 정수가 아니면(글자·0·음수·무한) 기본값 — NaN 이 상한·동시 수로 들어가 한도가 사라지거나 영영 기다리지 않게 */
 function positiveInt(raw: string | undefined, fallback: number): number {
     const n = Math.floor(Number(raw));
     return raw?.trim() && Number.isFinite(n) && n >= 1 ? n : fallback;
-}
-
-/** 비율 하나를 읽는다. 숫자만 적힌 값(3, 0.25)만 받는다 — parseFloat 는 '3x' 를 3 으로, '1e9' 를 10억으로 읽어 상한이 소리 없이 사라진다.
- * 못 읽는 값은 기본값, 범위를 벗어난 값은 가까운 끝으로 당기고, 둘 다 기동 로그에 알린다. */
-function ratioInRange(key: string, fallback: number, min: number, max: number): number {
-    const raw = process.env[key]?.trim();
-    if (!raw) return fallback;
-    const value = /^(\d+(\.\d+)?|\.\d+)$/.test(raw) ? Number(raw) : NaN;
-    const used = Number.isNaN(value) ? fallback : Math.min(max, Math.max(min, value));
-    // config 는 Logger 보다 먼저 읽힌다(env-validate 와 같다)
-    if (used !== value) console.warn(`[Config] ${key}='${raw}' 대신 ${used} 을(를) 씁니다 — ${min}~${max} 의 숫자여야 합니다`);
-    return used;
 }
 
 /**
@@ -301,12 +290,15 @@ export const AGENT_TASK_LIMITS = {
      * 상한을 넘겨, 정리시키려던 턴에서 오히려 산출 없이 종료될 수 있다.
      * 완료 작업 실측(30일) p95 538K·최대 618K 가 700K 아래라 정상 작업은 이 경계에 닿지 않는다.
      */
-    TOKEN_SOFT_RATIO: parseFloat(process.env.AGENT_TASK_TOKEN_SOFT_RATIO || '') || 0.7,
+    TOKEN_SOFT_RATIO,
     /** 산출 턴 — 토큰·턴·시간 가운데 하나라도 상한의 이 비율을 넘으면 도구를 그대로 둔 채 "산출물 파일부터 만들어 두라" 고 한 번 알린다.
      *  마무리 턴은 도구가 없어 그때는 이미 파일을 만들 수 없다(2026-12-25 운영: 악보→PPTX 작업이 읽기만 되풀이하다 마무리 턴에 들어가
      *  산출물 없이 끝났다). 토큰만 보지 않는 이유: 캐시 적중분을 낮게 세면(CACHED_TOKEN_WEIGHT) 턴 상한이 먼저 닿는다.
-     *  TOKEN_SOFT_RATIO 보다 낮아야 뜻이 있다. 0 이면 끔. AGENT_TASK_DELIVER_FIRST_RATIO 로 오버라이드(기본 0.55) */
-    DELIVER_FIRST_RATIO: ratioInRange('AGENT_TASK_DELIVER_FIRST_RATIO', 0.55, 0, 1),
+     *  0 이면 끔. AGENT_TASK_DELIVER_FIRST_RATIO 로 오버라이드(기본 0.55, 0.9 까지) */
+    DELIVER_FIRST_RATIO,
+    /** 토큰에 쓰는 산출 턴 비율 — 마무리 턴도 토큰 비율(TOKEN_SOFT_RATIO)로 오므로 그보다 0.05 낮게 묶는다. 턴·시간에는 그런 앞선 마무리가 없어 위의 값을 그대로 쓴다.
+     *  0 이면 토큰으로는 부르지 않는다(마무리 비율이 0.05 이하). 환경 변수가 따로 없다 */
+    DELIVER_FIRST_TOKEN_RATIO: deliverFirstTokenRatio(),
     /** 검색류 도구 호출 횟수 하드 상한 — 초과 시 다음 턴부터 검색 도구를 제거해 강제 종합.
      *  AGENT_MAX_SEARCH_CALLS 환경변수로 오버라이드 가능 (기본 5). */
     MAX_SEARCH_CALLS: parseInt(process.env.AGENT_MAX_SEARCH_CALLS || '5', 10),

@@ -39,6 +39,26 @@ test('프로브가 내린 까닭마다 코드가 다르고, 다시 재도 같다
     expect(codes()).toEqual(expected);
 });
 
+test('LLM_LOCAL_MODELS_JSON 에 계약 밖의 갈래가 있으면 어느 모델인지 운영 로그에 알린다', () => {
+    const saved = process.env.LLM_LOCAL_MODELS_JSON;
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const lines: string[] = [];
+    try {
+        process.env.LLM_LOCAL_MODELS_JSON = JSON.stringify([{ id: 'chat-a', displayName: 'a', role: 'chat' }, { id: 'bge-reranker', displayName: 'r', role: 'rerank' }]);
+        jest.isolateModules(() => {
+            jest.doMock('../utils/logger', () => ({ createLogger: () => ({ info: jest.fn(), debug: jest.fn(), error: jest.fn(), warn: (m: string) => { lines.push(m); } }) }));
+            const fresh = require('../config/local-models') as typeof import('../config/local-models');
+            expect(fresh.getLocalModels()).toHaveLength(2);
+        });
+    } finally {
+        jest.dontMock('../utils/logger');
+        process.env.LLM_LOCAL_MODELS_JSON = saved;
+        warn.mockRestore();
+    }
+    expect(lines).toEqual([expect.stringMatching(/chat·embedding·capability.*bge-reranker\(rerank\)/)]);
+    expect(lines[0]).not.toContain('chat-a');
+});
+
 test('돌다가 내려간 모델은 unreachable 이고, 답하면 코드가 지워진다', async () => {
     tryFallbackAfterFailure('ok', new Error('UPSTREAM_ERROR: fetch failed'));
     expect(findLocalModel('ok')).toMatchObject({ available: false, unavailableCode: 'unreachable' });
