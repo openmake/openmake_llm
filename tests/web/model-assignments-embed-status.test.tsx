@@ -162,3 +162,13 @@ test('채우는 동안만 진행을 다시 읽는다', async () => {
     globalThis.setInterval = original;
   }
 });
+
+test('모델 이름이 길어도 선택 칸은 카드의 반을 넘지 않고, 좁은 카드에서는 위아래로 쌓인다', async () => {
+  await show({ status: status({}) }, () => {
+    const card = document.querySelector('[data-embed-state]')!.closest('.rounded-lg')!;
+    assert.ok(card.querySelector('select')!.parentElement!.classList.contains('@xl:max-w-1/2'));
+    // 옆으로 놓는 기준은 창이 아니라 카드의 폭이다
+    assert.ok(card.classList.contains('flex-col') && card.classList.contains('@xl:flex-row'));
+    assert.ok(card.parentElement!.classList.contains('@container'));
+  });
+});

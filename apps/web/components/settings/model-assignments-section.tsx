@@ -183,7 +183,7 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
                   <h4 className="text-sm font-medium text-fg">{t(`groups.${group}`)}</h4>
                   <p className="text-xs text-muted">{t(`groupDesc.${group}`)}</p>
                 </div>
-                <div className="space-y-2">
+                <div className="@container space-y-2">
                   {slots.map((slot) => (
                     <SlotRow
                       key={slot.id}
@@ -292,7 +292,7 @@ function SlotRow({
     assigned !== DEFAULT_VALUE && slot.paramKeys.length > 0 && !paramsEqual(saved, draft);
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-start sm:justify-between">
+    <div className="flex flex-col gap-2 rounded-lg border p-3 @xl:flex-row @xl:items-start @xl:justify-between">
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium">{label}</span>
@@ -360,10 +360,11 @@ function SlotRow({
           </div>
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      {/* 선택 상자는 가장 긴 모델 이름만큼 넓어진다 — 반을 넘지 않게 해 설명이 눌리지 않게 하고, 반이 최소 폭보다 좁은 카드에서는 위아래로 쌓는다 */}
+      <div className="flex shrink-0 items-center gap-2 @xl:max-w-1/2">
         {busy && <Loader2 className="h-4 w-4 animate-spin text-muted" aria-hidden />}
         <NativeSelect
-          className={`w-auto ${SELECT_MIN_WIDTH_CLASS}`}
+          className={`w-auto truncate ${SELECT_MIN_WIDTH_CLASS}`}
           value={shown}
           disabled={busy || unavailable}
           aria-label={label}
