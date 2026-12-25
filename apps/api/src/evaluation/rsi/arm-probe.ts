@@ -14,7 +14,6 @@
  * @module evaluation/rsi/arm-probe
  */
 import { LLMClient } from '../../llm';
-import { estimateMessageTokens, estimateTokens } from '../../llm/model-pool';
 import type { ChatMessage, UsageMetrics } from '../../llm/types';
 import type { createProviderRoleClient } from '../../providers/chatgpt-oauth/role-client';
 import type { GuidanceAudience, GuidanceItem, resolveGuidance, selectGuidance, setGuidanceSource } from '../../rsi/guidance';
@@ -23,12 +22,7 @@ import { clientNotes } from './code-agent-contract';
 import { besideCandidate, type Companions } from './companion-guidance';
 import { BudgetExceededError } from './paired-runner';
 import type { RsiSurface } from './split-types';
-
-/**
- * 도구 정의·도구 호출 인자·도구 결과에 곱하는 값 — 추정기(llm/model-pool)는 산문에서는 실제보다 크지만 JSON 에서는 실제의 61% 만 나온다
- * (llm/exact-tokenizer 의 실측). base64·hex 처럼 병합되지 않는 글은 이래도 모자랄 수 있다.
- */
-const STRUCTURED_FACTOR = 1.7;
+import { estimateCall } from './token-estimate';
 
 export interface ArmConditions {
     instruction: string | null;
@@ -96,16 +90,6 @@ function isFullyReported({ metrics, content, thinking, tool_calls }: Reply): boo
     return (metrics?.prompt_tokens ?? 0) > 0 && ((metrics?.completion_tokens ?? 0) > 0 || (metrics?.completion_tokens === 0 && !said));
 }
 
-/** 끝까지 받지 못한 호출이 쓴 양의 어림 — 보낸 글과 도구, 받은 데까지의 글. 받다 만 도구 호출은 보이지 않아 빠진다 */
-function estimateCall(messages: readonly ChatMessage[], tools: unknown, received: string): number {
-    const structured = [
-        ...messages.flatMap((m) => [...(m.role === 'tool' ? [m.content ?? ''] : []), ...(m.tool_calls?.length ? [JSON.stringify(m.tool_calls)] : [])]),
-        ...(tools ? [JSON.stringify(tools)] : []),
-    ];
-    return estimateMessageTokens(messages.map((m) => (m.role === 'tool' ? { ...m, content: '' } : m)))
-        + Math.ceil(structured.reduce((n, text) => n + estimateTokens(text), 0) * STRUCTURED_FACTOR) + estimateTokens(received);
-}
-
 export function installArmProbe(): ArmProbe {
     // import 로 받은 이름은 바꿔 끼울 수 없어 모듈 객체를 직접 받는다
     const guidanceModule = require('../../rsi/guidance') as {
@@ -166,7 +150,8 @@ export function installArmProbe(): ArmProbe {
             throw e;
         }
     };
-    LLMClient.prototype.chat = metered(original.chat, (client) => (client as unknown as { config: { quotaExempt?: boolean } }).config.quotaExempt === true, (reply) => reply.aborted === true);
+    // 끝 이유까지 왔으면 답은 다 받은 것이다 — 그 뒤에 신호가 꺼졌어도 사용량이 없으면 알려 주지 않은 것으로 센다
+    LLMClient.prototype.chat = metered(original.chat, (client) => (client as unknown as { config: { quotaExempt?: boolean } }).config.quotaExempt === true, (reply) => reply.aborted === true && !reply.metrics?.finish_reason);
     roleModule.createProviderRoleClient = (opts) => {
         const client = original.roleClient(opts);
         // 이 클라이언트는 provider 의 끊김 표시를 옮기지 않는다 — provider 도 신호로 끊김을 정하므로 신호를 본다

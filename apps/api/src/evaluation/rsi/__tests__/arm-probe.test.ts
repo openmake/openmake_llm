@@ -226,6 +226,12 @@ describe('사용량이 다 오지 않은 호출', () => {
         expect((await probe.run(arm(), () => call(signal))).usage).toMatchObject({ tokens: 0, estimatedCalls: 0, unreportedCalls: 1, unreportedModels: ['m'], model: null });
     });
 
+    test('끝 이유까지 온 답은 그 뒤에 끊겼어도 다 받은 것이다 — 사용량이 없으면 어림하지 않고 알려 주지 않은 것으로 센다', async () => {
+        const { signal, answer } = signalled({ content: 'ok', metrics: { finish_reason: 'stop' }, aborted: true });
+        chat.mockImplementationOnce(answer);
+        expect((await probe.run(arm(), () => call(signal))).usage).toMatchObject({ tokens: 0, estimatedCalls: 0, unreportedCalls: 1 });
+    });
+
     test('끊긴 호출을 다시 불러 통과해도 어림이 섞인 것을 알 수 있다. 끊겼어도 사용량이 다 왔으면 그 값을 쓴다', async () => {
         const { signal, answer } = signalled({ content: '', metrics: {}, aborted: true });
         chat.mockImplementationOnce(answer);

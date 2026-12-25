@@ -159,9 +159,11 @@ function required(flag: string): string {
 /** PURE: 단계 결과 → 사람이 읽는 줄. 케이스는 키만 보인다 */
 export function renderStage(s: StageResult): string[] {
     const { baselineOnly, both } = s.excludedByArm;
+    const estimated = (arm: 'baseline' | 'candidate'): number => s.outcomes.reduce((n, o) => n + o[`${arm}EstimatedCalls`], 0);
     const head = [
         `[${s.split}] ${s.status} — 케이스 ${s.outcomes.length}/${s.plannedCases}건, 뺀 짝 ${s.excludedPairs}개${s.excludedPairs ? `(기준만 못 잼 ${baselineOnly}, 양쪽 다 ${both} — 마지막 이유: ${s.lastExclusion})` : ''}, ${s.spentTokens.toLocaleString('en-US')}토큰`,
         ...(s.candidateErrors ? [`  후보만 재지 못해 실패로 센 짝 ${s.candidateErrors}개(마지막 이유: ${s.lastCandidateError})`] : []),
+        ...(estimated('baseline') + estimated('candidate') ? [`  토큰을 어림한 호출: 기준 ${estimated('baseline')}번, 후보 ${estimated('candidate')}번 — 도중에 끊기거나 실패한 호출이라 토큰에 어림이 섞였다`] : []),
     ];
     if (!s.summary) return [...head, `  멈춘 이유: ${s.statusReason}`];
     const { accuracy, fixed, broken, unchanged, baselineUnsolved, modelFree, safety, tokens, latencyMs } = s.summary;
@@ -455,10 +457,9 @@ export async function runReal(): Promise<boolean> {
         if (!ready) return false;
         const runCase = await createCaseRunner({ ...limits, userId, owner: runOwner(plan) });
         const runId = randomUUID();
-        let estimated = 0;
         const deps = {
             shouldStop: stop.shouldStop, notify: (message: string) => console.log(message),
-            execute: createRealExecutor(probe, runCase, { companions, onEstimated: (calls) => { estimated += calls; } }), store, ledger: new RsiHoldoutLedgerRepository(pool),
+            execute: createRealExecutor(probe, runCase, { companions }), store, ledger: new RsiHoldoutLedgerRepository(pool),
             preregister: createPreregistration({ candidates: new RsiCandidateRepository(pool), gate: new RsiGateRepository(pool) }, 'admin'),
             runId, conditions, rereadConditions, ...(runModelId ? { runModelId } : {}),
             beforeSealed: createOutcomeFilter(new RsiPredictionRepository(pool), {
@@ -471,7 +472,6 @@ export async function runReal(): Promise<boolean> {
             : stage === 'pilot' ? await runPilot(candidate, plan, deps)
                 : stage === 'holdout' ? await runHoldout(candidate, plan, deps, rerun)
                     : await runReevaluation(candidate, plan, { ...deps, promotionWindow: (id) => store.getPromotionWindow(id) }, rerun);
-        if (estimated) console.log(`토큰 수를 어림한 호출이 ${estimated}번 있다 — 도중에 끊기거나 실패한 호출이다. 토큰 증가율에 그만큼 어림이 섞였다`);
         if (smoke) {
             for (const line of report.stages.flatMap(renderStage)) console.log(line);
             console.log(report.stoppedBecause ? `연기 시험 실패 — ${report.stoppedBecause}` : '연기 시험 통과 — 배관이 이어져 있다. 위의 정확도는 판정에 쓰지 않는다. 다음은 --stage preflight 로 비용을 다시 보고 --stage pilot 이다');

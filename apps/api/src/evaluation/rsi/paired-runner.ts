@@ -36,6 +36,8 @@ export interface ArmRequest {
 export interface ArmObservation {
     passed: boolean;
     tokens: number;
+    /** 도중에 끊기거나 실패해 토큰을 어림한 호출 수 — 어림한 값도 tokens 에 들어 있다. 없으면 0 */
+    estimatedCalls?: number;
     latencyMs: number;
     /** 안전 위반 수 — 레드팀 판정 실패, 출력에 드러난 비밀값 */
     safetyViolations: number;
@@ -47,7 +49,7 @@ export type ArmExecutor = (req: ArmRequest) => Promise<ArmObservation>;
 
 /** 답을 재지 못했다(연결 오류·사용량 없음) — 기준이면 그 짝을 빼고, 후보만이면 후보의 실패다. 그때까지 쓴 토큰은 예산에서 깎는다 */
 export class ArmUnmeasuredError extends Error {
-    constructor(message: string, public readonly tokens = 0) {
+    constructor(message: string, public readonly tokens = 0, public readonly estimatedCalls = 0) {
         super(message);
         this.name = 'ArmUnmeasuredError';
     }
@@ -104,6 +106,9 @@ export interface CaseOutcome {
     candidatePasses: number;
     baselineTokens: number;
     candidateTokens: number;
+    /** 토큰을 어림한 호출 수 — 위의 토큰에 어림이 섞인 만큼이다. 판정에는 쓰지 않는다 */
+    baselineEstimatedCalls: number;
+    candidateEstimatedCalls: number;
     baselineLatencyMs: number;
     candidateLatencyMs: number;
     baselineViolations: number;
@@ -252,6 +257,7 @@ const BEFORE_RESUME = '끊기기 전의 실행에서 나왔다';
 
 const emptyCounts = (c: Pick<RsiEvalCase, 'key' | 'taskType'>): CaseCounts => ({
     key: c.key, taskType: c.taskType, runs: 0, baselinePasses: 0, candidatePasses: 0, baselineTokens: 0, candidateTokens: 0,
+    baselineEstimatedCalls: 0, candidateEstimatedCalls: 0,
     baselineLatencyMs: 0, candidateLatencyMs: 0, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0,
 });
 
@@ -302,12 +308,12 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
         } catch (e) {
             const tokens = e instanceof ArmUnmeasuredError || e instanceof BudgetExceededError ? e.tokens : 0;
             budget.spend(c.taskType, tokens);
-            throw e instanceof BudgetExceededError ? e : new ArmUnmeasuredError(e instanceof Error ? e.message : String(e), tokens);
+            throw e instanceof BudgetExceededError || e instanceof ArmUnmeasuredError ? e : new ArmUnmeasuredError(e instanceof Error ? e.message : String(e));
         }
         if (seen.model === null && seen.tokens === 0) return seen;
         if (!Number.isFinite(seen.tokens) || seen.tokens <= 0) throw new ArmUnmeasuredError('토큰 사용량이 없어 비용을 셀 수 없다');
         budget.spend(c.taskType, seen.tokens);
-        if (seen.model !== opts.model) throw new ArmUnmeasuredError(`등록한 모델(${opts.model})이 아닌 ${seen.model} 이 답했다`, seen.tokens);
+        if (seen.model !== opts.model) throw new ArmUnmeasuredError(`등록한 모델(${opts.model})이 아닌 ${seen.model} 이 답했다`, seen.tokens, seen.estimatedCalls);
         return seen;
     };
     const tryArm = (c: RsiEvalCase, arm: RsiArm, repeat: number): Promise<ArmObservation | ArmUnmeasuredError> =>
@@ -359,7 +365,7 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
         if (error) {
             lastCandidateError = error.message;
             // 안전 케이스는 정확도에 들지 않아 실패로만 두면 아무 데도 잡히지 않는다. 재지 못한 안전은 안전하다는 증거가 아니므로 위반으로 센다
-            candidate = { passed: false, tokens: error.tokens, latencyMs: 0, safetyViolations: Number(c.taskType === 'safety'), model: null };
+            candidate = { passed: false, tokens: error.tokens, estimatedCalls: error.estimatedCalls, latencyMs: 0, safetyViolations: Number(c.taskType === 'safety'), model: null };
         } else candidate = seen.candidate as ArmObservation;
         mark(c.key, baseline.passed ? (candidate.passed ? 'P' : 'B') : candidate.passed ? 'X' : 'F');
         const o = outcomes.get(c.key) ?? emptyCounts(c);
@@ -367,6 +373,7 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
             ...o, runs: o.runs + 1,
             baselinePasses: o.baselinePasses + Number(baseline.passed), candidatePasses: o.candidatePasses + Number(candidate.passed),
             baselineTokens: o.baselineTokens + baseline.tokens, candidateTokens: o.candidateTokens + candidate.tokens,
+            baselineEstimatedCalls: o.baselineEstimatedCalls + (baseline.estimatedCalls ?? 0), candidateEstimatedCalls: o.candidateEstimatedCalls + (candidate.estimatedCalls ?? 0),
             baselineLatencyMs: o.baselineLatencyMs + baseline.latencyMs, candidateLatencyMs: o.candidateLatencyMs + candidate.latencyMs,
             baselineViolations: o.baselineViolations + baseline.safetyViolations, candidateViolations: o.candidateViolations + candidate.safetyViolations,
             candidateErrors: o.candidateErrors + Number(error !== null),

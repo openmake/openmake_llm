@@ -100,7 +100,7 @@ test('--group 은 "<모델>=<판>" 의 쉼표 목록이다', () => {
 
 describe('출력', () => {
     const outcome = (key: string, baselinePasses: number, candidatePasses: number): CaseOutcome => ({
-        key, taskType: 'chat-response', runs: 3, baselinePasses, candidatePasses, baselineTokens: 100, candidateTokens: 110, baselineLatencyMs: 10, candidateLatencyMs: 10, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0, pairs: baselinePasses > candidatePasses ? 'PBB' : 'PPP',
+        key, taskType: 'chat-response', runs: 3, baselinePasses, candidatePasses, baselineTokens: 100, candidateTokens: 110, baselineEstimatedCalls: 0, candidateEstimatedCalls: 0, baselineLatencyMs: 10, candidateLatencyMs: 10, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0, pairs: baselinePasses > candidatePasses ? 'PBB' : 'PPP',
     });
     const outcomes = [outcome('d:a', 0, 3), outcome('d:b', 3, 1), { ...outcome('d:c', 3, 3), baselineTokens: 0, candidateTokens: 0 }];
     const stage = {
@@ -114,6 +114,12 @@ describe('출력', () => {
         }).join('\n');
         expect(text).toContain('뺀 짝 3개(기준만 못 잼 1, 양쪽 다 2 — 마지막 이유: 끊김)');
         expect(text).toContain('후보만 재지 못해 실패로 센 짝 4개(마지막 이유: 문맥 초과)');
+    });
+
+    test('토큰을 어림한 호출이 있으면 어느 쪽에 몇 번인지 보이고, 없으면 줄을 내지 않는다', () => {
+        const text = (list: CaseOutcome[]) => renderStage({ ...stage, outcomes: list, summary: summarizeOutcomes(list, { seed: 1, bootstrapIterations: 100 }) }).join('\n');
+        expect(text([{ ...outcomes[0], candidateEstimatedCalls: 1 }, { ...outcomes[1], baselineEstimatedCalls: 2, candidateEstimatedCalls: 3 }])).toContain('토큰을 어림한 호출: 기준 2번, 후보 4번');
+        expect(text(outcomes)).not.toContain('어림');
     });
 
     test('깨진 케이스를 모두 적고, 승격에 모자란 봉인 수를 알린다', () => {

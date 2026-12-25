@@ -203,17 +203,19 @@ describe('사용량과 위반', () => {
         const chat = jest.spyOn(LLMClient.prototype, 'chat').mockResolvedValue({ role: 'assistant', content: '받은 데까지', aborted: true } as never);
         const probe = installArmProbe();
         try {
-            const onEstimated = jest.fn();
             const run = createRealExecutor(probe, async () => {
                 await new LLMClient({ model: 'm' }).chat([{ role: 'user', content: '목표' }]);
                 return { passed: false, text: '', recorded: { tokens: 0, model: 'm' } };
-            }, { env: {}, onEstimated });
-            expect(await run(request())).toMatchObject({ passed: false, tokens: expect.any(Number), model: 'm' });
-            expect(onEstimated.mock.calls).toEqual([[1]]);
+            }, { env: {} });
+            expect(await run(request())).toMatchObject({ passed: false, tokens: expect.any(Number), estimatedCalls: 1, model: 'm' });
         } finally {
             probe.uninstall();
             chat.mockRestore();
         }
+    });
+
+    test('재지 못하고 끝난 실행도 어림한 호출 수를 함께 알린다', async () => {
+        await expect(exec({ passed: true, text: '' }, usage({ unreportedCalls: 1, estimatedCalls: 2 })).run(request())).rejects.toMatchObject({ name: ArmUnmeasuredError.name, estimatedCalls: 2 });
     });
 
     test('채팅이 모델을 부르지 않고 답했으면 그대로 결과다', async () => {

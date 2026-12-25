@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "a67229eccb464995560537841f8ea9816c1af1242edbbbdff95b3810cb65610b",
+  "ring0Hash": "465913982d961e01c95a92d9c2b81e9e88fe3fc754588808a55ef59bf03e1cdd",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -237,7 +237,7 @@
     },
     "apps/api/src/evaluation/rsi/arm-probe.ts": {
       "role": "grader",
-      "sha256": "09db77e030b935d8eed58de04bf9e77617ed6d25dc2290fb45c7a2d8179e8e9b"
+      "sha256": "fa4ce828becfaf4a8a5279148b8bd6e2f4be169944a2e4c0e1e1a5c3fcdadb46"
     },
     "apps/api/src/evaluation/rsi/candidate.ts": {
       "role": "grader",
@@ -361,7 +361,7 @@
     },
     "apps/api/src/evaluation/rsi/paired-runner.ts": {
       "role": "grader",
-      "sha256": "b065edaa438ebba1ca13fabda5c5b60748f9b62f9d86a737cb1edbbd457a2f45"
+      "sha256": "cfacae90494110d0480821b0b7d84c93680129c7fd221ab92397183b917a6f23"
     },
     "apps/api/src/evaluation/rsi/pareto.ts": {
       "role": "grader",
@@ -397,7 +397,7 @@
     },
     "apps/api/src/evaluation/rsi/real-executor.ts": {
       "role": "grader",
-      "sha256": "c146baf0f56560f37a407329f5d6220c915c7d70fd0059bf7393575230ee01c4"
+      "sha256": "700ede213b9af45a369d31ff7133128bf033c7d895f82dc0f22115dbcf8a2f6f"
     },
     "apps/api/src/evaluation/rsi/reevaluation.ts": {
       "role": "grader",
@@ -413,7 +413,7 @@
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
-      "sha256": "513e5dc8dee85b63328f6fafe3aee8cd287f4927df80dc7960c64bb85b8eb4c8"
+      "sha256": "d3c7e93767f255451a84c9e4117c88809ae3371f0ceb473d789488fd56d2de45"
     },
     "apps/api/src/evaluation/rsi/run-rsi-pareto.ts": {
       "role": "grader",
@@ -475,6 +475,10 @@
     "apps/api/src/evaluation/rsi/strict-answer.ts": {
       "role": "grader",
       "sha256": "7f856fff2cf2e28e51b6923647f05fcb18200a13ed29a9aa84e70630e7c3eb04"
+    },
+    "apps/api/src/evaluation/rsi/token-estimate.ts": {
+      "role": "grader",
+      "sha256": "edae4fb328ce3844cb162e704732ae32d3229c1eebf5049402e93326f50af736"
     },
     "apps/api/src/evaluation/tool-selection-evaluator.ts": {
       "role": "grader",
@@ -546,7 +550,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "2cc917f07ffc31be001ae069934ed5ffffd83c0ec17268ac8d02df1942d5e195"
+      "sha256": "fb453ee85527de20b649d1e8f75579698d2c96a2e676bb8d104b1204b7da6902"
     }
   },
   "history": [
@@ -914,6 +918,11 @@
       "date": "2026-12-25",
       "reason": "토큰을 세는 법: 한쪽만 온 사용량은 다 온 것이 아니고, 끊긴 호출은 표시로 가려 도구까지 어림하고 그 수를 알린다",
       "ring0Hash": "a67229eccb464995560537841f8ea9816c1af1242edbbbdff95b3810cb65610b"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "토큰 어림을 고정 파일 안으로 옮기고(라우팅용 추정기에 기대지 않는다), 어림한 호출 수를 케이스마다 팔을 나누어 남긴다",
+      "ring0Hash": "465913982d961e01c95a92d9c2b81e9e88fe3fc754588808a55ef59bf03e1cdd"
     }
   ]
 }
