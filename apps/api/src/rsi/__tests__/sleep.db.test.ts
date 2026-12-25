@@ -259,6 +259,19 @@ const PASS = { conflicts: [], duplicates: [], overfit: false, widens_scope: fals
         expect(result.checked).toHaveProperty('chat');
     });
 
+    it('코드 에이전트의 지침은 합친 글도 클라이언트가 싣는 1,024바이트를 지켜야 한다 — 모델에도 알린다', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_CODE_AGENT_SURFACE_ENABLED: 'true' });
+        const [a, b] = await pair();
+        // 한 건씩은 실리지만 합치면 넘는 길이
+        for (const g of [a, b]) await pool.query("UPDATE rsi_candidates SET surface = 'code_agent', content = content || repeat('가', 250) WHERE id = $1", [g.candidate]);
+        duplicate(a, b);
+        merge.mockImplementation(answer({ ...MERGED, content: `${MERGED.content} ${'나'.repeat(330)}` }));
+        expect(await run()).toMatchObject({ suggested: { merge: 0 }, rejected: { edit_budget: 1 } });
+        expect(JSON.stringify(merge.mock.calls[0])).toContain('UTF-8 1024바이트');
+        merge.mockImplementation(answer(MERGED));
+        expect((await run()).suggested.merge).toBe(1);
+    });
+
     it('관리자가 아니면 결정하지 못하고, 물리면 글을 지우고 다시 올리지 않는다', async () => {
         const [a, b] = await pair();
         duplicate(a, b);
