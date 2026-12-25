@@ -4219,6 +4219,7 @@
     "loading": "正在加载模型分配…",
     "loadError": "无法加载模型分配。",
     "saveFailed": "保存模型分配失败。",
+    "kindMismatch": "此类模型不适用于该插槽。请从列表中选择其他模型。",
     "saving": "正在保存…",
     "checkingModel": "正在确认模型是否响应…",
     "empty": "没有可分配的插槽。",

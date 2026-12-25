@@ -4219,6 +4219,7 @@
     "loading": "Modellzuweisungen werden geladen…",
     "loadError": "Modellzuweisungen konnten nicht geladen werden.",
     "saveFailed": "Die Modellzuweisung konnte nicht gespeichert werden.",
+    "kindMismatch": "Diese Art von Modell passt nicht zu diesem Slot. Wählen Sie ein anderes aus der Liste.",
     "saving": "Wird gespeichert…",
     "checkingModel": "Es wird geprüft, ob das Modell antwortet…",
     "empty": "Keine zuweisbaren Slots.",
