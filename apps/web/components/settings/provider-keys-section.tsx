@@ -28,6 +28,7 @@ import {
   Th,
   Td,
 } from "@/components/ui/primitives";
+import { EXTERNAL_KEYS_ID } from "./model-assignments-constants";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
@@ -298,7 +299,7 @@ export function ProviderKeysSection() {
         />
       )}
 
-      <Card>
+      <Card id={EXTERNAL_KEYS_ID}>
         <CardHeader className="flex items-center justify-between">
           <div>
             <CardTitle>{t("title")}</CardTitle>

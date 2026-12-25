@@ -24,12 +24,12 @@ const REASON_HTTP: Readonly<Record<EmbeddingFailureReason, { status: number; cod
     provider: { status: 502, code: 'EMBEDDING_PROVIDER_UNAVAILABLE' },
 };
 
-/** 실패 사유 → 공간 임베딩 상태. provider(카탈로그·게이트웨이 밖 등 키 외 사유)도 "지금 이 모델을 못 쓴다" 로 key_missing 에 묶는다 */
+/** 실패 사유 → 공간 임베딩 상태. provider 는 키가 아닌 사유다(카탈로그에 없음, 게이트웨이로 부를 수 없는 주소 등) */
 const REASON_STATUS: Readonly<Record<EmbeddingFailureReason, KnowledgeEmbeddingStatus>> = {
     unassigned: 'unassigned',
     key_missing: 'key_missing',
     key_rejected: 'key_rejected',
-    provider: 'key_missing',
+    provider: 'provider_unavailable',
 };
 
 /** 실패 사유 → 기계 판독 코드(412/502 의 code, capabilities.blockedReasons) */
@@ -67,6 +67,7 @@ export interface SpaceEmbeddingRow {
 /**
  * 공간들의 embedding 을 계산한다 — 라이브 해석은 요청당 1회, 가용성은 providerRef 별 1회(공간 N개 → 공급자 수만큼),
  * 재색인 진행 여부는 한 쿼리. 키 복호화·공급자 호출은 없다.
+ * 색인이 있는 공간은 그 색인의 모델로 넣고 찾으므로 요청자의 배정이 없어도 색인 모델만 본다(배정이 없는 것은 effective null 로 안다).
  */
 export async function describeSpaceEmbeddings(spaces: SpaceEmbeddingRow[], userId: string): Promise<Map<string, KnowledgeEmbeddingState>> {
     const out = new Map<string, KnowledgeEmbeddingState>();
@@ -93,7 +94,6 @@ export async function describeSpaceEmbeddings(spaces: SpaceEmbeddingRow[], userI
         let status: KnowledgeEmbeddingStatus = 'ready';
         if (!index) status = 'unpinned';
         else if (reindexingIds.has(space.id)) status = 'reindexing';
-        else if (state.failure?.reason === 'unassigned') status = 'unassigned';
         else {
             const avail = availability.get(index.providerRef);
             if (avail && !avail.ok) status = embeddingReasonStatus(avail.reason);

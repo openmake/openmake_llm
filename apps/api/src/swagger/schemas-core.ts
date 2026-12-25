@@ -138,6 +138,10 @@ export const coreSchemas = {
             modelId: { type: 'string', description: 'provider prefix 포함 full model id' },
             description: { type: 'string' },
             provider: { type: 'string' },
+            kind: {
+                type: 'string', enum: ['chat', 'embedding', 'capability'],
+                description: '서버 모델(local-llm)의 갈래 — 대화·임베딩·기능 전용(음악·이미지 등). 외부 모델과 옛 서버에는 없다',
+            },
             capabilities: { $ref: '#/components/schemas/ModelCapabilities' },
             available: { type: 'boolean', description: 'startup probe 결과 — false 면 UI dimmed' },
             unavailableReason: { type: 'string' },
@@ -194,6 +198,19 @@ export const coreSchemas = {
             updatedAt: { type: 'string', format: 'date-time' }
         }
     },
+    EmbedModelStatus: {
+        type: 'object',
+        description: '임베딩 모델(text.embed)의 최근 상태 — 답한 서버 프로세스의 메모리 값이라 재시작하면 unknown 부터다',
+        required: ['state', 'reason', 'since', 'until', 'fill', 'budget'],
+        properties: {
+            state: { type: 'string', enum: ['unknown', 'ok', 'blocked', 'resting', 'filling', 'budget_exhausted', 'too_large'] },
+            reason: { type: 'string', nullable: true, enum: ['key_rejected', 'forbidden', 'not_found', 'rate_limited', 'timeout', 'upstream_error', null] },
+            since: { type: 'string', format: 'date-time', nullable: true },
+            until: { type: 'string', format: 'date-time', nullable: true, description: '늘 앞으로 올 시각 — blocked·resting 에서 null 이면 다음에 쓸 때 다시 부른다' },
+            fill: { type: 'object', nullable: true, required: ['done', 'total'], properties: { done: { type: 'integer' }, total: { type: 'integer' } } },
+            budget: { type: 'object', nullable: true, required: ['used', 'limit'], properties: { used: { type: 'integer' }, limit: { type: 'integer' } } }
+        }
+    },
     ModelSlotEffective: {
         type: 'object',
         required: ['slot', 'fullId', 'source'],
@@ -203,7 +220,8 @@ export const coreSchemas = {
             source: { type: 'string', enum: ['user', 'global', 'default', 'none'] },
             error: { type: 'string' },
             code: { type: 'string' },
-            keyPolicy: { type: 'string', enum: ['actor-byok'], description: '외부 모델을 실행하는 사용자 본인의 키로 돌린다(관리자 전역 화면 표시용)' }
+            keyPolicy: { type: 'string', enum: ['actor-byok'], description: '외부 모델을 실행하는 사용자 본인의 키로 돌린다(관리자 전역 화면 표시용)' },
+            status: { $ref: '#/components/schemas/EmbedModelStatus' }
         }
     },
     ModelAssignmentsResponse: {

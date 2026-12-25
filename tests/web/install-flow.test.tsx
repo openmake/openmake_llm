@@ -14,6 +14,10 @@ import { InstallDialog } from '../../apps/web/components/install/install-dialog'
 import { InstallFlow } from '../../apps/web/components/install/install-flow';
 import { InstallPage } from '../../apps/web/components/install/install-page';
 import type { ReadyPlan } from '../../apps/web/lib/install-plan';
+import { useAppStore } from '../../apps/web/lib/store';
+
+// 설치 페이지는 로그인한 사용자에게만 흐름을 보인다
+useAppStore.setState({ auth: { currentUser: { id: 'u1', email: 'name@example.com', name: '유저', role: 'user' }, isGuestMode: false } });
 
 const m = ko.install;
 const PLANS = '/api/install/plans';

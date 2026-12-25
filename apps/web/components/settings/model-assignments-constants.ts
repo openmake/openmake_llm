@@ -10,6 +10,13 @@ export const DEFAULT_VALUE = "";
 /** 임베딩 슬롯 id — 코드 기본값이 없어(개인 → 전역만) 빈 선택·초기화 문구를 scope 별로 다르게 보인다 */
 export const EMBED_SLOT_ID = "text.embed";
 
+/** 임베딩이 도구 목록을 채우는 동안 진행을 다시 읽는 간격(ms) */
+export const EMBED_FILL_REFRESH_MS = 15_000;
+
+/** 외부 키 등록 카드의 요소 id — 설정의 '모델' 탭에 있다 */
+export const EXTERNAL_KEYS_ID = "external-keys";
+export const EXTERNAL_KEYS_HREF = `/settings?tab=model#${EXTERNAL_KEYS_ID}`;
+
 /** 그룹 렌더 순서(서버 slots 는 이미 화면 순서지만 그룹 묶음 순서는 이 배열로 고정) */
 export const GROUP_ORDER: readonly ModelSlotGroup[] = ["agents", "quality", "multimodal"];
 

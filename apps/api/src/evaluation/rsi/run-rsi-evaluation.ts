@@ -53,6 +53,26 @@ import * as path from 'path';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const isMain = require.main === module;
+/** 값을 받는 옵션 */
+export const VALUE_ARGS: readonly string[] = [
+    '--align', '--anchor-repeats', '--budget', '--candidate', '--code-agent-source', '--control', '--expect-protocol', '--group', '--group-budget', '--max-tokens-per-case', '--model', '--model-version',
+    '--pilot-cases', '--pilot-model', '--pilot-model-version', '--pilot-repeats', '--repeats', '--rerun-reason', '--run-model', '--seed', '--stage', '--surfaces', '--timeout-ms',
+];
+/** 값이 없는 옵션 */
+export const SWITCH_ARGS: readonly string[] = ['--assigned-models', '--browser', '--ignore-filter', '--judge', '--plan', '--real', '--reevaluate', '--with-active'];
+
+/** 모르는 인자와 되풀이한 옵션을 거절한다 — 조용히 넘기면 미리 보기로 알고 붙인 `--dry-run` 이나 두 번째 `--stage` 가 무시된 채 봉인이 열린다 */
+function assertKnownArgs(args: readonly string[]): void {
+    const seen = new Set<string>();
+    for (let i = 0; i < args.length; i++) {
+        const arg = args[i];
+        if (!VALUE_ARGS.includes(arg) && !SWITCH_ARGS.includes(arg)) throw new Error(`모르는 인자입니다: ${arg} — 아무것도 돌리지 않았습니다. 봉인을 열 조건만 보려면 --stage ${CHECK_STAGE} 를 줍니다`);
+        if (seen.has(arg)) throw new Error(`${arg} 를 두 번 줬습니다 — 하나만 줍니다. 아무것도 돌리지 않았습니다`);
+        seen.add(arg);
+        if (VALUE_ARGS.includes(arg) && args[i + 1] !== undefined && !args[i + 1].startsWith('--')) i++;
+    }
+}
+
 const useReal = process.argv.includes('--real');
 const readsAssignments = process.argv.includes('--align') || process.argv.includes('--assigned-models');
 
@@ -323,8 +343,11 @@ async function runAbandon(candidate: RsiCandidate): Promise<boolean> {
     }
 }
 
-/** 봉인을 열 조건만 보고 끝낸다. 점검(preflight)과 실행 조건은 부르지 않는다 — 둘은 해시를 내느라 봉인 파일까지 읽는다 */
-async function showOpeningConditions(candidate: RsiCandidate, plan: EvaluationPlan, hash: string, runModelId: string | undefined): Promise<boolean> {
+/**
+ * 봉인을 열 조건을 찍는다. 평가 기록만 읽는다 — 점검(preflight)과 실행 조건은 해시를 내느라 봉인 파일까지 읽으므로, 봉인 단계도 그 둘보다 이것을 먼저 부른다.
+ * 봉인을 이미 시작했으면 null
+ */
+async function showOpeningConditions(candidate: RsiCandidate, plan: EvaluationPlan, hash: string, runModelId: string | undefined): Promise<{ met: boolean } | null> {
     if (!process.env.DATABASE_URL) throw new Error('탐색 기록을 읽으려면 DATABASE_URL 이 필요합니다');
     const { Pool } = await import('pg');
     const { RsiEvaluationRepository } = await import('../../data/repositories/rsi-evaluation-repository');
@@ -333,13 +356,14 @@ async function showOpeningConditions(candidate: RsiCandidate, plan: EvaluationPl
         const conditions = await inspectOpeningConditions(candidate, plan, { store: new RsiEvaluationRepository(pool), runModelId });
         console.log(`봉인을 열 조건 — 후보 ${candidate.id}. 탐색 기록만 읽고, 봉인은 열지 않는다\n프로토콜 해시: ${hash}\n`);
         for (const line of renderOpeningConditions(conditions)) console.log(line);
-        return conditions !== null && openingConditionsRefusal(conditions) === null;
+        return conditions && { met: openingConditionsRefusal(conditions) === null };
     } finally {
         await pool.end();
     }
 }
 
 export async function runReal(): Promise<boolean> {
+    assertKnownArgs(process.argv.slice(2));
     // 서버의 DB 와 docker 를 함께 쓴다 — 서버의 것을 정리하지 않고, 서버가 다시 떠도 재던 컨테이너가 지워지지 않게 한다
     runBesideServer();
     if (readsAssignments) return runModelReport();
@@ -348,8 +372,6 @@ export async function runReal(): Promise<boolean> {
     const planOnly = process.argv.includes('--plan');
     const stage = planOnly ? argValue('--stage') : required('--stage');
     if (stage === ABANDON_STAGE) return runAbandon(candidate);
-    // 모르는 옵션은 조용히 넘어간다 — 미리 보기로 알고 --stage holdout 에 붙이면 봉인이 열린다
-    if (process.argv.some((arg) => arg.startsWith('--check'))) throw new Error(`봉인을 열 조건만 보려면 옵션이 아니라 --stage ${CHECK_STAGE} 를 준다`);
     if (stage !== undefined && stage !== CHECK_STAGE && !isStage(stage)) throw new Error(`--stage 는 ${[...PREFLIGHT_STAGES, CHECK_STAGE, ABANDON_STAGE].join('|')} 중 하나입니다: ${stage}`);
     const { basePromptTexts, codeAgentPromptTexts, createCaseRunner, createRealExecutor, promptHashes, removeLeftoverTasks, removeLeftoverWorkspaces } = await import('./real-executor');
     const holdoutModel: PlannedModel = { id: required('--model'), version: required('--model-version') };
@@ -383,8 +405,10 @@ export async function runReal(): Promise<boolean> {
     if (!checksConditions && opensHoldout(stage) && !expected) throw new Error('봉인 평가에는 --expect-protocol 이 필요합니다 — 먼저 --plan 으로 계획을 등록하세요');
     if (expected && !smoke && expected !== hash) throw new Error(`등록한 계획과 다릅니다(등록 ${expected}, 지금 ${hash}) — 봉인을 열지 않습니다`);
     if (control && (checksConditions || opensHoldout(stage))) throw new Error('대조 지침으로는 봉인 케이스를 열지 않습니다');
-    if (checksConditions) return showOpeningConditions(candidate, plan, hash, runModelId);
+    if (checksConditions) return (await showOpeningConditions(candidate, plan, hash, runModelId))?.met ?? false;
     if (stage !== 'preflight' && !process.env.DATABASE_URL) throw new Error('평가 기록과 노출 원장을 쓰려면 DATABASE_URL 이 필요합니다');
+    // 이미 시작한 봉인을 잇는 것이면 조건을 다시 묻지 않는다. 재평가는 탐색 없이 봉인만 잰다
+    if (stage === 'holdout' && (await showOpeningConditions(candidate, plan, hash, runModelId))?.met === false) return false;
 
     const { Pool } = await import('pg');
     const running = runningModel(smoke || stage === 'pilot' ? 'pilot' : 'sealed', plan, { runModelId });

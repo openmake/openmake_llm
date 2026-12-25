@@ -23,10 +23,12 @@ import type {
 import { ApiClient } from "@/lib/api-client";
 import { fetchModels, type ModelEntry } from "@/lib/models-api";
 import { useAppStore } from "@/lib/store";
+import { useViewerKnown } from "@/lib/use-viewer-known";
 import { cn } from "@/lib/utils";
 import { toBcp47 } from "@/i18n/config";
 import {
   DEFAULT_VALUE,
+  EMBED_FILL_REFRESH_MS,
   EMBED_SLOT_ID,
   GROUP_ORDER,
   LOCAL_MODEL_PREFIX,
@@ -35,6 +37,8 @@ import {
 } from "./model-assignments-constants";
 import { useErrorText } from "@/lib/error-text";
 import { RoleModelFallbackRow } from "./role-model-fallback-row";
+import { parseEmbedStatus } from "./embed-status";
+import { EmbedStatusLine } from "./embed-status-line";
 
 /**
  * 모델 배정 — 역할별(ModelRole)·기능별(Capability) 배정을 합친 **단일 슬롯 배정** 화면.
@@ -56,24 +60,34 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
       : "/api/users/me/model-assignments";
 
   const currentUserId = useAppStore((st) => st.auth.currentUser?.id ?? null);
+  const viewerKnown = useViewerKnown();
   // 키가 ["models"] 로 시작한다 — 외부 키 토글·삭제·등록의 invalidateQueries(["models"]) 가 배정·목록·effective 를 다시 읽게 한다
   // (mount 때 한 번만 읽으면 새로고침 전까지 "(목록에 없음)"·키 꺼짐 경고가 남았다)
   const query = useQuery({
     queryKey: ["models", "assignments", scope, currentUserId ?? "guest"],
+    enabled: viewerKnown,
+    queryFn: async () => ({ data: (await ApiClient.get<ApiSuccess<ModelAssignmentsResponse>>(base))?.data ?? null }),
+    // 다시 읽기가 실패하면 남아 있는 옛 값이 "채우는 중"이어도 멈춘다 — 창을 다시 볼 때 읽는다
+    refetchInterval: ({ state }) =>
+      state.status !== "error" &&
+      parseEmbedStatus(state.data?.data?.effective?.find((e) => e.slot === EMBED_SLOT_ID))?.state === "filling" &&
+      EMBED_FILL_REFRESH_MS,
+  });
+  // 고를 모델 목록은 따로 읽는다 — 채우기의 진행을 다시 읽을 때마다 함께 부르지 않게 한다
+  const lists = useQuery({
+    queryKey: ["models", "assignable", currentUserId ?? "guest"],
+    enabled: viewerKnown,
     queryFn: async () => {
-      const [res, usable, all] = await Promise.all([
-        ApiClient.get<ApiSuccess<ModelAssignmentsResponse>>(base),
-        fetchModels({ usableOnly: true }),
-        fetchModels(),
-      ]);
-      return { data: res?.data ?? null, textModels: usable.models, modalityModels: all.models };
+      const [usable, all] = await Promise.all([fetchModels({ usableOnly: true }), fetchModels()]);
+      return { textModels: usable.models, modalityModels: all.models };
     },
   });
   // 다시 읽기가 실패해도 직전 데이터를 유지한다(useQuery 기본) — 첫 읽기만 로딩 표시
-  const data = query.data?.data ?? null;
-  const textModels = query.data?.textModels ?? [];
-  const modalityModels = query.data?.modalityModels ?? [];
-  const loading = query.isLoading;
+  // 둘 다 읽기 전에는 그리지 않는다 — 목록이 없으면 배정한 모델이 모두 "(목록에 없음)" 으로 보인다
+  const data = (lists.data && query.data?.data) ?? null;
+  const textModels = lists.data?.textModels ?? [];
+  const modalityModels = lists.data?.modalityModels ?? [];
+  const loading = query.isPending || lists.isPending;
   // 저장 중인 슬롯 → 고른 값. 외부 모델은 저장 전에 서버가 실제로 호출해 보므로(최대 수십 초) 그 슬롯만 잠그고,
   // 그동안 고른 값을 보여 준다(옛 값으로 되돌아가면 "선택이 안 되는" 것처럼 보였다).
   const [pending, setPending] = useState<Record<string, string>>({});
@@ -81,7 +95,8 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
   // 슬롯별 마지막 저장 성공 시각 — 고르면 바로 저장돼 저장 버튼이 없으므로 그 줄에 "저장됨" 을 남긴다.
   // 다음 저장을 시작하면 지우고(저장 중 문구로 바뀐다), 성공하면 새 시각, 실패하면 사유만 남는다.
   const [savedAt, setSavedAt] = useState<Record<string, string>>({});
-  const error = query.error ? errorText(query.error, t("loadError")) : null;
+  const loadError = query.error ?? lists.error;
+  const error = loadError ? errorText(loadError, t("loadError")) : null;
   // 슬롯별 params 초안 — 사용자가 고친 값만 둔다(보여 줄 값 = 초안 ?? 서버 값). 배경 다시 읽기가 입력을 날리지 않고,
   // 저장 성공 뒤 그 슬롯의 초안만 지운다.
   const [paramDrafts, setParamDrafts] = useState<Record<string, Record<string, string>>>({});
@@ -178,7 +193,7 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
                   <h4 className="text-sm font-medium text-fg">{t(`groups.${group}`)}</h4>
                   <p className="text-xs text-muted">{t(`groupDesc.${group}`)}</p>
                 </div>
-                <div className="space-y-2">
+                <div className="@container space-y-2">
                   {slots.map((slot) => (
                     <SlotRow
                       key={slot.id}
@@ -280,13 +295,14 @@ function SlotRow({
   const label = t(`slots.${key}.title`);
   const empty = emptyChoiceLabels(slot.id, scope, t);
   const unavailable = !slot.available;
+  const embedStatus = slot.id === EMBED_SLOT_ID && !eff?.error ? parseEmbedStatus(eff) : null;
   const busy = pending !== undefined;
   const shown = pending ?? assigned;
   const dirty =
     assigned !== DEFAULT_VALUE && slot.paramKeys.length > 0 && !paramsEqual(saved, draft);
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-start sm:justify-between">
+    <div className="flex flex-col gap-2 rounded-lg border p-3 @xl:flex-row @xl:items-start @xl:justify-between">
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium">{label}</span>
@@ -304,6 +320,9 @@ function SlotRow({
         </div>
         <p className="text-xs text-muted">{t(`slots.${key}.description`)}</p>
         <EffectiveLine eff={eff} t={t} />
+        {embedStatus && (
+          <EmbedStatusLine status={embedStatus} external={!eff?.fullId?.startsWith(LOCAL_MODEL_PREFIX)} />
+        )}
         {/* 저장 중 → 저장됨 이 한 요소에서 바뀌어 화면 읽기 프로그램이 바뀐 문구를 읽는다.
             고친 params 를 아직 적용하지 않았으면 "저장됨" 을 내린다(입력한 값이 저장된 것처럼 보이지 않게). */}
         {(busy || (savedLabel && !dirty)) && (
@@ -351,10 +370,11 @@ function SlotRow({
           </div>
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      {/* 선택 상자는 가장 긴 모델 이름만큼 넓어진다 — 반을 넘지 않게 해 설명이 눌리지 않게 하고, 반이 최소 폭보다 좁은 카드에서는 위아래로 쌓는다 */}
+      <div className="flex shrink-0 items-center gap-2 @xl:max-w-1/2">
         {busy && <Loader2 className="h-4 w-4 animate-spin text-muted" aria-hidden />}
         <NativeSelect
-          className={`w-auto ${SELECT_MIN_WIDTH_CLASS}`}
+          className={`w-auto truncate ${SELECT_MIN_WIDTH_CLASS}`}
           value={shown}
           disabled={busy || unavailable}
           aria-label={label}
