@@ -85,6 +85,9 @@ export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () =>
   if (!data) return null;
 
   const seen = (data.notice?.version ?? 0) >= RSI_NOTICE_VERSION;
+  // 서버가 고지를 띄우고 있지 않으면 보았다고 적을 수 없다 — 읽기만 한다
+  const readOnly = seen || !data.notice_enabled;
+  const canTurnOff = !readOnly && data.collecting;
   const values = {
     days: data.retention_days ?? 0,
     path: `${settings("pageTitle")} → ${settings("tabs.general")}`,
@@ -95,17 +98,26 @@ export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () =>
   const answer = async (turnOff: boolean) => {
     setSaving(true);
     setError(null);
+    let latest = data;
     try {
       // 끄는 것이 먼저다 — 본 것만 적히고 끄지 못하면 끄려던 사용자의 신호를 모으게 된다
       if (turnOff) {
         const off = await RsiCollectionApi.set(false);
+        latest = off;
         await save(off);
         notify({ tone: "success", message: settings("rsiCollection.turnedOff", { count: format.number(off.deleted ?? 0) }) });
       }
       await save(await RsiCollectionApi.markNoticeSeen());
       onClose();
     } catch (e) {
-      setError(rsiConflictCode(e) === "notice_outdated" ? t("outdated") : errorText(e, t("failed")) || t("failed"));
+      const code = rsiConflictCode(e);
+      if (code === "notice_off") {
+        // 읽는 사이에 관리자가 고지를 껐다 — 적을 것이 없으니 닫는다
+        await save({ ...latest, notice_enabled: false, notice_due: false });
+        onClose();
+        return;
+      }
+      setError(code === "notice_outdated" ? t("outdated") : errorText(e, t("failed")) || t("failed"));
       setSaving(false);
     }
   };
@@ -118,7 +130,7 @@ export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () =>
         {SECTIONS.map(([section, more]) => (
           <section key={section}>
             <h3 className="font-medium text-fg">{t(`${section}.title`)}</h3>
-            <p className="mt-0.5">{t(`${section}.summary`, values)}</p>
+            <p className="mt-0.5">{t(section === "off" && !canTurnOff ? "off.anytime" : `${section}.summary`, values)}</p>
             {full && more.length > 0 && (
               <ul className="mt-1 list-disc space-y-1 pl-5">
                 {more.map((key) => <li key={key}>{t(`${section}.${key}`)}</li>)}
@@ -132,16 +144,16 @@ export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () =>
           {full && <p className="mt-1">{t("early.everyone", values)}</p>}
         </section>
         {isAdmin && <p>{t("admin")}</p>}
-        <p className="font-medium text-fg">{!data.collecting ? t("alreadyOff", values) : seen ? null : t("start")}</p>
+        <p className="font-medium text-fg">{!data.collecting ? t("alreadyOff", values) : readOnly ? null : t("start")}</p>
       </div>
       {error && <p role="alert" className="mt-3 text-xs text-danger">{error}</p>}
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
         <Button variant="ghost" className="mr-auto" aria-expanded={full} onClick={() => setFull(!full)}>{t(full ? "showSummary" : "showFull")}</Button>
-        {seen ? (
+        {readOnly ? (
           <Button variant="outline" onClick={onClose}>{t("close")}</Button>
         ) : (
           <>
-            {data.collecting && <Button variant="outline" disabled={saving} onClick={() => void answer(true)}>{t("turnOff")}</Button>}
+            {canTurnOff && <Button variant="outline" disabled={saving} onClick={() => void answer(true)}>{t("turnOff")}</Button>}
             <Button disabled={saving} onClick={() => void answer(false)}>{t("ok")}</Button>
           </>
         )}

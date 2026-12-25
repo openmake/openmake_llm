@@ -9,9 +9,11 @@ import test from 'node:test';
 import React from 'react';
 import { fail, mount, ok, type Routes, type View } from './install-harness';
 import { frame } from './rsi-fixtures';
+import { ConfirmHost } from '../../apps/web/components/confirm-host';
 import { RsiNotice } from '../../apps/web/components/rsi-notice';
 import { RsiCanaryOptIn } from '../../apps/web/components/settings/rsi-canary-opt-in';
 import { RsiCollectionSetting } from '../../apps/web/components/settings/rsi-collection';
+import { confirmDialog } from '../../apps/web/lib/confirm-dialog';
 import { RSI_NOTICE_VERSION } from '../../apps/web/lib/rsi-admin';
 import { useAppStore } from '../../apps/web/lib/store';
 import { connectToastHost } from '../../apps/web/lib/toast';
@@ -24,7 +26,7 @@ import zh from '../../apps/web/messages/zh.json';
 const t = ko.rsiNotice;
 const PATH = '/api/rsi/collection';
 const SEEN = `${PATH}/notice-seen`;
-const DUE = { collecting: true, active: false, retention_days: 45, notice: { version: null, seen_at: null }, current_notice_version: RSI_NOTICE_VERSION, notice_due: true };
+const DUE = { collecting: true, active: false, retention_days: 45, notice: { version: null, seen_at: null }, notice_enabled: true, current_notice_version: RSI_NOTICE_VERSION, notice_due: true };
 const DONE = { ...DUE, notice: { version: RSI_NOTICE_VERSION, seen_at: '2026-12-25T01:00:00.000Z' }, notice_due: false };
 
 const EARLY_BRIEF = t.early.brief.replace('{collection}', ko.settings.rsiCollection.title);
@@ -140,19 +142,78 @@ test('판이 바뀐 뒤에 누르면 새로 고치라고 알리고 열려 있다
   } finally { await v.cleanup(); }
 });
 
+const readFromSettings = async (v: View) => {
+  const link = () => [...v.window.document.querySelectorAll('button')].find((b) => b.textContent === ko.settings.rsiCollection.readNotice);
+  await v.until(() => link() !== undefined, '전문 단추');
+  await v.click(link()!);
+  await shown(v);
+};
+
+test('서버가 고지를 띄우고 있지 않으면 설정에서 읽기만 한다 — 닫기만 있고, 확인하지 않았다고 알리지 않는다', async () => {
+  signIn('user');
+  const v = await open({ ...DUE, notice_enabled: false, notice_due: false }, {}, {}, <RsiCollectionSetting />);
+  try {
+    await readFromSettings(v);
+    assert.ok(!v.text().includes(ko.settings.rsiCollection.noticeUnseen));
+    assert.deepEqual([...dialog(v)!.querySelectorAll('button')].map((b) => b.textContent), [t.showSummary, t.close]);
+    const text = dialog(v)!.textContent!;
+    assert.ok(text.includes(t.off.effect) && !text.includes(t.start) && !text.includes(t.off.summary.split('{')[0]!), '없는 단추를 가리키지 않는다');
+    await v.click(button(v, t.close)!);
+    assert.ok(dialog(v) === null);
+    assert.deepEqual(writes(v), []);
+  } finally { await v.cleanup(); }
+});
+
+test('읽는 사이에 관리자가 고지를 끄면 오류 없이 닫는다 — 끄기는 그대로 된다', async () => {
+  signIn('user');
+  const toasts: string[] = [];
+  const release = connectToastHost((toast) => { toasts.push(String(toast.message)); });
+  for (const [name, expected] of [[t.ok, ['POST']], [t.turnOff, ['PUT', 'POST']]] as const) {
+    const v = await open(DUE, { [`POST ${SEEN}`]: () => fail(409, 'RSI_NOTICE_OFF', '서버의 말') }, {}, <><RsiCollectionSetting /><RsiNotice /></>);
+    try {
+      await shown(v);
+      await v.click(button(v, name)!);
+      await v.until(() => dialog(v) === null, '닫힘');
+      assert.ok(!v.text().includes('서버의 말') && !v.text().includes(ko.settings.rsiCollection.noticeUnseen) && v.window.document.querySelector('[role="alert"]') === null);
+      assert.deepEqual(writes(v).map(([method]) => method), expected);
+      assert.equal(v.window.document.querySelector('[role="switch"]')?.getAttribute('aria-checked') ?? String(v.window.document.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked), String(name === t.ok));
+    } finally { await v.cleanup(); }
+  }
+  release();
+  assert.deepEqual(toasts, [ko.settings.rsiCollection.turnedOff.replace('{count}', '3')]);
+});
+
+test('고지 위에 다른 대화상자가 열리면 초점은 그쪽에만 갇힌다 — Esc 는 위의 것만 닫고 초점을 고지로 돌려준다', async () => {
+  signIn('user');
+  const v = await open(DUE, {}, { beforeRender: (window: View['window']) => { window.Element.prototype.getClientRects = () => [{}] as never; } }, <><RsiNotice /><ConfirmHost /></>);
+  try {
+    await shown(v);
+    const doc = v.window.document;
+    const dialogs = () => [...doc.querySelectorAll<HTMLElement>('[aria-modal="true"]')];
+    let answer: boolean | undefined;
+    void confirmDialog({ message: '지울까요?', confirmLabel: '지우기' }).then((yes) => { answer = yes; });
+    await v.until(() => dialogs().length === 2, '확인 대화상자');
+    const [notice, above] = dialogs() as [HTMLElement, HTMLElement];
+    assert.ok(above.contains(doc.activeElement));
+    const buttons = [...above.querySelectorAll('button')];
+    buttons.at(-1)!.focus();
+    await v.press(buttons.at(-1)!, 'Tab');
+    assert.ok(above.contains(doc.activeElement) && doc.activeElement !== buttons.at(-1), 'Tab 은 위의 것 안에서 돈다');
+    await v.press(doc.activeElement as HTMLElement, 'Escape');
+    await v.until(() => dialogs().length === 1, '위의 것만 닫힘');
+    assert.equal(answer, false);
+    assert.ok(dialogs()[0] === notice && notice.contains(doc.activeElement));
+    assert.deepEqual(writes(v), []);
+  } finally { await v.cleanup(); }
+});
+
 test('설정에서 전문을 다시 본다 — 보기 전에는 모으지 않는다고 알리고, 본 뒤에는 닫기만 있다', async () => {
   signIn('user');
   const c = ko.settings.rsiCollection;
   const card = <><RsiCollectionSetting /><RsiCanaryOptIn /></>;
-  const read = async (v: View) => {
-    const link = () => [...v.window.document.querySelectorAll('button')].find((b) => b.textContent === c.readNotice);
-    await v.until(() => link() !== undefined, '전문 단추');
-    await v.click(link()!);
-    await shown(v);
-  };
   const v = await open({ ...DUE, notice_due: false }, { 'GET /api/rsi/canary': () => ok({ opted_in: false, available: false, blocked_by: 'notice_unseen' }) }, {}, card);
   try {
-    await read(v);
+    await readFromSettings(v);
     assert.ok(v.text().includes(c.noticeUnseen));
     await v.until(() => v.text().includes(ko.settings.rsiCanary.noticeUnseen), '참여할 수 없는 까닭');
     const text = () => dialog(v)!.textContent!;
@@ -162,7 +223,7 @@ test('설정에서 전문을 다시 본다 — 보기 전에는 모으지 않는
     assert.ok(!text().includes(t.keep.own) && text().includes(t.keep.title) && text().includes(EARLY_BRIEF));
     await v.click(button(v, t.ok)!);
     await v.until(() => dialog(v) === null && !v.text().includes(c.noticeUnseen), '본 뒤');
-    await read(v);
+    await readFromSettings(v);
     assert.ok(button(v, t.ok) === undefined && button(v, t.turnOff) === undefined);
     await v.click(button(v, t.close)!);
     assert.ok(dialog(v) === null);

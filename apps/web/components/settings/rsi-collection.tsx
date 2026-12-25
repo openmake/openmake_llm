@@ -50,7 +50,7 @@ export function RsiCollectionSetting() {
         {/* 고지를 모르는 옛 서버에서는 고지 줄을 두지 않는다 */}
         {data.current_notice_version !== undefined && (
           <div className="flex flex-wrap items-center gap-x-2 pb-2 pt-1 text-xs text-muted">
-            {data.collecting && (data.notice?.version ?? 0) < data.current_notice_version && <span>{t("noticeUnseen")}</span>}
+            {data.notice_enabled && data.collecting && (data.notice?.version ?? 0) < data.current_notice_version && <span>{t("noticeUnseen")}</span>}
             <Button size="sm" variant="ghost" className="-ml-3" onClick={() => setReading(true)}>{t("readNotice")}</Button>
           </div>
         )}

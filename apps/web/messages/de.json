@@ -5321,6 +5321,7 @@
     "off": {
       "title": "So schalten Sie es aus",
       "summary": "Schalten Sie die Erfassung jetzt mit der Schaltfläche unten aus oder jederzeit unter {path} → „{collection}“. Alles andere funktioniert weiter.",
+      "anytime": "Sie können die Erfassung jederzeit unter {path} → „{collection}“ ausschalten. Alles andere funktioniert weiter.",
       "effect": "Beim Ausschalten werden bereits erfasste Signale gelöscht. Wenn Sie die Erfassung wieder einschalten, werden Signale aus der Zwischenzeit nicht erfasst. Hinweise, die noch getestet werden, werden für Sie nicht mehr angewendet. Hinweise, deren Test abgeschlossen ist, gelten weiter."
     },
     "early": {

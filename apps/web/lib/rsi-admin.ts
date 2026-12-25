@@ -346,6 +346,8 @@ export interface RsiCollection {
   deleted?: number;
   /** 마지막으로 본 고지 — 본 적이 없으면 둘 다 null */
   notice?: { version: number | null; seen_at: string | null };
+  /** 서버가 고지를 띄우고 있는가 — 아니면 보았다고 적을 수 없다 */
+  notice_enabled?: boolean;
   /** 서버의 지금 고지 판 — 이 판을 본 사용자의 신호만 모은다 */
   current_notice_version?: number;
   /** 지금 고지를 띄워야 하는가 */

@@ -533,6 +533,7 @@
     "active": false,
     "retention_days": 90,
     "notice": { "version": 1, "seen_at": "2026-12-25T01:00:00.000Z" },
+    "notice_enabled": true,
     "current_notice_version": 1,
     "notice_due": false
   },
@@ -541,6 +542,7 @@
     "active": false,
     "retention_days": 90,
     "notice": { "version": 1, "seen_at": "2026-12-25T01:00:00.000Z" },
+    "notice_enabled": true,
     "current_notice_version": 1,
     "notice_due": false,
     "deleted": 12

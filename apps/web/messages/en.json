@@ -5321,6 +5321,7 @@
     "off": {
       "title": "How to turn it off",
       "summary": "Turn it off now with the button below, or at any time in {path} → “{collection}”. Everything else keeps working.",
+      "anytime": "Turn it off at any time in {path} → “{collection}”. Everything else keeps working.",
       "effect": "Signals already collected are deleted, and if you turn it back on, signals from the time it was off are not collected. Guidance that is still being tested stops applying to you. Guidance that has finished testing still applies."
     },
     "early": {
