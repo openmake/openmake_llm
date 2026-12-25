@@ -10,6 +10,8 @@ const fs = require('fs') as typeof import('fs');
 const os = require('os') as typeof import('os');
 const path = require('path') as typeof import('path');
 const { BridgeCore } = require('../core') as typeof import('../core');
+const { pruneExecCaches } = require('../exec-cache') as typeof import('../exec-cache');
+const { stallFs } = require('./stalled-fs') as typeof import('./stalled-fs');
 import type { BridgeMsg, BridgeResult } from '../types';
 
 type Core = InstanceType<typeof BridgeCore>;
@@ -47,7 +49,7 @@ describe('FS 타임아웃 가드 (FS_OP_TIMEOUT_MS)', () => {
     it('블록된 folders 는 타임아웃 오류로 해소되고, 그동안 다른 요청은 계속 처리된다', async () => {
         const core = makeCore();
         // readdir 영구 블록 시뮬레이션 (TCC 미결 시 open$NOCANCEL 영구 대기와 등가)
-        jest.spyOn(fs.promises, 'readdir').mockImplementation(() => new Promise(() => { /* never */ }));
+        stallFs('readdir', base);
         const blocked = run(core, { kind: 'folders', path: '.' });
         blocked.catch(() => { /* 아래에서 assert — unhandled rejection 방지 */ });
         // 블록 중에도 read 는 정상 처리 — 이벤트 루프가 살아 있다(= pong 유지 = 다른 루트 생존)
@@ -57,8 +59,20 @@ describe('FS 타임아웃 가드 (FS_OP_TIMEOUT_MS)', () => {
 
     it('블록된 listAll 도 동일하게 타임아웃된다', async () => {
         const core = makeCore();
-        jest.spyOn(fs.promises, 'readdir').mockImplementation(() => new Promise(() => { /* never */ }));
+        stallFs('readdir', base);
         await expect(run(core, { kind: 'listAll' })).rejects.toThrow(/listAll 시간 초과/);
+    });
+
+    it('흉내는 이 시험의 폴더에만 — 앞 스위트가 뒤에서 하던 캐시 치우기는 폴더를 쥔 채 멈추지 않고 끝난다', async () => {
+        const caches = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'omk-fsto-cache-')));
+        profDirs.push(caches);
+        const opened: import('fs').promises.FileHandle[] = [];
+        const open = fs.promises.open.bind(fs.promises);
+        jest.spyOn(fs.promises, 'open').mockImplementation(async (...a) => { const fh = await open(...a); opened.push(fh); return fh; });
+        stallFs('readdir', base);
+        await pruneExecCaches(path.join(caches, 'mine'));
+        expect(opened.map((fh) => fh.fd)).toEqual(process.platform === 'win32' ? [] : [-1]); // 닫힌 핸들의 번호는 -1
+        await expect(run(makeCore(), { kind: 'listAll' })).rejects.toThrow(/listAll 시간 초과/);
     });
 
     it('정상 폴더에서는 타임아웃 없이 기존 규약대로 동작한다', async () => {
