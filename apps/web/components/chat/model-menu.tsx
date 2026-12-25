@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
 import { Popover } from "@astryxdesign/core/Popover";
 import { AlertTriangle, ArrowUpRight, Check, ChevronDown, Columns2, Search } from "lucide-react";
-import { ApiClient } from "@/lib/api-client";
+import { saveMyPreferences } from "@/lib/my-preferences";
 import type { ModelsPayload } from "@/lib/models-api";
 import { describeRequestFailure, requestFailureText } from "@/lib/request-failure";
 import { notify } from "@/lib/toast";
@@ -208,7 +208,7 @@ export function ModelChipMenu({
     }
     setSaving(true);
     try {
-      await ApiClient.put("/api/users/me/preferences", { defaultModel: modelId });
+      await saveMyPreferences({ defaultModel: modelId });
       await queryClient.invalidateQueries({ queryKey: ["models"] });
       close();
     } catch (error) {

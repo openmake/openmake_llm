@@ -3,6 +3,7 @@ import { ApiClient, ApiError, refreshOnce } from "./api-client";
 import { getAnonSessionId, resetAnonSessionId } from "./anon-session";
 import { isUuid } from "./local-id";
 import { flushOAuthLoginPending, gaSetVisitor } from "./analytics";
+import { readMyPreferences } from "./my-preferences";
 import { isChatStyle, useAppStore } from "./store";
 import { CLIENT_TIMING } from "./config";
 import { adoptLegacyModelOwner } from "./default-model-sync";
@@ -66,9 +67,14 @@ function fetchMe(): Promise<ApiSuccess<MePayload>> {
 export async function syncAuthFromServer(): Promise<boolean> {
   // 이 호출이 곧 새 시도다 — 예약해 둔 재시도는 거둔다(겹쳐 돌지 않게).
   if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+  // 답이 오지 않고 매달려도 목록은 멈추지 않는다(lib/use-viewer-known). "판정 끝"은 세우지 않는다 — 관리자가 권한 없음을 보고,
+  // 새로고침으로 이어 보던 대화를 손님으로 열려다 잃는다. 요청도 끊지 않는다: 토큰을 갱신하던 중이면 새 토큰을 잃는다.
+  const waitMs = CLIENT_TIMING.AUTH_SYNC_WAIT_MS;
+  const waited = waitMs > 0 ? setTimeout(() => useAppStore.getState().setAuthWaitOver(true), waitMs) : undefined;
   try {
     return await syncAuthInner();
   } finally {
+    clearTimeout(waited);
     // 성공·게스트·실패 어느 경로든 "판정 끝" — /admin 가드가 이 플래그를 기다린다
     useAppStore.getState().setAuthResolved(true);
   }
@@ -174,11 +180,11 @@ async function syncAuthOnce(): Promise<boolean> {
     });
   // 개인정보 설정(saveHistory/memoryLearning)을 앱 마운트 시 store 에 로드 — 설정 페이지를
   // 방문하지 않아도 채팅 WS 메시지가 사용자의 저장/학습 설정을 존중하도록.
-  void ApiClient.get<{ data: { preferences: Record<string, unknown> } }>("/api/users/me/preferences")
-    .then((pres) => {
+  void readMyPreferences(userId)
+    .then((mine) => {
       const state = useAppStore.getState();
       if (state.auth.currentUser?.id !== userId) return;
-      const p = pres?.data?.preferences ?? {};
+      const p = mine?.preferences ?? {};
       if (state.styleOwnerId !== userId) state.setStyle(isChatStyle(p.responseStyle) ? p.responseStyle : "default");
       const patch: { saveHistory?: boolean; memoryLearning?: boolean } = {};
       if (typeof p.saveHistory === "boolean") patch.saveHistory = p.saveHistory;

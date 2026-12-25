@@ -40,7 +40,7 @@ async function embed() {
   main.hits = 0; standby.hits = 0;
   const res = await fetch(`${base}/v1/embeddings`, { method: 'POST', headers, body: JSON.stringify({ model: 'bge-m3', input: ['글'] }) });
   const body = await res.json();
-  return { status: res.status, from: { 1: 'main', 2: 'standby' }[body.data?.[0].embedding[0]], main: main.hits, standby: standby.hits };
+  return { status: res.status, retryAfter: res.headers.get('retry-after'), from: { 1: 'main', 2: 'standby' }[body.data?.[0].embedding[0]], main: main.hits, standby: standby.hits };
 }
 
 before(async () => {
@@ -48,7 +48,7 @@ before(async () => {
   [main, standby] = [await fakeServer(1), await fakeServer(2)];
   dir = mkdtempSync(path.join(tmpdir(), 'litellm-standby-'));
   const config = readFileSync(new URL('./litellm.config.yaml', import.meta.url), 'utf8');
-  const fast = config.replace(/^(\s+timeout: )45$/m, `$1${TIMEOUT_S}`).replace(/^(\s+cooldown_time: )60$/m, `$1${COOLDOWN_S}`);
+  const fast = config.replace(/^(\s+timeout: )45$/gm, `$1${TIMEOUT_S}`).replace(/^(\s+cooldown_time: )60$/m, `$1${COOLDOWN_S}`);
   assert.notEqual(fast, config);
   writeFileSync(path.join(dir, 'config.yaml'), fast);
   const port = await new Promise((r) => { const s = createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
@@ -68,7 +68,7 @@ before(async () => {
 after(() => { proxy?.kill('SIGKILL'); main?.close(); standby?.close(); if (dir) rmSync(dir, { recursive: true, force: true }); });
 
 test('주 서버가 정상이면 주만 부르고, 서버마다 자기 키를 받는다', opts, async () => {
-  for (let i = 0; i < 3; i++) assert.deepEqual(await embed(), { status: 200, from: 'main', main: 1, standby: 0 });
+  for (let i = 0; i < 3; i++) assert.deepEqual(await embed(), { status: 200, retryAfter: null, from: 'main', main: 1, standby: 0 });
   assert.equal(main.auth, 'Bearer main-key');
   main.mode = 500; await embed(); main.mode = 'ok';
   assert.equal(standby.auth, 'Bearer standby-key');
@@ -81,7 +81,7 @@ test('모델 목록에 임베딩 배포 둘이 실린다 — 서버의 /v1/model
 
 test('주 서버가 500 이면 같은 요청이 예비에서 답을 받는다', opts, async () => {
   main.mode = 500;
-  assert.deepEqual(await embed(), { status: 200, from: 'standby', main: 1, standby: 1 });
+  assert.deepEqual(await embed(), { status: 200, retryAfter: null, from: 'standby', main: 1, standby: 1 });
   main.mode = 'ok';
   await rest(COOLDOWN_S + 1);
   assert.equal((await embed()).from, 'main');
@@ -100,6 +100,29 @@ test('주 서버가 답하지 않으면 기한 뒤 예비로 가고, 쉬는 동�
   main.mode = 'ok';
   await rest(COOLDOWN_S + 1);
   assert.equal((await embed()).from, 'main');
+});
+
+test('둘 다 답하지 않아도 두 기한 안에 오류로 끝난다', opts, async () => {
+  main.mode = 'hang'; standby.mode = 'hang';
+  const started = Date.now();
+  const r = await embed();
+  assert.ok(r.status >= 400, `${r.status}`);
+  assert.ok(Date.now() - started < TIMEOUT_S * 2000 + 1500, `${Date.now() - started}ms`);
+  main.mode = 'ok'; standby.mode = 'ok';
+  await rest(COOLDOWN_S + 1);
+  assert.equal((await embed()).from, 'main');
+});
+
+test('둘 다 거듭 실패하면 부르지 않고 429 를 주고, 쉼이 끝나면 바로 돌아온다', opts, async () => {
+  main.mode = 500; standby.mode = 500;
+  let r; let calls = 0;
+  do { r = await embed(); assert.ok(++calls <= 12, '둘을 쉬게 하지 않는다'); } while (r.main + r.standby > 0);
+  // 앱은 이 429 를 한도로 기억하지 않는다(services/orchestrator/text-embed.ts isBlocked)
+  assert.equal(r.status, 429);
+  assert.ok(Number(r.retryAfter) > 0);
+  main.mode = 'ok'; standby.mode = 'ok';
+  await rest(COOLDOWN_S + 1);
+  assert.deepEqual([(await embed()).status, (await embed()).from], [200, 'main']);
 });
 
 test('주 서버가 꺼져 있으면 바로 예비로 가고, 둘 다 실패하면 오류를 돌려준다', opts, async () => {
