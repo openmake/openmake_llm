@@ -58,8 +58,8 @@ test('DB 에 닿지 않으면 한 번만 두드리고 모두 같은 까닭으로
     expect(query).toHaveBeenCalledTimes(1);
 });
 
-test('저장소의 RSI 마이그레이션을 적용된 번호와 견준다', async () => {
-    expect(await probesOf({ migration_versions: [{ version: '244' }] }).probes.pendingMigrations()).toEqual(['245_rsi_evaluations.sql']);
+test('저장소의 마이그레이션을 모두 적용된 번호와 견준다 — 나누는 일은 점검이 한다', async () => {
+    expect(await probesOf({ migration_versions: [{ version: '244' }] }).probes.pendingMigrations()).toEqual(['245_rsi_evaluations.sql', '246_other.sql']);
 });
 
 test('Ring 0 은 검사 스크립트의 종료 코드로 정하고, 작업 트리는 읽어 둔 실행 조건으로 정한다', async () => {

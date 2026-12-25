@@ -84,6 +84,7 @@ if (isMain) {
 
 import { createHash, randomUUID } from 'crypto';
 import type { Pool } from 'pg';
+import { runBesideServer } from '../../config/beside-server';
 import { RSI_GATE } from '../../config/rsi-gate';
 import { formatPaired } from '../paired-comparison';
 import { candidateHash, parseCandidate, type RsiCandidate } from './candidate';
@@ -92,7 +93,7 @@ import { CONTROL_NAMES, runControl, runControlChecks, type ControlName } from '.
 import { runOwner } from './evaluation-resume';
 import { alignModels, renderAlignment } from './model-alignment';
 import { EvaluationPausedError } from './paired-runner';
-import { blockersFor, PREFLIGHT_STAGES, renderPreflight, runPreflight, type PreflightContext, type PreflightReport, type PreflightStage } from './preflight';
+import { blockersFor, PREFLIGHT_STAGES, preflightSummary, renderPreflight, runPreflight, type PreflightContext, type PreflightReport, type PreflightStage } from './preflight';
 import type { ProbeOptions } from './preflight-probes';
 import { reevaluationRefusal, runReevaluation } from './reevaluation';
 import { readRunConditions } from './run-conditions';
@@ -294,11 +295,10 @@ export function watchStopSignals(): { shouldStop: () => boolean; dispose: () => 
 async function checkBeforeRun(stage: PreflightStage, context: PreflightContext, options: Omit<ProbeOptions, 'repoRoot' | 'codeAgentSource'>): Promise<boolean> {
     const { createPreflightProbes } = await import('./preflight-probes');
     const report = await runPreflight(context, createPreflightProbes(context, { ...options, repoRoot: REPO_ROOT, codeAgentSource: argValue('--code-agent-source') }));
-    const blockers = blockersFor(report.items, stage);
     const shown: PreflightReport = stage === 'preflight' ? report : { ...report, items: report.items.filter((i) => i.status !== 'ok') };
     for (const line of renderPreflight(shown, context.plan)) console.log(line);
-    console.log(blockers.length ? `\n막힌 것 ${blockers.length}개: ${blockers.map((b) => b.name).join(', ')} — ${stage === 'preflight' ? '봉인을 열 수 없다' : '돌리지 않는다'}` : '\n막힌 것이 없다');
-    return blockers.length === 0;
+    console.log(`\n${preflightSummary(report.items, stage, context.plan)}`);
+    return blockersFor(report.items, stage).length === 0;
 }
 
 /** 이을 수 없게 된 평가를 끝낸다. 계획은 만들지 않는다 — 시작할 때와 조건이 달라져서 끝내는 것이다 */
@@ -318,6 +318,8 @@ async function runAbandon(candidate: RsiCandidate): Promise<boolean> {
 }
 
 export async function runReal(): Promise<boolean> {
+    // 서버의 DB 와 docker 를 함께 쓴다 — 서버의 것을 정리하지 않고, 서버가 다시 떠도 재던 컨테이너가 지워지지 않게 한다
+    runBesideServer();
     if (readsAssignments) return runModelReport();
     const control = argValue('--control');
     const candidate = readCandidate(control);

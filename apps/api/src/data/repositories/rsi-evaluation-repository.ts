@@ -3,6 +3,7 @@
  * @description `rsi_evaluations`(245) — RSI 후보의 쌍 평가 기록. 분할마다 한 행. 시작할 때 만들고(running), 도는 동안 잰 데까지를 적고, 끝나면 결과를 채운다 —
  * 도중에 죽은 봉인 평가도 행이 남아, 같은 후보가 봉인 케이스를 다시 보는 일을 막는다. 이어 돌리는 실행은 그 행을 이어받는다.
  */
+import { randomUUID } from 'crypto';
 import { evalOwnedTaskId, evalTaskKey } from '../../config/evaluation-run';
 import { BASELINE_UNMEASURED } from '../../rsi/gate';
 import type { QueryConfig } from 'pg';
@@ -135,6 +136,8 @@ export const FRESH_RUN_STATE: Readonly<RsiRunState> = { resumes: 0, discarded: [
 
 /** 잠금 연결이 이 안에 답하지 않으면 잃은 것으로 본다 */
 const LOCK_CHECK_TIMEOUT_MS = 10_000;
+const LOCK_PROBE_REPEATS = 3;
+const TRY_LOCK_SQL = 'SELECT pg_try_advisory_lock(hashtext($1)) AS locked, pg_backend_pid() AS pid';
 
 /** 배열이 아니면 빈 배열로 본다 — 모양이 어긋난 기록 하나가 그 계보의 조회와 끝내기를 모두 막지 않게 */
 const arrayOr = (json: string): string => `CASE WHEN jsonb_typeof(${json}) = 'array' THEN ${json} ELSE '[]'::jsonb END`;
@@ -197,6 +200,29 @@ export class RsiEvaluationRepository extends BaseRepository {
     }
 
     /**
+     * 이 DB 주소로 잡은 잠금이 다른 연결을 막는가 — 시험용 잠금을 실제로 잡아 본다. 연결 둘이 필요하다.
+     * 트랜잭션 방식의 풀러는 서버 쪽 연결을 질의마다 내준다. 방금 쓴 자리를 다시 주면 다른 연결이 같은 자리에서 잠금을 또 잡고, 자리를 돌아가며 주면
+     * 잡은 연결의 질의가 다른 자리로 옮겨 간다. 한 번씩만 물으면 우연히 맞을 수 있어 연달아 묻는다.
+     */
+    async sessionLocksHold(): Promise<boolean> {
+        const key = `rsi-eval-probe:${randomUUID()}`;
+        const holder = await this.pool.connect();
+        const other = await this.pool.connect().catch((e: Error) => { holder.release(e); throw e; });
+        try {
+            const { locked, pid } = (await holder.query<{ locked: boolean; pid: number }>(TRY_LOCK_SQL, [key])).rows[0];
+            if (!locked) return false;
+            for (let i = 0; i < LOCK_PROBE_REPEATS; i++) if ((await other.query<{ locked: boolean }>(TRY_LOCK_SQL, [key])).rows[0].locked) return false;
+            for (let i = 0; i < LOCK_PROBE_REPEATS; i++) if ((await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0].pid !== pid) return false;
+            return true;
+        } finally {
+            // 풀러의 서버 쪽 연결은 남으므로 잠금을 먼저 푼다(제 이름의 것만 — 같은 자리를 쓰는 다른 프로세스의 잠금이 있다). 두 연결은 버린다
+            for (const client of [holder, other]) await client.query('SELECT pg_advisory_unlock(hashtext($1))', [key]).catch(() => undefined);
+            holder.release(true);
+            other.release(true);
+        }
+    }
+
+    /**
      * 잠금을 잡는다 — 다른 실행이 쥐고 있으면 null. 잠금은 연결에 묶이므로 풀 때까지 연결 하나를 따로 쓴다.
      * 사이에 트랜잭션 방식의 풀러가 있으면 질의마다 서버 쪽 연결이 달라져 잠금이 지켜지지 않는다 — 잡은 연결이 아닌 곳이 답하면 잃은 것으로 본다.
      */
@@ -208,7 +234,7 @@ export class RsiEvaluationRepository extends BaseRepository {
         client.on('error', onError);
         const giveBack = (): void => { client.off('error', onError); client.release(lost ?? undefined); };
         try {
-            const r = await client.query<{ locked: boolean; pid: number }>('SELECT pg_try_advisory_lock(hashtext($1)) AS locked, pg_backend_pid() AS pid', [`rsi-eval:${key}`]);
+            const r = await client.query<{ locked: boolean; pid: number }>(TRY_LOCK_SQL, [`rsi-eval:${key}`]);
             if (!r.rows[0].locked) { giveBack(); return null; }
             backend = r.rows[0].pid;
         } catch (e) {

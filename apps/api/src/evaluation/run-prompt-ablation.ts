@@ -31,6 +31,7 @@ import { randomUUID } from 'crypto';
 require('dotenv').config({ path: path.resolve(__dirname, '../../../../.env') });
 
 import { ablatePrompt, summarizeAblation, gateAgentTaskSuite, selectCases, compareAblationVariants, type AblationRun } from './prompt-ablation';
+import { runBesideServer } from '../config/beside-server';
 import { evalTaskKey } from '../config/evaluation-run';
 import { formatPaired } from './paired-comparison';
 import { judgeExpectedAnswer } from './agent-task-dataset';
@@ -62,6 +63,8 @@ function argValue(flag: string): string | undefined {
 }
 
 async function main(): Promise<void> {
+    // 돌고 있는 서버의 DB 에 붙을 수 있다 — 서버의 작업·리서치·컨테이너를 정리하지 않는다(config/beside-server)
+    runBesideServer();
     // 실행 소유권 이름을 서버와 다르게 잡는다 — 같은 호스트의 서버·다른 평가 실행이 부팅 정리로 서로의 실행 중 작업을 failed 로 바꾸지 않게(config/lease-owner).
     process.env.OMK_LEASE_INSTANCE ??= `eval-${process.pid}`;
     const dataset = JSON.parse(fs.readFileSync(argValue('--dataset') ?? path.resolve(__dirname, 'golden-agent-tasks.json'), 'utf8')) as AblationDataset;
@@ -87,8 +90,6 @@ async function main(): Promise<void> {
     const { getUnifiedDatabase } = await import('../data/models/unified-database');
     const { AgentTaskService } = await import('../services/AgentTaskService');
     const db = getUnifiedDatabase();
-    // 스키마 초기화의 좀비 정리(running → failed 'server restarted')가 끝난 뒤에 첫 과제를 시작한다 —
-    // 기다리지 않으면 방금 running 이 된 첫 과제가 정리 대상이 되어 완료 기록이 거부된다.
     await db.ensureReady();
     const runs: AblationRun[] = [];
 
