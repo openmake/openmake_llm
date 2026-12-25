@@ -15,7 +15,7 @@ import type { NearbyGuidance, ProposableRubric, RsiCandidateRepository } from '.
 import type { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
 import type { FormatOption } from '../llm/types';
 import { getCriticMessages } from '../prompts/rsi-critic';
-import { BOUNDARY_LABEL } from '../prompts/rsi-proposal';
+import { BOUNDARY_LABEL, withoutToolName } from '../prompts/rsi-proposal';
 import { extractJson } from '../services/agent-spawn/output-schema';
 import { createLogger } from '../utils/logger';
 import { normalizeText, type CandidateRecord } from './candidate-types';
@@ -39,9 +39,9 @@ export type ReviewOutcome =
 /** 제안기가 저장 전에 부르는 심사 */
 export type CandidateReview = (candidate: Omit<CandidateRecord, 'rubricId'> & { /** 아직 저장하지 않은 루브릭이면 null */ rubricId: string | null }, rubric: ProposableRubric, p: { tokenBudget: number; signal?: AbortSignal }) => Promise<ReviewOutcome>;
 
-/** 견줄 글 — 모든 후보에 똑같이 붙는 경계 머리말은 뺀다 */
+/** 견줄 글 — 모든 후보에 똑같이 붙는 경계 머리말과, 도구 안내에 붙는 도구 이름은 뺀다 */
 function grams(text: string): Set<string> {
-    const flat = normalizeText(text.replaceAll(BOUNDARY_LABEL, ''));
+    const flat = normalizeText(withoutToolName(text).replaceAll(BOUNDARY_LABEL, ''));
     const size = RSI_CRITIC.NGRAM;
     if (flat.length <= size) return new Set([flat]);
     return new Set(Array.from({ length: flat.length - size + 1 }, (_, i) => flat.slice(i, i + size)));

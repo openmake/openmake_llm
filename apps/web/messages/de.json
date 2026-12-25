@@ -4614,7 +4614,7 @@
         "model": "Modellname. Gilt nur, wenn dieses Modell antwortet."
       },
       "target": "Tool-Name",
-      "targetHint": "Geben Sie den genauen Namen des einen Tools ein, um das es geht.",
+      "targetHint": "Geben Sie den genauen Namen des einen Tools ein, um das es geht. Er wird dem Hinweis vorangestellt und zählt zur Länge.",
       "text": "Hinweis",
       "textLimit": "Bis zu {chars} Zeichen und {lines} Zeilen, einschließlich der Zeile „Wann er nicht gilt“ unten.",
       "byteLimit": "Diese Oberfläche nimmt höchstens {bytes} Byte an.",

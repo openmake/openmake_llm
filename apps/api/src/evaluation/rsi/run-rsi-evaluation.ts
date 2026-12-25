@@ -91,6 +91,7 @@ import { candidateHash, parseCandidate, type RsiCandidate } from './candidate';
 import { readCompanions, renderGuidance, surfacesWithoutRoom, type Companions } from './companion-guidance';
 import { CONTROL_NAMES, runControl, runControlChecks, type ControlName } from './controls';
 import { runOwner } from './evaluation-resume';
+import { renderHeadroom } from './headroom';
 import { alignModels, renderAlignment } from './model-alignment';
 import { EvaluationPausedError } from './paired-runner';
 import { blockersFor, PREFLIGHT_STAGES, preflightSummary, renderPreflight, runPreflight, type PreflightContext, type PreflightReport, type PreflightStage } from './preflight';
@@ -157,6 +158,7 @@ function printReport(report: EvaluationReport): void {
     for (const s of report.stages) for (const line of renderStage(s)) console.log(line);
     if (report.stages.length) console.log(renderGuidance(report.guidance));
     if (report.stoppedBecause) console.log(`다음 단계로 가지 않음: ${report.stoppedBecause}`);
+    if (report.headroom) for (const line of renderHeadroom(report.headroom)) console.log(line);
     const cost = report.holdoutTokens;
     if (cost && !report.stoppedBecause) {
         const count = (n: number): string => n.toLocaleString('en-US');
