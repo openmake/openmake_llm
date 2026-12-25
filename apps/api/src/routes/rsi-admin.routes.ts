@@ -6,7 +6,7 @@
  *   POST /kill-switch — 전체 주입 중단·재개 { engaged, reason }. 사유 필수, 감사 기록
  *   GET  /evidence/coverage?hours= — 끝난 에이전트 작업 가운데 증거로 남은 비율(Phase 1 기준 95%)
  *   GET  /rubrics?status=&limit= — 루브릭 목록(근거는 건수·사용자 수와 종류별 요약)
- *   POST /rubrics/:id/review — 초안을 고르거나 물린다 { decision, reason }. 이미 결정됐거나 후보가 된 뒤에는 409. 감사 기록
+ *   POST /rubrics/:id/review — 고르거나 물린다 { decision, reason, from? }. 화면이 본 상태(from)와 다르거나 후보가 된 뒤에는 409. 감사 기록
  *   POST /cycles/run — 진단·제안 한 바퀴 { budget_tokens }. 꺼져 있거나 도는 중이면 409, 시작하면 202. 감사 기록
  *   GET  /cycles?limit= — 최근 사이클 목록
  *   GET  /cycles/:id — 사이클의 상태와 결과
@@ -71,7 +71,8 @@ const logger = createLogger('RsiAdminRoutes');
 
 const reason = z.string().trim().min(1, '사유를 입력하세요').max(RSI_REASON_MAX_CHARS);
 const killSwitchSchema = z.strictObject({ engaged: z.boolean(), reason });
-const reviewSchema = z.strictObject({ decision: z.enum(['accept', 'reject']), reason });
+/** from — 관리자가 화면에서 본 상태. 그사이 바뀌었으면 결정을 받지 않는다(보내지 않는 옛 화면의 결정은 그대로 받는다) */
+const reviewSchema = z.strictObject({ decision: z.enum(['accept', 'reject']), reason, from: z.enum(['draft', 'accepted', 'rejected', 'retired']).optional() });
 const runCycleSchema = z.strictObject({ budget_tokens: z.int().positive() });
 const listQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(RSI_ADMIN_LIST_MAX).default(RSI_ADMIN_LIST_MAX) });
 const rubricsQuerySchema = listQuerySchema.extend({ status: z.enum(['draft', 'accepted', 'rejected', 'retired']).optional() });
@@ -165,13 +166,14 @@ router.get('/rubrics', validateQuery(rubricsQuerySchema), asyncHandler(async (re
 
 router.post('/rubrics/:id/review', validate(reviewSchema), asyncHandler(async (req: Request, res: Response) => {
     const id = rowId(req, '루브릭');
-    const { decision, reason: why } = req.body as z.infer<typeof reviewSchema>;
+    const { decision, reason: why, from } = req.body as z.infer<typeof reviewSchema>;
     const status = decision === 'accept' ? 'accepted' : 'rejected';
-    const outcome = await new RsiRubricRepository(getPool()).review(id, status);
+    const outcome = await new RsiRubricRepository(getPool()).review(id, status, from);
     if (outcome === 'not_found') throw notFound('루브릭');
-    if (outcome === 'decided') throw rsiConflict('already_decided', '이미 결정된 루브릭입니다. 목록을 다시 불러와 확인하세요');
+    if (outcome === 'changed') throw rsiConflict('already_decided', '그사이 결정이 바뀐 루브릭입니다. 목록을 다시 불러와 확인하세요');
     if (outcome === 'has_candidate') throw rsiConflict('rubric_has_candidate', '이미 후보로 옮겨진 루브릭입니다. 후보에서 결정하세요');
-    await audit(req, { action: 'rsi.rubric_reviewed', resourceId: id, details: { decision, reason: why } });
+    // 이미 그 결정이면 바뀐 것이 없다 — 지금 상태만 준다(다시 보낸 요청)
+    if (outcome === 'updated') await audit(req, { action: 'rsi.rubric_reviewed', resourceId: id, details: { decision, reason: why } });
     res.json(success({ id, status }));
 }));
 

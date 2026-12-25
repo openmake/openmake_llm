@@ -89,17 +89,28 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         expect((await rubrics.list({ status: 'accepted', limit: 10 })).map((r) => [r.id, r.evidence, r.users, r.has_candidate])).toEqual([[alone, 2, 1, false]]);
     });
 
-    it('결정은 한 번뿐이다 — 늦게 닿은 결정이 앞의 결정을 뒤집지 않고, 한꺼번에 닿아도 하나만 이긴다', async () => {
-        const statusOf = async (id: string) => (await pool.query('SELECT status FROM rsi_rubrics WHERE id = $1', [id])).rows[0].status;
+    it('화면이 본 상태(from)와 다르면 바꾸지 않는다 — 늦게 닿은 결정을 모르고 뒤집지 않고, 한꺼번에 닿아도 하나만 이긴다', async () => {
+        const rowOf = async (id: string) => (await pool.query('SELECT status, updated_at FROM rsi_rubrics WHERE id = $1', [id])).rows[0];
         const id = await rubricBy(['u1', 'u2']);
-        expect(await rubrics.review(id, 'accepted')).toBe('updated');
-        expect([await rubrics.review(id, 'rejected'), await rubrics.review(id, 'accepted'), await statusOf(id)]).toEqual(['decided', 'decided', 'accepted']);
+        expect(await rubrics.review(id, 'accepted', 'draft')).toBe('updated');
+        const accepted = await rowOf(id);
+        expect(await rubrics.review(id, 'rejected', 'draft')).toBe('changed');
+        // 같은 결정을 다시 보낸 것은 그대로 성공이고, 쓰지 않는다
+        expect([await rubrics.review(id, 'accepted', 'draft'), await rubrics.review(id, 'accepted')]).toEqual(['unchanged', 'unchanged']);
+        expect(await rowOf(id)).toEqual({ ...accepted, status: 'accepted' });
         const other = await rubricBy(['u1', 'u2'], { scopeId: 'other' });
-        const both = await Promise.all([rubrics.review(other, 'accepted'), rubrics.review(other, 'rejected')]);
-        expect([...both].sort()).toEqual(['decided', 'updated']);
-        expect(await statusOf(other)).toBe(both[0] === 'updated' ? 'accepted' : 'rejected');
-        await pool.query(`UPDATE rsi_rubrics SET status = 'retired' WHERE id = $1`, [other]);
-        expect(await rubrics.review(other, 'accepted')).toBe('decided');
+        const both = await Promise.all([rubrics.review(other, 'accepted', 'draft'), rubrics.review(other, 'rejected', 'draft')]);
+        expect([...both].sort()).toEqual(['changed', 'updated']);
+        expect((await rowOf(other)).status).toBe(both[0] === 'updated' ? 'accepted' : 'rejected');
+    });
+
+    it('본 상태가 맞으면 후보가 되기 전에는 마음을 바꿀 수 있고, 본 상태를 보내지 않는 옛 화면의 결정도 받는다. 거둔 루브릭은 어느 쪽도 아니다', async () => {
+        const id = await rubricBy(['u1', 'u2']);
+        expect(await rubrics.review(id, 'rejected')).toBe('updated');
+        expect(await rubrics.review(id, 'accepted', 'rejected')).toBe('updated');
+        expect(await rubrics.review(id, 'rejected')).toBe('updated');
+        await pool.query(`UPDATE rsi_rubrics SET status = 'retired' WHERE id = $1`, [id]);
+        for (const from of [undefined, 'retired'] as const) expect(await rubrics.review(id, 'accepted', from)).toBe('changed');
     });
 
     it('한 조직이 증거 사용자의 전부이거나 한 명을 뺀 전부면 올리지 않는다 — 모든 사용자가 그 조직이거나, 설정으로 풀었으면 올린다', async () => {
@@ -139,6 +150,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         await candidates.insert(record(first), 90);
         expect((await list()).map((r) => [r.id, r.tools, r.open_in_scope])).toEqual([[second, [], 1], [named, ['server::list.items-2'], 0]]);
         expect(await rubrics.review(first, 'rejected')).toBe('has_candidate');
+        expect(await rubrics.review(first, 'rejected', 'accepted')).toBe('has_candidate');
         expect(await candidates.countPending()).toBe(1);
     });
 
