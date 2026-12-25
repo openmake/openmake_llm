@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.229.1](https://github.com/openmake/openmake_llm/compare/v1.229.0...v1.229.1) (2026-12-25)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 거듭 끊겨도 산출물을 만들 턴을 한 번 준 뒤 마무리한다 ([573373e](https://github.com/openmake/openmake_llm/commit/573373ee3a60ffb36981c9c8a531515c46b7ec83))
+* **agent-task:** 끊긴 시도로 토큰 상한을 넘긴 하위 에이전트를 상한으로 끝낸다 ([80ffa03](https://github.com/openmake/openmake_llm/commit/80ffa03d1eb87b8919ee7910170d8558268f389c))
+* **agent-task:** 하위 에이전트가 인자가 깨진 도구 호출을 빈 인자로 실행하지 않는다 ([5a65e71](https://github.com/openmake/openmake_llm/commit/5a65e71aa92e21834534b73a6875843fda43e85c))
+* **api:** 로그인 사용자의 메모리·MCP 읽기를 사용자 한도까지 받는다 ([e5fde27](https://github.com/openmake/openmake_llm/commit/e5fde27bf5a7b90939ccc9e1cb90120c0ca28eb4))
+* **api:** 살아 있는 API 키가 많아도 따로 확인한 키가 목록에 밀려나지 않게 한다 ([6b90c63](https://github.com/openmake/openmake_llm/commit/6b90c63a74b5f20a5b6995cf7f8f4cae3a50a42f))
+* **auth:** 로그인 확인을 따로 세어 돌아온 사용자가 손님과 한 몫을 다투지 않게 한다 ([46279e8](https://github.com/openmake/openmake_llm/commit/46279e8843ddad0dbaf7b7f26dc420df32514b31))
+* **config:** 턴 수를 주지 않은 작업의 턴 수를 절대 상한으로 묶는다 ([2d90927](https://github.com/openmake/openmake_llm/commit/2d909275499eab1fbbacd2d058f5dcfb2edd44e3))
+* **deep-research:** 근거 수집에서 인자가 깨진 도구 호출을 빈 인자로 실행하지 않는다 ([8c9e542](https://github.com/openmake/openmake_llm/commit/8c9e54206bf4d17e6a65c8e1d48525991ea57d29))
+* **rsi:** 답을 못 받은 결정이 끝날 때까지 같은 후보를 다시 정하지 못하게 하고 상태를 계속 맞춘다 ([e9881cd](https://github.com/openmake/openmake_llm/commit/e9881cd575c02112c23b4a0855c47aa256938485))
+* **rsi:** 답이 끝내 오지 않는 결정은 3분 뒤 결과를 모른다고 알리고 잠금을 푼다 ([40e7a55](https://github.com/openmake/openmake_llm/commit/40e7a55c8431f3327642cededf7f4241ae1af3b5))
+* **web:** 로그인 확인이 429 를 받아도 로그인한 사람을 게스트로 보이지 않는다 ([f83f514](https://github.com/openmake/openmake_llm/commit/f83f514bfd3d3330a9a87e468504e4dc11166ecb))
+* 넷째 묶음 — 깨진 도구 호출, 한도, 결정 창 후속 ([7c9e5b4](https://github.com/openmake/openmake_llm/commit/7c9e5b4c75a0b9f3cf1875d220d3bb7ed1b51308))
+
 ## [1.229.0](https://github.com/openmake/openmake_llm/compare/v1.228.0...v1.229.0) (2026-12-25)
 
 
