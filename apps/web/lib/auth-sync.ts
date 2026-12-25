@@ -67,9 +67,10 @@ function fetchMe(): Promise<ApiSuccess<MePayload>> {
 export async function syncAuthFromServer(): Promise<boolean> {
   // 이 호출이 곧 새 시도다 — 예약해 둔 재시도는 거둔다(겹쳐 돌지 않게).
   if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
-  // 답이 오지 않고 매달려도 화면은 멈추지 않는다 — 사용자별 목록은 "판정 끝"을 기다린다(lib/use-viewer-known).
-  // 요청은 끊지 않는다: 토큰을 갱신하던 중이면 새 토큰을 잃는다.
-  const waited = setTimeout(() => useAppStore.getState().setAuthResolved(true), CLIENT_TIMING.AUTH_SYNC_WAIT_MS);
+  // 답이 오지 않고 매달려도 목록은 멈추지 않는다(lib/use-viewer-known). "판정 끝"은 세우지 않는다 — 관리자가 권한 없음을 보고,
+  // 새로고침으로 이어 보던 대화를 손님으로 열려다 잃는다. 요청도 끊지 않는다: 토큰을 갱신하던 중이면 새 토큰을 잃는다.
+  const waitMs = CLIENT_TIMING.AUTH_SYNC_WAIT_MS;
+  const waited = waitMs > 0 ? setTimeout(() => useAppStore.getState().setAuthWaitOver(true), waitMs) : undefined;
   try {
     return await syncAuthInner();
   } finally {

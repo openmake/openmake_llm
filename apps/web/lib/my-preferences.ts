@@ -24,8 +24,9 @@ export function readMyPreferences(userId: string): Promise<MyPreferences | null>
   return answer;
 }
 
-/** 내 앱 설정의 일부를 저장한다 — 저장하기 전에 떠난 읽기는 옛 값을 가져오므로 더 나눠 쓰지 않는다 */
+/** 내 앱 설정의 일부를 저장한다 — 저장하기 전이나 저장하는 동안 떠난 읽기는 옛 값을 가져올 수 있어 더 나눠 쓰지 않는다 */
 export async function saveMyPreferences(patch: Record<string, unknown>): Promise<void> {
+  inFlight = null;
   try {
     await ApiClient.put(PATH, patch);
   } finally {
