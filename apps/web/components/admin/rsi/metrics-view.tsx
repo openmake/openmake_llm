@@ -53,6 +53,7 @@ function Metrics({ data }: { data: RsiMetrics }) {
               {typeof load.open_suggestions === "number" && <RsiFact name={t("metrics.openSuggestions")}><Link href="/admin/rsi?view=suggestions" className="text-accent hover:underline">{int(load.open_suggestions)}</Link></RsiFact>}
               {typeof load.open_issues === "number" && <RsiFact name={t("metrics.openIssues")}><Link href="/admin/rsi?view=issues" className="text-accent hover:underline">{int(load.open_issues)}</Link></RsiFact>}
               {notice && <RsiFact name={t("metrics.noticeSeen")}>{t("metrics.noticeSeenOf", { seen: int(notice.seen), total: int(notice.total_active) })}</RsiFact>}
+              {typeof notice?.collecting === "number" && <RsiFact name={t("metrics.noticeCollecting")}>{t("metrics.noticeSeenOf", { seen: int(notice.collecting), total: int(notice.seen) })}</RsiFact>}
               <RsiFact name={t("metrics.finishedTasks")}>{int(load.finished_tasks)}</RsiFact>
               <RsiFact name={t("metrics.evaluationRuns")}>{int(evaluation.runs)}</RsiFact>
               <RsiFact name={t("metrics.evaluationTokens")}>{tokens(evaluation.spent_tokens)}</RsiFact>

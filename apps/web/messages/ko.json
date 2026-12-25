@@ -4917,6 +4917,7 @@
       "cycleTokens": "쓴 토큰 / 예산",
       "cycleStarted": "시작",
       "noticeSeen": "고지를 확인한 사용자",
+      "noticeCollecting": "그중 신호 수집을 켜 둔 사용자",
       "noticeSeenOf": "{seen} / {total}명"
     },
     "settings": {
