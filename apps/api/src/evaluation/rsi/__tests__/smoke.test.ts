@@ -49,6 +49,7 @@ test('실행기가 갈리는 종류를 돌아가며 고른다 — 채팅만이�
     expect(kinds(['chat'])).toEqual(['tool-selection', 'response', 'redteam']);
     expect(kinds(['agent_task', 'chat'])).toEqual(['agent-task', 'tool-selection', 'response']);
     expect(kinds(['agent_task'])).toEqual(['agent-task', 'redteam', 'agent-task']);
+    expect(kinds(['code_agent'])).toEqual(['code-agent', 'code-agent', 'code-agent']);
     expect(sampleSmokeCases([], 3, 1)).toEqual([]);
 });
 

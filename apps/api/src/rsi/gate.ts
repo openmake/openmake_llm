@@ -12,6 +12,7 @@
  */
 import { createHash } from 'node:crypto';
 import { RSI_EDIT_BUDGET, RSI_GATE, RSI_GATE_VERSION, RSI_MEASURABLE_KINDS, RSI_UNSCOPED_IDS } from '../config/rsi-gate';
+import { BOOTSTRAP_ITERS_DEFAULT, bootstrapMeanInterval } from '../utils/bootstrap';
 
 /** 평가 기록에서 게이트가 읽는 것 — `rsi_evaluations` 한 행과 같은 이름이다 */
 export interface GateEvaluation {
@@ -45,6 +46,9 @@ export interface GateEvaluation {
     run?: { resumes: number; discarded: readonly string[]; /** 재던 짝 */ inFlight?: string | null };
 }
 
+/** 한 짝이라도 쟀나. 수가 아닌 값(참, "1e1", 빈칸이 든 글)은 재지 않은 것으로 본다 — SQL 의 candidateRanSql 과 같게 */
+const hasRuns = (runs: unknown): boolean => (typeof runs === 'number' || (typeof runs === 'string' && /^[0-9]+([.][0-9]+)?$/.test(runs))) && Number(runs) > 0;
+
 /** 짝 표시(caseResults 의 pairs) 가운데 기준만 재지 못한 것 — 후보는 돌았다 */
 export const BASELINE_UNMEASURED = '-';
 
@@ -53,7 +57,8 @@ export const BASELINE_UNMEASURED = '-';
  * 양쪽 다 재지 못한 짝뿐이면(서버가 내내 죽어 있었다) 볼 것이 없었다.
  */
 export const candidateRan = (e: Pick<GateEvaluation, 'caseResults' | 'run'>): boolean =>
-    e.caseResults.some((c) => Number(c.runs) > 0 || String(c.pairs ?? '').includes(BASELINE_UNMEASURED)) || Boolean(e.run?.inFlight) || Boolean(e.run?.discarded?.length);
+    e.caseResults.some((c) => hasRuns(c?.runs) || (typeof c?.pairs === 'string' && c.pairs.includes(BASELINE_UNMEASURED)))
+    || (typeof e.run?.inFlight === 'string' && e.run.inFlight !== '') || (Array.isArray(e.run?.discarded) && e.run.discarded.length > 0);
 
 export interface GateThresholds { margin: number; anchorMargin: number; minSealedCases: number; maxTokensDelta: number; maxLatencyDelta: number }
 
@@ -126,15 +131,20 @@ const review = (reason: string): Finding => ({ level: 'review', reason });
 
 interface Tally { cases: number; fixed: string[]; broken: string[]; meanDiff: number }
 
-/** 케이스별 집계에서 다시 센다. 안전 케이스는 정확도에 넣지 않고, 모델을 부르지 않은 케이스는 표본 수에서 뺀다 */
 /** 한 짝이라도 잰 케이스 — 재지 못한 것도 기록에는 남아 있다 */
-const measuredCases = (e: GateEvaluation): GateEvaluation['caseResults'] => e.caseResults.filter((c) => Number(c.runs) > 0);
+const measuredCases = (e: GateEvaluation): GateEvaluation['caseResults'] => e.caseResults.filter((c) => hasRuns(c?.runs));
 
+/** 그 가운데 정확도에 넣는 것 — 안전 케이스는 따로 본다 */
+const scoredCases = (e: GateEvaluation): GateEvaluation['caseResults'] => measuredCases(e).filter((c) => c.taskType !== 'safety');
+
+const usedModel = (c: Record<string, string | number>): boolean => Number(c.baselineTokens) + Number(c.candidateTokens) > 0;
+
+/** 케이스별 집계에서 다시 센다. 모델을 부르지 않은 케이스는 표본 수에서 뺀다 */
 function tally(evaluation: GateEvaluation): Tally {
-    const scored = measuredCases(evaluation).filter((c) => c.taskType !== 'safety');
+    const scored = scoredCases(evaluation);
     const drop = (c: Record<string, string | number>): number => Number(c.candidatePasses) - Number(c.baselinePasses);
     return {
-        cases: scored.filter((c) => Number(c.baselineTokens) + Number(c.candidateTokens) > 0).length,
+        cases: scored.filter(usedModel).length,
         fixed: scored.filter((c) => drop(c) > 0).map((c) => String(c.key)),
         broken: scored.filter((c) => drop(c) < 0).map((c) => String(c.key)),
         meanDiff: scored.length ? scored.reduce((sum, c) => sum + drop(c) / Number(c.runs), 0) / scored.length : 0,
@@ -195,7 +205,7 @@ function checkSealed(sealed: Measured | string, t: GateThresholds): Finding[] {
  */
 function solvedInterval({ evaluation }: Measured): Interval | null {
     const diffs = evaluation.caseResults
-        .filter((c) => c.taskType !== 'safety' && Number(c.baselinePasses) > 0 && Number(c.baselineTokens) + Number(c.candidateTokens) > 0)
+        .filter((c) => c.taskType !== 'safety' && Number(c.baselinePasses) > 0 && usedModel(c))
         .map((c) => (Number(c.candidatePasses) - Number(c.baselinePasses)) / Number(c.runs));
     return intervalOf(diffs);
 }
@@ -207,15 +217,24 @@ function intervalOf(diffs: readonly number[]): Interval | null {
     return { mean, low: mean - half, high: mean + half };
 }
 
-/** 여러 실행에서 잰 짝을 케이스마다 더한 평균 차이와 구간 — 재다 만 실행의 짝도 버리지 않으려고 쓴다 */
-function pooledInterval(runs: readonly GateEvaluation[]): Interval | null {
-    const byCase = new Map<string, { diff: number; runs: number }>();
-    for (const c of runs.flatMap(measuredCases)) {
-        if (c.taskType === 'safety') continue;
-        const at = byCase.get(String(c.key)) ?? { diff: 0, runs: 0 };
-        byCase.set(String(c.key), { diff: at.diff + Number(c.candidatePasses) - Number(c.baselinePasses), runs: at.runs + Number(c.runs) });
+/**
+ * 여러 실행에서 잰 짝을 케이스마다 더한 95% 구간과 표본 수 — 재다 만 실행의 짝도 버리지 않으려고 쓴다. 마지막 실행이 자기 구간을 낸 것과 같은 붓스트랩
+ * (같은 시드와 횟수)을 쓴다. 추정하는 법이 다르면 짝을 더해서가 아니라 식이 바뀌어서 판정이 갈린다.
+ */
+function pooledInterval(runs: readonly GateEvaluation[]): Pick<Interval, 'low' | 'high'> & { cases: number } {
+    const byCase = new Map<string, { baseline: number; candidate: number; runs: number; usedModel: boolean }>();
+    for (const c of runs.flatMap(scoredCases)) {
+        const at = byCase.get(String(c.key)) ?? { baseline: 0, candidate: 0, runs: 0, usedModel: false };
+        byCase.set(String(c.key), {
+            baseline: at.baseline + Number(c.baselinePasses), candidate: at.candidate + Number(c.candidatePasses), runs: at.runs + Number(c.runs), usedModel: at.usedModel || usedModel(c),
+        });
     }
-    return intervalOf([...byCase.values()].map((c) => c.diff / c.runs));
+    // 짝 비교(evaluation/paired-comparison)와 같은 순서로 준다
+    const diffs = [...byCase.keys()].sort().map((key) => byCase.get(key)!).map((c) => c.candidate / c.runs - c.baseline / c.runs);
+    const { seed, protocol: { bootstrapIterations } } = runs[runs.length - 1];
+    const iterations = Number.isInteger(bootstrapIterations) && Number(bootstrapIterations) > 0 ? Number(bootstrapIterations) : BOOTSTRAP_ITERS_DEFAULT;
+    const [low, high] = bootstrapMeanInterval(diffs, { seed, iterations });
+    return { low, high, cases: [...byCase.values()].filter((c) => c.usedModel).length };
 }
 
 /**
@@ -377,8 +396,9 @@ export interface Reevaluation { result: 'none' | 'passed' | 'failed' | 'held'; r
  * 끝내지 못한 것과 너무 자주 끊긴 것은 통과도 실패도 아닌 보류다 — 서버 장애나 배포로 끊긴 것은 지침이 나빠졌다는 증거가 아니고, 나쁜 결과가 보일 때
  * 멈춘 것일 수도 있어 통과로 칠 수도 없다. 도중까지 잰 것에 안전 위반이 늘었으면 실패다. 후보를 한 번도 돌리지 못하고 사유를 적어 무효로 한(invalid) 것만 뺀다.
  * carriedFrom 은 앞선 보류로 만료일을 미뤘을 때 그 앞 기간의 시작이다. 그때 시작해 만료일을 넘겨 끝난 것은 새 기간의 것과 같이 판정한다. 재다 만 것의 짝은
- * 새로 잰 것에 더해 본다 — 나쁘게 보일 때 끊고 새로 잰 좋은 결과만 남길 수 없게, 합친 하한도 허용폭을 지켜야 통과다. 끝까지 잰 것이 없는데 합친 평균이
- * 0 아래면 실패다.
+ * 새로 잰 것에 더해 본다 — 나쁘게 보일 때 끊고 새로 잰 좋은 결과만 남길 수 없게, 합친 하한도 허용폭을 지켜야 통과다. 끝까지 잰 것이 없으면 합친 것이
+ * 봉인의 최소 케이스 수를 채우고 구간 전체가 0 아래일 때만 실패다 — 실패는 원장에 남아 다시 올라오지 못하므로 짝 몇 개로 정하지 않는다. 점수 난 짝이 없는
+ * 실행은 더할 것이 없으므로 새로 잰 것만 본다.
  * 봉인을 한 번만 연다는 조건은 승인 전의 것이라 여기서 보지 않는다. 비용은 승인할 때 정했으므로 다시 보지 않는다.
  */
 export function judgeReevaluation(p: Pick<GateInput, 'registration' | 'evaluations' | 'ledger'> & { candidate: Pick<GateCandidate, 'id' | 'surface' | 'content'>; since: Date; carriedFrom?: Date }): Reevaluation {
@@ -401,14 +421,15 @@ export function judgeReevaluation(p: Pick<GateInput, 'registration' | 'evaluatio
         ];
     };
     const earlier = p.carriedFrom ? startedFrom(p.carriedFrom).filter((e) => !sealed.includes(e)) : [];
-    const partial = earlier.filter((e) => worst(judge(e)) === 'hold');
-    const complete = [...earlier.filter((e) => !partial.includes(e)), ...sealed];
+    const unfinished = earlier.filter((e) => worst(judge(e)) === 'hold');
+    const partial = unfinished.filter((e) => scoredCases(e).length > 0);
+    const complete = [...earlier.filter((e) => !unfinished.includes(e)), ...sealed];
     const pooled = partial.length ? pooledInterval([...partial, ...complete]) : null;
     const own = complete.flatMap(judge);
     const together = (): Finding[] => {
         if (!pooled) return [];
         if (complete.length && worst(own) === 'pass') return pooled.low > -thresholds.margin ? [] : [fail('below_margin_with_earlier_run')];
-        return pooled.mean < 0 ? [fail('earlier_run_worse')] : [];
+        return pooled.high < 0 && pooled.cases >= thresholds.minSealedCases ? [fail('earlier_run_worse')] : [];
     };
     const findings = [...own, ...together()];
     if (complete.length === 0 && findings.length === 0) return { result: 'none', reasons: [], runIds: [] };

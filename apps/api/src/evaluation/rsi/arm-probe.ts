@@ -13,8 +13,9 @@
  * @module evaluation/rsi/arm-probe
  */
 import { LLMClient } from '../../llm';
-import type { GuidanceAudience, GuidanceItem, selectGuidance, setGuidanceSource } from '../../rsi/guidance';
-import type { isRsiInjectionAllowed } from '../../rsi/kill-switch';
+import type { GuidanceAudience, GuidanceItem, resolveGuidance, selectGuidance, setGuidanceSource } from '../../rsi/guidance';
+import type { isRsiInjectionAllowed, readKillSwitch } from '../../rsi/kill-switch';
+import { clientNotes } from './code-agent-contract';
 import { besideCandidate, type Companions } from './companion-guidance';
 import { BudgetExceededError } from './paired-runner';
 import type { RsiSurface } from './split-types';
@@ -46,6 +47,11 @@ export interface ArmUsage {
 export interface ArmProbe {
     /** 조건을 걸고 돌린다. 실패해도 그때까지 쓴 양을 함께 돌려준다 */
     run<T>(conditions: ArmConditions, fn: () => Promise<T>): Promise<{ usage: ArmUsage } & ({ ok: true; value: T } | { ok: false; error: unknown })>;
+    /**
+     * 이 팔에서 코드 에이전트가 싣는 지침 — 서버가 내려 주는 코드(resolveGuidance)와 클라이언트가 고르는 규칙을 차례로 거친다.
+     * agentId(build·plan)를 주지 않으면 범위를 거르지 않는다.
+     */
+    clientNotes(audience: { agentId?: string; modelId: string }): Promise<string[]>;
     uninstall(): void;
 }
 
@@ -66,20 +72,24 @@ const candidateText = (arm: ActiveArm, surface: GuidanceAudience['surface']): st
 
 /** 이 팔에서 승격 표에 있는 것으로 칠 지침 — 상한은 여기서 보지 않고 운영의 고르는 코드가 본다 */
 const guidanceOf = (arm: ActiveArm) => async (audience: GuidanceAudience): Promise<GuidanceItem[]> => {
-    const companions = audience.surface === 'code_agent' ? [] : arm.companions?.[audience.surface] ?? [];
+    const companions = arm.companions?.[audience.surface] ?? [];
     const text = candidateText(arm, audience.surface);
     return [...(text === null ? companions : besideCandidate(companions)).map((item) => ({ ...item, expires_at: NEVER })), ...(text === null ? [] : [asGuidance(text, audience)])];
 };
 
 export function installArmProbe(): ArmProbe {
     // import 로 받은 이름은 바꿔 끼울 수 없어 모듈 객체를 직접 받는다
-    const guidanceModule = require('../../rsi/guidance') as { selectGuidance: typeof selectGuidance; setGuidanceSource: typeof setGuidanceSource };
-    const switchModule = require('../../rsi/kill-switch') as { isRsiInjectionAllowed: typeof isRsiInjectionAllowed };
-    const original = { select: guidanceModule.selectGuidance, allowed: switchModule.isRsiInjectionAllowed, chat: LLMClient.prototype.chat };
+    const guidanceModule = require('../../rsi/guidance') as {
+        resolveGuidance: typeof resolveGuidance; selectGuidance: typeof selectGuidance; setGuidanceSource: typeof setGuidanceSource;
+    };
+    const switchModule = require('../../rsi/kill-switch') as { isRsiInjectionAllowed: typeof isRsiInjectionAllowed; readKillSwitch: typeof readKillSwitch };
+    const original = { select: guidanceModule.selectGuidance, allowed: switchModule.isRsiInjectionAllowed, killSwitch: switchModule.readKillSwitch, chat: LLMClient.prototype.chat };
     let active: ActiveArm | null = null;
 
     // 팔이 도는 동안에는 이 팔의 지침만 있다 — 승격 표도, 주입 스위치도 보지 않는다(운영에서 끈 것과 상관없이 재야 하고, 이 프로세스 밖에는 영향이 없다)
     switchModule.isRsiInjectionAllowed = async (surface) => (active ? true : original.allowed(surface));
+    // 클라이언트에 내려 주는 코드는 스위치를 따로 한 번 더 읽는다
+    switchModule.readKillSwitch = async () => (active ? { engaged: false, source: 'default', updatedAt: null } : original.killSwitch());
     guidanceModule.selectGuidance = async (audience) => {
         const arm = active;
         const picked = await original.select(audience);
@@ -136,9 +146,18 @@ export function installArmProbe(): ArmProbe {
                 guidanceModule.setGuidanceSource();
             }
         },
+        async clientNotes(audience) {
+            const arm = active;
+            if (!arm) throw new Error('도는 팔이 없다');
+            const { items } = await guidanceModule.resolveGuidance({ userId: '', client: 'eval', surface: 'code_agent', ...audience });
+            const { notes } = clientNotes(items);
+            if (candidateText(arm, 'code_agent') !== null && !notes.some((n) => n.id === CANDIDATE_ID)) arm.candidateLeftOut = true;
+            return notes.map((n) => n.text);
+        },
         uninstall() {
             guidanceModule.selectGuidance = original.select;
             switchModule.isRsiInjectionAllowed = original.allowed;
+            switchModule.readKillSwitch = original.killSwitch;
             LLMClient.prototype.chat = original.chat;
         },
     };

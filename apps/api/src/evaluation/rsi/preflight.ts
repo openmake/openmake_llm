@@ -12,6 +12,7 @@
 import { RSI_GATE } from '../../config/rsi-gate';
 import type { RsiEvaluationRow } from '../../data/repositories/rsi-evaluation-repository';
 import type { RsiCandidate } from './candidate';
+import { CODE_AGENT_SOURCE } from './code-agent-contract';
 import type { EvaluationPlan, PlannedModel } from './evaluation-plan';
 import { interruptedTooOften, resumedRun } from './evaluation-resume';
 import type { TokenBudget } from './paired-runner';
@@ -71,6 +72,8 @@ export interface PreflightProbes {
     accountExists(): Promise<boolean>;
     /** 실행 계정에 쌓인 것 가운데 답에 닿는 것 — 계획에도 실행 조건에도 적히지 않는다 */
     accountProblem(): Promise<string | null>;
+    /** openmake_code 저장소의 지금 파일과 다른 것 — 폴더를 주지 않아 보지 못했으면 null */
+    codeAgentDrift(): string[] | null;
     /** 샌드박스를 쓸 수 없는 이유 */
     sandboxProblem(): Promise<string | null>;
     /** 봉인한 뒤 내용이 바뀐 케이스 */
@@ -128,11 +131,20 @@ function checkJudge(c: PreflightContext, judge: string, proposal: string | null)
     return same.length ? block(`판정 모델이 ${same.join('·')}과 같다 — OMK_JUDGE_MODEL 로 다른 모델을 배정하거나 --judge 를 뺀다. ${who}`) : ok(who);
 }
 
+/** 에이전트 작업과 코드 에이전트는 실행 계정의 에이전트 모델로, 샌드박스 안에서 돈다 */
+const usesAgentModel = ({ surfaces }: RsiCandidate): boolean => surfaces.includes('agent_task') || surfaces.includes('code_agent');
+
+/** 옮겨 온 지시문·도구 설명이 지금의 openmake_code 와 같은가 — 다르면 쓰이지 않는 에이전트를 잰다 */
+function checkCodeAgentSource(drift: string[] | null): Verdict {
+    if (drift === null) return block(`openmake_code ${CODE_AGENT_SOURCE.commit.slice(0, 9)} 에서 옮긴 것이 지금 판과 같은지 보지 않았다 — 봉인·앵커를 열려면 --code-agent-source <openmake_code 저장소 폴더> 를 준다`);
+    return drift.length ? block(`openmake_code 와 다른 파일이 있다: ${drift.join(', ')} — evaluation/rsi/code-agent-*.ts 를 맞춘다`) : ok('openmake_code 의 지금 파일과 같다');
+}
+
 async function checkRunningModel(c: PreflightContext, p: PreflightProbes): Promise<Verdict> {
     const problems: string[] = [];
-    if (c.candidate.surfaces.includes('agent_task')) {
+    if (usesAgentModel(c.candidate)) {
         const { modelId, degraded } = await p.agentModel();
-        if (modelId !== c.running.id) problems.push(`실행 계정의 에이전트 작업은 ${modelId} 으로 돈다${degraded ? `(${degraded})` : ''} — 배정을 바꾸거나 --run-model ${c.running.id} 을 준다`);
+        if (modelId !== c.running.id) problems.push(`실행 계정의 에이전트 모델은 ${modelId} 이다${degraded ? `(${degraded})` : ''} — 배정을 바꾸거나 --run-model ${c.running.id} 을 준다`);
     }
     if (c.candidate.surfaces.includes('chat')) {
         const listed = await p.gatewayModels();
@@ -198,10 +210,16 @@ export async function runPreflight(context: PreflightContext, probes: PreflightP
         return pending.length ? block(`적용되지 않은 것: ${pending.join(', ')}`) : ok('RSI 마이그레이션이 모두 적용돼 있다');
     });
     await check('실행 모델', 'run', () => checkRunningModel(context, probes));
-    if (candidate.surfaces.includes('agent_task')) {
-        await check('실행 계정', 'run', async () => ((await probes.accountExists()) ? ok('있다') : block('에이전트 작업을 돌릴 계정이 DB 에 없다 — OMK_EVAL_ABLATION_USER_ID 로 있는 계정을 준다')));
-        await check('계정의 상태', 'evaluate', async () => { const problem = await probes.accountProblem(); return problem ? block(problem) : ok('장기 기억이 꺼져 있고 평가 말고는 작업한 적이 없다'); });
+    if (usesAgentModel(candidate)) {
+        await check('실행 계정', 'run', async () => ((await probes.accountExists()) ? ok('있다') : block('에이전트를 돌릴 계정이 DB 에 없다 — OMK_EVAL_ABLATION_USER_ID 로 있는 계정을 준다')));
+        // 코드 에이전트의 프롬프트에는 기억도 지난 작업도 실리지 않는다
+        if (candidate.surfaces.includes('agent_task')) await check('계정의 상태', 'evaluate', async () => { const problem = await probes.accountProblem(); return problem ? block(problem) : ok('장기 기억이 꺼져 있고 평가 말고는 작업한 적이 없다'); });
         await check('샌드박스', 'run', async () => { const problem = await probes.sandboxProblem(); return problem ? block(problem) : ok('쓸 수 있다'); });
+    }
+    if (candidate.surfaces.includes('code_agent')) {
+        const drift = probes.codeAgentDrift();
+        // 견주지 않은 것은 봉인만 막는다. 다른 것을 알았으면 탐색도 막는다
+        await check('코드 에이전트의 원본', drift === null ? 'holdout' : 'evaluate', () => checkCodeAgentSource(drift));
     }
     await check('Ring 0', 'evaluate', async () => { const problem = await probes.ring0Problem(); return problem ? block(problem) : ok('고정한 해시와 같다'); });
     await check('작업 트리', 'holdout', async () => { const problem = await probes.treeProblem(); return problem ? block(problem) : ok('커밋한 그대로다'); });

@@ -6002,7 +6002,8 @@
                           "type": "object",
                           "required": [
                             "agent_task",
-                            "chat"
+                            "chat",
+                            "code_agent"
                           ],
                           "properties": {
                             "agent_task": {
@@ -6010,6 +6011,10 @@
                               "minimum": 0
                             },
                             "chat": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "code_agent": {
                               "type": "integer",
                               "minimum": 0
                             }

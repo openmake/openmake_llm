@@ -4897,6 +4897,7 @@
         "cycleBudget": "提案サイクルの予算",
         "evalBudgetTask": "評価の予算 · エージェントタスク",
         "evalBudgetChat": "評価の予算 · チャット",
+        "evalBudgetCodeAgent": "評価の予算 · コードエージェント",
         "ttl": "承認した指針の有効期間",
         "evidenceRetention": "証拠の保存",
         "draftRetention": "ルーブリック下書きの保存",

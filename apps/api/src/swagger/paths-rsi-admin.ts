@@ -179,7 +179,7 @@ const suggestionOutcome = object({
 
 const config = object({
     enabled: described(flag, '신호를 모으는가(RSI_ENABLED)'), cycle_enabled: described(flag, '제안을 만드는 사이클이 도는가 — RSI_ENABLED 와 RSI_CYCLE_ENABLED 가 모두 켜져 있어야 true'), injection_enabled: flag, replaces_f2: flag, proposes_skill_revisions: flag, auto_promote: described(flag, '언제나 false'), kill_switch: flag,
-    cycle_budget_tokens: count, eval_budget_tokens: object({ agent_task: count, chat: count }), candidate_ttl_days: count,
+    cycle_budget_tokens: count, eval_budget_tokens: object({ agent_task: count, chat: count, code_agent: count }), candidate_ttl_days: count,
     evidence_retention_days: count, rubric_draft_retention_days: count, canary_stages: list(oneOf(['admin', 'opt_in', 'all'])),
     canary_limits: object({ success_drop: number, denial_rise: number, tokens_rise: number, min_samples: count, min_standard_errors: number, safety_demote_users: count }, '카나리 감시의 기준'),
     proposal_limits: object({ max_per_cycle: count, max_pending: count }), allows_single_org_evidence: flag,

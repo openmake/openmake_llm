@@ -4897,6 +4897,7 @@
         "cycleBudget": "제안 사이클 예산",
         "evalBudgetTask": "평가 예산 · 에이전트 작업",
         "evalBudgetChat": "평가 예산 · 채팅",
+        "evalBudgetCodeAgent": "평가 예산 · 코드 에이전트",
         "ttl": "승인한 지침의 유효 기간",
         "evidenceRetention": "증거 보존",
         "draftRetention": "루브릭 초안 보존",

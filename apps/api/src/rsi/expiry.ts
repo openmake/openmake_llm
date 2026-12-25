@@ -75,7 +75,8 @@ async function settle(pool: Pool, p: ExpiringPromotion): Promise<'renewed' | 'de
     }
     const failed = result === 'failed';
     const reason = failed ? `만료 전 봉인 재평가를 통과하지 못했습니다(${reasons.join(', ')})`
-        : result === 'held' ? `만료일을 한 번 미뤘는데도 봉인 재평가를 끝내지 못했습니다(${reasons.join(', ')})` : '만료 전에 봉인 재평가를 하지 않았습니다';
+        : result === 'held' ? `만료일을 한 번 미뤘는데도 봉인 재평가를 끝내지 못했습니다(${reasons.join(', ')})`
+            : p.held_from ? '봉인 재평가를 끝내지 못해 만료일을 한 번 미뤘는데, 그 뒤에 다시 재지 않았습니다' : '만료 전에 봉인 재평가를 하지 않았습니다';
     const code = failed ? 'reevaluation_failed' : 'not_reevaluated';
     if (!(await demotePromotion(pool, { id: p.id, by: EXPIRY_ACTOR, reason, ledger: { stage: 'expiry', reasons: [code] }, mayReturn: !failed }))) return null;
     await getAuditService().logAudit({ ...audit, action: 'rsi.candidate_demoted', details: { by: EXPIRY_ACTOR, reason, reasons: [code], from: step, step: 'demoted', run_ids: runIds } });
