@@ -31,7 +31,6 @@ import { RsiEvaluationRepository } from '../../data/repositories/rsi-evaluation-
 import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
 import { CONTROL_CONDITIONS } from '../../evaluation/rsi/controls';
 import { guidanceBlock } from '../../prompts/rsi-guidance';
-import { withBoundary } from '../../prompts/rsi-proposal';
 import rsiAdminRouter from '../../routes/rsi-admin.routes';
 import rsiRouter from '../../routes/rsi.routes';
 import { errorHandler } from '../../utils/error-handler';
@@ -39,6 +38,7 @@ import { toEvidenceRow } from '../evidence-ledger';
 import { settleExpiringPromotions } from '../expiry';
 import { BLOCKED_BY } from '../conflict';
 import { readRing0Hash } from '../gate-runner';
+import { withBoundary } from '../guidance-heads';
 import { clearKillSwitchCache } from '../kill-switch';
 import { RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
 import { RsiSuggestionRepository } from '../../data/repositories/rsi-suggestion-repository';
@@ -221,7 +221,8 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
             { id: 'pilot_passed', met: false, detail: expect.stringMatching(/^탐색을 통과하지 못한 후보다\(고친 케이스가 깨진 것보다 0건 많을 뿐이다.* · 같은 계획으로 끝낸 탐색 2번 가운데 마지막 것이다$/) },
             { id: 'baseline_accuracy', met: true }, { id: 'cost_growth', met: true }, { id: 'ring0', met: true },
         ] });
-        expect(JSON.stringify([old, last])).not.toMatch(/baselinePasses|protocol|minNetFixes|case_results/);
+        expect(last.opening.plan).toEqual({ protocol_hash: expect.stringMatching(/^.{1,12}$/), sealed_model: null });
+        expect(JSON.stringify([old, last])).not.toMatch(/baselinePasses|"protocol"|minNetFixes|case_results/);
 
         // 같은 실행의 봉인 기록과 섞이지 않는다
         await evaluated(id, 0.1);

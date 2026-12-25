@@ -15,10 +15,10 @@ import type { NearbyGuidance, ProposableRubric, RsiCandidateRepository } from '.
 import type { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
 import type { FormatOption } from '../llm/types';
 import { getCriticMessages } from '../prompts/rsi-critic';
-import { BOUNDARY_LABEL } from '../prompts/rsi-proposal';
 import { extractJson } from '../services/agent-spawn/output-schema';
 import { createLogger } from '../utils/logger';
 import { comparedContent, normalizeText, rejectionHashes, type CandidateRecord } from './candidate-types';
+import { BOUNDARY_LABEL } from './guidance-heads';
 import { callWithinBudget, createRsiCall, type RsiLlmCall, type RsiLlmLimits } from './llm-json';
 import { roleModel } from './role-model';
 

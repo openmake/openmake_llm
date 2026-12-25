@@ -4,10 +4,10 @@
 import type { NearbyGuidance, ProposableRubric, RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
 import type { RsiRejectionRepository } from '../../data/repositories/rsi-rejection-repository';
 import { getCriticMessages } from '../../prompts/rsi-critic';
-import { withBoundary, withToolName } from '../../prompts/rsi-proposal';
 import { rejectionHashes, type CandidateRecord } from '../candidate-types';
 import { createCritic, similarity, staticFindings } from '../critic';
 import { RSI_CRITIC } from '../../config/rsi';
+import { withBoundary, withToolName } from '../guidance-heads';
 import type { RsiLlmCall } from '../llm-json';
 
 const content = withBoundary('오래 걸리는 명령은 나눠 실행하고 결과를 파일로 받는다.', '몇 초 안에 끝나는 조회 명령에는 적용하지 않는다.');

@@ -7937,11 +7937,42 @@
                               "opening": {
                                 "type": "object",
                                 "required": [
+                                  "plan",
                                   "conditions",
                                   "limits",
                                   "not_checked"
                                 ],
                                 "properties": {
+                                  "plan": {
+                                    "type": "object",
+                                    "required": [
+                                      "protocol_hash",
+                                      "sealed_model"
+                                    ],
+                                    "properties": {
+                                      "protocol_hash": {
+                                        "type": "string",
+                                        "description": "이 탐색의 계획 — 평가 명령이 찍는 프로토콜 해시의 앞 12자"
+                                      },
+                                      "sealed_model": {
+                                        "type": "object",
+                                        "required": [
+                                          "id",
+                                          "version"
+                                        ],
+                                        "properties": {
+                                          "id": {
+                                            "type": "string"
+                                          },
+                                          "version": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "nullable": true,
+                                        "description": "그 계획이 봉인을 잴 모델. 적지 않은 기록이면 null"
+                                      }
+                                    }
+                                  },
                                   "conditions": {
                                     "type": "array",
                                     "items": {
@@ -8002,10 +8033,10 @@
                                         "ring0"
                                       ]
                                     },
-                                    "description": "서버가 판정하지 못한 조건 — 지금은 늘 비어 있다. 비어 있지 않으면 나머지가 모두 맞아도 조건이 맞는다고 보지 않는다"
+                                    "description": "서버가 판정하지 못해 conditions 에 없는 조건 — 서버가 Ring 0 매니페스트를 읽지 못하면 ring0 이 여기 든다. 비어 있지 않으면 나머지가 모두 맞아도 조건이 맞는다고 보지 않는다"
                                   }
                                 },
-                                "description": "이 탐색으로 지금 봉인을 열 조건이 맞는가 — 마지막으로 끝낸 탐색에만 있고, 봉인 평가가 하나라도 있으면 없다. 봉인 횟수·예산·작업 트리는 평가 명령의 사전 점검이 본다"
+                                "description": "이 탐색으로 지금 봉인을 열 조건이 맞는가 — 마지막으로 끝낸 탐색에만 있고, 봉인 평가가 하나라도 있으면(후보를 돌리지 못하고 끝난 것도) 없다. 계획을 가리지 않고 마지막 탐색으로 셈한다. 평가 명령은 지금 등록하는 계획과 같은 탐색만 보므로 최종 판정은 평가 명령이 한다. 봉인 횟수·예산·작업 트리는 평가 명령의 사전 점검이 본다"
                               }
                             }
                           }

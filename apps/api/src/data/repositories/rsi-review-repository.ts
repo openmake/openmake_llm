@@ -227,9 +227,9 @@ export class RsiReviewRepository extends BaseRepository {
     }
 
     /** 끝까지 잰 탐색 — 평가 실행기가 읽는 모양 그대로, 등록한 계획과 케이스별 결과까지. 응답에 그대로 싣지 않는다 */
-    async listFinishedPilots(candidateId: string): Promise<RsiEvaluationRow[]> {
+    async listFinishedPilots(candidateId: string, runIds: readonly string[]): Promise<RsiEvaluationRow[]> {
         const result = await this.query<RsiEvaluationDbRow>(
-            `SELECT * FROM rsi_evaluations WHERE candidate_id = $1 AND split = 'pilot' AND status = 'completed' AND protocol->'smoke' IS NULL ORDER BY id`, [candidateId]);
+            `SELECT * FROM rsi_evaluations WHERE candidate_id = $1 AND run_id = ANY($2) AND split = 'pilot' AND status = 'completed' AND protocol->'smoke' IS NULL ORDER BY id`, [candidateId, [...runIds]]);
         return result.rows.map(toEvaluationRow);
     }
 
