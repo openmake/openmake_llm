@@ -29,7 +29,7 @@ export function QuotaBar({
       <div className="h-2 w-full overflow-hidden rounded-pill bg-surface-2">
         <div className={cn("h-full rounded-pill transition-[width]", tone)} style={{ width: `${Math.max(1, pct)}%` }} />
       </div>
-      <p className="mt-1 text-[11px] text-faint">{resetLabel}</p>
+      <p className="mt-1 text-[11px] text-muted">{resetLabel}</p>
     </div>
   );
 }

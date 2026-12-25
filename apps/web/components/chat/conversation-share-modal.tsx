@@ -139,7 +139,7 @@ export function ConversationShareModal({ sessionId, onCloseAction }: { sessionId
                 <input type="radio" name="conversation-share-scope" value={v} checked={visibility === v} onChange={() => changeScope(v)} className="mt-1" />
                 <span>
                   <span className="font-medium">{t(`scope.${v}`)}</span>
-                  <span className="block text-xs text-faint">{t(`scopeHint.${v}`)}</span>
+                  <span className="block text-xs text-muted">{t(`scopeHint.${v}`)}</span>
                 </span>
               </label>
             ))}
@@ -162,7 +162,7 @@ export function ConversationShareModal({ sessionId, onCloseAction }: { sessionId
           {preview && (
             <div className="space-y-3">
               <p className="text-xs text-fg-2">{t("previewNote")}</p>
-              <p className="text-xs text-faint">{t("limitsNote")}</p>
+              <p className="text-xs text-muted">{t("limitsNote")}</p>
               <ConversationShareDocumentView document={preview.document} className="max-h-80 overflow-y-auto rounded-md border border-border p-3" />
               <label className="flex items-start gap-2 text-sm text-fg">
                 <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-1" />

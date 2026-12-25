@@ -141,7 +141,7 @@ export default function SetupPage() {
           <div className="my-5 h-px bg-border" />
 
           <h2 className="text-sm font-semibold text-fg">{t("llmSection")}</h2>
-          <p className="mt-1 text-[11px] text-faint">{t("llmOptionalHint")}</p>
+          <p className="mt-1 text-[11px] text-muted">{t("llmOptionalHint")}</p>
 
           <AuthField className="mt-3" label={t("llmBaseUrlLabel")} error={errors.fields.llmBaseUrl}
             type="url" value={llmBaseUrl} onChange={change("llmBaseUrl", setLlmBaseUrl)}

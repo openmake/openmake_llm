@@ -39,4 +39,16 @@ describe('recoverTextToolCalls', () => {
     it('깨진 Hermes JSON 은 건너뜀(throw 안 함)', () => {
         expect(recoverTextToolCalls('<tool_call>{not json}</tool_call>')).toEqual([]);
     });
+
+    it('닫히지 않은 글 뒤에 빈칸이 길어도 금방 끝나고, JSON 앞뒤의 빈칸은 무시한다', () => {
+        const started = performance.now();
+        expect(recoverTextToolCalls(`<tool_call>${' '.repeat(3_000)}{"name":"a"}`)).toEqual([]);
+        expect(performance.now() - started).toBeLessThan(500);
+        expect(recoverTextToolCalls('<tool_call>\n  {"name":"a","arguments":{"b":1}}\n </tool_call>')[0].function).toEqual({ name: 'a', arguments: { b: 1 } });
+    });
+
+    // JSON.parse 가 스스로 건너뛰는 것은 빈칸·탭·CR·LF 뿐이다
+    it.each(['\u00a0', '\u3000', '\ufeff', '\u2028', '\u2029', '\v', '\f', ' \u00a0\n'])('JSON 앞뒤에 다른 공백 글자(%j)가 붙어도 도구 호출을 살린다', (space) => {
+        expect(recoverTextToolCalls(`<tool_call>${space}{"name":"a","arguments":{"b":1}}${space}</tool_call>`).map((c) => c.function)).toEqual([{ name: 'a', arguments: { b: 1 } }]);
+    });
 });

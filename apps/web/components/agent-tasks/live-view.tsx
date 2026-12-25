@@ -233,7 +233,7 @@ export function LiveView({ taskId, status, onEligibleChange }: {
             <div className="mt-2 space-y-0.5 text-[11px]">
               {browser.title && <p className="truncate text-fg-2" title={browser.title}>{browser.title}</p>}
               {browser.url && <p className="truncate font-mono text-muted" title={browser.url}>{browser.url}</p>}
-              {age !== null && <p className="text-faint">{t("frameAge", { seconds: age })}</p>}
+              {age !== null && <p className="text-muted">{t("frameAge", { seconds: age })}</p>}
             </div>
           )}
         </div>
@@ -249,7 +249,7 @@ export function LiveView({ taskId, status, onEligibleChange }: {
                 }}
                 className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-words rounded bg-surface-2 px-2 py-1.5 font-mono text-xs leading-relaxed text-fg-2"
               >
-                {terminal.truncatedHead && <span className="block text-faint">… {t("truncated")}</span>}
+                {terminal.truncatedHead && <span className="block text-muted">… {t("truncated")}</span>}
                 <span className="block text-fg">$ {terminal.command}</span>
                 {terminal.output}
               </pre>

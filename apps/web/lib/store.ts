@@ -84,8 +84,9 @@ interface ChatMessage extends Pick<SharedChatMessage, "role" | "content" | "imag
 /**
  * 토글이 아니라 문구를 보고 에이전트 작업으로 보낸 까닭 — 카드에 위임 안내와 "채팅으로 다시 보내기" 를 그린다.
  * report: 조사형 보고서(lib/report-task-intent) · file: 첨부 + 파일 가공 의도(lib/file-task-intent, Option B)
+ * document: 채팅으로 보낸 문서 파일 제작 요청을 서버가 그대로 맡겼다(lib/agent-task-progress startedTaskOf) — 앞에 "맡겼다" 는 답변이 있다
  */
-export type AgentTaskAutoDelegation = "report" | "file";
+export type AgentTaskAutoDelegation = "report" | "file" | "document";
 
 /** 재생성 · 다시 시도 요청(MessageList → Composer). model 은 이번 한 번만 쓰는 모델(L14) — 없으면 selectedModel */
 export interface ResendRequest {

@@ -400,7 +400,7 @@ function RewritePanel({
         <span className="font-medium text-fg-2">{t("draft.rewrite.proposalTitle")}</span>
         <span className="text-success">+{proposal.stats.additions}</span>
         <span className="text-danger">−{proposal.stats.deletions}</span>
-        <span className="font-mono text-faint">{proposal.model}</span>
+        <span className="font-mono text-muted">{proposal.model}</span>
       </div>
       {proposal.summary.length > 0 && (
         <ul className="space-y-0.5 text-xs text-muted">

@@ -29,10 +29,10 @@ function ProgressBanner({ progress }: { progress: unknown }) {
       extras={
         <>
           {dp.currentAgent && (
-            <span className="text-faint">· {dp.agentEmoji ? `${dp.agentEmoji} ` : ""}{dp.currentAgent}</span>
+            <span className="text-muted">· {dp.agentEmoji ? `${dp.agentEmoji} ` : ""}{dp.currentAgent}</span>
           )}
           {dp.totalRounds != null && dp.totalRounds > 0 && dp.roundNumber != null && (
-            <span className="text-faint">· {t("discussion.round", { current: dp.roundNumber, total: dp.totalRounds })}</span>
+            <span className="text-muted">· {t("discussion.round", { current: dp.roundNumber, total: dp.totalRounds })}</span>
           )}
         </>
       }

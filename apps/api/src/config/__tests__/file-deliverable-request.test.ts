@@ -347,6 +347,50 @@ describe('문서 파일을 달라는 말에는 동사가 없어도 위임 도구
         expect(needsTaskSandbox('백그라운드로 매출을 엑셀 파일로 만들어줘')).toBe(true);
         expect(needsTaskSandbox('파이썬 코드를 실행해줘')).toBe(true);
     });
+    it('형식 낱말과 달라는 말 사이의 조사·공백이 어떻게 놓여도 같게 판정하고, 공백이 아주 길어도 금방 끝난다', () => {
+        for (const between of ['', ' ', '   ', '를', '를 ', ' 를 ', '  를\t', '\u3000를\u3000', ' 좀 ', '를 좀 ', '  를  좀  빨리  ']) {
+            expect([between, needsTaskSandbox(`pdf${between}줘`), needsTaskSandbox(`pdf${between}네`)]).toEqual([between, true, false]);
+        }
+        for (const between of [' ', '   ', '를 ', ' 를 ', '  를\t', '\u3000를\u3000', ' 좀 ', '를 하나 ', '  를  하나  ']) {
+            expect([between, needsTaskSandbox(`pdf 가계부${between}짜줘`), needsTaskSandbox(`pdf 가계부${between}봐줘`)]).toEqual([between, true, false]);
+        }
+        hasTaskDelegateIntent('pdf를 줘'); // 정규식을 처음 쓰는 시간은 재지 않는다
+        const leads = ['この資料をpdf', '이 자료를 pdf 파일', '엑셀 파일', 'pdf 좀', 'pdf를', 'pdf를 좀', 'pdf 가계부를', 'pdf 가계부 하나', 'pdf에 표를', 'pdf 파일로'];
+        for (const lead of leads) for (const space of [' ', '\t', '\u00a0', '\u3000']) for (const tail of ['', 'x']) {
+            const text = lead + space.repeat(100_000) + tail;
+            const started = performance.now();
+            expect([lead, hasTaskDelegateIntent(text)]).toEqual([lead, false]);
+            expect([lead, space, performance.now() - started < 1_000]).toEqual([lead, space, true]);
+        }
+    });
+});
+
+it('따옴표가 많은 긴 글도 금방 판정한다', () => {
+    for (const mark of ['“', '‘', '「', '『', '"', "'", '`', '“a ', '‘a ', '「a ', '『a ', '"a ', " 'a ", '`a ']) {
+        const text = `엑셀 파일로 만들어줘\n${mark.repeat(Math.ceil(9_000 / mark.length))}`;
+        const started = performance.now();
+        verdicts(text);
+        expect([mark, performance.now() - started < 1_000]).toEqual([mark, true]);
+    }
+});
+
+it('줄을 바꾸는 글자가 길게 이어진 글도 금방 판정하고, 들여 쓴 인용 줄은 사용자의 부탁이 아니다', () => {
+    for (const mark of ['\r', '\u2028', '\u2029', '\n', '\r\n', ' ', '\u3000', '\r ']) {
+        const text = `엑셀 파일로 만들어줘\n${mark.repeat(Math.ceil(60_000 / mark.length))}x`;
+        const started = performance.now();
+        verdicts(text);
+        expect([mark, performance.now() - started < 1_000]).toEqual([mark, true]);
+    }
+    for (const indent of ['', ' ', '\t', '\u00a0', '\u3000']) expect([indent, verdicts(`${indent}> 엑셀 파일로 만들어줘`)]).toEqual([indent, [false, false]]);
+});
+
+it('따옴표 안에서 부탁하는 말은 사용자의 부탁이 아니다', () => {
+    for (const quoted of ['“엑셀 파일로 만들어줘”', '‘엑셀 파일로 만들어줘’', '「엑셀 파일로 만들어줘」', '『엑셀 파일로 만들어줘』', '"엑셀 파일로 만들어줘"', "'엑셀 파일로 만들어줘'", '`엑셀 파일로 만들어줘`']) {
+        expect([quoted, verdicts(quoted)]).toEqual([quoted, [false, false]]);
+    }
+    for (const text of ['표 제목은 “매출”로 하고 엑셀 파일로 만들어줘', '“분기 매출” 엑셀 파일을 만들어줘', '엑셀 파일로 만들어줘. 제목은 “분기 매출”']) {
+        expect([text, verdicts(text)]).toEqual([text, [true, true]]);
+    }
 });
 
 it('파일 형식을 말하지 않은 발표자료 요청은 채팅에서 만든다', () => {

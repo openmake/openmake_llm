@@ -103,7 +103,7 @@ export function SharePanel({ taskId }: { taskId: string }) {
           <Share2 className="h-3.5 w-3.5" />
           {t("title")}
         </span>
-        {share ? <Badge tone="success">{t("sharing")}</Badge> : <span className="text-faint">{t("notShared")}</span>}
+        {share ? <Badge tone="success">{t("sharing")}</Badge> : <span className="text-muted">{t("notShared")}</span>}
       </button>
     );
   }
@@ -115,7 +115,7 @@ export function SharePanel({ taskId }: { taskId: string }) {
           <Share2 className="h-3.5 w-3.5" />
           {t("title")}
         </p>
-        <button type="button" onClick={() => setOpen(false)} className="text-xs text-faint hover:text-fg-2">
+        <button type="button" onClick={() => setOpen(false)} className="text-xs text-muted hover:text-fg-2">
           {t("close")}
         </button>
       </div>
@@ -143,7 +143,7 @@ export function SharePanel({ taskId }: { taskId: string }) {
               {t("unshare")}
             </Button>
           </div>
-          <p className="text-[11px] text-faint">{t("unshareHint")}</p>
+          <p className="text-[11px] text-muted">{t("unshareHint")}</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -181,19 +181,19 @@ export function SharePanel({ taskId }: { taskId: string }) {
             <div className="space-y-2 rounded border border-border-strong bg-surface p-2">
               <p className="text-[11px] font-medium text-warning">{t("previewNotice")}</p>
               <div className="max-h-56 space-y-1.5 overflow-y-auto text-[11px]">
-                <p className="whitespace-pre-wrap text-fg-2"><span className="text-faint">{t("goalLabel")} </span>{preview.goal || "—"}</p>
+                <p className="whitespace-pre-wrap text-fg-2"><span className="text-muted">{t("goalLabel")} </span>{preview.goal || "—"}</p>
                 {preview.result && (
-                  <p className="whitespace-pre-wrap text-fg-2"><span className="text-faint">{t("resultLabel")} </span>{preview.result}</p>
+                  <p className="whitespace-pre-wrap text-fg-2"><span className="text-muted">{t("resultLabel")} </span>{preview.result}</p>
                 )}
                 {preview.steps.map((s) => (
                   <p key={s.n} className="truncate font-mono text-muted">
-                    <span className="text-faint">{s.n}</span> {s.tool ?? stepName(s.type)}: {s.text}
+                    <span className="text-muted">{s.n}</span> {s.tool ?? stepName(s.type)}: {s.text}
                   </p>
                 ))}
                 {preview.artifacts.map((a) => (
                   <p key={a.id || a.title} className="text-fg-2">
-                    <span className="text-faint">{t("artifactLabel")} </span>{a.title}
-                    <span className="text-faint"> ({a.kind}{a.body ? `, ${tTask("artifactSize", { chars: a.body.length })}` : `, ${t("bodyOmitted")}`})</span>
+                    <span className="text-muted">{t("artifactLabel")} </span>{a.title}
+                    <span className="text-muted"> ({a.kind}{a.body ? `, ${tTask("artifactSize", { chars: a.body.length })}` : `, ${t("bodyOmitted")}`})</span>
                   </p>
                 ))}
                 {preview.diffs.length > 0 && <p className="text-muted">{t("diffIncluded", { n: preview.diffs.length })}</p>}
@@ -204,9 +204,9 @@ export function SharePanel({ taskId }: { taskId: string }) {
               </Button>
             </div>
           )}
-          {!preview && <p className="text-[11px] text-faint">{t("previewFirst")}</p>}
+          {!preview && <p className="text-[11px] text-muted">{t("previewFirst")}</p>}
           {republish && (
-            <button type="button" onClick={() => { setRepublish(false); setPreview(null); }} className="text-[11px] text-faint underline">
+            <button type="button" onClick={() => { setRepublish(false); setPreview(null); }} className="text-[11px] text-muted underline">
               {t("republishCancel")}
             </button>
           )}

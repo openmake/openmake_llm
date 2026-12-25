@@ -636,6 +636,7 @@
       "downloadFailed": "Download failed: {error}",
       "autoDelegatedReport": "Sent as an agent task because this looks like a research report request.",
       "autoDelegatedFile": "Sent as an agent task because this looks like work on your attached files.",
+      "autoDelegatedDocument": "Sent as an agent task because this looks like a request to create a document file.",
       "rerouteToChat": "Send to chat instead",
       "rerouting": "Sending to chat…",
       "rerouteCancelFailed": "Couldn't stop the task, so nothing was sent to chat. Please try again.",
@@ -5414,7 +5415,8 @@
       "acceptConfirm": "Once accepted, the next cycle can turn it into a candidate regardless of how many users or organizations the evidence came from. The candidate still has to pass the gate and be approved.",
       "rejectConfirm": "No candidate will be created from this rubric. You can still accept it later, until it is deleted.",
       "acceptDone": "Rubric accepted.",
-      "rejectDone": "Rubric rejected."
+      "rejectDone": "Rubric rejected.",
+      "changed": "The status of this rubric changed in the meantime, so your decision was not applied. Check its current status and decide again."
     },
     "rubricStatuses": {
       "draft": "Waiting for review",

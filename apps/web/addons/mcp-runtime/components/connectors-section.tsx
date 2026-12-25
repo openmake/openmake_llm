@@ -411,7 +411,7 @@ function EnvEditModal({
                 <label className="mb-1 block font-mono text-xs font-medium text-fg-2">
                   {key}
                   {isSecret && (
-                    <span className="ml-2 font-sans text-xs text-faint">
+                    <span className="ml-2 font-sans text-xs text-muted">
                       {t("envSecretHint")}
                     </span>
                   )}
@@ -688,7 +688,7 @@ export function ConnectorsSection({
               disabled={!!itemId && tabId === "instances"}
               onClick={() => setTab(tabId)}
               className={cn(
-                "rounded-pill px-4 py-1.5 text-xs font-medium transition",
+                "rounded-pill px-4 py-1.5 text-xs font-medium transition disabled:opacity-50",
                 activeTab === tabId
                   ? "bg-surface text-fg shadow-1"
                   : "text-muted hover:text-fg",
@@ -808,7 +808,7 @@ export function ConnectorsSection({
                           </div>
                         )}
                       </Td>
-                      <Td className="whitespace-nowrap text-faint">{s.lastChecked}</Td>
+                      <Td className="whitespace-nowrap text-muted">{s.lastChecked}</Td>
                       <Td className="whitespace-nowrap">
                         {/* 보조 동작은 아이콘 버튼(icon-sm)으로 접어 한 줄에 담고, 상태 주동작(연결/해제)만
                             라벨 버튼으로 남긴다 — 폭이 모자라면 Table 의 가로 스크롤에 맡긴다(줄바꿈 없음) */}

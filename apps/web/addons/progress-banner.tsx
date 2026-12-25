@@ -36,7 +36,7 @@ export function ModeProgressFrame({
           <span className="font-mono text-[11px] text-accent">
             {"▓".repeat(filled)}{"░".repeat(10 - filled)}
           </span>
-          <span className="text-[11px] text-faint">{progress}%{progressSuffix ?? ""}</span>
+          <span className="text-[11px] text-muted">{progress}%{progressSuffix ?? ""}</span>
         </div>
       </div>
     </div>

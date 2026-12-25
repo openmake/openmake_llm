@@ -65,7 +65,7 @@ export function BindConversationDialog({
         {isLoading ? (
           <p className="text-sm text-muted">{t("loading")}</p>
         ) : recent.length === 0 ? (
-          <p className="text-sm text-faint">{t("bind.noChats")}</p>
+          <p className="text-sm text-muted">{t("bind.noChats")}</p>
         ) : (
           recent.map((c) => (
             <button

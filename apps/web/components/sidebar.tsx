@@ -207,7 +207,7 @@ export function Sidebar({
     if (!sid) {
       return (
         <li key={index}>
-          <button type="button" className={rowClass(size, { kind: "chat" })} disabled>
+          <button type="button" className={cn(rowClass(size, { kind: "chat" }), "opacity-50")} disabled>
             <span className="min-w-0 truncate">{title}</span>
           </button>
         </li>

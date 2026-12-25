@@ -60,7 +60,7 @@ export function SlashSkillMenu({
 
   return (
     <div className="absolute bottom-full left-0 right-0 z-40 mb-2 flex flex-col overflow-hidden rounded-xl border border-border bg-surface-2 shadow-lg">
-      <p className="shrink-0 border-b border-border px-3 py-1.5 text-[11px] font-medium uppercase tracking-wide text-faint">
+      <p className="shrink-0 border-b border-border px-3 py-1.5 text-[11px] font-medium uppercase tracking-wide text-muted">
         {t("slashMenu.heading")}
       </p>
 
@@ -76,7 +76,7 @@ export function SlashSkillMenu({
             return (
               <Fragment key={skill.id}>
                 {showHeader && (
-                  <p className="px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-faint">
+                  <p className="px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted">
                     {cat}
                   </p>
                 )}
@@ -103,7 +103,7 @@ export function SlashSkillMenu({
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2">
                       <span className="truncate text-sm font-medium text-fg">{skill.name}</span>
-                      <span className="shrink-0 font-mono text-[11px] text-faint">
+                      <span className="shrink-0 font-mono text-[11px] text-muted">
                         /{skillSlug(skill.name)}
                       </span>
                     </span>

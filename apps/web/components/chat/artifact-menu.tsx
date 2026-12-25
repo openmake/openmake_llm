@@ -158,7 +158,7 @@ export function ArtifactMenu({
         disabled={disabled}
         onClick={() => (open ? close(false) : openWith("first"))}
         onKeyDown={onTriggerKeyDown}
-        className={triggerClassName}
+        className={cn(triggerClassName, "disabled:opacity-50")}
       >
         {trigger}
       </button>

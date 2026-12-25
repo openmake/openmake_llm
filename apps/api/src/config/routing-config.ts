@@ -77,21 +77,21 @@ export const ERROR_LIKELIHOOD_WEIGHTS = {
 
 /**
  * Tail 게이트 regex 패턴 — 인라인 금지(No-Hardcoding #6), 여기서 관리.
- * 축 A(오류예측)와 축 B(검증가능성)가 공유한다.
+ * 축 A(오류예측)와 축 B(검증가능성)가 공유한다. 있는지만 보므로 숫자는 한 자리면 된다(`\d+` 는 숫자가 길게 이어진 글에서 느리다).
  */
 export const TAIL_GATE_PATTERNS = {
     // 축 A
     textbook_algo: /피보나치|정렬|이진\s?탐색|팰린드롬|괄호\s?검사|fizzbuzz|링크드\s?리스트|\bBFS\b|\bDFS\b|two\s?sum|해시맵|스택|큐/i,
     subjective: /어떻게\s?생각|네\s?의견|추천해\s?줘|조언|골라\s?줘|어때\??$/,
     multi_constraint: /(하되|한\s?채|유지하(면서|되)|동시에|반드시).*(그리고|또한|,|하고)|조건.*(모두|전부)/,
-    verifiable_fact: /버전|version|\d+\.\d+|지원하(나|는가)|호환|출시|최신|스펙|정확히\s?몇|몇\s?개|얼마/i,
+    verifiable_fact: /버전|version|\d\.\d|지원하(나|는가)|호환|출시|최신|스펙|정확히\s?몇|몇\s?개|얼마/i,
     novelty_ood: /우리\s?(프로젝트|코드|시스템)|이\s?(레포|코드베이스)|사내|커스텀|비표준|엣지\s?케이스/i,
     numeric_exact: /정확히|합계|총합|계산해|나머지|소수점|반올림/,
     // 축 B
     executable_produce: /함수|function|def\s|클래스|class\s|구현|작성해|짜줘|코드|스크립트|정규식|regex|쿼리|\bSQL\b/i,
     executable_pure_hint: /반환|리턴|return|입력|출력|테스트|검증|알고리즘|파싱|변환|계산/i,
     executable_exclude: /브라우저|프론트|배포|인프라|네트워크|파일\s?업로드|서버\s?설정|\bUI\b/i,
-    factual_entity: /\b[A-Z][a-zA-Z0-9.+-]{2,}\b|\d+\.\d+|20\d\d년?/,
+    factual_entity: /\b[A-Z][a-zA-Z0-9.+-]{2,}\b|\d\.\d|20\d\d년?/,
     factual_exclude: /내\s?생각|어떻게\s?생각|추천해|조언|의견/,
     decomposable: /비교|분석|조사|정리해|장단점|트레이드오프|영향|원인|왜\s.*(는|한)가|각각|종합/,
     decomposable_multi: /(그리고|또한|더불어|,).*(하되|하고|반면|대신)/,

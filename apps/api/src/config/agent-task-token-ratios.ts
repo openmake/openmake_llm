@@ -19,6 +19,16 @@ export function ratioInRange(key: string, fallback: number, min: number, max: nu
     return used;
 }
 
+/** 1 이상의 정수를 읽는다. 못 읽는 값(글자가 섞인 것·0·음수·소수)은 기본값으로 하고 기동 로그에 알린다 — 음수 상한이면 작업이 한 턴도 돌지 못한다. */
+function positiveInt(key: string, fallback: number): number {
+    const raw = process.env[key]?.trim();
+    if (!raw) return fallback;
+    const value = /^\d+$/.test(raw) ? Number(raw) : 0;
+    if (Number.isSafeInteger(value) && value >= 1) return value;
+    console.warn(`[Config] ${key}='${raw}' 대신 ${fallback} 을(를) 씁니다 — 1 이상의 정수여야 합니다`);
+    return fallback;
+}
+
 /** 마무리 턴 전환 토큰 비율 — 설명은 AGENT_TASK_LIMITS.TOKEN_SOFT_RATIO */
 export const TOKEN_SOFT_RATIO = parseFloat(process.env.AGENT_TASK_TOKEN_SOFT_RATIO || '') || 0.7;
 /** 산출 안내 비율 — 설명은 AGENT_TASK_LIMITS.DELIVER_FIRST_RATIO */
@@ -36,14 +46,14 @@ export function deliverFirstTokenRatio(): number {
 }
 
 /** 작업의 절대 턴 상한 — 설명은 AGENT_TASK_LIMITS.MAX_TURNS_CEILING */
-export const MAX_TURNS_CEILING = parseInt(process.env.AGENT_TASK_MAX_TURNS_CEILING || '', 10) || 32;
+export const MAX_TURNS_CEILING = positiveInt('AGENT_TASK_MAX_TURNS_CEILING', 32);
 
 /**
  * 턴 수를 주지 않은 작업의 턴 수를 읽는다 — 절대 상한을 넘으면 상한으로 묶는다. 실행은 어차피 상한에서 멈추지만, 묶지 않으면 예약·템플릿에
  * 입력 검증이 받지 않는 턴 수가 저장되고 화면의 남은 턴이 실제와 어긋난다. 적은 값이 넘었으면 기동 로그에 알린다.
  */
 export function turnsWithinCeiling(key: string, fallback: number): number {
-    const turns = parseInt(process.env[key] || '', 10) || fallback;
+    const turns = positiveInt(key, fallback);
     if (turns <= MAX_TURNS_CEILING) return turns;
     if (process.env[key]) console.warn(`[Config] ${key}='${process.env[key]}' 대신 ${MAX_TURNS_CEILING} 을(를) 씁니다 — 절대 상한(AGENT_TASK_MAX_TURNS_CEILING)을 넘을 수 없습니다`);
     return MAX_TURNS_CEILING;

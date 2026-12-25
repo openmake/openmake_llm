@@ -141,8 +141,9 @@ test('강등하면 후보는 `expired` 로 닫힌다 — 어느 쪽을 강등했
   const ended = (id: string, status = 'expired') => member(id, { status });
   const cases: Array<[RsiSuggestion, string[]]> = [
     [conflict({ status: 'accepted', members: [ended('31', 'active'), ended('32')] }), [t.statuses.active, t.statuses.demoted]],
-    // 남은 쪽도 나중에 닫혔으면 가릴 수 없다
-    [conflict({ status: 'accepted', members: [ended('31'), ended('32')] }), [t.statuses.expired, t.statuses.expired]],
+    // 남은 쪽도 나중에 닫혔으면 서버가 적어 둔 것으로만 가릴 수 있다
+    [conflict({ status: 'accepted', members: [ended('31'), ended('32')], retired_candidate_id: '32' }), [t.statuses.expired, t.statuses.demoted]],
+    [conflict({ status: 'accepted', members: [ended('31'), ended('32')], retired_candidate_id: null }), [t.statuses.expired, t.statuses.expired]],
     [retire('unused', { status: 'accepted', members: [ended('31')] }), [t.statuses.demoted]],
     [retire('unused', { status: 'dismissed', members: [ended('31')] }), [t.statuses.expired]],
     [merge({ status: 'accepted', draft: null, members: [ended('31'), ended('32', 'active')] }), [t.statuses.expired, t.statuses.active]],
