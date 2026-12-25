@@ -227,7 +227,8 @@ export function summarizeOutcomes(outcomes: readonly CaseCounts[], opts: { seed:
     const cost = (base: (o: CaseCounts) => number, cand: (o: CaseCounts) => number) => ({
         baseline: sum(outcomes, base),
         candidate: sum(outcomes, cand),
-        delta: median(outcomes.filter((o) => base(o) > 0 && o.candidateErrors === 0).map((o) => cand(o) / base(o) - 1)),
+        // 후보의 비용을 재지 못한 케이스(0)를 넣으면 −100% 로 읽혀 증가를 가린다
+        delta: median(outcomes.filter((o) => base(o) > 0 && cand(o) > 0 && o.candidateErrors === 0).map((o) => cand(o) / base(o) - 1)),
     });
     return {
         accuracy: comparePaired(rates((o) => o.baselinePasses), rates((o) => o.candidatePasses), { iterations: opts.bootstrapIterations, seed: opts.seed }),

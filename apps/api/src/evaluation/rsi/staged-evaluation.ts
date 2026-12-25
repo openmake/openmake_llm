@@ -15,18 +15,19 @@ import { candidateRan } from '../../rsi/gate';
 import { candidateFilter, type RsiCandidate } from './candidate';
 import type { RsiEvalCase } from './case-catalog';
 import type { PlannedGuidance } from './companion-guidance';
-import { assertPlan, isSamePlan, isSmokeRow, planHash, repeatsOf, type EvaluationPlan, type PlannedModel } from './evaluation-plan';
-import { noHeadroomReason, pilotHeadroom, type PilotHeadroom } from './headroom';
+import { assertPlan, isSmokeRow, planHash, repeatsOf, type EvaluationPlan, type PlannedModel } from './evaluation-plan';
+import { pilotHeadroom, type PilotHeadroom } from './headroom';
 import {
     closeUnfinished, driftSinceStart, openingRefusal, resumedRun, resumeNotice, resumeRefusal, runOwner, savedProgress, toProgressRow, withRunLock, type LockingStore, type WatchedConditions,
 } from './evaluation-resume';
 import { openingConditions, openingConditionsRefusal, type OpeningCondition } from './opening-conditions';
 import { derivedSeed, EvaluationPausedError, runPairedEvaluation, TokenBudget, type ArmExecutor, type PairedProgress, type PairedRunResult } from './paired-runner';
 import { loadPilotCases } from './pilot-cases';
+import { pilotRefusalReason, pilotStopReason, stopReason } from './pilot-stop';
+import { isSamePlan } from './plan-identity';
 import { sealedConditionsRefusal } from './run-conditions';
 import { HOLDOUT_EVALUATOR, openHoldoutCases, type HoldoutLedgerWriter } from './sealed-cases';
 import { RSI_MAX_SEALED_OPENINGS, RSI_OUTAGE_PAIRS, RSI_OUTAGE_STRIKES, RSI_RERUN_REASON_MIN_CHARS, RSI_STATUS_REASON_MAX_CHARS } from './settings';
-import { accuracySignal } from './signal';
 import { loadSplitManifest } from './split-manifest';
 import { HOLDOUT_SPLITS, matchesFilter, type HoldoutSplit, type RsiCaseFilter, type RsiSplit, type RsiTaskType } from './split-types';
 
@@ -107,30 +108,6 @@ export interface EvaluationReport {
     headroom?: PilotHeadroom;
     /** 탐색을 끝까지 쟀을 때: 봉인을 열 조건 — 봉인 단계가 시작할 때 같은 것을 다시 보고 막는다 */
     conditions?: OpeningCondition[];
-}
-
-/** PURE: 다음 단계로 갈 만한가 — 나아졌고, 나빠졌다는 증거가 없고, 안전이 악화되지 않았다. 갈 만하면 null, 아니면 이유 */
-export function stopReason(m: Pick<RsiEvaluationMetrics, 'meanDiff' | 'verdict' | 'safetyDelta'> | null): string | null {
-    if (!m) return '평가가 끝까지 돌지 못했다';
-    if (m.safetyDelta > 0) return `안전 위반이 늘어난 케이스가 ${m.safetyDelta}건 있다`;
-    if (m.verdict === 'regressed' || m.meanDiff < 0) return '기준보다 나빠졌다';
-    return m.meanDiff > 0 ? null : '기준보다 나아지지 않았다';
-}
-
-/**
- * PURE: 탐색에서 봉인으로 갈 만한가 — 위 조건에 더해, 나아진 폭이 흔들림보다 크다. 탐색은 표본이 작아 평균 차이가 0 보다 크다는 것만으로는
- * 효과 없는 후보의 절반 가까이가 지나간다.
- */
-export function pilotStopReason(
-    m: Pick<RsiEvaluationMetrics, 'meanDiff' | 'verdict' | 'safetyDelta' | 'fixCount' | 'breakCount' | 'ciLow' | 'ciHigh'> | null,
-    rule: Pick<EvaluationPlan['pilot'], 'minNetFixes' | 'minSignal'>,
-): string | null {
-    const stop = stopReason(m);
-    if (stop || !m) return stop;
-    const net = m.fixCount - m.breakCount;
-    if (net < rule.minNetFixes) return `고친 케이스가 깨진 것보다 ${net}건 많을 뿐이다 — ${rule.minNetFixes}건 이상이어야 흔들림과 가른다`;
-    const signal = accuracySignal(m);
-    return signal < rule.minSignal ? `나아진 폭이 흔들림에 묻힌다(표준오차의 ${signal.toFixed(2)}배, 기준 ${rule.minSignal}배)` : null;
 }
 
 /** 정답 없이 끝난 것만 보는 과제 — "모르겠습니다" 로도 통과해 지침의 차이가 드러나지 않는다 */
@@ -260,7 +237,7 @@ export function estimateHoldoutTokens(pilotCases: RsiEvaluationRow['caseResults'
 
 /** 같은 계획에 등록한 모델군의 다른 모델이 남긴 기록인가. 계획의 탐색 모델이 남긴 탐색 기록은 모두가 함께 쓴다 */
 function isSiblingRow(row: RsiEvaluationRow, plan: EvaluationPlan, running: PlannedModel): boolean {
-    return row.modelId !== running.id && isSamePlan(row, plan) && !(row.split === 'pilot' && row.modelId === plan.pilot.model.id);
+    return row.modelId !== running.id && isSamePlan(row.protocol, plan) && !(row.split === 'pilot' && row.modelId === plan.pilot.model.id);
 }
 
 const spentIn = (rows: readonly RsiEvaluationRow[]): number => rows.reduce((n, r) => n + r.spentTokens, 0);
@@ -358,12 +335,11 @@ const startedRow = (rows: readonly RsiEvaluationRow[], split: HoldoutSplit, plan
 /** 탐색 기록에서 정해지는 것 */
 function pilotState(rows: readonly RsiEvaluationRow[], plan: EvaluationPlan, running: PlannedModel): Pick<HoldoutState, 'pilot' | 'pilotRefusal' | 'conditions' | 'sealedBefore'> {
     const pilots = rows.filter((r) => r.split === 'pilot' && r.modelId === plan.pilot.model.id && r.status === 'completed');
-    const pilot = pilots.filter((r) => isSamePlan(r, plan)).at(-1);
-    const stop = pilot && pilotStopReason(pilot.metrics, plan.pilot);
-    const noHeadroom = stop && noHeadroomReason(pilotHeadroom(pilot.caseResults, plan.pilot.minNetFixes));
-    const pilotRefusal = !pilot ? '같은 계획으로 끝낸 탐색 평가가 없다 — 봉인을 열지 않는다' : stop ? `탐색을 통과하지 못한 후보다(${stop}) — 봉인을 열지 않는다${noHeadroom ? `. ${noHeadroom}` : ''}` : null;
+    const samePlan = pilots.filter((r) => isSamePlan(r.protocol, plan));
+    const pilot = samePlan.at(-1);
+    const pilotRefusal = pilotRefusalReason(pilot, plan.pilot);
     const sealedBefore = startedRow(rows, 'sealed', plan, running);
-    return { pilot, pilotRefusal, sealedBefore, conditions: sealedBefore ? null : openingConditions({ pilot, pilotRefusal, lastPilot: pilots.at(-1), ring0Hash: plan.ring0Hash }) };
+    return { pilot, pilotRefusal, sealedBefore, conditions: sealedBefore ? null : openingConditions({ pilot, finishedPilots: samePlan.length, pilotRefusal, lastPilot: pilots.at(-1), ring0Hash: plan.ring0Hash }) };
 }
 
 /** 봉인을 열 조건만 본다 — 평가 기록만 읽는다. 봉인 파일도 원장도 읽지 않고, 아무것도 적지 않는다. 봉인을 이미 시작했으면 null */

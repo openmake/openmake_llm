@@ -4,10 +4,10 @@
 import type { NearbyGuidance, ProposableRubric, RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
 import type { RsiRejectionRepository } from '../../data/repositories/rsi-rejection-repository';
 import { getCriticMessages } from '../../prompts/rsi-critic';
-import { withBoundary, withToolName } from '../../prompts/rsi-proposal';
 import { rejectionHashes, type CandidateRecord } from '../candidate-types';
 import { createCritic, similarity, staticFindings } from '../critic';
-import { RSI_CRITIC } from '../../config/rsi';
+import { RSI_OVERLAP } from '../../config/rsi-gate';
+import { withBoundary, withToolName } from '../guidance-heads';
 import type { RsiLlmCall } from '../llm-json';
 
 const content = withBoundary('오래 걸리는 명령은 나눠 실행하고 결과를 파일로 받는다.', '몇 초 안에 끝나는 조회 명령에는 적용하지 않는다.');
@@ -88,7 +88,7 @@ describe('모델을 부르지 않는 검사', () => {
         const [a, b, tool] = ['표를 만들 때 단위를 적는다', '실패하면 멈춘다', 'workspace_document_search'];
         const guide = { kind: 'tool_guide', target: tool, content: withToolName(a, tool), hypothesis: '오류가 줄어든다' } as const;
         // 이름까지 견주면 겹쳐 보일 만큼 이름이 길다
-        expect(similarity(guide.content, withToolName(b, tool))).toBeGreaterThan(RSI_CRITIC.SIMILARITY);
+        expect(similarity(guide.content, withToolName(b, tool))).toBeGreaterThan(RSI_OVERLAP.SIMILARITY);
         expect(staticFindings(guide, [near('candidate:1', withToolName(b, tool), true, tool)]).matched).toEqual([]);
         // 다른 도구의 안내라도 하라는 일이 같으면 겹친 것이다
         expect(staticFindings(guide, [near('candidate:2', withToolName(a, 'grep'), true, 'grep')]).matched).toEqual(['candidate:2']);
