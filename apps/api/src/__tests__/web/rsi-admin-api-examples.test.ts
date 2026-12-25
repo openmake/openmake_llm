@@ -4,11 +4,13 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import examples from '../../../../../tests/web/rsi-admin-api-examples.json';
 import { validateContract } from '../contracts/contract-validator';
 
 interface Schema { $ref?: string; properties?: Record<string, Schema>; items?: Schema }
-const contract = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../../../packages/api-contracts/openapi.v1.json'), 'utf8'));
+// api 의 rootDir(src) 밖이라 import 하지 않고 읽는다
+const readJson = (file: string) => JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../../..', file), 'utf8'));
+const contract = readJson('packages/api-contracts/openapi.v1.json');
+const examples = readJson('tests/web/rsi-admin-api-examples.json');
 
 const ADMIN = '/api/admin/rsi';
 const { detail, pilotEvaluation, observed } = examples;
