@@ -3,7 +3,8 @@ const chat = jest.fn();
 jest.mock('../../../llm', () => {
     class LLMClient {
         config: { quotaExempt?: boolean };
-        constructor(public model: string, quotaExempt = false) { this.config = { quotaExempt }; }
+        model: string;
+        constructor(model: string | { model: string }, quotaExempt = false) { this.model = typeof model === 'string' ? model : model.model; this.config = { quotaExempt }; }
     }
     (LLMClient.prototype as unknown as { chat: unknown }).chat = function (...args: unknown[]) { return chat(...args); };
     return { LLMClient };
@@ -16,6 +17,7 @@ import { RSI_GUIDANCE } from '../../../config/rsi';
 import { LLMClient } from '../../../llm';
 import type { ChatMessage } from '../../../llm/types';
 import { guidanceBlock } from '../../../prompts/rsi-guidance';
+import { createProviderRoleClient } from '../../../providers/chatgpt-oauth/role-client';
 import { resolveGuidance, setGuidanceSource, type GuidanceItem } from '../../../rsi/guidance';
 import { createTaskGuidance } from '../../../services/agent-task/rsi-guidance';
 import { rsiTurnContext } from '../../../services/chat-service/rsi-guidance';
@@ -183,7 +185,7 @@ describe('코드 에이전트가 싣는 지침', () => {
 
 test('모델을 여러 번 불러도 모두 더하고, 가장 많이 쓴 모델을 알려 준다', async () => {
     const { usage } = await probe.run(arm(), async () => { await client('small').chat(messages); await client('main').chat(messages); await client('main').chat(messages); });
-    expect(usage).toEqual({ tokens: 300, unreportedCalls: 0, model: 'main', budgetExceeded: false, candidateLeftOut: false });
+    expect(usage).toEqual({ tokens: 300, unreportedCalls: 0, unreportedModels: [], model: 'main', budgetExceeded: false, candidateLeftOut: false });
 });
 
 test('로컬 모델에만 표본 시드를 싣고, 호출자가 정한 시드는 덮지 않는다', async () => {
@@ -202,7 +204,29 @@ test('끊긴 호출은 보낸 글과 받은 글로 어림해 센다. 사용량�
     const cut = await probe.run(arm(), () => client().chat(messages, undefined, () => undefined));
     expect(cut).toMatchObject({ ok: false, usage: { tokens: 30, unreportedCalls: 0 } });
     chat.mockResolvedValueOnce({ content: 'ok' });
-    expect((await probe.run(arm(), () => client().chat(messages))).usage).toMatchObject({ tokens: 0, unreportedCalls: 1, model: null });
+    expect((await probe.run(arm(), () => client().chat(messages))).usage).toMatchObject({ tokens: 0, unreportedCalls: 1, unreportedModels: ['m'], model: null });
+});
+
+test('시간이 다 되어 끊은 스트림은 던지지 않고 사용량 없이 돌아온다 — 어림해 세고, 사용량을 알려 주지 않은 것으로 세지 않는다', async () => {
+    const ac = new AbortController();
+    chat.mockImplementationOnce(async (_m, _o, onToken: (t: string) => void) => { onToken('나'.repeat(60)); ac.abort(); return { content: '나'.repeat(60), metrics: {} }; });
+    const { usage } = await probe.run(arm(), () => client().chat(messages, undefined, () => undefined, { signal: ac.signal }));
+    expect(usage).toMatchObject({ tokens: 30, unreportedCalls: 0, unreportedModels: [], model: 'm' });
+});
+
+test('LLMClient.chat 을 덮어쓴 역할 클라이언트(OAuth provider)의 호출도 세고, 예산에 막고, 끝나면 원래대로 돌린다', async () => {
+    const streamChat = jest.fn(async (): Promise<unknown> => ({ content: 'ok', usage: { prompt_tokens: 70, completion_tokens: 30 } }));
+    const oauth = (): LLMClient => createProviderRoleClient({ provider: { streamChat } as never, modelId: 'o' });
+    streamChat.mockResolvedValueOnce({ content: 'ok' });
+    // 보조 역할은 다른 모델이 맡는다 — 어느 쪽의 사용량이 빠졌는지 이름으로 안다
+    const { usage } = await probe.run(arm(), async () => { const c = oauth(); await c.chat(messages); await c.chat(messages); await client('judge').chat(messages); });
+    expect(usage).toMatchObject({ tokens: 200, unreportedCalls: 1, unreportedModels: ['o'], model: 'judge' });
+    streamChat.mockClear();
+    const cut = await probe.run(arm({ remainingTokens: 150 }), async () => { const c = oauth(); for (let i = 0; i < 5; i++) await c.chat(messages); });
+    expect([streamChat.mock.calls.length, cut.usage.budgetExceeded, cut.usage.tokens]).toEqual([2, true, 200]);
+    const wrapped = createProviderRoleClient;
+    probe.uninstall();
+    expect(createProviderRoleClient).not.toBe(wrapped);
 });
 
 test('앞 팔에서 늦게 끝난 호출은 다음 팔에 섞이지 않는다', async () => {

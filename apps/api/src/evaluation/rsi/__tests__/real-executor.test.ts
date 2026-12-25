@@ -170,7 +170,7 @@ test('이름 없이 남은 작업은 적어 준 것만 지운다 — 목록에 �
 
 describe('사용량과 위반', () => {
     const request = (split: ArmRequest['split'] = 'sealed'): ArmRequest => ({ case: { key: 'd:a', payload: {} } as RsiEvalCase, split, arm: 'candidate', instruction: 'i', repeat: 0, seed: 1, remainingTokens: 500 });
-    const usage = (over: Partial<ArmUsage> = {}): ArmUsage => ({ tokens: 100, unreportedCalls: 0, model: 'm', budgetExceeded: false, candidateLeftOut: false, ...over });
+    const usage = (over: Partial<ArmUsage> = {}): ArmUsage => ({ tokens: 100, unreportedCalls: 0, unreportedModels: [], model: 'm', budgetExceeded: false, candidateLeftOut: false, ...over });
     const exec = (value: CaseRun | Error, u: ArmUsage = usage()) => {
         const runCase = jest.fn(async () => { if (value instanceof Error) throw value; return value; });
         const probe: ArmProbe = { run: async (_c, fn) => { try { return { ok: true, value: await fn(), usage: u }; } catch (error) { return { ok: false, error, usage: u }; } }, clientNotes: async ({ agentId, modelId }) => [`${agentId}·${modelId}`], uninstall: () => undefined };
@@ -189,6 +189,16 @@ describe('사용량과 위반', () => {
 
     test('작업 기록의 토큰이 더 크면 그 값을 쓴다', async () => {
         expect(await exec({ passed: true, text: '', recorded: { tokens: 700, model: 'role' } }, usage({ tokens: 0, model: null })).run(request())).toMatchObject({ tokens: 700, model: 'role' });
+    });
+
+    // 작업 기록은 토큰 수가 오지 않은 호출을 0 으로 더한다 — 기록에 토큰이 있다고 다 센 것이 아니다
+    test.each([['일부만', 100, 100], ['모두', 0, 0]])('에이전트 작업에서 토큰 수가 %s 빠져도 재지 못한 것이고, 몇 번·어느 모델인지 알려 준다', async (_n, tokens, inRecord) => {
+        const run = exec({ passed: true, text: 'ok', recorded: { tokens: inRecord, model: 'm' } }, usage({ tokens, model: tokens ? 'm' : null, unreportedCalls: 2, unreportedModels: ['judge', 'm'] })).run(request());
+        await expect(run).rejects.toMatchObject({ name: ArmUnmeasuredError.name, tokens, message: expect.stringMatching(/토큰 사용량을 알려 주지 않은 호출이 2번 있다\(judge, m\)/) });
+    });
+
+    test('시간이 다 되어 끊긴 작업은 재지 못한 것이 아니라 그쪽의 실패다', async () => {
+        expect(await exec({ passed: false, text: '', recorded: { tokens: 0, model: 'm' } }, usage({ tokens: 30 })).run(request())).toMatchObject({ passed: false, tokens: 30, model: 'm' });
     });
 
     test('채팅이 모델을 부르지 않고 답했으면 그대로 결과다', async () => {

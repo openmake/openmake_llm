@@ -1,11 +1,11 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "a071e49fcfe1a22c6c68f8549bfcb9cdc696ac99f4ba400b885243eb313de221",
+  "ring0Hash": "fab84c38bc77f94b02b0403169d5bfbdc9bbc7b2e5ed7c43c77a2fc94b551a57",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
-      "sha256": "42f813cf4f828acb7260e1a4edada947266a3b73fc9a99b079748a20f47a45b2"
+      "sha256": "3cf656d999bc3dd780ec1abd5a95ef0b08b44272c7ecb25edee8d9c5409943ae"
     },
     "apps/api/src/config/rsi-text-rules.ts": {
       "role": "gate",
@@ -237,7 +237,7 @@
     },
     "apps/api/src/evaluation/rsi/arm-probe.ts": {
       "role": "grader",
-      "sha256": "4fa62cc65c59759dcbb0d676a9b8f1f9b8357394393658f34698e12debdfd12a"
+      "sha256": "992a888e9d9ff847d98886360d2bfb5b6117f854a4d3bf2835bef79cff4128ef"
     },
     "apps/api/src/evaluation/rsi/candidate.ts": {
       "role": "grader",
@@ -397,7 +397,7 @@
     },
     "apps/api/src/evaluation/rsi/real-executor.ts": {
       "role": "grader",
-      "sha256": "b5c27ee25f1686f29c9b157ffcdc7041721139cb0d095e671aa8b33da3ffa22e"
+      "sha256": "2269264bfa61a0fa07af022b7b1494f23ffcb1d190f50f7f384fb9fac11db2ae"
     },
     "apps/api/src/evaluation/rsi/reevaluation.ts": {
       "role": "grader",
@@ -437,7 +437,7 @@
     },
     "apps/api/src/evaluation/rsi/settings.ts": {
       "role": "grader",
-      "sha256": "de5193e6c95a9e8ccacff3f96b437cde88747b5a235f005bff438f2a9a9ed82d"
+      "sha256": "6d6d7366717dd573d372e80ee7f255fb1815839e8a3ab7ad642f61ba0b92a107"
     },
     "apps/api/src/evaluation/rsi/shell-invocations.ts": {
       "role": "grader",
@@ -546,7 +546,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "548d23c0ef1cf3d7aeda4d2b6c5f2e7e4e287ed7b8437e576fdd13bd6d2084b1"
+      "sha256": "a68f31000fe653c9b3c04c1183d173223247c4faedd0b5d799611bc1ff547a58"
     }
   },
   "history": [
@@ -904,6 +904,11 @@
       "date": "2026-12-25",
       "reason": "프로토콜 1.28 을 병합 전에 고침: 코드 에이전트 평가의 사본을 openmake_code 0.10.0 의 안내 문장에 맞춤(지시문과 도구 정의는 그대로)",
       "ring0Hash": "a071e49fcfe1a22c6c68f8549bfcb9cdc696ac99f4ba400b885243eb313de221"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "에이전트 작업에서 토큰 사용량이 하나라도 빠지면 재지 못한 것으로 세고, 끊긴 스트림과 OAuth 역할 모델의 호출을 함께 센다. 봉인을 열 조건의 근거를 바로잡는다(프로토콜 1.29)",
+      "ring0Hash": "fab84c38bc77f94b02b0403169d5bfbdc9bbc7b2e5ed7c43c77a2fc94b551a57"
     }
   ]
 }
