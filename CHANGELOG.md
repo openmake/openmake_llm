@@ -1,5 +1,47 @@
 # Changelog
 
+## [1.229.0](https://github.com/openmake/openmake_llm/compare/v1.228.0...v1.229.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **agent-tasks:** 병렬 에이전트의 활동과 공유 미리보기의 단계도 다섯 언어의 이름으로 보인다 ([2e3ce3c](https://github.com/openmake/openmake_llm/commit/2e3ce3c8472df9ef4f402d9031782d50ffa68ccd))
+* **agent-tasks:** 작업 단계의 모든 종류에 사람이 읽을 이름을 붙인다 ([df230c9](https://github.com/openmake/openmake_llm/commit/df230c9b1c5db3b0303fc150f4955dc9e99bff7d))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** ChatGPT 로그인 모델이 답하다 실패한 시도의 토큰도 센다 ([b897201](https://github.com/openmake/openmake_llm/commit/b897201ba5736e8b8715c848f2123c13dae289d0))
+* **agent-task:** 거듭 끊겨도 마무리 턴을 거쳐 끝내고, 하위 에이전트의 끊긴 시도도 센다 ([e53d704](https://github.com/openmake/openmake_llm/commit/e53d704f4429edca73183b178ca448ce959f7485))
+* **agent-task:** 마무리 턴의 답이 토큰 상한을 넘겨도 버리지 않는다 ([4e82d1d](https://github.com/openmake/openmake_llm/commit/4e82d1d68a80ac9188e8ede93505154db82f7b49))
+* **agent-task:** 모델이 답하다 끊긴 시도의 토큰도 작업 예산에 넣는다 ([5766576](https://github.com/openmake/openmake_llm/commit/5766576f7f680dfb120cd0da45618d442df98242))
+* **agent-task:** 모델이 답하다 멎으면 앞부분을 최종 답으로 받지 않는다 ([f1db222](https://github.com/openmake/openmake_llm/commit/f1db2225e2cbd7d60d8cb77338a9313f69c66f8d))
+* **agent-task:** 산출 안내의 비율을 0.9 까지만 받고, 악보 초안을 작업 폴더 안에만 만든다 ([a9b533e](https://github.com/openmake/openmake_llm/commit/a9b533ed6b73e755b491abd4b55f4d5678569062))
+* **agent-task:** 산출물 안내를 토큰 쪽만 마무리 비율 아래로 묶는다 ([89a7836](https://github.com/openmake/openmake_llm/commit/89a783688fb6d9027ccd3a2d9c60f6f971212a0c))
+* **api:** 대화 이어받기를 채팅 보내기와 따로 센다 ([4d51866](https://github.com/openmake/openmake_llm/commit/4d5186685295861fb7b36bb5de0ba31b0999c0ec))
+* **api:** 로그인 사용자가 한 경로만 읽어도 일반 한도를 다 쓰게 한다 ([dd779db](https://github.com/openmake/openmake_llm/commit/dd779dbbad3c1b4af1e34678c517ae4a00f3cdf3))
+* **api:** 배정할 수 없는 모델이 역할 목록에 남고, 산출 안내가 조용히 꺼지던 것을 고친다 ([367d365](https://github.com/openmake/openmake_llm/commit/367d36563b6fec1eed0b449d69d77efd2d0d2e20))
+* **api:** 살아 있는 API 키 목록을 읽지 못하면 잠깐 물러섰다가 다시 읽는다 ([d858251](https://github.com/openmake/openmake_llm/commit/d8582510e928276530194e4b7cb6db31921e2aec))
+* **api:** 지어낸 API 키로 같은 망의 정상 키 사용자를 IP 한도로 떨어뜨리지 못하게 한다 ([264ff3b](https://github.com/openmake/openmake_llm/commit/264ff3b284d3f7cb8d3793f08fdd584a9a613be6))
+* **api:** 지어낸 API 키를 바꿔 가며 요청 한도를 늘리지 못하게 한다 ([1746ac0](https://github.com/openmake/openmake_llm/commit/1746ac0a9f86bbec1138d242bc467e86a2d2756e))
+* **api:** 처음 보는 정상 API 키도 지어낸 키와 조회 몫을 다투지 않게 한다 ([d52ae82](https://github.com/openmake/openmake_llm/commit/d52ae825b1ca3252c421acc8932ce996f33eff29))
+* **config:** 턴 기준 산출 안내가 나갈 수 없는 설정을 기동 로그에 알린다 ([a5b4afa](https://github.com/openmake/openmake_llm/commit/a5b4afa1f354d2b6a73be7bef48c5693b7c4ad20))
+* **deep-research:** 상한에 잘린 보고서를 완성본으로 저장하지 않는다 ([4eb2dee](https://github.com/openmake/openmake_llm/commit/4eb2deef4e6c7bb7d8ff9cff37669115d5e78008))
+* **models:** 서버가 모르는 갈래의 로컬 모델을 목록에서 배정할 수 없음으로 알린다 ([4d0cb42](https://github.com/openmake/openmake_llm/commit/4d0cb42694d6835449c35ca1dd2fe94a93e794f0))
+* **providers:** ChatGPT 로그인 모델의 답이 어떻게 끝났는지 역할 실행에 알린다 ([8eb7d75](https://github.com/openmake/openmake_llm/commit/8eb7d7548c1e624092901f9812d7fa3d15f0669a))
+* **providers:** 로그인으로 연결한 역할 모델도 도중에 끊긴 답을 알린다 ([e6d1aee](https://github.com/openmake/openmake_llm/commit/e6d1aeeedd3480fd215582567f0376d82704868b))
+* **rsi:** 결정의 답이 오지 않아도 사유 창에 갇히지 않게 한다 ([87e5ebc](https://github.com/openmake/openmake_llm/commit/87e5ebc0017179ba8c5656cef15bd377c417d43d))
+* **rsi:** 고른 글을 어느 바탕에서나 알아보게 하고, 답을 못 받은 수집 저장 뒤에 상태를 서버에 맞춘다 ([7aab02c](https://github.com/openmake/openmake_llm/commit/7aab02c6f46824bb8497c919a7f4c7038516ea49))
+* **rsi:** 고지 창이 멎은 연결에 갇히지 않게 하고, 글 선택과 고른 상태를 두 테마에서 보이게 한다 ([d80f861](https://github.com/openmake/openmake_llm/commit/d80f861a6fa174105dd3aeb9a91ae5dfe2e16462))
+* **rsi:** 모델 범위 안내를 표면마다 실제 규칙대로 적고, 접근성 고침의 남은 틈을 메운다 ([468308e](https://github.com/openmake/openmake_llm/commit/468308ebe84a98d4827184985ea03599fcd7e097))
+* **settings:** 까닭의 코드가 없는 서버에서도 배정할 수 없는 모델을 고를 수 없게 한다 ([75879b8](https://github.com/openmake/openmake_llm/commit/75879b82dc7be4d640841d5dfd47f333461bb4ce))
+* **settings:** 서버가 모르는 갈래의 모델을 모델 배정에서 고를 수 없게 한다 ([7d1d326](https://github.com/openmake/openmake_llm/commit/7d1d326a303ce376b19ba567ec1462cbf4d50d69))
+
+
+### ♻️ 리팩터링
+
+* **api:** 요청을 누구 몫으로 셀지 정하는 부분을 따로 둔다 ([7203f07](https://github.com/openmake/openmake_llm/commit/7203f07b1995fe490f6995db25d5a64744632c3e))
+
 ## [1.228.0](https://github.com/openmake/openmake_llm/compare/v1.227.0...v1.228.0) (2026-12-25)
 
 
