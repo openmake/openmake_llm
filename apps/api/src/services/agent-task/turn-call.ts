@@ -50,7 +50,7 @@ interface TurnCallInput {
     /** 이 호출에서 생긴 일을 단계 기록으로 남기는 훅(stepType, 본문) — 일시적 오류 재시도·컨텍스트 절단·출력 반복·추론 강등·외부 무응답 폴백. 동기 호출, 실패해도 호출을 막지 않을 것. */
     onNote?: (stepType: string, note: string) => void;
     /** 답을 받다가 끝나지 못한 시도 — role-client 의 같은 이름 훅 */
-    onCutAttempt?: (cut: CutAttempt) => boolean;
+    onCutAttempt?: (cut: CutAttempt) => Error | undefined;
     /** 작업 계획 단계 — 끝나지 않은 단계가 있으면 이 턴은 도구가 필수다(외부 하네스 P1, 도구 목록 길이로 정하지 않는다) */
     plan?: ReadonlyArray<{ status: string }>;
 }

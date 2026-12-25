@@ -22,7 +22,7 @@ import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import { memorySaveExposed } from './memory-save-tool';
 import { MEMORY_SAVE_TOOL_NAME } from '../../config/agent-task-skill-memory';
 import { AGENT_TASK_LONG_RUNNING } from '../../config/agent-task-long-running';
-import type { ContinuationReason } from './types';
+import { AgentTaskAbort, TurnFinalizeNeeded, type ContinuationReason } from './types';
 
 const logger = createLogger('AgentTaskService');
 
@@ -117,7 +117,7 @@ export async function applyTurnResourceGates(p: TurnGateInput): Promise<TurnGate
         && p.approvalTimeouts >= AGENT_TASK_LIMITS.HITL_TIMEOUT_DEGRADE_AFTER;
     const finalTurnReason: FinalTurnReason = !AGENT_TASK_LIMITS.FINAL_TURN_NUDGE_ENABLED
         ? null
-        : budgetTokens >= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * AGENT_TASK_LIMITS.TOKEN_SOFT_RATIO
+        : pastTokenSoftLimit(budgetTokens)
             ? 'tokens'
             : (turn > p.startTurn && turn === turnCeiling - 1)
                 ? 'turns'
@@ -189,6 +189,21 @@ export async function applyTurnResourceGates(p: TurnGateInput): Promise<TurnGate
     }
 
     return { effectiveTools, finalTurnReason: effectiveFinalReason, continuationReason, stepNumber };
+}
+
+/** PURE: 마무리 턴으로 넘길 만큼 토큰을 썼는가 */
+function pastTokenSoftLimit(budgetTokens: number): boolean {
+    return budgetTokens >= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * AGENT_TASK_LIMITS.TOKEN_SOFT_RATIO;
+}
+
+/**
+ * PURE: 받다가 끊긴 시도의 토큰을 더한 뒤, 다시 묻지 말아야 하면 던질 오류 — 없으면 그대로 다시 묻는다.
+ * 끊긴 시도는 입력을 전액으로 세어(캐시 적중을 알 수 없다) 몇 번이면 상한을 넘긴다. 상한까지 다시 물으면 마무리 턴 없이 실패로 끝나므로
+ * 마무리 턴의 기준에서 멈춘다. 이미 마무리 턴이거나 마무리 턴을 꺼 두었으면 상한까지 다시 묻는다(되돌아가도 같은 턴이라 끝나지 않는다).
+ */
+export function afterLostTokens(budgetTokens: number, finalTurn: boolean): Error | undefined {
+    if (budgetTokens > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS) return new AgentTaskAbort('token_limit');
+    return !finalTurn && AGENT_TASK_LIMITS.FINAL_TURN_NUDGE_ENABLED && pastTokenSoftLimit(budgetTokens) ? new TurnFinalizeNeeded() : undefined;
 }
 
 /**

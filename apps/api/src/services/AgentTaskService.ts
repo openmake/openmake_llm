@@ -35,8 +35,8 @@ import { TaskRuntime } from './task-sandbox/runtime';
 import { getApprovalRegistry } from './task-sandbox/approval-gate';
 import { marksUnattendedApproval } from '../config/agent-task-approval';
 import { currentPlanStepIndex } from './task-sandbox/planning';
-import { withMemorySaveExposure, type TurnGateFlags } from './agent-task/turn-gate';
-import { AgentTaskAbort, AgentTaskParked, assertWithinLimits, turnContextOf, type AgentTaskRunInput, type AgentTaskStepDenial } from './agent-task/types';
+import { afterLostTokens, withMemorySaveExposure, type TurnGateFlags } from './agent-task/turn-gate';
+import { AgentTaskAbort, AgentTaskParked, TurnFinalizeNeeded, assertWithinLimits, turnContextOf, type AgentTaskRunInput, type AgentTaskStepDenial } from './agent-task/types';
 import { parkForMissingDevice } from './agent-task/device-wait';
 import { parkForModelOutage } from './agent-task/model-wait';
 import { callTurnWithModelSwitch, parkForModelSwitch, startModelSwitch } from './agent-task/model-switch';
@@ -423,20 +423,20 @@ export class AgentTaskService {
                 // 승인 대기 누적(pausedMs)은 예산에서 제외(4-1 pause-aware).
                 // 시간 예산 바인딩·마무리 턴 최소 보장·부분 본문 보존 — agent-task/turn-call
                 // 배정 외부 모델을 못 쓰면 설정대로 묻거나 멈춘 뒤 같은 턴을 다시 부른다 — 대기는 예산에서 빠진다(agent-task/model-switch)
-                const { result, callSignal } = await callTurnWithModelSwitch(() => callAgentTurnWithContext({
+                const called = await callTurnWithModelSwitch(() => callAgentTurnWithContext({
                     roleState, conversation, tools: withMemorySaveExposure(effectiveTools, conversation), signal,
                     taskId, userId: String(userId), turn, plan: taskRuntime?.getPlanSnapshot(), // 미완 단계 → 도구 필수(외부 하네스 P1)
                     totalTimeoutMs, elapsedActiveMs: Date.now() - startedAt - pausedMs,
-                    finalTurn: !!finalTurnReason, onNote: addNote, onLostTokens: (n) => { totalTokens += n; return budgetTokens() <= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS; },
-                }), switchCtx, turn - 1).catch((e) => parkForModelOutage(e, { taskId, signal, update, failOnModelOutage: input.failOnModelOutage })); // 모델 서버가 끝내 응답하지 않으면 실패 대신 주차(model-wait) — 재실행이 붙은 예약 처음 실행만 실패
+                    finalTurn: !!finalTurnReason, onNote: addNote, onLostTokens: (n) => { totalTokens += n; return afterLostTokens(budgetTokens(), !!finalTurnReason); },
+                }), switchCtx, turn - 1).catch((e) => e instanceof TurnFinalizeNeeded ? null : parkForModelOutage(e, { taskId, signal, update, failOnModelOutage: input.failOnModelOutage })); // 모델 서버가 끝내 응답하지 않으면 실패 대신 주차(model-wait) — 재실행이 붙은 예약 처음 실행만 실패
+                if (!called) { turn--; continue; } // 끊긴 시도로 토큰이 마무리 기준에 닿았다 — 같은 턴을 마무리 턴으로 다시 연다(위의 관문이 도구를 막는다)
+                const { result, callSignal } = called;
                 this.client = roleState.client;
                 totalTokens += (result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0);
                 cacheUsage.add(result.metrics);
                 // 토큰 상한을 호출 직후 즉시 검사 — 큰 도구 결과로 컨텍스트가 부풀어
                 // 한도를 넘겼을 때 다음 턴까지 기다리지 않고 바로 중단(runaway 방어 강화).
-                if (budgetTokens() > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS) {
-                    throw new AgentTaskAbort('token_limit');
-                }
+                if (budgetTokens() > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS) throw new AgentTaskAbort('token_limit');
 
                 // 도구 호출 정리(마무리 턴 차단·텍스트 도구 호출 승격·id 정리) — agent-task/turn-response.
                 const screened = await normalizeTurnToolCalls({ result, finalTurnReason, taskId, userId: String(userId), turn, conversation, stepNumber, emitStep, sharedBrowser: !!taskRuntime?.usesSharedBrowser });
