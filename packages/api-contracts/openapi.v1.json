@@ -142,6 +142,13 @@
                     "model": {
                       "type": "string"
                     },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SearchSourceRef"
+                      },
+                      "description": "이 답변의 출처 — 본문 [N] 과 같은 번호. 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다. 없으면 필드가 없다"
+                    },
                     "tokensUsed": {
                       "type": "integer"
                     }
@@ -158,6 +165,36 @@
           },
           "500": {
             "description": "서버 오류"
+          }
+        }
+      }
+    },
+    "/api/chat/stream": {
+      "post": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "채팅 메시지 전송(스트리밍)",
+        "description": "요청 본문은 `POST /api/chat` 과 같다. 답을 SSE(`data: <JSON>`)로 보낸다. 이벤트마다 아래 필드 가운데 일부만 있다 — 모르는 필드는 무시한다.\n\n- `token` · `thinking`: 이어 붙일 글\n- `sources`: 이 답변의 출처 전체. 답을 쓰기 전에 오고, 도구가 출처를 더하면 다시 온다(마지막 것을 쓴다). 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다\n- `tool_calls`, `finish_reason`: 요청에 `tools` 를 실었을 때\n- `sessionId`, `messageId`: 저장된 대화와 답변의 id\n- `error`(있으면 `code`, `status`, `retryAfter`): 실패\n- `done`: 끝",
+        "responses": {
+          "200": {
+            "description": "SSE 스트림",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "잘못된 요청"
+          },
+          "401": {
+            "description": "인증 필요"
+          },
+          "403": {
+            "description": "다른 사용자의 대화"
           }
         }
       }
@@ -223,7 +260,7 @@
           "Chat"
         ],
         "summary": "OpenAI-compatible chat completions",
-        "description": "OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses.\n\n**Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.\n\n**Raw mode** (`X-OpenMake-Raw: 1`) calls the requested model only. Guarantees:\n\n- No system prompt, persona, memory, built-in tool or session is added, and no fallback model is used.\n- `messages` keep their order, count and `role`. The last message may be a `tool` result.\n- `tool_call_id` and the `id`, name and arguments of assistant `tool_calls` are forwarded (arguments are re-serialized JSON).\n- `tools` are forwarded with name, description and the complete `parameters` JSON Schema, unchanged (nested `properties`, `items`, `enum`, `type` lists, `$defs`, ...). Local models enforce the schema (`strict`) unless `function.strict` is `false`; a `$ref` that cannot be resolved is removed for them.\n- `tool_choice` is forwarded to local models when `tools` is not empty.\n- Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one `delta.tool_calls` chunk (`index`, `id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` (`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.\n- Truncated output: `finish_reason` is `length`. A tool call whose arguments were cut off is left out; calls completed before the cut are kept. `tool_calls` therefore means every call is complete.\n- A failure after streaming started is sent as `data: {\"error\": {...}}` followed by `data: [DONE]`, without a `finish_reason`.\n\nCurrent limits of raw mode (may be lifted; do not rely on them):\n\n- `tool_choice`, `top_p` and `stop` are not forwarded to external provider models.\n- With a local model that returns no separate reasoning, text written before the tool calls may be missing from the response.\n- Only text content is forwarded; image parts are dropped.\n- For the default local model, the oldest messages may be dropped when the prompt exceeds the server context budget.",
+        "description": "OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses. Project conversations are not supported: project documents, instructions and memory are not used here. Use `POST /api/chat` or `/api/chat/stream` with the `sessionId` of a project conversation instead.\n\n**Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.\n\n**Raw mode** (`X-OpenMake-Raw: 1`) calls the requested model only. Guarantees:\n\n- No system prompt, persona, memory, built-in tool or session is added, and no fallback model is used.\n- `messages` keep their order, count and `role`. The last message may be a `tool` result.\n- `tool_call_id` and the `id`, name and arguments of assistant `tool_calls` are forwarded (arguments are re-serialized JSON).\n- `tools` are forwarded with name, description and the complete `parameters` JSON Schema, unchanged (nested `properties`, `items`, `enum`, `type` lists, `$defs`, ...). Local models enforce the schema (`strict`) unless `function.strict` is `false`; a `$ref` that cannot be resolved is removed for them.\n- `tool_choice` is forwarded to local models when `tools` is not empty.\n- Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one `delta.tool_calls` chunk (`index`, `id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` (`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.\n- Truncated output: `finish_reason` is `length`. A tool call whose arguments were cut off is left out; calls completed before the cut are kept. `tool_calls` therefore means every call is complete.\n- A failure after streaming started is sent as `data: {\"error\": {...}}` followed by `data: [DONE]`, without a `finish_reason`.\n\nCurrent limits of raw mode (may be lifted; do not rely on them):\n\n- `tool_choice`, `top_p` and `stop` are not forwarded to external provider models.\n- With a local model that returns no separate reasoning, text written before the tool calls may be missing from the response.\n- Only text content is forwarded; image parts are dropped.\n- For the default local model, the oldest messages may be dropped when the prompt exceeds the server context budget.",
         "security": [
           {
             "apiKeyAuth": []

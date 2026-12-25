@@ -66,6 +66,7 @@ export const chatPaths = {
                                     response: { type: 'string' },
                                     messageId: { type: 'string', description: '이 답변의 메시지 id — POST /api/chat/feedback 의 messageId 로 보낸다' },
                                     model: { type: 'string' },
+                                    sources: { type: 'array', items: { $ref: '#/components/schemas/SearchSourceRef' }, description: '이 답변의 출처 — 본문 [N] 과 같은 번호. 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다. 없으면 필드가 없다' },
                                     tokensUsed: { type: 'integer' }
                                 }
                             }
@@ -75,6 +76,25 @@ export const chatPaths = {
                 '400': { description: '잘못된 요청' },
                 '401': { description: '인증 필요' },
                 '500': { description: '서버 오류' }
+            }
+        }
+    },
+    '/api/chat/stream': {
+        post: {
+            tags: ['Chat'],
+            summary: '채팅 메시지 전송(스트리밍)',
+            description: '요청 본문은 `POST /api/chat` 과 같다. 답을 SSE(`data: <JSON>`)로 보낸다. 이벤트마다 아래 필드 가운데 일부만 있다 — 모르는 필드는 무시한다.\n\n'
+                + '- `token` · `thinking`: 이어 붙일 글\n'
+                + '- `sources`: 이 답변의 출처 전체. 답을 쓰기 전에 오고, 도구가 출처를 더하면 다시 온다(마지막 것을 쓴다). 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다\n'
+                + '- `tool_calls`, `finish_reason`: 요청에 `tools` 를 실었을 때\n'
+                + '- `sessionId`, `messageId`: 저장된 대화와 답변의 id\n'
+                + '- `error`(있으면 `code`, `status`, `retryAfter`): 실패\n'
+                + '- `done`: 끝',
+            responses: {
+                '200': { description: 'SSE 스트림', content: { 'text/event-stream': { schema: { type: 'string' } } } },
+                '400': { description: '잘못된 요청' },
+                '401': { description: '인증 필요' },
+                '403': { description: '다른 사용자의 대화' }
             }
         }
     },
@@ -125,7 +145,8 @@ export const chatPaths = {
         post: {
             tags: ['Chat'],
             summary: 'OpenAI-compatible chat completions',
-            description: 'OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses.\n\n' + RAW_MODE_DESCRIPTION,
+            description: 'OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses. '
+                + 'Project conversations are not supported: project documents, instructions and memory are not used here. Use `POST /api/chat` or `/api/chat/stream` with the `sessionId` of a project conversation instead.\n\n' + RAW_MODE_DESCRIPTION,
             security: [{ apiKeyAuth: [] }],
             parameters: [RAW_HEADER_PARAMETER],
             requestBody: {
