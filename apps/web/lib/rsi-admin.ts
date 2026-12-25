@@ -73,6 +73,8 @@ export interface RsiConfig {
   allows_single_org_evidence?: boolean;
   proposes_skill_revisions?: boolean;
   cycle_enabled?: boolean;
+  /** 코드 에이전트의 지침을 만들고 내려 주는가 */
+  code_agent_surface?: boolean;
   proposal_limits: { max_per_cycle: number; max_pending: number } | null;
 }
 

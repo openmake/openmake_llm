@@ -26,6 +26,7 @@ function Settings({ config: c }: { config: RsiConfig }) {
     ["enabled", "RSI_ENABLED", flag(c.enabled)],
     ["cycle", "RSI_CYCLE_ENABLED", flag(c.cycle_enabled)],
     ["injection", "RSI_INJECTION_ENABLED", flag(c.injection_enabled)],
+    ["codeAgentSurface", "RSI_CODE_AGENT_SURFACE_ENABLED", flag(c.code_agent_surface)],
     ["killSwitch", "RSI_KILL_SWITCH", flag(c.kill_switch)],
     ["replacesF2", "RSI_REPLACE_F2", flag(c.replaces_f2)],
     ["autoPromote", "RSI_AUTO_PROMOTE", flag(c.auto_promote)],
