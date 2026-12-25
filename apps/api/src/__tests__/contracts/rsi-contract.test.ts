@@ -15,9 +15,10 @@ jest.mock('../../middlewares/api-key-auth', () => ({
 import { applySettingsOverlay } from '../../config/env';
 import { RSI_EVIDENCE } from '../../config/rsi';
 import rsiRouter from '../../routes/rsi.routes';
-import { CLIENT_AGENT_IDS, CLIENT_REASONS, CLIENT_SURFACES, clientDetailSchema } from '../../rsi/client-evidence';
+import { CLIENT_AGENT_IDS, CLIENT_REASONS, clientDetailSchema } from '../../rsi/client-evidence';
+import { CLIENT_SURFACES, GUIDANCE_KINDS } from '../../rsi/client-limits';
 import { EVIDENCE_OUTCOMES, EVIDENCE_SCOPE_TYPES, EVIDENCE_SIGNAL_TYPES } from '../../rsi/evidence-types';
-import { GUIDANCE_KINDS, GUIDANCE_SCOPE_TYPES, GUIDANCE_STAGES, setGuidanceSource, type GuidanceItem, type GuidanceSource } from '../../rsi/guidance';
+import { GUIDANCE_SCOPE_TYPES, GUIDANCE_STAGES, setGuidanceSource, type GuidanceItem, type GuidanceSource } from '../../rsi/guidance';
 import { clearKillSwitchCache } from '../../rsi/kill-switch';
 import { evidenceDetail, SWAGGER_RSI } from '../../swagger/paths-rsi';
 import { errorHandler } from '../../utils/error-handler';
