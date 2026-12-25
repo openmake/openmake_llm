@@ -4,7 +4,7 @@
  */
 import { TASK_UPLOAD_DIR } from '../../config/task-sandbox';
 import type { TaskRuntime } from '../task-sandbox/runtime';
-import type { AgentTaskInputFile } from './types';
+import { turnContextOf, type AgentTaskInputFile } from './types';
 import { resolveStoredPath } from './upload-store';
 import { createLogger } from '../../utils/logger';
 import { AGENT_TASK_LIMITS, DOC_EXTRACT_LIMITS } from '../../config/runtime-limits';
@@ -133,23 +133,25 @@ export function inputImageUploadName(dataUrl: string, i: number): string | null 
 /**
  * 입력 첨부 주입 — 파일은 샌드박스가 있으면 workspace(uploads/)에 기록(셸/파이썬으로 읽음), 없으면 goal 에 fileContext 주입.
  * 이미지는 goal vision 채널(+샌드박스면 원본 바이트도). workspace 는 실패/취소 시 삭제되므로 resume 에서 재기록(멱등 overwrite).
- * goal 주입은 신규 시작 한정.
+ * goal 주입은 신규 시작 한정. 대화에 연결된 자료(turnContext)는 파일로 쓰지 않고 goal 끝에 그대로 붙인다.
  */
 export async function injectTaskInputs(
     input: { files?: AgentTaskInputFile[]; images?: string[]; resume?: unknown },
     conversation: ChatMessage[],
     taskRuntime: TaskRuntime | null,
 ): Promise<void> {
-    const inputFiles = (input.files ?? []).filter((f) => !!f && typeof f.name === 'string');
+    const turnContext = turnContextOf(input.files)?.content;
+    const inputFiles = (input.files ?? []).filter((f) => !!f && typeof f.name === 'string' && !f.turnContext);
     const inputImages = (input.images ?? []).filter((s) => typeof s === 'string' && s.length > 0);
-    if (inputFiles.length === 0 && inputImages.length === 0) return;
+    if (inputFiles.length === 0 && inputImages.length === 0 && !turnContext) return;
     const goalMsg = input.resume ? undefined : conversation.find((m) => m.role === 'user');
     if (goalMsg && inputImages.length > 0) goalMsg.images = inputImages;
-    if (taskRuntime) {
+    if (taskRuntime && (inputFiles.length > 0 || inputImages.length > 0)) {
         const lines = await writeInputFilesToWorkspace(taskRuntime, inputFiles, inputImages);
         if (goalMsg && lines.length > 0) goalMsg.content += getAgentTaskUploadedFilesNote(lines);
     } else if (goalMsg && inputFiles.length > 0) {
         // 샌드박스 OFF/degrade — 채팅과 동일한 fileContext 주입(캡 포함).
         goalMsg.content += buildFileContext(inputFiles);
     }
+    if (goalMsg && turnContext) goalMsg.content += `\n\n${turnContext}`;
 }

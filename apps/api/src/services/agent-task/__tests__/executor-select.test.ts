@@ -11,7 +11,11 @@ jest.mock('../../local-bridge/remote-executor', () => ({
     RemoteExecutor: jest.fn().mockImplementation(() => ({})),
 }));
 
-import { resolveExecutorPlan } from '../executor-select';
+import { resolveExecutorPlan as plan, type ExecutorPlanInput } from '../executor-select';
+
+/** 실행 루프처럼 로컬 실행기는 늘 내부 전용이다(task-egress) */
+const resolveExecutorPlan = (input: Omit<ExecutorPlanInput, 'internalOnly'>, ...rest: [string, string, string?]) =>
+    plan({ ...input, internalOnly: input.executor === 'local' }, ...rest);
 
 describe('resolveExecutorPlan — 로컬 실행 승인 정책', () => {
     it('명시한 none 은 그대로 적용된다', () => {
@@ -52,25 +56,15 @@ describe('resolveExecutorPlan — 이어받은 세그먼트의 worktree 키', ()
 });
 
 describe('resolveExecutorPlan — 반출 관문(하네스 P0-2)', () => {
-    const egress = jest.requireActual('../../../config/egress-policy') as typeof import('../../../config/egress-policy');
-    const limits = egress.EGRESS_POLICY as { INTERNAL_ONLY_SENSITIVITY: string };
-    afterEach(() => { limits.INTERNAL_ONLY_SENSITIVITY = 'off'; });
-
-    it('로컬 실행기는 내부 전용(브라우저 설정은 건드리지 않는다)', () => {
-        const plan = resolveExecutorPlan({ executor: 'local', goal: '정리해줘' }, 't1', 'u1');
-        expect(plan.sandboxCfg.internalOnly).toBe(true);
-        expect(plan.sandboxCfg.browserEnabled).toBe(true);
+    it('내부 전용인 로컬 실행은 브라우저 설정을 건드리지 않는다', () => {
+        expect(plan({ executor: 'local', internalOnly: true }, 't1', 'u1').sandboxCfg).toMatchObject({ internalOnly: true, browserEnabled: true });
     });
 
-    it('기준 off 면 샌드박스 작업은 민감 자료여도 내부 전용이 아니다', () => {
-        const plan = resolveExecutorPlan({ executor: 'sandbox', goal: '[대외비] 정리' }, 't1', 'u1');
-        expect(plan.sandboxCfg.internalOnly).toBeUndefined();
+    it('내부 전용인 서버 샌드박스는 브라우저를 끄고 명령 망을 없앤다', () => {
+        expect(plan({ executor: 'sandbox', internalOnly: true }, 't1', 'u1').sandboxCfg).toMatchObject({ internalOnly: true, browserEnabled: false, network: 'none' });
     });
 
-    it('기준 confidential — 목표·첨부가 걸리면 샌드박스도 내부 전용: 브라우저 끔·명령 망 없음', () => {
-        limits.INTERNAL_ONLY_SENSITIVITY = 'confidential';
-        const plan = resolveExecutorPlan({ executor: 'sandbox', goal: '정리해줘', files: [{ name: 'a.txt', content: 'CONFIDENTIAL' }] }, 't1', 'u1');
-        expect(plan.sandboxCfg).toMatchObject({ internalOnly: true, browserEnabled: false, network: 'none' });
-        expect(resolveExecutorPlan({ executor: 'sandbox', goal: '날씨' }, 't1', 'u1').sandboxCfg.internalOnly).toBeUndefined();
+    it('받은 판정을 따르고 입력으로 다시 판정하지 않는다', () => {
+        expect(plan({ executor: 'sandbox', internalOnly: false }, 't1', 'u1').sandboxCfg.internalOnly).toBeUndefined();
     });
 });
