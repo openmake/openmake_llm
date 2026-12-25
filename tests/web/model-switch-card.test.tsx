@@ -16,6 +16,9 @@ import { NextIntlClientProvider } from 'next-intl';
 import messages from '../../apps/web/messages/ko.json';
 import { StepApprovals } from '../../apps/web/components/agent-tasks/step-approvals';
 import { RoleModelFallbackRow } from '../../apps/web/components/settings/role-model-fallback-row';
+import { useAppStore } from '../../apps/web/lib/store';
+
+useAppStore.setState({ authResolved: true }); // 로그인 확인이 끝난 뒤에 읽는다(lib/use-viewer-known)
 
 const k = messages.modelSwitch;
 type Call = { path: string; method: string; body: unknown };
