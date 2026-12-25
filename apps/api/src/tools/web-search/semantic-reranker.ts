@@ -45,7 +45,7 @@ async function embedForRerank(texts: string[], costUserId: string | undefined): 
         const te = await resolveTextEmbed(costUserId);
         ac.signal.throwIfAborted(); // 해석이 기한 뒤에 끝났으면 호출하지 않는다
         let promptTokens: number | undefined;
-        const embs = await embedTexts(te, texts, { timeoutMs: RERANK_TIMEOUT_MS, signal: ac.signal, onUsage: (u) => { promptTokens = u.promptTokens; } });
+        const embs = await embedTexts(te, texts, { timeoutMs: RERANK_TIMEOUT_MS, signal: ac.signal, onAnswered: (a) => { promptTokens = a.promptTokens; } });
         return { te, embs, ...(promptTokens !== undefined ? { promptTokens } : {}) };
     })();
     work.catch(() => undefined); // 기한 초과 뒤의 늦은 실패는 race 가 이미 처리했다

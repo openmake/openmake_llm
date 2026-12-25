@@ -5,75 +5,64 @@
  * 어휘가 달라도 의미가 통하는 도구(예: "일정 잡아줘" → calendar 도구)를 잡는 것이 목적.
  *
  * 모델은 행위자(costUserId)의 text.embed 배정(개인 → 전역)으로 정하고, 외부 모델은 그 사용자의 키로만 돈다(text-embed).
- * 비용 설계: 도구 텍스트(name+description) 벡터는 **모듈 레벨 캐시**(모델·차원별 분리, 설명 불변 전제, 변경 시
- * 재임베딩) — 모델마다 첫 task 만 카탈로그 임베딩 비용을 내고 이후는 goal 1건만 임베딩한다.
- * 미배정·키 없음·실패/타임아웃은 키워드 모드로 폴백(절대 throw 하지 않음). 막힌 모델(HTTP 403 등)과 기한만 쓰고 한 번도 끝나지 않은
- * 모델은 잠시 부르지 않는다 — 작업마다 같은 실패를 되풀이하거나 시작을 기한만큼 늦추지 않게(EMBED_FAILURE_MEMO_MS).
+ * 도구 텍스트(name+description) 벡터는 tool-vector-cache 에 남아, 다 채워진 뒤에는 작업마다 목표 1건만 임베딩한다.
+ * 목록이 커서 기한 안에 다 채우지 못하면 이 작업은 키워드로 고르고, 남은 도구는 뒤에서 이어 채운다(임베딩 선별을 켠 서버만). 일부만 채워진 동안에는
+ * 임베딩으로 고르지 않는다 — 먼저 채워진 도구만 견주면 그쪽으로 치우친다.
+ * 미배정·키 없음·실패/타임아웃은 키워드 모드로 폴백(절대 throw 하지 않음). 막힌 모델(HTTP 403 등)과 답이 없는 모델은 잠시 부르지
+ * 않는다 — 작업마다 같은 실패를 되풀이하거나 시작을 기한만큼 늦추지 않게(EMBED_FAILURE_MEMO_MS).
  *
  * @module services/agent-task/tool-selector-embedding
  */
 import type { ToolDefinition } from '../../llm/types';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { selectRelevantTools, type SelectToolsOptions } from './tool-selector';
-import { recordCost } from '../cost/cost-ledger-service';
-import { ledgerOwnerOfTarget } from '../../config/cost-kinds';
-import { CAPABILITY_LIMITS } from '../../config/capabilities';
+import { cachedVector, embedRecorded, fillsInBackground, fillVectors, noteStalled, throwIfStalled, unitVector, type Deadline } from './tool-vector-cache';
 import { CapabilityUnavailableError } from '../orchestrator/capability-resolver';
 import { QueueTimeoutError } from '../orchestrator/http-call';
-import { resolveTextEmbed, embedTexts, logTextEmbedFailure, EmbedSkippedError } from '../orchestrator/text-embed';
+import { resolveTextEmbed, logTextEmbedFailure, EmbedSkippedError } from '../orchestrator/text-embed';
 import { createLogger } from '../../utils/logger';
 
 const logger = createLogger('AgentTaskToolEmbed');
 
-type ToolVecs = Map<string, { desc: string; vec: number[] }>;
+const isTimeout = (e: unknown): boolean => (e as { name?: unknown } | null)?.name === 'TimeoutError';
 
-/** 도구 벡터 캐시 — modelKey(모델·차원) → name → {desc(무효화 키), vec}. 다른 모델 벡터끼리 비교하지 않게 분리한다. */
-const vecCache = new Map<string, ToolVecs>();
+/** 후보가 캐시보다 많다고 이미 알렸는지 — 작업마다 같은 줄이 쌓이지 않게 프로세스당 한 번 */
+let warnedTooMany = false;
 
-/** modelKey 의 도구 벡터 맵 — 새 키가 상한을 넘기면 가장 먼저 들어온 키를 버린다 */
-function vecsFor(modelKey: string): ToolVecs {
-    let m = vecCache.get(modelKey);
-    if (m) return m;
-    m = new Map();
-    vecCache.set(modelKey, m);
-    while (vecCache.size > Math.max(1, AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_CACHE_MODELS)) {
-        vecCache.delete(vecCache.keys().next().value as string);
-    }
-    return m;
+/** 작업의 기한 — 지나면 signal 을 TimeoutError 로 끊는다. 다 쓰면 clear 한다 */
+function startDeadline(ms: number): Deadline & { clear(): void } {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(Object.assign(new Error(`임베딩 선별 타임아웃(${ms}ms)`), { name: 'TimeoutError' })), ms);
+    timer.unref?.();
+    return { signal: ctl.signal, endsAt: Date.now() + ms, clear: () => clearTimeout(timer) };
 }
 
-/** 요청을 보내고도 기한 안에 한 번도 끝나지 않은 대상 — `${행위자}\u0000${modelKey}` → 다시 부를 시각(ms) */
-const stalledUntil = new Map<string, number>();
-
-function noteStalled(key: string, now: number): void {
-    for (const [k, until] of stalledUntil) if (now >= until) stalledUntil.delete(k);
-    stalledUntil.set(key, now + CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS);
-}
-
-/** 테스트용 초기화 */
-export function clearToolVectorCache(): void {
-    vecCache.clear();
-    stalledUntil.clear();
+/** 신호를 받지 않는 일을 기한까지만 기다린다 — 늦게 끝나거나 실패한 것은 버린다 */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+    return new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        work.then(resolve, reject);
+    });
 }
 
 /** 폴백 이유를 로그에 남긴다 — 배정이 없는 것은 실패가 아니라 설정 상태이고, 기한 초과는 어디서 시간을 썼는지 적는다. */
-function logFallback(e: unknown, deadline: number, progress: { asked: boolean; done: number; total: number }): void {
+function logFallback(e: unknown, deadlineMs: number, stage: 'resolve' | 'fill' | 'goal', tools: number): void {
     if (e instanceof CapabilityUnavailableError && e.code === 'CAPABILITY_UNASSIGNED') {
         logTextEmbedFailure(logger, '[ToolEmbed] 임베딩 모델이 없어 작업 도구를 낱말로 고른다', e);
         return;
     }
-    const timedOut = (e as { name?: unknown } | null)?.name === 'TimeoutError'; // DOMException(AbortSignal.timeout)도 이름으로 본다
-    const where = progress.asked
-        ? `도구 ${progress.done}/${progress.total}개까지 임베딩${e instanceof QueueTimeoutError ? ', 공급자 차례를 기다리는 중이었음' : ''}`
+    const where = stage === 'goal'
+        ? `도구 ${tools}개는 임베딩돼 있고 목표를 임베딩하는 중${e instanceof QueueTimeoutError ? ', 공급자 차례를 기다리는 중이었음' : ''}`
         : '모델 배정과 키를 찾는 중 — 임베딩은 부르지 않음';
-    logTextEmbedFailure(logger, '[ToolEmbed] 임베딩 선별 실패 — 키워드 폴백', timedOut ? new Error(`기한 ${deadline}ms 초과(${where})`) : e);
+    // 채우는 중에 던져진 시간 초과는 이 작업의 기한이 아니라 채우는 호출의 것이다
+    logTextEmbedFailure(logger, '[ToolEmbed] 임베딩 선별 실패 — 키워드 폴백', isTimeout(e) && stage !== 'fill' ? new Error(`기한 ${deadlineMs}ms 초과(${where})`) : e);
 }
 
-function cosine(a: number[], b: number[]): number {
-    let dot = 0, na = 0, nb = 0;
-    for (let i = 0; i < a.length; i++) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
-    const denom = Math.sqrt(na) * Math.sqrt(nb);
-    return denom === 0 ? 0 : dot / denom;
+/** 길이를 1 로 맞춘 두 벡터의 코사인 */
+function cosine(a: Float32Array, b: Float32Array): number {
+    let dot = 0;
+    for (let i = 0; i < a.length; i++) dot += a[i] * b[i];
+    return dot;
 }
 
 function toolText(t: ToolDefinition): string {
@@ -93,65 +82,51 @@ export async function selectRelevantToolsEmbedding(
     const exclude = opts.exclude ?? new Set<string>();
     const candidates = catalog.filter((t) => !exclude.has(t.function.name));
     if (candidates.length === 0) return [];
-
-    const deadline = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_TIMEOUT_MS;
-    const progress = { asked: false, done: 0, total: 0 };
-    try {
-        // 한 신호를 모든 호출이 나눠 쓴다 — 기한이 지나면 진행 중 호출이 실제로 끊기고 work 의 finally 를 지난다.
-        const signal = AbortSignal.timeout(deadline);
-        const work = (async () => {
-            // 해석(DB 조회·키 복호화)도 기한 안이다. 미배정·키 없음은 throw → 키워드 폴백.
-            const te = await resolveTextEmbed(opts.costUserId);
-            signal.throwIfAborted(); // 해석이 기한을 다 썼으면 부르지 않는다 — 모델 탓이 아니므로 쉬게 하지도 않는다
-            const stallKey = `${opts.costUserId ?? ''}\u0000${te.modelKey}`;
-            if (Date.now() < (stalledUntil.get(stallKey) ?? 0)) {
-                throw new EmbedSkippedError(`임베딩 모델 '${te.target.model}' 이 최근 기한 안에 답하지 않아 잠시 부르지 않습니다`);
-            }
-            const cache = vecsFor(te.modelKey);
-            let embedCalls = 0;
-            // 공급자가 준 입력 토큰 — 센 호출 전부가 줬을 때만 원장에 싣는다(일부만이면 합계가 실제보다 작아 대조를 그르친다)
-            let promptTokens = 0; let usageReports = 0;
-            const onUsage = (u: { promptTokens: number }): void => { promptTokens += u.promptTokens; usageReports++; };
-            try {
-                // 캐시 미스 도구만 배치 임베딩(설명 변경 시 재임베딩).
-                const misses = candidates.filter((t) => cache.get(t.function.name)?.desc !== toolText(t));
-                progress.asked = true;
-                progress.total = misses.length;
-                for (let i = 0; i < misses.length; i += 64) {
-                    const batch = misses.slice(i, i + 64);
-                    const vecs = await embedTexts(te, batch.map(toolText), { timeoutMs: deadline, signal, onUsage });
-                    embedCalls++;
-                    progress.done += batch.length;
-                    batch.forEach((t, j) => cache.set(t.function.name, { desc: toolText(t), vec: vecs[j] }));
-                }
-                const [goalVec] = await embedTexts(te, [goal.slice(0, 512)], { timeoutMs: deadline, signal, onUsage });
-                embedCalls++;
-                return candidates
-                    .map((t) => ({ t, sim: cosine(goalVec, cache.get(t.function.name)!.vec) }))
-                    .filter((x) => x.sim >= AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_MIN_SIM)
-                    .sort((a, b) => b.sim - a.sim || a.t.function.name.localeCompare(b.t.function.name))
-                    .slice(0, opts.budget)
-                    .map((x) => x.t);
-            } catch (e) {
-                // 끝난 배치가 있으면 캐시에 남아 다음 작업이 이어 간다 — 아무것도 끝나지 않았을 때만 쉰다. 차례를 기다리다 끝난 것은 공급자 탓이 아니다.
-                if (signal.aborted && embedCalls === 0 && !(e instanceof QueueTimeoutError)) noteStalled(stallKey, Date.now());
-                throw e;
-            } finally {
-                // 원장 적재(kind search.embed, unit call — F25 kind 배선, S6). 성공한 호출만 센다 — 중간 실패·기한 초과에도 이미 나간 호출은 남긴다.
-                if (opts.costUserId && embedCalls > 0) {
-                    recordCost({
-                        userId: opts.costUserId, kind: 'search.embed', unit: 'call', rateKey: te.target.model, quantity: embedCalls,
-                        costOwner: ledgerOwnerOfTarget(te.target.costOwner), ctx: { feature: 'agent_task_tool_select' },
-                        ...(usageReports === embedCalls ? { meta: { promptTokens } } : {}),
-                    });
-                }
-            }
-        })();
-        const timeout = new Promise<never>((_, rej) =>
-            setTimeout(() => rej(Object.assign(new Error(`임베딩 선별 타임아웃(${deadline}ms)`), { name: 'TimeoutError' })), deadline).unref());
-        return await Promise.race([work, timeout]);
-    } catch (e) {
-        logFallback(e, deadline, progress);
+    if (candidates.length > AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS) {
+        // 다 담지 못하면 채울 때마다 앞의 것이 밀려나 끝나지 않는다 — 비용만 쓰므로 부르지 않는다
+        if (!warnedTooMany) logger.warn(`[ToolEmbed] 도구 후보 ${candidates.length}개가 벡터 캐시 상한 ${AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS}개보다 많아 낱말로 고른다(AGENT_TASK_DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS)`);
+        warnedTooMany = true;
         return selectRelevantTools(goal, catalog, opts);
+    }
+
+    const deadlineMs = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_TIMEOUT_MS;
+    const texts = [...new Set(candidates.map(toolText))];
+    let stage: 'resolve' | 'fill' | 'goal' = 'resolve';
+    // 한 기한을 이 작업의 모든 기다림이 나눠 쓴다 — 지나면 진행 중인 목표 임베딩이 실제로 끊긴다.
+    const deadline = startDeadline(deadlineMs);
+    try {
+        // 해석(DB 조회·키 복호화)도 기한 안이다. 해석이 기한을 다 썼으면 부르지 않는다 — 모델 탓이 아니므로 쉬게 하지도 않는다.
+        const te = await untilAborted(resolveTextEmbed(opts.costUserId), deadline.signal);
+        throwIfStalled(te);
+        const missing = texts.filter((text) => !cachedVector(te, text));
+        stage = 'fill';
+        if (missing.length > 0 && !(await fillVectors(te, missing, deadline))) {
+            const ready = texts.filter((text) => cachedVector(te, text)).length;
+            logger.info(`[ToolEmbed] 도구 ${texts.length}개 가운데 ${ready}개 임베딩됨 — 이번에는 낱말로 고르고 나머지는 ${fillsInBackground() ? '뒤에서' : '다음 실행이'} 이어 채운다`);
+            return selectRelevantTools(goal, catalog, opts);
+        }
+        // 다른 사용자의 목록이 그사이 밀어냈으면 부분 결과로 고르지 않는다
+        const toolVecs = candidates.map((t) => cachedVector(te, toolText(t)));
+        if (toolVecs.some((v) => !v)) throw new EmbedSkippedError('도구 벡터가 캐시에서 밀려났습니다');
+        stage = 'goal';
+        let goalVec: Float32Array;
+        try {
+            goalVec = unitVector((await embedRecorded(te, [goal.slice(0, 512)], { timeoutMs: deadlineMs, signal: deadline.signal }))[0]);
+        } catch (e) {
+            // 기한을 통째로 쓰고도 답이 없을 때만 쉰다 — 앞에서 채우느라 남은 시간이 적었거나 차례를 기다린 것은 모델 탓이 아니다
+            if (deadline.signal.aborted && missing.length === 0 && !(e instanceof QueueTimeoutError)) noteStalled(te);
+            throw e;
+        }
+        return candidates
+            .map((t, i) => ({ t, sim: cosine(goalVec, toolVecs[i]!) }))
+            .filter((x) => x.sim >= AGENT_TASK_LIMITS.DYNAMIC_TOOLS_EMBED_MIN_SIM)
+            .sort((a, b) => b.sim - a.sim || a.t.function.name.localeCompare(b.t.function.name))
+            .slice(0, opts.budget)
+            .map((x) => x.t);
+    } catch (e) {
+        logFallback(e, deadlineMs, stage, texts.length);
+        return selectRelevantTools(goal, catalog, opts);
+    } finally {
+        deadline.clear();
     }
 }

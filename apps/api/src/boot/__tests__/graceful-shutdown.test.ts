@@ -20,6 +20,7 @@ jest.mock('../../storage', () => ({ closeKeyValueStore: () => closeKeyValueStore
 jest.mock('../../observability/otel', () => ({ shutdownTelemetry: async () => { calls.push('otel'); } }));
 jest.mock('../../data/models/unified-database', () => ({ closeDatabase: async () => { calls.push('db'); } }));
 const drainAgentTasksForShutdown = jest.fn(async (_timeoutMs: number) => { calls.push('agent-tasks'); return { aborted: 0, remaining: 0 }; });
+jest.mock('../../services/agent-task/tool-vector-cache', () => ({ stopToolVectorFills: () => { calls.push('tool-vectors:stop'); } }));
 jest.mock('../../services/agent-task/shutdown-drain', () => ({
     beginAgentTaskShutdown: () => { calls.push('agent-tasks:block'); },
     drainAgentTasksForShutdown: (timeoutMs: number) => drainAgentTasksForShutdown(timeoutMs),
@@ -158,15 +159,15 @@ describe('installGracefulShutdown', () => {
 
         proc.emit('SIGTERM');
         await flush();
-        // 서버가 연결을 다 정리하기 전에는 아무것도 닫지 않는다 — 새 에이전트 작업 시작만 먼저 막는다
-        expect(calls).toEqual(['agent-tasks:block', 'server:start']);
+        // 서버가 연결을 다 정리하기 전에는 아무것도 닫지 않는다 — 새 에이전트 작업 시작과 뒤에서 도는 도구 임베딩만 먼저 막는다
+        expect(calls).toEqual(['agent-tasks:block', 'tool-vectors:stop', 'server:start']);
 
         stopped.resolve();
         await new Promise((r) => setImmediate(r));
         await flush();
         await new Promise((r) => setImmediate(r));
         expect(calls).toEqual([
-            'agent-tasks:block',
+            'agent-tasks:block', 'tool-vectors:stop',
             'server:start', 'server:end',
             'agent-tasks',
             'addons',
