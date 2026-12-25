@@ -53,6 +53,8 @@ export interface PreflightProbes {
     env: NodeJS.ProcessEnv;
     /** 아직 적용되지 않은 RSI 마이그레이션 */
     pendingMigrations(): Promise<string[]>;
+    /** 한 연결에서 잡은 잠금이 다른 연결을 막는가 */
+    sessionLocksHold(): Promise<boolean>;
     /** Ring 0 검증 — 맞으면 null, 아니면 무엇이 다른가 */
     ring0Problem(): Promise<string | null>;
     /** 봉인을 이 커밋과 작업 트리로 열 수 없는 이유 */
@@ -90,9 +92,12 @@ const warn = (detail: string): Verdict => ({ status: 'warn', detail });
 const block = (detail: string): Verdict => ({ status: 'block', detail });
 const count = (n: number): string => n.toLocaleString('en-US');
 
+const MIGRATIONS_SHOWN = 3;
+
 /** 없으면 시작할 수 없는 것과, 없으면 기본값으로 도는 것 */
 const REQUIRED_ENV = ['DATABASE_URL', 'JWT_SECRET'] as const;
-const OPTIONAL_ENV = ['LLM_BASE_URL', 'LLM_API_KEY', 'TOKEN_ENCRYPTION_KEY', 'TASK_SANDBOX_ENABLED', 'OMK_JUDGE_MODEL', 'OMK_EVAL_ABLATION_USER_ID'] as const;
+const OPTIONAL_ENV = ['LLM_BASE_URL', 'LLM_API_KEY', 'TOKEN_ENCRYPTION_KEY', 'TASK_SANDBOX_ENABLED', 'TASK_SANDBOX_IMAGE', 'TASK_SANDBOX_ROOT', 'DOCKER_HOST', 'OMK_JUDGE_MODEL', 'OMK_EVAL_ABLATION_USER_ID'] as const;
+const RSI_MIGRATION_RE = /^\d+_rsi_/;
 
 /** 값은 어디에도 싣지 않는다 — 이름과 있음/없음만 */
 function checkEnv(env: NodeJS.ProcessEnv): Verdict {
@@ -100,6 +105,15 @@ function checkEnv(env: NodeJS.ProcessEnv): Verdict {
     const show = (names: readonly string[]): string => names.map((name) => `${name} ${has(name) ? '있음' : '없음'}`).join(', ');
     const list = `필수 — ${show(REQUIRED_ENV)} · 없어도 되는 것(기본값으로 돈다) — ${show(OPTIONAL_ENV)}`;
     return REQUIRED_ENV.every(has) ? ok(list) : block(list);
+}
+
+/** 평가는 DB 에 붙기만 하고 아무것도 적용하지 않는다. RSI 의 표가 없으면 돌 수 없고, 다른 것이 없으면 이 폴더가 서버보다 새 판이다 */
+function checkMigrations(pending: readonly string[]): Verdict {
+    const rsi = pending.filter((f) => RSI_MIGRATION_RE.test(f));
+    if (rsi.length) return block(`적용되지 않은 것: ${rsi.join(', ')}`);
+    return pending.length
+        ? warn(`RSI 의 것은 모두 적용돼 있다. 다른 것 ${pending.length}개가 적용되지 않았다(${pending.slice(0, MIGRATIONS_SHOWN).join(', ')}) — 이 폴더가 서버보다 새 판이다. 서버와 같은 판에서 돌린다`)
+        : ok('모두 적용돼 있다');
 }
 
 function checkOpenings(s: HoldoutState): Verdict {
@@ -205,15 +219,19 @@ export async function runPreflight(context: PreflightContext, probes: PreflightP
     };
 
     await check('환경 변수', 'run', () => checkEnv(probes.env));
-    await check('DB·마이그레이션', 'run', async () => {
-        const pending = await probes.pendingMigrations();
-        return pending.length ? block(`적용되지 않은 것: ${pending.join(', ')}`) : ok('RSI 마이그레이션이 모두 적용돼 있다');
-    });
+    await check('DB·마이그레이션', 'run', async () => checkMigrations(await probes.pendingMigrations()));
+    await check('DB 연결', 'run', async () => ((await probes.sessionLocksHold()) ? ok('한 연결에서 잡은 잠금이 다른 연결을 막는다')
+        : block('한 연결에서 잡은 잠금이 지켜지지 않는다 — DATABASE_URL 이 트랜잭션 방식의 풀러를 가리킨다. 두 번째 평가가 돌고 있는 평가의 작업과 컨테이너를 지울 수 있다. DB 에 바로 붙는 주소를 준다')));
     await check('실행 모델', 'run', () => checkRunningModel(context, probes));
     if (usesAgentModel(candidate)) {
-        await check('실행 계정', 'run', async () => ((await probes.accountExists()) ? ok('있다') : block('에이전트를 돌릴 계정이 DB 에 없다 — OMK_EVAL_ABLATION_USER_ID 로 있는 계정을 준다')));
+        await check('실행 계정', 'run', async () => ((await probes.accountExists()) ? ok('있다') : block('에이전트를 돌릴 계정이 DB 에 없다 — 평가 전용 계정을 만들고 그 id 를 OMK_EVAL_ABLATION_USER_ID 로 준다(docs/rsi/first-run.md)')));
         // 코드 에이전트의 프롬프트에는 기억도 지난 작업도 실리지 않는다
-        if (candidate.surfaces.includes('agent_task')) await check('계정의 상태', 'evaluate', async () => { const problem = await probes.accountProblem(); return problem ? block(problem) : ok('장기 기억이 꺼져 있고 평가 말고는 작업한 적이 없다'); });
+        if (candidate.surfaces.includes('agent_task')) await check('계정의 상태', 'evaluate', async () => {
+            // 막는 것은 '실행 계정' 이 이미 했다
+            if (!(await probes.accountExists())) return warn('실행 계정이 없어 보지 못했다');
+            const problem = await probes.accountProblem();
+            return problem ? block(problem) : ok('장기 기억이 꺼져 있고 평가 말고는 작업한 적이 없다');
+        });
         await check('샌드박스', 'run', async () => { const problem = await probes.sandboxProblem(); return problem ? block(problem) : ok('쓸 수 있다'); });
     }
     if (candidate.surfaces.includes('code_agent')) {
@@ -243,7 +261,8 @@ export async function runPreflight(context: PreflightContext, probes: PreflightP
     await check('탐색', 'holdout', async () => checkPilot(await state));
     await check('봉인 열람', 'holdout', async () => checkOpenings(await state));
     await check('다시 여는 사유', 'holdout', async () => checkReason((await state).rerun ? HOLDOUT_REASON_NEEDED : null, context.rerunReason));
-    await check('예산', 'holdout', async () => {
+    // 연기 시험의 상한은 따로다 — 그 상한에 탐색·봉인을 견주면 늘 넘는다고 나온다
+    if (!plan.smoke) await check('예산', 'holdout', async () => {
         const s = await state;
         if (s.budgetRefusal) return block(s.budgetRefusal);
         if (s.unfinished) return ok(`끊긴 평가를 이어 돌린다 — 이미 쓴 ${count(s.budget.spent)} / 상한 ${count(plan.budgetTokens)}토큰`);
@@ -259,6 +278,16 @@ export function blockersFor(items: readonly PreflightItem[], stage: PreflightSta
     return items.filter((i) => i.status === 'block' && SCOPES.indexOf(i.scope) <= reach);
 }
 
+/** PURE: 점검 끝의 한 줄 — 막힌 것과, 그래도 돌릴 수 있는 단계 */
+export function preflightSummary(items: readonly PreflightItem[], stage: PreflightStage, plan: Pick<EvaluationPlan, 'reevaluation'>): string {
+    const blockers = blockersFor(items, stage);
+    if (!blockers.length) return '막힌 것이 없다';
+    const list = `막힌 것 ${blockers.length}개: ${blockers.map((b) => b.name).join(', ')}`;
+    if (stage !== 'preflight') return `${list} — 돌리지 않는다`;
+    const open = plan.reevaluation ? [] : (['smoke', 'pilot'] as const).filter((s) => !blockersFor(items, s).length);
+    return `${list} — 봉인을 열 수 없다. 지금 돌릴 수 있는 단계: ${open.length ? open.map((s) => `--stage ${s}`).join(', ') : '없다'}`;
+}
+
 const MARK: Record<PreflightItem['status'], string> = { ok: '✓', warn: '!', block: '✗' };
 const SCOPE_LABEL: Record<PreflightScope, string> = { run: '모든 단계를', evaluate: '탐색·봉인을', holdout: '봉인을' };
 const SPLIT_LABEL = { pilot: '탐색', sealed: '봉인', anchor: '앵커' } as const;
@@ -268,9 +297,10 @@ export function renderPreflight({ items, stages, smoke }: PreflightReport, plan:
     const cost = (label: string, s: StageCost): string =>
         `  ${label}  케이스 ${s.cases}건 · 실행 ${count(s.runs)}번 · 약 ${count(s.tokens)}토큰${s.minutes === null ? '' : ` · 약 ${count(s.minutes)}분`}`;
     const total = stages.reduce((n, s) => n + s.tokens, 0);
+    const checks = ['점검', ...items.map((i) => `  ${MARK[i.status]} ${i.name}${i.status === 'block' ? `(${SCOPE_LABEL[i.scope]} 막는다)` : ''}: ${i.detail}`)];
+    if (plan.smoke) return [...checks, `예상 비용(${basis([smoke])})`, cost('연기', smoke)];
     return [
-        '점검',
-        ...items.map((i) => `  ${MARK[i.status]} ${i.name}${i.status === 'block' ? `(${SCOPE_LABEL[i.scope]} 막는다)` : ''}: ${i.detail}`),
+        ...checks,
         `예상 비용(${basis(stages)})`,
         ...(plan.reevaluation ? [] : [cost('연기', smoke)]),
         ...stages.map((s) => cost(SPLIT_LABEL[s.split], s)),

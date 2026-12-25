@@ -23,6 +23,8 @@ const unattended = new Set<string>();
 jest.mock('../../task-sandbox/approval-gate', () => ({ getApprovalRegistry: () => ({ isUnattended: (id: string) => unattended.has(id) }) }));
 const loop = { MODEL_WAIT_ENABLED: true, MODEL_WAIT_MAX_MS: 60_000, MODEL_WAIT_PROBE_TIMEOUT_MS: 1000 };
 jest.mock('../../../config/agent-task-turn-loop', () => ({ AGENT_TASK_TURN_LOOP: loop }));
+let beside = false;
+jest.mock('../../../config/beside-server', () => ({ isBesideServer: () => beside }));
 const chat = jest.fn();
 jest.mock('../../../llm', () => ({ createClient: () => ({ derive: () => ({ chat: (...a: unknown[]) => chat(...a) }) }) }));
 jest.mock('../../../config/model-roles', () => ({ getModelForRole: () => 'agent-model' }));
@@ -33,7 +35,7 @@ jest.mock('../out-of-run-terminal', () => ({ endTaskOutOfRun: (id: string, w: ()
 import { parkForModelOutage, modelWaitAction, probeAgentModel, sweepModelWaitTasks, AGENT_TASK_MODEL_WAIT_EXPIRED_ERROR } from '../model-wait';
 import { AgentTaskParked, AgentTaskAbort } from '../types';
 import { AgentTaskTurnTimeout } from '../turn-call';
-import { classifyAgentTaskFailure } from '../../../config/agent-task-failure-class';
+import { AGENT_TASK_MODEL_OUTAGE_ERROR, classifyAgentTaskFailure } from '../../../config/agent-task-failure-class';
 
 const outage = Object.assign(new Error('503 Service Unavailable'), { status: 503 });
 const ctx = () => ({ taskId: 't1', signal: new AbortController().signal, update: jest.fn(async () => undefined) });
@@ -42,6 +44,21 @@ beforeEach(() => {
     jest.clearAllMocks(); unattended.clear(); loop.MODEL_WAIT_ENABLED = true; resumeParkedTask.mockResolvedValue(true);
     failParkedTask.mockResolvedValue(true);
     resolveRole.mockImplementation(async () => ({ providerId: 'local-llm', modelId: 'agent-model', fullId: 'local-llm:agent-model', client: { derive: () => ({ chat: (...a: unknown[]) => chat(...a) }) } }));
+});
+
+describe('서버 옆에서 도는 평가', () => {
+    afterEach(() => { beside = false; });
+    it.each([true, false])('모델 장애면 멈춰 두지 않고 정한 코드로 끝낸다 — 대기 기능이 켜져 있든(%s) 아니든', async (enabled) => {
+        beside = true;
+        loop.MODEL_WAIT_ENABLED = enabled;
+        const c = ctx();
+        await expect(parkForModelOutage(outage, c)).rejects.toThrow(AGENT_TASK_MODEL_OUTAGE_ERROR);
+        const other = new Error('도구 오류');
+        await expect(parkForModelOutage(other, c)).rejects.toBe(other);
+        expect(c.update).not.toHaveBeenCalled();
+        expect(markParked).not.toHaveBeenCalled();
+        expect(classifyAgentTaskFailure(AGENT_TASK_MODEL_OUTAGE_ERROR)).toBe('llm_error');
+    });
 });
 
 describe('parkForModelOutage', () => {

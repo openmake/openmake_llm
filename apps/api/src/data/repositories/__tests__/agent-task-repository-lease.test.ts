@@ -3,6 +3,7 @@
  */
 import { AgentTaskRepository, parkedTaskCondition } from '../agent-task-repository';
 import { AgentTaskLeaseRepository } from '../agent-task-lease-repository';
+import { notEvaluationTaskSql } from '../agent-task-lease-sql';
 import { scriptedPool as fakePool } from '../../../__tests__/helpers/scripted-pool';
 
 describe('AgentTaskRepository — 실행 소유권', () => {
@@ -36,6 +37,8 @@ describe('AgentTaskRepository — 실행 소유권', () => {
         expect(calls[0].sql).toContain("status IN ('running', 'paused', 'pending')");
         expect(calls[0].sql).toContain('lease_until IS NOT NULL AND lease_until < NOW()');
         expect(calls[0].sql).toContain(`NOT ${parkedTaskCondition('agent_tasks')}`);
+        // 평가 프로세스가 죽었다고 서버가 이어 돌리지 않는다
+        expect(calls[0].sql).toContain(`AND ${notEvaluationTaskSql('agent_tasks')}`);
     });
 
     // claim(pending 전이)과 running 사이에서 죽은 행 — claim 이 소유권을 같이 쓰므로 지나면 주기 점검이 가져간다(2026-10-22 R2)

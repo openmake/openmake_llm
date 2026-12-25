@@ -9,7 +9,7 @@ import * as path from 'path';
 import type { Pool } from 'pg';
 import { getModelForRole } from '../../config/model-roles';
 import { RSI_CRITIC } from '../../config/rsi';
-import { getTaskSandboxConfig } from '../../config/task-sandbox';
+import { getTaskSandboxConfig, type TaskSandboxConfig } from '../../config/task-sandbox';
 import { ExternalKeysRepository } from '../../data/repositories/external-keys-repo';
 import { GlobalModelRolesRepository } from '../../data/repositories/global-model-roles-repo';
 import { RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
@@ -21,6 +21,7 @@ import { UserModelRolesRepository } from '../../data/repositories/user-model-rol
 import { BOUNDARY_LABEL } from '../../prompts/rsi-proposal';
 import { staticFindings } from '../../rsi/critic';
 import { evaluateGate } from '../../rsi/gate';
+import { ensurePrivateRoot } from '../../services/task-sandbox/sandbox-host-write';
 import { sourceDrift } from './code-agent-contract';
 import { isSmokeRow } from './evaluation-plan';
 import { toModelId } from './model-group';
@@ -35,14 +36,16 @@ const COMMAND_TIMEOUT_MS = 60_000;
 /** 모델 목록만 읽는다 — 이 안에 답하지 않는 게이트웨이로는 평가도 못 돌린다 */
 const GATEWAY_TIMEOUT_MS = 10_000;
 const OUTPUT_MAX_CHARS = 400;
-const RSI_MIGRATION_RE = /^(\d{3})_rsi_.+\.sql$/;
+const MIGRATION_RE = /^(\d{3})_.+\.sql$/;
+/** 컨테이너에서 작업 폴더를 붙여 보는 자리 */
+const PROBE_MOUNT = '/probe';
 
 /** 게이트의 형식 조건이 적는 이유 → 사람이 고칠 것 */
 const FORM_REASONS: Record<string, string> = {
     edit_budget: '글이 종류별 편집 상한(글자·줄)을 넘는다',
     no_boundary: `마지막 줄이 "${BOUNDARY_LABEL} …" 이 아니다`,
     no_evidence: '루브릭에 남은 증거가 없다',
-    overlaps_guidance: '지금 쓰는 지침과 겹친다',
+    overlaps_guidance: '적용 중인 지침이나 결정을 기다리는 다른 후보와 글이 겹친다(남길 하나를 빼고 물린다)',
     unscoped: '범위가 정해져 있지 않다',
     kind_not_measurable: '이 종류의 후보는 아직 재지 못한다',
 };
@@ -54,9 +57,27 @@ const runCommand = (file: string, args: readonly string[], cwd?: string): Promis
         done({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, output: `${stdout}${stderr}`.trim() || (error?.message ?? '') }));
 });
 
-/** PURE: 저장소에 있는 RSI 마이그레이션 가운데 적용되지 않은 것 */
-export function pendingRsiMigrations(files: readonly string[], applied: readonly string[]): string[] {
-    return files.filter((f) => { const version = RSI_MIGRATION_RE.exec(f)?.[1]; return version !== undefined && !applied.includes(version); }).sort();
+/** PURE: 저장소에 있는 마이그레이션 가운데 적용되지 않은 것 */
+export function pendingMigrations(files: readonly string[], applied: readonly string[]): string[] {
+    return files.filter((f) => { const version = MIGRATION_RE.exec(f)?.[1]; return version !== undefined && !applied.includes(version); }).sort();
+}
+
+/**
+ * 샌드박스의 작업 폴더가 컨테이너에서 보이고 쓸 수 있는가. 아니면 어느 케이스도 풀 수 없는데 작업은 멀쩡히 끝나, 모두 모델의 실패로 읽힌다.
+ * docker 가 가상 머신에서 돌면(Colima) 함께 쓰기로 한 폴더 밖은 빈 폴더로 보인다. 시험한 폴더는 지운다.
+ */
+async function workspaceProblem({ dockerPath, image, workspaceRoot }: TaskSandboxConfig): Promise<string | null> {
+    await ensurePrivateRoot(workspaceRoot);
+    const dir = fs.mkdtempSync(path.join(workspaceRoot, 'rsi-preflight-'));
+    try {
+        fs.chmodSync(dir, 0o777);
+        fs.writeFileSync(path.join(dir, 'in'), '');
+        const { code } = await runCommand(dockerPath, ['run', '--rm', '--network', 'none', '-v', `${dir}:${PROBE_MOUNT}`, image, 'sh', '-c', `test -f ${PROBE_MOUNT}/in && : > ${PROBE_MOUNT}/out`]);
+        if (code === 0 && fs.existsSync(path.join(dir, 'out'))) return null;
+        return `작업 폴더(${workspaceRoot})가 컨테이너에서 보이지 않거나 쓸 수 없다 — TASK_SANDBOX_ROOT 를 docker 와 함께 쓰는 폴더로 준다. Colima 면 홈 폴더 아래여야 한다`;
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 }
 
 export interface ProbeOptions {
@@ -82,7 +103,8 @@ export function createPreflightProbes({ candidate, plan, running }: PreflightCon
     const holdoutDeps = async () => ({ store: await evaluations(), ledger: new RsiHoldoutLedgerRepository(await db()), conditions: o.conditions, runModelId: o.runModelId });
     return {
         env: process.env,
-        pendingMigrations: async () => pendingRsiMigrations(fs.readdirSync(path.join(o.repoRoot, 'db/migrations')), await (await evaluations()).listMigrations()),
+        pendingMigrations: async () => pendingMigrations(fs.readdirSync(path.join(o.repoRoot, 'db/migrations')), await (await evaluations()).listMigrations()),
+        sessionLocksHold: async () => (await evaluations()).sessionLocksHold(),
         ring0Problem: async () => {
             const { code, output } = await runCommand(process.execPath, ['scripts/ci/rsi-ring0.mjs'], o.repoRoot);
             return code === 0 ? null : output.slice(0, OUTPUT_MAX_CHARS);
@@ -145,10 +167,11 @@ export function createPreflightProbes({ candidate, plan, running }: PreflightCon
         },
         codeAgentDrift: () => (o.codeAgentSource ? sourceDrift(o.codeAgentSource) : null),
         sandboxProblem: async () => {
-            const { enabled, dockerPath, image } = getTaskSandboxConfig();
+            const config = getTaskSandboxConfig();
+            const { enabled, dockerPath, image } = config;
             if (!enabled) return 'TASK_SANDBOX_ENABLED 가 true 가 아니다 — 에이전트가 도구를 쓰지 못한다';
             const { code, output } = await runCommand(dockerPath, ['image', 'inspect', '--format', '{{.Id}}', image]);
-            return code === 0 ? null : `샌드박스 이미지 ${image} 를 찾지 못했다: ${output.slice(0, OUTPUT_MAX_CHARS)}`;
+            return code === 0 ? workspaceProblem(config) : `샌드박스 이미지 ${image} 를 찾지 못했다(TASK_SANDBOX_IMAGE·DOCKER_HOST 를 서버의 .env 와 같게 준다): ${output.slice(0, OUTPUT_MAX_CHARS)}`;
         },
         driftedCases: driftedHoldoutCases,
         measured: async () => {

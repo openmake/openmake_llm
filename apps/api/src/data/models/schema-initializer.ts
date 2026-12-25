@@ -16,9 +16,10 @@ import * as path from 'path';
 import type { Pool } from 'pg';
 import { withRetry } from '../retry-wrapper';
 import { createLogger } from '../../utils/logger';
+import { isBesideServer } from '../../config/beside-server';
 import { parkedTaskCondition } from '../repositories/agent-task-repository';
 import { leaseOwner } from '../../config/lease-owner';
-import { claimableLeaseSql } from '../repositories/agent-task-lease-sql';
+import { claimableLeaseSql, notEvaluationTaskSql } from '../repositories/agent-task-lease-sql';
 
 const logger = createLogger('SchemaInitializer');
 
@@ -64,6 +65,8 @@ function getSchemaSql(): { schema: string; source: string } {
  * 멱등 — 재실행 안전.
  */
 export async function initSchema(pool: Pool): Promise<void> {
+    // 돌고 있는 서버의 DB 에 붙은 것이다 — 아래의 정리는 서버가 돌리고 있는 리서치와 작업까지 실패로 바꾼다
+    if (isBesideServer()) return;
     const { schema, source } = getSchemaSql();
     logger.info(`Initializing schema from ${source}`);
     await withRetry(
@@ -106,9 +109,13 @@ export async function initSchema(pool: Pool): Promise<void> {
             .catch(() => `status IN ('running', 'paused')`);
         // 실행 소유권(176) — 다른 서버가 살아 있는 소유권으로 실행 중인 작업은 좀비가 아니다. 소유권이 없거나(종전 작업),
         // 내 것이거나(같은 자리에서 다시 뜸), 지난 작업만 마킹한다. 컬럼이 아직 없으면(176 적용 전 부팅) 종전 조건 그대로.
-        const zombie = await pool.query('SELECT lease_owner FROM agent_tasks LIMIT 0')
+        const leased = await pool.query('SELECT lease_owner FROM agent_tasks LIMIT 0')
             .then(() => `${running} AND ${claimableLeaseSql(`'${leaseOwner()}'`)}`)
             .catch(() => running);
+        // 평가의 작업은 다른 프로세스가 돌리고 있을 수 있다 — 소유권을 끈 설정에서는 소유권으로 가려지지 않는다. 컬럼(174)이 없으면 종전 조건 그대로.
+        const zombie = await pool.query('SELECT create_idempotency_key FROM agent_tasks LIMIT 0')
+            .then(() => `${leased} AND ${notEvaluationTaskSql('agent_tasks')}`)
+            .catch(() => leased);
         await pool.query(
             `INSERT INTO agent_task_events (task_id, from_status, to_status, reason)
              SELECT id, status, 'failed', 'server restarted' FROM agent_tasks WHERE ${zombie}`,

@@ -9,7 +9,7 @@ import { historyEvent } from '../../utils/harness-history';
 import { BaseRepository, QueryParam } from './base-repository';
 import type { AgentTask } from '../models/unified-database.types';
 import { recoverableRestartCondition, RECOVERY_COUNT_RESET_REASONS } from './agent-task-run-repository';
-import { claimableLeaseSql, orphanedClaimSql, reclaimableOrphanSql } from './agent-task-lease-sql';
+import { claimableLeaseSql, notEvaluationTaskSql, orphanedClaimSql, reclaimableOrphanSql } from './agent-task-lease-sql';
 import { AGENT_TASK_PARKED_REASON, AGENT_TASK_PARK_REASONS, AGENT_TASK_MODEL_WAIT_REASON } from '../../config/agent-task-park-reasons';
 import type { ParkedTaskRow, ParkedListOptions } from './agent-task-park-repository';
 import { decidedAfterTakeoverBoundarySql, withTransitionEventSql } from './agent-task-event-sql';
@@ -95,6 +95,7 @@ export class AgentTaskLifecycleRepository extends BaseRepository {
      * 주차 중인 작업 목록 — 스윕이 결정 도착(재개)·만료(실패)·대기(워크스페이스 유지)로 나눈다.
      * (하네스 A3) reason 을 주면 그 사유만 SQL 에서 거르고, after 커서로 (updated_at, id) 다음 쪽을 읽는다 — 종전에는 모든 사유를 합쳐
      * 오래된 limit 건만 읽어, 앞에 다른 사유가 limit 건 있으면 뒤 작업이 재개·만료에서 빠졌다. 스윕은 listParkedTasksPaged 로 끝까지 읽는다.
+     * 평가의 작업은 빠진다 — 서버가 이어 돌리거나 끝낼 것이 아니다(notEvaluationTaskSql).
      */
     async listParkedTasks(limit = 200, opts: ParkedListOptions = {}): Promise<ParkedTaskRow[]> {
         const params: QueryParam[] = [limit];
@@ -127,7 +128,7 @@ export class AgentTaskLifecycleRepository extends BaseRepository {
                     EXISTS (SELECT 1 FROM agent_task_approvals a WHERE a.task_id = t.id AND a.status IN ('approved', 'rejected') AND a.consumed_at IS NULL
                                 AND ${decidedAfterTakeoverBoundarySql('a', 't.id')}) AS has_decision,
                     EXISTS (SELECT 1 FROM agent_task_approvals a WHERE a.task_id = t.id AND a.status = 'pending' AND a.expires_at > NOW()) AS has_live_pending${modelWaitCol}
-               FROM agent_tasks t WHERE ${parkedTaskCondition('t')}${filter} ORDER BY t.updated_at ASC, t.id ASC LIMIT $1`,
+               FROM agent_tasks t WHERE ${parkedTaskCondition('t')} AND ${notEvaluationTaskSql('t')}${filter} ORDER BY t.updated_at ASC, t.id ASC LIMIT $1`,
             params,
         );
         return r.rows;
@@ -176,9 +177,9 @@ export class AgentTaskLifecycleRepository extends BaseRepository {
         const claimOrphan = leaseOwner ? ` OR ${orphanedClaimSql('status', 'lease_until')}` : '';
         const result = await this.query<AgentTask>(
             `SELECT * FROM agent_tasks
-             WHERE ((status IN ('running', 'paused', 'queued')${claimOrphan}) AND NOT ${parkedTaskCondition('agent_tasks')}${notOthers})
+             WHERE (((status IN ('running', 'paused', 'queued')${claimOrphan}) AND NOT ${parkedTaskCondition('agent_tasks')}${notOthers})
                 OR (status = 'failed' AND error = 'server restarted'
-                    AND completed_at > NOW() - make_interval(secs => $1))
+                    AND completed_at > NOW() - make_interval(secs => $1))) AND ${notEvaluationTaskSql('agent_tasks')}
              ORDER BY updated_at ASC`,
             leaseOwner ? [windowMs / 1000, leaseOwner] : [windowMs / 1000]
         );
