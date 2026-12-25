@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.220.2](https://github.com/openmake/openmake_llm/compare/v1.220.1...v1.220.2) (2026-12-25)
+
+
+### 🐛 버그 수정
+
+* **eval:** 끊긴 작업의 정리를 모델 검증보다 먼저 하고 감시에서 평가의 작업을 뺀다 ([7790005](https://github.com/openmake/openmake_llm/commit/77900050ea8e95dee5de07dc8d3954a1322ec528))
+* **eval:** 끊긴 작업의 정리를 서버의 부팅만 하게 한다 ([9cef93d](https://github.com/openmake/openmake_llm/commit/9cef93d5fd387c230d9dd18cc117ea1efc8838ef))
+* **rsi:** 관리자 큐를 코드 에이전트로 거르고 수집 중인 사용자 수를 보인다 ([2d5989b](https://github.com/openmake/openmake_llm/commit/2d5989bbd2207ac58d9b98cd61270232b02f1b80))
+
 ## [1.220.1](https://github.com/openmake/openmake_llm/compare/v1.220.0...v1.220.1) (2026-12-25)
 
 
