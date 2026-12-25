@@ -74,6 +74,8 @@ export const RSI_RERUN_REASON_MIN_CHARS = 10;
 export const RSI_OUTAGE_PAIRS = 3;
 /** 한 짝이 장애로 이만큼 멈추게 했으면 서버가 아니라 그 케이스의 문제로 본다 — 다음부터는 뺀 짝으로 세고 계속 간다 */
 export const RSI_OUTAGE_STRIKES = 2;
+/** 멈추라는 첫 신호 뒤 이 시간(ms) 안에 온 신호는 같은 것으로 본다 — npm 으로 띄우면 Ctrl+C 한 번에 터미널과 npm 이 하나씩, 둘을 보낸다 */
+export const RSI_STOP_SIGNAL_WINDOW_MS = 2_000;
 /**
  * 연기 시험 — 배관만 본다. 상한은 에이전트 작업 세 건을 양쪽에서 돌릴 때 드는 양(약 24만)의 두 배쯤이다. 후보마다 케이스를 연 실행은 maxRuns 번,
  * 토큰은 모두 합해 totalBudgetTokens 까지다 — 예산과 판정에 들지 않는 실행이라 따로 막지 않으면 얼마든지 돌릴 수 있다.
