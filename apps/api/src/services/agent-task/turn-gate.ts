@@ -74,6 +74,8 @@ interface TurnGateResult {
     finalTurnReason: FinalTurnReason;
     /** 이어가기 사유(188) — 값이 있으면 finalTurnReason 은 null 이고 마무리 nudge·스텝은 남기지 않는다. */
     continuationReason: ContinuationReason | null;
+    /** 마무리 기준에 닿았지만 마무리 턴보다 먼저 준 턴인가(deliversBeforeFinal) — 이 턴의 답도 마무리 턴처럼 상한을 넘겨도 받는다(pastLimitAfterTurn). */
+    beforeFinal: boolean;
     stepNumber: number;
 }
 
@@ -89,9 +91,10 @@ function nearingLimit(p: TurnGateInput, budgetTokens: number): { limit: string; 
 /**
  * PURE: 끊긴 시도로 마무리 기준에 닿았지만 산출 안내부터 할 것인가 — 끊김은 안내할 턴을 건너뛰어 마무리 턴으로 보내므로, 만들던 파일을 남길 기회가 없다.
  * 안내한 적이 없고, 끊긴 시도만큼을 두 번(도구를 둔 이 턴과 다음 마무리 턴) 더 써도 상한 안일 때만이다. 한 번뿐이다 — 안내한 뒤 또 끊기면 마무리로 간다.
+ * tools 는 횟수 한도 등으로 뺀 뒤 이 턴에 실제로 줄 도구다 — 하나도 없으면 안내를 따를 수 없고, 안내했다는 표시도 서지 않아 같은 턴이 거듭 열린다.
  */
-function deliversBeforeFinal(p: TurnGateInput, budgetTokens: number, cutTokens: number | undefined): boolean {
-    return cutTokens !== undefined && !p.flags.deliverFirstNotified && !p.chain?.canContinue && p.tools.length > 0
+function deliversBeforeFinal(p: TurnGateInput, tools: readonly ToolDefinition[], budgetTokens: number, cutTokens: number | undefined): boolean {
+    return cutTokens !== undefined && !p.flags.deliverFirstNotified && !p.chain?.canContinue && tools.length > 0
         && nearingLimit(p, budgetTokens)?.limit === '토큰 예산'
         && budgetTokens + cutTokens * 2 <= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS;
 }
@@ -127,7 +130,11 @@ export async function applyTurnResourceGates(p: TurnGateInput): Promise<TurnGate
     const overBrowserLimit = p.browserCalls >= AGENT_TASK_LIMITS.MAX_BROWSER_CALLS;
     const hitlDegraded = AGENT_TASK_LIMITS.HITL_TIMEOUT_DEGRADE_AFTER > 0
         && p.approvalTimeouts >= AGENT_TASK_LIMITS.HITL_TIMEOUT_DEGRADE_AFTER;
-    const deliverFirst = !hitlDegraded && deliversBeforeFinal(p, budgetTokens, flags.cutTokens);
+    const withinCaps = p.tools.filter(({ function: { name } }) => !(overSearchLimit && isSearchTool(name)) && !(overBrowserLimit && name === 'browser'));
+    const usableTools = hitlDegraded
+        ? stripApprovalGatedTools(withinCaps, p.sandboxCfg.approvalPolicy, { deviceGatesShell: p.sandboxCfg.deviceGatesShell })
+        : withinCaps;
+    const deliverFirst = !hitlDegraded && deliversBeforeFinal(p, usableTools, budgetTokens, flags.cutTokens);
     const finalTurnReason: FinalTurnReason = !AGENT_TASK_LIMITS.FINAL_TURN_NUDGE_ENABLED
         ? null
         : pastTokenSoftLimit(budgetTokens) && !deliverFirst
@@ -141,20 +148,7 @@ export async function applyTurnResourceGates(p: TurnGateInput): Promise<TurnGate
     const continuationReason: ContinuationReason | null = p.chain?.canContinue ? (finalTurnReason ?? (nearFull ? 'context' : p.chain.timeUp ? 'time' : null)) : null;
     const effectiveFinalReason: FinalTurnReason = continuationReason ? null : finalTurnReason;
 
-    const cappedTools = effectiveFinalReason
-        ? []
-        : (overSearchLimit || overBrowserLimit)
-            ? p.tools.filter((t) => {
-                const n = t.function.name;
-                if (overSearchLimit && isSearchTool(n)) return false;
-                if (overBrowserLimit && n === 'browser') return false;
-                return true;
-            })
-            : p.tools;
-    const effectiveTools = hitlDegraded
-        ? stripApprovalGatedTools(cappedTools, p.sandboxCfg.approvalPolicy,
-            { deviceGatesShell: p.sandboxCfg.deviceGatesShell })
-        : cappedTools;
+    const effectiveTools = effectiveFinalReason ? [] : usableTools;
 
     if (effectiveFinalReason && !flags.finalTurnNotified) {
         conversation.push(oneShotNotice(effectiveFinalReason === 'context' ? getContextFinalTurnNudge() : getAgentTaskFinalTurnNudge(effectiveFinalReason)));
@@ -201,7 +195,7 @@ export async function applyTurnResourceGates(p: TurnGateInput): Promise<TurnGate
         flags.browserLimitNotified = true;
     }
 
-    return { effectiveTools, finalTurnReason: effectiveFinalReason, continuationReason, stepNumber };
+    return { effectiveTools, finalTurnReason: effectiveFinalReason, continuationReason, beforeFinal: deliverFirst, stepNumber };
 }
 
 /** PURE: 마무리 턴으로 넘길 만큼 토큰을 썼는가 */
@@ -225,11 +219,12 @@ export function afterLostTokens(budgetTokens: number, finalTurn: boolean, flags:
 /**
  * PURE: 답을 받은 직후의 토큰 상한 검사 — 넘었으면 멈춘다. 마무리 턴의 답은 버리지 않는다: 이미 받은 마지막 답이라, 버리면 쓴 토큰은 그대로인 채 결과만 없다.
  * 그때는 true 를 돌려주어 부르는 쪽이 이 답으로 끝내게 한다(더 부르려 하면 다음 턴 앞의 assertWithinLimits 가 멈춘다).
- * 실제 누적의 상한(ACTUAL_TOKEN_CEILING_RATIO)을 넘었으면 마무리 턴이어도 멈춘다.
+ * 마무리 턴보다 먼저 준 턴(beforeFinal)도 같다 — 그 턴을 주지 않았으면 마무리 턴의 답으로 끝났을 작업이다. keepAnswer 는 둘 가운데 하나인가이다.
+ * 실제 누적의 상한(ACTUAL_TOKEN_CEILING_RATIO)을 넘었으면 그 답이어도 멈춘다.
  */
-export function pastLimitAfterTurn(totalTokens: number, budgetTokens: number, finalTurn: boolean): boolean {
+export function pastLimitAfterTurn(totalTokens: number, budgetTokens: number, keepAnswer: boolean): boolean {
     if (budgetTokens <= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS) return false;
-    if (!finalTurn || totalTokens > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * AGENT_TASK_LIMITS.ACTUAL_TOKEN_CEILING_RATIO) throw new AgentTaskAbort('token_limit');
+    if (!keepAnswer || totalTokens > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * AGENT_TASK_LIMITS.ACTUAL_TOKEN_CEILING_RATIO) throw new AgentTaskAbort('token_limit');
     return true;
 }
 
@@ -253,6 +248,14 @@ export function shouldAdoptFinalTurnAnswer(p: {
 }): boolean {
     if (!p.finalTurn || !p.hasNativeTools || p.hasTextTools) return false;
     return p.answerLength >= AGENT_TASK_LIMITS.FINAL_TURN_MIN_ANSWER_CHARS;
+}
+
+/**
+ * PURE: 상한을 넘긴 산출 턴(beforeFinal)이 도구를 함께 불렀을 때, 도구를 실행한 뒤 함께 온 본문으로 끝낼 것인가 — 더 부를 수 없어 이 본문이 마지막 답이다.
+ * 기준은 마무리 턴과 같다. 짧으면 답이 아니라 할 일을 알리는 말이라 끝내지 않는다: 다음 턴 앞에서 토큰 상한으로 멈추고, 만든 파일과 체크포인트는 남는다.
+ */
+export function endsAfterTools(content: string | null | undefined): boolean {
+    return (content ?? '').trim().length >= AGENT_TASK_LIMITS.FINAL_TURN_MIN_ANSWER_CHARS;
 }
 
 /**

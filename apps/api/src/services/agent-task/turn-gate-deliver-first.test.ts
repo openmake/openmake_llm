@@ -15,7 +15,8 @@ import { getAgentTaskDeliverFirstNudge, getAgentTaskFinalTurnNudge } from '../..
 import { getContextFinalTurnNudge } from '../../prompts/agent-task-turn-loop';
 import type { ChatMessage, ToolDefinition } from '../../llm/types';
 
-const bash: ToolDefinition = { type: 'function', function: { name: 'bash', description: '', parameters: { type: 'object', properties: {} } } };
+const named = (name: string): ToolDefinition => ({ type: 'function', function: { name, description: '', parameters: { type: 'object', properties: {} } } });
+const bash = named('bash');
 const input = (over: Partial<Parameters<typeof applyTurnResourceGates>[0]> = {}): Parameters<typeof applyTurnResourceGates>[0] => ({
     taskId: 't', turn: 3, startTurn: 0, turnCeiling: 32, totalTokens: 0, searchCalls: 0, browserCalls: 0, approvalTimeouts: 0,
     tools: [bash], sandboxCfg: { approvalPolicy: 'none', deviceGatesShell: false } as never,
@@ -103,9 +104,14 @@ describe('끊긴 시도로 마무리 기준에 닿았을 때', () => {
 
     it('안내한 적이 없고 두 번 더 부를 여유가 있으면, 도구를 둔 채 안내부터 하고 다음 턴에 마무리한다', async () => {
         const p = cut(750, 125);
-        expect(await applyTurnResourceGates(p)).toMatchObject({ effectiveTools: [bash], finalTurnReason: null });
+        expect(await applyTurnResourceGates(p)).toMatchObject({ effectiveTools: [bash], finalTurnReason: null, beforeFinal: true });
         expect(told(p)).toBe(1);
-        expect(await applyTurnResourceGates({ ...p, turn: 4 })).toMatchObject({ effectiveTools: [], finalTurnReason: 'tokens' });
+        expect(await applyTurnResourceGates({ ...p, turn: 4 })).toMatchObject({ effectiveTools: [], finalTurnReason: 'tokens', beforeFinal: false });
+    });
+
+    it('한도로 일부 도구만 빠졌으면 남은 도구로 산출할 턴을 준다', async () => {
+        const p = cut(750, 50, { tools: [named('web_search'), named('browser'), bash], searchCalls: Infinity, browserCalls: Infinity });
+        expect(await applyTurnResourceGates(p)).toMatchObject({ effectiveTools: [bash], finalTurnReason: null, beforeFinal: true });
     });
 
     it('안내한 턴이 또 끊기면 마무리로 간다', async () => {
@@ -122,6 +128,8 @@ describe('끊긴 시도로 마무리 기준에 닿았을 때', () => {
         ['끊긴 것이 아니라 답을 받고 넘었다', input({ totalTokens: 750 })],
         ['쓸 도구가 없다', cut(750, 50, { tools: [] })],
         ['남은 턴이 없다', cut(750, 50, { turn: 31 })],
+        ['검색 한도로 남은 도구가 없다', cut(750, 50, { tools: [named('web_search')], searchCalls: Infinity })],
+        ['브라우저 한도로 남은 도구가 없다', cut(750, 50, { tools: [named('browser')], browserCalls: Infinity })],
     ])('곧바로 마무리한다 — %s', async (_name, p) => {
         const gate = await applyTurnResourceGates(p);
         expect(gate.effectiveTools).toEqual([]);
