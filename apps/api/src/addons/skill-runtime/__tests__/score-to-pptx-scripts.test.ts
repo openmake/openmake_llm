@@ -347,14 +347,32 @@ deck.fits_line = lambda text, size=0: len(text) <= 20
 deck.sheet = lambda images, path, columns, width: touch(path)
 score_deck.missing_tools = lambda engrave=False: []
 score_deck.staff_images = lambda plan, score, args: ([{} for _ in plan['lines']], [])
+broken = {}
+class InPieces(io.BufferedReader):
+    # 크기를 주지 않고 통째로 읽으면 메모리가 모자란 것으로 한다
+    def read(self, size=-1):
+        if size is None or size < 0:
+            raise MemoryError
+        return super().read(size)
+def guarded(path, mode='r', **more):
+    if path in broken:
+        raise {'memory': MemoryError, 'denied': PermissionError}[broken[path]]()
+    return InPieces(io.FileIO(path)) if mode == 'rb' else open(path, mode, **more)
+score_deck.open = guarded
 out = []
 for step in steps:
     if 'write' in step:
         with open(step['write'], 'w') as f:
             f.write(step['text'])
         continue
+    if 'folder' in step:
+        os.makedirs(step['folder'])
+        continue
     if 'link' in step:
         os.symlink(step['to'], step['link'])
+        continue
+    if 'unreadable' in step:
+        broken[step['unreadable']] = step['why']
         continue
     deck.inspect_file = lambda pptx, lines: (step.get('faults', []), [(l['slide'], l['lyrics']) for l in lines])
     text, code = io.StringIO(), 0
@@ -369,7 +387,7 @@ for step in steps:
                 'outside': [f for f in os.listdir('..') if f.endswith('-초안.pptx')]})
 print(json.dumps(out, ensure_ascii=False))
 `;
-    type Step = { run: string[]; faults?: string[] } | { write: string; text: string } | { link: string; to: string };
+    type Step = { run: string[]; faults?: string[] } | { write: string; text: string } | { link: string; to: string } | { folder: string } | { unreadable: string; why: 'memory' | 'denied' };
     type Result = { code: number; text: string; files: string[]; mine: string[]; outside: string[] };
     /** mine: 스크립트가 덮어쓰지 않은 파일(가짜 그리기는 빈 파일을 만든다) */
     const play = (steps: Step[]): Result[] => {
@@ -378,7 +396,7 @@ print(json.dumps(out, ensure_ascii=False))
         try {
             mkdirSync(path.join(dir, '.score'), { recursive: true });
             writeFileSync(path.join(dir, '.score/score.json'), JSON.stringify(unsure));
-            const done = spawnSync('python3', ['-I', '-B', '-c', BUILD_DRIVER, SCRIPTS], { cwd: dir, input: JSON.stringify(steps), encoding: 'utf8' });
+            const done = spawnSync('python3', ['-I', '-B', '-c', BUILD_DRIVER, SCRIPTS], { cwd: dir, input: JSON.stringify(steps), encoding: 'utf8', timeout: 20_000 });
             if (done.status !== 0) throw new Error(`python3 실패: ${done.error?.message ?? done.stderr}`);
             return JSON.parse(done.stdout) as Result[];
         } finally {
@@ -467,6 +485,27 @@ print(json.dumps(out, ensure_ascii=False))
             { write: '.score/score.json', text: settled }, agreed, { run: ['build'] },
         ]).pop()!;
         expect(last).toMatchObject({ code: 0, files: expect.arrayContaining(['메모-초안.txt']), outside: ['밖-초안.pptx'] });
+    });
+
+    it('고리가 되는 폴더 링크가 있어도 멈추지 않고, 하위 폴더에 만든 초안까지 정리한다', () => {
+        const [, drafted, passed] = play([
+            { run: ['plan'] }, { folder: 'out' }, { link: 'up', to: '..' }, { link: 'l1', to: '.' }, { link: 'l2', to: '.' },
+            { run: ['build', '--draft', '--out', 'out/노래'] }, { write: '.score/score.json', text: settled }, agreed, { run: ['build'] },
+        ]);
+        expect(drafted).toMatchObject({ code: 0, text: expect.stringContaining('out/노래-초안.pptx') });
+        expect(passed.code).toBe(0);
+        expect(passed.text).toContain('초안을 지웠습니다: out/노래-초안-미리보기.png, out/노래-초안.pptx');
+    });
+
+    it.each(['memory', 'denied'] as const)('초안 이름의 파일을 읽지 못하면(%s) 초안이 아닌 것으로 보고 비켜 간다', (why) => {
+        const [, , again, passed] = play([
+            { run: ['plan'] }, { run: ['build', '--draft'] }, { unreadable: '은혜_노래-초안.pptx', why }, { run: ['build', '--draft'] },
+            { write: '.score/score.json', text: settled }, agreed, { run: ['build'] },
+        ]);
+        expect(again).toMatchObject({ code: 0, files: expect.arrayContaining(['은혜_노래-초안-2.pptx', '은혜_노래-초안.pptx']) });
+        expect(passed.code).toBe(0);
+        expect(passed.files).toContain('은혜_노래-초안.pptx');
+        expect(passed.files).not.toContain('은혜_노래-초안-2.pptx');
     });
 
     it('절의 가사가 빠진 표로는 초안도 만들지 않는다 — 순서와 가사가 틀린 파일이 된다', () => {

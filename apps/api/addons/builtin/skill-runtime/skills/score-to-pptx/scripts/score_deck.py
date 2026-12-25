@@ -2,7 +2,6 @@
 """악보 → 가사·오선 PPTX. 단계마다 한 명령이다: env · scan · check · plan · compare · build · verify (사용법은 SKILL.md)."""
 import argparse
 import contextlib
-import glob
 import hashlib
 import json
 import os
@@ -384,8 +383,11 @@ def preview_of(pptx):
 
 
 def digest(path):
+    whole = hashlib.sha256()
     with open(path, 'rb') as f:
-        return hashlib.sha256(f.read()).hexdigest()
+        for piece in iter(lambda: f.read(1 << 20), b''):  # 1MB 씩 — 큰 파일을 통째로 올리지 않는다
+            whole.update(piece)
+    return whole.hexdigest()
 
 
 def remember_drafts(*paths):
@@ -395,9 +397,21 @@ def remember_drafts(*paths):
 
 
 def is_draft(path):
-    """이 스크립트가 만든 그대로인 초안인가 — 작업 폴더 안의 초안 이름이고 내용이 만들 때와 같다. 사용자가 고치거나 바꿔 넣은 파일은 아니다."""
+    """이 스크립트가 만든 그대로인 초안인가 — 작업 폴더 안의 초안 이름이고 내용이 만들 때와 같다. 사용자가 고치거나 바꿔 넣은 파일, 읽지 못하는 파일은 아니다."""
     inside = os.path.realpath(path).startswith(os.path.realpath('.') + os.sep)
-    return bool(DRAFT_NAME.search(path)) and inside and os.path.isfile(path) and os.path.exists(f'{DRAFTS}/{digest(path)}')
+    try:
+        return bool(DRAFT_NAME.search(path)) and inside and os.path.isfile(path) and os.path.exists(f'{DRAFTS}/{digest(path)}')
+    except (OSError, MemoryError):
+        return False
+
+
+def draft_like():
+    """작업 폴더에서 이름이 초안인 파일. 폴더 링크는 따라가지 않는다 — 고리가 되는 링크가 있으면 끝나지 않는다. 숨은 폴더는 보지 않는다."""
+    found = []
+    for folder, inner, names in os.walk('.', followlinks=False):
+        inner[:] = [name for name in inner if not name.startswith('.')]
+        found += [os.path.normpath(os.path.join(folder, name)) for name in names if DRAFT_NAME.search(name)]
+    return sorted(found)
 
 
 def draft_name(stem):
@@ -412,8 +426,8 @@ def draft_name(stem):
 def drop_drafts(keep):
     """검사를 통과한 파일이 생겼으니 이 스크립트가 만든 초안을 지운다 — 어느 것이 완성본인지 헷갈리지 않게"""
     kept, gone = {os.path.realpath(path) for path in (keep, preview_of(keep))}, []
-    for path in sorted(glob.glob('**/*-초안*', recursive=True)):
-        with contextlib.suppress(OSError):  # 읽거나 지울 수 없는 파일 때문에 통과한 build 가 실패로 끝나지 않게
+    for path in draft_like():
+        with contextlib.suppress(OSError):  # 지울 수 없는 파일 때문에 통과한 build 가 실패로 끝나지 않게
             if os.path.realpath(path) not in kept and is_draft(path):
                 os.remove(path)
                 gone.append(path)
