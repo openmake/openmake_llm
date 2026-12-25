@@ -66,6 +66,51 @@ test('같은 IP 에서 지어낸 키가 쏟아져도 이미 확인한 키의 몫
     expect(await passed(6, () => ({ 'X-API-Key': LIVE }))).toBe(3);
 });
 
+test('캐시가 끝난 뒤에도, 지어낸 키가 IP 의 조회 몫을 채운 것이 전에 확인한 키를 IP 의 몫으로 떨어뜨리지 않는다', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout'] });
+    expect(await passed(1, () => ({ 'X-API-Key': LIVE }))).toBe(1);
+    jest.setSystemTime(Date.now() + API_KEY_LOOKUP.TTL_MS + 1);
+    resetKeyValueStoreForTests(); // 셈은 새 창에서 — 가짜 시계로 넘긴 만큼
+    await passed(API_KEY_LOOKUP.UNKNOWN_PER_IP + 5, (i) => ({ 'X-API-Key': keyOf(i) }));
+    expect(await passed(1, () => ({}))).toBe(0); // 이 IP 의 몫은 떨어졌다
+    expect(await passed(6, () => ({ 'X-API-Key': LIVE }))).toBe(4);
+});
+
+test('전에 확인한 키라도 끄면 다시 확인할 때 빠지고, 그 뒤로는 처음 보는 키와 같다', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    expect(await isKnownApiKey(LIVE, IP)).toBe(true);
+    rows.delete(hashApiKey(LIVE));
+    jest.setSystemTime(Date.now() + API_KEY_LOOKUP.TTL_MS + 1);
+    expect(await isKnownApiKey(LIVE, IP)).toBe(false);
+    jest.setSystemTime(Date.now() + API_KEY_LOOKUP.TTL_MS + 1);
+    for (let i = 0; i < API_KEY_LOOKUP.UNKNOWN_PER_IP; i++) await isKnownApiKey(keyOf(i), IP);
+    mockGetApiKeyByHash.mockClear();
+    expect(await isKnownApiKey(LIVE, IP)).toBe(false);
+    expect(mockGetApiKeyByHash).not.toHaveBeenCalled();
+});
+
+test('정상 키가 한꺼번에 처음 와도 모두 제 몫을 갖는다', async () => {
+    const live = Array.from({ length: API_KEY_LOOKUP.UNKNOWN_PER_IP * 3 }, (_v, i) => keyOf(0xfff0000 + i));
+    for (const key of live) rows.set(hashApiKey(key), {});
+    expect(await Promise.all(live.map((key) => isKnownApiKey(key, IP)))).toEqual(live.map(() => true));
+    expect(mockGetApiKeyByHash).toHaveBeenCalledTimes(live.length);
+});
+
+test('지어낸 키를 한꺼번에 보내도 정해진 수까지만 찾고, 한 번에 도는 조회도 그 수를 넘지 않는다', async () => {
+    let running = 0;
+    let most = 0;
+    mockGetApiKeyByHash.mockImplementation(async () => {
+        most = Math.max(most, ++running);
+        await new Promise((resolve) => setImmediate(resolve));
+        running--;
+        return undefined;
+    });
+    const known = await Promise.all(Array.from({ length: API_KEY_LOOKUP.UNKNOWN_PER_IP * 5 }, (_v, i) => isKnownApiKey(keyOf(i), IP)));
+    expect(known).not.toContain(true);
+    expect(mockGetApiKeyByHash).toHaveBeenCalledTimes(API_KEY_LOOKUP.UNKNOWN_PER_IP);
+    expect(most).toBeLessThanOrEqual(API_KEY_LOOKUP.UNKNOWN_PER_IP);
+});
+
 test('기한이 지난 키는 IP 로 센다', async () => {
     rows.set(hashApiKey(LIVE), { expires_at: '2020-01-01T00:00:00Z' });
     expect(await passed(6, () => ({}))).toBe(4);
@@ -97,6 +142,21 @@ test('찾은 결과와 IP 별 셈은 정한 시간 뒤에 새로 한다 — 끈 
 test('DB 를 읽지 못하면 IP 로 세고, 그 결과를 기억하지 않는다', async () => {
     mockGetApiKeyByHash.mockRejectedValueOnce(new Error('connection refused'));
     expect(await isKnownApiKey(LIVE, IP)).toBe(false);
+    expect(await isKnownApiKey(LIVE, IP)).toBe(true);
+});
+
+test('DB 장애는 모르는 키의 몫을 쓰지 않고, 기다리던 요청도 줄 세우지 않는다', async () => {
+    mockGetApiKeyByHash.mockRejectedValue(new Error('connection refused'));
+    const many = Array.from({ length: API_KEY_LOOKUP.UNKNOWN_PER_IP * 3 }, (_v, i) => isKnownApiKey(keyOf(i), IP));
+    expect(await Promise.all(many)).not.toContain(true);
+    expect(mockGetApiKeyByHash).toHaveBeenCalledTimes(API_KEY_LOOKUP.UNKNOWN_PER_IP);
+    mockGetApiKeyByHash.mockReset().mockImplementation(async (hash: string) => rows.get(hash));
+    expect(await isKnownApiKey(LIVE, IP)).toBe(true);
+});
+
+test('DB 가 아직 준비되지 않아 바로 던져도 요청은 IP 로 세어 지나간다', async () => {
+    mockGetApiKeyByHash.mockImplementationOnce(() => { throw new Error('not initialized'); });
+    expect(await passed(1, () => ({ 'X-API-Key': LIVE }))).toBe(1);
     expect(await isKnownApiKey(LIVE, IP)).toBe(true);
 });
 
