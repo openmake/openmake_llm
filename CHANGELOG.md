@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.221.0](https://github.com/openmake/openmake_llm/compare/v1.220.2...v1.221.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **api:** 모델 목록에 서버가 아는 컨텍스트 크기를 싣는다 ([2645c38](https://github.com/openmake/openmake_llm/commit/2645c38d79d2cc3436475d783b9c2890f9de6dbb))
+* **rsi:** 관리자가 직접 쓴 지침을 초안 후보로 올리는 길을 만든다 ([0e0e8df](https://github.com/openmake/openmake_llm/commit/0e0e8dff6480b8da294599f111ec0f09e7fdfcd4))
+* **rsi:** 클라이언트가 신호를 보내지 않고 수집 여부를 묻게 한다 ([307d215](https://github.com/openmake/openmake_llm/commit/307d2156cf564932543da2f4a79e8ac1e64547df))
+* **web:** 터미널 CLI 를 받는 곳을 안내한다 ([c593e3f](https://github.com/openmake/openmake_llm/commit/c593e3f021c5e0a03f4221b3c8e01415b3a54650))
+
+
+### 🐛 버그 수정
+
+* **rsi:** 계정을 지우거나 합쳐도 둘째 승인을 비켜 가지 못하고 비평 모델은 관리자 화면의 배정을 따른다 ([64fc38c](https://github.com/openmake/openmake_llm/commit/64fc38c040238d6d1ad845ffe469058e1d66dd0d))
+* **rsi:** 쓴 관리자의 계정이 지워진 후보는 글을 고쳐 올려야 한다고 알린다 ([bef41c2](https://github.com/openmake/openmake_llm/commit/bef41c26ac0addd1f871ade90deabd56098e41d1))
+* **rsi:** 직접 쓴 후보는 비평을 통과하고 다른 관리자가 승인해야 실린다 ([c15215a](https://github.com/openmake/openmake_llm/commit/c15215a6db17fe642a5cddcdfeca678b0f444060))
+* **rsi:** 직접 쓴 후보의 보존 일수를 문서에 바로 적고, 정리의 시험을 맞춘다 ([b9344ee](https://github.com/openmake/openmake_llm/commit/b9344eed9749d47c7b774207c4a2a6bc98821c22))
+
 ## [1.220.2](https://github.com/openmake/openmake_llm/compare/v1.220.1...v1.220.2) (2026-12-25)
 
 
