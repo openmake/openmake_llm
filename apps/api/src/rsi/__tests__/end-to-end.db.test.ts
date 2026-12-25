@@ -13,6 +13,7 @@ import { FakeModel, JOBS, startE2eServer, systemOf, type E2eServer } from './hel
 const CONN = process.env.TEST_DATABASE_URL;
 
 const HOURS_PER_DAY = 24;
+const EVERY_EVENT = '/api/admin/rsi/events?since=2020-01-01T00:00:00Z';
 /** 카나리 감시가 비율을 견주는 데 필요한 표본(40)보다 조금 많게 */
 const SAMPLES = 44;
 /** 쓰지 않았는지 볼 때 기다리는 시간 — 증거는 본작업 뒤에 따로 적는다 */
@@ -308,7 +309,8 @@ const SETTLE_MS = 300;
         expect(await expiry()).toBeGreaterThan(first);
         expect((await detail(candidate.task)).candidate.status).toBe('active');
         expect((await detail(candidate.later)).candidate.status).toBe('expired');
-        expect((await get('/api/admin/rsi/events')).events[0]).toMatchObject({ candidate_id: candidate.later, kind: 'expired', reasons: ['not_reevaluated'] });
+        // 감사 기록의 시각은 앱의 시계라 앞으로 돌린 DB 의 시계로는 오래된 것이 된다 — since 를 적어 읽는다
+        expect((await get(EVERY_EVENT)).events[0]).toMatchObject({ candidate_id: candidate.later, kind: 'expired', reasons: ['not_reevaluated'] });
         const { prompt } = await task(admin);
         expect([prompt.includes(TASK_RULE), prompt.includes(LATER_RULE)]).toEqual([true, false]);
 
@@ -346,6 +348,7 @@ const SETTLE_MS = 300;
         expect(after.gate).toMatchObject({ verdict: 'pass' });
         expect(after.promotion.history.at(-1)).toMatchObject({ step: 'demoted', by: 'system:retention', reasons: ['evidence_withdrawn'] });
         expect((await get('/api/admin/rsi/metrics')).canary.demotions[0]).toMatchObject({ candidate_id: candidate.task, from: 'active', reasons: ['evidence_withdrawn'] });
+        expect((await get(EVERY_EVENT)).events[0]).toMatchObject({ candidate_id: candidate.task, kind: 'evidence_lost', step: 'active' });
         expect((await server.pool.query(`SELECT 1 FROM audit_logs WHERE action = 'rsi.candidate_demoted' AND resource_id = $1`, [candidate.task])).rows).toHaveLength(1);
         const { rows: [{ people }] } = await server.pool.query(`SELECT jsonb_agg(DISTINCT by) AS people FROM (SELECT approved_by AS by FROM rsi_promotions UNION SELECT h->>'by' FROM rsi_promotions p, jsonb_array_elements(p.history) h) t`);
         for (const user of [ann, ben, cat, approver]) expect(people).not.toContain(user.id);
