@@ -24,7 +24,7 @@ jest.mock('../../config/model-roles', () => ({
 // 무필터 목록을 쓰기 때문. 채팅용 화면은 usableOnly/chatOnly 쿼리가 거른다.
 const LOCAL_ENTRIES = [
     { id: 'test-model', displayName: 'Test Model', description: '테스트 로컬 모델', role: 'chat', contextLength: 262144 },
-    { id: 'down-model', displayName: 'Down', description: '비가용', role: 'chat', available: false, unavailableReason: 'probe 실패' },
+    { id: 'down-model', displayName: 'Down', description: '비가용', role: 'chat', available: false, unavailableReason: 'probe 실패', unavailableCode: 'unreachable' },
     { id: 'bge-m3', displayName: 'bge-m3', description: '임베딩', role: 'embedding' },
     { id: 'acestep-v15-xl-turbo', displayName: 'acestep-v15-xl-turbo', description: '음악 생성', role: 'capability' },
 ];
@@ -175,6 +175,14 @@ describe('Models 응답 계약', () => {
         } finally {
             geminiKey.enabled = false;
         }
+    });
+
+    test('쓸 수 없는 서버 모델에만 까닭의 코드가 실리고 글은 그대로다', async () => {
+        const r = await request(app).get('/api/models');
+        const { models } = r.body.data as { models: Array<{ modelId: string; unavailableReason?: string; unavailableCode?: string }> };
+        expect(models.find((m) => m.modelId === 'local-llm:down-model')).toMatchObject({ available: false, unavailableReason: 'probe 실패', unavailableCode: 'unreachable' });
+        expect(models.filter((m) => 'unavailableCode' in m)).toHaveLength(1);
+        expectContract('/api/models', 'get', '200', r.body);
     });
 
     test('비인증 → defaultModelSelection 은 auto', async () => {

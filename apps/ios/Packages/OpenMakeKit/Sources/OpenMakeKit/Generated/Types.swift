@@ -1115,8 +1115,14 @@ public enum Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ModelEntry/available`.
             public var available: Swift.Bool?
+            /// 비가용 사유의 글 — 한국어이거나 게이트웨이의 원문이다. 화면은 unavailableCode 로 제 언어의 글을 만든다
+            ///
             /// - Remark: Generated from `#/components/schemas/ModelEntry/unavailableReason`.
             public var unavailableReason: Swift.String?
+            /// 비가용 사유의 코드(available 이 false 인 서버 모델에만). 늘어날 수 있어 목록으로 고정하지 않는다 — disabled=운영자가 껐다 · license=가중치의 라이선스가 막는다 · not_served=게이트웨이에 없다 · unreachable=불러 봤지만 답하지 않았다(저절로 풀릴 수 있다). 옛 서버에는 없다
+            ///
+            /// - Remark: Generated from `#/components/schemas/ModelEntry/unavailableCode`.
+            public var unavailableCode: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ModelEntry/isFree`.
             public var isFree: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ModelEntry/pricing`.
@@ -1156,7 +1162,8 @@ public enum Components {
             ///   - roleAssignable: 대화형 자리(역할·커스텀 에이전트)에 배정할 수 있다 — `usableOnly=1` 이 남기는 모델. 옛 서버에는 없다
             ///   - capabilities:
             ///   - available: startup probe 결과 — false 면 UI dimmed
-            ///   - unavailableReason:
+            ///   - unavailableReason: 비가용 사유의 글 — 한국어이거나 게이트웨이의 원문이다. 화면은 unavailableCode 로 제 언어의 글을 만든다
+            ///   - unavailableCode: 비가용 사유의 코드(available 이 false 인 서버 모델에만). 늘어날 수 있어 목록으로 고정하지 않는다 — disabled=운영자가 껐다 · license=가중치의 라이선스가 막는다 · not_served=게이트웨이에 없다 · unreachable=불러 봤지만 답하지 않았다(저절로 풀릴 수 있다). 옛 서버에는 없다
             ///   - isFree:
             ///   - pricing:
             public init(
@@ -1170,6 +1177,7 @@ public enum Components {
                 capabilities: Components.Schemas.ModelCapabilities,
                 available: Swift.Bool? = nil,
                 unavailableReason: Swift.String? = nil,
+                unavailableCode: Swift.String? = nil,
                 isFree: Swift.Bool? = nil,
                 pricing: Components.Schemas.ModelEntry.pricingPayload? = nil
             ) {
@@ -1183,6 +1191,7 @@ public enum Components {
                 self.capabilities = capabilities
                 self.available = available
                 self.unavailableReason = unavailableReason
+                self.unavailableCode = unavailableCode
                 self.isFree = isFree
                 self.pricing = pricing
             }
@@ -1197,6 +1206,7 @@ public enum Components {
                 case capabilities
                 case available
                 case unavailableReason
+                case unavailableCode
                 case isFree
                 case pricing
             }
