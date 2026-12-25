@@ -4,11 +4,12 @@
  */
 import { fork } from 'node:child_process';
 import { resolve as resolvePath } from 'node:path';
+import { bootStage, bootTimeline, relayBootStages } from './end-to-end-boot';
 import { bootServer, clientOf, JOBS, type E2eClient } from './end-to-end-server';
 
 type Job = keyof typeof JOBS;
 /** 자식은 뜨면 host 를, 일을 마치면 id 와 결과를 보낸다 */
-type FromChild = { host: string } | { id: number; result?: unknown; error?: string };
+type FromChild = { host: string } | { stage: string } | { id: number; result?: unknown; error?: string };
 type ToChild = { id: number; job: Job };
 
 const API_ROOT = resolvePath(__dirname, '../../../..');
@@ -24,6 +25,7 @@ export interface OtherProcess extends E2eClient {
 
 /** startE2eServer 다음에 부른다 — DB 주소와 설정을 env 로 물려받는다 */
 export async function startOtherProcess(): Promise<OtherProcess> {
+    bootStage('다른 프로세스 띄우기');
     const child = fork(__filename, [], { cwd: API_ROOT, env: { ...process.env }, execArgv: ['-r', 'ts-node/register/transpile-only'], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
     let stderr = '';
     child.stderr?.on('data', (chunk) => { stderr = (stderr + String(chunk)).slice(-STDERR_TAIL_CHARS); });
@@ -33,9 +35,10 @@ export async function startOtherProcess(): Promise<OtherProcess> {
 
     const host = await new Promise<string>((resolve, reject) => {
         const timer = setTimeout(() => child.kill('SIGKILL'), BOOT_TIMEOUT_MS);
-        void gone.then(() => { clearTimeout(timer); reject(new Error(`다른 프로세스가 뜨지 못했다: ${stderr}`)); });
+        void gone.then(() => { clearTimeout(timer); reject(new Error(`다른 프로세스가 뜨지 못했다 — ${bootTimeline()}: ${stderr}`)); });
         child.on('message', (m: FromChild) => {
             if ('host' in m) { clearTimeout(timer); resolve(m.host); return; }
+            if ('stage' in m) { bootStage(`다른 프로세스의 ${m.stage}`); return; }
             const asked = waiting.get(m.id);
             waiting.delete(m.id);
             if (m.error === undefined) asked?.resolve(m.result);
@@ -60,6 +63,7 @@ export async function startOtherProcess(): Promise<OtherProcess> {
 }
 
 async function runAsChild(send: (m: FromChild) => void): Promise<void> {
+    relayBootStages((stage) => send({ stage }));
     const { host, stop } = await bootServer();
     process.on('message', ({ id, job }: ToChild) => {
         JOBS[job]().then((result) => send({ id, result }), (e: unknown) => send({ id, error: e instanceof Error ? e.message : String(e) }));

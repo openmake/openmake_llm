@@ -16,6 +16,8 @@ import { AdminTabs } from "@/components/hub-tabs";
 import { CandidateQueue } from "@/components/admin/rsi/candidate-queue";
 import { KillSwitchCard } from "@/components/admin/rsi/kill-switch-card";
 import { RsiLoading } from "@/components/admin/rsi/rsi-ui";
+import { SameModelNotice } from "@/components/admin/rsi/same-model-notice";
+import { UnseenEvents } from "@/components/admin/rsi/unseen-events";
 import { RsiAdminApi, rsiKeys, type RsiCandidateFilter } from "@/lib/rsi-admin";
 import { cn } from "@/lib/utils";
 
@@ -70,6 +72,7 @@ function RsiScreen() {
       />
       <AdminTabs />
       <PageBody className="space-y-5">
+        <UnseenEvents />
         <KillSwitchCard query={killSwitch} config={config.data} />
         {config.data?.enabled === false && (
           <div role="status" data-testid="rsi-off" className="flex items-start gap-2 rounded-lg bg-surface-2 px-4 py-3 text-sm text-fg-2">
@@ -77,6 +80,8 @@ function RsiScreen() {
             <p>{t("offNotice")} <Link href="/admin/system-settings" className="font-medium text-accent hover:underline">{t("openSystemSettings")}</Link></p>
           </div>
         )}
+        {/* 사이클이 켜져 있으면 사이클 보기의 실행 카드가 같은 말을 한다 */}
+        {!(view === "cycles" && config.data?.cycle_enabled) && <SameModelNotice />}
         <nav aria-label={t("viewsLabel")} className="flex w-fit max-w-full flex-wrap gap-0.5 rounded-lg border border-border bg-surface p-0.5">
           {VIEWS.filter((v) => waitingIn(v) !== null).map((v) => (
             <Link key={v} href={v === "queue" ? "/admin/rsi" : `/admin/rsi?view=${v}`} aria-current={v === view && !candidate ? "page" : undefined}

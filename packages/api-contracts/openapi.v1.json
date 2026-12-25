@@ -6177,7 +6177,8 @@
                         "canary_limits",
                         "proposal_limits",
                         "allows_single_org_evidence",
-                        "code_agent_surface"
+                        "code_agent_surface",
+                        "same_model_critic"
                       ],
                       "properties": {
                         "notice_enabled": {
@@ -6314,6 +6315,10 @@
                         "code_agent_surface": {
                           "type": "boolean",
                           "description": "코드 에이전트의 지침을 만들고 내려 주는가(RSI_CODE_AGENT_SURFACE_ENABLED) — false 면 그 표면은 증거만 모은다"
+                        },
+                        "same_model_critic": {
+                          "type": "boolean",
+                          "description": "제안('agent')과 비평('judge')이 같은 모델로 풀려, 사이클을 켜도 돌지 않는 배정인가 — 꺼져 있어도 답한다"
                         }
                       }
                     },
@@ -6321,6 +6326,199 @@
                       "$ref": "#/components/schemas/ApiMeta"
                     }
                   }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "관리자만",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/rsi/events": {
+      "get": {
+        "tags": [
+          "RSI"
+        ],
+        "summary": "확인하지 않은 일",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "사람이 하지 않은 일 — 자동 강등·멈춤·만료일을 미룸·근거를 잃어 내려감 — 과 만료가 가까운 지침. 감사 기록에서 읽는다.",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "앞선 응답의 `seen_through`. 없으면 최근 30일"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "events",
+                        "expiring",
+                        "unread",
+                        "seen_through"
+                      ],
+                      "properties": {
+                        "events": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "candidate_id",
+                              "kind",
+                              "at",
+                              "step",
+                              "reasons"
+                            ],
+                            "properties": {
+                              "candidate_id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "demoted",
+                                  "paused",
+                                  "held",
+                                  "expired",
+                                  "evidence_lost"
+                                ],
+                                "description": "demoted 는 카나리 감시가, expired 는 만료 정리가, evidence_lost 는 근거가 모두 지워져 내린 것. held 는 만료일을 한 번 미룬 것"
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "approved",
+                                  "canary:admin",
+                                  "canary:opt_in",
+                                  "canary:all",
+                                  "active",
+                                  "demoted",
+                                  null
+                                ],
+                                "nullable": true,
+                                "description": "그 일이 있기 직전의 단계"
+                              },
+                              "reasons": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "까닭의 코드 — 사람이 적은 사유와 달리 화면이 제 말로 옮길 수 있다"
+                              }
+                            }
+                          },
+                          "description": "새것부터. 최대 20건"
+                        },
+                        "expiring": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "candidate_id",
+                              "step",
+                              "expires_at"
+                            ],
+                            "properties": {
+                              "candidate_id": {
+                                "type": "string"
+                              },
+                              "step": {
+                                "type": "string",
+                                "enum": [
+                                  "approved",
+                                  "canary:admin",
+                                  "canary:opt_in",
+                                  "canary:all",
+                                  "active",
+                                  "demoted"
+                                ]
+                              },
+                              "expires_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            }
+                          },
+                          "description": "다시 재지 않으면 만료일에 내려갈 지침 — `since` 뒤에 가까워진 것만"
+                        },
+                        "unread": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "확인하지 않은 수 — 목록이 잘려도 모두 센 것이다"
+                        },
+                        "seen_through": {
+                          "type": "string",
+                          "format": "date-time",
+                          "nullable": true,
+                          "description": "실은 것 가운데 가장 나중의 때. 확인했으면 이것을 다음 `since` 로 보낸다"
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "질의가 틀림",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
                 }
               }
             }

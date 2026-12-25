@@ -43,7 +43,8 @@ import { RsiReviewRepository } from '../data/repositories/rsi-review-repository'
 import { RsiRubricRepository } from '../data/repositories/rsi-rubric-repository';
 import { validate, validateQuery } from '../middlewares/validation';
 import { CANDIDATE_STATUSES } from '../rsi/candidate-types';
-import { cycleBlockedBy, startRsiCycle } from '../rsi/cycle';
+import { cycleBlockedBy, sameModelBlocks, startRsiCycle } from '../rsi/cycle';
+import { unseenRsiEvents } from '../rsi/events';
 import { EVIDENCE_SCOPE_TYPES, EVIDENCE_SURFACES } from '../rsi/evidence-types';
 import { judgeCandidate } from '../rsi/gate-runner';
 import { collectingSince } from '../rsi/collecting-since';
@@ -82,6 +83,8 @@ const candidatesQuerySchema = listQuerySchema.extend({
 const suggestionsQuerySchema = listQuerySchema.extend({ status: z.enum(SUGGESTION_STATUSES).optional(), kind: z.enum(SUGGESTION_KINDS).optional() });
 /** retire 는 충돌에서 내릴 쪽의 후보 id */
 const acceptSuggestionSchema = decisionSchema.extend({ retire: z.string().regex(/^[1-9]\d{0,17}$/).optional() });
+/** 화면이 돌려보내는 값 — 앞선 응답의 `seen_through` */
+const eventsQuerySchema = z.object({ since: z.iso.datetime().optional() });
 const metricsQuerySchema = z.object({ days: z.coerce.number().int().min(1).max(RSI_REVIEW.METRICS_MAX_DAYS).default(RSI_REVIEW.METRICS_DEFAULT_DAYS) });
 /** BIGSERIAL id — 숫자가 아니면 DB 오류 대신 404 로 답한다 */
 const ID_RE = /^[1-9]\d{0,17}$/;
@@ -188,7 +191,12 @@ router.get('/config', asyncHandler(async (_req: Request, res: Response) => {
         canary_limits: { success_drop: RSI_CANARY_LIMITS.SUCCESS_DROP, denial_rise: RSI_CANARY_LIMITS.DENIAL_RISE, tokens_rise: RSI_CANARY_LIMITS.TOKENS_RISE, min_samples: RSI_CANARY_LIMITS.MIN_SAMPLES,
             min_standard_errors: RSI_CANARY_LIMITS.MIN_STANDARD_ERRORS, safety_demote_users: RSI_CANARY_LIMITS.SAFETY_DEMOTE_USERS },
         proposal_limits: { max_per_cycle: RSI_PROPOSAL.MAX_PER_CYCLE, max_pending: RSI_PROPOSAL.MAX_PENDING }, allows_single_org_evidence: c.allowSingleOrgEvidence,
+        same_model_critic: sameModelBlocks(),
     }));
+}));
+
+router.get('/events', validateQuery(eventsQuerySchema), asyncHandler(async (req: Request, res: Response) => {
+    res.json(success(await unseenRsiEvents(getPool(), eventsQuerySchema.parse(req.query).since ?? null)));
 }));
 
 router.get('/candidates', validateQuery(candidatesQuerySchema), asyncHandler(async (req: Request, res: Response) => {
