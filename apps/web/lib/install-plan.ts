@@ -1,9 +1,10 @@
 /**
  * 설치 계획 — 서버(`/api/install`)가 돌려주는 모양과 화면 판정(선택·입력·문구·링크).
  * 요청은 lib/install-api.ts, 화면은 components/install/. 여기는 순수 함수만 둔다(단위 테스트가 직접 읽는다).
+ * API 쪽 jest 도 이 파일을 읽는다. 거기서 `@/` 는 `apps/api/src` 이므로 값은 상대 경로로 가져온다.
  */
 
-import { serverOrTranslated, type CodeTranslator } from "@/lib/server-text";
+import { serverOrTranslated, type CodeTranslator } from "./server-text";
 
 export type InstallComponentKind = "skill" | "agent" | "mcp";
 export type InstallChange = "new" | "changed" | "same";
