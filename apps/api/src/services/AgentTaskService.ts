@@ -150,6 +150,7 @@ export class AgentTaskService {
         let stepNumber = input.resume?.fromStep ?? 0;
         let totalTokens = 0;
         const cacheUsage = new CacheUsageTally(); // 캐시 적중 토큰 누적(182, 관측용) — 서버가 값을 안 주면 아무것도 저장하지 않는다
+        const budgetTokens = (): number => totalTokens; // 상한 판정용
         // pause-aware 타임아웃(4-1): 승인 대기 시간 누적 — 총 타임아웃 예산에서 제외한다.
         // HITL 이 켜져 있을수록(승인 대기가 길수록) task 가 timeout 으로 죽던 역설 해소.
         // 개별 대기는 approvalTimeoutMs 가 별도 상한이므로 무한 연장은 불가.
@@ -425,15 +426,14 @@ export class AgentTaskService {
                     roleState, conversation, tools: withMemorySaveExposure(effectiveTools, conversation), signal,
                     taskId, userId: String(userId), turn, plan: taskRuntime?.getPlanSnapshot(), // 미완 단계 → 도구 필수(외부 하네스 P1)
                     totalTimeoutMs, elapsedActiveMs: Date.now() - startedAt - pausedMs,
-                    finalTurn: !!finalTurnReason, onNote: addNote,
+                    finalTurn: !!finalTurnReason, onNote: addNote, onLostTokens: (n) => { totalTokens += n; return budgetTokens() <= AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS; },
                 }), switchCtx, turn - 1).catch((e) => parkForModelOutage(e, { taskId, signal, update, failOnModelOutage: input.failOnModelOutage })); // 모델 서버가 끝내 응답하지 않으면 실패 대신 주차(model-wait) — 재실행이 붙은 예약 처음 실행만 실패
                 this.client = roleState.client;
-                totalTokens +=
-                    (result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0);
+                totalTokens += (result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0);
                 cacheUsage.add(result.metrics);
                 // 토큰 상한을 호출 직후 즉시 검사 — 큰 도구 결과로 컨텍스트가 부풀어
                 // 한도를 넘겼을 때 다음 턴까지 기다리지 않고 바로 중단(runaway 방어 강화).
-                if (totalTokens > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS) {
+                if (budgetTokens() > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS) {
                     throw new AgentTaskAbort('token_limit');
                 }
 

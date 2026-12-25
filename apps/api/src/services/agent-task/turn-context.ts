@@ -19,6 +19,8 @@ import { MODEL_POOL_CONFIG, resolveEffectiveContext } from '../../config/model-p
 import { returnsInstructions } from '../../tools/tool-results';
 import { foldOldToolResults } from './context-fold';
 import { compactWithHandoff } from './context-handoff';
+import { estimateTokens } from '../../llm/model-pool';
+import type { CutAttempt } from '../../llm/stream-abort';
 import { estimateConversationTokens, estimateToolSchemaTokens, calibrationScale, type UsageSample } from './context-estimate';
 import { callAgentTurnWithBudget } from './turn-call';
 import { retryRepeatedAnswer } from './output-repetition';
@@ -36,6 +38,8 @@ const SAFETY_BUFFER = 256;
 type TurnContextInput = Parameters<typeof callAgentTurnWithBudget>[0] & {
     /** 로그용 턴 번호(0부터). */
     turn: number;
+    /** 끊긴 시도가 쓴 토큰의 어림 — 부르는 쪽이 누적에 더하고, 더 불러도 되는지를 돌려준다 */
+    onLostTokens?: (tokens: number) => boolean;
 };
 
 /**
@@ -65,8 +69,18 @@ const lastUsage = new WeakMap<ChatMessage[], UsageSample>();
 export function contextUsageRatio(conversation: ChatMessage[], tools: ToolDefinition[], model: string): number | null {
     const budget = inputBudgetFor(model);
     if (budget === null || budget <= 0) return null;
-    const scale = calibrationScale(lastUsage.get(conversation));
-    return ((estimateConversationTokens(conversation) + estimateToolSchemaTokens(tools)) * scale) / budget;
+    return inputTokensOf(conversation, tools) / budget;
+}
+
+/** 이 대화를 보내면 드는 입력 토큰의 어림 — 직전 호출의 실제 사용량으로 보정한다. */
+function inputTokensOf(conversation: ChatMessage[], tools: ToolDefinition[]): number {
+    return (estimateConversationTokens(conversation) + estimateToolSchemaTokens(tools)) * calibrationScale(lastUsage.get(conversation));
+}
+
+/** 끊긴 시도가 쓴 토큰 — 서버가 준 수가 있으면 그 수, 없으면 보낸 입력의 어림과 받은 데까지의 출력(글의 어림과 청크 수 가운데 큰 쪽). */
+function tokensOfCutAttempt(conversation: ChatMessage[], tools: ToolDefinition[], cut: CutAttempt): number {
+    const input = cut.metrics?.prompt_tokens || Math.ceil(inputTokensOf(conversation, tools));
+    return input + (cut.metrics?.completion_tokens || Math.max(cut.chunks, estimateTokens(cut.text)));
 }
 
 /** 창 초과 사전 판정 — 넘으면 오래된 메시지를 인계 요약으로 바꾼다. 줄인 메시지 수를 돌려준다. */
@@ -107,7 +121,9 @@ function shrinkAfterOverflow(conversation: ChatMessage[], tools: ToolDefinition[
 
 /** 한 턴을 agent_task.turn span 으로 감싼다(R9-d) — 작업 id·턴 번호(1부터)를 단다. */
 export async function callAgentTurnWithContext(p: TurnContextInput): ReturnType<typeof callAgentTurnWithBudget> {
-    return withSpan('agent-task', 'agent_task.turn', () => callAgentTurnWithContextInner(p), { attributes: { 'agent_task.id': p.taskId, 'agent_task.turn': p.turn + 1 } });
+    return withSpan('agent-task', 'agent_task.turn', () => callAgentTurnWithContextInner({
+        ...p, ...(p.onLostTokens && { onCutAttempt: (cut) => p.onLostTokens!(tokensOfCutAttempt(p.conversation, p.tools, cut)) }),
+    }), { attributes: { 'agent_task.id': p.taskId, 'agent_task.turn': p.turn + 1 } });
 }
 
 async function callAgentTurnWithContextInner(p: TurnContextInput): ReturnType<typeof callAgentTurnWithBudget> {

@@ -81,7 +81,7 @@ function getProviderRoleClientCtor(): new (opts: ProviderRoleClientOptions) => L
             options?: Parameters<LLMClient['chat']>[1],
             onToken?: (token: string, thinking?: string) => void,
             advancedOptions?: Parameters<LLMClient['chat']>[3],
-        ): Promise<ChatMessage & { metrics?: UsageMetrics; aborted?: true }> {
+        ): Promise<ChatMessage & { metrics?: UsageMetrics; aborted?: true; droppedToolText?: string }> {
             const onUsage = this.onUsage;
             const tools: ToolDefinition[] | undefined = advancedOptions?.tools;
             try {
@@ -134,6 +134,7 @@ function getProviderRoleClientCtor(): new (opts: ProviderRoleClientOptions) => L
                             })),
                         }
                         : {}),
+                    ...(result.cutToolText && { droppedToolText: result.cutToolText }),
                     metrics: result.usage,
                 });
             } catch (err) {

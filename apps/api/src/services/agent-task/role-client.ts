@@ -6,7 +6,7 @@ import { canFallback, modelFailure } from '../../llm/execution-policy';
  * @module services/agent-task/role-client
  */
 import { createClient, type LLMClient } from '../../llm';
-import { rejectCutAnswer } from '../../llm/stream-abort';
+import { cutAttemptOf, rejectCutAnswer, type CutAttempt } from '../../llm/stream-abort';
 import type { ChatMessage, ToolDefinition } from '../../llm/types';
 import { getModelForRole } from '../../config/model-roles';
 import { resolveRoleClientForUser } from '../model-role-resolver';
@@ -18,7 +18,7 @@ import { recoveryWaitMs } from './turn-recovery';
 import { AGENT_TASK_TURN_LOOP } from '../../config/agent-task-turn-loop';
 import { getRecoveryWaitNote, getTurnCallIdleNote, getThinkingDowngradeNote } from '../../prompts/agent-task-turn-loop';
 import { thinkOptionFor, noteThinkingFailure, type ThinkingRunState } from './thinking-downgrade';
-import type { AgentTaskThinkingLevel } from './types';
+import { AgentTaskAbort, type AgentTaskThinkingLevel } from './types';
 import type { ToolScopeBase } from '../external-tool-evidence';
 import type { ToolRequirement } from '../../llm/external-tool-policy';
 import { createAgentToolRoute, type AgentRequirementBasis, type AgentRouteAction } from './external-tool-routing';
@@ -233,17 +233,19 @@ export function idleLimitsFor(state: Pick<AgentRoleState, 'client' | 'external'>
  * 호출당 상한(callTimeoutMs)은 정상적인 긴 생성을 끊지 않도록 길게 둘 수밖에 없어, 응답이 유실된 호출이 그 상한을 다 채웠다
  * (2026-10-05 실측: 모델 서버는 정상 완료, 응답만 유실 → 5분 뒤에야 재시도).
  */
-function idleWatch(idle: IdleLimits): { signal: AbortSignal; onChunk: () => void; pause: () => void; rearm: () => void; stop: () => void; firedMs: () => number | null; maxGapMs: () => number } {
+function idleWatch(idle: IdleLimits): { signal: AbortSignal; onChunk: () => void; pause: () => void; rearm: () => void; stop: () => void; firedMs: () => number | null; chunks: () => number; maxGapMs: () => number } {
     const ac = new AbortController();
     let fired: number | null = null;
     let last: number | null = null;
     let maxGap = 0;
+    let chunks = 0;
     const arm = (ms: number): NodeJS.Timeout => setTimeout(() => { fired = ms; ac.abort(); }, ms);
     let timer = arm(idle.firstChunkMs);
     return {
         signal: ac.signal,
         onChunk: () => {
             const now = Date.now();
+            chunks++;
             if (last !== null) maxGap = Math.max(maxGap, now - last);
             last = now;
             clearTimeout(timer); if (fired === null) timer = arm(idle.gapMs);
@@ -253,6 +255,7 @@ function idleWatch(idle: IdleLimits): { signal: AbortSignal; onChunk: () => void
         rearm: () => { if (last === null && fired === null) { clearTimeout(timer); timer = arm(idle.firstChunkMs); } },
         stop: () => clearTimeout(timer),
         firedMs: () => fired,
+        chunks: () => chunks,
         maxGapMs: () => maxGap,
     };
 }
@@ -324,6 +327,8 @@ export async function chatTurnWithRoleFallback(
         onRetry?: (info: { attempt: number; maxAttempts: number; error: string }) => void;
         /** 스트리밍 토큰 훅 — 호출이 중간에 끊겨도(시간 예산 abort) 부분 본문을 건지기 위한 관측 경로. */
         onToken?: (token: string) => void;
+        /** 답을 받다가 끝나지 못한 시도마다 한 번 — 쓴 토큰을 예산에 넣으라고 알린다. false 를 돌려주면(예산 소진) 다시 부르지 않고 토큰 상한으로 끝낸다 */
+        onCutAttempt?: (cut: CutAttempt) => boolean;
         /** 호출 한 번의 상한(ms) — 넘으면 그 시도만 끊고 TURN_CALL_TIMEOUT_RETRY_MAX 회 다시 시도한다. 미지정·0 이면 p.signal 만 쓴다. */
         callTimeoutMs?: number;
         /** 무응답 감시(ms) — 주면 내부 모델 호출을 스트리밍으로 바꿔 청크가 끊긴 호출을 일찍 끊고 다시 시도한다. */
@@ -399,9 +404,10 @@ export async function chatTurnWithRoleFallback(
             ? { onSlotWait: () => { watch?.pause(); capCtl?.pause(); }, onSlotAcquired: () => { watch?.rearm(); capCtl?.rearm(); } }
             : undefined;
         let chatErr: unknown;
+        let cutAnswer: Parameters<typeof cutAttemptOf>[0];
         try {
             // 감시·상한·예산이 도중에 끊은 답은 던져서 아래의 재시도·시간 초과 처리로 보낸다
-            const out = rejectCutAnswer(await call(signals.length > 1 ? AbortSignal.any(signals) : p.signal, watch?.onChunk, slot));
+            const out = rejectCutAnswer(await call(signals.length > 1 ? AbortSignal.any(signals) : p.signal, watch?.onChunk, slot), (cut) => { cutAnswer = cut; });
             // 끊기지는 않았지만 기한의 절반을 넘긴 간격 — 기한(AGENT_TASK_TURN_STREAM_IDLE_MS)을 조정할 근거로 남긴다.
             if (watch && limits && watch.maxGapMs() > limits.gapMs / 2) logger.warn(`[AgentTask] ${p.taskId} 청크 간격 ${watch.maxGapMs()}ms — 무응답 기한 ${limits.gapMs}ms 의 절반 초과${state.external ? ' (외부)' : ''}`);
             // 외부 필수 턴의 확정된 빈 stop 은 내부로 한 번 전환해 같은 턴을 다시(하네스 P1 — enforce + EXTERNAL_EMPTY_FALLBACK)
@@ -415,6 +421,9 @@ export async function chatTurnWithRoleFallback(
             capCtl?.stop();
         }
         {
+            // 받다가 끊긴 답의 사용량은 오지 않는다 — 다시 묻는 동안 쓴 토큰이 예산 밖에 쌓이지 않게 여기서 알린다
+            const cut = cutAttemptOf(cutAnswer, watch?.chunks() ?? 0);
+            if (cut && p.onCutAttempt?.(cut) === false && !p.signal.aborted) throw new AgentTaskAbort('token_limit');
             const idleMs = watch?.firedMs() ?? null;
             if (idleMs !== null && !p.signal.aborted && !cap?.aborted) {
                 chatErr = new TurnCallIdle(idleMs);

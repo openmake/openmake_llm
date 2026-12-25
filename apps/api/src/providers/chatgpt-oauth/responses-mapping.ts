@@ -297,6 +297,7 @@ export class ResponsesStreamCollector {
             ...(this.thinking ? { thinking: this.thinking } : {}),
             ...(toolCalls.length > 0 ? { toolCalls } : {}),
             usage: this.usage,
+            ...(aborted && toolCalls.length > 0 && { cutToolText: [...this.toolBuffers.values()].map((buf) => buf.name + buf.jsonBuffer).join('') }),
             finishReason: aborted
                 ? 'aborted'
                 : toolCalls.length > 0

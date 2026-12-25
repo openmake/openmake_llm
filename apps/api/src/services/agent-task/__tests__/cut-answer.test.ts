@@ -6,17 +6,20 @@
  */
 jest.mock('../../../config/runtime-limits', () => {
     const actual = jest.requireActual('../../../config/runtime-limits');
-    return { ...actual, AGENT_TASK_LIMITS: { ...actual.AGENT_TASK_LIMITS, FINAL_TURN_MIN_MS: 500, TURN_CALL_TIMEOUT_RETRY_MAX: 1 } };
+    return { ...actual, AGENT_TASK_LIMITS: { ...actual.AGENT_TASK_LIMITS, FINAL_TURN_MIN_MS: 500, TURN_CALL_TIMEOUT_RETRY_MAX: 1, TURN_RETRY_BACKOFF_MS: 1, TURN_STREAM_IDLE_MS: 300 } };
 });
 jest.mock('../../../runtime-ports/tool-runtime', () => ({ ...jest.requireActual('../../../runtime-ports/tool-runtime'), getToolRuntime: () => ({}) }));
 
 import { sseChunk, startLlmFixture, type FixtureReply, type LlmFixture } from '../../../__tests__/utils/llm-fixture-server';
 import { createClient, type LLMClient } from '../../../llm';
+import { estimateTokens } from '../../../llm/model-pool';
 import { ChatGPTOAuthProvider } from '../../../providers/chatgpt-oauth/provider';
 import { createProviderRoleClient } from '../../../providers/chatgpt-oauth/role-client';
 import { chatTurnWithRoleFallback, TurnCallCapExceeded, type AgentRoleState } from '../role-client';
 import { runSubagent } from '../subagent';
 import { AgentTaskTurnTimeout, callAgentTurnWithBudget } from '../turn-call';
+import { callAgentTurnWithContext } from '../turn-context';
+import { estimateConversationTokens, estimateToolSchemaTokens } from '../context-estimate';
 
 const TOOLS = [{ type: 'function' as const, function: { name: 'write_file', description: '파일 쓰기', parameters: { type: 'object' as const, properties: {} } } }];
 const IDLE = { firstChunkMs: 400, gapMs: 400 };
@@ -103,6 +106,65 @@ describe('chatTurnWithRoleFallback — 도중에 끊긴 답', () => {
         await expect(chatTurnWithRoleFallback(internalState(), { ...params(controller.signal), idle: { firstChunkMs: 5_000, gapMs: 5_000 } }))
             .rejects.toMatchObject({ name: 'AbortError' });
         expect(fixture.requests).toHaveLength(1);
+    });
+});
+
+describe('끊긴 시도가 쓴 토큰', () => {
+    const drop = (...chunks: Record<string, unknown>[]): FixtureReply => ({ kind: 'stream', chunks, dropAfter: chunks.length });
+    const ok = whole(chat.text('온전한 답'), chat.stop);
+
+    it.each([
+        ['글에서 멎은 내부 모델', internalState, stalled(chat.text('앞부'), chat.text('분만')), { text: '앞부분만', chunks: 2 }],
+        ['도구 호출을 쓰다 멎은 내부 모델', internalState, stalled(chat.cutCall), { chunks: 1 }],
+        ['글을 보내다 연결이 끊긴 내부 모델', internalState, drop(chat.text('앞부'), chat.text('분만')), { chunks: 2 }],
+        ['도구 호출을 쓰다 멎은 OAuth 모델', oauthState, stalled(oauth.text('만들게요.'), ...oauth.cutCall), { text: '만들게요.write_file{"path":"a', chunks: 0 }],
+    ])('%s 의 시도를 한 번 알리고 다시 묻는다', async (_name, state, first, expected) => {
+        replies = [first, state === internalState ? ok : whole(oauth.text('온전한 답'), oauth.done)];
+        const onCutAttempt = jest.fn(() => true);
+        const out = await chatTurnWithRoleFallback(state(), { ...params(), ...(state === internalState ? { idle: IDLE } : { callTimeoutMs: 500 }), onCutAttempt });
+        expect(out.content).toBe('온전한 답');
+        expect(onCutAttempt.mock.calls).toEqual([[expect.objectContaining(expected)]]);
+    });
+
+    it('아무것도 오지 않은 시도는 알리지 않는다 — 모델이 일을 시작했는지 알 수 없다', async () => {
+        replies = [stalled(), { kind: 'error', status: 503 }, ok];
+        const onCutAttempt = jest.fn(() => true);
+        await chatTurnWithRoleFallback(internalState(), { ...params(), idle: IDLE, onCutAttempt });
+        expect(fixture.requests).toHaveLength(3);
+        expect(onCutAttempt).not.toHaveBeenCalled();
+    });
+
+    it('예산이 다했다고 하면 다시 묻지 않고 토큰 상한으로 끝낸다', async () => {
+        replies = [stalled(chat.text('앞부분만')), ok];
+        await expect(chatTurnWithRoleFallback(internalState(), { ...params(), idle: IDLE, onCutAttempt: () => false })).rejects.toMatchObject({ kind: 'token_limit' });
+        expect(fixture.requests).toHaveLength(1);
+    });
+
+    it('사용자가 취소했으면 예산이 다했어도 취소로 끝낸다', async () => {
+        replies = [stalled(chat.text('앞부분만'))];
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), 300);
+        await expect(chatTurnWithRoleFallback(internalState(), { ...params(controller.signal), idle: { firstChunkMs: 5_000, gapMs: 5_000 }, onCutAttempt: () => false }))
+            .rejects.toMatchObject({ name: 'AbortError' });
+    });
+
+    const turn = (onLostTokens: (n: number) => boolean) => callAgentTurnWithContext({
+        ...params(), roleState: internalState(), totalTimeoutMs: 20_000, elapsedActiveMs: 0, finalTurn: false, turn: 0, onLostTokens,
+    });
+    const sent = estimateConversationTokens(params().conversation) + estimateToolSchemaTokens(TOOLS);
+
+    it('보낸 입력의 어림에 받은 출력을 더한다', async () => {
+        replies = [stalled(chat.text('가'.repeat(500))), stalled(chat.text('a'), chat.text('b'), chat.text('c')), ok];
+        const lost = jest.fn(() => true);
+        expect((await turn(lost)).result.content).toBe('온전한 답');
+        expect(lost.mock.calls).toEqual([[Math.ceil(sent) + estimateTokens('가'.repeat(500))], [Math.ceil(sent) + 3]]);
+    });
+
+    it('서버가 사용량을 준 답은 그 수를 쓴다', async () => {
+        replies = [stalled(chat.cutCall, sseChunk({}, { finish_reason: 'tool_calls', usage: { prompt_tokens: 4_000, completion_tokens: 70 } })), ok];
+        const lost = jest.fn(() => true);
+        await turn(lost);
+        expect(lost.mock.calls).toEqual([[4_070]]);
     });
 });
 

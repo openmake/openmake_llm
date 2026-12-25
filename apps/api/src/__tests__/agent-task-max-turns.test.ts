@@ -217,6 +217,43 @@ describe('Agent Task — 누적 토큰 영속', () => {
     });
 });
 
+describe('Agent Task — 끊긴 시도의 토큰', () => {
+    const cutTokens = Math.ceil(AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS * 0.4);
+    /** 받다가 멎는 호출 — 무응답 감시가 끊으면 받은 데까지를 돌려준다(진짜 클라이언트와 같은 모양) */
+    const stall = async (_c: unknown, _m?: unknown, _o?: unknown, a?: unknown): Promise<never> => {
+        const { signal, onChunk } = a as { signal: AbortSignal; onChunk: () => void };
+        onChunk();
+        await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+        return { role: 'assistant', content: '가'.repeat(cutTokens), aborted: true, metrics: {} } as never;
+    };
+    const finished = (): { status?: string; error?: string; totalTokens?: number } | undefined => updateAgentTask.mock.calls
+        .map(([, u]) => u as { status?: string; error?: string; totalTokens?: number }).filter((u) => u.status === 'completed' || u.status === 'failed').pop();
+    const usual = mockChat.getMockImplementation();
+    let limits: { restore: () => void }[] = [];
+    beforeEach(() => {
+        updateAgentTask.mockClear(); mockChat.mockReset();
+        limits = [
+            jest.replaceProperty(AGENT_TASK_LIMITS as { TURN_STREAM_IDLE_MS: number }, 'TURN_STREAM_IDLE_MS', 20),
+            jest.replaceProperty(AGENT_TASK_LIMITS as { TURN_RETRY_BACKOFF_MS: number }, 'TURN_RETRY_BACKOFF_MS', 1),
+        ];
+    });
+    afterEach(() => { limits.forEach((l) => l.restore()); mockChat.mockReset().mockImplementation(usual!); });
+
+    it('작업의 누적 토큰에 든다', async () => {
+        mockChat.mockImplementationOnce(stall).mockImplementation(async () => ({ role: 'assistant', content: '끝', metrics: { prompt_tokens: 5, completion_tokens: 0 } }) as never);
+        await new AgentTaskService().execute({ taskId: 't1', userId: 'u1', goal: '한 턴 작업', maxTurns: 2 } as never);
+        expect(finished()?.status).toBe('completed');
+        expect(finished()?.totalTokens).toBeGreaterThan(cutTokens);
+    });
+
+    it('거듭 끊겨 토큰 상한을 넘으면 재시도가 남았어도 멈춘다', async () => {
+        mockChat.mockImplementation(stall);
+        await new AgentTaskService().execute({ taskId: 't1', userId: 'u1', goal: '한 턴 작업', maxTurns: 2 } as never);
+        expect(finished()).toMatchObject({ status: 'failed', error: 'token_limit' });
+        expect(mockChat).toHaveBeenCalledTimes(3);
+    });
+});
+
 describe('Agent Task — 캐시 적중 토큰 영속', () => {
     type Update = { currentTurn?: number; status?: string; cachedPromptTokens?: number; cacheReportedPromptTokens?: number };
     const turn2 = (): Update | undefined => updateAgentTask.mock.calls
