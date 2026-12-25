@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.224.0](https://github.com/openmake/openmake_llm/compare/v1.223.0...v1.224.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **models:** 모델 목록에 서버 모델의 갈래를 싣고, 임베딩의 키·배정 상태를 실제와 맞춘다 ([b7f7e41](https://github.com/openmake/openmake_llm/commit/b7f7e41ce65d45e1f1db84305b8319703b93765d))
+
+
+### 🐛 버그 수정
+
+* **settings:** 임베딩 상태가 검색의 시간 초과를 놓치지 않고, 늦게 온 결과가 막힘을 덮지 않는다 ([a7df4fd](https://github.com/openmake/openmake_llm/commit/a7df4fd6641a08c4c8019d4eb4f42ca5c859017c))
+* **web:** 화면을 열 때 같은 목록을 두 번 받지 않는다 ([f15a53f](https://github.com/openmake/openmake_llm/commit/f15a53f920395d9f975c62f9e1d3a1e7e9abcca0))
+
 ## [1.223.0](https://github.com/openmake/openmake_llm/compare/v1.222.0...v1.223.0) (2026-12-25)
 
 
