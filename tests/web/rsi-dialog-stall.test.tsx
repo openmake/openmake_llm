@@ -356,28 +356,35 @@ test('다시 그려지기 전에 Enter 를 두 번 눌러도 한 번만 보낸�
 });
 
 test('기한의 타이머는 RSI 화면을 떠나면 치운다 — 떠난 동안은 알리지 않고, 돌아오면 남은 만큼만 더 기다린다', async () => {
-  await waiting({ RSI_DECISION_WAIT_MS: 20, RSI_DECISION_GIVE_UP_MS: 1200 }, async () => {
-    for (const away of [700, 1300]) {
+  // 걸린 시간을 재지 않고 건 타이머의 길이를 본다 — 느린 러너에서도 같다
+  for (const { giveUp, away, passed } of [{ giveUp: 60_000, away: 100, passed: false }, { giveUp: 1000, away: 1100, passed: true }]) {
+    await waiting({ RSI_DECISION_WAIT_MS: 20, RSI_DECISION_GIVE_UP_MS: giveUp }, async () => {
       const toasts: Array<{ message: string }> = [];
       const release = connectToastHost((x) => { toasts.push(x as never); });
       let go = (_: boolean) => {};
       const App = () => { const [here, set] = useState(true); go = set; return here ? <Screen><CandidateDetail id="12" /></Screen> : <p>다른 화면</p>; };
       const v = await mount(frame(<App />), routes({ [`GET ${DETAIL}`]: () => ok(detail()), [`POST ${DETAIL}/approve`]: never }));
+      const asked: number[] = [];
+      const set = globalThis.setTimeout;
       try {
         await leaveLate(v);
-        const sent = Date.now();
         await act(async () => { go(false); });
         await v.settle(away);
         assert.equal(toasts.length, 0, '떠난 동안');
+        globalThis.setTimeout = Object.assign((run: () => void, ms?: number) => { asked.push(ms ?? 0); return set(run, ms); }, set) as typeof setTimeout;
         await act(async () => { go(true); });
         await v.until(() => pick(v, '[data-action="reject"]') !== null, '돌아옴');
-        if (away < 1200) assert.ok(blocked(v, '[data-action="reject"]'), '아직 기다린다');
-        await v.until(() => toasts.length === 1 && !blocked(v, '[data-action="reject"]'), '알림과 풀림');
-        assert.equal(toasts[0]!.message, `${t.actions.approve}: ${t.dialog.unknown}`);
-        assert.ok(Date.now() - sent < Math.max(away, 1200) + 400, '처음부터 다시 재지 않는다');
-      } finally { release(); await v.cleanup(); }
-    }
-  });
+        if (passed) {
+          await v.until(() => toasts.length === 1 && !blocked(v, '[data-action="reject"]'), '알림과 풀림');
+          assert.equal(toasts[0]!.message, `${t.actions.approve}: ${t.dialog.unknown}`);
+        } else {
+          assert.ok(blocked(v, '[data-action="reject"]'), '아직 기다린다');
+          const rest = asked.filter((ms) => ms > giveUp / 2);
+          assert.ok(rest.length > 0 && rest.every((ms) => ms <= giveUp - away), `처음부터 다시 재지 않는다: ${rest}`);
+        }
+      } finally { globalThis.setTimeout = set; release(); await v.cleanup(); }
+    });
+  }
 });
 
 test('RSI 화면은 어느 보기에서든 기한을 잰다 — 전체 중단의 답이 없어도 다시 보낼 수 있게 된다', async () => {
