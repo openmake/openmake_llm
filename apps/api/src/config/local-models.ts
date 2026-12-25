@@ -362,6 +362,7 @@ async function pingEmbeddingModel(
 ): Promise<{ ok: boolean; reason?: string; timedOut?: boolean }> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    timer.unref?.(); // 예비를 기다리는 1분이 프로세스의 종료를 붙잡지 않게
     try {
         const res = await fetch(baseUrl.replace(/\/$/, '') + '/v1/embeddings', {
             method: 'POST',
@@ -379,6 +380,13 @@ async function pingEmbeddingModel(
         clearTimeout(timer);
     }
 }
+
+/**
+ * 프로브의 차례와, 모델마다 마지막으로 값을 정한 차례 — 예비를 기다리는 핑은 다음 프로브보다 늦게 끝날 수 있다(주기가 70초보다 짧을 때).
+ * 먼저 시작한 핑의 결과가 나중 프로브가 정한 값을 덮지 않게 한다.
+ */
+let probeRound = 0;
+const settledRound = new Map<string, number>();
 
 /**
  * 서버 PC proxy 의 실제 가용성 검증 — 2단계 probe.
@@ -442,6 +450,13 @@ export async function probeLocalModelAvailability(
     const list = getLocalModels();
     const skipped: string[] = [];
     const pingTargets: LocalModelEntry[] = [];
+    const round = ++probeRound;
+    const settle = (model: LocalModelEntry, r: { ok: boolean; reason?: string }): void => {
+        if ((settledRound.get(model.id) ?? 0) > round) return;
+        settledRound.set(model.id, round);
+        model.available = r.ok;
+        model.unavailableReason = r.ok ? undefined : r.reason || 'unknown';
+    };
     for (const m of list) {
         // 건너뛰는 것은 카탈로그가 **명시적으로** 비활성한 모델뿐이다. 직전 프로브·런타임 fallback 이
         // demote 한 모델(사유가 있음)은 매 주기 다시 ping 해야 회복된다 — 그렇지 않으면 일시 abort 1회로
@@ -469,8 +484,7 @@ export async function probeLocalModelAvailability(
         const inProxy = proxyIds.has(m.id)
             || Array.from(proxyIds).some(pid => pid.split(':')[0] === m.id);
         if (!inProxy) {
-            m.available = false;
-            m.unavailableReason = 'proxy 카탈로그 미등록';
+            settle(m, { ok: false, reason: 'proxy 카탈로그 미등록' });
             skipped.push(m.id);
             continue;
         }
@@ -499,15 +513,13 @@ export async function probeLocalModelAvailability(
 
     const available: string[] = [];
     const missing: string[] = [];
-    const settle = (model: LocalModelEntry, r: { ok: boolean; reason?: string }): void => {
-        model.available = r.ok;
-        model.unavailableReason = r.ok ? undefined : r.reason || 'unknown';
-    };
     for (const { model, result } of pingResults) {
         if ('timedOut' in result && result.timedOut) {
             // 주 임베딩 서버가 멈춰도 게이트웨이가 예비로 답할 수 있다 — 지금 값은 두고 예비까지 기다려 정한다
             void pingEmbeddingModel(llmBaseUrl, apiKey, model.id, MODEL_PROBE.EMBED_STANDBY_TIMEOUT_MS).then((r) => settle(model, r));
-            missing.push(`${model.id} (아직 답 없음 — 더 기다린다)`);
+            // 정해질 때까지는 지금 값대로 센다 — 기다리는 동안을 DOWN 으로 적으면 예비가 답하는 모델이 주기마다 DOWN·UP 을 되풀이한다
+            if (model.available === false) missing.push(`${model.id} (아직 답 없음 — 더 기다린다)`);
+            else available.push(model.id);
             continue;
         }
         settle(model, result);

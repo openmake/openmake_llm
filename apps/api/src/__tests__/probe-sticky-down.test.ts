@@ -133,11 +133,32 @@ describe('probeLocalModelAvailability — demote 회복', () => {
                 slow(answerMs, status);
                 const probe = probeLocalModelAvailability('http://test', 'sk-test', 1000);
                 await jest.advanceTimersByTimeAsync(1000);
-                expect((await probe).available).not.toContain(embed.id);
+                expect((await probe).available.includes(embed.id)).toBe(before); // 정해질 때까지 상태가 바뀌었다고 알리지 않는다
                 expect(embed.available).toBe(before);
                 await jest.advanceTimersByTimeAsync(60_000);
                 expect([answerMs, status, embed.available]).toEqual([answerMs, status, after]);
             }
+        } finally { jest.useRealTimers(); getLocalModels().pop(); }
+    });
+
+    test('먼저 시작해 늦게 끝난 핑이 나중 프로브의 결과를 덮지 않는다', async () => {
+        const embed: LocalModelEntry = { id: 'embed-y', displayName: 'embed-y', description: '', role: 'embedding', available: true };
+        getLocalModels().push(embed);
+        const quick = global.fetch;
+        let answers = false;
+        global.fetch = jest.fn((input: RequestInfo | URL, init?: RequestInit) => !String(input).endsWith('/v1/embeddings') || answers ? quick(input, init) : new Promise((_resolve, reject) => {
+            init!.signal!.addEventListener('abort', () => reject(new Error('This operation was aborted')));
+        })) as typeof fetch;
+        jest.useFakeTimers();
+        try {
+            const first = probeLocalModelAvailability('http://test', 'sk-test', 1000);
+            await jest.advanceTimersByTimeAsync(1000);
+            await first;
+            await jest.advanceTimersByTimeAsync(50_000);
+            answers = true;
+            await probeLocalModelAvailability('http://test', 'sk-test', 1000);
+            await jest.advanceTimersByTimeAsync(10_000); // 앞의 핑이 기한을 넘겨 실패한다
+            expect([embed.available, embed.unavailableReason]).toEqual([true, undefined]);
         } finally { jest.useRealTimers(); getLocalModels().pop(); }
     });
 });

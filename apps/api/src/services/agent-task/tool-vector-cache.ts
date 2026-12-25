@@ -29,6 +29,7 @@ import { ledgerOwnerOfTarget } from '../../config/cost-kinds';
 import { Semaphore } from '../../llm/external-throttle';
 import { recordCost } from '../cost/cost-ledger-service';
 import { HttpCallError, QueueTimeoutError } from '../orchestrator/http-call';
+import { isConnectFailure } from '../orchestrator/connect-failure';
 import { noteEmbedProblem } from '../orchestrator/embed-health';
 import { embedTexts, logTextEmbedFailure, EmbedSkippedError, type TextEmbedTarget } from '../orchestrator/text-embed';
 import { createLogger } from '../../utils/logger';
@@ -193,6 +194,10 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
     });
 }
 
+/** 공급자가 처리하지 않은 것이 분명한 실패 — 부르지 않았거나, 연결하지 못했거나, 한도로 돌려보냈다(429) */
+const unprocessed = (e: unknown): boolean =>
+    e instanceof EmbedSkippedError || e instanceof QueueTimeoutError || isConnectFailure(e) || (e instanceof HttpCallError && e.status === 429);
+
 /** 채우기 하나를 끝까지 돌린다 — 던지지 않는다(실패는 기다리는 작업에 알리고, 없으면 적는다) */
 async function runFill(te: TextEmbedTarget, fill: Fill): Promise<void> {
     const spent = spentOf(te);
@@ -218,8 +223,8 @@ async function runFill(te: TextEmbedTarget, fill: Fill): Promise<void> {
         }
         if (fill.left) logger.info(`[ToolEmbed] 도구 ${filled}개의 임베딩을 뒤에서 마쳤다(${Date.now() - fill.startedAt}ms) — 다음 작업부터 쓴다`);
     } catch (e) {
-        // 실패한 호출도 보냈으면 센다 — 공급자가 청구했을 수 있다
-        if (fill.sentAt !== undefined && !(e instanceof EmbedSkippedError) && !(e instanceof QueueTimeoutError)) spent.calls++;
+        // 실패한 호출도 보냈으면 센다 — 공급자가 청구했을 수 있다. 처리하지 않은 것이 분명하면 세지 않는다: 세면 서버가 죽은 동안 작업마다 하루 한도가 닳는다
+        if (fill.sentAt !== undefined && !unprocessed(e)) spent.calls++;
         // 답이 없는 모델은 쉬게 한다. 차례를 기다리다 끝난 것은 모델 탓이 아니고, 끝난 묶음이 있는데 기한에 끊은 것은 답이 없는 것이 아니다.
         const cut = fill.stop.signal.aborted;
         if ((e as { name?: unknown } | null)?.name === 'TimeoutError' && !(e instanceof QueueTimeoutError) && !(cut && filled > 0)) noteStalled(te);

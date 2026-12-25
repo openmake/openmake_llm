@@ -304,6 +304,18 @@ describe('하루 호출 예산', () => {
         expect(sent).toHaveLength(3);
     });
 
+    it.each([
+        ['한도로 돌려보낸 호출(429)', new HttpCallError('HTTP 429', 429)],
+        ['연결하지 못한 호출', new TypeError('fetch failed', { cause: Object.assign(new Error('connect'), { code: 'ECONNREFUSED' }) })],
+    ])('%s은 세지 않는다 — 게이트웨이가 죽은 동안 한도가 닳지 않는다', async (_name, error) => {
+        resolveMock.mockResolvedValue(LOCAL);
+        set('DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS_LOCAL', 3);
+        failAt = () => error;
+        for (let i = 0; i < 6; i++) await pick([CALENDAR]);
+        failAt = () => undefined;
+        expect((await pick([...tools('a', 100), CALENDAR])).names).toEqual(['cal::create_event']); // 3묶음 — 한도가 그대로 남아 있어야 된다
+    });
+
     it('서버가 가진 모델은 따로 둔 큰 한도까지 채운다 — 막히면 쉬는 것은 같다', async () => {
         resolveMock.mockResolvedValue(LOCAL);
         set('DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS_LOCAL', 9);
