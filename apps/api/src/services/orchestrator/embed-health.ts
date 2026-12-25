@@ -44,11 +44,15 @@ export function keyFingerprint(headers: Record<string, string>): string {
 const subjectKey = (s: EmbedSubject): string => `${s.actorUserId}\u0000${s.modelKey}`;
 const expired = (h: Health, now: number): boolean => now - h.at >= CAPABILITY_LIMITS.EMBED_STATUS_TTL_MS;
 
-/** 쉬는 동안(until 전)에는 언제까지 쉬는지 모르는 결과로 덮지 않는다 — 막히기 전에 보낸 호출이 늦게 끝나도 다음 호출은 여전히 걸러진다 */
+/**
+ * 쉬는 동안(until 전)에는 언제까지 쉬는지 모르는 결과로 덮지 않는다 — 막히기 전에 보낸 호출이 늦게 끝나도 다음 호출은 여전히 걸러진다.
+ * 답이 없어 쉬는 것(timeout)은 도구 선별만 쉬고 다른 기능은 계속 부르므로, 성공하면 모델이 답한 것으로 고친다.
+ */
 function save(s: EmbedSubject, problem: EmbedProblem | undefined): void {
     const now = Date.now();
-    if (problem?.until === undefined && (embedHealth(s)?.problem?.until ?? 0) > now) return;
     for (const [k, h] of healthBySubject) if (expired(h, now)) healthBySubject.delete(k);
+    const last = embedHealth(s)?.problem;
+    if (problem?.until === undefined && (last?.until ?? 0) > now && (problem || last?.reason !== 'timeout')) return;
     healthBySubject.set(subjectKey(s), { key: keyFingerprint(s.target.headers), at: now, problem });
 }
 
