@@ -8,6 +8,7 @@ import { isChatStyle, useAppStore } from "./store";
 import { CLIENT_TIMING } from "./config";
 import { adoptLegacyModelOwner } from "./default-model-sync";
 import { parseAccountProtectionNotice } from "./account-protection-notice";
+import { codedServerText } from "./server-error-text";
 
 /**
  * "이 브라우저에서 로그인한 적 있음" 흔적 — 만료된 auth_token 쿠키는 브라우저가 purge 해
@@ -88,30 +89,49 @@ export async function syncAuthFromServer(): Promise<boolean> {
 let retryAttempt = 0;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
-function scheduleRetry(): void {
-  if (retryTimer || retryAttempt >= CLIENT_TIMING.AUTH_SYNC_RETRY_LIMIT) return;
-  const delay = Math.min(CLIENT_TIMING.AUTH_SYNC_RETRY_BASE_MS * 2 ** retryAttempt, CLIENT_TIMING.AUTH_SYNC_RETRY_MAX_MS);
+/** @param askedMs 서버가 기다리라고 한 시간(ms) — 있으면 그 뒤에 묻고, 횟수를 다 썼어도 멈추지 않는다. @returns 다시 묻기로 했는가 */
+function scheduleRetry(askedMs = 0): boolean {
+  if (retryTimer) return true;
+  if (askedMs <= 0 && retryAttempt >= CLIENT_TIMING.AUTH_SYNC_RETRY_LIMIT) return false;
+  const backoff = Math.min(CLIENT_TIMING.AUTH_SYNC_RETRY_BASE_MS * 2 ** retryAttempt, CLIENT_TIMING.AUTH_SYNC_RETRY_MAX_MS);
+  const delay = Math.max(backoff, Math.min(askedMs, CLIENT_TIMING.AUTH_SYNC_BUSY_MAX_MS));
   retryAttempt += 1;
   retryTimer = setTimeout(() => {
     retryTimer = null;
     void syncAuthFromServer();
   }, delay);
+  return true;
+}
+
+/** 429 가 알려 준 기다릴 시간(ms). 알려 주지 않았으면 0 */
+function askedWaitMs(e: ApiError): number {
+  const seconds = Number(codedServerText(e, () => true).params?.retryAfter);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
 }
 
 async function syncAuthInner(): Promise<boolean> {
   try {
     const signedIn = await syncAuthOnce();
     retryAttempt = 0; // 서버가 답했다(로그인이든 게스트든) — 다음 장애 때 처음부터 다시 센다
+    useAppStore.getState().setAuthBusy(false);
     return signedIn;
   } catch (e) {
     // `/api/auth/me` 가 만료 토큰에 **401** 을 돌려주는 경우(서버가 쿠키를 정리하기 전) — 게스트
     // (200, user:null)와 같은 뜻이다. 종전엔 라벨만 바꾸고 store 를 두어 만료 탭이 한 사이클 더
     // 폴링했다(2026-08-27 라이브: 401 → 30초 뒤 폴링 → 그때야 200 게스트로 정리).
+    const { auth, setAuthBusy } = useAppStore.getState();
+    if (e instanceof ApiError && e.status === 429) {
+      // 누구인지 답하지 않은 것이지 손님이라고 한 것이 아니다 — 아는 사람은 그대로 두고, 모르면 모른다고 보인다
+      setAuthBusy(scheduleRetry(askedWaitMs(e)) && !auth.currentUser);
+      return false;
+    }
     if (e instanceof ApiError && e.status === 401) {
+      setAuthBusy(false);
       clearHadSession();
-      if (useAppStore.getState().auth.currentUser) useAppStore.getState().setAuth({ currentUser: null, isGuestMode: true });
-    } else if (!(e instanceof ApiError) || e.status >= 500 || e.status === 429) {
-      scheduleRetry();
+      if (auth.currentUser) useAppStore.getState().setAuth({ currentUser: null, isGuestMode: true });
+    } else if (!(e instanceof ApiError) || e.status >= 500) {
+      // 더 묻지 않기로 했으면 "다시 확인합니다" 라고 하지 않는다
+      if (!scheduleRetry()) setAuthBusy(false);
     }
     gaSetVisitor(null, "guest");
     return false;

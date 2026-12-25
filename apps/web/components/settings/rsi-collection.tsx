@@ -20,7 +20,8 @@ export function RsiCollectionSetting() {
   const format = useFormatter();
   const errorText = useRequestErrorText();
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** 바꾸지 못했다고 들은 것 — 답만 잃었고 서버는 끝냈을 수 있다 */
+  const [failed, setFailed] = useState<{ wanted: boolean; text: string } | null>(null);
   const [reading, setReading] = useState(false);
   const { data, save, reread } = useRsiCollection();
   if (!data) return null;
@@ -28,14 +29,14 @@ export function RsiCollectionSetting() {
   const change = async (next: boolean) => {
     if (!next && !(await confirmDialog({ title: t("confirmTitle"), message: t("confirm"), confirmLabel: t("turnOff"), tone: "danger" }))) return;
     setSaving(true);
-    setError(null);
+    setFailed(null);
     try {
       const saved = await RsiCollectionApi.set(next);
       save(saved);
       if (!next) notify({ tone: "success", message: t("turnedOff", { count: format.number(saved.deleted ?? 0) }) });
     } catch (e) {
       reread();
-      setError(errorText(e, t("failed")) || t("failed"));
+      setFailed({ wanted: next, text: errorText(e, t("failed")) || t("failed") });
     } finally {
       setSaving(false);
     }
@@ -56,7 +57,10 @@ export function RsiCollectionSetting() {
           </div>
         )}
         {reading && <RsiNoticeDialog startFull onClose={() => setReading(false)} />}
-        {error && <p role="alert" className="pb-3 text-xs text-danger">{error}</p>}
+        {/* 다시 읽은 상태가 원하던 것이면 바뀐 것이다 — 못 바꿨다는 말을 남기지 않는다 */}
+        {failed && (failed.wanted === data.collecting
+          ? <p role="status" className="pb-3 text-xs text-muted">{t(failed.wanted ? "onAfterAll" : "offAfterAll")}</p>
+          : <p role="alert" className="pb-3 text-xs text-danger">{failed.text}</p>)}
       </CardContent>
     </Card>
   );

@@ -1,5 +1,5 @@
 /**
- * 에이전트 작업 토큰 예산의 비율 — 환경 변수를 읽고 서로 어긋난 값을 맞춘다(runtime-limits-agent-task 에서 분리 — 파일 크기 가드).
+ * 에이전트 작업의 토큰 예산 비율과 기본 턴 수 — 환경 변수를 읽고 서로 어긋난 값을 맞춘다(runtime-limits-agent-task 에서 분리 — 파일 크기 가드).
  * 쓰는 쪽은 여기가 아니라 AGENT_TASK_LIMITS 를 읽는다.
  *
  * @module config/agent-task-token-ratios
@@ -33,6 +33,20 @@ export function deliverFirstTokenRatio(): number {
     console.warn(`[Config] 산출물 안내는 토큰이 ${max > 0 ? `${max} 에 닿으면 나갑니다` : '닿아서는 나가지 않습니다'} — 토큰 마무리 비율(AGENT_TASK_TOKEN_SOFT_RATIO=${TOKEN_SOFT_RATIO})이 `
         + `안내 비율 ${DELIVER_FIRST_RATIO} 보다 ${DELIVER_FIRST_GAP} 이상 높지 않습니다. 턴·시간은 ${DELIVER_FIRST_RATIO} 그대로입니다`);
     return max;
+}
+
+/** 작업의 절대 턴 상한 — 설명은 AGENT_TASK_LIMITS.MAX_TURNS_CEILING */
+export const MAX_TURNS_CEILING = parseInt(process.env.AGENT_TASK_MAX_TURNS_CEILING || '', 10) || 32;
+
+/**
+ * 턴 수를 주지 않은 작업의 턴 수를 읽는다 — 절대 상한을 넘으면 상한으로 묶는다. 실행은 어차피 상한에서 멈추지만, 묶지 않으면 예약·템플릿에
+ * 입력 검증이 받지 않는 턴 수가 저장되고 화면의 남은 턴이 실제와 어긋난다. 적은 값이 넘었으면 기동 로그에 알린다.
+ */
+export function turnsWithinCeiling(key: string, fallback: number): number {
+    const turns = parseInt(process.env[key] || '', 10) || fallback;
+    if (turns <= MAX_TURNS_CEILING) return turns;
+    if (process.env[key]) console.warn(`[Config] ${key}='${process.env[key]}' 대신 ${MAX_TURNS_CEILING} 을(를) 씁니다 — 절대 상한(AGENT_TASK_MAX_TURNS_CEILING)을 넘을 수 없습니다`);
+    return MAX_TURNS_CEILING;
 }
 
 /**

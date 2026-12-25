@@ -11,6 +11,7 @@ import { Button, Card, StatusBadge } from "@/components/ui/primitives";
 import { RsiAdminApi, rsiKeys, type RsiConfig, type RsiKillSwitch } from "@/lib/rsi-admin";
 import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
+import { useRereadWhileDeciding } from "./deciding";
 import { ReasonDialog, RsiQuery, useRsiFormat } from "./rsi-ui";
 
 export function KillSwitchCard({ query, config }: { query: UseQueryResult<RsiKillSwitch | null>; config: RsiConfig | null | undefined }) {
@@ -27,6 +28,8 @@ function KillSwitch({ state, config }: { state: RsiKillSwitch; config: RsiConfig
   const client = useQueryClient();
   /** 대화상자를 연 순간의 방향 — 그사이 상태가 바뀌어도 확인한 것과 다른 일을 하지 않는다 */
   const [asking, setAsking] = useState<"engage" | "release" | null>(null);
+  // 단추는 막지 않는다 — 급할 때 쓰는 것이라, 앞서 보낸 요청이 멎었으면 다시 보낼 수 있어야 한다(같은 값을 두 번 넣어도 결과가 같다)
+  useRereadWhileDeciding(asking !== null);
   const forced = state.engaged && state.source === "env";
   const Icon = state.engaged ? OctagonX : ShieldCheck;
   const onOff = (on: boolean) => <StatusBadge tone={on ? "success" : "neutral"} label={t(on ? "on" : "off")} />;
@@ -63,6 +66,7 @@ function KillSwitch({ state, config }: { state: RsiKillSwitch; config: RsiConfig
       </div>
       {asking && (
         <ReasonDialog
+          target="kill-switch"
           title={t(`kill.${asking}Title`)}
           description={<p>{t(`kill.${asking}Confirm`)}</p>}
           confirmLabel={t(`kill.${asking}`)}

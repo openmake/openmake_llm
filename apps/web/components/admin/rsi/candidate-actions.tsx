@@ -11,6 +11,7 @@ import { Button, Card, CardContent, CardHeader, CardTitle } from "@/components/u
 import { CLIENT_TIMING } from "@/lib/config";
 import { isRsiConflict, RsiAdminApi, rsiKeys, type RsiAction, type RsiActionState, type RsiCandidateDetail } from "@/lib/rsi-admin";
 import { notify } from "@/lib/toast";
+import { DecideButton, DecidingNote, useRereadWhileDeciding } from "./deciding";
 import { candidateHref } from "./candidate-queue";
 import { LeakCheck, PauseFacts } from "./review-parts";
 import { ReasonDialog, ReasonList, useRefusalText, useRsiFormat } from "./rsi-ui";
@@ -45,6 +46,8 @@ export function CandidateActions({ detail, next, asking, onAsk, conflict, onConf
   const refusal = useRefusalText();
   const client = useQueryClient();
   const { actions } = detail;
+  const target = `candidate:${detail.candidate.id}` as const;
+  useRereadWhileDeciding(asking !== null);
   const stateOf = (action: RsiAction): RsiActionState => {
     const state = actions?.[action] ?? { allowed: false, blocked_by: null };
     // 승인은 본 내용의 지문에 묶인다 — 없으면 보내 봐야 400 이다
@@ -100,11 +103,13 @@ export function CandidateActions({ detail, next, asking, onAsk, conflict, onConf
           </Link>
         )}
         {!next && settled && <p className="text-xs text-muted">{label("blocked", "already_decided")}</p>}
+        {!next && !settled && <DecidingNote target={target} asking={asking !== null} />}
         {!next && !settled && group.map((action) => {
           const state = stateOf(action);
           return (
             <div key={action}>
-              <Button
+              <DecideButton
+                target={target}
                 className="w-full pointer-coarse:h-11"
                 data-action={action}
                 variant={DANGER.includes(action) ? "danger" : action === "approve" || action === "advance" ? "default" : "outline"}
@@ -118,7 +123,7 @@ export function CandidateActions({ detail, next, asking, onAsk, conflict, onConf
                 }}
               >
                 {nameOf(action, state.to)}
-              </Button>
+              </DecideButton>
               {!state.allowed && (
                 <p id={`rsi-blocked-${action}`} className={`mt-1 text-xs ${NEEDS_STEP.includes(state.blocked_by) ? "text-warn" : "text-muted"}`}>
                   {state.blocked_by ? label("blocked", state.blocked_by) : t("blocked.unknown")}
@@ -131,6 +136,7 @@ export function CandidateActions({ detail, next, asking, onAsk, conflict, onConf
       </CardContent>
       {asking && (
         <ReasonDialog
+          target={target}
           title={nameOf(asking.action, asking.to)}
           description={
             <>

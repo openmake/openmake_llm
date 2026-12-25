@@ -44,10 +44,19 @@ export const RL_GENERAL = {
 export const RL_AUTH = {
     windowMs: WINDOW_15M,
     ipLimit: Number(process.env.RL_AUTH_IP) || 500,
-    meLimit: Number(process.env.RL_AUTH_ME) || 200,
     providersLimit: Number(process.env.RL_AUTH_PROVIDERS) || 500,
     loginLimit: Number(process.env.RL_AUTH_LOGIN) || 8,
     registerLimit: Number(process.env.RL_AUTH_REGISTER) || 6,
+} as const;
+
+/**
+ * 로그인 확인(GET /api/auth/me) 레이트 리밋 — 사용자 몫과, 로그인한 적 없는 요청이 나눠 쓰는 주소 몫. 액세스 토큰이 만료됐어도 서명이 맞는
+ * refresh 쿠키가 있으면 사용자(와 주소)로 센다(middlewares/auth-me-limiter).
+ */
+export const RL_AUTH_ME = {
+    windowMs: WINDOW_15M,
+    ipLimit: Number(process.env.RL_AUTH_ME_IP) || 500,
+    userLimit: Number(process.env.RL_AUTH_ME) || 200,
 } as const;
 
 /**
@@ -389,6 +398,7 @@ const SAFE_32BIT_MS = 2_147_483_647;
 const _windowMsInvariant = [
     { name: 'RL_GENERAL', cfg: RL_GENERAL },
     { name: 'RL_AUTH', cfg: RL_AUTH },
+    { name: 'RL_AUTH_ME', cfg: RL_AUTH_ME },
     { name: 'RL_AUTH_REFRESH', cfg: RL_AUTH_REFRESH },
     { name: 'RL_CHAT', cfg: RL_CHAT },
     { name: 'RL_CHAT_READ', cfg: RL_CHAT_READ },
