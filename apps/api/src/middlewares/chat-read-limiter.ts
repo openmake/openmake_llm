@@ -19,8 +19,8 @@ export const chatReadLimiter = createAdvancedRateLimiter({
     windowMs: RL_CHAT_READ.windowMs,
     ipLimit: RL_CHAT_READ.ipLimit,
     userLimit: RL_CHAT_READ.userLimit,
-    // 규칙이 없으면 경로마다의 몫이 ipLimit 로 떨어져, 로그인 사용자도 목록 한 경로에서는 userLimit 을 쓰지 못한다. 익명은 위 ipLimit 이 먼저 막는다
-    endpointRules: [{ path: /^/, limit: RL_CHAT_READ.userLimit }],
+    // 규칙이 없으면 경로마다의 몫이 ipLimit 로 떨어져, 로그인 사용자도 목록 한 경로에서는 userLimit 을 쓰지 못한다. 둘 중 큰 값이라 경로의 몫이 위 두 예산보다 먼저 막지 않는다(userLimit 을 ipLimit 보다 낮게 줘도)
+    endpointRules: [{ path: /^/, limit: Math.max(RL_CHAT_READ.ipLimit, RL_CHAT_READ.userLimit) }],
     apiKeyActor: false,
     message: '대화 조회 요청이 너무 많습니다.',
 });

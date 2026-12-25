@@ -77,11 +77,16 @@ describe('악보 → PPTX 실증', { skip: !ENABLED && 'OMK_SCORE_LIVE_TEST=1 �
         assert.equal(plan.code, 0, plan.stdout + plan.stderr);
         const unread = await sh(`${TOOL} build`);
         assert.notEqual(unread.code, 0, '두 번째 판독 없이 만들어졌다');
+        const draft = await sh(`${TOOL} build --draft`);
+        assert.equal(draft.code, 0, draft.stdout + draft.stderr);
+        assert.match(draft.stdout, /초안입니다[\s\S]*두 번째 판독이 없습니다/);
+        assert.equal((await sh('test -s 시험_노래-초안.pptx && test -s 시험_노래-초안-미리보기.png')).code, 0);
         const build = await sh(`${TOOL} build --answered --title 시험`);
         assert.equal(build.code, 0, build.stdout + build.stderr);
         assert.match(build.stdout, /자동 검사 통과/);
         assert.doesNotMatch(build.stderr, /Fontconfig|dconf/);
         assert.equal((await sh('test -s 시험.pptx && test -s 시험-미리보기.png && ls .score/render/check-*.png')).code, 0);
+        assert.equal((await sh('ls | grep -c 초안')).stdout.trim(), '0', '정식으로 만든 뒤에도 초안이 남았다');
         const lyrics = await sh(`python3 -c "
 from pptx import Presentation
 print(''.join(s.text_frame.text for p in Presentation('시험.pptx').slides for s in p.shapes if s.has_text_frame).replace(' ', ''))"`);

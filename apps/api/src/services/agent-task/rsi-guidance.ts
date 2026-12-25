@@ -22,7 +22,11 @@ export function createTaskGuidance(p: {
     /** 작업 행 — 증거와 같은 작업 유형을 쓴다 */
     task: (Parameters<typeof agentTaskType>[0] & { model?: string | null }) | null | undefined;
     modelId: () => string;
-    onNote: (stepType: string, note: string) => void;
+    /**
+     * 기록을 남긴다. 저장을 기다린 뒤에 모델을 부른다 — 증거는 작업이 끝난 때까지의 단계만 읽어, 모델이 곧바로 실패한 작업에서 저장이 늦으면
+     * 지침이 실린 실패가 지침 없는 실패로 세어진다(나쁜 지침이 내려가지 않는다).
+     */
+    onNote: (stepType: string, note: string) => void | Promise<void>;
 }): () => Promise<void> {
     let applied: readonly GuidanceItem[] | null = null;
     /** 증거에 남을 모델 — 사용자가 골랐으면 작업 행에 있으니 바뀔 때만 적는다 */
@@ -30,7 +34,7 @@ export function createTaskGuidance(p: {
     return async () => {
         if (getConfig().rsi.enabled && p.modelId() !== recorded) {
             recorded = p.modelId();
-            p.onNote(MODEL_STEP_TYPE, modelNote(recorded));
+            await p.onNote(MODEL_STEP_TYPE, modelNote(recorded));
         }
         const first = p.conversation[0];
         if (first?.role !== 'system' || typeof first.content !== 'string' || applied?.length === 0) return;
@@ -38,7 +42,7 @@ export function createTaskGuidance(p: {
         const current = await selectGuidance({ userId: p.userId, surface: 'agent_task', agentId: null, taskType: agentTaskType(p.task), modelId: p.modelId() }, (ids) => { dropped = ids; });
         const next: readonly GuidanceItem[] = applied ? applied.filter((a) => current.some((c) => c.id === a.id)) : current;
         if (next.length !== applied?.length) first.content = withGuidanceBlock(first.content, next.map((item) => item.text));
-        if (!applied && next.length > 0) p.onNote(GUIDANCE_STEP_TYPE, guidanceNote(next.map((item) => item.id), dropped));
+        if (!applied && next.length > 0) await p.onNote(GUIDANCE_STEP_TYPE, guidanceNote(next.map((item) => item.id), dropped));
         applied = next;
     };
 }

@@ -42,7 +42,7 @@ describe('handleBridgeMessage — 같은 기기 id 충돌', () => {
         const { ws, raw, sent } = fakeWs();
         await handleBridgeMessage(ws, hello({ instanceId: 'i-1' }));
         await new Promise((r) => setImmediate(r));
-        expect(sent).toEqual([{ type: 'error', message: BRIDGE_DEVICE_CONFLICT_MESSAGE }]);
+        expect(sent).toEqual([{ type: 'error', code: 'device_conflict', message: BRIDGE_DEVICE_CONFLICT_MESSAGE }]);
         expect(raw.close).toHaveBeenCalledWith(1008, 'device_conflict');
         expect(mockResumeDeviceWait).not.toHaveBeenCalled();
     });

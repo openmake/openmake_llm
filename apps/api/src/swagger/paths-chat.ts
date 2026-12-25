@@ -204,7 +204,7 @@ export const chatPaths = {
                 '401': { description: 'API Key required' },
                 '403': { description: 'The API key lacks the `chat` scope, or no key is registered for the requested external provider' },
                 '404': { description: 'Unknown model' },
-                '429': { description: 'Rate limit or user quota exceeded' },
+                '429': { description: 'Rate limit or user quota exceeded. `error.details` carries `reason` (`TOO_MANY_REQUESTS` or `QUOTA_EXCEEDED`) and `retryAfter` in seconds; a quota that runs out mid-stream arrives as an SSE error event with the same `error` object' },
                 '502': { description: 'Raw mode only, non-streaming: the model call failed (`error.code` = `raw_upstream_failed`). No fallback model is tried' },
                 '503': { description: 'Quota storage or model cluster unavailable' }
             }

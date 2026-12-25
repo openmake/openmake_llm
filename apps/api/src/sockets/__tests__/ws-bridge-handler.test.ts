@@ -58,7 +58,7 @@ describe('handleBridgeMessage — 연결 방식 게이트', () => {
         await handleBridgeMessage(ws, hello);
         expect(mockRegister).not.toHaveBeenCalled();
         // 앱 이름에 묶이지 않는 안내(옛·새 데스크톱 앱 모두 이 경로다)
-        expect(sent[0]).toMatchObject({ type: 'error', message: expect.stringContaining('OpenMake 데스크톱 앱 또는 CLI') });
+        expect(sent[0]).toMatchObject({ type: 'error', code: 'bridge_api_key_required', message: expect.stringContaining('OpenMake 데스크톱 앱 또는 CLI') });
         expect(sent[0]).not.toMatchObject({ message: expect.stringContaining('Companion') });
         expect(raw.close).toHaveBeenCalledWith(1008, 'bridge_api_key_required');
     });
@@ -84,10 +84,34 @@ describe('handleBridgeMessage — 연결 방식 게이트', () => {
     });
 
     it.each([['chat 스코프뿐인', ['chat']], ['스코프가 빈', []]])('%s API key 는 bridge_scope_required 로 닫는다', async (_name, scopes) => {
-        const { ws, raw } = fakeWs(scopes);
+        const { ws, raw, sent } = fakeWs(scopes);
         await handleBridgeMessage(ws, hello);
         expect(mockRegister).not.toHaveBeenCalled();
+        expect(sent[0]).toMatchObject({ type: 'error', code: 'bridge_scope_required' });
         expect(raw.close).toHaveBeenCalledWith(1008, 'bridge_scope_required');
+    });
+});
+
+describe('handleBridgeMessage — 오류 프레임의 code(앱이 제 언어의 글을 고른다)', () => {
+    it('디바이스 상한 — 닫는 사유와 같은 값이다', async () => {
+        mockRegister.mockReturnValueOnce(false);
+        const { ws, raw, sent } = fakeWs(['bridge']);
+        await handleBridgeMessage(ws, hello);
+        expect(sent[0]).toEqual({ type: 'error', code: 'bridge_device_limit', message: expect.stringContaining('브리지 디바이스 상한(3대)') });
+        expect(raw.close).toHaveBeenCalledWith(1008, 'bridge_device_limit');
+    });
+
+    it('로컬 실행을 꺼 둔 서버 — 닫지 않으므로 code 로만 안다', async () => {
+        const { LOCAL_BRIDGE } = jest.requireMock('../../config/local-bridge') as { LOCAL_BRIDGE: { ENABLED: boolean } };
+        LOCAL_BRIDGE.ENABLED = false;
+        try {
+            const { ws, raw, sent } = fakeWs(['bridge']);
+            await handleBridgeMessage(ws, hello);
+            expect(sent).toEqual([{ type: 'error', code: 'local_executor_disabled', message: expect.stringContaining('LOCAL_EXECUTOR_ENABLED') }]);
+            expect(raw.close).not.toHaveBeenCalled();
+        } finally {
+            LOCAL_BRIDGE.ENABLED = true;
+        }
     });
 });
 
@@ -170,7 +194,7 @@ describe('handleBridgeMessage — 인증 실패 사유로 닫기 (2026-10-06)', 
         const { ws, raw, sent } = guestWs(reason);
         await handleBridgeMessage(ws, newHello);
         expect(mockRegister).not.toHaveBeenCalled();
-        expect(sent[0]).toMatchObject({ type: 'error' });
+        expect(sent[0]).toMatchObject({ type: 'error', code: reason });
         expect(raw.close).toHaveBeenCalledWith(1008, reason);
     });
 
@@ -189,7 +213,7 @@ describe('handleBridgeMessage — 인증 실패 사유로 닫기 (2026-10-06)', 
     it('authClose 를 싣지 않은 구버전 hello 는 종전대로 오류만 보내고 닫지 않는다 (구버전 앱의 재연결 반복 방지)', async () => {
         const { ws, raw, sent } = guestWs('api_key_expired');
         await handleBridgeMessage(ws, hello);
-        expect(sent[0]).toMatchObject({ type: 'error' });
+        expect(sent[0]).toEqual({ type: 'error', code: 'api_key_expired', message: '로컬 브리지는 로그인이 필요합니다' });
         expect(raw.close).not.toHaveBeenCalled();
     });
 });

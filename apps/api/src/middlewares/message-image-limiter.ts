@@ -3,7 +3,7 @@
  *
  * 다시 연 대화의 썸네일이라 한 화면에서 수십 건이 한꺼번에 나간다. 채팅 리미터(`/api/chat`, RL_CHAT)가 세면 썸네일 묶음이
  * 채팅 전송 예산을 먹어 429 가 나므로, 채팅 리미터 앞에서 빼고(`skipMessageImageReads`, middlewares/setup) 전용 예산
- * (RL_MESSAGE_IMAGES, `messageImageLimiter` — routes/chat-message-images)으로 센다.
+ * (RL_MESSAGE_IMAGES, `messageImageLimiter` — routes/chat-message-images)으로 센다. API 키로 나누지 않는 까닭은 chat-read-limiter 와 같다.
  *
  * @module middlewares/message-image-limiter
  */
@@ -23,6 +23,7 @@ export const messageImageLimiter = createAdvancedRateLimiter({
     windowMs: RL_MESSAGE_IMAGES.windowMs,
     ipLimit: RL_MESSAGE_IMAGES.ipLimit,
     userLimit: RL_MESSAGE_IMAGES.userLimit,
+    apiKeyActor: false,
     message: '이미지 요청이 너무 많습니다.',
 });
 

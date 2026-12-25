@@ -73,7 +73,7 @@ describe('POST /:taskId/execute', () => {
         const res = mockRes();
         await execute(req(), res, jest.fn());
         expect(res.statusCode).toBe(400);
-        expect(res.body.error.message).toContain('완료');
+        expect(res.body.error).toMatchObject({ message: expect.stringContaining('완료'), details: { reason: 'TASK_ALREADY_COMPLETED' } });
         expect(claimForExecute).not.toHaveBeenCalled();
     });
     it('큐가 duplicate 를 돌려주면 400 이고 claim 을 되돌린다(종료 정리 중 재시도 — queued 고아 방지)', async () => {
@@ -111,6 +111,7 @@ describe('POST /:taskId/resume', () => {
         const res = mockRes();
         await resume(req(), res, jest.fn());
         expect(res.statusCode).toBe(400);
+        expect(res.body.error.details).toEqual({ reason: 'TASK_NOT_RESUMABLE' });
         expect(claimForExecute).not.toHaveBeenCalled();
     });
     it('큐가 duplicate 를 돌려주면 400 이고 claim 을 되돌린다', async () => {

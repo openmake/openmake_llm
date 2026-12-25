@@ -98,7 +98,7 @@ describe('openai-compat 사용자 쿼터 오류', () => {
         expect(res.status).toBe(429);
         expect(res.headers['retry-after']).toBe(String(err.retryAfterSeconds));
         expect(res.body).toEqual({
-            error: { message: err.message, type: 'tokens', code: 'rate_limit_exceeded' },
+            error: { message: err.message, type: 'tokens', code: 'rate_limit_exceeded', details: { reason: 'QUOTA_EXCEEDED', quotaType: 'hourly', used: 1200, limit: 1000, retryAfter: 1800 } },
         });
     });
 
@@ -117,7 +117,7 @@ describe('openai-compat 사용자 쿼터 오류', () => {
         const res = await send(false);
         expect(res.status).toBe(503);
         expect(res.headers['retry-after']).toBe(String(err.retryAfterSeconds));
-        expect(res.body.error).toMatchObject({ type: 'server_error', code: 'quota_unavailable' });
+        expect(res.body.error).toMatchObject({ type: 'server_error', code: 'quota_unavailable', details: { retryAfter: err.retryAfterSeconds } });
         expect(res.body.error.message).toBe(QUOTA_UNAVAILABLE_PUBLIC_MESSAGES.en);
         expect(JSON.stringify(res.body)).not.toContain('QUOTA_FAIL_MODE');
         expect(mockQuotaLog).toHaveBeenCalledWith(expect.stringContaining('QUOTA_FAIL_MODE=closed'));
@@ -142,8 +142,10 @@ describe('openai-compat 사용자 쿼터 오류', () => {
         expect(res.status).toBe(200);
         const events = sseEvents(res.text);
         expect(events[events.length - 1]).toBe('[DONE]');
+        // 이미 200 으로 나가 Retry-After 머리말이 없다 — 남은 초는 여기에만 있다
+        expect(res.headers).not.toHaveProperty('retry-after');
         expect(JSON.parse(events[events.length - 2])).toEqual({
-            error: { message: err.message, type: 'tokens', code: 'rate_limit_exceeded' },
+            error: { message: err.message, type: 'tokens', code: 'rate_limit_exceeded', details: { reason: 'QUOTA_EXCEEDED', quotaType: 'weekly', used: 5000, limit: 4000, retryAfter: 400_000 } },
         });
     });
 
@@ -187,7 +189,7 @@ describe('openai-compat stream:true — 헤더 전 쿼터 검사', () => {
         expect(res.status).toBe(429);
         expect(res.headers['content-type']).toMatch(/application\/json/);
         expect(res.headers['retry-after']).toBe('400000');
-        expect(res.body).toEqual({ error: { message: err.message, type: 'tokens', code: 'rate_limit_exceeded' } });
+        expect(res.body).toEqual({ error: { message: err.message, type: 'tokens', code: 'rate_limit_exceeded', details: expect.objectContaining({ reason: 'QUOTA_EXCEEDED', retryAfter: 400_000 }) } });
         expect(mockAssertQuota).toHaveBeenCalledWith('7', expect.any(Number));
         expect(processChatSpy).not.toHaveBeenCalled();
     });
