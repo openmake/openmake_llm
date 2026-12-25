@@ -36,6 +36,13 @@ export const CLIENT_TIMING = {
   RSI_DECISION_WAIT_MS: envNum(process.env.NEXT_PUBLIC_RSI_DECISION_WAIT_MS, 15_000),
   /** 비평 모델을 부르는 결정에서 위의 시간(ms) — 서버가 비평을 기다리는 상한(`RSI.CRITIC.TIMEOUT_MS`, 1분)보다 길어야 한다 */
   RSI_CRITIQUE_WAIT_MS: envNum(process.env.NEXT_PUBLIC_RSI_CRITIQUE_WAIT_MS, 90_000),
+  /**
+   * 결정의 답을 이만큼(ms) 기다려도 없으면 결과를 모른다고 알리고 잠금을 푼다 — 답이 영영 오지 않으면 그 후보를 다시 정할 수 없고 되읽기도 끝나지 않는다.
+   * 위의 두 시간보다 길어야 한다.
+   */
+  RSI_DECISION_GIVE_UP_MS: envNum(process.env.NEXT_PUBLIC_RSI_DECISION_GIVE_UP_MS, 180_000),
+  /** 답을 못 받은 결정·저장 뒤에 서버의 상태를 다시 읽는 간격(ms) */
+  RSI_RECHECK_MS: envNum(process.env.NEXT_PUBLIC_RSI_RECHECK_MS, 10_000),
   /** 신호 수집의 고지·설정을 저장하는 요청 하나를 기다리는 상한(ms) — 넘으면 끊고 다시 시도하게 한다 */
   RSI_COLLECTION_SAVE_TIMEOUT_MS: envNum(process.env.NEXT_PUBLIC_RSI_COLLECTION_SAVE_TIMEOUT_MS, 10_000),
   /** WebSocket 재연결 backoff 기본값(ms) — 실제 지연 = base * 2^attempt (MAX 상한) */
@@ -49,6 +56,8 @@ export const CLIENT_TIMING = {
   AUTH_SYNC_RETRY_MAX_MS: envNum(process.env.NEXT_PUBLIC_AUTH_SYNC_RETRY_MAX_MS, 10_000),
   /** 위 재시도 최대 횟수 — 기본값이면 약 1분 동안 다시 묻는다 */
   AUTH_SYNC_RETRY_LIMIT: envNum(process.env.NEXT_PUBLIC_AUTH_SYNC_RETRY_LIMIT, 9),
+  /** 요청이 많아(429) 서버가 다시 물을 때를 알려 주면 그만큼 기다린다. 그 상한(ms) — 서버가 세는 창(`RL_AUTH.windowMs`, 15분)과 같다 */
+  AUTH_SYNC_BUSY_MAX_MS: envNum(process.env.NEXT_PUBLIC_AUTH_SYNC_BUSY_MAX_MS, 15 * 60_000),
   /** 로그인 확인의 답을 이만큼(ms) 기다려도 없으면 우선 손님으로 목록을 채운다 — 늦은 답은 오는 대로 반영한다. 0 이면 끝까지 기다린다 */
   AUTH_SYNC_WAIT_MS: envNumOrOff(process.env.NEXT_PUBLIC_AUTH_SYNC_WAIT_MS, 5000),
   /** WebSocket 재연결 backoff 상한(ms) */

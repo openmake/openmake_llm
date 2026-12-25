@@ -59,6 +59,39 @@ describe('runSubagent — 종료 사유 전달', () => {
         expect(failed.onExit.mock.calls).toEqual([['error']]);
     });
 
+    describe('답을 받다가 끊겼을 때', () => {
+        const cut = { content: '받은 데까지', aborted: true, metrics: {} };
+        /** 하위 목표가 길어 한 번 끊기면 위임당 상한을 넘는다 */
+        const huge = { subgoal: '가'.repeat(AGENT_TASK_LIMITS.SUBAGENT_MAX_TOKENS * 2) };
+
+        it('그것으로 토큰 상한을 넘겼으면 tokens 로 끝내고 받은 데까지를 돌려준다', async () => {
+            const { out, onExit } = run(jest.fn().mockResolvedValue(cut), huge);
+            expect(await out).toContain('토큰 상한 도달');
+            expect(await out).toContain('받은 데까지');
+            expect(onExit.mock.calls).toEqual([['tokens']]);
+        });
+
+        it('부모의 남은 예산을 다 썼어도 tokens', async () => {
+            let left = 10;
+            const { out, onExit } = run(jest.fn().mockResolvedValue(cut), { onTokens: (n: number) => { left -= n; }, remainingTokens: () => left });
+            await out;
+            expect(onExit.mock.calls).toEqual([['tokens']]);
+        });
+
+        it('상한 안이면 종전대로 error', async () => {
+            const { out, onExit } = run(jest.fn().mockResolvedValue(cut));
+            expect(await out).toMatch(/^Error: /);
+            expect(onExit.mock.calls).toEqual([['error']]);
+        });
+
+        it('상위 작업이 멈춰서 끊겼으면 상한을 넘겼어도 error — 끝난 결과로 남기지 않는다', async () => {
+            const parent = new AbortController();
+            const { out, onExit } = run(jest.fn(async () => { parent.abort(); return cut; }), { ...huge, signal: parent.signal });
+            expect(await out).toMatch(/^Error: /);
+            expect(onExit.mock.calls).toEqual([['error']]);
+        });
+    });
+
     it('상위 작업이 이미 중단됐으면 error', async () => {
         const ac = new AbortController();
         ac.abort();

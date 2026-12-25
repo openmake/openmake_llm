@@ -112,7 +112,7 @@ export function getRequestIP(req: Request): string {
  * 위조 토큰은 JWT_SECRET 없이 통과 불가하므로 "더 높은 한도 부여" 목적엔 안전하며, 만료/무효
  * 토큰은 null → IP 기준으로 폴백한다(기존 동작 유지). 실제 인증 강제는 라우트별 미들웨어가 담당.
  */
-async function resolveLimiterIdentity(req: Request): Promise<{ userId: string; role: string } | null> {
+export async function resolveLimiterIdentity(req: Request): Promise<{ userId: string; role: string } | null> {
     const user = req.user as { userId?: unknown; id?: unknown; role?: unknown } | undefined;
     if (user) {
         const uid = user.userId ?? user.id;
@@ -351,6 +351,14 @@ export function createAdvancedRateLimiter(options: AdvancedRateLimiterOptions, r
 // ================================================
 
 /**
+ * 읽기 규칙 — 규칙이 없으면 경로마다의 몫이 ipLimit 로 떨어져, 로그인 사용자가 한 경로만 읽으면 userLimit 을 쓰지 못한다. 둘 중 큰 값이라 경로의 몫이
+ * 액터 예산보다 먼저 막지 않는다. 익명과 API 키는 액터 예산이 ipLimit 이라 그대로다. 쓰기는 경로마다 ipLimit(또는 제 규칙)를 지킨다.
+ */
+function readsUpToUserLimit(cfg: { ipLimit: number; userLimit: number }): EndpointRule {
+    return { path: /^(?:GET|HEAD):/, limit: Math.max(cfg.ipLimit, cfg.userLimit) };
+}
+
+/**
  * 일반 API 레이트 리미터
  */
 export const generalLimiter = createAdvancedRateLimiter({
@@ -363,9 +371,7 @@ export const generalLimiter = createAdvancedRateLimiter({
         { path: /^POST:\/api\/chat\/stream(?:\/|$)/, limit: RL_GENERAL.chatStreamLimit },
         { path: /^POST:\/api\/research(?:\/|$)/, limit: RL_GENERAL.researchLimit },
         { path: /^POST:\/api\/documents\/upload(?:\/|$)/, limit: RL_GENERAL.uploadLimit },
-        // 읽기 — 규칙이 없으면 경로마다의 몫이 ipLimit 로 떨어져, 로그인 사용자가 한 경로만 읽으면 userLimit 을 쓰지 못한다. 둘 중 큰 값이라 경로의 몫이
-        // 액터 예산보다 먼저 막지 않는다. 익명과 API 키는 액터 예산이 ipLimit 이라 그대로다. 쓰기는 경로마다 ipLimit 를 지킨다.
-        { path: /^(?:GET|HEAD):/, limit: Math.max(RL_GENERAL.ipLimit, RL_GENERAL.userLimit) },
+        readsUpToUserLimit(RL_GENERAL),
     ],
     message: '요청이 너무 많습니다. 잠시 후 다시 시도하세요.',
 });
@@ -378,7 +384,6 @@ export const authLimiter = createAdvancedRateLimiter({
     windowMs: RL_AUTH.windowMs,
     ipLimit: RL_AUTH.ipLimit,
     endpointRules: [
-        { path: /^GET:\/api\/auth\/me(?:\/|$)/, limit: RL_AUTH.meLimit },
         { path: /^GET:\/api\/auth\/providers(?:\/|$)/, limit: RL_AUTH.providersLimit },
         { path: /^POST:\/api\/auth\/login(?:\/|$)/, limit: RL_AUTH.loginLimit },
         { path: /^POST:\/api\/auth\/register(?:\/|$)/, limit: RL_AUTH.registerLimit },
@@ -488,6 +493,7 @@ export const memoryLimiter = createAdvancedRateLimiter({
     endpointRules: [
         { path: /^POST:.*\/memory(?:\/|$)/, limit: RL_MEMORY.createLimit },
         { path: /^DELETE:.*\/memory(?:\/|$)/, limit: RL_MEMORY.deleteLimit },
+        readsUpToUserLimit(RL_MEMORY),
     ],
     message: '메모리 요청이 너무 많습니다. 잠시 후 다시 시도하세요.',
 });
@@ -503,6 +509,7 @@ export const mcpLimiter = createAdvancedRateLimiter({
     endpointRules: [
         { path: /^POST:.*\/mcp(?:\/|$)/, limit: RL_MCP.mcpLimit },
         { path: /^POST:.*\/mcp\/tools\/call(?:\/|$)/, limit: RL_MCP.toolCallLimit },
+        readsUpToUserLimit(RL_MCP),
     ],
     message: 'MCP 요청이 너무 많습니다. 잠시 후 다시 시도하세요.',
 });

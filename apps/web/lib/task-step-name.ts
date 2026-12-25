@@ -44,7 +44,7 @@ export function useTaskStepName(): (type: string | undefined) => string {
   const t = useTranslations("agentTasks");
   return useCallback((type: string | undefined) => {
     const named = NAMED_TASK_STEPS.find((name) => name === type);
-    return named ? t(`stepNames.${named}`) : type ?? t("stepUnnamed");
+    return named ? t(`stepNames.${named}`) : type || t("stepUnnamed");
   }, [t]);
 }
 

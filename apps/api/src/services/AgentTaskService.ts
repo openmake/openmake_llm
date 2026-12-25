@@ -427,9 +427,9 @@ export class AgentTaskService {
                     roleState, conversation, tools: withMemorySaveExposure(effectiveTools, conversation), signal,
                     taskId, userId: String(userId), turn, plan: taskRuntime?.getPlanSnapshot(), // 미완 단계 → 도구 필수(외부 하네스 P1)
                     totalTimeoutMs, elapsedActiveMs: Date.now() - startedAt - pausedMs,
-                    finalTurn: !!finalTurnReason, onNote: addNote, onLostTokens: (n) => { totalTokens += n; return afterLostTokens(budgetTokens(), !!finalTurnReason); },
+                    finalTurn: !!finalTurnReason, onNote: addNote, onLostTokens: (n) => { totalTokens += n; return afterLostTokens(budgetTokens(), !!finalTurnReason, gateFlags, n); },
                 }), switchCtx, turn - 1).catch((e) => e instanceof TurnFinalizeNeeded ? null : parkForModelOutage(e, { taskId, signal, update, failOnModelOutage: input.failOnModelOutage })); // 모델 서버가 끝내 응답하지 않으면 실패 대신 주차(model-wait) — 재실행이 붙은 예약 처음 실행만 실패
-                if (!called) { turn--; continue; } // 끊긴 시도로 토큰이 마무리 기준에 닿았다 — 같은 턴을 마무리 턴으로 다시 연다(위의 관문이 도구를 막는다)
+                if (!called) { turn--; continue; } // 끊긴 시도로 토큰이 마무리 기준에 닿았다 — 같은 턴을 다시 연다(위의 관문이 도구를 막거나, 여유가 있으면 산출 안내부터 한다)
                 const { result, callSignal } = called;
                 this.client = roleState.client;
                 totalTokens += (result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0);

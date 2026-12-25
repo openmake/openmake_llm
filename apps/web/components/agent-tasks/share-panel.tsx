@@ -21,6 +21,7 @@ import { useTaskStepName } from "@/lib/task-step-name";
 
 export function SharePanel({ taskId }: { taskId: string }) {
   const t = useTranslations("agentTasks.share");
+  const tTask = useTranslations("agentTasks");
   const errorText = useErrorText();
   const stepName = useTaskStepName();
   const [open, setOpen] = useState(false);
@@ -192,7 +193,7 @@ export function SharePanel({ taskId }: { taskId: string }) {
                 {preview.artifacts.map((a) => (
                   <p key={a.id || a.title} className="text-fg-2">
                     <span className="text-faint">{t("artifactLabel")} </span>{a.title}
-                    <span className="text-faint"> ({a.kind}{a.body ? `, ${a.body.length}자` : `, ${t("bodyOmitted")}`})</span>
+                    <span className="text-faint"> ({a.kind}{a.body ? `, ${tTask("artifactSize", { chars: a.body.length })}` : `, ${t("bodyOmitted")}`})</span>
                   </p>
                 ))}
                 {preview.diffs.length > 0 && <p className="text-muted">{t("diffIncluded", { n: preview.diffs.length })}</p>}
