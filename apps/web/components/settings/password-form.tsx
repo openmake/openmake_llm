@@ -10,6 +10,7 @@ import { FieldRow } from "@/components/settings/field-row";
 import { LINKED_LOGINS_KEY } from "@/components/settings/linked-logins";
 import { Button, Input } from "@/components/ui/primitives";
 import { ApiClient, ApiError } from "@/lib/api-client";
+import { useRequestErrorText } from "@/lib/error-text";
 import { loginHref } from "@/lib/login-return";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +40,7 @@ const REFUSALS: Record<string, { options: PasswordOptions; message: "verifyExpir
  */
 export function PasswordForm() {
   const t = useTranslations("settings");
+  const errorText = useRequestErrorText();
   const queryClient = useQueryClient();
   const { data: options, isPending } = useQuery({
     queryKey: OPTIONS_KEY,
@@ -86,7 +88,7 @@ export function PasswordForm() {
       const code = err instanceof ApiError ? (err.body as { error?: { code?: string } } | null)?.error?.code : undefined;
       const refusal = code ? REFUSALS[code] : undefined;
       if (refusal) queryClient.setQueryData<PasswordOptions>(OPTIONS_KEY, refusal.options);
-      const text = refusal ? t(`password.${refusal.message}`) : err instanceof ApiError ? err.message : t("password.changeFailed");
+      const text = refusal ? t(`password.${refusal.message}`) : errorText(err, t("password.changeFailed"));
       setMessage({ text, ok: false });
     } finally {
       setSaving(false);

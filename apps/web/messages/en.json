@@ -325,7 +325,8 @@
       "failed": "Couldn't change this. Try again in a moment.",
       "readNotice": "Read full notice",
       "noticeUnseen": "Your signals are not collected yet because you haven't confirmed the notice."
-    }
+    },
+    "pushNotConfigured": "Push notifications can't be turned on because the server has no notification key."
   },
   "apiAccess": {
     "title": "OpenMake API keys",
@@ -2450,7 +2451,8 @@
       "close": "Close",
       "loadError": "Could not load the settings",
       "saveError": "Could not save"
-    }
+    },
+    "idHint": "Must start with \"mcp-\" and use only lowercase letters, numbers, and hyphens"
   },
   "providerKeys": {
     "validate": "Verify",
@@ -2595,6 +2597,12 @@
       "unavailable": "Unavailable",
       "uncataloged": "Not in catalog",
       "external": "External"
+    },
+    "failure": {
+      "timeout": "The gateway didn't respond in time.",
+      "http_error": "The gateway returned an error ({status}).",
+      "bad_response": "The gateway's response couldn't be read.",
+      "unreachable": "Couldn't connect to the gateway."
     }
   },
   "adminSystemSettings": {
@@ -3625,7 +3633,8 @@
     "artifactMarkupOmitted": "HTML/SVG outputs are not included — a shared page shows text only.",
     "artifactUnavailable": "The body could not be read.",
     "openArtifact": "Open",
-    "artifactViewerOnly": "The body opens in an isolated viewer — press Open."
+    "artifactViewerOnly": "The body opens in an isolated viewer — press Open.",
+    "tabTitle": "Shared task"
   },
   "adminOrganizations": {
     "title": "Organizations",
@@ -3968,7 +3977,8 @@
       "failed": "runtime failed",
       "stopping": "stopping",
       "stopped": "stopped"
-    }
+    },
+    "restartNote": "Runtimes that support pausing and resuming follow the switch right away. Other runtime registrations (tools, skill injection, chat modes) take effect after a server restart. Route access and entitlements apply immediately."
   },
   "adminExtensions": {
     "orgOwner": "Organization-owned",
@@ -4222,7 +4232,6 @@
     "loading": "Loading model assignments…",
     "loadError": "Failed to load model assignments.",
     "saveFailed": "Failed to save the model assignment.",
-    "kindMismatch": "This kind of model doesn't fit this slot. Choose another one from the list.",
     "saving": "Saving…",
     "checkingModel": "Checking that the model responds…",
     "empty": "No assignable slots.",
@@ -4425,7 +4434,8 @@
     "deniedHint": "The link may have expired, be outside its visibility, or require signing in.",
     "login": "Sign in",
     "snapshotNote": "Conversation as of {date} — this page does not change when the original conversation continues.",
-    "scope": "Visibility: {scope}"
+    "scope": "Visibility: {scope}",
+    "tabTitle": "Shared conversation"
   },
   "marketVerdicts": {
     "verdict": {
@@ -5460,5 +5470,78 @@
     "close": "Close",
     "outdated": "The notice has changed. Reload the page and read it again.",
     "failed": "Couldn't save. Try again in a moment."
+  },
+  "serverErrors": {
+    "someProvider": "this provider",
+    "codes": {
+      "CAPABILITY_UNASSIGNED": "No model is assigned. Assign one in Settings.",
+      "CAPABILITY_DISABLED": "An administrator turned off this feature on this server. Assigning a model won't turn it on.",
+      "CAPABILITY_PROVIDER_UNKNOWN": "The server doesn't recognize this provider or can't read the model ID.",
+      "CAPABILITY_PROVIDER_NOT_GATEWAY": "{oauth, select, yes {{provider} is connected by sign-in, so it can't be used here. Register an API key to use it.} other {This server can't call models from {provider}.}}",
+      "CAPABILITY_KEY_MISSING": "{owner, select, server {The server has no shared key for {provider}. An administrator needs to add one.} other {No API key is registered for {provider}. Add one in Settings.}}",
+      "CAPABILITY_KEY_INACTIVE": "{owner, select, server {The server's shared key for {provider} is turned off. An administrator needs to turn it on.} other {Your API key for {provider} is turned off. Turn it on in Settings.}}",
+      "CAPABILITY_KEY_BUDGET": "The server's shared key for {provider} has reached its daily or monthly token limit.",
+      "CAPABILITY_LOOKUP_FAILED": "Couldn't read the model assignment. Try again shortly.",
+      "CAPABILITY_UNSUPPORTED": "This model can't be used for this slot.",
+      "CAPABILITY_CUSTOM_ENDPOINT": "{owner, select, server {The server's shared key for {provider} uses a custom address, so it can't be used here. An administrator needs to restore the default address.} other {Your key for {provider} uses a custom address, so it can't be used here. Restore the default address or choose another model.}}",
+      "MODEL_ID_INVALID": "The model ID is empty or invalid.",
+      "MODEL_NOT_SERVED": "The server doesn't have this model.",
+      "MODEL_TIMEOUT": "The model didn't respond {seconds, plural, =0 {in time} one {within # second} other {within # seconds}}, so it wasn't assigned. Try again shortly or choose another model.",
+      "MODEL_CALL_FAILED": "The model can't be used with this API key. Server note: {message}",
+      "TOOLS_UNSUPPORTED": "This slot needs tools, but the model can't use tools with this key.",
+      "UNKNOWN_SLOT": "The server doesn't recognize this slot.",
+      "SLOT_NOT_ASSIGNABLE": "Models can't be assigned to this slot.",
+      "ACCOUNT_INACTIVE": "This account is deactivated.",
+      "ADDON_DISABLED": "The add-on for this feature is turned off.",
+      "ADDON_FAILED": "The add-on for this feature isn't ready on the server. Contact an administrator.",
+      "ADDON_NOT_ENTITLED": "You don't have access to this feature. Contact an administrator.",
+      "ADDON_STATE_UNKNOWN": "The state of this feature can't be checked right now. Try again shortly.",
+      "FEATURE_DISABLED": "This feature is turned off.",
+      "FEATURE_ADMIN_ONLY": "Only administrators can use this right now.",
+      "EXEC_DISABLED": "Running code is turned off on this server.",
+      "DOCKER_NOT_FOUND": "The server has no runtime for this. Contact an administrator.",
+      "FOLDER_NOT_FOUND": "The folder wasn't found. It may have been deleted.",
+      "EXTENSION_REQUIRED": "Your organization requires this extension, so it can't be removed. Contact your organization's administrator.",
+      "CATALOG_NOT_FOUND": "The catalog wasn't found.",
+      "MCP_CATALOG_INVALID": "The catalog entry isn't valid. Server note: {message}",
+      "MCP_CATALOG_UNAVAILABLE": "The MCP runtime is turned off, so this can't be added to the catalog.",
+      "REGISTRY_ENTRY_NOT_FOUND": "The entry isn't in the registry.",
+      "REGISTRY_SYNC_DISABLED": "Registry sync is turned off.",
+      "MCP_CONNECT_FAILED": "Couldn't connect to the MCP server. Server note: {message}",
+      "MCP_SERVER_DISABLED": "This server is turned off. Turn it on, then connect.",
+      "PERMISSION_DENIED": "The extension doesn't have network permission. Check its permissions on the Extensions page.",
+      "DUPLICATE_DOCUMENT": "A document with the same content already exists.",
+      "DOCUMENT_LIMIT_EXCEEDED": "This project has reached its document limit.",
+      "MEMORY_LIMIT_EXCEEDED": "This project has reached its memory limit.",
+      "SPACE_LIMIT_EXCEEDED": "You've reached the project limit.",
+      "FAILED_VALIDATION": "The file type isn't supported, or the contents don't match the type.",
+      "NOT_RETRYABLE": "Only failed documents can be retried.",
+      "JOB_NOT_CANCELLABLE": "This job has already finished, so it can't be canceled.",
+      "REINDEX_IN_PROGRESS": "Reindexing is already in progress.",
+      "REINDEX_NOT_NEEDED": "This project is already indexed with the current model.",
+      "AUTHENTICATION_ERROR": "You need to sign in.",
+      "VERSION_CONFLICT": "This was changed somewhere else. Reload it.",
+      "DRAFT_LIMIT_EXCEEDED": "Too many drafts are waiting for review. Approve or delete some, then try again.",
+      "LLM_PARSE_FAIL": "The model's answer couldn't be read. Try again.",
+      "REQUEST_FAILED": "The server couldn't handle the request ({status}).{retry, select, yes { Try again shortly.} other {}}",
+      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {The model you chose is for {kind}. }}{accepts, select, none {This kind of model doesn't fit this slot.} other {This slot only accepts models for {accepts}.}} Choose another one from the list."
+    },
+    "modelKinds": {
+      "chat": "chat",
+      "embedding": "embeddings",
+      "capability": "specific features"
+    }
+  },
+  "providerNames": {
+    "chatgpt": "ChatGPT (subscription sign-in)"
+  },
+  "toolResources": {
+    "count": "{count, plural, one {# resource} other {# resources}}"
+  },
+  "modelUnavailable": {
+    "disabled": "Turned off by an administrator",
+    "license": "Blocked by its license",
+    "not_served": "Not on the server",
+    "unreachable": "Not responding"
   }
 }

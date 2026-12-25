@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ArrowRight, LoaderCircle, CheckCircle2 } from "lucide-react";
 import Image from "next/image";
-import { ApiClient, ApiError } from "@/lib/api-client";
+import { ApiClient } from "@/lib/api-client";
+import { useRequestErrorText } from "@/lib/error-text";
 import { Button } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
 
@@ -23,6 +24,7 @@ const inputCls =
  */
 export default function SetupPage() {
   const t = useTranslations("setup");
+  const errorText = useRequestErrorText();
   const router = useRouter();
   const [checking, setChecking] = useState(true);
   const [email, setEmail] = useState("");
@@ -67,7 +69,7 @@ export default function SetupPage() {
       });
       setDone(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t("failed"));
+      setError(errorText(err, t("failed")));
     } finally {
       setLoading(false);
     }

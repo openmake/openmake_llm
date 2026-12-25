@@ -5,13 +5,17 @@
  * 화면에 보이는 것은 게시 시점 스냅샷이며, 이후 작업을 이어해도 바뀌지 않는다.
  */
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { SharedTaskViewer } from "./viewer";
 
-export const metadata: Metadata = {
-  title: "공유된 작업 · OpenMake.Ai",
-  // 검색엔진 색인 제외 — 링크를 아는 사람만 보는 것이 이 기능의 전제다.
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("sharedTask");
+  return {
+    title: `${t("tabTitle")} · OpenMake.Ai`,
+    // 검색엔진 색인 제외 — 링크를 아는 사람만 보는 것이 이 기능의 전제다.
+    robots: { index: false, follow: false },
+  };
+}
 
 export default async function SharedTaskPage({
   params,

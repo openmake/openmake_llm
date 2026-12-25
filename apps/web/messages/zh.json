@@ -325,7 +325,8 @@
       "failed": "未能更改，请稍后重试。",
       "readNotice": "查看通知全文",
       "noticeUnseen": "您尚未确认通知，因此目前不收集您的信号。"
-    }
+    },
+    "pushNotConfigured": "服务器没有通知密钥，无法开启推送通知。"
   },
   "apiAccess": {
     "title": "OpenMake API 密钥",
@@ -2450,7 +2451,8 @@
       "close": "关闭",
       "loadError": "无法加载设置",
       "saveError": "无法保存"
-    }
+    },
+    "idHint": "须以“mcp-”开头，只能使用小写字母、数字和连字符"
   },
   "providerKeys": {
     "validate": "验证",
@@ -2595,6 +2597,12 @@
       "unavailable": "不可用",
       "uncataloged": "不在目录中",
       "external": "外部"
+    },
+    "failure": {
+      "timeout": "网关未及时响应。",
+      "http_error": "网关返回了错误（{status}）。",
+      "bad_response": "无法读取网关的响应。",
+      "unreachable": "无法连接网关。"
     }
   },
   "adminSystemSettings": {
@@ -3625,7 +3633,8 @@
     "artifactMarkupOmitted": "HTML/SVG 产出物不包含正文 — 共享页面只显示文本。",
     "artifactUnavailable": "无法读取正文。",
     "openArtifact": "打开",
-    "artifactViewerOnly": "正文在隔离查看器中打开 — 请点击\"打开\"。"
+    "artifactViewerOnly": "正文在隔离查看器中打开 — 请点击\"打开\"。",
+    "tabTitle": "共享的任务"
   },
   "adminOrganizations": {
     "title": "组织管理",
@@ -3968,7 +3977,8 @@
       "failed": "运行时失败",
       "stopping": "正在停止",
       "stopped": "已停止"
-    }
+    },
+    "restartNote": "支持暂停和恢复的运行时会立即随开关生效。其他运行时注册（工具、技能注入、聊天模式）需重启服务器后生效。路由访问和使用权限立即生效。"
   },
   "adminExtensions": {
     "orgOwner": "组织所有",
@@ -4222,7 +4232,6 @@
     "loading": "正在加载模型分配…",
     "loadError": "无法加载模型分配。",
     "saveFailed": "保存模型分配失败。",
-    "kindMismatch": "此类模型不适用于该插槽。请从列表中选择其他模型。",
     "saving": "正在保存…",
     "checkingModel": "正在确认模型是否响应…",
     "empty": "没有可分配的插槽。",
@@ -4425,7 +4434,8 @@
     "deniedHint": "链接可能已过期、超出公开范围或需要登录。",
     "login": "登录",
     "snapshotNote": "截至 {date} 的对话 — 原对话继续进行时此页面不会改变。",
-    "scope": "公开范围：{scope}"
+    "scope": "公开范围：{scope}",
+    "tabTitle": "共享的对话"
   },
   "marketVerdicts": {
     "verdict": {
@@ -5460,5 +5470,78 @@
     "close": "关闭",
     "outdated": "通知内容已更新。请刷新页面后重新阅读。",
     "failed": "保存失败。请稍后重试。"
+  },
+  "serverErrors": {
+    "someProvider": "此提供商",
+    "codes": {
+      "CAPABILITY_UNASSIGNED": "尚未分配模型。请在设置中分配。",
+      "CAPABILITY_DISABLED": "管理员已在此服务器上关闭该功能。即使分配模型也无法使用。",
+      "CAPABILITY_PROVIDER_UNKNOWN": "服务器无法识别该提供商，或无法读取模型 ID。",
+      "CAPABILITY_PROVIDER_NOT_GATEWAY": "{oauth, select, yes {{provider} 是通过登录连接的，无法在此使用。注册 API 密钥后即可使用。} other {此服务器无法调用 {provider} 的模型。}}",
+      "CAPABILITY_KEY_MISSING": "{owner, select, server {服务器没有 {provider} 的共用密钥，需要管理员添加。} other {尚未注册 {provider} 的 API 密钥。请在设置中添加。}}",
+      "CAPABILITY_KEY_INACTIVE": "{owner, select, server {服务器的 {provider} 共用密钥已关闭，需要管理员开启。} other {您的 {provider} API 密钥已关闭。请在设置中开启。}}",
+      "CAPABILITY_KEY_BUDGET": "服务器的 {provider} 共用密钥已达到每日或每月的令牌上限。",
+      "CAPABILITY_LOOKUP_FAILED": "无法读取模型分配。请稍后重试。",
+      "CAPABILITY_UNSUPPORTED": "该模型不能用于此处。",
+      "CAPABILITY_CUSTOM_ENDPOINT": "{owner, select, server {服务器的 {provider} 共用密钥使用了自定义地址，无法在此使用，需要管理员恢复默认地址。} other {您的 {provider} 密钥使用了自定义地址，无法在此使用。请恢复默认地址或选择其他模型。}}",
+      "MODEL_ID_INVALID": "模型 ID 为空或无效。",
+      "MODEL_NOT_SERVED": "服务器上没有该模型。",
+      "MODEL_TIMEOUT": "模型未{seconds, plural, =0 {及时} other {在 # 秒内}}响应，因此未分配。请稍后重试或选择其他模型。",
+      "MODEL_CALL_FAILED": "无法使用此 API 密钥调用该模型。服务器说明：{message}",
+      "TOOLS_UNSUPPORTED": "此处需要工具，但使用该密钥时模型无法使用工具。",
+      "UNKNOWN_SLOT": "服务器无法识别该分配位置。",
+      "SLOT_NOT_ASSIGNABLE": "此处无法分配模型。",
+      "ACCOUNT_INACTIVE": "此账户已停用。",
+      "ADDON_DISABLED": "此功能的插件已关闭。",
+      "ADDON_FAILED": "此功能的插件在服务器上尚未就绪。请联系管理员。",
+      "ADDON_NOT_ENTITLED": "您无权使用此功能。请联系管理员。",
+      "ADDON_STATE_UNKNOWN": "暂时无法确认此功能的状态。请稍后重试。",
+      "FEATURE_DISABLED": "此功能已关闭。",
+      "FEATURE_ADMIN_ONLY": "目前仅管理员可以使用。",
+      "EXEC_DISABLED": "此服务器已关闭代码执行。",
+      "DOCKER_NOT_FOUND": "服务器没有运行环境。请联系管理员。",
+      "FOLDER_NOT_FOUND": "找不到文件夹，可能已被删除。",
+      "EXTENSION_REQUIRED": "这是组织强制部署的扩展，无法删除。请联系组织管理员。",
+      "CATALOG_NOT_FOUND": "找不到目录。",
+      "MCP_CATALOG_INVALID": "目录内容无效。服务器说明：{message}",
+      "MCP_CATALOG_UNAVAILABLE": "MCP 运行时已关闭，无法添加到目录。",
+      "REGISTRY_ENTRY_NOT_FOUND": "注册表中没有此条目。",
+      "REGISTRY_SYNC_DISABLED": "注册表同步已关闭。",
+      "MCP_CONNECT_FAILED": "无法连接 MCP 服务器。服务器说明：{message}",
+      "MCP_SERVER_DISABLED": "此服务器已关闭。请先开启再连接。",
+      "PERMISSION_DENIED": "扩展没有网络权限，无法使用。请在扩展页面检查权限。",
+      "DUPLICATE_DOCUMENT": "已存在内容相同的文档。",
+      "DOCUMENT_LIMIT_EXCEEDED": "已超出项目的文档数量上限。",
+      "MEMORY_LIMIT_EXCEEDED": "已超出项目的记忆数量上限。",
+      "SPACE_LIMIT_EXCEEDED": "已超出可创建的项目数量上限。",
+      "FAILED_VALIDATION": "不支持该文件类型，或文件内容与类型不符。",
+      "NOT_RETRYABLE": "只能重试处理失败的文档。",
+      "JOB_NOT_CANCELLABLE": "该任务已结束，无法取消。",
+      "REINDEX_IN_PROGRESS": "正在重新建立索引。",
+      "REINDEX_NOT_NEEDED": "已使用当前模型建立索引。",
+      "AUTHENTICATION_ERROR": "需要登录。",
+      "VERSION_CONFLICT": "内容已在其他地方更改。请重新加载。",
+      "DRAFT_LIMIT_EXCEEDED": "待审核的草稿过多。请先批准或删除一些，然后重试。",
+      "LLM_PARSE_FAIL": "无法读取模型的回答。请重试。",
+      "REQUEST_FAILED": "服务器未能处理请求（{status}）。{retry, select, yes {请稍后重试。} other {}}",
+      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {所选模型是{kind}。}}{accepts, select, none {此类模型不适用于该插槽。} other {该插槽只能使用{accepts}。}}请从列表中选择其他模型。"
+    },
+    "modelKinds": {
+      "chat": "聊天模型",
+      "embedding": "嵌入模型",
+      "capability": "专用功能模型"
+    }
+  },
+  "providerNames": {
+    "chatgpt": "ChatGPT（订阅登录）"
+  },
+  "toolResources": {
+    "count": "{count} 个资源"
+  },
+  "modelUnavailable": {
+    "disabled": "管理员已关闭",
+    "license": "受许可证限制",
+    "not_served": "服务器上没有",
+    "unreachable": "没有响应"
   }
 }

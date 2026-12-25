@@ -5,12 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ArrowRight, LoaderCircle } from "lucide-react";
-import { ApiClient, ApiError } from "@/lib/api-client";
+import { ApiClient } from "@/lib/api-client";
 import { gaEvent, GA_EVENTS } from "@/lib/analytics";
+import { useRequestErrorText } from "@/lib/error-text";
 import { Button } from "@/components/ui/primitives";
 
 export default function RegisterPage() {
   const t = useTranslations("auth.register");
+  const errorText = useRequestErrorText();
   const router = useRouter();
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
@@ -40,7 +42,7 @@ export default function RegisterPage() {
       gaEvent(GA_EVENTS.signUp, { method: "password" });
       router.push("/login");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t("registerFailed"));
+      setError(errorText(err, t("registerFailed")));
     } finally {
       setLoading(false);
     }

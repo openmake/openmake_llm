@@ -325,7 +325,8 @@
       "failed": "바꾸지 못했습니다. 잠시 뒤 다시 시도하세요.",
       "readNotice": "고지 전문 보기",
       "noticeUnseen": "아직 고지를 확인하지 않아 신호를 모으지 않습니다."
-    }
+    },
+    "pushNotConfigured": "이 서버에 알림 키가 없어 푸시 알림을 켤 수 없어요."
   },
   "apiAccess": {
     "title": "OpenMake API 키",
@@ -2450,7 +2451,8 @@
       "close": "닫기",
       "loadError": "설정을 불러오지 못했어요",
       "saveError": "저장하지 못했어요"
-    }
+    },
+    "idHint": "\"mcp-\"로 시작하고 영어 소문자, 숫자, 하이픈만 쓸 수 있어요"
   },
   "providerKeys": {
     "validate": "검증",
@@ -2595,6 +2597,12 @@
       "unavailable": "불가",
       "uncataloged": "카탈로그 밖",
       "external": "외부"
+    },
+    "failure": {
+      "timeout": "게이트웨이가 제때 답하지 않았어요.",
+      "http_error": "게이트웨이가 오류로 답했어요({status}).",
+      "bad_response": "게이트웨이의 답을 읽을 수 없어요.",
+      "unreachable": "게이트웨이에 연결하지 못했어요."
     }
   },
   "adminSystemSettings": {
@@ -3625,7 +3633,8 @@
     "artifactMarkupOmitted": "HTML·SVG 산출물은 본문을 담지 않아요 — 공유 문서는 텍스트만 보여 줘요.",
     "artifactUnavailable": "본문을 읽을 수 없어요.",
     "openArtifact": "열기",
-    "artifactViewerOnly": "본문은 격리된 뷰어에서 열려요 — [열기] 를 누르세요."
+    "artifactViewerOnly": "본문은 격리된 뷰어에서 열려요 — [열기] 를 누르세요.",
+    "tabTitle": "공유된 작업"
   },
   "adminOrganizations": {
     "title": "조직 관리",
@@ -3968,7 +3977,8 @@
       "failed": "런타임 실패",
       "stopping": "정지 중",
       "stopped": "정지됨"
-    }
+    },
+    "restartNote": "정지·재개를 지원하는 런타임은 켜고 끄면 바로 반영돼요. 그 밖의 런타임 등록(도구·스킬 주입·채팅 모드)은 서버를 재시작해야 반영돼요. 화면·API의 노출과 사용권은 바로 적용돼요."
   },
   "adminExtensions": {
     "orgOwner": "조직 소유",
@@ -4222,7 +4232,6 @@
     "loading": "모델 배정 불러오는 중…",
     "loadError": "모델 배정을 불러오지 못했어요.",
     "saveFailed": "모델 배정 저장에 실패했어요.",
-    "kindMismatch": "이 자리에 맞지 않는 종류의 모델이에요. 목록에서 다른 모델을 고르세요.",
     "saving": "저장하는 중…",
     "checkingModel": "모델이 응답하는지 확인하는 중…",
     "empty": "배정 가능한 슬롯이 없어요.",
@@ -4425,7 +4434,8 @@
     "deniedHint": "링크가 만료됐거나 공개 범위 밖이거나 로그인이 필요할 수 있어요.",
     "login": "로그인",
     "snapshotNote": "{date} 시점의 대화예요 — 원본 대화가 이어져도 이 화면은 바뀌지 않아요.",
-    "scope": "공개 범위: {scope}"
+    "scope": "공개 범위: {scope}",
+    "tabTitle": "공유된 대화"
   },
   "marketVerdicts": {
     "verdict": {
@@ -5460,5 +5470,78 @@
     "close": "닫기",
     "outdated": "고지가 새로 바뀌었습니다. 화면을 새로 고쳐 다시 읽어 주세요.",
     "failed": "저장하지 못했습니다. 잠시 뒤 다시 시도하세요."
+  },
+  "serverErrors": {
+    "someProvider": "이 제공자",
+    "codes": {
+      "CAPABILITY_UNASSIGNED": "배정된 모델이 없어요. 설정에서 모델을 배정해 주세요.",
+      "CAPABILITY_DISABLED": "관리자가 이 서버에서 이 기능을 꺼 두었어요. 모델을 배정해도 쓸 수 없어요.",
+      "CAPABILITY_PROVIDER_UNKNOWN": "서버가 모르는 제공자이거나 모델 ID를 읽을 수 없어요.",
+      "CAPABILITY_PROVIDER_NOT_GATEWAY": "{oauth, select, yes {{provider}은(는) 로그인으로 연결돼 있어 여기에는 쓸 수 없어요. API 키로 등록하면 쓸 수 있어요.} other {이 서버에서는 {provider}의 모델을 부를 수 없어요.}}",
+      "CAPABILITY_KEY_MISSING": "{owner, select, server {서버에 {provider} 공용 키가 없어요. 관리자가 등록해야 해요.} other {{provider} API 키가 등록되어 있지 않아요. 설정에서 등록해 주세요.}}",
+      "CAPABILITY_KEY_INACTIVE": "{owner, select, server {서버의 {provider} 공용 키가 꺼져 있어요. 관리자가 켜야 해요.} other {{provider} API 키가 꺼져 있어요. 설정에서 켜 주세요.}}",
+      "CAPABILITY_KEY_BUDGET": "서버의 {provider} 공용 키가 하루 또는 한 달 토큰 상한에 닿았어요.",
+      "CAPABILITY_LOOKUP_FAILED": "모델 배정을 읽지 못했어요. 잠시 뒤 다시 시도해 주세요.",
+      "CAPABILITY_UNSUPPORTED": "이 모델은 이 자리에 쓸 수 없어요.",
+      "CAPABILITY_CUSTOM_ENDPOINT": "{owner, select, server {서버의 {provider} 공용 키가 사용자 지정 주소를 써서 여기에는 쓸 수 없어요. 관리자가 기본 주소로 바꿔야 해요.} other {{provider} 키가 사용자 지정 주소를 써서 여기에는 쓸 수 없어요. 기본 주소로 되돌리거나 다른 모델을 고르세요.}}",
+      "MODEL_ID_INVALID": "모델 ID가 비었거나 올바르지 않아요.",
+      "MODEL_NOT_SERVED": "서버에 없는 모델이에요.",
+      "MODEL_TIMEOUT": "모델이 {seconds, plural, =0 {제때} other {#초 안에}} 답하지 않아 배정하지 않았어요. 잠시 뒤 다시 시도하거나 다른 모델을 고르세요.",
+      "MODEL_CALL_FAILED": "이 API 키로는 모델을 쓸 수 없어요. 서버의 설명: {message}",
+      "TOOLS_UNSUPPORTED": "도구가 필요한 자리인데, 이 키로는 이 모델이 도구를 쓸 수 없어요.",
+      "UNKNOWN_SLOT": "서버가 모르는 배정 자리예요.",
+      "SLOT_NOT_ASSIGNABLE": "이 자리에는 모델을 배정할 수 없어요.",
+      "ACCOUNT_INACTIVE": "비활성화된 계정이에요.",
+      "ADDON_DISABLED": "이 기능의 add-on이 꺼져 있어요.",
+      "ADDON_FAILED": "이 기능의 add-on이 서버에서 준비되지 않았어요. 관리자에게 문의해 주세요.",
+      "ADDON_NOT_ENTITLED": "이 기능을 쓸 권한이 없어요. 관리자에게 문의해 주세요.",
+      "ADDON_STATE_UNKNOWN": "이 기능의 상태를 지금 확인할 수 없어요. 잠시 뒤 다시 시도해 주세요.",
+      "FEATURE_DISABLED": "이 기능은 꺼져 있어요.",
+      "FEATURE_ADMIN_ONLY": "지금은 관리자만 쓸 수 있어요.",
+      "EXEC_DISABLED": "이 서버에서는 코드를 실행할 수 없어요.",
+      "DOCKER_NOT_FOUND": "서버에 실행 환경이 없어요. 관리자에게 문의해 주세요.",
+      "FOLDER_NOT_FOUND": "폴더를 찾을 수 없어요. 이미 지웠을 수 있어요.",
+      "EXTENSION_REQUIRED": "조직이 필수로 배포한 확장이라 지울 수 없어요. 조직 관리자에게 문의해 주세요.",
+      "CATALOG_NOT_FOUND": "카탈로그를 찾을 수 없어요.",
+      "MCP_CATALOG_INVALID": "카탈로그에 넣을 내용이 올바르지 않아요. 서버의 설명: {message}",
+      "MCP_CATALOG_UNAVAILABLE": "MCP 런타임이 꺼져 있어 카탈로그에 올릴 수 없어요.",
+      "REGISTRY_ENTRY_NOT_FOUND": "레지스트리에 없는 항목이에요.",
+      "REGISTRY_SYNC_DISABLED": "레지스트리 동기화가 꺼져 있어요.",
+      "MCP_CONNECT_FAILED": "MCP 서버에 연결하지 못했어요. 서버의 설명: {message}",
+      "MCP_SERVER_DISABLED": "꺼 둔 서버예요. 켠 뒤 연결해 주세요.",
+      "PERMISSION_DENIED": "확장에 네트워크 권한이 없어 쓸 수 없어요. 확장 화면에서 권한을 확인해 주세요.",
+      "DUPLICATE_DOCUMENT": "같은 내용의 문서가 이미 있어요.",
+      "DOCUMENT_LIMIT_EXCEEDED": "프로젝트에 둘 수 있는 문서 수를 넘었어요.",
+      "MEMORY_LIMIT_EXCEEDED": "프로젝트에 둘 수 있는 메모리 수를 넘었어요.",
+      "SPACE_LIMIT_EXCEEDED": "만들 수 있는 프로젝트 수를 넘었어요.",
+      "FAILED_VALIDATION": "지원하지 않는 형식이거나, 파일 내용이 형식과 맞지 않아요.",
+      "NOT_RETRYABLE": "실패한 문서만 다시 시도할 수 있어요.",
+      "JOB_NOT_CANCELLABLE": "이미 끝난 작업이라 취소할 수 없어요.",
+      "REINDEX_IN_PROGRESS": "이미 다시 색인하는 중이에요.",
+      "REINDEX_NOT_NEEDED": "이미 지금 설정한 모델로 색인되어 있어요.",
+      "AUTHENTICATION_ERROR": "로그인이 필요해요.",
+      "VERSION_CONFLICT": "다른 곳에서 먼저 바뀌었어요. 다시 불러와 주세요.",
+      "DRAFT_LIMIT_EXCEEDED": "검토를 기다리는 초안이 너무 많아요. 초안을 승인하거나 지운 뒤 다시 시도해 주세요.",
+      "LLM_PARSE_FAIL": "모델의 답을 읽지 못했어요. 다시 시도해 주세요.",
+      "REQUEST_FAILED": "서버가 요청을 처리하지 못했어요({status}).{retry, select, yes { 잠시 뒤 다시 시도해 주세요.} other {}}",
+      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {고른 모델은 {kind}이에요. }}{accepts, select, none {이 자리에 맞지 않는 종류의 모델이에요.} other {이 자리에는 {accepts}만 쓸 수 있어요.}} 목록에서 다른 모델을 고르세요."
+    },
+    "modelKinds": {
+      "chat": "대화 모델",
+      "embedding": "임베딩 모델",
+      "capability": "기능 전용 모델"
+    }
+  },
+  "providerNames": {
+    "chatgpt": "ChatGPT (구독 로그인)"
+  },
+  "toolResources": {
+    "count": "리소스 {count}개"
+  },
+  "modelUnavailable": {
+    "disabled": "관리자가 꺼 둠",
+    "license": "라이선스로 막힘",
+    "not_served": "서버에 없음",
+    "unreachable": "응답 없음"
   }
 }
