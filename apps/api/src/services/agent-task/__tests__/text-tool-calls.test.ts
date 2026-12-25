@@ -52,3 +52,13 @@ describe('recoverTextToolCalls', () => {
         expect(recoverTextToolCalls(`<tool_call>${space}{"name":"a","arguments":{"b":1}}${space}</tool_call>`).map((c) => c.function)).toEqual([{ name: 'a', arguments: { b: 1 } }]);
     });
 });
+
+it('닫히지 않은 도구 호출 표시가 아주 많아도 금방 끝나고, 닫힌 것은 그대로 읽는다', () => {
+    const call = '<tool_call>{"name":"bash","arguments":{"command":"ls"}}</tool_call>';
+    recoverTextToolCalls(call); // 정규식을 처음 쓰는 시간은 재지 않는다
+    const started = performance.now();
+    const calls = recoverTextToolCalls(`${call}\n${call}${'<tool_call>'.repeat(60_000)}`);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(calls.map((c) => c.function)).toEqual([{ name: 'bash', arguments: { command: 'ls' } }, { name: 'bash', arguments: { command: 'ls' } }]);
+    expect(recoverTextToolCalls('<tool_call>{"name":"bash"}')).toEqual([]);
+});

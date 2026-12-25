@@ -126,4 +126,12 @@ describe('SkillCreatorService', () => {
         expect(result.deduped).toBe(true);
         expect(mockLLM.chat).not.toHaveBeenCalled();
     });
+
+    it('모델이 JSON 을 코드 블록에 담아 줘도 읽고, 닫히지 않은 블록에 공백이 아주 길어도 금방 그만둔다', () => {
+        const read = (raw: string): unknown => svc['extractJson'](raw);
+        for (const raw of ['{"name":"a"}', '```json\n{"name":"a"}\n```', '결과입니다.\n```\n\n  {"name":"a"}  \n```\n끝', '```json{"name":"a"}```']) expect([raw, read(raw)]).toEqual([raw, { name: 'a' }]);
+        const started = performance.now();
+        expect(() => read(`\`\`\`json${' '.repeat(100_000)}x`)).toThrow('응답에서 JSON 을 찾지 못함');
+        expect(performance.now() - started).toBeLessThan(1_000);
+    });
 });
