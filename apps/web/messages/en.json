@@ -5662,6 +5662,7 @@
     "disabled": "Turned off by an administrator",
     "license": "Blocked by its license",
     "not_served": "Not on the server",
-    "unreachable": "Not responding"
+    "unreachable": "Not responding",
+    "unsupported_kind": "Unassignable model type"
   }
 }

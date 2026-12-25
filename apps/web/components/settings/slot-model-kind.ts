@@ -16,3 +16,10 @@ export function fitsSlot(slot: Pick<ModelSlotInfo, "id" | "kind">, { kind, provi
   if (slot.kind === "text") return kind === "chat";
   return kind !== "chat" || !GENERATIVE_SLOTS.has(slot.id);
 }
+
+/**
+ * 서버가 모르는 갈래(rerank 등)라 어느 자리에 골라도 저장이 거절되는 모델인가. 목록에는 까닭과 함께 보이되 고를 수 없게 한다.
+ * 꺼 둠·응답 없음 같은 다른 까닭은 서버가 저장을 받으므로(나중에 살아나면 그대로 쓰인다) 막지 않는다. 옛 서버는 까닭의 코드를 주지 않아 전처럼 고를 수 있다.
+ */
+export const isUnassignable = ({ available, unavailableCode }: Pick<ModelEntry, "available" | "unavailableCode">): boolean =>
+  available === false && unavailableCode === "unsupported_kind";

@@ -5662,6 +5662,7 @@
     "disabled": "管理员已关闭",
     "license": "受许可证限制",
     "not_served": "服务器上没有",
-    "unreachable": "没有响应"
+    "unreachable": "没有响应",
+    "unsupported_kind": "不支持分配的类型"
   }
 }

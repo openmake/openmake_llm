@@ -8,7 +8,7 @@ import { useTranslations } from "next-intl";
 export interface ModelAvailability {
   available?: boolean | null;
   unavailableReason?: string | null;
-  /** disabled · license · not_served · unreachable — 옛 서버에는 없고, 늘어날 수 있다 */
+  /** disabled · license · not_served · unreachable · unsupported_kind — 옛 서버에는 없고, 늘어날 수 있다 */
   unavailableCode?: string | null;
 }
 

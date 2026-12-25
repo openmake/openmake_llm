@@ -5662,6 +5662,7 @@
     "disabled": "管理者がオフにしています",
     "license": "ライセンスにより使えません",
     "not_served": "サーバーにありません",
-    "unreachable": "応答がありません"
+    "unreachable": "応答がありません",
+    "unsupported_kind": "割り当てできない種類"
   }
 }
