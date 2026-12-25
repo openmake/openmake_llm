@@ -302,11 +302,17 @@ Base 에는 웹 검색을 끄는 스위치가 아직 없다(모델은 오프라�
 
 환경의 config 에는 주소가 있는 배포만 들어간다. 둘 다 없으면 `bge-m3` 항목 자체가 없고, 게이트웨이와 다른 모델은 그대로다.
 omk 없이 `scripts/vllm/litellm.config.yaml` 을 손으로 옮겨 쓰는 게이트웨이에서는 주소를 주지 않은 항목을 직접 지운다 — 비워 두면 LiteLLM 의 기본 주소(외부 공급자)로 문서 내용이 나갈 수 있다.
-**두 서버는 같은 모델이어야 한다** — 벡터가 한 색인에 섞인다. 다른 구현이면 같은 글의 벡터를 견주어 본다(코사인 0.999 이상).
+**두 서버는 같은 모델이어야 한다** — 벡터가 한 색인에 섞인다. 주소가 둘 다 있으면 설치·`omk env update`·`omk env start` 가 config 를 다시 만들 때 두 서버에 같은 글을 보내 견준다.
+
+| 결과 | omk 가 하는 일 |
+|---|---|
+| 차원이 같고 코사인이 0.999 이상 | 둘 다 넣는다 |
+| 차원이나 벡터가 다르다 | 경고하고 **예비를 넣지 않는다** |
+| 15초 안에 답하지 않은 서버가 있다 | 경고하고 둘 다 넣는다 — 두 서버가 모두 답할 때 `omk env start` 로 다시 견준다 |
 
 1. `~/.openmake/<env>/litellm/litellm.env` 를 고친다(되돌릴 때 쓰게 앞의 값을 적어 둔다). 새로 설치할 때 주 서버는 `--bge-vllm-base U` 로 준다.
    `--dgx-host` 로 다시 설치하면 주 서버가 DGX 로 돌아가므로 `--bge-vllm-base` 를 함께 준다. `omk env update` 는 적힌 값을 그대로 둔다.
-2. `omk env start <env>` — config 를 다시 만들고 게이트웨이를 다시 띄운다(앱도 다시 시작한다). 이미 들어 있는 배포의 주소만 바꿨으면 `pm2 restart openmake-litellm[-<env>]` 로 충분하다.
+2. `omk env start <env>` — config 를 다시 만들고 게이트웨이를 다시 띄운다(앱도 다시 시작한다). 서버가 하나이고 그 주소만 바꿨으면 `pm2 restart openmake-litellm[-<env>]` 로 충분하다. 둘이면 `omk env start` 로 다시 견준다.
 3. 관리자 → 모델 배정에서 임베딩을 `bge-m3` 로 — API 로는 `PUT /api/admin/model-assignments/text.embed`, 본문 `{"model":"local-llm:bge-m3"}`. 해제는 같은 경로의 `DELETE`.
 
 - 개인 배정이 있는 사용자는 자기 것이 이긴다. 공간마다 처음 정한 모델의 색인에 고정되고 색인은 모델·차원별로 따로라, 차원이 다른 모델이 섞이지 않는다.
