@@ -14,7 +14,8 @@ jest.mock('../../services/orchestrator/capability-resolver', () => ({
 jest.mock('../../services/cost/cost-ledger-service', () => ({ recordCost: jest.fn() }));
 
 import { rerankBySemantics } from '../../tools/web-search/semantic-reranker';
-import { selectRelevantToolsEmbedding, clearToolVectorCache } from '../../services/agent-task/tool-selector-embedding';
+import { selectRelevantToolsEmbedding } from '../../services/agent-task/tool-selector-embedding';
+import { clearToolVectorCache } from '../../services/agent-task/tool-vector-cache';
 
 const calls: Array<{ url: string; headers: Record<string, string> }> = [];
 const realFetch = global.fetch;

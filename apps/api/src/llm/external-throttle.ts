@@ -29,7 +29,7 @@ import type { TemporaryBlock } from '../config/provider-temporary-block';
 
 const logger = createLogger('ExternalThrottle');
 
-class Semaphore {
+export class Semaphore {
     private inflight = 0;
     private waiters: Array<{ resolve: () => void; reject: (e: Error) => void; onAbort?: () => void; signal?: AbortSignal }> = [];
     constructor(readonly limit: number) {}

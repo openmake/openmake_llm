@@ -517,10 +517,15 @@ export const AGENT_TASK_LIMITS = {
     DYNAMIC_TOOLS_MODE: (process.env.AGENT_TASK_DYNAMIC_TOOLS_MODE === 'embedding' ? 'embedding' : 'keyword') as 'keyword' | 'embedding',
     /** 임베딩 모드 유사도 임계 — 미만은 예산이 남아도 제외(무관 도구 미주입, 기본 0.35). */
     DYNAMIC_TOOLS_EMBED_MIN_SIM: parseFloat(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_MIN_SIM || '0.35'),
-    /** 임베딩 선별 전체 타임아웃(ms) — 초과 시 키워드 폴백(기본 3000). */
+    /** 임베딩 선별이 작업 시작을 붙잡는 시간(ms) — 넘으면 이 작업은 키워드로 고르고, 도구 목록의 남은 임베딩은 뒤에서 이어 채운다(기본 3000). */
     DYNAMIC_TOOLS_EMBED_TIMEOUT_MS: parseInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_TIMEOUT_MS || '3000', 10),
-    /** 도구 벡터 캐시에 둘 임베딩 모델(배정·차원) 수 상한 — 넘으면 가장 먼저 들어온 모델을 버린다(기본 4). */
-    DYNAMIC_TOOLS_EMBED_CACHE_MODELS: parseInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_CACHE_MODELS || '4', 10),
+    /** 도구 벡터 캐시에 둘 도구 수 상한(모든 사용자·모델 합) — 넘으면 오래 안 쓴 것부터 버린다. 도구 하나가 차원 × 4바이트다
+     *  (기본 4000 = 4096차원이면 약 65MB, 1024차원이면 약 16MB). 한 작업의 후보가 이보다 많으면 임베딩하지 않고 키워드로 고른다. */
+    DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS: parseInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS || '4000', 10),
+    /** 뒤에서 도구 목록을 채우는 임베딩 호출 하나의 타임아웃(ms, 공급자 차례 대기 포함 — 기본 30000). */
+    DYNAMIC_TOOLS_EMBED_BATCH_TIMEOUT_MS: parseInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_BATCH_TIMEOUT_MS || '30000', 10),
+    /** 뒤에서 도구 목록을 채우는 일의 프로세스 전체 동시 상한 — 하나가 임베딩 호출 하나씩만 보낸다(기본 2). */
+    DYNAMIC_TOOLS_EMBED_FILL_CONCURRENCY: parseInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_EMBED_FILL_CONCURRENCY || '2', 10),
     /** 턴 중간 체크포인트(Phase 6-4) — 도구 결과 단위로도 checkpoint 저장. 재시작이 턴 중간에
      *  일어나도 이미 실행된 도구를 재실행하지 않고 재개한다(write 도구 재실행 방지 강화).
      *  기본 ON(124) — 턴 중간 재개(turn-reentry)와 도구 호출 저널은 이 체크포인트가 있어야 남은
