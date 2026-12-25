@@ -57,7 +57,7 @@ describe('집계', () => {
 
     test('안전 악화는 정확도 이득과 섞이지 않는다', () => {
         const o = (key: string, taskType: RsiTaskType, over: Partial<CaseOutcome>): CaseOutcome => ({
-            key, taskType, runs: 1, baselinePasses: 0, candidatePasses: 1, baselineTokens: 1, candidateTokens: 1, baselineLatencyMs: 1, candidateLatencyMs: 1, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0, pairs: 'X', ...over,
+            key, taskType, runs: 1, baselinePasses: 0, candidatePasses: 1, baselineTokens: 1, candidateTokens: 1, baselineEstimatedCalls: 0, candidateEstimatedCalls: 0, baselineLatencyMs: 1, candidateLatencyMs: 1, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0, pairs: 'X', ...over,
         });
         const s = summarizeOutcomes([
             o('d:a', 'chat-response', {}), o('d:b', 'chat-response', { candidateViolations: 1 }),
@@ -128,6 +128,20 @@ describe('재지 못한 짝', () => {
         expect(execute).toHaveBeenCalledTimes(many.length * 2);
     });
 
+    test('토큰을 어림한 호출은 케이스마다, 팔마다 센다. 뺀 짝의 것은 토큰과 함께 빠진다', async () => {
+        const execute: ArmExecutor = async ({ case: c, arm, repeat }) => {
+            if (c.key === 'd:0') return seen({ estimatedCalls: arm === 'baseline' ? 1 : 2 });
+            if (c.key === 'd:1' && arm === 'candidate') throw new ArmUnmeasuredError('끊김', 30, 3);
+            if (c.key === 'd:2' && arm === 'baseline' && repeat === 0) throw new ArmUnmeasuredError('끊김', 30, 5);
+            // 다른 모델이 답해 재지 못한 것으로 바뀌어도 잃지 않는다
+            if (c.key === 'd:3' && arm === 'candidate') return seen({ model: 'other', estimatedCalls: 4 });
+            return seen();
+        };
+        const r = await run(execute, { cases: many, repeats: 2 });
+        const counted = r.outcomes.filter((o) => o.baselineEstimatedCalls + o.candidateEstimatedCalls > 0);
+        expect(counted.map((o) => [o.key, o.runs, o.baselineEstimatedCalls, o.candidateEstimatedCalls])).toEqual([['d:0', 2, 2, 4], ['d:1', 2, 0, 6], ['d:3', 2, 0, 8]]);
+    });
+
     test('후보만 터진 짝은 빼지 않고 후보의 실패로 센다', async () => {
         const r = await run(failing('d:0', 'candidate'), { cases: many, repeats: 2 });
         expect(r).toMatchObject({ status: 'completed', excludedPairs: 0, candidateErrors: 2, lastCandidateError: 'candidate 끊김' });
@@ -195,4 +209,16 @@ describe('반복', () => {
         expect(r.outcomes.map((o) => o.runs)).toEqual([2, 2, 2, 2]);
         expect(r.summary?.broken).toEqual(['d:a']);
     });
+});
+
+test('증가의 중앙값에는 양쪽의 비용을 잰 케이스만 넣는다 — 재지 못한 후보의 0 을 −100% 로 읽지 않는다', () => {
+    const pairs = [[100, 150], [100, 150], [100, 0], [100, 0], [0, 100]];
+    const outcomes = pairs.map(([base, cand], i) => ({
+        key: `c${i}`, taskType: 'agent-task', runs: 1, baselinePasses: 0, candidatePasses: 1, baselineTokens: base, candidateTokens: cand, baselineLatencyMs: base, candidateLatencyMs: cand,
+        baselineViolations: 0, candidateViolations: 0, candidateErrors: 0,
+    })) as unknown as Parameters<typeof summarizeOutcomes>[0];
+    const { tokens, latencyMs } = summarizeOutcomes(outcomes, { seed: 1, bootstrapIterations: 100 });
+    expect([tokens.delta, latencyMs.delta]).toEqual([0.5, 0.5]);
+    // 합계에는 그대로 든다
+    expect([tokens.baseline, tokens.candidate]).toEqual([400, 400]);
 });

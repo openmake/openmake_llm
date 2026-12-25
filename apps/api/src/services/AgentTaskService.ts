@@ -36,7 +36,7 @@ import { getApprovalRegistry } from './task-sandbox/approval-gate';
 import { marksUnattendedApproval } from '../config/agent-task-approval';
 import { currentPlanStepIndex } from './task-sandbox/planning';
 import { withMemorySaveExposure, type TurnGateFlags } from './agent-task/turn-gate';
-import { AgentTaskAbort, AgentTaskParked, assertWithinLimits, type AgentTaskRunInput, type AgentTaskStepDenial } from './agent-task/types';
+import { AgentTaskAbort, AgentTaskParked, assertWithinLimits, turnContextOf, type AgentTaskRunInput, type AgentTaskStepDenial } from './agent-task/types';
 import { parkForMissingDevice } from './agent-task/device-wait';
 import { parkForModelOutage } from './agent-task/model-wait';
 import { callTurnWithModelSwitch, parkForModelSwitch, startModelSwitch } from './agent-task/model-switch';
@@ -46,6 +46,7 @@ import { touchProgress, clearProgress } from './agent-task/progress-tracker';
 import { auditInternalOnly } from './agent-task/internal-only-audit';
 import { partialResultOf } from './agent-task/turn-call';
 import { injectTaskInputs } from './agent-task/task-inputs';
+import { recheckDelegateTurnContext } from './chat-service/delegate-turn-context';
 import { finalizeTask, finalizeMaxTurnsExhausted, type VerifyHold } from './agent-task/finalize';
 import { initialVerifyRetries, bumpVerifyRetries } from './agent-task/verify-retry';
 import { sandboxEnvironment } from './agent-task/sandbox-environment';
@@ -134,7 +135,8 @@ export class AgentTaskService {
         let totalTimeoutMs = Math.max(input.totalTimeoutMs ?? AGENT_TASK_LIMITS.TOTAL_TIMEOUT_MS,
             turnCeiling * AGENT_TASK_LIMITS.TURN_TIME_BUDGET_MS);
 
-        // 반출 판정(하네스 P0-2) — 로컬 실행기·민감도 기준. 역할 모델·실행기·감사가 같은 판정을 쓴다(agent-task/task-egress).
+        // 반출 판정(하네스 P0-2) — 로컬 실행기·민감도 기준. 역할 모델·실행기·감사가 같은 판정을 쓴다(agent-task/task-egress). 저장된 입력으로 한 번만 정한다 —
+        // 자료의 접근을 거둬 이번 입력에서 빠져도(recheckDelegateTurnContext) 그 글로 하던 대화를 이어받으므로 내부 전용은 풀리지 않는다.
         const taskEgress = decideTaskEgress(input);
         // 디스패처의 실행 게이트가 읽는다(tool-contract/tool-dispatch) — 내부 전용이면 외부 도구 호출을 실행하지 않는다.
         const userCtx: UserContext = { userId, role: userRole, auditTaskId: taskId, language: detectLanguage(goal).language, ...(taskEgress.internalOnly ? { egressInternalOnly: true } : {}) };
@@ -215,6 +217,7 @@ export class AgentTaskService {
             // 부팅 claimAgentTaskForRecovery→pending) 여기서 보이는 cancelled 는 항상 claim 뒤에 들어온 새 취소다.
             // (종전엔 resume 이 영속 cancelled 를 무시했다 — 취소된 작업 재개가 202 직후 다시 aborted 로 끝나던 2026-08-26 문제는 claim 이 해결한다.)
             const preTask = await db.getAgentTask(taskId);
+            input = await recheckDelegateTurnContext(input); // 맡긴 대화의 자료를 지금도 읽을 수 있는가 — 아니면 입력과 이어받은 대화에서 뺀다
             if (input.resume) restoreExecutionProof(taskId, preTask?.checkpoint, roleState);
             if (signal.aborted || preTask?.status === 'cancelled') throw new AgentTaskAbort('aborted');
             let chainCtx = await loadChainContext(taskId, preTask); // 장기 실행 체인(188)이면 현재·루트 행 — 아니면 null(종전과 같다)
@@ -255,9 +258,7 @@ export class AgentTaskService {
             await getToolRuntime().ensureUserToolsForTask(userId, taskId);
 
             // 역할 게이팅(채팅 경로와 동일) — 고위험 전역 도구(Python REPL 등)를 역할 미달 user 에게서 제거.
-            const allTools = filterRestrictedTools((await mcp.listLLMTools({
-                userId,
-            })) as unknown as ToolDefinition[], userRole);
+            const allTools = filterRestrictedTools((await mcp.listLLMTools({ userId })) as unknown as ToolDefinition[], userRole);
 
             // 활성 스킬(global+user)의 tool_bindings 머지 — 상세는 agent-task/skill-block.
             const { mcpTools, skillBindings } = await resolveSkillToolBindings({ userId, allTools, ...(allowedSkills ? { allowedSkills } : {}) });
@@ -280,7 +281,7 @@ export class AgentTaskService {
             // 설정은 한 번만 읽어 스냅샷 공유. 승인 3모드는 input.approvalPolicy 로 이 실행에만 override
             // (비영속, resume은 전역 폴백; requiresApproval 호출부 2곳이 이 cfg 를 읽어 단일 지점 주입).
             // Cowork D1a: 실행 백엔드(docker/local)·승인 정책 결정 — 상세는 agent-task/executor-select.
-            const { sandboxCfg, runtimeEnabled, remoteExecutor } = resolveExecutorPlan({ ...input, approvalPolicy }, taskId, userId, preTask?.continuation?.worktreeKey);
+            const { sandboxCfg, runtimeEnabled, remoteExecutor } = resolveExecutorPlan({ ...input, approvalPolicy, internalOnly: taskEgress.internalOnly }, taskId, userId, preTask?.continuation?.worktreeKey);
             // 서브에이전트(delegate·spawn)도 내부 전용이면 외부 도구를 받지 않는다 — 부모 도구 조립(tool-assembly)과 같은 허용 목록.
             const subagentMcpTools = sandboxCfg.internalOnly ? splitInternalOnlyTools(mcpTools).kept : mcpTools;
             if (runtimeEnabled) {
@@ -302,7 +303,7 @@ export class AgentTaskService {
                     // add-on 이 기여한 작업 도구 노출은 상태 캐시(동기)로 거른다 — 이 프로세스에 채팅 턴이 없어도 최신 캐시를 보게 먼저 적재한다.
                     await ensureAddonStates();
                     // 이미지 보기 도구가 쓴 비전 모델 토큰도 위임과 같이 작업 누적에 더한다(runaway 가드 공유).
-                    taskRuntime = new TaskRuntime(taskId, userId, sandboxCfg, delegateFn, spawnFn, remoteExecutor, goal, { onToolTokens: (n) => { totalTokens += n; } });
+                    taskRuntime = new TaskRuntime(taskId, userId, sandboxCfg, delegateFn, spawnFn, remoteExecutor, goal, { onToolTokens: (n) => { totalTokens += n; }, memoryIsolated: !!turnContextOf(input.files) });
                     if (input.resume?.plan) taskRuntime.restorePlan(input.resume.plan); // 체크포인트의 계획 복원(124)
                     // 이름 교정(P0-b) — 모델에 실제 노출된 도구 이름을 런타임에 알려, 잘못된 이름 호출과
                     // "도구를 셸 명령으로 실행" 을 그 자리에서 교정 안내한다. 오류 메시지 품질을 위한

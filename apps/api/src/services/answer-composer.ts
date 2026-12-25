@@ -183,17 +183,20 @@ export async function composeStructuredAnswer(opts: {
     chat: StructuredChatFn;
     /** 웹검색 결과 컨텍스트 (있으면 user 메시지에 합류 — 최신 사실 근거). */
     webContext?: string;
+    /** 대화에 연결된 자료의 근거 (있으면 user 메시지에 합류 — 웹 검색 결과보다 앞, 번호도 앞선다). */
+    turnContext?: string;
+    /** 대화에 연결된 자료의 소유자 안내 — system 끝에 붙인다. */
+    systemPromptPart?: string;
     /** 현재 날짜(YYYY-MM-DD). 미지정 시 호출 시점. 모델의 2024 컷오프 오인식 방지. */
     currentDate?: string;
 }): Promise<ComposeResult> {
     const lang = (opts.userLanguage || 'ko').toLowerCase().startsWith('ko') ? 'ko' : 'en';
     const intent = classifyAnswerIntent(opts.message);
-    const system = buildAnswerComposerSystemPrompt(intent, lang, opts.currentDate);
+    const baseSystem = buildAnswerComposerSystemPrompt(intent, lang, opts.currentDate);
+    const system = opts.systemPromptPart ? `${baseSystem}\n\n${opts.systemPromptPart}` : baseSystem;
 
-    // 웹검색 컨텍스트가 있으면 user 메시지에 합류 (buildContextForLLM 과 동일 정책).
-    const userContent = opts.webContext
-        ? `${opts.message}${opts.webContext}`
-        : opts.message;
+    // 자료·웹검색 컨텍스트가 있으면 user 메시지에 합류 (buildContextForLLM 과 동일 정책).
+    const userContent = `${opts.message}${opts.turnContext ? `\n\n${opts.turnContext}` : ''}${opts.webContext ?? ''}`;
 
     const messages: ChatMessage[] = [
         { role: 'system', content: system },

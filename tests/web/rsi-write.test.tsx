@@ -5,7 +5,7 @@
 import './dom-before-react';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import React from 'react';
+import React, { act } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fail, mount, ok, type Routes, type View } from './install-harness';
 import { BASE, blocked, candidate, choose, config, confirmWith, detail, dialog, frame, GATED_ACTIONS, metrics, promoted, queue, routes, rubric, testId, WRITE_OPTIONS } from './rsi-fixtures';
@@ -15,8 +15,11 @@ import { MetricsView } from '../../apps/web/components/admin/rsi/metrics-view';
 import { RubricReview } from '../../apps/web/components/admin/rsi/rubric-review';
 import { SettingsView } from '../../apps/web/components/admin/rsi/settings-view';
 import { RsiAdminApi, rsiKeys, type RsiCandidateDetail, type RsiConfig } from '../../apps/web/lib/rsi-admin';
+import de from '../../apps/web/messages/de.json';
 import en from '../../apps/web/messages/en.json';
+import ja from '../../apps/web/messages/ja.json';
 import ko from '../../apps/web/messages/ko.json';
+import zh from '../../apps/web/messages/zh.json';
 
 const t = ko.adminRsi;
 const TEXT = '파일을 고치기 전에 그 파일을 먼저 읽는다';
@@ -81,6 +84,62 @@ test('표면을 바꾸면 종류와 범위가 그 표면의 것으로 바뀌고,
     await v.click(submit(v));
     await v.until(() => bodies.length > 0, '올림');
     assert.deepEqual([bodies[0].scope, 'target' in bodies[0], bodies[0].kind], [{ type: 'agent', id: 'build' }, false, 'prompt']);
+  } finally { await v.cleanup(); }
+});
+
+test('범위 칸은 표면과 종류마다 무엇을 적을지 알린다', async () => {
+  const hint = (v: View) => v.window.document.getElementById(field(v, 'scopeId').getAttribute('aria-describedby') ?? '')?.textContent;
+  const surfaces = [...WRITE_OPTIONS.surfaces, { ...WRITE_OPTIONS.surfaces[1]!, surface: 'chat' as const, max_bytes: null }];
+  const v = await opened({ manual_candidate: { ...WRITE_OPTIONS, surfaces } });
+  try {
+    assert.equal(hint(v), undefined, '작업 유형은 고르는 것이라 안내가 없다');
+    for (const [surface, type, expected] of [
+      ['agent_task', 'model', t.write.scopeHint.model], ['chat', 'agent', t.write.scopeHint.agent], ['chat', 'model', t.write.scopeHint.model],
+      ['code_agent', 'agent', t.write.scopeHint.codeAgent], ['code_agent', 'model', t.write.scopeHint.codeAgentModel],
+    ] as const) {
+      await choose(v, field<HTMLSelectElement>(v, 'surface'), surface);
+      await choose(v, field<HTMLSelectElement>(v, 'scopeType'), type);
+      assert.equal(hint(v), expected, `${surface} · ${type}`);
+    }
+  } finally { await v.cleanup(); }
+});
+
+test('범위 안내는 다섯 언어 모두 같은 이름과 보기를 적는다', () => {
+  for (const { adminRsi } of [ko, en, ja, zh, de]) {
+    const { agent, model, codeAgent, codeAgentModel } = adminRsi.write.scopeHint;
+    for (const hint of [model, codeAgentModel]) for (const part of ['qwen3', 'qwen3.6-35b', 'latest']) assert.ok(hint.includes(part), hint);
+    for (const part of ['/api/v1/models', 'local-llm:', '0.10.0']) assert.ok(codeAgentModel.includes(part), codeAgentModel);
+    assert.match(codeAgent, /\bbuild\b.*\bplan\b/);
+    assert.ok(!/\b(build|plan)/.test(agent), agent);
+  }
+  // 서버 모델의 id 에는 제공자가 없다 — 외부 제공자의 이름만 맞는다고 적는다
+  for (const [{ adminRsi }, external] of [[ko, '외부 제공자의 이름'], [en, 'name of an external provider'], [ja, '外部プロバイダーの名前'], [zh, '外部提供商的名称'], [de, 'Name eines externen Anbieters']] as const) {
+    for (const hint of [adminRsi.write.scopeHint.model, adminRsi.write.scopeHint.codeAgentModel]) assert.ok(hint.includes(external), hint);
+  }
+});
+
+test('올리는 동안과 거절된 뒤에도 초점이 단추에 남고, 그사이 칸은 바뀌지 않으며 다시 보내지 않는다. 꺼진 단추에는 까닭이 묶인다', async () => {
+  let answer = (_: Response) => {};
+  const v = await opened({}, { [POST]: () => new Promise<Response>((resolve) => { answer = resolve; }) });
+  try {
+    const why = submit(v).getAttribute('aria-describedby');
+    assert.equal(submit(v).disabled, true);
+    assert.equal(v.window.document.getElementById(why!)?.textContent, t.write.minimum.replace('{min}', String(WRITE_OPTIONS.min_chars)));
+    await fill(v);
+    assert.equal(submit(v).getAttribute('aria-describedby'), null);
+    submit(v).focus();
+    await v.click(submit(v));
+    // 끈 단추나 칸은 브라우저가 초점을 문서 맨 앞으로 떨어뜨린다
+    assert.ok(!v.window.document.activeElement!.matches(':disabled'));
+    assert.ok(v.window.document.activeElement === submit(v) && submit(v).getAttribute('aria-disabled') === 'true');
+    assert.ok(testId(v, 'rsi-write')!.querySelector(':disabled') === null);
+    await v.type(field<HTMLTextAreaElement>(v, 'text'), '보내는 사이에 바꾼 글');
+    await v.click(submit(v));
+    assert.deepEqual([field(v, 'text').value, v.calls.filter((c) => c.method === 'POST').length], [TEXT, 1]);
+    submit(v).focus();
+    await act(async () => { answer(fail(409, 'RSI_DUPLICATE', '서버의 문장', { reasons: ['duplicate'], matched: [] })); });
+    await v.until(() => Boolean(alertOf(v)), '거절');
+    assert.ok(v.window.document.activeElement === submit(v) && submit(v).getAttribute('aria-disabled') === null);
   } finally { await v.cleanup(); }
 });
 

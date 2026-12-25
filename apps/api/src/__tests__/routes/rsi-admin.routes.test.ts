@@ -317,8 +317,8 @@ describe('후보의 결정', () => {
         expect(listCandidates).toHaveBeenCalledWith(expect.anything(), { statuses: ['gated', 'canary'], surface: 'chat', scopeType: 'task_type', scopeId: 'sandbox:interactive', limit: 5 });
         await request(app).get(base);
         expect(listCandidates).toHaveBeenLastCalledWith(expect.anything(), { statuses: null, surface: null, scopeType: null, scopeId: null, limit: 200 });
-        reviewCandidate.mockResolvedValueOnce({ candidate: { id: '12' } }).mockResolvedValueOnce(null);
-        expect((await request(app).get(`${base}/12`)).body.data).toEqual({ candidate: { id: '12' } });
+        reviewCandidate.mockResolvedValueOnce({ candidate: { id: '12' }, evaluations: [] }).mockResolvedValueOnce(null);
+        expect((await request(app).get(`${base}/12`)).body.data).toEqual({ candidate: { id: '12' }, evaluations: [] });
         expect((await request(app).get(`${base}/13`)).status).toBe(404);
         rsiMetrics.mockResolvedValue({ days: 7 });
         expect((await request(app).get('/api/admin/rsi/metrics?days=7')).body.data).toEqual({ days: 7 });

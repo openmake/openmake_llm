@@ -95,7 +95,9 @@ export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () =>
     early: settings("rsiCanary.title"),
   };
 
+  // 보내는 동안 단추를 끄지 않는다 — 초점이 있던 단추를 끄면 초점이 창 밖으로 떨어진다
   const answer = async (turnOff: boolean) => {
+    if (saving) return;
     setSaving(true);
     setError(null);
     let latest = data;
@@ -153,8 +155,8 @@ export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () =>
           <Button variant="outline" onClick={onClose}>{t("close")}</Button>
         ) : (
           <>
-            {canTurnOff && <Button variant="outline" disabled={saving} onClick={() => void answer(true)}>{t("turnOff")}</Button>}
-            <Button disabled={saving} onClick={() => void answer(false)}>{t("ok")}</Button>
+            {canTurnOff && <Button variant="outline" aria-disabled={saving || undefined} onClick={() => void answer(true)}>{t("turnOff")}</Button>}
+            <Button aria-disabled={saving || undefined} onClick={() => void answer(false)}>{t("ok")}</Button>
           </>
         )}
       </div>

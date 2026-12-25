@@ -97,17 +97,19 @@ async function withSection(
 test('화면의 규칙은 모든 자리와 갈래에서 서버와 같다', () => {
   for (const s of MODEL_SLOTS) {
     for (const kind of ['chat', 'embedding', 'capability', undefined] as const) {
-      assert.equal(fitsSlot(s, kind), slotKindMismatch(s, 'm', kind) === null, `${s.id} · ${kind}`);
+      assert.equal(fitsSlot(s, { kind, provider: 'local-llm' }), slotKindMismatch(s, 'm', kind) === null, `${s.id} · ${kind}`);
     }
+    // 외부 모델은 갈래를 알 수 없어 서버도 대조하지 않는다
+    assert.equal(fitsSlot(s, { provider: 'acme' }), true, `${s.id} · 외부`);
   }
 });
 
-test('자리마다 맞는 갈래만 고를 수 있고, 갈래를 모르는 모델은 남는다', async () => {
+test('자리마다 맞는 갈래만 고를 수 있고, 갈래를 모르는 모델은 임베딩 자리에서만 서버 모델을 뺀다', async () => {
   await withSection({}, async (s) => {
     const seen = Object.fromEntries(slots.map(({ id }) => [id, s.options(id).filter((v) => models.some((m) => m.modelId === v)).sort()]));
     assert.deepEqual(seen, {
       code: [CHAT, UNKNOWN, EXTERNAL].sort(),
-      'text.embed': [EMBED, UNKNOWN, EXTERNAL].sort(),
+      'text.embed': [EMBED, EXTERNAL].sort(),
       'image.generate': [MUSIC, UNKNOWN, EXTERNAL].sort(),
       'vision.describe': [CHAT, MUSIC, UNKNOWN, EXTERNAL].sort(),
     });
@@ -121,14 +123,14 @@ test('이미 배정된 값은 갈래가 맞지 않아도 사라지지 않는다'
   });
 });
 
-test('서버가 갈래 때문에 거절하면 화면 언어로 알린다', async () => {
+test('서버가 갈래 때문에 거절하면 화면 언어로, 무엇을 고를 수 있는지까지 알린다', async () => {
   const korean = "'talk' 는 임베딩 모델이 아니라 이 슬롯에 배정할 수 없습니다";
-  const put = () => Response.json({ success: false, error: { code: 'MODEL_KIND_MISMATCH', message: korean } }, { status: 400 });
-  for (const [locale, messages] of [['ko', ko], ['en', en as unknown as typeof ko]] as const) {
+  const put = () => Response.json({ success: false, error: { code: 'MODEL_KIND_MISMATCH', message: korean, details: { modelKind: 'chat', acceptedKinds: ['embedding'] } } }, { status: 400 });
+  for (const [locale, messages, expected] of [['ko', ko, korean], ['en', en as unknown as typeof ko, 'only accepts models for embeddings']] as const) {
     await withSection({ locale, messages, put }, async (s) => {
       await s.choose('code', UNKNOWN);
-      assert.ok(s.text().includes(messages.modelAssignments.kindMismatch), locale);
-      assert.ok(!s.text().includes(korean), locale);
+      assert.ok(s.text().includes(expected), locale);
+      assert.equal(s.text().includes(korean), locale === 'ko');
     });
   }
 });
@@ -138,6 +140,5 @@ test('다른 거절은 서버의 글을 그대로 보인다', async () => {
   await withSection({ put }, async (s) => {
     await s.choose('code', UNKNOWN);
     assert.ok(s.text().includes('다른 까닭'));
-    assert.ok(!s.text().includes(ko.modelAssignments.kindMismatch));
   });
 });

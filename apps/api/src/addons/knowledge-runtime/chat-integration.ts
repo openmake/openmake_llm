@@ -81,6 +81,7 @@ async function prepareTurnContext(input: TurnContextInput): Promise<TurnContextC
 export const knowledgeChatIntegration: ChatTurnIntegration = {
     id: 'knowledge-runtime',
     prepareTurnContext,
+    contextSource: async (userId, sessionId) => (await resolveBoundSpace(userId, sessionId))?.spaceId,
     // 메모리 격리(Space 연결 대화)는 데이터 모듈(data-data.ts)로 옮겼다 — env 로 꺼도 지켜야 하는 보호라서다.
     // Space 에 연결된 대화는 사이드바 "최근 대화" 에서 빼고, 프로젝트 섹션 안에서만 보인다.
     listHiddenSessionIds: (userId) => listBoundSessionIdsForUser(userId),

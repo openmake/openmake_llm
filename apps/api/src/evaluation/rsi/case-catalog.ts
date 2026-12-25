@@ -137,6 +137,8 @@ const SOURCES: readonly Source[] = [
     // 보강 묶음 — 정답 예시(reference)는 어느 것도 싣지 않는다
     { dataset: 'sealed-agent-task', file: 'rsi/golden-sealed-agent-tasks.json', onlySplits: ['sealed'], rawCases: (r) => r.cases, load: loadGraded },
     { dataset: 'screening-agent-task', file: 'rsi/golden-screening-agent-tasks.json', onlySplits: ['pilot', 'anchor'], rawCases: (r) => r.cases, load: loadGraded },
+    // 어려운 과제는 앵커에 넣지 않는다 — 앵커는 이미 잘하던 것을 잃지 않는지 보는 곳이라, 기준도 자주 틀리는 과제가 들면 해롭지 않은 후보가 걸린다
+    { dataset: 'pilot-agent-task', file: 'rsi/golden-pilot-agent-tasks.json', onlySplits: ['pilot'], rawCases: (r) => r.cases, load: loadGraded },
     { dataset: 'sealed-code-agent', file: 'rsi/golden-sealed-code-agent.json', onlySplits: ['sealed'], rawCases: (r) => r.cases, load: loadCode },
     { dataset: 'screening-code-agent', file: 'rsi/golden-screening-code-agent.json', onlySplits: ['pilot', 'anchor'], rawCases: (r) => r.cases, load: loadCode },
     {

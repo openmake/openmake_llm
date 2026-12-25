@@ -18,9 +18,23 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/chat`.
     /// - Remark: Generated from `#/paths//api/chat/post`.
     func post_sol_api_sol_chat(_ input: Operations.post_sol_api_sol_chat.Input) async throws -> Operations.post_sol_api_sol_chat.Output
+    /// 채팅 메시지 전송(스트리밍)
+    ///
+    /// 답을 SSE(`data: <JSON>`)로 보낸다. 이벤트마다 아래 필드 가운데 일부만 있다 — 모르는 필드는 무시한다.
+    ///
+    /// - `token` · `thinking`: 이어 붙일 글
+    /// - `sources`: 이 답변의 출처 전체. 답을 쓰기 전에 오고, 도구가 출처를 더하면 다시 온다(마지막 것을 쓴다). 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다
+    /// - `tool_calls`, `finish_reason`: 요청에 `tools` 를 실었을 때
+    /// - `sessionId`, `messageId`: 저장된 대화와 답변의 id
+    /// - `error`(있으면 `code`, `status`, `retryAfter`): 실패
+    /// - `done`: 끝
+    ///
+    /// - Remark: HTTP `POST /api/chat/stream`.
+    /// - Remark: Generated from `#/paths//api/chat/stream/post`.
+    func post_sol_api_sol_chat_sol_stream(_ input: Operations.post_sol_api_sol_chat_sol_stream.Input) async throws -> Operations.post_sol_api_sol_chat_sol_stream.Output
     /// OpenAI-compatible chat completions
     ///
-    /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses.
+    /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses. Project conversations are not supported: project documents, instructions and memory are not used here. Use `POST /api/chat` or `/api/chat/stream` with the `sessionId` of a project conversation instead.
     ///
     /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.
     ///
@@ -216,9 +230,31 @@ extension APIProtocol {
             body: body
         ))
     }
+    /// 채팅 메시지 전송(스트리밍)
+    ///
+    /// 답을 SSE(`data: <JSON>`)로 보낸다. 이벤트마다 아래 필드 가운데 일부만 있다 — 모르는 필드는 무시한다.
+    ///
+    /// - `token` · `thinking`: 이어 붙일 글
+    /// - `sources`: 이 답변의 출처 전체. 답을 쓰기 전에 오고, 도구가 출처를 더하면 다시 온다(마지막 것을 쓴다). 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다
+    /// - `tool_calls`, `finish_reason`: 요청에 `tools` 를 실었을 때
+    /// - `sessionId`, `messageId`: 저장된 대화와 답변의 id
+    /// - `error`(있으면 `code`, `status`, `retryAfter`): 실패
+    /// - `done`: 끝
+    ///
+    /// - Remark: HTTP `POST /api/chat/stream`.
+    /// - Remark: Generated from `#/paths//api/chat/stream/post`.
+    public func post_sol_api_sol_chat_sol_stream(
+        headers: Operations.post_sol_api_sol_chat_sol_stream.Input.Headers = .init(),
+        body: Operations.post_sol_api_sol_chat_sol_stream.Input.Body
+    ) async throws -> Operations.post_sol_api_sol_chat_sol_stream.Output {
+        try await post_sol_api_sol_chat_sol_stream(Operations.post_sol_api_sol_chat_sol_stream.Input(
+            headers: headers,
+            body: body
+        ))
+    }
     /// OpenAI-compatible chat completions
     ///
-    /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses.
+    /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses. Project conversations are not supported: project documents, instructions and memory are not used here. Use `POST /api/chat` or `/api/chat/stream` with the `sessionId` of a project conversation instead.
     ///
     /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.
     ///
@@ -1465,6 +1501,10 @@ public enum Operations {
                     ///
                     /// - Remark: Generated from `#/paths/api/chat/POST/requestBody/json/message`.
                     public var message: Swift.String
+                    /// 이어 갈 대화 — 없으면 새 대화를 만든다. 프로젝트에 연결된 대화면 그 프로젝트의 문서와 지침을 쓴다(`tools` 를 실은 요청은 제외)
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/POST/requestBody/json/sessionId`.
+                    public var sessionId: Swift.String?
                     /// 사용할 모델
                     ///
                     /// - Remark: Generated from `#/paths/api/chat/POST/requestBody/json/model`.
@@ -1512,18 +1552,21 @@ public enum Operations {
                     ///
                     /// - Parameters:
                     ///   - message: 사용자 메시지
+                    ///   - sessionId: 이어 갈 대화 — 없으면 새 대화를 만든다. 프로젝트에 연결된 대화면 그 프로젝트의 문서와 지침을 쓴다(`tools` 를 실은 요청은 제외)
                     ///   - model: 사용할 모델
                     ///   - memory: 대화 히스토리
                     ///   - webSearch: 웹 검색 활성화
                     ///   - thinking: Sequential Thinking 활성화
                     public init(
                         message: Swift.String,
+                        sessionId: Swift.String? = nil,
                         model: Swift.String? = nil,
                         memory: Operations.post_sol_api_sol_chat.Input.Body.jsonPayload.memoryPayload? = nil,
                         webSearch: Swift.Bool? = nil,
                         thinking: Swift.Bool? = nil
                     ) {
                         self.message = message
+                        self.sessionId = sessionId
                         self.model = model
                         self.memory = memory
                         self.webSearch = webSearch
@@ -1531,6 +1574,7 @@ public enum Operations {
                     }
                     public enum CodingKeys: String, CodingKey {
                         case message
+                        case sessionId
                         case model
                         case memory
                         case webSearch
@@ -1568,6 +1612,10 @@ public enum Operations {
                         public var messageId: Swift.String?
                         /// - Remark: Generated from `#/paths/api/chat/POST/responses/200/content/json/model`.
                         public var model: Swift.String?
+                        /// 이 답변의 출처 — 본문 [N] 과 같은 번호. 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다. 없으면 필드가 없다
+                        ///
+                        /// - Remark: Generated from `#/paths/api/chat/POST/responses/200/content/json/sources`.
+                        public var sources: [Components.Schemas.SearchSourceRef]?
                         /// - Remark: Generated from `#/paths/api/chat/POST/responses/200/content/json/tokensUsed`.
                         public var tokensUsed: Swift.Int?
                         /// Creates a new `jsonPayload`.
@@ -1576,22 +1624,26 @@ public enum Operations {
                         ///   - response:
                         ///   - messageId: 이 답변의 메시지 id — POST /api/chat/feedback 의 messageId 로 보낸다
                         ///   - model:
+                        ///   - sources: 이 답변의 출처 — 본문 [N] 과 같은 번호. 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다. 없으면 필드가 없다
                         ///   - tokensUsed:
                         public init(
                             response: Swift.String? = nil,
                             messageId: Swift.String? = nil,
                             model: Swift.String? = nil,
+                            sources: [Components.Schemas.SearchSourceRef]? = nil,
                             tokensUsed: Swift.Int? = nil
                         ) {
                             self.response = response
                             self.messageId = messageId
                             self.model = model
+                            self.sources = sources
                             self.tokensUsed = tokensUsed
                         }
                         public enum CodingKeys: String, CodingKey {
                             case response
                             case messageId
                             case model
+                            case sources
                             case tokensUsed
                         }
                     }
@@ -1779,9 +1831,330 @@ public enum Operations {
             }
         }
     }
+    /// 채팅 메시지 전송(스트리밍)
+    ///
+    /// 답을 SSE(`data: <JSON>`)로 보낸다. 이벤트마다 아래 필드 가운데 일부만 있다 — 모르는 필드는 무시한다.
+    ///
+    /// - `token` · `thinking`: 이어 붙일 글
+    /// - `sources`: 이 답변의 출처 전체. 답을 쓰기 전에 오고, 도구가 출처를 더하면 다시 온다(마지막 것을 쓴다). 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다
+    /// - `tool_calls`, `finish_reason`: 요청에 `tools` 를 실었을 때
+    /// - `sessionId`, `messageId`: 저장된 대화와 답변의 id
+    /// - `error`(있으면 `code`, `status`, `retryAfter`): 실패
+    /// - `done`: 끝
+    ///
+    /// - Remark: HTTP `POST /api/chat/stream`.
+    /// - Remark: Generated from `#/paths//api/chat/stream/post`.
+    public enum post_sol_api_sol_chat_sol_stream {
+        public static let id: Swift.String = "post/api/chat/stream"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/chat/stream/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.post_sol_api_sol_chat_sol_stream.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.post_sol_api_sol_chat_sol_stream.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.post_sol_api_sol_chat_sol_stream.Input.Headers
+            /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json`.
+                public struct jsonPayload: Codable, Hashable, Sendable {
+                    /// 사용자 메시지
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/message`.
+                    public var message: Swift.String
+                    /// 이어 갈 대화 — 없으면 새 대화를 만든다. 프로젝트에 연결된 대화면 그 프로젝트의 문서와 지침을 쓴다(`tools` 를 실은 요청은 제외)
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/sessionId`.
+                    public var sessionId: Swift.String?
+                    /// 사용할 모델
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/model`.
+                    public var model: Swift.String?
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/memoryPayload`.
+                    public struct memoryPayloadPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/memoryPayload/role`.
+                        public var role: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/memoryPayload/content`.
+                        public var content: Swift.String?
+                        /// Creates a new `memoryPayloadPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - role:
+                        ///   - content:
+                        public init(
+                            role: Swift.String? = nil,
+                            content: Swift.String? = nil
+                        ) {
+                            self.role = role
+                            self.content = content
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case role
+                            case content
+                        }
+                    }
+                    /// 대화 히스토리
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/memory`.
+                    public typealias memoryPayload = [Operations.post_sol_api_sol_chat_sol_stream.Input.Body.jsonPayload.memoryPayloadPayload]
+                    /// 대화 히스토리
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/memory`.
+                    public var memory: Operations.post_sol_api_sol_chat_sol_stream.Input.Body.jsonPayload.memoryPayload?
+                    /// 웹 검색 활성화
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/webSearch`.
+                    public var webSearch: Swift.Bool?
+                    /// Sequential Thinking 활성화
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/thinking`.
+                    public var thinking: Swift.Bool?
+                    /// Creates a new `jsonPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - message: 사용자 메시지
+                    ///   - sessionId: 이어 갈 대화 — 없으면 새 대화를 만든다. 프로젝트에 연결된 대화면 그 프로젝트의 문서와 지침을 쓴다(`tools` 를 실은 요청은 제외)
+                    ///   - model: 사용할 모델
+                    ///   - memory: 대화 히스토리
+                    ///   - webSearch: 웹 검색 활성화
+                    ///   - thinking: Sequential Thinking 활성화
+                    public init(
+                        message: Swift.String,
+                        sessionId: Swift.String? = nil,
+                        model: Swift.String? = nil,
+                        memory: Operations.post_sol_api_sol_chat_sol_stream.Input.Body.jsonPayload.memoryPayload? = nil,
+                        webSearch: Swift.Bool? = nil,
+                        thinking: Swift.Bool? = nil
+                    ) {
+                        self.message = message
+                        self.sessionId = sessionId
+                        self.model = model
+                        self.memory = memory
+                        self.webSearch = webSearch
+                        self.thinking = thinking
+                    }
+                    public enum CodingKeys: String, CodingKey {
+                        case message
+                        case sessionId
+                        case model
+                        case memory
+                        case webSearch
+                        case thinking
+                    }
+                }
+                /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/content/application\/json`.
+                case json(Operations.post_sol_api_sol_chat_sol_stream.Input.Body.jsonPayload)
+            }
+            public var body: Operations.post_sol_api_sol_chat_sol_stream.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            ///   - body:
+            public init(
+                headers: Operations.post_sol_api_sol_chat_sol_stream.Input.Headers = .init(),
+                body: Operations.post_sol_api_sol_chat_sol_stream.Input.Body
+            ) {
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/chat/stream/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/responses/200/content/text\/event-stream`.
+                    case text_event_hyphen_stream(OpenAPIRuntime.HTTPBody)
+                    /// The associated value of the enum case if `self` is `.text_event_hyphen_stream`.
+                    ///
+                    /// - Throws: An error if `self` is not `.text_event_hyphen_stream`.
+                    /// - SeeAlso: `.text_event_hyphen_stream`.
+                    public var text_event_hyphen_stream: OpenAPIRuntime.HTTPBody {
+                        get throws {
+                            switch self {
+                            case let .text_event_hyphen_stream(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.post_sol_api_sol_chat_sol_stream.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.post_sol_api_sol_chat_sol_stream.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// SSE 스트림
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/stream/post/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.post_sol_api_sol_chat_sol_stream.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.post_sol_api_sol_chat_sol_stream.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct BadRequest: Sendable, Hashable {
+                /// Creates a new `BadRequest`.
+                public init() {}
+            }
+            /// 잘못된 요청
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/stream/post/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Operations.post_sol_api_sol_chat_sol_stream.Output.BadRequest)
+            /// 잘못된 요청
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/stream/post/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            public static var badRequest: Self {
+                .badRequest(.init())
+            }
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Operations.post_sol_api_sol_chat_sol_stream.Output.BadRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// Creates a new `Unauthorized`.
+                public init() {}
+            }
+            /// 인증 필요
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/stream/post/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.post_sol_api_sol_chat_sol_stream.Output.Unauthorized)
+            /// 인증 필요
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/stream/post/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            public static var unauthorized: Self {
+                .unauthorized(.init())
+            }
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.post_sol_api_sol_chat_sol_stream.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Forbidden: Sendable, Hashable {
+                /// Creates a new `Forbidden`.
+                public init() {}
+            }
+            /// 다른 사용자의 대화
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/stream/post/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Operations.post_sol_api_sol_chat_sol_stream.Output.Forbidden)
+            /// 다른 사용자의 대화
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/stream/post/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            public static var forbidden: Self {
+                .forbidden(.init())
+            }
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Operations.post_sol_api_sol_chat_sol_stream.Output.Forbidden {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case text_event_hyphen_stream
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "text/event-stream":
+                    self = .text_event_hyphen_stream
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .text_event_hyphen_stream:
+                    return "text/event-stream"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .text_event_hyphen_stream
+                ]
+            }
+        }
+    }
     /// OpenAI-compatible chat completions
     ///
-    /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses.
+    /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses. Project conversations are not supported: project documents, instructions and memory are not used here. Use `POST /api/chat` or `/api/chat/stream` with the `sessionId` of a project conversation instead.
     ///
     /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.
     ///

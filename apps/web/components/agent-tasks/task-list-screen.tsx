@@ -13,6 +13,7 @@ import { ChevronRight, Eye, LoaderCircle, RefreshCw, RotateCcw, Sparkles, Trash2
 import { Badge, Button, PageFrame, PageHeader } from "@/components/ui/primitives";
 import { TriggersPanel } from "@/components/agent-tasks/triggers-panel";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 import { notify } from "@/lib/toast";
 import { AGENT_TASK_REFRESH_DELAY_MS } from "@/lib/constants/ui-limits";
 import { useAppStore } from "@/lib/store";
@@ -118,6 +119,7 @@ function RowAction({ label, onClick, disabled, danger, children }: { label: stri
 
 export function AgentTasksListScreen() {
   const t = useTranslations("agentTasks");
+  const errorText = useErrorText();
   const locale = useLocale();
   const router = useRouter();
   const panelId = useId();
@@ -161,7 +163,7 @@ export function AgentTasksListScreen() {
       await fn();
       await after();
     } catch (err) {
-      notify({ tone: "error", message: t(failKey, { message: err instanceof Error ? err.message : t("error") }) });
+      notify({ tone: "error", message: t(failKey, { message: errorText(err, t("error"))}) });
     } finally {
       setActionLoading(null);
     }

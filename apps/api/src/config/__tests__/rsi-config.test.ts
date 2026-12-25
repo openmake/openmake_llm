@@ -33,7 +33,7 @@ describe('RSI 설정', () => {
             manualCritiqueDailyTokens: 60_000,
             autoPromote: false,
             cycleBudgetTokens: 200_000,
-            evalBudgetTokens: { agent_task: 24_000_000, chat: 16_000_000, code_agent: 24_000_000 },
+            evalBudgetTokens: { agent_task: 30_000_000, chat: 16_000_000, code_agent: 24_000_000 },
             candidateTtlDays: 90,
             evidenceRetentionDays: 90,
             rubricDraftRetentionDays: 90,

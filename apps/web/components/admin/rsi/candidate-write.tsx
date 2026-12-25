@@ -21,6 +21,10 @@ const CANDIDATE_REF = "candidate:";
 const EMPTY = { surface: "", kind: "", scopeType: "", scopeId: "", target: "", text: "", boundary: "", rationale: "" };
 type Draft = typeof EMPTY;
 
+/** 범위 칸의 안내 — 코드 에이전트는 에이전트 이름이 둘뿐이고, 모델 이름을 사용자의 PC 에서 한 번 더 맞춰 본다(서버는 두 이름을 검사하지 않는다) */
+const scopeHint = (surface: string, type: string | undefined) =>
+  surface === "code_agent" ? (type === "agent" ? "codeAgent" : "codeAgentModel") : type === "agent" ? "agent" : "model";
+
 /** 그 길이 없는 서버면 아무것도 그리지 않는다 */
 export function CandidateWrite() {
   const { t } = useRsiFormat();
@@ -70,7 +74,9 @@ function WriteForm({ options, criticModel, stopped, draft, onDraft }: { options:
   const target = kind.kind === TOOL_GUIDE ? draft.target.trim() : "";
   const written = { text: draft.text.trim(), boundary: draft.boundary.trim(), rationale: draft.rationale.trim() };
   const ready = scopeId !== "" && (kind.kind !== TOOL_GUIDE || target !== "") && Object.values(written).every((v) => v.length >= options.min_chars);
-  const set = (key: keyof Draft) => (e: { target: { value: string } }) => { onDraft({ ...draft, [key]: e.target.value }); setError(null); };
+  // 보내는 동안 칸을 끄지 않고 바꾼 것만 받지 않는다 — 초점이 있던 칸이나 단추를 끄면 초점이 문서 맨 앞으로 떨어진다
+  const change = (next: Partial<Draft>) => { if (busy) return; onDraft({ ...draft, ...next }); setError(null); };
+  const set = (key: keyof Draft) => (e: { target: { value: string } }) => change({ [key]: e.target.value });
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -90,6 +96,7 @@ function WriteForm({ options, criticModel, stopped, draft, onDraft }: { options:
     }
   };
 
+  const minimumId = useId();
   const minimum = t("write.minimum", { min: int(options.min_chars) });
   return (
     <Card data-testid="rsi-write">
@@ -100,7 +107,7 @@ function WriteForm({ options, criticModel, stopped, draft, onDraft }: { options:
       <CardContent>
         {stopped && <p role="status" className="mb-4 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{t("blocked.kill_switch")}</p>}
         <form onSubmit={(e) => void submit(e)}>
-          <fieldset disabled={busy || stopped} className="min-w-0 space-y-4">
+          <fieldset disabled={stopped} className="min-w-0 space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field name={t("detail.surface")}>
                 {(ids) => <NativeSelect {...ids} name="surface" value={surface.surface} onChange={set("surface")}>{options.surfaces.map((s) => <option key={s.surface} value={s.surface}>{label("surfaces", s.surface)}</option>)}</NativeSelect>}
@@ -109,9 +116,9 @@ function WriteForm({ options, criticModel, stopped, draft, onDraft }: { options:
                 {(ids) => <NativeSelect {...ids} name="kind" value={kind.kind} onChange={set("kind")}>{surface.kinds.map((k) => <option key={k.kind} value={k.kind}>{label("kinds", k.kind)}</option>)}</NativeSelect>}
               </Field>
               <Field name={t("write.scopeType")}>
-                {(ids) => <NativeSelect {...ids} name="scopeType" value={scopeType} onChange={(e) => { onDraft({ ...draft, scopeType: e.target.value, scopeId: "" }); setError(null); }}>{surface.scope_types.map((s) => <option key={s} value={s}>{label("scopeTypes", s)}</option>)}</NativeSelect>}
+                {(ids) => <NativeSelect {...ids} name="scopeType" value={scopeType} onChange={(e) => change({ scopeType: e.target.value, scopeId: "" })}>{surface.scope_types.map((s) => <option key={s} value={s}>{label("scopeTypes", s)}</option>)}</NativeSelect>}
               </Field>
-              <Field name={t("detail.scope")} hint={listed ? undefined : t(`write.scopeHint.${scopeType === "agent" ? "agent" : "model"}`)}>
+              <Field name={t("detail.scope")} hint={listed ? undefined : t(`write.scopeHint.${scopeHint(surface.surface, scopeType)}`)}>
                 {(ids) => listed
                   ? <NativeSelect {...ids} name="scopeId" className="font-mono" value={scopeId} onChange={set("scopeId")}>{surface.task_types.map((s) => <option key={s} value={s}>{s}</option>)}</NativeSelect>
                   : <Input {...ids} name="scopeId" className="font-mono" value={draft.scopeId} onChange={set("scopeId")} />}
@@ -145,8 +152,8 @@ function WriteForm({ options, criticModel, stopped, draft, onDraft }: { options:
               </div>
             )}
             <div className="flex flex-wrap items-center justify-end gap-3">
-              {!ready && <p className="text-xs text-muted">{minimum}</p>}
-              <Button type="submit" disabled={!ready || busy || stopped} className="pointer-coarse:h-11">
+              {!ready && <p id={minimumId} className="text-xs text-muted">{minimum}</p>}
+              <Button type="submit" disabled={!ready || stopped} aria-disabled={busy || undefined} aria-describedby={ready ? undefined : minimumId} className="pointer-coarse:h-11">
                 {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />} {t("write.submit")}
               </Button>
             </div>

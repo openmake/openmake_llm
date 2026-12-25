@@ -9,6 +9,7 @@ import { AlertTriangle, ArrowUpRight, Check, ChevronDown, Columns2, Search } fro
 import { saveMyPreferences } from "@/lib/my-preferences";
 import type { ModelsPayload } from "@/lib/models-api";
 import { describeRequestFailure, requestFailureText } from "@/lib/request-failure";
+import { useModelUnavailableText } from "@/lib/model-unavailable";
 import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { modelProviderLabel, orderedProviders } from "@/components/model-picker";
@@ -51,6 +52,7 @@ export function ModelMenuList({
   const t = useTranslations("composer.modelMenu");
   const tComposer = useTranslations("composer");
   const tSettings = useTranslations("settings");
+  const unavailableText = useModelUnavailableText();
   const listRef = useRef<HTMLDivElement>(null);
 
   const models = useMemo(() => modelsData?.models ?? [], [modelsData]);
@@ -146,7 +148,7 @@ export function ModelMenuList({
             <p className={HEAD} aria-hidden>
               {g.label}
             </p>
-            {g.items.map((m) => option(m.modelId, m.name, "bg-m-default", m.isFree ? t("free") : undefined))}
+            {g.items.map((m) => option(m.modelId, m.name, "bg-m-default", unavailableText(m) ?? (m.isFree ? t("free") : undefined)))}
           </div>
         ))}
         {!autoVisible && groups.length === 0 && <p className="px-2 py-3 text-[13px] text-muted">{t("noMatch")}</p>}

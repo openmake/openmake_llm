@@ -10,6 +10,7 @@ import type { PromotionStage } from '../../rsi/promotion';
 import type { Observed, PublicObserved } from '../../rsi/canary-rules';
 import { BaseRepository } from './base-repository';
 import { FAILURE_KIND } from './rsi-evidence-repository';
+import { toEvaluationRow, type RsiEvaluationDbRow, type RsiEvaluationRow } from './rsi-evaluation-repository';
 import { REVIEW_HASH } from './rsi-promotion-repository';
 import { WITHIN_ONE_ORG } from './rsi-candidate-repository';
 import type { RejectionStage } from './rsi-rejection-repository';
@@ -223,6 +224,13 @@ export class RsiReviewRepository extends BaseRepository {
                     CASE WHEN status = 'running' THEN '[]'::jsonb ELSE case_results END AS case_results
                FROM rsi_evaluations WHERE candidate_id = $1 AND protocol->'smoke' IS NULL ORDER BY id`, [candidateId]);
         return result.rows;
+    }
+
+    /** 끝까지 잰 탐색 — 평가 실행기가 읽는 모양 그대로, 등록한 계획과 케이스별 결과까지. 응답에 그대로 싣지 않는다 */
+    async listFinishedPilots(candidateId: string, runIds: readonly string[]): Promise<RsiEvaluationRow[]> {
+        const result = await this.query<RsiEvaluationDbRow>(
+            `SELECT * FROM rsi_evaluations WHERE candidate_id = $1 AND run_id = ANY($2) AND split = 'pilot' AND status = 'completed' AND protocol->'smoke' IS NULL ORDER BY id`, [candidateId, [...runIds]]);
+        return result.rows.map(toEvaluationRow);
     }
 
     /** 물리거나 강등한 이유 — 사람이 적은 사유는 note 에 있다 */

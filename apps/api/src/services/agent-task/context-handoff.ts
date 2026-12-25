@@ -17,6 +17,7 @@ import {
 } from '../../prompts/agent-task-context';
 import { foldedDigestOf, foldedHeadOf } from './context-fold';
 import { digestToolCall, findToolCallArgs, toolErrorLine } from './tool-digest';
+import { userWrittenGoal } from '../../prompts/agent-task-turn-context';
 import type { ChatMessage } from '../../llm/types';
 import { carryToolAnswers } from './tool-answers';
 import { handoffNoteLimits, handoffNotesOf, handoffNotesText, tidyNote, type HandoffNotes } from './handoff-notes';
@@ -179,7 +180,8 @@ export function compactWithHandoff(
     const dropped = conversation.slice(first, keepFrom);
     // 버릴 것이 없거나 앞선 요약 하나뿐이면 바꿔도 줄지 않는다.
     if (dropped.every((m) => m.role === 'user' && isHandoffSummary(m.content))) return { dropped: 0 };
-    const summary: ChatMessage = { role: 'user', content: buildHandoffSummary(dropped, anchor?.content ?? ''), ...carryToolAnswers(dropped) };
+    // 목표 끝에 붙은 대화의 자료는 요약에 옮기지 않는다 — 목표 메시지에 그대로 있고, 접근을 거두면 거기서만 빼면 되게
+    const summary: ChatMessage = { role: 'user', content: buildHandoffSummary(dropped, userWrittenGoal(anchor?.content ?? '')), ...carryToolAnswers(dropped) };
     conversation.splice(first, dropped.length, summary);
     return { dropped: dropped.length };
 }

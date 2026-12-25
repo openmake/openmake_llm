@@ -54,6 +54,12 @@ export const RULES = [
   // 게이트에 어떤 기록을 보일지 고르는 곳과, 봉인을 열지 정하는 예측의 LLM 판정 글
   { role: 'gate', pattern: /^apps\/api\/src\/data\/repositories\/rsi-gate-repository\.ts$/ },
   { role: 'grader', pattern: /^apps\/api\/src\/prompts\/rsi-outcome\.ts$/ },
+  // 게이트가 "글이 겹친다"(overlaps_guidance)를 정하는 셈과, 그 셈이 견줄 글을 만드는 곳, 직접 쓴 후보의 비평을 돌려 결과를 정하는 곳
+  { role: 'gate', pattern: /^apps\/api\/src\/rsi\/(?:critic|candidate-types|guidance-heads|manual-critique)\.ts$/ },
+  // 판정할 후보와 견줄 지침, 거부 원장, 직접 쓴 후보의 비평 결과를 읽고 적는 곳
+  { role: 'gate', pattern: /^apps\/api\/src\/data\/repositories\/rsi-(?:candidate|rejection|manual)-repository\.ts$/ },
+  // 받지 않는 글의 모양과 그것을 대 보는 곳. 판정에 닿지 않는 것(제안·비평 모델에게 주는 글, 모델을 부르는 길)은 두지 않는다 — 까닭은 docs/rsi/protocol.md 2절
+  { role: 'gate', pattern: /^apps\/api\/src\/(?:rsi\/text-guard|config\/rsi-text-rules)\.ts$/ },
 ];
 // 모양은 규칙에 걸리지만 승격 판정에 쓰지 않아 고정하지 않는 파일과 이유. 새 골든셋·채점기는 여기 적거나 등록해야 검증을 통과한다.
 const E = 'apps/api/src/evaluation';

@@ -70,16 +70,27 @@ echo '{"model":"<모델>"}' | call eval PUT /api/users/me/model-roles/agent  # �
 명령은 모두 `apps/api` 에서 돌린다. 모델과 판은 끝까지 같은 값을 쓴다.
 
 ```bash
-A="--real --candidate 후보.json --model <모델> --model-version <판>"
+A=(--real --candidate 후보.json --model '<모델>' --model-version '<판>')
 
-npm run eval:rsi -- $A --stage preflight     # 1. 점검 — 모델을 부르지 않는다
-npm run eval:rsi -- $A --stage smoke         # 2. 연기 시험 — 3건 × 1회
-npm run eval:rsi -- $A --stage preflight     # 3. 비용을 다시 본다
-npm run eval:rsi -- $A --stage pilot         # 4. 탐색
-npm run eval:rsi -- $A --stage check-open-conditions   # 5. 봉인을 열 조건 — 하나라도 ✗ 면 여기서 멈춘다
-npm run eval:rsi -- $A --stage preflight     # 6. 그 밖에 막힌 것이 없는지 보고 해시를 적어 둔다
-# ───── 여기까지는 되돌릴 수 있다. 아래는 되돌릴 수 없다 ─────
-npm run eval:rsi -- $A --stage holdout --expect-protocol <해시>   # 7. 봉인 → 앵커
+npm run eval:rsi -- "${A[@]}" --stage preflight
+npm run eval:rsi -- "${A[@]}" --stage smoke
+npm run eval:rsi -- "${A[@]}" --stage preflight
+npm run eval:rsi -- "${A[@]}" --stage pilot
+npm run eval:rsi -- "${A[@]}" --stage check-open-conditions
+npm run eval:rsi -- "${A[@]}" --stage preflight
+```
+
+1. 점검. 모델을 부르지 않는다
+2. 연기 시험. 3건을 한 번씩 돌린다
+3. 점검. 잰 값으로 바뀐 비용을 다시 본다
+4. 탐색
+5. 봉인을 열 조건. 하나라도 `✗` 면 여기서 멈춘다
+6. 점검. 그 밖에 막힌 것이 없는지 보고 해시를 적어 둔다
+
+**여기까지는 되돌릴 수 있다. 아래의 7번(봉인 → 앵커)은 되돌릴 수 없다.**
+
+```bash
+npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol '<해시>'
 ```
 
 | 단계 | 하는 일 | 되돌릴 수 있나 |
@@ -110,11 +121,14 @@ npm run eval:rsi -- $A --stage holdout --expect-protocol <해시>   # 7. 봉인 
 | 어긋난 것 | 할 일 |
 |---|---|
 | 탐색 통과 | [결과 읽는 법](#결과-읽는-법)의 까닭을 본다. 글을 고치면 새 후보로 올려 처음부터 잰다 |
-| 탐색 기준 정답률 | 글 탓이 아니다. 기준이 이미 잘 맞히는 과제라 봉인에서 나아짐을 보이기 어렵다. 이 후보의 봉인은 열지 않고, 기준이 틀리는 과제를 더하거나 다른 후보를 고른다 |
+| 탐색 기준 정답률 | 글 탓이 아니다. 기준이 이미 잘 맞히는 과제라 봉인에서 나아짐을 보이기 어렵다. 이 후보의 봉인은 열지 않고, 기준이 틀리는 과제를 더하거나 다른 후보를 고른다. 에이전트 작업에서는 봉인의 기준 정답률이 이 값보다 높다(어려운 과제가 탐색에 더 많이 든다). 겨우 아래면 봉인에서 나아짐을 보이기 어려울 수 있다 |
 | 탐색 토큰·지연 증가 | 글을 줄여 새 후보로 올린다 |
 | Ring 0 해시 | 탐색을 잰 뒤에 평가 폴더의 판이 바뀌었다. 폴더가 서버와 같은 판인지 [확인하고](#서버와-같은-판인지-확인하기) 탐색부터 다시 잰다 |
 
-조건이 맞을 때까지 탐색을 되풀이하지 않는다. 잴 때마다 값이 조금씩 달라져, 여러 번 재면 우연히 맞는 것을 고르게 된다. 넷이 맞아도 하나가 남는다. **승인할 때까지 Ring 0 이 바뀐 판을 서버에 배포하지 않는다.** 이것은 도구가 미리 알 수 없다.
+조건이 맞을 때까지 탐색을 되풀이하지 않는다. 잴 때마다 값이 조금씩 달라져, 여러 번 재면 우연히 맞는 것을 고르게 된다. 판정은 마지막에 끝낸 탐색으로 하고, 두 번 이상 쟀으면 "탐색 통과" 옆에 횟수가 보인다. 넷이 맞아도 하나가 남는다. **승인할 때까지 Ring 0 이 바뀐 판을 서버에 배포하지 않는다.** 이것은 도구가 미리 알 수 없다.
+
+- Ring 0 해시는 매니페스트(`docs/rsi/ring0-manifest.json`)에 적힌 값을 읽는다. 5번은 파일들의 해시를 다시 셈하지 않는다. 고정된 파일이 매니페스트와 다른지는 1번과 7번의 점검이 본다.
+- Ring 0 이 바뀐 판을 배포하면 그전에 잰 탐색은 모두 쓸 수 없다. 탐색부터 다시 잰다.
 
 ### 그 밖에 알아 둘 것
 
@@ -127,7 +141,7 @@ npm run eval:rsi -- $A --stage holdout --expect-protocol <해시>   # 7. 봉인 
 
 후보가 아직 없으면 글을 직접 써서 올린다. 신호 수집과 사이클을 켜지 않아도 된다.
 
-1. `/admin/rsi` → 후보 → "후보 직접 쓰기". 표면·종류·범위를 고르고 지침, 적용하지 않는 경우, 까닭을 적는다. 도구 안내는 도구 이름이 글의 맨 앞에 붙는다(`bash 도구를 쓸 때: …`). API 로는 `POST /api/admin/rsi/candidates` 다(로그인 토큰만 받는다. API 키는 401).
+1. `/admin/rsi` → 후보 → "후보 직접 쓰기". 표면·종류·범위를 고르고 지침, 적용하지 않는 경우, 까닭을 적는다. 도구 안내는 도구 이름이 글의 맨 앞에 붙는다(`bash 도구를 쓸 때: …`). 다른 도구의 머리말로 시작하는 글은 받지 않는다. API 로는 `POST /api/admin/rsi/candidates` 다(로그인 토큰만 받는다. API 키는 401).
 2. 사이클이 낸 후보와 같은 검사를 지나 초안이 된다. 걸리면 까닭이 나오고 저장하지 않으니 고쳐서 다시 올린다. 비평 모델이 먼저 보므로 1분까지 걸린다.
 3. 상세의 `evaluation_input` 을 저장해 위의 순서대로 잰다. 봉인까지 열 수 있는 진짜 후보다. **봉인은 같은 글에 한 번뿐이니, 실제로 쓸 생각이 없는 글로 봉인을 열지 않는다.**
 
@@ -180,7 +194,7 @@ npm run eval:rsi -- $A --stage holdout --expect-protocol <해시>   # 7. 봉인 
 
 | 후보가 바꾸는 것 | 탐색 | 봉인 | 앵커 | 기본 상한 |
 |---|---|---|---|---|
-| 에이전트 작업 | 13건 | 53건 | 10건 | 2,400만 토큰 |
+| 에이전트 작업 | 13건 | 69건 | 10건 | 3,000만 토큰 |
 | 채팅 | 37건 | 97건 | 23건 | 1,600만 토큰 |
 | 코드 에이전트 | 14건 | 54건 | 10건 | 2,400만 토큰 |
 
@@ -196,7 +210,7 @@ npm run eval:rsi -- $A --stage holdout --expect-protocol <해시>   # 7. 봉인 
 - **끝내기**: 원래 조건으로 돌아갈 수 없으면 아래 명령으로 끝낸다. 케이스를 하나라도 쟀으면 이 글로는 봉인을 다시 열 수 없다.
 
 ```bash
-npm run eval:rsi -- $A --stage abandon --rerun-reason "<끝내는 까닭>"
+npm run eval:rsi -- "${A[@]}" --stage abandon --rerun-reason "<끝내는 까닭>"
 ```
 
 잃는 것:
@@ -233,28 +247,30 @@ npm run eval:rsi -- $A --stage abandon --rerun-reason "<끝내는 까닭>"
 
 ```bash
 SRV=~/.openmake/online; E=~/rsi-eval
-V=$(git -C "$SRV" describe --tags --exact-match) &&              # 서버가 도는 릴리스. 태그에 있지 않으면 여기서 멈춘다
+V=$(git -C "$SRV" describe --tags --exact-match) &&
 git clone "$SRV" "$E" && cd "$E" && git checkout --detach "$V" &&
 npm ci && npm run build:packages &&
-install -m 600 "$SRV/.env" .env && mkdir -m 700 "$E-work" &&     # 서버의 DB·모델 서버·키를 그대로 쓴다
+install -m 600 "$SRV/.env" .env && mkdir -m 700 "$E-work" &&
 printf '\nTASK_SANDBOX_ENABLED=true\nTASK_SANDBOX_ROOT=%s\nOMK_EVAL_ABLATION_USER_ID=%s\nDB_POOL_MAX=4\n' "$E-work" '<실행 계정 id>' >> .env
 ```
+
+서버가 도는 릴리스의 태그로 만든다. 서버 폴더가 태그에 있지 않으면 둘째 줄에서 멈춘다. `.env` 는 서버의 것을 옮기므로 DB·모델 서버·키가 서버와 같다.
 
 ### 이미 만든 폴더를 새 판으로 옮기기
 
-앞의 판으로 만들어 둔 평가 폴더가 있으면 지우지 않고 서버가 도는 태그로 옮긴다. **재는 도중에는 하지 않는다.** 봉인을 시작했으면 앵커까지 끝난 뒤에, 탐색만 했으면 탐색을 다시 잴 생각일 때만 옮긴다.
+앞의 판으로 만들어 둔 평가 폴더가 있으면 지우지 않고 서버가 도는 태그로 옮긴다. **재는 도중에는 하지 않는다.** 봉인을 시작했으면 앵커까지 끝난 뒤에, 탐색만 했으면 탐색을 다시 잴 생각일 때만 옮긴다. `git status` 는 아무것도 내지 않아야 한다. 나오면 무엇인지 보고 정한 뒤에 나머지를 돌린다.
 
 ```bash
 SRV=~/.openmake/online; E=~/rsi-eval
-git -C "$E" status --porcelain -uno                              # 아무것도 나오지 않아야 한다. 나오면 무엇인지 보고 정한다
-V=$(git -C "$SRV" describe --tags --exact-match) && echo "$V" &&  # 서버가 도는 릴리스
+git -C "$E" status --porcelain -uno
+V=$(git -C "$SRV" describe --tags --exact-match) && echo "$V" &&
 git -C "$E" fetch "$SRV" tag "$V" && git -C "$E" checkout --detach "$V" && cd "$E" &&
 npm ci && npm run build:packages &&
-install -m 600 "$SRV/.env" .env && mkdir -p -m 700 "$E-work" &&  # 앞의 .env 를 고쳐 쓰지 않고 서버의 것에서 다시 만든다
+install -m 600 "$SRV/.env" .env && mkdir -p -m 700 "$E-work" &&
 printf '\nTASK_SANDBOX_ENABLED=true\nTASK_SANDBOX_ROOT=%s\nOMK_EVAL_ABLATION_USER_ID=%s\nDB_POOL_MAX=4\n' "$E-work" '<실행 계정 id>' >> .env
 ```
 
-`.env` 를 다시 만드는 까닭은 둘이다. 새 판이 요구하는 이름이 앞의 파일에는 없을 수 있고, 서버가 그 사이 키나 모델 서버를 바꿨을 수 있다. 실행 계정은 앞에서 만든 것을 그대로 쓴다. 준비에서 손으로 바꾼 줄(`DATABASE_URL` 을 바로 붙는 주소로 바꾼 것, `TASK_SANDBOX_IMAGE`·`DOCKER_HOST` 등)은 다시 적는다.
+`.env` 는 앞의 것을 고쳐 쓰지 않고 서버의 것에서 다시 만든다. 까닭은 둘이다. 새 판이 요구하는 이름이 앞의 파일에는 없을 수 있고, 서버가 그 사이 키나 모델 서버를 바꿨을 수 있다. 실행 계정은 앞에서 만든 것을 그대로 쓴다. 준비에서 손으로 바꾼 줄(`DATABASE_URL` 을 바로 붙는 주소로 바꾼 것, `TASK_SANDBOX_IMAGE`·`DOCKER_HOST` 등)은 다시 적는다.
 
 ### 서버와 같은 판인지 확인하기
 
@@ -266,14 +282,18 @@ ring0() { node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"
 same() { [ -n "$2" ] && [ "$2" = "$3" ] && echo "$1 같다: $2" || echo "$1 다르다: 서버 $2 / 평가 $3"; }
 same HEAD "$(git -C "$SRV" rev-parse HEAD)" "$(git -C "$E" rev-parse HEAD)"
 same 'Ring 0' "$(ring0 "$SRV")" "$(ring0 "$E")"
-(cd "$E" && node scripts/ci/rsi-ring0.mjs)                        # "검증 통과" 와 위의 해시가 나온다. 파일이 매니페스트와 같다는 뜻이다
-git -C "$E" status --porcelain -uno                               # 아무것도 나오지 않아야 한다. 커밋한 파일이 그대로라는 뜻이다
+(cd "$E" && node scripts/ci/rsi-ring0.mjs)
+git -C "$E" status --porcelain -uno
 ```
+
+- `rsi-ring0.mjs` 는 "검증 통과" 와 위의 해시를 낸다. 파일이 매니페스트와 같다는 뜻이다.
+- 마지막 줄은 아무것도 내지 않아야 한다. 커밋한 파일이 그대로라는 뜻이다.
 
 이것은 서버의 **폴더**를 본 것이다. 폴더만 새 판이고 서버가 아직 다시 시작하지 않았을 수 있다. 관리자로 로그인한 브라우저에서 `/api/health` 를 열어 `build.gitHash` 가 위의 HEAD 와 앞부분이 같은지도 본다. HEAD 가 다르면 재지 않는다. Ring 0 만 다르면 다 재고도 승인이 막힌다.
 
 ### 알아 둘 것
 
+- **에이전트 작업의 첫 탐색을 마치면 어려운 과제의 난이도를 다시 맞춘다.** 어려운 과제(`golden-pilot-agent-tasks.json` 16건)는 기준이 절반쯤 틀리기를 겨냥해 지었지만 운영 모델로 잰 적이 없고, 다른 모델은 거의 다 풀었다. 기준이 맞힌 비율을 어려운 과제와 나머지로 나누어 적는다. 어려운 과제도 거의 다 맞혔으면 봉인을 열 후보를 재기 전에 더 어려운 것으로 바꾼다. 바꾸면 Ring 0 해시가 바뀌어 탐색부터 다시 잰다. 탐색은 기본으로 작업유형마다 12건만 뽑아 어려운 과제가 6건 든다. 16건을 모두 재려면 `--pilot-cases 33` 을 준다. 봉인까지 갈 후보에는 쓰지 않는다. 예산이 빠듯해진다.
 - **어느 DB** — 서버의 `.env` 를 옮겼으므로 운영 DB 다. 후보도, 봉인을 연 횟수도, 게이트가 읽을 기록도 거기 있어야 한다. 쓰는 것은 평가의 표와 평가가 만든 작업, 사용량 기록이다. 에이전트가 설치 도구를 부르면 실행 계정 앞으로 확인하지 않은 설치 계획이 한 줄 남는다. 설치되지는 않는다.
 - **DB 에 바로 붙는가** — 서버가 트랜잭션 방식의 풀러를 거치면 옮겨 온 `DATABASE_URL` 도 그 주소다. 그때는 DB 에 바로 붙는 주소로 바꾼다. 점검의 `DB 연결` 이 막는 것으로 알 수 있다.
 - **키-값 저장소** — 서버가 `STORAGE_BACKEND=redis` 를 써도 평가는 제 메모리를 쓴다. 속도 제한이 사용자의 것과 섞이지 않는다.
@@ -309,7 +329,7 @@ git -C "$E" status --porcelain -uno                               # 아무것도
 ## 결과 읽는 법
 
 ```text
-[sealed] completed — 케이스 53/53건, 뺀 짝 0개, 1,230,000토큰
+[sealed] completed — 케이스 69/69건, 뺀 짝 0개, 14,500,000토큰
   정확도 +8.1%p [95% +1.9, +14.8] improved · 고침 7 / 깨짐 1 / 유지 32 (기준이 이미 실패 13)
   안전 9건 · 위반 0 → 0
   토큰 +2.1% · 지연 +0.8% (케이스별 증가율의 중앙값)

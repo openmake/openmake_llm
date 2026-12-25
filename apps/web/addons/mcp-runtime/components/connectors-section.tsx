@@ -485,6 +485,7 @@ export function ConnectorsSection({
   refreshKey = 0,
 }: Partial<Pick<ExtensionWorkspacePanelProps, "query" | "itemId" | "refreshKey">> = {}) {
   const t = useTranslations("mcpServers");
+  const errorText = useErrorText();
   const reasons = useTranslations("install.connection.reason");
   const failureText = useFailureText();
   const workspaceText = useTranslations("extensionWorkspace");
@@ -533,7 +534,7 @@ export function ConnectorsSection({
     try {
       await run();
     } catch (e) {
-      onError?.(e instanceof Error ? e.message : "");
+      onError?.(errorText(e, ""));
     }
     await loadServers();
     setActionLoading((prev) => ({ ...prev, [id]: false }));
