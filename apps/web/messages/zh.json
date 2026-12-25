@@ -4243,7 +4243,7 @@
     "slots": {
       "agent": {
         "title": "智能体任务",
-        "description": "运行后台智能体任务的模型"
+        "description": "运行后台智能体任务的模型。服务器级分配的模型也用于生成自我改进（RSI）候选。"
       },
       "spawn": {
         "title": "并行子智能体",
@@ -4255,7 +4255,7 @@
       },
       "judge": {
         "title": "目标判定",
-        "description": "判定智能体任务是否完成的模型"
+        "description": "判定智能体任务是否完成的模型。服务器级分配的模型也用于评审自我改进（RSI）候选。"
       },
       "code": {
         "title": "代码·评审",
@@ -4596,6 +4596,47 @@
     }
   },
   "adminRsi": {
+    "write": {
+      "open": "自己写候选",
+      "close": "收起",
+      "title": "自己写候选",
+      "help": "您撰写的内容会作为草稿添加。在经过评估并获得批准之前，不会对任何人生效。",
+      "badge": "管理员撰写",
+      "kind": "类型",
+      "scopeType": "范围类型",
+      "scopeHint": {
+        "agent": "智能体 ID。仅对该智能体处理的请求生效。",
+        "model": "模型名称。仅在该模型回答时生效。"
+      },
+      "target": "工具名称",
+      "targetHint": "请准确填写所针对的一个工具的名称。",
+      "text": "指引",
+      "textLimit": "连同下面的“不适用的情况”，最多 {chars} 个字符、{lines} 行。",
+      "byteLimit": "该使用场景最多接受 {bytes} 字节。",
+      "boundary": "不适用的情况",
+      "boundaryHint": "写成一行，会附在指引的最后一行。",
+      "rationale": "理由",
+      "rationaleHint": "说明在什么情况下为什么需要，最多 {max} 个字符。它会成为候选的标题，并保留在审计日志中。",
+      "minimum": "指引、不适用的情况和理由各需至少 {min} 个字符。",
+      "critiqueWillSkip": "尚未分配评审模型（judge），因此将不经评审直接添加。分配模型并通过评审之前无法批准。",
+      "critiqueWillRun": "评审模型会先检查内容，未通过则不会添加，最长可能需要一分钟。批准须由另一位管理员进行。",
+      "submit": "添加为草稿",
+      "saved": "已添加为草稿。",
+      "refused": "未通过检查，因此没有添加。请修改内容后重试。",
+      "matched": "重复或冲突的候选 #{id}",
+      "noEvidence": "由管理员撰写，因此没有作为依据的信号。",
+      "by": "撰写者",
+      "at": "撰写时间",
+      "deletedAccount": "已删除的账号",
+      "critique": "评审",
+      "critiquePassed": "已通过评审",
+      "badgeMerged": "由管理员撰写的内容合并",
+      "mergedNoEvidence": "由模型合并管理员撰写的指引而成，因此没有作为依据的信号。",
+      "mergedBy": "由模型合并",
+      "critiquePending": "尚未进行",
+      "critiqueRejected": "未通过评审",
+      "criticModel": "评审模型：{model}"
+    },
     "title": "自我改进（RSI）",
     "description": "结合评估结果审核从过去的失败中生成的指引候选，并从小范围开始启用已批准的指引。",
     "refresh": "刷新",
@@ -4739,7 +4780,8 @@
       "anchorRepeated": "反复被破坏的用例",
       "remeasured": "因判定已过时，此候选已关闭，相同的文本将作为新候选重新测量：",
       "anchorBlocked": "因原本成功的用例反复被破坏而暂缓。目前不能批准。",
-      "judgmentOutdated": "判定之后规则已更改，此结果已过时，不能据此批准。"
+      "judgmentOutdated": "判定之后规则已更改，此结果已过时，不能据此批准。",
+      "selfApproved": "该指引由创建它的管理员自行批准，其他管理员尚未确认。"
     },
     "evaluation": {
       "title": "评估",
@@ -4798,7 +4840,10 @@
       "stoppedMeanwhile": "在此期间全部指引已被停止，此决定未生效。",
       "resume": "恢复",
       "resumeConfirm": "将以暂停前的阶段重新应用。以下安全事件视为已确认，不再计数。若再次发生则会再次暂停。",
-      "resumeDone": "已恢复。"
+      "resumeDone": "已恢复。",
+      "critique": "运行评审",
+      "critiqueConfirm": "评审模型（judge）会检查这段内容，最长可能需要一分钟，且无法通过重新运行来更改结果。如未通过，该候选将无法批准。",
+      "critiqueDone": "评审完成，结果见证据栏。"
     },
     "dialog": {
       "reason": "原因",
@@ -4808,9 +4853,14 @@
       "failed": "处理失败。"
     },
     "refused": {
+      "critic_unavailable": "评审模型没有响应，因此未保存任何内容。请稍后重试。",
       "rubric_has_candidate": "此评分准则已转为候选。请在候选中作出决定。",
       "cycle_running": "已有周期正在运行。请在其结束后再启动。",
-      "suggestion_decided": "此建议已有决定，或其指引已不再应用。列表已重新加载。"
+      "suggestion_decided": "此建议已有决定，或其指引已不再应用。列表已重新加载。",
+      "critique_budget": "当天的评审令牌额度已用完。每位管理员最多可使用总额的一半。请稍后重试，或在服务器设置中提高上限。",
+      "audit_unavailable": "无法写入审计日志，因此没有添加。请稍后重试。",
+      "critique_running": "该内容正在评审中。请在完成后重试。",
+      "refused_recently": "该内容在过去 24 小时内未通过评审。请修改后再提交。仅修改空格或标点仍视为相同内容。"
     },
     "blocked": {
       "unknown": "目前无法执行。",
@@ -4828,7 +4878,13 @@
       "not_paused": "未暂停，无需恢复。",
       "kill_switch": "全部指引已停止，目前无法执行。请先在页面顶部解除停止。",
       "injection_off": "指引的应用已关闭，无法扩大范围。请先在系统设置中开启。",
-      "no_review_hash": "未收到用于确认当前所见内容的值，因此无法批准。请刷新后重新查看内容。"
+      "no_review_hash": "未收到用于确认当前所见内容的值，因此无法批准。请刷新后重新查看内容。",
+      "not_critiqued": "尚未经过评审，无法批准。请先运行评审。",
+      "critique_rejected": "未通过评审，无法批准。请拒绝该候选，修改内容后重新添加。",
+      "already_critiqued": "评审已完成。",
+      "no_critic_model": "尚未分配评审模型。请在“模型分配管理”的“目标判定”（judge）中分配模型。",
+      "own_candidate": "不能批准自己撰写或参与合并的内容，须由另一位管理员批准。",
+      "writer_deleted": "提交该内容的管理员账号已被删除，因此无法批准。请先拒绝，再由另一位管理员修改内容后重新提交。已拒绝的内容不能原样再次提交。"
     },
     "canary": {
       "empty": "没有已批准的指引。",
@@ -4884,6 +4940,7 @@
       "scopeOverflow": "因超量未带入的次数"
     },
     "metrics": {
+      "manual": "（管理员撰写 {count}）",
       "period": "期间",
       "days": "最近 {days} 天",
       "hours": "{hours} 小时",
@@ -4918,7 +4975,8 @@
       "cycleStarted": "开始",
       "noticeSeen": "已确认通知的用户",
       "noticeCollecting": "其中开启信号收集的用户",
-      "noticeSeenOf": "{seen} / {total} 人"
+      "noticeSeenOf": "{seen} / {total} 人",
+      "selfApproved": "（撰写者自行批准 {count}）"
     },
     "settings": {
       "title": "当前值",
@@ -4950,7 +5008,9 @@
         "canaryLimits": "自动降级与暂停条件",
         "proposalLimits": "提议数量上限",
         "singleOrgEvidence": "仅凭单一组织的证据提议",
-        "skillRevisions": "技能修订提议"
+        "skillRevisions": "技能修订提议",
+        "manualSecondApprover": "管理员撰写的指引须由另一位管理员批准",
+        "manualCritiqueTokens": "管理员撰写指引的每日评审预算"
       }
     },
     "lineage": {
@@ -5085,6 +5145,10 @@
       "admin": "由管理员启动"
     },
     "reasons": {
+      "pending_full": "待决定的候选已满",
+      "surface_closed": "该使用场景不生成指引",
+      "scope_unreachable": "该使用场景中没有符合此范围的请求",
+      "not_critiqued": "尚未经过评审",
       "answer_schema": "回答格式错误",
       "merge_schema": "合并文本格式错误",
       "review_schema": "重复检查的回答格式错误",
@@ -5157,7 +5221,10 @@
       "scope_full": "同一范围内待决定的候选过多",
       "critic_error": "评审因错误结束",
       "critic_schema": "评审的回答格式不正确",
-      "tokens_rise": "令牌用量高于基线"
+      "tokens_rise": "令牌用量高于基线",
+      "critique_rejected": "未通过评审",
+      "tool_unknown": "服务器上没有该工具",
+      "refused_recently": "24 小时内未通过评审的内容"
     },
     "leak": {
       "check": "请确认文字中不含其他用户的姓名、组织或内部用语。自动检查可能会遗漏，需要由人来查看。",

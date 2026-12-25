@@ -141,6 +141,11 @@ async function getGlobalDbRole(repo: GlobalModelRolesRepository, role: ModelRole
     return globalRolesCache.map.get(role) ?? null;
 }
 
+/** 서버 전체 배정에 적힌 모델(DB → 역할 env → 기본 모델) — 사용자 매핑은 보지 않고 클라이언트도 만들지 않는다. 없으면 빈 문자열 */
+export async function assignedGlobalModel(role: ModelRole, repo: GlobalModelRolesRepository): Promise<string> {
+    return (await getGlobalDbRole(repo, role)) ?? getModelForRole(role);
+}
+
 function catalogEntry(providerId: string) {
     return EXTERNAL_PROVIDER_CATALOG.find((p) => p.id === providerId);
 }

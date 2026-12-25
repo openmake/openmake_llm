@@ -52,7 +52,7 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, role TEXT);
             INSERT INTO users VALUES ('root', 'admin');
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW());`);
-        for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions', '253_rsi_canary_watch', '254_rsi_collection_prefs', '255_rsi_suggestions']) await pool.query(sql(`${name}.sql`));
+        for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions', '253_rsi_canary_watch', '254_rsi_collection_prefs', '255_rsi_suggestions', '258_rsi_manual_rubrics']) await pool.query(sql(`${name}.sql`));
         await pool.query(EVERYONE_SAW_NOTICE);
     });
     afterAll(async () => {
@@ -88,7 +88,7 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         expect((await runPilot(c, plan, deps())).stoppedBecause).toBeNull();
         expect(await new RsiGateRepository(pool).getRegistration(c.id)).toBeNull();
         expect((await runHoldout(c, plan, deps())).stoppedBecause).toBeNull();
-        const report = await judgeCandidate(pool, c.id);
+        const report = await judgeCandidate(pool, c.id, { by: 'judge-admin' });
         expect([report.verdict, report.conditions.flatMap((x) => x.reasons)]).toEqual(['pass', []]);
         // 앵커는 따로 등록한 만큼 더 되풀이한다
         expect((await new RsiGateRepository(pool).getEvidence(c.id)).evaluations.map((e) => [e.split, e.repeats])).toEqual([['pilot', 2], ['sealed', 3], ['anchor', 9]]);
@@ -105,7 +105,7 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         const { evaluations, ledger } = await new RsiGateRepository(pool).getEvidence(c.id);
         expect(evaluations.map((e) => [e.split, e.modelId])).toEqual([['pilot', 'm'], ['sealed', 'm'], ['anchor', 'm']]);
         expect(ledger.sealedRunIds).toEqual([evaluations[1].runId]);
-        expect((await judgeCandidate(pool, c.id)).verdict).toBe('pass');
+        expect((await judgeCandidate(pool, c.id, { by: 'judge-admin' })).verdict).toBe('pass');
     });
 
     it('등록하지 않은 계획으로 봉인을 연 기록은 모델군이라고 적혀 있어도 숨지 않는다 — 게이트가 물린다', async () => {
@@ -118,7 +118,7 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         const { evaluations, ledger } = await new RsiGateRepository(pool).getEvidence(c.id);
         expect(evaluations.filter((e) => e.split === 'sealed').map((e) => e.modelId)).toEqual(['n', 'm']);
         expect(ledger.sealedRunIds).toHaveLength(2);
-        const report = await judgeCandidate(pool, c.id);
+        const report = await judgeCandidate(pool, c.id, { by: 'judge-admin' });
         expect([report.verdict, report.conditions.flatMap((x) => x.reasons)]).toEqual(['reject', expect.arrayContaining([expect.stringContaining('sealed_reused')])]);
     });
 
@@ -127,7 +127,7 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         const plan = await planFor(c);
         await runPilot(c, plan, deps());
         await runHoldout(c, plan, deps());
-        await judgeCandidate(pool, c.id);
+        await judgeCandidate(pool, c.id, { by: 'judge-admin' });
         const store = new RsiEvaluationRepository(pool);
         const ledger = new RsiHoldoutLedgerRepository(pool);
         expect(await store.getPromotionWindow(c.id)).toBeNull();
@@ -172,7 +172,7 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         const plan = await planFor(c);
         await runPilot(c, plan, deps());
         await runHoldout(c, plan, deps());
-        await judgeCandidate(pool, c.id);
+        await judgeCandidate(pool, c.id, { by: 'judge-admin' });
         await pool.query(`UPDATE rsi_candidates SET status = 'active', expires_at = NOW() + INTERVAL '12 hours' WHERE id = $1`, [c.id]);
         await pool.query(`INSERT INTO rsi_promotions (candidate_id, gate_report_id, stage, approved_by) SELECT candidate_id, id, 'active', 'admin' FROM rsi_gate_reports WHERE candidate_id = $1`, [c.id]);
         const store = new RsiEvaluationRepository(pool);
@@ -202,7 +202,7 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
             const plan = await planFor(x);
             await runPilot(x, plan, deps());
             await runHoldout(x, plan, deps());
-            return (await judgeCandidate(pool, x.id)).verdict;
+            return (await judgeCandidate(pool, x.id, { by: 'judge-admin' })).verdict;
         };
         expect(await measure(c)).toBe('pass');
         const renewed = { ...c, id: 'x' };

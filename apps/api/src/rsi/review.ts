@@ -15,6 +15,7 @@ import { RsiRubricRepository } from '../data/repositories/rsi-rubric-repository'
 import { RsiReviewRepository, type CandidateFilter, type CandidateRow, type EvaluationRow, type QueueRow, type StageRecord } from '../data/repositories/rsi-review-repository';
 import { RsiSuggestionRepository } from '../data/repositories/rsi-suggestion-repository';
 import { guidanceBlock } from '../prompts/rsi-guidance';
+import { authorTag } from './author-tag';
 import { publicObserved } from './canary-rules';
 import { CANDIDATE_STATUSES, evaluationInput, JUDGEABLE_STATUSES, PENDING_STATUSES } from './candidate-types';
 import { isUnexplained, rsiConflict, type BlockedBy } from './conflict';
@@ -25,8 +26,13 @@ import { GUIDANCE_SCOPE_TYPES } from './guidance';
 import { isInjectionOff, readKillSwitch } from './kill-switch';
 import { lineageEdges } from './lineage';
 import { nextStep, previousStep, stepName } from './promotion';
+import { criticAssigned } from './role-model';
 
 const includes = (list: readonly string[], value: string): boolean => list.includes(value);
+
+/** 후보의 출처 — evidence 는 쌓인 실패 증거에서 사이클이 낸 것, manual 은 관리자가 직접 쓴 것(rsi/manual), merged_manual 은 직접 쓴 것끼리 모델이 합친 것. 뒤의 둘에는 증거가 없다 */
+export const CANDIDATE_ORIGINS = ['evidence', 'manual', 'merged_manual'] as const;
+export const originOf = ({ manual, merged }: { manual: boolean; merged: boolean }): (typeof CANDIDATE_ORIGINS)[number] => (merged ? 'merged_manual' : manual ? 'manual' : 'evidence');
 
 /** 통과한 판정이 지금의 게이트 판·Ring 0 으로 낸 것인가. ring0Hash 를 읽지 못했으면 확인할 수 없으므로 아니다 */
 const isCurrent = (c: Pick<QueueRow, 'gate_version' | 'ring0_hash'>, ring0Hash: string | null): boolean =>
@@ -34,7 +40,7 @@ const isCurrent = (c: Pick<QueueRow, 'gate_version' | 'ring0_hash'>, ring0Hash: 
 
 export function queueItem(row: QueueRow, ring0Hash: string | null) {
     return {
-        id: row.id, rubric_id: row.rubric_id, kind: row.kind, surface: row.surface, scope: { type: row.scope_type, id: row.scope_id }, target: row.target,
+        id: row.id, rubric_id: row.rubric_id, origin: originOf(row), kind: row.kind, surface: row.surface, scope: { type: row.scope_type, id: row.scope_id }, target: row.target,
         status: row.status, hypothesis: row.hypothesis, verdict: row.verdict, judged_at: row.judged_at,
         // 통과했지만 그 뒤에 규칙이 바뀌어 승인할 수 없는 것 — 상세를 열지 않아도 알게
         judgment_outdated: row.status === 'gated' && !isCurrent(row, ring0Hash),
@@ -55,17 +61,21 @@ type Move = Action & { to: string | null };
 
 const action = (blockedBy: BlockedBy | null): Action => ({ allowed: blockedBy === null, blocked_by: blockedBy });
 
-type Decidable = Pick<CandidateRow, 'status' | 'kind' | 'scope_type' | 'expires_at' | 'verdict' | 'gate_version' | 'ring0_hash' | 'stage' | 'canary_stage' | 'paused_at'>;
-/** 후보 밖의 사정 — ring0Hash 는 지금 배포본의 것(읽지 못하면 null) */
-export interface ActionContext { stages: readonly RsiCanaryStage[]; now: number; killSwitch: boolean; injectionOff: boolean; ring0Hash: string | null }
+type Decidable = Pick<CandidateRow, 'status' | 'kind' | 'scope_type' | 'expires_at' | 'verdict' | 'gate_version' | 'ring0_hash' | 'stage' | 'canary_stage' | 'paused_at' | 'manual' | 'critique' | 'written_by' | 'author_tags'>;
+/** 후보 밖의 사정 — ring0Hash 는 지금 배포본의 것(읽지 못하면 null), viewerTag 는 화면을 보는 관리자의 표시(rsi/author-tag), criticAssigned 는 비평할 모델이 있는가 */
+export interface ActionContext {
+    stages: readonly RsiCanaryStage[]; now: number; killSwitch: boolean; injectionOff: boolean; ring0Hash: string | null;
+    viewerTag: string | null; secondApprover: boolean; criticAssigned: boolean;
+}
 
-async function actionContext(surface: EvidenceSurface): Promise<ActionContext> {
-    const [{ engaged: killSwitch }, ring0Hash] = await Promise.all([readKillSwitch(), readRing0Hash()]);
-    return { stages: getConfig().rsi.canaryStages, now: Date.now(), killSwitch, injectionOff: isInjectionOff(surface), ring0Hash };
+async function actionContext(pool: Pool, surface: EvidenceSurface, viewer: string | null): Promise<ActionContext> {
+    const [{ engaged: killSwitch }, ring0Hash, hasCritic] = await Promise.all([readKillSwitch(), readRing0Hash(), criticAssigned(pool)]);
+    const { canaryStages: stages, manualSecondApprover: secondApprover } = getConfig().rsi;
+    return { stages, now: Date.now(), killSwitch, injectionOff: isInjectionOff(surface), ring0Hash, viewerTag: viewer && authorTag(viewer), secondApprover, criticAssigned: hasCritic };
 }
 
 /** PURE: 지금 이 후보에 할 수 있는 일과, 없으면 그 까닭 */
-export function allowedActions(c: Decidable, { stages, now, killSwitch, injectionOff, ring0Hash }: ActionContext) {
+export function allowedActions(c: Decidable, { stages, now, killSwitch, injectionOff, ring0Hash, viewerTag, secondApprover, criticAssigned: hasCritic }: ActionContext) {
     const lapsed = c.status === 'expired' || c.expires_at.getTime() <= now;
     const pending = includes(PENDING_STATUSES, c.status);
     const undecided: BlockedBy | null = !pending && c.status !== 'expired' ? 'already_decided' : lapsed ? 'expired' : null;
@@ -75,6 +85,9 @@ export function allowedActions(c: Decidable, { stages, now, killSwitch, injectio
         if (undecided) return undecided;
         if (!RSI_MEASURABLE_KINDS.includes(c.kind)) return 'kind_not_supported';
         if (!includes(GUIDANCE_SCOPE_TYPES, c.scope_type)) return 'scope_not_supported';
+        if (c.manual && c.critique !== 'passed') return c.critique === 'rejected' ? 'critique_rejected' : 'not_critiqued';
+        if (c.manual && c.written_by === null) return 'writer_deleted';
+        if (c.manual && secondApprover && viewerTag !== null && c.author_tags?.includes(viewerTag)) return 'own_candidate';
         if (judged) return judged;
         if (!current) return 'judgment_outdated';
         return killSwitch ? 'kill_switch' : null;
@@ -87,6 +100,7 @@ export function allowedActions(c: Decidable, { stages, now, killSwitch, injectio
     };
     return {
         judge: action(includes(JUDGEABLE_STATUSES, c.status) ? (lapsed ? 'expired' : null) : 'already_decided'),
+        critique: action(undecided ?? (!c.manual || c.critique !== null ? 'already_critiqued' : hasCritic ? null : 'no_critic_model')),
         approve: action(approveBlock()),
         reject: action(pending ? null : 'already_decided'),
         remeasure: action(undecided ?? judged ?? (current || ring0Hash === null ? 'judgment_current' : null)),
@@ -100,10 +114,10 @@ export function allowedActions(c: Decidable, { stages, now, killSwitch, injectio
 export type CandidateAction = keyof ReturnType<typeof allowedActions>;
 
 /** 결정을 거절한 까닭을 지금 상태에서 찾아 코드로 바꾼다. 지금은 할 수 있는 상태면 화면을 연 뒤에 바뀐 것이다. 까닭을 이미 아는 오류는 그대로 둔다 */
-export async function explainConflict(pool: Pool, candidateId: string, name: CandidateAction, error: unknown): Promise<unknown> {
+export async function explainConflict(pool: Pool, candidateId: string, name: CandidateAction, error: unknown, viewer: string | null = null): Promise<unknown> {
     if (!isUnexplained(error)) return error;
     const c = await new RsiReviewRepository(pool).getCandidate(candidateId);
-    const why = c && allowedActions(c, await actionContext(c.surface))[name].blocked_by;
+    const why = c && allowedActions(c, await actionContext(pool, c.surface, viewer))[name].blocked_by;
     // 승인·넓히기·재개는 kill-switch 를 먼저 보고 그 코드로 거절한다. 여기서 켜져 있으면 그사이 켠 것이다
     return rsiConflict(why && why !== 'kill_switch' ? why : 'changed', error.message);
 }
@@ -156,18 +170,18 @@ function diffOf({ replaces, content }: Pick<CandidateRow, 'replaces' | 'content'
 export async function listRubrics(pool: Pool, p: { status: string | null; limit: number }) {
     const rubrics = await new RsiRubricRepository(pool).list(p);
     const summaries = await new RsiReviewRepository(pool).summarizeEvidence(rubrics.map((r) => r.id), { instanceKeys: RSI_EVIDENCE.INSTANCE_KEYS, limit: RSI_REVIEW.MAX_LIST_EVIDENCE_KINDS });
-    return rubrics.map((r) => ({ ...r, evidence_summary: summaries.get(r.id) }));
+    return rubrics.map(({ manual, merged, ...r }) => ({ ...r, origin: originOf({ manual, merged }), evidence_summary: summaries.get(r.id) }));
 }
 
-/** 후보 하나를 승인하는 데 필요한 것 전부. 없으면 null */
-export async function reviewCandidate(pool: Pool, id: string) {
+/** 후보 하나를 승인하는 데 필요한 것 전부. 없으면 null. viewer 는 보는 관리자 — 자기가 쓴 후보인지에 따라 할 수 있는 일이 다르다 */
+export async function reviewCandidate(pool: Pool, id: string, viewer: string | null = null) {
     const repo = new RsiReviewRepository(pool);
     const c = await repo.getCandidate(id);
     if (!c) return null;
     const [rubric, summaries, evaluations, reports, rejection, siblings, merges, remeasures, context] = await Promise.all([
         repo.getRubric(c.rubric_id), repo.summarizeEvidence([c.rubric_id], { instanceKeys: RSI_EVIDENCE.INSTANCE_KEYS, limit: RSI_REVIEW.MAX_EVIDENCE_KINDS }),
         repo.listEvaluations(c.id), new RsiGateRepository(pool).listReports(c.id, RSI_REVIEW.MAX_GATE_REPORTS), repo.getRejection(c.candidate_hash),
-        repo.listSiblings({ rubricId: c.rubric_id, candidateId: c.id, limit: RSI_REVIEW.MAX_SIBLINGS }), new RsiSuggestionRepository(pool).listMerges(c.id), new RsiPromotionRepository(pool).listRemeasures(c.id), actionContext(c.surface),
+        repo.listSiblings({ rubricId: c.rubric_id, candidateId: c.id, limit: RSI_REVIEW.MAX_SIBLINGS }), new RsiSuggestionRepository(pool).listMerges(c.id), new RsiPromotionRepository(pool).listRemeasures(c.id), actionContext(pool, c.surface, viewer),
     ]);
     const { content, replaces, cycle_id, parent_version, generator_model, editor_id, budget_used, review_hash } = c;
     const item = queueItem(c, context.ring0Hash);
@@ -175,12 +189,14 @@ export async function reviewCandidate(pool: Pool, id: string) {
     const evidence = summaries.get(c.rubric_id);
     return {
         candidate: { ...item, content, replaces, cycle_id, parent_version, generator_model, editor_id, budget_used, review_hash },
+        manual: c.manual ? { by: c.merged ? null : c.written_by, at: c.written_at, merged: c.merged, critique: c.critique, critique_reasons: c.critique_reasons ?? [], critiqued_at: c.critiqued_at } : null,
         rubric, evidence, diff: diffOf(c),
         // 평가 명령에 넘길 후보 파일 — 손으로 옮겨 적다가 계보가 빠지지 않게
         evaluation_input: evaluationInput({ ...c, rubricId: c.rubric_id, parentVersion: parent_version }),
         evaluations: evaluations.map(evaluationItem), gate: gateItem(reports),
         promotion: c.promotion_id === null ? null : {
             id: c.promotion_id, step: item.step, approved_by: c.approved_by, approved_at: c.approved_at, step_changed_at: c.stage_changed_at, paused_at: c.paused_at,
+            self_approved: c.history?.[0]?.self_approved ?? false,
             injection_off: context.injectionOff, history, observed: publicObserved(c.observed),
         },
         rejection,

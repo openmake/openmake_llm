@@ -9,16 +9,17 @@
  */
 import type { Pool } from 'pg';
 import { getConfig } from '../config/env';
-import { RSI_CYCLE, RSI_PROPOSAL } from '../config/rsi';
+import { RSI_CRITIC, RSI_CYCLE, RSI_PROPOSAL } from '../config/rsi';
 import { RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import { RsiCycleRepository, type CycleResult, type CycleTrigger } from '../data/repositories/rsi-cycle-repository';
 import { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
 import { RsiRubricRepository } from '../data/repositories/rsi-rubric-repository';
 import { singleFlight } from '../schedulers/single-flight';
 import { createLogger } from '../utils/logger';
-import { createCritic, criticIsIndependent } from './critic';
+import { createCritic, criticCall } from './critic';
 import { proposeIssues } from './issue';
 import { proposeCandidates } from './proposer';
+import { criticIsIndependent } from './role-model';
 import { draftRubrics } from './rubric';
 import { consolidateGuidance } from './sleep';
 
@@ -27,14 +28,15 @@ const logger = createLogger('RsiCycle');
 export interface StartedCycle { id: string; /** 끝까지 돌면 풀린다 — 던지지 않는다 */ done: Promise<void> }
 
 /** 제안기와 비평가가 같은 모델로 풀려 사이클이 멎는 배정인가 — 플래그와 따로 답해, 켜기 전에 알 수 있게 한다 */
-export const sameModelBlocks = (): boolean => !getConfig().rsi.allowSameModelCritic && !criticIsIndependent();
+export const sameModelBlocks = async (pool: Pool): Promise<boolean> => !getConfig().rsi.allowSameModelCritic && !(await criticIsIndependent(pool));
 
+export type CycleBlock = 'disabled' | 'switched_off' | 'same_model_critic';
 /** 사이클을 돌릴 수 없는 까닭 — 관리자 지표와 실행 API 가 보여 준다. 돌릴 수 있으면 null */
-export function cycleBlockedBy(): 'disabled' | 'switched_off' | 'same_model_critic' | null {
+export async function cycleBlockedBy(pool: Pool): Promise<CycleBlock | null> {
     const { enabled, cycleEnabled } = getConfig().rsi;
     if (!enabled) return 'disabled';
     if (!cycleEnabled) return 'switched_off';
-    return sameModelBlocks() ? 'same_model_critic' : null;
+    return (await sameModelBlocks(pool)) ? 'same_model_critic' : null;
 }
 
 /**
@@ -42,7 +44,7 @@ export function cycleBlockedBy(): 'disabled' | 'switched_off' | 'same_model_crit
  * budgetTokens 는 설정한 상한까지만 쓴다.
  */
 export async function startRsiCycle(pool: Pool, p: { trigger: CycleTrigger; budgetTokens?: number; signal?: AbortSignal }): Promise<StartedCycle | null> {
-    if (cycleBlockedBy()) return null;
+    if (await cycleBlockedBy(pool)) return null;
     const config = getConfig().rsi;
     const budget = Math.min(p.budgetTokens ?? config.cycleBudgetTokens, config.cycleBudgetTokens);
     const cycles = new RsiCycleRepository(pool);
@@ -59,7 +61,7 @@ async function run(pool: Pool, cycles: RsiCycleRepository, p: { id: string; budg
     let tokensUsed = 0;
     let status: 'completed' | 'failed' = 'completed';
     try {
-        const drafted = await draftRubrics(new RsiRubricRepository(pool), { tokenBudget: p.budget, signal: p.signal });
+        const drafted = await draftRubrics(pool, new RsiRubricRepository(pool), { tokenBudget: p.budget, signal: p.signal });
         tokensUsed += drafted.tokens;
         result.rubrics = { saved: drafted.saved, rejected: drafted.rejected, skipped_for_budget: drafted.skippedForBudget };
 
@@ -67,9 +69,9 @@ async function run(pool: Pool, cycles: RsiCycleRepository, p: { id: string; budg
         const room = RSI_PROPOSAL.MAX_PENDING - await candidates.countPending();
         if (room <= 0) result.proposals_blocked = 'pending_full';
         else {
-            result.critic_independent = criticIsIndependent();
-            const proposed = await proposeCandidates(candidates, {
-                review: createCritic({ candidates, rejections: new RsiRejectionRepository(pool) }), cycleId: p.id, tokenBudget: p.budget - tokensUsed, limit: Math.min(room, RSI_PROPOSAL.MAX_PER_CYCLE), signal: p.signal,
+            result.critic_independent = await criticIsIndependent(pool);
+            const proposed = await proposeCandidates(pool, candidates, {
+                review: createCritic({ candidates, rejections: new RsiRejectionRepository(pool), call: criticCall(pool, RSI_CRITIC) }), cycleId: p.id, tokenBudget: p.budget - tokensUsed, limit: Math.min(room, RSI_PROPOSAL.MAX_PER_CYCLE), signal: p.signal,
             });
             tokensUsed += proposed.tokens;
             result.proposals = { saved: proposed.saved, rejected: proposed.rejected, skipped_for_budget: proposed.skippedForBudget };
@@ -113,7 +115,7 @@ export function createCycleTimer(getPool: () => Pool, signal: AbortSignal): { sy
     };
     signal.addEventListener('abort', stop, { once: true });
     const tick = singleFlight(async () => {
-        const blocked = cycleBlockedBy() === 'same_model_critic';
+        const blocked = (await cycleBlockedBy(getPool())) === 'same_model_critic';
         // 확인할 때마다 부르므로 막힌 동안 한 번만 알린다
         if (blocked && !warned) logger.warn("제안('agent')과 비평('judge') 역할이 같은 모델이라 사이클을 돌리지 않습니다 — 다른 모델을 배정하거나 RSI_ALLOW_SAME_MODEL_CRITIC=true 로 푸세요");
         warned = blocked;

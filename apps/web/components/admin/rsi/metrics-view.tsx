@@ -46,9 +46,9 @@ function Metrics({ data }: { data: RsiMetrics }) {
           <CardHeader><CardTitle>{t("metrics.flow")}</CardTitle></CardHeader>
           <CardContent>
             <dl>
-              <RsiFact name={t("metrics.proposed")}>{int(candidates.proposed)}</RsiFact>
+              <RsiFact name={t("metrics.proposed")}>{int(candidates.proposed)}{(candidates.manual ?? 0) > 0 && <span className="text-xs text-muted"> {t("metrics.manual", { count: int(candidates.manual) })}</span>}</RsiFact>
               <RsiFact name={t("metrics.judged")}>{int(candidates.judged)}</RsiFact>
-              <RsiFact name={t("metrics.approved")}>{int(candidates.approved)}</RsiFact>
+              <RsiFact name={t("metrics.approved")}>{int(candidates.approved)}{(candidates.self_approved ?? 0) > 0 && <span className="text-xs text-warn"> {t("metrics.selfApproved", { count: int(candidates.self_approved) })}</span>}</RsiFact>
               <RsiFact name={t("metrics.waiting")}>{int(load.waiting)}</RsiFact>
               {typeof load.open_suggestions === "number" && <RsiFact name={t("metrics.openSuggestions")}><Link href="/admin/rsi?view=suggestions" className="text-accent hover:underline">{int(load.open_suggestions)}</Link></RsiFact>}
               {typeof load.open_issues === "number" && <RsiFact name={t("metrics.openIssues")}><Link href="/admin/rsi?view=issues" className="text-accent hover:underline">{int(load.open_issues)}</Link></RsiFact>}

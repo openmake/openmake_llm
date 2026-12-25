@@ -82,7 +82,15 @@ describe('게이트의 형식 조건', () => {
         expect(await problems({})).toEqual([]);
         expect(await problems({ content: '경계 없는 글' })).toEqual([expect.stringContaining('마지막 줄이')]);
         expect(await problems({ evidenceCount: 0 })).toEqual(['루브릭에 남은 증거가 없다']);
+        // 사람이 쓴 글에는 증거가 없다
+        expect(await problems({ evidenceCount: 0, manual: { critique: 'passed' } })).toEqual([]);
+        // 비평 전에 봉인을 열면, 비평에서 물렸을 때 봉인만 쓴 것이 된다
+        expect(await problems({ evidenceCount: 0, manual: { critique: null } })).toEqual([expect.stringContaining('아직 비평하지 않았다')]);
         expect(await problems({ content: withBoundary('가'.repeat(5000), '없음') })).toEqual([expect.stringContaining('편집 상한')]);
+    });
+    test('관리자가 직접 쓴 것인지, 비평을 거쳤는지를 후보 표에서 읽는다', async () => {
+        const written = (row: object) => probesOf({ 'FROM rsi_candidates c': [stored(row)] }).probes.written!();
+        expect([await written({ manual: { critique: 'passed' } }), await written({ manual: null })]).toEqual([true, false]);
     });
     test('후보 표에 없으면 확인하지 못한 것이다', async () => {
         await expect(probesOf().probes.formProblems()).rejects.toThrow('후보 표에 없는 후보다');

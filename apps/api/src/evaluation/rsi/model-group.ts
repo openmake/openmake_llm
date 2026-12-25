@@ -10,6 +10,7 @@ import { ROLE_SLOT } from '../../config/model-slots';
 import { GlobalModelRolesRepository } from '../../data/repositories/global-model-roles-repo';
 import type { AssignedModelRow } from '../../data/repositories/model-assignments-repo';
 import { UserModelRolesRepository } from '../../data/repositories/user-model-roles-repo';
+import { clearGlobalRolesCache } from '../../services/model-role-resolver';
 
 /** 작업을 직접 수행하는 역할 — 판정·검토·요약·계획처럼 한 번 묻고 끝나는 역할의 모델에는 지침이 들어가지 않는다 */
 export const TASK_ROLES = ['agent', 'chat', 'research', 'spawn'] as const satisfies readonly ModelRole[];
@@ -66,7 +67,10 @@ export function pinAgentModel(fullId: string): () => void {
         const rows = (await original.global.call(this)).filter((r) => r.role !== 'agent');
         return [...rows, { role: 'agent', fullModelId: fullId, updatedAt: new Date(0) }];
     };
+    // 바꾸기 전에 읽어 둔 배정이 남아 있으면 이 모델이 아니라 그것이 쓰인다
+    clearGlobalRolesCache();
     return () => {
+        clearGlobalRolesCache();
         UserModelRolesRepository.prototype.getRoleModel = original.user;
         GlobalModelRolesRepository.prototype.list = original.global;
     };

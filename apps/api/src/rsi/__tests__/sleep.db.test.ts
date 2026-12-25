@@ -86,7 +86,7 @@ const PASS = { conflicts: [], duplicates: [], overfit: false, widens_scope: fals
             CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, user_id TEXT, status TEXT, completed_at TIMESTAMPTZ, create_idempotency_key TEXT)`);
         for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions', '253_rsi_canary_watch', '254_rsi_collection_prefs',
             // 두 번 적용해도 같고, 되돌린 뒤 다시 적용할 수 있다
-            '255_rsi_suggestions', '255_rsi_suggestions', 'rollbacks/255_rsi_suggestions', '255_rsi_suggestions']) await pool.query(`BEGIN; ${sql(name)}; COMMIT`);
+            '255_rsi_suggestions', '255_rsi_suggestions', 'rollbacks/255_rsi_suggestions', '255_rsi_suggestions', '258_rsi_manual_rubrics', '258_rsi_manual_rubrics']) await pool.query(`BEGIN; ${sql(name)}; COMMIT`);
         await pool.query(EVERYONE_SAW_NOTICE);
     });
     afterAll(async () => {
@@ -138,7 +138,7 @@ const PASS = { conflicts: [], duplicates: [], overfit: false, widens_scope: fals
         merge.mockImplementation(answer({ ...MERGED, content: FIRST.split('\n')[0], boundary: '사용자가 검색하지 말라고 한 경우' }));
         await run();
         const id = (await acceptSuggestion(pool, { id: (await open())[0].id, by: 'root', reason: 'r' })).result_candidate_id as string;
-        const form = async () => (await judgeCandidate(pool, id)).conditions.find((c) => c.id === 'form');
+        const form = async () => (await judgeCandidate(pool, id, { by: 'judge-admin' })).conditions.find((c) => c.id === 'form');
         expect(await form()).toMatchObject({ result: 'pass', reasons: [] });
         await pool.query('UPDATE rsi_suggestions SET member_ids = $1::bigint[]', [[b.candidate]]);
         expect(await form()).toMatchObject({ result: 'fail', reasons: ['overlaps_guidance'] });

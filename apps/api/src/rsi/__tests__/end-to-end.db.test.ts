@@ -14,6 +14,8 @@ const CONN = process.env.TEST_DATABASE_URL;
 
 const HOURS_PER_DAY = 24;
 const EVERY_EVENT = '/api/admin/rsi/events?since=2020-01-01T00:00:00Z';
+/** 관리자가 직접 쓴 글 — 다른 지침과 겹치지 않는다 */
+const WRITTEN_RULE = '긴 답은 결론을 첫 줄에 적고 근거를 그 아래에 번호로 붙인다';
 /** 카나리 감시가 비율을 견주는 데 필요한 표본(40)보다 조금 많게 */
 const SAMPLES = 44;
 /** 쓰지 않았는지 볼 때 기다리는 시간 — 증거는 본작업 뒤에 따로 적는다 */
@@ -318,6 +320,32 @@ const SETTLE_MS = 300;
         expect(rows.map((r) => r.action.slice('rsi.'.length))).toEqual(expect.arrayContaining([
             'candidate_advanced', 'candidate_approved', 'candidate_demoted', 'candidate_judged', 'candidate_paused', 'candidate_renewed', 'candidate_resumed', 'cycle_started', 'kill_switch_changed',
         ]));
+    }, 60_000);
+
+    it('관리자가 직접 쓴 글은 RSI 가 꺼져 있어도 초안이 되고, 비평과 평가를 거쳐 다른 관리자가 승인해야 실린다', async () => {
+        const { scope } = (await detail(candidate.task)).candidate;
+        const body = { surface: 'agent_task', kind: 'prompt', scope, text: WRITTEN_RULE, boundary: '사용자가 형식을 따로 정한 경우', rationale: '결론을 찾느라 글을 다시 읽는 일이 잦다' };
+        expect((await server.api('POST', '/api/admin/rsi/candidates', ann.token, body)).status).toBe(403);
+        await setFlags(false);
+        const { id, critique } = await ok(server.api('POST', '/api/admin/rsi/candidates', admin.token, body));
+        expect(critique).toBe('passed');
+        await setFlags(true);
+        const approve = async (by = approver) => { const res = await decide(id, 'approve', { review_hash: (await detail(id)).candidate.review_hash }, by); return [res.status, res.error?.code ?? null]; };
+        expect(await approve()).toEqual([409, 'RSI_NOT_JUDGED']);
+
+        expect(await evaluate(id, 'e2e-agent', 'first')).toBeNull();
+        expect((await decide(id, 'judge')).data.verdict).toBe('pass');
+        // 비평할 모델이 없을 때 올린 것과 같은 상태로 되돌린다 — 비평 없는 후보의 승인은 판정을 통과해 있어도 거부된다
+        await server.pool.query(`UPDATE rsi_manual_rubrics SET critique = NULL, critiqued_at = NULL WHERE rubric_id = (SELECT rubric_id FROM rsi_candidates WHERE id = $1)`, [id]);
+        expect(await approve()).toEqual([409, 'RSI_NOT_CRITIQUED']);
+        expect((await task(admin)).prompt).not.toContain(WRITTEN_RULE);
+        expect((await ok(decide(id, 'critique'))).critique).toBe('passed');
+        expect(await approve(admin)).toEqual([409, 'RSI_OWN_CANDIDATE']);
+        expect(await approve()).toEqual([200, null]);
+        await ok(decide(id, 'advance', { to: 'canary:admin' }));
+        await round();
+        expect((await detail(id)).candidate).toMatchObject({ status: 'canary', origin: 'manual' });
+        expect([(await task(admin)).prompt.includes(WRITTEN_RULE), (await task(ben)).prompt.includes(WRITTEN_RULE)]).toEqual([true, false]);
     }, 60_000);
 
     it('사용자가 자기 신호의 수집을 끌 수 있다', async () => {

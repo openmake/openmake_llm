@@ -3,20 +3,22 @@
  *
  * @module rsi/llm-json
  */
-import { createClient } from '../llm';
+import type { Pool } from 'pg';
 import { estimateTokens } from '../llm/model-pool';
 import type { FormatOption } from '../llm/types';
+import { roleClient, type RsiRole } from './role-model';
 
 export interface RsiMessages { system: string; user: string }
 export type RsiLlmCall = (messages: RsiMessages, signal?: AbortSignal) => Promise<{ content: string; tokens?: number }>;
 
 export interface RsiLlmLimits { MAX_OUTPUT_TOKENS: number; TEMPERATURE: number; TIMEOUT_MS: number; MAX_RETRIES: number }
 
-export function createRsiCall(p: { model: string; feature: string; format: FormatOption; limits: RsiLlmLimits }): RsiLlmCall {
+/** 역할에 배정된 모델을 부른다. model 은 rsi/role-model 의 roleModel 이 준 이름이다 — 부르는 쪽이 기록에도 같은 이름을 적는다 */
+export function createRsiCall(p: { pool: Pool; role: RsiRole; model: string; feature: string; format: FormatOption; limits: RsiLlmLimits }): RsiLlmCall {
     return async ({ system, user }, signal) => {
         let tokens: number | undefined;
-        const client = createClient({
-            model: p.model, timeout: p.limits.TIMEOUT_MS, maxRetries: p.limits.MAX_RETRIES, costContext: { feature: p.feature },
+        const client = await roleClient(p.pool, p.role, p.model, {
+            timeout: p.limits.TIMEOUT_MS, maxRetries: p.limits.MAX_RETRIES, costContext: { feature: p.feature },
             onUsage: (u) => { tokens = (tokens ?? 0) + u.promptTokens + u.completionTokens; },
         });
         const response = await client.chat(
@@ -25,7 +27,10 @@ export function createRsiCall(p: { model: string; feature: string; format: Forma
             undefined,
             { think: false, format: p.format, ...(signal ? { signal } : {}) },
         );
-        return { content: response.content ?? '', ...(tokens !== undefined ? { tokens } : {}) };
+        // 외부 모델의 클라이언트는 자기 훅을 쓰므로 답에 실린 사용량으로 센다
+        const { prompt_tokens: input, completion_tokens: output } = response.metrics ?? {};
+        const used = tokens ?? (input === undefined && output === undefined ? undefined : (input ?? 0) + (output ?? 0));
+        return { content: response.content ?? '', ...(used !== undefined ? { tokens: used } : {}) };
     };
 }
 

@@ -16,13 +16,14 @@ import { publicObserved } from './canary-rules';
 import { cycleBlockedBy } from './cycle';
 import { listExpiringPromotions } from './expiry';
 import { stepName } from './promotion';
+import { originOf } from './review';
 import { isCrowded } from './sleep-rules';
 
 const ratio = (part: number, whole: number): number | null => (whole === 0 ? null : part / whole);
 const stepOf = (r: StageRecord): string => stepName({ stage: r.stage, canaryStage: r.canary_stage ?? null });
 
 const liveItem = (r: LiveRow) => ({
-    candidate_id: r.id, kind: r.kind, surface: r.surface, scope: { type: r.scope_type, id: r.scope_id }, hypothesis: r.hypothesis,
+    candidate_id: r.id, kind: r.kind, surface: r.surface, scope: { type: r.scope_type, id: r.scope_id }, hypothesis: r.hypothesis, origin: originOf(r),
     step: r.stage && stepName({ stage: r.stage, canaryStage: r.canary_stage }), step_changed_at: r.stage_changed_at, paused_at: r.paused_at, expires_at: r.expires_at, observed: publicObserved(r.observed),
 });
 
@@ -32,15 +33,15 @@ const demotionItem = (r: DemotionRow) => ({
 
 export async function rsiMetrics(pool: Pool, days: number) {
     const repo = new RsiMetricsRepository(pool);
-    const [funnel, rejections, evaluation, trend, load, lastCycle, participants, live, demotions, expiring, scopes, openSuggestions, notice] = await Promise.all([
+    const [funnel, rejections, evaluation, trend, load, lastCycle, participants, live, demotions, expiring, scopes, openSuggestions, notice, cycleBlocked] = await Promise.all([
         repo.funnel(days), repo.rejections(days, RSI_REVIEW.MAX_REASONS), repo.evaluationTotals(days), repo.sealedTrend(days, RSI_REVIEW.MAX_TREND), repo.load(days),
         repo.lastCycle(), repo.canaryParticipants(), repo.listLive(), repo.listDemotions(days, RSI_REVIEW.MAX_DEMOTIONS), listExpiringPromotions(pool),
-        repo.guidanceScopes(days, RSI_REVIEW.MAX_SCOPES), new RsiSuggestionRepository(pool).countOpen(), repo.noticeSeen(),
+        repo.guidanceScopes(days, RSI_REVIEW.MAX_SCOPES), new RsiSuggestionRepository(pool).countOpen(), repo.noticeSeen(), cycleBlockedBy(pool),
     ]);
-    const { proposed, judged, approved, waiting, expired, demoted, auto_demoted } = funnel;
+    const { proposed, manual, self_approved, judged, approved, waiting, expired, demoted, auto_demoted } = funnel;
     return {
         days,
-        candidates: { proposed, judged, approved, promotion_rate: ratio(approved, judged) },
+        candidates: { proposed, manual, judged, approved, self_approved, promotion_rate: ratio(approved, judged) },
         rejections: {
             total: rejections.byStage.reduce((sum, s) => sum + s.n, 0),
             by_stage: Object.fromEntries(REJECTION_STAGES.map((stage) => [stage, rejections.byStage.find((s) => s.stage === stage)?.n ?? 0])),
@@ -48,7 +49,7 @@ export async function rsiMetrics(pool: Pool, days: number) {
         },
         evaluation: { ...evaluation, tokens_per_approval: ratio(evaluation.spent_tokens, approved), sealed_trend: trend },
         load: { proposals_per_task: ratio(proposed, load.finished_tasks), finished_tasks: load.finished_tasks, decision_hours_median: load.decision_hours_median, decided: load.decided, waiting, open_suggestions: openSuggestions.guidance, open_issues: openSuggestions.issues },
-        last_cycle: lastCycle, cycle_blocked: cycleBlockedBy(), notice,
+        last_cycle: lastCycle, cycle_blocked: cycleBlocked, notice,
         canary: { participants, no_baseline: CHAT_REQUESTS.ENABLED ? [] : ['chat' as const], paused: live.filter((r) => r.paused_at).length, live: live.map(liveItem), demotions: demotions.map(demotionItem),
             scopes: scopes.map((s) => ({ surface: s.surface, scope: { type: s.scope_type, id: s.scope_id }, live: s.live, overflow: s.overflow, turns: s.turns, crowded: isCrowded(s) })),
         },

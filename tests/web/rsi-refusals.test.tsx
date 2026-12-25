@@ -14,7 +14,7 @@ import { CycleRuns } from '../../apps/web/components/admin/rsi/cycle-runs';
 import { RubricReview } from '../../apps/web/components/admin/rsi/rubric-review';
 import { RsiCanaryOptIn } from '../../apps/web/components/settings/rsi-canary-opt-in';
 import { ApiError } from '../../apps/web/lib/api-client';
-import { rsiConflictCode } from '../../apps/web/lib/rsi-admin';
+import { rsiRefusalCode } from '../../apps/web/lib/rsi-admin';
 import { connectToastHost } from '../../apps/web/lib/toast';
 import en from '../../apps/web/messages/en.json';
 
@@ -24,10 +24,11 @@ const KOREAN = '서버가 적은 문장';
 const open = (ui: ReactNode, over: Routes) => mount(frame(ui), routes(over), { locale: 'en', messages: en });
 const alert = (v: View) => v.window.document.querySelector('[role="alert"]')?.textContent;
 
-test('409 의 코드만 까닭으로 읽는다', () => {
+test('거절(409)과 지금 하지 못한 것(429·503)의 코드만 까닭으로 읽는다', () => {
   const error = (status: number, code?: string) => new ApiError(status, 'x', { error: { code } });
-  assert.equal(rsiConflictCode(error(409, 'RSI_ALREADY_DECIDED')), 'already_decided');
-  for (const other of [error(400, 'RSI_CHANGED'), error(409, 'INTERNAL_ERROR'), error(409), new ApiError(409, 'x', null), new Error('x'), null]) assert.equal(rsiConflictCode(other), null);
+  assert.equal(rsiRefusalCode(error(409, 'RSI_ALREADY_DECIDED')), 'already_decided');
+  assert.deepEqual([rsiRefusalCode(error(429, 'RSI_CRITIQUE_BUDGET')), rsiRefusalCode(error(503, 'RSI_CRITIC_UNAVAILABLE'))], ['critique_budget', 'critic_unavailable']);
+  for (const other of [error(400, 'RSI_CHANGED'), error(409, 'INTERNAL_ERROR'), error(409), new ApiError(409, 'x', null), new Error('x'), null]) assert.equal(rsiRefusalCode(other), null);
 });
 
 test('후보의 결정이 거절되면 까닭을 화면의 말로 보인다 — 코드가 없거나 모르는 코드면 서버의 문장', async () => {
