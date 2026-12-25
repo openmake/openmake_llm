@@ -4881,6 +4881,7 @@
         "cycleBudget": "Budget je Vorschlagszyklus",
         "evalBudgetTask": "Bewertungsbudget · Agentenaufgaben",
         "evalBudgetChat": "Bewertungsbudget · Chat",
+        "evalBudgetCodeAgent": "Bewertungsbudget · Code-Agent",
         "ttl": "Gültigkeit genehmigter Hinweise",
         "evidenceRetention": "Aufbewahrung der Belege",
         "draftRetention": "Aufbewahrung der Rubrikentwürfe",

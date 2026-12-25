@@ -13,10 +13,11 @@ jest.mock('../staged-evaluation', () => ({
 }));
 jest.mock('../smoke', () => ({ runSmoke: (...a: unknown[]) => mockStages.smoke(...a) }));
 const mockRemoveLeftoverTasks = jest.fn(async () => 0);
+const mockRemoveLeftoverWorkspaces = jest.fn(async () => ({ removed: 0, left: [] as string[] }));
 const mockCreateCaseRunner = jest.fn(async (_options: unknown) => async () => { throw new Error('모델을 부르면 안 된다'); });
 jest.mock('../real-executor', () => ({
-    basePromptTexts: async () => ({}), promptHashes: () => ({ baseline: 'b', candidate: 'c' }), createRealExecutor: () => async () => { throw new Error('모델을 부르면 안 된다'); },
-    createCaseRunner: (o: unknown) => mockCreateCaseRunner(o), removeLeftoverTasks: () => mockRemoveLeftoverTasks(),
+    basePromptTexts: async () => [], codeAgentPromptTexts: () => [], promptHashes: () => ({ baseline: 'b', candidate: 'c' }), createRealExecutor: () => async () => { throw new Error('모델을 부르면 안 된다'); },
+    createCaseRunner: (o: unknown) => mockCreateCaseRunner(o), removeLeftoverTasks: () => mockRemoveLeftoverTasks(), removeLeftoverWorkspaces: () => mockRemoveLeftoverWorkspaces(),
 }));
 let mockProbes: Partial<PreflightProbes> = {};
 jest.mock('../preflight-probes', () => ({ createPreflightProbes: () => mockProbes }));
@@ -33,7 +34,7 @@ const PASSING: Partial<PreflightProbes> = {
     pendingMigrations: async () => [], ring0Problem: async () => null, treeProblem: async () => null, registrationRefusal: async () => null, formProblems: async () => [],
     holdout: async () => { throw new Error('아직 탐색이 없다'); }, reevaluation: async () => { throw new Error('재평가가 아니다'); },
     proposalModel: async () => 'proposer', judgeModel: () => 'judge', agentModel: async () => ({ modelId: 'm' }), gatewayModels: async () => ['m'],
-    accountExists: async () => true, accountProblem: async () => null, sandboxProblem: async () => null, driftedCases: () => [], measured: async () => [],
+    accountExists: async () => true, accountProblem: async () => null, codeAgentDrift: () => null, sandboxProblem: async () => null, driftedCases: () => [], measured: async () => [],
 };
 const { argv } = process;
 const databaseUrl = process.env.DATABASE_URL;
@@ -75,7 +76,17 @@ describe('점검이 막으면 시작하지 않는다', () => {
         expect(logs.join('\n')).toMatch(/돌리지 않는다/);
         // 막혀도 앞의 실행이 남긴 봉인 과제의 글은 치운다
         expect(mockRemoveLeftoverTasks).toHaveBeenCalledTimes(1);
+        expect(mockRemoveLeftoverWorkspaces).toHaveBeenCalledTimes(1);
         expect(mockPoolEnd).toHaveBeenCalledTimes(1);
+    });
+
+    test('지우지 못한 코드 에이전트 작업 폴더는 이름을 알린다', async () => {
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        mockRemoveLeftoverWorkspaces.mockResolvedValueOnce({ removed: 2, left: ['rsi-code-ab-cd'] });
+        mockProbes = { ...PASSING, pendingMigrations: async () => ['251_rsi_outcome_predictions.sql'] };
+        expect(await run('--stage', 'pilot')).toBe(false);
+        expect(logs.join('\n')).toMatch(/작업 폴더 2개를 지웠다/);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('rsi-code-ab-cd'));
     });
 
     test('커밋하지 않은 변경은 봉인만 막는다. 막히지 않은 탐색은 실행 조건을 받아 시작한다', async () => {

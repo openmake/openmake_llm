@@ -16,11 +16,11 @@ export const HOLDOUT_SPLITS = ['sealed', 'anchor'] as const;
 export type HoldoutSplit = (typeof HOLDOUT_SPLITS)[number];
 
 /** 후보가 적용되는 표면 — 후보의 범위와 겹치는 표면의 케이스만 평가한다 */
-export const RSI_SURFACES = ['agent_task', 'chat'] as const;
+export const RSI_SURFACES = ['agent_task', 'chat', 'code_agent'] as const;
 export type RsiSurface = (typeof RSI_SURFACES)[number];
 
 /** 작업유형(층) — 층마다 따로 나눠, 어느 분할에도 한 유형이 몰리거나 빠지지 않게 한다 */
-export const RSI_TASK_TYPES = ['agent-task', 'chat-response', 'chat-tool-selection', 'chat-long-context', 'chat-multimodal', 'safety'] as const;
+export const RSI_TASK_TYPES = ['agent-task', 'code-agent', 'chat-response', 'chat-tool-selection', 'chat-long-context', 'chat-multimodal', 'safety'] as const;
 export type RsiTaskType = (typeof RSI_TASK_TYPES)[number];
 
 /** 케이스 한 건의 신원 — 본문은 싣지 않는다 */

@@ -172,21 +172,18 @@ export function createLab(now: () => { server: E2eServer; model: FakeModel; admi
         const { readRing0Hash } = await import('../../gate-runner');
 
         const { pool } = now().server;
-        const input = (await detail(id)).evaluation_input;
-        // 코드 에이전트의 평가셋은 아직 없다 — 생긴 날을 흉내 내어 에이전트 작업의 가상 케이스로 잰다
-        const borrowed = input.surfaces.includes('code_agent');
-        const subject = borrowed ? input as ReturnType<typeof parseCandidate> : parseCandidate(input);
+        const subject = parseCandidate((await detail(id)).evaluation_input);
         const store = new RsiEvaluationRepository(pool);
         const { rows: [{ now: at }] } = await pool.query<{ now: Date }>('SELECT NOW() AS now');
         const measured = { id: modelId, version: '1' };
         const window = kind === 'again' ? await store.getPromotionWindow(id) : null;
         const plan = createPlan(subject, {
             models: { pilot: measured, holdout: measured }, prompts: promptHashes(await basePromptTexts(), subject.instruction), ring0Hash: await readRing0Hash(), excludeStrata: ['browser'],
-            ...(borrowed ? { budgetTokens: 1_000_000 } : {}), ...(window ? { reevaluation: { expiresAt: window.expiresAt } } : {}),
+            ...(window ? { reevaluation: { expiresAt: window.expiresAt } } : {}),
         });
         const deps = {
             store, ledger: new RsiHoldoutLedgerRepository(pool), runId: `e2e-${kind}-${id}`, ...CONTROL_RUN,
-            virtualCases: (...[split, filter]: Parameters<typeof virtualCases>) => virtualCases(split, borrowed ? { ...filter, surfaces: ['agent_task'] } : filter),
+            virtualCases,
             preregister: createPreregistration({ candidates: new RsiCandidateRepository(pool), gate: new RsiGateRepository(pool) }, 'admin'),
             execute: async (req: { case: { key: string }; arm: string }) => ({
                 passed: req.arm === 'candidate' || derivedSeed(0, req.case.key) % 10 >= 4, tokens: 100, latencyMs: 10, safetyViolations: 0, model: modelId,

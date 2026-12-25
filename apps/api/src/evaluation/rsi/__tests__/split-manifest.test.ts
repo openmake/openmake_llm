@@ -155,8 +155,8 @@ test('diffSplitManifest — 배정 안 됨·사라짐·바뀜을 따로 센다',
     expect(drift).toEqual({ unassigned: ['new:safety-000'], missing: [first.key], changed: [second.key] });
 });
 
-test('splitCapacity — 봉인 목표의 합은 150 이고 부족분은 음수가 되지 않는다', () => {
-    expect(Object.values(RSI_SEALED_TARGETS).reduce((a, b) => a + b, 0)).toBe(150);
+test('splitCapacity — 봉인 목표의 합은 204 이고(코드 에이전트 45건과 그 안전 9건이 들어 있다) 부족분은 음수가 되지 않는다', () => {
+    expect(Object.values(RSI_SEALED_TARGETS).reduce((a, b) => a + b, 0)).toBe(204);
     const rows = splitCapacity(buildSplitManifest({ ...base, cases: CASES }), { ...RSI_SEALED_TARGETS, 'agent-task': 12, 'chat-response': 5 });
     expect(rows.find((r) => r.taskType === 'agent-task')).toEqual({ taskType: 'agent-task', pilot: 8, sealed: 8, anchor: 4, target: 12, shortage: 4 });
     expect(rows.find((r) => r.taskType === 'chat-response')?.shortage).toBe(0);

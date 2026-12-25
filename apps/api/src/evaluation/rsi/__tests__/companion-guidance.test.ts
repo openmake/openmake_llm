@@ -7,13 +7,13 @@ import { createPlan, planHash, type PlanInput } from '../staged-evaluation';
 
 const candidate: RsiCandidate = { id: 'c1', rubricId: 'r1', surfaces: ['chat'], instruction: '확인하고 답한다.' };
 const item = (id: string, text: string): GuidanceItem => ({ id, kind: 'prompt', scope: { type: 'model', id: 'm' }, text, expires_at: '2999-01-01T00:00:00.000Z', stage: 'active' });
-const companions = (chat: GuidanceItem[]): Companions => ({ agent_task: [], chat });
+const companions = (chat: GuidanceItem[]): Companions => ({ agent_task: [], chat, code_agent: [] });
 const input: PlanInput = { models: { pilot: { id: 'm', version: '1' }, holdout: { id: 'm', version: '1' } }, prompts: { baseline: 'b', candidate: 'c' } };
 
 test('모두에게 적용 중인 것만 읽고, 이미 승격된 후보 자신의 글은 기준에서 뺀다', async () => {
-    const listApplicable = jest.fn(async (p: { surface: string }) => (p.surface === 'chat' ? [item('1', '다른 지침'), item('2', '확인하고  답한다')] : [item('3', '작업 지침')]));
+    const listApplicable = jest.fn(async (p: { surface: string }) => ({ chat: [item('1', '다른 지침'), item('2', '확인하고  답한다')], agent_task: [item('3', '작업 지침')], code_agent: [item('4', '코드 지침')] })[p.surface] ?? []);
     const read = await readCompanions({ listApplicable, listMergedOriginals: async () => [] } as never, candidate);
-    expect(read).toEqual({ agent_task: [item('3', '작업 지침')], chat: [item('1', '다른 지침')] });
+    expect(read).toEqual({ agent_task: [item('3', '작업 지침')], chat: [item('1', '다른 지침')], code_agent: [item('4', '코드 지침')] });
     for (const [args] of listApplicable.mock.calls) expect(args).toMatchObject({ userId: '', canaryStages: [], limit: RSI_GUIDANCE.MAX_ROWS });
 });
 

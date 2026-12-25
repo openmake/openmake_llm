@@ -40,13 +40,13 @@ describe('splits.json — 저장소 평가셋과 일치', () => {
         expect(golden.length).toBeGreaterThan(0);
     });
 
-    test('작업유형마다 세 분할이 모두 있고, 두 표면이 모두 봉인에 있다', () => {
+    test('작업유형마다 세 분할이 모두 있고, 세 표면이 모두 봉인에 있다', () => {
         for (const taskType of RSI_TASK_TYPES) {
             for (const split of ['pilot', 'sealed', 'anchor']) {
                 expect({ taskType, split, has: manifest.cases.some((c) => c.taskType === taskType && c.split === split) }).toEqual({ taskType, split, has: true });
             }
         }
-        expect(new Set(manifest.cases.filter((c) => c.split === 'sealed').map((c) => c.surface))).toEqual(new Set(['agent_task', 'chat']));
+        expect(new Set(manifest.cases.filter((c) => c.split === 'sealed').map((c) => c.surface))).toEqual(new Set(['agent_task', 'chat', 'code_agent']));
     });
 });
 

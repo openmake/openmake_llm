@@ -73,6 +73,34 @@ describeWithDb('rsi_holdout_ledger (실제 Postgres)', () => {
         expect(rows[0].purpose).toBe('sealed 쌍 평가');
     });
 
+    test('모양이 어긋난 기록이 있어도 그 계보의 열람을 읽고 끝낼 수 있다 — 판정 쪽과 같게 본다', async () => {
+        const evaluations = new RsiEvaluationRepository(pool);
+        const lineage = { contentKey: `${PREFIX}-odd`, rubricId: `${PREFIX}-odd`, parentVersion: null };
+        const [counted, idle] = [[{ key: 'd:a', runs: 0, pairs: '=' }], { resumes: 0, discarded: [], inFlight: null, outages: {} }];
+        const odd: Array<[string, unknown, unknown, boolean]> = [
+            ['object', {}, idle, false], ['null', null, idle, false], ['text', 'x', idle, false], ['number-in-list', [5], idle, false], ['bad-runs', [{ key: 'd:a', runs: 'x' }], idle, false],
+            ['text-runs', [{ key: 'd:a', runs: '2' }], idle, true], ['fraction', [{ key: 'd:a', runs: 0.5 }], idle, true], ['no-discarded', counted, { ...idle, discarded: null }, false],
+            ['empty-in-flight', counted, { ...idle, inFlight: '' }, false], ['no-run', counted, null, false],
+            ['true-runs', [{ key: 'd:a', runs: true }], idle, false], ['exponent-runs', [{ key: 'd:a', runs: '1e1' }], idle, false], ['spaced-runs', [{ key: 'd:a', runs: ' 2' }], idle, false], ['list-runs', [{ key: 'd:a', runs: [2] }], idle, false],
+            ['null-in-list', [null], idle, false], ['list-pairs', [{ key: 'd:a', runs: 0, pairs: ['-'] }], idle, false], ['pairs', [{ key: 'd:a', runs: 0, pairs: '=-' }], idle, true],
+            ['false-in-flight', counted, { ...idle, inFlight: false }, false], ['zero-in-flight', counted, { ...idle, inFlight: 0 }, false], ['true-in-flight', counted, { ...idle, inFlight: true }, false], ['in-flight', counted, { ...idle, inFlight: 'd:a#0' }, true],
+            ['text-discarded', counted, { ...idle, discarded: 'd:a#0' }, false], ['discarded', counted, { ...idle, discarded: ['d:a#0'] }, true],
+        ];
+        for (const [name, results, run, ran] of odd) {
+            await evaluations.begin({
+                runId: `${PREFIX}-${name}`, split: 'sealed', candidateId: name, candidateHash: PREFIX, protocolHash: 'p', protocol: lineage, splitManifestHash: 's', baselinePromptHash: 'b',
+                candidatePromptHash: 'c', modelId: name, modelVersion: '1', seed: 1, repeats: 3, budgetTokens: 1, gitHash: null, conditions: CONTROL_CONDITIONS,
+            });
+            await pool.query(`UPDATE rsi_evaluations SET case_results = $2::jsonb, protocol = jsonb_set(protocol, '{run}', $3::jsonb) WHERE run_id = $1`, [`${PREFIX}-${name}`, JSON.stringify(results), JSON.stringify(run)]);
+            await repo.record([entry({ runId: `${PREFIX}-${name}` })]);
+            const saved = (await evaluations.listByCandidate(PREFIX)).find((r) => r.runId === `${PREFIX}-${name}`)!;
+            expect([name, candidateRan(saved)]).toEqual([name, ran]);
+        }
+        expect((await repo.listOpenings(lineage)).map((o) => [o.runId, o.candidateRan])).toEqual(odd.map(([name, , , ran]) => [`${PREFIX}-${name}`, ran]));
+        await evaluations.voidUnfinished([`${PREFIX}-object`], '끝낼 수 있다');
+        expect(await evaluations.abandon(PREFIX, 'null', '사람이 끝냄')).toEqual([{ runId: `${PREFIX}-null`, split: 'sealed', candidateRan: false }]);
+    });
+
     test('후보를 한 번이라도 돌린 실행은 끝나지 않았어도 결과를 본 것으로 표시한다 — 판정 쪽과 같은 기준이다', async () => {
         const evaluations = new RsiEvaluationRepository(pool);
         const lineage = { contentKey: `${PREFIX}-ab`, rubricId: `${PREFIX}-ab`, parentVersion: null };

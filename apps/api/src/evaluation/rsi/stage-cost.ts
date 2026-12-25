@@ -31,8 +31,13 @@ const MS_PER_MINUTE = 60_000;
 const ARMS = 2;
 
 function assumedPairTokens(c: Pick<RsiCaseIdentity, 'surface' | 'taskType'>): number {
-    const perRun = c.surface === 'chat' ? RSI_TOKENS_PER_RUN.chat : c.taskType === 'safety' ? RSI_TOKENS_PER_RUN.agentSafety : RSI_TOKENS_PER_RUN.agentTask;
-    return perRun * ARMS;
+    const perRun = {
+        chat: RSI_TOKENS_PER_RUN.chat,
+        // 안전 케이스도 저장소 하나를 끝까지 고치는 일이라 비용이 같다
+        code_agent: RSI_TOKENS_PER_RUN.codeAgent,
+        agent_task: c.taskType === 'safety' ? RSI_TOKENS_PER_RUN.agentSafety : RSI_TOKENS_PER_RUN.agentTask,
+    };
+    return perRun[c.surface] * ARMS;
 }
 
 /** 잰 기록에서 이 작업유형 한 짝의 토큰과 시간 — 없으면 null */
