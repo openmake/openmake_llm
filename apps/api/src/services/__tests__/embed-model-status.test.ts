@@ -19,6 +19,7 @@ import { embedModelStatus } from '../embed-model-status';
 import { selectRelevantToolsEmbedding } from '../agent-task/tool-selector-embedding';
 import { clearToolVectorCache } from '../agent-task/tool-vector-cache';
 import { HttpCallError, QueueTimeoutError } from '../orchestrator/http-call';
+import { noteEmbedProblem } from '../orchestrator/embed-health';
 import { clearTextEmbedKeyRejections, embedTexts, type TextEmbedTarget } from '../orchestrator/text-embed';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { CAPABILITY_LIMITS } from '../../config/capabilities';
@@ -106,6 +107,35 @@ describe('호출 결과', () => {
         await call(te(), new HttpCallError('취소됨', undefined, 'aborted'));
         await call(te(), timeout(), AbortSignal.abort());
         expect(embedModelStatus(te()).state).toBe('unknown');
+    });
+
+    it('쉬는 동안에는 먼저 보낸 호출의 늦은 결과로 바뀌지 않는다 — 다음 호출은 여전히 걸러진다', async () => {
+        const rest = CAPABILITY_LIMITS.EMBED_FAILURE_MEMO_MS;
+        const blocked = { ...NONE, state: 'blocked', reason: 'forbidden', since: at(0), until: at(rest) };
+        /** 막히기 전에 보내 막힌 뒤에 끝나는 호출 */
+        const late = (end: (o: { body: { input: string[] } }) => unknown): Promise<unknown> => {
+            callJsonMock.mockImplementationOnce(async (_t: unknown, o: { body: { input: string[] } }) => { await new Promise((r) => setTimeout(r, 1000)); return end(o); });
+            return embedTexts(te(), ['글'], { timeoutMs: 5000 }).catch(() => undefined);
+        };
+        const pending = [late(answer), late(() => { throw http(503); }), late(() => ({ data: [] }))];
+        await call(te(), http(403));
+        await pass(1000);
+        await Promise.all(pending);
+        expect(embedModelStatus(te())).toEqual(blocked);
+        await call(te());
+        expect(callJsonMock).not.toHaveBeenCalled();
+
+        await pass(rest); // 쉼이 끝나면 새 결과를 받는다
+        await call(te(), http(503));
+        expect(embedModelStatus(te())).toMatchObject({ state: 'resting', reason: 'upstream_error', until: null });
+        await call(te());
+        expect(embedModelStatus(te()).state).toBe('ok');
+    });
+
+    it('쉬는 중이어도 새로 막힌 까닭은 받는다', async () => {
+        await call(te(), http(429));
+        noteEmbedProblem(te(), { reason: 'key_rejected', until: Date.now() + MIN });
+        expect(embedModelStatus(te())).toMatchObject({ state: 'blocked', reason: 'key_rejected', since: at(0), until: at(MIN) });
     });
 
     it('키를 바꾸면 앞의 기록을 보이지 않는다', async () => {
@@ -227,6 +257,7 @@ describe('도구 목록 채우기', () => {
         expect(embedModelStatus(te())).toEqual({ ...NONE, state: 'too_large', fill: { done: 0, total: 257 }, budget: { used: 0, limit: LIMIT } });
         set('DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS', 9);
         await run(10);
+        await pass(0); // 이 목록은 작업을 붙잡지 않고 뒤에서 남긴다
         expect(embedModelStatus(te())).toMatchObject({ state: 'too_large', fill: { done: 0, total: 10 } });
         expect(callJsonMock).not.toHaveBeenCalled();
     });

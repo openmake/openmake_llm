@@ -20,9 +20,9 @@ const recordCostMock = jest.fn();
 jest.mock('../../cost/cost-ledger-service', () => ({ recordCost: (...a: unknown[]) => recordCostMock(...a) }));
 
 import { selectRelevantToolsEmbedding } from '../tool-selector-embedding';
-import { clearToolVectorCache, stopToolVectorFills } from '../tool-vector-cache';
+import { clearToolVectorCache, stopToolVectorFills, toolListStatus } from '../tool-vector-cache';
 import { HttpCallError } from '../../orchestrator/http-call';
-import { clearTextEmbedKeyRejections } from '../../orchestrator/text-embed';
+import { clearTextEmbedKeyRejections, resolveTextEmbed } from '../../orchestrator/text-embed';
 import { AGENT_TASK_LIMITS } from '../../../config/runtime-limits';
 
 const TARGET = {
@@ -351,6 +351,21 @@ describe('캐시의 도구 수 상한', () => {
         await pick(tools('a', 5));
         expect(sent).toEqual([]);
         expect(logs('warn')).toEqual([expect.stringContaining('도구 후보 5개가 벡터 캐시 상한 4개보다 많아')]);
+    });
+
+    it('후보가 상한보다 많으면 모델 해석을 기다리지 않는다 — 목록은 해석이 끝난 뒤 남는다', async () => {
+        set('DYNAMIC_TOOLS_EMBED_CACHE_MAX_TOOLS', 4);
+        let resolved!: (t: unknown) => void;
+        resolveMock.mockReturnValueOnce(new Promise((r) => { resolved = r; }));
+        expect((await pick(tools('a', 5))).ms).toBe(0);
+        const te = await resolveTextEmbed('u1');
+        expect(toolListStatus(te)).toBeUndefined();
+        resolved(TARGET);
+        await pass(0);
+        expect(toolListStatus(te)).toMatchObject({ done: 0, total: 5, shortage: 'too_large' });
+
+        resolveMock.mockRejectedValueOnce(new Error('키를 풀지 못함'));
+        expect((await pick(tools('a', 5))).ms).toBe(0); // 해석이 실패해도 작업은 그대로다
     });
 
     it('채우는 사이 다른 사용자의 도구가 밀어냈으면 남은 것만으로 고르지 않는다', async () => {
