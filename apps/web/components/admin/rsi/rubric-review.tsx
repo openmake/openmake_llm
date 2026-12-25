@@ -12,6 +12,7 @@ import { isRsiConflict, RSI_RUBRIC_STATUSES, RsiAdminApi, rsiKeys, rsiRefusalCod
 import { notify } from "@/lib/toast";
 import { DecideButton, DecidingNote, useRereadWhileDeciding } from "./deciding";
 import { EvidenceSummary, LeakCheck, RubricFields } from "./review-parts";
+import { FilteredCount, FocusKeeper } from "./focus-keeper";
 import { OriginBadge, ReasonDialog, RsiEmpty, RsiQuery, ScopeLabel, useNoEvidenceText, useRefusalText, useRsiFormat } from "./rsi-ui";
 
 type Decision = "accept" | "reject";
@@ -55,11 +56,14 @@ export function RubricReview() {
         {RSI_RUBRIC_STATUSES.map((s) => <option key={s} value={s}>{label("rubricStatuses", s)}</option>)}
         <option value="">{t("queue.allStatuses")}</option>
       </NativeSelect>
-      <RsiQuery query={query}>
-        {({ rubrics }) => rubrics.length === 0
-          ? <RsiEmpty title={t(status === "draft" ? "rubrics.empty" : "rubrics.emptyFiltered")} hint={status === "draft" ? t("queue.emptyHint") : undefined} />
-          : <>{rubrics.map((r) => <RubricCard key={r.id} rubric={r} asking={asking !== null} onAsk={(decision) => setAsking({ rubric: r, decision })} />)}</>}
-      </RsiQuery>
+      <FilteredCount filter={status} query={query} count={({ rubrics }) => rubrics.length} />
+      <FocusKeeper as="section" label={t("views.rubrics")} className="space-y-4">
+        <RsiQuery query={query}>
+          {({ rubrics }) => rubrics.length === 0
+            ? <RsiEmpty title={t(status === "draft" ? "rubrics.empty" : "rubrics.emptyFiltered")} hint={status === "draft" ? t("queue.emptyHint") : undefined} />
+            : <>{rubrics.map((r) => <RubricCard key={r.id} rubric={r} asking={asking !== null} onAsk={(decision) => setAsking({ rubric: r, decision })} />)}</>}
+        </RsiQuery>
+      </FocusKeeper>
       {asking && (
         <ReasonDialog
           target={`rubric:${asking.rubric.id}`}

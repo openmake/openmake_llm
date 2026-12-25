@@ -17,6 +17,7 @@ import {
 import { notify } from "@/lib/toast";
 import { DecideButton, DecidingNote, useRereadWhileDeciding } from "./deciding";
 import { candidateHref } from "./candidate-queue";
+import { FilteredCount, FocusKeeper } from "./focus-keeper";
 import { Actor, CandidateStatusBadge, ReasonDialog, RsiEmpty, RsiQuery, ScopeLabel, UntrustedText, useRefusalText, useRsiFormat } from "./rsi-ui";
 
 const OPEN = "open";
@@ -36,7 +37,9 @@ interface Asking {
 type Ask = (asking: Asking) => void;
 
 /** 목록과 결정 — 두 보기가 함께 쓴다 */
-function Decisions({ status, onStatus, query, statuses, empty, emptyFiltered, onDecided, children }: {
+function Decisions({ label: name, status, onStatus, query, statuses, empty, emptyFiltered, onDecided, children }: {
+  /** 목록의 이름 */
+  label: string;
   status: string;
   onStatus: (status: string) => void;
   query: UseQueryResult<RsiSuggestionList | null>;
@@ -75,11 +78,14 @@ function Decisions({ status, onStatus, query, statuses, empty, emptyFiltered, on
         {RSI_SUGGESTION_STATUSES.map((s) => <option key={s} value={s}>{label(statuses, s)}</option>)}
         <option value="">{t("queue.allStatuses")}</option>
       </NativeSelect>
-      <RsiQuery query={query}>
-        {({ suggestions }) => suggestions.length === 0
-          ? <RsiEmpty title={status === OPEN ? empty : emptyFiltered} />
-          : <>{suggestions.map((s) => children(s, setAsking, asking !== null))}</>}
-      </RsiQuery>
+      <FilteredCount filter={status} query={query} count={({ suggestions }) => suggestions.length} />
+      <FocusKeeper as="section" label={name} className="space-y-4">
+        <RsiQuery query={query}>
+          {({ suggestions }) => suggestions.length === 0
+            ? <RsiEmpty title={status === OPEN ? empty : emptyFiltered} />
+            : <>{suggestions.map((s) => children(s, setAsking, asking !== null))}</>}
+        </RsiQuery>
+      </FocusKeeper>
       {asking && (
         <ReasonDialog target={`suggestion:${asking.id}`} title={asking.title} description={asking.description} confirmLabel={asking.title} danger={asking.danger} onClose={() => setAsking(null)} onConfirm={decide} />
       )}
@@ -146,7 +152,7 @@ export function SuggestionsView() {
           {t("suggestions.merged")} <Link href={candidateHref(created)} className="font-medium text-accent hover:underline">{t("actions.openNext", { id: created })}</Link>
         </p>
       )}
-      <Decisions status={status} onStatus={setStatus} query={query} statuses="suggestions.statuses" empty={t("suggestions.empty")} emptyFiltered={t("suggestions.emptyFiltered")}
+      <Decisions label={t("views.suggestions")} status={status} onStatus={setStatus} query={query} statuses="suggestions.statuses" empty={t("suggestions.empty")} emptyFiltered={t("suggestions.emptyFiltered")}
         onDecided={(outcome) => setCreated(outcome?.result_candidate_id ?? null)}>
         {(s, ask, asking) => <GuidanceSuggestion key={s.id} item={s} idleDays={query.data?.idle_days} ask={ask} asking={asking} />}
       </Decisions>
@@ -233,7 +239,7 @@ export function IssueDraftsView() {
   return (
     <div className="space-y-4">
       <p className="text-sm text-fg-2">{t("issues.help")}</p>
-      <Decisions status={status} onStatus={setStatus} query={query} statuses="issues.statuses" empty={t("issues.empty")} emptyFiltered={t("issues.emptyFiltered")}>
+      <Decisions label={t("views.issues")} status={status} onStatus={setStatus} query={query} statuses="issues.statuses" empty={t("issues.empty")} emptyFiltered={t("issues.emptyFiltered")}>
         {(s, ask, asking) => <IssueDraft key={s.id} item={s} ask={ask} asking={asking} />}
       </Decisions>
     </div>
