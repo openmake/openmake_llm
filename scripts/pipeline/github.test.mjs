@@ -184,7 +184,7 @@ test('trusted orchestration never enables merge after latest CI fails or head ch
         for (const scenario of ['stale-ci', 'head-changed', 'behind']) {
             const calls = [];
             let reads = 0;
-            const pr = { number: 1, state: 'open', draft: false, head: { sha: 'a', ref: 'feat/foo', repo: { full_name: 'o/r' } }, base: { ref: 'dev' } };
+            const pr = { number: 1, state: 'open', draft: false, changed_files: 1, head: { sha: 'a', ref: 'feat/foo', repo: { full_name: 'o/r' } }, base: { ref: 'dev' } };
             await orchestrate('feature', args => {
                 calls.push(args);
                 if (args[0] !== 'api') {
@@ -465,7 +465,7 @@ test('feature auto-merge re-reads a lagging mergeable_state and merges once it i
             if (args[0] === 'pr') return '';
             const path = args[1];
             if (path.endsWith('/pulls/1')) {
-                return JSON.stringify({number: 1, state: 'open', draft: false, head: {sha: 'a', ref: 'feat/foo', repo: {full_name: 'o/r'}}, base: {ref: 'dev'}, mergeable_state: states[Math.min(reads++, states.length - 1)]});
+                return JSON.stringify({number: 1, state: 'open', draft: false, changed_files: 1, head: {sha: 'a', ref: 'feat/foo', repo: {full_name: 'o/r'}}, base: {ref: 'dev'}, mergeable_state: states[Math.min(reads++, states.length - 1)]});
             }
             if (path.includes('/runs?')) return JSON.stringify({workflow_runs: [{id: 2, head_sha: 'a', conclusion: 'success'}]});
             if (args.includes('--slurp')) return JSON.stringify([[{filename: 'a.js', status: 'modified', changes: 1}]]);
@@ -493,7 +493,7 @@ const unstableFeatureMerges = async (runs, jobs = []) => {
             calls.push(args);
             if (args[0] === 'pr') return '';
             const path = args[1];
-            if (path.endsWith('/pulls/1')) return JSON.stringify({number: 1, state: 'open', draft: false, head: {sha: 'a', ref: 'docs/changelog', repo: {full_name: 'o/r'}}, base: {ref: 'dev'}, mergeable_state: 'unstable'});
+            if (path.endsWith('/pulls/1')) return JSON.stringify({number: 1, state: 'open', draft: false, changed_files: 1, head: {sha: 'a', ref: 'docs/changelog', repo: {full_name: 'o/r'}}, base: {ref: 'dev'}, mergeable_state: 'unstable'});
             if (path.includes('/workflows/ci.yml/runs?')) return JSON.stringify({workflow_runs: [{id: 2, head_sha: 'a', conclusion: 'success'}]});
             if (path.includes('/jobs?')) return JSON.stringify({jobs});
             if (path.includes('/actions/runs?')) return JSON.stringify(runs);

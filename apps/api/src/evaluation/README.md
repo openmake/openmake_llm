@@ -74,6 +74,7 @@ npm run eval:routing:strict
 > 자기개선(RSI)의 승격 판정에 쓰는 골든셋·첨부·채점기와 `paired-comparison.ts` 는 해시로 고정돼 있다(`docs/rsi/protocol.md` 2절). 고치거나 새로 넣은 PR 은
 > 1. 저장소 루트에서 `node scripts/ci/rsi-ring0.mjs --write --reason "<왜 바꿨는지 한 줄>"` 를 돌리고
 > 2. 바뀐 `docs/rsi/ring0-manifest.json` 을 함께 커밋한다.
+> 3. 이런 PR 은 CI 가 통과해도 자동 병합되지 않는다. 사유와 바뀐 파일을 검토한 뒤 `ring0-reviewed` 라벨을 붙여야 한다(`docs/rsi/protocol.md` 2절).
 >
 > 하지 않으면 CI 의 `test:infra` 가 무엇이 어긋났는지와 위 명령을 알려 주며 실패한다. 승격에 쓰지 않는 새 평가셋이면 등록 대신 `scripts/ci/rsi-ring0.mjs` 의
 > `NOT_PINNED` 에 이유를 적는다. add-on 의 평가셋은 대상이 아니다.

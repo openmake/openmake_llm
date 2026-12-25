@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "a97d07d356cbf360cbc11e8ecadd2d2f3133835afed36cf86d58d659f342a9e2",
+  "ring0Hash": "3714dbdedc54f13a32cd6ccb79573b5a597edb000355120426dbefa8b4b09df3",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -489,7 +489,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "223d5e8c6c68b35cfc0a3d1729cc665ccc78cae48168ad9d29a3f11eda81944f"
+      "sha256": "1eb9750ebf6e978c14095660cd6fad19a61c8213904676231a3710c330ec5d70"
     }
   },
   "history": [
@@ -757,6 +757,11 @@
       "date": "2026-12-25",
       "reason": "직접 쓴 후보의 쓴 이를 계정이 지워져도 남기고, 비평과 평가의 심판이 관리자 화면에서 배정한 모델을 쓴다 (#2929 재검토)",
       "ring0Hash": "a97d07d356cbf360cbc11e8ecadd2d2f3133835afed36cf86d58d659f342a9e2"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "Ring 0 파일이나 그것을 지키는 코드를 바꾼 PR 은 검토를 거쳐 ring0-reviewed 라벨을 붙여야 자동 병합한다는 규칙과, 누가 붙이는지를 프로토콜에 적음",
+      "ring0Hash": "3714dbdedc54f13a32cd6ccb79573b5a597edb000355120426dbefa8b4b09df3"
     }
   ]
 }
