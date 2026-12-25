@@ -4243,7 +4243,7 @@
     "slots": {
       "agent": {
         "title": "Agentenaufgaben",
-        "description": "Modell, das Agentenaufgaben im Hintergrund ausführt"
+        "description": "Modell, das Agentenaufgaben im Hintergrund ausführt. Das serverweit zugewiesene Modell erstellt auch Kandidaten der Selbstverbesserung (RSI)."
       },
       "spawn": {
         "title": "Parallele Sub-Agenten",
@@ -4255,7 +4255,7 @@
       },
       "judge": {
         "title": "Zielbewertung",
-        "description": "Modell, das beurteilt, ob eine Agentenaufgabe abgeschlossen ist"
+        "description": "Modell, das beurteilt, ob eine Agentenaufgabe abgeschlossen ist. Das serverweit zugewiesene Modell prüft auch Kandidaten der Selbstverbesserung (RSI)."
       },
       "code": {
         "title": "Code & Review",
@@ -4882,7 +4882,7 @@
       "not_critiqued": "Ohne Kritik ist keine Genehmigung möglich. Führen Sie zuerst die Kritik aus.",
       "critique_rejected": "Die Kritik wurde nicht bestanden, daher ist keine Genehmigung möglich. Lehnen Sie den Kandidaten ab und legen Sie eine korrigierte Fassung an.",
       "already_critiqued": "Kritik bereits abgeschlossen.",
-      "no_critic_model": "Es ist kein Kritikmodell (judge) zugewiesen. Weisen Sie zuerst eines zu.",
+      "no_critic_model": "Es ist kein Kritikmodell zugewiesen. Weisen Sie unter „Modellzuweisungs-Admin“ bei „Zielbewertung“ (judge) eines zu.",
       "own_candidate": "Texte, die Sie verfasst oder mit zusammengeführt haben, können Sie nicht genehmigen. Das muss ein anderer Admin tun.",
       "writer_deleted": "Das Konto des Admins, der diesen Text eingereicht hat, wurde gelöscht. Er kann daher nicht genehmigt werden. Lehnen Sie ihn ab und lassen Sie ihn von einem anderen Admin neu verfassen."
     },

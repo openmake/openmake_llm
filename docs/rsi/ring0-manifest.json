@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "bb2fb7ff48b84a6886ff38d3f2789ee2b7b586b2ef5575446ef356eb242851a5",
+  "ring0Hash": "a97d07d356cbf360cbc11e8ecadd2d2f3133835afed36cf86d58d659f342a9e2",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -352,7 +352,7 @@
     },
     "apps/api/src/evaluation/rsi/preflight.ts": {
       "role": "grader",
-      "sha256": "c8d84f463a5be592c79aec38e99f5fb81053cb3ae57999fc33abca26fad20946"
+      "sha256": "899b33a8fe432e1c7cdf22c624b5ec740e17cfac6987f50e742e9fb0420a35c0"
     },
     "apps/api/src/evaluation/rsi/preregistration.ts": {
       "role": "grader",
@@ -756,7 +756,7 @@
     {
       "date": "2026-12-25",
       "reason": "직접 쓴 후보의 쓴 이를 계정이 지워져도 남기고, 비평과 평가의 심판이 관리자 화면에서 배정한 모델을 쓴다 (#2929 재검토)",
-      "ring0Hash": "bb2fb7ff48b84a6886ff38d3f2789ee2b7b586b2ef5575446ef356eb242851a5"
+      "ring0Hash": "a97d07d356cbf360cbc11e8ecadd2d2f3133835afed36cf86d58d659f342a9e2"
     }
   ]
 }

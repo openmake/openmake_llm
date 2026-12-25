@@ -91,7 +91,7 @@ const MISSING: Record<Exclude<CritiqueMissing, 'no_model'>, () => AppError> = {
     no_answer: () => new AppError('비평 모델의 답을 받지 못했습니다. 잠시 뒤 다시 하세요', 503, true, 'RSI_CRITIC_UNAVAILABLE'),
 };
 export const critiqueMissing = (missing: CritiqueMissing): AppError =>
-    (missing === 'no_model' ? rsiConflict('no_critic_model', "비평할 모델이 없습니다 — 관리자 화면의 모델 배정에서 'judge' 역할에 모델을 배정하거나 OMK_JUDGE_MODEL 을 정하세요") : MISSING[missing]());
+    (missing === 'no_model' ? rsiConflict('no_critic_model', "비평할 모델이 없습니다 — 관리자 화면의 모델 배정 관리에서 '목표 판정'(judge)에 모델을 배정하거나 OMK_JUDGE_MODEL 을 정하세요") : MISSING[missing]());
 
 export async function submitManualCandidate(pool: Pool, p: ManualProposal & { by: string }, deps: CritiqueDeps = {}): Promise<{ id: string; critique: CritiqueResult | null }> {
     await assertKillSwitchReleased();

@@ -4243,7 +4243,7 @@
     "slots": {
       "agent": {
         "title": "Agent tasks",
-        "description": "Model that runs background agent tasks"
+        "description": "Model that runs background agent tasks. The server-wide assignment also drafts self-improvement (RSI) candidates."
       },
       "spawn": {
         "title": "Parallel sub-agents",
@@ -4255,7 +4255,7 @@
       },
       "judge": {
         "title": "Goal judgment",
-        "description": "Model that judges whether an agent task is complete"
+        "description": "Model that judges whether an agent task is complete. The server-wide assignment also critiques self-improvement (RSI) candidates."
       },
       "code": {
         "title": "Code & review",
@@ -4882,7 +4882,7 @@
       "not_critiqued": "This can’t be approved until it has been critiqued. Run the critique first.",
       "critique_rejected": "This failed the critique, so it can’t be approved. Reject it, then add a corrected version.",
       "already_critiqued": "Already critiqued.",
-      "no_critic_model": "No critic model (judge) is assigned. Assign one first.",
+      "no_critic_model": "No critic model is assigned. Assign one to “Goal judgment” (judge) in Model Assignments Admin.",
       "own_candidate": "You can’t approve text you wrote or helped merge. Another admin has to approve it.",
       "writer_deleted": "The account of the admin who submitted this was deleted, so it can’t be approved. Reject it and have another admin write it again."
     },
