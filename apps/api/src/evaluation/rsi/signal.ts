@@ -8,7 +8,9 @@ import type { RsiEvaluationMetrics } from '../../data/repositories/rsi-evaluatio
 /** 95% 구간의 너비 = 표준오차 × 이 값 */
 const CI_WIDTH_IN_SE = 2 * 1.96;
 
-/** 평균 차이 ÷ 표준오차. 흔들림이 없으면(모든 케이스가 똑같이 바뀜) 무한대다 */
+/** 평균 차이 ÷ 표준오차. 구간에 너비가 없으면(모든 케이스가 똑같이 바뀌어 흔들림이 없다) 나누지 않고 가장 큰 배수로 본다 — 어느 기준이든 넘는다 */
 export function accuracySignal(m: Pick<RsiEvaluationMetrics, 'meanDiff' | 'ciLow' | 'ciHigh'>): number {
-    return m.meanDiff === 0 ? 0 : m.meanDiff / ((m.ciHigh - m.ciLow) / CI_WIDTH_IN_SE);
+    const width = m.ciHigh - m.ciLow;
+    if (m.meanDiff === 0) return 0;
+    return width === 0 ? Math.sign(m.meanDiff) * Number.MAX_SAFE_INTEGER : m.meanDiff / (width / CI_WIDTH_IN_SE);
 }

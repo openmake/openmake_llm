@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Pool } from 'pg';
-import { withBoundary } from '../../../prompts/rsi-proposal';
+import { withBoundary } from '../../../rsi/guidance-heads';
 import { candidateHash, type RsiCandidate } from '../candidate';
 import { CONTROL_CONDITIONS } from '../controls';
 import { pinAgentModel } from '../model-group';

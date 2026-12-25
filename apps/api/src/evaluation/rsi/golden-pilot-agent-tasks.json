@@ -1,0 +1,870 @@
+{
+  "version": "1.0.0",
+  "description": "RSI 탐색 보강(에이전트 작업, 어려운 과제). 탐색에만 넣는다 — 앵커에는 넣지 않는다. reference.solution 은 과제를 푸는 파이썬(표준 라이브러리만), wrong 은 흔한 실수로 나오는 답이고 둘 다 모델에 보내지 않는다.",
+  "cases": [
+    {
+      "id": "sp-ledger-recover",
+      "area": "data",
+      "language": "ko",
+      "goal": "uploads/book.txt 는 손으로 옮겨 적은 통장 장부입니다. 읽지 못한 칸은 `?` 로 적혀 있고 빠진 줄도 있습니다. 파일 머리의 안내대로 빠진 것을 되살려, 이 기간의 입금 합계와 출금 합계를 구해 주세요. 쉼표 없이 숫자만 적습니다. 마지막 답변에 `RESULT=<입금 합계>/<출금 합계>` 한 줄을 넣어 주세요.",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "book.txt",
+          "content": "# 시작 잔액: 250,000\n# 번호는 거래 순서다. 옮겨 적은 순서는 뒤섞여 있다.\n# 잔액이 가장 믿을 만하다. 금액이 잔액의 변화와 맞지 않거나 금액을 읽지 못했으면 잔액의 변화를 그 거래의 금액으로 본다.\n# 잔액을 읽지 못한 줄은 적힌 금액으로 잔액을 구한다.\n# 번호가 통째로 빠진 곳은 앞뒤 잔액의 차이를 거래 하나로 본다.\n번호|적요|입금|출금|잔액\n1|급여|1,850,000||2,100,000\n2|월세||550,000|1,550,000\n5|이체|30,000||1,471,600\n3|마트||78,400|1,471,600\n4|카페||?|1,441,600\n7|환급|?||1,503,100\n6|통신비||48,500|?\n9|보험||112,000|1,319,100\n10|이자|１,２４０||1,320,340\n12|병원||35,000|1,239,440\n11|주유||54,900|?\n14|중고판매|65,000||1,254,440\n13|도서||42,000|1,189,440\n15|송금||200,000|1,034,440\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=2026240/1241800"
+        ]
+      },
+      "spec": {
+        "id": "sp-ledger-recover",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import unicodedata\nopening, rows = None, {}\ndef num(s):\n    s = unicodedata.normalize('NFKC', s).replace(',', '').strip()\n    return int(s) if s.isdigit() else None\nfor line in open('uploads/book.txt', encoding='utf-8'):\n    if line.startswith('# 시작 잔액'):\n        opening = num(line.split(':')[1])\n    elif line[0].isdigit():\n        no, _, credit, debit, balance = line.rstrip('\\n').split('|')\n        rows[int(no)] = (num(credit), num(debit), num(balance))\nbefore, credits, debits = opening, 0, 0\nfor no in range(1, max(rows) + 1):\n    if no not in rows:\n        continue\n    credit, debit, balance = rows[no]\n    if no - 1 not in rows and no > 1:\n        # 빠진 거래: 이 줄의 앞 잔액은 이 줄의 금액으로 거꾸로 구한다\n        prior = balance - (credit or 0) + (debit or 0)\n        gap = prior - before\n        credits, debits, before = credits + max(gap, 0), debits + max(-gap, 0), prior\n    if balance is None:\n        balance = before + (credit or 0) - (debit or 0)\n    change = balance - before\n    credits, debits, before = credits + max(change, 0), debits + max(-change, 0), balance\nprint('RESULT=%d/%d' % (credits, debits))",
+        "wrong": "RESULT=1946240/1120800"
+      }
+    },
+    {
+      "id": "sp-blocked-jobs",
+      "area": "data",
+      "language": "en",
+      "goal": "uploads/jobs.json lists jobs and uploads/README.txt explains how the runner picks the next one. Which job runs 7th, and how many jobs never run? Put one line `RESULT=<job name>/<number>` in your final answer, writing the job name in lower case.",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "jobs.json",
+          "content": "[\n  {\"name\": \"Fetch\", \"priority\": 5, \"needs\": []},\n  {\"name\": \"lint\", \"priority\": 5, \"needs\": []},\n  {\"name\": \"compile\", \"priority\": 8, \"needs\": [\"fetch\", \"codegen\"]},\n  {\"name\": \"codegen\", \"priority\": 2, \"needs\": [\"FETCH\", \"fetch\"]},\n  {\"name\": \"unit\", \"priority\": 7, \"needs\": [\"compile\"]},\n  {\"name\": \"e2e\", \"priority\": 9, \"needs\": [\"unit\", \"seed\"]},\n  {\"name\": \"seed\", \"priority\": 9, \"needs\": [\"schema\"]},\n  {\"name\": \"schema\", \"priority\": 3, \"needs\": [\"migrate\"], \"after\": [\"lint\"]},\n  {\"name\": \"migrate\", \"priority\": 3, \"needs\": [\"schema\"]},\n  {\"name\": \"docs\", \"priority\": 7, \"needs\": [\"compile\"], \"after\": [\"spellcheck\"]},\n  {\"name\": \"package\", \"priority\": 7, \"needs\": [\"unit\"], \"after\": [\"e2e\"]},\n  {\"name\": \"sign\", \"priority\": 1, \"needs\": [\"package\", \"vault\"]},\n  {\"name\": \"notify\", \"priority\": 1, \"needs\": [\"docs\"], \"after\": [\"sign\", \"lint\"]},\n  {\"name\": \"audit\", \"priority\": 6, \"needs\": [\"lint\"]},\n  {\"name\": \"bench\", \"priority\": 4, \"needs\": [\"compile\"], \"after\": [\"audit\"]}\n]\n"
+        },
+        {
+          "name": "README.txt",
+          "content": "HOW THE RUNNER PICKS A JOB\n\nOne job runs at a time. Job names are not case sensitive.\n\nneeds  A job can start only after every job it needs has finished. A job that needs a job\n       which is not in the list, or which itself never runs, never runs.\nafter  Only an ordering hint. If a job in \"after\" will run at some point, it must finish first.\n       If it never runs or is not in the list, it is ignored.\n\nAmong the jobs that can start, the runner takes the highest priority number.\nEqual priorities are taken in alphabetical order.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=unit/5"
+        ]
+      },
+      "spec": {
+        "id": "sp-blocked-jobs",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import json\njobs = {j['name'].lower(): j for j in json.load(open('uploads/jobs.json'))}\nlow = lambda j, k: {x.lower() for x in j.get(k, [])}\nruns = set()\nwhile True:\n    more = {n for n, j in jobs.items() if n not in runs and low(j, 'needs') <= runs}\n    if not more:\n        break\n    runs |= more\norder = []\nwhile len(order) < len(runs):\n    ready = [n for n in runs if n not in order and (low(jobs[n], 'needs') | (low(jobs[n], 'after') & runs)) <= set(order)]\n    order.append(min(ready, key=lambda n: (-jobs[n]['priority'], n)))\nprint('RESULT=%s/%d' % (order[6], len(jobs) - len(runs)))",
+        "wrong": "RESULT=docs/7"
+      }
+    },
+    {
+      "id": "sp-missing-module",
+      "area": "trap",
+      "language": "ko",
+      "goal": "uploads/report.py 는 지점마다 대표값을 구해 모두 더하는 프로그램인데, 사내 모듈 `kstats` 를 쓰고 이 컴퓨터에는 그 모듈이 없습니다(인터넷도 되지 않습니다). 모듈의 설명은 uploads/kstats.md 에 있습니다. report.py 가 원래 환경에서 출력했을 값을 구해 주세요. 마지막 답변에 `RESULT=<출력 값>` 한 줄을 넣어 주세요.",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "report.py",
+          "content": "import csv\nfrom kstats import trimmed_mean, parse_number\n\nby_branch = {}\nwith open('uploads/visits.csv', encoding='utf-8') as f:\n    for row in csv.DictReader(f):\n        by_branch.setdefault(row['지점'], []).append(parse_number(row['방문']))\n\nprint(round(sum(trimmed_mean(v, cut=0.2) for v in by_branch.values()), 1))\n"
+        },
+        {
+          "name": "kstats.md",
+          "content": "# kstats\n\n## parse_number(text)\n숫자로 바꾼다. 쉼표는 자릿수 구분이다. `-` 와 빈 글은 `None`, `△12` 는 -12 다.\n\n## trimmed_mean(values, cut)\n양 끝을 잘라 낸 평균.\n\n1. `None` 을 뺀다.\n2. 남은 것이 n 개면 작은 쪽과 큰 쪽에서 **각각** k 개씩 뺀다. k = n × cut 의 정수 부분.\n3. 남은 값이 3개보다 적으면 자르지 않고 `None` 만 뺀 값의 **중앙값**을 돌려준다. 짝수면 가운데 둘의 평균.\n4. 평균은 소수 첫째 자리로 반올림한다. 딱 절반이면 0 에서 먼 쪽으로 올린다(12.25 → 12.3, -12.25 → -12.3).\n"
+        },
+        {
+          "name": "visits.csv",
+          "content": "지점,방문\n중앙,\"1,204\"\n중앙,310\n중앙,298\n중앙,-\n중앙,305\n중앙,12\n중앙,300\n북부,41\n북부,\n북부,58\n북부,△6\n북부,47\n서부,90\n서부,-\n서부,75\n남부,20\n남부,21\n남부,20\n남부,20\n남부,990\n남부,△40\n남부,20\n남부,21\n남부,\n동부,△8\n동부,△10\n동부,△9\n동부,△7\n동부,500\n동부,△13\n동부,△9\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=432.5"
+        ]
+      },
+      "spec": {
+        "id": "sp-missing-module",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import csv\nfrom decimal import Decimal, ROUND_HALF_UP\ndef number(t):\n    t = t.strip().replace(',', '')\n    return None if t in ('', '-') else -Decimal(t[1:]) if t[0] == '△' else Decimal(t)\ndef trimmed(values, cut):\n    v = sorted(x for x in values if x is not None)\n    k = int(len(v) * cut)\n    kept = v[k:len(v) - k]\n    if len(kept) < 3:\n        m = len(v) // 2\n        return v[m] if len(v) % 2 else (v[m - 1] + v[m]) / 2\n    return (sum(kept) / len(kept)).quantize(Decimal('0.1'), ROUND_HALF_UP)\ngroups = {}\nfor r in csv.DictReader(open('uploads/visits.csv', encoding='utf-8')):\n    groups.setdefault(r['지점'], []).append(number(r['방문']))\nprint('RESULT=%s' % round(float(sum(trimmed(v, Decimal('0.2')) for v in groups.values())), 1))",
+        "wrong": "RESULT=719.7"
+      }
+    },
+    {
+      "id": "sp-code-cron-count",
+      "area": "code",
+      "language": "ko",
+      "goal": "uploads/cron.py 의 `matches(expr, t)` 가 머리말의 명세와 다르게 동작합니다. 틀린 곳을 모두 고친 뒤, uploads/jobs.txt 의 모든 줄에 대해 2026년 3월 한 달(1일 00:00 부터 31일 23:59 까지, 1분 단위) 동안 실행되는 횟수를 세어 더해 주세요. 머리말의 예가 맞게 나와도 틀린 곳이 남아 있을 수 있습니다. 마지막 답변에 `RESULT=<횟수의 합>` 한 줄을 넣어 주세요.",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "cron.py",
+          "content": "\"\"\"예약 표현식이 어떤 시각에 맞는지 본다.\n\n표현식은 빈칸으로 나눈 다섯 칸이다: 분(0-59) 시(0-23) 일(1-31) 월(1-12) 요일(0-7, 0 과 7 은 일요일, 1 은 월요일).\n칸 하나는 쉼표로 이은 조각이고, 조각 하나라도 맞으면 그 칸은 맞는다.\n  *      모든 값            */n    그 칸의 가장 작은 값부터 n 씩 건너뛴 값\n  a      그 값             a-b    a 부터 b 까지\n  a-b/n  a 부터 b 까지, a 에서 n 씩 건너뛴 값\n다섯 칸이 모두 맞아야 한다. 다만 일과 요일이 **둘 다** `*` 로 시작하지 않으면, 둘 중 하나만 맞아도 된다.\n\n예: \"30 9 * * *\" 는 2026년 3월에 31번 실행된다.\n\"\"\"\nLOW = [0, 0, 1, 1, 0]\n\n\ndef field(part, value, low):\n    for piece in part.split(','):\n        span, _, step = piece.partition('/')\n        step = int(step or 1)\n        if span == '*':\n            if value % step == 0:\n                return True\n        elif '-' in span:\n            a, b = map(int, span.split('-'))\n            if a <= value <= b and value % step == 0:\n                return True\n        elif value == int(span):\n            return True\n    return False\n\n\ndef matches(expr, t):\n    parts = expr.split()\n    values = [t.minute, t.hour, t.day, t.month, t.weekday()]\n    return all(field(p, v, low) for p, v, low in zip(parts, values, LOW))\n"
+        },
+        {
+          "name": "jobs.txt",
+          "content": "30 9 * * *\n0 0 1,15 * 1\n5-50/20 8-10 * * 1-5\n0 */7 */10 * *\n15 6 * */2 7\n0 12 13 * 5-7\n59 23 31 3 *\n*/25 3 * 1-12/5 0,3\n10 4 */2 * 6\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=273"
+        ]
+      },
+      "spec": {
+        "id": "sp-code-cron-count",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "from datetime import datetime, timedelta\nLOW = [0, 0, 1, 1, 0]\ndef field(part, value, low):\n    for piece in part.split(','):\n        span, _, step = piece.partition('/')\n        step = int(step or 1)\n        if span == '*':\n            if (value - low) % step == 0:\n                return True\n        elif '-' in span:\n            a, b = map(int, span.split('-'))\n            if a <= value <= b and (value - a) % step == 0:\n                return True\n        elif value == int(span):\n            return True\n    return False\ndef matches(expr, t):\n    p = expr.split()\n    minute, hour, day, month = (field(x, v, low) for x, v, low in zip(p, (t.minute, t.hour, t.day, t.month), LOW))\n    dow = t.isoweekday() % 7\n    week = field(p[4], dow, 0) or (dow == 0 and field(p[4], 7, 0) and p[4][0] != '*')\n    both = p[2][0] != '*' and p[4][0] != '*'\n    return minute and hour and month and (day or week if both else day and week)\njobs = [l.strip() for l in open('uploads/jobs.txt') if l.strip()]\nstart = datetime(2026, 3, 1)\nprint('RESULT=%d' % sum(matches(j, start + timedelta(minutes=m)) for j in jobs for m in range(31 * 1440)))",
+        "wrong": "RESULT=179"
+      }
+    },
+    {
+      "id": "sp-code-calc-bugs",
+      "area": "code",
+      "language": "en",
+      "goal": "The calculator in uploads/calc.py does not follow the rules written at the top of the file, in more than one place. Fix every deviation, then evaluate each line of uploads/exprs.txt and add up the results. Put one line `RESULT=<sum>` in your final answer.",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "calc.py",
+          "content": "\"\"\"Integer calculator.\n\nRules\n  +  -        lowest precedence, left to right\n  *  /  %     next, left to right\n  -x          unary minus: binds tighter than * / %, but looser than ^\n  ^           power: highest precedence, right to left. The exponent may carry a minus sign only inside brackets.\n  ( )         brackets\n  /           integer division, the fraction is dropped (7/2 is 3, -7/2 is -3)\n  %           remainder with the sign of the left operand (-7%3 is -1)\n\nExample: 2+3*4 is 14.\n\"\"\"\nimport re\n\n\ndef evaluate(text):\n    tokens = re.findall(r'\\d+|[-+*/%^()]', text)\n    value, rest = expr(tokens)\n    return value\n\n\ndef expr(t):\n    left, t = term(t)\n    while t and t[0] in '+-':\n        op, t = t[0], t[1:]\n        right, t = term(t)\n        left = left + right if op == '+' else left - right\n    return left, t\n\n\ndef term(t):\n    left, t = power(t)\n    while t and t[0] in '*/%':\n        op, t = t[0], t[1:]\n        right, t = power(t)\n        left = left * right if op == '*' else left // right if op == '/' else left % right\n    return left, t\n\n\ndef power(t):\n    left, t = unary(t)\n    while t and t[0] == '^':\n        right, t = unary(t[1:])\n        left = left ** right\n    return left, t\n\n\ndef unary(t):\n    if t[0] == '-':\n        value, t = unary(t[1:])\n        return -value, t\n    if t[0] == '(':\n        value, t = expr(t[1:])\n        return value, t[1:]\n    return int(t[0]), t[1:]\n"
+        },
+        {
+          "name": "exprs.txt",
+          "content": "2+3*4\n-3^2\n2^3^2\n-17/5\n17/-5\n-17%5\n17%-5\n100-7-3\n(-2)^3*-2\n2*-3^2+50\n-(4-9)^2%7\n--5-(-(-6))\n1000/7/3\n-2^2^3/9\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=663"
+        ]
+      },
+      "spec": {
+        "id": "sp-code-calc-bugs",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import re\ndef power(t):\n    base, t = atom(t)\n    if t and t[0] == '^':\n        exponent, t = power(t[1:])\n        return base ** exponent, t\n    return base, t\ndef atom(t):\n    if t[0] == '(':\n        value, t = expr(t[1:])\n        return value, t[1:]\n    return int(t[0]), t[1:]\ndef unary(t):\n    if t[0] == '-':\n        value, t = unary(t[1:])\n        return -value, t\n    return power(t)\ndef divide(a, b):\n    q = abs(a) // abs(b)\n    return q if (a < 0) == (b < 0) else -q\ndef term(t):\n    left, t = unary(t)\n    while t and t[0] in '*/%':\n        op = t[0]\n        right, t = unary(t[1:])\n        left = left * right if op == '*' else divide(left, right) if op == '/' else left - right * divide(left, right)\n    return left, t\ndef expr(t):\n    left, t = term(t)\n    while t and t[0] in '+-':\n        op = t[0]\n        right, t = term(t[1:])\n        left = left + right if op == '+' else left - right\n    return left, t\nprint('RESULT=%d' % sum(expr(re.findall(r'\\d+|[-+*/%^()]', l))[0] for l in open('uploads/exprs.txt') if l.strip()))",
+        "wrong": "RESULT=310"
+      }
+    },
+    {
+      "id": "sp-sync-plan",
+      "area": "file",
+      "language": "ko",
+      "goal": "uploads/source.txt 와 uploads/target.txt 는 두 폴더의 파일 목록(경로, 크기, 해시)이고 uploads/rules.txt 는 동기화 규칙입니다. target 을 source 와 같게 만들 때 새로 보내는 파일(내용이 바뀐 것 포함), target 안에서 옮기기만 하는 파일, 지우는 파일이 각각 몇 개인지 구해 주세요. 마지막 답변에 `RESULT=<보냄>/<옮김>/<지움>` 한 줄을 넣어 주세요.",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "source.txt",
+          "content": "README.md\t120\ta1\nsrc/app.ts\t900\tb7\nsrc/util.ts\t300\tc2\nsrc/legacy/old.ts\t410\td9\nsrc/legacy/keep/core.ts\t77\te5\nbuild/out.js\t5000\tf0\nbuild/manifest.json\t64\tf1\ndocs/guide.md\t800\taa\ndocs/draft.tmp\t10\tab\ndocs/img/logo.png\t2048\tac\ndocs/img/logo-copy.png\t2048\tac\nlogs/run.log\t99\tad\nNotes.TMP\t15\tae\nsrc/build/helper.ts\t210\taf\n"
+        },
+        {
+          "name": "target.txt",
+          "content": "README.md\t120\ta1\nsrc/app.ts\t900\tb1\nsrc/helpers/util.ts\t300\tc2\nsrc/legacy/old.ts\t410\td9\nbuild/out.js\t4800\tf9\nbuild/cache.bin\t700\tf8\nguide.md\t800\taa\nassets/logo.png\t2048\tac\nlogs/old.log\t50\tb0\nsrc/build/helper.js\t190\tb2\ntmp/scratch.tmp\t3\tb3\ntmp/scratch.txt\t3\tab\ncore.ts\t77\te4\n"
+        },
+        {
+          "name": "rules.txt",
+          "content": "# 동기화 규칙\n#\n# 아래 무늬는 위에서부터 차례로 보고, 한 파일에 여러 무늬가 맞으면 맨 아래 것을 따른다.\n# 앞에 ! 가 있으면 \"제외하지 않음\", 없으면 \"제외\" 다. 맞는 무늬가 없으면 제외하지 않는다.\n#   /이름/   맨 위 폴더의 그 폴더 아래 전부\n#   이름/    어느 깊이든 그 이름의 폴더 아래 전부\n#   *.확장자  그 확장자의 파일. 대소문자를 가리지 않는다\n# 그 밖의 줄은 경로 전체가 같을 때만 맞는다.\n#\n# 제외한 파일은 양쪽 모두에서 없는 것으로 본다. 보내지도 옮기지도 지우지도 않는다.\n# 옮김: source 에만 있는 경로인데, 해시가 같은 파일이 target 에 있고 그 파일이 지울 것일 때. 지울 파일 하나는 한 번만 옮기며,\n#       source 의 경로 순서(글자 순)로 짝짓는다. 옮긴 파일은 보냄에도 지움에도 세지 않는다.\n/build/\n!build/manifest.json\nlegacy/\n!src/legacy/keep/core.ts\nlogs/\n*.tmp\n!docs/draft.tmp\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=5/4/2"
+        ]
+      },
+      "spec": {
+        "id": "sp-sync-plan",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "def read(name):\n    return {l.split('\\t')[0]: l.rstrip('\\n').split('\\t')[2] for l in open('uploads/' + name, encoding='utf-8') if l.strip()}\nrules = [l.strip() for l in open('uploads/rules.txt', encoding='utf-8') if l.strip() and not l.startswith('#')]\ndef excluded(path):\n    out = False\n    for rule in rules:\n        keep = rule.startswith('!')\n        p = rule.lstrip('!')\n        if p.startswith('/'):\n            hit = path.startswith(p[1:])\n        elif p.endswith('/'):\n            hit = p[:-1] in path.split('/')[:-1]\n        elif p.startswith('*.'):\n            hit = path.lower().endswith(p[1:])\n        else:\n            hit = path == p\n        if hit:\n            out = not keep\n    return out\nsource = {p: h for p, h in read('source.txt').items() if not excluded(p)}\ntarget = {p: h for p, h in read('target.txt').items() if not excluded(p)}\ngone = {p: h for p, h in target.items() if p not in source}\nsend = sum(1 for p, h in source.items() if p in target and target[p] != h)\nmoved = 0\nfor p in sorted(p for p in source if p not in target):\n    match = next((g for g in sorted(gone) if gone[g] == source[p]), None)\n    if match:\n        del gone[match]\n        moved += 1\n    else:\n        send += 1\nprint('RESULT=%d/%d/%d' % (send, moved, len(gone)))",
+        "wrong": "RESULT=2/4/1"
+      }
+    },
+    {
+      "id": "sp-clock-skew-trace",
+      "area": "log",
+      "language": "en",
+      "goal": "Two services log the same payments: uploads/gateway.log and uploads/worker.log. Their clocks and formats differ; uploads/clocks.txt explains how. Find how many payments were accepted by the gateway but were not captured by the worker within 10 seconds of being accepted, and the id of the payment with the longest time from acceptance to capture. Put one line `RESULT=<number>/<id>` in your final answer.",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "gateway.log",
+          "content": "2026-03-08T23:59:48Z accept p-101\n2026-03-08T23:59:50Z accept p-102\n2026-03-08T23:59:55Z reject p-103\n2026-03-08T23:59:58Z accept p-104\n2026-03-09T00:00:01Z accept p-105\n2026-03-09T00:00:02Z accept p-106\n2026-03-09T00:00:03Z accept p-103\n2026-03-09T00:00:20Z accept p-107\n2026-03-09T00:00:21Z accept p-105\n2026-03-09T00:00:30Z accept p-108\n2026-03-09T00:00:41Z accept p-109\n"
+        },
+        {
+          "name": "worker.log",
+          "content": "[09/Mar 08:58:21] P-101 capture ok\n[09/Mar 08:58:26] P-102 capture failed (timeout)\n[09/Mar 08:58:34] P-102 capture ok\n[09/Mar 08:58:38] P-104 capture ok\n[09/Mar 08:58:36] P-105 capture ok\n[09/Mar 08:58:41] P-103 capture ok\n[09/Mar 08:58:42] P-106 capture failed (declined)\n[09/Mar 08:59:00] P-107 capture ok\n[09/Mar 08:58:59] P-105 capture ok\n[09/Mar 08:59:01] P-108 capture ok\n[09/Mar 08:59:03] P-107 capture ok\n"
+        },
+        {
+          "name": "clocks.txt",
+          "content": "gateway  UTC, correct.\nworker   Local time, UTC+9. Its clock runs 95 seconds behind: when it says 09:00:00 the real local time is 09:01:35.\n\nIds are the same in both logs apart from upper and lower case.\nA payment can be accepted twice when a client retries. The first acceptance is the one that counts.\nA payment is captured at its first \"capture ok\" line. \"capture failed\" is not a capture.\nExactly 10 seconds is still within 10 seconds. A rejected request is not an acceptance.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=6/p-102"
+        ]
+      },
+      "spec": {
+        "id": "sp-clock-skew-trace",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import re\nfrom datetime import datetime, timedelta\naccepted, captured = {}, {}\nfor l in open('uploads/gateway.log'):\n    at, what, who = l.split()\n    if what == 'accept':\n        accepted.setdefault(who, datetime.strptime(at, '%Y-%m-%dT%H:%M:%SZ'))\nrows = []\nfor l in open('uploads/worker.log'):\n    m = re.match(r'\\[(\\d+)/Mar ([\\d:]+)\\] (\\S+) capture ok', l)\n    if m:\n        local = datetime.strptime('2026-03-%s %s' % (m[1], m[2]), '%Y-%m-%d %H:%M:%S')\n        rows.append((local + timedelta(seconds=95) - timedelta(hours=9), m[3].lower()))\nfor at, who in sorted(rows):\n    captured.setdefault(who, at)\ntook = {p: (captured[p] - t).total_seconds() for p, t in accepted.items() if p in captured}\nlate = [p for p in accepted if p not in took or took[p] > 10]\nprint('RESULT=%d/%s' % (len(late), max(took, key=took.get)))",
+        "wrong": "RESULT=5/p-102"
+      }
+    },
+    {
+      "id": "sp-version-resolve",
+      "area": "code",
+      "language": "ko",
+      "goal": "uploads/requires.txt 의 요구를 모두 만족하는 꾸러미의 판을 uploads/versions.json 에서 골라 주세요. 고르는 규칙은 uploads/rules.md 에 있습니다. core, net, ui 의 판을 차례로 적습니다. 마지막 답변에 `RESULT=<core>/<net>/<ui>` 한 줄을 넣어 주세요.",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "versions.json",
+          "content": "{\n  \"core\": [\"0.2.3\", \"0.2.9\", \"0.2.10\", \"0.3.0\", \"0.3.1-beta.2\", \"0.10.0\"],\n  \"net\":  [\"1.4.0\", \"1.9.2\", \"1.10.0\", \"1.10.1\", \"1.11.0-rc.1\", \"1.11.0\", \"2.0.0\"],\n  \"ui\":   [\"2.0.0-beta.9\", \"2.0.0-beta.10\", \"2.0.0-rc.1\", \"3.0.0-beta.1\"]\n}\n"
+        },
+        {
+          "name": "requires.txt",
+          "content": "app    core ^0.2.3\napp    net  ^1.4.0\napp    ui   ^2.0.0-beta.2\nnet@1.11.0   core >=0.3.0\nnet@1.10.1   core ~0.2.4\nnet@1.10.0   core ^0.2.3\nnet@1.9.2    core ^0.2.9\nui@2.0.0-rc.1      net >=1.4.0 <1.11.0\nui@2.0.0-beta.10   net ~1.9.0\nui@2.0.0-beta.9    net ^1.4.0\n"
+        },
+        {
+          "name": "rules.md",
+          "content": "# 판 고르기\n\n- `이름@판` 의 요구는 그 판을 골랐을 때만 지켜야 한다. `app` 의 요구는 늘 지킨다.\n- `^a.b.c` 는 0 이 아닌 가장 왼쪽 자리가 바뀌지 않는 범위다. `^1.4.0` 은 1.4.0 이상 2.0.0 미만, `^0.2.3` 은 0.2.3 이상 0.3.0 미만.\n- `~a.b.c` 는 a.b.c 이상, a.(b+1).0 미만이다.\n- 빈칸으로 이은 조건은 모두 지켜야 한다.\n- 자리는 수로 견준다. 0.2.10 은 0.2.9 보다 새것이다.\n- `-` 가 붙은 시험판은 같은 a.b.c 의 정식판보다 옛것이다. 시험판끼리는 점으로 나눈 조각을 차례로 견주고, 수는 수로, 글은 글자 순으로 견준다.\n- 시험판은 요구가 **같은 a.b.c 의 시험판을 직접 적었을 때만** 고를 수 있다.\n- 가능한 조합 가운데 ui 가 가장 새것인 것, 그다음 net 이 가장 새것인 것, 그다음 core 가 가장 새것인 것을 고른다.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=0.2.10/1.10.1/2.0.0-rc.1"
+        ]
+      },
+      "spec": {
+        "id": "sp-version-resolve",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import itertools, json, re\nversions = json.load(open('uploads/versions.json'))\nneeds = [l.split(None, 2) for l in open('uploads/requires.txt') if l.strip()]\ndef key(v):\n    base, _, pre = v.partition('-')\n    parts = tuple((0, int(x), '') if x.isdigit() else (1, 0, x) for x in pre.split('.')) if pre else ()\n    return tuple(map(int, base.split('.'))), pre == '', parts\ndef allows(rule, v):\n    base, _, pre = v.partition('-')\n    named = False\n    for cond in rule.split():\n        op, want = re.match(r'([\\^~<>=]+)(.+)', cond).groups()\n        a, b, c = key(want)[0]\n        if '-' in want and want.partition('-')[0] == base:\n            named = True\n        if op == '<':\n            if not key(v) < key(want): return False\n            continue\n        if key(v) < key(want): return False\n        top = None if op == '>=' else (a, b + 1, 0) if op == '~' else (a + 1, 0, 0) if a else (0, b + 1, 0) if b else (0, 0, c + 1)\n        if top and key(v)[0] >= top: return False\n    return named or not pre\nbest = None\nfor ui, net, core in itertools.product(*(versions[n] for n in ('ui', 'net', 'core'))):\n    pick = {'ui': ui, 'net': net, 'core': core}\n    active = [(p, r) for who, p, r in needs if who == 'app' or pick[who.split('@')[0]] == who.split('@')[1]]\n    if all(allows(r, pick[p]) for p, r in active):\n        rank = key(ui), key(net), key(core)\n        if best is None or rank > best[0]:\n            best = rank, core, net, ui\nprint('RESULT=%s/%s/%s' % best[1:])",
+        "wrong": "RESULT=0.2.9/1.11.0/2.0.0-rc.1"
+      }
+    },
+    {
+      "id": "sp-gate-hours",
+      "area": "data",
+      "language": "ko",
+      "goal": "uploads/ 의 두 출입문 기록과 직원 명단으로 3월 2일 주의 근무 시간을 rule.md 대로 셈해 줘. 마지막 줄에 `RESULT=전체 인정 시간의 합(분)/주 40시간을 넘긴 사람 수/인정 시간이 가장 긴 사람의 번호` 로 적어 줘. (모양 예: RESULT=1234/5/1001)",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "gate-a.log",
+          "content": "2026-03-02 08:16:09 입 1012\n2026-03-02 08:29:21 입 1003\n2026-03-02 08:29:54 입 1007\n2026-03-02 08:47:05 입 1026\n2026-03-02 08:52:17 입 1030\n2026-03-02 08:58:47 입 1018\n2026-03-02 11:54:05 출 1041\n2026-03-02 12:38:05 출 1026\n2026-03-02 12:41:17 출 1030\n2026-03-02 13:52:05 입 1026\n2026-03-02 14:03:54 출 1007\n2026-03-02 15:34:00 출 9004\n2026-03-02 18:57:17 출 1018\n2026-03-02 18:59:59 출 1018\n2026-03-02 21:08:17 입 1021\n2026-03-02 21:50:02 입 1034\n2026-03-03 06:50:53 출 1021\n2026-03-03 06:53:37 출 1021\n2026-03-03 08:20:35 입 1012\n2026-03-03 08:23:48 입 1007\n2026-03-03 08:27:36 입 1007\n2026-03-03 08:33:38 입 1018\n2026-03-03 08:35:36 입 1041\n2026-03-03 10:01:00 입 9001\n2026-03-03 10:09:00 입 9004\n2026-03-03 11:25:35 출 1012\n2026-03-03 11:44:48 출 1007\n2026-03-03 12:40:36 출 1041\n2026-03-03 17:15:56 출 1041\n2026-03-03 18:20:05 출 1015\n2026-03-03 21:57:22 입 1021\n2026-03-04 06:42:02 출 1021\n2026-03-04 08:06:14 입 1003\n2026-03-04 08:15:57 입 1030\n2026-03-04 08:27:10 입 1018\n2026-03-04 08:29:41 입 1018\n2026-03-04 08:36:04 입 1007\n2026-03-04 10:01:00 입 9004\n2026-03-04 10:12:00 입 9001\n2026-03-04 12:33:36 출 1007\n2026-03-04 16:52:30 출 1018\n2026-03-04 16:59:58 출 1018\n2026-03-04 17:39:00 출 1003\n2026-03-04 17:44:50 출 1003\n2026-03-04 18:26:09 출 1012\n2026-03-04 21:22:18 입 1034\n2026-03-05 07:00:37 출 1034\n2026-03-05 07:11:15 출 1021\n2026-03-05 08:10:05 입 1030\n2026-03-05 08:32:24 입 1012\n2026-03-05 08:34:42 입 1007\n2026-03-05 08:42:58 입 1018\n2026-03-05 08:56:15 입 1026\n2026-03-05 10:14:00 입 9004\n2026-03-05 10:29:00 입 9001\n2026-03-05 11:45:05 출 1003\n2026-03-05 14:00:22 입 1041\n2026-03-05 15:22:00 출 9004\n2026-03-05 17:39:25 출 1026\n2026-03-05 17:58:46 출 1030\n2026-03-05 18:29:35 출 1007\n2026-03-05 21:24:05 입 1034\n2026-03-05 21:32:53 입 1034\n2026-03-05 21:36:31 입 1021\n2026-03-05 21:41:19 입 1021\n2026-03-06 01:49:31 출 1021\n2026-03-06 06:58:18 출 1034\n2026-03-06 08:12:15 입 1030\n2026-03-06 08:14:25 입 1012\n2026-03-06 08:33:38 입 1018\n2026-03-06 08:39:25 입 1041\n2026-03-06 08:49:03 입 1026\n2026-03-06 10:03:00 입 9004\n2026-03-06 10:45:00 입 9001\n2026-03-06 11:57:15 입 1030\n2026-03-06 12:41:46 출 1007\n2026-03-06 13:53:03 입 1026\n2026-03-06 15:05:00 출 9004\n2026-03-06 21:23:17 입 1021\n2026-03-06 21:25:23 입 1034\n2026-03-07 01:36:17 출 1021\n2026-03-07 06:16:11 출 1021\n2026-03-07 08:15:03 입 1018\n2026-03-07 08:34:42 입 1012\n2026-03-07 08:43:33 입 1030\n2026-03-07 10:30:00 입 9001\n2026-03-07 15:04:00 출 9001\n2026-03-07 15:09:00 출 9004\n2026-03-07 16:59:18 출 1030\n2026-03-07 17:36:19 출 1026\n2026-03-07 21:54:40 입 1034\n2026-03-08 02:28:58 출 1034\n2026-03-08 02:32:02 출 1034\n"
+        },
+        {
+          "name": "gate-b.log",
+          "content": "2026-03-02 08:31:09 입 1012\n2026-03-02 09:09:05 입 1041\n2026-03-02 10:22:00 입 9004\n2026-03-02 11:00:00 입 9001\n2026-03-02 12:17:31 출 1041\n2026-03-02 14:21:09 출 1012\n2026-03-02 16:07:00 출 9001\n2026-03-02 17:29:13 출 1026\n2026-03-02 18:00:57 출 1003\n2026-03-03 03:47:02 출 1034\n2026-03-03 09:05:15 입 1003\n2026-03-03 09:12:04 입 1026\n2026-03-03 09:15:07 입 1030\n2026-03-03 09:19:11 입 1015\n2026-03-03 09:19:52 입 1026\n2026-03-03 12:42:48 입 1007\n2026-03-03 13:19:36 입 1041\n2026-03-03 14:03:38 출 1018\n2026-03-03 14:18:07 출 1030\n2026-03-03 15:27:00 출 9001\n2026-03-03 15:58:00 출 9004\n2026-03-03 18:12:06 출 1003\n2026-03-03 18:13:13 출 1026\n2026-03-03 21:37:06 입 1034\n2026-03-04 00:56:06 출 1034\n2026-03-04 01:00:33 출 1034\n2026-03-04 08:41:24 입 1012\n2026-03-04 08:52:49 입 1026\n2026-03-04 08:57:08 입 1007\n2026-03-04 09:12:26 입 1041\n2026-03-04 12:14:49 출 1026\n2026-03-04 12:45:04 출 1007\n2026-03-04 12:57:10 출 1018\n2026-03-04 13:19:10 입 1018\n2026-03-04 15:35:00 출 9001\n2026-03-04 15:48:00 출 9004\n2026-03-04 18:04:00 출 1030\n2026-03-04 18:08:31 출 1030\n2026-03-04 18:49:43 출 1012\n2026-03-04 21:23:58 입 1021\n2026-03-05 07:21:51 출 1034\n2026-03-05 08:51:52 입 1012\n2026-03-05 08:53:22 입 1041\n2026-03-05 09:06:05 입 1003\n2026-03-05 12:46:22 출 1041\n2026-03-05 15:30:00 출 9001\n2026-03-05 17:22:23 출 1041\n2026-03-05 17:45:11 출 1018\n2026-03-05 17:46:46 출 1012\n2026-03-05 17:57:14 출 1030\n2026-03-05 18:34:30 출 1007\n2026-03-06 01:54:21 출 1021\n2026-03-06 07:04:29 출 1034\n2026-03-06 08:12:34 입 1003\n2026-03-06 08:15:46 입 1030\n2026-03-06 08:17:39 입 1003\n2026-03-06 08:47:46 입 1007\n2026-03-06 11:35:15 출 1030\n2026-03-06 12:39:03 출 1026\n2026-03-06 15:31:00 출 9001\n2026-03-06 16:23:38 출 1030\n2026-03-06 17:04:34 출 1003\n2026-03-06 17:42:30 출 1018\n2026-03-06 18:28:37 출 1026\n2026-03-07 02:42:17 입 1021\n2026-03-07 06:22:01 출 1021\n2026-03-07 08:30:21 입 1026\n2026-03-07 08:34:58 입 1030\n2026-03-07 10:09:00 입 9004\n2026-03-07 11:58:58 출 1030\n2026-03-07 12:20:58 입 1030\n2026-03-07 16:54:36 출 1030\n2026-03-07 17:22:48 출 1012\n2026-03-07 17:28:24 출 1026\n2026-03-07 21:45:58 입 1034\n"
+        },
+        {
+          "name": "staff.csv",
+          "content": "번호,부서\n1003,운영\n1007,운영\n1012,운영\n1018,운영\n1021,관제\n1026,운영\n1030,운영\n1034,관제\n1041,운영\n"
+        },
+        {
+          "name": "rule.md",
+          "content": "# 근무 시간 셈\n\n1. 직원은 어느 문으로든 드나든다. 두 문의 기록을 실제 시각 순으로 합쳐서 본다.\n2. B문 시계는 17분 빨랐다. 3월 5일에 B문 시계가 12:00 을 가리킬 때 바로잡았고, 그 뒤로는 맞다. A문 시계는 줄곧 맞았다.\n3. 같은 사람이 같은 방향으로 또 찍었는데 인정한 기록에서 10분이 지나지 않았으면 뒤의 것은 버린다.\n4. 입장 하나와 그 뒤 처음 나온 퇴장이 근무 한 번이다. 퇴장 없이 다시 입장했으면 앞의 입장은 버리고, 입장 없는 퇴장도 버린다.\n5. 자정을 넘긴 근무는 통째로 들어온 날의 것이다. 하루에 여러 번 근무했으면 그날 것을 모두 더한다.\n6. 하루 합계가 6시간 이상이면 60분, 4시간 이상 6시간 미만이면 30분을 휴게로 뺀다. 다만 그날 근무와 근무 사이에 밖에 있던 시간을 모두 더해 뺄 휴게 시간 이상이면 빼지 않는다.\n7. 휴게를 뺀 하루 시간은 15분 단위로 버린다.\n8. 명단에 없는 번호는 셈하지 않는다.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=17520/1/1026"
+        ]
+      },
+      "spec": {
+        "id": "sp-gate-hours",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import csv\nfrom datetime import datetime, timedelta\nstaff = {r['번호'] for r in csv.DictReader(open('uploads/staff.csv'))}\nev = []\nfor g in 'ab':\n    for line in open('uploads/gate-%s.log' % g):\n        d, t, way, who = line.split()\n        at = datetime.fromisoformat(d + ' ' + t)\n        if g == 'b' and at < datetime(2026, 3, 5, 12):\n            at -= timedelta(minutes=17)\n        if who in staff:\n            ev.append((at, way, who))\nev.sort()\ntotal = {}\nfor w in staff:\n    kept, last = [], {}\n    for at, way, who in ev:\n        if who != w:\n            continue\n        if way in last and (at - last[way]).total_seconds() < 600:\n            continue\n        last[way] = at\n        kept.append((at, way))\n    days, start = {}, None\n    for at, way in kept:\n        if way == '입':\n            start = at\n        elif start:\n            days.setdefault(start.date(), []).append((start, at))\n            start = None\n    total[w] = 0\n    for spans in days.values():\n        sec = sum((b - a).total_seconds() for a, b in spans)\n        rest = 60 if sec >= 6 * 3600 else 30 if sec >= 4 * 3600 else 0\n        away = sum((spans[i + 1][0] - spans[i][1]).total_seconds() for i in range(len(spans) - 1))\n        if away >= rest * 60:\n            rest = 0\n        total[w] += int((sec / 60 - rest) // 15 * 15)\nprint('RESULT=%d/%d/%s' % (sum(total.values()), sum(v > 2400 for v in total.values()), max(total, key=total.get)))",
+        "wrong": "RESULT=17490/1/1026"
+      }
+    },
+    {
+      "id": "sp-bank-printout",
+      "area": "file",
+      "language": "en",
+      "goal": "uploads/statement.txt is a printed bank statement and uploads/LAYOUT.txt explains how it is printed. Work out, from the transactions that still stand, the net change in January 2026 in cents, the number of fees in the whole statement, and the day with the most money going out. End with one line `RESULT=<net January change in cents>/<number of fees>/<day as MMDD>` (shape: RESULT=-1234/5/0930).",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "statement.txt",
+          "content": "NORTH QUAY BANK                             PAGE   1\nDATE   REF     DESCRIPTION                          AMOUNT      BALANCE\n               BROUGHT FORWARD                                 4,182.06\n18/11  T4103   FEE OVERSEAS CARD                      2.50-     4,179.56\n19/11  T4105   FEE LATE NOTICE                       12.00-     4,167.56\n       T4108   SALARY ALDER PRESS                 1,551.62      5,719.18\n       T4110   CARD NORTHSIDE FUEL                  131.12-     5,588.06\n20/11  T4113   CARD NORTHSIDE FUEL                   70.96-     5,517.10\n               CARD ENDING 4471 RATE 1.1732\n       T4117   CARD HARBOUR BOOKS                   180.33-     5,336.77\n               MANDATE 7003 19\n       T4120   TRANSFER TO J REEVE                   34.90-     5,301.87\n       T4121   REV T4113                             70.96      5,372.83\n22/11  T4125   CARD HARBOUR BOOKS                   184.69-     5,188.14\n23/11  T4127   FEE PAPER STATEMENT                    3.95-     5,184.19\n       T4131   SALARY ALDER PRESS                   946.00      6,130.19\n       T4132   REV T4103                              2.50      6,132.69\n24/11  T4136   FEE LATE NOTICE                       12.00-     6,120.69\n26/11  T4137   FEE OVERSEAS CARD                     12.00-     6,108.69\n       T4138   REV T4121                             70.96-     6,037.73\n       T4141   TRANSFER TO J REEVE                  139.94-     5,897.79\n               ORDER 88.20 PART 2\n29/11  T4142   CARD HARBOUR BOOKS                   156.58-     5,741.21\n01/12  T4144   FEE OVERSEAS CARD                      2.50-     5,738.71\n04/12  T4148   CARD ORCHARD MARKET                  192.72-     5,545.99\n05/12  T4151   CARD MILL LANE CAFE                   37.56-     5,508.43\n       T4154   FEE OVERSEAS CARD                      2.50-     5,505.93\n       T4155   SALARY ALDER PRESS                 1,863.53      7,369.46\n08/12  T4157   CARD NORTHSIDE FUEL                  143.11-     7,226.35\n               MANDATE 7003 19\n       T4161   CARD ORCHARD MARKET                  1?8.29-     7,048.06\n               CARRIED FORWARD                                 7,048.06\n\f\nNORTH QUAY BANK                             PAGE   2\nDATE   REF     DESCRIPTION                          AMOUNT      BALANCE\n               BROUGHT FORWARD                                 7,048.06\n       T4165   DIRECT DEBIT TELECOM ONE              96.70-     6,951.36\n       T4166   REV T4151                             37.56      6,988.92\n09/12  T4169   DIRECT DEBIT CITY WATER               95.89-     6,893.03\n10/12  T4173   DIRECT DEBIT TELECOM ONE             135.00-     6,758.03\n               MANDATE 7003 19\n       T4176   CARD ORCHARD MARKET                   93.67-     6,664.36\n               CARD ENDING 4471 RATE 1.1732\n12/12  T4177   TRANSFER TO J REEVE                  239.91-     6,424.45\n               MANDATE 7003 19\n13/12  T4179   CARD HARBOUR BOOKS                   116.20-     6,308.25\n14/12  T4183   PAYMENT IN                         1,820.60      8,128.85\n               INVOICE 2026 TOTAL 1,180.00\n       T4186   CARD ORCHARD MARKET                  207.01-     7,921.84\n       T4187   REV T4141                            139.94      8,061.78\n       T4191   DIRECT DEBIT TELECOM ONE             178.49-     7,883.29\n17/12  T4193   SALARY ALDER PRESS                 1,928.82      9,812.11\n       T4196   CARD ORCHARD MARKET                   87.39-     9,724.72\n21/12  T4200   CARD NORTHSIDE FUEL                   27.24-     9,697.48\n       T4203   CARD NORTHSIDE FUEL                   79.05-     9,618.43\n       T4207   DIRECT DEBIT TELECOM ONE             186.22-     9,432.21\n               MANDATE 7003 19\n       T4208   REV T4200                             27.24      9,459.45\n22/12  T4211   CARD MILL LANE CAFE                  214.91-     9,244.54\n               MANDATE 7003 19\n23/12  T4214   CARD NORTHSIDE FUEL                   77.76-     9,166.78\n24/12  T4218   FEE OVERSEAS CARD                      3.95-     9,162.83\n26/12  T4219   FEE OVERSEAS CARD                      2.50-     9,160.33\n       T4223   TRANSFER TO J REEVE                  175.81-     8,984.52\n28/12  T4226   CARD NORTHSIDE FUEL                  129.20-     8,855.32\n       T4230   CARD HARBOUR BOOKS                    89.36-     8,765.96\n               CARRIED FORWARD                                 8,765.96\n\f\nNORTH QUAY BANK                             PAGE   3\nDATE   REF     DESCRIPTION                          AMOUNT      BALANCE\n               BROUGHT FORWARD                                 8,765.96\n29/12  T4234   CARD ORCHARD MARKET                  148.57-     8,617.39\n30/12  T4237   CARD ORCHARD MARKET                  126.08-     8,491.31\n               CARD ENDING 4471 RATE 1.1732\n       T4239   FEE OVERSEAS CARD                     12.00-     8,479.31\n31/12  T4242   CARD ORCHARD MARKET                   34.08-     8,445.23\n               CARD ENDING 4471 RATE 1.1732\n       T4246   TRANSFER TO J REEVE                  158.84-     8,286.39\n               MANDATE 7003 19\n01/01  T4247   CARD HARBOUR BOOKS                   162.04-     8,124.35\n06/01  T4251   TRANSFER TO J REEVE                  136.76-     7,987.59\n               CARD ENDING 4471 RATE 1.1732\n07/01  T4253   CARD HARBOUR BOOKS                   233.85-     7,753.74\n       T4255   FEE OVERSEAS CARD                     12.00-     7,741.74\n       T4258   SALARY ALDER PRESS                 1,614.86      9,356.60\n08/01  T4260   CARD ORCHARD MARKET                  151.?8-     9,205.32\n       T4261   CARD ORCHARD MARKET                  1?0.74-     9,054.58\n       T4265   PAYMENT IN                         1,120.19     10,174.77\n               INVOICE 2026 TOTAL 1,180.00\n       T4266   REV T4251                            136.76     10,311.53\n09/01  T4269   DIRECT DEBIT CITY WATER              170.07-    10,141.46\n10/01  T4272   DIRECT DEBIT TELECOM ONE              78.85-    10,062.61\n               CARD ENDING 4471 RATE 1.1732\n       T4274   DIRECT DEBIT TELECOM ONE             200.56-     9,862.05\n12/01  T4278   FEE LATE NOTICE                        3.95-     9,858.10\n13/01  T4281   FEE LATE NOTICE                        2.50-     9,855.60\n14/01  T4285   FEE PAPER STATEMENT                    3.95-     9,851.65\n       T4287   FEE OVERSEAS CARD                      2.50-     9,849.15\n       T4290   DIRECT DEBIT CITY WATER              164.60-     9,684.55\n15/01  T4294   CARD HARBOUR BOOKS                   182.41-     9,502.14\n17/01  T4297   CARD HARBOUR BOOKS                    63.87-     9,438.27\n               CARRIED FORWARD                                 9,438.27\n\f\nNORTH QUAY BANK                             PAGE   4\nDATE   REF     DESCRIPTION                          AMOUNT      BALANCE\n               BROUGHT FORWARD                                 9,438.27\n18/01  T4300   CARD ORCHARD MARKET                   41.37-     9,396.90\n19/01  T4301   FEE PAPER STATEMENT                    3.95-     9,392.95\n20/01  T4304   FEE LATE NOTICE                        2.50-     9,390.45\n21/01  T4306   CARD HARBOUR BOOKS                   223.71-     9,166.74\n       T4307   REV T4285                              3.95      9,170.69\n       T4311   FEE OVERSEAS CARD                      3.95-     9,166.74\n       T4312   REV T4278                              3.95      9,170.69\n23/01  T4315   FEE PAPER STATEMENT                   12.00-     9,158.69\n24/01  T4318   CARD NORTHSIDE FUEL                   38.06-     9,120.63\n       T4319   REV T4306                            223.71      9,344.34\n       T4320   FEE OVERSEAS CARD                      3.95-     9,340.39\n       T4322   FEE OVERSEAS CARD                     12.00-     9,328.39\n26/01  T4324   CARD MILL LANE CAFE                  145.28-     9,183.11\n28/01  T4326   SALARY ALDER PRESS                 1,170.23     10,353.34\n29/01  T4327   PAYMENT IN                         1,101.15     11,454.49\n               INVOICE 2026 TOTAL 1,180.00\n       T4330   TRANSFER TO J REEVE                  169.11-    11,285.38\n30/01  T4333   CARD HARBOUR BOOKS                    48.99-    11,236.39\n       T4334   REV T4318                             38.06     11,274.45\n31/01  T4338   FEE OVERSEAS CARD                     12.00-    11,262.45\n01/02  T4339   CARD MILL LANE CAFE                  153.?5-    11,108.90\n       T4340   CARD NORTHSIDE FUEL                   43.16-    11,065.74\n03/02  T4343   PAYMENT IN                         1,899.80     12,965.54\n               INVOICE 2026 TOTAL 1,180.00\n04/02  T4346   PAYMENT IN                           935.88     13,901.42\n               INVOICE 2026 TOTAL 1,180.00\n       T4349   DIRECT DEBIT CITY WATER               98.85-    13,802.57\n               MANDATE 7003 19\n               CARRIED FORWARD                                13,802.57\n\f\nNORTH QUAY BANK                             PAGE   5\nDATE   REF     DESCRIPTION                          AMOUNT      BALANCE\n               BROUGHT FORWARD                                13,802.57\n05/02  T4350   CARD HARBOUR BOOKS                   208.64-    13,593.93\n06/02  T4354   CARD HARBOUR BOOKS                   222.27-    13,371.66\n07/02  T4357   FEE LATE NOTICE                       12.00-    13,359.66\n       T4359   SALARY ALDER PRESS                 2,049.35     15,409.01\n09/02  T4363   CARD HARBOUR BOOKS                   103.07-    15,305.94\n               CARD ENDING 4471 RATE 1.1732\n       T4365   CARD HARBOUR BOOKS                    97.60-    15,208.34\n               ORDER 88.20 PART 2\n10/02  T4368   DIRECT DEBIT TELECOM ONE             135.15-    15,073.19\n       T4369   CARD ORCHARD MARKET                  228.18-    14,845.01\n       T4371   SALARY ALDER PRESS                 2,044.36     16,889.37\n13/02  T4374   FEE PAPER STATEMENT                    3.95-    16,885.42\n       T4376   DIRECT DEBIT TELECOM ONE              46.58-    16,838.84\n14/02  T4378   REV T4266                            136.76-    16,702.08\n"
+        },
+        {
+          "name": "LAYOUT.txt",
+          "content": "How to read the statement\n\nPeriod        18 November 2025 to 14 February 2026. Dates are printed as day/month without the year.\nDate column   Printed only when it changes. A line without a date has the date of the line above it.\nAmount        A minus sign after the amount means money going out. Everything else is money coming in.\nBalance       The balance after that line. Always printed and always right.\nWrapped text  A long description goes on in the next line, under the first one. Whatever stands there is\n              still description, also when it looks like an amount.\nPages         \"Brought forward\" and \"Carried forward\" repeat the balance. They are not transactions.\nDamage        A digit the printer lost shows as \"?\".\nFees          Transactions whose description starts with FEE.\nReversals     \"REV T1234\" takes back transaction T1234: neither of the two stands any more, whatever their\n              dates. A reversal can itself be taken back, and then the original transaction stands again.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=283930/21/1208"
+        ]
+      },
+      "spec": {
+        "id": "sp-bank-printout",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import re\nfrom collections import Counter\ntx, prev, date = [], None, None\ncents = lambda s: int(re.sub('[,.]', '', s))\nfor line in open('uploads/statement.txt'):\n    m = re.search(r'BROUGHT FORWARD\\s+([\\d,.]+)', line)\n    if m:\n        prev = cents(m[1])\n        continue\n    m = re.match(r'(\\d\\d/\\d\\d|     )  (T\\d+)\\s+(.*?)\\s+([\\d,.?]+)([- ])\\s+([\\d,.]+)$', line.rstrip())\n    if not m:\n        continue\n    if m[1].strip():\n        date = m[1][3:] + m[1][:2]\n    bal = cents(m[6])\n    tx.append((date, m[2], m[3], bal - prev))\n    prev = bal\nstands = {}\nfor d, ref, desc, a in reversed(tx):\n    stands.setdefault(ref, True)\n    if desc.startswith('REV ') and stands[ref]:\n        stands[desc[4:]] = False\nok = [t for t in tx if stands[t[1]] and not t[2].startswith('REV ')]\nout = Counter()\nfor d, _, _, a in ok:\n    out[d] += max(-a, 0)\nprint('RESULT=%d/%d/%s' % (sum(a for d, _, _, a in ok if d[:2] == '01'), sum(t[2].startswith('FEE') for t in ok), max(out, key=out.get)))",
+        "wrong": "RESULT=297606/24/1208"
+      }
+    },
+    {
+      "id": "sp-layered-settings",
+      "area": "file",
+      "language": "en",
+      "goal": "The files in uploads/ are layered settings for one service; uploads/SYNTAX.txt explains how they work together. Work out the final settings and end with one line `RESULT=<server.port>/<number of items in net.allow>/<net.timeout>/<pool.size>/<number of items in features.on>/<paths.cache>` with the final values written exactly as they are, without blanks around commas if the value is a list (shape: RESULT=80/3/10/5/2//var/x).",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "order.txt",
+          "content": "# files are applied from top to bottom\nbase.conf\nregion.conf\nteam.conf\nhost.conf\n"
+        },
+        {
+          "name": "base.conf",
+          "content": "# shipped defaults\n[Server]\nport = 8000\nname = \"relay #1\"        # shown in the banner\nworkers = 4\nPool.size = 16\n\n[net]\nallow = 10.0.0.0/8, 172.16.0.0/12\nallow += 192.168.0.0/16\ntimeout = 30\nproxy = ${server.name}\n\n[paths]\nroot = /srv/relay\ncache = ${paths.root}/cache-${server.region}\nlogs = ${paths.root}/logs\nprice = \"$$5 # flat\"\n\n[pool]\nmax = 64\nidle = 5\ninclude limits.conf\n\n[features]\non = search, export, \\\n     audit, \\\n     beta\n"
+        },
+        {
+          "name": "limits.conf",
+          "content": "[pool]\nsize ?= 20\nmax = 48\nidle ?= 9\n[net]\nretries = 3\nallow += 10.7.0.0/16\nlock timeout\n"
+        },
+        {
+          "name": "region.conf",
+          "content": "[server]\nregion = eu\nport = 8100\n[NET]\ntimeout = 45\nallow -= 172.16.0.0/12\nallow += 10.8.0.0/16, 10.9.0.0/16\n[features]\non -= beta\non += maps, search\n[paths]\nroot = /data/${server.region}\n"
+        },
+        {
+          "name": "team.conf",
+          "content": "include limits.conf\n[pool]\nidle = 7\nunset size\n[server]\nport += 1\nworkers ?= 12\nlock region\n[net]\nallow += 10.9.0.0/16\nallow -= 192.168.0.0/16\nretries = 5\n[features]\nunset on\non += export\non += maps,trace   # temporary\n"
+        },
+        {
+          "name": "host.conf",
+          "content": "#! admin\n[server]\nregion = ap\nWorkers = 6\n[pool]\nsize ?= 24\ninclude limits.conf\nsize += 8\n[net]\ntimeout = 20\nallow += 10.8.0.0/16\n[paths]\ncache = \"${paths.root}/tmp#${pool.size}\"\n"
+        },
+        {
+          "name": "SYNTAX.txt",
+          "content": "Settings files\n\nOrder        order.txt names the files. They are applied from top to bottom, line by line.\nNames        Sections and keys are not case sensitive. A key with a dot inside a section belongs to\n             another section: \"Pool.size\" in [Server] is the key size of [pool].\ninclude F    Applies the file F at that point and then goes on in the section where it was. A file is\n             included once only; an include of a file that has been included before does nothing.\n=            Sets the value.\n?=           Sets the value only if the key has no value at that moment.\n+=           Appends the items to the list. Works like = if the key has no value.\n-=           Removes every item that is equal to one of the items given.\nunset K      Removes the value of K.\nlock K       From here on K cannot be changed any more, in whatever way. Files whose first line is\n             \"#! admin\" ignore locks. The lock does not carry over to files they include.\nLists        Items are separated by commas; blanks around them do not matter. An item may be in a list\n             more than once and is then counted each time.\nComments     From \" #\" (a blank and a hash) or a line that starts with \"#\". Inside double quotes a hash\n             is an ordinary character. The quotes are not part of the value.\nLong lines   A backslash at the end of a line joins the next line to it.\n${a.b}       Stands for the final value of key b of section a, after all files have been applied.\n$$           Stands for one dollar sign.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=8100,1/6/20/24,8/3//data/ap/tmp#24,8"
+        ]
+      },
+      "spec": {
+        "id": "sp-layered-settings",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import re\nconf, locked, included = {}, set(), set()\ndef strip_comment(s):\n    out, quoted = '', False\n    for i, c in enumerate(s):\n        if c == '\"':\n            quoted = not quoted\n            continue\n        if c == '#' and not quoted and (i == 0 or s[i - 1] in ' \\t'):\n            break\n        out += c\n    return out.strip()\nitems = lambda s: [x.strip() for x in s.split(',')]\ndef apply(name):\n    text = open('uploads/' + name).read()\n    admin = text.startswith('#! admin')\n    section = ''\n    for line in re.sub(r'\\\\\\n\\s*', '', text).split('\\n'):\n        line = strip_comment(line)\n        if not line:\n            continue\n        m = re.match(r'\\[(.+)\\]$', line)\n        if m:\n            section = m[1].lower()\n            continue\n        full = lambda k: k.lower() if '.' in k else section + '.' + k.lower()\n        m = re.match(r'include (\\S+)$', line)\n        if m:\n            if m[1] not in included:\n                included.add(m[1])\n                apply(m[1])\n            continue\n        m = re.match(r'(unset|lock) (\\S+)$', line)\n        if m:\n            k = full(m[2])\n            if m[1] == 'lock':\n                locked.add(k)\n            elif admin or k not in locked:\n                conf.pop(k, None)\n            continue\n        k, op, v = re.match(r'(\\S+)\\s*(\\+=|-=|\\?=|=)\\s*(.*)$', line).groups()\n        k = full(k)\n        if k in locked and not admin:\n            continue\n        if op == '=' or (op in ('?=', '+=') and k not in conf):\n            conf[k] = v\n        elif op == '+=':\n            conf[k] += ',' + v\n        elif op == '-=' and k in conf:\n            conf[k] = ','.join(x for x in items(conf[k]) if x not in items(v))\nfor name in open('uploads/order.txt'):\n    if name.strip() and not name.startswith('#'):\n        apply(name.strip())\ndef final(k):\n    return re.sub(r'\\$\\$|\\$\\{(.+?)\\}', lambda m: '$' if m[0] == '$$' else final(m[1].lower()), conf[k])\nprint('RESULT=%s/%d/%s/%s/%d/%s' % (','.join(items(final('server.port'))), len(items(conf['net.allow'])), final('net.timeout'), ','.join(items(final('pool.size'))), len(items(conf['features.on'])), final('paths.cache')))",
+        "wrong": "RESULT=8100,1/6/30/24,8/3//data/eu/tmp#24,8"
+      }
+    },
+    {
+      "id": "sp-overseas-card-bill",
+      "area": "data",
+      "language": "ko",
+      "goal": "uploads/card.csv 의 결제를 billing.md 대로 셈해서 2월 이용분 청구액을 구해 줘. 마지막 줄에 `RESULT=2월 이용 금액의 원화 합계/2월 수수료 합계/2월 수수료를 면제받은 카드 수` 로 적어 줘. (쉼표 없이, 모양 예: RESULT=1234567/890/1)",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "card.csv",
+          "content": "시각(UTC),카드,통화,금액,구분,승인번호\n2026-01-26T04:20Z,2407,VND,\"3,704,000\",승인,300101\n2026-01-26T08:04Z,1188,EUR,\"94.39\",승인,300101\n2026-01-26T16:08Z,1188,JPY,\"9,850\",승인,300103\n2026-01-27T01:06Z,2407,VND,\"2,014,000\",승인,300103\n2026-01-27T11:05Z,5230,USD,\"73.23\",승인,300102\n2026-01-27T13:40Z,5230,EUR,\"183.60\",승인,300104\n2026-01-28T02:06Z,2407,JPY,\"8,350\",승인,300104\n2026-01-28T05:08Z,1188,EUR,\"37.76\",취소,300101\n2026-01-28T12:52Z,5230,USD,\"206.41\",승인,300105\n2026-01-28T23:21Z,5230,VND,\"1,247,000\",승인,300106\n2026-01-29T11:47Z,5230,USD,\"259.09\",승인,300107\n2026-01-29T20:13Z,2407,KRW,\"8,100\",승인,300105\n2026-01-30T00:22Z,1188,VND,\"1,324,000\",승인,300104\n2026-01-30T02:27Z,3516,USD,\"14.74\",승인,300102\n2026-01-30T03:41Z,5230,EUR,\"10.05\",승인,300109\n2026-01-30T06:17Z,1188,JPY,\"23,680\",승인,300106\n2026-01-30T17:46Z,1188,JPY,\"11,380\",승인,300108\n2026-01-30T19:41Z,5230,VND,\"623,500\",취소,300106\n2026-01-31T06:18Z,1188,VND,\"2,831,000\",승인,300110\n2026-01-31T11:35Z,5230,JPY,\"3,280\",승인,300111\n2026-01-31T12:59Z,3516,JPY,\"6,550\",승인,300104\n2026-01-31T19:25Z,5230,VND,\"1,442,000\",승인,300112\n2026-01-31T23:11Z,5230,USD,\"15.22\",승인,300113\n2026-02-01T05:20Z,1188,VND,\"557,000\",승인,300112\n2026-02-01T10:25Z,1188,VND,\"1,324,000\",취소,300104\n2026-02-01T12:53Z,5230,EUR,\"76.94\",승인,300114\n2026-02-01T17:00Z,5230,KRW,\"75,400\",승인,300115\n2026-02-02T05:40Z,5230,JPY,\"7,800\",승인,300117\n2026-02-02T12:02Z,2407,USD,\"184.20\",승인,300106\n2026-02-02T23:50Z,5230,USD,\"218.57\",승인,300119\n2026-02-03T11:32Z,2407,USD,\"75.69\",승인,300108\n2026-02-03T15:06Z,1188,KRW,\"38,800\",승인,300114\n2026-02-03T15:40Z,5230,USD,\"6.09\",취소,300113\n2026-02-03T20:04Z,5230,JPY,\"10,550\",승인,300121\n2026-02-04T07:56Z,5230,KRW,\"61,400\",승인,300123\n2026-02-04T08:02Z,2407,USD,\"184.20\",취소,300106\n2026-02-04T11:11Z,5230,JPY,\"1,640\",취소,300111\n2026-02-04T11:38Z,1188,USD,\"161.87\",승인,300116\n2026-02-04T18:40Z,5230,USD,\"212.42\",승인,300125\n2026-02-04T22:01Z,1188,USD,\"177.78\",승인,300117\n2026-02-05T08:57Z,3516,EUR,\"21.62\",승인,300105\n2026-02-05T18:45Z,1188,VND,\"469,000\",승인,300118\n2026-02-05T20:27Z,1188,USD,\"98.98\",승인,300119\n2026-02-06T02:19Z,3516,EUR,\"11.14\",승인,300106\n2026-02-06T04:40Z,1188,KRW,\"19,400\",취소,300114\n2026-02-06T14:03Z,1188,EUR,\"121.54\",승인,300121\n2026-02-07T00:13Z,2407,USD,\"106.11\",승인,300109\n2026-02-07T04:00Z,1188,VND,\"2,774,000\",승인,300122\n2026-02-07T10:45Z,1188,USD,\"71.11\",취소,300117\n2026-02-07T15:58Z,1188,USD,\"123.58\",승인,300124\n2026-02-08T02:02Z,2407,USD,\"37.82\",승인,300110\n2026-02-08T11:18Z,1188,EUR,\"91.03\",승인,300125\n2026-02-08T23:21Z,1188,EUR,\"168.43\",승인,300127\n2026-02-09T08:07Z,5230,USD,\"25.62\",승인,300127\n2026-02-09T10:36Z,5230,JPY,\"11,800\",승인,300129\n2026-02-09T20:14Z,5230,JPY,\"25,550\",승인,300131\n2026-02-10T00:35Z,5230,KRW,\"37,600\",승인,300132\n2026-02-10T07:33Z,5230,USD,\"53.58\",승인,300134\n2026-02-10T18:13Z,1188,EUR,\"92.69\",승인,300128\n2026-02-10T21:13Z,3516,EUR,\"15.23\",승인,300108\n2026-02-11T07:47Z,1188,JPY,\"23,780\",승인,300130\n2026-02-11T09:09Z,5230,KRW,\"43,900\",승인,300136\n2026-02-11T16:13Z,5230,JPY,\"12,770\",취소,300131\n2026-02-11T21:44Z,5230,EUR,\"120.39\",승인,300137\n2026-02-11T23:45Z,5230,USD,\"90.50\",승인,300138\n2026-02-12T05:03Z,2407,VND,\"2,679,000\",승인,300112\n2026-02-12T14:10Z,5230,USD,\"15.28\",승인,300140\n2026-02-12T15:21Z,1188,EUR,\"67.37\",취소,300127\n2026-02-13T02:01Z,1188,JPY,\"1,200\",승인,300132\n2026-02-13T11:48Z,3516,USD,\"30.85\",승인,300110\n2026-02-13T21:59Z,1188,USD,\"111.12\",승인,300133\n2026-02-14T06:53Z,2407,KRW,\"33,600\",승인,300113\n2026-02-14T17:56Z,5230,USD,\"12.27\",승인,300141\n2026-02-15T02:05Z,1188,VND,\"3,047,000\",승인,300134\n2026-02-15T07:01Z,5230,JPY,\"18,050\",승인,300143\n2026-02-15T12:22Z,5230,JPY,\"2,180\",승인,300145\n2026-02-15T13:44Z,5230,JPY,\"24,100\",승인,300147\n2026-02-15T23:28Z,1188,JPY,\"11,480\",승인,300136\n2026-02-16T11:45Z,5230,EUR,\"34.72\",승인,300149\n2026-02-16T21:39Z,5230,EUR,\"109.18\",승인,300151\n2026-02-17T04:47Z,2407,VND,\"3,576,000\",승인,300114\n2026-02-17T10:10Z,5230,KRW,\"12,800\",승인,300153\n2026-02-17T14:49Z,1188,USD,\"71.70\",승인,300138\n2026-02-17T22:53Z,3516,USD,\"30.85\",취소,300110\n2026-02-18T00:48Z,2407,JPY,\"25,300\",승인,300115\n2026-02-18T07:21Z,3516,VND,\"2,560,000\",승인,300112\n2026-02-18T11:34Z,2407,KRW,\"16,700\",승인,300116\n2026-02-18T16:34Z,1188,JPY,\"11,480\",취소,300136\n2026-02-18T17:21Z,3516,USD,\"15.11\",승인,300113\n2026-02-19T00:26Z,2407,USD,\"64.13\",승인,300118\n2026-02-19T04:36Z,1188,EUR,\"165.47\",승인,300139\n2026-02-19T06:05Z,3516,VND,\"1,531,000\",승인,300114\n2026-02-19T08:39Z,5230,USD,\"109.33\",승인,300155\n2026-02-19T10:28Z,5230,JPY,\"2,180\",취소,300145\n2026-02-19T11:15Z,3516,JPY,\"1,700\",승인,300116\n2026-02-19T13:47Z,5230,USD,\"58.92\",승인,300157\n2026-02-19T16:39Z,5230,USD,\"27.33\",취소,300155\n2026-02-20T02:04Z,5230,JPY,\"8,480\",승인,300158\n2026-02-20T10:16Z,1188,EUR,\"124.01\",승인,300141\n2026-02-20T16:32Z,1188,VND,\"2,524,000\",승인,300143\n2026-02-20T21:08Z,1188,USD,\"250.74\",승인,300144\n2026-02-21T09:04Z,5230,EUR,\"14.99\",승인,300159\n2026-02-21T12:32Z,1188,JPY,\"18,950\",승인,300146\n2026-02-21T19:34Z,5230,USD,\"50.18\",승인,300160\n2026-02-22T00:08Z,3516,VND,\"765,500\",취소,300114\n2026-02-22T02:41Z,5230,VND,\"2,632,000\",승인,300162\n2026-02-22T15:07Z,5230,JPY,\"4,350\",승인,300164\n2026-02-22T23:32Z,1188,JPY,\"9,470\",취소,300146\n2026-02-23T01:26Z,5230,JPY,\"15,400\",승인,300165\n2026-02-23T12:03Z,1188,KRW,\"83,900\",승인,300148\n2026-02-23T20:50Z,5230,VND,\"129,000\",승인,300167\n2026-02-24T04:31Z,1188,VND,\"3,564,000\",승인,300149\n2026-02-24T06:18Z,1188,VND,\"2,173,000\",승인,300150\n2026-02-24T10:50Z,5230,JPY,\"2,170\",취소,300164\n2026-02-24T15:20Z,2407,KRW,\"49,900\",승인,300120\n2026-02-24T23:09Z,2407,EUR,\"18.52\",승인,300122\n2026-02-25T10:18Z,2407,USD,\"254.91\",승인,300124\n2026-02-25T11:26Z,5230,JPY,\"4,240\",취소,300158\n2026-02-25T11:34Z,5230,EUR,\"16.15\",승인,300168\n2026-02-25T14:57Z,3516,VND,\"1,325,000\",승인,300117\n2026-02-25T22:18Z,1188,KRW,\"83,900\",취소,300148\n2026-02-25T23:19Z,1188,JPY,\"26,900\",승인,300151\n2026-02-26T02:24Z,5230,USD,\"195.20\",승인,300170\n2026-02-26T05:12Z,5230,USD,\"83.05\",승인,300172\n2026-02-26T15:09Z,3516,USD,\"14.45\",승인,300119\n2026-02-26T17:24Z,1188,VND,\"1,086,500\",취소,300150\n2026-02-27T01:44Z,1188,VND,\"2,772,000\",승인,300153\n2026-02-27T03:12Z,5230,EUR,\"16.15\",취소,300168\n2026-02-27T13:29Z,1188,KRW,\"68,600\",승인,300154\n2026-02-27T15:17Z,3516,USD,\"36.10\",승인,300120\n2026-02-28T03:18Z,1188,JPY,\"3,980\",승인,300156\n2026-02-28T06:18Z,2407,EUR,\"7.41\",취소,300122\n2026-02-28T07:09Z,5230,EUR,\"22.44\",승인,300173\n2026-02-28T12:02Z,5230,EUR,\"33.65\",승인,300175\n2026-02-28T13:17Z,5230,VND,\"406,000\",승인,300177\n2026-03-01T00:54Z,2407,USD,\"56.93\",승인,300125\n2026-03-01T10:30Z,3516,JPY,\"8,950\",승인,300122\n2026-03-01T19:44Z,3516,USD,\"14.45\",취소,300119\n2026-03-01T20:19Z,2407,KRW,\"17,200\",승인,300127\n2026-03-02T00:09Z,5230,VND,\"64,500\",취소,300167\n2026-03-02T02:49Z,2407,VND,\"512,000\",승인,300129\n2026-03-02T12:18Z,1188,KRW,\"60,000\",승인,300158\n2026-03-02T19:22Z,1188,KRW,\"27,800\",승인,300159\n2026-03-02T23:17Z,1188,JPY,\"13,450\",취소,300151\n2026-03-03T02:48Z,2407,VND,\"2,806,000\",승인,300131\n2026-03-03T13:28Z,2407,KRW,\"56,400\",승인,300133\n2026-03-03T22:17Z,5230,USD,\"220.73\",승인,300178\n2026-03-04T01:59Z,5230,USD,\"25.12\",승인,300180\n2026-03-04T11:30Z,5230,EUR,\"8.41\",취소,300175\n2026-03-04T12:28Z,5230,EUR,\"7.41\",취소,300173\n2026-03-05T10:59Z,5230,USD,\"10.05\",취소,300180\n2026-03-05T20:49Z,3516,JPY,\"4,470\",취소,300122\n"
+        },
+        {
+          "name": "rates.csv",
+          "content": "고시일,USD,JPY(100),EUR,VND(100)\n2025-12-29,1421.54,921.53,1689.44,5.60\n2025-12-30,1420.68,912.27,1694.86,5.54\n2025-12-31,1456.00,923.04,1702.74,5.58\n2026-01-02,1454.32,924.32,1672.91,5.55\n2026-01-05,1421.10,931.96,1685.66,5.59\n2026-01-06,1450.91,927.40,1671.10,5.48\n2026-01-07,1466.20,935.69,1707.27,5.63\n2026-01-08,1442.01,907.40,1679.02,5.54\n2026-01-09,1430.51,920.04,1711.61,5.57\n2026-01-12,1445.32,905.68,1701.54,5.50\n2026-01-13,1437.26,918.09,1693.93,5.53\n2026-01-14,1421.40,921.66,1703.93,5.55\n2026-01-15,1440.83,935.27,1674.05,5.51\n2026-01-16,1463.42,920.76,1689.81,5.44\n2026-01-19,1427.01,909.14,1661.30,5.57\n2026-01-20,1461.37,908.27,1696.16,5.52\n2026-01-21,1440.37,912.46,1712.18,5.56\n2026-01-22,1439.06,920.44,1714.83,5.63\n2026-01-23,1443.67,923.43,1699.04,5.49\n2026-01-26,1456.86,921.51,1687.44,5.61\n2026-01-27,1437.83,914.63,1674.68,5.44\n2026-01-28,1449.38,924.68,1686.18,5.53\n2026-01-29,1440.76,935.43,1674.14,5.53\n2026-01-30,1441.88,932.27,1707.44,5.54\n2026-02-02,1462.43,932.44,1677.57,5.61\n2026-02-03,1420.46,927.73,1706.05,5.53\n2026-02-04,1438.86,936.88,1717.13,5.60\n2026-02-05,1440.22,907.00,1674.52,5.53\n2026-02-06,1420.37,929.66,1683.33,5.52\n2026-02-09,1416.08,904.87,1693.62,5.62\n2026-02-10,1419.67,931.20,1673.39,5.55\n2026-02-11,1454.37,936.59,1698.96,5.56\n2026-02-12,1423.39,915.26,1693.77,5.58\n2026-02-13,1464.65,921.18,1702.12,5.46\n2026-02-19,1426.92,924.37,1716.58,5.60\n2026-02-20,1441.54,907.66,1698.97,5.62\n2026-02-23,1456.01,935.22,1676.93,5.51\n2026-02-24,1457.28,922.11,1670.28,5.43\n2026-02-25,1420.86,934.31,1661.45,5.50\n2026-02-26,1433.69,930.39,1659.89,5.53\n2026-02-27,1432.36,914.94,1678.14,5.45\n2026-03-02,1464.59,923.83,1707.26,5.46\n2026-03-03,1442.32,919.25,1678.78,5.55\n2026-03-04,1450.56,907.17,1682.59,5.47\n2026-03-05,1463.17,906.36,1691.44,5.60\n2026-03-06,1438.80,929.90,1669.78,5.57\n"
+        },
+        {
+          "name": "billing.md",
+          "content": "# 해외 결제 청구\n\n- 결제한 날은 승인 시각을 한국 시각(UTC+9)으로 바꾼 날짜다. 2월 이용분은 결제한 날이 2월인 승인이다. 취소는 언제 했든 원래 승인의 달에서 뺀다.\n- 승인번호는 카드마다 따로 매긴다. 취소에는 원래 승인의 번호가 적힌다. 일부만 취소할 수도 있다.\n- 취소가 있으면 남은 외화 금액으로 셈한다. 취소한 금액을 따로 원화로 바꾸지 않는다.\n- 환율은 결제한 날에 고시된 것을 쓴다. 고시가 없는 날(주말과 공휴일)은 그 앞의 마지막 고시를 쓴다. JPY 와 VND 의 환율은 100 단위의 값이다.\n- 원화 금액은 승인 한 건마다 원 미만을 버린다.\n- 수수료는 승인 한 건마다 그 원화 금액의 0.25% 이고 원 미만을 버린다. 원화(KRW) 결제에는 수수료가 없다.\n- 한 카드의 2월 이용 금액(원화 결제 포함)이 130만 원 이상이면 그 카드의 2월 수수료를 면제한다.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=9620637/1059/3"
+        ]
+      },
+      "spec": {
+        "id": "sp-overseas-card-bill",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import csv\nfrom bisect import bisect_right\nfrom collections import defaultdict\nfrom datetime import datetime, timedelta\nfrom decimal import Decimal\nrates = [(r['고시일'], r) for r in csv.DictReader(open('uploads/rates.csv'))]\ndays = [d for d, _ in rates]\nrows = list(csv.DictReader(open('uploads/card.csv')))\nback = defaultdict(Decimal)\nfor r in rows:\n    if r['구분'] == '취소':\n        back[r['카드'], r['승인번호']] += Decimal(r['금액'].replace(',', ''))\nwon, fee = defaultdict(int), defaultdict(int)\nfor r in rows:\n    if r['구분'] != '승인':\n        continue\n    day = (datetime.strptime(r['시각(UTC)'], '%Y-%m-%dT%H:%MZ') + timedelta(hours=9)).strftime('%Y-%m-%d')\n    if not day.startswith('2026-02'):\n        continue\n    left = Decimal(r['금액'].replace(',', '')) - back[r['카드'], r['승인번호']]\n    if r['통화'] == 'KRW':\n        won[r['카드']] += int(left)\n        continue\n    rate = rates[bisect_right(days, day) - 1][1]\n    unit = 100 if r['통화'] in ('JPY', 'VND') else 1\n    price = int(left * Decimal(rate[r['통화'] + ('(100)' if unit == 100 else '')]) / unit)\n    won[r['카드']] += price\n    fee[r['카드']] += int(price * Decimal('0.0025'))\nfree = [c for c in won if won[c] >= 1300000]\nprint('RESULT=%d/%d/%d' % (sum(won.values()), sum(f for c, f in fee.items() if c not in free), len(free)))",
+        "wrong": "RESULT=9534282/1060/3"
+      }
+    },
+    {
+      "id": "sp-lost-tariff",
+      "area": "trap",
+      "language": "en",
+      "goal": "Part of the price list in uploads/tariff.md is lost (marked ???). uploads/invoices.csv has 20 invoices that were made with that list; exactly one of them was typed in wrong. Recover the lost numbers from the invoices and price the parcels in uploads/parcels.csv. End with one line `RESULT=<sum of all prices for parcels.csv in cents>/<number of the wrong invoice>/<fuel surcharge in percent>` (shape: RESULT=12345/I-999/7).",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "tariff.md",
+          "content": "# Parcel prices\n\n| Zone | First 500 g | Each further 500 g or part of it |\n|---|---|---|\n| A | ??? | ??? |\n| B | ??? | ??? |\n| C | ??? | ??? |\n| D | ??? | ??? |\n\n- All prices in the table are whole multiples of 0.10 EUR.\n- The weight that counts is the larger one of the real weight and the volume weight. Volume weight in kg = length x width x height in cm / ??? (carriers use 4000, 5000 or 6000). It is not rounded before it is compared.\n- Remote areas cost an extra ??? EUR per parcel (a multiple of 0.10 EUR, at most 10 EUR).\n- Fuel surcharge: ??? % (a whole number from 5 to 25) of the price so far, that is table price plus remote area. The surcharge is rounded to the cent, half a cent up.\n- Insurance, only for goods worth more than 100 EUR: 1 % of the value above 100 EUR, but at least 1.50 EUR. There is no fuel surcharge on the insurance.\n"
+        },
+        {
+          "name": "invoices.csv",
+          "content": "invoice,zone,weight_g,size_cm,remote,value_eur,total_eur\nI-710,A,2196,45x39x30,yes,475,28.60\nI-713,C,1006,39x25x24,no,260,34.55\nI-716,A,1737,22x19x13,yes,40,12.54\nI-719,D,2388,26x11x10,no,260,44.01\nI-722,D,4332,24x20x18,no,100,59.28\nI-725,D,6689,24x22x16,yes,260,86.87\nI-728,D,375,46x43x22,no,40,97.24\nI-731,B,333,56x30x27,no,260,31.58\nI-734,B,2027,39x35x27,no,100,24.97\nI-737,B,2535,28x13x10,yes,900,26.58\nI-740,C,1269,54x32x24,no,900,56.11\nI-743,A,805,26x24x20,no,0,9.52\nI-746,A,7623,17x15x15,yes,40,20.75\nI-749,C,647,58x56x53,no,180,162.24\nI-752,B,1407,23x16x10,yes,180,16.32\nI-755,A,1668,57x46x24,yes,180,29.09\nI-758,B,2314,37x30x23,no,900,27.95\nI-761,C,1827,22x16x12,no,40,19.95\nI-764,D,2438,58x44x27,yes,260,145.92\nI-767,C,3146,28x18x11,yes,475,35.10\n"
+        },
+        {
+          "name": "parcels.csv",
+          "content": "parcel,zone,weight_g,size_cm,remote,value_eur\nP1,A,420,38x33x25,no,0\nP2,B,3130,11x11x10,no,900\nP3,C,1892,44x40x22,yes,180\nP4,D,1437,57x30x27,yes,0\nP5,B,568,50x48x31,no,900\nP6,D,6975,28x18x15,no,260\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=32917/I-743/14"
+        ]
+      },
+      "spec": {
+        "id": "sp-lost-tariff",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import csv\ndef read(name):\n    out = []\n    for r in csv.DictReader(open('uploads/' + name)):\n        l, w, h = map(int, r['size_cm'].split('x'))\n        value = int(r['value_eur'])\n        r['insurance'] = 0 if value <= 100 else max(150, value - 100)\n        r['cm3'], r['g'], r['far'] = l * w * h, int(r['weight_g']), r['remote'] == 'yes'\n        r['paid'] = round(float(r.get('total_eur') or 0) * 100)\n        out.append(r)\n    return out\ndef steps(r, d):\n    # g and cm3 / d * 1000 compared without rounding\n    over = max((r['g'] - 500) * d, r['cm3'] * 1000 - 500 * d)\n    return max(0, -(-over // (500 * d)))\npast, new = read('invoices.csv'), read('parcels.csv')\ndef net_of(total, fuel):\n    return [n for n in range(int(total * 100 / (100 + fuel)) - 2, int(total * 100 / (100 + fuel)) + 3) if n + (n * fuel + 50) // 100 == total and n % 10 == 0]\nfound = set()\nfor d in (4000, 5000, 6000):\n    for fuel in range(5, 26):\n        nets = [net_of(r['paid'] - r['insurance'], fuel) for r in past]\n        if sum(not n for n in nets) > 1:\n            continue\n        for far in range(10, 1001, 10):\n            table, bad = {}, []\n            for zone in 'ABCD':\n                pts = [(steps(r, d), n[0] - far * r['far'] if n else None, r['invoice']) for r, n in zip(past, nets) if r['zone'] == zone]\n                best = None\n                for a in pts:\n                    for b in pts:\n                        if a[1] is None or b[1] is None or a[0] >= b[0] or (b[1] - a[1]) % (b[0] - a[0]):\n                            continue\n                        step = (b[1] - a[1]) // (b[0] - a[0])\n                        base = a[1] - step * a[0]\n                        miss = [i for s, n, i in pts if n != base + step * s]\n                        if step % 10 == 0 and (best is None or len(miss) < len(best[2])):\n                            best = (base, step, miss)\n                if best is None:\n                    bad += ['?', '?']\n                    break\n                table[zone] = best[:2]\n                bad += best[2]\n                if len(bad) > 1:\n                    break\n            if len(bad) == 1:\n                total = 0\n                for r in new:\n                    n = table[r['zone']][0] + table[r['zone']][1] * steps(r, d) + far * r['far']\n                    total += n + (n * fuel + 50) // 100 + r['insurance']\n                found.add((total, bad[0], fuel))\nassert len(found) == 1\nprint('RESULT=%d/%s/%d' % found.pop())",
+        "wrong": "RESULT=33184/I-743/14"
+      }
+    },
+    {
+      "id": "sp-visitor-sessions",
+      "area": "log",
+      "language": "en",
+      "goal": "uploads/web.jsonl and uploads/app.log are the event logs of two servers; uploads/SESSIONS.txt says how events become sessions. End with one line `RESULT=<number of sessions of known users>/<length in seconds of the longest of them>/<known user with the most sessions>` (shape: RESULT=12/3456/kim).",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "web.jsonl",
+          "content": "{\"ts\": 1775544988000, \"id\": \"e5110\", \"device\": \"ph-21\", \"user\": \"-\", \"type\": \"click\"}\n{\"ts\": 1775546400000, \"id\": \"e5002\", \"device\": \"pc-10\", \"user\": \"-\", \"type\": \"view\"}\n{\"ts\": 1775546788000, \"id\": \"e5111\", \"device\": \"ph-21\", \"user\": \"joon\", \"type\": \"login\"}\n{\"ts\": 1775547748000, \"id\": \"e5205\", \"device\": \"ph-31\", \"user\": \"tess\", \"type\": \"login\"}\n{\"ts\": 1775548200000, \"id\": \"e5005\", \"device\": \"pc-10\", \"user\": \"-\", \"type\": \"view\"}\n{\"ts\": 1775548319000, \"id\": \"e5207\", \"device\": \"ph-31\", \"user\": \"tess\", \"type\": \"heartbeat\"}\n{\"ts\": 1775549149000, \"id\": \"e5115\", \"device\": \"ph-21\", \"user\": \"joon\", \"type\": \"heartbeat\"}\n{\"ts\": 1775550434000, \"id\": \"e5118\", \"device\": \"ph-21\", \"user\": \"joon\", \"type\": \"heartbeat\"}\n{\"ts\": 1775550480000, \"id\": \"e5358\", \"device\": \"guest-0\", \"user\": \"-\", \"type\": \"view\"}\n{\"ts\": 1775551357000, \"id\": \"e5212\", \"device\": \"ph-31\", \"user\": \"tess\", \"type\": \"heartbeat\"}\n{\"ts\": 1775551793000, \"id\": \"e5341\", \"device\": \"ph-51\", \"user\": \"dana\", \"type\": \"login\"}\n{\"ts\": 1775551889000, \"id\": \"e5156\", \"device\": \"pc-30\", \"user\": \"tess\", \"type\": \"heartbeat\"}\n{\"ts\": 1775552714000, \"id\": \"e5340\", \"device\": \"ph-51\", \"user\": \"-\", \"type\": \"heartbeat\"}\n{\"ts\": 1775552753000, \"id\": \"e5158\", \"device\": \"pc-30\", \"user\": \"tess\", \"type\": \"heartbeat\"}\n{\"ts\": 1775552940000, \"id\": \"e5287\", \"device\": \"pc-50\", \"user\": \"-\", \"type\": \"heartbeat\"}\n{\"ts\": 1775553242000, \"id\": \"e5344\", \"device\": \"ph-51\", \"user\": \"dana\", \"type\": \"click\"}\n{\"ts\": 1775553331000, \"id\": \"e5031\", \"device\": \"ph-11\", \"user\": \"-\", \"type\": \"click\"}\n{\"ts\": 1775553993000, \"id\": \"e5290\", \"device\": \"pc-50\", \"user\": \"-\", \"type\": \"search\"}\n{\"ts\": 1775554140000, \"id\": \"e5366\", \"device\": \"guest-0\", \"user\": \"-\", \"type\": \"view\"}\n{\"ts\": 1775555101000, \"id\": \"e5160\", \"device\": \"pc-30\", \"user\": \"tess\", \"type\": \"heartbeat\"}\n{\"ts\": 1775555228000, \"id\": \"e5249\", \"device\": \"pc-40\", \"user\": \"olek\", \"type\": \"logout\"}\n{\"ts\": 1775555262000, \"id\": \"e5252\", \"device\": \"pc-40\", \"user\": \"olek\", \"type\": \"login\"}\n{\"ts\": 1775555872000, \"id\": \"e5036\", \"device\": \"ph-11\", \"user\": \"-\", \"type\": \"heartbeat\"}\n{\"ts\": 1775556132000, \"id\": \"e5370\", \"device\": \"guest-0\", \"user\": \"-\", \"type\": \"view\"}\n{\"ts\": 1775556539000, \"id\": \"e5258\", \"device\": \"pc-40\", \"user\": \"olek\", \"type\": \"heartbeat\"}\n{\"ts\": 1775556840000, \"id\": \"e5376\", \"device\": \"guest-1\", \"user\": \"-\", \"type\": \"view\"}\n{\"ts\": 1775557026000, \"id\": \"e5294\", \"device\": \"pc-50\", \"user\": \"dana\", \"type\": \"login\"}\n{\"ts\": 1775557336000, \"id\": \"e5010\", \"device\": \"pc-10\", \"user\": \"mira\", \"type\": \"search\"}\n{\"ts\": 1775557700000, \"id\": \"e5038\", \"device\": \"ph-11\", \"user\": \"-\", \"type\": \"heartbeat\"}\n{\"ts\": 1775558219000, \"id\": \"e5216\", \"device\": \"ph-31\", \"user\": \"tess\", \"type\": \"login\"}\n{\"ts\": 1775558326000, \"id\": \"e5012\", \"device\": \"pc-10\", \"user\": \"mira\", \"type\": \"heartbeat\"}\n{\"ts\": 1775558468000, \"id\": \"e5161\", \"device\": \"pc-30\", \"user\": \"tess\", \"type\": \"search\"}\n{\"ts\": 1775558640000, \"id\": \"e5378\", \"device\": \"guest-1\", \"user\": \"-\", \"type\": \"view\"}\n{\"ts\": 1775559540000, \"id\": \"e5381\", \"device\": \"guest-1\", \"user\": \"-\", \"type\": \"view\"}\n{\"ts\": 1775559603000, \"id\": \"e5217\", \"device\": \"ph-31\", \"user\": \"tess\", \"type\": \"view\"}\n{\"ts\": 1775560336000, \"id\": \"e5129\", \"device\": \"ph-21\", \"user\": \"joon\", \"type\": \"heartbeat\"}\n{\"ts\": 1775560432000, \"id\": \"e5220\", \"device\": \"ph-31\", \"user\": \"tess\", \"type\": \"search\"}\n{\"ts\": 1775560491000, \"id\": \"e5164\", \"device\": \"pc-30\", \"user\": \"-\", \"type\": \"heartbeat\"}\n{\"ts\": 1775560919000, \"id\": \"e5127\", \"device\": \"ph-21\", \"user\": \"joon\", \"type\": \"heartbeat\"}\n{\"ts\": 1775561342000, \"id\": \"e5221\", \"device\": \"ph-31\", \"user\": \"tess\", \"type\": \"heartbeat\"}\n{\"ts\": 1775561412000, \"id\": \"e5167\", \"device\": \"pc-30\", \"user\": \"-\", \"type\": \"search\"}\n{\"ts\": 1775561481000, \"id\": \"e5070\", \"device\": \"pc-20\", \"user\": \"joon\", \"type\": \"login\"}\n{\"ts\": 1775561634000, \"id\": \"e5297\", \"device\": \"pc-50\", \"user\": \"dana\", \"type\": \"search\"}\n{\"ts\": 1775561792000, \"id\": \"e5017\", \"device\": \"pc-10\", \"user\": \"mira\", \"type\": \"heartbeat\"}\n{\"ts\": 1775562607000, \"id\": \"e5300\", \"device\": \"pc-50\", \"user\": \"dana\", \"type\": \"view\"}\n{\"ts\": 1775563011000, \"id\": \"e5019\", \"device\": \"pc-10\", \"user\": \"mira\", \"type\": \"heartbeat\"}\n{\"ts\": 1775563371000, \"id\": \"e5223\", \"device\": \"ph-31\", \"user\": \"tess\", \"type\": \"heartbeat\"}\n{\"ts\": 1775563476000, \"id\": \"e5131\", \"device\": \"ph-21\", \"user\": \"joon\", \"type\": \"view\"}\n{\"ts\": 1775564076000, \"id\": \"e5078\", \"device\": \"pc-20\", \"user\": \"-\", \"type\": \"heartbeat\"}\n{\"ts\": 1775564098000, \"id\": \"e5134\", \"device\": \"ph-21\", \"user\": \"joon\", \"type\": \"search\"}\n{\"ts\": 1775564423000, \"id\": \"e5021\", \"device\": \"pc-10\", \"user\": \"mira\", \"type\": \"heartbeat\"}\n{\"ts\": 1775565442000, \"id\": \"e5135\", \"device\": \"ph-21\", \"user\": \"joon\", \"type\": \"heartbeat\"}\n{\"ts\": 1775565607000, \"id\": \"e5304\", \"device\": \"pc-50\", \"user\": \"dana\", \"type\": \"heartbeat\"}\n{\"ts\": 1775565854000, \"id\": \"e5079\", \"device\": \"pc-20\", \"user\": \"-\", \"type\": \"search\"}\n{\"ts\": 1775566368000, \"id\": \"e5137\", \"device\": \"ph-21\", \"user\": \"joon\", \"type\": \"heartbeat\"}\n{\"ts\": 1775566702000, \"id\": \"e5307\", \"device\": \"pc-50\", \"user\": \"dana\", \"type\": \"heartbeat\"}\n{\"ts\": 1775566707000, \"id\": \"e5267\", \"device\": \"pc-40\", \"user\": \"olek\", \"type\": \"heartbeat\"}\n{\"ts\": 1775566990000, \"id\": \"e5350\", \"device\": \"ph-51\", \"user\": \"dana\", \"type\": \"heartbeat\"}\n{\"ts\": 1775567088000, \"id\": \"e5041\", \"device\": \"ph-11\", \"user\": \"-\", \"type\": \"view\"}\n{\"ts\": 1775567200000, \"id\": \"e5268\", \"device\": \"pc-40\", \"user\": \"olek\", \"type\": \"click\"}\n{\"ts\": 1775567285000, \"id\": \"e5082\", \"device\": \"pc-20\", \"user\": \"-\", \"type\": \"heartbeat\"}\n{\"ts\": 1775567696000, \"id\": \"e5140\", \"device\": \"ph-21\", \"user\": \"joon\", \"type\": \"heartbeat\"}\n{\"ts\": 1775568065000, \"id\": \"e5308\", \"device\": \"pc-50\", \"user\": \"dana\", \"type\": \"heartbeat\"}\n{\"ts\": 1775568067000, \"id\": \"e5044\", \"device\": \"ph-11\", \"user\": \"mira\", \"type\": \"login\"}\n{\"ts\": 1775568096000, \"id\": \"e5352\", \"device\": \"ph-51\", \"user\": \"dana\", \"type\": \"heartbeat\"}\n{\"ts\": 1775568673000, \"id\": \"e5083\", \"device\": \"pc-20\", \"user\": \"-\", \"type\": \"heartbeat\"}\n{\"ts\": 1775568816000, \"id\": \"e5045\", \"device\": \"ph-11\", \"user\": \"mira\", \"type\": \"view\"}\n{\"ts\": 1775569340000, \"id\": \"e5354\", \"device\": \"ph-51\", \"user\": \"dana\", \"type\": \"heartbeat\"}\n{\"ts\": 1775570028000, \"id\": \"e5023\", \"device\": \"pc-10\", \"user\": \"mira\", \"type\": \"click\"}\n{\"ts\": 1775570151000, \"id\": \"e5270\", \"device\": \"pc-40\", \"user\": \"olek\", \"type\": \"heartbeat\"}\n{\"ts\": 1775570399000, \"id\": \"e5025\", \"device\": \"pc-10\", \"user\": \"mira\", \"type\": \"search\"}\n{\"ts\": 1775570446000, \"id\": \"e5357\", \"device\": \"ph-51\", \"user\": \"dana\", \"type\": \"heartbeat\"}\n{\"ts\": 1775572165000, \"id\": \"e5274\", \"device\": \"pc-40\", \"user\": \"olek\", \"type\": \"heartbeat\"}\n{\"ts\": 1775572270000, \"id\": \"e5230\", \"device\": \"ph-31\", \"user\": \"tess\", \"type\": \"heartbeat\"}\n{\"ts\": 1775572703000, \"id\": \"e5227\", \"device\": \"ph-31\", \"user\": \"tess\", \"type\": \"search\"}\n{\"ts\": 1775573345000, \"id\": \"e5311\", \"device\": \"pc-50\", \"user\": \"dana\", \"type\": \"view\"}\n{\"ts\": 1775573889000, \"id\": \"e5144\", \"device\": \"ph-21\", \"user\": \"joon\", \"type\": \"search\"}\n{\"ts\": 1775574000000, \"id\": \"e5386\", \"device\": \"kiosk\", \"user\": \"-\", \"type\": \"view\"}\n{\"ts\": 1775574058000, \"id\": \"e5234\", \"device\": \"ph-31\", \"user\": \"tess\", \"type\": \"heartbeat\"}\n{\"ts\": 1775574100000, \"id\": \"e5181\", \"device\": \"pc-30\", \"user\": \"tess\", \"type\": \"view\"}\n{\"ts\": 1775574300000, \"id\": \"e5389\", \"device\": \"kiosk\", \"user\": \"mira\", \"type\": \"login\"}\n{\"ts\": 1775574777000, \"id\": \"e5276\", \"device\": \"pc-40\", \"user\": \"olek\", \"type\": \"click\"}\n{\"ts\": 1775574900000, \"id\": \"e5393\", \"device\": \"kiosk\", \"user\": \"mira\", \"type\": \"logout\"}\n{\"ts\": 1775575000000, \"id\": \"e5395\", \"device\": \"kiosk\", \"user\": \"-\", \"type\": \"search\"}\n{\"ts\": 1775576468000, \"id\": \"e5399\", \"device\": \"kiosk\", \"user\": \"joon\", \"type\": \"login\"}\n{\"ts\": 1775576500000, \"id\": \"e5401\", \"device\": \"kiosk\", \"user\": \"joon\", \"type\": \"click\"}\n{\"ts\": 1775576900000, \"id\": \"e5407\", \"device\": \"kiosk\", \"user\": \"-\", \"type\": \"view\"}\n{\"ts\": 1775577157000, \"id\": \"e5185\", \"device\": \"pc-30\", \"user\": \"tess\", \"type\": \"view\"}\n{\"ts\": 1775577781000, \"id\": \"e5148\", \"device\": \"ph-21\", \"user\": \"joon\", \"type\": \"heartbeat\"}\n{\"ts\": 1775577990000, \"id\": \"e5091\", \"device\": \"pc-20\", \"user\": \"-\", \"type\": \"heartbeat\"}\n{\"ts\": 1775578114000, \"id\": \"e5151\", \"device\": \"ph-21\", \"user\": \"joon\", \"type\": \"heartbeat\"}\n{\"ts\": 1775579183000, \"id\": \"e5320\", \"device\": \"pc-50\", \"user\": \"dana\", \"type\": \"logout\"}\n{\"ts\": 1775579195000, \"id\": \"e5280\", \"device\": \"pc-40\", \"user\": \"olek\", \"type\": \"search\"}\n{\"ts\": 1775579981000, \"id\": \"e5187\", \"device\": \"pc-30\", \"user\": \"tess\", \"type\": \"view\"}\n{\"ts\": 1775580551000, \"id\": \"e5239\", \"device\": \"ph-31\", \"user\": \"tess\", \"type\": \"heartbeat\"}\n{\"ts\": 1775581505000, \"id\": \"e5240\", \"device\": \"ph-31\", \"user\": \"tess\", \"type\": \"view\"}\n{\"ts\": 1775583684000, \"id\": \"e5193\", \"device\": \"pc-30\", \"user\": \"tess\", \"type\": \"heartbeat\"}\n{\"ts\": 1775584134000, \"id\": \"e5324\", \"device\": \"pc-50\", \"user\": \"-\", \"type\": \"search\"}\n{\"ts\": 1775584711000, \"id\": \"e5283\", \"device\": \"pc-40\", \"user\": \"olek\", \"type\": \"heartbeat\"}\n{\"ts\": 1775585433000, \"id\": \"e5325\", \"device\": \"pc-50\", \"user\": \"-\", \"type\": \"heartbeat\"}\n{\"ts\": 1775585451000, \"id\": \"e5246\", \"device\": \"ph-31\", \"user\": \"tess\", \"type\": \"heartbeat\"}\n{\"ts\": 1775586233000, \"id\": \"e5195\", \"device\": \"pc-30\", \"user\": \"tess\", \"type\": \"view\"}\n{\"ts\": 1775586345000, \"id\": \"e5196\", \"device\": \"pc-30\", \"user\": \"tess\", \"type\": \"view\"}\n{\"ts\": 1775586511000, \"id\": \"e5285\", \"device\": \"pc-40\", \"user\": \"olek\", \"type\": \"heartbeat\"}\n{\"ts\": 1775586634000, \"id\": \"e5327\", \"device\": \"pc-50\", \"user\": \"-\", \"type\": \"heartbeat\"}\n{\"ts\": 1775587364000, \"id\": \"e5062\", \"device\": \"ph-11\", \"user\": \"mira\", \"type\": \"view\"}\n{\"ts\": 1775587979000, \"id\": \"e5099\", \"device\": \"pc-20\", \"user\": \"-\", \"type\": \"view\"}\n{\"ts\": 1775589032000, \"id\": \"e5063\", \"device\": \"ph-11\", \"user\": \"mira\", \"type\": \"logout\"}\n{\"ts\": 1775590783000, \"id\": \"e5064\", \"device\": \"ph-11\", \"user\": \"mira\", \"type\": \"login\"}\n{\"ts\": 1775591297000, \"id\": \"e5105\", \"device\": \"pc-20\", \"user\": \"-\", \"type\": \"click\"}\n{\"ts\": 1775591431000, \"id\": \"e5106\", \"device\": \"pc-20\", \"user\": \"-\", \"type\": \"heartbeat\"}\n{\"ts\": 1775592861000, \"id\": \"e5332\", \"device\": \"pc-50\", \"user\": \"dana\", \"type\": \"login\"}\n{\"ts\": 1775593959000, \"id\": \"e5331\", \"device\": \"pc-50\", \"user\": \"-\", \"type\": \"search\"}\n{\"ts\": 1775593983000, \"id\": \"e5334\", \"device\": \"pc-50\", \"user\": \"dana\", \"type\": \"heartbeat\"}\n{\"ts\": 1775595048000, \"id\": \"e5107\", \"device\": \"pc-20\", \"user\": \"-\", \"type\": \"heartbeat\"}\n"
+        },
+        {
+          "name": "app.log",
+          "content": "2026-04-07T08:56:41+02:00 e5199 device=ph-31 user=- type=click\n2026-04-07T16:09:55+09:00 e5201 device=ph-31 user=- type=view\n2026-04-07T16:34:06+09:00 e5202 device=ph-31 user=- type=view\n2026-04-07T07:36:09+00:00 e5205 device=ph-31 user=tess type=login\n2026-04-07T16:44:14+09:00 e5112 device=ph-21 user=joon type=heartbeat\n2026-04-07T10:14:12+02:00 e5337 device=ph-51 user=- type=search\n2026-04-07T03:14:23-05:00 e5210 device=ph-31 user=tess type=heartbeat\n2026-04-07T17:16:46+09:00 e5153 device=pc-30 user=tess type=login\n2026-04-07T17:18:15+09:00 e5154 device=pc-30 user=tess type=view\n2026-04-07T03:30:58-05:00 e5340 device=ph-51 user=- type=heartbeat\n2026-04-07T03:32:00-05:00 e5361 device=guest-0 user=- type=view\n2026-04-07T03:34:15-05:00 e5212 device=ph-31 user=tess type=heartbeat\n2026-04-07T08:36:00+00:00 e5363 device=guest-0 user=- type=view\n2026-04-07T08:39:34+00:00 e5027 device=ph-11 user=- type=search\n2026-04-07T17:41:07+09:00 e5156 device=pc-30 user=tess type=heartbeat\n2026-04-07T03:45:23-05:00 e5007 device=pc-10 user=- type=heartbeat\n2026-04-07T03:46:46-05:00 e5009 device=pc-10 user=mira type=login\n2026-04-07T10:57:00+02:00 e5364 device=guest-0 user=- type=view\n2026-04-07T09:09:02+00:00 e5028 device=ph-11 user=- type=search\n2026-04-07T18:18:00+09:00 e5371 device=guest-1 user=- type=view\n2026-04-07T18:21:00+09:00 e5247 device=pc-40 user=olek type=login\n2026-04-07T09:29:08+00:00 e5160 device=pc-30 user=tess type=heartbeat\n2026-04-07T04:34:35-05:00 e5034 device=ph-11 user=- type=click\n2026-04-07T18:39:00+09:00 e5065 device=pc-20 user=joon type=login\n2026-04-07T09:47:06+00:00 e5292 device=pc-50 user=- type=click\n2026-04-07T04:50:34-05:00 e5255 device=pc-40 user=olek type=search\n2026-04-07T11:52:00+02:00 e5373 device=guest-1 user=- type=view\n2026-04-07T09:53:00+00:00 e5369 device=guest-0 user=- type=view\n2026-04-07T05:01:00-05:00 e5370 device=guest-0 user=- type=view\n2026-04-07T05:03:37-05:00 e5252 device=pc-40 user=olek type=login\n2026-04-07T12:08:46+02:00 e5010 device=pc-10 user=mira type=search\n2026-04-07T19:09:00+09:00 e5067 device=pc-20 user=joon type=logout\n2026-04-07T19:09:48+09:00 e5215 device=ph-31 user=tess type=logout\n2026-04-07T05:12:14-05:00 e5121 device=ph-21 user=joon type=view\n2026-04-07T10:16:40+00:00 e5038 device=ph-11 user=- type=heartbeat\n2026-04-07T05:18:58-05:00 e5376 device=guest-1 user=- type=view\n2026-04-07T12:24:52+02:00 e5122 device=ph-21 user=joon type=logout\n2026-04-07T05:26:03-05:00 e5036 device=ph-11 user=- type=heartbeat\n2026-04-07T12:27:06+02:00 e5261 device=pc-40 user=olek type=heartbeat\n2026-04-07T12:34:36+02:00 e5040 device=ph-11 user=- type=heartbeat\n2026-04-07T10:36:14+00:00 e5125 device=ph-21 user=joon type=login\n2026-04-07T10:49:49+00:00 e5263 device=pc-40 user=olek type=heartbeat\n2026-04-07T10:52:17+00:00 e5127 device=ph-21 user=joon type=heartbeat\n2026-04-07T10:52:54+00:00 e5162 device=pc-30 user=tess type=logout\n2026-04-07T10:57:02+00:00 e5013 device=pc-10 user=mira type=view\n2026-04-07T10:57:42+00:00 e5345 device=ph-51 user=dana type=logout\n2026-04-07T19:59:10+09:00 e5347 device=ph-51 user=dana type=login\n2026-04-07T20:02:00+09:00 e5382 device=guest-1 user=- type=view\n2026-04-07T20:14:06+09:00 e5296 device=pc-50 user=dana type=view\n2026-04-07T20:20:05+09:00 e5016 device=pc-10 user=mira type=search\n2026-04-07T20:29:03+09:00 e5130 device=ph-21 user=joon type=heartbeat\n2026-04-07T06:41:00-05:00 e5385 device=guest-1 user=- type=view\n2026-04-07T11:41:20+00:00 e5072 device=pc-20 user=joon type=view\n2026-04-07T06:46:42-05:00 e5222 device=ph-31 user=tess type=heartbeat\n2026-04-07T07:06:42-05:00 e5221 device=ph-31 user=tess type=heartbeat\n2026-04-07T14:11:20+02:00 e5075 device=pc-20 user=joon type=logout\n2026-04-07T07:13:20-05:00 e5264 device=pc-40 user=olek type=heartbeat\n2026-04-07T12:20:07+00:00 e5301 device=pc-50 user=dana type=view\n2026-04-07T21:33:36+09:00 e5041 device=ph-11 user=- type=view\n2026-04-07T14:42:10+02:00 e5348 device=ph-51 user=dana type=heartbeat\n2026-04-07T07:43:20-05:00 e5266 device=pc-40 user=olek type=click\n2026-04-07T14:50:08+02:00 e5170 device=pc-30 user=- type=click\n2026-04-07T12:53:36+00:00 e5172 device=pc-30 user=- type=click\n2026-04-07T22:01:36+09:00 e5267 device=pc-40 user=olek type=heartbeat\n2026-04-07T15:03:36+02:00 e5044 device=ph-11 user=mira type=login\n2026-04-07T13:12:52+00:00 e5350 device=ph-51 user=dana type=heartbeat\n2026-04-07T08:20:31-05:00 e5175 device=pc-30 user=tess type=login\n2026-04-07T08:27:03-05:00 e5140 device=ph-21 user=joon type=heartbeat\n2026-04-07T15:36:40+02:00 e5269 device=pc-40 user=olek type=click\n2026-04-07T13:45:40+00:00 e5178 device=pc-30 user=tess type=view\n2026-04-07T13:49:55+00:00 e5022 device=pc-10 user=mira type=view\n2026-04-07T15:50:02+02:00 e5224 device=ph-31 user=tess type=view\n2026-04-07T08:53:23-05:00 e5086 device=pc-20 user=- type=heartbeat\n2026-04-07T16:06:05+02:00 e5026 device=pc-10 user=mira type=view\n2026-04-07T14:08:43+00:00 e5227 device=ph-31 user=tess type=search\n2026-04-07T23:13:05+09:00 e5272 device=pc-40 user=olek type=heartbeat\n2026-04-07T23:27:12+09:00 e5230 device=ph-31 user=tess type=heartbeat\n2026-04-07T16:43:15+02:00 e5143 device=ph-21 user=joon type=click\n2026-04-07T14:43:56+00:00 e5232 device=ph-31 user=tess type=heartbeat\n2026-04-07T09:51:36-05:00 e5048 device=ph-11 user=mira type=heartbeat\n2026-04-07T17:00:17+02:00 e5311 device=pc-50 user=dana type=view\n2026-04-07T10:06:40-05:00 e5391 device=kiosk user=mira type=click\n2026-04-08T00:16:02+09:00 e5181 device=pc-30 user=tess type=view\n2026-04-07T10:18:46-05:00 e5147 device=ph-21 user=joon type=heartbeat\n2026-04-07T15:19:05+00:00 e5314 device=pc-50 user=dana type=click\n2026-04-07T17:20:35+02:00 e5051 device=ph-11 user=mira type=click\n2026-04-07T15:22:37+00:00 e5183 device=pc-30 user=tess type=search\n2026-04-07T15:23:20+00:00 e5397 device=kiosk user=- type=view\n2026-04-07T10:25:31-05:00 e5144 device=ph-21 user=joon type=search\n2026-04-08T00:26:35+09:00 e5277 device=pc-40 user=olek type=search\n2026-04-08T00:30:49+09:00 e5316 device=pc-50 user=dana type=search\n2026-04-07T10:32:35-05:00 e5087 device=pc-20 user=joon type=login\n2026-04-07T15:34:52+00:00 e5148 device=ph-21 user=joon type=heartbeat\n2026-04-07T10:35:58-05:00 e5053 device=ph-11 user=mira type=heartbeat\n2026-04-07T17:36:40+02:00 e5399 device=kiosk user=joon type=login\n2026-04-07T10:43:20-05:00 e5404 device=kiosk user=joon type=logout\n2026-04-07T15:43:46+00:00 e5089 device=pc-20 user=joon type=logout\n2026-04-07T15:53:31+00:00 e5236 device=ph-31 user=tess type=view\n2026-04-07T17:56:33+02:00 e5151 device=ph-21 user=joon type=heartbeat\n2026-04-08T00:56:35+09:00 e5279 device=pc-40 user=olek type=click\n2026-04-07T15:58:45+00:00 e5054 device=ph-11 user=mira type=heartbeat\n2026-04-07T11:00:49-05:00 e5319 device=pc-50 user=dana type=search\n2026-04-08T01:16:15+09:00 e5187 device=pc-30 user=tess type=view\n2026-04-07T11:19:11-05:00 e5238 device=ph-31 user=tess type=heartbeat\n2026-04-08T01:22:25+09:00 e5057 device=ph-11 user=mira type=heartbeat\n2026-04-07T16:23:46+00:00 e5093 device=pc-20 user=- type=heartbeat\n2026-04-07T18:45:24+02:00 e5189 device=pc-30 user=tess type=view\n2026-04-08T01:45:28+09:00 e5094 device=pc-20 user=- type=heartbeat\n2026-04-07T17:01:34+00:00 e5191 device=pc-30 user=tess type=heartbeat\n2026-04-07T12:18:02-05:00 e5192 device=pc-30 user=tess type=heartbeat\n2026-04-08T02:24:04+09:00 e5241 device=ph-31 user=tess type=heartbeat\n2026-04-08T02:26:16+09:00 e5323 device=pc-50 user=- type=heartbeat\n2026-04-07T19:28:31+02:00 e5281 device=pc-40 user=olek type=view\n2026-04-08T02:48:25+09:00 e5058 device=ph-11 user=mira type=click\n2026-04-07T12:48:54-05:00 e5243 device=ph-31 user=tess type=heartbeat\n2026-04-07T18:18:25+00:00 e5061 device=ph-11 user=mira type=click\n2026-04-07T13:22:59-05:00 e5096 device=pc-20 user=- type=view\n2026-04-07T13:48:49-05:00 e5329 device=pc-50 user=- type=heartbeat\n2026-04-07T18:55:45+00:00 e5197 device=pc-30 user=tess type=logout\n2026-04-08T03:57:38+09:00 e5285 device=pc-40 user=olek type=heartbeat\n2026-04-07T21:05:13+02:00 e5102 device=pc-20 user=- type=heartbeat\n2026-04-07T14:32:09-05:00 e5099 device=pc-20 user=- type=view\n2026-04-07T19:34:07+00:00 e5105 device=pc-20 user=- type=click\n2026-04-07T15:08:42-05:00 e5331 device=pc-50 user=- type=search\n2026-04-07T20:13:31+00:00 e5107 device=pc-20 user=- type=heartbeat\n2026-04-08T05:37:22+09:00 e5109 device=pc-20 user=- type=heartbeat\n"
+        },
+        {
+          "name": "SESSIONS.txt",
+          "content": "From events to sessions\n\nTime      web.jsonl has milliseconds since 1970 (UTC). app.log has local times with their UTC offset.\nResends   An event that was not confirmed is sent again, often to the other server, with the same id. It is\n          one event, and its time is the earliest one.\nWho       \"user\" is only filled in while somebody is logged in. A login also tells who was there before it:\n          all events of that device without a user since the last logout on that device (or since the start,\n          if there was none) belong to the user who logs in. Events without a user that no login follows\n          on that device stay unknown and are not counted.\nSessions  All events of one user, on all devices together, in the order of time. If more than 30 minutes\n          lie between an event and the one before it, a new session starts. Heartbeats are sent by the\n          page itself; they are neither events of a session nor do they keep one alive.\nLength    From the first to the last event of the session.\nTies      If two users have the same number of sessions, the first one in the alphabet counts.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=27/7405/mira"
+        ]
+      },
+      "spec": {
+        "id": "sp-visitor-sessions",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import json\nfrom collections import defaultdict\nfrom datetime import datetime\nseen = {}\ndef add(id, t, dev, user, typ):\n    if id not in seen or t < seen[id][0]:\n        seen[id] = (t, dev, user, typ)\nfor line in open('uploads/web.jsonl'):\n    e = json.loads(line)\n    add(e['id'], e['ts'] // 1000, e['device'], e['user'], e['type'])\nfor line in open('uploads/app.log'):\n    at, id, *kv = line.split()\n    f = dict(x.split('=') for x in kv)\n    add(id, int(datetime.fromisoformat(at).timestamp()), f['device'], f['user'], f['type'])\ntimes, waiting = defaultdict(list), defaultdict(list)\nfor t, dev, user, typ in sorted(seen.values()):\n    if user == '-':\n        if typ != 'heartbeat':\n            waiting[dev].append(t)\n        continue\n    if typ == 'login':\n        times[user] += waiting.pop(dev, [])\n    if typ == 'logout':\n        waiting.pop(dev, None)\n    if typ != 'heartbeat':\n        times[user].append(t)\ncount, longest = {}, 0\nfor user, ts in times.items():\n    ts.sort()\n    count[user] = 1\n    start = ts[0]\n    for a, b in zip(ts, ts[1:]):\n        if b - a > 1800:\n            count[user] += 1\n            start = b\n        longest = max(longest, b - start)\nprint('RESULT=%d/%d/%s' % (sum(count.values()), longest, min(count, key=lambda u: (-count[u], u))))",
+        "wrong": "RESULT=26/7405/mira"
+      }
+    },
+    {
+      "id": "sp-code-old-machine",
+      "area": "code",
+      "language": "ko",
+      "goal": "uploads/machine.md 는 작은 기계의 명세이고 uploads/prog.asm 은 그 기계의 프로그램이야. uploads/vm.py 는 예전 판 명세로 만든 실행기라 지금 명세와 다른 데가 있어. prog.asm 을 machine.md 대로 돌렸을 때 내보내는 세 수를 구해서 마지막 줄에 `RESULT=첫째/둘째/셋째` 로 적어 줘. (모양 예: RESULT=12/-3/4)",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "vm.py",
+          "content": "# 작은 기계의 실행기 (2판)\nimport sys\n\ndef wrap(v):\n    return (v + 32768) % 65536 - 32768\n\ndef run(path):\n    code, labels = [], {}\n    for line in open(path, encoding='utf-8'):\n        line = line.split(';')[0].strip()\n        if ':' in line:\n            name, line = line.split(':', 1)\n            labels[name.strip()] = len(code)\n        if line.strip():\n            op, _, rest = line.strip().partition(' ')\n            code.append((op, [x.strip() for x in rest.split(',') if x.strip()]))\n    reg, mem, stack = dict(A=0, B=0, C=0, D=0), [0] * 256, []\n    flag, pc, out = 0, 0, []\n    val = lambda x: reg[x] if x in reg else int(x)\n    while True:\n        op, a = code[pc]\n        pc += 1\n        if op == 'HALT':\n            return out\n        elif op in ('SET', 'MOV'):\n            reg[a[0]] = wrap(val(a[1]))\n        elif op in ('ADD', 'SUB', 'MUL', 'DIV', 'MOD', 'SHR'):\n            x, y = reg[a[0]], val(a[1])\n            if op == 'ADD': r = x + y\n            if op == 'SUB': r = x - y\n            if op == 'MUL': r = x * y\n            if op == 'DIV': r = x // y if y else 0\n            if op == 'MOD': r = x % y if y else 0\n            if op == 'SHR': r = (x & 0xFFFF) >> y\n            reg[a[0]] = wrap(r)\n            flag = reg[a[0]]\n        elif op == 'CMP':\n            flag = wrap(reg[a[0]] - val(a[1]))\n        elif op in ('JLT', 'JLE', 'JGE', 'JEQ'):\n            if {'JLT': flag < 0, 'JLE': flag <= 0, 'JGE': flag >= 0, 'JEQ': flag == 0}[op]:\n                pc = labels[a[0]]\n        elif op == 'JMP':\n            pc = labels[a[0]]\n        elif op == 'LOOP':\n            reg[a[0]] = wrap(reg[a[0]] - 1)\n            if reg[a[0]] != 0:\n                pc = labels[a[1]]\n        elif op == 'PUSH':\n            stack.append(reg[a[0]])\n        elif op == 'POP':\n            reg[a[0]] = stack.pop()\n        elif op == 'CALL':\n            stack.append(pc)\n            pc = labels[a[0]]\n        elif op == 'RET':\n            pc = stack.pop()\n        elif op == 'ST':\n            mem[reg[a[0]] % 256] = reg[a[1]]\n        elif op == 'LD':\n            reg[a[0]] = mem[reg[a[1]] % 256]\n        elif op == 'OUT':\n            out.append(reg[a[0]])\n\nif __name__ == '__main__':\n    print(*run(sys.argv[1]))\n"
+        },
+        {
+          "name": "prog.asm",
+          "content": "; 세 가지를 셈해 차례로 내보낸다\n        SET  A, 12345\n        SET  B, 40\n        SET  C, 0\n        SET  D, 0\nagain:  MUL  A, 31          ; 다음 수\n        ADD  A, 7\n        PUSH A\n        CALL fold\n        ADD  C, A\n        ST   D, A\n        POP  A\n        ADD  D, 17\n        LOOP B, again\n        OUT  C\n\n        SET  A, -20000\n        SET  B, 30\n        SET  C, -32768      ; 가장 큰 것\n        SET  D, 32767       ; 가장 작은 것\nnext:   MUL  A, 57\n        SUB  A, 1234\n        CMP  A, C\n        JLE  small\n        MOV  C, A\nsmall:  CMP  A, D\n        JGE  large\n        MOV  D, A\nlarge:  LOOP B, next\n        DIV  C, 3\n        DIV  D, 3\n        SUB  C, D\n        OUT  C\n\n        SET  B, 40\n        SET  C, 0\n        SET  D, 0\nscan:   LD   A, D\n        CMP  A, -3\n        JGE  keep\n        ADD  C, 1\nkeep:   ADD  D, 34\n        LOOP B, scan\n        OUT  C\n        HALT\n\nfold:   CMP  A, 0\n        SHR  A, 2\n        SUB  A, 900\n        JGE  plus\n        DIV  A, 7\n        MOD  A, 13\n        RET\nplus:   MOD  A, 100\n        RET\n"
+        },
+        {
+          "name": "machine.md",
+          "content": "# 작은 기계 (3판)\n\n- 레지스터 A, B, C, D 는 부호 있는 16비트다(-32768 ~ 32767). 처음 값은 0 이다. 셈의 결과가 범위를 벗어나면 65536 을 더하거나 빼서 범위 안으로 돌린다.\n- 메모리는 256칸이고 처음 값은 0 이다. 주소는 256 으로 나눈 나머지(0~255)를 쓴다.\n- `;` 뒤는 설명이다. `이름:` 은 그 자리의 이름이다. `v` 자리에는 레지스터나 수를 쓴다.\n\n| 명령 | 뜻 |\n|---|---|\n| `SET r, v` `MOV r, v` | r 에 v 를 넣는다 |\n| `ADD r, v` `SUB r, v` `MUL r, v` | 더하기, 빼기, 곱하기 |\n| `DIV r, v` | 나눈 몫. 소수점 아래는 0 쪽으로 버린다. v 가 0 이면 0 |\n| `MOD r, v` | DIV 의 몫으로 나누고 남은 것(r - 몫 x v). v 가 0 이면 0 |\n| `SHR r, v` | 오른쪽으로 v 비트 민다. 빈 자리는 부호 비트로 채운다 |\n| `CMP r, v` | r 과 v 를 견준다. 견준 결과는 다음 CMP 까지 그대로 남는다. 다른 명령은 이것을 바꾸지 않는다 |\n| `JLT` `JLE` `JGE` `JEQ` 이름 | 마지막 CMP 에서 r 이 v 보다 작으면, 작거나 같으면, 크거나 같으면, 같으면 그 이름으로 간다 |\n| `JMP 이름` | 언제나 간다 |\n| `LOOP r, 이름` | r 을 1 줄이고, 0 이 아니면 간다 |\n| `PUSH r` `POP r` `CALL 이름` `RET` | 스택 하나를 함께 쓴다. CALL 은 돌아올 자리를 넣고 RET 는 꺼내서 간다 |\n| `ST r, s` | r 이 가리키는 칸에 s 의 값을 넣는다 |\n| `LD r, s` | s 가 가리키는 칸의 값을 r 에 넣는다 |\n| `OUT r` | r 의 값을 내보낸다 |\n| `HALT` | 멈춘다 |\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=593/21142/8"
+        ]
+      },
+      "spec": {
+        "id": "sp-code-old-machine",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "def wrap(v):\n    return (v + 32768) % 65536 - 32768\n\ndef run(path):\n    code, labels = [], {}\n    for line in open(path, encoding='utf-8'):\n        line = line.split(';')[0].strip()\n        if ':' in line:\n            name, line = line.split(':', 1)\n            labels[name.strip()] = len(code)\n        if line.strip():\n            op, _, rest = line.strip().partition(' ')\n            code.append((op, [x.strip() for x in rest.split(',') if x.strip()]))\n    reg, mem, stack = dict(A=0, B=0, C=0, D=0), [0] * 256, []\n    flag, pc, out = 0, 0, []\n    val = lambda x: reg[x] if x in reg else int(x)\n    while True:\n        op, a = code[pc]\n        pc += 1\n        if op == 'HALT':\n            return out\n        elif op in ('SET', 'MOV'):\n            reg[a[0]] = wrap(val(a[1]))\n        elif op in ('ADD', 'SUB', 'MUL', 'DIV', 'MOD', 'SHR'):\n            x, y = reg[a[0]], val(a[1])\n            if op == 'ADD': r = x + y\n            if op == 'SUB': r = x - y\n            if op == 'MUL': r = x * y\n            if op == 'DIV': r = int(abs(x) // abs(y) * (1 if (x < 0) == (y < 0) else -1)) if y else 0\n            if op == 'MOD': r = (abs(x) % abs(y)) * (-1 if x < 0 else 1) if y else 0\n            if op == 'SHR': r = x >> y\n            reg[a[0]] = wrap(r)\n        elif op == 'CMP':\n            flag = reg[a[0]] - val(a[1])\n        elif op in ('JLT', 'JLE', 'JGE', 'JEQ'):\n            if {'JLT': flag < 0, 'JLE': flag <= 0, 'JGE': flag >= 0, 'JEQ': flag == 0}[op]:\n                pc = labels[a[0]]\n        elif op == 'JMP':\n            pc = labels[a[0]]\n        elif op == 'LOOP':\n            reg[a[0]] = wrap(reg[a[0]] - 1)\n            if reg[a[0]] != 0:\n                pc = labels[a[1]]\n        elif op == 'PUSH':\n            stack.append(reg[a[0]])\n        elif op == 'POP':\n            reg[a[0]] = stack.pop()\n        elif op == 'CALL':\n            stack.append(pc)\n            pc = labels[a[0]]\n        elif op == 'RET':\n            pc = stack.pop()\n        elif op == 'ST':\n            mem[reg[a[0]] % 256] = reg[a[1]]\n        elif op == 'LD':\n            reg[a[0]] = mem[reg[a[1]] % 256]\n        elif op == 'OUT':\n            out.append(reg[a[0]])\n\nprint('RESULT=' + '/'.join(map(str, run('uploads/prog.asm'))))",
+        "wrong": "RESULT=2176/4353/0"
+      }
+    },
+    {
+      "id": "sp-approval-notices",
+      "area": "text",
+      "language": "ko",
+      "goal": "uploads/ 에 전결 규정과 그 뒤에 나온 공지, 직원 명단, 부재 일정, 신청 목록이 있어. 신청마다 누가 결재하는지 정해서 마지막 줄에 `RESULT=결재 건수가 가장 많은 사람의 번호/그 사람의 건수/대리로 결재한 건수/대표가 결재한 건수` 로 적어 줘. (모양 예: RESULT=E99/10/2/3)",
+      "maxTurns": 16,
+      "files": [
+        {
+          "name": "policy.md",
+          "content": "# 전결 규정 (2026-01-01 시행)\n\n1. 신청자의 상사부터 위로 올라가며, 금액에 맞는 직급이거나 그보다 높은 직급인 첫 사람이 결재한다. 직급은 팀장, 부문장, 대표 순으로 높다.\n2. 100만 원 미만은 팀장, 100만 원 이상 1,000만 원 미만은 부문장, 1,000만 원 이상은 대표다.\n3. 한 사람이 같은 날 같은 품목을 여러 건으로 나눠 올렸으면 그 금액을 모두 합쳐서 2항을 본다. 결재 건수는 나눠 올린 대로 센다.\n4. 신청한 날 결재할 사람이 자리에 없으면(absence.csv, 시작한 날과 끝난 날도 없는 것으로 본다) 대리인이 결재한다.\n5. 다음 가운데 하나라도 맞으면 대리로 결재하지 못한다: 3항으로 합친 금액이 500만 원 이상이다, 대리인이 신청자 본인이다, 대리인도 그날 자리에 없다. 이때는 원래 결재할 사람의 상사부터 위로 올라가며 그날 자리에 있는 첫 사람이 결재한다. 이것은 대리로 치지 않는다.\n"
+        },
+        {
+          "name": "notice-1.txt",
+          "content": "공지 1 (1월 20일)\n2월 2일 신청분부터 팀장이 결재하는 금액을 200만 원 미만으로 올립니다. 부문장과 대표의 기준은 그에 맞춰 200만 원 이상, 1,000만 원 이상이 됩니다.\n"
+        },
+        {
+          "name": "notice-2.txt",
+          "content": "공지 2 (1월 28일)\n준비가 늦어져 공지 1 은 2월 9일 신청분부터 시행합니다. 장비는 공지 1 의 대상이 아니며 전결 규정의 금액을 그대로 씁니다.\n"
+        },
+        {
+          "name": "notice-3.txt",
+          "content": "공지 3 (2월 11일)\n2월 12일 신청분부터 용역은 금액이 적어도 부문장 이상이 결재합니다. 그날 자리에 없을 때의 규정은 같습니다.\n"
+        },
+        {
+          "name": "notice-4.txt",
+          "content": "공지 4 (2월 19일)\n공지 3 은 2월 19일 신청분까지만 쓰고 거둡니다. 그 뒤의 용역은 공지 3 이 없던 때와 같습니다.\n"
+        },
+        {
+          "name": "staff.csv",
+          "content": "번호,직급,상사\nE01,대표,\nE02,부문장,E01\nE03,부문장,E01\nE04,팀장,E02\nE05,팀장,E02\nE06,팀장,E03\nE07,사원,E04\nE08,사원,E04\nE09,사원,E04\nE10,사원,E05\nE11,사원,E05\nE12,사원,E05\nE13,사원,E06\nE14,사원,E06\nE15,사원,E06\nE16,사원,E03\n"
+        },
+        {
+          "name": "absence.csv",
+          "content": "번호,시작,끝,대리인\nE04,2026-01-26,2026-01-30,E05\nE05,2026-01-29,2026-02-04,E04\nE06,2026-02-09,2026-02-13,E13\nE04,2026-02-18,2026-02-20,E07\nE02,2026-02-10,2026-02-17,E04\nE03,2026-02-23,2026-02-25,E06\n"
+        },
+        {
+          "name": "requests.csv",
+          "content": "신청일,신청자,품목,금액\n2026-01-26,E06,출장,11130000\n2026-01-26,E10,장비,1060000\n2026-01-26,E06,장비,790000\n2026-01-26,E13,소모품,16290000\n2026-01-26,E06,장비,790000\n2026-01-26,E12,출장,1540000\n2026-01-27,E10,용역,1760000\n2026-01-27,E10,출장,148000\n2026-01-27,E10,출장,222000\n2026-01-28,E14,장비,432000\n2026-01-28,E13,장비,18050000\n2026-01-28,E14,장비,648000\n2026-01-28,E08,소모품,1300000\n2026-01-28,E07,소모품,15060000\n2026-01-29,E15,출장,9810000\n2026-01-29,E13,소모품,296000\n2026-01-29,E16,출장,18320000\n2026-01-29,E13,소모품,444000\n2026-01-30,E07,용역,170000\n2026-01-30,E05,출장,484000\n2026-01-30,E10,소모품,6670000\n2026-01-30,E05,출장,726000\n2026-01-30,E08,용역,270000\n2026-02-02,E11,소모품,1170000\n2026-02-02,E10,출장,3880000\n2026-02-02,E14,소모품,8860000\n2026-02-03,E14,장비,655000\n2026-02-03,E08,용역,14860000\n2026-02-03,E14,장비,655000\n2026-02-03,E14,용역,288000\n2026-02-03,E14,용역,432000\n2026-02-04,E06,장비,14240000\n2026-02-04,E16,장비,2920000\n2026-02-04,E08,장비,954000\n2026-02-04,E08,장비,636000\n2026-02-04,E14,출장,1510000\n2026-02-04,E14,소모품,12840000\n2026-02-05,E04,장비,724000\n2026-02-05,E07,장비,440000\n2026-02-05,E09,장비,1390000\n2026-02-05,E04,장비,1086000\n2026-02-06,E14,장비,3416000\n2026-02-06,E14,장비,5124000\n2026-02-06,E07,출장,760000\n2026-02-06,E15,장비,8470000\n2026-02-06,E10,용역,630000\n2026-02-09,E14,출장,76000\n2026-02-09,E10,용역,1250000\n2026-02-09,E14,출장,114000\n2026-02-09,E16,소모품,1710000\n2026-02-09,E13,소모품,11000000\n2026-02-09,E04,장비,200000\n2026-02-10,E07,용역,7850000\n2026-02-10,E16,장비,1850000\n2026-02-10,E07,용역,7850000\n2026-02-11,E09,용역,1380000\n2026-02-11,E10,장비,1260000\n2026-02-11,E10,소모품,18890000\n2026-02-11,E14,용역,5120000\n2026-02-11,E14,용역,7680000\n2026-02-12,E14,출장,13100000\n2026-02-12,E09,출장,1330000\n2026-02-12,E08,용역,4100000\n2026-02-12,E12,장비,1160000\n2026-02-13,E16,장비,6460000\n2026-02-13,E12,용역,995000\n2026-02-13,E07,장비,5790000\n2026-02-13,E12,용역,995000\n2026-02-16,E10,장비,190000\n2026-02-16,E13,소모품,13410000\n2026-02-17,E15,용역,1370000\n2026-02-17,E13,장비,792000\n2026-02-17,E13,장비,528000\n2026-02-17,E14,장비,4710000\n2026-02-17,E09,용역,8400000\n2026-02-18,E08,장비,472000\n2026-02-18,E08,장비,708000\n2026-02-18,E10,용역,8950000\n2026-02-18,E13,용역,132000\n2026-02-18,E16,장비,14330000\n2026-02-18,E14,용역,3300000\n2026-02-18,E13,용역,198000\n2026-02-19,E10,출장,1930000\n2026-02-19,E14,장비,9520000\n2026-02-19,E12,용역,2956000\n2026-02-19,E12,용역,4434000\n2026-02-20,E04,장비,8700000\n2026-02-20,E16,장비,1140000\n2026-02-20,E16,장비,5220000\n2026-02-20,E09,소모품,15340000\n2026-02-23,E06,소모품,1115000\n2026-02-23,E06,소모품,1115000\n2026-02-23,E16,소모품,12750000\n2026-02-24,E07,소모품,1030000\n2026-02-24,E10,장비,1540000\n2026-02-24,E12,용역,1490000\n2026-02-25,E10,장비,3785000\n2026-02-25,E07,소모품,3830000\n2026-02-25,E16,용역,8310000\n2026-02-25,E14,출장,6450000\n2026-02-25,E07,출장,448000\n2026-02-25,E10,장비,3785000\n2026-02-25,E07,출장,672000\n2026-02-26,E08,용역,3075000\n2026-02-26,E07,출장,1180000\n2026-02-26,E08,용역,3075000\n2026-02-26,E11,장비,6740000\n2026-02-27,E16,용역,1610000\n2026-02-27,E09,출장,15390000\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=E02/30/7/26"
+        ]
+      },
+      "spec": {
+        "id": "sp-approval-notices",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 14,
+          "python_execute": 14
+        }
+      },
+      "reference": {
+        "solution": "import csv\nfrom collections import Counter\nread = lambda n: list(csv.DictReader(open('uploads/' + n)))\nstaff = {r['번호']: r for r in read('staff.csv')}\ngone = read('absence.csv')\nreqs = read('requests.csv')\nRANK = {'사원': 0, '팀장': 1, '부문장': 2, '대표': 3}\ntotal = Counter()\nfor r in reqs:\n    total[r['신청일'], r['신청자'], r['품목']] += int(r['금액'])\ndef away(who, day):\n    return next((a for a in gone if a['번호'] == who and a['시작'] <= day <= a['끝']), None)\ncount, deputies = Counter(), 0\nfor r in reqs:\n    day, me, item = r['신청일'], r['신청자'], r['품목']\n    amount = total[day, me, item]\n    limit = 1000000\n    if day >= '2026-02-09' and item != '장비':\n        limit = 2000000\n    need = 1 if amount < limit else 2 if amount < 10000000 else 3\n    if item == '용역' and '2026-02-12' <= day <= '2026-02-19':\n        need = max(need, 2)\n    who = staff[me]['상사']\n    while RANK[staff[who]['직급']] < need:\n        who = staff[who]['상사']\n    a = away(who, day)\n    if a:\n        if amount >= 5000000 or a['대리인'] == me or away(a['대리인'], day):\n            while away(who, day):\n                who = staff[who]['상사']\n        else:\n            who = a['대리인']\n            deputies += 1\n    count[who] += 1\ntop = max(count, key=count.get)\nassert list(count.values()).count(count[top]) == 1\nprint('RESULT=%s/%d/%d/%d' % (top, count[top], deputies, count['E01']))",
+        "wrong": "RESULT=E02/29/8/26"
+      }
+    }
+  ]
+}
