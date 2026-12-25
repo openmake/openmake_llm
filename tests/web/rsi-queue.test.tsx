@@ -52,13 +52,18 @@ test('후보 큐: 상태·표면·범위로 거르면 그 조건으로 다시 �
   try {
     await choose(v, byLabel(v, 'select', t.queue.status), 'gated');
     await v.until(() => v.text().includes(t.queue.emptyFiltered), '거른 빈 상태');
-    await choose(v, byLabel(v, 'select', t.queue.surface), 'chat');
+    // 이름표가 있는 것은 모두 고를 수 있다
+    for (const [name, labels] of [[t.queue.status, t.statuses], [t.queue.surface, t.surfaces], [t.queue.scope, t.scopeTypes]] as const) {
+      const values = [...byLabel<HTMLSelectElement>(v, 'select', name).options].map((o) => o.value).filter(Boolean);
+      assert.deepEqual(values.sort(), Object.keys(labels).sort(), name);
+    }
+    await choose(v, byLabel(v, 'select', t.queue.surface), 'code_agent');
     await choose(v, byLabel(v, 'select', t.queue.scope), 'task_type');
     await v.type(byLabel<HTMLInputElement>(v, 'input', t.queue.scopeId), 'sandbox:interactive');
     byLabel<HTMLInputElement>(v, 'input', t.queue.scopeId).form!.requestSubmit();
     await v.until(() => new URL(v.calls.at(-1)!.path, 'http://localhost').searchParams.get('scope') === 'task_type:sandbox:interactive', '범위 id 까지 보냄');
     const last = new URL(v.calls.at(-1)!.path, 'http://localhost').searchParams;
-    assert.deepEqual([last.get('status'), last.get('surface')], ['gated', 'chat']);
+    assert.deepEqual([last.get('status'), last.get('surface')], ['gated', 'code_agent']);
   } finally { await v.cleanup(); }
 });
 
