@@ -12,6 +12,7 @@ import type { ApiSuccess } from "@openmake/shared-types";
 import { NativeSelect } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
 import { useAppStore } from "@/lib/store";
+import { useViewerKnown } from "@/lib/use-viewer-known";
 import { cn } from "@/lib/utils";
 import { toBcp47 } from "@/i18n/config";
 import { useErrorText } from "@/lib/error-text";
@@ -40,8 +41,10 @@ export function RoleModelFallbackRow() {
   const errorText = useErrorText();
   const bcp47 = toBcp47(useLocale());
   const currentUserId = useAppStore((st) => st.auth.currentUser?.id ?? null);
+  const viewerKnown = useViewerKnown();
   const query = useQuery({
     queryKey: ["preferences", "roleModelFallback", currentUserId ?? "guest"],
+    enabled: viewerKnown,
     queryFn: async () => (await ApiClient.get<ApiSuccess<PreferencesResponse>>("/api/users/me/preferences"))?.data ?? null,
   });
   const [picked, setPicked] = useState<RoleModelFallbackMode | null>(null);

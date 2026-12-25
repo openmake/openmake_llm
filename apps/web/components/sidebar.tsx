@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useRsiEvents } from "@/lib/rsi-events";
 import { useAppStore } from "@/lib/store";
+import { useViewerKnown } from "@/lib/use-viewer-known";
 import { openChatSession } from "@/lib/open-chat-session";
 import { visibleNavItems } from "@/lib/nav";
 import { ApiClient, ApiError } from "@/lib/api-client";
@@ -168,9 +169,11 @@ export function Sidebar({
 
   // 최근 대화 — /api/chat/conversations ({data:{sessions:[]}}). 실패/빈이면 목록 숨김.
   // excludeHidden — 프로젝트(Knowledge)에 연결된 대화는 빼고 받는다(fetchRecentConversations). 명령 팔레트도 이 캐시를 쓴다.
+  const viewerKnown = useViewerKnown();
   const { data: sessions = [] } = useQuery<SidebarConversation[]>({
     queryKey: conversationsQueryKey(user?.id),
     queryFn: fetchRecentConversations,
+    enabled: viewerKnown,
     retry: false,
   });
 

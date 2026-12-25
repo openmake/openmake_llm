@@ -11,6 +11,9 @@ import messages from '../../apps/web/messages/ko.json';
 import { ModelAssignmentsSection } from '../../apps/web/components/settings/model-assignments-section';
 import { EMBED_FILL_REFRESH_MS } from '../../apps/web/components/settings/model-assignments-constants';
 import { ProviderKeysSection } from '../../apps/web/components/settings/provider-keys-section';
+import { useAppStore } from '../../apps/web/lib/store';
+
+useAppStore.setState({ authResolved: true }); // 로그인 확인이 끝난 뒤에 읽는다(lib/use-viewer-known)
 
 const k = messages.modelAssignments.embedStatus;
 const slots = [
