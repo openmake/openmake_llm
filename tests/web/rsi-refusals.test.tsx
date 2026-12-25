@@ -46,7 +46,7 @@ test('후보의 결정이 거절되면 까닭을 화면의 말로 보인다 — 
 });
 
 test('사이클·루브릭·참여 신청의 거절도 같다', async () => {
-  for (const [code, text] of [['RSI_CYCLE_RUNNING', e.refused.cycle_running], ['RSI_CYCLE_SAME_MODEL_CRITIC', e.cycleBlocked.same_model_critic], ['RSI_CYCLE_DISABLED', e.cycleBlocked.disabled]]) {
+  for (const [code, text] of [['RSI_CYCLE_RUNNING', e.refused.cycle_running], ['RSI_CYCLE_SAME_MODEL_CRITIC', e.cycleBlocked.same_model_critic], ['RSI_CYCLE_SWITCHED_OFF', e.cycleBlocked.switched_off], ['RSI_CYCLE_DISABLED', e.cycleBlocked.disabled]]) {
     const v = await open(<CycleRuns config={config()} />, { [`POST ${BASE}/cycles/run`]: () => fail(409, code, KOREAN) });
     try {
       const form = testId(v, 'rsi-cycle-run')!;

@@ -316,7 +316,7 @@
       "retention": "Signals are kept for {days} days.",
       "inactive": "This server isn't collecting signals right now. You can still set this in advance.",
       "confirmTitle": "Turn off signal collection?",
-      "confirm": "The signals collected so far are deleted. This can't be undone.\nGuidance based only on your signals is deleted within an hour, and you stop receiving guidance that is still being tested.\nIf you turn this back on, signals from the time it was off are not collected.",
+      "confirm": "The signals collected so far are deleted. This can't be undone.\nGuidance based only on your signals stops being applied, and you stop receiving guidance that is still being tested.\nIf you turn this back on, signals from the time it was off are not collected.",
       "turnOff": "Turn off and delete",
       "turnedOff": "Signal collection is off. Signals deleted: {count}.",
       "failed": "Couldn't change this. Try again in a moment."
@@ -4871,6 +4871,7 @@
       "tokens": "{count} tokens",
       "proposals": "Up to {cycle} per cycle, up to {pending} waiting",
       "rows": {
+        "cycle": "Cycles (create proposals)",
         "enabled": "Evidence collection and proposals",
         "injection": "Applying approved guidance",
         "killSwitch": "Stop all guidance",
@@ -5201,6 +5202,7 @@
     },
     "cycleBlocked": {
       "disabled": "Self-improvement is off, so a cycle can't run.",
+      "switched_off": "Only signals are being collected, so a cycle can't run. Turn on RSI_CYCLE_ENABLED in system settings.",
       "same_model_critic": "The same model is assigned to propose (agent) and to critique (judge), so a cycle can't run. Assign different models.",
       "pending_full": "No new proposals because too many candidates are waiting for a decision"
     },

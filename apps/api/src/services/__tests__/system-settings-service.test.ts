@@ -62,6 +62,32 @@ describe('loadAndApply', () => {
     });
 });
 
+describe('followOthers', () => {
+    it('저장소의 판이 달라졌을 때만 다시 읽어 적용한다', async () => {
+        const repo = makeRepo([row('GOOGLE_CSE_ID', 'first')]);
+        const version = jest.fn().mockResolvedValueOnce('1:a').mockResolvedValueOnce('1:a').mockResolvedValue('1:b');
+        Object.assign(repo, { version });
+        const svc = new SystemSettingsService(repo);
+        expect(await svc.followOthers()).toBe(true);
+        expect(await svc.followOthers()).toBe(false);
+        expect(repo.findAll).toHaveBeenCalledTimes(1);
+        repo.findAll.mockResolvedValue([row('GOOGLE_CSE_ID', 'second')]);
+        expect(await svc.followOthers()).toBe(true);
+        expect(getConfig().googleCseId).toBe('second');
+    });
+
+    it('읽지 못하면 지금 값을 그대로 두고 다음에 다시 본다', async () => {
+        const repo = makeRepo([row('GOOGLE_CSE_ID', 'kept')]);
+        Object.assign(repo, { version: jest.fn().mockResolvedValueOnce('1:a').mockResolvedValue('1:b') });
+        const svc = new SystemSettingsService(repo);
+        await svc.followOthers();
+        repo.findAll.mockRejectedValueOnce(new Error('연결 끊김'));
+        await expect(svc.followOthers()).rejects.toThrow('연결 끊김');
+        expect(getConfig().googleCseId).toBe('kept');
+        expect(await svc.followOthers()).toBe(true);
+    });
+});
+
 describe('update / reset', () => {
     it('허용되지 않은 키는 거부한다', async () => {
         const svc = new SystemSettingsService(makeRepo([]));

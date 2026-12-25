@@ -47,6 +47,12 @@ describe('POST /api/chat — 디버그 pipeline_info.mode', () => {
         expect(data.pipeline_info).toEqual({ requestedModel: 'm1', engine: 'e', strategy: 'single', thinking: 'off', mode: null });
     });
 
+    it('답변의 메시지 id 를 준다 — 저장된 답변과 같은 id 라 피드백이 그 답변에 붙는다', async () => {
+        const data = await invoke({}, 'user');
+        expect(data.messageId).toMatch(/^[0-9a-f-]{36}$/);
+        expect(ChatRequestHandler.processChat).toHaveBeenCalledWith(expect.objectContaining({ clientMessageId: data.messageId }));
+    });
+
     it('관리자가 아니면 pipeline_info 자체가 없다(회귀)', async () => {
         const data = await invoke({ modes: { 'mode-r': true } }, 'user');
         expect(data.pipeline_info).toBeUndefined();

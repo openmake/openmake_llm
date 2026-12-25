@@ -64,6 +64,7 @@ export const chatPaths = {
                                 type: 'object',
                                 properties: {
                                     response: { type: 'string' },
+                                    messageId: { type: 'string', description: '이 답변의 메시지 id — POST /api/chat/feedback 의 messageId 로 보낸다' },
                                     model: { type: 'string' },
                                     tokensUsed: { type: 'integer' }
                                 }

@@ -54,7 +54,7 @@ it('기준은 프로토콜의 값이고, 안전 이벤트는 서버가 막고 �
 it('사유에는 수치가 있고, 화면에 주는 것에는 다시 쓰려고 둔 집계가 없다', () => {
     const rates = { samples: 25, success_rate: 0.8, denial_rate: 0.04, avg_tokens: 1, median_tokens: 3000 };
     const observed: Observed = {
-        ...rates, since: 's', observed_at: 'o', state: 'breached', baseline: { ...rates, success_rate: 0.92, median_tokens: 1000 }, audience: 'admin', safety_events: 2, safety_users: 1,
+        ...rates, since: 's', observed_at: 'o', state: 'breached', baseline: { ...rates, success_rate: 0.92, median_tokens: 1000 }, audience: 'admin', safety_events: 2, safety_users: 1, liked: 0, disliked: 3,
         violations: ['safety_event', 'success_drop', 'tokens_rise'], baseline_tally: BASE, baseline_at: 'b',
     };
     const note = violationNote(observed);

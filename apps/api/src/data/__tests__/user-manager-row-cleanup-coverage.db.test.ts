@@ -28,6 +28,7 @@ const KEPT: Readonly<Record<string, string>> = {
     'prompt_template_versions.changed_by': '프롬프트 변경 이력',
     'user_extensions.permissions_reviewed_by': '남의 확장에 남은 검토 표시',
     'rsi_promotions.approved_by': 'RSI 지침을 승인한 관리자 — 지침은 승인한 계정이 지워져도 유효해 승인 이력을 남긴다(249)',
+    'rsi_suggestions.decided_by': '지침 정리 제안을 결정한 관리자 — 승인 이력과 같은 까닭으로 남긴다(255)',
     'rsi_preregistrations.registered_by': "사용자 id 가 아니라 등록한 역할이다('admin' | 'scheduler', 248)",
 };
 

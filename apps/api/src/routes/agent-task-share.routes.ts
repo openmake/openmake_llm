@@ -28,6 +28,7 @@ import { AgentTaskShareRepository, type ShareVisibility } from '../data/reposito
 import { buildShareDocument, extractArtifactViewerContents, type ShareDocument, type ShareStepInput, type ShareTaskInput } from '../services/agent-task/share-document';
 import { exportShareArtifactViewers, removeShareArtifactViewers } from '../services/agent-task/share-artifact-viewer';
 import { ARTIFACT_VIEWER } from '../config/artifact-viewer';
+import { shownSteps } from '../rsi/guidance-note';
 import { mintAccessToken } from '../services/artifact-viewer-service';
 import { loadOwnedTask } from './agent-task.helpers';
 import { createLogger } from '../utils/logger';
@@ -61,7 +62,7 @@ function repo(): AgentTaskShareRepository {
 
 /** 작업 + 스텝을 읽어 공유 문서를 만든다(게시/미리보기 공용). */
 async function buildFor(taskId: string, task: ShareTaskInput, opts: ShareToggles): Promise<ShareDocument> {
-    const steps = await getUnifiedDatabase().getAgentTaskSteps(taskId);
+    const steps = shownSteps(await getUnifiedDatabase().getAgentTaskSteps(taskId));
     return buildShareDocument(task, steps as unknown as ShareStepInput[], opts);
 }
 

@@ -184,7 +184,7 @@ export function Actor({ by }: { by: string | null | undefined }) {
 /** 거절된 까닭 가운데 다른 자리에 이미 글이 있는 것 */
 const REFUSED_KEYS: Record<string, string> = {
   changed: "actions.changed", kill_switch_engaged: "actions.stoppedMeanwhile",
-  cycle_disabled: "cycleBlocked.disabled", cycle_same_model_critic: "cycleBlocked.same_model_critic",
+  cycle_disabled: "cycleBlocked.disabled", cycle_switched_off: "cycleBlocked.switched_off", cycle_same_model_critic: "cycleBlocked.same_model_critic",
 };
 
 /** 실패한 요청의 까닭 — 거절(409)이면 서버의 코드를 화면의 말로 푼다. 코드가 없거나 모르는 코드면 서버의 문장 그대로다 */

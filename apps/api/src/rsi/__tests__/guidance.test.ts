@@ -7,7 +7,7 @@ import { guidanceBlock, withGuidanceBlock } from '../../prompts/rsi-guidance';
 import { rsiTurnContext } from '../../services/chat-service/rsi-guidance';
 import { createTaskGuidance } from '../../services/agent-task/rsi-guidance';
 import { modelInScope, resolveGuidance, selectGuidance, setGuidanceSource, type GuidanceItem } from '../guidance';
-import { droppedIdsFromNote, guidanceIdsFromNote, guidanceNote } from '../guidance-note';
+import { droppedIdsFromNote, guidanceIdsFromNote, guidanceNote, modelFromNote, modelNote } from '../guidance-note';
 import * as killSwitch from '../kill-switch';
 import { nextStep } from '../promotion';
 
@@ -128,10 +128,10 @@ describe('채팅', () => {
 
 describe('에이전트 작업', () => {
     const live = item({ id: '3', scope: { type: 'task_type', id: 'sandbox:interactive' } });
-    const start = (content: string) => {
+    const start = (content: string, over: { task?: Parameters<typeof createTaskGuidance>[0]['task']; modelId?: () => string } = {}) => {
         const conversation = [{ role: 'system' as const, content }, { role: 'user' as const, content: '목표' }];
         const onNote = jest.fn();
-        const sync = createTaskGuidance({ conversation, userId: 'u', task: null, modelId: () => 'm', onNote });
+        const sync = createTaskGuidance({ conversation, userId: 'u', task: null, modelId: () => 'm', onNote, ...over });
         return { system: () => conversation[0].content, onNote, sync };
     };
 
@@ -140,6 +140,22 @@ describe('에이전트 작업', () => {
         const t = start('원래 글');
         await t.sync();
         expect(t.onNote.mock.calls).toEqual([['rsi_guidance', guidanceNote(['0', '1', '2', '3', '4'], ['5', '6'])]]);
+    });
+
+    it('사용자가 모델을 고르지 않은 작업은 실제로 쓴 모델을 기록에 남긴다 — 도중에 바뀌면 다시 남기고, 고른 작업은 바뀔 때만 남긴다', async () => {
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        try {
+            source.mockResolvedValue([]);
+            let model = 'local/a';
+            const [t, picked] = [start('글', { modelId: () => model }), start('글', { modelId: () => model, task: { model: 'local/a' } })];
+            for (const next of ['local/a', 'local/a', 'local/b']) {
+                model = next;
+                for (const one of [t, picked]) await one.sync();
+            }
+            expect(t.onNote.mock.calls).toEqual([['rsi_model', modelNote('local/a')], ['rsi_model', modelNote('local/b')]]);
+            expect(picked.onNote.mock.calls).toEqual([['rsi_model', modelNote('local/b')]]);
+            expect(t.onNote.mock.calls.map(([, note]) => modelFromNote(note))).toEqual(['local/a', 'local/b']);
+        } finally { applySettingsOverlay({}); }
     });
 
     it('막혀 있으면 대화를 건드리지 않고 기록도 남기지 않는다', async () => {
