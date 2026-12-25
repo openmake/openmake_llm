@@ -36,6 +36,9 @@ const router = Router();
  * 입력이 끊긴 것이 원인이었다(마이그 099 주석 참고). client_message_id 로 assistant 행을
  * 되짚어 담당 에이전트를 얻고, 직전 user 메시지를 질의로 삼아 평점 피드백으로 환산한다.
  *
+ * 누른 사람의 대화에 있는 답만 쓴다. 번호만 보고 찾으면 남의 질문과 답이 누른 사람의 평가로 학습에 들어간다.
+ * 로그인하지 않은 방문자는 누구의 답인지 가릴 값을 보내지 않으므로 쓰지 않는다.
+ *
  * 전 구간 fail-open — 귀속 실패가 사용자의 피드백 클릭을 깨지 않는다(fire-and-forget 호출).
  */
 async function feedLearningSystem(params: {
@@ -44,15 +47,11 @@ async function feedLearningSystem(params: {
     signal: 'thumbs_up' | 'thumbs_down' | 'regenerate';
 }): Promise<void> {
     const rating = AGENT_SELF_IMPROVE.SIGNAL_RATING[params.signal];
-    if (!rating) return;
+    if (!rating || !params.userId) return;
 
-    const repo = new ConversationRepository(getPool());
-    const row = await repo.getAssistantMessageByClientId(params.clientMessageId);
-    // 귀속 불가(구 메시지·미저장 세션·에이전트 미선택) — 신호는 message_feedback 에 남고 학습만 skip
-    if (!row?.agent_id) return;
-
-    // 이 응답을 유발한 질의 = 같은 세션에서 직전 user 메시지
-    const query = await repo.getPrecedingUserMessage(row.session_id, row.id);
+    const answer = await new ConversationRepository(getPool()).getOwnAnswer(params.clientMessageId, params.userId);
+    // 귀속 불가(남의 답·구 메시지·미저장 세션·에이전트 미선택) — 신호는 message_feedback 에 남고 학습만 skip
+    if (!answer?.agent_id) return;
 
     const { getAgentLearningSystem } = await import('../agents/learning');
     // ⚠️ tags 는 넘기지 않는다 — calculateQualityScore 가 tags 를 '주제 라벨'로 보고
@@ -60,11 +59,11 @@ async function feedLearningSystem(params: {
     // 신호명(thumbs_down)을 넣으면 "thumbs_down 관련 지침 강화 필요" 같은 무의미한 제안이
     // 생성된다(라이브 검증에서 실제로 발생). 신호의 의미는 rating 이 이미 담고 있다.
     await getAgentLearningSystem().collectFeedback({
-        agentId: row.agent_id,
+        agentId: answer.agent_id,
         userId: params.userId,
         rating,
-        query: query ?? '',
-        response: row.content,
+        query: answer.question ?? '',
+        response: answer.content,
     });
 }
 
