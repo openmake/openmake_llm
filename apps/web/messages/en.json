@@ -4975,7 +4975,9 @@
       "reasonPlaceholder": "Why you made this decision",
       "reasonHint": "Required. It is kept in the audit log.",
       "cancel": "Cancel",
-      "failed": "Couldn't complete this."
+      "failed": "Couldn't complete this.",
+      "late": "This is taking longer than expected. It may already have gone through, so close this dialog and check the current status.",
+      "close": "Close"
     },
     "refused": {
       "critic_unavailable": "The critic model didn’t answer, so nothing was saved. Try again in a moment.",

@@ -4975,7 +4975,9 @@
       "reasonPlaceholder": "为什么这样决定",
       "reasonHint": "必填，会保留在审计日志中。",
       "cancel": "取消",
-      "failed": "处理失败。"
+      "failed": "处理失败。",
+      "late": "响应时间较长。操作可能已经完成，请关闭对话框并确认当前状态。",
+      "close": "关闭"
     },
     "refused": {
       "critic_unavailable": "评审模型没有响应，因此未保存任何内容。请稍后重试。",

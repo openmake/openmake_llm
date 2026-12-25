@@ -4975,7 +4975,9 @@
       "reasonPlaceholder": "Warum Sie so entscheiden",
       "reasonHint": "Erforderlich. Wird im Audit-Protokoll gespeichert.",
       "cancel": "Abbrechen",
-      "failed": "Vorgang nicht möglich."
+      "failed": "Vorgang nicht möglich.",
+      "late": "Die Antwort dauert länger als erwartet. Der Vorgang ist möglicherweise schon abgeschlossen. Schließen Sie den Dialog und prüfen Sie den aktuellen Status.",
+      "close": "Schließen"
     },
     "refused": {
       "critic_unavailable": "Das Kritikmodell hat nicht geantwortet, daher wurde nichts gespeichert. Versuchen Sie es gleich noch einmal.",
