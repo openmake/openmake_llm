@@ -93,6 +93,16 @@ export const RL_CHAT_READ = {
 } as const;
 
 /**
+ * 익명 대화 이어받기(`POST /api/chat/sessions/claim`) — 웹이 로그인한 화면을 불러올 때마다 한 번 부른다. 전송(RL_CHAT)과 따로 센다.
+ * 남의 익명 대화 id 를 대입해 보는 것을 막는 한도이기도 해 읽기(RL_CHAT_READ)보다 낮게 둔다. 비로그인은 어차피 401 이라 더 낮다.
+ */
+export const RL_SESSION_CLAIM = {
+    windowMs: WINDOW_1M,
+    ipLimit: Number(process.env.RL_SESSION_CLAIM_IP) || 30,
+    userLimit: Number(process.env.RL_SESSION_CLAIM_USER) || 60,
+} as const;
+
+/**
  * 메시지 첨부 이미지 받기(225 — `GET /api/chat/sessions/:sid/messages/:mid/images/:n`). 다시 연 대화의 썸네일이라 한 화면에서
  * 수십 건이 한꺼번에 나간다 — 채팅 예산(RL_CHAT)에서 빼고 따로 센다(썸네일 때문에 채팅 전송이 429 로 막히지 않게).
  * 이미지는 로그인 사용자 대화에만 있어 IP 예산(비로그인 — 어차피 403)은 작게 둔다.
@@ -369,6 +379,7 @@ const _windowMsInvariant = [
     { name: 'RL_AUTH_REFRESH', cfg: RL_AUTH_REFRESH },
     { name: 'RL_CHAT', cfg: RL_CHAT },
     { name: 'RL_CHAT_READ', cfg: RL_CHAT_READ },
+    { name: 'RL_SESSION_CLAIM', cfg: RL_SESSION_CLAIM },
     { name: 'RL_MESSAGE_IMAGES', cfg: RL_MESSAGE_IMAGES },
     { name: 'RL_RESEARCH', cfg: RL_RESEARCH },
     { name: 'RL_AGENT_TASK', cfg: RL_AGENT_TASK },
