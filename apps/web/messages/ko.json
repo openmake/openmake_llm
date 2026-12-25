@@ -2597,6 +2597,12 @@
       "unavailable": "불가",
       "uncataloged": "카탈로그 밖",
       "external": "외부"
+    },
+    "failure": {
+      "timeout": "게이트웨이가 제때 답하지 않았어요.",
+      "http_error": "게이트웨이가 오류로 답했어요({status}).",
+      "bad_response": "게이트웨이의 답을 읽을 수 없어요.",
+      "unreachable": "게이트웨이에 연결하지 못했어요."
     }
   },
   "adminSystemSettings": {
@@ -4219,7 +4225,6 @@
     "loading": "모델 배정 불러오는 중…",
     "loadError": "모델 배정을 불러오지 못했어요.",
     "saveFailed": "모델 배정 저장에 실패했어요.",
-    "kindMismatch": "이 자리에 맞지 않는 종류의 모델이에요. 목록에서 다른 모델을 고르세요.",
     "saving": "저장하는 중…",
     "checkingModel": "모델이 응답하는지 확인하는 중…",
     "empty": "배정 가능한 슬롯이 없어요.",
@@ -5511,7 +5516,13 @@
       "VERSION_CONFLICT": "다른 곳에서 계획이 바뀌었어요. 다시 불러와 주세요.",
       "DRAFT_LIMIT_EXCEEDED": "검토를 기다리는 초안이 너무 많아요. 초안을 승인하거나 지운 뒤 다시 시도해 주세요.",
       "LLM_PARSE_FAIL": "모델의 답을 읽지 못했어요. 다시 시도해 주세요.",
-      "REQUEST_FAILED": "서버가 요청을 처리하지 못했어요({status}). 잠시 뒤 다시 시도해 주세요."
+      "REQUEST_FAILED": "서버가 요청을 처리하지 못했어요({status}). 잠시 뒤 다시 시도해 주세요.",
+      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {고른 모델은 {kind}이에요. }}{accepts, select, none {이 자리에 맞지 않는 종류의 모델이에요.} other {이 자리에는 {accepts}만 쓸 수 있어요.}} 목록에서 다른 모델을 고르세요."
+    },
+    "modelKinds": {
+      "chat": "대화 모델",
+      "embedding": "임베딩 모델",
+      "capability": "기능 전용 모델"
     }
   },
   "providerNames": {

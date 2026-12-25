@@ -21,8 +21,11 @@ export interface CodedServerText {
   params?: ServerErrorParams;
 }
 
+/** 문구의 `select` 에서 값이 없는 갈래 */
+const NONE = "none";
+
 /** 문구에 끼울 값 — 어느 문구나 같은 값을 받는다. owner 가 server 면 관리자가 고칠 일이다 */
-type ServerErrorValues = { provider: string; owner: string; oauth: string; seconds: number; status: number; message: string };
+type ServerErrorValues = { provider: string; owner: string; oauth: string; seconds: number; status: number; kind: string; accepts: string; message: string };
 
 const text = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 
@@ -48,9 +51,12 @@ export function useServerText(): ServerTextFn {
   const locale = useLocale();
   return useMemo(() => {
     const translate = codes as unknown as CodeTranslator<ServerErrorValues>;
+    const kinds = (list: readonly string[]) => list.filter((k) => t.has(`modelKinds.${k}`)).map((k) => t(`modelKinds.${k}`));
+    const either = new Intl.ListFormat(locale, { type: "disjunction" });
     const of = ({ code, message, status = 0, params }: CodedServerText): string => serverOrTranslated(translate, locale, { code, message }, {
       provider: params?.provider ? providerName(params.provider) : t("someProvider"),
       owner: params?.keyOwner ?? "user", oauth: params?.oauth ? "yes" : "no", seconds: params?.timeoutSeconds ?? 0, status, message,
+      kind: kinds(params?.modelKind ? [params.modelKind] : [])[0] ?? NONE, accepts: either.format(kinds(params?.acceptedKinds ?? [])) || NONE,
     });
     return Object.assign(of, { ofError: (e: Error) => of(codedServerText(e, (code) => translate.has(code))) });
   }, [codes, t, providerName, locale]);

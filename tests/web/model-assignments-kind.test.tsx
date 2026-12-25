@@ -121,14 +121,14 @@ test('이미 배정된 값은 갈래가 맞지 않아도 사라지지 않는다'
   });
 });
 
-test('서버가 갈래 때문에 거절하면 화면 언어로 알린다', async () => {
+test('서버가 갈래 때문에 거절하면 화면 언어로, 무엇을 고를 수 있는지까지 알린다', async () => {
   const korean = "'talk' 는 임베딩 모델이 아니라 이 슬롯에 배정할 수 없습니다";
-  const put = () => Response.json({ success: false, error: { code: 'MODEL_KIND_MISMATCH', message: korean } }, { status: 400 });
-  for (const [locale, messages] of [['ko', ko], ['en', en as unknown as typeof ko]] as const) {
+  const put = () => Response.json({ success: false, error: { code: 'MODEL_KIND_MISMATCH', message: korean, details: { modelKind: 'chat', acceptedKinds: ['embedding'] } } }, { status: 400 });
+  for (const [locale, messages, expected] of [['ko', ko, korean], ['en', en as unknown as typeof ko, 'only accepts models for embeddings']] as const) {
     await withSection({ locale, messages, put }, async (s) => {
       await s.choose('code', UNKNOWN);
-      assert.ok(s.text().includes(messages.modelAssignments.kindMismatch), locale);
-      assert.ok(!s.text().includes(korean), locale);
+      assert.ok(s.text().includes(expected), locale);
+      assert.equal(s.text().includes(korean), locale === 'ko');
     });
   }
 });
@@ -138,6 +138,5 @@ test('다른 거절은 서버의 글을 그대로 보인다', async () => {
   await withSection({ put }, async (s) => {
     await s.choose('code', UNKNOWN);
     assert.ok(s.text().includes('다른 까닭'));
-    assert.ok(!s.text().includes(ko.modelAssignments.kindMismatch));
   });
 });

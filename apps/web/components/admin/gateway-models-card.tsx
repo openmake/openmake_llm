@@ -24,6 +24,9 @@ interface GatewayModelRow extends ModelAvailability {
 interface GatewayModelsPayload {
   ok: boolean;
   reason?: string;
+  /** timeout · http_error · bad_response · unreachable — 옛 서버에는 없고, 늘어날 수 있다 */
+  reasonCode?: string;
+  httpStatus?: number;
   defaultModel: string;
   models: GatewayModelRow[];
 }
@@ -69,7 +72,7 @@ export function GatewayModelsCard() {
         {error && <p className="text-sm text-danger" role="alert">{error}</p>}
         {payload && !payload.ok && (
           <p className="rounded bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">
-            {t("unreachable", { reason: payload.reason ?? "" })}
+            {payload.reasonCode && t.has(`failure.${payload.reasonCode}`) ? t(`failure.${payload.reasonCode}`, { status: payload.httpStatus ?? 0 }) : t("unreachable", { reason: payload.reason ?? "" })}
           </p>
         )}
         {payload?.ok && (

@@ -2597,6 +2597,12 @@
       "unavailable": "Unavailable",
       "uncataloged": "Not in catalog",
       "external": "External"
+    },
+    "failure": {
+      "timeout": "The gateway didn't respond in time.",
+      "http_error": "The gateway returned an error ({status}).",
+      "bad_response": "The gateway's response couldn't be read.",
+      "unreachable": "Couldn't connect to the gateway."
     }
   },
   "adminSystemSettings": {
@@ -4219,7 +4225,6 @@
     "loading": "Loading model assignments…",
     "loadError": "Failed to load model assignments.",
     "saveFailed": "Failed to save the model assignment.",
-    "kindMismatch": "This kind of model doesn't fit this slot. Choose another one from the list.",
     "saving": "Saving…",
     "checkingModel": "Checking that the model responds…",
     "empty": "No assignable slots.",
@@ -5511,7 +5516,13 @@
       "VERSION_CONFLICT": "The plan was changed somewhere else. Reload it.",
       "DRAFT_LIMIT_EXCEEDED": "Too many drafts are waiting for review. Approve or delete some, then try again.",
       "LLM_PARSE_FAIL": "The model's answer couldn't be read. Try again.",
-      "REQUEST_FAILED": "The server couldn't handle the request ({status}). Try again shortly."
+      "REQUEST_FAILED": "The server couldn't handle the request ({status}). Try again shortly.",
+      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {The model you chose is for {kind}. }}{accepts, select, none {This kind of model doesn't fit this slot.} other {This slot only accepts models for {accepts}.}} Choose another one from the list."
+    },
+    "modelKinds": {
+      "chat": "chat",
+      "embedding": "embeddings",
+      "capability": "specific features"
     }
   },
   "providerNames": {

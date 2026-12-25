@@ -111,15 +111,26 @@ test('모델을 배정하지 못한 까닭은 누가 고칠지에 따라 글이 
   assert.equal(unknown, '나중에 생긴 까닭입니다');
 });
 
+test('갈래가 맞지 않으면 무엇을 받는 자리인지 알리고, 서버가 준 만큼만 적는다', async () => {
+  const mismatch = (details?: Record<string, unknown>) => refused('MODEL_KIND_MISMATCH', '배정할 수 없습니다', details);
+  // 옛 배정 길은 코드가 갈래만 말하고 까닭은 details.reason 에 있다
+  const legacy = refused('BAD_REQUEST', '배정할 수 없습니다', { reason: 'MODEL_KIND_MISMATCH', modelKind: 'embedding', acceptedKinds: ['chat', 'capability'] });
+  const [both, unnamed, none, later] = await texts('en', legacy, mismatch({ acceptedKinds: ['embedding'] }), mismatch(), mismatch({ modelKind: 'later', acceptedKinds: ['later'] }));
+  assert.equal(both, 'The model you chose is for embeddings. This slot only accepts models for chat or specific features. Choose another one from the list.');
+  assert.equal(unnamed, 'This slot only accepts models for embeddings. Choose another one from the list.');
+  assert.equal(none, "This kind of model doesn't fit this slot. Choose another one from the list.");
+  assert.equal(later, none);
+});
+
 test('다섯 언어의 문구는 어떤 값이 와도 그려지고, 다른 언어에 한국어가 섞이지 않는다', async () => {
   const reasons: Record<ModelAssignmentRefusalReason, true> = {
     CAPABILITY_UNASSIGNED: true, CAPABILITY_DISABLED: true, CAPABILITY_PROVIDER_UNKNOWN: true, CAPABILITY_PROVIDER_NOT_GATEWAY: true, CAPABILITY_KEY_MISSING: true,
     CAPABILITY_KEY_INACTIVE: true, CAPABILITY_KEY_BUDGET: true, CAPABILITY_LOOKUP_FAILED: true, CAPABILITY_UNSUPPORTED: true, CAPABILITY_CUSTOM_ENDPOINT: true,
-    MODEL_ID_INVALID: true, MODEL_NOT_SERVED: true, MODEL_TIMEOUT: true, MODEL_CALL_FAILED: true, TOOLS_UNSUPPORTED: true,
+    MODEL_ID_INVALID: true, MODEL_NOT_SERVED: true, MODEL_TIMEOUT: true, MODEL_CALL_FAILED: true, TOOLS_UNSUPPORTED: true, MODEL_KIND_MISMATCH: true,
   };
   const codes = Object.keys(messages.ko.serverErrors.codes);
   for (const reason of Object.keys(reasons)) assert.ok(codes.includes(reason), reason);
-  const details = [{}, { provider: 'chatgpt', keyOwner: 'server', oauth: true, timeoutSeconds: 20 }, { provider: 'openrouter', keyOwner: 'user' }];
+  const details = [{}, { provider: 'chatgpt', keyOwner: 'server', oauth: true, timeoutSeconds: 20, acceptedKinds: ['chat', 'capability'] }, { provider: 'openrouter', keyOwner: 'user', modelKind: 'capability', acceptedKinds: ['embedding'] }];
   for (const locale of LOCALES) {
     const shown = await texts(locale, ...codes.flatMap((code) => details.map((d) => refused(code, 'raw', d))));
     for (const [i, text] of shown.entries()) {
@@ -160,6 +171,14 @@ test('배정 자리에 실린 까닭과 쓸 수 없는 모델의 까닭도 옮�
   const badge = () => [...document.querySelectorAll('[title]')].map((e) => e.getAttribute('title')).join();
   const gateway = { ok: true, defaultModel: '', models: [{ name: 'm', upstream: null, mode: null, local: true, isDefault: false, ...down, unavailableCode: 'license' }] };
   assert.equal(await show('zh', <GatewayModelsCard />, { '/api/admin/gateway/models': gateway }, badge), messages.zh.modelUnavailable.license);
+});
+
+test('게이트웨이를 읽지 못한 까닭을 옮기고, 모르는 코드면 서버의 글을 보인다', async () => {
+  const card = (over: Record<string, unknown>) => show('de', <GatewayModelsCard />, { '/api/admin/gateway/models': { ok: false, defaultModel: '', models: [], reason: '연결 실패', ...over } });
+  const { failure, unreachable } = messages.de.adminGatewayModels;
+  assert.ok((await card({ reasonCode: 'http_error', httpStatus: 503 })).includes(failure.http_error.replace('{status}', '503')));
+  assert.ok((await card({ reasonCode: 'timeout' })).includes(failure.timeout));
+  for (const over of [{}, { reasonCode: 'later' }]) assert.ok((await card(over)).includes(unreachable.replace('{reason}', '연결 실패')));
 });
 
 test('서버가 한국어로 준 이름과 안내, 웹에 박혀 있던 글도 화면 언어로 보인다', async () => {

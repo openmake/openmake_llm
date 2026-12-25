@@ -2597,6 +2597,12 @@
       "unavailable": "Nicht verfügbar",
       "uncataloged": "Nicht im Katalog",
       "external": "Extern"
+    },
+    "failure": {
+      "timeout": "Das Gateway hat nicht rechtzeitig geantwortet.",
+      "http_error": "Das Gateway hat einen Fehler gemeldet ({status}).",
+      "bad_response": "Die Antwort des Gateways konnte nicht gelesen werden.",
+      "unreachable": "Keine Verbindung zum Gateway."
     }
   },
   "adminSystemSettings": {
@@ -4219,7 +4225,6 @@
     "loading": "Modellzuweisungen werden geladen…",
     "loadError": "Modellzuweisungen konnten nicht geladen werden.",
     "saveFailed": "Die Modellzuweisung konnte nicht gespeichert werden.",
-    "kindMismatch": "Diese Art von Modell passt nicht zu diesem Slot. Wählen Sie ein anderes aus der Liste.",
     "saving": "Wird gespeichert…",
     "checkingModel": "Es wird geprüft, ob das Modell antwortet…",
     "empty": "Keine zuweisbaren Slots.",
@@ -5511,7 +5516,13 @@
       "VERSION_CONFLICT": "Der Plan wurde an anderer Stelle geändert. Laden Sie ihn neu.",
       "DRAFT_LIMIT_EXCEEDED": "Zu viele Entwürfe warten auf Prüfung. Genehmigen oder löschen Sie einige und versuchen Sie es dann erneut.",
       "LLM_PARSE_FAIL": "Die Antwort des Modells konnte nicht gelesen werden. Versuchen Sie es erneut.",
-      "REQUEST_FAILED": "Der Server konnte die Anfrage nicht verarbeiten ({status}). Versuchen Sie es gleich noch einmal."
+      "REQUEST_FAILED": "Der Server konnte die Anfrage nicht verarbeiten ({status}). Versuchen Sie es gleich noch einmal.",
+      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {Das gewählte Modell ist für {kind} gedacht. }}{accepts, select, none {Diese Art von Modell passt nicht zu diesem Slot.} other {Dieser Slot akzeptiert nur Modelle für {accepts}.}} Wählen Sie ein anderes aus der Liste."
+    },
+    "modelKinds": {
+      "chat": "Chat",
+      "embedding": "Embeddings",
+      "capability": "einzelne Funktionen"
     }
   },
   "providerNames": {

@@ -2597,6 +2597,12 @@
       "unavailable": "利用不可",
       "uncataloged": "カタログ外",
       "external": "外部"
+    },
+    "failure": {
+      "timeout": "ゲートウェイが時間内に応答しませんでした。",
+      "http_error": "ゲートウェイがエラーを返しました（{status}）。",
+      "bad_response": "ゲートウェイの応答を読み取れませんでした。",
+      "unreachable": "ゲートウェイに接続できませんでした。"
     }
   },
   "adminSystemSettings": {
@@ -4219,7 +4225,6 @@
     "loading": "モデル割り当てを読み込み中…",
     "loadError": "モデル割り当てを読み込めませんでした。",
     "saveFailed": "モデル割り当ての保存に失敗しました。",
-    "kindMismatch": "このスロットには使えない種類のモデルです。一覧から別のモデルを選んでください。",
     "saving": "保存しています…",
     "checkingModel": "モデルが応答するか確認しています…",
     "empty": "割り当て可能なスロットがありません。",
@@ -5511,7 +5516,13 @@
       "VERSION_CONFLICT": "別の場所で計画が変更されました。読み込み直してください。",
       "DRAFT_LIMIT_EXCEEDED": "確認待ちの下書きが多すぎます。承認または削除してから、もう一度お試しください。",
       "LLM_PARSE_FAIL": "モデルの回答を読み取れませんでした。もう一度お試しください。",
-      "REQUEST_FAILED": "サーバーがリクエストを処理できませんでした（{status}）。しばらくしてからもう一度お試しください。"
+      "REQUEST_FAILED": "サーバーがリクエストを処理できませんでした（{status}）。しばらくしてからもう一度お試しください。",
+      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {選んだモデルは{kind}です。}}{accepts, select, none {このスロットには使えない種類のモデルです。} other {このスロットでは{accepts}だけを使えます。}}一覧から別のモデルを選んでください。"
+    },
+    "modelKinds": {
+      "chat": "チャットモデル",
+      "embedding": "埋め込みモデル",
+      "capability": "機能専用モデル"
     }
   },
   "providerNames": {

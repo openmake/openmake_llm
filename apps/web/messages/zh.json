@@ -2597,6 +2597,12 @@
       "unavailable": "不可用",
       "uncataloged": "不在目录中",
       "external": "外部"
+    },
+    "failure": {
+      "timeout": "网关未及时响应。",
+      "http_error": "网关返回了错误（{status}）。",
+      "bad_response": "无法读取网关的响应。",
+      "unreachable": "无法连接网关。"
     }
   },
   "adminSystemSettings": {
@@ -4219,7 +4225,6 @@
     "loading": "正在加载模型分配…",
     "loadError": "无法加载模型分配。",
     "saveFailed": "保存模型分配失败。",
-    "kindMismatch": "此类模型不适用于该插槽。请从列表中选择其他模型。",
     "saving": "正在保存…",
     "checkingModel": "正在确认模型是否响应…",
     "empty": "没有可分配的插槽。",
@@ -5511,7 +5516,13 @@
       "VERSION_CONFLICT": "计划已在其他地方更改。请重新加载。",
       "DRAFT_LIMIT_EXCEEDED": "待审核的草稿过多。请先批准或删除一些，然后重试。",
       "LLM_PARSE_FAIL": "无法读取模型的回答。请重试。",
-      "REQUEST_FAILED": "服务器未能处理请求（{status}）。请稍后重试。"
+      "REQUEST_FAILED": "服务器未能处理请求（{status}）。请稍后重试。",
+      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {所选模型是{kind}。}}{accepts, select, none {此类模型不适用于该插槽。} other {该插槽只能使用{accepts}。}}请从列表中选择其他模型。"
+    },
+    "modelKinds": {
+      "chat": "聊天模型",
+      "embedding": "嵌入模型",
+      "capability": "专用功能模型"
     }
   },
   "providerNames": {
