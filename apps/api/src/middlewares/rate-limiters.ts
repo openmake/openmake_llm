@@ -7,8 +7,7 @@ import { Request, Response, NextFunction } from 'express';
 import { rateLimited } from '../utils/api-response';
 import {
     RL_GENERAL, RL_AUTH, RL_CHAT, RL_RESEARCH, RL_UPLOAD, RL_CHUNK_UPLOAD,
-    RL_WEB_SEARCH, RL_MEMORY, RL_MCP, RL_API_KEY_MGMT, RL_PUSH, RL_ADMIN,
-    RL_AGENT_TASK, BROWSER_SESSION_PATH,
+    RL_WEB_SEARCH, RL_MEMORY, RL_MCP, RL_API_KEY_MGMT, RL_PUSH, RL_ADMIN, RL_AGENT_TASK, BROWSER_SESSION_PATH,
 } from '../config/rate-limits';
 import { createHash } from 'crypto';
 import { getKeyValueStore } from '../storage';
@@ -381,6 +380,9 @@ export const generalLimiter = createAdvancedRateLimiter({
         { path: /^POST:\/api\/chat\/stream(?:\/|$)/, limit: RL_GENERAL.chatStreamLimit },
         { path: /^POST:\/api\/research(?:\/|$)/, limit: RL_GENERAL.researchLimit },
         { path: /^POST:\/api\/documents\/upload(?:\/|$)/, limit: RL_GENERAL.uploadLimit },
+        // 읽기 — 규칙이 없으면 경로마다의 몫이 ipLimit 로 떨어져, 로그인 사용자가 한 경로만 읽으면 userLimit 을 쓰지 못한다. 둘 중 큰 값이라 경로의 몫이
+        // 액터 예산보다 먼저 막지 않는다. 익명과 API 키는 액터 예산이 ipLimit 이라 그대로다. 쓰기는 경로마다 ipLimit 를 지킨다.
+        { path: /^(?:GET|HEAD):/, limit: Math.max(RL_GENERAL.ipLimit, RL_GENERAL.userLimit) },
     ],
     message: '요청이 너무 많습니다. 잠시 후 다시 시도하세요.',
 });
