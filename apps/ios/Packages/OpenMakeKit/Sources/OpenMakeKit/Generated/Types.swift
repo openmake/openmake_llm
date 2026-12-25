@@ -199,7 +199,7 @@ public protocol APIProtocol: Sendable {
     func get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_tree(_ input: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_tree.Input) async throws -> Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_tree.Output
     /// 사용 가능 모델 목록
     ///
-    /// 로컬 모델 카탈로그(기본 모델이 첫 entry) + 인증 사용자의 외부 provider 등록 모델을 반환합니다. 비인증도 로컬 카탈로그는 조회 가능.
+    /// 로컬 모델 카탈로그(기본 모델이 첫 entry) + 인증 사용자의 외부 provider 등록 모델을 반환합니다. 비인증도 로컬 카탈로그는 조회 가능. `?fields=basic` 을 붙이면 모델마다 `description`·`capabilities`·`pricing` 을 뺀 응답이 온다 — 아래 스키마(앞의 둘이 필수)와 모양이 달라 파라미터로 적지 않는다.
     ///
     /// - Remark: HTTP `GET /api/models`.
     /// - Remark: Generated from `#/paths//api/models/get`.
@@ -575,7 +575,7 @@ extension APIProtocol {
     }
     /// 사용 가능 모델 목록
     ///
-    /// 로컬 모델 카탈로그(기본 모델이 첫 entry) + 인증 사용자의 외부 provider 등록 모델을 반환합니다. 비인증도 로컬 카탈로그는 조회 가능.
+    /// 로컬 모델 카탈로그(기본 모델이 첫 entry) + 인증 사용자의 외부 provider 등록 모델을 반환합니다. 비인증도 로컬 카탈로그는 조회 가능. `?fields=basic` 을 붙이면 모델마다 `description`·`capabilities`·`pricing` 을 뺀 응답이 온다 — 아래 스키마(앞의 둘이 필수)와 모양이 달라 파라미터로 적지 않는다.
     ///
     /// - Remark: HTTP `GET /api/models`.
     /// - Remark: Generated from `#/paths//api/models/get`.
@@ -5952,7 +5952,7 @@ public enum Operations {
         public struct Input: Sendable, Hashable {
             /// - Remark: Generated from `#/paths/api/chat/sessions/GET/query`.
             public struct Query: Sendable, Hashable {
-                /// 최대 조회 개수
+                /// 최대 조회 개수 — 서버 상한(기본 200)을 넘으면 상한만큼만 준다
                 ///
                 /// - Remark: Generated from `#/paths/api/chat/sessions/GET/query/limit`.
                 public var limit: Swift.Int?
@@ -5971,7 +5971,7 @@ public enum Operations {
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
-                ///   - limit: 최대 조회 개수
+                ///   - limit: 최대 조회 개수 — 서버 상한(기본 200)을 넘으면 상한만큼만 준다
                 ///   - q: 제목+메시지 본문 검색어
                 ///   - folderId: 폴더 필터(157) — `none` 이면 미분류
                 ///   - tag: 태그 필터(157)
@@ -7082,14 +7082,14 @@ public enum Operations {
             public var path: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages.Input.Path
             /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/GET/query`.
             public struct Query: Sendable, Hashable {
-                /// 최대 조회 개수
+                /// 최대 조회 개수 — 서버 상한(기본 1000)을 넘으면 상한만큼만 준다
                 ///
                 /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/GET/query/limit`.
                 public var limit: Swift.Int?
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
-                ///   - limit: 최대 조회 개수
+                ///   - limit: 최대 조회 개수 — 서버 상한(기본 1000)을 넘으면 상한만큼만 준다
                 public init(limit: Swift.Int? = nil) {
                     self.limit = limit
                 }
@@ -8377,7 +8377,7 @@ public enum Operations {
     }
     /// 사용 가능 모델 목록
     ///
-    /// 로컬 모델 카탈로그(기본 모델이 첫 entry) + 인증 사용자의 외부 provider 등록 모델을 반환합니다. 비인증도 로컬 카탈로그는 조회 가능.
+    /// 로컬 모델 카탈로그(기본 모델이 첫 entry) + 인증 사용자의 외부 provider 등록 모델을 반환합니다. 비인증도 로컬 카탈로그는 조회 가능. `?fields=basic` 을 붙이면 모델마다 `description`·`capabilities`·`pricing` 을 뺀 응답이 온다 — 아래 스키마(앞의 둘이 필수)와 모양이 달라 파라미터로 적지 않는다.
     ///
     /// - Remark: HTTP `GET /api/models`.
     /// - Remark: Generated from `#/paths//api/models/get`.
@@ -8402,28 +8402,17 @@ public enum Operations {
                 ///
                 /// - Remark: Generated from `#/paths/api/models/GET/query/chatOnly`.
                 public var chatOnly: Operations.get_sol_api_sol_models.Input.Query.chatOnlyPayload?
-                /// - Remark: Generated from `#/paths/api/models/GET/query/fields`.
-                @frozen public enum fieldsPayload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case basic = "basic"
-                }
-                /// `basic` 이면 모델마다 `description`·`capabilities`·`pricing` 을 뺀다. 이 스키마로 해석하는 클라이언트는 쓰지 않는다(앞의 둘이 필수 필드다)
-                ///
-                /// - Remark: Generated from `#/paths/api/models/GET/query/fields`.
-                public var fields: Operations.get_sol_api_sol_models.Input.Query.fieldsPayload?
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
                 ///   - usableOnly: 1 이면 대화형 자리에 배정할 수 있는 모델(`roleAssignable`)만 — 채팅에 쓸 수 없는 것과 소형 모델을 뺀다
                 ///   - chatOnly: 1 이면 채팅에 쓸 수 있는 모델(`chatCapable`)만. `usableOnly` 와 함께 주면 `usableOnly` 를 따른다
-                ///   - fields: `basic` 이면 모델마다 `description`·`capabilities`·`pricing` 을 뺀다. 이 스키마로 해석하는 클라이언트는 쓰지 않는다(앞의 둘이 필수 필드다)
                 public init(
                     usableOnly: Operations.get_sol_api_sol_models.Input.Query.usableOnlyPayload? = nil,
-                    chatOnly: Operations.get_sol_api_sol_models.Input.Query.chatOnlyPayload? = nil,
-                    fields: Operations.get_sol_api_sol_models.Input.Query.fieldsPayload? = nil
+                    chatOnly: Operations.get_sol_api_sol_models.Input.Query.chatOnlyPayload? = nil
                 ) {
                     self.usableOnly = usableOnly
                     self.chatOnly = chatOnly
-                    self.fields = fields
                 }
             }
             public var query: Operations.get_sol_api_sol_models.Input.Query
