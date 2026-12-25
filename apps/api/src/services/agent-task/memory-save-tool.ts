@@ -18,6 +18,7 @@ import type { ContributedAgentTaskTool } from '../chat-service/turn-integrations
 import { isDuplicateMemory, auditMemoryWrite } from '../chat-service/memory-extraction';
 import { MEMORY_SAVE_TOOL, MEMORY_SAVE_TOOL_NAME, MEMORY_SAVE_INTENT_PATTERNS, MEMORY_SAVE_INJECTION_PATTERNS } from '../../config/agent-task-skill-memory';
 import { APPROVAL_FLOOR } from '../../config/agent-task-approval';
+import { isBesideServer } from '../../config/beside-server';
 import { MEMORY_EXTRACTION } from '../../config/memory-extraction';
 import { isSensitiveMemory } from '../../config/memory-metadata';
 import { PROCEDURAL_SECRET_VALUE_RES } from '../../config/procedural-skill';
@@ -84,6 +85,8 @@ export function createMemorySaveTools(
     deps: { enabled?: boolean; floorActive?: boolean; store?: MemorySaveStore; maxPerTask?: number; priorSaves?: () => Promise<number> } = {},
 ): ContributedAgentTaskTool[] {
     if (!(deps.enabled ?? MEMORY_SAVE_TOOL.ENABLED)) return [];
+    // 평가에는 승인할 사람이 없다 — 부르면 승인 대기로 멈추고, 저장되면 다음 케이스의 답이 달라진다
+    if (isBesideServer()) return [];
     // 항상 묻는 장치가 없으면 쓰기 도구를 주지 않는다 — 자동승인으로 사람 없이 메모리에 남는 길을 막는다.
     if (!(deps.floorActive ?? APPROVAL_FLOOR.has('memory_write'))) return [];
     const store = (): MemorySaveStore => deps.store ?? new UserMemoryRepository(getPool());

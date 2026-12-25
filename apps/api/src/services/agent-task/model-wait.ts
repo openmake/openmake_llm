@@ -24,6 +24,8 @@ import type { ParkedTaskRow } from '../../data/repositories/agent-task-park-repo
 import { AGENT_TASK_TURN_LOOP } from '../../config/agent-task-turn-loop';
 import { AGENT_TASK_MODEL_WAIT_REASON } from '../../config/agent-task-park-reasons';
 import { AGENT_TASK_PARK_SWEEP } from '../../config/agent-task-park-sweep';
+import { AGENT_TASK_MODEL_OUTAGE_ERROR } from '../../config/agent-task-failure-class';
+import { isBesideServer } from '../../config/beside-server';
 import { getModelForRole } from '../../config/model-roles';
 import { createClient, type LLMClient } from '../../llm';
 import { resolveRoleClientForUser } from '../model-role-resolver';
@@ -45,10 +47,14 @@ export const AGENT_TASK_MODEL_WAIT_EXPIRED_ERROR = 'model_wait_expired';
 /**
  * 턴의 모델 호출이 실패했을 때 — 모델 서버 쪽 사정이면 주차하고 AgentTaskParked 를 던진다. 그 밖에는 받은 오류를 그대로 던진다
  * (예산·토큰 상한·취소·서버 종료·모델 탓이 아닌 오류·재실행이 붙은 무인 실행·기능 꺼짐). 항상 던진다.
+ * 서버 옆에서 도는 평가(config/beside-server)는 주차하지 않고 실패한다 — 다시 이어 줄 스윕이 그 프로세스에 없다.
  * failOnModelOutage: 이 실행에 실패를 받아 다시 실행할 결과 반영이 붙어 있는가(실행 입력, AgentTaskRunInput.failOnModelOutage).
  */
 export async function parkForModelOutage(err: unknown, p: { taskId: string; signal: AbortSignal; update: (u: { status: 'paused' }) => Promise<void>; failOnModelOutage?: boolean }): Promise<never> {
-    if (!AGENT_TASK_TURN_LOOP.MODEL_WAIT_ENABLED || p.signal.aborted || err instanceof AgentTaskAbort || !isModelOutageError(err)
+    if (p.signal.aborted || err instanceof AgentTaskAbort || !isModelOutageError(err)) throw err;
+    // 정해 둔 코드로 끝낸다 — 평가가 모델 장애를 후보의 실패로 세지 않게
+    if (isBesideServer()) throw new Error(AGENT_TASK_MODEL_OUTAGE_ERROR, { cause: err });
+    if (!AGENT_TASK_TURN_LOOP.MODEL_WAIT_ENABLED
         || (p.failOnModelOutage && getApprovalRegistry().isUnattended(p.taskId))) throw err;
     await p.update({ status: 'paused' });
     await new AgentTaskRepository(getPool()).markParked(p.taskId, AGENT_TASK_MODEL_WAIT_REASON);
