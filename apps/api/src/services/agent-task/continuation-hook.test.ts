@@ -28,6 +28,7 @@ jest.mock('../../config/runtime-limits', () => {
 });
 import { getAgentTaskDeliverFirstNudge } from '../../prompts/agent-task-prompt';
 import { loadChainContext, chainGateInput, finishAsContinued, finishIfAlreadyContinued, gateTurnWithContinuation, prepareSegmentWorkspace, segmentHasProgress, effectiveSegmentTimeoutMs } from './continuation-hook';
+import { proofFields, restoreExecutionProof } from './execution-proof';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { AGENT_TASK_LONG_RUNNING } from '../../config/agent-task-long-running';
 import { HANDOFF_SUMMARY_MARKER } from '../../prompts/agent-task-context';
@@ -107,6 +108,27 @@ describe('gateTurnWithContinuation', () => {
         };
         expect(await noticesAt(5_499)).toBe(0);
         expect(await noticesAt(5_500)).toBe(1);
+    });
+    it('산출 턴 안내를 했다는 표시는 체크포인트에 실리는 실행 상태에 남고, 되살린 표시가 있으면 다시 알리지 않는다', async () => {
+        const tell = async (roleState: { deliverFirstTold?: boolean }, activeMs = 6_000): Promise<number> => {
+            const conversation = worked();
+            await gateTurnWithContinuation({ chain: null, model: 'm', cont: { ...cont, roleState: roleState as never, activeMs, segmentTimeoutMs: 10_000 }, gate: gateInput(1, conversation, freshFlags()) });
+            return conversation.filter((m) => m.content === getAgentTaskDeliverFirstNudge()).length;
+        };
+        const early: { deliverFirstTold?: boolean } = {};
+        expect(await tell(early, 1_000)).toBe(0);
+        expect(proofFields('t1', early)).toEqual({}); // 알리지 않은 실행은 종전과 같은 체크포인트다
+
+        const first: { deliverFirstTold?: boolean } = {};
+        expect(await tell(first)).toBe(1);
+        const saved = JSON.parse(JSON.stringify({ conversation: [], ...proofFields('t1', first) }));
+
+        const resumed: { deliverFirstTold?: boolean } = {};
+        restoreExecutionProof('t1', saved, resumed);
+        expect(await tell(resumed)).toBe(0); // 압축으로 대화에서 빠졌어도
+        const other: { deliverFirstTold?: boolean } = {};
+        restoreExecutionProof('t2', saved, other);
+        expect(await tell(other)).toBe(1); // 다른 작업의 표시는 믿지 않는다
     });
     it('폭주 방지 — 세그먼트 첫 턴(시드뿐)에 컨텍스트 0.95 여도 이어가지 않고 경고만 남긴다', async () => {
         ratioMock.mockReturnValue(0.95);

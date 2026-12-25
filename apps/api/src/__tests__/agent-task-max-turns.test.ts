@@ -321,6 +321,24 @@ describe('Agent Task — 캐시 적중 입력을 낮게 세는 토큰 예산', (
         expect(toolTurns()).toBe(0); // 둘째 상한도 통산이다
     });
 
+    it('산출 안내는 안내한 대화가 저장된 경우에만 재개에서 되풀이하지 않는다', async () => {
+        const conversation = [{ role: 'system', content: 's' }, { role: 'user', content: 'g' }];
+        const saved = (): Record<string, unknown>[] => updateAgentTask.mock.calls.map(([, u]) => (u as { checkpoint?: Record<string, unknown> }).checkpoint).filter((c): c is Record<string, unknown> => !!c);
+        const resume = async (checkpoint: Record<string, unknown>): Promise<number> => {
+            chatCalls.length = 0; updateAgentTask.mockClear();
+            storedTask = { id: 't1', status: 'failed', total_tokens: 560_000, checkpoint };
+            await run(20, { resume: { fromTurn: 15, conversation: [...conversation] } });
+            return hears(0, '산출물 파일이 아직 없다면');
+        };
+        tokensPerTurn = 10_000; cachedPerTurn = undefined;
+        // 안내한 턴이 저장되기 전에 끊겼다 — 단계 기록만 남고 체크포인트에는 표시가 없다
+        expect(await resume({ conversation, completedTurn: 14 })).toBe(1);
+        const last = saved().pop()!;
+        expect(last.deliverFirstTold).toBe('t1');
+        // 그 체크포인트에서 압축으로 안내가 빠진 채 재개한다
+        expect(await resume({ ...last, conversation })).toBe(0);
+    });
+
     it('적중이 아닌 입력은 그대로 세므로, 새 입력이 많은 작업은 여전히 토큰 상한에서 끝난다', async () => {
         tokensPerTurn = 300_000; cachedPerTurn = 100_000;
         await run(32);

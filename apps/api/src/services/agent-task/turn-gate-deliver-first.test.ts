@@ -3,8 +3,7 @@
  * 상한과 견주는 수는 캐시 적중 입력을 낮게 센 budgetTokens 이고, 기록에는 실제 누적도 남긴다.
  */
 const addAgentTaskStep = jest.fn().mockResolvedValue(undefined);
-const mockQuery = jest.fn();
-jest.mock('../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ addAgentTaskStep }), getPool: () => ({ query: (...a: unknown[]) => mockQuery(...a) }) }));
+jest.mock('../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ addAgentTaskStep }) }));
 const mockLimits = { FINAL_TURN_NUDGE_ENABLED: true, MAX_TOTAL_TOKENS: 1000, TOKEN_SOFT_RATIO: 0.7, DELIVER_FIRST_RATIO: 0.55 };
 jest.mock('../../config/runtime-limits', () => {
     const actual = jest.requireActual('../../config/runtime-limits');
@@ -26,7 +25,7 @@ const input = (over: Partial<Parameters<typeof applyTurnResourceGates>[0]> = {})
 });
 const told = (p: { conversation: ChatMessage[] }): number => p.conversation.filter((m) => m.content === getAgentTaskDeliverFirstNudge()).length;
 
-beforeEach(() => { addAgentTaskStep.mockClear(); mockQuery.mockReset().mockResolvedValue({ rows: [] }); mockLimits.DELIVER_FIRST_RATIO = 0.55; });
+beforeEach(() => { addAgentTaskStep.mockClear(); mockLimits.DELIVER_FIRST_RATIO = 0.55; });
 
 describe('산출 턴 안내', () => {
     it('토큰이 0.55 를 넘으면 도구를 그대로 둔 채 한 번만 알리고 단계로 남긴다', async () => {
@@ -74,24 +73,6 @@ describe('산출 턴 안내', () => {
         expect(told(p)).toBe(0);
     });
 
-    it('압축으로 안내가 빠진 뒤 재개해도, 남긴 단계가 있으면 다시 넣지 않는다', async () => {
-        mockQuery.mockResolvedValue({ rows: [{ '?column?': 1 }] });
-        const resumed = input({ totalTokens: 600, startTurn: 3, turn: 3 });
-        expect((await applyTurnResourceGates(resumed)).stepNumber).toBe(7);
-        expect(told(resumed)).toBe(0);
-        expect(addAgentTaskStep).not.toHaveBeenCalled();
-        expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('FROM agent_task_steps'), ['t', 'deliver_first']);
-        await applyTurnResourceGates({ ...resumed, turn: 4 });
-        expect(mockQuery).toHaveBeenCalledTimes(1); // 실행마다 한 번만 묻는다
-    });
-
-    it('단계를 조회하지 못하면 알린다', async () => {
-        mockQuery.mockRejectedValue(new Error('db down'));
-        const p = input({ totalTokens: 600 });
-        await applyTurnResourceGates(p);
-        expect(told(p)).toBe(1);
-    });
-
     it('재개해도 대화에 이미 있으면 다시 넣지 않고, fork 는 물려받지 않는다', async () => {
         const p = input({ totalTokens: 600 });
         await applyTurnResourceGates(p);
@@ -103,11 +84,17 @@ describe('산출 턴 안내', () => {
 });
 
 describe('상한과 견주는 수', () => {
-    it('마무리 전환은 예산 기준으로 가르고, 기록에는 실제 누적과 예산 기준을 함께 적는다', async () => {
+    it('마무리 전환은 예산 기준으로 가르고, 기록에는 두 상한 가운데 어느 쪽에 견준 수인지 적는다', async () => {
         expect((await applyTurnResourceGates(input({ totalTokens: 900, budgetTokens: 300 }))).finalTurnReason).toBeNull();
         addAgentTaskStep.mockClear();
         expect((await applyTurnResourceGates(input({ totalTokens: 900, budgetTokens: 700 }))).finalTurnReason).toBe('tokens');
-        expect(addAgentTaskStep.mock.calls[0][0].content).toContain('누적 900 토큰, 예산 기준 700');
+        expect(addAgentTaskStep.mock.calls[0][0].content).toContain('누적 900 토큰, 캐시 적중분을 낮게 세면 700(상한 1000)');
+
+        for (const [totalTokens, budgetTokens, text] of [[2100, 700, '누적 2100 토큰(실제 누적의 상한 3000)'], [700, 700, '누적 700 토큰(상한 1000)']] as const) {
+            addAgentTaskStep.mockClear();
+            await applyTurnResourceGates(input({ totalTokens, budgetTokens }));
+            expect(addAgentTaskStep.mock.calls[0][0].content).toContain(text);
+        }
     });
 
     it('마무리 턴의 글은 만들지 못한 산출물을 어떻게 이어 만들지 적게 한다', () => {

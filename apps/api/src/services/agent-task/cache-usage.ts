@@ -14,6 +14,20 @@ export interface CacheUsageSnapshot {
     cacheReportedPromptTokens?: number;
 }
 
+/** 실제 누적을 둘째 상한에 견준 몫 — MAX_TOTAL_TOKENS 와 견줄 수 있는 크기로 */
+function actualShare(totalTokens: number): number {
+    return Math.ceil(totalTokens / AGENT_TASK_LIMITS.ACTUAL_TOKEN_CEILING_RATIO);
+}
+
+/** PURE: 단계 기록에 적는 쓴 양 — 두 상한 가운데 어느 쪽에 견준 수인지 함께 적는다. */
+export function describeSpentTokens(totalTokens: number, budgetTokens: number): string {
+    const max = AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS;
+    if (budgetTokens === totalTokens) return `누적 ${totalTokens} 토큰(상한 ${max})`;
+    return budgetTokens === actualShare(totalTokens)
+        ? `누적 ${totalTokens} 토큰(실제 누적의 상한 ${Math.floor(max * AGENT_TASK_LIMITS.ACTUAL_TOKEN_CEILING_RATIO)})`
+        : `누적 ${totalTokens} 토큰, 캐시 적중분을 낮게 세면 ${budgetTokens}(상한 ${max})`;
+}
+
 export class CacheUsageTally {
     private cached: number | undefined;
     private reported = 0;
@@ -41,7 +55,7 @@ export class CacheUsageTally {
      */
     budgetTokens(totalTokens: number): number {
         const discounted = totalTokens - Math.floor((this.cached ?? 0) * (1 - AGENT_TASK_LIMITS.CACHED_TOKEN_WEIGHT));
-        return Math.max(discounted, Math.ceil(totalTokens / AGENT_TASK_LIMITS.ACTUAL_TOKEN_CEILING_RATIO));
+        return Math.max(discounted, actualShare(totalTokens));
     }
 
     /** updateAgentTask 에 펼쳐 넣을 값 — 서버가 준 적이 없으면 빈 객체. */

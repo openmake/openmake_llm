@@ -8,13 +8,20 @@ import { externalToolPolicy } from '../../config/runtime-limits';
 export const TOOL_EXECUTION_UNVERIFIED_ERROR = 'tool_execution_unverified';
 
 /** 같은 작업의 최신 체크포인트에만 보관한다. 대화·모델 입력·fork 이력에는 싣지 않는다. */
-export interface ExecutionProof { executedTool?: boolean; requireExecutionProof?: boolean }
+export interface ExecutionProof {
+    executedTool?: boolean;
+    requireExecutionProof?: boolean;
+    /** 산출 턴 안내(turn-gate)를 이 대화에 넣었다 — 대화와 함께 저장한다. 단계 기록으로 가리면, 안내한 턴이 저장되기 전에 끊긴 작업은 안내를 영영 못 받는다 */
+    deliverFirstTold?: boolean;
+}
 export function proofFields(taskId: string, state?: ExecutionProof) {
-    if (!state?.executedTool && !state?.requireExecutionProof) return {};
-    return { executionProof: { taskId, executedTool: state.executedTool === true, required: state.requireExecutionProof === true } };
+    const told = state?.deliverFirstTold ? { deliverFirstTold: taskId } : {};
+    if (!state?.executedTool && !state?.requireExecutionProof) return told;
+    return { ...told, executionProof: { taskId, executedTool: state.executedTool === true, required: state.requireExecutionProof === true } };
 }
 
 export function restoreExecutionProof(taskId: string, checkpoint: unknown, state: ExecutionProof): void {
+    if ((checkpoint as { deliverFirstTold?: unknown } | null)?.deliverFirstTold === taskId) state.deliverFirstTold = true;
     const proof = (checkpoint as { executionProof?: { taskId?: unknown; executedTool?: unknown; required?: unknown } } | null)?.executionProof;
     if (!proof || proof.taskId !== taskId) return;
     state.executedTool = proof.executedTool === true;

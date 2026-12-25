@@ -98,10 +98,4 @@ export class AgentTaskHistoryRepository extends BaseRepository {
         );
         return { ...task.rows[0], tools: tools.rows.map((r) => r.tool_name) };
     }
-
-    /** 이 작업에 그 종류의 단계가 남아 있는가 — 재개한 실행이 앞서 한 안내를 되풀이하지 않게(turn-gate) */
-    async hasStep(taskId: string, stepType: string): Promise<boolean> {
-        const found = await this.query('SELECT 1 FROM agent_task_steps WHERE task_id = $1 AND step_type = $2 LIMIT 1', [taskId, stepType]);
-        return found.rows.length > 0;
-    }
 }

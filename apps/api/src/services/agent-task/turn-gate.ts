@@ -7,13 +7,13 @@
  *
  * @module services/agent-task/turn-gate
  */
-import { getPool, getUnifiedDatabase } from '../../data/models/unified-database';
-import { AgentTaskHistoryRepository } from '../../data/repositories/agent-task-history-repository';
+import { getUnifiedDatabase } from '../../data/models/unified-database';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { getAgentTaskBrowserLimitNudge, getAgentTaskDeliverFirstNudge, getAgentTaskFinalTurnNudge, getAgentTaskApprovalTimeoutNudge } from '../../prompts/agent-task-prompt';
 import { stripApprovalGatedTools } from '../task-sandbox/approval-gate';
 import { isSearchTool } from './task-steps';
 import { isOneShotNotice, oneShotNotice } from './one-shot-notice';
+import { describeSpentTokens } from './cache-usage';
 import { shouldFinalizeForContext } from './context-pressure';
 import { CONTEXT_FINAL_TURN_LABEL, getContextFinalTurnNudge } from '../../prompts/agent-task-turn-loop';
 import { createLogger } from '../../utils/logger';
@@ -34,7 +34,7 @@ export interface TurnGateFlags {
     browserLimitNotified: boolean;
     finalTurnNotified: boolean;
     approvalDegradeNotified: boolean;
-    /** 산출 턴 안내를 했는가 */
+    /** 산출 턴 안내를 했는가 — 재개하면 체크포인트에서 되살린다(continuation-hook, execution-proof) */
     deliverFirstNotified?: boolean;
 }
 
@@ -84,15 +84,6 @@ function nearingLimit(p: TurnGateInput, budgetTokens: number): string | null {
     return (p.timeRatio ?? 0) >= ratio ? '시간' : null;
 }
 
-/** 이 작업에 산출 턴 안내를 한 단계가 남아 있는가 — 조회 실패는 없음으로 본다(한 번 더 알리는 쪽이 빠뜨리는 쪽보다 낫다) */
-async function toldBefore(taskId: string): Promise<boolean> {
-    try {
-        return await new AgentTaskHistoryRepository(getPool()).hasStep(taskId, 'deliver_first');
-    } catch {
-        return false;
-    }
-}
-
 /**
  * 턴 자원 가드 일괄 적용. 각 가드의 근거·순서는 다음과 같다.
  *
@@ -117,7 +108,7 @@ export async function applyTurnResourceGates(p: TurnGateInput): Promise<TurnGate
     const { taskId, turn, turnCeiling, totalTokens, conversation, flags, emitStep } = p;
     const db = getUnifiedDatabase();
     const budgetTokens = p.budgetTokens ?? totalTokens;
-    const spent = `누적 ${totalTokens} 토큰${budgetTokens === totalTokens ? '' : `, 예산 기준 ${budgetTokens}`}`;
+    const spent = describeSpentTokens(totalTokens, budgetTokens);
     let stepNumber = p.stepNumber;
 
     const overSearchLimit = p.searchCalls >= AGENT_TASK_LIMITS.MAX_SEARCH_CALLS;
@@ -167,8 +158,8 @@ export async function applyTurnResourceGates(p: TurnGateInput): Promise<TurnGate
     if (nearing) {
         flags.deliverFirstNotified = true;
         const nudge = getAgentTaskDeliverFirstNudge();
-        // 재개한 작업은 표식(flags)이 새로 시작한다 — 대화에 있거나, 압축으로 대화에서 빠졌어도 남긴 단계가 있으면 다시 넣지 않는다(새로 시작한 실행은 앞 실행의 단계를 지운다)
-        if (!conversation.some((m) => isOneShotNotice(m) && m.content === nudge) && !(await toldBefore(taskId))) {
+        // 표시 없이 저장된 체크포인트를 재개했어도 대화에 이미 있으면 다시 넣지 않는다
+        if (!conversation.some((m) => isOneShotNotice(m) && m.content === nudge)) {
             conversation.push(oneShotNotice(nudge));
             const note = `실행 한도의 ${Math.round(AGENT_TASK_LIMITS.DELIVER_FIRST_RATIO * 100)}%를 넘김(${nearing}) — 산출물 파일부터 만들도록 안내 (턴 ${turn + 1}/${turnCeiling}, ${spent})`;
             await db.addAgentTaskStep({ taskId, stepNumber: stepNumber++, stepType: 'deliver_first', content: note })

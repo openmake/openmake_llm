@@ -97,7 +97,15 @@ export async function gateTurnWithContinuation(p: { gate: GateInput; chain: Chai
     const chainIn = chainGateInput(p.chain, g.conversation, g.tools, p.model, p.cont.activeMs, g.totalTokens, p.cont.segmentTimeoutMs);
     // 폭주 방지: 진행 없는 세그먼트는 이어가지 않는다 — 게이트는 종전과 같다(컨텍스트 압박 → 접기·마무리 턴). 체인은 끄지 않는다
     const stalled = !!chainIn?.canContinue && !segmentHasProgress(g.conversation, g.turn, g.startTurn);
-    const first = await applyTurnResourceGates({ ...g, chain: chainIn && { ...chainIn, canContinue: chainIn.canContinue && !stalled } });
+    // 산출 턴 안내 표시는 체크포인트에 실리는 실행 상태(roleState)가 가진다 — 안내한 대화가 저장된 경우에만 재개가 되풀이하지 않는다
+    const { roleState } = p.cont;
+    if (roleState.deliverFirstTold) g.flags.deliverFirstNotified = true;
+    const gateTurn = async (input: Parameters<typeof applyTurnResourceGates>[0]): ReturnType<typeof applyTurnResourceGates> => {
+        const result = await applyTurnResourceGates(input);
+        if (input.flags.deliverFirstNotified) roleState.deliverFirstTold = true;
+        return result;
+    };
+    const first = await gateTurn({ ...g, chain: chainIn && { ...chainIn, canContinue: chainIn.canContinue && !stalled } });
     if (stalled && (first.finalTurnReason || chainIn!.timeUp || (chainIn!.contextRatio ?? 0) >= AGENT_TASK_LONG_RUNNING.CONTINUE_AT_RATIO)) {
         logger.warn(`[Continuation] 진행 없음 — 이어가기 보류: ${g.taskId} (턴 ${g.turn}, 시작 ${g.startTurn}, 컨텍스트 ${chainIn!.contextRatio ?? '-'})`);
     }
@@ -105,7 +113,7 @@ export async function gateTurnWithContinuation(p: { gate: GateInput; chain: Chai
     // 사용자가 브라우저를 쥐고 있으면 돌려줄 때까지 미룬다 — 끝내 돌려받지 못하면 이어가지 않고 아래의 마무리 턴으로 간다
     const returned = p.chain.task.executor === 'local' || await waitForBrowserReturn(g.taskId, { signal: p.cont.signal, onWait: () => touchProgress(g.taskId) });
     if (returned && await finishAsContinued({ ...p.cont, ctx: p.chain, reason: first.continuationReason, conversation: g.conversation, turn: g.turn, totalTokens: g.totalTokens })) return { gate: null, chain: p.chain };
-    return { gate: await applyTurnResourceGates({ ...g, stepNumber: first.stepNumber }), chain: null };
+    return { gate: await gateTurn({ ...g, stepNumber: first.stepNumber }), chain: null };
 }
 
 /**
