@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { isEntrypoint } from '../ci/entrypoint.mjs';
 import { advancePromotion } from './promotion.mjs';
+import { ring0Allows } from './ring0-review.mjs';
 export function requireToken(env = process.env) {
     const token = env.OMK_AUTOMATION_TOKEN || env.OMK_PROMOTE_TOKEN;
     if (!token) {
@@ -185,6 +186,7 @@ export async function orchestrate(mode, commandGh, wait = sleep) {
     }
     const gh = commandGh || ((args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: MAX_OUTPUT, env: { ...process.env, GH_TOKEN: token, GH_REPO: repo } }).trim());
     const api = (path) => JSON.parse(gh(['api', `repos/${repo}/${path}`]));
+    const pages = (path) => JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${repo}/${path}`])).flat();
     const branch = (name) => api(`branches/${name}`).commit.sha;
     const ci = (sha, event) => latestCI(api(`actions/workflows/ci.yml/runs?head_sha=${sha}&event=${event}&per_page=100`).workflow_runs, sha);
     const pulls = (base, head) => api(`pulls?state=open&base=${base}${head ? `&head=${repo.split('/')[0]}:${head}` : ''}&per_page=100`);
@@ -233,12 +235,19 @@ export async function orchestrate(mode, commandGh, wait = sleep) {
         }
     };
     const reviewAndMerge = async (pr, sha, proof) => {
-        const files = JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${repo}/pulls/${pr.number}/files?per_page=100`])).flat();
+        const files = pages(`pulls/${pr.number}/files?per_page=100`);
+        // GitHub 은 파일을 3,000개까지만 준다 — 잘린 목록으로는 Ring 0 을 바꿨는지 알 수 없다. 전체 개수를 모를 때도 잘린 것으로 본다.
+        if (!(files.length >= pr.changed_files)) {
+            throw new Error(`File list is incomplete for PR #${pr.number}; manual review required`);
+        }
         // Deterministic structural review; this does not claim a semantic or LLM review.
         if (!files.length || files.some(f => f.status === 'removed' && f.filename === 'package.json' || f.filename.includes('\n') || f.changes > 20000)) {
             throw new Error(`Structural quality review blocked PR #${pr.number}; manual review required`);
         }
         console.log(`Structural quality review passed PR #${pr.number} head ${sha}, ${files.length} files; ${proof}`);
+        if (!ring0Allows(pr, files, { api, pages, gh, repo })) {
+            return;
+        }
         protection('dev');
         if (api(`pulls/${pr.number}`).head.sha !== sha) {
             throw new Error('PR head changed during review');
@@ -276,7 +285,8 @@ export async function orchestrate(mode, commandGh, wait = sleep) {
                 continue;
             }
             try {
-                await reviewAndMerge(pr, pr.head.sha, 'dependabot sweep');
+                // 목록 응답에는 changed_files 가 없다 — PR 을 하나씩 다시 읽는다
+                await reviewAndMerge(api(`pulls/${pr.number}`), pr.head.sha, 'dependabot sweep');
             }
             catch (error) {
                 console.log(`PR #${pr.number}: ${error instanceof Error ? error.message : error}`);

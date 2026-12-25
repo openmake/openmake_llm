@@ -25,7 +25,8 @@ test('auto-merge and promote re-evaluate when any gating workflow completes', ()
         const [, workflows, types] = /workflow_run:[\s\S]*?workflows: \[([^\]]+)\]\s*\n\s+types: \[([^\]]+)\]/.exec(read(file));
         return [workflows, types].map(list => list.split(',').map(s => s.trim()).sort());
     };
-    assert.deepEqual(triggers('auto-merge.yml'), [[...gating].sort(), ['completed']]);
+    // Ring 0 검토 라벨이 붙은 것도 신호로 받는다 — CI 는 이미 끝나 있어 다른 완료 이벤트가 오지 않는다.
+    assert.deepEqual(triggers('auto-merge.yml'), [[...gating, nameOf('ring0-review.yml')].sort(), ['completed']]);
     // 승격은 고정한 dev 커밋의 Dev checks 도 기다리고, 그 검사가 시작할 때 후보를 만든다.
     assert.deepEqual(triggers('promote.yml'), [[...gating, nameOf('dev-checks.yml')].sort(), ['completed', 'requested']]);
 });
