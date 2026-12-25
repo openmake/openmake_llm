@@ -1,7 +1,7 @@
 /**
  * 작업 토큰 예산의 환경 변수 — 숫자가 아니면 기본값, 범위 밖이면 가까운 끝을 쓰고 알린다. 상한이 조용히 없어지지 않게.
  */
-const ENV = { CACHED_TOKEN_WEIGHT: 'AGENT_TASK_CACHED_TOKEN_WEIGHT', ACTUAL_TOKEN_CEILING_RATIO: 'AGENT_TASK_ACTUAL_TOKEN_CEILING_RATIO', DELIVER_FIRST_RATIO: 'AGENT_TASK_DELIVER_FIRST_RATIO' } as const;
+const ENV = { CACHED_TOKEN_WEIGHT: 'AGENT_TASK_CACHED_TOKEN_WEIGHT', ACTUAL_TOKEN_CEILING_RATIO: 'AGENT_TASK_ACTUAL_TOKEN_CEILING_RATIO', DELIVER_FIRST_RATIO: 'AGENT_TASK_DELIVER_FIRST_RATIO', DELIVER_FIRST_TOKEN_RATIO: 'AGENT_TASK_DELIVER_FIRST_RATIO' } as const;
 
 function read(key: keyof typeof ENV, value: string | undefined): number {
     const saved = process.env[ENV[key]];
@@ -25,7 +25,7 @@ type Case = [string | undefined, number, boolean];
 describe.each<[keyof typeof ENV, number, Case[]]>([
     ['CACHED_TOKEN_WEIGHT', 0.1, [['0', 0, false], ['0.25', 0.25, false], ['.5', 0.5, false], ['1', 1, false], ['1.5', 1, true]]],
     ['ACTUAL_TOKEN_CEILING_RATIO', 3, [['1', 1, false], ['5', 5, false], ['10', 10, false], ['0', 1, true], ['0.5', 1, true], ['11', 10, true], ['3x', 3, true]]],
-    ['DELIVER_FIRST_RATIO', 0.55, [['0', 0, false], ['0.4', 0.4, false], ['0.65', 0.65, false], ['0.66', 0.65, true], ['0.7', 0.65, true], ['0.9', 0.65, true], ['1.5', 0.65, true]]],
+    ['DELIVER_FIRST_RATIO', 0.55, [['0', 0, false], ['0.4', 0.4, false], ['0.65', 0.65, false], ['0.9', 0.9, false], ['1.5', 0.9, true]]],
 ])('%s', (key, fallback, cases) => {
     it.each<Case>([
         [undefined, fallback, false], ['', fallback, false], ...cases,
@@ -36,16 +36,21 @@ describe.each<[keyof typeof ENV, number, Case[]]>([
     });
 });
 
-describe('산출 안내 비율은 마무리 비율을 따라간다', () => {
+describe('산출 안내 비율은 토큰 쪽만 마무리 비율 아래로 묶는다', () => {
     const SOFT = 'AGENT_TASK_TOKEN_SOFT_RATIO';
     afterEach(() => { delete process.env[SOFT]; });
-    // [마무리 비율, 적은 값, 쓰는 값, 알리는가] — 적지 않은 기본값이 내려가는 것은 알리지 않는다
-    it.each<[string, string | undefined, number, boolean]>([
-        ['0.5', undefined, 0.45, false], ['0.5', '0.5', 0.45, true], ['0.5', '0.3', 0.3, false],
-        ['0.85', undefined, 0.55, false], ['0.85', '0.8', 0.8, false], ['2', '0.95', 0.9, true], ['0.03', undefined, 0, false],
-    ])('마무리 %s, 안내 %s → %s', (soft, raw, expected, told) => {
-        process.env[SOFT] = soft;
-        expect(read('DELIVER_FIRST_RATIO', raw)).toBe(expected);
-        expect(warn.mock.calls.filter(([m]) => String(m).includes(ENV.DELIVER_FIRST_RATIO))).toHaveLength(told ? 1 : 0);
+    // [마무리 비율, 적은 값, 턴·시간에 쓰는 값, 토큰에 쓰는 값, 알리는 글]
+    it.each<[string | undefined, string | undefined, number, number, string | null]>([
+        [undefined, undefined, 0.55, 0.55, null], [undefined, '0.65', 0.65, 0.65, null], [undefined, '0.8', 0.8, 0.65, '토큰이 0.65 에 닿으면'],
+        ['0.5', undefined, 0.55, 0.45, '토큰이 0.45 에 닿으면'], ['0.5', '0.3', 0.3, 0.3, null], ['0.85', '0.8', 0.8, 0.8, null], ['2', '0.9', 0.9, 0.9, null],
+        ['0.05', undefined, 0.55, 0, '닿아서는 나가지 않습니다'], ['0.03', '0', 0, 0, null],
+    ])('마무리 %s, 안내 %s → 턴·시간 %s, 토큰 %s', (soft, raw, ratio, tokenRatio, told) => {
+        if (soft !== undefined) process.env[SOFT] = soft;
+        expect(read('DELIVER_FIRST_RATIO', raw)).toBe(ratio);
+        warn.mockClear();
+        expect(read('DELIVER_FIRST_TOKEN_RATIO', raw)).toBe(tokenRatio);
+        const warned = warn.mock.calls.map(([m]) => String(m)).filter((m) => m.includes(SOFT));
+        expect(warned).toEqual(told ? [expect.stringContaining(told)] : []);
+        if (told) expect(warned[0]).toContain(`턴·시간은 ${ratio} 그대로`);
     });
 });
