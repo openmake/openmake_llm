@@ -21,10 +21,10 @@ it('설정 표에 RSI 설정이 빠짐없이, 지금 기본값으로 있다', ()
     expect(listed).toEqual(Object.fromEntries(Object.entries(defaults).map(([name, value]) => [name, String(value)])));
 });
 
-it('켜는 순서는 수집 → 사이클 → 주입이다', () => {
+it('켜는 순서는 알리기 → 수집 → 사이클 → 주입이다', () => {
     const steps = runbook.slice(runbook.indexOf('\n## 4. 켜는 순서\n'), runbook.indexOf('\n## 5. '));
     const turnedOn = [...steps.matchAll(/^`(RSI_[A-Z_]+)=true`/gm)].map(([, name]) => name);
-    expect(turnedOn).toEqual(['RSI_ENABLED', 'RSI_CYCLE_ENABLED', 'RSI_INJECTION_ENABLED']);
+    expect(turnedOn).toEqual(['RSI_NOTICE_ENABLED', 'RSI_ENABLED', 'RSI_CYCLE_ENABLED', 'RSI_INJECTION_ENABLED']);
 });
 
 it('알림 표는 경고로 알리는 RSI 감사 동작과 같다', () => {

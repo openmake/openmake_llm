@@ -20,6 +20,7 @@ describe('RSI 설정', () => {
 
     it('아무것도 설정하지 않으면 수집·주입이 꺼져 있고 카나리에 전체 공개가 없다', () => {
         expect(loadConfig().rsi).toEqual({
+            noticeEnabled: false,
             enabled: false,
             cycleEnabled: false,
             injectionEnabled: false,
@@ -54,7 +55,7 @@ describe('RSI 설정', () => {
         process.env.RSI_RUBRIC_DRAFT_RETENTION_DAYS = '14';
         process.env.RSI_CANARY_STAGES = 'admin, opt_in, all';
         expect(loadConfig().rsi).toEqual({
-            enabled: true, cycleEnabled: true, injectionEnabled: true, replacesF2: false, allowSameModelCritic: true, allowSingleOrgEvidence: true, codeAgentSurface: true, proposesSkillRevisions: true, autoPromote: false,
+            noticeEnabled: true, enabled: true, cycleEnabled: true, injectionEnabled: true, replacesF2: false, allowSameModelCritic: true, allowSingleOrgEvidence: true, codeAgentSurface: true, proposesSkillRevisions: true, autoPromote: false,
             cycleBudgetTokens: 1000, evalBudgetTokens: { agent_task: 2000, chat: 3000 }, candidateTtlDays: 7, evidenceRetentionDays: 30, rubricDraftRetentionDays: 14,
             canaryStages: ['admin', 'opt_in', 'all'],
         });

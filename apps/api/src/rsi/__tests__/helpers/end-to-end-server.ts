@@ -11,6 +11,7 @@ import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { Client, type Pool } from 'pg';
 import { WebSocket, WebSocketServer } from 'ws';
+import { RSI_NOTICE_VERSION } from '../../../config/rsi';
 
 export interface ModelRequest {
     model: string;
@@ -86,7 +87,8 @@ export interface E2eServer extends E2eClient {
     /** 서버가 쓰는 풀 — 시험은 결과를 읽는 데만 쓴다 */
     pool: Pool;
     /** 그 계정의 Bearer 토큰. 계정은 서버의 계정 관리로 만든다 */
-    createUser(name: string, role: 'admin' | 'user'): Promise<{ id: string; token: string }>;
+    /** 화면에서 고지를 확인한 사용자로 만든다. sawNotice 가 false 면 확인하지 않은 채로 둔다 */
+    createUser(name: string, role: 'admin' | 'user', sawNotice?: boolean): Promise<{ id: string; token: string }>;
     /** DB 의 시계(NOW 와 DEFAULT NOW())를 처음보다 이만큼 앞으로 맞춘다 — 행은 고치지 않는다 */
     setClock(hoursAhead: number): Promise<void>;
     /** 앞서 부른 뒤로 rsi_* 표에 쓴 것 — `표 동작` 의 목록(행마다 하나) */
@@ -252,10 +254,16 @@ export async function startE2eServer(p: { testDatabaseUrl: string; database: str
     return {
         ...clientOf(host),
         pool: getPool(),
-        async createUser(name, role) {
+        async createUser(name, role, sawNotice = true) {
             const user = await getUserManager().createUser({ username: name, email: `${name}@example.com`, password: `Pw-${name}-0000!`, role });
             if (!user) throw new Error(`계정을 만들지 못했다: ${name}`);
-            return { id: String(user.id), token: generateToken(user) };
+            const token = generateToken(user);
+            if (sawNotice) {
+                const seen = await clientOf(host).api('POST', '/api/rsi/collection/notice-seen', token, { version: RSI_NOTICE_VERSION });
+                if (seen.status !== 200) throw new Error(`고지를 확인하지 못했다: ${name} ${seen.status}`);
+                await lab.query(`DELETE FROM ${LAB}.writes WHERE what = 'rsi_collection_prefs INSERT'`);
+            }
+            return { id: String(user.id), token };
         },
         setClock,
         async takeRsiWrites() {

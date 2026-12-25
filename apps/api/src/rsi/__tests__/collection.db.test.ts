@@ -1,5 +1,5 @@
 /**
- * 신호 수집 끄기(254)와, 근거를 잃은 지침의 감사 기록 — 실제 Postgres(TEST_DATABASE_URL, 일회용 DB 전용, 없으면 skip).
+ * 신호 수집 끄기(254)와 고지(257), 근거를 잃은 지침의 감사 기록 — 실제 Postgres(TEST_DATABASE_URL, 일회용 DB 전용, 없으면 skip).
  */
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ const mockAudit = jest.fn();
 jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: mockAudit }) }));
 
 import { applySettingsOverlay } from '../../config/env';
-import { RsiCollectionRepository } from '../../data/repositories/rsi-collection-repository';
+import { collectedSince, RsiCollectionRepository } from '../../data/repositories/rsi-collection-repository';
 import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
 import { RsiPromotionRepository } from '../../data/repositories/rsi-promotion-repository';
 import { SystemSettingsRepository } from '../../data/repositories/system-settings-repo';
@@ -18,6 +18,7 @@ import { sweepAgentTaskEvidence } from '../agent-task-evidence';
 import { collectingSince } from '../collecting-since';
 import { appendEvidence } from '../evidence-ledger';
 import { purgeStored } from '../retention';
+import { EVERYONE_SAW_NOTICE } from './helpers/notice-seen';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_collection_${process.pid}`;
@@ -33,6 +34,8 @@ const hash = () => randomBytes(32).toString('hex');
     const signal = (userId: string | null, ts?: Date) => appendEvidence([{
         surface: 'chat', signalType: 'tool_error', outcome: 'failure', scope: { type: 'task_type', id: 'chat' }, userId, ts, payload: { tool: 'web' },
     }], evidence);
+    /** 고지를 본 적이 없는 사용자로 되돌린다 */
+    const unseen = (userId: string) => pool.query('DELETE FROM rsi_collection_prefs WHERE user_id = $1', [userId]);
     const owners = async () => (await pool.query<{ user_id: string | null }>('SELECT user_id FROM rsi_evidence ORDER BY id')).rows.map((r) => r.user_id);
     const task = (id: string, userId: string | null, minutesAgo: number) => pool.query(
         `INSERT INTO agent_tasks (id, user_id, goal, status, completed_at) VALUES ($1, $2, 'g', 'failed', NOW() - make_interval(mins => $3))`, [id, userId, minutesAgo]);
@@ -62,7 +65,9 @@ const hash = () => randomBytes(32).toString('hex');
             INSERT INTO system_settings (key, value, updated_at) VALUES ('RSI_ENABLED', 'true', NOW() - INTERVAL '30 days')`);
         for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions', '253_rsi_canary_watch',
             // 두 번 적용해도 같고, 되돌린 뒤 다시 적용할 수 있다
-            '254_rsi_collection_prefs', '254_rsi_collection_prefs', 'rollbacks/254_rsi_collection_prefs', '254_rsi_collection_prefs', '255_rsi_suggestions']) await pool.query(`BEGIN; ${sql(`${name}.sql`)}; COMMIT`);
+            '254_rsi_collection_prefs', '254_rsi_collection_prefs', 'rollbacks/254_rsi_collection_prefs', '254_rsi_collection_prefs', '255_rsi_suggestions',
+            '257_rsi_notice_seen', '257_rsi_notice_seen', 'rollbacks/257_rsi_notice_seen']) await pool.query(`BEGIN; ${sql(`${name}.sql`)}; COMMIT`);
+        await pool.query(EVERYONE_SAW_NOTICE);
         evidence = new RsiEvidenceRepository(pool);
         collection = new RsiCollectionRepository(pool);
     });
@@ -86,17 +91,18 @@ const hash = () => randomBytes(32).toString('hex');
         expect(await signal('on')).toBe(1);
         expect(await owners()).toEqual(['on', null, 'on']);
         expect(await collection.get('off')).toMatchObject({ collecting: false });
-        expect(await collection.get('on')).toEqual({ collecting: true, changedAt: null });
+        expect(await collection.get('on')).toMatchObject({ collecting: true });
     });
 
     it('다시 켜면 그 뒤의 것만 모은다. 켜져 있는 것을 또 켜도 기준이 되는 때는 바뀌지 않는다', async () => {
+        const before = await collection.get('on');
         await collection.turnOn('on');
-        expect(await collection.get('on')).toEqual({ collecting: true, changedAt: null });
+        expect(await collection.get('on')).toEqual(before);
         await collection.turnOff('off');
         await collection.turnOn('off');
         const { changedAt } = await collection.get('off');
         await collection.turnOn('off');
-        expect(await collection.get('off')).toEqual({ collecting: true, changedAt });
+        expect(await collection.get('off')).toMatchObject({ collecting: true, changedAt });
         expect(await signal('off', new Date(Date.now() - 60_000))).toBe(0);
         // 신호의 시각은 이 프로세스가, 켠 때는 DB 가 적는다 — 두 시계의 차이만큼 물려 둔다
         await pool.query(`UPDATE rsi_collection_prefs SET changed_at = changed_at - INTERVAL '5 seconds'`);
@@ -111,7 +117,7 @@ const hash = () => randomBytes(32).toString('hex');
         expect(await evidence.agentTaskCoverage(24)).toEqual({ terminal: 1, recorded: 0 });
         expect(await sweepAgentTaskEvidence(pool)).toBe(1);
         await collection.turnOn('off');
-        await pool.query(`UPDATE rsi_collection_prefs SET changed_at = NOW() - INTERVAL '10 minutes'`);
+        await pool.query(`UPDATE rsi_collection_prefs SET changed_at = NOW() - INTERVAL '10 minutes' WHERE user_id = 'off'`);
         await task('t-later', 'off', 1);
         await toolError('t-later', 'before', 20);
         await toolError('t-later', 'after', 5);
@@ -130,6 +136,58 @@ const hash = () => randomBytes(32).toString('hex');
             await collection.turnOff(user);
             expect(await applicable(user)).toEqual([active.id]);
             await collection.turnOn(user);
+            expect((await applicable(user)).length).toBeGreaterThan(1);
+        }
+    });
+
+    it('고지를 보지 않은 사용자의 신호는 채팅·작업·클라이언트 어느 길로도 넣지 않고, 본 뒤에 난 것부터 넣는다', async () => {
+        await unseen('off');
+        const upload = (minutesAgo: number) => appendEvidence([{
+            surface: 'code_agent', signalType: 'tool_error', outcome: 'failure', source: 'client', scope: { type: 'agent', id: 'build' }, userId: 'off', ts: new Date(Date.now() - minutesAgo * 60_000), payload: {},
+        }], evidence);
+        await task('t-before', 'off', 30);
+        expect([await signal('off'), await sweepAgentTaskEvidence(pool), await upload(0)]).toEqual([0, 0, 0]);
+        expect(await signal(null)).toBe(1);
+        expect(await evidence.agentTaskCoverage(24)).toEqual({ terminal: 0, recorded: 0 });
+
+        await collection.markNoticeSeen('off');
+        await pool.query(`UPDATE rsi_collection_prefs SET changed_at = NOW() - INTERVAL '10 minutes', notice_seen_at = NOW() - INTERVAL '10 minutes' WHERE user_id = 'off'`);
+        await task('t-after', 'off', 1);
+        expect([await signal('off', new Date(Date.now() - 20 * 60_000)), await signal('off')]).toEqual([0, 1]);
+        expect([await upload(20), await upload(0)]).toEqual([0, 1]);
+        expect(await sweepAgentTaskEvidence(pool)).toBe(1);
+        expect((await pool.query(`SELECT DISTINCT task_ref FROM rsi_evidence WHERE surface = 'agent_task'`)).rows).toEqual([{ task_ref: 't-after' }]);
+    });
+
+    it('고지의 판이 오르면 다시 볼 때까지 멈춘다. 같은 판을 또 보아도 처음 본 때가 그대로이고, 꺼 둔 수집은 켜지지 않는다', async () => {
+        const seen = await collection.get('on');
+        await collection.markNoticeSeen('on');
+        expect(await collection.get('on')).toEqual(seen);
+
+        await pool.query(`UPDATE rsi_collection_prefs SET notice_version = notice_version - 1`);
+        expect(collectedSince(await collection.get('on'))).toBeNull();
+        expect(await signal('on')).toBe(0);
+        await collection.markNoticeSeen('on');
+        const again = await collection.get('on');
+        expect(collectedSince(again)).toEqual(again.noticeSeenAt);
+        expect(again.noticeSeenAt!.getTime()).toBeGreaterThan(seen.noticeSeenAt!.getTime());
+        // 신호의 시각은 이 프로세스가, 본 때는 DB 가 적는다 — 두 시계의 차이만큼 물려 둔다
+        await pool.query(`UPDATE rsi_collection_prefs SET notice_seen_at = notice_seen_at - INTERVAL '5 seconds'`);
+        expect([await signal('on', new Date(Date.now() - 60_000)), await signal('on')]).toEqual([0, 1]);
+
+        await collection.turnOff('off');
+        await collection.markNoticeSeen('off');
+        expect(collectedSince(await collection.get('off'))).toBeNull();
+        expect(await signal('off')).toBe(0);
+    });
+
+    it('고지를 보지 않은 사용자는 관리자와 참여자라도 시험 중인 지침을 받지 않고, 전체에 적용된 것은 받는다', async () => {
+        const [active] = [await guidance(['on'], 'active'), await guidance(['on'], 'canary', 'all'), await guidance(['on'], 'canary', 'opt_in'), await guidance(['on'], 'canary', 'admin')];
+        await pool.query(`INSERT INTO rsi_canary_opt_ins VALUES ('off')`);
+        for (const user of ['off', 'root']) {
+            await unseen(user);
+            expect(await applicable(user)).toEqual([active.id]);
+            await collection.markNoticeSeen(user);
             expect((await applicable(user)).length).toBeGreaterThan(1);
         }
     });

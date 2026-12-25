@@ -42,6 +42,7 @@ import { clearKillSwitchCache } from '../kill-switch';
 import { RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
 import { RsiSuggestionRepository } from '../../data/repositories/rsi-suggestion-repository';
 import { demotePromotion, pausePromotion, remeasureCandidate } from '../promotion';
+import { EVERYONE_SAW_NOTICE } from './helpers/notice-seen';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_admin_${process.pid}`;
@@ -123,6 +124,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
             CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, status TEXT, completed_at TIMESTAMPTZ, create_idempotency_key TEXT)`);
         for (const n of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions']) await mockPool.query(sql(`${n}.sql`));
         await mockPool.query(`BEGIN; ${sql('253_rsi_canary_watch.sql')}; ${sql('254_rsi_collection_prefs.sql')}; ${sql('255_rsi_suggestions.sql')}; COMMIT`);
+        await mockPool.query(EVERYONE_SAW_NOTICE);
     });
     afterAll(async () => {
         await mockPool.end();

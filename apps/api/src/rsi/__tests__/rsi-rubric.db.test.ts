@@ -12,6 +12,7 @@ import { RsiRubricRepository, type RubricRecord } from '../../data/repositories/
 import { toClientEvent } from '../client-evidence';
 import { toEvidenceRow } from '../evidence-ledger';
 import type { EvidenceEvent } from '../evidence-types';
+import { EVERYONE_SAW_NOTICE } from './helpers/notice-seen';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const describeOrSkip = CONN ? describe : describe.skip;
@@ -42,6 +43,7 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         pool = new Pool({ connectionString: CONN, max: 2, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY); INSERT INTO users VALUES ('u1'), ('u2');`);
         for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '254_rsi_collection_prefs.sql']) await pool.query(sql(name));
+        await pool.query(EVERYONE_SAW_NOTICE);
         evidence = new RsiEvidenceRepository(pool);
         rubrics = new RsiRubricRepository(pool);
     });

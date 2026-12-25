@@ -13,6 +13,7 @@ import { evalTaskKey } from '../../config/evaluation-run';
 import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
 import { sweepAgentTaskEvidence } from '../agent-task-evidence';
 import { appendEvidence } from '../evidence-ledger';
+import { EVERYONE_SAW_NOTICE } from './helpers/notice-seen';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const describeOrSkip = CONN ? describe : describe.skip;
@@ -53,6 +54,7 @@ describeOrSkip('증거 원장 (실제 Postgres)', () => {
         for (const name of CITING) await pool.query(readFileSync(resolve(DB_DIR, `${name}.sql`), 'utf8'));
         // 증거를 넣는 문장이 수집을 끈 사용자를 본다
         await pool.query(readFileSync(resolve(DB_DIR, '254_rsi_collection_prefs.sql'), 'utf8'));
+        await pool.query(EVERYONE_SAW_NOTICE);
         repo = new RsiEvidenceRepository(pool);
         applySettingsOverlay({ RSI_ENABLED: 'true' });
     });

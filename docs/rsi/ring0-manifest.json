@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "1dff13eec3008d0c6cef953d9ed979d2923726329363d34600a45f93d3e31706",
+  "ring0Hash": "fbe488ace6ce944cde1d145eca37b9797862ecbb6d7de03c118408f51ae8b61e",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -13,7 +13,7 @@
     },
     "apps/api/src/data/repositories/rsi-collection-repository.ts": {
       "role": "control",
-      "sha256": "27a2d84540f67b7905c9e7795f7cf7262e72a8396af8cdcc5386c7aa950b7919"
+      "sha256": "a36c55b6c5a497ba412e4b35ddaa7cdd19f06a7c6542e5fa0f1bdf3a0f4f8c07"
     },
     "apps/api/src/data/repositories/rsi-editor-repository.ts": {
       "role": "grader",
@@ -45,7 +45,7 @@
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
-      "sha256": "bb7a5df89c8158da1c631f1f2ed07d5803539377092d61d8cd7366d01e4325bd"
+      "sha256": "f761f500acbbd75cf7601d3aaa418642e0e380168cc67c7cf965b44b970d021a"
     },
     "apps/api/src/data/repositories/rsi-suggestion-repository.ts": {
       "role": "gate",
@@ -447,7 +447,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "59843bcffd1b4f484b566262b07fb46155d4a6be721cc22847d1e097009a12c3"
+      "sha256": "80f12eb6e75d61a62678c97b89dabcf377df9925f8447c596779816620500ad3"
     }
   },
   "history": [
@@ -660,6 +660,11 @@
       "date": "2026-12-25",
       "reason": "dev(#2911)와 합친다 — 후보를 돌린 봉인은 본 것으로 치고, 판정할 수 없는 재평가의 만료일을 한 번 미루고 앞에서 잰 짝을 다음 판정에 더하고, 커밋과 다른 파일·바뀐 실행 조건을 막는다(#2903 재검토 9건·#2913 검토 7건, 프로토콜 1.21, 게이트 4판)",
       "ring0Hash": "1dff13eec3008d0c6cef953d9ed979d2923726329363d34600a45f93d3e31706"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "고지를 본 사용자의 신호만, 본 뒤에 난 것부터 모은다. 카나리의 지침과 기준선도 같은 사용자만 본다(마이그레이션 257, 프로토콜 1.22)",
+      "ring0Hash": "fbe488ace6ce944cde1d145eca37b9797862ecbb6d7de03c118408f51ae8b61e"
     }
   ]
 }

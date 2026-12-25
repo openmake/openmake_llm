@@ -44,6 +44,7 @@ jest.mock('../../auth', () => ({
     requireAdmin: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
 
+import { RSI_NOTICE_VERSION } from '../../config/rsi';
 import { applySettingsOverlay } from '../../config/env';
 import { AgentTaskRepository } from '../../data/repositories/agent-task-repository';
 import { RSI_GATE_VERSION } from '../../config/rsi-gate';
@@ -99,6 +100,8 @@ app.use(errorHandler);
         process.env.TASK_SANDBOX_ENABLED = 'false';
         mockPool = new Pool({ connectionString: CONN, max: 8 });
         for (const [id, role] of [[ADMIN, 'admin'], [MEMBER, 'user']]) await mockPool.query(`INSERT INTO users (id, username, password_hash, role) VALUES ($1, $1, 'x', $2)`, [id, role]);
+        // 둘 다 오래전에 고지를 보았다 — 고지를 보지 않은 사용자에게는 카나리의 지침이 실리지 않는다
+        await mockPool.query(`INSERT INTO rsi_collection_prefs SELECT unnest($1::text[]), TRUE, '2000-01-01', '2000-01-01', $2`, [[ADMIN, MEMBER], RSI_NOTICE_VERSION]);
         applySettingsOverlay({ RSI_ENABLED: 'true', RSI_CYCLE_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
     });
     afterAll(async () => {

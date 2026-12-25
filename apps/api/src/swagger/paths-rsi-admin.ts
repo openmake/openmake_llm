@@ -177,6 +177,7 @@ const suggestionOutcome = object({
 });
 
 const config = object({
+    notice_enabled: described(flag, '로그인한 사용자에게 신호 수집의 고지를 띄우는가(RSI_NOTICE_ENABLED) — 고지를 본 사용자의 신호만 모은다'),
     enabled: described(flag, '신호를 모으는가(RSI_ENABLED)'), cycle_enabled: described(flag, '제안을 만드는 사이클이 도는가 — RSI_ENABLED 와 RSI_CYCLE_ENABLED 가 모두 켜져 있어야 true'), injection_enabled: flag, replaces_f2: flag, proposes_skill_revisions: flag, auto_promote: described(flag, '언제나 false'), kill_switch: flag,
     cycle_budget_tokens: count, eval_budget_tokens: object({ agent_task: count, chat: count }), candidate_ttl_days: count,
     evidence_retention_days: count, rubric_draft_retention_days: count, canary_stages: list(oneOf(['admin', 'opt_in', 'all'])),

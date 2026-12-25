@@ -5,9 +5,10 @@
  *   POST /evidence — 증거 묶음(최대 100건) → 202 { accepted, dropped, collecting? }
  *   GET  /guidance?client=&surface=&agent=&model= — { revision, kill_switch, items }. If-None-Match 가 같으면 304
  *   GET  /canary — 시험 중인 지침을 먼저 받아 볼지 → { opted_in, available, blocked_by }. 로그인한 본인만(API 키로는 못 바꾼다)
- *   PUT  /canary { opted_in } — 참여하거나 그만둔다. 지금 참여를 받지 않거나 신호 수집을 껐으면 켤 수 없고(409), 끄기는 언제나 된다
- *   GET  /collection — 개선용 신호를 모으는가 → { collecting, active }. 로그인한 본인만
- *   PUT  /collection { collecting } — 끄면 새 신호를 저장하지 않고 이미 모은 것도 지운다 → { collecting, active, deleted }
+ *   PUT  /canary { opted_in } — 참여하거나 그만둔다. 지금 참여를 받지 않거나, 신호 수집을 껐거나 고지를 보지 않았으면 켤 수 없고(409), 끄기는 언제나 된다
+ *   GET  /collection — 개선용 신호를 모으는가, 고지를 보았는가 → { collecting, active, retention_days, notice, current_notice_version, notice_due }. 로그인한 본인만
+ *   PUT  /collection { collecting } — 끄면 새 신호를 저장하지 않고 이미 모은 것도 지운다 → 위와 같은 것과 deleted
+ *   POST /collection/notice-seen { version } — 그 판의 고지를 보았다고 적는다. 지금 판이 아니면 409. 본 뒤에 난 신호부터 모은다
  *
  * @module routes/rsi.routes
  */
@@ -16,10 +17,10 @@ import { z } from 'zod';
 import { requireAuth } from '../auth';
 import { API_KEY_ACCESS } from '../config/api-key-scopes';
 import { getConfig } from '../config/env';
-import { RSI_EVIDENCE } from '../config/rsi';
+import { RSI_EVIDENCE, RSI_NOTICE_VERSION } from '../config/rsi';
 import { getPool } from '../data/models/unified-database';
 import { RsiCanaryRepository } from '../data/repositories/rsi-canary-repository';
-import { RsiCollectionRepository } from '../data/repositories/rsi-collection-repository';
+import { RsiCollectionRepository, sawNotice } from '../data/repositories/rsi-collection-repository';
 import { requireAuthOrApiKeyScope } from '../middlewares/api-key-auth';
 import { validate, validateQuery } from '../middlewares/validation';
 import { acceptClientEvidence, CLIENT_SURFACES, clientEvidenceSchema, clientName, type ClientEvidenceBatch } from '../rsi/client-evidence';
@@ -45,16 +46,31 @@ const canarySchema = z.strictObject({ opted_in: z.boolean() });
 
 const collectionSchema = z.strictObject({ collecting: z.boolean() });
 
+const noticeSeenSchema = z.strictObject({ version: z.int().positive() });
+
 const CANARY_BLOCKED = {
     not_open: '지금은 참여를 받지 않습니다',
     collection_off: '개선용 신호 수집을 꺼 두어 참여할 수 없습니다 — 시험 중인 지침은 결과를 지켜봐야 합니다',
+    notice_unseen: '신호 수집의 고지를 확인한 뒤에 참여할 수 있습니다',
 } as const;
 
-/** 참여할 수 없는 까닭 — 주입이 꺼져 있거나 참여자 단계가 설정에 없는가, 이 사용자가 신호 수집을 껐는가. 참여할 수 있으면 null */
+/** 참여할 수 없는 까닭 — 주입이 꺼져 있거나 참여자 단계가 설정에 없는가, 이 사용자가 신호 수집을 껐거나 고지를 보지 않았는가. 참여할 수 있으면 null */
 async function canaryBlockedBy(userId: string): Promise<keyof typeof CANARY_BLOCKED | null> {
     const { enabled, injectionEnabled, canaryStages } = getConfig().rsi;
     if (!enabled || !injectionEnabled || !canaryStages.includes('opt_in')) return 'not_open';
-    return (await new RsiCollectionRepository(getPool()).get(userId)).collecting ? null : 'collection_off';
+    const mine = await new RsiCollectionRepository(getPool()).get(userId);
+    if (!mine.collecting) return 'collection_off';
+    return sawNotice(mine) ? null : 'notice_unseen';
+}
+
+/** 이 사용자의 수집 상태 — notice_due 면 화면이 고지를 띄운다 */
+async function collectionState(userId: string) {
+    const { enabled, noticeEnabled, evidenceRetentionDays } = getConfig().rsi;
+    const mine = await new RsiCollectionRepository(getPool()).get(userId);
+    return {
+        collecting: mine.collecting, active: enabled, retention_days: evidenceRetentionDays,
+        notice: { version: mine.noticeVersion, seen_at: mine.noticeSeenAt }, current_notice_version: RSI_NOTICE_VERSION, notice_due: noticeEnabled && !sawNotice(mine),
+    };
 }
 
 const router = Router();
@@ -76,19 +92,29 @@ router.put('/canary', requireAuth, validate(canarySchema), asyncHandler(async (r
 }));
 
 router.get('/collection', requireAuth, asyncHandler(async (req: Request, res: Response) => {
-    const { collecting } = await new RsiCollectionRepository(getPool()).get(requesterId(req));
-    res.json(success({ collecting, active: getConfig().rsi.enabled, retention_days: getConfig().rsi.evidenceRetentionDays }));
+    res.json(success(await collectionState(requesterId(req))));
 }));
 
 // 기능이 꺼져 있어도 바꿀 수 있다 — 켜기 전에 미리 끌 수 있어야 한다
 router.put('/collection', requireAuth, validate(collectionSchema), asyncHandler(async (req: Request, res: Response) => {
     const { collecting } = req.body as z.infer<typeof collectionSchema>;
+    const userId = requesterId(req);
     const preferences = new RsiCollectionRepository(getPool());
-    const deleted = collecting ? 0 : await preferences.turnOff(requesterId(req));
-    if (collecting) await preferences.turnOn(requesterId(req));
+    const deleted = collecting ? 0 : await preferences.turnOff(userId);
+    if (collecting) await preferences.turnOn(userId);
     // 수집을 끄면 카나리의 지침도 받지 않는다
     clearGuidanceCache();
-    res.json(success({ collecting, active: getConfig().rsi.enabled, retention_days: getConfig().rsi.evidenceRetentionDays, deleted }));
+    res.json(success({ ...await collectionState(userId), deleted }));
+}));
+
+// 옛 화면이 제 글을 보이고 새 판을 보았다고 적지 못하게, 본 글의 판을 받는다
+router.post('/collection/notice-seen', requireAuth, validate(noticeSeenSchema), asyncHandler(async (req: Request, res: Response) => {
+    if ((req.body as z.infer<typeof noticeSeenSchema>).version !== RSI_NOTICE_VERSION) throw rsiConflict('notice_outdated', '고지가 새로 바뀌었습니다 — 화면을 새로 고쳐 다시 읽어 주세요');
+    const userId = requesterId(req);
+    await new RsiCollectionRepository(getPool()).markNoticeSeen(userId);
+    // 이제 카나리의 지침을 받을 수 있다
+    clearGuidanceCache();
+    res.json(success(await collectionState(userId)));
 }));
 
 router.use(requireAuthOrApiKeyScope(API_KEY_ACCESS.rsi));
