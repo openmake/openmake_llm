@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import LoginPage from '../../apps/web/app/login/page';
 import RegisterPage from '../../apps/web/app/register/page';
+import { PASSWORD_SYMBOLS } from '../../apps/web/lib/password-rules';
 import SetupPage from '../../apps/web/app/setup/page';
 import { PasswordForm } from '../../apps/web/components/settings/password-form';
 
@@ -184,5 +185,35 @@ test('다섯 언어 모두 — 한국어 아닌 화면에 한국어가 남지 �
       assert.deepEqual(above, []);
       for (const [field, text] of Object.entries(beside)) assert.equal(HANGUL.test(text), locale === 'ko', `${locale} ${field}: ${text}`);
     }
+  }
+});
+
+test('가입: 비밀번호의 규칙을 미리 알리고, 어긋나면 보내지 않고 칸 옆에 알린다', async () => {
+  for (const [locale, said] of [['ko', '비밀번호에 필요한 것: 특수문자.'], ['en', 'The password needs a symbol.'], ['ja', 'パスワードには記号が必要です。'], ['zh', '密码需要特殊字符。'], ['de', 'Das Passwort braucht ein Sonderzeichen.']] as const) {
+    const v: View = await mount(
+      <AppRouterContext.Provider value={router as never}><RegisterPage /></AppRouterContext.Provider>,
+      { 'POST /api/auth/register': () => ok({}) },
+      { locale, messages: messages[locale], url: 'http://localhost/register' },
+    );
+    try {
+      const doc = v.window.document;
+      const field = (type: string) => doc.querySelector<HTMLInputElement>(`input[type="${type}"]`)!;
+      const notes = () => field('password').getAttribute('aria-describedby')!.split(' ').map((id) => doc.getElementById(id)!.textContent!);
+      const sent = () => v.calls.filter((c) => c.path === '/api/auth/register').length;
+      const hint = messages[locale].settings.password.newHint.replace('{symbols}', PASSWORD_SYMBOLS);
+      assert.deepEqual(notes(), [hint]);
+
+      for (const [type, value] of [['text', 'mina'], ['email', 'u@example.com'], ['password', 'Abcdefg1~'], ['date', '2000-01-01']] as const) await v.type(field(type), value);
+      for (const box of doc.querySelectorAll('input[type="checkbox"]')) await v.click(box);
+      await v.click(doc.querySelector('button[type="submit"]')!);
+      await v.until(() => doc.querySelector('[role="alert"]') !== null, '칸 옆의 글');
+      assert.deepEqual([notes(), sent()], [[said, hint], 0], locale);
+
+      await v.type(field('password'), 'Abcdefg1?');
+      assert.deepEqual(notes(), [hint]);
+      await v.click(doc.querySelector('button[type="submit"]')!);
+      await v.until(() => sent() === 1, '규칙에 맞으면 보낸다');
+      assert.deepEqual(v.intlErrors, []);
+    } finally { await v.cleanup(); }
   }
 });

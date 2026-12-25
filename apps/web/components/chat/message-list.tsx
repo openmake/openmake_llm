@@ -19,6 +19,7 @@ import { useAppStore, type PendingApproval, type AgentTaskState } from "@/lib/st
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { failureLabelKey, failureNextKey } from "@/lib/agent-task-failure";
+import { useTaskStepName } from "@/lib/task-step-name";
 import { retryAtOf, useDeniedLabel, useRetryNow } from "@/lib/tool-denial-labels";
 import { orchestratorFailureMessage, formatElapsed, hasRunningTask, showOrchestratorBanner } from "@/lib/orchestrator-task-display";
 import { QUEUE_POSITION_POLL_MS, FAILURE_REASON_MAX_CHARS } from "@/lib/constants/ui-limits";
@@ -552,6 +553,7 @@ function AgentTaskCard({ task, approvals, taskId }: { task: AgentTaskState; appr
   const errorText = useErrorText();
   const ta = useTranslations("agentTasks");
   const deniedLabel = useDeniedLabel();
+  const stepName = useTaskStepName();
   // 서킷 차단의 남은 시간 기준 — 서버가 그 진행 알림을 낸 시각(lastStep.at)
   const lastDenial = task.lastStep?.denial;
   const lastSince = task.lastStep?.at;
@@ -595,7 +597,7 @@ function AgentTaskCard({ task, approvals, taskId }: { task: AgentTaskState; appr
           <p className="truncate font-mono text-[11px] text-faint">
             {task.lastStep.toolName
               ? <><Wrench className="mr-1 inline h-3 w-3 align-[-1px]" />{task.lastStep.toolName}</>
-              : <><Pencil className="mr-1 inline h-3 w-3 align-[-1px]" />{task.lastStep.stepType}</>}
+              : <><Pencil className="mr-1 inline h-3 w-3 align-[-1px]" />{stepName(task.lastStep.stepType)}</>}
             {/* 실행하지 않은 호출 — 서버가 실은 거절 표지만 본다(작업 화면 스텝 줄과 같은 문구). 없으면 종전 그대로 */}
             {task.lastStep.denial && <span className="text-warn" data-step-denied=""> · {deniedLabel(task.lastStep.denial, { since: lastSince, now: retryNow })}</span>}
             {task.lastStep.preview ? ` · ${task.lastStep.preview.slice(0, 80)}` : ""}

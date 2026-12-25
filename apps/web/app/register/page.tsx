@@ -8,6 +8,7 @@ import { ArrowRight, LoaderCircle } from "lucide-react";
 import { ApiClient } from "@/lib/api-client";
 import { gaEvent, GA_EVENTS } from "@/lib/analytics";
 import { fieldChange, NO_FORM_ERRORS, useFormErrors, type FormErrors, type FormShape } from "@/lib/form-errors";
+import { usePasswordRules } from "@/lib/password-rules";
 import { AuthField } from "@/components/auth/auth-field";
 import { Button } from "@/components/ui/primitives";
 
@@ -20,6 +21,7 @@ const FORM: FormShape<Field> = {
 export default function RegisterPage() {
   const t = useTranslations("auth.register");
   const formErrors = useFormErrors(FORM);
+  const passwordRules = usePasswordRules();
   const router = useRouter();
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
@@ -34,6 +36,11 @@ export default function RegisterPage() {
   const submit = async () => {
     if (!agreedToTerms || !agreedToPrivacy) {
       setErrors({ banner: t("agreementRequired"), fields: {} });
+      return;
+    }
+    const problem = passwordRules.problem(password);
+    if (problem) {
+      setErrors({ banner: null, fields: { password: problem } });
       return;
     }
     setLoading(true);
@@ -103,6 +110,7 @@ export default function RegisterPage() {
 
           <AuthField
             label={t("passwordLabel")}
+            hint={passwordRules.hint}
             error={errors.fields.password}
             className="mt-4"
             type="password"

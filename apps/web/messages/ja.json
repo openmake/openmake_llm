@@ -1265,6 +1265,10 @@
     "outputsLabel": "成果物 {count}件",
     "noSteps": "ステップ記録がありません。",
     "stepsLabel": "実行ステップ ({count})",
+    "stepNames": {
+      "deliver_first": "成果物を先に作成",
+      "final_turn": "仕上げ"
+    },
     "reject": "却下",
     "approve": "承認",
     "question": "エージェントからの質問",
