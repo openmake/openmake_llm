@@ -18,6 +18,11 @@ export const MODEL_PROBE = {
      * 8 은 실측(B.AI·NVIDIA·hasa) 전부 200 이고 비용 차이는 무시할 수준.
      */
     MAX_TOKENS: 8,
+    /**
+     * 임베딩 모델이 프로브의 기한 안에 답하지 않을 때 더 기다려 보는 시간(ms). 게이트웨이는 멈춘 주 서버를 45초 기다린 뒤 예비를 부른다
+     * (scripts/vllm/litellm.config.yaml 의 timeout) — 그보다 길어야 예비로 되는 모델을 못 쓴다고 하지 않는다.
+     */
+    EMBED_STANDBY_TIMEOUT_MS: 60_000,
 } as const;
 
 export const FALLBACK_CAPABILITIES: ModelCapabilities = {

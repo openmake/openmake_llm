@@ -10,6 +10,10 @@ const mockConfig = { llmBaseUrl: 'http://127.0.0.1:13401/', llmApiKey: 'master',
 
 jest.mock('../../config', () => ({ ...jest.requireActual('../../config'), getConfig: () => mockConfig }));
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({}) }));
+jest.mock('../../config/local-models', () => ({
+    ...jest.requireActual('../../config/local-models'),
+    findLocalModel: (id: string) => (id.startsWith('fixture-embed') ? { id, role: 'embedding' } : undefined),
+}));
 jest.mock('../capability-catalog', () => ({ buildCapabilityCatalog: async () => ({ entries: [] }) }));
 jest.mock('../model-role-resolver', () => ({
     resolveRoleClientForUser: async () => ({ fullId: 'local-llm:fixture-chat', source: 'default' }),

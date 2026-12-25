@@ -19,7 +19,7 @@ import { asyncHandler } from '../utils/error-handler';
 import { createLogger } from '../utils/logger';
 import { getModelForRole } from '../config/model-roles';
 import { resolveLocalCapabilities } from '../config/model-defaults';
-import { getLocalModels, findLocalModel, type LocalModelRole } from '../config/local-models';
+import { getLocalModels, findLocalModel, LOCAL_MODEL_ROLES, type LocalModelRole } from '../config/local-models';
 import { localModelUnavailableCode, type LocalModelUnavailableCode } from '../config/local-model-unavailable';
 import { requireAuth, requireAdmin, optionalAuth } from '../auth';
 import { getModelHealthMonitor } from '../services/model-health-monitor';
@@ -117,7 +117,8 @@ router.get('/models', optionalAuth, asyncHandler(async (req: Request, res: Respo
             modelId: buildFullModelId('local-llm', m.id),
             description: `${m.description}${ctxNote}`,
             provider: 'local-llm',
-            kind: m.role,
+            // LLM_LOCAL_MODELS_JSON 의 role 은 아무 글이나 될 수 있다 — 계약에 없는 값이면 싣지 않는다(iOS 는 목록 전체를 읽지 못한다)
+            ...(LOCAL_MODEL_ROLES.includes(m.role) ? { kind: m.role } : {}),
             capabilities: {
                 executionStrategy: 'single',
                 thinking: caps.thinking ? 'medium' : 'off',
