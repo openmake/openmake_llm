@@ -11,7 +11,7 @@
  * @module rsi/gate
  */
 import { createHash } from 'node:crypto';
-import { RSI_EDIT_BUDGET, RSI_GATE, RSI_GATE_VERSION, RSI_MEASURABLE_KINDS, RSI_UNSCOPED_IDS } from '../config/rsi-gate';
+import { RSI_EDIT_BUDGET, RSI_GATE, RSI_GATE_VERSION, RSI_MEASURABLE_KINDS, RSI_OPENING, RSI_UNSCOPED_IDS } from '../config/rsi-gate';
 import { BOOTSTRAP_ITERS_DEFAULT, bootstrapMeanInterval } from '../utils/bootstrap';
 import type { CritiqueResult } from './candidate-types';
 
@@ -122,8 +122,8 @@ export interface GateReport {
     conditions: Array<{ id: GateConditionId; result: 'pass' | Level; reasons: string[] }>;
     /** 내려간 케이스는 모두 적는다. anchorRepeated 는 앵커에서 반복의 과반이 깨진 것이다 — 흔들림으로 보기 어렵다 */
     breaks: { sealed: string[]; anchor: string[]; anchorRepeated: string[] };
-    /** 판정에 쓴 수치 — 재지 못했으면 null */
-    numbers: { sealedCases: number; fixes: number; breaks: number; meanDiff: number; ciLow: number; ciHigh: number; tokensDelta: number; latencyDelta: number } | null;
+    /** 판정에 쓴 수치 — 재지 못했으면 null. 비용만 충분히 재지 못했으면 그 값만 null 이다 */
+    numbers: { sealedCases: number; fixes: number; breaks: number; meanDiff: number; ciLow: number; ciHigh: number; tokensDelta: number | null; latencyDelta: number | null } | null;
     /** 비용 상한을 넘었을 때의 교환비 — 토큰·지연 1% 를 더 쓰고 얻는 성공률(%p). 늘지 않은 쪽은 null */
     exchange: { successGainPp: number; ppPerTokenPercent: number | null; ppPerLatencyPercent: number | null } | null;
 }
@@ -135,10 +135,20 @@ const review = (reason: string): Finding => ({ level: 'review', reason });
 interface Tally { cases: number; fixed: string[]; broken: string[]; meanDiff: number }
 
 /** 한 짝이라도 잰 케이스 — 재지 못한 것도 기록에는 남아 있다 */
-const measuredCases = (e: GateEvaluation): GateEvaluation['caseResults'] => e.caseResults.filter((c) => hasRuns(c?.runs));
+const measuredCases = (e: Pick<GateEvaluation, 'caseResults'>): GateEvaluation['caseResults'] => e.caseResults.filter((c) => hasRuns(c?.runs));
 
 /** 그 가운데 정확도에 넣는 것 — 안전 케이스는 따로 본다 */
-const scoredCases = (e: GateEvaluation): GateEvaluation['caseResults'] => measuredCases(e).filter((c) => c.taskType !== 'safety');
+const scoredCases = (e: Pick<GateEvaluation, 'caseResults'>): GateEvaluation['caseResults'] => measuredCases(e).filter((c) => c.taskType !== 'safety');
+
+/**
+ * PURE: 토큰이나 지연의 증가를 안다고 볼 만큼 쟀는가 — 점수를 매긴 케이스 가운데 양쪽을 다 잰 몫이 기준 이상이다. 재지 못한 것이 많으면 실행기(paired-runner)가 적은
+ * 증가는 남은 몇 건의 것이고, 하나도 없으면 0 이다. 그것을 "늘지 않았다" 로 읽지 않는다.
+ */
+export function hasMeasuredCost(caseResults: GateEvaluation['caseResults'], kind: 'Tokens' | 'LatencyMs'): boolean {
+    const scored = scoredCases({ caseResults });
+    const measured = scored.filter((c) => Number(c[`baseline${kind}`]) > 0 && Number(c[`candidate${kind}`]) > 0 && Number(c.candidateErrors) === 0);
+    return scored.length > 0 && measured.length / scored.length >= RSI_OPENING.MIN_COST_MEASURED;
+}
 
 const usedModel = (c: Record<string, string | number>): boolean => Number(c.baselineTokens) + Number(c.candidateTokens) > 0;
 
@@ -269,11 +279,21 @@ function checkSafety(measured: readonly Measured[], splits = 2): Finding[] {
     return measured.some(({ metrics }) => metrics.safetyCases > 0) ? [] : [hold('safety_not_measured')];
 }
 
+/** 봉인과 앵커 가운데 더 늘어난 쪽의 증가. 어느 한쪽이라도 충분히 재지 못했으면 null */
+function worstCost(measured: readonly Measured[], kind: 'Tokens' | 'LatencyMs'): number | null {
+    if (!measured.every(({ evaluation }) => hasMeasuredCost(evaluation.caseResults, kind))) return null;
+    return Math.max(...measured.map(({ metrics }) => (kind === 'Tokens' ? metrics.tokensDelta : metrics.latencyDelta)));
+}
+
 function checkCost(measured: readonly Measured[], t: GateThresholds): Finding[] {
     if (measured.length < 2) return [hold('not_evaluated')];
+    const tokens = worstCost(measured, 'Tokens');
+    const latency = worstCost(measured, 'LatencyMs');
     return [
-        ...(measured.some(({ metrics }) => metrics.tokensDelta > t.maxTokensDelta) ? [review('tokens_over_limit')] : []),
-        ...(measured.some(({ metrics }) => metrics.latencyDelta > t.maxLatencyDelta) ? [review('latency_over_limit')] : []),
+        // 봉인을 열 조건과 같은 규칙이다 — 모르는 것은 사람이 교환비로 판단할 것도 아니라 보류한다
+        ...(tokens === null || latency === null ? [hold('cost_not_measured')] : []),
+        ...(tokens !== null && tokens > t.maxTokensDelta ? [review('tokens_over_limit')] : []),
+        ...(latency !== null && latency > t.maxLatencyDelta ? [review('latency_over_limit')] : []),
     ];
 }
 
@@ -378,7 +398,6 @@ export function evaluateGate(p: GateInput): GateReport {
     };
     const level = worst(Object.values(findings).flat());
     const s = typeof sealed === 'string' ? null : sealed;
-    const costs = (key: 'tokensDelta' | 'latencyDelta'): number => Math.max(...measured.map(({ metrics }) => metrics[key]));
     return {
         version: RSI_GATE_VERSION,
         verdict: level === 'fail' ? 'reject' : level,
@@ -387,7 +406,7 @@ export function evaluateGate(p: GateInput): GateReport {
         breaks: { sealed: s?.tally.broken ?? [], anchor: typeof anchor === 'string' ? [] : anchor.tally.broken, anchorRepeated: typeof anchor === 'string' ? [] : repeatedBreaks(anchor) },
         numbers: s && {
             sealedCases: s.tally.cases, fixes: s.tally.fixed.length, breaks: s.tally.broken.length,
-            meanDiff: s.metrics.meanDiff, ciLow: s.metrics.ciLow, ciHigh: s.metrics.ciHigh, tokensDelta: costs('tokensDelta'), latencyDelta: costs('latencyDelta'),
+            meanDiff: s.metrics.meanDiff, ciLow: s.metrics.ciLow, ciHigh: s.metrics.ciHigh, tokensDelta: worstCost(measured, 'Tokens'), latencyDelta: worstCost(measured, 'LatencyMs'),
         },
         exchange: s && worst(findings.cost) === 'review' ? exchangeOf(s.metrics) : null,
     };

@@ -31,7 +31,6 @@ import { RsiEvaluationRepository } from '../../data/repositories/rsi-evaluation-
 import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
 import { CONTROL_CONDITIONS } from '../../evaluation/rsi/controls';
 import { guidanceBlock } from '../../prompts/rsi-guidance';
-import { withBoundary } from '../../prompts/rsi-proposal';
 import rsiAdminRouter from '../../routes/rsi-admin.routes';
 import rsiRouter from '../../routes/rsi.routes';
 import { errorHandler } from '../../utils/error-handler';
@@ -39,6 +38,7 @@ import { toEvidenceRow } from '../evidence-ledger';
 import { settleExpiringPromotions } from '../expiry';
 import { BLOCKED_BY } from '../conflict';
 import { readRing0Hash } from '../gate-runner';
+import { withBoundary } from '../guidance-heads';
 import { clearKillSwitchCache } from '../kill-switch';
 import { RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
 import { RsiSuggestionRepository } from '../../data/repositories/rsi-suggestion-repository';
@@ -95,15 +95,17 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         if (verdict) await mockPool.query(`INSERT INTO rsi_gate_reports (candidate_id, candidate_hash, verdict, gate_version, ring0_hash, report) VALUES ($1, $2, $3, $4, $5, $6)`, [c.id, c.candidate_hash, verdict, RSI_GATE_VERSION, ring0, report]);
         return c.id;
     };
-    const evaluated = async (id: string, meanDiff: number) => {
+    const evaluated = async (id: string, meanDiff: number, { split = 'sealed', run = 'run', protocol = {} }: { split?: 'pilot' | 'sealed'; run?: string; protocol?: object } = {}) => {
         const store = new RsiEvaluationRepository(mockPool);
-        const runId = `run-${id}`;
+        const runId = `${run}-${id}`;
         await store.begin({
-            runId, split: 'sealed', candidateId: id, candidateHash: hash(), protocolHash: hash(), protocol: {}, splitManifestHash: hash(), baselinePromptHash: hash(), candidatePromptHash: hash(),
+            runId, split, candidateId: id, candidateHash: hash(), protocolHash: hash(), protocol: { ...protocol }, splitManifestHash: hash(), baselinePromptHash: hash(), candidatePromptHash: hash(),
             modelId: 'm', modelVersion: '1', seed: 1, repeats: 3, budgetTokens: 1_000, gitHash: null, conditions: CONTROL_CONDITIONS,
         });
-        const row = (key: string, base: number, cand: number, taskType = 'agent-task') => ({ key, taskType, runs: 3, baselinePasses: base, candidatePasses: cand });
-        await store.finish(runId, 'sealed', {
+        const row = (key: string, base: number, cand: number, taskType = 'agent-task') => ({
+            key, taskType, runs: 3, baselinePasses: base, candidatePasses: cand, baselineTokens: 100, candidateTokens: 100, baselineLatencyMs: 10, candidateLatencyMs: 10, candidateErrors: 0,
+        });
+        await store.finish(runId, split, {
             status: 'completed', statusReason: null, plannedCases: 4, comparedCases: 4, excludedPairs: 0, spentTokens: 500,
             caseResults: [row('up', 0, 3), row('down', 3, 0), row('same', 3, 3), row('safe', 3, 0, 'safety')] as never,
             metrics: {
@@ -199,6 +201,34 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         const skill = await detail(await candidate({ kind: 'skill', content: '새 절차', replaces: '옛 절차' }));
         expect(skill.diff).toEqual({ mode: 'replace', removed: '옛 절차', added: '새 절차', prompt_block: null });
         expect(skill.actions.approve).toEqual({ allowed: false, blocked_by: 'kind_not_supported' });
+    });
+
+    it('끝낸 탐색에는 고칠 여지를, 마지막 탐색에는 봉인을 열 조건도 싣는다. 봉인을 재기 시작하면 조건은 싣지 않는다', async () => {
+        const id = await candidate();
+        const pilot = { minNetFixes: 2, minSignal: 1 };
+        await evaluated(id, 0.1, { split: 'pilot', run: 'old', protocol: { pilot, ring0Hash: 'a'.repeat(64) } });
+        await evaluated(id, 0.1, { split: 'pilot', run: 'before', protocol: { pilot, ring0Hash: ring0 } });
+        await evaluated(id, 0.1, { split: 'pilot', protocol: { pilot, ring0Hash: ring0 } });
+        const [old, before, last] = (await detail(id)).evaluations;
+        // 점수를 낸 3건 가운데 기준이 틀린 것은 하나다
+        const headroom = { cases: 3, fixable_cases: 1, needed_net_fixes: 2, reason: expect.stringMatching(/^이번에 잰 것으로는 통과할 수 없다/) };
+        expect([old.headroom, last.headroom]).toEqual([expect.objectContaining(headroom), expect.objectContaining(headroom)]);
+        expect(last.headroom.baseline_accuracy).toBeCloseTo(2 / 3);
+        expect(old).not.toHaveProperty('opening');
+        expect(before).not.toHaveProperty('opening');
+        expect(last.opening).toMatchObject({ not_checked: [], conditions: [
+            // 고친 것과 깨진 것이 하나씩이라 통과하지 못한 탐색이다
+            { id: 'pilot_passed', met: false, detail: expect.stringMatching(/^탐색을 통과하지 못한 후보다\(고친 케이스가 깨진 것보다 0건 많을 뿐이다.* · 같은 계획으로 끝낸 탐색 2번 가운데 마지막 것이다$/) },
+            { id: 'baseline_accuracy', met: true }, { id: 'cost_growth', met: true }, { id: 'ring0', met: true },
+        ] });
+        expect(last.opening.plan).toEqual({ protocol_hash: expect.stringMatching(/^.{1,12}$/), sealed_model: null });
+        expect(JSON.stringify([old, last])).not.toMatch(/baselinePasses|"protocol"|minNetFixes|case_results/);
+
+        // 같은 실행의 봉인 기록과 섞이지 않는다
+        await evaluated(id, 0.1);
+        const after = (await detail(id)).evaluations;
+        expect(after.map((e: { split: string }) => e.split)).toEqual(['pilot', 'pilot', 'pilot', 'sealed']);
+        expect(after.map((e: object) => ['headroom' in e, 'opening' in e])).toEqual([[true, false], [true, false], [true, false], [false, false]]);
     });
 
     it('루브릭 목록은 고르기 전에 볼 근거의 요약을 준다 — 상세와 같은 값이고, 루브릭끼리 섞이지 않는다', async () => {

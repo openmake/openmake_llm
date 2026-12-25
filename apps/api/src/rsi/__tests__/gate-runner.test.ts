@@ -5,10 +5,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Pool } from 'pg';
-import { withBoundary } from '../../prompts/rsi-proposal';
 import type { GateReport } from '../gate';
 import * as gate from '../gate';
 import { judgeCandidate, readRing0Hash } from '../gate-runner';
+import { withBoundary } from '../guidance-heads';
 
 const candidate = {
     id: '7', rubricId: '3', candidateHash: 'h'.repeat(64), kind: 'prompt', surface: 'chat', scopeType: 'agent', scopeId: 'writer', replaces: '',
