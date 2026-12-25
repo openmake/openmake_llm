@@ -72,6 +72,12 @@ describe('selectLocalEntriesFromModelInfo', () => {
         expect(out.map((m) => m.id)).toEqual(['chat-default']);
     });
 
+    it('이름이 같고 주소가 다른 배포(주·예비)는 하나로 싣고, 별칭은 합친다', () => {
+        const at = (model_name: string, api_base: string) => ({ model_name, litellm_params: { model: 'openai/bge-m3', api_base }, model_info: { mode: 'embedding' } });
+        const out = selectLocalEntriesFromModelInfo([at('bge-m3', 'http://main/v1'), at('bge-m3', 'http://standby/v1'), at('old-embed', 'http://standby/v1')]);
+        expect(out.map((m) => [m.id, m.role, m.aliases])).toEqual([['bge-m3', 'embedding', ['old-embed']]]);
+    });
+
     it('mode 가 비어 있어도 id 패턴으로 embedding/capability/chat 을 가른다', () => {
         const out = selectLocalEntriesFromModelInfo([
             { model_name: 'nomic-embed-text', litellm_params: { model: 'openai/nomic-embed-text', api_base: QWEN_BASE } },
