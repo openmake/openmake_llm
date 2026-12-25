@@ -4,6 +4,7 @@
  * @module rsi/candidate-types
  */
 import { createHash } from 'node:crypto';
+import { withoutToolName } from '../prompts/rsi-proposal';
 import type { EvidenceScopeType, EvidenceSurface } from './evidence-types';
 
 export const CANDIDATE_KINDS = ['prompt', 'skill', 'procedural', 'tool_guide', 'code_patch'] as const;
@@ -58,8 +59,9 @@ export function evaluationInput(c: Pick<CandidateRecord, 'rubricId' | 'parentVer
 /** 글을 견줄 때의 모양 — 띄어쓰기·문장부호·대소문자만 다른 글은 같은 글이다 */
 export const normalizeText = (text: string): string => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
-/** PURE: 같은 범위의 같은 제안이면 같은 값 */
+/** PURE: 같은 범위의 같은 제안이면 같은 값. 도구 안내의 이름은 target 으로 견준다 — 글에 이름을 붙이기 전에 물린 것과도 같은 값이다 */
 export function candidateHash(c: CandidateContent): string {
-    const identity = [c.kind, c.surface, c.scopeType, c.scopeId, c.target ?? '', normalizeText(c.replaces), normalizeText(c.content)];
+    const content = c.kind === 'tool_guide' ? withoutToolName(c.content) : c.content;
+    const identity = [c.kind, c.surface, c.scopeType, c.scopeId, c.target ?? '', normalizeText(c.replaces), normalizeText(content)];
     return createHash('sha256').update(JSON.stringify(identity)).digest('hex');
 }

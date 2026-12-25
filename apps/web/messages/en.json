@@ -4650,7 +4650,7 @@
         "model": "Model name. Applies only when this model answers."
       },
       "target": "Tool name",
-      "targetHint": "Enter the exact name of the one tool this is about.",
+      "targetHint": "Enter the exact name of the one tool this is about. It is added at the start of the guidance and counts toward the length limit.",
       "text": "Guidance",
       "textLimit": "Up to {chars} characters and {lines} lines, including the “When it doesn’t apply” line below.",
       "byteLimit": "This surface accepts at most {bytes} bytes.",
