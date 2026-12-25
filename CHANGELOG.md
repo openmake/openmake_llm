@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.220.0](https://github.com/openmake/openmake_llm/compare/v1.219.0...v1.220.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **rsi:** 고지를 본 사용자의 신호만 모은다 ([ea0eb8e](https://github.com/openmake/openmake_llm/commit/ea0eb8e014b6b520cf119d5dc8d9843f9032dba9))
+* **web:** 신호 수집의 고지를 앱 안에서 한 번 보여 준다 ([dd5700c](https://github.com/openmake/openmake_llm/commit/dd5700c3f097868ae788938dc6acc8b53fef7633))
+* **web:** 자기 개선 화면이 실리지 않는 지침과 올리지 못한 제안을 알린다 ([1edeffc](https://github.com/openmake/openmake_llm/commit/1edeffc2df9d043bd612bc684b102c5e3eb11226))
+
+
+### 🐛 버그 수정
+
+* **rsi:** 고지를 확인한 사용자의 전체 수에서 서버 내부 계정을 뺀다 ([4eaa0c4](https://github.com/openmake/openmake_llm/commit/4eaa0c44631008359d2521a2e9aba4082c775eaa))
+* **rsi:** 사용자를 모르는 신호를 모으지 않고, 고지를 본 뒤에 시작한 일만 모은다 ([257131e](https://github.com/openmake/openmake_llm/commit/257131efb21fdba36037ddc6020327f8e6a66114))
+* **rsi:** 시작한 때를 믿을 수 없는 신호와 남의 답에 누른 반응을 버린다 ([a8966fb](https://github.com/openmake/openmake_llm/commit/a8966fb7a388aeaecbe28cca963587b8350fb68f))
+* **web:** 강등 제안의 기간을 서버가 준 일수로 적는다 ([ec29eb2](https://github.com/openmake/openmake_llm/commit/ec29eb29abccc9f1d0731a3352ff118820a1d8a3))
+* **web:** 고지가 꺼져 있으면 설정에서 읽기만 하게 연다 ([0785641](https://github.com/openmake/openmake_llm/commit/07856413137c38e89d0525ca282f7c61f2563703))
+* **web:** 고지가 입력 중인 초점을 빼앗지 않고, 모으는 것을 빠짐없이 적는다 ([ebe2c29](https://github.com/openmake/openmake_llm/commit/ebe2c2992be8eca6ef0acd12cb6a9b78c8d2893d))
+
 ## [1.219.0](https://github.com/openmake/openmake_llm/compare/v1.218.0...v1.219.0) (2026-12-25)
 
 
