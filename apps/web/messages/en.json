@@ -243,10 +243,9 @@
     "password": {
       "current": "Current password",
       "new": "New password",
-      "newHint": "8 characters or more, with at least one uppercase letter, lowercase letter, number, and symbol",
+      "newHint": "8 characters or more, with at least one uppercase letter (A–Z), lowercase letter (a–z), number, and symbol. These count as symbols: {symbols}",
       "confirm": "Confirm new password",
       "mismatch": "The new passwords do not match.",
-      "tooShort": "The new password must be at least 8 characters.",
       "changed": "Password changed.",
       "changeFailed": "Failed to change password.",
       "verifyHint": "We can't confirm a usable password for this account. You may have signed up with a social account, or your old password was removed as a security measure. Confirm with social sign-in to set a new password.",
