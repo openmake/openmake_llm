@@ -5524,12 +5524,56 @@
       "DRAFT_LIMIT_EXCEEDED": "Zu viele Entwürfe warten auf Prüfung. Genehmigen oder löschen Sie einige und versuchen Sie es dann erneut.",
       "LLM_PARSE_FAIL": "Die Antwort des Modells konnte nicht gelesen werden. Versuchen Sie es erneut.",
       "REQUEST_FAILED": "Der Server konnte die Anfrage nicht verarbeiten ({status}). Versuchen Sie es gleich noch einmal.",
-      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {Das gewählte Modell ist für {kind} gedacht. }}{accepts, select, none {Diese Art von Modell passt nicht zu diesem Slot.} other {Dieser Slot akzeptiert nur Modelle für {accepts}.}} Wählen Sie ein anderes aus der Liste."
+      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {Das gewählte Modell ist für {kind} gedacht. }}{accepts, select, none {Diese Art von Modell passt nicht zu diesem Slot.} other {Dieser Slot akzeptiert nur Modelle für {accepts}.}} Wählen Sie ein anderes aus der Liste.",
+      "EMAIL_PASSWORD_REQUIRED": "Geben Sie Ihre E-Mail-Adresse und Ihr Passwort ein.",
+      "EMAIL_INVALID": "Geben Sie eine gültige E-Mail-Adresse ein.",
+      "EMAIL_ALREADY_REGISTERED": "Für diese E-Mail-Adresse gibt es bereits ein Konto. Melden Sie sich an oder verwenden Sie eine andere Adresse.",
+      "PASSWORD_POLICY": "{rules, select, none {Das Passwort erfüllt die Anforderungen nicht.} other {Das Passwort braucht {rules}.}}",
+      "GUARDIAN_EMAIL_REQUIRED": "{minAge, plural, =0 {Für die Registrierung ist die E-Mail-Adresse eines Erziehungsberechtigten nötig.} other {Wenn Sie unter # Jahre alt sind, ist für die Registrierung die E-Mail-Adresse eines Erziehungsberechtigten nötig.}}",
+      "REGISTRATION_FAILED": "Das Konto konnte nicht erstellt werden. Versuchen Sie es noch einmal.",
+      "INVALID_CREDENTIALS": "E-Mail-Adresse oder Passwort ist falsch.",
+      "PASSWORDS_REQUIRED": "Geben Sie das aktuelle und das neue Passwort ein.",
+      "CURRENT_PASSWORD_INCORRECT": "Das aktuelle Passwort ist falsch.",
+      "AUTH_REQUIRED": "Sie müssen sich anmelden.",
+      "ACCESS_DENIED": "Sie haben keine Berechtigung.",
+      "INVALID_FIELDS": "{fields, select, none {Einige Ihrer Angaben sind ungültig.} other {Prüfen Sie diese Angaben: {fields}.}}",
+      "APPROVAL_NOT_FOUND": "Es wartet keine Genehmigungsanfrage. Sie wurde vielleicht schon beantwortet oder ist abgelaufen.",
+      "ORGANIZATION_NOT_FOUND": "Die Organisation wurde nicht gefunden.",
+      "TASK_ALREADY_RUNNING": "Diese Aufgabe läuft bereits oder wartet, bis sie an der Reihe ist oder genehmigt wird.",
+      "TASK_INSTRUCTIONS_FULL": "Es warten zu viele Anweisungen. Senden Sie weitere, sobald sie übernommen wurden.",
+      "RESEARCH_SESSION_NOT_FOUND": "Die Recherche wurde nicht gefunden.",
+      "RESEARCH_ALREADY_RUNNING": "Diese Recherche läuft bereits.",
+      "TOO_MANY_REQUESTS": "Es gab in kurzer Zeit zu viele Anfragen.",
+      "DAILY_CHAT_LIMIT": "{limit, plural, =0 {Sie haben Ihre Chats für heute aufgebraucht.} one {Sie haben Ihren # Chat für heute aufgebraucht.} other {Sie haben Ihre # Chats für heute aufgebraucht.}}",
+      "SKILL_MONTHLY_LIMIT": "Sie haben das Limit für neue Skills in diesem Monat erreicht.",
+      "QUOTA_EXCEEDED": "{quota, select, hourly {Das Token-Limit für diese Stunde ist} weekly {Das Token-Limit für diese Woche ist} both {Ihre Token-Limits für Stunde und Woche sind} org_monthly {Das Token-Budget Ihrer Organisation für diesen Monat ist} cost_monthly {Ihr Kostenbudget für diesen Monat ist} org_cost_monthly {Das Kostenbudget Ihrer Organisation für diesen Monat ist} other {Ihr Nutzungslimit ist}} aufgebraucht.",
+      "API_KEY_LIMIT": "Sie haben die Höchstzahl an API-Schlüsseln erreicht. Löschen Sie einen, den Sie nicht verwenden, und versuchen Sie es noch einmal.",
+      "LIVE_VIEW_LIMIT": "Es sind zu viele Live-Ansichten geöffnet. Schließen Sie ein anderes Fenster und versuchen Sie es noch einmal."
     },
     "modelKinds": {
       "chat": "Chat",
       "embedding": "Embeddings",
       "capability": "einzelne Funktionen"
+    },
+    "withWait": "{message} (Wartezeit bis zum nächsten Versuch: etwa {wait})",
+    "invalidValue": "{field}{issue, select, too_small { (mindestens {minimum})} too_big { (höchstens {maximum})} other {}}",
+    "passwordRules": {
+      "length": "{minLength, plural, =0 {mehr Zeichen} other {mindestens # Zeichen}}",
+      "uppercase": "einen Großbuchstaben",
+      "lowercase": "einen Kleinbuchstaben",
+      "digit": "eine Ziffer",
+      "special": "ein Sonderzeichen"
+    },
+    "field": {
+      "required": "Füllen Sie dieses Feld aus.",
+      "tooShort": "Geben Sie mindestens {minimum} Zeichen ein.",
+      "tooLong": "Geben Sie höchstens {maximum} Zeichen ein.",
+      "format": {
+        "text": "Dieser Wert ist nicht möglich. Geben Sie etwas anderes ein.",
+        "email": "Geben Sie eine gültige E-Mail-Adresse ein.",
+        "date": "Wählen Sie das Datum noch einmal aus.",
+        "password": "Verwenden Sie mindestens einen Großbuchstaben, eine Ziffer und ein Sonderzeichen."
+      }
     }
   },
   "providerNames": {

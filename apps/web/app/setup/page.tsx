@@ -6,7 +6,8 @@ import { useTranslations } from "next-intl";
 import { ArrowRight, LoaderCircle, CheckCircle2 } from "lucide-react";
 import Image from "next/image";
 import { ApiClient } from "@/lib/api-client";
-import { useErrorText } from "@/lib/error-text";
+import { NO_FORM_ERRORS, useFormErrors, type FormErrors, type FormShape } from "@/lib/form-errors";
+import { AuthField } from "@/components/auth/auth-field";
 import { Button } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
 
@@ -15,8 +16,8 @@ interface SetupStatus {
   defaults?: { llmBaseUrl: string };
 }
 
-const inputCls =
-  "mt-1.5 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg outline-none transition placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-[var(--accent-ring)]";
+type Field = "adminEmail" | "adminPassword" | "llmBaseUrl" | "llmApiKey";
+const FORM: FormShape<Field> = { fields: { adminEmail: "email", adminPassword: "password", llmBaseUrl: "text", llmApiKey: "text" } };
 
 /**
  * 첫 실행 셋업 마법사 — admin 0명일 때만 유효한 일회성 페이지.
@@ -24,7 +25,7 @@ const inputCls =
  */
 export default function SetupPage() {
   const t = useTranslations("setup");
-  const errorText = useErrorText();
+  const formErrors = useFormErrors(FORM);
   const router = useRouter();
   const [checking, setChecking] = useState(true);
   const [email, setEmail] = useState("");
@@ -33,7 +34,7 @@ export default function SetupPage() {
   const [llmBaseUrl, setLlmBaseUrl] = useState("");
   const [llmApiKey, setLlmApiKey] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<FormErrors<Field>>(NO_FORM_ERRORS);
   const [done, setDone] = useState(false);
 
   useEffect(() => {
@@ -55,11 +56,11 @@ export default function SetupPage() {
 
   const submit = async () => {
     if (password !== passwordConfirm) {
-      setError(t("passwordMismatch"));
+      setErrors({ banner: t("passwordMismatch"), fields: {} });
       return;
     }
     setLoading(true);
-    setError(null);
+    setErrors(NO_FORM_ERRORS);
     try {
       await ApiClient.post("/api/setup", {
         adminEmail: email,
@@ -69,7 +70,7 @@ export default function SetupPage() {
       });
       setDone(true);
     } catch (err) {
-      setError(errorText(err, t("failed")));
+      setErrors(formErrors(err, t("failed")));
     } finally {
       setLoading(false);
     }
@@ -115,40 +116,39 @@ export default function SetupPage() {
           }}
           className="rounded-xl border border-border bg-surface p-6 shadow-2"
         >
-          {error && (
+          {errors.banner && (
             <div className="mb-4 rounded-md bg-danger-soft px-3 py-2 text-xs text-danger" role="alert">
-              {error}
+              {errors.banner}
             </div>
           )}
 
           <h2 className="text-sm font-semibold text-fg">{t("adminSection")}</h2>
 
-          <label className="mt-3 block text-xs font-medium text-fg-2">{t("emailLabel")}</label>
-          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
-            placeholder="admin@example.com" className={inputCls} />
+          <AuthField className="mt-3" label={t("emailLabel")} error={errors.fields.adminEmail}
+            type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
+            placeholder="admin@example.com" />
 
-          <label className="mt-4 block text-xs font-medium text-fg-2">{t("passwordLabel")}</label>
-          <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)}
-            placeholder="••••••••" autoComplete="new-password" className={inputCls} />
-          <p className="mt-1 text-[11px] text-faint">{t("passwordHint")}</p>
+          <AuthField className="mt-4" label={t("passwordLabel")} hint={t("passwordHint")} error={errors.fields.adminPassword}
+            type="password" required value={password} onChange={(e) => setPassword(e.target.value)}
+            placeholder="••••••••" autoComplete="new-password" />
 
-          <label className="mt-3 block text-xs font-medium text-fg-2">{t("passwordConfirmLabel")}</label>
-          <input type="password" required value={passwordConfirm}
+          <AuthField className="mt-3" label={t("passwordConfirmLabel")}
+            type="password" required value={passwordConfirm}
             onChange={(e) => setPasswordConfirm(e.target.value)}
-            placeholder="••••••••" autoComplete="new-password" className={inputCls} />
+            placeholder="••••••••" autoComplete="new-password" />
 
           <div className="my-5 h-px bg-border" />
 
           <h2 className="text-sm font-semibold text-fg">{t("llmSection")}</h2>
           <p className="mt-1 text-[11px] text-faint">{t("llmOptionalHint")}</p>
 
-          <label className="mt-3 block text-xs font-medium text-fg-2">{t("llmBaseUrlLabel")}</label>
-          <input type="url" value={llmBaseUrl} onChange={(e) => setLlmBaseUrl(e.target.value)}
-            placeholder="http://127.0.0.1:13401" className={inputCls} />
+          <AuthField className="mt-3" label={t("llmBaseUrlLabel")} error={errors.fields.llmBaseUrl}
+            type="url" value={llmBaseUrl} onChange={(e) => setLlmBaseUrl(e.target.value)}
+            placeholder="http://127.0.0.1:13401" />
 
-          <label className="mt-4 block text-xs font-medium text-fg-2">{t("llmApiKeyLabel")}</label>
-          <input type="password" value={llmApiKey} onChange={(e) => setLlmApiKey(e.target.value)}
-            placeholder="sk-..." autoComplete="off" className={inputCls} />
+          <AuthField className="mt-4" label={t("llmApiKeyLabel")} error={errors.fields.llmApiKey}
+            type="password" value={llmApiKey} onChange={(e) => setLlmApiKey(e.target.value)}
+            placeholder="sk-..." autoComplete="off" />
 
           <Button type="submit" disabled={loading} className="mt-6 w-full">
             {loading ? (

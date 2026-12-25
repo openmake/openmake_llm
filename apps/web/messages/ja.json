@@ -5524,12 +5524,56 @@
       "DRAFT_LIMIT_EXCEEDED": "確認待ちの下書きが多すぎます。承認または削除してから、もう一度お試しください。",
       "LLM_PARSE_FAIL": "モデルの回答を読み取れませんでした。もう一度お試しください。",
       "REQUEST_FAILED": "サーバーがリクエストを処理できませんでした（{status}）。しばらくしてからもう一度お試しください。",
-      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {選んだモデルは{kind}です。}}{accepts, select, none {このスロットには使えない種類のモデルです。} other {このスロットでは{accepts}だけを使えます。}}一覧から別のモデルを選んでください。"
+      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {選んだモデルは{kind}です。}}{accepts, select, none {このスロットには使えない種類のモデルです。} other {このスロットでは{accepts}だけを使えます。}}一覧から別のモデルを選んでください。",
+      "EMAIL_PASSWORD_REQUIRED": "メールアドレスとパスワードを入力してください。",
+      "EMAIL_INVALID": "正しいメールアドレスを入力してください。",
+      "EMAIL_ALREADY_REGISTERED": "このメールアドレスはすでに登録されています。ログインするか、別のメールアドレスを使ってください。",
+      "PASSWORD_POLICY": "{rules, select, none {パスワードが条件を満たしていません。} other {パスワードには{rules}が必要です。}}",
+      "GUARDIAN_EMAIL_REQUIRED": "{minAge, plural, =0 {登録には保護者のメールアドレスが必要です。} other {#歳未満の方の登録には、保護者のメールアドレスが必要です。}}",
+      "REGISTRATION_FAILED": "登録を完了できませんでした。もう一度お試しください。",
+      "INVALID_CREDENTIALS": "メールアドレスまたはパスワードが正しくありません。",
+      "PASSWORDS_REQUIRED": "現在のパスワードと新しいパスワードを両方入力してください。",
+      "CURRENT_PASSWORD_INCORRECT": "現在のパスワードが正しくありません。",
+      "AUTH_REQUIRED": "ログインが必要です。",
+      "ACCESS_DENIED": "権限がありません。",
+      "INVALID_FIELDS": "{fields, select, none {入力した値に正しくないものがあります。} other {次の値を確認してください: {fields}。}}",
+      "APPROVAL_NOT_FOUND": "待機中の承認リクエストがありません。すでに回答したか、期限が切れた可能性があります。",
+      "ORGANIZATION_NOT_FOUND": "組織が見つかりません。",
+      "TASK_ALREADY_RUNNING": "このタスクはすでに実行中か、順番または承認を待っています。",
+      "TASK_INSTRUCTIONS_FULL": "反映を待っている指示が多すぎます。反映されてからもう一度送ってください。",
+      "RESEARCH_SESSION_NOT_FOUND": "リサーチが見つかりません。",
+      "RESEARCH_ALREADY_RUNNING": "このリサーチはすでに実行中です。",
+      "TOO_MANY_REQUESTS": "短い時間にリクエストが多すぎました。",
+      "DAILY_CHAT_LIMIT": "{limit, plural, =0 {今日のチャットをすべて使いました。} other {今日のチャット#回をすべて使いました。}}",
+      "SKILL_MONTHLY_LIMIT": "今月作成できるスキルの上限に達しました。",
+      "QUOTA_EXCEEDED": "{quota, select, hourly {この1時間のトークン上限} weekly {今週のトークン上限} both {1時間と1週間のトークン上限} org_monthly {組織の今月のトークン予算} cost_monthly {今月の費用予算} org_cost_monthly {組織の今月の費用予算} other {利用上限}}を使い切りました。",
+      "API_KEY_LIMIT": "作成できるAPIキーの上限に達しました。使っていないキーを削除してから、もう一度お試しください。",
+      "LIVE_VIEW_LIMIT": "開いているライブ画面が多すぎます。別のウィンドウを閉じてから、もう一度お試しください。"
     },
     "modelKinds": {
       "chat": "チャットモデル",
       "embedding": "埋め込みモデル",
       "capability": "機能専用モデル"
+    },
+    "withWait": "{message}（約{wait}後に再試行できます）",
+    "invalidValue": "{field}{issue, select, too_small {（{minimum}以上）} too_big {（{maximum}以下）} other {}}",
+    "passwordRules": {
+      "length": "{minLength, plural, =0 {より多くの文字} other {#文字以上}}",
+      "uppercase": "英大文字",
+      "lowercase": "英小文字",
+      "digit": "数字",
+      "special": "記号"
+    },
+    "field": {
+      "required": "入力してください。",
+      "tooShort": "{minimum}文字以上で入力してください。",
+      "tooLong": "{maximum}文字以内で入力してください。",
+      "format": {
+        "text": "この値は使えません。別の値を入力してください。",
+        "email": "正しいメールアドレスを入力してください。",
+        "date": "日付を選び直してください。",
+        "password": "英大文字、数字、記号をそれぞれ1文字以上入れてください。"
+      }
     }
   },
   "providerNames": {

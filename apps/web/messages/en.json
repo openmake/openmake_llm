@@ -5524,12 +5524,56 @@
       "DRAFT_LIMIT_EXCEEDED": "Too many drafts are waiting for review. Approve or delete some, then try again.",
       "LLM_PARSE_FAIL": "The model's answer couldn't be read. Try again.",
       "REQUEST_FAILED": "The server couldn't handle the request ({status}). Try again shortly.",
-      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {The model you chose is for {kind}. }}{accepts, select, none {This kind of model doesn't fit this slot.} other {This slot only accepts models for {accepts}.}} Choose another one from the list."
+      "MODEL_KIND_MISMATCH": "{kind, select, none {} other {The model you chose is for {kind}. }}{accepts, select, none {This kind of model doesn't fit this slot.} other {This slot only accepts models for {accepts}.}} Choose another one from the list.",
+      "EMAIL_PASSWORD_REQUIRED": "Enter your email and password.",
+      "EMAIL_INVALID": "Enter a valid email address.",
+      "EMAIL_ALREADY_REGISTERED": "An account with this email already exists. Sign in or use a different email.",
+      "PASSWORD_POLICY": "{rules, select, none {The password doesn't meet the requirements.} other {The password needs {rules}.}}",
+      "GUARDIAN_EMAIL_REQUIRED": "{minAge, plural, =0 {You need a parent or guardian's email to sign up.} other {If you're under #, you need a parent or guardian's email to sign up.}}",
+      "REGISTRATION_FAILED": "We couldn't finish creating your account. Try again.",
+      "INVALID_CREDENTIALS": "The email or password is incorrect.",
+      "PASSWORDS_REQUIRED": "Enter both your current password and a new password.",
+      "CURRENT_PASSWORD_INCORRECT": "The current password is incorrect.",
+      "AUTH_REQUIRED": "You need to sign in.",
+      "ACCESS_DENIED": "You don't have permission.",
+      "INVALID_FIELDS": "{fields, select, none {Some of the values you entered aren't valid.} other {Check these values: {fields}.}}",
+      "APPROVAL_NOT_FOUND": "No approval request is waiting. It may have been answered already or expired.",
+      "ORGANIZATION_NOT_FOUND": "The organization couldn't be found.",
+      "TASK_ALREADY_RUNNING": "This task is already running, or waiting for its turn or for approval.",
+      "TASK_INSTRUCTIONS_FULL": "Too many instructions are waiting. Send more after they've been applied.",
+      "RESEARCH_SESSION_NOT_FOUND": "The research couldn't be found.",
+      "RESEARCH_ALREADY_RUNNING": "This research is already running.",
+      "TOO_MANY_REQUESTS": "There were too many requests in a short time.",
+      "DAILY_CHAT_LIMIT": "{limit, plural, =0 {You've used all your chats for today.} one {You've used your # chat for today.} other {You've used all # of your chats for today.}}",
+      "SKILL_MONTHLY_LIMIT": "You've reached this month's limit for creating skills.",
+      "QUOTA_EXCEEDED": "You've used up {quota, select, hourly {this hour's token limit} weekly {this week's token limit} both {your hourly and weekly token limits} org_monthly {your organization's token budget for this month} cost_monthly {your spending budget for this month} org_cost_monthly {your organization's spending budget for this month} other {your usage limit}}.",
+      "API_KEY_LIMIT": "You've reached the limit for API keys. Delete one you don't use, then try again.",
+      "LIVE_VIEW_LIMIT": "Too many live views are open. Close another window and try again."
     },
     "modelKinds": {
       "chat": "chat",
       "embedding": "embeddings",
       "capability": "specific features"
+    },
+    "withWait": "{message} (You can try again in about {wait}.)",
+    "invalidValue": "{field}{issue, select, too_small { (at least {minimum})} too_big { (at most {maximum})} other {}}",
+    "passwordRules": {
+      "length": "{minLength, plural, =0 {more characters} one {at least # character} other {at least # characters}}",
+      "uppercase": "an uppercase letter",
+      "lowercase": "a lowercase letter",
+      "digit": "a number",
+      "special": "a symbol"
+    },
+    "field": {
+      "required": "Fill in this field.",
+      "tooShort": "{minimum, plural, one {Use at least # character.} other {Use at least # characters.}}",
+      "tooLong": "{maximum, plural, one {Use no more than # character.} other {Use no more than # characters.}}",
+      "format": {
+        "text": "This value can't be used. Enter something else.",
+        "email": "Enter a valid email address.",
+        "date": "Choose the date again.",
+        "password": "Use at least one uppercase letter, one number, and one symbol."
+      }
     }
   },
   "providerNames": {
