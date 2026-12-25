@@ -4215,6 +4215,7 @@
     "loading": "Loading model assignments…",
     "loadError": "Failed to load model assignments.",
     "saveFailed": "Failed to save the model assignment.",
+    "kindMismatch": "This kind of model doesn't fit this slot. Choose another one from the list.",
     "saving": "Saving…",
     "checkingModel": "Checking that the model responds…",
     "empty": "No assignable slots.",
