@@ -31,12 +31,6 @@ export function errorText(e: unknown, fallback: string, networkFailure: string, 
   return localizeNetworkFailureText(e.message, networkFailure);
 }
 
-/** 서버가 준 오류 코드(`{ error: { code } }`) — 문구를 화면 언어로 고를 때 쓴다. 서버의 오류가 아니거나 코드가 없으면 undefined */
-export function apiErrorCode(e: unknown): string | undefined {
-  const code = e instanceof ApiError ? (e.body as { error?: { code?: unknown } } | null | undefined)?.error?.code : undefined;
-  return typeof code === "string" ? code : undefined;
-}
-
 /** `useErrorText()` 가 돌려주는 함수 — `(e, fallback)` */
 export type ErrorTextFn = (e: unknown, fallback: string) => string;
 
