@@ -34,6 +34,7 @@ import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { toBcp47 } from "@/i18n/config";
 import { useErrorText } from "@/lib/error-text";
+import { refreshModelSetupDependents } from "@/lib/model-setup-queries";
 import { confirmDialog } from "@/lib/confirm-dialog";
 
 /* ── 타입 (백엔드 /api/external-keys 응답) ──────────────── */
@@ -116,6 +117,11 @@ export function ProviderKeysSection() {
   const pt = useTranslations("providerKeys");
   const locale = toBcp47(useLocale());
   const queryClient = useQueryClient();
+  /** 키가 바뀌면 고를 수 있는 모델과, 그 키로 되던(안 되던) 기능의 상태가 함께 바뀐다 */
+  const refreshModels = () => {
+    void queryClient.invalidateQueries({ queryKey: ["models"] });
+    refreshModelSetupDependents(queryClient);
+  };
   const [providers, setProviders] = useState<ProviderEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -220,7 +226,7 @@ export function ProviderKeysSection() {
       await ApiClient.del(`/api/external-keys/${providerId}`);
       await load();
       // 키 삭제로 해당 provider 모델이 목록에서 빠짐 — 기본 모델 picker/컴포저 즉시 반영
-      void queryClient.invalidateQueries({ queryKey: ["models"] });
+      refreshModels();
     } catch (e) {
       notify({
         tone: "error",
@@ -247,7 +253,7 @@ export function ProviderKeysSection() {
       }
       await load({ quiet: true });
       // 끄면 그 provider 모델이 목록에서 빠지고, 켜면 돌아온다 — 기본 모델 picker/컴포저 즉시 반영
-      void queryClient.invalidateQueries({ queryKey: ["models"] });
+      refreshModels();
     } catch (e) {
       notify({
         tone: "error",
@@ -294,7 +300,7 @@ export function ProviderKeysSection() {
             setShowForm(false);
             await load();
             // 키 등록 직후 새 provider 모델이 기본 모델 picker 에 바로 나타나도록
-            void queryClient.invalidateQueries({ queryKey: ["models"] });
+            refreshModels();
           }}
         />
       )}

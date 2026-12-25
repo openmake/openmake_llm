@@ -149,7 +149,7 @@ export async function mount(
     [...doc.querySelectorAll<T>(selector)].find((el) => el.textContent?.trim() === text);
 
   // 저장소는 여기서 읽는다 — 파일 머리에서 읽으면 localStorage 를 바꿔 끼우는 시험보다 먼저 굳는다
-  (await import('../../apps/web/lib/store')).useAppStore.setState({ authResolved });
+  (await import('../../apps/web/lib/store')).useAppStore.setState({ authResolved, authWaitOver: false });
   beforeRender?.(dom.window);
   await act(async () => { root.render(wrap(ui)); });
   await settle();
