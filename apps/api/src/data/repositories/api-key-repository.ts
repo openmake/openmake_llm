@@ -103,6 +103,17 @@ export class ApiKeyRepository extends BaseRepository {
         return toApiKey(row);
     }
 
+    /** 지금 쓸 수 있는 키의 해시 — 최근에 쓴 것부터 limit 개. 레이트 리미터가 처음 보는 키를 가리는 데만 쓴다(middlewares/known-api-key). */
+    async listLiveApiKeyHashes(limit: number): Promise<string[]> {
+        const result = await this.query<{ key_hash: string }>(
+            `SELECT key_hash FROM user_api_keys
+             WHERE is_active = TRUE AND (expires_at IS NULL OR expires_at > NOW())
+             ORDER BY COALESCE(last_used_at, created_at) DESC NULLS LAST LIMIT $1`,
+            [limit]
+        );
+        return result.rows.map((row) => row.key_hash);
+    }
+
     async getApiKeyById(keyId: string): Promise<UserApiKey | undefined> {
         const result = await this.query<ApiKeyRow>('SELECT * FROM user_api_keys WHERE id = $1', [keyId]);
         const row = result.rows[0];

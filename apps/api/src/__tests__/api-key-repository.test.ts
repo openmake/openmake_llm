@@ -128,6 +128,15 @@ describe('ApiKeyRepository', () => {
         });
     });
 
+    describe('listLiveApiKeyHashes', () => {
+        it('쓸 수 있는 키의 해시만 정한 수까지 돌려준다', async () => {
+            (mockPool.query as jest.Mock).mockResolvedValueOnce({ rows: [{ key_hash: 'a' }, { key_hash: 'b' }] });
+
+            expect(await apiKeyRepository.listLiveApiKeyHashes(2)).toEqual(['a', 'b']);
+            expect(mockPool.query).toHaveBeenCalledWith(expect.stringMatching(/is_active = TRUE AND \(expires_at IS NULL OR expires_at > NOW\(\)\)[\s\S]*LIMIT \$1/), [2]);
+        });
+    });
+
     describe('getApiKeyById', () => {
         it('should return API key by ID', async () => {
             const mockRow = { id: 'key-1', is_active: false };
