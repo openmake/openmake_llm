@@ -2920,7 +2920,8 @@
     },
     "install": {
       "title": "Installation",
-      "native": "macOS: Open the dmg and move the app to the Applications folder. If a warning appears on first launch, go to System Settings → Privacy & Security → Open Anyway.",
+      "native": "macOS: Open the dmg and move the app to the Applications folder. If a warning appears the first time you open it, click Done, not \"Move to Trash\". Then go to System Settings → Privacy & Security → Open Anyway.",
+      "nativeReplace": "macOS: If you install over an existing copy, macOS may ask for keychain access. The new version is trying to read your saved API key.",
       "windows": "Windows: Run the installer. If the \"Windows protected your PC\" screen appears, click More info → Run anyway.",
       "apiKey": "After installing, enter the server address (the address of this site) and an API key in the app settings — create a connection key for the desktop app and the CLI in <link>API Access</link>."
     }
