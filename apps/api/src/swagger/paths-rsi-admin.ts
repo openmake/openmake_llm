@@ -111,7 +111,7 @@ const pilotFindings = {
         }),
         same_plan_pilots: described(count, '같은 계획으로 끝낸 탐색의 수(이것도 센다). 2 이상이면 이 탐색은 그 가운데 마지막 것이다'),
         pilot_stop: described(orNull(object({
-            code: described(oneOf(V.pilotStopCodes), 'not_finished: 끝까지 돌지 못함, not_measured: 판정에 쓸 값이 빠졌거나 흔들림을 알 수 없음, safety_worse: 안전 위반이 늘어남, regressed: 나빠짐, no_gain: 나아지지 않음, too_few_net_fixes: 순고침이 모자람, weak_signal: 나아진 폭이 흔들림에 묻힘'),
+            code: described(oneOf(V.pilotStopCodes), 'not_finished: 끝까지 돌지 못함, not_measured: 판정에 쓸 값이 빠졌음, safety_worse: 안전 위반이 늘어남, regressed: 나빠짐, no_gain: 나아지지 않음, too_few_net_fixes: 순고침이 모자람, weak_signal: 나아진 폭이 흔들림에 묻힘'),
             measured: described(orNull(number), '잰 값 — safety_worse: 위반이 늘어난 케이스 수, too_few_net_fixes: 순고침 수, weak_signal: 나아진 폭 ÷ 표준오차. 수로 가른 것이 아니면 null'),
             needed: described(orNull(number), '넘어야 할 기준 — too_few_net_fixes 와 weak_signal 에만 있고 나머지는 null'),
         })), '탐색을 통과하지 못한 까닭의 코드와 수(pilot_passed 의 detail 과 같은 판정). 통과했으면 null'),

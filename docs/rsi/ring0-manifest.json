@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "5471585593ee7c6f8934873e66dd882f839b3a4ef51a1e92ba92e81aea5366b4",
+  "ring0Hash": "d7d6fb26a32bcd9693ca701f07361de8519f3dff439443f7fe42964e8e01ae01",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -372,7 +372,7 @@
     },
     "apps/api/src/evaluation/rsi/pilot-stop.ts": {
       "role": "grader",
-      "sha256": "20ef303c410d55ac648d9d4bba2c9097e95cff7fcdf946fddcf5aeae14d9da33"
+      "sha256": "a67c48e29a0f4ac226d423f4580a3c9728f618253b8ed54e19e221eb3e8ecafa"
     },
     "apps/api/src/evaluation/rsi/plan-identity.ts": {
       "role": "grader",
@@ -440,7 +440,7 @@
     },
     "apps/api/src/evaluation/rsi/signal.ts": {
       "role": "grader",
-      "sha256": "a6a09b62707fd38e0985563c15a54bfd4199269687409b11db514f1988f42fac"
+      "sha256": "3c4ee35a13f154c881a5796fff57cf2fe579b7f40d413373a7cdc49887036d39"
     },
     "apps/api/src/evaluation/rsi/smoke.ts": {
       "role": "grader",
@@ -521,7 +521,7 @@
     },
     "apps/api/src/rsi/manual-critique.ts": {
       "role": "gate",
-      "sha256": "0eda96113be5b1322761fb2dcbfbb6ddf6e3f505fccdc07501a01f5743b40246"
+      "sha256": "a2b2cb7483b7d409080f8c30a8ff820a1372b87b1f4ef811cecb013ea6068160"
     },
     "apps/api/src/rsi/retention.ts": {
       "role": "control",
@@ -541,7 +541,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "ac5f3397ca991f5ed60a888730d54f1b0c911d0f06d729d85e61640ddfb13a6b"
+      "sha256": "a13ca6298aa4e6a6fce4a0382c292c797a7e9b9146c991ce3d8c649903e24fa2"
     }
   },
   "history": [
@@ -859,6 +859,11 @@
       "date": "2026-12-25",
       "reason": "#2967 독립 검토 후속(프로토콜 1.27): 겹침 문턱을 config/rsi-gate 로 옮기고, 받지 않는 글의 모양(config/rsi-text-rules)·그 검사·비평을 돌리는 곳·후보/거부 원장/직접 쓴 후보의 저장소를 등록함. 탐색 통과 판정은 잰 값이 빠졌거나 구간에 너비가 없으면 통과가 아님. 비용 증가는 양쪽을 잰 케이스로만 내고 그 몫이 80% 아래면 모름. 전각·폭 없는 글자와 제목·목록 표시를 고르고 머리말을 봄. 값이 다 있는 탐색의 판정과 게이트의 규칙·수치는 그대로",
       "ring0Hash": "5471585593ee7c6f8934873e66dd882f839b3a4ef51a1e92ba92e81aea5366b4"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "프로토콜 1.27 을 병합 전에 고침: 값이 모두 유한한 탐색의 판정은 1.26 과 같게 되돌림 — 앞 기록의 \"구간에 너비가 없으면 통과가 아님\"은 쓰지 않음. 직접 쓴 후보를 비평하고 그 답을 저장하는 일을 rsi/manual 에서 등록된 rsi/manual-critique 로 옮김(순서·답·문구 그대로)",
+      "ring0Hash": "d7d6fb26a32bcd9693ca701f07361de8519f3dff439443f7fe42964e8e01ae01"
     }
   ]
 }
