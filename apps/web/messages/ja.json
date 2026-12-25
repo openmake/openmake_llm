@@ -2178,7 +2178,13 @@
     },
     "researchDetail": {
       "empty": "リサーチステップがありません",
-      "step": "ステップ {n}"
+      "step": "ステップ {n}",
+      "types": {
+        "decompose": "質問の分解",
+        "search": "資料の検索",
+        "synthesize": "内容の統合",
+        "report": "レポート作成"
+      }
     },
     "pagination": {
       "info": "全{total}件 · {page}/{pages}ページ",

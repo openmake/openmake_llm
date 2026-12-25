@@ -2178,7 +2178,13 @@
     },
     "researchDetail": {
       "empty": "리서치 스텝이 없어요",
-      "step": "스텝 {n}"
+      "step": "스텝 {n}",
+      "types": {
+        "decompose": "질문 분해",
+        "search": "자료 검색",
+        "synthesize": "내용 종합",
+        "report": "보고서 작성"
+      }
     },
     "pagination": {
       "info": "총 {total}건 · {page}/{pages} 페이지",

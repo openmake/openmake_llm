@@ -2178,7 +2178,13 @@
     },
     "researchDetail": {
       "empty": "Keine Rechercheschritte",
-      "step": "Schritt {n}"
+      "step": "Schritt {n}",
+      "types": {
+        "decompose": "Frage zerlegen",
+        "search": "Quellen suchen",
+        "synthesize": "Ergebnisse zusammenführen",
+        "report": "Bericht schreiben"
+      }
     },
     "pagination": {
       "info": "{total} gesamt · Seite {page}/{pages}",

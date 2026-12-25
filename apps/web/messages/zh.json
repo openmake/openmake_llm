@@ -2178,7 +2178,13 @@
     },
     "researchDetail": {
       "empty": "暂无研究步骤",
-      "step": "步骤 {n}"
+      "step": "步骤 {n}",
+      "types": {
+        "decompose": "问题拆解",
+        "search": "资料搜索",
+        "synthesize": "内容综合",
+        "report": "撰写报告"
+      }
     },
     "pagination": {
       "info": "共{total}条 · 第{page}/{pages}页",
