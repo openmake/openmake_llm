@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { CLIENT_TIMING } from "@/lib/config";
+import { MODEL_SETUP_META } from "@/lib/model-setup-queries";
 import { knowledgeApi } from "./api";
 import { qk } from "./constants";
 
@@ -15,6 +16,7 @@ export function useKnowledgeCapabilities(enabled = true) {
     queryFn: knowledgeApi.capabilities,
     retry: false,
     enabled,
+    meta: MODEL_SETUP_META,
     staleTime: (q) => (q.state.data?.ready === false ? 0 : CLIENT_TIMING.QUERY_STALE_MS),
   }).data;
 }

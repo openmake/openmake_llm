@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { Cpu, Loader2, RotateCcw, Save } from "lucide-react";
 import {
@@ -33,9 +33,11 @@ import {
   PARAM_VALUE_MAX_CHARS,
   SELECT_MIN_WIDTH_CLASS,
   slotAnchorId,
+  slotControlId,
 } from "./model-assignments-constants";
 import { useSlotAnchor } from "./use-slot-anchor";
 import { useErrorText } from "@/lib/error-text";
+import { refreshModelSetupDependents } from "@/lib/model-setup-queries";
 import { RoleModelFallbackRow } from "./role-model-fallback-row";
 
 /**
@@ -60,6 +62,7 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
   const currentUserId = useAppStore((st) => st.auth.currentUser?.id ?? null);
   // 키가 ["models"] 로 시작한다 — 외부 키 토글·삭제·등록의 invalidateQueries(["models"]) 가 배정·목록·effective 를 다시 읽게 한다
   // (mount 때 한 번만 읽으면 새로고침 전까지 "(목록에 없음)"·키 꺼짐 경고가 남았다)
+  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ["models", "assignments", scope, currentUserId ?? "guest"],
     queryFn: async () => {
@@ -120,6 +123,7 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
       }
       // 다시 읽기가 끝난 뒤에 초안을 지운다 — 먼저 지우면 읽는 동안 입력칸이 옛 서버 값으로 돌아가고,
       // 다시 읽기가 실패하면(refetch 는 throw 하지 않는다) 저장한 값 대신 옛 값이 남는다.
+      refreshModelSetupDependents(queryClient);
       const refetched = await query.refetch();
       if (!refetched.isError) {
         setParamDrafts((d) => omitKey(d, slot.id));
@@ -361,6 +365,7 @@ function SlotRow({
           value={shown}
           disabled={busy || unavailable}
           aria-label={label}
+          id={slotControlId(slot.id)}
           onChange={(e) => onAssign(e.target.value)}
         >
           <option value={DEFAULT_VALUE}>{empty.option}</option>

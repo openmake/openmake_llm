@@ -28,7 +28,7 @@ export function toCodedError(e: unknown, fallback: string, text: ErrorTextFn): C
 
 const UNASSIGNED = "EMBEDDING_UNASSIGNED";
 
-/** 고칠 곳으로 가는 링크 — 미배정이면 모델 배정의 임베딩 자리, 키 문제면 외부 키가 있는 모델 탭 */
+/** 고칠 곳으로 가는 링크 — 미배정이면 모델 배정의 임베딩 자리, 키 문제면 외부 키가 있는 모델 탭. 관리자도 자기 자리로 간다(전역 배정은 관리자 화면) */
 export function EmbeddingSettingsLink({ code, label = "embedding.openSettings", onClick }: { code?: string | null; label?: string; onClick?: () => void }) {
   const t = useTranslations("knowledge");
   return (
@@ -42,12 +42,20 @@ export function EmbeddingSettingsLink({ code, label = "embedding.openSettings", 
   );
 }
 
-/** 누르기 전에 보이는 막힌 까닭 — 막은 단추가 `id` 를 aria-describedby 로 가리킨다. `onLeave` 는 링크로 떠날 때(창을 닫는 데 쓴다) */
-export function EmbeddingBlockNotice({ id, code, action, onLeave }: { id: string; code: string; action: "create" | "upload" | "reindex"; onLeave?: () => void }) {
+/**
+ * 까닭이 있어 막은 단추에 `onClick` 뒤로 펼친다 — disabled 는 초점이 가지 않아 까닭을 읽어 줄 수 없다.
+ * 초점은 남기고 누름만 막으며 까닭(`noticeId`)을 가리킨다. 막히지 않았으면(null) 아무것도 바꾸지 않는다.
+ */
+export function blockedProps(noticeId: string | null) {
+  return noticeId ? { "aria-disabled": true, "aria-describedby": noticeId, onClick: undefined } : {};
+}
+
+/** 누르기 전에 보이는 막힌 까닭 — 막은 단추가 `blockedProps` 로 `id` 를 가리킨다. `onLeave` 는 링크로 떠날 때(창을 닫는 데 쓴다) */
+export function EmbeddingBlockNotice({ id, code, action, onLeave }: { id: string; code: string; action: "create" | "upload" | "reindex" | "uploadReindex"; onLeave?: () => void }) {
   const t = useTranslations("knowledge");
   const key = blockedReasonKey(code);
   return (
-    <p id={id} data-embedding-block={action} className="rounded-md border border-warn/40 bg-warn-soft/30 px-3 py-2 text-xs text-warn">
+    <p id={id} role="status" data-embedding-block={action} className="rounded-md border border-warn/40 bg-warn-soft/30 px-3 py-2 text-xs text-warn">
       {t(`embedding.blocked.${action}`, { reason: key ? t(key) : code })}{" "}
       {/* 이 문구에는 어디서 고치는지가 없어 링크가 길을 적는다 */}
       {needsEmbeddingSettings(code) && <EmbeddingSettingsLink code={code} label={code === UNASSIGNED ? "embedding.openAssignment" : undefined} onClick={onLeave} />}

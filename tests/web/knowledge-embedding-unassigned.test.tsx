@@ -55,10 +55,12 @@ const using = async (view: Promise<View>, run: (v: View) => Promise<void>) => {
 };
 const notice = (v: View, action: string) => v.window.document.querySelector<HTMLElement>(`[data-embedding-block="${action}"]`);
 const buttons = (v: View, text: string) => [...v.window.document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === text);
-/** 막은 단추는 까닭을 적은 글을 가리킨다 */
+/** 누를 수 없는가 — 까닭이 있어 막은 단추는 초점을 받도록 aria-disabled 로 막는다 */
+const blocked = (b: Element) => (b as HTMLButtonElement).disabled || b.getAttribute('aria-disabled') === 'true';
+/** 막은 단추는 초점을 받고(disabled 가 아니다) 까닭을 적은 알림을 가리킨다 */
 const explained = (v: View, button: Element, action: string) => {
   const why = notice(v, action);
-  return !!why && (button as HTMLButtonElement).disabled && button.getAttribute('aria-describedby') === why.id;
+  return why?.getAttribute('role') === 'status' && blocked(button) && !(button as HTMLButtonElement).disabled && button.getAttribute('aria-describedby') === why.id;
 };
 const posts = (v: View) => v.calls.filter((c) => c.method === 'POST').map((c) => c.path);
 
@@ -68,6 +70,7 @@ test('목록 — 누르기 전에 까닭과 고칠 곳을 다섯 언어로 보�
       await v.until(() => !!notice(v, 'create') && buttons(v, knowledge.newSpace).length === 2, locale);
       const why = notice(v, 'create')!;
       assert.ok(why.textContent!.includes(knowledge.blocked.EMBEDDING_UNASSIGNED), `${locale}: ${why.textContent}`);
+      assert.doesNotMatch(why.textContent!, /— \p{Lu}/u, `${locale}: 줄표 뒤에 대문자로 시작하지 않는다`);
       const link = why.querySelector('a')!;
       assert.equal(link.textContent, knowledge.embedding.openAssignment);
       assert.equal(link.getAttribute('href'), TO_EMBEDDING);
@@ -82,7 +85,7 @@ test('목록 — 배정이 있거나, 플랫폼 까닭뿐이거나, 상태를 �
       await v.until(() => buttons(v, k.newSpace).length === 2 && v.calls.some((c) => c.path.endsWith('/capabilities')), '목록');
       await v.settle(20);
       assert.ok(notice(v, 'create') === null);
-      assert.ok(buttons(v, k.newSpace).every((b) => !(b as HTMLButtonElement).disabled));
+      assert.ok(buttons(v, k.newSpace).every((b) => !blocked(b)));
     });
   }
 });
@@ -93,7 +96,7 @@ test('막혀 있는 동안에는 캐시를 믿지 않는다 — 배정하고 돌
   await using(open(<SpaceListView />, { ...list, 'GET /api/knowledge/capabilities': () => caps('EMBEDDING_UNASSIGNED') }, 'ko', client), (v) => v.until(() => !!notice(v, 'create'), '막힘'));
   await using(open(<SpaceListView />, { ...list, 'GET /api/knowledge/capabilities': () => caps() }, 'ko', client), async (v) => {
     await v.until(() => notice(v, 'create') === null, '풀림');
-    assert.ok(buttons(v, k.newSpace).every((b) => !(b as HTMLButtonElement).disabled));
+    assert.ok(buttons(v, k.newSpace).every((b) => !blocked(b)));
   });
   // 쓸 수 있을 때는 화면을 옮길 때마다 묻지 않는다
   await using(open(<SpaceListView />, { ...list, 'GET /api/knowledge/capabilities': () => caps() }, 'ko', client), async (v) => {
@@ -176,7 +179,7 @@ test('상세 — 색인이 정해진 프로젝트는 내 배정이 없어도 막
     await shown(v);
     await v.settle(20);
     assert.ok(notice(v, 'upload') === null);
-    for (const b of [...buttons(v, k.upload.add), retry(v)]) assert.equal((b as HTMLButtonElement).disabled, false);
+    for (const b of [...buttons(v, k.upload.add), retry(v)]) assert.ok(!blocked(b));
   });
   for (const [status, reason] of [['key_missing', 'EMBEDDING_KEY_MISSING'], ['key_rejected', 'EMBEDDING_KEY_REJECTED']] as const) {
     await using(detail({ index: INDEX, status }, caps()), async (v) => {
@@ -214,7 +217,7 @@ test('상세 — 다시 색인은 지금 설정으로 하므로 그 설정이 �
   });
   await using(detail({ index: INDEX, status: 'ready', effective: EFFECTIVE, mismatch: true }, caps()), async (v) => {
     await shown(v);
-    assert.equal(v.button(k.embedding.reindex).disabled, false);
+    assert.ok(!blocked(v.button(k.embedding.reindex)));
   });
 });
 
@@ -232,6 +235,7 @@ test('모델 배정 — 링크로 온 사람을 임베딩 자리로 옮기고, �
     await using(open(<><div id="external-keys" /><ModelAssignmentsSection scope="user" /></>, routes, 'de', newClient(), hash, beforeRender), async (v) => {
       await v.until(() => v.text().includes('다른 까닭'), '배정');
       assert.deepEqual(moved, expected);
+      assert.equal(v.window.document.activeElement?.id ?? '', expected.length ? 'slot-text.embed-model' : '', '초점은 모델을 고르는 칸으로');
       assert.equal(observed.length, expected.length);
       assert.ok(v.text().includes(de.modelAssignments.unassigned));
       assert.ok(!v.text().includes('서버가 한국어로 준 문구'));
@@ -243,4 +247,18 @@ test('모델 배정 — 링크로 온 사람을 임베딩 자리로 옮기고, �
       assert.equal(observed[0].on, false);
     });
   }
+});
+
+test('모델 배정 — 읽는 동안 다른 칸에 적기 시작했으면 초점을 빼앗지 않는다', async () => {
+  const slot = { id: 'text.embed', group: 'multimodal', kind: 'modality', roles: [], capabilities: ['text.embed'], paramKeys: [], available: true };
+  let answer = () => {};
+  await using(open(<><input id="typing" /><ModelAssignmentsSection scope="user" /></>, {
+    'GET /api/users/me/model-assignments': () => new Promise((done) => { answer = () => done(ok({ slots: [slot], assignments: [], effective: [] })); }),
+    'GET /api/models': () => ok({ defaultModel: '', models: [] }),
+  }, 'ko', newClient(), 'settings?tab=model#slot-text.embed'), async (v) => {
+    v.window.document.getElementById('typing')!.focus();
+    answer();
+    await v.until(() => !!v.window.document.getElementById('slot-text.embed-model'), '배정');
+    assert.equal(v.window.document.activeElement?.id, 'typing');
+  });
 });

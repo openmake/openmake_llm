@@ -4167,7 +4167,8 @@
       "blocked": {
         "create": "今はプロジェクトを作成できません — {reason}。",
         "upload": "今は資料を追加できません — {reason}。",
-        "reindex": "今は再インデックスできません — {reason}。"
+        "reindex": "今は再インデックスできません — {reason}。",
+        "uploadReindex": "今は資料の追加も再インデックスもできません — {reason}。"
       },
       "openSettings": "設定を開く",
       "openAssignment": "設定 → モデル割り当て → 埋め込みで選ぶ",

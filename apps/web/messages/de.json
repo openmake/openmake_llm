@@ -4165,9 +4165,10 @@
       "reindexConfirmBody": "{count} Dokumente werden mit Ihrem aktuellen Modell ({model}) neu indexiert. Externe Modelle laufen mit Ihrem eigenen API-Schlüssel und können Kosten verursachen. Bis zum Abschluss wird weiter im bisherigen Index gesucht. Fehlgeschlagene Dokumente werden ebenfalls mit dem neuen Modell erneut verarbeitet.",
       "createNotice": "Dieses Projekt wird mit {model} indexiert",
       "blocked": {
-        "create": "Derzeit lässt sich kein Projekt anlegen — {reason}.",
-        "upload": "Derzeit lassen sich keine Dateien hinzufügen — {reason}.",
-        "reindex": "Derzeit ist keine Neuindizierung möglich — {reason}."
+        "create": "Derzeit lässt sich kein Projekt anlegen. {reason}.",
+        "upload": "Derzeit lassen sich keine Dateien hinzufügen. {reason}.",
+        "reindex": "Derzeit ist keine Neuindizierung möglich. {reason}.",
+        "uploadReindex": "Derzeit lassen sich weder Dateien hinzufügen noch neu indizieren. {reason}."
       },
       "openSettings": "Einstellungen öffnen",
       "openAssignment": "Unter Einstellungen → Modellzuweisungen → Embeddings wählen",

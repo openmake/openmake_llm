@@ -32,8 +32,9 @@ import { knowledgeApi } from "../api";
 import { qk, PROCESSING_POLL_MS } from "../constants";
 import { canOfferReindex, embeddingBlock, embeddingErrorKey, embeddingStatusKey, isProcessing, splitBlockedReasons, uploadBlock } from "../helpers";
 import { useKnowledgeCapabilities } from "../use-capabilities";
-import { EmbeddingBlockNotice, EmbeddingErrorText, toCodedError, type CodedError } from "../components/embedding-notice";
+import { blockedProps, EmbeddingBlockNotice, EmbeddingErrorText, toCodedError, type CodedError } from "../components/embedding-notice";
 import { useErrorText } from "@/lib/error-text";
+import { MODEL_SETUP_META } from "@/lib/model-setup-queries";
 import { useSessionActions } from "../session-actions";
 import { DocumentList } from "../components/document-list";
 import { BindConversationDialog } from "../components/bind-picker";
@@ -77,6 +78,7 @@ export function SpaceDetail({
     queryKey: qk.space(spaceId),
     queryFn: () => knowledgeApi.getSpace(spaceId),
     retry: false,
+    meta: MODEL_SETUP_META,
     refetchInterval: (q) => {
       const d = q.state.data;
       const busy = d && (d.embedding.status === "reindexing" || d.documents.some((doc) => isProcessing(doc.status)));
@@ -173,7 +175,9 @@ export function SpaceDetail({
   const offerReindex = !!space && canOfferReindex(space);
   const noUpload = canEdit ? uploadBlock(embedding, caps) : null;
   const noReindex = offerReindex ? embeddingBlock(caps) : null;
-  const uploadProps = { disabled: uploading || !!noUpload, "aria-describedby": noUpload ? noUploadId : undefined };
+  // 색인이 없는 프로젝트는 둘 다 내 배정을 봐 까닭이 같다 — 알림 하나가 둘을 함께 말한다
+  const sameBlock = !!noUpload && noUpload === noReindex;
+  const uploadProps = { disabled: uploading, ...blockedProps(noUpload && noUploadId) };
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -333,9 +337,8 @@ export function SpaceDetail({
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={!!noReindex}
-                    aria-describedby={noReindex ? noReindexId : undefined}
                     onClick={() => { setReindexError(null); setReindexOpen(true); }}
+                    {...blockedProps(noReindex && (sameBlock ? noUploadId : noReindexId))}
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                     {t("embedding.reindex")}
@@ -348,8 +351,8 @@ export function SpaceDetail({
             </section>
           )}
 
-          {noReindex && <EmbeddingBlockNotice id={noReindexId} code={noReindex} action="reindex" />}
-          {noUpload && <EmbeddingBlockNotice id={noUploadId} code={noUpload} action="upload" />}
+          {noReindex && !sameBlock && <EmbeddingBlockNotice id={noReindexId} code={noReindex} action="reindex" />}
+          {noUpload && <EmbeddingBlockNotice id={noUploadId} code={noUpload} action={sameBlock ? "uploadReindex" : "upload"} />}
           {uploadError && uploadError.code !== noUpload && <EmbeddingErrorText error={uploadError} className="text-sm text-danger" />}
           {/* 플랫폼 사유만 — 임베딩 설정·키 사유는 위 공간 embedding 절이 공간 색인 기준으로 보인다 */}
           {caps && !caps.ready && splitBlockedReasons(caps.blockedReasons).platform.length > 0 && (

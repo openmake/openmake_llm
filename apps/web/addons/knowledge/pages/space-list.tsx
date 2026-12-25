@@ -20,7 +20,7 @@ import { embeddingBlock, embeddingStatusKey, parseDate } from "../helpers";
 import { useKnowledgeCapabilities } from "../use-capabilities";
 import { addonAvailabilityMessageKey, addonErrorOf, classifyAddonError } from "@/lib/addon-availability";
 import { CreateSpaceDialog } from "../components/create-dialog";
-import { EmbeddingBlockNotice } from "../components/embedding-notice";
+import { blockedProps, EmbeddingBlockNotice } from "../components/embedding-notice";
 import { KnowledgeAdminPanel } from "../components/admin-panel";
 
 function SpaceCard({ space }: { space: KnowledgeSpaceSummary }) {
@@ -101,7 +101,7 @@ export function SpaceListView() {
   // 창을 다 채운 뒤에야 거절되지 않게, 만들 수 없으면 까닭을 먼저 보이고 단추를 막는다
   const block = embeddingBlock(useKnowledgeCapabilities());
   const blockId = useId();
-  const createProps = { onClick: () => setCreateOpen(true), disabled: !!block, "aria-describedby": block ? blockId : undefined };
+  const createProps = { onClick: () => setCreateOpen(true), ...blockedProps(block ? blockId : null) };
   const errorMessageKey = error ? addonAvailabilityMessageKey(classifyAddonError(status, code)) : null;
 
   const normalized = query.trim().toLowerCase();

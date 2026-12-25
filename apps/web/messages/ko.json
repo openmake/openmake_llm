@@ -4167,7 +4167,8 @@
       "blocked": {
         "create": "지금은 프로젝트를 만들 수 없어요 — {reason}.",
         "upload": "지금은 자료를 올릴 수 없어요 — {reason}.",
-        "reindex": "지금은 다시 색인할 수 없어요 — {reason}."
+        "reindex": "지금은 다시 색인할 수 없어요 — {reason}.",
+        "uploadReindex": "지금은 자료를 올리거나 다시 색인할 수 없어요 — {reason}."
       },
       "openSettings": "설정 열기",
       "openAssignment": "설정 → 모델 배정 → 임베딩에서 고르기",

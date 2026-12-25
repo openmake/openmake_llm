@@ -14,7 +14,7 @@ import { knowledgeApi } from "../api";
 import { qk } from "../constants";
 import { embeddingBlock, embeddingErrorKey } from "../helpers";
 import { useKnowledgeCapabilities } from "../use-capabilities";
-import { EmbeddingBlockNotice, EmbeddingErrorText, toCodedError, type CodedError } from "./embedding-notice";
+import { blockedProps, EmbeddingBlockNotice, EmbeddingErrorText, toCodedError, type CodedError } from "./embedding-notice";
 import { useErrorText } from "@/lib/error-text";
 
 export function CreateSpaceDialog({
@@ -122,7 +122,7 @@ export function CreateSpaceDialog({
           <Button variant="outline" onClick={onClose} disabled={busy}>
             {t("cancel")}
           </Button>
-          <Button onClick={() => void submit()} disabled={busy || !name.trim() || !!block} aria-describedby={block ? blockId : undefined}>
+          <Button onClick={() => void submit()} disabled={!block && (busy || !name.trim())} {...blockedProps(block ? blockId : null)}>
             {busy && <Loader2 className="h-4 w-4 animate-spin" />}
             {t("create.submit")}
           </Button>

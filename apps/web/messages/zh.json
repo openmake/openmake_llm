@@ -4167,7 +4167,8 @@
       "blocked": {
         "create": "目前无法创建项目 — {reason}。",
         "upload": "目前无法添加资料 — {reason}。",
-        "reindex": "目前无法重新建立索引 — {reason}。"
+        "reindex": "目前无法重新建立索引 — {reason}。",
+        "uploadReindex": "目前无法添加资料或重新建立索引 — {reason}。"
       },
       "openSettings": "打开设置",
       "openAssignment": "前往 设置 → 模型分配 → 嵌入 选择",
