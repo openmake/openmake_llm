@@ -181,7 +181,7 @@ const reroute = (h: Harness) => h.view.byText('button', L.rerouteToChat);
 const started = (metadata: Record<string, unknown>) => ({ type: 'system_event', payload: { type: 'agent_task_started', message: '', metadata: { taskId: TASK_ID, status: 'started', ...metadata } } });
 
 /** 글(과 첨부)을 채팅으로 보내고, 서버가 그 글을 그대로 맡긴 턴이 끝날 때까지 */
-async function handedOver(h: Harness, goal: string, files: File[], metadata: Record<string, unknown> = { goal, autoDelegated: 'file' }) {
+async function handedOver(h: Harness, goal: string, files: File[], metadata: Record<string, unknown> = { goal, autoDelegated: 'file' }, status = 'running') {
   await open(h);
   if (files.length) await h.attach(...files);
   await h.type(goal);
@@ -190,7 +190,7 @@ async function handedOver(h: Harness, goal: string, files: File[], metadata: Rec
   await h.serverSays(started(metadata));
   await h.serverSays({ type: 'token', token: ANSWER });
   await h.serverSays({ type: 'done' });
-  await h.view.until(() => cards()[0]?.agentTask?.status === 'running', '답변 아래에 카드를 연다');
+  await h.view.until(() => cards()[0]?.agentTask?.status === status, '답변 아래에 카드를 연다');
 }
 
 for (const [name, goal, attach, sent] of [
@@ -268,6 +268,31 @@ test('모델이 맡긴 작업(서버 표시 없음)에는 까닭도 버튼도 �
     assert.ok(!h.view.text().includes(L.autoDelegatedDocument));
     assert.equal(cards()[0].rerouteAttachments, undefined);
   }, server({ status: 'running' }), { withMessages: true });
+});
+
+test('표시를 보내지 않는 서버에서는 카드가 전과 글자까지 같다 — 모르는 표시가 와도', async () => {
+  // 카드에 보이는 글(줄바꿈 없는 공백은 보통 공백으로)과 버튼 — 표시가 생기기 전의 화면에서 옮겼다
+  const before: Record<string, [string, string[]]> = {
+    pending: [`에이전트 작업대기 · 턴 1목표  ${GOAL}10% · 턴 1`, []],
+    running: [`에이전트 작업실행 중 · 턴 1목표  ${GOAL}10% · 턴 1작업 방향 지시`, ['전송']],
+    completed: [`에이전트 작업완료목표  ${GOAL} 산출물 deck.pptx`, [' deck.pptx']],
+    failed: [`에이전트 작업실패 · 턴 1목표  ${GOAL} 산출물 deck.pptx`, [' deck.pptx']],
+    cancelled: [`에이전트 작업취소됨 · 턴 1목표  ${GOAL} 산출물 deck.pptx`, [' deck.pptx']],
+  };
+  const unmarked = Object.keys(before).map((status): [string, Record<string, unknown>] => [status, {}]);
+  for (const [status, mark] of [...unmarked, ...[null, '', false, 'later'].map((autoDelegated): [string, Record<string, unknown>] => ['running', { autoDelegated }])]) {
+    await withComposer(async (h) => {
+      await handedOver(h, GOAL, [png(h)], { goal: GOAL, ...mark }, status);
+      const card = () => [...h.view.window.document.querySelectorAll('span')].find((e) => e.textContent === L.title)!.parentElement!.parentElement!;
+      const words = () => card().textContent!.replaceAll('\u00A0', ' ');
+      await h.view.until(() => words() === before[status]![0], `${status} ${JSON.stringify(mark)}`);
+      await h.view.settle(20);
+      assert.equal(words(), before[status]![0]);
+      assert.deepEqual([...card().querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent), before[status]![1]);
+      assert.ok(card().querySelector('[role="status"], [role="alert"]') === null, '낭독 자리도 없다');
+      assert.deepEqual(history().filter((m) => m.role === 'assistant' && !m.taskId).map((m) => m.content), [ANSWER], '맡겼다는 답변은 그대로');
+    }, server({ status }), { withMessages: true });
+  }
 });
 
 test('이 탭이 보낸 글이 아니면 다시 보낼 수 없다 — 답변 도중 새로 고친 탭은 첨부를 모른다', () => {

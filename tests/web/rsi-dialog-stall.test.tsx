@@ -374,8 +374,9 @@ test('다시 그려지기 전에 Enter 를 두 번 눌러도 한 번만 보낸�
 });
 
 test('기한의 타이머는 RSI 화면을 떠나면 치운다 — 떠난 동안은 알리지 않고, 돌아오면 남은 만큼만 더 기다린다', async () => {
-  // 걸린 시간을 재지 않고 건 타이머의 길이를 본다 — 느린 러너에서도 같다
-  for (const { giveUp, away, passed } of [{ giveUp: 60_000, away: 100, passed: false }, { giveUp: 1000, away: 1100, passed: true }]) {
+  // 걸린 시간을 재지 않고 건 타이머의 길이를 본다 — 느린 러너에서도 같다. 기한을 열흘로 두면 그 언저리의 타이머는 결정의 기한뿐이다
+  const DAYS = 864_000_000;
+  for (const { giveUp, away, passed } of [{ giveUp: DAYS, away: 100, passed: false }, { giveUp: 1000, away: 1100, passed: true }]) {
     await waiting({ RSI_DECISION_WAIT_MS: 20, RSI_DECISION_GIVE_UP_MS: giveUp }, async () => {
       const toasts: Array<{ message: string }> = [];
       const release = connectToastHost((x) => { toasts.push(x as never); });
@@ -397,7 +398,7 @@ test('기한의 타이머는 RSI 화면을 떠나면 치운다 — 떠난 동안
           assert.equal(toasts[0]!.message, `${t.actions.approve}: ${t.dialog.unknown}`);
         } else {
           assert.ok(blocked(v, '[data-action="reject"]'), '아직 기다린다');
-          const rest = asked.filter((ms) => ms > giveUp / 2);
+          const rest = asked.filter((ms) => ms > giveUp - 600_000);
           assert.ok(rest.length > 0 && rest.every((ms) => ms <= giveUp - away), `처음부터 다시 재지 않는다: ${rest}`);
         }
       } finally { globalThis.setTimeout = set; release(); await v.cleanup(); }
