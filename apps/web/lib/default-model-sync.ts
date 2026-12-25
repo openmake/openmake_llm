@@ -10,7 +10,7 @@
 import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { DefaultModelStatus } from "@openmake/shared-types";
-import { ApiClient } from "@/lib/api-client";
+import { saveMyPreferences } from "@/lib/my-preferences";
 import { useAppStore } from "@/lib/store";
 import type { ModelsPayload } from "@/lib/models-api";
 
@@ -72,7 +72,7 @@ export function useDefaultModelSync(modelsData: ModelsPayload | undefined, activ
       if (carrying.current) return;
       carrying.current = true;
       // 실패하면 store 를 건드리지 않고 다음 로드에 다시 시도한다
-      void ApiClient.put("/api/users/me/preferences", { defaultModel: current })
+      void saveMyPreferences({ defaultModel: current })
         .then(() => queryClient.invalidateQueries({ queryKey: ["models"] }))
         .catch(() => {})
         .finally(() => { carrying.current = false; });
