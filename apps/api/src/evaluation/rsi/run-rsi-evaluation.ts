@@ -159,9 +159,11 @@ function required(flag: string): string {
 /** PURE: 단계 결과 → 사람이 읽는 줄. 케이스는 키만 보인다 */
 export function renderStage(s: StageResult): string[] {
     const { baselineOnly, both } = s.excludedByArm;
+    const estimated = (arm: 'baseline' | 'candidate'): number => s.outcomes.reduce((n, o) => n + o[`${arm}EstimatedCalls`], 0);
     const head = [
         `[${s.split}] ${s.status} — 케이스 ${s.outcomes.length}/${s.plannedCases}건, 뺀 짝 ${s.excludedPairs}개${s.excludedPairs ? `(기준만 못 잼 ${baselineOnly}, 양쪽 다 ${both} — 마지막 이유: ${s.lastExclusion})` : ''}, ${s.spentTokens.toLocaleString('en-US')}토큰`,
         ...(s.candidateErrors ? [`  후보만 재지 못해 실패로 센 짝 ${s.candidateErrors}개(마지막 이유: ${s.lastCandidateError})`] : []),
+        ...(estimated('baseline') + estimated('candidate') ? [`  토큰을 어림한 호출: 기준 ${estimated('baseline')}번, 후보 ${estimated('candidate')}번 — 도중에 끊기거나 실패한 호출이라 토큰에 어림이 섞였다`] : []),
     ];
     if (!s.summary) return [...head, `  멈춘 이유: ${s.statusReason}`];
     const { accuracy, fixed, broken, unchanged, baselineUnsolved, modelFree, safety, tokens, latencyMs } = s.summary;

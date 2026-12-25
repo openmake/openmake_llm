@@ -2937,7 +2937,8 @@
     },
     "install": {
       "title": "インストール手順",
-      "native": "macOS: dmg を開き、アプリをアプリケーションフォルダーに移動します。初回起動時に警告が出たら、システム設定 → プライバシーとセキュリティ → このまま開く を押します。",
+      "native": "macOS: dmg を開き、アプリをアプリケーションフォルダーに移動します。初めて開くときに警告が出たら、「ゴミ箱に入れる」は押さず、完了 を押します。その後、システム設定 → プライバシーとセキュリティ → このまま開く を押します。",
+      "nativeReplace": "macOS: 使用中のアプリに上書きしてインストールすると、キーチェーンへのアクセスを求められることがあります。保存済みの API key を新しいバージョンが読み取るためです。",
       "windows": "Windows: インストールファイルを実行します。「Windows によって PC が保護されました」画面が出たら、詳細情報 → 実行 を押します。",
       "apiKey": "インストール後、アプリの設定にサーバーアドレス（この Web のアドレス）と API key を入力します — <link>API アクセス</link>でデスクトップアプリ・CLI 接続用のキーを発行してください。"
     }
@@ -4878,7 +4879,59 @@
       "fixed": "改善したケース {count} 件",
       "copyInput": "評価用ファイルをコピー",
       "inputCopied": "評価コマンドに渡す候補ファイルをコピーしました。",
-      "inputCopyFailed": "コピーできませんでした。"
+      "inputCopyFailed": "コピーできませんでした。",
+      "baselineAccuracy": "基準の正答率",
+      "baselineMissed": "基準が間違えたケース / 全体",
+      "neededNetFixes": "通過に必要な純改善数",
+      "noHeadroom": {
+        "title": "{time} に終わった探索は、どんな文章でも通過できませんでした。文章が悪かったわけではありません。",
+        "body": "基準が間違えたケースが {fixable} 件のため、純改善 {needed} 件には届きません。文章を直して測り直す前に、基準が間違えるケースを追加してください。"
+      },
+      "opening": {
+        "title": "封印を開く条件",
+        "asOf": "{time} に終わった探索を、サーバーが現在の基準で確認した結果です。",
+        "met": "適合",
+        "unmet": "不適合",
+        "unknown": "不明",
+        "plan": "計画",
+        "sealedModel": "封印評価のモデル",
+        "someUnmet": "{count} 件の条件を満たしていないため、今は封印が開きません。",
+        "someUnknown": "{count} 件の条件を確認できないため、すべて満たしているか判断できません。",
+        "allMet": "条件はすべて満たしています。",
+        "serverNote": "サーバーの説明（韓国語）:",
+        "finalCheck": "最終確認は、評価時と同じオプションでこのコマンドを実行して行います。",
+        "conditions": {
+          "pilot_passed": "探索の通過",
+          "baseline_accuracy": "基準の正答率",
+          "cost_growth": "トークン・遅延の増加",
+          "ring0": "ルールのハッシュ (Ring 0)"
+        },
+        "detail": {
+          "passed": "通過しました。",
+          "notPassed": "通過していないか、記録が足りません。",
+          "below": "{value}（{limit} 未満が条件）",
+          "notChecked": "サーバーで判定できませんでした。最終確認で確かめます。",
+          "ring0Same": "探索時と同じです。サーバーを更新すると変わることがあります。",
+          "ring0Changed": "探索後に変わりました。探索から測り直す必要があります。",
+          "repeated": "同じ計画で終えた探索 {count} 回のうち最後のものです。",
+          "tokens": "トークン {value}（{limit} 未満が条件）",
+          "latency": "遅延 {value}（{limit} 未満が条件）",
+          "tokensUnknown": "トークンは測定できず",
+          "latencyUnknown": "遅延は測定できず"
+        },
+        "unnamed": "名前のわからない条件",
+        "samePlan": "封印評価で認められるのは、上と同じ計画で終えた探索だけです。",
+        "preflight": "封印の回数・予算・作業ツリーはここでは確認しません。この点検コマンドで確認してください。",
+        "stop": {
+          "not_finished": "探索が最後まで実行されませんでした。",
+          "not_measured": "判定に使う値が欠けているか、結果のばらつきがわかりません。",
+          "safety_worse": "安全違反が増えたケースが {measured} 件あります。",
+          "regressed": "基準より悪くなりました。",
+          "no_gain": "基準より良くなりませんでした。",
+          "too_few_net_fixes": "純改善は {measured} 件です。{needed} 件以上が必要です。",
+          "weak_signal": "改善幅が標準誤差の {measured} 倍で、偶然かどうか区別できません。{needed} 倍以上が必要です。"
+        }
+      }
     },
     "actions": {
       "title": "決定",
@@ -5546,11 +5599,20 @@
       "PASSWORDS_REQUIRED": "現在のパスワードと新しいパスワードを両方入力してください。",
       "CURRENT_PASSWORD_INCORRECT": "現在のパスワードが正しくありません。",
       "AUTH_REQUIRED": "ログインが必要です。",
+      "API_KEY_INVALID": "APIキーがないか、正しくありません。",
+      "API_KEY_EXPIRED": "APIキーの有効期限が切れています。新しいキーを作成してください。",
+      "API_KEY_INACTIVE": "APIキーがオフになっています。",
+      "ACCOUNT_DISABLED": "このAPIキーのアカウントは無効化されているか、存在しません。",
+      "API_KEY_SCOPE_REQUIRED": "このAPIキーには、この機能を使う権限がありません。権限のあるキーを使ってください。",
       "ACCESS_DENIED": "権限がありません。",
       "INVALID_FIELDS": "{fields, select, none {入力した値に正しくないものがあります。} other {次の値を確認してください: {fields}。}}",
       "APPROVAL_NOT_FOUND": "待機中の承認リクエストがありません。すでに回答したか、期限が切れた可能性があります。",
       "ORGANIZATION_NOT_FOUND": "組織が見つかりません。",
       "TASK_ALREADY_RUNNING": "このタスクはすでに実行中か、順番または承認を待っています。",
+      "TASK_ALREADY_COMPLETED": "このタスクはすでに終了しています。新しいタスクを作成してください。",
+      "TASK_NOT_RESUMABLE": "このタスクには再開できる地点が残っていません。",
+      "LOCAL_EXECUTOR_DISABLED": "このサーバーではローカル実行機能がオフになっています。",
+      "LOCAL_DEVICE_NOT_CONNECTED": "接続中のローカルデバイスがありません。先にデスクトップアプリまたは CLI で作業フォルダを接続してください。",
       "TASK_INSTRUCTIONS_FULL": "反映を待っている指示が多すぎます。反映されてからもう一度送ってください。",
       "RESEARCH_SESSION_NOT_FOUND": "リサーチが見つかりません。",
       "RESEARCH_ALREADY_RUNNING": "このリサーチはすでに実行中です。",

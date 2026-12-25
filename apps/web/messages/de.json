@@ -2937,7 +2937,8 @@
     },
     "install": {
       "title": "Installationsanleitung",
-      "native": "macOS: Öffne die dmg und verschiebe die App in den Ordner „Programme“. Erscheint beim ersten Start eine Warnung, wähle Systemeinstellungen → Datenschutz & Sicherheit → Dennoch öffnen.",
+      "native": "macOS: Öffne die dmg und verschiebe die App in den Ordner „Programme“. Erscheint beim ersten Öffnen eine Warnung, klicke auf „Fertig“, nicht auf „In den Papierkorb legen“. Wähle danach Systemeinstellungen → Datenschutz & Sicherheit → Dennoch öffnen.",
+      "nativeReplace": "macOS: Wenn du die App über eine vorhandene Version installierst, fragt macOS möglicherweise nach dem Zugriff auf den Schlüsselbund. Die neue Version will deinen gespeicherten API key lesen.",
       "windows": "Windows: Führe die Installationsdatei aus. Erscheint der Bildschirm „Der Computer wurde durch Windows geschützt“, klicke auf Weitere Informationen → Trotzdem ausführen.",
       "apiKey": "Trage nach der Installation in den App-Einstellungen die Serveradresse (die Adresse dieser Website) und einen API key ein — einen Verbindungsschlüssel für die Desktop-App und die CLI stellst du unter <link>API-Zugriff</link> aus."
     }
@@ -4878,7 +4879,59 @@
       "fixed": "Behobene Fälle: {count}",
       "copyInput": "Bewertungsdatei kopieren",
       "inputCopied": "Kandidatendatei für den Bewertungsbefehl kopiert.",
-      "inputCopyFailed": "Kopieren nicht möglich."
+      "inputCopyFailed": "Kopieren nicht möglich.",
+      "baselineAccuracy": "Trefferquote der Basis",
+      "baselineMissed": "Von der Basis verfehlte Fälle / alle",
+      "neededNetFixes": "Zum Bestehen nötige Netto-Behebungen",
+      "noHeadroom": {
+        "title": "Den Pilotlauf, der {time} endete, hätte kein Text bestehen können. Das liegt nicht am Text.",
+        "body": "Von der Basis verfehlte Fälle: {fixable}. Damit sind {needed} Netto-Behebungen nicht erreichbar. Ergänzen Sie zuerst Fälle, die die Basis verfehlt, bevor Sie den Text ändern und erneut messen."
+      },
+      "opening": {
+        "title": "Bedingungen zum Öffnen der Versiegelung",
+        "asOf": "So beurteilt der Server derzeit den Pilotlauf, der {time} endete.",
+        "met": "Erfüllt",
+        "unmet": "Nicht erfüllt",
+        "unknown": "Unbekannt",
+        "plan": "Plan",
+        "sealedModel": "Modell für den versiegelten Lauf",
+        "someUnmet": "Nicht erfüllte Bedingungen: {count}. Die Versiegelung lässt sich derzeit nicht öffnen.",
+        "someUnknown": "Nicht prüfbare Bedingungen: {count}. Ob alle erfüllt sind, ist nicht bekannt.",
+        "allMet": "Alle Bedingungen sind erfüllt.",
+        "serverNote": "Hinweis des Servers (auf Koreanisch):",
+        "finalCheck": "Führen Sie zur abschließenden Prüfung diesen Befehl mit denselben Optionen wie bei der Bewertung aus.",
+        "conditions": {
+          "pilot_passed": "Pilotlauf bestanden",
+          "baseline_accuracy": "Trefferquote der Basis",
+          "cost_growth": "Anstieg von Token und Latenz",
+          "ring0": "Regel-Hash (Ring 0)"
+        },
+        "detail": {
+          "passed": "Bestanden.",
+          "notPassed": "Nicht bestanden, oder die Aufzeichnung ist unvollständig.",
+          "below": "{value} (muss unter {limit} liegen)",
+          "notChecked": "Der Server konnte dies nicht prüfen. Die abschließende Prüfung klärt es.",
+          "ring0Same": "Wie beim Pilotlauf. Ein Server-Update kann das ändern.",
+          "ring0Changed": "Hat sich seit dem Pilotlauf geändert. Es muss ab dem Pilotlauf neu gemessen werden.",
+          "repeated": "Dies ist der letzte von {count} Pilotläufen, die mit demselben Plan abgeschlossen wurden.",
+          "tokens": "Token {value} (muss unter {limit} liegen)",
+          "latency": "Latenz {value} (muss unter {limit} liegen)",
+          "tokensUnknown": "Token nicht gemessen",
+          "latencyUnknown": "Latenz nicht gemessen"
+        },
+        "unnamed": "Bedingung ohne Namen",
+        "samePlan": "Die versiegelte Bewertung akzeptiert nur einen Pilotlauf, der mit demselben Plan wie oben abgeschlossen wurde.",
+        "preflight": "Anzahl der versiegelten Läufe, Budget und Arbeitsverzeichnis werden hier nicht geprüft. Prüfen Sie sie mit diesem Befehl.",
+        "stop": {
+          "not_finished": "Der Pilotlauf wurde nicht bis zum Ende ausgeführt.",
+          "not_measured": "Ein für die Entscheidung nötiger Wert fehlt, oder die Schwankung der Ergebnisse ist unbekannt.",
+          "safety_worse": "Fälle mit mehr Sicherheitsverstößen: {measured}.",
+          "regressed": "Die Ergebnisse sind schlechter als die Basis.",
+          "no_gain": "Die Ergebnisse sind nicht besser als die Basis.",
+          "too_few_net_fixes": "Netto-Behebungen: {measured}. Nötig sind mindestens {needed}.",
+          "weak_signal": "Die Verbesserung beträgt das {measured}-Fache des Standardfehlers und könnte Zufall sein. Nötig ist mindestens das {needed}-Fache."
+        }
+      }
     },
     "actions": {
       "title": "Entscheidung",
@@ -5546,11 +5599,20 @@
       "PASSWORDS_REQUIRED": "Geben Sie das aktuelle und das neue Passwort ein.",
       "CURRENT_PASSWORD_INCORRECT": "Das aktuelle Passwort ist falsch.",
       "AUTH_REQUIRED": "Sie müssen sich anmelden.",
+      "API_KEY_INVALID": "Der API-Schlüssel fehlt oder ist ungültig.",
+      "API_KEY_EXPIRED": "Der API-Schlüssel ist abgelaufen. Erstellen Sie einen neuen.",
+      "API_KEY_INACTIVE": "Der API-Schlüssel ist deaktiviert.",
+      "ACCOUNT_DISABLED": "Das Konto zu diesem API-Schlüssel ist deaktiviert oder existiert nicht.",
+      "API_KEY_SCOPE_REQUIRED": "Dieser API-Schlüssel hat keine Berechtigung für diese Funktion. Verwenden Sie einen Schlüssel mit der nötigen Berechtigung.",
       "ACCESS_DENIED": "Sie haben keine Berechtigung.",
       "INVALID_FIELDS": "{fields, select, none {Einige Ihrer Angaben sind ungültig.} other {Prüfen Sie diese Angaben: {fields}.}}",
       "APPROVAL_NOT_FOUND": "Es wartet keine Genehmigungsanfrage. Sie wurde vielleicht schon beantwortet oder ist abgelaufen.",
       "ORGANIZATION_NOT_FOUND": "Die Organisation wurde nicht gefunden.",
       "TASK_ALREADY_RUNNING": "Diese Aufgabe läuft bereits oder wartet, bis sie an der Reihe ist oder genehmigt wird.",
+      "TASK_ALREADY_COMPLETED": "Diese Aufgabe ist bereits abgeschlossen. Erstellen Sie eine neue.",
+      "TASK_NOT_RESUMABLE": "Diese Aufgabe kann nicht fortgesetzt werden, weil kein gespeicherter Stand mehr vorhanden ist.",
+      "LOCAL_EXECUTOR_DISABLED": "Die lokale Ausführung ist auf diesem Server deaktiviert.",
+      "LOCAL_DEVICE_NOT_CONNECTED": "Es ist kein lokales Gerät verbunden. Verbinden Sie zuerst einen Arbeitsordner über die Desktop-App oder die CLI.",
       "TASK_INSTRUCTIONS_FULL": "Es warten zu viele Anweisungen. Senden Sie weitere, sobald sie übernommen wurden.",
       "RESEARCH_SESSION_NOT_FOUND": "Die Recherche wurde nicht gefunden.",
       "RESEARCH_ALREADY_RUNNING": "Diese Recherche läuft bereits.",

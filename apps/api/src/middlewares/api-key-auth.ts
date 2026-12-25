@@ -11,7 +11,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { hashApiKey, isValidApiKeyFormat, API_KEY_PREFIX } from '../auth/api-key-utils';
 import { getUnifiedDatabase } from '../data/models/unified-database';
-import { error as apiError, ErrorCodes } from '../utils/api-response';
+import { because, error as apiError, ErrorCodes } from '../utils/api-response';
 import { createLogger } from '../utils/logger';
 import { apiKeyHasScope, FULL_ACCESS_SCOPE, type ApiKeyScope } from '../config/api-key-scopes';
 import { auditHttpDenied } from '../security/security-audit';
@@ -54,7 +54,8 @@ export async function requireApiKey(req: Request, res: Response, next: NextFunct
     if (!plainKey) {
         res.status(401).json(apiError(
             ErrorCodes.UNAUTHORIZED,
-            'API key is required. Provide via X-API-Key header or Authorization: Bearer.'
+            'API key is required. Provide via X-API-Key header or Authorization: Bearer.',
+            because('API_KEY_INVALID'),
         ));
         return;
     }
@@ -62,7 +63,8 @@ export async function requireApiKey(req: Request, res: Response, next: NextFunct
     if (!isValidApiKeyFormat(plainKey)) {
         res.status(401).json(apiError(
             ErrorCodes.UNAUTHORIZED,
-            'Invalid API key format. Keys must start with omk_live_ followed by a hex string.'
+            'Invalid API key format. Keys must start with omk_live_ followed by a hex string.',
+            because('API_KEY_INVALID'),
         ));
         return;
     }
@@ -75,7 +77,8 @@ export async function requireApiKey(req: Request, res: Response, next: NextFunct
         if (!keyRecord) {
             res.status(401).json(apiError(
                 ErrorCodes.UNAUTHORIZED,
-                'Invalid API key.'
+                'Invalid API key.',
+                because('API_KEY_INVALID'),
             ));
             return;
         }
@@ -84,7 +87,8 @@ export async function requireApiKey(req: Request, res: Response, next: NextFunct
         if (keyRecord.expires_at && new Date(keyRecord.expires_at) < new Date()) {
             res.status(401).json(apiError(
                 ErrorCodes.UNAUTHORIZED,
-                'API key has expired.'
+                'API key has expired.',
+                because('API_KEY_EXPIRED'),
             ));
             return;
         }
@@ -93,7 +97,8 @@ export async function requireApiKey(req: Request, res: Response, next: NextFunct
         if (!keyRecord.is_active) {
             res.status(401).json(apiError(
                 ErrorCodes.UNAUTHORIZED,
-                'API key is deactivated.'
+                'API key is deactivated.',
+                because('API_KEY_INACTIVE'),
             ));
             return;
         }
@@ -105,7 +110,8 @@ export async function requireApiKey(req: Request, res: Response, next: NextFunct
             if (user) auditHttpDenied(req, 'inactive_account', { status: 401, userId: user.id, details: { apiKeyId: keyRecord.id } });
             res.status(401).json(apiError(
                 ErrorCodes.UNAUTHORIZED,
-                'API key owner is inactive.'
+                'API key owner is inactive.',
+                because('ACCOUNT_DISABLED'),
             ));
             return;
         }
@@ -166,6 +172,7 @@ function enforceApiKeyScope(req: Request, res: Response, scope: ApiKeyScope): bo
         scope === FULL_ACCESS_SCOPE
             ? '이 기능은 전체 권한 API key 로만 쓸 수 있습니다.'
             : `이 API key 는 '${scope}' 스코프가 없습니다. 해당 스코프의 키를 발급하세요.`,
+        because('API_KEY_SCOPE_REQUIRED', { scope }),
     ));
     return false;
 }

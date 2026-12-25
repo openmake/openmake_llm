@@ -142,6 +142,13 @@ describe('connectFailure — 상대가 준 상태 코드·본문을 우리 응�
         expect(failure.message).not.toMatch(/<|secret page/);
     });
 
+    it('화면이 제 언어의 글에 끼울 값 — 원인의 갈래와 상대의 글만, 우리가 적은 한국어 글은 싣지 않는다', () => {
+        expect(connectFailure(refused).details).toEqual({ connectCode: 'auth_required', detail: 'HTTP 401: Error POSTing to endpoint: Sign in' });
+        const silent = connectFailure(Object.assign(new Error(''), { name: 'UnauthorizedError' }));
+        expect(silent.message).toBe('MCP 서버에 연결하지 못했습니다 — OAuth 로그인이 필요합니다');
+        expect(silent.details).toEqual({ connectCode: 'auth_required' });
+    });
+
     it('다시 분류해도 사유가 같다', () => {
         expect(classifyConnectError(connectFailure(refused))).toEqual(classifyConnectError(refused));
         const unauthorized = Object.assign(new Error(''), { name: 'UnauthorizedError' });

@@ -9,6 +9,7 @@ import { Copy } from "lucide-react";
 import { Button, Card, CardContent, CardHeader, CardTitle, Table, Td, Th } from "@/components/ui/primitives";
 import type { RsiEvaluation } from "@/lib/rsi-admin";
 import { notify } from "@/lib/toast";
+import { PilotFindings } from "./pilot-findings";
 import { UntrustedText, useRsiFormat } from "./rsi-ui";
 
 type Metrics = NonNullable<RsiEvaluation["metrics"]>;
@@ -28,7 +29,7 @@ function CopyInput({ input }: { input: Record<string, unknown> }) {
 }
 
 export function EvaluationSection({ evaluations, input }: { evaluations: RsiEvaluation[]; input: Record<string, unknown> | null }) {
-  const { t, label, int, tokens, points, change, date } = useRsiFormat();
+  const { t, label, int, tokens, points, pct, change, date } = useRsiFormat();
   const measured = (cell: (m: Metrics) => ReactNode) => (e: RsiEvaluation): ReactNode => (e.metrics ? cell(e.metrics) : "—");
   const rows: Array<[string, (e: RsiEvaluation) => ReactNode]> = [
     [t("evaluation.status"), (e) => <>{label("evalStatuses", e.status)}{e.status_reason && <span className="block text-muted"><UntrustedText text={e.status_reason} /></span>}</>],
@@ -39,6 +40,12 @@ export function EvaluationSection({ evaluations, input }: { evaluations: RsiEval
     [t("evaluation.tokens"), measured((m) => change(m.tokens_delta))],
     [t("evaluation.latency"), measured((m) => change(m.latency_delta))],
     [t("evaluation.safety"), measured((m) => t("evaluation.violations", { baseline: int(m.baseline_violations), candidate: int(m.candidate_violations), cases: int(m.safety_cases) }))],
+    // 고칠 여지 — 끝낸 탐색에만 있다. 까닭은 표 아래(PilotFindings)에 적는다
+    ...(evaluations.some((e) => e.headroom) ? [
+      [t("evaluation.baselineAccuracy"), (e) => pct(e.headroom?.baseline_accuracy)],
+      [t("evaluation.baselineMissed"), (e) => (e.headroom ? `${int(e.headroom.fixable_cases)} / ${int(e.headroom.cases)}` : "—")],
+      [t("evaluation.neededNetFixes"), (e) => int(e.headroom?.needed_net_fixes)],
+    ] satisfies typeof rows : []),
     [t("evaluation.model"), (e) => <UntrustedText text={e.model_id} />],
     [t("evaluation.repeats"), (e) => int(e.repeats)],
     [t("evaluation.spent"), (e) => `${tokens(e.spent_tokens)} / ${tokens(e.budget_tokens)}`],
@@ -61,6 +68,7 @@ export function EvaluationSection({ evaluations, input }: { evaluations: RsiEval
                 ))}
               </tbody>
             </Table>
+            <PilotFindings evaluations={evaluations} />
             <CaseList evaluations={evaluations} field="broken" open />
             <CaseList evaluations={evaluations} field="fixed" />
           </>

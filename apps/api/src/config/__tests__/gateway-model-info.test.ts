@@ -22,6 +22,8 @@ test.each<[string, (res: ServerResponse) => void, object]>([
     ['답이 없다', () => undefined, { code: 'timeout' }],
     ['머리만 보내고 멈춘다', (res) => { res.write('{"data":'); }, { code: 'timeout' }],
     ['연결이 끊긴다', (res) => { res.destroy(); }, { code: 'unreachable' }],
+    ['본문을 보내다 끊긴다', (res) => { res.write('{"data":', () => setTimeout(() => res.destroy(), 20)); }, { code: 'unreachable' }],
+    ['본문이 null 이다', (res) => { res.end('null'); }, { code: 'bad_response' }],
 ])('%s', async (_name, respond, expected) => {
     answer = respond;
     expect(await fetchGatewayModelInfo(url, 'k', 300)).toEqual({ ok: false, reason: expect.any(String), ...expected });

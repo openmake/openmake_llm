@@ -393,6 +393,7 @@ const inflightReprobes = new Set<string>();
  * 부수효과 (모두 동기 카탈로그 mutation):
  *   - ping 성공 + runtime-demote → `available=true`, `unavailableReason=undefined`
  *   - ping 실패 → `unavailableReason` 만 갱신 (이미 false)
+ *   - 재는 사이 다른 확인이 판정을 바꿨으면 no-op
  *   - 가드 충돌 (이미 in-flight) / config-demote → no-op
  */
 export async function reprobeSingleModel(
@@ -417,12 +418,13 @@ export async function reprobeSingleModel(
         const r = entry.role === 'embedding'
             ? await pingEmbeddingModel(baseUrl, apiKey, modelId, timeoutMs)
             : await pingChatModel(baseUrl, apiKey, modelId, timeoutMs);
+        // 재는 사이 프로브가 새로 판정했으면(되살림·라이선스·미등록) 그것이 맞다 — 아직 런타임이 내린 그대로일 때만 손댄다
+        if (entry.available !== false || !entry.unavailableReason?.startsWith('runtime:')) return;
         if (r.ok) {
             markAvailable(entry);
             logger.info(`[Reprobe] ${modelId} UP — promote (was: ${reason || 'n/a'})`);
         } else {
-            // 여전히 down — 사유만 새로 적는다. 그사이 프로브가 되살린 것은 내리지 않는다
-            if (entry.available === false) markUnavailable(entry, 'unreachable', `runtime: ${r.reason || 'reprobe-failed'}`);
+            markUnavailable(entry, 'unreachable', `runtime: ${r.reason || 'reprobe-failed'}`);
             logger.debug(`[Reprobe] ${modelId} still DOWN — ${r.reason}`);
         }
     } finally {

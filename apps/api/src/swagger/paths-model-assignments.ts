@@ -36,7 +36,8 @@ const putResponses = {
     },
     '400': failureResponse('검증 실패 — error.code: MODEL_KIND_MISMATCH(서버 모델의 갈래가 자리와 다름 — error.details 의 modelKind 는 모델의 갈래, acceptedKinds 는 자리가 받는 갈래들), UNKNOWN_SLOT, SLOT_NOT_ASSIGNABLE, ASSIGNMENT_INVALID(그 밖: 모델·키). '
         + 'ASSIGNMENT_INVALID 의 까닭은 error.details.reason 이다 — 실효(effective)의 code 와 같은 이름이거나 MODEL_ID_INVALID(id 를 읽을 수 없음), MODEL_NOT_SERVED(서버에 없음), '
-        + 'MODEL_TIMEOUT(error.details.timeoutSeconds 초 안에 답하지 않음), MODEL_CALL_FAILED(이 키로 부르지 못함), TOOLS_UNSUPPORTED(도구가 필요한 자리). error.details 의 provider·keyOwner·oauth 는 effective 의 errorParams 와 같다'),
+        + 'MODEL_TIMEOUT(error.details.timeoutSeconds 초 안에 답하지 않음), MODEL_CALL_FAILED(이 키로 부르지 못함 — error.details.detail 은 공급자가 준 글), TOOLS_UNSUPPORTED(도구가 필요한 자리). error.details 의 provider·keyOwner·oauth 는 effective 의 errorParams 와 같다. '
+        + '옛 배정 API(이 문서에 없는 `PUT /api/users/me/model-roles/{role}`·`PUT /api/users/me/capability-models/{capability}` 와 그 관리자용, 커스텀 에이전트의 모델)도 400 에 같은 error.details 를 싣는다 — 그쪽의 error.code 는 BAD_REQUEST 다'),
     '401': failureResponse('인증 필요'),
 };
 

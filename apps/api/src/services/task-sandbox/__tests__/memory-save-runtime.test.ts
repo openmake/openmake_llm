@@ -41,6 +41,11 @@ describe('TaskRuntime — memory_save', () => {
         expect(runtime('t-mem-noexp', 'all', '1부터 100까지 제곱의 합을 계산해 주세요').isTaskTool('memory_save')).toBe(true);
     });
 
+    it('프로젝트 대화의 자료를 받은 작업에는 등록하지 않는다 — 목표가 저장을 청해도', () => {
+        const isolated = new TaskRuntime('t-mem-iso', 'u1', cfg('all'), undefined, undefined, undefined, GOAL, { memoryIsolated: true });
+        expect(isolated.isTaskTool('memory_save')).toBe(false);
+    });
+
     it.each(['all', 'high-risk', 'none'] as const)('정책 %s — 승인 카드가 뜨고 문장 전문이 실린다. 승인하면 저장한다', async (policy) => {
         const rt = runtime(`t-mem-${policy}`, policy);
         let pending: PendingApproval | undefined;

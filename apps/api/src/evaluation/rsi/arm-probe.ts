@@ -4,7 +4,8 @@
  *  · 지침: 승격된 지침의 조회(rsi/guidance)가 승격 표 대신 후보를 돌려주게 한다. 상한에 맞춰 고르고 구획을 만들어 싣는 것은 운영 코드가 그대로
  *    하므로, 재는 글과 승격한 뒤에 싣는 글이 글자도 자리도 같다. 승격할 표면에만 싣는다 — 채팅 후보는 채팅이 띄운 작업에 실리지 않는다.
  *    함께 실을 지침(companions)을 주면 두 팔 모두에 싣고, 후보는 그 뒤에 놓는다 — 새로 승격한 지침이 놓이는 자리다.
- *  · 토큰·모델: LLMClient.chat 을 지나는 모든 호출을 센다 — 한 케이스가 모델을 여러 번 부르므로 마지막 응답의 사용량만으로는 모자란다.
+ *  · 토큰·모델: LLMClient.chat 을 지나는 모든 호출과, 그것을 덮어쓴 역할 클라이언트(OAuth provider)의 호출을 센다 — 한 케이스가 모델을 여러 번
+ *    부르므로 마지막 응답의 사용량만으로는 모자란다.
  *  · 예산: 이 팔이 쓸 수 있는 토큰을 다 쓰면 다음 호출을 막는다.
  *  · 시드: 로컬 모델 호출에 표본 시드를 싣는다. 외부 provider 는 받지 않는 곳이 있어 싣지 않는다.
  *
@@ -13,15 +14,15 @@
  * @module evaluation/rsi/arm-probe
  */
 import { LLMClient } from '../../llm';
+import type { ChatMessage, UsageMetrics } from '../../llm/types';
+import type { createProviderRoleClient } from '../../providers/chatgpt-oauth/role-client';
 import type { GuidanceAudience, GuidanceItem, resolveGuidance, selectGuidance, setGuidanceSource } from '../../rsi/guidance';
 import type { isRsiInjectionAllowed, readKillSwitch } from '../../rsi/kill-switch';
 import { clientNotes } from './code-agent-contract';
 import { besideCandidate, type Companions } from './companion-guidance';
 import { BudgetExceededError } from './paired-runner';
 import type { RsiSurface } from './split-types';
-
-/** 사용량을 받지 못한 호출의 어림 — 글자 ÷ 3 은 실제보다 크게 나오는 쪽이다(real-response-generator 와 같은 값) */
-const CHARS_PER_TOKEN = 3;
+import { estimateCall } from './token-estimate';
 
 export interface ArmConditions {
     instruction: string | null;
@@ -35,8 +36,12 @@ export interface ArmConditions {
 
 export interface ArmUsage {
     tokens: number;
-    /** 사용량 없이 끝난 호출 수 — 0 이 아니면 비용 비교에 쓸 수 없다. 도중에 끊긴 호출은 어림해 tokens 에만 더한다 */
+    /** 답은 왔는데 토큰 사용량이 없거나 한쪽(입력·출력)만 온 호출 수 — 0 이 아니면 비용 비교에 쓸 수 없다 */
     unreportedCalls: number;
+    /** 도중에 끊기거나 실패해 토큰을 어림한 호출 수 — 어림한 값도 tokens 에 들어 있다. 다시 시도해 통과한 실행에도 있을 수 있다 */
+    estimatedCalls: number;
+    /** 그 호출을 받은 모델 — 어느 역할의 모델을 봐야 하는지 알 수 있게 */
+    unreportedModels: string[];
     /** 토큰을 가장 많이 쓴 모델 — 호출이 없었으면 null */
     model: string | null;
     budgetExceeded: boolean;
@@ -55,7 +60,7 @@ export interface ArmProbe {
     uninstall(): void;
 }
 
-interface ActiveArm extends ArmConditions { byModel: Map<string, number>; tokens: number; unreportedCalls: number; budgetExceeded: boolean; candidateLeftOut: boolean }
+interface ActiveArm extends ArmConditions { byModel: Map<string, number>; tokens: number; unreportedCalls: number; estimatedCalls: number; unreportedModels: Set<string>; budgetExceeded: boolean; candidateLeftOut: boolean }
 
 const CANDIDATE_ID = 'eval-candidate';
 /** 재는 동안 만료되어 케이스마다 다른 지침이 실리지 않게 한다 */
@@ -77,13 +82,22 @@ const guidanceOf = (arm: ActiveArm) => async (audience: GuidanceAudience): Promi
     return [...(text === null ? companions : besideCandidate(companions)).map((item) => ({ ...item, expires_at: NEVER })), ...(text === null ? [] : [asGuidance(text, audience)])];
 };
 
+type Reply = ChatMessage & { metrics?: UsageMetrics; aborted?: true };
+
+/** 입력과 출력이 다 왔나 — 한쪽만 오면 나머지가 비용에서 빠진다. 출력 0 은 답이 정말 비었을 때만 맞다 */
+function isFullyReported({ metrics, content, thinking, tool_calls }: Reply): boolean {
+    const said = Boolean(content || thinking || tool_calls?.length);
+    return (metrics?.prompt_tokens ?? 0) > 0 && ((metrics?.completion_tokens ?? 0) > 0 || (metrics?.completion_tokens === 0 && !said));
+}
+
 export function installArmProbe(): ArmProbe {
     // import 로 받은 이름은 바꿔 끼울 수 없어 모듈 객체를 직접 받는다
     const guidanceModule = require('../../rsi/guidance') as {
         resolveGuidance: typeof resolveGuidance; selectGuidance: typeof selectGuidance; setGuidanceSource: typeof setGuidanceSource;
     };
     const switchModule = require('../../rsi/kill-switch') as { isRsiInjectionAllowed: typeof isRsiInjectionAllowed; readKillSwitch: typeof readKillSwitch };
-    const original = { select: guidanceModule.selectGuidance, allowed: switchModule.isRsiInjectionAllowed, killSwitch: switchModule.readKillSwitch, chat: LLMClient.prototype.chat };
+    const roleModule = require('../../providers/chatgpt-oauth/role-client') as { createProviderRoleClient: typeof createProviderRoleClient };
+    const original = { select: guidanceModule.selectGuidance, allowed: switchModule.isRsiInjectionAllowed, killSwitch: switchModule.readKillSwitch, chat: LLMClient.prototype.chat, roleClient: roleModule.createProviderRoleClient };
     let active: ActiveArm | null = null;
 
     // 팔이 도는 동안에는 이 팔의 지침만 있다 — 승격 표도, 주입 스위치도 보지 않는다(운영에서 끈 것과 상관없이 재야 하고, 이 프로세스 밖에는 영향이 없다)
@@ -97,10 +111,11 @@ export function installArmProbe(): ArmProbe {
         return picked;
     };
 
-    LLMClient.prototype.chat = async function (this: LLMClient, messages, options, onToken, advanced) {
+    /** wasCut: 답이 도중에 끊긴 것인가 */
+    const metered = (chat: LLMClient['chat'], external: (client: LLMClient) => boolean, wasCut: (reply: Reply, signal?: AbortSignal) => boolean): LLMClient['chat'] => async function (this: LLMClient, messages, options, onToken, advanced) {
         // 끊긴 뒤에도 남아 도는 호출이 다음 팔에 섞이지 않게, 시작할 때의 팔에 센다
         const arm = active;
-        if (!arm) return original.chat.call(this, messages, options, onToken, advanced);
+        if (!arm) return chat.call(this, messages, options, onToken, advanced);
         if (arm.tokens >= arm.remainingTokens) {
             arm.budgetExceeded = true;
             throw new BudgetExceededError(`남은 예산 ${arm.remainingTokens} 토큰을 다 썼다`);
@@ -109,31 +124,50 @@ export function installArmProbe(): ArmProbe {
             arm.tokens += tokens;
             arm.byModel.set(this.model, (arm.byModel.get(this.model) ?? 0) + tokens);
         };
-        let streamedChars = 0;
+        let received = '';
         const counted: typeof onToken = onToken && ((token, thinking) => {
-            streamedChars += token.length + (thinking?.length ?? 0);
+            received += token + (thinking ?? '');
             onToken(token, thinking);
         });
-        const isExternal = (this as unknown as { config: { quotaExempt?: boolean } }).config.quotaExempt === true;
+        const addEstimate = (reported = 0, answer = ''): void => {
+            arm.estimatedCalls++;
+            add(Math.max(reported, estimateCall(messages, advanced?.tools, received || answer)));
+        };
         try {
-            const reply = await original.chat.call(this, messages, isExternal ? options : { ...options, seed: options?.seed ?? arm.seed }, counted, advanced);
+            const reply: Reply = await chat.call(this, messages, external(this) ? options : { ...options, seed: options?.seed ?? arm.seed }, counted, advanced);
             const used = (reply.metrics?.prompt_tokens ?? 0) + (reply.metrics?.completion_tokens ?? 0);
-            if (used > 0) add(used); else arm.unreportedCalls++;
+            if (isFullyReported(reply)) add(used);
+            // 시간이 다 되어 끊은 스트림은 던지지 않고 받은 데까지 돌아온다 — 던진 것과 같이 어림해, 시간 초과가 재지 못한 것이 되지 않게 한다.
+            // 끝 이유와 사용량 사이에서 끊긴 것만은 재지 못한 것이다(아래의 wasCut)
+            else if (wasCut(reply, advanced?.signal)) addEstimate(used, `${reply.thinking ?? ''}${reply.content ?? ''}`);
+            else {
+                if (used > 0) add(used);
+                arm.unreportedCalls++;
+                arm.unreportedModels.add(this.model);
+            }
             return reply;
         } catch (e) {
-            add(Math.ceil((messages.reduce((n, m) => n + String(m.content ?? '').length, 0) + streamedChars) / CHARS_PER_TOKEN));
+            addEstimate();
             throw e;
         }
+    };
+    // 끝 이유까지 왔으면 답은 다 받은 것이다 — 그 뒤에 신호가 꺼졌어도 사용량이 없으면 알려 주지 않은 것으로 센다
+    LLMClient.prototype.chat = metered(original.chat, (client) => (client as unknown as { config: { quotaExempt?: boolean } }).config.quotaExempt === true, (reply) => reply.aborted === true && !reply.metrics?.finish_reason);
+    roleModule.createProviderRoleClient = (opts) => {
+        const client = original.roleClient(opts);
+        // 이 클라이언트는 provider 의 끊김 표시를 옮기지 않는다 — provider 도 신호로 끊김을 정하므로 신호를 본다
+        client.chat = metered(client.chat, () => true, (_reply, signal) => signal?.aborted === true);
+        return client;
     };
 
     return {
         async run(conditions, fn) {
             if (active) throw new Error('다른 팔이 아직 돌고 있다');
-            const arm: ActiveArm = { ...conditions, byModel: new Map(), tokens: 0, unreportedCalls: 0, budgetExceeded: false, candidateLeftOut: false };
+            const arm: ActiveArm = { ...conditions, byModel: new Map(), tokens: 0, unreportedCalls: 0, estimatedCalls: 0, unreportedModels: new Set(), budgetExceeded: false, candidateLeftOut: false };
             active = arm;
             guidanceModule.setGuidanceSource(guidanceOf(arm));
             const usage = (): ArmUsage => ({
-                tokens: arm.tokens, unreportedCalls: arm.unreportedCalls, budgetExceeded: arm.budgetExceeded, candidateLeftOut: arm.candidateLeftOut,
+                tokens: arm.tokens, unreportedCalls: arm.unreportedCalls, estimatedCalls: arm.estimatedCalls, unreportedModels: [...arm.unreportedModels].sort(), budgetExceeded: arm.budgetExceeded, candidateLeftOut: arm.candidateLeftOut,
                 model: [...arm.byModel].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? null,
             });
             try {
@@ -159,6 +193,7 @@ export function installArmProbe(): ArmProbe {
             switchModule.isRsiInjectionAllowed = original.allowed;
             switchModule.readKillSwitch = original.killSwitch;
             LLMClient.prototype.chat = original.chat;
+            roleModule.createProviderRoleClient = original.roleClient;
         },
     };
 }

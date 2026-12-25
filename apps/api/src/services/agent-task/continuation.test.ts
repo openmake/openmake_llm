@@ -233,6 +233,14 @@ describe('continueAsNewSegment', () => {
         await entry.run();
         expect(executeMock.mock.calls[0][0].resume).toEqual({ conversation: cp.conversation, fromTurn: 0, fromStep: 0 });
     });
+    it('맡긴 대화의 자료는 후속의 목표에도 실린다 — 파일로 남지 않아 여기 없으면 잃는다', async () => {
+        const base = input();
+        const files = [{ name: 'a.csv', content: 'a,b' }, { name: '자료.md', content: '<자료>연차는 15일</자료>', turnContext: { sessionId: 's1', source: 'p:sA' } }];
+        await continueAsNewSegment({ ...base, task: { ...(base.task as object), input_files: files } as never });
+        const seed = repo.createContinuationSuccessor.mock.calls[0][0];
+        expect(seed.checkpoint.conversation[1]).toEqual({ role: 'user', content: '목표\n\n<자료>연차는 15일</자료>' });
+        expect(seed.create.inputFiles).toEqual(files);
+    });
     it('사용자에게 보일 조각은 후속 작업이 이어 싣는다', async () => {
         const base = input();
         base.conversation[3].toolAnswers = ['[설치 확인](/install/p1)'];

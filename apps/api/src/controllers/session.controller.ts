@@ -21,9 +21,15 @@ import type { SessionListFilter } from '../data/conversation-sessions';
 import { SessionPinLimitError } from '../data/conversation-session-pin';
 import { attachOwnFeedback, feedbackUserIdOf } from '../data/message-feedback-history';
 import { PAGINATION } from '../config/http-data-limits';
+import { CONVERSATION_LIMITS } from '../config/runtime-limits';
 import { isClaimableAnonSessionId } from '../utils/anon-session-id';
 
 const log = createLogger('SessionController');
+
+/** 조회 개수 — [1, max]. 상한이 없으면 한 번에 전부 읽고, 음수는 DB 오류(500)가 된다. 숫자가 아니거나 0 이면 기본값 */
+function clampLimit(raw: unknown, fallback: number, max: number): number {
+    return Math.min(Math.max(parseInt(raw as string, 10) || fallback, 1), max);
+}
 
 /**
  * 세션 접근 권한 판정 (순수 함수 — 단위 테스트 가능).
@@ -123,7 +129,7 @@ class SessionController {
          this.router.get('/', optionalAuth, asyncHandler(async (req: Request, res: Response) => {
              const user = req.user;
              const anonSessionId = req.query.anonSessionId as string;
-             const limit = parseInt(req.query.limit as string) || PAGINATION.DEFAULT_LIMIT;
+             const limit = clampLimit(req.query.limit, PAGINATION.DEFAULT_LIMIT, CONVERSATION_LIMITS.SESSION_LIST_MAX);
              // offset 은 관리자 전체 조회(scope 'all') 페이지네이션 전용 — 음수/비정상 입력은 0
              const offset = Math.max(0, parseInt(req.query.offset as string) || PAGINATION.DEFAULT_OFFSET);
              const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
@@ -286,7 +292,7 @@ class SessionController {
                   return;
               }
 
-              const limit = parseInt(req.query.limit as string) || PAGINATION.SESSION_DEFAULT_LIMIT;
+              const limit = clampLimit(req.query.limit, PAGINATION.SESSION_DEFAULT_LIMIT, CONVERSATION_LIMITS.MESSAGES_MAX);
               const messages = await conversationDb.getMessages(sessionId, limit);
               // 다시 연 대화의 👍/👎(D10) — 요청한 사용자의 마지막 신호를 같은 응답에 싣는다(요청 수를 늘리지 않는다)
               res.json(success({ messages: await attachOwnFeedback(messages, sessionId, feedbackUserIdOf(req.user)) }));

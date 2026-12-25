@@ -2937,7 +2937,8 @@
     },
     "install": {
       "title": "설치 안내",
-      "native": "macOS: dmg 를 열어 앱을 응용 프로그램 폴더로 옮겨요. 처음 실행 때 경고가 나오면 시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기를 눌러요.",
+      "native": "macOS: dmg 를 열어 앱을 응용 프로그램 폴더로 옮겨요. 처음 열 때 경고 창이 나오면 \"휴지통으로 이동\"을 누르지 말고 완료를 눌러요. 그다음 시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기를 눌러요.",
+      "nativeReplace": "macOS: 쓰던 앱 위에 덮어 설치하면 키체인 접근을 물을 수 있어요. 저장해 둔 API key 를 새 버전이 읽으려는 거예요.",
       "windows": "Windows: 설치 파일을 실행해요. \"Windows의 PC 보호\" 화면이 나오면 추가 정보 → 실행을 눌러요.",
       "apiKey": "설치 뒤 앱 설정에 서버 주소(이 웹의 주소)와 API key 를 넣어요 — <link>API 액세스</link>에서 데스크톱 앱·CLI 연결용 키를 발급하세요."
     }
@@ -4878,7 +4879,59 @@
       "fixed": "고친 케이스 {count}건",
       "copyInput": "평가용 파일 복사",
       "inputCopied": "평가 명령에 넘길 후보 파일을 복사했습니다.",
-      "inputCopyFailed": "복사하지 못했습니다."
+      "inputCopyFailed": "복사하지 못했습니다.",
+      "baselineAccuracy": "기준 정답률",
+      "baselineMissed": "기준이 틀린 케이스 / 전체",
+      "neededNetFixes": "통과에 필요한 순고침",
+      "noHeadroom": {
+        "title": "{time}에 끝난 탐색은 어떤 글로도 통과할 수 없었습니다. 글이 나빠서가 아닙니다.",
+        "body": "기준이 틀린 케이스가 {fixable}건이라 순고침 {needed}건을 채울 수 없습니다. 글을 고쳐 다시 재기 전에 기준이 틀리는 케이스를 먼저 더하세요."
+      },
+      "opening": {
+        "title": "봉인을 열 조건",
+        "asOf": "{time}에 끝난 탐색을 서버가 지금 기준으로 본 것입니다.",
+        "met": "맞음",
+        "unmet": "어긋남",
+        "unknown": "알 수 없음",
+        "plan": "계획",
+        "sealedModel": "봉인을 잴 모델",
+        "someUnmet": "조건 {count}개가 어긋나 지금은 봉인이 열리지 않습니다.",
+        "someUnknown": "조건 {count}개를 알 수 없어, 모두 맞는지 판단하지 못했습니다.",
+        "allMet": "조건이 모두 맞습니다.",
+        "serverNote": "서버의 설명:",
+        "finalCheck": "최종 확인은 평가할 때와 같은 옵션으로 이 명령을 돌려서 합니다.",
+        "conditions": {
+          "pilot_passed": "탐색 통과",
+          "baseline_accuracy": "기준 정답률",
+          "cost_growth": "토큰·지연 증가",
+          "ring0": "규칙 해시(Ring 0)"
+        },
+        "detail": {
+          "passed": "통과했습니다.",
+          "notPassed": "통과하지 못했거나 기록이 모자랍니다.",
+          "below": "{value} ({limit}보다 작아야 함)",
+          "notChecked": "서버가 판정하지 못했습니다. 최종 확인에서 봅니다.",
+          "ring0Same": "탐색할 때와 같습니다. 서버를 업데이트하면 달라질 수 있습니다.",
+          "ring0Changed": "탐색한 뒤로 바뀌었습니다. 탐색부터 다시 재야 합니다.",
+          "repeated": "같은 계획으로 끝낸 탐색 {count}번 가운데 마지막 것입니다.",
+          "tokens": "토큰 {value} ({limit}보다 작아야 함)",
+          "latency": "지연 {value} ({limit}보다 작아야 함)",
+          "tokensUnknown": "토큰은 재지 못함",
+          "latencyUnknown": "지연은 재지 못함"
+        },
+        "unnamed": "이름을 알 수 없는 조건",
+        "samePlan": "봉인 평가는 위와 같은 계획으로 끝낸 탐색만 인정합니다.",
+        "preflight": "봉인 횟수·예산·작업 트리는 여기서 보지 않습니다. 이 점검 명령으로 확인하세요.",
+        "stop": {
+          "not_finished": "탐색이 끝까지 돌지 못했습니다.",
+          "not_measured": "판정에 쓸 값이 빠졌거나, 결과가 얼마나 흔들리는지 알 수 없습니다.",
+          "safety_worse": "안전 위반이 늘어난 케이스가 {measured}개 있습니다.",
+          "regressed": "기준보다 나빠졌습니다.",
+          "no_gain": "기준보다 나아지지 않았습니다.",
+          "too_few_net_fixes": "순고침이 {measured}건입니다. {needed}건 이상이어야 합니다.",
+          "weak_signal": "나아진 폭이 표준오차의 {measured}배라 우연인지 가릴 수 없습니다. {needed}배 이상이어야 합니다."
+        }
+      }
     },
     "actions": {
       "title": "결정",
@@ -5546,11 +5599,20 @@
       "PASSWORDS_REQUIRED": "현재 비밀번호와 새 비밀번호를 모두 입력해 주세요.",
       "CURRENT_PASSWORD_INCORRECT": "현재 비밀번호가 맞지 않아요.",
       "AUTH_REQUIRED": "로그인이 필요해요.",
+      "API_KEY_INVALID": "API 키가 없거나 올바르지 않아요.",
+      "API_KEY_EXPIRED": "API 키가 만료됐어요. 새 키를 만들어 주세요.",
+      "API_KEY_INACTIVE": "API 키가 꺼져 있어요.",
+      "ACCOUNT_DISABLED": "이 API 키의 계정이 비활성화됐거나 없어요.",
+      "API_KEY_SCOPE_REQUIRED": "이 API 키에는 이 기능을 쓸 권한이 없어요. 권한이 있는 키를 쓰세요.",
       "ACCESS_DENIED": "권한이 없어요.",
       "INVALID_FIELDS": "{fields, select, none {입력한 값 가운데 맞지 않는 것이 있어요.} other {다음 값을 확인해 주세요: {fields}.}}",
       "APPROVAL_NOT_FOUND": "기다리는 승인 요청이 없어요. 이미 답했거나 시간이 지났을 수 있어요.",
       "ORGANIZATION_NOT_FOUND": "조직을 찾을 수 없어요.",
       "TASK_ALREADY_RUNNING": "이미 실행 중이거나 차례나 승인을 기다리는 작업이에요.",
+      "TASK_ALREADY_COMPLETED": "이미 끝난 작업이에요. 새 작업을 만들어 주세요.",
+      "TASK_NOT_RESUMABLE": "이어서 할 지점이 남아 있지 않은 작업이에요.",
+      "LOCAL_EXECUTOR_DISABLED": "이 서버에서는 로컬 실행 기능이 꺼져 있어요.",
+      "LOCAL_DEVICE_NOT_CONNECTED": "연결된 로컬 기기가 없어요. 데스크톱 앱이나 CLI로 작업 폴더를 먼저 연결해 주세요.",
       "TASK_INSTRUCTIONS_FULL": "보낸 지시가 너무 많이 쌓였어요. 반영된 뒤 다시 보내 주세요.",
       "RESEARCH_SESSION_NOT_FOUND": "리서치를 찾을 수 없어요.",
       "RESEARCH_ALREADY_RUNNING": "이미 실행 중인 리서치예요.",

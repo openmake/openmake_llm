@@ -105,16 +105,31 @@ describe('first-run-setup.routes', () => {
     });
 
     test('POST — 약한 비밀번호 400 (대문자/숫자/특수문자 정책)', async () => {
-        for (const bad of ['short1!', 'nouppercase1!', 'NoNumber!!', 'NoSpecial11']) {
+        for (const [bad, rules] of [['Short1!', ['length']], ['nouppercase1!', ['uppercase']], ['NoNumber!!', ['digit']], ['NoSpecial11', ['special']], ['abc', ['length', 'uppercase', 'digit', 'special']]] as const) {
             const r = await request(app).post('/api/setup').send({ ...VALID_BODY, adminPassword: bad });
             expect(r.status).toBe(400);
+            expect(r.body.error.details).toEqual({ reason: 'PASSWORD_POLICY', rules, minLength: 8 });
         }
         expect(createUser).not.toHaveBeenCalled();
+    });
+
+    test('POST — 글은 그대로 두고, 비밀번호와 이메일이 함께 틀리면 까닭은 비밀번호다', async () => {
+        const r = await request(app).post('/api/setup').send({ adminEmail: 'x', adminPassword: 'NoNumber!!' });
+        expect(r.body.error).toEqual({ code: 'BAD_REQUEST', message: 'adminEmail: 올바른 이메일 형식이 아닙니다; adminPassword: 숫자를 1자 이상 포함해야 합니다', details: { reason: 'PASSWORD_POLICY', rules: ['digit'], minLength: 8 } });
+    });
+
+    test('POST — 규칙이 아닌 것(이메일 형식, 비밀번호 없음·너무 김)은 틀린 자리를 알린다', async () => {
+        const fields = async (body: object) => (await request(app).post('/api/setup').send({ ...VALID_BODY, ...body })).body.error.details;
+        expect(await fields({ adminEmail: 'x' })).toEqual({ reason: 'INVALID_FIELDS', fields: [{ field: 'adminEmail', issue: 'invalid_format' }] });
+        expect(await fields({ adminPassword: undefined })).toEqual({ reason: 'INVALID_FIELDS', fields: [{ field: 'adminPassword', issue: 'invalid_type' }] });
+        expect(await fields({ adminPassword: `Str0ng!${'a'.repeat(200)}` })).toEqual({ reason: 'INVALID_FIELDS', fields: [{ field: 'adminPassword', issue: 'too_big', maximum: 200 }] });
     });
 
     test('POST — 잘못된 llmBaseUrl 400 (registry 검증, 관리자 미생성)', async () => {
         const r = await request(app).post('/api/setup').send({ ...VALID_BODY, llmBaseUrl: 'not-a-url' });
         expect(r.status).toBe(400);
+        expect(r.body.error.message).toMatch(/^'LLM_BASE_URL': /);
+        expect(r.body.error.details).toEqual({ reason: 'INVALID_FIELDS', fields: [{ field: 'llmBaseUrl', issue: expect.any(String) }] });
         expect(createUser).not.toHaveBeenCalled();
     });
 
@@ -122,5 +137,6 @@ describe('first-run-setup.routes', () => {
         createUser.mockResolvedValueOnce(null as never);
         const r = await request(app).post('/api/setup').send(VALID_BODY);
         expect(r.status).toBe(400);
+        expect(r.body.error.details).toEqual({ reason: 'EMAIL_ALREADY_REGISTERED' });
     });
 });

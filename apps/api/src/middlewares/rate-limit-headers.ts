@@ -71,3 +71,9 @@ export function isTPMExceeded(keyId: string): boolean {
     }));
     return tpmCounter.tokens >= limits.tpm;
 }
+
+/** 이 키의 TPM 창이 넘어갈 때까지 남은 초(올림) */
+export function tpmResetSeconds(keyId: string, now: number = Date.now()): number {
+    const windowStart = tpmCounters.get(keyId)?.windowStart ?? now;
+    return Math.max(0, Math.ceil((windowStart + WINDOW_MS - now) / 1000));
+}

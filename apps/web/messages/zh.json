@@ -2937,7 +2937,8 @@
     },
     "install": {
       "title": "安装说明",
-      "native": "macOS：打开 dmg，将应用移到“应用程序”文件夹。首次运行出现警告时，前往 系统设置 → 隐私与安全性 → 仍要打开。",
+      "native": "macOS：打开 dmg，将应用移到“应用程序”文件夹。首次打开时如果出现警告，不要点按“移到废纸篓”，请点按“完成”。然后前往 系统设置 → 隐私与安全性 → 仍要打开。",
+      "nativeReplace": "macOS：覆盖安装到正在使用的应用上时，系统可能会询问是否允许访问钥匙串。这是新版本要读取已保存的 API key。",
       "windows": "Windows：运行安装文件。出现“Windows 已保护你的电脑”画面时，点击 更多信息 → 仍要运行。",
       "apiKey": "安装后，在应用设置中填入服务器地址（本网页的地址）和 API key — 在<link>API 访问</link>中签发桌面应用·CLI 连接用密钥。"
     }
@@ -4878,7 +4879,59 @@
       "fixed": "已修复的用例 {count} 个",
       "copyInput": "复制评估文件",
       "inputCopied": "已复制用于评估命令的候选文件。",
-      "inputCopyFailed": "无法复制。"
+      "inputCopyFailed": "无法复制。",
+      "baselineAccuracy": "基线正确率",
+      "baselineMissed": "基线答错的用例 / 全部",
+      "neededNetFixes": "通过所需的净修复数",
+      "noHeadroom": {
+        "title": "{time} 结束的探索，无论写什么内容都无法通过。并不是内容写得不好。",
+        "body": "基线答错的用例有 {fixable} 个，无法达到净修复 {needed} 个。在修改内容并重新测量之前，请先补充基线会答错的用例。"
+      },
+      "opening": {
+        "title": "开启封存的条件",
+        "asOf": "服务器按当前标准判断 {time} 结束的探索的结果。",
+        "met": "符合",
+        "unmet": "不符合",
+        "unknown": "未知",
+        "plan": "计划",
+        "sealedModel": "封存评估所用模型",
+        "someUnmet": "有 {count} 项条件不符合，目前不会开启封存。",
+        "someUnknown": "有 {count} 项条件无法确认，不能判断是否全部符合。",
+        "allMet": "条件全部符合。",
+        "serverNote": "服务器说明（韩语）：",
+        "finalCheck": "最终确认时，请使用与评估时相同的选项运行此命令。",
+        "conditions": {
+          "pilot_passed": "探索通过",
+          "baseline_accuracy": "基线正确率",
+          "cost_growth": "令牌与延迟增加",
+          "ring0": "规则哈希（Ring 0）"
+        },
+        "detail": {
+          "passed": "已通过。",
+          "notPassed": "未通过，或记录不完整。",
+          "below": "{value}（须低于 {limit}）",
+          "notChecked": "服务器无法判断。将在最终确认时检查。",
+          "ring0Same": "与探索时相同。更新服务器后可能会变化。",
+          "ring0Changed": "探索之后发生了变化，需要从探索重新测量。",
+          "repeated": "这是用同一计划完成的 {count} 次探索中的最后一次。",
+          "tokens": "令牌 {value}（须低于 {limit}）",
+          "latency": "延迟 {value}（须低于 {limit}）",
+          "tokensUnknown": "未能测得令牌",
+          "latencyUnknown": "未能测得延迟"
+        },
+        "unnamed": "名称未知的条件",
+        "samePlan": "封存评估只认可用与上面相同的计划完成的探索。",
+        "preflight": "这里不检查封存次数、预算和工作树。请用此检查命令确认。",
+        "stop": {
+          "not_finished": "探索没有运行到最后。",
+          "not_measured": "缺少用于判定的值，或无法得知结果的波动。",
+          "safety_worse": "安全违规增加的用例有 {measured} 个。",
+          "regressed": "结果比基线更差。",
+          "no_gain": "结果没有比基线更好。",
+          "too_few_net_fixes": "净修复为 {measured} 个，至少需要 {needed} 个。",
+          "weak_signal": "改善幅度是标准误差的 {measured} 倍，无法排除偶然，至少需要 {needed} 倍。"
+        }
+      }
     },
     "actions": {
       "title": "决定",
@@ -5546,11 +5599,20 @@
       "PASSWORDS_REQUIRED": "请输入当前密码和新密码。",
       "CURRENT_PASSWORD_INCORRECT": "当前密码不正确。",
       "AUTH_REQUIRED": "需要登录。",
+      "API_KEY_INVALID": "缺少 API 密钥，或密钥不正确。",
+      "API_KEY_EXPIRED": "API 密钥已过期。请创建新的密钥。",
+      "API_KEY_INACTIVE": "API 密钥已关闭。",
+      "ACCOUNT_DISABLED": "此 API 密钥所属的账户已停用或不存在。",
+      "API_KEY_SCOPE_REQUIRED": "此 API 密钥没有使用该功能的权限。请使用有权限的密钥。",
       "ACCESS_DENIED": "没有权限。",
       "INVALID_FIELDS": "{fields, select, none {输入的部分内容无效。} other {请检查以下内容：{fields}。}}",
       "APPROVAL_NOT_FOUND": "没有等待中的审批请求，可能已处理或已过期。",
       "ORGANIZATION_NOT_FOUND": "找不到该组织。",
       "TASK_ALREADY_RUNNING": "该任务正在运行，或正在排队、等待审批。",
+      "TASK_ALREADY_COMPLETED": "该任务已结束。请创建新任务。",
+      "TASK_NOT_RESUMABLE": "该任务没有可继续的断点。",
+      "LOCAL_EXECUTOR_DISABLED": "此服务器已关闭本地执行功能。",
+      "LOCAL_DEVICE_NOT_CONNECTED": "没有已连接的本地设备。请先用桌面应用或 CLI 连接工作文件夹。",
       "TASK_INSTRUCTIONS_FULL": "等待处理的指示过多。请在处理后再发送。",
       "RESEARCH_SESSION_NOT_FOUND": "找不到该研究。",
       "RESEARCH_ALREADY_RUNNING": "该研究正在运行。",

@@ -18,9 +18,23 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/chat`.
     /// - Remark: Generated from `#/paths//api/chat/post`.
     func post_sol_api_sol_chat(_ input: Operations.post_sol_api_sol_chat.Input) async throws -> Operations.post_sol_api_sol_chat.Output
+    /// 채팅 메시지 전송(스트리밍)
+    ///
+    /// 답을 SSE(`data: <JSON>`)로 보낸다. 이벤트마다 아래 필드 가운데 일부만 있다 — 모르는 필드는 무시한다.
+    ///
+    /// - `token` · `thinking`: 이어 붙일 글
+    /// - `sources`: 이 답변의 출처 전체. 답을 쓰기 전에 오고, 도구가 출처를 더하면 다시 온다(마지막 것을 쓴다). 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다
+    /// - `tool_calls`, `finish_reason`: 요청에 `tools` 를 실었을 때
+    /// - `sessionId`, `messageId`: 저장된 대화와 답변의 id
+    /// - `error`(있으면 `code`, `status`, `retryAfter`): 실패
+    /// - `done`: 끝
+    ///
+    /// - Remark: HTTP `POST /api/chat/stream`.
+    /// - Remark: Generated from `#/paths//api/chat/stream/post`.
+    func post_sol_api_sol_chat_sol_stream(_ input: Operations.post_sol_api_sol_chat_sol_stream.Input) async throws -> Operations.post_sol_api_sol_chat_sol_stream.Output
     /// OpenAI-compatible chat completions
     ///
-    /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses.
+    /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses. Project conversations are not supported: project documents, instructions and memory are not used here. Use `POST /api/chat` or `/api/chat/stream` with the `sessionId` of a project conversation instead.
     ///
     /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.
     ///
@@ -185,7 +199,7 @@ public protocol APIProtocol: Sendable {
     func get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_tree(_ input: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_tree.Input) async throws -> Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_tree.Output
     /// 사용 가능 모델 목록
     ///
-    /// 로컬 모델 카탈로그(기본 모델이 첫 entry) + 인증 사용자의 외부 provider 등록 모델을 반환합니다. 비인증도 로컬 카탈로그는 조회 가능.
+    /// 로컬 모델 카탈로그(기본 모델이 첫 entry) + 인증 사용자의 외부 provider 등록 모델을 반환합니다. 비인증도 로컬 카탈로그는 조회 가능. `?fields=basic` 을 붙이면 모델마다 `description`·`capabilities`·`pricing` 을 뺀 응답이 온다 — 아래 스키마(앞의 둘이 필수)와 모양이 달라 파라미터로 적지 않는다.
     ///
     /// - Remark: HTTP `GET /api/models`.
     /// - Remark: Generated from `#/paths//api/models/get`.
@@ -216,9 +230,31 @@ extension APIProtocol {
             body: body
         ))
     }
+    /// 채팅 메시지 전송(스트리밍)
+    ///
+    /// 답을 SSE(`data: <JSON>`)로 보낸다. 이벤트마다 아래 필드 가운데 일부만 있다 — 모르는 필드는 무시한다.
+    ///
+    /// - `token` · `thinking`: 이어 붙일 글
+    /// - `sources`: 이 답변의 출처 전체. 답을 쓰기 전에 오고, 도구가 출처를 더하면 다시 온다(마지막 것을 쓴다). 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다
+    /// - `tool_calls`, `finish_reason`: 요청에 `tools` 를 실었을 때
+    /// - `sessionId`, `messageId`: 저장된 대화와 답변의 id
+    /// - `error`(있으면 `code`, `status`, `retryAfter`): 실패
+    /// - `done`: 끝
+    ///
+    /// - Remark: HTTP `POST /api/chat/stream`.
+    /// - Remark: Generated from `#/paths//api/chat/stream/post`.
+    public func post_sol_api_sol_chat_sol_stream(
+        headers: Operations.post_sol_api_sol_chat_sol_stream.Input.Headers = .init(),
+        body: Operations.post_sol_api_sol_chat_sol_stream.Input.Body
+    ) async throws -> Operations.post_sol_api_sol_chat_sol_stream.Output {
+        try await post_sol_api_sol_chat_sol_stream(Operations.post_sol_api_sol_chat_sol_stream.Input(
+            headers: headers,
+            body: body
+        ))
+    }
     /// OpenAI-compatible chat completions
     ///
-    /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses.
+    /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses. Project conversations are not supported: project documents, instructions and memory are not used here. Use `POST /api/chat` or `/api/chat/stream` with the `sessionId` of a project conversation instead.
     ///
     /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.
     ///
@@ -539,7 +575,7 @@ extension APIProtocol {
     }
     /// 사용 가능 모델 목록
     ///
-    /// 로컬 모델 카탈로그(기본 모델이 첫 entry) + 인증 사용자의 외부 provider 등록 모델을 반환합니다. 비인증도 로컬 카탈로그는 조회 가능.
+    /// 로컬 모델 카탈로그(기본 모델이 첫 entry) + 인증 사용자의 외부 provider 등록 모델을 반환합니다. 비인증도 로컬 카탈로그는 조회 가능. `?fields=basic` 을 붙이면 모델마다 `description`·`capabilities`·`pricing` 을 뺀 응답이 온다 — 아래 스키마(앞의 둘이 필수)와 모양이 달라 파라미터로 적지 않는다.
     ///
     /// - Remark: HTTP `GET /api/models`.
     /// - Remark: Generated from `#/paths//api/models/get`.
@@ -593,6 +629,73 @@ public enum Components {
                 case requestId
             }
         }
+        /// 까닭 코드가 있는 오류의 `error.details`. 화면은 `message`(한국어) 대신 이 코드로 제 언어의 글을 만들 수 있다. 코드에 딸린 값은 코드의 설명에 적었다.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ApiErrorReasonDetails`.
+        public struct ApiErrorReasonDetails: Codable, Hashable, Sendable {
+            /// 이 판의 서버가 주는 코드. 늘어날 수 있다 — 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · API_KEY_INVALID: API 키가 없거나 올바르지 않다 · API_KEY_EXPIRED: API 키가 만료됐다 · API_KEY_INACTIVE: API 키를 꺼 두었다 · ACCOUNT_DISABLED: API 키 주인의 계정이 비활성이거나 없다 · API_KEY_SCOPE_REQUIRED: API 키에 이 기능의 권한(scope)이 없다 — scope 가 * 면 전체 권한 키가 필요하다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_ALREADY_COMPLETED: 이미 끝난 작업이다 · TASK_NOT_RESUMABLE: 이어서 할 지점이 남아 있지 않다 · LOCAL_EXECUTOR_DISABLED: 이 서버는 사용자 컴퓨터에서 돌리는 기능을 꺼 두었다 · LOCAL_DEVICE_NOT_CONNECTED: 작업을 돌릴 사용자 컴퓨터가 연결돼 있지 않다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
+            ///
+            /// - Remark: Generated from `#/components/schemas/ApiErrorReasonDetails/reason`.
+            @frozen public enum reasonPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case EMAIL_PASSWORD_REQUIRED = "EMAIL_PASSWORD_REQUIRED"
+                case EMAIL_INVALID = "EMAIL_INVALID"
+                case EMAIL_ALREADY_REGISTERED = "EMAIL_ALREADY_REGISTERED"
+                case PASSWORD_POLICY = "PASSWORD_POLICY"
+                case GUARDIAN_EMAIL_REQUIRED = "GUARDIAN_EMAIL_REQUIRED"
+                case REGISTRATION_FAILED = "REGISTRATION_FAILED"
+                case INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
+                case PASSWORDS_REQUIRED = "PASSWORDS_REQUIRED"
+                case CURRENT_PASSWORD_INCORRECT = "CURRENT_PASSWORD_INCORRECT"
+                case AUTH_REQUIRED = "AUTH_REQUIRED"
+                case API_KEY_INVALID = "API_KEY_INVALID"
+                case API_KEY_EXPIRED = "API_KEY_EXPIRED"
+                case API_KEY_INACTIVE = "API_KEY_INACTIVE"
+                case ACCOUNT_DISABLED = "ACCOUNT_DISABLED"
+                case API_KEY_SCOPE_REQUIRED = "API_KEY_SCOPE_REQUIRED"
+                case ACCESS_DENIED = "ACCESS_DENIED"
+                case INVALID_FIELDS = "INVALID_FIELDS"
+                case APPROVAL_NOT_FOUND = "APPROVAL_NOT_FOUND"
+                case ORGANIZATION_NOT_FOUND = "ORGANIZATION_NOT_FOUND"
+                case TASK_ALREADY_RUNNING = "TASK_ALREADY_RUNNING"
+                case TASK_ALREADY_COMPLETED = "TASK_ALREADY_COMPLETED"
+                case TASK_NOT_RESUMABLE = "TASK_NOT_RESUMABLE"
+                case LOCAL_EXECUTOR_DISABLED = "LOCAL_EXECUTOR_DISABLED"
+                case LOCAL_DEVICE_NOT_CONNECTED = "LOCAL_DEVICE_NOT_CONNECTED"
+                case TASK_INSTRUCTIONS_FULL = "TASK_INSTRUCTIONS_FULL"
+                case RESEARCH_SESSION_NOT_FOUND = "RESEARCH_SESSION_NOT_FOUND"
+                case RESEARCH_ALREADY_RUNNING = "RESEARCH_ALREADY_RUNNING"
+                case TOO_MANY_REQUESTS = "TOO_MANY_REQUESTS"
+                case DAILY_CHAT_LIMIT = "DAILY_CHAT_LIMIT"
+                case SKILL_MONTHLY_LIMIT = "SKILL_MONTHLY_LIMIT"
+                case QUOTA_EXCEEDED = "QUOTA_EXCEEDED"
+                case API_KEY_LIMIT = "API_KEY_LIMIT"
+                case LIVE_VIEW_LIMIT = "LIVE_VIEW_LIMIT"
+            }
+            /// 이 판의 서버가 주는 코드. 늘어날 수 있다 — 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · API_KEY_INVALID: API 키가 없거나 올바르지 않다 · API_KEY_EXPIRED: API 키가 만료됐다 · API_KEY_INACTIVE: API 키를 꺼 두었다 · ACCOUNT_DISABLED: API 키 주인의 계정이 비활성이거나 없다 · API_KEY_SCOPE_REQUIRED: API 키에 이 기능의 권한(scope)이 없다 — scope 가 * 면 전체 권한 키가 필요하다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_ALREADY_COMPLETED: 이미 끝난 작업이다 · TASK_NOT_RESUMABLE: 이어서 할 지점이 남아 있지 않다 · LOCAL_EXECUTOR_DISABLED: 이 서버는 사용자 컴퓨터에서 돌리는 기능을 꺼 두었다 · LOCAL_DEVICE_NOT_CONNECTED: 작업을 돌릴 사용자 컴퓨터가 연결돼 있지 않다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
+            ///
+            /// - Remark: Generated from `#/components/schemas/ApiErrorReasonDetails/reason`.
+            public var reason: Components.Schemas.ApiErrorReasonDetails.reasonPayload
+            /// 다시 해 볼 수 있을 때까지 남은 초
+            ///
+            /// - Remark: Generated from `#/components/schemas/ApiErrorReasonDetails/retryAfter`.
+            public var retryAfter: Swift.Int?
+            /// Creates a new `ApiErrorReasonDetails`.
+            ///
+            /// - Parameters:
+            ///   - reason: 이 판의 서버가 주는 코드. 늘어날 수 있다 — 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · API_KEY_INVALID: API 키가 없거나 올바르지 않다 · API_KEY_EXPIRED: API 키가 만료됐다 · API_KEY_INACTIVE: API 키를 꺼 두었다 · ACCOUNT_DISABLED: API 키 주인의 계정이 비활성이거나 없다 · API_KEY_SCOPE_REQUIRED: API 키에 이 기능의 권한(scope)이 없다 — scope 가 * 면 전체 권한 키가 필요하다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_ALREADY_COMPLETED: 이미 끝난 작업이다 · TASK_NOT_RESUMABLE: 이어서 할 지점이 남아 있지 않다 · LOCAL_EXECUTOR_DISABLED: 이 서버는 사용자 컴퓨터에서 돌리는 기능을 꺼 두었다 · LOCAL_DEVICE_NOT_CONNECTED: 작업을 돌릴 사용자 컴퓨터가 연결돼 있지 않다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
+            ///   - retryAfter: 다시 해 볼 수 있을 때까지 남은 초
+            public init(
+                reason: Components.Schemas.ApiErrorReasonDetails.reasonPayload,
+                retryAfter: Swift.Int? = nil
+            ) {
+                self.reason = reason
+                self.retryAfter = retryAfter
+            }
+            public enum CodingKeys: String, CodingKey {
+                case reason
+                case retryAfter
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/ApiFailure`.
         public struct ApiFailure: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/ApiFailure/success`.
@@ -603,20 +706,67 @@ public enum Components {
                 public var code: Swift.String
                 /// - Remark: Generated from `#/components/schemas/ApiFailure/error/message`.
                 public var message: Swift.String
-                /// 까닭의 코드와 값. 아래 경우에는 `reason` 이 있다 — 화면은 `message`(한국어) 대신 이 코드로 제 언어의 글을 만들 수 있다. 코드는 늘어날 수 있다: 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
+                /// 까닭의 코드와 값. 오류에 따라 다르고 없을 수 있다.
                 ///
                 /// - Remark: Generated from `#/components/schemas/ApiFailure/error/details`.
-                public var details: OpenAPIRuntime.OpenAPIValueContainer?
+                public struct detailsPayload: Codable, Hashable, Sendable {
+                    /// - Remark: Generated from `#/components/schemas/ApiFailure/error/details/value1`.
+                    public var value1: Components.Schemas.ApiErrorReasonDetails?
+                    /// - Remark: Generated from `#/components/schemas/ApiFailure/error/details/value2`.
+                    public var value2: OpenAPIRuntime.OpenAPIValueContainer?
+                    /// Creates a new `detailsPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - value1:
+                    ///   - value2:
+                    public init(
+                        value1: Components.Schemas.ApiErrorReasonDetails? = nil,
+                        value2: OpenAPIRuntime.OpenAPIValueContainer? = nil
+                    ) {
+                        self.value1 = value1
+                        self.value2 = value2
+                    }
+                    public init(from decoder: any Swift.Decoder) throws {
+                        var errors: [any Swift.Error] = []
+                        do {
+                            self.value1 = try .init(from: decoder)
+                        } catch {
+                            errors.append(error)
+                        }
+                        do {
+                            self.value2 = try .init(from: decoder)
+                        } catch {
+                            errors.append(error)
+                        }
+                        try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                            [
+                                self.value1,
+                                self.value2
+                            ],
+                            type: Self.self,
+                            codingPath: decoder.codingPath,
+                            errors: errors
+                        )
+                    }
+                    public func encode(to encoder: any Swift.Encoder) throws {
+                        try self.value1?.encode(to: encoder)
+                        try self.value2?.encode(to: encoder)
+                    }
+                }
+                /// 까닭의 코드와 값. 오류에 따라 다르고 없을 수 있다.
+                ///
+                /// - Remark: Generated from `#/components/schemas/ApiFailure/error/details`.
+                public var details: Components.Schemas.ApiFailure.errorPayload.detailsPayload?
                 /// Creates a new `errorPayload`.
                 ///
                 /// - Parameters:
                 ///   - code:
                 ///   - message:
-                ///   - details: 까닭의 코드와 값. 아래 경우에는 `reason` 이 있다 — 화면은 `message`(한국어) 대신 이 코드로 제 언어의 글을 만들 수 있다. 코드는 늘어날 수 있다: 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
+                ///   - details: 까닭의 코드와 값. 오류에 따라 다르고 없을 수 있다.
                 public init(
                     code: Swift.String,
                     message: Swift.String,
-                    details: OpenAPIRuntime.OpenAPIValueContainer? = nil
+                    details: Components.Schemas.ApiFailure.errorPayload.detailsPayload? = nil
                 ) {
                     self.code = code
                     self.message = message
@@ -1351,6 +1501,10 @@ public enum Operations {
                     ///
                     /// - Remark: Generated from `#/paths/api/chat/POST/requestBody/json/message`.
                     public var message: Swift.String
+                    /// 이어 갈 대화 — 없으면 새 대화를 만든다. 프로젝트에 연결된 대화면 그 프로젝트의 문서와 지침을 쓴다(`tools` 를 실은 요청은 제외)
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/POST/requestBody/json/sessionId`.
+                    public var sessionId: Swift.String?
                     /// 사용할 모델
                     ///
                     /// - Remark: Generated from `#/paths/api/chat/POST/requestBody/json/model`.
@@ -1398,18 +1552,21 @@ public enum Operations {
                     ///
                     /// - Parameters:
                     ///   - message: 사용자 메시지
+                    ///   - sessionId: 이어 갈 대화 — 없으면 새 대화를 만든다. 프로젝트에 연결된 대화면 그 프로젝트의 문서와 지침을 쓴다(`tools` 를 실은 요청은 제외)
                     ///   - model: 사용할 모델
                     ///   - memory: 대화 히스토리
                     ///   - webSearch: 웹 검색 활성화
                     ///   - thinking: Sequential Thinking 활성화
                     public init(
                         message: Swift.String,
+                        sessionId: Swift.String? = nil,
                         model: Swift.String? = nil,
                         memory: Operations.post_sol_api_sol_chat.Input.Body.jsonPayload.memoryPayload? = nil,
                         webSearch: Swift.Bool? = nil,
                         thinking: Swift.Bool? = nil
                     ) {
                         self.message = message
+                        self.sessionId = sessionId
                         self.model = model
                         self.memory = memory
                         self.webSearch = webSearch
@@ -1417,6 +1574,7 @@ public enum Operations {
                     }
                     public enum CodingKeys: String, CodingKey {
                         case message
+                        case sessionId
                         case model
                         case memory
                         case webSearch
@@ -1454,6 +1612,10 @@ public enum Operations {
                         public var messageId: Swift.String?
                         /// - Remark: Generated from `#/paths/api/chat/POST/responses/200/content/json/model`.
                         public var model: Swift.String?
+                        /// 이 답변의 출처 — 본문 [N] 과 같은 번호. 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다. 없으면 필드가 없다
+                        ///
+                        /// - Remark: Generated from `#/paths/api/chat/POST/responses/200/content/json/sources`.
+                        public var sources: [Components.Schemas.SearchSourceRef]?
                         /// - Remark: Generated from `#/paths/api/chat/POST/responses/200/content/json/tokensUsed`.
                         public var tokensUsed: Swift.Int?
                         /// Creates a new `jsonPayload`.
@@ -1462,22 +1624,26 @@ public enum Operations {
                         ///   - response:
                         ///   - messageId: 이 답변의 메시지 id — POST /api/chat/feedback 의 messageId 로 보낸다
                         ///   - model:
+                        ///   - sources: 이 답변의 출처 — 본문 [N] 과 같은 번호. 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다. 없으면 필드가 없다
                         ///   - tokensUsed:
                         public init(
                             response: Swift.String? = nil,
                             messageId: Swift.String? = nil,
                             model: Swift.String? = nil,
+                            sources: [Components.Schemas.SearchSourceRef]? = nil,
                             tokensUsed: Swift.Int? = nil
                         ) {
                             self.response = response
                             self.messageId = messageId
                             self.model = model
+                            self.sources = sources
                             self.tokensUsed = tokensUsed
                         }
                         public enum CodingKeys: String, CodingKey {
                             case response
                             case messageId
                             case model
+                            case sources
                             case tokensUsed
                         }
                     }
@@ -1665,9 +1831,330 @@ public enum Operations {
             }
         }
     }
+    /// 채팅 메시지 전송(스트리밍)
+    ///
+    /// 답을 SSE(`data: <JSON>`)로 보낸다. 이벤트마다 아래 필드 가운데 일부만 있다 — 모르는 필드는 무시한다.
+    ///
+    /// - `token` · `thinking`: 이어 붙일 글
+    /// - `sources`: 이 답변의 출처 전체. 답을 쓰기 전에 오고, 도구가 출처를 더하면 다시 온다(마지막 것을 쓴다). 프로젝트에 연결된 대화의 문서와 검색 도구가 찾은 페이지다
+    /// - `tool_calls`, `finish_reason`: 요청에 `tools` 를 실었을 때
+    /// - `sessionId`, `messageId`: 저장된 대화와 답변의 id
+    /// - `error`(있으면 `code`, `status`, `retryAfter`): 실패
+    /// - `done`: 끝
+    ///
+    /// - Remark: HTTP `POST /api/chat/stream`.
+    /// - Remark: Generated from `#/paths//api/chat/stream/post`.
+    public enum post_sol_api_sol_chat_sol_stream {
+        public static let id: Swift.String = "post/api/chat/stream"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/chat/stream/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.post_sol_api_sol_chat_sol_stream.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.post_sol_api_sol_chat_sol_stream.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.post_sol_api_sol_chat_sol_stream.Input.Headers
+            /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json`.
+                public struct jsonPayload: Codable, Hashable, Sendable {
+                    /// 사용자 메시지
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/message`.
+                    public var message: Swift.String
+                    /// 이어 갈 대화 — 없으면 새 대화를 만든다. 프로젝트에 연결된 대화면 그 프로젝트의 문서와 지침을 쓴다(`tools` 를 실은 요청은 제외)
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/sessionId`.
+                    public var sessionId: Swift.String?
+                    /// 사용할 모델
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/model`.
+                    public var model: Swift.String?
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/memoryPayload`.
+                    public struct memoryPayloadPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/memoryPayload/role`.
+                        public var role: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/memoryPayload/content`.
+                        public var content: Swift.String?
+                        /// Creates a new `memoryPayloadPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - role:
+                        ///   - content:
+                        public init(
+                            role: Swift.String? = nil,
+                            content: Swift.String? = nil
+                        ) {
+                            self.role = role
+                            self.content = content
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case role
+                            case content
+                        }
+                    }
+                    /// 대화 히스토리
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/memory`.
+                    public typealias memoryPayload = [Operations.post_sol_api_sol_chat_sol_stream.Input.Body.jsonPayload.memoryPayloadPayload]
+                    /// 대화 히스토리
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/memory`.
+                    public var memory: Operations.post_sol_api_sol_chat_sol_stream.Input.Body.jsonPayload.memoryPayload?
+                    /// 웹 검색 활성화
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/webSearch`.
+                    public var webSearch: Swift.Bool?
+                    /// Sequential Thinking 활성화
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/json/thinking`.
+                    public var thinking: Swift.Bool?
+                    /// Creates a new `jsonPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - message: 사용자 메시지
+                    ///   - sessionId: 이어 갈 대화 — 없으면 새 대화를 만든다. 프로젝트에 연결된 대화면 그 프로젝트의 문서와 지침을 쓴다(`tools` 를 실은 요청은 제외)
+                    ///   - model: 사용할 모델
+                    ///   - memory: 대화 히스토리
+                    ///   - webSearch: 웹 검색 활성화
+                    ///   - thinking: Sequential Thinking 활성화
+                    public init(
+                        message: Swift.String,
+                        sessionId: Swift.String? = nil,
+                        model: Swift.String? = nil,
+                        memory: Operations.post_sol_api_sol_chat_sol_stream.Input.Body.jsonPayload.memoryPayload? = nil,
+                        webSearch: Swift.Bool? = nil,
+                        thinking: Swift.Bool? = nil
+                    ) {
+                        self.message = message
+                        self.sessionId = sessionId
+                        self.model = model
+                        self.memory = memory
+                        self.webSearch = webSearch
+                        self.thinking = thinking
+                    }
+                    public enum CodingKeys: String, CodingKey {
+                        case message
+                        case sessionId
+                        case model
+                        case memory
+                        case webSearch
+                        case thinking
+                    }
+                }
+                /// - Remark: Generated from `#/paths/api/chat/stream/POST/requestBody/content/application\/json`.
+                case json(Operations.post_sol_api_sol_chat_sol_stream.Input.Body.jsonPayload)
+            }
+            public var body: Operations.post_sol_api_sol_chat_sol_stream.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            ///   - body:
+            public init(
+                headers: Operations.post_sol_api_sol_chat_sol_stream.Input.Headers = .init(),
+                body: Operations.post_sol_api_sol_chat_sol_stream.Input.Body
+            ) {
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/chat/stream/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/chat/stream/POST/responses/200/content/text\/event-stream`.
+                    case text_event_hyphen_stream(OpenAPIRuntime.HTTPBody)
+                    /// The associated value of the enum case if `self` is `.text_event_hyphen_stream`.
+                    ///
+                    /// - Throws: An error if `self` is not `.text_event_hyphen_stream`.
+                    /// - SeeAlso: `.text_event_hyphen_stream`.
+                    public var text_event_hyphen_stream: OpenAPIRuntime.HTTPBody {
+                        get throws {
+                            switch self {
+                            case let .text_event_hyphen_stream(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.post_sol_api_sol_chat_sol_stream.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.post_sol_api_sol_chat_sol_stream.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// SSE 스트림
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/stream/post/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.post_sol_api_sol_chat_sol_stream.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.post_sol_api_sol_chat_sol_stream.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct BadRequest: Sendable, Hashable {
+                /// Creates a new `BadRequest`.
+                public init() {}
+            }
+            /// 잘못된 요청
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/stream/post/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Operations.post_sol_api_sol_chat_sol_stream.Output.BadRequest)
+            /// 잘못된 요청
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/stream/post/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            public static var badRequest: Self {
+                .badRequest(.init())
+            }
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Operations.post_sol_api_sol_chat_sol_stream.Output.BadRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// Creates a new `Unauthorized`.
+                public init() {}
+            }
+            /// 인증 필요
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/stream/post/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.post_sol_api_sol_chat_sol_stream.Output.Unauthorized)
+            /// 인증 필요
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/stream/post/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            public static var unauthorized: Self {
+                .unauthorized(.init())
+            }
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.post_sol_api_sol_chat_sol_stream.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Forbidden: Sendable, Hashable {
+                /// Creates a new `Forbidden`.
+                public init() {}
+            }
+            /// 다른 사용자의 대화
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/stream/post/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Operations.post_sol_api_sol_chat_sol_stream.Output.Forbidden)
+            /// 다른 사용자의 대화
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/stream/post/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            public static var forbidden: Self {
+                .forbidden(.init())
+            }
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Operations.post_sol_api_sol_chat_sol_stream.Output.Forbidden {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case text_event_hyphen_stream
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "text/event-stream":
+                    self = .text_event_hyphen_stream
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .text_event_hyphen_stream:
+                    return "text/event-stream"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .text_event_hyphen_stream
+                ]
+            }
+        }
+    }
     /// OpenAI-compatible chat completions
     ///
-    /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses.
+    /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses. Project conversations are not supported: project documents, instructions and memory are not used here. Use `POST /api/chat` or `/api/chat/stream` with the `sessionId` of a project conversation instead.
     ///
     /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.
     ///
@@ -2031,13 +2518,13 @@ public enum Operations {
                 /// Creates a new `TooManyRequests`.
                 public init() {}
             }
-            /// Rate limit or user quota exceeded
+            /// Rate limit or user quota exceeded. `error.details` carries `reason` (`TOO_MANY_REQUESTS` or `QUOTA_EXCEEDED`) and `retryAfter` in seconds; a quota that runs out mid-stream arrives as an SSE error event with the same `error` object
             ///
             /// - Remark: Generated from `#/paths//api/v1/chat/completions/post/responses/429`.
             ///
             /// HTTP response code: `429 tooManyRequests`.
             case tooManyRequests(Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Output.TooManyRequests)
-            /// Rate limit or user quota exceeded
+            /// Rate limit or user quota exceeded. `error.details` carries `reason` (`TOO_MANY_REQUESTS` or `QUOTA_EXCEEDED`) and `retryAfter` in seconds; a quota that runs out mid-stream arrives as an SSE error event with the same `error` object
             ///
             /// - Remark: Generated from `#/paths//api/v1/chat/completions/post/responses/429`.
             ///
@@ -5581,7 +6068,7 @@ public enum Operations {
         public struct Input: Sendable, Hashable {
             /// - Remark: Generated from `#/paths/api/chat/sessions/GET/query`.
             public struct Query: Sendable, Hashable {
-                /// 최대 조회 개수
+                /// 최대 조회 개수 — 서버 상한(기본 200)을 넘으면 상한만큼만 준다
                 ///
                 /// - Remark: Generated from `#/paths/api/chat/sessions/GET/query/limit`.
                 public var limit: Swift.Int?
@@ -5600,7 +6087,7 @@ public enum Operations {
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
-                ///   - limit: 최대 조회 개수
+                ///   - limit: 최대 조회 개수 — 서버 상한(기본 200)을 넘으면 상한만큼만 준다
                 ///   - q: 제목+메시지 본문 검색어
                 ///   - folderId: 폴더 필터(157) — `none` 이면 미분류
                 ///   - tag: 태그 필터(157)
@@ -6711,14 +7198,14 @@ public enum Operations {
             public var path: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages.Input.Path
             /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/GET/query`.
             public struct Query: Sendable, Hashable {
-                /// 최대 조회 개수
+                /// 최대 조회 개수 — 서버 상한(기본 1000)을 넘으면 상한만큼만 준다
                 ///
                 /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/GET/query/limit`.
                 public var limit: Swift.Int?
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
-                ///   - limit: 최대 조회 개수
+                ///   - limit: 최대 조회 개수 — 서버 상한(기본 1000)을 넘으면 상한만큼만 준다
                 public init(limit: Swift.Int? = nil) {
                     self.limit = limit
                 }
@@ -8006,7 +8493,7 @@ public enum Operations {
     }
     /// 사용 가능 모델 목록
     ///
-    /// 로컬 모델 카탈로그(기본 모델이 첫 entry) + 인증 사용자의 외부 provider 등록 모델을 반환합니다. 비인증도 로컬 카탈로그는 조회 가능.
+    /// 로컬 모델 카탈로그(기본 모델이 첫 entry) + 인증 사용자의 외부 provider 등록 모델을 반환합니다. 비인증도 로컬 카탈로그는 조회 가능. `?fields=basic` 을 붙이면 모델마다 `description`·`capabilities`·`pricing` 을 뺀 응답이 온다 — 아래 스키마(앞의 둘이 필수)와 모양이 달라 파라미터로 적지 않는다.
     ///
     /// - Remark: HTTP `GET /api/models`.
     /// - Remark: Generated from `#/paths//api/models/get`.
@@ -8031,28 +8518,17 @@ public enum Operations {
                 ///
                 /// - Remark: Generated from `#/paths/api/models/GET/query/chatOnly`.
                 public var chatOnly: Operations.get_sol_api_sol_models.Input.Query.chatOnlyPayload?
-                /// - Remark: Generated from `#/paths/api/models/GET/query/fields`.
-                @frozen public enum fieldsPayload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case basic = "basic"
-                }
-                /// `basic` 이면 모델마다 `description`·`capabilities`·`pricing` 을 뺀다. 이 스키마로 해석하는 클라이언트는 쓰지 않는다(앞의 둘이 필수 필드다)
-                ///
-                /// - Remark: Generated from `#/paths/api/models/GET/query/fields`.
-                public var fields: Operations.get_sol_api_sol_models.Input.Query.fieldsPayload?
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
                 ///   - usableOnly: 1 이면 대화형 자리에 배정할 수 있는 모델(`roleAssignable`)만 — 채팅에 쓸 수 없는 것과 소형 모델을 뺀다
                 ///   - chatOnly: 1 이면 채팅에 쓸 수 있는 모델(`chatCapable`)만. `usableOnly` 와 함께 주면 `usableOnly` 를 따른다
-                ///   - fields: `basic` 이면 모델마다 `description`·`capabilities`·`pricing` 을 뺀다. 이 스키마로 해석하는 클라이언트는 쓰지 않는다(앞의 둘이 필수 필드다)
                 public init(
                     usableOnly: Operations.get_sol_api_sol_models.Input.Query.usableOnlyPayload? = nil,
-                    chatOnly: Operations.get_sol_api_sol_models.Input.Query.chatOnlyPayload? = nil,
-                    fields: Operations.get_sol_api_sol_models.Input.Query.fieldsPayload? = nil
+                    chatOnly: Operations.get_sol_api_sol_models.Input.Query.chatOnlyPayload? = nil
                 ) {
                     self.usableOnly = usableOnly
                     self.chatOnly = chatOnly
-                    self.fields = fields
                 }
             }
             public var query: Operations.get_sol_api_sol_models.Input.Query

@@ -66,7 +66,7 @@ const SEED = 20261225;
         const c = { parentVersion: null, ...evaluationInput(candidate!), ...(rubricId ? { rubricId } : {}) };
         const measured = { ...c, taskTypes: taskTypes ?? undefined } as unknown as Parameters<typeof candidateHash>[0];
         const outcome = (i: number, baselinePasses: number, taskType: string) => ({
-            key: `golden:${split}-${i}`, taskType: taskType as never, runs: 3, baselinePasses, candidatePasses: 3, baselineTokens: 100, candidateTokens: 104,
+            key: `golden:${split}-${i}`, taskType: taskType as never, runs: 3, baselinePasses, candidatePasses: 3, baselineTokens: 100, candidateTokens: 104, baselineEstimatedCalls: 0, candidateEstimatedCalls: 0,
             baselineLatencyMs: 10, candidateLatencyMs: 10, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0,
         });
         const cases = [...Array(fixes + same).keys()].map((i) => outcome(i, i < fixes ? 0 : 3, 'agent-task')).concat([outcome(900, 3, 'safety'), outcome(901, 3, 'safety')]);

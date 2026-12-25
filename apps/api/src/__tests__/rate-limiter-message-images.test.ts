@@ -54,6 +54,13 @@ describe('메시지 첨부 이미지 레이트 리밋(225)', () => {
         expect((await request(app).get(IMAGE).set('X-Forwarded-For', other)).status).toBe(429);
     });
 
+    test('형식이 맞는 API 키를 바꿔 보내도 같은 IP 한도로 센다', async () => {
+        const app = makeApp();
+        const ip = '203.0.113.38';
+        for (let i = 0; i < RL_MESSAGE_IMAGES.ipLimit; i++) await request(app).get(IMAGE).set({ 'X-Forwarded-For': ip, 'X-API-Key': `omk_live_${i.toString(16).padStart(32, '0')}` });
+        expect((await request(app).get(IMAGE).set({ 'X-Forwarded-For': ip, 'X-API-Key': `omk_live_${'f'.repeat(32)}` })).status).toBe(429);
+    });
+
     test('앱 미들웨어 설정이 채팅 리미터를 이 앞단으로 감싼다', () => {
         const src = readFileSync(path.join(__dirname, '../middlewares/setup.ts'), 'utf8');
         expect(src).toContain("app.use('/api/chat', skipMessageImageReads(countChatReadsApart(chatLimiter)));");

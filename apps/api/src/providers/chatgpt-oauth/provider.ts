@@ -326,7 +326,7 @@ export class ChatGPTOAuthProvider implements IProvider {
 
             const failure = collector.getFailure();
             if (failure && !aborted) {
-                throw new ProviderError('UPSTREAM_ERROR', `ChatGPT(Codex) 스트림 실패: ${failure}`);
+                throw new ProviderError('UPSTREAM_ERROR', `ChatGPT(Codex) 스트림 실패: ${failure}`, failure);
             }
 
             return collector.finalize(callbacks, aborted);
