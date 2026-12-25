@@ -358,6 +358,16 @@ it('따옴표가 많은 긴 글도 금방 판정한다', () => {
     }
 });
 
+it('줄을 바꾸는 글자가 길게 이어진 글도 금방 판정하고, 들여 쓴 인용 줄은 사용자의 부탁이 아니다', () => {
+    for (const mark of ['\r', '\u2028', '\u2029', '\n', '\r\n', ' ', '\u3000', '\r ']) {
+        const text = `엑셀 파일로 만들어줘\n${mark.repeat(Math.ceil(60_000 / mark.length))}x`;
+        const started = performance.now();
+        verdicts(text);
+        expect([mark, performance.now() - started < 1_000]).toEqual([mark, true]);
+    }
+    for (const indent of ['', ' ', '\t', '\u00a0', '\u3000']) expect([indent, verdicts(`${indent}> 엑셀 파일로 만들어줘`)]).toEqual([indent, [false, false]]);
+});
+
 it('따옴표 안에서 부탁하는 말은 사용자의 부탁이 아니다', () => {
     for (const quoted of ['“엑셀 파일로 만들어줘”', '‘엑셀 파일로 만들어줘’', '「엑셀 파일로 만들어줘」', '『엑셀 파일로 만들어줘』', '"엑셀 파일로 만들어줘"', "'엑셀 파일로 만들어줘'", '`엑셀 파일로 만들어줘`']) {
         expect([quoted, verdicts(quoted)]).toEqual([quoted, [false, false]]);
