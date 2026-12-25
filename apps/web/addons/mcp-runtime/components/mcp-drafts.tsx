@@ -217,7 +217,7 @@ export function McpDrafts({ onRefreshAction, targetId }: { onRefreshAction?: () 
                         value={envInputs[d.id]?.[key] ?? ""}
                         onChange={(e) => setEnvValue(d.id, key, e.target.value)}
                         placeholder={t("mcp.envPlaceholder")}
-                        className={`w-full rounded border bg-surface px-2 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent ${
+                        className={`w-full rounded border bg-surface px-2 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent disabled:opacity-50 ${
                           isMissing ? "border-danger" : "border-border"
                         }`}
                       />

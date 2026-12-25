@@ -121,7 +121,7 @@ export function MemorySection({ spaceId, canEdit }: { spaceId: string; canEdit: 
                     className="w-full resize-none rounded-md border border-border bg-surface px-2 py-1 text-sm text-fg outline-none focus:border-accent"
                   />
                   <div className="flex gap-2">
-                    <button type="button" aria-label={t("save")} onClick={saveEdit} className="text-accent" disabled={busy}>
+                    <button type="button" aria-label={t("save")} onClick={saveEdit} className="text-accent disabled:opacity-50" disabled={busy}>
                       <Check className="h-4 w-4" />
                     </button>
                     <button type="button" aria-label={t("cancel")} onClick={() => setEditId(null)} className="text-faint">

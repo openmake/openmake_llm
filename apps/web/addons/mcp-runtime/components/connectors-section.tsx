@@ -688,7 +688,7 @@ export function ConnectorsSection({
               disabled={!!itemId && tabId === "instances"}
               onClick={() => setTab(tabId)}
               className={cn(
-                "rounded-pill px-4 py-1.5 text-xs font-medium transition",
+                "rounded-pill px-4 py-1.5 text-xs font-medium transition disabled:opacity-50",
                 activeTab === tabId
                   ? "bg-surface text-fg shadow-1"
                   : "text-muted hover:text-fg",

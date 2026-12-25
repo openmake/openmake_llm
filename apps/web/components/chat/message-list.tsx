@@ -887,7 +887,8 @@ function FeedbackButtons({ messageId, initial }: { messageId: string; initial?: 
           "rounded-md p-1 transition",
           on ? "text-accent" : "text-muted",
           !sent && "hover:bg-surface-2 hover:text-fg",
-          sent && "cursor-default",
+          // 보낸 쪽은 눌린 채로 또렷하게, 고르지 않은 쪽은 이제 누를 수 없다
+          sent && (on ? "cursor-default" : "opacity-40"),
         )}
       >
         <Icon className="h-3.5 w-3.5" fill={on ? "currentColor" : "none"} />

@@ -231,7 +231,7 @@ export default function LoginPage() {
             type="button"
             onClick={guest}
             disabled={loading}
-            className="mt-3 w-full text-center text-xs text-muted transition hover:text-fg"
+            className="mt-3 w-full text-center text-xs text-muted transition hover:text-fg disabled:opacity-50"
           >
             {t("continueAsGuest")}
           </button>

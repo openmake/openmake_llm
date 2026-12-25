@@ -410,6 +410,11 @@ h4 {
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;
   }
+  /* 꺼진 것은 색이나 흐림만으로 알리지 않는다 — 가리키면 모양도 바뀐다 */
+  :disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
   @media (forced-colors: active) {
     * {
       scrollbar-color: auto;
@@ -531,15 +536,6 @@ h4 {
     min-height: 2.25rem;
     min-width: 2.25rem;
   }
-}
-
-/* 모노 라벨 (uppercase 메타·섹션 킥커) — 기준안 label 규격 */
-.label-mono {
-  font-family: var(--mono);
-  font-size: 0.6875rem;
-  letter-spacing: var(--ls-label);
-  text-transform: uppercase;
-  color: var(--faint);
 }
 
 /* 고른 글 — 옅은 채움은 어느 농도로도 바탕과 3:1, 글자와 4.5:1 을 함께 채우지 못한다. 강조색을 그대로 칠하고 글자색도 바꾼다(링크·흐린 글자도 같은 색으로 읽힌다) */

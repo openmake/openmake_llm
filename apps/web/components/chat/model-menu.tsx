@@ -105,7 +105,7 @@ export function ModelMenuList({
         aria-pressed={on}
         disabled={disabled}
         onClick={() => onChoose(modelId)}
-        className={cn(ITEM, on && "bg-[var(--color-overlay-hover)]")}
+        className={cn(ITEM, "disabled:opacity-50", on && "bg-[var(--color-overlay-hover)]")}
       >
         <span aria-hidden className={cn("h-[7px] w-[7px] shrink-0 rounded-full", dotClass)} />
         <span className="min-w-0 flex-1">

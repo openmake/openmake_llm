@@ -34,7 +34,7 @@ interface Group { id: string; name: string; member_ids: string[] }
 interface MemberOption { userId: string; label: string }
 
 const inputCls = "h-9 w-full rounded-md border border-border bg-surface-2 px-2 text-sm text-fg focus:border-accent focus:outline-none";
-const selectCls = "h-8 rounded-md border border-border bg-surface-2 px-2 text-xs text-fg focus:border-accent focus:outline-none";
+const selectCls = "h-8 rounded-md border border-border bg-surface-2 px-2 text-xs text-fg focus:border-accent focus:outline-none disabled:opacity-50";
 
 export function OrganizationExtensionsScreen({ orgId }: { orgId: string }) {
   const t = useTranslations("orgExtensionDeployments");
@@ -127,7 +127,7 @@ function OrgExtensionDeploymentsPanel({ orgId }: { orgId: string }) {
                   {g.member_ids.map((uid) => (
                     <span key={uid} className="inline-flex items-center gap-1 rounded border border-line px-1.5 py-0.5 text-[11px] text-fg">
                       {label(uid)}
-                      <button type="button" aria-label={t("removeGroupMember")} disabled={busy}
+                      <button type="button" aria-label={t("removeGroupMember")} disabled={busy} className="disabled:opacity-50"
                         onClick={() => void run(() => ApiClient.del(`${base}/groups/${g.id}/members/${encodeURIComponent(uid)}`))}>
                         <X className="h-3 w-3 text-muted" />
                       </button>

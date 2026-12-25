@@ -23,7 +23,7 @@ interface OAuthClientView {
   authorizationParams: Record<string, string>;
 }
 
-const inputCls = "h-9 w-full rounded-md border border-border bg-surface-2 px-3 text-sm text-fg placeholder:text-muted focus:border-accent focus:outline-none";
+const inputCls = "h-9 w-full rounded-md border border-border bg-surface-2 px-3 text-sm text-fg placeholder:text-muted focus:border-accent focus:outline-none disabled:opacity-50";
 const labelCls = "mb-1 block text-xs font-medium text-fg-2";
 
 /** "key=value" 줄 목록 ↔ 객체 — 빈 줄·등호 없는 줄은 버린다(키 형식 검증은 서버) */

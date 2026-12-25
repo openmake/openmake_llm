@@ -53,7 +53,7 @@ export function ConfigTransfer() {
         <p className="text-sm text-muted">{t("configDescription")}</p>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void exportConfig()}><Download className="h-3.5 w-3.5" /> {t("export")}</Button>
-          <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border px-3 text-xs text-fg hover:bg-surface-2">
+          <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border px-3 text-xs text-fg hover:bg-surface-2 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
             <Upload className="h-3.5 w-3.5" /> {t("importPick")}
             <input type="file" accept="application/json" className="hidden" disabled={busy} onChange={(e) => void pick(e.target.files?.[0])} />
           </label>
