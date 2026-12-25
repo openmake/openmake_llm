@@ -2178,7 +2178,13 @@
     },
     "researchDetail": {
       "empty": "리서치 스텝이 없어요",
-      "step": "스텝 {n}"
+      "step": "스텝 {n}",
+      "types": {
+        "decompose": "질문 분해",
+        "search": "자료 검색",
+        "synthesize": "내용 종합",
+        "report": "보고서 작성"
+      }
     },
     "pagination": {
       "info": "총 {total}건 · {page}/{pages} 페이지",
@@ -4670,9 +4676,9 @@
       "scopeType": "범위 종류",
       "scopeHint": {
         "agent": "에이전트 id — 이 에이전트가 맡은 요청에만 적용됩니다.",
-        "model": "모델 이름 — 이 모델이 답할 때만 적용됩니다. 이름을 점(.)이나 줄표(-) 앞까지만 적으면 그 모델군에 모두 맞습니다(qwen3 은 qwen3.6-35b 에도). 제공자 이름이나 latest 같은 꼬리표만 적으면 그런 모델 모두에 맞습니다.",
+        "model": "모델 이름 — 이 모델이 답할 때만 적용됩니다. 이름을 점(.)이나 줄표(-) 앞까지만 적으면 그 모델군에 모두 맞습니다(qwen3 은 qwen3.6-35b 에도). 이름을 끝까지 적어도 같은 이름이 든 다른 모델에 함께 맞습니다(qwen3.6-35b 는 openrouter:qwen/qwen3.6-35b:free 와 qwen3.6-35b-fp8 에도). 외부 제공자의 이름이나 latest 같은 꼬리표만 적으면 그런 모델 모두에 맞습니다.",
         "codeAgent": "build 또는 plan — 코드 에이전트의 에이전트 이름은 이 둘뿐입니다. 다르게 적으면 아무에게도 적용되지 않습니다.",
-        "codeAgentModel": "GET /api/v1/models 가 주는 id 를 그대로 적으세요. 서버 모델 앞에 local-llm: 을 붙이면 맞지 않습니다. 0.10.0 클라이언트는 글자까지 같은 이름에만 적용합니다. 그다음 판부터는 점(.)이나 줄표(-) 앞까지만 적어도 그 모델군에 모두 맞고(qwen3 은 qwen3.6-35b 에도), 제공자 이름이나 latest 같은 꼬리표만 적으면 그런 모델 모두에 맞습니다."
+        "codeAgentModel": "GET /api/v1/models 가 주는 id 를 그대로 적으세요. 서버 모델 앞에 local-llm: 을 붙이면 맞지 않습니다. 0.10.0 클라이언트는 글자까지 같은 이름에만 적용합니다. 그다음 판부터는 점(.)이나 줄표(-) 앞까지만 적어도 그 모델군에 모두 맞고(qwen3 은 qwen3.6-35b 에도), 이름을 끝까지 적어도 같은 이름이 든 다른 모델에 함께 맞습니다(qwen3.6-35b 는 openrouter:qwen/qwen3.6-35b:free 와 qwen3.6-35b-fp8 에도). 외부 제공자의 이름이나 latest 같은 꼬리표만 적으면 그런 모델 모두에 맞습니다."
       },
       "target": "도구 이름",
       "targetHint": "안내할 도구 하나의 이름을 그대로 적습니다. 지침의 맨 앞에 붙고 글자 수에 포함됩니다.",
@@ -5592,11 +5598,20 @@
       "PASSWORDS_REQUIRED": "현재 비밀번호와 새 비밀번호를 모두 입력해 주세요.",
       "CURRENT_PASSWORD_INCORRECT": "현재 비밀번호가 맞지 않아요.",
       "AUTH_REQUIRED": "로그인이 필요해요.",
+      "API_KEY_INVALID": "API 키가 없거나 올바르지 않아요.",
+      "API_KEY_EXPIRED": "API 키가 만료됐어요. 새 키를 만들어 주세요.",
+      "API_KEY_INACTIVE": "API 키가 꺼져 있어요.",
+      "ACCOUNT_DISABLED": "이 API 키의 계정이 비활성화됐거나 없어요.",
+      "API_KEY_SCOPE_REQUIRED": "이 API 키에는 이 기능을 쓸 권한이 없어요. 권한이 있는 키를 쓰세요.",
       "ACCESS_DENIED": "권한이 없어요.",
       "INVALID_FIELDS": "{fields, select, none {입력한 값 가운데 맞지 않는 것이 있어요.} other {다음 값을 확인해 주세요: {fields}.}}",
       "APPROVAL_NOT_FOUND": "기다리는 승인 요청이 없어요. 이미 답했거나 시간이 지났을 수 있어요.",
       "ORGANIZATION_NOT_FOUND": "조직을 찾을 수 없어요.",
       "TASK_ALREADY_RUNNING": "이미 실행 중이거나 차례나 승인을 기다리는 작업이에요.",
+      "TASK_ALREADY_COMPLETED": "이미 끝난 작업이에요. 새 작업을 만들어 주세요.",
+      "TASK_NOT_RESUMABLE": "이어서 할 지점이 남아 있지 않은 작업이에요.",
+      "LOCAL_EXECUTOR_DISABLED": "이 서버에서는 로컬 실행 기능이 꺼져 있어요.",
+      "LOCAL_DEVICE_NOT_CONNECTED": "연결된 로컬 기기가 없어요. 데스크톱 앱이나 CLI로 작업 폴더를 먼저 연결해 주세요.",
       "TASK_INSTRUCTIONS_FULL": "보낸 지시가 너무 많이 쌓였어요. 반영된 뒤 다시 보내 주세요.",
       "RESEARCH_SESSION_NOT_FOUND": "리서치를 찾을 수 없어요.",
       "RESEARCH_ALREADY_RUNNING": "이미 실행 중인 리서치예요.",

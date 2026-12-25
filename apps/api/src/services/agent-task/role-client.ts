@@ -51,6 +51,8 @@ export interface AgentRoleState {
     /** enforce 정책이 도구 경로를 바꾼 실행만 완료 전에 실행 근거를 검사한다. */
     requireExecutionProof?: boolean;
     executedTool?: boolean;
+    /** 산출 턴 안내를 대화에 넣었다 — 대화와 함께 체크포인트에 남는다(execution-proof) */
+    deliverFirstTold?: boolean;
     /** observe 가 "enforce 였다면 내부 전환" 을 이미 기록했다 — 기록 중복만 막고 동작에는 쓰지 않는다(external-tool-routing) */
     observedSwitch?: boolean;
     /** 외부 모델을 못 쓰게 됐을 때의 전환 방식(config/role-model-fallback) — 미지정은 auto(종전: 묻지 않고 전환). 작업 시작 때 model-switch 가 정한다 */

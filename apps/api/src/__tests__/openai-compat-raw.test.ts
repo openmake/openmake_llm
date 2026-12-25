@@ -113,7 +113,7 @@ describe('handleRawCompletion', () => {
             .send({ model: 'retired-chat-model', messages: [{ role: 'user', content: 'hi' }] });
         expect(r.status).toBe(429);
         expect(r.headers['retry-after']).toBe(String(err.retryAfterSeconds));
-        expect(r.body).toEqual({ error: { message: err.message, type: 'tokens', code: 'rate_limit_exceeded' } });
+        expect(r.body).toEqual({ error: { message: err.message, type: 'tokens', code: 'rate_limit_exceeded', details: expect.objectContaining({ reason: 'QUOTA_EXCEEDED', retryAfter: 1800 }) } });
     });
 
     test('쿼터 저장소 장애는 503, 스트리밍 쿼터 초과는 오류 이벤트에 type·code', async () => {

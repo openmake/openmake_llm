@@ -48,16 +48,17 @@ export class AgentTaskRecordError extends Error {
 export { AGENT_TASK_PARKED_REASON, AGENT_TASK_DEVICE_WAIT_REASON, AGENT_TASK_BROWSER_TAKEOVER_REASON, AGENT_TASK_PARK_REASONS };
 
 /** runaway 가드 — 한도 초과 시 종류별 AgentTaskAbort throw (AgentTaskService 에서 분리 — 파일 크기 가드).
- *  pausedMs(승인 대기 누적)는 활성 시간이 아니므로 타임아웃 예산에서 제외(4-1). */
+ *  pausedMs(승인 대기 누적)는 활성 시간이 아니므로 타임아웃 예산에서 제외(4-1).
+ *  budgetTokens 는 cache-usage.budgetTokens 의 값이다 — 낮게 센 누적과 실제 누적의 상한이 함께 들어 있다. */
 export function assertWithinLimits(
-    signal: AbortSignal, startedAt: number, pausedMs: number, totalTokens: number,
+    signal: AbortSignal, startedAt: number, pausedMs: number, budgetTokens: number,
     totalTimeoutMs: number = AGENT_TASK_LIMITS.TOTAL_TIMEOUT_MS,
 ): void {
     if (signal.aborted) throw new AgentTaskAbort('aborted');
     if (Date.now() - startedAt - pausedMs > totalTimeoutMs) {
         throw new AgentTaskAbort('timeout');
     }
-    if (totalTokens > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS) {
+    if (budgetTokens > AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS) {
         throw new AgentTaskAbort('token_limit');
     }
 }

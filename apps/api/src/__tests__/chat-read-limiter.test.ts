@@ -44,6 +44,16 @@ test('익명은 IP 한도까지다', async () => {
     expect(allowed(await read(12, () => ({})))).toBe(4);
 });
 
+test('사용자 한도를 IP 한도보다 낮게 줘도 익명의 몫은 줄지 않는다', async () => {
+    process.env.RL_CHAT_READ_USER = '2';
+    let limiter!: express.RequestHandler;
+    try { jest.isolateModules(() => { limiter = require('../middlewares/chat-read-limiter').chatReadLimiter; }); } finally { process.env.RL_CHAT_READ_USER = '9'; }
+    const app = express().set('trust proxy', true).use('/api/chat', limiter, (_req, res) => { res.json({ ok: true }); });
+    const statuses: number[] = [];
+    for (let i = 0; i < 6; i++) statuses.push((await request(app).get('/api/chat/sessions').set('X-Forwarded-For', '203.0.113.41')).status);
+    expect(allowed(statuses)).toBe(4);
+});
+
 test('형식이 맞는 API 키를 바꿔 보내도 같은 IP 한도로 센다', async () => {
     const key = (i: number) => `omk_live_${i.toString(16).padStart(32, '0')}`;
     expect(allowed(await read(6, (i) => ({ 'X-API-Key': key(i) })))).toBe(4);

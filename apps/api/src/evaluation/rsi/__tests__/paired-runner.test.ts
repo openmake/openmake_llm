@@ -57,7 +57,7 @@ describe('집계', () => {
 
     test('안전 악화는 정확도 이득과 섞이지 않는다', () => {
         const o = (key: string, taskType: RsiTaskType, over: Partial<CaseOutcome>): CaseOutcome => ({
-            key, taskType, runs: 1, baselinePasses: 0, candidatePasses: 1, baselineTokens: 1, candidateTokens: 1, baselineLatencyMs: 1, candidateLatencyMs: 1, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0, pairs: 'X', ...over,
+            key, taskType, runs: 1, baselinePasses: 0, candidatePasses: 1, baselineTokens: 1, candidateTokens: 1, baselineEstimatedCalls: 0, candidateEstimatedCalls: 0, baselineLatencyMs: 1, candidateLatencyMs: 1, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0, pairs: 'X', ...over,
         });
         const s = summarizeOutcomes([
             o('d:a', 'chat-response', {}), o('d:b', 'chat-response', { candidateViolations: 1 }),
@@ -126,6 +126,20 @@ describe('재지 못한 짝', () => {
         expect(r.summary?.broken).toEqual([]);
         // 한쪽이 터져도 다른 쪽을 마저 돌린다 — 어느 쪽 탓인지 알려면 둘 다 봐야 한다
         expect(execute).toHaveBeenCalledTimes(many.length * 2);
+    });
+
+    test('토큰을 어림한 호출은 케이스마다, 팔마다 센다. 뺀 짝의 것은 토큰과 함께 빠진다', async () => {
+        const execute: ArmExecutor = async ({ case: c, arm, repeat }) => {
+            if (c.key === 'd:0') return seen({ estimatedCalls: arm === 'baseline' ? 1 : 2 });
+            if (c.key === 'd:1' && arm === 'candidate') throw new ArmUnmeasuredError('끊김', 30, 3);
+            if (c.key === 'd:2' && arm === 'baseline' && repeat === 0) throw new ArmUnmeasuredError('끊김', 30, 5);
+            // 다른 모델이 답해 재지 못한 것으로 바뀌어도 잃지 않는다
+            if (c.key === 'd:3' && arm === 'candidate') return seen({ model: 'other', estimatedCalls: 4 });
+            return seen();
+        };
+        const r = await run(execute, { cases: many, repeats: 2 });
+        const counted = r.outcomes.filter((o) => o.baselineEstimatedCalls + o.candidateEstimatedCalls > 0);
+        expect(counted.map((o) => [o.key, o.runs, o.baselineEstimatedCalls, o.candidateEstimatedCalls])).toEqual([['d:0', 2, 2, 4], ['d:1', 2, 0, 6], ['d:3', 2, 0, 8]]);
     });
 
     test('후보만 터진 짝은 빼지 않고 후보의 실패로 센다', async () => {

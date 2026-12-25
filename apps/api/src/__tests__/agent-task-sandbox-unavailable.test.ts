@@ -83,6 +83,9 @@ process.env.TASK_SANDBOX_CAPACITY_WAIT_INTERVAL_MS = '10';
 import { AgentTaskService } from '../services/AgentTaskService';
 import { TaskSandbox, TaskSandboxCapacityError } from '../services/task-sandbox/sandbox';
 import { getSandboxUnavailableFootnote } from '../prompts/agent-task-tools';
+import { AGENT_TASK_LIMITS } from '../config/runtime-limits';
+import * as delegateModule from '../services/agent-task/delegate';
+import * as spawnModule from '../services/agent-spawn/spawn-agents';
 
 const create = jest.spyOn(TaskSandbox.prototype, 'create');
 jest.spyOn(TaskSandbox.prototype, 'cleanup').mockResolvedValue(undefined);
@@ -206,5 +209,26 @@ describe('Agent Task — 샌드박스를 받지 못했을 때', () => {
         expect(steps().some((s) => s.stepType.startsWith('sandbox_'))).toBe(false);
         expect(systemOf(0)).not.toContain('실행 환경 없음');
         expect(terminal()?.result).not.toContain(getSandboxUnavailableFootnote());
+    });
+});
+
+describe('Agent Task — 서브에이전트에 넘기는 남은 예산', () => {
+    it('부모와 같은 수로 센다 — 캐시 적중 입력은 낮게, 서브에이전트가 쓴 것도 부모에 더하고, 실제 누적의 상한을 넘기지 않는다', async () => {
+        create.mockResolvedValue(undefined);
+        const built = [jest.spyOn(delegateModule, 'buildDelegateFn'), jest.spyOn(spawnModule, 'buildTaskSpawnFn')];
+        const usage = { prompt_tokens: 100_000, completion_tokens: 1_000, cached_prompt_tokens: 50_000 };
+        mockChat.mockResolvedValueOnce({ role: 'assistant', content: '제곱의 합은 385 입니다.', metrics: usage });
+        await run();
+        const hooks = built.map((b) => b.mock.calls[0][0] as { remainingTokens: () => number; onTokens: (n: number, m?: typeof usage) => void });
+        // 그 뒤의 호출은 5토큰씩이고 적중 수를 주지 않는다
+        const rest = (updateAgentTask.mock.calls.map(([, u]) => u as { totalTokens?: number }).filter((u) => u.totalTokens !== undefined).pop()!.totalTokens!) - 101_000;
+        const left = AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS - (101_000 - 45_000 + rest);
+        expect(hooks.map((h) => h.remainingTokens())).toEqual([left, left]);
+        hooks[0].onTokens(101_000, usage);
+        expect(hooks.map((h) => h.remainingTokens())).toEqual([left - 56_000, left - 56_000]);
+        // 모두 적중이라 낮게 세면 30만도 안 되지만, 실제 누적이 상한의 3배를 넘으면 더 넘길 것이 없다
+        hooks[1].onTokens(2_900_000, { prompt_tokens: 2_900_000, completion_tokens: 0, cached_prompt_tokens: 2_900_000 });
+        for (const h of hooks) expect(h.remainingTokens()).toBeLessThanOrEqual(0);
+        built.forEach((b) => b.mockRestore());
     });
 });

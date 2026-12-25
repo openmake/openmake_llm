@@ -114,6 +114,7 @@ export default function RegisterPage() {
             error={errors.fields.password}
             className="mt-4"
             type="password"
+            autoComplete="new-password"
             required
             value={password}
             onChange={change("password", setPassword)}

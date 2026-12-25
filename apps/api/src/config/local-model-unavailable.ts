@@ -23,5 +23,5 @@ export function markAvailable(entry: LocalModelAvailability): void {
     Object.assign(entry, { available: true, unavailableReason: undefined, unavailableCode: undefined });
 }
 
-/** PURE: 쓸 수 없는 서버 모델의 까닭 — 아직 아무도 적지 않았으면 운영자의 카탈로그가 꺼 둔 것이다 */
+/** PURE: 쓸 수 없는 서버 모델의 까닭 — 아직 아무도 적지 않았으면 운영자의 카탈로그가 꺼 둔 것이다(`LLM_LOCAL_MODELS_JSON` 에 사유를 직접 적었어도 첫 확인 전에는 `disabled`) */
 export const localModelUnavailableCode = (entry: LocalModelAvailability): LocalModelUnavailableCode => entry.unavailableCode ?? 'disabled';

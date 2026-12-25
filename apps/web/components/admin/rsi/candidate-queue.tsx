@@ -72,7 +72,8 @@ function QueueTable({ candidates }: { candidates: RsiCandidate[] }) {
         </thead>
         <tbody>
           {candidates.map((c) => (
-            <tr key={c.id} data-candidate={c.id} className={cn("hover:bg-surface-2", c.status === "gated" && "bg-accent-soft/40")}>
+            // 결정을 기다리는 줄은 왼쪽 선으로 가린다 — 줄 바탕을 물들이면 어두운 테마에서 그 위 상태 배지의 대비가 4.5 아래로 떨어진다
+            <tr key={c.id} data-candidate={c.id} className={cn("hover:bg-surface-2", c.status === "gated" && "[&>td:first-child]:shadow-[inset_3px_0_0_var(--accent)]")}>
               <Td className="min-w-64">
                 <Link href={candidateHref(c.id)} className="font-medium text-fg hover:text-accent hover:underline"><UntrustedText text={c.hypothesis} /></Link>
                 <span className="mt-0.5 block text-xs text-muted">{label("kinds", c.kind)} · {label("surfaces", c.surface)} <OriginBadge origin={c.origin} /></span>

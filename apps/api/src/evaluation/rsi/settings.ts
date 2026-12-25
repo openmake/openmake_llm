@@ -17,7 +17,7 @@ export const RSI_SPLIT_RATIOS: Readonly<Record<RsiSplit, number>> = { pilot: 0.4
 /**
  * 작업유형별 봉인 목표. 채팅과 에이전트 작업의 합이 150 이다(개발계획서 Phase 2 "봉인 150건 이상, 작업유형별 층화") — 계획서가 부족하다고 짚은
  * 에이전트 과제·도구 사용에 더 많이 둔다. 코드 에이전트는 그 뒤에 더한 표면이라 따로 센다: 같은 기준의 45건과 안전 9건.
- * 목표는 모자라면 알리는 하한이다 — 지금 에이전트 작업의 봉인은 61건이다.
+ * 목표는 모자라면 알리는 하한이다 — 지금 에이전트 작업의 봉인은 61건이고, 기본 계획은 브라우저 과제 1건을 빼고 60건을 잰다.
  */
 export const RSI_SEALED_TARGETS: Readonly<Record<RsiTaskType, number>> = {
     'agent-task': 45,

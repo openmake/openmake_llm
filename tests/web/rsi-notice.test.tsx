@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import React from 'react';
+import React, { act } from 'react';
 import { fail, mount, ok, type Routes, type View } from './install-harness';
 import { frame } from './rsi-fixtures';
 import { ConfirmHost } from '../../apps/web/components/confirm-host';
@@ -81,6 +81,24 @@ test('"수집 끄기"는 먼저 끄고 나서 본 것으로 적는다. 끄지 �
     assert.deepEqual(writes(v).slice(1), [['PUT', PATH, { collecting: false }], ['POST', SEEN, { version: RSI_NOTICE_VERSION }]]);
     assert.deepEqual(toasts, [ko.settings.rsiCollection.turnedOff.replace('{count}', '1,200')]);
   } finally { release(); await v.cleanup(); }
+});
+
+test('답을 적는 동안에도 초점이 창 안에 남고 다시 보내지 않는다', async () => {
+  signIn('user');
+  let answer = (_: Response) => {};
+  const v = await open(DUE, { [`POST ${SEEN}`]: () => new Promise<Response>((resolve) => { answer = resolve; }) });
+  try {
+    await shown(v);
+    button(v, t.ok)!.focus();
+    await v.click(button(v, t.ok)!);
+    // 끈 단추는 브라우저가 초점을 문서 맨 앞으로 떨어뜨린다
+    assert.ok(v.window.document.activeElement === button(v, t.ok) && dialog(v)!.querySelector(':disabled') === null);
+    for (const name of [t.turnOff, t.ok]) { assert.equal(button(v, name)!.getAttribute('aria-disabled'), 'true'); await v.click(button(v, name)!); }
+    assert.equal(writes(v).length, 1);
+    await act(async () => { answer(fail(500, 'INTERNAL', '서버 오류')); });
+    await v.until(() => dialog(v)?.querySelector('[role="alert"]') !== null, '까닭');
+    assert.ok(v.window.document.activeElement === button(v, t.ok) && !button(v, t.ok)!.hasAttribute('aria-disabled'));
+  } finally { await v.cleanup(); }
 });
 
 test('Esc 와 바깥 누르기는 닫기만 하고 적지 않는다 — 다음에 열면 다시 뜬다', async () => {

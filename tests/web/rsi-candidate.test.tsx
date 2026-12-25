@@ -331,7 +331,8 @@ test('답을 기다리는 동안에는 단추로도 Enter 로도 다시 보내�
     await v.click(action(v, 'approve')!);
     await confirmWith(v, '근거가 충분함');
     const submit = dialog(v)!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-    assert.equal(submit.disabled, true);
+    assert.equal(submit.getAttribute('aria-disabled'), 'true');
+    await v.click(submit);
     await act(async () => { dialog(v)!.querySelector('form')!.dispatchEvent(new v.window.Event('submit', { bubbles: true, cancelable: true })); });
     await v.settle();
     assert.equal(posts(v).length, 1);
@@ -339,6 +340,49 @@ test('답을 기다리는 동안에는 단추로도 Enter 로도 다시 보내�
     await v.until(() => dialog(v) === null, '닫힘');
     assert.equal(posts(v).length, 1);
   } finally { await v.cleanup(); }
+});
+
+test('사유 창: 이름 다음에 확인할 글을 읽고, 보내는 동안에도 초점이 창 안에 남아 Esc 로 닫히지 않는다. 실패한 뒤 이어서 고칠 수 있다', async () => {
+  let answer = (_: Response) => {};
+  const v = await open(detail(), { [`POST ${PATH}/approve`]: () => new Promise<Response>((resolve) => { answer = resolve; }) });
+  const { document } = v.window;
+  try {
+    await v.click(action(v, 'approve')!);
+    const about = (el: Element) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+    const reason = dialog(v)!.querySelector('textarea')!;
+    assert.ok(about(dialog(v)!).includes(t.actions.approveConfirm));
+    assert.equal(about(reason), t.dialog.reasonHint);
+    await v.type(reason, '근거가 충분함');
+    const submit = dialog(v)!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    submit.focus();
+    await v.click(submit);
+    assert.ok(document.activeElement === submit && dialog(v)!.querySelector(':disabled') === null);
+    assert.equal(reason.readOnly, true);
+    await v.press(submit, 'Escape');
+    assert.ok(dialog(v) !== null, '보내는 동안에는 닫히지 않는다');
+    await act(async () => { answer(fail(500, 'INTERNAL', '저장하지 못했습니다')); });
+    await v.until(() => dialog(v)?.querySelector('[role="alert"]') != null, '까닭');
+    assert.ok(document.activeElement === submit && !reason.readOnly);
+    await v.press(submit, 'Escape');
+    assert.ok(dialog(v) === null);
+  } finally { await v.cleanup(); }
+});
+
+test('초점: 상세가 열리거나 결정으로 단추가 사라지면 제목이 받고, 다른 곳에 있는 초점은 옮기지 않는다', async () => {
+  let approved = false;
+  const v = await open(() => ok(approved ? promoted() : detail()), { [`POST ${PATH}/approve`]: () => { approved = true; return ok({}); } });
+  const { document } = v.window;
+  const heading = () => [...document.querySelectorAll('h2')].find((h) => h.textContent === detail().candidate.hypothesis);
+  try {
+    assert.ok(heading() && document.activeElement === heading(), '열리면 제목');
+    action(v, 'approve')!.focus();
+    await v.click(action(v, 'approve')!);
+    await confirmWith(v, '근거가 충분함');
+    await v.until(() => action(v, 'advance') !== null, '승인 뒤 단추');
+    assert.ok(document.activeElement === heading(), '승인 단추가 사라진 뒤');
+  } finally { await v.cleanup(); }
+  const w = await open(detail(), {}, { beforeRender: ({ document: d }: { document: Document }) => { d.body.append(Object.assign(d.createElement('button'), { id: 'outside' })); d.getElementById('outside')!.focus(); } });
+  try { assert.equal(w.window.document.activeElement!.id, 'outside'); } finally { await w.cleanup(); }
 });
 
 test('물린 후보: 거부한 단계·사유와 관리자가 적은 글을 보인다', async () => {
