@@ -52,7 +52,7 @@ test('예측을 먼저 적고 봉인을 연다 — 쓴 값과 규칙의 판이 �
     expect(events.slice(0, 3)).toEqual(['예측', '등록', '봉인']);
     expect(recorded).toEqual([expect.objectContaining({ runId: 'r2', candidateHash: plan.candidateHash, surfaces: ['agent_task'], predictor: RULE_ONLY, judgeProbability: null, decision: 'evaluate' })]);
     expect(recorded[0].probability).toBe(recorded[0].ruleProbability);
-    expect(recorded[0].features).toMatchObject({ pilotPairs: 24, sealedPairs: 44 * 3, priorCandidates: 0, lineageCandidates: 0, instructionChars: candidate.instruction.length });
+    expect(recorded[0].features).toMatchObject({ pilotPairs: 24, sealedPairs: 60 * 3, priorCandidates: 0, lineageCandidates: 0, instructionChars: candidate.instruction.length });
     expect(recorded[0].estimatedTokens).toBeGreaterThan(0);
     expect(store.rows.map((r) => r.runId)).toContain('r2');
     expect(predictions.listOutcomes).toHaveBeenCalledWith(['agent_task']);

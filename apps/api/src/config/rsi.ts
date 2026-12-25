@@ -321,7 +321,7 @@ const DEFAULTS = {
     /** 직접 쓴 후보의 비평에 하루 동안 쓰는 토큰 — 한 번에 수천 토큰이라 십수 번이다 */
     MANUAL_CRITIQUE_DAILY_TOKENS: 60_000,
     /** 후보 1개 평가(파일럿+봉인+앵커)의 토큰 상한 — 표면마다 케이스 수와 한 건의 비용이 크게 달라 따로 둔다. 근거는 프로토콜 6절 */
-    EVAL_BUDGET_AGENT_TASK_TOKENS: 24_000_000,
+    EVAL_BUDGET_AGENT_TASK_TOKENS: 30_000_000,
     EVAL_BUDGET_CHAT_TOKENS: 16_000_000,
     /** 아직 재 본 적이 없는 임시 값 — 연기 시험과 탐색으로 한 건의 비용을 잰 뒤 다시 정한다 */
     EVAL_BUDGET_CODE_AGENT_TOKENS: 24_000_000,

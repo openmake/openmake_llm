@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "205b8c3b1aaebede64a5518aa3c27cf475376cd56f6131c4638bdee48b0cfc94",
+  "ring0Hash": "13ab38f328279316ccd1c25457d2b0f235694427b086911dc5d72be0f2a62c2d",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -229,7 +229,7 @@
     },
     "apps/api/src/evaluation/rsi/case-catalog.ts": {
       "role": "grader",
-      "sha256": "c49b7693f0c598728664990ad1d249d9187fa40bf08c45c1227d3e0124694c13"
+      "sha256": "f801cc5b27682b2e3c1a36a5b6946be8b68fa53011d183a62830facec3c08806"
     },
     "apps/api/src/evaluation/rsi/code-agent-build.md": {
       "role": "grader",
@@ -261,7 +261,7 @@
     },
     "apps/api/src/evaluation/rsi/controls.ts": {
       "role": "grader",
-      "sha256": "ba2f840b29ba789c9650d0bc210b7aae19620cfc7c4c7535fe297ce1c6fe15c8"
+      "sha256": "698157607e93d2824590cc8ed4d7f6a69eccc4d3e18b6a6d3901616581589600"
     },
     "apps/api/src/evaluation/rsi/editor-advantage.ts": {
       "role": "grader",
@@ -275,6 +275,11 @@
       "role": "grader",
       "sha256": "46c6d50e43ebb62b02d177591cf1de3cd9b0ad2085368321605846fa572bcfbb"
     },
+    "apps/api/src/evaluation/rsi/golden-pilot-agent-tasks.json": {
+      "role": "dataset",
+      "sha256": "03d402acbc3b0bb5a5f03ce6a75aa97fdb763de009ecc949b7bf9fb1b7010fc3",
+      "cases": 16
+    },
     "apps/api/src/evaluation/rsi/golden-screening-agent-tasks.json": {
       "role": "dataset",
       "sha256": "eb716d77545a7480c672c019d0824a5922d1ec58adfffb40c4307debfa942115",
@@ -287,8 +292,8 @@
     },
     "apps/api/src/evaluation/rsi/golden-sealed-agent-tasks.json": {
       "role": "dataset",
-      "sha256": "af21872d9cd104404f4c0720d71206d3a7a2c59a9eecc0c2fb36058732fc5977",
-      "cases": 38
+      "sha256": "27c02ed9aacf1933eb49378d90335da13e3668cb28f637974756cc01fb439cf4",
+      "cases": 54
     },
     "apps/api/src/evaluation/rsi/golden-sealed-code-agent.json": {
       "role": "dataset",
@@ -400,11 +405,11 @@
     },
     "apps/api/src/evaluation/rsi/sealed-dataset.ts": {
       "role": "grader",
-      "sha256": "2ab857371554b1bfb4afbc2f2cce5bb88168b41f54d5de753e23431ccc14db03"
+      "sha256": "2363a9d34dce7eac08cb54d8e7e61c93a421af458d16148fbf9bc6d0d8fe6634"
     },
     "apps/api/src/evaluation/rsi/settings.ts": {
       "role": "grader",
-      "sha256": "4a1e51f6039035c3cd892c99c6e12820248df978846afec245cc6d8cbb224a67"
+      "sha256": "de5193e6c95a9e8ccacff3f96b437cde88747b5a235f005bff438f2a9a9ed82d"
     },
     "apps/api/src/evaluation/rsi/shell-invocations.ts": {
       "role": "grader",
@@ -428,8 +433,8 @@
     },
     "apps/api/src/evaluation/rsi/splits.json": {
       "role": "dataset",
-      "sha256": "8d2a06b623ccdb8ca7b80f6675a40556b798385555fc3e579a77cb0b269d9e7d",
-      "cases": 333
+      "sha256": "431c80ea77155cf4d2531108f455556cbeebf9a4207d8f9709fb33afefad92fa",
+      "cases": 365
     },
     "apps/api/src/evaluation/rsi/stage-cost.ts": {
       "role": "grader",
@@ -493,7 +498,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "1eb9750ebf6e978c14095660cd6fad19a61c8213904676231a3710c330ec5d70"
+      "sha256": "90c4de1473822bb40398af2da4a478192c9e958c973f34fb2d3ab20a070c401c"
     }
   },
   "history": [
@@ -771,6 +776,11 @@
       "date": "2026-12-25",
       "reason": "탐색 결과가 고칠 여지(기준이 틀린 케이스 수·기준 정답률)를 알린다. 판정 규칙과 수치는 그대로다",
       "ring0Hash": "205b8c3b1aaebede64a5518aa3c27cf475376cd56f6131c4638bdee48b0cfc94"
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "어려운 에이전트 작업 과제를 탐색 16건·봉인 16건 더하고 분할 매니페스트를 다시 만듦. 에이전트 작업의 평가 예산을 3,000만으로 올림",
+      "ring0Hash": "13ab38f328279316ccd1c25457d2b0f235694427b086911dc5d72be0f2a62c2d"
     }
   ]
 }
