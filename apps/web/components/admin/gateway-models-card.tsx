@@ -9,27 +9,10 @@ import { useTranslations } from "next-intl";
 import { Network, RefreshCw } from "lucide-react";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Table, Td, Th } from "@/components/ui/primitives";
+import type { GatewayModelsPayload } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { useErrorText } from "@/lib/error-text";
-import { useModelUnavailableText, type ModelAvailability } from "@/lib/model-unavailable";
-
-interface GatewayModelRow extends ModelAvailability {
-  name: string;
-  upstream: string | null;
-  mode: string | null;
-  local: boolean;
-  available: boolean | null;
-  isDefault: boolean;
-}
-interface GatewayModelsPayload {
-  ok: boolean;
-  reason?: string;
-  /** timeout · http_error · bad_response · unreachable — 옛 서버에는 없고, 늘어날 수 있다 */
-  reasonCode?: string;
-  httpStatus?: number;
-  defaultModel: string;
-  models: GatewayModelRow[];
-}
+import { useModelUnavailableText } from "@/lib/model-unavailable";
 
 export function GatewayModelsCard() {
   const t = useTranslations("adminGatewayModels");
@@ -72,7 +55,7 @@ export function GatewayModelsCard() {
         {error && <p className="text-sm text-danger" role="alert">{error}</p>}
         {payload && !payload.ok && (
           <p className="rounded bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">
-            {payload.reasonCode && t.has(`failure.${payload.reasonCode}`) ? t(`failure.${payload.reasonCode}`, { status: payload.httpStatus ?? 0 }) : t("unreachable", { reason: payload.reason ?? "" })}
+            {t.has(`failure.${payload.reasonCode}`) ? t(`failure.${payload.reasonCode}`, { status: payload.httpStatus ?? 0 }) : t("unreachable", { reason: payload.reason })}
           </p>
         )}
         {payload?.ok && (
