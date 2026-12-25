@@ -297,7 +297,7 @@ export function PreviewDialog({ taskId, onClose }: { taskId: string; onClose: ()
                   type="button"
                   onClick={() => setSel(i)}
                   aria-pressed={i === sel}
-                  className={cn("rounded-md border px-2 py-1 text-xs", i === sel ? "border-accent bg-accent-soft text-accent" : "border-border text-muted hover:bg-surface-2")}
+                  className={cn("rounded-md border px-2 py-1 text-xs", i === sel ? "border-accent! bg-accent-soft text-accent" : "border-border text-muted hover:bg-surface-2")}
                 >
                   {a.title}
                 </button>

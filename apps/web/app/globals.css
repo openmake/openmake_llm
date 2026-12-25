@@ -122,6 +122,7 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   --accent-press: #16399f;
   --accent-fg: #ffffff;
   --accent-soft: #e9eefb;
+  --selection: rgba(31, 79, 216, 0.3); /* 글 선택 — 어느 바탕 위에서나 보이고 글자도 읽히게 반투명이다(불투명한 --accent-soft 는 surface-2·3 에서 사라진다) */
   --accent-ring: rgba(31, 79, 216, 0.32);
 
   --second: #00a3b4;
@@ -225,7 +226,8 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   --accent-hover: #6f94ff;
   --accent-press: #4b74ee;
   --accent-fg: #0d0f13;
-  --accent-soft: #1b2338; /* 라이트처럼 불투명 — 반투명이면 surface-2·3 위에서 강조색 글자의 대비가 4.5 아래로 떨어진다(4.19 · 3.80) */
+  --accent-soft: #1b2338; /* 라이트처럼 불투명 — 반투명이면 surface-2·3 위에서 강조색 글자의 대비가 4.5 아래로 떨어진다(4.19 · 3.80). 채움만으로는 surface-2·3 과 갈리지 않는다: 선택·눌림은 강조색 테두리나 고리를 함께 두른다 */
+  --selection: rgba(91, 132, 255, 0.3);
   --accent-ring: rgba(91, 132, 255, 0.36);
 
   --second: #2fd4e4;
@@ -543,7 +545,7 @@ h4 {
 }
 
 ::selection {
-  background: var(--accent-soft);
+  background: var(--selection);
 }
 
 /* 아티팩트 패널 코드 보기(components/chat/artifact-body.tsx CodeLines) — 원문 한 줄 = 한 칸(번호 44 + 코드).

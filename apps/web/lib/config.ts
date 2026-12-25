@@ -32,6 +32,8 @@ export const CLIENT_TIMING = {
   RSI_CYCLE_POLL_MS: envNum(process.env.NEXT_PUBLIC_RSI_CYCLE_POLL_MS, 5_000),
   /** 도는 중인 RSI 제안 사이클을 스스로 다시 읽는 시간의 상한(ms) — 서버가 멈춰 끝나지 않는 사이클을 끝없이 묻지 않는다 */
   RSI_CYCLE_POLL_MAX_MS: envNum(process.env.NEXT_PUBLIC_RSI_CYCLE_POLL_MAX_MS, 600_000),
+  /** 신호 수집의 고지·설정을 저장하는 요청 하나를 기다리는 상한(ms) — 넘으면 끊고 다시 시도하게 한다 */
+  RSI_COLLECTION_SAVE_TIMEOUT_MS: envNum(process.env.NEXT_PUBLIC_RSI_COLLECTION_SAVE_TIMEOUT_MS, 10_000),
   /** WebSocket 재연결 backoff 기본값(ms) — 실제 지연 = base * 2^attempt (MAX 상한) */
   WS_RECONNECT_BASE_MS: envNum(process.env.NEXT_PUBLIC_WS_RECONNECT_BASE_MS, 1000),
   /** 로그인 세션 선제 토큰 갱신 주기(ms) — 액세스 토큰 수명(기본 15분)보다 짧게.

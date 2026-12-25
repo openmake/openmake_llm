@@ -67,7 +67,7 @@ export function ArtifactChip({ id, fallback }: { id: string; fallback?: Artifact
       className={cn(
         "my-2 flex w-full max-w-[420px] items-center gap-3 rounded-[var(--radius-container)] bg-surface py-2.5 pl-2.5 pr-3 text-left ring-1 ring-inset transition-shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [[data-theme=dark]_&]:bg-surface-2",
         shownInPanel
-          ? "bg-[color-mix(in_srgb,var(--accent-soft)_60%,var(--surface))] shadow-1 ring-accent/55"
+          ? "bg-[color-mix(in_srgb,var(--accent-soft)_60%,var(--surface))] shadow-1 ring-accent/75"
           : "ring-border hover:shadow-2 hover:ring-border-strong",
       )}
     >

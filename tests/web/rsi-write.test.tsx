@@ -109,8 +109,14 @@ test('범위 안내는 다섯 언어 모두 같은 이름과 보기를 적는다
     const { agent, model, chatModel, codeAgent, codeAgentModel } = adminRsi.write.scopeHint;
     for (const hint of [model, chatModel, codeAgentModel]) for (const part of ['qwen3', 'qwen3.6-35b', 'latest']) assert.ok(hint.includes(part), hint);
     for (const part of ['/api/v1/models', 'local-llm:', '0.10.0']) assert.ok(codeAgentModel.includes(part), codeAgentModel);
+    // 에이전트 작업에서도 openrouter/auto 처럼 이름에 그 말이 든 모델에는 맞는다
+    assert.ok(model.includes('openrouter/auto'), model);
     assert.match(codeAgent, /\bbuild\b.*\bplan\b/);
     assert.ok(!/\b(build|plan)/.test(agent), agent);
+  }
+  for (const [{ adminRsi }, caseless] of [[ko, '대소문자는 가리지 않습니다'], [en, "Case doesn't matter"], [ja, '大文字と小文字は区別しません'], [zh, '不区分大小写'], [de, 'Groß- und Kleinschreibung spielt keine Rolle']] as const) {
+    const { model, chatModel, codeAgentModel } = adminRsi.write.scopeHint;
+    for (const hint of [model, chatModel, codeAgentModel]) assert.ok(hint.includes(caseless), hint);
   }
   // 코드 에이전트가 쓰는 서버 모델의 id 에는 제공자가 없다 — 외부 제공자의 이름만 맞는다고 적는다
   for (const [{ adminRsi }, external] of [[ko, '외부 제공자의 이름'], [en, 'name of an external provider'], [ja, '外部プロバイダーの名前'], [zh, '外部提供商的名称'], [de, 'Name eines externen Anbieters']] as const) {
@@ -129,13 +135,13 @@ test('올리는 동안과 거절된 뒤에도 초점이 단추에 남고, 그사
     assert.equal(submit(v).getAttribute('aria-describedby'), null);
     submit(v).focus();
     await v.click(submit(v));
-    // 끈 단추나 칸은 브라우저가 초점을 문서 맨 앞으로 떨어뜨린다
+    // 끈 단추는 브라우저가 초점을 문서 맨 앞으로 떨어뜨린다
     assert.ok(!v.window.document.activeElement!.matches(':disabled'));
     assert.ok(v.window.document.activeElement === submit(v) && submit(v).getAttribute('aria-disabled') === 'true');
-    assert.ok(testId(v, 'rsi-write')!.querySelector(':disabled') === null);
     // 못 고치는 것을 칸마다 알린다 — 적은 글이 말없이 사라지지 않게
     for (const name of ['text', 'boundary', 'rationale']) assert.equal(field(v, name).readOnly, true, name);
-    for (const name of ['surface', 'kind', 'scopeType', 'scopeId']) assert.equal(field(v, name).getAttribute('aria-disabled'), 'true', name);
+    // 고르는 칸은 읽기 전용이 없다 — 켜 두면 고른 값을 받았다가 말없이 되돌린다
+    for (const name of ['surface', 'kind', 'scopeType', 'scopeId']) assert.equal(field(v, name).disabled, true, name);
     await v.type(field<HTMLTextAreaElement>(v, 'text'), '보내는 사이에 바꾼 글');
     await v.click(submit(v));
     assert.deepEqual([field(v, 'text').value, v.calls.filter((c) => c.method === 'POST').length], [TEXT, 1]);
@@ -143,7 +149,7 @@ test('올리는 동안과 거절된 뒤에도 초점이 단추에 남고, 그사
     await act(async () => { answer(fail(409, 'RSI_DUPLICATE', '서버의 문장', { reasons: ['duplicate'], matched: [] })); });
     await v.until(() => Boolean(alertOf(v)), '거절');
     assert.ok(v.window.document.activeElement === submit(v) && submit(v).getAttribute('aria-disabled') === null);
-    assert.ok(!field(v, 'text').readOnly && !field(v, 'surface').hasAttribute('aria-disabled'));
+    assert.ok(!field(v, 'text').readOnly && !field(v, 'surface').disabled);
   } finally { await v.cleanup(); }
 });
 

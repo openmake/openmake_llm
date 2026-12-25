@@ -9,7 +9,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { anotherModalOpen, Button, Dialog } from "@/components/ui/primitives";
-import { useErrorText } from "@/lib/error-text";
+import { useRequestErrorText } from "@/lib/error-text";
 import { RSI_NOTICE_VERSION, RsiCollectionApi, rsiRefusalCode, rsiKeys, type RsiCollection } from "@/lib/rsi-admin";
 import { useAppStore } from "@/lib/store";
 import { notify } from "@/lib/toast";
@@ -39,10 +39,10 @@ export function useRsiCollection() {
   const client = useQueryClient();
   const queryKey = [...rsiKeys.collection, userId];
   const { data } = useQuery({ queryKey, queryFn: RsiCollectionApi.get });
-  const save = async (next: RsiCollection) => {
+  const save = (next: RsiCollection) => {
     client.setQueryData(queryKey, next);
-    // 수집을 끄거나 고지를 보면 카나리에 참여할 수 있는지가 달라진다
-    await client.invalidateQueries({ queryKey: rsiKeys.canary });
+    // 수집을 끄거나 고지를 보면 카나리에 참여할 수 있는지가 달라진다. 다시 읽기를 기다리지 않는다 — 읽기가 멎으면 저장을 마친 창도 닫히지 않는다
+    void client.invalidateQueries({ queryKey: rsiKeys.canary });
   };
   return { data, save };
 }
@@ -76,7 +76,7 @@ export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () =>
   const t = useTranslations("rsiNotice");
   const settings = useTranslations("settings");
   const format = useFormatter();
-  const errorText = useErrorText();
+  const errorText = useRequestErrorText();
   const isAdmin = useAppStore((s) => s.auth.currentUser?.role) === "admin";
   const { data, save } = useRsiCollection();
   const [full, setFull] = useState(startFull);
@@ -106,16 +106,16 @@ export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () =>
       if (turnOff) {
         const off = await RsiCollectionApi.set(false);
         latest = off;
-        await save(off);
+        save(off);
         notify({ tone: "success", message: settings("rsiCollection.turnedOff", { count: format.number(off.deleted ?? 0) }) });
       }
-      await save(await RsiCollectionApi.markNoticeSeen());
+      save(await RsiCollectionApi.markNoticeSeen());
       onClose();
     } catch (e) {
       const code = rsiRefusalCode(e);
       if (code === "notice_off") {
         // 읽는 사이에 관리자가 고지를 껐다 — 적을 것이 없으니 닫는다
-        await save({ ...latest, notice_enabled: false, notice_due: false });
+        save({ ...latest, notice_enabled: false, notice_due: false });
         onClose();
         return;
       }
@@ -124,7 +124,7 @@ export function RsiNoticeDialog({ onClose, startFull = false }: { onClose: () =>
     }
   };
 
-  /** 보내는 동안에는 닫지 않는다 — 실패하면 그 까닭을 볼 창이 없어진다 */
+  /** 보내는 동안에는 닫지 않는다 — 실패하면 그 까닭을 볼 창이 없어진다. 답이 없으면 요청이 끊기며 풀린다 */
   const dismiss = () => { if (!saving) onClose(); };
 
   return (

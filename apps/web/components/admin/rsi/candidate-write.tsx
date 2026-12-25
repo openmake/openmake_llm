@@ -78,7 +78,7 @@ function WriteForm({ options, criticModel, stopped, draft, onDraft }: { options:
   const written = { text: draft.text.trim(), boundary: draft.boundary.trim(), rationale: draft.rationale.trim() };
   const ready = scopeId !== "" && (kind.kind !== TOOL_GUIDE || target !== "") && Object.values(written).every((v) => v.length >= options.min_chars);
   // 보내는 동안 칸을 끄지 않고 바꾼 것만 받지 않는다 — 초점이 있던 칸이나 단추를 끄면 초점이 문서 맨 앞으로 떨어진다.
-  // 글 칸은 읽기 전용이고, 고르는 칸은 읽기 전용이 없어 꺼진 것으로 알리기만 한다
+  // 글 칸은 읽기 전용이다. 고르는 칸은 읽기 전용이 없어 끈다 — 켜 두면 고른 값이 말없이 되돌아간다. 보내기는 단추나 글 칸에서 시작하므로 그때 초점은 고르는 칸에 없다
   const change = (next: Partial<Draft>) => { if (busy) return; onDraft({ ...draft, ...next }); setError(null); };
   const set = (key: keyof Draft) => (e: { target: { value: string } }) => change({ [key]: e.target.value });
 
@@ -100,7 +100,7 @@ function WriteForm({ options, criticModel, stopped, draft, onDraft }: { options:
     }
   };
 
-  const held = { "aria-disabled": busy || undefined };
+  const held = { disabled: busy };
   const minimumId = useId();
   const minimum = t("write.minimum", { min: int(options.min_chars) });
   return (

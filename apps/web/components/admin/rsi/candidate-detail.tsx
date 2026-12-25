@@ -53,18 +53,24 @@ function Split({ children, aside }: { children: ReactNode; aside: ReactNode }) {
   );
 }
 
+/** 초점이 있던 것이 사라지거나 꺼졌는가 — 처음부터 초점이 없었으면(body) 아니다 */
+const lost = (at: Element): boolean => !at.isConnected || at.matches(":disabled");
+
 /**
- * 상세의 제목 — 초점이 있던 것이 사라지면 대신 받는다. 상세를 열면 누른 링크가, 결정을 마치면(`state` 가 바뀌면) 누른 단추가 사라진다.
- * 뒤에서 상태가 바뀐 것만으로는 옮기지 않는다: 초점 없이 읽던 낭독기의 자리가 제목으로 끌려간다.
+ * 상세의 제목 — 초점이 있던 것이 사라지거나 꺼지면 대신 받는다. 상세를 열면 누른 링크가, 결정을 마치거나 막히면 누른 단추가 그렇게 된다.
+ * 초점 없이 읽던 화면에서는 옮기지 않는다: 낭독기의 자리가 제목으로 끌려간다.
  * 사라지기 직전의 초점은 getSnapshotBeforeUpdate 로만 읽을 수 있어 클래스다(focus·blur 는 창이 뒤에 있으면 오지 않는다).
  */
-class Heading extends Component<{ state: string; children: ReactNode }> {
+class Heading extends Component<{ children: ReactNode }> {
   private readonly self = createRef<HTMLHeadingElement>();
-  private take() { this.self.current?.focus({ preventScroll: true }); }
-  componentDidMount() { if (!document.activeElement || document.activeElement === document.body) this.take(); }
+  private readonly take = () => { this.self.current?.focus({ preventScroll: true }); };
+  /** 창이 닫히면 창이 누른 단추로 초점을 돌려준다 — 그 단추도 그사이 사라졌거나 꺼졌을 때만 받는다 */
+  private readonly takeIfNowhere = () => { const now = document.activeElement; if (!now || now === document.body || lost(now)) this.take(); };
+  componentDidMount() { this.takeIfNowhere(); }
   getSnapshotBeforeUpdate(): Element | null { return document.activeElement; }
-  componentDidUpdate(before: { state: string }, _: unknown, at: Element | null) {
-    if (before.state !== this.props.state && at && (!at.isConnected || at.matches(":disabled"))) this.take();
+  componentDidUpdate(_: unknown, __: unknown, at: Element | null) {
+    if (!at || !lost(at)) return;
+    if (at.closest('[role="dialog"]')) setTimeout(this.takeIfNowhere, 0); else this.take();
   }
   render() { return <h2 ref={this.self} tabIndex={-1} className="text-lg font-semibold leading-snug text-fg">{this.props.children}</h2>; }
 }
@@ -85,7 +91,7 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
   return (
     <>
       <header>
-        <Heading state={`${c.status} ${promotion?.step} ${promotion?.paused_at}`}><UntrustedText text={c.hypothesis} /></Heading>
+        <Heading><UntrustedText text={c.hypothesis} /></Heading>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
           <CandidateStatusBadge status={c.status} /> <PausedBadge at={promotion?.paused_at} /> <OriginBadge origin={c.origin} /> <span>{label("kinds", c.kind)} · {label("surfaces", c.surface)} · #{c.id}</span>
         </div>

@@ -412,7 +412,7 @@ function FilterChip({ label, count, active, onClick }: { label: string; count: n
     <button onClick={onClick}
       className={cn(
         "inline-flex items-center gap-1.5 rounded-pill border px-3 py-1 text-xs font-medium transition",
-        active ? "border-accent bg-accent-soft text-accent" : "border-border bg-surface text-fg-2 hover:bg-surface-2",
+        active ? "border-accent! bg-accent-soft text-accent" : "border-border bg-surface text-fg-2 hover:bg-surface-2",
       )}>
       {label}
       <span className={cn("font-mono", active ? "text-accent" : "text-faint")}>{count}</span>
