@@ -197,13 +197,15 @@ test('지표: 승격률·거부 사유·평가 비용·승인 소요·만료를 
   } finally { await v.cleanup(); }
 });
 
-test('지표: 고지를 확인한 사용자 수를 켜져 있는 계정의 수와 함께 보인다 — 주지 않는 서버면 줄이 없다', async () => {
-  for (const notice of [{ seen: 3, total_active: 1200 }, undefined]) {
+test('지표: 고지를 확인한 사용자와 그중 신호 수집을 켜 둔 사용자의 수를 보인다 — 주지 않는 서버면 줄이 없다', async () => {
+  for (const notice of [{ seen: 1100, collecting: 0, total_active: 1200 }, { seen: 1100, total_active: 1200 }, undefined]) {
     const v = await mount(frame(<MetricsView />), routes({ [METRICS]: () => ok({ ...metrics(), notice }) }));
     try {
       await v.until(() => v.text().includes(t.metrics.finishedTasks), '지표');
-      assert.equal(v.text().includes(`${t.metrics.noticeSeen}3 / 1,200명`), notice !== undefined);
+      assert.equal(v.text().includes(`${t.metrics.noticeSeen}1,100 / 1,200명`), notice !== undefined);
       assert.equal(v.text().includes(t.metrics.noticeSeen), notice !== undefined);
+      assert.equal(v.text().includes(`${t.metrics.noticeCollecting}0 / 1,100명`), notice?.collecting === 0);
+      assert.equal(v.text().includes(t.metrics.noticeCollecting), notice?.collecting === 0);
     } finally { await v.cleanup(); }
   }
 });
