@@ -43,6 +43,7 @@ import { refreshModelSetupDependents } from "@/lib/model-setup-queries";
 import { RoleModelFallbackRow } from "./role-model-fallback-row";
 import { parseEmbedStatus } from "./embed-status";
 import { EmbedStatusLine } from "./embed-status-line";
+import { fitsSlot, isKindMismatch } from "./slot-model-kind";
 
 /**
  * 모델 배정 — 역할별(ModelRole)·기능별(Capability) 배정을 합친 **단일 슬롯 배정** 화면.
@@ -146,7 +147,7 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
       // 저장은 끝났다 — 다시 읽기가 실패해도 저장 자체는 성공이다
       setSavedAt((prev) => ({ ...prev, [slot.id]: new Date().toLocaleTimeString(bcp47) }));
     } catch (e) {
-      const message = errorText(e, t("saveFailed"));
+      const message = isKindMismatch(e) ? t("kindMismatch") : errorText(e, t("saveFailed"));
       setSlotErrors((prev) => ({ ...prev, [slot.id]: message }));
     } finally {
       setPending((p) => omitKey(p, slot.id));
@@ -206,7 +207,7 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
                       key={slot.id}
                       scope={scope}
                       slot={slot}
-                      models={slot.kind === "modality" ? modalityModels : textModels}
+                      models={(slot.kind === "modality" ? modalityModels : textModels).filter((m) => fitsSlot(slot, m.kind))}
                       assigned={assignments.get(slot.id)?.fullId ?? DEFAULT_VALUE}
                       eff={effective.get(slot.id)}
                       draft={draftFor(slot.id)}
