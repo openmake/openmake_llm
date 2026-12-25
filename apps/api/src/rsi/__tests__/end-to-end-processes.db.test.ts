@@ -4,6 +4,7 @@
  *
  * it.failing 은 지금 끊겨 있는 곳이다 — 고치면 그 시험이 실패로 알려 주니 it 으로 바꾼다.
  */
+import { bootOrExplain, bootStage, BOOT_HOOK_TIMEOUT_MS } from './helpers/end-to-end-boot';
 import { createLab, FAILS, GUIDANCE, HARMED, INTERNAL, labEnv, MODELS, ok, scriptedReply, TASK_RULE, TTL_DAYS, until, type User } from './helpers/end-to-end-lab';
 import { startOtherProcess, type OtherProcess } from './helpers/end-to-end-process';
 import { FakeModel, JOBS, startE2eServer, systemOf, type E2eServer } from './helpers/end-to-end-server';
@@ -30,15 +31,16 @@ const HOURS_PER_DAY = 24;
     let admin: User, approver: User, ann: User, ben: User;
     const candidate = { chat: '', task: '' };
 
-    beforeAll(async () => {
+    beforeAll(() => bootOrExplain(CONN!, async () => {
         server = await startE2eServer({ testDatabaseUrl: CONN!, database: `rsi_e2e_processes_${process.pid}_test`, env: labEnv(await model.start()) });
         [admin, approver, ann, ben] = [
             await server.createUser('e2e-admin', 'admin'), await server.createUser('e2e-approver', 'admin'), await server.createUser('e2e-ann', 'user'), await server.createUser('e2e-ben', 'user'),
         ];
         // 다른 프로세스는 뜰 때 설정을 DB 에서 읽는다
+        bootStage('플래그 켜기');
         await here.setFlags(true);
         other = await startOtherProcess();
-    }, 180_000);
+    }), BOOT_HOOK_TIMEOUT_MS);
 
     afterAll(async () => {
         await other?.stop();

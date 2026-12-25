@@ -34,6 +34,7 @@ const TYPES = {
   detail: "Full<Omit<Api.RsiCandidateDetail, 'actions'>> & Pick<Api.RsiCandidateDetail, 'actions'>",
   metrics: 'Full<Api.RsiMetrics>',
   observed: 'Full<Api.RsiObserved>',
+  events: 'Full<Api.RsiEvents>',
   canary: 'Full<Api.RsiCanaryOptIn>',
   participants: 'Full<Api.RsiParticipants>',
   // `deleted` 는 바꿨을 때만 온다

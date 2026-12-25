@@ -9,6 +9,7 @@ import { CANDIDATE_KINDS, CANDIDATE_STATUSES } from '../../rsi/candidate-types';
 import { BLOCKED_BY } from '../../rsi/conflict';
 import { EVIDENCE_SURFACES } from '../../rsi/evidence-types';
 import { GATE_CONDITIONS } from '../../rsi/gate';
+import { RSI_EVENT_KINDS } from '../../rsi/events';
 import { LINEAGE_KINDS, LINEAGE_NODES } from '../../rsi/lineage';
 import { nextStep, stepName, type PromotionStep } from '../../rsi/promotion';
 import { SUGGESTION_KINDS, SUGGESTION_REASONS, SUGGESTION_STATUSES } from '../../rsi/sleep-rules';
@@ -21,6 +22,7 @@ it('값 목록과 상한은 코드의 것과 같다', () => {
         kinds: [...CANDIDATE_KINDS], surfaces: [...EVIDENCE_SURFACES], statuses: [...CANDIDATE_STATUSES], steps: [...steps, 'demoted'], conditions: [...GATE_CONDITIONS],
         rejectionStages: [...REJECTION_STAGES], canaryViolations: ['safety_event', 'success_drop', 'denial_rise', 'tokens_rise'] satisfies CanaryViolation[],
         lineageNodes: [...LINEAGE_NODES], lineageKinds: [...LINEAGE_KINDS], blockedBy: [...BLOCKED_BY],
+        eventKinds: [...RSI_EVENT_KINDS],
         suggestionKinds: [...SUGGESTION_KINDS], suggestionStatuses: [...SUGGESTION_STATUSES], suggestionReasons: [...SUGGESTION_REASONS],
         listMax: RSI_ADMIN_LIST_MAX, reasonMaxChars: RSI_REASON_MAX_CHARS, metricsMaxDays: RSI_REVIEW.METRICS_MAX_DAYS,
     });

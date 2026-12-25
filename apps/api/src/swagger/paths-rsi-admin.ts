@@ -28,6 +28,7 @@ export const SWAGGER_RSI_ADMIN = {
     suggestionStatuses: ['open', 'accepted', 'dismissed'],
     suggestionReasons: ['duplicate', 'crowded', 'conflict', 'superseded', 'paused', 'unused', 'proposal_failed', 'guidance_failed', 'widespread_error'],
     promotionEvents: ['paused', 'resumed'],
+    eventKinds: ['demoted', 'paused', 'held', 'expired', 'evidence_lost'],
     listMax: 200,
     reasonMaxChars: 500,
     metricsMaxDays: 365,
@@ -183,6 +184,17 @@ const config = object({
     canary_limits: object({ success_drop: number, denial_rise: number, tokens_rise: number, min_samples: count, min_standard_errors: number, safety_demote_users: count }, '카나리 감시의 기준'),
     proposal_limits: object({ max_per_cycle: count, max_pending: count }), allows_single_org_evidence: flag,
     code_agent_surface: described(flag, '코드 에이전트의 지침을 만들고 내려 주는가(RSI_CODE_AGENT_SURFACE_ENABLED) — false 면 그 표면은 증거만 모은다'),
+    same_model_critic: described(flag, "제안('agent')과 비평('judge')이 같은 모델로 풀려, 사이클을 켜도 돌지 않는 배정인가 — 꺼져 있어도 답한다"),
+});
+
+const events = object({
+    events: described(list(object({
+        candidate_id: text, kind: described(oneOf(V.eventKinds), 'demoted 는 카나리 감시가, expired 는 만료 정리가, evidence_lost 는 근거가 모두 지워져 내린 것. held 는 만료일을 한 번 미룬 것'),
+        at: time, step: described(orNull(step), '그 일이 있기 직전의 단계'), reasons: reasonCodes,
+    })), '새것부터. 최대 20건'),
+    expiring: described(list(object({ candidate_id: text, step, expires_at: time })), '다시 재지 않으면 만료일에 내려갈 지침 — `since` 뒤에 가까워진 것만'),
+    unread: described(count, '확인하지 않은 수 — 목록이 잘려도 모두 센 것이다'),
+    seen_through: described(orNull(time), '실은 것 가운데 가장 나중의 때. 확인했으면 이것을 다음 `since` 로 보낸다'),
 });
 
 const query = (name: string, schema: Schema, description: string) => ({ name, in: 'query', required: false, schema, description });
@@ -215,6 +227,12 @@ const base = '/api/admin/rsi';
 
 export const rsiAdminPaths = {
     [`${base}/config`]: { get: operation('RSI 설정 보기', config, { description: '지금 적용 중인 플래그·예산·만료·카나리 단계. 읽기 전용이다.' }) },
+    [`${base}/events`]: {
+        get: operation('확인하지 않은 일', events, {
+            description: '사람이 하지 않은 일 — 자동 강등·멈춤·만료일을 미룸·근거를 잃어 내려감 — 과 만료가 가까운 지침. 감사 기록에서 읽는다.',
+            parameters: [query('since', time, '앞선 응답의 `seen_through`. 없으면 최근 30일')], errors: { '400': failureResponse('질의가 틀림') },
+        }),
+    },
     [`${base}/candidates`]: {
         get: operation('후보 큐', object({ counts: object(Object.fromEntries(V.statuses.map((s) => [s, count]))), candidates: list(object(queueFields)) }), {
             description: '승인 대기 → 평가 전·중 → 승인됨 → 끝남 순서, 같은 묶음에서는 새 것부터. `counts` 는 `status` 로 거르기 전의 수다.',

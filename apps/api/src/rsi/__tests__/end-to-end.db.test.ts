@@ -6,6 +6,7 @@
  *
  * 단계는 앞 단계의 결과를 그대로 받아 이어지므로 순서대로 돈다. 새로 끊긴 곳을 찾으면 it.failing 으로 적어 둔다 — 고치면 그 시험이 실패로 알려 주니 it 으로 바꾼다.
  */
+import { bootOrExplain, BOOT_HOOK_TIMEOUT_MS } from './helpers/end-to-end-boot';
 import { CHAT_RULE, createLab, FAILS, GUIDANCE, HARMED, HELD, INTERNAL, labEnv, LATER_RULE, MODELS, ok, PLAIN, scriptedReply, TASK_RULE, TTL_DAYS, until, type Hold, type User } from './helpers/end-to-end-lab';
 import { FakeModel, JOBS, startE2eServer, systemOf, type E2eServer } from './helpers/end-to-end-server';
 
@@ -31,13 +32,13 @@ const SETTLE_MS = 300;
     /** 재는 동안의 후보 상태 — 탐색을 마쳤을 때와 봉인까지 마쳤을 때 */
     const measuredAs: string[][] = [];
 
-    beforeAll(async () => {
+    beforeAll(() => bootOrExplain(CONN!, async () => {
         server = await startE2eServer({ testDatabaseUrl: CONN!, database: `rsi_e2e_${process.pid}_test`, env: labEnv(await model.start()) });
         [admin, approver, ann, ben, cat] = [
             await server.createUser('e2e-admin', 'admin'), await server.createUser('e2e-approver', 'admin'), await server.createUser('e2e-ann', 'user'), await server.createUser('e2e-ben', 'user'),
             await server.createUser('e2e-cat', 'user'),
         ];
-    }, 180_000);
+    }), BOOT_HOOK_TIMEOUT_MS);
 
     afterAll(async () => {
         await server?.stop();
@@ -169,6 +170,7 @@ const SETTLE_MS = 300;
             await until(async () => { await round(); return (await detail(id)).promotion; }, (p) => p.paused_at !== null, '일시 중지');
             expect((await detail(id)).promotion).toMatchObject({ step: 'canary:opt_in', observed: { safety_events: 1, safety_users: 1, violations: ['safety_event'] } });
             expect((await get('/api/admin/rsi/metrics')).canary.paused).toBe(1);
+            expect((await get('/api/admin/rsi/events')).events[0]).toMatchObject({ candidate_id: id, kind: 'paused', step: 'canary:opt_in', reasons: ['safety_event'] });
             expect(await guided(ann)).toEqual(left);
             expect((await decide(id, 'advance', { to: 'canary:all' })).status).toBe(409);
 
@@ -259,6 +261,10 @@ const SETTLE_MS = 300;
         expect(after.promotion.observed).toMatchObject({ state: 'breached', samples: SAMPLES, success_rate: 0.5, disliked: 3, liked: 0, violations: ['success_drop'] });
         expect(after.rejection).toMatchObject({ stage: 'canary', reasons: ['success_drop'] });
         expect((await get('/api/admin/rsi/metrics')).canary.demotions[0]).toMatchObject({ candidate_id: candidate.chat, from: 'canary:all', by: 'system:canary' });
+        // 관리자 화면의 띠 — 확인한 것은 다시 나오지 않는다
+        const unseen = await get('/api/admin/rsi/events');
+        expect(unseen.events[0]).toMatchObject({ candidate_id: candidate.chat, kind: 'demoted', step: 'canary:all', reasons: ['success_drop'] });
+        expect(await get(`/api/admin/rsi/events?since=${unseen.seen_through}`)).toMatchObject({ events: [], unread: 0 });
         expect(await guided(ben)).toEqual([false, false]);
     }, 120_000);
 
@@ -294,12 +300,15 @@ const SETTLE_MS = 300;
         expect(await expiry()).toBe(first);
         expect((await get('/api/admin/rsi/metrics')).expiry.expiring.map((e: { candidate_id: string; reevaluated: boolean }) => [e.candidate_id, e.reevaluated]))
             .toEqual([[candidate.task, true], [candidate.later, false]]);
+        // 관리자 화면의 띠는 손을 대야 하는 것만 알린다
+        expect((await get('/api/admin/rsi/events')).expiring.map((e: { candidate_id: string }) => e.candidate_id)).toEqual([candidate.later]);
 
         await server.setClock((TTL_DAYS + 1) * HOURS_PER_DAY);
         await round();
         expect(await expiry()).toBeGreaterThan(first);
         expect((await detail(candidate.task)).candidate.status).toBe('active');
         expect((await detail(candidate.later)).candidate.status).toBe('expired');
+        expect((await get('/api/admin/rsi/events')).events[0]).toMatchObject({ candidate_id: candidate.later, kind: 'expired', reasons: ['not_reevaluated'] });
         const { prompt } = await task(admin);
         expect([prompt.includes(TASK_RULE), prompt.includes(LATER_RULE)]).toEqual([true, false]);
 

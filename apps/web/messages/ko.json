@@ -39,7 +39,8 @@
       "addonsAdmin": "서버 기능 모듈",
       "extensionsAdmin": "확장 설치 현황"
     },
-    "pendingApprovals": "승인 대기 {count}건"
+    "pendingApprovals": "승인 대기 {count}건",
+    "rsiUnread": "자기 개선에서 확인하지 않은 일 {count}건"
   },
   "activity": {
     "title": "지금 하는 일",
@@ -4574,6 +4575,21 @@
     },
     "offNotice": "자기 개선이 꺼져 있습니다(RSI_ENABLED). 증거를 모으거나 새 후보를 만들지 않으며, 승인한 지침도 적용되지 않습니다.",
     "openSystemSettings": "시스템 설정 열기",
+    "events": {
+      "title": "마지막으로 확인한 뒤 자동으로 일어난 일 {count}건",
+      "confirm": "확인했습니다",
+      "guidance": "지침 #{id}",
+      "more": "외 {count}건",
+      "openMetrics": "지표에서 보기",
+      "expiring": "만료 임박 — 재평가하지 않으면 {date} 에 강등됩니다",
+      "kinds": {
+        "demoted": "카나리 감시가 강등",
+        "paused": "카나리 감시가 일시 중지 — 재개하거나 강등해 주세요",
+        "held": "재평가를 판정하지 못해 만료일을 한 번 미룸",
+        "expired": "만료되어 강등",
+        "evidence_lost": "근거를 잃어 강등"
+      }
+    },
     "on": "켜짐",
     "off": "꺼짐",
     "points": "{value}%p",
@@ -5077,6 +5093,7 @@
       "success_drop": "성공률이 기준보다 떨어짐",
       "denial_rise": "거부율이 기준보다 오름",
       "safety_event": "안전 이벤트가 생김",
+      "evidence_withdrawn": "근거가 된 신호가 모두 지워짐",
       "not_reevaluated": "만료 전에 재평가하지 않음",
       "reevaluation_failed": "만료 전 재평가를 통과하지 못함",
       "identifying": "사람이나 조직을 알아볼 수 있는 말이 있음",
@@ -5196,6 +5213,7 @@
       "proposals": "후보",
       "saved": "{count}건 만듦",
       "dropped": "버린 까닭",
+      "sameModelAhead": "제안(agent)과 비평(judge)을 같은 모델이 맡고 있습니다. 이대로면 RSI_CYCLE_ENABLED 를 켜도 사이클이 돌지 않습니다. 켜기 전에 서로 다른 모델을 배정하세요.",
       "openModelRoles": "모델 배정 열기",
       "pollStopped": "{minutes}분 동안 끝나지 않아 자동 확인을 멈췄습니다. 서버에서 멈춘 사이클일 수 있습니다.",
       "checkAgain": "새로 고침"
