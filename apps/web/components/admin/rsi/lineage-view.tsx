@@ -30,7 +30,7 @@ function Level({ first = false, current = false, children }: { first?: boolean; 
   return (
     <li>
       {!first && <ArrowDown className="mx-auto my-1 h-3.5 w-3.5 text-muted" aria-hidden />}
-      <div className={cn("rounded-md border px-3 py-2", current ? "border-accent bg-accent-soft" : "border-border")}>{children}</div>
+      <div className={cn("rounded-md border px-3 py-2", current ? "border-accent" : "border-border")}>{children}</div>
     </li>
   );
 }

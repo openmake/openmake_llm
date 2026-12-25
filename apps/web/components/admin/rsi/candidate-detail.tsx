@@ -5,7 +5,7 @@
  * 결정·게이트 여섯 조건·범위·만료일을 둔다. 승인한 뒤에는 넓힐지 내릴지를 가르는 적용 기록(관측·단계 변경)과 결정이 맨 위로 온다.
  * 글은 모두 `UntrustedText` 로 그린다.
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
@@ -64,12 +64,18 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
     setAsking(null);
     setConflict(t("actions.changed"));
   }
+  const heading = useRef<HTMLHeadingElement>(null);
+  // 목록의 링크를 누르거나 결정을 마치면 초점이 있던 것이 사라진다 — 그때만 제목으로 옮긴다. 창이나 다른 칸에 있는 초점은 건드리지 않는다
+  useEffect(() => {
+    const at = document.activeElement;
+    if (!at || at === document.body || at.matches(":disabled")) heading.current?.focus({ preventScroll: true });
+  }, [c.status, promotion?.step, promotion?.paused_at]);
   const remeasured = successorsOf(c.id, detail.lineage?.edges ?? []).find((e) => e.kind === "remeasured");
   const actions = <CandidateActions detail={detail} next={remeasured?.to.id ?? null} asking={asking} onAsk={setAsking} conflict={conflict} onConflict={setConflict} />;
   return (
     <>
       <header>
-        <h2 className="text-lg font-semibold leading-snug text-fg"><UntrustedText text={c.hypothesis} /></h2>
+        <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold leading-snug text-fg"><UntrustedText text={c.hypothesis} /></h2>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
           <CandidateStatusBadge status={c.status} /> <PausedBadge at={promotion?.paused_at} /> <OriginBadge origin={c.origin} /> <span>{label("kinds", c.kind)} · {label("surfaces", c.surface)} · #{c.id}</span>
         </div>
