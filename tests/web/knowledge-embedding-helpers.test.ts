@@ -68,7 +68,7 @@ test('막힌 까닭 — 만들기는 내 배정, 올리기는 색인이 있으�
   const pinned = Object.fromEntries(STATUSES.map((status) => [status, uploadBlock({ index, status }, caps('EMBEDDING_UNASSIGNED'))]));
   assert.deepEqual(pinned, {
     ready: null, unpinned: null, unassigned: null, reindexing: null,
-    key_missing: 'EMBEDDING_KEY_MISSING', key_rejected: 'EMBEDDING_KEY_REJECTED',
+    key_missing: 'EMBEDDING_KEY_MISSING', key_rejected: 'EMBEDDING_KEY_REJECTED', provider_unavailable: 'EMBEDDING_PROVIDER_UNAVAILABLE',
   });
   assert.equal(uploadBlock({ index: null, status: 'unpinned' }, caps('EMBEDDING_KEY_REJECTED')), 'EMBEDDING_KEY_REJECTED');
   assert.equal(uploadBlock({ index: null, status: 'unpinned' }, caps()), null);

@@ -189,6 +189,12 @@ test('상세 — 색인이 정해진 프로젝트는 내 배정이 없어도 막
       for (const b of buttons(v, k.upload.add)) assert.ok(explained(v, b, 'upload'));
     });
   }
+  // 키가 아닌 까닭은 설정에서 고칠 수 없다 — 링크 없이 까닭만 보인다
+  await using(detail({ index: INDEX, status: 'provider_unavailable' }, caps()), async (v) => {
+    await v.until(() => !!notice(v, 'upload'), 'provider_unavailable');
+    assert.ok(notice(v, 'upload')!.textContent!.includes(k.blocked.EMBEDDING_PROVIDER_UNAVAILABLE) && !notice(v, 'upload')!.querySelector('a'));
+    for (const b of buttons(v, k.upload.add)) assert.ok(explained(v, b, 'upload'));
+  });
 });
 
 test('상세 — 화면을 연 뒤에 막히면 올리기가 거절된 다음 까닭을 보이고 단추를 막는다', async () => {

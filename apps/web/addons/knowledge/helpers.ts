@@ -122,6 +122,7 @@ export function embeddingBlock(caps: Pick<KnowledgeCapabilities, "blockedReasons
 const INDEX_BLOCKS: Partial<Record<KnowledgeEmbeddingStatus, string>> = {
   key_missing: "EMBEDDING_KEY_MISSING",
   key_rejected: "EMBEDDING_KEY_REJECTED",
+  provider_unavailable: "EMBEDDING_PROVIDER_UNAVAILABLE",
 };
 
 /**

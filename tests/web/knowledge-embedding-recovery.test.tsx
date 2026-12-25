@@ -15,6 +15,7 @@ import { SpaceDetail } from '../../apps/web/addons/knowledge/pages/space-detail'
 import { SpaceListView } from '../../apps/web/addons/knowledge/pages/space-list';
 import { ModelAssignmentsSection } from '../../apps/web/components/settings/model-assignments-section';
 import { ProviderKeysSection } from '../../apps/web/components/settings/provider-keys-section';
+import { useAppStore } from '../../apps/web/lib/store';
 
 const k = ko.knowledge;
 const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
@@ -141,6 +142,26 @@ test('창으로 돌아오면 막혀 있을 때만 다시 읽어 푼다', async (
     await v.settle(20);
     assert.equal(capsReads(v), before, '쓸 수 있을 때는 돌아올 때마다 묻지 않는다');
   });
+});
+
+test('로그인 확인이 끝난 뒤에 묻고, 사람이 바뀌면 앞사람의 막힘을 보이지 않는다', async () => {
+  const signIn = (id: string) => act(async () => { useAppStore.getState().setAuth({ currentUser: { id, email: 'name@example.com', name: id, role: 'user' }, isGuestMode: false } as never); });
+  let answer: () => Response | Promise<Response> = () => caps('EMBEDDING_UNASSIGNED');
+  try {
+    await using(<SpaceListView />, { 'GET /api/knowledge/capabilities': () => answer() }, async (v) => {
+      await act(async () => { useAppStore.setState({ authResolved: false }); });
+      const before = capsReads(v);
+      await act(async () => { v.window.document.dispatchEvent(new v.window.Event('visibilitychange', { bubbles: true })); });
+      await v.settle(20);
+      assert.equal(capsReads(v), before, '누구인지 모르는 동안에는 묻지 않는다');
+      await signIn('u1');
+      await v.until(() => capsReads(v) === before + 1 && notices(v).length === 1, 'u1 의 막힘');
+      answer = () => new Promise<Response>(() => {});
+      await signIn('u2');
+      await v.until(() => capsReads(v) === before + 2, 'u2 로 다시 묻기');
+      assert.deepEqual(actions(v), []);
+    });
+  } finally { useAppStore.setState({ auth: { currentUser: null, isGuestMode: true } }); }
 });
 
 /** 고친 뒤 돌아간 화면 — 새 답이 오기 전에 옛 "막힘" 을 보이지 않는다 */
