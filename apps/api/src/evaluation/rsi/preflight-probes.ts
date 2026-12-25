@@ -131,6 +131,15 @@ export function createPreflightProbes({ candidate, plan, running }: PreflightCon
             const { UserRepository } = await import('../../data/repositories/user-repository');
             return (await new UserRepository(await db()).getUserById(o.userId)) !== undefined;
         },
+        accountProblem: async () => {
+            const pool = await db();
+            const [{ UserRepository }, { AgentTaskHistoryRepository }, { effectiveMemoryLearning }] = await Promise.all([
+                import('../../data/repositories/user-repository'), import('../../data/repositories/agent-task-history-repository'), import('../../services/chat-service/memory-policy'),
+            ]);
+            if (effectiveMemoryLearning((await new UserRepository(pool).getPreferences(o.userId)).memoryLearning)) return '계정의 장기 기억이 켜져 있다 — 기억이 프롬프트에 실려 팔마다 달라질 수 있다. 평가 전용 계정에서 끈다';
+            const past = await new AgentTaskHistoryRepository(pool).getLessonCandidates(o.userId, 1, { skipScheduled: false, skipFailureClasses: [] });
+            return past.length ? '평가 말고도 작업을 한 계정이다 — 지난 작업의 교훈이 프롬프트에 실린다. 평가 전용 계정을 따로 준다' : null;
+        },
         sandboxProblem: async () => {
             const { enabled, dockerPath, image } = getTaskSandboxConfig();
             if (!enabled) return 'TASK_SANDBOX_ENABLED 가 true 가 아니다 — 에이전트 작업이 도구를 쓰지 못한다';

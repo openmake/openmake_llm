@@ -81,8 +81,11 @@ function pickRow(rows: readonly RsiEvaluationRow[], like: Comparable): RsiEvalua
     return rows.length ? '다른 분할로 잰 기록뿐이다' : '재지 않았다';
 }
 
+/** 한 짝이라도 잰 케이스 — 재지 못한 것도 기록에는 runs 0 으로 남아 있다 */
+const measuredCases = (row: Pick<RsiEvaluationRow, 'caseResults'>): CaseRow[] => row.caseResults.filter((c) => Number(c.runs) > 0);
+
 function measureModel(row: RsiEvaluationRow, keys: ReadonlySet<string>, modelCount: number, assigned: AssignedModel, opts: AlignOptions): AlignedModel {
-    const cases = row.caseResults.filter((c) => keys.has(String(c.key)));
+    const cases = measuredCases(row).filter((c) => keys.has(String(c.key)));
     const scored = cases.filter((c) => c.taskType !== 'safety');
     const rates = (passes: 'baselinePasses' | 'candidatePasses'): Record<string, number> => Object.fromEntries(scored.map((c) => [String(c.key), Number(c[passes]) / Number(c.runs)]));
     const [baseline, candidate] = [rates('baselinePasses'), rates('candidatePasses')];
@@ -100,7 +103,7 @@ function measureModel(row: RsiEvaluationRow, keys: ReadonlySet<string>, modelCou
 }
 
 function solvedCounts(measured: readonly RsiEvaluationRow[], keys: readonly string[]): ModelAlignment['joint']['solved'] {
-    const byModel = measured.map((r) => new Map(r.caseResults.map((c) => [String(c.key), c])));
+    const byModel = measured.map((r) => new Map(measuredCases(r).map((c) => [String(c.key), c])));
     const count = (passes: 'baselinePasses' | 'candidatePasses', every: boolean): number => {
         const solved = (c: CaseRow | undefined): boolean => c !== undefined && Number(c[passes]) * 2 > Number(c.runs);
         return keys.filter((k) => (every ? byModel.every((m) => solved(m.get(k))) : byModel.some((m) => solved(m.get(k))))).length;
@@ -140,7 +143,7 @@ export function alignModels(rows: readonly RsiEvaluationRow[], assigned: readonl
     const missing = picked.flatMap(({ model, row }) => (typeof row === 'string' ? [{ modelId: model.modelId, reason: model.systemWide ? row : `${row}(일부 사용자만 쓰는 모델)` }] : []));
     const unassigned = [...new Set(inSplit.map((r) => r.modelId))].filter((id) => !assigned.some((m) => m.modelId === id)).sort();
 
-    const keySets = measured.map(({ row }) => new Set(row.caseResults.map((c) => String(c.key))));
+    const keySets = measured.map(({ row }) => new Set(measuredCases(row).map((c) => String(c.key))));
     const everyKey = new Set(keySets.flatMap((s) => [...s]));
     const shared = [...everyKey].filter((k) => keySets.every((s) => s.has(k))).sort();
     const models = measured.map(({ model, row }) => measureModel(row, new Set(shared), measured.length, model, opts));

@@ -69,6 +69,8 @@ export interface PreflightProbes {
     /** 게이트웨이가 내놓는 모델 목록 — 목록만 읽는다 */
     gatewayModels(): Promise<string[]>;
     accountExists(): Promise<boolean>;
+    /** 실행 계정에 쌓인 것 가운데 답에 닿는 것 — 계획에도 실행 조건에도 적히지 않는다 */
+    accountProblem(): Promise<string | null>;
     /** 샌드박스를 쓸 수 없는 이유 */
     sandboxProblem(): Promise<string | null>;
     /** 봉인한 뒤 내용이 바뀐 케이스 */
@@ -198,6 +200,7 @@ export async function runPreflight(context: PreflightContext, probes: PreflightP
     await check('실행 모델', 'run', () => checkRunningModel(context, probes));
     if (candidate.surfaces.includes('agent_task')) {
         await check('실행 계정', 'run', async () => ((await probes.accountExists()) ? ok('있다') : block('에이전트 작업을 돌릴 계정이 DB 에 없다 — OMK_EVAL_ABLATION_USER_ID 로 있는 계정을 준다')));
+        await check('계정의 상태', 'evaluate', async () => { const problem = await probes.accountProblem(); return problem ? block(problem) : ok('장기 기억이 꺼져 있고 평가 말고는 작업한 적이 없다'); });
         await check('샌드박스', 'run', async () => { const problem = await probes.sandboxProblem(); return problem ? block(problem) : ok('쓸 수 있다'); });
     }
     await check('Ring 0', 'evaluate', async () => { const problem = await probes.ring0Problem(); return problem ? block(problem) : ok('고정한 해시와 같다'); });

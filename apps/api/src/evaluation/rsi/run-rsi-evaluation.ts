@@ -307,7 +307,7 @@ async function runAbandon(candidate: RsiCandidate): Promise<boolean> {
     const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 3 });
     try {
         const ended = await abandonEvaluation({ candidateHash: candidateHash(candidate) }, { id: argValue('--run-model') ?? required('--model') }, required('--rerun-reason'), { store: new RsiEvaluationRepository(pool) });
-        for (const e of ended) console.log(`${e.split} 평가(실행 ${e.runId})를 끝냈다 — ${e.measured ? '케이스를 잰 것이라 결과를 본 것으로 센다. 봉인이면 같은 글로 다시 열 수 없다' : '하나도 재지 못했다. 봉인이면 사유를 적고 다시 열 수 있다'}`);
+        for (const e of ended) console.log(`${e.split} 평가(실행 ${e.runId})를 끝냈다 — ${e.candidateRan ? '후보를 돌려 본 것이라 결과를 본 것으로 센다. 봉인이면 같은 글로 다시 열 수 없다' : '후보를 한 번도 돌리지 못했다. 봉인이면 사유를 적고 다시 열 수 있다'}`);
         if (!ended.length) console.log('끝낼 평가가 없다 — 이 후보와 모델에 끊긴 평가가 없다');
         return ended.length > 0;
     } finally {
@@ -360,7 +360,8 @@ export async function runReal(): Promise<boolean> {
     const running = runningModel(smoke || stage === 'pilot' ? 'pilot' : 'sealed', plan, { runModelId });
     const userId = process.env.OMK_EVAL_ABLATION_USER_ID ?? DEFAULT_USER_ID;
     const limits = { timeoutMs: intArg('--timeout-ms') ?? TIMEOUT_MS_DEFAULT, maxTokensPerCase: intArg('--max-tokens-per-case') ?? MAX_TOKENS_PER_CASE_DEFAULT };
-    const conditions = await readRunConditions({ repoRoot: REPO_ROOT, env: process.env, ...limits });
+    const rereadConditions = () => readRunConditions({ repoRoot: REPO_ROOT, env: process.env, ...limits });
+    const conditions = await rereadConditions();
     const context: PreflightContext = { candidate, plan, running, usesJudge: process.argv.includes('--judge'), rerunReason: argValue('--rerun-reason') };
     if (stage === 'preflight') {
         const pool = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL, max: 2 }) : null;
@@ -401,7 +402,7 @@ export async function runReal(): Promise<boolean> {
             shouldStop: stop.shouldStop, notify: (message: string) => console.log(message),
             execute: createRealExecutor(probe, runCase, { companions }), store, ledger: new RsiHoldoutLedgerRepository(pool),
             preregister: createPreregistration({ candidates: new RsiCandidateRepository(pool), gate: new RsiGateRepository(pool) }, 'admin'),
-            runId, conditions, ...(runModelId ? { runModelId } : {}),
+            runId, conditions, rereadConditions, ...(runModelId ? { runModelId } : {}),
             beforeSealed: createOutcomeFilter(new RsiPredictionRepository(pool), {
                 override: process.argv.includes('--ignore-filter'), ...(process.argv.includes('--judge') ? { judge: createOutcomeJudge() } : {}),
             }),
