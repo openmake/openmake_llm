@@ -30,6 +30,7 @@ import { validateWithSecurity } from '../middlewares/validation';
 import { chatRequestSchema } from '../schemas';
 import { ChatRequestHandler, ChatRequestError } from '../chat/request-handler';
 import { ensureSession, saveUserMessage, saveAssistantMessage } from '../chat/request-persistence';
+import { prepareRestTurn } from '../chat/rest-turn-context';
 import { createClient } from '../llm/client';
 import { AppError } from '../utils/error-handler';
 import { parseFullModelId } from '../providers/i-provider';
@@ -49,6 +50,7 @@ import { toResponseFormat } from '../llm/stream-parser';
  */
 const STRUCTURED_MAX_OUTPUT_TOKENS = parseInt(process.env.STRUCTURED_MAX_OUTPUT_TOKENS || '4096', 10);
 import { buildWebSearchContext } from '../tools/web-search/build-search-context';
+import type { SearchSourceRef } from '../tools/web-search/types';
 import { detectLanguage } from '../chat/language-policy';
 import { getCurrentDate } from '../utils/datetime';
 import { getConversationDB } from '../data/conversation-db';
@@ -101,8 +103,11 @@ router.post('/', optionalApiKey, requireChatScope, optionalAuth, chatRateLimiter
 
     try {
         let thinkingTrace = '';
+        let sources: SearchSourceRef[] = [];
         const messageId = randomUUID();
+        const turn = await prepareRestTurn({ userContext, sessionId, message, tools, messageId, onSources: (all) => { sources = all; } });
         const result = await ChatRequestHandler.processChat({
+            ...turn,
             clientMessageId: messageId,
             message,
             model,
@@ -145,6 +150,7 @@ router.post('/', optionalApiKey, requireChatScope, optionalAuth, chatRateLimiter
             messageId,
             sessionId: result.sessionId,
             model: result.model,
+            ...(sources.length > 0 && { sources }),
             ...(thinkingTrace && { thinking: thinkingTrace }),
             ...(result.tool_calls && { tool_calls: result.tool_calls }),
             ...(result.finish_reason && { finish_reason: result.finish_reason }),
@@ -202,7 +208,13 @@ router.post('/stream', optionalApiKey, requireChatScope, optionalAuth, chatRateL
 
     try {
         const messageId = randomUUID();
+        const turn = await prepareRestTurn({
+            userContext, sessionId, message, tools, messageId,
+            // 답을 쓰기 전에 한 번, 도구가 출처를 더할 때마다 다시 — 늘 전체 목록이라 받는 쪽은 마지막 것을 쓴다
+            onSources: (sources) => { if (!abortSignal.aborted) res.write(`data: ${JSON.stringify({ sources })}\n\n`); },
+        });
         const result = await ChatRequestHandler.processChat({
+            ...turn,
             clientMessageId: messageId,
             message,
             model,

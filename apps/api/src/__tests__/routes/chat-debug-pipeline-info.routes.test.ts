@@ -32,10 +32,12 @@ async function invoke(body: Record<string, unknown>, role = 'admin') {
         executionPlan: { requestedModel: 'm1', resolvedEngine: 'e', executionStrategy: 'single', thinkingLevel: 'off' },
     } as never);
     const req = { body: { message: 'hi', ...body }, headers: { 'x-omk-debug': 'true' } } as unknown as Request;
-    const json = jest.fn();
-    const res = { once: jest.fn(), status: jest.fn().mockReturnThis(), json } as unknown as Response;
-    await postHandler()(req, res);
-    return json.mock.calls[0][0].data as Record<string, any>;
+    // asyncHandler 는 끝나기를 기다려 주지 않는다 — 응답이 올 때까지 기다린다
+    const { data } = await new Promise<{ data: Record<string, any> }>((resolve) => {
+        const res = { once: jest.fn(), status: jest.fn().mockReturnThis(), json: resolve } as unknown as Response;
+        void postHandler()(req, res);
+    });
+    return data;
 }
 
 beforeEach(() => __setChatModesForTest([MODE]));
