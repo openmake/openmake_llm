@@ -7,6 +7,7 @@ import { classifyQuery } from '../chat/query-classifier';
 import { MEDIA_DURATION_PATTERN } from '../config/capabilities';
 import { TAIL_GATE_PATTERNS } from '../config/routing-config';
 import { compileClassifierRule, inOrder } from '../utils/in-order-rule';
+import { slowerThanLinear } from './utils/linear-time';
 import answerIntent from '../config/data/answer-intent-patterns.json';
 import promptType from '../config/data/prompt-type-patterns.json';
 import query from '../config/data/query-patterns.json';
@@ -41,7 +42,9 @@ function expectSameVerdicts(original: RegExp, compiled: RegExp, words: readonly 
 
 it('차례로 나오는지 보는 규칙은 모두 첫 낱말에서 한 번만 시작하게 바뀐다', () => {
     expect(ORDERED.length).toBeGreaterThan(15);
-    expect(ORDERED.filter((r) => compileClassifierRule(r.source, r.flags).source === new RegExp(r.source, r.flags).source)).toEqual([]);
+    // 바뀐 갈래에만 뒤돌아보기가 있다 — `.*` 마다 하나씩이어야 한다
+    const count = (text: string, part: string): number => text.split(part).length - 1;
+    expect(ORDERED.filter((r) => count(compileClassifierRule(r.source, r.flags).source, '(?<=') !== count(r.source, '.*'))).toEqual([]);
 });
 
 it.each(ORDERED)('결과가 원래 규칙과 같다 — $source', (rule) => {
@@ -69,7 +72,7 @@ it('줄을 넘거나 길이가 정해지지 않은 규칙, 괄호 안의 갈래�
     expect(compileClassifierRule('^가|왜.*안|나$', '').test('다\n가\n나\n다')).toBe(false); // 다른 갈래의 ^·$ 는 글의 처음과 끝이다
 });
 
-it('같은 말이 이어진 아주 긴 글도 바로 분류한다', () => {
+it('같은 말이 이어진 긴 글도 글 길이에 비례해 분류한다', () => {
     const classify = (text: string): void => {
         classifyAnswerIntent(text);
         detectPromptType(text);
@@ -78,11 +81,20 @@ it('같은 말이 이어진 아주 긴 글도 바로 분류한다', () => {
     };
     classify('왜 안 되나요'); // 정규식을 처음 쓰는 시간은 재지 않는다
     const units = [...new Set(ORDERED.flatMap(wordsOf)), 'at a (', 'at a (b:1', '1', '1 ', ' '];
-    for (const unit of units) {
-        const text = unit.repeat(Math.ceil(60_000 / unit.length));
-        const startedAt = performance.now();
-        classify(text);
-        if (performance.now() - startedAt > 1500) throw new Error(`느리다: ${JSON.stringify(unit)}`);
+    expect(units.map((unit) => slowerThanLinear(classify, unit, 60_000)).filter(Boolean)).toEqual([]);
+});
+
+it('유형을 좁히는 규칙은 그 유형의 글이 길어도 글 길이에 비례해 돈다', () => {
+    // 1차 유형이 맞아야 도는 규칙이라 낱말만 이어서는 닿지 않을 수 있다 — 유형마다 규칙을 바로 부른다
+    for (const rules of Object.values(query.refinements)) for (const rule of rules) {
+        const re = compileClassifierRule(rule.source, rule.flags);
+        expect(wordsOf(rule).map((word) => slowerThanLinear((text) => re.test(text), `${word} `, 100_000)).filter(Boolean)).toEqual([]);
+    }
+});
+
+it('유형을 좁히는 규칙이 유형을 정한다', () => {
+    for (const [text, type] of [['이 코드 좀 리뷰해줘 function a() {}', 'code-agent'], ['이 함수의 버그를 찾아줘 function a() {}', 'code-agent'], ['파이썬 함수 작성해줘 코드', 'code-gen'], ['원인과 결과를 분석해줘', 'reasoning'], ['매출 데이터를 분석해줘', 'analysis']] as const) {
+        expect([text, classifyQuery(text).type]).toEqual([text, type]);
     }
 });
 
@@ -92,13 +104,11 @@ it('천만 자가 넘는 한 줄에서도 스택이 넘치지 않는다', () => 
     expect(rule.test(`${'a x'.repeat(4_000_000)}ab cd`)).toBe(true);
 });
 
-it.each(['하되', '조건', '왜 ', '왜\n', '그리고', ','])('작업 성격을 가리는 규칙은 %j 이(가) 아주 길게 이어져도 금방 끝난다', (unit) => {
-    const gates = [TAIL_GATE_PATTERNS.multi_constraint, TAIL_GATE_PATTERNS.decomposable, TAIL_GATE_PATTERNS.decomposable_multi];
-    for (const gate of gates) gate.test('왜 그런가'); // 정규식을 처음 쓰는 시간은 재지 않는다
-    const text = unit.repeat(Math.ceil(200_000 / unit.length));
-    const startedAt = performance.now();
-    for (const gate of gates) gate.test(text);
-    expect(performance.now() - startedAt).toBeLessThan(1_000);
+it.each(['하되', '조건', '왜 ', '왜\n', '그리고', ','])('작업 성격을 가리는 규칙은 %j 이(가) 길게 이어져도 글 길이에 비례해 돈다', (unit) => {
+    for (const gate of [TAIL_GATE_PATTERNS.multi_constraint, TAIL_GATE_PATTERNS.decomposable, TAIL_GATE_PATTERNS.decomposable_multi]) {
+        gate.test('왜 그런가'); // 정규식을 처음 쓰는 시간은 재지 않는다
+        expect(slowerThanLinear((text) => gate.test(text), unit, 100_000)).toBeNull();
+    }
 });
 
 it('오류의 호출 위치(at 함수 (파일:줄:칸))는 여전히 코드 질문으로 본다', () => {
