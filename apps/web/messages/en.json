@@ -5415,7 +5415,8 @@
       "acceptConfirm": "Once accepted, the next cycle can turn it into a candidate regardless of how many users or organizations the evidence came from. The candidate still has to pass the gate and be approved.",
       "rejectConfirm": "No candidate will be created from this rubric. You can still accept it later, until it is deleted.",
       "acceptDone": "Rubric accepted.",
-      "rejectDone": "Rubric rejected."
+      "rejectDone": "Rubric rejected.",
+      "changed": "The status of this rubric changed in the meantime, so your decision was not applied. Check its current status and decide again."
     },
     "rubricStatuses": {
       "draft": "Waiting for review",

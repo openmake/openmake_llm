@@ -5415,7 +5415,8 @@
       "acceptConfirm": "Nach der Annahme kann der nächste Zyklus daraus einen Kandidaten machen, unabhängig davon, von wie vielen Personen oder Organisationen die Belege stammen. Auch der Kandidat muss das Gate bestehen und genehmigt werden.",
       "rejectConfirm": "Aus dieser Rubrik entsteht kein Kandidat. Bis zur Löschung können Sie sie noch annehmen.",
       "acceptDone": "Rubrik angenommen.",
-      "rejectDone": "Rubrik abgelehnt."
+      "rejectDone": "Rubrik abgelehnt.",
+      "changed": "Der Status dieser Rubrik hat sich inzwischen geändert, daher wurde Ihre Entscheidung nicht übernommen. Prüfen Sie den aktuellen Status und entscheiden Sie erneut."
     },
     "rubricStatuses": {
       "draft": "Zu prüfen",

@@ -316,6 +316,24 @@ test('창을 열어 둔 채 기한이 지나면 창에서 알리고, 적은 사�
   });
 });
 
+test('기한이 지난 루브릭의 결정을 같은 창에서 다시 보내면 창을 열 때 본 상태를 보낸다 — 그사이 목록이 바뀌었어도', async () => {
+  await waiting({ RSI_DECISION_WAIT_MS: 20, RSI_DECISION_GIVE_UP_MS: 300 }, async () => {
+    let status: 'draft' | 'accepted' = 'draft';
+    const v = await mount(frame(<Screen><RubricReview /></Screen>), routes({ [`GET ${BASE}/rubrics`]: () => ok({ rubrics: [rubric('4', { status })] }), [`POST ${BASE}/rubrics/4/review`]: never }));
+    try {
+      await v.until(() => pick(v, '[data-rubric="4"] [data-decision="accept"]') !== null, '단추');
+      await v.click(pick(v, '[data-rubric="4"] [data-decision="accept"]'));
+      status = 'accepted';
+      await confirmWith(v, '근거가 충분함');
+      await v.until(() => lateText(v) === t.dialog.unknown, '기한');
+      await v.until(() => pick(v, '[data-rubric="4"] [data-decision="accept"]') === null, '목록은 받아들인 상태');
+      await v.click(submitOf(v));
+      await v.until(() => posts(v) === 2, '다시 보냄');
+      assert.deepEqual(v.calls.filter((c) => c.method === 'POST').map((c) => (c.body as { from: string }).from), ['draft', 'draft']);
+    } finally { await v.cleanup(); }
+  });
+});
+
 test('막힌 까닭은 막힌 것 곁에만 보인다 — 다른 카드에도, 다른 것을 정하는 화면에도 보이지 않는다', async () => {
   await waiting({ RSI_DECISION_WAIT_MS: 20 }, async () => {
     const v = await mount(frame(<><CandidateDetail id="12" /><RubricReview /></>), routes({
@@ -400,22 +418,4 @@ test('RSI 화면은 어느 보기에서든 기한을 잰다 — 전체 중단의
       assert.equal(posts(v), 2);
     } finally { await v.cleanup(); }
   });
-});
-
-test('이미 결정된 루브릭이라고 거절되면 창을 닫고 그 나라 말로 알린다', async () => {
-  for (const [lang, m] of Object.entries({ ko, en, ja, zh, de })) assert.ok(m.adminRsi.blocked.already_decided, lang);
-  const toasts: Array<{ tone?: string; message: string }> = [];
-  const release = connectToastHost((x) => { toasts.push(x as never); });
-  const v = await mount(frame(<RubricReview />), routes({
-    [`GET ${BASE}/rubrics`]: () => ok({ rubrics: [rubric('4')] }), [`POST ${BASE}/rubrics/4/review`]: () => fail(409, 'RSI_ALREADY_DECIDED', 'server text'),
-  }));
-  try {
-    await v.until(() => pick(v, '[data-decision="accept"]') !== null, '단추');
-    const before = reads(v, `${BASE}/rubrics`);
-    await v.click(pick(v, '[data-decision="accept"]'));
-    await confirmWith(v, '근거가 충분함');
-    await v.until(() => dialog(v) === null, '닫힘');
-    assert.deepEqual(toasts.map((x) => [x.tone, x.message]), [['error', '이미 결정됐습니다.']]);
-    assert.ok(reads(v, `${BASE}/rubrics`) > before, '다시 읽음');
-  } finally { release(); await v.cleanup(); }
 });

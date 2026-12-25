@@ -535,9 +535,12 @@ export const RsiAdminApi = {
   /** 승인을 기다리는 후보 수 — 세지 못하면 null */
   waiting: async () => (await read<RsiCandidateList>(`${BASE}/candidates${queryOf({ status: "gated", limit: "1" })}`, "counts"))?.counts.gated ?? null,
   rubrics: (status: string) => read<{ rubrics: RsiRubric[] }>(`${BASE}/rubrics${queryOf({ status })}`, "rubrics", ({ rubrics }) => ({ rubrics: list(rubrics).map(completeRubric) })),
-  /** 루브릭의 글은 만든 뒤 바뀌지 않아 본 내용의 지문이 필요 없다 */
-  reviewRubric: (id: string, decision: "accept" | "reject", reason: string) =>
-    ApiClient.post(`${BASE}/rubrics/${encodeURIComponent(id)}/review`, { decision, reason }),
+  /**
+   * 루브릭의 글은 만든 뒤 바뀌지 않아 본 내용의 지문이 필요 없다. 대신 정한 사람이 본 상태(`from`)를 보낸다 — 그사이 바뀌었으면
+   * 서버가 409(`already_decided`)로 물려, 늦게 닿은 앞의 결정이 뒤의 결정을 뒤집지 못한다.
+   */
+  reviewRubric: ({ id, status }: Pick<RsiRubric, "id" | "status">, decision: "accept" | "reject", reason: string) =>
+    ApiClient.post(`${BASE}/rubrics/${encodeURIComponent(id)}/review`, { decision, reason, from: status }),
   suggestions: (status: string) => readSuggestions(status),
   /** 정리 제안만 아는 서버는 `kind=issue` 를 400 으로 돌려준다 — 없는 기능이지 오류가 아니다 */
   issueDrafts: async (status: string) => {
