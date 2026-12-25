@@ -164,14 +164,16 @@ describe('루브릭 검토', () => {
         expect(rubrics.review).toHaveBeenLastCalledWith('3', 'rejected');
     });
 
-    it('사유가 없거나, 숫자가 아닌 id, 없는 루브릭, 이미 후보가 된 루브릭은 바꾸지 않는다', async () => {
+    it('사유가 없거나, 숫자가 아닌 id, 없는 루브릭, 이미 결정됐거나 후보가 된 루브릭은 바꾸지 않고 감사에도 남기지 않는다', async () => {
         expect((await request(app).post(`${base}/3/review`).send({ decision: 'accept' })).status).toBe(400);
         expect((await request(app).post(`${base}/abc/review`).send({ decision: 'accept', reason: '확인' })).status).toBe(404);
         expect(rubrics.review).not.toHaveBeenCalled();
-        rubrics.review.mockResolvedValueOnce('not_found').mockResolvedValueOnce('conflict');
+        rubrics.review.mockResolvedValueOnce('not_found').mockResolvedValueOnce('decided').mockResolvedValueOnce('has_candidate');
         expect((await request(app).post(`${base}/9/review`).send({ decision: 'accept', reason: '확인' })).status).toBe(404);
-        const taken = await request(app).post(`${base}/3/review`).send({ decision: 'accept', reason: '확인' });
-        expect([taken.status, taken.body.error.code]).toEqual([409, 'RSI_RUBRIC_HAS_CANDIDATE']);
+        for (const code of ['RSI_ALREADY_DECIDED', 'RSI_RUBRIC_HAS_CANDIDATE']) {
+            const refused = await request(app).post(`${base}/3/review`).send({ decision: 'reject', reason: '확인' });
+            expect([refused.status, refused.body.error.code]).toEqual([409, code]);
+        }
         expect(logAudit).not.toHaveBeenCalled();
     });
 });

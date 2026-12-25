@@ -131,15 +131,21 @@ export class RsiRubricRepository extends BaseRepository {
         return result.rows;
     }
 
-    /** 관리자가 초안을 고르거나 물린다. 이미 후보가 된 루브릭은 바꾸지 않는다(conflict). */
-    async review(id: string, status: 'accepted' | 'rejected'): Promise<'updated' | 'conflict' | 'not_found'> {
+    /**
+     * 관리자가 초안을 고르거나 물린다. 이미 결정됐거나(decided) 후보가 된(has_candidate) 루브릭은 바꾸지 않는다 —
+     * 화면이 응답을 기다리다 잠금을 푼 뒤 보낸 결정이, 늦게 닿은 앞의 결정을 뒤집지 않게.
+     */
+    async review(id: string, status: 'accepted' | 'rejected'): Promise<'updated' | 'decided' | 'has_candidate' | 'not_found'> {
         const updated = await this.query(
             `UPDATE rsi_rubrics r SET status = $2, updated_at = NOW()
-              WHERE r.id = $1 AND r.status <> 'retired' AND NOT EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.rubric_id = r.id)`,
+              WHERE r.id = $1 AND r.status = 'draft' AND NOT EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.rubric_id = r.id)`,
             [id, status],
         );
         if ((updated.rowCount ?? 0) > 0) return 'updated';
-        return (await this.query('SELECT 1 FROM rsi_rubrics WHERE id = $1', [id])).rows.length > 0 ? 'conflict' : 'not_found';
+        const { rows } = await this.query<{ has_candidate: boolean }>(
+            'SELECT EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.rubric_id = r.id) AS has_candidate FROM rsi_rubrics r WHERE r.id = $1', [id]);
+        if (rows.length === 0) return 'not_found';
+        return rows[0].has_candidate ? 'has_candidate' : 'decided';
     }
 
     /**

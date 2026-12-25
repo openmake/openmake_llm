@@ -6,7 +6,7 @@
  *   POST /kill-switch — 전체 주입 중단·재개 { engaged, reason }. 사유 필수, 감사 기록
  *   GET  /evidence/coverage?hours= — 끝난 에이전트 작업 가운데 증거로 남은 비율(Phase 1 기준 95%)
  *   GET  /rubrics?status=&limit= — 루브릭 목록(근거는 건수·사용자 수와 종류별 요약)
- *   POST /rubrics/:id/review — 초안을 고르거나 물린다 { decision, reason }. 후보가 된 뒤에는 409. 감사 기록
+ *   POST /rubrics/:id/review — 초안을 고르거나 물린다 { decision, reason }. 이미 결정됐거나 후보가 된 뒤에는 409. 감사 기록
  *   POST /cycles/run — 진단·제안 한 바퀴 { budget_tokens }. 꺼져 있거나 도는 중이면 409, 시작하면 202. 감사 기록
  *   GET  /cycles?limit= — 최근 사이클 목록
  *   GET  /cycles/:id — 사이클의 상태와 결과
@@ -169,7 +169,8 @@ router.post('/rubrics/:id/review', validate(reviewSchema), asyncHandler(async (r
     const status = decision === 'accept' ? 'accepted' : 'rejected';
     const outcome = await new RsiRubricRepository(getPool()).review(id, status);
     if (outcome === 'not_found') throw notFound('루브릭');
-    if (outcome === 'conflict') throw rsiConflict('rubric_has_candidate', '이미 후보로 옮겨진 루브릭입니다. 후보에서 결정하세요');
+    if (outcome === 'decided') throw rsiConflict('already_decided', '이미 결정된 루브릭입니다. 목록을 다시 불러와 확인하세요');
+    if (outcome === 'has_candidate') throw rsiConflict('rubric_has_candidate', '이미 후보로 옮겨진 루브릭입니다. 후보에서 결정하세요');
     await audit(req, { action: 'rsi.rubric_reviewed', resourceId: id, details: { decision, reason: why } });
     res.json(success({ id, status }));
 }));

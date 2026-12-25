@@ -89,6 +89,19 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         expect((await rubrics.list({ status: 'accepted', limit: 10 })).map((r) => [r.id, r.evidence, r.users, r.has_candidate])).toEqual([[alone, 2, 1, false]]);
     });
 
+    it('결정은 한 번뿐이다 — 늦게 닿은 결정이 앞의 결정을 뒤집지 않고, 한꺼번에 닿아도 하나만 이긴다', async () => {
+        const statusOf = async (id: string) => (await pool.query('SELECT status FROM rsi_rubrics WHERE id = $1', [id])).rows[0].status;
+        const id = await rubricBy(['u1', 'u2']);
+        expect(await rubrics.review(id, 'accepted')).toBe('updated');
+        expect([await rubrics.review(id, 'rejected'), await rubrics.review(id, 'accepted'), await statusOf(id)]).toEqual(['decided', 'decided', 'accepted']);
+        const other = await rubricBy(['u1', 'u2'], { scopeId: 'other' });
+        const both = await Promise.all([rubrics.review(other, 'accepted'), rubrics.review(other, 'rejected')]);
+        expect([...both].sort()).toEqual(['decided', 'updated']);
+        expect(await statusOf(other)).toBe(both[0] === 'updated' ? 'accepted' : 'rejected');
+        await pool.query(`UPDATE rsi_rubrics SET status = 'retired' WHERE id = $1`, [other]);
+        expect(await rubrics.review(other, 'accepted')).toBe('decided');
+    });
+
     it('한 조직이 증거 사용자의 전부이거나 한 명을 뺀 전부면 올리지 않는다 — 모든 사용자가 그 조직이거나, 설정으로 풀었으면 올린다', async () => {
         const member = (org: string, user: string) => pool.query('INSERT INTO organization_members VALUES ($1, $2)', [org, user]);
         await pool.query(`INSERT INTO users VALUES ('u3'), ('u4')`);
@@ -125,7 +138,7 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         const named = await rubricBy(['u1', 'u2'], { tool: 'server::list.items-2', scopeId: 'other' });
         await candidates.insert(record(first), 90);
         expect((await list()).map((r) => [r.id, r.tools, r.open_in_scope])).toEqual([[second, [], 1], [named, ['server::list.items-2'], 0]]);
-        expect(await rubrics.review(first, 'rejected')).toBe('conflict');
+        expect(await rubrics.review(first, 'rejected')).toBe('has_candidate');
         expect(await candidates.countPending()).toBe(1);
     });
 
