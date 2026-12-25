@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.217.0](https://github.com/openmake/openmake_llm/compare/v1.216.0...v1.217.0) (2026-12-25)
+
+
+### ✨ 기능
+
+* **rsi:** 사용자가 개선용 신호 수집을 끌 수 있게 한다 ([7f21ae8](https://github.com/openmake/openmake_llm/commit/7f21ae867b9a29d8114bafcd311a9c0e92ef6fe9))
+* **rsi:** 쌓인 지침의 합치기·충돌·은퇴를 관리자에게 제안한다 ([e2d8d6d](https://github.com/openmake/openmake_llm/commit/e2d8d6d1ed7c1f34ad8fd569bd117f5837a4fc2f))
+* **rsi:** 정리 제안 목록에 내린 후보와 은퇴를 보는 기간을 싣는다 ([cfa5181](https://github.com/openmake/openmake_llm/commit/cfa5181da9d5fe072a221a440222323139b53a0e))
+* **rsi:** 지침으로 풀리지 않는 실패를 이슈 초안으로 내놓는다 ([d0ed3f1](https://github.com/openmake/openmake_llm/commit/d0ed3f1e60777366b421dd5a6a7a70c505962b2e))
+* **rsi:** 코드 에이전트에도 지침을 만들고 내려 줄 수 있게 한다(기본 꺼짐) ([5b68a9a](https://github.com/openmake/openmake_llm/commit/5b68a9a2d8409d149fde150585d3476bfb47f139))
+* **rsi:** 통과한 뒤에 규칙이 바뀐 후보를 다시 잴 수 있게 한다 ([513d245](https://github.com/openmake/openmake_llm/commit/513d245a16c22a4f738a1a70a7f0e191bacbabc6))
+
+
+### 🐛 버그 수정
+
+* **ios:** REST 채팅 답의 messageId 를 iOS 생성 코드에 반영한다 ([e1bfb7e](https://github.com/openmake/openmake_llm/commit/e1bfb7e1220a671f7dc361899d1c04a0e769c3a6))
+* **rsi:** 거절의 까닭을 코드로 주고 낡은 판정을 목록에서 알린다 ([00a0652](https://github.com/openmake/openmake_llm/commit/00a0652d2b172cc1038a2ff604a7c0f17b5874f9))
+* **rsi:** 근거가 모두 사라진 지침은 지우지 않고 강등해 기록을 남긴다 ([b983857](https://github.com/openmake/openmake_llm/commit/b983857a6cee969ac04ccd5bbcfe74bcff55b301))
+* **rsi:** 싣는 것이 꺼져 있으면 지침을 넓히지 않고, 평가를 시작하면 후보의 상태를 올린다 ([2bd65c5](https://github.com/openmake/openmake_llm/commit/2bd65c5d705d3132242fdbe41b0b82c8cbb66be8))
+* **rsi:** 켜기 전에 고칠 것 — 수집과 제안을 따로 켜고, 신호의 보존 규칙을 고지와 맞춘다 ([276987b](https://github.com/openmake/openmake_llm/commit/276987b51c065f058ba61f968ba551ea6ed70cce))
+* **rsi:** 켜기 전의 일을 모으지 않고, 신호가 흩어지거나 끊기던 곳을 잇는다 ([f55e118](https://github.com/openmake/openmake_llm/commit/f55e11817c07a338b837c826f4ef76e86194af72))
+* **rsi:** 한 표면의 실패가 사이클을 다 차지하지 못하게 하고, 다른 프로세스가 바꾼 설정을 따라간다 ([41bbcb6](https://github.com/openmake/openmake_llm/commit/41bbcb663a6f40e597428fc01538b67b0bb90a21))
+* **rsi:** 합친 후보를 함께 잴 때 원본을 후보 쪽에서 뺀다 ([155ab7d](https://github.com/openmake/openmake_llm/commit/155ab7d9990894e94074d1fb9a2c7e12473b2065))
+
 ## [1.216.0](https://github.com/openmake/openmake_llm/compare/v1.215.0...v1.216.0) (2026-12-24)
 
 
