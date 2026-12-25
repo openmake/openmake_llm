@@ -12,6 +12,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { MODEL_SETUP_META } from "@/lib/model-setup-queries";
 import type { SidebarSectionProps } from "../../types";
 import { knowledgeApi } from "../api";
 import { qk, SIDEBAR_MAX_SPACES } from "../constants";
@@ -38,6 +39,7 @@ function SpaceRow({
     queryKey: qk.space(spaceId),
     queryFn: () => knowledgeApi.getSpace(spaceId),
     enabled: expanded,
+    meta: MODEL_SETUP_META, // 상세 화면과 같은 key 다
   });
 
   return (

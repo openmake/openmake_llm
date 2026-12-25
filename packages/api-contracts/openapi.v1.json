@@ -3131,7 +3131,29 @@
                 "1"
               ]
             },
-            "description": "1 이면 역할 배정 가능(streaming+toolCalling) 모델만 반환"
+            "description": "1 이면 대화형 자리에 배정할 수 있는 모델(`roleAssignable`)만 — 채팅에 쓸 수 없는 것과 소형 모델을 뺀다"
+          },
+          {
+            "name": "chatOnly",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "1 이면 채팅에 쓸 수 있는 모델(`chatCapable`)만. `usableOnly` 와 함께 주면 `usableOnly` 를 따른다"
+          },
+          {
+            "name": "fields",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "basic"
+              ]
+            },
+            "description": "`basic` 이면 모델마다 `description`·`capabilities`·`pricing` 을 뺀다. 이 스키마로 해석하는 클라이언트는 쓰지 않는다(앞의 둘이 필수 필드다)"
           }
         ],
         "responses": {
@@ -13581,6 +13603,14 @@
               "capability"
             ],
             "description": "서버 모델(local-llm)의 갈래 — 대화·임베딩·기능 전용(음악·이미지 등). 외부 모델과 옛 서버에는 없다"
+          },
+          "chatCapable": {
+            "type": "boolean",
+            "description": "채팅에 쓸 수 있다 — `chatOnly=1` 이 남기는 모델. 옛 서버에는 없다"
+          },
+          "roleAssignable": {
+            "type": "boolean",
+            "description": "대화형 자리(역할·커스텀 에이전트)에 배정할 수 있다 — `usableOnly=1` 이 남기는 모델. 옛 서버에는 없다"
           },
           "capabilities": {
             "$ref": "#/components/schemas/ModelCapabilities"
