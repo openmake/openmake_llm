@@ -112,7 +112,7 @@ export function getRequestIP(req: Request): string {
  * 위조 토큰은 JWT_SECRET 없이 통과 불가하므로 "더 높은 한도 부여" 목적엔 안전하며, 만료/무효
  * 토큰은 null → IP 기준으로 폴백한다(기존 동작 유지). 실제 인증 강제는 라우트별 미들웨어가 담당.
  */
-async function resolveLimiterIdentity(req: Request): Promise<{ userId: string; role: string } | null> {
+export async function resolveLimiterIdentity(req: Request): Promise<{ userId: string; role: string } | null> {
     const user = req.user as { userId?: unknown; id?: unknown; role?: unknown } | undefined;
     if (user) {
         const uid = user.userId ?? user.id;
@@ -384,7 +384,6 @@ export const authLimiter = createAdvancedRateLimiter({
     windowMs: RL_AUTH.windowMs,
     ipLimit: RL_AUTH.ipLimit,
     endpointRules: [
-        { path: /^GET:\/api\/auth\/me(?:\/|$)/, limit: RL_AUTH.meLimit },
         { path: /^GET:\/api\/auth\/providers(?:\/|$)/, limit: RL_AUTH.providersLimit },
         { path: /^POST:\/api\/auth\/login(?:\/|$)/, limit: RL_AUTH.loginLimit },
         { path: /^POST:\/api\/auth\/register(?:\/|$)/, limit: RL_AUTH.registerLimit },
