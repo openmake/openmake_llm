@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.231.1](https://github.com/openmake/openmake_llm/compare/v1.231.0...v1.231.1) (2026-12-26)
+
+
+### 🐛 버그 수정
+
+* **rsi:** 신호 수집을 끄면 질문과 답의 사본도 지우고 90일 뒤에 정리한다 ([40fb71c](https://github.com/openmake/openmake_llm/commit/40fb71c8015b83111f9d2b8f69468ba5c7107e1d))
+
 ## [1.231.0](https://github.com/openmake/openmake_llm/compare/v1.230.2...v1.231.0) (2026-12-26)
 
 
