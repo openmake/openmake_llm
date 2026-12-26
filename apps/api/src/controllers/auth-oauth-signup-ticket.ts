@@ -52,9 +52,14 @@ const claimOf = (key: string): string => `${key}:claim`;
 export async function claimOAuthSignup(req: Request): Promise<boolean> {
     const key = storeKey(req);
     if (!key) return false;
-    const first = (await getKeyValueStore().incr(claimOf(key))) === 1;
-    if (first) await getKeyValueStore().expire(claimOf(key), OAUTH_SIGNUP.TTL_MS);
-    return first;
+    if ((await getKeyValueStore().incr(claimOf(key))) !== 1) return false;
+    try {
+        await getKeyValueStore().expire(claimOf(key), OAUTH_SIGNUP.TTL_MS);
+    } catch (e) {
+        await releaseOAuthSignup(req); // 만료 없이 남으면 다시 낼 수 없다
+        throw e;
+    }
+    return true;
 }
 
 /** 가입하지 못했다 — 고쳐서 다시 낼 수 있게 놓는다 */

@@ -38,6 +38,7 @@ jest.mock('../../config/env', () => ({ getConfig: () => testConfig }));
 jest.mock('../../config', () => ({ getConfig: () => testConfig }));
 
 import { createAuthController } from '../../controllers/auth.controller';
+import { getKeyValueStore } from '../../storage';
 
 const SIGNUP = '/api/auth/oauth/signup';
 const FORM = { birthDate: '1990-01-01', agreedToTerms: true, agreedToPrivacy: true, consentLocale: 'en' };
@@ -126,6 +127,14 @@ describe('소셜 첫 가입', () => {
         const { agent } = await callback();
         mockFindOrCreate.mockRejectedValueOnce(new Error('db down'));
         expect((await submit(agent)).status).toBe(500);
+        expect((await submit(agent)).status).toBe(200);
+    });
+
+    test('표를 맡은 기록에 만료를 적지 못하면 놓아 다시 낼 수 있다', async () => {
+        const { agent } = await callback();
+        const expire = jest.spyOn(getKeyValueStore(), 'expire').mockRejectedValueOnce(new Error('store down'));
+        expect((await submit(agent)).status).toBe(500);
+        expire.mockRestore();
         expect((await submit(agent)).status).toBe(200);
     });
 
