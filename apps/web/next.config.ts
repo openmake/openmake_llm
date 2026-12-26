@@ -83,6 +83,8 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_WEB_PORT: webPort,
     NEXT_PUBLIC_WS_PORT: apiPort,
     NEXT_PUBLIC_HOMEPAGE_URL: publicSetting("NEXT_PUBLIC_HOMEPAGE_URL"),
+    NEXT_PUBLIC_TERMS_URL: publicSetting("NEXT_PUBLIC_TERMS_URL"),
+    NEXT_PUBLIC_PRIVACY_URL: publicSetting("NEXT_PUBLIC_PRIVACY_URL"),
     NEXT_PUBLIC_BENCH_URL: publicSetting("NEXT_PUBLIC_BENCH_URL"),
     // 아티팩트 셸 CSP 의 신뢰 CDN 덮어쓰기(공백 구분, 비면 기본 목록) — API 공개 뷰어와 같은 env(@openmake/config
     // ARTIFACT_TRUSTED_CDNS.ENV). proxy.ts 가 읽는다. 위 값들처럼 빌드(dev 는 기동) 때 굳으므로 바꾸면 웹을 다시 빌드한다.
