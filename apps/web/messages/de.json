@@ -330,7 +330,7 @@
     "pushNotConfigured": "Push-Benachrichtigungen können nicht aktiviert werden, da dem Server der Benachrichtigungsschlüssel fehlt.",
     "analytics": {
       "title": "Nutzungsstatistik",
-      "description": "Mit Google Analytics sehen wir, welche Seiten und Funktionen genutzt werden. Wenn diese Option eingeschaltet ist, werden Cookies in Ihrem Browser gespeichert und folgende Daten an Google gesendet: besuchte Seiten, Art der Anmeldung oder Registrierung, gewähltes Modell und gewählter Modus, ob Dateien angehängt sind, das Erstellen von Agentenaufgaben sowie Ihre Benutzer-ID und Ihr Benutzertyp (Admin, Benutzer oder Gast). Nachrichteninhalte werden nicht gesendet."
+      "description": "Mit Google Analytics sehen wir, welche Seiten und Funktionen genutzt werden. Wenn diese Option eingeschaltet ist, werden Cookies in Ihrem Browser gespeichert und folgende Daten an Google gesendet: besuchte Seiten, Art der Anmeldung oder Registrierung, dass Sie eine Nachricht gesendet haben (mit Modell, Modus und ob Dateien angehängt waren), dass Sie eine Agentenaufgabe erstellt haben und wo sie läuft (auf Ihrem Computer oder auf dem Server), sowie Ihre Benutzer-ID und Ihr Benutzertyp (Admin, Benutzer oder Gast). Der Inhalt Ihrer Nachrichten wird nicht gesendet."
     }
   },
   "apiAccess": {
@@ -5736,7 +5736,7 @@
     "unsupported_kind": "Nicht zuweisbarer Modelltyp"
   },
   "analyticsConsent": {
-    "text": "Mit Google Analytics sehen wir, welche Seiten und Funktionen genutzt werden. Wenn Sie es erlauben, werden Cookies in Ihrem Browser gespeichert und folgende Daten an Google gesendet: besuchte Seiten, Art der Anmeldung oder Registrierung, gewähltes Modell und gewählter Modus, ob Dateien angehängt sind, das Erstellen von Agentenaufgaben sowie Ihre Benutzer-ID und Ihr Benutzertyp (Admin, Benutzer oder Gast). Nachrichteninhalte werden nicht gesendet. Sie können dies jederzeit unter „Einstellungen › Allgemein“ ändern.",
+    "text": "Mit Google Analytics sehen wir, welche Seiten und Funktionen genutzt werden. Wenn Sie es erlauben, werden Cookies in Ihrem Browser gespeichert und folgende Daten an Google gesendet: besuchte Seiten, Art der Anmeldung oder Registrierung, dass Sie eine Nachricht gesendet haben (mit Modell, Modus und ob Dateien angehängt waren), dass Sie eine Agentenaufgabe erstellt haben und wo sie läuft (auf Ihrem Computer oder auf dem Server), sowie Ihre Benutzer-ID und Ihr Benutzertyp (Admin, Benutzer oder Gast). Der Inhalt Ihrer Nachrichten wird nicht gesendet. Sie können dies jederzeit unter „Einstellungen › Allgemein“ ändern.",
     "allow": "Erlauben",
     "deny": "Ablehnen",
     "privacy": "Datenschutzerklärung"

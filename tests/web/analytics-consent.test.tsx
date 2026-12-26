@@ -27,9 +27,9 @@ const events = (v: View, name: string) => commands(v).filter((c) => c[0] === 'ev
 const script = (v: View) => v.window.document.querySelectorAll('script[src*="googletagmanager"]').length;
 const box = (v: View, locale: Locale = 'de') => v.window.document.querySelector(`section[aria-label="${messages[locale].settings.analytics.title}"]`);
 const press = (v: View, choice: 'allow' | 'deny', locale: Locale = 'de') => v.click([...box(v, locale)!.querySelectorAll('button')].find((b) => b.textContent === messages[locale].analyticsConsent[choice])!);
-const App = ({ path = '/' }: { path?: string }) => (
+const App = ({ path = '/', query = '' }: { path?: string; query?: string }) => (
   <PathnameContext.Provider value={path}>
-    <SearchParamsContext.Provider value={new URLSearchParams()}>
+    <SearchParamsContext.Provider value={new URLSearchParams(query)}>
       <GoogleAnalytics /><AnalyticsConsent /><AnalyticsSetting />
     </SearchParamsContext.Provider>
   </PathnameContext.Provider>
@@ -45,13 +45,13 @@ const realOptions = Intl.DateTimeFormat.prototype.resolvedOptions;
  * 그 길(followOtherTabs)이 막히면 뒤의 시험들이 실패한다.
  */
 async function visit(
-  { zone, locale = 'en', path, before }: { zone: string; locale?: Locale; path?: string; before?: (w: View['window']) => void },
+  { zone, locale = 'en', path, query, before }: { zone: string; locale?: Locale; path?: string; query?: string; before?: (w: View['window']) => void },
   body: (v: View) => Promise<void>,
 ): Promise<void> {
   // next/script 는 같은 주소를 문서가 바뀌어도 한 번만 넣는다 — 화면마다 다른 ID 를 쓴다
   if (ids.length > 0) ids[0] = `G-VISIT${++visits}`;
   Intl.DateTimeFormat.prototype.resolvedOptions = function () { return { ...realOptions.call(this), timeZone: zone }; };
-  const v = await mount(<App path={path} />, {}, { locale, messages: messages[locale], url: 'https://chat.example.com/', beforeRender: before });
+  const v = await mount(<App path={path} query={query} />, {}, { locale, messages: messages[locale], url: 'https://chat.example.com/', beforeRender: before });
   try {
     await v.settle();
     await body(v);
@@ -151,7 +151,8 @@ test('유럽에서는 허용하기 전에 스크립트·이벤트·쿠키·저�
     assert.equal(script(v), 1);
     assert.equal(ga(v)[off(1)], false);
     assert.deepEqual(commands(v).map((c) => c.slice(0, 2).map((x) => (x instanceof Date ? 'now' : x))), [
-      ['js', 'now'], ['config', ids[0]], ['config', ids[1]], ['set', { user_id: '7' }], ['set', 'user_properties'], ['event', 'page_view'],
+      ['js', 'now'], ['config', ids[0]], ['config', ids[1]], ['set', { user_id: '7' }], ['set', 'user_properties'],
+      ['set', { page_location: 'https://chat.example.com/', page_referrer: '' }], ['event', 'page_view'],
     ]);
   });
 });
@@ -182,6 +183,28 @@ test('거부하면 멈추고 쿠키를 지우며, 새로 열어도 묻지 않고
   await visit({ zone: BERLIN, before: (w) => w.localStorage.setItem(ANALYTICS_CONSENT_KEY, 'granted') }, async (v) => {
     assert.ok(box(v, 'en') === null);
     assert.equal(script(v), 1);
+  });
+});
+
+test('주소에 든 비밀은 어느 이벤트에도 싣지 않는다', async () => {
+  await visit({ zone: SEOUL, path: '/install', query: 'address=http://10.0.0.5&tab=ios' }, async (v) => {
+    const location = 'https://chat.example.com/install?tab=ios';
+    assert.deepEqual(commands(v).filter((c) => c[0] === 'set').map((c) => (c[1] as { page_location?: string }).page_location).filter(Boolean), [location]);
+    assert.deepEqual(events(v, 'page_view').map((e) => e.page_location), [location]);
+    assert.ok(!JSON.stringify(commands(v)).includes('10.0.0.5'));
+    await v.rerender(<App path="/history" />);
+    assert.deepEqual(commands(v).filter((c) => c[0] === 'set').at(-1)![1], { page_location: 'https://chat.example.com/history', page_referrer: location });
+  });
+});
+
+test('끄기 전에 누른 소셜 로그인은 다시 켜도 보내지 않는다', async () => {
+  await visit({ zone: SEOUL }, async (v) => {
+    markOAuthLoginPending('google');
+    const toggle = () => v.window.document.querySelector<HTMLInputElement>('[role="switch"]')!;
+    await v.click(toggle());
+    await v.click(toggle());
+    flushOAuthLoginPending();
+    assert.deepEqual(events(v, GA_EVENTS.login), []);
   });
 });
 

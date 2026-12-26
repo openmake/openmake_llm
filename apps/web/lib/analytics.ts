@@ -68,7 +68,10 @@ function apply(): void {
   for (const id of GA_MEASUREMENT_IDS) (window as unknown as Record<string, unknown>)[`ga-disable-${id}`] = !next.running;
   if (next.running && !state.running) start();
   // 묻기 전에 심었던 쿠키와 다른 탭이 다시 심은 쿠키도 남기지 않는다
-  if (!next.running) for (const cookie of gaCookieDeletions(document.cookie, window.location.hostname)) document.cookie = cookie;
+  if (!next.running) {
+    for (const cookie of gaCookieDeletions(document.cookie, window.location.hostname)) document.cookie = cookie;
+    forgetOAuthLoginPending();
+  }
   if (next.running === state.running && next.asking === state.asking) return;
   state = next;
   for (const listener of listeners) listener();
@@ -148,6 +151,15 @@ export function gaSetVisitor(userId: string | null, userType: "admin" | "user" |
 function sendVisitor({ userId, userType }: { userId: string | null; userType: string }): void {
   window.gtag?.("set", { user_id: userId });
   window.gtag?.("set", "user_properties", { user_type: userType });
+}
+
+/** 통계를 끄면 적어 둔 로그인도 잊는다 — 나중에 다시 켰을 때 지난 로그인이 가지 않게 */
+function forgetOAuthLoginPending(): void {
+  try {
+    window.sessionStorage.removeItem(OAUTH_LOGIN_PENDING_KEY);
+  } catch {
+    /* 막힌 저장소에는 적은 것도 없다 */
+  }
 }
 
 /** OAuth 로그인 버튼 클릭 시 호출 — 리디렉트 복귀 후 flush 에서 login 이벤트로 전송된다. */

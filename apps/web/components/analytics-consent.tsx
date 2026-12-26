@@ -30,8 +30,8 @@ export function AnalyticsConsent() {
         <section
           aria-label={title}
           className={cn(
-            "z-40 rounded-xl border border-border-strong bg-surface p-4 shadow-2 sm:fixed sm:inset-x-auto sm:right-4 sm:top-4 sm:m-0 sm:w-96",
-            onForm ? "m-3 mb-0" : "fixed inset-x-3 top-14",
+            "z-40 rounded-xl border border-border-strong bg-surface p-4 shadow-2 sm:fixed sm:inset-x-auto sm:right-4 sm:top-4 sm:m-0 sm:max-h-[calc(100dvh-2rem)] sm:w-96 sm:overflow-y-auto",
+            onForm ? "m-3 mb-0" : "fixed inset-x-3 top-14 max-h-[calc(100dvh-4.5rem)] overflow-y-auto",
           )}
         >
           <p className="text-xs leading-relaxed text-fg-2">
