@@ -108,7 +108,7 @@ import { createAuthController } from '../../controllers/auth.controller';
 import {
     generateSecureState,
     validateAndConsumeState,
-    issueMobileExchangeRedirect,
+    mobileExchangeUrl,
 } from '../../controllers/auth-oauth-helpers';
 import { verifyRefreshToken, blacklistToken, removeSessionFromMap } from '../../auth';
 import { fakeBrowser } from './oauth-browser';
@@ -233,12 +233,9 @@ describe('모바일 인증 (iOS 축 2)', () => {
     });
 
     describe('mobile exchange', () => {
-        /** issueMobileExchangeRedirect 로 실제 발급된 code 를 캡처 */
+        /** mobileExchangeUrl 로 실제 발급된 code 를 캡처 */
         async function issueCode(): Promise<string> {
-            const redirect = jest.fn();
-            await issueMobileExchangeRedirect(
-                { redirect } as unknown as Response, 'u1', 'google');
-            const target: string = redirect.mock.calls[0][0];
+            const target = await mobileExchangeUrl('u1', 'google');
             expect(target).toMatch(/^openmake:\/\/auth\/callback\?code=[0-9a-f]{64}$/);
             return target.split('code=')[1];
         }

@@ -3,7 +3,7 @@
  *
  * @module swagger/paths-auth
  * @description
- * `controllers/auth.controller.ts`·`auth-oauth.controller.ts` 표면 (마운트 `/api/auth`).
+ * `controllers/auth.controller.ts`·`auth-oauth.controller.ts`·`auth-oauth-signup.controller.ts` 표면 (마운트 `/api/auth`).
  * 응답은 `utils/api-response.ts` envelope (`{ success, data, meta }`) — schemas-core 참조.
  *
  * ⚠️ CSRF 클라이언트 규약 (비브라우저 클라이언트 필수):
@@ -228,7 +228,7 @@ export const authPaths = {
         get: {
             tags: ['Auth'],
             summary: 'Google OAuth 시작',
-            description: 'Google 인가 페이지로 302 리다이렉트합니다. 완료 시 서버 콜백(`/api/auth/callback/google` — 서버↔IdP 표면이라 본 계약 비노출)이 웹은 인증 쿠키 + 웹 리다이렉트, `?client=ios` 는 일회성 exchange code 를 app scheme(`openmake://auth/callback?code=...`)으로 전달합니다. 앱은 `/api/auth/mobile/exchange` 로 교환.',
+            description: 'Google 인가 페이지로 302 리다이렉트합니다. 완료 시 서버 콜백(`/api/auth/callback/google` — 서버↔IdP 표면이라 본 계약 비노출)이 웹은 인증 쿠키 + 웹 리다이렉트, `?client=ios` 는 일회성 exchange code 를 app scheme(`openmake://auth/callback?code=...`)으로 전달합니다. 앱은 `/api/auth/mobile/exchange` 로 교환. 처음 온 사람은 그 전에 같은 브라우저 창에서 가입 확인 화면(`/register/social`)을 거칩니다.',
             security: [],
             parameters: [
                 {
@@ -242,6 +242,71 @@ export const authPaths = {
             responses: {
                 '302': { description: 'Google 인가 URL 로 리다이렉트' },
                 '503': failureResponse('OAuth 미설정 (client id 없음)')
+            }
+        }
+    },
+    '/api/auth/oauth/signup': {
+        get: {
+            tags: ['Auth'],
+            summary: '진행 중인 소셜 첫 가입',
+            description: '처음 온 소셜 신원(또는 이메일 주인이 확인된 적 없는 계정)은 OAuth 콜백이 계정을 만들지 않고 가입 확인 화면(`/register/social`)으로 보냅니다. 그 화면이 어느 계정으로 가입하는지 읽습니다. 콜백이 심은 HttpOnly 쿠키(`oauth_signup`, 15분)로만 찾습니다.',
+            security: [],
+            responses: {
+                '200': {
+                    description: '진행 중인 가입',
+                    content: {
+                        'application/json': {
+                            schema: envelope({
+                                type: 'object',
+                                required: ['id', 'provider', 'email'],
+                                properties: {
+                                    id: { type: 'string', description: '이 가입의 번호 — POST 에 되돌려 보낸다' },
+                                    provider: { type: 'string', enum: ['google', 'github', 'kakao'] },
+                                    email: { type: 'string', nullable: true, description: '제공자가 확인한 이메일. 카카오가 인증된 이메일을 주지 않았으면 null' }
+                                }
+                            })
+                        }
+                    }
+                },
+                '404': failureResponse('진행 중인 가입이 없음(만료 또는 이미 마침)')
+            }
+        },
+        post: {
+            tags: ['Auth'],
+            summary: '소셜 첫 가입 마치기',
+            description: '생년월일과 약관·개인정보 처리방침 동의를 받아 계정을 만들고 로그인합니다. 이메일은 받지 않고 콜백에서 제공자가 확인한 값을 씁니다. 웹은 인증 쿠키를 심고, iOS 앱(`?client=ios`)과 웹 SSO 로 시작했으면 쿠키 대신 일회성 exchange code 를 실은 주소를 `next` 로 줍니다. 사전 인증 POST 이므로 CSRF 부트스트랩 필요.',
+            security: [],
+            requestBody: {
+                required: true,
+                content: {
+                    'application/json': {
+                        schema: {
+                            type: 'object',
+                            required: ['id', 'birthDate', 'agreedToTerms', 'agreedToPrivacy'],
+                            properties: {
+                                id: { type: 'string', description: 'GET 이 준 번호. 그사이 다른 창에서 새 가입을 시작했으면 404' },
+                                birthDate: { type: 'string', format: 'date' },
+                                agreedToTerms: { type: 'boolean', enum: [true] },
+                                agreedToPrivacy: { type: 'boolean', enum: [true] },
+                                consentLocale: { type: 'string', description: '동의할 때의 화면 언어 (기본 ko)' }
+                            }
+                        }
+                    }
+                }
+            },
+            responses: {
+                '200': {
+                    description: '가입과 로그인 완료 — `next` 로 이동',
+                    content: {
+                        'application/json': {
+                            schema: envelope({ type: 'object', required: ['next'], properties: { next: { type: 'string' } } })
+                        }
+                    }
+                },
+                '400': failureResponse('유효성 검사 실패 — 기준 나이보다 어리면 details.reason 은 MINIMUM_AGE_REQUIRED. 가입 확인은 남아 있어 고쳐 다시 낼 수 있음'),
+                '404': failureResponse('진행 중인 가입이 없음(만료, 이미 마침, 다른 창에서 새로 시작함)'),
+                '409': failureResponse('이 이메일의 계정에 같은 제공자의 다른 신원이 연결돼 있음'),
+                '429': failureResponse('요청 과다 (authLimiter)')
             }
         }
     },

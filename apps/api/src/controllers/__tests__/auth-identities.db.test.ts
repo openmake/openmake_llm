@@ -29,6 +29,9 @@ import { errorHandler } from '../../utils/error-handler';
 import { createAuthController } from '../auth.controller';
 import { waitsForUserRow } from '../../__tests__/helpers/held-commit-pool';
 
+/** 소셜 첫 가입 확인 화면에서 받은 것 */
+const SIGNUP = { birthDate: '1990-01-01', consentLocale: 'ko' };
+
 const describeOrSkip = CONN ? describe : describe.skip;
 const ALL: OAuthProvider[] = ['google', 'github', 'kakao'];
 
@@ -41,7 +44,7 @@ describeOrSkip('연결된 로그인 보기·끊기 (실제 Postgres)', () => {
     const oauthUser = async (name: string, ...providers: OAuthProvider[]) => {
         let user: PublicUser | undefined;
         for (const provider of providers) {
-            user = (await getAuthService().findOrCreateOAuthUser(mail(name), provider, `${name}-${TAG}`)).user!;
+            user = (await getAuthService().findOrCreateOAuthUser(mail(name), provider, `${name}-${TAG}`, SIGNUP)).user!;
         }
         created.push(user!.id);
         return { id: user!.id, token: generateToken(user!) };
@@ -171,7 +174,7 @@ describeOrSkip('연결된 로그인 보기·끊기 (실제 Postgres)', () => {
         const mine = await oauthUser('again', 'google', 'github');
         expect((await unlink(mine.token, 'google')).status).toBe(200);
         expect((await list(mine.token)).status).toBe(200);
-        const back = await getAuthService().findOrCreateOAuthUser(mail('again'), 'google', `again-${TAG}`);
+        const back = await getAuthService().findOrCreateOAuthUser(mail('again'), 'google', `again-${TAG}`, SIGNUP);
         expect(back.user!.id).toBe(mine.id);
         expect(await linked(mine.id)).toEqual(['github', 'google']);
         await audited(mine.id); // 응답 뒤에 적는 기록이라, 정리(afterAll)보다 늦게 들어가 남지 않게 기다린다

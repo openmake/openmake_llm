@@ -2005,6 +2005,15 @@
       "signIn": "登录",
       "agreementRequired": "您必须同意服务条款和隐私政策。",
       "registerFailed": "注册失败。"
+    },
+    "socialSignup": {
+      "title": "完成注册",
+      "subtitle": "这是您首次使用 {provider} 账号登录。确认出生日期并同意条款后，我们会为您创建账号。",
+      "loading": "加载中",
+      "expired": "无法继续此次注册：可能已超时、已完成，或已在其他窗口重新开始。请重新登录。",
+      "backToLogin": "返回登录",
+      "notNow": "暂不注册？",
+      "loadFailed": "无法加载注册信息，请稍后刷新此页面。"
     }
   },
   "admin": {
@@ -5648,6 +5657,7 @@
       "EMAIL_ALREADY_REGISTERED": "该邮箱已注册。请登录或使用其他邮箱。",
       "PASSWORD_POLICY": "{rules, select, none {密码不符合要求。} other {密码需要{rules}。}}",
       "GUARDIAN_EMAIL_REQUIRED": "{minAge, plural, =0 {注册需要监护人的邮箱。} other {未满 # 岁注册时需要监护人的邮箱。}}",
+      "MINIMUM_AGE_REQUIRED": "{minAge, plural, =0 {您尚未达到可注册的年龄。} other {年满 # 岁才能注册。}}",
       "REGISTRATION_FAILED": "未能完成注册，请重试。",
       "INVALID_CREDENTIALS": "邮箱或密码不正确。",
       "PASSWORDS_REQUIRED": "请输入当前密码和新密码。",

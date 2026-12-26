@@ -24,6 +24,9 @@ import { getUserManager, type PublicUser } from '../../data/user-manager';
 import { errorHandler } from '../../utils/error-handler';
 import { createAuthController } from '../auth.controller';
 
+/** 소셜 첫 가입 확인 화면에서 받은 것 */
+const SIGNUP = { birthDate: '1990-01-01', consentLocale: 'ko' };
+
 const describeOrSkip = CONN ? describe : describe.skip;
 const PASSWORD = 'Secure@123';
 const NEW_PASSWORD = 'Changed@456';
@@ -35,7 +38,7 @@ describeOrSkip('소셜 로그인으로 확인하고 새 비밀번호 정하기 (
     /** 소셜 로그인으로 가입한 계정 — 비밀번호 기록이 없다 */
     const oauthUser = async (name: string) => {
         const email = `${name}-${TAG}@example.com`;
-        const r = await getAuthService().findOrCreateOAuthUser(email, 'google', email);
+        const r = await getAuthService().findOrCreateOAuthUser(email, 'google', email, SIGNUP);
         created.push(r.user!.id);
         return { user: r.user!, email, token: r.token! };
     };
@@ -87,7 +90,7 @@ describeOrSkip('소셜 로그인으로 확인하고 새 비밀번호 정하기 (
         expect((await put(token, { newPassword: NEW_PASSWORD })).status).toBe(200);
         await audited(user.id, 'password.changed');
 
-        const again = (await getAuthService().findOrCreateOAuthUser(email, 'google', email)).token!;
+        const again = (await getAuthService().findOrCreateOAuthUser(email, 'google', email, SIGNUP)).token!;
         expect(await options(again)).toEqual({ currentPasswordRequired: true, recentOAuthLogin: false });
         const res = await put(again, { newPassword: 'Another@789' });
         expect(res.status).toBe(403);
@@ -100,7 +103,7 @@ describeOrSkip('소셜 로그인으로 확인하고 새 비밀번호 정하기 (
         const { user } = await getAuthService().register({ email, password: PASSWORD });
         created.push(user!.id);
         await mockPool.query(`INSERT INTO audit_logs (action, user_id, resource_type, resource_id) VALUES ('user.register', $1, 'user', $1)`, [user!.id]);
-        const owner = (await getAuthService().findOrCreateOAuthUser(email, 'google', email)).token!;
+        const owner = (await getAuthService().findOrCreateOAuthUser(email, 'google', email, SIGNUP)).token!;
         expect((await login(email, PASSWORD)).status).toBe(401);
         expect(await audited(user!.id, 'user.unverified_credentials_revoked')).toHaveLength(1);
 

@@ -2005,6 +2005,15 @@
       "signIn": "로그인",
       "agreementRequired": "서비스 이용약관 및 개인정보 처리방침에 동의해야 해요.",
       "registerFailed": "회원가입에 실패했어요."
+    },
+    "socialSignup": {
+      "title": "가입을 마쳐 주세요",
+      "subtitle": "{provider} 계정으로 처음 오셨어요. 생년월일과 약관 동의를 확인하면 계정을 만들어요.",
+      "loading": "불러오는 중",
+      "expired": "이 가입은 이어갈 수 없어요. 시간이 지났거나, 이미 마쳤거나, 다른 창에서 새로 시작했어요. 다시 로그인해 주세요.",
+      "backToLogin": "로그인으로 돌아가기",
+      "notNow": "지금 가입하지 않으려면",
+      "loadFailed": "가입 정보를 불러오지 못했어요. 잠시 뒤 이 화면을 새로고침해 주세요."
     }
   },
   "admin": {
@@ -5648,6 +5657,7 @@
       "EMAIL_ALREADY_REGISTERED": "이미 가입된 이메일이에요. 로그인하거나 다른 이메일을 써 주세요.",
       "PASSWORD_POLICY": "{rules, select, none {비밀번호가 규칙에 맞지 않아요.} other {비밀번호에 필요한 것: {rules}.}}",
       "GUARDIAN_EMAIL_REQUIRED": "{minAge, plural, =0 {가입하려면 법정대리인의 이메일이 필요해요.} other {만 #세 미만은 법정대리인의 이메일이 있어야 가입할 수 있어요.}}",
+      "MINIMUM_AGE_REQUIRED": "{minAge, plural, =0 {아직 가입할 수 없는 나이예요.} other {만 #세부터 가입할 수 있어요.}}",
       "REGISTRATION_FAILED": "가입을 마치지 못했어요. 다시 시도해 주세요.",
       "INVALID_CREDENTIALS": "이메일이나 비밀번호가 맞지 않아요.",
       "PASSWORDS_REQUIRED": "현재 비밀번호와 새 비밀번호를 모두 입력해 주세요.",

@@ -311,32 +311,36 @@ export function buildRedirectUri(req: Request, provider: 'google' | 'github' | '
  * path 는 내부 고정 경로만 전달 (open redirect / XSS 불가).
  */
 /**
- * 모바일(iOS) OAuth 완료 — 일회성 exchange code 를 발급하고 app scheme 으로 리다이렉트.
+ * 모바일(iOS) OAuth 완료 — 일회성 exchange code 를 실은 app scheme 주소.
  *
  * app scheme URL 은 로그·타 앱 가로채기에 노출될 수 있으므로 토큰을 직접 싣지 않고
  * 단명(기본 60s)·일회성 코드만 전달한다. 앱은 `POST /api/auth/mobile/exchange` 로 교환.
  * (config/security.ts MOBILE_AUTH 참고 — iOS 축 2)
  */
-export async function issueMobileExchangeRedirect(res: Response, userId: string, provider: string): Promise<void> {
+export async function mobileExchangeUrl(userId: string, provider: string): Promise<string> {
     const code = await createExchangeCode(userId, provider);
-    const target = `${MOBILE_AUTH.APP_SCHEME}://${MOBILE_AUTH.CALLBACK_HOST_PATH}?code=${code}`;
     log.info(`[OAuth] 모바일 exchange code 발급 (provider=${provider}, user=${userId})`);
-    res.redirect(target);
+    return `${MOBILE_AUTH.APP_SCHEME}://${MOBILE_AUTH.CALLBACK_HOST_PATH}?code=${code}`;
 }
 
 /**
- * 웹 SSO 클라이언트(config/security.ts SSO_CLIENTS) 완료 — 일회성 exchange code 를 등록된
- * redirect URI 로 전달한다. 코드 저장소·TTL·교환 엔드포인트는 모바일과 같다.
+ * 웹 SSO 클라이언트(config/security.ts SSO_CLIENTS) 완료 — 일회성 exchange code 를 실은, 등록된
+ * redirect URI. 코드 저장소·TTL·교환 엔드포인트는 모바일과 같다.
+ * @returns 등록되지 않은 클라이언트면 null
  */
-export async function issueSsoExchangeRedirect(res: Response, userId: string, client: string, provider: string): Promise<void> {
+export async function ssoExchangeUrl(userId: string, client: string, provider: string): Promise<string | null> {
     const target = SSO_CLIENTS[client]?.redirectUri;
-    if (!target) {
-        res.status(400).type('text').send('unknown sso client');
-        return;
-    }
+    if (!target) return null;
     const code = await createExchangeCode(userId, `sso:${client}:${provider}`);
     log.info(`[OAuth] SSO exchange code 발급 (client=${client}, provider=${provider}, user=${userId})`);
-    res.redirect(`${target}?code=${code}`);
+    return `${target}?code=${code}`;
+}
+
+/** 이미 로그인한 사용자를 웹 SSO 클라이언트로 보낸다 */
+export async function issueSsoExchangeRedirect(res: Response, userId: string, client: string, provider: string): Promise<void> {
+    const url = await ssoExchangeUrl(userId, client, provider);
+    if (url) res.redirect(url);
+    else res.status(400).type('text').send('unknown sso client');
 }
 
 async function createExchangeCode(userId: string, provider: string): Promise<string> {
@@ -370,7 +374,7 @@ export function sendOAuthSuccessRedirect(res: Response, path: string): void {
     res.status(200).type('html').send(
         '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">' +
         `<meta http-equiv="refresh" content="0;url=${href}">` +
-        '<title>로그인 완료</title></head>' +
-        `<body style="font-family:sans-serif">로그인 완료. 이동 중…<br><a href="${href}">계속하기</a></body></html>`,
+        '<title>OpenMake</title></head>' +
+        `<body style="font-family:sans-serif">이동 중…<br><a href="${href}">계속하기</a></body></html>`,
     );
 }

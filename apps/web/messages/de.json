@@ -2005,6 +2005,15 @@
       "signIn": "Anmelden",
       "agreementRequired": "Sie müssen den Nutzungsbedingungen und der Datenschutzerklärung zustimmen.",
       "registerFailed": "Registrierung fehlgeschlagen."
+    },
+    "socialSignup": {
+      "title": "Registrierung abschließen",
+      "subtitle": "Sie melden sich zum ersten Mal mit {provider} an. Wir erstellen Ihr Konto, sobald Sie Ihr Geburtsdatum angegeben und den Bedingungen zugestimmt haben.",
+      "loading": "Wird geladen",
+      "expired": "Diese Registrierung kann nicht fortgesetzt werden. Sie ist abgelaufen, bereits abgeschlossen oder wurde in einem anderen Fenster neu gestartet. Bitte melden Sie sich erneut an.",
+      "backToLogin": "Zurück zur Anmeldung",
+      "notNow": "Doch nicht registrieren?",
+      "loadFailed": "Ihre Registrierung konnte nicht geladen werden. Bitte laden Sie diese Seite in Kürze neu."
     }
   },
   "admin": {
@@ -5648,6 +5657,7 @@
       "EMAIL_ALREADY_REGISTERED": "Für diese E-Mail-Adresse gibt es bereits ein Konto. Melden Sie sich an oder verwenden Sie eine andere Adresse.",
       "PASSWORD_POLICY": "{rules, select, none {Das Passwort erfüllt die Anforderungen nicht.} other {Das Passwort braucht {rules}.}}",
       "GUARDIAN_EMAIL_REQUIRED": "{minAge, plural, =0 {Für die Registrierung ist die E-Mail-Adresse eines Erziehungsberechtigten nötig.} other {Wenn Sie unter # Jahre alt sind, ist für die Registrierung die E-Mail-Adresse eines Erziehungsberechtigten nötig.}}",
+      "MINIMUM_AGE_REQUIRED": "{minAge, plural, =0 {Sie sind für eine Registrierung noch zu jung.} other {Sie müssen mindestens # Jahre alt sein, um sich zu registrieren.}}",
       "REGISTRATION_FAILED": "Das Konto konnte nicht erstellt werden. Versuchen Sie es noch einmal.",
       "INVALID_CREDENTIALS": "E-Mail-Adresse oder Passwort ist falsch.",
       "PASSWORDS_REQUIRED": "Geben Sie das aktuelle und das neue Passwort ein.",

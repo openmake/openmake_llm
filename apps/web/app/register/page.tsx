@@ -3,14 +3,14 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { ArrowRight, LoaderCircle } from "lucide-react";
 import { ApiClient } from "@/lib/api-client";
 import { gaEvent, GA_EVENTS } from "@/lib/analytics";
-import { EXTERNAL_LINKS, policyUrl } from "@/lib/external-links";
 import { fieldChange, NO_FORM_ERRORS, useFormErrors, type FormErrors, type FormShape } from "@/lib/form-errors";
 import { usePasswordRules } from "@/lib/password-rules";
 import { AuthField } from "@/components/auth/auth-field";
+import { ConsentFields, NO_CONSENT } from "@/components/auth/consent-fields";
 import { Button } from "@/components/ui/primitives";
 
 type Field = "username" | "email" | "password" | "birthDate";
@@ -19,19 +19,8 @@ const FORM: FormShape<Field> = {
   reasons: { EMAIL_INVALID: "email", EMAIL_ALREADY_REGISTERED: "email", PASSWORD_POLICY: "password", GUARDIAN_EMAIL_REQUIRED: "birthDate" },
 };
 
-/** 동의 문구의 문서 이름 — 운영자가 주소를 설정했으면 새 탭으로 여는 링크다 */
-function PolicyName({ href, children }: { href: string | null; children: React.ReactNode }) {
-  if (!href) return <span className="font-medium text-fg">{children}</span>;
-  return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className="font-medium text-fg underline underline-offset-2">
-      {children}
-    </a>
-  );
-}
-
 export default function RegisterPage() {
   const t = useTranslations("auth.register");
-  const locale = useLocale();
   const formErrors = useFormErrors(FORM);
   const passwordRules = usePasswordRules();
   const router = useRouter();
@@ -39,14 +28,13 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [birthDate, setBirthDate] = useState("");
-  const [agreedToTerms, setAgreedToTerms] = useState(false);
-  const [agreedToPrivacy, setAgreedToPrivacy] = useState(false);
+  const [consent, setConsent] = useState(NO_CONSENT);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<FormErrors<Field>>(NO_FORM_ERRORS);
   const change = fieldChange(setErrors);
 
   const submit = async () => {
-    if (!agreedToTerms || !agreedToPrivacy) {
+    if (!consent.terms || !consent.privacy) {
       setErrors({ banner: t("agreementRequired"), fields: {} });
       return;
     }
@@ -143,36 +131,7 @@ export default function RegisterPage() {
             onChange={change("birthDate", setBirthDate)}
           />
 
-          <div className="mt-4 space-y-2.5">
-            <label className="flex items-start gap-2.5 text-xs text-fg-2">
-              <input
-                type="checkbox"
-                checked={agreedToTerms}
-                onChange={(e) => setAgreedToTerms(e.target.checked)}
-                className="mt-0.5 shrink-0 accent-[var(--accent)]"
-              />
-              <span>
-                {t.rich("agreeTerms", {
-                  b: (chunks) => <PolicyName href={policyUrl(EXTERNAL_LINKS.terms, locale)}>{chunks}</PolicyName>,
-                })}{" "}
-                <span className="text-danger">*</span>
-              </span>
-            </label>
-            <label className="flex items-start gap-2.5 text-xs text-fg-2">
-              <input
-                type="checkbox"
-                checked={agreedToPrivacy}
-                onChange={(e) => setAgreedToPrivacy(e.target.checked)}
-                className="mt-0.5 shrink-0 accent-[var(--accent)]"
-              />
-              <span>
-                {t.rich("agreePrivacy", {
-                  b: (chunks) => <PolicyName href={policyUrl(EXTERNAL_LINKS.privacy, locale)}>{chunks}</PolicyName>,
-                })}{" "}
-                <span className="text-danger">*</span>
-              </span>
-            </label>
-          </div>
+          <ConsentFields value={consent} onChange={setConsent} />
 
           <Button type="submit" disabled={loading} className="mt-5 w-full">
             {loading ? (

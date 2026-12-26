@@ -116,7 +116,7 @@ export const useAnalyticsState = (): AnalyticsState => useSyncExternalStore(subs
 export const GA_EVENTS = {
   /** 로그인 성공 — method: password | google | github | kakao | guest */
   login: "login",
-  /** 회원가입 성공 — method: password */
+  /** 회원가입 성공 — method: password | google | github | kakao */
   signUp: "sign_up",
   /** 채팅 메시지 전송(핵심 인게이지먼트) — chat_mode, model_id, web_search, with_attachment */
   chatMessageSent: "chat_message_sent",
