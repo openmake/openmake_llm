@@ -15,6 +15,7 @@ import { callJson, callBinary, downloadProviderUrl, HttpCallError } from '../htt
 import { collectAttachments } from '../orchestrate';
 import { collectMediaFiles } from '../../chat-service/attach-context';
 import { stripCredentialHeaders } from '../../../security/ssrf-guard';
+import { MEDIA_DURATION_PATTERN } from '../../../config/capabilities';
 
 const target = { capability: 'text.reason', fullId: 'hasa:m', providerId: 'hasa', model: 'hasa/m', baseUrl: 'http://gw', endpoint: '/v1/chat/completions', headers: { Authorization: 'Bearer m', 'x-api-key': 'k' }, params: {}, source: 'user', transport: 'gateway' } as const;
 const realFetch = global.fetch;
@@ -217,6 +218,35 @@ describe('statedDurationSec·계획 인자 hook — Planner 가 duration 을 비
         // 음표 길이는 시간이 아니다 — 곡 설계서가 8분(480초) 곡이 된 결함 (2026-09-24)
         expect(statedDurationSec('경쾌한 8분 리듬, 8분 음표의 바운스, 16분음표, 4분의 3박자, 2분 쉼표')).toBeUndefined();
         expect(statedDurationSec('8분 음표 리듬으로 3분짜리 노래')).toBe(180);
+        for (const text of ['a 6-second clip', 'a 6 - second clip', 'a 6  -second clip', 'a 6 -\nsecs clip']) expect([text, statedDurationSec(text)]).toEqual([text, 6]);
+        expect(statedDurationSec('3 - min 30 - sec')).toBe(210);
+    });
+    it('숫자와 단위 사이의 공백·붙임표가 어떻게 놓여도 풀어 쓴 규칙과 같은 자리를 읽는다', () => {
+        const plain = /(\d+(?:\.\d+)?)\s*(?:분(?!\s*(?:음표|쉼표|음|리듬|박|의))|-?\s*min(?:ute)?s?\b)(?:\s*(\d+(?:\.\d+)?)\s*(?:초|-?\s*sec(?:ond)?s?\b))?|(\d+(?:\.\d+)?)\s*(?:초|秒|-?\s*sec(?:ond)?s?\b)/gi;
+        const words = ['1', '12', '3.5', '.', '분', '초', '秒', 'min', 'minutes', '-', '-', 'sec', 'seconds', '음표', '박', 'x'];
+        const gaps = ['', '', ' ', '  ', '\n', '\t'];
+        const read = (rule: RegExp, text: string) => [...text.matchAll(rule)].map((m) => [m.index, ...m]);
+        let seed = 7;
+        const next = (n: number): number => (seed = (seed * 48271) % 2147483647) % n;
+        let found = 0;
+        for (let i = 0; i < 5000; i++) {
+            const text = Array.from({ length: 2 + next(8) }, () => words[next(words.length)] + gaps[next(gaps.length)]).join('');
+            const expected = read(plain, text);
+            found += expected.length;
+            if (JSON.stringify(read(MEDIA_DURATION_PATTERN, text)) !== JSON.stringify(expected)) throw new Error(`다르다: ${JSON.stringify(text)}`);
+        }
+        expect(found).toBeGreaterThan(1000);
+    });
+    it('숫자 뒤의 공백이나 숫자 줄이 아주 길어도 금방 읽는다', () => {
+        statedDurationSec('3분 30초'); // 정규식을 처음 쓰는 시간은 재지 않는다
+        for (const lead of ['1', '3분 30', '3분', '1 -']) for (const gap of [' ', '\t', '\u3000']) {
+            const started = performance.now();
+            statedDurationSec(`${lead}${gap.repeat(100_000)}`);
+            expect([lead, gap, performance.now() - started < 1_000]).toEqual([lead, gap, true]);
+        }
+        const started = performance.now();
+        statedDurationSec('1'.repeat(200_000));
+        expect(performance.now() - started).toBeLessThan(1_000);
     });
     it('소유 handler 의 hook 이 계획 인자에 적용된다 — 원문 길이 우선, 없으면 계획값 그대로', () => {
         expect(music('5분짜리 발라드 만들어줘')).toEqual({ duration: '300' });

@@ -311,9 +311,9 @@ export class SkillCreatorService {
         try {
             return JSON.parse(trimmed);
         } catch {
-            const fence = trimmed.match(/```(?:json)?\s*([\s\S]+?)\s*```/);
+            const fence = trimmed.match(/```(?:json)?([\s\S]+?)```/);
             if (!fence) throw new Error('응답에서 JSON 을 찾지 못함');
-            return JSON.parse(fence[1]);
+            return JSON.parse(fence[1].trim());
         }
     }
 

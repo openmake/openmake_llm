@@ -27,8 +27,10 @@ export function recoverTextToolCalls(content: string): ToolCall[] {
     }
 
     // Hermes: <tool_call>{"name":"X","arguments":{...}}</tool_call>
+    // 닫히지 않은 표시만 이어진 글을 표시마다 끝까지 훑지 않게, 마지막으로 닫힌 곳까지만 본다
+    const closed = content.slice(0, Math.max(0, content.lastIndexOf('</tool_call>')) + '</tool_call>'.length);
     const hermesRe = /<tool_call>([\s\S]*?)<\/tool_call>/g;
-    for (let m: RegExpExecArray | null; (m = hermesRe.exec(content)) !== null;) {
+    for (let m: RegExpExecArray | null; (m = hermesRe.exec(closed)) !== null;) {
         try {
             const j = JSON.parse(m[1].trim()) as { name?: unknown; arguments?: unknown };
             if (j && typeof j.name === 'string') {

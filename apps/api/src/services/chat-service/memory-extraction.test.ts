@@ -1,5 +1,6 @@
 /** 자동 기억형성(#3 b) 순수 함수 유닛 — DB/LLM 무관. */
 import { extractHeuristicMemories, isDuplicateMemory } from './memory-extraction';
+import { MEMORY_EXTRACTION } from '../../config/memory-extraction';
 
 describe('extractHeuristicMemories', () => {
     it('"~ 기억해줘" 저장 의도 추출', () => {
@@ -31,6 +32,43 @@ describe('extractHeuristicMemories', () => {
         }
         expect(extractHeuristicMemories('내  생일은   3월 5일이야     기억해줘')).toEqual(extractHeuristicMemories('내 생일은 3월 5일이야 기억해줘'));
         expect(extractHeuristicMemories('표 제목\n\n회의는 매주 월요일 오전 10시\n\n잊지 마')).toEqual(['회의는 매주 월요일 오전 10시']);
+    });
+    it('저장할 말과 계기 말 사이에 줄바꿈이 있어도 앞줄의 말을 뽑는다', () => {
+        for (const gap of ['\n', ' \n', '\n\n   ', '      ', '\r\n', '을 ', '\n를 좀 ']) {
+            expect([gap, extractHeuristicMemories(`안녕\n우리 집 비밀 간식${gap}기억해줘`)]).toEqual([gap, ['우리 집 비밀 간식']]);
+        }
+        expect(extractHeuristicMemories(`가나\n${'다라마바'.repeat(60)} 기억해줘`)).toEqual(['다라마바'.repeat(50).slice(0, MEMORY_EXTRACTION.maxLen)]);
+        expect(extractHeuristicMemories('표\n\n기억해줘')).toEqual([]); // 네 글자가 안 되는 말은 저장하지 않는다
+    });
+    it('앞에서부터 읽는 정규식과 뽑는 말이 같다', () => {
+        const forward = [
+            /(.{4,200}?)\s*(?:을|를|은|는|이|가)?\s*(?:좀\s*)?기억\s*(?:해\s*(?:둬|줘|주세요|두세요)|하고\s*있어|해\s*두)/u,
+            /(.{4,200}?)\s*(?:을|를)?\s*잊지\s*(?:마|말아|말아줘|마세요)/u,
+        ];
+        const words = ['기억', '기억해줘', '기억 하고 있어', '잊지', '잊지 마', '를', '이', '좀', '나', '커피', '우리 집', '😀', 'x'.repeat(60), '😀'.repeat(45)];
+        const gaps = ['', '', ' ', '\n', '\r', ' \n', '      ', '\n     '];
+        let seed = 7;
+        const next = (n: number): number => (seed = (seed * 48271) % 2147483647) % n;
+        let picked = 0;
+        for (let i = 0; i < 6000; i++) {
+            const text = Array.from({ length: 1 + next(8) }, () => words[next(words.length)] + gaps[next(gaps.length)]).join('');
+            forward.forEach((re, k) => {
+                const expected = re.exec(text)?.[1].trim() ?? null;
+                const actual = MEMORY_EXTRACTION.heuristicPatterns[k].re.exec(text)?.[1].trim() ?? null;
+                if (expected !== null) picked++;
+                if (actual !== expected) throw new Error(`다르다: ${JSON.stringify([text, expected, actual])}`);
+            });
+        }
+        expect(picked).toBeGreaterThan(1000);
+    });
+    it('아주 긴 글도 금방 끝난다', () => {
+        extractHeuristicMemories('커피를 기억해줘'); // 정규식을 처음 쓰는 시간은 재지 않는다
+        const long = 400_000;
+        for (const text of [`기억${'x'.repeat(long)}`, `기억해줘\n${'x'.repeat(long)}`, `잊지마\n${'가'.repeat(long)}`, '기억'.repeat(long / 2), '잊지마\n'.repeat(long / 4), '나는'.repeat(long / 2), ...[' ', '\n', '\u3000'].flatMap((gap) => [`품목${gap.repeat(long)}기억하고`, `ab를${gap.repeat(long)}좀 기억해줘`, `ab${gap.repeat(long)}기억해줘`, `ab${gap.repeat(long)}잊지 마`, `나는${gap.repeat(long)}x`])]) {
+            const started = performance.now();
+            extractHeuristicMemories(text);
+            expect([text.slice(0, 8), performance.now() - started < 1_000]).toEqual([text.slice(0, 8), true]);
+        }
     });
     it('빈 입력', () => {
         expect(extractHeuristicMemories('')).toEqual([]);

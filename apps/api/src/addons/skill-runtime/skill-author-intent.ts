@@ -18,7 +18,7 @@ export const SKILL_AUTHOR_TOOL_NAME = 'create_skill';
  * 영어는 'skill' 단독이 흔한 일반어("coding skills")라 생성 동사 + 관사/new + skill 형태만 본다.
  */
 export const SKILL_AUTHOR_INTENT_PATTERNS: readonly RegExp[] = [
-    /스킬\s*(?:을|를)?\s*(?:하나\s*)?(?:새로\s*)?(?:만들|생성|등록|작성)/,
+    /스킬(?:\s*[을를])?(?:\s*하나)?(?:\s*새로)?\s*(?:만들|생성|등록|작성)/,
     /(?:스킬|skill)\s*(?:로|으로)\s*(?:만들|등록|저장|생성)/i,
     /\b(?:create|make|build|write|register|add)\s+(?:me\s+)?(?:a|an|new|this\s+as\s+a)\s+(?:new\s+)?(?:\w+\s+){0,3}skill\b/i,
     /\b(?:turn|save|make)\s+(?:this|it|that)\s+(?:into|as)\s+a\s+skill\b/i,

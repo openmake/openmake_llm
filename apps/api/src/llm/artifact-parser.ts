@@ -448,7 +448,7 @@ function slug(s: string): string {
 
 /** code fence 첫 함수/클래스 이름을 title 후보로 추출 — 못 찾으면 lang + 'snippet'. */
 function titleFor(lang: string | null, body: string): string {
-    const m = body.match(/^\s*(?:def|function|class|fn|func|public|private|static|export)\s+([a-zA-Z_][a-zA-Z0-9_]*)/m);
+    const m = body.match(/^[^\S\n\r\u2028\u2029]*(?:def|function|class|fn|func|public|private|static|export)\s+([a-zA-Z_][a-zA-Z0-9_]*)/m);
     if (m) return m[1];
     return lang ? `${lang} snippet` : 'code';
 }

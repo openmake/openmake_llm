@@ -159,7 +159,7 @@ describe('같은 말이 이어지거나 짝이 닫히지 않은 글에서도 오
         }
         expect(attached('\u3000> 请把附件里的表格做成Excel文件。')).toBe(false); // 전각 공백으로 들여 쓴 인용 줄
     });
-    it('한 문장이 아주 길면 부탁의 규칙을 돌리지 않는다 — 문장 길이의 상한을 빼면 여기서 몇 초가 걸린다', () => {
+    it('길이의 상한을 넘는 한 문장은 부탁의 규칙을 돌리지 않고 채팅에 둔다', () => {
         const startedAt = performance.now();
         attached('pdfの'.repeat(25_000));
         expect(performance.now() - startedAt).toBeLessThan(1500);

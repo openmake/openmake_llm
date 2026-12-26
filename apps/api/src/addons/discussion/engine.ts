@@ -77,12 +77,12 @@ const logger = createLogger('Discussion');
  */
 const EVIDENCE_MARKER_PATTERN = /예시|사례|예를 들|example|e\.g\.|for instance/i;
 
-/**
- * Self-Consistency 평가 응답에서 consensus / conflicts 키를 포함한
- * JSON 객체를 추출하기 위한 패턴.
- * LLM이 JSON 앞뒤로 prose 를 추가하는 경우에 대응.
- */
-const SELF_CONSISTENCY_JSON_PATTERN = /\{[\s\S]*"consensus"[\s\S]*"conflicts"[\s\S]*\}/;
+/** Self-Consistency 평가 응답에서 consensus · conflicts 키를 차례로 담은 JSON 만 꺼낸다 — LLM 이 앞뒤에 말을 붙이기도 한다. 없으면 null */
+function consistencyJsonOf(response: string): string | null {
+    const json = response.slice(Math.max(0, response.indexOf('{')), response.lastIndexOf('}') + 1);
+    const consensusAt = json.startsWith('{') ? json.indexOf('"consensus"') : -1;
+    return consensusAt >= 0 && json.includes('"conflicts"', consensusAt + '"consensus"'.length) ? json : null;
+}
 
 // Re-export all types so consumers importing from discussion-engine don't break
 export type { DiscussionProgress, DiscussionResult } from './types';
@@ -324,13 +324,13 @@ ${contextInstructions}
             const response = await generateResponse(evaluationPrompt, contextMessage);
 
             // JSON 추출 (LLM이 부가 텍스트를 추가할 수 있으므로 패턴 매칭)
-            const jsonMatch = response.match(SELF_CONSISTENCY_JSON_PATTERN);
-            if (!jsonMatch) {
+            const json = consistencyJsonOf(response);
+            if (!json) {
                 logger.warn('Self-Consistency Score: JSON 패턴 미매칭, 폴백 반환');
                 return { score: 0.7, consensusPoints: [], conflictPoints: [] };
             }
 
-            const parsed = JSON.parse(jsonMatch[0]) as {
+            const parsed = JSON.parse(json) as {
                 consensus: string[];
                 conflicts: string[];
             };

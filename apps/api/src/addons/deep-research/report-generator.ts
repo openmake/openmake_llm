@@ -220,7 +220,7 @@ export async function generateReport(params: {
             if (!reportBody.trim()) throw new Error(`본문을 받기 전에 ${cutBy}에 닿음`);
             logger.warn(`[DeepResearch] 보고서가 ${cutBy}에 잘림 — 받은 ${reportBody.length}자까지 쓰고 알림`);
             // 코드 블록 안에서 잘렸으면 닫는다 — 뒤에 붙는 참고문헌이 코드로 보이지 않게
-            if ((reportBody.match(/^\s*```/gm)?.length ?? 0) % 2 === 1) reportBody += '\n```';
+            if ((reportBody.match(/^[^\S\n\r\u2028\u2029]*```/gm)?.length ?? 0) % 2 === 1) reportBody += '\n```';
         }
         const content = `${reportBody}\n\n## ${h.references}\n\n${buildReferencesBlock(uniqueSources, h.references)}`;
 

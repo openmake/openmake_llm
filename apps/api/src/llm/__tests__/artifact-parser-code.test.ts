@@ -219,3 +219,12 @@ describe('끊긴 답 저장 — 끝의 잘린 여는 태그', () => {
         expect(stripArtifactMarkup('```\n예\n```\n만들게요. <artifact id="q3" ki').content).toBe('```\n예\n```\n만들게요. ');
     });
 });
+
+it('코드의 제목은 첫 정의의 이름이고, 빈 줄이 아주 많아도 금방 찾는다', () => {
+    const titleOf = (body: string): string | undefined => extractAndStripArtifacts(`\`\`\`python\n${body}\n\`\`\``).artifacts[0]?.title;
+    const body = 'x = 1\n'.repeat(60);
+    expect(titleOf(`${body}\n\n    def first(a):\n        pass\ndef second():\n    pass`)).toBe('first');
+    const started = performance.now();
+    expect(titleOf(`${body}${'\n'.repeat(100_000)}y = 2`)).toBe('python snippet');
+    expect(performance.now() - started).toBeLessThan(1_000);
+});
