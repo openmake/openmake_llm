@@ -7,6 +7,7 @@ import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Pool } from 'pg';
+import { getConfig } from '../../config/env';
 import { RSI_OVERLAP } from '../../config/rsi-gate';
 import { getTaskSandboxConfig, type TaskSandboxConfig } from '../../config/task-sandbox';
 import { ExternalKeysRepository } from '../../data/repositories/external-keys-repo';
@@ -16,6 +17,7 @@ import { RsiEvaluationRepository, type RsiRunConditions } from '../../data/repos
 import { RsiGateRepository } from '../../data/repositories/rsi-gate-repository';
 import { RsiHoldoutLedgerRepository } from '../../data/repositories/rsi-holdout-ledger-repository';
 import { ServerExternalKeysRepository } from '../../data/repositories/server-external-keys-repo';
+import { SystemSettingsRepository } from '../../data/repositories/system-settings-repo';
 import { UserModelRolesRepository } from '../../data/repositories/user-model-roles-repo';
 import { staticFindings } from '../../rsi/critic';
 import { evaluateGate } from '../../rsi/gate';
@@ -25,7 +27,7 @@ import { ensurePrivateRoot } from '../../services/task-sandbox/sandbox-host-writ
 import { sourceDrift } from './code-agent-contract';
 import { isSmokeRow } from './evaluation-plan';
 import { toModelId } from './model-group';
-import type { PreflightContext, PreflightProbes } from './preflight';
+import { EVAL_ACCOUNT_GUIDE, type ModelServerGap, type PreflightContext, type PreflightProbes } from './preflight';
 import { isTableId, registrationRefusal } from './preregistration';
 import { inspectReevaluation } from './reevaluation';
 import { sealedConditionsRefusal } from './run-conditions';
@@ -62,6 +64,20 @@ const runCommand = (file: string, args: readonly string[], cwd?: string): Promis
 /** PURE: 저장소에 있는 마이그레이션 가운데 적용되지 않은 것 */
 export function pendingMigrations(files: readonly string[], applied: readonly string[]): string[] {
     return files.filter((f) => { const version = MIGRATION_RE.exec(f)?.[1]; return version !== undefined && !applied.includes(version); }).sort();
+}
+
+/** 모델 서버에 붙는 데 쓰는 설정 — 관리자 화면에서 바꿀 수 있다 */
+const MODEL_SERVER_KEYS = ['LLM_BASE_URL', 'LLM_API_KEY'] as const;
+type ModelServerKey = (typeof MODEL_SERVER_KEYS)[number];
+
+/** PURE: 저장된 값(없으면 null, 풀지 못했으면 value 가 null)과 평가가 쓰는 값을 견준다. 주소 끝의 / 는 가리지 않는다. 값은 내지 않는다 */
+export function compareModelServer(stored: Record<ModelServerKey, { value: string | null } | null>, own: Record<ModelServerKey, string>): ModelServerGap {
+    const bare = (key: ModelServerKey, value: string): string => (key === 'LLM_BASE_URL' ? value.trim().replace(/\/+$/, '') : value.trim());
+    const kept = MODEL_SERVER_KEYS.flatMap((key) => { const row = stored[key]; return row ? [{ key, value: row.value }] : []; });
+    return {
+        differs: kept.filter(({ key, value }) => value !== null && bare(key, value) !== bare(key, own[key])).map(({ key }) => key),
+        unreadable: kept.filter(({ value }) => value === null).map(({ key }) => key),
+    };
 }
 
 /**
@@ -151,6 +167,10 @@ export function createPreflightProbes({ candidate, plan, running }: PreflightCon
             });
             return { modelId, ...(degraded ? { degraded } : {}) };
         },
+        modelServerGap: async () => {
+            const settings = new SystemSettingsRepository(await db()), { llmBaseUrl, llmApiKey } = getConfig();
+            return compareModelServer({ LLM_BASE_URL: await settings.findByKey('LLM_BASE_URL'), LLM_API_KEY: await settings.findByKey('LLM_API_KEY') }, { LLM_BASE_URL: llmBaseUrl, LLM_API_KEY: llmApiKey });
+        },
         gatewayModels: async () => {
             const { createClient } = await import('../../llm');
             return (await createClient({ model: running.id, timeout: GATEWAY_TIMEOUT_MS, maxRetries: 0 }).listModels()).models.map((m) => m.name);
@@ -164,9 +184,9 @@ export function createPreflightProbes({ candidate, plan, running }: PreflightCon
             const [{ UserRepository }, { AgentTaskHistoryRepository }, { effectiveMemoryLearning }] = await Promise.all([
                 import('../../data/repositories/user-repository'), import('../../data/repositories/agent-task-history-repository'), import('../../services/chat-service/memory-policy'),
             ]);
-            if (effectiveMemoryLearning((await new UserRepository(pool).getPreferences(o.userId)).memoryLearning)) return '계정의 장기 기억이 켜져 있다 — 기억이 프롬프트에 실려 팔마다 달라질 수 있다. 평가 전용 계정에서 끈다';
+            if (effectiveMemoryLearning((await new UserRepository(pool).getPreferences(o.userId)).memoryLearning)) return `계정의 장기 기억이 켜져 있다 — 기억이 프롬프트에 실려 팔마다 달라질 수 있다. 평가 전용 계정이면 끄고, 아니면 ${EVAL_ACCOUNT_GUIDE}`;
             const past = await new AgentTaskHistoryRepository(pool).getLessonCandidates(o.userId, 1, { skipScheduled: false, skipFailureClasses: [] });
-            return past.length ? '평가 말고도 작업을 한 계정이다 — 지난 작업의 교훈이 프롬프트에 실린다. 평가 전용 계정을 따로 준다' : null;
+            return past.length ? `평가 말고도 작업을 한 계정이다 — 지난 작업의 교훈이 프롬프트에 실린다. ${EVAL_ACCOUNT_GUIDE}` : null;
         },
         codeAgentDrift: () => (o.codeAgentSource ? sourceDrift(o.codeAgentSource) : null),
         sandboxProblem: async () => {

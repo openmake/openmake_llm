@@ -7,8 +7,8 @@ import { withBoundary } from '../../../rsi/guidance-heads';
 import { candidateHash, type RsiCandidate } from '../candidate';
 import { CONTROL_CONDITIONS } from '../controls';
 import { pinAgentModel } from '../model-group';
-import type { PreflightContext } from '../preflight';
-import { createPreflightProbes, type ProbeOptions } from '../preflight-probes';
+import { EVAL_ACCOUNT_GUIDE, type PreflightContext } from '../preflight';
+import { compareModelServer, createPreflightProbes, type ProbeOptions } from '../preflight-probes';
 import { createPlan } from '../staged-evaluation';
 
 const sandbox = { enabled: true, dockerPath: process.execPath, image: 'img' };
@@ -46,7 +46,7 @@ afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
 test('DB 가 없으면 DB 를 보는 확인은 모두 던진다 — 괜찮다고 하지 않는다', async () => {
     const { probes } = probesOf({}, { pool: null });
-    for (const probe of [probes.pendingMigrations, probes.registrationRefusal, probes.formProblems, probes.holdout, probes.proposalModel, probes.agentModel, probes.accountExists, probes.accountProblem, probes.measured]) {
+    for (const probe of [probes.pendingMigrations, probes.registrationRefusal, probes.formProblems, probes.holdout, probes.proposalModel, probes.agentModel, probes.modelServerGap, probes.accountExists, probes.accountProblem, probes.measured]) {
         await expect(probe()).rejects.toThrow('DATABASE_URL 이 없다');
     }
 });
@@ -54,7 +54,7 @@ test('DB 가 없으면 DB 를 보는 확인은 모두 던진다 — 괜찮다고
 test('DB 에 닿지 않으면 한 번만 두드리고 모두 같은 까닭으로 던진다', async () => {
     const query = jest.fn().mockRejectedValue(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }));
     const probes = createPreflightProbes(context, { pool: { query } as unknown as Pool, repoRoot: repo, conditions: CONTROL_CONDITIONS, userId: 'u' });
-    for (const probe of [probes.pendingMigrations, probes.holdout, probes.agentModel, probes.accountExists, probes.accountProblem, probes.measured]) await expect(probe()).rejects.toThrow('ECONNREFUSED');
+    for (const probe of [probes.pendingMigrations, probes.holdout, probes.agentModel, probes.modelServerGap, probes.accountExists, probes.accountProblem, probes.measured]) await expect(probe()).rejects.toThrow('ECONNREFUSED');
     expect(query).toHaveBeenCalledTimes(1);
 });
 
@@ -139,13 +139,32 @@ test('평가 계정 — 장기 기억이 꺼져 있고 평가가 아닌 작업�
     const account = (preferences: object | null, tasks: unknown[] = []) => probesOf({ 'SELECT preferences': [{ preferences }], 'FROM agent_tasks': tasks }).probes.accountProblem();
     // 설정한 적이 없으면 켜진 것이다
     for (const preferences of [null, {}, { memoryLearning: true }]) expect(await account(preferences)).toMatch(/장기 기억이 켜져 있다/);
-    expect(await account({ memoryLearning: false }, [{ id: 't' }])).toMatch(/평가 전용 계정/);
+    expect(await account({ memoryLearning: false }, [{ id: 't' }])).toContain(EVAL_ACCOUNT_GUIDE);
     expect(await account({ memoryLearning: false })).toBeNull();
+});
+
+describe('모델 서버 설정', () => {
+    const own = { LLM_BASE_URL: 'http://a:1/v1', LLM_API_KEY: 'k' };
+    const compare = (url: string | null | undefined, key: string | null | undefined) =>
+        compareModelServer({ LLM_BASE_URL: url === undefined ? null : { value: url }, LLM_API_KEY: key === undefined ? null : { value: key } }, own);
+
+    test('저장된 것만 견주고, 주소 끝의 / 는 다르다고 하지 않는다', () => {
+        for (const same of [compare(undefined, undefined), compare('http://a:1/v1/', 'k')]) expect(same).toEqual({ differs: [], unreadable: [] });
+        expect(compare('http://b:1/v1', 'other')).toEqual({ differs: ['LLM_BASE_URL', 'LLM_API_KEY'], unreadable: [] });
+        expect(compare(undefined, null)).toEqual({ differs: [], unreadable: ['LLM_API_KEY'] });
+    });
+
+    test('서버가 저장한 표에서 읽고, 값은 내지 않는다', async () => {
+        const row = { key: 'LLM_BASE_URL', value: 'http://stored.example:9/v1', is_secret: false, updated_at: new Date(0) };
+        const query = jest.fn(async (sql: string, params?: unknown[]) => ({ rows: sql.includes('FROM system_settings') && params?.[0] === row.key ? [row] : [] }));
+        const probes = createPreflightProbes(context, { pool: { query } as unknown as Pool, repoRoot: repo, conditions: CONTROL_CONDITIONS, userId: 'u' });
+        expect(await probes.modelServerGap()).toEqual({ differs: ['LLM_BASE_URL'], unreadable: [] });
+    });
 });
 
 test('무엇을 확인하든 DB 에는 읽기만 한다', async () => {
     const { probes, query } = probesOf({ 'FROM rsi_candidates c': [stored()] });
-    await Promise.allSettled([probes.pendingMigrations(), probes.registrationRefusal(), probes.formProblems(), probes.holdout(), probes.proposalModel(), probes.agentModel(), probes.accountExists(), probes.accountProblem(), probes.measured()]);
+    await Promise.allSettled([probes.pendingMigrations(), probes.registrationRefusal(), probes.formProblems(), probes.holdout(), probes.proposalModel(), probes.agentModel(), probes.modelServerGap(), probes.accountExists(), probes.accountProblem(), probes.measured()]);
     expect(query.mock.calls.length).toBeGreaterThan(8);
     for (const [sql] of query.mock.calls) expect(sql).not.toMatch(/\b(INSERT|UPDATE|DELETE|CREATE|ALTER|TRUNCATE)\b/);
 });

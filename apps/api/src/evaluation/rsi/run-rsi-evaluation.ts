@@ -120,7 +120,7 @@ import { blockersFor, PREFLIGHT_STAGES, preflightSummary, renderPreflight, runPr
 import type { ProbeOptions } from './preflight-probes';
 import { reevaluationRefusal, runReevaluation } from './reevaluation';
 import { readRunConditions } from './run-conditions';
-import { RSI_MIN_SEALED_CASES } from './settings';
+import { RSI_MIN_SEALED_CASES, RSI_STOP_SIGNAL_WINDOW_MS } from './settings';
 import { runSmoke } from './smoke';
 import { loadSplitManifest, splitManifestHash } from './split-manifest';
 import { RSI_SPLITS, type RsiSplit } from './split-types';
@@ -307,16 +307,17 @@ async function loadReevaluation(candidate: RsiCandidate): Promise<{ expiresAt: s
     }
 }
 
-/** 터미널이나 관리 도구의 중지 신호 — 처음에는 잰 데까지를 남기고 멈추고, 한 번 더 오면 곧바로 끝낸다 */
+/** 터미널이나 관리 도구의 중지 신호 — 처음에는 잰 데까지를 남기고 멈추고, RSI_STOP_SIGNAL_WINDOW_MS 가 지난 뒤 한 번 더 오면 곧바로 끝낸다 */
 export function watchStopSignals(): { shouldStop: () => boolean; dispose: () => void } {
-    let asked = false;
+    let askedAt: number | null = null;
     const onSignal = (): void => {
-        if (asked) process.exit(1);
-        asked = true;
-        console.log(`\n멈춘다 — 지금 도는 실행이 끝나면 잰 데까지를 남기고 끝낸다. 재던 짝은 버린 짝으로 남는다(봉인·앵커는 ${RSI_GATE.MAX_DISCARDED_PAIRS}개를 넘으면 승격이 보류된다). 곧바로 끝내려면 한 번 더 보낸다.`);
+        if (askedAt !== null && performance.now() - askedAt >= RSI_STOP_SIGNAL_WINDOW_MS) process.exit(1);
+        if (askedAt !== null) return;
+        askedAt = performance.now();
+        console.log(`\n멈춘다 — 지금 도는 실행이 끝나면 잰 데까지를 남기고 끝낸다. 재던 짝은 버린 짝으로 남는다(봉인·앵커는 ${RSI_GATE.MAX_DISCARDED_PAIRS}개를 넘으면 승격이 보류된다). 곧바로 끝내려면 ${RSI_STOP_SIGNAL_WINDOW_MS / 1000}초 뒤에 한 번 더 보낸다.`);
     };
     for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, onSignal);
-    return { shouldStop: () => asked, dispose: () => { for (const signal of ['SIGINT', 'SIGTERM'] as const) process.off(signal, onSignal); } };
+    return { shouldStop: () => askedAt !== null, dispose: () => { for (const signal of ['SIGINT', 'SIGTERM'] as const) process.off(signal, onSignal); } };
 }
 
 /** 사전 점검. 표는 점검만 할 때 전부, 실제 단계 앞에서는 괜찮지 않은 것과 비용만 보인다 */
