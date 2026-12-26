@@ -195,6 +195,17 @@ export const OAUTH_NONCE_COOKIE = {
     BYTES: 32,
 } as const;
 
+/** 소셜 첫 가입 — 나이와 약관 동의를 받는 동안 제공자가 확인한 신원을 맡아 두는 표(controllers/auth-oauth-signup-ticket) */
+export const OAUTH_SIGNUP = {
+    COOKIE_NAME: 'oauth_signup',
+    /** 표를 읽는 주소 — 가입 확인 API 하나뿐이다 */
+    COOKIE_PATH: '/api/auth/oauth/signup',
+    KEY_PREFIX: 'oauth_signup:',
+    TICKET_BYTES: 32,
+    /** 약관을 읽고 적을 시간 */
+    TTL_MS: 15 * 60 * 1000,
+} as const;
+
 /**
  * 모바일 인증 (iOS 축 2) — OAuth exchange code 흐름.
  *

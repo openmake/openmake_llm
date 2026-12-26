@@ -77,7 +77,7 @@ jest.mock('../../config/env', () => ({ getConfig: () => testConfig }));
 jest.mock('../../config', () => ({ getConfig: () => testConfig }));
 
 import { createAuthController } from '../../controllers/auth.controller';
-import { generateSecureState, issueMobileExchangeRedirect } from '../../controllers/auth-oauth-helpers';
+import { generateSecureState, mobileExchangeUrl } from '../../controllers/auth-oauth-helpers';
 import { verifyRefreshToken } from '../../auth';
 import { fakeBrowser } from './oauth-browser';
 
@@ -224,9 +224,7 @@ describe('성공 로그인 감사 기록 (login.succeeded)', () => {
 
     describe('exchange code 교환', () => {
         async function issueCode(): Promise<string> {
-            const redirect = jest.fn();
-            await issueMobileExchangeRedirect({ redirect } as unknown as Response, 'u1', 'google');
-            return (redirect.mock.calls[0][0] as string).split('code=')[1];
+            return (await mobileExchangeUrl('u1', 'google')).split('code=')[1];
         }
 
         test('교환 성공 → method=exchange, provider 를 남긴다 (기존 auth.mobile_exchange 도 그대로)', async () => {

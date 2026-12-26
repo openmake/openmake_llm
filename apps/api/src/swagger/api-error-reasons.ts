@@ -8,6 +8,7 @@ export const SWAGGER_API_ERROR_REASONS: Readonly<Record<string, string>> = {
     EMAIL_ALREADY_REGISTERED: '이미 등록된 이메일',
     PASSWORD_POLICY: '비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength',
     GUARDIAN_EMAIL_REQUIRED: 'minAge 세 미만은 법정대리인 이메일이 있어야 한다',
+    MINIMUM_AGE_REQUIRED: 'minAge 세부터 가입할 수 있다(소셜 가입)',
     REGISTRATION_FAILED: '가입을 마치지 못했다',
     INVALID_CREDENTIALS: '이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다)',
     PASSWORDS_REQUIRED: '현재 비밀번호와 새 비밀번호가 모두 있어야 한다',

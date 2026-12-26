@@ -28,7 +28,7 @@ import { deleteUserRows } from './user-manager-row-cleanup';
 import { isLockoutActive, recordFailedLogin, recordSuccessfulLogin, selectLoginRow } from './user-login-lockout';
 import { cutTokensWith, raiseTokensValidAfter, updateUserInvalidatingTokens } from './user-manager-token-invalidation';
 import { emitRevokedIfUpdated, emitUserAuthRevoked, prepareUpdateUserRevocations } from './user-manager-auth-revocation';
-import { withTransaction } from './retry-wrapper';
+import { withTransaction, type TransactionClient } from './retry-wrapper';
 import { assertNotLastActiveAdmin } from './last-admin-guard';
 import { AppError } from '../utils/error-handler';
 import { containsPattern, LIKE_ESCAPE } from '../utils/sql-like';
@@ -37,7 +37,7 @@ import { cancelUserTasks } from './user-delegated-access';
 import { stopClosedAccount } from './user-account-closing';
 import { createUserInsertFailure } from './user-manager-username-conflict';
 import { removeUserMessageImages } from './message-images';
-import { markEmailVerified, resetUnverifiedAccount, type StopRunningAccess, type UnverifiedResetResult } from './user-email-verification';
+import { markEmailVerified, resetUnverifiedAccount, type AlongsideVerification, type StopRunningAccess, type UnverifiedResetResult } from './user-email-verification';
 
 const logger = createLogger('UserManager');
 
@@ -108,6 +108,8 @@ interface CreateUserInput {
     role?: UserRole;
     /** 이메일 소유를 믿을 수 있는 생성 경로(OAuth·첫 실행 셋업·관리자)만 true — 셀프 가입은 비운다(보안 점검 A1-1) */
     emailVerified?: boolean;
+    /** 계정과 함께 남아야 하는 기록 — 같은 트랜잭션에서 적는다. 적지 못하면 계정도 남지 않고 그 오류를 던진다 */
+    alongside?: (db: TransactionClient, userId: string) => Promise<void>;
 }
 
 interface UserRow {
@@ -310,11 +312,12 @@ class UserManagerImpl {
 
         const displayName = input.username || input.email;
         try {
-            await pool.query(
-                `INSERT INTO users (id, username, password_hash, email, role, is_active, created_at, updated_at)
-                 VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7)`,
-                [id, displayName, passwordHash, input.email, role, now, now]
-            );
+            const insert = `INSERT INTO users (id, username, password_hash, email, role, is_active, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7)`;
+            const values = [id, displayName, passwordHash, input.email, role, now, now];
+            const { alongside } = input;
+            if (alongside) await withTransaction(pool, async (db) => { await db.query(insert, values); await alongside(db, id); });
+            else await pool.query(insert, values);
             if (input.emailVerified) await markEmailVerified(id);
 
             const result = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
@@ -460,8 +463,8 @@ class UserManagerImpl {
     }
 
     /** 미확인 계정에 OAuth 로그인이 붙을 때 기존 자격증명과 실행 통로를 폐기한다(보안 점검 A1-1·G-1). 이미 확인됐으면 null. */
-    async resetUnverifiedAccount(userId: string, stopRunning: StopRunningAccess): Promise<UnverifiedResetResult | null> {
-        return resetUnverifiedAccount(userId, BCRYPT_ROUNDS, stopRunning);
+    async resetUnverifiedAccount(userId: string, stopRunning: StopRunningAccess, alongside?: AlongsideVerification): Promise<UnverifiedResetResult | null> {
+        return resetUnverifiedAccount(userId, BCRYPT_ROUNDS, stopRunning, alongside);
     }
 
     async changeRole(userId: string, newRole: UserRole): Promise<PublicUser | null> {

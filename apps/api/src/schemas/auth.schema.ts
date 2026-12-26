@@ -44,10 +44,19 @@ export const registerSchema = z.object({
     // 동의 시점의 사용자 locale (consent_logs 저장용). 미지정 시 'ko' 폴백.
     consentLocale: z.string().min(AU.CONSENT_LOCALE_MIN).max(AU.CONSENT_LOCALE_MAX).optional().default('ko'),
     // GDPR Phase D — 14세 미만 셀프 동의 흐름. 필수.
-    birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '생년월일은 YYYY-MM-DD 형식이어야 합니다'),
+    // 달력에 없는 날짜(2020-99-99)는 나이를 셀 수 없어 연령 확인을 지나쳐 버린다 — 여기서 거절한다.
+    birthDate: z.iso.date('생년월일은 실제 날짜를 YYYY-MM-DD 형식으로 입력해야 합니다')
+        .refine((date) => date >= '1900-01-01', '생년월일을 다시 확인해 주세요'),
     // 14세 미만 시 server-side enforce — locale 별 임계값 미달 시 필수.
     guardianEmail: z.string().email().optional(),
 });
+
+/** 소셜 첫 가입 확인 — 이메일은 받지 않는다(제공자가 확인해 서버가 맡아 둔 값을 쓴다) */
+export const oauthSignupSchema = registerSchema.pick({ agreedToTerms: true, agreedToPrivacy: true, consentLocale: true, birthDate: true }).extend({
+    /** 화면이 읽은 가입(GET 의 `id`) — 다른 창에서 새로 시작한 가입을 이 화면의 동의로 마치지 않게 */
+    id: z.string().min(1).max(64),
+});
+export type OAuthSignupInput = z.infer<typeof oauthSignupSchema>;
 
 /**
  * 모바일 exchange code 교환 요청 스키마 (iOS 축 2)

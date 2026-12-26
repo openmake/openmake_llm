@@ -327,7 +327,11 @@
       "readNotice": "고지 전문 보기",
       "noticeUnseen": "아직 고지를 확인하지 않아 신호를 모으지 않습니다."
     },
-    "pushNotConfigured": "이 서버에 알림 키가 없어 푸시 알림을 켤 수 없어요."
+    "pushNotConfigured": "이 서버에 알림 키가 없어 푸시 알림을 켤 수 없어요.",
+    "analytics": {
+      "title": "방문 통계",
+      "description": "Google Analytics로 어떤 화면과 기능을 많이 쓰는지 확인해요. 켜면 브라우저에 쿠키를 저장하고 이런 정보를 Google로 보내요: 방문한 화면, 로그인·가입 방법, 메시지를 보낸 사실과 그때의 모델·모드, 에이전트 작업을 만든 사실과 실행 위치(내 컴퓨터·서버), 파일 첨부 여부, 사용자 ID와 구분(관리자·일반·게스트). 메시지 내용은 보내지 않아요."
+    }
   },
   "apiAccess": {
     "title": "OpenMake API 키",
@@ -2001,6 +2005,15 @@
       "signIn": "로그인",
       "agreementRequired": "서비스 이용약관 및 개인정보 처리방침에 동의해야 해요.",
       "registerFailed": "회원가입에 실패했어요."
+    },
+    "socialSignup": {
+      "title": "가입을 마쳐 주세요",
+      "subtitle": "{provider} 계정으로 처음 오셨어요. 생년월일과 약관 동의를 확인하면 계정을 만들어요.",
+      "loading": "불러오는 중",
+      "expired": "이 가입은 이어갈 수 없어요. 시간이 지났거나, 이미 마쳤거나, 다른 창에서 새로 시작했어요. 다시 로그인해 주세요.",
+      "backToLogin": "로그인으로 돌아가기",
+      "notNow": "지금 가입하지 않으려면",
+      "loadFailed": "가입 정보를 불러오지 못했어요. 잠시 뒤 이 화면을 새로고침해 주세요."
     }
   },
   "admin": {
@@ -5644,6 +5657,7 @@
       "EMAIL_ALREADY_REGISTERED": "이미 가입된 이메일이에요. 로그인하거나 다른 이메일을 써 주세요.",
       "PASSWORD_POLICY": "{rules, select, none {비밀번호가 규칙에 맞지 않아요.} other {비밀번호에 필요한 것: {rules}.}}",
       "GUARDIAN_EMAIL_REQUIRED": "{minAge, plural, =0 {가입하려면 법정대리인의 이메일이 필요해요.} other {만 #세 미만은 법정대리인의 이메일이 있어야 가입할 수 있어요.}}",
+      "MINIMUM_AGE_REQUIRED": "{minAge, plural, =0 {아직 가입할 수 없는 나이예요.} other {만 #세부터 가입할 수 있어요.}}",
       "REGISTRATION_FAILED": "가입을 마치지 못했어요. 다시 시도해 주세요.",
       "INVALID_CREDENTIALS": "이메일이나 비밀번호가 맞지 않아요.",
       "PASSWORDS_REQUIRED": "현재 비밀번호와 새 비밀번호를 모두 입력해 주세요.",
@@ -5730,5 +5744,11 @@
     "not_served": "서버에 없음",
     "unreachable": "응답 없음",
     "unsupported_kind": "배정할 수 없는 종류"
+  },
+  "analyticsConsent": {
+    "text": "Google Analytics로 어떤 화면과 기능을 많이 쓰는지 확인해요. 허용하면 브라우저에 쿠키를 저장하고 이런 정보를 Google로 보내요: 방문한 화면, 로그인·가입 방법, 메시지를 보낸 사실과 그때의 모델·모드, 에이전트 작업을 만든 사실과 실행 위치(내 컴퓨터·서버), 파일 첨부 여부, 사용자 ID와 구분(관리자·일반·게스트). 메시지 내용은 보내지 않아요. 설정 › 일반에서 언제든 바꿀 수 있어요.",
+    "allow": "허용",
+    "deny": "거부",
+    "privacy": "개인정보 처리방침"
   }
 }

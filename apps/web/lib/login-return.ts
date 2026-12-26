@@ -35,8 +35,12 @@ export function rememberReturnPath(raw: string | null | undefined): void {
   }
 }
 
+/** 소셜 첫 가입 확인 화면 — 로그인하는 중간에 거치는 화면이라, 돌아갈 경로를 여기서 꺼내 버리지 않는다 */
+const SOCIAL_SIGNUP_PATH = "/register/social";
+
 /** 꺼내면 지운다. 저장값은 변조될 수 있어 같은 규칙으로 다시 검증한다. */
 export function takeReturnPath(): string | null {
+  if (window.location.pathname === SOCIAL_SIGNUP_PATH) return null;
   try {
     const raw = window.sessionStorage.getItem(RETURN_KEY);
     window.sessionStorage.removeItem(RETURN_KEY);
