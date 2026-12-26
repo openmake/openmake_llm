@@ -11,7 +11,7 @@
 import { Request, Response, Router } from 'express';
 import { getAuthService } from '../services/AuthService';
 import type { OAuthTokenResponse, GoogleUserInfo, KakaoUserInfo } from '../auth/types';
-import { setTokenCookie, setRefreshTokenCookie, generateRefreshToken, generateToken, optionalAuth } from '../auth';
+import { generateRefreshToken, generateToken, optionalAuth } from '../auth';
 import { isIssuedBeforeInvalidation, tokenIssueTime } from '../auth/token-invalidation';
 import { getUserManager } from '../data/user-manager';
 import { createLogger } from '../utils/logger';
@@ -24,10 +24,12 @@ import { validate } from '../middlewares/validation';
 import { mobileExchangeSchema } from '../schemas';
 import {
     generateSecureState, validateAndConsumeState, buildRedirectUri, redirectToCanonicalLogin,
-    sendOAuthSuccessRedirect, issueMobileExchangeRedirect, issueSsoExchangeRedirect, consumeMobileExchangeCode,
+    issueSsoExchangeRedirect, consumeMobileExchangeCode,
 } from './auth-oauth-helpers';
 import { githubIdentity, googleIdentity, kakaoIdentity, loginErrorCode } from './auth-oauth-identity';
 import { auditLoginSucceeded } from './auth-login-audit';
+import { finishOAuthCallback } from './auth-oauth-completion';
+import { mountOAuthSignup } from './auth-oauth-signup.controller';
 
 // server.ts 종료 훅이 참조하는 정리 함수 (auth.controller.ts 경유 re-export 체인 유지)
 export { stopOAuthCleanup } from './auth-oauth-helpers';
@@ -68,6 +70,8 @@ class AuthOAuthController {
         this.router.get('/callback/google', this.googleCallback.bind(this));
         this.router.get('/callback/github', this.githubCallback.bind(this));
         this.router.get('/callback/kakao', this.kakaoCallback.bind(this));
+        // 처음 온 소셜 신원의 나이·약관 동의 확인
+        mountOAuthSignup(this.router);
         // 모바일(iOS) 전용: OAuth exchange code → 토큰 교환 (사전 인증 POST — CSRF 부트스트랩 대상)
         this.router.post('/mobile/exchange', authLimiter, validate(mobileExchangeSchema), this.mobileExchange.bind(this));
         // 웹 SSO 클라이언트(bench 등): 로그인돼 있으면 exchange code 를 등록된 redirect URI 로, 아니면 /login 으로
@@ -301,27 +305,9 @@ class AuthOAuthController {
             });
 
             // Google 이 확인한 이메일만 받는다(auth-oauth-identity)
-            const { email, subject } = googleIdentity(await userInfoRes.json() as GoogleUserInfo);
+            const identity = googleIdentity(await userInfoRes.json() as GoogleUserInfo);
 
-            const authService = getAuthService();
-            const result = await authService.findOrCreateOAuthUser(email, 'google', subject);
-
-            if (!result.success || !result.token || !result.user) throw new Error(result.error || '인증 실패');
-
-            if (stateResult.client?.startsWith('sso:')) {
-                // 웹 SSO 클라이언트(bench 등): exchange code 를 등록된 redirect URI 로 전달
-                await issueSsoExchangeRedirect(res, String(result.user.id), stateResult.client.slice(4), 'google');
-                return;
-            }
-            if (stateResult.client) {
-                // 모바일: 쿠키 대신 일회성 exchange code 를 app scheme 으로 전달 (iOS 축 2)
-                await issueMobileExchangeRedirect(res, String(result.user.id), 'google');
-                return;
-            }
-            setTokenCookie(res, result.token);
-            setRefreshTokenCookie(res, generateRefreshToken(result.user));
-            auditLoginSucceeded(req, result.user, { method: 'oauth', provider: 'google' });
-            sendOAuthSuccessRedirect(res, '/?auth=callback');
+            await finishOAuthCallback(req, res, 'google', stateResult.client, identity);
         } catch (error) {
             log.error('[OAuth Google Callback] 오류:', error);
             res.redirect(`/login?error=${loginErrorCode(error)}`);
@@ -387,25 +373,7 @@ class AuthOAuthController {
                 return;
             }
 
-            const authService = getAuthService();
-            const result = await authService.findOrCreateOAuthUser(identity.email, 'github', identity.subject);
-
-            if (!result.success || !result.token || !result.user) throw new Error(result.error || '인증 실패');
-
-            if (stateResult.client?.startsWith('sso:')) {
-                // 웹 SSO 클라이언트(bench 등): exchange code 를 등록된 redirect URI 로 전달
-                await issueSsoExchangeRedirect(res, String(result.user.id), stateResult.client.slice(4), 'github');
-                return;
-            }
-            if (stateResult.client) {
-                // 모바일: 쿠키 대신 일회성 exchange code 를 app scheme 으로 전달 (iOS 축 2)
-                await issueMobileExchangeRedirect(res, String(result.user.id), 'github');
-                return;
-            }
-            setTokenCookie(res, result.token);
-            setRefreshTokenCookie(res, generateRefreshToken(result.user));
-            auditLoginSucceeded(req, result.user, { method: 'oauth', provider: 'github' });
-            sendOAuthSuccessRedirect(res, '/?auth=callback');
+            await finishOAuthCallback(req, res, 'github', stateResult.client, identity);
         } catch (error) {
             log.error('[OAuth GitHub Callback] 오류:', error);
             res.redirect(`/login?error=${loginErrorCode(error)}`);
@@ -500,27 +468,9 @@ class AuthOAuthController {
 
             // 비즈앱 전환으로 이메일(account_email) 필수 동의 활성화 → 실이메일로 식별한다(Google 등
             // 타 provider 와 동일 이메일이면 계정 병합). 카카오가 확인한 이메일만 쓴다(auth-oauth-identity)
-            const { email, subject } = await kakaoIdentity(kakaoUser);
+            const identity = await kakaoIdentity(kakaoUser);
 
-            const authService = getAuthService();
-            const result = await authService.findOrCreateOAuthUser(email, 'kakao', subject);
-
-            if (!result.success || !result.token || !result.user) throw new Error(result.error || '인증 실패');
-
-            if (stateResult.client?.startsWith('sso:')) {
-                // 웹 SSO 클라이언트(bench 등): exchange code 를 등록된 redirect URI 로 전달
-                await issueSsoExchangeRedirect(res, String(result.user.id), stateResult.client.slice(4), 'kakao');
-                return;
-            }
-            if (stateResult.client) {
-                // 모바일: 쿠키 대신 일회성 exchange code 를 app scheme 으로 전달 (iOS 축 2)
-                await issueMobileExchangeRedirect(res, String(result.user.id), 'kakao');
-                return;
-            }
-            setTokenCookie(res, result.token);
-            setRefreshTokenCookie(res, generateRefreshToken(result.user));
-            auditLoginSucceeded(req, result.user, { method: 'oauth', provider: 'kakao' });
-            sendOAuthSuccessRedirect(res, '/?auth=callback');
+            await finishOAuthCallback(req, res, 'kakao', stateResult.client, identity);
         } catch (error) {
             log.error('[OAuth Kakao Callback] 오류:', error);
             res.redirect(`/login?error=${loginErrorCode(error)}`);

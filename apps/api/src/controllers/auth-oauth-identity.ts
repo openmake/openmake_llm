@@ -20,6 +20,11 @@ export interface OAuthIdentity {
     email: string;
 }
 
+const KAKAO_ISOLATED_DOMAIN = '@kakao.local';
+
+/** 카카오 회원번호로 만든 주소인가 — 사용자가 모르는 값이다 */
+export const isKakaoIsolatedEmail = (email: string): boolean => email.endsWith(KAKAO_ISOLATED_DOMAIN);
+
 const hasAccount = async (email: string): Promise<boolean> => !!(await getUserManager().getUserByEmail(email));
 
 /** 번호가 없으면 이메일만으로 계정을 고르지 않고 로그인을 실패시킨다 */
@@ -66,7 +71,7 @@ export async function githubIdentity(accessToken: string): Promise<OAuthIdentity
  */
 export async function kakaoIdentity(user: KakaoUserInfo): Promise<OAuthIdentity> {
     const subject = subjectOf(user.id, '카카오');
-    const isolated = { subject, email: `kakao_${subject}@kakao.local` };
+    const isolated = { subject, email: `kakao_${subject}${KAKAO_ISOLATED_DOMAIN}` };
     const account = user.kakao_account;
     if (!account?.email || account.is_email_valid !== true || account.is_email_verified !== true) return isolated;
     if (!(await hasAccount(account.email)) && await hasAccount(isolated.email)) return isolated;

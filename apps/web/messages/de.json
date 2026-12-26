@@ -2001,6 +2001,15 @@
       "signIn": "Anmelden",
       "agreementRequired": "Sie müssen den Nutzungsbedingungen und der Datenschutzerklärung zustimmen.",
       "registerFailed": "Registrierung fehlgeschlagen."
+    },
+    "socialSignup": {
+      "title": "Registrierung abschließen",
+      "subtitle": "Sie melden sich zum ersten Mal mit {provider} an. Wir erstellen Ihr Konto, sobald Sie Ihr Geburtsdatum angegeben und den Bedingungen zugestimmt haben.",
+      "loading": "Wird geladen",
+      "expired": "Diese Registrierung kann nicht fortgesetzt werden. Sie ist abgelaufen, bereits abgeschlossen oder wurde in einem anderen Fenster neu gestartet. Bitte melden Sie sich erneut an.",
+      "backToLogin": "Zurück zur Anmeldung",
+      "notNow": "Doch nicht registrieren?",
+      "loadFailed": "Ihre Registrierung konnte nicht geladen werden. Bitte laden Sie diese Seite in Kürze neu."
     }
   },
   "admin": {

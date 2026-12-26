@@ -27,6 +27,9 @@ import { getAuthService } from '../../services/AuthService';
 import { getUserManager } from '../../data/user-manager';
 import { linkOAuthIdentity, OAuthIdentityConflictError, type OAuthProvider } from '../../data/oauth-identities';
 
+/** 소셜 첫 가입 확인 화면에서 받은 것 */
+const SIGNUP = { birthDate: '1990-01-01', consentLocale: 'ko' };
+
 const describeOrSkip = CONN ? describe : describe.skip;
 const PASSWORD = 'Secure@123';
 
@@ -35,7 +38,7 @@ describeOrSkip('OAuth 신원으로 계정 찾기 (실제 Postgres)', () => {
     const sub = (name: string) => `${name}-${TAG}`;
 
     const login = async (email: string, subject: string, provider: OAuthProvider = 'google') => {
-        const r = await getAuthService().findOrCreateOAuthUser(email, provider, subject);
+        const r = await getAuthService().findOrCreateOAuthUser(email, provider, subject, SIGNUP);
         expect(r).toMatchObject({ success: true, token: expect.any(String) });
         return r.user!;
     };
@@ -88,7 +91,7 @@ describeOrSkip('OAuth 신원으로 계정 찾기 (실제 Postgres)', () => {
     it('③ 같은 제공자의 다른 신원이 같은 이메일로 오면 거절하고, 승격도 하지 않는다', async () => {
         const id = await makeVerified(ADMIN_EMAIL);
         await mockPool.query('INSERT INTO user_oauth_identities (provider, subject, user_id) VALUES ($1, $2, $3)', ['google', sub('owner'), id]);
-        await expect(getAuthService().findOrCreateOAuthUser(ADMIN_EMAIL, 'google', sub('successor'))).rejects.toBeInstanceOf(OAuthIdentityConflictError);
+        await expect(getAuthService().findOrCreateOAuthUser(ADMIN_EMAIL, 'google', sub('successor'), SIGNUP)).rejects.toBeInstanceOf(OAuthIdentityConflictError);
         expect(await identities(id)).toEqual([{ provider: 'google', subject: sub('owner') }]);
         expect((await getUserManager().getUserById(id))!.role).toBe('user');
         // 원래 주인은 그대로 들어온다 — 제공자가 확인한 이메일이 관리자 목록에 있으니 승격된다
@@ -133,7 +136,7 @@ describeOrSkip('OAuth 신원으로 계정 찾기 (실제 Postgres)', () => {
 
     it('⑤ 다른 두 신원이 같은 계정에 동시에 붙으려 하면 하나만 붙는다', async () => {
         const id = await makeVerified(mail('contend'));
-        const results = await Promise.allSettled(['x', 'y'].map((s) => getAuthService().findOrCreateOAuthUser(mail('contend'), 'google', sub(s))));
+        const results = await Promise.allSettled(['x', 'y'].map((s) => getAuthService().findOrCreateOAuthUser(mail('contend'), 'google', sub(s), SIGNUP)));
         expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
         expect(await identities(id)).toHaveLength(1);
     });

@@ -2001,6 +2001,15 @@
       "signIn": "登录",
       "agreementRequired": "您必须同意服务条款和隐私政策。",
       "registerFailed": "注册失败。"
+    },
+    "socialSignup": {
+      "title": "完成注册",
+      "subtitle": "这是您首次使用 {provider} 账号登录。确认出生日期并同意条款后，我们会为您创建账号。",
+      "loading": "加载中",
+      "expired": "无法继续此次注册：可能已超时、已完成，或已在其他窗口重新开始。请重新登录。",
+      "backToLogin": "返回登录",
+      "notNow": "暂不注册？",
+      "loadFailed": "无法加载注册信息，请稍后刷新此页面。"
     }
   },
   "admin": {

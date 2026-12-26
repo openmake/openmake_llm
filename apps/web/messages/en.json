@@ -2001,6 +2001,15 @@
       "signIn": "Sign in",
       "agreementRequired": "You must agree to the Terms of Service and Privacy Policy.",
       "registerFailed": "Sign up failed."
+    },
+    "socialSignup": {
+      "title": "Finish signing up",
+      "subtitle": "This is your first time here with {provider}. We'll create your account once you confirm your date of birth and agree to the terms.",
+      "loading": "Loading",
+      "expired": "This sign-up can't be continued. It has expired, is already complete, or was restarted in another window. Please sign in again.",
+      "backToLogin": "Back to sign in",
+      "notNow": "Not ready to sign up?",
+      "loadFailed": "We couldn't load your sign-up. Please refresh this page in a moment."
     }
   },
   "admin": {

@@ -22,7 +22,7 @@ jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logA
 
 import { getAuthService } from '../../services/AuthService';
 import { getUserManager } from '../../data/user-manager';
-import { issueMobileExchangeRedirect } from '../auth-oauth-helpers';
+import { mobileExchangeUrl } from '../auth-oauth-helpers';
 import { createAuthController } from '../auth.controller';
 import { createAuthOAuthController } from '../auth-oauth.controller';
 
@@ -104,9 +104,7 @@ describeOrSkip('토큰 발급과 폐기가 겹칠 때 (실제 Postgres)', () => 
 
     it('교환 코드가 계정을 읽은 뒤 폐기돼도 새로 준 토큰은 거부된다', async () => {
         const { id } = await signUp('exchange-late');
-        let target = '';
-        await issueMobileExchangeRedirect({ redirect: (url: string) => { target = url; } } as unknown as express.Response, id, 'google');
-        const code = new URL(target).searchParams.get('code');
+        const code = new URL(await mobileExchangeUrl(id, 'google')).searchParams.get('code');
         holdAfter(readsUser, ownerArrives(id));
         const res = await request(app).post('/api/auth/mobile/exchange').send({ code });
         expect(res.status).toBe(200);
