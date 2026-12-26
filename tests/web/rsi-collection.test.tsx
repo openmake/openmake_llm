@@ -13,8 +13,11 @@ import { RsiCollectionSetting } from '../../apps/web/components/settings/rsi-col
 import { connectConfirmHost, type ConfirmRequest } from '../../apps/web/lib/confirm-dialog';
 import { useAppStore } from '../../apps/web/lib/store';
 import { connectToastHost } from '../../apps/web/lib/toast';
+import de from '../../apps/web/messages/de.json';
 import en from '../../apps/web/messages/en.json';
+import ja from '../../apps/web/messages/ja.json';
 import ko from '../../apps/web/messages/ko.json';
+import zh from '../../apps/web/messages/zh.json';
 
 const t = ko.settings.rsiCollection;
 const PATH = '/api/rsi/collection';
@@ -72,7 +75,8 @@ test('보관 기간은 서버가 준 값을 적고, 주지 않으면 숫자를 �
     const v = await open(state);
     try {
       assert.ok(v.text().includes(t.description));
-      assert.deepEqual(v.text().match(/보관 기간은[^.]*\./g), shown === null ? null : [shown]);
+      assert.equal(v.text().split('보관 기간은').length - 1, shown === null ? 0 : 1);
+      if (shown !== null) assert.ok(v.text().includes(shown), v.text());
       assert.equal(v.text().includes('90일'), false);
       assert.deepEqual(v.intlErrors, []);
     } finally { await v.cleanup(); }
@@ -139,6 +143,13 @@ test('설정 화면의 일반 탭에 있고, 로그인하지 않았으면 묻지
       assert.equal(v.text().includes(t.title), Boolean(currentUser));
       assert.equal(v.calls.some((c) => c.path === PATH), Boolean(currentUser));
     } finally { await v.cleanup(); }
+  }
+});
+
+test('끄는 글은 다섯 언어 모두 질문과 답의 사본도 지운다고 알린다 — 신호를 모으지 않는 서버에서도 사본은 있다', () => {
+  for (const [m, copy] of [[ko, /사본/], [en, /copies/i], [ja, /写し/], [zh, /副本/], [de, /Kopien/]] as const) {
+    const { confirm, turnedOff, offAfterAll, inactive } = m.settings.rsiCollection;
+    for (const text of [confirm, turnedOff, offAfterAll, inactive, m.rsiNotice.off.effect]) assert.match(text, copy);
   }
 });
 

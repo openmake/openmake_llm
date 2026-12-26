@@ -41,7 +41,8 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         admin = new Pool({ connectionString: CONN, max: 1 });
         await admin.query(`CREATE SCHEMA ${SCHEMA}`);
         pool = new Pool({ connectionString: CONN, max: 2, options: `-c search_path=${SCHEMA}` });
-        await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY); INSERT INTO users VALUES ('u1'), ('u2');`);
+        await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY); INSERT INTO users VALUES ('u1'), ('u2');
+            CREATE TABLE agent_feedback (LIKE public.agent_feedback INCLUDING DEFAULTS); CREATE TABLE message_feedback (LIKE public.message_feedback INCLUDING DEFAULTS);`);
         for (const name of ['242_rsi_evidence.sql', '243_rsi_rubrics.sql', '243_rsi_rubrics.sql', '246_rsi_candidates.sql', '247_rsi_rejections.sql', '248_rsi_gate.sql', '249_rsi_promotions.sql', '254_rsi_collection_prefs.sql', '258_rsi_manual_rubrics.sql']) await pool.query(sql(name));
         await pool.query(EVERYONE_SAW_NOTICE);
         evidence = new RsiEvidenceRepository(pool);
@@ -178,7 +179,7 @@ describeOrSkip('루브릭 (실제 Postgres)', () => {
         await pool.query(sql('rollbacks/243_rsi_rubrics.sql'));
         await pool.query(sql('rollbacks/243_rsi_rubrics.sql'));
         const { rows } = await pool.query('SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY 1', [SCHEMA]);
-        expect(rows.map((r) => r.table_name)).toEqual(['rsi_evidence', 'users']);
+        expect(rows.map((r) => r.table_name)).toEqual(['agent_feedback', 'message_feedback', 'rsi_evidence', 'users']);
         await pool.query(sql('243_rsi_rubrics.sql'));
     });
 });

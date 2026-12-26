@@ -22,6 +22,7 @@ import crypto from 'node:crypto';
 import { createLogger } from '../utils/logger';
 import { getConfig } from '../config/env';
 import { AGENT_SELF_IMPROVE } from '../config/runtime-limits';
+import { NOT_TURNED_OFF } from '../data/repositories/rsi-collection-repository';
 import {
     type PromptSuggestionRow,
     persistSuggestions as storePersistSuggestions,
@@ -91,6 +92,8 @@ interface PromptImprovement {
  */
 export class AgentLearningSystem {
     private feedbacks: AgentFeedback[] = [];
+    /** DB 를 기다리는 저장과 복원마다 하나 — 그동안 잊은 사용자를 forgetUser 가 적어, 늦게 온 답이 그 사용자를 되살리지 않게 한다 */
+    private readonly waiting = new Set<Set<string>>();
 
     constructor() {
         logger.info('에이전트 학습 시스템 초기화됨');
@@ -103,27 +106,31 @@ export class AgentLearningSystem {
     }
 
     /**
-     * 부팅 시 DB(agent_feedback)에서 최근 피드백을 인메모리 배열로 복원한다.
+     * 부팅 때와 자가개선 회차마다 DB(agent_feedback)에서 최근 피드백을 인메모리 배열로 복원한다.
      *
      * 이게 없어서 재시작마다 피드백이 전부 사라졌고, 자가개선 사이클이 훑을 대상이
      * "이번 프로세스에서 들어온 피드백"뿐이었다 — 재시작이 잦은 환경에선 사실상 빈 배열.
      * 멱등(중복 호출 시 재로드), DB 오류는 graceful(빈 배열 유지).
+     * 개선용 신호 수집을 끈 사용자의 것은 아직 지우지 못했어도 읽지 않는다.
      *
      * @returns 복원한 피드백 수
      */
     async hydrateFromDb(limit: number = AGENT_SELF_IMPROVE.HYDRATE_LIMIT): Promise<number> {
+        const forgotten = new Set<string>();
+        this.waiting.add(forgotten);
         try {
             const pool = this.getPool();
             const result = await pool.query(
                 `SELECT id, agent_id, user_id, rating, comment, query, response, tags, created_at
                    FROM agent_feedback
+                  WHERE ${NOT_TURNED_OFF('agent_feedback.user_id')}
                   ORDER BY created_at DESC
                   LIMIT $1`,
                 [limit],
             );
             // 배열은 시간 오름차순 유지 (calculateQualityScore 가 정렬을 다시 하지만
             // analyzeFailurePatterns 등 순서 의존 로직과의 정합을 위해 뒤집어 담는다)
-            this.feedbacks = result.rows.reverse().map((r: Record<string, unknown>) => ({
+            this.feedbacks = result.rows.filter((r: Record<string, unknown>) => !forgotten.has(String(r.user_id))).reverse().map((r: Record<string, unknown>) => ({
                 feedbackId: String(r.id),
                 agentId: String(r.agent_id),
                 userId: r.user_id != null ? String(r.user_id) : undefined,
@@ -139,12 +146,15 @@ export class AgentLearningSystem {
         } catch (error) {
             logger.warn('피드백 복원 실패 (graceful — 빈 배열로 계속):', error);
             return 0;
+        } finally {
+            this.waiting.delete(forgotten);
         }
     }
 
     /**
      * 피드백 수집 (async — DB 영속화 포함)
-     * 로컬 배열에 즉시 저장하고 DB에도 비동기로 저장합니다.
+     * DB 에 넣은 뒤 로컬 배열에 담는다. 개선용 신호 수집을 끈 사용자의 것은 어디에도 남기지 않고 null 을 돌려준다.
+     * DB 오류로 껐는지 확인하지 못하면 사용자를 아는 것은 남기지 않는다 — 질문과 답의 사본이라서다. 사용자를 모르는 것은 로컬에만 둔다.
      */
     async collectFeedback(params: {
         agentId: string;
@@ -154,7 +164,7 @@ export class AgentLearningSystem {
         query: string;
         response: string;
         tags?: string[];
-    }): Promise<AgentFeedback> {
+    }): Promise<AgentFeedback | null> {
         const feedbackId = `fb_${crypto.randomBytes(8).toString('hex')}`;
         const feedback: AgentFeedback = {
             feedbackId,
@@ -162,18 +172,13 @@ export class AgentLearningSystem {
             timestamp: new Date()
         };
 
-        // 로컬 배열에 즉시 저장 (상한 초과분은 오래된 것부터 버린다 — 무한 증가 방지)
-        this.feedbacks.push(feedback);
-        if (this.feedbacks.length > AGENT_SELF_IMPROVE.HYDRATE_LIMIT) {
-            this.feedbacks.splice(0, this.feedbacks.length - AGENT_SELF_IMPROVE.HYDRATE_LIMIT);
-        }
-
-        // DB에 비동기 영속화 (실패해도 로컬은 유지)
+        const forgotten = new Set<string>();
+        this.waiting.add(forgotten);
         try {
             const pool = this.getPool();
-            await pool.query(
+            const result = await pool.query(
                 `INSERT INTO agent_feedback (id, agent_id, user_id, rating, comment, query, response, tags)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+                 SELECT $1::text, $2::text, $3::text, $4::int, $5::text, $6::text, $7::text, $8::jsonb WHERE ${NOT_TURNED_OFF('$3::text')}`,
                 [
                     feedback.feedbackId,
                     feedback.agentId,
@@ -185,8 +190,23 @@ export class AgentLearningSystem {
                     feedback.tags ? JSON.stringify(feedback.tags) : null,
                 ]
             );
+            if (result.rowCount === 0) return null;
+            if (feedback.userId && forgotten.has(feedback.userId)) {
+                // 끄기 전에 시작해 끈 뒤에 끝났다 — 끄는 문장은 이 행을 보지 못했다
+                await pool.query('DELETE FROM agent_feedback WHERE id = $1', [feedbackId]);
+                return null;
+            }
         } catch (error) {
-            logger.error('피드백 DB 저장 실패 (로컬 배열은 유지됨):', error);
+            logger.error('피드백 DB 저장 실패:', error);
+            if (feedback.userId) return null;
+        } finally {
+            this.waiting.delete(forgotten);
+        }
+
+        // 상한 초과분은 오래된 것부터 버린다 — 무한 증가 방지
+        this.feedbacks.push(feedback);
+        if (this.feedbacks.length > AGENT_SELF_IMPROVE.HYDRATE_LIMIT) {
+            this.feedbacks.splice(0, this.feedbacks.length - AGENT_SELF_IMPROVE.HYDRATE_LIMIT);
         }
 
         logger.info(`피드백 수집: ${params.agentId} (${params.rating}/5)`);
@@ -384,13 +404,14 @@ export class AgentLearningSystem {
     }
 
     /**
-     * 계정 삭제 — 그 사용자의 피드백(질문·답변·코멘트)을 메모리 사본에서 뺀다. DB 행 정리는 deleteUser 가 하지만
-     * 메모리는 부팅 때만 DB 에서 다시 채워지므로(hydrateFromDb), 빼지 않으면 재시작 전까지 실패 패턴 예시(관리자 화면)와
-     * 집계에 남는다. ⚠️ 이 프로세스의 메모리만 비운다 — 여러 프로세스가 각자 사본을 들면(cluster) 다른 프로세스는 재시작 때 정리된다.
+     * 계정 삭제·수집 끄기 — 그 사용자의 피드백(질문·답변·코멘트)을 메모리 사본에서 뺀다. DB 행 정리는 deleteUser 와 turnOff 가 하지만
+     * 메모리는 부팅과 자가개선 회차 때만 DB 에서 다시 채워지므로(hydrateFromDb), 빼지 않으면 그때까지 실패 패턴 예시(관리자 화면)와
+     * 집계에 남는다. DB 를 기다리는 저장과 복원에도 알린다(waiting). ⚠️ 이 프로세스의 메모리만 비운다 — 여러 프로세스가 각자 사본을 들면(cluster) 다른 프로세스는 다음 회차에 정리된다.
      *
      * @returns 뺀 피드백 수
      */
     forgetUser(userId: string): number {
+        for (const forgotten of this.waiting) forgotten.add(userId);
         const before = this.feedbacks.length;
         this.feedbacks = this.feedbacks.filter(f => f.userId !== userId);
         return before - this.feedbacks.length;

@@ -16,6 +16,7 @@ jest.mock('../../middlewares/api-key-auth', () => ({
     },
 }));
 
+import { getAgentLearningSystem } from '../../agents/learning';
 import { applySettingsOverlay } from '../../config/env';
 import { RSI_EVIDENCE, RSI_NOTICE_VERSION } from '../../config/rsi';
 import rsiRouter from '../../routes/rsi.routes';
@@ -129,6 +130,16 @@ describe('/api/rsi/collection', () => {
         preference({});
         expect((await put({ collecting: true })).body.data).toEqual({ collecting: true, active: true, retention_days: 30, deleted: 0, ...seen });
         expect(mockQuery).toHaveBeenCalledWith(expect.stringMatching(/^UPDATE rsi_collection_prefs/), ['u1']);
+    });
+
+    it('끄면 서버 메모리에 있던 본인의 질문과 답도 바로 뺀다', async () => {
+        const learning = getAgentLearningSystem();
+        mockQuery.mockResolvedValue({ rows: [], rowCount: 1 });
+        for (const userId of ['u1', 'u2']) await learning.collectFeedback({ agentId: 'contract-agent', userId, rating: 1, query: 'q', response: 'r' });
+        preference({ collecting: false });
+        await put({ collecting: false });
+        expect(learning.getFeedbacks('contract-agent').map((f) => f.userId)).toEqual(['u2']);
+        learning.forgetUser('u2');
     });
 
     it('API 키로 물으면 지금 모으는지를 답한다 — 끄지 않았고, 지금 판의 고지를 보았고, 서버가 켜져 있을 때만 true 다', async () => {

@@ -77,8 +77,12 @@ jest.mock('../../data/message-images', () => ({
         mockSweepRuns.push({ signal: opts.signal, finish: () => resolve({ removedDirs: 0, removedFiles: 0 }) });
     })),
 }));
+const mockLearningCalls: string[] = [];
 jest.mock('../../agents/learning', () => ({
-    getAgentLearningSystem: () => ({ hydrateFromDb: async () => undefined, runSelfImprovementCycle: async () => ({ suggestions: 0, improvedAgents: [] }) }),
+    getAgentLearningSystem: () => ({
+        hydrateFromDb: async () => { mockLearningCalls.push('hydrate'); },
+        runSelfImprovementCycle: async () => { mockLearningCalls.push('cycle'); return { suggestions: 0, improvedAgents: [] }; },
+    }),
 }));
 
 import { startAllSchedulers, stopAllSchedulers } from '../index';
@@ -171,6 +175,21 @@ describe('메시지 이미지 고아 스윕 — 겹쳐 돌지 않고, 종료 때
         fireAll(); // 타이머를 멈춘 뒤 남은 발화가 와도 시작하지 않는다
         await flush();
         expect(mockSweepRuns).toHaveLength(2);
+    });
+});
+
+describe('에이전트 학습 — 다른 프로세스나 보존 정리가 지운 기록을 메모리에 들고 분석하지 않는다', () => {
+    afterEach(() => { stopAllSchedulers(); jest.restoreAllMocks(); });
+
+    test('주기 회차마다 DB 에서 다시 읽은 뒤 분석한다', async () => {
+        const { AGENT_SELF_IMPROVE } = jest.requireMock('../../config/runtime-limits');
+        const setIntervalSpy = jest.spyOn(global, 'setInterval');
+        await startAllSchedulers();
+        const cycles = setIntervalSpy.mock.calls.filter(([, ms]) => ms === AGENT_SELF_IMPROVE.INTERVAL_MS).map(([fn]) => fn as () => void);
+        mockLearningCalls.length = 0;
+        for (const fn of cycles) fn();
+        for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+        expect(mockLearningCalls).toEqual(['hydrate', 'cycle']);
     });
 });
 
