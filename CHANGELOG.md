@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.232.0](https://github.com/openmake/openmake_llm/compare/v1.231.1...v1.232.0) (2026-12-26)
+
+
+### ✨ 기능
+
+* **auth:** 소셜 계정으로 처음 가입할 때 나이와 약관 동의를 확인한다 ([6ce82b3](https://github.com/openmake/openmake_llm/commit/6ce82b3a9209f719f8513cd0999852ab49b86915))
+* **web:** 소셜 첫 가입 확인과 방문 통계 동의 ([d77aebf](https://github.com/openmake/openmake_llm/commit/d77aebfc23d53ca11d8c3f7d6d0f85f3bd855d4f))
+* **web:** 유럽 방문자에게는 먼저 묻고 Google Analytics 를 켠다 ([dac1c9b](https://github.com/openmake/openmake_llm/commit/dac1c9bc920c0abcaa7a6968e923ac80c75f1f7b))
+
+
+### 🐛 버그 수정
+
+* **auth:** 가입 표를 맡은 기록에 만료를 적지 못하면 놓는다 ([34ddd63](https://github.com/openmake/openmake_llm/commit/34ddd63c0739c3e6a36d696f6258d0344a0ef982))
+* **auth:** 확인 안 된 계정의 생년월일·동의는 앞사람의 접근을 끊은 뒤에 남긴다 ([74c668f](https://github.com/openmake/openmake_llm/commit/74c668f9e5b932e5f41f26ccebabf36bd4d3dba6))
+* **web:** 통계 동의 문구에서 파일 첨부 여부를 메시지와 작업 모두에 맞춘다 ([31714c0](https://github.com/openmake/openmake_llm/commit/31714c0db5e809d9bcd49f1b059297e1e20584b6))
+* **web:** 통계에 주소의 비밀 값을 보내지 않고, 끄면 적어 둔 로그인도 잊는다 ([99f8e5c](https://github.com/openmake/openmake_llm/commit/99f8e5c07764f6a77339205489f5486edf482910))
+
 ## [1.231.1](https://github.com/openmake/openmake_llm/compare/v1.231.0...v1.231.1) (2026-12-26)
 
 
