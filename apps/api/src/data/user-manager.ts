@@ -532,7 +532,7 @@ class UserManagerImpl {
             if (deleted) await stopClosedAccount(userId, 'account_deleted', taskIds);
             // 메시지 첨부 이미지 파일(225) — 소유자 디렉토리째. 파일은 되돌릴 수 없어 커밋 뒤에 지우고, 던지지 않는다(실패는 로그·고아 스윕)
             if (deleted) await removeUserMessageImages(userId);
-            // 자가개선 메모리 사본(부팅 때와 정리 회차마다 DB 에서 다시 채운다) — 이 프로세스 것만 비운다(agents/learning forgetUser 주석)
+            // 자가개선 메모리 사본(부팅 때와 자가개선 회차마다 DB 에서 다시 채운다) — 이 프로세스 것만 비운다(agents/learning forgetUser 주석)
             if (deleted) getAgentLearningSystem().forgetUser(userId);
             // 디스크 파일(생성 산출물·예약 리포트 게시본) — 던지지 않는다. 실패는 로그, 산출물은 보존 스윕이 뒤처리
             if (deleted) await removeDeletedUserFiles(userId, userFiles);
