@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.230.1](https://github.com/openmake/openmake_llm/compare/v1.230.0...v1.230.1) (2026-12-25)
+
+
+### 🐛 버그 수정
+
+* **rsi:** 사전 점검이 다른 모델 서버 설정을 알리고, 계정에서 막히면 새로 만드는 길을 가리킨다 ([59cc3bc](https://github.com/openmake/openmake_llm/commit/59cc3bc856a09b62f510953c2ae8359dacaa5dae))
+* **rsi:** 평가를 Ctrl+C 한 번에 끊지 않고 잰 데까지 남기고 멈춘다 ([256f695](https://github.com/openmake/openmake_llm/commit/256f6953a4eb3de03f6edddb0d2fb749663ff420))
+
 ## [1.230.0](https://github.com/openmake/openmake_llm/compare/v1.229.2...v1.230.0) (2026-12-25)
 
 
