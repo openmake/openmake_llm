@@ -304,6 +304,7 @@ The installer writes a working `.env`. The essentials:
 - `VAPID_SUBJECT` (`mailto:` or `https:` contact) — empty means web push stays off even with VAPID keys set.
 - `SSO_BENCH_REDIRECT_URI` together with `NEXT_PUBLIC_BENCH_URL` — both are needed for the bench link and its sign-in hand-off.
 - `NEXT_PUBLIC_HOMEPAGE_URL` — empty hides the homepage link. `NEXT_PUBLIC_*` values are read at web build time.
+- `NEXT_PUBLIC_TERMS_URL` · `NEXT_PUBLIC_PRIVACY_URL` — your terms and privacy policy, linked from the consent boxes on the sign-up page (`{locale}` becomes the screen language). Empty shows the text without a link.
 - iOS: set the `OPENMAKE_SERVER_URL` build setting (Info.plist `OpenMakeServerURL`); empty falls back to localhost. See `apps/ios/README.md`.
 - Caddy: create the host's `Caddyfile.d/<site>.caddy` for any host-specific site before deploying the updated `scripts/caddy/Caddyfile`.
 
