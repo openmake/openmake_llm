@@ -90,6 +90,8 @@ router.post('/:id/feedback', requireAuth, validate(agentFeedbackSchema), asyncHa
         tags
     });
 
+    // 개선용 신호 수집을 껐거나 저장하지 못했다
+    if (!feedback) { res.json(success({ recorded: false })); return; }
     res.status(201).json(success(feedback));
 }));
 

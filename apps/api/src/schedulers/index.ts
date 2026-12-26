@@ -448,6 +448,8 @@ async function startAgentLearningScheduler(): Promise<void> {
 
         const runCycle = async (): Promise<void> => {
             try {
+                // 회차마다 다시 읽는다 — 보존 정리와 다른 프로세스가 지운 기록을 메모리에 들고 있지 않게 하고, 부팅 뒤 첫 회차가 이전 기록을 보게 한다.
+                await getAgentLearningSystem().hydrateFromDb();
                 const result = await getAgentLearningSystem().runSelfImprovementCycle();
                 if (result.suggestions > 0) {
                     logger.info(`[SelfImprove] ${result.improvedAgents.length}개 에이전트, ${result.suggestions}개 개선 제안`);
@@ -457,18 +459,11 @@ async function startAgentLearningScheduler(): Promise<void> {
             }
         };
 
-        // 부팅 시 인메모리 피드백 복원 — 이게 없으면 사이클이 훑을 대상이 이번 프로세스
-        // 유입분뿐이라, 재시작이 잦은 환경에선 사실상 아무것도 분석하지 못한다.
-        const hydrateTimer = setTimeout(() => {
-            void (async () => {
-                await getAgentLearningSystem().hydrateFromDb();
-                // 복원 직후 1회 실행 — 구 구현은 24h setInterval 뿐이라 프로세스가 24시간을
-                // 넘기지 못하는 환경에서 사이클이 한 번도 돌지 않았다.
-                await runCycle();
-            })();
-        }, AGENT_SELF_IMPROVE.FIRST_RUN_DELAY_MS);
-        hydrateTimer.unref();
-        activeTimers.push(hydrateTimer);
+        // 부팅 뒤 1회 실행 — 구 구현은 24h setInterval 뿐이라 프로세스가 24시간을
+        // 넘기지 못하는 환경에서 사이클이 한 번도 돌지 않았다.
+        const firstTimer = setTimeout(() => { void runCycle(); }, AGENT_SELF_IMPROVE.FIRST_RUN_DELAY_MS);
+        firstTimer.unref();
+        activeTimers.push(firstTimer);
 
         const learningTimer = setInterval(() => { void runCycle(); }, AGENT_SELF_IMPROVE.INTERVAL_MS);
         learningTimer.unref();

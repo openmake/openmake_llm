@@ -7,13 +7,14 @@
  *   GET  /canary — 시험 중인 지침을 먼저 받아 볼지 → { opted_in, available, blocked_by }. 로그인한 본인만(API 키로는 못 바꾼다)
  *   PUT  /canary { opted_in } — 참여하거나 그만둔다. 지금 참여를 받지 않거나, 신호 수집을 껐거나 고지를 보지 않았으면 켤 수 없고(409), 끄기는 언제나 된다
  *   GET  /collection — 개선용 신호를 모으는가, 고지를 보았는가 → { collecting, active, retention_days, notice, notice_enabled, current_notice_version, notice_due }. collecting 은 로그인한 화면에는 본인의 설정, API 키에는 지금 모으는가(증거 올리기의 답과 같다)
- *   PUT  /collection { collecting } — 로그인한 본인만. 끄면 새 신호를 저장하지 않고 이미 모은 것도 지운다 → 위와 같은 것과 deleted
+ *   PUT  /collection { collecting } — 로그인한 본인만. 끄면 새 신호를 저장하지 않고 이미 모은 것과, 답변에 반응해 저장된 질문과 답의 사본도 지운다 → 위와 같은 것과 deleted
  *   POST /collection/notice-seen { version } — 그 판의 고지를 보았다고 적는다. 지금 판이 아니거나 고지를 띄우고 있지 않으면 409. 본 뒤에 난 신호부터 모은다
  *
  * @module routes/rsi.routes
  */
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
+import { getAgentLearningSystem } from '../agents/learning';
 import { requireAuth } from '../auth';
 import { API_KEY_ACCESS } from '../config/api-key-scopes';
 import { getConfig } from '../config/env';
@@ -104,8 +105,11 @@ router.put('/collection', requireAuth, validate(collectionSchema), asyncHandler(
     const preferences = new RsiCollectionRepository(getPool());
     const deleted = collecting ? 0 : await preferences.turnOff(userId);
     if (collecting) await preferences.turnOn(userId);
+    else getAgentLearningSystem().forgetUser(userId);
     // 수집을 끄면 카나리의 지침도 받지 않는다
     clearGuidanceCache();
+    // 끄는 문장이 도는 사이에 저장을 마친 것 — 아직 저장 중인 것은 forgetUser 를 본 collectFeedback 이 지운다
+    if (!collecting) await preferences.purgeTurnedOff(userId);
     res.json(success({ ...await collectionState(userId), deleted }));
 }));
 

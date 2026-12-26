@@ -17,6 +17,7 @@ import { SystemSettingsRepository } from '../../data/repositories/system-setting
 import { sweepAgentTaskEvidence } from '../agent-task-evidence';
 import { collectingSince } from '../collecting-since';
 import { appendEvidence } from '../evidence-ledger';
+import { createEvidenceTick } from '../evidence-scheduler';
 import { purgeStored } from '../retention';
 import { EVERYONE_SAW_NOTICE } from './helpers/notice-seen';
 
@@ -63,6 +64,7 @@ const hash = () => randomBytes(32).toString('hex');
         await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT 'user');
             CREATE TABLE agent_tasks (LIKE public.agent_tasks INCLUDING DEFAULTS); CREATE TABLE agent_task_steps (LIKE public.agent_task_steps INCLUDING DEFAULTS);
             CREATE TABLE system_settings (LIKE public.system_settings INCLUDING ALL);
+            CREATE TABLE agent_feedback (LIKE public.agent_feedback INCLUDING DEFAULTS); CREATE TABLE message_feedback (LIKE public.message_feedback INCLUDING DEFAULTS);
             INSERT INTO system_settings (key, value, updated_at) VALUES ('RSI_ENABLED', 'true', NOW() - INTERVAL '30 days')`);
         for (const name of ['242_rsi_evidence', '243_rsi_rubrics', '244_rsi_holdout_ledger', '245_rsi_evaluations', '246_rsi_candidates', '247_rsi_rejections', '248_rsi_gate', '249_rsi_promotions', '253_rsi_canary_watch',
             // 두 번 적용해도 같고, 되돌린 뒤 다시 적용할 수 있다
@@ -80,7 +82,7 @@ const hash = () => randomBytes(32).toString('hex');
     beforeEach(async () => {
         mockAudit.mockReset().mockResolvedValue(undefined);
         applySettingsOverlay({ RSI_ENABLED: 'true' });
-        await pool.query('TRUNCATE users, agent_tasks, agent_task_steps, rsi_evidence, rsi_rubrics, rsi_candidates, rsi_promotions, rsi_gate_reports RESTART IDENTITY CASCADE');
+        await pool.query('TRUNCATE users, agent_feedback, message_feedback, agent_tasks, agent_task_steps, rsi_evidence, rsi_rubrics, rsi_candidates, rsi_promotions, rsi_gate_reports RESTART IDENTITY CASCADE');
         await pool.query(`INSERT INTO users VALUES ('root', 'admin'), ('off', 'user'), ('on', 'user')`);
     });
     afterEach(() => applySettingsOverlay({}));
@@ -93,6 +95,48 @@ const hash = () => randomBytes(32).toString('hex');
         expect(await owners()).toEqual(['on', 'on']);
         expect(await collection.get('off')).toMatchObject({ collecting: false });
         expect(await collection.get('on')).toMatchObject({ collecting: true });
+    });
+
+    describe('답변 반응의 학습 기록과 처리 정보', () => {
+        const learned = (id: string, userId: string | null, daysAgo = 0) => pool.query(
+            `INSERT INTO agent_feedback (id, agent_id, user_id, rating, query, response, created_at) VALUES ($1, 'a', $2, 1, '질문', '답', NOW() - make_interval(days => $3))`, [id, userId, daysAgo]);
+        const reacted = (userId: string) => pool.query(
+            `INSERT INTO message_feedback (message_id, session_id, user_id, signal, routing_metadata) VALUES ('m', 's', $1, 'thumbs_down', '{"model":"m"}')`, [userId]);
+        const learnedIds = async () => (await pool.query<{ id: string }>('SELECT id FROM agent_feedback ORDER BY id')).rows.map((r) => r.id);
+        const reactions = async () => (await pool.query('SELECT user_id, signal, routing_metadata FROM message_feedback ORDER BY user_id')).rows;
+
+        it('끄면 그 사용자의 학습 기록과 처리 정보를 지운다 — 누른 반응과 다른 사용자의 것은 남는다', async () => {
+            await learned('f-off', 'off'); await learned('f-on', 'on'); await reacted('off'); await reacted('on');
+            await signal('off');
+            expect(await collection.turnOff('off')).toBe(2);
+            expect(await learnedIds()).toEqual(['f-on']);
+            expect(await reactions()).toEqual([
+                { user_id: 'off', signal: 'thumbs_down', routing_metadata: null }, { user_id: 'on', signal: 'thumbs_down', routing_metadata: { model: 'm' } }]);
+        });
+
+        it('이미 꺼 둔 사용자에게 남아 있던 것을 보존 정리가 지운다', async () => {
+            await collection.turnOff('off');
+            await learned('f-off', 'off'); await learned('f-on', 'on'); await reacted('off');
+            expect(await purgeStored(pool)).toEqual([]);
+            expect(await learnedIds()).toEqual(['f-on']);
+            expect(await reactions()).toEqual([{ user_id: 'off', signal: 'thumbs_down', routing_metadata: null }]);
+        });
+
+        it('보존 기간이 지난 학습 기록은 신호 수집을 켠 적 없는 서버에서도 지운다', async () => {
+            applySettingsOverlay({ RSI_ENABLED: 'false', RSI_EVIDENCE_RETENTION_DAYS: '30' });
+            await learned('old', 'on', 31); await learned('old-unknown', null, 31); await learned('new', 'on', 29);
+            await createEvidenceTick(() => pool)();
+            expect(await learnedIds()).toEqual(['new']);
+        });
+
+        it('신호 수집을 켠 적 없는 서버에서도 이미 꺼 둔 사용자의 처리 정보를 지운다 — 학습 기록이 하나도 없어도', async () => {
+            applySettingsOverlay({ RSI_ENABLED: 'false' });
+            await collection.turnOff('off');
+            await reacted('off'); await reacted('on');
+            await createEvidenceTick(() => pool)();
+            expect(await reactions()).toEqual([
+                { user_id: 'off', signal: 'thumbs_down', routing_metadata: null }, { user_id: 'on', signal: 'thumbs_down', routing_metadata: { model: 'm' } }]);
+        });
     });
 
     it('다시 켜면 그 뒤의 것만 모은다. 켜져 있는 것을 또 켜도 기준이 되는 때는 바뀌지 않는다', async () => {
@@ -286,7 +330,7 @@ const hash = () => randomBytes(32).toString('hex');
             broken.query = ((sql: string, params?: unknown[]) => (refuse.test(sql) ? Promise.reject(new Error('db')) : pool.query(sql, params))) as Pool['query'];
             return purgeStored(broken);
         };
-        expect(await run(/USING rsi_collection_prefs|expires_at <= NOW\(\)|DELETE FROM rsi_suggestions/)).toEqual(['수집을 끈 사용자의 신호 삭제', '후보 만료·삭제', '정리 제안 삭제']);
+        expect(await run(/WITH turned_off AS|expires_at <= NOW\(\)|DELETE FROM rsi_suggestions/)).toEqual(['수집을 끈 사용자의 신호 삭제', '후보 만료·삭제', '정리 제안 삭제']);
         expect(await owners()).toEqual([]);
         expect((await pool.query('SELECT stage FROM rsi_promotions')).rows).toEqual(lost.map(() => ({ stage: 'demoted' })));
         expect(await purgeStored(pool)).toEqual([]);

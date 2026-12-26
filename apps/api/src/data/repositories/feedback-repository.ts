@@ -10,6 +10,7 @@
  */
 
 import { Pool } from 'pg';
+import { NOT_TURNED_OFF } from './rsi-collection-repository';
 
 // ============================================================
 // 타입 정의
@@ -74,7 +75,7 @@ export class FeedbackRepository {
     constructor(private readonly pool: Pool) {}
 
     /**
-     * 피드백을 기록합니다.
+     * 피드백을 기록합니다. 개선용 신호 수집을 끈 사용자의 것은 처리 정보 없이 반응만 남깁니다.
      * @param record - 기록할 피드백 데이터
      */
     async recordFeedback(record: FeedbackRecord): Promise<void> {
@@ -86,7 +87,7 @@ export class FeedbackRepository {
         await this.pool.query(
             `INSERT INTO message_feedback
                 (message_id, session_id, user_id, signal, routing_metadata)
-             VALUES ($1, $2, $3, $4, $5)`,
+             VALUES ($1, $2, $3::text, $4, CASE WHEN ${NOT_TURNED_OFF('$3::text')} THEN $5::jsonb END)`,
             [messageId, sessionId, userId ?? null, signal, metadataJson]
         );
     }

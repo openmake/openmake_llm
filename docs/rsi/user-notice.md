@@ -32,7 +32,7 @@
 >
 > **모으지 않는 것**
 >
-> - 대화, 코드, 파일, 오류 메시지의 내용
+> - 대화, 코드, 파일, 오류 메시지의 내용. 다만 답변에 반응하면 그 질문과 답의 사본을 에이전트 개선용으로 따로 저장할 수 있습니다.
 > - 명령에 적은 값, 저장소와 파일의 이름
 >
 > **쓰는 곳**
@@ -41,7 +41,7 @@
 >
 > **보관 기간**
 >
-> 90일 뒤에 지웁니다. 승인된 지침의 근거로 쓰인 신호만 그 지침을 쓰는 동안 더 남습니다.
+> 90일 뒤에 지웁니다. 승인된 지침의 근거로 쓰인 신호만 그 지침을 쓰는 동안 더 남습니다. 질문과 답의 사본도 같은 기간 뒤에 지우고, 수집을 끄면 바로 지웁니다.
 >
 > 수집을 끄거나 계정을 지우면 신호는 근거로 쓰인 것까지 바로 지웁니다. 그 신호로 만든 글은 이렇게 됩니다.
 >
@@ -50,7 +50,7 @@
 >
 > **끄는 법**
 >
-> 설정 → 일반 → "개선용 신호 수집" 을 끕니다. 지금 바로 끌 수 있습니다. 끄면 이미 모은 신호도 지우고, 다시 켜도 꺼 둔 동안의 것은 모으지 않습니다. 꺼도 다른 기능은 그대로 쓸 수 있습니다. 시험 중인 지침은 더 적용되지 않고, 시험이 끝난 지침은 계속 적용됩니다.
+> 설정 → 일반 → "개선용 신호 수집" 을 끕니다. 지금 바로 끌 수 있습니다. 끄면 이미 모은 신호와, 답변에 반응해 저장된 질문과 답의 사본을 지우고, 다시 켜도 꺼 둔 동안의 것은 모으지 않습니다. 꺼도 다른 기능은 그대로 쓸 수 있습니다. 시험 중인 지침은 더 적용되지 않고, 시험이 끝난 지침은 계속 적용됩니다.
 >
 > **미리 받기**
 >
@@ -78,7 +78,7 @@
 >
 > **What is not collected**
 >
-> - The content of conversations, code, files or error messages
+> - The content of conversations, code, files or error messages. However, when you react to an answer, a copy of that question and answer may be stored separately to improve the agent.
 > - Values you typed into commands, and the names of repositories and files
 >
 > **How it is used**
@@ -87,16 +87,16 @@
 >
 > **How long it is kept**
 >
-> Signals are deleted after 90 days. Only signals behind approved guidance are kept longer, for as long as that guidance is in use.
+> Signals are deleted after 90 days. Only signals behind approved guidance are kept longer, for as long as that guidance is in use. Copies of a question and answer are deleted after the same period, or right away if you turn collection off.
 >
-> If you turn collection off or delete your account, all your signals are deleted right away, including those. What happens to text written from them:
+> If you turn collection off or delete your account, all your signals are deleted right away, including signals behind approved guidance. What happens to text written from them:
 >
 > - Text based only on your signals: if it was not approved, it is deleted within an hour. Approved guidance stops being applied within an hour. Its text and approval record are kept, but not whose signals it came from.
 > - Text that is also based on other users' signals: it is kept and may still be applied.
 >
 > **How to turn it off**
 >
-> Go to Settings → General and turn off "Improvement signals". You can do this now. Signals already collected are deleted, and if you turn it back on, signals from the time it was off are not collected. Everything else keeps working. Guidance that is still being tested stops applying to you. Guidance that has finished testing still applies.
+> Go to Settings → General and turn off "Improvement signals". You can do this now. Signals already collected are deleted, along with copies of questions and answers stored when you reacted, and if you turn it back on, signals from the time it was off are not collected. Everything else keeps working. Guidance that is still being tested stops applying to you. Guidance that has finished testing still applies.
 >
 > **Getting guidance early**
 >

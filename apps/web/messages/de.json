@@ -314,16 +314,16 @@
     },
     "rsiCollection": {
       "title": "Signale zur Verbesserung",
-      "description": "Sammelt Signale aus Ihren Chats und Agentenaufgaben, um Hinweise zu erstellen, die frühere Fehler verringern. Der Text Ihrer Gespräche und Ihr Code werden nicht gesammelt. Gespeichert werden nur Ergebnisse wie Erfolg, Fehlschlag oder Abbruch, Werkzeugnamen, Fehlerarten und Häufigkeiten, und zwar für einen festgelegten Zeitraum. Beim Ausschalten werden auch bereits gesammelte Signale gelöscht.",
-      "retention": "Die Aufbewahrungsdauer beträgt {days} Tage.",
-      "inactive": "Dieser Server sammelt derzeit keine Signale. Sie können die Einstellung trotzdem im Voraus ändern.",
+      "description": "Sammelt Signale aus Ihren Chats und Agentenaufgaben, um Hinweise zu erstellen, die frühere Fehler verringern. Der Text Ihrer Gespräche und Ihr Code werden nicht gesammelt. Gespeichert werden nur Ergebnisse wie Erfolg, Fehlschlag oder Abbruch, Werkzeugnamen, Fehlerarten und Häufigkeiten, und zwar für einen festgelegten Zeitraum. Unabhängig davon kann, wenn Sie auf eine Antwort reagieren, eine Kopie dieser Frage und Antwort gespeichert werden, um den Agenten zu verbessern. Beim Ausschalten wird beides nicht mehr gespeichert und bereits Gespeichertes gelöscht. Ihre Reaktion selbst bleibt in der Unterhaltung.",
+      "retention": "Für beides beträgt die Aufbewahrungsdauer {days} Tage. Signale, auf denen genehmigte Hinweise beruhen, bleiben jedoch erhalten, solange diese Hinweise verwendet werden.",
+      "inactive": "Dieser Server sammelt derzeit keine Signale. Sie können die Einstellung trotzdem im Voraus ändern. Kopien von Fragen und Antworten, die durch Ihre Reaktionen gespeichert wurden, werden beim Ausschalten sofort gelöscht.",
       "confirmTitle": "Signalerfassung ausschalten?",
-      "confirm": "Die bisher gesammelten Signale werden gelöscht. Dies lässt sich nicht rückgängig machen.\nHinweise, die nur auf Ihren Signalen beruhen, werden nicht mehr angewendet, und Sie erhalten keine Hinweise mehr, die noch getestet werden.\nWenn Sie dies wieder einschalten, werden Signale aus der Zwischenzeit nicht nachträglich gesammelt.",
+      "confirm": "Die bisher gesammelten Signale und die Kopien von Fragen und Antworten, die durch Ihre Reaktionen gespeichert wurden, werden gelöscht. Dies lässt sich nicht rückgängig machen.\nHinweise, die nur auf Ihren Signalen beruhen, werden nicht mehr angewendet, und Sie erhalten keine Hinweise mehr, die noch getestet werden.\nWenn Sie dies wieder einschalten, werden Signale aus der Zwischenzeit nicht nachträglich gesammelt.",
       "turnOff": "Ausschalten und löschen",
-      "turnedOff": "Die Signalerfassung ist ausgeschaltet. Gelöschte Signale: {count}.",
+      "turnedOff": "Die Signalerfassung ist ausgeschaltet. Gelöschte Signale und Kopien von Fragen und Antworten: {count}.",
       "failed": "Änderung nicht möglich. Versuchen Sie es gleich noch einmal.",
       "onAfterAll": "Die Antwort ging verloren, aber die Signalerfassung ist jetzt eingeschaltet.",
-      "offAfterAll": "Die Antwort ging verloren, aber die Signalerfassung ist jetzt ausgeschaltet und die gesammelten Signale sind gelöscht.",
+      "offAfterAll": "Die Antwort ging verloren, aber die Signalerfassung ist jetzt ausgeschaltet. Die gesammelten Signale und die Kopien von Fragen und Antworten sind gelöscht.",
       "readNotice": "Mitteilung vollständig lesen",
       "noticeUnseen": "Ihre Signale werden noch nicht erfasst, weil Sie die Mitteilung noch nicht bestätigt haben."
     },
@@ -5548,8 +5548,8 @@
     },
     "excludes": {
       "title": "Was nicht erfasst wird",
-      "summary": "Inhalte von Unterhaltungen, Code, Dateien und Fehlermeldungen werden nicht erfasst.",
-      "content": "Inhalte von Unterhaltungen, Code, Dateien oder Fehlermeldungen",
+      "summary": "Inhalte von Unterhaltungen, Code, Dateien und Fehlermeldungen werden nicht erfasst. Wenn Sie auf eine Antwort reagieren, kann jedoch eine Kopie dieser Frage und Antwort gesondert gespeichert werden, um den Agenten zu verbessern.",
+      "content": "Inhalte von Unterhaltungen, Code, Dateien oder Fehlermeldungen. Wenn Sie auf eine Antwort reagieren, kann jedoch eine Kopie dieser Frage und Antwort gesondert gespeichert werden, um den Agenten zu verbessern.",
       "names": "In Befehle eingegebene Werte sowie die Namen von Repositorys und Dateien"
     },
     "use": {
@@ -5558,7 +5558,7 @@
     },
     "keep": {
       "title": "Wie lange es aufbewahrt wird",
-      "summary": "Signale werden nach {days} Tagen gelöscht. Nur Signale, auf denen genehmigte Hinweise beruhen, bleiben länger erhalten, solange diese Hinweise verwendet werden. Wenn Sie die Erfassung ausschalten oder Ihr Konto löschen, werden alle Ihre Signale sofort gelöscht, auch diese.",
+      "summary": "Signale werden nach {days} Tagen gelöscht. Nur Signale, auf denen genehmigte Hinweise beruhen, bleiben länger erhalten, solange diese Hinweise verwendet werden. Wenn Sie die Erfassung ausschalten oder Ihr Konto löschen, werden alle Ihre Signale sofort gelöscht, auch diese. Kopien von Frage und Antwort werden nach derselben Frist gelöscht, beim Ausschalten der Erfassung sofort.",
       "own": "Texte, die nur auf Ihren Signalen beruhen: Nicht genehmigte Texte werden innerhalb einer Stunde gelöscht. Genehmigte Hinweise werden innerhalb einer Stunde nicht mehr angewendet. Der Text dieser Hinweise und der Genehmigungsvermerk bleiben erhalten, aber nicht, von wem die Signale stammten.",
       "shared": "Texte, die auch auf Signalen anderer Benutzer beruhen: Sie bleiben erhalten und können weiter angewendet werden."
     },
@@ -5566,7 +5566,7 @@
       "title": "So schalten Sie es aus",
       "summary": "Schalten Sie die Erfassung jetzt mit der Schaltfläche unten aus oder jederzeit unter {path} → „{collection}“. Alles andere funktioniert weiter.",
       "anytime": "Sie können die Erfassung jederzeit unter {path} → „{collection}“ ausschalten. Alles andere funktioniert weiter.",
-      "effect": "Beim Ausschalten werden bereits erfasste Signale gelöscht. Wenn Sie die Erfassung wieder einschalten, werden Signale aus der Zwischenzeit nicht erfasst. Hinweise, die noch getestet werden, werden für Sie nicht mehr angewendet. Hinweise, deren Test abgeschlossen ist, gelten weiter."
+      "effect": "Beim Ausschalten werden bereits erfasste Signale und die Kopien von Fragen und Antworten gelöscht, die durch Ihre Reaktionen gespeichert wurden. Wenn Sie die Erfassung wieder einschalten, werden Signale aus der Zwischenzeit nicht erfasst. Hinweise, die noch getestet werden, werden für Sie nicht mehr angewendet. Hinweise, deren Test abgeschlossen ist, gelten weiter."
     },
     "early": {
       "title": "Hinweise vorab erhalten",

@@ -462,12 +462,12 @@ describe('AgentLearningSystem', () => {
                 query: '테스트',
                 response: '응답'
             });
-            expect(feedback.feedbackId).toMatch(/^fb_/);
-            expect(feedback.agentId).toBe('test-agent');
-            expect(feedback.rating).toBe(4);
+            expect(feedback?.feedbackId).toMatch(/^fb_/);
+            expect(feedback?.agentId).toBe('test-agent');
+            expect(feedback?.rating).toBe(4);
             // getFeedbacks로 조회 가능한지 확인
             const all = system.getFeedbacks('test-agent');
-            expect(all.some(f => (f as InternalFeedback).feedbackId === feedback.feedbackId)).toBe(true);
+            expect(all.some(f => (f as InternalFeedback).feedbackId === feedback?.feedbackId)).toBe(true);
         });
 
         test('DB 실패 시에도 로컬 배열에는 저장됨', async () => {
@@ -484,8 +484,15 @@ describe('AgentLearningSystem', () => {
                 response: '응답'
             });
             // 에러에도 불구하고 반환값은 정상
-            expect(feedback.feedbackId).toMatch(/^fb_/);
+            expect(feedback?.feedbackId).toMatch(/^fb_/);
             expect(system.getFeedbacks('test-agent').length).toBeGreaterThan(0);
+        });
+
+        test('DB 실패로 수집을 껐는지 모르면 누구의 것인지 아는 글은 들고 있지 않는다', async () => {
+            const { getPool } = require('../data/models/unified-database') as { getPool: jest.Mock };
+            getPool.mockReturnValueOnce({ query: jest.fn().mockRejectedValue(new Error('DB connection failed')) });
+            expect(await system.collectFeedback({ agentId: 'test-agent', userId: 'user-123', rating: 1, query: 'q', response: 'r' })).toBeNull();
+            expect(system.getFeedbacks('test-agent')).toEqual([]);
         });
 
         test('userId, comment, tags 옵션 필드 포함', async () => {
@@ -498,9 +505,9 @@ describe('AgentLearningSystem', () => {
                 response: '응답',
                 tags: ['accuracy', 'speed']
             });
-            expect(feedback.userId).toBe('user-123');
-            expect(feedback.comment).toBe('훌륭해요');
-            expect(feedback.tags).toEqual(['accuracy', 'speed']);
+            expect(feedback?.userId).toBe('user-123');
+            expect(feedback?.comment).toBe('훌륭해요');
+            expect(feedback?.tags).toEqual(['accuracy', 'speed']);
         });
 
         test('timestamp는 Date 타입', async () => {
@@ -510,7 +517,7 @@ describe('AgentLearningSystem', () => {
                 query: 'q',
                 response: 'r'
             });
-            expect(feedback.timestamp).toBeInstanceOf(Date);
+            expect(feedback?.timestamp).toBeInstanceOf(Date);
         });
     });
 
