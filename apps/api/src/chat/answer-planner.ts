@@ -16,6 +16,7 @@
  * @module chat/answer-planner
  */
 import patternsData from '../config/data/answer-intent-patterns.json';
+import { compileClassifierRule } from '../utils/in-order-rule';
 import { detectPromptType } from './prompt-templates';
 import type { PromptType } from './prompt-templates';
 import type { AnswerIntent } from '../schemas/structured-answer.schema';
@@ -27,7 +28,7 @@ interface IntentConfig { intent: AnswerIntent; priority: number; keywords: Inten
 const INTENT_CONFIGS: IntentConfig[] = patternsData.intentConfigs.map((c) => ({
     intent: c.intent as AnswerIntent,
     priority: c.priority,
-    keywords: c.keywords.map((k) => ({ pattern: new RegExp(k.source, k.flags), weight: k.weight })),
+    keywords: c.keywords.map((k) => ({ pattern: compileClassifierRule(k.source, k.flags), weight: k.weight })),
 }));
 const MIN_SCORE: number = patternsData.minScore;
 const PROMPT_TYPE_FALLBACK = patternsData.promptTypeFallback as Record<PromptType, AnswerIntent>;

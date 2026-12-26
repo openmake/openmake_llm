@@ -13,6 +13,7 @@
 
 import { resolvePromptLocale } from './language-policy';
 import promptTypePatternsData from '../config/data/prompt-type-patterns.json';
+import { compileClassifierRule } from '../utils/in-order-rule';
 import type { PromptLocaleCode } from './language-policy';
 
 // ============================================================
@@ -478,12 +479,12 @@ const PROMPT_TYPE_CONFIGS: { type: PromptType; priority: number; keywords: { pat
     promptTypePatternsData.agentConfigs.map((c) => ({
         type: c.type as PromptType,
         priority: c.priority,
-        keywords: c.keywords.map((k) => ({ pattern: new RegExp(k.source, k.flags), weight: k.weight })),
+        keywords: c.keywords.map((k) => ({ pattern: compileClassifierRule(k.source, k.flags), weight: k.weight })),
     }));
 const PROMPT_TYPE_BONUSES: { type: PromptType; pattern: RegExp; bonus: number }[] =
     promptTypePatternsData.specialBonuses.map((b) => ({
         type: b.type as PromptType,
-        pattern: new RegExp(b.source, b.flags),
+        pattern: compileClassifierRule(b.source, b.flags),
         bonus: b.bonus,
     }));
 const PROMPT_TYPE_MIN_SCORE = promptTypePatternsData.minScore;

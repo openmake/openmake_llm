@@ -13,6 +13,7 @@
 
 import type { QueryType, QueryClassification } from './model-selector-types';
 import queryPatternsData from '../config/data/query-patterns.json';
+import { compileClassifierRule } from '../utils/in-order-rule';
 import { CONFIDENCE_DIVISORS } from '../config/llm-parameters';
 
 // ============================================================
@@ -49,7 +50,7 @@ interface RawQueryPattern {
 function compileQueryPatterns(raw: RawQueryPattern[]): QueryPattern[] {
     return raw.map((item) => ({
         type: item.type as QueryType,
-        patterns: item.patterns.map((p) => new RegExp(p.source, p.flags)),
+        patterns: item.patterns.map((p) => compileClassifierRule(p.source, p.flags)),
         keywords: item.keywords,
         weight: item.weight,
     }));
@@ -58,6 +59,12 @@ function compileQueryPatterns(raw: RawQueryPattern[]): QueryPattern[] {
 const QUERY_PATTERNS: QueryPattern[] = compileQueryPatterns(
     queryPatternsData.queryPatterns as RawQueryPattern[]
 );
+
+/** 1차 유형을 더 좁히는 규칙(2차 세분화). 한글은 \w 가 아니라 \b 가 듣지 않으므로 규칙 파일에서 영어에만 \b 를 쓴다 */
+const REFINEMENTS = queryPatternsData.refinements;
+type RefinedType = keyof typeof REFINEMENTS;
+const REFINEMENT_PATTERNS = new Map(Object.entries(REFINEMENTS).map(([type, rules]) => [type, rules.map((r) => compileClassifierRule(r.source, r.flags))]));
+const isRefinedTo = (type: RefinedType, query: string): boolean => REFINEMENT_PATTERNS.get(type)?.some((p) => p.test(query)) ?? false;
 
 // ============================================================
 // 질문 분류 함수
@@ -136,41 +143,16 @@ export function classifyQuery(query: string): QueryClassification {
 
     // 2차 세분화: code → code-agent / code-gen
     if (bestType === 'code') {
-        const codeAgentPatterns = [
-            /(리팩토링|\brefactor\b|아키텍처|\barchitecture\b|\bmigration\b|마이그레이션)/i,
-            /(디버그|\bdebug\b|버그.*찾|\bfind.*bug\b|트러블슈팅|\btroubleshoot\b)/i,
-            /(코드.*리뷰|\bcode.*review\b|개선|\bimprove\b|최적화.*코드|\boptimize.*code\b)/i,
-            /(설계|\bdesign.*pattern\b|\bSOLID\b|\bDRY\b|\bKISS\b)/i,
-        ];
-        const isCodeAgent = codeAgentPatterns.some(p => p.test(query));
-        bestType = isCodeAgent ? 'code-agent' : 'code-gen';
+        bestType = isRefinedTo('code-agent', query) ? 'code-agent' : 'code-gen';
     }
 
     // 2차 세분화: math → math-hard / math-applied
     if (bestType === 'math') {
-        const mathHardPatterns = [
-            /(증명|\bproof\b|\btheorem\b|정리|보조정리|\blemma\b)/i,
-            /(올림피아드|\bolympiad\b|\bIMO\b|\bAIME\b|\bAMC\b|\bKMO\b)/i,
-            /(정수론|\bnumber\s*theory\b|조합론|\bcombinatorics\b)/i,
-            /(위상|\btopology\b|추상대수|\babstract\s*algebra\b|해석학)/i,
-        ];
-        const isMathHard = mathHardPatterns.some(p => p.test(query));
-        bestType = isMathHard ? 'math-hard' : 'math-applied';
+        bestType = isRefinedTo('math-hard', query) ? 'math-hard' : 'math-applied';
     }
 
     // 2차 세분화: analysis → reasoning (논리 추론 감지 시)
-    // 한국어 문자는 \w에 해당하지 않아 \b가 동작하지 않으므로 영어에만 \b 적용
-    if (bestType === 'analysis') {
-        const reasoningPatterns = [
-            /(논리적|\blogical\b|논리|\blogic\b)/i,
-            /(인과|\bcausal\b|원인.*결과|cause.*effect)/i,
-            /(만약.*라면|if.*then|가설|\bhypothesis\b)/i,
-            /(비판|\bcritique\b|반박|counter.*argument|논증|\bargument\b)/i,
-            /(추론|\binference\b|연역|\bdeduction\b|귀납|\binduction\b)/i,
-        ];
-        const isReasoning = reasoningPatterns.some(p => p.test(query));
-        if (isReasoning) bestType = 'reasoning';
-    }
+    if (bestType === 'analysis' && isRefinedTo('reasoning', query)) bestType = 'reasoning';
 
     // 신뢰도 계산 (0~1)
     const confidence = Math.min(bestScore / CONFIDENCE_DIVISORS.QUERY_CLASSIFIER, 1.0);

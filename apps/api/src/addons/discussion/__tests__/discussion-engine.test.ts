@@ -621,3 +621,22 @@ describe('startDiscussion() - fan-out 동시성 상한', () => {
         expect(tracker.peak).toBe(N);
     });
 });
+
+describe('합의 평가의 JSON', () => {
+    // 합의는 세 사람 이상일 때만 잰다
+    beforeEach(() => mockGetRelatedAgentsForDiscussion.mockResolvedValue([...mockAgents, { ...mockAgents[0], id: 'agent-3', name: '에이전트C' }]));
+    const scoreOf = async (reply: string) => (await createDiscussionEngine(makeGenerateResponse(reply), { maxRounds: 1 }).startDiscussion('주제')).consistencyScore;
+
+    test('앞뒤에 말이 붙어도 consensus · conflicts 를 차례로 담은 JSON 을 읽고, 아니면 기본값을 쓴다', async () => {
+        expect(await scoreOf('평가입니다. {"consensus":["a","b","c"],"conflicts":["d"]} 이상입니다.')).toBe(0.75);
+        for (const reply of ['{"conflicts":["d"],"consensus":["a"]}', '{"consensus":["a"]}', '"consensus" "conflicts"', '{"consensus"conflicts"}']) expect([reply, await scoreOf(reply)]).toEqual([reply, 0.7]);
+    });
+
+    test('여는 괄호나 키가 아주 많이 되풀이돼도 금방 끝난다', async () => {
+        for (const unit of ['{', '{"consensus"', '"consensus"']) {
+            const started = performance.now();
+            await scoreOf(`{${unit.repeat(Math.ceil(100_000 / unit.length))}`);
+            expect([unit, performance.now() - started < 2_000]).toEqual([unit, true]);
+        }
+    });
+});

@@ -393,6 +393,13 @@ it('따옴표 안에서 부탁하는 말은 사용자의 부탁이 아니다', (
     }
 });
 
+it('곧은 따옴표는 한 줄 안에서만 짝을 짓는다 — 줄을 넘는 따옴표가 섞인 부탁은 확정하지 않고 모델이 고르게 둔다', () => {
+    // 여는 것과 닫는 것이 같은 글자라 줄을 넘겨 짝지으면 `"A"⏎"B"` 의 가운데를 따옴표 속으로 읽는다
+    for (const text of ['"분기\n매출" 엑셀 파일로 만들어줘', '제목은 "분기\n매출"로 엑셀 파일을 만들어줘', '"엑셀 파일로\n만들어줘"', '"A"\n"B"\n엑셀 파일로 만들어줘']) {
+        expect([text, verdicts(text)]).toEqual([text, [false, false]]);
+    }
+});
+
 it('파일 형식을 말하지 않은 발표자료 요청은 채팅에서 만든다', () => {
     expect(detectPresentationChatIntent('이 내용으로 발표자료 만들어줘')).toBe(true);
     expect(verdicts('이 내용으로 발표자료 만들어줘')).toEqual([false, false]);

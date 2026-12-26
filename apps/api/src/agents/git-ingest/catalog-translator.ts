@@ -22,9 +22,9 @@ function parseJsonLoose(raw: string): unknown {
     try {
         return JSON.parse(raw);
     } catch {
-        const fence = raw.match(/```(?:json)?\s*([\s\S]+?)\s*```/);
+        const fence = raw.match(/```(?:json)?([\s\S]+?)```/);
         if (!fence) throw new Error('응답에서 JSON 을 찾지 못함');
-        return JSON.parse(fence[1]);
+        return JSON.parse(fence[1].trim());
     }
 }
 

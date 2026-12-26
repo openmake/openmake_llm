@@ -123,3 +123,10 @@ it.each(Object.keys(SECTION_HEADERS))('알림은 보고서의 언어로 쓴다 �
     expect((await report(internal.client(), { language })).summary.startsWith(`> ${own}\n\n본문`)).toBe(true);
     if (language !== 'en') expect(own).not.toBe(getResearchMessage('reportCut', 'en'));
 });
+
+it('잘린 보고서에 빈 줄이 아주 많아도 코드 블록이 열렸는지 금방 안다', async () => {
+    reply = internal.say(`## 종합 요약\n\`\`\`js\nlet b${'\n'.repeat(100_000)}const a`, 'length');
+    const started = performance.now();
+    expect((await report(internal.client())).summary).toContain('const a\n```\n\n## 참고 자료');
+    expect(performance.now() - started).toBeLessThan(2_000);
+});
