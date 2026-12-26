@@ -73,6 +73,7 @@ export async function purgeStored(pool: Pool, { withdraw = true }: { withdraw?: 
         }
     };
     await step('수집을 끈 사용자의 신호 삭제', () => new RsiCollectionRepository(pool).purgeTurnedOff());
+    await step('학습 기록 삭제', () => new RsiCollectionRepository(pool).purgeLearned(evidenceRetentionDays));
     if (withdraw) await step('근거가 사라진 지침 강등', () => withdrawUnsupported(pool));
     await step('후보 만료·삭제', async () => { const { expired, purged } = await new RsiCandidateRepository(pool).expire(candidateTtlDays); return expired + purged; });
     await step('증거 삭제', () => new RsiEvidenceRepository(pool).purge(evidenceRetentionDays));

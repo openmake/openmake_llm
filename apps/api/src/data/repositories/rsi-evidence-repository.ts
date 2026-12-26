@@ -116,9 +116,9 @@ export class RsiEvidenceRepository extends BaseRepository {
         return { terminal: Number(result.rows[0]?.terminal ?? 0), recorded: Number(result.rows[0]?.recorded ?? 0) };
     }
 
-    /** 정리할 것이 하나라도 있는가 — 켠 적 없는 설치에서는 거짓이다 */
+    /** 정리할 것이 하나라도 있는가 — 켠 적 없는 설치에서도 답변 반응의 학습 기록이나 수집을 끈 사용자가 있으면 참이다 */
     async hasStored(): Promise<boolean> {
-        const result = await this.query<{ stored: boolean }>('SELECT EXISTS (SELECT 1 FROM rsi_evidence) OR EXISTS (SELECT 1 FROM rsi_rubrics) OR EXISTS (SELECT 1 FROM rsi_manual_critiques) OR EXISTS (SELECT 1 FROM rsi_manual_checks) AS stored');
+        const result = await this.query<{ stored: boolean }>('SELECT EXISTS (SELECT 1 FROM rsi_evidence) OR EXISTS (SELECT 1 FROM rsi_rubrics) OR EXISTS (SELECT 1 FROM rsi_manual_critiques) OR EXISTS (SELECT 1 FROM rsi_manual_checks) OR EXISTS (SELECT 1 FROM agent_feedback) OR EXISTS (SELECT 1 FROM rsi_collection_prefs WHERE NOT collecting) AS stored');
         return result.rows[0]?.stored ?? false;
     }
 

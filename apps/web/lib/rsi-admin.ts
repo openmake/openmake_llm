@@ -403,7 +403,7 @@ export interface RsiCollection {
   notice_due?: boolean;
 }
 /** 이 화면이 가진 고지 글(`rsiNotice` 문구)의 판 — 글의 뜻을 고치면 서버의 RSI_NOTICE_VERSION(apps/api/src/config/rsi.ts)과 함께 올린다 */
-export const RSI_NOTICE_VERSION = 1;
+export const RSI_NOTICE_VERSION = 2;
 
 /* ── 빠진 필드 채우기 ─────────────────────────────────────── */
 

@@ -38,7 +38,7 @@ jest.mock('../../agents/learning', () => ({
         calculateQualityScore: () => ({ score: 1 }),
         analyzeFailurePatterns: () => ({ patterns: [] }),
         suggestPromptImprovements: () => ({ suggestions: [] }),
-        collectFeedback: async () => ({}),
+        collectFeedback: async ({ userId }: { userId?: string }) => (userId === 'collection-off' ? null : { feedbackId: 'fb_1' }),
     }),
 }));
 
@@ -62,6 +62,14 @@ describe('agents.routes 인증·권한', () => {
         app = express();
         app.use(express.json());
         app.use('/api/agents', agentsRouter);
+    });
+
+    test('저장하지 않은 피드백을 저장했다고 답하지 않는다', async () => {
+        const send = (user: string) => request(app).post('/api/agents/a1/feedback').set('x-test-user', user).send({ rating: 1, query: 'q', response: 'r' });
+        const kept = await send('u1');
+        expect([kept.status, kept.body.data]).toEqual([201, { feedbackId: 'fb_1' }]);
+        const dropped = await send('collection-off');
+        expect([dropped.status, dropped.body.data]).toEqual([200, { recorded: false }]);
     });
 
     describe.each(ADMIN_GETS)('GET %s', (url) => {

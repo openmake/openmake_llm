@@ -18,7 +18,7 @@ export type RsiCanaryStage = (typeof RSI_CANARY_STAGE_ORDER)[number];
  * 신호 수집 고지의 판 — 지금 판을 본 사용자의 신호만 모은다. 모으는 것·쓰는 곳·보관·끄는 법의 뜻이 달라지게 글을 고치면 올린다: 모두에게 다시 보이고, 볼 때까지 모으지 않는다.
  * 글은 apps/web/messages 의 rsiNotice 와 docs/rsi/user-notice.md 이고, 화면도 제 글의 판을 갖고 있다(apps/web/lib/rsi-admin 의 RSI_NOTICE_VERSION).
  */
-export const RSI_NOTICE_VERSION = 1;
+export const RSI_NOTICE_VERSION = 2;
 
 /** kill-switch 설정 키 — 전환 API 와 관리자 설정 화면이 같은 행을 쓴다 */
 export const RSI_KILL_SWITCH_KEY = 'RSI_KILL_SWITCH';

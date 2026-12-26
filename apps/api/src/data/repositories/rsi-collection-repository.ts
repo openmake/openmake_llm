@@ -2,6 +2,9 @@
  * @module data/repositories/rsi-collection-repository
  * @description `rsi_collection_prefs`(254·257) — 개선용 신호 수집을 끈 사용자와 고지를 본 사용자.
  *
+ * 끄면 증거(rsi_evidence)뿐 아니라 답변 반응에서 만든 학습 기록(agent_feedback — 질문과 답의 사본)과 반응의 처리 정보(message_feedback.routing_metadata)도 지우고 더 남기지 않는다.
+ * 누른 반응 자체는 다시 연 대화가 보여 주므로 남고, 대화를 지우면 함께 지워진다.
+ *
  * 지금 판의 고지를 보았고 수집을 끄지 않은 사용자의 신호만 모은다. 행이 없으면 고지를 보지 않은 것이다. 이 조건은 증거를 넣는 문장(rsi-evidence-repository)이 직접 본다. 부르는 쪽이 저마다 확인하면 한 길을 빠뜨리기 쉽다.
  */
 import { RSI_NOTICE_VERSION } from '../../config/rsi';
@@ -23,6 +26,13 @@ export interface CollectionPreference {
 export const COLLECTED = (userId: string, at: string): string =>
     `EXISTS (SELECT 1 FROM rsi_collection_prefs cp WHERE cp.user_id = ${userId} AND cp.collecting AND cp.notice_version >= ${RSI_NOTICE_VERSION}
         AND ${at} >= cp.changed_at AND ${at} >= cp.notice_seen_at)`;
+
+/**
+ * 이 사용자가 수집을 끄지 않았는가 — 증거가 아니라 답변 반응의 학습 기록·처리 정보를 넣는 문장이 직접 본다. RSI 를 켜지 않은 서버에서도 쓰므로 고지는 따지지 않는다.
+ * 사용자를 모르면(NULL) 참 — 끌 사람이 없다.
+ */
+export const NOT_TURNED_OFF = (userId: string): string =>
+    `NOT EXISTS (SELECT 1 FROM rsi_collection_prefs cp WHERE cp.user_id = ${userId} AND NOT cp.collecting)`;
 
 export const sawNotice = (p: CollectionPreference): boolean => p.noticeVersion !== null && p.noticeVersion >= RSI_NOTICE_VERSION;
 
@@ -61,14 +71,27 @@ export class RsiCollectionRepository extends BaseRepository {
             `WITH pref AS (
                 INSERT INTO rsi_collection_prefs (user_id, collecting) VALUES ($1, FALSE)
                 ON CONFLICT (user_id) DO UPDATE SET collecting = FALSE, changed_at = NOW() WHERE rsi_collection_prefs.collecting),
-             gone AS (DELETE FROM rsi_evidence WHERE user_id = $1 RETURNING 1)
-             SELECT COUNT(*)::int AS deleted FROM gone`, [userId]);
+             plain AS (UPDATE message_feedback SET routing_metadata = NULL WHERE user_id = $1 AND routing_metadata IS NOT NULL),
+             gone AS (DELETE FROM rsi_evidence WHERE user_id = $1 RETURNING 1),
+             learned AS (DELETE FROM agent_feedback WHERE user_id = $1 RETURNING 1)
+             SELECT ((SELECT COUNT(*) FROM gone) + (SELECT COUNT(*) FROM learned))::int AS deleted`, [userId]);
         return result.rows[0]?.deleted ?? 0;
     }
 
-    /** 끄는 순간에 들어가던 신호를 지운다 — 끄는 문장이 보지 못한 것이다. 보존 정리가 부른다. */
-    async purgeTurnedOff(): Promise<number> {
-        const result = await this.query('DELETE FROM rsi_evidence e USING rsi_collection_prefs cp WHERE cp.user_id = e.user_id AND NOT cp.collecting');
+    /** 끄는 순간에 들어가던 것과, 학습 기록을 함께 지우지 않던 때에 끈 사용자의 것을 지운다 — 끄는 문장이 보지 못한 것이다. 보존 정리가 부르고, 끈 직후에는 그 사용자의 것만 지운다. */
+    async purgeTurnedOff(userId: string | null = null): Promise<number> {
+        const result = await this.query<{ deleted: number }>(
+            `WITH turned_off AS (SELECT user_id FROM rsi_collection_prefs WHERE NOT collecting AND ($1::text IS NULL OR user_id = $1)),
+             plain AS (UPDATE message_feedback f SET routing_metadata = NULL FROM turned_off t WHERE t.user_id = f.user_id AND f.routing_metadata IS NOT NULL RETURNING 1),
+             gone AS (DELETE FROM rsi_evidence e USING turned_off t WHERE t.user_id = e.user_id RETURNING 1),
+             learned AS (DELETE FROM agent_feedback f USING turned_off t WHERE t.user_id = f.user_id RETURNING 1)
+             SELECT ((SELECT COUNT(*) FROM plain) + (SELECT COUNT(*) FROM gone) + (SELECT COUNT(*) FROM learned))::int AS deleted`, [userId]);
+        return result.rows[0]?.deleted ?? 0;
+    }
+
+    /** 보존 기간이 지난 학습 기록을 지운다 — 사용자를 모르는 것도 지운다 */
+    async purgeLearned(retentionDays: number): Promise<number> {
+        const result = await this.query('DELETE FROM agent_feedback WHERE created_at < NOW() - make_interval(days => $1)', [retentionDays]);
         return result.rowCount ?? 0;
     }
 }

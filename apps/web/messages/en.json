@@ -314,16 +314,16 @@
     },
     "rsiCollection": {
       "title": "Improvement signals",
-      "description": "Collects signals from your chats and agent tasks to write guidance that reduces past failures. The text of your conversations and code is not collected. Only outcomes such as success, failure or cancellation, tool names, error types and counts are kept, for a set period. Turning this off also deletes the signals already collected.",
-      "retention": "Signals are kept for {days} days.",
-      "inactive": "This server isn't collecting signals right now. You can still set this in advance.",
+      "description": "Collects signals from your chats and agent tasks to write guidance that reduces past failures. The text of your conversations and code is not collected. Only outcomes such as success, failure or cancellation, tool names, error types and counts are kept, for a set period. Separately, when you react to an answer, a copy of that question and answer may be stored to improve the agent. Turning this off stops both and deletes what is already stored. Your reaction itself stays in the conversation.",
+      "retention": "Both are kept for {days} days, except that signals behind approved guidance stay for as long as that guidance is in use.",
+      "inactive": "This server isn't collecting signals right now. You can still set this in advance. Copies of questions and answers stored when you reacted to an answer are deleted as soon as you turn this off.",
       "confirmTitle": "Turn off signal collection?",
-      "confirm": "The signals collected so far are deleted. This can't be undone.\nGuidance based only on your signals stops being applied, and you stop receiving guidance that is still being tested.\nIf you turn this back on, signals from the time it was off are not collected.",
+      "confirm": "The signals collected so far are deleted, along with copies of questions and answers stored when you reacted to an answer. This can't be undone.\nGuidance based only on your signals stops being applied, and you stop receiving guidance that is still being tested.\nIf you turn this back on, signals from the time it was off are not collected.",
       "turnOff": "Turn off and delete",
-      "turnedOff": "Signal collection is off. Signals deleted: {count}.",
+      "turnedOff": "Signal collection is off. Signals and copies of questions and answers deleted: {count}.",
       "failed": "Couldn't change this. Try again in a moment.",
       "onAfterAll": "The response was lost, but signal collection is now on.",
-      "offAfterAll": "The response was lost, but signal collection is now off and the collected signals are deleted.",
+      "offAfterAll": "The response was lost, but signal collection is now off. The collected signals and copies of questions and answers are deleted.",
       "readNotice": "Read full notice",
       "noticeUnseen": "Your signals are not collected yet because you haven't confirmed the notice."
     },
@@ -5548,8 +5548,8 @@
     },
     "excludes": {
       "title": "What is not collected",
-      "summary": "The content of conversations, code, files and error messages is not collected.",
-      "content": "The content of conversations, code, files or error messages",
+      "summary": "The content of conversations, code, files and error messages is not collected. However, when you react to an answer, a copy of that question and answer may be stored separately to improve the agent.",
+      "content": "The content of conversations, code, files or error messages. However, when you react to an answer, a copy of that question and answer may be stored separately to improve the agent.",
       "names": "Values you typed into commands, and the names of repositories and files"
     },
     "use": {
@@ -5558,7 +5558,7 @@
     },
     "keep": {
       "title": "How long it is kept",
-      "summary": "Signals are deleted after {days} days. Only signals behind approved guidance are kept longer, for as long as that guidance is in use. If you turn collection off or delete your account, all your signals are deleted right away, including those.",
+      "summary": "Signals are deleted after {days} days. Only signals behind approved guidance are kept longer, for as long as that guidance is in use. If you turn collection off or delete your account, all your signals are deleted right away, including those. Copies of a question and answer are deleted after the same period, or right away if you turn collection off.",
       "own": "Text based only on your signals: if it was not approved, it is deleted within an hour. Approved guidance stops being applied within an hour. Its text and approval record are kept, but not whose signals it came from.",
       "shared": "Text that is also based on other users' signals: it is kept and may still be applied."
     },
@@ -5566,7 +5566,7 @@
       "title": "How to turn it off",
       "summary": "Turn it off now with the button below, or at any time in {path} → “{collection}”. Everything else keeps working.",
       "anytime": "Turn it off at any time in {path} → “{collection}”. Everything else keeps working.",
-      "effect": "Signals already collected are deleted, and if you turn it back on, signals from the time it was off are not collected. Guidance that is still being tested stops applying to you. Guidance that has finished testing still applies."
+      "effect": "Signals already collected are deleted, along with copies of questions and answers stored when you reacted to an answer. If you turn it back on, signals from the time it was off are not collected. Guidance that is still being tested stops applying to you. Guidance that has finished testing still applies."
     },
     "early": {
       "title": "Getting guidance early",

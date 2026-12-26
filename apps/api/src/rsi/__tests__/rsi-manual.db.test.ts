@@ -130,6 +130,7 @@ const models = (of: (role: string) => string) => jest.spyOn(modelRoles, 'getMode
         mockPool = new Pool({ connectionString: CONN, max: 4, options: `-c search_path=${SCHEMA}` });
         await mockPool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user', is_active BOOLEAN NOT NULL DEFAULT TRUE);
             CREATE TABLE organization_members (org_id TEXT, user_id TEXT, PRIMARY KEY (org_id, user_id));
+            CREATE TABLE agent_feedback (LIKE public.agent_feedback INCLUDING DEFAULTS); CREATE TABLE message_feedback (LIKE public.message_feedback INCLUDING DEFAULTS);
             CREATE TABLE system_settings (key TEXT PRIMARY KEY, value TEXT, updated_at TIMESTAMPTZ, updated_by TEXT);
             CREATE TABLE agent_prompt_suggestions (id TEXT PRIMARY KEY, agent_id TEXT, suggestion TEXT, status TEXT, created_at TIMESTAMPTZ DEFAULT NOW());
             CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, status TEXT, completed_at TIMESTAMPTZ, create_idempotency_key TEXT);
