@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.231.0](https://github.com/openmake/openmake_llm/compare/v1.230.2...v1.231.0) (2026-12-26)
+
+
+### ✨ 기능
+
+* **web:** 가입 화면의 동의 문구에서 약관과 개인정보 처리방침을 연다 ([3c2f6d7](https://github.com/openmake/openmake_llm/commit/3c2f6d7f7e8a0e3b313fff74fbc355289cbcb9b7))
+
 ## [1.230.2](https://github.com/openmake/openmake_llm/compare/v1.230.1...v1.230.2) (2026-12-26)
 
 
