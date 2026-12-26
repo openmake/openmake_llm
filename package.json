@@ -1,6 +1,6 @@
 {
     "name": "openmake",
-    "version": "1.230.2",
+    "version": "1.231.0",
     "description": "OpenMake - AI Assistant Platform",
     "main": "apps/api/dist/server.js",
     "scripts": {
