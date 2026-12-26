@@ -11,6 +11,7 @@ import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource/ibm-plex-mono/600.css";
 import "./globals.css";
+import { AnalyticsConsent } from "@/components/analytics-consent";
 import { GoogleAnalytics } from "@/components/google-analytics";
 import { CSP_HEADER } from "@/lib/csp-policy";
 import { Providers } from "./providers";
@@ -44,6 +45,8 @@ export default async function RootLayout({
       <body className="min-h-dvh bg-app text-fg antialiased">
         <GoogleAnalytics nonce={nonce} />
         <NextIntlClientProvider>
+          {/* 앱보다 앞에 둔다 — 키보드로 가장 먼저 닿는다 */}
+          <AnalyticsConsent />
           <Providers nonce={nonce}>{children}</Providers>
         </NextIntlClientProvider>
       </body>

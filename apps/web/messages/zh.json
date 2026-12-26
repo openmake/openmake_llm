@@ -327,7 +327,11 @@
       "readNotice": "查看通知全文",
       "noticeUnseen": "您尚未确认通知，因此目前不收集您的信号。"
     },
-    "pushNotConfigured": "服务器没有通知密钥，无法开启推送通知。"
+    "pushNotConfigured": "服务器没有通知密钥，无法开启推送通知。",
+    "analytics": {
+      "title": "访问统计",
+      "description": "我们使用 Google Analytics 了解哪些页面和功能更常用。开启后，会在您的浏览器中保存 Cookie，并将您访问的页面、登录和注册方式、选择的模型和模式、是否附加文件、智能体任务的创建，以及用户 ID 和用户类型（管理员、普通用户或访客）发送给 Google。不会发送消息内容。"
+    }
   },
   "apiAccess": {
     "title": "OpenMake API 密钥",
@@ -5730,5 +5734,11 @@
     "not_served": "服务器上没有",
     "unreachable": "没有响应",
     "unsupported_kind": "不支持分配的类型"
+  },
+  "analyticsConsent": {
+    "text": "我们使用 Google Analytics 了解哪些页面和功能更常用。允许后，会在您的浏览器中保存 Cookie，并将您访问的页面、登录和注册方式、选择的模型和模式、是否附加文件、智能体任务的创建，以及用户 ID 和用户类型（管理员、普通用户或访客）发送给 Google。不会发送消息内容。您可以随时在“设置 › 常规”中更改。",
+    "allow": "允许",
+    "deny": "拒绝",
+    "privacy": "隐私政策"
   }
 }

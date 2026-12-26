@@ -46,6 +46,7 @@ import { FieldRow } from "@/components/settings/field-row";
 import { MemorySection } from "@/components/settings/memory-section";
 import { OrganizationSection } from "@/components/settings/organization-section";
 import { RsiCanaryOptIn } from "@/components/settings/rsi-canary-opt-in";
+import { AnalyticsSetting } from "@/components/settings/analytics-setting";
 import { RsiCollectionSetting } from "@/components/settings/rsi-collection";
 import { LinkedLogins } from "@/components/settings/linked-logins";
 import { PasswordForm } from "@/components/settings/password-form";
@@ -762,6 +763,7 @@ export default function SettingsPage() {
             {activeTab === "general" && <OrganizationSection />}
             {activeTab === "general" && !isGuest && <RsiCollectionSetting />}
             {activeTab === "general" && !isGuest && <RsiCanaryOptIn />}
+            {activeTab === "general" && <AnalyticsSetting />}
 
             {activeTab === "model" && (
               <>

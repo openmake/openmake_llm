@@ -327,7 +327,11 @@
       "readNotice": "Read full notice",
       "noticeUnseen": "Your signals are not collected yet because you haven't confirmed the notice."
     },
-    "pushNotConfigured": "Push notifications can't be turned on because the server has no notification key."
+    "pushNotConfigured": "Push notifications can't be turned on because the server has no notification key.",
+    "analytics": {
+      "title": "Usage analytics",
+      "description": "We use Google Analytics to see which screens and features people use. When this is on, it stores cookies in your browser and sends Google the screens you visit, how you sign in or sign up, the model and mode you choose, whether you attach files, when you create agent tasks, and your user ID and user type (admin, user, or guest). It does not send your messages."
+    }
   },
   "apiAccess": {
     "title": "OpenMake API keys",
@@ -5730,5 +5734,11 @@
     "not_served": "Not on the server",
     "unreachable": "Not responding",
     "unsupported_kind": "Unassignable model type"
+  },
+  "analyticsConsent": {
+    "text": "We use Google Analytics to see which screens and features people use. If you allow it, it stores cookies in your browser and sends Google the screens you visit, how you sign in or sign up, the model and mode you choose, whether you attach files, when you create agent tasks, and your user ID and user type (admin, user, or guest). It does not send your messages. You can change this any time in Settings › General.",
+    "allow": "Allow",
+    "deny": "Deny",
+    "privacy": "Privacy policy"
   }
 }
