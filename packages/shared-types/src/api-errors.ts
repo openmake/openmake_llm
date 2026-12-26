@@ -13,6 +13,8 @@ export type AuthErrorReason =
   | "PASSWORD_POLICY"
   /** 만 `minAge` 세 미만은 법정대리인의 이메일이 있어야 한다 */
   | "GUARDIAN_EMAIL_REQUIRED"
+  /** 만 `minAge` 세부터 가입할 수 있다 — 보호자 확인 절차가 없는 소셜 가입 */
+  | "MINIMUM_AGE_REQUIRED"
   | "REGISTRATION_FAILED"
   /** 이메일이나 비밀번호가 틀렸다 — 잠긴 계정도 같다(계정이 있는지 드러내지 않는다) */
   | "INVALID_CREDENTIALS"

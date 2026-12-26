@@ -110,11 +110,25 @@ public protocol APIProtocol: Sendable {
     func get_sol_api_sol_auth_sol_providers(_ input: Operations.get_sol_api_sol_auth_sol_providers.Input) async throws -> Operations.get_sol_api_sol_auth_sol_providers.Output
     /// Google OAuth 시작
     ///
-    /// Google 인가 페이지로 302 리다이렉트합니다. 완료 시 서버 콜백(`/api/auth/callback/google` — 서버↔IdP 표면이라 본 계약 비노출)이 웹은 인증 쿠키 + 웹 리다이렉트, `?client=ios` 는 일회성 exchange code 를 app scheme(`openmake://auth/callback?code=...`)으로 전달합니다. 앱은 `/api/auth/mobile/exchange` 로 교환.
+    /// Google 인가 페이지로 302 리다이렉트합니다. 완료 시 서버 콜백(`/api/auth/callback/google` — 서버↔IdP 표면이라 본 계약 비노출)이 웹은 인증 쿠키 + 웹 리다이렉트, `?client=ios` 는 일회성 exchange code 를 app scheme(`openmake://auth/callback?code=...`)으로 전달합니다. 앱은 `/api/auth/mobile/exchange` 로 교환. 처음 온 사람은 그 전에 같은 브라우저 창에서 가입 확인 화면(`/register/social`)을 거칩니다.
     ///
     /// - Remark: HTTP `GET /api/auth/login/google`.
     /// - Remark: Generated from `#/paths//api/auth/login/google/get`.
     func get_sol_api_sol_auth_sol_login_sol_google(_ input: Operations.get_sol_api_sol_auth_sol_login_sol_google.Input) async throws -> Operations.get_sol_api_sol_auth_sol_login_sol_google.Output
+    /// 진행 중인 소셜 첫 가입
+    ///
+    /// 처음 온 소셜 신원(또는 이메일 주인이 확인된 적 없는 계정)은 OAuth 콜백이 계정을 만들지 않고 가입 확인 화면(`/register/social`)으로 보냅니다. 그 화면이 어느 계정으로 가입하는지 읽습니다. 콜백이 심은 HttpOnly 쿠키(`oauth_signup`, 15분)로만 찾습니다.
+    ///
+    /// - Remark: HTTP `GET /api/auth/oauth/signup`.
+    /// - Remark: Generated from `#/paths//api/auth/oauth/signup/get`.
+    func get_sol_api_sol_auth_sol_oauth_sol_signup(_ input: Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Input) async throws -> Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Output
+    /// 소셜 첫 가입 마치기
+    ///
+    /// 생년월일과 약관·개인정보 처리방침 동의를 받아 계정을 만들고 로그인합니다. 이메일은 받지 않고 콜백에서 제공자가 확인한 값을 씁니다. 웹은 인증 쿠키를 심고, iOS 앱(`?client=ios`)과 웹 SSO 로 시작했으면 쿠키 대신 일회성 exchange code 를 실은 주소를 `next` 로 줍니다. 사전 인증 POST 이므로 CSRF 부트스트랩 필요.
+    ///
+    /// - Remark: HTTP `POST /api/auth/oauth/signup`.
+    /// - Remark: Generated from `#/paths//api/auth/oauth/signup/post`.
+    func post_sol_api_sol_auth_sol_oauth_sol_signup(_ input: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Input) async throws -> Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output
     /// 모바일 exchange code → 토큰 교환
     ///
     /// OAuth 콜백(`?client=ios`)이 app scheme 으로 전달한 일회성 코드(TTL 60s)를 access/refresh token 으로 교환합니다. 응답은 body 전용 — 쿠키 미설정 (앱은 Keychain 저장). 코드는 소비 즉시 무효화(재사용 불가). 사전 인증 POST 이므로 CSRF 부트스트랩 필요.
@@ -370,7 +384,7 @@ extension APIProtocol {
     }
     /// Google OAuth 시작
     ///
-    /// Google 인가 페이지로 302 리다이렉트합니다. 완료 시 서버 콜백(`/api/auth/callback/google` — 서버↔IdP 표면이라 본 계약 비노출)이 웹은 인증 쿠키 + 웹 리다이렉트, `?client=ios` 는 일회성 exchange code 를 app scheme(`openmake://auth/callback?code=...`)으로 전달합니다. 앱은 `/api/auth/mobile/exchange` 로 교환.
+    /// Google 인가 페이지로 302 리다이렉트합니다. 완료 시 서버 콜백(`/api/auth/callback/google` — 서버↔IdP 표면이라 본 계약 비노출)이 웹은 인증 쿠키 + 웹 리다이렉트, `?client=ios` 는 일회성 exchange code 를 app scheme(`openmake://auth/callback?code=...`)으로 전달합니다. 앱은 `/api/auth/mobile/exchange` 로 교환. 처음 온 사람은 그 전에 같은 브라우저 창에서 가입 확인 화면(`/register/social`)을 거칩니다.
     ///
     /// - Remark: HTTP `GET /api/auth/login/google`.
     /// - Remark: Generated from `#/paths//api/auth/login/google/get`.
@@ -381,6 +395,30 @@ extension APIProtocol {
         try await get_sol_api_sol_auth_sol_login_sol_google(Operations.get_sol_api_sol_auth_sol_login_sol_google.Input(
             query: query,
             headers: headers
+        ))
+    }
+    /// 진행 중인 소셜 첫 가입
+    ///
+    /// 처음 온 소셜 신원(또는 이메일 주인이 확인된 적 없는 계정)은 OAuth 콜백이 계정을 만들지 않고 가입 확인 화면(`/register/social`)으로 보냅니다. 그 화면이 어느 계정으로 가입하는지 읽습니다. 콜백이 심은 HttpOnly 쿠키(`oauth_signup`, 15분)로만 찾습니다.
+    ///
+    /// - Remark: HTTP `GET /api/auth/oauth/signup`.
+    /// - Remark: Generated from `#/paths//api/auth/oauth/signup/get`.
+    public func get_sol_api_sol_auth_sol_oauth_sol_signup(headers: Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Input.Headers = .init()) async throws -> Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Output {
+        try await get_sol_api_sol_auth_sol_oauth_sol_signup(Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Input(headers: headers))
+    }
+    /// 소셜 첫 가입 마치기
+    ///
+    /// 생년월일과 약관·개인정보 처리방침 동의를 받아 계정을 만들고 로그인합니다. 이메일은 받지 않고 콜백에서 제공자가 확인한 값을 씁니다. 웹은 인증 쿠키를 심고, iOS 앱(`?client=ios`)과 웹 SSO 로 시작했으면 쿠키 대신 일회성 exchange code 를 실은 주소를 `next` 로 줍니다. 사전 인증 POST 이므로 CSRF 부트스트랩 필요.
+    ///
+    /// - Remark: HTTP `POST /api/auth/oauth/signup`.
+    /// - Remark: Generated from `#/paths//api/auth/oauth/signup/post`.
+    public func post_sol_api_sol_auth_sol_oauth_sol_signup(
+        headers: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Input.Headers = .init(),
+        body: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Input.Body
+    ) async throws -> Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output {
+        try await post_sol_api_sol_auth_sol_oauth_sol_signup(Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Input(
+            headers: headers,
+            body: body
         ))
     }
     /// 모바일 exchange code → 토큰 교환
@@ -633,7 +671,7 @@ public enum Components {
         ///
         /// - Remark: Generated from `#/components/schemas/ApiErrorReasonDetails`.
         public struct ApiErrorReasonDetails: Codable, Hashable, Sendable {
-            /// 이 판의 서버가 주는 코드. 늘어날 수 있다 — 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · API_KEY_INVALID: API 키가 없거나 올바르지 않다 · API_KEY_EXPIRED: API 키가 만료됐다 · API_KEY_INACTIVE: API 키를 꺼 두었다 · ACCOUNT_DISABLED: API 키 주인의 계정이 비활성이거나 없다 · API_KEY_SCOPE_REQUIRED: API 키에 이 기능의 권한(scope)이 없다 — scope 가 * 면 전체 권한 키가 필요하다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_ALREADY_COMPLETED: 이미 끝난 작업이다 · TASK_NOT_RESUMABLE: 이어서 할 지점이 남아 있지 않다 · LOCAL_EXECUTOR_DISABLED: 이 서버는 사용자 컴퓨터에서 돌리는 기능을 꺼 두었다 · LOCAL_DEVICE_NOT_CONNECTED: 작업을 돌릴 사용자 컴퓨터가 연결돼 있지 않다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
+            /// 이 판의 서버가 주는 코드. 늘어날 수 있다 — 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · MINIMUM_AGE_REQUIRED: minAge 세부터 가입할 수 있다(소셜 가입) · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · API_KEY_INVALID: API 키가 없거나 올바르지 않다 · API_KEY_EXPIRED: API 키가 만료됐다 · API_KEY_INACTIVE: API 키를 꺼 두었다 · ACCOUNT_DISABLED: API 키 주인의 계정이 비활성이거나 없다 · API_KEY_SCOPE_REQUIRED: API 키에 이 기능의 권한(scope)이 없다 — scope 가 * 면 전체 권한 키가 필요하다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_ALREADY_COMPLETED: 이미 끝난 작업이다 · TASK_NOT_RESUMABLE: 이어서 할 지점이 남아 있지 않다 · LOCAL_EXECUTOR_DISABLED: 이 서버는 사용자 컴퓨터에서 돌리는 기능을 꺼 두었다 · LOCAL_DEVICE_NOT_CONNECTED: 작업을 돌릴 사용자 컴퓨터가 연결돼 있지 않다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
             ///
             /// - Remark: Generated from `#/components/schemas/ApiErrorReasonDetails/reason`.
             @frozen public enum reasonPayload: String, Codable, Hashable, Sendable, CaseIterable {
@@ -642,6 +680,7 @@ public enum Components {
                 case EMAIL_ALREADY_REGISTERED = "EMAIL_ALREADY_REGISTERED"
                 case PASSWORD_POLICY = "PASSWORD_POLICY"
                 case GUARDIAN_EMAIL_REQUIRED = "GUARDIAN_EMAIL_REQUIRED"
+                case MINIMUM_AGE_REQUIRED = "MINIMUM_AGE_REQUIRED"
                 case REGISTRATION_FAILED = "REGISTRATION_FAILED"
                 case INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
                 case PASSWORDS_REQUIRED = "PASSWORDS_REQUIRED"
@@ -671,7 +710,7 @@ public enum Components {
                 case API_KEY_LIMIT = "API_KEY_LIMIT"
                 case LIVE_VIEW_LIMIT = "LIVE_VIEW_LIMIT"
             }
-            /// 이 판의 서버가 주는 코드. 늘어날 수 있다 — 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · API_KEY_INVALID: API 키가 없거나 올바르지 않다 · API_KEY_EXPIRED: API 키가 만료됐다 · API_KEY_INACTIVE: API 키를 꺼 두었다 · ACCOUNT_DISABLED: API 키 주인의 계정이 비활성이거나 없다 · API_KEY_SCOPE_REQUIRED: API 키에 이 기능의 권한(scope)이 없다 — scope 가 * 면 전체 권한 키가 필요하다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_ALREADY_COMPLETED: 이미 끝난 작업이다 · TASK_NOT_RESUMABLE: 이어서 할 지점이 남아 있지 않다 · LOCAL_EXECUTOR_DISABLED: 이 서버는 사용자 컴퓨터에서 돌리는 기능을 꺼 두었다 · LOCAL_DEVICE_NOT_CONNECTED: 작업을 돌릴 사용자 컴퓨터가 연결돼 있지 않다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
+            /// 이 판의 서버가 주는 코드. 늘어날 수 있다 — 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · MINIMUM_AGE_REQUIRED: minAge 세부터 가입할 수 있다(소셜 가입) · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · API_KEY_INVALID: API 키가 없거나 올바르지 않다 · API_KEY_EXPIRED: API 키가 만료됐다 · API_KEY_INACTIVE: API 키를 꺼 두었다 · ACCOUNT_DISABLED: API 키 주인의 계정이 비활성이거나 없다 · API_KEY_SCOPE_REQUIRED: API 키에 이 기능의 권한(scope)이 없다 — scope 가 * 면 전체 권한 키가 필요하다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_ALREADY_COMPLETED: 이미 끝난 작업이다 · TASK_NOT_RESUMABLE: 이어서 할 지점이 남아 있지 않다 · LOCAL_EXECUTOR_DISABLED: 이 서버는 사용자 컴퓨터에서 돌리는 기능을 꺼 두었다 · LOCAL_DEVICE_NOT_CONNECTED: 작업을 돌릴 사용자 컴퓨터가 연결돼 있지 않다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
             ///
             /// - Remark: Generated from `#/components/schemas/ApiErrorReasonDetails/reason`.
             public var reason: Components.Schemas.ApiErrorReasonDetails.reasonPayload
@@ -682,7 +721,7 @@ public enum Components {
             /// Creates a new `ApiErrorReasonDetails`.
             ///
             /// - Parameters:
-            ///   - reason: 이 판의 서버가 주는 코드. 늘어날 수 있다 — 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · API_KEY_INVALID: API 키가 없거나 올바르지 않다 · API_KEY_EXPIRED: API 키가 만료됐다 · API_KEY_INACTIVE: API 키를 꺼 두었다 · ACCOUNT_DISABLED: API 키 주인의 계정이 비활성이거나 없다 · API_KEY_SCOPE_REQUIRED: API 키에 이 기능의 권한(scope)이 없다 — scope 가 * 면 전체 권한 키가 필요하다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_ALREADY_COMPLETED: 이미 끝난 작업이다 · TASK_NOT_RESUMABLE: 이어서 할 지점이 남아 있지 않다 · LOCAL_EXECUTOR_DISABLED: 이 서버는 사용자 컴퓨터에서 돌리는 기능을 꺼 두었다 · LOCAL_DEVICE_NOT_CONNECTED: 작업을 돌릴 사용자 컴퓨터가 연결돼 있지 않다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
+            ///   - reason: 이 판의 서버가 주는 코드. 늘어날 수 있다 — 모르는 값이면 `message` 를 보인다. EMAIL_PASSWORD_REQUIRED: 이메일과 비밀번호가 모두 있어야 한다 · EMAIL_INVALID: 이메일 형식이 아니다 · EMAIL_ALREADY_REGISTERED: 이미 등록된 이메일 · PASSWORD_POLICY: 비밀번호 규칙에 맞지 않는다 — rules(length·uppercase·lowercase·digit·special)와 minLength · GUARDIAN_EMAIL_REQUIRED: minAge 세 미만은 법정대리인 이메일이 있어야 한다 · MINIMUM_AGE_REQUIRED: minAge 세부터 가입할 수 있다(소셜 가입) · REGISTRATION_FAILED: 가입을 마치지 못했다 · INVALID_CREDENTIALS: 이메일이나 비밀번호가 틀렸다(잠긴 계정도 같다) · PASSWORDS_REQUIRED: 현재 비밀번호와 새 비밀번호가 모두 있어야 한다 · CURRENT_PASSWORD_INCORRECT: 현재 비밀번호가 틀렸다 · AUTH_REQUIRED: 로그인하지 않았다 · API_KEY_INVALID: API 키가 없거나 올바르지 않다 · API_KEY_EXPIRED: API 키가 만료됐다 · API_KEY_INACTIVE: API 키를 꺼 두었다 · ACCOUNT_DISABLED: API 키 주인의 계정이 비활성이거나 없다 · API_KEY_SCOPE_REQUIRED: API 키에 이 기능의 권한(scope)이 없다 — scope 가 * 면 전체 권한 키가 필요하다 · ACCESS_DENIED: 볼 수 없거나 할 수 없다 · INVALID_FIELDS: 요청의 값이 형식에 맞지 않는다 — fields 에 { field, issue, minimum?, maximum? } · APPROVAL_NOT_FOUND: 기다리던 승인이 없다(이미 답했거나 만료) · ORGANIZATION_NOT_FOUND: 조직이 없다 · TASK_ALREADY_RUNNING: 작업이 이미 돌고 있거나 대기 중이다 · TASK_ALREADY_COMPLETED: 이미 끝난 작업이다 · TASK_NOT_RESUMABLE: 이어서 할 지점이 남아 있지 않다 · LOCAL_EXECUTOR_DISABLED: 이 서버는 사용자 컴퓨터에서 돌리는 기능을 꺼 두었다 · LOCAL_DEVICE_NOT_CONNECTED: 작업을 돌릴 사용자 컴퓨터가 연결돼 있지 않다 · TASK_INSTRUCTIONS_FULL: 작업에 보낸 지시가 너무 많이 쌓였다 · RESEARCH_SESSION_NOT_FOUND: 리서치 세션이 없다 · RESEARCH_ALREADY_RUNNING: 리서치가 이미 돌고 있다 · TOO_MANY_REQUESTS: 너무 자주 불렀다 — retryAfter 초 뒤에 풀린다 · DAILY_CHAT_LIMIT: 하루 채팅 횟수(limit)를 다 썼다 — retryAfter · SKILL_MONTHLY_LIMIT: 한 달 스킬 생성 횟수를 다 썼다 — retryAfter · QUOTA_EXCEEDED: 토큰이나 비용 한도를 다 썼다 — quotaType, retryAfter · API_KEY_LIMIT: 만들 수 있는 API 키의 수를 다 썼다 · LIVE_VIEW_LIMIT: 동시에 열 수 있는 실시간 화면의 수를 넘었다
             ///   - retryAfter: 다시 해 볼 수 있을 때까지 남은 초
             public init(
                 reason: Components.Schemas.ApiErrorReasonDetails.reasonPayload,
@@ -4368,7 +4407,7 @@ public enum Operations {
     }
     /// Google OAuth 시작
     ///
-    /// Google 인가 페이지로 302 리다이렉트합니다. 완료 시 서버 콜백(`/api/auth/callback/google` — 서버↔IdP 표면이라 본 계약 비노출)이 웹은 인증 쿠키 + 웹 리다이렉트, `?client=ios` 는 일회성 exchange code 를 app scheme(`openmake://auth/callback?code=...`)으로 전달합니다. 앱은 `/api/auth/mobile/exchange` 로 교환.
+    /// Google 인가 페이지로 302 리다이렉트합니다. 완료 시 서버 콜백(`/api/auth/callback/google` — 서버↔IdP 표면이라 본 계약 비노출)이 웹은 인증 쿠키 + 웹 리다이렉트, `?client=ios` 는 일회성 exchange code 를 app scheme(`openmake://auth/callback?code=...`)으로 전달합니다. 앱은 `/api/auth/mobile/exchange` 로 교환. 처음 온 사람은 그 전에 같은 브라우저 창에서 가입 확인 화면(`/register/social`)을 거칩니다.
     ///
     /// - Remark: HTTP `GET /api/auth/login/google`.
     /// - Remark: Generated from `#/paths//api/auth/login/google/get`.
@@ -4501,6 +4540,653 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "serviceUnavailable",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// 진행 중인 소셜 첫 가입
+    ///
+    /// 처음 온 소셜 신원(또는 이메일 주인이 확인된 적 없는 계정)은 OAuth 콜백이 계정을 만들지 않고 가입 확인 화면(`/register/social`)으로 보냅니다. 그 화면이 어느 계정으로 가입하는지 읽습니다. 콜백이 심은 HttpOnly 쿠키(`oauth_signup`, 15분)로만 찾습니다.
+    ///
+    /// - Remark: HTTP `GET /api/auth/oauth/signup`.
+    /// - Remark: Generated from `#/paths//api/auth/oauth/signup/get`.
+    public enum get_sol_api_sol_auth_sol_oauth_sol_signup {
+        public static let id: Swift.String = "get/api/auth/oauth/signup"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/auth/oauth/signup/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            public init(headers: Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Input.Headers = .init()) {
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/oauth/signup/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/oauth/signup/GET/responses/200/content/json`.
+                    public struct jsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/oauth/signup/GET/responses/200/content/json/success`.
+                        public var success: Swift.Bool
+                        /// - Remark: Generated from `#/paths/api/auth/oauth/signup/GET/responses/200/content/json/data`.
+                        public struct dataPayload: Codable, Hashable, Sendable {
+                            /// 이 가입의 번호 — POST 에 되돌려 보낸다
+                            ///
+                            /// - Remark: Generated from `#/paths/api/auth/oauth/signup/GET/responses/200/content/json/data/id`.
+                            public var id: Swift.String
+                            /// - Remark: Generated from `#/paths/api/auth/oauth/signup/GET/responses/200/content/json/data/provider`.
+                            @frozen public enum providerPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case google = "google"
+                                case github = "github"
+                                case kakao = "kakao"
+                            }
+                            /// - Remark: Generated from `#/paths/api/auth/oauth/signup/GET/responses/200/content/json/data/provider`.
+                            public var provider: Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok.Body.jsonPayload.dataPayload.providerPayload
+                            /// 제공자가 확인한 이메일. 카카오가 인증된 이메일을 주지 않았으면 null
+                            ///
+                            /// - Remark: Generated from `#/paths/api/auth/oauth/signup/GET/responses/200/content/json/data/email`.
+                            public var email: Swift.String?
+                            /// Creates a new `dataPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - id: 이 가입의 번호 — POST 에 되돌려 보낸다
+                            ///   - provider:
+                            ///   - email: 제공자가 확인한 이메일. 카카오가 인증된 이메일을 주지 않았으면 null
+                            public init(
+                                id: Swift.String,
+                                provider: Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok.Body.jsonPayload.dataPayload.providerPayload,
+                                email: Swift.String? = nil
+                            ) {
+                                self.id = id
+                                self.provider = provider
+                                self.email = email
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case id
+                                case provider
+                                case email
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/oauth/signup/GET/responses/200/content/json/data`.
+                        public var data: Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok.Body.jsonPayload.dataPayload
+                        /// - Remark: Generated from `#/paths/api/auth/oauth/signup/GET/responses/200/content/json/meta`.
+                        public var meta: Components.Schemas.ApiMeta
+                        /// Creates a new `jsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - success:
+                        ///   - data:
+                        ///   - meta:
+                        public init(
+                            success: Swift.Bool,
+                            data: Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok.Body.jsonPayload.dataPayload,
+                            meta: Components.Schemas.ApiMeta
+                        ) {
+                            self.success = success
+                            self.data = data
+                            self.meta = meta
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case success
+                            case data
+                            case meta
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/oauth/signup/GET/responses/200/content/application\/json`.
+                    case json(Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok.Body.jsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok.Body.jsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// 진행 중인 가입
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/oauth/signup/get/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NotFound: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/oauth/signup/GET/responses/404/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/oauth/signup/GET/responses/404/content/application\/json`.
+                    case json(Components.Schemas.ApiFailure)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.ApiFailure {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Output.NotFound.Body
+                /// Creates a new `NotFound`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Output.NotFound.Body) {
+                    self.body = body
+                }
+            }
+            /// 진행 중인 가입이 없음(만료 또는 이미 마침)
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/oauth/signup/get/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Output.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Operations.get_sol_api_sol_auth_sol_oauth_sol_signup.Output.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// 소셜 첫 가입 마치기
+    ///
+    /// 생년월일과 약관·개인정보 처리방침 동의를 받아 계정을 만들고 로그인합니다. 이메일은 받지 않고 콜백에서 제공자가 확인한 값을 씁니다. 웹은 인증 쿠키를 심고, iOS 앱(`?client=ios`)과 웹 SSO 로 시작했으면 쿠키 대신 일회성 exchange code 를 실은 주소를 `next` 로 줍니다. 사전 인증 POST 이므로 CSRF 부트스트랩 필요.
+    ///
+    /// - Remark: HTTP `POST /api/auth/oauth/signup`.
+    /// - Remark: Generated from `#/paths//api/auth/oauth/signup/post`.
+    public enum post_sol_api_sol_auth_sol_oauth_sol_signup {
+        public static let id: Swift.String = "post/api/auth/oauth/signup"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Input.Headers
+            /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/requestBody/json`.
+                public struct jsonPayload: Codable, Hashable, Sendable {
+                    /// GET 이 준 번호. 그사이 다른 창에서 새 가입을 시작했으면 404
+                    ///
+                    /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/requestBody/json/id`.
+                    public var id: Swift.String
+                    /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/requestBody/json/birthDate`.
+                    public var birthDate: Swift.String
+                    /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/requestBody/json/agreedToTerms`.
+                    public var agreedToTerms: Swift.Bool
+                    /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/requestBody/json/agreedToPrivacy`.
+                    public var agreedToPrivacy: Swift.Bool
+                    /// 동의할 때의 화면 언어 (기본 ko)
+                    ///
+                    /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/requestBody/json/consentLocale`.
+                    public var consentLocale: Swift.String?
+                    /// Creates a new `jsonPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - id: GET 이 준 번호. 그사이 다른 창에서 새 가입을 시작했으면 404
+                    ///   - birthDate:
+                    ///   - agreedToTerms:
+                    ///   - agreedToPrivacy:
+                    ///   - consentLocale: 동의할 때의 화면 언어 (기본 ko)
+                    public init(
+                        id: Swift.String,
+                        birthDate: Swift.String,
+                        agreedToTerms: Swift.Bool,
+                        agreedToPrivacy: Swift.Bool,
+                        consentLocale: Swift.String? = nil
+                    ) {
+                        self.id = id
+                        self.birthDate = birthDate
+                        self.agreedToTerms = agreedToTerms
+                        self.agreedToPrivacy = agreedToPrivacy
+                        self.consentLocale = consentLocale
+                    }
+                    public enum CodingKeys: String, CodingKey {
+                        case id
+                        case birthDate
+                        case agreedToTerms
+                        case agreedToPrivacy
+                        case consentLocale
+                    }
+                }
+                /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/requestBody/content/application\/json`.
+                case json(Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Input.Body.jsonPayload)
+            }
+            public var body: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            ///   - body:
+            public init(
+                headers: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Input.Headers = .init(),
+                body: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Input.Body
+            ) {
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/responses/200/content/json`.
+                    public struct jsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/responses/200/content/json/success`.
+                        public var success: Swift.Bool
+                        /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/responses/200/content/json/data`.
+                        public struct dataPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/responses/200/content/json/data/next`.
+                            public var next: Swift.String
+                            /// Creates a new `dataPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - next:
+                            public init(next: Swift.String) {
+                                self.next = next
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case next
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/responses/200/content/json/data`.
+                        public var data: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok.Body.jsonPayload.dataPayload
+                        /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/responses/200/content/json/meta`.
+                        public var meta: Components.Schemas.ApiMeta
+                        /// Creates a new `jsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - success:
+                        ///   - data:
+                        ///   - meta:
+                        public init(
+                            success: Swift.Bool,
+                            data: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok.Body.jsonPayload.dataPayload,
+                            meta: Components.Schemas.ApiMeta
+                        ) {
+                            self.success = success
+                            self.data = data
+                            self.meta = meta
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case success
+                            case data
+                            case meta
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/responses/200/content/application\/json`.
+                    case json(Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok.Body.jsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok.Body.jsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// 가입과 로그인 완료 — `next` 로 이동
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/oauth/signup/post/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct BadRequest: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/responses/400/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/responses/400/content/application\/json`.
+                    case json(Components.Schemas.ApiFailure)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.ApiFailure {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.BadRequest.Body
+                /// Creates a new `BadRequest`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.BadRequest.Body) {
+                    self.body = body
+                }
+            }
+            /// 유효성 검사 실패 — 기준 나이보다 어리면 details.reason 은 MINIMUM_AGE_REQUIRED. 가입 확인은 남아 있어 고쳐 다시 낼 수 있음
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/oauth/signup/post/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.BadRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.BadRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NotFound: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/responses/404/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/responses/404/content/application\/json`.
+                    case json(Components.Schemas.ApiFailure)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.ApiFailure {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.NotFound.Body
+                /// Creates a new `NotFound`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.NotFound.Body) {
+                    self.body = body
+                }
+            }
+            /// 진행 중인 가입이 없음(만료, 이미 마침, 다른 창에서 새로 시작함)
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/oauth/signup/post/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Conflict: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/responses/409/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/responses/409/content/application\/json`.
+                    case json(Components.Schemas.ApiFailure)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.ApiFailure {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.Conflict.Body
+                /// Creates a new `Conflict`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.Conflict.Body) {
+                    self.body = body
+                }
+            }
+            /// 이 이메일의 계정에 같은 제공자의 다른 신원이 연결돼 있음
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/oauth/signup/post/responses/409`.
+            ///
+            /// HTTP response code: `409 conflict`.
+            case conflict(Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.Conflict)
+            /// The associated value of the enum case if `self` is `.conflict`.
+            ///
+            /// - Throws: An error if `self` is not `.conflict`.
+            /// - SeeAlso: `.conflict`.
+            public var conflict: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.Conflict {
+                get throws {
+                    switch self {
+                    case let .conflict(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "conflict",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct TooManyRequests: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/responses/429/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/oauth/signup/POST/responses/429/content/application\/json`.
+                    case json(Components.Schemas.ApiFailure)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.ApiFailure {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.TooManyRequests.Body
+                /// Creates a new `TooManyRequests`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.TooManyRequests.Body) {
+                    self.body = body
+                }
+            }
+            /// 요청 과다 (authLimiter)
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/oauth/signup/post/responses/429`.
+            ///
+            /// HTTP response code: `429 tooManyRequests`.
+            case tooManyRequests(Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.TooManyRequests)
+            /// The associated value of the enum case if `self` is `.tooManyRequests`.
+            ///
+            /// - Throws: An error if `self` is not `.tooManyRequests`.
+            /// - SeeAlso: `.tooManyRequests`.
+            public var tooManyRequests: Operations.post_sol_api_sol_auth_sol_oauth_sol_signup.Output.TooManyRequests {
+                get throws {
+                    switch self {
+                    case let .tooManyRequests(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "tooManyRequests",
                             response: self
                         )
                     }

@@ -327,7 +327,11 @@
       "readNotice": "查看通知全文",
       "noticeUnseen": "您尚未确认通知，因此目前不收集您的信号。"
     },
-    "pushNotConfigured": "服务器没有通知密钥，无法开启推送通知。"
+    "pushNotConfigured": "服务器没有通知密钥，无法开启推送通知。",
+    "analytics": {
+      "title": "访问统计",
+      "description": "我们使用 Google Analytics 了解哪些页面和功能更常用。开启后，会在您的浏览器中保存 Cookie，并向 Google 发送以下信息：访问的页面，登录和注册方式，发送消息这一操作以及当时的模型和模式，创建智能体任务这一操作以及运行位置（您的电脑或服务器），是否附加文件，用户 ID 和用户类型（管理员、普通用户或访客）。不会发送消息内容。"
+    }
   },
   "apiAccess": {
     "title": "OpenMake API 密钥",
@@ -2001,6 +2005,15 @@
       "signIn": "登录",
       "agreementRequired": "您必须同意服务条款和隐私政策。",
       "registerFailed": "注册失败。"
+    },
+    "socialSignup": {
+      "title": "完成注册",
+      "subtitle": "这是您首次使用 {provider} 账号登录。确认出生日期并同意条款后，我们会为您创建账号。",
+      "loading": "加载中",
+      "expired": "无法继续此次注册：可能已超时、已完成，或已在其他窗口重新开始。请重新登录。",
+      "backToLogin": "返回登录",
+      "notNow": "暂不注册？",
+      "loadFailed": "无法加载注册信息，请稍后刷新此页面。"
     }
   },
   "admin": {
@@ -5644,6 +5657,7 @@
       "EMAIL_ALREADY_REGISTERED": "该邮箱已注册。请登录或使用其他邮箱。",
       "PASSWORD_POLICY": "{rules, select, none {密码不符合要求。} other {密码需要{rules}。}}",
       "GUARDIAN_EMAIL_REQUIRED": "{minAge, plural, =0 {注册需要监护人的邮箱。} other {未满 # 岁注册时需要监护人的邮箱。}}",
+      "MINIMUM_AGE_REQUIRED": "{minAge, plural, =0 {您尚未达到可注册的年龄。} other {年满 # 岁才能注册。}}",
       "REGISTRATION_FAILED": "未能完成注册，请重试。",
       "INVALID_CREDENTIALS": "邮箱或密码不正确。",
       "PASSWORDS_REQUIRED": "请输入当前密码和新密码。",
@@ -5730,5 +5744,11 @@
     "not_served": "服务器上没有",
     "unreachable": "没有响应",
     "unsupported_kind": "不支持分配的类型"
+  },
+  "analyticsConsent": {
+    "text": "我们使用 Google Analytics 了解哪些页面和功能更常用。允许后，会在您的浏览器中保存 Cookie，并向 Google 发送以下信息：访问的页面，登录和注册方式，发送消息这一操作以及当时的模型和模式，创建智能体任务这一操作以及运行位置（您的电脑或服务器），是否附加文件，用户 ID 和用户类型（管理员、普通用户或访客）。不会发送消息内容。您可以随时在“设置 › 常规”中更改。",
+    "allow": "允许",
+    "deny": "拒绝",
+    "privacy": "隐私政策"
   }
 }

@@ -54,6 +54,9 @@ import type { ExtendedWebSocket } from '../../sockets/ws-types';
 import { createAuthController } from '../auth.controller';
 import { createUserPreferencesController } from '../user-preferences.controller';
 
+/** 소셜 첫 가입 확인 화면에서 받은 것 */
+const SIGNUP = { birthDate: '1990-01-01', consentLocale: 'ko' };
+
 const describeOrSkip = CONN ? describe : describe.skip;
 const PASSWORD = 'Secure@123';
 const TRIGGER_SECRET = 'planted-secret-planted-secret-00';
@@ -71,7 +74,7 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
         created.push(r.user!.id);
         return { id: r.user!.id, email };
     };
-    const oauth = (email: string) => getAuthService().findOrCreateOAuthUser(email, 'google', email);
+    const oauth = (email: string) => getAuthService().findOrCreateOAuthUser(email, 'google', email, SIGNUP);
     const recordLogin = (userId: string, details: object, action = 'login.succeeded') =>
         q('INSERT INTO audit_logs (action, user_id, details) VALUES ($1, $2, $3)', [action, userId, JSON.stringify(details)]);
     const revokedDetails = () => mockLogAudit.mock.calls.map(([a]) => a).filter((a) => a.action === 'user.unverified_credentials_revoked').map((a) => a.details);

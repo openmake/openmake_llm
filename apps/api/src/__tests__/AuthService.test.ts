@@ -26,6 +26,9 @@ const mockLogAudit = jest.fn();
 const mockFindIdentity = jest.fn();
 const mockLinkIdentity = jest.fn();
 
+jest.mock('../data/models/unified-database', () => ({ getPool: () => ({}) }));
+jest.mock('../data/retry-wrapper', () => ({ withTransaction: (_pool: unknown, run: (client: unknown) => unknown) => run({ query: async () => ({ rows: [] }) }) }));
+
 jest.mock('../data/oauth-identities', () => ({
     findOAuthIdentityUserId: (...args: unknown[]) => mockFindIdentity(...args),
     linkOAuthIdentity: (...args: unknown[]) => mockLinkIdentity(...args),
@@ -87,6 +90,9 @@ import { generateToken, clearSessionsForUser } from '../auth';
 import { getConfig } from '../config/env';
 import { createLogger } from '../utils/logger';
 import type { PublicUser } from '../data/user-manager';
+
+/** 소셜 첫 가입 확인 화면에서 받은 것 */
+const SIGNUP = { birthDate: '1990-01-01', consentLocale: 'ko' };
 
 // ─────────────────────────────────────────────
 // 헬퍼
@@ -408,7 +414,7 @@ describe('AuthService', () => {
             mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'user@example.com', password: 'hash', role: 'user', emailVerified: true });
             mockGetUserById.mockResolvedValue(existingUser);
 
-            const result = await service.findOrCreateOAuthUser('user@example.com', 'google', 'sub-1');
+            const result = await service.findOrCreateOAuthUser('user@example.com', 'google', 'sub-1', SIGNUP);
 
             expect(result.success).toBe(true);
             expect(mockCreateUser).not.toHaveBeenCalled();
@@ -418,7 +424,7 @@ describe('AuthService', () => {
             mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'user@example.com', password: 'hash', role: 'user', emailVerified: true });
             mockGetUserById.mockResolvedValue(makePublicUser());
 
-            const result = await service.findOrCreateOAuthUser('user@example.com', 'google', 'sub-1');
+            const result = await service.findOrCreateOAuthUser('user@example.com', 'google', 'sub-1', SIGNUP);
             expect(result.token).toBe('jwt-token-abc');
         });
 
@@ -427,7 +433,7 @@ describe('AuthService', () => {
             mockGetUserById.mockResolvedValue(null);
             mockCreateUser.mockResolvedValue(makePublicUser());
 
-            await service.findOrCreateOAuthUser('newuser@example.com', 'github', 'sub-1');
+            await service.findOrCreateOAuthUser('newuser@example.com', 'github', 'sub-1', SIGNUP);
 
             expect(mockCreateUser).toHaveBeenCalledTimes(1);
         });
@@ -437,7 +443,7 @@ describe('AuthService', () => {
             mockGetUserById.mockResolvedValue(null);
             mockCreateUser.mockResolvedValue(makePublicUser());
 
-            await service.findOrCreateOAuthUser('newuser@example.com', 'google', 'sub-1');
+            await service.findOrCreateOAuthUser('newuser@example.com', 'google', 'sub-1', SIGNUP);
 
             const callArg = mockCreateUser.mock.calls[0][0];
             expect(typeof callArg.password).toBe('string');
@@ -449,7 +455,7 @@ describe('AuthService', () => {
             mockGetUserById.mockResolvedValue(null);
             mockCreateUser.mockResolvedValue(makePublicUser({ role: 'admin' }));
 
-            await service.findOrCreateOAuthUser('admin@example.com', 'google', 'sub-1');
+            await service.findOrCreateOAuthUser('admin@example.com', 'google', 'sub-1', SIGNUP);
 
             expect(mockCreateUser).toHaveBeenCalledWith(
                 expect.objectContaining({ role: 'admin' })
@@ -461,7 +467,7 @@ describe('AuthService', () => {
             mockGetUserById.mockResolvedValue(null);
             mockCreateUser.mockResolvedValue(makePublicUser({ role: 'user' }));
 
-            await service.findOrCreateOAuthUser('regular@example.com', 'google', 'sub-1');
+            await service.findOrCreateOAuthUser('regular@example.com', 'google', 'sub-1', SIGNUP);
 
             expect(mockCreateUser).toHaveBeenCalledWith(
                 expect.objectContaining({ role: 'user' })
@@ -473,7 +479,7 @@ describe('AuthService', () => {
             mockGetUserById.mockResolvedValue(null);
             mockCreateUser.mockResolvedValue(null);
 
-            const result = await service.findOrCreateOAuthUser('newuser@example.com', 'google', 'sub-1');
+            const result = await service.findOrCreateOAuthUser('newuser@example.com', 'google', 'sub-1', SIGNUP);
 
             expect(result.success).toBe(false);
             expect(result.error).toContain('사용자 생성 실패');
@@ -485,7 +491,7 @@ describe('AuthService', () => {
             mockGetUserById.mockResolvedValue(existingUser);
             mockChangeRole.mockResolvedValue(makePublicUser({ role: 'admin' }));
 
-            await service.findOrCreateOAuthUser('admin@example.com', 'google', 'sub-1');
+            await service.findOrCreateOAuthUser('admin@example.com', 'google', 'sub-1', SIGNUP);
 
             expect(mockChangeRole).toHaveBeenCalledWith('user-001', 'admin');
         });
@@ -495,7 +501,7 @@ describe('AuthService', () => {
             mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'admin@example.com', password: 'hash', role: 'admin', emailVerified: true });
             mockGetUserById.mockResolvedValue(existingUser);
 
-            await service.findOrCreateOAuthUser('admin@example.com', 'google', 'sub-1');
+            await service.findOrCreateOAuthUser('admin@example.com', 'google', 'sub-1', SIGNUP);
 
             expect(mockChangeRole).not.toHaveBeenCalled();
         });
@@ -503,7 +509,7 @@ describe('AuthService', () => {
         // 보안 점검 A1-1 — 셀프 가입은 이메일 소유를 확인하지 않으므로, 미확인 계정의 기존 자격증명은 붙이기 전에 폐기한다.
         test('신규 OAuth 계정은 이메일 확인됨으로 만든다', async () => {
             mockCreateUser.mockResolvedValue(makePublicUser());
-            await service.findOrCreateOAuthUser('newuser@example.com', 'google', 'sub-1');
+            await service.findOrCreateOAuthUser('newuser@example.com', 'google', 'sub-1', SIGNUP);
             expect(mockCreateUser).toHaveBeenCalledWith(expect.objectContaining({ emailVerified: true }));
         });
 
@@ -522,7 +528,7 @@ describe('AuthService', () => {
             mockChangeRole.mockImplementation(async () => { order.push('promote'); return null; });
             (generateToken as jest.Mock).mockImplementation(() => { order.push('token'); return 'jwt-token-abc'; });
 
-            const result = await service.findOrCreateOAuthUser('admin@example.com', 'google', 'sub-1');
+            const result = await service.findOrCreateOAuthUser('admin@example.com', 'google', 'sub-1', SIGNUP);
 
             expect(result.success).toBe(true);
             expect(order).toEqual(['reset', 'link', 'promote', 'token']);
@@ -537,7 +543,7 @@ describe('AuthService', () => {
         test('확인된 기존 계정이면 자격증명을 건드리지 않는다', async () => {
             mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'user@example.com', password: 'hash', role: 'user', emailVerified: true });
             mockGetUserById.mockResolvedValue(makePublicUser());
-            await service.findOrCreateOAuthUser('user@example.com', 'google', 'sub-1');
+            await service.findOrCreateOAuthUser('user@example.com', 'google', 'sub-1', SIGNUP);
             expect(mockResetUnverifiedAccount).not.toHaveBeenCalled();
             expect(clearSessionsForUser).not.toHaveBeenCalled();
             expect(mockLogAudit).not.toHaveBeenCalled();
@@ -547,7 +553,7 @@ describe('AuthService', () => {
             mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'admin@example.com', password: 'hash', role: 'user', emailVerified: false });
             mockGetUserById.mockResolvedValue(makePublicUser({ email: 'admin@example.com' }));
             mockResetUnverifiedAccount.mockRejectedValue(new Error('db down'));
-            await expect(service.findOrCreateOAuthUser('admin@example.com', 'google', 'sub-1')).rejects.toThrow('db down');
+            await expect(service.findOrCreateOAuthUser('admin@example.com', 'google', 'sub-1', SIGNUP)).rejects.toThrow('db down');
             expect(mockChangeRole).not.toHaveBeenCalled();
             expect(generateToken).not.toHaveBeenCalled();
         });
@@ -556,14 +562,14 @@ describe('AuthService', () => {
             mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'user@example.com', password: 'hash', role: 'user', emailVerified: false });
             mockGetUserById.mockResolvedValue(makePublicUser());
             mockLogAudit.mockRejectedValue(new Error('audit down'));
-            const result = await service.findOrCreateOAuthUser('user@example.com', 'google', 'sub-1');
+            const result = await service.findOrCreateOAuthUser('user@example.com', 'google', 'sub-1', SIGNUP);
             expect(result.success).toBe(true);
         });
 
         test('적힌 신원이 있으면 그 계정이다 — 이메일로 찾지도, 만들지도, 다시 적지도 않는다', async () => {
             mockFindIdentity.mockResolvedValue('user-001');
             mockGetUserById.mockResolvedValue(makePublicUser());
-            const result = await service.findOrCreateOAuthUser('changed@example.com', 'github', 'sub-1');
+            const result = await service.findOrCreateOAuthUser('changed@example.com', 'github', 'sub-1', SIGNUP);
             expect(result).toMatchObject({ success: true, user: { id: 'user-001' } });
             expect(mockFindIdentity).toHaveBeenCalledWith('github', 'sub-1');
             for (const untouched of [mockGetUserByEmail, mockCreateUser, mockLinkIdentity, mockResetUnverifiedAccount]) expect(untouched).not.toHaveBeenCalled();
@@ -573,7 +579,7 @@ describe('AuthService', () => {
             mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'admin@example.com', password: 'hash', role: 'user', emailVerified: true });
             mockGetUserById.mockResolvedValue(makePublicUser({ email: 'admin@example.com' }));
             mockLinkIdentity.mockRejectedValue(new Error('conflict'));
-            await expect(service.findOrCreateOAuthUser('admin@example.com', 'google', 'sub-2')).rejects.toThrow('conflict');
+            await expect(service.findOrCreateOAuthUser('admin@example.com', 'google', 'sub-2', SIGNUP)).rejects.toThrow('conflict');
             expect(mockLinkIdentity).toHaveBeenCalledWith('google', 'sub-2', { userId: 'user-001', email: 'admin@example.com' });
             expect(mockChangeRole).not.toHaveBeenCalled();
             expect(generateToken).not.toHaveBeenCalled();

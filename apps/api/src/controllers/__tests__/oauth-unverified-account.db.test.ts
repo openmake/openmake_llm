@@ -32,7 +32,10 @@ import { getAuthService } from '../../services/AuthService';
 import { getUserManager } from '../../data/user-manager';
 import { getConfig } from '../../config/env';
 import { createAuthController } from '../auth.controller';
-import { issueMobileExchangeRedirect } from '../auth-oauth-helpers';
+import { mobileExchangeUrl } from '../auth-oauth-helpers';
+
+/** 소셜 첫 가입 확인 화면에서 받은 것 */
+const SIGNUP = { birthDate: '1990-01-01', consentLocale: 'ko' };
 
 const describeOrSkip = CONN ? describe : describe.skip;
 const PASSWORD = 'Secure@123';
@@ -76,15 +79,13 @@ describeOrSkip('미확인 계정에 붙는 OAuth 로그인 (실제 Postgres)', (
         await addKey(id);
         await addKey(id);
         const refreshToken = oldRefresh(id);
-        const redirect = jest.fn();
-        await issueMobileExchangeRedirect({ redirect } as never, id, 'google');
-        const plantedCode = String(redirect.mock.calls[0][0]).split('code=')[1];
+        const plantedCode = (await mobileExchangeUrl(id, 'google')).split('code=')[1];
         expect((await rowOf(id)).email_verified_at).toBeNull();
         // 심어 둔 자격증명이 원래는 통한다(이 시험이 다른 이유로 통과하지 않게)
         expect((await getAuthService().login({ email: ADMIN_EMAIL, password: PASSWORD })).success).toBe(true);
         await new Promise((resolve) => setTimeout(resolve, 1100)); // 교환 코드 발급과 폐기가 다른 초가 되게
 
-        const oauth = await getAuthService().findOrCreateOAuthUser(ADMIN_EMAIL, 'google', ADMIN_EMAIL);
+        const oauth = await getAuthService().findOrCreateOAuthUser(ADMIN_EMAIL, 'google', ADMIN_EMAIL, SIGNUP);
 
         expect(oauth.user).toMatchObject({ id, role: 'admin' });
         expect((await getAuthService().login({ email: ADMIN_EMAIL, password: PASSWORD })).success).toBe(false);
@@ -101,11 +102,11 @@ describeOrSkip('미확인 계정에 붙는 OAuth 로그인 (실제 Postgres)', (
     it('② 확인된 뒤의 OAuth 로그인은 새로 만든 API 키·refresh 를 건드리지 않는다', async () => {
         const email = `second-${TAG}@example.com`;
         const id = await signUp(email);
-        await getAuthService().findOrCreateOAuthUser(email, 'google', email);
+        await getAuthService().findOrCreateOAuthUser(email, 'google', email, SIGNUP);
         await addKey(id);
         const { tokens_valid_after: before } = (await getUserManager().getUserById(id))!;
         mockLogAudit.mockClear();
-        await getAuthService().findOrCreateOAuthUser(email, 'google', email);
+        await getAuthService().findOrCreateOAuthUser(email, 'google', email, SIGNUP);
         expect(await keysOf(id)).toBe(1);
         expect((await getUserManager().getUserById(id))!.tokens_valid_after).toBe(before);
         expect(revokedAudits()).toHaveLength(0);
@@ -116,7 +117,7 @@ describeOrSkip('미확인 계정에 붙는 OAuth 로그인 (실제 Postgres)', (
         const user = await getUserManager().createUser({ email, password: PASSWORD, emailVerified: true });
         created.push(user!.id);
         await addKey(user!.id);
-        await getAuthService().findOrCreateOAuthUser(email, 'google', email);
+        await getAuthService().findOrCreateOAuthUser(email, 'google', email, SIGNUP);
         expect((await getAuthService().login({ email, password: PASSWORD })).success).toBe(true);
         expect(await keysOf(user!.id)).toBe(1);
         expect(revokedAudits()).toHaveLength(0);
@@ -126,8 +127,8 @@ describeOrSkip('미확인 계정에 붙는 OAuth 로그인 (실제 Postgres)', (
         const email = `race-${TAG}@example.com`;
         await signUp(email);
         const results = await Promise.all([
-            getAuthService().findOrCreateOAuthUser(email, 'google', email),
-            getAuthService().findOrCreateOAuthUser(email, 'google', email),
+            getAuthService().findOrCreateOAuthUser(email, 'google', email, SIGNUP),
+            getAuthService().findOrCreateOAuthUser(email, 'google', email, SIGNUP),
         ]);
         expect(results.every((r) => r.success)).toBe(true);
         expect(revokedAudits()).toHaveLength(1);
@@ -147,7 +148,7 @@ describeOrSkip('미확인 계정에 붙는 OAuth 로그인 (실제 Postgres)', (
         await mockPool.query(`INSERT INTO audit_logs (action, user_id, details) VALUES ('login.succeeded', $1, '{"method":"oauth","provider":"google"}')`, [id]);
         await mockPool.query(`INSERT INTO agent_task_schedules (id, user_id, goal, interval_seconds, next_run_at) VALUES ($1, $1, 'g', 3600, NOW() + INTERVAL '1 hour')`, [id]);
         for (let i = 0; i < 2; i++) {
-            expect(await getAuthService().findOrCreateOAuthUser(email, 'google', email)).toMatchObject({ success: true, user: { id, role: 'admin' } });
+            expect(await getAuthService().findOrCreateOAuthUser(email, 'google', email, SIGNUP)).toMatchObject({ success: true, user: { id, role: 'admin' } });
         }
         expect((await getAuthService().login({ email, password: PASSWORD })).success).toBe(false);
         expect(await keysOf(id)).toBe(0);

@@ -13,7 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import * as bcrypt from 'bcryptjs';
 import type { PoolClient } from 'pg';
 import { getPool } from './models/unified-database';
-import { withTransaction } from './retry-wrapper';
+import { withTransaction, type TransactionClient } from './retry-wrapper';
 import { emitUserAuthRevoked } from './user-manager-auth-revocation';
 import { cutTokensOfThisSecond, raiseTokensValidAfter } from './user-manager-token-invalidation';
 import { waitForInvalidation } from '../auth/token-invalidation';
@@ -51,6 +51,9 @@ export interface UnverifiedResetResult {
 /** DB 에서 닫은 통로의 실행 중인 몫(작업·도구 서버 연결)을 멈춘다 — 정리할 때마다 커밋 직후에 부른다. 던지지 않는다 */
 export type StopRunningAccess = (userId: string, access: Pick<ClosedAccess, 'cancelledTaskIds' | 'toolServerIds'>) => Promise<void>;
 
+/** 확인됨으로 적는 트랜잭션에서 함께 남기는 기록 */
+export type AlongsideVerification = (db: TransactionClient, userId: string) => Promise<void>;
+
 /** 토큰을 끊은 뒤 마지막 정리까지 두는 최소 간격(ms) — 이미 인증을 통과한 요청이 키·작업을 만들고 끝날 시간 */
 export const IN_FLIGHT_GRACE_MS = 200;
 
@@ -70,9 +73,10 @@ async function cutCredentials(userId: string, passwordHash: string): Promise<num
  * 한 트랜잭션으로 API 키·OAuth 신원(과 실행 통로)을 닫는다. 다른 콜백이 먼저 끝냈으면 null.
  * @param opts.verifyIfCutAt 있으면 확인됨으로 적는다 — 무효화 시각이 이 값(ms)보다 앞당겨져 있으면 옛 토큰이 살아 있다는
  *   뜻이라 던진다(보안 점검 H-1). 미확인으로 남아 다음 OAuth 로그인이 처음부터 다시 한다.
+ * @param opts.alongside 확인됨과 함께 남길 기록 — 적지 못하면 확인됨도 적지 않는다
  */
 async function closeAccess(
-    userId: string, opts: { closeChannels: boolean; verifyIfCutAt?: number },
+    userId: string, opts: { closeChannels: boolean; verifyIfCutAt?: number; alongside?: AlongsideVerification },
 ): Promise<{ keyIds: string[]; access?: UnverifiedResetResult['access'] } | null> {
     return withTransaction(getPool(), async (tx) => {
         const client = tx as PoolClient; // getPool().connect() 가 준 실제 pg 클라이언트 — withTransaction 의 타입만 좁다
@@ -86,6 +90,7 @@ async function closeAccess(
             const { tokens_valid_after: cutAt } = row.rows[0] as { tokens_valid_after: Date | null };
             if (!cutAt || cutAt.getTime() < opts.verifyIfCutAt) throw new Error('토큰 무효화 시각이 앞당겨져 계정을 확인됨으로 적지 않습니다');
             await client.query('UPDATE users SET email_verified_at = NOW() WHERE id = $1', [userId]);
+            await opts.alongside?.(tx, userId);
         }
         return { keyIds: (keys.rows as Array<{ id: string }>).map((r) => r.id), access };
     });
@@ -112,10 +117,11 @@ function mergeResults(results: ReadonlyArray<NonNullable<Awaited<ReturnType<type
  * 그때 확인됨으로 적는다. 중간에 실패하면 미확인으로 남아 다음 OAuth 로그인이 처음부터 다시 한다.
  * 닫을 때마다 바로 실행도 멈춘다 — 마지막 정리가 실패해도 이미 닫은 작업이 계속 돌지 않는다.
  * 돌아온 뒤에 발급하는 토큰은 무효화 시각을 지났다 — 이미 확인된 계정(null)도 다른 콜백이 정한 시각까지 기다린다.
- * @returns 이미 확인된 계정이거나 동시에 온 다른 콜백이 끝냈으면 null
+ * @param alongside 이메일 주인의 기록(생년월일·동의) — 먼저 가입한 사람이 읽지 못하게, 그 사람의 접근을 모두 끊은 마지막 정리에서 남긴다
+ * @returns 이미 확인된 계정이거나 동시에 온 다른 콜백이 끝냈으면 null — 이때 alongside 는 부르지 않는다
  */
 export async function resetUnverifiedAccount(
-    userId: string, bcryptRounds: number, stopRunning: StopRunningAccess,
+    userId: string, bcryptRounds: number, stopRunning: StopRunningAccess, alongside?: AlongsideVerification,
 ): Promise<UnverifiedResetResult | null> {
     const passwordHash = await bcrypt.hash(randomBytes(RANDOM_PASSWORD_BYTES).toString('base64url'), bcryptRounds);
     const closeChannels = !(await hasPriorOAuthLogin(userId));
@@ -130,7 +136,7 @@ export async function resetUnverifiedAccount(
         if (first?.access) await stopRunning(userId, first.access);
         await delay(Math.max(boundaryMs - Date.now(), IN_FLIGHT_GRACE_MS));
         emitUserAuthRevoked({ userId, reason: 'credentials_revoked' }); // 끊기 직전에 인증을 통과해 그 뒤에 열린 소켓·채팅
-        const last = first && await closeAccess(userId, { closeChannels, verifyIfCutAt: boundaryMs });
+        const last = first && await closeAccess(userId, { closeChannels, verifyIfCutAt: boundaryMs, alongside });
         disconnectBridges(last?.keyIds);
         if (last?.access) await stopRunning(userId, last.access);
         if (first && last) result = mergeResults([first, last]);
