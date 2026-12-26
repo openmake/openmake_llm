@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.230.2](https://github.com/openmake/openmake_llm/compare/v1.230.1...v1.230.2) (2026-12-26)
+
+
+### 🐛 버그 수정
+
+* **api:** 모델이 쓴 글에서 JSON·도구 호출·코드 블록을 찾는 규칙이 같은 자리를 되풀이해 훑지 않게 한다 ([c0dd0db](https://github.com/openmake/openmake_llm/commit/c0dd0db0c9dfe6c15630f4fdec01984fee73a68e))
+* **chat:** 질문의 유형을 좁히는 규칙도 긴 글을 한 번만 훑게 한다 ([4e46f03](https://github.com/openmake/openmake_llm/commit/4e46f03d250a23aec8b9c960bcd015aa0e36b551))
+* **chat:** 질문의 종류와 기억할 말을 가리는 규칙이 긴 글을 한 번만 훑게 한다 ([b7f53e0](https://github.com/openmake/openmake_llm/commit/b7f53e0047a1981b623a71b2a085af0bd7b30e8e))
+* **orchestrator:** 원문의 영상·음악 길이를 찾는 규칙이 숫자 뒤의 공백을 한 번만 훑게 한다 ([2a7cb8b](https://github.com/openmake/openmake_llm/commit/2a7cb8bb5c6c82dfc2d5d717f72539bac165765b))
+
 ## [1.230.1](https://github.com/openmake/openmake_llm/compare/v1.230.0...v1.230.1) (2026-12-25)
 
 
