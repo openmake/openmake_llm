@@ -16,7 +16,8 @@ import type { ApiErrorReasonDetails, PasswordRule } from '@openmake/shared-types
 import { PASSWORD_POLICY } from '../config/runtime-limits';
 import { because } from '../utils/api-response';
 import { getPool } from '../data/models/unified-database';
-import { withTransaction, type TransactionClient } from '../data/retry-wrapper';
+import { withTransaction } from '../data/retry-wrapper';
+import type { AlongsideVerification } from '../data/user-email-verification';
 import { CURRENT_POLICY_VERSION } from '../config/policy';
 import { isSameInvalidation, tokenIssueTime, waitForInvalidation } from '../auth/token-invalidation';
 import { getToolRuntime } from '../runtime-ports/tool-runtime';
@@ -379,14 +380,14 @@ export class AuthService {
             const existing = await this.userManager.getUserByEmail(email);
             publicUser = existing ? await this.userManager.getUserById(existing.id) : null;
 
-            let recordSignup: ((db: TransactionClient, userId: string) => Promise<void>) | null = null;
+            let recordSignup: AlongsideVerification | null = null;
             // 이메일 주인이 확인되지 않은 계정은 남이 먼저 만들어 두었을 수 있다. 거기 적힌 생년월일과 동의를 이 사람의 것으로 보지 않고 새로 받는다
             if (!publicUser || !existing?.emailVerified) {
                 if (!signup) return { success: false, needsSignup: true };
                 // 이메일 가입 화면과 같은 기준이다 — 그 화면은 언어를 보내지 않아 기본(ko)으로 센다. 보호자 확인 절차는 이 화면에 없다
                 const minAge = getAgeThreshold('ko');
                 if (calculateAge(signup.birthDate) < minAge) {
-                    return refuse(`${minAge}세 미만 가입 시 법정대리인 이메일이 필요합니다`, because('GUARDIAN_EMAIL_REQUIRED', { minAge }));
+                    return refuse(`만 ${minAge}세부터 가입할 수 있습니다`, because('MINIMUM_AGE_REQUIRED', { minAge }));
                 }
                 recordSignup = async (db, userId) => {
                     await db.query('UPDATE users SET birth_date = $2 WHERE id = $1', [userId, signup.birthDate]);
@@ -411,13 +412,10 @@ export class AuthService {
                 if (isAdminEmail) await this.auditAllowlistPromotion(publicUser, provider);
                 log.info(`[OAuth] ${provider} 신규 사용자 생성: ${email}`);
             } else if (recordSignup) {
-                const { id } = publicUser;
-                const record = recordSignup;
-                // 폐기하면 확인된 계정이 되어 다음부터 묻지 않으므로, 먼저 남긴다
-                await withTransaction(getPool(), (db) => record(db, id));
                 // 보안 점검 A1-1·G-1 — 셀프 가입은 이메일 소유를 확인하지 않는다. 미확인 계정이면 먼저 심어 둔 자격증명과 실행 통로를
                 // 폐기한 뒤에만 신원 연결·승격·토큰 발급으로 넘어간다(폐기가 실패하면 던져서 로그인 자체를 거절한다).
-                await this.revokeUnverifiedCredentials(publicUser, provider);
+                // 이 사람의 생년월일과 동의는 폐기를 마칠 때 함께 남는다 — 먼저 가입한 사람이 그것을 읽을 틈이 없다.
+                await this.revokeUnverifiedCredentials(publicUser, provider, recordSignup);
             }
 
             // 폐기 뒤에 적는다 — 폐기는 그 계정에 적혀 있던 신원도 지운다
@@ -453,8 +451,8 @@ export class AuthService {
     /**
      * 미확인 계정의 기존 자격증명을 폐기하고 감사 기록(+운영 알림)을 남긴다. 다른 요청이 먼저 폐기했으면 아무것도 하지 않는다.
      */
-    private async revokeUnverifiedCredentials(user: PublicUser, provider: string): Promise<void> {
-        const reset = await this.userManager.resetUnverifiedAccount(user.id, (userId, access) => this.stopRunningAccess(userId, access));
+    private async revokeUnverifiedCredentials(user: PublicUser, provider: string, record: AlongsideVerification): Promise<void> {
+        const reset = await this.userManager.resetUnverifiedAccount(user.id, (userId, access) => this.stopRunningAccess(userId, access), record);
         if (!reset) return;
         clearSessionsForUser(user.id);
         const { access } = reset;

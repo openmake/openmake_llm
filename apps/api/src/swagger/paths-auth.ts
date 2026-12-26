@@ -303,7 +303,7 @@ export const authPaths = {
                         }
                     }
                 },
-                '400': failureResponse('유효성 검사 실패 — 기준 나이보다 어리면 details.reason 은 GUARDIAN_EMAIL_REQUIRED. 가입 확인은 남아 있어 고쳐 다시 낼 수 있음'),
+                '400': failureResponse('유효성 검사 실패 — 기준 나이보다 어리면 details.reason 은 MINIMUM_AGE_REQUIRED. 가입 확인은 남아 있어 고쳐 다시 낼 수 있음'),
                 '404': failureResponse('진행 중인 가입이 없음(만료, 이미 마침, 다른 창에서 새로 시작함)'),
                 '409': failureResponse('이 이메일의 계정에 같은 제공자의 다른 신원이 연결돼 있음'),
                 '429': failureResponse('요청 과다 (authLimiter)')

@@ -78,13 +78,13 @@ test('하나라도 동의하지 않으면 보내지 않고 알린다', async () 
 });
 
 test('나이 때문에 거절되면 생년월일 칸에 까닭이 나오고 고쳐 다시 낼 수 있다', async () => {
-  const v = await open({ [`POST ${API}`]: () => fail(400, 'BAD_REQUEST', '거절', { reason: 'GUARDIAN_EMAIL_REQUIRED', minAge: 14 }) }, 'en');
+  const v = await open({ [`POST ${API}`]: () => fail(400, 'BAD_REQUEST', '거절', { reason: 'MINIMUM_AGE_REQUIRED', minAge: 14 }) }, 'en');
   try {
     await settle();
     await fill(v, { date: '2020-01-01' });
     const input = v.window.document.querySelector('input[type="date"]')!;
     assert.equal(input.getAttribute('aria-invalid'), 'true');
-    assert.match(text(v), /under 14/);
+    assert.match(text(v), /14 or older/);
     assert.equal(v.window.document.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled, false);
   } finally { await v.cleanup(); }
 });

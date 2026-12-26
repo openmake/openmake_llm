@@ -112,6 +112,23 @@ describe('소셜 첫 가입', () => {
         expect((await agent.get(SIGNUP)).status).toBe(404);
     });
 
+    test('같은 표로 동시에 내도 한 번만 가입한다', async () => {
+        const { agent, response } = await callback();
+        const cookie = ([] as string[]).concat(response.headers['set-cookie']).find((c) => c.startsWith('oauth_signup='))!.split(';')[0];
+        const { id } = (await agent.get(SIGNUP)).body.data;
+        mockFindOrCreate.mockClear();
+        const send = () => request(app).post(SIGNUP).set('Cookie', cookie).send({ ...FORM, id });
+        expect((await Promise.all([send(), send(), send()])).map((r) => r.status).sort()).toEqual([200, 404, 404]);
+        expect(mockFindOrCreate).toHaveBeenCalledTimes(1);
+    });
+
+    test('가입하다 오류가 나면 표를 놓아 다시 낼 수 있다', async () => {
+        const { agent } = await callback();
+        mockFindOrCreate.mockRejectedValueOnce(new Error('db down'));
+        expect((await submit(agent)).status).toBe(500);
+        expect((await submit(agent)).status).toBe(200);
+    });
+
     test('다른 창에서 새로 시작한 가입을 먼저 연 화면의 동의로 마치지 않는다', async () => {
         const { agent } = await callback();
         const { id } = (await agent.get(SIGNUP)).body.data;
@@ -124,10 +141,10 @@ describe('소셜 첫 가입', () => {
 
     test('나이 때문에 거절되면 까닭을 알리고, 날짜를 고쳐 다시 낼 수 있다', async () => {
         const { agent } = await callback();
-        mockFindOrCreate.mockResolvedValueOnce({ success: false, error: '거절', errorDetails: { reason: 'GUARDIAN_EMAIL_REQUIRED', minAge: 14 } });
+        mockFindOrCreate.mockResolvedValueOnce({ success: false, error: '거절', errorDetails: { reason: 'MINIMUM_AGE_REQUIRED', minAge: 14 } });
         const refused = await submit(agent, { birthDate: '2020-01-01' });
         expect(refused.status).toBe(400);
-        expect(refused.body.error.details).toEqual({ reason: 'GUARDIAN_EMAIL_REQUIRED', minAge: 14 });
+        expect(refused.body.error.details).toEqual({ reason: 'MINIMUM_AGE_REQUIRED', minAge: 14 });
         expect(mockSetToken).not.toHaveBeenCalled();
         expect((await submit(agent)).status).toBe(200);
     });

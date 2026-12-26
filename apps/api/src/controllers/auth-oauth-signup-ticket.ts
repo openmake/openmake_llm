@@ -46,9 +46,25 @@ export async function readOAuthSignup(req: Request): Promise<PendingOAuthSignup 
     return key ? (await getKeyValueStore().get<PendingOAuthSignup>(key)) ?? null : null;
 }
 
-/** 가입을 마쳤다 — 표를 버린다 */
-export async function dropOAuthSignup(req: Request, res: Response): Promise<void> {
+const claimOf = (key: string): string => `${key}:claim`;
+
+/** 표를 이 요청이 맡는다 — 같은 표로 동시에 온 요청은 하나만 통과한다. @returns 다른 요청이 맡았으면 false */
+export async function claimOAuthSignup(req: Request): Promise<boolean> {
+    const key = storeKey(req);
+    if (!key) return false;
+    const first = (await getKeyValueStore().incr(claimOf(key))) === 1;
+    if (first) await getKeyValueStore().expire(claimOf(key), OAUTH_SIGNUP.TTL_MS);
+    return first;
+}
+
+/** 가입하지 못했다 — 고쳐서 다시 낼 수 있게 놓는다 */
+export async function releaseOAuthSignup(req: Request): Promise<void> {
+    const key = storeKey(req);
+    if (key) await getKeyValueStore().del(claimOf(key));
+}
+
+/** 가입을 마쳤다 — 표를 버린다. 쿠키는 만료되게 둔다: 그 사이 다른 창이 받은 새 표의 쿠키를 지울 수 있다 */
+export async function dropOAuthSignup(req: Request): Promise<void> {
     const key = storeKey(req);
     if (key) await getKeyValueStore().del(key);
-    res.clearCookie(OAUTH_SIGNUP.COOKIE_NAME, cookieOptions(res));
 }

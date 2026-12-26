@@ -12,7 +12,7 @@ import { ApiClient, ApiError } from "@/lib/api-client";
 import { fieldChange, NO_FORM_ERRORS, useFormErrors, type FormErrors, type FormShape } from "@/lib/form-errors";
 
 type Field = "birthDate";
-const FORM: FormShape<Field> = { fields: { birthDate: "date" }, reasons: { GUARDIAN_EMAIL_REQUIRED: "birthDate" } };
+const FORM: FormShape<Field> = { fields: { birthDate: "date" }, reasons: { MINIMUM_AGE_REQUIRED: "birthDate" } };
 const SIGNUP_API = "/api/auth/oauth/signup";
 const PROVIDER_NAMES: Record<string, string> = { google: "Google", github: "GitHub", kakao: "Kakao" };
 

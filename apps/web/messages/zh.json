@@ -5653,6 +5653,7 @@
       "EMAIL_ALREADY_REGISTERED": "该邮箱已注册。请登录或使用其他邮箱。",
       "PASSWORD_POLICY": "{rules, select, none {密码不符合要求。} other {密码需要{rules}。}}",
       "GUARDIAN_EMAIL_REQUIRED": "{minAge, plural, =0 {注册需要监护人的邮箱。} other {未满 # 岁注册时需要监护人的邮箱。}}",
+      "MINIMUM_AGE_REQUIRED": "{minAge, plural, =0 {您尚未达到可注册的年龄。} other {年满 # 岁才能注册。}}",
       "REGISTRATION_FAILED": "未能完成注册，请重试。",
       "INVALID_CREDENTIALS": "邮箱或密码不正确。",
       "PASSWORDS_REQUIRED": "请输入当前密码和新密码。",

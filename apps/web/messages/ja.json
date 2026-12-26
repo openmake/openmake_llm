@@ -5653,6 +5653,7 @@
       "EMAIL_ALREADY_REGISTERED": "このメールアドレスはすでに登録されています。ログインするか、別のメールアドレスを使ってください。",
       "PASSWORD_POLICY": "{rules, select, none {パスワードが条件を満たしていません。} other {パスワードには{rules}が必要です。}}",
       "GUARDIAN_EMAIL_REQUIRED": "{minAge, plural, =0 {登録には保護者のメールアドレスが必要です。} other {#歳未満の方の登録には、保護者のメールアドレスが必要です。}}",
+      "MINIMUM_AGE_REQUIRED": "{minAge, plural, =0 {まだ登録できない年齢です。} other {#歳以上の方が登録できます。}}",
       "REGISTRATION_FAILED": "登録を完了できませんでした。もう一度お試しください。",
       "INVALID_CREDENTIALS": "メールアドレスまたはパスワードが正しくありません。",
       "PASSWORDS_REQUIRED": "現在のパスワードと新しいパスワードを両方入力してください。",

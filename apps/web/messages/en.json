@@ -5653,6 +5653,7 @@
       "EMAIL_ALREADY_REGISTERED": "An account with this email already exists. Sign in or use a different email.",
       "PASSWORD_POLICY": "{rules, select, none {The password doesn't meet the requirements.} other {The password needs {rules}.}}",
       "GUARDIAN_EMAIL_REQUIRED": "{minAge, plural, =0 {You need a parent or guardian's email to sign up.} other {If you're under #, you need a parent or guardian's email to sign up.}}",
+      "MINIMUM_AGE_REQUIRED": "{minAge, plural, =0 {You're not old enough to sign up yet.} other {You need to be # or older to sign up.}}",
       "REGISTRATION_FAILED": "We couldn't finish creating your account. Try again.",
       "INVALID_CREDENTIALS": "The email or password is incorrect.",
       "PASSWORDS_REQUIRED": "Enter both your current password and a new password.",

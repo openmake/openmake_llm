@@ -7,6 +7,7 @@
  *  ④ 동의를 적지 못하면 계정도 남지 않는다
  *  ⑤ 이미 있는 계정은 묻지 않는다
  *  ⑥ 이메일 주인이 확인되지 않은 계정은 새로 묻고, 앞사람의 생년월일과 동의를 이어받지 않는다
+ *  ⑦ 그 계정의 생년월일·동의·확인됨은 함께 남거나 함께 남지 않는다
  */
 import { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
@@ -77,7 +78,7 @@ describeOrSkip('소셜 첫 가입 (실제 Postgres)', () => {
         };
         for (const consentLocale of ['ko', 'ja', 'de']) {
             expect(await enter('young', { ...ADULT, consentLocale, birthDate: birthday(1) }))
-                .toMatchObject({ success: false, errorDetails: { reason: 'GUARDIAN_EMAIL_REQUIRED', minAge: 14 } });
+                .toMatchObject({ success: false, errorDetails: { reason: 'MINIMUM_AGE_REQUIRED', minAge: 14 } });
         }
         expect(await accountsAt('young')).toEqual([]);
         expect(await enter('young', { ...ADULT, birthDate: birthday(0) })).toMatchObject({ success: true });
@@ -101,11 +102,20 @@ describeOrSkip('소셜 첫 가입 (실제 Postgres)', () => {
         expect(await getUserManager().authenticate(mail('squat'), 'Secure@123')).not.toBeNull();
         expect(await identitiesOf('squat')).toEqual([]);
 
-        expect(await enter('squat', { ...ADULT, birthDate: '2020-01-01' })).toMatchObject({ success: false, errorDetails: { reason: 'GUARDIAN_EMAIL_REQUIRED' } });
+        expect(await enter('squat', { ...ADULT, birthDate: '2020-01-01' })).toMatchObject({ success: false, errorDetails: { reason: 'MINIMUM_AGE_REQUIRED' } });
         expect(await enter('squat', ADULT)).toMatchObject({ success: true, user: { id: user.id } });
         expect(await accountsAt('squat')).toEqual([{ id: user.id, birth_date: '1990-01-01' }]);
         expect(await consentsOf(user.id)).toHaveLength(2);
         expect(await getUserManager().authenticate(mail('squat'), 'Secure@123')).toBeNull();
         expect(await enter('squat')).toMatchObject({ success: true });
+    });
+
+    it('⑦ 확인되지 않은 계정의 동의를 적지 못하면 확인됨도 생년월일도 남기지 않고, 다음에 다시 묻는다', async () => {
+        const user = (await getUserManager().createUser({ email: mail('half'), password: 'Secure@123' }))!;
+        await mockPool.query("UPDATE users SET birth_date = '1970-01-01' WHERE id = $1", [user.id]);
+        await expect(enter('half', { ...ADULT, consentLocale: null as unknown as string })).rejects.toThrow();
+        expect(await accountsAt('half')).toEqual([{ id: user.id, birth_date: '1970-01-01' }]);
+        expect(await consentsOf(user.id)).toEqual([]);
+        expect(await enter('half')).toMatchObject({ needsSignup: true });
     });
 });

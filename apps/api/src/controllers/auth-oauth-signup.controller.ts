@@ -15,7 +15,7 @@ import { badRequest, conflict, internalError, notFound, success } from '../utils
 import { createLogger } from '../utils/logger';
 import { completeOAuthLogin } from './auth-oauth-completion';
 import { isKakaoIsolatedEmail, loginErrorCode } from './auth-oauth-identity';
-import { dropOAuthSignup, readOAuthSignup } from './auth-oauth-signup-ticket';
+import { claimOAuthSignup, dropOAuthSignup, readOAuthSignup, releaseOAuthSignup } from './auth-oauth-signup-ticket';
 
 const log = createLogger('OAuthSignup');
 
@@ -35,10 +35,12 @@ async function show(req: Request, res: Response): Promise<void> {
 }
 
 async function complete(req: Request, res: Response): Promise<void> {
+    let claimed = false;
     try {
         const pending = await readOAuthSignup(req);
         const { id, birthDate, consentLocale } = req.body as OAuthSignupInput;
-        if (!pending || pending.id !== id) {
+        claimed = pending?.id === id && await claimOAuthSignup(req);
+        if (!pending || !claimed) {
             res.status(404).json(notFound('진행 중인 소셜 가입'));
             return;
         }
@@ -47,15 +49,18 @@ async function complete(req: Request, res: Response): Promise<void> {
         });
         if (!result.success || !result.token || !result.user) {
             // 표는 남긴다 — 잘못 적은 날짜를 고쳐 다시 낼 수 있다
+            await releaseOAuthSignup(req);
             res.status(400).json(badRequest(result.error || '가입을 마치지 못했습니다', result.errorDetails));
             return;
         }
-        await dropOAuthSignup(req, res);
+        await dropOAuthSignup(req);
+        claimed = false;
         const next = await completeOAuthLogin(req, res, pending.provider, pending.client, { user: result.user, token: result.token });
         if (next === null) res.status(400).json(badRequest('알 수 없는 SSO 클라이언트입니다'));
         else res.json(success({ next }));
     } catch (e) {
         log.error('[OAuth 가입] 오류:', e);
+        if (claimed) await releaseOAuthSignup(req).catch((err) => log.warn('[OAuth 가입] 표를 놓지 못함:', err));
         if (loginErrorCode(e) === 'account_conflict') res.status(409).json(conflict('이 이메일의 계정에 같은 제공자의 다른 로그인이 연결돼 있습니다'));
         else res.status(500).json(internalError('가입 처리 중 오류가 발생했습니다'));
     }
