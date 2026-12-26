@@ -330,7 +330,7 @@
     "pushNotConfigured": "Push notifications can't be turned on because the server has no notification key.",
     "analytics": {
       "title": "Usage analytics",
-      "description": "We use Google Analytics to see which screens and features people use. When this is on, it stores cookies in your browser and sends Google the screens you visit, how you sign in or sign up, that you sent a message (with the model, the mode, and whether files were attached), that you created an agent task and where it runs (your computer or the server), and your user ID and user type (admin, user, or guest). It does not send the content of your messages."
+      "description": "We use Google Analytics to see which screens and features people use. When this is on, it stores cookies in your browser and sends Google the screens you visit, how you sign in or sign up, that you sent a message (with the model and the mode), that you created an agent task and where it runs (your computer or the server), whether files were attached, and your user ID and user type (admin, user, or guest). It does not send the content of your messages."
     }
   },
   "apiAccess": {
@@ -5746,7 +5746,7 @@
     "unsupported_kind": "Unassignable model type"
   },
   "analyticsConsent": {
-    "text": "We use Google Analytics to see which screens and features people use. If you allow it, it stores cookies in your browser and sends Google the screens you visit, how you sign in or sign up, that you sent a message (with the model, the mode, and whether files were attached), that you created an agent task and where it runs (your computer or the server), and your user ID and user type (admin, user, or guest). It does not send the content of your messages. You can change this any time in Settings › General.",
+    "text": "We use Google Analytics to see which screens and features people use. If you allow it, it stores cookies in your browser and sends Google the screens you visit, how you sign in or sign up, that you sent a message (with the model and the mode), that you created an agent task and where it runs (your computer or the server), whether files were attached, and your user ID and user type (admin, user, or guest). It does not send the content of your messages. You can change this any time in Settings › General.",
     "allow": "Allow",
     "deny": "Deny",
     "privacy": "Privacy policy"
