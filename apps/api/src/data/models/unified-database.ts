@@ -371,6 +371,10 @@ export class UnifiedDatabase {
         return this.agentTaskRepository.getAgentTaskSteps(taskId);
     }
 
+    async getLatestAgentTaskStep(taskId: string, stepType?: string): ReturnType<AgentTaskRepository['getLatestAgentTaskStep']> {
+        return this.agentTaskRepository.getLatestAgentTaskStep(taskId, stepType);
+    }
+
     async deleteAgentTaskSteps(taskId: string): Promise<void> {
         return this.agentTaskRepository.deleteAgentTaskSteps(taskId);
     }

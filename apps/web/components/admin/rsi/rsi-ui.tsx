@@ -8,6 +8,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Button, Dialog, StatusBadge, Textarea, type StatusTone } from "@/components/ui/primitives";
+import { RetryButton } from "@/components/ui/retry-button";
 import { toBcp47 } from "@/i18n/config";
 import { CLIENT_TIMING } from "@/lib/config";
 import { formatFull } from "@/lib/date-format";
@@ -73,7 +74,7 @@ export function RsiQuery<T>({ query, missing, children }: {
   const failure = query.isError && (
     <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger">
       <span className="min-w-0 break-words">{errorText(query.error, t("loadError")) || t("loadError")}</span>
-      <Button size="sm" variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>{t("retry")}</Button>
+      <RetryButton size="sm" variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>{t("retry")}</RetryButton>
     </div>
   );
   if (query.data === undefined) return <>{failure}</>;

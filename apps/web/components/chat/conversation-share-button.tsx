@@ -28,7 +28,7 @@ export function ConversationShareButton() {
         title={sessionId ? undefined : t("noSession")}
         aria-haspopup="dialog"
         onClick={() => setOpenFor(sessionId)}
-        className="inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-element)] px-2.5 text-[13px] font-medium text-fg-2 transition hover:bg-[var(--color-overlay-hover)] hover:text-fg disabled:pointer-events-none disabled:opacity-40 pointer-coarse:min-h-11"
+        className="inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-element)] px-2.5 text-[13px] font-medium text-fg-2 transition enabled:hover:bg-[var(--color-overlay-hover)] enabled:hover:text-fg disabled:opacity-40 pointer-coarse:min-h-11"
       >
         <Share2 className="h-[15px] w-[15px]" aria-hidden />
         {t("button")}

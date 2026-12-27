@@ -27,6 +27,7 @@ import { SharePanel } from "@/components/agent-tasks/share-panel";
 import { SubagentPanel, type SubagentTraceView } from "@/components/agent-tasks/subagent-panel";
 import { SteeringInput } from "@/components/chat/steering-input";
 import { Button, PageFrame, PageHeader } from "@/components/ui/primitives";
+import { RetryButton } from "@/components/ui/retry-button";
 import { onAgentTaskChange } from "@/lib/agent-task-change";
 import { failureNextKey } from "@/lib/agent-task-failure";
 import { isolationLabel } from "@/lib/agent-task-isolation";
@@ -322,11 +323,11 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
             </Button>
           )}
           {(task.status === "failed" || task.status === "cancelled") && (
-            <Button size="sm" variant="outline" disabled={acting}
+            <RetryButton size="sm" variant="outline" disabled={acting}
               onClick={() => void (async () => { if (await confirmDialog({ message: t("retryConfirm", { goal: goalShort }), confirmLabel: t("retryTitle") })) void runAction(() => ApiClient.post(`/api/agent-tasks/${enc}/execute`, retryBody), "retryFailed", true); })()}>
               <RefreshCw className="h-3.5 w-3.5" aria-hidden />
               {t("retryTitle")}
-            </Button>
+            </RetryButton>
           )}
           {CANCELLABLE_STATUSES.has(task.status) && (
             <Button size="sm" variant="ghost" className="text-danger hover:bg-danger-soft hover:text-danger" disabled={acting}

@@ -99,6 +99,6 @@ export function renderOpeningConditions(conditions: readonly OpeningCondition[] 
     return [
         ...conditions.map((c) => `  ${c.met ? '✓' : '✗'} ${c.name}: ${c.detail}`),
         unmet ? `어긋난 조건 ${unmet}개 — --stage holdout 은 봉인을 읽지 않고 멈춘다`
-            : '조건이 모두 맞는다. 봉인 횟수·예산·작업 트리는 --stage preflight 가 본다. 승인할 때까지 Ring 0 이 바뀐 판을 서버에 배포하지 않는 것은 사람이 지킨다',
+            : '조건이 모두 맞는다. 모델 서버·봉인 횟수·예산·작업 트리는 --stage preflight 가 본다. 승인할 때까지 Ring 0 이 바뀐 판을 서버에 배포하지 않는 것은 사람이 지킨다',
     ];
 }

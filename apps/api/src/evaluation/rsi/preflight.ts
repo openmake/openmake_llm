@@ -155,6 +155,13 @@ function checkOpeningConditions({ conditions, pilot }: HoldoutState): Verdict {
     return unmet.length ? block(list(unmet)) : ok(list(rest));
 }
 
+/** 위의 '모델 서버 설정' 은 지금의 .env 가 운영과 같은지를, 이것은 탐색을 그 서버로 쟀는지를 본다 */
+function checkPilotServer(s: HoldoutState): Verdict {
+    if (s.sealedBefore) return ok('봉인을 이미 시작했다 — 다시 묻지 않는다');
+    if (!s.pilot) return warn('탐색을 잰 뒤에 본다');
+    return s.modelServerRefusal ? block(s.modelServerRefusal) : ok('탐색을 잴 때와 주소가 같다');
+}
+
 /** 판정 모델이 후보를 지은 모델이나 재는 모델과 같으면 제 답을 제가 매기는 셈이다 */
 function checkJudge(c: PreflightContext, judge: string, proposal: string | null): Verdict {
     const measured = [c.plan.pilot.model, c.plan.holdout.model, ...(c.plan.group ?? [])].map((m) => m.id);
@@ -190,13 +197,16 @@ async function checkRunningModel(c: PreflightContext, p: PreflightProbes): Promi
     return other ? warn(`${c.running.id}.${other}`) : ok(c.running.id);
 }
 
-/** 서버는 관리자 화면에 저장된 값을 .env 보다 먼저 쓰고, 평가는 .env 만 읽는다. 일부러 다른 서버로 재기도 하므로 막지 않는다 */
+/**
+ * 서버는 관리자 화면에 저장된 값을 .env 보다 먼저 쓰고, 평가는 .env 만 읽는다. 탐색은 일부러 다른 서버로 재기도 하므로 알리기만 하고(범위 holdout),
+ * 되돌릴 수 없는 봉인은 막는다 — 운영과 다른 서버로 연 봉인은 다시 열 수 없다. 견주지 못한 것도 같다고 하지 않는다.
+ */
 function checkModelServer({ differs, unreadable }: ModelServerGap): Verdict {
     const problems = [
-        ...(differs.length ? [`관리자 화면에 저장된 값이 이 폴더의 것과 다르다: ${differs.join(', ')} — 서버는 저장된 값을 쓰고 평가는 .env 만 읽어, 운영과 다른 모델 서버를 잴 수 있다. 저장된 값을 .env 에 옮긴다`] : []),
+        ...(differs.length ? [`관리자 화면에 저장된 값이 이 폴더의 것과 다르다: ${differs.join(', ')} — 서버는 저장된 값을 쓰고 평가는 .env 만 읽어, 운영과 다른 모델 서버를 잴 수 있다. 저장된 값을 .env 에 옮긴다(탐색 뒤에 주소를 바꾸면 탐색부터 다시 잰다). 이미 시작한 봉인·앵커를 잇는 중이면 주소를 옮기지 않는다(시작할 때와 달라져 이어지지 않는다) — 관리자 화면의 값을 시작할 때의 것으로 되돌리거나, 되돌릴 수 없으면 --stage abandon 으로 끝낸다`] : []),
         ...(unreadable.length ? [`저장된 값을 풀지 못해 견주지 못했다: ${unreadable.join(', ')} — TOKEN_ENCRYPTION_KEY 를 서버와 같게 준다`] : []),
     ];
-    return problems.length ? warn(problems.join(' · ')) : ok('관리자 화면에 저장된 값이 없거나 이 폴더의 것과 같다(서버의 .env 와는 견주지 않는다)');
+    return problems.length ? block(problems.join(' · ')) : ok('관리자 화면에 저장된 값이 없거나 이 폴더의 것과 같다(서버의 .env 와는 견주지 않는다)');
 }
 
 function checkSealedCases(stages: readonly StageCost[], drifted: readonly string[]): Verdict {
@@ -252,7 +262,7 @@ export async function runPreflight(context: PreflightContext, probes: PreflightP
     await check('DB 연결', 'run', async () => ((await probes.sessionLocksHold()) ? ok('한 연결에서 잡은 잠금이 다른 연결을 막는다')
         : block('한 연결에서 잡은 잠금이 지켜지지 않는다 — DATABASE_URL 이 트랜잭션 방식의 풀러를 가리킨다. 두 번째 평가가 돌고 있는 평가의 작업과 컨테이너를 지울 수 있다. DB 에 바로 붙는 주소를 준다')));
     await check('실행 모델', 'run', () => checkRunningModel(context, probes));
-    await check('모델 서버 설정', 'evaluate', async () => checkModelServer(await probes.modelServerGap()));
+    await check('모델 서버 설정', 'holdout', async () => checkModelServer(await probes.modelServerGap()));
     if (usesAgentModel(candidate)) {
         await check('실행 계정', 'run', async () => ((await probes.accountExists()) ? ok('있다') : block(`에이전트를 돌릴 계정이 DB 에 없다 — ${EVAL_ACCOUNT_GUIDE}`)));
         // 코드 에이전트의 프롬프트에는 기억도 지난 작업도 실리지 않는다
@@ -294,6 +304,7 @@ export async function runPreflight(context: PreflightContext, probes: PreflightP
     const state = probes.holdout();
     await check('탐색', 'holdout', async () => checkPilot(await state));
     await check('봉인을 열 조건', 'holdout', async () => checkOpeningConditions(await state));
+    await check('탐색의 모델 서버', 'holdout', async () => checkPilotServer(await state));
     await check('봉인 열람', 'holdout', async () => checkOpenings(await state));
     await check('다시 여는 사유', 'holdout', async () => checkReason((await state).rerun ? HOLDOUT_REASON_NEEDED : null, context.rerunReason));
     // 연기 시험의 상한은 따로다 — 그 상한에 탐색·봉인을 견주면 늘 넘는다고 나온다

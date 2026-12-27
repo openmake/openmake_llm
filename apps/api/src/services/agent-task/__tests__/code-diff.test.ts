@@ -9,8 +9,11 @@ import type { ExecResult } from '../../task-sandbox/sandbox';
 const restoreForkedWorkspace = jest.fn(async (..._a: unknown[]) => false);
 jest.mock('../fork-workspace', () => ({ restoreForkedWorkspace: (...a: unknown[]) => restoreForkedWorkspace(...a) }));
 const addAgentTaskStep = jest.fn();
+/** 저장된 스텝 가운데 가장 나중 것 — 종류를 주면 그 종류에서 */
+const latest: { any: { step_number: number; content?: string } | null; diff: { step_number: number; content?: string } | null } = { any: null, diff: null };
+const getLatestAgentTaskStep = jest.fn(async (_taskId: string, stepType?: string) => (stepType === 'diff' ? latest.diff : latest.any));
 jest.mock('../../../data/models/unified-database', () => ({
-    getUnifiedDatabase: () => ({ addAgentTaskStep }),
+    getUnifiedDatabase: () => ({ addAgentTaskStep, getLatestAgentTaskStep }),
 }));
 const codeDiffEnabled = { value: true };
 jest.mock('../../../config/task-sandbox', () => ({
@@ -124,26 +127,43 @@ describe('code-diff', () => {
     });
 
     describe('captureDiffOnCleanup (실패/취소 종료 시 diff 캡처)', () => {
-        beforeEach(() => { codeDiffEnabled.value = true; addAgentTaskStep.mockResolvedValue(undefined); });
+        beforeEach(() => {
+            codeDiffEnabled.value = true; addAgentTaskStep.mockResolvedValue(undefined);
+            latest.any = { step_number: 6, content: '결과' }; latest.diff = null;
+        });
 
-        it('변경분이 있으면 diff 스텝으로 영속', async () => {
+        it('변경분이 있으면 저장된 마지막 스텝 다음 번호의 diff 스텝으로 영속', async () => {
             const execRaw = jest.fn().mockResolvedValue(ok('diff --git a/x b/x\n+new\n'));
-            await captureDiffOnCleanup(fakeRuntime(execRaw), 't1', 7);
+            await captureDiffOnCleanup(fakeRuntime(execRaw), 't1');
             expect(addAgentTaskStep).toHaveBeenCalledWith(
                 expect.objectContaining({ taskId: 't1', stepNumber: 7, stepType: 'diff' }));
+        });
+
+        it('스텝이 하나도 없으면 0번부터 쓴다', async () => {
+            latest.any = null;
+            await captureDiffOnCleanup(fakeRuntime(jest.fn().mockResolvedValue(ok('+new'))), 't1');
+            expect(addAgentTaskStep).toHaveBeenCalledWith(expect.objectContaining({ stepNumber: 0 }));
+        });
+
+        it('마무리가 이미 같은 diff 를 남겼으면 다시 남기지 않고, 그 뒤 더 바뀌었으면 남긴다', async () => {
+            latest.any = latest.diff = { step_number: 6, content: '+new' };
+            await captureDiffOnCleanup(fakeRuntime(jest.fn().mockResolvedValue(ok('+new'))), 't1');
+            expect(addAgentTaskStep).not.toHaveBeenCalled();
+            await captureDiffOnCleanup(fakeRuntime(jest.fn().mockResolvedValue(ok('+new\n+more'))), 't1');
+            expect(addAgentTaskStep).toHaveBeenCalledWith(expect.objectContaining({ stepNumber: 7, content: '+new\n+more' }));
         });
 
         it('codeDiffEnabled=false 면 아무것도 안 함', async () => {
             codeDiffEnabled.value = false;
             const execRaw = jest.fn();
-            await captureDiffOnCleanup(fakeRuntime(execRaw), 't1', 7);
+            await captureDiffOnCleanup(fakeRuntime(execRaw), 't1');
             expect(execRaw).not.toHaveBeenCalled();
             expect(addAgentTaskStep).not.toHaveBeenCalled();
         });
 
         it('빈 diff 면 스텝 미영속', async () => {
             const execRaw = jest.fn().mockResolvedValue(ok('\n'));
-            await captureDiffOnCleanup(fakeRuntime(execRaw), 't1', 7);
+            await captureDiffOnCleanup(fakeRuntime(execRaw), 't1');
             expect(addAgentTaskStep).not.toHaveBeenCalled();
         });
     });

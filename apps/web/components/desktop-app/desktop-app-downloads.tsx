@@ -6,7 +6,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, Check, Copy, Download, Loader2, RotateCw } from "lucide-react";
 import type { ApiSuccess, DesktopLatestPayload, DesktopReleaseBlock } from "@openmake/shared-types";
-import { Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
+import { RetryButton } from "@/components/ui/retry-button";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { COPY_FEEDBACK_RESET_MS } from "@/lib/constants/ui-limits";
 
@@ -63,10 +64,10 @@ export function DesktopAppDownloads() {
       <div className="flex flex-wrap items-center gap-2 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">
         <AlertTriangle className="h-4 w-4 shrink-0" />
         <span>{t("loadFailed")}</span>
-        <Button variant="outline" size="sm" onClick={() => void refetch()}>
+        <RetryButton variant="outline" size="sm" onClick={() => void refetch()}>
           <RotateCw className="h-3.5 w-3.5" />
           {t("retry")}
-        </Button>
+        </RetryButton>
       </div>
     );
   }

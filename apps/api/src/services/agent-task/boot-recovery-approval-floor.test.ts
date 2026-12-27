@@ -10,7 +10,7 @@
 const interrupted: unknown[] = [];
 const getAgentTask = jest.fn(async (_id: string): Promise<unknown> => undefined); // 게시(schedule-run-inputs)가 끝난 작업을 다시 읽는다
 jest.mock('../../data/models/unified-database', () => ({
-    getUnifiedDatabase: () => ({ updateAgentTask: jest.fn(async () => undefined), getAgentTaskSteps: jest.fn(async () => []), getUserById: jest.fn(async () => ({ role: 'user' })), getAgentTask }),
+    getUnifiedDatabase: () => ({ updateAgentTask: jest.fn(async () => undefined), getLatestAgentTaskStep: jest.fn(async () => null), getUserById: jest.fn(async () => ({ role: 'user' })), getAgentTask }),
     getPool: () => ({}),
 }));
 // 예약 전용 입력(schedule-run-inputs) — 행의 예약 id 로 찾는 예약과 게시

@@ -11,6 +11,7 @@ import { useTranslations } from "next-intl";
 import { Loader2, Plus, Search } from "lucide-react";
 import { Table } from "@astryxdesign/core/Table";
 import { Button, Card, CardContent, Input, NativeSelect, PageBody, PageHeader } from "@/components/ui/primitives";
+import { RetryButton } from "@/components/ui/retry-button";
 import { AdminTabs } from "@/components/hub-tabs";
 import { RoleOptions, useAdminUserColumns, useAdminUserModals, type AdminUser, type AdminUserRole } from "@/components/admin/user-management";
 import { ApiClient } from "@/lib/api-client";
@@ -122,7 +123,7 @@ export default function AdminUsersPage() {
             {state.status === "error" && (
               <div role="alert" data-testid="admin-users-error" className="grid justify-items-center gap-3 px-5 py-8 text-center">
                 <p className="text-sm text-danger">{state.message}</p>
-                <Button variant="outline" size="sm" onClick={refresh}>{t("users.retry")}</Button>
+                <RetryButton variant="outline" size="sm" onClick={refresh}>{t("users.retry")}</RetryButton>
               </div>
             )}
             {state.status === "ready" && state.page.users.length === 0 && (

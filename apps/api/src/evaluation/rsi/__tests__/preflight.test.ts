@@ -87,15 +87,38 @@ test('RSI 의 것이 아닌 마이그레이션이 남았으면 막지 않고, �
     expect(report.items.find((i) => i.name === 'DB·마이그레이션')).toMatchObject({ status: 'warn', detail: expect.stringMatching(/다른 것 4개.*260_a\.sql, 261_b\.sql, 262_c\.sql\).*서버와 같은 판/) });
 });
 
-test('관리자 화면에 저장된 모델 서버 설정이 다르면 알리되 막지 않는다', async () => {
+test('관리자 화면에 저장된 모델 서버 설정이 다르거나 견주지 못하면 봉인만 막고, 탐색에는 알리기만 한다', async () => {
     const seen = async (gap: { differs?: string[]; unreadable?: string[] }) => {
         const report = await runPreflight(context(), world().probes({ modelServerGap: async () => ({ differs: [], unreadable: [], ...gap }) }));
-        expect(names(report, 'pilot')).toEqual([]);
-        return report.items.find((i) => i.name === '모델 서버 설정');
+        for (const stage of ['smoke', 'pilot'] as const) expect(names(report, stage)).toEqual([]);
+        const item = report.items.find((i) => i.name === '모델 서버 설정');
+        for (const stage of ['preflight', 'holdout', 'reevaluate'] as const) expect(names(report, stage)).toEqual(item?.status === 'block' ? ['모델 서버 설정'] : []);
+        return item;
     };
     expect(await seen({})).toMatchObject({ status: 'ok' });
-    expect(await seen({ differs: ['LLM_BASE_URL', 'LLM_API_KEY'] })).toMatchObject({ status: 'warn', detail: expect.stringMatching(/다르다: LLM_BASE_URL, LLM_API_KEY .*\.env 에 옮긴다/) });
-    expect(await seen({ unreadable: ['LLM_API_KEY'] })).toMatchObject({ status: 'warn', detail: expect.stringMatching(/견주지 못했다: LLM_API_KEY .*TOKEN_ENCRYPTION_KEY/) });
+    expect(await seen({ differs: ['LLM_BASE_URL', 'LLM_API_KEY'] })).toMatchObject({ status: 'block', detail: expect.stringMatching(/다르다: LLM_BASE_URL, LLM_API_KEY .*\.env 에 옮긴다/) });
+    expect(await seen({ unreadable: ['LLM_API_KEY'] })).toMatchObject({ status: 'block', detail: expect.stringMatching(/견주지 못했다: LLM_API_KEY .*TOKEN_ENCRYPTION_KEY/) });
+});
+
+test('탐색을 잰 모델 서버와 지금의 것이 다르면 봉인만 막는다 — 실행기와 같은 판정이다', async () => {
+    const { probes, deps } = world();
+    const on = (address: string): Pick<EvaluationDeps, 'conditions'> => ({ conditions: { ...CONTROL_CONDITIONS, env: { LLM_BASE_URL: address } } });
+    const seen = async (address: string) => {
+        const report = await runPreflight(context(), probes({ holdout: () => inspectHoldout(candidate, plan, deps(on(address))) }));
+        for (const stage of ['smoke', 'pilot'] as const) expect(names(report, stage)).toEqual([]);
+        return { item: report.items.find((i) => i.name === '탐색의 모델 서버'), blocked: names(report, 'holdout') };
+    };
+    expect(await seen('a')).toMatchObject({ item: { status: 'warn' }, blocked: [] });
+    await runPilot(candidate, plan, deps(on('a')));
+    expect((await seen('a')).item).toMatchObject({ status: 'ok' });
+    const changed = await seen('b');
+    expect(changed.item).toMatchObject({ status: 'block', detail: expect.stringMatching(/주소.*다르다.*탐색부터 다시 잰다/) });
+    expect(changed.blocked).toContain('탐색의 모델 서버');
+});
+
+test('저장된 모델 서버 설정이 다르면, 봉인을 잇는 중일 때 나갈 길도 알린다 — 그때 주소를 옮기면 이어지지 않는다', async () => {
+    const report = await runPreflight(context(), world().probes({ modelServerGap: async () => ({ differs: ['LLM_BASE_URL'], unreadable: [] }) }));
+    expect(report.items.find((i) => i.name === '모델 서버 설정')?.detail).toMatch(/이미 시작한 봉인.*관리자 화면의 값을 .*되돌리.*--stage abandon/);
 });
 
 test('실행 계정이 없으면 만드는 길을 가리킨다', async () => {
