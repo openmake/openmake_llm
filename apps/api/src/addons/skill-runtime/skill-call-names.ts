@@ -8,8 +8,10 @@
  */
 import type { AgentSkill } from './data/skill-repository';
 
-/** 이름으로 찾은 스킬 — 두 항목은 이름이 겹칠 때만 있다 */
+/** 이름으로 찾은 스킬 — callName·sameName 은 이름이 겹칠 때만 있다 */
 export interface FoundSkill extends AgentSkill {
+    /** 이 스킬을 찾은 이름들 — 부른 글자 그대로 */
+    calledAs: string[];
     /** 이 스킬만 가리키는 이름 */
     callName?: string;
     /** 가르지 않은 이름으로 불렀을 때, 이름이 같은 다른 스킬을 부르는 이름 */
@@ -88,15 +90,72 @@ export function findByCallName(skills: readonly AgentSkill[], names: readonly st
             ?? visible.find((s) => slug.length > 0 && slugify(s.name.normalize('NFC')) === slug);
         return { skill, exact: false };
     };
-    const found = new Map<string, { skill: AgentSkill; exact: boolean }>();
-    for (const wanted of names.map(key).filter(Boolean)) {
+    const found = new Map<string, { skill: AgentSkill; exact: boolean; calledAs: string[] }>();
+    for (const name of names) {
+        const wanted = key(name);
+        if (!wanted) continue;
         const { skill, exact } = pick(wanted);
-        if (skill) found.set(skill.id, { skill, exact: exact && (found.get(skill.id)?.exact ?? true) });
+        const before = skill && found.get(skill.id);
+        if (skill) found.set(skill.id, { skill, exact: exact && (before?.exact ?? true), calledAs: [...(before?.calledAs ?? []), name] });
     }
-    return [...found.values()].map(({ skill, exact }) => {
+    return [...found.values()].map(({ skill: picked, exact, calledAs }) => {
+        const skill = { ...picked, calledAs };
         const callName = callNames.get(skill.id);
         if (!callName) return skill;
         const others = exact ? [] : visible.filter((s) => !found.has(s.id) && key(s.name) === key(skill.name)).map((s) => callNames.get(s.id) ?? s.name);
         return { ...skill, callName, ...(others.length > 0 ? { sameName: others } : {}) };
     });
+}
+
+/** 채팅에서 `/이름` 을 읽는 규칙 — Base 의 것이라 이 파일이 가져오지 않고 받는다(add-on 경계) */
+export interface CommandRule {
+    slugify: (name: string) => string;
+    /** 명령의 최대 글자 수 — 넘친 글자는 명령이 아니라 인자로 읽힌다 */
+    maxChars: number;
+}
+
+const chars = (text: string): string[] => Array.from(text);
+const slugOf = (name: string, rule: CommandRule): string => rule.slugify(name.normalize('NFC'));
+
+/** 글자 수가 넘치면 이름을 줄이고 가르는 부분을 지킨다 */
+function commandWith(slug: string, suffix: string, maxChars: number): string {
+    const tail = chars(suffix).slice(-Math.floor(maxChars * 0.75)).join('').replace(/^-+/, '');
+    return `${chars(slug).slice(0, maxChars - 1 - chars(tail).length).join('').replace(/-+$/, '')}-${tail}`;
+}
+
+/**
+ * 채팅에서 `/이름` 이 같아지는 스킬의 id → 가르는 명령. 부르는 이름(skillCallNames)과 같은 규칙을 명령에 쓸 수 있는 글자로 적은 것이다
+ * (`플러그인:이름` → `/플러그인-이름`, `이름 [id]` → `/이름-id`). 이름이 달라도 명령이 같아지는 것(`Code Review`·`code-review`)까지 가른다.
+ */
+export function skillCommands(skills: readonly AgentSkill[], rule: CommandRule, userId?: string): Map<string, string> {
+    const slugs = counted(skills.map((s) => slugOf(s.name, rule)));
+    const clashing = skills.filter((s) => slugOf(s.name, rule) && (slugs.get(slugOf(s.name, rule)) ?? 0) > 1).sort((a, b) => byText(a.id, b.id));
+    const pluginCommand = (s: AgentSkill): string => slugOf(withPlugin(s, userId) ?? '', rule);
+    const plugins = counted(clashing.map(pluginCommand));
+    const taken = new Set(slugs.keys());
+    const commands = new Map<string, string>();
+    const give = (s: AgentSkill, command: string): void => { commands.set(s.id, command); taken.add(command); };
+    for (const s of clashing) {
+        const command = pluginCommand(s);
+        if (command && chars(command).length <= rule.maxChars && plugins.get(command) === 1 && !slugs.has(command)) give(s, command);
+    }
+    for (const s of clashing) {
+        if (commands.has(s.id)) continue;
+        const slug = slugOf(s.name, rule);
+        const id = slugOf(s.id, rule);
+        let command = commandWith(slug, id, rule.maxChars);
+        for (let n = 2; taken.has(command); n += 1) command = commandWith(slug, `${id}-${n}`, rule.maxChars);
+        give(s, command);
+    }
+    return commands;
+}
+
+/** 명령이 여는 스킬 — 가른 명령 → 적은 글자와 같은 이름 → slug. 가르지 않은 이름이면 내 것 → 시스템 → 남이 공개한 것 순이다 */
+export function findByCommand(skills: readonly AgentSkill[], command: string, rule: CommandRule, userId?: string): AgentSkill | undefined {
+    const wanted = command.normalize('NFC').toLowerCase();
+    const commands = skillCommands(skills, rule, userId);
+    const ordered = inOrder(skills, userId);
+    return ordered.find((s) => commands.get(s.id) === wanted)
+        ?? ordered.find((s) => s.name.normalize('NFC').toLowerCase() === wanted)
+        ?? ordered.find((s) => slugOf(s.name, rule) === wanted);
 }

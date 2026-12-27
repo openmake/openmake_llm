@@ -174,6 +174,12 @@ test('끝내기는 계획과 점검 없이 되고, 사유가 있어야 한다', 
     expect(stages.abandon).toHaveBeenLastCalledWith({ candidateHash: expect.any(String) }, { id: 'm' }, '커밋을 되돌릴 수 없다', expect.anything());
     expect(logs.join('\n')).toMatch(/r2.*다시 열 수 없다/);
     expect(await run('--stage', 'abandon', '--rerun-reason', '커밋을 되돌릴 수 없다')).toBe(false);
+    stages.abandon.mockResolvedValueOnce([{ runId: 'r3', split: 'sealed', candidateRan: true, beforeAnchor: true }]);
+    expect(await run('--stage', 'abandon', '--rerun-reason', '모델 서버를 되돌릴 수 없다')).toBe(true);
+    expect(logs.join('\n')).toMatch(/r3.*앵커는 열지 않는다.*승격되지 않/);
+    stages.abandon.mockResolvedValueOnce([{ runId: 'r4', split: 'anchor', candidateRan: false }]);
+    expect(await run('--stage', 'abandon', '--rerun-reason', '모델 서버가 꺼져 있었다')).toBe(true);
+    expect(logs.join('\n')).toMatch(/r4.*봉인은 그대로다.*앵커를 다시 열 수 있다.*한 번 더 돌린다/);
 });
 
 describe('중지 신호', () => {

@@ -9,6 +9,7 @@
 import { assertResourceOwnerOrAdmin } from '../../../auth/ownership';
 import { canAccess } from '../../../runtime-ports/resource-access';
 import { AuthorizationError } from '../../../utils/error-handler';
+import type { AgentSkill } from './skill-repository-types';
 
 interface SkillActor { userId: string; userRole: string }
 
@@ -40,11 +41,23 @@ export function canAssignPersonally(skill: { createdBy?: string | null; isPublic
 export const assignmentVisibleSql = (a: string, s: string): string =>
     `(${a}.agent_id NOT LIKE '${PERSONAL_AGENT_PREFIX}%' OR ${s}.created_by IS NULL OR ${s}.is_public = TRUE OR ${a}.agent_id = '${PERSONAL_AGENT_PREFIX}' || ${s}.created_by)`;
 
+/** 개인 배정(`user:<id>`)인가 — 아니면 모두가 함께 쓰는 에이전트다 */
+export const isPersonalAgent = (agentId: string): boolean => agentId.startsWith(PERSONAL_AGENT_PREFIX);
+
 /** 에이전트 배정 목록의 조회 권한 — 다른 사람의 개인 배정(`user:<id>`)은 관리자만 본다. 그 밖의 에이전트는 공용이다. */
 export function assertAgentSkillsReadable(agentId: string, actor: SkillActor): void {
-    if (agentId.startsWith(PERSONAL_AGENT_PREFIX)) {
+    if (isPersonalAgent(agentId)) {
         assertResourceOwnerOrAdmin(agentId.slice(PERSONAL_AGENT_PREFIX.length), actor.userId, actor.userRole);
     }
+}
+
+/**
+ * 목록에 싣는 모양 — 남이 만든 스킬이면 어느 플러그인·저장소에서 왔는지를 뺀다(그 사람이 무엇을 설치했는지가 드러난다).
+ * 화면은 이 값을 쓰지 않는다. 내 것·시스템 스킬과 관리자에게는 그대로 준다.
+ */
+export function forViewer(skill: AgentSkill, actor: SkillActor): AgentSkill {
+    if (!skill.createdBy || canAccess('generic', 'read', { ownerId: skill.createdBy }, { userId: actor.userId, role: actor.userRole })) return skill;
+    return { ...skill, manifestMeta: undefined, sourceRepo: undefined, sourcePath: undefined };
 }
 
 export function assertSkillMutationAllowed(createdBy: string | null | undefined, actor: SkillActor): void {

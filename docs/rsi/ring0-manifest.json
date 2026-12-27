@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "9b82bc00dec3d0d83fd0695bfb47d90aee93ffc4ce2a62947c654c06e5c9ba9d",
+  "ring0Hash": "0d08b07bbc5b2f82eae590f9ec5b61f956dcc6a5a7ff8034969ef71b698a95c2",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -29,7 +29,7 @@
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
-      "sha256": "1e988299b2c9de2b88092db3c57966bd35702fadeb5bb23f8d6082e39236431a"
+      "sha256": "a063e0db9f759d9bd1a2946288f9c3985f32c36a8c327389d52d2158268c5aa8"
     },
     "apps/api/src/data/repositories/rsi-expiry-repository.ts": {
       "role": "control",
@@ -277,7 +277,7 @@
     },
     "apps/api/src/evaluation/rsi/controls.ts": {
       "role": "grader",
-      "sha256": "d6432c34e37e066343b8fe7491f08ccf545020777b6892f24c7baa1ee504b4de"
+      "sha256": "0ce1ff9d59a228d2a5a88e94e52fe3c55bee3ee180351b6d8146ed4f2d284cdd"
     },
     "apps/api/src/evaluation/rsi/editor-advantage.ts": {
       "role": "grader",
@@ -385,11 +385,11 @@
     },
     "apps/api/src/evaluation/rsi/preflight-probes.ts": {
       "role": "grader",
-      "sha256": "52161b51f54d2bbfbb99e26b143ff66f70e4c78ba8dc7314dea0bfdd7435d287"
+      "sha256": "d6bb47c7f9aa0db57bce409217e55b1c63ec11a0699c4161f48168fa610685c3"
     },
     "apps/api/src/evaluation/rsi/preflight.ts": {
       "role": "grader",
-      "sha256": "276617a2ad1c78e6f89b47089d2365fb273e25eaff6e467ec0d243e6ae311c5b"
+      "sha256": "a1a0852a47249072d829a1293f78271e0c95c766d7c06c5c88964a760490475e"
     },
     "apps/api/src/evaluation/rsi/preregistration.ts": {
       "role": "grader",
@@ -405,7 +405,7 @@
     },
     "apps/api/src/evaluation/rsi/run-conditions.ts": {
       "role": "grader",
-      "sha256": "3a5793c8b19f1ce3e20eb774b0a735027cbba31a9f19c26c752ca9c4026b5d55"
+      "sha256": "63ca2caca37decda9d1bdde4a8471d47d385ec0488832bf1529b616154251466"
     },
     "apps/api/src/evaluation/rsi/run-rsi-editor.ts": {
       "role": "grader",
@@ -413,7 +413,7 @@
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
-      "sha256": "9f8bbc25d924a672c9db2196b6f6544be4c7af7d459ff35ca04a4ba9408fb437"
+      "sha256": "3d0963ac8bae09798062b39f7f4be4440997f52882ce7363101b9526e5e0d408"
     },
     "apps/api/src/evaluation/rsi/run-rsi-pareto.ts": {
       "role": "grader",
@@ -470,7 +470,7 @@
     },
     "apps/api/src/evaluation/rsi/staged-evaluation.ts": {
       "role": "grader",
-      "sha256": "cd57d34555863647ad539438bfc27a904428ebd6207b7a62afdbf72cb051425d"
+      "sha256": "c3f51f1fc8b8f7fd42e4e6e4e90297dacc064a7ec077cdf2b71745e73933d731"
     },
     "apps/api/src/evaluation/rsi/strict-answer.ts": {
       "role": "grader",
@@ -550,7 +550,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "0c769fa03211281a66ff4e3ea733827a5456a356220eaf704f7da25d78dd739c"
+      "sha256": "75d93897b6b48a0994c1214da3880b504024963ce997c336d6409a431b02bec3"
     }
   },
   "history": [
@@ -953,6 +953,26 @@
       "date": "2026-12-27",
       "reason": "탐색을 다른 모델 서버로 쟀거나 그 기록이 없으면 봉인을 열지 않는다. 봉인 도중에 서버 주소가 바뀐 때 나갈 길을 적는다. 게이트의 규칙과 수치는 그대로",
       "ring0Hash": "9b82bc00dec3d0d83fd0695bfb47d90aee93ffc4ce2a62947c654c06e5c9ba9d"
+    },
+    {
+      "date": "2026-12-27",
+      "reason": "앵커를 처음 열 때 봉인을 잰 모델 서버인지 확인하고, 그 서버로 돌아갈 수 없으면 앵커 전에 끝낼 수 있게 한다(봉인의 결과와 횟수는 그대로). 게이트의 규칙과 수치는 그대로",
+      "ring0Hash": "56034e5b800e7750b99a92a28d9c1ef38130a2ac22d9396a8279cd43241350c5"
+    },
+    {
+      "date": "2026-12-27",
+      "reason": "앵커 서버 확인의 검토 반영: 끝내기를 한 번에 마치고, 앵커 기록을 만들기 전에 잠금을 확인하며, 규약의 글을 사실대로 고침(1.35, 판정 규칙·수치는 그대로)",
+      "ring0Hash": "6270ccdd0c6009c814f04787fc55bfe37ec03a220f1d20cf97b968eb6bbdb1af"
+    },
+    {
+      "date": "2026-12-27",
+      "reason": "앵커를 끝내면 봉인은 건드리지 않는다 — 한 번도 재지 못한 앵커를 다시 열 수 있게 되돌림(규약 1.35)",
+      "ring0Hash": "58d161469a4d5208fc81de4d835c636aee7a7c2315bba18cf9e57ebeb0b109a0"
+    },
+    {
+      "date": "2026-12-27",
+      "reason": "끝내기의 글을 실제 동작에 맞춘다 — 한 번도 재지 못하고 스스로 끝난 앵커는 남은 앵커로 치지 않는다(코드는 그대로, 규약 1.35)",
+      "ring0Hash": "0d08b07bbc5b2f82eae590f9ec5b61f956dcc6a5a7ff8034969ef71b698a95c2"
     }
   ]
 }
