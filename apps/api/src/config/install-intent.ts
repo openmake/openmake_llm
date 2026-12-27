@@ -65,10 +65,24 @@ export const INSTALL_TARGET_PATTERNS: readonly RegExp[] = [
     new RegExp(`${INSTALL_COMPONENT}\\s*を\\s*(?:追加|登録|接続)`, 'i'),
 ];
 
+/**
+ * 읽은 내용을 다른 곳에 적어 달라는 어구 — "제목을 표에 추가해줘", "add the result … to my notes". 설치 동사를 세기 전에 지운다.
+ * 설치를 놓치는 쪽이 더 나쁘므로 좁게 잡는다: 목록·설정·프로젝트·워크스페이스는 설치할 곳일 수 있어 넣지 않고,
+ * 추가할 대상이 구성요소이거나 주소이면(지운 주소 자리에는 빈칸만 남는다) 지우지 않는다.
+ */
+export const INSTALL_ELSEWHERE_RE = new RegExp([
+    String.raw`(?<!(?:${INSTALL_COMPONENT}\s*(?:을|를|도|좀)?|(?:^|\s)(?:을|를|도|좀)|^\s*|\s\s)\s*(?:(?:우리|내|제|팀|회사|회의|업무|구글|노션|엑셀)\s*)*)(?<![가-힣])(?:표|시트|노트|메모|문서|보고서|슬라이드|본문|캘린더|장바구니)에(?:다|도)?\s*(?:추가|등록)\s*(?:좀\s*)?(?:해|하|부탁)`,
+    String.raw`\badd\s+(?:[\w-]+\s+){0,4}?(?:results?|outputs?|titles?|headings?|summary|contents?|text|data|numbers?|prices?|links?|details|findings|answers?|values?)\b(?:(?!${INSTALL_COMPONENT}|\b(?:add|install|import|connect)\b)[^.?!\n]){0,60}?\bto\s+(?:the|my|our|a|an|this)\s+(?:[\w-]+\s+)?(?:tables?|notes?|sheets?|spreadsheets?|docs?|documents?|slides?|reports?|pages?|emails?|calendar|cart)\b(?!\s+${INSTALL_COMPONENT})`,
+].join('|'), 'gi');
+
+/** 설치된 도구를 웹 화면에 붙여 읽는 말 — "connect the MCP to <주소> and get the title". 주소가 MCP 엔드포인트가 아닐 때만 본다 */
+export const INSTALL_CONNECT_TO_PAGE_RE = new RegExp(
+    String.raw`\bconnect\s+(?:(?:the|this|my|a|an)\s+)?(?:[\w-]+\s+){0,2}?${INSTALL_COMPONENT}(?:\s+[\w-]+)?\s+to\s+https?:\/\/\S+\s+(?:and|then)\s+(?:get(?!\s+it\b)|read|fetch|open|extract|grab)\b`, 'i');
+
 /** 원격 MCP 서버를 붙여 달라는 부탁 — 주소가 MCP 엔드포인트 모양이면 종류를 적지 않아도 설치 요청이다 */
 export const INSTALL_CONNECT_VERB_PATTERNS: readonly RegExp[] = [
     /(?:연결|연동|추가|등록)\s*(?:좀\s*)?(?:(?:해|시켜)\s*(?:줘|주세요|주십시오|주실|주시|줄래|달라|봐(?!도|야)|놔|둬|[.!~]*\s*$)|하자|부탁|해서|하고(?!\s*(?:나서|나니|나면|난|있)))/i,
-    /\b(?:connect|add)\b/i,
+    /\b(?:connect|add|register)\b/i,
     /接続|連携|追加|连接|連接|添加|\b(?:verbinden?|hinzufügen)\b/i,
 ];
 
