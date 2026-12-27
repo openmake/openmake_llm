@@ -6,7 +6,6 @@
  *
  * @module addons/skill-runtime/skill-call-names
  */
-import { slugify } from '../../chat/slash-command';
 import type { AgentSkill } from './data/skill-repository';
 
 /** 이름으로 찾은 스킬 — 두 항목은 이름이 겹칠 때만 있다 */
@@ -74,8 +73,9 @@ function inOrder(skills: readonly AgentSkill[], userId?: string): AgentSkill[] {
 /**
  * 이름으로 찾은 스킬 — 부른 순서대로, 같은 것은 한 번만. 이름마다 전체 목록에서 따로 정한다(같은 이름을 두 번 불러도 다른 것까지 열지 않게).
  * 부르는 이름 → 정확한 이름 → 가른 이름(한쪽을 지워 더는 겹치지 않아도 앞 대화의 이름으로 부를 수 있게) → slug 순으로 맞춘다.
+ * @param slugify 채팅의 `/이름` 과 같은 규칙 — Base 의 것이라 이 파일이 가져오지 않고 받는다(add-on 경계)
  */
-export function findByCallName(skills: readonly AgentSkill[], names: readonly string[], userId?: string): FoundSkill[] {
+export function findByCallName(skills: readonly AgentSkill[], names: readonly string[], slugify: (name: string) => string, userId?: string): FoundSkill[] {
     const visible = inOrder(skills.filter((s) => isMine(s, userId) || s.isPublic === true), userId);
     const callNames = skillCallNames(visible, userId);
     const pick = (wanted: string): { skill?: AgentSkill; exact: boolean } => {

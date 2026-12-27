@@ -34,6 +34,7 @@ import type {
     DraftListResult,
 } from './data/skill-repository';
 import { assignmentVisibleSql } from './data/skill-authz';
+import { slugify } from '../../chat/slash-command';
 import { findByCallName, skillCallNames, type FoundSkill } from './skill-call-names';
 import { recordSkillUsage } from './skill-usage-log';
 import { filterByAddonEntitlement } from './skill-entitlement-filter';
@@ -327,7 +328,7 @@ export class SkillManager {
     async findSkillsByNames(names: readonly string[], userId?: string, topK: number = SKILL_AUTO_SELECT_TOP_K): Promise<FoundSkill[]> {
         if (names.length === 0) return [];
         const { skills } = await this.searchCallable(userId);
-        return findByCallName(skills, names.slice(0, Math.max(1, topK)), userId);
+        return findByCallName(skills, names.slice(0, Math.max(1, topK)), slugify, userId);
     }
 
     /**
