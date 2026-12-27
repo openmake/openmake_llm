@@ -15,6 +15,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { types as utilTypes } from 'util';
+import type { Closed } from './closed';
 import { isReadRestricted } from './code-nav';
 import { assertGitPathAllowed, type GitGuard } from './git-trust';
 import { FOLDER_MOVED_ERROR, SECRET_READ_DENIED_PREFIX } from './constants';
@@ -36,12 +37,13 @@ const changedError = (rel: string | undefined): Error => new Error(`확인하는
 const openAt = (real: string, flags: number, rel: string | undefined, mode?: number): Promise<fs.promises.FileHandle> =>
     openReal(real, flags, mode).catch((e: unknown) => { throw codeOf(e) === 'ELOOP' ? changedError(rel) : e; });
 
-/** 연결 폴더(root, 연결할 때 푼 실경로)와 그 안의 실행 폴더(base). */
-export interface FileScope { root: string; base: string }
+/** 연결 폴더(root, 연결할 때 푼 실경로)와 그 안의 실행 폴더(base), 그 안에서도 다루지 않는 자리(closed). */
+export interface FileScope { root: string; base: string; closed: Closed }
 
 /**
  * 스코프 안으로 푼 실경로 — 있는 것은 realpath, 없는 것은 부모의 realpath + 이름(부모도 없으면 `abs` 그대로 — 여는 쪽이 ENOENT 를 낸다).
  * 실행 폴더를 푼 값이 연결할 때의 폴더 안이어야 한다 — 연결 폴더 **자신**을 심링크로 바꿔 놓으면 폴더 밖이 통째로 스코프가 됐다.
+ * 푼 자리가 닫힌 곳이면 거절한다.
  */
 async function realInScope(scope: FileScope, abs: string, rel: string | undefined): Promise<string> {
     const real = await lexists(abs) ? await fsp.realpath(abs)
@@ -49,6 +51,7 @@ async function realInScope(scope: FileScope, abs: string, rel: string | undefine
     const base = await fsp.realpath(scope.base);
     if (base !== scope.root && !base.startsWith(withSep(scope.root))) throw new Error(FOLDER_MOVED_ERROR);
     if (real !== base && !real.startsWith(withSep(base))) throw new Error(`심링크 스코프 탈출 거부: ${rel}`);
+    scope.closed.check(real, rel);
     return real;
 }
 
@@ -150,6 +153,7 @@ export async function mkdirScoped(scope: FileScope, rel: string): Promise<void> 
     const abs = await safeFromAsync(scope.base, rel);
     const { haveReal, missing } = await splitMissing(scope, abs, rel);
     if (missing.length === 0) return;
+    scope.closed.check(path.join(haveReal, ...missing), rel);
     const top = await hold(haveReal, rel);
     if (top) await (await descend(top, missing, rel)).close(); else await fsp.mkdir(abs, { recursive: true });
 }
@@ -160,6 +164,7 @@ export async function writeScoped(scope: FileScope, rel: string | undefined, dat
     await assertGitPathAllowed(guard, abs, rel, false); // exec 프로파일과 같은 git 금지 경로(D-4)
     const { haveReal, missing } = await splitMissing(scope, abs, rel);
     const real = path.join(haveReal, ...missing);
+    scope.closed.check(real, rel);
     if (real !== abs) await assertGitPathAllowed(guard, real, rel, false);
     let file: NewFile | { fh: fs.promises.FileHandle; undo?: undefined; release?: undefined };
     if (missing.length === 0 || (missing.length > 1 && !mkdir)) file = { fh: await openAt(real, fs.constants.O_WRONLY, rel) };
@@ -186,7 +191,10 @@ export async function deleteScoped(scope: FileScope, rel: string | undefined, gu
     const target = path.join(parentReal, name);
     const st = await fsp.lstat(target).catch((e: unknown) => { if (codeOf(e) === 'ENOENT') return null; throw e; });
     if (!st) return;
-    if (guard && target !== abs) await assertGitPathAllowed(guard, target, rel, true);
+    // 링크는 링크만 지우므로 그 이름을, 그 밖의 것은 디스크의 실제 표기를 본다.
+    const real = st.isSymbolicLink() ? target : await fsp.realpath(target);
+    scope.closed.checkDelete(real, rel);
+    for (const p of new Set([target, real])) if (guard && p !== abs) await assertGitPathAllowed(guard, p, rel, true);
     const dir = await hold(parentReal, rel);
     try { await (dir ? dir.remove(name) : removeUnheld(target)); } catch (e) { throw e instanceof HeldPathChangedError ? changedError(rel) : e; } finally { await dir?.close(); }
 }

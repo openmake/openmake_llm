@@ -6,6 +6,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { DownloadRejectedError, placeDownload } from '../browser/download-place';
+import { Closed } from '../closed';
 import { BROWSER_DOWNLOAD_NAME_TRIES } from '../constants';
 import { LocalBrowser, type BrowserRunOptions } from '../browser/local-browser';
 import { BridgeCore } from '../core';
@@ -43,7 +44,7 @@ function staged(content: string): string {
     fs.writeFileSync(p, content);
     return p;
 }
-const place = (name: string, from: string) => placeDownload(root, guard(), name, from);
+const place = (name: string, from: string) => placeDownload(root, guard(), Closed.NONE, name, from);
 const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
 const exists = (p: string) => { try { fs.lstatSync(p); return true; } catch { return false; } };
 

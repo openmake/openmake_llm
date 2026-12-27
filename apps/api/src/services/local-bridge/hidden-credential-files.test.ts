@@ -18,7 +18,7 @@ afterEach(() => jest.restoreAllMocks());
 describe.each(['list', 'tree'] as const)('file_ops %s', (op) => {
     it('뺀 파일이 있으면 목록 뒤에 수를 알린다', async () => {
         expect(await run(op, { entries: ['a.txt', 'b.txt'], skipped: 2 })).toBe(`a.txt\nb.txt\n${getHiddenCredentialFilesNote(2)}`);
-        expect(getHiddenCredentialFilesNote(2)).toContain('자격증명 파일 2개는 표시하지 않음');
+        expect(getHiddenCredentialFilesNote(2)).toContain('자격증명 항목 2개는 표시하지 않음');
     });
 
     it('남은 파일이 없어도 비었다고 하지 않는다', async () => {

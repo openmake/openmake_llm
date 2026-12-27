@@ -19,12 +19,12 @@ test.each([['read', '../out'], ['read', '/etc/hosts'], ['write', 'a/../../out'],
 });
 
 test('목록과 찾기는 자격증명 파일을 건너뛰었다고 알리고 내용을 내지 않는다. 본보기는 목록에 이름만 보인다', async () => {
-    expect((await call('list')).text.split('\n')).toEqual(['(자격증명 파일 1개 건너뜀)', '.env.example', 'node_modules/', 'src/']);
+    expect((await call('list')).text.split('\n')).toEqual(['(자격증명 항목 1개 건너뜀)', '.env.example', 'node_modules/', 'src/']);
     const found = await call('code_nav', { op: 'grep', pattern: 'KEY|x' });
     expect(found.text).toContain('src/a.py:1:x = 1');
     expect(found.text).not.toMatch(/KEY=v|node_modules/);
     expect((await call('code_nav', { op: 'files', path: 'src' })).text).toBe('src/a.py (2줄)\nsrc/b.ts (1줄)');
-    expect((await call('code_nav', { op: 'grep', pattern: 'b', glob: '*.py' })).text).toBe('(자격증명 파일 2개 건너뜀)\n(결과 없음)');
+    expect((await call('code_nav', { op: 'grep', pattern: 'b', glob: '*.py' })).text).toBe('(자격증명 항목 2개 건너뜀)\n(결과 없음)');
     expect(await call('code_nav', { op: 'grep', pattern: '(' })).toMatchObject({ ok: false, text: expect.stringMatching(/^정규식이 올바르지 않습니다: /) });
     expect(await call('code_nav', { op: 'grep', pattern: 'x'.repeat(501) })).toEqual({ ok: false, text: 'pattern 이 너무 깁니다 (500자 이하)' });
     expect((await filesIn(ws)).includes('node_modules/p/i.js')).toBe(false);
