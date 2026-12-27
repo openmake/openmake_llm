@@ -15,6 +15,7 @@ import { getTaskSandboxConfig } from '../../config/task-sandbox';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 import { restoreForkedWorkspace, type ForkOrigin } from './fork-workspace';
 import { writeInternalExcludeCmd } from './git-internal-exclude';
+import { nextAgentTaskStepNumber } from './step-number';
 import { createLogger } from '../../utils/logger';
 
 const logger = createLogger('AgentTaskService');
@@ -114,10 +115,8 @@ export async function captureDiffOnCleanup(runtime: TaskRuntime, taskId: string)
     const diff = await captureWorkspaceDiff(runtime);
     if (!diff) return;
     try {
-        const db = getUnifiedDatabase();
-        if ((await db.getLatestAgentTaskStep(taskId, 'diff'))?.content === diff) return;
-        const latest = await db.getLatestAgentTaskStep(taskId);
-        await persistDiffStep(taskId, diff, latest ? latest.step_number + 1 : 0);
+        if ((await getUnifiedDatabase().getLatestAgentTaskStep(taskId, 'diff'))?.content === diff) return;
+        await persistDiffStep(taskId, diff, await nextAgentTaskStepNumber(taskId));
     } catch (e) {
         logger.warn(`[AgentTask] diff 스텝 번호 조회 실패: ${taskId} — ${e}`);
     }

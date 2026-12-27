@@ -34,6 +34,7 @@ import { dispatchAgentTask, getAgentTaskQueue } from './task-queue';
 import { withOrgApprovalFloor } from './org-approval-floor';
 import { storedApprovalPolicy } from './approval-policy-restore';
 import { storedThinkingLevel } from './thinking-level-restore';
+import { nextAgentTaskStepNumber } from './step-number';
 import { unattendedOriginOf } from '../../config/role-model-fallback';
 import { resolveScheduleRunInputs } from './schedule-run-inputs';
 import { endTaskOutOfRun } from './out-of-run-terminal';
@@ -140,7 +141,7 @@ async function recoverTask(
     if (!claimed) return 'skipped';
 
     const role = await resolveUserRole(db, task.user_id);
-    const steps = await db.getAgentTaskSteps(task.id);
+    const fromStep = await nextAgentTaskStepNumber(task.id);
     // 저장된 정책에 조직 하한(129)을 건다 — 처음부터 다시 시작하는 첫 체크포인트 전 중단·대기열 증발분도 저장값을 쓴다(대기열 작업은
     // 디스패치가 대기열에 넣을 때 요청 정책을 남겼다). 저장값이 없을 때만 실행기 기본값. 종전엔 처음부터면 저장값을 무시했다.
     const approvalPolicy = await withOrgApprovalFloor(String(task.user_id), storedApprovalPolicy(task.approval_policy), task.executor);
@@ -173,7 +174,7 @@ async function recoverTask(
                 resume: {
                     conversation: cp!.conversation as ChatMessage[],
                     fromTurn: (cp!.completedTurn ?? 0) + 1,
-                    fromStep: steps.length,
+                    fromStep,
                     plan: task.plan,
                 },
             } : {}),

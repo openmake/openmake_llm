@@ -22,7 +22,7 @@ jest.mock('../../../data/models/unified-database', () => {
         getUnifiedDatabase: () => ({
             updateAgentTask: (id: string, u: unknown) => repo().updateAgentTask(id, u),
             getAgentTask: (id: string) => repo().getAgentTask(id),
-            getAgentTaskSteps: (id: string) => repo().getAgentTaskSteps(id),
+            getLatestAgentTaskStep: (id: string) => repo().getLatestAgentTaskStep(id),
             getUserById: async () => ({ role: 'user' }),
         }),
     };

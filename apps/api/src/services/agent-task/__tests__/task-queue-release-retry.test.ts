@@ -5,7 +5,7 @@
 const getAgentTask = jest.fn();
 const updateAgentTask = jest.fn(async (..._a: unknown[]) => undefined);
 jest.mock('../../../data/models/unified-database', () => ({
-    getUnifiedDatabase: () => ({ getAgentTask, getAgentTaskSteps: async () => [], updateAgentTask: (...a: unknown[]) => updateAgentTask(...a) }),
+    getUnifiedDatabase: () => ({ getAgentTask, getLatestAgentTaskStep: async () => null, updateAgentTask: (...a: unknown[]) => updateAgentTask(...a) }),
     getPool: () => ({}),
 }));
 const claimParkedTask = jest.fn(async (..._a: unknown[]) => true);

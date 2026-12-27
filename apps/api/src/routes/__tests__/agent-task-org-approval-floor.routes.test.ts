@@ -9,7 +9,7 @@
 const getAgentTask = jest.fn();
 const createAgentTask = jest.fn(async () => true);
 jest.mock('../../data/models/unified-database', () => ({
-    getUnifiedDatabase: () => ({ getAgentTask, updateAgentTask: jest.fn(async () => undefined), getAgentTaskSteps: jest.fn(async () => []), createAgentTask }),
+    getUnifiedDatabase: () => ({ getAgentTask, updateAgentTask: jest.fn(async () => undefined), getLatestAgentTaskStep: jest.fn(async () => null), createAgentTask }),
     getPool: () => ({}),
 }));
 jest.mock('../../data/repositories/agent-task-run-repository', () => ({

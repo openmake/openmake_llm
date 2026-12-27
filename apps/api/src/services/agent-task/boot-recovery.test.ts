@@ -6,7 +6,7 @@
  * queued 는 시작한 적이 없으므로 checkpoint 없이 처음부터 다시 디스패치되어야 한다.
  */
 const updateAgentTask = jest.fn(async () => undefined);
-const getAgentTaskSteps = jest.fn(async () => []);
+const getLatestAgentTaskStep = jest.fn(async () => null);
 const getUserById = jest.fn(async () => ({ role: 'user' }));
 const claim = jest.fn(async () => true);
 const interrupted: unknown[] = [];
@@ -19,7 +19,7 @@ const failRecoveryLimit = jest.fn(async (_id: string, _prev: string, _owner?: st
 const hasExecutionTrace = jest.fn(async (_id: string) => true);
 
 jest.mock('../../data/models/unified-database', () => ({
-    getUnifiedDatabase: () => ({ updateAgentTask, getAgentTaskSteps, getUserById }),
+    getUnifiedDatabase: () => ({ updateAgentTask, getLatestAgentTaskStep, getUserById }),
     getPool: () => ({}),
 }));
 jest.mock('../../data/repositories/agent-task-repository', () => ({
