@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "1d7930f9778ef620d9b26cc63a81d807becd9264e73059ad24d0fff88fd80d9b",
+  "ring0Hash": "9b82bc00dec3d0d83fd0695bfb47d90aee93ffc4ce2a62947c654c06e5c9ba9d",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -345,7 +345,7 @@
     },
     "apps/api/src/evaluation/rsi/opening-conditions.ts": {
       "role": "grader",
-      "sha256": "a1e33f151efb5c433c80f3a82ba2504a5f701dab652cce48d4a7803b448a32ef"
+      "sha256": "050b7002ffac2ba85a034b233ab46bd062fe97cc50035b30d202ecf4ff9f4b83"
     },
     "apps/api/src/evaluation/rsi/outcome-filter.ts": {
       "role": "grader",
@@ -389,7 +389,7 @@
     },
     "apps/api/src/evaluation/rsi/preflight.ts": {
       "role": "grader",
-      "sha256": "1aa5be699c89c41d2d7dbeee2ff1a223eeaaa200b8fc70a6e6d57c0e377e5802"
+      "sha256": "276617a2ad1c78e6f89b47089d2365fb273e25eaff6e467ec0d243e6ae311c5b"
     },
     "apps/api/src/evaluation/rsi/preregistration.ts": {
       "role": "grader",
@@ -405,7 +405,7 @@
     },
     "apps/api/src/evaluation/rsi/run-conditions.ts": {
       "role": "grader",
-      "sha256": "3ea5b716b78c28b11eec908541791e57d94172b052392ca8081301c698a4cf7c"
+      "sha256": "3a5793c8b19f1ce3e20eb774b0a735027cbba31a9f19c26c752ca9c4026b5d55"
     },
     "apps/api/src/evaluation/rsi/run-rsi-editor.ts": {
       "role": "grader",
@@ -470,7 +470,7 @@
     },
     "apps/api/src/evaluation/rsi/staged-evaluation.ts": {
       "role": "grader",
-      "sha256": "5f1fc97844b8364e1902bee465526e87f39bf194d6cd7ccac0d93af722cd1ac8"
+      "sha256": "cd57d34555863647ad539438bfc27a904428ebd6207b7a62afdbf72cb051425d"
     },
     "apps/api/src/evaluation/rsi/strict-answer.ts": {
       "role": "grader",
@@ -550,7 +550,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "d578e6d1a4c26b3011549c33ac9604680fde252360fbf825a9e02a096cd5341a"
+      "sha256": "0c769fa03211281a66ff4e3ea733827a5456a356220eaf704f7da25d78dd739c"
     }
   },
   "history": [
@@ -948,6 +948,11 @@
       "date": "2026-12-27",
       "reason": "관리자 화면에 저장된 모델 서버 설정이 평가의 것과 다르거나 견줄 수 없으면 봉인·재평가를 열기 전에 막는다(탐색은 전처럼 알리기만). 게이트의 규칙과 수치는 그대로",
       "ring0Hash": "1d7930f9778ef620d9b26cc63a81d807becd9264e73059ad24d0fff88fd80d9b"
+    },
+    {
+      "date": "2026-12-27",
+      "reason": "탐색을 다른 모델 서버로 쟀거나 그 기록이 없으면 봉인을 열지 않는다. 봉인 도중에 서버 주소가 바뀐 때 나갈 길을 적는다. 게이트의 규칙과 수치는 그대로",
+      "ring0Hash": "9b82bc00dec3d0d83fd0695bfb47d90aee93ffc4ce2a62947c654c06e5c9ba9d"
     }
   ]
 }

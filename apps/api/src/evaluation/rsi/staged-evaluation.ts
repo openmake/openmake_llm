@@ -25,7 +25,7 @@ import { derivedSeed, EvaluationPausedError, runPairedEvaluation, TokenBudget, t
 import { loadPilotCases } from './pilot-cases';
 import { pilotRefusalReason, pilotStopReason, stopReason } from './pilot-stop';
 import { isSamePlan } from './plan-identity';
-import { sealedConditionsRefusal } from './run-conditions';
+import { modelServerRefusal, sealedConditionsRefusal } from './run-conditions';
 import { HOLDOUT_EVALUATOR, openHoldoutCases, type HoldoutLedgerWriter } from './sealed-cases';
 import { RSI_MAX_SEALED_OPENINGS, RSI_OUTAGE_PAIRS, RSI_OUTAGE_STRIKES, RSI_RERUN_REASON_MIN_CHARS, RSI_STATUS_REASON_MAX_CHARS } from './settings';
 import { loadSplitManifest } from './split-manifest';
@@ -315,6 +315,8 @@ export interface HoldoutState {
     openingRefusal: string | null;
     /** 봉인을 열 조건마다 맞는지와 잰 값 — 봉인을 이미 시작했으면 다시 묻지 않는다(null) */
     conditions: OpeningCondition[] | null;
+    /** 탐색을 잰 모델 서버가 지금의 것과 다르거나 견줄 수 없는 이유 — 탐색이 없거나 봉인을 이미 시작했으면 묻지 않는다 */
+    modelServerRefusal: string | null;
     sealedBefore?: RsiEvaluationRow;
     /** 이어 돌릴 끊긴 봉인·앵커 */
     unfinished?: RsiEvaluationRow;
@@ -372,7 +374,9 @@ export async function inspectHoldout(candidate: RsiCandidate, plan: EvaluationPl
     const needed = pilot ? estimateHoldoutTokens(pilot.caseResults, plan, candidate, sealedBefore ? ['anchor'] : HOLDOUT_SPLITS) : null;
     const of = budget.limit < plan.budgetTokens ? `모델군 전체 예산 ${plan.groupBudgetTokens} 가운데 남은 ${budget.remaining} 토큰` : `남은 예산 ${budget.remaining} 토큰`;
     return {
-        pilot, pilotRefusal, conditions, sealedBefore, unfinished, sealedOpenings, budget, needed, rerun: !unfinished && sameContent.some((o) => o.status === 'invalid'),
+        pilot, pilotRefusal, conditions, sealedBefore, unfinished, sealedOpenings, budget, needed,
+        modelServerRefusal: pilot && !sealedBefore ? modelServerRefusal(pilot.conditions, deps.conditions) : null,
+        rerun: !unfinished && sameContent.some((o) => o.status === 'invalid'),
         openingRefusal: unfinished && cannotResume
             ? `이 후보는 봉인 평가를 이미 거쳤다 — 끊긴 ${unfinished.split} 평가(실행 ${unfinished.runId})가 있지만 이을 수 없다: ${cannotResume}. 시작할 때의 조건으로 같은 명령을 돌려야 이어진다. 돌아갈 수 없으면 --stage abandon 으로 끝낸다`
             : alreadyDone ? '이 후보(또는 띄어쓰기·문장부호·범위만 다른 같은 글)는 봉인 평가를 이미 거쳤다(끝내지 못했어도 후보를 한 번이라도 돌렸으면 거친 것이다) — 고친 후보는 새 후보로 탐색부터 다시 한다'
@@ -386,7 +390,7 @@ export async function inspectHoldout(candidate: RsiCandidate, plan: EvaluationPl
 
 /**
  * 봉인 → 앵커 평가. 같은 계획으로 탐색을 통과한 기록이 있어야 하고(예산만 올려 다시 등록한 계획은 같은 계획으로 본다), 봉인을 열 조건(opening-conditions)이
- * 하나라도 어긋나면 봉인을 읽지 않고 멈춘다. 봉인을 이미 거친 후보는 받지 않는다. 모델군을 등록한 계획은 모델마다 한 번씩 연다. 남은 예산으로 끝내지 못할 것 같으면 열지 않는다 — 도중에 멈추면 판정 없이 봉인만 본 셈이 된다.
+ * 하나라도 어긋나거나 탐색을 다른 모델 서버로 쟀으면 봉인을 읽지 않고 멈춘다. 봉인을 이미 거친 후보는 받지 않는다. 모델군을 등록한 계획은 모델마다 한 번씩 연다. 남은 예산으로 끝내지 못할 것 같으면 열지 않는다 — 도중에 멈추면 판정 없이 봉인만 본 셈이 된다.
  * 봉인을 마친 뒤 앵커만 못 쟀으면 앵커부터 잇는다.
  *
  * 한 짝이라도 재고 끝난 평가는 왜 끝났든(invalid 포함) 결과를 본 것이다 — 도중의 결과는 기록에서 읽을 수 있어, 다시 열면 좋은 쪽을 고르는 것이 된다.
@@ -420,7 +424,7 @@ async function holdoutUnderLock(candidate: RsiCandidate, plan: EvaluationPlan, d
     const protocolHash = planHash(plan);
     const { pilot, sealedBefore, unfinished, budget, needed, rerun, ...state } = await inspectHoldout(candidate, plan, deps);
     // 조건에는 탐색을 통과했는지가 들어 있다. 봉인을 이미 시작했으면 조건은 묻지 않고 탐색 기록만 본다
-    const refusal = openingConditionsRefusal(state.conditions ?? []) ?? state.pilotRefusal ?? state.openingRefusal;
+    const refusal = openingConditionsRefusal(state.conditions ?? []) ?? state.pilotRefusal ?? state.modelServerRefusal ?? state.openingRefusal;
     if (!pilot || needed === null || refusal) throw new Error(refusal ?? '탐색 기록이 없다');
     const reason = opts.rerunReason?.trim() ?? '';
     if (rerun && reason.length < RSI_RERUN_REASON_MIN_CHARS) throw new Error(HOLDOUT_REASON_NEEDED);

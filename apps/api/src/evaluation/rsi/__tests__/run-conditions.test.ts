@@ -5,7 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { envFilePath } from '../../../config/env-file';
 import type { RsiRunConditions } from '../../../data/repositories/rsi-evaluation-repository';
-import { changedConditions, envFingerprint, readRunConditions, sealedConditionsRefusal } from '../run-conditions';
+import { changedConditions, envFingerprint, modelServerRefusal, readRunConditions, sealedConditionsRefusal } from '../run-conditions';
 
 const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'rsi-conditions-'));
 const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'rsi-no-git-'));
@@ -154,6 +154,36 @@ test('비밀번호가 든 주소도 비밀로 본다', () => {
     const names = new Set(['DATABASE_URL', 'LLM_BASE_URL']);
     const print = (database: string) => envFingerprint({ DATABASE_URL: database, LLM_BASE_URL: 'http://localhost:4000' } as unknown as NodeJS.ProcessEnv, {}, names);
     expect(print('postgresql://user:one@localhost/db')).toEqual({ DATABASE_URL: 'secret', LLM_BASE_URL: expect.stringMatching(/^[0-9a-f]{16}$/) });
+});
+
+describe('탐색을 잰 모델 서버와 지금의 모델 서버', () => {
+    const at = (env: Record<string, string>, over: Partial<RsiRunConditions> = {}): RsiRunConditions => ({
+        commit: 'c1', localChanges: null, hiddenFiles: [], timeoutMs: 1, maxTokensPerCase: 2,
+        env: envFingerprint(env as unknown as NodeJS.ProcessEnv, {}, new Set(['LLM_BASE_URL', 'LLM_API_KEY', 'OMK_LONG_TIMEOUT_MS'])), ...over,
+    });
+    const A = 'http://model-a.example:4000', B = 'http://model-b.example:4000';
+
+    test('주소가 같으면 막지 않는다. API 키·커밋·다른 환경 변수가 바뀐 것은 여기서 보지 않는다', () => {
+        expect(modelServerRefusal(at({ LLM_BASE_URL: A, LLM_API_KEY: 'key-one' }), at({ LLM_BASE_URL: A, LLM_API_KEY: 'key-two', OMK_LONG_TIMEOUT_MS: '9' }, { commit: 'c2', timeoutMs: 5 }))).toBeNull();
+        expect(modelServerRefusal(at({ LLM_BASE_URL: A }), at({ LLM_BASE_URL: A, LLM_API_KEY: 'key-new' }))).toBeNull();
+        // 둘 다 적지 않았으면 둘 다 기본 주소다
+        expect(modelServerRefusal(at({}), at({}))).toBeNull();
+    });
+
+    test.each<[string, RsiRunConditions | undefined, RsiRunConditions, RegExp]>([
+        ['주소가 다르다', at({ LLM_BASE_URL: A }), at({ LLM_BASE_URL: B }), /LLM_BASE_URL.*다르다.*탐색부터 다시 잰다/],
+        ['탐색 때는 기본 주소였다', at({}), at({ LLM_BASE_URL: B }), /다르다/],
+        ['지금은 기본 주소다', at({ LLM_BASE_URL: A }), at({}), /다르다/],
+        ['탐색에 실행 조건이 없다', undefined, at({ LLM_BASE_URL: A }), /기록에 없다/],
+        ['탐색의 실행 조건을 읽을 수 없다', { env: null } as unknown as RsiRunConditions, at({ LLM_BASE_URL: A }), /기록에 없다/],
+        ['탐색 때 환경을 읽지 못했다', at({}, { commit: null }), at({}), /기록에 없다/],
+        ['지금 환경을 읽지 못했다', at({}), at({}, { commit: null }), /지금.*알 수 없/],
+        ['주소에 비밀번호가 있어 값의 해시가 없다', at({ LLM_BASE_URL: 'http://user:one@model-a.example' }), at({ LLM_BASE_URL: 'http://user:one@model-b.example' }), /비밀번호.*견줄 수 없다/],
+    ])('%s — 막고, 값은 적지 않는다', (_, pilot, now, reason) => {
+        const text = modelServerRefusal(pilot, now);
+        expect(text).toMatch(reason);
+        expect(text).not.toMatch(/example|user:|[0-9a-f]{16}/);
+    });
 });
 
 test('git 을 읽지 못하면 커밋을 모르는 것이다 — 둘 다 몰라도 같다고 하지 않고, 봉인을 막는다', async () => {
