@@ -17,6 +17,7 @@ import { downloadTaskOf, popupTaskOf } from '../browser/downloads';
 import { browserPolicyBlockOf, uploadRejectedPolicyBlock, userControlPolicyBlock } from '../browser/policy-block';
 import { resolveUploadFiles } from '../browser/upload-files';
 import { DownloadRejectedError, placeDownload } from '../browser/download-place';
+import { Closed } from '../closed';
 import type { Tab } from '../browser/local-browser-defs';
 import {
     DIR, GROUPS, KNOWN_BROWSER_SUITES, applySetup, canonical, divergenceKeys, fill, fillDeep, inOrder, load, makeTmp, shape, shapeSetup, walk,
@@ -227,7 +228,7 @@ describe('browser-download-place', () => {
             // jest 는 테스트를 vm 영역에서 돌려 Node fs 오류가 그 영역의 `Error` 가 아니다 — placeDownload 의 `e instanceof Error ? … : String(e)`
             // 가 `Error: ` 를 붙인다. 운영 Node(헬퍼)에서는 붙지 않고 fixture 는 그 값이다(생성 스크립트가 jest 밖 Node 로 채웠다).
             const realm = (m: string): string => m.replace(/^Error: (E[A-Z]+: )/, '$1');
-            const got = await placeDownload(root, { root, dirs: [] }, c.input.name, staged).then((savedAs) => ({ savedAs }),
+            const got = await placeDownload(root, { root, dirs: [] }, Closed.NONE, c.input.name, staged).then((savedAs) => ({ savedAs }),
                 (e: Error) => (e instanceof DownloadRejectedError ? { rejected: realm(e.message) } : { failed: e.message }));
             expect(got).toEqual(fillDeep(c.expect, tmp));
             expect(walk(tmp)).toEqual(c.after);

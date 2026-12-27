@@ -7,6 +7,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import { Closed } from '../closed';
 import { safeFromAsync } from '../scope';
 import { BROWSER_UPLOAD_MAX_FILE_BYTES, BROWSER_UPLOAD_MAX_FILES } from '../constants';
 
@@ -19,7 +20,7 @@ function isHiddenPath(segments: readonly string[]): boolean {
     return segments.some((s) => s.startsWith('.'));
 }
 
-async function resolveOne(baseReal: string, rel: unknown): Promise<string> {
+async function resolveOne(baseReal: string, rel: unknown, closed: Closed): Promise<string> {
     if (typeof rel !== 'string' || rel.trim() === '') throw new Error('업로드할 파일 이름이 비어 있습니다');
     if (path.isAbsolute(rel) || path.win32.isAbsolute(rel) || DRIVE_RE.test(rel)) throw new Error(`폴더 기준 상대 경로만 올릴 수 있습니다: ${rel}`);
     const segments = rel.split(SEGMENT_SPLIT_RE).filter((s) => s !== '' && s !== '.');
@@ -30,6 +31,7 @@ async function resolveOne(baseReal: string, rel: unknown): Promise<string> {
     const inside = path.relative(baseReal, real);
     if (inside === '' || inside.startsWith('..') || path.isAbsolute(inside)) throw new Error(`폴더 밖 파일은 올릴 수 없습니다: ${rel}`);
     if (isHiddenPath(inside.split(SEGMENT_SPLIT_RE))) throw new Error(`숨김 파일은 올릴 수 없습니다: ${rel}`);
+    closed.check(real, rel);
     const st = await fs.promises.stat(real);
     if (!st.isFile()) throw new Error(`파일이 아닙니다: ${rel}`);
     if (st.size > BROWSER_UPLOAD_MAX_FILE_BYTES) throw new Error(`파일이 너무 큽니다(${st.size}b > ${BROWSER_UPLOAD_MAX_FILE_BYTES}b): ${rel}`);
@@ -37,11 +39,11 @@ async function resolveOne(baseReal: string, rel: unknown): Promise<string> {
 }
 
 /** 연결 폴더(baseAbs) 기준 상대 경로 목록 → 검사를 통과한 실제 경로 목록. 하나라도 걸리면 사유를 담아 던진다. */
-export async function resolveUploadFiles(baseAbs: string, files: unknown): Promise<string[]> {
+export async function resolveUploadFiles(baseAbs: string, files: unknown, closed = Closed.NONE): Promise<string[]> {
     if (!Array.isArray(files) || files.length === 0) throw new Error('uploadFile 액션에는 files(폴더 기준 상대 경로 배열)가 필요합니다');
     if (files.length > BROWSER_UPLOAD_MAX_FILES) throw new Error(`한 번에 올릴 수 있는 파일은 ${BROWSER_UPLOAD_MAX_FILES}개까지입니다(${files.length}개)`);
     const baseReal = await fs.promises.realpath(baseAbs);
     const out: string[] = [];
-    for (const rel of files) out.push(await resolveOne(baseReal, rel));
+    for (const rel of files) out.push(await resolveOne(baseReal, rel, closed));
     return out;
 }

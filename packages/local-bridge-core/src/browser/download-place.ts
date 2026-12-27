@@ -10,6 +10,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import type { Closed } from '../closed';
 import { BROWSER_DOWNLOAD_FALLBACK_NAME, BROWSER_DOWNLOAD_NAME_TRIES } from '../constants';
 import { assertGitPathAllowed, type GitGuard } from '../git-trust';
 import { safeFromAsync } from '../scope';
@@ -91,18 +92,20 @@ async function moveExclusive(staged: string, dest: string, id: StagedId): Promis
  * 대기 파일을 연결 폴더(base)로 옮기고 저장된 이름(base 기준)을 돌려준다. 가드 거절은 DownloadRejectedError,
  * 그 밖의 실패는 원래 오류로 던진다. 어느 쪽이든 대기 파일은 지운다.
  */
-export async function placeDownload(base: string, guard: GitGuard, suggested: string, staged: string): Promise<string> {
+export async function placeDownload(base: string, guard: GitGuard, closed: Closed, suggested: string, staged: string): Promise<string> {
     const name = downloadName(suggested);
     try {
         const st = await fsp.lstat(staged, { bigint: true });
         if (!st.isFile() || st.nlink !== 1n) throw new Error(NOT_PLAIN);
         const id = { dev: st.dev, ino: st.ino };
+        const real = await fsp.realpath(base);
         for (let n = 0; n < BROWSER_DOWNLOAD_NAME_TRIES; n++) {
             const rel = candidate(name, n);
             let abs: string;
             try {
                 abs = await safeFromAsync(base, rel);
                 await assertGitPathAllowed(guard, abs, rel, false);
+                closed.check(path.join(real, rel), rel);
             } catch (e) {
                 throw new DownloadRejectedError(e instanceof Error ? e.message : String(e));
             }
