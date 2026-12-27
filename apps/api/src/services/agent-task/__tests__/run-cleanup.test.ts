@@ -24,7 +24,7 @@ beforeEach(() => jest.clearAllMocks());
 describe('cleanupTaskRun', () => {
     it('주차는 승인 pending 을 남기고(자동승인만 해제) workspace 를 보존한다', async () => {
         const rt = runtime();
-        await cleanupTaskRun({ taskId: 't1', userId: 'u1', progress: 0, currentTurn: 0, taskRuntime: rt as unknown as TaskRuntime, status: 'paused', parked: true, stepNumber: 5 });
+        await cleanupTaskRun({ taskId: 't1', userId: 'u1', progress: 0, currentTurn: 0, taskRuntime: rt as unknown as TaskRuntime, status: 'paused', parked: true });
         expect(clearAutoApprove).toHaveBeenCalledWith('t1');
         expect(closeTask).not.toHaveBeenCalled();
         expect(captureDiffOnCleanup).not.toHaveBeenCalled();
@@ -35,7 +35,7 @@ describe('cleanupTaskRun', () => {
 
     it('이어가기(188)로 끝남(keepWorkspace)은 주차와 같이 workspace 를 보존한다 — 후속이 복원해 간다', async () => {
         const rt = runtime();
-        await cleanupTaskRun({ taskId: 't1', userId: 'u1', progress: 0, currentTurn: 0, taskRuntime: rt as unknown as TaskRuntime, status: 'completed', parked: false, stepNumber: 5, keepWorkspace: true });
+        await cleanupTaskRun({ taskId: 't1', userId: 'u1', progress: 0, currentTurn: 0, taskRuntime: rt as unknown as TaskRuntime, status: 'completed', parked: false, keepWorkspace: true });
         expect(clearAutoApprove).toHaveBeenCalledWith('t1');
         expect(closeTask).not.toHaveBeenCalled();
         expect(captureDiffOnCleanup).not.toHaveBeenCalled();
@@ -45,31 +45,31 @@ describe('cleanupTaskRun', () => {
 
     it('서버 종료로 끊긴 실행은 브라우저를 남긴다 — 부팅 복구가 이어 쓴다', async () => {
         const rt = runtime();
-        await cleanupTaskRun({ taskId: 't1', userId: 'u1', progress: 0, currentTurn: 0, taskRuntime: rt as unknown as TaskRuntime, status: 'running', parked: false, interrupted: true, stepNumber: 5 });
+        await cleanupTaskRun({ taskId: 't1', userId: 'u1', progress: 0, currentTurn: 0, taskRuntime: rt as unknown as TaskRuntime, status: 'running', parked: false, interrupted: true });
         expect(rt.cleanup).toHaveBeenCalledWith(false, { handover: false, stopBrowser: false });
-        await cleanupTaskRun({ taskId: 't1', userId: 'u1', progress: 0, currentTurn: 0, taskRuntime: null, status: 'running', parked: false, interrupted: true, stepNumber: 5 });
+        await cleanupTaskRun({ taskId: 't1', userId: 'u1', progress: 0, currentTurn: 0, taskRuntime: null, status: 'running', parked: false, interrupted: true });
         expect(stopTaskBrowser).not.toHaveBeenCalled();
     });
 
     it('실패도 승인 정리·diff 캡처 후 workspace 를 보존해 산출물을 회수할 수 있다', async () => {
         const failed = runtime();
-        await cleanupTaskRun({ taskId: 't1', userId: 'u1', progress: 0, currentTurn: 0, taskRuntime: failed as unknown as TaskRuntime, status: 'failed', parked: false, stepNumber: 5 });
+        await cleanupTaskRun({ taskId: 't1', userId: 'u1', progress: 0, currentTurn: 0, taskRuntime: failed as unknown as TaskRuntime, status: 'failed', parked: false });
         expect(closeTask).toHaveBeenCalledWith('t1');
-        expect(captureDiffOnCleanup).toHaveBeenCalledWith(failed, 't1', 5);
+        expect(captureDiffOnCleanup).toHaveBeenCalledWith(failed, 't1');
         expect(failed.cleanup).toHaveBeenCalledWith(false, { handover: false, stopBrowser: true });
         const done = runtime();
-        await cleanupTaskRun({ taskId: 't2', userId: 'u1', progress: 0, currentTurn: 0, taskRuntime: done as unknown as TaskRuntime, status: 'completed', parked: false, stepNumber: 1 });
+        await cleanupTaskRun({ taskId: 't2', userId: 'u1', progress: 0, currentTurn: 0, taskRuntime: done as unknown as TaskRuntime, status: 'completed', parked: false });
         expect(done.cleanup).toHaveBeenCalledWith(false, { handover: false, stopBrowser: true });
     });
 
     it('취소된 작업은 기존처럼 workspace 를 삭제한다', async () => {
         const rt = runtime();
-        await cleanupTaskRun({ taskId: 'cancelled', userId: 'u1', progress: 0, currentTurn: 0, taskRuntime: rt as unknown as TaskRuntime, status: 'cancelled', parked: false, stepNumber: 0 });
+        await cleanupTaskRun({ taskId: 'cancelled', userId: 'u1', progress: 0, currentTurn: 0, taskRuntime: rt as unknown as TaskRuntime, status: 'cancelled', parked: false });
         expect(rt.cleanup).toHaveBeenCalledWith(true, { handover: false, stopBrowser: true });
     });
 
     it('런타임이 없으면 승인·steering 과 남아 있을 수 있는 브라우저를 정리한다', async () => {
-        await cleanupTaskRun({ taskId: 't1', userId: 'u1', progress: 0, currentTurn: 0, taskRuntime: null, status: 'failed', parked: false, stepNumber: 0 });
+        await cleanupTaskRun({ taskId: 't1', userId: 'u1', progress: 0, currentTurn: 0, taskRuntime: null, status: 'failed', parked: false });
         expect(closeTask).toHaveBeenCalled();
         expect(captureDiffOnCleanup).not.toHaveBeenCalled();
         // 주차됐다 재개하며 샌드박스를 만들지 못하고 끝난 작업에도 브라우저는 떠 있을 수 있다
@@ -80,7 +80,7 @@ describe('cleanupTaskRun', () => {
 describe('cleanupTaskRun — worktree 격리 정리 결과(200)', () => {
     const kept = { state: 'worktree', branch: 'omk-task/abcd1234', worktreeRel: '.openmake/worktrees/t1', outcome: 'kept' };
     const rtWith = (isolation: unknown) => ({ cleanup: jest.fn(async () => undefined), isolation });
-    const base = { taskId: 't1', userId: 'u1', parked: false, stepNumber: 3, progress: 100, currentTurn: 3 };
+    const base = { taskId: 't1', userId: 'u1', parked: false, progress: 100, currentTurn: 3 };
 
     it('종료 상태면 정리 뒤 결과를 기록한다(주차 여부 함께 넘김)', async () => {
         const rt = rtWith(kept);

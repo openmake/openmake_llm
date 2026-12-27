@@ -32,7 +32,6 @@ export async function cleanupTaskRun(opts: {
     status: string;
     /** 질문 응답 대기로 주차됐는가 */
     parked: boolean;
-    stepNumber: number;
     /** 종료 시점의 진행률·턴 — 격리 정리 결과 이벤트(200)가 상태를 그대로 싣는다 */
     progress: number;
     currentTurn: number;
@@ -41,7 +40,7 @@ export async function cleanupTaskRun(opts: {
     /** 이어가기(188)로 끝남 — 후속 작업이 작업 공간을 복원해 가므로 보존 */
     keepWorkspace?: boolean;
 }): Promise<void> {
-    const { taskId, taskRuntime, stepNumber } = opts;
+    const { taskId, taskRuntime } = opts;
     const parked = opts.parked || !!opts.interrupted || !!opts.keepWorkspace;
     if (parked) getApprovalRegistry().clearAutoApprove(taskId);
     else await getApprovalRegistry().closeTask(taskId);
@@ -55,7 +54,7 @@ export async function cleanupTaskRun(opts: {
         return;
     }
     const keepWorkspace = opts.status === 'completed' || opts.status === 'failed' || parked;
-    if (opts.status !== 'completed' && !parked) await captureDiffOnCleanup(taskRuntime, taskId, stepNumber).catch(() => { /* fail-open */ });
+    if (opts.status !== 'completed' && !parked) await captureDiffOnCleanup(taskRuntime, taskId).catch(() => { /* fail-open */ });
     await taskRuntime.cleanup(!keepWorkspace, { handover: !!opts.keepWorkspace, stopBrowser }).catch((e) => logger.warn(`[AgentTask] 샌드박스 정리 실패: ${taskId} — ${e}`));
     await recordIsolationOutcome({
         taskId, userId: opts.userId, status: opts.status, progress: opts.progress, currentTurn: opts.currentTurn,
