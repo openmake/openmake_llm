@@ -23,7 +23,10 @@ interface OtherLanguage {
   points: RegExp;
   /** 앞뒤의 말이 부탁을 거두거나, 다른 것을 달라거나, 남의 말이라고 한다 */
   withdraws: RegExp;
-  /** withdraws 에 걸려도 파일의 조건인 말("읽지 못한 곳이 있으면 알려 줘") */
+  /**
+   * withdraws 에 걸려도 파일의 조건인 말("읽지 못한 곳이 있으면 알려 줘"). 파일에 넣을 것·쓸 곳·"될까요?"·붙인 자료의 이름은 거두는 말과 낱말이
+   * 겹치므로(요약·고객·나중에) **문장 전체**가 그 모양일 때만 받는다(*_NOTES) — 낱말만 보면 "고객이 보낸 글"·"요약이 낫겠다" 까지 넘어간다.
+   */
   condition: RegExp;
 }
 
@@ -66,6 +69,14 @@ const ZH_FORMAT = `(?:(?:电子表格|電子表格|試算表|${ascii("excel|word
 const ZH_COUNT = "(?:(?:(?:一|1)?\\s?[个個份张張]|新的|标准|標準|(?:能|可以?|方便|标准|標準)[\\u4e00-\\u9fff]{0,4}的)\\s?){0,2}";
 const ZH_TAIL = "\\s*(?:出来|出來)?\\s*(?:给我|給我|发给我|發給我|吧|呗|就行|就好|即可|好吗|好嗎|可以吗|可以嗎|行吗|行嗎|吗|嗎|呢)?\\s*(?:$|[，,。.！!？?；;：:(（~～])";
 const ZH_ASK = "^(?=.*(?:请|請|帮|幫|麻烦|麻煩|给我|給我|劳烦|勞煩|辛苦|拜托|拜託|我(?:想|要|需要)|需要|(?:能|可)(?:不能|否|不可以|以)|(?:^|[，,。\\s])(?:把|将|將|用|根据|根據|按照?|照着|依照)))";
+const ZH_PERSON = "(?:老板|老闆|老师|老師|客户|客戶|同事|经理|經理|领导|主管)";
+const ZH_NOTES = [
+  "(?:请|請|并|並|再)?在?(?:最后|最後|末尾|结尾|結尾|开头|開頭|文末)(?:请|請|再|也)?(?:加上?|附上?|添加|写上?|寫上?)(?:(?:一|1)?[个個份段])?(?:简短的?|簡短的?)?(?:总结|總結)",
+  `${ZH_PERSON}(?:今天|明天|后天|後天|下午|下周|下週)?(?:要用|要看|急用|急需)`,
+  `(?:[这這]?是|要)?(?:给|給)${ZH_PERSON}(?:看|用)的?`,
+  "(?:可以|行|好)(?:吗|嗎)",
+  "[这這]是(?:我们?|我們|公司)?的?(?:客户|客戶|同事)的?(?:名单|名單|列表|清单|清單|资料表?|資料表?|通讯录|通訊錄)",
+].join("|");
 const CHINESE: OtherLanguage = {
   orders: [
     new RegExp(`${ZH_ASK}.*?(?:做|整理|转|轉|转换|轉換|转化|改|生成|制作|製作|导出|導出|匯出|输出|輸出|保存|存|另存|汇总|彙整|彙總|合并|合併|排版?|录入|錄入|录|抄|填|放|写|寫|弄|变|變|搞|打|誊|謄|登记|登記)\\s*(?:成|为|為|到|进|進)\\s*${ZH_COUNT}${ZH_FORMAT}(?:里|裡|中)?${ZH_TAIL}`, "iu"),
@@ -77,7 +88,7 @@ const CHINESE: OtherLanguage = {
   notOrder: /怎么|怎麼|如何|怎样|怎樣|方法|步骤|步驟|教我|教程|为什么|為什麼|为何|為何|代码|代碼|程式|脚本|腳本|函数|函數|宏|巨集|程序|接口|按钮|按鈕|用户|用戶|的时候|的時候|报错|報錯|乱码|亂碼|这句|這句|是不是|不要做|别做|系[统統]自[动動]|不用(?:做|了|弄|转|轉|生成)|不需要(?:做|转|轉|生成|文件|檔案)|已经|已經|(?:老板|老闆|老师|老師|客户|客戶|同事|经理|經理|领导|主管)(?:说|說|让|讓|叫|要|发|發)|(?:翻译|翻譯)(?![^。]{0,14}[，,](?:并|並|然后|然後|再)?[^。，,]{0,8}(?:做|存|整理|导|導|匯|生成|转|轉|写|寫|放))|解释|解釋|(?:聊天|对话|對話)(?:里|裡|中|框)/,
   points: /附件|附上|附的|上传|上傳|[这這](?![句樣样么麼]|段话|段話|个说法|個說法)|转(?:换)?[成为到]|轉(?:換)?[成為到]|图片|圖片|图里|圖裡|照片|截图|截圖|扫描|掃描|手写|手寫|拍(?:的|了|好|下|照)|发的|發的/,
   withdraws: /算了|先不|等等|不对|不對|[发發弄搞]错|[发發弄搞]錯|[别別](?:直接)?(?:写|寫|做|生成|给|給)|题目|題目|(?:面试|面試|考试|考試)[题題]|(?:设计|設計)[^。]{0,6}方案|你的思路|不用(?:做|了|弄|转|轉|生成)|不需要|别做|不要(?:做|生成|转|轉)|等(?:我|会|會|一下|下次|之后|之後|齐|齊|到)|(?:以后|以後|之后|之後|回头|回頭|改天|晚点|晚點|稍后|稍後|下次)(?:再|会|會|跟)|取消|翻译|翻譯|回复|回覆|回信|答复|答覆|解释|解釋|总结|總結|告诉我|告訴我|教我|如何|怎么|怎麼|怎样|怎樣|哪(?:个|個|里|裡|种|種)|什么|什麼|代码|代碼|脚本|腳本|函数|函數|程序|程式|巨集|[吗嗎呢][。\s]*$|[？?]\s*$|[这這](?:句|段话|段話|样说|樣說|个说法|個說法)|(?:老板|老闆|老师|老師|客户|客戶|同事|经理|經理|领导|主管|对方|對方)|(?:之前|以前)先|先(?:帮|幫|告|看|说|說|检查|檢查)|邮件|郵件|作业|作業|语气|語氣|自然|^(?:尊敬的|亲爱的|親愛的)|敬上|此致|祝好/,
-  condition: /(?:如果|若|要是|有|遇到)[^。]{0,40}(?:告诉我|告訴我|说明|說明|标|標|注明|註明)/,
+  condition: new RegExp(`(?:如果|若|要是|有|遇到)[^。]{0,40}(?:告诉我|告訴我|说明|說明|标|標|注明|註明)|^(?:${ZH_NOTES})[。.!！?？]*$`),
 };
 
 // ── 독일어 ──────────────────────────────────────────────────────
@@ -96,6 +107,15 @@ const DE_TURN_INTO = `(?<![\\p{L}\\d_-])zu\\s+(?:eine[rm]\\s+)?(?:${DE_WORD}){0,
 const DE_GREETING = "^(?:(?:hallo|hi|hey|guten\\s+(?:tag|morgen|abend)|moin)[^,!.\\n]{0,20}[,!.]\\s*)?";
 /** 먼저 할 일을 한 문장에 이어 적은 말("Übersetze den Text und erstelle …") */
 const DE_FIRST = "(?:(?:bitte\\s+)?(?:übersetze?|ordne|sortiere?|bereinige?|korrigiere?|prüfe?|kürze?|fasse?)\\s[^,.?!]{3,80}?\\s+und\\s+)?";
+const DE_PLACE = "(?:am\\s+(?:ende|anfang|schluss)|oben|unten|auf\\s+der\\s+(?:ersten|letzten)\\s+seite)";
+const DE_NOTES = [
+  `(?:(?:und|bitte|auch|noch|mit|füge?|ergänze?|eine[rn]?|kurze[rn]?)\\s){0,5}zusammenfassung\\s${DE_PLACE}(?:\\s(?:bitte|hinzu|ein|an|wäre\\s(?:gut|schön|super|toll)))?`,
+  `${DE_PLACE}\\s(?:(?:bitte|noch|auch)\\s){0,2}eine\\s(?:kurze\\s)?zusammenfassung`,
+  "(?:(?:später\\s)?brauchen?\\s(?:ich|wir)|(?:ich|wir)\\sbrauchen?)\\s(?:sie|es|die\\sdatei)\\s(?:(?:später|morgen|heute)\\s)?für\\s(?:eine?n?|die|den|das|meine?n?|unsere?n?)\\s(?!(?:antwort|e-mail|mail|nachricht|hausaufgabe|zusammenfassung)(?!\\p{L}))[\\p{L}-]{2,30}",
+  "(?:das|die|sie|es)\\sist\\sfür\\s(?:eine?n?|die|den|meine?n?|unsere?n?)\\s(?:kund(?:e|in|en)|chef(?:in)?|kolleg(?:e|in|en))",
+  "(?:(?:wäre|ist)\\sdas\\s(?:möglich|machbar|okay|ok|in\\sordnung)|geht\\sdas)",
+  "(?:hier|das|anbei|im\\sanhang)\\s(?:ist|sind)\\s(?:die|eine|meine|unsere)\\s(?:liste|tabelle|übersicht|adressen|daten)\\s(?:meiner|unserer|aller|der)\\s(?:kunden|kollegen)",
+].join("|");
 const GERMAN: OtherLanguage = {
   orders: [
     new RegExp(`${DE_GREETING}${DE_FIRST}(?:bitte[,\\s]+)?(?:${DE_VERB})\\s[^.?!]{0,160}?${DE_ARTICLE}${DE_FORMAT}`, "iu"),
@@ -109,7 +129,7 @@ const GERMAN: OtherLanguage = {
   notOrder: new RegExp(`${latin("wie|warum|weshalb|wieso|code|skript|script|makro|funktion|formel|python|vba|anleitung|button|erklär\\p{L}*|übersetz\\p{L}*(?![^.?!]{3,80}\\sund\\s+(?:erstell|mach|speicher|exportier|schreib|pack|leg))|im\\s+chat|nicht\\s+(?:als|in|nötig|erstellen|machen|umwandeln|speichern)|gesagt|sagt|schreibt|schrieb|fehler\\p{L}*|damals|gestern")}`, "iu"),
   points: new RegExp(`${latin("angehängt\\p{L}*|anhang|anbei|beigefügt\\p{L}*|beiliegend\\p{L}*|hochgeladen\\p{L}*|dies(?:e|er|es|en|em)?|foto\\p{L}*|bild(?:er|ern)?|(?:ein|ge|ab)*scan\\p{L}*|screenshots?|hier|(?:um)?wand\\p{L}*|konvertier\\p{L}*|aus\\s+(?:der|dem|den|meine[nmr])|daraus|davon|hieraus|abfotografiert\\p{L}*|handschriftlich\\p{L}*")}`, "iu"),
   withdraws: new RegExp(`${latin("doch\\s+nicht|noch\\s+nicht|vergiss|stopp?|nee|moment\\s+mal|melde\\s+mich|später|erst(?:mal|\\s+(?:morgen|wenn|mal))|warte|abbrechen|stattdessen|lieber|nicht\\s+(?:nötig|erstellen|machen|umwandeln|mehr)|übersetz\\p{L}*|antworten?\\s+(?:soll|kann|auf)|(?:eine|als)\\s+antwort|erklär\\p{L}*|zusammenfassung|wie|warum|was\\s+(?:meinst|hältst|soll|ist)|kling\\p{L}*|formulier\\p{L}*|code|skript|script|makro|schrieb|schreibt|(?:mir|uns)\\s+geschrieben|sehr\\s+geehrte\\p{L}*|mit\\s+freundlichen|meinte|sagte|gesagt|chef(?:in)?|kund(?:e|in|en)|kolleg(?:e|in|en)|mail|e-mail|nachricht|hausaufgabe|bevor|sag\\s+mir|vorher|zuerst")}|\\?\\s*$`, "iu"),
-  condition: new RegExp(latin("wenn|falls|sofern"), "iu"),
+  condition: new RegExp(`${latin("wenn|falls|sofern")}|^(?:${DE_NOTES})\\s*[.!?]*$`, "iu"),
 };
 
 // ── 스페인어 ────────────────────────────────────────────────────
@@ -128,18 +148,24 @@ const ES_RESULT = `(?<![\\p{L}\\d_-])(?:(?:en|a|como)\\s+(?:un[ao]?\\s+|(?:el\\s
 const ES_GREETING = "^[¡¿\\s]*(?:(?:hola|buenas|buenos\\s+días|buenas\\s+tardes)[^,!.\\n]{0,20}[,!.]\\s*[¿¡]?\\s*)?(?:por\\s+favor[,\\s]+)?(?:(?:con|a\\s+partir\\s+de|de|desde)\\s[^.?!]{2,80}?,?\\s+[¿¡]?|[^.?!]{3,100}?así\\s+que\\s+)?";
 /** 먼저 할 일을 한 문장에 이어 적은 말("Resume este documento y guárdalo …") */
 const ES_FIRST = "(?:(?:res[uú]m[ea]|tradu(?:ce|zca)|ord[eé]n[ae]|corrige|limpia|revisa|une|junta|organiza)(?:me|lo|la)?\\s[^,.?!]{3,80}?\\s+y\\s+)?";
+const ES_NOTES = [
+  "(?:(?:y|por\\sfavor,?|también)\\s)?(?:incluye|añade|agrega|pon)(?:me|le)?\\s(?:también\\s)?un\\s(?:(?:breve|pequeño)\\s)?resumen\\s(?:breve\\s)?(?:al\\s(?:final|principio|inicio)|en\\s(?:otra|una|la\\s(?:primera|última))\\s(?:hoja|página))",
+  "(?:l[oa]s?\\s(?:necesito|quiero)|es)\\spara\\s(?:una?|el|la|mi|nuestr[oa])\\s(?:cliente|jef[ea]|profesora?|compañer[ao])",
+  "ord[eé]na(?:l[oa]s?)?\\sprimero\\spor\\s[^,.?!]{2,40}",
+  "(?:es|sería)\\sposible",
+].join("|");
 const SPANISH: OtherLanguage = {
   orders: [
     new RegExp(`${ES_GREETING}${ES_FIRST}${ES_VERB}\\s[^.?!]{0,160}?${ES_RESULT}${ES_FORMAT}`, "iu"),
     new RegExp(`${ES_GREETING}(?:me\\s+)?(?:puedes|podrías|puede|podría|podéis|pueden)\\s+(?:por\\s+favor\\s+)?${ES_INFINITIVE}\\s[^.?!]{0,160}?${ES_RESULT}${ES_FORMAT}`, "iu"),
     new RegExp(`${ES_GREETING}(?:quiero|necesito|quisiera)\\s+que\\s+(?:me\\s+|lo\\s+|la\\s+|los\\s+|las\\s+)*${ES_SUBJUNCTIVE}\\s[^.?!]{0,160}?${ES_RESULT}${ES_FORMAT}`, "iu"),
     new RegExp(`${ES_GREETING}(?:necesito|quiero|quisiera|querría|me\\s+gustaría)\\s(?!que|saber|entender)[^.?!]{0,120}?${ES_RESULT}${ES_FORMAT}`, "iu"),
-    new RegExp(`${ES_GREETING}(?:l[oa]s?\\s+(?:quiero|necesito|quisiera|querría)\\s[^.?!]{0,60}?${ES_RESULT}|(?:gen[eé]ra|cr[eé]a|haz|prep[aá]ra)(?:me)?\\s+el\\s+)${ES_FORMAT}`, "iu"),
+    new RegExp(`${ES_GREETING}(?:l[oa]s?\\s+(?:quiero|necesito|quisiera|querría)\\s[^.?!]{0,60}?${ES_RESULT}|(?:gen[eé]ra|cr[eé]a|haz|prep[aá]ra)(?:me)?\\s+el\\s+|(?:gen[eé]ra|cr[eé]a)(?:me)?\\s+el\\s+(?:archivo|fichero)\\s+(?:de\\s+)?)${ES_FORMAT}`, "iu"),
   ],
   notOrder: new RegExp(latin("cómo|por\\s+qué|ayuda|código|script|macro|función|fórmula|python|vba|pasos|botón|expl[ií]c\\p{L}*|(?:traduc|(?<!(?:con|de)\\s+el\\s+)resum)\\p{L}*(?![^.?!]{3,80}\\sy\\s+(?:gu[aá]rd|cr[eé]|haz|exp[oó]rt|p[aá]s|conv|gen|prep|p[oó]n))|(?:en|por)\\s+(?:el|este)\\s+chat|aquí\\s+mismo|no\\s+(?:me|lo|la|hagas|hace|es|puedo|se|sé|consigo)|dijo|dice|pidió|ayer|error(?:es)?"), "iu"),
   points: new RegExp(latin("adjunt\\p{L}*|est[aeo]s?|fotos?|fotografías?|imagen|imágenes|escane\\p{L}*|capturas?|sub[ií]\\p{L}*|aquí|a\\s+mano|manuscrit\\p{L}*|conv\\p{L}*|p[aá]s[ae]\\p{L}*"), "iu"),
   withdraws: new RegExp(`${latin("(?:todavía|aún)\\s+no|no\\s+(?:hace\\s+falta|lo\\s+hagas|la\\s+hagas|es\\s+necesario|hagas|lo\\s+conviertas|hace)|olvíd\\p{L}*|espera|perdón|me\\s+equivoqué|déjalo|mejor|más\\s+(?:tarde|adelante)|luego|cancela|en\\s+(?:vez|lugar)\\s+de|antes\\s+de|primero|traduc\\p{L}*|traduz\\p{L}*|respond\\p{L}*|respuesta|contest\\p{L}*|expl[ií]c\\p{L}*|resum\\p{L}*|dime|suena|código|script|macro|función|cliente|jef[ea]|profesora?|compañer[ao]|me\\s+(?:dijo|escribió|pidió|mandó|dijeron|pidieron)|correo|mensaje|estimad[oa]s?|atentamente|cómo|qué")}|\\?\\s*$`, "iu"),
-  condition: new RegExp(`^${latin("si|cuando")}`, "iu"),
+  condition: new RegExp(`^${latin("si|cuando")}|^[¿¡]?(?:${ES_NOTES})\\s*[.!?]*$`, "iu"),
 };
 
 const LANGUAGES: readonly OtherLanguage[] = [JAPANESE, CHINESE, GERMAN, SPANISH];

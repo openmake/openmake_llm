@@ -57,6 +57,61 @@ it('첨부를 가리키지 않거나, 형식이 만들 것이 아니라 읽을 �
     ]) expect([text, attached(text)]).toEqual([text, false]);
 });
 
+/** 거두는 말과 낱말이 겹치지만(요약·고객·나중에) 문장 전체가 파일에 넣을 것·쓸 곳·붙인 자료의 이름이다 */
+const FILE_NOTES = [
+    {
+        lang: 'de', order: 'Bitte erstelle aus dem Anhang eine Excel-Datei.',
+        notes: [
+            'Eine Zusammenfassung am Ende wäre gut.', 'Am Ende bitte eine kurze Zusammenfassung.', 'Später brauche ich sie für die Steuer.',
+            'Das ist für meinen Chef.', 'Wäre das möglich?', 'Hier ist die Liste meiner Kunden.',
+        ],
+        undone: [
+            'Lieber eine Zusammenfassung am Ende.', 'Stattdessen eine Zusammenfassung oben.', 'Eine Zusammenfassung hier im Chat wäre gut.',
+            'Eine Zusammenfassung reicht.', 'Eine kurze Zusammenfassung wäre mir lieber.', 'Nur eine Zusammenfassung.', 'Das ist von meinem Chef.',
+            'Das ist die Mail von meinem Kunden.', 'Ich brauche sie für eine Antwort.', 'Ich brauche es für eine E-Mail an den Chef.',
+            'Ich brauche sie später.', 'Das mache ich später.', 'Ist das unhöflich?', 'Ist das okay formuliert?',
+            'Ist das möglich, oder klingt das komisch?', 'Wäre das höflich?', 'Hier ist die Mail meiner Kunden.',
+            'Das ist die Nachricht der Kunden.', 'Hier ist die Liste, die mir mein Chef schrieb.', 'Das ist für meinen Chef, wie antworte ich ihm?',
+            'Oder nein, eine Zusammenfassung oben im Chat.', 'Später.', 'Warte, das ist für den Kunden.', 'Eine Zusammenfassung auf Deutsch.',
+            'Das ist die Hausaufgabe der Kollegen.',
+        ],
+    },
+    {
+        lang: 'es', order: 'Convierte la tabla adjunta en un archivo de Excel.',
+        notes: [
+            'Incluye un resumen al final.', 'Lo necesito para un cliente.', 'Es para mi jefa.', 'Ordénala primero por fecha.', '¿Es posible?',
+        ],
+        undone: [
+            'Mejor un resumen al final.', 'Incluye un resumen aquí.', 'Dame un resumen.', 'Solo un resumen.', 'Es para responder a mi jefe.',
+            'Lo necesito para responder un correo.', 'Lo quiero para mañana, mejor no lo hagas.', 'Es de un cliente.',
+            'Es lo que me pidió un cliente.', 'Ordénala primero.', 'Primero ordénala por fecha y dime el total.', '¿Es posible que suene mal?',
+            '¿Es correcto?', '¿Es posible hacerlo a mano?', 'Es para mi jefe, ¿qué le digo?', 'Un cliente me escribió esto.',
+            'Pon un resumen en el chat.',
+        ],
+    },
+    {
+        lang: 'zh', order: '请把附件做成Excel文件。',
+        notes: [
+            '最后加上总结。', '老板明天要用。', '给客户看的。', '可以吗？', '这是客户名单。',
+        ],
+        undone: [
+            '总结一下就好。', '最后总结一下。', '最后告诉我总结。', '加上总结就行，不用文件。', '老板要的是这个意思吗？', '老板要看，怎么回？', '老板说明天要用。', '客户发来的。', '这是客户发来的名单。', '这是客户的邮件。', '这是客户说的。',
+            '这样可以吗？', '这句话可以吗？', '可以吗，会不会太生硬？', '给客户看的话，语气合适吗？', '给老板看的邮件。', '这是老师的作业。', '这是同事的意见。', '最后加上总结发给我看看就行，不用做文件。', '好吗老师？',
+        ],
+    },
+] as const;
+describe.each(FILE_NOTES)('부탁의 앞뒤에 오는 파일 이야기 — $lang', ({ order, notes, undone }) => {
+    it('파일에 넣을 것·쓸 곳·될지 묻는 말·붙인 자료의 이름은 부탁을 거두지 않는다', () => {
+        for (const line of notes) expect([line, attached(`${order} ${line}`), attached(`${line} ${order}`)]).toEqual([line, true, true]);
+    });
+    it('낱말이 같아도 다른 것을 달라거나 남의 말이면 앞뒤 어디에 있어도 넘기지 않는다', () => {
+        for (const line of undone) expect([line, attached(`${order} ${line}`), attached(`${line} ${order}`), attached(line)]).toEqual([line, false, false, false]);
+    });
+});
+it('만들 파일을 "el archivo Excel" 로 불러도 넘긴다', () => {
+    expect(['Genera el archivo Excel con los datos adjuntos.', 'Crea el fichero de Word con este texto.', '¿Por qué genera el archivo Excel con datos de esta tabla?'].map(attached)).toEqual([true, true, false]);
+});
+
 /** 붙인 파일에 대해 글을 달라는 말 — 형식의 이름이 나와도 만들 파일이 아니라 이미 있는 파일이다 */
 const ABOUT_THE_FILE = [
     'dame un ejemplo de este pdf', 'necesito ayuda con este excel', 'da un vistazo a este pdf', 'haz una crítica de este pdf', 'Prepara una lista de errores de este excel.', '¿Puedes hacer un análisis de mi pdf?',
