@@ -1,4 +1,5 @@
 /** rsi_evaluations(245) — 실제 Postgres 에서 시작·완료·조회와 표의 제약, 마이그레이션의 멱등·되돌리기를 본다. */
+import { randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { resolve } from 'node:path';
@@ -6,6 +7,7 @@ import { Pool, type PoolClient } from 'pg';
 import { evalOwnedTaskId, evalTaskKey } from '../../../config/evaluation-run';
 import { CONTROL_CONDITIONS } from '../../../evaluation/rsi/controls';
 import { pendingMigrations } from '../../../evaluation/rsi/preflight-probes';
+import { abandonEvaluation } from '../../../evaluation/rsi/staged-evaluation';
 import { AgentTaskHistoryRepository } from '../agent-task-history-repository';
 import { FRESH_RUN_STATE, RsiEvaluationRepository, type RsiEvaluationFinish, type RsiEvaluationMetrics, type RsiEvaluationProgress, type RsiEvaluationStart } from '../rsi-evaluation-repository';
 import { RsiReviewRepository } from '../rsi-review-repository';
@@ -239,6 +241,47 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
         await repo.finish(`${HASH}-2`, 'anchor', finish({ status: 'invalid', statusReason: '케이스를 열지 못했다', metrics: null, caseResults: [] }));
         expect(await repo.endBeforeAnchor(`${HASH}-1`, '사람이 끝냄')).toBe(true);
         expect((await repo.listByCandidate(HASH))[0]).toEqual({ ...before, statusReason: '사람이 끝냄', run: { ...FRESH_RUN_STATE, abandoned: true } });
+    });
+
+    const REASON = '모델 서버를 옮겨 되돌릴 수 없다';
+    const end = () => abandonEvaluation({ candidateHash: HASH }, { id: 'm' }, REASON, { store: repo });
+
+    test('다시 재기로 한 후보의 옛 앵커는 세지 않는다 — 같은 글의 새 후보가 봉인만 마쳤으면 끝낼 수 있다', async () => {
+        const rubric = (await pool.query(`INSERT INTO rsi_rubrics (surface, scope_type, scope_id, behavior, context, boundary, counterexamples, content_hash)
+            VALUES ('agent_task', 'task_type', 'sandbox:interactive', 'b', 'c', 'd', '{e}', $1) RETURNING id`, [randomBytes(32).toString('hex')])).rows[0].id;
+        try {
+            const old = (await pool.query(`INSERT INTO rsi_candidates (rubric_id, kind, surface, scope_type, scope_id, content, hypothesis, editor_id, candidate_hash, expires_at)
+                VALUES ($1, 'prompt', 'agent_task', 'task_type', 'sandbox:interactive', 'c', 'h', 'e', $2, NOW() + INTERVAL '90 days') RETURNING id::text`, [rubric, randomBytes(32).toString('hex')])).rows[0].id;
+            for (const [run, split, candidateId] of [['1', 'sealed', old], ['1', 'anchor', old], ['2', 'sealed', 'c1']] as const) {
+                await repo.begin(start({ runId: `${HASH}-${run}`, split, candidateId }));
+                await repo.finish(`${HASH}-${run}`, split, finish());
+            }
+            expect(await end()).toEqual([]); // 다시 재기로 하기 전에는 앵커까지 간 글이다
+            await pool.query(`INSERT INTO rsi_gate_reports (candidate_id, candidate_hash, verdict, gate_version, ring0_hash, report) VALUES ($1, $2, 'pass', 1, 'r', '{"remeasured":{"candidate_id":"0"}}')`, [old, randomBytes(32).toString('hex')]);
+            const before = await pool.query('SELECT * FROM rsi_evaluations WHERE candidate_id = $1 ORDER BY id', [old]);
+            await repo.begin(start({ runId: `${HASH}-2`, split: 'anchor' }));
+            expect(await repo.endBeforeAnchor(`${HASH}-2`, REASON)).toBe(false); // 새 후보의 앵커는 센다
+            await pool.query(`DELETE FROM rsi_evaluations WHERE run_id = $1 AND split = 'anchor'`, [`${HASH}-2`]);
+            expect(await end()).toEqual([{ runId: `${HASH}-2`, split: 'sealed', candidateRan: true, beforeAnchor: true }]);
+            expect((await pool.query('SELECT * FROM rsi_evaluations WHERE candidate_id = $1 ORDER BY id', [old])).rows).toEqual(before.rows);
+        } finally {
+            await pool.query('DELETE FROM rsi_candidates WHERE rubric_id = $1', [rubric]);
+            await pool.query('DELETE FROM rsi_rubrics WHERE id = $1', [rubric]);
+        }
+    });
+
+    test('시작만 하고 재지 않은 앵커가 있으면 앵커와 봉인을 한 번에 끝낸다. 한 번이라도 쟀으면 봉인은 그대로다', async () => {
+        for (const ran of [false, true]) {
+            await clean();
+            await repo.begin(start({ split: 'sealed' }));
+            await repo.finish(`${HASH}-1`, 'sealed', finish());
+            await repo.begin(start({ split: 'anchor' }));
+            if (ran) await repo.progress(`${HASH}-1`, 'anchor', measured);
+            const anchor = { runId: `${HASH}-1`, split: 'anchor', candidateRan: ran };
+            expect(await end()).toEqual(ran ? [anchor] : [anchor, { runId: `${HASH}-1`, split: 'sealed', candidateRan: true, beforeAnchor: true }]);
+            expect((await repo.listByCandidate(HASH)).map((r) => [r.split, r.status, !!r.run?.abandoned])).toEqual([['sealed', 'completed', !ran], ['anchor', 'invalid', true]]);
+            expect(await end()).toEqual([]);
+        }
     });
 
     test('점검이 읽는 것 — 적용된 마이그레이션 번호와 후보를 제안한 모델', async () => {

@@ -260,6 +260,8 @@ npm run eval:rsi -- "${A[@]}" --stage holdout --expect-protocol '<해시>'
 npm run eval:rsi -- "${A[@]}" --stage abandon --rerun-reason "<끝내는 까닭>"
 ```
 
+단계를 고를 수 없다. 이 후보와 모델의 끊긴 평가를 모두 끝내고, **앵커를 기다리던 봉인이 있으면 그것도 되돌릴 수 없이 끝낸다.** 끊긴 탐색만 끝내려는 것이면 돌리지 않는다. 탐색은 끝내지 않아도 새로 시작할 수 있다.
+
 잃는 것:
 
 | 끊긴 때 | 잃는 것 |

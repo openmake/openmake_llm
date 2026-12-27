@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "56034e5b800e7750b99a92a28d9c1ef38130a2ac22d9396a8279cd43241350c5",
+  "ring0Hash": "6270ccdd0c6009c814f04787fc55bfe37ec03a220f1d20cf97b968eb6bbdb1af",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -29,7 +29,7 @@
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
-      "sha256": "50267f7f2cb6f1ebe858c182a8298477063c6dbc9d2f15dce1f067a2159d76a4"
+      "sha256": "a063e0db9f759d9bd1a2946288f9c3985f32c36a8c327389d52d2158268c5aa8"
     },
     "apps/api/src/data/repositories/rsi-expiry-repository.ts": {
       "role": "control",
@@ -413,7 +413,7 @@
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
-      "sha256": "f1217d51d4a175cec0fe290e747210607b93d02f29117988a3f34c5e5ba1ce0c"
+      "sha256": "92b63e6c6d79dfd6821a8db518a86bbfb621f040c655db38b1b0757612ee3b86"
     },
     "apps/api/src/evaluation/rsi/run-rsi-pareto.ts": {
       "role": "grader",
@@ -470,7 +470,7 @@
     },
     "apps/api/src/evaluation/rsi/staged-evaluation.ts": {
       "role": "grader",
-      "sha256": "c1cae7774a1edee25f51a6a6a1290c1a847771bf1f2db229196223b99a8f4024"
+      "sha256": "b45feba2dcef7c05395b909232bbcde3e1b5daf9188585e9126eea75c062e7bf"
     },
     "apps/api/src/evaluation/rsi/strict-answer.ts": {
       "role": "grader",
@@ -550,7 +550,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "2b8acb7b02f96588ada1b51744452b2b9b5f3d52830e2f52a9266bc6256138eb"
+      "sha256": "6621c85bc9711a9f83e37df98e433d26c2d3fd8bfcf625303b4c80ece9fabe98"
     }
   },
   "history": [
@@ -958,6 +958,11 @@
       "date": "2026-12-27",
       "reason": "앵커를 처음 열 때 봉인을 잰 모델 서버인지 확인하고, 그 서버로 돌아갈 수 없으면 앵커 전에 끝낼 수 있게 한다(봉인의 결과와 횟수는 그대로). 게이트의 규칙과 수치는 그대로",
       "ring0Hash": "56034e5b800e7750b99a92a28d9c1ef38130a2ac22d9396a8279cd43241350c5"
+    },
+    {
+      "date": "2026-12-27",
+      "reason": "앵커 서버 확인의 검토 반영: 끝내기를 한 번에 마치고, 앵커 기록을 만들기 전에 잠금을 확인하며, 규약의 글을 사실대로 고침(1.35, 판정 규칙·수치는 그대로)",
+      "ring0Hash": "6270ccdd0c6009c814f04787fc55bfe37ec03a220f1d20cf97b968eb6bbdb1af"
     }
   ]
 }

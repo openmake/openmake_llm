@@ -129,6 +129,15 @@ describe('앵커를 처음 열 때', () => {
     });
 });
 
+test('봉인을 마친 뒤 잠금을 잃었으면 앵커를 열지 않는다 — 그사이 사람이 끝냈을 수 있다', async () => {
+    const w = world();
+    await runPilot(candidate, plan, w.deps());
+    w.store.tryLock = async () => ({ assertHeld: async () => { if (w.sealed()?.status === 'completed') throw new Error('잠금을 잃었다'); }, release: async () => undefined });
+    await expect(runHoldout(candidate, plan, w.deps())).rejects.toThrow('잠금을 잃었다');
+    expect(w.splits()).toEqual(['pilot:completed', 'sealed:completed']);
+    expect(w.opened.map((o) => o.split)).toEqual(['sealed']);
+});
+
 describe('--stage abandon', () => {
     const gate = (w: ReturnType<typeof world>) => evaluateGate({
         candidate: {
@@ -185,5 +194,14 @@ describe('--stage abandon', () => {
         expect(await abandonEvaluation(plan, model, REASON, { store: w.store })).toEqual([]);
         Object.assign(w.store.rows.at(-1)!, { caseResults: [], run: undefined });
         expect(await abandonEvaluation(plan, model, REASON, { store: w.store })).toMatchObject([{ split: 'sealed', beforeAnchor: true }]);
+    });
+
+    test('시작만 하고 재지 않은 앵커는 봉인과 함께 한 번에 끝난다 — 저장소가 그때의 사본을 돌려주어도', async () => {
+        const w = await sealedOnly();
+        w.store.rows.push({ ...w.sealed(), split: 'anchor', status: 'running', metrics: null, caseResults: [], run: undefined });
+        w.store.listByCandidate = async (hash) => structuredClone(w.store.rows.filter((r) => r.candidateHash === hash));
+        expect(await abandonEvaluation(plan, model, REASON, { store: w.store })).toMatchObject([{ split: 'anchor', candidateRan: false }, { split: 'sealed', beforeAnchor: true }]);
+        expect(w.sealed().run).toMatchObject({ abandoned: true });
+        expect(await abandonEvaluation(plan, model, REASON, { store: w.store })).toEqual([]);
     });
 });

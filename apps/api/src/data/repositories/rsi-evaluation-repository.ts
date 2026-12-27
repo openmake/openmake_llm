@@ -334,12 +334,13 @@ export class RsiEvaluationRepository extends BaseRepository {
         return r.rows.map((x) => ({ runId: x.run_id, split: x.split, candidateRan: x.candidate_ran }));
     }
 
-    /** 봉인을 마치고 앵커를 열기 전에 사람이 끝낸다 — 봉인의 결과는 고치지 않고 끝냈다는 것과 까닭만 적는다. 그사이 앵커를 시작했으면 적지 않는다(false) */
+    /** 봉인을 마치고 앵커를 열기 전에 사람이 끝낸다 — 봉인의 결과는 고치지 않고 끝냈다는 것과 까닭만 적는다. 그사이 앵커를 시작했으면 적지 않는다(false). 다시 재기로 한 후보의 옛 앵커는 listByCandidate 처럼 세지 않는다 */
     async endBeforeAnchor(runId: string, reason: string): Promise<boolean> {
         const { rowCount } = await this.query(
             `UPDATE rsi_evaluations s SET status_reason = $2, protocol = jsonb_set(protocol, '{run}', COALESCE(protocol->'run', $3::jsonb) || '{"abandoned": true}')
               WHERE run_id = $1 AND split = 'sealed' AND status = 'completed'
-                AND NOT EXISTS (SELECT 1 FROM rsi_evaluations a WHERE a.candidate_hash = s.candidate_hash AND a.model_id = s.model_id AND a.split = 'anchor' AND a.status IN ('running', 'completed'))`,
+                AND NOT EXISTS (SELECT 1 FROM rsi_evaluations a WHERE a.candidate_hash = s.candidate_hash AND a.model_id = s.model_id AND a.split = 'anchor' AND a.status IN ('running', 'completed')
+                    AND a.candidate_id NOT IN (${REMEASURED}))`,
             [runId, reason, JSON.stringify(FRESH_RUN_STATE)],
         );
         return rowCount === 1;

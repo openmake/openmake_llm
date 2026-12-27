@@ -159,6 +159,8 @@ export async function runStage(split: RsiSplit, candidate: RsiCandidate, plan: E
     // 점검하는 사이에 온 신호다 — 기록을 만들면 봉인을 연 것이 된다
     if (deps.shouldStop?.()) throw new EvaluationPausedError(resume ? '멈추라는 신호를 받았다' : `${split} 평가를 시작하기 전에 멈추라는 신호를 받았다 — 이 단계는 아무것도 열지 않았다`);
     if (!resume) {
+        // 앞 단계를 마친 뒤 잠금을 잃었으면 그사이 사람이 이 평가를 끝냈을 수 있다(끝낼 때도 같은 잠금을 쥔다)
+        await lock.assertHeld();
         await deps.store.begin({
             runId, split, candidateId: candidate.id, candidateHash: plan.candidateHash, protocolHash: planHash(plan), protocol: { ...plan },
             splitManifestHash: plan.splitManifestHash, baselinePromptHash: plan.baselinePromptHash, candidatePromptHash: plan.candidatePromptHash,
@@ -434,9 +436,10 @@ export async function abandonEvaluation(
     if (reason.trim().length < RSI_RERUN_REASON_MIN_CHARS) throw new Error(`끝내려면 사유를 ${RSI_RERUN_REASON_MIN_CHARS}자 이상 적어야 한다(기록에 남는다)`);
     const why = `사람이 끝냄: ${reason.trim()}`.slice(0, RSI_STATUS_REASON_MAX_CHARS);
     return withRunLock(deps, runOwner(plan), async () => {
+        const ended = await deps.store.abandon(plan.candidateHash, model.id, why);
+        // 끝낸 뒤에 읽는다 — 시작만 하고 재지 않은 앵커를 방금 끝냈으면 봉인도 이번에 끝낸다
         const rows = (await deps.store.listByCandidate(plan.candidateHash)).filter((r) => r.modelId === model.id && !isSmokeRow(r) && (r.protocol as Partial<EvaluationPlan>).reevaluation === undefined);
         const sealed = firstStarted(rows, 'sealed');
-        const ended = await deps.store.abandon(plan.candidateHash, model.id, why);
         if (!awaitsAnchor(sealed, firstStarted(rows, 'anchor')) || !(await deps.store.endBeforeAnchor(sealed.runId, why))) return ended;
         return [...ended, { runId: sealed.runId, split: 'sealed', candidateRan: true, beforeAnchor: true }];
     });
