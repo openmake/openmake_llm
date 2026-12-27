@@ -58,9 +58,8 @@ function runDirs(): string[] {
     ];
 }
 
-/** `~/.openmake` 는 비우고 도구 자리만 읽기로, worktree 는 홈을 연결했을 때만 쓰기로 되돌린다(ownReadLines 와 같은 정책). */
-function ownDir(home: string, root: string): string[] {
-    const own = path.join(home, OWN_DIR);
+/** `~/.openmake`(own — 실제 경로)는 비우고 도구 자리만 읽기로, worktree 는 홈을 연결했을 때만 쓰기로 되돌린다(ownReadLines 와 같은 정책). */
+function ownDir(own: string, root: string): string[] {
     if (!fs.existsSync(own)) return [];
     const back = OWN_READ_SUBPATHS.map((d) => path.join(own, d)).filter((p) => fs.existsSync(p));
     return [...hide(own), ...back.flatMap((p) => [within(p, root) ? '--bind' : '--ro-bind', p, p])];
@@ -86,20 +85,32 @@ function sharedTmp(cache: string): string {
     return dir;
 }
 
+/**
+ * 비밀 자리를 덮는다 — 연결 폴더는 실제 경로라 비밀도 실제 경로로 견준다. `.openmake` 안의 비밀은 `.openmake` 를 덮을 때 함께 덮이므로, 연결 폴더가 그
+ * 비밀을 품거나 그 안에 있어 다시 열렸을 때만 덮는다. 비밀의 **안쪽**을 연결했으면 덮은 뒤 그 폴더를 빈 폴더로 다시 만든다: 덮기만 하면 작업 폴더가
+ * 사라져 bwrap 이 뜨지 못하고, 가두지 못하는 PC 로 보아 명령이 갇히지 않은 채 돈다.
+ */
+function hideSecrets(home: string, own: string, root: string): string[] {
+    const secrets = SECRET_SUBPATHS.flatMap((s) => real(path.join(home, s)) ?? []);
+    const reopened = (s: string): boolean => within(root, own) && (within(s, root) || within(root, s));
+    return [
+        ...secrets.filter((s) => !within(s, own) || reopened(s)).flatMap(hide),
+        ...(secrets.some((s) => s !== root && within(root, s)) ? hide(root) : []),
+    ];
+}
+
 /** 띄울 파일 앞에 붙이는 bwrap 인자 — 뒤에 붙인 마운트가 앞의 것을 덮는다. 명령마다 새로 만든다(그 사이 생긴 비밀 자리도 덮게). */
 export function bwrapArgs(spec: LinuxSandboxSpec, cwd: string): string[] {
     const { root, protect, home, cache } = spec;
-    const own = path.join(home, OWN_DIR);
+    const own = real(path.join(home, OWN_DIR)) ?? path.join(home, OWN_DIR);
     const inOwn = within(root, own); // 설치본을 연결했다 — 그 폴더는 열려야 하니 `.openmake` 를 먼저 덮는다
-    const closed = ownDir(home, root);
-    // `.openmake` 안의 비밀은 위에서 함께 덮인다 — 그 안을 연결했을 때만 다시 덮는다.
-    const secrets = SECRET_SUBPATHS.map((s) => path.join(home, s)).filter((s) => !within(s, own) || (inOwn && within(s, root)));
+    const closed = ownDir(own, root);
     const git = protect.filter((p) => p.gitDir);
     return [
         ...FIXED, ...runDirs(), '--bind', sharedTmp(cache), '/tmp', '--tmpfs', '/var/tmp',
         ...HOME_PRIVACY_SUBPATHS.flatMap((d) => hide(path.join(home, d))),
         ...(inOwn ? closed : []), ...bind(root), ...(inOwn ? [] : closed), ...bind(cache),
-        ...gitProtect(git), ...secrets.flatMap(hide),
+        ...gitProtect(git), ...hideSecrets(home, own, root),
         '--chdir', cwd, '--', ...dieWithBwrap(),
     ];
 }

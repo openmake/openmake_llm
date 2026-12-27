@@ -14,10 +14,10 @@
  */
 import type { MCPToolDefinition, MCPToolResult } from '../../tool-contract/types';
 import type { UserContext } from '../../tool-contract/types';
-import type { AgentSkill } from './data/skill-repository';
+import type { FoundSkill } from './skill-call-names';
 import { INSTRUCTION_MAX_CHARS } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
-import { matchAssetPath, skillBodies, skillFiles } from './skill-load-text';
+import { matchAssetPath, sameNameNote, skillBodies, skillFiles } from './skill-load-text';
 import { recordSkillUsage, recordAutoSelect } from './skill-usage-log';
 import { placeSkillFiles, type PlacedSkill } from './skill-workspace';
 
@@ -39,7 +39,7 @@ const text = (t: string): MCPToolResult => ({ content: [{ type: 'text', text: t 
 const position = (v: unknown): number => Math.max(0, Math.trunc(Number(v ?? 0)) || 0);
 
 /** 본문과, 이 사용자의 것도 시스템의 것도 아닌지 */
-type LoadedSkill = AgentSkill & { shared: boolean };
+type LoadedSkill = FoundSkill & { shared: boolean };
 
 async function assets(): Promise<import('./data/skill-asset-repository').SkillAssetRepository> {
     const { SkillAssetRepository } = await import('./data/skill-asset-repository');
@@ -59,7 +59,7 @@ async function place(skill: LoadedSkill, offset: number): Promise<PlacedSkill | 
 }
 
 /** 스킬들에 딸린 파일 중 부른 것 */
-async function readFiles(skills: ReadonlyArray<LoadedSkill & { placed: PlacedSkill | null }>, wanted: readonly string[], offset: number): Promise<string> {
+async function readFiles(skills: ReadonlyArray<LoadedSkill & { placed: PlacedSkill | null }>, wanted: readonly string[], offset: number, maxChars: number): Promise<string> {
     const repo = await assets();
     const stored = await repo.listPaths(skills.map((s) => s.id));
     const picks = new Map<string, { id: string; skill: string; path: string; shared: boolean }>();
@@ -76,7 +76,7 @@ async function readFiles(skills: ReadonlyArray<LoadedSkill & { placed: PlacedSki
     const contents = await repo.readContents([...picks.keys()]);
     return skillFiles(
         [...picks.values()].map((p) => ({ ...p, text: contents.get(p.id)?.toString('utf8') ?? '' })),
-        missing, stored.map((f) => f.rel_path), INSTRUCTION_MAX_CHARS, offset, skills.flatMap((s) => (s.placed ? [s.placed] : [])),
+        missing, stored.map((f) => f.rel_path), maxChars, offset, skills.flatMap((s) => (s.placed ? [s.placed] : [])),
     );
 }
 
@@ -124,8 +124,11 @@ export const loadSkillTool: MCPToolDefinition<LoadSkillArgs> = {
             }
             const assetPaths = strings(args.asset_paths);
             const offset = position(args.offset);
-            const loaded = await Promise.all(skills.map(async (s) => ({ ...s, placed: await place(s, offset) })));
-            const result = assetPaths.length > 0 ? await readFiles(loaded, assetPaths, offset) : skillBodies(loaded, INSTRUCTION_MAX_CHARS, offset);
+            // 글에는 부르는 이름을 적는다 — 딸린 파일·이어 보기를 그 이름으로 다시 부른다(놓을 자리는 저장 이름과 id 로 정한다)
+            const loaded = await Promise.all(skills.map(async (s) => ({ ...s, placed: await place(s, offset), name: s.callName ?? s.name })));
+            const note = sameNameNote(skills);
+            const room = INSTRUCTION_MAX_CHARS - note.length;
+            const result = (assetPaths.length > 0 ? await readFiles(loaded, assetPaths, offset, room) : skillBodies(loaded, room, offset)) + note;
             logger.info(`load_skill: ${skills.map((s) => s.name).join(', ')}${assetPaths.length > 0 ? ` 파일 ${assetPaths.length}개` : ''} (user=${userId ?? 'guest'})`);
             recordAutoSelect({ event: 'called', userId, requested: names.length, matched: skills.length });
             recordSkillUsage(skills.map((s) => ({

@@ -60,6 +60,12 @@ export function skillBlock(skill: SkillText): string {
 const nameList = (names: readonly string[]): string =>
     names.slice(0, NOTICE_NAMES).join(', ') + (names.length > NOTICE_NAMES ? ` 외 ${names.length - NOTICE_NAMES}개` : '');
 
+/** 가르지 않은 이름으로 불렀는데 같은 이름이 더 있으면 — 연 것과 다른 후보를 부르는 이름 */
+export function sameNameNote(skills: ReadonlyArray<{ callName?: string; sameName?: readonly string[] }>): string {
+    return skills.flatMap((s) => (s.callName && s.sameName?.length
+        ? [`\n\n같은 이름의 스킬이 더 있습니다 — 지금 연 것: ${s.callName} / 다른 것: ${nameList(s.sameName)}. 찾던 것이 아니면 그 이름으로 다시 부르세요.`] : [])).join('');
+}
+
 /** 앞부분만 싣고, 잘랐으면 그렇다고 적는다 */
 export function clipText(body: string, max: number): string {
     return body.length > max ? `${body.slice(0, max)}\n… (전체 ${body.length}자 중 앞 ${max}자)` : body;

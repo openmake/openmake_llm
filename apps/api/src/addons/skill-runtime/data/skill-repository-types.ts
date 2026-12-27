@@ -74,6 +74,7 @@ export interface SkillSearchOptions {
      * 자동 주입되므로 load_skill 카탈로그에 실으면 중복이다 (2026-09-11 실측: 101줄 ≈ 2.2K 토큰/턴).
      */
     excludeAgentPersonas?: boolean;
+    omitContent?: boolean; // 본문을 읽지 않는다('') — 이름·설명만 쓰는 조회
     excludeCategories?: readonly string[]; // 이 범주를 뺀다 — 절차 스킬(JSON 본문)이 지침 스킬 목록에 섞이지 않게
 }
 

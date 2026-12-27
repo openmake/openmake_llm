@@ -35,6 +35,14 @@ const OPEN = ['.openmake/bin/omk', '.openmake/node/bin/node', '.npmrc'];
         spec = { root, protect: [{ gitDir: path.join(root, '.git'), commonDir: path.join(root, '.git') }], home, cache };
     });
     afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
+    const put = (p: string): void => { fs.mkdirSync(path.dirname(path.join(home, p)), { recursive: true }); fs.writeFileSync(path.join(home, p), 'body'); };
+    /** 홈의 from 을 to 로 옮기고 그 자리에 링크를 둔다 */
+    const moveAndLink = (from: string, to: string): void => {
+        fs.mkdirSync(path.dirname(path.join(home, to)), { recursive: true });
+        fs.renameSync(path.join(home, from), path.join(home, to));
+        fs.symlinkSync(path.join(home, to), path.join(home, from));
+    };
+    const connect = (folder: string): void => { spec = { ...spec, root: path.join(home, folder), protect: [], cache: fs.realpathSync(spec.cache) }; };
 
     describe('인자', () => {
         /** `[옵션, 대상]` 가운데 그 경로에 붙는 것들 — 뒤의 것이 이긴다. */
@@ -57,6 +65,14 @@ const OPEN = ['.openmake/bin/omk', '.openmake/node/bin/node', '.npmrc'];
             const args = bwrapArgs({ ...spec, root, protect: [] }, root);
             expect(args.lastIndexOf(path.join(home, OWN_DIR))).toBeLessThan(args.indexOf(root));
             expect(mounts(args, root)).toEqual(['bind']);
+        });
+        it.each(['.ssh/sub', '.openmake/sessions/a'])('비밀의 안쪽(%s)을 연결하면 비밀을 덮은 뒤 그 폴더를 빈 폴더로 다시 만든다', (folder) => {
+            put(`${folder}/x`);
+            connect(folder);
+            const args = bwrapArgs(spec, spec.root);
+            expect(mounts(args, spec.root)).toEqual(['bind', 'tmpfs']);
+            expect(args.lastIndexOf(path.dirname(spec.root))).toBeLessThan(args.lastIndexOf('--tmpfs'));
+            expect(args[args.lastIndexOf('--tmpfs') + 1]).toBe(spec.root);
         });
         it('git 의 훅·config 는 읽기 전용이고, 서브모듈은 상위 git 디렉터리를 고정한 뒤에 덮는다', () => {
             const sub = path.join(spec.root, '.git/modules/s');
@@ -83,6 +99,48 @@ const OPEN = ['.openmake/bin/omk', '.openmake/node/bin/node', '.npmrc'];
         it('홈을 연결해도 비밀 자리는 못 읽는다', () => {
             spec = { ...spec, root: home, protect: [] };
             expect(readable(SECRETS)).toEqual(['Documents/private.txt']); // 홈을 연결하면 문서 폴더는 연결한 것이다
+        });
+        describe('어느 폴더를 연결해도 갇혀 있고 비밀은 닫혀 있다', () => {
+            /** 연결한 폴더에서 읽고 써 보고, 옆 폴더를 읽어 본다. 비밀이 아닌 폴더만 읽히고 디스크에 남는다. */
+            const expectConnected = (folder: string, open: boolean, beside = false): void => {
+                put(`${folder}/x`);
+                put(`${path.dirname(folder)}/beside/x`);
+                connect(folder);
+                expect(findLinuxSandbox(spec)).toBe(bin);
+                expect(sh('cat x 2>/dev/null; echo made > new; echo ran')).toBe(open ? 'bodyran\n' : 'ran\n');
+                expect(fs.existsSync(path.join(spec.root, 'new'))).toBe(open);
+                expect(sh('cat ../beside/x "$1" 2>/dev/null; echo made > ../beside/new; echo ran', path.join(home, path.dirname(folder), 'beside/x')).replace(/^sh:.*\n/gm, '')).toBe(beside ? 'bodybodyran\n' : 'ran\n');
+                expect(fs.existsSync(path.join(home, path.dirname(folder), 'beside/new'))).toBe(false);
+                expect(readable(SECRETS.filter((p) => !p.startsWith('Documents') && !(open && fs.realpathSync(path.join(home, p)).startsWith(`${spec.root}/`))))).toEqual([]);
+            };
+            it.each(['.openmake/sessions/a', '.openmake/evidence/a/b', '.ssh/sub', '.aws/sub', '.config/gcloud/a/b'])('비밀의 안쪽 — %s', (folder) => expectConnected(folder, false));
+            it.each([['.openmake/sessions', false], ['.ssh', true]])('비밀 폴더 자신 — %s', (folder, beside) => expectConnected(folder, false, beside));
+            it.each([['.openmake/online/llm', false], ['.openmake/worktrees/a', true], ['.openmake/exec-cache/z', false], ['code/a', true]])('비밀이 아닌 폴더 — %s', (folder, beside) => expectConnected(folder, true, beside));
+
+            it('비밀 폴더가 링크면 가리키는 곳의 안쪽도 닫는다', () => {
+                moveAndLink('.ssh', 'elsewhere/keys');
+                expectConnected('elsewhere/keys/sub', false);
+            });
+            it('`.openmake` 가 링크여도 비밀의 안쪽은 닫고 설치본은 연다', () => {
+                moveAndLink('.openmake', 'elsewhere/own');
+                expectConnected('elsewhere/own/sessions/a', false);
+                expectConnected('elsewhere/own/online/llm', true);
+                expect(readable(['.openmake/bin/omk'])).toEqual(['.openmake/bin/omk']);
+            });
+            it('`.openmake` 안의 비밀이 밖을 가리키는 링크면 가리키는 곳도 닫는다', () => {
+                moveAndLink('.openmake/sessions', 'elsewhere/sessions');
+                expect(readable(['elsewhere/sessions/s.jsonl', '.openmake/sessions/s.jsonl'])).toEqual([]);
+                expectConnected('elsewhere/sessions/a', false);
+            });
+            it('비밀 안의 git 디렉터리는 연결해도 열리지 않는다', () => {
+                put('.openmake/sessions/a/x');
+                put('.openmake/sessions/.git/config');
+                connect('.openmake/sessions/a');
+                const git = path.join(home, '.openmake/sessions/.git');
+                spec = { ...spec, protect: [{ gitDir: git, commonDir: git }] };
+                expect(findLinuxSandbox(spec)).toBe(bin);
+                expect(readable(['.openmake/sessions/.git/config'])).toEqual([]);
+            });
         });
         it('연결 폴더와 전용 캐시에만 쓰고, 그 둘은 옮기지 못한다', () => {
             sh('for p; do echo x > "$p"; done', ...['Documents/repo/a', '.openmake/exec-cache/k/b', 'c', '.openmake/exec-cache/d', '.openmake/bin/e'].map((p) => path.join(home, p)));

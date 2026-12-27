@@ -36,12 +36,12 @@ export function warnIfCatalogTruncated(result: SkillSearchResult): void {
     logger.warn(`스킬 카탈로그 상한(${result.limit}) 초과 — 대상 ${result.total}개 중 ${result.total - result.skills.length}개가 이름순으로 빠짐. 스킬을 정리하거나 SKILL_CATALOG_MAX_ITEMS(최대 200) 조정`);
 }
 
-/** active 스킬을 "- 이름: 설명" 한 줄씩 직렬화 — excludeIds(이미 주입된 바인딩 스킬)는 뺀다(dedup). */
-export function formatSkillCatalog(skills: AgentSkill[], excludeIds?: ReadonlySet<string>): { catalog: string; count: number } {
+/** active 스킬을 "- 이름: 설명" 한 줄씩 직렬화 — excludeIds(이미 주입된 바인딩 스킬)는 뺀다(dedup). callNames 는 이름이 겹치는 스킬만 있다. */
+export function formatSkillCatalog(skills: AgentSkill[], excludeIds?: ReadonlySet<string>, callNames?: ReadonlyMap<string, string>): { catalog: string; count: number } {
     const lines: string[] = [];
     for (const s of skills) {
         if (excludeIds?.has(s.id)) continue;
-        const safeName = s.name.replace(/[<>"&]/g, '');
+        const safeName = callNames?.get(s.id) ?? s.name.replace(/[<>"&]/g, '');
         const desc = (s.description ?? '').replace(/\s+/g, ' ').trim().slice(0, SKILL_CATALOG_DESC_MAX);
         lines.push(desc ? `- ${safeName}: ${desc}` : `- ${safeName}`);
     }

@@ -4,10 +4,12 @@
  * skill-repository.ts 에서 추출 (max-lines 정책 + 책임 분리).
  * `agent_skill_assignments` 테이블 전용. agent_id 가 '__global__' 또는
  * 'user:{userId}' 패턴인 경우도 같은 테이블로 표현.
+ * 읽는 조회는 모두 assignmentVisibleSql 을 건다 — 배정한 뒤 비공개로 바뀐 스킬이 개인 배정으로 나가지 않게.
  *
  * @module data/repositories/skill-assignment-repository
  */
 import { BaseRepository, type QueryParam } from '../../../data/repositories/base-repository';
+import { assignmentVisibleSql } from './skill-authz';
 import type { AgentSkill } from './skill-repository';
 import { rowToSkill } from './skill-row-mapper';
 
@@ -65,7 +67,7 @@ export class SkillAssignmentRepository extends BaseRepository {
                     MIN(a.priority) AS priority
              FROM agent_skills s
              JOIN agent_skill_assignments a ON s.id = a.skill_id
-             WHERE (${whereClause}) AND s.status = 'active'
+             WHERE (${whereClause}) AND s.status = 'active' AND ${assignmentVisibleSql('a', 's')}
              GROUP BY s.id, s.name, s.description, s.content, s.category, s.is_public,
                       s.created_by, s.created_at, s.updated_at, s.source_repo, s.source_path,
                       s.status, s.manifest_meta
@@ -78,19 +80,20 @@ export class SkillAssignmentRepository extends BaseRepository {
 
     /** 에이전트에 연결된 skill ID 목록 (__global__ 포함, userId 개인 스킬 포함) */
     async getSkillIdsForAgent(agentId: string, userId?: string): Promise<string[]> {
-        const conditions: string[] = ['agent_id = $1', "agent_id = '__global__'"];
+        const conditions: string[] = ['a.agent_id = $1', "a.agent_id = '__global__'"];
         const params: QueryParam[] = [agentId];
 
         if (userId) {
-            conditions.push('agent_id = $2');
+            conditions.push('a.agent_id = $2');
             params.push(`user:${userId}`);
         }
 
         const whereClause = conditions.join(' OR ');
         const result = await this.query<SkillIdRow>(
-            `SELECT DISTINCT skill_id
-             FROM agent_skill_assignments
-             WHERE ${whereClause}`,
+            `SELECT DISTINCT a.skill_id
+             FROM agent_skill_assignments a
+             JOIN agent_skills s ON s.id = a.skill_id
+             WHERE (${whereClause}) AND ${assignmentVisibleSql('a', 's')}`,
             params
         );
         return result.rows.map((row) => row.skill_id);
@@ -116,7 +119,10 @@ export class SkillAssignmentRepository extends BaseRepository {
 
     async getUserSkillIds(userId: string): Promise<string[]> {
         const result = await this.query<SkillIdRow>(
-            `SELECT skill_id FROM agent_skill_assignments WHERE agent_id = $1`,
+            `SELECT a.skill_id
+             FROM agent_skill_assignments a
+             JOIN agent_skills s ON s.id = a.skill_id
+             WHERE a.agent_id = $1 AND ${assignmentVisibleSql('a', 's')}`,
             [`user:${userId}`]
         );
         return result.rows.map((row) => row.skill_id);
@@ -132,7 +138,7 @@ export class SkillAssignmentRepository extends BaseRepository {
                     s.status, s.manifest_meta
              FROM agent_skills s
              JOIN agent_skill_assignments a ON s.id = a.skill_id
-             WHERE a.agent_id = $1 AND s.status = 'active'
+             WHERE a.agent_id = $1 AND s.status = 'active' AND ${assignmentVisibleSql('a', 's')}
              ORDER BY a.priority ASC, s.name ASC`,
             [`user:${userId}`]
         );
