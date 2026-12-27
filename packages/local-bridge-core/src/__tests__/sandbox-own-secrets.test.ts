@@ -16,6 +16,8 @@ const OWN = [
     '.openmake/config.json', '.openmake/browser-profile/Default/Cookies', '.openmake/browser-profile-downloads/guid',
     // 데스크톱 앱의 로컬 에이전트가 만든다 — MCP 서버 토큰·헤더와 대화 기록(보안 점검 H-8)
     '.openmake/agent.json', '.openmake/sessions/2026/session-1.jsonl',
+    // openmake_code 가 만든다 — 모델 서버 키와, 폴더·꾸러미마다 무엇을 허락했는지의 기록
+    '.openmake/providers.json', '.openmake/trust.json',
 ];
 /** 이름을 미리 적어 둘 수 없는 자격 — 설치본의 비밀, 백업, 아직 없는 이름. 설치본 폴더를 직접 연결하면 그 안은 읽는다. */
 const UNLISTED = ['.openmake/online/llm/.env', '.openmake/env.bak-before-x', '.openmake/online/litellm/litellm.env', '.openmake/config-backups/x.env', '.openmake/some-new-secret'];

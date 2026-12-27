@@ -225,12 +225,12 @@ export const OWN_READ_SUBPATHS = ['bin', 'node', 'node-dist', 'worktrees'];
 /**
  * 읽기를 차단할 비밀 경로 — 연결 폴더 재허용 줄보다 뒤라 이 안을 연결해도 막힌다. `.openmake/…` 는 CLI·데스크톱 앱 자신의 자격이다(API 키가 든
  * 설정, 로그인 쿠키가 든 브라우저 프로필과 그 다운로드 대기·업로드 사본 폴더 — 보안 점검 B-4·F-5. 데스크톱 앱의 로컬 에이전트가 만드는 MCP 서버
- * 토큰·헤더 `agent.json` 과 대화 기록 `sessions` — H-8). `.openmake` 의 나머지는 OWN_READ_SUBPATHS 가 닫는다.
+ * 토큰·헤더 `agent.json` 과 대화 기록 `sessions` — H-8, openmake_code 의 모델 서버 키 `providers.json` 과 폴더·꾸러미 허락 기록 `trust.json`). `.openmake` 의 나머지는 OWN_READ_SUBPATHS 가 닫는다.
  */
 export const SECRET_SUBPATHS = [
     '.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config/gcloud', 'Library/Keychains',
     '.openmake/config.json', '.openmake/browser-profile', '.openmake/browser-profile-downloads', '.openmake/browser-profile-uploads',
-    '.openmake/agent.json', '.openmake/sessions',
+    '.openmake/agent.json', '.openmake/sessions', '.openmake/providers.json', '.openmake/trust.json',
 ];
 /**
  * 도구 프로파일에서만 더 막는 자격 파일 — 확인 없이 뜨는 자식(폴더의 tsc 등)은 이 파일이 필요 없다(설계 D-7).
