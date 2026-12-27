@@ -33,7 +33,9 @@ it('잴 때마다 한도를 넘으면 까닭을 돌려준다', () => {
     expect(slowerThanLinear(run, 'ab', LENGTH)).toBe('"ab" 1000자 60ms → 두 배 240ms (4.0배)');
 });
 
-it('진짜 제곱 시간 정규식은 진짜 시계로 재도 걸린다', () => {
-    const quadratic = /a.*b/; // `a` 마다 줄 끝까지 다시 훑는다
-    expect(slowerThanLinear((text) => quadratic.test(text), 'a', 20_000)).toMatch(/두 배/);
+it('되풀이해 훑는 진짜 정규식은 진짜 시계로 재도 걸린다', () => {
+    // 제곱(4배)은 한도(3배)와 가까워, 짧은 글을 재는 동안만 바빠도 놓친다 — 4배를 가리는 것은 위의 가짜 시계 시험이 본다. 여기서는 글이
+    // 두 배면 수천 배 걸리는 것을 써서, 짧은 글(0.1ms 안팎)이 몇십 ms 튀어도 비가 한도 아래로 내려가지 않는다.
+    const exponential = /(a+)+b/;
+    expect(slowerThanLinear((text) => exponential.test(text), 'a', 13)).toMatch(/두 배/);
 });
