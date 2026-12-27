@@ -10,7 +10,7 @@ import * as os from 'os';
 import * as path from 'path';
 import {
     CACHE_SUBPATHS, GIT_CONFIG_READ_MAX, HOME_PRIVACY_SUBPATHS, PATH_PROBE_ENV_EXTRA_POSIX, OUTSIDE_AGENT_DENY, OWN_DIR, OWN_READ_SUBPATHS, SANDBOX_BIN, SANDBOX_PROFILE_MISSING_ERROR,
-    LINK_HOP_MAX, SANDBOX_SPAWN_ERROR_PREFIX, SECRET_SUBPATHS, sbq, sbSub, TOOL_ANCESTOR_MAX, TOOL_ANCESTOR_READ_NAMES, TOOL_HOME_READ_SUBPATHS,
+    LINK_HOP_MAX, SANDBOX_SPAWN_ERROR_PREFIX, SECRET_LINK_SCAN_DEPTH, SECRET_LINK_SCAN_MAX, SECRET_SUBPATHS, sbq, sbSub, TOOL_ANCESTOR_MAX, TOOL_ANCESTOR_READ_NAMES, TOOL_HOME_READ_SUBPATHS,
     TOOL_READ_EXTRA_MAX, TOOL_SECRET_SUBPATHS, USER_TMP_WRITE_REGEX,
 } from './constants';
 import { execCacheBase, execCacheDir } from './exec-cache';
@@ -25,10 +25,13 @@ function literalPath(p: string): string {
  * 도구 프로파일 홈 읽기의 연결 때 입력(설계 2026-11-16 D-15·D-18·D-19·§8) — 모두 FS 를 보는 층이 realpath 로 넘긴다.
  * top: 믿는 git 의 작업 트리 최상위(가드를 통과하고 root 와 다를 때만 다시 연다, 두 프로파일). extra: 추가 subpath(env 위치,
  * 허용 항목 심링크의 realpath 순서). literals: git 설정이 가리키는 파일. 가드·중복 제거·상한은 sandboxProfileText 가 건다.
+ * links: 비밀 자리가 링크일 때 가리키는 곳(두 프로파일) — 커널은 링크를 다 푼 경로로 견주므로 링크 이름과 함께 닫는다.
  */
-export interface ToolRead { top?: string | null; extra?: string[]; literals?: string[] }
-/** 도구 프로파일이 홈에서 읽기를 여는 범위 — 프로파일을 만들 때 쓴 값 그대로(설계 D-22·§9 N2). */
-export interface ReadScope { home: string; allow: string[]; literals: string[] }
+export interface ToolRead { top?: string | null; extra?: string[]; literals?: string[]; links?: SecretLinks }
+/** 가리키는 곳 — own: `~/.openmake`, secrets: `SECRET_SUBPATHS`, toolSecrets: `TOOL_SECRET_SUBPATHS`. 링크가 아닌 것은 싣지 않는다. */
+export interface SecretLinks { own?: string; secrets?: string[]; toolSecrets?: string[] }
+/** 도구 프로파일이 홈에서 읽기를 여는 범위 — 프로파일을 만들 때 쓴 값 그대로(설계 D-22·§9 N2). closed 는 링크인 비밀이 가리키는 곳. */
+export interface ReadScope { home: string; allow: string[]; literals: string[]; closed?: string[] }
 
 export function within(p: string, dir: string): boolean {
     const [a, d] = [literalPath(p), literalPath(dir)];
@@ -63,6 +66,7 @@ export function linkFollowable(home: string, root: string, gitDirs: string[], p:
 
 /** 도구 프로파일 읽기 범위 안인가(설계 D-22·§9 N2) — 홈 밖은 닿는다. 홈 안은 허용 subpath·literal 안이어야 하고 비밀 목록 밖이어야 한다. */
 export function reachable(scope: ReadScope, p: string): boolean {
+    if (scope.closed?.some((s) => within(p, s))) return false;
     if (!within(p, scope.home)) return true;
     if ([...SECRET_SUBPATHS, ...TOOL_SECRET_SUBPATHS].some((s) => within(p, path.join(scope.home, s)))) return false;
     return scope.allow.some((a) => within(p, a)) || scope.literals.some((l) => literalPath(l) === literalPath(p));
@@ -108,15 +112,16 @@ function toolAllow(root: string, home: string, read: ToolRead): [string[], strin
 export function toolReadScope(root: string, git: GitPaths | null, home: string, read: ToolRead = {}): ReadScope {
     const g = git?.gitDir ? git : null;
     const [allow, literals] = toolAllow(root, home, read);
-    return { home, allow: [...allow, ...reopen(root, g, home, read.top)], literals };
+    const closed = [...(read.links?.secrets ?? []), ...(read.links?.toolSecrets ?? [])];
+    return { home, allow: [...allow, ...reopen(root, g, home, read.top)], literals, ...(closed.length ? { closed } : {}) };
 }
 
 /**
- * `~/.openmake` 의 읽기를 닫는 줄 — 여는 자리(OWN_READ_SUBPATHS·전용 캐시)를 뺀 나머지. 그 자리들까지 가는 폴더는 메타데이터만 연다(`realpath` 가
- * 길목마다 lstat 한다). 연결 폴더 재허용 줄의 **뒤**에 두어 홈을 연결해도 닫힌 채다. 연결 폴더가 이 안이면(설치본을 연결) 앞에 두어 그 폴더는 열린다.
+ * `~/.openmake`(own — 링크면 가리키는 곳)의 읽기를 닫는 줄 — 여는 자리(OWN_READ_SUBPATHS·전용 캐시)를 뺀 나머지. 그 자리들까지 가는 폴더는 메타데이터만 연다(`realpath` 가
+ * 길목마다 lstat 한다). 연결 폴더 재허용 줄의 **뒤**에 두어 홈을 연결해도 닫힌 채고, 쓰기도 함께 닫는다. 연결 폴더가 이 안이면(inOwn — 설치본을 연결) 앞에
+ * 두어 그 폴더는 열리고, 쓰기는 첫 쓰기 금지 줄이 이미 닫아 둔 채다.
  */
-function ownReadLines(home: string, inside: string[]): string[] {
-    const own = path.join(home, OWN_DIR);
+function ownLines(own: string, inside: string[], inOwn: boolean): string[] {
     const cache = inside[inside.length - 1];
     const open = [...OWN_READ_SUBPATHS.map((d) => path.join(own, d)), cache];
     const steps = new Set([own]);
@@ -124,12 +129,21 @@ function ownReadLines(home: string, inside: string[]): string[] {
         for (let d = path.dirname(p); within(d, own) && d !== own; d = path.dirname(d)) steps.add(d);
     }
     return [
-        `(deny file-read* (require-all (subpath ${sbq(own)}) (require-not (require-any ${subs(open)}))))`,
+        `(deny file-read*${inOwn ? '' : ' file-write*'} (require-all (subpath ${sbq(own)}) (require-not (require-any ${subs(open)}))))`,
         `(allow file-read-metadata ${[...steps].map((d) => `(literal ${sbq(d)})`).join(' ')})`,
     ];
 }
 
 const subs = (list: string[]): string => list.map((p) => `(subpath ${sbq(p)})`).join(' ');
+
+/** 연결 폴더 안에서 닫힌 자리까지 가는 폴더(root 자신은 뺀다) — 앞의 자리부터, 자리마다 가까운 것부터, 겹치는 것은 한 번. */
+function stepsInside(root: string, closed: string[]): string[] {
+    const out = new Set<string>();
+    for (const p of closed) {
+        for (let d = path.dirname(literalPath(p)); within(d, root) && !within(root, d); d = path.dirname(d)) out.add(d);
+    }
+    return [...out];
+}
 
 /**
  * 프로파일 텍스트. 정책: 기본 allow → 쓰기는 폴더·임시 이름·전용 캐시로 제한, 비밀 경로는 읽기 차단.
@@ -143,18 +157,26 @@ const subs = (list: string[]): string => list.map((p) => `(subpath ${sbq(p)})`).
  * 디렉터리가 폴더 밖이라 git(커밋·인덱스) 쓰기를 열어 준다 — linked worktree 는 객체·참조가 common dir 에 있어 그쪽도 연다(E5).
  * protect: 끝 금지 줄을 걸 git 디렉터리들(하나에 한 줄) — 기본은 git. 믿지 않아도(탐지 실패) 연결 폴더의 `.git` 디렉터리와, 폴더 안을
  * 가리키는 gitfile·심링크의 대상은 지킨다(리뷰 F2·N2, `protectedGitDirs`).
- * read: 도구 프로파일 홈 읽기 입력(ToolRead) — 생략하면 비어 있다.
+ * read: 도구 프로파일 홈 읽기 입력과 링크인 비밀이 가리키는 곳(ToolRead) — 생략하면 비어 있다.
  * cache: 이 폴더의 전용 캐시(EXEC_CACHE_SUBPATH) — exec 만 쓴다. 홈의 캐시에는 쓰기를 하나도 열지 않는다.
  * `file-write-unlink` 금지: 연결 폴더·전용 캐시 **자신**의 이름을 바꾸거나 지우지 못하게 한다. 비켜 놓고 그 이름의 심링크를 두면 샌드박스 밖의
  * 코어가 심링크 너머를 폴더로 알았다(2026-12-24 실측). 구체 연산이라 순서와 무관하게 묶음 허용을 이긴다 — 폴더 안의 것은 막지 않는다.
+ * 비밀 자리는 읽기와 함께 쓰기도 닫고, 연결 폴더 안에서 그 자리(와 지키는 git 디렉터리)까지 가는 폴더도 같은 줄에 둔다 — 금지는 경로 글자 기준이라
+ * 이름이 바뀌면 걸리지 않는다. 그 폴더들 안에 만들고 쓰는 것은 막지 않는다.
  */
 export function sandboxProfileText(root: string, git: GitPaths | null, home: string, tool: boolean, protect: GitPaths[] = git ? [git] : [], read: ToolRead = {}, cache = execCacheDir(execCacheBase(home), root)): string {
     const g = git?.gitDir ? git : null; // 빈 문자열은 git 없음(종전 규칙)
     const common = g ? g.commonDir || g.gitDir : '';
     const separate = !!g && literalPath(common) !== literalPath(g.gitDir);
     const privacy = sbSub(home, HOME_PRIVACY_SUBPATHS);
-    const own = ownReadLines(home, [root, cache]);
-    const inOwn = within(root, path.join(home, OWN_DIR));
+    const { own: ownAt = path.join(home, OWN_DIR), secrets = [], toolSecrets = [] } = read.links ?? {};
+    const inOwn = within(root, ownAt);
+    const own = ownLines(ownAt, [root, cache], inOwn);
+    const secretList = [...SECRET_SUBPATHS.map((d) => path.join(home, d)), ...secrets];
+    const toolSecretList = [...TOOL_SECRET_SUBPATHS.map((d) => path.join(home, d)), ...toolSecrets];
+    const [secretPaths, toolSecretPaths] = [subs(secretList), subs(toolSecretList)];
+    const gitDirs = protect.filter((p) => p.gitDir).flatMap((p) => [p.commonDir || p.gitDir, p.gitDir]);
+    const steps = stepsInside(root, [...secretList, ...(tool ? toolSecretList : []), ownAt, ...gitDirs]);
     const toolRead = (): string[] => {
         const [allow, lits] = toolAllow(root, home, read);
         const items = [subs(allow), ...lits.map((l) => `(literal ${sbq(l)})`)].join(' ');
@@ -170,16 +192,16 @@ export function sandboxProfileText(root: string, git: GitPaths | null, home: str
         ...(separate ? [`(allow file-write* (subpath ${sbq(common)}))`] : []),
         `(allow file-write* (subpath "/private/tmp") (subpath "/dev") (regex ${sbq(USER_TMP_WRITE_REGEX)}))`,
         ...(tool ? [] : [`(allow file-write* (subpath ${sbq(cache)}))`]),
-        `(deny file-write-unlink (literal ${sbq(literalPath(root))})${tool ? '' : ` (literal ${sbq(cache)})`})`,
+        `(deny file-write-unlink (literal ${sbq(literalPath(root))})${tool ? '' : ` (literal ${sbq(cache)})`}${steps.map((d) => ` (literal ${sbq(d)})`).join('')})`,
         `(deny file-read* ${privacy})`,
         `(allow file-read-metadata ${privacy})`,
         ...(tool ? toolRead() : []),
         ...(inOwn ? own : []),
         `(allow file-read* ${subs(reopen(root, g, home, read.top))})`,
         ...(inOwn ? [] : own),
-        `(deny file-read* ${sbSub(home, SECRET_SUBPATHS)})`,
-        ...(tool ? [`(deny file-read* ${sbSub(home, TOOL_SECRET_SUBPATHS)})`] : []),
-        ...(tool ? [`(deny file-read-metadata ${sbSub(home, SECRET_SUBPATHS)} ${sbSub(home, TOOL_SECRET_SUBPATHS)})`] : []),
+        `(deny file-read* file-write* ${secretPaths})`,
+        ...(tool ? [`(deny file-read* file-write* ${toolSecretPaths})`] : []),
+        ...(tool ? [`(deny file-read-metadata ${secretPaths} ${toolSecretPaths})`] : []),
         ...(tool ? ['(deny network*)'] : []),
         ...protect.flatMap(gitDenyLine),
         '',
@@ -288,11 +310,77 @@ function toolRead(home: string, spelled: string, root: string, git: GitPaths | n
     return { top: inputs.top ?? null, extra, literals };
 }
 
+/** 링크를 이만큼 따라간다 — 넘으면(고리) 가리키는 곳이 없다. */
+const LINK_HOPS_MAX = 32;
+
+/** p 가 가리키는 곳 — 있으면 실제 경로, 없으면 있는 데까지 풀고 나머지는 링크에 적힌 대로 잇는다. 나중에 생길 자리도 닫으려는 것이다. */
+function aim(p: string, hops = LINK_HOPS_MAX): string | null {
+    const real = realOrNull(p);
+    if (real !== null) return real;
+    const dir = path.dirname(p);
+    const up = hops <= 0 || dir === p ? null : aim(dir, hops - 1);
+    if (up === null) return null;
+    const at = path.join(up, path.basename(p));
+    let to: string;
+    try { to = fs.readlinkSync(at); } catch { return at; }
+    return aim(path.resolve(up, to), hops - 1);
+}
+
+/** 실행 권한이 있는 보통 파일인가. */
+function isProgram(p: string): boolean {
+    try { const st = fs.statSync(p); return st.isFile() && (st.mode & 0o111) !== 0; } catch { return false; }
+}
+
+/**
+ * 비밀 폴더(dirs — 실제 경로) **안의** 링크가 가리키는 곳 — 얕은 것부터, SECRET_LINK_SCAN_DEPTH 단계까지 left 개만 본다. 실행 파일은 뺀다: docker 의
+ * 플러그인처럼 폴더 안에 도구로 가는 링크를 두는 것이 있고, 닫으면 그 도구가 돌지 않는다.
+ */
+function linksInside(dirs: string[], left: number): string[] {
+    const out: string[] = [];
+    for (let depth = 0; depth < SECRET_LINK_SCAN_DEPTH; depth++) {
+        const next: string[] = [];
+        for (const dir of dirs) {
+            let entries: fs.Dirent[] = [];
+            try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { /* 폴더가 아니거나 읽지 못한다 */ }
+            for (const e of entries) {
+                if (left-- <= 0) return out;
+                const p = path.join(dir, e.name);
+                if (e.isDirectory()) next.push(p);
+                const t = e.isSymbolicLink() ? aim(p) : null;
+                if (t !== null && !isProgram(t)) out.push(t);
+            }
+        }
+        dirs = next;
+    }
+    return out;
+}
+
+/**
+ * 링크인 비밀 자리가 가리키는 곳 — 중간 폴더가 링크인 것(`~/.config` 등)과 비밀 폴더 안의 링크도 담는다. 홈 자신이나 그 위를 가리키면 버린다: 막으면
+ * 아무 명령도 돌지 못한다. `/dev` 아래(`~/.ssh/known_hosts` → `/dev/null` 등)도 버린다: 닫으면 `>/dev/null` 을 쓰는 명령이 다 막힌다. `~/.openmake` 의
+ * 비밀은 이 프로그램이 쓰는 폴더라 안을 훑지 않는다.
+ */
+export function secretLinks(home: string): SecretLinks {
+    const notDev = (t: string): boolean => !within(t, '/dev');
+    const targets = (list: string[]): string[] => list.flatMap((d) => {
+        const p = path.join(home, d);
+        const t = aim(p);
+        return t === null || t === p || within(home, t) ? [] : [t];
+    });
+    const [own] = targets([OWN_DIR]);
+    const secrets = targets(SECRET_SUBPATHS).filter(notDev);
+    const places = SECRET_SUBPATHS.filter((d) => !d.startsWith(`${OWN_DIR}/`)).flatMap((d) => realOrNull(path.join(home, d)) ?? []).filter((p) => !within(home, p));
+    for (const t of linksInside(places, SECRET_LINK_SCAN_MAX)) {
+        if (notDev(t) && !within(home, t) && ![...places, ...secrets].some((s) => within(t, s))) secrets.push(t);
+    }
+    return { ...(own ? { own } : {}), secrets, toolSecrets: targets(TOOL_SECRET_SUBPATHS).filter(notDev) };
+}
+
 /** 연결 때 프로파일 두 개(exec·도구)와 읽기 범위 — 홈 realpath 가 실패하면 null(fail-closed). home 은 테스트가 바꾼다. */
 export function buildSandboxProfiles(root: string, git: GitPaths | null, protect: GitPaths[], inputs: ReadInputs, homeDir = os.homedir(), cache?: string): Profiles | null {
     const home = realOrNull(homeDir);
     if (home === null) return null;
-    const read = toolRead(home, homeDir, root, git, inputs);
+    const read = { ...toolRead(home, homeDir, root, git, inputs), links: secretLinks(home) };
     return {
         exec: sandboxProfileText(root, git, home, false, protect, read, cache),
         tool: sandboxProfileText(root, git, home, true, protect, read),

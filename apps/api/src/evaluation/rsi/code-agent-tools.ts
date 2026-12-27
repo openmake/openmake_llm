@@ -217,7 +217,7 @@ async function navigate(ws: CodeWorkspace, args: CodeToolArgs): Promise<string> 
         throw new ToolRefusal(`알 수 없는 op: ${String(args.op)}`);
     }
     if (!lines.length) lines.push('(결과 없음)');
-    if (skipped) lines.unshift(`(자격증명 파일 ${skipped}개 건너뜀)`);
+    if (skipped) lines.unshift(`(자격증명 항목 ${skipped}개 건너뜀)`);
     if (truncated) lines.unshift('(상한에 걸려 일부만 나옴)');
     return lines.join('\n');
 }
@@ -303,7 +303,7 @@ async function dispatch(ws: CodeWorkspace, tool: CodeToolName, args: CodeToolArg
             const all = r.stdout.split('\n').filter(Boolean);
             const shown = all.filter((name) => !isHiddenName(name.replace(/\/$/, '')));
             const lines = all.length ? shown : ['(빈 폴더)'];
-            return done([...(all.length > shown.length ? [`(자격증명 파일 ${all.length - shown.length}개 건너뜀)`] : []), ...lines].join('\n'));
+            return done([...(all.length > shown.length ? [`(자격증명 항목 ${all.length - shown.length}개 건너뜀)`] : []), ...lines].join('\n'));
         }
     }
 }

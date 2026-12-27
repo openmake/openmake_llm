@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "0d08b07bbc5b2f82eae590f9ec5b61f956dcc6a5a7ff8034969ef71b698a95c2",
+  "ring0Hash": "3c483cecd0f4e28b6194702ae75892f24b7856153a2e9c206c6b3c7f572910e7",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -269,7 +269,7 @@
     },
     "apps/api/src/evaluation/rsi/code-agent-tools.ts": {
       "role": "grader",
-      "sha256": "9af5b8989d5f0b1ff519f642174d3c7854fad99ea3cbd0ed773459792a92f01f"
+      "sha256": "a74b26a7383a7f2c6b4e28af820a1ed4fce6d0313ec2da7524100964e69d5a30"
     },
     "apps/api/src/evaluation/rsi/companion-guidance.ts": {
       "role": "grader",
@@ -973,6 +973,11 @@
       "date": "2026-12-27",
       "reason": "끝내기의 글을 실제 동작에 맞춘다 — 한 번도 재지 못하고 스스로 끝난 앵커는 남은 앵커로 치지 않는다(코드는 그대로, 규약 1.35)",
       "ring0Hash": "0d08b07bbc5b2f82eae590f9ec5b61f956dcc6a5a7ff8034969ef71b698a95c2"
+    },
+    {
+      "date": "2026-12-27",
+      "reason": "코드 에이전트 도구의 건너뜀 안내를 실제 도구와 같은 글(항목)로 맞춘다. 채점·평가셋·통계는 바꾸지 않는다",
+      "ring0Hash": "3c483cecd0f4e28b6194702ae75892f24b7856153a2e9c206c6b3c7f572910e7"
     }
   ]
 }

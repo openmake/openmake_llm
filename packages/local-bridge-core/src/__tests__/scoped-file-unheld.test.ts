@@ -8,6 +8,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { Closed } from '../closed';
 
 type Scoped = typeof import('../scoped-file');
 const real = process.platform;
@@ -39,7 +40,7 @@ const NEVER: readonly string[] = ['readdir', 'rm'];
 
     it('바꾸지 않으면 통째로 지운다 — 심링크는 링크만', async () => {
         fs.symlinkSync(out, path.join(root, 'sub/d/link'));
-        await scoped.deleteScoped({ root, base: root }, 'sub/d', null);
+        await scoped.deleteScoped({ root, base: root, closed: Closed.NONE }, 'sub/d', null);
         expect(fs.existsSync(path.join(root, 'sub/d'))).toBe(false);
         expect(outside()).toEqual(TREE);
     });
@@ -64,7 +65,7 @@ const NEVER: readonly string[] = ['readdir', 'rm'];
                 return fh;
             }) as never);
         }
-        await scoped.deleteScoped({ root, base: root }, 'sub/d', null).catch(() => undefined);
+        await scoped.deleteScoped({ root, base: root, closed: Closed.NONE }, 'sub/d', null).catch(() => undefined);
         jest.restoreAllMocks();
         return { seen, swapped };
     }

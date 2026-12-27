@@ -21,6 +21,7 @@
  *
  * @module code-nav
  */
+import { Closed } from './closed';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -80,12 +81,12 @@ type Walked = WalkResult & { startReal: string };
  * base 아래 파일을 나열한다. 제외 디렉토리·심링크는 건너뛰고, 파일 수 상한에서 자른다.
  * startAbs 가 파일이면 그 파일 하나만 대상이 된다(경로로 한 파일을 지목한 경우).
  */
-export async function walkFiles(baseAbs: string, startAbs: string, deadline: number): Promise<WalkResult> {
-    const { files, truncated, skipped } = await walk(baseAbs, startAbs, deadline);
+export async function walkFiles(baseAbs: string, startAbs: string, deadline: number, closed = Closed.NONE): Promise<WalkResult> {
+    const { files, truncated, skipped } = await walk(baseAbs, startAbs, deadline, closed);
     return { files, truncated, skipped };
 }
 
-async function walk(baseAbs: string, startAbs: string, deadline: number): Promise<Walked> {
+async function walk(baseAbs: string, startAbs: string, deadline: number, closed: Closed): Promise<Walked> {
     const [startReal, baseReal] = await Promise.all([fsp.realpath(startAbs), fsp.realpath(baseAbs)]).catch(() => ['', '']);
     const none = (skipped: number): Walked => ({ files: [], startReal, truncated: false, skipped });
     const st = startReal ? await fsp.stat(startReal).catch(() => null) : null;
@@ -96,7 +97,7 @@ async function walk(baseAbs: string, startAbs: string, deadline: number): Promis
     // 시작 경로가 심링크면 가리키는 대상의 이름으로도 판정한다 — `notes.txt → .env` 를 path 로 지목하면 받은 이름만 보고 제외를
     // 지났다(훑기 중의 심링크는 따라가지 않으므로 남은 길은 시작 경로뿐, 설계 D-10). 파일·디렉터리 모두, realpath 실패는 "없음".
     const linked = path.basename(startReal) !== path.basename(startAbs) || (await fsp.lstat(startAbs).catch(() => null))?.isSymbolicLink();
-    if (linked && isSecretFile(path.basename(startReal))) return none(1);
+    if ((linked && isSecretFile(path.basename(startReal))) || closed.has(startReal)) return none(1);
     if (st.isFile()) return isSecretFile(path.basename(startAbs)) ? none(1) : { ...none(0), files: [rel(startAbs)] };
 
     const files: string[] = [];
@@ -115,7 +116,8 @@ async function walk(baseAbs: string, startAbs: string, deadline: number): Promis
             if (CODE_NAV_EXCLUDED_DIRS.includes(e.name)) continue;
             // 자격증명 이름은 파일·디렉토리 모두 건너뛴다(항목 1건으로 셈) — 셸 폴백의 find -prune·
             // rg -g '!name' 도 디렉토리를 자르므로, 파일에만 걸면 두 백엔드 결과가 갈린다(리뷰 지적).
-            if (isSecretFile(e.name)) { skipped++; continue; }
+            // 닫힌 자리(closed.ts)도 같은 셈이다.
+            if (isSecretFile(e.name) || closed.has(path.join(dir, e.name))) { skipped++; continue; }
             if (e.isDirectory()) {
                 stack.push(path.join(dir, e.name));
             } else if (e.isFile()) {
@@ -146,7 +148,7 @@ async function readWalked(baseAbs: string, startAbs: string, startReal: string, 
 }
 
 /** grep — 파일을 훑어 "상대경로:줄번호:내용" 목록을 만든다. */
-async function grep(baseAbs: string, startAbs: string, m: BridgeMsg, deadline: number): Promise<BridgeCodeNav> {
+async function grep(baseAbs: string, startAbs: string, m: BridgeMsg, deadline: number, closed: Closed): Promise<BridgeCodeNav> {
     const src = String(m.pattern ?? '');
     if (!src.trim()) throw new Error('pattern 이 필요합니다');
     if (src.length > CODE_NAV_PATTERN_MAX_CHARS) throw new Error(`pattern 이 너무 깁니다 (${CODE_NAV_PATTERN_MAX_CHARS}자 이하)`);
@@ -160,7 +162,7 @@ async function grep(baseAbs: string, startAbs: string, m: BridgeMsg, deadline: n
         CODE_NAV_MAX_MATCHES,
     );
 
-    const walked = await walk(baseAbs, startAbs, deadline);
+    const walked = await walk(baseAbs, startAbs, deadline, closed);
     const matches: string[] = [];
     let truncated = walked.truncated;
     for (const rel of walked.files) {
@@ -189,8 +191,8 @@ async function grep(baseAbs: string, startAbs: string, m: BridgeMsg, deadline: n
 }
 
 /** files — 파일별 줄 수(구조 개요용). 내용은 돌려주지 않는다. */
-async function files(baseAbs: string, startAbs: string, deadline: number): Promise<BridgeCodeNav> {
-    const walked = await walk(baseAbs, startAbs, deadline);
+async function files(baseAbs: string, startAbs: string, deadline: number, closed: Closed): Promise<BridgeCodeNav> {
+    const walked = await walk(baseAbs, startAbs, deadline, closed);
     const out: { path: string; lines: number }[] = [];
     let truncated = walked.truncated;
     for (const rel of walked.files) {
@@ -208,9 +210,9 @@ async function files(baseAbs: string, startAbs: string, deadline: number): Promi
  * code_nav 진입점. startAbs 는 호출부가 스코프를 확정한 절대경로여야 한다.
  * op 는 'grep' | 'files' 만 허용한다(그 외는 오류 — 임의 연산 금지).
  */
-export async function runCodeNav(baseAbs: string, startAbs: string, m: BridgeMsg): Promise<BridgeCodeNav> {
+export async function runCodeNav(baseAbs: string, startAbs: string, m: BridgeMsg, closed = Closed.NONE): Promise<BridgeCodeNav> {
     const deadline = Date.now() + codeNavBudgetMs(CODE_NAV_TIMEOUT_MS, FS_OP_TIMEOUT_MS);
-    if (m.op === 'grep') return grep(baseAbs, startAbs, m, deadline);
-    if (m.op === 'files') return files(baseAbs, startAbs, deadline);
+    if (m.op === 'grep') return grep(baseAbs, startAbs, m, deadline, closed);
+    if (m.op === 'files') return files(baseAbs, startAbs, deadline, closed);
     throw new Error(`지원하지 않는 code_nav op: ${m.op}`);
 }

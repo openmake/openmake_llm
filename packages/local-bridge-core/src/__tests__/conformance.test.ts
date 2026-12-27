@@ -9,7 +9,8 @@ import { EXEC_DENYLIST, matchDenylist, normalizeForDenylist } from '../denylist'
 import { execCacheBase, execCacheDir, execCacheEnv } from '../exec-cache';
 import { buildExecEnv } from '../exec-env';
 import { bulkApprovalAllowed, folderNameOf, pathListSeparator, shellInvocation } from '../platform';
-import { linkFollowable, miseEnvDirs, reachable, readGuard, sandboxProfileText } from '../sandbox';
+import { Closed } from '../closed';
+import { linkFollowable, miseEnvDirs, reachable, readGuard, sandboxProfileText, type SecretLinks } from '../sandbox';
 import { parseGitConfigReads } from '../git-trust';
 import { safeFrom, safeFromAsync } from '../scope';
 import { RequestGuard } from '../request-guard';
@@ -212,7 +213,7 @@ describe('platform', () => {
 describe('sandbox-profile', () => {
     type In = {
         root: string; gitDir: string | null; commonDir?: string; tool?: boolean; protect?: { gitDir: string; commonDir: string }[];
-        top?: string; extra?: string[]; literals?: string[];
+        top?: string; extra?: string[]; literals?: string[]; links?: { own?: string; secrets?: string[]; toolSecrets?: string[] };
     };
     const doc = load<{ cases: Case<In, { profile: string }>[] }>('sandbox-profile');
     // `{{HOME}}` 자리에 넣는 임의 홈 — 실제 홈에 의존하지 않는다(Rust 러너와 같은 값, 입력 글자에도 넣는다).
@@ -222,10 +223,10 @@ describe('sandbox-profile', () => {
     const FAKE_CACHE = '/synthetic/fakecache';
 
     it.each(doc.cases.map((c) => [c.id, c] as const))('%s — 프로파일 전체 텍스트가 같다', (_id, c) => {
-        const { root, gitDir, commonDir, tool, protect, top, extra, literals } = c.input;
+        const { root, gitDir, commonDir, tool, protect, top, extra, literals, links } = c.input;
         // commonDir 를 적지 않으면 git dir 와 같다(일반 레포). 빈 gitDir 은 git 없음(종전 규칙). protect(목록)를 적지 않으면 [git].
         const git = gitDir ? { gitDir: h(gitDir), commonDir: h(commonDir ?? gitDir) } : null;
-        const read = { top: top === undefined ? null : h(top), extra: (extra ?? []).map(h), literals: (literals ?? []).map(h) };
+        const read = { top: top === undefined ? null : h(top), extra: (extra ?? []).map(h), literals: (literals ?? []).map(h), ...(links ? { links: JSON.parse(h(JSON.stringify(links))) as typeof links } : {}) };
         const got = sandboxProfileText(h(root), git, FAKE_HOME, tool === true, protect ?? (git ? [git] : []), read, FAKE_CACHE);
         expect(got).toBe(h(c.expect.profile));
     });
@@ -238,6 +239,8 @@ describe('home-read', () => {
         envDirs: Case<{ env: Record<string, string> }, string[]>[];
         follow: Case<{ home: string; root: string; gitDirs?: string[]; path: string }, boolean>[];
         reach: Case<{ scope: { home: string; allow: string[]; literals: string[] }; path: string }, boolean>[];
+        closed: Case<{ home: string; root: string; links: SecretLinks; path: string }, string>[];
+        closedWin32: Case<{ home: string; root: string; links: SecretLinks; path: string }, string>[];
     }>('home-read');
     it.each(doc.guard.map((c) => [c.id, c] as const))('guard/%s', (_id, c) => {
         expect(readGuard(c.input.home, c.input.path, c.input.top === true)).toBe(c.expect);
@@ -253,6 +256,12 @@ describe('home-read', () => {
     });
     it.each(doc.reach.map((c) => [c.id, c] as const))('reach/%s', (_id, c) => {
         expect(reachable(c.input.scope, c.input.path)).toBe(c.expect);
+    });
+    it.each([
+        ...doc.closed.map((c) => [`closed/${c.id}`, c, path.posix] as const), ...doc.closedWin32.map((c) => [`closedWin32/${c.id}`, c, path.win32] as const),
+    ])('%s', (_id, c, rules) => {
+        const closed = Closed.of(c.input.home, c.input.root, c.input.links, rules);
+        expect(closed.has(c.input.path) ? 'closed' : closed.isUnder(c.input.path) ? 'holds' : 'open').toBe(c.expect);
     });
 });
 
