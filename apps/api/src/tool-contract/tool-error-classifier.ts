@@ -189,6 +189,15 @@ const PERMISSION_HINT = '권한 또는 보안 정책으로 거절된 호출입�
     + '허용되는 인자·리소스로 바꾸거나 다른 접근 방식을 시도하세요.';
 const INVALID_ARGS_HINT = '입력 인자가 도구 스키마와 맞지 않습니다. 필수 필드와 형식을 점검하여 인자를 수정한 뒤 다시 호출하세요.';
 const PROVIDER_HINT = '외부 서비스/제공자 측 일시 장애로 보입니다. 잠시 후 재시도하거나 대체 도구를 사용하세요.';
+/** OAuth 동적 등록에서 콜백 주소만 거절된 것 — 인자·계정 문제가 아니다 */
+const REDIRECT_URI_NOT_ALLOWED: TextMatcher = {
+    test: (text: string): boolean => {
+        const lower = text.toLowerCase();
+        return lower.includes('dynamic client registration') && lower.includes('invalid_redirect_uri');
+    },
+};
+const REDIRECT_URI_HINT = '상대 인증 서버가 이 서버의 콜백 주소를 허용하지 않습니다. '
+    + '상대 운영자의 허용이나 사전 등록된 client_id가 필요합니다. 인자를 바꿔 다시 호출해도 결과가 같습니다.';
 
 /**
  * 구조가 분명한 인자 검증 실패 — 낱말 규칙(권한·시간 초과 …)보다 먼저 본다. 검증 글에는 인자 이름이 그대로 실려
@@ -240,6 +249,13 @@ export const CATEGORY_RULES: readonly CategoryRule[] = [
         pattern: CIRCUIT_OPEN,
         retryable: true,
         hint: PROVIDER_HINT,
+    },
+    {
+        // invalid·400 이 들어 있어 invalid_args 로 읽히기 쉽다 — 콜백 주소 거절은 인자 문제가 아니다
+        category: 'permission',
+        pattern: REDIRECT_URI_NOT_ALLOWED,
+        retryable: false,
+        hint: REDIRECT_URI_HINT,
     },
     {
         category: 'permission',

@@ -32,6 +32,14 @@ describe('classifyToolError', () => {
         expect(r.retryable).toBe(false);
     });
 
+    it('OAuth 동적 등록의 콜백 주소 거절은 invalid_args가 아니라 permission으로 안내', () => {
+        const r = classifyToolError('Dynamic Client Registration rejected (HTTP 400): invalid_redirect_uri — redirect_uri is not on the allowlist for dynamic registration: https://example.com/api/mcp/oauth/callback');
+        expect(r.category).toBe('permission');
+        expect(r.retryable).toBe(false);
+        expect(r.hint).toContain('콜백 주소를 허용하지 않습니다');
+        expect(r.hint).toContain('client_id');
+    });
+
     it('스키마/필수 인자 오류를 invalid_args로 분류', () => {
         const r = classifyToolError('Invalid arguments: required field "query" missing');
         expect(r.category).toBe('invalid_args');
