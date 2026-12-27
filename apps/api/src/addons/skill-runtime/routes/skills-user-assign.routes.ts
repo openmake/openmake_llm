@@ -19,7 +19,7 @@ import { asyncHandler } from '../../../utils/error-handler';
 import { success, notFound, unauthorized } from '../../../utils/api-response';
 import { assignSkillSchema } from '../../../schemas/agents.schema';
 import { getSkillManager } from '../skill-manager';
-import { canViewSkill } from '../data/skill-authz';
+import { canAssignPersonally, canViewSkill } from '../data/skill-authz';
 import { createLogger } from '../../../utils/logger';
 
 const logger = createLogger('SkillsUserAssignRoutes');
@@ -54,6 +54,11 @@ router.post('/:skillId/user-assign', requireAuth, validate(assignSkillSchema), a
     const skill = await getSkillManager().getSkillById(skillId);
     if (!skill || !canViewSkill(skill, { userId, userRole: req.user?.role || 'user' })) {
         res.status(404).json(notFound('스킬'));
+        return;
+    }
+    // 볼 수는 있어도 자기 대화에 실을 수는 없는 것(관리자가 보는 남의 비공개 스킬) — 받아 두면 배정했다고 보이고 아무것도 실리지 않는다
+    if (!canAssignPersonally(skill, userId)) {
+        res.status(409).json({ error: 'SKILL_PRIVATE', detail: '다른 사용자의 비공개 스킬은 자기에게 할당할 수 없습니다. 공개한 뒤 할당하세요.' });
         return;
     }
     if (skill.status && skill.status !== 'active') {

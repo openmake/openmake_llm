@@ -2,6 +2,7 @@
  * 스킬 권한 — 조회(canViewSkill·assertAgentSkillsReadable)와 본문 변경/삭제(assertSkillMutationAllowed).
  *
  * 변경: 사용자 스킬은 소유자 또는 관리자, 시스템 스킬(createdBy NULL)은 관리자만.
+ * 개인 배정: 배정한 뒤에 비공개로 바뀔 수 있어 읽을 때마다 다시 본다(canAssignPersonally·assignmentVisibleSql).
  * skill_manifests.prompt_md 가 전 사용자 시스템 프롬프트 주입의 SoT 라 시스템 스킬 본문 변경은
  * 저장형 프롬프트 인젝션과 같다. (2026-09-02 보안 리뷰 H1: 종전엔 아무 인증 사용자가 통과했다)
  */
@@ -21,6 +22,23 @@ const PERSONAL_AGENT_PREFIX = 'user:';
 export function canViewSkill(skill: { createdBy?: string | null; isPublic?: boolean }, actor: SkillActor): boolean {
     return !skill.createdBy || skill.isPublic === true || canAccess('generic', 'read', { ownerId: skill.createdBy }, { userId: actor.userId, role: actor.userRole });
 }
+
+/**
+ * 자기에게 배정해 쓸 수 있는 스킬인가 — 볼 수 있는 것과 같되 **관리자 역할은 보지 않는다**. 관리자가 남의 비공개 스킬을 열어 볼 수는
+ * 있어도, 그 본문이 관리자 자신의 모든 대화에 실리면 안 된다(남이 쓴 지침이 관리자 권한의 도구와 만난다).
+ */
+export function canAssignPersonally(skill: { createdBy?: string | null; isPublic?: boolean }, userId: string): boolean {
+    return canViewSkill(skill, { userId, userRole: 'user' });
+}
+
+/**
+ * 배정에서 시작하는 조회에 거는 조건 — 개인 배정이면 canAssignPersonally 와 같은 규칙을 **지금의** 스킬 행으로 다시 본다.
+ * 만든 사람이 공개를 거두면 배정 행은 남고 조회에서만 빠져, 다시 공개하면 되살아난다. 관리자가 에이전트·`__global__` 에 한 배정은 그대로 통과한다.
+ * @param a agent_skill_assignments 의 별칭
+ * @param s agent_skills 의 별칭
+ */
+export const assignmentVisibleSql = (a: string, s: string): string =>
+    `(${a}.agent_id NOT LIKE '${PERSONAL_AGENT_PREFIX}%' OR ${s}.created_by IS NULL OR ${s}.is_public = TRUE OR ${a}.agent_id = '${PERSONAL_AGENT_PREFIX}' || ${s}.created_by)`;
 
 /** 에이전트 배정 목록의 조회 권한 — 다른 사람의 개인 배정(`user:<id>`)은 관리자만 본다. 그 밖의 에이전트는 공용이다. */
 export function assertAgentSkillsReadable(agentId: string, actor: SkillActor): void {

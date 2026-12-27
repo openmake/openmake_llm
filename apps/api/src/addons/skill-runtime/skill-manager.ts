@@ -33,6 +33,7 @@ import type {
     DraftListOptions,
     DraftListResult,
 } from './data/skill-repository';
+import { assignmentVisibleSql } from './data/skill-authz';
 import { findByCallName, skillCallNames, type FoundSkill } from './skill-call-names';
 import { recordSkillUsage } from './skill-usage-log';
 import { filterByAddonEntitlement } from './skill-entitlement-filter';
@@ -414,6 +415,7 @@ export class SkillManager {
                 INNER JOIN agent_skill_assignments asa ON asa.skill_id = sm.id
                 INNER JOIN agent_skills ags ON ags.id = sm.id AND ags.status = 'active'
                 WHERE (asa.agent_id = $1 OR asa.agent_id = $2${userClause})
+                  AND ${assignmentVisibleSql('asa', 'ags')}
                   AND sm.version = (
                       SELECT version FROM skill_manifests WHERE id = sm.id
                       ORDER BY ${SKILL_VERSION_LATEST_ORDER_SQL} LIMIT 1
@@ -532,6 +534,7 @@ export class SkillManager {
             -- 이 조인이 없으면 지운 스킬의 denied 바인딩이 계속 도구를 막는다 (2026-09-20 발견).
             INNER JOIN agent_skills ags ON ags.id = stb.skill_id AND ags.status = 'active'
             WHERE (asa.agent_id = $1 OR asa.agent_id = $2${userClause})
+              AND ${assignmentVisibleSql('asa', 'ags')}
             ORDER BY stb.skill_id, stb.tool_name
         `;
         try {
