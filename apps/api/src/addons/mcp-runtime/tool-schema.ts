@@ -11,6 +11,9 @@
 import type { MCPTool } from '../../tool-contract/types';
 import { MCP_HIDDEN_TOOL_ARGS } from '../../config/runtime-limits';
 import { MCP_TOOL_SCHEMA } from '../../config/agent-task-browser-web';
+import { createLogger } from '../../utils/logger';
+
+const logger = createLogger('ExternalMCP');
 
 /** MCP 클라이언트(SDK)가 돌려주는 도구 형식. */
 export interface SDKTool {
@@ -88,4 +91,12 @@ export function sdkToolToMCPTool(sdkTool: SDKTool): MCPTool {
             required: (sdkTool.inputSchema?.required || []).filter((key) => !MCP_HIDDEN_TOOL_ARGS.has(key)),
         },
     };
+}
+
+/** 스키마에서 숨긴 인자가 들어와도(mcp_call 메타 도구 경유·이전 턴 기억) 서버로 보내지 않는다. */
+export function dropHiddenArgs(args: Record<string, unknown>, tool: string): Record<string, unknown> {
+    const hidden = Object.keys(args).filter((key) => MCP_HIDDEN_TOOL_ARGS.has(key));
+    if (hidden.length === 0) return args;
+    logger.info(`"${tool}" 호출에서 숨김 인자 제거: ${hidden.join(', ')}`);
+    return Object.fromEntries(Object.entries(args).filter(([key]) => !MCP_HIDDEN_TOOL_ARGS.has(key)));
 }

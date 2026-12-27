@@ -174,6 +174,8 @@ export const mcpRouter = Router();
               connectionError: failure?.message ?? null,
               /** 원인 코드 — 프론트가 i18n 문구로 바꿔 보여준다 (`auth_required` 등) */
               connectionErrorCode: failure?.code ?? null,
+              /** 연결은 됐지만 도구 호출이 로그인에서 막혔다 — 사유 코드(connectionErrorCode 와 같은 값) */
+              signInCode: isConnected ? (effective?.signInCode ?? null) : null,
               connectionErrorAt: live || isConnected ? null : (persistedErrors.get(server.id)?.at ?? null),
               /** 원격 서버에 OAuth 토큰이 저장돼 있는가 (stdio 는 항상 false) */
               oauthConnected: oauthConnected.has(server.id),

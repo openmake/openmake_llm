@@ -17,7 +17,7 @@ const LIST = '/api/mcp/servers';
 
 interface Row {
   id: string; name: string; transport_type: 'stdio'; connectionStatus: string; toolCount: number; enabled: boolean;
-  auto_spawn: boolean; visibility: string; user_id: string | null; connectionErrorCode?: string | null; connectionError?: string | null;
+  auto_spawn: boolean; visibility: string; user_id: string | null; connectionErrorCode?: string | null; connectionError?: string | null; signInCode?: string | null;
   catalog_template_id?: string; env?: Record<string, string>;
 }
 const server = (over: Partial<Row> = {}): Row => ({
@@ -110,6 +110,27 @@ test('켜는 요청이 거절되면 이유를 알리고 꺼진 채로 둔다', a
     assert.ok(labels(v).includes(m.enable));
     assert.deepEqual(v.intlErrors, []);
   } finally { release(); await v.cleanup(); }
+});
+
+test('연결은 됐지만 도구 호출에 로그인이 필요한 서버 — 연결됨과 함께 사유와 로그인 버튼을 보인다', async () => {
+  const v = await connectors(server({ connectionStatus: 'connected', toolCount: 14 })).view;
+  try {
+    assert.ok(!labels(v).includes(m.oauthLogin), '문제가 없으면 버튼도 없다');
+  } finally { await v.cleanup(); }
+  for (const code of ['auth_required', 'redirect_uri_not_allowed'] as const) {
+    const w = await connectors(server({ connectionStatus: 'connected', toolCount: 14, signInCode: code }), {
+      [`POST ${LIST}/s1/oauth/start`]: () => fail(424, 'MCP_SIGN_IN_REDIRECT_URI_NOT_ALLOWED', 'x'),
+    }).view;
+    const { toasts, release } = captureToasts();
+    try {
+      assert.ok(row(w).textContent!.includes(m.status.connected));
+      assert.ok(row(w).textContent!.includes(ko.install.connection.reason[code]));
+      await press(w, m.oauthLogin);
+      await w.until(() => toasts.length > 0, '알림');
+      assert.deepEqual(writes(w), ['POST /s1/oauth/start']);
+      assert.equal(toasts[0].detail, ko.install.codes.MCP_SIGN_IN_REDIRECT_URI_NOT_ALLOWED);
+    } finally { release(); await w.cleanup(); }
+  }
 });
 
 test('로그인을 시작하지 못하면 화면 언어로 사유를 알린다 — 상대가 준 본문은 보이지 않는다', async () => {
