@@ -142,8 +142,25 @@ describe('다른 요청이 섞였거나 대상이 둘 이상이면 모델이 이
         `이 확장을 통해서 스크린샷을 찍고 싶어. ${PW} 연결해줘`,
         `MCP 이용해 브라우저를 다루고 싶은데 ${PW} 가져와서 추가해줘`,
         `Can you add the MCP server ${PW}? I will use the MCP tomorrow`,
-        // 추가를 함께 말한 읽기 요청은 도구만 보인다(자동 실행 아님)
-        'MCP를 이용해서 https://example.com 내용을 가져와서 표에 추가해줘',
+        // 설치와 "표에 추가" 를 함께 말하면 설치 쪽을 놓치지 않는다
+        `${PW} MCP 서버 추가해주고 결과는 표에 추가해줘`,
+        `Add the MCP server ${PW} and add the result to my notes`,
+        // 구성요소 자체를 추가해 달라는 말은 어디에든 설치일 수 있다
+        `문서에 적힌 ${PW} 플러그인 추가해줘`,
+        `Add this plugin ${PW} to my docs`,
+        `${PW} MCP 추가하고 결과를 표에 추가해줘`,
+        `${PW} 이 플러그인을 우리 노트에 추가해줘`,
+        'https://mcp.example.com/mcp 를 문서에 추가해줘',
+        `Please add ${PW} as a plugin to my docs`,
+        `Can you add ${PW} MCP to my docs?`,
+        `Add ${PW}, an MCP server, to my page builder`,
+        `Add the data MCP server ${PW} to my docs`,
+        'Add https://mcp.example.com/mcp to my docs',
+        // MCP 서버일 수 있는 주소에 연결해 달라는 말
+        'Register https://mcp.example.com/mcp for my spreadsheet work',
+        'Connect the MCP to https://mcp.example.com/mcp and read the title',
+        // 앞말만으로는 읽기인지 설치인지 알 수 없다
+        'MCP 이용해 자료를 모으고 있어. https://example.com 연결해줘',
     ])('도구만 보인다: %s', (message) => {
         expect(detectInstallIntent(message)).toEqual({ expose: true, calls: [], only: false });
     });
@@ -227,6 +244,14 @@ describe('설치 요청이 아니다', () => {
         'MCP 써서 https://example.com 가져와줘',
         'playwright MCP 서버를 통해 https://example.com 에 접속하고 제목을 가져와줘',
         `MCP 이용해 ${PW} 리드미 가져와줘`,
+        // 추가할 곳이 표·노트이면 설치가 아니다
+        'MCP를 이용해서 https://example.com 내용을 가져와서 표에 추가해줘',
+        'MCP 통해 https://example.com 열어줘. 결과는 노트에 추가해줘',
+        'Would you add the MCP result from https://example.com to the table?',
+        'Can you add the plugin output of https://example.com to my notes?',
+        // 설치된 도구를 웹 화면에 붙여 읽는 말
+        'Could you connect the playwright MCP to https://example.com and get the title?',
+        'Could you connect the MCP browser to https://example.com and read the heading?',
     ])('%s', (message) => {
         expect(detectInstallIntent(message)).toEqual({ expose: false, calls: [], only: false });
     });

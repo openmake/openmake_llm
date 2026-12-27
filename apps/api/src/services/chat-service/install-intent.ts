@@ -9,7 +9,7 @@
 import { COMMAND_START_RE, FOREIGN_INSTALL_COMMANDS } from '../../config/install-address';
 import { INSTALL_ADDRESS_MAX_CHARS } from '../../config/install';
 import {
-    GITHUB_OTHER_VIEW_RE, INSTALL_TARGET_PATTERNS, INSTALL_TOOL_USE_PATTERNS, INSTALL_BROAD_VERB_PATTERNS, INSTALL_COMMAND_IN_TEXT_RE, INSTALL_COMPONENT_WORD_RE, INSTALL_CONNECT_VERB_PATTERNS, INSTALL_FILLER_RE,
+    GITHUB_OTHER_VIEW_RE, INSTALL_TARGET_PATTERNS, INSTALL_TOOL_USE_PATTERNS, INSTALL_BROAD_VERB_PATTERNS, INSTALL_COMMAND_IN_TEXT_RE, INSTALL_COMPONENT_WORD_RE, INSTALL_CONNECT_TO_PAGE_RE, INSTALL_CONNECT_VERB_PATTERNS, INSTALL_ELSEWHERE_RE, INSTALL_FILLER_RE,
     INSTALL_INTENT_EXCLUDE_PATTERNS, INSTALL_NUMBERED_LINE_RE, INSTALL_PHRASE_RE, INSTALL_PICK_ALL_RE, INSTALL_PICK_BOTH_RE, INSTALL_PICK_FILLER_RE,
     INSTALL_PICK_HINT_RE, INSTALL_PICK_JOINER_RE, INSTALL_PICK_MAX, INSTALL_PICK_NUMBER_RE, INSTALL_PICK_PUNCTUATION_RE, INSTALL_PICK_RANGE_RE,
     INSTALL_REQUEST_RE, INSTALL_TALK_LOOKBACK, INSTALL_TOOL_INTENT_PATTERNS, INSTALL_URL_RE, INSTALL_VERB_PATTERNS, MCP_ENDPOINT_URL_RE, TRAILING_SENTENCE_RE,
@@ -246,19 +246,24 @@ export function detectInstallIntent(message: string | undefined, talk?: InstallT
     const named = INSTALL_COMPONENT_WORD_RE.test(target.rest);
     const address = parseInstallAddress(target.text);
     const explicit = some(INSTALL_VERB_PATTERNS, target.rest);
-    const installs = explicit || (named && some(INSTALL_BROAD_VERB_PATTERNS, target.rest));
+    // "표에 추가해줘"·"add … to my notes" 의 동사는 여기에 설치해 달라는 말이 아니다
+    const rest = target.rest.replace(INSTALL_ELSEWHERE_RE, ' ');
+    // 지우고 나면 앞에 남는 "추가하고" 가 설치 쪽의 동사다("MCP 추가하고 결과를 표에 추가해줘")
+    const andThen = rest !== target.rest && /(?:추가|등록|연결|연동)\s*하고/.test(rest);
+    const installs = explicit || (named && (andThen || some(INSTALL_BROAD_VERB_PATTERNS, rest)));
     // "https://mcp.example.com/mcp 연결해줘" — 주소 모양이 무엇을 붙이는지 말해 준다
-    const connects = !installs && address.kind === 'remote' && MCP_ENDPOINT_URL_RE.test(address.url) && some(INSTALL_CONNECT_VERB_PATTERNS, target.rest);
+    const connects = !installs && address.kind === 'remote' && MCP_ENDPOINT_URL_RE.test(address.url) && some(INSTALL_CONNECT_VERB_PATTERNS, rest);
     if (!installs && !connects) return exposed;
     if (address.kind === 'unsupported') return address.code === 'ADDRESS_AMBIGUOUS' ? EXPOSED : exposed;
-    if (some(INSTALL_INTENT_EXCLUDE_PATTERNS, target.rest)) return INSTALL_REQUEST_RE.test(target.rest) ? EXPOSED : exposed;
+    if (some(INSTALL_INTENT_EXCLUDE_PATTERNS, target.rest)) return INSTALL_REQUEST_RE.test(rest) ? EXPOSED : exposed;
     if (!named && needsComponentWord(address, target)) return EXPOSED;
     const only = !/[\p{L}\p{N}]/u.test(besidesInstall(target.rest));
     // 넓은 동사만으로 본 설치는, 구성요소가 도구로 쓰이거나 상태를 말하는 문장이면
     // 설치 이야기가 아니다("MCP 로 … 가져와"). 그 밖의 섞인 요청은 도구만 보이고
     // 모델이 고른다 — 스스로 부르는 것은 요청이 설치뿐일 때만이다.
-    if (!explicit && installs && !only && some(INSTALL_TARGET_PATTERNS, target.rest)) return EXPOSED;
-    if (!explicit && installs && some(INSTALL_TOOL_USE_PATTERNS, target.rest)) return exposed;
+    if (!explicit && address.kind === 'remote' && !MCP_ENDPOINT_URL_RE.test(address.url) && INSTALL_CONNECT_TO_PAGE_RE.test(text)) return exposed;
+    if (!explicit && installs && !only && some(INSTALL_TARGET_PATTERNS, rest)) return EXPOSED;
+    if (!explicit && installs && some(INSTALL_TOOL_USE_PATTERNS, rest)) return exposed;
     if (!explicit && installs && !only) return EXPOSED;
     // 명령·엔드포인트 옆에 다른 일이 적혀 있으면 그것을 설치하라는 말인지 알 수 없다
     if ((connects || (target.command && !named)) && !only) return EXPOSED;
