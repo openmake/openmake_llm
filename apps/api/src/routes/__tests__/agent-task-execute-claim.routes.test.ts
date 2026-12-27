@@ -109,6 +109,18 @@ describe('POST /:taskId/resume', () => {
         await (dispatchAgentTask.mock.calls[0][0] as { run: () => Promise<void> }).run();
         expect(serviceExecute).toHaveBeenCalledWith(expect.objectContaining({ resume: expect.objectContaining({ fromTurn: 2, fromStep }) }));
     });
+    it('번호는 작업을 차지한 뒤에 읽는다 — 앞 실행의 종료 정리가 그 사이에 남긴 스텝과 겹치지 않게', async () => {
+        await resume(req(), mockRes(), jest.fn());
+        expect(getLatestAgentTaskStep.mock.invocationCallOrder[0]).toBeGreaterThan(claimForExecute.mock.invocationCallOrder[0]);
+    });
+    it('번호를 읽지 못하면 차지한 것을 되돌리고 오류를 낸다 — 대기 중으로 남지 않는다', async () => {
+        getLatestAgentTaskStep.mockRejectedValueOnce(new Error('DB 끊김'));
+        const next = jest.fn();
+        await resume(req(), mockRes(), next);
+        expect(revertClaim).toHaveBeenCalledWith('t1', claim);
+        expect(dispatchAgentTask).not.toHaveBeenCalled();
+        expect(next).toHaveBeenCalledWith(expect.objectContaining({ message: 'DB 끊김' }));
+    });
     it('claim 0행이면 400·디스패치 없음', async () => {
         claimForExecute.mockResolvedValue(null);
         const res = mockRes();
