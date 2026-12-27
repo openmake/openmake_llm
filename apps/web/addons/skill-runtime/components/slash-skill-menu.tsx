@@ -4,7 +4,7 @@ import { Fragment, useEffect, useRef } from "react";
 import { Sparkles, ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
-import { skillCategoryLabel, skillSlug, type SkillSummary } from "@/addons/skill-runtime/skills-api";
+import { skillCategoryLabel, skillCommand, type SkillSummary } from "@/addons/skill-runtime/skills-api";
 
 interface SlashSkillMenuProps {
   /** 표시할 스킬 목록 (검색 시 평면 / 미검색 시 카테고리순 정렬된 단일 배열) */
@@ -104,7 +104,7 @@ export function SlashSkillMenu({
                     <span className="flex items-baseline gap-2">
                       <span className="truncate text-sm font-medium text-fg">{skill.name}</span>
                       <span className="shrink-0 font-mono text-[11px] text-muted">
-                        /{skillSlug(skill.name)}
+                        /{skillCommand(skill)}
                       </span>
                     </span>
                     {skill.description && (

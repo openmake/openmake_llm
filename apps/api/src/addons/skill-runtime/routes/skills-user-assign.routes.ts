@@ -19,7 +19,7 @@ import { asyncHandler } from '../../../utils/error-handler';
 import { success, notFound, unauthorized } from '../../../utils/api-response';
 import { assignSkillSchema } from '../../../schemas/agents.schema';
 import { getSkillManager } from '../skill-manager';
-import { canAssignPersonally, canViewSkill } from '../data/skill-authz';
+import { canAssignPersonally, canViewSkill, forViewer } from '../data/skill-authz';
 import { createLogger } from '../../../utils/logger';
 
 const logger = createLogger('SkillsUserAssignRoutes');
@@ -39,7 +39,7 @@ router.get('/user-assigned', requireAuth, asyncHandler(async (req: Request, res:
         return;
     }
     const skills = await getSkillManager().getUserSkills(userId);
-    res.json(success(skills));
+    res.json(success(skills.map((s) => forViewer(s, { userId, userRole: req.user?.role || 'user' }))));
 }));
 
 router.post('/:skillId/user-assign', requireAuth, validate(assignSkillSchema), asyncHandler(async (req: Request, res: Response) => {

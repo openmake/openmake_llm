@@ -50,16 +50,9 @@ export const skillRuntime: SkillRuntime = {
         return getSkillManager().buildSkillPromptForIds(skillIds, userId);
     },
 
-    /**
-     * 슬래시 명령 해석용 검색 — 매칭 규칙(slug ↔ 이름)은 Base 가 갖고, 여기서는 후보만 준다.
-     * content 가 null 인 행은 주입할 것이 없으므로 뺀다.
-     */
-    async searchActiveSkills(opts: { search: string; limit: number; userId?: string }): Promise<SkillSummary[]> {
-        const result = await getSkillManager().searchSkills({
-            search: opts.search, status: 'active', limit: opts.limit,
-            ...(opts.userId ? { userId: opts.userId } : {}),
-        });
-        return result.skills.map(s => ({ id: s.id, name: s.name, content: s.content ?? '' }));
+    async findSkillByCommand(slug: string, userId?: string): Promise<SkillSummary | null> {
+        const skill = await getSkillManager().findSkillByCommand(slug, userId);
+        return skill && { id: skill.id, name: skill.name, content: skill.content };
     },
 
     recordUsage(events: SkillUsageEvent[]): void {

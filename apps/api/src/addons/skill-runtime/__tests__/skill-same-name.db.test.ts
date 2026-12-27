@@ -52,4 +52,15 @@ describeOrSkip('이름이 같은 스킬 — 실제 조회', () => {
         expect(await body('plug-closed:witness')).toEqual([]);
         expect(await body('witness', 'nobody')).toEqual(['본문 plug-open']);
     });
+
+    it('채팅의 `/이름` 도 보이는 명령마다 그 스킬이 열리고, 비공개 스킬은 열리지 않는다', async () => {
+        const mine = await manager.listCommands(ME);
+        expect([...mine.values()].sort()).toEqual(['plug-a-witness', 'plug-b-witness', expect.stringMatching(/^witness-/)]);
+        for (const [id, command] of mine) expect((await manager.findSkillByCommand(command, ME))?.id).toBe(id);
+        expect((await manager.findSkillByCommand('plug-a-witness', ME))?.content).toBe('본문 plug-a');
+        expect((await manager.listCommands()).size).toBe(0);
+        expect((await manager.findSkillByCommand('witness'))?.content).toBe('본문 plug-open');
+        await pool.query(`UPDATE agent_skills SET status = 'draft' WHERE created_by = $1`, [OTHER]);
+        expect(await manager.findSkillByCommand('witness')).toBeNull();
+    });
 });

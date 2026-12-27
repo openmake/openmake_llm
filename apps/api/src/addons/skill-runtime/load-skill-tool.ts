@@ -17,8 +17,8 @@ import type { UserContext } from '../../tool-contract/types';
 import type { FoundSkill } from './skill-call-names';
 import { INSTRUCTION_MAX_CHARS } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
-import { matchAssetPath, sameNameNote, skillBodies, skillFiles } from './skill-load-text';
-import { recordSkillUsage, recordAutoSelect } from './skill-usage-log';
+import { matchAssetPath, notOpenedNote, sameNameNote, skillBodies, skillFiles } from './skill-load-text';
+import { autoSelectFlags, recordSkillUsage, recordAutoSelect } from './skill-usage-log';
 import { placeSkillFiles, type PlacedSkill } from './skill-workspace';
 
 const logger = createLogger('LoadSkillTool');
@@ -118,15 +118,19 @@ export const loadSkillTool: MCPToolDefinition<LoadSkillArgs> = {
             const { getSkillManager } = await import('./skill-manager');
             const skills = (await getSkillManager().findSkillsByNames(names, userId))
                 .map((s): LoadedSkill => ({ ...s, shared: !!s.createdBy && s.createdBy !== userId }));
+            const limit = Math.max(1, autoSelectFlags().topK);
+            const tried = names.slice(0, limit);
+            const untried = names.slice(limit);
             if (skills.length === 0) {
                 recordAutoSelect({ event: 'miss', userId, requested: names.length, matched: 0 });
-                return text(`요청한 스킬을 찾지 못했습니다: ${names.join(', ')}`);
+                return text(`요청한 스킬을 찾지 못했습니다: ${tried.join(', ')}${notOpenedNote([], untried, limit)}`);
             }
             const assetPaths = strings(args.asset_paths);
             const offset = position(args.offset);
             // 글에는 부르는 이름을 적는다 — 딸린 파일·이어 보기를 그 이름으로 다시 부른다(놓을 자리는 저장 이름과 id 로 정한다)
             const loaded = await Promise.all(skills.map(async (s) => ({ ...s, placed: await place(s, offset), name: s.callName ?? s.name })));
-            const note = sameNameNote(skills);
+            const called = new Set(skills.flatMap((s) => s.calledAs));
+            const note = sameNameNote(skills) + notOpenedNote(tried.filter((n) => n.trim() && !called.has(n)), untried, limit);
             const room = INSTRUCTION_MAX_CHARS - note.length;
             const result = (assetPaths.length > 0 ? await readFiles(loaded, assetPaths, offset, room) : skillBodies(loaded, room, offset)) + note;
             logger.info(`load_skill: ${skills.map((s) => s.name).join(', ')}${assetPaths.length > 0 ? ` 파일 ${assetPaths.length}개` : ''} (user=${userId ?? 'guest'})`);

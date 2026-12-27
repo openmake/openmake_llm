@@ -102,5 +102,6 @@ describe('요청한 이름마다 따로 정한다', () => {
             expect(found.map((s) => [s.id, s.sameName])).toEqual([['a', ['q:witness']]]);
         }
         expect(findByCallName(two, ['p:witness', 'p:witness'], slugify, 'me')[0].sameName).toBeUndefined();
+        expect(findByCallName(two, [' P:witness', '없는 것', 'p:witness'], slugify, 'me').map((s) => s.calledAs)).toEqual([[' P:witness', 'p:witness']]);
     });
 });

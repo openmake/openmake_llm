@@ -6,6 +6,8 @@ export interface SkillSummary {
   name: string;
   description: string;
   category: string;
+  /** 이름이 같은 명령이 되는 스킬에만 있다 — 서버가 가른 명령 */
+  command?: string;
 }
 
 interface SkillSearchResponse {
@@ -26,6 +28,11 @@ export function skillSlug(name: string): string {
     .trim()
     .replace(/[^\p{L}\p{N}]+/gu, "-")
     .replace(/^-+|-+$/g, "");
+}
+
+/** 이 스킬을 여는 명령(`/` 뒤) — 겹치면 서버가 가른 것, 아니면 이름의 slug */
+export function skillCommand(skill: SkillSummary): string {
+  return skill.command ?? skillSlug(skill.name);
 }
 
 /**

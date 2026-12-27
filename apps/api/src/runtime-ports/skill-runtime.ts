@@ -61,8 +61,8 @@ export interface SkillRuntime {
     applyCatalogToTools(tools: ToolDefinition[], allTools: ToolDefinition[], opts?: SkillCatalogOptions): Promise<ToolDefinition[]>;
     /** 지정한 skill_id 들의 프롬프트 — 외부 provider 경로가 쓴다 */
     buildSkillPromptForIds(skillIds: string[], userId?: string): Promise<string>;
-    /** active 스킬 검색 — 슬래시 명령(`/slug`)의 해석기가 쓴다. 매칭 규칙은 Base(chat/slash-command)에 있다 */
-    searchActiveSkills(opts: { search: string; limit: number; userId?: string }): Promise<SkillSummary[]>;
+    /** 슬래시 명령(`/slug`)이 여는 active 스킬 — 없으면 null. 이름이 겹치는 스킬을 가르는 것은 구현이 한다(자동 완성과 같은 이름) */
+    findSkillByCommand(slug: string, userId?: string): Promise<SkillSummary | null>;
     /** 사용 이벤트 기록 — 절대 throw 하지 않고 await 도 필요 없다 */
     recordUsage(events: SkillUsageEvent[]): void;
     /** 주입 상한 초과 턴에 후보를 목록으로 넘겨 모델이 load_skill 로 고르게 할지 */
@@ -84,7 +84,7 @@ const NULL_SKILL_RUNTIME: SkillRuntime = {
     async getActiveSkillBindings() { return []; },
     async applyCatalogToTools(tools) { return tools; },
     async buildSkillPromptForIds() { return ''; },
-    async searchActiveSkills() { return []; },
+    async findSkillByCommand() { return null; },
     recordUsage() { /* no-op */ },
     isOfferEnabled() { return false; },
     proceduralHooks() { return undefined; },
