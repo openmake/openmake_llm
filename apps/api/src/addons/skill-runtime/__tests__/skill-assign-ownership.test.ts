@@ -72,11 +72,16 @@ describe('POST /api/agents/skills/:skillId/user-assign', () => {
         expect((await assign({ ...base, status: 'draft', createdBy: '7', isPublic: false })).status).toBe(404);
     });
 
+    test('관리자도 남의 비공개 스킬은 자기에게 배정하지 않는다 — 배정해도 실리지 않는다', async () => {
+        expect((await assign({ ...base, createdBy: '7', isPublic: false }, '1/admin')).status).toBe(409);
+        expect(manager.assignSkillToUser).not.toHaveBeenCalled();
+    });
+
     test.each([
         ['공개', { createdBy: '7', isPublic: true }, '3/user'],
         ['본인 소유(본인이 설치한 확장 포함)', { createdBy: '3', isPublic: false }, '3/user'],
         ['시스템(createdBy 없음)', { createdBy: null, isPublic: false }, '3/user'],
-        ['관리자', { createdBy: '7', isPublic: false }, '1/admin'],
+        ['공개(관리자)', { createdBy: '7', isPublic: true }, '1/admin'],
     ])('%s 스킬은 배정한다', async (_name, own, user) => {
         expect((await assign({ ...base, ...own }, user)).status).toBe(200);
         expect(manager.assignSkillToUser).toHaveBeenCalledWith(user.split('/')[0], 's1', 0);

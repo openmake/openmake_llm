@@ -33,7 +33,9 @@ import type {
     DraftListOptions,
     DraftListResult,
 } from './data/skill-repository';
+import { assignmentVisibleSql } from './data/skill-authz';
 import { slugify } from '../../chat/slash-command';
+import { findByCallName, skillCallNames, type FoundSkill } from './skill-call-names';
 import { recordSkillUsage } from './skill-usage-log';
 import { filterByAddonEntitlement } from './skill-entitlement-filter';
 import { shouldInjectManifestSkill } from './manifest-injection-filter';
@@ -300,41 +302,33 @@ export class SkillManager {
      * @param opts.excludeIds \uc774\ubbf8 \uc8fc\uc785\ub41c \ubc14\uc778\ub529 \uc2a4\ud0ac \u2014 \uc774\uc911 \ub178\ucd9c \ubc29\uc9c0(dedup)
      */
     async buildSkillCatalog(opts: { excludeIds?: ReadonlySet<string>; userId?: string } = {}): Promise<{ catalog: string; count: number }> {
+        const result = await this.searchCallable(opts.userId);
+        warnIfCatalogTruncated(result);
+        return formatSkillCatalog(result.skills, opts.excludeIds, skillCallNames(result.skills, opts.userId));
+    }
+
+    /**
+     * 모델이 load_skill 로 부를 수 있는 스킬 — 카탈로그와 이름 조회가 같은 조건으로 읽는다(보이는 스킬을 못 부르는 일이 없게).
+     * userId 전달 시 본인 소유 비공개 스킬 포함(public OR own) — 미전달이면 public 전용.
+     * 확장 설치 스킬(전부 비공개)이 카탈로그에 안 실려 자동 호출이 불가능하던 갭 (2026-08-16).
+     */
+    private async searchCallable(userId?: string, opts: Pick<SkillSearchOptions, 'omitContent'> = {}): Promise<SkillSearchResult> {
         const repo = await this.ensureInitialized();
-        // userId 전달 시 본인 소유 비공개 스킬 포함(public OR own) — 미전달이면 public 전용.
-        // 확장 설치 스킬(전부 비공개)이 카탈로그에 안 실려 자동 호출이 불가능하던 갭 (2026-08-16).
-        const result = await repo.searchSkills({
-            status: 'active', sortBy: 'name', limit: SKILL_CATALOG_MAX_ITEMS, userId: opts.userId,
+        return repo.searchSkills({
+            status: 'active', sortBy: 'name', limit: SKILL_CATALOG_MAX_ITEMS, userId, ...opts,
             excludeAgentPersonas: SKILL_CATALOG_EXCLUDE_PERSONAS,
             excludeCategories: SKILL_CATALOG_EXCLUDE_CATEGORIES,
         });
-        warnIfCatalogTruncated(result);
-        return formatSkillCatalog(result.skills, opts.excludeIds);
     }
 
     /**
      * 이름으로 찾은 스킬(load_skill) — 카탈로그의 이름(대소문자 무관)이나 slug 와 맞는 것, 부른 순서대로 topK 개까지.
-     * 내 스킬과 공개 스킬만 본다. 같은 이름이면 내 것 → 시스템 → 다른 사용자가 공개한 것 순이다.
+     * 내 스킬과 공개 스킬만 본다. 같은 이름이면 내 것 → 시스템 → 다른 사용자가 공개한 것 순이고, 가르는 이름은 skill-call-names 가 짓는다.
      */
-    async findSkillsByNames(names: readonly string[], userId?: string, topK: number = SKILL_AUTO_SELECT_TOP_K): Promise<AgentSkill[]> {
+    async findSkillsByNames(names: readonly string[], userId?: string, topK: number = SKILL_AUTO_SELECT_TOP_K): Promise<FoundSkill[]> {
         if (names.length === 0) return [];
-        const repo = await this.ensureInitialized();
-        // 카탈로그와 같은 조건 — 카탈로그에 보이는 스킬을 못 불러오는 일이 없게(페르소나·절차 스킬 제외, 내 비공개 스킬 포함)
-        const { skills } = await repo.searchSkills({
-            status: 'active', sortBy: 'name', limit: SKILL_CATALOG_MAX_ITEMS, userId, excludeAgentPersonas: SKILL_CATALOG_EXCLUDE_PERSONAS,
-            excludeCategories: SKILL_CATALOG_EXCLUDE_CATEGORIES,
-        });
-        const isMine = (s: AgentSkill): boolean => userId !== undefined && s.createdBy === userId;
-        const rank = (s: AgentSkill): number => (isMine(s) ? 0 : s.createdBy ? 2 : 1);
-        const visible = skills.filter((s) => isMine(s) || s.isPublic === true).sort((a, b) => rank(a) - rank(b));
-        const found = new Set<AgentSkill>();
-        for (const wanted of names.slice(0, Math.max(1, topK)).map((n) => n.toLowerCase().trim()).filter(Boolean)) {
-            // 순수 한글 이름은 slug 가 비어 서로 맞아 버린다 — 빈 slug 는 견주지 않는다
-            const slug = slugify(wanted);
-            const hit = visible.find((s) => !found.has(s) && (s.name.toLowerCase() === wanted || (slug.length > 0 && slugify(s.name) === slug)));
-            if (hit) found.add(hit);
-        }
-        return [...found];
+        const { skills } = await this.searchCallable(userId);
+        return findByCallName(skills, names.slice(0, Math.max(1, topK)), slugify, userId);
     }
 
     /**
@@ -422,6 +416,7 @@ export class SkillManager {
                 INNER JOIN agent_skill_assignments asa ON asa.skill_id = sm.id
                 INNER JOIN agent_skills ags ON ags.id = sm.id AND ags.status = 'active'
                 WHERE (asa.agent_id = $1 OR asa.agent_id = $2${userClause})
+                  AND ${assignmentVisibleSql('asa', 'ags')}
                   AND sm.version = (
                       SELECT version FROM skill_manifests WHERE id = sm.id
                       ORDER BY ${SKILL_VERSION_LATEST_ORDER_SQL} LIMIT 1
@@ -457,21 +452,30 @@ export class SkillManager {
 
         // 주입 합계 상한 (프롬프트 다이어트 2026-09-05) — manifest-injection-plan.ts (순수): 페르소나 우선, 넘치면
         // 모델 선택(후보 목록 → load_skill) 또는 종전 결정적 규칙(순서대로 담고 나머지 건너뜀).
-        // 모델이 load_skill 로 부르는 이름 — 조회(findSkillsByNames)가 보는 저장 이름이라야 부를 수 있다
-        const nameOf = (r: { id: string; name: string }): string => r.name || r.id;
+        // 모델이 load_skill 로 부르는 이름 — 조회(findSkillsByNames)가 보는 저장 이름이라야 부를 수 있다. 이름이 겹치면 가르는 이름
+        // 조회에 없는 것(카탈로그 상한 밖, 조회 실패)은 부르라고 알리지 않는다 — 저장 이름으로 부르면 이름이 같은 다른 스킬이 열린다
+        const callable = await this.searchCallable(userId, { omitContent: true }).then((r) => r.skills, (e: unknown): AgentSkill[] => {
+            logger.warn(`부를 수 있는 스킬 조회 실패 — load_skill 안내 없이 배정된 본문만 싣는다: ${e instanceof Error ? e.message : String(e)}`);
+            return [];
+        });
+        const callableIds = new Set(callable.map((s) => s.id));
+        const callNames = skillCallNames(callable, userId);
+        const nameOf = (r: { id: string; name: string }): string => callNames.get(r.id) ?? (r.name || r.id);
         const plan = planManifestInjection(filtered, {
             maxChars: SKILL_MANIFEST_INJECT_MAX_CHARS, perSkillMaxChars: SKILL_MANIFEST_PER_SKILL_MAX_CHARS,
             offerOnOverflow: options.offerOnOverflow === true,
             isPersona: (r) => r.id === AGENT_PERSONA_SKILL_ID_PREFIX + r.assigned_to,
+            canLoad: (r) => callableIds.has(r.id),
             nameOf,
         });
         const injectedRows = plan.injected;
         if (plan.skipped.length > 0) logger.info(`manifest 주입 상한(${SKILL_MANIFEST_INJECT_MAX_CHARS}자) — agent=${agentId} 주입 ${injectedRows.length}개(${plan.injectedChars}자), 건너뜀: ${plan.skipped.map(r => r.id).join(', ')}`);
+        if (plan.withheld.length > 0) logger.info(`load_skill 로 열 수 없어 후보에서 뺀 스킬 — agent=${agentId}: ${plan.withheld.map(r => r.id).join(', ')}`);
         const blocks = injectedRows.map(r => {
             const safeName = nameOf(r).replace(/[<>"&]/g, '');
             return `<skill_context name="${safeName}">\n${r.prompt_md}\n</skill_context>`;
         });
-        const skillNames = injectedRows.map(r => manifestYamlField(r.manifest_yaml, 'name') || nameOf(r));
+        const skillNames = injectedRows.map(r => manifestYamlField(r.manifest_yaml, 'name') || r.name || r.id);
 
         // 사용 기록 — 주입된 스킬 id/version (개인 union 분은 아래서 추가)
         const injected: Array<{ skillId: string; skillVersion?: string }> = injectedRows.map(r => ({ skillId: r.id, skillVersion: r.version }));
@@ -488,7 +492,7 @@ export class SkillManager {
                     matchesSkillTriggers(readMetaTriggers(s.manifestMeta), query) &&
                     (!agentCategory || s.category === agentCategory || s.category === 'general'));
                 for (const s of userSkills.slice(0, Math.max(0, 15 - blocks.length))) {
-                    const safeName = s.name.replace(/[<>"&]/g, '');
+                    const safeName = nameOf(s).replace(/[<>"&]/g, '');
                     blocks.push(`<skill_context name="${safeName}">\n${clipText(s.content, MAX_SKILL_CONTENT_LENGTH)}\n</skill_context>`);
                     skillNames.push(s.name);
                     injected.push({ skillId: s.id });
@@ -531,6 +535,7 @@ export class SkillManager {
             -- 이 조인이 없으면 지운 스킬의 denied 바인딩이 계속 도구를 막는다 (2026-09-20 발견).
             INNER JOIN agent_skills ags ON ags.id = stb.skill_id AND ags.status = 'active'
             WHERE (asa.agent_id = $1 OR asa.agent_id = $2${userClause})
+              AND ${assignmentVisibleSql('asa', 'ags')}
             ORDER BY stb.skill_id, stb.tool_name
         `;
         try {

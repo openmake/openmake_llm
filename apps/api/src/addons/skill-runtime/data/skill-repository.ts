@@ -272,7 +272,7 @@ export class SkillRepository extends BaseRepository {
 
         const dataParams: QueryParam[] = [...params, limit, offset];
         const dataResult = await this.query(
-            `SELECT id, name, description, content, category, is_public, created_by, created_at, updated_at, source_repo, source_path, status, manifest_meta
+            `SELECT id, name, description, ${options.omitContent ? "''::text AS content" : 'content'}, category, is_public, created_by, created_at, updated_at, source_repo, source_path, status, manifest_meta
              FROM agent_skills
              ${whereClause}
              ORDER BY ${orderBy}
