@@ -115,10 +115,33 @@ export function classifyConnectError(error: unknown, { remote = true }: { remote
  * 도구 호출이 로그인에서 막힌 오류면 그 사유, 아니면 null. 도구 오류 문구 속의 401·403 은 도구가 부른 남의 서비스
  * 이야기일 수 있어, 문구가 아니라 SDK 의 인증 절차가 낸 오류만 센다.
  */
-export function signInFailureCode(error: unknown): McpConnectErrorCode | null {
+function signInFailureCode(error: unknown): McpConnectErrorCode | null {
     if (error instanceof Error && error.name === 'UnauthorizedError') return 'auth_required';
     const { code } = classifyConnectError(error);
     return code === 'redirect_uri_not_allowed' ? code : null;
+}
+
+/** 로그인에서 막힌 마지막 도구 호출 — 목록은 공개하고 호출에만 로그인을 요구하는 서버는 연결 상태로 알 수 없다. */
+export class SignInBlock {
+    private blocked: { tool: string; code: McpConnectErrorCode } | null = null;
+
+    clear(): void {
+        this.blocked = null;
+    }
+
+    /** 막혔던 도구가 됐으면 지운다. 로그인이 필요 없는 다른 도구의 성공은 풀렸다는 뜻이 아니다. */
+    succeeded(tool: string): void {
+        if (this.blocked?.tool === tool) this.blocked = null;
+    }
+
+    failed(tool: string, error: unknown): void {
+        const code = signInFailureCode(error);
+        if (code) this.blocked = { tool, code };
+    }
+
+    status(): { signInCode?: McpConnectErrorCode } {
+        return this.blocked ? { signInCode: this.blocked.code } : {};
+    }
 }
 
 /**
