@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.232.8](https://github.com/openmake/openmake_llm/compare/v1.232.7...v1.232.8) (2026-12-27)
+
+
+### 🐛 버그 수정
+
+* 0.14.2 — 링크로 이어 둔 비밀 폴더도 닫고, Linux 샌드박스가 뜨지 않으면 까닭을 알리고 멈춘다 ([6fbcfac](https://github.com/openmake/openmake_llm/commit/6fbcfac271df8985a2e7f5356a34c8cb5e9bb95e))
+
 ## [1.232.7](https://github.com/openmake/openmake_llm/compare/v1.232.6...v1.232.7) (2026-12-27)
 
 
