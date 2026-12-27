@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.232.3](https://github.com/openmake/openmake_llm/compare/v1.232.2...v1.232.3) (2026-12-27)
+
+
+### 🐛 버그 수정
+
+* **chat:** "MCP 써서 … 가져와줘"를 설치 이야기로 보지 않는다 ([b066256](https://github.com/openmake/openmake_llm/commit/b0662560a126ece2de5f1430e4cb0e62e2200796))
+* **mcp:** 스킬이 부르는 도구를 자기 플러그인의 서버로 잇는다 ([40f5b46](https://github.com/openmake/openmake_llm/commit/40f5b4636fdd746c6d1aa2cf24c6cd5ec7164aa2))
+* **mcp:** 콜백 주소를 거절한 로그인 서버를 입력값 문제로 안내하지 않는다 ([5cf6139](https://github.com/openmake/openmake_llm/commit/5cf613941d9b9f8c261a45212a3c32702b5dfd9e))
+
 ## [1.232.2](https://github.com/openmake/openmake_llm/compare/v1.232.1...v1.232.2) (2026-12-27)
 
 
