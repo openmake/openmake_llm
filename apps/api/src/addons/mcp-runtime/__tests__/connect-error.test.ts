@@ -37,6 +37,11 @@ describe('classifyConnectError', () => {
         expect(classifyConnectError(new Error(msg))).toEqual({ code: 'sign_in_unsupported', message: msg });
     });
 
+    it('동적 등록에서 콜백 주소만 거절되면 redirect_uri_not_allowed — 계정·입력값 문제가 아니다', () => {
+        const msg = 'Dynamic Client Registration rejected (HTTP 400): invalid_redirect_uri — redirect_uri is not on the allowlist for dynamic registration: https://example.com/api/mcp/oauth/callback';
+        expect(classifyConnectError(new Error(msg))).toEqual({ code: 'redirect_uri_not_allowed', message: msg });
+    });
+
     it.each(['Dynamic Client Registration rejected (HTTP 429): slow down', 'Dynamic Client Registration rejected (HTTP 503): busy'])('등록을 잠깐 거절한 것은 다시 해 볼 수 있다: %s', (msg) => {
         expect(classifyConnectError(new Error(msg)).code).not.toBe('sign_in_unsupported');
     });

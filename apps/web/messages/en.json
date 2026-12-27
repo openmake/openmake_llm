@@ -3342,6 +3342,7 @@
       "reason": {
         "auth_required": "Authentication required — this server needs OAuth sign-in",
         "sign_in_unsupported": "This server does not accept browser sign-in — it needs an access key, or an administrator has to register it first",
+        "redirect_uri_not_allowed": "The authorization server does not allow this server's callback address — the operator must allow it, or a pre-registered client_id is required",
         "not_found": "Endpoint not found (404)",
         "unreachable": "Cannot reach the server",
         "timeout": "Connection timed out",
@@ -3386,6 +3387,7 @@
       "MCP_REMOTE_URL_UNRESOLVED": "The remote server host could not be found.",
       "MCP_CONNECT_FAILED": "Could not connect to the MCP server. See Settings → Connectors for the reason.",
       "MCP_SIGN_IN_UNSUPPORTED": "This server does not accept browser sign-in. It may need an access key, or an administrator may have to register it first.",
+      "MCP_SIGN_IN_REDIRECT_URI_NOT_ALLOWED": "The authorization server does not allow this server's callback address. Its operator has to allow it, or a pre-registered client_id is required.",
       "MCP_SIGN_IN_UNREACHABLE": "The sign-in server could not be reached. Please try again shortly.",
       "MCP_SIGN_IN_FAILED": "The sign-in server did not accept the request. Please try again shortly.",
       "PACKAGE_INVALID": "The package name or version could not be read.",
