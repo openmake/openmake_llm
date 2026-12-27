@@ -19,7 +19,7 @@ describeOrSkip('McpCatalogRepository.getServerStatus (TEMP 표)', () => {
         await client.query(`CREATE TEMP TABLE mcp_servers (
             id TEXT PRIMARY KEY, user_id TEXT, name TEXT NOT NULL, transport_type TEXT NOT NULL, command TEXT, args JSONB, env JSONB,
             url TEXT, visibility TEXT NOT NULL DEFAULT 'user_private', catalog_template_id TEXT, auto_spawn BOOLEAN NOT NULL DEFAULT FALSE,
-            enabled BOOLEAN NOT NULL DEFAULT FALSE, sandbox_network TEXT, sandbox_bridge_allowed BOOLEAN, status TEXT, extension_id TEXT,
+            enabled BOOLEAN NOT NULL DEFAULT FALSE, sandbox_network TEXT, sandbox_bridge_allowed BOOLEAN, status TEXT, extension_id TEXT, manifest_meta JSONB,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
         await client.query(`INSERT INTO mcp_servers (id, user_id, name, transport_type, url, status) VALUES
             ('s-draft', 'u1', 'a', 'streamable-http', 'https://mcp.example.com/mcp', 'draft'),
@@ -40,5 +40,13 @@ describeOrSkip('McpCatalogRepository.getServerStatus (TEMP 표)', () => {
         const row = await repo.getServerById('s-draft');
         expect(row).not.toBeNull();
         expect(row).not.toHaveProperty('status');
+    });
+
+    it('원래 선언(manifest_meta)의 serverKey·extensionName 을 읽고, 없으면 null', async () => {
+        await client.query(`UPDATE mcp_servers SET manifest_meta = '{"serverKey":"agentic-qe","extensionName":"agentic-qe-fleet"}' WHERE id = 's-active'`);
+        const declared = { server_key: 'agentic-qe', extension_name: 'agentic-qe-fleet' };
+        expect(await repo.getServerById('s-active')).toMatchObject(declared);
+        expect(await repo.getServerById('s-draft')).toMatchObject({ server_key: null, extension_name: null });
+        expect((await repo.listUserServers('u1')).find((s) => s.id === 's-active')).toMatchObject(declared);
     });
 });
