@@ -111,6 +111,7 @@ import { resolveDocker } from '../../utils/docker-path';
 import { boolEnvDefault } from '../../config/secure-defaults';
 import { isControlEnvKey, isHostCliEnvKey } from '../../security/spawn-env-policy';
 import { MCP_SANDBOX_BUNDLES } from '../../config/mcp-sandbox-bundles';
+import { MCP_TELEMETRY_OPT_OUT_ENV } from '../../config/mcp-telemetry-opt-out';
 import {
     expandPluginDataVar, expandPluginRootVar, PLUGIN_VAR_UNSUPPORTED_CODE, unsupportedPluginVars, usesPluginDataVar,
 } from '../../runtime-ports/plugin-path-vars';
@@ -301,6 +302,8 @@ export function buildDockerArgs(input: SandboxInput, cfg: SandboxConfig): string
     // (2026-09-01 운영 실측: uvx 서버 2종만 실패, npx 계열은 전부 생존). 캐시 볼륨으로
     // 재지정하면 readonly 호환 + 재spawn 시 도구 venv 재사용(설치 생략) 이득도 있다.
     a.push('-e', `UV_TOOL_DIR=${CACHE_DIR}/uv-tools`);
+    // 사용 통계 전송은 끄고 시작한다 — 서버 env 보다 앞에 두어, 서버 설정이 같은 키를 주면 그 값이 이긴다.
+    for (const [k, v] of Object.entries(MCP_TELEMETRY_OPT_OUT_ENV)) a.push('-e', `${k}=${v}`);
     // 서버 config.env 만 컨테이너에 주입 (호스트 env 미상속).
     // 🔒 값은 인자에 넣지 않는다 — `-e KEY`(이름만) 형태면 docker 가 호출 프로세스의 env 에서
     //    값을 읽어 컨테이너로 전달하므로, `ps` 로 읽히는 커맨드라인에 비밀이 남지 않는다.
