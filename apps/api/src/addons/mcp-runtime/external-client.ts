@@ -27,7 +27,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { StringDecoder } from 'string_decoder';
 import type { MCPServerConfig, MCPConnectionStatus, MCPTool, MCPToolResult } from '../../tool-contract/types';
 import { buildSandboxedCommand } from './sandbox-docker';
-import { withStderrCause } from './connect-error';
+import { signInFailureCode, withStderrCause } from './connect-error';
 import { prepareSandboxConfig } from './sandbox-egress';
 import { needsPlaywrightBrowser } from './sandbox-playwright';
 import { stripControlEnv } from '../../security/spawn-env-policy';
@@ -108,6 +108,8 @@ export class ExternalMCPClient extends EventEmitter {
     private discoveredTools: MCPTool[] = [];
     /** 마지막 에러 메시지 */
     private lastError: string | undefined;
+    /** 로그인에서 막힌 마지막 호출 — 목록은 공개하고 호출에만 로그인을 요구하는 서버는 연결 상태로 알 수 없다 */
+    private signInBlocked: { tool: string; code: string } | null = null;
     /** 마지막 ping 시각 (ISO 8601) */
     private lastPing: string | undefined;
     /** stdio 자식 stderr 끝부분 — 예기치 않은 종료 사유로 쓴다 */
@@ -151,6 +153,7 @@ export class ExternalMCPClient extends EventEmitter {
 
         this.status = 'connecting';
         this.lastError = undefined;
+        this.signInBlocked = null;
 
         try {
             this.authProvider = undefined;
@@ -358,9 +361,12 @@ export class ExternalMCPClient extends EventEmitter {
                 ? client.callTool(params, signal ? { signal: AbortSignal.any([eopts.signal, signal]), timeout: eopts.timeout } : eopts)
                 : signal ? client.callTool(params, { signal }) : client.callTool(params)) as Promise<SDKCallToolResult>;
             const result = this.elicitation ? await this.elicitation.call(call) : await call();
+            if (this.signInBlocked?.tool === name) this.signInBlocked = null;
             return this.sdkResultToMCPToolResult(await offloadMediaBlocks(result, name));
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
+            const signInCode = this.authProvider ? signInFailureCode(error) : null;
+            if (signInCode) this.signInBlocked = { tool: name, code: signInCode };
             // self-heal: 연결 사망(컨테이너 死/세션 무효 — "Not connected"/"Session not found")
             // 은 SDK 가 throw 하지만 isError 결과로 정규화되어 상위 catch 를 타지 않는다.
             // status 를 'error' 로 내려 supervisor.safeSpawn 의 liveness 가드가 다음
@@ -429,6 +435,7 @@ export class ExternalMCPClient extends EventEmitter {
             toolCount: this.discoveredTools.length,
             lastPing: this.lastPing,
             error: this.lastError,
+            ...(this.signInBlocked ? { signInCode: this.signInBlocked.code } : {}),
         };
     }
 

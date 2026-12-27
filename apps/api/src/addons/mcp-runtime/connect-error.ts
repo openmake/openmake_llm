@@ -112,6 +112,16 @@ export function classifyConnectError(error: unknown, { remote = true }: { remote
 }
 
 /**
+ * 도구 호출이 로그인에서 막힌 오류면 그 사유, 아니면 null. 도구 오류 문구 속의 401·403 은 도구가 부른 남의 서비스
+ * 이야기일 수 있어, 문구가 아니라 SDK 의 인증 절차가 낸 오류만 센다.
+ */
+export function signInFailureCode(error: unknown): McpConnectErrorCode | null {
+    if (error instanceof Error && error.name === 'UnauthorizedError') return 'auth_required';
+    const { code } = classifyConnectError(error);
+    return code === 'redirect_uri_not_allowed' ? code : null;
+}
+
+/**
  * 깨진 npx 캐시(`broken_runner_cache`)로 판정되는 연결 실패에서 — 출력에 적힌 npm 캐시 폴더와 지울 폴더 이름
  * (`_npx/` 바로 아래 16진 해시 한 단계). 아니면 null. 길이 상한(분류 결과의 message)을 적용하기 전 원문의 서버 출력
  * 부분에서만 뽑고, 폴더 이름은 16진 한 단계인지 다시 본다(경로 탈출 금지).

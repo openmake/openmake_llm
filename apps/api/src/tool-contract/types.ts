@@ -357,6 +357,8 @@ export interface MCPConnectionStatus {
     lastPing?: string;
     /** 에러 메시지 (status='error'일 때) */
     error?: string;
+    /** 연결은 됐지만 도구 호출이 로그인에서 막혔다 — 연결 실패 원인 코드(`auth_required` 등)와 같은 값 */
+    signInCode?: string;
 }
 
 /**
