@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "58d161469a4d5208fc81de4d835c636aee7a7c2315bba18cf9e57ebeb0b109a0",
+  "ring0Hash": "0d08b07bbc5b2f82eae590f9ec5b61f956dcc6a5a7ff8034969ef71b698a95c2",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -550,7 +550,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "0a4fb1cfa5b3e74f8df2a3a937309ee8a9ed7a1567fc8e39942fb2d61f23b8f6"
+      "sha256": "75d93897b6b48a0994c1214da3880b504024963ce997c336d6409a431b02bec3"
     }
   },
   "history": [
@@ -968,6 +968,11 @@
       "date": "2026-12-27",
       "reason": "앵커를 끝내면 봉인은 건드리지 않는다 — 한 번도 재지 못한 앵커를 다시 열 수 있게 되돌림(규약 1.35)",
       "ring0Hash": "58d161469a4d5208fc81de4d835c636aee7a7c2315bba18cf9e57ebeb0b109a0"
+    },
+    {
+      "date": "2026-12-27",
+      "reason": "끝내기의 글을 실제 동작에 맞춘다 — 한 번도 재지 못하고 스스로 끝난 앵커는 남은 앵커로 치지 않는다(코드는 그대로, 규약 1.35)",
+      "ring0Hash": "0d08b07bbc5b2f82eae590f9ec5b61f956dcc6a5a7ff8034969ef71b698a95c2"
     }
   ]
 }
