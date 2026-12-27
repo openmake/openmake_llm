@@ -185,6 +185,9 @@ export function effectiveNetwork(
 function egressProxyEnvArgs(proxyUrl: string): string[] {
     return ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']
         .flatMap((k) => ['-e', `${k}=${proxyUrl}`])
+        // 컨테이너 안 loopback(예: browser-use 가 띄운 Chrome 의 CDP)은 프록시를 거치지 않는다 —
+        // NO_PROXY 가 없으면 127.0.0.1 접속까지 egress 프록시로 가서 거절된다(2026-12-27 운영 실측).
+        .concat('-e', 'NO_PROXY=localhost,127.0.0.1,::1', '-e', 'no_proxy=localhost,127.0.0.1,::1')
         .concat('-e', 'NODE_USE_ENV_PROXY=1');
 }
 

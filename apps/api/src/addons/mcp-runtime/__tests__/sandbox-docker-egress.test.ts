@@ -110,6 +110,33 @@ describe('buildDockerArgs·buildSandboxedCommand — egress', () => {
         expect(r.args.indexOf('NODE_USE_ENV_PROXY=1')).toBeLessThan(r.args.indexOf('openmake-mcp-runtime:latest'));
     });
 
+    it('⑩ egress 면 NO_PROXY·no_proxy 에 loopback 만 들어간다', () => {
+        const r = buildSandboxedCommand({ ...input, network: 'full', ownerScope: 'user' }, cfg());
+        const names = envArgs(r.args);
+        expect(names).toContain('NO_PROXY=localhost,127.0.0.1,::1');
+        expect(names).toContain('no_proxy=localhost,127.0.0.1,::1');
+    });
+
+    it('⑪ bridge·none 에는 NO_PROXY 가 없다', () => {
+        const bridge = buildSandboxedCommand({ ...input, network: 'full', ownerScope: 'global' }, cfg());
+        const none = buildSandboxedCommand({ ...input, network: 'none', ownerScope: 'user' }, cfg());
+        for (const r of [bridge, none]) {
+            expect(envArgs(r.args).some((e) => /^no_proxy/i.test(e))).toBe(false);
+        }
+    });
+
+    it('⑫ 서버 env 의 NO_PROXY 는 제어 키라 런타임 값을 덮지 못한다', () => {
+        const r = buildSandboxedCommand(
+            { ...input, ownerScope: 'user', env: { NO_PROXY: '*', no_proxy: 'example.com', OK: '1' } }, cfg(),
+        );
+        const names = envArgs(r.args);
+        expect(names).toContain('OK');
+        expect(names.filter((e) => e.startsWith('NO_PROXY'))).toEqual(['NO_PROXY=localhost,127.0.0.1,::1']);
+        expect(names.filter((e) => e.startsWith('no_proxy'))).toEqual(['no_proxy=localhost,127.0.0.1,::1']);
+        expect(r.env).not.toHaveProperty('NO_PROXY');
+        expect(r.env).not.toHaveProperty('no_proxy');
+    });
+
     it('⑨ 서버 env 의 HTTP_PROXY 는 제어 키라 -e 이름 목록에 없고 런타임 값만 들어간다', () => {
         const r = buildSandboxedCommand({ ...input, ownerScope: 'user', env: { HTTP_PROXY: 'http://other:1', OK: '1' } }, cfg());
         const names = envArgs(r.args);
