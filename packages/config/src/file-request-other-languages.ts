@@ -134,8 +134,12 @@ const GERMAN: OtherLanguage = {
 
 // ── 스페인어 ────────────────────────────────────────────────────
 
+/** 형식 바로 뒤에서 그 파일이 깨졌다고 하는 말 — "genera el Excel dañado" 는 만들라는 말이 아니라 고장 신고다 */
+const ES_BROKEN = "(?:dañad|estropead|averiad|cortad|truncad|bloquead|equivocad|descuadrad|desconfigurad)[oa]";
+/** 만들고 나서 꺼지거나 실패한다는 말 — 뒤에 다른 것이 이어지면("se abre y se cierra cada tienda") 파일에 넣을 내용이다 */
+const ES_FAILS = "(?:y|pero|luego|después|entonces)\\s+(?:se\\s+(?:me\\s+)?(?:cierra|cuelga|bloquea|congela|rompe|corrompe|daña|corta|detiene|apaga|reinicia)|falla|sale\\s+(?:vacío|mal|en\\s+blanco|dañado|corrupto))(?=\\s*(?:[^\\p{L}\\d\\s]|$)|\\s+(?:al|cuando|sol[oa]|siempre|la\\s+(?:app|aplicación)|el\\s+programa)(?![\\p{L}\\d_]))";
 /** 형식 뒤에 올 수 있는 말 — "PDF parecidos a este" 처럼 다른 낱말이 오면 만들 파일이 아니다 */
-const ES_AFTER = "(?!-)(?=\\s*(?:[^\\p{L}\\d\\s]|$)|\\s+(?:con|de|del|al?|para|y|e|o|por|en|usando|desde|que|donde|sin|según|sobre|basad[oa]|editable|nuev[oa]|limpi[oa]|list[oa]|gracias|y[ao]|\\p{L}{3,}(?:ndo|ad[oa]))(?![\\p{L}\\d_]))";
+const ES_AFTER = `(?!-)(?!\\s+${ES_BROKEN}(?![\\p{L}\\d_]))(?=\\s*(?:[^\\p{L}\\d\\s]|$)|\\s+(?:con|de|del|al?|para|y|e|o|por|en|usando|desde|que|donde|sin|según|sobre|basad[oa]|editable|nuev[oa]|limpi[oa]|list[oa]|gracias|y[ao]|\\p{L}{3,}(?:ndo|ad[oa]))(?![\\p{L}\\d_]))`;
 const ES_FORMAT = `(?:${latin("excel|word|xlsx|csv|pdf|pptx|docx?")}|(?<=(?:archivo|fichero)\\s+(?:de\\s+)?)${latin("power\\s?point|ppt")})${ES_AFTER}`;
 const ES_OBJECT = "(?:me|lo|la|los|las|melo|mela|melos|melas)?";
 const ES_VERB = `(?:convi[eé]rt[ea]|cr[eé][ae]|haz|h[aá]ga|gen[eé]r[ae]|p[aá]s[ae]|transf[oó]rm[ae]|prep[aá]r[ae]|exp[oó]rt[ae]|gu[aá]rd[ae]|p[oó]n(?:ga)?|elab[oó]r[ae]|[aá]rm[ae]|red[aá]ct[ae]|m[oó]nt[ae]|d[aá]|organ[ií][zc][ae]|m[eé]t[ea]|v[uú][eé]lc[a]|j[uú]nt[ae]|re[uú]ne|transcr[ií]b[ea])${ES_OBJECT}`;
@@ -162,7 +166,7 @@ const SPANISH: OtherLanguage = {
     new RegExp(`${ES_GREETING}(?:necesito|quiero|quisiera|querría|me\\s+gustaría)\\s(?!que|saber|entender)[^.?!]{0,120}?${ES_RESULT}${ES_FORMAT}`, "iu"),
     new RegExp(`${ES_GREETING}(?:l[oa]s?\\s+(?:quiero|necesito|quisiera|querría)\\s[^.?!]{0,60}?${ES_RESULT}|(?:gen[eé]ra|cr[eé]a|haz|prep[aá]ra)(?:me)?\\s+el\\s+|(?:gen[eé]ra|cr[eé]a)(?:me)?\\s+el\\s+(?:archivo|fichero)\\s+(?:de\\s+)?)${ES_FORMAT}`, "iu"),
   ],
-  notOrder: new RegExp(latin("cómo|por\\s+qué|ayuda|código|script|macro|función|fórmula|python|vba|pasos|botón|expl[ií]c\\p{L}*|(?:traduc|(?<!(?:con|de)\\s+el\\s+)resum)\\p{L}*(?![^.?!]{3,80}\\sy\\s+(?:gu[aá]rd|cr[eé]|haz|exp[oó]rt|p[aá]s|conv|gen|prep|p[oó]n))|(?:en|por)\\s+(?:el|este)\\s+chat|aquí\\s+mismo|no\\s+(?:me|lo|la|hagas|hace|es|puedo|se|sé|consigo)|dijo|dice|pidió|ayer|error(?:es)?"), "iu"),
+  notOrder: new RegExp(latin(`cómo|por\\s+qué|ayuda|código|script|macro|función|fórmula|python|vba|pasos|botón|expl[ií]c\\p{L}*|(?:traduc|(?<!(?:con|de)\\s+el\\s+)resum)\\p{L}*(?![^.?!]{3,80}\\sy\\s+(?:gu[aá]rd|cr[eé]|haz|exp[oó]rt|p[aá]s|conv|gen|prep|p[oó]n))|(?:en|por)\\s+(?:el|este)\\s+chat|aquí\\s+mismo|no\\s+(?:me|lo|la|hagas|hace|es|puedo|se|sé|consigo)|dijo|dice|pidió|ayer|error(?:es)?|${ES_FAILS}`), "iu"),
   points: new RegExp(latin("adjunt\\p{L}*|est[aeo]s?|fotos?|fotografías?|imagen|imágenes|escane\\p{L}*|capturas?|sub[ií]\\p{L}*|aquí|a\\s+mano|manuscrit\\p{L}*|conv\\p{L}*|p[aá]s[ae]\\p{L}*"), "iu"),
   withdraws: new RegExp(`${latin("(?:todavía|aún)\\s+no|no\\s+(?:hace\\s+falta|lo\\s+hagas|la\\s+hagas|es\\s+necesario|hagas|lo\\s+conviertas|hace)|olvíd\\p{L}*|espera|perdón|me\\s+equivoqué|déjalo|mejor|más\\s+(?:tarde|adelante)|luego|cancela|en\\s+(?:vez|lugar)\\s+de|antes\\s+de|primero|traduc\\p{L}*|traduz\\p{L}*|respond\\p{L}*|respuesta|contest\\p{L}*|expl[ií]c\\p{L}*|resum\\p{L}*|dime|suena|código|script|macro|función|cliente|jef[ea]|profesora?|compañer[ao]|me\\s+(?:dijo|escribió|pidió|mandó|dijeron|pidieron)|correo|mensaje|estimad[oa]s?|atentamente|cómo|qué")}|\\?\\s*$`, "iu"),
   condition: new RegExp(`^${latin("si|cuando")}|^[¿¡]?(?:${ES_NOTES})\\s*[.!?]*$`, "iu"),

@@ -108,6 +108,21 @@ describe.each(FILE_NOTES)('부탁의 앞뒤에 오는 파일 이야기 — $lang
         for (const line of undone) expect([line, attached(`${order} ${line}`), attached(`${line} ${order}`), attached(line)]).toEqual([line, false, false, false]);
     });
 });
+it('파일이 깨진다는 스페인어 고장 신고는 만들라는 말이 아니다', () => {
+    const REPORTS = [
+        'Genera el archivo Excel dañado, adjunto la foto.', 'Crea el archivo de Excel dañado al exportar esta tabla.', 'Crea el fichero de Word y luego se cierra, mira esta captura.',
+        'Genera el Excel dañado, adjunto la foto.', 'Crea el PDF cortado con esta tabla.', 'Genera el archivo Excel y se cuelga, mira esta captura.', 'Crea el PDF y después se me bloquea, adjunto captura.',
+        'Genera el archivo Excel y se cierra al abrirlo, mira esta captura.', 'Genera el archivo Excel y falla, adjunto captura.', 'Crea el PDF pero sale en blanco, mira esta foto.',
+    ];
+    expect(REPORTS.filter(attached)).toEqual([]);
+    // 깨진 것이 만들 파일이 아니라 첨부의 내용이면 그대로 부탁이다
+    const ORDERS = [
+        'Convierte esta foto de los productos dañados en un archivo de Excel.', 'Crea el archivo Excel con los productos dañados de esta foto.', 'Convierte el pdf dañado adjunto en un archivo de Word.',
+        'Genera el archivo Excel ordenado por fecha con esta tabla.', 'Crea el fichero de Word con este texto y luego ordénalo por fecha.',
+        'Convierte esta foto en un archivo de Excel con la hora en que abre y se cierra cada tienda.',
+    ];
+    expect(ORDERS.filter((text) => !attached(text))).toEqual([]);
+});
 it('만들 파일을 "el archivo Excel" 로 불러도 넘긴다', () => {
     expect(['Genera el archivo Excel con los datos adjuntos.', 'Crea el fichero de Word con este texto.', '¿Por qué genera el archivo Excel con datos de esta tabla?'].map(attached)).toEqual([true, true, false]);
 });
