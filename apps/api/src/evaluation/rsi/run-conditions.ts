@@ -31,10 +31,14 @@ const TRACKED_MARK = 'H';
 const GIT_LOOKS = ['-c', 'core.fsmonitor=false', '-c', 'core.checkStat=default', '-c', 'core.trustctime=true'];
 /** 빈 값으로 준 환경 변수 — 설정 로더는 파일의 값을 쓰지만 process.env 를 바로 읽는 코드는 빈 값을 본다 */
 const EMPTY_GIVEN = ':empty';
+const MODEL_SERVER_ENV = 'LLM_BASE_URL';
 const URL_WITH_PASSWORD_RE = /:\/\/[^/@\s]*:[^/@\s]*@/;
 
 const digest = (value: string): string => createHash('sha256').update(value).digest('hex').slice(0, HASH_CHARS);
 const isSecret = (name: string, value: string): boolean => envSecretValues({ [name]: value }, 1).length > 0 || URL_WITH_PASSWORD_RE.test(value);
+
+/** PURE: 견주기 전의 모델 서버 주소 — 앞뒤 빈칸과 끝의 / 만 뗀다. 그 밖에 다르게 적은 것은 다른 주소로 본다 */
+export const bareAddress = (address: string): string => address.trim().replace(/\/+$/, '');
 
 /** PURE: 이름 → 값의 해시. 코드가 읽는 이름만 남긴다. 값은 설정 로더(config/env)와 같이 고른다 — process.env 가 비어 있으면 파일의 것이다 */
 export function envFingerprint(env: NodeJS.ProcessEnv, fileEnv: Readonly<Record<string, string>>, readBySource: ReadonlySet<string>): Record<string, string> {
@@ -42,7 +46,8 @@ export function envFingerprint(env: NodeJS.ProcessEnv, fileEnv: Readonly<Record<
         .filter((name) => readBySource.has(name) && !IGNORED_ENV.includes(name))
         .sort()
         .flatMap((name) => {
-            const value = env[name] || fileEnv[name] || '';
+            const given = env[name] || fileEnv[name] || '';
+            const value = name === MODEL_SERVER_ENV ? bareAddress(given) : given;
             // 파일의 값은 설정을 읽는 순간 process.env 로 옮겨진다 — 그 앞뒤로 읽어도 같아야 한다
             const empty = (env[name] ?? fileEnv[name]) === '' ? EMPTY_GIVEN : '';
             return value || empty ? [[name, `${value && (isSecret(name, value) ? SECRET : digest(value))}${empty}`]] : [];
@@ -167,16 +172,26 @@ export function changedConditions(started: RsiRunConditions | undefined, now: Rs
     return names.length ? `시작할 때와 환경 변수가 다르다(${names.join(', ')})` : null;
 }
 
-const MODEL_SERVER_ENV = 'LLM_BASE_URL';
+/** 앞 단계를 잰 서버로 되돌릴 수 없을 때 할 일 — 탐색은 다시 잴 수 있고 봉인은 다시 열 수 없다 */
+const SERVER_STAGES = {
+    pilot: { label: '탐색', missing: '탐색부터 다시 잰다', password: '주소에서 빼고 LLM_API_KEY 로 준 뒤 탐색부터 다시 잰다', changed: '탐색 때의 주소로 되돌리거나 탐색부터 다시 잰다' },
+    sealed: {
+        label: '봉인', missing: '앵커를 열지 않는다. --stage abandon 으로 끝낸다',
+        password: '주소에서 빼고 LLM_API_KEY 로 준다. 봉인 때의 주소에 들어 있었으면 --stage abandon 으로 끝낸다',
+        changed: '앵커는 봉인을 잰 서버로만 연다. 봉인 때의 주소로 되돌리거나, 되돌릴 수 없으면 --stage abandon 으로 끝낸다',
+    },
+} as const;
 
 /**
- * PURE: 탐색을 잰 모델 서버로 봉인을 열 수 없는 이유 — 다른 서버로 잰 탐색은 이 서버에서 통과했다는 근거가 아니다. 주소의 해시만 견준다.
+ * PURE: 앞 단계(stage)를 잰 모델 서버가 지금의 것과 달라 다음 단계를 열 수 없는 이유 — 다른 서버로 잰 탐색은 이 서버에서 통과했다는 근거가 아니고,
+ * 봉인과 앵커를 다른 서버로 재면 한 판정에 두 서버의 결과가 섞인다. 주소의 해시만 견준다.
  * API 키만 바뀐 것은 막지 않는다. 주소를 적지 않았으면 기본 주소다 — 읽은 기록에 이름이 없는 것과, 기록이 없거나 환경을 읽지 못한 것은 다르다.
  */
-export function modelServerRefusal(pilot: RsiRunConditions | undefined, now: RsiRunConditions): string | null {
-    if (!isRunConditions(pilot) || pilot.commit === null) return '탐색을 잴 때의 모델 서버가 기록에 없다 — 탐색부터 다시 잰다';
+export function modelServerRefusal(measured: RsiRunConditions | undefined, now: RsiRunConditions, stage: keyof typeof SERVER_STAGES): string | null {
+    const { label, missing, password, changed } = SERVER_STAGES[stage];
+    if (!isRunConditions(measured) || measured.commit === null) return `${label}을 잴 때의 모델 서버가 기록에 없다 — ${missing}`;
     if (now.commit === null) return '지금의 모델 서버를 알 수 없다(실행 조건을 읽지 못했다)';
-    const [then, current] = [pilot.env[MODEL_SERVER_ENV], now.env[MODEL_SERVER_ENV]];
-    if ([then, current].some((v) => v?.startsWith(SECRET))) return `모델 서버의 주소(${MODEL_SERVER_ENV})에 비밀번호가 들어 있어 탐색 때와 견줄 수 없다 — 주소에서 빼고 LLM_API_KEY 로 준 뒤 탐색부터 다시 잰다`;
-    return then === current ? null : `모델 서버의 주소(${MODEL_SERVER_ENV})가 탐색을 잴 때와 다르다 — 탐색 때의 주소로 되돌리거나 탐색부터 다시 잰다`;
+    const [then, current] = [measured.env[MODEL_SERVER_ENV], now.env[MODEL_SERVER_ENV]];
+    if ([then, current].some((v) => v?.startsWith(SECRET))) return `모델 서버의 주소(${MODEL_SERVER_ENV})에 비밀번호가 들어 있어 ${label} 때와 견줄 수 없다 — ${password}`;
+    return then === current ? null : `모델 서버의 주소(${MODEL_SERVER_ENV})가 ${label}을 잴 때와 다르다 — ${changed}`;
 }

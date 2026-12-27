@@ -227,6 +227,20 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
         expect(await repo.abandon(HASH, 'm', '사람이 끝냄')).toEqual([]);
     });
 
+    test('봉인을 마치고 앵커를 열기 전에 끝내면 봉인의 결과는 그대로고 끝냈다는 것만 적힌다. 앵커를 시작했거나 끝나지 않은 봉인은 바꾸지 않는다', async () => {
+        await repo.begin(start({ split: 'sealed' }));
+        expect(await repo.endBeforeAnchor(`${HASH}-1`, '사람이 끝냄')).toBe(false);
+        await repo.finish(`${HASH}-1`, 'sealed', finish());
+        const [before] = await repo.listByCandidate(HASH);
+        await repo.begin(start({ runId: `${HASH}-2`, split: 'anchor' }));
+        expect(await repo.endBeforeAnchor(`${HASH}-1`, '사람이 끝냄')).toBe(false);
+        expect((await repo.listByCandidate(HASH))[0]).toEqual(before);
+        // 케이스를 열지 못하고 끝난 앵커는 시작하지 않은 것이다
+        await repo.finish(`${HASH}-2`, 'anchor', finish({ status: 'invalid', statusReason: '케이스를 열지 못했다', metrics: null, caseResults: [] }));
+        expect(await repo.endBeforeAnchor(`${HASH}-1`, '사람이 끝냄')).toBe(true);
+        expect((await repo.listByCandidate(HASH))[0]).toEqual({ ...before, statusReason: '사람이 끝냄', run: { ...FRESH_RUN_STATE, abandoned: true } });
+    });
+
     test('점검이 읽는 것 — 적용된 마이그레이션 번호와 후보를 제안한 모델', async () => {
         const applied = await repo.listMigrations();
         expect(pendingMigrations(readdirSync(MIGRATIONS), applied)).toEqual([]);

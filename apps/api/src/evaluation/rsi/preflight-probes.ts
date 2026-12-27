@@ -30,7 +30,7 @@ import { toModelId } from './model-group';
 import { EVAL_ACCOUNT_GUIDE, type ModelServerGap, type PreflightContext, type PreflightProbes } from './preflight';
 import { isTableId, registrationRefusal } from './preregistration';
 import { inspectReevaluation } from './reevaluation';
-import { sealedConditionsRefusal } from './run-conditions';
+import { bareAddress, sealedConditionsRefusal } from './run-conditions';
 import { driftedHoldoutCases } from './sealed-cases';
 import { inspectHoldout } from './staged-evaluation';
 
@@ -72,7 +72,7 @@ type ModelServerKey = (typeof MODEL_SERVER_KEYS)[number];
 
 /** PURE: 저장된 값(없으면 null, 풀지 못했으면 value 가 null)과 평가가 쓰는 값을 견준다. 주소 끝의 / 는 가리지 않는다. 값은 내지 않는다 */
 export function compareModelServer(stored: Record<ModelServerKey, { value: string | null } | null>, own: Record<ModelServerKey, string>): ModelServerGap {
-    const bare = (key: ModelServerKey, value: string): string => (key === 'LLM_BASE_URL' ? value.trim().replace(/\/+$/, '') : value.trim());
+    const bare = (key: ModelServerKey, value: string): string => (key === 'LLM_BASE_URL' ? bareAddress(value) : value.trim());
     const kept = MODEL_SERVER_KEYS.flatMap((key) => { const row = stored[key]; return row ? [{ key, value: row.value }] : []; });
     return {
         differs: kept.filter(({ key, value }) => value !== null && bare(key, value) !== bare(key, own[key])).map(({ key }) => key),

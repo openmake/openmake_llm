@@ -112,6 +112,12 @@ export class MemoryEvaluationStore implements EvaluationStore {
         });
     }
 
+    async endBeforeAnchor(runId: string, reason: string): Promise<boolean> {
+        const row = this.rows.find((r) => r.runId === runId && r.split === 'sealed' && r.status === 'completed');
+        if (row) Object.assign(row, { statusReason: reason, run: { ...(row.run ?? FRESH_RUN_STATE), abandoned: true } });
+        return row !== undefined;
+    }
+
     async progress(runId: string, split: RsiEvaluationStart['split'], p: RsiEvaluationProgress): Promise<void> {
         const row = this.rows.find((r) => r.runId === runId && r.split === split && r.status === 'running');
         if (!row) throw new Error(`진행 중인 평가 기록이 없다: ${runId}/${split}`);

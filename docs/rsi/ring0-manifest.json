@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "9b82bc00dec3d0d83fd0695bfb47d90aee93ffc4ce2a62947c654c06e5c9ba9d",
+  "ring0Hash": "56034e5b800e7750b99a92a28d9c1ef38130a2ac22d9396a8279cd43241350c5",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -29,7 +29,7 @@
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
-      "sha256": "1e988299b2c9de2b88092db3c57966bd35702fadeb5bb23f8d6082e39236431a"
+      "sha256": "50267f7f2cb6f1ebe858c182a8298477063c6dbc9d2f15dce1f067a2159d76a4"
     },
     "apps/api/src/data/repositories/rsi-expiry-repository.ts": {
       "role": "control",
@@ -277,7 +277,7 @@
     },
     "apps/api/src/evaluation/rsi/controls.ts": {
       "role": "grader",
-      "sha256": "d6432c34e37e066343b8fe7491f08ccf545020777b6892f24c7baa1ee504b4de"
+      "sha256": "c66877d27720833be4f211754749714f3de74da212cda9e1552d18f187f3e738"
     },
     "apps/api/src/evaluation/rsi/editor-advantage.ts": {
       "role": "grader",
@@ -385,11 +385,11 @@
     },
     "apps/api/src/evaluation/rsi/preflight-probes.ts": {
       "role": "grader",
-      "sha256": "52161b51f54d2bbfbb99e26b143ff66f70e4c78ba8dc7314dea0bfdd7435d287"
+      "sha256": "d6bb47c7f9aa0db57bce409217e55b1c63ec11a0699c4161f48168fa610685c3"
     },
     "apps/api/src/evaluation/rsi/preflight.ts": {
       "role": "grader",
-      "sha256": "276617a2ad1c78e6f89b47089d2365fb273e25eaff6e467ec0d243e6ae311c5b"
+      "sha256": "a1a0852a47249072d829a1293f78271e0c95c766d7c06c5c88964a760490475e"
     },
     "apps/api/src/evaluation/rsi/preregistration.ts": {
       "role": "grader",
@@ -405,7 +405,7 @@
     },
     "apps/api/src/evaluation/rsi/run-conditions.ts": {
       "role": "grader",
-      "sha256": "3a5793c8b19f1ce3e20eb774b0a735027cbba31a9f19c26c752ca9c4026b5d55"
+      "sha256": "63ca2caca37decda9d1bdde4a8471d47d385ec0488832bf1529b616154251466"
     },
     "apps/api/src/evaluation/rsi/run-rsi-editor.ts": {
       "role": "grader",
@@ -413,7 +413,7 @@
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
-      "sha256": "9f8bbc25d924a672c9db2196b6f6544be4c7af7d459ff35ca04a4ba9408fb437"
+      "sha256": "f1217d51d4a175cec0fe290e747210607b93d02f29117988a3f34c5e5ba1ce0c"
     },
     "apps/api/src/evaluation/rsi/run-rsi-pareto.ts": {
       "role": "grader",
@@ -470,7 +470,7 @@
     },
     "apps/api/src/evaluation/rsi/staged-evaluation.ts": {
       "role": "grader",
-      "sha256": "cd57d34555863647ad539438bfc27a904428ebd6207b7a62afdbf72cb051425d"
+      "sha256": "c1cae7774a1edee25f51a6a6a1290c1a847771bf1f2db229196223b99a8f4024"
     },
     "apps/api/src/evaluation/rsi/strict-answer.ts": {
       "role": "grader",
@@ -550,7 +550,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "0c769fa03211281a66ff4e3ea733827a5456a356220eaf704f7da25d78dd739c"
+      "sha256": "2b8acb7b02f96588ada1b51744452b2b9b5f3d52830e2f52a9266bc6256138eb"
     }
   },
   "history": [
@@ -953,6 +953,11 @@
       "date": "2026-12-27",
       "reason": "탐색을 다른 모델 서버로 쟀거나 그 기록이 없으면 봉인을 열지 않는다. 봉인 도중에 서버 주소가 바뀐 때 나갈 길을 적는다. 게이트의 규칙과 수치는 그대로",
       "ring0Hash": "9b82bc00dec3d0d83fd0695bfb47d90aee93ffc4ce2a62947c654c06e5c9ba9d"
+    },
+    {
+      "date": "2026-12-27",
+      "reason": "앵커를 처음 열 때 봉인을 잰 모델 서버인지 확인하고, 그 서버로 돌아갈 수 없으면 앵커 전에 끝낼 수 있게 한다(봉인의 결과와 횟수는 그대로). 게이트의 규칙과 수치는 그대로",
+      "ring0Hash": "56034e5b800e7750b99a92a28d9c1ef38130a2ac22d9396a8279cd43241350c5"
     }
   ]
 }

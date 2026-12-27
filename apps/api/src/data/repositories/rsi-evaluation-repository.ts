@@ -57,7 +57,7 @@ export interface RsiRunState {
     inFlight: string | null;
     /** 짝(케이스#반복)마다 장애로 보고 멈추게 한 횟수 */
     outages: Record<string, number>;
-    /** 사람이 끝내기로 한 평가 */
+    /** 사람이 끝내기로 한 평가 — completed 인 봉인에 있으면 앵커를 열지 않고 끝낸 것이다 */
     abandoned?: true;
 }
 
@@ -130,7 +130,7 @@ const METRIC_COLUMNS: ReadonlyArray<[keyof RsiEvaluationMetrics, string]> = [
 
 export type RsiEvaluationDbRow = Record<string, string | number | Date | null | Record<string, unknown>>;
 
-export interface AbandonedEvaluation { runId: string; split: RsiEvaluationStart['split']; candidateRan: boolean }
+export interface AbandonedEvaluation { runId: string; split: RsiEvaluationStart['split']; candidateRan: boolean; /** 봉인은 마쳤고 앵커를 열기 전이었다 */ beforeAnchor?: true }
 
 export const FRESH_RUN_STATE: Readonly<RsiRunState> = { resumes: 0, discarded: [], inFlight: null, outages: {} };
 
@@ -332,6 +332,17 @@ export class RsiEvaluationRepository extends BaseRepository {
             [candidateHash, modelId, reason, JSON.stringify(FRESH_RUN_STATE)],
         );
         return r.rows.map((x) => ({ runId: x.run_id, split: x.split, candidateRan: x.candidate_ran }));
+    }
+
+    /** 봉인을 마치고 앵커를 열기 전에 사람이 끝낸다 — 봉인의 결과는 고치지 않고 끝냈다는 것과 까닭만 적는다. 그사이 앵커를 시작했으면 적지 않는다(false) */
+    async endBeforeAnchor(runId: string, reason: string): Promise<boolean> {
+        const { rowCount } = await this.query(
+            `UPDATE rsi_evaluations s SET status_reason = $2, protocol = jsonb_set(protocol, '{run}', COALESCE(protocol->'run', $3::jsonb) || '{"abandoned": true}')
+              WHERE run_id = $1 AND split = 'sealed' AND status = 'completed'
+                AND NOT EXISTS (SELECT 1 FROM rsi_evaluations a WHERE a.candidate_hash = s.candidate_hash AND a.model_id = s.model_id AND a.split = 'anchor' AND a.status IN ('running', 'completed'))`,
+            [runId, reason, JSON.stringify(FRESH_RUN_STATE)],
+        );
+        return rowCount === 1;
     }
 
     /** 같은 내용의 후보가 거친 평가 — 오래된 것부터. 판정 규칙이 바뀌어 다시 재기로 한 후보의 것은 뺀다 */

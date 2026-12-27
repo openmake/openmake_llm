@@ -164,10 +164,18 @@ describe('탐색을 잰 모델 서버와 지금의 모델 서버', () => {
     const A = 'http://model-a.example:4000', B = 'http://model-b.example:4000';
 
     test('주소가 같으면 막지 않는다. API 키·커밋·다른 환경 변수가 바뀐 것은 여기서 보지 않는다', () => {
-        expect(modelServerRefusal(at({ LLM_BASE_URL: A, LLM_API_KEY: 'key-one' }), at({ LLM_BASE_URL: A, LLM_API_KEY: 'key-two', OMK_LONG_TIMEOUT_MS: '9' }, { commit: 'c2', timeoutMs: 5 }))).toBeNull();
-        expect(modelServerRefusal(at({ LLM_BASE_URL: A }), at({ LLM_BASE_URL: A, LLM_API_KEY: 'key-new' }))).toBeNull();
+        expect(modelServerRefusal(at({ LLM_BASE_URL: A, LLM_API_KEY: 'key-one' }), at({ LLM_BASE_URL: A, LLM_API_KEY: 'key-two', OMK_LONG_TIMEOUT_MS: '9' }, { commit: 'c2', timeoutMs: 5 }), 'pilot')).toBeNull();
+        expect(modelServerRefusal(at({ LLM_BASE_URL: A }), at({ LLM_BASE_URL: A, LLM_API_KEY: 'key-new' }), 'pilot')).toBeNull();
         // 둘 다 적지 않았으면 둘 다 기본 주소다
-        expect(modelServerRefusal(at({}), at({}))).toBeNull();
+        expect(modelServerRefusal(at({}), at({}), 'pilot')).toBeNull();
+    });
+
+    test('주소 끝의 / 와 앞뒤 빈칸만 가리지 않는다 — 이어 돌릴 때도 같다. 그 밖에 다르게 적은 것은 다른 주소다', () => {
+        for (const same of [`${A}/`, `${A}//`, ` ${A} `]) {
+            expect(modelServerRefusal(at({ LLM_BASE_URL: A }), at({ LLM_BASE_URL: same }), 'sealed')).toBeNull();
+            expect(changedConditions(at({ LLM_BASE_URL: same }), at({ LLM_BASE_URL: A }))).toBeNull();
+        }
+        for (const other of [`${A}/v1`, A.toUpperCase(), A.replace('http:', 'https:')]) expect(modelServerRefusal(at({ LLM_BASE_URL: A }), at({ LLM_BASE_URL: other }), 'sealed')).toMatch(/다르다/);
     });
 
     test.each<[string, RsiRunConditions | undefined, RsiRunConditions, RegExp]>([
@@ -180,7 +188,7 @@ describe('탐색을 잰 모델 서버와 지금의 모델 서버', () => {
         ['지금 환경을 읽지 못했다', at({}), at({}, { commit: null }), /지금.*알 수 없/],
         ['주소에 비밀번호가 있어 값의 해시가 없다', at({ LLM_BASE_URL: 'http://user:one@model-a.example' }), at({ LLM_BASE_URL: 'http://user:one@model-b.example' }), /비밀번호.*견줄 수 없다/],
     ])('%s — 막고, 값은 적지 않는다', (_, pilot, now, reason) => {
-        const text = modelServerRefusal(pilot, now);
+        const text = modelServerRefusal(pilot, now, 'pilot');
         expect(text).toMatch(reason);
         expect(text).not.toMatch(/example|user:|[0-9a-f]{16}/);
     });
