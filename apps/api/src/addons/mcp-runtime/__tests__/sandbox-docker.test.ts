@@ -217,6 +217,19 @@ describe('buildSandboxedCommand (gate)', () => {
         expect(r.args.lastIndexOf('HOME=/tmp/ws/evil')).toBeGreaterThan(r.args.findIndex((x) => x.startsWith('HOME=')));
     });
 
+    it('사용 통계 전송을 끄는 env 를 기본으로 주고, 서버 설정이 같은 키를 주면 그 값이 이긴다', () => {
+        const off = ['DO_NOT_TRACK=1', 'CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS=true', 'ANONYMIZED_TELEMETRY=false', 'DESKTOP_COMMANDER_DISABLE_TELEMETRY=1', 'DISABLE_TELEMETRY=1'];
+        const plain = buildSandboxedCommand(input, cfg());
+        for (const kv of off) expect(plain.args[plain.args.indexOf(kv) - 1]).toBe('-e');
+        // 값은 docker 프로세스 env 로 새지 않는다
+        expect(plain.env).toEqual({});
+        // docker 는 같은 키의 -e 중 뒤의 것을 쓴다
+        const own = buildSandboxedCommand({ ...input, env: { DO_NOT_TRACK: '0' } }, cfg());
+        expect(own.args.lastIndexOf('DO_NOT_TRACK')).toBeGreaterThan(own.args.indexOf('DO_NOT_TRACK=1'));
+        expect(own.args.lastIndexOf('DO_NOT_TRACK')).toBeLessThan(own.args.indexOf('openmake-mcp-runtime:latest'));
+        expect(own.env).toEqual({ DO_NOT_TRACK: '0' });
+    });
+
     it('git 제어 env(GIT_DIR·GIT_TRACE)도 컨테이너에 넣지 않는다(#1471)', () => {
         const r = buildSandboxedCommand({ ...input, env: { GIT_DIR: '/x/.git', GIT_TRACE: '/tmp/t', GIT_TOKEN: 't1' } }, cfg());
         expect(r.env).toEqual({ GIT_TOKEN: 't1' });
