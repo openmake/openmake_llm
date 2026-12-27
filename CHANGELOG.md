@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.232.6](https://github.com/openmake/openmake_llm/compare/v1.232.5...v1.232.6) (2026-12-27)
+
+
+### 🐛 버그 수정
+
+* **install:** 읽은 내용을 표·노트에 추가해 달라는 말을 설치 요청으로 보지 않는다 ([05cdf5e](https://github.com/openmake/openmake_llm/commit/05cdf5e5d6283e6c417398b9d3470dadcfa740f0))
+* **rsi:** 앵커를 기다리던 봉인을 한 번에 끝내고, 잠금을 잃었으면 앵커를 열지 않는다 ([52ab52e](https://github.com/openmake/openmake_llm/commit/52ab52ef6b2212a45c97652227a866e8fa1e7c72))
+* **rsi:** 앵커를 끝낼 때 봉인은 그대로 둔다 ([d56e8f1](https://github.com/openmake/openmake_llm/commit/d56e8f12d8277fa44434beb73da9ce39db8aea27))
+* **rsi:** 앵커를 처음 열 때 봉인을 잰 모델 서버인지 확인한다 ([d003423](https://github.com/openmake/openmake_llm/commit/d003423ba23ab3c0f364e35d9f6a5113030324e9))
+* **skills:** 가른 명령을 쳐도 후보가 나오고, 좁은 화면에서 넘치지 않게 한다 ([489f332](https://github.com/openmake/openmake_llm/commit/489f332ee60b3f8df150e7195651bbedbd8f71db))
+* **skills:** 개인 배정 목록에서도 남의 스킬 설치 정보를 뺀다 ([6d7bf07](https://github.com/openmake/openmake_llm/commit/6d7bf079248ac7cec8d4de17f6f7206167716b46))
+* **skills:** 채팅의 `/이름` 도 겹치면 갈라 열고, 스킬 목록이 남의 설치 정보와 본문을 내보내지 않게 한다 ([d642e59](https://github.com/openmake/openmake_llm/commit/d642e59929d5c1d34a8eae07817d6a5c8b17ccd7))
+
 ## [1.232.5](https://github.com/openmake/openmake_llm/compare/v1.232.4...v1.232.5) (2026-12-27)
 
 
