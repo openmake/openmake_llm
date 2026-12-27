@@ -52,6 +52,11 @@ describe('설치 하나뿐인 요청 — 모델을 거치지 않고 바로 부�
         ['code-review@team-catalog 플러그인 설치해줘', 'code-review@team-catalog'],
         ['https://github.com/upstash/context7 をインストールしてください', 'https://github.com/upstash/context7'],
         ['请安装 https://github.com/upstash/context7', 'https://github.com/upstash/context7'],
+        // 넓은 동사만 있어도 요청이 설치뿐이면 스스로 부른다
+        ['https://github.com/anthropics/skills 스킬 가져와줘', 'https://github.com/anthropics/skills'],
+        [`${PW} MCP 서버 추가해줘`, PW],
+        ['https://example.org/tools MCP 서버 설치해줘', 'https://example.org/tools'],
+        ['https://example.org/tools MCP 서버 연결해줘', 'https://example.org/tools'],
     ])('%s', (message, address) => {
         expect(detectInstallIntent(message)).toEqual({ expose: true, calls: [{ address }], only: true });
     });
@@ -104,6 +109,32 @@ describe('다른 요청이 섞였거나 대상이 둘 이상이면 모델이 이
         'https://mcp.deepwiki.com/mcp 연결해서 이 저장소 위키를 써 봐',
         'https://mcp.deepwiki.com/mcp 연결해서 목차 알려줘',
         'add https://mcp.deepwiki.com/mcp to my README',
+        // 넓은 동사라도 구성요소가 목적어면 설치 이야기다 — 다른 일이 섞여 도구만 보인다
+        `Add this MCP server ${PW} and take a screenshot of example.com`,
+        `Please add the plugin ${PW} to my workspace, then test it`,
+        `Import the skill from ${PW} for our team`,
+        `添加这个插件 ${PW} 然后测试一下`,
+        `${PW} このプラグインを追加して、使ってみて`,
+        `Bitte das Plugin ${PW} hinzufügen und testen`,
+        `회사에서 쓸 건데 ${PW} 이 MCP 좀 추가해줘`,
+        `${PW} 를 MCP 서버로 등록해줘 팀에서 쓸 거야`,
+        // 구성요소와 동사 사이에 다른 말이 끼어도 설치 이야기다
+        `${PW} 이 플러그인을 우리 팀 워크스페이스에 추가해줘`,
+        `${PW} 이 MCP 서버 우리 계정에 연결해줘`,
+        `Add ${PW} as an MCP server and test it`,
+        `Add the Playwright MCP server ${PW} and take a screenshot`,
+        `Connect the playwright MCP server from ${PW} and open example.com`,
+        `Import these skills from ${PW} for our team`,
+        `Please add this new plugin ${PW}, then test it`,
+        `この MCP サーバーを追加して、テストして ${PW}`,
+        // 설치하고 바로 써 보려는 요청 — 뒤의 도구·상태 표시 때문에 숨기지 않는다
+        `${PW} MCP 서버 추가해주고 연결 확인해줘`,
+        `${PW} MCP 서버 추가해주고 그 MCP 로 example.com 열어줘`,
+        `Add the MCP server ${PW} and use the MCP to take a screenshot of example.com`,
+        `Add this plugin ${PW}, I want to use the plugin for testing`,
+        `${PW} 를 MCP 서버로 우리 팀에 추가해줘`,
+        `검증용으로 ${PW} MCP 서버 추가해줘`,
+        `帮我添加 ${PW} 这个插件,我想用插件截图`,
     ])('도구만 보인다: %s', (message) => {
         expect(detectInstallIntent(message)).toEqual({ expose: true, calls: [], only: false });
     });
@@ -153,6 +184,36 @@ describe('설치 요청이 아니다', () => {
         'https://mcp.example.com/docs/intro 추가해줘',
         'https://example.org/tools 연결해줘',
         'https://docs.example.com/en/docs/mcp 가져와',
+        // 이미 설치된 MCP로 페이지를 읽는 요청 — 넓은 동사(가져와·연결·add·connect)가 있어도 설치가 아니다
+        'chrome-devtools MCP 서버 검증입니다. chrome-devtools 도구로 https://example.com 으로 이동해서 페이지 제목을 가져와 원문 그대로 인용해줘. 읽기 작업만 해줘.',
+        'chrome-devtools MCP 서버 검증입니다. chrome-devtools 도구로 https://openmake.cc 로 이동해서 페이지 제목을 가져와 원문 그대로 인용해줘. 읽기 작업만 해줘.',
+        '이 MCP 서버로 https://example.org 페이지 내용 가져와줘',
+        `chrome-devtools MCP 로 ${PW} 열어서 README 제목 가져와줘`,
+        'playwright MCP 로 https://example.com 에 연결해서 제목 읽어줘',
+        'Use the chrome-devtools MCP to connect to https://example.com and read the page title',
+        'With the playwright MCP open https://example.com and add the title to my notes',
+        // 상태를 말하거나 구성요소를 도구로 쓰는 문장은 설치 이야기가 아니다
+        'MCP 서버가 연결돼 있는지 보고 https://example.com 제목 가져와줘',
+        'chrome-devtools MCP 연결 확인용이야. https://example.com 본문 가져와줘',
+        'playwright 플러그인으로 https://example.com 열고 본문을 가져와',
+        'Using the browser extension, import the table from https://example.com into a CSV',
+        `context7 MCP 로 ${PW} 최신 업데이트 내용 가져와줘`,
+        '확장 프로그램으로 https://example.com 접속해서 장바구니에 추가해줘',
+        'MCP 로 https://example.com 가져와줘',
+        '이 MCP 로 https://example.com 가져와줘',
+        '확장 프로그램으로 https://example.com 가져와줘',
+        'Update the server list in my notes with https://example.com using the notion MCP',
+        'Use the github MCP to add a server section to the README at https://github.com/foo/bar',
+        '用 playwright MCP 连接 https://example.com 并读取标题',
+        'playwright MCP 連携確認です。https://example.com のタイトルを取得して',
+        'MCP 서버에 연결해서 https://example.com 제목 가져와줘',
+        '연결된 MCP 로 https://example.com 열고 제목 가져와줘',
+        '노션 MCP 에서 https://example.com 링크가 있는 페이지 가져와줘',
+        `github MCP 로 ${PW} 저장소의 스킬 목록 가져와줘`,
+        'filesystem MCP 서버 업데이트 내역을 https://example.com/changelog 에서 가져와줘',
+        'Using the playwright MCP, connect to https://example.com and get the title',
+        'Use the MCP to import https://example.com',
+        'MCP サーバーで https://example.com を開いてタイトルを追加して',
     ])('%s', (message) => {
         expect(detectInstallIntent(message)).toEqual({ expose: false, calls: [], only: false });
     });
