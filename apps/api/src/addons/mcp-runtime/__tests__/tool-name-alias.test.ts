@@ -65,8 +65,8 @@ describe('플러그인 표기 mcp__plugin_<플러그인>_<키>__ (ruflo 실측)'
     const call = 'mcp__plugin_ruflo-core_ruflo__swarm_init';
 
     it('종전 이름(ruflo-core-ruflo)·서버 키 이름(ruflo) 모두 잇는다', () => {
-        expect(resolveToolNameAlias(call, ['ruflo-core-ruflo::swarm_init'], SEP)).toEqual({ resolved: 'ruflo-core-ruflo::swarm_init' });
-        expect(resolveToolNameAlias(call, ['ruflo::swarm_init', 'other::swarm_init'], SEP)).toEqual({ resolved: 'ruflo::swarm_init' });
+        expect(resolveToolNameAlias(call, ['ruflo-core-ruflo::swarm_init'], SEP)).toEqual({ resolved: 'ruflo-core-ruflo::swarm_init', uncertain: true });
+        expect(resolveToolNameAlias(call, ['ruflo::swarm_init', 'other::swarm_init'], SEP)).toEqual({ resolved: 'ruflo::swarm_init', uncertain: true });
         expect(resolveToolNameAlias(call, ['ruflo::swarm_status'], SEP)).toEqual({});
     });
 });
@@ -92,5 +92,50 @@ describe('serverMatchesAliasKey — 서버 판정만(해석과 같은 서버 규
             const { resolved } = resolveToolNameAlias(`apollo${SEP}${tool}`, [k], SEP);
             expect(serverMatchesAliasKey(server, 'apollo')).toBe(resolved === k);
         }
+    });
+});
+
+describe('원래 선언(serverKey·extensionName) 해석', () => {
+    const fleet = { name: 'agentic-qe-fleet-original', serverKey: 'agentic-qe', extensionName: 'agentic-qe-fleet' };
+    const plain = { name: 'agentic-qe', serverKey: 'agentic-qe', extensionName: 'agentic-qe' };
+    const both = ['agentic-qe::fleet_status', 'agentic-qe-fleet-original::fleet_status'];
+
+    it('플러그인 표기는 선언이 모두 맞는 자기 서버로 간다 — 다른 플러그인 서버가 있어도', () => {
+        expect(resolveToolNameAlias('mcp__plugin_agentic-qe-fleet_agentic-qe__fleet_status', both, SEP, [plain, fleet]))
+            .toEqual({ resolved: 'agentic-qe-fleet-original::fleet_status' });
+    });
+
+    it('플러그인 표기는 다른 서버를 지운 뒤에도 자기 서버로 간다', () => {
+        expect(resolveToolNameAlias(
+            'mcp__plugin_agentic-qe-fleet_agentic-qe__fleet_status',
+            ['agentic-qe-fleet-original::fleet_status'], SEP, [fleet],
+        )).toEqual({ resolved: 'agentic-qe-fleet-original::fleet_status' });
+    });
+
+    it('키 표기는 이름 규칙으로 먼저 찾고, 후보가 없을 때만 serverKey 로 찾는다', () => {
+        // 둘 다 있으면 종전대로 이름이 똑같은 서버
+        expect(resolveToolNameAlias('mcp__agentic-qe__fleet_status', both, SEP, [plain, fleet]))
+            .toEqual({ resolved: 'agentic-qe::fleet_status' });
+        // 지운 뒤에는 serverKey 로 자기 서버를 찾는다
+        expect(resolveToolNameAlias(
+            'mcp__agentic-qe__fleet_status', ['agentic-qe-fleet-original::fleet_status'], SEP, [fleet],
+        )).toEqual({ resolved: 'agentic-qe-fleet-original::fleet_status', uncertain: true });
+    });
+
+    it('serverKey 후보가 여럿이면 잇지 않는다', () => {
+        const other = { name: 'qe-copy-original', serverKey: 'agentic-qe', extensionName: 'qe-copy' };
+        expect(resolveToolNameAlias(
+            'mcp__agentic-qe__fleet_status',
+            ['agentic-qe-fleet-original::fleet_status', 'qe-copy-original::fleet_status'], SEP, [fleet, other],
+        )).toEqual({ ambiguous: ['agentic-qe-fleet-original::fleet_status', 'qe-copy-original::fleet_status'] });
+    });
+
+    it('선언이 없는 서버만 있으면 종전 결과 그대로다 (ruflo)', () => {
+        const call = 'mcp__plugin_ruflo-core_ruflo__swarm_init';
+        expect(resolveToolNameAlias(call, ['ruflo-core-ruflo::swarm_init'], SEP, [{ name: 'ruflo-core-ruflo' }]))
+            .toEqual({ resolved: 'ruflo-core-ruflo::swarm_init', uncertain: true });
+        expect(resolveToolNameAlias(call, ['ruflo::swarm_init', 'ruflo-core-ruflo::swarm_init'], SEP,
+            [{ name: 'ruflo' }, { name: 'ruflo-core-ruflo' }]))
+            .toEqual(resolveToolNameAlias(call, ['ruflo::swarm_init', 'ruflo-core-ruflo::swarm_init'], SEP));
     });
 });
