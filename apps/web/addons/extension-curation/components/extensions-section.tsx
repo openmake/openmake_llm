@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { Card } from "@astryxdesign/core/Card";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import { RetryButton } from "@/components/ui/retry-button";
 import { matchesExtensionSearch } from "@/lib/extensions-workspace";
 import type { ExtensionWorkspacePanelProps } from "../../types";
 import type { CatalogSource, GalleryExtension, UserExtension } from "../types";
@@ -55,7 +56,7 @@ export function ExtensionsSection({ view, source, query, itemId, refreshKey, onR
       {loadState === "error" ? (
         <p role="alert" className="text-sm text-danger">
           {t("loadFailed")}{" "}
-          <button type="button" className="underline" onClick={() => void load()}>{t("retry")}</button>
+          <RetryButton plain className="underline" onClick={() => void load()}>{t("retry")}</RetryButton>
         </p>
       ) : view === "installed" ? (
         <InstalledExtensions

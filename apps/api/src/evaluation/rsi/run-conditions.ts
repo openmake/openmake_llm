@@ -166,3 +166,17 @@ export function changedConditions(started: RsiRunConditions | undefined, now: Rs
     const names = [...new Set([...Object.keys(started.env), ...Object.keys(now.env)])].filter((n) => started.env[n] !== now.env[n]).sort();
     return names.length ? `시작할 때와 환경 변수가 다르다(${names.join(', ')})` : null;
 }
+
+const MODEL_SERVER_ENV = 'LLM_BASE_URL';
+
+/**
+ * PURE: 탐색을 잰 모델 서버로 봉인을 열 수 없는 이유 — 다른 서버로 잰 탐색은 이 서버에서 통과했다는 근거가 아니다. 주소의 해시만 견준다.
+ * API 키만 바뀐 것은 막지 않는다. 주소를 적지 않았으면 기본 주소다 — 읽은 기록에 이름이 없는 것과, 기록이 없거나 환경을 읽지 못한 것은 다르다.
+ */
+export function modelServerRefusal(pilot: RsiRunConditions | undefined, now: RsiRunConditions): string | null {
+    if (!isRunConditions(pilot) || pilot.commit === null) return '탐색을 잴 때의 모델 서버가 기록에 없다 — 탐색부터 다시 잰다';
+    if (now.commit === null) return '지금의 모델 서버를 알 수 없다(실행 조건을 읽지 못했다)';
+    const [then, current] = [pilot.env[MODEL_SERVER_ENV], now.env[MODEL_SERVER_ENV]];
+    if ([then, current].some((v) => v?.startsWith(SECRET))) return `모델 서버의 주소(${MODEL_SERVER_ENV})에 비밀번호가 들어 있어 탐색 때와 견줄 수 없다 — 주소에서 빼고 LLM_API_KEY 로 준 뒤 탐색부터 다시 잰다`;
+    return then === current ? null : `모델 서버의 주소(${MODEL_SERVER_ENV})가 탐색을 잴 때와 다르다 — 탐색 때의 주소로 되돌리거나 탐색부터 다시 잰다`;
+}

@@ -25,7 +25,10 @@ const fakeDb = {
     },
     addAgentTaskStep: async (s: Record<string, unknown>) => { store.steps.push(s); },
     deleteAgentTaskSteps: async () => { store.steps.length = 0; },
-    getAgentTaskSteps: async () => [...store.steps],
+    getLatestAgentTaskStep: async () => {
+        const last = [...store.steps].sort((a, b) => Number(b.stepNumber) - Number(a.stepNumber))[0];
+        return last ? { step_number: last.stepNumber, content: last.content } : null;
+    },
     getUserById: async () => ({ role: 'user' }),
 };
 jest.mock('../data/models/unified-database', () => ({ getUnifiedDatabase: () => fakeDb, getPool: () => ({}) }));
@@ -346,6 +349,51 @@ describe('모델 서버 장애 → 모델 대기 주차 → 모델이 돌아오�
         await waitFor('모델 복귀 뒤 완료', () => store.task.status === 'completed');
         expect(String(store.task.result)).toContain('맑습니다');
         expect(store.parked).toBeNull();
+    });
+});
+
+describe('스텝 번호가 하나 빈 작업의 재개 — 다음 번호는 개수가 아니라 저장된 마지막 번호 다음이다 (실제 루프)', () => {
+    /** 앞 스텝 하나를 못 남긴 작업 — 스텝 저장이 실패하면 번호만 올라가고 행은 없다. 남은 행의 번호를 돌려준다. */
+    const loseFirstStep = (): number[] => {
+        store.steps.shift();
+        const kept = store.steps.map((s) => s.stepNumber as number);
+        expect(kept.length).toBeGreaterThan(0);
+        expect(Math.max(...kept)).toBeGreaterThanOrEqual(kept.length); // 개수를 다음 번호로 쓰면 겹치는 상태
+        return kept;
+    };
+    const expectContinuedAfter = (kept: number[]): void => {
+        const numbers = store.steps.map((s) => s.stepNumber as number);
+        expect(numbers.length).toBeGreaterThan(kept.length); // 재개가 스텝을 남겼다
+        expect(new Set(numbers).size).toBe(numbers.length);
+        expect(Math.min(...numbers.slice(kept.length))).toBe(Math.max(...kept) + 1);
+    };
+
+    it('부팅 복구', async () => {
+        let hang = true;
+        agentReply = (turn) => (turn === 0 ? toolCallReply() : hang ? { kind: 'hang' } : textReply(FINAL));
+        executeTool.mockResolvedValue({ content: [{ type: 'text', text: '오늘은 맑음' }] });
+        startTask();
+        await waitFor('두 번째 모델 호출(응답 없음) 시작', () => agentTurns().length === 2);
+        await restartServer();
+        const kept = loseFirstStep();
+
+        hang = false;
+        await expect(recoverInterruptedAgentTasks()).resolves.toMatchObject({ resumed: 1 });
+        await waitFor('재개된 실행 완료', () => store.task.status === 'completed');
+        expectContinuedAfter(kept);
+    });
+
+    it('주차 재개', async () => {
+        agentReply = (turn) => { if (turn === 0) { modelDown = true; return toolCallReply(); } return textReply(FINAL); };
+        executeTool.mockResolvedValue({ content: [{ type: 'text', text: '오늘은 맑음' }] });
+        startTask();
+        await waitFor('모델 대기 주차', () => store.parked === 'model_wait' && !getAgentTaskQueue().has('t1'));
+        const kept = loseFirstStep();
+
+        modelDown = false;
+        await expect(sweepModelWaitTasks()).resolves.toEqual({ resumed: 1, expired: 0 });
+        await waitFor('재개된 실행 완료', () => store.task.status === 'completed');
+        expectContinuedAfter(kept);
     });
 });
 

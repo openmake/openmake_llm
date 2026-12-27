@@ -15,6 +15,7 @@ import { getTaskSandboxConfig } from '../../config/task-sandbox';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 import { restoreForkedWorkspace, type ForkOrigin } from './fork-workspace';
 import { writeInternalExcludeCmd } from './git-internal-exclude';
+import { nextAgentTaskStepNumber } from './step-number';
 import { createLogger } from '../../utils/logger';
 
 const logger = createLogger('AgentTaskService');
@@ -104,11 +105,21 @@ export async function maybePersistCodeDiff(
  * 캡처되지만, goal_incomplete·에러·취소로 끝난 코드 작업은 workspace 가 삭제돼 변경분을 볼 수 없었다.
  * diff 스텝은 DB 에 남으므로 workspace 삭제와 무관하게 실패한 작업의 변경분도 검토 가능해진다.
  * AgentTaskService finally 에서 !keepWorkspace 일 때 호출(fail-open, WS emit 불요 — 종료 후 재조회).
+ *
+ * 스텝 번호는 실행이 센 값을 받지 않고 저장된 스텝에서 읽는다. 턴 실행기·마무리는 번호를 안에서 올리며 저장하고 끝에 돌려주는데,
+ * 도중에 예외(취소·시간 초과·오류)로 끝나면 그 값이 돌아오지 않는다 — 옛 번호로 저장하면 (task_id, step_number) 가 겹쳐 diff 를 잃는다.
+ * 마무리가 이미 같은 diff 를 남긴 실행(턴 상한·검증 실패)은 다시 남기지 않는다.
  */
-export async function captureDiffOnCleanup(runtime: TaskRuntime, taskId: string, stepNumber: number): Promise<void> {
+export async function captureDiffOnCleanup(runtime: TaskRuntime, taskId: string): Promise<void> {
     if (!getTaskSandboxConfig().codeDiffEnabled) return;
     const diff = await captureWorkspaceDiff(runtime);
-    if (diff) await persistDiffStep(taskId, diff, stepNumber);
+    if (!diff) return;
+    try {
+        if ((await getUnifiedDatabase().getLatestAgentTaskStep(taskId, 'diff'))?.content === diff) return;
+        await persistDiffStep(taskId, diff, await nextAgentTaskStepNumber(taskId));
+    } catch (e) {
+        logger.warn(`[AgentTask] diff 스텝 번호 조회 실패: ${taskId} — ${e}`);
+    }
 }
 
 /**

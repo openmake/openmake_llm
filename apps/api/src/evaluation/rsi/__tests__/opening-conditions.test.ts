@@ -17,7 +17,7 @@ import type { ArmExecutor } from '../paired-runner';
 import type * as RunConditions from '../run-conditions';
 import { runReal } from '../run-rsi-evaluation';
 import { driftedHoldoutCases } from '../sealed-cases';
-import { createPlan, inspectOpeningConditions, runHoldout, runPilot, type EvaluationDeps, type EvaluationPlan } from '../staged-evaluation';
+import { createPlan, inspectHoldout, inspectOpeningConditions, runHoldout, runPilot, type EvaluationDeps, type EvaluationPlan } from '../staged-evaluation';
 
 type AnyFunction = (...args: unknown[]) => unknown;
 
@@ -178,6 +178,26 @@ describe('봉인 단계', () => {
         expect(w.store.rows.map((r) => `${r.split} ${r.status}`)).toEqual(['pilot completed', 'sealed completed', 'anchor running']);
         jest.replaceProperty(RSI_OPENING as { MAX_PILOT_BASELINE_ACCURACY: number }, 'MAX_PILOT_BASELINE_ACCURACY', 0);
         expect((await runHoldout(candidate, plan, w.deps({ virtualCases }))).stages.map((s) => s.split)).toEqual(['anchor']);
+    });
+
+    test('탐색을 잰 뒤에 모델 서버의 주소를 바꾸면 봉인을 읽지 않고 멈춘다. 되돌리거나 API 키만 바꾼 것은 막지 않고, 새 서버로 탐색을 다시 재면 열린다', async () => {
+        const on = (env: Record<string, string>): Partial<EvaluationDeps> => {
+            const conditions = { ...CONTROL_CONDITIONS, env };
+            return { conditions, rereadConditions: async () => conditions };
+        };
+        const [A, B] = [on({ LLM_BASE_URL: 'a'.repeat(16) }), on({ LLM_BASE_URL: 'b'.repeat(16) })];
+        const w = world();
+        await runPilot(candidate, plan, w.deps(A));
+        const reads = watchCaseReads();
+        await expect(runHoldout(candidate, plan, w.deps(B))).rejects.toThrow(/모델 서버의 주소.*탐색부터 다시 잰다/);
+        expect({ reads, touched: w.touched, splits: w.store.rows.map((r) => r.split) }).toEqual({ reads: [], touched: [], splits: ['pilot'] });
+        jest.restoreAllMocks();
+        const withKey = on({ LLM_API_KEY: 'secret', LLM_BASE_URL: 'a'.repeat(16) });
+        expect((await inspectHoldout(candidate, plan, w.deps(withKey))).modelServerRefusal).toBeNull();
+        await runPilot(candidate, plan, w.deps(B));
+        expect((await runHoldout(candidate, plan, w.deps({ ...B, virtualCases }))).stages.map((s) => s.split)).toContain('sealed');
+        // 이미 시작한 봉인에는 묻지 않는다 — 잇는 것은 실행 조건 전체를 견준다
+        expect((await inspectHoldout(candidate, plan, w.deps(A))).modelServerRefusal).toBeNull();
     });
 
     test('탐색을 다시 재면 마지막 것으로 판정하고, 몇 번째인지 알린다. 앞의 통과를 골라 쓰지 않는다', async () => {

@@ -407,6 +407,17 @@ export class AgentTaskRepository extends AgentTaskLifecycleRepository {
         return result.rows;
     }
 
+    /** 가장 나중 스텝의 번호와 내용(stepType 을 주면 그 종류 가운데) — 스텝이 없으면 null. 실행이 센 번호를 믿을 수 없을 때 다음 번호를 정한다. */
+    async getLatestAgentTaskStep(taskId: string, stepType?: string): Promise<Pick<AgentTaskStep, 'step_number' | 'content'> | null> {
+        const result = await this.query<Pick<AgentTaskStep, 'step_number' | 'content'>>(
+            `SELECT step_number, content FROM agent_task_steps
+             WHERE task_id = $1 AND ($2::text IS NULL OR step_type = $2)
+             ORDER BY step_number DESC LIMIT 1`,
+            [taskId, stepType ?? null]
+        );
+        return result.rows[0] ?? null;
+    }
+
     async getUserAgentTasks(userId: string, limit: number = 20): Promise<AgentTask[]> {
         const result = await this.query<AgentTask>(
             'SELECT * FROM agent_tasks WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2',

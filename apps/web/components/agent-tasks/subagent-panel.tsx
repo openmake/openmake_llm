@@ -128,7 +128,7 @@ export function SubagentPanel({ traces }: { traces: SubagentTraceView[] }) {
                   {/* 접혀 있어도 지금 무엇을 하는 중인지는 보인다. */}
                   {!expanded && activity && (
                     <span className="mt-0.5 flex gap-1.5 text-[11px] text-muted">
-                      {activity.tool && <span className="shrink-0 font-mono text-muted">{activity.tool}</span>}
+                      {activity.tool && <span className="shrink-0 font-mono">{activity.tool}</span>}
                       <span className="min-w-0 flex-1 truncate">{activity.text}</span>
                     </span>
                   )}

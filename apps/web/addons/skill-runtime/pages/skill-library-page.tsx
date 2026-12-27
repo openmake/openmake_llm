@@ -25,6 +25,7 @@ import {
   CardTitle,
   useFocusTrap,
 } from "@/components/ui/primitives";
+import { RetryButton } from "@/components/ui/retry-button";
 import { cn } from "@/lib/utils";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient, csrfHeaders, responseError } from "@/lib/api-client";
@@ -633,7 +634,7 @@ export function SkillWorkspacePanel({ view, query, itemId, edit, refreshKey, onR
               ) : loadFailed ? (
                 <p role="alert" className="text-sm text-danger">
                   {workspaceText("loadFailed")}{" "}
-                  <button type="button" className="underline" onClick={() => void loadSkills()}>{workspaceText("retry")}</button>
+                  <RetryButton plain className="underline" onClick={() => void loadSkills()}>{workspaceText("retry")}</RetryButton>
                 </p>
               ) : filtered.length === 0 ? (
                 <div className="grid place-items-center py-24 text-center">
