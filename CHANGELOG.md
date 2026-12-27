@@ -7,6 +7,12 @@
 
 * 0.14.2 — 링크로 이어 둔 비밀 폴더도 닫고, Linux 샌드박스가 뜨지 않으면 까닭을 알리고 멈춘다 ([6fbcfac](https://github.com/openmake/openmake_llm/commit/6fbcfac271df8985a2e7f5356a34c8cb5e9bb95e))
 
+### 📝 이 판 다음(1.232.9)에 실리는 변경
+
+자동 노트에서 빠지는 커밋이다(release-please 설정에서 `test` 는 숨김 범주라 릴리스 PR 을 열지 않고 노트에도 싣지 않는다). 시험 파일만 바뀌고 서비스 코드 변경은 없다.
+
+* **test:** 시간 재는 도구의 진짜 시계 시험이 장비가 바빠도 흔들리지 않게 한다 ([e3aef75](https://github.com/openmake/openmake_llm/commit/e3aef75431a4e827b9c2199bef887c0308d77bbb)) — [#3075](https://github.com/openmake/openmake_llm/pull/3075)
+
 ## [1.232.7](https://github.com/openmake/openmake_llm/compare/v1.232.6...v1.232.7) (2026-12-27)
 
 
