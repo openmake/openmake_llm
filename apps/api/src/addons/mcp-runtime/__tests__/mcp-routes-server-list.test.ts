@@ -26,7 +26,7 @@ const declaredLookup = jest.fn(async (ids: readonly string[]) => new Map([...dec
 jest.mock('../data/mcp-negotiation-repository', () => ({
     McpNegotiationRepository: jest.fn().mockImplementation(() => ({ extensionsByServerIds: declaredLookup })),
 }));
-const userClients = new Map<string, { getStatus: () => { status: string; toolCount: number } }>();
+const userClients = new Map<string, { getStatus: () => { status: string; toolCount: number; signInCode?: string } }>();
 jest.mock('../lifecycle-supervisor', () => ({
     getLifecycleSupervisor: () => ({ getUserClient: (_u: string, id: string) => userClients.get(id) }),
 }));
@@ -81,6 +81,17 @@ describe('GET /api/mcp/servers — 실패 원인', () => {
         const res = await request(app).get('/api/mcp/servers');
         const codes = Object.fromEntries((res.body.data.servers as Array<{ id: string; connectionErrorCode: string }>).map((s) => [s.id, s.connectionErrorCode]));
         expect(codes).toEqual({ mcp_g: 'unknown', mcp_r: 'auth_required' });
+    });
+
+    it('연결된 서버의 도구 호출이 로그인에서 막혔으면 사유를 싣고, 연결 실패로는 적지 않는다', async () => {
+        rows.push(row({ id: 'mcp_t', transport_type: 'streamable-http' }), row({ id: 'mcp_ok' }), row({ id: 'mcp_off' }));
+        userClients.set('mcp_t', { getStatus: () => ({ status: 'connected', toolCount: 14, signInCode: 'redirect_uri_not_allowed' }) });
+        userClients.set('mcp_ok', { getStatus: () => ({ status: 'connected', toolCount: 1 }) });
+        const res = await request(app).get('/api/mcp/servers');
+        expect(res.body.data.servers).toMatchObject([
+            { id: 'mcp_t', connectionStatus: 'connected', connectionErrorCode: null, signInCode: 'redirect_uri_not_allowed' },
+            { id: 'mcp_ok', signInCode: null }, { id: 'mcp_off', signInCode: null },
+        ]);
     });
 });
 

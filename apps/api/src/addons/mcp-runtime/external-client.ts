@@ -27,7 +27,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { StringDecoder } from 'string_decoder';
 import type { MCPServerConfig, MCPConnectionStatus, MCPTool, MCPToolResult } from '../../tool-contract/types';
 import { buildSandboxedCommand } from './sandbox-docker';
-import { withStderrCause } from './connect-error';
+import { SignInBlock, withStderrCause } from './connect-error';
 import { prepareSandboxConfig } from './sandbox-egress';
 import { needsPlaywrightBrowser } from './sandbox-playwright';
 import { stripControlEnv } from '../../security/spawn-env-policy';
@@ -35,9 +35,9 @@ import { isConnectionDeathError } from '../../tool-contract/tool-error-classifie
 import { createLogger } from '../../utils/logger';
 import { createPinnedFetch } from '../../security/ssrf-guard';
 import { MCP_EXTERNAL_TOOL_LIMITS } from '../../config/timeouts';
-import { MCP_HIDDEN_TOOL_ARGS, MCP_ELICITATION_ENABLED, MCP_IDEMPOTENCY_META_KEY } from '../../config/runtime-limits';
+import { MCP_ELICITATION_ENABLED, MCP_IDEMPOTENCY_META_KEY } from '../../config/runtime-limits';
 import { getToolCallIdempotencyKey } from '../../utils/tool-call-context';
-import { sdkToolToMCPTool, type SDKTool } from './tool-schema';
+import { dropHiddenArgs, sdkToolToMCPTool, type SDKTool } from './tool-schema';
 import { offloadMediaBlocks } from './media-content';
 import { ElicitationCallTracker } from './elicitation-bridge';
 import { getConfig } from '../../config/env';
@@ -108,6 +108,7 @@ export class ExternalMCPClient extends EventEmitter {
     private discoveredTools: MCPTool[] = [];
     /** 마지막 에러 메시지 */
     private lastError: string | undefined;
+    private readonly signIn = new SignInBlock();
     /** 마지막 ping 시각 (ISO 8601) */
     private lastPing: string | undefined;
     /** stdio 자식 stderr 끝부분 — 예기치 않은 종료 사유로 쓴다 */
@@ -151,6 +152,7 @@ export class ExternalMCPClient extends EventEmitter {
 
         this.status = 'connecting';
         this.lastError = undefined;
+        this.signIn.clear();
 
         try {
             this.authProvider = undefined;
@@ -341,12 +343,7 @@ export class ExternalMCPClient extends EventEmitter {
             };
         }
 
-        // 스키마에서 숨긴 인자가 들어와도(mcp_call 메타 도구 경유·이전 턴 기억) 서버로 보내지 않는다.
-        const hidden = Object.keys(args).filter((key) => MCP_HIDDEN_TOOL_ARGS.has(key));
-        if (hidden.length > 0) {
-            logger.info(`"${this.config.name}::${name}" 호출에서 숨김 인자 제거: ${hidden.join(', ')}`);
-            args = Object.fromEntries(Object.entries(args).filter(([key]) => !MCP_HIDDEN_TOOL_ARGS.has(key)));
-        }
+        args = dropHiddenArgs(args, `${this.config.name}::${name}`);
 
         try {
             const client = this.client;
@@ -358,9 +355,11 @@ export class ExternalMCPClient extends EventEmitter {
                 ? client.callTool(params, signal ? { signal: AbortSignal.any([eopts.signal, signal]), timeout: eopts.timeout } : eopts)
                 : signal ? client.callTool(params, { signal }) : client.callTool(params)) as Promise<SDKCallToolResult>;
             const result = this.elicitation ? await this.elicitation.call(call) : await call();
+            this.signIn.succeeded(name);
             return this.sdkResultToMCPToolResult(await offloadMediaBlocks(result, name));
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
+            if (this.authProvider) this.signIn.failed(name, error);
             // self-heal: 연결 사망(컨테이너 死/세션 무효 — "Not connected"/"Session not found")
             // 은 SDK 가 throw 하지만 isError 결과로 정규화되어 상위 catch 를 타지 않는다.
             // status 를 'error' 로 내려 supervisor.safeSpawn 의 liveness 가드가 다음
@@ -429,6 +428,7 @@ export class ExternalMCPClient extends EventEmitter {
             toolCount: this.discoveredTools.length,
             lastPing: this.lastPing,
             error: this.lastError,
+            ...this.signIn.status(),
         };
     }
 
