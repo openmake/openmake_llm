@@ -17,6 +17,7 @@ import { MCP_NPX_BROKEN_CACHE_RE } from './mcp-runner-cache';
 export type McpConnectErrorCode =
     | 'auth_required'
     | 'sign_in_unsupported'
+    | 'redirect_uri_not_allowed'
     | 'not_found'
     | 'unreachable'
     | 'timeout'
@@ -42,6 +43,9 @@ export const MCP_CONNECT_ERROR_RULES: readonly { code: McpConnectErrorCode; patt
     { code: 'sandbox_required', pattern: /MCP_SANDBOX_REQUIRED|사용자 MCP 서버는 격리 없이 실행하지 않습니다|MCP_SANDBOX_EGRESS_REQUIRED|egress 프록시 없이 실행하지 않습니다/ },
     // 이 환경이 값을 줄 수 없는 플러그인 경로 변수(runtime-ports/plugin-path-vars) — 실행 전에 거절된다.
     { code: 'plugin_var_unsupported', pattern: /PLUGIN_VAR_UNSUPPORTED/ },
+    // 동적 등록에서 콜백 주소(redirect_uri)만 거절된 것 — 계정·입력값 문제가 아니라
+    // 상대 인증 서버가 이 서버의 콜백 주소를 허용하지 않는 것이다. 일반 등록 거절보다 먼저 본다.
+    { code: 'redirect_uri_not_allowed', pattern: /dynamic client registration rejected[\s\S]{0,300}invalid_redirect_uri|invalid_redirect_uri[\s\S]{0,300}dynamic client registration/i },
     // 등록 거절 문구에도 403 이 들어 있다 — 인증보다 먼저 본다
     { code: 'sign_in_unsupported', pattern: SIGN_IN_UNSUPPORTED_RE },
     { code: 'auth_required', pattern: /\b(401|403)\b|unauthorized|forbidden|invalid_token|missing_token|access token|authorization header/i },
