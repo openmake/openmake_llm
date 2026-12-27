@@ -12,6 +12,7 @@ import { Link } from "@astryxdesign/core/Link";
 import { useTranslations } from "next-intl";
 import { Plus, Trash2, X } from "lucide-react";
 import { Badge, Button, Card, CardContent, PageBody, PageFrame, PageHeader, Table, Th, Td } from "@/components/ui/primitives";
+import { RetryButton } from "@/components/ui/retry-button";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { versionLabel } from "@/lib/install-plan";
@@ -90,7 +91,7 @@ function OrgExtensionDeploymentsPanel({ orgId }: { orgId: string }) {
   if (availability === "failed") return (
     <div className="space-y-3">
       <p role="alert" className="text-sm text-danger">{t("loadFailed")}</p>
-      <Button variant="outline" size="sm" onClick={() => void load()}>{t("retry")}</Button>
+      <RetryButton variant="outline" size="sm" onClick={() => void load()}>{t("retry")}</RetryButton>
     </div>
   );
 

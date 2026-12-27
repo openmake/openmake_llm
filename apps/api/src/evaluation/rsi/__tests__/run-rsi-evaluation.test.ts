@@ -86,6 +86,19 @@ describe('점검이 막으면 시작하지 않는다', () => {
         expect(mockPoolEnd).toHaveBeenCalledTimes(stage === 'holdout' ? 2 : 1);
     });
 
+    test('모델 서버 설정이 서버의 것과 다르면 봉인은 열기 전에 멈추고, 탐색은 알리고 시작한다', async () => {
+        const hash = await expected();
+        mockProbes = { ...PASSING, holdout: async () => { throw new Error('기록을 읽지 못했다'); }, modelServerGap: async () => ({ differs: ['LLM_BASE_URL'], unreadable: [] }) };
+        logs = [];
+        expect(await run('--stage', 'holdout', '--expect-protocol', hash)).toBe(false);
+        expect(stages.holdout).not.toHaveBeenCalled();
+        expect(mockCreateCaseRunner).not.toHaveBeenCalled();
+        expect(logs.join('\n')).toMatch(/막힌 것 \d+개: .*모델 서버 설정.* — 돌리지 않는다/);
+        logs = [];
+        await expect(run('--stage', 'pilot')).rejects.toThrow('단계가 시작됐다');
+        expect(logs.join('\n')).toMatch(/✗ 모델 서버 설정\(봉인을 막는다\): .*LLM_BASE_URL/);
+    });
+
     test('봉인을 열 조건이 어긋나면 점검도 시작하지 않는다', async () => {
         const hash = await expected();
         const probed: string[] = [];

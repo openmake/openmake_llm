@@ -8,7 +8,7 @@
  * 하한 계산 자체는 org-approval-floor.test.ts 가 본다.
  */
 const getAgentTask = jest.fn();
-jest.mock('../../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ getAgentTask, getAgentTaskSteps: jest.fn(async () => []), updateAgentTask: jest.fn() }), getPool: () => ({}) }));
+jest.mock('../../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ getAgentTask, getLatestAgentTaskStep: jest.fn(async () => null), updateAgentTask: jest.fn() }), getPool: () => ({}) }));
 jest.mock('../../../data/repositories/agent-task-repository', () => ({ AgentTaskRepository: jest.fn().mockImplementation(() => ({ claimParkedTask: jest.fn(async () => true) })) }));
 const execute = jest.fn(async (_input: Record<string, unknown>) => undefined);
 jest.mock('../../AgentTaskService', () => ({ AgentTaskService: jest.fn().mockImplementation(() => ({ execute })) }));

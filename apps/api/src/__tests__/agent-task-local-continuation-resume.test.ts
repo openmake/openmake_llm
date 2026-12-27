@@ -33,7 +33,7 @@ jest.mock('../data/models/unified-database', () => ({
         updateAgentTask,
         addAgentTaskStep: jest.fn().mockResolvedValue(undefined),
         deleteAgentTaskSteps: jest.fn().mockResolvedValue(undefined),
-        getAgentTaskSteps: jest.fn().mockResolvedValue([]),
+        getLatestAgentTaskStep: jest.fn().mockResolvedValue(null),
         getUserById: jest.fn().mockResolvedValue({ role: 'user' }),
     }),
     getPool: () => ({}),

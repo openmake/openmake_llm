@@ -21,24 +21,35 @@ const BTN_SIZE: Record<ButtonSize, string> = {
   "icon-sm": "h-8 w-8",
 };
 
+/**
+ * 꺼진 단추 — 가리키면 못 누른다는 모양(cursor, globals.css)이 보여야 하므로 pointer-events 를 끄지 않는다. 그 대신 가리키거나 누를 때의
+ * 색을 빼고, 브라우저가 막아 주지 않는 aria-disabled 는 누름을 무시한다(폼 제출 포함 — 키보드로 눌러도 같다).
+ */
+export const withoutPointerLook = (classes: string): string => classes.split(" ").filter((c) => !/^(?:hover|active):/.test(c)).join(" ");
+const ignoreClick = (e: React.MouseEvent<HTMLButtonElement>): void => e.preventDefault();
+
 export function Button({
   variant = "default",
   size = "md",
   className,
+  onClick,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: ButtonVariant;
   size?: ButtonSize;
 }) {
+  const ariaOff = props["aria-disabled"] === true || props["aria-disabled"] === "true";
+  const classes = cn(
+    "inline-flex items-center justify-center gap-2 rounded-md font-medium transition disabled:opacity-40 aria-disabled:opacity-40",
+    BTN_VARIANT[variant],
+    BTN_SIZE[size],
+    className,
+  );
   return (
     <button
-      className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-md font-medium transition disabled:opacity-40 disabled:pointer-events-none aria-disabled:opacity-40 aria-disabled:pointer-events-none",
-        BTN_VARIANT[variant],
-        BTN_SIZE[size],
-        className,
-      )}
       {...props}
+      className={props.disabled || ariaOff ? withoutPointerLook(classes) : classes}
+      onClick={ariaOff ? ignoreClick : onClick}
     />
   );
 }

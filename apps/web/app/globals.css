@@ -27,7 +27,8 @@ html[data-astryx-theme="neutral"] {
   --color-text-accent: var(--accent);
   --color-icon-accent: var(--accent);
   --color-on-accent: var(--accent-fg);
-  /* 색 — 글자·아이콘 (faint 글자는 배경·카드 위에만) */
+  /* 색 — 글자·아이콘. faint 는 아이콘에만 쓴다 — 글자는 꺼진 것뿐이다. text-disabled 는 우리 코드가 아니라 Astryx 의 꺼진 글자(Link ·
+     SegmentedControl 등)가 읽는다. 빼면 Astryx 기본값(#919191 · #525252)으로 돌아가 더 흐려진다. */
   --color-text-primary: var(--fg);
   --color-text-secondary: var(--muted);
   --color-text-disabled: var(--faint);

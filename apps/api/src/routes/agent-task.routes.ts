@@ -23,6 +23,7 @@ import { getRequestId } from '../utils/request-context';
 import { withOrgApprovalFloor } from '../services/agent-task/org-approval-floor';
 import { storedApprovalPolicy } from '../services/agent-task/approval-policy-restore';
 import { storedThinkingLevel } from '../services/agent-task/thinking-level-restore';
+import { nextAgentTaskStepNumber } from '../services/agent-task/step-number';
 import { Router, Request, Response } from 'express';
 import { createLogger } from '../utils/logger';
 import { because, success, badRequest, conflict, rateLimited } from '../utils/api-response';
@@ -390,8 +391,6 @@ router.post('/:taskId/resume', asyncHandler(async (req: Request, res: Response) 
     }
 
     const role: UserRole = (req.user!.role as UserRole) || 'user';
-    const db = getUnifiedDatabase();
-    const steps = await db.getAgentTaskSteps(task.id);
     // 재개는 저장된 정책을 잇고(분기 작업은 원본 정책을 복사해 둔다) 조직 하한을 다시 건다 — 시작 뒤 하한이 올랐거나 저장값이 없을 때.
     const approvalPolicy = await withOrgApprovalFloor(String(req.user!.id), storedApprovalPolicy(task.approval_policy), task.executor);
     const thinkingLevel = storedThinkingLevel(task.thinking_level); // 추론 수준도 저장값을 잇는다(분기 작업은 원본 값을 복사해 둔다)
@@ -402,6 +401,8 @@ router.post('/:taskId/resume', asyncHandler(async (req: Request, res: Response) 
     if (!claim) {
         return res.status(400).json(badRequest('이미 실행 중(또는 대기·승인 대기 중)인 작업입니다.', because('TASK_ALREADY_RUNNING')));
     }
+    // 차지한 뒤에 읽는다 — 앞 실행의 종료 정리가 그 전에 스텝을 더 남길 수 있다. 읽지 못하면 대기 중으로 남지 않게 되돌린다
+    const fromStep = await nextAgentTaskStepNumber(task.id).catch(async (e: unknown) => { await runRepo.revertClaim(task.id, claim); throw e; });
     const service = new AgentTaskService();
     const outcome = await dispatchAgentTask({
         taskId: task.id,
@@ -424,7 +425,7 @@ router.post('/:taskId/resume', asyncHandler(async (req: Request, res: Response) 
             resume: {
                 conversation: cp.conversation as ChatMessage[],
                 fromTurn: (cp.completedTurn ?? 0) + 1,
-                fromStep: steps.length,
+                fromStep,
                 plan: task.plan,
             },
         }),

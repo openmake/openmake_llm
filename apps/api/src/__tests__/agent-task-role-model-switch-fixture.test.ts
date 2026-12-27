@@ -20,7 +20,10 @@ const fakeDb = {
     },
     addAgentTaskStep: async (s: Record<string, unknown>) => { store.steps.push(s); },
     deleteAgentTaskSteps: async () => { store.steps.length = 0; },
-    getAgentTaskSteps: async () => [...store.steps],
+    getLatestAgentTaskStep: async () => {
+        const last = [...store.steps].sort((a, b) => Number(b.stepNumber) - Number(a.stepNumber))[0];
+        return last ? { step_number: last.stepNumber, content: last.content } : null;
+    },
     getUserById: async () => ({ role: 'user' }),
 };
 jest.mock('../data/models/unified-database', () => ({ getUnifiedDatabase: () => fakeDb, getPool: () => ({}) }));

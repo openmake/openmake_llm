@@ -38,7 +38,7 @@ jest.mock('../../../data/models/unified-database', () => {
             createAgentTask: (p: unknown) => repo().createAgentTask(p),
             updateAgentTask: (id: string, u: unknown) => repo().updateAgentTask(id, u),
             getAgentTask: (id: string) => repo().getAgentTask(id),
-            getAgentTaskSteps: (id: string) => repo().getAgentTaskSteps(id),
+            getLatestAgentTaskStep: (id: string) => repo().getLatestAgentTaskStep(id),
             getUserById: async (id: string) => { await userLookupHook(id); return { role: 'user' }; },
         }),
     };

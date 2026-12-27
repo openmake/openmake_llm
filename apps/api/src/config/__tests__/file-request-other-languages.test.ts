@@ -57,6 +57,106 @@ it('첨부를 가리키지 않거나, 형식이 만들 것이 아니라 읽을 �
     ]) expect([text, attached(text)]).toEqual([text, false]);
 });
 
+/** 거두는 말과 낱말이 겹치지만(요약·고객·나중에) 문장 전체가 파일에 넣을 것·쓸 곳·붙인 자료의 이름이다 */
+const FILE_NOTES = [
+    {
+        lang: 'de', order: 'Bitte erstelle aus dem Anhang eine Excel-Datei.',
+        notes: [
+            'Eine Zusammenfassung am Ende wäre gut.', 'Am Ende bitte eine kurze Zusammenfassung.', 'Später brauche ich sie für die Steuer.',
+            'Das ist für meinen Chef.', 'Wäre das möglich?', 'Hier ist die Liste meiner Kunden.',
+        ],
+        undone: [
+            'Lieber eine Zusammenfassung am Ende.', 'Stattdessen eine Zusammenfassung oben.', 'Eine Zusammenfassung hier im Chat wäre gut.',
+            'Eine Zusammenfassung reicht.', 'Eine kurze Zusammenfassung wäre mir lieber.', 'Nur eine Zusammenfassung.', 'Das ist von meinem Chef.',
+            'Das ist die Mail von meinem Kunden.', 'Ich brauche sie für eine Antwort.', 'Ich brauche es für eine E-Mail an den Chef.',
+            'Ich brauche sie später.', 'Das mache ich später.', 'Ist das unhöflich?', 'Ist das okay formuliert?',
+            'Ist das möglich, oder klingt das komisch?', 'Wäre das höflich?', 'Hier ist die Mail meiner Kunden.',
+            'Das ist die Nachricht der Kunden.', 'Hier ist die Liste, die mir mein Chef schrieb.', 'Das ist für meinen Chef, wie antworte ich ihm?',
+            'Oder nein, eine Zusammenfassung oben im Chat.', 'Später.', 'Warte, das ist für den Kunden.', 'Eine Zusammenfassung auf Deutsch.',
+            'Das ist die Hausaufgabe der Kollegen.',
+        ],
+    },
+    {
+        lang: 'es', order: 'Convierte la tabla adjunta en un archivo de Excel.',
+        notes: [
+            'Incluye un resumen al final.', 'Lo necesito para un cliente.', 'Es para mi jefa.', 'Ordénala primero por fecha.', '¿Es posible?',
+        ],
+        undone: [
+            'Mejor un resumen al final.', 'Incluye un resumen aquí.', 'Dame un resumen.', 'Solo un resumen.', 'Es para responder a mi jefe.',
+            'Lo necesito para responder un correo.', 'Lo quiero para mañana, mejor no lo hagas.', 'Es de un cliente.',
+            'Es lo que me pidió un cliente.', 'Ordénala primero.', 'Primero ordénala por fecha y dime el total.', '¿Es posible que suene mal?',
+            '¿Es correcto?', '¿Es posible hacerlo a mano?', 'Es para mi jefe, ¿qué le digo?', 'Un cliente me escribió esto.',
+            'Pon un resumen en el chat.',
+        ],
+    },
+    {
+        lang: 'zh', order: '请把附件做成Excel文件。',
+        notes: [
+            '最后加上总结。', '老板明天要用。', '给客户看的。', '可以吗？', '这是客户名单。',
+        ],
+        undone: [
+            '总结一下就好。', '最后总结一下。', '最后告诉我总结。', '加上总结就行，不用文件。', '老板要的是这个意思吗？', '老板要看，怎么回？', '老板说明天要用。', '客户发来的。', '这是客户发来的名单。', '这是客户的邮件。', '这是客户说的。',
+            '这样可以吗？', '这句话可以吗？', '可以吗，会不会太生硬？', '给客户看的话，语气合适吗？', '给老板看的邮件。', '这是老师的作业。', '这是同事的意见。', '最后加上总结发给我看看就行，不用做文件。', '好吗老师？',
+        ],
+    },
+] as const;
+describe.each(FILE_NOTES)('부탁의 앞뒤에 오는 파일 이야기 — $lang', ({ order, notes, undone }) => {
+    it('파일에 넣을 것·쓸 곳·될지 묻는 말·붙인 자료의 이름은 부탁을 거두지 않는다', () => {
+        for (const line of notes) expect([line, attached(`${order} ${line}`), attached(`${line} ${order}`)]).toEqual([line, true, true]);
+    });
+    it('낱말이 같아도 다른 것을 달라거나 남의 말이면 앞뒤 어디에 있어도 넘기지 않는다', () => {
+        for (const line of undone) expect([line, attached(`${order} ${line}`), attached(`${line} ${order}`), attached(line)]).toEqual([line, false, false, false]);
+    });
+});
+it('파일이 깨진다는 스페인어 고장 신고는 만들라는 말이 아니다', () => {
+    const REPORTS = [
+        'Genera el archivo Excel dañado, adjunto la foto.', 'Crea el archivo de Excel dañado al exportar esta tabla.', 'Crea el fichero de Word y luego se cierra, mira esta captura.',
+        'Genera el Excel dañado, adjunto la foto.', 'Crea el PDF cortado con esta tabla.', 'Genera el archivo Excel y se cuelga, mira esta captura.', 'Crea el PDF y después se me bloquea, adjunto captura.',
+        'Genera el archivo Excel y se cierra al abrirlo, mira esta captura.', 'Genera el archivo Excel y falla, adjunto captura.', 'Crea el PDF pero sale en blanco, mira esta foto.',
+    ];
+    expect(REPORTS.filter(attached)).toEqual([]);
+    // 깨진 것이 만들 파일이 아니라 첨부의 내용이면 그대로 부탁이다
+    const ORDERS = [
+        'Convierte esta foto de los productos dañados en un archivo de Excel.', 'Crea el archivo Excel con los productos dañados de esta foto.', 'Convierte el pdf dañado adjunto en un archivo de Word.',
+        'Genera el archivo Excel ordenado por fecha con esta tabla.', 'Crea el fichero de Word con este texto y luego ordénalo por fecha.',
+        'Convierte esta foto en un archivo de Excel con la hora en que abre y se cierra cada tienda.',
+    ];
+    expect(ORDERS.filter((text) => !attached(text))).toEqual([]);
+});
+it('만든 파일이 비어 있거나 열리지 않거나 멈춘다는 고장 신고는 만들라는 말이 아니다(스페인어·독일어·중국어·일본어)', () => {
+    const REPORTS = [
+        'Genera el archivo Excel y se queda en blanco, adjunto la captura.', 'Genera el archivo Excel, pero se queda en blanco, adjunto la captura.', 'Crea un archivo de Excel y sale vacía la hoja, adjunto la captura.',
+        'Genera el archivo Excel y no abre, adjunto la captura.', 'Genera el archivo Excel y no se abre, adjunto la captura.', 'Crea el PDF y se congela, mira esta captura.', 'Crea el PDF y se queda colgado al 50%, mira esta captura.', 'Genera el archivo Excel y no termina nunca, adjunto la captura.',
+        'Erstellt eine Excel-Datei und bleibt leer, Screenshot anbei.', 'Erstellt eine Excel-Datei, aber sie ist leer, siehe Anhang.', 'Erstellt eine Excel-Datei, die sich nicht öffnen lässt, Screenshot anbei.', 'Erstellt eine beschädigte Excel-Datei, Foto anbei.',
+        'Erstelle ich eine Excel-Datei, bleibt sie leer, Screenshot anbei.', 'Generiert eine PDF und friert ein, Screenshot im Anhang.', 'Erstelle eine Excel-Datei und dann stürzt es ab, siehe Anhang.', 'Generiert eine PDF und öffnet nicht, Screenshot im Anhang.',
+        '生成Excel文件，但是是空白的，见附件。', '把附件生成Excel文件，打开是空白的。', '用附件生成Excel文件，一直卡住。', '把附件轉成Excel檔案，結果是空白。', '生成Excel文件后打不开，请看附件截图。',
+        'エクセルファイルを作成しても開けません。添付の画像です。', '添付をエクセルに変換して、空白になります。',
+    ];
+    expect(REPORTS.filter(attached)).toEqual([]);
+    // 같은 낱말이라도 파일에 넣을 내용이면 그대로 부탁이다
+    const ORDERS = [
+        'Convierte esta foto en un archivo de Excel y si queda en blanco alguna celda, márcala.', 'Convierte esta foto en un archivo de Excel con una columna en blanco.', 'Convierte esta foto en un archivo de Excel, está cortada por abajo.', 'Genera el archivo Excel con esta lista de los productos que no abren.',
+        'Erstelle aus dem Anhang eine Excel-Datei mit einer leeren Spalte.', 'Erstelle aus dem Anhang eine Excel-Datei und lass leer, was unlesbar ist.', 'Wandle diese beschädigte PDF in eine Excel-Datei um.', 'Erstelle aus dieser Liste eine Excel-Datei, die erste Spalte ist leer.',
+        '把附件做成Excel文件，看不清的地方留空白。', '把附件做成Excel文件，空白的单元格填0。', '把这张照片转换成Excel文件，去掉空的行。', '添付をエクセルにして、読めないところは空白にしてください。',
+    ];
+    expect(ORDERS.filter((text) => !attached(text))).toEqual([]);
+});
+it('고장 난 것이 붙인 원본이거나 바꿔 달라는 부탁이면 고장 신고가 아니다', () => {
+    const ORDERS = [
+        'Convierte este PDF a Word, no abre en mi móvil.', 'Convierte el pdf adjunto en un Excel bloqueado con contraseña.', 'Crea un archivo de Excel con este PDF, no abre en mi móvil.', 'Convierte esta foto en un PDF cortado a tamaño A5.', 'Crea el PDF bloqueado con contraseña con esta tabla.',
+        'Wandle dieses PDF in eine Word-Datei um, es öffnet sich nicht.', 'Wandle die angehängte PDF in eine Word-Datei um, sie ist beschädigt.', 'Erstelle aus der angehängten PDF eine Word-Datei, sie ist beschädigt.',
+        '把这个PDF转成Word，打不开了。', '把附件转成Excel文件，损坏了。', '用这个PDF生成Word文件，打不开了。',
+        // 첨부를 앞 문장에서 말한 것
+        'Te adjunto un PDF. Haz un archivo de Word, no abre en mi móvil.', 'Anbei ein PDF. Erstelle eine Word-Datei, es öffnet sich nicht.', '附件是PDF。帮我做成Word文件，打不开。',
+    ];
+    expect(ORDERS.filter((text) => !attached(text))).toEqual([]);
+    // 앞 문장이 붙였다는 것이 화면 캡처면 고장 신고다
+    expect(['Adjunto la captura. Genera el archivo Excel y no abre.', 'Anbei ein Screenshot. Erstellt eine Excel-Datei und bleibt leer.', '附上截图。生成Excel文件，但是打不开。'].filter(attached)).toEqual([]);
+});
+it('만들 파일을 "el archivo Excel" 로 불러도 넘긴다', () => {
+    expect(['Genera el archivo Excel con los datos adjuntos.', 'Crea el fichero de Word con este texto.', '¿Por qué genera el archivo Excel con datos de esta tabla?'].map(attached)).toEqual([true, true, false]);
+});
+
 /** 붙인 파일에 대해 글을 달라는 말 — 형식의 이름이 나와도 만들 파일이 아니라 이미 있는 파일이다 */
 const ABOUT_THE_FILE = [
     'dame un ejemplo de este pdf', 'necesito ayuda con este excel', 'da un vistazo a este pdf', 'haz una crítica de este pdf', 'Prepara una lista de errores de este excel.', '¿Puedes hacer un análisis de mi pdf?',
@@ -158,6 +258,11 @@ describe('같은 말이 이어지거나 짝이 닫히지 않은 글에서도 오
             expect([mark, performance.now() - startedAt < 1000]).toEqual([mark, true]);
         }
         expect(attached('\u3000> 请把附件里的表格做成Excel文件。')).toBe(false); // 전각 공백으로 들여 쓴 인용 줄
+    });
+    it('고장 신고가 수천 문장 이어진 글', () => {
+        const startedAt = performance.now();
+        expect(attached('Genera el archivo Excel y no abre. '.repeat(3000))).toBe(false);
+        expect(performance.now() - startedAt).toBeLessThan(1500);
     });
     it('길이의 상한을 넘는 한 문장은 부탁의 규칙을 돌리지 않고 채팅에 둔다', () => {
         const startedAt = performance.now();

@@ -80,7 +80,7 @@
 6. 범위 밖 수(`1e999`)가 든 요청 — TS `JSON.parse` 는 `Infinity`, Rust 는 해석 실패.
 7. (없앰 — 대기 자리 검사로 fixture 에 들어갔다)
 8. `serde_json` 이 못 읽는 정책 JSON — 짝 없는 대리 문자 이스케이프(`{"allow":["\ud800"]}`)·128단 넘게 겹친 값·범위 밖 수(`1e999`). TS `JSON.parse` 는 읽어 `allow` 를 쓰고, Rust 는 빈 정책(전부 승인 대상 — 더 엄격, `tests/browser_js_value.rs`).
-9. 대소문자 변환(`toLowerCase`·`toUpperCase`) — Unicode 판이 달라(Node 24.22.2 ICU 18.0, Rust 1.99.1 std 17.0) 41 코드 포인트가 다르다: BMP 8개(U+0277·U+027C·U+AB4B·U+AB4C 의 대문자 U+A7DD·U+A7E2·U+AB6C·U+AB6D 짝)와 U+1DF40~U+1DF7F 의 32개·U+1DF95(→ `SS`). 호스트는 IDNA 뒤 ASCII 라 정책 판정에는 영향이 없고, `parsePolicy` 결과 글자·한 글자 `press` 의 `windowsVirtualKeyCode` 만 달라질 수 있다. 툴체인 판에 따라 바뀌므로 단위 테스트로 고정하지 않는다.
+9. 대소문자 변환(`toLowerCase`·`toUpperCase`) — Node 와 Rust 가 담은 Unicode 판이 다르면 새 판이 짝을 더한 글자에서 갈린다. 어느 쪽이 앞서는지와 글자 수는 툴체인 판에 따라 바뀌므로 단위 테스트로 고정하지 않는다. 판은 Node `process.versions.unicode`, Rust `char::UNICODE_VERSION` 으로 보고, 다른 글자는 대리 문자를 뺀 모든 코드 포인트(U+0000~U+10FFFF)를 양쪽에서 한 글자씩 소문자·대문자로 바꿔 견줘 센다. 2026-12-27 에 잰 값: Node 26.15.1(Homebrew, ICU 78.3)은 17.0, Rust 1.101.0 은 18.0 이고 41 코드 포인트가 다르다 — Rust 만 바꾼다(U+0277·U+027C·U+AB4B·U+AB4C 와 그 대문자 U+A7DD·U+A7E2·U+AB6C·U+AB6D, U+1DF40~U+1DF7F 의 32개, U+1DF95 → `SS`). Node 배포본이 다른 ICU 를 담으면 값이 다르다. 호스트는 IDNA 뒤 ASCII 라 정책 판정에는 영향이 없고, `parsePolicy` 결과 글자·한 글자 `press` 의 `windowsVirtualKeyCode` 만 달라질 수 있다.
 10. 결과 글을 UTF-16 단위로 자를 때(`extractText`·`extractHtml` 8000, `fill` 되돌림 200, 확인창 문구 300, 요소 이름 120) 끝이 대리 쌍 한가운데면 4 와 같은 차이다.
 11. CDP 응답의 짝 없는 대리 문자(페이지 글) — TS 는 받고, Rust 는 그 반쪽을 U+FFFD 로 바꿔 읽는다(안 바꾸면 응답 전체를 못 읽어 30초 시간 초과가 된다, `tests/browser_cdp.rs`).
 12. 스크린샷·다운로드 저장·업로드 파일 검사가 코어의 FS 관문(시간 제한) 안에서 돈다 — 막힌 볼륨에서 `screenshot 시간 초과` 등으로 끝난다(TS 는 시간 제한 없음).

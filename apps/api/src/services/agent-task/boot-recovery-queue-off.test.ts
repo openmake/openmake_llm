@@ -8,7 +8,7 @@
 const claim = jest.fn(async () => true);
 const interrupted: unknown[] = [];
 jest.mock('../../data/models/unified-database', () => ({
-    getUnifiedDatabase: () => ({ updateAgentTask: jest.fn(async () => undefined), getAgentTaskSteps: async () => [], getUserById: async () => ({ role: 'user' }) }),
+    getUnifiedDatabase: () => ({ updateAgentTask: jest.fn(async () => undefined), getLatestAgentTaskStep: async () => null, getUserById: async () => ({ role: 'user' }) }),
     getPool: () => ({}),
 }));
 jest.mock('../../data/repositories/agent-task-repository', () => ({

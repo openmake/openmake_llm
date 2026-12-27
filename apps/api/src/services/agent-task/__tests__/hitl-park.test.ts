@@ -2,9 +2,9 @@
  * 주차 재개·스윕(F16.7) — 재개는 주차 작업만 claim 후 체크포인트로 dispatch, 스윕은 결정 도착 재개·상한 초과 실패·대기 workspace 갱신.
  */
 const getAgentTask = jest.fn();
-const getAgentTaskSteps = jest.fn(async () => [{}, {}, {}]);
+const getLatestAgentTaskStep = jest.fn(async () => ({ step_number: 2, content: '' }));
 const updateAgentTask = jest.fn(async () => undefined);
-jest.mock('../../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ getAgentTask, getAgentTaskSteps, updateAgentTask }), getPool: () => ({}) }));
+jest.mock('../../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ getAgentTask, getLatestAgentTaskStep, updateAgentTask }), getPool: () => ({}) }));
 const claimParkedTask = jest.fn(async () => true);
 const failParkedTask = jest.fn(async () => true);
 const listParkedTasks = jest.fn();

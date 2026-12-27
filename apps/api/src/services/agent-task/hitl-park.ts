@@ -25,6 +25,7 @@ import { dispatchAgentTask, getAgentTaskQueue } from './task-queue';
 import { withOrgApprovalFloor } from './org-approval-floor';
 import { storedApprovalPolicy } from './approval-policy-restore';
 import { storedThinkingLevel } from './thinking-level-restore';
+import { nextAgentTaskStepNumber } from './step-number';
 import { unattendedOriginOf } from '../../config/role-model-fallback';
 import { resolveScheduleRunInputs } from './schedule-run-inputs';
 import { getApprovalRegistry } from '../task-sandbox/approval-gate';
@@ -86,7 +87,7 @@ export async function resumeParkedTask(taskId: string): Promise<boolean> {
     if (!claimed) return false;
 
     const role = await resolveUserRole(db, task.user_id);
-    const steps = await db.getAgentTaskSteps(taskId);
+    const fromStep = await nextAgentTaskStepNumber(taskId);
     // 저장된 정책에 조직 하한(129)을 건다 — 처음부터 다시 시작해도(기기·모델 대기, 체크포인트 없음) 저장값을 쓴다. 저장값이 없을 때만
     // 실행기 기본값. 종전엔 처음부터면 저장값을 무시해 none 으로 시작한 작업이 설치본 기본값(all)으로, all 로 시작한 작업이 기본값 none 으로 돌았다.
     const approvalPolicy = await withOrgApprovalFloor(String(task.user_id), storedApprovalPolicy(task.approval_policy), task.executor);
@@ -118,7 +119,7 @@ export async function resumeParkedTask(taskId: string): Promise<boolean> {
                 resume: {
                     conversation: cp!.conversation as ChatMessage[],
                     fromTurn: (cp!.completedTurn ?? 0) + 1,
-                    fromStep: steps.length,
+                    fromStep,
                     plan: task.plan,
                 },
             } : {}),
