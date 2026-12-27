@@ -27,6 +27,42 @@ export const INSTALL_BROAD_VERB_PATTERNS: readonly RegExp[] = [
     /追加|添加|連携|連接|连接|更新|\b(?:hinzufügen|verbinden|aktualisieren)\b/i,
 ];
 
+/**
+ * 구성요소가 도구로 쓰이거나 상태를 말하는 모양 — "MCP 로 … 가져와", "using the … MCP",
+ * "연결돼 있는지". 넓은 동사만으로 본 설치에서는 이 모양이면 설치 이야기로 보지 않는다.
+ * "(으)로" 뒤에 등록·추가가 바로 오면("MCP 서버로 등록해줘") 설치이므로 제외한다.
+ */
+const INSTALL_COMPONENT = String.raw`(?:확장\s*프로그램|확장|플러그인|스킬|커넥터|서버|\bmcp\b|\bextensions?\b|\bplugins?\b|\bskills?\b|\bconnectors?\b|\bservers?\b|プラグイン|スキル|拡張機能|サーバー|插件|技能|扩展)`;
+export const INSTALL_TOOL_USE_PATTERNS: readonly RegExp[] = [
+    // 구성요소 + (으)로/에서 — 뒤에 등록·추가·연결 요청이 바로 오면 설치다
+    new RegExp(`${INSTALL_COMPONENT}\\s*(?:으로|로|에서)(?!\\s*(?:등록|추가|연결|연동)\\s*(?:해|하자|부탁))`, 'i'),
+    // 구성요소에 연결해서 … — 이미 있는 것에 붙어 읽는 모양
+    new RegExp(`${INSTALL_COMPONENT}\\s*에\\s*연결(?:해서|하고|한\\s*뒤|한\\s*후)`, 'i'),
+    // using/with/use/via + 구성요소, 用 + 구성요소, 구성요소 + で
+    new RegExp(`\\b(?:using|with|use|via)\\s+(?:the\\s+|a\\s+|an\\s+|this\\s+)?(?:[\\w-]+\\s+){0,2}?${INSTALL_COMPONENT}`, 'i'),
+    new RegExp(`用\\s*(?:[\\w-]+\\s*)?${INSTALL_COMPONENT}`, 'i'),
+    new RegExp(`${INSTALL_COMPONENT}\\s*で`, 'i'),
+    // 상태를 말하는 말 — 연결돼/연결 확인/검증, 連携確認
+    /연결돼|연결되어|연결\s*확인|연결\s*상태|확인용|검증입니다|검증용|連携確認|接続確認/i,
+    // 넓은 동사가 명사로 쓰인 모양 — "업데이트 내역", "추가 방법"
+    /(?:업데이트|추가|등록|연결)\s*(?:내역|내용|방법|기록|목록)/i,
+];
+
+/**
+ * 구성요소를 설치 대상으로 분명히 말한 부분 — "MCP 서버 추가해주고", "add the MCP server",
+ * "添加这个插件". 뒤에 도구·상태 표시가 함께 있어도(설치하고 바로 써 보려는 요청)
+ * 설치 이야기로 본다. 읽기 요청의 "add a server section" 같은 말은 걸리지 않게 좁게 잡는다.
+ */
+export const INSTALL_TARGET_PATTERNS: readonly RegExp[] = [
+    // 구성요소 … 추가·등록·연결해줘 — 사이에 읽기·이동 동사가 끼면 설치 대상이 아니다
+    new RegExp(`${INSTALL_COMPONENT}\\s*(?:을|를|으로|로)?(?:(?!(?:해서|하고|열어|접속|가져와|읽어))[\\s\\S]){0,20}?(?:추가|등록|연결|연동)해(?:줘|주세요|주고|주십시오|줄래)`, 'i'),
+    // 문장 앞·please·and 뒤의 add/import/connect + 구성요소
+    new RegExp(`(?:^|\\bplease\\s+|\\band\\s+|,\\s*)(?:add|import|connect)\\s+(?:the\\s+|this\\s+|a\\s+|an\\s+|my\\s+)?(?:[\\w-]+\\s+){0,2}?${INSTALL_COMPONENT}`, 'i'),
+    // 添加 … 插件, 構成要素を追加
+    new RegExp(`添加[^，。]{0,12}?${INSTALL_COMPONENT}`, 'i'),
+    new RegExp(`${INSTALL_COMPONENT}\\s*を\\s*(?:追加|登録|接続)`, 'i'),
+];
+
 /** 원격 MCP 서버를 붙여 달라는 부탁 — 주소가 MCP 엔드포인트 모양이면 종류를 적지 않아도 설치 요청이다 */
 export const INSTALL_CONNECT_VERB_PATTERNS: readonly RegExp[] = [
     /(?:연결|연동|추가|등록)\s*(?:좀\s*)?(?:(?:해|시켜)\s*(?:줘|주세요|주십시오|주실|주시|줄래|달라|봐(?!도|야)|놔|둬|[.!~]*\s*$)|하자|부탁|해서|하고(?!\s*(?:나서|나니|나면|난|있)))/i,
