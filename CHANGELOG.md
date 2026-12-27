@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.232.2](https://github.com/openmake/openmake_llm/compare/v1.232.1...v1.232.2) (2026-12-27)
+
+
+### 🐛 버그 수정
+
+* **mcp:** 샌드박스 안 loopback 접속은 egress 프록시를 거치지 않는다 ([a9ca5d0](https://github.com/openmake/openmake_llm/commit/a9ca5d0b35e864a364733ec1c87854fbe5aef6f4))
+
 ## [1.232.1](https://github.com/openmake/openmake_llm/compare/v1.232.0...v1.232.1) (2026-12-27)
 
 
