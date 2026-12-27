@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.232.7](https://github.com/openmake/openmake_llm/compare/v1.232.6...v1.232.7) (2026-12-27)
+
+
+### 🐛 버그 수정
+
+* **mcp:** 격리 컨테이너의 MCP 서버가 사용 통계를 외부로 보내지 않게 한다 ([7b8a04c](https://github.com/openmake/openmake_llm/commit/7b8a04c300c39f96c38a01ab6ba559342a6ff461))
+
 ## [1.232.6](https://github.com/openmake/openmake_llm/compare/v1.232.5...v1.232.6) (2026-12-27)
 
 
