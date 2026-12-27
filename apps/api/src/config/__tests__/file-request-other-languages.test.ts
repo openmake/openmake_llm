@@ -123,6 +123,24 @@ it('파일이 깨진다는 스페인어 고장 신고는 만들라는 말이 아
     ];
     expect(ORDERS.filter((text) => !attached(text))).toEqual([]);
 });
+it('만든 파일이 비어 있거나 열리지 않거나 멈춘다는 고장 신고는 만들라는 말이 아니다(스페인어·독일어·중국어·일본어)', () => {
+    const REPORTS = [
+        'Genera el archivo Excel y se queda en blanco, adjunto la captura.', 'Genera el archivo Excel, pero se queda en blanco, adjunto la captura.', 'Crea un archivo de Excel y sale vacía la hoja, adjunto la captura.',
+        'Genera el archivo Excel y no abre, adjunto la captura.', 'Genera el archivo Excel y no se abre, adjunto la captura.', 'Crea el PDF y se congela, mira esta captura.', 'Crea el PDF y se queda colgado al 50%, mira esta captura.', 'Genera el archivo Excel y no termina nunca, adjunto la captura.',
+        'Erstellt eine Excel-Datei und bleibt leer, Screenshot anbei.', 'Erstellt eine Excel-Datei, aber sie ist leer, siehe Anhang.', 'Erstellt eine Excel-Datei, die sich nicht öffnen lässt, Screenshot anbei.', 'Erstellt eine beschädigte Excel-Datei, Foto anbei.',
+        'Erstelle ich eine Excel-Datei, bleibt sie leer, Screenshot anbei.', 'Generiert eine PDF und friert ein, Screenshot im Anhang.', 'Erstelle eine Excel-Datei und dann stürzt es ab, siehe Anhang.', 'Generiert eine PDF und öffnet nicht, Screenshot im Anhang.',
+        '生成Excel文件，但是是空白的，见附件。', '把附件生成Excel文件，打开是空白的。', '把附件转成Excel文件，损坏了。', '用附件生成Excel文件，一直卡住。', '把附件轉成Excel檔案，結果是空白。', '生成Excel文件后打不开，请看附件截图。',
+        'エクセルファイルを作成しても開けません。添付の画像です。', '添付をエクセルに変換して、空白になります。',
+    ];
+    expect(REPORTS.filter(attached)).toEqual([]);
+    // 같은 낱말이라도 파일에 넣을 내용이면 그대로 부탁이다
+    const ORDERS = [
+        'Convierte esta foto en un archivo de Excel y si queda en blanco alguna celda, márcala.', 'Convierte esta foto en un archivo de Excel con una columna en blanco.', 'Convierte esta foto en un archivo de Excel, está cortada por abajo.', 'Genera el archivo Excel con esta lista de los productos que no abren.',
+        'Erstelle aus dem Anhang eine Excel-Datei mit einer leeren Spalte.', 'Erstelle aus dem Anhang eine Excel-Datei und lass leer, was unlesbar ist.', 'Wandle diese beschädigte PDF in eine Excel-Datei um.', 'Erstelle aus dieser Liste eine Excel-Datei, die erste Spalte ist leer.',
+        '把附件做成Excel文件，看不清的地方留空白。', '把附件做成Excel文件，空白的单元格填0。', '把这张照片转换成Excel文件，去掉空的行。', '添付をエクセルにして、読めないところは空白にしてください。',
+    ];
+    expect(ORDERS.filter((text) => !attached(text))).toEqual([]);
+});
 it('만들 파일을 "el archivo Excel" 로 불러도 넘긴다', () => {
     expect(['Genera el archivo Excel con los datos adjuntos.', 'Crea el fichero de Word con este texto.', '¿Por qué genera el archivo Excel con datos de esta tabla?'].map(attached)).toEqual([true, true, false]);
 });
