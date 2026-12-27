@@ -450,16 +450,24 @@ export class SkillManager {
         // 주입 합계 상한 (프롬프트 다이어트 2026-09-05) — manifest-injection-plan.ts (순수): 페르소나 우선, 넘치면
         // 모델 선택(후보 목록 → load_skill) 또는 종전 결정적 규칙(순서대로 담고 나머지 건너뜀).
         // 모델이 load_skill 로 부르는 이름 — 조회(findSkillsByNames)가 보는 저장 이름이라야 부를 수 있다. 이름이 겹치면 가르는 이름
-        const callNames = await this.searchCallable(userId, { omitContent: true }).then((r) => skillCallNames(r.skills, userId), () => new Map<string, string>());
+        // 조회에 없는 것(카탈로그 상한 밖, 조회 실패)은 부르라고 알리지 않는다 — 저장 이름으로 부르면 이름이 같은 다른 스킬이 열린다
+        const callable = await this.searchCallable(userId, { omitContent: true }).then((r) => r.skills, (e: unknown): AgentSkill[] => {
+            logger.warn(`부를 수 있는 스킬 조회 실패 — load_skill 안내 없이 배정된 본문만 싣는다: ${e instanceof Error ? e.message : String(e)}`);
+            return [];
+        });
+        const callableIds = new Set(callable.map((s) => s.id));
+        const callNames = skillCallNames(callable, userId);
         const nameOf = (r: { id: string; name: string }): string => callNames.get(r.id) ?? (r.name || r.id);
         const plan = planManifestInjection(filtered, {
             maxChars: SKILL_MANIFEST_INJECT_MAX_CHARS, perSkillMaxChars: SKILL_MANIFEST_PER_SKILL_MAX_CHARS,
             offerOnOverflow: options.offerOnOverflow === true,
             isPersona: (r) => r.id === AGENT_PERSONA_SKILL_ID_PREFIX + r.assigned_to,
+            canLoad: (r) => callableIds.has(r.id),
             nameOf,
         });
         const injectedRows = plan.injected;
         if (plan.skipped.length > 0) logger.info(`manifest 주입 상한(${SKILL_MANIFEST_INJECT_MAX_CHARS}자) — agent=${agentId} 주입 ${injectedRows.length}개(${plan.injectedChars}자), 건너뜀: ${plan.skipped.map(r => r.id).join(', ')}`);
+        if (plan.withheld.length > 0) logger.info(`load_skill 로 열 수 없어 후보에서 뺀 스킬 — agent=${agentId}: ${plan.withheld.map(r => r.id).join(', ')}`);
         const blocks = injectedRows.map(r => {
             const safeName = nameOf(r).replace(/[<>"&]/g, '');
             return `<skill_context name="${safeName}">\n${r.prompt_md}\n</skill_context>`;

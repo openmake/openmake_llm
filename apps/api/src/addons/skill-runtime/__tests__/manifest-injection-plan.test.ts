@@ -6,7 +6,7 @@ import { planManifestInjection, manifestYamlField } from '../manifest-injection-
 const row = (id: string, chars: number, assigned_to = 'backend-developer') => ({ id, assigned_to, prompt_md: 'x'.repeat(chars) });
 const isPersona = (r: { id: string; assigned_to: string }) => r.id === `system-skill-${r.assigned_to}`;
 const nameOf = (r: { id: string }) => r.id.toUpperCase();
-const base = { maxChars: 1000, perSkillMaxChars: 700, isPersona, nameOf };
+const base = { maxChars: 1000, perSkillMaxChars: 700, isPersona, nameOf, canLoad: (_: { id: string }) => true };
 // 페르소나 100 + ecc-a(700 절단 + 안내) + karpathy 300 > 1,000
 const overflowRows = () => [row('ecc-a', 800), row('system-skill-karpathy-guidelines', 300), row('system-skill-backend-developer', 100)];
 
@@ -38,6 +38,23 @@ describe('planManifestInjection', () => {
         const only = (r: ReturnType<typeof row>) => planManifestInjection([r], { ...base, offerOnOverflow: true }).injected[0].prompt_md;
         expect(only(row('ecc-a', 800))).toMatch(/^x{700}\n… \(전체 800자 중 앞 700자 — 나머지는 load_skill 로 "ECC-A" 를 불러 확인하세요\)$/);
         expect(only(row('system-skill-backend-developer', 900))).toMatch(/^x{700}\n… \(전체 900자 중 앞 700자\)$/);
+    });
+
+    it('넘쳐도 load_skill 로 열 수 없는 것은 후보로 넘기지 않고, 상한 안에서 본문을 싣는다', () => {
+        const canLoad = (r: { id: string }) => !r.id.startsWith('far');
+        const p = planManifestInjection([row('ecc-a', 800), row('far-1', 800), row('far-2', 300), row('system-skill-backend-developer', 100)], { ...base, canLoad, offerOnOverflow: true });
+        expect(p.offered.map((r) => r.id)).toEqual(['ecc-a']);
+        expect(p.injected.map((r) => r.id)).toEqual(['system-skill-backend-developer', 'far-1']);
+        expect(p.injected[1].prompt_md).toMatch(/^x{700}\n… \(전체 800자 중 앞 700자\)$/);
+        expect(p.skipped.map((r) => r.id)).toEqual(['far-2']);
+        expect(p.withheld.map((r) => r.id)).toEqual(['far-1', 'far-2']);
+    });
+
+    it('열 수 있는 것이 하나도 없으면 종전 결정적 규칙과 같다', () => {
+        const none = planManifestInjection(overflowRows(), { ...base, canLoad: () => false, offerOnOverflow: true });
+        const { injected, skipped, offered } = planManifestInjection(overflowRows(), { ...base, offerOnOverflow: false });
+        expect(none).toMatchObject({ injected, skipped, offered });
+        expect(none.withheld.map((r) => r.id)).toEqual(['ecc-a', 'system-skill-karpathy-guidelines']);
     });
 
     it('후보가 페르소나뿐이면 넘쳐도 목록 없이 싣는다 (첫 행은 항상)', () => {

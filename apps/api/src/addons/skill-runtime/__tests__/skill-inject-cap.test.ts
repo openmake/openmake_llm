@@ -26,7 +26,10 @@ jest.mock('../../../data/models/unified-database', () => ({
 
 function manager(): SkillManager {
     const mgr = new SkillManager();
-    (mgr as unknown as { repo: unknown }).repo = { getUserSkills: async () => [] };
+    (mgr as unknown as { repo: unknown }).repo = {
+        getUserSkills: async () => [],
+        searchSkills: async () => ({ skills: rows, total: rows.length, limit: 200, offset: 0 }),
+    };
     return mgr;
 }
 
