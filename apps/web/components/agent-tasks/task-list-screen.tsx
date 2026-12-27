@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { ChevronRight, Eye, LoaderCircle, RefreshCw, RotateCcw, Sparkles, Trash2, Users, X } from "lucide-react";
 import { Badge, Button, PageFrame, PageHeader } from "@/components/ui/primitives";
+import { RetryButton } from "@/components/ui/retry-button";
 import { TriggersPanel } from "@/components/agent-tasks/triggers-panel";
 import { ApiClient } from "@/lib/api-client";
 import { useErrorText } from "@/lib/error-text";
@@ -99,22 +100,16 @@ function ViewTabs({ view, onChange, panelId, taskCount }: { view: View; onChange
 }
 
 /** 행 오른쪽 아이콘 동작 버튼 */
-function RowAction({ label, onClick, disabled, danger, children }: { label: string; onClick: () => void; disabled?: boolean; danger?: boolean; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      title={label}
-      aria-label={label}
-      className={cn(
-        "flex h-8 w-8 items-center justify-center rounded-md text-muted transition disabled:opacity-40",
-        danger ? "hover:bg-danger-soft hover:text-danger" : "hover:bg-accent-soft hover:text-accent",
-      )}
-    >
-      {children}
-    </button>
-  );
+/** `retry` 는 누른 뒤 줄에서 사라지는 단추다 — 초점을 줄에 남긴다(RetryButton) */
+function RowAction({ label, onClick, disabled, danger, retry, children }: { label: string; onClick: () => void; disabled?: boolean; danger?: boolean; retry?: boolean; children: React.ReactNode }) {
+  const shared = {
+    onClick, disabled, title: label, "aria-label": label,
+    className: cn(
+      "flex h-8 w-8 items-center justify-center rounded-md text-muted transition disabled:opacity-40 aria-disabled:opacity-40",
+      danger ? "hover:bg-danger-soft hover:text-danger" : "hover:bg-accent-soft hover:text-accent",
+    ),
+  };
+  return retry ? <RetryButton plain {...shared}>{children}</RetryButton> : <button type="button" {...shared}>{children}</button>;
 }
 
 export function AgentTasksListScreen() {
@@ -403,7 +398,7 @@ function TaskRow({ task, tasks, locale, loadedAt, showOwner, acting, onPreview, 
         <div className="flex shrink-0 flex-col items-center gap-0.5 sm:flex-row">
           {isTerminal(task.status) && <RowAction label={t("previewTitle")} onClick={onPreview}><Eye className="h-3.5 w-3.5" /></RowAction>}
           {task.status === "failed" && task.resumable && <RowAction label={t("resumeTitle")} onClick={onResume} disabled={acting}><RotateCcw className="h-3.5 w-3.5" /></RowAction>}
-          {(task.status === "failed" || task.status === "cancelled") && <RowAction label={t("retryTitle")} onClick={onRetry} disabled={acting}><RefreshCw className="h-3.5 w-3.5" /></RowAction>}
+          {(task.status === "failed" || task.status === "cancelled") && <RowAction label={t("retryTitle")} onClick={onRetry} disabled={acting} retry><RefreshCw className="h-3.5 w-3.5" /></RowAction>}
           {CANCELLABLE_STATUSES.has(task.status) && <RowAction label={t("cancelTitle")} onClick={onCancel} disabled={acting} danger><X className="h-3.5 w-3.5" /></RowAction>}
           <RowAction label={t("deleteTitle")} onClick={onDelete} disabled={acting} danger><Trash2 className="h-3.5 w-3.5" /></RowAction>
           <Link href={href} title={t("detailTitle")} aria-label={t("detailTitle")}

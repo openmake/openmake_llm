@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/primitives";
+import { RetryButton } from "@/components/ui/retry-button";
 import { applyInstallPlan, createInstallPlan, discardInstallPlan, getInstallPlan } from "@/lib/install-api";
 import {
   installFailure,
@@ -238,9 +239,9 @@ export function InstallFlow(props: InstallFlowProps) {
                 {onClose ? t("close") : t("startOver")}
               </Button>
               {(step.origin || !needsReplan(failure.code)) && (
-                <Button type="button" size="sm" onClick={() => open(step)}>
+                <RetryButton size="sm" onClick={() => open(step)}>
                   {t("retry")}
-                </Button>
+                </RetryButton>
               )}
             </div>
           </div>

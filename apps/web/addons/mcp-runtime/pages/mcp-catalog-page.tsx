@@ -12,6 +12,7 @@ import {
   Card,
   CardContent,
 } from "@/components/ui/primitives";
+import { RetryButton } from "@/components/ui/retry-button";
 import type { ApiSuccess as ApiEnvelope } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { matchesExtensionSearch } from "@/lib/extensions-workspace";
@@ -127,7 +128,7 @@ export function McpCatalogPanel({ query, itemId, refreshKey, onInstall }: Extens
         ) : loadFailed ? (
           <p role="alert" className="text-sm text-danger">
             {workspaceText("loadFailed")}{" "}
-            <button type="button" className="underline" onClick={() => setCatalogAttempt((attempt) => attempt + 1)}>{workspaceText("retry")}</button>
+            <RetryButton plain className="underline" onClick={() => setCatalogAttempt((attempt) => attempt + 1)}>{workspaceText("retry")}</RetryButton>
           </p>
         ) : filtered.length === 0 ? (
           <Card className="p-12 text-center text-muted">

@@ -16,6 +16,7 @@ import {
   Td,
   useFocusTrap,
 } from "@/components/ui/primitives";
+import { RetryButton } from "@/components/ui/retry-button";
 import type { ApiSuccess as ApiEnvelope } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { DeclaredExtensionBadges, ModelExposureBadge, ServerPermissionBadge, TransportNoticeBadge, parseExposure, type ModelExposureView } from "./server-status-badges";
@@ -726,7 +727,7 @@ export function ConnectorsSection({
                 <tr><Td colSpan={6}>
                   <p role="alert" className="p-4 text-sm text-danger">
                     {workspaceText("loadFailed")}{" "}
-                    <button type="button" className="underline" onClick={() => void loadServers()}>{workspaceText("retry")}</button>
+                    <RetryButton plain className="underline" onClick={() => void loadServers()}>{workspaceText("retry")}</RetryButton>
                   </p>
                 </Td></tr>
               ) : visibleServers.length === 0 ? (

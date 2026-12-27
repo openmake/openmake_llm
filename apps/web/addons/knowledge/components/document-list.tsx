@@ -11,6 +11,7 @@ import { qk } from "../constants";
 import { failureMessageKey, formatBytes, isEmbeddingKeyFailure, isProcessing, statusLabelKey } from "../helpers";
 import { blockedProps, EmbeddingErrorText, EmbeddingSettingsLink, toCodedError, type CodedError } from "./embedding-notice";
 import { useErrorText } from "@/lib/error-text";
+import { RetryButton } from "@/components/ui/retry-button";
 import { confirmDialog } from "@/lib/confirm-dialog";
 
 function DocRow({ spaceId, doc, canEdit, blockedBy }: { spaceId: string; doc: KnowledgeDocument; canEdit: boolean; blockedBy: string | null }) {
@@ -88,8 +89,8 @@ function DocRow({ spaceId, doc, canEdit, blockedBy }: { spaceId: string; doc: Kn
       {canEdit && (
         <div className="flex shrink-0 items-center gap-1">
           {failed && (
-            <button
-              type="button"
+            <RetryButton
+              plain
               aria-label={t("doc.retry")}
               onClick={() => void retry()}
               disabled={busy !== null}
@@ -97,7 +98,7 @@ function DocRow({ spaceId, doc, canEdit, blockedBy }: { spaceId: string; doc: Kn
               className="grid h-7 w-7 place-items-center rounded text-muted transition hover:bg-surface-3 hover:text-accent disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50"
             >
               {busy === "retry" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-            </button>
+            </RetryButton>
           )}
           <button
             type="button"

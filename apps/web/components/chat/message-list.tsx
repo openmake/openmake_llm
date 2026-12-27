@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { WEB_CHAT_MODES } from "@/addons/registry";
+import { RetryButton } from "@/components/ui/retry-button";
 import type { SearchSourceRef } from "@openmake/shared-types";
 import { isolationLabel } from "@/lib/agent-task-isolation";
 import { IsolationBadge } from "@/components/agent-tasks/isolation-badge";
@@ -461,15 +462,15 @@ function InterruptedNote({
         {(onRetry || onRetryWithModel || cause) && (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {onRetry && (
-              <button
-                type="button"
+              <RetryButton
+                plain
                 onClick={onRetry}
                 // 시안 .x-btn.sm — 28px · 13px(터치는 44px)
                 className="inline-flex min-h-7 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-[13px] font-medium text-fg transition hover:bg-surface-2 pointer-coarse:min-h-11"
               >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden />
                 {error ? t("activity.retry") : t("regenerate")}
-              </button>
+              </RetryButton>
             )}
             {error && onRetryWithModel && <RetryModelMenu onChoose={onRetryWithModel} />}
             {cause && (

@@ -187,7 +187,7 @@ export function SharePanel({ taskId }: { taskId: string }) {
                 )}
                 {preview.steps.map((s) => (
                   <p key={s.n} className="truncate font-mono text-muted">
-                    <span className="text-muted">{s.n}</span> {s.tool ?? stepName(s.type)}: {s.text}
+                    {s.n} {s.tool ?? stepName(s.type)}: {s.text}
                   </p>
                 ))}
                 {preview.artifacts.map((a) => (
