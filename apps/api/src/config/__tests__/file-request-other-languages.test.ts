@@ -129,7 +129,7 @@ it('만든 파일이 비어 있거나 열리지 않거나 멈춘다는 고장 �
         'Genera el archivo Excel y no abre, adjunto la captura.', 'Genera el archivo Excel y no se abre, adjunto la captura.', 'Crea el PDF y se congela, mira esta captura.', 'Crea el PDF y se queda colgado al 50%, mira esta captura.', 'Genera el archivo Excel y no termina nunca, adjunto la captura.',
         'Erstellt eine Excel-Datei und bleibt leer, Screenshot anbei.', 'Erstellt eine Excel-Datei, aber sie ist leer, siehe Anhang.', 'Erstellt eine Excel-Datei, die sich nicht öffnen lässt, Screenshot anbei.', 'Erstellt eine beschädigte Excel-Datei, Foto anbei.',
         'Erstelle ich eine Excel-Datei, bleibt sie leer, Screenshot anbei.', 'Generiert eine PDF und friert ein, Screenshot im Anhang.', 'Erstelle eine Excel-Datei und dann stürzt es ab, siehe Anhang.', 'Generiert eine PDF und öffnet nicht, Screenshot im Anhang.',
-        '生成Excel文件，但是是空白的，见附件。', '把附件生成Excel文件，打开是空白的。', '把附件转成Excel文件，损坏了。', '用附件生成Excel文件，一直卡住。', '把附件轉成Excel檔案，結果是空白。', '生成Excel文件后打不开，请看附件截图。',
+        '生成Excel文件，但是是空白的，见附件。', '把附件生成Excel文件，打开是空白的。', '用附件生成Excel文件，一直卡住。', '把附件轉成Excel檔案，結果是空白。', '生成Excel文件后打不开，请看附件截图。',
         'エクセルファイルを作成しても開けません。添付の画像です。', '添付をエクセルに変換して、空白になります。',
     ];
     expect(REPORTS.filter(attached)).toEqual([]);
@@ -140,6 +140,18 @@ it('만든 파일이 비어 있거나 열리지 않거나 멈춘다는 고장 �
         '把附件做成Excel文件，看不清的地方留空白。', '把附件做成Excel文件，空白的单元格填0。', '把这张照片转换成Excel文件，去掉空的行。', '添付をエクセルにして、読めないところは空白にしてください。',
     ];
     expect(ORDERS.filter((text) => !attached(text))).toEqual([]);
+});
+it('고장 난 것이 붙인 원본이거나 바꿔 달라는 부탁이면 고장 신고가 아니다', () => {
+    const ORDERS = [
+        'Convierte este PDF a Word, no abre en mi móvil.', 'Convierte el pdf adjunto en un Excel bloqueado con contraseña.', 'Crea un archivo de Excel con este PDF, no abre en mi móvil.', 'Convierte esta foto en un PDF cortado a tamaño A5.', 'Crea el PDF bloqueado con contraseña con esta tabla.',
+        'Wandle dieses PDF in eine Word-Datei um, es öffnet sich nicht.', 'Wandle die angehängte PDF in eine Word-Datei um, sie ist beschädigt.', 'Erstelle aus der angehängten PDF eine Word-Datei, sie ist beschädigt.',
+        '把这个PDF转成Word，打不开了。', '把附件转成Excel文件，损坏了。', '用这个PDF生成Word文件，打不开了。',
+        // 첨부를 앞 문장에서 말한 것
+        'Te adjunto un PDF. Haz un archivo de Word, no abre en mi móvil.', 'Anbei ein PDF. Erstelle eine Word-Datei, es öffnet sich nicht.', '附件是PDF。帮我做成Word文件，打不开。',
+    ];
+    expect(ORDERS.filter((text) => !attached(text))).toEqual([]);
+    // 앞 문장이 붙였다는 것이 화면 캡처면 고장 신고다
+    expect(['Adjunto la captura. Genera el archivo Excel y no abre.', 'Anbei ein Screenshot. Erstellt eine Excel-Datei und bleibt leer.', '附上截图。生成Excel文件，但是打不开。'].filter(attached)).toEqual([]);
 });
 it('만들 파일을 "el archivo Excel" 로 불러도 넘긴다', () => {
     expect(['Genera el archivo Excel con los datos adjuntos.', 'Crea el fichero de Word con este texto.', '¿Por qué genera el archivo Excel con datos de esta tabla?'].map(attached)).toEqual([true, true, false]);
@@ -246,6 +258,11 @@ describe('같은 말이 이어지거나 짝이 닫히지 않은 글에서도 오
             expect([mark, performance.now() - startedAt < 1000]).toEqual([mark, true]);
         }
         expect(attached('\u3000> 请把附件里的表格做成Excel文件。')).toBe(false); // 전각 공백으로 들여 쓴 인용 줄
+    });
+    it('고장 신고가 수천 문장 이어진 글', () => {
+        const startedAt = performance.now();
+        expect(attached('Genera el archivo Excel y no abre. '.repeat(3000))).toBe(false);
+        expect(performance.now() - startedAt).toBeLessThan(1500);
     });
     it('길이의 상한을 넘는 한 문장은 부탁의 규칙을 돌리지 않고 채팅에 둔다', () => {
         const startedAt = performance.now();

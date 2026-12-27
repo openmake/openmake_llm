@@ -21,6 +21,8 @@ interface OtherLanguage {
   notOrder: RegExp;
   /** 첨부를 가리키는 말 */
   points: RegExp;
+  /** 만든 파일이 비어 있거나 열리지 않거나 멈춘다는 말 — 앞에서 첨부를 가리키거나 바꾸라고 했으면 고장 난 것은 첨부다 */
+  fails?: RegExp;
   /** 앞뒤의 말이 부탁을 거두거나, 다른 것을 달라거나, 남의 말이라고 한다 */
   withdraws: RegExp;
   /**
@@ -77,8 +79,12 @@ const ZH_NOTES = [
   "(?:可以|行|好)(?:吗|嗎)",
   "[这這]是(?:我们?|我們|公司)?的?(?:客户|客戶|同事)的?(?:名单|名單|列表|清单|清單|资料表?|資料表?|通讯录|通訊錄)",
 ].join("|");
-/** 만들고 나서 비어 있거나 열리지 않거나 멈춘다는 말 — 고장 신고다(ES_FAILS 와 같다). "空白的单元格填0" 처럼 뒤가 이어지면 파일에 넣을 내용이다 */
-const ZH_FAILS = "(?:[，,]|但是?|可是?|不过|不過|然后|然後|结果|結果|却|卻)\\s*(?:打开|打開|结果|結果|文件|檔案|但是?|可是?|却|卻|就|都|一直|后|後|里面|裡面|全){0,3}\\s*(?:是|为|為|变成|變成)?(?:空白的?|空的|[损損][坏壞]的?了?|[坏壞]了|打不[开開]|卡住了?|卡死了?|死机了?|[当當][机機]了?|[闪閃]退了?|崩[溃潰]了?|[没沒]反[应應])\\s*(?=$|[，,。.！!；;])";
+const ZH_THEN = "(?:[，,]|但是?|可是?|不过|不過|然后|然後|却|卻)\\s*(?:打开|打開|文件|檔案|但是?|可是?|却|卻|就|都|一直|后|後|里面|裡面|全){0,3}\\s*(?:是|为|為|变成|變成)?";
+const ZH_BROKEN = "(?:空白的?|空的|[损損][坏壞]的?了?|[坏壞]了|打不[开開]了?|卡住了?|卡死了?|死机了?|[当當][机機]了?|[闪閃]退了?|崩[溃潰]了?|[没沒]反[应應])\\s*(?=$|[，,。.！!；;])";
+/** "空白的单元格填0" 처럼 뒤가 이어지면 파일에 넣을 내용이다 */
+const ZH_FAILS = `${ZH_THEN}${ZH_BROKEN}`;
+/** 결과가 그렇다거나, 만드는 도중에 멈추거나 빈 것이 나왔다 — 첨부를 가리켜도 만든 파일 이야기다 */
+const ZH_RESULT_FAILS = `(?:结果|結果)\\s*(?:都|全|却|卻)?\\s*(?:是|为|為|变成|變成)?${ZH_BROKEN}|(?:生成|导出|導出|匯出|输出|輸出)[^，,。]{0,40}${ZH_THEN}(?!打不|[损損]|[坏壞])${ZH_BROKEN}`;
 const CHINESE: OtherLanguage = {
   orders: [
     new RegExp(`${ZH_ASK}.*?(?:做|整理|转|轉|转换|轉換|转化|改|生成|制作|製作|导出|導出|匯出|输出|輸出|保存|存|另存|汇总|彙整|彙總|合并|合併|排版?|录入|錄入|录|抄|填|放|写|寫|弄|变|變|搞|打|誊|謄|登记|登記)\\s*(?:成|为|為|到|进|進)\\s*${ZH_COUNT}${ZH_FORMAT}(?:里|裡|中)?${ZH_TAIL}`, "iu"),
@@ -87,7 +93,8 @@ const CHINESE: OtherLanguage = {
     new RegExp(`${ZH_ASK}.*?(?:做|生成|制作|製作|写|寫|整理|出)\\s*(?:出|成)?\\s*(?:一|1)?\\s*[个個份张張]\\s*${ZH_FORMAT}(?![\\u4e00-\\u9fff]{0,6}(?:内容|內容|要点|要點|摘要|意见|意見|公式|[说說]明|心得|使用|技巧|分析报|分析報|[处處]理))[\\u4e00-\\u9fff]{0,6}(?:表|[单單]|[单單][据據]|[报報]告|[纪紀]要|[简簡][历歷]|合同|合約|文件|文[档檔]|手[册冊]|台[账賬]|日程|[记記][录錄]|模板|[证證]明|通知|目[录錄]|稿|函|[书書])${ZH_TAIL}`, "iu"),
     new RegExp(`^(?:生成|制作|製作|做成?|整理成|转成|轉成|导出(?:为|成)?|匯出(?:為|成)?)\\s*${ZH_COUNT}${ZH_FORMAT}${ZH_TAIL}`, "iu"),
   ],
-  notOrder: new RegExp(`怎么|怎麼|如何|怎样|怎樣|方法|步骤|步驟|教我|教程|为什么|為什麼|为何|為何|代码|代碼|程式|脚本|腳本|函数|函數|宏|巨集|程序|接口|按钮|按鈕|用户|用戶|的时候|的時候|报错|報錯|乱码|亂碼|这句|這句|是不是|不要做|别做|系[统統]自[动動]|不用(?:做|了|弄|转|轉|生成)|不需要(?:做|转|轉|生成|文件|檔案)|已经|已經|(?:老板|老闆|老师|老師|客户|客戶|同事|经理|經理|领导|主管)(?:说|說|让|讓|叫|要|发|發)|(?:翻译|翻譯)(?![^。]{0,14}[，,](?:并|並|然后|然後|再)?[^。，,]{0,8}(?:做|存|整理|导|導|匯|生成|转|轉|写|寫|放))|解释|解釋|(?:聊天|对话|對話)(?:里|裡|中|框)|${ZH_FAILS}`),
+  notOrder: new RegExp(`怎么|怎麼|如何|怎样|怎樣|方法|步骤|步驟|教我|教程|为什么|為什麼|为何|為何|代码|代碼|程式|脚本|腳本|函数|函數|宏|巨集|程序|接口|按钮|按鈕|用户|用戶|的时候|的時候|报错|報錯|乱码|亂碼|这句|這句|是不是|不要做|别做|系[统統]自[动動]|不用(?:做|了|弄|转|轉|生成)|不需要(?:做|转|轉|生成|文件|檔案)|已经|已經|(?:老板|老闆|老师|老師|客户|客戶|同事|经理|經理|领导|主管)(?:说|說|让|讓|叫|要|发|發)|(?:翻译|翻譯)(?![^。]{0,14}[，,](?:并|並|然后|然後|再)?[^。，,]{0,8}(?:做|存|整理|导|導|匯|生成|转|轉|写|寫|放))|解释|解釋|(?:聊天|对话|對話)(?:里|裡|中|框)|${ZH_RESULT_FAILS}`),
+  fails: new RegExp(ZH_FAILS),
   points: /附件|附上|附的|上传|上傳|[这這](?![句樣样么麼]|段话|段話|个说法|個說法)|转(?:换)?[成为到]|轉(?:換)?[成為到]|图片|圖片|图里|圖裡|照片|截图|截圖|扫描|掃描|手写|手寫|拍(?:的|了|好|下|照)|发的|發的/,
   withdraws: /算了|先不|等等|不对|不對|[发發弄搞]错|[发發弄搞]錯|[别別](?:直接)?(?:写|寫|做|生成|给|給)|题目|題目|(?:面试|面試|考试|考試)[题題]|(?:设计|設計)[^。]{0,6}方案|你的思路|不用(?:做|了|弄|转|轉|生成)|不需要|别做|不要(?:做|生成|转|轉)|等(?:我|会|會|一下|下次|之后|之後|齐|齊|到)|(?:以后|以後|之后|之後|回头|回頭|改天|晚点|晚點|稍后|稍後|下次)(?:再|会|會|跟)|取消|翻译|翻譯|回复|回覆|回信|答复|答覆|解释|解釋|总结|總結|告诉我|告訴我|教我|如何|怎么|怎麼|怎样|怎樣|哪(?:个|個|里|裡|种|種)|什么|什麼|代码|代碼|脚本|腳本|函数|函數|程序|程式|巨集|[吗嗎呢][。\s]*$|[？?]\s*$|[这這](?:句|段话|段話|样说|樣說|个说法|個說法)|(?:老板|老闆|老师|老師|客户|客戶|同事|经理|經理|领导|主管|对方|對方)|(?:之前|以前)先|先(?:帮|幫|告|看|说|說|检查|檢查)|邮件|郵件|作业|作業|语气|語氣|自然|^(?:尊敬的|亲爱的|親愛的)|敬上|此致|祝好/,
   condition: new RegExp(`(?:如果|若|要是|有|遇到)[^。]{0,40}(?:告诉我|告訴我|说明|說明|标|標|注明|註明)|^(?:${ZH_NOTES})[。.!！?？]*$`),
@@ -131,7 +138,8 @@ const GERMAN: OtherLanguage = {
     // "Die Liste hier hätte ich gerne als xlsx", "Aus der Liste brauche ich eine CSV"
     new RegExp(`^[^.?!]{3,100}?\\s(?:hätte|brauche|bräuchte|benötige|möchte)\\s+ich\\s[^.?!]{0,60}?${DE_ARTICLE}${DE_FORMAT}`, "iu"),
   ],
-  notOrder: new RegExp(`${latin("wie|warum|weshalb|wieso|code|skript|script|makro|funktion|formel|python|vba|anleitung|button|erklär\\p{L}*|übersetz\\p{L}*(?![^.?!]{3,80}\\sund\\s+(?:erstell|mach|speicher|exportier|schreib|pack|leg))|im\\s+chat|nicht\\s+(?:als|in|nötig|erstellen|machen|umwandeln|speichern)|gesagt|sagt|schreibt|schrieb|fehler\\p{L}*|damals|gestern")}|${DE_FAILS}`, "iu"),
+  notOrder: new RegExp(`${latin("wie|warum|weshalb|wieso|code|skript|script|makro|funktion|formel|python|vba|anleitung|button|erklär\\p{L}*|übersetz\\p{L}*(?![^.?!]{3,80}\\sund\\s+(?:erstell|mach|speicher|exportier|schreib|pack|leg))|im\\s+chat|nicht\\s+(?:als|in|nötig|erstellen|machen|umwandeln|speichern)|gesagt|sagt|schreibt|schrieb|fehler\\p{L}*|damals|gestern")}`, "iu"),
+  fails: new RegExp(DE_FAILS, "iu"),
   points: new RegExp(`${latin("angehängt\\p{L}*|anhang|anbei|beigefügt\\p{L}*|beiliegend\\p{L}*|hochgeladen\\p{L}*|dies(?:e|er|es|en|em)?|foto\\p{L}*|bild(?:er|ern)?|(?:ein|ge|ab)*scan\\p{L}*|screenshots?|hier|(?:um)?wand\\p{L}*|konvertier\\p{L}*|aus\\s+(?:der|dem|den|meine[nmr])|daraus|davon|hieraus|abfotografiert\\p{L}*|handschriftlich\\p{L}*")}`, "iu"),
   withdraws: new RegExp(`${latin("doch\\s+nicht|noch\\s+nicht|vergiss|stopp?|nee|moment\\s+mal|melde\\s+mich|später|erst(?:mal|\\s+(?:morgen|wenn|mal))|warte|abbrechen|stattdessen|lieber|nicht\\s+(?:nötig|erstellen|machen|umwandeln|mehr)|übersetz\\p{L}*|antworten?\\s+(?:soll|kann|auf)|(?:eine|als)\\s+antwort|erklär\\p{L}*|zusammenfassung|wie|warum|was\\s+(?:meinst|hältst|soll|ist)|kling\\p{L}*|formulier\\p{L}*|code|skript|script|makro|schrieb|schreibt|(?:mir|uns)\\s+geschrieben|sehr\\s+geehrte\\p{L}*|mit\\s+freundlichen|meinte|sagte|gesagt|chef(?:in)?|kund(?:e|in|en)|kolleg(?:e|in|en)|mail|e-mail|nachricht|hausaufgabe|bevor|sag\\s+mir|vorher|zuerst")}|\\?\\s*$`, "iu"),
   condition: new RegExp(`${latin("wenn|falls|sofern")}|^(?:${DE_NOTES})\\s*[.!?]*$`, "iu"),
@@ -139,8 +147,8 @@ const GERMAN: OtherLanguage = {
 
 // ── 스페인어 ────────────────────────────────────────────────────
 
-/** 형식 바로 뒤에서 그 파일이 깨졌다고 하는 말 — "genera el Excel dañado" 는 만들라는 말이 아니라 고장 신고다 */
-const ES_BROKEN = "(?:dañad|estropead|averiad|cortad|truncad|bloquead|equivocad|descuadrad|desconfigurad)[oa]";
+/** 형식 바로 뒤에서 그 파일이 깨졌다고 하는 말 — "genera el Excel dañado" 는 만들라는 말이 아니라 고장 신고다. "bloqueado con contraseña"·"cortado a tamaño A5" 는 바라는 결과다 */
+const ES_BROKEN = "(?:(?:dañad|estropead|averiad|equivocad|descuadrad|desconfigurad)[oa]|(?:cortad|truncad)[oa](?!\\s+(?:en|por|al?|para)\\s))";
 const ES_BAD = "(?:tod[oa]\\s+)?(?:vací[oa]|mal|en\\s+blanco|dañad[oa]|corrupt[oa]|rot[oa]|congelad[oa]|colgad[oa]|bloquead[oa]|atascad[oa]|pillad[oa])";
 /** 만들고 나서 꺼지거나 비어 있거나 열리지 않는다는 말 — 뒤에 다른 것이 이어지면("abre y se cierra cada tienda") 파일에 넣을 내용이다 */
 const ES_FAILS = `(?:(?:,|(?<![\\p{L}\\d_-])(?:y|pero|luego|después|entonces))\\s+(?:se\\s+(?:me\\s+)?(?:cierra|cuelga|bloquea|congela|rompe|corrompe|daña|corta|detiene|para|apaga|reinicia|queda\\s+${ES_BAD})|no\\s+(?:abre|carga|funciona|responde|termina)|falla)|(?<![\\p{L}\\d_-])(?:y|pero|luego|después|entonces)\\s+(?:sale|aparece|está|queda)\\s+${ES_BAD})(?=\\s*(?:[^\\p{L}\\d\\s]|$)|\\s+(?:al|cuando|sol[oa]|siempre|nunca|en\\s+mi|(?:la|el)\\s+(?:app|aplicación|programa|hoja|archivo|fichero|documento))(?![\\p{L}\\d_]))`;
@@ -172,7 +180,8 @@ const SPANISH: OtherLanguage = {
     new RegExp(`${ES_GREETING}(?:necesito|quiero|quisiera|querría|me\\s+gustaría)\\s(?!que|saber|entender)[^.?!]{0,120}?${ES_RESULT}${ES_FORMAT}`, "iu"),
     new RegExp(`${ES_GREETING}(?:l[oa]s?\\s+(?:quiero|necesito|quisiera|querría)\\s[^.?!]{0,60}?${ES_RESULT}|(?:gen[eé]ra|cr[eé]a|haz|prep[aá]ra)(?:me)?\\s+el\\s+|(?:gen[eé]ra|cr[eé]a)(?:me)?\\s+el\\s+(?:archivo|fichero)\\s+(?:de\\s+)?)${ES_FORMAT}`, "iu"),
   ],
-  notOrder: new RegExp(`${latin("cómo|por\\s+qué|ayuda|código|script|macro|función|fórmula|python|vba|pasos|botón|expl[ií]c\\p{L}*|(?:traduc|(?<!(?:con|de)\\s+el\\s+)resum)\\p{L}*(?![^.?!]{3,80}\\sy\\s+(?:gu[aá]rd|cr[eé]|haz|exp[oó]rt|p[aá]s|conv|gen|prep|p[oó]n))|(?:en|por)\\s+(?:el|este)\\s+chat|aquí\\s+mismo|no\\s+(?:me|lo|la|hagas|hace|es|puedo|se|sé|consigo)|dijo|dice|pidió|ayer|error(?:es)?")}|${ES_FAILS}`, "iu"),
+  notOrder: new RegExp(`${latin("cómo|por\\s+qué|ayuda|código|script|macro|función|fórmula|python|vba|pasos|botón|expl[ií]c\\p{L}*|(?:traduc|(?<!(?:con|de)\\s+el\\s+)resum)\\p{L}*(?![^.?!]{3,80}\\sy\\s+(?:gu[aá]rd|cr[eé]|haz|exp[oó]rt|p[aá]s|conv|gen|prep|p[oó]n))|(?:en|por)\\s+(?:el|este)\\s+chat|aquí\\s+mismo|no\\s+(?:me|lo|la|hagas|hace|es|puedo|se|sé|consigo)|dijo|dice|pidió|ayer|error(?:es)?")}`, "iu"),
+  fails: new RegExp(ES_FAILS, "iu"),
   points: new RegExp(latin("adjunt\\p{L}*|est[aeo]s?|fotos?|fotografías?|imagen|imágenes|escane\\p{L}*|capturas?|sub[ií]\\p{L}*|aquí|a\\s+mano|manuscrit\\p{L}*|conv\\p{L}*|p[aá]s[ae]\\p{L}*"), "iu"),
   withdraws: new RegExp(`${latin("(?:todavía|aún)\\s+no|no\\s+(?:hace\\s+falta|lo\\s+hagas|la\\s+hagas|es\\s+necesario|hagas|lo\\s+conviertas|hace)|olvíd\\p{L}*|espera|perdón|me\\s+equivoqué|déjalo|mejor|más\\s+(?:tarde|adelante)|luego|cancela|en\\s+(?:vez|lugar)\\s+de|antes\\s+de|primero|traduc\\p{L}*|traduz\\p{L}*|respond\\p{L}*|respuesta|contest\\p{L}*|expl[ií]c\\p{L}*|resum\\p{L}*|dime|suena|código|script|macro|función|cliente|jef[ea]|profesora?|compañer[ao]|me\\s+(?:dijo|escribió|pidió|mandó|dijeron|pidieron)|correo|mensaje|estimad[oa]s?|atentamente|cómo|qué")}|\\?\\s*$`, "iu"),
   condition: new RegExp(`^${latin("si|cuando")}|^[¿¡]?(?:${ES_NOTES})\\s*[.!?]*$`, "iu"),
@@ -201,9 +210,30 @@ function sentencesOf(text: string): OtherSentence[] {
   });
 }
 
+/** 화면을 찍은 것 — 앞 문장이 이것을 붙였다고 하면 고칠 원본이 아니라 고장의 증거다 */
+const SCREENSHOT_RE = /captura|pantallazo|screenshot|截图|截圖|截屏/i;
+
+/**
+ * 고장 신고인가 — 만든 파일이 고장이라는 말이고, 그 앞에서 첨부를 가리키지 않았다.
+ * "convierte este PDF a Word, no abre" 는 첨부가 열리지 않는다는 말이다. `pointedBefore` 는 앞 문장이 첨부를 말했는지다.
+ */
+function reportsFailure(lang: OtherLanguage, text: string, pointedBefore: () => boolean): boolean {
+  const at = lang.fails?.exec(text)?.index;
+  return at !== undefined && !lang.points.test(text.slice(0, at)) && !pointedBefore();
+}
+
 /** 부탁 문장인가. **문장 길이의 상한이 정규식의 상한을 지킨다** — 부탁의 규칙은 문장 안에서 여러 번 되짚으므로 이보다 긴 글에 돌리지 않는다 */
-const orders = (lang: OtherLanguage, { text, listed }: OtherSentence): boolean =>
-  !listed && text.length <= SENTENCE_MAX_CHARS && !lang.notOrder.test(text) && lang.orders.some((re) => re.test(text));
+const orders = (lang: OtherLanguage, { text, listed }: OtherSentence, pointedBefore: () => boolean): boolean =>
+  !listed && text.length <= SENTENCE_MAX_CHARS && !lang.notOrder.test(text) && !reportsFailure(lang, text, pointedBefore) && lang.orders.some((re) => re.test(text));
+
+/** 첫 부탁 문장의 자리(없으면 -1) — 첨부를 말한 첫 문장은 한 번만 찾는다. 문장마다 앞을 다시 훑으면 문장이 많은 글에서 제곱으로 느려진다 */
+function orderIndex(lang: OtherLanguage, sentences: readonly OtherSentence[]): number {
+  let pointed: number | undefined;
+  return sentences.findIndex((sentence, i) => orders(lang, sentence, () => {
+    pointed ??= sentences.map((s) => s.text.slice(0, SENTENCE_MAX_CHARS)).findIndex((s) => lang.points.test(s) && !SCREENSHOT_RE.test(s));
+    return pointed >= 0 && pointed < i;
+  }));
+}
 
 /** 한글이 섞인 글은 한국어 판정이 본다 */
 const HANGUL_RE = /[가-힣]/;
@@ -212,7 +242,7 @@ const HANGUL_RE = /[가-힣]/;
 export function mentionsFileOrderInOtherLanguage(text: string): boolean {
   if (HANGUL_RE.test(text)) return false;
   const sentences = sentencesOf(text);
-  return LANGUAGES.some((lang) => sentences.some((s) => orders(lang, s)));
+  return LANGUAGES.some((lang) => orderIndex(lang, sentences) >= 0);
 }
 
 /**
@@ -223,7 +253,7 @@ export function isAttachedFileOrderInOtherLanguage(text: string, isAllowed: (sen
   if (HANGUL_RE.test(text)) return false;
   const sentences = sentencesOf(text);
   return LANGUAGES.some((lang) => {
-    const at = sentences.findIndex((s) => orders(lang, s));
+    const at = orderIndex(lang, sentences);
     if (at < 0 || !isAllowed(sentences[at].text)) return false;
     const holds = (s: OtherSentence): boolean => {
       const seen = s.text.slice(0, SENTENCE_MAX_CHARS);
