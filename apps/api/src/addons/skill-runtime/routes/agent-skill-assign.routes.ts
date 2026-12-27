@@ -14,19 +14,23 @@ import { requireAuth, requireAdmin } from '../../../auth';
 import { validate } from '../../../middlewares/validation';
 import { assignSkillSchema } from '../../../schemas/agents.schema';
 import { getSkillManager } from '../skill-manager';
-import { assertAgentSkillsReadable } from '../data/skill-authz';
+import { assertAgentSkillsReadable, forViewer, isPersonalAgent } from '../data/skill-authz';
 
 const router = Router();
 
 /**
  * GET /api/agents/:agentId/skills
- * 에이전트에 연결된 스킬 목록 — `user:<id>`(개인 배정)는 본인·관리자만
+ * 에이전트에 연결된 스킬 목록 — `user:<id>`(개인 배정)는 본인·관리자만.
+ * 개인 배정에서도 남이 만든 스킬의 설치 정보는 뺀다(forViewer).
+ * 함께 쓰는 에이전트의 스킬은 관리자가 아니면 이름과 설명만 준다 — 관리자가 배정한 비공개 스킬의 본문이 누구에게나 나가지 않게.
  */
 router.get('/:agentId/skills', requireAuth, asyncHandler(async (req: Request, res: Response) => {
     const { agentId } = req.params;
-    assertAgentSkillsReadable(agentId, { userId: String(req.user?.id ?? ''), userRole: req.user?.role || 'user' });
+    const actor = { userId: String(req.user?.id ?? ''), userRole: req.user?.role || 'user' };
+    assertAgentSkillsReadable(agentId, actor);
     const skills = await getSkillManager().getSkillsForAgent(agentId);
-    res.json(success(skills));
+    const full = req.user?.role === 'admin' || isPersonalAgent(agentId);
+    res.json(success(full ? skills.map((s) => forViewer(s, actor)) : skills.map(({ id, name, description }) => ({ id, name, description }))));
 }));
 
 /**

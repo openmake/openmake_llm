@@ -34,8 +34,8 @@ import type {
     DraftListResult,
 } from './data/skill-repository';
 import { assignmentVisibleSql } from './data/skill-authz';
-import { slugify } from '../../chat/slash-command';
-import { findByCallName, skillCallNames, type FoundSkill } from './skill-call-names';
+import { SLASH_COMMAND_MAX_CHARS, slugify } from '../../chat/slash-command';
+import { findByCallName, findByCommand, skillCallNames, skillCommands, type CommandRule, type FoundSkill } from './skill-call-names';
 import { recordSkillUsage } from './skill-usage-log';
 import { filterByAddonEntitlement } from './skill-entitlement-filter';
 import { shouldInjectManifestSkill } from './manifest-injection-filter';
@@ -57,6 +57,8 @@ const MAX_SKILL_CONTENT_LENGTH = 10_000;
 const SKILL_OVERLOAD_MAX_ACTIVE = Number(process.env.SKILL_OVERLOAD_MAX_ACTIVE) || 12;
 const SKILL_OVERLOAD_MAX_TOTAL_CHARS = Number(process.env.SKILL_OVERLOAD_MAX_TOTAL_CHARS) || 50_000;
 
+/** 채팅의 `/이름` 규칙 — Base 의 것을 이름표에 넘긴다 */
+const COMMAND_RULE: CommandRule = { slugify, maxChars: SLASH_COMMAND_MAX_CHARS };
 /** 스킬 자동 호출(LLM self-select) 선택 상한 — env override (No-Hardcoding). 카탈로그 설정은 skill-catalog.ts. */
 const SKILL_AUTO_SELECT_TOP_K = Number(process.env.SKILL_AUTO_SELECT_TOP_K) || 3;
 
@@ -329,6 +331,18 @@ export class SkillManager {
         if (names.length === 0) return [];
         const { skills } = await this.searchCallable(userId);
         return findByCallName(skills, names.slice(0, Math.max(1, topK)), slugify, userId);
+    }
+
+    /** 채팅에서 `/이름` 이 겹치는 스킬의 id → 가르는 명령 — 자동 완성이 보여 준다 */
+    async listCommands(userId?: string): Promise<Map<string, string>> {
+        return skillCommands(await (await this.ensureInitialized()).listVisibleNames(userId), COMMAND_RULE, userId);
+    }
+
+    /** 채팅의 `/명령` 이 여는 스킬 */
+    async findSkillByCommand(command: string, userId?: string): Promise<AgentSkill | null> {
+        const repo = await this.ensureInitialized();
+        const skill = findByCommand(await repo.listVisibleNames(userId), command, COMMAND_RULE, userId);
+        return skill ? repo.getSkillById(skill.id) : null;
     }
 
     /**

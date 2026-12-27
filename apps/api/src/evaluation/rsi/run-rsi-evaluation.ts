@@ -27,7 +27,9 @@
  * 처음 돌리는 순서와 멈추는 법은 docs/rsi/first-run.md 에 있다. 실제 단계는 시작하기 전에 같은 점검을 하고, 막히면 돌리지 않는다.
  * 끊기거나(재시작·네트워크) 중지 신호로 멈춘 평가는 같은 조건(커밋·제한 시간·토큰 상한·환경 변수)에서 같은 명령을 다시 돌리면 이어진다 — 이미 잰 짝은 다시
  * 재지 않고, 봉인 횟수도 늘지 않는다. 이은 횟수와 버린 짝은 기록에 남고, 많으면 승격 게이트가 보류한다. 봉인·앵커는 커밋하지 않은 변경이 있으면 열리지 않는다.
- *   … --stage abandon --rerun-reason "<사유>"   # 이을 수 없게 된 평가를 끝낸다. 봉인을 연 것은 그대로 세고, 케이스를 하나라도 쟀으면 같은 글로 다시 열 수 없다
+ *   … --stage abandon --rerun-reason "<사유>"   # 이을 수 없게 된 평가를 끝낸다. 봉인을 연 것은 그대로 세고, 케이스를 하나라도 쟀으면 같은 글로 다시 열 수 없다.
+ *                                          # 봉인을 마치고 앵커를 열기 전인 것도 끝낸다(봉인을 잰 모델 서버로 돌아갈 수 없을 때)
+ *                                          # 단계를 고르지 않는다 — 끊긴 탐색을 끝내려다 앵커를 기다리던 봉인까지 되돌릴 수 없이 끝난다. 시작한 앵커가 있으면 앵커만 끝난다
  *
  * 봉인은 같은 글에 한 번, 같은 루브릭이나 같은 부모에서 나온 후보들에 합해서 세 번까지 열린다(노출 원장으로 센다). 재지 못하고(invalid) 끝난 봉인·앵커를
  * 다시 돌리려면 사람이 --rerun-reason "<사유>" 를 적어야 하고, 사유는 원장에 남는다.
@@ -338,8 +340,8 @@ async function runAbandon(candidate: RsiCandidate): Promise<boolean> {
     const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 3 });
     try {
         const ended = await abandonEvaluation({ candidateHash: candidateHash(candidate) }, { id: argValue('--run-model') ?? required('--model') }, required('--rerun-reason'), { store: new RsiEvaluationRepository(pool) });
-        for (const e of ended) console.log(`${e.split} 평가(실행 ${e.runId})를 끝냈다 — ${e.candidateRan ? '후보를 돌려 본 것이라 결과를 본 것으로 센다. 봉인이면 같은 글로 다시 열 수 없다' : '후보를 한 번도 돌리지 못했다. 봉인이면 사유를 적고 다시 열 수 있다'}`);
-        if (!ended.length) console.log('끝낼 평가가 없다 — 이 후보와 모델에 끊긴 평가가 없다');
+        for (const e of ended) console.log(`${e.split} 평가(실행 ${e.runId})를 끝냈다 — ${e.beforeAnchor ? '봉인의 결과와 연 횟수는 그대로 남고, 앵커는 열지 않는다. 앵커가 없어 승격되지 않으며 같은 글로 다시 열 수 없다' : e.candidateRan ? '후보를 돌려 본 것이라 결과를 본 것으로 센다. 봉인이면 같은 글로 다시 열 수 없다' : e.split === 'anchor' ? '후보를 한 번도 돌리지 못했다. 봉인은 그대로다. 봉인을 잰 모델 서버에서 사유를 적고 앵커를 다시 열 수 있다. 봉인까지 끝내려면 이 명령을 한 번 더 돌린다' : '후보를 한 번도 돌리지 못했다. 봉인이면 사유를 적고 다시 열 수 있다'}`);
+        if (!ended.length) console.log('끝낼 평가가 없다 — 이 후보와 모델에 끊긴 평가도, 봉인을 통과하고 앵커만 남은 평가도 없다');
         return ended.length > 0;
     } finally {
         await pool.end();

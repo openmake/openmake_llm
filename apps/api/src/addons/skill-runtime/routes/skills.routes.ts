@@ -25,6 +25,7 @@ import { createLogger } from '../../../utils/logger';
 import { because, success, notFound, unauthorized, forbidden } from '../../../utils/api-response';
 import { asyncHandler } from '../../../utils/error-handler';
 import { getSkillManager } from '../skill-manager';
+import { forViewer } from '../data/skill-authz';
 import { getUnifiedDatabase } from '../../../data/models/unified-database';
 import { requireAuth } from '../../../auth';
 import { assertResourceOwnerOrAdmin } from '../../../auth/ownership';
@@ -110,24 +111,34 @@ router.get('/categories', requireAuth, asyncHandler(async (req: Request, res: Re
 
 /**
  * GET /api/agents/skills
- * 스킬 검색/필터/페이지네이션
+ * 스킬 검색/필터/페이지네이션. `command` 는 채팅의 `/이름` 이 겹치는 스킬에만 있다
  * Query params: search, category, isPublic, sortBy, limit, offset
  */
 router.get('/', requireAuth, validateQuery(searchSkillsQuerySchema), asyncHandler(async (req: Request, res: Response) => {
     const userId = (req.user && 'userId' in req.user ? (req.user as { userId: string }).userId : req.user?.id?.toString());
     const query = req.query as Record<string, unknown>;
 
+    // 명령을 못 구해도 목록은 준다 — 화면은 이름에서 명령을 만든다
+    const commands = await getSkillManager().listCommands(userId).catch((e: unknown): Map<string, string> => {
+        logger.warn(`겹치는 명령을 가르지 못함: ${e instanceof Error ? e.message : String(e)}`);
+        return new Map();
+    });
+    const search = query.search ? String(query.search) : undefined;
+    const typed = search?.toLowerCase();
+
     const result = await getSkillManager().searchSkills({
         userId,
-        search: query.search ? String(query.search) : undefined,
+        search,
+        // 가른 명령에는 이름에 없는 글자(플러그인 이름·id)가 든다 — 자동 완성에서 치는 동안에도 찾게 한다
+        orIds: typed ? [...commands].filter(([, command]) => command.startsWith(typed)).map(([id]) => id) : undefined,
         category: query.category ? String(query.category) : undefined,
         isPublic: query.isPublic as boolean | undefined,
         sortBy: query.sortBy as 'newest' | 'name' | 'category' | 'updated' | undefined,
         limit: query.limit != null ? Number(query.limit) : undefined,
         offset: query.offset != null ? Number(query.offset) : undefined,
     });
-
-    res.json(success(result));
+    const actor = { userId: userId ?? '', userRole: req.user?.role || 'user' };
+    res.json(success({ ...result, skills: result.skills.map((s) => ({ ...forViewer(s, actor), command: commands.get(s.id) })) }));
 }));
 
 // ================================================

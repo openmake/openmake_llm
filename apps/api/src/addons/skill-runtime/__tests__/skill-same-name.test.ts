@@ -7,7 +7,7 @@ import { SkillManager } from '../skill-manager';
 import type { AgentSkill } from '../data/skill-repository';
 import { runWithToolMediaSink } from '../../../utils/tool-media-sink';
 
-jest.mock('../skill-usage-log', () => ({ recordSkillUsage: jest.fn(), recordAutoSelect: jest.fn() }));
+jest.mock('../skill-usage-log', () => ({ ...jest.requireActual('../skill-usage-log'), recordSkillUsage: jest.fn(), recordAutoSelect: jest.fn() }));
 let assets: Array<{ id: string; skill_id: string; rel_path: string; content: Buffer }> = [];
 let manifestRows: Array<Record<string, unknown>> = [];
 jest.mock('../../../data/models/unified-database', () => {
