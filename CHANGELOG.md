@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.232.5](https://github.com/openmake/openmake_llm/compare/v1.232.4...v1.232.5) (2026-12-27)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 끝난 작업의 diff 스텝이 앞 스텝과 번호가 겹쳐 버려지지 않게 한다 ([d541a15](https://github.com/openmake/openmake_llm/commit/d541a15e720d4d1b69098789156669da20a8c2b4))
+* **agent-task:** 스텝 번호가 빈 작업을 재개해도 새 스텝이 앞 스텝과 겹치지 않게 한다 ([88f78a9](https://github.com/openmake/openmake_llm/commit/88f78a970987903136db968396faf4de980aa430))
+* **agent-task:** 이어하기의 스텝 번호를 작업을 차지한 뒤에 읽는다 ([e84be61](https://github.com/openmake/openmake_llm/commit/e84be61528c440707e1f5224c959d2c62e4553e7))
+* **bridge:** Linux 에서 비밀 폴더의 안쪽을 연결해도 비밀을 닫고 샌드박스를 켠다 ([ec24925](https://github.com/openmake/openmake_llm/commit/ec24925a653ce2369034fb2aa426ba8e3f32c010))
+* **bridge:** 비밀 파일 목록에 openmake_code 의 모델 서버 키와 허락 기록을 더한다 ([5674564](https://github.com/openmake/openmake_llm/commit/56745649f7556e816bd9408382988a4935ee9f90))
+* **chat:** 만든 파일이 비어 있거나 열리지 않는다는 말을 파일 제작 요청으로 읽지 않는다 ([55ddafc](https://github.com/openmake/openmake_llm/commit/55ddafcdc6234c1078e5b3a60a2b4fd78299c54f))
+* **chat:** 붙인 원본이 고장이라는 말이 든 파일 제작 요청을 채팅에 남기지 않는다 ([d58b0e4](https://github.com/openmake/openmake_llm/commit/d58b0e478f8f0b9ace25e424e31839c45ec7b093))
+* **chat:** 스페인어로 적은 파일 고장 신고를 파일 제작 요청으로 읽지 않는다 ([d7c3c63](https://github.com/openmake/openmake_llm/commit/d7c3c639acd144c5e3737979ec9c703684ee7f9f))
+* **chat:** 첨부로 파일을 만들라는 독일어·스페인어·중국어 부탁이 뒤에 붙은 한마디 때문에 채팅에 남지 않게 한다 ([fba86b3](https://github.com/openmake/openmake_llm/commit/fba86b33db4ba778f291ccdbc94f4800db288662))
+* **local-bridge:** openmake_code 의 기록 폴더와 깨진 설정 폴더를 비밀 목록에 더한다 ([4ab54c2](https://github.com/openmake/openmake_llm/commit/4ab54c26e3c32b30f3f980446f282b7e549c263b))
+* **rsi:** 모델 서버 설정이 서버의 것과 다르면 봉인을 열기 전에 멈춘다 ([d4257b5](https://github.com/openmake/openmake_llm/commit/d4257b5b55713ff787a481ef560d1d659d5e8d0f))
+* **rsi:** 탐색을 다른 모델 서버로 쟀으면 봉인을 열지 않는다 ([3d293d1](https://github.com/openmake/openmake_llm/commit/3d293d1505a21258a8fd6f665cffe291b1bf8813))
+* **skills:** 부르는 이름을 하나뿐으로 하고, 열 수 없는 스킬은 부르라고 알리지 않는다 ([37ddb00](https://github.com/openmake/openmake_llm/commit/37ddb00fa051d99f871c7b29b5d1dc7e503e1036))
+* **skills:** 비공개로 바뀐 스킬이 개인 배정으로 계속 나가지 않게 한다 ([d8bd1a5](https://github.com/openmake/openmake_llm/commit/d8bd1a536a67c6b759afac33994f5404feb27567))
+* **skills:** 이름이 같은 스킬을 각각 골라 부를 수 있게 한다 ([5a3750c](https://github.com/openmake/openmake_llm/commit/5a3750cdbfbb620b7e0341e540144e516aa90167))
+* **web:** 꺼진 단추를 가리키면 못 누른다고 보이고, 다시 시도를 눌러도 초점이 사라지지 않게 한다 ([f13d49c](https://github.com/openmake/openmake_llm/commit/f13d49c1af6d14971d8141122023a111aee74364))
+* **web:** 문서 목록의 다시 시도와 대화 공유 단추도 꺼지면 못 누른다고 보인다 ([fedd53b](https://github.com/openmake/openmake_llm/commit/fedd53b2307ed1f13ed1fe2da87b210ce02f3b59))
+
+
+### ♻️ 리팩터링
+
+* **skills:** 이름표가 채팅의 이름 규칙을 직접 가져오지 않게 한다 ([b349222](https://github.com/openmake/openmake_llm/commit/b349222c53ff1b7dbe98ea801adacd8201871059))
+
 ## [1.232.4](https://github.com/openmake/openmake_llm/compare/v1.232.3...v1.232.4) (2026-12-27)
 
 
