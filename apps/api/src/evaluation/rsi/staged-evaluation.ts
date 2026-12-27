@@ -427,7 +427,7 @@ export async function runHoldout(candidate: RsiCandidate, plan: EvaluationPlan, 
  * 같은 글로 봉인을 다시 열 수 없다(재평가면 만료일이 한 번 미뤄지고, 잰 짝은 다음 판정에 더해진다). 후보를 한 번도 돌리지 못했으면 사유를 적고 다시 열 수 있다.
  *
  * 봉인을 통과하고 앵커를 열지 않은 것도 끝낸다 — 봉인을 잰 모델 서버로 돌아갈 수 없으면 앵커를 열 길이 없다. 봉인의 결과는 그대로 두고 끝냈다는 것만 적는다.
- * 앵커가 없으므로 게이트는 통과시키지 않고, 끝낸 뒤에는 앵커를 열지 않는다. 봉인에서 멈춘 것과 앵커까지 간 것은 이미 끝난 것이라 받지 않는다.
+ * 앵커가 없으므로 게이트는 통과시키지 않고, 끝낸 뒤에는 앵커를 열지 않는다. 시작한 앵커가 있으면 앵커만 끝낸다. 봉인에서 멈춘 것과 앵커까지 간 것은 이미 끝난 것이라 받지 않는다.
  */
 export async function abandonEvaluation(
     plan: Pick<EvaluationPlan, 'candidateHash'>, model: Pick<PlannedModel, 'id'>, reason: string,
@@ -437,7 +437,8 @@ export async function abandonEvaluation(
     const why = `사람이 끝냄: ${reason.trim()}`.slice(0, RSI_STATUS_REASON_MAX_CHARS);
     return withRunLock(deps, runOwner(plan), async () => {
         const ended = await deps.store.abandon(plan.candidateHash, model.id, why);
-        // 끝낸 뒤에 읽는다 — 시작만 하고 재지 않은 앵커를 방금 끝냈으면 봉인도 이번에 끝낸다
+        // 이번에 앵커를 끝냈으면 봉인은 건드리지 않는다 — 한 번도 재지 못한 앵커는 사유를 적고 다시 열 수 있다. 봉인까지 끝내려면 사람이 한 번 더 돌린다
+        if (ended.some((e) => e.split === 'anchor')) return ended;
         const rows = (await deps.store.listByCandidate(plan.candidateHash)).filter((r) => r.modelId === model.id && !isSmokeRow(r) && (r.protocol as Partial<EvaluationPlan>).reevaluation === undefined);
         const sealed = firstStarted(rows, 'sealed');
         if (!awaitsAnchor(sealed, firstStarted(rows, 'anchor')) || !(await deps.store.endBeforeAnchor(sealed.runId, why))) return ended;

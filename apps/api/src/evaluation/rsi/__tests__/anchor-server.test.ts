@@ -196,12 +196,37 @@ describe('--stage abandon', () => {
         expect(await abandonEvaluation(plan, model, REASON, { store: w.store })).toMatchObject([{ split: 'sealed', beforeAnchor: true }]);
     });
 
-    test('시작만 하고 재지 않은 앵커는 봉인과 함께 한 번에 끝난다 — 저장소가 그때의 사본을 돌려주어도', async () => {
-        const w = await sealedOnly();
-        w.store.rows.push({ ...w.sealed(), split: 'anchor', status: 'running', metrics: null, caseResults: [], run: undefined });
-        w.store.listByCandidate = async (hash) => structuredClone(w.store.rows.filter((r) => r.candidateHash === hash));
-        expect(await abandonEvaluation(plan, model, REASON, { store: w.store })).toMatchObject([{ split: 'anchor', candidateRan: false }, { split: 'sealed', beforeAnchor: true }]);
-        expect(w.sealed().run).toMatchObject({ abandoned: true });
+    /** 봉인을 마치고 앵커를 열었지만 모델 서버가 꺼져 있어 한 번도 재지 못한 것 */
+    async function anchorNeverRan() {
+        const w = world();
+        await runPilot(candidate, plan, w.deps());
+        const execute: ArmExecutor = async (r) => { if (r.split === 'anchor') throw new Error('모델 서버가 꺼져 있다'); return steady(r); };
+        await expect(runHoldout(candidate, plan, w.deps({ execute }))).rejects.toThrow(EvaluationPausedError);
+        expect(w.splits()).toEqual(['pilot:completed', 'sealed:completed', 'anchor:running']);
+        expect(candidateRan(w.store.rows.at(-1)!)).toBe(false);
+        return w;
+    }
+
+    test('시작했지만 한 번도 재지 못한 앵커는 앵커만 끝난다 — 봉인은 그대로고, 봉인을 잰 서버에서 사유를 적고 앵커를 다시 연다', async () => {
+        const w = await anchorNeverRan();
+        const sealed = structuredClone(w.sealed());
+        expect(await abandonEvaluation(plan, model, REASON, { store: w.store })).toEqual([{ runId: 'r2', split: 'anchor', candidateRan: false }]);
+        expect(w.sealed()).toEqual(sealed);
+        // 다른 서버에서는 사유를 적어도 열리지 않고, 같은 서버에서도 사유가 있어야 한다
+        await expect(runHoldout(candidate, plan, w.deps(on(conditionsOn(B))), { rerunReason: REASON })).rejects.toThrow(/봉인을 잴 때와 다르다/);
+        await expect(runHoldout(candidate, plan, w.deps())).rejects.toThrow(/사람이 사유를/);
+        expect((await w.blocked(conditionsOn(A))).map((i) => i.name)).toEqual(['다시 여는 사유']);
+        const done = await runHoldout(candidate, plan, w.deps(), { rerunReason: '모델 서버가 꺼져 있었다' });
+        expect(done).toMatchObject({ stoppedBecause: null, stages: [{ split: 'anchor', status: 'completed' }] });
+        expect(w.splits()).toEqual(['pilot:completed', 'sealed:completed', 'anchor:invalid', 'anchor:completed']);
+        expect(await w.openings()).toBe(1);
+    });
+
+    test('두 번째로 끝내면 봉인이 끝난다 — 그 뒤에는 앵커를 다시 열 수 없다', async () => {
+        const w = await anchorNeverRan();
+        await abandonEvaluation(plan, model, REASON, { store: w.store });
+        expect(await abandonEvaluation(plan, model, REASON, { store: w.store })).toEqual([{ runId: 'r2', split: 'sealed', candidateRan: true, beforeAnchor: true }]);
+        await expect(runHoldout(candidate, plan, w.deps(), { rerunReason: REASON })).rejects.toThrow(/사람이 끝낸 평가다/);
         expect(await abandonEvaluation(plan, model, REASON, { store: w.store })).toEqual([]);
     });
 });

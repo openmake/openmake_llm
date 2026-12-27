@@ -270,7 +270,7 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
         }
     });
 
-    test('시작만 하고 재지 않은 앵커가 있으면 앵커와 봉인을 한 번에 끝낸다. 한 번이라도 쟀으면 봉인은 그대로다', async () => {
+    test('시작한 앵커가 있으면 앵커만 끝낸다. 한 번도 재지 못했으면 다시 시작할 수 있고, 한 번 더 끝내면 봉인이 끝난다', async () => {
         for (const ran of [false, true]) {
             await clean();
             await repo.begin(start({ split: 'sealed' }));
@@ -278,8 +278,17 @@ describeWithDb('rsi_evaluations (실제 Postgres)', () => {
             await repo.begin(start({ split: 'anchor' }));
             if (ran) await repo.progress(`${HASH}-1`, 'anchor', measured);
             const anchor = { runId: `${HASH}-1`, split: 'anchor', candidateRan: ran };
-            expect(await end()).toEqual(ran ? [anchor] : [anchor, { runId: `${HASH}-1`, split: 'sealed', candidateRan: true, beforeAnchor: true }]);
-            expect((await repo.listByCandidate(HASH)).map((r) => [r.split, r.status, !!r.run?.abandoned])).toEqual([['sealed', 'completed', !ran], ['anchor', 'invalid', true]]);
+            const state = async () => (await repo.listByCandidate(HASH)).map((r) => [r.runId.slice(-1), r.split, r.status, !!r.run?.abandoned]);
+            const [before] = await repo.listByCandidate(HASH);
+            expect(await end()).toEqual([anchor]);
+            expect((await repo.listByCandidate(HASH))[0]).toEqual(before);
+            expect(await state()).toEqual([['1', 'sealed', 'completed', false], ['1', 'anchor', 'invalid', true]]);
+            if (!ran) {
+                await repo.begin(start({ runId: `${HASH}-2`, split: 'anchor' }));
+                expect(await end()).toEqual([{ ...anchor, runId: `${HASH}-2` }]);
+                expect(await end()).toEqual([{ runId: `${HASH}-1`, split: 'sealed', candidateRan: true, beforeAnchor: true }]);
+                expect((await state())[0]).toEqual(['1', 'sealed', 'completed', true]);
+            }
             expect(await end()).toEqual([]);
         }
     });

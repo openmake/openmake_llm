@@ -113,7 +113,8 @@ export class MemoryEvaluationStore implements EvaluationStore {
     }
 
     async endBeforeAnchor(runId: string, reason: string): Promise<boolean> {
-        const row = this.rows.find((r) => r.runId === runId && r.split === 'sealed' && r.status === 'completed');
+        const row = this.rows.find((r) => r.runId === runId && r.split === 'sealed' && r.status === 'completed'
+            && !this.rows.some((a) => a.candidateHash === r.candidateHash && a.modelId === r.modelId && a.split === 'anchor' && (a.status === 'running' || a.status === 'completed')));
         if (row) Object.assign(row, { statusReason: reason, run: { ...(row.run ?? FRESH_RUN_STATE), abandoned: true } });
         return row !== undefined;
     }
@@ -124,7 +125,8 @@ export class MemoryEvaluationStore implements EvaluationStore {
         Object.assign(row, { spentTokens: p.spentTokens, caseResults: p.caseResults, run: p.run });
     }
 
-    async listByCandidate(hash: string): Promise<RsiEvaluationRow[]> { return this.rows.filter((r) => r.candidateHash === hash); }
+    /** DB 처럼 그때의 사본을 준다 — 읽은 뒤에 고친 것이 앞서 읽은 행에 비치지 않게 */
+    async listByCandidate(hash: string): Promise<RsiEvaluationRow[]> { return this.rows.filter((r) => r.candidateHash === hash).map((r) => ({ ...r })); }
 
     async tryLock(key: string): Promise<RsiRunLock | null> {
         if (this.locks.has(key)) return null;

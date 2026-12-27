@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "6270ccdd0c6009c814f04787fc55bfe37ec03a220f1d20cf97b968eb6bbdb1af",
+  "ring0Hash": "58d161469a4d5208fc81de4d835c636aee7a7c2315bba18cf9e57ebeb0b109a0",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -277,7 +277,7 @@
     },
     "apps/api/src/evaluation/rsi/controls.ts": {
       "role": "grader",
-      "sha256": "c66877d27720833be4f211754749714f3de74da212cda9e1552d18f187f3e738"
+      "sha256": "0ce1ff9d59a228d2a5a88e94e52fe3c55bee3ee180351b6d8146ed4f2d284cdd"
     },
     "apps/api/src/evaluation/rsi/editor-advantage.ts": {
       "role": "grader",
@@ -413,7 +413,7 @@
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
-      "sha256": "92b63e6c6d79dfd6821a8db518a86bbfb621f040c655db38b1b0757612ee3b86"
+      "sha256": "3d0963ac8bae09798062b39f7f4be4440997f52882ce7363101b9526e5e0d408"
     },
     "apps/api/src/evaluation/rsi/run-rsi-pareto.ts": {
       "role": "grader",
@@ -470,7 +470,7 @@
     },
     "apps/api/src/evaluation/rsi/staged-evaluation.ts": {
       "role": "grader",
-      "sha256": "b45feba2dcef7c05395b909232bbcde3e1b5daf9188585e9126eea75c062e7bf"
+      "sha256": "c3f51f1fc8b8f7fd42e4e6e4e90297dacc064a7ec077cdf2b71745e73933d731"
     },
     "apps/api/src/evaluation/rsi/strict-answer.ts": {
       "role": "grader",
@@ -550,7 +550,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "6621c85bc9711a9f83e37df98e433d26c2d3fd8bfcf625303b4c80ece9fabe98"
+      "sha256": "0a4fb1cfa5b3e74f8df2a3a937309ee8a9ed7a1567fc8e39942fb2d61f23b8f6"
     }
   },
   "history": [
@@ -963,6 +963,11 @@
       "date": "2026-12-27",
       "reason": "앵커 서버 확인의 검토 반영: 끝내기를 한 번에 마치고, 앵커 기록을 만들기 전에 잠금을 확인하며, 규약의 글을 사실대로 고침(1.35, 판정 규칙·수치는 그대로)",
       "ring0Hash": "6270ccdd0c6009c814f04787fc55bfe37ec03a220f1d20cf97b968eb6bbdb1af"
+    },
+    {
+      "date": "2026-12-27",
+      "reason": "앵커를 끝내면 봉인은 건드리지 않는다 — 한 번도 재지 못한 앵커를 다시 열 수 있게 되돌림(규약 1.35)",
+      "ring0Hash": "58d161469a4d5208fc81de4d835c636aee7a7c2315bba18cf9e57ebeb0b109a0"
     }
   ]
 }
