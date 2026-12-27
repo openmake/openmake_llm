@@ -83,6 +83,8 @@ function rowToConfig(row: MCPServerRow): MCPServerConfig {
         created_at: row.created_at,
         updated_at: row.updated_at,
         sandbox_network: row.sandbox_network === 'none' || row.sandbox_network === 'host' ? row.sandbox_network : 'full',
+        alias_server_key: typeof row.manifest_meta?.serverKey === 'string' ? row.manifest_meta.serverKey : undefined,
+        alias_extension_name: typeof row.manifest_meta?.extensionName === 'string' ? row.manifest_meta.extensionName : undefined,
     };
 }
 
@@ -227,7 +229,8 @@ export class MCPServerRegistry {
             serverId,
             config.name,
             tools,
-            (name, args, opts) => (opts ? client.callTool(name, args, opts) : client.callTool(name, args))
+            (name, args, opts) => (opts ? client.callTool(name, args, opts) : client.callTool(name, args)),
+            { serverKey: config.alias_server_key, extensionName: config.alias_extension_name },
         );
     }
 

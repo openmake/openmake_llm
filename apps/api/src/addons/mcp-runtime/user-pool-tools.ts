@@ -14,6 +14,10 @@ interface UserPoolToolEntry {
     originalToolName: string;
     /** 채팅 자동 노출 화이트리스트(카탈로그 tool_allowlist, 순서=우선순위). 미정의=전체 노출 */
     toolAllowlist?: string[];
+    /** 확장 매니페스트가 선언한 서버 키 — 도구 이름 별칭 해석용 */
+    aliasServerKey?: string;
+    /** 이 서버를 설치한 확장 이름 — 도구 이름 별칭 해석용 */
+    aliasExtensionName?: string;
 }
 
 export function collectUserPoolTools(pool: UserMCPPool, userId: string): UserPoolToolEntry[] {
@@ -38,6 +42,8 @@ export function collectUserPoolTools(pool: UserMCPPool, userId: string): UserPoo
                 catalogTemplateId,
                 originalToolName: tool.name,
                 toolAllowlist: cfg.tool_allowlist,
+                aliasServerKey: cfg.alias_server_key,
+                aliasExtensionName: cfg.alias_extension_name,
             });
         }
     }
