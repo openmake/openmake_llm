@@ -30,7 +30,7 @@
 
 import type { MCPTool, MCPToolResult, ExternalToolEntry, UserContext } from '../../tool-contract/types';
 import { dispatchTool, type ExternalToolDispatch } from '../../tool-contract/tool-dispatch';
-import { looksLikeToolAlias, resolveToolNameAlias } from './tool-name-alias';
+import { looksLikeToolAlias, resolveToolNameAlias, type AliasServerMeta } from './tool-name-alias';
 import { runWithToolMediaSink } from '../../utils/tool-media-sink';
 import { chatMediaSinkFor } from './chat-media-sink';
 import { MCP_NAMESPACE_SEPARATOR } from '../../tool-contract/types';
@@ -132,6 +132,12 @@ interface LLMTool {
 }
 
 /**
+ * 불확실한 별칭 해석이 보장 뒤에도 그대로일 때, 같은 별칭의 풀 보장을 다시 하지 않는 간격.
+ * 삭제된 서버처럼 영영 불확실한 경우 호출마다 연결을 기다리지 않게 한다.
+ */
+const ALIAS_UNCERTAIN_ENSURE_COOLDOWN_MS = 30_000;
+
+/**
  * 통합 도구 레지스트리 및 라우터
  *
  * 내장 도구와 외부 MCP 서버 도구를 하나의 인터페이스로 통합합니다.
@@ -145,6 +151,12 @@ export class ToolRouter implements ExternalToolDispatch {
 
     /** 외부 도구 실행기: serverId → ExternalToolExecutor 함수 */
     private externalExecutors: Map<string, ExternalToolExecutor> = new Map();
+
+    /**
+     * 불확실한 별칭 해석 뒤에도 결과가 그대로였던 시각(사용자+별칭 단위).
+     * 삭제된 서버처럼 계속 불확실한 경우 호출마다 풀 보장을 반복하지 않기 위한 기록이다.
+     */
+    private aliasUncertainAt: Map<string, number> = new Map();
 
     /** Phase 7: 사용자 풀 (lifecycle-supervisor 가 채운 ExternalMCPClient 인스턴스) */
     private readonly userPool?: UserMCPPool;
@@ -277,17 +289,40 @@ export class ToolRouter implements ExternalToolDispatch {
      * 이름 교정 후보 계산에만 쓰이며, 사용자 풀 조회가 실패해도 내장·전역만으로 진행한다.
      */
     private async knownToolNamesFor(userId?: string): Promise<string[]> {
+        return (await this.aliasContextFor(userId)).names;
+    }
+
+    /**
+     * 별칭 해석 맥락 — 이 사용자가 지금 쓸 수 있는 도구 이름과, 그 서버들의 원래 선언(serverKey·extensionName).
+     * 선언은 저장된 이름이 매니페스트 키와 다를 때(예: -original 접미) 자기 서버를 찾는 데 쓴다.
+     */
+    private async aliasContextFor(userId?: string): Promise<{ names: string[]; servers: AliasServerMeta[] }> {
         const names: string[] = getBuiltInTools().map((d: MCPToolDefinition) => d.tool.name);
-        for (const key of this.externalTools.keys()) names.push(key);
+        const servers = new Map<string, AliasServerMeta>();
+        for (const [key, entry] of this.externalTools) {
+            names.push(key);
+            if (!servers.has(entry.serverName)) {
+                servers.set(entry.serverName, {
+                    name: entry.serverName, serverKey: entry.aliasServerKey, extensionName: entry.aliasExtensionName,
+                });
+            }
+        }
         if (userId) {
             try {
                 const { getUserMCPPool } = await import('./user-pool');
-                for (const e of collectUserPoolTools(getUserMCPPool(), userId)) names.push(e.tool.name);
+                for (const e of collectUserPoolTools(getUserMCPPool(), userId)) {
+                    names.push(e.tool.name);
+                    if (!servers.has(e.displayName)) {
+                        servers.set(e.displayName, {
+                            name: e.displayName, serverKey: e.aliasServerKey, extensionName: e.aliasExtensionName,
+                        });
+                    }
+                }
             } catch {
                 /* 사용자 풀을 못 읽어도 후보 없이 종전 메시지로 진행 (fail-open) */
             }
         }
-        return names;
+        return { names, servers: [...servers.values()] };
     }
 
     /** 사용자 MCP 풀 보장 — supervisor 가 없으면(부팅 전·테스트) no-op, 실패는 도구 실패로 이어지게 삼킨다 */
@@ -324,10 +359,31 @@ export class ToolRouter implements ExternalToolDispatch {
      */
     async resolveToolName(name: string, userId?: string): Promise<string | undefined> {
         if (!looksLikeToolAlias(name, MCP_NAMESPACE_SEPARATOR) || this.externalTools.has(name)) return undefined;
-        let r = resolveToolNameAlias(name, await this.knownToolNamesFor(userId), MCP_NAMESPACE_SEPARATOR);
-        if (!r.resolved && !r.ambiguous && userId && !name.includes(MCP_NAMESPACE_SEPARATOR)) {
-            await this.ensureUserPool(userId, 'tool-alias');
-            r = resolveToolNameAlias(name, await this.knownToolNamesFor(userId), MCP_NAMESPACE_SEPARATOR);
+        const resolve = async () => {
+            const ctx = await this.aliasContextFor(userId);
+            return resolveToolNameAlias(name, ctx.names, MCP_NAMESPACE_SEPARATOR, ctx.servers);
+        };
+        let r = await resolve();
+        if (userId && !name.includes(MCP_NAMESPACE_SEPARATOR)) {
+            const recordKey = `${userId}\u0000${name}`;
+            // 지난 기록은 지운다 — 기록이 계속 쌓이지 않게
+            const now = Date.now();
+            for (const [key, at] of this.aliasUncertainAt) {
+                if (now - at >= ALIAS_UNCERTAIN_ENSURE_COOLDOWN_MS) this.aliasUncertainAt.delete(key);
+            }
+            // 후보가 없으면 항상 보장한다. 선언과 맞는 확실한 결과가 아닐 때(uncertain)도
+            // 아직 연결 중인 서버가 결과를 바꿀 수 있어 보장하고 다시 해석하되,
+            // 보장 뒤에도 계속 불확실했던 별칭은 간격 안에서는 다시 보장하지 않는다.
+            const noCandidate = !r.resolved && !r.ambiguous;
+            if (noCandidate || (r.uncertain && !this.aliasUncertainAt.has(recordKey))) {
+                await this.ensureUserPool(userId, 'tool-alias');
+                r = await resolve();
+                // 기록은 보장이 끝난 뒤, 결과가 여전히 불확실할 때만 남긴다
+                if (r.uncertain) this.aliasUncertainAt.set(recordKey, Date.now());
+                else this.aliasUncertainAt.delete(recordKey);
+            } else if (r.resolved && !r.uncertain) {
+                this.aliasUncertainAt.delete(recordKey);
+            }
         }
         if (r.resolved) logger.info(`도구 이름 별칭 해석: ${name} → ${r.resolved}${userId ? ` (u=${userId})` : ''}`);
         else if (r.ambiguous) logger.warn(`도구 이름 별칭 모호 — 해석하지 않음: ${name} → [${r.ambiguous.join(', ')}]`);
@@ -479,7 +535,8 @@ export class ToolRouter implements ExternalToolDispatch {
         serverId: string,
         serverName: string,
         tools: MCPTool[],
-        executor: ExternalToolExecutor
+        executor: ExternalToolExecutor,
+        alias?: { serverKey?: string; extensionName?: string },
     ): void {
         // 기존 도구 먼저 해제
         this.unregisterExternalTools(serverId);
@@ -496,6 +553,8 @@ export class ToolRouter implements ExternalToolDispatch {
                 originalName: tool.name,
                 namespacedName,
                 tool,
+                aliasServerKey: alias?.serverKey,
+                aliasExtensionName: alias?.extensionName,
             };
             this.externalTools.set(namespacedName, entry);
         }

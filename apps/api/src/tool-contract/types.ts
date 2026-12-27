@@ -330,6 +330,10 @@ export interface MCPServerConfig {
     tool_allowlist?: string[];
     /** 소유 사용자 — 있으면 원격 transport 에 사용자×서버 단위 OAuth provider 를 붙인다(전역 서버는 없음) */
     user_id?: string;
+    /** 확장 매니페스트가 선언한 서버 키(manifest_meta.serverKey) — 도구 이름 별칭 해석용 */
+    alias_server_key?: string;
+    /** 이 서버를 설치한 확장 이름(manifest_meta.extensionName) — 도구 이름 별칭 해석용 */
+    alias_extension_name?: string;
 }
 
 /**
@@ -374,6 +378,10 @@ export interface ExternalToolEntry {
     namespacedName: string;
     /** 원본 도구 메타데이터 */
     tool: MCPTool;
+    /** 확장 매니페스트가 선언한 서버 키 — 도구 이름 별칭 해석용 */
+    aliasServerKey?: string;
+    /** 이 서버를 설치한 확장 이름 — 도구 이름 별칭 해석용 */
+    aliasExtensionName?: string;
 }
 
 /**
