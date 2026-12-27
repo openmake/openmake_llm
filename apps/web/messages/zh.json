@@ -3342,6 +3342,7 @@
       "reason": {
         "auth_required": "需要认证 — 该服务器要求 OAuth 登录",
         "sign_in_unsupported": "该服务器不支持浏览器登录 — 需要访问密钥，或需由管理员先行注册",
+        "redirect_uri_not_allowed": "授权服务器不允许此服务器的回调地址 — 需要运营方放行，或使用预先注册的 client_id",
         "not_found": "找不到端点 (404)",
         "unreachable": "无法连接到服务器",
         "timeout": "连接超时",
@@ -3386,6 +3387,7 @@
       "MCP_REMOTE_URL_UNRESOLVED": "找不到远程服务器的主机。",
       "MCP_CONNECT_FAILED": "无法连接 MCP 服务器。请在 设置 → 连接器 中查看原因。",
       "MCP_SIGN_IN_UNSUPPORTED": "该服务器不支持浏览器登录。它可能需要访问密钥，或需要管理员先进行注册。",
+      "MCP_SIGN_IN_REDIRECT_URI_NOT_ALLOWED": "授权服务器不允许此服务器的回调地址。需要运营方放行，或使用预先注册的 client_id。",
       "MCP_SIGN_IN_UNREACHABLE": "无法连接登录服务器，请稍后重试。",
       "MCP_SIGN_IN_FAILED": "登录服务器未接受该请求，请稍后重试。",
       "PACKAGE_INVALID": "无法读取包名或版本。",

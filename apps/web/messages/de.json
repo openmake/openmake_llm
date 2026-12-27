@@ -3342,6 +3342,7 @@
       "reason": {
         "auth_required": "Authentifizierung erforderlich — dieser Server benötigt eine OAuth-Anmeldung",
         "sign_in_unsupported": "Dieser Server unterstützt keine Browser-Anmeldung — er benötigt einen Zugriffsschlüssel oder muss zuerst von einem Administrator registriert werden",
+        "redirect_uri_not_allowed": "Der Autorisierungsserver erlaubt die Callback-Adresse dieses Servers nicht — der Betreiber muss sie freigeben oder eine vorregistrierte client_id ist erforderlich",
         "not_found": "Endpunkt nicht gefunden (404)",
         "unreachable": "Server nicht erreichbar",
         "timeout": "Zeitüberschreitung bei der Verbindung",
@@ -3386,6 +3387,7 @@
       "MCP_REMOTE_URL_UNRESOLVED": "Der Host des Remote-Servers wurde nicht gefunden.",
       "MCP_CONNECT_FAILED": "Keine Verbindung zum MCP-Server. Den Grund finden Sie unter Einstellungen → Konnektoren.",
       "MCP_SIGN_IN_UNSUPPORTED": "Dieser Server akzeptiert keine Anmeldung im Browser. Möglicherweise wird ein Zugriffsschlüssel benötigt, oder ein Administrator muss ihn zuerst registrieren.",
+      "MCP_SIGN_IN_REDIRECT_URI_NOT_ALLOWED": "Der Autorisierungsserver erlaubt die Callback-Adresse dieses Servers nicht. Der Betreiber muss sie freigeben, oder eine vorregistrierte client_id ist erforderlich.",
       "MCP_SIGN_IN_UNREACHABLE": "Der Anmeldeserver ist nicht erreichbar. Bitte versuchen Sie es gleich noch einmal.",
       "MCP_SIGN_IN_FAILED": "Der Anmeldeserver hat die Anfrage nicht angenommen. Bitte versuchen Sie es gleich noch einmal.",
       "PACKAGE_INVALID": "Paketname oder Version konnte nicht gelesen werden.",
