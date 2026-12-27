@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.232.1](https://github.com/openmake/openmake_llm/compare/v1.232.0...v1.232.1) (2026-12-27)
+
+
+### 🐛 버그 수정
+
+* **chat:** MCP 로 페이지를 읽어 달라는 말을 설치 요청으로 읽지 않는다 ([dceacfb](https://github.com/openmake/openmake_llm/commit/dceacfb1380c01fa02253f57c778b92e2314c000))
+
 ## [1.232.0](https://github.com/openmake/openmake_llm/compare/v1.231.1...v1.232.0) (2026-12-26)
 
 
