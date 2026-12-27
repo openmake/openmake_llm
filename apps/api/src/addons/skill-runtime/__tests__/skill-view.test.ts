@@ -1,12 +1,13 @@
 /**
  * 스킬 목록이 남의 스킬에 대해 알려 주는 것 (2026-12-28).
  *  - GET /skills — 남이 공개한 스킬의 설치 정보(플러그인 이름·git 주소)가 그대로 나가던 것
+ *    같은 값이 개인 배정 목록(GET /skills/user-assigned · GET /user:<본인>/skills)으로도 나가던 것
  *  - GET /:agentId/skills — 에이전트에 배정된 스킬의 본문이 로그인한 누구에게나 나가던 것
  */
 import express, { type NextFunction, type Request, type Response } from 'express';
 import request from 'supertest';
 
-const manager = { searchSkills: jest.fn(), getSkillsForAgent: jest.fn(), listCommands: jest.fn() };
+const manager = { searchSkills: jest.fn(), getSkillsForAgent: jest.fn(), getUserSkills: jest.fn(), listCommands: jest.fn() };
 jest.mock('../skill-manager', () => ({ getSkillManager: () => manager }));
 jest.mock('../../../auth', () => ({
     ...jest.requireActual('../../../auth'),
@@ -33,6 +34,7 @@ const { manifestMeta: _m, sourceRepo: _r, sourcePath: _p, ...THEIRS } = ROWS[2];
 beforeEach(() => {
     manager.searchSkills.mockResolvedValue({ skills: ROWS, total: 3, limit: 20, offset: 0 });
     manager.getSkillsForAgent.mockResolvedValue(ROWS);
+    manager.getUserSkills.mockResolvedValue(ROWS);
     manager.listCommands.mockResolvedValue(new Map([['theirs', 'witness-theirs']]));
 });
 const get = async (path: string, user: string) => (await request(app).get(`/api/agents${path}`).set('x-user', user)).body.data;
@@ -51,7 +53,7 @@ it('에이전트의 스킬은 관리자가 아니면 이름과 설명만 준다'
     expect(await get('/software-engineer/skills', '3/user')).toEqual(ROWS.map(({ id, name, description }) => ({ id, name, description })));
     expect(await get('/software-engineer/skills', '1/admin')).toEqual(ROWS);
 });
-it('내 개인 배정은 전과 같이 본문까지 준다', async () => {
-    expect(await get('/user:3/skills', '3/user')).toEqual(ROWS);
-    expect(await get('/user:3/skills', '1/admin')).toEqual(ROWS);
+it.each(['/user:3/skills', '/skills/user-assigned'])('내 개인 배정(%s)은 본문까지 주되 남의 설치 정보는 뺀다', async (path) => {
+    expect(await get(path, '3/user')).toEqual([ROWS[0], ROWS[1], THEIRS]);
+    expect(await get(path, '1/admin')).toEqual(ROWS);
 });

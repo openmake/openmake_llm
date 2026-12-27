@@ -2,7 +2,7 @@
  * load_skill 핸들러 — 이름만 주면 본문, asset_paths 를 주면 그 스킬에 딸린 파일만. 못 찾으면 안내 + miss 기록.
  */
 const findMock = jest.fn();
-jest.mock('../skill-manager', () => ({ getSkillManager: () => ({ 
+jest.mock('../skill-manager', () => ({ getSkillManager: () => ({
     findSkillsByNames: async (names: string[], userId?: string) => (await findMock(names, userId)).map((s: object) => ({ calledAs: names, ...s })),
 }) }));
 const recordAutoSelectMock = jest.fn();
