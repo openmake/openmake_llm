@@ -53,6 +53,17 @@ describeOrSkip('이름이 같은 스킬 — 실제 조회', () => {
         expect(await body('witness', 'nobody')).toEqual(['본문 plug-open']);
     });
 
+    it('id 로 함께 찾은 스킬도 합계와 쪽수에 들고, 볼 수 없는 것은 id 를 알아도 나오지 않는다', async () => {
+        const orIds = (await pool.query(`SELECT id FROM agent_skills WHERE created_by = ANY($1)`, [[ME, OTHER]])).rows.map((r) => r.id as string);
+        expect(orIds).toHaveLength(4);
+        const find = (more: object) => manager.searchSkills({ userId: ME, search: '어디에도 없는 말', sortBy: 'name', limit: 2, ...more });
+        const [first, second] = [await find({ orIds }), await find({ orIds, offset: 2 })];
+        expect([first.total, first.skills.length, second.total, second.skills.length]).toEqual([3, 2, 3, 1]);
+        expect([...first.skills, ...second.skills].map((s) => s.content).sort()).toEqual(['본문 plug-a', '본문 plug-b', '본문 plug-open']);
+        expect((await find({ orIds, category: 'other' })).total).toBe(0);
+        expect((await find({})).total).toBe(0);
+    });
+
     it('채팅의 `/이름` 도 보이는 명령마다 그 스킬이 열리고, 비공개 스킬은 열리지 않는다', async () => {
         const mine = await manager.listCommands(ME);
         expect([...mine.values()].sort()).toEqual(['plug-a-witness', 'plug-b-witness', expect.stringMatching(/^witness-/)]);

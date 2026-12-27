@@ -47,7 +47,19 @@ it('관리자에게는 그대로 준다', async () => {
 });
 it('명령 이름을 못 구해도 목록은 준다', async () => {
     manager.listCommands.mockRejectedValue(new Error('x'));
-    expect((await get('/skills', '3/user')).skills).toEqual([ROWS[0], ROWS[1], THEIRS]);
+    expect((await get('/skills?search=wit', '3/user')).skills).toEqual([ROWS[0], ROWS[1], THEIRS]);
+});
+it.each([
+    ['witness-th', ['theirs']], ['WITNESS-theirs', ['theirs']], ['witness-theirs-x', []], ['theirs', []],
+    ['뷰-a'.normalize('NFD'), ['korean']],
+])('찾는 말 %s 가 앞부분인 명령의 스킬을 함께 찾는다', async (typed, ids) => {
+    manager.listCommands.mockResolvedValue(new Map([['theirs', 'witness-theirs'], ['korean', '뷰-a']]));
+    await get(`/skills?search=${encodeURIComponent(typed)}`, '3/user');
+    expect(manager.searchSkills).toHaveBeenLastCalledWith(expect.objectContaining({ search: typed.normalize('NFC'), orIds: ids }));
+});
+it('찾는 말이 없으면 명령으로 더 찾지 않는다', async () => {
+    await get('/skills', '3/user');
+    expect(manager.searchSkills).toHaveBeenLastCalledWith(expect.objectContaining({ search: undefined, orIds: undefined }));
 });
 it('에이전트의 스킬은 관리자가 아니면 이름과 설명만 준다', async () => {
     expect(await get('/software-engineer/skills', '3/user')).toEqual(ROWS.map(({ id, name, description }) => ({ id, name, description })));

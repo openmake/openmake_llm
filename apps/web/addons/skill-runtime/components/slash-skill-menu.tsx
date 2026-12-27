@@ -101,9 +101,10 @@ export function SlashSkillMenu({
                     )}
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="flex items-baseline gap-2">
-                      <span className="truncate text-sm font-medium text-fg">{skill.name}</span>
-                      <span className="shrink-0 font-mono text-[11px] text-muted">
+                    {/* 가른 명령은 길다 — 자리가 모자라면 다음 줄로. 끝의 id 가 스킬을 가르므로 줄이지 않고 다 보인다 */}
+                    <span className="flex flex-wrap items-baseline gap-x-2">
+                      <span className="max-w-full truncate text-sm font-medium text-fg">{skill.name}</span>
+                      <span className="min-w-0 break-all font-mono text-[11px] text-muted">
                         /{skillCommand(skill)}
                       </span>
                     </span>
