@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.232.4](https://github.com/openmake/openmake_llm/compare/v1.232.3...v1.232.4) (2026-12-27)
+
+
+### 🐛 버그 수정
+
+* **mcp:** 연결된 서버도 도구 호출이 로그인에서 막히면 로그인 버튼을 보인다 ([78947e2](https://github.com/openmake/openmake_llm/commit/78947e28b502a5ccb2a585ea51092afc28b46fec))
+
+
+### ♻️ 리팩터링
+
+* **mcp:** 로그인 차단 기록과 숨김 인자 제거를 external-client 밖으로 옮긴다 ([760cb71](https://github.com/openmake/openmake_llm/commit/760cb716864fed11f3410fd2c746b20118a2b5da))
+
 ## [1.232.3](https://github.com/openmake/openmake_llm/compare/v1.232.2...v1.232.3) (2026-12-27)
 
 
