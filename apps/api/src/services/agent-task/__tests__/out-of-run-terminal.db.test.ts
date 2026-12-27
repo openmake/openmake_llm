@@ -35,6 +35,7 @@ import { endTaskOutOfRun } from '../out-of-run-terminal';
 import { failureSignature } from '../schedule-outcome';
 
 const DB_DIR = path.resolve(__dirname, '../../../../../../db');
+/** 아무 일도 없어야 하는 경우용 — 뒤늦은 반영이 있으면 드러나게 잠깐 둔다 */
 const settle = () => new Promise((r) => setTimeout(r, 50));
 
 describeOrSkip('실행 밖 종료의 예약 결과 반영 (실제 Postgres)', () => {
@@ -92,6 +93,10 @@ describeOrSkip('실행 밖 종료의 예약 결과 반영 (실제 Postgres)', ()
     const scheduleRow = async (id: string) => (await pool.query(
         `SELECT consecutive_failures, last_failure_signature, retry_at, enabled FROM agent_task_schedules WHERE id = $1`, [id])).rows[0];
     const taskRow = async (id: string) => (await pool.query(`SELECT status, error, terminal_notify_pending FROM agent_tasks WHERE id = $1`, [id])).rows[0];
+    /** 종료 알림과 표식 정리는 뒤에서 돈다 — 고정 시간이 아니라 표식이 지워질 때까지 기다린다(최대 5초) */
+    const notified = async (taskId: string) => {
+        for (let i = 0; i < 250 && (await taskRow(taskId)).terminal_notify_pending; i++) await new Promise((r) => setTimeout(r, 20));
+    };
     const expireModelWait = (taskId: string) => endTaskOutOfRun(taskId, () => new AgentTaskRepository(pool).failParkedTask(taskId, {
         reason: AGENT_TASK_MODEL_WAIT_REASON, error: 'model_wait_expired',
     }));
@@ -103,7 +108,7 @@ describeOrSkip('실행 밖 종료의 예약 결과 반영 (실제 Postgres)', ()
     it('① 모델 대기 만료 — 연속 실패 +1·실패 서명, 재실행 없음, 알림 한 번, 표식을 지워 주기 점검이 다시 보내지 않는다', async () => {
         const { userId, taskId, scheduleId } = await seed({ status: 'paused', parkReason: AGENT_TASK_MODEL_WAIT_REASON, totalTokens: 0 });
         await expect(expireModelWait(taskId)).resolves.toBe(true);
-        await settle();
+        await notified(taskId);
         expect(await taskRow(taskId)).toMatchObject({ status: 'failed', error: 'model_wait_expired', terminal_notify_pending: false });
         expect(await scheduleRow(scheduleId!)).toMatchObject({ consecutive_failures: 2, last_failure_signature: failureSignature('model_wait_expired'), retry_at: null, enabled: true });
         expect(sendPush).toHaveBeenCalledTimes(1);
@@ -139,7 +144,7 @@ describeOrSkip('실행 밖 종료의 예약 결과 반영 (실제 Postgres)', ()
     it('⑤ 복구 상한(중단 분류) — 예약의 실패로 세지 않고 알린다, 표식 정리', async () => {
         const { userId, taskId, scheduleId } = await seed({ status: 'running', totalTokens: 900 });
         await expect(endTaskOutOfRun(taskId, () => new AgentTaskRunRepository(pool).failRecoveryLimit(taskId, 'running'))).resolves.toBe(true);
-        await settle();
+        await notified(taskId);
         expect(await taskRow(taskId)).toMatchObject({ status: 'failed', error: 'recovery_limit', terminal_notify_pending: false });
         expect(await scheduleRow(scheduleId!)).toMatchObject({ consecutive_failures: 1, last_failure_signature: null });
         expect(sendPush).toHaveBeenCalledTimes(1);
