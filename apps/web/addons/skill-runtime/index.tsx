@@ -10,7 +10,7 @@ import { SkillWorkspacePanel } from "./pages/skill-library-page";
 import type { SlashMenuViewProps, WebAddon } from "../types";
 import { SkillDrafts } from "./components/skill-drafts";
 import { SlashSkillMenu } from "./components/slash-skill-menu";
-import { fetchSkills, groupSkillsByCategory, skillSlug, type SkillSummary } from "./skills-api";
+import { fetchSkills, groupSkillsByCategory, skillCommand, type SkillSummary } from "./skills-api";
 
 function SlashView(p: SlashMenuViewProps) {
   return (
@@ -50,7 +50,7 @@ export const skillRuntimeAddon: WebAddon = {
     queryKey: "skills",
     fetch: fetchSkills,
     arrangeGrouped: (items) => groupSkillsByCategory(items as SkillSummary[]),
-    insertText: (item) => `/${skillSlug((item as SkillSummary).name)} `,
+    insertText: (item) => `/${skillCommand(item as SkillSummary)} `,
     viewAllHref: extensionWorkspacePath({ type: "skill" }),
     View: SlashView,
   },

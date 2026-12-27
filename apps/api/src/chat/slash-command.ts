@@ -24,6 +24,9 @@ const logger = createLogger('SlashCommand');
 /** 기능 플래그 (기본 ON — 사용자가 '/' 를 입력해야만 동작하므로 opt-in 성격) */
 const SLASH_COMMANDS_ENABLED = process.env.SLASH_COMMANDS_ENABLED !== 'false';
 
+/** 명령 이름의 최대 글자 수 — 넘는 글자는 인자로 읽힌다 */
+export const SLASH_COMMAND_MAX_CHARS = 64;
+
 /** 슬래시 명령 파싱 결과 */
 interface ParsedSlashCommand {
     slug: string;
@@ -40,7 +43,7 @@ interface SlashSkill {
 
 // 유니코드 문자 허용 (2026-07-04): 한글 등 비ASCII 스킬명의 slug 가 빈 문자열이 되어
 // 슬래시 호출이 불가능하던 결함 수정 — \p{L}\p{N} 로 전체 언어 문자 수용.
-const COMMAND_PATTERN = /^\/([\p{L}\p{N}][\p{L}\p{N}_-]{0,63})\s*([\s\S]*)$/iu;
+const COMMAND_PATTERN = new RegExp(`^/([\\p{L}\\p{N}][\\p{L}\\p{N}_-]{0,${SLASH_COMMAND_MAX_CHARS - 1}})\\s*([\\s\\S]*)$`, 'iu');
 
 /**
  * 메시지에서 선행 슬래시 명령을 파싱 (순수). 명령이 아니면 null.
@@ -57,11 +60,6 @@ function parseSlashCommand(message: string): ParsedSlashCommand | null {
 /** 스킬 이름 → slug (소문자, 문자/숫자 외 → '-'. 한글 등 유니코드 문자 보존) */
 export function slugify(name: string): string {
     return name.toLowerCase().trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
-}
-
-/** 명령 slug 가 스킬과 정확히 매칭되는지 */
-function matchesSlug(skillName: string, slug: string): boolean {
-    return slugify(skillName) === slug || skillName.toLowerCase() === slug;
 }
 
 /**
@@ -144,7 +142,7 @@ export function buildAugmentedMessage(skill: SlashSkill, rest: string): string {
 
 interface ApplySlashDeps {
     userId?: string;
-    /** slug 로 active 스킬을 찾는 함수 (없으면 기본 구현 — skill-manager) */
+    /** slug 로 active 스킬을 찾는 함수 (없으면 스킬 포트의 findSkillByCommand) */
     findSkillBySlug?: (slug: string, userId?: string) => Promise<SlashSkill | null>;
     onSkillApplied?: (skillName: string) => void;
     /** 강제 on/off (테스트용). 기본 SLASH_COMMANDS_ENABLED */
@@ -153,41 +151,6 @@ interface ApplySlashDeps {
 
 export function mergeActivatedSkillNames(...groups: string[][]): string[] {
     return [...new Set(groups.flatMap((names) => names.map((name) => name.trim()).filter(Boolean)))];
-}
-
-/** 기본 스킬 해석기 — active 스킬을 검색해 slug 정확 매칭.
- *  검색어는 slug 의 '-' 를 공백으로 복원 — 스킬 이름은 공백 구분이라 하이픈 그대로는
- *  ILIKE 검색이 매칭되지 않음 (다단어 스킬명 slash 호출이 불가능하던 결함, 2026-07-04).
- *  하이픈 이름(확장 스킬 등)은 공백 복원 검색이 name ILIKE 를 놓치므로 원 slug 로도 검색.
- *  userId 를 전달해야 본인 소유 비공개 스킬이 검색됨 — 미전달 시 public 전용이라
- *  확장 설치 스킬(전부 비공개)의 슬래시 호출이 불가능하던 결함 (2026-08-16). */
-async function defaultFindSkillBySlug(slug: string, userId?: string): Promise<SlashSkill | null> {
-    const runtime = getSkillRuntime();
-    for (const { search, limit } of buildSlugSearchAttempts(slug)) {
-        const candidates = await runtime.searchActiveSkills({ search, limit, ...(userId ? { userId } : {}) });
-        const matched = candidates.find((s) => matchesSlug(s.name, slug));
-        if (matched) return { id: matched.id, name: matched.name, content: matched.content };
-    }
-    return null;
-}
-
-/**
- * slug → DB 검색어 후보들 (순서대로 시도, 첫 매치에서 종료).
- *
- * `searchSkills` 는 검색어를 **문자열 그대로** ILIKE 하므로, 이름에 슬러그화 과정에서
- * 사라지는 문자(`&`·`:`·`(` 등)가 있으면 공백 복원도 원 slug 도 매칭되지 않는다
- * — 예: "Nginx Log Error Analysis **&** Reporting" ↔ "nginx log error analysis reporting"
- * (2026-08-24 실측: 슬래시 호출이 조용히 무시되고 일반 에이전트가 답했다).
- * 마지막 폴백으로 **첫 토큰만** 넓게 검색한 뒤 `matchesSlug` 로 정확 필터한다
- * (필터가 정확 일치라 후보를 넓혀도 오탐이 없다).
- */
-function buildSlugSearchAttempts(slug: string): Array<{ search: string; limit: number }> {
-    const spaced = slug.replace(/-/g, ' ');
-    const attempts: Array<{ search: string; limit: number }> = [{ search: spaced, limit: 10 }];
-    if (slug !== spaced) attempts.push({ search: slug, limit: 10 });
-    const firstToken = slug.split('-')[0];
-    if (firstToken && firstToken !== slug) attempts.push({ search: firstToken, limit: 50 });
-    return attempts;
 }
 
 /**
@@ -204,7 +167,7 @@ export async function applySlashCommand(message: string, deps: ApplySlashDeps = 
     if (!parsed) return message;
 
     try {
-        const find = deps.findSkillBySlug ?? defaultFindSkillBySlug;
+        const find = deps.findSkillBySlug ?? ((slug: string, userId?: string) => getSkillRuntime().findSkillByCommand(slug, userId));
         const skill = await find(parsed.slug, deps.userId);
         if (!skill) return message; // 미매칭 — 원문 유지(일반 텍스트로 취급)
         logger.info(`슬래시 명령 적용: /${parsed.slug} → 스킬 "${skill.name}"`);

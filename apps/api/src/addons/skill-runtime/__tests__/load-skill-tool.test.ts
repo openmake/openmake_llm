@@ -2,10 +2,13 @@
  * load_skill 핸들러 — 이름만 주면 본문, asset_paths 를 주면 그 스킬에 딸린 파일만. 못 찾으면 안내 + miss 기록.
  */
 const findMock = jest.fn();
-jest.mock('../skill-manager', () => ({ getSkillManager: () => ({ findSkillsByNames: (...a: unknown[]) => findMock(...a) }) }));
+jest.mock('../skill-manager', () => ({ getSkillManager: () => ({ 
+    findSkillsByNames: async (names: string[], userId?: string) => (await findMock(names, userId)).map((s: object) => ({ calledAs: names, ...s })),
+}) }));
 const recordAutoSelectMock = jest.fn();
 const recordUsageMock = jest.fn();
 jest.mock('../skill-usage-log', () => ({
+    autoSelectFlags: () => ({ topK: 3 }),
     recordSkillUsage: (...a: unknown[]) => recordUsageMock(...a),
     recordAutoSelect: (...a: unknown[]) => recordAutoSelectMock(...a),
 }));
@@ -103,6 +106,37 @@ describe('load_skill — 본문', () => {
         const r = await loadSkillTool.handler({ skill_names: ['a'] }, ctx);
         expect(r.isError).toBe(true);
         expect((r.content[0] as { text: string }).text).toContain('db down');
+    });
+});
+
+describe('load_skill — 일부만 있을 때', () => {
+    const A = { id: 'a', name: '보고서', content: 'A 지침', calledAs: ['보고서'] };
+    it('연 스킬과 함께 없는 이름을 말한다', async () => {
+        findMock.mockResolvedValue([A]);
+        const out = await call({ skill_names: ['보고서', '없는 것', '이것도'] });
+        expect(out).toContain('A 지침');
+        expect(out).toContain('찾지 못한 스킬: 없는 것, 이것도');
+        expect(out).not.toContain('아직 찾아보지 않은');
+    });
+    it('딸린 파일을 부를 때도 말한다', async () => {
+        findMock.mockResolvedValue([{ ...BIG, calledAs: ['brainstorming'] }]);
+        const out = await call({ skill_names: ['brainstorming', '없는 것'], asset_paths: ['scripts/start.sh'] });
+        expect(out).toContain('echo hi');
+        expect(out).toContain('찾지 못한 스킬: 없는 것');
+    });
+    it('한 번에 여는 수를 넘은 이름은 없다고 하지 않고, 찾아보지 않았다고 한다', async () => {
+        findMock.mockResolvedValue([A]);
+        const out = await call({ skill_names: ['보고서', 'b', 'c', 'd'] });
+        expect(out).toContain('찾지 못한 스킬: b, c\n');
+        expect(out).toContain('한 번에 3개까지 엽니다 — 아직 찾아보지 않은 스킬: d');
+        findMock.mockResolvedValue([]);
+        expect(await call({ skill_names: ['a', 'b', 'c', 'd'] })).toBe('요청한 스킬을 찾지 못했습니다: a, b, c\n\n한 번에 3개까지 엽니다 — 아직 찾아보지 않은 스킬: d');
+    });
+    it('모두 찾았으면 아무 말도 더하지 않고, 긴 이름이 섞여도 결과는 상한 안이다', async () => {
+        findMock.mockResolvedValue([{ ...A, calledAs: ['보고서', ' 보고서'] }]);
+        expect(await call({ skill_names: ['보고서', ' 보고서', ''] })).not.toContain('찾지 못한');
+        findMock.mockResolvedValue([{ ...BIG, content: 'x'.repeat(INSTRUCTION_MAX_CHARS * 2), calledAs: ['brainstorming'] }]);
+        expect((await call({ skill_names: ['brainstorming', 'y'.repeat(INSTRUCTION_MAX_CHARS)] })).length).toBeLessThanOrEqual(INSTRUCTION_MAX_CHARS);
     });
 });
 

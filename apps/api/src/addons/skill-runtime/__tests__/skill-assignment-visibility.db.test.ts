@@ -10,7 +10,7 @@ import { skillComponentStore } from '../data/skill-component-store';
 import { SkillRepository } from '../data/skill-repository';
 import { SkillManager } from '../skill-manager';
 
-jest.mock('../skill-usage-log', () => ({ recordSkillUsage: jest.fn(), recordAutoSelect: jest.fn() }));
+jest.mock('../skill-usage-log', () => ({ ...jest.requireActual('../skill-usage-log'), recordSkillUsage: jest.fn(), recordAutoSelect: jest.fn() }));
 let mockPool: Pool;
 jest.mock('../../../data/models/unified-database', () => ({ getPool: () => mockPool, getUnifiedDatabase: () => ({ getPool: () => mockPool }) }));
 let mockManager: SkillManager;

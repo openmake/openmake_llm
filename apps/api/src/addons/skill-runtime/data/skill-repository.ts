@@ -202,6 +202,17 @@ export class SkillRepository extends BaseRepository {
         return rowToSkill(result.rows[0]);
     }
 
+    /** 이 사용자가 볼 수 있는 active 스킬 전부의 이름 — 이름이 겹치는지 가리는 데 쓰는 것만 읽는다(본문·설치 정보는 비어 있다) */
+    async listVisibleNames(userId?: string): Promise<AgentSkill[]> {
+        const result = await this.query(
+            `SELECT id, name, is_public, created_by, status, jsonb_build_object('extensionName', manifest_meta->'extensionName') AS manifest_meta
+             FROM agent_skills
+             WHERE status = 'active' AND (created_by = $1 OR is_public = TRUE)`,
+            [userId ?? null]
+        );
+        return result.rows.map((row) => rowToSkill(row));
+    }
+
     async searchSkills(options: SkillSearchOptions): Promise<SkillSearchResult> {
         const conditions: string[] = [];
         const params: QueryParam[] = [];
