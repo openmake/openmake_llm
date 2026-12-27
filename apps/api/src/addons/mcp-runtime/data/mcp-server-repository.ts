@@ -30,6 +30,8 @@ export interface MCPServerRow {
      * disconnected 로 보인다. `SELECT *` 로 이미 실려 오던 값의 타입 노출.
      */
     user_id?: string | null;
+    /** 원래 선언(serverKey·extensionName) — 도구 이름 별칭 해석용. SELECT * 로 실려 온다 */
+    manifest_meta?: { serverKey?: unknown; extensionName?: unknown } | null;
 }
 
 export class McpServerRepository extends BaseRepository {

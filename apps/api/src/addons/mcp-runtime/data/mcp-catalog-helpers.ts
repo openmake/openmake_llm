@@ -27,6 +27,10 @@ export interface UserMcpServerRow {
     sandbox_bridge_allowed?: boolean | null;
     /** 이 서버를 설치한 확장(user_extensions.id) — 단독 설치면 null (093 마이그레이션) */
     extension_id?: string | null;
+    /** manifest_meta.serverKey — 도구 이름 별칭 해석용 */
+    server_key?: string | null;
+    /** manifest_meta.extensionName — 도구 이름 별칭 해석용 */
+    extension_name?: string | null;
 }
 
 const MAX_CATALOG_ARG_VALUE_LENGTH = 512;

@@ -50,6 +50,10 @@ export interface ServerSpawnConfig {
     sandbox_bridge_allowed?: boolean;
     /** 채팅 자동 노출 도구 화이트리스트 — 카탈로그 템플릿(tool_allowlist)에서 spawn 시 복사 */
     tool_allowlist?: string[];
+    /** 확장 매니페스트가 선언한 서버 키(manifest_meta.serverKey) — 도구 이름 별칭 해석용 */
+    alias_server_key?: string;
+    /** 이 서버를 설치한 확장 이름(manifest_meta.extensionName) — 도구 이름 별칭 해석용 */
+    alias_extension_name?: string;
 }
 
 type ClientFactory = (config: ServerSpawnConfig) => ExternalMCPClient;
@@ -415,6 +419,8 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
             sandbox_network: (() => { const n = (server as ServerWithLifecycle).sandbox_network; return n === 'none' || n === 'host' ? n : 'full'; })(),
             sandbox_bridge_allowed: server.sandbox_bridge_allowed === true,
             tool_allowlist: toolAllowlist,
+            alias_server_key: server.server_key ?? undefined,
+            alias_extension_name: server.extension_name ?? undefined,
         };
 
         if (run.stopped) throw stopped();

@@ -81,6 +81,8 @@ export function toUserPoolClientConfig(config: ServerSpawnConfig): ConstructorPa
         sandbox_bridge_allowed: config.sandbox_bridge_allowed === true,
         tool_allowlist: config.tool_allowlist,
         user_id: config.user_id,
+        alias_server_key: config.alias_server_key,
+        alias_extension_name: config.alias_extension_name,
     };
 }
 
