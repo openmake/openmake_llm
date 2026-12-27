@@ -36,6 +36,8 @@ const INSTALL_COMPONENT = String.raw`(?:확장\s*프로그램|확장|플러그�
 export const INSTALL_TOOL_USE_PATTERNS: readonly RegExp[] = [
     // 구성요소 + (으)로/에서 — 뒤에 등록·추가·연결 요청이 바로 오면 설치다
     new RegExp(`${INSTALL_COMPONENT}\\s*(?:으로|로|에서)(?!\\s*(?:등록|추가|연결|연동)\\s*(?:해|하자|부탁))`, 'i'),
+    // 구성요소(을/를) 써서·통해·이용해·활용해 … 가져와 — 추가·등록·연결을 함께 말하면 설치일 수 있어 보지 않는다
+    new RegExp(`^(?![\\s\\S]*(?:추가|등록|연결|연동))[\\s\\S]*${INSTALL_COMPONENT}\\s*(?:을|를)?\\s*(?:써서|통해|이용해|활용해)`, 'i'),
     // 구성요소에 연결해서 … — 이미 있는 것에 붙어 읽는 모양
     new RegExp(`${INSTALL_COMPONENT}\\s*에\\s*연결(?:해서|하고|한\\s*뒤|한\\s*후)`, 'i'),
     // using/with/use/via + 구성요소, 用 + 구성요소, 구성요소 + で
@@ -57,7 +59,7 @@ export const INSTALL_TARGET_PATTERNS: readonly RegExp[] = [
     // 구성요소 … 추가·등록·연결해줘 — 사이에 읽기·이동 동사가 끼면 설치 대상이 아니다
     new RegExp(`${INSTALL_COMPONENT}\\s*(?:을|를|으로|로)?(?:(?!(?:해서|하고|열어|접속|가져와|읽어))[\\s\\S]){0,20}?(?:추가|등록|연결|연동)해(?:줘|주세요|주고|주십시오|줄래)`, 'i'),
     // 문장 앞·please·and 뒤의 add/import/connect + 구성요소
-    new RegExp(`(?:^|\\bplease\\s+|\\band\\s+|,\\s*)(?:add|import|connect)\\s+(?:the\\s+|this\\s+|a\\s+|an\\s+|my\\s+)?(?:[\\w-]+\\s+){0,2}?${INSTALL_COMPONENT}`, 'i'),
+    new RegExp(`(?:^|\\bplease\\s+|\\band\\s+|,\\s*|\\b(?:can|could|would)\\s+you\\s+)(?:add|import|connect)\\s+(?:the\\s+|this\\s+|a\\s+|an\\s+|my\\s+)?(?:[\\w-]+\\s+){0,2}?${INSTALL_COMPONENT}`, 'i'),
     // 添加 … 插件, 構成要素を追加
     new RegExp(`添加[^，。]{0,12}?${INSTALL_COMPONENT}`, 'i'),
     new RegExp(`${INSTALL_COMPONENT}\\s*を\\s*(?:追加|登録|接続)`, 'i'),
