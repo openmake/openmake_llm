@@ -95,7 +95,7 @@ function DocRow({ spaceId, doc, canEdit, blockedBy }: { spaceId: string; doc: Kn
               onClick={() => void retry()}
               disabled={busy !== null}
               {...blockedProps(blockedBy)}
-              className="grid h-7 w-7 place-items-center rounded text-muted transition hover:bg-surface-3 hover:text-accent disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50"
+              className="grid h-7 w-7 place-items-center rounded text-muted transition hover:bg-surface-3 hover:text-accent aria-disabled:opacity-50"
             >
               {busy === "retry" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
             </RetryButton>

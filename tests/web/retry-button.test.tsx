@@ -14,6 +14,9 @@ import { RetryButton } from '../../apps/web/components/ui/retry-button';
 const button = (v: View, id = 'b') => v.window.document.querySelector<HTMLButtonElement>(`#${id}`)!;
 const press = (el: HTMLElement) => act(async () => { el.focus(); el.click(); });
 const classes = (el: Element) => el.className.split(' ');
+/** 화면 파일 모두 */
+const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+  e.isDirectory() ? (/^(?:node_modules|\.next)$/.test(e.name) ? [] : files(join(dir, e.name))) : e.name.endsWith('.tsx') ? [join(dir, e.name)] : []);
 
 test('꺼진 공용 단추 — 가리킬 수 있고(cursor 가 보인다) 가리킬 때의 색은 없다. 켜지면 돌아온다', async () => {
   const at = (off: object) => <Button id="b" variant="outline" className="text-danger hover:bg-danger-soft" {...off}>글</Button>;
@@ -114,10 +117,25 @@ test('다시 읽는 동안 꺼져도 초점이 단추에 남고, 그사이 눌�
   }
 });
 
+test('모양을 직접 입힌 단추도 꺼지면 공용 단추처럼 가리킬 수 있고 가리킬 때의 색은 없다', async () => {
+  const at = (off: object) => <div><RetryButton plain id="b" className="text-muted hover:text-accent aria-disabled:opacity-50" {...off}>다시 시도</RetryButton></div>;
+  const v = await mount(at({}));
+  try {
+    assert.ok(classes(button(v)).includes('hover:text-accent'));
+    for (const off of [{ disabled: true }, { 'aria-disabled': true }]) {
+      await v.rerender(at(off));
+      assert.deepEqual(classes(button(v)), ['text-muted', 'aria-disabled:opacity-50'], JSON.stringify(off));
+    }
+  } finally { await v.cleanup(); }
+});
+
+test('꺼진 단추를 가리킬 수 없게 하는 화면이 없다 — 가리킬 수 없으면 꺼진 커서가 보이지 않는다', () => {
+  const web = resolve(process.cwd(), 'apps/web');
+  assert.deepEqual(files(web).filter((f) => /(?:^|[\s"'`])(?:aria-)?disabled:pointer-events-none/.test(readFileSync(f, 'utf8'))).map((f) => f.slice(web.length + 1)), []);
+});
+
 test('화면의 "다시 시도" 는 모두 이 단추를 쓴다', () => {
   const web = resolve(process.cwd(), 'apps/web');
-  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? (/^(?:node_modules|\.next)$/.test(e.name) ? [] : files(join(dir, e.name))) : e.name.endsWith('.tsx') ? [join(dir, e.name)] : []);
   const plainRetry = /<(?:button|Button)\b(?:(?!<\/(?:button|Button)>)[\s\S])*?\{\w+\("(?:[\w.]+\.)?retry(?:Title)?"\)\}\s*<\/(?:button|Button)>/;
   assert.ok(plainRetry.test('<Button size="sm" onClick={() => void load()}>{t("retry")}</Button>'));
   assert.deepEqual(files(web).filter((f) => plainRetry.test(readFileSync(f, 'utf8'))), []);

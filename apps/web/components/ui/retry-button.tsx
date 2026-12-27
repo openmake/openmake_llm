@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, type ButtonHTMLAttributes, type ComponentProps, type MouseEvent } from "react";
-import { Button } from "./primitives";
+import { Button, withoutPointerLook } from "./primitives";
 
 /** 사라진 단추 대신 초점을 받을 수 있는 자리 — 표·문단 안의 요소는 이름 없이 읽혀 뺀다 */
 const PLACE = 'div, section, main, [role="dialog"]';
@@ -45,5 +45,5 @@ export function RetryButton({ plain, disabled, variant, size, onClick, ...props 
       onClick?.(e);
     },
   };
-  return plain ? <button {...props} {...shared} /> : <Button variant={variant} size={size} {...props} {...shared} />;
+  return plain ? <button {...props} {...shared} className={off && props.className ? withoutPointerLook(props.className) : props.className} /> : <Button variant={variant} size={size} {...props} {...shared} />;
 }
