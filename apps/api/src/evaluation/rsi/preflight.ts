@@ -190,13 +190,16 @@ async function checkRunningModel(c: PreflightContext, p: PreflightProbes): Promi
     return other ? warn(`${c.running.id}.${other}`) : ok(c.running.id);
 }
 
-/** 서버는 관리자 화면에 저장된 값을 .env 보다 먼저 쓰고, 평가는 .env 만 읽는다. 일부러 다른 서버로 재기도 하므로 막지 않는다 */
+/**
+ * 서버는 관리자 화면에 저장된 값을 .env 보다 먼저 쓰고, 평가는 .env 만 읽는다. 탐색은 일부러 다른 서버로 재기도 하므로 알리기만 하고(범위 holdout),
+ * 되돌릴 수 없는 봉인은 막는다 — 운영과 다른 서버로 연 봉인은 다시 열 수 없다. 견주지 못한 것도 같다고 하지 않는다.
+ */
 function checkModelServer({ differs, unreadable }: ModelServerGap): Verdict {
     const problems = [
-        ...(differs.length ? [`관리자 화면에 저장된 값이 이 폴더의 것과 다르다: ${differs.join(', ')} — 서버는 저장된 값을 쓰고 평가는 .env 만 읽어, 운영과 다른 모델 서버를 잴 수 있다. 저장된 값을 .env 에 옮긴다`] : []),
+        ...(differs.length ? [`관리자 화면에 저장된 값이 이 폴더의 것과 다르다: ${differs.join(', ')} — 서버는 저장된 값을 쓰고 평가는 .env 만 읽어, 운영과 다른 모델 서버를 잴 수 있다. 저장된 값을 .env 에 옮긴다(탐색 뒤에 바꾸면 탐색부터 다시 잰다)`] : []),
         ...(unreadable.length ? [`저장된 값을 풀지 못해 견주지 못했다: ${unreadable.join(', ')} — TOKEN_ENCRYPTION_KEY 를 서버와 같게 준다`] : []),
     ];
-    return problems.length ? warn(problems.join(' · ')) : ok('관리자 화면에 저장된 값이 없거나 이 폴더의 것과 같다(서버의 .env 와는 견주지 않는다)');
+    return problems.length ? block(problems.join(' · ')) : ok('관리자 화면에 저장된 값이 없거나 이 폴더의 것과 같다(서버의 .env 와는 견주지 않는다)');
 }
 
 function checkSealedCases(stages: readonly StageCost[], drifted: readonly string[]): Verdict {
@@ -252,7 +255,7 @@ export async function runPreflight(context: PreflightContext, probes: PreflightP
     await check('DB 연결', 'run', async () => ((await probes.sessionLocksHold()) ? ok('한 연결에서 잡은 잠금이 다른 연결을 막는다')
         : block('한 연결에서 잡은 잠금이 지켜지지 않는다 — DATABASE_URL 이 트랜잭션 방식의 풀러를 가리킨다. 두 번째 평가가 돌고 있는 평가의 작업과 컨테이너를 지울 수 있다. DB 에 바로 붙는 주소를 준다')));
     await check('실행 모델', 'run', () => checkRunningModel(context, probes));
-    await check('모델 서버 설정', 'evaluate', async () => checkModelServer(await probes.modelServerGap()));
+    await check('모델 서버 설정', 'holdout', async () => checkModelServer(await probes.modelServerGap()));
     if (usesAgentModel(candidate)) {
         await check('실행 계정', 'run', async () => ((await probes.accountExists()) ? ok('있다') : block(`에이전트를 돌릴 계정이 DB 에 없다 — ${EVAL_ACCOUNT_GUIDE}`)));
         // 코드 에이전트의 프롬프트에는 기억도 지난 작업도 실리지 않는다

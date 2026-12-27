@@ -87,15 +87,17 @@ test('RSI 의 것이 아닌 마이그레이션이 남았으면 막지 않고, �
     expect(report.items.find((i) => i.name === 'DB·마이그레이션')).toMatchObject({ status: 'warn', detail: expect.stringMatching(/다른 것 4개.*260_a\.sql, 261_b\.sql, 262_c\.sql\).*서버와 같은 판/) });
 });
 
-test('관리자 화면에 저장된 모델 서버 설정이 다르면 알리되 막지 않는다', async () => {
+test('관리자 화면에 저장된 모델 서버 설정이 다르거나 견주지 못하면 봉인만 막고, 탐색에는 알리기만 한다', async () => {
     const seen = async (gap: { differs?: string[]; unreadable?: string[] }) => {
         const report = await runPreflight(context(), world().probes({ modelServerGap: async () => ({ differs: [], unreadable: [], ...gap }) }));
-        expect(names(report, 'pilot')).toEqual([]);
-        return report.items.find((i) => i.name === '모델 서버 설정');
+        for (const stage of ['smoke', 'pilot'] as const) expect(names(report, stage)).toEqual([]);
+        const item = report.items.find((i) => i.name === '모델 서버 설정');
+        for (const stage of ['preflight', 'holdout', 'reevaluate'] as const) expect(names(report, stage)).toEqual(item?.status === 'block' ? ['모델 서버 설정'] : []);
+        return item;
     };
     expect(await seen({})).toMatchObject({ status: 'ok' });
-    expect(await seen({ differs: ['LLM_BASE_URL', 'LLM_API_KEY'] })).toMatchObject({ status: 'warn', detail: expect.stringMatching(/다르다: LLM_BASE_URL, LLM_API_KEY .*\.env 에 옮긴다/) });
-    expect(await seen({ unreadable: ['LLM_API_KEY'] })).toMatchObject({ status: 'warn', detail: expect.stringMatching(/견주지 못했다: LLM_API_KEY .*TOKEN_ENCRYPTION_KEY/) });
+    expect(await seen({ differs: ['LLM_BASE_URL', 'LLM_API_KEY'] })).toMatchObject({ status: 'block', detail: expect.stringMatching(/다르다: LLM_BASE_URL, LLM_API_KEY .*\.env 에 옮긴다/) });
+    expect(await seen({ unreadable: ['LLM_API_KEY'] })).toMatchObject({ status: 'block', detail: expect.stringMatching(/견주지 못했다: LLM_API_KEY .*TOKEN_ENCRYPTION_KEY/) });
 });
 
 test('실행 계정이 없으면 만드는 길을 가리킨다', async () => {

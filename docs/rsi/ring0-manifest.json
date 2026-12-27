@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "480e8f3eabb24ff8b59301e89e45d40d9c848eccc88e55534280e4f5f8ffe578",
+  "ring0Hash": "1d7930f9778ef620d9b26cc63a81d807becd9264e73059ad24d0fff88fd80d9b",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -389,7 +389,7 @@
     },
     "apps/api/src/evaluation/rsi/preflight.ts": {
       "role": "grader",
-      "sha256": "114d381220bf650d97185a478004ba3302428525cf61000f427159ca4580b9e0"
+      "sha256": "1aa5be699c89c41d2d7dbeee2ff1a223eeaaa200b8fc70a6e6d57c0e377e5802"
     },
     "apps/api/src/evaluation/rsi/preregistration.ts": {
       "role": "grader",
@@ -550,7 +550,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "670abac5404bb51b93538b0f17e74bc3dd3caddded76529abe2f7660243d9326"
+      "sha256": "d578e6d1a4c26b3011549c33ac9604680fde252360fbf825a9e02a096cd5341a"
     }
   },
   "history": [
@@ -943,6 +943,11 @@
       "date": "2026-12-26",
       "reason": "신호 수집을 끄면 답변 반응의 학습 기록(agent_feedback)과 처리 정보도 지우고, 보존 정리가 기간이 지난 학습 기록을 지운다 — 승격 판정은 바뀌지 않는다",
       "ring0Hash": "480e8f3eabb24ff8b59301e89e45d40d9c848eccc88e55534280e4f5f8ffe578"
+    },
+    {
+      "date": "2026-12-27",
+      "reason": "관리자 화면에 저장된 모델 서버 설정이 평가의 것과 다르거나 견줄 수 없으면 봉인·재평가를 열기 전에 막는다(탐색은 전처럼 알리기만). 게이트의 규칙과 수치는 그대로",
+      "ring0Hash": "1d7930f9778ef620d9b26cc63a81d807becd9264e73059ad24d0fff88fd80d9b"
     }
   ]
 }
