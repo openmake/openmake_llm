@@ -135,6 +135,15 @@ describe('다른 요청이 섞였거나 대상이 둘 이상이면 모델이 이
         `${PW} 를 MCP 서버로 우리 팀에 추가해줘`,
         `검증용으로 ${PW} MCP 서버 추가해줘`,
         `帮我添加 ${PW} 这个插件,我想用插件截图`,
+        // 도구로 쓰려는 목적을 먼저 말하고 설치를 부탁하면 숨기지 않는다
+        `MCP 써서 화면을 캡처하고 싶은데 ${PW} 연결해줘`,
+        `플러그인을 통해 테스트하려고 해요. ${PW} 등록해 주세요`,
+        `MCP 활용해서 자동화할 거야! ${PW} 추가 부탁해`,
+        `이 확장을 통해서 스크린샷을 찍고 싶어. ${PW} 연결해줘`,
+        `MCP 이용해 브라우저를 다루고 싶은데 ${PW} 가져와서 추가해줘`,
+        `Can you add the MCP server ${PW}? I will use the MCP tomorrow`,
+        // 추가를 함께 말한 읽기 요청은 도구만 보인다(자동 실행 아님)
+        'MCP를 이용해서 https://example.com 내용을 가져와서 표에 추가해줘',
     ])('도구만 보인다: %s', (message) => {
         expect(detectInstallIntent(message)).toEqual({ expose: true, calls: [], only: false });
     });
@@ -214,6 +223,10 @@ describe('설치 요청이 아니다', () => {
         'Using the playwright MCP, connect to https://example.com and get the title',
         'Use the MCP to import https://example.com',
         'MCP サーバーで https://example.com を開いてタイトルを追加して',
+        // 써서·통해·이용해 도구로 읽는 요청 — 추가·등록·연결을 말하지 않으면 설치가 아니다
+        'MCP 써서 https://example.com 가져와줘',
+        'playwright MCP 서버를 통해 https://example.com 에 접속하고 제목을 가져와줘',
+        `MCP 이용해 ${PW} 리드미 가져와줘`,
     ])('%s', (message) => {
         expect(detectInstallIntent(message)).toEqual({ expose: false, calls: [], only: false });
     });
