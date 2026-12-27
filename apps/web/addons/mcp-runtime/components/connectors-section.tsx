@@ -63,7 +63,7 @@ interface McpServer {
   isGlobal: boolean;
   /** OAuth 토큰 보유 — 로그아웃 버튼 노출 기준 */
   oauthConnected: boolean;
-  /** 연결 실패 원인 코드 — 없으면 실패한 적이 없거나 현재 연결됨 */
+  /** 연결 실패 원인 코드. 연결된 서버는 도구 호출이 로그인에서 막힌 사유 — 없으면 문제없음 */
   errorCode: string | null;
   /** 원인 원문 (코드만으로 부족한 진단용 — tooltip) */
   errorDetail: string | null;
@@ -100,6 +100,8 @@ interface ApiMcpServer {
   oauthConnected?: boolean;
   /** 원인 코드(`auth_required` 등) — i18n 문구로 바꿔 보여준다 */
   connectionErrorCode?: string | null;
+  /** 연결은 됐지만 도구 호출이 로그인에서 막힌 사유 — connectionErrorCode 와 같은 값 */
+  signInCode?: string | null;
   /** 백엔드가 마스킹해서 내려주는 env — 암호화된 값은 "***" 로 치환돼 있다(원문 미노출). */
   env?: Record<string, string> | null;
   /** 소유자 id — global 카탈로그 서버는 null. 삭제 권한 판정에 쓴다. */
@@ -147,6 +149,9 @@ function relativeTime(iso: string | null | undefined, t: Translator): string {
   return t("daysAgo", { count: Math.floor(diffSec / 86400) });
 }
 
+/** [로그인] 을 함께 보이는 원인 — 콜백 주소 거절은 상대가 허용한 뒤 다시 눌러 볼 수 있어야 한다 */
+const SIGN_IN_CODES: ReadonlySet<string> = new Set(["auth_required", "redirect_uri_not_allowed"]);
+
 function mapServer(s: ApiMcpServer, t: Translator): McpServer {
   return {
     id: s.id,
@@ -162,7 +167,7 @@ function mapServer(s: ApiMcpServer, t: Translator): McpServer {
     autoSpawn: s.auto_spawn === true,
     isGlobal: s.visibility === "global",
     oauthConnected: s.oauthConnected === true,
-    errorCode: s.connectionStatus === "connected" ? null : (s.connectionErrorCode ?? null),
+    errorCode: (s.connectionStatus === "connected" ? s.signInCode : s.connectionErrorCode) ?? null,
     errorDetail: s.connectionStatus === "connected" ? null : (s.connectionError ?? null),
     lastChecked: relativeTime(s.lastPing, t),
     envKeys: Object.keys(s.env ?? {}),
@@ -796,7 +801,7 @@ export function ConnectorsSection({
                                 <span className="mt-0.5 block max-w-md whitespace-normal break-all font-mono text-[11px] text-muted">{s.errorDetail}</span>
                               )}
                             </span>
-                            {s.errorCode === "auth_required" && (
+                            {SIGN_IN_CODES.has(s.errorCode) && (
                               <button
                                 type="button"
                                 disabled={isActing}
