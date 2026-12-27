@@ -1,6 +1,7 @@
 /**
  * 부르는 이름은 보이는 스킬 전체에서 하나뿐이고, 없는 이름이 다른 스킬을 열지 않는다 (2026-12-28 스테이징 검토).
  */
+import { slugify } from '../../../chat/slash-command';
 import { findByCallName, skillCallNames } from '../skill-call-names';
 import type { AgentSkill } from '../data/skill-repository';
 
@@ -9,7 +10,7 @@ const skill = (id: string, name: string, extensionName?: string, over: Partial<A
     createdAt: new Date(0), updatedAt: new Date(0), ...(extensionName ? { manifestMeta: { extensionName } } : {}), ...over,
 });
 const theirs = { createdBy: 'other', isPublic: true };
-const ids = (skills: AgentSkill[], ...wanted: string[]): string[] => findByCallName(skills, wanted, 'me').map((s) => s.id);
+const ids = (skills: AgentSkill[], ...wanted: string[]): string[] => findByCallName(skills, wanted, slugify, 'me').map((s) => s.id);
 /** 카탈로그에 보이는 이름 */
 const shown = (skills: AgentSkill[]): Map<string, string> => {
     const names = skillCallNames(skills, 'me');
@@ -97,9 +98,9 @@ describe('요청한 이름마다 따로 정한다', () => {
     it('가른 이름과 가르지 않은 이름을 함께 불러도 한 이름이 하나만 연다 — 다른 후보는 알린다', () => {
         const two = [skill('a', 'witness', 'p'), skill('b', 'witness', 'q')];
         for (const wanted of [['p:witness', 'witness'], ['witness', 'p:witness'], ['witness', 'witness']]) {
-            const found = findByCallName(two, wanted, 'me');
+            const found = findByCallName(two, wanted, slugify, 'me');
             expect(found.map((s) => [s.id, s.sameName])).toEqual([['a', ['q:witness']]]);
         }
-        expect(findByCallName(two, ['p:witness', 'p:witness'], 'me')[0].sameName).toBeUndefined();
+        expect(findByCallName(two, ['p:witness', 'p:witness'], slugify, 'me')[0].sameName).toBeUndefined();
     });
 });

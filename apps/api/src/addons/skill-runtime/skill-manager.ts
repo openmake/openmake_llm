@@ -33,6 +33,8 @@ import type {
     DraftListOptions,
     DraftListResult,
 } from './data/skill-repository';
+import { assignmentVisibleSql } from './data/skill-authz';
+import { slugify } from '../../chat/slash-command';
 import { findByCallName, skillCallNames, type FoundSkill } from './skill-call-names';
 import { recordSkillUsage } from './skill-usage-log';
 import { filterByAddonEntitlement } from './skill-entitlement-filter';
@@ -326,7 +328,7 @@ export class SkillManager {
     async findSkillsByNames(names: readonly string[], userId?: string, topK: number = SKILL_AUTO_SELECT_TOP_K): Promise<FoundSkill[]> {
         if (names.length === 0) return [];
         const { skills } = await this.searchCallable(userId);
-        return findByCallName(skills, names.slice(0, Math.max(1, topK)), userId);
+        return findByCallName(skills, names.slice(0, Math.max(1, topK)), slugify, userId);
     }
 
     /**
@@ -414,6 +416,7 @@ export class SkillManager {
                 INNER JOIN agent_skill_assignments asa ON asa.skill_id = sm.id
                 INNER JOIN agent_skills ags ON ags.id = sm.id AND ags.status = 'active'
                 WHERE (asa.agent_id = $1 OR asa.agent_id = $2${userClause})
+                  AND ${assignmentVisibleSql('asa', 'ags')}
                   AND sm.version = (
                       SELECT version FROM skill_manifests WHERE id = sm.id
                       ORDER BY ${SKILL_VERSION_LATEST_ORDER_SQL} LIMIT 1
@@ -532,6 +535,7 @@ export class SkillManager {
             -- 이 조인이 없으면 지운 스킬의 denied 바인딩이 계속 도구를 막는다 (2026-09-20 발견).
             INNER JOIN agent_skills ags ON ags.id = stb.skill_id AND ags.status = 'active'
             WHERE (asa.agent_id = $1 OR asa.agent_id = $2${userClause})
+              AND ${assignmentVisibleSql('asa', 'ags')}
             ORDER BY stb.skill_id, stb.tool_name
         `;
         try {

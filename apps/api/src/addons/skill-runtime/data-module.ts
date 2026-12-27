@@ -11,7 +11,8 @@ import { skillComponentStore } from './data/skill-component-store';
 
 /**
  * 남이 먼저 만든 계정에 남아 있는 스킬을 센다(지우거나 끄지 않는다 — 주인이 보고 정한다).
- * assignedSkills 는 본인에게 배정된 활성 스킬로 모든 대화에 자동으로 들어간다(누가 만들었든). skills 는 배정하지 않은 본인
+ * assignedSkills 는 본인에게 배정된 활성 스킬로 모든 대화에 자동으로 들어간다(누가 만들었든 — 만든 사람이 비공개로 바꿔 지금은 빠지는 것도
+ * 다시 공개하면 들어가므로 센다). skills 는 배정하지 않은 본인
  * 스킬로 주인이나 모델이 골라야 쓰인다 — 승인 전 초안도 세고, 보관된 것은 세지 않는다.
  */
 const countPlantedSkills: NonNullable<AddonDataModule['onCredentialsRevoked']> = async (tx, userId) => {
