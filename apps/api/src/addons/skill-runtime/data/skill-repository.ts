@@ -227,9 +227,9 @@ export class SkillRepository extends BaseRepository {
         }
 
         if (options.search) {
-            conditions.push(`(name ILIKE $${paramIdx} OR description ILIKE $${paramIdx} OR content ILIKE $${paramIdx})`);
-            params.push(`%${this.escapeILike(options.search)}%`);
-            paramIdx += 1;
+            conditions.push(`(name ILIKE $${paramIdx} OR description ILIKE $${paramIdx} OR content ILIKE $${paramIdx} OR id = ANY($${paramIdx + 1}::text[]))`);
+            params.push(`%${this.escapeILike(options.search)}%`, [...(options.orIds ?? [])]);
+            paramIdx += 2;
         }
 
         if (options.category) {

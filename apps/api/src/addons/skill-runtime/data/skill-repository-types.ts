@@ -62,6 +62,7 @@ export interface UpdateSkillInput {
 export interface SkillSearchOptions {
     userId?: string;
     search?: string;
+    orIds?: readonly string[]; // search 와 함께 — 글이 맞지 않아도 이 id 는 찾은 것으로 친다(다른 조건은 그대로 건다)
     category?: string;
     isPublic?: boolean;
     sortBy?: 'newest' | 'name' | 'category' | 'updated';
