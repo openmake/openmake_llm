@@ -1,5 +1,46 @@
 # Changelog
 
+## [1.232.13](https://github.com/openmake/openmake_llm/compare/v1.232.12...v1.232.13) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **bridge:** Windows 에서 도구 폴더의 링크가 작업 폴더의 위를 가리키면 연결이 거절되던 것을 고친다 ([ca51432](https://github.com/openmake/openmake_llm/commit/ca514320ca08074adb863611f9f0aaf65ec121c6))
+* **bridge:** 앱의 지원 폴더도 샌드박스에서 닫는다 ([604de1f](https://github.com/openmake/openmake_llm/commit/604de1f94666331dccb1b299c77784d6a5c510c7))
+
+## [1.232.12](https://github.com/openmake/openmake_llm/compare/v1.232.11...v1.232.12) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **bridge:** Linux 샌드박스 기록을 openmake_code 와 같은 글로 적고 같은 것을 남긴다 ([1d5fe8c](https://github.com/openmake/openmake_llm/commit/1d5fe8c46537140722dbb107069c4d67c9712a65))
+* **bridge:** 도구 프로파일도 연결 때 정한 전용 캐시 자리를 쓴다 ([5484734](https://github.com/openmake/openmake_llm/commit/548473467e247679311672f500349ecaca691666))
+* **bridge:** 링크로 이어 둔 자격증명을 openmake_code 0.14.3 과 같은 규칙으로 지킨다 ([bd087c7](https://github.com/openmake/openmake_llm/commit/bd087c789e0b1c8cb05d3cbb875a5b00695d609a))
+* **bridge:** 링크로 이어 둔 자격증명을 지키는 규칙을 openmake_code 0.14.3 의 마지막 판과 맞춘다 ([cb735ed](https://github.com/openmake/openmake_llm/commit/cb735ed2756481d7b112cbb12eac908b816f7e34))
+
+## [1.232.11](https://github.com/openmake/openmake_llm/compare/v1.232.10...v1.232.11) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **deps:** bump nodemailer from 10.6.8 to 11.1.0 ([51c286f](https://github.com/openmake/openmake_llm/commit/51c286f204fb466719f062b978c1385d5608111e))
+* **deps:** bump the minor-and-patch group with 11 updates ([0668ba5](https://github.com/openmake/openmake_llm/commit/0668ba566c590e30d6ada55035a10f6d459c52db))
+* **deps:** 디자인 시스템 0.7.35 에 맞춰 컴포넌트 참조를 다시 만든다 ([66a31bc](https://github.com/openmake/openmake_llm/commit/66a31bce216e8c6a321794c2ad54dca9c5b5b7c9))
+
+## [1.232.10](https://github.com/openmake/openmake_llm/compare/v1.232.9...v1.232.10) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **deps:** litellm 1.114.2 → 1.115.1 ([89ef104](https://github.com/openmake/openmake_llm/commit/89ef1041a40aa35223a22c8ce15597a7f2148379))
+
+## [1.232.9](https://github.com/openmake/openmake_llm/compare/v1.232.8...v1.232.9) (2026-12-27)
+
+
+### 📝 문서
+
+* **changelog:** 1.232.9 에 실리는 시험 안정화([#3075](https://github.com/openmake/openmake_llm/issues/3075))를 적는다 ([11d6a21](https://github.com/openmake/openmake_llm/commit/11d6a219b6dbb160336ed68a59b31dfc7d629c87))
+
 ## [1.232.8](https://github.com/openmake/openmake_llm/compare/v1.232.7...v1.232.8) (2026-12-27)
 
 
