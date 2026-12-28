@@ -70,7 +70,7 @@
         "marked": "18.4.0",
         "playwright": "^1.65.1",
         "supertest": "^7.3.2",
-        "ts-json-schema-generator": "^2.10.0",
+        "ts-json-schema-generator": "^3.0.0",
         "typescript": "^6.0.3",
         "typescript7": "npm:typescript@^7.0.2",
         "typescript-eslint": "^8.76.0"
