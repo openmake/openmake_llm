@@ -47,6 +47,16 @@ import { buildSandboxProfiles, reachable, secretLinks } from '../sandbox';
     describe('비밀 폴더 안의 링크', () => {
         const link = (to: string, from: string): void => { fs.mkdirSync(path.dirname(at(from)), { recursive: true }); fs.symlinkSync(at(to), at(from)); };
         const closed = (): string[] => (profiles('repo').scope.closed ?? []).map((p) => path.relative(home, p));
+        it.each([['링크일 때', true], ['폴더일 때', false]] as const)('앱의 지원 폴더 — %s 바로 아래의 링크까지만 따라간다', (_n, linked) => {
+            const app = 'Library/Application Support/OpenMakeCompanion';
+            for (const p of ['moved/x', 'profile/x', 'deep/x']) put(p);
+            if (linked) link('moved', app); else put(`${app}/x`);
+            link('profile', `${app}/profile`);
+            link('deep/x', `${app}/sub/deep`);
+            expect(closed()).toContain('profile');
+            expect(closed().includes('moved')).toBe(linked);
+            expect(closed()).not.toContain('deep/x');
+        });
         it('두 단계까지 가리키는 곳을 닫는다 — 실행 파일과 홈을 가리키는 것은 뺀다', () => {
             for (const p of ['dots/cred', 'dots/deep', 'dots/deeper', 'dots/plugin']) put(p);
             fs.writeFileSync(at('dots/plugin'), '#!/bin/sh\n');
