@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.232.12](https://github.com/openmake/openmake_llm/compare/v1.232.11...v1.232.12) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **bridge:** Linux 샌드박스 기록을 openmake_code 와 같은 글로 적고 같은 것을 남긴다 ([1d5fe8c](https://github.com/openmake/openmake_llm/commit/1d5fe8c46537140722dbb107069c4d67c9712a65))
+* **bridge:** 도구 프로파일도 연결 때 정한 전용 캐시 자리를 쓴다 ([5484734](https://github.com/openmake/openmake_llm/commit/548473467e247679311672f500349ecaca691666))
+* **bridge:** 링크로 이어 둔 자격증명을 openmake_code 0.14.3 과 같은 규칙으로 지킨다 ([bd087c7](https://github.com/openmake/openmake_llm/commit/bd087c789e0b1c8cb05d3cbb875a5b00695d609a))
+* **bridge:** 링크로 이어 둔 자격증명을 지키는 규칙을 openmake_code 0.14.3 의 마지막 판과 맞춘다 ([cb735ed](https://github.com/openmake/openmake_llm/commit/cb735ed2756481d7b112cbb12eac908b816f7e34))
+
 ## [1.232.11](https://github.com/openmake/openmake_llm/compare/v1.232.10...v1.232.11) (2026-12-28)
 
 
