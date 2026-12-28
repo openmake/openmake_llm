@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.232.14](https://github.com/openmake/openmake_llm/compare/v1.232.13...v1.232.14) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **web:** 데스크톱 앱 화면에 서버 없이 대화할 수 있음을 적는다 ([5b22a31](https://github.com/openmake/openmake_llm/commit/5b22a315083e4dc176fac5c927832be7ecaff64a))
+
 ## [1.232.13](https://github.com/openmake/openmake_llm/compare/v1.232.12...v1.232.13) (2026-12-28)
 
 
