@@ -371,6 +371,7 @@ export class BridgeCore {
         const sh = shellInvocation(command);
         if (!this.bwrap || !this.linuxSpec) return sh;
         const blocked = this.execRefusal(); if (blocked) throw new ExecRefusedError(blocked); // 기다리는 사이 바뀌었거나 거절이 섰으면 허락됐어도 실행하지 않는다
+        const secret = this.seen.lookAgain(this.linuxSpec); if (secret) throw new ExecRefusedError(secret);
         return { file: this.bwrap, args: [...bwrapArgs(this.linuxSpec, this.seen, base), sh.file, ...sh.args] };
     }
 

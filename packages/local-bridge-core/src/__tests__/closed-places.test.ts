@@ -271,6 +271,18 @@ describeLinks('닫힌 자리', () => {
             for (const p of ['keys/k', 'one']) expect((await send(core, { kind: 'read', path: p })).ok).toBe(false);
         });
 
+        it('도구 자격 폴더의 링크가 가리키던 곳은 연결한 폴더를 품으면 보지 않는다 — 다른 폴더를 연결하면 닫는다', async () => {
+            for (const p of ['w/code/x', 'w/kept/x', 'other/x']) put(p);
+            writeRecord(JSON.stringify({ places: { toolLinks: [at('w'), at('w/kept')] }, worked: {} }));
+            const read = async (folder: string, p: string): Promise<boolean> => (await send(connect(folder), { kind: 'read', path: p })).ok === true;
+            expect([await read('w', 'code/x'), await read('w', 'kept/x'), await read('w/code', 'x')]).toEqual([true, false, true]);
+            expect(await read('', 'w/code/x')).toBe(false);
+            expect(JSON.parse(fs.readFileSync(at(path.join(OWN_DIR, LINUX_SANDBOX_RECORD)), 'utf8')).places.toolLinks).toEqual([at('w'), at('w/kept')]); // 지우지는 않는다
+            // 비밀 폴더의 것은 품어도 닫는다.
+            writeRecord(JSON.stringify({ places: { links: [at('w')] }, worked: {} }));
+            expect(await read('w', 'code/x')).toBe(false);
+        });
+
         it('기록을 읽지 못하면 파일을 다루지 않고 푸는 방법을 알린다', async () => {
             put('w/code/x');
             writeRecord('{ 깨진 JSON');

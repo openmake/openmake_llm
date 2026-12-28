@@ -12,6 +12,13 @@ import { spawn, spawnSync } from 'child_process';
 import { OWN_DIR } from '../constants';
 import type { BridgeCore } from '../core';
 import type { BridgeMsg, BridgeResult, ConfirmFn } from '../types';
+/** 코어가 보는 홈 — 비어 있으면 진짜 홈이다. */
+let mockHome = '';
+jest.mock('os', () => {
+    const actual = jest.requireActual<typeof import('os')>('os');
+    return { ...actual, homedir: (): string => mockHome || actual.homedir() };
+});
+
 import { blockedText, bwrapArgs as build, findLinuxSandbox, wornOut, type LinuxSandboxSpec } from '../linux-sandbox';
 import { clean, once, Record as Journal, Seen } from '../linux-seen';
 
@@ -41,7 +48,7 @@ const OPEN = ['.openmake/bin/omk', '.openmake/node/bin/node', '.npmrc'];
         fs.mkdirSync(path.join(cache, 'tmp'), { recursive: true });
         spec = { root, protect: [{ gitDir: path.join(root, '.git'), commonDir: path.join(root, '.git') }], home, cache };
     });
-    afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
+    afterEach(() => { mockHome = ''; fs.rmSync(home, { recursive: true, force: true }); });
     const put = (p: string): void => { fs.mkdirSync(path.dirname(path.join(home, p)), { recursive: true }); fs.writeFileSync(path.join(home, p), 'body'); };
     /** 홈의 from 을 to 로 옮기고 그 자리에 링크를 둔다 */
     const moveAndLink = (from: string, to: string): void => {
@@ -365,9 +372,45 @@ const OPEN = ['.openmake/bin/omk', '.openmake/node/bin/node', '.npmrc'];
                 const now = JSON.parse(fs.readFileSync(path.join(home, OWN_DIR, 'linux-sandbox.json'), 'utf8'));
                 expect(now.places).toEqual({ toolLinks: [to] });
                 expect(bwrapArgs(spec, spec.root, seen)).not.toContain(to);
-                expect(once(home).secrets).toContain(to);
+                expect(once(home, spec.root).secrets).toContain(to);
                 fs.rmSync(link, { force: true });
             }
+        });
+        it('연결한 뒤에 바뀐 링크가 가리키는 곳도 덮고 적는다 — 다른 창이 적은 것도 알고, 기록이 깨져도 아는 것은 덮는다', () => {
+            for (const p of ['far/key', 'new/key', 'third/key', 'theirs/key']) put(p);
+            const [hop, file] = [path.join(home, 'hop'), path.join(home, OWN_DIR, 'linux-sandbox.json')];
+            const turn = (to: string): void => { fs.rmSync(hop, { force: true }); fs.symlinkSync(path.join(home, to), hop); };
+            turn('far');
+            fs.symlinkSync(hop, path.join(home, '.aws/more'));
+            const seen = see(spec);
+            const covered = (): string[] => {
+                expect(seen.lookAgain(spec)).toBeNull();
+                const args = bwrapArgs(spec, spec.root, seen);
+                return ['far', 'new', 'third', 'theirs'].filter((p) => args.includes(path.join(home, p)));
+            };
+            const links = (): string[] => JSON.parse(fs.readFileSync(file, 'utf8')).places.links;
+            expect(covered()).toEqual(['far']);
+            turn('new');
+            expect(covered()).toEqual(['far', 'new']);
+            fs.writeFileSync(file, JSON.stringify({ places: { links: [...links(), path.join(home, 'theirs')] } }));
+            fs.rmSync(hop);
+            expect(covered()).toEqual(['far', 'new', 'theirs']);
+            expect(links()).toEqual(expect.arrayContaining(['far', 'new', 'theirs'].map((p) => path.join(home, p))));
+            fs.writeFileSync(file, '{');
+            turn('third');
+            expect(covered()).toEqual(['far', 'new', 'third', 'theirs']);
+            expect(fs.readFileSync(file, 'utf8')).toBe('{'); // 읽지 못한 것은 덮어쓰지 않는다
+        });
+        it('연결한 폴더가 그 사이 비밀 자리가 되면 까닭을 돌려준다', () => {
+            put('far/key');
+            const hop = path.join(home, 'hop');
+            fs.symlinkSync(path.join(home, 'far'), hop);
+            fs.symlinkSync(hop, path.join(home, '.ssh/more'));
+            const seen = see(spec);
+            expect(seen.lookAgain(spec)).toBeNull();
+            fs.rmSync(hop);
+            fs.symlinkSync(spec.root, hop);
+            expect(seen.lookAgain(spec)).toContain('linux-sandbox.json');
         });
         it('openmake_code 가 적은 새 기록도, `toolLinks` 를 모르던 판의 기록도 읽고 서로의 칸을 지우지 않는다', () => {
             const file = path.join(home, OWN_DIR, 'linux-sandbox.json');
@@ -383,7 +426,7 @@ const OPEN = ['.openmake/bin/omk', '.openmake/node/bin/node', '.npmrc'];
                 const kept = JSON.parse(fs.readFileSync(file, 'utf8'));
                 expect(kept.places).toEqual(made.places); // 링크 칸은 비밀 자리마다의 한계(32)로 자르지 않는다
                 expect(kept.worked).toMatchObject(made.worked);
-                expect(once(home).secrets).toEqual(expect.arrayContaining(Object.values(made.places).flat()));
+                expect(once(home, spec.root).secrets).toEqual(expect.arrayContaining(Object.values(made.places).flat()));
             }
         });
         it('링크인 `~/.openmake` 가 가리키는 곳을 기록한다', () => {
@@ -459,6 +502,37 @@ const OPEN = ['.openmake/bin/omk', '.openmake/node/bin/node', '.npmrc'];
             for (const [to, from] of [['dots/cred', '.aws/cred'], ['dots/tool', '.aws/tool'], ['dots/hosts', '.config/gh/hosts.yml']]) fs.symlinkSync(path.join(home, to), path.join(home, from));
             expect(readable(['dots/cred', 'dots/hosts'])).toEqual(['dots/hosts']);
             expect(sh('cat "$1"', path.join(home, 'dots/tool'))).toBe('#!body');
+        });
+        it('닫는 자리까지 거치는 링크가 연결한 뒤에 바뀌어도 원래 자리와 새 자리가 닫혀 있다 — 다시 연결해도 같다', async () => {
+            const bad: string[] = [];
+            const env = { OMK_BRIDGE_SANDBOX: '' };
+            mockHome = home;
+            for (const [i, [link, to, old, fresh]] of ([
+                ['.aws', 'mid/aws', 'far', 'new'], ['.aws', 'mid', 'far/aws', 'new/aws'],
+                ['.ssh/key', 'mid/aws/key', 'far', 'new'], ['.ssh/key', 'mid', 'far/aws/key', 'new/aws/key'],
+            ] as const).entries()) {
+                const [a, b, mid] = [`${i}/${old}`, `${i}/${fresh}`, path.join(spec.root, 'mid')];
+                for (const p of ['far/aws/key', 'far/note', 'new/note']) put(`${i}/${p}`);
+                fs.mkdirSync(path.join(home, `${i}/new/aws`));
+                for (const p of ['.aws', '.ssh/key', 'Documents/repo/mid', `${OWN_DIR}/linux-sandbox.json`]) fs.rmSync(path.join(home, p), { recursive: true, force: true });
+                fs.symlinkSync(path.join(home, a), mid);
+                fs.symlinkSync(path.join(spec.root, to), path.join(home, link));
+                const look = async (core: ReturnType<typeof connectCore>, when: string): Promise<void> => {
+                    const list = ['far/aws/key', 'new/aws/key', 'far/note', 'new/note'].map((p) => `'${path.join(home, String(i), p)}'`);
+                    const { stdout } = await core.run(`for p in ${list.join(' ')}; do cat "$p" 2>/dev/null || printf -; echo; done`);
+                    if (stdout !== '-\n-\nbody\nbody\n') bad.push(`${i} ${when}: ${stdout}`);
+                };
+                const core = connectCore(env);
+                await look(core, '처음');
+                await core.run(`ln -sfn '${path.join(home, b)}' mid`);
+                expect(fs.readlinkSync(mid)).toBe(path.join(home, b));
+                put(`${i}/new/aws/key`); // 사용자가 그 자리에 비밀을 쓴다
+                await look(core, '돌린 뒤');
+                await core.run('rm mid');
+                await look(core, '지운 뒤');
+                await look(connectCore(env), '다시 연결한 뒤');
+            }
+            expect(bad).toEqual([]);
         });
         it('홈을 연결해도 비밀 자리는 못 읽는다', () => {
             spec = { ...spec, root: home, protect: [] };

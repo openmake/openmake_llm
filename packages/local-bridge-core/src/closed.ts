@@ -70,8 +70,8 @@ export class Closed {
         let home = homeDir;
         try { home = fs.realpathSync.native(homeDir); } catch (e) { if ((e as NodeJS.ErrnoException)?.code !== 'ENOENT') throw e; }
         // 샌드박스가 macOS·Linux 에만 있어 Windows 는 기록을 보지 않는다. 기록을 읽지 못하면 once 가 던져 파일을 다루지 않는다.
-        const kept = process.platform === 'win32' ? { own: [], secrets: [] } : once(home);
-        return Closed.of(home, root, secretLinks(home), path, kept);
+        const kept = process.platform === 'win32' ? { own: [], secrets: [] } : once(home, root);
+        return Closed.of(home, root, secretLinks(home, root), path, kept);
     }
 
     /** p(푼 경로)가 닫힌 자리이거나 그 안인가. */
