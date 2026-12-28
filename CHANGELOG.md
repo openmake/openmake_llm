@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.232.11](https://github.com/openmake/openmake_llm/compare/v1.232.10...v1.232.11) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **deps:** bump nodemailer from 10.6.8 to 11.1.0 ([51c286f](https://github.com/openmake/openmake_llm/commit/51c286f204fb466719f062b978c1385d5608111e))
+* **deps:** bump the minor-and-patch group with 11 updates ([0668ba5](https://github.com/openmake/openmake_llm/commit/0668ba566c590e30d6ada55035a10f6d459c52db))
+* **deps:** 디자인 시스템 0.7.35 에 맞춰 컴포넌트 참조를 다시 만든다 ([66a31bc](https://github.com/openmake/openmake_llm/commit/66a31bce216e8c6a321794c2ad54dca9c5b5b7c9))
+
 ## [1.232.10](https://github.com/openmake/openmake_llm/compare/v1.232.9...v1.232.10) (2026-12-28)
 
 
