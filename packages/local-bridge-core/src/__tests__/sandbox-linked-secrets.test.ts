@@ -36,6 +36,14 @@ import { buildSandboxProfiles, reachable, secretLinks } from '../sandbox';
         expect(exec).not.toContain('(subpath "/")');
     });
 
+    it('연결 때 정한 전용 캐시 자리를 명령과 도구가 같이 쓴다 — 도구가 이름으로 다시 정하지 않는다', () => {
+        const cache = at('own/exec-cache/key');
+        const { exec, tool } = buildSandboxProfiles(at('repo'), null, [], {}, home, cache)!;
+        for (const text of [exec, tool]) expect(text).toContain(`(subpath "${cache}")`);
+        expect(tool).not.toContain(at('.openmake/exec-cache'));
+        expect(tool).not.toContain(`(allow file-write* (subpath "${cache}"))`); // 쓰기는 전처럼 명령에만 연다
+    });
+
     describe('비밀 폴더 안의 링크', () => {
         const link = (to: string, from: string): void => { fs.mkdirSync(path.dirname(at(from)), { recursive: true }); fs.symlinkSync(at(to), at(from)); };
         const closed = (): string[] => (profiles('repo').scope.closed ?? []).map((p) => path.relative(home, p));

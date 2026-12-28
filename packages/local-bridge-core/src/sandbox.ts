@@ -162,7 +162,7 @@ function stepsInside(root: string, closed: string[]): string[] {
  * protect: 끝 금지 줄을 걸 git 디렉터리들(하나에 한 줄) — 기본은 git. 믿지 않아도(탐지 실패) 연결 폴더의 `.git` 디렉터리와, 폴더 안을
  * 가리키는 gitfile·심링크의 대상은 지킨다(리뷰 F2·N2, `protectedGitDirs`).
  * read: 도구 프로파일 홈 읽기 입력과 링크인 비밀이 가리키는 곳(ToolRead) — 생략하면 비어 있다.
- * cache: 이 폴더의 전용 캐시(EXEC_CACHE_SUBPATH) — exec 만 쓴다. 홈의 캐시에는 쓰기를 하나도 열지 않는다.
+ * cache: 이 폴더의 전용 캐시(EXEC_CACHE_SUBPATH) — exec 만 쓴다(도구도 같은 자리를 받는다 — 읽기를 여는 자리라 두 글이 같아야 한다). 홈의 캐시에는 쓰기를 하나도 열지 않는다.
  * `file-write-unlink` 금지: 연결 폴더·전용 캐시 **자신**의 이름을 바꾸거나 지우지 못하게 한다. 비켜 놓고 그 이름의 심링크를 두면 샌드박스 밖의
  * 코어가 심링크 너머를 폴더로 알았다(2026-12-24 실측). 구체 연산이라 순서와 무관하게 묶음 허용을 이긴다 — 폴더 안의 것은 막지 않는다.
  * 비밀 자리는 읽기와 함께 쓰기도 닫고, 연결 폴더 안에서 그 자리(와 지키는 git 디렉터리)까지 가는 폴더도 같은 줄에 둔다 — 금지는 경로 글자 기준이라
@@ -476,7 +476,7 @@ export function buildSandboxProfiles(root: string, git: GitPaths | null, protect
     const read = { ...toolRead(home, homeDir, root, git, inputs), links: secretLinks(home) };
     return {
         exec: sandboxProfileText(root, git, home, false, protect, read, cache),
-        tool: sandboxProfileText(root, git, home, true, protect, read),
+        tool: sandboxProfileText(root, git, home, true, protect, read, cache),
         scope: toolReadScope(root, git, home, read),
     };
 }
