@@ -2967,7 +2967,7 @@
   },
   "desktopApp": {
     "title": "Desktop-App",
-    "subtitle": "OpenMake Desktop-App — eine App, die Agentenaufgaben in Ordnern auf deinem eigenen PC ausführt.",
+    "subtitle": "OpenMake Desktop-App — eine App, die Agentenaufgaben in Ordnern auf deinem eigenen PC ausführt. Ab Version 0.15.0 kannst du in der App auch ohne Anmeldung an diesem Server chatten; die App verbindet sich dann direkt mit einem Modellserver (Vorschau).",
     "loading": "Wird geladen…",
     "filesTitle": "Installationsdateien",
     "os": {
@@ -2991,7 +2991,7 @@
       "native": "macOS: Öffne die dmg und verschiebe die App in den Ordner „Programme“. Erscheint beim ersten Öffnen eine Warnung, klicke auf „Fertig“, nicht auf „In den Papierkorb legen“. Wähle danach Systemeinstellungen → Datenschutz & Sicherheit → Dennoch öffnen.",
       "nativeReplace": "macOS: Wenn du die App über eine vorhandene Version installierst, fragt macOS möglicherweise nach dem Zugriff auf den Schlüsselbund. Die neue Version will deinen gespeicherten API key lesen.",
       "windows": "Windows: Führe die Installationsdatei aus. Erscheint der Bildschirm „Der Computer wurde durch Windows geschützt“, klicke auf Weitere Informationen → Trotzdem ausführen.",
-      "apiKey": "Trage nach der Installation in den App-Einstellungen die Serveradresse (die Adresse dieser Website) und einen API key ein — einen Verbindungsschlüssel für die Desktop-App und die CLI stellst du unter <link>API-Zugriff</link> aus."
+      "apiKey": "Um die App mit diesem Server zu nutzen, trage nach der Installation in den App-Einstellungen die Serveradresse (die Adresse dieser Website) und einen API key ein — einen Verbindungsschlüssel für die Desktop-App und die CLI stellst du unter <link>API-Zugriff</link> aus. Ab Version 0.15.0 ist das nicht nötig, wenn du in der App nur chatten möchtest."
     }
   },
   "notFound": {

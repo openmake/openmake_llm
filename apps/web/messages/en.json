@@ -2967,7 +2967,7 @@
   },
   "desktopApp": {
     "title": "Desktop app",
-    "subtitle": "OpenMake desktop app — an app that runs agent tasks in folders on your own PC.",
+    "subtitle": "OpenMake desktop app — an app that runs agent tasks in folders on your own PC. From version 0.15.0, you can also chat in the app by connecting directly to a model server, without signing in to this server (preview).",
     "loading": "Loading…",
     "filesTitle": "Installers",
     "os": {
@@ -2991,7 +2991,7 @@
       "native": "macOS: Open the dmg and move the app to the Applications folder. If a warning appears the first time you open it, click Done, not \"Move to Trash\". Then go to System Settings → Privacy & Security → Open Anyway.",
       "nativeReplace": "macOS: If you install over an existing copy, macOS may ask for keychain access. The new version is trying to read your saved API key.",
       "windows": "Windows: Run the installer. If the \"Windows protected your PC\" screen appears, click More info → Run anyway.",
-      "apiKey": "After installing, enter the server address (the address of this site) and an API key in the app settings — create a connection key for the desktop app and the CLI in <link>API Access</link>."
+      "apiKey": "To use the app with this server, after installing, enter the server address (the address of this site) and an API key in the app settings — create a connection key for the desktop app and the CLI in <link>API Access</link>. From version 0.15.0, you can skip this if you only want to chat in the app."
     }
   },
   "notFound": {
