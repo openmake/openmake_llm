@@ -108,7 +108,7 @@ OMK_LITELLM_PORT_BASE="${OMK_LITELLM_PORT_BASE:-13401}"  # LiteLLM 게이트웨�
 # LiteLLM 고정 버전 — 설치·update 모두 이 버전으로 맞춘다(다르면 새 venv 로 교체). 1.102~1.110.2 는 /v1/models 가 1.100.1 보다
 # ~50% 느리다(2026-11-21 같은 config 로컬 실측 p50 28→43ms) — 감수하고 올림. 고정을 풀려면 OMK_LITELLM_SPEC='litellm[proxy]'.
 # 판을 올릴 때는 임베딩 주·예비 전환을 다시 본다: scripts/vllm/litellm-standby.test.mjs (LITELLM_BIN 을 주어야 돈다).
-OMK_LITELLM_VERSION="${OMK_LITELLM_VERSION:-1.114.2}"
+OMK_LITELLM_VERSION="${OMK_LITELLM_VERSION:-1.115.1}"
 OMK_LITELLM_SPEC="${OMK_LITELLM_SPEC:-litellm[proxy]==$OMK_LITELLM_VERSION}"    # pip 설치 대상
 # 기본 모델 — 업스트림을 주지 않은 설치본도 바로 채팅이 되게 하는 최소 모델. 호스트당 llama.cpp 서버 하나(PM2), 환경들이 공유한다.
 # 작업 클론의 로컬 개발('omk dev up' · 핫 리로드)이 쓰는 인스턴스 이름 — 환경 'dev'(~/.openmake/dev)와 컨테이너·볼륨·포트가
