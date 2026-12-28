@@ -14,7 +14,7 @@ jest.mock('os', () => {
 import { Closed } from '../closed';
 import { BridgeCore } from '../core';
 import { inside, within } from '../sandbox';
-import { LINUX_SANDBOX_RECORD, OWN_DIR, SECRET_LINK_LOOK_MAX, SECRET_LINK_SCAN_MAX } from '../constants';
+import { APP_SUBPATHS, LINUX_SANDBOX_RECORD, OWN_DIR, SECRET_LINK_LOOK_MAX, SECRET_LINK_SCAN_MAX } from '../constants';
 import type { BridgeMsg, BridgeResult } from '../types';
 
 const BODY = 'marked body\n';
@@ -162,6 +162,24 @@ describeLinks('닫힌 자리', () => {
         const write = async (p: string): Promise<boolean> => (await send(core, { kind: 'write', path: p, contentB64: 'eA==' })).ok;
         for (const p of ['dots/aws/credentials', 'dots/kube.yml', 'cfg/gcloud/x']) expect([p, await write(p)]).toEqual([p, false]);
         for (const p of ['dots/other', 'cfg/app/x']) expect([p, await write(p)]).toEqual([p, true]);
+    });
+
+    it.each(APP_SUBPATHS)('앱의 지원 폴더는 다루지 않고, 안에 깊은 링크가 있어도 알리지 않는다 — %s', async (app) => {
+        const up = path.dirname(app);
+        for (const p of [`${app}/x`, `${app}/a/b/c/x`, `${up}/Other/x`, 'w/open.txt']) put(p);
+        fs.symlinkSync(at('w/open.txt'), at(`${app}/a/b/c/key`));
+        for (const [dir, inApp] of [['.', `${app}/`], [app, '']]) {
+            const core = connect(dir);
+            expect([dir, core.notice() ?? null]).toEqual([dir, null]);
+            for (const m of [
+                { kind: 'read', path: `${inApp}x` }, { kind: 'write', path: `${inApp}new`, contentB64: 'eA==' },
+                { kind: 'delete', path: `${inApp}x` }, { kind: 'list', path: `${inApp}a` },
+            ]) expect([dir, m, await errorOf(core, m)]).toEqual([dir, m, expect.stringContaining('자격증명')]);
+        }
+        const core = connect('.');
+        expect(await errorOf(core, { kind: 'delete', path: up })).toContain('폴더째 지우지 않습니다');
+        expect((await send(core, { kind: 'read', path: `${up}/Other/x` })).ok).toBe(true);
+        expect([fs.readFileSync(at(`${app}/x`), 'utf8'), fs.existsSync(at(`${app}/new`))]).toEqual([BODY, false]);
     });
 
     it('거쳐 가는 링크와 그것이 든 폴더는 지우지 못하고, 옆의 것은 지운다', async () => {

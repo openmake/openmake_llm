@@ -9,7 +9,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { SANDBOX_BIN, SANDBOX_ENABLED, SECRET_SUBPATHS, WORKTREE_DIR } from '../constants';
+import { APP_SUBPATHS, SANDBOX_BIN, SANDBOX_ENABLED, SECRET_SUBPATHS, WORKTREE_DIR } from '../constants';
 import { sandboxProfileText } from '../sandbox';
 
 const OWN = [
@@ -20,6 +20,9 @@ const OWN = [
     '.openmake/providers.json', '.openmake/trust.json',
     // openmake_code 의 기록 폴더(식별자를 해시하는 열쇠가 함께 있다)와, 깨진 설정을 옮겨 두는 폴더(모델 서버 키가 남아 있다)
     '.openmake/evidence/key', '.openmake/broken/providers.json',
+    // 앱의 지원 폴더(macOS 앱, 옛 macOS 앱, Windows 앱)
+    'Library/Application Support/OpenMakeCompanion/a/b/x', 'Library/Application Support/openmake-desktop/x',
+    'AppData/Roaming/openmake-companion-desktop/x',
 ];
 /** 이름을 미리 적어 둘 수 없는 자격 — 설치본의 비밀, 백업, 아직 없는 이름. 설치본 폴더를 직접 연결하면 그 안은 읽는다. */
 const UNLISTED = ['.openmake/online/llm/.env', '.openmake/env.bak-before-x', '.openmake/online/litellm/litellm.env', '.openmake/config-backups/x.env', '.openmake/some-new-secret'];
@@ -65,5 +68,25 @@ describe('비밀 목록', () => {
         expect([...OWN, ...UNLISTED].filter((p) => readable(root, tool, p))).toEqual(['.openmake/online/llm/.env']);
         const r = spawnSync(SANDBOX_BIN, ['-p', sandboxProfileText(root, null, home, tool), '/bin/realpath', path.join(root, '.env')], { encoding: 'utf8' });
         expect(r.stdout.trim()).toBe(path.join(root, '.env'));
+    });
+
+    describe.each(APP_SUBPATHS)('앱의 지원 폴더 %s', (app) => {
+        const up = path.dirname(app);
+        const script = 'cat "$1/x" "$1/sub/x"; ls "$1"; mkdir -p "$1/new" && echo made; echo a > "$1/x" && echo wrote; mv "$1" "$1.old" && echo moved; '
+            + 'mv "$(dirname "$1")" "$(dirname "$1").old" && echo moved up; rm -rf "$1"; ln -s "$2" "$1" && echo linked; echo end';
+        const at = (p: string): string => path.join(home, p);
+        const run = (root: string, tool: boolean, text: string): string =>
+            spawnSync(SANDBOX_BIN, ['-p', sandboxProfileText(at(root), null, home, tool), '/bin/sh', '-c', text, 'sh', at(app), at(`${up}/Other`)], { encoding: 'utf8' }).stdout;
+
+        it.each([['있을 때', true], ['아직 없을 때', false]] as const)('%s 폴더째 닫혀 있고 옆 폴더는 쓴다', (_n, made) => {
+            fs.rmSync(at(app), { recursive: true });
+            for (const d of ['project', `${up}/Other`, ...(made ? [`${app}/sub`] : [])]) fs.mkdirSync(at(d), { recursive: true });
+            if (made) for (const p of ['x', 'sub/x']) fs.writeFileSync(at(`${app}/${p}`), 'body');
+            for (const root of ['.', 'project', up, app, `${app}/sub`]) for (const tool of [false, true]) {
+                expect([root, tool, run(root, tool, script)]).toEqual([root, tool, 'end\n']);
+                expect(fs.existsSync(at(`${app}/x`)) ? fs.readFileSync(at(`${app}/x`), 'utf8') : null).toBe(made ? 'body' : null);
+            }
+            for (const root of ['.', up]) expect(run(root, false, 'echo a > "$2/y" && cat "$2/y"')).toBe('a\n');
+        });
     });
 });

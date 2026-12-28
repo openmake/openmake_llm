@@ -231,16 +231,24 @@ export const LINUX_SANDBOX_RECORD = 'linux-sandbox.json';
  */
 export const OWN_READ_SUBPATHS = ['bin', 'node', 'node-dist', 'worktrees'];
 /**
+ * 앱의 지원 폴더(macOS 앱, 옛 macOS 앱, Windows 앱) — SECRET_SUBPATHS 에도 있다. 앱과 헬퍼만 쓰고 가둔 자식은 쓰지 않아 폴더째 닫는다. 파일이 많을 수
+ * 있어, 연결할 때 그 안의 링크는 첫 단계만 본다.
+ */
+export const APP_SUBPATHS = [
+    'Library/Application Support/OpenMakeCompanion', 'Library/Application Support/openmake-desktop', 'AppData/Roaming/openmake-companion-desktop',
+];
+/**
  * 읽기를 차단할 비밀 경로 — 연결 폴더 재허용 줄보다 뒤라 이 안을 연결해도 막힌다. `.openmake/…` 는 CLI·데스크톱 앱 자신의 자격이다(API 키가 든
  * 설정, 로그인 쿠키가 든 브라우저 프로필과 그 다운로드 대기·업로드 사본 폴더 — 보안 점검 B-4·F-5. 데스크톱 앱의 로컬 에이전트가 만드는 MCP 서버
  * 토큰·헤더 `agent.json` 과 대화 기록 `sessions` — H-8, openmake_code 의 모델 서버 키 `providers.json` 과 폴더·꾸러미 허락 기록 `trust.json`,
  * 식별자를 해시하는 열쇠가 든 기록 폴더 `evidence`, 깨진 설정을 옮겨 두는 폴더 `broken`). `.openmake` 의 나머지는 OWN_READ_SUBPATHS 가 닫는다.
+ * 끝의 셋은 APP_SUBPATHS 다.
  */
 export const SECRET_SUBPATHS = [
     '.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config/gcloud', 'Library/Keychains',
     '.openmake/config.json', '.openmake/browser-profile', '.openmake/browser-profile-downloads', '.openmake/browser-profile-uploads',
     '.openmake/agent.json', '.openmake/sessions', '.openmake/providers.json', '.openmake/trust.json',
-    '.openmake/evidence', '.openmake/broken',
+    '.openmake/evidence', '.openmake/broken', ...APP_SUBPATHS,
 ];
 /** 연결할 때 비밀 폴더 안에서 링크를 찾는 깊이와, 모두 합쳐 보는 항목 수. */
 export const SECRET_LINK_SCAN_DEPTH = 2;
