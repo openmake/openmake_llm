@@ -232,6 +232,31 @@ const OPEN = ['.openmake/bin/omk', '.openmake/node/bin/node', '.npmrc'];
             const text = fs.readFileSync(file, 'utf8');
             expect(text.includes('"was"') && text.includes(long(0))).toBe(true); // 다른 프로그램의 칸과 오래된 자리는 남는다
         });
+        it('기록이 넘칠 때 openmake_code 와 같은 것을 남긴다 — 크기는 바이트로 세고, 같으면 이름이 뒤인 칸부터 버린다', () => {
+            const file = path.join(home, OWN_DIR, 'linux-sandbox.json');
+            const list = (n: number, tail: string): string[] => Array.from({ length: n }, (_, i) => `/${String(i).padStart(4, '0')}/${tail}`);
+            const save = (places: { [k: string]: string[] }): { text: string; places: { [k: string]: string[] } } => {
+                fs.writeFileSync(file, JSON.stringify({ places, worked: { exec: 'was' } }));
+                Journal.load(home).save();
+                const text = fs.readFileSync(file, 'utf8');
+                return { text, places: JSON.parse(text).places };
+            };
+            const max = 1 << 18;
+            // 두 칸 들여쓴 글이 한계에 드는 만큼 남긴다.
+            const full = save({ links: list(500, 'x'.repeat(513)) });
+            const want = (n: number): string => `${JSON.stringify({ places: { links: list(n, 'x'.repeat(513)) }, worked: { exec: 'was' } }, null, 2)}\n`;
+            const kept = full.places.links.length;
+            expect(full.text).toBe(want(kept));
+            expect(Buffer.byteLength(want(kept + 1))).toBeGreaterThan(max);
+            // 글자 수는 links 가 많고 바이트는 toolLinks 가 많다.
+            const wide = save({ links: list(300, 'x'.repeat(400)), toolLinks: list(300, '한'.repeat(150)) });
+            expect([wide.places.links.length, wide.places.toolLinks.length < 300]).toEqual([300, true]);
+            // 크기가 같다 — 파일에 적힌 순서와 상관없다.
+            const even = save({ toolLinks: list(250, 'x'.repeat(513)), links: list(250, 'x'.repeat(513)) });
+            expect(even.places.links.length - even.places.toolLinks.length).toBe(1);
+            // 경로 한계도 바이트다.
+            expect(save({ '.ssh': ['/a', `/${'한'.repeat(1400)}`] }).places['.ssh']).toEqual(['/a']);
+        });
         it('이름에 `/` 가 있는 서브모듈도 모두 지키고, `gitdir` 이 생기면 알린다', () => {
             const git = path.join(spec.root, '.git');
             const real = path.join(git, 'modules/libs/foo');

@@ -357,24 +357,25 @@ export class Record {
         for (const [k, s] of worked) if (!this.worked_.has(k)) this.worked_.set(k, s);
     }
 
-    /** 파일에 적을 글 — 읽을 수 있는 크기에 맞춘다. 넘치면 링크의 칸(isLinks), 그다음 가장 많이 차지한 자리의 새것부터 버리고 `worked` 는 늘 남긴다. */
+    /** 파일에 적을 글 — 읽을 수 있는 크기에 맞춘다. 넘치면 링크의 칸(isLinks), 그다음 가장 많이 차지한 자리의 새것부터 버리고 `worked` 는 늘 남긴다.
+     * openmake_code 와 같은 글(들여쓰기 2칸)을 쓰고 같은 것을 버린다(크기는 바이트로, 같으면 이름이 뒤인 칸) — 다르면 저쪽이 남긴 자리를 여기서 버린다. */
     private text(): string {
         for (const [sub, all] of this.places_) {
-            const keep = all.filter((p) => p.length <= PLACE_MAX).slice(0, isLinks(sub) ? SECRET_LINK_SCAN_MAX : PLACES_MAX);
+            const keep = all.filter((p) => Buffer.byteLength(p) <= PLACE_MAX).slice(0, isLinks(sub) ? SECRET_LINK_SCAN_MAX : PLACES_MAX);
             all.length = 0;
             all.push(...keep);
         }
         for (;;) {
             const v = { places: mapToObj(this.places_), worked: mapToObj(this.worked_) };
-            const text = `${JSON.stringify(v, null, 4)}\n`;
+            const text = `${JSON.stringify(v, null, 2)}\n`;
             if (Buffer.byteLength(text) <= RECORD_MAX) return text;
             // 링크의 칸을 먼저, 그다음 가장 큰 자리를 버린다.
             let most: string[] | null = null;
             let best: [boolean, number] = [false, -1];
-            for (const [sub, all] of this.places_) {
-                const total = all.reduce((a, p) => a + p.length, 0);
+            for (const [sub, all] of byName(this.places_)) {
+                const total = all.reduce((a, p) => a + Buffer.byteLength(p), 0);
                 const key: [boolean, number] = [isLinks(sub) && total > 0, total];
-                if (key[0] > best[0] || (key[0] === best[0] && key[1] > best[1])) { best = key; most = all; }
+                if (key[0] > best[0] || (key[0] === best[0] && key[1] >= best[1])) { best = key; most = all; }
             }
             if (most === null || most.length === 0) return text;
             most.pop();
@@ -455,7 +456,8 @@ export function once(home: string): { own: string[]; secrets: string[] } {
     return Record.load(home).closedPlaces();
 }
 
-const mapToObj = <T>(m: Map<string, T>): { [k: string]: T } => Object.fromEntries([...m].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+const byName = <T>(m: Map<string, T>): [string, T][] => [...m].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+const mapToObj = <T>(m: Map<string, T>): { [k: string]: T } => Object.fromEntries(byName(m));
 
 /** 이 bwrap 이 이 PC 에서 돌지를 정하는 것 — 관리자만 바꿀 수 있다. 달라졌으면 전에 된 것은 근거가 아니다(배포판이 막았을 수 있다). */
 function stamp(bin: string): string {
