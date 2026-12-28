@@ -130,9 +130,19 @@ export class BridgeConnection {
     /** 만료·중복 판정 — 재연결해도 유지한다(끊기기 전에 처리한 요청이 다시 오는 경우를 막는다) */
     private readonly guard = new RequestGuard();
 
+    /** 이 기기의 사용자에게 마지막으로 알린 주의 — 다시 붙어도 같은 글은 되풀이하지 않는다. */
+    private told: string | null = null;
+
     constructor(private readonly opts: BridgeConnectionOptions) {}
 
     private status(s: string, code?: BridgeStatusCode, arg?: string): void { this.opts.onStatus?.(s, code, arg); }
+
+    /** 다 지키지 못하는 것이 있으면 이 기기의 사용자에게 한 번 알린다 — 서버로는 보내지 않는다. */
+    private caution(): void {
+        const now = this.opts.core.notice();
+        if (now !== null && now !== this.told) this.status(`주의: ${now}`, 'caution', now);
+        this.told = now;
+    }
 
     async connect(): Promise<void> {
         this.closed = false;
@@ -191,6 +201,7 @@ export class BridgeConnection {
             if (m.type === 'bridge_ready') {
                 this.reconnectAttempt = 0;
                 this.status(`연결됨: ${folderName}`, 'connected', folderName);
+                this.caution();
                 // 끊긴 동안 제어권이 바뀌었을 수 있다 — 브라우저를 쓰는 기기는 지금 상태를 다시 알린다.
                 if (this.opts.core.capabilities().includes(BROWSER_KIND)) this.notifyBrowserControl(this.opts.core.browserUserControl);
                 return;

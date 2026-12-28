@@ -143,6 +143,35 @@ describe('BridgeConnection (가짜 WS 서버)', () => {
         });
     });
 
+    it('다 지키지 못하는 것이 있으면 연결된 뒤 이 기기에만 한 번 알리고, 다시 붙어도 같은 글은 되풀이하지 않는다', async () => {
+        await withFakeClock(async () => {
+            const c = makeConn();
+            let why: string | null = '다 지키지 못합니다';
+            core.notice = () => why;
+            const cautions = (): string[] => statuses.filter((s) => s.startsWith('주의: '));
+            const ready = (n: number): Promise<void> => until(`${n}번째 연결됨`, () => statuses.filter((s) => s.startsWith('연결됨')).length === n);
+            const again = async (n: number): Promise<void> => {
+                server.dropAll();
+                await until('끊김', () => !socketOpen());
+                await jest.advanceTimersByTimeAsync(RECONNECT_MAX_MS);
+                await openAndHello(n);
+                await ready(n);
+            };
+            await c.connect();
+            await openAndHello(1);
+            await ready(1);
+            expect(cautions()).toEqual(['주의: 다 지키지 못합니다']);
+            await again(2);
+            expect(cautions()).toHaveLength(1);
+            why = null;
+            await again(3);
+            why = '다 지키지 못합니다'; // 풀렸다가 다시 생겼으면 새로 알린다
+            await again(4);
+            expect(cautions()).toHaveLength(2);
+            expect(JSON.stringify(server.received)).not.toContain('지키지 못합니다');
+        });
+    });
+
     it('hello 프레임에 지원 요청 종류와 PC 식별자를 싣는다', async () => {
         const core = new BridgeCore({ folder: base, confirm: async () => 'all', sandboxProfileDir: os.tmpdir() });
         conn = new BridgeConnection({

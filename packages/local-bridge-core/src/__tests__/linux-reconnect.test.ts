@@ -27,7 +27,7 @@ const GOOD = { bin: BIN, blocked: null, late: false };
 (process.platform === 'win32' ? describe.skip : describe)('다시 붙은 Linux 샌드박스', () => {
     let root = '';
     let why: string | null = null;
-    const seen = { changed: (): string | null => why };
+    const seen = { changed: (): string | null => why, lookAgain: (): string | null => null };
     const before = process.env.OMK_BRIDGE_EXEC_CACHE;
     beforeEach(() => {
         root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'omk-reconnect-'));

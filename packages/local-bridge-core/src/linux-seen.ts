@@ -33,6 +33,9 @@ const RECORD_MAX = 1 << 18;
 const PLACES_MAX = 32;
 /** 비밀 폴더 **안의** 링크가 가리키던 곳을 적는 칸 — 비밀 자리마다의 한계(PLACES_MAX)를 쓰지 않게 따로 둔다. */
 const LINKS = 'links';
+/** 도구 전용 자격 폴더 안의 링크가 가리키던 곳 — 파일 도구에만 닫는다. 승인된 명령은 전처럼 읽는다. */
+const TOOL_LINKS = 'toolLinks';
+const isLinks = (sub: string): boolean => sub === LINKS || sub === TOOL_LINKS;
 /** 이보다 긴 경로는 적지 않는다 — Linux 의 경로 한계다. */
 const PLACE_MAX = 4096;
 
@@ -93,7 +96,7 @@ export interface Keep { at: string; link: boolean }
 /** 연결할 때 본 것. */
 export class Seen {
     private names: Name[] = [];
-    /** 비밀 자리(홈 기준)가 링크를 거쳐 가리키는, 또는 전에 가리키던 곳. */
+    /** 비밀 자리(홈 기준)가 링크를 거쳐 가리키는, 또는 전에 가리키던 곳. 띄울 때마다 더한다(lookAgain). */
     private places_: Map<string, string[]>;
     /** 비밀 폴더 안의 링크가 연결할 때 가리킨 곳. 전에 가리키던 것까지는 `places_` 의 LINKS 에 있다. */
     private linksNow_: string[] = [];
@@ -106,7 +109,7 @@ export class Seen {
     static none(): Seen { return new Seen(new Map()); }
 
     static see(spec: LinuxSandboxSpec, record: Record): Seen {
-        const linksNow = record.linksNow(spec.home); // placesNow 보다 먼저 — LINKS 칸을 더한다
+        const linksNow = record.linksNow(spec.home, spec.root); // placesNow 보다 먼저 — LINKS 칸을 더한다
         const seen = new Seen(record.placesNow(spec.home));
         seen.linksNow_ = linksNow;
         const own = join(spec.home, OWN_DIR);
@@ -139,6 +142,15 @@ export class Seen {
             const link = isLink(n.was);
             if (n.was !== null && !(link && n.watch) && stands(n)) yield { at: n.at, link };
         }
+    }
+
+    /**
+     * 비밀 자리가 지금 가리키는 곳을 더하고 적어 둔다 — 명령을 띄우기 바로 앞에 부른다. 연결한 뒤에 바뀐 링크가 가리키는 곳도 덮고, 그 링크가 다시 바뀌어도
+     * 잊지 않는다. 연결한 폴더가 그 사이 비밀 자리가 되었으면 거절하는 글을 돌려준다 — 덮기만 하면 빈 폴더로 보인다.
+     */
+    lookAgain(spec: LinuxSandboxSpec): string | null {
+        this.places_ = Record.again(spec, this.places_);
+        return this.onceSecret(spec);
     }
 
     /** 비밀 자리 `sub`(홈 기준)로 덮을 곳들 — 지금 것과 전에 가리키던 곳. 모두 푼 경로다. */
@@ -311,10 +323,25 @@ export class Record {
 
     private constructor(dir: string) { this.dir = dir; }
 
+    private static at(home: string): Record {
+        const own = join(home, OWN_DIR);
+        return new Record(real(own) ?? own);
+    }
+
+    /** 아는 자리(known)에 기록과 지금 가리키는 곳을 더해 적고 돌려준다 — 다른 창이 본 것도 안다. 기록을 읽지 못하면 아는 것만으로 이어 가고 적지 않는다. */
+    static again(spec: LinuxSandboxSpec, known: Map<string, string[]>): Map<string, string[]> {
+        const r = Record.at(spec.home);
+        r.places_ = known;
+        try { r.merge(); } catch { /* 아는 것만으로 덮는다 */ }
+        r.linksNow(spec.home, spec.root);
+        const now = r.placesNow(spec.home);
+        r.save();
+        return now;
+    }
+
     /** 파일이 없으면 빈 기록이다. 있는데 다 읽지 못하면 던진다 — 잊은 채 이어 가면 가리키던 곳이 열린다. */
     static load(home: string): Record {
-        const own = join(home, OWN_DIR);
-        const r = new Record(real(own) ?? own);
+        const r = Record.at(home);
         try { r.merge(); } catch (e) {
             throw new Error(`~/${OWN_DIR}/${RECORD} 을 읽지 못해 명령을 실행하지 않습니다(${clean((e as Error).message)}). 비밀이 있던 자리를 적어 둔 파일입니다. ~/.ssh 같은 비밀 폴더가 링크였던 적이 있으면 가리키던 폴더에 비밀이 남아 있지 않은지 보고, 이 파일을 지우세요. 그런 다음 ${LEFT} 다시 연결하세요.`);
         }
@@ -354,38 +381,44 @@ export class Record {
         for (const [k, s] of worked) if (!this.worked_.has(k)) this.worked_.set(k, s);
     }
 
-    /** 파일에 적을 글 — 읽을 수 있는 크기에 맞춘다. 넘치면 LINKS, 그다음 가장 많이 차지한 자리의 새것부터 버리고 `worked` 는 늘 남긴다. */
+    /** 파일에 적을 글 — 읽을 수 있는 크기에 맞춘다. 넘치면 링크의 칸(isLinks), 그다음 가장 많이 차지한 자리의 새것부터 버리고 `worked` 는 늘 남긴다.
+     * openmake_code 와 같은 글(들여쓰기 2칸)을 쓰고 같은 것을 버린다(크기는 바이트로, 같으면 이름이 뒤인 칸) — 다르면 저쪽이 남긴 자리를 여기서 버린다. */
     private text(): string {
         for (const [sub, all] of this.places_) {
-            const keep = all.filter((p) => p.length <= PLACE_MAX).slice(0, sub === LINKS ? SECRET_LINK_SCAN_MAX : PLACES_MAX);
+            const keep = all.filter((p) => Buffer.byteLength(p) <= PLACE_MAX).slice(0, isLinks(sub) ? SECRET_LINK_SCAN_MAX : PLACES_MAX);
             all.length = 0;
             all.push(...keep);
         }
         for (;;) {
             const v = { places: mapToObj(this.places_), worked: mapToObj(this.worked_) };
-            const text = `${JSON.stringify(v, null, 4)}\n`;
+            const text = `${JSON.stringify(v, null, 2)}\n`;
             if (Buffer.byteLength(text) <= RECORD_MAX) return text;
-            // LINKS 를 먼저, 그다음 가장 큰 자리를 버린다.
+            // 링크의 칸을 먼저, 그다음 가장 큰 자리를 버린다.
             let most: string[] | null = null;
             let best: [boolean, number] = [false, -1];
-            for (const [sub, all] of this.places_) {
-                const total = all.reduce((a, p) => a + p.length, 0);
-                const key: [boolean, number] = [sub === LINKS && total > 0, total];
-                if (key[0] > best[0] || (key[0] === best[0] && key[1] > best[1])) { best = key; most = all; }
+            for (const [sub, all] of byName(this.places_)) {
+                const total = all.reduce((a, p) => a + Buffer.byteLength(p), 0);
+                const key: [boolean, number] = [isLinks(sub) && total > 0, total];
+                if (key[0] > best[0] || (key[0] === best[0] && key[1] >= best[1])) { best = key; most = all; }
             }
             if (most === null || most.length === 0) return text;
             most.pop();
         }
     }
 
-    /** 비밀 폴더 안의 링크가 지금 가리키는 곳을 더하고 돌려준다 — 비밀 자리로 이미 덮는 것은 뺀다. */
-    linksNow(home: string): string[] {
-        const shut = SECRET_SUBPATHS.flatMap((s) => real(join(home, s)) ?? []);
-        const now = (secretLinks(home).secrets ?? []).filter((t) => !shut.some((s) => within(t, s)));
-        if (now.length > 0) {
-            const all = this.places_.get(LINKS) ?? [];
-            for (const t of now) if (!all.includes(t)) all.push(t);
-            this.places_.set(LINKS, all);
+    /** 비밀 폴더 안의 링크가 지금 가리키는 곳을 더하고 돌려준다 — 비밀 자리로 이미 덮는 것은 뺀다. 도구 전용 자격 폴더의 것은 제 칸에 더하기만 한다. */
+    linksNow(home: string, root: string): string[] {
+        const links = secretLinks(home, root);
+        const besides = (list: string[] = [], subs: readonly string[]): string[] => {
+            const shut = subs.flatMap((s) => real(join(home, s)) ?? []);
+            return list.filter((t) => !shut.some((s) => within(t, s)));
+        };
+        const now = besides(links.secrets, SECRET_SUBPATHS);
+        for (const [key, list] of [[LINKS, now], [TOOL_LINKS, besides(links.toolSecrets, TOOL_SECRET_SUBPATHS)]] as const) {
+            if (list.length === 0) continue;
+            const all = this.places_.get(key) ?? [];
+            for (const t of list) if (!all.includes(t)) all.push(t);
+            this.places_.set(key, all);
         }
         return now;
     }
@@ -412,10 +445,11 @@ export class Record {
     worked(how: string, bin: string): boolean { return this.worked_.get(how) === stamp(bin); }
     mark(how: string, bin: string): void { this.worked_.set(how, stamp(bin)); }
 
-    /** 파일 도구가 닫을 자리 — `OWN_DIR` 칸은 링크인 `~/.openmake` 가 가리키던 곳(own), 비밀 자리와 그 안의 링크는 secrets. 문서 폴더처럼 비밀이 아닌 칸은 닫지 않는다. */
-    closedPlaces(): { own: string[]; secrets: string[] } {
+    /** 파일 도구가 닫을 자리 — `OWN_DIR` 칸은 링크인 `~/.openmake` 가 가리키던 곳(own), 비밀 자리와 그 안의 링크는 secrets. 문서 폴더처럼 비밀이 아닌 칸은 닫지 않는다.
+     * TOOL_LINKS 가운데 연결 폴더(root)를 품은 것은 보지 않는다 — 다른 폴더를 연결하면 닫아야 하므로 지우지는 않는다. */
+    closedPlaces(root: string): { own: string[]; secrets: string[] } {
         const at = (sub: string): string[] => this.places_.get(sub) ?? [];
-        return { own: [...at(OWN_DIR)], secrets: [...SECRET_SUBPATHS, ...TOOL_SECRET_SUBPATHS, LINKS].flatMap(at) };
+        return { own: [...at(OWN_DIR)], secrets: [...[...SECRET_SUBPATHS, ...TOOL_SECRET_SUBPATHS, LINKS].flatMap(at), ...at(TOOL_LINKS).filter((p) => !within(root, p))] };
     }
 
     /** 못 적으면 두고 본다 — 이 연결에서는 `Seen` 이 안다. 다른 프로그램의 `worked` 칸은 남기고, 그 사이 읽지 못하게 된 파일은 덮어쓰지 않는다. */
@@ -443,11 +477,12 @@ export class Record {
  * 다시 켠 뒤에도 닫아야 하는 자리 — 기록(`~/.openmake/linux-sandbox.json`)에 적힌, 비밀 자리가 가리키던 곳. 파일이 없으면 빈 것, 있는데 읽지 못하면
  * `Record.load` 가 던진다(파일을 다루지 않는다). 샌드박스가 macOS·Linux 에만 있어 Windows 에서는 부르지 않는다.
  */
-export function once(home: string): { own: string[]; secrets: string[] } {
-    return Record.load(home).closedPlaces();
+export function once(home: string, root: string): { own: string[]; secrets: string[] } {
+    return Record.load(home).closedPlaces(root);
 }
 
-const mapToObj = <T>(m: Map<string, T>): { [k: string]: T } => Object.fromEntries([...m].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+const byName = <T>(m: Map<string, T>): [string, T][] => [...m].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+const mapToObj = <T>(m: Map<string, T>): { [k: string]: T } => Object.fromEntries(byName(m));
 
 /** 이 bwrap 이 이 PC 에서 돌지를 정하는 것 — 관리자만 바꿀 수 있다. 달라졌으면 전에 된 것은 근거가 아니다(배포판이 막았을 수 있다). */
 function stamp(bin: string): string {
