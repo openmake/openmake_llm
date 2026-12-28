@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.232.13](https://github.com/openmake/openmake_llm/compare/v1.232.12...v1.232.13) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **bridge:** Windows 에서 도구 폴더의 링크가 작업 폴더의 위를 가리키면 연결이 거절되던 것을 고친다 ([ca51432](https://github.com/openmake/openmake_llm/commit/ca514320ca08074adb863611f9f0aaf65ec121c6))
+* **bridge:** 앱의 지원 폴더도 샌드박스에서 닫는다 ([604de1f](https://github.com/openmake/openmake_llm/commit/604de1f94666331dccb1b299c77784d6a5c510c7))
+
 ## [1.232.12](https://github.com/openmake/openmake_llm/compare/v1.232.11...v1.232.12) (2026-12-28)
 
 
