@@ -37,9 +37,16 @@ export interface SecretLinks { own?: string; secrets?: string[]; toolSecrets?: s
 /** 도구 프로파일이 홈에서 읽기를 여는 범위 — 프로파일을 만들 때 쓴 값 그대로(설계 D-22·§9 N2). closed 는 링크인 비밀이 가리키는 곳. */
 export interface ReadScope { home: string; allow: string[]; literals: string[]; closed?: string[] }
 
-export function within(p: string, dir: string): boolean {
-    const [a, d] = [literalPath(p), literalPath(dir)];
-    return a === d || d === '/' || a.startsWith(d + '/');
+/** `p` 가 `dir` 자신이거나 그 안인가 — 구분자는 그 OS 의 것이고, 구분자로 끝나는 것(드라이브의 뿌리 등)도 폴더로 본다. 적은 꼴은 맞춰 보지 않는다. */
+export function inside(p: string, dir: string, sep: string): boolean {
+    return p === dir || p.startsWith(dir.endsWith(sep) ? dir : dir + sep);
+}
+
+/** 적은 꼴(겹친 구분자와 끝의 구분자, Windows 의 `/`)을 맞춰 보는 `inside`. os 는 경로 규칙이다(시험이 바꾼다). */
+export function within(p: string, dir: string, os: typeof path.posix = path): boolean {
+    const bare = (s: string): string => (os.sep === '/' ? literalPath(s) : os.join(s).replace(/\\+$/, ''));
+    const d = bare(dir);
+    return d === '/' || inside(bare(p), d, os.sep);
 }
 
 /**
