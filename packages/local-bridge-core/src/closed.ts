@@ -7,7 +7,7 @@ import * as path from 'path';
 import {
     CLOSED_PLACE_ERROR, HOLDS_CLOSED_ERROR, LINUX_SANDBOX_RECORD, OWN_DIR, OWN_READ_SUBPATHS, SECRET_SUBPATHS, TOOL_SECRET_SUBPATHS,
 } from './constants';
-import { secretLinks, type SecretLinks } from './sandbox';
+import { inside, secretLinks, type SecretLinks } from './sandbox';
 import { once } from './linux-seen';
 
 /** macOS 기본 볼륨(APFS)이 ASCII 와 같은 이름으로 보는 글자 전부(Rust 와 같은 표). */
@@ -25,9 +25,6 @@ function fold(p: string): string {
     // 큰 글자로 갔다 와야 낱말 끝의 꼴(ς)도 같아진다. 글자마다 따로 바꾼다 — 한꺼번에 바꾸면 자리에 따라 꼴이 달라진다.
     return lower(p.normalize('NFD')).replace(/[\u0080-\u{10ffff}]/gu, (c) => SAME_AS_ASCII[c] ?? c.toUpperCase().toLowerCase()).normalize('NFD');
 }
-
-/** `p` 가 `dir` 자신이거나 그 안인가 — 구분자는 그 OS 의 것이다. */
-const inside = (p: string, dir: string, sep: string): boolean => p === dir || p.startsWith(dir.endsWith(sep) ? dir : dir + sep);
 
 /** 연결할 때 정한 닫힌 자리 — 견줄 경로는 푼 것이어야 한다. */
 export class Closed {

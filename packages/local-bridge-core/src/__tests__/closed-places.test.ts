@@ -13,6 +13,7 @@ jest.mock('os', () => {
 
 import { Closed } from '../closed';
 import { BridgeCore } from '../core';
+import { inside, within } from '../sandbox';
 import { LINUX_SANDBOX_RECORD, OWN_DIR, SECRET_LINK_LOOK_MAX, SECRET_LINK_SCAN_MAX } from '../constants';
 import type { BridgeMsg, BridgeResult } from '../types';
 
@@ -21,6 +22,43 @@ const CLOSED = ['ssh/plain', 'config/gcloud/plain', 'one.txt', 'own/new.json', '
 const OPEN = ['open.txt', 'config/other', 'own/bin/tool'];
 
 const describeLinks = process.platform === 'win32' ? describe.skip : describe;
+
+describe('경로의 비교', () => {
+    it.each([
+        ['C:\\u\\me', 'C:\\u\\me', true],
+        ['C:\\u\\me\\.ssh', 'C:\\u\\me', true],
+        ['C:\\u\\me/.ssh', 'C:\\u/me\\', true],
+        ['C:\\u\\me', 'C:\\', true],
+        ['C:\\', 'C:\\', true],
+        ['.openmake/keys', '.openmake', true],
+        ['\\\\srv\\share\\x', '\\\\srv\\share\\', true],
+        ['C:\\u\\me2', 'C:\\u\\me', false],
+        ['C:\\u', 'C:\\u\\me', false],
+        ['D:\\u\\me', 'C:\\', false],
+        ['C:\\dev\\null', '/dev', false],
+        ['C:\\U\\me', 'C:\\u', false],
+    ])('Windows: %s 가 %s 안인가', (p, dir, want) => {
+        expect(within(p, dir, path.win32)).toBe(want);
+    });
+    it.each([
+        ['/u/me', '/u/me', true],
+        ['/u/me/.ssh', '/u//me/', true],
+        ['/u', '/', true],
+        ['/u/me2', '/u/me', false],
+        ['/u', '/u/me', false],
+        ['/u/me\\x', '/u/me', false],
+    ])('macOS·Linux: %s 가 %s 안인가', (p, dir, want) => {
+        expect(within(p, dir, path.posix)).toBe(want);
+    });
+    it('구분자로 끝나는 자리도 그 안을 닫는다', () => {
+        expect(inside('/keys/a', '/', '/') && inside('/', '/', '/')).toBe(true);
+        expect(inside('/keys2', '/keys', '/')).toBe(false);
+        const c = Closed.of('C:\\u\\me', 'C:\\u\\me\\w', { secrets: ['D:\\', 'C:\\'] }, path.win32);
+        expect([c.has('D:\\keys\\a'), c.has('D:\\'), c.isUnder('D:\\')]).toEqual([true, true, true]);
+        // 홈을 품은 것은 버린다.
+        expect([c.has('C:\\u\\me\\w'), c.has('C:\\other')]).toEqual([false, false]);
+    });
+});
 
 describeLinks('닫힌 자리', () => {
     let root: string;
@@ -142,6 +180,22 @@ describeLinks('닫힌 자리', () => {
         const closed = Closed.of('/h', '/h/repo', { secrets: ['/h/repo/\u00e9\uac00\u03c3'] }, path.posix);
         for (const name of ['\u00e9\uac00\u03c3', 'e\u0301\u1100\u1161\u03c3', '\u00c9\uac00\u03a3', 'E\u0301\uac00\u03c2']) expect([name, closed.has(`/h/repo/${name}/id`)]).toEqual([name, true]);
         for (const name of ['e\uac00\u03c3', '\u00e9\uac01\u03c3']) expect([name, closed.has(`/h/repo/${name}/id`)]).toEqual([name, false]);
+    });
+
+    it('도구 자격 폴더의 링크가 연결한 폴더의 위를 가리키면 알리고 다룬다 — 비밀 폴더의 링크면 다루지 않고, 홈을 품은 곳은 버린다', async () => {
+        put('up/work/open.txt');
+        for (const d of ['.terraform.d', '.aws']) fs.mkdirSync(at(d));
+        const read = async (): Promise<[boolean, string | null]> => {
+            const core = connect('up/work');
+            return [(await send(core, { kind: 'read', path: 'open.txt' })).ok, core.notice()];
+        };
+        fs.symlinkSync(root, at('.aws/home'));
+        fs.symlinkSync(path.dirname(root), at('.aws/above'));
+        expect(await read()).toEqual([true, null]);
+        fs.symlinkSync(at('up'), at('.terraform.d/mine'));
+        expect(await read()).toEqual([true, expect.stringContaining('~/.terraform.d/mine 가 연결한 폴더나 그 위를 가리킵니다')]);
+        fs.symlinkSync(at('up'), at('.aws/mine'));
+        expect((await read())[0]).toBe(false);
     });
 
     describe('다 지키지 못하면 알린다', () => {
