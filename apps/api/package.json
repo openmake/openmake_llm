@@ -73,7 +73,7 @@
         "kordoc": "^4.25.106",
         "lru-cache": "^11.6.3",
         "multer": "^2.5.0",
-        "nodemailer": "^10.6.8",
+        "nodemailer": "^11.1.0",
         "officeparser": "^8.9.1",
         "openai": "^7.79.0",
         "ora": "^10.0.0",
