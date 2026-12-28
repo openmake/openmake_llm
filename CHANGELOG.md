@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.232.11](https://github.com/openmake/openmake_llm/compare/v1.232.10...v1.232.11) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **deps:** bump nodemailer from 10.6.8 to 11.1.0 ([51c286f](https://github.com/openmake/openmake_llm/commit/51c286f204fb466719f062b978c1385d5608111e))
+* **deps:** bump the minor-and-patch group with 11 updates ([0668ba5](https://github.com/openmake/openmake_llm/commit/0668ba566c590e30d6ada55035a10f6d459c52db))
+* **deps:** 디자인 시스템 0.7.35 에 맞춰 컴포넌트 참조를 다시 만든다 ([66a31bc](https://github.com/openmake/openmake_llm/commit/66a31bce216e8c6a321794c2ad54dca9c5b5b7c9))
+
+## [1.232.10](https://github.com/openmake/openmake_llm/compare/v1.232.9...v1.232.10) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **deps:** litellm 1.114.2 → 1.115.1 ([89ef104](https://github.com/openmake/openmake_llm/commit/89ef1041a40aa35223a22c8ce15597a7f2148379))
+
+## [1.232.9](https://github.com/openmake/openmake_llm/compare/v1.232.8...v1.232.9) (2026-12-27)
+
+
+### 📝 문서
+
+* **changelog:** 1.232.9 에 실리는 시험 안정화([#3075](https://github.com/openmake/openmake_llm/issues/3075))를 적는다 ([11d6a21](https://github.com/openmake/openmake_llm/commit/11d6a219b6dbb160336ed68a59b31dfc7d629c87))
+
 ## [1.232.8](https://github.com/openmake/openmake_llm/compare/v1.232.7...v1.232.8) (2026-12-27)
 
 
