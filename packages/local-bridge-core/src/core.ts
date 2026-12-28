@@ -208,6 +208,9 @@ export class BridgeCore {
         }
     }
 
+    /** 다 지키지 못하는 것이 있으면 사용자에게 알릴 글 — 연결할 때 본 것이고, 새로 살피지는 않는다. */
+    notice(): string | null { return this.closed instanceof Closed ? this.closed.missed : null; }
+
     /** 일괄 승인 중인 작업 수 — 호스트 UI(메뉴 등) 표시용. */
     /** 이 PC 에서 exec 를 bubblewrap 으로 가두는가(Linux, 연결 뒤에 안다). */
     usesBwrap(): boolean { return this.bwrap !== null; }
@@ -368,6 +371,7 @@ export class BridgeCore {
         const sh = shellInvocation(command);
         if (!this.bwrap || !this.linuxSpec) return sh;
         const blocked = this.execRefusal(); if (blocked) throw new ExecRefusedError(blocked); // 기다리는 사이 바뀌었거나 거절이 섰으면 허락됐어도 실행하지 않는다
+        const secret = this.seen.lookAgain(this.linuxSpec); if (secret) throw new ExecRefusedError(secret);
         return { file: this.bwrap, args: [...bwrapArgs(this.linuxSpec, this.seen, base), sh.file, ...sh.args] };
     }
 
