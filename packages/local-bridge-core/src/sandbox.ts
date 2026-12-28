@@ -10,7 +10,7 @@ import * as os from 'os';
 import * as path from 'path';
 import {
     CACHE_SUBPATHS, GIT_CONFIG_READ_MAX, HOME_PRIVACY_SUBPATHS, PATH_PROBE_ENV_EXTRA_POSIX, OUTSIDE_AGENT_DENY, OWN_DIR, OWN_READ_SUBPATHS, SANDBOX_BIN, SANDBOX_PROFILE_MISSING_ERROR,
-    LINK_HOP_MAX, SANDBOX_SPAWN_ERROR_PREFIX, SECRET_LINK_SCAN_DEPTH, SECRET_LINK_SCAN_MAX, SECRET_SUBPATHS, sbq, sbSub, TOOL_ANCESTOR_MAX, TOOL_ANCESTOR_READ_NAMES, TOOL_HOME_READ_SUBPATHS,
+    LINK_HOP_MAX, SANDBOX_SPAWN_ERROR_PREFIX, SECRET_LINK_LOOK_MAX, SECRET_LINK_SCAN_DEPTH, SECRET_LINK_SCAN_MAX, SECRET_SUBPATHS, sbq, sbSub, TOOL_ANCESTOR_MAX, TOOL_ANCESTOR_READ_NAMES, TOOL_HOME_READ_SUBPATHS,
     TOOL_READ_EXTRA_MAX, TOOL_SECRET_SUBPATHS, USER_TMP_WRITE_REGEX,
 } from './constants';
 import { execCacheBase, execCacheDir } from './exec-cache';
@@ -28,8 +28,12 @@ function literalPath(p: string): string {
  * links: 비밀 자리가 링크일 때 가리키는 곳(두 프로파일) — 커널은 링크를 다 푼 경로로 견주므로 링크 이름과 함께 닫는다.
  */
 export interface ToolRead { top?: string | null; extra?: string[]; literals?: string[]; links?: SecretLinks }
-/** 가리키는 곳 — own: `~/.openmake`, secrets: `SECRET_SUBPATHS`, toolSecrets: `TOOL_SECRET_SUBPATHS`. 링크가 아닌 것은 싣지 않는다. */
-export interface SecretLinks { own?: string; secrets?: string[]; toolSecrets?: string[] }
+/**
+ * 가리키는 곳 — own: `~/.openmake`, secrets: `SECRET_SUBPATHS`, toolSecrets: `TOOL_SECRET_SUBPATHS`. 링크가 아닌 것은 싣지 않는다.
+ * ways: 닫는 자리에서 가리키는 곳까지 거치는 링크들의 자리(닫는 자리 자신은 뺀다) — 읽기는 그대로 두고 바꾸지 못하게 한다. toolWays 는 도구 자격의
+ * 것이다(승인된 명령은 그 파일을 쓰므로 도구 프로파일에서만 지킨다). missed: 훑는 한계를 넘어 지키지 못하는 것이 있으면 사용자에게 알릴 글.
+ */
+export interface SecretLinks { own?: string; secrets?: string[]; toolSecrets?: string[]; ways?: string[]; toolWays?: string[]; missed?: string }
 /** 도구 프로파일이 홈에서 읽기를 여는 범위 — 프로파일을 만들 때 쓴 값 그대로(설계 D-22·§9 N2). closed 는 링크인 비밀이 가리키는 곳. */
 export interface ReadScope { home: string; allow: string[]; literals: string[]; closed?: string[] }
 
@@ -169,14 +173,15 @@ export function sandboxProfileText(root: string, git: GitPaths | null, home: str
     const common = g ? g.commonDir || g.gitDir : '';
     const separate = !!g && literalPath(common) !== literalPath(g.gitDir);
     const privacy = sbSub(home, HOME_PRIVACY_SUBPATHS);
-    const { own: ownAt = path.join(home, OWN_DIR), secrets = [], toolSecrets = [] } = read.links ?? {};
+    const { own: ownAt = path.join(home, OWN_DIR), secrets = [], toolSecrets = [], ways: allWays = [], toolWays = [] } = read.links ?? {};
+    const ways = [...allWays, ...(tool ? toolWays : [])];
     const inOwn = within(root, ownAt);
     const own = ownLines(ownAt, [root, cache], inOwn);
     const secretList = [...SECRET_SUBPATHS.map((d) => path.join(home, d)), ...secrets];
     const toolSecretList = [...TOOL_SECRET_SUBPATHS.map((d) => path.join(home, d)), ...toolSecrets];
     const [secretPaths, toolSecretPaths] = [subs(secretList), subs(toolSecretList)];
     const gitDirs = protect.filter((p) => p.gitDir).flatMap((p) => [p.commonDir || p.gitDir, p.gitDir]);
-    const steps = stepsInside(root, [...secretList, ...(tool ? toolSecretList : []), ownAt, ...gitDirs]);
+    const steps = stepsInside(root, [...secretList, ...(tool ? toolSecretList : []), ownAt, ...ways, ...gitDirs]);
     const toolRead = (): string[] => {
         const [allow, lits] = toolAllow(root, home, read);
         const items = [subs(allow), ...lits.map((l) => `(literal ${sbq(l)})`)].join(' ');
@@ -200,6 +205,7 @@ export function sandboxProfileText(root: string, git: GitPaths | null, home: str
         `(allow file-read* ${subs(reopen(root, g, home, read.top))})`,
         ...(inOwn ? [] : own),
         `(deny file-read* file-write* ${secretPaths})`,
+        ...(ways.length ? [`(deny file-write*${ways.map((w) => ` (literal ${sbq(w)})`).join('')})`] : []),
         ...(tool ? [`(deny file-read* file-write* ${toolSecretPaths})`] : []),
         ...(tool ? [`(deny file-read-metadata ${secretPaths} ${toolSecretPaths})`] : []),
         ...(tool ? ['(deny network*)'] : []),
@@ -326,28 +332,80 @@ function aim(p: string, hops = LINK_HOPS_MAX): string | null {
     return aim(path.resolve(up, to), hops - 1);
 }
 
-/** 실행 권한이 있는 보통 파일인가. */
-function isProgram(p: string): boolean {
-    try { const st = fs.statSync(p); return st.isFile() && (st.mode & 0o111) !== 0; } catch { return false; }
+/** `aim` 가운데 닫을 수 있는 것 — `/dev` 아래(`~/.ssh/known_hosts` → `/dev/null` 등)는 뺀다: 닫으면 `>/dev/null` 을 쓰는 명령이 다 막힌다. */
+function led(p: string): string | null {
+    const t = aim(p);
+    return t === null || within(t, '/dev') ? null : t;
 }
 
-/**
- * 비밀 폴더(dirs — 실제 경로) **안의** 링크가 가리키는 곳 — 얕은 것부터, SECRET_LINK_SCAN_DEPTH 단계까지 left 개만 본다. 실행 파일은 뺀다: docker 의
- * 플러그인처럼 폴더 안에 도구로 가는 링크를 두는 것이 있고, 닫으면 그 도구가 돌지 않는다.
- */
-function linksInside(dirs: string[], left: number): string[] {
+/** 경로의 조각 — 뿌리가 있으면 그것이 첫 조각이다. */
+function partsOf(p: string): string[] {
+    const { root } = path.parse(p);
+    return [...(root ? [root] : []), ...p.slice(root.length).split(path.sep === '/' ? '/' : /[\\/]/).filter((s) => s !== '' && s !== '.')];
+}
+
+/** p 를 풀며 거치는 링크들의 자리 — 폴더까지는 푼 경로다. p 자신이 링크면 그것도 든다. */
+function linksOnTheWay(p: string): string[] {
     const out: string[] = [];
-    for (let depth = 0; depth < SECRET_LINK_SCAN_DEPTH; depth++) {
+    const left = partsOf(p).reverse();
+    let at = '';
+    for (let part = left.pop(); part !== undefined; part = left.pop()) {
+        if (part === '..') { at = path.dirname(at); continue; }
+        if (path.isAbsolute(part)) { at = part; continue; } // 뿌리면 앞의 것을 갈음한다
+        const next = path.join(at, part);
+        let to: string | null = null;
+        try { to = fs.readlinkSync(next); } catch { /* 링크가 아니다 */ }
+        if (to === null || out.length >= LINK_HOPS_MAX) { at = next; continue; }
+        // 폴더는 디스크의 표기로 — 링크에 적힌 대소문자는 다를 수 있다.
+        out.push(path.join(realOrNull(at) ?? at, part));
+        left.push(...partsOf(to).reverse());
+    }
+    return out;
+}
+
+/** 스크립트, ELF, Mach-O(한 구조와 여러 구조, 두 바이트 차례), Windows 실행 파일(WSL 이 띄운다) — 파일 머리를 16진수로. */
+const PROGRAM_HEADS = ['2321', '7f454c46', 'feedface', 'feedfacf', 'cefaedfe', 'cffaedfe', 'cafebabe', 'cafebabf', '4d5a'];
+
+/**
+ * 프로그램인가 — 실행 권한이 있고 머리도 프로그램의 것인 보통 파일. 권한만 보면 권한을 그대로 옮긴 사본이나 권한이 없는 디스크(모두 0777 로 보인다)의
+ * 비밀까지 프로그램이 된다. 머리를 읽지 못하면 권한만 본다 — 읽지 못하는 파일은 새지도 않는다.
+ */
+function isProgram(p: string): boolean {
+    try { const st = fs.statSync(p); if (!st.isFile() || (st.mode & 0o111) === 0) return false; } catch { return false; }
+    let fd: number;
+    try { fd = fs.openSync(p, 'r'); } catch { return true; }
+    try {
+        const buf = Buffer.alloc(4);
+        const head = buf.toString('hex', 0, fs.readSync(fd, buf, 0, 4, 0));
+        return PROGRAM_HEADS.some((h) => head.startsWith(h));
+    } catch { return true; } finally { fs.closeSync(fd); }
+}
+
+/** 폴더 안의 링크 하나와 그것이 가리키는 곳. */
+interface Led { at: string; to: string }
+/** 폴더 안을 훑은 것 — beyond 는 한계를 넘은 곳에 있어 닫지 않는 것, stopped 는 다 보지 못하고 멈춘 폴더. */
+interface Inside { found: Led[]; beyond: Led[]; stopped: string | null }
+
+/**
+ * 비밀 폴더(dirs — 실제 경로) **안의** 링크와 그것이 가리키는 곳 — 얕은 것부터, 정한 단계와 개수까지만 닫는다. 그 너머는 닫지 못한 링크가 있는지만
+ * 본다. 실행 파일은 뺀다: docker 의 플러그인처럼 폴더 안에 도구로 가는 링크를 두는 것이 있고, 닫으면 그 도구가 돌지 않는다.
+ */
+function linksInside(dirs: string[]): Inside {
+    const out: Inside = { found: [], beyond: [], stopped: null };
+    let seen = 0;
+    for (let depth = 0; dirs.length > 0; depth++) {
         const next: string[] = [];
         for (const dir of dirs) {
             let entries: fs.Dirent[] = [];
             try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { /* 폴더가 아니거나 읽지 못한다 */ }
             for (const e of entries) {
-                if (left-- <= 0) return out;
-                const p = path.join(dir, e.name);
-                if (e.isDirectory()) next.push(p);
-                const t = e.isSymbolicLink() ? aim(p) : null;
-                if (t !== null && !isProgram(t)) out.push(t);
+                if (seen === SECRET_LINK_LOOK_MAX) { out.stopped = dir; return out; }
+                const kept = depth < SECRET_LINK_SCAN_DEPTH && seen < SECRET_LINK_SCAN_MAX;
+                seen++;
+                const at = path.join(dir, e.name);
+                if (e.isDirectory()) next.push(at);
+                const to = e.isSymbolicLink() ? led(at) : null;
+                if (to !== null && !isProgram(to)) (kept ? out.found : out.beyond).push({ at, to });
             }
         }
         dirs = next;
@@ -355,25 +413,60 @@ function linksInside(dirs: string[], left: number): string[] {
     return out;
 }
 
+/** 닫지 못한 것을 사용자에게 알리는 글 — 없으면 null. */
+function missedText(home: string, link: string | undefined, stopped: string | null): string | null {
+    const shown = (p: string): string => {
+        const rel = path.relative(home, p);
+        return (rel.startsWith('..') || path.isAbsolute(rel) ? p : `~/${rel}`).replace(/\p{Cc}/gu, '?');
+    };
+    if (link !== undefined) return `자격증명 폴더 안의 링크가 너무 깊거나 많아 다 지키지 못합니다. ${shown(link)} 가 가리키는 파일은 명령과 도구가 읽을 수 있습니다. 링크를 그 폴더의 ${SECRET_LINK_SCAN_DEPTH}단계 안으로 옮기거나 쓰지 않는 파일을 지운 뒤 다시 연결하세요.`;
+    if (stopped !== null) return `자격증명 폴더에 파일이 너무 많아 ${shown(stopped)} 부터는 링크가 있는지 보지 못했습니다. 그 링크가 가리키는 파일은 명령과 도구가 읽을 수 있습니다. 쓰지 않는 파일을 지운 뒤 다시 연결하세요.`;
+    return null;
+}
+
 /**
  * 링크인 비밀 자리가 가리키는 곳 — 중간 폴더가 링크인 것(`~/.config` 등)과 비밀 폴더 안의 링크도 담는다. 홈 자신이나 그 위를 가리키면 버린다: 막으면
- * 아무 명령도 돌지 못한다. `/dev` 아래(`~/.ssh/known_hosts` → `/dev/null` 등)도 버린다: 닫으면 `>/dev/null` 을 쓰는 명령이 다 막힌다. `~/.openmake` 의
- * 비밀은 이 프로그램이 쓰는 폴더라 안을 훑지 않는다.
+ * 아무 명령도 돌지 못한다. `~/.openmake` 의 비밀은 이 프로그램이 쓰는 폴더라 안을 훑지 않는다.
  */
 export function secretLinks(home: string): SecretLinks {
-    const notDev = (t: string): boolean => !within(t, '/dev');
-    const targets = (list: string[]): string[] => list.flatMap((d) => {
+    const targets = (list: string[], passed: string[]): string[] => list.flatMap((d) => {
         const p = path.join(home, d);
-        const t = aim(p);
-        return t === null || t === p || within(home, t) ? [] : [t];
+        const t = led(p);
+        if (t === null || t === p || within(home, t)) return [];
+        passed.push(...linksOnTheWay(p).filter((w) => w !== p));
+        return [t];
     });
-    const [own] = targets([OWN_DIR]);
-    const secrets = targets(SECRET_SUBPATHS).filter(notDev);
-    const places = SECRET_SUBPATHS.filter((d) => !d.startsWith(`${OWN_DIR}/`)).flatMap((d) => realOrNull(path.join(home, d)) ?? []).filter((p) => !within(home, p));
-    for (const t of linksInside(places, SECRET_LINK_SCAN_MAX)) {
-        if (notDev(t) && !within(home, t) && ![...places, ...secrets].some((s) => within(t, s))) secrets.push(t);
+    const folders = (list: string[]): string[] => list.filter((d) => !d.startsWith(`${OWN_DIR}/`)).flatMap((d) => realOrNull(path.join(home, d)) ?? []).filter((p) => !within(home, p));
+    const shutBy = (p: string, ...lists: string[][]): boolean => lists.some((l) => l.some((s) => within(p, s)));
+
+    const [passed, toolPassed]: [string[], string[]] = [[], []];
+    const secrets = targets(SECRET_SUBPATHS, passed);
+    const toolSecrets = targets(TOOL_SECRET_SUBPATHS, toolPassed);
+    const [own] = targets([OWN_DIR], passed);
+    const places = folders(SECRET_SUBPATHS);
+    const inside = linksInside(places);
+    for (const { at, to } of inside.found) {
+        if (within(home, to)) continue;
+        passed.push(...linksOnTheWay(at));
+        if (!shutBy(to, places, secrets)) secrets.push(to);
     }
-    return { ...(own ? { own } : {}), secrets, toolSecrets: targets(TOOL_SECRET_SUBPATHS).filter(notDev) };
+    const toolPlaces = folders(TOOL_SECRET_SUBPATHS);
+    const toolInside = linksInside(toolPlaces);
+    for (const { at, to } of toolInside.found) {
+        if (within(home, to)) continue;
+        toolPassed.push(...linksOnTheWay(at));
+        if (!shutBy(to, places, secrets, toolPlaces, toolSecrets)) toolSecrets.push(to);
+    }
+    const open = inside.beyond.find(({ to }) => !within(home, to) && !shutBy(to, places, secrets))
+        ?? toolInside.beyond.find(({ to }) => !within(home, to) && !shutBy(to, places, secrets, toolPlaces, toolSecrets));
+    const missed = missedText(home, open?.at, inside.stopped ?? toolInside.stopped);
+    // 닫는 자리 안의 것은 이미 바꾸지 못한다.
+    const ways = [...new Set(passed)].filter((w) => !shutBy(w, places, secrets));
+    const toolWays = [...new Set(toolPassed)].filter((w) => !ways.includes(w) && !shutBy(w, places, secrets, toolPlaces));
+    return {
+        ...(own ? { own } : {}), secrets, toolSecrets,
+        ...(ways.length ? { ways } : {}), ...(toolWays.length ? { toolWays } : {}), ...(missed !== null ? { missed } : {}),
+    };
 }
 
 /** 연결 때 프로파일 두 개(exec·도구)와 읽기 범위 — 홈 realpath 가 실패하면 null(fail-closed). home 은 테스트가 바꾼다. */

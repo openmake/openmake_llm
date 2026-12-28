@@ -11,8 +11,9 @@ jest.mock('os', () => {
     return { ...actual, homedir: (): string => mockHome || actual.homedir() };
 });
 
+import { Closed } from '../closed';
 import { BridgeCore } from '../core';
-import { LINUX_SANDBOX_RECORD, OWN_DIR } from '../constants';
+import { LINUX_SANDBOX_RECORD, OWN_DIR, SECRET_LINK_LOOK_MAX, SECRET_LINK_SCAN_MAX } from '../constants';
 import type { BridgeMsg, BridgeResult } from '../types';
 
 const BODY = 'marked body\n';
@@ -123,6 +124,53 @@ describeLinks('닫힌 자리', () => {
         const write = async (p: string): Promise<boolean> => (await send(core, { kind: 'write', path: p, contentB64: 'eA==' })).ok;
         for (const p of ['dots/aws/credentials', 'dots/kube.yml', 'cfg/gcloud/x']) expect([p, await write(p)]).toEqual([p, false]);
         for (const p of ['dots/other', 'cfg/app/x']) expect([p, await write(p)]).toEqual([p, true]);
+    });
+
+    it('거쳐 가는 링크와 그것이 든 폴더는 지우지 못하고, 옆의 것은 지운다', async () => {
+        for (const p of ['w/kube/plain', 'w/hosts.yml', 'w/in/x']) put(p);
+        fs.symlinkSync(at('w/kube'), at('w/in/way'));
+        fs.symlinkSync(at('w/in/way'), at('.kube'));
+        fs.mkdirSync(at('.config/gh'), { recursive: true });
+        fs.symlinkSync(at('w/hosts.yml'), at('.config/gh/hosts.yml')); // 도구 전용 자격 폴더 안의 링크
+        const core = connect('w');
+        for (const p of ['in/way', 'in']) expect([p, await errorOf(core, { kind: 'delete', path: p })]).toEqual([p, expect.stringContaining('폴더째 지우지 않습니다')]);
+        for (const p of ['in/way/plain', 'hosts.yml']) for (const kind of ['read', 'delete']) expect([p, kind, await errorOf(core, { kind, path: p })]).toEqual([p, kind, expect.stringContaining('자격증명')]);
+        expect([same('kube/plain'), same('hosts.yml'), (await send(core, { kind: 'delete', path: 'in/x' })).ok]).toEqual([true, true, true]);
+    });
+
+    it('아직 없던 대상이 다른 표기로 생겨도 닫힌 자리다 — 풀어 쓴 한글과 악센트, 대소문자', () => {
+        const closed = Closed.of('/h', '/h/repo', { secrets: ['/h/repo/\u00e9\uac00\u03c3'] }, path.posix);
+        for (const name of ['\u00e9\uac00\u03c3', 'e\u0301\u1100\u1161\u03c3', '\u00c9\uac00\u03a3', 'E\u0301\uac00\u03c2']) expect([name, closed.has(`/h/repo/${name}/id`)]).toEqual([name, true]);
+        for (const name of ['e\uac00\u03c3', '\u00e9\uac01\u03c3']) expect([name, closed.has(`/h/repo/${name}/id`)]).toEqual([name, false]);
+    });
+
+    describe('다 지키지 못하면 알린다', () => {
+        const told = (set: () => void): string | null => {
+            for (const p of ['.aws/a/b/c/x', 'w/open.txt', 'w/ssh/id']) put(p);
+            fs.symlinkSync(at('w/ssh'), at('.ssh'));
+            set();
+            return connect('w').notice();
+        };
+        const link = (to: string, from: string): void => { fs.mkdirSync(path.dirname(at(from)), { recursive: true }); fs.symlinkSync(at(to), at(from)); };
+        const many = (): void => { for (let i = 0; i < SECRET_LINK_SCAN_MAX; i++) put(`.aws/y${String(i).padStart(3, '0')}`); };
+
+        it('파일이 많기만 하거나, 이미 닫힌 곳·홈을 가리키면 알리지 않는다', () => {
+            expect(told(many)).toBeNull();
+            fs.rmSync(at('.ssh'));
+            expect(told(() => { link('w/ssh', '.aws/a/b/c/s'); link('.', '.aws/a/b/c/h'); })).toBeNull();
+        });
+        it.each([
+            ['너무 깊은 링크', '.aws/a/b/c/key', false],
+            ['상한 뒤의 링크', '.aws/zz', true],
+            ['도구 전용 자격 폴더의 깊은 링크', '.config/gh/a/b/token', false],
+        ])('%s', (_name, from, full) => {
+            const why = told(() => { if (full) many(); link('w/open.txt', from); });
+            expect(why).toContain(`~/${from} 가 가리키는 파일`);
+        });
+        it('다 보지 못하고 멈춰도 알린다', () => {
+            const why = told(() => { put('.aws/big/0'); for (let i = 1; i <= SECRET_LINK_LOOK_MAX; i++) fs.closeSync(fs.openSync(at(`.aws/big/${i}`), 'w')); });
+            expect(why).toContain('~/.aws/big 부터는');
+        }, 60_000);
     });
 
     it('닫힌 자리를 정하지 못하면 파일도 다루지 않고, 준비가 되면 다시 다룬다', async () => {

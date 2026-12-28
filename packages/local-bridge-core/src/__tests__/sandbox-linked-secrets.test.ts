@@ -41,6 +41,7 @@ import { buildSandboxProfiles, reachable, secretLinks } from '../sandbox';
         const closed = (): string[] => (profiles('repo').scope.closed ?? []).map((p) => path.relative(home, p));
         it('두 단계까지 가리키는 곳을 닫는다 — 실행 파일과 홈을 가리키는 것은 뺀다', () => {
             for (const p of ['dots/cred', 'dots/deep', 'dots/deeper', 'dots/plugin']) put(p);
+            fs.writeFileSync(at('dots/plugin'), '#!/bin/sh\n');
             fs.chmodSync(at('dots/plugin'), 0o755);
             link('dots/cred', '.aws/credentials');
             link('dots/deep', '.aws/a/k');
@@ -50,6 +51,29 @@ import { buildSandboxProfiles, reachable, secretLinks } from '../sandbox';
             link('dots/ssh/id', 'dots/ssh/again'); // 이미 닫힌 자리 안
             expect(closed()).toEqual(expect.arrayContaining(['dots/ssh', 'dots/cred', 'dots/deep']));
             for (const p of ['dots/deeper', 'dots/plugin', '', 'dots/ssh/id']) expect(closed()).not.toContain(p);
+        });
+        it('실행 권한이 붙은 비밀도 닫는다 — 도구로 가는 링크는 파일 머리로 알아보고 연 채 둔다', () => {
+            const files: [string, string][] = [['dots/cred', '[default]\nkey = x\n'], ['dots/empty', ''], ['dots/script', '#!/bin/sh\n'], ['dots/elf', '\x7fELF\x02\x01'], ['dots/macho', '\xcf\xfa\xed\xfe\x0c'], ['dots/exe', 'MZ\x90']];
+            files.forEach(([p, body], i) => { put(p); fs.writeFileSync(at(p), body, 'latin1'); fs.chmodSync(at(p), 0o777); link(p, `.aws/${i}`); });
+            expect(files.map(([p]) => p).filter((p) => closed().includes(p))).toEqual(['dots/cred', 'dots/empty']);
+        });
+        it('도구 전용 자격 폴더 안의 링크도 따라간다 — 도구에게만 닫는다', () => {
+            for (const p of ['repo/hosts', 'repo/deep', 'repo/tool']) put(p);
+            fs.writeFileSync(at('repo/tool'), '#!body');
+            fs.chmodSync(at('repo/tool'), 0o755);
+            link('repo/hosts', '.config/gh/hosts.yml');
+            link('repo/deep', '.azure/a/token');
+            link('repo/tool', '.terraform.d/plugins/p');
+            const { secrets = [], toolSecrets = [] } = secretLinks(home);
+            expect(toolSecrets).toEqual(expect.arrayContaining([at('repo/hosts'), at('repo/deep')]));
+            expect([...secrets, ...toolSecrets]).not.toContain(at('repo/tool'));
+            expect(secrets).not.toContain(at('repo/hosts')); // 승인된 명령은 전처럼 읽는다
+        });
+        it('거쳐 가는 링크가 없으면 프로파일에 줄을 더하지 않는다', () => {
+            for (const p of ['.config', '.openmake']) fs.rmSync(at(p)); // 비밀까지 가는 길의 폴더가 링크인 것 — 남는 `.ssh`·`.npmrc` 는 곧바로 가리킨다
+            const { ways, toolWays, missed } = secretLinks(home);
+            expect({ ways, toolWays, missed }).toEqual({ ways: undefined, toolWays: undefined, missed: undefined });
+            expect(profiles('repo').tool).not.toMatch(/^\(deny file-write\* \(literal/m);
         });
         it('링크가 상한보다 많으면 상한까지만 본다', () => {
             for (let i = 0; i <= SECRET_LINK_SCAN_MAX; i++) link('repo/x', `.aws/${i}`);
@@ -82,6 +106,52 @@ import { buildSandboxProfiles, reachable, secretLinks } from '../sandbox';
         it('`.ssh/known_hosts` 가 `/dev/null` 이어도 `>/dev/null` 을 쓸 수 있다', () => {
             fs.symlinkSync('/dev/null', at('.ssh/known_hosts'));
             expect(spawnSync(SANDBOX_BIN, ['-p', profiles('repo').exec, '/bin/sh', '-c', 'echo hi >/dev/null'], { encoding: 'utf8' }).status).toBe(0);
+        });
+        it('도구 전용 자격 폴더 안의 링크가 가리키는 파일은 도구만 못 읽는다', () => {
+            put('repo/hosts');
+            fs.mkdirSync(at('.config/gh'), { recursive: true });
+            fs.symlinkSync(at('repo/hosts'), at('.config/gh/hosts.yml'));
+            expect([readable('repo', 'exec', ['repo/hosts', 'repo/x']), readable('repo', 'tool', ['repo/hosts', 'repo/x'])]).toEqual([['repo/hosts', 'repo/x'], ['repo/x']]);
+        });
+        describe('닫는 자리까지 링크를 여럿 거칠 때', () => {
+            const ok = (profile: string, file: string, ...args: string[]): boolean => spawnSync(SANDBOX_BIN, ['-p', profile, file, ...args], { encoding: 'utf8' }).status === 0;
+            const link = (to: string, from: string): void => { fs.mkdirSync(path.dirname(at(from)), { recursive: true }); fs.rmSync(at(from), { force: true }); fs.symlinkSync(at(to), at(from)); };
+            it('거쳐 가는 링크도 지킨다 — 바꾸거나 옮기거나 그 폴더의 이름을 바꾸지 못하고, 옆의 것은 그대로 된다', () => {
+                for (const p of ['keys/id', 'token', 'other/id', 'repo/in/x', 'plain/x']) put(p);
+                link('keys', 'repo/in/a');
+                link('repo/in/a', '.ssh');
+                // 가운데 폴더가 링크인 것, 도구의 자격, 비밀 폴더 안의 링크에서 이어진 것.
+                link('plain', 'repo/d');
+                link('repo/d/x', '.kube');
+                link('dots/npmrc', 'repo/n');
+                link('repo/n', '.netrc');
+                link('token', 'repo/t');
+                link('repo/t', '.aws/token');
+                link('other', 'repo/mine');
+                const made = profiles('repo');
+                for (const kind of ['exec', 'tool'] as const) {
+                    const run = (file: string, ...args: string[]): boolean => ok(made[kind], file, ...args);
+                    for (const a of ['repo/in/a', 'repo/d', 'repo/t']) {
+                        expect([kind, a, run('/bin/ln', '-sfn', at('other'), at(a)), run('/bin/rm', at(a)), run('/bin/mv', at(a), at('repo/moved'))]).toEqual([kind, a, false, false, false]);
+                    }
+                    // 승인된 명령은 도구의 자격을 다룬다.
+                    expect([kind, run('/bin/rm', at('repo/n'))]).toEqual([kind, kind === 'exec']);
+                    link('dots/npmrc', 'repo/n');
+                    expect(run('/bin/mv', at('repo/in'), at('repo/out'))).toBe(false);
+                    expect([run('/bin/ln', '-sfn', at('plain'), at('repo/mine')), run('/usr/bin/touch', at('repo/in/y')), run('/bin/rm', at('repo/in/y'))]).toEqual([true, true, true]);
+                }
+                expect(ok(made.exec, '/bin/ls', `${at('repo/d')}/`)).toBe(true); // 거쳐 가는 것은 막지 않는다
+                expect(readable('repo', 'exec', ['keys/id', 'token'])).toEqual([]);
+            });
+            it('링크에 적힌 표기가 디스크와 달라도 지킨다', () => {
+                for (const p of ['keys/id', 'other/id']) put(p);
+                link('keys', 'repo/In/way\u00e9');
+                link('REPO/in/WAYe\u0301', '.ssh');
+                if (!fs.existsSync(at('REPO/in/WAYe\u0301'))) return; // 대소문자를 가리는 볼륨
+                const { exec } = profiles('repo');
+                const way = at('repo/In/way\u00e9');
+                expect([ok(exec, '/bin/rm', way), ok(exec, '/bin/ln', '-sfn', at('other'), way), ok(exec, '/bin/mv', at('repo/In'), at('repo/out'))]).toEqual([false, false, false]);
+            });
         });
         it('비밀이 아닌 옆 파일과 도구는 읽고, 승인된 명령은 `.npmrc` 를 읽는다', () => {
             expect(readable('repo', 'exec', ['dots/config/other', '.openmake/bin/omk', '.npmrc'])).toEqual(['dots/config/other', '.openmake/bin/omk', '.npmrc']);

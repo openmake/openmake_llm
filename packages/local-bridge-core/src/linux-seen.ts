@@ -33,6 +33,9 @@ const RECORD_MAX = 1 << 18;
 const PLACES_MAX = 32;
 /** 비밀 폴더 **안의** 링크가 가리키던 곳을 적는 칸 — 비밀 자리마다의 한계(PLACES_MAX)를 쓰지 않게 따로 둔다. */
 const LINKS = 'links';
+/** 도구 전용 자격 폴더 안의 링크가 가리키던 곳 — 파일 도구에만 닫는다. 승인된 명령은 전처럼 읽는다. */
+const TOOL_LINKS = 'toolLinks';
+const isLinks = (sub: string): boolean => sub === LINKS || sub === TOOL_LINKS;
 /** 이보다 긴 경로는 적지 않는다 — Linux 의 경로 한계다. */
 const PLACE_MAX = 4096;
 
@@ -354,10 +357,10 @@ export class Record {
         for (const [k, s] of worked) if (!this.worked_.has(k)) this.worked_.set(k, s);
     }
 
-    /** 파일에 적을 글 — 읽을 수 있는 크기에 맞춘다. 넘치면 LINKS, 그다음 가장 많이 차지한 자리의 새것부터 버리고 `worked` 는 늘 남긴다. */
+    /** 파일에 적을 글 — 읽을 수 있는 크기에 맞춘다. 넘치면 링크의 칸(isLinks), 그다음 가장 많이 차지한 자리의 새것부터 버리고 `worked` 는 늘 남긴다. */
     private text(): string {
         for (const [sub, all] of this.places_) {
-            const keep = all.filter((p) => p.length <= PLACE_MAX).slice(0, sub === LINKS ? SECRET_LINK_SCAN_MAX : PLACES_MAX);
+            const keep = all.filter((p) => p.length <= PLACE_MAX).slice(0, isLinks(sub) ? SECRET_LINK_SCAN_MAX : PLACES_MAX);
             all.length = 0;
             all.push(...keep);
         }
@@ -365,12 +368,12 @@ export class Record {
             const v = { places: mapToObj(this.places_), worked: mapToObj(this.worked_) };
             const text = `${JSON.stringify(v, null, 4)}\n`;
             if (Buffer.byteLength(text) <= RECORD_MAX) return text;
-            // LINKS 를 먼저, 그다음 가장 큰 자리를 버린다.
+            // 링크의 칸을 먼저, 그다음 가장 큰 자리를 버린다.
             let most: string[] | null = null;
             let best: [boolean, number] = [false, -1];
             for (const [sub, all] of this.places_) {
                 const total = all.reduce((a, p) => a + p.length, 0);
-                const key: [boolean, number] = [sub === LINKS && total > 0, total];
+                const key: [boolean, number] = [isLinks(sub) && total > 0, total];
                 if (key[0] > best[0] || (key[0] === best[0] && key[1] > best[1])) { best = key; most = all; }
             }
             if (most === null || most.length === 0) return text;
@@ -378,14 +381,19 @@ export class Record {
         }
     }
 
-    /** 비밀 폴더 안의 링크가 지금 가리키는 곳을 더하고 돌려준다 — 비밀 자리로 이미 덮는 것은 뺀다. */
+    /** 비밀 폴더 안의 링크가 지금 가리키는 곳을 더하고 돌려준다 — 비밀 자리로 이미 덮는 것은 뺀다. 도구 전용 자격 폴더의 것은 제 칸에 더하기만 한다. */
     linksNow(home: string): string[] {
-        const shut = SECRET_SUBPATHS.flatMap((s) => real(join(home, s)) ?? []);
-        const now = (secretLinks(home).secrets ?? []).filter((t) => !shut.some((s) => within(t, s)));
-        if (now.length > 0) {
-            const all = this.places_.get(LINKS) ?? [];
-            for (const t of now) if (!all.includes(t)) all.push(t);
-            this.places_.set(LINKS, all);
+        const links = secretLinks(home);
+        const besides = (list: string[] = [], subs: readonly string[]): string[] => {
+            const shut = subs.flatMap((s) => real(join(home, s)) ?? []);
+            return list.filter((t) => !shut.some((s) => within(t, s)));
+        };
+        const now = besides(links.secrets, SECRET_SUBPATHS);
+        for (const [key, list] of [[LINKS, now], [TOOL_LINKS, besides(links.toolSecrets, TOOL_SECRET_SUBPATHS)]] as const) {
+            if (list.length === 0) continue;
+            const all = this.places_.get(key) ?? [];
+            for (const t of list) if (!all.includes(t)) all.push(t);
+            this.places_.set(key, all);
         }
         return now;
     }
@@ -415,7 +423,7 @@ export class Record {
     /** 파일 도구가 닫을 자리 — `OWN_DIR` 칸은 링크인 `~/.openmake` 가 가리키던 곳(own), 비밀 자리와 그 안의 링크는 secrets. 문서 폴더처럼 비밀이 아닌 칸은 닫지 않는다. */
     closedPlaces(): { own: string[]; secrets: string[] } {
         const at = (sub: string): string[] => this.places_.get(sub) ?? [];
-        return { own: [...at(OWN_DIR)], secrets: [...SECRET_SUBPATHS, ...TOOL_SECRET_SUBPATHS, LINKS].flatMap(at) };
+        return { own: [...at(OWN_DIR)], secrets: [...SECRET_SUBPATHS, ...TOOL_SECRET_SUBPATHS, LINKS, TOOL_LINKS].flatMap(at) };
     }
 
     /** 못 적으면 두고 본다 — 이 연결에서는 `Seen` 이 안다. 다른 프로그램의 `worked` 칸은 남기고, 그 사이 읽지 못하게 된 파일은 덮어쓰지 않는다. */

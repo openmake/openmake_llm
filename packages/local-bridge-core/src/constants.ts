@@ -245,6 +245,8 @@ export const SECRET_SUBPATHS = [
 /** 연결할 때 비밀 폴더 안에서 링크를 찾는 깊이와, 모두 합쳐 보는 항목 수. */
 export const SECRET_LINK_SCAN_DEPTH = 2;
 export const SECRET_LINK_SCAN_MAX = 500;
+/** 위의 한계를 넘은 곳에 링크가 있는지 보려고 더 훑는 항목 수 — 닫지는 않고 알리기만 한다. 이것도 넘으면 다 보지 못했다고 알린다. */
+export const SECRET_LINK_LOOK_MAX = 20_000;
 /**
  * 도구 프로파일에서만 더 막는 자격 파일 — 확인 없이 뜨는 자식(폴더의 tsc 등)은 이 파일이 필요 없다(설계 D-7).
  * exec 프로파일에는 넣지 않는다 — 승인된 `npm install`·`gh` 가 쓴다. 목록이라 빠지는 이름이 생긴다(닫는 길은 허용 목록, PR-C).

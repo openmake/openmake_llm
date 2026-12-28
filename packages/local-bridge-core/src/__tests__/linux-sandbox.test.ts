@@ -13,7 +13,7 @@ import { OWN_DIR } from '../constants';
 import type { BridgeCore } from '../core';
 import type { BridgeMsg, BridgeResult, ConfirmFn } from '../types';
 import { blockedText, bwrapArgs as build, findLinuxSandbox, wornOut, type LinuxSandboxSpec } from '../linux-sandbox';
-import { clean, Record as Journal, Seen } from '../linux-seen';
+import { clean, once, Record as Journal, Seen } from '../linux-seen';
 
 const SECRETS = [
     '.ssh/id_ed25519', '.aws/credentials', '.openmake/config.json', '.openmake/sessions/s.jsonl', '.openmake/agent.json',
@@ -289,7 +289,8 @@ const OPEN = ['.openmake/bin/omk', '.openmake/node/bin/node', '.npmrc'];
         it('비밀 폴더 안의 파일이 링크면 가리키는 곳을 덮고, 실행 파일과 /dev/null 로 가는 링크는 둔다', () => {
             put('dots/cred');
             put('dots/tool');
-            fs.chmodSync(path.join(home, 'dots/tool'), 0o755);
+            fs.writeFileSync(path.join(home, 'dots/tool'), '#!body');
+            for (const p of ['dots/tool', 'dots/cred']) fs.chmodSync(path.join(home, p), 0o755); // 비밀은 실행 권한이 붙어도 덮는다
             fs.symlinkSync(path.join(home, 'dots/cred'), path.join(home, '.aws/cred'));
             fs.symlinkSync(path.join(home, 'dots/tool'), path.join(home, '.aws/exe'));
             fs.symlinkSync('/dev/null', path.join(home, '.aws/known'));
@@ -326,6 +327,39 @@ const OPEN = ['.openmake/bin/omk', '.openmake/node/bin/node', '.npmrc'];
             expect(now.places['.ssh'].length).toBe(30);
             expect(now.places.links.length).toBeLessThan(29);
             expect(typeof now.worked['llm-exec']).toBe('string');
+        });
+        it('도구 전용 자격 폴더 안의 링크가 가리키는 곳은 따로 적는다 — 링크가 없어져도 기억하고, 명령에는 덮지 않는다', () => {
+            put('dots/hosts');
+            fs.mkdirSync(path.join(home, '.config/gh'), { recursive: true });
+            const [link, to] = [path.join(home, '.config/gh/hosts.yml'), path.join(home, 'dots/hosts')];
+            fs.symlinkSync(to, link);
+            for (const _ of [0, 1]) {
+                const r = Journal.load(home);
+                const seen = Seen.see(spec, r);
+                r.save();
+                const now = JSON.parse(fs.readFileSync(path.join(home, OWN_DIR, 'linux-sandbox.json'), 'utf8'));
+                expect(now.places).toEqual({ toolLinks: [to] });
+                expect(bwrapArgs(spec, spec.root, seen)).not.toContain(to);
+                expect(once(home).secrets).toContain(to);
+                fs.rmSync(link, { force: true });
+            }
+        });
+        it('openmake_code 가 적은 새 기록도, `toolLinks` 를 모르던 판의 기록도 읽고 서로의 칸을 지우지 않는다', () => {
+            const file = path.join(home, OWN_DIR, 'linux-sandbox.json');
+            const many = (name: string): string[] => Array.from({ length: 40 }, (_, i) => path.join(home, name, String(i)));
+            const old = { places: { '.ssh': ['/old/ssh'], links: many('l') }, worked: { exec: 'rust', server: 'rust' } };
+            const now = { places: { ...old.places, toolLinks: many('t') }, worked: old.worked };
+            for (const made of [old, now]) {
+                fs.writeFileSync(file, `${JSON.stringify(made, null, 4)}\n`);
+                const r = Journal.load(home);
+                Seen.see(spec, r);
+                r.mark('llm-exec', '/bin/sh');
+                r.save();
+                const kept = JSON.parse(fs.readFileSync(file, 'utf8'));
+                expect(kept.places).toEqual(made.places); // 링크 칸은 비밀 자리마다의 한계(32)로 자르지 않는다
+                expect(kept.worked).toMatchObject(made.worked);
+                expect(once(home).secrets).toEqual(expect.arrayContaining(Object.values(made.places).flat()));
+            }
         });
         it('링크인 `~/.openmake` 가 가리키는 곳을 기록한다', () => {
             moveAndLink('.openmake', 'elsewhere/own');
@@ -392,6 +426,14 @@ const OPEN = ['.openmake/bin/omk', '.openmake/node/bin/node', '.npmrc'];
         it('비밀 자리와 `.openmake` 의 나머지는 못 읽고, 도구와 다른 파일은 읽는다', () => {
             expect(readable(SECRETS)).toEqual([]);
             expect(readable(OPEN)).toEqual(OPEN);
+        });
+        it('비밀 폴더 안의 링크가 가리키는 비밀은 실행 권한이 붙어도 못 읽고, 도구와 도구 자격은 전처럼 읽는다', () => {
+            for (const p of ['dots/cred', 'dots/tool', 'dots/hosts', '.config/gh/x']) put(p);
+            fs.writeFileSync(path.join(home, 'dots/tool'), '#!body');
+            for (const p of ['dots/cred', 'dots/tool']) fs.chmodSync(path.join(home, p), 0o755);
+            for (const [to, from] of [['dots/cred', '.aws/cred'], ['dots/tool', '.aws/tool'], ['dots/hosts', '.config/gh/hosts.yml']]) fs.symlinkSync(path.join(home, to), path.join(home, from));
+            expect(readable(['dots/cred', 'dots/hosts'])).toEqual(['dots/hosts']);
+            expect(sh('cat "$1"', path.join(home, 'dots/tool'))).toBe('#!body');
         });
         it('홈을 연결해도 비밀 자리는 못 읽는다', () => {
             spec = { ...spec, root: home, protect: [] };
