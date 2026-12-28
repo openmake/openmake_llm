@@ -24,7 +24,7 @@ import { clean, once, Record as Journal, Seen } from '../linux-seen';
 
 const SECRETS = [
     '.ssh/id_ed25519', '.aws/credentials', '.openmake/config.json', '.openmake/sessions/s.jsonl', '.openmake/agent.json',
-    '.openmake/online/llm/.env', '.openmake/some-new-secret', 'Documents/private.txt',
+    '.openmake/online/llm/.env', '.openmake/some-new-secret', 'Library/Application Support/OpenMakeCompanion/x', 'Documents/private.txt',
 ];
 /** 연결할 때 본 것 — 기록을 읽어 와 지금 막 연결한 것으로 본다. */
 const see = (spec: LinuxSandboxSpec): Seen => Seen.see(spec, Journal.load(spec.home));
@@ -551,7 +551,7 @@ const OPEN = ['.openmake/bin/omk', '.openmake/node/bin/node', '.npmrc'];
                 expect(fs.existsSync(path.join(home, path.dirname(folder), 'beside/new'))).toBe(false);
                 expect(readable(SECRETS.filter((p) => !p.startsWith('Documents') && !(open && fs.realpathSync(path.join(home, p)).startsWith(`${spec.root}/`))))).toEqual([]);
             };
-            it.each(['.openmake/sessions/a', '.openmake/evidence/a/b', '.ssh/sub', '.aws/sub', '.config/gcloud/a/b'])('비밀의 안쪽 — %s', (folder) => expectConnected(folder, false));
+            it.each(['.openmake/sessions/a', '.openmake/evidence/a/b', '.ssh/sub', '.aws/sub', '.config/gcloud/a/b', 'AppData/Roaming/openmake-companion-desktop/a'])('비밀의 안쪽 — %s', (folder) => expectConnected(folder, false));
             it.each([['.openmake/sessions', false], ['.ssh', true]])('비밀 폴더 자신 — %s', (folder, beside) => expectConnected(folder, false, beside));
             it.each([['.openmake/online/llm', false], ['.openmake/worktrees/a', true], ['.openmake/exec-cache/z', false], ['code/a', true]])('비밀이 아닌 폴더 — %s', (folder, beside) => expectConnected(folder, true, beside));
 

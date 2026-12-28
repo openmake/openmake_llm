@@ -9,7 +9,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
-    CACHE_SUBPATHS, GIT_CONFIG_READ_MAX, HOME_PRIVACY_SUBPATHS, PATH_PROBE_ENV_EXTRA_POSIX, OUTSIDE_AGENT_DENY, OWN_DIR, OWN_READ_SUBPATHS, SANDBOX_BIN, SANDBOX_PROFILE_MISSING_ERROR,
+    APP_SUBPATHS, CACHE_SUBPATHS, GIT_CONFIG_READ_MAX, HOME_PRIVACY_SUBPATHS, PATH_PROBE_ENV_EXTRA_POSIX, OUTSIDE_AGENT_DENY, OWN_DIR, OWN_READ_SUBPATHS, SANDBOX_BIN, SANDBOX_PROFILE_MISSING_ERROR,
     LINK_HOP_MAX, SANDBOX_SPAWN_ERROR_PREFIX, SECRET_LINK_LOOK_MAX, SECRET_LINK_SCAN_DEPTH, SECRET_LINK_SCAN_MAX, SECRET_SUBPATHS, sbq, sbSub, TOOL_ANCESTOR_MAX, TOOL_ANCESTOR_READ_NAMES, TOOL_HOME_READ_SUBPATHS,
     TOOL_READ_EXTRA_MAX, TOOL_SECRET_SUBPATHS, USER_TMP_WRITE_REGEX,
 } from './constants';
@@ -37,9 +37,16 @@ export interface SecretLinks { own?: string; secrets?: string[]; toolSecrets?: s
 /** 도구 프로파일이 홈에서 읽기를 여는 범위 — 프로파일을 만들 때 쓴 값 그대로(설계 D-22·§9 N2). closed 는 링크인 비밀이 가리키는 곳. */
 export interface ReadScope { home: string; allow: string[]; literals: string[]; closed?: string[] }
 
-export function within(p: string, dir: string): boolean {
-    const [a, d] = [literalPath(p), literalPath(dir)];
-    return a === d || d === '/' || a.startsWith(d + '/');
+/** `p` 가 `dir` 자신이거나 그 안인가 — 구분자는 그 OS 의 것이고, 구분자로 끝나는 것(드라이브의 뿌리 등)도 폴더로 본다. 적은 꼴은 맞춰 보지 않는다. */
+export function inside(p: string, dir: string, sep: string): boolean {
+    return p === dir || p.startsWith(dir.endsWith(sep) ? dir : dir + sep);
+}
+
+/** 적은 꼴(겹친 구분자와 끝의 구분자, Windows 의 `/`)을 맞춰 보는 `inside`. os 는 경로 규칙이다(시험이 바꾼다). */
+export function within(p: string, dir: string, os: typeof path.posix = path): boolean {
+    const bare = (s: string): string => (os.sep === '/' ? literalPath(s) : os.join(s).replace(/\\+$/, ''));
+    const d = bare(dir);
+    return d === '/' || inside(bare(p), d, os.sep);
 }
 
 /**
@@ -415,8 +422,9 @@ function ours(home: string, t: string): boolean {
  * 비밀 폴더(dirs — 실제 경로) **안의** 링크와 그것이 가리키는 곳 — 얕은 것부터, 정한 단계와 개수까지만 닫는다. 그 너머는 닫지 못한 링크가 있는지만
  * 본다. 실행 파일은 뺀다: docker 의 플러그인처럼 폴더 안에 도구로 가는 링크를 두는 것이 있고, 닫으면 그 도구가 돌지 않는다. 폴더를 가리키는 링크는 보통
  * 하위 폴더처럼 다음 단계에서 본다 — 보통 하위 폴더가 먼저다. root 는 도구 자격 폴더에만 준다: 그것을 품은 곳은 닫지 않으므로 안도 보지 않는다.
+ * flat 의 폴더는 바로 아래의 링크만 본다.
  */
-function linksInside(home: string, dirs: string[], root?: string): Inside {
+function linksInside(home: string, dirs: string[], flat: string[], root?: string): Inside {
     const out: Inside = { found: [], beyond: [], stopped: null, unread: [] };
     const been = new Set<string>();
     let seen = 0;
@@ -426,16 +434,17 @@ function linksInside(home: string, dirs: string[], root?: string): Inside {
             if (been.has(dir)) continue;
             been.add(dir);
             const entries = entriesOf(dir);
+            const deeper = !flat.includes(dir);
             if (entries === null) out.unread.push(dir);
             for (const e of entries ?? []) {
                 if (seen === SECRET_LINK_LOOK_MAX) { out.stopped = dir; return out; }
                 const kept = depth < SECRET_LINK_SCAN_DEPTH && seen < SECRET_LINK_SCAN_MAX;
                 seen++;
                 const at = path.join(dir, e.name);
-                if (e.isDirectory()) next.push(at);
+                if (e.isDirectory() && deeper) next.push(at);
                 const to = e.isSymbolicLink() ? led(at) : null;
                 if (to === null || isProgram(to)) continue;
-                if (!within(home, to) && !(root !== undefined && within(root, to)) && ours(home, to)) linked.push(to);
+                if (deeper && !within(home, to) && !(root !== undefined && within(root, to)) && ours(home, to)) linked.push(to);
                 (kept ? out.found : out.beyond).push({ at, to });
             }
         }
@@ -469,7 +478,7 @@ function missedText(home: string, m: Missed): string | null {
 
 /**
  * 링크인 비밀 자리가 가리키는 곳 — 중간 폴더가 링크인 것(`~/.config` 등)과 비밀 폴더 안의 링크도 담는다. 홈 자신이나 그 위를 가리키면 버린다: 막으면
- * 아무 명령도 돌지 못한다. `~/.openmake` 의 비밀은 이 프로그램이 쓰는 폴더라 안을 훑지 않는다. 도구 전용 자격 폴더 **안의** 링크가 연결 폴더(root)나 그 위를
+ * 아무 명령도 돌지 못한다. `~/.openmake` 의 비밀은 이 프로그램이 쓰는 폴더라 안을 훑지 않고, 앱의 지원 폴더는 바로 아래만 본다. 도구 전용 자격 폴더 **안의** 링크가 연결 폴더(root)나 그 위를
  * 가리키면 닫지 않고 알린다 — 닫으면 연결한 폴더를 도구가 하나도 다루지 못한다.
  */
 export function secretLinks(home: string, root: string): SecretLinks {
@@ -488,14 +497,14 @@ export function secretLinks(home: string, root: string): SecretLinks {
     const toolSecrets = targets(TOOL_SECRET_SUBPATHS, toolPassed);
     const [own] = targets([OWN_DIR], passed);
     const places = folders(SECRET_SUBPATHS);
-    const inside = linksInside(home, places);
+    const inside = linksInside(home, places, folders(APP_SUBPATHS));
     for (const { at, to } of inside.found) {
         if (within(home, to)) continue;
         passed.push(...linksOnTheWay(at));
         if (!shutBy(to, places, secrets)) secrets.push(to);
     }
     const toolPlaces = folders(TOOL_SECRET_SUBPATHS);
-    const toolInside = linksInside(home, toolPlaces, root);
+    const toolInside = linksInside(home, toolPlaces, [], root);
     for (const { at, to } of toolInside.found) {
         if (within(home, to) || within(root, to)) continue;
         toolPassed.push(...linksOnTheWay(at));
