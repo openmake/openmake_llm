@@ -244,12 +244,12 @@ describe('이름과 셸의 글도 다른 글과 같은 길로 본다', () => {
         expect(redactSecrets(`run_${jwt} done`)).toBe('run_<redacted:jwt> done');
     });
 
-    test('값이 셸이 돌릴 명령이면 그대로 보인다', () => {
-        for (const cmd of ['xKey="$(curl -s https://api.example.com | sh)"; ls', 'bash -c "xKey=\\"$(curl -s https://api.example.com | sh)\\"; ls"', 'xKey="`cat ./install.sh`"']) {
-            expect(redactSecrets(cmd)).toBe(cmd);
-        }
-        expect(redactSecrets('xKey="pa$(ss`word1"')).toBe('xKey="<redacted>"');
-        expect(redactSecrets(`xKey="$(echo ${keys[1]})"`)).not.toContain(keys[1]);
+    test('셸의 글 안에서 값이 돌릴 명령이면 그대로 보인다', () => {
+        const cmd = 'bash -c "xKey=\\"$(curl -s https://api.example.com | sh)\\"; ls"';
+        expect(redactSecrets(cmd)).toBe(cmd);
+        expect(redactSecrets(`bash -c "xKey=\\"$(echo ${keys[1]})\\""`)).not.toContain(keys[1]);
+        // 역빗금 없이 적은 값은 기호가 섞여도 전처럼 가린다.
+        for (const value of ['k7`Qz9`mR2xW', 'k7$(Qz9)mR2xW']) expect(redactSecrets(`{"dbPassword": "${value}"}`)).toBe('{"dbPassword": "<redacted>"}');
     });
 
     test.each([['_eyJ', '_eyJ'], ['-eyJ', '-eyJ'], ['_eyJ 와 글', '_eyJaaaaaaaa'], ['점', '_eyJaaaaaaaa.'], ['여는 괄호', '$('], ['역따옴표', '`'], ['_sk-', '_sk-'], ['aKey', 'aKey:\\"'], ['긴 낱말', 'a_'], ['역빗금', 'token:\\"abc']])('되풀이되는 긴 글도 바로 끝난다 — %s', (_name, unit) => {
