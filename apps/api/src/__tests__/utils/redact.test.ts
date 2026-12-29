@@ -213,3 +213,35 @@ describe('redactEmails — 이메일만', () => {
         expect(Date.now() - t).toBeLessThan(200);
     });
 });
+
+describe('이름과 셸의 글도 다른 글과 같은 길로 본다', () => {
+    const body = 'a1B2'.repeat(10);
+    const keys = [`omk_live_${body}`, `sk-${body}`, `ghp_${body}`, `xoxb-${body}`, `AKIA${'A1B2'.repeat(4)}`, `nvapi-${body}`, `lfu_${body}`, `AIza${body}`, `tvly-${body}`,
+        `eyJ${body}.${body}.${body}`];
+
+    test.each(keys)('밑줄로 이은 이름 — %s', (key) => {
+        for (const name of [`run_${key}`, `/logs/backup_${key}`, `a-${key}`, key]) {
+            expect(redactSecrets(name)).not.toContain(key);
+            expect(redactSecrets(name).startsWith(name.slice(0, name.length - key.length))).toBe(true);
+        }
+    });
+
+    test('낱말 안에 우연히 든 글자는 그대로 둔다', () => {
+        for (const name of ['task-management-dashboard-v2', 'risk-assessment-template-2026', 'my_task-management-dashboard-v2', 'BAKIA0123456789ABCDEF', 'AKIA0123456789ABCDEFGH', 'nvapi-client_config']) {
+            expect(redactSecrets(name)).toBe(name);
+        }
+    });
+
+    test('셸의 큰따옴표 안에 적은 JSON 은 값만 가리고 모양은 남긴다', () => {
+        expect(redactSecrets('curl -d "{\\"apiKey\\": \\"plain-value-1\\", \\"page\\": \\"second-page\\"}" https://api.example.com'))
+            .toBe('curl -d "{\\"apiKey\\": \\"<redacted>\\", \\"page\\": \\"second-page\\"}" https://api.example.com');
+        expect(redactSecrets('echo "api_token=\\"plain-value-1\\""')).toBe('echo "api_token=\\"<redacted>\\""');
+    });
+
+    test.each([['_sk-', '_sk-'], ['aKey', 'aKey:\\"'], ['긴 낱말', 'a_'], ['역빗금', 'token:\\"abc']])('되풀이되는 긴 글도 바로 끝난다 — %s', (_name, unit) => {
+        const input = unit.repeat(Math.ceil(300_000 / unit.length));
+        const t = Date.now();
+        redactSecrets(input);
+        expect(Date.now() - t).toBeLessThan(1000);
+    });
+});

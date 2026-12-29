@@ -41,7 +41,15 @@ function redactStrings(value: unknown): unknown {
     if (typeof value === 'string') return redactSecrets(value);
     if (Array.isArray(value)) return value.map(redactStrings);
     if (value && typeof value === 'object') {
-        return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, redactStrings(v)]));
+        // 이름도 값과 같은 길로 본다. 가린 이름이 겹치면 번호를 붙여 인자가 하나도 빠지지 않게 한다.
+        const used = new Set<string>();
+        return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => {
+            const shown = redactSecrets(k);
+            let name = shown;
+            for (let n = 2; used.has(name); n++) name = `${shown} (${n})`;
+            used.add(name);
+            return [name, redactStrings(v)];
+        }));
     }
     return value;
 }
