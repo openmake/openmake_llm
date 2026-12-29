@@ -25,3 +25,15 @@ export type LlmPrefixCacheSaltMode = (typeof LLM_PREFIX_CACHE_SALT_MODES)[number
 
 /** HMAC-SHA256 hex 앞부분 길이 — 원 userId 를 추론 서버에 싣지 않으면서 충돌은 무시할 수준 */
 export const LLM_CACHE_SALT_HEX_CHARS = 32;
+
+/** 인스턴스별 우선순위 조정. 설정하지 않으면 기존 순서를 유지한다. */
+function nonnegative(key: string, fallback: number): number {
+    const n = Number(process.env[key]);
+    return Number.isSafeInteger(n) && n >= 0 ? n : fallback;
+}
+export const LOCAL_ADMISSION = {
+    OFFSET: Math.min(100, nonnegative('LLM_PRIORITY_OFFSET', 0)),
+    BULK_LIMIT: nonnegative('LOCAL_LLM_BULK_CONCURRENCY', 0),
+    BORROW_MS: nonnegative('LOCAL_LLM_BORROW_MS', 0),
+    AGING_MS: nonnegative('LOCAL_LLM_QUEUE_AGING_MS', 5000),
+};

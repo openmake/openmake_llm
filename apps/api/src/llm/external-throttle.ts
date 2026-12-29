@@ -18,6 +18,9 @@ import { modelFailure } from './execution-policy';
  *
  * 세마포어는 프로세스 전역·provider 단위(rate limit 은 키 단위지만 배포당 키가 사실상 1개).
  */
+import { LOCAL_ADMISSION } from '../config/llm-priority';
+import { LocalAdmission } from './local-admission';
+import type { LlmRequestClass } from './request-metrics';
 import type { LLMClient } from './client';
 import { EXTERNAL_PROVIDER_THROTTLE } from '../config/runtime-limits';
 import { getProviderCatalogEntry } from '../config/external-providers';
@@ -69,6 +72,7 @@ export class Semaphore {
     }
 }
 
+let localAdmission: LocalAdmission | undefined;
 const semaphores = new Map<string, Semaphore>();
 
 /**
@@ -108,10 +112,10 @@ function semaphoreFor(providerId: string): Semaphore {
  * 로컬(local-llm)은 LOCAL_LLM_MAX_CONCURRENT>0 일 때만 세마포어를 거치고, 0 이면 그대로 실행. 429 백오프는 하지 않는다 — 비스트림 단발 호출은
  * 호출부가 결과 코드를 그대로 사용자에게 안내한다(조용한 재시도로 이미지 생성이 수 분 늦어지는 것 방지).
  */
-export async function withProviderSlot<T>(providerId: string, fn: () => Promise<T>, signal?: AbortSignal, apiKey?: string): Promise<T> {
+export async function withProviderSlot<T>(providerId: string, fn: () => Promise<T>, signal?: AbortSignal, apiKey?: string, kind?: LlmRequestClass): Promise<T> {
     if (providerId === 'local-llm' && !localSlotsEnabled()) return fn();
     const key = pacerKey(providerId, apiKey);
-    const release = await acquireTurn(providerId, key, signal);
+    const release = await acquireTurn(providerId, key, signal, undefined, kind);
     let cooldown = 0;
     try {
         noteSent(providerId, key, Date.now());
@@ -141,9 +145,19 @@ export class ProviderPacedError extends Error {
  * 슬롯 + 키별 호출 조절 — 조절로 기다리는 동안에는 슬롯을 놓는다(다른 사용자의 키를 막지 않게). 보낼 수 있을 때 슬롯을 쥔 채 돌아온다.
  * maxPaceWaitMs 를 주면 그보다 오래 기다려야 할 때 ProviderPacedError.
  */
-async function acquireTurn(providerId: string, key: string | undefined, signal?: AbortSignal, maxPaceWaitMs?: number): Promise<() => void> {
+async function acquireTurn(providerId: string, key: string | undefined, signal?: AbortSignal, maxPaceWaitMs?: number, kind?: LlmRequestClass): Promise<() => void> {
     for (;;) {
-        const release = await semaphoreFor(providerId).acquire(signal);
+        let release: () => void;
+        if (providerId === 'local-llm' && LOCAL_ADMISSION.BULK_LIMIT > 0) {
+            const limit = EXTERNAL_PROVIDER_THROTTLE.LOCAL_CONCURRENCY;
+            if (!localAdmission || localAdmission.limit !== limit) {
+                localAdmission = new LocalAdmission(limit, Math.min(limit, LOCAL_ADMISSION.BULK_LIMIT), LOCAL_ADMISSION.AGING_MS, LOCAL_ADMISSION.BORROW_MS);
+            }
+            release = await localAdmission.acquire(kind ?? 'unspecified', signal);
+            if (signal?.aborted) { release(); throw new Error('취소됨'); }
+        } else {
+            release = await semaphoreFor(providerId).acquire(signal);
+        }
         const wait = paceWaitMs(providerId, key, Date.now());
         if (wait <= 0) return release;
         release();
@@ -167,7 +181,7 @@ function releaseAfter(release: () => void, ms: number): void {
 }
 
 /** 테스트용 — 세마포어 상태 초기화 */
-export function __resetExternalThrottleForTest(): void { semaphores.clear(); __resetPacerForTest(); }
+export function __resetExternalThrottleForTest(): void { localAdmission = undefined; semaphores.clear(); __resetPacerForTest(); }
 
 export function is429(err: unknown): boolean {
     return modelFailure(err).kind === 'rate_limit';
@@ -347,12 +361,12 @@ function identityDerive<T extends LLMClient>(target: T, proxy: () => T): LLMClie
  */
 function slotOnlyClient<T extends LLMClient>(client: T): T {
     const wrap = (method: 'chat' | 'generate') => (...args: unknown[]) => {
-        const hooks = args[method === 'chat' ? 3 : 4] as { onSlotWait?: () => void; onSlotAcquired?: () => void } | undefined;
+        const hooks = args[method === 'chat' ? 3 : 4] as { requestClass?: LlmRequestClass; onSlotWait?: () => void; onSlotAcquired?: () => void } | undefined;
         hooks?.onSlotWait?.();
         return withProviderSlot('local-llm', () => {
             hooks?.onSlotAcquired?.();
             return (client[method] as (...a: unknown[]) => Promise<unknown>).apply(client, args);
-        }, signalOf(method, args));
+        }, signalOf(method, args), undefined, hooks?.requestClass);
     };
     const proxy: T = new Proxy(client, {
         get(target, prop) {
