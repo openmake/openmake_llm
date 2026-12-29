@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.234.0](https://github.com/openmake/openmake_llm/compare/v1.233.1...v1.234.0) (2026-12-29)
+
+
+### ✨ 기능
+
+* **agent:** fold older tool results at configurable local input pressure ([4ff1570](https://github.com/openmake/openmake_llm/commit/4ff157001492f874ea039d3524a852a2f76e67bc))
+* **agent:** 로컬 입력 예산에 따른 도구 결과 접기 ([6b3db5e](https://github.com/openmake/openmake_llm/commit/6b3db5e765b71106ebaf7e4a71db52a162579e0e))
+
 ## [1.233.1](https://github.com/openmake/openmake_llm/compare/v1.233.0...v1.233.1) (2026-12-29)
 
 
