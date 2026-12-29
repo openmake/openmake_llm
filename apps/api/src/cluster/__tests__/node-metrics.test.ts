@@ -109,3 +109,21 @@ describe('scrapeNodeMetricsOnce (env 대상)', () => {
         expect(mod.currentVllmWaiting(t0 + 4 * 60_000)).toBeUndefined();
     });
 });
+
+it('캐시와 추측 디코딩 누적 토큰을 엔진별로 더하고 누락과 0을 구분한다', () => {
+    const rows = snapshotToSamples('node', toNodeSnapshot(parsePromText(`
+vllm:prefix_cache_queries_total{engine="0"} 1e3
+vllm:prefix_cache_hits_total{engine="0"} 500
+vllm:prefix_cache_hits_total{engine="1"} 20
+vllm:spec_decode_num_draft_tokens_total 80
+vllm:spec_decode_num_accepted_tokens_total 0
+vllm:spec_decode_num_accepted_tokens_per_pos_total{position="0"} 45
+`)));
+    expect(Object.fromEntries(rows.map(r => [r.metric, r.value]))).toEqual({
+        vllm_prefix_cache_queries_total: 1000,
+        vllm_prefix_cache_hits_total: 520,
+        vllm_spec_decode_num_draft_tokens_total: 80,
+        vllm_spec_decode_num_accepted_tokens_total: 0,
+    });
+    expect(snapshotToSamples('node', toNodeSnapshot([]))).toEqual([]);
+});
