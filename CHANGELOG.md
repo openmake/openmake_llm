@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.233.0](https://github.com/openmake/openmake_llm/compare/v1.232.14...v1.233.0) (2026-12-29)
+
+
+### ✨ 기능
+
+* **api:** 로컬 추론에 메타데이터 전용 한도 조회와 도구 정렬 옵션 추가 ([0f1159d](https://github.com/openmake/openmake_llm/commit/0f1159dc3de180a9ceef041e5dde27c276ae8809))
+* **monitoring:** 노드 지표에 프리픽스 캐시와 추측 디코딩 토큰 집계 추가 ([1132743](https://github.com/openmake/openmake_llm/commit/1132743012dd53eb9634db8d9c039976d7074fd2))
+
 ## [1.232.14](https://github.com/openmake/openmake_llm/compare/v1.232.13...v1.232.14) (2026-12-28)
 
 
