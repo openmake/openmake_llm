@@ -39,6 +39,9 @@ export const TOOL_DIGEST = {
 
 /** 접기를 묶음으로 — services/agent-task/context-fold. */
 export const CONTEXT_FOLD_BATCH = {
+    /** 입력 예산 사용률이 이 값 이상이면 최근 턴만 원문으로 유지한다. 0이면 기존 정책. */
+    PRESSURE_PERCENT: Math.min(100, intEnv('AGENT_TASK_FOLD_PRESSURE_PERCENT', 0)),
+    PRESSURE_KEEP_TURNS: Math.max(1, intEnv('AGENT_TASK_FOLD_PRESSURE_KEEP_TURNS', 2)),
     /**
      * 한 번에 새로 접어 회수할 글자 수가 이보다 적으면 그 턴에는 과거 메시지를 고치지 않는다. 0 이면 접을 것이 생길 때마다 접는다.
      * 미뤄 둔 분량은 언제나 이 값 미만이고, 대화가 창을 넘게 되면 임계와 상관없이 접는다(turn-context).

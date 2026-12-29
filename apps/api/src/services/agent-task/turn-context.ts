@@ -129,7 +129,13 @@ export async function callAgentTurnWithContext(p: TurnContextInput): ReturnType<
 async function callAgentTurnWithContextInner(p: TurnContextInput): ReturnType<typeof callAgentTurnWithBudget> {
     touchProgress(p.taskId); // 마지막 진행 시각(191, R8) — 턴 시작
     if (AGENT_TASK_LIMITS.CONTEXT_FOLD_ENABLED) {
-        const fold = foldOldToolResults(p.conversation, FOLD_OPTIONS());
+        const options = FOLD_OPTIONS();
+        const threshold = CONTEXT_FOLD_BATCH.PRESSURE_PERCENT;
+        if (threshold > 0 && (contextUsageRatio(p.conversation, p.tools, p.roleState.client.model) ?? 0) >= threshold / 100) {
+            options.keepTurns = Math.min(options.keepTurns, CONTEXT_FOLD_BATCH.PRESSURE_KEEP_TURNS);
+            options.minBatchSavedChars = 0;
+        }
+        const fold = foldOldToolResults(p.conversation, options);
         if (fold.folded > 0) logger.info(`[AgentTask] 도구 결과 접기: ${p.taskId} (turn ${p.turn + 1}, ${fold.folded}건, -${fold.savedChars}자)`);
     }
     const dropped = fitToWindow(p.conversation, p.tools, p.roleState.client.model);
