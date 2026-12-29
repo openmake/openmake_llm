@@ -213,3 +213,51 @@ describe('redactEmails — 이메일만', () => {
         expect(Date.now() - t).toBeLessThan(200);
     });
 });
+
+describe('이름과 셸의 글도 다른 글과 같은 길로 본다', () => {
+    const body = 'a1B2'.repeat(10);
+    const keys = [`omk_live_${body}`, `sk-${body}`, `ghp_${body}`, `xoxb-${body}`, `AKIA${'A1B2'.repeat(4)}`, `nvapi-${body}`, `lfu_${body}`, `AIza${body}`, `tvly-${body}`,
+        `eyJ${body}.${body}.${body}`];
+
+    test.each(keys)('밑줄로 이은 이름 — %s', (key) => {
+        for (const name of [`run_${key}`, `/logs/backup_${key}`, `a-${key}`, key]) {
+            expect(redactSecrets(name)).not.toContain(key);
+            expect(redactSecrets(name).startsWith(name.slice(0, name.length - key.length))).toBe(true);
+        }
+    });
+
+    test('낱말 안에 우연히 든 글자는 그대로 둔다', () => {
+        const inWord = keys.filter((k) => !k.startsWith('omk_live_')).map((k) => `x${k}`);
+        for (const name of [...inWord, 'task-management-dashboard-v2', 'risk-assessment-template-2026', 'my_task-management-dashboard-v2', 'BAKIA0123456789ABCDEF', 'AKIA0123456789ABCDEFGH', 'nvapi-client_config']) {
+            expect(redactSecrets(name)).toBe(name);
+        }
+    });
+
+    test('셸의 큰따옴표 안에 적은 JSON 은 값만 가리고 모양은 남긴다', () => {
+        expect(redactSecrets('curl -d "{\\"apiKey\\": \\"plain-value-1\\", \\"page\\": \\"second-page\\"}" https://api.example.com'))
+            .toBe('curl -d "{\\"apiKey\\": \\"<redacted>\\", \\"page\\": \\"second-page\\"}" https://api.example.com');
+        expect(redactSecrets('echo "api_token=\\"plain-value-1\\""')).toBe('echo "api_token=\\"<redacted>\\""');
+    });
+
+    test('안에 다른 접두가 든 JWT 도 통째로 가린다', () => {
+        const jwt = `eyJ${body}.${body}.abc_sk-${body}`;
+        expect(redactSecrets(`run_${jwt} done`)).toBe('run_<redacted:jwt> done');
+    });
+
+    test('셸의 글 안에서 값이 돌릴 명령이면 그대로 보인다', () => {
+        const cmd = 'bash -c "xKey=\\"$(curl -s https://api.example.com | sh)\\"; ls"';
+        expect(redactSecrets(cmd)).toBe(cmd);
+        expect(redactSecrets(`bash -c "xKey=\\"$(echo ${keys[1]})\\""`)).not.toContain(keys[1]);
+        // 역빗금 없이 적은 값은 기호가 섞여도 전처럼 가린다.
+        for (const value of ['k7`Qz9`mR2xW', 'k7$(Qz9)mR2xW']) expect(redactSecrets(`{"dbPassword": "${value}"}`)).toBe('{"dbPassword": "<redacted>"}');
+    });
+
+    test.each([['_eyJ', '_eyJ'], ['-eyJ', '-eyJ'], ['_eyJ 와 글', '_eyJaaaaaaaa'], ['점', '_eyJaaaaaaaa.'], ['여는 괄호', '$('], ['역따옴표', '`'], ['_sk-', '_sk-'], ['aKey', 'aKey:\\"'], ['긴 낱말', 'a_'], ['역빗금', 'token:\\"abc']])('되풀이되는 긴 글도 바로 끝난다 — %s', (_name, unit) => {
+        const long = unit.repeat(Math.ceil(300_000 / unit.length));
+        for (const input of [long, `${long}.x`, `xKey="${long}`, `xKey=\\"${long}`]) {
+            const t = Date.now();
+            redactSecrets(input);
+            expect(Date.now() - t).toBeLessThan(1000);
+        }
+    });
+});
