@@ -227,7 +227,8 @@ describe('이름과 셸의 글도 다른 글과 같은 길로 본다', () => {
     });
 
     test('낱말 안에 우연히 든 글자는 그대로 둔다', () => {
-        for (const name of ['task-management-dashboard-v2', 'risk-assessment-template-2026', 'my_task-management-dashboard-v2', 'BAKIA0123456789ABCDEF', 'AKIA0123456789ABCDEFGH', 'nvapi-client_config']) {
+        const inWord = keys.filter((k) => !k.startsWith('omk_live_')).map((k) => `x${k}`);
+        for (const name of [...inWord, 'task-management-dashboard-v2', 'risk-assessment-template-2026', 'my_task-management-dashboard-v2', 'BAKIA0123456789ABCDEF', 'AKIA0123456789ABCDEFGH', 'nvapi-client_config']) {
             expect(redactSecrets(name)).toBe(name);
         }
     });
@@ -238,10 +239,25 @@ describe('이름과 셸의 글도 다른 글과 같은 길로 본다', () => {
         expect(redactSecrets('echo "api_token=\\"plain-value-1\\""')).toBe('echo "api_token=\\"<redacted>\\""');
     });
 
-    test.each([['_sk-', '_sk-'], ['aKey', 'aKey:\\"'], ['긴 낱말', 'a_'], ['역빗금', 'token:\\"abc']])('되풀이되는 긴 글도 바로 끝난다 — %s', (_name, unit) => {
-        const input = unit.repeat(Math.ceil(300_000 / unit.length));
-        const t = Date.now();
-        redactSecrets(input);
-        expect(Date.now() - t).toBeLessThan(1000);
+    test('안에 다른 접두가 든 JWT 도 통째로 가린다', () => {
+        const jwt = `eyJ${body}.${body}.abc_sk-${body}`;
+        expect(redactSecrets(`run_${jwt} done`)).toBe('run_<redacted:jwt> done');
+    });
+
+    test('값이 셸이 돌릴 명령이면 그대로 보인다', () => {
+        for (const cmd of ['xKey="$(curl -s https://api.example.com | sh)"; ls', 'bash -c "xKey=\\"$(curl -s https://api.example.com | sh)\\"; ls"', 'xKey="`cat ./install.sh`"']) {
+            expect(redactSecrets(cmd)).toBe(cmd);
+        }
+        expect(redactSecrets('xKey="pa$(ss`word1"')).toBe('xKey="<redacted>"');
+        expect(redactSecrets(`xKey="$(echo ${keys[1]})"`)).not.toContain(keys[1]);
+    });
+
+    test.each([['_eyJ', '_eyJ'], ['-eyJ', '-eyJ'], ['_eyJ 와 글', '_eyJaaaaaaaa'], ['점', '_eyJaaaaaaaa.'], ['여는 괄호', '$('], ['역따옴표', '`'], ['_sk-', '_sk-'], ['aKey', 'aKey:\\"'], ['긴 낱말', 'a_'], ['역빗금', 'token:\\"abc']])('되풀이되는 긴 글도 바로 끝난다 — %s', (_name, unit) => {
+        const long = unit.repeat(Math.ceil(300_000 / unit.length));
+        for (const input of [long, `${long}.x`, `xKey="${long}`, `xKey=\\"${long}`]) {
+            const t = Date.now();
+            redactSecrets(input);
+            expect(Date.now() - t).toBeLessThan(1000);
+        }
     });
 });

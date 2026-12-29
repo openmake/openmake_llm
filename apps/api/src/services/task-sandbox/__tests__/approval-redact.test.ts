@@ -177,4 +177,11 @@ describe('인자의 이름도 값과 같은 길로 본다', () => {
         expect(Object.values(out)).toEqual([1, 2, 3]);
         expect(Object.keys(args)).toContain(SECRET);
     });
+
+    it('이름이 아주 많이 겹쳐도 바로 끝난다', () => {
+        const args = Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => [`${SECRET}${i}`, i]));
+        const t = Date.now();
+        expect(Object.keys(redactApprovalArgs('srv::http', args))).toHaveLength(10_000);
+        expect(Date.now() - t).toBeLessThan(1000);
+    });
 });
