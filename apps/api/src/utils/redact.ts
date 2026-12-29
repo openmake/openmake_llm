@@ -15,19 +15,23 @@
 
 /** 자격증명 형태 — 값 자체를 지운다. 키 이름은 남겨 맥락을 보존한다. */
 const CREDENTIAL_PATTERNS: { re: RegExp; to: string }[] = [
+    // JWT (헤더.페이로드.서명) — 다른 접두가 안에 들 수 있어 맨 먼저 본다. 낱말의 시작에서 세 토막이 있는지 먼저 보아 긴 글에서도 선형 시간이다.
+    {
+        re: /(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]{11,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8})((?:[A-Za-z0-9_-]*?[_-])??)eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
+        to: '$1<redacted:jwt>',
+    },
+    // 앞자리가 글자·숫자가 아니면 시작으로 본다 — 밑줄로 이은 이름도 다른 글과 같게 다룬다.
     // 우리 API key / OpenAI / GitHub / Slack / AWS access key
-    { re: /\bomk_live_[A-Za-z0-9_-]{6,}/g, to: '<redacted:api-key>' },
-    { re: /\bsk-[A-Za-z0-9_-]{16,}/g, to: '<redacted:api-key>' },
-    { re: /\bgh[pousr]_[A-Za-z0-9]{16,}/g, to: '<redacted:token>' },
-    { re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, to: '<redacted:token>' },
-    { re: /\bAKIA[0-9A-Z]{16}\b/g, to: '<redacted:aws-key>' },
+    { re: /omk_live_[A-Za-z0-9_-]{6,}/g, to: '<redacted:api-key>' },
+    { re: /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}/g, to: '<redacted:api-key>' },
+    { re: /(?<![A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{16,}/g, to: '<redacted:token>' },
+    { re: /(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{10,}/g, to: '<redacted:token>' },
+    { re: /(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])/g, to: '<redacted:aws-key>' },
     // 그 밖의 모델·검색 제공자 키 — 접두만으로는 파일 이름·설명 글(`nvapi-client`, `AIza 로 시작`)도 걸려 길이를 함께 본다(sk-orca- 는 위 sk- 가 잡는다)
-    { re: /\bnvapi-[A-Za-z0-9_-]{20,}/g, to: '<redacted:api-key>' },
-    { re: /\blfu_[A-Za-z0-9_-]{20,}/g, to: '<redacted:api-key>' },
-    { re: /\bAIza[A-Za-z0-9_-]{35,}/g, to: '<redacted:api-key>' },
-    { re: /\btvly-[A-Za-z0-9_-]{20,}/g, to: '<redacted:api-key>' },
-    // JWT (헤더.페이로드.서명)
-    { re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, to: '<redacted:jwt>' },
+    { re: /(?<![A-Za-z0-9])nvapi-[A-Za-z0-9_-]{20,}/g, to: '<redacted:api-key>' },
+    { re: /(?<![A-Za-z0-9])lfu_[A-Za-z0-9_-]{20,}/g, to: '<redacted:api-key>' },
+    { re: /(?<![A-Za-z0-9])AIza[A-Za-z0-9_-]{35,}/g, to: '<redacted:api-key>' },
+    { re: /(?<![A-Za-z0-9])tvly-[A-Za-z0-9_-]{20,}/g, to: '<redacted:api-key>' },
     // Authorization 헤더 값
     { re: /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi, to: '$1 <redacted>' },
     // x-api-key 헤더 값(BYOK·게이트웨이) — 헤더 덤프 로그
@@ -51,6 +55,12 @@ const ASSIGNMENT_PATTERNS: { re: RegExp; to: string }[] = [
     {
         re: /((?<![A-Za-z0-9_])["']?[A-Za-z_][A-Za-z0-9_]*(?:[Kk]ey|[Tt]oken|[Ss]ecret|[Pp]assword)["']?\s*[:=]\s*)["'][^"']{6,}["']/g,
         to: '$1"<redacted>"',
+    },
+    // 셸의 큰따옴표 안에 적은 JSON: {\"apiKey\": \"값\"} — 역빗금까지 그대로 남겨 명령의 모양을 지킨다.
+    // 값이 셸이 돌릴 명령(`$(…)`)이면 승인하는 사람이 볼 것이라 그대로 둔다.
+    {
+        re: /((?<![A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*(?:[Kk]ey|[Tt]oken|[Ss]ecret|[Pp]assword)(?:\\["'])?\s*[:=]\s*)\\(["'])(?![^"'\\\r\n]*(?:\$\([^"'\\()\r\n]*\)|`[^"'\\`\r\n]+`))[^"'\\\r\n]{6,}\\\2/g,
+        to: '$1\\$2<redacted>\\$2',
     },
 ];
 

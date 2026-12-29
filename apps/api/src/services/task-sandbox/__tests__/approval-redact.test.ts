@@ -161,3 +161,27 @@ describe('ApprovalRegistry — 저장본만 가리고 결속은 유지', () => {
         expect(json(p)).not.toContain(SECRET);
     });
 });
+
+describe('인자의 이름도 값과 같은 길로 본다', () => {
+    it('이름에 든 값은 가리고, 다른 이름과 그 값은 그대로다', () => {
+        const out = redactApprovalArgs('srv::http', { [SECRET]: 1, nested: [{ [`x_${SECRET}`]: 'a' }], page: 2 });
+        expect(json(out)).not.toContain(SECRET);
+        expect(out).toMatchObject({ page: 2 });
+        expect(Object.values(out)).toContain(1);
+    });
+
+    it('가린 이름이 겹쳐도 인자가 하나도 빠지지 않는다', () => {
+        const args = { [SECRET]: 1, [`${SECRET}9`]: 2, [`${SECRET}8`]: 3 };
+        const out = redactApprovalArgs('srv::http', args);
+        expect(json(out)).not.toContain(SECRET);
+        expect(Object.values(out)).toEqual([1, 2, 3]);
+        expect(Object.keys(args)).toContain(SECRET);
+    });
+
+    it('이름이 아주 많이 겹쳐도 바로 끝난다', () => {
+        const args = Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => [`${SECRET}${i}`, i]));
+        const t = Date.now();
+        expect(Object.keys(redactApprovalArgs('srv::http', args))).toHaveLength(10_000);
+        expect(Date.now() - t).toBeLessThan(1000);
+    });
+});
