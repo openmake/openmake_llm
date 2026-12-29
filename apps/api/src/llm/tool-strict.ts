@@ -72,6 +72,13 @@ export function applyLocalToolStrict(
     ctx: ToolStrictContext = {},
 ): ToolDefinition[] | undefined {
     if (!tools || ctx.external) return tools;
+    // 도구 검색 순서가 달라도 같은 로컬 프롬프트를 재사용한다. 호출자의 배열과 인자 순서는 유지한다.
+    if (process.env.LLM_STABLE_TOOL_ORDER === 'true' && tools.length > 1) {
+        tools = [...tools].sort((a, b) => {
+            const x = a.function.name, y = b.function.name;
+            return x < y ? -1 : x > y ? 1 : 0;
+        });
+    }
     if (!(resolveModelProfile(ctx.modelId).toolStrict ?? LOCAL_TOOL_STRICT_ENABLED)) return tools;
     return tools.map((t) => {
         if (t.function.strict !== undefined) return t;

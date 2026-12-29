@@ -19,11 +19,25 @@ describe('local model context discovery', () => {
             LLM_LOCAL_MODELS_JSON: JSON.stringify([model]),
             LLM_TOKENIZE_URL: 'http://vllm.test:8002/tokenize',
             LLM_TOKENIZE_API_KEY: 'direct-key',
+            LLM_CONTEXT_METADATA_ONLY: 'false',
         });
     });
 
     afterEach(() => {
         jest.restoreAllMocks();
+    });
+
+    it.each([undefined, 123456])('metadata-only discovery never sends a generation probe (%s)', async limit => {
+        process.env.LLM_CONTEXT_METADATA_ONLY = 'true';
+        const { probeContextLength } = await import('./local-models-ping');
+        const requests = jest.spyOn(global, 'fetch')
+            .mockResolvedValueOnce(new Response('', { status: 401 }))
+            .mockResolvedValueOnce(Response.json({ data: [{ id: MODEL, max_model_len: limit }] }));
+        expect(await probeContextLength('http://router.test:13401', 'router-key', MODEL, 1000)).toBe(limit);
+        expect(requests).toHaveBeenCalledTimes(2);
+        expect(requests).toHaveBeenLastCalledWith(new URL(ROUTER_MODELS), expect.objectContaining({
+            headers: { Authorization: 'Bearer router-key' },
+        }));
     });
 
     it.each([
