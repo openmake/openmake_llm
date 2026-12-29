@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.233.1](https://github.com/openmake/openmake_llm/compare/v1.233.0...v1.233.1) (2026-12-29)
+
+
+### 🐛 버그 수정
+
+* **api:** 그대로 보이는 것은 셸의 글 안으로만 좁힌다 ([2963165](https://github.com/openmake/openmake_llm/commit/296316585d2a4b721045a348a9f36a9fb807f532))
+* **api:** 긴 글에서도 바로 끝나고, 셸이 돌릴 명령은 승인하는 사람에게 그대로 보인다 ([2ce166f](https://github.com/openmake/openmake_llm/commit/2ce166f7c2a112be2b551249d9d174d1b7baf207))
+* **api:** 이름과 셸의 글도 다른 글과 같은 길로 보인다 ([2ca849d](https://github.com/openmake/openmake_llm/commit/2ca849de2f0d3e822fee05c6b36a4d74145d0c13))
+
 ## [1.233.0](https://github.com/openmake/openmake_llm/compare/v1.232.14...v1.233.0) (2026-12-29)
 
 
