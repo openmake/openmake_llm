@@ -253,3 +253,18 @@ describe('컨텍스트 사용률(188)', () => {
         expect(ratio).toBeLessThan(1);
     });
 });
+
+it('입력 예산 압박이 있는 풀 모델만 묶음 임계 전에도 최근 두 턴을 남기고 접는다', async () => {
+    const saved = { ...CONTEXT_FOLD_BATCH };
+    try {
+        Object.assign(CONTEXT_FOLD_BATCH, { PRESSURE_PERCENT: 1, PRESSURE_KEEP_TURNS: 2, MIN_SAVED_CHARS: 50000 });
+        for (const model of ['external', 'pool-model']) {
+            const c = conv(4, 2000);
+            await callAgentTurnWithContext(base(c, model));
+            expect(c.filter(m => m.role === 'tool').map(m => isFoldedToolResult(m.content)))
+                .toEqual([model === 'pool-model', model === 'pool-model', false, false]);
+        }
+    } finally {
+        Object.assign(CONTEXT_FOLD_BATCH, saved);
+    }
+});
