@@ -204,7 +204,7 @@ async function inProviderSlot<T>(target: CapabilityTarget, signal: AbortSignal, 
             }
             started = true;
             return fn();
-        }, signal, upstreamKeyOf(target));
+        }, signal, upstreamKeyOf(target), 'fanout');
     } catch (err) {
         if (err instanceof QueueTimeoutError) throw err;
         if (isTimeoutAbort(signal)) {
