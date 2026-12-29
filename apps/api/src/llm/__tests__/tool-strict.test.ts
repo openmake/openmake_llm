@@ -158,3 +158,16 @@ describe('applyLocalToolStrict — 해결 불가 $ref 도구', () => {
         expect(apply([refTool('bad')])).toHaveLength(1);
     });
 });
+
+it('canonicalizes only local tools without mutating input or external requests', () => {
+    const env = jest.replaceProperty(process, 'env', { ...process.env, LLM_STABLE_TOOL_ORDER: 'true' });
+    try {
+        const { apply } = load('false');
+        const tools = [tool('z'), tool('a')];
+        expect(apply(tools)).toEqual(apply([...tools].reverse()));
+        expect(apply(tools, { external: true })).toBe(tools);
+        expect(tools[0].function.name).toBe('z');
+    } finally {
+        env.restore();
+    }
+});

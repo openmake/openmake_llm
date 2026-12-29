@@ -32,6 +32,10 @@ export async function probeContextLength(
             const limit = await fetchVllmContextLength(LLM_TOKENIZE_URL, LLM_TOKENIZE_API_KEY ?? apiKey, modelId, controller.signal);
             if (limit !== undefined) return limit;
         }
+        // DGX에서는 모델 목록 조회 실패를 잘못된 생성 요청으로 대체하지 않는다.
+        if (process.env.LLM_CONTEXT_METADATA_ONLY === 'true') {
+            return await fetchVllmContextLength(baseUrl, apiKey, modelId, controller.signal);
+        }
         const res = await fetch(baseUrl.replace(/\/$/, '') + '/v1/chat/completions', {
             method: 'POST',
             headers: probeHeaders(apiKey),

@@ -15,6 +15,10 @@ export interface NodeGpuSnapshot {
     preemptionsTotal?: number;
     promptTokensTotal?: number;
     generationTokensTotal?: number;
+    prefixCacheQueriesTotal?: number;
+    prefixCacheHitsTotal?: number;
+    draftTokensTotal?: number;
+    acceptedTokensTotal?: number;
     /** 서버 기동 이후 평균 TTFT(초) — histogram sum/count */
     ttftAvgSeconds?: number;
     models?: string[];
@@ -33,6 +37,10 @@ const LABEL_RE = /([a-zA-Z_][a-zA-Z0-9_]*)="((?:[^"\\]|\\.)*)"/g;
 const WANTED = new Set([
     'vllm:num_requests_running', 'vllm:num_requests_waiting', 'vllm:kv_cache_usage_perc', 'vllm:gpu_cache_usage_perc',
     'vllm:num_preemptions_total', 'vllm:prompt_tokens_total', 'vllm:generation_tokens_total',
+    'vllm:prefix_cache_queries_total',
+    'vllm:prefix_cache_hits_total',
+    'vllm:spec_decode_num_draft_tokens_total',
+    'vllm:spec_decode_num_accepted_tokens_total',
     'vllm:time_to_first_token_seconds_sum', 'vllm:time_to_first_token_seconds_count',
     'DCGM_FI_DEV_GPU_UTIL', 'DCGM_FI_DEV_FB_USED', 'DCGM_FI_DEV_GPU_TEMP',
 ]);
@@ -74,6 +82,10 @@ export function toNodeSnapshot(samples: Sample[]): NodeGpuSnapshot {
         ...(sum('vllm:num_preemptions_total') !== undefined ? { preemptionsTotal: sum('vllm:num_preemptions_total') } : {}),
         ...(sum('vllm:prompt_tokens_total') !== undefined ? { promptTokensTotal: sum('vllm:prompt_tokens_total') } : {}),
         ...(sum('vllm:generation_tokens_total') !== undefined ? { generationTokensTotal: sum('vllm:generation_tokens_total') } : {}),
+        ...(sum('vllm:prefix_cache_queries_total') !== undefined ? { prefixCacheQueriesTotal: sum('vllm:prefix_cache_queries_total') } : {}),
+        ...(sum('vllm:prefix_cache_hits_total') !== undefined ? { prefixCacheHitsTotal: sum('vllm:prefix_cache_hits_total') } : {}),
+        ...(sum('vllm:spec_decode_num_draft_tokens_total') !== undefined ? { draftTokensTotal: sum('vllm:spec_decode_num_draft_tokens_total') } : {}),
+        ...(sum('vllm:spec_decode_num_accepted_tokens_total') !== undefined ? { acceptedTokensTotal: sum('vllm:spec_decode_num_accepted_tokens_total') } : {}),
         ...(ttftSum !== undefined && ttftCount ? { ttftAvgSeconds: Math.round((ttftSum / ttftCount) * 1000) / 1000 } : {}),
         ...(models.length ? { models } : {}),
         ...(max('DCGM_FI_DEV_GPU_UTIL') !== undefined ? { gpuUtilPct: max('DCGM_FI_DEV_GPU_UTIL') } : {}),
@@ -91,6 +103,10 @@ export const SNAPSHOT_METRIC_NAMES: Readonly<Record<keyof Omit<NodeGpuSnapshot, 
     preemptionsTotal: 'vllm_preemptions_total',
     promptTokensTotal: 'vllm_prompt_tokens_total',
     generationTokensTotal: 'vllm_generation_tokens_total',
+    prefixCacheQueriesTotal: 'vllm_prefix_cache_queries_total',
+    prefixCacheHitsTotal: 'vllm_prefix_cache_hits_total',
+    draftTokensTotal: 'vllm_spec_decode_num_draft_tokens_total',
+    acceptedTokensTotal: 'vllm_spec_decode_num_accepted_tokens_total',
     ttftAvgSeconds: 'vllm_ttft_avg_seconds',
     gpuUtilPct: 'dcgm_gpu_util',
     gpuMemUsedMiB: 'dcgm_fb_used_mib',
