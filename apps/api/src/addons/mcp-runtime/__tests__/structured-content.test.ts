@@ -4,7 +4,7 @@
  * 종전엔 content 가 비면 무조건 '(empty result)' 를 넣어, 구조화 출력만 돌려주는
  * 서버의 정상 결과가 모델에게 "빈 결과"로 보였다(조용한 실패).
  */
-import { serializeStructuredContent } from '../external-client';
+import { serializeStructuredContent } from '../tool-schema';
 
 describe('serializeStructuredContent', () => {
     it('객체를 JSON 으로 직렬화한다', () => {

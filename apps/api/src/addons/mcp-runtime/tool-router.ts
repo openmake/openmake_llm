@@ -38,6 +38,8 @@ import type { MCPToolDefinition } from '../../tool-contract/types';
 import { getBuiltInTools } from '../../tools/builtin-tools';
 import { createLogger } from '../../utils/logger';
 import { MCP_EXTERNAL_TOOL_LIMITS } from '../../config/timeouts';
+import { assertDestination, callWithDeadline, plainTimer } from './external-call';
+import { toLLMTool, type LLMTool } from './tool-schema';
 import { inputAwareTimer } from './elicitation-bridge';
 import { isConnectionDeathError } from '../../tool-contract/tool-error-classifier';
 import { isToolCircuitOpen } from '../../tool-contract/tool-health';
@@ -56,41 +58,6 @@ function resultText(result: MCPToolResult): string {
 }
 
 /**
- * 외부 호출 마감(#1472) — 상위 중단과 마감을 한 신호로 묶어 하위 호출에 넘긴다. 마감이 나면 타임아웃으로 끝내면서
- * 하위 호출도 끊고(관찰자만 끝나고 부작용이 계속 도는 일이 없게), 성공·실패·중단 어느 경로든 타이머를 치운다.
- * arm 은 마감 타이머를 건다 — 전역 경로는 단순 setTimeout, 사용자 풀은 입력 대기 중 재무장(inputAwareTimer).
- */
-async function callWithDeadline<T>(
-    name: string,
-    outer: AbortSignal | undefined,
-    arm: (onTimeout: () => void) => { cancel(): void },
-    call: (signal: AbortSignal) => Promise<T>,
-): Promise<T> {
-    // 준비 대기(풀 보장·재기동) 동안 호출자가 끊었으면 부르지 않는다 — 디스패처가 호출자 신호로 aborted 로 분류한다.
-    if (outer?.aborted) throw new Error(`외부 도구 호출이 중단되었습니다: ${name}`);
-    const deadline = new AbortController();
-    const signal = outer ? AbortSignal.any([outer, deadline.signal]) : deadline.signal;
-    let timer: { cancel(): void } | undefined;
-    const expired = new Promise<never>((_, reject) => {
-        timer = arm(() => {
-            const err = new Error(`외부 도구 타임아웃: ${name} (${MCP_EXTERNAL_TOOL_LIMITS.EXECUTION_TIMEOUT_MS}ms 초과)`);
-            reject(err); // 먼저 — 하위 호출이 끊기며 내는 "aborted" 거부가 타임아웃 분류를 가리지 않게
-            deadline.abort(err);
-        });
-    });
-    try {
-        return await Promise.race([call(signal), expired]);
-    } finally {
-        timer?.cancel();
-    }
-}
-
-const plainTimer = (onTimeout: () => void): { cancel(): void } => {
-    const t = setTimeout(onTimeout, MCP_EXTERNAL_TOOL_LIMITS.EXECUTION_TIMEOUT_MS);
-    return { cancel: () => clearTimeout(t) };
-};
-
-/**
  * 외부 도구 실행기 함수 타입
  *
  * ExternalMCPClient.callTool을 래핑한 함수입니다.
@@ -101,46 +68,6 @@ const plainTimer = (onTimeout: () => void): { cancel(): void } => {
  * @returns 도구 실행 결과
  */
 type ExternalToolExecutor = (name: string, args: Record<string, unknown>, opts?: { signal?: AbortSignal }) => Promise<MCPToolResult>;
-
-/**
- * 부르기 직전의 확인 — 승인·경로 인자를 판정한 서버(opts.target)로만 보내고, 경로 인자를 그대로 둔 호출은 사용자 폴더를 보지 않는
- * 곳에서 도는 서버로만 보낸다. 판정한 뒤 갈 곳이 바뀌었으면 부르지 않는다.
- */
-function assertDestination(name: string, opts: ToolCallOptions | undefined, serverId: string, outsideHost: (() => boolean) | undefined): void {
-    const moved = opts?.target !== undefined && opts.target.serverId !== serverId;
-    if (moved || (opts?.pathArgsAsIs && outsideHost?.() !== true)) {
-        throw new Error(`서버 연결이 바뀌어 도구를 실행하지 않았습니다: ${name} — 같은 인자로 다시 호출하세요.`);
-    }
-}
-
-/**
- * LLM Function Calling 도구 형식 (OpenAI 호환)
- *
- * vLLM/LiteLLM 의 chat.completions.create({ tools }) 가 요구하는 형식입니다.
- * MCPTool 을 이 형식으로 변환하여 LLM 에 전달합니다.
- *
- * @interface LLMTool
- */
-interface LLMTool {
-    /** 도구 타입 (항상 'function') */
-    type: 'function';
-    /** 도구 함수 정의 */
-    function: {
-        /** 도구 이름 */
-        name: string;
-        /** 도구 설명 */
-        description: string;
-        /** 입력 파라미터 스키마 */
-        parameters: {
-            /** 스키마 타입 */
-            type: string;
-            /** 파라미터 속성 정의 */
-            properties: Record<string, unknown>;
-            /** 필수 파라미터 목록 */
-            required?: string[];
-        };
-    };
-}
 
 /**
  * 불확실한 별칭 해석이 보장 뒤에도 그대로일 때, 같은 별칭의 풀 보장을 다시 하지 않는 간격.
@@ -574,18 +501,7 @@ export class ToolRouter implements ExternalToolDispatch {
      */
     async getLLMTools(userContext?: { userId: string }): Promise<LLMTool[]> {
         const tools = await this.getAllTools(userContext);
-        return tools.map(tool => ({
-            type: 'function' as const,
-            function: {
-                name: tool.name,
-                description: tool.description,
-                parameters: {
-                    type: tool.inputSchema.type,
-                    properties: tool.inputSchema.properties,
-                    required: tool.inputSchema.required,
-                },
-            },
-        }));
+        return tools.map(toLLMTool);
     }
 
     /**
