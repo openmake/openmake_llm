@@ -208,34 +208,40 @@ describe('executeTurnToolCalls — 노출 목록 밖 호스트 호출', () => {
     });
 });
 
-describe('executeTurnToolCalls — 별칭 이름(mcp__서버__도구)', () => {
-    // 실행 단계에서야 풀리던 별칭 — 판정·승인함·기록·실행이 모두 실제 이름을 본다
-    const mcp = { resolveCallName: async (_userId: string, name: string) => (name === 'mcp__srv__create_item' ? 'srv::create_item' : name) };
+describe('executeTurnToolCalls — 이름과 서버', () => {
+    // 별칭은 응답을 정리할 때 한 번 풀린다(turn-response-tool-names.test) — 여기로는 이미 푼 이름이 온다
+    const resolveCallName = jest.fn(async (_userId: string, name: string) => name.replace(/^mcp__srv__/, 'srv::'));
     const alias = [{ id: 'c1', name: 'mcp__srv__create_item', args: { title: 'x' } }];
 
-    it('high-risk: 실제 이름으로 승인을 묻고, 승인하면 실제 이름으로 실행·기록한다', async () => {
-        const { args, conversation } = await legacyInput('high-risk', alias, { mcp });
+    it('이름을 다시 풀지 않는다 — 풀지 못한 별칭도 외부 도구로 보고, 대화에 남은 그 이름으로 묻고 실행한다', async () => {
+        const { args, conversation } = await legacyInput('high-risk', alias, { mcp: { resolveCallName } });
         const done = executeTurnToolCalls(args);
         const pending = await waitForPending();
-        expect(pending.map((p) => p.toolName)).toEqual(['srv::create_item']);
-        expect(runTool).not.toHaveBeenCalled();
+        expect(pending.map((p) => p.toolName)).toEqual(['mcp__srv__create_item']);
         await registry.approve(pending[0].approvalId, 'u1');
         await done;
-        expect(runTool.mock.calls.map((c) => c[1])).toEqual(['srv::create_item']);
-        expect(conversation.filter((m) => m.role === 'tool').map((m) => m.tool_name)).toEqual(['srv::create_item']);
-        expect([...args.usedTools]).toEqual(['srv::create_item']);
+        expect(resolveCallName).not.toHaveBeenCalled();
+        expect(runTool.mock.calls.map((c) => c[1])).toEqual(['mcp__srv__create_item']);
+        expect(conversation.filter((m) => m.role === 'tool').map((m) => m.tool_name)).toEqual(['mcp__srv__create_item']);
+        expect([...args.usedTools]).toEqual(['mcp__srv__create_item']);
     });
 
-    it('none + 자동승인: 병렬 선실행으로도 나가지 않고 바닥으로 거절한다', async () => {
+    it('none + 자동승인: 풀지 못한 별칭은 병렬 선실행으로도 나가지 않고 바닥으로 거절한다', async () => {
         registry.setAutoApprove('t1', true);
-        const { args } = await legacyInput('none', [...alias, { ...alias[0], id: 'c2', args: { title: 'y' } }], { mcp });
+        const { args } = await legacyInput('none', [...alias, { ...alias[0], id: 'c2', args: { title: 'y' } }], { mcp: { resolveCallName } });
         await executeTurnToolCalls(args);
         expect(runTool).not.toHaveBeenCalled();
     });
 
-    it('풀지 못한 별칭도 외부 도구로 보고 묻는다(실행 단계에서 풀릴 수 있다)', async () => {
-        const { args } = await legacyInput('none', alias, { mcp: { resolveCallName: async () => { throw new Error('풀 조회 실패'); } } });
-        await executeTurnToolCalls(args);
-        expect(runTool).not.toHaveBeenCalled();
-    });
-});
+    it('승인을 묻기 전에 정한 서버를 실행에 넘긴다 — 기다리는 동안 바뀐 서버로 다시 정하지 않는다', async () => {
+        let serverId = 'srv-1';
+        const resolveCallServer = jest.fn(async (_u: string, toolName: string) => ({ serverId, serverName: 'srv', toolName }));
+        const { args } = await legacyInput('high-risk', [{ id: 'c1', name: 'srv::create_item' }], { mcp: { resolveCallServer } });
+        const done = executeTurnToolCalls(args);
+        const pending = await waitForPending();
+        serverId = 'srv-2';
+        await registry.approve(pending[0].approvalId, 'u1');
+        await done;
+        expect(runTool.mock.calls[0][9]).toMatchObject({ serverId: 'srv-1', toolName: 'srv::create_item' });
+        expect(resolveCallServer).toHaveBeenCalledTimes(1);
+    });});

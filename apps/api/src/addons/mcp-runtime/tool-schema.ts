@@ -8,7 +8,7 @@
  *
  * @module addons/mcp-runtime/tool-schema
  */
-import type { MCPTool } from '../../tool-contract/types';
+import type { MCPTool, MCPToolResult } from '../../tool-contract/types';
 import { MCP_HIDDEN_TOOL_ARGS } from '../../config/runtime-limits';
 import { MCP_TOOL_SCHEMA } from '../../config/agent-task-browser-web';
 import { createLogger } from '../../utils/logger';
@@ -99,4 +99,130 @@ export function dropHiddenArgs(args: Record<string, unknown>, tool: string): Rec
     if (hidden.length === 0) return args;
     logger.info(`"${tool}" 호출에서 숨김 인자 제거: ${hidden.join(', ')}`);
     return Object.fromEntries(Object.entries(args).filter(([key]) => !MCP_HIDDEN_TOOL_ARGS.has(key)));
+}
+
+/**
+ * SDK callTool 결과 타입
+ *
+ * MCP 클라이언트의 callTool 반환값입니다.
+ * sdkResultToMCPToolResult()에서 MCPToolResult로 변환합니다.
+ *
+ * @interface SDKCallToolResult
+ */
+export interface SDKCallToolResult {
+    /** 결과 콘텐츠 배열 */
+    content?: Array<{
+        /** 콘텐츠 타입 */
+        type: string;
+        /** 텍스트 콘텐츠 */
+        text?: string;
+        /** 바이너리 데이터 */
+        data?: string;
+        /** MIME 타입 */
+        mimeType?: string;
+    }>;
+    /**
+     * 구조화 출력 (MCP 2025-06-18 리비전) — `outputSchema` 를 선언한 도구가 돌려주는 JSON.
+     * 규약상 서버는 같은 내용을 `content` 텍스트로도 실어야 하지만, 그러지 않는 서버가 있다.
+     */
+    structuredContent?: unknown;
+    /** 에러 발생 여부 */
+    isError?: boolean;
+}
+
+/**
+ * SDK CallToolResult → MCPToolResult 변환
+ *
+ * SDK 결과의 content 타입을 MCPToolResult 호환 타입으로 매핑합니다.
+ * 빈 결과인 경우 '(empty result)' 텍스트를 추가합니다.
+ *
+ * @param result - SDK callTool 결과
+ * @returns MCPToolResult 형식의 결과
+ */
+export function sdkResultToMCPToolResult(result: SDKCallToolResult): MCPToolResult {
+    const content = (result.content || []).map((item) => {
+        const entry: { type: 'text' | 'image' | 'resource'; text?: string; data?: string; mimeType?: string } = {
+            type: item.type === 'image' ? 'image' : item.type === 'resource' ? 'resource' : 'text',
+        };
+        if (item.text !== undefined) entry.text = item.text;
+        if (item.data !== undefined) entry.data = item.data;
+        if (item.mimeType !== undefined) entry.mimeType = item.mimeType;
+        return entry;
+    });
+
+    // 빈 결과 방지 — content 가 비었는데 구조화 출력(MCP 2025-06-18)이 있으면 그것을 싣는다.
+    // (규약은 텍스트 폴백 동반을 요구하지만 지키지 않는 서버가 있고, 그때 모델에게
+    //  '(empty result)' 만 가면 도구가 실패한 것처럼 보인다 — 조용한 실패)
+    if (content.length === 0) {
+        const structured = serializeStructuredContent(result.structuredContent);
+        content.push({ type: 'text', text: structured ?? '(empty result)' });
+    }
+
+    return {
+        content,
+        isError: result.isError || false,
+    };
+}
+
+/**
+ * 구조화 출력(structuredContent)을 도구 결과 텍스트로 직렬화한다.
+ *
+ * content 가 비었을 때의 폴백 전용 — 값이 없거나 직렬화할 수 없으면 null 을 돌려
+ * 호출부가 종전 '(empty result)' 를 쓰게 한다. 상한은 도구 결과 절단이 뒤에서
+ * 처리하므로 여기서 따로 자르지 않는다.
+ */
+export function serializeStructuredContent(value: unknown): string | null {
+    if (value === undefined || value === null) return null;
+    if (typeof value === 'string') return value.length > 0 ? value : null;
+    try {
+        const json = JSON.stringify(value, null, 2);
+        return json && json !== '{}' && json !== '[]' ? json : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * LLM Function Calling 도구 형식 (OpenAI 호환)
+ *
+ * vLLM/LiteLLM 의 chat.completions.create({ tools }) 가 요구하는 형식입니다.
+ * MCPTool 을 이 형식으로 변환하여 LLM 에 전달합니다.
+ *
+ * @interface LLMTool
+ */
+export interface LLMTool {
+    /** 도구 타입 (항상 'function') */
+    type: 'function';
+    /** 도구 함수 정의 */
+    function: {
+        /** 도구 이름 */
+        name: string;
+        /** 도구 설명 */
+        description: string;
+        /** 입력 파라미터 스키마 */
+        parameters: {
+            /** 스키마 타입 */
+            type: string;
+            /** 파라미터 속성 정의 */
+            properties: Record<string, unknown>;
+            /** 필수 파라미터 목록 */
+            required?: string[];
+        };
+    };
+}
+
+/** MCPTool → LLM 도구 형식 */
+export function toLLMTool(tool: MCPTool): LLMTool {
+    return {
+        type: 'function' as const,
+        function: {
+            name: tool.name,
+            description: tool.description,
+            parameters: {
+                type: tool.inputSchema.type,
+                properties: tool.inputSchema.properties,
+                required: tool.inputSchema.required,
+            },
+        },
+    };
 }

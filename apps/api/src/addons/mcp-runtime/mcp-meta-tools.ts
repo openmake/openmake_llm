@@ -39,13 +39,21 @@ function sameServer(displayName: string, server: string): boolean {
 
 /**
  * mcp_call 의 `server`·`tool` 인자가 가리키는 서버와 실행할 이름(`서버::도구`) — 사용자가 설치한 서버가 먼저, 없으면 전역 서버.
- * 실행(아래 mcp_call)과 승인 판정(runtime.resolveCallServer)이 같은 해석을 쓴다. 서버를 못 찾으면 null.
+ * 승인 판정(runtime.resolveCallServer)과 실행(아래 mcp_call)이 같은 규칙을 쓴다. 서버를 못 찾으면 null.
  */
 export function mcpCallTarget(router: Pick<ToolRouter, 'getUserPoolToolGroups' | 'getGlobalToolGroups'>, userId: string, server: string, tool: string) {
     const userGroup = router.getUserPoolToolGroups(userId).find(x => sameServer(x.displayName, server));
     const globalGroup = userGroup ? undefined : router.getGlobalToolGroups().find(x => sameServer(x.displayName, server));
     const g = userGroup ?? globalGroup;
     return g ? { displayName: g.displayName, globalGroup, namespaced: `${g.displayName}${MCP_NAMESPACE_SEPARATOR}${tool}` } : null;
+}
+
+/**
+ * mcp_call 이 부를 안쪽 도구의 이름 — 아는 이름이면 그대로, 별칭으로 이어지면 이어진 이름, 없는 도구면 undefined.
+ * 한 호출에서 한 번만 푼다: 승인을 판정할 때 풀었으면 그 이름이 opts.target 으로 오고, 실행은 이것을 다시 부르지 않는다.
+ */
+export async function mcpCallToolName(router: Pick<ToolRouter, 'knownToolNames' | 'resolveToolName'>, userId: string, namespaced: string): Promise<string | undefined> {
+    return (await router.knownToolNames(userId)).includes(namespaced) ? namespaced : router.resolveToolName(namespaced, userId);
 }
 
 /** mcp_call 의 서버·도구 이름 인자 — 문자열이 아니면 빈 글 */
@@ -175,8 +183,11 @@ const mcpCallTool: MCPToolDefinition = {
         // 이름을 대신 고르지 않는다(자동 치환 금지 — 목록만).
         // 보안 실행기와 안내 문구는 Base 포트(runtime-ports/tool-runtime)로 받는다(add-on → Base 내부 import 를 늘리지 않는다).
         const { executeToolSecurely, serverToolNotFoundMessage } = await import('../../runtime-ports/tool-runtime');
-        const known = await router.knownToolNames(userId);
-        if (!known.includes(namespaced) && !(await router.resolveToolName(namespaced, userId))) {
+        // 별칭으로 이어지면 이어진 이름으로 검사·감사하고 그 이름을 부른다(직접 호출과 같다). 승인을 판정할 때 이미 풀었으면 그 이름만 쓴다.
+        const judged = opts?.target?.toolName;
+        const target = judged === undefined ? await mcpCallToolName(router, userId, namespaced)
+            : (await router.knownToolNames(userId)).includes(judged) ? judged : undefined;
+        if (!target) {
             const names = globalGroup
                 ? globalGroup.tools.map(t => t.tool)
                 : await userServerToolNames(userId, g.displayName);
@@ -188,10 +199,9 @@ const mcpCallTool: MCPToolDefinition = {
 
         // 바깥 mcp_call 의 보안 검사는 args 객체 안을 보지 않는다 — 안쪽 도구도 Base 보안 실행기(경로 샌드박스·
         // 인자 검사·감사)를 거치고, 중첩 인자까지 검사한다(E6). 차단은 isError + security.tool_args_blocked.
-        return executeToolSecurely(
-            (name, sandboxedArgs, ctx) => router.executeTool(name, sandboxedArgs, ctx, opts),
-            namespaced, toolArgs, context, { deepArgScan: true },
-        );
+        // 경로 인자를 그대로 넘길지와 부르기 직전의 서버 확인은 직접 호출과 같은 규칙이다(ToolRouter.boundCall).
+        const { exec, pathArgsAsIs } = router.boundCall(target, toolArgs, context, opts);
+        return executeToolSecurely(exec, target, toolArgs, context, { deepArgScan: true, pathArgsAsIs });
     },
 };
 

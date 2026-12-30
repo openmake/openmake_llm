@@ -3,7 +3,7 @@
  *
  * 종전 `executeToolWithContext` 는 `deepArgScan: name.includes('::')` 라서, 외부 스킬 표기 `mcp__<키>__<도구>`
  * (플러그인 꼴 `mcp__plugin_<확장>_<키>__<도구>` 포함)로 부르면 최상위 인자만 보고 중첩 인자는 보지 않았다 —
- * 같은 중첩 위반이 `서버::도구` 로는 막히고 별칭으로는 실행됐다. 판정은 이름 모양이 아니라 별칭 해석 결과로 한다.
+ * 같은 중첩 위반이 `서버::도구` 로는 막히고 별칭으로는 실행됐다. 외부 이름·별칭 꼴이면 해석됐는지와 상관없이 깊이 검사한다.
  * 감사도 해석된 실제 이름(외부 도구)으로 남는다(종전: 별칭 이름이 내장 도구로 기록됐다).
  */
 const logAudit = jest.fn().mockResolvedValue(undefined);
@@ -72,8 +72,10 @@ describe('UnifiedMCPClient — 별칭 이름 호출의 중첩 인자 검사', ()
         expect(row).toMatchObject({ resourceId: 'everything::run', resourceType: 'mcp_external_tool', details: { server: 'everything', isError: false } });
     });
 
-    it('해석되지 않는 별칭은 종전대로 not-found(실행 없음)', async () => {
-        const r = await client.executeToolWithContext('mcp__nothing__run', NESTED_VIOLATION, ctx as never);
+    it('해석되지 않는 별칭도 같은 깊이로 검사하고, 걸릴 것이 없으면 not-found(실행 없음)', async () => {
+        const blocked = await client.executeToolWithContext('mcp__nothing__run', NESTED_VIOLATION, ctx as never);
+        expect(blocked.denial).toEqual({ kind: 'args' });
+        const r = await client.executeToolWithContext('mcp__nothing__run', { opts: { note: 'x' } }, ctx as never);
         expect(r.isError).toBe(true);
         expect(textOf(r)).toContain('도구를 찾을 수 없습니다');
         expect(calls).toHaveLength(0);

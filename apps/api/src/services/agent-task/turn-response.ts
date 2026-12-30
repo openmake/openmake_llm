@@ -14,6 +14,7 @@ import { extractAndStripArtifacts } from '../../llm/artifact-parser';
 import { applyReportRender } from '../chat-service/report-block';
 import { getToolRuntime } from '../../runtime-ports/tool-runtime';
 import { canonicalizeToolNames } from '../../tool-contract/canonical-tool-name';
+import type { UserContext } from '../../tool-contract/types';
 import { createLogger } from '../../utils/logger';
 import { shouldAdoptFinalTurnAnswer } from './turn-gate';
 import { recoverTextToolCalls } from './text-tool-calls';
@@ -34,7 +35,9 @@ type EmitStep = (stepType: string, toolName?: string, content?: string | null) =
  * skip=true 면 호출부가 이 턴을 끝낸다(continue).
  */
 export async function normalizeTurnToolCalls(p: {
-    result: TurnResult; finalTurnReason: unknown; taskId: string; userId: string; turn: number; conversation: ChatMessage[]; stepNumber: number; emitStep: EmitStep;
+    result: TurnResult; finalTurnReason: unknown; taskId: string; turn: number; conversation: ChatMessage[]; stepNumber: number; emitStep: EmitStep;
+    /** 작업의 사용자 문맥 — 도구 이름을 이 사용자의 이름으로 푼다 */
+    userCtx: Pick<UserContext, 'userId' | 'egressInternalOnly'>;
     /** 공유 샌드박스 브라우저를 쓰는 작업 — browser·skill_run 호출 id 를 새로 정하고 호출 기록을 남긴다 */
     sharedBrowser?: boolean;
 }): Promise<{ skip: boolean; stepNumber: number }> {
@@ -87,8 +90,8 @@ export async function normalizeTurnToolCalls(p: {
         for (const c of recovered) c.function.name = ToolNameCodec.restoreFor(result, c.function.name);
         if (recovered.length > 0) { result.tool_calls = recovered; result.content = ''; }
     }
-    // 응답 스텝·대화 기록도 실제로 실행될 이름으로 남긴다(별칭 → `서버::도구`)
-    if (result.tool_calls?.length) await canonicalizeToolNames(getToolRuntime(), p.userId, result.tool_calls.map((tc) => tc.function));
+    // 응답 스텝·대화 기록부터 실제로 실행될 이름으로 남긴다(별칭 → `서버::도구`). 이 작업에서 이름을 푸는 곳은 여기뿐이다 — 승인·실행은 이 이름을 쓴다.
+    if (result.tool_calls?.length) await canonicalizeToolNames(getToolRuntime(), p.userCtx, result.tool_calls.map((tc) => tc.function));
     if (result.tool_calls?.length) result.tool_calls = ensureUniqueToolCallIds(result.tool_calls, conversation, turn);
     // 브라우저 호출 id 는 받은 값과 관계없이 늘 새로 — 요약·재실행 뒤에도 겹치지 않아야 실행 여부를 id 로 정할 수 있다
     if (p.sharedBrowser && result.tool_calls?.length) await assignBrowserCallIds(result.tool_calls, taskId);

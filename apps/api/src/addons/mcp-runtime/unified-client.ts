@@ -22,10 +22,11 @@
  */
 
 import { MCPServer, createMCPServer } from './server';
-import { MCPToolResult, MCP_NAMESPACE_SEPARATOR } from '../../tool-contract/types';
+import { MCPToolResult, MCP_NAMESPACE_SEPARATOR, type ToolCallTarget } from '../../tool-contract/types';
 import type { UserContext } from '../../tool-contract/user-sandbox';
 import { executeToolSecurely } from '../../tool-contract/tool-execution-guard';
 import { ToolRouter } from './tool-router';
+import { looksLikeToolAlias } from './tool-name-alias';
 import { MCPServerRegistry } from './server-registry';
 import { getUserMCPPool } from './user-pool';
 import type { McpServerRowSource } from './data/mcp-server-repository';
@@ -112,16 +113,16 @@ export class UnifiedMCPClient {
         toolName: string,
         args: Record<string, unknown>,
         context: UserContext,
-        opts?: { signal?: AbortSignal }
+        callOpts?: { signal?: AbortSignal; nameResolved?: boolean; target?: ToolCallTarget }
     ): Promise<MCPToolResult> {
         // E6: 외부 도구(`server::tool`)는 mcp_call 을 거치지 않은 직접 호출도 중첩 인자까지 검사한다.
-        // 별칭(`mcp__<키>__<도구>` 등)은 먼저 실제 이름으로 해석해 같은 깊이로 검사한다(2026-12-19) — 판정은 이름 모양이 아니라
-        // 해석 결과다. 해석된 이름으로 실행·감사하므로 감사에는 실제 외부 도구 이름이 남는다(종전: 별칭이 내장 도구로 기록).
-        const name = await this.toolRouter.resolveExecutionName(toolName, context.userId != null ? String(context.userId) : undefined);
-        return executeToolSecurely(
-            (resolved, sandboxedArgs, ctx) => this.toolRouter.executeTool(resolved, sandboxedArgs, ctx, opts),
-            name, args, context, { deepArgScan: name.includes(MCP_NAMESPACE_SEPARATOR) },
-        );
+        // 별칭(`mcp__<키>__<도구>` 등)은 먼저 실제 이름으로 해석한다(2026-12-19). 해석된 이름으로 실행·감사하므로 감사에는
+        // 실제 외부 도구 이름이 남는다(종전: 별칭이 내장 도구로 기록). 푸는 것은 여기 한 번이고, 풀 것이 없었어도 이 이름을 끝까지 쓴다.
+        // 검사 깊이는 받은 이름의 꼴로 정한다(별칭은 풀렸는지와 상관없이 외부 도구로 본다).
+        // 도구 루프가 앞에서 이미 풀어 승인까지 판정한 이름이면 그대로 쓴다.
+        const name = callOpts?.nameResolved ? toolName : await this.toolRouter.nameForCall(toolName, args, context);
+        const { exec, pathArgsAsIs } = this.toolRouter.boundCall(name, args, context, callOpts);
+        return executeToolSecurely(exec, name, args, context, { deepArgScan: looksLikeToolAlias(toolName, MCP_NAMESPACE_SEPARATOR), pathArgsAsIs });
     }
 
 
