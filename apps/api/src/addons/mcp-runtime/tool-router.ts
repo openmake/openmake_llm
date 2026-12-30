@@ -29,7 +29,7 @@
  */
 
 import type { MCPTool, MCPToolResult, ExternalToolEntry, UserContext } from '../../tool-contract/types';
-import { dispatchTool, type ExternalToolDispatch, type ToolCallOptions } from '../../tool-contract/tool-dispatch';
+import { dispatchTool, refusedBeforeCall, type ExternalToolDispatch, type ToolCallOptions } from '../../tool-contract/tool-dispatch';
 import { looksLikeToolAlias, resolveToolNameAlias, type AliasServerMeta } from './tool-name-alias';
 import { runWithToolMediaSink } from '../../utils/tool-media-sink';
 import { chatMediaSinkFor } from './chat-media-sink';
@@ -469,11 +469,13 @@ export class ToolRouter implements ExternalToolDispatch {
     /**
      * 이 이름의 호출이 컨테이너 안이나 다른 장비에서 도는 서버로 가는가 — 경로 인자를 그대로 넘길지 정한다(tool-execution-guard).
      * 아래 `execute` 와 같은 순서로 찾고, 실제로 연결된 서버가 답한다. 내장 도구·모르는 이름·확인할 수 없는 서버는 false.
+     * 디스패처가 어차피 거절할 호출이면 쉬던 서버를 띄우지 않고 false 로 끝낸다(refusedBeforeCall).
      */
-    async runsOutsideHost(name: string, userId?: string, opts?: ToolCallOptions): Promise<boolean> {
+    async runsOutsideHost(name: string, args: Record<string, unknown>, context?: UserContext, opts?: ToolCallOptions): Promise<boolean> {
         if (opts?.signal?.aborted) return false;
-        const actual = await this.resolveExecutionName(name, userId);
-        if (!actual.includes(MCP_NAMESPACE_SEPARATOR)) return false;
+        const userId = context?.userId != null ? String(context.userId) : undefined;
+        const actual = opts?.nameResolved ? name : await this.resolveExecutionName(name, userId);
+        if (!actual.includes(MCP_NAMESPACE_SEPARATOR) || refusedBeforeCall(actual, args, context)) return false;
         const target = userId ? (await this.userTarget(actual, userId)).target : undefined;
         if (target) return target.client.runsOutsideHost?.() ?? false;
         const shared = this.externalTools.get(actual);

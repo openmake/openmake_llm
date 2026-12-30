@@ -20,6 +20,7 @@ jest.mock('../unified-client', () => ({ ...jest.requireActual('../unified-client
 import { UnifiedMCPClient } from '../unified-client';
 import { mcpMetaTools } from '../mcp-meta-tools';
 import { MCPServerRegistry } from '../server-registry';
+import * as toolHealth from '../../../tool-contract/tool-health';
 import { UserSandbox } from '../../../tool-contract/user-sandbox';
 import type { MCPTool, MCPToolResult } from '../../../tool-contract/types';
 
@@ -129,6 +130,48 @@ describe('경로 인자 — 갈 곳', () => {
         expect(ensureUserServers).not.toHaveBeenCalled();
     });
 
+    it.each<[string, () => Record<string, unknown>]>([
+        ['내부 전용 문맥', () => ({ egressInternalOnly: true })],
+        ['역할이 모자란 호출', () => { process.env.MCP_RESTRICTED_SERVERS = 'repo:admin'; return {}; }],
+        ['잠시 쉬는 도구', () => { jest.spyOn(toolHealth, 'getToolCircuitRetryAfterMs').mockReturnValue(1000); jest.spyOn(toolHealth, 'isToolCircuitOpen').mockReturnValue(true); return {}; }],
+    ])('디스패처가 거절할 호출은 쉬던 서버를 띄우지 않는다 — %s', async (_label, setUp) => {
+        const before = process.env.MCP_RESTRICTED_SERVERS;
+        try {
+            const context = { ...USER, ...setUp() };
+            for (const run of [
+                () => mockClient.executeToolWithContext('repo::read', { path: 'a.txt' }, context as never),
+                () => mockClient.getToolRouter().runsOutsideHost('repo::read', { path: 'a.txt' }, context as never).then((outside) => ({ isError: !outside })),
+            ]) expect((await run()).isError).toBe(true);
+            expect(ensureUserServers).not.toHaveBeenCalled();
+        } finally {
+            jest.restoreAllMocks();
+            if (before === undefined) delete process.env.MCP_RESTRICTED_SERVERS; else process.env.MCP_RESTRICTED_SERVERS = before;
+        }
+    });
+
+    it('처음에 풀리지 않은 별칭도 중첩 인자까지 검사한다', async () => {
+        // 첫 보장에서는 서버가 뜨지 않고 다음 보장에서 뜬다
+        const appearsOnSecondTry = () => ensureUserServers.mockReset().mockResolvedValueOnce(undefined)
+            .mockImplementation(async () => { addMine('repo', { outside: true }); });
+        appearsOnSecondTry();
+        const r = await VIA[1][1]('repo', { path: 'a.txt', opts: { command: 'a && b' } });
+        expect(r.isError).toBe(true);
+        expect(textOf(r)).toContain('[shell]');
+        expect(received).toEqual([]);
+
+        // 걸릴 것이 없는 인자는 종전처럼 뒤늦게 뜬 서버로 간다
+        appearsOnSecondTry();
+        expect(textOf(await VIA[1][1]('repo', { path: 'a.txt', opts: { command: 'ls' } }))).toBe('ran');
+        expect(received).toEqual([{ at: 'mine:repo', args: { path: 'a.txt', opts: { command: 'ls' } } }]);
+    });
+
+    it('풀린 별칭은 그 이름으로 끝까지 간다', async () => {
+        addMine('repo', { outside: true });
+        const resolveName = jest.spyOn(mockClient.getToolRouter(), 'resolveToolName');
+        expect(textOf(await VIA[1][1]('repo', { path: 'a.txt' }))).toBe('ran');
+        expect(resolveName).toHaveBeenCalledTimes(1);
+    });
+
     it('정한 뒤 갈 곳이 서버에서 바로 도는 서버로 바뀌면 부르지 않는다', async () => {
         const answers = [true, false];
         addMine('repo', { outside: () => answers.shift() ?? false });
@@ -166,7 +209,7 @@ describe('경로 인자 — 갈 곳', () => {
 
     it('이미 중단된 호출은 서버를 띄우지 않는다', async () => {
         const signal = AbortSignal.abort();
-        expect(await mockClient.getToolRouter().runsOutsideHost('repo::read', '3', { signal })).toBe(false);
+        expect(await mockClient.getToolRouter().runsOutsideHost('repo::read', {}, USER as never, { signal })).toBe(false);
         expect(ensureUserServers).not.toHaveBeenCalled();
     });
 
@@ -178,9 +221,9 @@ describe('경로 인자 — 갈 곳', () => {
         try {
             const router = mockClient.getToolRouter();
             await new MCPServerRegistry(router).connectServer('srv-r', { id: 'srv-r', name: 'repo', transport_type: 'stdio', command: 'node' } as never);
-            expect(await router.runsOutsideHost('repo::read')).toBe(true);
+            expect(await router.runsOutsideHost('repo::read', {})).toBe(true);
             outside.mockReturnValue(false);
-            expect(await router.runsOutsideHost('repo::read')).toBe(false);
+            expect(await router.runsOutsideHost('repo::read', {})).toBe(false);
         } finally {
             connect.mockRestore(); tools.mockRestore(); outside.mockRestore();
         }

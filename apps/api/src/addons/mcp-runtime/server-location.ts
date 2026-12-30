@@ -27,16 +27,27 @@ function ownAddresses(): BlockList {
     return own;
 }
 
+const isAnotherHost = (address: string, own: BlockList): boolean => isIP(address) !== 0 && !own.check(address, family(address));
+
+/**
+ * 다른 장비로 보고 연결한 서버의 요청마다, 실제로 연결할 주소가 여전히 다른 장비인지 본다. 아니면 throw — 그 요청은 나가지 않는다.
+ */
+export function assertAnotherHost(address: string): void {
+    if (!isAnotherHost(address, ownAddresses())) {
+        throw new Error('서버 주소가 연결할 때와 달라져 요청을 보내지 않았습니다 — 서버를 다시 연결하세요.');
+    }
+}
+
 /**
  * 이 URL 의 서버가 다른 장비에서 도는가. 풀지 못하면 false.
- * 연결은 요청마다 이름을 다시 풀어 주소를 고르므로, 이름이 풀린 주소가 **모두** 다른 장비일 때만 참이다.
+ * 이름이 풀린 주소가 **모두** 다른 장비일 때만 참이다. 참인 연결은 요청마다 assertAnotherHost 도 지난다.
  * @param resolveUrl 연결과 같은 규칙으로 주소를 푸는 함수(Base ssrf-guard 의 resolveOutboundUrl)
  */
 export async function runsOnAnotherHost(rawUrl: string, resolveUrl: (rawUrl: string) => Promise<{ addresses: readonly string[] }>): Promise<boolean> {
     try {
         const { addresses } = await resolveUrl(rawUrl);
         const own = ownAddresses();
-        return addresses.length > 0 && addresses.every((address) => isIP(address) !== 0 && !own.check(address, family(address)));
+        return addresses.length > 0 && addresses.every((address) => isAnotherHost(address, own));
     } catch {
         return false;
     }

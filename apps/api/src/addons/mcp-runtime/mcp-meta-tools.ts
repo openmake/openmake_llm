@@ -191,7 +191,7 @@ const mcpCallTool: MCPToolDefinition = {
         // 경로 인자를 그대로 넘길지는 직접 호출과 같은 규칙이다(ToolRouter.runsOutsideHost).
         return executeToolSecurely(
             (name, sandboxedArgs, ctx, execOpts) => router.executeTool(name, sandboxedArgs, ctx, execOpts ? { ...opts, ...execOpts } : opts),
-            namespaced, toolArgs, context, { deepArgScan: true, pathArgsAsIs: () => router.runsOutsideHost(namespaced, userId, opts) },
+            namespaced, toolArgs, context, { deepArgScan: true, pathArgsAsIs: () => router.runsOutsideHost(namespaced, toolArgs, context, opts) },
         );
     },
 };

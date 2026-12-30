@@ -29,6 +29,9 @@ const BLOCKED_IPV4_CIDRS = [
 const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308]);
 
 /** 이름 → 주소. 여러 주소를 돌려주면 전부 검사한다(하나라도 차단 대역이면 거절 — 허용목록 예외는 resolveAllowedAddress). */
+/** 연결을 고정하기로 한 주소를 호출자가 한 번 더 본다 — 받아들이지 않으면 throw 하고, 그 요청은 나가지 않는다. */
+export type PinnedAddressCheck = (address: string) => void;
+
 export type DnsResolver = (hostname: string) => Promise<{ address: string } | readonly { address: string }[]>;
 
 /** 기본 조회 — 첫 주소만 보면 공개 주소와 내부 주소를 함께 내는 이름이 통과하므로 모든 주소를 받는다. */
@@ -426,17 +429,20 @@ export function stripCredentialHeaders(headers: HeadersInit): Record<string, str
  * hop 마다 SSRF 검증(스킴·DNS·차단 IP·허용목록)과 IP 고정을 한 뒤 요청한다. 기본은 3xx 를 직접 따라간다.
  * `init.redirect` 가 'manual' 이면 3xx 를 그대로 돌려주고 'error' 면 거부한다 — 자체 리다이렉트 정책을 가진
  * 클라이언트(MCP SDK 의 same-origin 정책)가 우회되지 않게 하기 위함이다.
+ * @param checkAddress 주면 hop 마다 고정할 주소를 넘겨 묻는다 — 위 검증을 통과한 주소에 호출자의 조건을 더할 때 쓴다
  */
 export async function safeFetch(
     rawUrl: string,
     init?: RequestInit,
-    resolver: DnsResolver = lookupAllAddresses
+    resolver: DnsResolver = lookupAllAddresses,
+    checkAddress?: PinnedAddressCheck,
 ): Promise<Response> {
     let currentUrl = rawUrl;
 
     for (let redirectCount = 0; redirectCount < SSRF_LIMITS.MAX_REDIRECTS; redirectCount += 1) {
         const url = new URL(currentUrl);
         const { address } = await resolveAllowedAddress(url, currentUrl, resolver);
+        checkAddress?.(address);
 
         // DNS Rebinding 방어: undici Agent의 connect.lookup으로 resolved IP를 고정.
         // URL hostname이 보존되므로 HTTPS SNI/인증서 검증이 정상 동작.
@@ -497,10 +503,11 @@ export async function safeFetch(
  */
 export function createPinnedFetch(
     resolver: DnsResolver = lookupAllAddresses,
+    checkAddress?: PinnedAddressCheck,
 ): (input: string | URL | Request, init?: RequestInit) => Promise<Response> {
     return async (input, init) => {
         if (typeof input === 'string' || input instanceof URL) {
-            return safeFetch(input.toString(), init, resolver);
+            return safeFetch(input.toString(), init, resolver, checkAddress);
         }
         // Request 객체로 호출되는 드문 경로 — url/method/headers/body 를 init 로 승격해 위임.
         const req = input;
@@ -510,6 +517,6 @@ export function createPinnedFetch(
             ...(req.body ? { body: req.body, duplex: 'half' } as RequestInit : {}),
             ...init,
         };
-        return safeFetch(req.url, merged, resolver);
+        return safeFetch(req.url, merged, resolver, checkAddress);
     };
 }

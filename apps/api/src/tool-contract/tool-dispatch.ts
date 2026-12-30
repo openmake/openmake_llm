@@ -35,6 +35,8 @@ export interface ToolCallOptions {
     signal?: AbortSignal;
     /** 경로 인자를 바꾸지 않은 호출(tool-execution-guard) — 위임자는 사용자 폴더를 보지 않는 곳에서 도는 서버로만 보낸다. */
     pathArgsAsIs?: boolean;
+    /** 이름이 이미 실제 도구 이름으로 풀렸다 — 디스패처가 다시 풀지 않는다(검사한 이름과 실행할 이름이 갈리지 않게). */
+    nameResolved?: boolean;
 }
 
 /**
@@ -89,6 +91,16 @@ async function resolveAlias(name: string, context: UserContext | undefined, deps
 }
 
 /**
+ * 디스패처가 실행 전에 거절할 호출인가 — 서버를 띄우는 준비를 하기 전에 미리 묻는다. 반출·서킷·역할만 보고 상태를 바꾸지 않는다
+ * (서킷은 남은 차단 시간만 읽는다). 정책 훅은 부수 효과가 있을 수 있어 여기서 돌리지 않는다. 거절 자체와 그 글은 dispatchTool 이 맡는다.
+ */
+export function refusedBeforeCall(name: string, args: Record<string, unknown>, context: UserContext | undefined): boolean {
+    return (context?.egressInternalOnly === true && !allowedWhenInternalOnly(name, args))
+        || getToolCircuitRetryAfterMs(name) !== undefined
+        || (context !== undefined && isToolRestrictedForRole(name, context.role));
+}
+
+/**
  * 도구 실행 — 내장이면 직접 handler, `::` 이름이면 등록된 외부 위임자.
  *
  * 모든 에러 반환은 fail() 을 통과해 category/retryable span 속성과 교정 힌트를 얻는다.
@@ -103,7 +115,7 @@ export async function dispatchTool(
     opts?: ToolCallOptions,
 ): Promise<MCPToolResult> {
     // 별칭 해석은 모든 검사보다 먼저 — 반출·서킷·역할 게이트·훅·감사가 실제로 실행될 이름을 본다.
-    const name = await resolveAlias(nameIn, context, deps);
+    const name = opts?.nameResolved ? nameIn : await resolveAlias(nameIn, context, deps);
     // pre 훅이 인자를 치환할 수 있어 let — 아래 모든 호출 경로가 이 args 를 쓴다.
     let args = argsIn;
     const isExternal = name.includes(MCP_NAMESPACE_SEPARATOR);

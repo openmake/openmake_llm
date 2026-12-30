@@ -29,7 +29,7 @@ import type { MCPServerConfig, MCPConnectionStatus, MCPTool, MCPToolResult } fro
 import { buildSandboxedCommand } from './sandbox-docker';
 import { SignInBlock, withStderrCause } from './connect-error';
 import { prepareSandboxConfig } from './sandbox-egress';
-import { runsOnAnotherHost } from './server-location';
+import { assertAnotherHost, runsOnAnotherHost } from './server-location';
 import { needsPlaywrightBrowser } from './sandbox-playwright';
 import { stripControlEnv } from '../../security/spawn-env-policy';
 import { isConnectionDeathError } from '../../tool-contract/tool-error-classifier';
@@ -491,6 +491,19 @@ export class ExternalMCPClient extends EventEmitter {
         return (this.authProvider = new McpOAuthProvider({ serverId: this.config.id, userId: this.config.user_id }));
     }
 
+    /**
+     * 원격 서버에 쓰는 fetch — 도는 곳을 정하고(outsideHost), "다른 장비"로 정했으면 이 서버로 가는 요청마다 실제 연결 주소로 다시 확인한다.
+     * 로그인 서버(다른 origin)로 가는 요청에는 도구 인자가 실리지 않으므로 그 확인을 걸지 않는다.
+     */
+    private async remoteFetch(serverUrl: string): Promise<ReturnType<typeof createPinnedFetch>> {
+        this.outsideHost = await runsOnAnotherHost(serverUrl, resolveOutboundUrl);
+        const pinned = createPinnedFetch();
+        if (!this.outsideHost) return pinned;
+        const elsewhere = createPinnedFetch(undefined, assertAnotherHost);
+        const { origin } = new URL(serverUrl);
+        return (input, init) => (new URL(input instanceof Request ? input.url : input).origin === origin ? elsewhere : pinned)(input, init);
+    }
+
     private async createTransport(): Promise<TransportInstance> {
         switch (this.config.transport_type) {
             case 'stdio': {
@@ -543,15 +556,13 @@ export class ExternalMCPClient extends EventEmitter {
                 }
                 // 🔒 SSRF: URL 은 등록 시 1회만 검증되므로, 런타임 network 는 매번 재검증 + resolved IP
                 //   고정하는 fetch 로 DNS Rebinding(TOCTOU)을 차단한다.
-                this.outsideHost = await runsOnAnotherHost(this.config.url, resolveOutboundUrl);
-                return new SSEClientTransport(new URL(this.config.url), { fetch: createPinnedFetch(), authProvider: this.createAuthProvider() });
+                return new SSEClientTransport(new URL(this.config.url), { fetch: await this.remoteFetch(this.config.url), authProvider: this.createAuthProvider() });
             }
             case 'streamable-http': {
                 if (!this.config.url) {
                     throw new Error(`streamable-http transport requires "url" for server "${this.config.name}"`);
                 }
-                this.outsideHost = await runsOnAnotherHost(this.config.url, resolveOutboundUrl);
-                return new StreamableHTTPClientTransport(new URL(this.config.url), { fetch: createPinnedFetch(), authProvider: this.createAuthProvider() });
+                return new StreamableHTTPClientTransport(new URL(this.config.url), { fetch: await this.remoteFetch(this.config.url), authProvider: this.createAuthProvider() });
             }
             default:
                 throw new Error(`Unknown transport type: ${this.config.transport_type}`);
