@@ -110,6 +110,7 @@ async function runPipeline(svc: ChatService,
             // 턴 시작 출처가 없어도 0 으로 싣는다 — 같은 턴의 web_search 호출들이 번호를 이어 매기는 기준(턴 공유 객체).
             // 호출부가 기준을 주지 않았으면(REST 는 webSearchContext 문자열만 온다) 사전 주입 컨텍스트의 출처 번호 최댓값
             sourceNumberBase: resolveSourceNumberBase(req.sourceNumberBase, webSearchContext),
+            ...(req.userInvokedIds?.length ? { userInvokedIds: req.userInvokedIds } : {}),
         },
         message: req.message,
         installTalk: installTalkOf(req.history),

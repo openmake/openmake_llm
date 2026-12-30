@@ -224,6 +224,8 @@ export interface SkillCatalogOptions {
     excludeIds?: ReadonlySet<string>;
     /** 본인 소유 비공개 스킬을 카탈로그에 포함하기 위한 사용자 id */
     userId?: string;
+    /** 사용자가 이 턴에 스킬을 `/이름` 으로 불렀다 — 카탈로그가 비어도 도구를 남긴다 */
+    userInvoked?: boolean;
 }
 
 // ── 도구 포트 ────────────────────────────────────────────────────────

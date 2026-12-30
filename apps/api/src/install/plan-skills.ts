@@ -182,13 +182,15 @@ function toPlanSkill(ctx: PlanContext, s: LoadedSkill, assets: PlanAsset[], row:
         ...(s.problem ? { blocked: s.problem } : {}),
         notes: [...s.notes, ...keptNotes(state)],
         change: !row ? 'new'
-            : row.fingerprint === fingerprint && row.name === s.name && isDeepStrictEqual(row.toolBindings, toolBindings) && !archived ? 'same' : 'changed',
+            : row.fingerprint === fingerprint && row.name === s.name && isDeepStrictEqual(row.toolBindings, toolBindings) && !archived
+                && row.modelInvocation === (adapted?.modelInvocation ?? 'enabled') ? 'same' : 'changed',
         existingId: row?.id ?? null,
         content,
         category: manifest?.category ?? 'general',
         manifest: { version: manifest?.version ?? UNVERSIONED, rawYaml: s.parsed?.validation.raw_yaml ?? '', checksum: sha256(content) },
         toolBindings,
         manifestMeta: adapted ? {
+            modelInvocation: adapted.modelInvocation,
             version: '1.0',
             source: 'extension',
             createdAt: ctx.now,

@@ -18,11 +18,11 @@ describe('skillRuntime.getSkillsForAgent', () => {
         }]);
         (getSkillManager as jest.Mock).mockReturnValue({ getSkillsForAgent });
 
-        await expect(skillRuntime.getSkillsForAgent('agent-1', 'u1', 'general')).resolves.toEqual([{
+        await expect(skillRuntime.getSkillsForAgent('agent-1', 'u1', 'general', { excludeModelDisabled: true })).resolves.toEqual([{
             id: 'sk1', name: '요약', description: '', content: '# 요약', category: 'general', isPublic: true,
             status: null, sourcePath: null, extensionId: null, createdBy: null,
             createdAt: '2026-10-16T01:00:00.000Z', updatedAt: '2026-10-16T02:00:00.000Z',
         }]);
-        expect(getSkillsForAgent).toHaveBeenCalledWith('agent-1', 'u1', 'general');
+        expect(getSkillsForAgent).toHaveBeenCalledWith('agent-1', 'u1', 'general', { excludeModelDisabled: true });
     });
 });

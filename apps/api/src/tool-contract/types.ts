@@ -244,6 +244,8 @@ export interface UserContext {
     approvalBasis?: 'chat_server_allowed';
     /** 답변 언어(ko·en …) — 사용자에게 보일 문구(`MCPToolResult.answer`)를 만드는 도구가 쓴다. */
     language?: string;
+    /** 이 턴에 사용자가 채팅의 `/이름` 으로 직접 부른 것의 id — 사람이 불러야만 여는 것을 여는 도구가 쓴다. 다음 턴에는 없다. */
+    userInvokedIds?: readonly string[];
 }
 
 /** opts.signal — 호출자(채팅 요청·작업)의 중단 신호(#1474). 다른 도구를 부르는 내장 도구(mcp_call 등)가 그 호출로 넘긴다. 쓰지 않는 핸들러는 무시해도 된다. */

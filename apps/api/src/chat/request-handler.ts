@@ -225,8 +225,10 @@ export class ChatRequestHandler {
         // REST(chat.routes)·OpenAI-compat(Discord 봇) 경로는 누락돼 /스킬명 호출이 무시됐다
         // (외부 분기 대칭 결함, 2026-07-17). 이미 증강된 메시지는 '/'로 시작하지 않아
         // 재적용이 no-op(멱등)이므로 WS 이중 적용 걱정 없이 단일 chokepoint 에서 처리한다.
+        const userInvokedIds = [...(params.userInvokedIds ?? [])];
         const message = await applySlashCommand((rawMessage ?? '').trim(), {
             ...(userContext.authenticatedUserId ? { userId: String(userContext.authenticatedUserId) } : {}),
+            onSkillApplied: (_name, id) => { if (id) userInvokedIds.push(id); },
         });
         /** 사용자가 실제로 친 문장 — 제목·대화기록 저장용(확장문 아님).
          *  WS 는 확장 전 원문을 originalMessage 로 넘기고, REST 는 여기서 확장하므로 rawMessage 가 원문이다. */
@@ -362,6 +364,7 @@ export class ChatRequestHandler {
 
         const chatRequest: ChatMessageRequest = {
             message,
+            ...(userInvokedIds.length > 0 ? { userInvokedIds } : {}),
             sessionId: currentSessionId,
             history: effectiveHistory,
             images,

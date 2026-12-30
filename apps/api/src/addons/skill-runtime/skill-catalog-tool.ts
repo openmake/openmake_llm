@@ -29,12 +29,14 @@ interface SkillCatalogOptions {
     excludeIds?: ReadonlySet<string>;
     /** 본인 소유 비공개 스킬(확장 설치분 등)을 카탈로그에 포함하기 위한 사용자 id. */
     userId?: string;
+    /** 사용자가 이 턴에 스킬을 `/이름` 으로 불렀다 — 카탈로그가 비어도 그 스킬의 딸린 파일을 열 도구는 남긴다. */
+    userInvoked?: boolean;
 }
 
 /**
  * 도구 목록의 `load_skill` 을 스킬 카탈로그가 실린 정의로 교체한다.
  *
- * - 카탈로그가 비었거나 조회 실패: 제거 (graceful — 흐름 무영향)
+ * - 카탈로그가 비었거나 조회 실패: 제거 (graceful — 흐름 무영향). 비었어도 사용자가 스킬을 부른 턴이면 카탈로그 없이 남긴다
  * - 정상: description 에 "## Skill Library (N)" 카탈로그를 덧붙인 정의로 교체
  *
  * @param tools    노출 후보 도구 목록
@@ -55,7 +57,7 @@ export async function applySkillCatalog(
             ...(opts.excludeIds ? { excludeIds: opts.excludeIds } : {}),
             ...(opts.userId ? { userId: opts.userId } : {}),
         });
-        if (count === 0) return without;
+        if (count === 0) return opts.userInvoked ? [...without, base] : without;
 
         const augmented: ToolDefinition = {
             type: 'function',
