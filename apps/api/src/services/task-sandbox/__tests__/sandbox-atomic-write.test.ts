@@ -108,7 +108,8 @@ describe('실행 권한을 주어 쓰기', () => {
         for (const [name, write] of [['plain', writeFileNoFollow], ['atomic', writeFileAtomicNoFollow]] as const) {
             const p = join(base, name);
             await write(p, '#!/bin/sh\n');
-            expect(await mode(p)).toBe(0o644);
+            // 일반 생성에는 umask가 적용되고 원자적 교체는 chmod로 권한을 지정한다.
+            expect(await mode(p)).toBe(name === 'plain' ? 0o644 & ~process.umask() : 0o644);
             await write(p, '#!/bin/sh\n', { executable: true });
             expect(await mode(p)).toBe(0o755);
         }
