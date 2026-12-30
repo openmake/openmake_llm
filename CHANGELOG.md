@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.235.1](https://github.com/openmake/openmake_llm/compare/v1.235.0...v1.235.1) (2026-12-30)
+
+
+### 🐛 버그 수정
+
+* **mcp:** 도구 이름은 한 번만 풀고 그 이름으로 끝까지 부른다 ([f8b505a](https://github.com/openmake/openmake_llm/commit/f8b505a09948ea2ced8c7bbd760613aa5de45229))
+* **mcp:** 도구 호출의 이름과 서버를 한 번 정해 승인과 실행이 함께 쓴다 ([cb9cdba](https://github.com/openmake/openmake_llm/commit/cb9cdba81a39770466611b7646b8869c99d691e3))
+* **mcp:** 여러 주소로 풀리는 원격 서버와 인자 검사 순서를 다듬는다 ([b360695](https://github.com/openmake/openmake_llm/commit/b360695a7246f35abb9cd3208af997ab48cd77fe))
+* **mcp:** 외부 MCP 도구에 경로 인자를 그대로 넘긴다 ([28bb4d5](https://github.com/openmake/openmake_llm/commit/28bb4d551baffeef973568ea744463c5d9de51c6))
+* **mcp:** 원격 서버의 요청 주소와 도구 이름 확인을 한 번 더 맞춘다 ([b3daf49](https://github.com/openmake/openmake_llm/commit/b3daf495e3a96e0158979518ba6dcd636db3c6f2))
+
+
+### ♻️ 리팩터링
+
+* **mcp:** 도구 라우터와 외부 클라이언트를 파일 크기 상한 아래로 나눈다 ([83b95bd](https://github.com/openmake/openmake_llm/commit/83b95bd333a4c8503a2cc5d11a57b162b5cf7fb8))
+
 ## [1.235.0](https://github.com/openmake/openmake_llm/compare/v1.234.0...v1.235.0) (2026-12-30)
 
 
