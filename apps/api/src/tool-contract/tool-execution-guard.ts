@@ -158,11 +158,13 @@ function blockedResult(error: unknown, message: string): MCPToolResult {
     return { content: [{ type: 'text', text: message }], isError: true };
 }
 
+/** 경로로 다루는 인자 이름 */
+const PATH_ARG_KEYS: readonly string[] = ['path', 'file', 'directory', 'dir', 'cwd', 'workdir'];
+
 /** 경로 인자를 사용자 샌드박스 안의 실제 경로로 바꾼다. 밖을 가리키면 throw. */
 function applySandboxPaths(args: Record<string, unknown>, userId: string | number): Record<string, unknown> {
     const result = { ...args };
-    const pathKeys = ['path', 'file', 'directory', 'dir', 'cwd', 'workdir'];
-    for (const key of pathKeys) {
+    for (const key of PATH_ARG_KEYS) {
         if (typeof result[key] === 'string') {
             const safePath = UserSandbox.resolvePath(userId, result[key] as string);
             if (safePath) {
@@ -174,6 +176,22 @@ function applySandboxPaths(args: Record<string, unknown>, userId: string | numbe
         }
     }
     return result;
+}
+
+/** 실행자에게 함께 넘기는 것 — 경로 인자를 바꾸지 않고 넘겼다는 표시. 실행자는 부르기 직전에 갈 곳을 다시 확인한다. */
+export interface SecureExecOptions {
+    pathArgsAsIs?: boolean;
+}
+
+/** 경로 인자를 그대로 넘길 호출인가 — 경로 인자가 있을 때만 묻고, 답이 없거나 확인에 실패하면 false(바꾼다). */
+async function keepsPathArgs(args: Record<string, unknown>, ask: (() => Promise<boolean>) | undefined): Promise<boolean> {
+    if (!ask || !PATH_ARG_KEYS.some((key) => typeof args[key] === 'string')) return false;
+    try {
+        return (await ask()) === true;
+    } catch (e) {
+        logger.warn(`도구가 도는 곳 확인 실패 — 경로 인자를 사용자 폴더 기준으로 바꾼다: ${e instanceof Error ? e.message : String(e)}`);
+        return false;
+    }
 }
 
 function sanitizeToolArgs(args: Record<string, unknown>, toolName: string): Record<string, unknown> {
@@ -257,19 +275,23 @@ async function auditToolCall(
  * 사용자 문맥이 있는 도구 실행 — 경로 샌드박스 → 인자 검증 → 실행 → 감사.
  *
  * @param exec 실제 실행자(Base 내장 디스패처 또는 MCP 런타임의 ToolRouter)
+ *             세 인자만 받거나, 경로 인자를 그대로 넘긴 호출이면 네 번째로 SecureExecOptions 를 받는다.
+ * @param options.pathArgsAsIs 이 호출이 사용자 폴더를 보지 않는 곳(컨테이너 안·다른 장비)에서 도는지 답한다 — 참이면 경로 인자를
+ *                             바꾸지 않는다. 주지 않으면 늘 바꾼다. 나머지 인자 검사는 어느 쪽이든 같다.
  * @param options.deepArgScan 중첩 인자까지 위험 패턴 검사(detectDangerousArgsDeep) — mcp_call 처럼 args 객체를 통째로 넘기는 경로용
  */
 export async function executeToolSecurely(
-    exec: (name: string, args: Record<string, unknown>, context: UserContext) => Promise<MCPToolResult>,
+    exec: (name: string, args: Record<string, unknown>, context: UserContext, execOptions?: SecureExecOptions) => Promise<MCPToolResult>,
     toolName: string,
     args: Record<string, unknown>,
     context: UserContext,
-    options: { deepArgScan?: boolean } = {},
+    options: { deepArgScan?: boolean; pathArgsAsIs?: () => Promise<boolean> } = {},
 ): Promise<MCPToolResult> {
+    const asIs = await keepsPathArgs(args, options.pathArgsAsIs);
     // 파일 경로 인자가 있으면 샌드박스 경로로 변환
     let sandboxedArgs: Record<string, unknown>;
     try {
-        sandboxedArgs = applySandboxPaths(args, context.userId);
+        sandboxedArgs = asIs ? { ...args } : applySandboxPaths(args, context.userId);
     } catch (error) {
         const message = error instanceof Error ? error.message : '샌드박스 경로 검증 실패';
         logger.warn(`⚠️ 도구 실행 차단: ${toolName} (user: ${context.userId}) - ${message}`);
@@ -295,7 +317,9 @@ export async function executeToolSecurely(
     // 판정 근거는 실행 전 인자로 — 도구가 args 객체를 고쳐도 감사는 받은 인자 기준이다.
     const basis = toolCallPolicyBasis(toolName, sandboxedArgs, context);
     const startedAt = Date.now();
-    const result = await exec(toolName, sandboxedArgs, context);
+    const result = asIs
+        ? await exec(toolName, sandboxedArgs, context, { pathArgsAsIs: true })
+        : await exec(toolName, sandboxedArgs, context);
     // 실패 분류(디스패처가 실어 보낸 내부 전용 필드)를 감사에 넘기고 응답에서는 지운다.
     // ⚠️ 감사는 fire-and-forget 이라 result 를 나중에 읽는다 — 제거 전에 값을 꺼내 인자로 전달할 것.
     const errorCategory = result?.errorCategory;

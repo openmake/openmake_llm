@@ -29,6 +29,14 @@ import { circuitOpenNotice, hookDeniedNotice, roleDeniedNotice } from '../prompt
 
 const logger = createLogger('ToolDispatch');
 
+/** 도구 호출 하나에 딸린 선택 값 — 디스패처가 실행자까지 그대로 넘긴다 */
+export interface ToolCallOptions {
+    /** 호출자의 중단 신호 */
+    signal?: AbortSignal;
+    /** 경로 인자를 바꾸지 않은 호출(tool-execution-guard) — 위임자는 사용자 폴더를 보지 않는 곳에서 도는 서버로만 보낸다. */
+    pathArgsAsIs?: boolean;
+}
+
 /**
  * 외부(`::` 네임스페이스) 도구 실행 위임 — MCP 런타임 add-on 이 구현한다.
  * 등록이 없으면 `::` 이름은 "도구를 찾을 수 없습니다" 로 떨어진다(= MCP add-on 이 꺼진 배포).
@@ -38,7 +46,7 @@ export interface ExternalToolDispatch {
      * 외부 도구를 실행한다. 이름을 모르면 `undefined` 를 돌려 not-found 처리를 Base 에 맡긴다.
      * (2026-10-22 R4) 중단 신호를 외부 MCP 호출까지 전달 — opts 를 받지 않는 구현체도 그대로 맞는다.
      */
-    execute(name: string, args: Record<string, unknown>, context?: UserContext, opts?: { signal?: AbortSignal }): Promise<MCPToolResult | undefined>;
+    execute(name: string, args: Record<string, unknown>, context?: UserContext, opts?: ToolCallOptions): Promise<MCPToolResult | undefined>;
     /** 오타 교정 제안용 — 이 사용자가 쓸 수 있는 외부 도구 이름 */
     knownToolNames(userId?: string): Promise<string[]>;
     /**
@@ -92,7 +100,7 @@ export async function dispatchTool(
     context: UserContext | undefined,
     deps: DispatchDeps,
     /** 중단 신호 — 외부 도구와 내장 도구 핸들러에 전달한다(다른 도구를 부르는 내장 도구가 이어 넘긴다, #1474). */
-    opts?: { signal?: AbortSignal },
+    opts?: ToolCallOptions,
 ): Promise<MCPToolResult> {
     // 별칭 해석은 모든 검사보다 먼저 — 반출·서킷·역할 게이트·훅·감사가 실제로 실행될 이름을 본다.
     const name = await resolveAlias(nameIn, context, deps);

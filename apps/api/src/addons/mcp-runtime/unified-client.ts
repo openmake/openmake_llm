@@ -119,8 +119,11 @@ export class UnifiedMCPClient {
         // 해석 결과다. 해석된 이름으로 실행·감사하므로 감사에는 실제 외부 도구 이름이 남는다(종전: 별칭이 내장 도구로 기록).
         const name = await this.toolRouter.resolveExecutionName(toolName, context.userId != null ? String(context.userId) : undefined);
         return executeToolSecurely(
-            (resolved, sandboxedArgs, ctx) => this.toolRouter.executeTool(resolved, sandboxedArgs, ctx, opts),
-            name, args, context, { deepArgScan: name.includes(MCP_NAMESPACE_SEPARATOR) },
+            (resolved, sandboxedArgs, ctx, execOpts) => this.toolRouter.executeTool(resolved, sandboxedArgs, ctx, execOpts ? { ...opts, ...execOpts } : opts),
+            name, args, context, {
+                deepArgScan: name.includes(MCP_NAMESPACE_SEPARATOR),
+                pathArgsAsIs: () => this.toolRouter.runsOutsideHost(name, context.userId != null ? String(context.userId) : undefined, opts),
+            },
         );
     }
 

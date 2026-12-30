@@ -29,11 +29,12 @@ import type { MCPServerConfig, MCPConnectionStatus, MCPTool, MCPToolResult } fro
 import { buildSandboxedCommand } from './sandbox-docker';
 import { SignInBlock, withStderrCause } from './connect-error';
 import { prepareSandboxConfig } from './sandbox-egress';
+import { runsOnAnotherHost } from './server-location';
 import { needsPlaywrightBrowser } from './sandbox-playwright';
 import { stripControlEnv } from '../../security/spawn-env-policy';
 import { isConnectionDeathError } from '../../tool-contract/tool-error-classifier';
 import { createLogger } from '../../utils/logger';
-import { createPinnedFetch } from '../../security/ssrf-guard';
+import { createPinnedFetch, resolveOutboundUrl } from '../../security/ssrf-guard';
 import { MCP_EXTERNAL_TOOL_LIMITS } from '../../config/timeouts';
 import { MCP_ELICITATION_ENABLED, MCP_IDEMPOTENCY_META_KEY } from '../../config/runtime-limits';
 import { getToolCallIdempotencyKey } from '../../utils/tool-call-context';
@@ -123,6 +124,8 @@ export class ExternalMCPClient extends EventEmitter {
     private readonly elicitation: ElicitationCallTracker | null;
     /** 이번 연결의 OAuth provider — 협상 관측(MCP-1)이 인증 방식 분류에만 쓴다 */
     private authProvider: McpOAuthProvider | undefined;
+    /** 이번 연결의 서버가 사용자 폴더를 보지 않는 곳(컨테이너 안·다른 장비)에서 도는가 — createTransport 가 실제로 띄운 방식으로 정한다 */
+    private outsideHost = false;
     /** 마지막 활동 시각(ms) — connect·callTool 에서 갱신. 사용자 풀 유휴 회수(R6)의 입력 */
     lastUsedAt = 0;
 
@@ -156,6 +159,7 @@ export class ExternalMCPClient extends EventEmitter {
 
         try {
             this.authProvider = undefined;
+            this.outsideHost = false;
             this.stderrTail = '';
             this.transport = await this.createTransport();
             // 전송을 준비하는 사이 disconnect() 됐다 — 서버를 띄우지 않는다
@@ -415,6 +419,11 @@ export class ExternalMCPClient extends EventEmitter {
         return this.elicitation?.isAwaitingInput() ?? false;
     }
 
+    /** 지금 연결된 서버가 컨테이너 안이나 다른 장비에서 도는가. 연결되지 않았거나 확인하지 못했으면 false. */
+    runsOutsideHost(): boolean {
+        return this.status === 'connected' && this.outsideHost;
+    }
+
     /** SDK 클라이언트 원본 — external-resources 래퍼 전용. 도구 호출은 callTool 을 쓸 것. */
     getSdkClient(): Client | null {
         return this.client;
@@ -505,6 +514,7 @@ export class ExternalMCPClient extends EventEmitter {
                     bridgeAllowed,
                     bundleDir: await (await import('./bundle-files')).bundleDirFor(this.config),
                 }, sandboxCfg);
+                this.outsideHost = sb.sandboxed === true;
                 if (sb.sandboxed) {
                     logger.info(`MCP 서버 "${this.config.name}" docker 격리 적용 (net=${sb.network ?? network})`);
                     if (needsPlaywrightBrowser({ command: this.config.command, args: this.config.args || [], env: this.config.env })) {
@@ -533,12 +543,14 @@ export class ExternalMCPClient extends EventEmitter {
                 }
                 // 🔒 SSRF: URL 은 등록 시 1회만 검증되므로, 런타임 network 는 매번 재검증 + resolved IP
                 //   고정하는 fetch 로 DNS Rebinding(TOCTOU)을 차단한다.
+                this.outsideHost = await runsOnAnotherHost(this.config.url, resolveOutboundUrl);
                 return new SSEClientTransport(new URL(this.config.url), { fetch: createPinnedFetch(), authProvider: this.createAuthProvider() });
             }
             case 'streamable-http': {
                 if (!this.config.url) {
                     throw new Error(`streamable-http transport requires "url" for server "${this.config.name}"`);
                 }
+                this.outsideHost = await runsOnAnotherHost(this.config.url, resolveOutboundUrl);
                 return new StreamableHTTPClientTransport(new URL(this.config.url), { fetch: createPinnedFetch(), authProvider: this.createAuthProvider() });
             }
             default:

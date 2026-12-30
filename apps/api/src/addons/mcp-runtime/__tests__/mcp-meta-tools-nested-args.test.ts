@@ -67,7 +67,8 @@ describe('mcp_call × 안쪽 도구 보안 실행', () => {
         expect(calls).toHaveLength(0);
     });
 
-    it('안쪽 도구의 경로 인자도 사용자 샌드박스로 바꾸고, 밖을 가리키면 막는다', async () => {
+    // 도는 곳을 답하지 않는 서버는 서버에서 바로 도는 것으로 본다. 컨테이너 안·다른 장비의 서버는 path-args-by-destination.test.ts.
+    it('서버에서 바로 도는 서버면 안쪽 도구의 경로 인자도 사용자 샌드박스로 바꾸고, 밖을 가리키면 막는다', async () => {
         const resolve = jest.spyOn(UserSandbox, 'resolvePath')
             .mockImplementation((_u, p) => (p.startsWith('/') ? null : `/sandbox/user-1/workspace/${p}`));
         try {

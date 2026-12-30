@@ -188,9 +188,10 @@ const mcpCallTool: MCPToolDefinition = {
 
         // 바깥 mcp_call 의 보안 검사는 args 객체 안을 보지 않는다 — 안쪽 도구도 Base 보안 실행기(경로 샌드박스·
         // 인자 검사·감사)를 거치고, 중첩 인자까지 검사한다(E6). 차단은 isError + security.tool_args_blocked.
+        // 경로 인자를 그대로 넘길지는 직접 호출과 같은 규칙이다(ToolRouter.runsOutsideHost).
         return executeToolSecurely(
-            (name, sandboxedArgs, ctx) => router.executeTool(name, sandboxedArgs, ctx, opts),
-            namespaced, toolArgs, context, { deepArgScan: true },
+            (name, sandboxedArgs, ctx, execOpts) => router.executeTool(name, sandboxedArgs, ctx, execOpts ? { ...opts, ...execOpts } : opts),
+            namespaced, toolArgs, context, { deepArgScan: true, pathArgsAsIs: () => router.runsOutsideHost(namespaced, userId, opts) },
         );
     },
 };

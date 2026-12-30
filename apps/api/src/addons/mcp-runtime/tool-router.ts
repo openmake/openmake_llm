@@ -29,7 +29,7 @@
  */
 
 import type { MCPTool, MCPToolResult, ExternalToolEntry, UserContext } from '../../tool-contract/types';
-import { dispatchTool, type ExternalToolDispatch } from '../../tool-contract/tool-dispatch';
+import { dispatchTool, type ExternalToolDispatch, type ToolCallOptions } from '../../tool-contract/tool-dispatch';
 import { looksLikeToolAlias, resolveToolNameAlias, type AliasServerMeta } from './tool-name-alias';
 import { runWithToolMediaSink } from '../../utils/tool-media-sink';
 import { chatMediaSinkFor } from './chat-media-sink';
@@ -102,6 +102,13 @@ const plainTimer = (onTimeout: () => void): { cancel(): void } => {
  */
 type ExternalToolExecutor = (name: string, args: Record<string, unknown>, opts?: { signal?: AbortSignal }) => Promise<MCPToolResult>;
 
+/** 경로 인자를 그대로 둔 호출은 사용자 폴더를 보지 않는 곳에서 도는 서버로만 보낸다 — 고른 뒤 갈 곳이 바뀌었으면 부르지 않는다. */
+function assertPathArgsDestination(name: string, opts: ToolCallOptions | undefined, outsideHost: (() => boolean) | undefined): void {
+    if (opts?.pathArgsAsIs && outsideHost?.() !== true) {
+        throw new Error(`서버 연결이 바뀌어 도구를 실행하지 않았습니다: ${name} — 같은 인자로 다시 호출하세요.`);
+    }
+}
+
 /**
  * LLM Function Calling 도구 형식 (OpenAI 호환)
  *
@@ -151,6 +158,9 @@ export class ToolRouter implements ExternalToolDispatch {
 
     /** 외부 도구 실행기: serverId → ExternalToolExecutor 함수 */
     private externalExecutors: Map<string, ExternalToolExecutor> = new Map();
+
+    /** 전역 서버가 지금 컨테이너 안이나 다른 장비에서 도는지 답하는 함수: serverId → 확인. 없으면 이 장비에서 도는 것으로 본다. */
+    private externalOutsideHost: Map<string, () => boolean> = new Map();
 
     /**
      * 불확실한 별칭 해석 뒤에도 결과가 그대로였던 시각(사용자+별칭 단위).
@@ -341,7 +351,7 @@ export class ToolRouter implements ExternalToolDispatch {
      *
      * ⚙️ UserContext 전달 (2026-02-07): 내장 도구 handler 에 context 를 넘겨 사용자 정보를 참조하게 한다.
      */
-    async executeTool(name: string, args: Record<string, unknown>, context?: UserContext, opts?: { signal?: AbortSignal }): Promise<MCPToolResult> {
+    async executeTool(name: string, args: Record<string, unknown>, context?: UserContext, opts?: ToolCallOptions): Promise<MCPToolResult> {
         return runWithToolMediaSink(chatMediaSinkFor(context), () =>
             dispatchTool(name, args, context, { builtInTools: getBuiltInTools, external: this }, opts));
     }
@@ -428,41 +438,66 @@ export class ToolRouter implements ExternalToolDispatch {
     }
 
     /**
+     * 이 이름의 호출이 갈 사용자 서버 — 없으면 undefined(전역으로 넘어간다).
+     * 끊긴 사용자 서버 복구 — stdio 자식은 유휴 종료(open-design MCP 30분) 등으로 조용히 죽는다.
+     * 끊긴 client 는 빼고, 풀에 없는데 전역 도구도 아니면 풀을 보장한 뒤 다시 찾는다(2026-09-15).
+     */
+    private async userTarget(name: string, userId: string) {
+        const { getUserMCPPool } = await import('./user-pool');
+        const pool = getUserMCPPool();
+        // 네임스페이스 이름은 `displayName::tool` 인데 풀은 serverId(mcp_*) 로 키된다.
+        // split[0](displayName) 직접 조회는 항상 실패하므로(서버명 충돌 시 suffix 도
+        // 붙음), collectUserPoolTools 로 전체 네임스페이스 이름을 매칭해 entry 의
+        // 실제 serverId + originalToolName 으로 호출한다.
+        const find = () => {
+            const entry = collectUserPoolTools(pool, userId).find(e => e.tool.name === name);
+            const client = entry ? pool.get(userId, entry.serverId) : undefined;
+            return entry && client ? { entry, client } : undefined;
+        };
+        let target = find();
+        if (target && target.client.getStatus().status !== 'connected') {
+            await pool.remove(userId, target.entry.serverId);
+            target = undefined;
+        }
+        if (!target && !this.externalTools.has(name)) {
+            await this.ensureUserPool(userId, 'tool-call');
+            target = find();
+        }
+        return { pool, find, target };
+    }
+
+    /**
+     * 이 이름의 호출이 컨테이너 안이나 다른 장비에서 도는 서버로 가는가 — 경로 인자를 그대로 넘길지 정한다(tool-execution-guard).
+     * 아래 `execute` 와 같은 순서로 찾고, 실제로 연결된 서버가 답한다. 내장 도구·모르는 이름·확인할 수 없는 서버는 false.
+     */
+    async runsOutsideHost(name: string, userId?: string, opts?: ToolCallOptions): Promise<boolean> {
+        if (opts?.signal?.aborted) return false;
+        const actual = await this.resolveExecutionName(name, userId);
+        if (!actual.includes(MCP_NAMESPACE_SEPARATOR)) return false;
+        const target = userId ? (await this.userTarget(actual, userId)).target : undefined;
+        if (target) return target.client.runsOutsideHost?.() ?? false;
+        const shared = this.externalTools.get(actual);
+        return shared ? this.externalOutsideHost.get(shared.serverId)?.() ?? false : false;
+    }
+
+    /**
      * 외부(`::`) 도구 실행 — 사용자 풀 우선, 없으면 전역 externalTools.
      * 이름을 모르면 `undefined` 를 돌려 not-found 처리를 Base 디스패처에 맡기고,
      * 실행 실패는 throw 해서 같은 곳에서 분류·기록되게 한다.
      */
-    async execute(name: string, args: Record<string, unknown>, context?: UserContext, opts?: { signal?: AbortSignal }): Promise<MCPToolResult | undefined> {
+    async execute(name: string, args: Record<string, unknown>, context?: UserContext, opts?: ToolCallOptions): Promise<MCPToolResult | undefined> {
         // 1a. 사용자별 풀 우선 검색 (Phase 7 LifecycleSupervisor 가 채운 인스턴스)
         //     context.userId 가 있으면 user_private/user_shared 서버는 사용자 풀에서만 접근.
         if (context?.userId) {
-            // 네임스페이스 이름은 `displayName::tool` 인데 풀은 serverId(mcp_*) 로 키된다.
-            // split[0](displayName) 직접 조회는 항상 실패하므로(서버명 충돌 시 suffix 도
-            // 붙음), collectUserPoolTools 로 전체 네임스페이스 이름을 매칭해 entry 의
-            // 실제 serverId + originalToolName 으로 호출한다.
             const userId = String(context.userId);
-            const { getUserMCPPool } = await import('./user-pool');
-            const pool = getUserMCPPool();
-            const findTarget = () => {
-                const entry = collectUserPoolTools(pool, userId).find(e => e.tool.name === name);
-                const client = entry ? pool.get(userId, entry.serverId) : undefined;
-                return entry && client ? { entry, client } : undefined;
-            };
+            const { pool, find: findTarget, target } = await this.userTarget(name, userId);
             // 서버가 사용자 입력을 기다리는 동안(elicitation, F13.10)은 마감을 다시 건다
-            const callTarget = (t: NonNullable<ReturnType<typeof findTarget>>) => callWithDeadline(name, opts?.signal,
+            const callTarget = (t: NonNullable<typeof target>) => callWithDeadline(name, opts?.signal,
                 (onTimeout) => inputAwareTimer(MCP_EXTERNAL_TOOL_LIMITS.EXECUTION_TIMEOUT_MS, () => t.client.isAwaitingInput?.() ?? false, onTimeout),
-                (signal) => t.client.callTool(t.entry.originalToolName, args, { signal }));
-            // 끊긴 사용자 서버 복구 — stdio 자식은 유휴 종료(open-design MCP 30분) 등으로 조용히 죽는다.
-            // 끊긴 client 는 빼고, 풀에 없는데 전역 도구도 아니면 풀을 보장한 뒤 다시 찾는다(2026-09-15).
-            let target = findTarget();
-            if (target && target.client.getStatus().status !== 'connected') {
-                await pool.remove(userId, target.entry.serverId);
-                target = undefined;
-            }
-            if (!target && !this.externalTools.has(name)) {
-                await this.ensureUserPool(userId, 'tool-call');
-                target = findTarget();
-            }
+                (signal) => {
+                    assertPathArgsDestination(name, opts, () => t.client.runsOutsideHost?.() ?? false);
+                    return t.client.callTool(t.entry.originalToolName, args, { signal });
+                });
             if (target) {
                 try {
                     let result = await callTarget(target);
@@ -492,7 +527,10 @@ export class ToolRouter implements ExternalToolDispatch {
         }
 
         // 외부 도구 실행 (타임아웃 — 출력 크기 제한은 Base 디스패처가 적용)
-        return callWithDeadline(name, opts?.signal, plainTimer, (signal) => executor(externalEntry.originalName, args, { signal }));
+        return callWithDeadline(name, opts?.signal, plainTimer, (signal) => {
+            assertPathArgsDestination(name, opts, this.externalOutsideHost.get(externalEntry.serverId));
+            return executor(externalEntry.originalName, args, { signal });
+        });
     }
 
     /**
@@ -530,6 +568,7 @@ export class ToolRouter implements ExternalToolDispatch {
      * @param serverName - 서버 이름 (네임스페이스 접두사로 사용)
      * @param tools - 등록할 도구 목록
      * @param executor - 도구 실행기 함수 (ExternalMCPClient.callTool 래퍼)
+     * @param outsideHost - 이 서버가 지금 컨테이너 안이나 다른 장비에서 도는지 답하는 함수. 주지 않으면 이 장비에서 도는 것으로 본다
      */
     registerExternalTools(
         serverId: string,
@@ -537,12 +576,14 @@ export class ToolRouter implements ExternalToolDispatch {
         tools: MCPTool[],
         executor: ExternalToolExecutor,
         alias?: { serverKey?: string; extensionName?: string },
+        outsideHost?: () => boolean,
     ): void {
         // 기존 도구 먼저 해제
         this.unregisterExternalTools(serverId);
 
         // 실행기 등록
         this.externalExecutors.set(serverId, executor);
+        if (outsideHost) this.externalOutsideHost.set(serverId, outsideHost);
 
         // 도구 등록 (네임스페이스 적용)
         for (const tool of tools) {
@@ -583,6 +624,7 @@ export class ToolRouter implements ExternalToolDispatch {
         }
 
         this.externalExecutors.delete(serverId);
+        this.externalOutsideHost.delete(serverId);
 
         if (keysToRemove.length > 0) {
             logger.info(`Unregistered ${keysToRemove.length} tools for serverId: ${serverId}`);
