@@ -48,7 +48,7 @@ export const mcpToolRuntime: ToolRuntime = {
         return (userContext ? await router.getLLMTools(userContext) : await router.getLLMTools()) as unknown as ToolDefinition[];
     },
 
-    executeTool(name: string, args: Record<string, unknown>, context: UserContext, opts?: { signal?: AbortSignal }): Promise<MCPToolResult> {
+    executeTool(name: string, args: Record<string, unknown>, context: UserContext, opts?: { signal?: AbortSignal; nameResolved?: boolean }): Promise<MCPToolResult> {
         return getUnifiedMCPClient().executeToolWithContext(name, args, context, opts);
     },
 
@@ -77,8 +77,8 @@ export const mcpToolRuntime: ToolRuntime = {
         };
     },
 
-    resolveCallName(userId: string, name: string): Promise<string> {
-        return getUnifiedMCPClient().getToolRouter().resolveExecutionName(name, userId);
+    resolveCallName(userId: string, name: string, opts?: { startServers?: boolean }): Promise<string> {
+        return getUnifiedMCPClient().getToolRouter().resolveExecutionName(name, userId, opts);
     },
 
     /** 실행과 같은 해석으로 이 호출이 갈 서버를 찾는다 — mcp_call 은 server 인자, 그 밖은 이름(별칭 포함). */

@@ -14,14 +14,15 @@ const logger = createLogger('CanonicalToolName');
 /**
  * 호출들의 이름을 제자리에서 정본으로 바꾼다. 풀 것이 없는 이름(내장 도구·이미 정본·모르는 이름)은 그대로다.
  * 해석에 실패해도 원래 이름으로 진행한다 — 별칭 꼴은 승인 판정이 외부 도구로 본다(config/tool-policy isThirdPartyTool).
+ * @param opts.startServers false 면 이름을 풀려고 쉬던 서버를 띄우지 않는다(외부 도구를 어차피 실행하지 않는 문맥)
  */
 export async function canonicalizeToolNames(
-    runtime: Pick<ToolRuntime, 'resolveCallName'>, userId: string, calls: ReadonlyArray<{ name: string }>,
+    runtime: Pick<ToolRuntime, 'resolveCallName'>, userId: string, calls: ReadonlyArray<{ name: string }>, opts?: { startServers?: boolean },
 ): Promise<void> {
     if (!runtime.resolveCallName) return;
     for (const call of calls) {
         try {
-            call.name = await runtime.resolveCallName(userId, call.name);
+            call.name = await runtime.resolveCallName(userId, call.name, opts);
         } catch (e) {
             logger.warn(`도구 이름 정본화 실패 — 원래 이름으로 판정한다 [${call.name}]: ${e instanceof Error ? e.message : String(e)}`);
         }

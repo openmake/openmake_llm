@@ -122,7 +122,8 @@ export async function runTool(
     onDenial?: (denial: ToolPolicyDenial) => void,
 ): Promise<string> {
     try {
-        const r = await mcp.executeTool(name, args, userCtx, signal ? { signal } : undefined);
+        // 이름은 도구 루프가 먼저 풀었다(canonicalizeToolNames) — 승인을 판정한 이름만 부른다
+        const r = await mcp.executeTool(name, args, userCtx, { nameResolved: true, ...(signal ? { signal } : {}) });
         if (r.answer) onAnswer?.(r.answer);
         if (r.sources?.length) onSources?.(r.sources);
         // 문자열/JSON 양쪽 모두 캡 적용 — 대형 결과가 통째로 대화에 들어가면

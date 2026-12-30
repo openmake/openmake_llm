@@ -35,7 +35,7 @@ export interface ToolCallOptions {
     signal?: AbortSignal;
     /** 경로 인자를 바꾸지 않은 호출(tool-execution-guard) — 위임자는 사용자 폴더를 보지 않는 곳에서 도는 서버로만 보낸다. */
     pathArgsAsIs?: boolean;
-    /** 이름이 이미 실제 도구 이름으로 풀렸다 — 디스패처가 다시 풀지 않는다(검사한 이름과 실행할 이름이 갈리지 않게). */
+    /** 이름을 이미 풀어 보았다(풀 것이 없었어도) — 디스패처가 다시 풀지 않는다. 검사·감사한 이름이 곧 실행할 이름이다. */
     nameResolved?: boolean;
 }
 

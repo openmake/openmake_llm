@@ -19,6 +19,7 @@ jest.mock('../unified-client', () => ({ ...jest.requireActual('../unified-client
 
 import { UnifiedMCPClient } from '../unified-client';
 import { mcpMetaTools } from '../mcp-meta-tools';
+import { mcpToolRuntime } from '../runtime';
 import { MCPServerRegistry } from '../server-registry';
 import * as toolHealth from '../../../tool-contract/tool-health';
 import { UserSandbox } from '../../../tool-contract/user-sandbox';
@@ -159,10 +160,65 @@ describe('경로 인자 — 갈 곳', () => {
         expect(textOf(r)).toContain('[shell]');
         expect(received).toEqual([]);
 
-        // 걸릴 것이 없는 인자는 종전처럼 뒤늦게 뜬 서버로 간다
+        // 걸릴 것이 없는 인자여도 처음 본 이름으로 끝낸다 — 다음 호출에서 뜬 서버로 간다
         appearsOnSecondTry();
-        expect(textOf(await VIA[1][1]('repo', { path: 'a.txt', opts: { command: 'ls' } }))).toBe('ran');
+        const again = () => VIA[1][1]('repo', { path: 'a.txt', opts: { command: 'ls' } });
+        expect((await again()).isError).toBe(true);
+        expect(received).toEqual([]);
+        expect(textOf(await again())).toBe('ran');
         expect(received).toEqual([{ at: 'mine:repo', args: { path: 'a.txt', opts: { command: 'ls' } } }]);
+    });
+
+    it.each<[string, () => Promise<MCPToolResult>]>([
+        ['직접 호출', () => direct('files', { path: 'a.txt' })],
+        ['mcp_call', async () => {
+            // mcp_call 은 서버 그룹을 먼저 찾는다 — 도구 이름만 아직 모르는 상태로 만든다
+            addMine('files');
+            const router = mockClient.getToolRouter();
+            jest.spyOn(router, 'knownToolNames').mockImplementation(async () => { await pool.remove('3', 'mcp-files'); return ['files::read']; });
+            return VIA[2][1]('files', { path: 'a.txt' });
+        }],
+    ])('갈 곳을 보는 동안 다른 이름의 서버가 떠도 처음 본 이름만 부른다 — %s', async (_label, run) => {
+        ensureUserServers.mockImplementation(async () => { addMine('ext-files', { outside: true }); });
+        const r = await run();
+        expect(ensureUserServers).toHaveBeenCalled();
+        expect(r.isError).toBe(true);
+        expect(textOf(r)).toContain('files::read');
+        expect(received).toEqual([]);
+    });
+
+    it('도구 루프가 승인까지 판정한 이름은 그 사이 뜬 서버의 이름으로 바꾸지 않는다', async () => {
+        const judged = await mcpToolRuntime.resolveCallName!('3', 'files::read');
+        expect(judged).toBe('files::read');
+        addMine('ext-files', { outside: true });
+        const r = await mcpToolRuntime.executeTool(judged, { path: 'a.txt' }, USER as never, { nameResolved: true });
+        expect(r.isError).toBe(true);
+        expect(received).toEqual([]);
+        // 다시 부르면 처음부터 뜬 서버의 이름으로 판정한다
+        expect(await mcpToolRuntime.resolveCallName!('3', 'files::read')).toBe('ext-files::read');
+    });
+
+    it('mcp_call 도 이어진 이름으로 검사하고 부른다', async () => {
+        addMine('ext-files', { outside: true });
+        const router = mockClient.getToolRouter();
+        const [resolveName, run] = [jest.spyOn(router, 'resolveToolName'), jest.spyOn(router, 'executeTool')];
+        jest.spyOn(router, 'getUserPoolToolGroups').mockReturnValue([{ displayName: 'files', tools: [] }] as never);
+        expect(textOf(await VIA[2][1]('files', { path: 'a.txt' }))).toBe('ran');
+        expect(resolveName).toHaveBeenCalledTimes(1);
+        expect(run).toHaveBeenCalledWith('ext-files::read', expect.anything(), expect.anything(), expect.objectContaining({ nameResolved: true }));
+        expect(received).toEqual([{ at: 'mine:ext-files', args: { path: 'a.txt' } }]);
+    });
+
+    it('내부 전용 문맥의 별칭 호출은 이름을 풀려고 쉬던 서버를 띄우지 않는다', async () => {
+        const context = { ...USER, egressInternalOnly: true };
+        const r = await mockClient.executeToolWithContext('mcp__repo__read', { path: 'a.txt' }, context as never);
+        expect(r.isError).toBe(true);
+        expect(r.denial?.kind).toBe('egress');
+        expect(ensureUserServers).not.toHaveBeenCalled();
+        expect(await mcpToolRuntime.resolveCallName!('3', 'mcp__repo__read', { startServers: false })).toBe('mcp__repo__read');
+        expect(ensureUserServers).not.toHaveBeenCalled();
+        await mcpToolRuntime.resolveCallName!('3', 'mcp__repo__read');
+        expect(ensureUserServers).toHaveBeenCalledTimes(1);
     });
 
     it('풀린 별칭은 그 이름으로 끝까지 간다', async () => {
@@ -201,7 +257,7 @@ describe('경로 인자 — 갈 곳', () => {
         const run = jest.spyOn(router, 'executeTool').mockResolvedValue(ok());
         const name = mockClient.getToolList()[0];
         await mockClient.executeToolWithContext(name, { path: 'a.txt' }, USER as never);
-        expect(run).toHaveBeenCalledWith(name, { path: '/sandbox/a.txt' }, USER, undefined);
+        expect(run).toHaveBeenCalledWith(name, { path: '/sandbox/a.txt' }, USER, { nameResolved: true });
         const out = await mockClient.executeToolWithContext(name, { path: '/docs/readme.md' }, USER as never);
         expect(out.isError).toBe(true);
         expect(run).toHaveBeenCalledTimes(1);

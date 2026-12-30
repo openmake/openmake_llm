@@ -75,7 +75,8 @@ async function runExternalTool(
         // 사본에 싣는다 — 문맥은 턴이 함께 쓴다(다음 호출의 감사까지 따라가면 안 된다). 외부 서버 호출이라 문맥의 출처 번호를 미는 일도 없다.
         const userCtx = side.allowedServer && !side.allowedServer.asked ? { ...baseCtx, approvalBasis: 'chat_server_allowed' as const } : baseCtx;
 
-        const result = signal ? await mcpClient.executeTool(toolName, toolArgs, userCtx, { signal }) : await mcpClient.executeTool(toolName, toolArgs, userCtx);
+        // 이름은 대화에 싣기 전에 풀었다(resolveToolCallNames) — 승인을 판정한 이름만 부른다
+        const result = await mcpClient.executeTool(toolName, toolArgs, userCtx, { nameResolved: true, ...(signal ? { signal } : {}) });
 
         if (Array.isArray(result.content)) {
             side.resources = result.content

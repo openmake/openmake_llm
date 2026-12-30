@@ -244,7 +244,8 @@ async function gateChatToolCall(p: {
 
 /** 별칭으로 부른 호출을 실제로 실행될 이름으로 바꾼다 — 승인 판정·대화 기록·실행이 같은 이름을 보게 대화에 싣기 전에 부른다. */
 export function resolveToolCallNames(deps: ExternalProviderDeps, toolCalls: ExternalToolCall[]): Promise<void> {
-    return canonicalizeToolNames(getToolRuntime(), String(deps.currentUserContext?.userId ?? 'guest'), toolCalls);
+    return canonicalizeToolNames(getToolRuntime(), String(deps.currentUserContext?.userId ?? 'guest'), toolCalls,
+        { startServers: deps.currentUserContext?.egressInternalOnly !== true });
 }
 
 /**

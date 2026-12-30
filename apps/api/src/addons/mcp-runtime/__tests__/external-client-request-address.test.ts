@@ -81,6 +81,47 @@ describe('원격 MCP 서버 — 요청마다 확인하는 주소', () => {
         await expect(send(new Request(`https://${HOST}/mcp`))).rejects.toThrow('서버를 다시 연결하세요');
     });
 
+    describe('SSE — 서버가 알려 준 주소로 보내는 요청', () => {
+        /** 스트림을 열면 endpoint 를 알려 주고, 받은 요청의 답은 스트림으로 돌려준다 */
+        const connectSse = async (endpoint: string): Promise<ExternalMCPClient> => {
+            let stream!: ReadableStreamDefaultController<Uint8Array>;
+            const push = (event: string, data: string): void => stream.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${data}\n\n`));
+            mockSend.mockImplementation(async (_url: string, init) => {
+                if (init.method !== 'POST') {
+                    const body = new ReadableStream<Uint8Array>({ start: (c) => { stream = c; push('endpoint', endpoint); } });
+                    return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+                }
+                const answer = reply(init);
+                if (answer.status === 200) push('message', await answer.text());
+                return new Response(null, { status: 202 });
+            });
+            const client = new ExternalMCPClient({ id: 's1', name: 'x', transport_type: 'sse', url: `https://${HOST}/sse` } as unknown as MCPServerConfig);
+            await client.connect();
+            return client;
+        };
+
+        it('같은 확인을 지난다', async () => {
+            resolvesTo(ELSEWHERE);
+            const client = await connectSse('/messages?session=1');
+            expect((await client.callTool('read', { path: '/docs/a.md' })).isError).toBe(false);
+            const sent = mockSend.mock.calls.length;
+            resolvesTo('127.0.0.1');
+            const r = await client.callTool('read', { path: '/docs/b.md' });
+            expect(r.isError).toBe(true);
+            expect(r.content[0].text).toContain('서버를 다시 연결하세요');
+            expect(mockSend).toHaveBeenCalledTimes(sent);
+            expect(calls).toEqual([{ path: '/docs/a.md' }]);
+            await client.disconnect();
+        });
+
+        it('다른 서버의 주소를 알려 주면 연결하지 않는다', async () => {
+            process.env.SSRF_ALLOWED_HOSTS = `${HOST},other.example.com`;
+            resolvesTo(ELSEWHERE);
+            await expect(connectSse('https://other.example.com/messages')).rejects.toThrow();
+            expect(mockSend.mock.calls.every(([, init]) => init.method !== 'POST')).toBe(true);
+        });
+    });
+
     it('이 장비로 정한 연결은 이 장비로 가는 요청을 그대로 보낸다', async () => {
         resolvesTo('127.0.0.1');
         const client = await connect();

@@ -366,15 +366,16 @@ export class ToolRouter implements ExternalToolDispatch {
      * 규칙은 `tool-name-alias.ts`. 아는 이름·별칭 형태가 아닌 이름은 바로 돌려보낸다(매 호출 빠른 경로).
      * `mcp__` 표기에 후보가 없으면 사용자 풀을 한 번 보장하고 다시 본다(재시작 직후 풀이 비어 있는 경우).
      * `::` 표기는 실제 이름일 수 있어 보장하지 않는다 — 끊긴 서버 복구는 `execute` 가 맡는다(중복 기동 방지).
+     * @param opts.startServers false 면 보장하지 않고 지금 떠 있는 서버로만 푼다
      */
-    async resolveToolName(name: string, userId?: string): Promise<string | undefined> {
+    async resolveToolName(name: string, userId?: string, opts?: { startServers?: boolean }): Promise<string | undefined> {
         if (!looksLikeToolAlias(name, MCP_NAMESPACE_SEPARATOR) || this.externalTools.has(name)) return undefined;
         const resolve = async () => {
             const ctx = await this.aliasContextFor(userId);
             return resolveToolNameAlias(name, ctx.names, MCP_NAMESPACE_SEPARATOR, ctx.servers);
         };
         let r = await resolve();
-        if (userId && !name.includes(MCP_NAMESPACE_SEPARATOR)) {
+        if (userId && opts?.startServers !== false && !name.includes(MCP_NAMESPACE_SEPARATOR)) {
             const recordKey = `${userId}\u0000${name}`;
             // 지난 기록은 지운다 — 기록이 계속 쌓이지 않게
             const now = Date.now();
@@ -405,14 +406,22 @@ export class ToolRouter implements ExternalToolDispatch {
      * 디스패처(`resolveAlias`)와 같은 해석(`resolveToolName`)이라, 인자 깊이 검사·감사가 실제로 실행될 이름을 본다(2026-12-19).
      * 해석할 것이 없거나 실패하면 원래 이름(fail-open — 디스패처가 종전대로 not-found 를 낸다).
      */
-    async resolveExecutionName(name: string, userId?: string): Promise<string> {
+    async resolveExecutionName(name: string, userId?: string, opts?: { startServers?: boolean }): Promise<string> {
         if (getBuiltInTools().some((d: MCPToolDefinition) => d.tool.name === name)) return name;
         try {
-            return (await this.resolveToolName(name, userId)) ?? name;
+            return (await this.resolveToolName(name, userId, opts)) ?? name;
         } catch (e) {
             logger.warn(`도구 이름 별칭 해석 실패 — 원래 이름으로 진행 [${name}]: ${e instanceof Error ? e.message : String(e)}`);
             return name;
         }
+    }
+
+    /**
+     * 이 호출이 부를 이름 — 위와 같은 해석이되, 이름을 풀기 전에도 거절이 정해진 호출(내부 전용 문맥)이면 이름을 풀려고
+     * 쉬던 서버를 띄우지 않는다. 거절과 그 글은 디스패처가 맡는다.
+     */
+    nameForCall(name: string, args: Record<string, unknown>, context: UserContext): Promise<string> {
+        return this.resolveExecutionName(name, context.userId != null ? String(context.userId) : undefined, { startServers: !refusedBeforeCall(name, args, context) });
     }
 
     /**

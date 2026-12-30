@@ -176,7 +176,9 @@ const mcpCallTool: MCPToolDefinition = {
         // 보안 실행기와 안내 문구는 Base 포트(runtime-ports/tool-runtime)로 받는다(add-on → Base 내부 import 를 늘리지 않는다).
         const { executeToolSecurely, serverToolNotFoundMessage } = await import('../../runtime-ports/tool-runtime');
         const known = await router.knownToolNames(userId);
-        if (!known.includes(namespaced) && !(await router.resolveToolName(namespaced, userId))) {
+        // 별칭으로 이어지면 이어진 이름으로 검사·감사하고 그 이름을 부른다(직접 호출과 같다)
+        const target = known.includes(namespaced) ? namespaced : await router.resolveToolName(namespaced, userId);
+        if (!target) {
             const names = globalGroup
                 ? globalGroup.tools.map(t => t.tool)
                 : await userServerToolNames(userId, g.displayName);
@@ -189,9 +191,10 @@ const mcpCallTool: MCPToolDefinition = {
         // 바깥 mcp_call 의 보안 검사는 args 객체 안을 보지 않는다 — 안쪽 도구도 Base 보안 실행기(경로 샌드박스·
         // 인자 검사·감사)를 거치고, 중첩 인자까지 검사한다(E6). 차단은 isError + security.tool_args_blocked.
         // 경로 인자를 그대로 넘길지는 직접 호출과 같은 규칙이다(ToolRouter.runsOutsideHost).
+        const callOpts = { ...opts, nameResolved: true };
         return executeToolSecurely(
-            (name, sandboxedArgs, ctx, execOpts) => router.executeTool(name, sandboxedArgs, ctx, execOpts ? { ...opts, ...execOpts } : opts),
-            namespaced, toolArgs, context, { deepArgScan: true, pathArgsAsIs: () => router.runsOutsideHost(namespaced, toolArgs, context, opts) },
+            (name, sandboxedArgs, ctx, execOpts) => router.executeTool(name, sandboxedArgs, ctx, { ...callOpts, ...execOpts }),
+            target, toolArgs, context, { deepArgScan: true, pathArgsAsIs: () => router.runsOutsideHost(target, toolArgs, context, callOpts) },
         );
     },
 };

@@ -80,8 +80,9 @@ export interface ToolRuntime {
     /**
      * 사용자 문맥이 있는 도구 실행 — 경로 샌드박스·인자 검증·감사를 통과한다.
      * (2026-10-22 R4) 중단 신호를 외부 MCP 호출까지 전달 — 내장 도구는 opts 를 쓰지 않는다.
+     * nameResolved: 이름을 이미 풀어 승인까지 판정한 호출(resolveCallName 을 거친 도구 루프) — 다시 풀지 않고 그 이름만 부른다.
      */
-    executeTool(name: string, args: Record<string, unknown>, context: UserContext, opts?: { signal?: AbortSignal }): Promise<MCPToolResult>;
+    executeTool(name: string, args: Record<string, unknown>, context: UserContext, opts?: { signal?: AbortSignal; nameResolved?: boolean }): Promise<MCPToolResult>;
 
     // 세션 수명주기 — 외부 MCP 서버 풀을 띄우고 내리는 신호. 내장 전용 런타임에서는 no-op.
     onUserLogin(userId: string): Promise<void>;
@@ -127,8 +128,9 @@ export interface ToolRuntime {
     /**
      * 모델이 부른 이름이 실제로 실행될 이름 — 별칭이면 이 사용자의 도구 이름으로 풀고, 풀 것이 없으면 입력 그대로다. 승인 판정·기록이
      * 실행과 같은 이름을 보게 도구 루프가 판정 전에 부른다(tool-contract/canonical-tool-name). 선택 — 별칭이 없는 런타임에는 없다.
+     * startServers 가 false 면 쉬던 서버를 띄우지 않고 지금 아는 이름으로만 푼다.
      */
-    resolveCallName?(userId: string, name: string): Promise<string>;
+    resolveCallName?(userId: string, name: string, opts?: { startServers?: boolean }): Promise<string>;
     /**
      * 이 호출이 실제로 갈 외부 서버 — 실행 경로와 같은 해석(메타 도구의 서버 인자·별칭·사용자 서버 우선)이다. 채팅 승인의 "이 대화에서
      * 이 서버 계속 허용" 이 묶음을 정할 때 쓴다. 외부 서버 호출이 아니거나 어느 서버인지 하나로 정해지지 않으면 null(호출부는 묻는다).

@@ -1,7 +1,7 @@
 /**
  * 채팅 도구 루프의 중단 신호 전파(#1474) — 요청(req.abortSignal)의 신호가 런타임 포트 executeTool 까지 그대로 내려가고,
  * 이미 중단됐으면 도구를 시작하지 않으며, 진행 중 중단 뒤에는 같은 배치의 다음 호출을 시작하지 않는다.
- * 신호가 없는 기존 호출은 종전 인자(3개) 그대로다.
+ * 신호가 없는 호출은 이름을 이미 풀었다는 표시만 싣는다.
  */
 const executeTool = jest.fn();
 
@@ -28,7 +28,7 @@ describe('executeExternalTool — 중단 신호(#1474)', () => {
     it('신호를 주면 런타임 executeTool 이 같은 신호를 받는다', async () => {
         const ac = new AbortController();
         await executeExternalTool({ currentUserContext: userContext } as never, 'x::y', {}, undefined, ac.signal);
-        expect(executeTool).toHaveBeenCalledWith('x::y', {}, userContext, { signal: ac.signal });
+        expect(executeTool).toHaveBeenCalledWith('x::y', {}, userContext, { nameResolved: true, signal: ac.signal });
     });
 
     it('이미 중단된 신호면 런타임을 부르지 않고 시작 알림도 보내지 않는다', async () => {
@@ -41,9 +41,9 @@ describe('executeExternalTool — 중단 신호(#1474)', () => {
         expect(out.startsWith('Error:')).toBe(true);
     });
 
-    it('신호가 없으면 종전처럼 3인자로 부른다', async () => {
+    it('신호가 없으면 이름을 이미 풀었다는 표시만 싣는다', async () => {
         await executeExternalTool({ currentUserContext: userContext } as never, 'x::y', {});
-        expect(executeTool.mock.calls[0]).toEqual(['x::y', {}, userContext]);
+        expect(executeTool.mock.calls[0]).toEqual(['x::y', {}, userContext, { nameResolved: true }]);
     });
 });
 
@@ -63,7 +63,7 @@ describe('runToolCallBatch — 요청 신호가 배치의 모든 도구 호출�
         await runToolCallBatch({ ...base(ac.signal), toolCalls: [{ id: 't1', name: 'web_search', args: { query: 'a' } }, { id: 't2', name: 'web_search', args: { query: 'b' } }] as never });
         await runToolCallBatch({ ...base(ac.signal), toolCalls: [{ id: 't3', name: 'x::write', args: {} }] as never });
         expect(executeTool).toHaveBeenCalledTimes(3);
-        for (const call of executeTool.mock.calls) expect(call[3]).toEqual({ signal: ac.signal });
+        for (const call of executeTool.mock.calls) expect(call[3]).toEqual({ nameResolved: true, signal: ac.signal });
     });
 
     it('진행 중 중단 뒤에는 같은 배치의 다음 호출을 시작하지 않는다', async () => {
