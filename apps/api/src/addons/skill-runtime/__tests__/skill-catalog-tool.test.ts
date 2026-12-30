@@ -64,6 +64,12 @@ describe('applySkillCatalog', () => {
         expect(out.some((t) => t.function.name === 'load_skill')).toBe(false);
     });
 
+    it('사용자가 스킬을 부른 턴이면 카탈로그가 비어도 도구를 남긴다 — 그 스킬의 딸린 파일을 연다', async () => {
+        buildSkillCatalogMock.mockResolvedValue({ catalog: '', count: 0 });
+        expect(await applySkillCatalog([otherTool], [otherTool, loadSkillTool], { userInvoked: true })).toEqual([otherTool, loadSkillTool]);
+        expect(recordAutoSelectMock).not.toHaveBeenCalled();
+    });
+
     it('조회 실패는 graceful — 제거하고 흐름을 막지 않는다', async () => {
         buildSkillCatalogMock.mockRejectedValue(new Error('db down'));
         const out = await applySkillCatalog([otherTool, loadSkillTool], [otherTool, loadSkillTool]);

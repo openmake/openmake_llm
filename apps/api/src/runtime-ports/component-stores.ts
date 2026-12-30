@@ -12,6 +12,7 @@
  */
 import { createHash } from 'crypto';
 import type { PoolClient } from 'pg';
+import type { ModelInvocation } from '../config/skill-compat';
 import type { McpBundleFileRef, McpBundleMeta } from './mcp-bundle';
 
 /** 값이 아니라 자리표시자인 접속 값 — 암호화하지 않는다 */
@@ -105,6 +106,8 @@ export interface InstalledSkillRow {
     toolBindings: SkillToolBinding[];
     /** 올린 적 있는 판 → 그때의 내용(올린 파일로 설치한 스킬만) */
     uploadedVersions: Record<string, string>;
+    /** 모델이 스스로 부를 수 있는가 — 머리말의 `disable-model-invocation` */
+    modelInvocation: ModelInvocation;
 }
 
 export interface SkillComponentStore extends ExtensionLinkedStore {

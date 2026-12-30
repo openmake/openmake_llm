@@ -161,7 +161,7 @@ describe('같은 커밋을 다시 설치 — 전에 막혔던 서버가 새로 �
     beforeEach(() => {
         rows = [installedRow()];
         // 스킬만 설치돼 있던 확장
-        mockInstalled.skills = [{ id: 'sk-1', name: 'demo-skill', status: 'active', componentId: 'skill:plugins/demo/skills/s/SKILL.md', fingerprint: 'f', toolBindings: [], uploadedVersions: {} }];
+        mockInstalled.skills = [{ id: 'sk-1', name: 'demo-skill', status: 'active', componentId: 'skill:plugins/demo/skills/s/SKILL.md', fingerprint: 'f', toolBindings: [], uploadedVersions: {}, modelInvocation: 'enabled' }];
     });
 
     it('서버가 새 구성요소로 골라져 mode=update', async () => {

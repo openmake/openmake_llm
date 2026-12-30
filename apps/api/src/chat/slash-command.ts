@@ -144,7 +144,8 @@ interface ApplySlashDeps {
     userId?: string;
     /** slug 로 active 스킬을 찾는 함수 (없으면 스킬 포트의 findSkillByCommand) */
     findSkillBySlug?: (slug: string, userId?: string) => Promise<SlashSkill | null>;
-    onSkillApplied?: (skillName: string) => void;
+    /** 적용한 스킬의 이름과 id — id 는 이 턴에 사용자가 직접 부른 것으로 도구까지 넘긴다(UserContext.userInvokedIds) */
+    onSkillApplied?: (skillName: string, skillId?: string) => void;
     /** 강제 on/off (테스트용). 기본 SLASH_COMMANDS_ENABLED */
     enabled?: boolean;
 }
@@ -171,7 +172,7 @@ export async function applySlashCommand(message: string, deps: ApplySlashDeps = 
         const skill = await find(parsed.slug, deps.userId);
         if (!skill) return message; // 미매칭 — 원문 유지(일반 텍스트로 취급)
         logger.info(`슬래시 명령 적용: /${parsed.slug} → 스킬 "${skill.name}"`);
-        deps.onSkillApplied?.(skill.name);
+        deps.onSkillApplied?.(skill.name, skill.id);
         if (skill.id) getSkillRuntime().recordUsage([{ skillId: skill.id, kind: 'slash', userId: deps.userId, args: { slug: parsed.slug, rest: parsed.rest } }]);
         return buildAugmentedMessage(skill, parsed.rest);
     } catch (e) {

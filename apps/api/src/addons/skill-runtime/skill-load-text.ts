@@ -68,6 +68,12 @@ export function sameNameNote(skills: ReadonlyArray<{ callName?: string; sameName
         ? [`\n\n같은 이름의 스킬이 더 있습니다 — 지금 연 것: ${s.callName} / 다른 것: ${nameList(s.sameName)}. 찾던 것이 아니면 그 이름으로 다시 부르세요.`] : [])).join('');
 }
 
+/** 사람이 `/이름` 으로 불러야만 여는 스킬 — 이름이 같은 다른 스킬이 있으면 그것을 부르는 이름도 적는다(대신 열지는 않는다) */
+export function refusedNote(skills: ReadonlyArray<{ name: string; callName?: string; sameName?: readonly string[]; command: string }>): string {
+    return skills.map((s) => `\n\n스킬 "${s.callName ?? s.name}" 은 직접 열 수 없습니다 — 사용자가 채팅에 /${s.command} 로 불러야 쓸 수 있습니다.`
+        + (s.sameName?.length ? ` 같은 이름의 다른 스킬: ${nameList(s.sameName)}.` : '')).join('');
+}
+
 /** 여럿을 불렀는데 일부만 열었으면 — 없는 이름과, 한 번에 여는 수를 넘어 찾아보지 않은 이름 */
 export function notOpenedNote(missing: readonly string[], untried: readonly string[], limit: number): string {
     const short = (names: readonly string[]): string => nameList([...new Set(names)].map((n) => (n.length > NOTICE_NAME_CHARS ? `${n.slice(0, NOTICE_NAME_CHARS)}…` : n)));

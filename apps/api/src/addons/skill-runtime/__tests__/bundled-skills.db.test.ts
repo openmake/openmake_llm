@@ -47,6 +47,16 @@ describeOrSkip('함께 싣는 스킬 — 시드에서 실행까지', () => {
         expect(await paths()).toEqual(shipped);
     });
 
+    it('다시 심으면 모델이 스스로 부를 수 있는지를 맞추고, 저장된 다른 메타는 지우지 않는다', async () => {
+        const [skill] = bundledSkills();
+        const meta = async () => (await pool.query('SELECT manifest_meta FROM agent_skills WHERE id = $1', [skill.id])).rows[0].manifest_meta;
+        for (const [stored, expected] of [[null, {}], [{ note: 'x', modelInvocation: 'disabled' }, { note: 'x' }]]) {
+            await pool.query('UPDATE agent_skills SET manifest_meta = $2 WHERE id = $1', [skill.id, stored]);
+            await seed();
+            expect(await meta()).toEqual({ ...expected, modelInvocation: skill.modelInvocation });
+        }
+    });
+
     it('악보로 슬라이드를 만드는 목표에 안내가 붙고, 부르면 스크립트가 작업 공간에서 돈다', async () => {
         const block = await skillRuntime.buildProceduralSkillBlock(USER, GOAL);
         expect(block).toContain('load_skill(skill_names: ["Score to PPTX"])');

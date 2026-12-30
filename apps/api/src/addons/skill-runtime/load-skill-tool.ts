@@ -17,9 +17,10 @@ import type { UserContext } from '../../tool-contract/types';
 import type { FoundSkill } from './skill-call-names';
 import { INSTRUCTION_MAX_CHARS } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
-import { matchAssetPath, notOpenedNote, sameNameNote, skillBodies, skillFiles } from './skill-load-text';
+import { matchAssetPath, notOpenedNote, refusedNote, sameNameNote, skillBodies, skillFiles } from './skill-load-text';
 import { autoSelectFlags, recordSkillUsage, recordAutoSelect } from './skill-usage-log';
 import { placeSkillFiles, type PlacedSkill } from './skill-workspace';
+import { isModelInvocationDisabled } from './model-invocation';
 
 const logger = createLogger('LoadSkillTool');
 
@@ -116,12 +117,19 @@ export const loadSkillTool: MCPToolDefinition<LoadSkillArgs> = {
         const startedAt = Date.now();
         try {
             const { getSkillManager } = await import('./skill-manager');
-            const skills = (await getSkillManager().findSkillsByNames(names, userId))
+            const matched = (await getSkillManager().findSkillsByNames(names, userId))
                 .map((s): LoadedSkill => ({ ...s, shared: !!s.createdBy && s.createdBy !== userId }));
+            // 맞춘 뒤에 막는다 — 먼저 숨기면 같은 이름의 다른 스킬이 대신 열린다. 사용자가 이 턴에 `/이름` 으로 부른 스킬은 연다(딸린 파일을 읽어야 한다)
+            const closed = (s: LoadedSkill): boolean => isModelInvocationDisabled(s.manifestMeta) && !context?.userInvokedIds?.includes(s.id);
+            const refused = await Promise.all(matched.filter(closed).map(async (s) => ({ ...s, command: await getSkillManager().commandOf(s, userId) })));
+            const skills = matched.filter((s) => !closed(s));
             const limit = Math.max(1, autoSelectFlags().topK);
             const tried = names.slice(0, limit);
             const untried = names.slice(limit);
+            const called = new Set(matched.flatMap((s) => s.calledAs));
+            const missing = notOpenedNote(tried.filter((n) => n.trim() && !called.has(n)), untried, limit);
             if (skills.length === 0) {
+                if (refused.length > 0) return text(`${refusedNote(refused)}${missing}`.trim());
                 recordAutoSelect({ event: 'miss', userId, requested: names.length, matched: 0 });
                 return text(`요청한 스킬을 찾지 못했습니다: ${tried.join(', ')}${notOpenedNote([], untried, limit)}`);
             }
@@ -129,8 +137,7 @@ export const loadSkillTool: MCPToolDefinition<LoadSkillArgs> = {
             const offset = position(args.offset);
             // 글에는 부르는 이름을 적는다 — 딸린 파일·이어 보기를 그 이름으로 다시 부른다(놓을 자리는 저장 이름과 id 로 정한다)
             const loaded = await Promise.all(skills.map(async (s) => ({ ...s, placed: await place(s, offset), name: s.callName ?? s.name })));
-            const called = new Set(skills.flatMap((s) => s.calledAs));
-            const note = sameNameNote(skills) + notOpenedNote(tried.filter((n) => n.trim() && !called.has(n)), untried, limit);
+            const note = refusedNote(refused) + sameNameNote(skills) + missing;
             const room = INSTRUCTION_MAX_CHARS - note.length;
             const result = (assetPaths.length > 0 ? await readFiles(loaded, assetPaths, offset, room) : skillBodies(loaded, room, offset)) + note;
             logger.info(`load_skill: ${skills.map((s) => s.name).join(', ')}${assetPaths.length > 0 ? ` 파일 ${assetPaths.length}개` : ''} (user=${userId ?? 'guest'})`);

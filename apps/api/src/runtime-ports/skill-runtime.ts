@@ -52,8 +52,8 @@ export interface SkillRuntime {
         agentId: string, userId?: string, agentCategory?: string, query?: string,
         options?: { offerOnOverflow?: boolean },
     ): Promise<ManifestPromptResult | null>;
-    /** 레거시(매니페스트 미보유) 경로 — agent 에 배정된 스킬 목록과 그 프롬프트 */
-    getSkillsForAgent(agentId: string, userId?: string, agentCategory?: string): Promise<SkillRecordDTO[]>;
+    /** 레거시(매니페스트 미보유) 경로 — agent 에 배정된 스킬 목록과 그 프롬프트. excludeModelDisabled 면 모델이 스스로 부를 수 없는 스킬을 뺀다 */
+    getSkillsForAgent(agentId: string, userId?: string, agentCategory?: string, opts?: { excludeModelDisabled?: boolean }): Promise<SkillRecordDTO[]>;
     buildSkillPrompt(agentId: string, userId?: string, agentCategory?: string): Promise<string>;
     /** 활성 스킬의 도구 binding — 도구 머지(tool-merger)에 쓰인다 */
     getActiveSkillBindings(agentId: string, userId?: string): Promise<ActiveSkillBinding[]>;

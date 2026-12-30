@@ -34,6 +34,7 @@ import type {
     DraftListResult,
 } from './data/skill-repository';
 import { assignmentVisibleSql } from './data/skill-authz';
+import { isModelInvocationDisabled, modelInvocationSql } from './model-invocation';
 import { SLASH_COMMAND_MAX_CHARS, slugify } from '../../chat/slash-command';
 import { findByCallName, findByCommand, skillCallNames, skillCommands, type CommandRule, type FoundSkill } from './skill-call-names';
 import { recordSkillUsage } from './skill-usage-log';
@@ -214,9 +215,9 @@ export class SkillManager {
         logger.info(`스킬 연결 해제: 에이전트=${agentId}, 스킬=${skillId}`);
     }
 
-    async getSkillsForAgent(agentId: string, userId?: string, agentCategory?: string): Promise<AgentSkill[]> {
+    async getSkillsForAgent(agentId: string, userId?: string, agentCategory?: string, opts: { excludeModelDisabled?: boolean } = {}): Promise<AgentSkill[]> {
         const repo = await this.ensureInitialized();
-        return repo.getSkillsForAgent(agentId, userId, agentCategory);
+        return repo.getSkillsForAgent(agentId, userId, agentCategory, opts);
     }
 
     async getSkillIdsForAgent(agentId: string, userId?: string): Promise<string[]> {
@@ -261,7 +262,7 @@ export class SkillManager {
      * userId가 주어지면 개인 할당 스킬도 포함합니다.
      */
     async buildSkillPrompt(agentId: string, userId?: string, agentCategory?: string): Promise<string> {
-        const skills = await this.getSkillsForAgent(agentId, userId, agentCategory);
+        const skills = await this.getSkillsForAgent(agentId, userId, agentCategory, { excludeModelDisabled: true });
         return this.formatSkillsAsPrompt(skills);
     }
 
@@ -293,7 +294,7 @@ export class SkillManager {
                 }
             }),
         );
-        const validSkills = skills.filter((s): s is AgentSkill => s !== null);
+        const validSkills = skills.filter((s): s is AgentSkill => s !== null && !isModelInvocationDisabled(s.manifestMeta));
         return this.formatSkillsAsPrompt(validSkills);
     }
 
@@ -311,13 +312,14 @@ export class SkillManager {
 
     /**
      * 모델이 load_skill 로 부를 수 있는 스킬 — 카탈로그와 이름 조회가 같은 조건으로 읽는다(보이는 스킬을 못 부르는 일이 없게).
+     * 모델이 스스로 부를 수 없는 스킬은 뺀다.
      * userId 전달 시 본인 소유 비공개 스킬 포함(public OR own) — 미전달이면 public 전용.
      * 확장 설치 스킬(전부 비공개)이 카탈로그에 안 실려 자동 호출이 불가능하던 갭 (2026-08-16).
      */
-    private async searchCallable(userId?: string, opts: Pick<SkillSearchOptions, 'omitContent'> = {}): Promise<SkillSearchResult> {
+    private async searchCallable(userId?: string, opts: Pick<SkillSearchOptions, 'omitContent' | 'modelInvocation'> = {}): Promise<SkillSearchResult> {
         const repo = await this.ensureInitialized();
         return repo.searchSkills({
-            status: 'active', sortBy: 'name', limit: SKILL_CATALOG_MAX_ITEMS, userId, ...opts,
+            status: 'active', sortBy: 'name', limit: SKILL_CATALOG_MAX_ITEMS, userId, modelInvocation: 'enabled', ...opts,
             excludeAgentPersonas: SKILL_CATALOG_EXCLUDE_PERSONAS,
             excludeCategories: SKILL_CATALOG_EXCLUDE_CATEGORIES,
         });
@@ -326,16 +328,22 @@ export class SkillManager {
     /**
      * 이름으로 찾은 스킬(load_skill) — 카탈로그의 이름(대소문자 무관)이나 slug 와 맞는 것, 부른 순서대로 topK 개까지.
      * 내 스킬과 공개 스킬만 본다. 같은 이름이면 내 것 → 시스템 → 다른 사용자가 공개한 것 순이고, 가르는 이름은 skill-call-names 가 짓는다.
+     * 모델이 스스로 부를 수 없는 스킬도 맞춘다 — 거절은 load_skill 이 한다(숨기면 같은 이름의 다른 스킬이 열린다). 따로 읽어 카탈로그의 자리를 뺏지 않는다.
      */
     async findSkillsByNames(names: readonly string[], userId?: string, topK: number = SKILL_AUTO_SELECT_TOP_K): Promise<FoundSkill[]> {
         if (names.length === 0) return [];
-        const { skills } = await this.searchCallable(userId);
-        return findByCallName(skills, names.slice(0, Math.max(1, topK)), slugify, userId);
+        const [open, closed] = await Promise.all([this.searchCallable(userId), this.searchCallable(userId, { modelInvocation: 'disabled' })]);
+        return findByCallName([...open.skills, ...closed.skills], names.slice(0, Math.max(1, topK)), slugify, userId);
     }
 
     /** 채팅에서 `/이름` 이 겹치는 스킬의 id → 가르는 명령 — 자동 완성이 보여 준다 */
     async listCommands(userId?: string): Promise<Map<string, string>> {
         return skillCommands(await (await this.ensureInitialized()).listVisibleNames(userId), COMMAND_RULE, userId);
+    }
+
+    /** 사람이 채팅에서 이 스킬을 부르는 명령(`/` 없이) — 겹치면 가른 것 */
+    async commandOf(skill: AgentSkill, userId?: string): Promise<string> {
+        return (await this.listCommands(userId)).get(skill.id) ?? slugify(skill.name.normalize('NFC'));
     }
 
     /** 채팅의 `/명령` 이 여는 스킬 */
@@ -431,6 +439,7 @@ export class SkillManager {
                 INNER JOIN agent_skills ags ON ags.id = sm.id AND ags.status = 'active'
                 WHERE (asa.agent_id = $1 OR asa.agent_id = $2${userClause})
                   AND ${assignmentVisibleSql('asa', 'ags')}
+                  AND ${modelInvocationSql('ags', 'enabled')}
                   AND sm.version = (
                       SELECT version FROM skill_manifests WHERE id = sm.id
                       ORDER BY ${SKILL_VERSION_LATEST_ORDER_SQL} LIMIT 1
@@ -502,6 +511,7 @@ export class SkillManager {
             try {
                 const manifestIds = new Set(rows.map(r => r.id));
                 const userSkills = (await this.getUserSkills(userId)).filter(s =>
+                    !isModelInvocationDisabled(s.manifestMeta) &&
                     !manifestIds.has(s.id) &&
                     matchesSkillTriggers(readMetaTriggers(s.manifestMeta), query) &&
                     (!agentCategory || s.category === agentCategory || s.category === 'general'));

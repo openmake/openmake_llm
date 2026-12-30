@@ -54,6 +54,13 @@ describe('getAgentSystemMessage — 스킬 이름 전파', () => {
         expect(r.skillNames).toEqual([]);
     });
 
+    it('옛 폴백은 모델이 스스로 부를 수 없는 스킬을 빼고 묻는다', async () => {
+        buildManifestPrompt.mockResolvedValue(null);
+        getSkillsForAgent.mockClear();
+        await getAgentSystemMessage(selection, 'u1', 'ko');
+        expect(getSkillsForAgent).toHaveBeenCalledWith('fake-expert', 'u1', 'fake', { excludeModelDisabled: true });
+    });
+
     it('스킬 조회가 실패해도 프롬프트는 반환된다 (fail-open)', async () => {
         buildManifestPrompt.mockRejectedValue(new Error('DB down'));
         const r = await getAgentSystemMessage(selection, 'u1', 'ko');

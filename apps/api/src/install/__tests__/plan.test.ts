@@ -483,7 +483,7 @@ it.each(['GITHUB_RATE_LIMITED', 'UPSTREAM_FETCH_FAIL', 'ARCHIVE_FETCH_FAIL', 'OC
 });
 
 describe('업데이트', () => {
-    const skillRow = (over: Partial<InstalledSkillRow>): InstalledSkillRow => ({ id: 'sk-1', name: 'a', status: 'active', componentId: 'skill:skills/a/SKILL.md', fingerprint: 'old', toolBindings: [], uploadedVersions: {}, ...over });
+    const skillRow = (over: Partial<InstalledSkillRow>): InstalledSkillRow => ({ id: 'sk-1', name: 'a', status: 'active', componentId: 'skill:skills/a/SKILL.md', fingerprint: 'old', toolBindings: [], uploadedVersions: {}, modelInvocation: 'enabled', ...over });
     const mcpRow = (over: Partial<InstalledMcpServerRow>): InstalledMcpServerRow => ({
         id: 'm-1', name: 's', status: 'active', enabled: true, serverKey: 's', transport: 'stdio', command: 'npx', args: ['-y', 'pkg@1.0.0'], url: null, env: { API_KEY: 'stored' }, sandboxNetwork: 'full', offByPermission: false, ...over,
     });
@@ -544,6 +544,25 @@ describe('업데이트', () => {
         const p = await build(source({ 'skills/a/SKILL.md': skillMd('a') }));
         expect(p.mode).toBe('current');
         expect(skill(p, 'a')).toMatchObject({ change: 'same', existingId: 'sk-1' });
+    });
+
+    it('원본이 `disable-model-invocation` 만 바꿔도 바뀐 것이고, 설치 기록에 그 값을 늘 적는다', async () => {
+        const files = (extra: string) => ({ 'skills/a/SKILL.md': skillMd('a').replace('\n---\n', `\n${extra}---\n`) });
+        const closed = 'disable-model-invocation: true\n';
+        const first = skill(await build(source(files(closed))), 'a');
+        expect(first.manifestMeta).toMatchObject({ modelInvocation: 'disabled' });
+        const open = skill(await build(source(files(''))), 'a');
+        expect(open.manifestMeta).toMatchObject({ modelInvocation: 'enabled' });
+        expect(open.content).toBe(first.content); // 본문에는 드러나지 않는 차이다
+
+        rows = [row()];
+        const fingerprint = installedSkillFingerprint({ description: first.description, content: first.content, assets: [] });
+        const changeOf = async (installed: InstalledSkillRow['modelInvocation'], extra: string) => {
+            mockSkillRows.splice(0, mockSkillRows.length, skillRow({ fingerprint, modelInvocation: installed }));
+            return skill(await build(source(files(extra))), 'a').change;
+        };
+        expect([await changeOf('enabled', closed), await changeOf('disabled', '')]).toEqual(['changed', 'changed']);
+        expect([await changeOf('disabled', closed), await changeOf('enabled', '')]).toEqual(['same', 'same']);
     });
 
     it('옮긴 스킬은 이름으로 잇고, 사용자가 지우거나 고르지 않은 것은 다시 고르지 않는다', async () => {

@@ -244,6 +244,8 @@ export interface UserContext {
     approvalBasis?: 'chat_server_allowed';
     /** 답변 언어(ko·en …) — 사용자에게 보일 문구(`MCPToolResult.answer`)를 만드는 도구가 쓴다. */
     language?: string;
+    /** 이 턴에 사용자가 채팅의 `/이름` 으로 직접 부른 것의 id — 사람이 불러야만 여는 것을 여는 도구가 쓴다. 다음 턴에는 없다. */
+    userInvokedIds?: readonly string[];
 }
 
 /** 승인을 판정할 때 찾은 호출의 대상 — 실행될 이름(별칭·메타 도구를 푼 뒤)과 그 서버. 실행은 이 이름을 다시 풀지 않고, 이 서버가 아니면 부르지 않는다. */

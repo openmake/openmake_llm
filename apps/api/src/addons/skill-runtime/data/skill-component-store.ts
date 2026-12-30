@@ -12,7 +12,9 @@ import type { Pool } from 'pg';
 import type {
     SkillComponentStore, StoreDb, ExportSkill, ExportSkillAsset, ImportedSkillRow, InstalledSkillInput, SkillToolBinding,
 } from '../../../runtime-ports/component-stores';
+import type { ModelInvocation } from '../../../config/skill-compat';
 import { withRetry } from '../../../runtime-ports/db-access';
+import { modelInvocationSql } from '../model-invocation';
 import { SkillAssetRepository } from './skill-asset-repository';
 import { SkillRevisionRepository } from './skill-revision-repository';
 
@@ -109,14 +111,15 @@ export function skillComponentStore(db: StoreDb): SkillComponentStore {
         },
 
         async listInstalled(extensionId) {
-            const r = await db.query<{ id: string; name: string; status: string; component_id: string | null; fingerprint: string; bindings: SkillToolBinding[]; uploaded: Record<string, string> | null }>(
+            const r = await db.query<{ id: string; name: string; status: string; component_id: string | null; fingerprint: string; bindings: SkillToolBinding[]; uploaded: Record<string, string> | null; model_invocation: ModelInvocation }>(
                 `SELECT s.id, s.name, s.status, s.manifest_meta->>'componentId' AS component_id, s.manifest_meta->'uploadedVersions' AS uploaded, ${SKILL_FINGERPRINT_SQL} AS fingerprint,
+                        CASE WHEN ${modelInvocationSql('s', 'disabled')} THEN 'disabled' ELSE 'enabled' END AS model_invocation,
                         COALESCE((SELECT json_agg(json_build_object('toolName', b.tool_name, 'mode', b.binding_mode, 'argsSchema', b.args_schema_json) ORDER BY b.tool_name COLLATE "C")
                                     FROM skill_tool_bindings b WHERE b.skill_id = s.id), '[]'::json) AS bindings
                    FROM agent_skills s WHERE s.extension_id = $1 ORDER BY s.name, s.id`,
                 [extensionId],
             );
-            return r.rows.map((x) => ({ id: x.id, name: x.name, status: x.status, componentId: x.component_id, fingerprint: x.fingerprint, toolBindings: x.bindings, uploadedVersions: x.uploaded ?? {} }));
+            return r.rows.map((x) => ({ id: x.id, name: x.name, status: x.status, componentId: x.component_id, fingerprint: x.fingerprint, toolBindings: x.bindings, uploadedVersions: x.uploaded ?? {}, modelInvocation: x.model_invocation }));
         },
 
         async removeByIds(ids) {
