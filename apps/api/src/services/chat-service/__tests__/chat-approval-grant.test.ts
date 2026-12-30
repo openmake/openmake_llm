@@ -93,8 +93,10 @@ function chat(opts: { sessionId?: string; userId?: string; role?: 'user' | 'gues
     return { pendings, messages, state, run };
 }
 const asked = (c: { pendings: Pending[] }) => c.pendings.map((p) => p.toolName);
-/** executeExternalTool 의 마지막 인자 — 이 대화에서 계속 허용한 서버의 호출이라는 표시 */
+/** executeExternalTool 에 넘긴, 이 대화에서 계속 허용한 서버의 호출이라는 표시 */
 const allowedOf = (i: number) => exec.mock.calls[i][6];
+/** executeExternalTool 에 넘긴, 승인을 판정할 때 정한 서버 */
+const serverOfRun = (i: number) => exec.mock.calls[i][8];
 
 beforeEach(() => {
     rows.clear();
@@ -172,6 +174,37 @@ describe('허용 기록이 있으면 묻지 않는다', () => {
         const c = chat();
         await c.run({ name: 'crm::search' });
         expect(asked(c)).toEqual(['crm::search']);
+    });
+});
+
+describe('판정한 서버를 실행에 넘긴다', () => {
+    it('계속 허용으로 묻지 않은 호출 · 카드로 승인한 호출 · mcp_call 모두 — 카드가 떠 있는 동안 바뀐 서버로 다시 정하지 않는다', async () => {
+        await chat({ answer: 'allow' }).run({ name: 'crm::search' });
+        const c = chat({ answer: 'once' });
+        const lookups: string[] = [];
+        registerToolRuntime({ ...getToolRuntime(), resolveCallServer: async (u, name, args) => {
+            const found = await resolveCallServer(u, name, args);
+            lookups.push(name);
+            servers.set('mail', 'srv-9'); // 답한 뒤 같은 이름의 다른 서버로 바뀐다
+            return found;
+        } });
+        await c.run({ name: 'crm::search' });
+        servers.set('mail', 'srv-2');
+        await c.run({ name: 'mail::send' });
+        await c.run({ name: 'mcp_call', args: { server: 'crm', tool: 'update_record' } });
+        expect([1, 2, 3].map(serverOfRun)).toEqual([
+            { serverId: 'srv-1', serverName: 'crm', toolName: 'crm::search' },
+            { serverId: 'srv-2', serverName: 'mail', toolName: 'mail::send' },
+            { serverId: 'srv-1', serverName: 'crm', toolName: 'crm::update_record' },
+        ]);
+        expect(lookups).toEqual(['crm::search', 'mail::send', 'mcp_call']);
+    });
+
+    it('서버가 정해지지 않은 호출은 묻고, 넘길 서버가 없다', async () => {
+        const c = chat({ answer: 'once' });
+        await c.run({ name: 'unknown::search' });
+        expect(asked(c)).toEqual(['unknown::search']);
+        expect(serverOfRun(0)).toBeUndefined();
     });
 });
 

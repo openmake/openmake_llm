@@ -13,18 +13,20 @@ jest.mock('../../org/effective-policy', () => ({
     ...jest.requireActual('../../org/effective-policy'),
     resolveEffectivePolicy: jest.fn(async () => ({ approvalPolicyMin: 'high-risk' })), // 운영 기본 정책
 }));
+const mockResolveCallName = jest.fn(async (_userId: string, name: string, _opts?: { startServers?: boolean }) => (name === 'mcp__notion__create_page' ? 'notion::create_page' : name));
 jest.mock('../../../runtime-ports/tool-runtime', () => {
     const actual = jest.requireActual('../../../runtime-ports/tool-runtime');
     return {
         ...actual,
         getToolRuntime: () => ({
             ...actual.getToolRuntime(),
-            resolveCallName: async (_userId: string, name: string) => (name === 'mcp__notion__create_page' ? 'notion::create_page' : name),
+            resolveCallName: (...a: Parameters<typeof mockResolveCallName>) => mockResolveCallName(...a),
         }),
     };
 });
 
 import { streamFromExternalProvider } from '../external-fallback';
+import { resolveToolCallNames } from '../external-tool-batch';
 import { executeExternalTool } from '../external-tool-exec';
 import { getChatApprovalRegistry } from '../chat-approval';
 import type { ExternalProviderDeps } from '../external-provider-types';
@@ -61,6 +63,13 @@ it('실제 이름으로 승인을 묻고, 거절하면 실행하지 않는다', 
     const { pendings } = await chat('reject');
     expect(pendings.map((p) => p.toolName)).toEqual(['notion::create_page']);
     expect(exec).not.toHaveBeenCalled();
+});
+
+it.each([[true, false], [undefined, true]])('내부 전용 문맥(%s)이면 이름을 풀려고 서버를 띄우지 않는다', async (egressInternalOnly, startServers) => {
+    mockResolveCallName.mockClear();
+    const calls = [{ id: 'c1', name: 'mcp__notion__create_page', args: {} }];
+    await resolveToolCallNames({ currentUserContext: { userId: 'u1', role: 'user', egressInternalOnly } } as never, calls as never);
+    expect(mockResolveCallName).toHaveBeenCalledWith('u1', 'mcp__notion__create_page', { startServers });
 });
 
 it('승인하면 실제 이름으로 실행하고, 다음 턴 대화에도 실제 이름이 남는다', async () => {

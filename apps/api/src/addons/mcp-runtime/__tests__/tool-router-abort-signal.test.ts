@@ -113,6 +113,6 @@ describe('mcpToolRuntime / UnifiedMCPClient — 중단 신호 전달', () => {
 
         await unified.executeToolWithContext('srv::echo', {}, USER, { signal: ac.signal });
 
-        expect(spy).toHaveBeenCalledWith('srv::echo', {}, expect.objectContaining({ userId: '3' }), { signal: ac.signal });
+        expect(spy).toHaveBeenCalledWith('srv::echo', {}, expect.objectContaining({ userId: '3' }), { nameResolved: true, signal: ac.signal });
     });
 });
