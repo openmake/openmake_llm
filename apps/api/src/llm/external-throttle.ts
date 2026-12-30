@@ -19,6 +19,7 @@ import { modelFailure } from './execution-policy';
  * 세마포어는 프로세스 전역·provider 단위(rate limit 은 키 단위지만 배포당 키가 사실상 1개).
  */
 import { LOCAL_ADMISSION } from '../config/llm-priority';
+import { pressureProbe } from './engine-pressure';
 import { LocalAdmission } from './local-admission';
 import type { LlmRequestClass } from './request-metrics';
 import type { LLMClient } from './client';
@@ -151,7 +152,8 @@ async function acquireTurn(providerId: string, key: string | undefined, signal?:
         if (providerId === 'local-llm' && LOCAL_ADMISSION.BULK_LIMIT > 0) {
             const limit = EXTERNAL_PROVIDER_THROTTLE.LOCAL_CONCURRENCY;
             if (!localAdmission || localAdmission.limit !== limit) {
-                localAdmission = new LocalAdmission(limit, Math.min(limit, LOCAL_ADMISSION.BULK_LIMIT), LOCAL_ADMISSION.AGING_MS, LOCAL_ADMISSION.BORROW_MS);
+                localAdmission = new LocalAdmission(limit, Math.min(limit, LOCAL_ADMISSION.BULK_LIMIT), LOCAL_ADMISSION.AGING_MS, LOCAL_ADMISSION.BORROW_MS,
+                    pressureProbe(process.env.LLM_TOKENIZE_URL, LOCAL_ADMISSION.SHARED_SEQS));
             }
             release = await localAdmission.acquire(kind ?? 'unspecified', signal);
             if (signal?.aborted) { release(); throw new Error('취소됨'); }
