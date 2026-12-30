@@ -4,6 +4,7 @@
 const findMock = jest.fn();
 jest.mock('../skill-manager', () => ({ getSkillManager: () => ({
     findSkillsByNames: async (names: string[], userId?: string) => (await findMock(names, userId)).map((s: object) => ({ calledAs: names, ...s })),
+    commandOf: async (s: { id: string }) => `cmd-${s.id}`,
 }) }));
 const recordAutoSelectMock = jest.fn();
 const recordUsageMock = jest.fn();
@@ -214,5 +215,51 @@ describe('load_skill — 에이전트 작업의 작업 공간', () => {
         }
         expect(await call({ skill_names: ['brainstorming'] })).not.toContain('작업 공간의');
         expect(await call({ skill_names: ['brainstorming'], asset_paths: ['start.sh'] })).not.toContain('작업 공간의');
+    });
+});
+
+describe('load_skill — 모델이 스스로 열 수 없는 스킬', () => {
+    const CLOSED = { ...BIG, manifestMeta: { modelInvocation: 'disabled' } };
+    const OPEN = { id: 's-open', name: '보고서', content: 'A 지침', calledAs: ['보고서'] };
+    /** 사용자가 이 턴에 `/이름` 으로 부른 스킬들의 문맥 */
+    const callAfter = async (userInvokedIds: string[], args: Record<string, unknown>) =>
+        ((await loadSkillTool.handler(args as never, { ...ctx, userInvokedIds })).content[0] as { text: string }).text;
+
+    it('본문도 딸린 파일도 열지 않고, 사용자가 부르는 명령을 한 줄로 알린다', async () => {
+        findMock.mockResolvedValue([CLOSED]);
+        for (const more of [{}, { asset_paths: ['scripts/start.sh'] }]) {
+            expect(await call({ skill_names: ['brainstorming'], ...more })).toBe('스킬 "brainstorming" 은 직접 열 수 없습니다 — 사용자가 채팅에 /cmd-s-big 로 불러야 쓸 수 있습니다.');
+        }
+        expect(query).not.toHaveBeenCalled();
+        expect(recordUsageMock).not.toHaveBeenCalled();
+        expect(recordAutoSelectMock).not.toHaveBeenCalled(); // 없는 이름을 부른 것(miss)과 다르다
+    });
+    it('같은 이름의 다른 스킬이 있으면 대신 열지 않고 그것을 부르는 이름만 알린다', async () => {
+        findMock.mockResolvedValue([{ ...CLOSED, callName: 'plug:brainstorming', sameName: ['brainstorming [s-2]'] }]);
+        const out = await call({ skill_names: ['brainstorming'] });
+        expect(out).toContain('스킬 "plug:brainstorming" 은 직접 열 수 없습니다');
+        expect(out).toContain('같은 이름의 다른 스킬: brainstorming [s-2].');
+    });
+    it('함께 부른 다른 스킬은 열고, 닫힌 스킬을 못 찾았다고 하지 않는다', async () => {
+        findMock.mockResolvedValue([{ ...CLOSED, calledAs: ['brainstorming'] }, OPEN]);
+        const out = await call({ skill_names: ['brainstorming', '보고서', '없는 것'] });
+        expect(out).toContain('A 지침');
+        expect(out).not.toContain('BODY-HEAD');
+        expect(out).toContain('스킬 "brainstorming" 은 직접 열 수 없습니다');
+        expect(out).toMatch(/찾지 못한 스킬: 없는 것$/);
+        expect(recordUsageMock.mock.calls[0][0].map((u: { skillId: string }) => u.skillId)).toEqual(['s-open']);
+    });
+    it('사용자가 이 턴에 부른 스킬은 본문도 딸린 파일도 연다', async () => {
+        findMock.mockResolvedValue([CLOSED]);
+        expect(await callAfter(['s-big'], { skill_names: ['brainstorming'], asset_paths: ['scripts/start.sh'] })).toContain('echo hi');
+        expect(await callAfter(['s-big'], { skill_names: ['brainstorming'] })).toContain('BODY-TAIL');
+    });
+    it('그 스킬에만 허용한다 — 이름이 같아도 부른 것이 아니면, 부르지 않은 다음 턴이면 열지 않는다', async () => {
+        findMock.mockResolvedValue([CLOSED]);
+        for (const ids of [['s-other'], []]) expect(await callAfter(ids, { skill_names: ['brainstorming'] })).toContain('직접 열 수 없습니다');
+    });
+    it('옛 행의 자리도 같은 뜻이다', async () => {
+        findMock.mockResolvedValue([{ id: 's-old', name: 'old', content: '옛 본문', manifestMeta: { compat: { upstreamFrontmatter: { 'disable-model-invocation': true } } } }]);
+        expect(await call({ skill_names: ['old'] })).not.toContain('옛 본문');
     });
 });

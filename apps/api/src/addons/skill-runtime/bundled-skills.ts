@@ -11,6 +11,8 @@ import * as fs from 'fs';
 import * as yaml from 'js-yaml';
 import * as path from 'path';
 import { builtinAddonDir } from '../../addon-host/builtin-registry';
+import { modelInvocationOf, type ModelInvocation } from '../../config/skill-compat';
+import { isModelInvocationDisabled } from './model-invocation';
 import { createLogger } from '../../utils/logger';
 import type { SkillAssetRepository } from './data/skill-asset-repository';
 import type { SkillRepository } from './data/skill-repository';
@@ -33,6 +35,8 @@ export interface BundledSkill {
      * 스킬의 `triggers` 와 다른 항목이다 — 그것은 낱말 하나만 맞으면 되고, 설치된 스킬이 이미 쓰고 있어 뜻을 바꾸지 않는다.
      */
     goalWords: string[][];
+    /** 머리말의 `disable-model-invocation` — 참이면 모델이 스스로 보거나 읽지 못한다 */
+    modelInvocation: ModelInvocation;
     /** SKILL.md 를 뺀 딸린 파일 — 스킬 폴더 기준 경로 */
     files: Array<{ relPath: string; content: Buffer }>;
 }
@@ -79,6 +83,7 @@ export function readBundledSkill(root: string): BundledSkill {
         category: typeof category === 'string' ? category : 'general',
         content: body.trim(),
         goalWords: readGoalWords(frontmatter.goal_words, root),
+        modelInvocation: modelInvocationOf(frontmatter),
         files: filesUnder(root).filter((f) => f !== SKILL_FILE).map((relPath) => ({ relPath, content: fs.readFileSync(path.join(root, relPath)) })),
     };
 }
@@ -113,6 +118,7 @@ export async function seedBundledSkills(
             await repo.upsertSystemSkill(skill.id, {
                 name: skill.name, description: skill.description, content: skill.content, category: skill.category, isPublic: true,
                 sourcePath: `addons/builtin/skill-runtime/skills/${skill.id.slice(ID_PREFIX.length)}/${SKILL_FILE}`,
+                manifestMeta: { modelInvocation: skill.modelInvocation },
             });
             await assets.replaceAll(skill.id, skill.files);
             seeded++;
@@ -126,15 +132,15 @@ export async function seedBundledSkills(
 
 /**
  * 작업 목표에 맞는 함께 싣는 스킬의 안내('' 이면 없음). 이 사용자가 `load_skill` 로 실제로 부를 수 있는 것만 알린다 —
- * 보관했거나 시딩에 실패한 스킬을 부르라고 하면 헛된 턴이 된다.
+ * 보관했거나 시딩에 실패했거나 모델이 스스로 부를 수 없는 스킬을 부르라고 하면 헛된 턴이 된다.
  */
 export async function buildBundledSkillBlock(
-    goal: string, findByNames: (names: string[]) => Promise<ReadonlyArray<{ name: string }>>,
+    goal: string, findByNames: (names: string[]) => Promise<ReadonlyArray<{ name: string; manifestMeta?: Record<string, unknown> }>>,
 ): Promise<string> {
     const wanted = bundledSkills().filter((s) => matchesGoal(s, goal));
     if (wanted.length === 0) return '';
     try {
-        const usable = new Set((await findByNames(wanted.map((s) => s.name))).map((s) => s.name.toLowerCase()));
+        const usable = new Set((await findByNames(wanted.map((s) => s.name))).filter((s) => !isModelInvocationDisabled(s.manifestMeta)).map((s) => s.name.toLowerCase()));
         const matched = wanted.filter((s) => usable.has(s.name.toLowerCase()));
         if (matched.length === 0) return '';
         logger.info(`목표에 맞는 스킬 안내: ${matched.map((s) => s.name).join(', ')}`);

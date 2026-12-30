@@ -248,6 +248,17 @@ describe('runMessagePipeline — 오케스트레이터 출처 배선', () => {
         expect(captured.reqCtx!.userContext.sourceNumberBase).toBe(12);
     });
 
+    it('사용자가 이 턴에 직접 부른 것의 id 를 도구 문맥에 싣고, 없으면 싣지 않는다', async () => {
+        runOrchestrator.mockResolvedValue({ mode: 'simple', mediaMarkdowns: [], plannerMs: 1 });
+        const contextOf = async (over: Record<string, unknown>) => {
+            const captured: { reqCtx?: RequestContext } = {};
+            await runMessagePipeline(fakeService(captured), { message: '안녕', userId: 'u1', userRole: 'user', ...over } as never, () => undefined);
+            return captured.reqCtx!.userContext;
+        };
+        expect((await contextOf({ userInvokedIds: ['sk-deep'] })).userInvokedIds).toEqual(['sk-deep']);
+        expect(await contextOf({})).not.toHaveProperty('userInvokedIds');
+    });
+
     it('블록이 없는 턴은 출처·주입 표시 없이 번호표 원문만 싣는다(종전 enhancedMessage 와 같은 값)', async () => {
         runOrchestrator.mockResolvedValue({ mode: 'simple', mediaMarkdowns: [], plannerMs: 1 });
         const captured: { ctx?: StreamFromExternalContext; reqCtx?: RequestContext } = {};

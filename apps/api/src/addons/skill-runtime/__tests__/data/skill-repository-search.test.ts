@@ -5,6 +5,7 @@
  */
 import { Pool } from 'pg';
 import { SkillRepository, AGENT_PERSONA_SKILL_ID_PREFIX } from '../../data/skill-repository';
+import { modelInvocationSql } from '../../model-invocation';
 
 jest.mock('../../../../data/retry-wrapper', () => ({
     withRetry: (fn: () => unknown) => fn(),
@@ -56,5 +57,19 @@ describe('SkillRepository.searchSkills excludeCategories', () => {
         const { query, repo } = setup();
         await repo.searchSkills({ status: 'active', userId: 'u3', excludeCategories: [] });
         for (const [sql] of query.mock.calls) expect(sql).not.toMatch(/<> ALL/);
+    });
+});
+
+describe('SkillRepository.searchSkills modelInvocation', () => {
+    it.each(['enabled', 'disabled'] as const)('%s — count·data 쿼리 모두 행 수 제한보다 먼저 가린다', async (modelInvocation) => {
+        const { query, repo } = setup();
+        await repo.searchSkills({ status: 'active', userId: 'u3', modelInvocation });
+        expect(query.mock.calls).toHaveLength(2);
+        for (const [sql] of query.mock.calls) expect(sql.split(/\bLIMIT\b/)[0]).toContain(`AND ${modelInvocationSql('agent_skills', modelInvocation)}`);
+    });
+    it('지정하지 않으면 조건을 붙이지 않는다 — 사람용 목록은 그대로', async () => {
+        const { query, repo } = setup();
+        await repo.searchSkills({ status: 'active', userId: 'u3' });
+        for (const [sql] of query.mock.calls) expect(sql).not.toMatch(/modelInvocation/);
     });
 });

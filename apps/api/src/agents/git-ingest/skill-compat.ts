@@ -20,6 +20,8 @@ import {
     ALLOWED_TOOLS_KEYS,
     MCP_TOOL_ALIAS_PATTERN,
     CLAUDE_INSTALL_GUIDE_PATTERNS,
+    modelInvocationOf,
+    type ModelInvocation,
 } from '../../config/skill-compat';
 import { SkillManifestFrontmatterSchema } from '../../schemas/skill-manifest.schema';
 
@@ -62,6 +64,8 @@ export interface SkillCompatResult {
     report: SkillCompatReport;
     /** 적응이 실제로 일어났는지 */
     adapted: boolean;
+    /** 머리말이 모델의 스스로 부르기를 막는가 — 적응 설정과 무관하게 늘 정한다 */
+    modelInvocation: ModelInvocation;
     /** manifest_meta.compat 로 영속할 메타 (adapted=false 면 null) */
     compat: SkillCompatMeta | null;
     /** 사용자/도구 응답에 노출할 한 줄 요약들 */
@@ -272,7 +276,8 @@ export function adaptSkillContent(input: {
     const markers = detectBodyMarkers(input.promptMd);
     const report = buildCompatReport(foreign, mappings, markers);
 
-    const unchanged: SkillCompatResult = { content: input.promptMd, adapted: false, compat: null, notes: [], report };
+    const modelInvocation = modelInvocationOf(foreign);
+    const unchanged: SkillCompatResult = { content: input.promptMd, adapted: false, compat: null, notes: [], report, modelInvocation };
     if (!SKILL_COMPAT.enabled) return unchanged;
 
     const note = buildCompatNote(mappings, markers);
@@ -285,7 +290,7 @@ export function adaptSkillContent(input: {
             adapted: true,
             compat: { upstreamFrontmatter: foreign, toolMappings: [], markers: [], note: '', notes: preserveNotes },
             notes: preserveNotes,
-            report,
+            report, modelInvocation,
         };
     }
 
@@ -306,7 +311,7 @@ export function adaptSkillContent(input: {
         : (note ? `${note}\n\n${input.promptMd}` : input.promptMd);
     return {
         content,
-        adapted: true,
+        adapted: true, modelInvocation,
         compat: {
             upstreamFrontmatter: foreign, toolMappings: mappings, markers, note, notes,
             ...(report.blockedReason ? { originalPromptMd: input.promptMd } : {}),

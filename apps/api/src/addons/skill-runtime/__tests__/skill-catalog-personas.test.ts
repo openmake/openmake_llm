@@ -37,9 +37,12 @@ describe('카탈로그 페르소나 제외', () => {
         await mgr.buildSkillCatalog({ userId: 'u3' });
         await mgr.findSkillsByNames(['A'], 'u3');
 
-        expect(searchSkills).toHaveBeenCalledTimes(2);
-        const [[catalog], [lookup]] = searchSkills.mock.calls as unknown as Array<[Record<string, unknown>]>;
+        expect(searchSkills).toHaveBeenCalledTimes(3);
+        const [[catalog], [lookup], [closed]] = searchSkills.mock.calls as unknown as Array<[Record<string, unknown>]>;
         expect(lookup).toEqual(catalog); // 카탈로그에 보이는 스킬은 모두 불러올 수 있다(상한에 걸리는 순서까지 같다)
+        // 모델이 스스로 부를 수 없는 스킬은 따로 읽는다 — 이름을 맞춘 뒤 거절하려는 것이고, 카탈로그의 자리를 뺏지 않는다
+        expect(catalog).toMatchObject({ modelInvocation: 'enabled' });
+        expect(closed).toEqual({ ...catalog, modelInvocation: 'disabled' });
         for (const call of searchSkills.mock.calls as unknown as Array<[Record<string, unknown>]>) {
             expect(call[0]).toEqual(expect.objectContaining({ excludeAgentPersonas: true }));
         }

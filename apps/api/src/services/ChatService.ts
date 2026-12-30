@@ -221,6 +221,7 @@ export class ChatService {
         const rawUserId = reqCtx.userContext.userId;
         return getSkillRuntime().applyCatalogToTools(tools, allTools, {
             excludeIds: new Set(reqCtx.skillBindings.map((b) => b.skill_id)),
+            ...(reqCtx.userContext.userInvokedIds?.length ? { userInvoked: true } : {}),
             ...(rawUserId !== undefined && rawUserId !== null ? { userId: String(rawUserId) } : {}),
         });
     }

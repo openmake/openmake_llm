@@ -121,6 +121,15 @@ export const KNOWN_FOREIGN_FRONTMATTER_KEYS: Readonly<Record<string, string>> = 
     hooks: '훅',
 } as const;
 
+/** 모델이 스킬을 스스로 부를 수 있는가 — disabled 면 사람이 `/이름` 으로 부를 때만 쓴다 */
+export type ModelInvocation = 'enabled' | 'disabled';
+
+/** 머리말의 `disable-model-invocation` — 참(글자 'true' 포함)일 때만 막는다. 설치·동봉 스킬·저장된 옛 행이 같은 규칙으로 읽는다 */
+export function modelInvocationOf(frontmatter: Readonly<Record<string, unknown>>): ModelInvocation {
+    const value = frontmatter['disable-model-invocation'];
+    return value === true || value === 'true' ? 'disabled' : 'enabled';
+}
+
 /** frontmatter 에서 허용 도구 목록을 담는 키 (순서대로 첫 번째 매치 사용). */
 export const ALLOWED_TOOLS_KEYS: readonly string[] = ['allowed-tools', 'allowed_tools', 'tools'];
 

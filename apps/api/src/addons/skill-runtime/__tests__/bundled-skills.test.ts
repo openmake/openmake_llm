@@ -69,7 +69,7 @@ describe('시딩', () => {
         const upsertSystemSkill = jest.fn();
         const replaceAll = jest.fn();
         expect(await seedBundledSkills({ upsertSystemSkill }, { replaceAll })).toEqual({ seeded: bundledSkills().length, failed: 0 });
-        expect(upsertSystemSkill).toHaveBeenCalledWith(score.id, expect.objectContaining({ name: 'Score to PPTX', isPublic: true, content: score.content }));
+        expect(upsertSystemSkill).toHaveBeenCalledWith(score.id, expect.objectContaining({ name: 'Score to PPTX', isPublic: true, content: score.content, manifestMeta: { modelInvocation: 'enabled' } }));
         expect(replaceAll).toHaveBeenCalledWith(score.id, score.files);
     });
 
@@ -104,8 +104,9 @@ describe('작업 목표에 맞는 안내', () => {
         expect(find).not.toHaveBeenCalled();
     });
 
-    it('부를 수 없는 스킬(보관·시딩 실패)이거나 조회가 실패하면 알리지 않는다', async () => {
+    it('부를 수 없는 스킬(보관·시딩 실패·모델이 스스로 못 부름)이거나 조회가 실패하면 알리지 않는다', async () => {
         expect(await buildBundledSkillBlock('악보 PPTX', async () => [])).toBe('');
+        expect(await buildBundledSkillBlock('악보 PPTX', async () => [{ name: score.name, manifestMeta: { modelInvocation: 'disabled' } }])).toBe('');
         expect(await buildBundledSkillBlock('악보 PPTX', async () => { throw new Error('db down'); })).toBe('');
     });
 

@@ -30,8 +30,8 @@ export const skillRuntime: SkillRuntime = {
     },
 
     /** 저장소 행을 계약 DTO 로 바꿔 넘긴다 — Base 는 이름(name)만 쓴다(agents/system-prompt.ts) */
-    async getSkillsForAgent(agentId: string, userId?: string, agentCategory?: string): Promise<SkillRecordDTO[]> {
-        return (await getSkillManager().getSkillsForAgent(agentId, userId, agentCategory)).map(toSkillRecordDTO);
+    async getSkillsForAgent(agentId: string, userId?: string, agentCategory?: string, opts: { excludeModelDisabled?: boolean } = {}): Promise<SkillRecordDTO[]> {
+        return (await getSkillManager().getSkillsForAgent(agentId, userId, agentCategory, opts)).map(toSkillRecordDTO);
     },
 
     buildSkillPrompt(agentId: string, userId?: string, agentCategory?: string): Promise<string> {

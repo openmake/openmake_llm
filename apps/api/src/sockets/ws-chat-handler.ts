@@ -96,10 +96,11 @@ export async function handleChatMessage(
     // 비슬래시/미매칭/비활성은 원문 그대로(무영향·무비용), 오류는 graceful(원문 유지).
     const slashUserId = extWs._authenticatedUserId !== undefined ? String(extWs._authenticatedUserId) : undefined;
     const explicitSkillNames: string[] = [];
+    const userInvokedIds: string[] = [];
     const rawMessage = messageText; // 사전 웹검색·URL 분석용 원문(문자열이 아니면 빈 글) — slash-expansion-not-search-query.test.ts
     const message = await applySlashCommand(rawMessage, {
         userId: slashUserId,
-        onSkillApplied: (skillName) => explicitSkillNames.push(skillName),
+        onSkillApplied: (skillName, skillId) => { explicitSkillNames.push(skillName); if (skillId) userInvokedIds.push(skillId); },
     });
 
     // 사용자 언어 감지 — 설정에서 선택한 언어를 우선, 없으면 메시지(말이 드러나지 않으면 대화) 기반 자동 감지
@@ -331,7 +332,7 @@ export async function handleChatMessage(
         const emitServedModel = createServedModelEmitter(out); // 바뀔 때만 발행(폴백 시 재발행)
         // ChatRequestHandler.processChat으로 통합 처리
         const result = await ChatRequestHandler.processChat({
-            message, originalMessage: rawMessage, taskSuggestionDeliverable: true,
+            message, originalMessage: rawMessage, userInvokedIds, taskSuggestionDeliverable: true,
             model: isAutoModel(model) ? undefined : model, nodeId,
             history,
             images: pdfVision.images.length > 0 ? [...(images ?? []), ...pdfVision.images] : images,

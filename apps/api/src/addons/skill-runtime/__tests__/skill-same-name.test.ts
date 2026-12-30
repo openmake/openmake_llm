@@ -5,6 +5,7 @@
  */
 import { SkillManager } from '../skill-manager';
 import type { AgentSkill } from '../data/skill-repository';
+import { isModelInvocationDisabled } from '../model-invocation';
 import { runWithToolMediaSink } from '../../../utils/tool-media-sink';
 
 jest.mock('../skill-usage-log', () => ({ ...jest.requireActual('../skill-usage-log'), recordSkillUsage: jest.fn(), recordAutoSelect: jest.fn() }));
@@ -29,12 +30,13 @@ const skill = (id: string, name: string, over: Partial<AgentSkill> = {}): AgentS
 });
 const plugin = (id: string, name: string, extensionName: string, over: Partial<AgentSkill> = {}): AgentSkill => skill(id, name, { manifestMeta: { extensionName }, ...over });
 
-/** 실제 저장소처럼 내 것과 공개한 것만 돌려준다 */
+/** 실제 저장소처럼 내 것과 공개한 것만, 모델이 스스로 부를 수 있는지로 갈라 돌려준다 */
 function manager(skills: AgentSkill[]): SkillManager {
     const mgr = new SkillManager();
     (mgr as unknown as { repo: unknown }).repo = {
-        searchSkills: async ({ userId }: { userId?: string }) => {
-            const seen = skills.filter((s) => s.isPublic || (userId !== undefined && s.createdBy === userId));
+        searchSkills: async ({ userId, modelInvocation }: { userId?: string; modelInvocation?: 'enabled' | 'disabled' }) => {
+            const seen = skills.filter((s) => (s.isPublic || (userId !== undefined && s.createdBy === userId))
+                && (!modelInvocation || isModelInvocationDisabled(s.manifestMeta) === (modelInvocation === 'disabled')));
             return { skills: seen, total: seen.length, limit: 200, offset: 0 };
         },
         getUserSkills: async () => [],

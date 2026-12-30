@@ -3,6 +3,7 @@
  *
  * @module data/repositories/skill-repository-types
  */
+import type { ModelInvocation } from '../../../config/skill-compat';
 
 export interface AgentSkill {
     id: string;
@@ -77,6 +78,7 @@ export interface SkillSearchOptions {
     excludeAgentPersonas?: boolean;
     omitContent?: boolean; // 본문을 읽지 않는다('') — 이름·설명만 쓰는 조회
     excludeCategories?: readonly string[]; // 이 범주를 뺀다 — 절차 스킬(JSON 본문)이 지침 스킬 목록에 섞이지 않게
+    modelInvocation?: ModelInvocation; // 모델이 스스로 부를 수 있는(없는) 스킬만 — 모델 쪽 조회에서만 준다. 없으면 가리지 않는다(사람용 목록)
 }
 
 export interface SkillSearchResult {

@@ -10,6 +10,7 @@
  */
 import { BaseRepository, type QueryParam } from '../../../data/repositories/base-repository';
 import { assignmentVisibleSql } from './skill-authz';
+import { modelInvocationSql } from '../model-invocation';
 import type { AgentSkill } from './skill-repository';
 import { rowToSkill } from './skill-row-mapper';
 
@@ -41,8 +42,9 @@ export class SkillAssignmentRepository extends BaseRepository {
      *   - 에이전트 고유 스킬 + '__global__' 가상 에이전트 스킬
      *   - userId 가 주어지면 'user:{userId}' 개인 스킬도 포함 (카테고리 일치 또는 'general')
      *   - status='active' 만 (draft/archived 는 prompt 주입 경로에서 차단)
+     *   - excludeModelDisabled 면 모델이 스스로 부를 수 없는 스킬을 뺀다(시스템 프롬프트용). 사람이 보는 배정 목록은 주지 않는다
      */
-    async getSkillsForAgent(agentId: string, userId?: string, agentCategory?: string): Promise<AgentSkill[]> {
+    async getSkillsForAgent(agentId: string, userId?: string, agentCategory?: string, opts: { excludeModelDisabled?: boolean } = {}): Promise<AgentSkill[]> {
         const conditions: string[] = ['a.agent_id = $1', "a.agent_id = '__global__'"];
         const params: QueryParam[] = [agentId];
 
@@ -67,7 +69,7 @@ export class SkillAssignmentRepository extends BaseRepository {
                     MIN(a.priority) AS priority
              FROM agent_skills s
              JOIN agent_skill_assignments a ON s.id = a.skill_id
-             WHERE (${whereClause}) AND s.status = 'active' AND ${assignmentVisibleSql('a', 's')}
+             WHERE (${whereClause}) AND s.status = 'active' AND ${assignmentVisibleSql('a', 's')}${opts.excludeModelDisabled ? ` AND ${modelInvocationSql('s', 'enabled')}` : ''}
              GROUP BY s.id, s.name, s.description, s.content, s.category, s.is_public,
                       s.created_by, s.created_at, s.updated_at, s.source_repo, s.source_path,
                       s.status, s.manifest_meta

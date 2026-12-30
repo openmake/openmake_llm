@@ -250,7 +250,7 @@ ${applyPromptPlaceholders(promptTemplate.workingOn, { phase: getPhaseLabel(selec
             logger.info(`Manifest 스킬 주입됨: ${agent.name} (${agent.id}) [${manifest.skillNames.join(', ')}]`);
         } else {
             // legacy fallback
-            const skills = await getSkillRuntime().getSkillsForAgent(agent.id, userId, agent.category);
+            const skills = await getSkillRuntime().getSkillsForAgent(agent.id, userId, agent.category, { excludeModelDisabled: true });
             if (skills.length > 0) {
                 for (const s of skills) skillNames.push(s.name);
                 const skillPrompt = await getSkillRuntime().buildSkillPrompt(agent.id, userId, agent.category);
