@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.236.0](https://github.com/openmake/openmake_llm/compare/v1.235.1...v1.236.0) (2026-12-30)
+
+
+### ✨ 기능
+
+* **skills:** `disable-model-invocation` 표시가 있는 스킬은 사용자가 `/이름` 으로 부를 때만 쓴다 ([b7e8de8](https://github.com/openmake/openmake_llm/commit/b7e8de8eed88da7b212ac0be26b3c3cce9c17a1e))
+
 ## [1.235.1](https://github.com/openmake/openmake_llm/compare/v1.235.0...v1.235.1) (2026-12-30)
 
 
