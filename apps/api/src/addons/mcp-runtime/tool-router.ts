@@ -102,9 +102,13 @@ const plainTimer = (onTimeout: () => void): { cancel(): void } => {
  */
 type ExternalToolExecutor = (name: string, args: Record<string, unknown>, opts?: { signal?: AbortSignal }) => Promise<MCPToolResult>;
 
-/** 경로 인자를 그대로 둔 호출은 사용자 폴더를 보지 않는 곳에서 도는 서버로만 보낸다 — 고른 뒤 갈 곳이 바뀌었으면 부르지 않는다. */
-function assertPathArgsDestination(name: string, opts: ToolCallOptions | undefined, outsideHost: (() => boolean) | undefined): void {
-    if (opts?.pathArgsAsIs && outsideHost?.() !== true) {
+/**
+ * 부르기 직전의 확인 — 승인·경로 인자를 판정한 서버(opts.target)로만 보내고, 경로 인자를 그대로 둔 호출은 사용자 폴더를 보지 않는
+ * 곳에서 도는 서버로만 보낸다. 판정한 뒤 갈 곳이 바뀌었으면 부르지 않는다.
+ */
+function assertDestination(name: string, opts: ToolCallOptions | undefined, serverId: string, outsideHost: (() => boolean) | undefined): void {
+    const moved = opts?.target !== undefined && opts.target.serverId !== serverId;
+    if (moved || (opts?.pathArgsAsIs && outsideHost?.() !== true)) {
         throw new Error(`서버 연결이 바뀌어 도구를 실행하지 않았습니다: ${name} — 같은 인자로 다시 호출하세요.`);
     }
 }
@@ -476,19 +480,34 @@ export class ToolRouter implements ExternalToolDispatch {
     }
 
     /**
-     * 이 이름의 호출이 컨테이너 안이나 다른 장비에서 도는 서버로 가는가 — 경로 인자를 그대로 넘길지 정한다(tool-execution-guard).
-     * 아래 `execute` 와 같은 순서로 찾고, 실제로 연결된 서버가 답한다. 내장 도구·모르는 이름·확인할 수 없는 서버는 false.
-     * 디스패처가 어차피 거절할 호출이면 쉬던 서버를 띄우지 않고 false 로 끝낸다(refusedBeforeCall).
+     * 이 이름(이미 푼 것)의 호출이 갈 서버와, 그 서버가 컨테이너 안이나 다른 장비에서 도는지 — 경로 인자를 그대로 넘길지 정한다(tool-execution-guard).
+     * 아래 `execute` 와 같은 순서로 찾고, 실제로 연결된 서버가 답한다. 내장 도구·모르는 이름은 undefined.
+     * 디스패처가 어차피 거절할 호출이면 쉬던 서버를 띄우지 않고 undefined 로 끝낸다(refusedBeforeCall).
      */
-    async runsOutsideHost(name: string, args: Record<string, unknown>, context?: UserContext, opts?: ToolCallOptions): Promise<boolean> {
-        if (opts?.signal?.aborted) return false;
-        const userId = context?.userId != null ? String(context.userId) : undefined;
-        const actual = opts?.nameResolved ? name : await this.resolveExecutionName(name, userId);
-        if (!actual.includes(MCP_NAMESPACE_SEPARATOR) || refusedBeforeCall(actual, args, context)) return false;
-        const target = userId ? (await this.userTarget(actual, userId)).target : undefined;
-        if (target) return target.client.runsOutsideHost?.() ?? false;
-        const shared = this.externalTools.get(actual);
-        return shared ? this.externalOutsideHost.get(shared.serverId)?.() ?? false : false;
+    async destinationOf(name: string, args: Record<string, unknown>, context?: UserContext, signal?: AbortSignal): Promise<{ serverId: string; outsideHost: () => boolean } | undefined> {
+        if (signal?.aborted || !name.includes(MCP_NAMESPACE_SEPARATOR) || refusedBeforeCall(name, args, context)) return undefined;
+        const target = context?.userId ? (await this.userTarget(name, String(context.userId))).target : undefined;
+        if (target) return { serverId: target.entry.serverId, outsideHost: () => target.client.runsOutsideHost?.() ?? false };
+        const shared = this.externalTools.get(name);
+        return shared && { serverId: shared.serverId, outsideHost: () => this.externalOutsideHost.get(shared.serverId)?.() ?? false };
+    }
+
+    /**
+     * 이미 푼 이름의 호출 하나를 보안 실행기에 물리는 배선 — 직접 호출과 mcp_call 이 함께 쓴다. 이름을 다시 풀지 않고, 경로 인자를
+     * 어느 서버 기준으로 볼지 정했으면 그 서버로만 간다(앞에서 승인을 판정한 서버가 있으면 그것이 먼저다).
+     */
+    boundCall(name: string, args: Record<string, unknown>, context: UserContext, callOpts?: ToolCallOptions) {
+        const opts: ToolCallOptions = { ...callOpts, nameResolved: true };
+        return {
+            exec: (n: string, a: Record<string, unknown>, ctx: UserContext, execOpts?: ToolCallOptions): Promise<MCPToolResult> =>
+                this.executeTool(n, a, ctx, { ...opts, ...execOpts }),
+            pathArgsAsIs: async (): Promise<boolean> => {
+                const dest = await this.destinationOf(name, args, context, opts.signal);
+                if (!dest) return false;
+                opts.target ??= { serverId: dest.serverId, toolName: name };
+                return dest.outsideHost();
+            },
+        };
     }
 
     /**
@@ -506,19 +525,19 @@ export class ToolRouter implements ExternalToolDispatch {
             const callTarget = (t: NonNullable<typeof target>) => callWithDeadline(name, opts?.signal,
                 (onTimeout) => inputAwareTimer(MCP_EXTERNAL_TOOL_LIMITS.EXECUTION_TIMEOUT_MS, () => t.client.isAwaitingInput?.() ?? false, onTimeout),
                 (signal) => {
-                    assertPathArgsDestination(name, opts, () => t.client.runsOutsideHost?.() ?? false);
+                    assertDestination(name, opts, t.entry.serverId, () => t.client.runsOutsideHost?.() ?? false);
                     return t.client.callTool(t.entry.originalToolName, args, { signal });
                 });
             if (target) {
                 try {
                     let result = await callTarget(target);
-                    // 종료 감지보다 호출이 먼저 닿은 경우 — 빼고 새로 띄워 1회만 재시도한다. 중단된 요청은 재시도하지 않는다.
+                    // 종료 감지보다 호출이 먼저 닿은 경우 — 빼고 새로 띄워 같은 서버로 1회만 재시도한다. 중단된 요청은 재시도하지 않는다.
                     if (result?.isError && !opts?.signal?.aborted && isConnectionDeathError(resultText(result))) {
                         logger.warn(`사용자 MCP 연결 끊김 — 재기동 후 재시도: ${name}`);
                         await pool.remove(userId, target.entry.serverId);
                         await this.ensureUserPool(userId, 'tool-retry');
                         const retry = findTarget();
-                        if (retry) result = await callTarget(retry);
+                        if (retry?.entry.serverId === target.entry.serverId) result = await callTarget(retry);
                     }
                     return result;
                 } catch (e) {
@@ -539,7 +558,7 @@ export class ToolRouter implements ExternalToolDispatch {
 
         // 외부 도구 실행 (타임아웃 — 출력 크기 제한은 Base 디스패처가 적용)
         return callWithDeadline(name, opts?.signal, plainTimer, (signal) => {
-            assertPathArgsDestination(name, opts, this.externalOutsideHost.get(externalEntry.serverId));
+            assertDestination(name, opts, externalEntry.serverId, this.externalOutsideHost.get(externalEntry.serverId));
             return executor(externalEntry.originalName, args, { signal });
         });
     }

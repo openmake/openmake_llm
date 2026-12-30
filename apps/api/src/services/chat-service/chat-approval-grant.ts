@@ -11,15 +11,15 @@
  *    "쓰기를 포함한 모든 도구를 묻지 않고 실행한다" 고 알린 뒤 받은 선택이다. 다른 서버·내장 도구의 오염 판정은 그대로다.
  *  - 실행 게이트(역할·반출·서킷·인자 검사)는 승인과 따로 돌고 여기서 건드리지 않는다. 서브에이전트에 주는 도구도 넓히지 않는다.
  *
- * 같은 서버인지는 이름이 아니라 서버 id 로 본다. 어느 서버로 가는지는 도구 런타임이 실행과 같은 해석으로 알려 준다(resolveCallServer).
- * 서버를 못 찾거나 기록을 읽지 못하면 묻는다(fail-closed).
+ * 같은 서버인지는 이름이 아니라 서버 id 로 본다. 어느 서버로 가는지는 도구 런타임이 알려 주고(canonical-tool-name.callServerOf), 호출부가 그 서버를
+ * 실행까지 넘겨 실제로 부를 서버가 다르면 부르지 않는다. 서버를 못 찾거나 기록을 읽지 못하면 묻는다(fail-closed).
  *
  * @module services/chat-service/chat-approval-grant
  */
 import type { TaskSandboxApprovalPolicy } from '../../config/task-sandbox';
 import { classifyToolRisk, isThirdPartyTool, policyRequiresApproval } from '../../config/tool-policy';
 import { deleteChatApprovalGrant, hasChatApprovalGrant, insertChatApprovalGrant, type ChatApprovalGrantKey } from '../../data/chat-approval-grants';
-import { getToolRuntime, type ToolCallServer } from '../../runtime-ports/tool-runtime';
+import type { ToolCallServer } from '../../runtime-ports/tool-runtime';
 import { auditSecurityEvent } from '../../security/security-audit';
 import { createLogger } from '../../utils/logger';
 import { approvalFloorReason } from '../task-sandbox/approval-floor';
@@ -34,16 +34,6 @@ export interface ChatGrantOffer extends ChatApprovalGrantKey {
 
 /** 승인을 기다리는 동안만 두는 선택지(approvalId → 대상). 결정 라우트는 클라이언트가 보낸 서버가 아니라 이것을 남긴다. */
 const offers = new Map<string, ChatGrantOffer>();
-
-/** 이 호출이 갈 외부 서버 — 아니거나 못 찾으면 null */
-export async function callServerOf(userId: string, toolName: string, args: Record<string, unknown>): Promise<ToolCallServer | null> {
-    try {
-        return (await getToolRuntime().resolveCallServer?.(userId, toolName, args)) ?? null;
-    } catch (e) {
-        logger.warn(`도구 호출의 서버를 찾지 못했다 — 묻는다: ${toolName} (${e instanceof Error ? e.message : String(e)})`);
-        return null;
-    }
-}
 
 /**
  * PURE: 이 호출을 묻는 까닭이 "외부 서버 도구" 하나뿐인가. 모델이 부른 이름과 실제로 실행될 이름을 둘 다 본다 — 범용 실행기로 감싸면

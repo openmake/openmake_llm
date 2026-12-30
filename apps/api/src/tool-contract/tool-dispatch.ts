@@ -11,7 +11,7 @@
  *
  * @module tool-contract/tool-dispatch
  */
-import type { MCPToolResult, MCPToolDefinition, ToolPolicyDenial, UserContext } from './types';
+import type { MCPToolResult, MCPToolDefinition, ToolCallTarget, ToolPolicyDenial, UserContext } from './types';
 import { MCP_NAMESPACE_SEPARATOR } from './types';
 import { isToolRestrictedForRole } from './tool-role-gate';
 import { ABORTED_CLASSIFICATION, classifyToolError, formatToolError } from './tool-error-classifier';
@@ -37,6 +37,8 @@ export interface ToolCallOptions {
     pathArgsAsIs?: boolean;
     /** 이름을 이미 풀어 보았다(풀 것이 없었어도) — 디스패처가 다시 풀지 않는다. 검사·감사한 이름이 곧 실행할 이름이다. */
     nameResolved?: boolean;
+    /** 승인 판정·경로 인자 확인이 본 대상 — 위임자는 실제로 부를 서버가 이 서버일 때만 부른다. */
+    target?: ToolCallTarget;
 }
 
 /**

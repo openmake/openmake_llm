@@ -15,7 +15,7 @@
 import type {
     TOOL_USER_INPUT_APPROVAL_NAME as CONTRACT_TOOL_USER_INPUT_APPROVAL_NAME, ToolSummary, ToolUserInputContext,
 } from '@openmake/plugin-contracts';
-import type { MCPToolResult, UserContext } from '../tool-contract/types';
+import type { MCPToolResult, ToolCallTarget, UserContext } from '../tool-contract/types';
 import type { ToolDefinition } from '../llm/types';
 import { dispatchTool } from '../tool-contract/tool-dispatch';
 import { executeToolSecurely } from '../tool-contract/tool-execution-guard';
@@ -66,12 +66,9 @@ export interface McpServerConnection {
 }
 
 /** 도구 호출이 갈 외부 서버 — 이름은 바뀔 수 있어 같은 서버인지는 serverId 로 본다 */
-export interface ToolCallServer {
-    serverId: string;
+export interface ToolCallServer extends ToolCallTarget {
     /** 화면에 보일 이름 */
     serverName: string;
-    /** 실행될 도구의 이름(`서버::도구`) — 별칭·메타 도구를 푼 뒤 */
-    toolName: string;
 }
 
 export interface ToolRuntime {
@@ -81,8 +78,9 @@ export interface ToolRuntime {
      * 사용자 문맥이 있는 도구 실행 — 경로 샌드박스·인자 검증·감사를 통과한다.
      * (2026-10-22 R4) 중단 신호를 외부 MCP 호출까지 전달 — 내장 도구는 opts 를 쓰지 않는다.
      * nameResolved: 이름을 이미 풀어 승인까지 판정한 호출(resolveCallName 을 거친 도구 루프) — 다시 풀지 않고 그 이름만 부른다.
+     * target: 승인을 판정할 때 resolveCallServer 가 답한 대상 — 실제로 부를 서버가 다르면 부르지 않고 오류로 끝낸다. 메타 도구의 안쪽 이름도 이것을 쓴다.
      */
-    executeTool(name: string, args: Record<string, unknown>, context: UserContext, opts?: { signal?: AbortSignal; nameResolved?: boolean }): Promise<MCPToolResult>;
+    executeTool(name: string, args: Record<string, unknown>, context: UserContext, opts?: { signal?: AbortSignal; nameResolved?: boolean; target?: ToolCallTarget }): Promise<MCPToolResult>;
 
     // 세션 수명주기 — 외부 MCP 서버 풀을 띄우고 내리는 신호. 내장 전용 런타임에서는 no-op.
     onUserLogin(userId: string): Promise<void>;
@@ -132,9 +130,10 @@ export interface ToolRuntime {
      */
     resolveCallName?(userId: string, name: string, opts?: { startServers?: boolean }): Promise<string>;
     /**
-     * 이 호출이 실제로 갈 외부 서버 — 실행 경로와 같은 해석(메타 도구의 서버 인자·별칭·사용자 서버 우선)이다. 채팅 승인의 "이 대화에서
-     * 이 서버 계속 허용" 이 묶음을 정할 때 쓴다. 외부 서버 호출이 아니거나 어느 서버인지 하나로 정해지지 않으면 null(호출부는 묻는다).
-     * 선택 — 외부 서버가 없는 런타임에는 없다.
+     * 이 호출이 실제로 갈 외부 서버 — 실행 경로와 같은 순서(메타 도구의 서버 인자·사용자 서버 우선)로 찾는다. 승인을 판정하는 자리가 쓰고
+     * (채팅 승인의 "이 대화에서 이 서버 계속 허용" 은 이 서버로 묶인다), 답을 executeTool 의 target 으로 넘긴다. 외부 서버 호출이 아니거나
+     * 어느 서버인지 하나로 정해지지 않으면 null(호출부는 묻는다). name 은 resolveCallName 이 답한 이름이다 — 여기서 다시 풀지 않고,
+     * 서버를 띄우지도 않는다. 선택 — 외부 서버가 없는 런타임에는 없다.
      */
     resolveCallServer?(userId: string, name: string, args: Record<string, unknown>): Promise<ToolCallServer | null>;
     /**

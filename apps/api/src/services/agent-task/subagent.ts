@@ -19,9 +19,9 @@
 import type { LLMClient } from '../../llm';
 import { cutAttemptOf, receivedTextOf, rejectCutAnswer } from '../../llm/stream-abort';
 import type { ChatMessage, ToolCall, ToolDefinition, UsageMetrics } from '../../llm/types';
-import { getToolRuntime } from '../../runtime-ports/tool-runtime';
+import { getToolRuntime, type ToolCallServer } from '../../runtime-ports/tool-runtime';
 import type { UserContext } from '../../tool-contract/types';
-import { canonicalizeToolNames } from '../../tool-contract/canonical-tool-name';
+import { callServerOf, canonicalizeToolNames } from '../../tool-contract/canonical-tool-name';
 import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { requiresApproval, getApprovalRegistry, auditAutoRejected } from '../task-sandbox/approval-gate';
@@ -284,7 +284,7 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
             if (overBudget()) return stopAtBudget(result.content || '');
 
             // 노출 목록 대조·승인 판정·기록·실행이 모두 같은 이름을 보게 별칭부터 실제 이름으로 바꾼다
-            await canonicalizeToolNames(mcp, String(p.userCtx.userId), (result.tool_calls ?? []).map((tc) => tc.function));
+            await canonicalizeToolNames(mcp, p.userCtx, (result.tool_calls ?? []).map((tc) => tc.function));
             conversation.push({
                 role: 'assistant',
                 content: result.content,
@@ -388,7 +388,9 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
                 // 부모와 동일한 승인 게이트 — 정책 우회 없음(자동승인 task 면 즉시 approved).
                 let approved = true;
                 let rejected: { reason?: string; text?: string } = {};
+                let server: ToolCallServer | null = null;
                 if (!p.sandboxCfg.skipApprovalGate && requiresApproval(p.sandboxCfg.approvalPolicy, name, args, { deviceGatesShell: p.sandboxCfg.deviceGatesShell })) {
+                    server = await callServerOf(mcp, String(p.userCtx.userId), name, args); // 묻기 전에 정한 서버로만 부른다
                     let pended = false;
                     const r = await getApprovalRegistry().request(
                         { taskId: p.taskId, userId: String(p.userCtx.userId), toolName: name, args },
@@ -409,7 +411,7 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
                     rejected = r;
                 }
                 const toolResult = approved
-                    ? await runTool(mcp, name, args, p.userCtx, undefined, p.signal, undefined, sourcesOf(c))
+                    ? await runTool(mcp, name, args, p.userCtx, undefined, p.signal, undefined, sourcesOf(c), undefined, server)
                     : getApprovalRejectedNotice(name, rejected.reason, rejected.text);
                 if (approved) noteResult(name, args);
                 reportOutcome(name, toolResult, !approved);

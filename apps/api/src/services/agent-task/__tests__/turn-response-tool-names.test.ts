@@ -6,6 +6,7 @@ jest.mock('../../../data/models/unified-database', () => ({ getUnifiedDatabase: 
 
 import { normalizeTurnToolCalls } from '../turn-response';
 import { ToolNameCodec } from '../../../providers/tool-name-codec';
+import { getToolRuntime, registerToolRuntime, resetToolRuntime } from '../../../runtime-ports/tool-runtime';
 
 const MCP = 'agentic-qe-fleet-original::security_scan_comprehensive';
 function response(content: string) {
@@ -14,7 +15,7 @@ function response(content: string) {
     codec.register(MCP);
     return codec.bindResponse({ content });
 }
-const base = { finalTurnReason: null, taskId: 't', userId: 'u', turn: 0, conversation: [], stepNumber: 1, emitStep: jest.fn() };
+const base = { finalTurnReason: null, taskId: 't', userCtx: { userId: 'u' }, turn: 0, conversation: [], stepNumber: 1, emitStep: jest.fn() };
 
 describe('normalizeTurnToolCalls — 글로 새어 나온 호출의 이름', () => {
     it('Hermes 형식 본문의 wire 이름을 보낸 도구의 원래 이름으로 되돌린다', async () => {
@@ -38,5 +39,18 @@ describe('normalizeTurnToolCalls — 글로 새어 나온 호출의 이름', () 
         const result = response(`<invoke name="${MCP}"></invoke><invoke name="bash"></invoke><invoke name="x__y"></invoke>`);
         await normalizeTurnToolCalls({ ...base, result });
         expect((result as { tool_calls?: Array<{ function: { name: string } }> }).tool_calls?.map((c) => c.function.name)).toEqual([MCP, 'bash', 'x__y']);
+    });
+});
+
+describe('normalizeTurnToolCalls — 별칭 이름(mcp__서버__도구)', () => {
+    const resolveCallName = jest.fn(async (_userId: string, name: string, _opts?: { startServers?: boolean }) => name.replace(/^mcp__srv__/, 'srv::'));
+    beforeEach(() => { resolveCallName.mockClear(); registerToolRuntime({ ...getToolRuntime(), resolveCallName }); });
+    afterEach(() => resetToolRuntime());
+
+    it.each([[undefined, true], [true, false]])('실제 이름으로 바꾸고, 내부 전용 작업(%s)이면 쉬던 서버를 띄우지 않는다', async (egressInternalOnly, startServers) => {
+        const result = { content: '', tool_calls: [{ id: 'c1', type: 'function' as const, function: { name: 'mcp__srv__create_item', arguments: {} } }] };
+        await normalizeTurnToolCalls({ ...base, userCtx: { userId: 'u', ...(egressInternalOnly ? { egressInternalOnly } : {}) }, result });
+        expect(result.tool_calls[0].function.name).toBe('srv::create_item');
+        expect(resolveCallName).toHaveBeenCalledWith('u', 'mcp__srv__create_item', { startServers });
     });
 });

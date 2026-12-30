@@ -25,4 +25,11 @@ describe('runTool — 중단 신호', () => {
         await runTool({ executeTool } as never, 'x', {}, { userId: 'u' } as never);
         expect(executeTool).toHaveBeenCalledWith('x', {}, expect.anything(), { nameResolved: true });
     });
+
+    it('승인을 판정한 서버가 있으면 그 서버와 이름을 대상으로 넘긴다', async () => {
+        const executeTool = jest.fn().mockResolvedValue({ content: 'ok' });
+        const server = { serverId: 'srv-1', serverName: 'crm', toolName: 'crm::search' };
+        await runTool({ executeTool } as never, 'mcp_call', {}, { userId: 'u' } as never, undefined, undefined, undefined, undefined, undefined, server);
+        expect(executeTool.mock.calls[0][3]).toEqual({ nameResolved: true, target: { serverId: 'srv-1', toolName: 'crm::search' } });
+    });
 });

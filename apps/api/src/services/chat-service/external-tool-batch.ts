@@ -31,14 +31,14 @@ import { CHAT_TOOL_APPROVAL } from '../../config/chat-approval';
 import { INSTALL_TOOL_NAME } from '../../config/install';
 import { addressPlace } from '../../install/address';
 import { bringsExternalContent, hasSideEffects } from '../../config/tool-policy';
-import { canonicalizeToolNames } from '../../tool-contract/canonical-tool-name';
-import { getToolRuntime } from '../../runtime-ports/tool-runtime';
+import { callServerOf, canonicalizeToolNames } from '../../tool-contract/canonical-tool-name';
+import { getToolRuntime, type ToolCallServer } from '../../runtime-ports/tool-runtime';
 import { noteToolStart, takePriorResult } from './fallback-tool-ledger';
 import type { TaskSandboxApprovalPolicy } from '../../config/task-sandbox';
 import { requiresApproval, stripApprovalGatedTools, type ApprovalRejectReason } from '../task-sandbox/approval-gate';
 import { floorDeniedUnderPolicy } from '../task-sandbox/approval-floor';
 import { hasChatApprovalChannel, rejectWithoutApprovalChannel, requestChatApproval, resolveChatApprovalPolicy } from './chat-approval';
-import { callServerOf, closeGrantOffer, grantOfferFor, isGranted, openGrantOffer } from './chat-approval-grant';
+import { closeGrantOffer, grantOfferFor, isGranted, openGrantOffer } from './chat-approval-grant';
 import { isTypedGoal } from './confirmed-delegation';
 import { wroteAddressOf } from './install-intent';
 import { batchTaintJudge, notePostTaintResultUrls, noteSearchResultUrls, type TaintedQueryBudget, type TaintedQueryRule } from './chat-taint-rules';
@@ -184,12 +184,15 @@ async function gateChatToolCall(p: {
     onApproved?: () => void;
     /** 이 대화에서 계속 허용한 서버의 호출일 때 — 기록이 있어 묻지 않았거나(asked false), 이 카드에서 계속 허용을 골랐다(asked true). */
     onServerAllowed?: (server: AllowedServer) => void;
+    /** 이 판정이 본 외부 서버(하나로 정해졌을 때) — 실행이 이 서버로만 가게 호출부가 넘긴다. */
+    onServer?: (server: ToolCallServer) => void;
 }): Promise<ChatToolDenial | null> {
     const { deps, req, tc, policy, userId } = p;
     const args = tc.args as Record<string, unknown>;
     if (!requiresApproval(policy, tc.name, args, { taintedContext: p.taintedContext })) return null;
     const chatId = req.sessionId || userId;
-    const server = await callServerOf(userId, tc.name, args);
+    const server = await callServerOf(getToolRuntime(), userId, tc.name, args);
+    if (server) p.onServer?.(server);
     const offer = grantOfferFor({ policy, sessionId: req.sessionId, userId, role: deps.currentUserContext?.role, toolName: tc.name, args, server });
     if (offer && await isGranted(offer)) {
         logger.info(`[chat:${chatId}] 이 대화에서 계속 허용한 서버라 묻지 않는다: ${server?.toolName}`);
@@ -244,8 +247,7 @@ async function gateChatToolCall(p: {
 
 /** 별칭으로 부른 호출을 실제로 실행될 이름으로 바꾼다 — 승인 판정·대화 기록·실행이 같은 이름을 보게 대화에 싣기 전에 부른다. */
 export function resolveToolCallNames(deps: ExternalProviderDeps, toolCalls: ExternalToolCall[]): Promise<void> {
-    return canonicalizeToolNames(getToolRuntime(), String(deps.currentUserContext?.userId ?? 'guest'), toolCalls,
-        { startServers: deps.currentUserContext?.egressInternalOnly !== true });
+    return canonicalizeToolNames(getToolRuntime(), deps.currentUserContext ?? { userId: 'guest' }, toolCalls);
 }
 
 /**
@@ -316,9 +318,10 @@ export async function runToolCallBatch(params: {
     // 승인 없이 나갔거나 사용자가 승인한 검색만 오염 뒤 근거(judge.resultBasis). 규칙에 걸린 채 나간 검색어는 외부 내용이 결과를 가리키게 할 수 있다.
     const approvedByUser = new Set<ExternalToolCall>();
     const allowedServers = new Map<ExternalToolCall, AllowedServer>();
+    const judgedServers = new Map<ExternalToolCall, ToolCallServer>();
     const runTool = async (tc: ExternalToolCall): Promise<string> => {
         const sources: SearchSourceRef[][] = [];
-        const text = await executeExternalTool(deps, tc.name, tc.args as Record<string, unknown>, sources, req.abortSignal, state.answers, allowedServers.get(tc), ctx.agentId);
+        const text = await executeExternalTool(deps, tc.name, tc.args as Record<string, unknown>, sources, req.abortSignal, state.answers, allowedServers.get(tc), ctx.agentId, judgedServers.get(tc));
         state.toolSources.push(...sources);
         const basis = judge.resultBasis(tc, approvedByUser.has(tc));
         if (basis === 'pre') noteSearchResultUrls(state, sources.flat());
@@ -363,6 +366,7 @@ export async function runToolCallBatch(params: {
                 langCode: ctx.resolvedLanguage || req.userLanguagePreference, state, queryRule: judge.queryRule(tc),
                 onApproved: () => { approvedByUser.add(tc); },
                 onServerAllowed: (server) => { allowedServers.set(tc, server); },
+                onServer: (server) => { judgedServers.set(tc, server); },
             });
         const denied = tc.name === ASK_USER_TOOL_NAME ? ASK_USER_NOT_A_QUESTION : denial?.text ?? null;
         if (denied === null && skipIfAborted(tc)) continue; // 승인 대기 중 중단 — 승인이 났어도 실행하지 않는다(거절이면 그 문구를 그대로 쓴다)

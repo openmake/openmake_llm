@@ -141,7 +141,7 @@ describe('경로 인자 — 갈 곳', () => {
             const context = { ...USER, ...setUp() };
             for (const run of [
                 () => mockClient.executeToolWithContext('repo::read', { path: 'a.txt' }, context as never),
-                () => mockClient.getToolRouter().runsOutsideHost('repo::read', { path: 'a.txt' }, context as never).then((outside) => ({ isError: !outside })),
+                () => mockClient.getToolRouter().destinationOf('repo::read', { path: 'a.txt' }, context as never).then((dest) => ({ isError: dest === undefined })),
             ]) expect((await run()).isError).toBe(true);
             expect(ensureUserServers).not.toHaveBeenCalled();
         } finally {
@@ -265,7 +265,7 @@ describe('경로 인자 — 갈 곳', () => {
 
     it('이미 중단된 호출은 서버를 띄우지 않는다', async () => {
         const signal = AbortSignal.abort();
-        expect(await mockClient.getToolRouter().runsOutsideHost('repo::read', {}, USER as never, { signal })).toBe(false);
+        expect(await mockClient.getToolRouter().destinationOf('repo::read', {}, USER as never, signal)).toBeUndefined();
         expect(ensureUserServers).not.toHaveBeenCalled();
     });
 
@@ -277,9 +277,10 @@ describe('경로 인자 — 갈 곳', () => {
         try {
             const router = mockClient.getToolRouter();
             await new MCPServerRegistry(router).connectServer('srv-r', { id: 'srv-r', name: 'repo', transport_type: 'stdio', command: 'node' } as never);
-            expect(await router.runsOutsideHost('repo::read', {})).toBe(true);
+            const dest = (await router.destinationOf('repo::read', {}))!;
+            expect([dest.serverId, dest.outsideHost()]).toEqual(['srv-r', true]);
             outside.mockReturnValue(false);
-            expect(await router.runsOutsideHost('repo::read', {})).toBe(false);
+            expect(dest.outsideHost()).toBe(false);
         } finally {
             connect.mockRestore(); tools.mockRestore(); outside.mockRestore();
         }

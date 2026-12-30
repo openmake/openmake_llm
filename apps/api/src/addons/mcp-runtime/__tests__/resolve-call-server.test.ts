@@ -48,7 +48,9 @@ describe('resolveCallServer', () => {
         addShared('srv-g', 'everything', ['echo']);
         const expected = { serverId: 'mcp-a1', serverName: 'gws-calendar', toolName: 'gws-calendar::create_event' };
         expect(await resolve('gws-calendar::create_event')).toEqual(expected);
-        expect(await resolve('mcp__calendar__create_event')).toEqual(expected);
+        // 별칭은 도구 루프가 이름부터 푼다(resolveCallName) — 서버를 찾는 자리는 푼 이름만 받는다
+        expect(await resolve(await mcpToolRuntime.resolveCallName!('3', 'mcp__calendar__create_event'))).toEqual(expected);
+        expect(await resolve('mcp__calendar__create_event')).toBeNull();
         expect(await resolve('mcp_call', { server: 'GWS-Calendar', tool: 'create_event' })).toEqual(expected);
         expect(await resolve('mcp_call', { server: 'everything', tool: 'echo' })).toMatchObject({ serverId: 'srv-g' });
 

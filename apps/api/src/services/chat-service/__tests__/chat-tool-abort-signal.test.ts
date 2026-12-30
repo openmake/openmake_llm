@@ -45,6 +45,12 @@ describe('executeExternalTool — 중단 신호(#1474)', () => {
         await executeExternalTool({ currentUserContext: userContext } as never, 'x::y', {});
         expect(executeTool.mock.calls[0]).toEqual(['x::y', {}, userContext, { nameResolved: true }]);
     });
+
+    it('승인을 판정한 서버가 있으면 그 서버와 이름을 대상으로 넘긴다', async () => {
+        const server = { serverId: 'srv-1', serverName: 'x', toolName: 'x::y' };
+        await executeExternalTool({ currentUserContext: userContext } as never, 'x::y', {}, undefined, undefined, undefined, undefined, undefined, server);
+        expect(executeTool.mock.calls[0][3]).toEqual({ nameResolved: true, target: { serverId: 'srv-1', toolName: 'x::y' } });
+    });
 });
 
 describe('runToolCallBatch — 요청 신호가 배치의 모든 도구 호출에 닿는다(#1474)', () => {
