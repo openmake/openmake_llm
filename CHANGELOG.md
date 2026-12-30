@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.235.0](https://github.com/openmake/openmake_llm/compare/v1.234.0...v1.235.0) (2026-12-30)
+
+
+### ✨ 기능
+
+* **llm:** prioritize interactive requests and bound background concurrency on shared local engines ([2538dfa](https://github.com/openmake/openmake_llm/commit/2538dfabb6ce72577e5a61ecd97a18638d1621f7))
+* **llm:** 로컬 대화 우선 대기열과 백그라운드 동시성 제어 ([eab4f9c](https://github.com/openmake/openmake_llm/commit/eab4f9cbfa51e567d112e42738fc1aafcdfbe88e))
+
 ## [1.234.0](https://github.com/openmake/openmake_llm/compare/v1.233.1...v1.234.0) (2026-12-29)
 
 
