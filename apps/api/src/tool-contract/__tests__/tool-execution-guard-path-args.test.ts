@@ -66,6 +66,30 @@ describe('executeToolSecurely — 경로 인자', () => {
         expect(exec).not.toHaveBeenCalled();
     });
 
+    it.each<[string, Record<string, unknown>, string]>([
+        ['최상위', { path: 'a.txt', command: 'a && b' }, 'command'],
+        ['중첩', { path: 'a.txt', opts: { command: 'a && b' } }, 'opts.command'],
+        ['경로 이름 아래의 객체', { path: { command: 'a && b' }, file: 'a.txt' }, 'path.command'],
+    ])('경로가 아닌 인자로 막힐 호출이면 도는 곳을 묻지 않는다 — %s', async (_label, args, key) => {
+        const ask = jest.fn(async () => true);
+        const r = await executeToolSecurely(exec, 'repo::read', args, ctx, { deepArgScan: true, pathArgsAsIs: ask });
+        expect(textOf(r)).toContain(`차단된 도구 인자: ${key}`);
+        expect(ask).not.toHaveBeenCalled();
+        expect(exec).not.toHaveBeenCalled();
+    });
+
+    it('경로 값은 실제로 넘길 값으로 검사한다', async () => {
+        // 사용자 폴더 기준으로 풀면 민감 파일이 아닌 값 — 바꿔서 넘기면 통과, 그대로 넘기면 막는다
+        const args = { path: '.ssh/../a.txt' };
+        resolve.mockImplementation(() => '/sandbox/a.txt');
+        await executeToolSecurely(exec, 'repo::read', args, ctx);
+        expect(exec.mock.calls).toEqual([['repo::read', { path: '/sandbox/a.txt' }, ctx]]);
+        exec.mockClear();
+        const r = await executeToolSecurely(exec, 'repo::read', args, ctx, { pathArgsAsIs: async () => true });
+        expect(textOf(r)).toContain('[sensitive-path]');
+        expect(exec).not.toHaveBeenCalled();
+    });
+
     it('경로 인자가 없으면 묻지 않는다', async () => {
         const ask = jest.fn(async () => true);
         await executeToolSecurely(exec, 'repo::read', { query: 'x', path: 3 }, ctx, { pathArgsAsIs: ask });

@@ -336,7 +336,7 @@ export function isAllowlistedHost(hostname: string, address: string, port?: stri
  * 허용목록이 연 주소가 있고 나머지가 **모두** 차단 대역이면 거절하지 않고 연 주소로만 고정한다(H-6) — `localhost` 는
  * `127.0.0.1` 과 `::1` 을 함께 내는데 허용목록의 IPv4·CIDR 항목은 `::1` 에 걸리지 않는다. 열지 않은 주소로는 연결하지 않는다.
  */
-async function resolveAllowedAddress(url: URL, rawUrl: string, resolver: DnsResolver): Promise<string> {
+async function resolveAllowedAddress(url: URL, rawUrl: string, resolver: DnsResolver): Promise<{ address: string; addresses: string[] }> {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
         const message = `${SSRF_BLOCKED_PREFIX}: scheme not allowed: ${url.protocol}`;
         logger.warn(message, { rawUrl: redactUrlForLog(rawUrl) });
@@ -361,7 +361,7 @@ async function resolveAllowedAddress(url: URL, rawUrl: string, resolver: DnsReso
     if (isBlockedIP(address)) {
         logger.info('SSRF allowlist bypass: host explicitly allowed', { rawUrl: redactUrlForLog(rawUrl), hostname: url.hostname, address });
     }
-    return address;
+    return { address, addresses };
 }
 
 export async function validateOutboundUrl(rawUrl: string, resolver: DnsResolver = lookupAllAddresses): Promise<URL> {
@@ -370,14 +370,15 @@ export async function validateOutboundUrl(rawUrl: string, resolver: DnsResolver 
 
 /**
  * validateOutboundUrl 과 같은 검사를 하고 검사에 쓴 주소를 함께 돌려준다 — 호출자가 그 주소로 연결을
- * 고정할 수 있게 한다(예: 스크래퍼 브라우저의 대상 호스트 고정).
+ * 고정할 수 있게 한다(예: 스크래퍼 브라우저의 대상 호스트 고정). `addresses` 는 이름이 풀린 주소 전부다 —
+ * 요청마다 다시 푸는 연결(safeFetch)은 그중 다른 것을 고를 수 있어, 어디로 갈지 미리 볼 때는 이것을 본다.
  */
 export async function resolveOutboundUrl(
     rawUrl: string,
     resolver: DnsResolver = lookupAllAddresses,
-): Promise<{ url: URL; address: string }> {
+): Promise<{ url: URL; address: string; addresses: string[] }> {
     const url = new URL(rawUrl);
-    return { url, address: await resolveAllowedAddress(url, rawUrl, resolver) };
+    return { url, ...(await resolveAllowedAddress(url, rawUrl, resolver)) };
 }
 
 /**
@@ -435,7 +436,7 @@ export async function safeFetch(
 
     for (let redirectCount = 0; redirectCount < SSRF_LIMITS.MAX_REDIRECTS; redirectCount += 1) {
         const url = new URL(currentUrl);
-        const address = await resolveAllowedAddress(url, currentUrl, resolver);
+        const { address } = await resolveAllowedAddress(url, currentUrl, resolver);
 
         // DNS Rebinding 방어: undici Agent의 connect.lookup으로 resolved IP를 고정.
         // URL hostname이 보존되므로 HTTPS SNI/인증서 검증이 정상 동작.

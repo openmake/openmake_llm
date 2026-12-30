@@ -29,12 +29,14 @@ function ownAddresses(): BlockList {
 
 /**
  * 이 URL 의 서버가 다른 장비에서 도는가. 풀지 못하면 false.
+ * 연결은 요청마다 이름을 다시 풀어 주소를 고르므로, 이름이 풀린 주소가 **모두** 다른 장비일 때만 참이다.
  * @param resolveUrl 연결과 같은 규칙으로 주소를 푸는 함수(Base ssrf-guard 의 resolveOutboundUrl)
  */
-export async function runsOnAnotherHost(rawUrl: string, resolveUrl: (rawUrl: string) => Promise<{ address: string }>): Promise<boolean> {
+export async function runsOnAnotherHost(rawUrl: string, resolveUrl: (rawUrl: string) => Promise<{ addresses: readonly string[] }>): Promise<boolean> {
     try {
-        const { address } = await resolveUrl(rawUrl);
-        return isIP(address) !== 0 && !ownAddresses().check(address, family(address));
+        const { addresses } = await resolveUrl(rawUrl);
+        const own = ownAddresses();
+        return addresses.length > 0 && addresses.every((address) => isIP(address) !== 0 && !own.check(address, family(address)));
     } catch {
         return false;
     }

@@ -38,6 +38,17 @@ describe('runsOnAnotherHost', () => {
         expect(await runsOnAnotherHost('http://mcp.internal:9000/mcp', at(address))).toBe(false);
     });
 
+    it.each<[string, string[], boolean]>([
+        ['모두 다른 장비', ['93.184.216.34', '10.0.0.9'], true],
+        ['뒤에 이 장비의 loopback', ['93.184.216.34', '::1'], false],
+        ['앞에 이 장비의 loopback', ['127.0.0.1', '93.184.216.34'], false],
+        ['뒤에 이 장비의 네트워크 주소', ['10.0.0.9', '10.0.0.5'], false],
+    ])('여러 주소로 풀리는 이름은 모두 다른 장비일 때만 다른 장비다 — %s', async (_label, addresses, expected) => {
+        process.env.SSRF_ALLOWED_HOSTS = 'mcp.internal';
+        const dns = async () => addresses.map((address) => ({ address }));
+        expect(await runsOnAnotherHost('http://mcp.internal:9000/mcp', dns)).toBe(expected);
+    });
+
     it('주소를 풀지 못하거나 잘못된 URL 이면 아니다', async () => {
         expect(await runsOnAnotherHost('https://mcp.example.com/mcp', async () => { throw new Error('ENOTFOUND'); })).toBe(false);
         expect(await runsOnAnotherHost('https://mcp.example.com/mcp', async () => [])).toBe(false);

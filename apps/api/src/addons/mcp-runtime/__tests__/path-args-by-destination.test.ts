@@ -122,6 +122,13 @@ describe('경로 인자 — 갈 곳', () => {
         expect(ensureUserServers).toHaveBeenCalledTimes(1);
     });
 
+    it('다른 인자로 막힐 호출은 쉬던 서버를 띄우지 않는다', async () => {
+        const r = await direct('repo', { path: 'a.txt', command: 'a && b' });
+        expect(r.isError).toBe(true);
+        expect(textOf(r)).toContain('[shell]');
+        expect(ensureUserServers).not.toHaveBeenCalled();
+    });
+
     it('정한 뒤 갈 곳이 서버에서 바로 도는 서버로 바뀌면 부르지 않는다', async () => {
         const answers = [true, false];
         addMine('repo', { outside: () => answers.shift() ?? false });

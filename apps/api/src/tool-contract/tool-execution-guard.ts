@@ -194,16 +194,24 @@ async function keepsPathArgs(args: Record<string, unknown>, ask: (() => Promise<
     }
 }
 
-function sanitizeToolArgs(args: Record<string, unknown>, toolName: string): Record<string, unknown> {
-    const result = { ...args };
-    for (const [key, value] of Object.entries(result)) {
+/** 경로로 다룰 인자(문자열)를 뺀 나머지 — 도는 곳에 따라 값이 바뀌지 않는 인자들 */
+function withoutPathArgs(args: Record<string, unknown>): Record<string, unknown> {
+    return Object.fromEntries(Object.entries(args).filter(([key, value]) => typeof value !== 'string' || !PATH_ARG_KEYS.includes(key)));
+}
+
+/** 위험 인자가 있으면 throw — 최상위 문자열, deep 이면 중첩 값까지 */
+function assertSafeArgs(args: Record<string, unknown>, toolName: string, deep?: boolean): void {
+    for (const [key, value] of Object.entries(args)) {
         if (typeof value !== 'string') continue;
         const violation = detectDangerousArg(key, value);
         if (violation) {
             throw new BlockedArgError(blockedArgHead(key, toolName, violation), key, violation);
         }
     }
-    return result;
+    const nested = deep ? detectDangerousArgsDeep(args) : null;
+    if (nested) {
+        throw new BlockedArgError(blockedArgHead(nested.key, toolName, nested.violation), nested.key, nested.violation);
+    }
 }
 
 /** 인자 차단 감사(S10, fire-and-forget) — 값은 넣지 않는다(키 이름·사유·인자 해시만). */
@@ -219,6 +227,14 @@ function auditBlockedArgs(toolName: string, args: Record<string, unknown>, conte
         resourceId: toolName,
         details: { reason: error.reason, key: error.key, argsHash, role: context.role },
     }).catch(() => undefined);
+}
+
+/** 인자 때문에 실행하지 않는 호출의 마무리 — 로그·감사를 남기고 차단 응답을 만든다. */
+function rejectArgs(toolName: string, args: Record<string, unknown>, context: UserContext, error: unknown, fallback: string): MCPToolResult {
+    const message = error instanceof Error ? error.message : fallback;
+    logger.warn(`⚠️ 도구 인자 차단: ${toolName} (user: ${context.userId}) - ${message}`);
+    auditBlockedArgs(toolName, args, context, error);
+    return blockedResult(error, message);
 }
 
 /** 도구 호출 감사 영속화 (fire-and-forget·비차단). 공개 운영 포렌식용. */
@@ -287,30 +303,21 @@ export async function executeToolSecurely(
     context: UserContext,
     options: { deepArgScan?: boolean; pathArgsAsIs?: () => Promise<boolean> } = {},
 ): Promise<MCPToolResult> {
+    // 경로가 아닌 인자부터 검사한다(SQL·명령어 등) — 결과가 도는 곳과 무관하므로, 막힐 호출이면 갈 서버를 묻지(띄우지) 않고 끝낸다.
+    try {
+        assertSafeArgs(withoutPathArgs(args), toolName, options.deepArgScan);
+    } catch (error) {
+        return rejectArgs(toolName, args, context, error, '도구 인자 검증 실패');
+    }
+
     const asIs = await keepsPathArgs(args, options.pathArgsAsIs);
-    // 파일 경로 인자가 있으면 샌드박스 경로로 변환
+    // 파일 경로 인자가 있으면 샌드박스 경로로 변환한 뒤, 실제로 넘길 값으로 전체를 검사한다
     let sandboxedArgs: Record<string, unknown>;
     try {
         sandboxedArgs = asIs ? { ...args } : applySandboxPaths(args, context.userId);
+        assertSafeArgs(sandboxedArgs, toolName, options.deepArgScan);
     } catch (error) {
-        const message = error instanceof Error ? error.message : '샌드박스 경로 검증 실패';
-        logger.warn(`⚠️ 도구 실행 차단: ${toolName} (user: ${context.userId}) - ${message}`);
-        auditBlockedArgs(toolName, args, context, error);
-        return blockedResult(error, message);
-    }
-
-    // 비경로 인자 보안 검증 (SQL 인젝션, 명령어 인젝션 등)
-    try {
-        sandboxedArgs = sanitizeToolArgs(sandboxedArgs, toolName);
-        const nested = options.deepArgScan ? detectDangerousArgsDeep(sandboxedArgs) : null;
-        if (nested) {
-            throw new BlockedArgError(blockedArgHead(nested.key, toolName, nested.violation), nested.key, nested.violation);
-        }
-    } catch (error) {
-        const message = error instanceof Error ? error.message : '도구 인자 검증 실패';
-        logger.warn(`⚠️ 도구 인자 차단: ${toolName} (user: ${context.userId}) - ${message}`);
-        auditBlockedArgs(toolName, args, context, error);
-        return blockedResult(error, message);
+        return rejectArgs(toolName, args, context, error, '샌드박스 경로 검증 실패');
     }
 
     logger.info(`🔧 도구 실행: ${toolName} (user: ${context.userId})`);
