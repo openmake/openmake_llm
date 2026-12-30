@@ -75,7 +75,7 @@ it('도구가 답변을 내면 모델을 부르지 않고 그것으로 끝난다
     expect(r.content).toBe(ANSWER);
     expect(r.streamed).toBe(ANSWER);
     expect(mockExecuteTool).toHaveBeenCalledTimes(1);
-    expect(mockExecuteTool).toHaveBeenCalledWith(INSTALL_TOOL_NAME, { address: ADDRESS }, r.userContext);
+    expect(mockExecuteTool).toHaveBeenCalledWith(INSTALL_TOOL_NAME, { address: ADDRESS }, r.userContext, { nameResolved: true });
 });
 
 it('도구를 모르는 모델에서도 설치 요청은 처리된다', async () => {

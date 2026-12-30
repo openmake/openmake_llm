@@ -3,7 +3,8 @@
  * @module services/agent-task/task-steps
  */
 import { getUnifiedDatabase } from '../../data/models/unified-database';
-import type { ToolRuntime } from '../../runtime-ports/tool-runtime';
+import type { ToolCallServer, ToolRuntime } from '../../runtime-ports/tool-runtime';
+import { resolvedCallOptions } from '../../tool-contract/canonical-tool-name';
 import type { MCPToolResult, ToolPolicyDenial, UserContext } from '../../tool-contract/types';
 import type { ExtractedArtifact } from '../../llm/artifact-parser';
 import type { ArtifactKind } from '../../data/repositories/artifact-repository';
@@ -120,9 +121,12 @@ export async function runTool(
      * 결과 글로 되짚지 않는다. 돌려주는 글은 표지와 무관하게 종전 그대로다.
      */
     onDenial?: (denial: ToolPolicyDenial) => void,
+    /** 승인을 묻기 전에 정한 이 호출의 서버(callServerOf) — 기다리는 동안 다른 서버로 바뀌었으면 부르지 않는다. */
+    server?: ToolCallServer | null,
 ): Promise<string> {
     try {
-        const r = await mcp.executeTool(name, args, userCtx, signal ? { signal } : undefined);
+        // 이름은 도구 루프가 먼저 풀었다(canonicalizeToolNames) — 승인을 판정한 이름과 서버로만 부른다
+        const r = await mcp.executeTool(name, args, userCtx, resolvedCallOptions(signal, server));
         if (r.answer) onAnswer?.(r.answer);
         if (r.sources?.length) onSources?.(r.sources);
         // 문자열/JSON 양쪽 모두 캡 적용 — 대형 결과가 통째로 대화에 들어가면

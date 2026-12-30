@@ -7,14 +7,21 @@
  */
 const executeTool = jest.fn();
 /** 별칭 해석 — 이 사용자의 서버 srv 만 안다 */
-const resolveCallName = async (_userId: string, name: string) => name.replace(/^mcp__srv__/, 'srv::');
+const resolveCallName = jest.fn(async (_userId: string, name: string, _opts?: { startServers?: boolean }) => name.replace(/^mcp__srv__/, 'srv::'));
+/** 지금 srv 라는 이름의 서버 */
+let srvId = 'srv-1';
+const resolveCallServer = async (_userId: string, toolName: string) => (toolName.startsWith('srv::') ? { serverId: srvId, serverName: 'srv', toolName } : null);
+/** 실행에 넘어간 서버 — 호출 순서대로 */
+const ranOn: unknown[] = [];
 jest.mock('../../../runtime-ports/tool-runtime', () => ({
     ...jest.requireActual('../../../runtime-ports/tool-runtime'),
-    getToolRuntime: () => ({ executeTool, resolveCallName }),
+    getToolRuntime: () => ({ executeTool, resolveCallName, resolveCallServer }),
 }));
 jest.mock('../task-steps', () => ({
-    runTool: async (mcp: { executeTool: (n: string, a: unknown, u: unknown) => Promise<{ content: string }> }, name: string, args: unknown, u: unknown) =>
-        (await mcp.executeTool(name, args, u)).content,
+    runTool: async (mcp: { executeTool: (n: string, a: unknown, u: unknown) => Promise<{ content: string }> }, name: string, args: unknown, u: unknown, ...rest: unknown[]) => {
+        ranOn.push(rest[5]);
+        return (await mcp.executeTool(name, args, u)).content;
+    },
 }));
 jest.mock('../../../security/security-audit', () => ({
     ...jest.requireActual('../../../security/security-audit'),
@@ -34,14 +41,14 @@ type Call = { id: string; name: string; args: Record<string, unknown> };
 
 /** 실행마다 중단 신호를 준다 — 남은 승인 대기가 싱글톤 레지스트리에 남아 다음 테스트로 새지 않게 afterEach 에서 끊는다. */
 const controllers: AbortController[] = [];
-function run(opts: { policy: TaskSandboxApprovalPolicy; skip?: boolean; tools: string[]; calls: Call[] }) {
+function run(opts: { policy: TaskSandboxApprovalPolicy; skip?: boolean; tools: string[]; calls: Call[]; internalOnly?: boolean }) {
     const chat = jest.fn()
         .mockResolvedValueOnce({ content: '', metrics: {}, tool_calls: opts.calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) })
         .mockResolvedValue({ content: '완료', metrics: {} });
     const client = { requestTimeout: 120_000, derive: jest.fn(() => ({ chat })), chat: jest.fn() };
     const ac = new AbortController(); controllers.push(ac);
     const out = runSubagent({ signal: ac.signal,
-        client, personaPrompt: 'persona', subgoal: '하위 목표', tools: opts.tools.map(fn) as never, userCtx: { userId: '3' }, taskId: 'task-1',
+        client, personaPrompt: 'persona', subgoal: '하위 목표', tools: opts.tools.map(fn) as never, userCtx: { userId: '3', ...(opts.internalOnly ? { egressInternalOnly: true } : {}) }, taskId: 'task-1',
         sandboxCfg: { approvalPolicy: opts.policy, approvalTimeoutMs: 60_000, ...(opts.skip ? { skipApprovalGate: true } : {}) },
     } as never);
     const toolMessages = async () => { await out; return (chat.mock.calls[1][0] as Array<{ role: string; content: string; tool_call_id?: string }>).filter((m) => m.role === 'tool'); };
@@ -54,6 +61,9 @@ let request: jest.SpyInstance;
 beforeEach(() => {
     executeTool.mockReset().mockResolvedValue({ content: '도구 결과' });
     audit.mockClear();
+    resolveCallName.mockClear();
+    srvId = 'srv-1';
+    ranOn.length = 0;
     request = jest.spyOn(getApprovalRegistry(), 'request');
 });
 afterEach(() => { request.mockRestore(); for (const ac of controllers.splice(0)) ac.abort(); });
@@ -101,7 +111,24 @@ describe('runSubagent — 별칭 이름(mcp__서버__도구)', () => {
         expect(executeTool).not.toHaveBeenCalled();
         expect(m.content).toContain('srv::create_item');
     });
+
+    it.each([[undefined, true], [true, false]])('내부 전용 문맥(%s)이면 이름을 풀려고 쉬던 서버를 띄우지 않는다', async (internalOnly, startServers) => {
+        await run({ policy: 'none', skip: true, tools: ['web_search'], internalOnly, calls: [{ id: 'c1', name: 'mcp__srv__create_item', args: {} }] }).out;
+        expect(resolveCallName).toHaveBeenCalledWith('3', 'mcp__srv__create_item', { startServers });
+    });
 });
+
+describe('runSubagent — 승인을 판정한 서버', () => {
+    it('묻기 전에 정한 서버를 실행에 넘긴다 — 기다리는 동안 바뀐 서버로 다시 정하지 않는다', async () => {
+        const { out } = run({ policy: 'high-risk', tools: ['srv::create_item'], calls: [{ id: 'c1', name: 'srv::create_item', args: {} }] });
+        const deadline = Date.now() + 2000;
+        let pending = await getApprovalRegistry().list('3');
+        while (pending.length === 0 && Date.now() < deadline) { await new Promise((r) => setTimeout(r, 5)); pending = await getApprovalRegistry().list('3'); }
+        srvId = 'srv-2';
+        await getApprovalRegistry().approve(pending[0].approvalId, '3');
+        await out;
+        expect(ranOn).toEqual([{ serverId: 'srv-1', serverName: 'srv', toolName: 'srv::create_item' }]);
+    });});
 
 describe('runSubagent — 채팅 서브(skipApprovalGate): 실제 인자로 권한 강제, 대기 없음', () => {
     it.each([

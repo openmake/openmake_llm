@@ -246,8 +246,17 @@ export interface UserContext {
     language?: string;
 }
 
-/** opts.signal — 호출자(채팅 요청·작업)의 중단 신호(#1474). 다른 도구를 부르는 내장 도구(mcp_call 등)가 그 호출로 넘긴다. 쓰지 않는 핸들러는 무시해도 된다. */
-export type MCPToolHandler<T extends Record<string, unknown> = Record<string, unknown>> = (args: T, context?: UserContext, opts?: { signal?: AbortSignal }) => Promise<MCPToolResult>;
+/** 승인을 판정할 때 찾은 호출의 대상 — 실행될 이름(별칭·메타 도구를 푼 뒤)과 그 서버. 실행은 이 이름을 다시 풀지 않고, 이 서버가 아니면 부르지 않는다. */
+export interface ToolCallTarget {
+    serverId: string;
+    toolName: string;
+}
+
+/**
+ * opts.signal — 호출자(채팅 요청·작업)의 중단 신호(#1474). 다른 도구를 부르는 내장 도구(mcp_call 등)가 그 호출로 넘긴다. 쓰지 않는 핸들러는 무시해도 된다.
+ * opts.target — 감싼 호출의 대상을 앞에서 이미 정했으면 그것(다른 도구를 부르는 내장 도구만 쓴다).
+ */
+export type MCPToolHandler<T extends Record<string, unknown> = Record<string, unknown>> = (args: T, context?: UserContext, opts?: { signal?: AbortSignal; target?: ToolCallTarget }) => Promise<MCPToolResult>;
 
 /**
  * MCP 도구 정의 (메타데이터 + 핸들러)

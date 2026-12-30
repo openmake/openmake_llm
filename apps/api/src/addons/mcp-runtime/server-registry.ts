@@ -231,6 +231,7 @@ export class MCPServerRegistry {
             tools,
             (name, args, opts) => (opts ? client.callTool(name, args, opts) : client.callTool(name, args)),
             { serverKey: config.alias_server_key, extensionName: config.alias_extension_name },
+            () => client.runsOutsideHost?.() ?? false,
         );
     }
 

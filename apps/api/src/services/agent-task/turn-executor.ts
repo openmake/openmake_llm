@@ -8,7 +8,7 @@
  * @module services/agent-task/turn-executor
  */
 import { getUnifiedDatabase, getPool } from '../../data/models/unified-database';
-import { getToolRuntime, TOOL_USER_INPUT_APPROVAL_NAME, type ToolRuntime, type ToolUserInputContext } from '../../runtime-ports/tool-runtime';
+import { getToolRuntime, TOOL_USER_INPUT_APPROVAL_NAME, type ToolCallServer, type ToolRuntime, type ToolUserInputContext } from '../../runtime-ports/tool-runtime';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { TASK_TERMINATE_SENTINEL } from '../task-sandbox/tools';
 import { requiresApproval, getApprovalRegistry, type ApprovalRejectReason } from '../task-sandbox/approval-gate';
@@ -44,7 +44,7 @@ import { touchProgress } from './progress-tracker';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import type { UserContext } from '../../tool-contract/types';
-import { canonicalizeToolNames } from '../../tool-contract/canonical-tool-name';
+import { callServerOf } from '../../tool-contract/canonical-tool-name';
 import type { ChatMessage, ToolCall } from '../../llm/types';
 
 const logger = createLogger('AgentTaskService');
@@ -113,8 +113,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
         turn, conversation, usedTools, signal, getCurStatus, update, emitStep,
     } = input;
     const db = getUnifiedDatabase();
-    // 아래의 승인 판정·기록·실행이 모두 같은 이름을 보게 별칭부터 실제 이름으로 바꾼다(재개한 호출은 체크포인트의 이름 그대로 온다).
-    await canonicalizeToolNames(mcp, userId, toolCalls.map((tc) => tc.function));
+    // 이름은 응답을 정리할 때 이미 풀었다(turn-response — 재개한 호출은 체크포인트에 남은 그 이름). 여기서 다시 풀지 않는다 — 대화·체크포인트에 남은 이름과 갈린다.
     let { stepNumber, searchCalls, browserCalls, pausedMs, approvalTimeouts } = input;
     // 승인 무응답 카운트 — task 도구(runtime 내부 게이트)·extra 도구(아래 명시 게이트) 공용.
     const onApprovalRejected = (info: { toolName: string; reason: string }): void => {
@@ -190,12 +189,13 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
     // 호스트·외부 도구 호출 — 공통 시간 상한을 걸고, 중단 신호가 오면 호출이 끝나기를 기다리지 않는다(tool-call-cap).
     // onDenial: 정책이 막아 실행하지 않은 호출(도구 결과의 denial — 거절한 자리가 싣는다)을 호출부가 스텝에 남긴다.
     // 시간 상한으로 끝난 호출은 늦게 온 표지를 받지 않는다(결과 글은 시간 초과 안내다).
-    const execTool = (name: string, args: Record<string, unknown>, onDenial?: (d: AgentTaskStepDenial) => void): Promise<string> => {
+    // server: 승인을 묻기 전에 정한 서버 — 기다리는 동안 다른 서버로 바뀌었으면 부르지 않는다.
+    const execTool = (name: string, args: Record<string, unknown>, onDenial?: (d: AgentTaskStepDenial) => void, server?: ToolCallServer | null): Promise<string> => {
         let denial: AgentTaskStepDenial | undefined;
         let timedOut = false;
         return runWithToolCallCap(
             () => runWithToolMediaSink(toolMediaSinkFor(taskRuntime), () => getToolRuntime().runWithUserInputContext(elicitCtx, () => runTool(
-                mcp, name, args, userCtx, taskRuntime?.spillLargeResult, signal, (a) => answers.push(a), undefined, (d) => { denial = policyStepDenial(d); },
+                mcp, name, args, userCtx, taskRuntime?.spillLargeResult, signal, (a) => answers.push(a), undefined, (d) => { denial = policyStepDenial(d); }, server,
             ))),
             {
                 capMs: AGENT_TASK_TURN_LOOP.TOOL_CALL_TIMEOUT_MS, signal, isWaitingForUser: () => waitingForUser > 0,
@@ -208,11 +208,11 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
     };
     // 외부 도구(175) — 영수증을 남기고 멱등 키를 호출 문맥에 실어 실행한다(외부 MCP 클라이언트가 읽어 서버에 보낸다).
     let receiptOpen = false;
-    const execWithReceipt = async (name: string, args: Record<string, unknown>, toolCallId: string | undefined, onDenial?: (d: AgentTaskStepDenial) => void): Promise<string> => {
-        if (!AGENT_TASK_LIMITS.REENTRY_UNKNOWN_OUTCOME_ENABLED || toolCallId === undefined || !needsReceipt(name, args)) return execTool(name, args, onDenial);
+    const execWithReceipt = async (name: string, args: Record<string, unknown>, toolCallId: string | undefined, onDenial?: (d: AgentTaskStepDenial) => void, server?: ToolCallServer | null): Promise<string> => {
+        if (!AGENT_TASK_LIMITS.REENTRY_UNKNOWN_OUTCOME_ENABLED || toolCallId === undefined || !needsReceipt(name, args)) return execTool(name, args, onDenial, server);
         const idempotencyKey = await startReceipt(taskId, toolCallId, name, args);
         receiptOpen = true;
-        return runWithToolCallContext({ idempotencyKey }, () => execTool(name, args, onDenial));
+        return runWithToolCallContext({ idempotencyKey }, () => execTool(name, args, onDenial, server));
     };
     // 읽기 전용 extra 도구(web_search 등) 병렬 선실행. 승인이 필요한 호출은 **자동 승인 작업에서만**
     // 포함한다 — 아니면 승인 창이 동시에 N개 뜬다(HITL fan-in). 결과·스텝 영속은 아래 루프가
@@ -232,7 +232,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             const noteDenial = (d: AgentTaskStepDenial | undefined): void => { if (d && tc.id !== undefined) prefetchDenials.set(tc.id, d); };
             // task 도구가 아닌 호출은 모두 호스트 실행 — 아래 순차 경로와 같이 extra 집합 여부와 무관하게 게이트를 거친다(#1469).
             if (requiresApproval(sandboxCfg.approvalPolicy, name, args)) {
-                // 자동 승인 작업만 여기 온다 — 감사·집계를 위해 같은 레지스트리를 거친다(즉시 approved).
+                // 자동 승인 작업만 여기 온다 — 감사·집계를 위해 같은 레지스트리를 거친다(즉시 approved). 외부 서버 호출은 자동 승인되지 않아(바닥) 정할 서버가 없다.
                 const r = await getApprovalRegistry().request(
                     { taskId, userId, toolName: name, args },
                     { timeoutMs: sandboxCfg.approvalTimeoutMs, signal, policy: sandboxCfg.approvalPolicy },
@@ -371,7 +371,9 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             let decision: 'approved' | 'rejected' = 'approved';
             let rejectReason: ApprovalRejectReason | undefined;
             let rejectText: string | undefined;
+            let server: ToolCallServer | null = null;
             if (requiresApproval(sandboxCfg.approvalPolicy, name, args)) {
+                server = await callServerOf(mcp, userId, name, args);
                 const r = await getApprovalRegistry().request(
                     { taskId, userId, toolName: name, args },
                     { timeoutMs: sandboxCfg.approvalTimeoutMs, signal, onPending: (p) => onApprovalPending(p.toolName, p.args), parkable: true, policy: sandboxCfg.approvalPolicy },
@@ -388,7 +390,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             // 실행 기록(표식·영수증) 저장 실패 — fail-closed 모드에서만 던진다: 실행하지 않고 안내를 결과로 남긴다.
             if (decision !== 'approved') noteDenial(approvalStepDenial(rejectReason)); // 중단(abort)은 거절로 남기지 않는다
             toolResult = decision === 'approved'
-                ? await (async () => { await beforeExecute?.(); return execWithReceipt(name, args, tc.id, noteDenial); })()
+                ? await (async () => { await beforeExecute?.(); return execWithReceipt(name, args, tc.id, noteDenial, server); })()
                     .catch((e: unknown) => (e instanceof AgentTaskRecordError ? `Error: ${e.message}` : Promise.reject(e)))
                 : getApprovalRejectedNotice(name, rejectReason, rejectText);
         }

@@ -1,12 +1,14 @@
 /**
- * 도구 호출 이름의 정본화 — 모델이 부른 별칭(`mcp__<서버>__<도구>` 등)을 실제로 실행될 이름(`<서버>::<도구>`)으로 바꾼다.
+ * 도구 호출 하나의 정본 — 모델이 부른 별칭(`mcp__<서버>__<도구>` 등)을 실제로 실행될 이름(`<서버>::<도구>`)으로 바꾸고, 그 호출이 갈 서버를 정한다.
  *
- * 별칭은 실행 단계에서도 풀리지만 승인 판정·기록은 그보다 먼저 이름을 본다. 판정한 이름과 실행한 이름이 다르면
- * 외부 도구가 승인 없이 나가므로, 도구 루프는 모델 응답을 받은 직후 이 함수를 거치고 그 뒤로는 바뀐 이름만 쓴다.
+ * 한 호출에서 이름은 한 번만 푼다. 도구 루프는 모델 응답을 받은 직후 canonicalizeToolNames 를 거치고, 그 뒤의 승인 판정·기록·인자 검사·
+ * 감사·실행은 모두 바뀐 이름을 쓴다. 승인을 판정하는 자리는 묻기 직전에 callServerOf 로 서버를 정하고, 그 값을 실행까지 넘긴다
+ * (ToolRuntime.executeTool 의 opts.target).
  *
  * @module tool-contract/canonical-tool-name
  */
-import type { ToolRuntime } from '../runtime-ports/tool-runtime';
+import type { ToolCallServer, ToolRuntime } from '../runtime-ports/tool-runtime';
+import type { UserContext } from './types';
 import { createLogger } from '../utils/logger';
 
 const logger = createLogger('CanonicalToolName');
@@ -14,16 +16,38 @@ const logger = createLogger('CanonicalToolName');
 /**
  * 호출들의 이름을 제자리에서 정본으로 바꾼다. 풀 것이 없는 이름(내장 도구·이미 정본·모르는 이름)은 그대로다.
  * 해석에 실패해도 원래 이름으로 진행한다 — 별칭 꼴은 승인 판정이 외부 도구로 본다(config/tool-policy isThirdPartyTool).
+ * 내부 전용 문맥이면 이름을 풀려고 쉬던 서버를 띄우지 않는다(외부 도구를 어차피 실행하지 않는다).
  */
 export async function canonicalizeToolNames(
-    runtime: Pick<ToolRuntime, 'resolveCallName'>, userId: string, calls: ReadonlyArray<{ name: string }>,
+    runtime: Pick<ToolRuntime, 'resolveCallName'>, context: Pick<UserContext, 'userId' | 'egressInternalOnly'>, calls: ReadonlyArray<{ name: string }>,
 ): Promise<void> {
     if (!runtime.resolveCallName) return;
     for (const call of calls) {
         try {
-            call.name = await runtime.resolveCallName(userId, call.name);
+            call.name = await runtime.resolveCallName(String(context.userId), call.name, { startServers: context.egressInternalOnly !== true });
         } catch (e) {
             logger.warn(`도구 이름 정본화 실패 — 원래 이름으로 판정한다 [${call.name}]: ${e instanceof Error ? e.message : String(e)}`);
         }
     }
+}
+
+/** 이 호출(이름은 이미 정본)이 갈 외부 서버 — 외부 서버 호출이 아니거나 하나로 정해지지 않으면 null. */
+export async function callServerOf(
+    runtime: Pick<ToolRuntime, 'resolveCallServer'>, userId: string, toolName: string, args: Record<string, unknown>,
+): Promise<ToolCallServer | null> {
+    try {
+        return (await runtime.resolveCallServer?.(userId, toolName, args)) ?? null;
+    } catch (e) {
+        logger.warn(`도구 호출의 서버를 찾지 못했다: ${toolName} (${e instanceof Error ? e.message : String(e)})`);
+        return null;
+    }
+}
+
+/** 도구 루프가 실행에 넘기는 선택 값 — 이름은 이미 풀었고, 승인을 판정한 서버가 있으면 그 서버로만 간다. */
+export function resolvedCallOptions(signal?: AbortSignal, server?: ToolCallServer | null): NonNullable<Parameters<ToolRuntime['executeTool']>[3]> {
+    return {
+        nameResolved: true,
+        ...(signal ? { signal } : {}),
+        ...(server ? { target: { serverId: server.serverId, toolName: server.toolName } } : {}),
+    };
 }
