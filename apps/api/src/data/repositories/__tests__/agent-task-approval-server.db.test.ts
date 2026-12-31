@@ -93,7 +93,7 @@ describeOrSkip('AgentTaskApprovalRepository — 대상 서버로 이어받기 (�
             await decided(repo, t, 'a', before);
             expect(await parked()).toMatchObject({ has_decision: true });
             await repo.takeoverForCall(t, 'mcp_call', argsHash, now);
-            await repo.insertPending({ approvalId: `${t}-b`, taskId: t, userId, toolName: 'mcp_call', args, argsHash, timeoutMs: 60_000, serverId: now });
+            await repo.insertPending({ approvalId: `${t}-b`, taskId: t, userId, toolName: 'mcp_call', args, argsHash, timeoutMs: 60_000, serverName: 'crm', serverId: now });
             expect(await parked()).toMatchObject({ has_decision: false, has_live_pending: true });
             const fail = () => tasks.failParkedTask(t, { reason: AGENT_TASK_PARKED_REASON, error: 'hitl_park_expired' });
             expect(await fail()).toBe(false);
@@ -124,7 +124,7 @@ describeOrSkip('AgentTaskApprovalRepository — 대상 서버로 이어받기 (�
         await c.query(`INSERT INTO agent_task_events (task_id, from_status, to_status, reason) VALUES ($1, 'running', 'paused', $2)`, [t, AGENT_TASK_PARKED_REASON]);
         const ask = async (key: string, serverId: string | null, hash = argsHash) => {
             const prior = await repo.takeoverForCall(t, 'mcp_call', hash, serverId);
-            if (!prior) await repo.insertPending({ approvalId: `${t}-${key}`, taskId: t, userId, toolName: 'mcp_call', args, argsHash: hash, timeoutMs: 60_000, serverId });
+            if (!prior) await repo.insertPending({ approvalId: `${t}-${key}`, taskId: t, userId, toolName: 'mcp_call', args, argsHash: hash, timeoutMs: 60_000, serverName: 'crm', serverId });
             return prior;
         };
         return {
@@ -235,6 +235,21 @@ describeOrSkip('AgentTaskApprovalRepository — 대상 서버로 이어받기 (�
         }
     });
 
+    it('서버가 없는 요청은 연결이 한 번 끊겨도 다시 넣는다 — 행은 하나다', async () => {
+        await inTx(async (_repo, task, c) => {
+            const t = await task('plain');
+            let calls = 0;
+            const flaky = new AgentTaskApprovalRepository({ query: async (sql: string, params?: unknown[]) => {
+                const r = await c.query(sql, params);
+                if (calls++ === 0) throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+                return r;
+            } } as unknown as Pool);
+            await flaky.insertPending({ approvalId: `${t}-q`, taskId: t, userId, toolName: 'ask_human', args, argsHash, timeoutMs: 60_000 });
+            expect(calls).toBe(2);
+            expect((await c.query('SELECT 1 FROM agent_task_approvals WHERE task_id = $1', [t])).rowCount).toBe(1);
+        });
+    });
+
     it('같은 서버로 물은 것은 닫지 않는다', async () => {
         await inTx(async (repo, task) => {
             const t = await task('same-insert');
@@ -265,7 +280,7 @@ describeOrSkip('AgentTaskApprovalRepository — 대상 서버로 이어받기 (�
             for (let round = 0; round < 5; round++) {
                 await Promise.all([0, 1, 2, 3, 4, 5].map(async (n) => {
                     await repo.takeoverForCall(t, 'mcp_call', argsHash, `mcp-${n}`);
-                    await repo.insertPending({ approvalId: `${t}-${round}-${n}`, taskId: t, userId, toolName: 'mcp_call', args, argsHash, timeoutMs: 60_000, serverId: `mcp-${n}` });
+                    await repo.insertPending({ approvalId: `${t}-${round}-${n}`, taskId: t, userId, toolName: 'mcp_call', args, argsHash, timeoutMs: 60_000, serverName: 'crm', serverId: `mcp-${n}` });
                 }));
                 expect(await repo.listPending(userId)).toHaveLength(1);
             }

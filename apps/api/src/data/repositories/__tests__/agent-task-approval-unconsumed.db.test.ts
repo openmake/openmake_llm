@@ -8,7 +8,6 @@ import { randomUUID } from 'crypto';
 import { Pool, type PoolClient } from 'pg';
 import { AgentTaskApprovalRepository, hashApprovalArgs } from '../agent-task-approval-repository';
 import { AgentTaskRepository } from '../agent-task-repository';
-import { clientAsPool } from '../../../__tests__/helpers/client-as-pool';
 import { ApprovalRegistry } from '../../../services/task-sandbox/approval-gate';
 
 const CONN = process.env.TEST_DATABASE_URL;
@@ -34,7 +33,7 @@ describeOrSkip('AgentTaskApprovalRepository — 미소비 결정 이어받기·�
                 await c.query(`INSERT INTO agent_tasks (id, user_id, goal, status) VALUES ($1, $2, 'unconsumed fixture', 'paused')`, [id, userId]);
                 return id;
             };
-            await fn(new AgentTaskApprovalRepository(clientAsPool(() => c)), c, task);
+            await fn(new AgentTaskApprovalRepository(c as unknown as Pool), c, task);
         } finally {
             await c.query('ROLLBACK').catch(() => undefined);
             c.release();

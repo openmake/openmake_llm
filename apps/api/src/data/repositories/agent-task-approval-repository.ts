@@ -69,25 +69,26 @@ export class AgentTaskApprovalRepository extends BaseRepository {
      * 같은 트랜잭션에서 닫고 그 id 를 돌려준다. 넣지 못하면 닫은 것도 되돌려진다. 호출 단위 잠금이라 두 서버로 동시에 물어도 함께 남지 않는다.
      * 자동으로 다시 돌리지 않는다(연결을 얻는 것만 다시 한다) — 커밋된 뒤 응답만 끊긴 것을 다시 돌리면 그 사이 다른 서버로 물은 행을 닫는다.
      * 커밋을 보낸 뒤의 오류는 ApprovalOutcomeUnknownError 다.
+     * 서버가 없는 요청(질문·내장 도구)은 닫을 것이 없어 한 문장으로 넣고, 다른 질의처럼 다시 시도한다.
      */
     async insertPending(row: {
         approvalId: string; taskId: string; userId: string; toolName: string;
         args: Record<string, unknown>; argsHash: string; timeoutMs: number; riskClass?: string; preview?: string;
         serverId?: string | null; serverName?: string | null;
     }): Promise<string[] | void> {
+        const insert = `INSERT INTO agent_task_approvals (approval_id, task_id, user_id, tool_name, args, args_hash, expires_at, risk_class, preview, server_id, server_name)
+             VALUES ($1, $2, $3, $4, $5, $6, NOW() + make_interval(secs => $7), $8, $9, $10, $11)
+             ON CONFLICT (approval_id) DO NOTHING`;
+        const values = [row.approvalId, row.taskId, row.userId, row.toolName, JSON.stringify(row.args ?? {}), row.argsHash, row.timeoutMs / 1000, row.riskClass ?? null, row.preview ?? null,
+            row.serverId ?? null, row.serverName ?? null];
+        if (!row.serverId && !row.serverName) { await this.query(insert, values); return []; }
         let sent = false;
         try {
             return await withTransaction({ connect: () => withRetry(() => this.pool.connect(), { operation: 'approval connect' }) }, async (tx) => {
                 const call = [row.taskId, row.toolName, row.argsHash];
                 await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`approval-call:${call.join(':')}`]);
                 const closed = await this.closeForOtherServers(tx, call, row.serverId ?? null);
-                await tx.query(
-                    `INSERT INTO agent_task_approvals (approval_id, task_id, user_id, tool_name, args, args_hash, expires_at, risk_class, preview, server_id, server_name)
-                     VALUES ($1, $2, $3, $4, $5, $6, NOW() + make_interval(secs => $7), $8, $9, $10, $11)
-                     ON CONFLICT (approval_id) DO NOTHING`,
-                    [row.approvalId, row.taskId, row.userId, row.toolName, JSON.stringify(row.args ?? {}), row.argsHash, row.timeoutMs / 1000, row.riskClass ?? null, row.preview ?? null,
-                        row.serverId ?? null, row.serverName ?? null],
-                );
+                await tx.query(insert, values);
                 sent = true;
                 return closed;
             });
