@@ -59,11 +59,40 @@ export function handoffToolCallLines(summary: string): string[] {
     return isHandoffSummary(summary) ? sectionItems(summary, HANDOFF_SECTIONS.calls) : [];
 }
 
-/** 최근 max 개만 남기고, 뺀 것이 있으면 맨 앞에 생략 줄을 둔다. */
-function section(title: string, items: string[], max: number): string[] {
-    if (items.length === 0) return [];
-    const kept = items.slice(-max);
-    return [title, ...(kept.length < items.length ? [HANDOFF_OMITTED_LINE] : []), ...kept.map((i) => `${ITEM}${i}`)];
+/** 항목별 마지막 등장 순서를 보존한다. 수행한 호출은 횟수도 증거이므로 중복을 유지한다. */
+function mostRecent(items: string[]): string[] {
+    return [...new Set(items.slice().reverse())].reverse();
+}
+
+/** 최신 항목부터 절마다 한 줄씩 배정한다. 잘린 호출을 수행 증거로 넘기지 않는다. */
+function fitRecord(header: string, groups: Array<[string, string[], number]>): string {
+    const limit = CONTEXT_HANDOFF.SUMMARY_MAX_CHARS;
+    if (header.length >= limit) return header.slice(0, limit);
+    let left = limit - header.length;
+    const sections = groups.map(([title, items, max]) => ({
+        title, items, cap: Math.min(max, items.length), lines: [] as string[],
+    }));
+    for (let round = 0; sections.some(s => round < s.cap); round++) {
+        for (const s of sections) {
+            if (round >= s.cap) continue;
+            const line = ITEM + s.items[s.items.length - 1 - round];
+            const size = line.length + 1 + (round === 0 ? s.title.length + 1 : 0);
+            if (size > left) { s.cap = round; continue; }
+            s.lines.push(line);
+            left -= size;
+        }
+    }
+    const result = [header];
+    for (const { title, items, lines } of sections) {
+        if (!lines.length) continue;
+        result.push(title);
+        if (lines.length < items.length && left > HANDOFF_OMITTED_LINE.length) {
+            result.push(HANDOFF_OMITTED_LINE);
+            left -= HANDOFF_OMITTED_LINE.length + 1;
+        }
+        result.push(...lines.reverse());
+    }
+    return result.join('\n');
 }
 
 /** 도구 결과 메시지 하나의 한 줄 — 접힌 스텁이면 실린 한 줄을, 아니면 인자와 결과에서 새로 만든다. */
@@ -123,7 +152,7 @@ export function buildHandoffSummary(dropped: ChatMessage[], request: string, not
                 if (!TOOL_DIGEST.FILE_TOOLS.includes(tc.function.name) && !TOOL_DIGEST.SHELL_TOOLS.includes(tc.function.name)) continue;
                 for (const key of CONTEXT_HANDOFF.PATH_ARG_KEYS) {
                     const v = (tc.function.arguments ?? {})[key];
-                    if (typeof v === 'string' && v.length > 0 && v !== '.') files.push(v);
+                    if (typeof v === 'string' && v.length > 0 && v !== '.') files.push(v.replace(/[\r\n]+/g, ' '));
                 }
             }
         }
@@ -133,16 +162,17 @@ export function buildHandoffSummary(dropped: ChatMessage[], request: string, not
         calls.push(line);
         if (FAILED.some((f) => line.includes(f))) errors.push(line);
     });
-    const uniqueFiles = files.filter((f, i) => files.lastIndexOf(f) === i);
     const req = request.replace(/\s+/g, ' ').trim().slice(0, CONTEXT_HANDOFF.REQUEST_MAX_CHARS);
-    const record = [
+    const header = [
         getHandoffSummaryHeader(messages),
         ...(tools.size > 0 ? [`${HANDOFF_USED_TOOLS_PREFIX}${[...tools].join(', ')}`] : []),
         ...(req ? [HANDOFF_SECTIONS.request, req] : []),
-        ...section(HANDOFF_SECTIONS.calls, calls, CONTEXT_HANDOFF.MAX_CALLS),
-        ...section(HANDOFF_SECTIONS.files, uniqueFiles, CONTEXT_HANDOFF.MAX_FILES),
-        ...section(HANDOFF_SECTIONS.errors, errors, CONTEXT_HANDOFF.MAX_ERRORS),
-    ].join('\n').slice(0, CONTEXT_HANDOFF.SUMMARY_MAX_CHARS);
+    ].join('\n');
+    const record = fitRecord(header, [
+        [HANDOFF_SECTIONS.calls, calls, CONTEXT_HANDOFF.MAX_CALLS],
+        [HANDOFF_SECTIONS.files, mostRecent(files), CONTEXT_HANDOFF.MAX_FILES],
+        [HANDOFF_SECTIONS.errors, mostRecent(errors), CONTEXT_HANDOFF.MAX_ERRORS],
+    ]);
     return record + handoffNotesText(resolveNotes(carriedNotes(dropped), notes));
 }
 

@@ -76,6 +76,13 @@ function doneCalls(conversation: readonly ChatMessage[]): DoneCall[] {
     return done;
 }
 
+/** 한 호출의 동기 판정 세 가지에만 공유한다. 다음 호출은 새 결과를 포함해 다시 만든다. */
+export function toolLoopHistory(conversation: readonly ChatMessage[]): { done: readonly DoneCall[] } {
+    return { done: doneCalls(conversation) };
+}
+type LoopInput = readonly ChatMessage[] | ReturnType<typeof toolLoopHistory>;
+const historyOf = (input: LoopInput): readonly DoneCall[] => 'done' in input ? input.done : doneCalls(input);
+
 /** 결과 불명 쓰기를 다시 하려 할 때의 처리 — ask: 사용자에게 묻는다, declined: 이미 다시 실행하지 않기로 했으니 묻지 않고 막는다. */
 export type UnknownOutcomeRetry = 'ask' | 'declined';
 
@@ -119,8 +126,8 @@ export function retryAfterUnknownOutcome(conversation: readonly ChatMessage[], n
  * PURE: 대화의 끝에서부터, 지금 하려는 호출(name, args)과 같은 호출이 연속으로 몇 번 있었는지 센다.
  * 다른 호출이 하나라도 끼면 거기서 멈춘다.
  */
-export function priorRepetition(conversation: readonly ChatMessage[], name: string, args: unknown): PriorRepetition {
-    const done = doneCalls(conversation);
+export function priorRepetition(conversation: LoopInput, name: string, args: unknown): PriorRepetition {
+    const done = historyOf(conversation);
     const want = signature(name, args);
     let failures = 0;
     let sameResult = 0;
@@ -189,9 +196,9 @@ function priorCycle(done: readonly DoneCall[], want: string): { period: number; 
  * 아니면 실행한 뒤 noteFor(모델에 보일 결과)가 돌려주는 안내를 붙인다. 읽기 전용이 아니어도 본다 — 결과까지 같은 주기만 세기 때문이다.
  */
 export function cycleVerdict(
-    conversation: readonly ChatMessage[], name: string, args: unknown,
+    conversation: LoopInput, name: string, args: unknown,
 ): { block: boolean; blockedResult: string; noteFor: (result: string) => string } {
-    const cycle = AGENT_TASK_TURN_LOOP.TOOL_LOOP_CYCLE_ENABLED ? priorCycle(doneCalls(conversation), signature(name, args)) : null;
+    const cycle = AGENT_TASK_TURN_LOOP.TOOL_LOOP_CYCLE_ENABLED ? priorCycle(historyOf(conversation), signature(name, args)) : null;
     if (!cycle) return { block: false, blockedResult: '', noteFor: () => '' };
     return {
         block: cycle.laps >= AGENT_TASK_TURN_LOOP.TOOL_LOOP_CYCLE_BLOCK,
@@ -220,9 +227,9 @@ function errorExcerpt(content: string, maxChars: number): string {
  * 아니면 실행한 뒤 noteFor(모델에 보일 결과)가 직전 오류와 같고 누적이 limits.warn 이상이면 안내를 돌려준다.
  */
 export function sameErrorVerdict(
-    conversation: readonly ChatMessage[], name: string, limits: { warn: number; block: number; excerptMaxChars: number },
+    conversation: LoopInput, name: string, limits: { warn: number; block: number; excerptMaxChars: number },
 ): { block: boolean; blockedResult: string; noteFor: (result: string) => string } {
-    const done = doneCalls(conversation);
+    const done = historyOf(conversation);
     let count = 0;
     let lastError: string | undefined;
     let lastBlocked: boolean | undefined; // 이 도구의 직전 결과가 차단이었나(처음 만난 같은 이름 호출로 정한다)

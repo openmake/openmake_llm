@@ -28,7 +28,7 @@ import { isRecordedBrowserCall } from './browser-turn';
 import { proofFields, type ExecutionProof } from './execution-proof';
 import { writeTurnCheckpoint, markToolCallInFlight } from './turn-reentry';
 import { hasSideEffects } from '../../config/tool-policy';
-import { priorRepetition, repetitionVerdict, cycleVerdict, sameErrorVerdict, rereadNote, retryAfterUnknownOutcome } from './tool-loop-guard';
+import { toolLoopHistory, priorRepetition, repetitionVerdict, cycleVerdict, sameErrorVerdict, rereadNote, retryAfterUnknownOutcome } from './tool-loop-guard';
 import { needsReceipt, startReceipt, finishReceipt, receiptStatusOf } from './tool-receipt';
 import { runWithToolCallContext, type BrowserCallContext } from '../../utils/tool-call-context';
 import { runWithToolMediaSink, toolMediaSinkFor } from '../../utils/tool-media-sink';
@@ -293,16 +293,17 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             : deviceRetry === 'ask' ? await resolveUnknownOutcome(name, tc.id!, 'device')
                 : deviceRetry === 'declined' ? getAgentTaskUnknownOutcomeDeclinedNotice(name, 'device') : undefined;
         // 반복 가드 — 같은 호출의 연속 실패·같은 결과 반복을 대화에서 세어 안내하거나 실행하지 않는다(tool-loop-guard).
-        const loop = AGENT_TASK_LIMITS.TOOL_LOOP_GUARD_ENABLED && journaled === undefined && unknownResult === undefined && !original
-            ? repetitionVerdict(priorRepetition(conversation, name, args), { readOnly: !hasSideEffects(name, args), toolName: name }, {
+        const history = AGENT_TASK_LIMITS.TOOL_LOOP_GUARD_ENABLED && journaled === undefined && unknownResult === undefined && !original
+            ? toolLoopHistory(conversation) : undefined;
+        const loop = history ? repetitionVerdict(priorRepetition(history, name, args), { readOnly: !hasSideEffects(name, args), toolName: name }, {
                 warnFailures: AGENT_TASK_LIMITS.TOOL_LOOP_WARN_FAILURES, blockFailures: AGENT_TASK_LIMITS.TOOL_LOOP_BLOCK_FAILURES,
                 warnSameResult: AGENT_TASK_LIMITS.TOOL_LOOP_WARN_SAME_RESULT, blockSameResult: AGENT_TASK_LIMITS.TOOL_LOOP_BLOCK_SAME_RESULT,
             })
             : undefined;
         // 주기 반복(A-B-A-B) — 서로 다른 호출이 같은 결과로 번갈아 되풀이되면 같은 두 단계로 다룬다.
-        const cycle = loop ? cycleVerdict(conversation, name, args) : undefined;
+        const cycle = history ? cycleVerdict(history, name, args) : undefined;
         // 같은 오류 반복 — 같은 도구가 인자만 바꾼 채 같은 오류 문구로 연속 실패하면 같은 두 단계로 다룬다(서명 무관).
-        const sameError = loop ? sameErrorVerdict(conversation, name, {
+        const sameError = history ? sameErrorVerdict(history, name, {
             warn: AGENT_TASK_LIMITS.TOOL_LOOP_WARN_SAME_ERROR, block: AGENT_TASK_LIMITS.TOOL_LOOP_BLOCK_SAME_ERROR,
             excerptMaxChars: AGENT_TASK_LIMITS.TOOL_LOOP_SAME_ERROR_EXCERPT_MAX_CHARS,
         }) : undefined;
