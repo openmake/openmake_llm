@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.236.1](https://github.com/openmake/openmake_llm/compare/v1.236.0...v1.236.1) (2026-12-31)
+
+
+### ♻️ 리팩터링
+
+* **skill-runtime:** `skill-manager.ts` 에서 배정 스킬 조회를 `skill-manifest-prompt.ts` 로 나눈다 ([4b8a5ce](https://github.com/openmake/openmake_llm/commit/4b8a5cec466ea614fcded9f72cac942b91118b76))
+
 ## [1.236.0](https://github.com/openmake/openmake_llm/compare/v1.235.1...v1.236.0) (2026-12-30)
 
 
