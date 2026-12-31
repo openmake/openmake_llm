@@ -68,6 +68,28 @@ model_list:
     model_info:
       mode: embedding
 
+  # 음성 인식 — 앱의 audio.transcribe 배정에서 local-llm:qwen3-asr-0.6b 로 고른다. OpenAI 호환 `/v1/audio/transcriptions` 서버면 된다.
+  # 켜는 법: scripts/env/README.md "음성 모델". 채팅 서버의 키(VLLM_API_KEY)를 다른 기기로 보내지 않게 키를 따로 둔다(합성도 같다).
+  # omk:only-if-env STT_API_BASE
+  - model_name: qwen3-asr-0.6b
+    litellm_params:
+      model: openai/qwen3-asr-0.6b
+      api_base: os.environ/STT_API_BASE            # http://<음성 인식 호스트>:<포트>/v1
+      api_key: os.environ/STT_API_KEY
+      response_format: json                        # LiteLLM 의 기본값 verbose_json 은 이 모델의 서버가 400 으로 거절한다
+    model_info:
+      mode: audio_transcription                    # 앱이 채팅 목록·채팅 ping 에서 빼고 기능별 배정에만 보인다
+
+  # 음성 합성 — audio.speech 배정에서 local-llm:qwen3-tts-0.6b 로 고른다. OpenAI 호환 `/v1/audio/speech` 서버면 된다.
+  # omk:only-if-env TTS_API_BASE
+  - model_name: qwen3-tts-0.6b
+    litellm_params:
+      model: openai/qwen3-tts
+      api_base: os.environ/TTS_API_BASE            # http://<음성 합성 호스트>:<포트>/v1
+      api_key: os.environ/TTS_API_KEY
+    model_info:
+      mode: audio_speech
+
   # 음악 생성 (ACE-Step 1.5, DGX :8005) — **카탈로그 발견용 항목**.
   # 실제 호출은 general_settings.pass_through_endpoints 로 간다(응답이 OpenAI 스펙과 달라
   # 이 라우트로 부르면 역직렬화 500). 여기 두는 이유는 /model/info 에 떠야 앱이 로컬 카탈로그에

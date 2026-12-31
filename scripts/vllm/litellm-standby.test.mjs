@@ -59,6 +59,7 @@ before(async () => {
     env: {
       PATH: process.env.PATH, HOME: process.env.HOME, PYTHONDONTWRITEBYTECODE: '1', DEFAULT_MAX_RETRIES: '0', LITELLM_MASTER_KEY: KEY, DUMMY_UPSTREAM_KEY: 'x',
       QWEN_VLLM_API_BASE: closed, ACESTEP_API_BASE: closed, ACESTEP_CHAT_URL: closed, VLLM_API_KEY: 'main-key',
+      STT_API_BASE: closed, STT_API_KEY: 'x', TTS_API_BASE: closed, TTS_API_KEY: 'x',
       BGE_VLLM_API_BASE: main.url, BGE_STANDBY_API_BASE: standby.url, BGE_STANDBY_API_KEY: 'standby-key',
     },
   });

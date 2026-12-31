@@ -66,6 +66,20 @@ test('bge-m3 는 임베딩 모델로 표시된 주·예비 배포 둘이고, 주
   });
 });
 
+test('음성 인식·합성은 mode 로 분류되고, 주소와 키를 저마다 env 로 받는다', () => {
+  const only = (name) => { const found = models().filter((m) => m.model_name === name); assert.equal(found.length, 1, name); return found[0]; };
+  // mode: 앱이 채팅 목록·채팅 ping 에서 빼고 기능별 배정에만 보이는 근거. 키: 채팅 서버의 키(VLLM_API_KEY)를 음성 서버로 보내지 않는다
+  assert.deepEqual(only('qwen3-asr-0.6b'), {
+    model_name: 'qwen3-asr-0.6b', model_info: { mode: 'audio_transcription' },
+    // LiteLLM 의 기본값 verbose_json 을 이 모델의 서버가 400 으로 거절한다
+    litellm_params: { model: 'openai/qwen3-asr-0.6b', api_base: 'os.environ/STT_API_BASE', api_key: 'os.environ/STT_API_KEY', response_format: 'json' },
+  });
+  assert.deepEqual(only('qwen3-tts-0.6b'), {
+    model_name: 'qwen3-tts-0.6b', model_info: { mode: 'audio_speech' },
+    litellm_params: { model: 'openai/qwen3-tts', api_base: 'os.environ/TTS_API_BASE', api_key: 'os.environ/TTS_API_KEY' },
+  });
+});
+
 test('검사 규칙은 위반을 실제로 잡는다', () => {
   assert.ok(ENV_REF.test('os.environ/VLLM_API_KEY'));
   assert.ok(!ENV_REF.test('sk-live-123'));
