@@ -8,7 +8,7 @@ import type { ApprovalRejectReason } from '../services/task-sandbox/approval-gat
 import type { TaintedQueryRule } from '../services/chat-service/chat-taint-rules';
 import { resolvePromptLocale } from '../chat/language-policy';
 
-type DeniedKind = 'user' | 'timeout' | 'policy_floor' | 'abort' | 'no_channel';
+type DeniedKind = 'user' | 'timeout' | 'policy_floor' | 'abort' | 'no_channel' | 'server_unread';
 
 const DENIED_TEXTS: Record<'ko' | 'en', Record<DeniedKind, string>> = {
     ko: {
@@ -16,6 +16,7 @@ const DENIED_TEXTS: Record<'ko' | 'en', Record<DeniedKind, string>> = {
         timeout: 'Error: 도구 {tool} 의 승인 대기 시간이 지나 실행하지 않았습니다(무응답). 이 도구 없이 답할 수 있는 범위에서 답하고, 필요하면 사용자에게 다시 요청해 달라고 안내하세요.',
         policy_floor: "Error: 도구 {tool} 은(는) 승인 정책 'none'(무승인)에서는 쓸 수 없습니다 — 사람의 승인이 필요한 호출입니다. 이 도구 없이 답할 수 있는 범위에서 답하세요.",
         abort: 'Error: 실행이 중단되어 도구 {tool} 을(를) 호출하지 않았습니다. 사용자가 거절한 것은 아닙니다.',
+        server_unread: 'Error: 서버 목록을 읽지 못해 도구 {tool} 이(가) 어느 서버로 가는지 정할 수 없어 실행하지 않았습니다. 일시적인 오류이고 사용자가 거절한 것이 아닙니다. 같은 인자로 다시 호출하세요.',
         no_channel: 'Error: 이 클라이언트에서는 도구 실행 승인을 받을 수 없어 도구 {tool} 을(를) 실행하지 않았습니다. 같은 호출을 되풀이하지 말고, 이 도구 없이 답할 수 있는 범위에서 답하세요. 이 도구가 꼭 필요하면 웹 채팅에서 다시 시도하라고 사용자에게 안내하세요.',
     },
     en: {
@@ -23,6 +24,7 @@ const DENIED_TEXTS: Record<'ko' | 'en', Record<DeniedKind, string>> = {
         timeout: 'Error: The approval for the tool {tool} timed out (no response), so it was not run. Answer as far as you can without it, and if needed tell the user they can ask again.',
         policy_floor: "Error: The tool {tool} cannot be used under the 'none' (no-approval) policy — it is a call that needs human approval. Answer as far as you can without it.",
         abort: 'Error: The run was stopped, so the tool {tool} was not called. The user did not reject it.',
+        server_unread: 'Error: The server list could not be read, so it is unknown which server the tool {tool} would go to, and it was not run. This is a temporary error, not a rejection by the user. Call it again with the same arguments.',
         no_channel: 'Error: This client cannot receive tool approvals, so the tool {tool} was not run. Do not repeat the call; answer as far as you can without it. If the tool is really needed, tell the user to try again in the web chat.',
     },
 };
@@ -61,6 +63,6 @@ export function getChatApprovalDeniedResult(toolName: string, reason: ApprovalRe
     const texts = DENIED_TEXTS[locale];
     const kind: DeniedKind = reason === 'timeout' || reason === 'parked' ? 'timeout'
         : reason === 'unattended' ? 'no_channel'
-        : reason === 'policy_floor' || reason === 'abort' ? reason : 'user';
+        : reason === 'policy_floor' || reason === 'abort' || reason === 'server_unread' ? reason : 'user';
     return texts[kind].replace('{tool}', toolName);
 }

@@ -249,6 +249,16 @@ describe('executeTurnToolCalls — 이름과 서버', () => {
         expect(runTool).not.toHaveBeenCalled();
     });
 
+    it('어느 서버로 갈지 읽지 못하면 묻지도 실행하지도 않는다 — 거절이 아니라 다시 부르라는 오류로 답한다', async () => {
+        const request = jest.spyOn(registry, 'request');
+        request.mockClear();
+        const { args, conversation } = await legacyInput('high-risk', [{ id: 'c1', name: 'srv::create_item' }], { mcp: { resolveCallServer: async () => { throw new Error('db down'); } } });
+        await executeTurnToolCalls(args);
+        expect(request).not.toHaveBeenCalled();
+        expect(runTool).not.toHaveBeenCalled();
+        expect(toolResults(conversation)[0]).toMatch(/^Error: 서버 목록을 읽지 못해 .*srv::create_item.*사용자가 거절한 것이 아닙니다/);
+    });
+
     it('승인을 묻기 전에 정한 서버를 실행에 넘긴다 — 기다리는 동안 바뀐 서버로 다시 정하지 않는다', async () => {
         let serverId = 'srv-1';
         const resolveCallServer = jest.fn(async (_u: string, toolName: string) => ({ serverId, serverName: 'srv', toolName }));

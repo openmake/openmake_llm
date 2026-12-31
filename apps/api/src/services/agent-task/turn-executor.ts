@@ -11,7 +11,7 @@ import { getUnifiedDatabase, getPool } from '../../data/models/unified-database'
 import { getToolRuntime, TOOL_USER_INPUT_APPROVAL_NAME, type ToolRuntime, type ToolUserInputContext } from '../../runtime-ports/tool-runtime';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { TASK_TERMINATE_SENTINEL } from '../task-sandbox/tools';
-import { requiresApproval, getApprovalRegistry, type ApprovalRejectReason } from '../task-sandbox/approval-gate';
+import { requiresApproval, getApprovalRegistry, type ApprovalRejectReason, type ApprovalResult } from '../task-sandbox/approval-gate';
 import { approvalStepDenial, policyStepDenial, type AgentTaskStepDenial } from './step-denial';
 import { currentPlanStepIndex } from '../task-sandbox/planning';
 import { runTool, isSearchTool } from './task-steps';
@@ -44,7 +44,7 @@ import { touchProgress } from './progress-tracker';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import type { UserContext } from '../../tool-contract/types';
-import { approvalServerOf, approvedDestinationOf, callServerOf, type ApprovedDestination } from '../../tool-contract/canonical-tool-name';
+import { approvalServerOf, approvedDestinationOf, callServerOf, SERVER_UNREAD, type ApprovedDestination } from '../../tool-contract/canonical-tool-name';
 import type { ChatMessage, ToolCall } from '../../llm/types';
 
 const logger = createLogger('AgentTaskService');
@@ -374,8 +374,8 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             let destination: ApprovedDestination | null = null;
             if (requiresApproval(sandboxCfg.approvalPolicy, name, args)) {
                 const server = await callServerOf(mcp, userId, name, args);
-                destination = approvedDestinationOf(mcp, name, args, server);
-                const r = await getApprovalRegistry().request(
+                if (server !== SERVER_UNREAD) destination = approvedDestinationOf(mcp, name, args, server);
+                const r: ApprovalResult = server === SERVER_UNREAD ? { decision: 'rejected', reason: server, waitedMs: 0 } : await getApprovalRegistry().request(
                     { taskId, userId, toolName: name, args, server: approvalServerOf(mcp, name, args, server) },
                     { timeoutMs: sandboxCfg.approvalTimeoutMs, signal, onPending: (p) => onApprovalPending(p.toolName, p.args), parkable: true, policy: sandboxCfg.approvalPolicy },
                 );

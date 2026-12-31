@@ -150,12 +150,13 @@ const mcpCallTool: MCPToolDefinition = {
 
         const { getUnifiedMCPClient } = await import('./unified-client');
         const router = getUnifiedMCPClient().getToolRouter();
-        // 승인 때 서버를 정했으면 그 이름만 본다. 정하지 못한 호출은 풀에 없는 내 서버까지 판정과 같은 규칙으로 찾는다 — 띄우고 확인하는 것은 실행이 맡는다(ToolRouter.execute).
+        // 승인 때 서버를 정했으면 그 이름만 본다. 승인을 거친 호출은 풀에 없는 내 서버까지 판정과 같은 규칙으로 찾는다 — 띄우고 확인하는 것은 실행이 맡는다(ToolRouter.execute).
         const judged = opts?.target?.toolName;
         const bind = !!opts?.bindServer && !opts.target;
-        const g = bind
-            ? await (await import('./own-server')).findStoredCallServer(router, userId, server)
-            : findCallServer(router, userId, (judged && serverOfToolName(judged)) || server);
+        const named = (judged && serverOfToolName(judged)) || server;
+        const g = opts?.target || bind
+            ? await (await import('./own-server')).findStoredCallServer(router, userId, named)
+            : findCallServer(router, userId, named);
         if (!g) return text(`서버 '${server}' 를 찾을 수 없습니다.`);
         if ('ambiguous' in g) return { ...text(ambiguousServerMessage(server, g.ambiguous)), isError: true };
 
@@ -172,7 +173,7 @@ const mcpCallTool: MCPToolDefinition = {
         const { executeToolSecurely, serverToolNotFoundMessage } = await import('../../runtime-ports/tool-runtime');
         // 별칭으로 이어지면 이어진 이름으로 검사·감사하고 그 이름을 부른다(직접 호출과 같다). 승인을 판정할 때 이미 정했으면 그 이름만 쓴다.
         const find = async (): Promise<string | undefined> => {
-            if (judged !== undefined) return (await router.knownToolNames(userId)).includes(judged) ? judged : undefined;
+            if (judged !== undefined) return resting || (await router.knownToolNames(userId)).includes(judged) ? judged : undefined;
             // 승인을 거친 호출은 댄 서버의 도구만 본다 — 같은 이름의 전역 서버나 별칭으로 이어지는 다른 서버(내 것이든 전역이든)로 넘어가지 않는다.
             if (bind && globalGroup) return globalGroup.tools.some(t => t.tool === tool) ? namespaced : undefined;
             if (bind) return resting || (await userServerToolNames(userId, g.displayName)).includes(tool) ? namespaced : undefined;

@@ -134,7 +134,7 @@ export interface ToolRuntime {
     /**
      * 이 호출이 실제로 갈 외부 서버 — 실행 경로와 같은 순서(메타 도구의 서버 인자·사용자 서버 우선)로 찾는다. 승인을 판정하는 자리가 쓰고
      * (채팅 승인의 "이 대화에서 이 서버 계속 허용" 은 이 서버로 묶인다), 답을 executeTool 의 target 으로 넘긴다. 외부 서버 호출이 아니거나
-     * 어느 서버인지 하나로 정해지지 않으면 null(호출부는 묻는다). name 은 resolveCallName 이 답한 이름이다 — 여기서 다시 풀지 않고,
+     * 어느 서버인지 하나로 정해지지 않으면 null(호출부는 묻는다), 저장된 목록을 읽지 못하면 던진다(호출부는 묻지도 실행하지도 않는다). name 은 resolveCallName 이 답한 이름이다 — 여기서 다시 풀지 않고,
      * 서버를 띄우지도 않는다. 선택 — 외부 서버가 없는 런타임에는 없다.
      */
     resolveCallServer?(userId: string, name: string, args: Record<string, unknown>): Promise<ToolCallServer | null>;

@@ -1,7 +1,7 @@
 /**
  * 모델이 적은 서버 이름으로 서버를 고른다 — 승인 판정(runtime.resolveCallServer)·실행(mcp_call)·저장된 목록(own-server)·목록 조회가 함께 쓴다.
  *
- * 글자 그대로 같은 이름이 먼저다. 없으면 `mcp-`·`mcp_` 접두와 대소문자를 뺀 이름으로 맞추되, 그렇게 맞는 이름이 둘 이상이면 고르지 않는다.
+ * 글자 그대로 같은 이름 → 대소문자만 다른 이름 → `mcp-`·`mcp_` 접두까지 뺀 이름 차례로 맞춘다. 한 단계에서 맞는 이름이 둘 이상이면 고르지 않는다.
  *
  * @module addons/mcp-runtime/server-name
  */
@@ -9,14 +9,16 @@ import type { ToolRouter } from './tool-router';
 
 type Groups = Pick<ToolRouter, 'getUserPoolToolGroups' | 'getGlobalToolGroups'>;
 
-const norm = (s: string): string => s.toLowerCase().replace(/^mcp[-_]/, '');
-
 /** 고른 이름 — 맞는 것이 없으면 null, 여럿이면 ambiguous 에 그 이름들 */
 export function pickServerName(names: readonly string[], server: string): { name: string } | { ambiguous: string[] } | null {
     if (names.includes(server)) return { name: server };
-    const loose = [...new Set(names.filter((n) => norm(n) === norm(server) || n.toLowerCase() === server.toLowerCase()))];
-    if (loose.length > 1) return { ambiguous: loose };
-    return loose.length ? { name: loose[0] } : null;
+    const lower = (s: string): string => s.toLowerCase();
+    for (const same of [lower, (s: string) => lower(s).replace(/^mcp[-_]/, '')]) {
+        const found = [...new Set(names.filter((n) => same(n) === same(server)))];
+        if (found.length > 1) return { ambiguous: found };
+        if (found.length) return { name: found[0] };
+    }
+    return null;
 }
 
 export interface CallServer {

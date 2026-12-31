@@ -172,6 +172,71 @@ describe('판정한 서버로만 간다', () => {
     });
 });
 
+describe('풀에 없는 내 서버를 판정에서 정한다', () => {
+    const outside = (): boolean => true;
+    const inner = { server: 'files', tool: 'read', args: {} };
+    const FORMS: Array<[string, string, Record<string, unknown>]> = [
+        ['직접 호출', 'files::read', {}],
+        ['경로 인자가 있는 직접 호출', 'files::read', { path: 'a.txt' }],
+        ['mcp_call', 'mcp_call', inner],
+    ];
+    const CASES = FORMS.flatMap((f) => [true, false].map((shared) => [`${f[0]}${shared ? ', 같은 이름의 전역 서버도 있다' : ''}`, f[1], f[2], shared] as const));
+    /** 도구 루프가 부르는 길 그대로 — 묻기 전에 정한 서버를 실행에 넘긴다 */
+    const approve = async (name: string, args: Record<string, unknown>) => {
+        const server = await judge(name, args);
+        return { server, run: () => mcpToolRuntime.executeTool(name, args, USER as never, resolvedCallOptions(undefined, approvedDestinationOf(mcpToolRuntime, name, args, server))) };
+    };
+    const spawns = (...ids: string[]) => ensureUserServers.mockImplementation(async () => { for (const id of ids) if (rows.some((r) => r.id === id) && !pool.has('3', id)) addMine(id, 'files', { outside }); });
+
+    it.each(CASES)('%s — 저장된 서버의 id 로 답하고, 실행이 그 서버를 띄워 부른다', async (_label, name, args, shared) => {
+        saveMine('mcp-a', 'files');
+        if (shared) addShared('srv-g', 'files', outside);
+        spawns('mcp-a');
+        const { server, run } = await approve(name, args);
+        expect(server).toEqual({ serverId: 'mcp-a', serverName: 'files', toolName: 'files::read' });
+        expect(ensureUserServers).not.toHaveBeenCalled(); // 묻기 전에 띄우지 않는다
+        expect(textOf(await run())).toBe('ran');
+        expect(reached).toEqual(['mcp-a']);
+    });
+
+    it.each(CASES)('%s — 승인을 기다리는 사이 같은 이름의 다른 서버로 바뀌면 부르지 않는다', async (_label, name, args, shared) => {
+        saveMine('mcp-a', 'files');
+        if (shared) addShared('srv-g', 'files', outside);
+        const { run } = await approve(name, args);
+        await removeMine('mcp-a');
+        saveMine('mcp-b', 'files');
+        spawns('mcp-b');
+        expect((await run()).isError).toBe(true);
+        expect(reached).toEqual([]);
+        // 다시 물으면 새 서버로 간다
+        const again = await approve(name, args);
+        expect(again.server?.serverId).toBe('mcp-b');
+        expect(textOf(await again.run())).toBe('ran');
+        expect(reached).toEqual(['mcp-b']);
+    });
+
+    it.each(CASES)('%s — 승인을 기다리는 사이 내 서버가 없어지거나 이어지지 않으면 전역 서버로 넘어가지 않는다', async (_label, name, args, shared) => {
+        saveMine('mcp-a', 'files');
+        if (shared) addShared('srv-g', 'files', outside);
+        const { run } = await approve(name, args);
+        expect(textOf(await run())).not.toBe('ran'); // 띄웠지만 이어지지 않았다
+        await removeMine('mcp-a');
+        expect(textOf(await run())).not.toBe('ran');
+        expect(reached).toEqual([]);
+    });
+
+    it('전역 서버로 정한 호출은 그대로 전역으로 간다 — 내 서버를 띄우지 않는다', async () => {
+        addShared('srv-g', 'files', outside);
+        for (const [, name, args] of FORMS) {
+            const { server, run } = await approve(name, args);
+            expect(server?.serverId).toBe('srv-g');
+            expect(textOf(await run())).toBe('ran');
+        }
+        expect(reached).toEqual(['srv-g', 'srv-g', 'srv-g']);
+        expect(ensureUserServers).not.toHaveBeenCalled();
+    });
+});
+
 describe('승인 때 서버를 정하지 못한 호출(bindServer)', () => {
     // 경로 인자가 있는 호출까지 보려고 서버는 모두 컨테이너에서 도는 것으로 둔다
     const outside = (): boolean => true;
@@ -247,7 +312,7 @@ describe('승인 때 서버를 정하지 못한 호출(bindServer)', () => {
     it.each(MISSING)('%s — 이어진 내 서버에 그 도구가 없으면 전역 서버의 같은 이름 도구를 부르지 않고 없는 도구로 끝낸다', async (_label, call) => {
         addMine('mcp-a', 'files');
         addSharedExport('srv-g', 'files');
-        expect(await judge('mcp_call', wanted('files'))).toBeNull();
+        expect(await judge('mcp_call', wanted('files'))).toMatchObject({ serverId: 'mcp-a', toolName: 'files::export' });
         const r = await call();
         expect(r.isError).toBe(true);
         expect(textOf(r)).toMatch(/찾을 수 없|없습니다/);
@@ -292,7 +357,7 @@ describe('승인 때 서버를 정하지 못한 호출(bindServer)', () => {
         saveMine('mcp-a', 'files', { enabled: false });
         addMine('mcp-a', 'files');
         addSharedExport('srv-g', 'files');
-        expect(await judge('mcp_call', wanted('files'))).toBeNull();
+        expect(await judge('mcp_call', wanted('files'))).toMatchObject({ serverId: 'mcp-a', toolName: 'files::export' });
         expect((await call()).isError).toBe(true);
         expect(reached).toEqual([]);
     });
@@ -319,7 +384,7 @@ describe('승인 때 서버를 정하지 못한 호출(bindServer)', () => {
         ensureUserServers.mockImplementation(async () => { for (const [id, name] of servers) if (!pool.has('3', id)) addMine(id, name); });
         for (const [id, name] of TWO) {
             const { server, r } = await judged({ server: name, tool: 'read', args: {} });
-            expect([null, id]).toContain(server?.serverId ?? null);
+            expect(server?.serverId).toBe(id);
             expect(textOf(r)).toBe('ran');
             expect(reached.splice(0)).toEqual([id]);
         }
@@ -328,12 +393,30 @@ describe('승인 때 서버를 정하지 못한 호출(bindServer)', () => {
     it.each(CASES)('mcp_call — 그대로 같은 이름이 없고 둘 이상에 맞으면 고르지 않는다: %s', async (_label, servers, live) => {
         for (const [id, name] of servers) saveMine(id, name);
         for (const [id, name] of servers) if (live.includes(name)) addMine(id, name);
-        const { server, r } = await judged({ server: 'Files', tool: 'read', args: {} });
+        const { server, r } = await judged({ server: 'mcp_files', tool: 'read', args: {} });
         expect(server).toBeNull();
         expect(r.isError).toBe(true);
         expect(textOf(r)).toContain('서버 이름이 여럿에 맞습니다');
         expect(reached).toEqual([]);
         expect(ensureUserServers).not.toHaveBeenCalled();
+    });
+
+    it.each(CASES)('mcp_call — 대소문자만 다른 이름이 접두를 뺀 이름보다 먼저다: %s', async (_label, servers, live) => {
+        for (const [id, name] of servers) saveMine(id, name);
+        for (const [id, name] of servers) if (live.includes(name)) addMine(id, name);
+        ensureUserServers.mockImplementation(async () => { for (const [id, name] of servers) if (!pool.has('3', id)) addMine(id, name); });
+        for (const [id, name] of TWO) {
+            expect(textOf((await judged({ server: name.toUpperCase(), tool: 'read', args: {} })).r)).toBe('ran');
+            expect(reached.splice(0)).toEqual([id]);
+        }
+    });
+
+    it('mcp_call — 대소문자만 다른 이름이 둘이면 고르지 않는다', async () => {
+        addMine('mcp-1', 'files');
+        addShared('srv-g', 'Files', outside);
+        expect((await judged({ server: 'FILES', tool: 'read', args: {} })).r.isError).toBe(true);
+        expect(textOf((await judged({ server: 'Files', tool: 'read', args: {} })).r)).toBe('ran');
+        expect(reached).toEqual(['srv-g']);
     });
 
     it('mcp_call — 내 mcp-files 와 전역 files 도 댄 이름 그대로 간다', async () => {

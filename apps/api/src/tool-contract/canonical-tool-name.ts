@@ -34,15 +34,18 @@ export async function canonicalizeToolNames(
     }
 }
 
-/** 이 호출(이름은 이미 정본)이 갈 외부 서버 — 외부 서버 호출이 아니거나 하나로 정해지지 않으면 null. */
+/** 서버를 정하는 데 필요한 것을 읽지 못했다 — "없음"(null)과 다르다. 이 호출은 묻지도 실행하지도 않는다(own-server 와 같은 규칙). */
+export const SERVER_UNREAD = 'server_unread';
+
+/** 이 호출(이름은 이미 정본)이 갈 외부 서버 — 외부 서버 호출이 아니거나 하나로 정해지지 않으면 null, 읽지 못했으면 SERVER_UNREAD. */
 export async function callServerOf(
     runtime: Pick<ToolRuntime, 'resolveCallServer'>, userId: string, toolName: string, args: Record<string, unknown>,
-): Promise<ToolCallServer | null> {
+): Promise<ToolCallServer | null | typeof SERVER_UNREAD> {
     try {
         return (await runtime.resolveCallServer?.(userId, toolName, args)) ?? null;
     } catch (e) {
-        logger.warn(`도구 호출의 서버를 찾지 못했다: ${toolName} (${e instanceof Error ? e.message : String(e)})`);
-        return null;
+        logger.warn(`도구 호출의 서버를 읽지 못해 실행하지 않는다: ${toolName} (${e instanceof Error ? e.message : String(e)})`);
+        return SERVER_UNREAD;
     }
 }
 

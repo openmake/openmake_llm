@@ -289,7 +289,7 @@ describe('허용이 풀지 않는 것', () => {
         expect(asksOnlyForThirdParty('none', 'crm::search', {}, call('crm::search'))).toBe(false);
     });
 
-    it('기록을 읽지 못하면 묻고, 서버 해석이 던져도 묻는다', async () => {
+    it('기록을 읽지 못하면 묻고, 어느 서버인지 읽지 못하면 묻지도 실행하지도 않는다', async () => {
         await chat({ answer: 'allow' }).run({ name: 'crm::search' });
         store.failReads = true;
         const c = chat();
@@ -298,8 +298,11 @@ describe('허용이 풀지 않는 것', () => {
         store.failReads = false;
         registerToolRuntime({ ...getToolRuntime(), resolveCallServer: async () => { throw new Error('router down'); } });
         const d = chat();
+        exec.mockClear();
         await d.run({ name: 'crm::search' });
-        expect(asked(d)).toEqual(['crm::search']);
+        expect(asked(d)).toEqual([]);
+        expect(exec).not.toHaveBeenCalled();
+        expect(d.messages.at(-1)?.content).toMatch(/^Error: 서버 목록을 읽지 못해 도구 crm::search/);
     });
 });
 

@@ -18,6 +18,7 @@ jest.mock('../user-pool', () => ({ ...jest.requireActual('../user-pool'), getUse
 jest.mock('../lifecycle-supervisor', () => ({ getLifecycleSupervisor: () => ({ ensureUserServers }) }));
 jest.mock('../unified-client', () => ({ getUnifiedMCPClient: () => ({ getToolRouter: () => router }) }));
 
+import { callServerOf, SERVER_UNREAD } from '../../../tool-contract/canonical-tool-name';
 import { mcpToolRuntime } from '../runtime';
 import { mcpMetaTools } from '../mcp-meta-tools';
 
@@ -76,33 +77,34 @@ describe('resolveCallServer', () => {
         addMine('mcp-mine', 'crm', ['search']);
         addShared('srv-g', 'crm', ['search', 'export']);
         expect((await resolve('crm::search'))?.serverId).toBe('mcp-mine');
-        expect(await resolve('crm::export')).toBeNull();
+        expect(await resolve('crm::export')).toMatchObject({ serverId: 'mcp-mine' });
         // 승인을 거치지 않는 호출은 이름대로 간다
         await router.executeTool('crm::search', {}, USER);
         await router.executeTool('crm::export', {}, USER);
         expect(reached).toEqual(['mcp-mine', 'srv-g']);
     });
 
-    it('내 서버가 끊겨 실행이 전역으로 넘어갈 수 있으면 정하지 않는다', async () => {
+    it('내 서버가 끊겨 있어도 같은 이름의 전역 서버가 아니라 내 서버로 정한다', async () => {
         addMine('mcp-mine', 'crm', ['search'], 'disconnected');
         expect((await resolve('crm::search'))?.serverId).toBe('mcp-mine'); // 전역에 없으면 되살려 그 서버로 간다
         addShared('srv-g', 'crm', ['search']);
-        expect(await resolve('crm::search')).toBeNull();
+        expect((await resolve('crm::search'))?.serverId).toBe('mcp-mine');
+        // 승인을 거치지 않는 호출은 이름대로 간다
         await router.executeTool('crm::search', {}, USER);
         expect(reached).toEqual(['srv-g']);
     });
 
-    it('풀에 없는 내 서버와 이름이 같은 전역 서버로는 정하지 않는다 — 꺼 둔 내 서버·남의 서버는 세지 않는다', async () => {
+    it('이름이 같은 전역 서버가 있어도 풀에 없는 내 서버로 정한다 — 꺼 둔 내 서버·남의 서버는 세지 않는다', async () => {
         addShared('srv-g', 'crm', ['search']);
         const calls = [['crm::search', {}], ['mcp_call', { server: 'CRM', tool: 'search' }]] as const;
         saveMine('mcp-off', 'crm', { enabled: false });
         saveMine('mcp-other', 'crm', { userId: '4' });
         for (const [name, args] of calls) expect(await resolve(name, args)).toMatchObject({ serverId: 'srv-g' });
         saveMine('mcp-mine', 'crm');
-        for (const [name, args] of calls) expect(await resolve(name, args)).toBeNull();
+        for (const [name, args] of calls) expect(await resolve(name, args)).toEqual({ serverId: 'mcp-mine', serverName: 'crm', toolName: 'crm::search' });
     });
 
-    it('저장된 목록은 전역 서버로 정해질 때만 본다', async () => {
+    it('떠 있는 내 서버로 정해지거나 외부 호출이 아니면 저장된 목록을 읽지 않는다', async () => {
         addMine('mcp-a1', 'files', ['read']);
         await resolve('files::read');
         await resolve('web_search');
@@ -129,6 +131,33 @@ describe('resolveCallServer', () => {
         expect(await resolve('mcp_call', { server: 'crm', tool: 'search' })).toBeNull();
         expect(await resolve('mcp_call', { server: 'crm' })).toBeNull();
         expect(await resolve('mcp_list_tools', {})).toBeNull();
+    });
+});
+
+describe('callServerOf — 없음과 읽지 못함', () => {
+    const judge = (name: string, args: Record<string, unknown> = {}) => callServerOf(mcpToolRuntime, '3', name, args);
+    const viaCall = { server: 'crm', tool: 'search' };
+
+    it('저장된 목록을 읽지 못하면 없음(null)이 아니라 읽지 못함이다 — 같은 이름의 전역 서버로도 답하지 않는다', async () => {
+        saveMine('mcp-a1', 'crm');
+        for (const shared of [false, true]) {
+            if (shared) addShared('g1', 'crm', ['search']);
+            listUserServers.mockRejectedValue(new Error('db down'));
+            expect(await judge('crm::search')).toBe(SERVER_UNREAD);
+            expect(await judge('mcp_call', viaCall)).toBe(SERVER_UNREAD);
+            listUserServers.mockImplementation(async (userId) => rows.filter((r) => r.user_id === userId || r.user_id === null));
+            expect(await judge('crm::search')).toMatchObject({ serverId: 'mcp-a1' });
+        }
+        expect(await judge('nowhere::search')).toBeNull();
+    });
+
+    it('목록이 필요 없는 호출은 읽지 못해도 정한다 — 떠 있는 내 서버와 내장 도구', async () => {
+        addMine('mcp-a1', 'crm', ['search']);
+        listUserServers.mockRejectedValue(new Error('db down'));
+        expect(await judge('crm::search')).toMatchObject({ serverId: 'mcp-a1' });
+        expect(await judge('mcp_call', viaCall)).toMatchObject({ serverId: 'mcp-a1' });
+        expect(await judge('web_search')).toBeNull();
+        listUserServers.mockImplementation(async (userId) => rows.filter((r) => r.user_id === userId || r.user_id === null));
     });
 });
 

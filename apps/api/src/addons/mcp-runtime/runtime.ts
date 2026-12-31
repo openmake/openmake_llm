@@ -86,8 +86,8 @@ export const mcpToolRuntime: ToolRuntime = {
     /**
      * 실행과 같은 순서로 이 호출이 갈 서버를 찾는다. 이름은 이미 푼 것(resolveCallName)이라 다시 풀지 않는다 — 그 사이 뜬 다른 서버의 이름으로
      * 답하면 실행할 서버와 갈린다. mcp_call 은 server 인자가 가리키는 서버 하나로만 답한다 — 그 서버에 없는 도구를 별칭으로 다른 서버에서 찾지 않는다.
-     * 전역 서버로 정해졌어도 같은 이름의 내 서버가 있으면 답하지 않는다 — 실행할 때 내 서버로 정한다(opts.bindServer).
-     * 이름이 여럿에 맞아도 답하지 않는다 — 실행이 그 이름들을 돌려주고 끝낸다.
+     * 풀에 떠 있지 않아도 저장된 목록에 이 이름의 내 서버가 있으면 그 서버다(전역보다 먼저) — 실행이 띄우고, id 가 같을 때만 부른다.
+     * 풀에도 목록에도 없는 이름이면 답하지 않는다 — 실행할 때 정한다(opts.bindServer). 이름이 여럿에 맞아도 답하지 않는다 — 실행이 그 이름들을 돌려주고 끝낸다.
      */
     async resolveCallServer(userId: string, name: string, args: Record<string, unknown>): Promise<ToolCallServer | null> {
         const router = getUnifiedMCPClient().getToolRouter();
@@ -95,11 +95,15 @@ export const mcpToolRuntime: ToolRuntime = {
         if (name === MCP_CALL_TOOL_NAME) {
             const { server, tool } = mcpCallNames(args);
             const call = server && tool ? await findStoredCallServer(router, userId, server) : null;
-            if (!call || 'ambiguous' in call || call.resting) return null;
+            if (!call || 'ambiguous' in call) return null;
             toolName = `${call.displayName}${MCP_NAMESPACE_SEPARATOR}${tool}`;
         }
         const server = await router.serverOf(toolName, userId);
-        if (server && !getUserMCPPool().has(userId, server.serverId) && (await ownServersNamed(userId, serverOfToolName(toolName) ?? '')).length > 0) return null;
+        const named = serverOfToolName(toolName);
+        if (named && !(server && getUserMCPPool().has(userId, server.serverId))) {
+            const own = await ownServersNamed(userId, named);
+            if (own.length > 0) return own.length === 1 ? { serverId: own[0].id, serverName: named, toolName } : null;
+        }
         return server ? { ...server, toolName } : null;
     },
 
