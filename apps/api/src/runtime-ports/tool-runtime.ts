@@ -69,6 +69,8 @@ export interface McpServerConnection {
 export interface ToolCallServer extends ToolCallTarget {
     /** 화면에 보일 이름 */
     serverName: string;
+    /** 서버는 알지만 이 호출은 매번 묻는다 — "이 대화에서 계속 허용"으로 건너뛰지 않는다(지금 떠 있지 않은 서버 등, runtime.resolveCallServer) */
+    mustAsk?: true;
 }
 
 export interface ToolRuntime {

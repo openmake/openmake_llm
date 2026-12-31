@@ -199,7 +199,7 @@ describe('풀에 없는 내 서버를 판정에서 정한다', () => {
         if (shared) addShared('srv-g', 'files', outside);
         spawns('mcp-a');
         const { server, run } = await approve(name, args);
-        expect(server).toEqual({ serverId: 'mcp-a', serverName: 'files', toolName: 'files::read' });
+        expect(server).toEqual({ serverId: 'mcp-a', serverName: 'files', toolName: 'files::read', mustAsk: true });
         expect(ensureUserServers).not.toHaveBeenCalled(); // 묻기 전에 띄우지 않는다
         expect(textOf(await run())).toBe('ran');
         expect(reached).toEqual(['mcp-a']);

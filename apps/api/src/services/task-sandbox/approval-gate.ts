@@ -97,15 +97,15 @@ type ApprovalDecision = 'approved' | 'rejected';
  *  저장소에 pending 으로 남긴 경우 — 호출부는 작업을 주차(AgentTaskParked)하고, 답이 오면 재개된 작업이 같은 호출에서 결정을 이어받는다.
  *  'unattended': 무인 작업(예약 실행)이라 기다리지 않고 설정된 결론으로 끝낸 경우 — 사용자의 거절이 아니다.
  *  'policy_floor': 정책 none 에서 바닥 호출(승인할 사람이 없으므로 거절).
- *  'server_unread'·'server_ambiguous': 어느 서버로 갈지 고를 수 없어 묻지 않았다(ServerRefusal) — 거절이 아니라 오류다. */
-export type ApprovalRejectReason = 'timeout' | 'user' | 'abort' | 'parked' | 'unattended' | 'policy_floor' | ServerRefusal['reason'];
+ *  'server_unread'·'server_ambiguous': 어느 서버로 갈지 고를 수 없어 묻지 않았다(ServerRefusal) — 거절이 아니라 오류다.
+ *  'unsaved': 요청이 저장됐는지 몰라 묻지 않고 끝냈다 — 역시 오류이고, 사용자의 무응답으로 세지 않는다(HITL 무응답 강등). */
+export type ApprovalRejectReason = 'timeout' | 'user' | 'abort' | 'parked' | 'unattended' | 'policy_floor' | 'unsaved' | ServerRefusal['reason'];
 
 /** 승인 요청의 해소 결과 — 결정 + (ask_human 자유텍스트 응답 시) 사용자 답변 본문. */
 export interface ApprovalResult {
     decision: ApprovalDecision;
     /** rejected 인 경우에만 채워짐 — 무응답 만료/명시 거절/실행 중단 구분. */
     reason?: ApprovalRejectReason;
-    unasked?: true; // 요청이 저장됐는지 몰라 묻지 않고 끝냈다 — 사용자의 무응답으로 세지 않는다(HITL 무응답 강등)
     /** answer() 로 해소되면 ask_human 질문에 대한 사용자 자유텍스트 답변, 사유를 적은 거절이면 그 사유. */
     text?: string;
     /** 승인 대기에 소요된 시간(ms) — pause-aware 타임아웃(4-1)이 총 예산에서 제외하는 데 사용. */
@@ -378,7 +378,7 @@ export class ApprovalRegistry {
             let unknown = false; // 저장됐는지 모르면 묻지도 실행하지도 않는다. 저장하지 못한 것이 분명하면 메모리로만 묻는다
             const closed = await this.persist((s) => s.insertPending({ approvalId, ...core, argsHash, riskClass, timeoutMs: opts.timeoutMs, preview, ...(input.server ?? {}) }),
                 (e) => { unknown = e instanceof ApprovalOutcomeUnknownError; });
-            if (unknown) return { decision: 'rejected', reason: opts.signal?.aborted ? 'abort' : 'timeout', unasked: true, waitedMs: 0 };
+            if (unknown) return { decision: 'rejected', reason: opts.signal?.aborted ? 'abort' : 'unsaved', waitedMs: 0 };
             // 같은 호출을 다른 서버로 물어 둔 대기는 행이 닫혔으므로 답 없이 끝낸다 — 닫힌 카드의 답으로 실행하지 않는다
             for (const id of closed || []) this.waiters.get(id)?.resolve({ decision: 'rejected', reason: 'timeout', waitedMs: 0 });
             void this.event(approvalId, 'requested', null, { toolName: input.toolName, riskClass, ...(opts.policy ? { policy: opts.policy } : {}) });

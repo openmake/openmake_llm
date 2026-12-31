@@ -384,7 +384,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
                 rejectText = r.text;
                 pausedMs += r.waitedMs; // 4-1 pause-aware
                 if (rejectReason === 'parked') await park(); // 유예 초과 → 주차: 실행 전이라 결과 없이 체크포인트, 재개 때 결정 이어받음
-                if (decision === 'rejected' && !r.unasked) onApprovalRejected({ toolName: name,reason: rejectReason ?? 'user' });
+                if (decision === 'rejected') onApprovalRejected({ toolName: name, reason: rejectReason ?? 'user' });
                 // 승인 대기가 남긴 paused 만 되돌린다 — 승인 없이 실행하는 호출은 상태를 건드리지 않는다(mcp_elicit 주차 계약).
                 if (getCurStatus() === 'paused') await update({ status: 'running' }).catch(() => { /* noop */ });
             }

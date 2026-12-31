@@ -8,7 +8,7 @@
  *
  * 의존(unified-client/user-pool)은 순환 import 회피를 위해 핸들러 내부 dynamic import.
  */
-import type { MCPToolDefinition, MCPToolResult } from '../../tool-contract/types';
+import type { MCPToolDefinition, MCPToolHandler, MCPToolResult } from '../../tool-contract/types';
 import { MCP_NAMESPACE_SEPARATOR } from '../../tool-contract/types';
 import { TOOL_NAME_SUGGEST } from '../../config/tool-name-suggest';
 import type { ToolRouter } from './tool-router';
@@ -32,7 +32,7 @@ function text(t: string): MCPToolResult {
  * 승인을 거치지 않은 mcp_call 이 부를 안쪽 도구의 이름 — 아는 이름이면 그대로, 별칭으로 이어지면 이어진 이름, 없는 도구면 undefined.
  * 승인을 거친 호출은 쓰지 않는다: 댄 서버 안에서만 도구를 찾으므로 별칭으로 다른 서버에 이어지지 않는다(아래 mcp_call 의 find).
  */
-async function mcpCallToolName(router: Pick<ToolRouter, 'knownToolNames' | 'resolveToolName'>, userId: string, namespaced: string): Promise<string | undefined> {
+export async function mcpCallToolName(router: Pick<ToolRouter, 'knownToolNames' | 'resolveToolName'>, userId: string, namespaced: string): Promise<string | undefined> {
     return (await router.knownToolNames(userId)).includes(namespaced) ? namespaced : router.resolveToolName(namespaced, userId);
 }
 
@@ -200,16 +200,35 @@ const mcpCallTool: MCPToolDefinition = {
     },
 };
 
-/** displayName → 사용자 풀 클라이언트. 도구가 0개인 서버는 그룹에 없으므로 서버 이름으로도 찾는다. */
-async function resolveUserClient(userId: string, server: string) {
+const failed = (t: string): MCPToolResult => ({ ...text(t), isError: true });
+
+/**
+ * 리소스·프롬프트를 읽을 내 서버의 연결. 못 고르면 그 까닭을 적은 결과, 맞는 서버가 없으면 undefined.
+ * 승인을 거친 호출은 승인 때 정한 서버(id)에만 간다 — 떠 있지 않으면 띄운다. 그때 정하지 못했으면 지금 내 서버 하나를 정한다(mcp_call 과 같은 규칙).
+ */
+async function resolveUserClient(userId: string, server: string, opts?: Parameters<MCPToolHandler>[2]) {
     const { getUnifiedMCPClient } = await import('./unified-client');
     const { collectUserPoolTools } = await import('./user-pool-tools');
     const { getUserMCPPool } = await import('./user-pool');
     const pool = getUserMCPPool();
-    const groups = getUnifiedMCPClient().getToolRouter().getUserPoolToolGroups(userId).map((x) => x.displayName);
+    const router = getUnifiedMCPClient().getToolRouter();
+    if (opts?.target || opts?.bindServer) {
+        const own = opts.target ? { id: opts.target.serverId } : await (await import('./own-server')).findOwnServer(router, userId, server);
+        if (!own) return failed(noOwnServerMessage(server));
+        if ('ambiguous' in own) return failed(ambiguousServerMessage(server, own.ambiguous));
+        const connected = () => { const c = pool.get(userId, own.id); return c?.getStatus().status === 'connected' ? c : undefined; };
+        if (!connected()) {
+            if (pool.has(userId, own.id)) await pool.remove(userId, own.id);
+            await router.ensureUserPool(userId, 'tool-call');
+        }
+        const client = opts.signal?.aborted ? undefined : connected();
+        return client ?? failed(`서버가 연결되지 않아 도구를 실행하지 않았습니다: '${server}' — 같은 인자로 다시 호출하세요.`);
+    }
+    const groups = router.getUserPoolToolGroups(userId).map((x) => x.displayName);
     const clients = [...pool.forUser(userId)].map(([, client]) => client);
     const picked = pickServerName([...groups, ...clients.map((c) => c.getStatus().serverName)], server);
-    if (!picked || 'ambiguous' in picked) return undefined;
+    if (!picked) return undefined;
+    if ('ambiguous' in picked) return failed(ambiguousServerMessage(server, picked.ambiguous));
     const entry = collectUserPoolTools(pool, userId).find((e) => e.displayName === picked.name);
     return (entry && pool.get(userId, entry.serverId)) ?? clients.find((c) => c.getStatus().serverName === picked.name);
 }
@@ -228,11 +247,12 @@ const mcpListResourcesTool: MCPToolDefinition = {
         description: '설치한 MCP 서버가 제공하는 리소스(파일·문서·데이터 URI) 목록을 조회합니다. 서버가 resources 기능을 광고하지 않으면 오류 텍스트를 돌려줍니다. 읽기는 mcp_read_resource.',
         inputSchema: { type: 'object', properties: { ...serverProp }, required: ['server'] },
     },
-    handler: async (args, context): Promise<MCPToolResult> => {
+    handler: async (args, context, opts): Promise<MCPToolResult> => {
         const u = requireUser(context); if (typeof u !== 'string') return u;
         const server = typeof args.server === 'string' ? args.server.trim() : '';
-        const client = server ? await resolveUserClient(u, server) : undefined;
+        const client = server ? await resolveUserClient(u, server, opts) : undefined;
         if (!client) return text(`서버 '${server}' 를 찾을 수 없습니다.`);
+        if ('content' in client) return client;
         const { listResources } = await import('./external-resources');
         return listResources(client);
     },
@@ -244,13 +264,14 @@ const mcpReadResourceTool: MCPToolDefinition = {
         description: 'MCP 서버 리소스를 uri 로 읽습니다(mcp_list_resources 의 uri). 텍스트는 그대로, 바이너리는 크기만 알려줍니다.',
         inputSchema: { type: 'object', properties: { ...serverProp, uri: { type: 'string', description: '리소스 URI' } }, required: ['server', 'uri'] },
     },
-    handler: async (args, context): Promise<MCPToolResult> => {
+    handler: async (args, context, opts): Promise<MCPToolResult> => {
         const u = requireUser(context); if (typeof u !== 'string') return u;
         const server = typeof args.server === 'string' ? args.server.trim() : '';
         const uri = typeof args.uri === 'string' ? args.uri.trim() : '';
         if (!uri) return text('uri 가 필요합니다.');
-        const client = server ? await resolveUserClient(u, server) : undefined;
+        const client = server ? await resolveUserClient(u, server, opts) : undefined;
         if (!client) return text(`서버 '${server}' 를 찾을 수 없습니다.`);
+        if ('content' in client) return client;
         const { readResource } = await import('./external-resources');
         return readResource(client, uri);
     },
@@ -266,11 +287,12 @@ const mcpGetPromptTool: MCPToolDefinition = {
             required: ['server'],
         },
     },
-    handler: async (args, context): Promise<MCPToolResult> => {
+    handler: async (args, context, opts): Promise<MCPToolResult> => {
         const u = requireUser(context); if (typeof u !== 'string') return u;
         const server = typeof args.server === 'string' ? args.server.trim() : '';
-        const client = server ? await resolveUserClient(u, server) : undefined;
+        const client = server ? await resolveUserClient(u, server, opts) : undefined;
         if (!client) return text(`서버 '${server}' 를 찾을 수 없습니다.`);
+        if ('content' in client) return client;
         const { listPrompts, getPrompt } = await import('./external-resources');
         const name = typeof args.name === 'string' ? args.name.trim() : '';
         if (!name) return listPrompts(client);

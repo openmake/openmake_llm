@@ -102,7 +102,7 @@ describe('resolveCallServer', () => {
         saveMine('mcp-other', 'crm', { userId: '4' });
         for (const [name, args] of calls) expect(await resolve(name, args)).toMatchObject({ serverId: 'srv-g' });
         saveMine('mcp-mine', 'crm');
-        for (const [name, args] of calls) expect(await resolve(name, args)).toEqual({ serverId: 'mcp-mine', serverName: 'crm', toolName: 'crm::search' });
+        for (const [name, args] of calls) expect(await resolve(name, args)).toEqual({ serverId: 'mcp-mine', serverName: 'crm', toolName: 'crm::search', mustAsk: true });
     });
 
     it('떠 있는 내 서버로 정해지거나 외부 호출이 아니면 저장된 목록을 읽지 않는다', async () => {
@@ -178,5 +178,47 @@ describe('resolveCallName — 승인 판정이 볼 실제 이름', () => {
         expect(await name('gws-calendar::create_event')).toBe('gws-calendar::create_event');
         expect(await name('web_search')).toBe('web_search');
         expect(await name('mcp__nowhere__create_event')).toBe('mcp__nowhere__create_event');
+    });
+});
+
+/** 바탕에서 서버를 정하지 못했거나 다른 서버로 정해 다시 물었던 호출 — 지금은 서버를 알아도 "계속 허용"으로 건너뛰지 않는다 */
+describe('매번 물을 호출(mustAsk)', () => {
+    const viaCall = (server: string, tool: string) => resolve('mcp_call', { server, tool });
+
+    it('떠 있는 서버로 바로 정해지면 달지 않는다', async () => {
+        addMine('mcp-a', 'crm', ['search']);
+        addShared('srv-g', 'everything', ['echo']);
+        for (const r of [await resolve('crm::search'), await viaCall('CRM', 'search'), await viaCall('crm', 'gone'), await resolve('everything::echo'), await viaCall('everything', 'echo')]) {
+            expect(r).not.toBeNull();
+            expect(r).not.toHaveProperty('mustAsk');
+        }
+    });
+
+    it('풀에 없는 저장 서버 — 같은 이름의 전역 서버가 떠 있어도 같다', async () => {
+        saveMine('mcp-a', 'crm');
+        const both = async () => { for (const r of [await resolve('crm::search'), await viaCall('crm', 'search')]) expect(r).toMatchObject({ serverId: 'mcp-a', mustAsk: true }); };
+        await both();
+        addShared('srv-g', 'crm', ['search']);
+        await both();
+    });
+
+    it('끊긴 내 서버와 같은 이름의 전역 서버가 함께 있다', async () => {
+        addMine('mcp-a', 'crm', ['search'], 'disconnected');
+        addShared('srv-g', 'crm', ['search']);
+        expect(await resolve('crm::search')).toMatchObject({ serverId: 'mcp-a', mustAsk: true });
+        expect(await viaCall('crm', 'search')).toMatchObject({ serverId: 'mcp-a', mustAsk: true });
+    });
+
+    it('mcp_call 의 이름이 먼저 떠 있는 다른 서버로도 읽힌다', async () => {
+        addMine('mcp-a', 'mcp-files', ['read']);
+        addMine('mcp-b', 'files', ['read']);
+        expect(await viaCall('files', 'read')).toMatchObject({ serverId: 'mcp-b', mustAsk: true });
+        expect(await viaCall('mcp-files', 'read')).toEqual({ serverId: 'mcp-a', serverName: 'mcp-files', toolName: 'mcp-files::read' });
+    });
+
+    it('mcp_call 이 댄 서버에 없는 도구가 별칭으로 다른 서버에 이어진다', async () => {
+        addMine('mcp-a', 'files', ['read']);
+        addMine('mcp-b', 'ext-files', ['write']);
+        expect(await viaCall('files', 'write')).toMatchObject({ serverId: 'mcp-a', mustAsk: true });
     });
 });

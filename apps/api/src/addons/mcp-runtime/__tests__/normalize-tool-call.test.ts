@@ -15,6 +15,11 @@ describe('mcpToolRuntime.normalizeToolCall', () => {
         expect(eff.args.content).toBe('<html></html>');
     });
 
+    it('리소스·프롬프트 메타 도구는 이름 앞에 댄 서버만 붙이고 인자는 그대로 둔다', () => {
+        const args = { server: 'files', uri: 'file:///a' };
+        expect(mcpToolRuntime.normalizeToolCall('mcp_read_resource', args)).toEqual({ name: 'files::mcp_read_resource', args });
+    });
+
     it('일반 도구 호출은 그대로 통과한다', () => {
         const args = { q: 'x' };
         const eff = mcpToolRuntime.normalizeToolCall('web_search', args);

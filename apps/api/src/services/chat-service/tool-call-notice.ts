@@ -86,8 +86,8 @@ export function summarizeToolCall(toolArgs: Record<string, unknown>, resultText:
  * 실행하지 않았으니 걸린 시간은 0(승인을 기다린 시간은 도구 시간이 아니다 — 배치도 approvalWaitMs 로 따로 뺀다).
  */
 export function summarizeDeniedToolCall(toolArgs: Record<string, unknown>, deniedText: string, reason: ApprovalRejectReason | undefined): ToolCallSummary {
-    // 서버를 고를 수 없어 묻지 않은 것 — 거절이 아니라 오류다
-    if (reason === 'server_unread' || reason === 'server_ambiguous') return { ...summarizeToolCall(toolArgs, deniedText, 0), ok: false };
+    // 묻지 못한 것(서버를 고를 수 없다, 요청이 저장됐는지 모른다) — 거절이 아니라 오류다
+    if (reason === 'unsaved' || reason === 'server_unread' || reason === 'server_ambiguous') return { ...summarizeToolCall(toolArgs, deniedText, 0), ok: false };
     return { ...summarizeToolCall(toolArgs, deniedText, 0), ok: false, denied: true, ...(reason ? { deniedReason: reason } : {}) };
 }
 

@@ -269,7 +269,7 @@ export class ToolRouter implements ExternalToolDispatch {
     }
 
     /** 사용자 MCP 풀 보장 — supervisor 가 없으면(부팅 전·테스트) no-op, 실패는 도구 실패로 이어지게 삼킨다 */
-    private async ensureUserPool(userId: string, reason: string): Promise<void> {
+    async ensureUserPool(userId: string, reason: string): Promise<void> {
         const { getLifecycleSupervisor } = await import('./lifecycle-supervisor');
         try {
             await getLifecycleSupervisor()?.ensureUserServers(userId, reason);

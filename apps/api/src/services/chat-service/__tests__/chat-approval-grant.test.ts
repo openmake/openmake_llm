@@ -254,6 +254,21 @@ describe('허용이 풀지 않는 것', () => {
         expect(rows.size).toBe(0);
     });
 
+    it('서버를 알아도 매번 물을 호출(mustAsk — 떠 있지 않은 서버 등)이면 기록이 있어도 선택지 없이 묻고, 승인하면 그 서버로 보낸다', async () => {
+        registerToolRuntime({ ...getToolRuntime(), resolveCallServer: async (u, name, args) => {
+            const found = await resolveCallServer(u, name, args);
+            return found && { ...found, mustAsk: true };
+        } });
+        rows.set('s1|u1|srv-1', 'crm');
+        const c = chat({ answer: 'once' });
+        await c.run({ name: 'crm::search' });
+        expect(c.pendings).toHaveLength(1);
+        expect(c.pendings[0]).toMatchObject({ serverName: 'crm' });
+        expect(c.pendings[0].canAllowServer).toBeUndefined();
+        expect(exec).toHaveBeenCalledTimes(1);
+        expect(exec.mock.calls[0][8]).toMatchObject({ serverId: 'srv-1' });
+    });
+
     it('어느 서버인지 못 찾거나 저장되지 않은 대화면 선택지 없이 묻는다. 게스트는 기록이 있어도 종전대로 거절한다', async () => {
         const unknown = chat({ answer: 'allow' });
         await unknown.run({ name: 'gone::search' });

@@ -10,6 +10,7 @@ import { getPool } from '../../runtime-ports/db-access';
 import { McpCatalogRepository } from './data/mcp-catalog-repository';
 import { findCallServer } from './server-name';
 import { getUserMCPPool } from './user-pool';
+import { collectUserPoolTools } from './user-pool-tools';
 
 export interface OwnServer { id: string; name: string }
 
@@ -18,7 +19,9 @@ export async function ownServersNamed(userId: string, serverName: string): Promi
     return (await ownServers(userId)).filter((s) => namesOf(s).includes(serverName));
 }
 
-const namesOf = (s: OwnServer): string[] => [s.name, `${s.name} (${s.id.slice(-6)})`];
+/** 이름이 겹치는 서버를 가르는 이름 */
+export const distinctName = (s: OwnServer): string => `${s.name} (${s.id.slice(-6)})`;
+const namesOf = (s: OwnServer): string[] => [s.name, distinctName(s)];
 
 async function ownServers(userId: string): Promise<OwnServer[]> {
     const rows = await new McpCatalogRepository(getPool()).listUserServers(userId);
@@ -34,6 +37,17 @@ export async function findStoredCallServer(router: Parameters<typeof findCallSer
     if (live && 'displayName' in live && live.displayName === server && !live.globalGroup) return live;
     const stored = (await ownServers(userId)).flatMap((s) => namesOf(s).filter((n) => n === s.name || n === server));
     return findCallServer(router, userId, server, stored);
+}
+
+/** 리소스·프롬프트 메타 도구의 `server` 가 가리키는 내 서버 — mcp_call 과 같은 규칙으로 고르되, 전역 서버는 보지 않는다(이 도구들은 내 서버의 연결만 쓴다). */
+export async function findOwnServer(router: Parameters<typeof findCallServer>[0], userId: string, server: string): Promise<OwnServer | { ambiguous: string[] } | null> {
+    const mine = { getUserPoolToolGroups: (u: string) => router.getUserPoolToolGroups(u), getGlobalToolGroups: () => [] };
+    const found = await findStoredCallServer(mine, userId, server);
+    if (!found || 'ambiguous' in found) return found;
+    const live = collectUserPoolTools(getUserMCPPool(), userId).find((e) => e.displayName === found.displayName);
+    if (live) return { id: live.serverId, name: found.displayName };
+    const own = await ownServersNamed(userId, found.displayName);
+    return own.length > 1 ? { ambiguous: own.map(distinctName) } : own[0] ?? null;
 }
 
 /** 이 이름의 내 서버가 있는가 — 있는데 연결되지 않은 것이 있으면 던진다(전역으로 넘어가지 않고 다시 부르게 한다). */
