@@ -43,3 +43,19 @@ describe('calibrationScale', () => {
         expect(calibrationScale({ estimated: 10, actual: 100000 })).toBe(4);
     });
 });
+
+test('같은 메시지에서 본문, 그림, 도구 인자가 바뀌면 즉시 다시 센다', () => {
+    const m: ChatMessage = { role: 'assistant', content: 'a', images: [], tool_calls: [
+        { type: 'function', id: 'x', function: { name: 'test', arguments: { text: 'first' } } },
+    ] };
+    const start = estimateConversationTokens([m]);
+    m.content = '긴 문장'.repeat(100);
+    m.images!.push('img');
+    m.tool_calls![0].function.arguments = { text: 'next'.repeat(1000) };
+    expect(estimateConversationTokens([m])).toBeGreaterThan(start + 1000);
+    expect(estimateConversationTokens([m])).toBe(estimateConversationTokens([structuredClone(m)]));
+    m.content = 'a';
+    m.images!.pop();
+    m.tool_calls![0].function.arguments = { text: 'first' };
+    expect(estimateConversationTokens([m])).toBe(start);
+});

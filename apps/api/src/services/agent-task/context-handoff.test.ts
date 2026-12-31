@@ -261,3 +261,29 @@ describe('인계 요약의 사용 도구 이름 — 재개 때 usedTools 복원'
         expect([...usedToolNamesFrom([{ role: 'user', content: '사용한 도구: bash 로 해줘' }])]).toEqual([]);
     });
 });
+
+describe('긴 작업의 인계 기록 예산', () => {
+    it('넘치면 최근 호출, 경로, 오류를 완전한 줄로 유지하고 같은 오류 목록을 중복하지 않는다', () => {
+        const messages = Array.from({ length: 60 }, (_, i) => turn(i, 'bash',
+            { command: 'run-' + i + '-' + 'x'.repeat(130) }, 'Error: failure-' + i + '-' + 'y'.repeat(170))).flat();
+        messages.push(...turn(60, 'file_ops', { op: 'write', path: 'last.txt' }, 'ok'));
+        messages.push(...turn(61, 'bash', { command: 'check-final' }, 'Error: last-failure'));
+        messages.push(...turn(62, 'bash', { command: 'check-final' }, 'Error: last-failure'));
+        const s = buildHandoffSummary(messages, '목표', { facts: '확인', nextSteps: '재검증' });
+        expect(s.indexOf(HANDOFF_SECTIONS.facts)).toBeLessThanOrEqual(CONTEXT_HANDOFF.SUMMARY_MAX_CHARS + 2);
+        expect(handoffToolCallLines(s).slice(-2).every(line => line.includes('check-final'))).toBe(true);
+        expect(s).toContain('- last.txt');
+        const errors = s.split(HANDOFF_SECTIONS.errors)[1];
+        expect(errors?.split('check-final')).toHaveLength(2);
+        const next = buildHandoffSummary([{ role: 'user', content: s }], '목표');
+        expect(handoffToolCallLines(next).at(-1)).toContain('check-final');
+        expect(handoffNotesOf(next)).toEqual({ facts: '확인', nextSteps: '재검증' });
+    });
+
+    it('0개로 설정한 목록에는 항목을 싣지 않는다', () => {
+        const limit = jest.replaceProperty(CONTEXT_HANDOFF, 'MAX_CALLS', 0);
+        try {
+            expect(handoffToolCallLines(buildHandoffSummary(conv().slice(2), '목표'))).toEqual([]);
+        } finally { limit.restore(); }
+    });
+});

@@ -83,19 +83,12 @@ export function tokensOfCutAttempt(conversation: ChatMessage[], tools: ToolDefin
     return input + (cut.metrics?.completion_tokens || Math.max(cut.chunks, estimateTokens(cut.text)));
 }
 
-/** 창 초과 사전 판정 — 넘으면 오래된 메시지를 인계 요약으로 바꾼다. 줄인 메시지 수를 돌려준다. */
-function fitToWindow(conversation: ChatMessage[], tools: ToolDefinition[], model: string): number {
-    if (!CONTEXT_HANDOFF.ENABLED) return 0;
-    const budget = inputBudgetFor(model);
-    if (budget === null) return 0;
-    const scale = calibrationScale(lastUsage.get(conversation));
-    const toolTokens = estimateToolSchemaTokens(tools);
-    const over = (): boolean => (estimateConversationTokens(conversation) + toolTokens) * scale > budget;
-    if (!over()) return 0;
+/** 입력 예산을 넘긴 대화만 줄인다. 강제로 접은 뒤에는 변경된 대화를 다시 잰다. */
+function fitToWindow(conversation: ChatMessage[], toolTokens: number, budget: number, scale: number): number {
     // 묶음(CONTEXT_FOLD_BATCH)으로 미뤄 둔 접기가 있으면 먼저 접는다 — 접으면 들어가는 대화를 요약으로 버리지 않는다.
     if (AGENT_TASK_LIMITS.CONTEXT_FOLD_ENABLED && CONTEXT_FOLD_BATCH.MIN_SAVED_CHARS > 0) {
         foldOldToolResults(conversation, { ...FOLD_OPTIONS(), minBatchSavedChars: 0 });
-        if (!over()) return 0;
+        if ((estimateConversationTokens(conversation) + toolTokens) * scale <= budget) return 0;
     }
     const target = Math.floor(budget * CONTEXT_HANDOFF.TARGET_RATIO - toolTokens * scale);
     return compactWithHandoff(conversation, target, (msgs) => estimateConversationTokens(msgs) * scale).dropped;
@@ -128,20 +121,31 @@ export async function callAgentTurnWithContext(p: TurnContextInput): ReturnType<
 
 async function callAgentTurnWithContextInner(p: TurnContextInput): ReturnType<typeof callAgentTurnWithBudget> {
     touchProgress(p.taskId); // 마지막 진행 시각(191, R8) — 턴 시작
+    const budget = inputBudgetFor(p.roleState.client.model);
+    const scale = calibrationScale(lastUsage.get(p.conversation));
+    const toolTokens = estimateToolSchemaTokens(p.tools);
+    const measure = (): number => estimateConversationTokens(p.conversation) + toolTokens;
+    let estimated = measure();
     if (AGENT_TASK_LIMITS.CONTEXT_FOLD_ENABLED) {
         const options = FOLD_OPTIONS();
         const threshold = CONTEXT_FOLD_BATCH.PRESSURE_PERCENT;
-        if (threshold > 0 && (contextUsageRatio(p.conversation, p.tools, p.roleState.client.model) ?? 0) >= threshold / 100) {
+        if (threshold > 0 && budget !== null && budget > 0 && estimated * scale / budget >= threshold / 100) {
             options.keepTurns = Math.min(options.keepTurns, CONTEXT_FOLD_BATCH.PRESSURE_KEEP_TURNS);
             options.minBatchSavedChars = 0;
         }
         const fold = foldOldToolResults(p.conversation, options);
-        if (fold.folded > 0) logger.info(`[AgentTask] 도구 결과 접기: ${p.taskId} (turn ${p.turn + 1}, ${fold.folded}건, -${fold.savedChars}자)`);
+        if (fold.folded > 0) {
+            estimated = measure();
+            logger.info(`[AgentTask] 도구 결과 접기: ${p.taskId} (turn ${p.turn + 1}, ${fold.folded}건, -${fold.savedChars}자)`);
+        }
     }
-    const dropped = fitToWindow(p.conversation, p.tools, p.roleState.client.model);
+    let dropped = 0;
+    if (CONTEXT_HANDOFF.ENABLED && budget !== null && estimated * scale > budget) {
+        dropped = fitToWindow(p.conversation, toolTokens, budget, scale);
+        estimated = measure();
+    }
     if (dropped > 0) logger.info(`[AgentTask] 창 초과 — 인계 요약으로 정리: ${p.taskId} (turn ${p.turn + 1}, 메시지 ${dropped}개)`);
     let trimmed = dropped > 0;
-    let estimated = estimateConversationTokens(p.conversation) + estimateToolSchemaTokens(p.tools);
     const startedAt = Date.now();
     let out: Awaited<ReturnType<typeof callAgentTurnWithBudget>>;
     try {

@@ -11,6 +11,7 @@ jest.mock('../../config/model-pool', () => {
 });
 jest.mock('./turn-call', () => ({ callAgentTurnWithBudget: jest.fn() }));
 
+import * as estimate from './context-estimate';
 import { callAgentTurnWithContext, contextUsageRatio, isContextOverflowError } from './turn-context';
 import { callAgentTurnWithBudget } from './turn-call';
 import { isHandoffSummary } from './context-handoff';
@@ -266,5 +267,25 @@ it('입력 예산 압박이 있는 풀 모델만 묶음 임계 전에도 최근 
         }
     } finally {
         Object.assign(CONTEXT_FOLD_BATCH, saved);
+    }
+});
+
+it('변경이 없는 턴은 대화와 도구를 한 번만 세고 접은 턴은 대화만 다시 센다', async () => {
+    const chat = jest.spyOn(estimate, 'estimateConversationTokens');
+    const tools = jest.spyOn(estimate, 'estimateToolSchemaTokens');
+    try {
+        await callAgentTurnWithContext(base(conv(2, 100)));
+        expect(chat).toHaveBeenCalledTimes(1);
+        expect(tools).toHaveBeenCalledTimes(1);
+        chat.mockClear();
+        tools.mockClear();
+        const messages = conv(6, 2000);
+        await callAgentTurnWithContext(base(messages));
+        expect(isFoldedToolResult(messages[3].content as string)).toBe(true);
+        expect(chat).toHaveBeenCalledTimes(2);
+        expect(tools).toHaveBeenCalledTimes(1);
+    } finally {
+        chat.mockRestore();
+        tools.mockRestore();
     }
 });

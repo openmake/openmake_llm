@@ -1,4 +1,4 @@
-import { priorRepetition, repetitionVerdict, cycleVerdict, rereadNote, retryAfterUnknownOutcome, sameErrorVerdict } from './tool-loop-guard';
+import { toolLoopHistory, priorRepetition, repetitionVerdict, cycleVerdict, rereadNote, retryAfterUnknownOutcome, sameErrorVerdict } from './tool-loop-guard';
 import {
     getLocalBridgeUnknownOutcomeNotice, getAgentTaskUnknownOutcomeDeclinedNotice,
     getToolLoopBlockedResult, getToolLoopSameErrorBlockedResult, getToolLoopSameErrorNote, isToolLoopBlockedResult,
@@ -450,4 +450,19 @@ describe('sameErrorVerdict — 인자를 바꿔도 같은 오류로 연속 실�
         expect(v.blockedResult).toContain('(마지막 오류: 정규식이 올바르지 않습니다: Invalid group modifier)');
         expect(verdict(failing(2, base(), wrapped)).noteFor(wrapped)).toBe(getToolLoopSameErrorNote(3));
     });
+});
+
+it('같은 판정에 공유한 기록은 다음 호출의 결과를 섞지 않는다', () => {
+    const conv = base();
+    const args = { command: 'npm test' };
+    const error = 'Error: [stderr]\nboom\n[exit=1 5ms]';
+    for (let i = 0; i < 3; i++) round(conv, 'bash', args, error);
+    const snapshot = toolLoopHistory(conv);
+    const before = priorRepetition(conv, 'bash', args);
+    const limits = { warn: 2, block: 3, excerptMaxChars: 50 };
+    expect(sameErrorVerdict(snapshot, 'bash', limits).block).toBe(true);
+    expect(cycleVerdict(snapshot, 'bash', args).block).toBe(false);
+    round(conv, 'bash', args, 'ok');
+    expect(priorRepetition(snapshot, 'bash', args)).toEqual(before);
+    expect(priorRepetition(toolLoopHistory(conv), 'bash', args)).not.toEqual(before);
 });
