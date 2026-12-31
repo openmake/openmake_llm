@@ -121,8 +121,8 @@ export const mcpToolRuntime: ToolRuntime = {
     async onUserLogout(userId: string): Promise<void> {
         await withSupervisor('onUserLogout', sv => sv.onUserLogout(userId));
     },
-    async onChatStart(userId: string, chatId: string): Promise<void> {
-        await withSupervisor('onChatStart', sv => sv.onChatStart(userId, chatId));
+    async onChatStart(userId: string, chatId: string, opts?: { startServers?: boolean }): Promise<void> {
+        await withSupervisor('onChatStart', sv => sv.onChatStart(userId, chatId, opts));
     },
     async onChatEnd(userId: string, chatId: string): Promise<void> {
         await withSupervisor('onChatEnd', sv => sv.onChatEnd(userId, chatId));
@@ -132,8 +132,8 @@ export const mcpToolRuntime: ToolRuntime = {
      * 일회성 실행이라 도구 목록을 모으는 시점에 풀이 비어 있으면 그 실행 내내 user MCP 도구가 없다
      * (실측: mcp_list_tools 가 "설치된 서버 없음" 을 반환해 모델이 작업을 포기했다).
      */
-    async ensureUserToolsForTask(userId: string, taskId: string): Promise<void> {
-        await withSupervisor('ensureUserToolsForTask', sv => sv.ensureUserServers(userId, `task=${taskId}`));
+    async ensureUserToolsForTask(userId: string, taskId: string, opts?: { startServers?: boolean }): Promise<void> {
+        await withSupervisor('ensureUserToolsForTask', sv => sv.ensureUserServers(userId, `task=${taskId}`, opts));
     },
     /** 작업 종료(R6) — ensureUserToolsForTask 의 짝. 참조를 놓고 채팅·다른 작업이 없으면 per_chat 서버를 닫는다. */
     async releaseUserToolsForTask(userId: string, taskId: string): Promise<void> {

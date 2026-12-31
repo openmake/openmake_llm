@@ -86,13 +86,14 @@ export interface ToolRuntime {
     // 세션 수명주기 — 외부 MCP 서버 풀을 띄우고 내리는 신호. 내장 전용 런타임에서는 no-op.
     onUserLogin(userId: string): Promise<void>;
     onUserLogout(userId: string): Promise<void>;
-    onChatStart(userId: string, chatId: string): Promise<void>;
+    /** startServers 가 false 면 장부만 적고 서버를 띄우지 않는다(내부 전용 여부가 정해지기 전) */
+    onChatStart(userId: string, chatId: string, opts?: { startServers?: boolean }): Promise<void>;
     onChatEnd(userId: string, chatId: string): Promise<void>;
     /**
      * 에이전트 작업 실행 직전 사용자 도구 보장 — 채팅과 달리 **반드시 await** 해야 한다.
      * 일회성 실행이라 도구 목록을 모으는 시점에 풀이 비어 있으면 그 실행 내내 사용자 MCP 도구가 없다.
      */
-    ensureUserToolsForTask(userId: string, taskId: string): Promise<void>;
+    ensureUserToolsForTask(userId: string, taskId: string, opts?: { startServers?: boolean }): Promise<void>;
     /** 에이전트 작업 종료(R6) — 그 작업의 사용자 도구 참조를 놓는다. 채팅·다른 작업이 없으면 per_chat 서버를 닫는다. */
     releaseUserToolsForTask(userId: string, taskId: string): Promise<void>;
     /**

@@ -255,7 +255,7 @@ export class AgentTaskService {
             // user MCP 풀 보장 — 도구를 모으기 **전에** await 해야 한다. 채팅 경로만 풀을 채우던
             // 탓에, 프로세스 재시작 후 채팅 없이 바로 실행한 작업은 user MCP 도구가 0개인 채로
             // 돌아 모델이 "MCP 서버 미설치"로 오판하고 포기했다. 멱등이라 재실행 비용은 없다.
-            await getToolRuntime().ensureUserToolsForTask(userId, taskId);
+            await getToolRuntime().ensureUserToolsForTask(userId, taskId, { startServers: !taskEgress.internalOnly });
 
             // 역할 게이팅(채팅 경로와 동일) — 고위험 전역 도구(Python REPL 등)를 역할 미달 user 에게서 제거.
             const allTools = filterRestrictedTools((await mcp.listLLMTools({ userId })) as unknown as ToolDefinition[], userRole);

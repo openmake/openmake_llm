@@ -128,13 +128,14 @@ export async function handleChatMessage(
         else if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(payload));
     };
 
-    // Phase 7 lifecycle hook — per_chat MCP 서버 spawn.
+    // Phase 7 lifecycle hook — 여기서는 열린 채팅으로 적기만 한다. 서버는 내부 전용 턴이 아니라고 정해진 뒤 파이프라인이 startUserServers 로 띄운다.
     // chatId 식별자: 우선 sessionId, 없으면 anonSessionId, 없으면 timestamp.
     const chatHookUserId = extWs._authenticatedUserId !== undefined ? String(extWs._authenticatedUserId) : undefined;
     const chatHookId = sessionId || anonSessionId || `ws-${Date.now()}`;
-    if (chatHookUserId) {
-        void import('../runtime-ports/tool-runtime').then(m => m.getToolRuntime().onChatStart(chatHookUserId, chatHookId)).catch(() => { /* noop */ });
-    }
+    const chatStart = chatHookUserId
+        ? async (startServers: boolean): Promise<void> => (await import('../runtime-ports/tool-runtime')).getToolRuntime().onChatStart(chatHookUserId, chatHookId, { startServers })
+        : undefined;
+    void chatStart?.(false).catch(() => { /* noop */ });
 
     // catch 블록(B4 디버그 큐)에서 접근하기 위해 try 외부에 선언.
     // try 안에서 실제 값으로 갱신된다.
@@ -394,6 +395,7 @@ export async function handleChatMessage(
             },
             format: msg.format as import('../llm').FormatOption,
             onAgentSelected: (agent) => out({ type: 'agent_selected', agent }),
+            ...(chatStart ? { startUserServers: () => chatStart(true) } : {}),
             onServedModel: (served) => { selectedModel = served; emitServedModel(served); }, // 실제 응답 모델 — 오류 경로 라벨도 갱신
             onModeProgress: (modeId, progress) => {
                 if (!getChatModes().some((m) => m.id === modeId)) return;

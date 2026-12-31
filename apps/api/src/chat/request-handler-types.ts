@@ -171,6 +171,8 @@ export interface ChatRequestParams {
      * 값은 응답 model 과 같은 형식(servedModelLabel). 같은 값이 여러 번 올 수 있으니 수신자가 거른다.
      */
     onServedModel?: (model: string) => void;
+    /** 사용자 서버 띄우기 — 내부 전용 턴이 아니라고 정해진 뒤 파이프라인이 부른다. 주지 않으면(REST·Discord) 띄우지 않는다. */
+    startUserServers?: () => Promise<void>;
     /** 채팅 모드 진행 콜백 — (모드 id, 진행 상황). 모양은 그 모드가 정한다 */
     onModeProgress?: (modeId: string, progress: unknown) => void;
     /** 스킬 활성화 콜백 - 에이전트에 주입된 스킬 이름 목록 */

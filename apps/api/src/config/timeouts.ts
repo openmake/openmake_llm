@@ -263,6 +263,9 @@ export const USER_POOL_IDLE_TTL_MS = parseInt(process.env.MCP_USER_POOL_IDLE_TTL
 /** 유휴 회수 스윕 주기(ms) */
 export const USER_POOL_IDLE_SWEEP_MS = 60_000;
 
+/** 채팅 턴이 도구 목록을 만들기 전에 사용자 서버가 뜨기를 기다리는 상한(ms) — 띄우기를 시작한 때부터 잰다. 0 이면 기다리지 않는다. */
+export const MCP_CHAT_START_WAIT_MS = parseInt(process.env.MCP_CHAT_START_WAIT_MS || '5000', 10);
+
 /**
  * 전역 MCP 서버 자동 재연결 (2026-09-30).
  *
