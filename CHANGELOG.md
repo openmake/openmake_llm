@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.237.0](https://github.com/openmake/openmake_llm/compare/v1.236.1...v1.237.0) (2026-12-31)
+
+
+### ✨ 기능
+
+* **llm:** report pressure transitions without logging requests ([775ee9d](https://github.com/openmake/openmake_llm/commit/775ee9d8fc7b68fddd2c7983711c97c79eafa310))
+* **llm:** reserve chat capacity under shared vLLM pressure ([82e7859](https://github.com/openmake/openmake_llm/commit/82e785970102b0ebe34999186ae2cb381e2ace2a))
+
 ## [1.236.1](https://github.com/openmake/openmake_llm/compare/v1.236.0...v1.236.1) (2026-12-31)
 
 
