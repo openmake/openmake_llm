@@ -3,7 +3,7 @@
  */
 import { ApprovalRegistry, type ApprovalStore } from '../approval-gate';
 import { approvalServerOf } from '../../../tool-contract/canonical-tool-name';
-import type { ApprovalRow } from '../../../data/repositories/agent-task-approval-repository';
+import { ApprovalOutcomeUnknownError, type ApprovalRow } from '../../../data/repositories/agent-task-approval-repository';
 
 /** 진행적 공개 호출을 `서버::도구` 로 푸는 런타임 */
 const runtime = {
@@ -70,21 +70,53 @@ describe('승인 기록의 대상 서버', () => {
         await expect(result).resolves.toMatchObject({ decision: 'rejected' });
     });
 
-    it('같은 호출을 다른 서버로 물으면 앞의 대기는 답 없이 끝나고, 그 카드에는 답할 수 없다', async () => {
-        const registry = new ApprovalRegistry();
-        const ask = (serverId: string | null, q = 'x') => registry.request(
-            { taskId: 't1', userId: '3', toolName: 'crm::search', args: { q }, server: { serverId, serverName: 'crm' } }, { timeoutMs: 60_000 });
-        const first = ask('mcp-a');
-        const other = ask('mcp-a', 'y');
+    /** 다른 서버의 행을 닫는 저장소 — 닫은 id 를 돌려준다. fail 이 던지면 하나도 바뀌지 않는다 */
+    function closingStore(fail: (serverId: string | null | undefined) => void = () => undefined) {
+        const rows: Array<{ id: string; hash: string; server: string | null | undefined }> = [];
+        const { store } = fakeStore();
+        const insertPending: ApprovalStore['insertPending'] = async (row) => {
+            fail(row.serverId);
+            const closed = rows.filter((r) => r.hash === row.argsHash && r.server !== row.serverId).map((r) => r.id);
+            rows.push({ id: row.approvalId, hash: row.argsHash, server: row.serverId });
+            return closed;
+        };
+        const registry = new ApprovalRegistry({ ...store, insertPending, listPending: async () => [], getPending: async () => undefined, markDecided: async () => false });
+        const ask = async (serverId: string | null, q = 'x') => {
+            const p = registry.request(
+                { taskId: 't1', userId: '3', toolName: 'crm::search', args: { q }, server: { serverId, serverName: 'crm' } }, { timeoutMs: 60_000 });
+            await new Promise((r) => setImmediate(r));
+            return { p };
+        };
+        return { registry, ask };
+    }
+
+    it('같은 호출을 다른 서버로 물으면 저장소가 닫은 행의 대기만 답 없이 끝나고, 그 카드에는 답할 수 없다', async () => {
+        const { registry, ask } = closingStore();
+        const first = await ask('mcp-a');
+        const other = await ask('mcp-a', 'y');
         const [a, y] = await registry.list('3');
-        const second = ask('mcp-b');
-        await expect(first).resolves.toMatchObject({ decision: 'rejected', reason: 'timeout' });
+        const second = await ask('mcp-b');
+        await expect(first.p).resolves.toMatchObject({ decision: 'rejected', reason: 'timeout' });
         await expect(registry.approve(a!.approvalId, '3')).resolves.toBe(false);
         const left = await registry.list('3');
-        expect(left.map((p) => p.approvalId)).toEqual([y!.approvalId, left[1]!.approvalId]);
-        const same = ask('mcp-b'); // 같은 서버로 물은 것은 끝내지 않는다
-        for (const p of await registry.list('3')) await registry.approve(p.approvalId, '3');
-        for (const r of [other, second, same]) await expect(r).resolves.toMatchObject({ decision: 'approved' });
+        expect(left.map((p) => [p.approvalId, p.serverId])).toEqual([[y!.approvalId, 'mcp-a'], [expect.any(String), 'mcp-b']]);
+        for (const p of left) await registry.approve(p.approvalId, '3');
+        for (const r of [other, second]) await expect(r.p).resolves.toMatchObject({ decision: 'approved' });
+    });
+
+    it('새 요청을 저장하지 못한 것이 분명하면 메모리로 묻고, 앞 서버의 대기도 그대로 답을 받는다', async () => {
+        const { registry, ask } = closingStore((serverId) => { if (serverId === 'mcp-b') throw new Error('db down'); });
+        const both = [await ask('mcp-a'), await ask('mcp-b')];
+        const cards = await registry.list('3');
+        expect(cards.map((p) => p.serverId)).toEqual(['mcp-a', 'mcp-b']);
+        for (const p of cards) await registry.approve(p.approvalId, '3');
+        for (const r of both) await expect(r.p).resolves.toMatchObject({ decision: 'approved' });
+    });
+
+    it('요청이 저장됐는지 모르면 묻지도 실행하지도 않는다', async () => {
+        const { registry, ask } = closingStore(() => { throw new ApprovalOutcomeUnknownError(new Error('read ECONNRESET')); });
+        await expect((await ask('mcp-a')).p).resolves.toEqual({ decision: 'rejected', reason: 'timeout', waitedMs: 0 });
+        await expect(registry.list('3')).resolves.toEqual([]);
     });
 
     it('승인 기록에 남길 서버 — 정한 서버의 id·이름, 못 정했으면 호출이 댄 이름만, 외부 호출이 아니면 없음', () => {

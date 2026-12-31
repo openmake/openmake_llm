@@ -14,7 +14,6 @@
  *
  * @module services/task-sandbox/approval-gate
  */
-import { approvalCallOf, retireOtherServers, type ApprovalCall } from './approval-call';
 import type { TaskSandboxApprovalPolicy } from '../../config/task-sandbox';
 import { isSensitivePath } from './sensitive-paths';
 import { redactApprovalArgs, redactApprovalPreview } from './approval-redact';
@@ -22,7 +21,7 @@ import { approvalFloorReason, floorDeniedUnderPolicy, writeTargetPath } from './
 import { createLogger } from '../../utils/logger';
 import { getPool } from '../../data/models/unified-database';
 import { classifyToolRisk, policyRequiresApproval, isThirdPartyTool, requiredToolsAllBlocked, HITL_ALWAYS_WAIT_TOOLS, HITL_PARK_ALWAYS_TOOLS, type ToolRiskClass } from '../../config/tool-policy';
-import { AgentTaskApprovalRepository, hashApprovalArgs, type ApprovalRow } from '../../data/repositories/agent-task-approval-repository';
+import { AgentTaskApprovalRepository, ApprovalOutcomeUnknownError, hashApprovalArgs, type ApprovalRow } from '../../data/repositories/agent-task-approval-repository';
 import { getConfig } from '../../config/env';
 import { AGENT_TASK_LIMITS, APPROVAL_RECENT_WINDOW_MS } from '../../config/runtime-limits';
 import { UNATTENDED_APPROVAL_OUTCOME, resolveUnattendedOutcome } from '../../config/agent-task-approval';
@@ -98,8 +97,9 @@ type ApprovalDecision = 'approved' | 'rejected';
  *  저장소에 pending 으로 남긴 경우 —
  *  호출부는 작업을 주차(AgentTaskParked)하고, 답이 오면 재개된 작업이 같은 호출에서 결정을 이어받는다.
  *  'unattended': 무인 작업(예약 실행)이라 기다리지 않고 설정된 결론으로 끝낸 경우 — 사용자의 거절이 아니다.
- *  'policy_floor': 정책 none 에서 바닥 호출(승인할 사람이 없으므로 거절). */
-export type ApprovalRejectReason = 'timeout' | 'user' | 'abort' | 'parked' | 'unattended' | 'policy_floor';
+ *  'policy_floor': 정책 none 에서 바닥 호출(승인할 사람이 없으므로 거절).
+ *  'server_unread': 어느 서버로 갈지 읽지 못해 묻지 않았다(SERVER_UNREAD) — 거절이 아니라 오류다. */
+export type ApprovalRejectReason = 'timeout' | 'user' | 'abort' | 'parked' | 'unattended' | 'policy_floor' | 'server_unread';
 
 /** 승인 요청의 해소 결과 — 결정 + (ask_human 자유텍스트 응답 시) 사용자 답변 본문. */
 export interface ApprovalResult {
@@ -150,8 +150,8 @@ export interface PendingApproval {
     preview?: string;
     /** 현재 담당자(138) — 없으면 소유자(userId). 이관·에스컬레이션으로 바뀐다 */
     assigneeUserId?: string;
-    /** 대상 서버 이름(259) — 외부 서버 호출이면 도구 이름 옆에 보인다 */
-    serverName?: string;
+    /** 대상 서버(259) — 외부 서버 호출이면 이름을 도구 이름 옆에 보인다. 정하지 못했으면 id 가 없다 */
+    serverName?: string; serverId?: string;
 }
 
 interface Waiter {
@@ -160,8 +160,6 @@ interface Waiter {
     timer: NodeJS.Timeout;
     /** 자동승인에서도 묻는 바닥 호출(approval-floor) — 요청 시점의 원래 인자로 판정해 둔다. */
     floor: boolean;
-    /** 같은 호출(task+tool+인자)인지와 대상 서버 — 다른 서버로 다시 물으면 이 대기를 끝낸다(retireOtherServers). */
-    call: ApprovalCall;
     /** 자리가 없어 결정을 저장하는 중 — 그동안 온 두 번째 결정·중단·타이머는 무시한다(waiter 는 남아 철회는 consumed). */
     saving?: boolean;
 }
@@ -186,6 +184,7 @@ function rowToPending(r: ApprovalRow): PendingApproval {
         ...(r.preview ? { preview: r.preview } : {}),
         ...(r.assignee_user_id ? { assigneeUserId: r.assignee_user_id } : {}),
         ...(r.server_name ? { serverName: r.server_name } : {}),
+        ...(r.server_id ? { serverId: r.server_id } : {}),
     };
 }
 
@@ -210,9 +209,10 @@ export class ApprovalRegistry {
 
     private get slotPort(): ApprovalSlotPort { return this.slots ?? defaultSlotPort(); }
 
-    private async persist<T>(fn: (s: ApprovalStore) => Promise<T>): Promise<T | undefined> {
+    private async persist<T>(fn: (s: ApprovalStore) => Promise<T>, failed?: (e: unknown) => void): Promise<T | undefined> {
         if (!this.store) return undefined;
         try { return await fn(this.store); } catch (e) {
+            failed?.(e);
             logger.warn(`승인 영속 실패(무시): ${e instanceof Error ? e.message : e}`);
             return undefined;
         }
@@ -345,12 +345,10 @@ export class ApprovalRegistry {
         // 재시작 후 이어받기(124): 같은 호출에 이미 내려진 결정이 있으면 대기 없이 소비하고,
         // 살아 있는 pending 이 있으면 그 id 를 그대로 써서 승인함의 항목이 바뀌지 않게 한다.
         const argsHash = hashApprovalArgs(input.args);
-        const call = approvalCallOf(input, argsHash);
         // 저장소가 없으면(테스트·비영속) 대기 등록까지 동기적으로 끝낸다 — 호출 직후 list() 가 보이도록.
         if (this.store) await this.closing.get(input.taskId);
         // 취소 때 무효화가 실패해 남은 취소 전 결정은 이어받기가 스스로 거른다(저장소의 마지막 취소 전이 기준 — 재시작 뒤에도 유지)
-        let prior = this.store ? await this.persist((s) => s.takeoverForCall(input.taskId, input.toolName, argsHash, call.serverId)) : undefined;
-        retireOtherServers(this.waiters.values(), call);
+        let prior = this.store ? await this.persist((s) => s.takeoverForCall(input.taskId, input.toolName, argsHash, input.server?.serverId ?? null)) : undefined;
         // 오래된 미소비 승인은 쓰지 않고 다시 묻는다 — 승인함 "최근 결정" 창을 벗어나면 사용자가 볼 수도 철회할 수도 없다.
         // 질문 도구의 답은 권한이 아니라 사용자의 답이라 그대로 이어받는다. 이어받기가 이미 소비 표시를 했으므로 행은 다시 쓰이지 않는다.
         if (prior?.status === 'approved' && !HITL_ALWAYS_WAIT_TOOLS.has(input.toolName)
@@ -374,15 +372,19 @@ export class ApprovalRegistry {
             approvalId, ...core, createdAt: prior ? new Date(prior.created_at).getTime() : Date.now(),
             riskClass, sensitive: isSensitiveWrite(input.toolName, input.args),
             ...(preview ? { preview } : prior?.preview ? { preview: prior.preview } : {}),
-            ...(input.server ? { serverName: input.server.serverName } : {}),
+            ...(input.server ? { serverName: input.server.serverName, ...(input.server.serverId ? { serverId: input.server.serverId } : {}) } : {}),
         };
         if (!prior && this.store) {
-            await this.persist((s) => s.insertPending({ approvalId, ...core, argsHash, riskClass, timeoutMs: opts.timeoutMs, preview, ...(input.server ?? {}) }));
+            let unknown = false; // 저장됐는지 모르면 묻지도 실행하지도 않는다. 저장하지 못한 것이 분명하면 메모리로만 묻는다
+            const closed = await this.persist((s) => s.insertPending({ approvalId, ...core, argsHash, riskClass, timeoutMs: opts.timeoutMs, preview, ...(input.server ?? {}) }),
+                (e) => { unknown = e instanceof ApprovalOutcomeUnknownError; });
+            if (unknown) return { decision: 'rejected', reason: opts.signal?.aborted ? 'abort' : 'timeout', waitedMs: 0 };
+            // 같은 호출을 다른 서버로 물어 둔 대기는 행이 닫혔으므로 답 없이 끝낸다 — 닫힌 카드의 답으로 실행하지 않는다
+            for (const id of closed || []) this.waiters.get(id)?.resolve({ decision: 'rejected', reason: 'timeout', waitedMs: 0 });
             void this.event(approvalId, 'requested', null, { toolName: input.toolName, riskClass, ...(opts.policy ? { policy: opts.policy } : {}) });
         }
         // 슬롯 양보(재시도 카드가 대기열을 막는 문제) — parked 를 받으면 그 자리에서 주차하는 재개 가능한 대기만.
         // 결정 때 자리가 없으면 결정을 미소비로 저장하고 주차로 넘기므로, 넘길 곳(대기 연장 저장소)이 있어야 한다.
-        retireOtherServers(this.waiters.values(), call); // 행을 넣는 사이에 등록된 것
         const yieldable = !!opts.parkable && !opts.parkDeferred && !!this.store?.extendPending;
         return new Promise<ApprovalResult>((resolvePromise) => {
             const settle = ({ decidedBy, stored, ...r }: ApprovalDecisionInput) => {
@@ -420,7 +422,7 @@ export class ApprovalRegistry {
             const timer = graceMs > 0
                 ? setTimeout(() => settle({ decision: 'rejected', reason: 'parked' }), graceMs)
                 : setTimeout(() => settle({ decision: 'rejected', reason: this.canPark(input.toolName) ? 'parked' : 'timeout' }), opts.timeoutMs);
-            this.waiters.set(approvalId, { pending, resolve: (r) => settle(r), timer, floor: approvalFloorReason(input.toolName, input.args) !== null, call });
+            this.waiters.set(approvalId, { pending, resolve: (r) => settle(r), timer, floor: approvalFloorReason(input.toolName, input.args) !== null });
             if (opts.signal) {
                 if (opts.signal.aborted) { settle({ decision: 'rejected', reason: 'abort' }); return; }
                 opts.signal.addEventListener('abort', () => settle({ decision: 'rejected', reason: 'abort' }), { once: true });
@@ -581,7 +583,7 @@ export function getApprovalRegistry(): ApprovalRegistry {
             markDecided: (id, s, t, by, c) => lazy().markDecided(id, s, t, by, c),
             listPending: (u) => lazy().listPending(u),
             getPending: (id) => lazy().getPending(id),
-            takeoverForCall: (t, n, h, sid) => lazy().takeoverForCall(t, n, h, sid),
+            takeoverForCall: (t, n, h, s) => lazy().takeoverForCall(t, n, h, s),
             expirePendingForTask: (t, s) => lazy().expirePendingForTask(t, s),
             getById: (id) => lazy().getById(id),
             revokeUnconsumed: (id, a, admin) => lazy().revokeUnconsumed(id, a, admin),

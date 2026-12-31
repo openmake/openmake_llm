@@ -19,6 +19,9 @@ export function getApprovalRejectedNotice(toolName: string, reason?: string, use
     if (reason === 'unattended') {
         return `Error: 이 호출(${toolName})은 승인이 필요한데, 지금은 승인할 사람이 없는 무인 실행(예약)이라 기다리지 않고 실행하지 않았습니다. 같은 결과를 다른 경로(다른 도구·명령)로 얻으려 하지 말고, 승인이 필요 없는 범위에서 작업을 마무리한 뒤 하지 못한 일과 그 이유를 결과에 적으세요.`;
     }
+    if (reason === 'server_unread') {
+        return `Error: 서버 목록을 읽지 못해 어느 서버로 가는 호출인지 정할 수 없어 실행하지 않았습니다(${toolName}). 일시적인 오류이고 사용자가 거절한 것이 아닙니다 — 잠시 뒤 같은 인자로 다시 호출하세요.`;
+    }
     if (reason === 'policy_floor') {
         return `Error: 도구 ${toolName} 은(는) 승인 정책 'none'(무승인) 작업에서는 쓸 수 없습니다 — 외부 MCP 도구·자격증명 파일·에이전트 지시 파일 쓰기는 사람의 승인이 필요한 호출입니다. 이 도구 없이 목표를 진행하거나, 그럴 수 없으면 terminate 로 사유를 남기세요.`;
     }

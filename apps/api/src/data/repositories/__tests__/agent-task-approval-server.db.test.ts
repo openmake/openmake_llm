@@ -7,7 +7,7 @@
 import { randomUUID } from 'crypto';
 import { Pool, type PoolClient } from 'pg';
 import { AGENT_TASK_PARKED_REASON } from '../../../config/agent-task-park-reasons';
-import { AgentTaskApprovalRepository, hashApprovalArgs } from '../agent-task-approval-repository';
+import { AgentTaskApprovalRepository, ApprovalOutcomeUnknownError, hashApprovalArgs } from '../agent-task-approval-repository';
 import { clientAsPool } from '../../../__tests__/helpers/client-as-pool';
 import { AgentTaskRepository } from '../agent-task-repository';
 
@@ -73,6 +73,8 @@ describeOrSkip('AgentTaskApprovalRepository — 대상 서버로 이어받기 (�
             const t = await task('diff');
             const id = await decided(repo, t, 'a', before);
             await expect(repo.takeoverForCall(t, 'mcp_call', argsHash, now)).resolves.toBeUndefined();
+            const next = { approvalId: `${t}-n`, taskId: t, userId, toolName: 'mcp_call', args, argsHash, timeoutMs: 60_000, serverId: now, serverName: 'crm' };
+            await expect(repo.insertPending(next)).resolves.toEqual([id]);
             expect(await repo.getById(id)).toMatchObject({ status: 'aborted', consumed_at: null, decided_by: userId, server_id: before });
             const events = await c.query('SELECT kind, detail FROM agent_task_approval_events WHERE approval_id = $1', [id]);
             expect(events.rows).toEqual([{ kind: 'aborted', detail: { reason: 'server_changed', serverId: now } }]);
@@ -107,6 +109,8 @@ describeOrSkip('AgentTaskApprovalRepository — 대상 서버로 이어받기 (�
             const rejected = await decided(repo, t, 'a', 'mcp-a', 'rejected');
             const other = await decided(repo, t, 'c', 'mcp-a', 'approved', 'other-hash');
             await expect(repo.takeoverForCall(t, 'mcp_call', argsHash, 'mcp-b')).resolves.toBeUndefined();
+            expect(await repo.getById(rejected)).toMatchObject({ status: 'rejected', consumed_at: null }); // 찾아보기만 해서는 닫지 않는다
+            await decided(repo, t, 'b', 'mcp-b');
             expect(await repo.getById(rejected)).toMatchObject({ status: 'rejected', consumed_at: expect.anything() });
             expect((await repo.listRejectedForTask(t)).length).toBe(1);
             expect(await repo.getById(other)).toMatchObject({ status: 'approved', consumed_at: null });
@@ -190,7 +194,48 @@ describeOrSkip('AgentTaskApprovalRepository — 대상 서버로 이어받기 (�
         });
     });
 
-    it('이어받기를 거치지 않고 넣어도 다른 서버의 살아 있는 행을 닫는다', async () => {
+    it.each(['pending', 'approved', 'rejected'] as const)('새 행을 넣지 못하면 닫은 것도 되돌려진다 — 앞 서버의 %s 가 그대로 살아 있다', async (status) => {
+        await inTx(async (repo, task, c) => {
+            const t = await task('atomic');
+            const row = { taskId: t, userId, toolName: 'mcp_call', args, argsHash, timeoutMs: 60_000, serverName: 'crm' };
+            await repo.insertPending({ ...row, approvalId: `${t}-a`, serverId: 'mcp-a' });
+            if (status !== 'pending') await repo.markDecided(`${t}-a`, status, undefined, userId);
+            await expect(repo.insertPending({ ...row, approvalId: `${t}-b`, serverId: 'mcp-b', timeoutMs: Number.NaN })).rejects.not.toBeInstanceOf(ApprovalOutcomeUnknownError);
+            await expect(repo.takeoverForCall(t, 'mcp_call', argsHash, 'mcp-a')).resolves.toMatchObject({ approval_id: `${t}-a`, status });
+            expect((await c.query('SELECT 1 FROM agent_task_approval_events WHERE approval_id = $1', [`${t}-a`])).rowCount).toBe(0);
+        });
+    });
+
+    it('커밋된 뒤 응답이 끊기면 다시 넣지 않고 모른다고 알린다 — 그 사이 다른 서버로 받은 승인이 그대로다', async () => {
+        const t = `${tag}-lost`;
+        await pool.query(`INSERT INTO users (id, username, password_hash) VALUES ($1, $1, 'x')`, [userId]);
+        await pool.query(`INSERT INTO agent_tasks (id, user_id, goal, status) VALUES ($1, $2, 'server fixture', 'paused')`, [t, userId]);
+        try {
+            const repo = new AgentTaskApprovalRepository(pool);
+            const row = { taskId: t, userId, toolName: 'mcp_call', args, argsHash, timeoutMs: 60_000, serverName: 'crm' };
+            let begun = 0;
+            const cut = new AgentTaskApprovalRepository({ connect: async () => {
+                const c = await pool.connect();
+                return { release: () => c.release(), query: async (sql: string, params?: unknown[]) => {
+                    if (sql === 'BEGIN') begun++;
+                    const r = await c.query(sql, params);
+                    if (sql !== 'COMMIT') return r;
+                    await repo.insertPending({ ...row, approvalId: `${t}-b`, serverId: 'mcp-b' });
+                    await repo.markDecided(`${t}-b`, 'approved', undefined, userId);
+                    throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+                } };
+            } } as unknown as Pool);
+            await expect(cut.insertPending({ ...row, approvalId: `${t}-a`, serverId: 'mcp-a' })).rejects.toBeInstanceOf(ApprovalOutcomeUnknownError);
+            expect(begun).toBe(1);
+            expect(await repo.getById(`${t}-a`)).toMatchObject({ status: 'aborted' });
+            await expect(repo.takeoverForCall(t, 'mcp_call', argsHash, 'mcp-b')).resolves.toMatchObject({ approval_id: `${t}-b`, status: 'approved' });
+        } finally {
+            await pool.query('DELETE FROM agent_tasks WHERE id = $1', [t]);
+            await pool.query('DELETE FROM users WHERE id = $1', [userId]);
+        }
+    });
+
+    it('새 행을 넣을 때 다른 서버의 살아 있는 결정을 닫는다', async () => {
         await inTx(async (repo, task) => {
             const t = await task('insert');
             const a = await decided(repo, t, 'a', 'mcp-a');
@@ -240,7 +285,7 @@ describeOrSkip('AgentTaskApprovalRepository — 대상 서버로 이어받기 (�
             await expect(repo.takeoverForCall(t, 'mcp_call', argsHash, 'mcp-a'))
                 .resolves.toMatchObject({ approval_id: `${t}-p`, status: 'pending' });
             await expect(repo.takeoverForCall(t, 'mcp_call', argsHash, 'mcp-b')).resolves.toBeUndefined();
-            await expect(repo.takeoverForCall(t, 'mcp_call', argsHash, 'mcp-a')).resolves.toBeUndefined();
+            await expect(repo.takeoverForCall(t, 'mcp_call', argsHash, 'mcp-a')).resolves.toMatchObject({ approval_id: `${t}-p` });
         });
     });
 });
