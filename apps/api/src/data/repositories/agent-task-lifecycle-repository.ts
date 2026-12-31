@@ -12,7 +12,7 @@ import { recoverableRestartCondition, RECOVERY_COUNT_RESET_REASONS } from './age
 import { claimableLeaseSql, notEvaluationTaskSql, orphanedClaimSql, reclaimableOrphanSql } from './agent-task-lease-sql';
 import { AGENT_TASK_PARKED_REASON, AGENT_TASK_PARK_REASONS, AGENT_TASK_MODEL_WAIT_REASON } from '../../config/agent-task-park-reasons';
 import type { ParkedTaskRow, ParkedListOptions } from './agent-task-park-repository';
-import { decidedAfterTakeoverBoundarySql, withTransitionEventSql } from './agent-task-event-sql';
+import { wakingDecisionSql, withTransitionEventSql } from './agent-task-event-sql';
 import { classifyAgentTaskFailure } from '../../config/agent-task-failure-class';
 import { lockActiveTaskOwner } from '../active-account-lock';
 
@@ -126,7 +126,7 @@ export class AgentTaskLifecycleRepository extends BaseRepository {
                     ${lastEventSql('reason')} AS reason,
                     (EXTRACT(EPOCH FROM (NOW() - ${lastEventSql('created_at')})) * 1000)::bigint AS waited_ms,
                     EXISTS (SELECT 1 FROM agent_task_approvals a WHERE a.task_id = t.id AND a.status IN ('approved', 'rejected') AND a.consumed_at IS NULL
-                                AND ${decidedAfterTakeoverBoundarySql('a', 't.id')}) AS has_decision,
+                                AND ${wakingDecisionSql('a', 't.id')}) AS has_decision,
                     EXISTS (SELECT 1 FROM agent_task_approvals a WHERE a.task_id = t.id AND a.status = 'pending' AND a.expires_at > NOW()) AS has_live_pending${modelWaitCol}
                FROM agent_tasks t WHERE ${parkedTaskCondition('t')} AND ${notEvaluationTaskSql('t')}${filter} ORDER BY t.updated_at ASC, t.id ASC LIMIT $1`,
             params,
@@ -147,7 +147,7 @@ export class AgentTaskLifecycleRepository extends BaseRepository {
                AND ($4 <> '${AGENT_TASK_PARKED_REASON}' OR NOT EXISTS (
                    SELECT 1 FROM agent_task_approvals a WHERE a.task_id = t.id AND
                        ((a.status = 'pending' AND a.expires_at > NOW()) OR
-                        (a.status IN ('approved','rejected') AND a.consumed_at IS NULL AND ${decidedAfterTakeoverBoundarySql('a', 't.id')}))))
+                        (a.status IN ('approved','rejected') AND a.consumed_at IS NULL AND ${wakingDecisionSql('a', 't.id')}))))
                AND ($5::bigint IS NULL OR ${lastEventSql('id')} = $5::bigint)
              RETURNING o.prev`, { taskId: '$1', to: "'failed'", reason: '$2', expireApprovals: p.reason === AGENT_TASK_PARKED_REASON }),
             [taskId, p.error, classifyAgentTaskFailure(p.error), p.reason, p.parkEventId ?? null],

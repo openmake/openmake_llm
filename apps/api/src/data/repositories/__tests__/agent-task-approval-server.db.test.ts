@@ -1,6 +1,6 @@
 /**
  * 승인 기록의 대상 서버(259) — **실제 Postgres**. 저장된 결정은 같은 호출이라도 서버 id 가
- * 같을 때만 이어받고, 서버가 다른 미소비 결정은 닫는다. 모든 행은 트랜잭션 ROLLBACK 으로 사라진다.
+ * 같을 때만 이어받고, 이어받을 것이 없어 새로 물을 때 서버가 다른 미소비 결정을 닫는다. 모든 행은 트랜잭션 ROLLBACK 으로 사라진다.
  * TEST_DATABASE_URL(격리 시험 DB) 이 없으면 skip.
  */
 import { randomUUID } from 'crypto';
@@ -99,16 +99,70 @@ describeOrSkip('AgentTaskApprovalRepository — 대상 서버로 이어받기 (�
         });
     });
 
-    it('거절은 상태를 둔 채 닫고, 같은 서버의 결정은 그대로 이어받으며, 다른 호출의 결정은 건드리지 않는다', async () => {
+    it('새로 물을 때 옛 거절은 상태를 둔 채 닫고, 다른 호출의 결정은 건드리지 않는다', async () => {
         await inTx(async (repo, task) => {
-            const t = await task('mixed');
+            const t = await task('rejected');
             const rejected = await decided(repo, t, 'a', 'mcp-a', 'rejected');
-            const mine = await decided(repo, t, 'b', 'mcp-b');
             const other = await decided(repo, t, 'c', 'mcp-a', 'approved', 'other-hash');
-            await expect(repo.takeoverForCall(t, 'mcp_call', argsHash, 'mcp-b')).resolves.toMatchObject({ approval_id: mine });
+            await expect(repo.takeoverForCall(t, 'mcp_call', argsHash, 'mcp-b')).resolves.toBeUndefined();
             expect(await repo.getById(rejected)).toMatchObject({ status: 'rejected', consumed_at: expect.anything() });
             expect((await repo.listRejectedForTask(t)).length).toBe(1);
             expect(await repo.getById(other)).toMatchObject({ status: 'approved', consumed_at: null });
+        });
+    });
+
+    it('이어받았으면 다른 서버의 결정은 그대로 둔다 — 그 서버의 호출이 따로 받아 쓴다', async () => {
+        await inTx(async (repo, task, c) => {
+            const t = await task('mixed');
+            const rejected = await decided(repo, t, 'a', 'mcp-a', 'rejected');
+            const approved = await decided(repo, t, 'b', 'mcp-b');
+            await expect(repo.takeoverForCall(t, 'mcp_call', argsHash, 'mcp-b')).resolves.toMatchObject({ approval_id: approved });
+            expect(await repo.getById(rejected)).toMatchObject({ status: 'rejected', consumed_at: null });
+            expect((await c.query('SELECT 1 FROM agent_task_approval_events WHERE approval_id = $1', [rejected])).rowCount).toBe(0);
+            await expect(repo.takeoverForCall(t, 'mcp_call', argsHash, 'mcp-a')).resolves.toMatchObject({ approval_id: rejected, status: 'rejected' });
+        });
+    });
+
+    it('이어받고 남은 다른 서버의 결정으로는 주차한 작업을 깨우지 않고, 만료도 막지 않는다', async () => {
+        await inTx(async (repo, task, c) => {
+            const tasks = new AgentTaskRepository(c as unknown as Pool);
+            const t = await task('left');
+            await c.query(`INSERT INTO agent_task_events (task_id, from_status, to_status, reason) VALUES ($1, 'running', 'paused', $2)`, [t, AGENT_TASK_PARKED_REASON]);
+            const parked = async () => (await tasks.listParkedTasks()).find((r) => r.id === t);
+            const ask = (key: string, serverId: string, hash = argsHash) => repo.insertPending({
+                approvalId: `${t}-${key}`, taskId: t, userId, toolName: 'mcp_call', args, argsHash: hash, timeoutMs: 60_000, serverId });
+            // 같은 호출을 B 로 다시 물어 놓은 뒤, 남아 있던 A 카드에 답했다 — B 의 답을 기다린다
+            await ask('b', 'mcp-b');
+            const late = await decided(repo, t, 'a', 'mcp-a', 'rejected');
+            expect(await parked()).toMatchObject({ has_decision: false, has_live_pending: true });
+            await expect(repo.takeoverForCall(t, 'mcp_call', argsHash, 'mcp-b')).resolves.toMatchObject({ approval_id: `${t}-b`, status: 'pending' });
+            expect(await repo.getById(late)).toMatchObject({ consumed_at: null });
+            // B 의 답이 오면 깨어나 이어받고, 다른 호출을 물으며 다시 주차한다
+            await repo.markDecided(`${t}-b`, 'approved', undefined, userId, false);
+            expect(await parked()).toMatchObject({ has_decision: true });
+            await expect(repo.takeoverForCall(t, 'mcp_call', argsHash, 'mcp-b')).resolves.toMatchObject({ approval_id: `${t}-b` });
+            await ask('next', 'mcp-b', 'other-hash');
+            expect(await parked()).toMatchObject({ has_decision: false, has_live_pending: true });
+            const fail = () => tasks.failParkedTask(t, { reason: AGENT_TASK_PARKED_REASON, error: 'hitl_park_expired' });
+            expect(await fail()).toBe(false);
+            await c.query(`UPDATE agent_task_approvals SET expires_at = NOW() WHERE approval_id = $1`, [`${t}-next`]);
+            expect(await fail()).toBe(true);
+        });
+    });
+
+    it('B 의 물음이 답 없이 끝났으면 남은 A 의 결정으로 깨어나고, B 를 새로 물으며 그 결정을 닫는다', async () => {
+        await inTx(async (repo, task, c) => {
+            const tasks = new AgentTaskRepository(c as unknown as Pool);
+            const t = await task('expired-b');
+            await c.query(`INSERT INTO agent_task_events (task_id, from_status, to_status, reason) VALUES ($1, 'running', 'paused', $2)`, [t, AGENT_TASK_PARKED_REASON]);
+            await repo.insertPending({ approvalId: `${t}-b`, taskId: t, userId, toolName: 'mcp_call', args, argsHash, timeoutMs: 60_000, serverId: 'mcp-b' });
+            const late = await decided(repo, t, 'a', 'mcp-a');
+            await c.query(`UPDATE agent_task_approvals SET expires_at = NOW() WHERE approval_id = $1`, [`${t}-b`]);
+            const parked = async () => (await tasks.listParkedTasks()).find((r) => r.id === t);
+            expect(await parked()).toMatchObject({ has_decision: true });
+            await expect(repo.takeoverForCall(t, 'mcp_call', argsHash, 'mcp-b')).resolves.toBeUndefined();
+            expect(await repo.getById(late)).toMatchObject({ status: 'aborted' });
+            expect(await parked()).toMatchObject({ has_decision: false });
         });
     });
 

@@ -159,11 +159,11 @@ export class AgentTaskApprovalRepository extends BaseRepository {
      * 작업의 마지막 취소·실패 전이(agent_task_events)보다 앞서 내린 결정은 쓰지 않는다 — 그 실행이 끝나며 closeTask 가 무효화했어야 할
      * 결정이라, 무효화가 실패하고 재시작돼도 재실행이 재승인 없이 쓰지 않게 한다(fail-closed, 영속 기준). 서버 재시작으로 끊긴 실패
      * ('server restarted' — 좀비 정리·종료 중단 기록)는 경계가 아니다: 그 결정은 재개가 이어받는다(124).
-     * 서버가 달라 이어받지 못하는 미소비 결정은 먼저 닫는다(closeForOtherServers) — 주차 스윕은 이어받을 수 있는 결정만 답으로 센다.
+     * 이어받을 행이 없어 새로 물을 때에만, 서버가 달라 이어받지 못한 미소비 결정을 닫는다(closeForOtherServers). 이어받았으면 그대로 둔다 —
+     * 그 서버로 가는 다른 호출의 답일 수 있다. 남겨 둔 결정으로는 주차 스윕이 작업을 깨우지 않는다(wakingDecisionSql).
      * 브라우저 조작을 부탁한 질문의 답은 여기서 소비하지 않는다 — 결과 스텝을 저장한 뒤 markConsumed 로 표시한다(그 전에 끊기면 다시 쓴다).
      */
     async takeoverForCall(taskId: string, toolName: string, argsHash: string, serverId: string | null = null): Promise<ApprovalRow | undefined> {
-        await this.closeForOtherServers(taskId, toolName, argsHash, serverId);
         const decided = await this.query<ApprovalRow>(
             `UPDATE agent_task_approvals SET consumed_at = CASE WHEN ${BROWSER_HANDOFF_SQL} THEN NULL ELSE NOW() END
              WHERE approval_id = (
@@ -185,6 +185,7 @@ export class AgentTaskApprovalRepository extends BaseRepository {
              ORDER BY created_at DESC LIMIT 1`,
             [taskId, toolName, argsHash, serverId],
         );
+        if (!pending.rows[0]) await this.closeForOtherServers(taskId, toolName, argsHash, serverId);
         return pending.rows[0];
     }
 

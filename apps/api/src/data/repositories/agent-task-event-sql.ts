@@ -22,6 +22,19 @@ export function decidedAfterTakeoverBoundarySql(approvalAlias: string, taskIdExp
     return afterTakeoverBoundarySql(`${approvalAlias}.decided_at`, taskIdExpr);
 }
 
+/**
+ * 주차한 작업을 깨울 결정인가(SQL 조건) — 스윕(has_decision)과 만료(failParkedTask)가 쓴다. 이어받기 경계보다 뒤인 결정이어도, 같은 호출을 다른
+ * 서버로 물은 행이 그 결정 뒤에 이미 쓰였거나 아직 답을 기다리면 세지 않는다: 이어받기는 그 결정을 남겨 두므로(그 서버의 호출이 따로 쓸 수 있다)
+ * 이것으로 깨우면 재개·주차만 되풀이하고 만료되지 않는다.
+ */
+export function wakingDecisionSql(approvalAlias: string, taskIdExpr: string): string {
+    const a = approvalAlias;
+    return `(${decidedAfterTakeoverBoundarySql(a, taskIdExpr)}
+                AND NOT EXISTS (SELECT 1 FROM agent_task_approvals n WHERE n.task_id = ${a}.task_id AND n.tool_name = ${a}.tool_name AND n.args_hash = ${a}.args_hash
+                    AND n.server_id IS DISTINCT FROM ${a}.server_id
+                    AND (n.consumed_at >= ${a}.decided_at OR (n.status = 'pending' AND n.expires_at > NOW()))))`;
+}
+
 /** 승인 행을 작업의 마지막 이어받기 경계 전이 뒤에 만들었는가(SQL 조건) — 같은 실행 묶음 안에서 물은 횟수를 셀 때(역할 모델 전환 질문 상한). */
 export function createdAfterTakeoverBoundarySql(approvalAlias: string, taskIdExpr: string): string {
     return afterTakeoverBoundarySql(`${approvalAlias}.created_at`, taskIdExpr);
