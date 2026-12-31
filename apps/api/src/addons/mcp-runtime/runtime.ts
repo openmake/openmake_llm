@@ -20,7 +20,7 @@ import { parseConnectError } from './connect-error';
 import { getUnifiedMCPClient } from './index';
 import { getLifecycleSupervisor } from './lifecycle-supervisor';
 import { runWithElicitationContext } from './elicitation-bridge';
-import { MCP_META_TOOL_NAMES, mcpCallNames, mcpCallTarget, mcpCallToolName, sameServer, serverOfToolName } from './mcp-meta-tools';
+import { MCP_META_TOOL_NAMES, mcpCallNames, mcpCallTarget, sameServer, serverOfToolName } from './mcp-meta-tools';
 import { ownServersNamed } from './own-server';
 import { getUserMCPPool } from './user-pool';
 import { removeSandboxCacheVolume } from './sandbox-bootstrap';
@@ -85,7 +85,7 @@ export const mcpToolRuntime: ToolRuntime = {
 
     /**
      * 실행과 같은 순서로 이 호출이 갈 서버를 찾는다. 이름은 이미 푼 것(resolveCallName)이라 다시 풀지 않는다 — 그 사이 뜬 다른 서버의 이름으로
-     * 답하면 실행할 서버와 갈린다. 안쪽 이름을 아직 풀지 않은 mcp_call 만 server·tool 인자로 여기서 한 번 풀고, 실행이 그 답을 쓴다.
+     * 답하면 실행할 서버와 갈린다. mcp_call 은 server 인자가 가리키는 서버 하나로만 답한다 — 그 서버에 없는 도구를 별칭으로 다른 서버에서 찾지 않는다.
      * 전역 서버로 정해졌어도 같은 이름의 내 서버가 있으면 답하지 않는다 — 실행할 때 내 서버로 정한다(opts.bindServer).
      */
     async resolveCallServer(userId: string, name: string, args: Record<string, unknown>): Promise<ToolCallServer | null> {
@@ -96,7 +96,7 @@ export const mcpToolRuntime: ToolRuntime = {
             const { server, tool } = mcpCallNames(args);
             const call = server && tool ? mcpCallTarget(router, userId, server, tool) : null;
             if (!call) return null;
-            toolName = await mcpCallToolName(router, userId, call.namespaced) ?? call.namespaced;
+            toolName = call.namespaced;
             named = (n) => sameServer(n, server);
         }
         const server = await router.serverOf(toolName, userId);

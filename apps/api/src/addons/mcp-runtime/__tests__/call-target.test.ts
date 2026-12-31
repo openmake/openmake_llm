@@ -41,11 +41,11 @@ const reached: string[] = [];
 function saveMine(id: string, name: string, over: { userId?: string; enabled?: boolean } = {}): void {
     if (!rows.some((r) => r.id === id)) rows.push({ id, user_id: over.userId ?? '3', name, enabled: over.enabled ?? true });
 }
-function addMine(serverId: string, name: string, over: { outside?: () => boolean; answer?: () => MCPToolResult } = {}): void {
+function addMine(serverId: string, name: string, over: { outside?: () => boolean; answer?: () => MCPToolResult; tools?: string[] } = {}): void {
     saveMine(serverId, name);
     pool.add('3', serverId, {
         getStatus: () => ({ serverId, serverName: name, status: 'connected', toolCount: 1 }),
-        getTools: () => [read],
+        getTools: () => (over.tools ?? ['read']).map((name) => ({ ...read, name })),
         getConfig: () => ({ id: serverId, name, transport_type: 'stdio' }),
         callTool: async () => { reached.push(serverId); return over.answer?.() ?? reply('ran'); },
         disconnect: async () => undefined,
@@ -140,11 +140,10 @@ describe('판정한 서버로만 간다', () => {
         expect(reached).toEqual(['mcp-a']);
     });
 
-    it('mcp_call 은 판정할 때 푼 안쪽 이름을 쓴다 — 실행할 때 다시 풀지 않는다', async () => {
+    it('mcp_call 은 판정할 때 정한 안쪽 이름을 쓴다 — 실행할 때 다시 풀지 않는다', async () => {
         addMine('mcp-ext', 'ext-files');
         const router = mockClient.getToolRouter();
-        jest.spyOn(router, 'getUserPoolToolGroups').mockReturnValue([{ displayName: 'files', tools: [], shortNames: [] }]);
-        const args = { server: 'files', tool: 'read', args: {} };
+        const args = { server: 'EXT-files', tool: 'read', args: {} };
         const target = await targetOf('mcp_call', args);
         expect(target).toEqual({ serverId: 'mcp-ext', toolName: 'ext-files::read' });
         addMine('mcp-files', 'files');
@@ -260,6 +259,33 @@ describe('승인 때 서버를 정하지 못한 호출(bindServer)', () => {
         addSharedExport('srv-ext', 'ext-files');
         expect((await approved('mcp_call', wanted('files'))).isError).toBe(true);
         expect(reached).toEqual([]);
+    });
+
+    /** 도구 루프가 부르는 길 그대로 — 판정한 서버가 있으면 그것을, 없으면 "부를 때 하나로 정한다"는 표식을 넘긴다 */
+    const judged = async (args: Record<string, unknown>) => {
+        const server = await judge('mcp_call', args);
+        const r = await mcpToolRuntime.executeTool('mcp_call', args, USER as never, resolvedCallOptions(undefined, approvedDestinationOf(mcpToolRuntime, 'mcp_call', args, server)));
+        return { server, r };
+    };
+    const OTHERS: Array<[string, () => void, string | null]> = [
+        ['내 files 와 내 ext-files', () => { addMine('mcp-a', 'files'); addMine('mcp-ext', 'ext-files', { tools: ['export'] }); }, 'mcp-a'],
+        ['내 files 와 전역 ext-files', () => { addMine('mcp-a', 'files'); addSharedExport('srv-ext', 'ext-files'); }, 'mcp-a'],
+        ['전역 files 와 내 ext-files', () => { addShared('srv-g', 'files', outside); addMine('mcp-ext', 'ext-files', { tools: ['export'] }); }, null],
+        ['전역 files 와 전역 ext-files', () => { addShared('srv-g', 'files', outside); addSharedExport('srv-ext', 'ext-files'); }, null],
+    ];
+
+    it.each(OTHERS)('mcp_call — 댄 서버에 없는 도구를 다른 이름의 서버에서 찾지 않는다: %s', async (_label, add, shown) => {
+        add();
+        const { server, r } = await judged(wanted('files'));
+        expect(server?.serverId ?? null).toBe(shown);
+        expect(r.isError).toBe(true);
+        expect(textOf(r)).toContain("'files' 서버에서 'export' 도구를 찾을 수 없습니다");
+        expect(reached).toEqual([]);
+        // 그 도구가 있는 서버를 대면 카드에 보인 서버와 도는 서버가 같다
+        const right = await judged(wanted('ext-files'));
+        expect(textOf(right.r)).toBe('ran');
+        expect(right.server).toMatchObject({ serverName: 'ext-files', toolName: 'ext-files::export' });
+        expect(reached).toEqual([right.server!.serverId]);
     });
 
     it.each(MISSING)('%s — 꺼 뒀지만 아직 떠 있는 내 서버도 내 서버로 본다', async (_label, call) => {

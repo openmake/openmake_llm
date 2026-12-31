@@ -49,10 +49,10 @@ export function mcpCallTarget(router: Pick<ToolRouter, 'getUserPoolToolGroups' |
 }
 
 /**
- * mcp_call 이 부를 안쪽 도구의 이름 — 아는 이름이면 그대로, 별칭으로 이어지면 이어진 이름, 없는 도구면 undefined.
- * 한 호출에서 한 번만 푼다: 승인을 판정할 때 풀었으면 그 이름이 opts.target 으로 오고, 실행은 이것을 다시 부르지 않는다.
+ * 승인을 거치지 않은 mcp_call 이 부를 안쪽 도구의 이름 — 아는 이름이면 그대로, 별칭으로 이어지면 이어진 이름, 없는 도구면 undefined.
+ * 승인을 거친 호출은 쓰지 않는다: 댄 서버 안에서만 도구를 찾으므로 별칭으로 다른 서버에 이어지지 않는다(아래 mcp_call 의 find).
  */
-export async function mcpCallToolName(router: Pick<ToolRouter, 'knownToolNames' | 'resolveToolName'>, userId: string, namespaced: string): Promise<string | undefined> {
+async function mcpCallToolName(router: Pick<ToolRouter, 'knownToolNames' | 'resolveToolName'>, userId: string, namespaced: string): Promise<string | undefined> {
     return (await router.knownToolNames(userId)).includes(namespaced) ? namespaced : router.resolveToolName(namespaced, userId);
 }
 
@@ -188,12 +188,13 @@ const mcpCallTool: MCPToolDefinition = {
         // 이름을 대신 고르지 않는다(자동 치환 금지 — 목록만).
         // 보안 실행기와 안내 문구는 Base 포트(runtime-ports/tool-runtime)로 받는다(add-on → Base 내부 import 를 늘리지 않는다).
         const { executeToolSecurely, serverToolNotFoundMessage } = await import('../../runtime-ports/tool-runtime');
-        // 별칭으로 이어지면 이어진 이름으로 검사·감사하고 그 이름을 부른다(직접 호출과 같다). 승인을 판정할 때 이미 풀었으면 그 이름만 쓴다.
+        // 별칭으로 이어지면 이어진 이름으로 검사·감사하고 그 이름을 부른다(직접 호출과 같다). 승인을 판정할 때 이미 정했으면 그 이름만 쓴다.
         const judged = opts?.target?.toolName;
         const find = async (): Promise<string | undefined> => {
             if (judged !== undefined) return (await router.knownToolNames(userId)).includes(judged) ? judged : undefined;
-            // 승인을 거친 호출이 내 서버를 가리키면 그 서버의 도구만 본다 — 같은 이름의 전역 서버나 별칭으로 이어지는 다른 서버로 넘어가지 않는다.
-            if (bind && !globalGroup) return resting || (await userServerToolNames(userId, g.displayName)).includes(tool) ? namespaced : undefined;
+            // 승인을 거친 호출은 댄 서버의 도구만 본다 — 같은 이름의 전역 서버나 별칭으로 이어지는 다른 서버(내 것이든 전역이든)로 넘어가지 않는다.
+            if (bind && globalGroup) return globalGroup.tools.some(t => t.tool === tool) ? namespaced : undefined;
+            if (bind) return resting || (await userServerToolNames(userId, g.displayName)).includes(tool) ? namespaced : undefined;
             return mcpCallToolName(router, userId, namespaced);
         };
         const target = await find();
