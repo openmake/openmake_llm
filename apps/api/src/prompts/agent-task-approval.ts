@@ -30,6 +30,9 @@ export function getApprovalRejectedNotice(toolName: string, reason?: string, use
     if (reason === 'unsaved') {
         return `Error: 승인 요청을 저장하지 못해 사용자에게 묻지 못했고, 실행하지 않았습니다(${toolName}). 일시적인 오류이고 사용자가 거절하거나 자리를 비운 것이 아닙니다 — 같은 인자로 다시 호출하세요.`;
     }
+    if (reason === 'server_changed') {
+        return `Error: 대상 서버가 바뀌어 이 승인 요청은 닫혔고, 실행하지 않았습니다(${toolName}). 사용자가 거절하거나 자리를 비운 것이 아닙니다 — 같은 호출을 다른 서버로 새로 물었습니다. 그 결과를 먼저 확인하고, 그래도 필요하면 다시 호출하세요.`;
+    }
     if (reason === 'policy_floor') {
         return `Error: 도구 ${toolName} 은(는) 승인 정책 'none'(무승인) 작업에서는 쓸 수 없습니다 — 외부 MCP 도구·자격증명 파일·에이전트 지시 파일 쓰기는 사람의 승인이 필요한 호출입니다. 이 도구 없이 목표를 진행하거나, 그럴 수 없으면 terminate 로 사유를 남기세요.`;
     }

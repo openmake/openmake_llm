@@ -98,8 +98,8 @@ type ApprovalDecision = 'approved' | 'rejected';
  *  'unattended': 무인 작업(예약 실행)이라 기다리지 않고 설정된 결론으로 끝낸 경우 — 사용자의 거절이 아니다.
  *  'policy_floor': 정책 none 에서 바닥 호출(승인할 사람이 없으므로 거절).
  *  'server_unread'·'server_ambiguous': 어느 서버로 갈지 고를 수 없어 묻지 않았다(ServerRefusal) — 거절이 아니라 오류다.
- *  'unsaved': 요청이 저장됐는지 몰라 묻지 않고 끝냈다 — 역시 오류이고, 사용자의 무응답으로 세지 않는다(HITL 무응답 강등). */
-export type ApprovalRejectReason = 'timeout' | 'user' | 'abort' | 'parked' | 'unattended' | 'policy_floor' | 'unsaved' | ServerRefusal['reason'];
+ *  'unsaved': 요청이 저장됐는지 몰라 묻지 않고 끝냈다 — 역시 오류다. 'server_changed': 같은 호출을 다른 서버로 물어 닫혔다. 둘 다 무응답으로 세지 않는다. */
+export type ApprovalRejectReason = 'timeout' | 'user' | 'abort' | 'parked' | 'unattended' | 'policy_floor' | 'unsaved' | 'server_changed' | ServerRefusal['reason'];
 
 /** 승인 요청의 해소 결과 — 결정 + (ask_human 자유텍스트 응답 시) 사용자 답변 본문. */
 export interface ApprovalResult {
@@ -380,7 +380,7 @@ export class ApprovalRegistry {
                 (e) => { unknown = e instanceof ApprovalOutcomeUnknownError; });
             if (unknown) return { decision: 'rejected', reason: opts.signal?.aborted ? 'abort' : 'unsaved', waitedMs: 0 };
             // 같은 호출을 다른 서버로 물어 둔 대기는 행이 닫혔으므로 답 없이 끝낸다 — 닫힌 카드의 답으로 실행하지 않는다
-            for (const id of closed || []) this.waiters.get(id)?.resolve({ decision: 'rejected', reason: 'timeout', waitedMs: 0 });
+            for (const id of closed || []) this.waiters.get(id)?.resolve({ decision: 'rejected', reason: 'server_changed', waitedMs: 0 });
             void this.event(approvalId, 'requested', null, { toolName: input.toolName, riskClass, ...(opts.policy ? { policy: opts.policy } : {}) });
         }
         // 슬롯 양보(재시도 카드가 대기열을 막는 문제) — parked 를 받으면 그 자리에서 주차하는 재개 가능한 대기만.
@@ -414,7 +414,7 @@ export class ApprovalRegistry {
                 if (r.reason === 'parked') void this.persist((s) => s.extendPending!(approvalId, AGENT_TASK_LIMITS.HITL_PARK_MAX_MS));
                 // 살아 있는 waiter 의 결정은 즉시 실행(소비)된다 — consumed 표시로 재시작 이어받기·철회(138) 대상에서 뺀다
                 else void this.persist((s) => s.markDecided(approvalId,
-                    r.decision === 'approved' ? 'approved' : r.reason === 'timeout' ? 'expired' : r.reason === 'abort' ? 'aborted' : 'rejected',
+                    r.decision === 'approved' ? 'approved' : r.reason === 'timeout' ? 'expired' : r.reason === 'abort' || r.reason === 'server_changed' ? 'aborted' : 'rejected',
                     r.text, decidedBy, true));
                 resolvePromise({ ...r, waitedMs: Date.now() - pending.createdAt });
             };

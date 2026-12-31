@@ -87,7 +87,7 @@ export function summarizeToolCall(toolArgs: Record<string, unknown>, resultText:
  */
 export function summarizeDeniedToolCall(toolArgs: Record<string, unknown>, deniedText: string, reason: ApprovalRejectReason | undefined): ToolCallSummary {
     // 묻지 못한 것(서버를 고를 수 없다, 요청이 저장됐는지 모른다) — 거절이 아니라 오류다
-    if (reason === 'unsaved' || reason === 'server_unread' || reason === 'server_ambiguous') return { ...summarizeToolCall(toolArgs, deniedText, 0), ok: false };
+    if (reason === 'unsaved' || reason === 'server_changed' || reason === 'server_unread' || reason === 'server_ambiguous') return { ...summarizeToolCall(toolArgs, deniedText, 0), ok: false };
     return { ...summarizeToolCall(toolArgs, deniedText, 0), ok: false, denied: true, ...(reason ? { deniedReason: reason } : {}) };
 }
 

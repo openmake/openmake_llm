@@ -114,7 +114,7 @@ describe('step-denial — PURE 변환', () => {
     it('중단·주차는 거절로 남기지 않는다', () => {
         expect(approvalStepDenial('abort')).toBeUndefined();
         expect(approvalStepDenial('parked')).toBeUndefined();
-        for (const r of ['server_unread', 'server_ambiguous', 'unsaved'] as const) expect(approvalStepDenial(r)).toBeUndefined(); // 묻지 못한 오류다
+        for (const r of ['server_unread', 'server_ambiguous', 'unsaved', 'server_changed'] as const) expect(approvalStepDenial(r)).toBeUndefined(); // 사람의 답이 아니다
     });
     it('정책 거절은 종류만 옮긴다', () => {
         expect(policyStepDenial({ kind: 'ssrf', extra: 'x' } as unknown as ToolPolicyDenial)).toEqual({ deniedPolicy: 'ssrf' });

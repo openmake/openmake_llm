@@ -271,8 +271,8 @@ describe('executeTurnToolCalls — 이름과 서버', () => {
         expect(r.approvalTimeouts).toBe(0);
     });
 
-    it('요청이 저장됐는지 몰라 묻지 않은 것은 무응답으로 세지 않고, 묻지 못했다고 알린다 — 물었는데 답이 없던 것만 센다', async () => {
-        const ended = async (reason: 'unsaved' | 'timeout') => {
+    it('저장됐는지 몰라 묻지 않은 것과 서버가 바뀌어 닫힌 것은 무응답으로 세지 않고, 그 까닭을 알린다 — 물었는데 답이 없던 것만 센다', async () => {
+        const ended = async (reason: 'unsaved' | 'server_changed' | 'timeout') => {
             jest.spyOn(registry, 'request').mockResolvedValueOnce({ decision: 'rejected', reason, waitedMs: 0 });
             const { args, conversation } = await legacyInput('high-risk', [{ id: 'c1', name: 'srv::create_item' }]);
             const { approvalTimeouts } = await executeTurnToolCalls(args);
@@ -281,6 +281,9 @@ describe('executeTurnToolCalls — 이름과 서버', () => {
         const unsaved = await ended('unsaved');
         expect(unsaved.approvalTimeouts).toBe(0);
         expect(unsaved.said).toMatch(/^Error: 승인 요청을 저장하지 못해 사용자에게 묻지 못했고.*다시 호출하세요/);
+        const changed = await ended('server_changed');
+        expect(changed.approvalTimeouts).toBe(0);
+        expect(changed.said).toMatch(/^Error: 대상 서버가 바뀌어 이 승인 요청은 닫혔고/);
         expect((await ended('timeout')).approvalTimeouts).toBe(1);
         expect(runTool).not.toHaveBeenCalled();
     });

@@ -98,7 +98,7 @@ describe('승인 기록의 대상 서버', () => {
         const other = await ask('mcp-a', 'y');
         const [a, y] = await registry.list('3');
         const second = await ask('mcp-b');
-        await expect(first.p).resolves.toMatchObject({ decision: 'rejected', reason: 'timeout' });
+        await expect(first.p).resolves.toMatchObject({ decision: 'rejected', reason: 'server_changed' });
         await expect(registry.approve(a!.approvalId, '3')).resolves.toBe(false);
         const left = await registry.list('3');
         expect(left.map((p) => [p.approvalId, p.serverId])).toEqual([[y!.approvalId, 'mcp-a'], [expect.any(String), 'mcp-b']]);

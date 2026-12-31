@@ -24,16 +24,16 @@ import { denialRetryAfterMs } from '../../tool-contract/tool-denial';
 
 /** 스텝의 거절 표지 — 값 이름은 웹·WS 계약(@openmake/shared-types AgentTaskStepDenial)과 같다. */
 export type AgentTaskStepDenial =
-    | { deniedReason: Exclude<ApprovalRejectReason, 'unsaved' | ServerRefusal['reason']> }
+    | { deniedReason: Exclude<ApprovalRejectReason, 'unsaved' | 'server_changed' | ServerRefusal['reason']> }
     | { deniedPolicy: ToolPolicyDenialKind; deniedRetryAfterMs?: number };
 
 /**
- * PURE: 승인을 받지 못한 호출의 표지 — 중단·주차와 묻지 못한 오류(ServerRefusal, 저장됐는지 모름)는 거절로 남기지 않는다(undefined).
+ * PURE: 승인을 받지 못한 호출의 표지 — 중단·주차, 묻지 못한 오류(ServerRefusal, 저장됐는지 모름), 서버가 바뀌어 닫힌 것은 거절로 남기지 않는다(undefined).
  * 사유가 없는 거절은 사람의 거절(user)이다 — 승인 게이트 호출부(onApprovalRejected)와 같은 기본값.
  */
 export function approvalStepDenial(reason: ApprovalRejectReason | undefined): AgentTaskStepDenial | undefined {
     const r = reason ?? 'user';
-    return r === 'abort' || r === 'parked' || r === 'unsaved' || r === 'server_unread' || r === 'server_ambiguous' ? undefined : { deniedReason: r };
+    return r === 'abort' || r === 'parked' || r === 'unsaved' || r === 'server_changed' || r === 'server_unread' || r === 'server_ambiguous' ? undefined : { deniedReason: r };
 }
 
 /** PURE: 정책 거절 표지(MCPToolResult.denial 과 같은 모양) → 스텝 표지. 종류와 서킷의 남은 차단 시간 말고는 옮기지 않는다. */
