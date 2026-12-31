@@ -12,7 +12,10 @@
 import type { Request, Response } from 'express';
 import { getSkillManager } from '../skill-manager';
 import { assertResourceOwnerOrAdmin } from '../../../auth/ownership';
+import { skillFile } from '../../../runtime-ports/skill-file';
 import { notFound } from '../../../utils/api-response';
+import { forViewer } from '../data/skill-authz';
+import { isModelInvocationDisabled } from '../model-invocation';
 
 export async function exportSkill(req: Request, res: Response): Promise<void> {
     const { skillId } = req.params;
@@ -26,17 +29,12 @@ export async function exportSkill(req: Request, res: Response): Promise<void> {
         assertResourceOwnerOrAdmin(String(skill.createdBy), String(userId), req.user?.role || 'user');
     }
 
-    const markdown = [
-        `# ${skill.name}`,
-        '',
-        `> ${skill.description}`,
-        '',
-        `**Category**: ${skill.category}`,
-        '',
-        '## Instructions',
-        '',
-        skill.content,
-    ].join('\n');
+    // 남의 공개 스킬이면 어디서 왔는지는 빼고, 사용자만 부르는 스킬이라는 표시는 남긴다
+    const { manifestMeta } = forViewer(skill, { userId: String(userId), userRole: req.user?.role || 'user' });
+    const markdown = skillFile({
+        name: skill.name, description: skill.description, content: skill.content, category: skill.category,
+        manifest_meta: manifestMeta ?? (isModelInvocationDisabled(skill.manifestMeta) ? { modelInvocation: 'disabled' } : null),
+    }, skill.manifestMeta);
 
     res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${skill.name.replace(/[^a-z0-9_]/gi, '_').toLowerCase()}.SKILL.md"`);

@@ -5,7 +5,7 @@
  * Claude Code 도 설치할 수 있다:
  *
  *   plugins/<name>/.claude-plugin/plugin.json   name · version · description · author
- *   plugins/<name>/skills/<slug>/SKILL.md       frontmatter(name/description/category/version) + 본문
+ *   plugins/<name>/skills/<slug>/SKILL.md       머리말(저장된 호환 필드 포함) + 본문 — runtime-ports/skill-file
  *   plugins/<name>/skills/<slug>/<rel_path>     스킬 번들 파일(scripts/·references/·assets/) 원본 바이트
  *   plugins/<name>/agents/<slug>.md             frontmatter(name/description) + system_prompt
  *   plugins/<name>/.mcp.json                    mcpServers — env 는 `${KEY}` 자리표시자만
@@ -16,10 +16,10 @@
  *
  * @module services/marketplace/plugin-bundle-builder
  */
-import yaml from 'js-yaml';
 import { createHash } from 'crypto';
 import { MARKETPLACE_AUTHOR, MARKETPLACE_PATHS, MARKETPLACE_PUBLISH_LIMITS } from '../../config/marketplace-publish';
 import type { ExportAgent, ExportMcpServer, ExportSkill, ExportSkillAsset } from '../../data/repositories/marketplace-export-repository';
+import { frontmatter, skillFile } from '../../runtime-ports/skill-file';
 
 interface BundleFile { path: string; content: string | Buffer }
 
@@ -48,16 +48,6 @@ export function validatePluginName(name: string): string | null {
     if (!PLUGIN_NAME_RE.test(name)) return 'plugin 이름은 소문자/숫자/대시(kebab-case), 80자 이하';
     if (name.length > MARKETPLACE_PUBLISH_LIMITS.pluginNameMax) return `plugin 이름은 ${MARKETPLACE_PUBLISH_LIMITS.pluginNameMax}자 이하`;
     return null;
-}
-
-/** 스킬 본문 앞의 기존 frontmatter 는 벗긴다 — 우리가 정규 frontmatter 를 다시 씌우므로 이중이 되면 파서가 첫 것만 읽는다 */
-function stripFrontmatter(md: string): string {
-    const m = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(md);
-    return m ? md.slice(m[0].length) : md;
-}
-
-function frontmatter(obj: Record<string, unknown>): string {
-    return `---\n${yaml.dump(obj, { lineWidth: -1, noRefs: true }).trimEnd()}\n---\n`;
 }
 
 /**
@@ -117,15 +107,7 @@ export function buildPluginBundle(input: BundleInput): BundleResult {
     }
     for (const s of input.skills) {
         const slug = uniqueSlug(asciiSlug(s.name, 'skill'), skillSlugs);
-        const meta = (s.manifest_meta ?? {}) as { version?: unknown; tags?: unknown };
-        const fm: Record<string, unknown> = {
-            name: s.name,
-            description: (s.description ?? '').trim() || s.name,
-            category: s.category || 'general',
-            version: typeof meta.version === 'string' && /^\d+\.\d+\.\d+$/.test(meta.version) ? meta.version : '1.0.0',
-        };
-        if (Array.isArray(meta.tags) && meta.tags.length) fm.tags = meta.tags.filter((t): t is string => typeof t === 'string').slice(0, 20);
-        push(`skills/${slug}/SKILL.md`, frontmatter(fm) + '\n' + stripFrontmatter(s.content).trim() + '\n');
+        push(`skills/${slug}/SKILL.md`, skillFile(s));
         for (const a of assetsBySkill.get(s.id) ?? []) {
             const rel = a.rel_path.replace(/^\.?\//, '');
             if (rel.includes('..') || rel.startsWith('/')) continue;  // path traversal 차단
