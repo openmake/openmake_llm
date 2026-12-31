@@ -9,6 +9,8 @@
 import { posix } from 'path';
 import { formatTriggerHint } from './skill-triggers';
 
+/** 스킬 내용 최대 길이 (프롬프트 인젝션 완화용) */
+export const MAX_SKILL_CONTENT_LENGTH = 10_000;
 /** 못 실은 것·못 찾은 것을 알리는 문구의 자리 */
 const NOTICE_CHARS = 4_000;
 /** 문구에 적는 이름 수 */
