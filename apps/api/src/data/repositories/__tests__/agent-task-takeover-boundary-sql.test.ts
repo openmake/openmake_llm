@@ -25,7 +25,8 @@ describe('이어받기 경계 SQL', () => {
     it('takeoverForCall 도 같은 경계 조각을 쓴다', async () => {
         const { pool, calls } = fakePool();
         await new AgentTaskApprovalRepository(pool).takeoverForCall('t1', 'browser', 'h');
-        expect(squash(calls[0].sql)).toContain(squash(decidedAfterTakeoverBoundarySql('agent_task_approvals', '$1')));
+        const take = calls.find((c) => c.sql.includes('RETURNING *'));
+        expect(squash(take?.sql ?? '')).toContain(squash(decidedAfterTakeoverBoundarySql('agent_task_approvals', '$1')));
     });
 
     it('경계는 취소 전체와 재시작 중단이 아닌 실패다', () => {
