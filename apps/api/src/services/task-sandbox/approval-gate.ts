@@ -14,6 +14,7 @@
  *
  * @module services/task-sandbox/approval-gate
  */
+import { approvalCallOf, retireOtherServers, type ApprovalCall } from './approval-call';
 import type { TaskSandboxApprovalPolicy } from '../../config/task-sandbox';
 import { isSensitivePath } from './sensitive-paths';
 import { redactApprovalArgs, redactApprovalPreview } from './approval-redact';
@@ -159,6 +160,8 @@ interface Waiter {
     timer: NodeJS.Timeout;
     /** 자동승인에서도 묻는 바닥 호출(approval-floor) — 요청 시점의 원래 인자로 판정해 둔다. */
     floor: boolean;
+    /** 같은 호출(task+tool+인자)인지와 대상 서버 — 다른 서버로 다시 물으면 이 대기를 끝낸다(retireOtherServers). */
+    call: ApprovalCall;
     /** 자리가 없어 결정을 저장하는 중 — 그동안 온 두 번째 결정·중단·타이머는 무시한다(waiter 는 남아 철회는 consumed). */
     saving?: boolean;
 }
@@ -342,10 +345,12 @@ export class ApprovalRegistry {
         // 재시작 후 이어받기(124): 같은 호출에 이미 내려진 결정이 있으면 대기 없이 소비하고,
         // 살아 있는 pending 이 있으면 그 id 를 그대로 써서 승인함의 항목이 바뀌지 않게 한다.
         const argsHash = hashApprovalArgs(input.args);
+        const call = approvalCallOf(input, argsHash);
         // 저장소가 없으면(테스트·비영속) 대기 등록까지 동기적으로 끝낸다 — 호출 직후 list() 가 보이도록.
         if (this.store) await this.closing.get(input.taskId);
         // 취소 때 무효화가 실패해 남은 취소 전 결정은 이어받기가 스스로 거른다(저장소의 마지막 취소 전이 기준 — 재시작 뒤에도 유지)
-        let prior = this.store ? await this.persist((s) => s.takeoverForCall(input.taskId, input.toolName, argsHash, input.server?.serverId ?? null)) : undefined;
+        let prior = this.store ? await this.persist((s) => s.takeoverForCall(input.taskId, input.toolName, argsHash, call.serverId)) : undefined;
+        retireOtherServers(this.waiters.values(), call);
         // 오래된 미소비 승인은 쓰지 않고 다시 묻는다 — 승인함 "최근 결정" 창을 벗어나면 사용자가 볼 수도 철회할 수도 없다.
         // 질문 도구의 답은 권한이 아니라 사용자의 답이라 그대로 이어받는다. 이어받기가 이미 소비 표시를 했으므로 행은 다시 쓰이지 않는다.
         if (prior?.status === 'approved' && !HITL_ALWAYS_WAIT_TOOLS.has(input.toolName)
@@ -377,6 +382,7 @@ export class ApprovalRegistry {
         }
         // 슬롯 양보(재시도 카드가 대기열을 막는 문제) — parked 를 받으면 그 자리에서 주차하는 재개 가능한 대기만.
         // 결정 때 자리가 없으면 결정을 미소비로 저장하고 주차로 넘기므로, 넘길 곳(대기 연장 저장소)이 있어야 한다.
+        retireOtherServers(this.waiters.values(), call); // 행을 넣는 사이에 등록된 것
         const yieldable = !!opts.parkable && !opts.parkDeferred && !!this.store?.extendPending;
         return new Promise<ApprovalResult>((resolvePromise) => {
             const settle = ({ decidedBy, stored, ...r }: ApprovalDecisionInput) => {
@@ -414,7 +420,7 @@ export class ApprovalRegistry {
             const timer = graceMs > 0
                 ? setTimeout(() => settle({ decision: 'rejected', reason: 'parked' }), graceMs)
                 : setTimeout(() => settle({ decision: 'rejected', reason: this.canPark(input.toolName) ? 'parked' : 'timeout' }), opts.timeoutMs);
-            this.waiters.set(approvalId, { pending, resolve: (r) => settle(r), timer, floor: approvalFloorReason(input.toolName, input.args) !== null });
+            this.waiters.set(approvalId, { pending, resolve: (r) => settle(r), timer, floor: approvalFloorReason(input.toolName, input.args) !== null, call });
             if (opts.signal) {
                 if (opts.signal.aborted) { settle({ decision: 'rejected', reason: 'abort' }); return; }
                 opts.signal.addEventListener('abort', () => settle({ decision: 'rejected', reason: 'abort' }), { once: true });

@@ -9,7 +9,8 @@ import { decidedAfterTakeoverBoundarySql } from '../agent-task-event-sql';
 
 function fakePool() {
     const calls: Array<{ sql: string; params: unknown[] }> = [];
-    const pool = { query: jest.fn(async (sql: string, params: unknown[] = []) => { calls.push({ sql, params }); return { rows: [], rowCount: 0 }; }) };
+    const query = jest.fn(async (sql: string, params: unknown[] = []) => { calls.push({ sql, params }); return { rows: [], rowCount: 0 }; });
+    const pool = { query, connect: async () => ({ query, release: () => undefined }) };
     return { pool: pool as unknown as Pool, calls };
 }
 const squash = (s: string) => s.replace(/\s+/g, ' ');

@@ -10,6 +10,7 @@
  * @module data/repositories/agent-task-approval-repository
  */
 import { BaseRepository } from './base-repository';
+import type { TransactionClient } from '../retry-wrapper';
 import { createdAfterTakeoverBoundarySql, decidedAfterTakeoverBoundarySql } from './agent-task-event-sql';
 import { hashToolArgs } from '../../utils/args-hash';
 
@@ -60,12 +61,15 @@ export class AgentTaskApprovalRepository extends BaseRepository {
         args: Record<string, unknown>; argsHash: string; timeoutMs: number; riskClass?: string; preview?: string;
         serverId?: string | null; serverName?: string | null;
     }): Promise<void> {
-        await this.query(
-            `INSERT INTO agent_task_approvals (approval_id, task_id, user_id, tool_name, args, args_hash, expires_at, risk_class, preview, server_id, server_name)
-             VALUES ($1, $2, $3, $4, $5, $6, NOW() + make_interval(secs => $7), $8, $9, $10, $11)
-             ON CONFLICT (approval_id) DO NOTHING`,
-            [row.approvalId, row.taskId, row.userId, row.toolName, JSON.stringify(row.args ?? {}), row.argsHash, row.timeoutMs / 1000, row.riskClass ?? null, row.preview ?? null, row.serverId ?? null, row.serverName ?? null],
-        );
+        await this.inTransaction('approval insert', async (tx) => {
+            await this.closeForOtherServers(tx, row.taskId, row.toolName, row.argsHash, row.serverId ?? null);
+            await tx.query(
+                `INSERT INTO agent_task_approvals (approval_id, task_id, user_id, tool_name, args, args_hash, expires_at, risk_class, preview, server_id, server_name)
+                 VALUES ($1, $2, $3, $4, $5, $6, NOW() + make_interval(secs => $7), $8, $9, $10, $11)
+                 ON CONFLICT (approval_id) DO NOTHING`,
+                [row.approvalId, row.taskId, row.userId, row.toolName, JSON.stringify(row.args ?? {}), row.argsHash, row.timeoutMs / 1000, row.riskClass ?? null, row.preview ?? null, row.serverId ?? null, row.serverName ?? null],
+            );
+        });
     }
 
     /** 결정 기록 — pending 행에만 적용(이미 결정된 행은 그대로). 성공 시 true. decidedBy 는 138. */
@@ -159,48 +163,52 @@ export class AgentTaskApprovalRepository extends BaseRepository {
      * 작업의 마지막 취소·실패 전이(agent_task_events)보다 앞서 내린 결정은 쓰지 않는다 — 그 실행이 끝나며 closeTask 가 무효화했어야 할
      * 결정이라, 무효화가 실패하고 재시작돼도 재실행이 재승인 없이 쓰지 않게 한다(fail-closed, 영속 기준). 서버 재시작으로 끊긴 실패
      * ('server restarted' — 좀비 정리·종료 중단 기록)는 경계가 아니다: 그 결정은 재개가 이어받는다(124).
-     * 이어받을 행이 없어 새로 물을 때에만, 서버가 달라 이어받지 못한 미소비 결정을 닫는다(closeForOtherServers). 이어받았으면 그대로 둔다 —
-     * 그 서버로 가는 다른 호출의 답일 수 있다. 남겨 둔 결정으로는 주차 스윕이 작업을 깨우지 않는다(wakingDecisionSql).
+     * 한 호출의 살아 있는 행(대기 중이거나 미소비 결정)은 서버 하나의 것만 있다 — 다른 서버로 물었던 것은 여기와 insertPending 이 닫는다.
      * 브라우저 조작을 부탁한 질문의 답은 여기서 소비하지 않는다 — 결과 스텝을 저장한 뒤 markConsumed 로 표시한다(그 전에 끊기면 다시 쓴다).
      */
-    async takeoverForCall(taskId: string, toolName: string, argsHash: string, serverId: string | null = null): Promise<ApprovalRow | undefined> {
-        const decided = await this.query<ApprovalRow>(
-            `UPDATE agent_task_approvals SET consumed_at = CASE WHEN ${BROWSER_HANDOFF_SQL} THEN NULL ELSE NOW() END
-             WHERE approval_id = (
-                 SELECT approval_id FROM agent_task_approvals
+    takeoverForCall(taskId: string, toolName: string, argsHash: string, serverId: string | null = null): Promise<ApprovalRow | undefined> {
+        return this.inTransaction('approval takeover', async (tx) => {
+            await this.closeForOtherServers(tx, taskId, toolName, argsHash, serverId);
+            const decided = await tx.query(
+                `UPDATE agent_task_approvals SET consumed_at = CASE WHEN ${BROWSER_HANDOFF_SQL} THEN NULL ELSE NOW() END
+                 WHERE approval_id = (
+                     SELECT approval_id FROM agent_task_approvals
+                     WHERE task_id = $1 AND tool_name = $2 AND args_hash = $3
+                       AND server_id IS NOT DISTINCT FROM $4
+                       AND status IN ('approved', 'rejected') AND consumed_at IS NULL
+                       AND ${decidedAfterTakeoverBoundarySql('agent_task_approvals', '$1')}
+                     ORDER BY decided_at DESC LIMIT 1)
+                 RETURNING *`,
+                [taskId, toolName, argsHash, serverId],
+            );
+            if (decided.rows[0]) return decided.rows[0] as ApprovalRow;
+            const pending = await tx.query(
+                `SELECT * FROM agent_task_approvals
                  WHERE task_id = $1 AND tool_name = $2 AND args_hash = $3
                    AND server_id IS NOT DISTINCT FROM $4
-                   AND status IN ('approved', 'rejected') AND consumed_at IS NULL
-                   AND ${decidedAfterTakeoverBoundarySql('agent_task_approvals', '$1')}
-                 ORDER BY decided_at DESC LIMIT 1)
-             RETURNING *`,
-            [taskId, toolName, argsHash, serverId],
-        );
-        if (decided.rows[0]) return decided.rows[0];
-        const pending = await this.query<ApprovalRow>(
-            `SELECT * FROM agent_task_approvals
-             WHERE task_id = $1 AND tool_name = $2 AND args_hash = $3
-               AND server_id IS NOT DISTINCT FROM $4
-               AND status = 'pending' AND expires_at > NOW()
-             ORDER BY created_at DESC LIMIT 1`,
-            [taskId, toolName, argsHash, serverId],
-        );
-        if (!pending.rows[0]) await this.closeForOtherServers(taskId, toolName, argsHash, serverId);
-        return pending.rows[0];
+                   AND status = 'pending' AND expires_at > NOW()
+                 ORDER BY created_at DESC LIMIT 1`,
+                [taskId, toolName, argsHash, serverId],
+            );
+            return pending.rows[0] as ApprovalRow | undefined;
+        });
     }
 
     /**
-     * 같은 호출을 다른 서버로 물었던 미소비 결정을 쓸 수 없게 닫는다 — 승인은 aborted, 거절은 상태를 둔 채 소비 표시(voidUnconsumedForTask 와 같은 규칙).
+     * 같은 호출을 다른 서버로 물었던 살아 있는 행을 닫는다 — 대기·승인은 aborted, 거절은 상태를 둔 채 소비 표시(voidUnconsumedForTask 와 같은 규칙).
      * 행은 지우지 않고, 닫은 까닭(server_changed)과 새 대상 서버를 승인 이벤트에 남긴다.
+     * 호출 단위 잠금을 트랜잭션 끝까지 잡는다 — 같은 호출을 다른 서버로 동시에 물어도 두 서버의 행이 함께 남지 않는다.
      */
-    private async closeForOtherServers(taskId: string, toolName: string, argsHash: string, serverId: string | null): Promise<void> {
-        await this.query(
+    private async closeForOtherServers(tx: TransactionClient, taskId: string, toolName: string, argsHash: string, serverId: string | null): Promise<void> {
+        await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`approval-call:${taskId}:${toolName}:${argsHash}`]);
+        await tx.query(
             `WITH closed AS (
                  UPDATE agent_task_approvals
-                    SET status = CASE WHEN status = 'approved' THEN 'aborted' ELSE status END,
-                        consumed_at = CASE WHEN status = 'rejected' THEN NOW() ELSE consumed_at END
+                    SET status = CASE WHEN status = 'rejected' THEN status ELSE 'aborted' END,
+                        consumed_at = CASE WHEN status = 'rejected' THEN NOW() ELSE consumed_at END,
+                        decided_at = COALESCE(decided_at, NOW())
                   WHERE task_id = $1 AND tool_name = $2 AND args_hash = $3 AND server_id IS DISTINCT FROM $4::text
-                    AND status IN ('approved', 'rejected') AND consumed_at IS NULL
+                    AND status IN ('pending', 'approved', 'rejected') AND consumed_at IS NULL
                  RETURNING approval_id)
              INSERT INTO agent_task_approval_events (approval_id, kind, detail)
              SELECT approval_id, 'aborted', jsonb_build_object('reason', 'server_changed', 'serverId', $4::text) FROM closed`,

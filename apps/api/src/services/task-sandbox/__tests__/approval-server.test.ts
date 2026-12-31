@@ -70,6 +70,23 @@ describe('승인 기록의 대상 서버', () => {
         await expect(result).resolves.toMatchObject({ decision: 'rejected' });
     });
 
+    it('같은 호출을 다른 서버로 물으면 앞의 대기는 답 없이 끝나고, 그 카드에는 답할 수 없다', async () => {
+        const registry = new ApprovalRegistry();
+        const ask = (serverId: string | null, q = 'x') => registry.request(
+            { taskId: 't1', userId: '3', toolName: 'crm::search', args: { q }, server: { serverId, serverName: 'crm' } }, { timeoutMs: 60_000 });
+        const first = ask('mcp-a');
+        const other = ask('mcp-a', 'y');
+        const [a, y] = await registry.list('3');
+        const second = ask('mcp-b');
+        await expect(first).resolves.toMatchObject({ decision: 'rejected', reason: 'timeout' });
+        await expect(registry.approve(a!.approvalId, '3')).resolves.toBe(false);
+        const left = await registry.list('3');
+        expect(left.map((p) => p.approvalId)).toEqual([y!.approvalId, left[1]!.approvalId]);
+        const same = ask('mcp-b'); // 같은 서버로 물은 것은 끝내지 않는다
+        for (const p of await registry.list('3')) await registry.approve(p.approvalId, '3');
+        for (const r of [other, second, same]) await expect(r).resolves.toMatchObject({ decision: 'approved' });
+    });
+
     it('승인 기록에 남길 서버 — 정한 서버의 id·이름, 못 정했으면 호출이 댄 이름만, 외부 호출이 아니면 없음', () => {
         const resolved = { serverId: 'mcp-a', serverName: 'crm', toolName: 'crm::search' };
         expect(approvalServerOf(runtime, 'crm::search', {}, resolved)).toEqual({ serverId: 'mcp-a', serverName: 'crm' });

@@ -39,6 +39,9 @@ describeIfDatabase('migration 259 되돌리기 — agent_task_approvals 의 대�
         await client.query(`INSERT INTO agent_task_approvals (approval_id, status, consumed_at, server_id) VALUES
             ('a-approved', 'approved', NULL, 'mcp-a'), ('b-rejected', 'rejected', NULL, 'mcp-a'), ('c-no-server', 'approved', NULL, NULL),
             ('d-pending', 'pending', NULL, 'mcp-a'), ('e-used', 'approved', NOW(), 'mcp-a'), ('f-pending-no-server', 'pending', NULL, NULL)`);
+        // 서버를 정하지 못해 이름만 적힌 승인
+        await client.query(`INSERT INTO agent_task_approvals (approval_id, status, consumed_at, server_name) VALUES
+            ('g-name', 'approved', NULL, 'files'), ('h-name-pending', 'pending', NULL, 'files'), ('i-name-rejected', 'rejected', NULL, 'files')`);
     });
 
     afterAll(async () => {
@@ -53,10 +56,12 @@ describeIfDatabase('migration 259 되돌리기 — agent_task_approvals 의 대�
             await client.query(rollback);
             expect(await state()).toEqual({
                 'a-approved': 'aborted', 'b-rejected': 'rejected+소비', 'c-no-server': 'approved', 'd-pending': 'aborted', 'e-used': 'approved+소비', 'f-pending-no-server': 'pending',
+                'g-name': 'aborted', 'h-name-pending': 'aborted', 'i-name-rejected': 'rejected+소비',
             });
-            expect(await events()).toEqual(['a-approved', 'b-rejected', 'd-pending'].map((approval_id) => ({
-                approval_id, kind: 'aborted', detail: { reason: 'server_column_rollback', serverId: 'mcp-a' },
-            })));
+            const closed = (serverId: string | null) => (approval_id: string) => ({ approval_id, kind: 'aborted', detail: { reason: 'server_column_rollback', serverId } });
+            expect(await events()).toEqual([
+                ...['a-approved', 'b-rejected', 'd-pending'].map(closed('mcp-a')), ...['g-name', 'h-name-pending', 'i-name-rejected'].map(closed(null)),
+            ]);
             expect(await columns()).toEqual([]);
         }
     });
