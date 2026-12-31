@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.238.1](https://github.com/openmake/openmake_llm/compare/v1.238.0...v1.238.1) (2026-12-31)
+
+
+### 🐛 버그 수정
+
+* **agent:** keep recent handoff evidence and avoid redundant context scans ([410fb94](https://github.com/openmake/openmake_llm/commit/410fb94f348d7e67512976a46f8f1b560ea90ca8))
+* **skills:** 가로줄로 시작하는 본문을 지키고 목록을 실행 때의 읽기에 맞춰 쓴다 ([52a644d](https://github.com/openmake/openmake_llm/commit/52a644d47b01588f23dbc838904f45a6a4686cee))
+* **skills:** 내보내기와 게시가 다시 읽을 수 있는 머리말을 쓴다 ([2ba4793](https://github.com/openmake/openmake_llm/commit/2ba4793fb0785cd0c9397f0303d1623ba2a25f68))
+* **skills:** 옛 머리말을 떼는 판단을 설치의 읽기와 같게 한다 ([b542cb4](https://github.com/openmake/openmake_llm/commit/b542cb4883910cbea8366727b75d7cf2d0665e34))
+* **skills:** 줄 끝이 바뀐 본문에서도 맨 앞의 설치 안내를 뗀다 ([50a16d0](https://github.com/openmake/openmake_llm/commit/50a16d04209587307980a220790bd83aaede00f7))
+
 ## [1.238.0](https://github.com/openmake/openmake_llm/compare/v1.237.0...v1.238.0) (2026-12-31)
 
 
