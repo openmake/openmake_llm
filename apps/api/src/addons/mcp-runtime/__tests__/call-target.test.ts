@@ -307,6 +307,51 @@ describe('승인 때 서버를 정하지 못한 호출(bindServer)', () => {
         expect(reached).toEqual([]);
     });
 
+    /** 둘 다 내 것이고 도구 이름도 같다 — `mcp-` 를 빼면 이름이 같아진다 */
+    const TWO: Array<[string, string]> = [['mcp-1', 'files'], ['mcp-2', 'mcp-files']];
+    const ORDERS = [['files 를 먼저 설치', TWO], ['mcp-files 를 먼저 설치', [...TWO].reverse()]] as const;
+    const LIVE: Array<[string, string[]]> = [['둘 다 풀에 없다', []], ['files 만 떠 있다', ['files']], ['mcp-files 만 떠 있다', ['mcp-files']], ['둘 다 떠 있다', ['files', 'mcp-files']]];
+    const CASES = ORDERS.flatMap(([order, servers]) => LIVE.map(([label, live]) => [`${label}, ${order}`, servers, live] as const));
+
+    it.each(CASES)('mcp_call — 글자 그대로 같은 이름의 서버로 간다: %s', async (_label, servers, live) => {
+        for (const [id, name] of servers) saveMine(id, name);
+        for (const [id, name] of servers) if (live.includes(name)) addMine(id, name);
+        ensureUserServers.mockImplementation(async () => { for (const [id, name] of servers) if (!pool.has('3', id)) addMine(id, name); });
+        for (const [id, name] of TWO) {
+            const { server, r } = await judged({ server: name, tool: 'read', args: {} });
+            expect([null, id]).toContain(server?.serverId ?? null);
+            expect(textOf(r)).toBe('ran');
+            expect(reached.splice(0)).toEqual([id]);
+        }
+    });
+
+    it.each(CASES)('mcp_call — 그대로 같은 이름이 없고 둘 이상에 맞으면 고르지 않는다: %s', async (_label, servers, live) => {
+        for (const [id, name] of servers) saveMine(id, name);
+        for (const [id, name] of servers) if (live.includes(name)) addMine(id, name);
+        const { server, r } = await judged({ server: 'Files', tool: 'read', args: {} });
+        expect(server).toBeNull();
+        expect(r.isError).toBe(true);
+        expect(textOf(r)).toContain('서버 이름이 여럿에 맞습니다');
+        expect(reached).toEqual([]);
+        expect(ensureUserServers).not.toHaveBeenCalled();
+    });
+
+    it('mcp_call — 내 mcp-files 와 전역 files 도 댄 이름 그대로 간다', async () => {
+        addMine('mcp-2', 'mcp-files');
+        addShared('srv-g', 'files', outside);
+        expect(await judge('mcp_call', { server: 'files', tool: 'read' })).toMatchObject({ serverId: 'srv-g', serverName: 'files' });
+        expect(await judge('mcp_call', { server: 'mcp-files', tool: 'read' })).toMatchObject({ serverId: 'mcp-2', serverName: 'mcp-files' });
+        const listed = await mcpToolRuntime.executeTool('mcp_list_tools', {}, USER as never);
+        expect(textOf(listed)).toContain('mcp-files, files');
+    });
+
+    it('mcp_call — 맞는 이름이 하나면 접두가 달라도 그 서버로 간다', async () => {
+        addMine('mcp-2', 'mcp-files');
+        const { server, r } = await judged({ server: 'files', tool: 'read', args: {} });
+        expect(server).toMatchObject({ serverId: 'mcp-2', serverName: 'mcp-files' });
+        expect(textOf(r)).toBe('ran');
+    });
+
     it('저장된 서버 목록을 읽지 못하면 부르지 않는다', async () => {
         addShared('srv-g', 'files', outside);
         listUserServers.mockRejectedValue(new Error('db down'));

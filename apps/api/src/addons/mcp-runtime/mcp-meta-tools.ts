@@ -12,6 +12,7 @@ import type { MCPToolDefinition, MCPToolResult } from '../../tool-contract/types
 import { MCP_NAMESPACE_SEPARATOR } from '../../tool-contract/types';
 import { TOOL_NAME_SUGGEST } from '../../config/tool-name-suggest';
 import type { ToolRouter } from './tool-router';
+import { ambiguousServerMessage, findCallServer, pickServerName } from './server-name';
 
 export const MCP_META_TOOL_NAMES = ['mcp_list_tools', 'mcp_call'] as const;
 /** resources/prompts 메타 도구(F13.2) — 상시 노출이 아니라 의도 턴(MCP_RESOURCE_INTENT_PATTERNS)에만. */
@@ -25,27 +26,6 @@ export const serverOfToolName = (name: string): string | null => {
 
 function text(t: string): MCPToolResult {
     return { content: [{ type: 'text', text: t }] };
-}
-
-/** mcp- / mcp_ prefix 무시 + 소문자 정규화 (displayName 매칭). */
-function norm(s: string): string {
-    return s.toLowerCase().replace(/^mcp[-_]/, '');
-}
-
-/** 모델이 적은 서버 이름과 displayName 이 같은 서버를 가리키는가. */
-export function sameServer(displayName: string, server: string): boolean {
-    return norm(displayName) === norm(server) || displayName.toLowerCase() === server.toLowerCase();
-}
-
-/**
- * mcp_call 의 `server`·`tool` 인자가 가리키는 서버와 실행할 이름(`서버::도구`) — 사용자가 설치한 서버가 먼저, 없으면 전역 서버.
- * 승인 판정(runtime.resolveCallServer)과 실행(아래 mcp_call)이 같은 규칙을 쓴다. 서버를 못 찾으면 null.
- */
-export function mcpCallTarget(router: Pick<ToolRouter, 'getUserPoolToolGroups' | 'getGlobalToolGroups'>, userId: string, server: string, tool: string) {
-    const userGroup = router.getUserPoolToolGroups(userId).find(x => sameServer(x.displayName, server));
-    const globalGroup = userGroup ? undefined : router.getGlobalToolGroups().find(x => sameServer(x.displayName, server));
-    const g = userGroup ?? globalGroup;
-    return g ? { displayName: g.displayName, globalGroup, namespaced: `${g.displayName}${MCP_NAMESPACE_SEPARATOR}${tool}` } : null;
 }
 
 /**
@@ -100,7 +80,7 @@ const mcpListToolsTool: MCPToolDefinition = {
         const router = getUnifiedMCPClient().getToolRouter();
         const groups = router.getUserPoolToolGroups(userId);
         // 전역 서버(관리자가 모두에게 붙인 것)도 함께 본다 — 같은 이름은 사용자가 설치한 쪽이 이긴다(실행 경로와 같은 순서).
-        const globals = router.getGlobalToolGroups().filter(x => !groups.some(u => sameServer(u.displayName, x.displayName)));
+        const globals = router.getGlobalToolGroups().filter(x => !groups.some(u => u.displayName === x.displayName));
         // "없습니다"만 반환하면 모델이 "검색/도구 불가 환경"으로 오일반화해 내장 도구까지
         // 안 쓰는 환각을 확증시킨다(2026-07-17 Discord 사례) — 내장 도구 가용을 함께 명시.
         //
@@ -133,9 +113,9 @@ const mcpListToolsTool: MCPToolDefinition = {
         const names = [...groups, ...globals].map(x => x.displayName).join(', ');
         if (!server) return text('설치된 MCP 서버: ' + names);
 
-        const g = groups.find(x => sameServer(x.displayName, server));
-        const global = g ? undefined : globals.find(x => sameServer(x.displayName, server));
-        if (global) return toolListing(global.displayName, global.tools);
+        const g = findCallServer(router, userId, server);
+        if (g && 'ambiguous' in g) return text(ambiguousServerMessage(server, g.ambiguous));
+        if (g?.globalGroup) return toolListing(g.displayName, g.globalGroup.tools);
         if (!g) return text(`서버 '${server}' 를 찾을 수 없습니다. 설치된 서버: ${names}`);
 
         const { collectUserPoolTools } = await import('./user-pool-tools');
@@ -170,17 +150,19 @@ const mcpCallTool: MCPToolDefinition = {
 
         const { getUnifiedMCPClient } = await import('./unified-client');
         const router = getUnifiedMCPClient().getToolRouter();
-        const known = mcpCallTarget(router, userId, server, tool);
-        // 승인 때 서버를 정하지 못한 호출 — 풀에 없는 내 서버도 같은 이름의 전역 서버보다 먼저다. 띄우고 확인하는 것은 실행이 맡는다(ToolRouter.execute).
+        // 승인 때 서버를 정했으면 그 이름만 본다. 정하지 못한 호출은 풀에 없는 내 서버까지 판정과 같은 규칙으로 찾는다 — 띄우고 확인하는 것은 실행이 맡는다(ToolRouter.execute).
+        const judged = opts?.target?.toolName;
         const bind = !!opts?.bindServer && !opts.target;
-        const resting = bind && (!known || known.globalGroup)
-            ? (await (await import('./own-server')).ownServersNamed(userId, (n) => sameServer(n, server)))[0] : undefined;
-        const g = resting ? { displayName: resting.name, globalGroup: undefined, namespaced: `${resting.name}${MCP_NAMESPACE_SEPARATOR}${tool}` } : known;
+        const g = bind
+            ? await (await import('./own-server')).findStoredCallServer(router, userId, server)
+            : findCallServer(router, userId, (judged && serverOfToolName(judged)) || server);
         if (!g) return text(`서버 '${server}' 를 찾을 수 없습니다.`);
+        if ('ambiguous' in g) return { ...text(ambiguousServerMessage(server, g.ambiguous)), isError: true };
 
         // 네임스페이스 이름으로 재구성 → executeTool 의 해석 경로 재사용(사용자 풀 우선, 없으면 전역).
         // 바깥 실행의 중단 신호를 그대로 넘긴다(#1474) — 이미 중단됐으면 디스패처가 외부 호출을 시작하지 않는다.
-        const { namespaced, globalGroup } = g;
+        const { globalGroup, resting } = g;
+        const namespaced = `${g.displayName}${MCP_NAMESPACE_SEPARATOR}${tool}`;
 
         // 서버는 있는데 그 도구가 없으면 실행기·인자 검사 전에 그 서버의 도구 이름을 돌려준다(2026-12-19).
         // 종전에는 인자 차단이 먼저 나와 모델이 원인을 잘못 읽었고, 비슷한 이름이 없는 오답(execute_command ↔ start_process)
@@ -189,7 +171,6 @@ const mcpCallTool: MCPToolDefinition = {
         // 보안 실행기와 안내 문구는 Base 포트(runtime-ports/tool-runtime)로 받는다(add-on → Base 내부 import 를 늘리지 않는다).
         const { executeToolSecurely, serverToolNotFoundMessage } = await import('../../runtime-ports/tool-runtime');
         // 별칭으로 이어지면 이어진 이름으로 검사·감사하고 그 이름을 부른다(직접 호출과 같다). 승인을 판정할 때 이미 정했으면 그 이름만 쓴다.
-        const judged = opts?.target?.toolName;
         const find = async (): Promise<string | undefined> => {
             if (judged !== undefined) return (await router.knownToolNames(userId)).includes(judged) ? judged : undefined;
             // 승인을 거친 호출은 댄 서버의 도구만 본다 — 같은 이름의 전역 서버나 별칭으로 이어지는 다른 서버(내 것이든 전역이든)로 넘어가지 않는다.
@@ -222,15 +203,12 @@ async function resolveUserClient(userId: string, server: string) {
     const { collectUserPoolTools } = await import('./user-pool-tools');
     const { getUserMCPPool } = await import('./user-pool');
     const pool = getUserMCPPool();
-    const match = (n: string) => norm(n) === norm(server) || n.toLowerCase() === server.toLowerCase();
-    const g = getUnifiedMCPClient().getToolRouter().getUserPoolToolGroups(userId).find((x) => match(x.displayName));
-    if (g) {
-        const entry = collectUserPoolTools(pool, userId).find((e) => e.displayName === g.displayName);
-        const client = entry ? pool.get(userId, entry.serverId) : undefined;
-        if (client) return client;
-    }
-    for (const [, client] of pool.forUser(userId)) if (match(client.getStatus().serverName)) return client;
-    return undefined;
+    const groups = getUnifiedMCPClient().getToolRouter().getUserPoolToolGroups(userId).map((x) => x.displayName);
+    const clients = [...pool.forUser(userId)].map(([, client]) => client);
+    const picked = pickServerName([...groups, ...clients.map((c) => c.getStatus().serverName)], server);
+    if (!picked || 'ambiguous' in picked) return undefined;
+    const entry = collectUserPoolTools(pool, userId).find((e) => e.displayName === picked.name);
+    return (entry && pool.get(userId, entry.serverId)) ?? clients.find((c) => c.getStatus().serverName === picked.name);
 }
 
 function requireUser(context: { userId?: unknown } | undefined): string | MCPToolResult {
