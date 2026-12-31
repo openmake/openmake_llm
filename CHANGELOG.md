@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.238.0](https://github.com/openmake/openmake_llm/compare/v1.237.0...v1.238.0) (2026-12-31)
+
+
+### ✨ 기능
+
+* **approval:** 작업 승인 기록에 대상 서버를 남기고, 이어받기는 서버까지 같을 때만 한다 ([9ee61c5](https://github.com/openmake/openmake_llm/commit/9ee61c5d87eeb927d95ec0a4fb550af257de4c90))
+* **egress:** 내부 전용 작업·채팅에서는 시작 훅이 사용자 MCP 서버를 띄우지 않는다 ([69b6438](https://github.com/openmake/openmake_llm/commit/69b64387271e93e94bf8fe7d665769eb439ddfcf))
+* **mcp:** 승인 때 서버를 정하지 못한 외부 호출은 실행할 때 서버 하나를 정해 그리로만 보낸다 ([eeaf7b8](https://github.com/openmake/openmake_llm/commit/eeaf7b808a015018e0ac8ecf7e85a2c45145c5a5))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 실행 소유권을 넘긴 작업도 이 프로세스가 잡은 사용자 MCP 풀 참조를 놓는다 ([373f8bf](https://github.com/openmake/openmake_llm/commit/373f8bf93875f600ce151d7a3e7137bcd1019668))
+* **approval:** 다른 서버의 결정은 새로 물을 때에만 닫고, 되돌리기는 대기 중인 요청도 닫는다 ([1d252c1](https://github.com/openmake/openmake_llm/commit/1d252c1e41b759d1af715247a900eb8cb820533b))
+* **approval:** 다른 서버의 승인 닫기와 새 요청 넣기를 한 트랜잭션으로 한다 ([2207343](https://github.com/openmake/openmake_llm/commit/220734357beacdcd9a608a4acafcee19083e4349))
+* **approval:** 대상 서버가 달라 다시 묻는 호출은 앞 결정을 닫고 묻는다 ([bc16f65](https://github.com/openmake/openmake_llm/commit/bc16f651df6cfa2f932e9b912702f35c39e800e7))
+* **approval:** 대상 서버가 바뀌어 닫힌 승인 대기를 무응답으로 세지 않는다 ([585adfb](https://github.com/openmake/openmake_llm/commit/585adfb93d3b6e9dc96c87ecc6614e47e65163bb))
+* **approval:** 리소스·프롬프트 메타 도구도 정한 서버로만 보내고, 묻지 못한 까닭을 따로 둔다 ([1251131](https://github.com/openmake/openmake_llm/commit/12511319c045fe1125730eecd79db4f9b3d57445))
+* **approval:** 서버가 없는 승인 요청은 한 문장으로 넣는다 ([2d3e0e4](https://github.com/openmake/openmake_llm/commit/2d3e0e4545ecd39b3515163ad6d50b549f219d2a))
+* **approval:** 이름이 여러 서버에 맞으면 묻지 않고, 정하지 못한 호출은 내 서버로만 보낸다 ([97a2efd](https://github.com/openmake/openmake_llm/commit/97a2efd943a2727bd0e0cc9270c8ff1f04ffca33))
+* **approval:** 한 호출의 살아 있는 승인은 서버 하나의 것만 둔다 ([dd069ef](https://github.com/openmake/openmake_llm/commit/dd069ef395958abd56a31f06b95f5d7d32410169))
+* **mcp:** 서버를 이름으로 찾을 때 글자 그대로 같은 이름을 먼저 본다 ([873ece5](https://github.com/openmake/openmake_llm/commit/873ece5ea04cafa4b32696cbaec7cedc86a68e46))
+* **mcp:** 승인을 거친 `mcp_call` 도 내 서버가 있으면 그 서버의 도구만 부른다 ([0393819](https://github.com/openmake/openmake_llm/commit/039381995f50742f0efedba3d36205a221735de9))
+* **mcp:** 승인을 거친 `mcp_call` 은 댄 이름의 서버 안에서만 도구를 찾는다 ([5e6325b](https://github.com/openmake/openmake_llm/commit/5e6325be2f44889e8d45d5e94c606640cfe7cf65))
+* **mcp:** 승인을 묻기 전에 저장된 서버 목록까지 보고 서버를 정한다 ([9111313](https://github.com/openmake/openmake_llm/commit/91113130e82450afed9abd4ce468ab7193f3784b))
+
 ## [1.237.0](https://github.com/openmake/openmake_llm/compare/v1.236.1...v1.237.0) (2026-12-31)
 
 
