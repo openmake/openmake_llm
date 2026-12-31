@@ -33,7 +33,7 @@ function norm(s: string): string {
 }
 
 /** 모델이 적은 서버 이름과 displayName 이 같은 서버를 가리키는가. */
-function sameServer(displayName: string, server: string): boolean {
+export function sameServer(displayName: string, server: string): boolean {
     return norm(displayName) === norm(server) || displayName.toLowerCase() === server.toLowerCase();
 }
 
@@ -170,7 +170,11 @@ const mcpCallTool: MCPToolDefinition = {
 
         const { getUnifiedMCPClient } = await import('./unified-client');
         const router = getUnifiedMCPClient().getToolRouter();
-        const g = mcpCallTarget(router, userId, server, tool);
+        const known = mcpCallTarget(router, userId, server, tool);
+        // 승인 때 서버를 정하지 못한 호출 — 풀에 없는 내 서버도 같은 이름의 전역 서버보다 먼저다. 띄우고 확인하는 것은 실행이 맡는다(ToolRouter.execute).
+        const own = opts?.bindServer && !opts.target && (!known || known.globalGroup)
+            ? (await (await import('./own-server')).ownServersNamed(userId, (n) => sameServer(n, server)))[0] : undefined;
+        const g = own ? { displayName: own.name, globalGroup: undefined, namespaced: `${own.name}${MCP_NAMESPACE_SEPARATOR}${tool}` } : known;
         if (!g) return text(`서버 '${server}' 를 찾을 수 없습니다.`);
 
         // 네임스페이스 이름으로 재구성 → executeTool 의 해석 경로 재사용(사용자 풀 우선, 없으면 전역).
@@ -185,7 +189,7 @@ const mcpCallTool: MCPToolDefinition = {
         const { executeToolSecurely, serverToolNotFoundMessage } = await import('../../runtime-ports/tool-runtime');
         // 별칭으로 이어지면 이어진 이름으로 검사·감사하고 그 이름을 부른다(직접 호출과 같다). 승인을 판정할 때 이미 풀었으면 그 이름만 쓴다.
         const judged = opts?.target?.toolName;
-        const target = judged === undefined ? await mcpCallToolName(router, userId, namespaced)
+        const target = own ? namespaced : judged === undefined ? await mcpCallToolName(router, userId, namespaced)
             : (await router.knownToolNames(userId)).includes(judged) ? judged : undefined;
         if (!target) {
             const names = globalGroup
@@ -200,7 +204,9 @@ const mcpCallTool: MCPToolDefinition = {
         // 바깥 mcp_call 의 보안 검사는 args 객체 안을 보지 않는다 — 안쪽 도구도 Base 보안 실행기(경로 샌드박스·
         // 인자 검사·감사)를 거치고, 중첩 인자까지 검사한다(E6). 차단은 isError + security.tool_args_blocked.
         // 경로 인자를 그대로 넘길지와 부르기 직전의 서버 확인은 직접 호출과 같은 규칙이다(ToolRouter.boundCall).
-        const { exec, pathArgsAsIs } = router.boundCall(target, toolArgs, context, opts);
+        // 여기서 푼 이름의 서버가 하나로 정해지면 그 서버로만 보낸다.
+        const at = opts?.target || own ? undefined : await router.serverOf(target, userId);
+        const { exec, pathArgsAsIs } = router.boundCall(target, toolArgs, context, at ? { ...opts, target: { serverId: at.serverId, toolName: target } } : opts);
         return executeToolSecurely(exec, target, toolArgs, context, { deepArgScan: true, pathArgsAsIs });
     },
 };

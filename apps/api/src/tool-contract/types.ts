@@ -257,8 +257,9 @@ export interface ToolCallTarget {
 /**
  * opts.signal — 호출자(채팅 요청·작업)의 중단 신호(#1474). 다른 도구를 부르는 내장 도구(mcp_call 등)가 그 호출로 넘긴다. 쓰지 않는 핸들러는 무시해도 된다.
  * opts.target — 감싼 호출의 대상을 앞에서 이미 정했으면 그것(다른 도구를 부르는 내장 도구만 쓴다).
+ * opts.bindServer — 승인을 거쳤지만 대상을 정하지 못한 호출. 감싼 호출을 부를 때 서버 하나를 정하고 거기에만 보낸다.
  */
-export type MCPToolHandler<T extends Record<string, unknown> = Record<string, unknown>> = (args: T, context?: UserContext, opts?: { signal?: AbortSignal; target?: ToolCallTarget }) => Promise<MCPToolResult>;
+export type MCPToolHandler<T extends Record<string, unknown> = Record<string, unknown>> = (args: T, context?: UserContext, opts?: { signal?: AbortSignal; target?: ToolCallTarget; bindServer?: boolean }) => Promise<MCPToolResult>;
 
 /**
  * MCP 도구 정의 (메타데이터 + 핸들러)

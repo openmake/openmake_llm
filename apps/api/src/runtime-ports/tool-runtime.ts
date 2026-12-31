@@ -79,8 +79,9 @@ export interface ToolRuntime {
      * (2026-10-22 R4) 중단 신호를 외부 MCP 호출까지 전달 — 내장 도구는 opts 를 쓰지 않는다.
      * nameResolved: 이름을 이미 풀어 승인까지 판정한 호출(resolveCallName 을 거친 도구 루프) — 다시 풀지 않고 그 이름만 부른다.
      * target: 승인을 판정할 때 resolveCallServer 가 답한 대상 — 실제로 부를 서버가 다르면 부르지 않고 오류로 끝낸다. 메타 도구의 안쪽 이름도 이것을 쓴다.
+     * bindServer: 승인을 거쳤지만 resolveCallServer 가 대상을 정하지 못한 외부 호출 — 부를 때 서버 하나를 정하고 거기에만 보낸다(같은 이름이면 내 서버만).
      */
-    executeTool(name: string, args: Record<string, unknown>, context: UserContext, opts?: { signal?: AbortSignal; nameResolved?: boolean; target?: ToolCallTarget }): Promise<MCPToolResult>;
+    executeTool(name: string, args: Record<string, unknown>, context: UserContext, opts?: { signal?: AbortSignal; nameResolved?: boolean; target?: ToolCallTarget; bindServer?: boolean }): Promise<MCPToolResult>;
 
     // 세션 수명주기 — 외부 MCP 서버 풀을 띄우고 내리는 신호. 내장 전용 런타임에서는 no-op.
     onUserLogin(userId: string): Promise<void>;

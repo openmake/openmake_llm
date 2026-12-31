@@ -3,7 +3,7 @@
  *
  * 한 호출에서 이름은 한 번만 푼다. 도구 루프는 모델 응답을 받은 직후 canonicalizeToolNames 를 거치고, 그 뒤의 승인 판정·기록·인자 검사·
  * 감사·실행은 모두 바뀐 이름을 쓴다. 승인을 판정하는 자리는 묻기 직전에 callServerOf 로 서버를 정하고, 그 값을 실행까지 넘긴다
- * (ToolRuntime.executeTool 의 opts.target).
+ * (ToolRuntime.executeTool 의 opts.target). 그때 서버를 정하지 못한 외부 호출은 실행할 때 서버 하나를 정해 거기에만 보낸다(opts.bindServer).
  *
  * @module tool-contract/canonical-tool-name
  */
@@ -63,11 +63,21 @@ export function approvalServerOf(
     return serverName ? { serverId: null, serverName } : null;
 }
 
-/** 도구 루프가 실행에 넘기는 선택 값 — 이름은 이미 풀었고, 승인을 판정한 서버가 있으면 그 서버로만 간다. */
-export function resolvedCallOptions(signal?: AbortSignal, server?: ToolCallServer | null): NonNullable<Parameters<ToolRuntime['executeTool']>[3]> {
+/** 승인을 거친 호출이 갈 곳 — 판정할 때 정한 서버, 또는 "실행할 때 서버 하나를 정해 거기에만 보낸다"는 표식. */
+export type ApprovedDestination = ToolCallServer | { bindServer: true };
+
+/** 승인을 거친 호출이 실행에 넘길 값 — 외부 서버 호출이 아니면 null. */
+export function approvedDestinationOf(
+    runtime: Partial<Pick<ToolRuntime, 'normalizeToolCall'>>, toolName: string, args: Record<string, unknown>, server: ToolCallServer | null,
+): ApprovedDestination | null {
+    return server ?? (namedServerOf(runtime, toolName, args) ? { bindServer: true } : null);
+}
+
+/** 도구 루프가 실행에 넘기는 선택 값 — 이름은 이미 풀었고, 승인을 거친 외부 호출은 한 서버로만 간다. */
+export function resolvedCallOptions(signal?: AbortSignal, to?: ApprovedDestination | null): NonNullable<Parameters<ToolRuntime['executeTool']>[3]> {
     return {
         nameResolved: true,
         ...(signal ? { signal } : {}),
-        ...(server ? { target: { serverId: server.serverId, toolName: server.toolName } } : {}),
+        ...(!to ? {} : 'bindServer' in to ? { bindServer: true } : { target: { serverId: to.serverId, toolName: to.toolName } }),
     };
 }

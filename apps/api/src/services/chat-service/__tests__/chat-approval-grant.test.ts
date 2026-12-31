@@ -200,11 +200,16 @@ describe('판정한 서버를 실행에 넘긴다', () => {
         expect(lookups).toEqual(['crm::search', 'mail::send', 'mcp_call']);
     });
 
-    it('서버가 정해지지 않은 호출은 묻고, 넘길 서버가 없다', async () => {
+    it('서버가 정해지지 않은 외부 호출은 묻고, 실행할 때 서버 하나로 정하라고 넘긴다 — 내장 도구는 넘길 것이 없다', async () => {
         const c = chat({ answer: 'once' });
         await c.run({ name: 'unknown::search' });
         expect(asked(c)).toEqual(['unknown::search']);
-        expect(serverOfRun(0)).toBeUndefined();
+        expect(serverOfRun(0)).toEqual({ bindServer: true });
+        registerToolRuntime({ ...getToolRuntime(), normalizeToolCall: (name, args) => (name === 'mcp_call' ? { name: `${String(args.server)}::${String(args.tool)}`, args: {} } : { name, args }) });
+        await c.run({ name: 'mcp_call', args: { server: 'unknown', tool: 'search' } });
+        expect(serverOfRun(1)).toEqual({ bindServer: true });
+        await c.run({ name: 'agent_task_cancel', args: { taskId: 't' } });
+        expect(serverOfRun(2)).toBeUndefined();
     });
 });
 

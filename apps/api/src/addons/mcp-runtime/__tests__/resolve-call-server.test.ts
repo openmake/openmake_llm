@@ -9,6 +9,11 @@ import { ToolRouter } from '../tool-router';
 const pool = new UserMCPPool();
 let router: ToolRouter;
 const ensureUserServers = jest.fn(async () => undefined);
+/** 저장된 서버 목록(mcp_servers) — 풀에 떠 있는지와 상관없다 */
+const rows: Array<{ id: string; user_id: string | null; name: string; enabled: boolean }> = [];
+const listUserServers = jest.fn(async (userId: string) => rows.filter((r) => r.user_id === userId || r.user_id === null));
+jest.mock('../../../runtime-ports/db-access', () => ({ ...jest.requireActual('../../../runtime-ports/db-access'), getPool: () => ({}) }));
+jest.mock('../data/mcp-catalog-repository', () => ({ ...jest.requireActual('../data/mcp-catalog-repository'), McpCatalogRepository: jest.fn(() => ({ listUserServers })) }));
 jest.mock('../user-pool', () => ({ ...jest.requireActual('../user-pool'), getUserMCPPool: () => pool }));
 jest.mock('../lifecycle-supervisor', () => ({ getLifecycleSupervisor: () => ({ ensureUserServers }) }));
 jest.mock('../unified-client', () => ({ getUnifiedMCPClient: () => ({ getToolRouter: () => router }) }));
@@ -21,7 +26,12 @@ const tool = (name: string) => ({ name, description: '', inputSchema: { type: 'o
 /** 호출이 닿은 서버 id — 실행기가 적는다 */
 const reached: string[] = [];
 
+/** 저장된 내 서버 — 이미 있으면 그대로 둔다 */
+function saveMine(id: string, name: string, over: { userId?: string; enabled?: boolean } = {}): void {
+    if (!rows.some((r) => r.id === id)) rows.push({ id, user_id: over.userId ?? '3', name, enabled: over.enabled ?? true });
+}
 function addMine(serverId: string, name: string, tools: string[], status = 'connected', userId = '3'): void {
+    saveMine(serverId, name, { userId });
     pool.add(userId, serverId, {
         getStatus: () => ({ serverId, serverName: name, status, toolCount: tools.length }),
         getTools: () => tools.map(tool),
@@ -40,6 +50,8 @@ beforeEach(async () => {
     await pool.closeAll();
     router = new ToolRouter({ userPool: pool });
     reached.length = 0;
+    rows.length = 0;
+    listUserServers.mockClear();
 });
 
 describe('resolveCallServer', () => {
@@ -60,11 +72,12 @@ describe('resolveCallServer', () => {
         expect(reached).toEqual(['mcp-a1', 'mcp-a1', 'srv-g']);
     });
 
-    it('같은 이름이면 내 서버가 전역보다 먼저다(실행과 같다)', async () => {
+    it('같은 이름이면 내 서버가 전역보다 먼저다 — 내 서버에 없는 도구를 전역 서버의 것으로 답하지 않는다', async () => {
         addMine('mcp-mine', 'crm', ['search']);
         addShared('srv-g', 'crm', ['search', 'export']);
         expect((await resolve('crm::search'))?.serverId).toBe('mcp-mine');
-        expect((await resolve('crm::export'))?.serverId).toBe('srv-g');
+        expect(await resolve('crm::export')).toBeNull();
+        // 승인을 거치지 않는 호출은 이름대로 간다
         await router.executeTool('crm::search', {}, USER);
         await router.executeTool('crm::export', {}, USER);
         expect(reached).toEqual(['mcp-mine', 'srv-g']);
@@ -77,6 +90,23 @@ describe('resolveCallServer', () => {
         expect(await resolve('crm::search')).toBeNull();
         await router.executeTool('crm::search', {}, USER);
         expect(reached).toEqual(['srv-g']);
+    });
+
+    it('풀에 없는 내 서버와 이름이 같은 전역 서버로는 정하지 않는다 — 꺼 둔 내 서버·남의 서버는 세지 않는다', async () => {
+        addShared('srv-g', 'crm', ['search']);
+        const calls = [['crm::search', {}], ['mcp_call', { server: 'CRM', tool: 'search' }]] as const;
+        saveMine('mcp-off', 'crm', { enabled: false });
+        saveMine('mcp-other', 'crm', { userId: '4' });
+        for (const [name, args] of calls) expect(await resolve(name, args)).toMatchObject({ serverId: 'srv-g' });
+        saveMine('mcp-mine', 'crm');
+        for (const [name, args] of calls) expect(await resolve(name, args)).toBeNull();
+    });
+
+    it('저장된 목록은 전역 서버로 정해질 때만 본다', async () => {
+        addMine('mcp-a1', 'files', ['read']);
+        await resolve('files::read');
+        await resolve('web_search');
+        expect(listUserServers).not.toHaveBeenCalled();
     });
 
     it('전역 서버에 없는 도구는 정하지 않는다 — 꺼져 있던 같은 이름의 내 서버가 되살아나 받을 수 있다', async () => {

@@ -19,9 +19,9 @@
 import type { LLMClient } from '../../llm';
 import { cutAttemptOf, receivedTextOf, rejectCutAnswer } from '../../llm/stream-abort';
 import type { ChatMessage, ToolCall, ToolDefinition, UsageMetrics } from '../../llm/types';
-import { getToolRuntime, type ToolCallServer } from '../../runtime-ports/tool-runtime';
+import { getToolRuntime } from '../../runtime-ports/tool-runtime';
 import type { UserContext } from '../../tool-contract/types';
-import { approvalServerOf, callServerOf, canonicalizeToolNames } from '../../tool-contract/canonical-tool-name';
+import { approvalServerOf, approvedDestinationOf, callServerOf, canonicalizeToolNames, type ApprovedDestination } from '../../tool-contract/canonical-tool-name';
 import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { requiresApproval, getApprovalRegistry, auditAutoRejected } from '../task-sandbox/approval-gate';
@@ -388,9 +388,10 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
                 // 부모와 동일한 승인 게이트 — 정책 우회 없음(자동승인 task 면 즉시 approved).
                 let approved = true;
                 let rejected: { reason?: string; text?: string } = {};
-                let server: ToolCallServer | null = null;
+                let destination: ApprovedDestination | null = null;
                 if (!p.sandboxCfg.skipApprovalGate && requiresApproval(p.sandboxCfg.approvalPolicy, name, args, { deviceGatesShell: p.sandboxCfg.deviceGatesShell })) {
-                    server = await callServerOf(mcp, String(p.userCtx.userId), name, args); // 묻기 전에 정한 서버로만 부른다
+                    const server = await callServerOf(mcp, String(p.userCtx.userId), name, args); // 묻기 전에 정한 서버로만 부른다
+                    destination = approvedDestinationOf(mcp, name, args, server);
                     let pended = false;
                     const r = await getApprovalRegistry().request(
                         { taskId: p.taskId, userId: String(p.userCtx.userId), toolName: name, args, server: approvalServerOf(mcp, name, args, server) },
@@ -411,7 +412,7 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
                     rejected = r;
                 }
                 const toolResult = approved
-                    ? await runTool(mcp, name, args, p.userCtx, undefined, p.signal, undefined, sourcesOf(c), undefined, server)
+                    ? await runTool(mcp, name, args, p.userCtx, undefined, p.signal, undefined, sourcesOf(c), undefined, destination)
                     : getApprovalRejectedNotice(name, rejected.reason, rejected.text);
                 if (approved) noteResult(name, args);
                 reportOutcome(name, toolResult, !approved);

@@ -20,7 +20,9 @@ import { parseConnectError } from './connect-error';
 import { getUnifiedMCPClient } from './index';
 import { getLifecycleSupervisor } from './lifecycle-supervisor';
 import { runWithElicitationContext } from './elicitation-bridge';
-import { MCP_META_TOOL_NAMES, mcpCallNames, mcpCallTarget, mcpCallToolName } from './mcp-meta-tools';
+import { MCP_META_TOOL_NAMES, mcpCallNames, mcpCallTarget, mcpCallToolName, sameServer, serverOfToolName } from './mcp-meta-tools';
+import { ownServersNamed } from './own-server';
+import { getUserMCPPool } from './user-pool';
 import { removeSandboxCacheVolume } from './sandbox-bootstrap';
 import { removeServerBundle } from './bundle-files';
 import { defaultSandboxConfig, MCP_SANDBOX_REQUIRED_MESSAGE } from './sandbox-docker';
@@ -48,7 +50,7 @@ export const mcpToolRuntime: ToolRuntime = {
         return (userContext ? await router.getLLMTools(userContext) : await router.getLLMTools()) as unknown as ToolDefinition[];
     },
 
-    executeTool(name: string, args: Record<string, unknown>, context: UserContext, opts?: { signal?: AbortSignal; nameResolved?: boolean; target?: ToolCallTarget }): Promise<MCPToolResult> {
+    executeTool(name: string, args: Record<string, unknown>, context: UserContext, opts?: { signal?: AbortSignal; nameResolved?: boolean; target?: ToolCallTarget; bindServer?: boolean }): Promise<MCPToolResult> {
         return getUnifiedMCPClient().executeToolWithContext(name, args, context, opts);
     },
 
@@ -84,17 +86,21 @@ export const mcpToolRuntime: ToolRuntime = {
     /**
      * 실행과 같은 순서로 이 호출이 갈 서버를 찾는다. 이름은 이미 푼 것(resolveCallName)이라 다시 풀지 않는다 — 그 사이 뜬 다른 서버의 이름으로
      * 답하면 실행할 서버와 갈린다. 안쪽 이름을 아직 풀지 않은 mcp_call 만 server·tool 인자로 여기서 한 번 풀고, 실행이 그 답을 쓴다.
+     * 전역 서버로 정해졌어도 같은 이름의 내 서버가 있으면 답하지 않는다 — 실행할 때 내 서버로 정한다(opts.bindServer).
      */
     async resolveCallServer(userId: string, name: string, args: Record<string, unknown>): Promise<ToolCallServer | null> {
         const router = getUnifiedMCPClient().getToolRouter();
         let toolName = name;
+        let named = (n: string): boolean => n === serverOfToolName(name);
         if (name === MCP_CALL_TOOL_NAME) {
             const { server, tool } = mcpCallNames(args);
             const call = server && tool ? mcpCallTarget(router, userId, server, tool) : null;
             if (!call) return null;
             toolName = await mcpCallToolName(router, userId, call.namespaced) ?? call.namespaced;
+            named = (n) => sameServer(n, server);
         }
         const server = await router.serverOf(toolName, userId);
+        if (server && !getUserMCPPool().has(userId, server.serverId) && (await ownServersNamed(userId, named)).length > 0) return null;
         return server ? { ...server, toolName } : null;
     },
 

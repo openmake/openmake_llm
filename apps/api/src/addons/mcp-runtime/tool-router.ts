@@ -39,6 +39,7 @@ import { getBuiltInTools } from '../../tools/builtin-tools';
 import { createLogger } from '../../utils/logger';
 import { MCP_EXTERNAL_TOOL_LIMITS } from '../../config/timeouts';
 import { assertDestination, callWithDeadline, plainTimer } from './external-call';
+import { hasConnectedOwnServer } from './own-server';
 import { toLLMTool, type LLMTool } from './tool-schema';
 import { inputAwareTimer } from './elicitation-bridge';
 import { isConnectionDeathError } from '../../tool-contract/tool-error-classifier';
@@ -381,8 +382,9 @@ export class ToolRouter implements ExternalToolDispatch {
      * 이 이름의 호출이 갈 사용자 서버 — 없으면 undefined(전역으로 넘어간다).
      * 끊긴 사용자 서버 복구 — stdio 자식은 유휴 종료(open-design MCP 30분) 등으로 조용히 죽는다.
      * 끊긴 client 는 빼고, 풀에 없는데 전역 도구도 아니면 풀을 보장한 뒤 다시 찾는다(2026-09-15).
+     * bind(승인 때 서버를 정하지 못한 호출)면 같은 이름의 전역 도구가 있어도 풀을 보장하고, 내 서버가 있으면 ownOnly 로 답한다(전역으로 넘어가지 않는다).
      */
-    private async userTarget(name: string, userId: string) {
+    private async userTarget(name: string, userId: string, bind = false) {
         const { getUserMCPPool } = await import('./user-pool');
         const pool = getUserMCPPool();
         // 네임스페이스 이름은 `displayName::tool` 인데 풀은 serverId(mcp_*) 로 키된다.
@@ -399,11 +401,12 @@ export class ToolRouter implements ExternalToolDispatch {
             await pool.remove(userId, target.entry.serverId);
             target = undefined;
         }
-        if (!target && !this.externalTools.has(name)) {
+        if (!target && (bind || !this.externalTools.has(name))) {
             await this.ensureUserPool(userId, 'tool-call');
             target = find();
         }
-        return { pool, find, target };
+        const ownOnly = bind && !target && await hasConnectedOwnServer(userId, serverOfToolName(name) ?? '', name);
+        return { pool, find, target, ownOnly };
     }
 
     /**
@@ -411,9 +414,10 @@ export class ToolRouter implements ExternalToolDispatch {
      * 아래 `execute` 와 같은 순서로 찾고, 실제로 연결된 서버가 답한다. 내장 도구·모르는 이름은 undefined.
      * 디스패처가 어차피 거절할 호출이면 쉬던 서버를 띄우지 않고 undefined 로 끝낸다(refusedBeforeCall).
      */
-    async destinationOf(name: string, args: Record<string, unknown>, context?: UserContext, signal?: AbortSignal): Promise<{ serverId: string; outsideHost: () => boolean } | undefined> {
+    async destinationOf(name: string, args: Record<string, unknown>, context?: UserContext, signal?: AbortSignal, bind = false): Promise<{ serverId: string; outsideHost: () => boolean } | undefined> {
         if (signal?.aborted || !name.includes(MCP_NAMESPACE_SEPARATOR) || refusedBeforeCall(name, args, context)) return undefined;
-        const target = context?.userId ? (await this.userTarget(name, String(context.userId))).target : undefined;
+        const { target, ownOnly } = context?.userId ? await this.userTarget(name, String(context.userId), bind) : {};
+        if (ownOnly) return undefined;
         if (target) return { serverId: target.entry.serverId, outsideHost: () => target.client.runsOutsideHost?.() ?? false };
         const shared = this.externalTools.get(name);
         return shared && { serverId: shared.serverId, outsideHost: () => this.externalOutsideHost.get(shared.serverId)?.() ?? false };
@@ -429,7 +433,7 @@ export class ToolRouter implements ExternalToolDispatch {
             exec: (n: string, a: Record<string, unknown>, ctx: UserContext, execOpts?: ToolCallOptions): Promise<MCPToolResult> =>
                 this.executeTool(n, a, ctx, { ...opts, ...execOpts }),
             pathArgsAsIs: async (): Promise<boolean> => {
-                const dest = await this.destinationOf(name, args, context, opts.signal);
+                const dest = await this.destinationOf(name, args, context, opts.signal, opts.bindServer && !opts.target);
                 if (!dest) return false;
                 opts.target ??= { serverId: dest.serverId, toolName: name };
                 return dest.outsideHost();
@@ -441,13 +445,17 @@ export class ToolRouter implements ExternalToolDispatch {
      * 외부(`::`) 도구 실행 — 사용자 풀 우선, 없으면 전역 externalTools.
      * 이름을 모르면 `undefined` 를 돌려 not-found 처리를 Base 디스패처에 맡기고,
      * 실행 실패는 throw 해서 같은 곳에서 분류·기록되게 한다.
+     * opts.bindServer 면 여기서 서버 하나를 정하고, 다시 이은 뒤에도 그 서버로만 보낸다.
      */
     async execute(name: string, args: Record<string, unknown>, context?: UserContext, opts?: ToolCallOptions): Promise<MCPToolResult | undefined> {
         // 1a. 사용자별 풀 우선 검색 (Phase 7 LifecycleSupervisor 가 채운 인스턴스)
         //     context.userId 가 있으면 user_private/user_shared 서버는 사용자 풀에서만 접근.
         if (context?.userId) {
             const userId = String(context.userId);
-            const { pool, find: findTarget, target } = await this.userTarget(name, userId);
+            const bind = !!opts?.bindServer && !opts.target;
+            const { pool, find: findTarget, target, ownOnly } = await this.userTarget(name, userId, bind);
+            if (ownOnly) return undefined;
+            if (bind && target) opts = { ...opts, target: { serverId: target.entry.serverId, toolName: name } };
             // 서버가 사용자 입력을 기다리는 동안(elicitation, F13.10)은 마감을 다시 건다
             const callTarget = (t: NonNullable<typeof target>) => callWithDeadline(name, opts?.signal,
                 (onTimeout) => inputAwareTimer(MCP_EXTERNAL_TOOL_LIMITS.EXECUTION_TIMEOUT_MS, () => t.client.isAwaitingInput?.() ?? false, onTimeout),
@@ -464,7 +472,7 @@ export class ToolRouter implements ExternalToolDispatch {
                         await pool.remove(userId, target.entry.serverId);
                         await this.ensureUserPool(userId, 'tool-retry');
                         const retry = findTarget();
-                        if (retry?.entry.serverId === target.entry.serverId) result = await callTarget(retry);
+                        if (retry && (bind || retry.entry.serverId === target.entry.serverId)) result = await callTarget(retry);
                     }
                     return result;
                 } catch (e) {

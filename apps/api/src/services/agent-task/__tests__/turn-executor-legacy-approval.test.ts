@@ -90,7 +90,7 @@ describe('executeTurnToolCalls — legacy OFF 승인 경계', () => {
         expect(toolResults(conversation)).toEqual(['도구 결과']);
     });
 
-    it('승인 요청에 대상 서버를 넘긴다 — 정한 서버의 id 와 이름, 못 정했으면 호출이 댄 이름만', async () => {
+    it('승인 요청과 실행에 대상 서버를 넘긴다 — 정한 서버의 id 와 이름, 못 정했으면 호출이 댄 이름만', async () => {
         const request = jest.spyOn(registry, 'request');
         const servers = [{ serverId: 'srv-1', serverName: 'srv', toolName: 'srv::create_item' }, null];
         for (const [i, server] of servers.entries()) {
@@ -98,10 +98,12 @@ describe('executeTurnToolCalls — legacy OFF 승인 경계', () => {
             const done = executeTurnToolCalls(args);
             const pending = await waitForPending();
             expect(pending[0].serverName).toBe('srv');
-            await registry.reject(pending[0].approvalId, 'u1');
+            await registry.approve(pending[0].approvalId, 'u1');
             await done;
         }
         expect(request.mock.calls.map(([input]) => input.server)).toEqual([{ serverId: 'srv-1', serverName: 'srv' }, { serverId: null, serverName: 'srv' }]);
+        // 실행에는 정한 서버를, 못 정했으면 부를 때 하나로 정하라는 표식을 넘긴다
+        expect(runTool.mock.calls.map((c) => c[9])).toEqual([servers[0], { bindServer: true }]);
     });
 
     it('high-risk: 거절하면 실행하지 않고 거절 안내를 결과로 남긴다', async () => {

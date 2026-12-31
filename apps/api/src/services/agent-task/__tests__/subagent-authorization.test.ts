@@ -9,8 +9,8 @@ const executeTool = jest.fn();
 /** 별칭 해석 — 이 사용자의 서버 srv 만 안다 */
 const resolveCallName = jest.fn(async (_userId: string, name: string, _opts?: { startServers?: boolean }) => name.replace(/^mcp__srv__/, 'srv::'));
 /** 지금 srv 라는 이름의 서버 */
-let srvId = 'srv-1';
-const resolveCallServer = async (_userId: string, toolName: string) => (toolName.startsWith('srv::') ? { serverId: srvId, serverName: 'srv', toolName } : null);
+let srvId: string | null = 'srv-1';
+const resolveCallServer = async (_userId: string, toolName: string) => (srvId && toolName.startsWith('srv::') ? { serverId: srvId, serverName: 'srv', toolName } : null);
 /** 실행에 넘어간 서버 — 호출 순서대로 */
 const ranOn: unknown[] = [];
 jest.mock('../../../runtime-ports/tool-runtime', () => ({
@@ -130,7 +130,20 @@ describe('runSubagent — 승인을 판정한 서버', () => {
         await getApprovalRegistry().approve(pending[0].approvalId, '3');
         await out;
         expect(ranOn).toEqual([{ serverId: 'srv-1', serverName: 'srv', toolName: 'srv::create_item' }]);
-    });});
+    });
+
+    it('묻기 전에 서버를 정하지 못한 외부 호출은 이름만 남기고, 부를 때 서버 하나로 정하라고 넘긴다', async () => {
+        srvId = null;
+        const { out } = run({ policy: 'high-risk', tools: ['srv::create_item'], calls: [{ id: 'c1', name: 'srv::create_item', args: {} }] });
+        const deadline = Date.now() + 2000;
+        let pending = await getApprovalRegistry().list('3');
+        while (pending.length === 0 && Date.now() < deadline) { await new Promise((r) => setTimeout(r, 5)); pending = await getApprovalRegistry().list('3'); }
+        expect(request.mock.calls[0][0].server).toEqual({ serverId: null, serverName: 'srv' });
+        await getApprovalRegistry().approve(pending[0].approvalId, '3');
+        await out;
+        expect(ranOn).toEqual([{ bindServer: true }]);
+    });
+});
 
 describe('runSubagent — 채팅 서브(skipApprovalGate): 실제 인자로 권한 강제, 대기 없음', () => {
     it.each([
