@@ -574,7 +574,8 @@ export class AgentTaskService {
             await lease.end(); clearProgress(taskId); // 끝난 실행의 쓰지 않은 진행은 버린다(R8)
             // 승인(주차면 질문 승인 유지)·steering·샌드박스(완료·주차는 workspace 보존) 정리 — agent-task/run-cleanup. 소유권을 잃었으면 새 소유자가 쓰고 있어 건너뛴다.
             if (!leaseLost) await cleanupTaskRun({ taskId, userId, taskRuntime, status: curStatus, parked, progress: curProgress, currentTurn: curTurn, interrupted, keepWorkspace: continuedToSuccessor });
-            if (!leaseLost) void getToolRuntime().releaseUserToolsForTask(userId, taskId).catch(() => { /* noop */ }); // 작업이 잡은 사용자 MCP 풀 참조 해제(R6)
+            // 작업이 잡은 사용자 MCP 풀 참조 해제(R6) — 이 프로세스의 장부라 소유권을 잃어도 놓는다. 같은 프로세스가 이 작업을 다시 실행 중이면 그 실행의 것이다.
+            if (!AgentTaskService.running.has(taskId)) void getToolRuntime().releaseUserToolsForTask(userId, taskId).catch(() => { /* noop */ });
         }
     }
 }
