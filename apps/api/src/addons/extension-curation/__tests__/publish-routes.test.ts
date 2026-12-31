@@ -13,7 +13,7 @@ jest.mock('../../../auth/middleware', () => ({
     },
 }));
 jest.mock('../../../data/models/unified-database', () => ({ getPool: () => ({}) }));
-const SKILL = { id: 's1', name: 'alpha', description: '알파', content: '# alpha\n본문', category: null, tags: [], triggers: null };
+const SKILL = { id: 's1', name: 'alpha', description: '알파', content: '# alpha\n본문', category: null, manifest_meta: null, version: null, tool_bindings: [] };
 const exportRepo = {
     getCandidatesSafe: jest.fn(async () => ({ skills: [{ id: 's1' }], agents: [], mcpServers: [] })),
     getSkills: jest.fn(async (_u: string, ids: string[]) => (ids.includes('s1') ? [SKILL] : [])),

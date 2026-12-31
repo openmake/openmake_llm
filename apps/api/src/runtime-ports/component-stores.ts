@@ -28,7 +28,13 @@ export interface ExtensionLinkedStore {
     removeLinked(extensionId: string): Promise<void>;
 }
 
-export interface ExportSkill {
+/** 스킬의 판과 도구 사용 규칙 — 스킬 행이 아니라 주입 기록에 있다 */
+export interface SkillFileRecord {
+    /** 저장된 글 그대로 — 파일의 판 형식에 맞지 않을 수 있다. 기록이 없으면 null */
+    version: string | null;
+    tool_bindings: SkillToolBinding[];
+}
+export interface ExportSkill extends SkillFileRecord {
     id: string;
     name: string;
     description: string | null;
@@ -36,6 +42,8 @@ export interface ExportSkill {
     category: string | null;
     manifest_meta: Record<string, unknown> | null;
 }
+/** 게시 후보 목록의 한 줄 — 파일에 쓸 내용은 고른 뒤에 읽는다 */
+export type ExportSkillCandidate = Pick<ExportSkill, 'id' | 'name' | 'description' | 'category'>;
 export interface ExportSkillAsset { skill_id: string; rel_path: string; content_type: string | null; content: Buffer }
 export interface ExportMcpServer {
     id: string;
@@ -121,7 +129,7 @@ export interface SkillComponentStore extends ExtensionLinkedStore {
     removeByIds(ids: readonly string[]): Promise<void>;
     getImportedSkill(skillId: string): Promise<ImportedSkillRow | null>;
     /** 마켓 게시 후보 — 사용자가 직접 만든 active 스킬(확장 유래 제외) */
-    listExportCandidates(userId: string): Promise<Array<Omit<ExportSkill, 'content' | 'manifest_meta'>>>;
+    listExportCandidates(userId: string): Promise<ExportSkillCandidate[]>;
     getForExport(userId: string, ids: readonly string[]): Promise<ExportSkill[]>;
     getAssetsForExport(skillIds: readonly string[]): Promise<ExportSkillAsset[]>;
 }

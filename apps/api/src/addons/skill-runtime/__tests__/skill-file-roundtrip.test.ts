@@ -2,6 +2,9 @@
  * 내보낸 스킬 파일과 게시 묶음을 이 서버의 설치가 다시 읽는다 — 저장된 머리말이 왕복에서 남는지 본다.
  */
 jest.mock('../skill-manager', () => ({ getSkillManager: jest.fn() }));
+jest.mock('../../../runtime-ports/tool-runtime', () => ({
+    getToolRuntime: () => ({ listLLMTools: async () => TOOLS.map((name) => ({ function: { name } })) }),
+}));
 
 import { exportSkill } from '../routes/skills-export';
 import { getSkillManager } from '../skill-manager';
@@ -11,16 +14,18 @@ import { frontmatter } from '../../../runtime-ports/skill-file';
 import { buildPluginBundle } from '../../../services/marketplace/plugin-bundle-builder';
 import { prepareSkillContent } from '../../../install/skill-content';
 
+const TOOLS = ['web_search', 'notes::write', 'run_code'];
+
 const BODY = '# 절차\n\n입력을 읽고 표로 정리한 뒤 결과를 알린다.';
 const row = (over: Partial<ExportSkill> = {}): ExportSkill =>
-    ({ id: 's1', name: '표 정리', description: '표를 정리한다', content: BODY, category: 'data', manifest_meta: null, ...over });
+    ({ id: 's1', name: '표 정리', description: '표를 정리한다', content: BODY, category: 'data', manifest_meta: null, version: null, tool_bindings: [], ...over });
 
 /** GET /:skillId/export 가 내려주는 글 — viewer 는 받는 사람(소유자는 3) */
 async function exported(s: ExportSkill, viewer = { id: '3', role: 'user' }): Promise<string> {
     (getSkillManager as jest.Mock).mockReturnValue({ getSkillById: async () => ({
         id: s.id, name: s.name, description: s.description ?? '', content: s.content, category: s.category ?? 'general',
         createdBy: '3', isPublic: true, manifestMeta: s.manifest_meta ?? undefined,
-    }) });
+    }), getFileRecord: async () => ({ version: s.version, tool_bindings: s.tool_bindings }) });
     let sent = '';
     const res = { setHeader: () => res, send: (b: string) => { sent = b; return res; } };
     await exportSkill({ params: { skillId: s.id }, user: viewer } as never, res as never);
@@ -162,8 +167,29 @@ describe.each(WAYS)('%s → 설치', (_way, write) => {
         expect(parseManifestTriggers(file)).toEqual(want);
     });
 
-    it.each([['0.45.0-dev.0', '0.45.0-dev.0'], ['2.1.0+b7', '2.1.0+b7'], ['3.0.1', '3.0.1'], ['v2', '1.0.0'], [2, '1.0.0'], [undefined, '1.0.0']])('판 번호 %s → %s', async (version, want) => {
-        expect((await installed(await write(row({ manifest_meta: { version } })))).manifest.version).toBe(want);
+    it('도구 사용 규칙이 그대로 돌아온다 — 쓰지 않는 도구와 인자 모양까지', async () => {
+        const argsSchema = { type: 'object', properties: { q: { description: '첫 줄\n---\ntriggers:\n  - x' } } };
+        const file = await write(row({ tool_bindings: [
+            { toolName: 'notes::write', mode: 'denied', argsSchema: null },
+            { toolName: 'run_code', mode: 'allowed', argsSchema: null },
+            { toolName: 'web_search', mode: 'required', argsSchema },
+        ] }));
+        const back = await installed(file);
+        expect(back.manifest.tool_bindings).toEqual([
+            { tool_name: 'notes::write', mode: 'denied' },
+            { tool_name: 'run_code', mode: 'allowed' },
+            { tool_name: 'web_search', mode: 'required', args_schema: argsSchema },
+        ]);
+        expect(back.body).toBe(BODY);
+        expect(parseManifestTriggers(file)).toEqual([]);
+    });
+
+    it('도구 사용 규칙이 없으면 필드를 쓰지 않는다', async () => {
+        expect((await installed(await write(row()))).front).not.toHaveProperty('tool_bindings');
+    });
+
+    it.each([['0.45.0-dev.0', '0.45.0-dev.0'], ['2.1.0+b7', '2.1.0+b7'], ['3.0.1', '3.0.1'], ['v2', '1.0.0'], ['2', '1.0.0'], [null, '1.0.0']])('판 번호 %s → %s', async (version, want) => {
+        expect((await installed(await write(row({ version, manifest_meta: { version: '1.0' } })))).manifest.version).toBe(want);
     });
 });
 
@@ -182,4 +208,19 @@ it('남의 공개 스킬을 받아도 설치 때 붙인 안내는 빠지고, 출
     expect(adapted.content).not.toBe(BODY);
     expect(await installed(file)).toMatchObject({ body: BODY, content: BODY });
     expect(file).not.toMatch(/만든이|allowed-tools|호환 안내/);
+});
+
+it('남의 공개 스킬을 받아도 도구 사용 규칙은 남는다', async () => {
+    const file = await exported(row({ tool_bindings: [{ toolName: 'run_code', mode: 'denied', argsSchema: null }] }), { id: '7', role: 'user' });
+    expect((await installed(file)).manifest.tool_bindings).toEqual([{ tool_name: 'run_code', mode: 'denied' }]);
+});
+
+it('판과 도구 사용 규칙을 읽지 못하면 파일을 주지 않는다', async () => {
+    (getSkillManager as jest.Mock).mockReturnValue({
+        getSkillById: async () => ({ id: 's1', name: 'a', description: 'd', content: BODY, category: 'general' }),
+        getFileRecord: async () => { throw new Error('db'); },
+    });
+    const send = jest.fn();
+    await expect(exportSkill({ params: { skillId: 's1' }, user: { id: '3', role: 'user' } } as never, { setHeader: jest.fn(), send } as never)).rejects.toThrow('db');
+    expect(send).not.toHaveBeenCalled();
 });
