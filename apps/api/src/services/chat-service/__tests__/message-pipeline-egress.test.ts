@@ -13,6 +13,8 @@ jest.mock('../provider-gate', () => ({
     runProviderGate: (...a: unknown[]) => gate(...a),
     servedModelLabel: (r: { fullId: string }) => r.fullId,
 }));
+// 모드의 모델은 로컬이다. 두지 않으면 사용자의 바깥 키를 DB 에서 찾아, DB 가 있는 환경에서만 "키 없음"으로 끝난다
+jest.mock('../mode-external-client', () => ({ resolveModeExternalClient: async () => undefined }));
 jest.mock('../memory-policy', () => ({ resolveMemoryLearning: async () => false }));
 jest.mock('../user-context-blocks', () => ({ buildUserContextBlocks: async () => ({ memoryBlock: '', customInstructionsBlock: '' }) }));
 jest.mock('../artifact-guide-block', () => ({ buildArtifactGuideBlock: async () => '' }));
