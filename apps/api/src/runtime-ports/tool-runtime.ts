@@ -69,6 +69,8 @@ export interface McpServerConnection {
 export interface ToolCallServer extends ToolCallTarget {
     /** 화면에 보일 이름 */
     serverName: string;
+    /** 서버는 알지만 이 호출은 매번 묻는다 — "이 대화에서 계속 허용"으로 건너뛰지 않는다(지금 떠 있지 않은 서버 등, runtime.resolveCallServer) */
+    mustAsk?: true;
 }
 
 export interface ToolRuntime {
@@ -79,19 +81,21 @@ export interface ToolRuntime {
      * (2026-10-22 R4) 중단 신호를 외부 MCP 호출까지 전달 — 내장 도구는 opts 를 쓰지 않는다.
      * nameResolved: 이름을 이미 풀어 승인까지 판정한 호출(resolveCallName 을 거친 도구 루프) — 다시 풀지 않고 그 이름만 부른다.
      * target: 승인을 판정할 때 resolveCallServer 가 답한 대상 — 실제로 부를 서버가 다르면 부르지 않고 오류로 끝낸다. 메타 도구의 안쪽 이름도 이것을 쓴다.
+     * bindServer: 승인을 거쳤지만 resolveCallServer 가 대상을 정하지 못한 외부 호출 — 부를 때 그 이름의 내 서버 하나를 정하고 거기에만 보낸다(없으면 전역으로 넘어가지 않고 오류로 끝낸다).
      */
-    executeTool(name: string, args: Record<string, unknown>, context: UserContext, opts?: { signal?: AbortSignal; nameResolved?: boolean; target?: ToolCallTarget }): Promise<MCPToolResult>;
+    executeTool(name: string, args: Record<string, unknown>, context: UserContext, opts?: { signal?: AbortSignal; nameResolved?: boolean; target?: ToolCallTarget; bindServer?: boolean }): Promise<MCPToolResult>;
 
     // 세션 수명주기 — 외부 MCP 서버 풀을 띄우고 내리는 신호. 내장 전용 런타임에서는 no-op.
     onUserLogin(userId: string): Promise<void>;
     onUserLogout(userId: string): Promise<void>;
-    onChatStart(userId: string, chatId: string): Promise<void>;
+    /** startServers 가 false 면 장부만 적고 서버를 띄우지 않는다(내부 전용 여부가 정해지기 전) */
+    onChatStart(userId: string, chatId: string, opts?: { startServers?: boolean }): Promise<void>;
     onChatEnd(userId: string, chatId: string): Promise<void>;
     /**
      * 에이전트 작업 실행 직전 사용자 도구 보장 — 채팅과 달리 **반드시 await** 해야 한다.
      * 일회성 실행이라 도구 목록을 모으는 시점에 풀이 비어 있으면 그 실행 내내 사용자 MCP 도구가 없다.
      */
-    ensureUserToolsForTask(userId: string, taskId: string): Promise<void>;
+    ensureUserToolsForTask(userId: string, taskId: string, opts?: { startServers?: boolean }): Promise<void>;
     /** 에이전트 작업 종료(R6) — 그 작업의 사용자 도구 참조를 놓는다. 채팅·다른 작업이 없으면 per_chat 서버를 닫는다. */
     releaseUserToolsForTask(userId: string, taskId: string): Promise<void>;
     /**
@@ -132,10 +136,10 @@ export interface ToolRuntime {
     /**
      * 이 호출이 실제로 갈 외부 서버 — 실행 경로와 같은 순서(메타 도구의 서버 인자·사용자 서버 우선)로 찾는다. 승인을 판정하는 자리가 쓰고
      * (채팅 승인의 "이 대화에서 이 서버 계속 허용" 은 이 서버로 묶인다), 답을 executeTool 의 target 으로 넘긴다. 외부 서버 호출이 아니거나
-     * 어느 서버인지 하나로 정해지지 않으면 null(호출부는 묻는다). name 은 resolveCallName 이 답한 이름이다 — 여기서 다시 풀지 않고,
-     * 서버를 띄우지도 않는다. 선택 — 외부 서버가 없는 런타임에는 없다.
+     * 이름에 맞는 서버가 없으면 null(호출부는 묻는다). 이름이 여러 서버에 맞으면 ambiguous 에 그 이름들을 담고, 저장된 목록을 읽지 못하면 던진다
+     * (둘 다 호출부는 묻지도 실행하지도 않는다). name 은 resolveCallName 이 답한 이름이다 — 여기서 다시 풀지 않고, 서버를 띄우지도 않는다. 선택 — 외부 서버가 없는 런타임에는 없다.
      */
-    resolveCallServer?(userId: string, name: string, args: Record<string, unknown>): Promise<ToolCallServer | null>;
+    resolveCallServer?(userId: string, name: string, args: Record<string, unknown>): Promise<ToolCallServer | { ambiguous: string[] } | null>;
     /**
      * 사용자 외부 도구의 서버별 묶음 — "설치=기본 ON" 자동 노출(cap·breadth slot)의 입력.
      * 내장 전용 런타임에는 외부 서버가 없으므로 빈 배열.

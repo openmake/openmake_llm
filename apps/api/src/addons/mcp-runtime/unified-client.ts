@@ -113,7 +113,7 @@ export class UnifiedMCPClient {
         toolName: string,
         args: Record<string, unknown>,
         context: UserContext,
-        callOpts?: { signal?: AbortSignal; nameResolved?: boolean; target?: ToolCallTarget }
+        callOpts?: { signal?: AbortSignal; nameResolved?: boolean; target?: ToolCallTarget; bindServer?: boolean }
     ): Promise<MCPToolResult> {
         // E6: 외부 도구(`server::tool`)는 mcp_call 을 거치지 않은 직접 호출도 중첩 인자까지 검사한다.
         // 별칭(`mcp__<키>__<도구>` 등)은 먼저 실제 이름으로 해석한다(2026-12-19). 해석된 이름으로 실행·감사하므로 감사에는

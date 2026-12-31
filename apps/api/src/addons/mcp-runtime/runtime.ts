@@ -20,7 +20,10 @@ import { parseConnectError } from './connect-error';
 import { getUnifiedMCPClient } from './index';
 import { getLifecycleSupervisor } from './lifecycle-supervisor';
 import { runWithElicitationContext } from './elicitation-bridge';
-import { MCP_META_TOOL_NAMES, mcpCallNames, mcpCallTarget, mcpCallToolName } from './mcp-meta-tools';
+import { MCP_META_TOOL_NAMES, MCP_RESOURCE_META_TOOL_NAMES, mcpCallNames, mcpCallToolName, serverOfToolName } from './mcp-meta-tools';
+import { distinctName, findOwnServer, findStoredCallServer, ownServersNamed } from './own-server';
+import { firstLooseServer } from './server-name';
+import { getUserMCPPool } from './user-pool';
 import { removeSandboxCacheVolume } from './sandbox-bootstrap';
 import { removeServerBundle } from './bundle-files';
 import { defaultSandboxConfig, MCP_SANDBOX_REQUIRED_MESSAGE } from './sandbox-docker';
@@ -30,6 +33,8 @@ const logger = createLogger('McpToolRuntime');
 
 /** 메타 도구 `mcp_call` — 모델이 서버·도구를 인자로 지목하는 진행적 공개 형태 */
 const MCP_CALL_TOOL_NAME = MCP_META_TOOL_NAMES[1];
+/** 내 서버의 리소스·프롬프트를 보는 메타 도구인가 — 도구 이름 없이 서버만 인자로 지목한다 */
+const readsServer = (name: string): boolean => (MCP_RESOURCE_META_TOOL_NAMES as readonly string[]).includes(name);
 
 /** 띄우는 중인 서버(사용자:서버) — 첫 실행은 패키지를 받느라 오래 걸려 상태를 따로 보여 준다 */
 const connecting = new Map<string, symbol>();
@@ -42,13 +47,31 @@ async function withSupervisor(label: string, fn: (sv: NonNullable<ReturnType<typ
     try { await fn(sv); } catch (e) { logger.warn(`${label} 훅 실패`, e); }
 }
 
+/**
+ * 정한 서버 말고 다른 서버로도 읽히는 mcp_call 인가 — 느슨하게 맞는 다른 서버가 먼저 떠 있거나, 그 서버에 없는 도구가 별칭으로 다른 서버에 이어진다.
+ * 정한 서버로만 가는 것은 같지만, 묻지 않고 보내지는 않는다(mustAsk).
+ */
+async function readsElsewhere(router: ReturnType<ReturnType<typeof getUnifiedMCPClient>['getToolRouter']>, userId: string, server: string, toolName: string): Promise<boolean> {
+    return firstLooseServer(router, userId, server) !== serverOfToolName(toolName)
+        || (await mcpCallToolName(router, userId, toolName) ?? toolName) !== toolName;
+}
+
+/** 직접 부른 이름(`서버::도구`·`mcp__서버__도구`)이 여러 서버에 맞으면 그 서버들의 이름 — 아니면 null. 서버를 띄우지 않는다. */
+async function ambiguousServersOf(router: ReturnType<ReturnType<typeof getUnifiedMCPClient>['getToolRouter']>, userId: string, name: string): Promise<{ ambiguous: string[] } | null> {
+    const live = [...new Set((await router.ambiguousNames(name, userId)).map((n) => serverOfToolName(n) ?? n))];
+    if (live.length > 1) return { ambiguous: live };
+    const named = serverOfToolName(name) ?? /^mcp__(.+?)__/.exec(name)?.[1];
+    const found = named ? await findStoredCallServer(router, userId, named) : null;
+    return found && 'ambiguous' in found ? found : null;
+}
+
 export const mcpToolRuntime: ToolRuntime = {
     async listLLMTools(userContext?: { userId: string }): Promise<ToolDefinition[]> {
         const router = getUnifiedMCPClient().getToolRouter();
         return (userContext ? await router.getLLMTools(userContext) : await router.getLLMTools()) as unknown as ToolDefinition[];
     },
 
-    executeTool(name: string, args: Record<string, unknown>, context: UserContext, opts?: { signal?: AbortSignal; nameResolved?: boolean; target?: ToolCallTarget }): Promise<MCPToolResult> {
+    executeTool(name: string, args: Record<string, unknown>, context: UserContext, opts?: { signal?: AbortSignal; nameResolved?: boolean; target?: ToolCallTarget; bindServer?: boolean }): Promise<MCPToolResult> {
         return getUnifiedMCPClient().executeToolWithContext(name, args, context, opts);
     },
 
@@ -67,8 +90,9 @@ export const mcpToolRuntime: ToolRuntime = {
         return runWithElicitationContext(ctx, fn);
     },
 
-    /** `mcp_call { server, tool, args }` → `server::tool` 실제 호출로 푼다. 그 외는 그대로. */
+    /** `mcp_call { server, tool, args }` → `server::tool` 실제 호출로 푼다. 리소스·프롬프트 메타 도구는 이름 앞에 댄 서버만 붙인다. 그 외는 그대로. */
     normalizeToolCall(name: string, args: Record<string, unknown>): { name: string; args: Record<string, unknown> } {
+        if (readsServer(name)) return { name: `${mcpCallNames(args).server}${MCP_NAMESPACE_SEPARATOR}${name}`, args };
         if (name !== MCP_CALL_TOOL_NAME) return { name, args };
         const inner = args.args && typeof args.args === 'object' ? args.args as Record<string, unknown> : {};
         return {
@@ -83,19 +107,38 @@ export const mcpToolRuntime: ToolRuntime = {
 
     /**
      * 실행과 같은 순서로 이 호출이 갈 서버를 찾는다. 이름은 이미 푼 것(resolveCallName)이라 다시 풀지 않는다 — 그 사이 뜬 다른 서버의 이름으로
-     * 답하면 실행할 서버와 갈린다. 안쪽 이름을 아직 풀지 않은 mcp_call 만 server·tool 인자로 여기서 한 번 풀고, 실행이 그 답을 쓴다.
+     * 답하면 실행할 서버와 갈린다. mcp_call 은 server 인자가 가리키는 서버 하나로만 답한다 — 그 서버에 없는 도구를 별칭으로 다른 서버에서 찾지 않는다.
+     * 풀에 떠 있지 않아도 저장된 목록에 이 이름의 내 서버가 있으면 그 서버다(전역보다 먼저) — 실행이 띄우고, id 가 같을 때만 부른다.
+     * 풀에도 목록에도 없는 이름이면 답하지 않는다(null) — 실행할 때 내 서버 하나로 정한다(opts.bindServer).
+     * 리소스·프롬프트 메타 도구도 server 인자로 같은 규칙으로 정한다(전역 서버는 보지 않는다).
+     * 지금 떠 있는 것만으로 이 서버가 정해지지 않은 답에는 mustAsk 를 단다 — 묻고 나면 그 서버로 가지만, 계속 허용으로 건너뛰지 않는다.
+     * 이름이 여러 서버에 맞으면 고르지 않고 그 이름들을 답한다 — 부르는 쪽은 묻지도 실행하지도 않는다.
      */
-    async resolveCallServer(userId: string, name: string, args: Record<string, unknown>): Promise<ToolCallServer | null> {
+    async resolveCallServer(userId: string, name: string, args: Record<string, unknown>): Promise<ToolCallServer | { ambiguous: string[] } | null> {
         const router = getUnifiedMCPClient().getToolRouter();
         let toolName = name;
+        let mustAsk = false;
+        if (readsServer(name)) {
+            const { server } = mcpCallNames(args);
+            const own = server ? await findOwnServer(router, userId, server) : null;
+            return own && 'id' in own ? { serverId: own.id, serverName: own.name, toolName: name, mustAsk: true } : own;
+        }
         if (name === MCP_CALL_TOOL_NAME) {
             const { server, tool } = mcpCallNames(args);
-            const call = server && tool ? mcpCallTarget(router, userId, server, tool) : null;
-            if (!call) return null;
-            toolName = await mcpCallToolName(router, userId, call.namespaced) ?? call.namespaced;
+            const call = server && tool ? await findStoredCallServer(router, userId, server) : null;
+            if (!call || 'ambiguous' in call) return call;
+            toolName = `${call.displayName}${MCP_NAMESPACE_SEPARATOR}${tool}`;
+            mustAsk = await readsElsewhere(router, userId, server, toolName);
         }
         const server = await router.serverOf(toolName, userId);
-        return server ? { ...server, toolName } : null;
+        const named = serverOfToolName(toolName);
+        if (named && !(server && getUserMCPPool().has(userId, server.serverId))) {
+            const own = await ownServersNamed(userId, named);
+            if (own.length > 1) return { ambiguous: own.map(distinctName) };
+            if (own.length === 1) return { serverId: own[0].id, serverName: named, toolName, mustAsk: true };
+        }
+        if (server) return { ...server, toolName, ...(mustAsk ? { mustAsk } : {}) };
+        return name === MCP_CALL_TOOL_NAME ? null : ambiguousServersOf(router, userId, name);
     },
 
     getUserToolGroups(userId: string): Array<{ displayName: string; tools: string[]; shortNames: string[] }> {
@@ -115,8 +158,8 @@ export const mcpToolRuntime: ToolRuntime = {
     async onUserLogout(userId: string): Promise<void> {
         await withSupervisor('onUserLogout', sv => sv.onUserLogout(userId));
     },
-    async onChatStart(userId: string, chatId: string): Promise<void> {
-        await withSupervisor('onChatStart', sv => sv.onChatStart(userId, chatId));
+    async onChatStart(userId: string, chatId: string, opts?: { startServers?: boolean }): Promise<void> {
+        await withSupervisor('onChatStart', sv => sv.onChatStart(userId, chatId, opts));
     },
     async onChatEnd(userId: string, chatId: string): Promise<void> {
         await withSupervisor('onChatEnd', sv => sv.onChatEnd(userId, chatId));
@@ -126,8 +169,8 @@ export const mcpToolRuntime: ToolRuntime = {
      * 일회성 실행이라 도구 목록을 모으는 시점에 풀이 비어 있으면 그 실행 내내 user MCP 도구가 없다
      * (실측: mcp_list_tools 가 "설치된 서버 없음" 을 반환해 모델이 작업을 포기했다).
      */
-    async ensureUserToolsForTask(userId: string, taskId: string): Promise<void> {
-        await withSupervisor('ensureUserToolsForTask', sv => sv.ensureUserServers(userId, `task=${taskId}`));
+    async ensureUserToolsForTask(userId: string, taskId: string, opts?: { startServers?: boolean }): Promise<void> {
+        await withSupervisor('ensureUserToolsForTask', sv => sv.ensureUserServers(userId, `task=${taskId}`, opts));
     },
     /** 작업 종료(R6) — ensureUserToolsForTask 의 짝. 참조를 놓고 채팅·다른 작업이 없으면 per_chat 서버를 닫는다. */
     async releaseUserToolsForTask(userId: string, taskId: string): Promise<void> {

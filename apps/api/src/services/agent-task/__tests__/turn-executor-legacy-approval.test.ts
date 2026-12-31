@@ -90,6 +90,22 @@ describe('executeTurnToolCalls — legacy OFF 승인 경계', () => {
         expect(toolResults(conversation)).toEqual(['도구 결과']);
     });
 
+    it('승인 요청과 실행에 대상 서버를 넘긴다 — 정한 서버의 id 와 이름, 못 정했으면 호출이 댄 이름만', async () => {
+        const request = jest.spyOn(registry, 'request');
+        const servers = [{ serverId: 'srv-1', serverName: 'srv', toolName: 'srv::create_item' }, null];
+        for (const [i, server] of servers.entries()) {
+            const { args } = await legacyInput('high-risk', [{ id: `c${i}`, name: 'srv::create_item' }], { mcp: { resolveCallServer: async () => server } });
+            const done = executeTurnToolCalls(args);
+            const pending = await waitForPending();
+            expect(pending[0].serverName).toBe('srv');
+            await registry.approve(pending[0].approvalId, 'u1');
+            await done;
+        }
+        expect(request.mock.calls.map(([input]) => input.server)).toEqual([{ serverId: 'srv-1', serverName: 'srv' }, { serverId: null, serverName: 'srv' }]);
+        // 실행에는 정한 서버를, 못 정했으면 부를 때 하나로 정하라는 표식을 넘긴다
+        expect(runTool.mock.calls.map((c) => c[9])).toEqual([servers[0], { bindServer: true }]);
+    });
+
     it('high-risk: 거절하면 실행하지 않고 거절 안내를 결과로 남긴다', async () => {
         const { args, conversation } = await legacyInput('high-risk', [{ id: 'c1', name: 'srv::create_item' }]);
         const done = executeTurnToolCalls(args);
@@ -230,6 +246,45 @@ describe('executeTurnToolCalls — 이름과 서버', () => {
         registry.setAutoApprove('t1', true);
         const { args } = await legacyInput('none', [...alias, { ...alias[0], id: 'c2', args: { title: 'y' } }], { mcp: { resolveCallName } });
         await executeTurnToolCalls(args);
+        expect(runTool).not.toHaveBeenCalled();
+    });
+
+    it('어느 서버로 갈지 읽지 못하면 묻지도 실행하지도 않는다 — 거절이 아니라 다시 부르라는 오류로 답한다', async () => {
+        const request = jest.spyOn(registry, 'request');
+        request.mockClear();
+        const { args, conversation } = await legacyInput('high-risk', [{ id: 'c1', name: 'srv::create_item' }], { mcp: { resolveCallServer: async () => { throw new Error('db down'); } } });
+        await executeTurnToolCalls(args);
+        expect(request).not.toHaveBeenCalled();
+        expect(runTool).not.toHaveBeenCalled();
+        expect(toolResults(conversation)[0]).toMatch(/^Error: 서버 목록을 읽지 못해 .*srv::create_item.*사용자가 거절한 것이 아닙니다/);
+    });
+
+    it('이름이 여러 서버에 맞으면 묻지도 실행하지도 않고, 맞는 서버의 정확한 이름을 알린다', async () => {
+        const request = jest.spyOn(registry, 'request');
+        request.mockClear();
+        const { args, conversation } = await legacyInput('high-risk', [{ id: 'c1', name: 'mcp_call', args: { server: 'files', tool: 'read' } }],
+            { mcp: { resolveCallServer: async () => ({ ambiguous: ['mcp-files', 'mcp_files'] }) } });
+        const r = await executeTurnToolCalls(args);
+        expect(request).not.toHaveBeenCalled();
+        expect(runTool).not.toHaveBeenCalled();
+        expect(toolResults(conversation)[0]).toMatch(/^Error: 서버 이름이 여러 서버에 맞아 .*사용자가 거절한 것이 아닙니다.*mcp-files, mcp_files/);
+        expect(r.approvalTimeouts).toBe(0);
+    });
+
+    it('저장됐는지 몰라 묻지 않은 것과 서버가 바뀌어 닫힌 것은 무응답으로 세지 않고, 그 까닭을 알린다 — 물었는데 답이 없던 것만 센다', async () => {
+        const ended = async (reason: 'unsaved' | 'server_changed' | 'timeout') => {
+            jest.spyOn(registry, 'request').mockResolvedValueOnce({ decision: 'rejected', reason, waitedMs: 0 });
+            const { args, conversation } = await legacyInput('high-risk', [{ id: 'c1', name: 'srv::create_item' }]);
+            const { approvalTimeouts } = await executeTurnToolCalls(args);
+            return { approvalTimeouts, said: toolResults(conversation)[0] };
+        };
+        const unsaved = await ended('unsaved');
+        expect(unsaved.approvalTimeouts).toBe(0);
+        expect(unsaved.said).toMatch(/^Error: 승인 요청을 저장하지 못해 사용자에게 묻지 못했고.*다시 호출하세요/);
+        const changed = await ended('server_changed');
+        expect(changed.approvalTimeouts).toBe(0);
+        expect(changed.said).toMatch(/^Error: 대상 서버가 바뀌어 이 승인 요청은 닫혔고/);
+        expect((await ended('timeout')).approvalTimeouts).toBe(1);
         expect(runTool).not.toHaveBeenCalled();
     });
 

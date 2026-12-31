@@ -12,7 +12,7 @@
  *  - 실행 게이트(역할·반출·서킷·인자 검사)는 승인과 따로 돌고 여기서 건드리지 않는다. 서브에이전트에 주는 도구도 넓히지 않는다.
  *
  * 같은 서버인지는 이름이 아니라 서버 id 로 본다. 어느 서버로 가는지는 도구 런타임이 알려 주고(canonical-tool-name.callServerOf), 호출부가 그 서버를
- * 실행까지 넘겨 실제로 부를 서버가 다르면 부르지 않는다. 서버를 못 찾거나 기록을 읽지 못하면 묻는다(fail-closed).
+ * 실행까지 넘겨 실제로 부를 서버가 다르면 부르지 않는다. 서버를 못 찾거나, 찾았어도 매번 물을 호출(mustAsk)이거나, 기록을 읽지 못하면 묻는다(fail-closed).
  *
  * @module services/chat-service/chat-approval-grant
  */
@@ -52,7 +52,7 @@ export function grantOfferFor(p: {
     policy: TaskSandboxApprovalPolicy; sessionId: string | undefined; userId: string; role?: string;
     toolName: string; args: Record<string, unknown>; server: ToolCallServer | null;
 }): ChatGrantOffer | null {
-    if (!p.server || !p.sessionId || p.role === 'guest' || !asksOnlyForThirdParty(p.policy, p.toolName, p.args, p.server)) return null;
+    if (!p.server || p.server.mustAsk || !p.sessionId || p.role === 'guest' || !asksOnlyForThirdParty(p.policy, p.toolName, p.args, p.server)) return null;
     return { sessionId: p.sessionId, userId: p.userId, scopeKey: p.server.serverId, scopeLabel: p.server.serverName };
 }
 

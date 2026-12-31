@@ -54,6 +54,7 @@ import { getEgressModeBlockedNotice } from '../../prompts/egress-notices';
 import { enforceInternalOnlyModel } from './chat-egress';
 import { routeAroundUnhealthyModel } from './chat-health-route';
 import { rsiTurnContext } from './rsi-guidance';
+import { startUserServers } from './server-start';
 
 const logger = createLogger('MessagePipeline');
 
@@ -125,6 +126,7 @@ async function runPipeline(svc: ChatService,
     // 반출 관문(P0-2) — 메시지·첨부가 민감하면 내부 전용 턴. userContext 쪽은 디스패처 실행 게이트(tool-dispatch)가 읽는다.
     const egress = decideEgress({ texts: [message, fileContext] });
     if (egress.internalOnly) reqCtx.egressInternalOnly = reqCtx.userContext.egressInternalOnly = true;
+    const serversStarted = startUserServers(req, egress.internalOnly); // 도구 목록을 만들기 직전에 기다린다
 
     // ── Provider Gate: 모델 ID 검증 + provider 해석 (단일 경로) ──
     // 로컬(local-llm)/외부 provider 모두 streamFromExternalProvider 로 dispatch 한다.
@@ -265,6 +267,7 @@ async function runPipeline(svc: ChatService,
             ...(message ? { message } : {}),
         });
 
+        await serversStarted();
         return applyResultProcessors(await activeMode.run({
             req,
             client: modeExternalClient ?? svc.client,
@@ -520,6 +523,7 @@ async function runPipeline(svc: ChatService,
         tailWebGround: reqCtx.tailWebGround,
         ...(extReportGuide ? { reportGuideBlock: extReportGuide } : {}),
     };
+    await serversStarted();
     const externalResponse = await svc.streamFromExternalProvider(externalResolved, req, streamToken, extStreamCtx, reqCtx);
     // 위임한 백그라운드 작업 — REST 응답 agent_tasks 로 나가 클라이언트(Discord 봇)가 지켜본다
     if (extStreamCtx.delegatedTasks?.length) svc.setDelegatedTasks(extStreamCtx.delegatedTasks);

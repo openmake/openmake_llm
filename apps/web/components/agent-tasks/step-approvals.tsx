@@ -35,6 +35,8 @@ export interface PendingTaskApproval {
   sensitive?: boolean;
   /** 실행 전 미리보기(unified diff, 138) — 파일 쓰기 도구만 */
   preview?: string;
+  /** 대상 서버 이름(259) — 있으면 도구 이름 옆에 보인다 */
+  serverName?: string;
 }
 
 /** 카드의 인자 요약 상한(자) — 전문은 승인함에서 */
@@ -104,6 +106,7 @@ export function StepApprovals({ items, onDone }: { items: PendingTaskApproval[];
                 </p>
                 <p className="break-words text-xs text-muted">
                   <span className="font-mono">{a.toolName}</span>
+                  {a.serverName ? <span> · {a.serverName}</span> : null}
                   {!isQuestion && summary.text ? ` · ${summary.text}` : ""}
                 </p>
               </div>

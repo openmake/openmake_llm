@@ -10,6 +10,7 @@
  * @module data/repositories/agent-task-approval-repository
  */
 import { BaseRepository } from './base-repository';
+import { withRetry, withTransaction, type TransactionClient } from '../retry-wrapper';
 import { createdAfterTakeoverBoundarySql, decidedAfterTakeoverBoundarySql } from './agent-task-event-sql';
 import { hashToolArgs } from '../../utils/args-hash';
 
@@ -38,6 +39,9 @@ export interface ApprovalRow {
     assignee_user_id?: string | null;
     escalated_at?: string | null;
     escalation_reason?: string | null;
+    /** 259 — 승인을 물을 때 정한 대상 서버. 정하지 못했으면 server_id 는 NULL, server_name 은 호출이 댄 이름 */
+    server_id?: string | null;
+    server_name?: string | null;
 }
 
 /** 사용자에게 브라우저 조작을 부탁한 질문(ask_human + handoff:'browser')인가 — SQL 과 코드가 같은 기준을 쓴다 */
@@ -51,17 +55,69 @@ export function hashApprovalArgs(args: Record<string, unknown>): string {
     return hashToolArgs(args);
 }
 
+/** 커밋을 보냈는데 응답을 받지 못했다 — 저장됐는지 모른다. 부르는 쪽은 실행하지 않는 쪽으로 끝낸다. */
+export class ApprovalOutcomeUnknownError extends Error {
+    constructor(cause: unknown) {
+        super(`승인 저장의 결과를 모름: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+        this.name = 'ApprovalOutcomeUnknownError';
+    }
+}
+
 export class AgentTaskApprovalRepository extends BaseRepository {
+    /**
+     * 승인 요청을 넣는다. 한 호출(task+tool+args)의 살아 있는 행(대기 중이거나 미소비 결정)은 서버 하나의 것만 있다 — 다른 서버로 물었던 것을
+     * 같은 트랜잭션에서 닫고 그 id 를 돌려준다. 넣지 못하면 닫은 것도 되돌려진다. 호출 단위 잠금이라 두 서버로 동시에 물어도 함께 남지 않는다.
+     * 자동으로 다시 돌리지 않는다(연결을 얻는 것만 다시 한다) — 커밋된 뒤 응답만 끊긴 것을 다시 돌리면 그 사이 다른 서버로 물은 행을 닫는다.
+     * 커밋을 보낸 뒤의 오류는 ApprovalOutcomeUnknownError 다.
+     * 서버가 없는 요청(질문·내장 도구)은 닫을 것이 없어 한 문장으로 넣고, 다른 질의처럼 다시 시도한다.
+     */
     async insertPending(row: {
         approvalId: string; taskId: string; userId: string; toolName: string;
         args: Record<string, unknown>; argsHash: string; timeoutMs: number; riskClass?: string; preview?: string;
-    }): Promise<void> {
-        await this.query(
-            `INSERT INTO agent_task_approvals (approval_id, task_id, user_id, tool_name, args, args_hash, expires_at, risk_class, preview)
-             VALUES ($1, $2, $3, $4, $5, $6, NOW() + make_interval(secs => $7), $8, $9)
-             ON CONFLICT (approval_id) DO NOTHING`,
-            [row.approvalId, row.taskId, row.userId, row.toolName, JSON.stringify(row.args ?? {}), row.argsHash, row.timeoutMs / 1000, row.riskClass ?? null, row.preview ?? null],
+        serverId?: string | null; serverName?: string | null;
+    }): Promise<string[] | void> {
+        const insert = `INSERT INTO agent_task_approvals (approval_id, task_id, user_id, tool_name, args, args_hash, expires_at, risk_class, preview, server_id, server_name)
+             VALUES ($1, $2, $3, $4, $5, $6, NOW() + make_interval(secs => $7), $8, $9, $10, $11)
+             ON CONFLICT (approval_id) DO NOTHING`;
+        const values = [row.approvalId, row.taskId, row.userId, row.toolName, JSON.stringify(row.args ?? {}), row.argsHash, row.timeoutMs / 1000, row.riskClass ?? null, row.preview ?? null,
+            row.serverId ?? null, row.serverName ?? null];
+        if (!row.serverId && !row.serverName) { await this.query(insert, values); return []; }
+        let sent = false;
+        try {
+            return await withTransaction({ connect: () => withRetry(() => this.pool.connect(), { operation: 'approval connect' }) }, async (tx) => {
+                const call = [row.taskId, row.toolName, row.argsHash];
+                await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`approval-call:${call.join(':')}`]);
+                const closed = await this.closeForOtherServers(tx, call, row.serverId ?? null);
+                await tx.query(insert, values);
+                sent = true;
+                return closed;
+            });
+        } catch (e) {
+            throw sent ? new ApprovalOutcomeUnknownError(e) : e;
+        }
+    }
+
+    /**
+     * 같은 호출을 다른 서버로 물었던 살아 있는 행을 닫는다 — 대기·승인은 aborted, 거절은 상태를 둔 채 소비 표시(voidUnconsumedForTask 와 같은 규칙).
+     * 행은 지우지 않고, 닫은 까닭(server_changed)과 새 대상 서버를 승인 이벤트에 남긴다.
+     */
+    private async closeForOtherServers(tx: TransactionClient, call: string[], serverId: string | null): Promise<string[]> {
+        const r = await tx.query(
+            `WITH closed AS (
+                 UPDATE agent_task_approvals
+                    SET status = CASE WHEN status = 'rejected' THEN status ELSE 'aborted' END,
+                        consumed_at = CASE WHEN status = 'rejected' THEN NOW() ELSE consumed_at END,
+                        decided_at = COALESCE(decided_at, NOW())
+                  WHERE task_id = $1 AND tool_name = $2 AND args_hash = $3 AND server_id IS DISTINCT FROM $4::text
+                    AND status IN ('pending', 'approved', 'rejected') AND consumed_at IS NULL
+                 RETURNING approval_id),
+             logged AS (
+                 INSERT INTO agent_task_approval_events (approval_id, kind, detail)
+                 SELECT approval_id, 'aborted', jsonb_build_object('reason', 'server_changed', 'serverId', $4::text) FROM closed)
+             SELECT approval_id FROM closed`,
+            [...call, serverId],
         );
+        return (r.rows as Array<{ approval_id: string }>).map((c) => c.approval_id);
     }
 
     /** 결정 기록 — pending 행에만 적용(이미 결정된 행은 그대로). 성공 시 true. decidedBy 는 138. */
@@ -150,31 +206,32 @@ export class AgentTaskApprovalRepository extends BaseRepository {
     }
 
     /**
-     * 재시작 후 이어받기 — 같은 호출(task+tool+args)의 가장 최근 행 중 ① 미소비 결정(approved/
+     * 재시작 후 이어받기 — 같은 호출(task+tool+args)을 같은 서버로 물은 가장 최근 행 중 ① 미소비 결정(approved/
      * rejected) 또는 ② 아직 살아 있는 pending 을 돌려준다. 결정 행은 소비 표시해 1회만 쓴다.
      * 작업의 마지막 취소·실패 전이(agent_task_events)보다 앞서 내린 결정은 쓰지 않는다 — 그 실행이 끝나며 closeTask 가 무효화했어야 할
      * 결정이라, 무효화가 실패하고 재시작돼도 재실행이 재승인 없이 쓰지 않게 한다(fail-closed, 영속 기준). 서버 재시작으로 끊긴 실패
      * ('server restarted' — 좀비 정리·종료 중단 기록)는 경계가 아니다: 그 결정은 재개가 이어받는다(124).
      * 브라우저 조작을 부탁한 질문의 답은 여기서 소비하지 않는다 — 결과 스텝을 저장한 뒤 markConsumed 로 표시한다(그 전에 끊기면 다시 쓴다).
      */
-    async takeoverForCall(taskId: string, toolName: string, argsHash: string): Promise<ApprovalRow | undefined> {
+    async takeoverForCall(taskId: string, toolName: string, argsHash: string, serverId: string | null = null): Promise<ApprovalRow | undefined> {
         const decided = await this.query<ApprovalRow>(
             `UPDATE agent_task_approvals SET consumed_at = CASE WHEN ${BROWSER_HANDOFF_SQL} THEN NULL ELSE NOW() END
              WHERE approval_id = (
                  SELECT approval_id FROM agent_task_approvals
-                 WHERE task_id = $1 AND tool_name = $2 AND args_hash = $3
+                 WHERE task_id = $1 AND tool_name = $2 AND args_hash = $3 AND server_id IS NOT DISTINCT FROM $4::text
                    AND status IN ('approved', 'rejected') AND consumed_at IS NULL
                    AND ${decidedAfterTakeoverBoundarySql('agent_task_approvals', '$1')}
                  ORDER BY decided_at DESC LIMIT 1)
              RETURNING *`,
-            [taskId, toolName, argsHash],
+            [taskId, toolName, argsHash, serverId],
         );
         if (decided.rows[0]) return decided.rows[0];
         const pending = await this.query<ApprovalRow>(
             `SELECT * FROM agent_task_approvals
-             WHERE task_id = $1 AND tool_name = $2 AND args_hash = $3 AND status = 'pending' AND expires_at > NOW()
+             WHERE task_id = $1 AND tool_name = $2 AND args_hash = $3 AND server_id IS NOT DISTINCT FROM $4::text
+               AND status = 'pending' AND expires_at > NOW()
              ORDER BY created_at DESC LIMIT 1`,
-            [taskId, toolName, argsHash],
+            [taskId, toolName, argsHash, serverId],
         );
         return pending.rows[0];
     }

@@ -51,7 +51,8 @@ export function buildTaskAuditTimeline(taskId: string, src: TaskAuditSources, ma
         byStatus[a.status] = (byStatus[a.status] ?? 0) + 1;
         const base = { tool: a.tool_name, argsHash: a.args_hash };
         entries.push({ at: iso(a.created_at), kind: 'approval', type: 'requested', ...base,
-            detail: { approvalId: a.approval_id, riskClass: a.risk_class, requestedBy: a.user_id } });
+            detail: { approvalId: a.approval_id, riskClass: a.risk_class, requestedBy: a.user_id,
+                ...(a.server_name ? { serverId: a.server_id, serverName: a.server_name } : {}) } });
         if (a.decided_at) entries.push({ at: iso(a.decided_at), kind: 'approval', type: 'decided', ...base, detail: { approvalId: a.approval_id, status: a.status } });
         if (a.consumed_at) entries.push({ at: iso(a.consumed_at), kind: 'approval', type: 'consumed', ...base, detail: { approvalId: a.approval_id } });
     }

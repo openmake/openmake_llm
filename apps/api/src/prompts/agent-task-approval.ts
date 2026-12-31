@@ -9,7 +9,9 @@
  * - timeout(무응답): 사용자 부재 — 승인이 필요 없는 길로 마무리하게 한다.
  * - unattended(무인 실행): 승인할 사람이 없어 기다리지 않고 끝낸 것 — 사용자가 거절한 것이 아니라고 알린다.
  * - policy_floor(정책 none 의 바닥 호출, S1): 무승인 작업에서는 쓸 수 없는 도구라고 알린다.
- * - 그 밖(명시 거절·중단): 사용자가 동의하지 않은 것이다. 사유가 있으면 그대로 전하고,
+ * - server_unread·server_ambiguous: 서버를 고를 수 없어 묻지 않은 오류다. 뒤의 것은 userReason 자리에 맞는 서버들의 정확한 이름이 온다.
+ * - unsaved: 요청이 저장됐는지 몰라 사용자에게 묻지 못한 오류다.
+ * - 그 밖(명시 거절·중단):사용자가 동의하지 않은 것이다. 사유가 있으면 그대로 전하고,
  *   같은 결과를 다른 경로로 얻으려 하지 말라고 한다("다른 방법을 시도"는 우회를 권하는 문구였다).
  */
 export function getApprovalRejectedNotice(toolName: string, reason?: string, userReason?: string): string {
@@ -18,6 +20,18 @@ export function getApprovalRejectedNotice(toolName: string, reason?: string, use
     }
     if (reason === 'unattended') {
         return `Error: 이 호출(${toolName})은 승인이 필요한데, 지금은 승인할 사람이 없는 무인 실행(예약)이라 기다리지 않고 실행하지 않았습니다. 같은 결과를 다른 경로(다른 도구·명령)로 얻으려 하지 말고, 승인이 필요 없는 범위에서 작업을 마무리한 뒤 하지 못한 일과 그 이유를 결과에 적으세요.`;
+    }
+    if (reason === 'server_unread') {
+        return `Error: 서버 목록을 읽지 못해 어느 서버로 가는 호출인지 정할 수 없어 실행하지 않았습니다(${toolName}). 일시적인 오류이고 사용자가 거절한 것이 아닙니다 — 잠시 뒤 같은 인자로 다시 호출하세요.`;
+    }
+    if (reason === 'server_ambiguous') {
+        return `Error: 서버 이름이 여러 서버에 맞아 어느 서버로 가는 호출인지 정할 수 없어 실행하지 않았습니다(${toolName}). 사용자가 거절한 것이 아닙니다 — 맞는 서버: ${userReason ?? ''}. 이 가운데 하나의 이름을 그대로 적어 다시 호출하세요.`;
+    }
+    if (reason === 'unsaved') {
+        return `Error: 승인 요청을 저장하지 못해 사용자에게 묻지 못했고, 실행하지 않았습니다(${toolName}). 일시적인 오류이고 사용자가 거절하거나 자리를 비운 것이 아닙니다 — 같은 인자로 다시 호출하세요.`;
+    }
+    if (reason === 'server_changed') {
+        return `Error: 대상 서버가 바뀌어 이 승인 요청은 닫혔고, 실행하지 않았습니다(${toolName}). 사용자가 거절하거나 자리를 비운 것이 아닙니다 — 같은 호출을 다른 서버로 새로 물었습니다. 그 결과를 먼저 확인하고, 그래도 필요하면 다시 호출하세요.`;
     }
     if (reason === 'policy_floor') {
         return `Error: 도구 ${toolName} 은(는) 승인 정책 'none'(무승인) 작업에서는 쓸 수 없습니다 — 외부 MCP 도구·자격증명 파일·에이전트 지시 파일 쓰기는 사람의 승인이 필요한 호출입니다. 이 도구 없이 목표를 진행하거나, 그럴 수 없으면 terminate 로 사유를 남기세요.`;
