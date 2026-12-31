@@ -118,12 +118,31 @@ describe.each(WAYS)('%s → 설치', (_way, write) => {
         const note = '> 호환 안내: $& 도구를 바꿔 부른다';
         const meta = { compat: { note } };
         const quoted = `# 절차\n\n${note}\n\n위의 글을 인용했다.`;
+        const sameLength = `${'가'.repeat(note.length)}\n\n${note}\n\n끝`;
         const cases: Array<[string, string]> = [
-            [quoted, quoted], [`${note}\n\n${quoted}`, quoted], [`\n${note}\n\n\n${quoted}\n`, quoted],
+            [sameLength, sameLength], [quoted, quoted], [`${note}\n\n${quoted}`, quoted], [`\n${note}\n\n\n${quoted}\n`, quoted],
             [`${note}\n\n---\nname: old\n---\n${quoted}`, quoted], [`${note} 뒤에 글이 이어진다`, `${note} 뒤에 글이 이어진다`],
         ];
         for (const [content, body] of cases) {
             expect((await installed(await write(row({ content, manifest_meta: meta })))).body).toBe(body);
+        }
+    });
+
+    it('줄 끝이 CRLF 로 바뀐 본문에서도 맨 앞의 설치 안내를 뗀다', async () => {
+        const note = '> 호환 안내\n> 도구를 바꿔 부른다';
+        const crlf = (s: string) => s.replaceAll('\n', '\r\n');
+        for (const content of [`${note}\r\n\r\n${BODY}`, `${crlf(note)}\r\n\r\n${BODY}`, crlf(`${note}\n\n${BODY}`)]) {
+            const { body } = await installed(await write(row({ content, manifest_meta: { compat: { note } } })));
+            expect(body.replaceAll('\r\n', '\n')).toBe(BODY);
+        }
+    });
+
+    it('본문이 설치 안내뿐이면 안내를 싣지 않는다', async () => {
+        const note = '> 호환 안내: 도구를 바꿔 부른다';
+        for (const content of [note, `${note}\n\n`, `\r\n${note}\r\n\r\n`]) {
+            const file = await write(row({ content, manifest_meta: { compat: { note } } }));
+            expect(file).not.toContain('호환 안내');
+            expect(file).toMatch(/\n---\n\s*$/);
         }
     });
 

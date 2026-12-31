@@ -46,14 +46,22 @@ function isFrontmatter(parsed: unknown): boolean {
         && Object.keys(parsed).some((k) => k === 'triggers' || Object.hasOwn(SkillManifestFrontmatterSchema.shape, k) || Object.hasOwn(KNOWN_FOREIGN_FRONTMATTER_KEYS, k));
 }
 
+/** 맨 앞에 붙은 설치 안내를 뗀다 — 줄 끝이 CRLF 로 바뀌었어도, 안내뿐이어도. 본문 가운데의 같은 글은 인용이다 */
+function withoutNote(text: string, note: unknown): string {
+    if (typeof note !== 'string' || note === '') return text;
+    for (const written of [note, note.replace(/\r?\n/g, '\r\n')]) {
+        const rest = text.slice(written.length);
+        if (text.startsWith(written) && /^(?:$|\r?\n\r?\n)/.test(rest)) return rest.trim();
+    }
+    return text;
+}
+
 /**
  * 저장된 본문에서 파일에 쓸 본문 — 앞에 붙은 설치 안내와 남아 있던 옛 머리말을 뗀다. 머리말이 이중이 되면 읽는 쪽이 첫 것만 본다.
  * 먼저 다듬어, 판단하는 글과 쓰는 글이 같다. 머리말은 설치가 머리말로 읽는 것(`parseSkillFile`)만 뗀다.
  */
 function bodyOf(content: string, note: unknown): string {
-    const text = content.trim();
-    // 안내는 설치가 맨 앞에 붙인다. 본문 가운데의 같은 글은 인용이다
-    const body = typeof note === 'string' && note !== '' && text.startsWith(`${note}\n\n`) ? text.slice(note.length).trim() : text;
+    const body = withoutNote(content.trim(), note);
     try {
         const old = parseSkillFile(body);
         return isFrontmatter(old.frontmatter) ? old.prompt_md : body;
