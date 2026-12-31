@@ -33,6 +33,7 @@ function nonnegative(key: string, fallback: number): number {
 }
 export const LOCAL_ADMISSION = {
     OFFSET: Math.min(100, nonnegative('LLM_PRIORITY_OFFSET', 0)),
+    SHARED_SEQS: nonnegative('LOCAL_LLM_SHARED_SEQS', 0),
     BULK_LIMIT: nonnegative('LOCAL_LLM_BULK_CONCURRENCY', 0),
     BORROW_MS: nonnegative('LOCAL_LLM_BORROW_MS', 0),
     AGING_MS: nonnegative('LOCAL_LLM_QUEUE_AGING_MS', 5000),
