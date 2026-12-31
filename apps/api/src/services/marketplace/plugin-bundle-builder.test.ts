@@ -8,8 +8,8 @@ import { validateExtensionManifest, parseMcpJsonFile, parseMarketplaceFile } fro
 import { agentFileToCustomAgent } from '../../agents/git-ingest/plugin-component-compat';
 
 const skills = [
-    { id: 's1', name: 'Nginx Log Error Analysis & Reporting', description: 'Nginx 로그 분석', content: '---\nname: old\n---\n**역할**\n분석한다.', category: 'technology', manifest_meta: { version: '1.0', tags: ['devops', 7] } },
-    { id: 's2', name: 'CSV 결측치 분석', description: '', content: '# Role\n결측치를 찾는다.', category: null, manifest_meta: null },
+    { id: 's1', name: 'Nginx Log Error Analysis & Reporting', description: 'Nginx 로그 분석', content: '---\nname: old\n---\n**역할**\n분석한다.', category: 'technology', manifest_meta: { version: '1.0', tags: ['devops', 7] }, version: null, tool_bindings: [] },
+    { id: 's2', name: 'CSV 결측치 분석', description: '', content: '# Role\n결측치를 찾는다.', category: null, manifest_meta: null, version: null, tool_bindings: [] },
 ];
 const assets = [
     { skill_id: 's1', rel_path: 'scripts/parse.sh', content_type: 'text/x-sh', content: Buffer.from('#!/bin/sh\necho hi\n') },

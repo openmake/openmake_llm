@@ -8,7 +8,7 @@
  */
 import type { Pool } from 'pg';
 import { getComponentStore } from '../../addon-host/addon-data';
-import type { ExportMcpServer, ExportSkill, ExportSkillAsset } from '../../runtime-ports/component-stores';
+import type { ExportMcpServer, ExportSkill, ExportSkillAsset, ExportSkillCandidate } from '../../runtime-ports/component-stores';
 
 // 스킬·MCP 서버의 내보내기 모양은 구성요소 저장 계약에 있다(각 add-on 이 같은 모양으로 돌려준다)
 export type { ExportSkill, ExportSkillAsset, ExportMcpServer } from '../../runtime-ports/component-stores';
@@ -18,7 +18,7 @@ export class MarketplaceExportRepository {
     constructor(private readonly pool: Pool) {}
 
     /** 게시 후보 목록 (소유자 한정, 확장 유래 제외) */
-    async listCandidates(userId: string): Promise<{ skills: Omit<ExportSkill, 'content' | 'manifest_meta'>[]; agents: Omit<ExportAgent, 'system_prompt'>[]; mcpServers: ExportMcpServer[] }> {
+    async listCandidates(userId: string): Promise<{ skills: ExportSkillCandidate[]; agents: Omit<ExportAgent, 'system_prompt'>[]; mcpServers: ExportMcpServer[] }> {
         // 스킬·MCP 서버는 각 add-on 소유 테이블 — 데이터 모듈의 저장 연산으로(같은 조건·같은 모양)
         const [skills, a, mcpServers] = await Promise.all([
             getComponentStore('skills', this.pool).listExportCandidates(userId),

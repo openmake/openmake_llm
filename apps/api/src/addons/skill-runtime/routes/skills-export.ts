@@ -29,10 +29,11 @@ export async function exportSkill(req: Request, res: Response): Promise<void> {
         assertResourceOwnerOrAdmin(String(skill.createdBy), String(userId), req.user?.role || 'user');
     }
 
-    // 남의 공개 스킬이면 어디서 왔는지는 빼고, 사용자만 부르는 스킬이라는 표시는 남긴다
+    // 남의 공개 스킬이면 어디서 왔는지는 빼고, 사용자만 부르는 스킬이라는 표시와 도구 사용 규칙은 남긴다
     const { manifestMeta } = forViewer(skill, { userId: String(userId), userRole: req.user?.role || 'user' });
     const markdown = skillFile({
         name: skill.name, description: skill.description, content: skill.content, category: skill.category,
+        ...await getSkillManager().getFileRecord(skill.id),
         manifest_meta: manifestMeta ?? (isModelInvocationDisabled(skill.manifestMeta) ? { modelInvocation: 'disabled' } : null),
     }, skill.manifestMeta);
 

@@ -22,6 +22,7 @@
 import { createLogger } from '../../utils/logger';
 import { SkillRepository } from './data/skill-repository';
 import type { Pool } from 'pg';
+import type { SkillFileRecord } from '../../runtime-ports/component-stores';
 
 import type {
     AgentSkill,
@@ -152,6 +153,11 @@ export class SkillManager {
     async getSkillById(id: string): Promise<AgentSkill | null> {
         const repo = await this.ensureInitialized();
         return repo.getSkillById(id);
+    }
+
+    async getFileRecord(id: string): Promise<SkillFileRecord> {
+        const repo = await this.ensureInitialized();
+        return repo.getFileRecord(id);
     }
 
     async searchSkills(options: SkillSearchOptions): Promise<SkillSearchResult> {

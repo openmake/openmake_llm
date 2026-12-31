@@ -18,7 +18,7 @@ function fakeRes() {
 }
 
 async function run(skill: Record<string, unknown> | null, user: { id: string; role: string }) {
-    (getSkillManager as jest.Mock).mockReturnValue({ getSkillById: jest.fn().mockResolvedValue(skill) });
+    (getSkillManager as jest.Mock).mockReturnValue({ getSkillById: jest.fn().mockResolvedValue(skill), getFileRecord: jest.fn().mockResolvedValue({ version: null, tool_bindings: [] }) });
     const res = fakeRes();
     let err: unknown;
     try {

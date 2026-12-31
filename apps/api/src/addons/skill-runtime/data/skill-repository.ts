@@ -10,6 +10,7 @@
  */
 
 import { createLogger } from '../../../utils/logger';
+import { skillFileRecords } from './skill-file-record';
 import { upsertSkillManifest, extractPreservedManifestYaml, SKILL_VERSION_LATEST_ORDER_SQL, type SkillManifestRow } from './skill-manifest-sync';
 import { BaseRepository, QueryParam } from '../../../data/repositories/base-repository';
 import { assertResourceOwnerOrAdmin } from '../../../auth/ownership';
@@ -20,6 +21,7 @@ import { buildDraftQuery } from './skill-draft-query';
 import { baseDataPort } from '../../../runtime-ports/base-data-port';
 import { SkillAssignmentRepository } from './skill-assignment-repository';
 import { SkillRevisionRepository, isRevisableChange } from './skill-revision-repository';
+import type { SkillFileRecord } from '../../../runtime-ports/component-stores';
 import type {
     ActorContext,
     AgentSkill,
@@ -186,6 +188,11 @@ export class SkillRepository extends BaseRepository {
 
         const result = await this.query('DELETE FROM agent_skills WHERE id = $1', [id]);
         return (result.rowCount ?? 0) > 0;
+    }
+
+    /** 파일로 내보낼 때 함께 쓰는 판과 도구 사용 규칙 */
+    async getFileRecord(id: string): Promise<SkillFileRecord> {
+        return (await skillFileRecords((sql, params) => this.query(sql, params), [id])).get(id)!;
     }
 
     async getSkillById(id: string): Promise<AgentSkill | null> {
