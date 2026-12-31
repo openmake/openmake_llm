@@ -34,7 +34,7 @@ export async function exportSkill(req: Request, res: Response): Promise<void> {
     const markdown = skillFile({
         name: skill.name, description: skill.description, content: skill.content, category: skill.category,
         manifest_meta: manifestMeta ?? (isModelInvocationDisabled(skill.manifestMeta) ? { modelInvocation: 'disabled' } : null),
-    });
+    }, skill.manifestMeta);
 
     res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${skill.name.replace(/[^a-z0-9_]/gi, '_').toLowerCase()}.SKILL.md"`);

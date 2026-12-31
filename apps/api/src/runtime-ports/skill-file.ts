@@ -5,9 +5,10 @@
  * @module runtime-ports/skill-file
  */
 import yaml from 'js-yaml';
-import { readMetaTriggers } from '../agents/manifest-triggers';
+import { parseManifestTriggers, readMetaTriggers } from '../agents/manifest-triggers';
 import { SCHEMA_LIMITS } from '../config/http-data-limits';
 import { KNOWN_FOREIGN_FRONTMATTER_KEYS, isModelInvocationDisabled } from '../config/skill-compat';
+import { SkillManifestFrontmatterSchema } from '../schemas/skill-manifest.schema';
 import type { ExportSkill } from './component-stores';
 
 const { NAME_MAX, CATEGORY_MAX } = SCHEMA_LIMITS.skillManifest;
@@ -15,8 +16,33 @@ const TAGS_MAX = 20;
 /** 옮기지 않는 필드 — 훅은 여는 쪽에서 저절로 실행될 수 있는데, 이 서버의 화면에는 보이지 않는다 */
 const LEFT_OUT = new Set(['hooks']);
 
+const dump = (value: unknown): string => yaml.dump(value, { lineWidth: -1, noRefs: true }).trimEnd();
+
+/** 목록 항목 하나 — YAML 로 읽어도, 적용 상황을 읽는 정규식(`parseManifestTriggers`, 따옴표를 풀지 않고 벗기기만 한다)으로 읽어도 같은 글이 되는 꼴 */
+function listItem(item: string): string {
+    const same = (written: string): boolean => {
+        try {
+            return (yaml.load(`- ${written}`) as unknown[])[0] === item && parseManifestTriggers(`triggers:\n  - ${written}\n`)[0] === item;
+        } catch { return false; }
+    };
+    return [dump([item]).slice(2), `'${item}'`, `"${item}"`].find(same) ?? `'${item.replaceAll("'", '’')}'`;
+}
+
+/** 글만 든 목록은 항목마다 한 줄로 쓴다 — 줄바꿈과 보이지 않는 제어 문자는 공백이 된다 */
+function field(key: string, value: unknown): string {
+    if (!Array.isArray(value) || !value.every((v): v is string => typeof v === 'string')) return dump({ [key]: value });
+    const items = value.map((v) => v.replace(/[\p{Cc}\p{Cs}\u2028\u2029\uFEFF\uFFFE\uFFFF]+/gu, ' ').trim()).filter(Boolean);
+    return items.length > 0 ? `${key}:\n${items.map((v) => `  - ${listItem(v)}`).join('\n')}` : `${key}: []`;
+}
+
 export function frontmatter(obj: Record<string, unknown>): string {
-    return `---\n${yaml.dump(obj, { lineWidth: -1, noRefs: true }).trimEnd()}\n---\n`;
+    return `---\n${Object.entries(obj).filter(([, v]) => v !== undefined).map(([k, v]) => field(k, v)).join('\n')}\n---\n`;
+}
+
+/** 스킬 머리말인가 — 아는 필드가 하나라도 있는 `키: 값` 이어야 한다. 목록·날짜·"주의: …" 같은 글은 본문이다 */
+function isFrontmatter(parsed: unknown): boolean {
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+        && Object.keys(parsed).some((k) => k === 'triggers' || Object.hasOwn(SkillManifestFrontmatterSchema.shape, k) || Object.hasOwn(KNOWN_FOREIGN_FRONTMATTER_KEYS, k));
 }
 
 /** 본문 앞에 머리말이 남아 있으면 벗긴다 — 이중이 되면 읽는 쪽이 첫 것만 본다. 가로줄(`---`)로 시작하는 본문은 그대로 둔다 */
@@ -24,8 +50,7 @@ function stripFrontmatter(md: string): string {
     const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(md);
     if (!m) return md;
     try {
-        const parsed = yaml.load(m[1]);
-        return typeof parsed === 'object' && parsed !== null ? md.slice(m[0].length) : md;
+        return isFrontmatter(yaml.load(m[1])) ? md.slice(m[0].length) : md;
     } catch { return md; }
 }
 
@@ -35,19 +60,23 @@ function upstreamFields(meta: Record<string, unknown>): Record<string, unknown> 
     return Object.fromEntries(Object.entries(upstream).filter(([k, v]) => Object.hasOwn(KNOWN_FOREIGN_FRONTMATTER_KEYS, k) && !LEFT_OUT.has(k) && v !== undefined));
 }
 
-export function skillFile(s: Pick<ExportSkill, 'name' | 'description' | 'content' | 'category' | 'manifest_meta'>): string {
+/** @param stored 본문에 붙인 안내를 찾을 저장된 기록 — `manifest_meta` 에서 일부를 뺀 채 부르는 곳이 따로 준다. 파일에는 싣지 않는다 */
+export function skillFile(
+    s: Pick<ExportSkill, 'name' | 'description' | 'content' | 'category' | 'manifest_meta'>,
+    stored: Record<string, unknown> | null | undefined = s.manifest_meta,
+): string {
     const meta = s.manifest_meta ?? {};
     const { 'disable-model-invocation': _stored, ...upstream } = upstreamFields(meta);
     const triggers = readMetaTriggers(meta);
     const tags = Array.isArray(meta.tags) ? meta.tags.filter((t): t is string => typeof t === 'string').slice(0, TAGS_MAX) : [];
-    const note = (meta.compat as { note?: unknown } | null | undefined)?.note;
+    const note = (stored?.compat as { note?: unknown } | null | undefined)?.note;
     // 설치 때 앞에 붙인 안내는 뺀다 — 다시 설치하면 새로 붙는다
     const body = typeof note === 'string' && note !== '' ? s.content.replace(`${note}\n\n`, () => '') : s.content;
     return frontmatter({
         name: s.name.slice(0, NAME_MAX),
         description: (s.description ?? '').trim() || s.name,
         category: (s.category || 'general').slice(0, CATEGORY_MAX),
-        version: typeof meta.version === 'string' && /^\d+\.\d+\.\d+$/.test(meta.version) ? meta.version : '1.0.0',
+        version: SkillManifestFrontmatterSchema.shape.version.catch('1.0.0').parse(meta.version),
         ...upstream,
         ...(tags.length > 0 ? { tags } : {}),
         ...(triggers.length > 0 ? { triggers } : {}),

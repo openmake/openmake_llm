@@ -77,9 +77,35 @@ describe.each(WAYS)('%s → 설치', (_way, write) => {
         expect(back.body).toBe(BODY);
     });
 
-    it('가로줄로 시작하는 본문은 깎지 않는다', async () => {
-        const content = `---\n첫 단락이다.\n---\n${BODY}`;
+    it.each([
+        ['글', '---\n첫 단락이다.\n---\n끝'], ['목록', '---\n- a\n- b\n---\n끝'], ['날짜', '---\n2026-01-01\n---\n끝맺는다'],
+        ['콜론이 든 글', '---\n주의: 입력을 먼저 본다\n---\n끝'], ['YAML 이 아닌 글', '---\na: [\n---\n끝맺는다'],
+    ])('가로줄로 시작하는 본문은 깎지 않는다 — %s', async (_what, content) => {
         expect((await installed(await write(row({ content })))).body).toBe(content);
+    });
+
+    it.each(['name: old', 'description: 옛 설명', 'allowed-tools: Read\ntitle: x', 'triggers: [a]'])('본문에 남은 옛 머리말은 벗긴다 — %s', async (old) => {
+        expect((await installed(await write(row({ content: `---\n${old}\n---\n${BODY}` })))).body).toBe(BODY);
+    });
+
+    it('목록의 항목은 YAML 로 읽어도, 실행 때의 읽기로 읽어도 같다', async () => {
+        const items = ['보고서\n작성', '요약', '콜론: 값', "it's", "it's: x", 'a "b"', '"통째"', "'작은'", '끝"', '#해시', '- 대시', '[x], y', 'a #b', 'yes', '123', '역\\n빗금', '탭\t값', '\u2028x\r\n', '👍', ' \n '];
+        const want = ['보고서 작성', '요약', '콜론: 값', "it's", "it's: x", 'a "b"', '"통째"', "'작은'", '끝"', '#해시', '- 대시', '[x], y', 'a #b', 'yes', '123', '역\\n빗금', '탭 값', 'x', '👍'];
+        const file = await write(row({ manifest_meta: { triggers: items, tags: items, compat: { upstreamFrontmatter: { 'allowed-tools': items } } } }));
+        const { front } = await installed(file);
+        expect(front).toMatchObject({ triggers: want, tags: want, 'allowed-tools': want });
+        expect(parseManifestTriggers(file)).toEqual(want);
+    });
+
+    it('어느 따옴표로도 쓸 수 없는 항목은 작은따옴표만 바꿔 둘이 같게 읽는다', async () => {
+        const file = await write(row({ manifest_meta: { triggers: [`it's "x": y`, '다음'] } }));
+        const want = ['it’s "x": y', '다음'];
+        expect((await installed(file)).front.triggers).toEqual(want);
+        expect(parseManifestTriggers(file)).toEqual(want);
+    });
+
+    it.each([['0.45.0-dev.0', '0.45.0-dev.0'], ['2.1.0+b7', '2.1.0+b7'], ['3.0.1', '3.0.1'], ['v2', '1.0.0'], [2, '1.0.0'], [undefined, '1.0.0']])('판 번호 %s → %s', async (version, want) => {
+        expect((await installed(await write(row({ manifest_meta: { version } })))).manifest.version).toBe(want);
     });
 });
 
@@ -89,4 +115,13 @@ it('남의 공개 스킬을 받으면 어디서 왔는지는 빠지고, 사용�
     expect(modelInvocation).toBe('disabled');
     expect(Object.keys(front).sort()).toEqual(['category', 'description', 'disable-model-invocation', 'name', 'version']);
     expect((await installed(await exported(s))).front).toMatchObject({ author: '만든이', homepage: 'https://example.com', tags: ['표'] });
+});
+
+it('남의 공개 스킬을 받아도 설치 때 붙인 안내는 빠지고, 출처는 싣지 않는다', async () => {
+    const upstream = `---\nname: a\ndescription: 설명\nallowed-tools: Read\nauthor: 만든이\n---\n${BODY}`;
+    const { adapted } = await prepareSkillContent(upstream, 'SKILL.md', 'pack', [], '3');
+    const file = await exported(row({ content: adapted.content, manifest_meta: { compat: adapted.compat } }), { id: '7', role: 'user' });
+    expect(adapted.content).not.toBe(BODY);
+    expect(await installed(file)).toMatchObject({ body: BODY, content: BODY });
+    expect(file).not.toMatch(/만든이|allowed-tools|호환 안내/);
 });
