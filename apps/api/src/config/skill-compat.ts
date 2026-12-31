@@ -130,6 +130,14 @@ export function modelInvocationOf(frontmatter: Readonly<Record<string, unknown>>
     return value === true || value === 'true' ? 'disabled' : 'enabled';
 }
 
+/** 저장된 `manifest_meta` 가 모델 호출을 막는가 — 새 자리와 옛 자리를 함께 본다. */
+export function isModelInvocationDisabled(meta: Record<string, unknown> | null | undefined): boolean {
+    if (!meta) return false;
+    if (meta.modelInvocation === 'disabled') return true;
+    const compat = meta.compat as { upstreamFrontmatter?: Record<string, unknown> } | null | undefined;
+    return modelInvocationOf(compat?.upstreamFrontmatter ?? {}) === 'disabled';
+}
+
 /** frontmatter 에서 허용 도구 목록을 담는 키 (순서대로 첫 번째 매치 사용). */
 export const ALLOWED_TOOLS_KEYS: readonly string[] = ['allowed-tools', 'allowed_tools', 'tools'];
 
