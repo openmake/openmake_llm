@@ -6,6 +6,7 @@
  */
 import { Pool } from 'pg';
 import { skillComponentStore } from '../data/skill-component-store';
+import { SkillRepository } from '../data/skill-repository';
 import { installedSkillFingerprint, type InstalledSkillInput } from '../../../runtime-ports/component-stores';
 
 const CONN = process.env.TEST_DATABASE_URL;
@@ -99,6 +100,38 @@ describeOrSkip('skillComponentStore — 설치 연산', () => {
             .toEqual([{ agent_id: 'general', priority: 3 }]);
         expect((await pool.query(`SELECT content, replaced_by FROM skill_revisions WHERE skill_id = $1`, [id])).rows)
             .toEqual([{ content: '# alpha\n\n본문', replaced_by: USER }]);
+    });
+
+    it('내보낼 판과 도구 사용 규칙은 업데이트한 새 머리말과 새 선언을 따른다 — 내려받기와 게시가 같다', async () => {
+        const store = skillComponentStore(pool);
+        const denied = { toolName: 'run_code', mode: 'denied' as const, argsSchema: null };
+        const required = { toolName: 'Web_search', mode: 'required' as const, argsSchema: { type: 'object' } };
+        const { id } = await store.insertInstalled(input({ toolBindings: [denied] }));
+        const bare = await store.insertInstalled(input({ name: 'bare', manifest: { version: '10.2.0', rawYaml: 'name: bare', checksum: 'c' } }));
+        // 게시는 확장에 묶이지 않은 스킬만 고른다
+        await pool.query(`UPDATE agent_skills SET extension_id = NULL WHERE created_by = $1`, [USER]);
+        const both = async (skillId: string) => {
+            const direct = await new SkillRepository(pool).getFileRecord(skillId);
+            const [row] = await store.getForExport(USER, [skillId]);
+            expect({ version: row.version, tool_bindings: row.tool_bindings }).toEqual(direct);
+            expect(row).toMatchObject({ id: skillId, content: expect.any(String) });
+            return direct;
+        };
+        expect(await both(id)).toEqual({ version: '1.0.0', tool_bindings: [denied] });
+        expect(await both(bare.id)).toEqual({ version: '10.2.0', tool_bindings: [] });
+
+        await store.replaceInstalled(id, input({
+            manifest: { version: '2.1.0', rawYaml: 'name: alpha\r\nversion: "2.1.0" # 새 판\r\ndescription: 값: 둘', checksum: 'c2' }, toolBindings: [denied, required],
+        }), USER);
+        await pool.query(`UPDATE agent_skills SET extension_id = NULL WHERE id = $1`, [id]);
+        expect(await both(id)).toEqual({ version: '2.1.0', tool_bindings: [required, denied] });
+        // 화면에서 고쳐도 판은 남는다
+        await new SkillRepository(pool).updateSkill(id, { content: '# alpha\n\n고친 본문' }, { userId: USER, userRole: 'user' });
+        expect((await both(id)).version).toBe('2.1.0');
+
+        await pool.query(`DELETE FROM skill_manifests WHERE id = $1`, [id]);
+        expect(await both(id)).toEqual({ version: null, tool_bindings: [] });
+        expect(await store.getForExport(USER, ['없음'])).toEqual([]);
     });
 
     it('보관은 배정을 걷고 확장 링크를 끊는다', async () => {

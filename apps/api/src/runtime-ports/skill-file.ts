@@ -76,7 +76,7 @@ function upstreamFields(meta: Record<string, unknown>): Record<string, unknown> 
 
 /** @param stored 본문에 붙인 안내를 찾을 저장된 기록 — `manifest_meta` 에서 일부를 뺀 채 부르는 곳이 따로 준다. 파일에는 싣지 않는다 */
 export function skillFile(
-    s: Pick<ExportSkill, 'name' | 'description' | 'content' | 'category' | 'manifest_meta'>,
+    s: Pick<ExportSkill, 'name' | 'description' | 'content' | 'category' | 'manifest_meta' | 'version' | 'tool_bindings'>,
     stored: Record<string, unknown> | null | undefined = s.manifest_meta,
 ): string {
     const meta = s.manifest_meta ?? {};
@@ -88,10 +88,11 @@ export function skillFile(
         name: s.name.slice(0, NAME_MAX),
         description: (s.description ?? '').trim() || s.name,
         category: (s.category || 'general').slice(0, CATEGORY_MAX),
-        version: SkillManifestFrontmatterSchema.shape.version.catch('1.0.0').parse(meta.version),
+        version: SkillManifestFrontmatterSchema.shape.version.catch('1.0.0').parse(s.version ?? undefined),
         ...upstream,
         ...(tags.length > 0 ? { tags } : {}),
         ...(triggers.length > 0 ? { triggers } : {}),
+        ...(s.tool_bindings.length > 0 ? { tool_bindings: s.tool_bindings.map((b) => ({ tool_name: b.toolName, mode: b.mode, ...(b.argsSchema ? { args_schema: b.argsSchema } : {}) })) } : {}),
         ...(isModelInvocationDisabled(meta) ? { 'disable-model-invocation': true } : {}),
     }) + '\n' + bodyOf(s.content, note) + '\n';
 }

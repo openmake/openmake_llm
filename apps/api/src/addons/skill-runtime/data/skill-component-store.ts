@@ -10,12 +10,13 @@
 import * as crypto from 'crypto';
 import type { Pool } from 'pg';
 import type {
-    SkillComponentStore, StoreDb, ExportSkill, ExportSkillAsset, ImportedSkillRow, InstalledSkillInput, SkillToolBinding,
+    SkillComponentStore, StoreDb, ExportSkill, ExportSkillAsset, ExportSkillCandidate, ImportedSkillRow, InstalledSkillInput, SkillFileRecord, SkillToolBinding,
 } from '../../../runtime-ports/component-stores';
 import type { ModelInvocation } from '../../../config/skill-compat';
 import { withRetry } from '../../../runtime-ports/db-access';
 import { modelInvocationSql } from '../model-invocation';
 import { SkillAssetRepository } from './skill-asset-repository';
+import { skillFileRecords } from './skill-file-record';
 import { SkillRevisionRepository } from './skill-revision-repository';
 
 /**
@@ -156,7 +157,7 @@ export function skillComponentStore(db: StoreDb): SkillComponentStore {
         },
 
         async listExportCandidates(userId) {
-            const r = await db.query<Omit<ExportSkill, 'content' | 'manifest_meta'>>(
+            const r = await db.query<ExportSkillCandidate>(
                 `SELECT id, name, description, category FROM agent_skills
                   WHERE created_by = $1 AND status = 'active' AND extension_id IS NULL ORDER BY updated_at DESC`, [userId]);
             return r.rows;
@@ -164,10 +165,11 @@ export function skillComponentStore(db: StoreDb): SkillComponentStore {
 
         async getForExport(userId, ids) {
             if (ids.length === 0) return [];
-            const r = await db.query<ExportSkill>(
+            const r = await db.query<Omit<ExportSkill, keyof SkillFileRecord>>(
                 `SELECT id, name, description, content, category, manifest_meta FROM agent_skills
               WHERE created_by = $1 AND id = ANY($2::text[]) AND status = 'active' AND extension_id IS NULL`, [userId, [...ids]]);
-            return r.rows;
+            const records = await skillFileRecords((sql, params) => db.query(sql, params), r.rows.map((s) => s.id));
+            return r.rows.map((s) => ({ ...s, ...records.get(s.id)! }));
         },
 
         async getAssetsForExport(skillIds) {
