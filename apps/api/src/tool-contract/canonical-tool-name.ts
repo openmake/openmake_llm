@@ -8,10 +8,13 @@
  * @module tool-contract/canonical-tool-name
  */
 import type { ToolCallServer, ToolRuntime } from '../runtime-ports/tool-runtime';
-import type { UserContext } from './types';
+import { MCP_NAMESPACE_SEPARATOR, type UserContext } from './types';
 import { createLogger } from '../utils/logger';
 
 const logger = createLogger('CanonicalToolName');
+
+/** 승인 기록의 대상 서버 — 묻기 전에 서버를 정하지 못했으면 serverId 는 null 이고 호출이 댄 이름만 남는다. */
+export interface ApprovalServer { serverId: string | null; serverName: string }
 
 /**
  * 호출들의 이름을 제자리에서 정본으로 바꾼다. 풀 것이 없는 이름(내장 도구·이미 정본·모르는 이름)은 그대로다.
@@ -41,6 +44,23 @@ export async function callServerOf(
         logger.warn(`도구 호출의 서버를 찾지 못했다: ${toolName} (${e instanceof Error ? e.message : String(e)})`);
         return null;
     }
+}
+
+/** 호출이 댄 서버 이름 — 진행적 공개 호출의 서버 인자, 또는 도구 이름의 앞부분. 외부 서버 호출이 아니면 null. */
+function namedServerOf(runtime: Partial<Pick<ToolRuntime, 'normalizeToolCall'>>, toolName: string, args: Record<string, unknown>): string | null {
+    const name = runtime.normalizeToolCall?.(toolName, args).name ?? toolName;
+    const at = name.indexOf(MCP_NAMESPACE_SEPARATOR);
+    const server = at >= 0 ? name.slice(0, at) : /^mcp__(.+?)__/.exec(name)?.[1];
+    return server?.trim() || null;
+}
+
+/** 승인 기록에 남길 대상 서버 — 정한 서버가 있으면 그 id·이름, 없으면 호출이 댄 이름만(serverId 는 null). 외부 서버 호출이 아니면 null. */
+export function approvalServerOf(
+    runtime: Partial<Pick<ToolRuntime, 'normalizeToolCall'>>, toolName: string, args: Record<string, unknown>, server: ToolCallServer | null,
+): ApprovalServer | null {
+    if (server) return { serverId: server.serverId, serverName: server.serverName };
+    const serverName = namedServerOf(runtime, toolName, args);
+    return serverName ? { serverId: null, serverName } : null;
 }
 
 /** 도구 루프가 실행에 넘기는 선택 값 — 이름은 이미 풀었고, 승인을 판정한 서버가 있으면 그 서버로만 간다. */

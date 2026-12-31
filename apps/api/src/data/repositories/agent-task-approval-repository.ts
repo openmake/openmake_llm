@@ -38,6 +38,9 @@ export interface ApprovalRow {
     assignee_user_id?: string | null;
     escalated_at?: string | null;
     escalation_reason?: string | null;
+    /** 259 — 승인을 물을 때 정한 대상 서버. 정하지 못했으면 server_id 는 NULL, server_name 은 호출이 댄 이름 */
+    server_id?: string | null;
+    server_name?: string | null;
 }
 
 /** 사용자에게 브라우저 조작을 부탁한 질문(ask_human + handoff:'browser')인가 — SQL 과 코드가 같은 기준을 쓴다 */
@@ -55,12 +58,13 @@ export class AgentTaskApprovalRepository extends BaseRepository {
     async insertPending(row: {
         approvalId: string; taskId: string; userId: string; toolName: string;
         args: Record<string, unknown>; argsHash: string; timeoutMs: number; riskClass?: string; preview?: string;
+        serverId?: string | null; serverName?: string | null;
     }): Promise<void> {
         await this.query(
-            `INSERT INTO agent_task_approvals (approval_id, task_id, user_id, tool_name, args, args_hash, expires_at, risk_class, preview)
-             VALUES ($1, $2, $3, $4, $5, $6, NOW() + make_interval(secs => $7), $8, $9)
+            `INSERT INTO agent_task_approvals (approval_id, task_id, user_id, tool_name, args, args_hash, expires_at, risk_class, preview, server_id, server_name)
+             VALUES ($1, $2, $3, $4, $5, $6, NOW() + make_interval(secs => $7), $8, $9, $10, $11)
              ON CONFLICT (approval_id) DO NOTHING`,
-            [row.approvalId, row.taskId, row.userId, row.toolName, JSON.stringify(row.args ?? {}), row.argsHash, row.timeoutMs / 1000, row.riskClass ?? null, row.preview ?? null],
+            [row.approvalId, row.taskId, row.userId, row.toolName, JSON.stringify(row.args ?? {}), row.argsHash, row.timeoutMs / 1000, row.riskClass ?? null, row.preview ?? null, row.serverId ?? null, row.serverName ?? null],
         );
     }
 
@@ -150,31 +154,34 @@ export class AgentTaskApprovalRepository extends BaseRepository {
     }
 
     /**
-     * 재시작 후 이어받기 — 같은 호출(task+tool+args)의 가장 최근 행 중 ① 미소비 결정(approved/
+     * 재시작 후 이어받기 — 같은 호출(task+tool+args+server_id)의 가장 최근 행 중 ① 미소비 결정(approved/
      * rejected) 또는 ② 아직 살아 있는 pending 을 돌려준다. 결정 행은 소비 표시해 1회만 쓴다.
      * 작업의 마지막 취소·실패 전이(agent_task_events)보다 앞서 내린 결정은 쓰지 않는다 — 그 실행이 끝나며 closeTask 가 무효화했어야 할
      * 결정이라, 무효화가 실패하고 재시작돼도 재실행이 재승인 없이 쓰지 않게 한다(fail-closed, 영속 기준). 서버 재시작으로 끊긴 실패
      * ('server restarted' — 좀비 정리·종료 중단 기록)는 경계가 아니다: 그 결정은 재개가 이어받는다(124).
      * 브라우저 조작을 부탁한 질문의 답은 여기서 소비하지 않는다 — 결과 스텝을 저장한 뒤 markConsumed 로 표시한다(그 전에 끊기면 다시 쓴다).
      */
-    async takeoverForCall(taskId: string, toolName: string, argsHash: string): Promise<ApprovalRow | undefined> {
+    async takeoverForCall(taskId: string, toolName: string, argsHash: string, serverId: string | null = null): Promise<ApprovalRow | undefined> {
         const decided = await this.query<ApprovalRow>(
             `UPDATE agent_task_approvals SET consumed_at = CASE WHEN ${BROWSER_HANDOFF_SQL} THEN NULL ELSE NOW() END
              WHERE approval_id = (
                  SELECT approval_id FROM agent_task_approvals
                  WHERE task_id = $1 AND tool_name = $2 AND args_hash = $3
+                   AND server_id IS NOT DISTINCT FROM $4
                    AND status IN ('approved', 'rejected') AND consumed_at IS NULL
                    AND ${decidedAfterTakeoverBoundarySql('agent_task_approvals', '$1')}
                  ORDER BY decided_at DESC LIMIT 1)
              RETURNING *`,
-            [taskId, toolName, argsHash],
+            [taskId, toolName, argsHash, serverId],
         );
         if (decided.rows[0]) return decided.rows[0];
         const pending = await this.query<ApprovalRow>(
             `SELECT * FROM agent_task_approvals
-             WHERE task_id = $1 AND tool_name = $2 AND args_hash = $3 AND status = 'pending' AND expires_at > NOW()
+             WHERE task_id = $1 AND tool_name = $2 AND args_hash = $3
+               AND server_id IS NOT DISTINCT FROM $4
+               AND status = 'pending' AND expires_at > NOW()
              ORDER BY created_at DESC LIMIT 1`,
-            [taskId, toolName, argsHash],
+            [taskId, toolName, argsHash, serverId],
         );
         return pending.rows[0];
     }

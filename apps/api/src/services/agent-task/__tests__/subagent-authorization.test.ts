@@ -124,6 +124,8 @@ describe('runSubagent — 승인을 판정한 서버', () => {
         const deadline = Date.now() + 2000;
         let pending = await getApprovalRegistry().list('3');
         while (pending.length === 0 && Date.now() < deadline) { await new Promise((r) => setTimeout(r, 5)); pending = await getApprovalRegistry().list('3'); }
+        expect(pending[0].serverName).toBe('srv');
+        expect(request.mock.calls[0][0].server).toEqual({ serverId: 'srv-1', serverName: 'srv' });
         srvId = 'srv-2';
         await getApprovalRegistry().approve(pending[0].approvalId, '3');
         await out;

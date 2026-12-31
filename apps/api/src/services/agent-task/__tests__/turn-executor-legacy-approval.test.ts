@@ -90,6 +90,20 @@ describe('executeTurnToolCalls — legacy OFF 승인 경계', () => {
         expect(toolResults(conversation)).toEqual(['도구 결과']);
     });
 
+    it('승인 요청에 대상 서버를 넘긴다 — 정한 서버의 id 와 이름, 못 정했으면 호출이 댄 이름만', async () => {
+        const request = jest.spyOn(registry, 'request');
+        const servers = [{ serverId: 'srv-1', serverName: 'srv', toolName: 'srv::create_item' }, null];
+        for (const [i, server] of servers.entries()) {
+            const { args } = await legacyInput('high-risk', [{ id: `c${i}`, name: 'srv::create_item' }], { mcp: { resolveCallServer: async () => server } });
+            const done = executeTurnToolCalls(args);
+            const pending = await waitForPending();
+            expect(pending[0].serverName).toBe('srv');
+            await registry.reject(pending[0].approvalId, 'u1');
+            await done;
+        }
+        expect(request.mock.calls.map(([input]) => input.server)).toEqual([{ serverId: 'srv-1', serverName: 'srv' }, { serverId: null, serverName: 'srv' }]);
+    });
+
     it('high-risk: 거절하면 실행하지 않고 거절 안내를 결과로 남긴다', async () => {
         const { args, conversation } = await legacyInput('high-risk', [{ id: 'c1', name: 'srv::create_item' }]);
         const done = executeTurnToolCalls(args);

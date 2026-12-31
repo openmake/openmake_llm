@@ -44,7 +44,7 @@ import { touchProgress } from './progress-tracker';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import type { UserContext } from '../../tool-contract/types';
-import { callServerOf } from '../../tool-contract/canonical-tool-name';
+import { approvalServerOf, callServerOf } from '../../tool-contract/canonical-tool-name';
 import type { ChatMessage, ToolCall } from '../../llm/types';
 
 const logger = createLogger('AgentTaskService');
@@ -375,7 +375,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             if (requiresApproval(sandboxCfg.approvalPolicy, name, args)) {
                 server = await callServerOf(mcp, userId, name, args);
                 const r = await getApprovalRegistry().request(
-                    { taskId, userId, toolName: name, args },
+                    { taskId, userId, toolName: name, args, server: approvalServerOf(mcp, name, args, server) },
                     { timeoutMs: sandboxCfg.approvalTimeoutMs, signal, onPending: (p) => onApprovalPending(p.toolName, p.args), parkable: true, policy: sandboxCfg.approvalPolicy },
                 );
                 decision = r.decision;
