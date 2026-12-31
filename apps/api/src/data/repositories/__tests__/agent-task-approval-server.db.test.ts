@@ -235,6 +235,16 @@ describeOrSkip('AgentTaskApprovalRepository — 대상 서버로 이어받기 (�
         }
     });
 
+    it('같은 서버로 물은 것은 닫지 않는다', async () => {
+        await inTx(async (repo, task) => {
+            const t = await task('same-insert');
+            const a = await decided(repo, t, 'a', 'mcp-a');
+            const row = { approvalId: `${t}-b`, taskId: t, userId, toolName: 'mcp_call', args, argsHash, timeoutMs: 60_000, serverId: 'mcp-a', serverName: 'crm' };
+            await expect(repo.insertPending(row)).resolves.toEqual([]);
+            expect(await repo.getById(a)).toMatchObject({ status: 'approved', consumed_at: null });
+        });
+    });
+
     it('새 행을 넣을 때 다른 서버의 살아 있는 결정을 닫는다', async () => {
         await inTx(async (repo, task) => {
             const t = await task('insert');

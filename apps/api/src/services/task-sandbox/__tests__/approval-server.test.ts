@@ -1,9 +1,9 @@
 /**
  * 승인 기록의 대상 서버(259) — request 가 서버를 저장하고, 대기 목록에 서버 이름이 나온다.
  */
-import { ApprovalRegistry, type ApprovalStore } from '../approval-gate';
+import { ApprovalRegistry, getApprovalRegistry, type ApprovalStore } from '../approval-gate';
 import { approvalServerOf } from '../../../tool-contract/canonical-tool-name';
-import { ApprovalOutcomeUnknownError, type ApprovalRow } from '../../../data/repositories/agent-task-approval-repository';
+import { AgentTaskApprovalRepository, ApprovalOutcomeUnknownError, type ApprovalRow } from '../../../data/repositories/agent-task-approval-repository';
 
 /** 진행적 공개 호출을 `서버::도구` 로 푸는 런타임 */
 const runtime = {
@@ -35,6 +35,8 @@ function fakeStore() {
     };
     return { store, inserted, takeoverArgs };
 }
+
+jest.mock('../../../data/models/unified-database', () => ({ getPool: () => ({}) }));
 
 describe('승인 기록의 대상 서버', () => {
     it('request 가 서버를 저장하고 이어받기 조회에도 서버 id 를 넘긴다', async () => {
@@ -117,6 +119,22 @@ describe('승인 기록의 대상 서버', () => {
         const { registry, ask } = closingStore(() => { throw new ApprovalOutcomeUnknownError(new Error('read ECONNRESET')); });
         await expect((await ask('mcp-a')).p).resolves.toEqual({ decision: 'rejected', reason: 'timeout', waitedMs: 0 });
         await expect(registry.list('3')).resolves.toEqual([]);
+    });
+
+    it('재시작 뒤 저장소에서 읽은 대기에도 서버 이름과 id 가 나온다', async () => {
+        const { store } = fakeStore();
+        await store.insertPending({ approvalId: 'p1', taskId: 't1', userId: '3', toolName: 'crm::search', args: {}, argsHash: 'h', timeoutMs: 60_000, serverId: 'mcp-a', serverName: 'crm' });
+        await expect(new ApprovalRegistry(store).list('3')).resolves.toMatchObject([{ approvalId: 'p1', serverName: 'crm', serverId: 'mcp-a' }]);
+    });
+
+    it('운영 레지스트리도 서버 id 를 저장소의 이어받기까지 넘긴다', async () => {
+        const row = { approval_id: 'p1', status: 'approved', answer_text: null, decided_at: new Date().toISOString(), consumed_at: new Date().toISOString() };
+        const spy = jest.spyOn(AgentTaskApprovalRepository.prototype, 'takeoverForCall').mockResolvedValue(row as unknown as ApprovalRow);
+        const r = await getApprovalRegistry().request(
+            { taskId: 't-lazy', userId: '3', toolName: 'crm::search', args: {}, server: { serverId: 'mcp-a', serverName: 'crm' } }, { timeoutMs: 1000 });
+        expect(r.decision).toBe('approved');
+        expect(spy).toHaveBeenCalledWith('t-lazy', 'crm::search', expect.any(String), 'mcp-a');
+        spy.mockRestore();
     });
 
     it('승인 기록에 남길 서버 — 정한 서버의 id·이름, 못 정했으면 호출이 댄 이름만, 외부 호출이 아니면 없음', () => {
