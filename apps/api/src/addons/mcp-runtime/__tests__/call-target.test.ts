@@ -459,6 +459,15 @@ describe('승인 때 서버를 정하지 못한 호출(bindServer)', () => {
         }
     });
 
+    it('별칭으로만 여러 서버에 맞는 이름도 그 서버들의 이름으로 답한다', async () => {
+        addMine('mcp-1', 'a-files');
+        addMine('mcp-2', 'b-files');
+        for (const name of ['files::read', 'mcp__files__read']) {
+            expect(await mcpToolRuntime.resolveCallName!('3', name, { startServers: false })).toBe(name);
+            expect(await judge(name)).toEqual({ ambiguous: ['a-files', 'b-files'] });
+        }
+    });
+
     it('mcp_call — 대소문자만 다른 이름이 둘이면 고르지 않는다', async () => {
         addMine('mcp-1', 'files');
         addShared('srv-g', 'Files', outside);
