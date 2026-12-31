@@ -28,12 +28,14 @@ test('only a configured HTTP origin is contacted and stale errors fall back', as
     expect(pressureProbe('http://host/tokenize', 0, fetcher)).toBeUndefined();
     expect(pressureProbe('file:///tmp/invalid', 12, fetcher)).toBeUndefined();
     expect(pressureProbe('http://user:password@host', 12, fetcher)).toBeUndefined();
-    const read = pressureProbe('http://host:8002/tokenize?test=1', 12, fetcher)!;
+    const changes = jest.fn();
+    const read = pressureProbe('http://host:8002/tokenize?test=1', 12, fetcher, changes)!;
     await expect(read()).resolves.toBe('saturated');
     expect(fetcher).toHaveBeenCalledWith('http://host:8002/metrics', expect.objectContaining({ redirect: 'error' }));
     await expect(read()).resolves.toBe('saturated');
     await jest.advanceTimersByTimeAsync(6001);
     await expect(read()).resolves.toBe('normal');
+    expect(changes.mock.calls).toEqual([['saturated'], ['unavailable']]);
 });
 
 test.each([[12,8,3,2],[2,1,1,1]])('saturated host %i keeps chat capacity and resumes queued work', async (limit, bulk, workers, cap) => {

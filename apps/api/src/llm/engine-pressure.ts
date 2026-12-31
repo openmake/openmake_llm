@@ -45,22 +45,33 @@ export class EnginePressure {
 }
 
 /** Only poll the configured tokenizer's origin while the local queue is in use. */
-export function pressureProbe(tokenizer: string | undefined, capacity: number, fetcher = fetch) {
+export function pressureProbe(tokenizer: string | undefined, capacity: number, fetcher = fetch,
+    onChange?: (state: Pressure | 'unavailable') => void) {
     if (!tokenizer || !Number.isSafeInteger(capacity) || capacity < 2) return undefined;
     let url: URL;
     try { url = new URL(tokenizer); } catch { return undefined; }
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return undefined;
     const endpoint = url.origin + '/metrics';
     const pressure = new EnginePressure(capacity);
+    let previous: Pressure | 'unavailable' | undefined;
+    function report(state: Pressure | 'unavailable') {
+        if (state !== previous) onChange?.(state);
+        previous = state;
+    }
     return async (): Promise<Pressure> => {
         try {
             const response = await fetcher(endpoint, { redirect: 'error', signal: AbortSignal.timeout(1000) });
             if (response.ok) {
                 const snapshot = toNodeSnapshot(parsePromText(await response.text()));
-                return pressure.observe(snapshot, performance.now());
+                if (snapshot.requestsRunning !== undefined && snapshot.requestsWaiting !== undefined && snapshot.kvCacheUsagePct !== undefined) {
+                    const state = pressure.observe(snapshot, performance.now());
+                    report(state);
+                    return state;
+                }
             }
-            await response.body?.cancel();
+            if (!response.ok) await response.body?.cancel();
         } catch { /* A failed scrape must not interrupt generation. */ }
+        report('unavailable');
         return pressure.read(performance.now());
     };
 }
