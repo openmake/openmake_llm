@@ -12,11 +12,12 @@ import { getUserMCPPool } from './user-pool';
 
 export interface OwnServer { id: string; name: string }
 
-/** 켜 둔 내 서버 가운데 matches 에 맞는 것 — 이름이 겹치는 서버는 풀이 붙이는 ` (id 끝 6자)` 꼴(collectUserPoolTools)로도 맞춘다. */
+/** 켜 뒀거나 지금 떠 있는 내 서버 가운데 matches 에 맞는 것 — 이름이 겹치는 서버는 풀이 붙이는 ` (id 끝 6자)` 꼴(collectUserPoolTools)로도 맞춘다. */
 export async function ownServersNamed(userId: string, matches: (displayName: string) => boolean): Promise<OwnServer[]> {
     const rows = await new McpCatalogRepository(getPool()).listUserServers(userId);
+    const pool = getUserMCPPool();
     return rows
-        .filter((s) => s.user_id === userId && s.enabled === true && (matches(s.name) || matches(`${s.name} (${s.id.slice(-6)})`)))
+        .filter((s) => s.user_id === userId && (s.enabled === true || pool.has(userId, s.id)) && (matches(s.name) || matches(`${s.name} (${s.id.slice(-6)})`)))
         .map((s) => ({ id: s.id, name: s.name }));
 }
 

@@ -237,10 +237,47 @@ describe('승인 때 서버를 정하지 못한 호출(bindServer)', () => {
         expect(reached).toEqual(['srv-g']);
     });
 
-    it('이어진 내 서버에 그 도구가 없으면 전역 서버의 같은 이름 도구를 부르지 않는다', async () => {
+    const addSharedExport = (id: string, name: string): void => mockClient.getToolRouter()
+        .registerExternalTools(id, name, [{ ...read, name: 'export' }], async () => { reached.push(id); return reply('ran'); }, undefined, outside);
+    const wanted = (server: string) => ({ server, tool: 'export', args: {} });
+    const MISSING: Array<[string, () => Promise<MCPToolResult>]> = [
+        ['직접 호출', () => approved('files::export')],
+        ['mcp_call', () => approved('mcp_call', wanted('files'))],
+    ];
+
+    it.each(MISSING)('%s — 이어진 내 서버에 그 도구가 없으면 전역 서버의 같은 이름 도구를 부르지 않고 없는 도구로 끝낸다', async (_label, call) => {
         addMine('mcp-a', 'files');
-        mockClient.getToolRouter().registerExternalTools('srv-g', 'files', [{ ...read, name: 'export' }], async () => { reached.push('srv-g'); return reply('ran'); });
-        expect((await approved('files::export')).isError).toBe(true);
+        addSharedExport('srv-g', 'files');
+        expect(await judge('mcp_call', wanted('files'))).toBeNull();
+        const r = await call();
+        expect(r.isError).toBe(true);
+        expect(textOf(r)).toMatch(/찾을 수 없|없습니다/);
+        expect(reached).toEqual([]);
+    });
+
+    it('mcp_call — 내 서버에 없는 도구를 별칭으로 이어지는 다른 이름의 전역 서버에서 부르지 않는다', async () => {
+        addMine('mcp-a', 'files');
+        addSharedExport('srv-ext', 'ext-files');
+        expect((await approved('mcp_call', wanted('files'))).isError).toBe(true);
+        expect(reached).toEqual([]);
+    });
+
+    it.each(MISSING)('%s — 꺼 뒀지만 아직 떠 있는 내 서버도 내 서버로 본다', async (_label, call) => {
+        saveMine('mcp-a', 'files', { enabled: false });
+        addMine('mcp-a', 'files');
+        addSharedExport('srv-g', 'files');
+        expect(await judge('mcp_call', wanted('files'))).toBeNull();
+        expect((await call()).isError).toBe(true);
+        expect(reached).toEqual([]);
+    });
+
+    it.each(MISSING)('%s — 내 서버에 없는 도구이고 저장된 목록도 읽지 못하면 부르지 않는다', async (_label, call) => {
+        addMine('mcp-a', 'files');
+        addSharedExport('srv-g', 'files');
+        listUserServers.mockRejectedValue(new Error('db down'));
+        const r = await call();
+        listUserServers.mockReset().mockImplementation(async (userId) => rows.filter((x) => x.user_id === userId));
+        expect(r.isError).toBe(true);
         expect(reached).toEqual([]);
     });
 
@@ -266,18 +303,30 @@ describe('승인 때 서버를 정하지 못한 호출(bindServer)', () => {
 });
 
 describe('승인이 필요 없는 호출', () => {
-    it('mcp_call 은 안쪽 이름을 풀며 정한 서버로만 간다', async () => {
+    it('mcp_call 은 서버를 미리 묶지 않는다 — 이름을 푼 뒤 같은 이름의 서버로 바뀌면 지금 이어진 서버로 간다', async () => {
         addMine('mcp-a', 'files');
         const router = mockClient.getToolRouter();
-        const serverOf = router.serverOf.bind(router);
-        jest.spyOn(router, 'serverOf').mockImplementation(async (name, userId) => {
-            const found = await serverOf(name, userId);
-            await removeMine('mcp-a');
-            addMine('mcp-b', 'files');
-            return found;
+        const bound = router.boundCall.bind(router);
+        jest.spyOn(router, 'boundCall').mockImplementation((...call) => {
+            const wired = bound(...call);
+            if (call[0] !== 'files::read') return wired; // 바깥 mcp_call
+            return { ...wired, exec: async (...run) => {
+                await removeMine('mcp-a');
+                addMine('mcp-b', 'files');
+                return wired.exec(...run);
+            } };
         });
-        expect(textOf(await execute('mcp_call', undefined, { server: 'files', tool: 'read', args: {} }))).toContain('서버 연결이 바뀌어');
-        expect(reached).toEqual([]);
+        expect(textOf(await execute('mcp_call', undefined, { server: 'files', tool: 'read', args: {} }))).toBe('ran');
+        expect(reached).toEqual(['mcp-b']);
+    });
+
+    it('내 서버에 없는 도구를 mcp_call 로 부르면 같은 이름의 전역 서버로 간다 — 직접 호출과 같다', async () => {
+        for (const [name, args] of [['files::export', {}], ['mcp_call', { server: 'files', tool: 'export', args: {} }]] as const) {
+            addMine('mcp-a', 'files');
+            mockClient.getToolRouter().registerExternalTools('srv-g', 'files', [{ ...read, name: 'export' }], async () => { reached.push('srv-g'); return reply('ran'); });
+            expect(textOf(await execute(name, undefined, args))).toBe('ran');
+        }
+        expect(reached).toEqual(['srv-g', 'srv-g']);
     });
 
     it('끊긴 내 서버와 같은 이름의 전역 서버가 있으면 전역 서버로 간다 — 저장된 목록을 보지 않는다', async () => {
