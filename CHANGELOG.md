@@ -1,5 +1,116 @@
 # Changelog
 
+## [1.236.1](https://github.com/openmake/openmake_llm/compare/v1.236.0...v1.236.1) (2026-12-31)
+
+
+### ♻️ 리팩터링
+
+* **skill-runtime:** `skill-manager.ts` 에서 배정 스킬 조회를 `skill-manifest-prompt.ts` 로 나눈다 ([4b8a5ce](https://github.com/openmake/openmake_llm/commit/4b8a5cec466ea614fcded9f72cac942b91118b76))
+
+## [1.236.0](https://github.com/openmake/openmake_llm/compare/v1.235.1...v1.236.0) (2026-12-30)
+
+
+### ✨ 기능
+
+* **skills:** `disable-model-invocation` 표시가 있는 스킬은 사용자가 `/이름` 으로 부를 때만 쓴다 ([b7e8de8](https://github.com/openmake/openmake_llm/commit/b7e8de8eed88da7b212ac0be26b3c3cce9c17a1e))
+
+## [1.235.1](https://github.com/openmake/openmake_llm/compare/v1.235.0...v1.235.1) (2026-12-30)
+
+
+### 🐛 버그 수정
+
+* **mcp:** 도구 이름은 한 번만 풀고 그 이름으로 끝까지 부른다 ([f8b505a](https://github.com/openmake/openmake_llm/commit/f8b505a09948ea2ced8c7bbd760613aa5de45229))
+* **mcp:** 도구 호출의 이름과 서버를 한 번 정해 승인과 실행이 함께 쓴다 ([cb9cdba](https://github.com/openmake/openmake_llm/commit/cb9cdba81a39770466611b7646b8869c99d691e3))
+* **mcp:** 여러 주소로 풀리는 원격 서버와 인자 검사 순서를 다듬는다 ([b360695](https://github.com/openmake/openmake_llm/commit/b360695a7246f35abb9cd3208af997ab48cd77fe))
+* **mcp:** 외부 MCP 도구에 경로 인자를 그대로 넘긴다 ([28bb4d5](https://github.com/openmake/openmake_llm/commit/28bb4d551baffeef973568ea744463c5d9de51c6))
+* **mcp:** 원격 서버의 요청 주소와 도구 이름 확인을 한 번 더 맞춘다 ([b3daf49](https://github.com/openmake/openmake_llm/commit/b3daf495e3a96e0158979518ba6dcd636db3c6f2))
+
+
+### ♻️ 리팩터링
+
+* **mcp:** 도구 라우터와 외부 클라이언트를 파일 크기 상한 아래로 나눈다 ([83b95bd](https://github.com/openmake/openmake_llm/commit/83b95bd333a4c8503a2cc5d11a57b162b5cf7fb8))
+
+## [1.235.0](https://github.com/openmake/openmake_llm/compare/v1.234.0...v1.235.0) (2026-12-30)
+
+
+### ✨ 기능
+
+* **llm:** prioritize interactive requests and bound background concurrency on shared local engines ([2538dfa](https://github.com/openmake/openmake_llm/commit/2538dfabb6ce72577e5a61ecd97a18638d1621f7))
+* **llm:** 로컬 대화 우선 대기열과 백그라운드 동시성 제어 ([eab4f9c](https://github.com/openmake/openmake_llm/commit/eab4f9cbfa51e567d112e42738fc1aafcdfbe88e))
+
+## [1.234.0](https://github.com/openmake/openmake_llm/compare/v1.233.1...v1.234.0) (2026-12-29)
+
+
+### ✨ 기능
+
+* **agent:** fold older tool results at configurable local input pressure ([4ff1570](https://github.com/openmake/openmake_llm/commit/4ff157001492f874ea039d3524a852a2f76e67bc))
+* **agent:** 로컬 입력 예산에 따른 도구 결과 접기 ([6b3db5e](https://github.com/openmake/openmake_llm/commit/6b3db5e765b71106ebaf7e4a71db52a162579e0e))
+
+## [1.233.1](https://github.com/openmake/openmake_llm/compare/v1.233.0...v1.233.1) (2026-12-29)
+
+
+### 🐛 버그 수정
+
+* **api:** 그대로 보이는 것은 셸의 글 안으로만 좁힌다 ([2963165](https://github.com/openmake/openmake_llm/commit/296316585d2a4b721045a348a9f36a9fb807f532))
+* **api:** 긴 글에서도 바로 끝나고, 셸이 돌릴 명령은 승인하는 사람에게 그대로 보인다 ([2ce166f](https://github.com/openmake/openmake_llm/commit/2ce166f7c2a112be2b551249d9d174d1b7baf207))
+* **api:** 이름과 셸의 글도 다른 글과 같은 길로 보인다 ([2ca849d](https://github.com/openmake/openmake_llm/commit/2ca849de2f0d3e822fee05c6b36a4d74145d0c13))
+
+## [1.233.0](https://github.com/openmake/openmake_llm/compare/v1.232.14...v1.233.0) (2026-12-29)
+
+
+### ✨ 기능
+
+* **api:** 로컬 추론에 메타데이터 전용 한도 조회와 도구 정렬 옵션 추가 ([0f1159d](https://github.com/openmake/openmake_llm/commit/0f1159dc3de180a9ceef041e5dde27c276ae8809))
+* **monitoring:** 노드 지표에 프리픽스 캐시와 추측 디코딩 토큰 집계 추가 ([1132743](https://github.com/openmake/openmake_llm/commit/1132743012dd53eb9634db8d9c039976d7074fd2))
+
+## [1.232.14](https://github.com/openmake/openmake_llm/compare/v1.232.13...v1.232.14) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **web:** 데스크톱 앱 화면에 서버 없이 대화할 수 있음을 적는다 ([5b22a31](https://github.com/openmake/openmake_llm/commit/5b22a315083e4dc176fac5c927832be7ecaff64a))
+
+## [1.232.13](https://github.com/openmake/openmake_llm/compare/v1.232.12...v1.232.13) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **bridge:** Windows 에서 도구 폴더의 링크가 작업 폴더의 위를 가리키면 연결이 거절되던 것을 고친다 ([ca51432](https://github.com/openmake/openmake_llm/commit/ca514320ca08074adb863611f9f0aaf65ec121c6))
+* **bridge:** 앱의 지원 폴더도 샌드박스에서 닫는다 ([604de1f](https://github.com/openmake/openmake_llm/commit/604de1f94666331dccb1b299c77784d6a5c510c7))
+
+## [1.232.12](https://github.com/openmake/openmake_llm/compare/v1.232.11...v1.232.12) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **bridge:** Linux 샌드박스 기록을 openmake_code 와 같은 글로 적고 같은 것을 남긴다 ([1d5fe8c](https://github.com/openmake/openmake_llm/commit/1d5fe8c46537140722dbb107069c4d67c9712a65))
+* **bridge:** 도구 프로파일도 연결 때 정한 전용 캐시 자리를 쓴다 ([5484734](https://github.com/openmake/openmake_llm/commit/548473467e247679311672f500349ecaca691666))
+* **bridge:** 링크로 이어 둔 자격증명을 openmake_code 0.14.3 과 같은 규칙으로 지킨다 ([bd087c7](https://github.com/openmake/openmake_llm/commit/bd087c789e0b1c8cb05d3cbb875a5b00695d609a))
+* **bridge:** 링크로 이어 둔 자격증명을 지키는 규칙을 openmake_code 0.14.3 의 마지막 판과 맞춘다 ([cb735ed](https://github.com/openmake/openmake_llm/commit/cb735ed2756481d7b112cbb12eac908b816f7e34))
+
+## [1.232.11](https://github.com/openmake/openmake_llm/compare/v1.232.10...v1.232.11) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **deps:** bump nodemailer from 10.6.8 to 11.1.0 ([51c286f](https://github.com/openmake/openmake_llm/commit/51c286f204fb466719f062b978c1385d5608111e))
+* **deps:** bump the minor-and-patch group with 11 updates ([0668ba5](https://github.com/openmake/openmake_llm/commit/0668ba566c590e30d6ada55035a10f6d459c52db))
+* **deps:** 디자인 시스템 0.7.35 에 맞춰 컴포넌트 참조를 다시 만든다 ([66a31bc](https://github.com/openmake/openmake_llm/commit/66a31bce216e8c6a321794c2ad54dca9c5b5b7c9))
+
+## [1.232.10](https://github.com/openmake/openmake_llm/compare/v1.232.9...v1.232.10) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **deps:** litellm 1.114.2 → 1.115.1 ([89ef104](https://github.com/openmake/openmake_llm/commit/89ef1041a40aa35223a22c8ce15597a7f2148379))
+
+## [1.232.9](https://github.com/openmake/openmake_llm/compare/v1.232.8...v1.232.9) (2026-12-27)
+
+
+### 📝 문서
+
+* **changelog:** 1.232.9 에 실리는 시험 안정화([#3075](https://github.com/openmake/openmake_llm/issues/3075))를 적는다 ([11d6a21](https://github.com/openmake/openmake_llm/commit/11d6a219b6dbb160336ed68a59b31dfc7d629c87))
+
 ## [1.232.8](https://github.com/openmake/openmake_llm/compare/v1.232.7...v1.232.8) (2026-12-27)
 
 
