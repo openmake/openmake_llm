@@ -88,6 +88,45 @@ describe.each(WAYS)('%s → 설치', (_way, write) => {
         expect((await installed(await write(row({ content: `---\n${old}\n---\n${BODY}` })))).body).toBe(BODY);
     });
 
+    it.each([
+        ['닫는 줄 뒤에 글이 이어진다', '---\nname: 예시\n---이하 설명이 이어진다'],
+        ['닫는 줄 뒤에 아무것도 없다', '---\nname: 예시\n---'],
+        ['닫는 줄이 네 개다', '---\nname: 예시\n----\n이어지는 설명'],
+        ['닫는 줄이 없다', '---\nname: 예시\n이어지는 설명'],
+        ['머리말이 첫 줄이 아니다', '첫 줄\n---\nname: 예시\n---\n설명'],
+        ['가로줄로 시작하고 끝난다', '---\n\n첫 단락\n\n---\n\n끝 단락\n\n---'],
+        ['목록', '- name: a\n- name: b\n\n---\n끝'],
+        ['CRLF 가로줄', '---\r\n- a\r\n---\r\n끝맺는다'],
+        ['CRLF, 닫는 줄 뒤에 글', '---\r\nname: 예시\r\n---이하 설명'],
+    ])('설치가 머리말로 읽지 않는 본문은 앞뒤 빈 줄이 있어도 그대로다 — %s', async (_what, content) => {
+        for (const stored of [content, `\n\n${content}\n\n`, `\r\n${content}\r\n`, `\uFEFF${content}`]) {
+            const back = await installed(await write(row({ content: stored })));
+            expect(back).toMatchObject({ body: content, manifest: { name: '표 정리', description: '표를 정리한다' } });
+        }
+    });
+
+    it.each([['LF', '\n'], ['CRLF', '\r\n']])('앞에 빈 줄이 있는 옛 머리말도 벗겨 머리말은 하나다 — %s', async (_what, eol) => {
+        const old = ['---', 'name: old', '---', '첫 줄이다. 그리고', '둘째 줄이다.'].join(eol);
+        for (const lead of ['', eol, eol + eol, ` ${eol}`, '\uFEFF']) {
+            const file = await write(row({ content: lead + old + eol }));
+            expect((await installed(file)).body).toBe(`첫 줄이다. 그리고${eol}둘째 줄이다.`);
+            expect(file).not.toContain('name: old');
+        }
+    });
+
+    it('설치 안내는 맨 앞의 것만 뗀다 — 본문 가운데의 같은 글은 인용이다', async () => {
+        const note = '> 호환 안내: $& 도구를 바꿔 부른다';
+        const meta = { compat: { note } };
+        const quoted = `# 절차\n\n${note}\n\n위의 글을 인용했다.`;
+        const cases: Array<[string, string]> = [
+            [quoted, quoted], [`${note}\n\n${quoted}`, quoted], [`\n${note}\n\n\n${quoted}\n`, quoted],
+            [`${note}\n\n---\nname: old\n---\n${quoted}`, quoted], [`${note} 뒤에 글이 이어진다`, `${note} 뒤에 글이 이어진다`],
+        ];
+        for (const [content, body] of cases) {
+            expect((await installed(await write(row({ content, manifest_meta: meta })))).body).toBe(body);
+        }
+    });
+
     it('목록의 항목은 YAML 로 읽어도, 실행 때의 읽기로 읽어도 같다', async () => {
         const items = ['보고서\n작성', '요약', '콜론: 값', "it's", "it's: x", 'a "b"', '"통째"', "'작은'", '끝"', '#해시', '- 대시', '[x], y', 'a #b', 'yes', '123', '역\\n빗금', '탭\t값', '\u2028x\r\n', '👍', ' \n '];
         const want = ['보고서 작성', '요약', '콜론: 값', "it's", "it's: x", 'a "b"', '"통째"', "'작은'", '끝"', '#해시', '- 대시', '[x], y', 'a #b', 'yes', '123', '역\\n빗금', '탭 값', 'x', '👍'];

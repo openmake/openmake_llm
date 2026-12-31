@@ -6,6 +6,7 @@
  */
 import yaml from 'js-yaml';
 import { parseManifestTriggers, readMetaTriggers } from '../agents/manifest-triggers';
+import { parseSkillFile } from '../agents/manifest-validator';
 import { SCHEMA_LIMITS } from '../config/http-data-limits';
 import { KNOWN_FOREIGN_FRONTMATTER_KEYS, isModelInvocationDisabled } from '../config/skill-compat';
 import { SkillManifestFrontmatterSchema } from '../schemas/skill-manifest.schema';
@@ -45,13 +46,18 @@ function isFrontmatter(parsed: unknown): boolean {
         && Object.keys(parsed).some((k) => k === 'triggers' || Object.hasOwn(SkillManifestFrontmatterSchema.shape, k) || Object.hasOwn(KNOWN_FOREIGN_FRONTMATTER_KEYS, k));
 }
 
-/** 본문 앞에 머리말이 남아 있으면 벗긴다 — 이중이 되면 읽는 쪽이 첫 것만 본다. 가로줄(`---`)로 시작하는 본문은 그대로 둔다 */
-function stripFrontmatter(md: string): string {
-    const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(md);
-    if (!m) return md;
+/**
+ * 저장된 본문에서 파일에 쓸 본문 — 앞에 붙은 설치 안내와 남아 있던 옛 머리말을 뗀다. 머리말이 이중이 되면 읽는 쪽이 첫 것만 본다.
+ * 먼저 다듬어, 판단하는 글과 쓰는 글이 같다. 머리말은 설치가 머리말로 읽는 것(`parseSkillFile`)만 뗀다.
+ */
+function bodyOf(content: string, note: unknown): string {
+    const text = content.trim();
+    // 안내는 설치가 맨 앞에 붙인다. 본문 가운데의 같은 글은 인용이다
+    const body = typeof note === 'string' && note !== '' && text.startsWith(`${note}\n\n`) ? text.slice(note.length).trim() : text;
     try {
-        return isFrontmatter(yaml.load(m[1])) ? md.slice(m[0].length) : md;
-    } catch { return md; }
+        const old = parseSkillFile(body);
+        return isFrontmatter(old.frontmatter) ? old.prompt_md : body;
+    } catch { return body; }
 }
 
 /** 원본 머리말 가운데 뜻을 아는 것만. 이름도 모르는 필드는 무엇이 들었는지 알 수 없어 옮기지 않는다 */
@@ -70,8 +76,6 @@ export function skillFile(
     const triggers = readMetaTriggers(meta);
     const tags = Array.isArray(meta.tags) ? meta.tags.filter((t): t is string => typeof t === 'string').slice(0, TAGS_MAX) : [];
     const note = (stored?.compat as { note?: unknown } | null | undefined)?.note;
-    // 설치 때 앞에 붙인 안내는 뺀다 — 다시 설치하면 새로 붙는다
-    const body = typeof note === 'string' && note !== '' ? s.content.replace(`${note}\n\n`, () => '') : s.content;
     return frontmatter({
         name: s.name.slice(0, NAME_MAX),
         description: (s.description ?? '').trim() || s.name,
@@ -81,5 +85,5 @@ export function skillFile(
         ...(tags.length > 0 ? { tags } : {}),
         ...(triggers.length > 0 ? { triggers } : {}),
         ...(isModelInvocationDisabled(meta) ? { 'disable-model-invocation': true } : {}),
-    }) + '\n' + stripFrontmatter(body).trim() + '\n';
+    }) + '\n' + bodyOf(s.content, note) + '\n';
 }
