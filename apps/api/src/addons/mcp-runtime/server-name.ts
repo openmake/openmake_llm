@@ -41,5 +41,9 @@ export function findCallServer(router: Groups, userId: string, server: string, s
     return { displayName, globalGroup: globals.find((g) => g.displayName === displayName), resting: false };
 }
 
-export const ambiguousServerMessage = (server: string, names: readonly string[]): string =>
+/** 승인 때 서버를 정하지 못한 호출이 갈 내 서버가 없다 — 그 사이 생긴 전역 서버로는 보내지 않는다. 다시 부르면 그 서버로 다시 묻는다. */
+export const noOwnServerMessage = (server: string): string =>
+    `서버를 찾을 수 없어 도구를 실행하지 않았습니다: '${server}' — 같은 인자로 다시 호출하면 지금 있는 서버로 다시 확인합니다.`;
+
+export const ambiguousServerMessage =(server: string, names: readonly string[]): string =>
     `서버 이름이 여럿에 맞습니다: '${server}' → ${names.join(', ')}. 이 가운데 하나를 그대로 적어 다시 호출하세요.`;

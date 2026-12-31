@@ -44,6 +44,15 @@ async function withSupervisor(label: string, fn: (sv: NonNullable<ReturnType<typ
     try { await fn(sv); } catch (e) { logger.warn(`${label} 훅 실패`, e); }
 }
 
+/** 직접 부른 이름(`서버::도구`·`mcp__서버__도구`)이 여러 서버에 맞으면 그 서버들의 이름 — 아니면 null. 서버를 띄우지 않는다. */
+async function ambiguousServersOf(router: ReturnType<ReturnType<typeof getUnifiedMCPClient>['getToolRouter']>, userId: string, name: string): Promise<{ ambiguous: string[] } | null> {
+    const live = [...new Set((await router.ambiguousNames(name, userId)).map((n) => serverOfToolName(n) ?? n))];
+    if (live.length > 1) return { ambiguous: live };
+    const named = serverOfToolName(name) ?? /^mcp__(.+?)__/.exec(name)?.[1];
+    const found = named ? await findStoredCallServer(router, userId, named) : null;
+    return found && 'ambiguous' in found ? found : null;
+}
+
 export const mcpToolRuntime: ToolRuntime = {
     async listLLMTools(userContext?: { userId: string }): Promise<ToolDefinition[]> {
         const router = getUnifiedMCPClient().getToolRouter();
@@ -87,24 +96,27 @@ export const mcpToolRuntime: ToolRuntime = {
      * 실행과 같은 순서로 이 호출이 갈 서버를 찾는다. 이름은 이미 푼 것(resolveCallName)이라 다시 풀지 않는다 — 그 사이 뜬 다른 서버의 이름으로
      * 답하면 실행할 서버와 갈린다. mcp_call 은 server 인자가 가리키는 서버 하나로만 답한다 — 그 서버에 없는 도구를 별칭으로 다른 서버에서 찾지 않는다.
      * 풀에 떠 있지 않아도 저장된 목록에 이 이름의 내 서버가 있으면 그 서버다(전역보다 먼저) — 실행이 띄우고, id 가 같을 때만 부른다.
-     * 풀에도 목록에도 없는 이름이면 답하지 않는다 — 실행할 때 정한다(opts.bindServer). 이름이 여럿에 맞아도 답하지 않는다 — 실행이 그 이름들을 돌려주고 끝낸다.
+     * 풀에도 목록에도 없는 이름이면 답하지 않는다(null) — 실행할 때 내 서버 하나로 정한다(opts.bindServer).
+     * 이름이 여러 서버에 맞으면 고르지 않고 그 이름들을 답한다 — 부르는 쪽은 묻지도 실행하지도 않는다.
      */
-    async resolveCallServer(userId: string, name: string, args: Record<string, unknown>): Promise<ToolCallServer | null> {
+    async resolveCallServer(userId: string, name: string, args: Record<string, unknown>): Promise<ToolCallServer | { ambiguous: string[] } | null> {
         const router = getUnifiedMCPClient().getToolRouter();
         let toolName = name;
         if (name === MCP_CALL_TOOL_NAME) {
             const { server, tool } = mcpCallNames(args);
             const call = server && tool ? await findStoredCallServer(router, userId, server) : null;
-            if (!call || 'ambiguous' in call) return null;
+            if (!call || 'ambiguous' in call) return call;
             toolName = `${call.displayName}${MCP_NAMESPACE_SEPARATOR}${tool}`;
         }
         const server = await router.serverOf(toolName, userId);
         const named = serverOfToolName(toolName);
         if (named && !(server && getUserMCPPool().has(userId, server.serverId))) {
             const own = await ownServersNamed(userId, named);
-            if (own.length > 0) return own.length === 1 ? { serverId: own[0].id, serverName: named, toolName } : null;
+            if (own.length > 1) return { ambiguous: own.map((s) => `${s.name} (${s.id.slice(-6)})`) };
+            if (own.length === 1) return { serverId: own[0].id, serverName: named, toolName };
         }
-        return server ? { ...server, toolName } : null;
+        if (server) return { ...server, toolName };
+        return name === MCP_CALL_TOOL_NAME ? null : ambiguousServersOf(router, userId, name);
     },
 
     getUserToolGroups(userId: string): Array<{ displayName: string; tools: string[]; shortNames: string[] }> {

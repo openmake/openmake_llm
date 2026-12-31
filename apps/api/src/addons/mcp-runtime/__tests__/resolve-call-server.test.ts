@@ -18,7 +18,8 @@ jest.mock('../user-pool', () => ({ ...jest.requireActual('../user-pool'), getUse
 jest.mock('../lifecycle-supervisor', () => ({ getLifecycleSupervisor: () => ({ ensureUserServers }) }));
 jest.mock('../unified-client', () => ({ getUnifiedMCPClient: () => ({ getToolRouter: () => router }) }));
 
-import { callServerOf, SERVER_UNREAD } from '../../../tool-contract/canonical-tool-name';
+import type { ToolCallServer } from '../../../runtime-ports/tool-runtime';
+import { callServerOf } from '../../../tool-contract/canonical-tool-name';
 import { mcpToolRuntime } from '../runtime';
 import { mcpMetaTools } from '../mcp-meta-tools';
 
@@ -44,7 +45,7 @@ function addMine(serverId: string, name: string, tools: string[], status = 'conn
 function addShared(serverId: string, name: string, tools: string[]): void {
     router.registerExternalTools(serverId, name, tools.map(tool), async () => { reached.push(serverId); return { content: [{ type: 'text', text: 'ok' }] }; });
 }
-const resolve = (name: string, args: Record<string, unknown> = {}) => mcpToolRuntime.resolveCallServer!('3', name, args);
+const resolve = (name: string, args: Record<string, unknown> = {}) => mcpToolRuntime.resolveCallServer!('3', name, args) as Promise<ToolCallServer | null>;
 const mcpCall = mcpMetaTools.find((d) => d.tool.name === 'mcp_call')!;
 
 beforeEach(async () => {
@@ -143,12 +144,19 @@ describe('callServerOf — 없음과 읽지 못함', () => {
         for (const shared of [false, true]) {
             if (shared) addShared('g1', 'crm', ['search']);
             listUserServers.mockRejectedValue(new Error('db down'));
-            expect(await judge('crm::search')).toBe(SERVER_UNREAD);
-            expect(await judge('mcp_call', viaCall)).toBe(SERVER_UNREAD);
+            expect(await judge('crm::search')).toEqual({ reason: 'server_unread' });
+            expect(await judge('mcp_call', viaCall)).toEqual({ reason: 'server_unread' });
             listUserServers.mockImplementation(async (userId) => rows.filter((r) => r.user_id === userId || r.user_id === null));
             expect(await judge('crm::search')).toMatchObject({ serverId: 'mcp-a1' });
         }
         expect(await judge('nowhere::search')).toBeNull();
+    });
+
+    it('이름이 여러 서버에 맞으면 그 서버들의 정확한 이름을 담아 고를 수 없다고 답한다', async () => {
+        saveMine('mcp-a1', 'mcp-crm');
+        saveMine('mcp-a2', 'mcp_crm');
+        expect(await judge('mcp_call', viaCall)).toEqual({ reason: 'server_ambiguous', text: 'mcp-crm, mcp_crm' });
+        expect(await judge('crm::search')).toEqual({ reason: 'server_ambiguous', text: 'mcp-crm, mcp_crm' });
     });
 
     it('목록이 필요 없는 호출은 읽지 못해도 정한다 — 떠 있는 내 서버와 내장 도구', async () => {

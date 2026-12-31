@@ -259,6 +259,29 @@ describe('executeTurnToolCalls — 이름과 서버', () => {
         expect(toolResults(conversation)[0]).toMatch(/^Error: 서버 목록을 읽지 못해 .*srv::create_item.*사용자가 거절한 것이 아닙니다/);
     });
 
+    it('이름이 여러 서버에 맞으면 묻지도 실행하지도 않고, 맞는 서버의 정확한 이름을 알린다', async () => {
+        const request = jest.spyOn(registry, 'request');
+        request.mockClear();
+        const { args, conversation } = await legacyInput('high-risk', [{ id: 'c1', name: 'mcp_call', args: { server: 'files', tool: 'read' } }],
+            { mcp: { resolveCallServer: async () => ({ ambiguous: ['mcp-files', 'mcp_files'] }) } });
+        const r = await executeTurnToolCalls(args);
+        expect(request).not.toHaveBeenCalled();
+        expect(runTool).not.toHaveBeenCalled();
+        expect(toolResults(conversation)[0]).toMatch(/^Error: 서버 이름이 여러 서버에 맞아 .*사용자가 거절한 것이 아닙니다.*mcp-files, mcp_files/);
+        expect(r.approvalTimeouts).toBe(0);
+    });
+
+    it('요청이 저장됐는지 몰라 묻지 않은 것은 무응답으로 세지 않는다 — 물었는데 답이 없던 것만 센다', async () => {
+        const counted = async (result: { unasked?: true }) => {
+            jest.spyOn(registry, 'request').mockResolvedValueOnce({ decision: 'rejected', reason: 'timeout', waitedMs: 0, ...result });
+            const { args } = await legacyInput('high-risk', [{ id: 'c1', name: 'srv::create_item' }]);
+            return (await executeTurnToolCalls(args)).approvalTimeouts;
+        };
+        expect(await counted({ unasked: true })).toBe(0);
+        expect(await counted({})).toBe(1);
+        expect(runTool).not.toHaveBeenCalled();
+    });
+
     it('승인을 묻기 전에 정한 서버를 실행에 넘긴다 — 기다리는 동안 바뀐 서버로 다시 정하지 않는다', async () => {
         let serverId = 'srv-1';
         const resolveCallServer = jest.fn(async (_u: string, toolName: string) => ({ serverId, serverName: 'srv', toolName }));

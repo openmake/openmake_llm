@@ -5,10 +5,11 @@
  * @module prompts/chat-approval
  */
 import type { ApprovalRejectReason } from '../services/task-sandbox/approval-gate';
+import type { ServerRefusal } from '../tool-contract/canonical-tool-name';
 import type { TaintedQueryRule } from '../services/chat-service/chat-taint-rules';
 import { resolvePromptLocale } from '../chat/language-policy';
 
-type DeniedKind = 'user' | 'timeout' | 'policy_floor' | 'abort' | 'no_channel' | 'server_unread';
+type DeniedKind = 'user' | 'timeout' | 'policy_floor' | 'abort' | 'no_channel' | ServerRefusal['reason'];
 
 const DENIED_TEXTS: Record<'ko' | 'en', Record<DeniedKind, string>> = {
     ko: {
@@ -17,6 +18,7 @@ const DENIED_TEXTS: Record<'ko' | 'en', Record<DeniedKind, string>> = {
         policy_floor: "Error: 도구 {tool} 은(는) 승인 정책 'none'(무승인)에서는 쓸 수 없습니다 — 사람의 승인이 필요한 호출입니다. 이 도구 없이 답할 수 있는 범위에서 답하세요.",
         abort: 'Error: 실행이 중단되어 도구 {tool} 을(를) 호출하지 않았습니다. 사용자가 거절한 것은 아닙니다.',
         server_unread: 'Error: 서버 목록을 읽지 못해 도구 {tool} 이(가) 어느 서버로 가는지 정할 수 없어 실행하지 않았습니다. 일시적인 오류이고 사용자가 거절한 것이 아닙니다. 같은 인자로 다시 호출하세요.',
+        server_ambiguous: 'Error: 서버 이름이 여러 서버에 맞아 도구 {tool} 이(가) 어느 서버로 가는지 정할 수 없어 실행하지 않았습니다. 사용자가 거절한 것이 아닙니다. 맞는 서버: {servers}. 이 가운데 하나의 이름을 그대로 적어 다시 호출하세요.',
         no_channel: 'Error: 이 클라이언트에서는 도구 실행 승인을 받을 수 없어 도구 {tool} 을(를) 실행하지 않았습니다. 같은 호출을 되풀이하지 말고, 이 도구 없이 답할 수 있는 범위에서 답하세요. 이 도구가 꼭 필요하면 웹 채팅에서 다시 시도하라고 사용자에게 안내하세요.',
     },
     en: {
@@ -25,6 +27,7 @@ const DENIED_TEXTS: Record<'ko' | 'en', Record<DeniedKind, string>> = {
         policy_floor: "Error: The tool {tool} cannot be used under the 'none' (no-approval) policy — it is a call that needs human approval. Answer as far as you can without it.",
         abort: 'Error: The run was stopped, so the tool {tool} was not called. The user did not reject it.',
         server_unread: 'Error: The server list could not be read, so it is unknown which server the tool {tool} would go to, and it was not run. This is a temporary error, not a rejection by the user. Call it again with the same arguments.',
+        server_ambiguous: 'Error: The server name matches more than one server, so it is unknown which server the tool {tool} would go to, and it was not run. This is not a rejection by the user. Matching servers: {servers}. Call it again with exactly one of these names.',
         no_channel: 'Error: This client cannot receive tool approvals, so the tool {tool} was not run. Do not repeat the call; answer as far as you can without it. If the tool is really needed, tell the user to try again in the web chat.',
     },
 };
@@ -51,8 +54,8 @@ const QUERY_TEXTS: Record<'ko' | 'en', { shape: string; count: string }> = {
 /** 승인 거절 사유별 도구 결과 — 중단(abort)·policy_floor 는 각자, 사람이 답하지 않은 경우(timeout·parked)는 시간 초과 문구,
  *  그 밖(명시 거절·사유 없음)은 거절 문구. 'unattended' 는 채팅에서 승인 채널이 없는 요청(카드를 띄울 수 없는 클라이언트·손님·채팅 서브에이전트)의
  *  즉시 거절이다 — 채팅 레지스트리는 무인 표시(setUnattended)를 쓰지 않으므로 이 경로에서만 나온다.
- *  queryRule(오염 뒤 검색어 규칙에 걸린 검색)이 있고 사람이 결정하지 않았으면(timeout·parked·unattended) 위 검색어 문구다. */
-export function getChatApprovalDeniedResult(toolName: string, reason: ApprovalRejectReason | undefined, langCode = 'ko', queryRule?: TaintedQueryRule): string {
+ *  queryRule(오염 뒤 검색어 규칙에 걸린 검색)이 있고 사람이 결정하지 않았으면(timeout·parked·unattended) 위 검색어 문구다. servers 는 server_ambiguous 일 때 맞는 서버들의 이름. */
+export function getChatApprovalDeniedResult(toolName: string, reason: ApprovalRejectReason | undefined, langCode = 'ko', queryRule?: TaintedQueryRule, servers = ''): string {
     const locale = resolvePromptLocale(langCode) === 'ko' ? 'ko' : 'en';
     const unattended = reason === 'timeout' || reason === 'parked' || reason === 'unattended';
     if (queryRule && unattended) {
@@ -63,6 +66,6 @@ export function getChatApprovalDeniedResult(toolName: string, reason: ApprovalRe
     const texts = DENIED_TEXTS[locale];
     const kind: DeniedKind = reason === 'timeout' || reason === 'parked' ? 'timeout'
         : reason === 'unattended' ? 'no_channel'
-        : reason === 'policy_floor' || reason === 'abort' || reason === 'server_unread' ? reason : 'user';
-    return texts[kind].replace('{tool}', toolName);
+        : reason === 'policy_floor' || reason === 'abort' || reason === 'server_unread' || reason === 'server_ambiguous' ? reason : 'user';
+    return texts[kind].replace('{tool}', () => toolName).replace('{servers}', () => servers);
 }

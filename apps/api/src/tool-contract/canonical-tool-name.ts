@@ -3,7 +3,7 @@
  *
  * 한 호출에서 이름은 한 번만 푼다. 도구 루프는 모델 응답을 받은 직후 canonicalizeToolNames 를 거치고, 그 뒤의 승인 판정·기록·인자 검사·
  * 감사·실행은 모두 바뀐 이름을 쓴다. 승인을 판정하는 자리는 묻기 직전에 callServerOf 로 서버를 정하고, 그 값을 실행까지 넘긴다
- * (ToolRuntime.executeTool 의 opts.target). 그때 서버를 정하지 못한 외부 호출은 실행할 때 서버 하나를 정해 거기에만 보낸다(opts.bindServer).
+ * (ToolRuntime.executeTool 의 opts.target). 그때 맞는 서버가 없던 외부 호출은 실행할 때 내 서버 하나를 정해 거기에만 보낸다(opts.bindServer).
  *
  * @module tool-contract/canonical-tool-name
  */
@@ -34,18 +34,24 @@ export async function canonicalizeToolNames(
     }
 }
 
-/** 서버를 정하는 데 필요한 것을 읽지 못했다 — "없음"(null)과 다르다. 이 호출은 묻지도 실행하지도 않는다(own-server 와 같은 규칙). */
-export const SERVER_UNREAD = 'server_unread';
+/**
+ * 서버를 고를 수 없어 묻지도 실행하지도 않는 호출 — "맞는 서버가 없음"(null)과 다르고, 사용자의 거절이 아니라 오류로 답한다.
+ * server_unread: 서버를 정하는 데 필요한 것을 읽지 못했다. server_ambiguous: 이름이 여러 서버에 맞는다(text 는 그 서버들의 정확한 이름).
+ */
+export interface ServerRefusal { reason: 'server_unread' | 'server_ambiguous'; text?: string }
 
-/** 이 호출(이름은 이미 정본)이 갈 외부 서버 — 외부 서버 호출이 아니거나 하나로 정해지지 않으면 null, 읽지 못했으면 SERVER_UNREAD. */
+export const isServerRefusal = (server: ToolCallServer | ServerRefusal | null): server is ServerRefusal => server !== null && 'reason' in server;
+
+/** 이 호출(이름은 이미 정본)이 갈 외부 서버 — 외부 서버 호출이 아니거나 이름에 맞는 서버가 없으면 null, 고를 수 없으면 ServerRefusal. */
 export async function callServerOf(
     runtime: Pick<ToolRuntime, 'resolveCallServer'>, userId: string, toolName: string, args: Record<string, unknown>,
-): Promise<ToolCallServer | null | typeof SERVER_UNREAD> {
+): Promise<ToolCallServer | ServerRefusal | null> {
     try {
-        return (await runtime.resolveCallServer?.(userId, toolName, args)) ?? null;
+        const server = (await runtime.resolveCallServer?.(userId, toolName, args)) ?? null;
+        return server && 'ambiguous' in server ? { reason: 'server_ambiguous', text: server.ambiguous.join(', ') } : server;
     } catch (e) {
         logger.warn(`도구 호출의 서버를 읽지 못해 실행하지 않는다: ${toolName} (${e instanceof Error ? e.message : String(e)})`);
-        return SERVER_UNREAD;
+        return { reason: 'server_unread' };
     }
 }
 

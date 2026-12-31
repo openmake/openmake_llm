@@ -21,7 +21,7 @@ import { cutAttemptOf, receivedTextOf, rejectCutAnswer } from '../../llm/stream-
 import type { ChatMessage, ToolCall, ToolDefinition, UsageMetrics } from '../../llm/types';
 import { getToolRuntime } from '../../runtime-ports/tool-runtime';
 import type { UserContext } from '../../tool-contract/types';
-import { approvalServerOf, approvedDestinationOf, callServerOf, canonicalizeToolNames, SERVER_UNREAD, type ApprovedDestination } from '../../tool-contract/canonical-tool-name';
+import { approvalServerOf, approvedDestinationOf, callServerOf, canonicalizeToolNames, isServerRefusal, type ApprovedDestination } from '../../tool-contract/canonical-tool-name';
 import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { requiresApproval, getApprovalRegistry, auditAutoRejected, type ApprovalResult } from '../task-sandbox/approval-gate';
@@ -391,9 +391,9 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
                 let destination: ApprovedDestination | null = null;
                 if (!p.sandboxCfg.skipApprovalGate && requiresApproval(p.sandboxCfg.approvalPolicy, name, args, { deviceGatesShell: p.sandboxCfg.deviceGatesShell })) {
                     const server = await callServerOf(mcp, String(p.userCtx.userId), name, args); // 묻기 전에 정한 서버로만 부른다
-                    if (server !== SERVER_UNREAD) destination = approvedDestinationOf(mcp, name, args, server);
+                    if (!isServerRefusal(server)) destination = approvedDestinationOf(mcp, name, args, server);
                     let pended = false;
-                    const r: ApprovalResult = server === SERVER_UNREAD ? { decision: 'rejected', reason: server, waitedMs: 0 } : await getApprovalRegistry().request(
+                    const r: ApprovalResult = isServerRefusal(server) ? { decision: 'rejected', ...server, waitedMs: 0 } : await getApprovalRegistry().request(
                         { taskId: p.taskId, userId: String(p.userCtx.userId), toolName: name, args, server: approvalServerOf(mcp, name, args, server) },
                         {
                             timeoutMs: p.sandboxCfg.approvalTimeoutMs, signal: p.signal, parkable: !!p.park, policy: p.sandboxCfg.approvalPolicy,

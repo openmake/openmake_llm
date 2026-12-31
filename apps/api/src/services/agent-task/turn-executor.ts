@@ -44,7 +44,7 @@ import { touchProgress } from './progress-tracker';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import type { UserContext } from '../../tool-contract/types';
-import { approvalServerOf, approvedDestinationOf, callServerOf, SERVER_UNREAD, type ApprovedDestination } from '../../tool-contract/canonical-tool-name';
+import { approvalServerOf, approvedDestinationOf, callServerOf, isServerRefusal, type ApprovedDestination } from '../../tool-contract/canonical-tool-name';
 import type { ChatMessage, ToolCall } from '../../llm/types';
 
 const logger = createLogger('AgentTaskService');
@@ -374,8 +374,8 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             let destination: ApprovedDestination | null = null;
             if (requiresApproval(sandboxCfg.approvalPolicy, name, args)) {
                 const server = await callServerOf(mcp, userId, name, args);
-                if (server !== SERVER_UNREAD) destination = approvedDestinationOf(mcp, name, args, server);
-                const r: ApprovalResult = server === SERVER_UNREAD ? { decision: 'rejected', reason: server, waitedMs: 0 } : await getApprovalRegistry().request(
+                if (!isServerRefusal(server)) destination = approvedDestinationOf(mcp, name, args, server);
+                const r: ApprovalResult = isServerRefusal(server) ? { decision: 'rejected', ...server, waitedMs: 0 } : await getApprovalRegistry().request(
                     { taskId, userId, toolName: name, args, server: approvalServerOf(mcp, name, args, server) },
                     { timeoutMs: sandboxCfg.approvalTimeoutMs, signal, onPending: (p) => onApprovalPending(p.toolName, p.args), parkable: true, policy: sandboxCfg.approvalPolicy },
                 );
@@ -384,7 +384,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
                 rejectText = r.text;
                 pausedMs += r.waitedMs; // 4-1 pause-aware
                 if (rejectReason === 'parked') await park(); // 유예 초과 → 주차: 실행 전이라 결과 없이 체크포인트, 재개 때 결정 이어받음
-                if (decision === 'rejected') onApprovalRejected({ toolName: name, reason: rejectReason ?? 'user' });
+                if (decision === 'rejected' && !r.unasked) onApprovalRejected({ toolName: name,reason: rejectReason ?? 'user' });
                 // 승인 대기가 남긴 paused 만 되돌린다 — 승인 없이 실행하는 호출은 상태를 건드리지 않는다(mcp_elicit 주차 계약).
                 if (getCurStatus() === 'paused') await update({ status: 'running' }).catch(() => { /* noop */ });
             }

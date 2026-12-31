@@ -115,9 +115,9 @@ describe('승인 기록의 대상 서버', () => {
         for (const r of both) await expect(r.p).resolves.toMatchObject({ decision: 'approved' });
     });
 
-    it('요청이 저장됐는지 모르면 묻지도 실행하지도 않는다', async () => {
+    it('요청이 저장됐는지 모르면 묻지도 실행하지도 않고, 묻지 않았다고 표시한다', async () => {
         const { registry, ask } = closingStore(() => { throw new ApprovalOutcomeUnknownError(new Error('read ECONNRESET')); });
-        await expect((await ask('mcp-a')).p).resolves.toEqual({ decision: 'rejected', reason: 'timeout', waitedMs: 0 });
+        await expect((await ask('mcp-a')).p).resolves.toEqual({ decision: 'rejected', reason: 'timeout', unasked: true, waitedMs: 0 });
         await expect(registry.list('3')).resolves.toEqual([]);
     });
 

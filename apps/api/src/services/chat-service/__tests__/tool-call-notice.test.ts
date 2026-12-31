@@ -120,8 +120,8 @@ describe('notifyToolCallDenied — 승인을 받지 못한 호출(2026-12-19)', 
         expect(summarizeDeniedToolCall({}, '승인되지 않음', 'user')).toMatchObject({ ok: false, denied: true });
     });
 
-    it('어느 서버인지 읽지 못한 것(server_unread)은 거절이 아니라 실패로 싣는다', () => {
-        expect(summarizeDeniedToolCall({}, DENIED, 'server_unread')).toEqual({ ok: false, durationMs: 0, preview: DENIED });
+    it('어느 서버인지 고를 수 없던 것(server_unread·server_ambiguous)은 거절이 아니라 실패로 싣는다', () => {
+        for (const r of ['server_unread', 'server_ambiguous'] as const) expect(summarizeDeniedToolCall({}, DENIED, r)).toEqual({ ok: false, durationMs: 0, preview: DENIED });
     });
 
     it('중단(abort)은 거절이 아니다 — 알리지 않는다', () => {

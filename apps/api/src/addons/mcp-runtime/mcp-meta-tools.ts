@@ -12,7 +12,7 @@ import type { MCPToolDefinition, MCPToolResult } from '../../tool-contract/types
 import { MCP_NAMESPACE_SEPARATOR } from '../../tool-contract/types';
 import { TOOL_NAME_SUGGEST } from '../../config/tool-name-suggest';
 import type { ToolRouter } from './tool-router';
-import { ambiguousServerMessage, findCallServer, pickServerName } from './server-name';
+import { ambiguousServerMessage, findCallServer, noOwnServerMessage, pickServerName } from './server-name';
 
 export const MCP_META_TOOL_NAMES = ['mcp_list_tools', 'mcp_call'] as const;
 /** resources/prompts 메타 도구(F13.2) — 상시 노출이 아니라 의도 턴(MCP_RESOURCE_INTENT_PATTERNS)에만. */
@@ -163,6 +163,8 @@ const mcpCallTool: MCPToolDefinition = {
         // 네임스페이스 이름으로 재구성 → executeTool 의 해석 경로 재사용(사용자 풀 우선, 없으면 전역).
         // 바깥 실행의 중단 신호를 그대로 넘긴다(#1474) — 이미 중단됐으면 디스패처가 외부 호출을 시작하지 않는다.
         const { globalGroup, resting } = g;
+        // 승인 때 정하지 못한 호출은 내 서버로만 간다 — 그 사이 생긴 전역 서버에는 보내지 않는다(ToolRouter.execute 와 같은 규칙).
+        if (bind && globalGroup?.tools.some(t => t.tool === tool)) return { ...text(noOwnServerMessage(server)), isError: true };
         const namespaced = `${g.displayName}${MCP_NAMESPACE_SEPARATOR}${tool}`;
 
         // 서버는 있는데 그 도구가 없으면 실행기·인자 검사 전에 그 서버의 도구 이름을 돌려준다(2026-12-19).
@@ -175,7 +177,7 @@ const mcpCallTool: MCPToolDefinition = {
         const find = async (): Promise<string | undefined> => {
             if (judged !== undefined) return resting || (await router.knownToolNames(userId)).includes(judged) ? judged : undefined;
             // 승인을 거친 호출은 댄 서버의 도구만 본다 — 같은 이름의 전역 서버나 별칭으로 이어지는 다른 서버(내 것이든 전역이든)로 넘어가지 않는다.
-            if (bind && globalGroup) return globalGroup.tools.some(t => t.tool === tool) ? namespaced : undefined;
+            if (bind && globalGroup) return undefined;
             if (bind) return resting || (await userServerToolNames(userId, g.displayName)).includes(tool) ? namespaced : undefined;
             return mcpCallToolName(router, userId, namespaced);
         };

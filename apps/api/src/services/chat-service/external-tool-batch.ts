@@ -31,7 +31,7 @@ import { CHAT_TOOL_APPROVAL } from '../../config/chat-approval';
 import { INSTALL_TOOL_NAME } from '../../config/install';
 import { addressPlace } from '../../install/address';
 import { bringsExternalContent, hasSideEffects } from '../../config/tool-policy';
-import { approvedDestinationOf, callServerOf, canonicalizeToolNames, SERVER_UNREAD, type ApprovedDestination } from '../../tool-contract/canonical-tool-name';
+import { approvedDestinationOf, callServerOf, canonicalizeToolNames, isServerRefusal, type ApprovedDestination } from '../../tool-contract/canonical-tool-name';
 import { getToolRuntime } from '../../runtime-ports/tool-runtime';
 import { noteToolStart, takePriorResult } from './fallback-tool-ledger';
 import type { TaskSandboxApprovalPolicy } from '../../config/task-sandbox';
@@ -192,7 +192,7 @@ async function gateChatToolCall(p: {
     if (!requiresApproval(policy, tc.name, args, { taintedContext: p.taintedContext })) return null;
     const chatId = req.sessionId || userId;
     const server = await callServerOf(getToolRuntime(), userId, tc.name, args);
-    if (server === SERVER_UNREAD) return { text: getChatApprovalDeniedResult(tc.name, server, p.langCode), reason: server };
+    if (isServerRefusal(server)) return { text: getChatApprovalDeniedResult(tc.name, server.reason, p.langCode, undefined, server.text), reason: server.reason };
     const destination = approvedDestinationOf(getToolRuntime(), tc.name, args, server);
     if (destination) p.onServer?.(destination);
     const offer = grantOfferFor({ policy, sessionId: req.sessionId, userId, role: deps.currentUserContext?.role, toolName: tc.name, args, server });

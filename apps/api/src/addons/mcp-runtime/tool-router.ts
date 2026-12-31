@@ -40,6 +40,7 @@ import { createLogger } from '../../utils/logger';
 import { MCP_EXTERNAL_TOOL_LIMITS } from '../../config/timeouts';
 import { assertDestination, callWithDeadline, plainTimer } from './external-call';
 import { hasConnectedOwnServer } from './own-server';
+import { noOwnServerMessage } from './server-name';
 import { toLLMTool, type LLMTool } from './tool-schema';
 import { inputAwareTimer } from './elicitation-bridge';
 import { isConnectionDeathError } from '../../tool-contract/tool-error-classifier';
@@ -333,6 +334,13 @@ export class ToolRouter implements ExternalToolDispatch {
         return r.resolved;
     }
 
+    /** 별칭이 여러 이름에 맞아 풀리지 않는 이름이면 그 이름들 — 지금 떠 있는 서버로만 보고 띄우지 않는다. */
+    async ambiguousNames(name: string, userId: string): Promise<string[]> {
+        if (!looksLikeToolAlias(name, MCP_NAMESPACE_SEPARATOR)) return [];
+        const ctx = await this.aliasContextFor(userId);
+        return resolveToolNameAlias(name, ctx.names, MCP_NAMESPACE_SEPARATOR, ctx.servers).ambiguous ?? [];
+    }
+
     /**
      * 보안 실행기에 넘길 이름 — 내장 도구는 그대로, 별칭(`mcp__<키>__<도구>`·플러그인 꼴)은 이 사용자의 실제 `서버::도구` 로.
      * 디스패처(`resolveAlias`)와 같은 해석(`resolveToolName`)이라, 인자 깊이 검사·감사가 실제로 실행될 이름을 본다(2026-12-19).
@@ -419,7 +427,7 @@ export class ToolRouter implements ExternalToolDispatch {
     async destinationOf(name: string, args: Record<string, unknown>, context?: UserContext, signal?: AbortSignal, to?: Pick<ToolCallOptions, 'target' | 'bindServer'>): Promise<{ serverId: string; outsideHost: () => boolean } | undefined> {
         if (signal?.aborted || !name.includes(MCP_NAMESPACE_SEPARATOR) || refusedBeforeCall(name, args, context)) return undefined;
         const { target, ownOnly } = context?.userId ? await this.userTarget(name, String(context.userId), to) : {};
-        if (ownOnly) return undefined;
+        if (ownOnly || (!target && to?.bindServer && !to.target)) return undefined;
         if (target) return { serverId: target.entry.serverId, outsideHost: () => target.client.runsOutsideHost?.() ?? false };
         const shared = this.externalTools.get(name);
         return shared && { serverId: shared.serverId, outsideHost: () => this.externalOutsideHost.get(shared.serverId)?.() ?? false };
@@ -447,7 +455,7 @@ export class ToolRouter implements ExternalToolDispatch {
      * 외부(`::`) 도구 실행 — 사용자 풀 우선, 없으면 전역 externalTools.
      * 이름을 모르면 `undefined` 를 돌려 not-found 처리를 Base 디스패처에 맡기고,
      * 실행 실패는 throw 해서 같은 곳에서 분류·기록되게 한다.
-     * opts.bindServer 면 여기서 서버 하나를 정하고, 다시 이은 뒤에도 그 서버로만 보낸다.
+     * opts.bindServer 면 여기서 내 서버 하나를 정하고, 다시 이은 뒤에도 그 서버로만 보낸다. 내 서버가 없으면 전역으로 넘어가지 않는다.
      */
     async execute(name: string, args: Record<string, unknown>, context?: UserContext, opts?: ToolCallOptions): Promise<MCPToolResult | undefined> {
         // 1a. 사용자별 풀 우선 검색 (Phase 7 LifecycleSupervisor 가 채운 인스턴스)
@@ -487,6 +495,7 @@ export class ToolRouter implements ExternalToolDispatch {
         // 1b. 전역 externalTools (visibility=global) fallback
         const externalEntry = this.externalTools.get(name);
         if (!externalEntry) return undefined; // not-found 메시지는 Base 디스패처가 만든다(이름 제안 포함)
+        if (opts?.bindServer && !opts.target) throw new Error(noOwnServerMessage(externalEntry.serverName));
 
         const executor = this.externalExecutors.get(externalEntry.serverId);
         if (!executor) {

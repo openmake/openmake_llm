@@ -304,6 +304,16 @@ describe('허용이 풀지 않는 것', () => {
         expect(exec).not.toHaveBeenCalled();
         expect(d.messages.at(-1)?.content).toMatch(/^Error: 서버 목록을 읽지 못해 도구 crm::search/);
     });
+
+    it('이름이 여러 서버에 맞으면 묻지도 실행하지도 않고, 맞는 서버의 정확한 이름을 알린다', async () => {
+        registerToolRuntime({ ...getToolRuntime(), resolveCallServer: async () => ({ ambiguous: ['mcp-crm', 'mcp_crm'] }) });
+        const c = chat({ answer: 'allow' });
+        exec.mockClear();
+        await c.run({ name: 'crm::search' });
+        expect(asked(c)).toEqual([]);
+        expect(exec).not.toHaveBeenCalled();
+        expect(c.messages.at(-1)?.content).toMatch(/^Error: 서버 이름이 여러 서버에 맞아 도구 crm::search .*맞는 서버: mcp-crm, mcp_crm\./);
+    });
 });
 
 describe('기록과 승인의 순서', () => {

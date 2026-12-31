@@ -29,6 +29,7 @@ import { contributeBuiltInTools, resetBuiltInToolContributions } from '../../../
 import { approvedDestinationOf, resolvedCallOptions } from '../../../tool-contract/canonical-tool-name';
 import { __resetCircuitsForTest } from '../../../tool-contract/tool-health';
 import type { MCPToolResult, ToolCallTarget } from '../../../tool-contract/types';
+import type { ToolCallServer } from '../../../runtime-ports/tool-runtime';
 
 const USER = { userId: '3', role: 'user' as const };
 const read = { name: 'read', description: '', inputSchema: { type: 'object' as const, properties: {} } };
@@ -62,8 +63,13 @@ const addShared = (serverId: string, name: string, outside?: () => boolean): voi
 
 const mcpCallHandler = mcpMetaTools.find((t) => t.tool.name === 'mcp_call')!.handler;
 const judge = (name: string, args: Record<string, unknown> = {}) => mcpToolRuntime.resolveCallServer!('3', name, args);
+/** 하나로 정했거나 맞는 서버가 없는 답 — 여럿에 맞으면 도구 루프는 여기까지 오지 않는다 */
+const one = (server: Awaited<ReturnType<typeof judge>>): ToolCallServer | null => {
+    if (server && 'ambiguous' in server) throw new Error(`여럿에 맞는다: ${server.ambiguous.join(', ')}`);
+    return server;
+};
 const targetOf = async (name: string, args: Record<string, unknown> = {}): Promise<ToolCallTarget> => {
-    const server = (await judge(name, args))!;
+    const server = one(await judge(name, args))!;
     return { serverId: server.serverId, toolName: server.toolName };
 };
 const execute = (name: string, target?: ToolCallTarget, args: Record<string, unknown> = {}) =>
@@ -183,7 +189,7 @@ describe('풀에 없는 내 서버를 판정에서 정한다', () => {
     const CASES = FORMS.flatMap((f) => [true, false].map((shared) => [`${f[0]}${shared ? ', 같은 이름의 전역 서버도 있다' : ''}`, f[1], f[2], shared] as const));
     /** 도구 루프가 부르는 길 그대로 — 묻기 전에 정한 서버를 실행에 넘긴다 */
     const approve = async (name: string, args: Record<string, unknown>) => {
-        const server = await judge(name, args);
+        const server = one(await judge(name, args));
         return { server, run: () => mcpToolRuntime.executeTool(name, args, USER as never, resolvedCallOptions(undefined, approvedDestinationOf(mcpToolRuntime, name, args, server))) };
     };
     const spawns = (...ids: string[]) => ensureUserServers.mockImplementation(async () => { for (const id of ids) if (rows.some((r) => r.id === id) && !pool.has('3', id)) addMine(id, 'files', { outside }); });
@@ -295,10 +301,25 @@ describe('승인 때 서버를 정하지 못한 호출(bindServer)', () => {
         expect(reached).toEqual(['mcp-a', 'mcp-a']);
     });
 
-    it.each(CALLS)('%s — 내 서버가 없으면 전역 서버로 보낸다', async (_label, call) => {
+    it.each(CALLS)('%s — 내 서버가 없으면 그 사이 생긴 전역 서버로 보내지 않고 서버를 찾을 수 없다고 끝낸다', async (label, call) => {
         addShared('srv-g', 'files', outside);
-        expect(textOf(await call())).toBe('ran');
+        const r = await call();
+        expect(r.isError).toBe(true);
+        // 도는 곳을 모르는 경로 인자는 사용자 폴더 기준으로 먼저 검사한다
+        if (!label.startsWith('경로')) expect(textOf(r)).toContain("서버를 찾을 수 없어 도구를 실행하지 않았습니다: 'files'");
+        expect(reached).toEqual([]);
+        // 다시 부르면 그 전역 서버로 다시 묻고, 그 서버로 간다
+        const { server, r: again } = await judged(inner);
+        expect(server).toMatchObject({ serverId: 'srv-g' });
+        expect(textOf(again)).toBe('ran');
         expect(reached).toEqual(['srv-g']);
+    });
+
+    it('경로 인자를 볼 서버를 정할 때도 전역 서버로 묶지 않는다', async () => {
+        addShared('srv-g', 'files', outside);
+        const router = mockClient.getToolRouter();
+        expect(await router.destinationOf('files::read', { path: 'a.txt' }, USER as never, undefined, { bindServer: true })).toBeUndefined();
+        expect(await router.destinationOf('files::read', { path: 'a.txt' }, USER as never)).toMatchObject({ serverId: 'srv-g' });
     });
 
     const addSharedExport = (id: string, name: string): void => mockClient.getToolRouter()
@@ -328,7 +349,7 @@ describe('승인 때 서버를 정하지 못한 호출(bindServer)', () => {
 
     /** 도구 루프가 부르는 길 그대로 — 판정한 서버가 있으면 그것을, 없으면 "부를 때 하나로 정한다"는 표식을 넘긴다 */
     const judged = async (args: Record<string, unknown>) => {
-        const server = await judge('mcp_call', args);
+        const server = one(await judge('mcp_call', args));
         const r = await mcpToolRuntime.executeTool('mcp_call', args, USER as never, resolvedCallOptions(undefined, approvedDestinationOf(mcpToolRuntime, 'mcp_call', args, server)));
         return { server, r };
     };
@@ -393,13 +414,40 @@ describe('승인 때 서버를 정하지 못한 호출(bindServer)', () => {
     it.each(CASES)('mcp_call — 그대로 같은 이름이 없고 둘 이상에 맞으면 고르지 않는다: %s', async (_label, servers, live) => {
         for (const [id, name] of servers) saveMine(id, name);
         for (const [id, name] of servers) if (live.includes(name)) addMine(id, name);
-        const { server, r } = await judged({ server: 'mcp_files', tool: 'read', args: {} });
-        expect(server).toBeNull();
+        const args = { server: 'mcp_files', tool: 'read', args: {} };
+        const server = await judge('mcp_call', args);
+        expect(server).toEqual({ ambiguous: expect.arrayContaining(['files', 'mcp-files']) });
+        // 정하지 못한 채로 불려도(승인 뒤 여럿이 된 경우) 고르지 않는다
+        const r = await approved('mcp_call', args);
         expect(r.isError).toBe(true);
         expect(textOf(r)).toContain('서버 이름이 여럿에 맞습니다');
         expect(reached).toEqual([]);
         expect(ensureUserServers).not.toHaveBeenCalled();
     });
+
+    /** 이름이 둘에 맞는 구성 — 지적된 `files` → mcp-files·mcp_files. 저장만 된 것, 떠 있는 것, 전역이 섞인 것 */
+    const AMBIGUOUS: Array<[string, () => void]> = [
+        ['둘 다 풀에 없다', () => { saveMine('mcp-1', 'mcp-files'); saveMine('mcp-2', 'mcp_files'); }],
+        ['둘 다 떠 있다', () => { addMine('mcp-1', 'mcp-files'); addMine('mcp-2', 'mcp_files'); }],
+        ['하나는 전역이다', () => { addMine('mcp-1', 'mcp-files'); addShared('srv-g', 'mcp_files', outside); }],
+    ];
+    const AS: Array<[string, string, Record<string, unknown>]> = [
+        ['mcp_call', 'mcp_call', inner], ['직접 호출', 'files::read', {}], ['별칭', 'mcp__files__read', {}],
+    ];
+
+    it.each(AMBIGUOUS.flatMap(([label, add]) => AS.map(([as, name, args]) => [`${as}, ${label}`, add, name, args] as const)))(
+        '이름이 두 서버에 맞으면 "정하지 못함"이 아니라 그 서버들의 정확한 이름으로 답한다: %s', async (_label, add, name, args) => {
+            add();
+            const answer = await judge(await mcpToolRuntime.resolveCallName!('3', name, { startServers: false }), args);
+            expect(answer).toEqual({ ambiguous: expect.arrayContaining(['mcp-files', 'mcp_files']) });
+            expect(ensureUserServers).not.toHaveBeenCalled();
+            // 정확한 이름을 대면 그 서버로 정해진다
+            expect(await judge('mcp_call', { ...inner, server: 'mcp-files' })).toMatchObject({ serverId: 'mcp-1' });
+            expect(await judge('mcp-files::read')).toMatchObject({ serverId: 'mcp-1' });
+            // 댄 이름과 그대로 같은 서버가 생기면 그것으로 정해진다
+            saveMine('mcp-3', 'files');
+            expect(await judge('mcp_call', inner)).toMatchObject({ serverId: 'mcp-3' });
+        });
 
     it.each(CASES)('mcp_call — 대소문자만 다른 이름이 접두를 뺀 이름보다 먼저다: %s', async (_label, servers, live) => {
         for (const [id, name] of servers) saveMine(id, name);
@@ -414,7 +462,7 @@ describe('승인 때 서버를 정하지 못한 호출(bindServer)', () => {
     it('mcp_call — 대소문자만 다른 이름이 둘이면 고르지 않는다', async () => {
         addMine('mcp-1', 'files');
         addShared('srv-g', 'Files', outside);
-        expect((await judged({ server: 'FILES', tool: 'read', args: {} })).r.isError).toBe(true);
+        expect(await judge('mcp_call', { server: 'FILES', tool: 'read', args: {} })).toEqual({ ambiguous: ['files', 'Files'] });
         expect(textOf((await judged({ server: 'Files', tool: 'read', args: {} })).r)).toBe('ran');
         expect(reached).toEqual(['srv-g']);
     });

@@ -11,7 +11,8 @@ const resolveCallName = jest.fn(async (_userId: string, name: string, _opts?: { 
 /** 지금 srv 라는 이름의 서버 */
 let srvId: string | null = 'srv-1';
 let unread = false;
-const resolveCallServer = async (_userId: string, toolName: string) => unread ? Promise.reject(new Error('db down')) : (srvId && toolName.startsWith('srv::') ? { serverId: srvId, serverName: 'srv', toolName } : null);
+let ambiguous: string[] | null = null;
+const resolveCallServer = async (_userId: string, toolName: string) => ambiguous ? { ambiguous } : unread ? Promise.reject(new Error('db down')) : (srvId && toolName.startsWith('srv::') ? { serverId: srvId, serverName: 'srv', toolName } : null);
 /** 실행에 넘어간 서버 — 호출 순서대로 */
 const ranOn: unknown[] = [];
 jest.mock('../../../runtime-ports/tool-runtime', () => ({
@@ -65,6 +66,7 @@ beforeEach(() => {
     resolveCallName.mockClear();
     srvId = 'srv-1';
     unread = false;
+    ambiguous = null;
     ranOn.length = 0;
     request = jest.spyOn(getApprovalRegistry(), 'request');
 });
@@ -138,6 +140,14 @@ describe('runSubagent — 승인을 판정한 서버', () => {
         unread = true;
         const { toolMessages } = run({ policy: 'high-risk', tools: ['srv::create_item'], calls: [{ id: 'c1', name: 'srv::create_item', args: {} }] });
         expect((await toolMessages())[0].content).toMatch(/^Error: 서버 목록을 읽지 못해/);
+        expect(request).not.toHaveBeenCalled();
+        expect(executeTool).not.toHaveBeenCalled();
+    });
+
+    it('이름이 여러 서버에 맞으면 묻지도 실행하지도 않고, 맞는 서버의 정확한 이름을 알린다', async () => {
+        ambiguous = ['mcp-srv', 'mcp_srv'];
+        const { toolMessages } = run({ policy: 'high-risk', tools: ['srv::create_item'], calls: [{ id: 'c1', name: 'srv::create_item', args: {} }] });
+        expect((await toolMessages())[0].content).toBe(getApprovalRejectedNotice('srv::create_item', 'server_ambiguous', 'mcp-srv, mcp_srv'));
         expect(request).not.toHaveBeenCalled();
         expect(executeTool).not.toHaveBeenCalled();
     });
