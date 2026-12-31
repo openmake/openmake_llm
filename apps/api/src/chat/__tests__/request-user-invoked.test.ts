@@ -40,7 +40,7 @@ jest.mock('../../services/chat-service/thinking-summarizer', () => ({
 import { ChatRequestHandler } from '../request-handler';
 import type { ChatRequestParams } from '../request-handler-types';
 
-async function ask(over: Record<string, unknown>): Promise<{ message: string; userInvokedIds?: readonly string[] }> {
+async function ask(over: Record<string, unknown>): Promise<{ message: string; userInvokedIds?: readonly string[]; startUserServers?: () => Promise<void> }> {
     mockProcessMessage.mockReset().mockResolvedValue('응답');
     await ChatRequestHandler.processChat({
         model: 'm1', userContext: { authenticatedUserId: 'u1', userRole: 'user', userId: 'u1' },
@@ -64,4 +64,10 @@ it('WS 가 먼저 확장해 넘긴 id 를 그대로 싣는다 — 여기서 다�
 
 it('부르지 않은 턴과 맞는 스킬이 없는 턴에는 싣지 않는다', async () => {
     for (const message of ['deep 스킬로 해 줘', '/no-such 해 줘']) expect(await ask({ message })).not.toHaveProperty('userInvokedIds');
+});
+
+it('호출자가 준 서버 띄우기 콜백을 파이프라인에 넘긴다 — 주지 않으면(REST) 싣지 않는다', async () => {
+    const startUserServers = async (): Promise<void> => undefined;
+    expect((await ask({ message: '안녕', startUserServers })).startUserServers).toBe(startUserServers);
+    expect(await ask({ message: '안녕' })).not.toHaveProperty('startUserServers');
 });

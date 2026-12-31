@@ -42,6 +42,7 @@ jest.mock('../data/models/unified-database', () => ({
         deleteAgentTaskSteps: jest.fn().mockResolvedValue(undefined),
     }),
 }));
+const mockEnsureUserTools = jest.fn(async (..._a: unknown[]) => undefined);
 jest.mock('../runtime-ports/tool-runtime', () => ({
     ...jest.requireActual('../runtime-ports/tool-runtime'),
     getToolRuntime: () => ({
@@ -54,7 +55,7 @@ jest.mock('../runtime-ports/tool-runtime', () => ({
         normalizeToolCall: (name: string, args: Record<string, unknown>) => ({ name, args }),
         callUserServerTool: jest.fn().mockResolvedValue(null),
         runWithUserInputContext: (_c: unknown, fn: () => unknown) => fn(),
-        ensureUserToolsForTask: jest.fn().mockResolvedValue(undefined),
+        ensureUserToolsForTask: (...a: unknown[]) => mockEnsureUserTools(...a),
         releaseUserToolsForTask: jest.fn().mockResolvedValue(undefined),
         onUserLogin: jest.fn(), onUserLogout: jest.fn(), onChatStart: jest.fn(), onChatEnd: jest.fn(),
         onServerReady: jest.fn(), shutdown: jest.fn(),
@@ -248,7 +249,9 @@ describe('AgentTaskService 입력 첨부 파일', () => {
                 policy.INTERNAL_ONLY_SENSITIVITY = 'confidential';
                 const secret = { ...MATERIAL, content: buildTaskTurnContext({ evidence: '[대외비] 인수 계획', instructions: '', userLang: 'ko' }) };
                 expect(await run([secret])).toMatchObject({ cfg: { internalOnly: true, browserEnabled: false, network: 'none' }, webSearch: false });
+                expect(mockEnsureUserTools).toHaveBeenLastCalledWith('u1', expect.any(String), { startServers: false });
                 const open = await run([MATERIAL]);
+                expect(mockEnsureUserTools).toHaveBeenLastCalledWith('u1', expect.any(String), { startServers: true });
                 expect([open.cfg?.internalOnly, open.webSearch]).toEqual([undefined, true]);
             } finally { policy.INTERNAL_ONLY_SENSITIVITY = before; }
         });

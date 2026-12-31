@@ -200,11 +200,16 @@ describe('판정한 서버를 실행에 넘긴다', () => {
         expect(lookups).toEqual(['crm::search', 'mail::send', 'mcp_call']);
     });
 
-    it('서버가 정해지지 않은 호출은 묻고, 넘길 서버가 없다', async () => {
+    it('서버가 정해지지 않은 외부 호출은 묻고, 실행할 때 서버 하나로 정하라고 넘긴다 — 내장 도구는 넘길 것이 없다', async () => {
         const c = chat({ answer: 'once' });
         await c.run({ name: 'unknown::search' });
         expect(asked(c)).toEqual(['unknown::search']);
-        expect(serverOfRun(0)).toBeUndefined();
+        expect(serverOfRun(0)).toEqual({ bindServer: true });
+        registerToolRuntime({ ...getToolRuntime(), normalizeToolCall: (name, args) => (name === 'mcp_call' ? { name: `${String(args.server)}::${String(args.tool)}`, args: {} } : { name, args }) });
+        await c.run({ name: 'mcp_call', args: { server: 'unknown', tool: 'search' } });
+        expect(serverOfRun(1)).toEqual({ bindServer: true });
+        await c.run({ name: 'agent_task_cancel', args: { taskId: 't' } });
+        expect(serverOfRun(2)).toBeUndefined();
     });
 });
 
@@ -249,6 +254,21 @@ describe('허용이 풀지 않는 것', () => {
         expect(rows.size).toBe(0);
     });
 
+    it('서버를 알아도 매번 물을 호출(mustAsk — 떠 있지 않은 서버 등)이면 기록이 있어도 선택지 없이 묻고, 승인하면 그 서버로 보낸다', async () => {
+        registerToolRuntime({ ...getToolRuntime(), resolveCallServer: async (u, name, args) => {
+            const found = await resolveCallServer(u, name, args);
+            return found && { ...found, mustAsk: true };
+        } });
+        rows.set('s1|u1|srv-1', 'crm');
+        const c = chat({ answer: 'once' });
+        await c.run({ name: 'crm::search' });
+        expect(c.pendings).toHaveLength(1);
+        expect(c.pendings[0]).toMatchObject({ serverName: 'crm' });
+        expect(c.pendings[0].canAllowServer).toBeUndefined();
+        expect(exec).toHaveBeenCalledTimes(1);
+        expect(exec.mock.calls[0][8]).toMatchObject({ serverId: 'srv-1' });
+    });
+
     it('어느 서버인지 못 찾거나 저장되지 않은 대화면 선택지 없이 묻는다. 게스트는 기록이 있어도 종전대로 거절한다', async () => {
         const unknown = chat({ answer: 'allow' });
         await unknown.run({ name: 'gone::search' });
@@ -284,7 +304,7 @@ describe('허용이 풀지 않는 것', () => {
         expect(asksOnlyForThirdParty('none', 'crm::search', {}, call('crm::search'))).toBe(false);
     });
 
-    it('기록을 읽지 못하면 묻고, 서버 해석이 던져도 묻는다', async () => {
+    it('기록을 읽지 못하면 묻고, 어느 서버인지 읽지 못하면 묻지도 실행하지도 않는다', async () => {
         await chat({ answer: 'allow' }).run({ name: 'crm::search' });
         store.failReads = true;
         const c = chat();
@@ -293,8 +313,21 @@ describe('허용이 풀지 않는 것', () => {
         store.failReads = false;
         registerToolRuntime({ ...getToolRuntime(), resolveCallServer: async () => { throw new Error('router down'); } });
         const d = chat();
+        exec.mockClear();
         await d.run({ name: 'crm::search' });
-        expect(asked(d)).toEqual(['crm::search']);
+        expect(asked(d)).toEqual([]);
+        expect(exec).not.toHaveBeenCalled();
+        expect(d.messages.at(-1)?.content).toMatch(/^Error: 서버 목록을 읽지 못해 도구 crm::search/);
+    });
+
+    it('이름이 여러 서버에 맞으면 묻지도 실행하지도 않고, 맞는 서버의 정확한 이름을 알린다', async () => {
+        registerToolRuntime({ ...getToolRuntime(), resolveCallServer: async () => ({ ambiguous: ['mcp-crm', 'mcp_crm'] }) });
+        const c = chat({ answer: 'allow' });
+        exec.mockClear();
+        await c.run({ name: 'crm::search' });
+        expect(asked(c)).toEqual([]);
+        expect(exec).not.toHaveBeenCalled();
+        expect(c.messages.at(-1)?.content).toMatch(/^Error: 서버 이름이 여러 서버에 맞아 도구 crm::search .*맞는 서버: mcp-crm, mcp_crm\./);
     });
 });
 

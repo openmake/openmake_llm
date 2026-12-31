@@ -144,6 +144,18 @@ describe('TaskRuntime 도구/게이트 (샌드박스 미생성 — 게이트 로
         }
     });
 
+    it('저장됐는지 몰라 묻지 못한 것은 사용자의 거절·무응답이라고 하지 않는다 — ask_human 과 승인 대상 도구 모두', async () => {
+        const rt = new TaskRuntime('t-unsaved', 'u1', { ...cfgNone, approvalPolicy: 'all' });
+        const spy = jest.spyOn(getApprovalRegistry(), 'request').mockResolvedValue({ decision: 'rejected', reason: 'unsaved', waitedMs: 0 });
+        try {
+            for (const [name, args] of [['ask_human', { question: '계속할까요?' }], ['bash', { command: 'ls' }]] as const) {
+                const rejected = jest.fn();
+                expect(await rt.executeTaskTool(name, args, { onApprovalRejected: rejected })).toMatch(/^Error: 승인 요청을 저장하지 못해 사용자에게 묻지 못했고/);
+                expect(rejected).toHaveBeenCalledWith({ toolName: name, reason: 'unsaved' });
+            }
+        } finally { spy.mockRestore(); }
+    });
+
     it('ask_human 만료가 주차(parked)면 결과 대신 AgentTaskParked 를 던진다(F16.7)', async () => {
         const rt = new TaskRuntime('t-ask-park', 'u1', cfgNone);
         const spy = jest.spyOn(approvalGate, 'getApprovalRegistry').mockReturnValue({

@@ -255,7 +255,7 @@ export class AgentTaskService {
             // user MCP 풀 보장 — 도구를 모으기 **전에** await 해야 한다. 채팅 경로만 풀을 채우던
             // 탓에, 프로세스 재시작 후 채팅 없이 바로 실행한 작업은 user MCP 도구가 0개인 채로
             // 돌아 모델이 "MCP 서버 미설치"로 오판하고 포기했다. 멱등이라 재실행 비용은 없다.
-            await getToolRuntime().ensureUserToolsForTask(userId, taskId);
+            await getToolRuntime().ensureUserToolsForTask(userId, taskId, { startServers: !taskEgress.internalOnly });
 
             // 역할 게이팅(채팅 경로와 동일) — 고위험 전역 도구(Python REPL 등)를 역할 미달 user 에게서 제거.
             const allTools = filterRestrictedTools((await mcp.listLLMTools({ userId })) as unknown as ToolDefinition[], userRole);
@@ -574,7 +574,8 @@ export class AgentTaskService {
             await lease.end(); clearProgress(taskId); // 끝난 실행의 쓰지 않은 진행은 버린다(R8)
             // 승인(주차면 질문 승인 유지)·steering·샌드박스(완료·주차는 workspace 보존) 정리 — agent-task/run-cleanup. 소유권을 잃었으면 새 소유자가 쓰고 있어 건너뛴다.
             if (!leaseLost) await cleanupTaskRun({ taskId, userId, taskRuntime, status: curStatus, parked, progress: curProgress, currentTurn: curTurn, interrupted, keepWorkspace: continuedToSuccessor });
-            if (!leaseLost) void getToolRuntime().releaseUserToolsForTask(userId, taskId).catch(() => { /* noop */ }); // 작업이 잡은 사용자 MCP 풀 참조 해제(R6)
+            // 작업이 잡은 사용자 MCP 풀 참조 해제(R6) — 이 프로세스의 장부라 소유권을 잃어도 놓는다. 같은 프로세스가 이 작업을 다시 실행 중이면 그 실행의 것이다.
+            if (!AgentTaskService.running.has(taskId)) void getToolRuntime().releaseUserToolsForTask(userId, taskId).catch(() => { /* noop */ });
         }
     }
 }

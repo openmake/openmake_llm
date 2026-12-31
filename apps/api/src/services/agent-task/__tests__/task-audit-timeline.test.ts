@@ -15,7 +15,7 @@ function sources(): TaskAuditSources {
             { id: 2, from_status: 'running', to_status: 'completed', reason: null, created_at: T(9) },
         ],
         approvals: [{
-            approval_id: 'ap1', user_id: 'u1', tool_name: 'write_file', args_hash: H, risk_class: 'write', status: 'approved',
+            approval_id: 'ap1', user_id: 'u1', tool_name: 'write_file', args_hash: H, risk_class: 'write', status: 'approved', server_id: null, server_name: null,
             created_at: T(2), decided_at: T(3), consumed_at: T(4),
         }],
         steps: [

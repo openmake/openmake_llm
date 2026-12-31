@@ -69,7 +69,9 @@ describe('runToolCallBatch — 요청 신호가 배치의 모든 도구 호출�
         await runToolCallBatch({ ...base(ac.signal), toolCalls: [{ id: 't1', name: 'web_search', args: { query: 'a' } }, { id: 't2', name: 'web_search', args: { query: 'b' } }] as never });
         await runToolCallBatch({ ...base(ac.signal), toolCalls: [{ id: 't3', name: 'x::write', args: {} }] as never });
         expect(executeTool).toHaveBeenCalledTimes(3);
-        for (const call of executeTool.mock.calls) expect(call[3]).toEqual({ nameResolved: true, signal: ac.signal });
+        for (const call of executeTool.mock.calls) expect(call[3].signal).toBe(ac.signal);
+        // 승인을 거친 외부 호출(t3)에는 부를 때 서버 하나로 정하라는 표식이 함께 간다
+        expect(executeTool.mock.calls.map((call) => call[3].bindServer)).toEqual([undefined, undefined, true]);
     });
 
     it('진행 중 중단 뒤에는 같은 배치의 다음 호출을 시작하지 않는다', async () => {

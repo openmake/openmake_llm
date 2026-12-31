@@ -31,8 +31,8 @@ import { CHAT_TOOL_APPROVAL } from '../../config/chat-approval';
 import { INSTALL_TOOL_NAME } from '../../config/install';
 import { addressPlace } from '../../install/address';
 import { bringsExternalContent, hasSideEffects } from '../../config/tool-policy';
-import { callServerOf, canonicalizeToolNames } from '../../tool-contract/canonical-tool-name';
-import { getToolRuntime, type ToolCallServer } from '../../runtime-ports/tool-runtime';
+import { approvedDestinationOf, callServerOf, canonicalizeToolNames, isServerRefusal, type ApprovedDestination } from '../../tool-contract/canonical-tool-name';
+import { getToolRuntime } from '../../runtime-ports/tool-runtime';
 import { noteToolStart, takePriorResult } from './fallback-tool-ledger';
 import type { TaskSandboxApprovalPolicy } from '../../config/task-sandbox';
 import { requiresApproval, stripApprovalGatedTools, type ApprovalRejectReason } from '../task-sandbox/approval-gate';
@@ -184,15 +184,17 @@ async function gateChatToolCall(p: {
     onApproved?: () => void;
     /** 이 대화에서 계속 허용한 서버의 호출일 때 — 기록이 있어 묻지 않았거나(asked false), 이 카드에서 계속 허용을 골랐다(asked true). */
     onServerAllowed?: (server: AllowedServer) => void;
-    /** 이 판정이 본 외부 서버(하나로 정해졌을 때) — 실행이 이 서버로만 가게 호출부가 넘긴다. */
-    onServer?: (server: ToolCallServer) => void;
+    /** 이 외부 호출이 갈 곳(판정한 서버, 또는 실행할 때 하나로 정하라는 표식) — 호출부가 실행에 넘긴다. */
+    onServer?: (to: ApprovedDestination) => void;
 }): Promise<ChatToolDenial | null> {
     const { deps, req, tc, policy, userId } = p;
     const args = tc.args as Record<string, unknown>;
     if (!requiresApproval(policy, tc.name, args, { taintedContext: p.taintedContext })) return null;
     const chatId = req.sessionId || userId;
     const server = await callServerOf(getToolRuntime(), userId, tc.name, args);
-    if (server) p.onServer?.(server);
+    if (isServerRefusal(server)) return { text: getChatApprovalDeniedResult(tc.name, server.reason, p.langCode, undefined, server.text), reason: server.reason };
+    const destination = approvedDestinationOf(getToolRuntime(), tc.name, args, server);
+    if (destination) p.onServer?.(destination);
     const offer = grantOfferFor({ policy, sessionId: req.sessionId, userId, role: deps.currentUserContext?.role, toolName: tc.name, args, server });
     if (offer && await isGranted(offer)) {
         logger.info(`[chat:${chatId}] 이 대화에서 계속 허용한 서버라 묻지 않는다: ${server?.toolName}`);
@@ -318,7 +320,7 @@ export async function runToolCallBatch(params: {
     // 승인 없이 나갔거나 사용자가 승인한 검색만 오염 뒤 근거(judge.resultBasis). 규칙에 걸린 채 나간 검색어는 외부 내용이 결과를 가리키게 할 수 있다.
     const approvedByUser = new Set<ExternalToolCall>();
     const allowedServers = new Map<ExternalToolCall, AllowedServer>();
-    const judgedServers = new Map<ExternalToolCall, ToolCallServer>();
+    const judgedServers = new Map<ExternalToolCall, ApprovedDestination>();
     const runTool = async (tc: ExternalToolCall): Promise<string> => {
         const sources: SearchSourceRef[][] = [];
         const text = await executeExternalTool(deps, tc.name, tc.args as Record<string, unknown>, sources, req.abortSignal, state.answers, allowedServers.get(tc), ctx.agentId, judgedServers.get(tc));

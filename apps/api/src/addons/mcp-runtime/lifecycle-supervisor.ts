@@ -70,8 +70,8 @@ interface SupervisorDeps {
 interface LifecycleSupervisor {
     onUserLogin(userId: string): Promise<void>;
     onUserLogout(userId: string): Promise<void>;
-    onChatStart(userId: string, chatId: string): Promise<void>;
-    ensureUserServers(userId: string, ctx?: string): Promise<void>;
+    onChatStart(userId: string, chatId: string, opts?: { startServers?: boolean }): Promise<void>;
+    ensureUserServers(userId: string, ctx?: string, opts?: { startServers?: boolean }): Promise<void>;
     onChatEnd(userId: string, chatId: string): Promise<void>;
     onTaskEnd(userId: string, taskId: string): Promise<void>;
     sweepIdleUsers(now?: number): Promise<string[]>;
@@ -158,8 +158,9 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
         await this.userPool.closeUser(userId);
     }
 
-    async onChatStart(userId: string, chatId: string): Promise<void> {
+    async onChatStart(userId: string, chatId: string, opts?: { startServers?: boolean }): Promise<void> {
         this.chatOwners.set(chatId, userId);
+        if (opts?.startServers === false) return;
         await this.ensureUserServers(userId, `chat=${chatId}`);
     }
 
@@ -172,12 +173,14 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
      *
      * onChatStart(채팅 시작) 외에 도구 picker 엔드포인트도 호출 — 목록 표시 전 풀 보장.
      */
-    async ensureUserServers(userId: string, ctx = ''): Promise<void> {
+    async ensureUserServers(userId: string, ctx = '', opts?: { startServers?: boolean }): Promise<void> {
         if (ctx.startsWith('task=')) {
             const refs = this.taskRefs.get(userId) ?? new Set<string>();
             refs.add(ctx.slice('task='.length));
             this.taskRefs.set(userId, refs);
         }
+        // 내부 전용 문맥 — 장부(taskRefs)만 적고 서버를 띄우지 않는다
+        if (opts?.startServers === false) return;
         const servers = await this.repo.listUserServers(userId);
         const targets = servers.filter(s => {
             if (s.user_id !== userId || s.auto_spawn !== true || s.enabled !== true) return false;
