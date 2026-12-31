@@ -13,6 +13,8 @@ jest.mock('../provider-gate', () => ({
     runProviderGate: (...a: unknown[]) => gate(...a),
     servedModelLabel: (r: { fullId: string }) => r.fullId,
 }));
+// 모드의 모델은 로컬이다. 두지 않으면 사용자의 바깥 키를 DB 에서 찾아, DB 가 있는 환경에서만 "키 없음"으로 끝난다
+jest.mock('../mode-external-client', () => ({ resolveModeExternalClient: async () => undefined }));
 jest.mock('../memory-policy', () => ({ resolveMemoryLearning: async () => false }));
 jest.mock('../user-context-blocks', () => ({ buildUserContextBlocks: async () => ({ memoryBlock: '', customInstructionsBlock: '' }) }));
 jest.mock('../artifact-guide-block', () => ({ buildArtifactGuideBlock: async () => '' }));
@@ -24,6 +26,7 @@ jest.mock('../turn-integrations', () => ({
 const logAudit = jest.fn(async () => undefined);
 jest.mock('../../AuditService', () => ({ getAuditService: () => ({ logAudit: (...a: unknown[]) => logAudit(...(a as [])) }) }));
 
+import { __setChatModesForTest } from '../chat-modes';
 import { runMessagePipeline } from '../message-pipeline';
 import { ORCHESTRATOR } from '../../../config/capabilities';
 import { EGRESS_POLICY } from '../../../config/egress-policy';
@@ -106,5 +109,41 @@ describe('runMessagePipeline — 반출 관문', () => {
         const out = await runMessagePipeline(fakeService({}), { message: '[대외비] 그림', imageMode: true, userId: 'u1', userRole: 'user' } as never, (t) => { tokens.push(t); });
         expect(out).toBe(getEgressModeBlockedNotice('ko'));
         expect(tokens.join('')).toBe(out);
+    });
+
+    describe('사용자 서버 띄우기', () => {
+        const turn = (message: string, startUserServers: () => Promise<void>, over: Record<string, unknown> = {}) => {
+            const svc = fakeService({}) as { streamFromExternalProvider: (...a: unknown[]) => Promise<string> };
+            const stream = jest.spyOn(svc, 'streamFromExternalProvider');
+            return { stream, done: runMessagePipeline(svc as never, { message, userId: 'u1', userRole: 'user', startUserServers, ...over } as never, () => undefined) };
+        };
+
+        it('내부 전용 턴이면 띄우지 않는다', async () => {
+            const start = jest.fn(async () => undefined);
+            await turn('[대외비] 요약', start).done;
+            await turn('요약해줘', start, { fileContext: 'CONFIDENTIAL — internal use only' }).done;
+            expect(start).not.toHaveBeenCalled();
+        });
+
+        it('아니면 띄우고, 끝난 뒤에 도구 목록을 만드는 단계로 간다', async () => {
+            let finish!: () => void;
+            const start = jest.fn(() => new Promise<void>((r) => { finish = r; }));
+            const { stream, done } = turn('서울 날씨', start);
+            await new Promise((r) => setTimeout(r, 50));
+            expect(start).toHaveBeenCalledTimes(1);
+            expect(stream).not.toHaveBeenCalled();
+            finish();
+            await done;
+            expect(stream).toHaveBeenCalledTimes(1);
+        });
+
+        it('채팅 모드도 서버가 뜬 뒤에 돈다', async () => {
+            const order: string[] = [];
+            __setChatModesForTest([{ id: 'm', label: 'm', availableOverRest: false, inputPolicy: { pdfVision: true, urlPreanalysis: true, reuseAttachContext: true }, run: async () => { order.push('mode'); return '답'; } }]);
+            try {
+                await turn('서울 날씨', async () => { await new Promise((r) => setTimeout(r, 30)); order.push('started'); }, { modes: { m: true } }).done;
+            } finally { __setChatModesForTest(null); }
+            expect(order).toEqual(['started', 'mode']);
+        });
     });
 });

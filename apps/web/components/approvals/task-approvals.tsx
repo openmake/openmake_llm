@@ -52,6 +52,8 @@ interface PendingItem {
   sensitive?: boolean;
   /** 실행 전 미리보기(unified diff, 138) — 파일 쓰기 도구만 */
   preview?: string;
+  /** 대상 서버 이름(259) — 있으면 도구 이름 옆에 보인다 */
+  serverName?: string;
   /** 소유자·현재 담당자(138) — 담당자가 있으면 이관된 항목 */
   userId?: string;
   assigneeUserId?: string;
@@ -198,6 +200,7 @@ export function TaskApprovals({ onRefreshAction, targetId }: { onRefreshAction?:
                   <Wrench className="h-3.5 w-3.5" />
                 )}
                 {a.toolName}
+                {a.serverName ? <span className="font-sans text-muted"> · {a.serverName}</span> : null}
               </span>
               {!isQuestion && a.riskClass && (
                 <Badge tone={a.riskClass === "exec" || a.riskClass === "destructive" || a.sensitive ? "warn" : "neutral"}>

@@ -3,8 +3,8 @@
  * @module services/agent-task/task-steps
  */
 import { getUnifiedDatabase } from '../../data/models/unified-database';
-import type { ToolCallServer, ToolRuntime } from '../../runtime-ports/tool-runtime';
-import { resolvedCallOptions } from '../../tool-contract/canonical-tool-name';
+import type { ToolRuntime } from '../../runtime-ports/tool-runtime';
+import { resolvedCallOptions, type ApprovedDestination } from '../../tool-contract/canonical-tool-name';
 import type { MCPToolResult, ToolPolicyDenial, UserContext } from '../../tool-contract/types';
 import type { ExtractedArtifact } from '../../llm/artifact-parser';
 import type { ArtifactKind } from '../../data/repositories/artifact-repository';
@@ -122,11 +122,11 @@ export async function runTool(
      */
     onDenial?: (denial: ToolPolicyDenial) => void,
     /** 승인을 묻기 전에 정한 이 호출의 서버(callServerOf) — 기다리는 동안 다른 서버로 바뀌었으면 부르지 않는다. */
-    server?: ToolCallServer | null,
+    to?: ApprovedDestination | null,
 ): Promise<string> {
     try {
         // 이름은 도구 루프가 먼저 풀었다(canonicalizeToolNames) — 승인을 판정한 이름과 서버로만 부른다
-        const r = await mcp.executeTool(name, args, userCtx, resolvedCallOptions(signal, server));
+        const r = await mcp.executeTool(name, args, userCtx, resolvedCallOptions(signal, to));
         if (r.answer) onAnswer?.(r.answer);
         if (r.sources?.length) onSources?.(r.sources);
         // 문자열/JSON 양쪽 모두 캡 적용 — 대형 결과가 통째로 대화에 들어가면

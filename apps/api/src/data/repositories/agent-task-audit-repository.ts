@@ -37,6 +37,7 @@ export const TASK_AUDIT_MAX_ROWS_PER_SOURCE = 2000;
 export interface TaskAuditEventRow { id: string | number; from_status: string | null; to_status: string; reason: string | null; created_at: Date }
 export interface TaskAuditApprovalRow {
     approval_id: string; user_id: string; tool_name: string; args_hash: string; risk_class: string | null; status: string;
+    server_id: string | null; server_name: string | null;
     created_at: Date; decided_at: Date | null; consumed_at: Date | null;
 }
 export interface TaskAuditStepRow {
@@ -62,7 +63,7 @@ export class AgentTaskAuditRepository extends BaseRepository {
                 `SELECT id, from_status, to_status, reason, created_at FROM agent_task_events
                   WHERE task_id = $1 ORDER BY id ASC LIMIT $2`, [taskId, limit]),
             this.query<TaskAuditApprovalRow & Record<string, unknown>>(
-                `SELECT approval_id, user_id, tool_name, args_hash, risk_class, status, created_at, decided_at, consumed_at
+                `SELECT approval_id, user_id, tool_name, args_hash, risk_class, status, server_id, server_name, created_at, decided_at, consumed_at
                    FROM agent_task_approvals WHERE task_id = $1 ORDER BY created_at ASC LIMIT $2`, [taskId, limit]),
             // 인자는 해시로만 내보낸다(아래 map) — 승인(args_hash)·도구 호출 감사(details.argsHash)와 같은 hashToolArgs 라
             // 세 출처의 같은 호출을 해시로 맞춰 볼 수 있다. 실패 여부는 결과 본문 머리('Error')만 본다.

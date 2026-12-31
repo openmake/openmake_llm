@@ -34,6 +34,7 @@ jest.mock('../utils/event-bus', () => ({ emitAgentTaskProgress: jest.fn() }));
 jest.mock('../services/PushService', () => ({ getPushService: () => ({ sendPush: jest.fn().mockResolvedValue(undefined) }) }));
 
 const updateAgentTask = jest.fn().mockResolvedValue(undefined);
+const releaseUserToolsForTask = jest.fn(async (..._a: unknown[]): Promise<void> => undefined);
 jest.mock('../data/models/unified-database', () => ({
     getUnifiedDatabase: () => ({
         getAgentTask: jest.fn().mockResolvedValue({ id: 't1', status: 'pending' }),
@@ -55,7 +56,7 @@ jest.mock('../runtime-ports/tool-runtime', () => ({
         callUserServerTool: jest.fn().mockResolvedValue(null),
         runWithUserInputContext: (_c: unknown, fn: () => unknown) => fn(),
         ensureUserToolsForTask: jest.fn().mockResolvedValue(undefined),
-        releaseUserToolsForTask: jest.fn().mockResolvedValue(undefined),
+        releaseUserToolsForTask: (...a: unknown[]) => releaseUserToolsForTask(...a),
         onUserLogin: jest.fn(), onUserLogout: jest.fn(), onChatStart: jest.fn(), onChatEnd: jest.fn(),
         onServerReady: jest.fn(), shutdown: jest.fn(),
     }),
@@ -131,5 +132,31 @@ describe('Agent Task — 실행 소유권', () => {
         expect(after).not.toContain('completed');
         expect(closeTask).not.toHaveBeenCalled();
         expect(leaseEnd).toHaveBeenCalledTimes(1);
+        // 사용자 MCP 풀의 작업 참조는 이 프로세스의 장부라 놓는다 — 남으면 그 사용자의 서버가 유휴 회수에서 계속 빠진다
+        expect(releaseUserToolsForTask.mock.calls).toEqual([['u1', 't1']]);
+    });
+
+    it('소유권을 잃은 실행을 정리하는 사이 같은 프로세스가 그 작업을 다시 실행하면 새 실행의 풀 참조를 놓지 않는다', async () => {
+        let again: Promise<void> | undefined;
+        let finish!: () => void;
+        const held = new Promise<void>((r) => { finish = r; });
+        const answer = await mockChat([]);
+        mockChat.mockImplementationOnce(async () => {
+            loseLease!();
+            return answer;
+        });
+        leaseEnd.mockImplementationOnce(async () => {
+            // 새 실행이 모델을 부르는 데까지 간 뒤에 앞 실행의 정리를 이어 간다
+            await new Promise<void>((reached) => {
+                mockChat.mockImplementationOnce(async () => { reached(); await held; return answer; });
+                again = new AgentTaskService().execute({ taskId: 't1', userId: 'u1', goal: '작업', maxTurns: 1 } as never);
+            });
+            return undefined;
+        });
+        await new AgentTaskService().execute({ taskId: 't1', userId: 'u1', goal: '작업', maxTurns: 5 } as never);
+        expect(releaseUserToolsForTask).not.toHaveBeenCalled();
+        finish();
+        await again;
+        expect(releaseUserToolsForTask).toHaveBeenCalledTimes(1);
     });
 });

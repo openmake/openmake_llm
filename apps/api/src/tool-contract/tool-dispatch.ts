@@ -39,6 +39,8 @@ export interface ToolCallOptions {
     nameResolved?: boolean;
     /** 승인 판정·경로 인자 확인이 본 대상 — 위임자는 실제로 부를 서버가 이 서버일 때만 부른다. */
     target?: ToolCallTarget;
+    /** 승인을 거쳤지만 그때 서버를 정하지 못한 호출 — 위임자가 부를 때 서버 하나를 정하고 거기에만 보낸다. target 이 있으면 쓰지 않는다. */
+    bindServer?: boolean;
 }
 
 /**
