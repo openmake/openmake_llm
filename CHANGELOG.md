@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.238.2](https://github.com/openmake/openmake_llm/compare/v1.238.1...v1.238.2) (2026-12-31)
+
+
+### 🐛 버그 수정
+
+* **skills:** 내보내기와 게시가 스킬의 실제 판과 도구 사용 규칙을 쓴다 ([aafccff](https://github.com/openmake/openmake_llm/commit/aafccff92c034efb724a73d24a5ba7e703db9d99))
+* **skills:** 내보내기와 게시가 스킬의 실제 판과 도구 사용 규칙을 쓴다 ([011f7a6](https://github.com/openmake/openmake_llm/commit/011f7a6cacc3a8a3146e130318e69036ccb4b7e1))
+
 ## [1.238.1](https://github.com/openmake/openmake_llm/compare/v1.238.0...v1.238.1) (2026-12-31)
 
 
