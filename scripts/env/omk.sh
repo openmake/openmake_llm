@@ -1499,15 +1499,18 @@ LITELLM_START
 litellm_start_port() { # $1=litellm dir → 이미 준비된 게이트웨이의 포트(없으면 빈 글)
     sed -nE 's/.*--port ([0-9]+)$/\1/p' "$1/start_litellm.sh" 2>/dev/null | tail -1 || true
 }
+# 이미 있는 시작 스크립트를 지금 판으로 바꾼다(포트는 그대로). config 보다 먼저 부른다 — 빈 값을 막지 않는 옛 스크립트에 새 항목이 들어가지 않게.
+litellm_refresh_start() { # $1=env $2=llm dir → 못 바꾸면 1 — 그때는 config 도 바꾸지 않는다
+    local d port; d="$(litellm_dir "$1")"
+    [[ -f "$d/start_litellm.sh" ]] || return 0
+    port="$(litellm_start_port "$d")"; [[ -n "$port" ]] || port="$(dotenv_get "$2/.env" OMK_LITELLM_PORT)"
+    [[ -n "$port" ]] && litellm_write_start "$1" "$port"
+}
 # 손으로 고친 litellm.env 를 config 사본에 반영한다('env start') — 넣는 항목이 값의 유무에 달렸다. 실패하면 기존 사본을 그대로 쓴다.
 litellm_rerender() { # $1=env $2=llm dir
-    local d src port; d="$(litellm_dir "$1")"; src="$2/scripts/vllm/litellm.config.yaml"
+    local d src; d="$(litellm_dir "$1")"; src="$2/scripts/vllm/litellm.config.yaml"
     [[ -x "$d/start_litellm.sh" && -f "$d/litellm.env" && -f "$src" ]] || return 0
-    # 시작 스크립트가 먼저다 — 빈 값을 막지 않는 옛 스크립트에 새 항목이 들어가지 않게. 못 쓰면 config 도 그대로 둔다.
-    port="$(litellm_start_port "$d")"; [[ -n "$port" ]] || port="$(dotenv_get "$2/.env" OMK_LITELLM_PORT)"
-    if [[ -z "$port" ]] || ! litellm_write_start "$1" "$port"; then
-        log_warn "게이트웨이 시작 스크립트를 다시 만들지 못했습니다 — config 도 기존 것을 그대로 씁니다 (포트: ${port:-모름})"; return 0
-    fi
+    litellm_refresh_start "$1" "$2" || { log_warn "게이트웨이 시작 스크립트를 다시 만들지 못했습니다 — config 도 기존 것을 그대로 씁니다 (디스크 공간과 앱 .env 의 OMK_LITELLM_PORT 확인)"; return 0; }
     # 앱은 이미 떠 있다 — 라이브러리가 없어도(die) 여기서 끝내지 않고 게이트웨이를 기존 config 로 띄운다
     ( dgx_lib_require "$2"; litellm_render_config "$src" "$d/litellm.env" "$d/litellm.config.yaml" "$(litellm_standby_mismatch "$src" "$d/litellm.env")" ) || log_warn "LiteLLM config 를 다시 만들지 못했습니다 — 기존 것을 그대로 씁니다"
 }
@@ -1595,6 +1598,7 @@ litellm_ensure() { # $1=llm dir $2=env [$3=QWEN base $4=BGE base $5=vLLM key $6=
     if [[ -n "${6:-}" && -n "${8:-}" ]]; then
         dotenv_set "$lenv" OMK_UPSTREAM_API_BASE "$6"; dotenv_set "$lenv" OMK_UPSTREAM_API_KEY "${7:-none}"; dotenv_set "$lenv" OMK_UPSTREAM_MODEL "$8"
     fi
+    litellm_refresh_start "$env" "$ldir" || die "게이트웨이 시작 스크립트를 다시 만들지 못했습니다 — 디스크 공간과 $envf 의 OMK_LITELLM_PORT 를 확인하고 다시 실행하세요 (기존 config·게이트웨이는 그대로)"
     skip="$(litellm_standby_mismatch "$ldir/scripts/vllm/litellm.config.yaml" "$lenv")"
     litellm_render_config "$ldir/scripts/vllm/litellm.config.yaml" "$lenv" "$d/litellm.config.yaml" "$skip" \
         || die "LiteLLM config 를 만들지 못했습니다 — $lenv 의 OMK_DGX_MODEL·OMK_UPSTREAM_MODEL 을 고친 뒤 다시 실행하세요 (기존 config·게이트웨이는 그대로)"

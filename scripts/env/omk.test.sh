@@ -466,6 +466,14 @@ old_start ''; litellm_rerender rt "$RT" >/dev/null 2>&1; eq "음성: 옛 스크�
 # 시작 스크립트를 다시 쓰지 못하면 config 도 바꾸지 않는다 — 새 항목이 옛 스크립트로 뜨지 않게
 printf '%s\n' "$SP1" >> "$RL/litellm.env"; old_start ''; S1="$(cat "$RL/start_litellm.sh" "$RL/litellm.config.yaml" | cksum)"; mkdir -p "$TMP/noport/scripts/vllm"; cp "$RC" "$TMP/noport/scripts/vllm/"
 eq "음성: 포트를 모르면 경고하고 스크립트와 config 를 그대로 둔다" "$(litellm_rerender rt "$TMP/noport" 2>&1 | grep -c '시작 스크립트를 다시 만들지 못했습니다')|$(cat "$RL/start_litellm.sh" "$RL/litellm.config.yaml" | cksum)" "1|$S1"
+# 설치·update 도 시작 스크립트가 먼저다 — 디스크가 차는 등으로 쓰지 못하면 멈추고 config 를 바꾸지 않는다
+mkdir "$RL/start_litellm.sh.new"
+for how in 'litellm_rerender rt "$RT"' 'litellm_ensure "$RT" rt'; do
+    ( litellm_pm2_start() { return 0; }; curl() { printf 200; }; eval "$how" ) >/dev/null 2>&1; rc=$?
+    eq "음성: 시작 스크립트를 쓰지 못하면 config 도 그대로 (${how%% *})" "$rc|$(cat "$RL/start_litellm.sh" "$RL/litellm.config.yaml" | cksum)" "$([[ "$how" == litellm_ensure* ]] && echo 2 || echo 0)|$S1"
+done
+rmdir "$RL/start_litellm.sh.new"; ( litellm_pm2_start() { return 0; }; curl() { printf 200; }; litellm_ensure "$RT" rt ) >/dev/null 2>&1
+eq "음성: update 가 옛 시작 스크립트와 config 를 함께 바꾼다" "$(speech_seen)|$(grep -c 'model_name: qwen3-asr-0\.6b' "$RL/litellm.config.yaml")" "http://127.0.0.1:18792/v1,unset,http://127.0.0.1:9/v1,unset|1"
 cp "$TMP/rl.env" "$RL/litellm.env"; litellm_rerender rt "$RT" >/dev/null 2>&1
 # 앱 .env 의 LLM_GATEWAY_PROVIDERS — 키가 없으면 config wildcard 로 채우고, 적힌 값(빈값 포함)은 그대로.
 eq "litellm gateway providers: config wildcard 목록" "$(litellm_gateway_providers "$RC")" "openrouter,ollama-cloud,nvidia,hasa,bai,orcarouter,gemini"
