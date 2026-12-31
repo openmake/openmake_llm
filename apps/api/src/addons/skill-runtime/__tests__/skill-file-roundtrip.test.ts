@@ -1,0 +1,92 @@
+/**
+ * 내보낸 스킬 파일과 게시 묶음을 이 서버의 설치가 다시 읽는다 — 저장된 머리말이 왕복에서 남는지 본다.
+ */
+jest.mock('../skill-manager', () => ({ getSkillManager: jest.fn() }));
+
+import { exportSkill } from '../routes/skills-export';
+import { getSkillManager } from '../skill-manager';
+import { parseManifestTriggers } from '../../../agents/manifest-triggers';
+import type { ExportSkill } from '../../../runtime-ports/component-stores';
+import { frontmatter } from '../../../runtime-ports/skill-file';
+import { buildPluginBundle } from '../../../services/marketplace/plugin-bundle-builder';
+import { prepareSkillContent } from '../../../install/skill-content';
+
+const BODY = '# 절차\n\n입력을 읽고 표로 정리한 뒤 결과를 알린다.';
+const row = (over: Partial<ExportSkill> = {}): ExportSkill =>
+    ({ id: 's1', name: '표 정리', description: '표를 정리한다', content: BODY, category: 'data', manifest_meta: null, ...over });
+
+/** GET /:skillId/export 가 내려주는 글 — viewer 는 받는 사람(소유자는 3) */
+async function exported(s: ExportSkill, viewer = { id: '3', role: 'user' }): Promise<string> {
+    (getSkillManager as jest.Mock).mockReturnValue({ getSkillById: async () => ({
+        id: s.id, name: s.name, description: s.description ?? '', content: s.content, category: s.category ?? 'general',
+        createdBy: '3', isPublic: true, manifestMeta: s.manifest_meta ?? undefined,
+    }) });
+    let sent = '';
+    const res = { setHeader: () => res, send: (b: string) => { sent = b; return res; } };
+    await exportSkill({ params: { skillId: s.id }, user: viewer } as never, res as never);
+    return sent;
+}
+function published(s: ExportSkill): string {
+    const { files } = buildPluginBundle({ pluginName: 'pack', skills: [s], assets: [], agents: [], mcpServers: [] });
+    return String(files.find((f) => f.path.endsWith('/SKILL.md'))!.content);
+}
+/** 설치가 읽어 저장할 것 */
+async function installed(file: string) {
+    const warnings: string[] = [];
+    const { validation, adapted } = await prepareSkillContent(file, 'SKILL.md', 'pack', warnings, '3');
+    return { manifest: validation.manifest, front: validation.raw_frontmatter, body: validation.prompt_md, content: adapted.content, modelInvocation: adapted.modelInvocation, warnings };
+}
+const WAYS: Array<[string, (s: ExportSkill) => Promise<string>]> = [['내보내기', exported], ['게시 묶음', async (s) => published(s)]];
+
+describe.each(WAYS)('%s → 설치', (_way, write) => {
+    it('이름·설명·분류·본문이 그대로 돌아온다', async () => {
+        const back = await installed(await write(row()));
+        expect(back.manifest).toMatchObject({ name: '표 정리', description: '표를 정리한다', category: 'data' });
+        expect(back).toMatchObject({ body: BODY, modelInvocation: 'enabled', warnings: [] });
+        expect(back.front).not.toHaveProperty('disable-model-invocation');
+    });
+
+    it('사용자만 부르는 스킬은 왕복 뒤에도 사용자만 부른다 — 새 자리와 옛 자리', async () => {
+        for (const manifest_meta of [{ modelInvocation: 'disabled' }, { compat: { upstreamFrontmatter: { 'disable-model-invocation': 'true' } } }]) {
+            expect((await installed(await write(row({ manifest_meta })))).modelInvocation).toBe('disabled');
+        }
+    });
+
+    it('저장된 호환 필드·태그·적용 상황이 남고, 훅과 모르는 필드는 옮기지 않는다', async () => {
+        const upstreamFrontmatter = { 'allowed-tools': 'Read, Bash(git:*)', 'argument-hint': '[파일]', license: 'MIT', hooks: { PreToolUse: [] }, 'x-internal': 'v' };
+        const { front } = await installed(await write(row({ manifest_meta: { tags: ['표', 7], triggers: ['정리', ' 표 '], compat: { upstreamFrontmatter } } })));
+        expect(front).toEqual({
+            name: '표 정리', description: '표를 정리한다', category: 'data', version: '1.0.0',
+            'allowed-tools': 'Read, Bash(git:*)', 'argument-hint': '[파일]', license: 'MIT', tags: ['표'], triggers: ['정리', '표'],
+        });
+        expect(parseManifestTriggers(frontmatter(front))).toEqual(['정리', '표']);
+    });
+
+    it('설치 때 붙인 안내는 빼고 내보내, 다시 설치해도 하나만 붙는다', async () => {
+        const upstream = `---\nname: a\ndescription: 설명\nallowed-tools: Read\n---\n${BODY}`;
+        const first = await prepareSkillContent(upstream, 'SKILL.md', 'pack', [], '3');
+        expect(first.adapted.compat?.note).toBeTruthy();
+        const back = await installed(await write(row({ content: first.adapted.content, manifest_meta: { compat: first.adapted.compat } })));
+        expect(back).toMatchObject({ body: BODY, content: first.adapted.content });
+    });
+
+    it('빈 설명·긴 이름과 분류·본문에 남은 머리말도 읽을 수 있는 파일이 된다', async () => {
+        const back = await installed(await write(row({ name: 'ㄱ'.repeat(200), description: ' ', category: 'c'.repeat(100), content: `---\nname: old\n---\n${BODY}` })));
+        expect(back.manifest.name).toBe('ㄱ'.repeat(128));
+        expect(back.manifest).toMatchObject({ description: 'ㄱ'.repeat(200), category: 'c'.repeat(64) });
+        expect(back.body).toBe(BODY);
+    });
+
+    it('가로줄로 시작하는 본문은 깎지 않는다', async () => {
+        const content = `---\n첫 단락이다.\n---\n${BODY}`;
+        expect((await installed(await write(row({ content })))).body).toBe(content);
+    });
+});
+
+it('남의 공개 스킬을 받으면 어디서 왔는지는 빠지고, 사용자만 부른다는 표시는 남는다', async () => {
+    const s = row({ manifest_meta: { tags: ['표'], compat: { upstreamFrontmatter: { author: '만든이', homepage: 'https://example.com', 'disable-model-invocation': true } } } });
+    const { front, modelInvocation } = await installed(await exported(s, { id: '7', role: 'user' }));
+    expect(modelInvocation).toBe('disabled');
+    expect(Object.keys(front).sort()).toEqual(['category', 'description', 'disable-model-invocation', 'name', 'version']);
+    expect((await installed(await exported(s))).front).toMatchObject({ author: '만든이', homepage: 'https://example.com', tags: ['표'] });
+});
