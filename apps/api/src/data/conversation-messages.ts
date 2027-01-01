@@ -95,6 +95,15 @@ export async function getMessages(sessionId: string, limit: number = CONVERSATIO
     return (result.rows as MessageRow[]).map(r => rowToMessage(r));
 }
 
+/** 이 세션의 글에 적어 둔 열쇠(client_message_id)를 지운다. 있었으면 참 — 한꺼번에 불러도 한 번만 참이다 */
+export async function takeMessageKey(sessionId: string, role: 'user' | 'assistant', clientMessageId: string): Promise<boolean> {
+    const { rowCount } = await getPool().query(
+        'UPDATE conversation_messages SET client_message_id = NULL WHERE session_id = $1 AND client_message_id = $2 AND role = $3',
+        [sessionId, clientMessageId, role],
+    );
+    return (rowCount ?? 0) > 0;
+}
+
 /**
  * 세션에 메시지 추가
  */
@@ -118,6 +127,14 @@ export async function addMessage(
     // deadlock/serialization(40001/40P01) 시 트랜잭션이 이미 abort 되어 재시도가 25P02
     // ("current transaction is aborted")로 오보고된다. 새 BEGIN 부터 다시 시도해야 한다.
     const result = await withRetry(() => withTransaction(pool, async (client) => {
+        if (options?.replacesMessageKey && options.clientMessageId) {
+            // 같은 열쇠의 답이 한꺼번에 오면 세션 행에서 줄을 선다. 줄을 서지 않으면 뒤의 것은 앞의 것을 보지 못한 채 INSERT 가 무시된다
+            await client.query('SELECT 1 FROM conversation_sessions WHERE id = $1 FOR NO KEY UPDATE', [sessionId]);
+            await client.query(
+                'UPDATE conversation_messages SET client_message_id = NULL WHERE session_id = $1 AND client_message_id = $2 AND role = $3',
+                [sessionId, options.clientMessageId, role],
+            );
+        }
         const insertResult = await client.query(`
             INSERT INTO conversation_messages (session_id, role, content, model, thinking, tokens, response_time_ms, created_at, agent_id, client_message_id, sources, search_count, interrupted)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13)

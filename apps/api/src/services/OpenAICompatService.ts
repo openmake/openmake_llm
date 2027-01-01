@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto';
 import { listAvailableModels } from '../chat/profile-resolver';
 import { createLogger } from '../utils/logger';
+import { answeredCallsKey, toolQuestionKey, type ChatHistoryEntry, type ToolConversation } from '../chat/tool-conversation';
 
 const logger = createLogger('OpenAICompatService');
 
@@ -165,6 +166,64 @@ export class OpenAICompatService {
         return { text: texts.join('\n').trim(), images };
     }
 
+    /** 도구를 스스로 실행하는 클라이언트의 요청인가 — 도구 정의가 있거나 대화에 도구 호출·결과가 들어 있다 */
+    static isToolConversation(request: Pick<OpenAIChatCompletionRequest, 'messages' | 'tools'>): boolean {
+        return (request.tools?.length ?? 0) > 0
+            || request.messages.some((m) => m.role === 'tool' || (m.role === 'assistant' && (m.tool_calls?.length ?? 0) > 0));
+    }
+
+    /** 모델에 넘길 생성 설정의 형식 오류. 없으면 null — 출력 상한은 사용량 예약의 기준이라 수가 아닌 값을 받지 않는다 */
+    static generationOptionsError(request: OpenAIChatCompletionRequest): string | null {
+        const { max_tokens: max, temperature, top_p: topP, stop } = request as unknown as Record<string, unknown>;
+        if (max != null && !(Number.isSafeInteger(max) && (max as number) > 0)) return 'max_tokens must be a positive integer';
+        if (temperature != null && !Number.isFinite(temperature)) return 'temperature must be a number';
+        if (topP != null && !Number.isFinite(topP)) return 'top_p must be a number';
+        if (stop != null && typeof stop !== 'string' && !(Array.isArray(stop) && stop.every((s) => typeof s === 'string'))) return 'stop must be a string or an array of strings';
+        return null;
+    }
+
+    /**
+     * 도구 대화 → 내부 형식. 마지막 사용자 글만 `message` 로 꺼내고(슬래시 명령·이미지 검사가 그 글에 적용된다)
+     * 나머지는 그 뒤의 도구 차례까지 차례·id·인자 그대로 `history` 에 둔다.
+     */
+    static convertToolConversation(request: OpenAIChatCompletionRequest): {
+        message: string; images: string[]; history: ChatHistoryEntry[]; toolConversation: ToolConversation;
+    } {
+        const { messages } = request;
+        const userAt = messages.map((m) => m.role).lastIndexOf('user');
+        const user = this.normalizeContent(userAt >= 0 ? messages[userAt].content : null);
+        const questionKey = userAt < 0 ? null : toolQuestionKey(
+            messages.slice(0, userAt).filter((m) => m.role === 'user').map((m) => this.normalizeContent(m.content).text),
+            messages[userAt].content,
+        );
+        const options: NonNullable<ToolConversation['options']> = {
+            ...(request.temperature != null && { temperature: request.temperature }),
+            ...(request.max_tokens != null && { num_predict: request.max_tokens }),
+            ...(request.top_p != null && { top_p: request.top_p }),
+            ...(request.stop != null && { stop: request.stop }),
+        };
+        return {
+            message: user.text,
+            images: user.images,
+            history: messages.filter((_, i) => i !== userAt).map((m) => {
+                const { text, images } = this.normalizeContent(m.content);
+                return {
+                    role: m.role,
+                    content: text,
+                    ...(images.length > 0 && { images }),
+                    ...(m.tool_calls?.length && { tool_calls: m.tool_calls }),
+                    ...(m.tool_call_id && { tool_call_id: m.tool_call_id }),
+                };
+            }),
+            toolConversation: {
+                userAt: userAt >= 0 ? userAt : null,
+                questionKey,
+                answeredCallsKey: questionKey === null ? null : answeredCallsKey(questionKey, messages.slice(userAt + 1)),
+                ...(Object.keys(options).length > 0 && { options }),
+            },
+        };
+    }
+
     static convertMessages(messages: OpenAIMessage[]): { message: string; history: Array<{ role: string; content: string; images?: string[] }>; images: string[] } {
         if (messages.length === 0) {
             return { message: '', history: [], images: [] };
@@ -203,7 +262,7 @@ export class OpenAICompatService {
         id: string;
         model: string;
         content: string;
-        finishReason: 'stop' | 'tool_calls';
+        finishReason: 'stop' | 'tool_calls' | 'length';
         promptTokens: number;
         completionTokens: number;
         toolCalls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>;

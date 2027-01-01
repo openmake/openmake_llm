@@ -1,5 +1,5 @@
 /**
- * /api/v1/chat/completions — 모델이 조용한 동안의 스트림. raw 와 보통 경로에서 같은 것을 본다.
+ * /api/v1/chat/completions — 모델이 조용한 동안의 스트림. raw·보통 경로·보통 경로의 도구 대화에서 같은 것을 본다.
  * 실제 소켓에 가짜 시계(setTimeout·clearTimeout 만)를 쓴다.
  */
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -36,6 +36,9 @@ import { SSE_KEEP_ALIVE } from '../../config/timeouts';
 
 const COMMENT = ': keep-alive\n\n';
 const CALL = { id: 'call_1', type: 'function', function: { name: 'write', arguments: '{"path":"a.txt"}' } };
+const QUESTION = [{ role: 'user', content: '파일을 써 줘' }];
+/** 도구 결과로 끝나는 대화 */
+const TOOL_CONVERSATION = [...QUESTION, { role: 'assistant', content: null, tool_calls: [{ ...CALL, id: 'call_0' }] }, { role: 'tool', tool_call_id: 'call_0', content: '썼다' }];
 type Model = { say: (token: string) => void; answer: () => void; fail: () => void; signal: AbortSignal };
 
 /** 아직 걸려 있는 주석 줄 타이머 — 같은 프로세스의 다른 모듈이 건 타이머는 세지 않는다 */
@@ -62,7 +65,7 @@ const settle = async (until: () => boolean) => {
     }
 };
 
-describe.each([['raw', true], ['보통 경로', false]])('조용한 동안의 스트림 — %s', (_name, raw) => {
+describe.each([['raw', true, QUESTION], ['보통 경로', false, QUESTION], ['보통 경로의 도구 대화', false, TOOL_CONVERSATION]])('조용한 동안의 스트림 — %s', (_name, raw, messages) => {
     let server: http.Server;
     let model: Model | undefined;
     let spy: jest.SpyInstance;
@@ -121,7 +124,7 @@ describe.each([['raw', true], ['보통 경로', false]])('조용한 동안의 �
             res.on('error', () => undefined);
         });
         req.on('error', () => undefined);
-        req.end(JSON.stringify({ model: 'test-model', stream, messages: [{ role: 'user', content: '파일을 써 줘' }], ...extra }));
+        req.end(JSON.stringify({ model: 'test-model', stream, messages, ...extra }));
         return { req, got };
     };
     const ask = async (stream: boolean, extra: Record<string, unknown> = {}) => {
@@ -142,6 +145,7 @@ describe.each([['raw', true], ['보통 경로', false]])('조용한 동안의 �
         await settle(() => comments(got.text) === 2);
         model!.answer();
         await settle(() => got.ended);
+        if (!raw) expect((spy.mock.calls[0][0] as { toolConversation?: unknown[] }).toolConversation !== undefined).toBe(messages === TOOL_CONVERSATION);
 
         const sent = events(got.text);
         expect(sent.at(-1)).toBe('[DONE]');

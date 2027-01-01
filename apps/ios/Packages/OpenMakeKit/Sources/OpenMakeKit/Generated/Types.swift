@@ -36,7 +36,16 @@ public protocol APIProtocol: Sendable {
     ///
     /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses. Project conversations are not supported: project documents, instructions and memory are not used here. Use `POST /api/chat` or `/api/chat/stream` with the `sessionId` of a project conversation instead.
     ///
-    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.
+    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session and answers the last `user` message.
+    ///
+    /// A request with `tools`, or with tool calls or `tool` results in `messages`, is a **tool conversation**. In default mode it is a single model call:
+    /// - The server system prompt comes first and the `system` messages are appended to it. All other `messages` keep their order, count and `role`, including those after the last `user` message.
+    /// - `tool_call_id` and the `id`, name and arguments of assistant `tool_calls` are forwarded. `tools` are forwarded with the complete `parameters` JSON Schema. Images in `user` messages are kept.
+    /// - `temperature` and `max_tokens` are forwarded (`top_p` and `stop` to local models only).
+    /// - The `user` message is stored once per question: a request that returns the results of tool calls issued by the previous response does not store it again. Send those calls back with the same `id` and `name`.
+    /// - `finish_reason` is `length` when the output was cut off, by the token limit or because the model stream ended early. Tool calls whose arguments were cut off or are empty are then left out.
+    /// - `usage` in a non-streaming response is the token count reported by the model.
+    /// - Agents, built-in tools, memory and `files` are not used.
     ///
     /// **Raw mode** (`X-OpenMake-Raw: 1`) calls the requested model only. Guarantees:
     ///
@@ -46,8 +55,10 @@ public protocol APIProtocol: Sendable {
     /// - `tools` are forwarded with name, description and the complete `parameters` JSON Schema, unchanged (nested `properties`, `items`, `enum`, `type` lists, `$defs`, ...). Local models enforce the schema (`strict`) unless `function.strict` is `false`; a `$ref` that cannot be resolved is removed for them.
     /// - `tool_choice` is forwarded to local models when `tools` is not empty.
     /// - Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one `delta.tool_calls` chunk (`index`, `id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` (`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.
-    /// - Truncated output: `finish_reason` is `length`. A tool call whose arguments were cut off is left out; calls completed before the cut are kept. `tool_calls` therefore means every call is complete.
+    /// - Truncated output (token limit, or a model stream that ended early): `finish_reason` is `length`. Tool calls whose arguments were cut off or are empty are left out; other calls completed before the cut are kept. `tool_calls` therefore means every call is complete.
     /// - A failure after streaming started is sent as `data: {"error": {...}}` followed by `data: [DONE]`, without a `finish_reason`.
+    ///
+    /// In raw mode and for tool conversations `max_tokens` must be a positive integer, `temperature` and `top_p` numbers, and `stop` a string or an array of strings; other values are rejected with 400. This applies to raw mode without tools as well. Earlier `tool_calls` may carry `arguments` as a JSON string or as an object; a string that is not valid JSON is sent as an empty object.
     ///
     /// Current limits of raw mode (may be lifted; do not rely on them):
     ///
@@ -270,7 +281,16 @@ extension APIProtocol {
     ///
     /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses. Project conversations are not supported: project documents, instructions and memory are not used here. Use `POST /api/chat` or `/api/chat/stream` with the `sessionId` of a project conversation instead.
     ///
-    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.
+    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session and answers the last `user` message.
+    ///
+    /// A request with `tools`, or with tool calls or `tool` results in `messages`, is a **tool conversation**. In default mode it is a single model call:
+    /// - The server system prompt comes first and the `system` messages are appended to it. All other `messages` keep their order, count and `role`, including those after the last `user` message.
+    /// - `tool_call_id` and the `id`, name and arguments of assistant `tool_calls` are forwarded. `tools` are forwarded with the complete `parameters` JSON Schema. Images in `user` messages are kept.
+    /// - `temperature` and `max_tokens` are forwarded (`top_p` and `stop` to local models only).
+    /// - The `user` message is stored once per question: a request that returns the results of tool calls issued by the previous response does not store it again. Send those calls back with the same `id` and `name`.
+    /// - `finish_reason` is `length` when the output was cut off, by the token limit or because the model stream ended early. Tool calls whose arguments were cut off or are empty are then left out.
+    /// - `usage` in a non-streaming response is the token count reported by the model.
+    /// - Agents, built-in tools, memory and `files` are not used.
     ///
     /// **Raw mode** (`X-OpenMake-Raw: 1`) calls the requested model only. Guarantees:
     ///
@@ -280,8 +300,10 @@ extension APIProtocol {
     /// - `tools` are forwarded with name, description and the complete `parameters` JSON Schema, unchanged (nested `properties`, `items`, `enum`, `type` lists, `$defs`, ...). Local models enforce the schema (`strict`) unless `function.strict` is `false`; a `$ref` that cannot be resolved is removed for them.
     /// - `tool_choice` is forwarded to local models when `tools` is not empty.
     /// - Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one `delta.tool_calls` chunk (`index`, `id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` (`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.
-    /// - Truncated output: `finish_reason` is `length`. A tool call whose arguments were cut off is left out; calls completed before the cut are kept. `tool_calls` therefore means every call is complete.
+    /// - Truncated output (token limit, or a model stream that ended early): `finish_reason` is `length`. Tool calls whose arguments were cut off or are empty are left out; other calls completed before the cut are kept. `tool_calls` therefore means every call is complete.
     /// - A failure after streaming started is sent as `data: {"error": {...}}` followed by `data: [DONE]`, without a `finish_reason`.
+    ///
+    /// In raw mode and for tool conversations `max_tokens` must be a positive integer, `temperature` and `top_p` numbers, and `stop` a string or an array of strings; other values are rejected with 400. This applies to raw mode without tools as well. Earlier `tool_calls` may carry `arguments` as a JSON string or as an object; a string that is not valid JSON is sent as an empty object.
     ///
     /// Current limits of raw mode (may be lifted; do not rely on them):
     ///
@@ -2195,7 +2217,16 @@ public enum Operations {
     ///
     /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses. Project conversations are not supported: project documents, instructions and memory are not used here. Use `POST /api/chat` or `/api/chat/stream` with the `sessionId` of a project conversation instead.
     ///
-    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.
+    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session and answers the last `user` message.
+    ///
+    /// A request with `tools`, or with tool calls or `tool` results in `messages`, is a **tool conversation**. In default mode it is a single model call:
+    /// - The server system prompt comes first and the `system` messages are appended to it. All other `messages` keep their order, count and `role`, including those after the last `user` message.
+    /// - `tool_call_id` and the `id`, name and arguments of assistant `tool_calls` are forwarded. `tools` are forwarded with the complete `parameters` JSON Schema. Images in `user` messages are kept.
+    /// - `temperature` and `max_tokens` are forwarded (`top_p` and `stop` to local models only).
+    /// - The `user` message is stored once per question: a request that returns the results of tool calls issued by the previous response does not store it again. Send those calls back with the same `id` and `name`.
+    /// - `finish_reason` is `length` when the output was cut off, by the token limit or because the model stream ended early. Tool calls whose arguments were cut off or are empty are then left out.
+    /// - `usage` in a non-streaming response is the token count reported by the model.
+    /// - Agents, built-in tools, memory and `files` are not used.
     ///
     /// **Raw mode** (`X-OpenMake-Raw: 1`) calls the requested model only. Guarantees:
     ///
@@ -2205,8 +2236,10 @@ public enum Operations {
     /// - `tools` are forwarded with name, description and the complete `parameters` JSON Schema, unchanged (nested `properties`, `items`, `enum`, `type` lists, `$defs`, ...). Local models enforce the schema (`strict`) unless `function.strict` is `false`; a `$ref` that cannot be resolved is removed for them.
     /// - `tool_choice` is forwarded to local models when `tools` is not empty.
     /// - Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one `delta.tool_calls` chunk (`index`, `id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` (`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.
-    /// - Truncated output: `finish_reason` is `length`. A tool call whose arguments were cut off is left out; calls completed before the cut are kept. `tool_calls` therefore means every call is complete.
+    /// - Truncated output (token limit, or a model stream that ended early): `finish_reason` is `length`. Tool calls whose arguments were cut off or are empty are left out; other calls completed before the cut are kept. `tool_calls` therefore means every call is complete.
     /// - A failure after streaming started is sent as `data: {"error": {...}}` followed by `data: [DONE]`, without a `finish_reason`.
+    ///
+    /// In raw mode and for tool conversations `max_tokens` must be a positive integer, `temperature` and `top_p` numbers, and `stop` a string or an array of strings; other values are rejected with 400. This applies to raw mode without tools as well. Earlier `tool_calls` may carry `arguments` as a JSON string or as an object; a string that is not valid JSON is sent as an empty object.
     ///
     /// Current limits of raw mode (may be lifted; do not rely on them):
     ///

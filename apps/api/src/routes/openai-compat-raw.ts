@@ -22,11 +22,15 @@ import { parseFullModelId } from '../providers/i-provider';
 import { getProviderCatalogEntry } from '../config/external-providers';
 import { createClient } from '../llm/client';
 import type { ChatMessage, ToolDefinition, UsageMetrics } from '../llm/types';
+import { dropIncompleteCalls, isCutTurn, toHistoryToolCalls } from '../chat/tool-conversation';
+import type { OpenAIToolCall } from '../chat/request-handler-types';
 import { OpenAICompatService, type OpenAIChatCompletionRequest, type OpenAIMessage } from '../services/OpenAICompatService';
 import { createLogger } from '../utils/logger';
 import { abortOnClientDisconnect } from '../utils/abort-on-client-disconnect';
 import { startSseKeepAlive, type SseKeepAlive } from '../utils/sse-keep-alive';
 import { openAICompatQuotaEvent, rejectExhaustedQuotaBeforeStream, sendOpenAICompatQuotaError } from './openai-compat-quota-error';
+
+export { dropIncompleteCalls };
 
 const log = createLogger('OpenAICompatRaw');
 
@@ -50,11 +54,7 @@ export function toChatMessages(messages: OpenAIMessage[]): ChatMessage[] {
                 : '';
         const out: ChatMessage = { role: m.role, content };
         if (m.tool_calls?.length) {
-            out.tool_calls = m.tool_calls.map((t) => ({
-                id: t.id,
-                type: 'function',
-                function: { name: t.function.name, arguments: safeJson(t.function.arguments) },
-            })) as unknown as ChatMessage['tool_calls'];
+            out.tool_calls = toHistoryToolCalls(m.tool_calls);
         }
         const tcid = (m as { tool_call_id?: string }).tool_call_id;
         if (tcid) out.tool_call_id = tcid;
@@ -62,13 +62,9 @@ export function toChatMessages(messages: OpenAIMessage[]): ChatMessage[] {
     });
 }
 
-function safeJson(s: string): Record<string, unknown> {
-    try { const v = JSON.parse(s) as unknown; return v && typeof v === 'object' ? v as Record<string, unknown> : {}; } catch { return {}; }
-}
-
 /**
  * 요청 도구 → 내부 ToolDefinition. 인자 정의(JSON Schema)는 손대지 않고 그대로 모델에 보낸다 — `items`·중첩 `properties`·숫자 enum·
- * `["integer","null"]` 같은 타입 목록·`$defs` 까지. 기본 모드의 convertTools(최상위 type·description·enum 만 남긴다)와 다른 점이다.
+ * `["integer","null"]` 같은 타입 목록·`$defs` 까지. 기본 모드의 도구 요청도 이것을 쓴다.
  * 로컬 모델은 `strict` 를 비우면 서버가 켠다(llm/tool-strict) — 클라이언트가 준 값이 있으면 그 값을 따른다.
  */
 export function toRawTools(tools: OpenAIChatCompletionRequest['tools']): ToolDefinition[] | undefined {
@@ -88,8 +84,6 @@ export function toRawTools(tools: OpenAIChatCompletionRequest['tools']): ToolDef
     });
 }
 
-type OpenAIToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
-
 interface RawResult {
     content: string;
     thinking?: string;
@@ -97,20 +91,6 @@ interface RawResult {
     toolCalls: OpenAIToolCall[];
     usage: UsageMetrics;
     finishReason: 'stop' | 'length' | 'tool_calls';
-}
-
-/**
- * PURE: 출력이 잘려 인자가 불완전한 호출을 뺀다. 어댑터는 깨진 인자를 `{}` 로 바꿔 주므로 그대로 내보내면 클라이언트가 빈 인자로 실행한다.
- * 출력 상한에 닿은 턴의 **마지막** 호출이 빈 인자면 인자가 오기 전에 잘린 것으로 본다(인자 없는 호출과 구분할 수 없어 안전한 쪽).
- * 하나라도 빠졌으면 상류가 다른 사유를 줬어도 finish 는 length 다 — 도구 호출이 완성됐다는 tool_calls 로 끝내지 않는다.
- */
-export function dropIncompleteCalls(
-    calls: Array<{ call: OpenAIToolCall; invalid: boolean }>, hitLimit: boolean,
-): { toolCalls: OpenAIToolCall[]; finishReason: 'length' | 'tool_calls' | 'stop' } {
-    const complete = calls.filter(({ call, invalid }, i) =>
-        !invalid && !(hitLimit && i === calls.length - 1 && call.function.arguments === '{}'));
-    const cut = hitLimit || complete.length < calls.length;
-    return { toolCalls: complete.map(({ call }) => call), finishReason: cut ? 'length' : complete.length > 0 ? 'tool_calls' : 'stop' };
 }
 
 interface RawTarget {
@@ -266,7 +246,7 @@ async function callTarget(
             ...dropIncompleteCalls((r.toolCalls ?? []).map((t) => ({
                 call: { id: t.id, type: 'function', function: { name: t.name, arguments: JSON.stringify(t.args ?? {}) } },
                 invalid: t.argumentsInvalid === true,
-            })), r.finishReason === 'length' || r.upstreamFinishReason === 'length'),
+            })), r.finishReason === 'length' || r.upstreamFinishReason === 'length' || r.endedEarly === true),
         };
     }
 
@@ -276,7 +256,7 @@ async function callTarget(
         messages,
         { temperature: body.temperature, num_predict: body.max_tokens, top_p: body.top_p, stop: body.stop },
         (token) => { if (token) onToken(token); },
-        { tools: opts.tools, tool_choice: body.tool_choice, signal },
+        { tools: opts.tools, clientTools: true, tool_choice: body.tool_choice, signal },
     );
     const calls = (r.tool_calls ?? []).map((t, i): { call: OpenAIToolCall; invalid: boolean } => {
         const tc = t as unknown as { id?: string; function?: { name?: string; arguments?: unknown } };
@@ -294,6 +274,6 @@ async function callTarget(
         content: r.content ?? '',
         thinking: r.thinking,
         usage: r.metrics ?? {},
-        ...dropIncompleteCalls(calls, r.metrics?.finish_reason === 'length'),
+        ...dropIncompleteCalls(calls, isCutTurn(r.metrics)),
     };
 }
