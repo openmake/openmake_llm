@@ -37,8 +37,9 @@ export function clientIpFrom(peer: string, headers: IncomingHttpHeaders): string
 /**
  * 수를 셀 때의 칸. IPv6 는 한 집이 `/64` 를 통째로 받으므로 그것을 하나로 본다.
  * IPv4 와, IPv6 로 적은 IPv4(`::ffff:a.b.c.d`)는 주소 하나가 한 칸이다.
+ * @param prefix 48 이면 더 크게 묶는다. 한 곳이 `/48` 을 받으면 `/64` 가 65,536개다
  */
-export function addressBlock(ip: string): string {
+export function addressBlock(ip: string, prefix: 48 | 64 = 64): string {
     const address = ip.split('%', 1)[0];
     if (!isIPv6(address)) return ip;
     // URL 이 표기를 하나로 맞춘다(소문자, 앞의 0 없음, 점으로 적은 끝도 16진수로)
@@ -48,5 +49,5 @@ export function addressBlock(ip: string): string {
     if (groups.slice(0, 6).join(':') === '0:0:0:0:0:ffff') {
         return groups.slice(6).flatMap((g) => [parseInt(g, 16) >> 8, parseInt(g, 16) & 255]).join('.');
     }
-    return `${groups.slice(0, 4).join(':')}::/64`;
+    return `${groups.slice(0, prefix / 16).join(':')}::/${prefix}`;
 }

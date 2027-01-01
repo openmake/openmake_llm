@@ -51,7 +51,7 @@ function pair() {
     phone.wire.sent = [];
     return { pc, phone };
 }
-const nothingLeft = { links: 0, rooms: 0, users: 0, addresses: 0, ticking: false };
+const nothingLeft = { links: 0, rooms: 0, users: 0, addresses: 0, networks: 0, ticking: false };
 
 beforeEach(() => {
     jest.useFakeTimers();
@@ -353,18 +353,35 @@ describe('상한', () => {
         expect(rooms.size().addresses).toBe(2);
     });
 
-    it('기록하는 주소는 1,000개까지. 가득 차면 새 주소를 받지 않고, 세던 주소는 잊지 않는다', () => {
+    it('한 묶음에서 1분에 120번. 그 안의 주소가 달라도 함께 센다', () => {
+        const from = (i: number, network = 'n1') => rooms.admitPhone(`${network}-${i}`, network);
+        for (let i = 0; i < 60; i++) expect(from(i)).toBe(true);
+        jest.advanceTimersByTime(40_000);
+        for (let i = 0; i < 60; i++) expect(from(i)).toBe(true);
+        expect(from(0)).toBe(false);
+        expect(from(99)).toBe(false);
+        expect(rooms.size()).toMatchObject({ addresses: 60, networks: 1 }); // 거절한 것은 적지 않는다
+        expect(from(0, 'n2')).toBe(true);
+        jest.advanceTimersByTime(20_000); // 앞의 60번만 지났다
+        for (let i = 60; i < 120; i++) expect(from(i)).toBe(true);
+        expect(from(120)).toBe(false);
+        jest.advanceTimersByTime(60_000);
+        expect(from(0, 'n3')).toBe(true);
+        expect(rooms.size()).toMatchObject({ addresses: 1, networks: 1 });
+    });
+
+    it('기록하는 주소는 10,000개까지. 가득 차면 새 주소를 받지 않고, 세던 주소는 잊지 않는다', () => {
         expect(rooms.admitPhone('192.0.2.9')).toBe(true); // 치우는 주기가 여기서 시작한다
         jest.advanceTimersByTime(5_000);
         for (let i = 0; i < 30; i++) expect(rooms.admitPhone('192.0.2.1')).toBe(true);
         expect(rooms.admitPhone('192.0.2.2')).toBe(true);
         jest.advanceTimersByTime(15_000);
-        for (let i = 0; i < 997; i++) expect(rooms.admitPhone(`addr-${i}`)).toBe(true);
-        expect(rooms.size().addresses).toBe(1_000);
+        for (let i = 0; i < 9_997; i++) expect(rooms.admitPhone(`addr-${i}`)).toBe(true);
+        expect(rooms.size().addresses).toBe(10_000);
         for (let i = 0; i < 50; i++) expect(rooms.admitPhone(`new-${i}`)).toBe(false);
         expect(rooms.admitPhone('192.0.2.1')).toBe(false); // 30번을 그대로 기억한다
         expect(rooms.admitPhone('192.0.2.2')).toBe(true); // 세던 주소는 가득 차 있어도 붙는다
-        expect(rooms.size().addresses).toBe(1_000);
+        expect(rooms.size().addresses).toBe(10_000);
         // 지난 기록은 지운다. 주기를 기다리지 않는다
         jest.advanceTimersByTime(40_000);
         expect(rooms.admitPhone('new-0')).toBe(true); // 192.0.2.9 의 자리
@@ -373,7 +390,7 @@ describe('상한', () => {
         jest.advanceTimersByTime(1);
         expect(rooms.admitPhone('new-1')).toBe(true); // 192.0.2.1 의 자리
         expect(rooms.admitPhone('new-2')).toBe(false);
-        expect(rooms.size().addresses).toBe(1_000);
+        expect(rooms.size().addresses).toBe(10_000);
     });
 });
 

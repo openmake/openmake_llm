@@ -33,8 +33,10 @@ export const REMOTE_RELAY = {
     /** 한 주소에서 폰이 붙는 수 */
     ADDRESS_WINDOW_MS: 60_000,
     ADDRESS_JOINS: 30,
+    /** 같은 때 동안 IPv6 의 `/48` 하나에서 폰이 붙는 수. PHONES_UNSEATED 보다 작아 한 곳이 자리를 다 채우지 못한다 */
+    NETWORK_JOINS: 120,
     /** 붙는 수를 세어 두는 주소의 수. 지난 기록을 지우고도 가득 차 있으면 새 주소를 받지 않는다 */
-    ADDRESSES: 1_000,
+    ADDRESSES: 10_000,
     /** 방에 앉지 않은 폰의 소켓(JOIN 전이거나 닫히는 중)의 수. 닫히는 중인 것을 끊고도 가득 차 있으면 새 폰을 받지 않는다 */
     PHONES_UNSEATED: 128,
     /** 그 가운데 한 주소에서 JOIN 을 기다리는 것의 수 */

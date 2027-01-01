@@ -82,7 +82,7 @@ afterEach(async () => {
     for (const c of clients) c.terminate();
     clients.length = 0;
     await closeServerConnections(server, chat, 200);
-    if (relay) expect(relay.rooms.size()).toEqual({ links: 0, rooms: 0, users: 0, addresses: 0, ticking: false });
+    if (relay) expect(relay.rooms.size()).toEqual({ links: 0, rooms: 0, users: 0, addresses: 0, networks: 0, ticking: false });
     await until(() => !relay || relay.phones.size === 0);
     expect(getEventBus().listenerCount(API_KEY_CHANGED)).toBe(0);
     expect(getEventBus().listenerCount(USER_AUTH_REVOKED)).toBe(0);

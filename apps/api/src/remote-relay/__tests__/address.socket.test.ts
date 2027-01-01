@@ -103,6 +103,13 @@ describe('접속 주소', () => {
         }
     });
 
+    it('IPv6 는 /48 로도 센다', async () => {
+        const from = (address: string) => dial({ ...PHONE, [XFF]: '::1', [CF]: address });
+        for (let i = 0; i < REMOTE_RELAY.NETWORK_JOINS; i++) await expect(from(`2001:db8:1:${i.toString(16)}::1`)).resolves.toBe(101);
+        await expect(from('2001:db8:1:ffff::1')).resolves.toBe(429);
+        await expect(from('2001:db8:2:ffff::1')).resolves.toBe(101);
+    });
+
     it('함께 도는 키 확인도 같은 칸으로 센다', async () => {
         const from = (address: string) => dial({ ...KEY, [XFF]: '::1', [CF]: address });
         let go = (): void => undefined;

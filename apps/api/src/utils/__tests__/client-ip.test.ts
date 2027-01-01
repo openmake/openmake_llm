@@ -29,6 +29,12 @@ describe('addressBlock', () => {
         ['::1', '0:0:0:0::/64'],
     ])('IPv6 는 /64 로 묶는다: %s', (ip, block) => expect(addressBlock(ip)).toBe(block));
 
+    it('/48 로도 묶는다. IPv4 는 그대로 하나씩이다', () => {
+        for (const ip of ['2001:db8:1:2::1', '2001:DB8:0001:ffff::']) expect(addressBlock(ip, 48)).toBe('2001:db8:1::/48');
+        expect(addressBlock('2001:db8:2:2::1', 48)).toBe('2001:db8:2::/48');
+        for (const ip of ['203.0.113.7', '::ffff:203.0.113.7']) expect(addressBlock(ip, 48)).toBe('203.0.113.7');
+    });
+
     it('IPv4 는 IPv6 로 적었어도 하나씩이다', () => {
         for (const ip of ['203.0.113.7', '::ffff:203.0.113.7', '::FFFF:cb00:7107', '0:0:0:0:0:ffff:203.0.113.7']) expect(addressBlock(ip)).toBe('203.0.113.7');
         expect(addressBlock('::ffff:203.0.113.8')).toBe('203.0.113.8');

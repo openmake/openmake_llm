@@ -128,7 +128,7 @@ export class RemoteRelay {
     private readonly phoneDoor = new WebSocketServer({
         ...WS_OPTIONS,
         verifyClient: ({ req }, done) => {
-            const no = this.turnsAway(addressBlock(this.addressOf(req)));
+            const no = this.turnsAway(this.addressOf(req));
             if (no) refuse(req.socket, no);
             else done(true);
         },
@@ -168,11 +168,12 @@ export class RemoteRelay {
     }
 
     /**
-     * 이 주소의 칸에서 온 폰을 받지 못하는 까닭. 받을 수 있으면 null 이고, 붙은 것으로 센다.
+     * 이 주소에서 온 폰을 받지 못하는 까닭. 받을 수 있으면 null 이고, 붙은 것으로 센다.
      * JOIN 을 기다리는 폰은 새 폰이 와도 내보내지 않는다. 자리가 모자라면 이미 닫히는 중인 소켓만 끊는다.
      */
-    private turnsAway(block: string): Refusal | null {
-        if (!this.rooms.admitPhone(block)) return 429;
+    private turnsAway(address: string): Refusal | null {
+        const block = addressBlock(address);
+        if (!this.rooms.admitPhone(block, addressBlock(address, 48))) return 429;
         const unseated = [...this.phones].filter(([link]) => !link.room);
         const waiting = unseated.filter(([link]) => !link.gone);
         if (waiting.filter(([, from]) => from === block).length >= REMOTE_RELAY.PHONES_UNSEATED_PER_ADDRESS) return 429;
