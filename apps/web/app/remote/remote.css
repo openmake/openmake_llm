@@ -1,0 +1,101 @@
+/* 폰 화면(/remote)만의 모양 — 승인된 시안 114 의 색과 꼴. 바깥으로 새지 않게 모두 .omk-remote 아래에 둔다 */
+.omk-remote {
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --bg: #fdfcf9; --panel2: #fff; --panel3: #f1eee6; --line: #e6e1d5; --line2: #d4cdbd;
+  --tx: #2a2721; --tx2: #57534a; --tx3: #7d786c;
+  --acc: #b06a00; --acc-tx: #fff; --acc-soft: #f8ecd7; --ok: #1c7a44; --bad: #b3261e; --warn: #8a6200;
+  --add-bg: #e6f3ea; --add-tx: #14663a; --del-bg: #fbeae7; --del-tx: #93251c; --code: #fbfaf6;
+  position: fixed; inset: 0; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--tx); font: 15px/1.55 var(--sans); color-scheme: light;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+@media (prefers-color-scheme: dark) {
+  .omk-remote {
+    --bg: #22211f; --panel2: #292824; --panel3: #322f2b; --line: #3a372f; --line2: #4d483d;
+    --tx: #efede8; --tx2: #c4c0b6; --tx3: #a09a8d;
+    --acc: #e8a33d; --acc-tx: #1a1408; --acc-soft: #3d3220; --ok: #6fce93; --bad: #f28b80; --warn: #e8c15a;
+    --add-bg: #20382a; --add-tx: #9fe2b4; --del-bg: #3d2725; --del-tx: #f4b0a6; --code: #1d1c1a; color-scheme: dark;
+  }
+}
+.omk-remote .mono { font-family: var(--mono); font-size: 13px; }
+.omk-remote button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.omk-remote p { overflow-wrap: anywhere; white-space: pre-wrap; }
+.omk-remote pre {
+  margin-top: 7px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--code);
+  font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; word-break: break-all;
+}
+
+.omk-remote .head { flex: 0 0 auto; padding: 12px 16px 10px; border-bottom: 1px solid var(--line); }
+.omk-remote .head b { display: block; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.omk-remote .pc { display: flex; align-items: center; gap: 7px; margin-top: 3px; color: var(--tx3); font-size: 13px; }
+.omk-remote .dot { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 99px; background: var(--ok); }
+.omk-remote .dot.off { background: var(--bad); }
+.omk-remote .dot.wait { background: var(--warn); }
+.omk-remote .body { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 28px; }
+
+.omk-remote .now, .omk-remote .ask, .omk-remote .pconly { padding: 14px 16px; border: 1px solid var(--line2); border-radius: 16px; background: var(--panel2); }
+.omk-remote .ask, .omk-remote .pconly { margin-top: 14px; }
+.omk-remote .ask { border-color: var(--warn); background: var(--acc-soft); }
+.omk-remote .pconly { border-style: dashed; }
+.omk-remote .cap { color: var(--tx3); font-size: 11.5px; font-weight: 700; letter-spacing: .07em; }
+.omk-remote .ask .cap { color: var(--warn); }
+.omk-remote h2 { margin: 3px 0; font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.omk-remote .now h2 { font-size: 19px; }
+.omk-remote .now p, .omk-remote .ask p, .omk-remote .pconly p { color: var(--tx2); font-size: 14px; }
+.omk-remote .ask p.warn { color: var(--warn); font-weight: 600; }
+.omk-remote dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin-top: 9px; font-size: 13.5px; }
+.omk-remote dt { color: var(--tx3); }
+.omk-remote dd { color: var(--tx2); overflow-wrap: anywhere; }
+.omk-remote .next { display: flex; gap: 8px; margin-top: 12px; }
+.omk-remote .btns { display: flex; gap: 8px; margin-top: 13px; }
+.omk-remote .btns .btn { flex: 1; padding: 13px; }
+.omk-remote .btn { min-height: 44px; padding: 10px 16px; border-radius: 12px; background: var(--panel3); color: var(--tx); font-weight: 600; }
+.omk-remote .btn.pri { background: var(--acc); color: var(--acc-tx); }
+.omk-remote .btn.danger { color: var(--bad); }
+.omk-remote .btn.older { width: 100%; margin-top: 18px; }
+.omk-remote p.hint, .omk-remote span.hint { margin-top: 9px; color: var(--tx3); font-size: 12.5px; }
+
+.omk-remote .diff { margin-top: 10px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--code); font-family: var(--mono); font-size: 12.5px; }
+.omk-remote .diff div { padding: 5px 11px; white-space: pre-wrap; word-break: break-all; }
+.omk-remote .diff .add { background: var(--add-bg); color: var(--add-tx); }
+.omk-remote .diff .remove { background: var(--del-bg); color: var(--del-tx); }
+.omk-remote .diff .skip { background: var(--panel3); color: var(--tx3); }
+
+.omk-remote .cap2 { margin: 20px 2px 6px; color: var(--tx3); font-size: 12px; font-weight: 700; letter-spacing: .06em; }
+.omk-remote .asked { color: var(--tx2); }
+.omk-remote .row { border-bottom: 1px solid var(--line); }
+.omk-remote .row > button { display: flex; align-items: baseline; gap: 9px; width: 100%; min-height: 44px; padding: 11px 2px; color: var(--tx2); text-align: left; }
+.omk-remote .row .k { flex: 0 0 44px; color: var(--tx3); font-family: var(--mono); font-size: 11px; }
+.omk-remote .row .t { flex: 1; min-width: 0; overflow: hidden; font-family: var(--mono); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.omk-remote .row > button[aria-expanded="true"] .t { white-space: pre-wrap; overflow-wrap: anywhere; }
+.omk-remote .st { flex: 0 0 auto; color: var(--tx3); font-size: 12.5px; }
+.omk-remote .st.bad, .omk-remote .error { color: var(--bad); }
+.omk-remote .row .detail { padding: 2px 2px 13px 53px; color: var(--tx2); font-size: 13.5px; }
+.omk-remote .depth1 { margin-left: 14px; }
+.omk-remote .depth2 { margin-left: 28px; }
+.omk-remote .depth3 { margin-left: 42px; }
+.omk-remote .file { display: flex; flex-wrap: wrap; align-items: baseline; gap: 9px; padding: 12px 2px; border-bottom: 1px solid var(--line); }
+.omk-remote .file .nm { flex: 1; min-width: 0; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+.omk-remote .file p { flex-basis: 100%; margin-top: 0; }
+.omk-remote .add { color: var(--add-tx); font-family: var(--mono); font-size: 12.5px; }
+.omk-remote .del { color: var(--del-tx); font-family: var(--mono); font-size: 12.5px; }
+.omk-remote .note, .omk-remote .error, .omk-remote .held, .omk-remote .answer { margin-top: 10px; }
+.omk-remote .note, .omk-remote .held { color: var(--tx3); font-size: 13.5px; }
+.omk-remote .answer > * + * { margin-top: 8px; }
+.omk-remote .answer .h { font-weight: 700; }
+.omk-remote .answer code { padding: 1px 5px; border-radius: 5px; background: var(--panel3); font-family: var(--mono); font-size: 12.5px; }
+.omk-remote blockquote { padding-left: 11px; border-left: 3px solid var(--line2); color: var(--tx2); white-space: pre-wrap; }
+.omk-remote hr { border: 0; border-top: 1px solid var(--line); }
+.omk-remote .table { overflow-x: auto; }
+.omk-remote table { border-collapse: collapse; font-size: 13.5px; }
+.omk-remote th, .omk-remote td { padding: 5px 9px; border: 1px solid var(--line); text-align: left; }
+.omk-remote .center { text-align: center; }
+.omk-remote .right { text-align: right; }
+
+.omk-remote .big { padding: 54px 22px; text-align: center; }
+.omk-remote .big .glyph { color: var(--tx3); font-size: 44px; }
+.omk-remote .big h1 { margin: 14px 0 6px; font-size: 20px; font-weight: 700; }
+.omk-remote .big p { color: var(--tx2); }
+.omk-remote .big .btn { margin-top: 20px; padding: 13px 22px; }
+.omk-remote .big .digits { margin-top: 22px; color: var(--tx); font-family: var(--mono); font-size: 40px; font-weight: 700; letter-spacing: .14em; }

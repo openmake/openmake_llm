@@ -168,6 +168,16 @@ const nextConfig: NextConfig = {
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
         ],
       },
+      // 폰 화면 — 주소의 # 뒤에 짝짓기 값이 온다. 레퍼러는 # 뒤를 싣지 않지만 아예 보내지 않는다. CSP 는 proxy.ts 가 붙인다.
+      {
+        source: "/remote/:path*",
+        headers: [
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
       // manifest 는 항상 재검증시킨다(기본 max-age=14400 이면 아이콘 목록 교체가 4시간 늦게 반영).
       // ⚠️ favicon.ico·icon.svg·apple-icon.png 에는 이 헤더가 먹지 않는다 — metadata **이미지**
       // 라우트는 Next 가 응답에 Cache-Control 을 직접 실어 config 헤더가 덮어쓰지 못한다(실측).

@@ -4,6 +4,7 @@
  *    (클라이언트가 보낸 CSP 요청 헤더는 지운다) ③ 요청마다 새 nonce, dev 에서만 unsafe-eval
  * ④ matcher(Next 의 실제 matcher 컴파일러로): 모든 화면 라우트는 잡고, 아티팩트 셸(JSON 상수)·generated·api·정적 자산·
  *    메타데이터 파일·public HTML 은 뺀다. prefetch 는 뺀다.
+ * ⑥ 폰 화면(`/remote`)은 자기 강제 CSP(lib/remote-route)와 레이아웃의 표를 받고, 다른 화면은 그 표를 받지 않는다.
  * ⑤ 아티팩트 셸은 둘째 matcher 항목으로만 잡혀 셸 자기 CSP(강제, lib/artifact-frame-csp)만 받는다.
  */
 import assert from 'node:assert/strict';
@@ -17,6 +18,7 @@ import { CSP_REPORT } from '@openmake/config';
 import { proxy, config } from '../../apps/web/proxy';
 import { ARTIFACT_FRAME_SHELL } from '../../apps/web/lib/artifact-frame-shell';
 import { CSP_HEADER, reportingEndpointsHeader } from '../../apps/web/lib/csp-policy';
+import { REMOTE_ROUTE } from '../../apps/web/lib/remote-route';
 import {
   ARTIFACT_FRAME_PERMISSIONS_POLICY,
   artifactFrameAppOrigins,
@@ -112,7 +114,7 @@ test('matcher: 앱 라우터의 모든 화면을 잡는다(`/api-keys`·`/api-ac
 test('matcher: 아티팩트 셸은 앱 정책 항목에서 빼고 셸 전용 항목(JSON PATH 와 같은 글자)으로만 잡는다', () => {
   const [appEntry, shellEntry] = config.matcher;
   assert.equal(typeof shellEntry === 'object' && shellEntry.source, ARTIFACT_FRAME_SHELL.PATH);
-  assert.equal(matchers.length, 2);
+  assert.equal(matchers.length, 3);
   assert.equal(new RegExp(matchers[0].regexp).test(ARTIFACT_FRAME_SHELL.PATH), false, '앱 정책 항목은 셸을 잡지 않는다');
   assert.equal(new RegExp(matchers[1].regexp).test(ARTIFACT_FRAME_SHELL.PATH), true, '셸 전용 항목');
   for (const p of ['/', '/settings', `${ARTIFACT_FRAME_SHELL.PATH}x`, '/artifact-frame.htm']) assert.equal(new RegExp(matchers[1].regexp).test(p), false, p);
@@ -177,4 +179,36 @@ test('matcher: next/link prefetch 요청은 뺀다(Next CSP 가이드의 missing
     { type: 'header', key: 'purpose', value: 'prefetch' },
   ]);
   assert.deepEqual(matchers[0].missing, entry.missing);
+});
+
+test('폰 화면: 자기 강제 CSP 와 표만 받고, 보고 전용 정책과 보고 주소는 없다. 클라이언트가 보낸 것은 덮는다', () => {
+  const sent = { [CSP_HEADER.ENFORCE]: "script-src 'nonce-evil'", [CSP_HEADER.NONCE]: 'evil', [CSP_HEADER.REPORT_ONLY]: 'x' };
+  const res = call('https://chat.example.test/remote', sent);
+  const policy = res.headers.get(CSP_HEADER.ENFORCE) ?? '';
+  const nonce = /'nonce-([^']+)'/.exec(policy)?.[1];
+  assert.equal(policy, [
+    "default-src 'none'", `script-src 'nonce-${nonce}' 'strict-dynamic'`, "style-src 'self'", "img-src 'self'", "font-src 'self'",
+    "manifest-src 'self'", "connect-src 'self' wss://chat.example.test", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
+  ].join('; '));
+  assert.equal(res.headers.get(CSP_HEADER.REPORT_ONLY), null);
+  assert.equal(res.headers.get(CSP_HEADER.REPORTING_ENDPOINTS), null);
+  const asked = forwardedRequestHeaders(res);
+  assert.equal(asked[CSP_HEADER.ENFORCE.toLowerCase()], policy);
+  assert.equal(asked[REMOTE_ROUTE.HEADER], '1');
+  assert.equal(asked[CSP_HEADER.NONCE], undefined);
+  assert.equal(asked[CSP_HEADER.REPORT_ONLY.toLowerCase()], undefined);
+  assert.notEqual(call('https://chat.example.test/remote').headers.get(CSP_HEADER.ENFORCE), policy);
+  const local = call('http://localhost:3999/remote').headers.get(CSP_HEADER.ENFORCE) ?? '';
+  assert.ok(local.includes("connect-src 'self' wss://localhost:3999 ws://localhost:3999;"));
+});
+
+test('폰 화면: 다른 화면은 표를 받지 않고(클라이언트가 보내도), 미리 받기로 온 폰 화면도 자기 항목이 잡는다', () => {
+  for (const p of ['/', '/remotes', '/settings']) {
+    const res = call(`https://chat.example.test${p}`, { [REMOTE_ROUTE.HEADER]: '1' });
+    assert.equal(forwardedRequestHeaders(res)[REMOTE_ROUTE.HEADER], undefined, p);
+    assert.equal(res.headers.get(CSP_HEADER.ENFORCE), null, p);
+    assert.equal(new RegExp(matchers[2].regexp).test(p), false, p);
+  }
+  assert.equal(new RegExp(matchers[2].regexp).test(REMOTE_ROUTE.PATH), true);
+  assert.equal(matchers[2].missing, undefined);
 });

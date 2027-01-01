@@ -1,0 +1,39 @@
+import { CSP_DIRECTIVE, CSP_SOURCE } from "./csp-policy";
+
+/**
+ * 폰 화면(`/remote`)의 틀 — 이 경로에는 분석, 로그인 확인, 제3자 스크립트를 싣지 않고 강제 CSP 를 준다.
+ * proxy.ts 가 경로를 보고 정책과 표(`HEADER`)를 붙이고, 루트 레이아웃이 그 표를 읽어 앱의 틀을 뺀다.
+ * 레퍼러·캐시·색인 헤더는 next.config.ts 가 붙인다.
+ */
+export const REMOTE_ROUTE = {
+  PATH: "/remote",
+  /** proxy 가 붙이는 요청 헤더. 클라이언트가 보낸 것은 proxy 가 지운다 */
+  HEADER: "x-omk-remote",
+} as const;
+
+export const isRemotePath = (pathname: string): boolean =>
+  pathname === REMOTE_ROUTE.PATH || pathname.startsWith(`${REMOTE_ROUTE.PATH}/`);
+
+const HOST = /^[a-z0-9.-]+(:\d+)?$/i;
+
+/**
+ * 이 서버의 것만 쓴다. 이어지는 곳도 이 서버의 소켓과 청크뿐이다.
+ * 소켓의 출처를 따로 적는 까닭: 옛 Safari 는 `'self'` 에 `wss:` 를 넣지 않는다.
+ */
+export function buildRemoteCsp({ nonce, isDev, host }: { nonce: string; isDev: boolean; host: string | null }): string {
+  const sockets = host && HOST.test(host) ? [`wss://${host}`, ...(/^localhost(:|$)/i.test(host) ? [`ws://${host}`] : [])] : [];
+  const all: Record<string, readonly string[]> = {
+    [CSP_DIRECTIVE.DEFAULT_SRC]: [CSP_SOURCE.NONE],
+    [CSP_DIRECTIVE.SCRIPT_SRC]: [`'nonce-${nonce}'`, CSP_SOURCE.STRICT_DYNAMIC, ...(isDev ? [CSP_SOURCE.UNSAFE_EVAL] : [])],
+    // 개발 서버는 스타일을 <style> 로 넣는다
+    [CSP_DIRECTIVE.STYLE_SRC]: [CSP_SOURCE.SELF, ...(isDev ? [CSP_SOURCE.UNSAFE_INLINE] : [])],
+    [CSP_DIRECTIVE.IMG_SRC]: [CSP_SOURCE.SELF],
+    [CSP_DIRECTIVE.FONT_SRC]: [CSP_SOURCE.SELF],
+    [CSP_DIRECTIVE.MANIFEST_SRC]: [CSP_SOURCE.SELF],
+    [CSP_DIRECTIVE.CONNECT_SRC]: [CSP_SOURCE.SELF, ...sockets],
+    [CSP_DIRECTIVE.BASE_URI]: [CSP_SOURCE.NONE],
+    [CSP_DIRECTIVE.FORM_ACTION]: [CSP_SOURCE.NONE],
+    [CSP_DIRECTIVE.FRAME_ANCESTORS]: [CSP_SOURCE.NONE],
+  };
+  return Object.entries(all).map(([name, sources]) => `${name} ${sources.join(" ")}`).join("; ");
+}
