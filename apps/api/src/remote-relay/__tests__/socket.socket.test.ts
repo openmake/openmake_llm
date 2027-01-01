@@ -1,21 +1,32 @@
 /**
  * 원격 화면 중계의 소켓 — 진짜 http·ws 서버와 PC·폰 한 쌍. 채팅 소켓은 같은 서버에서 그대로 돈다.
- * 막은 것: API 키 확인(DB), 감사 저장. 기다리는 때는 짧게 바꾼다(실제 값은 rooms.test.ts 가 본다).
+ * 키의 확인은 진짜 함수로 한다. 막은 것: DB, 로그인 토큰의 확인(불리면 안 된다), 감사 저장. 기다리는 때는 짧게 바꾼다(실제 값은 rooms.test.ts 가 본다).
  */
 jest.mock('../../config/remote-relay', () => {
     const real = jest.requireActual('../../config/remote-relay');
-    return { ...real, REMOTE_RELAY: { ...real.REMOTE_RELAY, JOIN_MS: 500, FIRST_FRAME_MS: 900, CLOSE_GRACE_MS: 300 } };
+    return { ...real, REMOTE_RELAY: { ...real.REMOTE_RELAY, JOIN_MS: 500, FIRST_FRAME_MS: 900, CHECK_MS: 400, CLOSE_GRACE_MS: 300 } };
 });
 let mockOrigin = '';
 jest.mock('../../security/cors-policy', () => ({
-    isOriginAllowed: (origin?: string) => origin === mockOrigin || origin === 'https://app.example.com',
+    isOriginAllowed: (origin?: string) => origin === mockOrigin || (!!origin && !origin.includes('evil')),
 }));
 const mockAudit = jest.fn(async (_e: unknown) => undefined);
 jest.mock('../../security/security-audit', () => ({ auditSecurityEvent: (e: unknown) => mockAudit(e) }));
-const mockAuth = jest.fn();
-jest.mock('../../sockets/ws-auth', () => ({ authenticateWebSocket: (...args: unknown[]) => mockAuth(...args) }));
+const mockKey = jest.fn();
+jest.mock('../../data/models/unified-database', () => ({
+    getUnifiedDatabase: () => ({
+        getApiKeyByHash: (hash: string) => mockKey(hash),
+        getUserById: async (id: string) => ({ id, role: 'user', is_active: id !== 'u5' }),
+        recordApiKeyUsage: async () => undefined,
+    }),
+}));
+jest.mock('../../auth/api-key-utils', () => ({
+    API_KEY_PREFIX: 'omk_live_', isValidApiKeyFormat: () => true, hashApiKey: (k: string) => k.replace('omk_live_', ''),
+}));
+const mockToken = jest.fn();
+jest.mock('../../auth', () => ({ verifyToken: (t: string) => mockToken(t) }));
 
-import { createServer, type IncomingMessage, type Server } from 'http';
+import { createServer, type Server } from 'http';
 import { connect, type AddressInfo, type Socket } from 'net';
 import { WebSocket, WebSocketServer } from 'ws';
 import { closeServerConnections } from '../../boot/graceful-shutdown';
@@ -31,11 +42,15 @@ function pack(kind: number, body: Buffer = Buffer.alloc(0)): Buffer {
     head.writeUInt32BE(body.length, 2);
     return Buffer.concat([head, body]);
 }
+const keyOf = (user_id: string, id: string, scopes: string[], more: object = {}) => ({ id, user_id, scopes, is_active: true, ...more });
 const KEYS: Record<string, object> = {
-    one: { userId: 'u1', apiKeyId: 'k1', apiKeyScopes: ['bridge'], tokenExpiresAtMs: null },
-    two: { userId: 'u2', apiKeyId: 'k2', apiKeyScopes: ['bridge'], tokenExpiresAtMs: null },
-    chat: { userId: 'u3', apiKeyId: 'k3', apiKeyScopes: ['chat'], tokenExpiresAtMs: null },
-    login: { userId: 'u4', tokenExpiresAtMs: null },
+    one: keyOf('u1', 'k1', ['bridge']),
+    two: keyOf('u2', 'k2', ['bridge', 'chat']),
+    chat: keyOf('u3', 'k3', ['chat']),
+    all: keyOf('u4', 'k4', ['*']),
+    gone: keyOf('u5', 'k5', ['bridge']),
+    off: keyOf('u1', 'k6', ['bridge'], { is_active: false }),
+    old: keyOf('u1', 'k7', ['bridge'], { expires_at: new Date(Date.now() - 1_000).toISOString() }),
 };
 
 let server: Server;
@@ -55,9 +70,9 @@ async function start(enabled: boolean): Promise<void> {
 }
 beforeEach(async () => {
     jest.clearAllMocks();
-    mockAuth.mockImplementation(async (req: IncomingMessage) => {
+    mockKey.mockImplementation(async (hash: string) => {
         await new Promise((r) => setTimeout(r, 20));
-        return KEYS[(req.headers.authorization ?? '').replace('Bearer omk_live_', '')] ?? { userId: null, tokenExpiresAtMs: null };
+        return KEYS[hash];
     });
     await start(true);
 });
@@ -124,7 +139,22 @@ describe('붙기', () => {
 
     it('폰의 길은 키를 확인하지 않는다', async () => {
         await seat(dial({ origin: mockOrigin, cookie: 'auth_token=x' }));
-        expect(mockAuth).not.toHaveBeenCalled();
+        expect(mockKey).not.toHaveBeenCalled();
+        expect(mockToken).not.toHaveBeenCalled();
+    });
+
+    it('PC 는 Authorization 의 키로만 확인한다. 함께 온 쿠키는 읽지 않는다', async () => {
+        for (const cookie of ['auth_token=omk_live_two', 'auth_token=omk_live_unknown', 'auth_token=a.b.c', 'a=b; auth_token=']) {
+            mockKey.mockClear();
+            const pc = await seat(dial({ authorization: 'Bearer omk_live_one', cookie }));
+            await until(() => relay!.rooms.size().rooms === 1);
+            expect(mockKey.mock.calls).toEqual([['one']]);
+            emitUserAuthRevoked({ userId: 'u1', reason: 'account_disabled' }); // 키의 주인의 것이다
+            await expect(pc.closed).resolves.toBe(RELAY_CLOSE.REVOKED);
+        }
+        // 키가 쿠키에만 있으면 PC 의 길이 아니다
+        await expect(dial({ cookie: 'auth_token=omk_live_one' }).refused).resolves.toBe(403);
+        expect(mockToken).not.toHaveBeenCalled();
     });
 
     it.each([['남의 사이트', 'https://evil.example.com'], ['허락했지만 이 서버가 아닌 출처', 'https://app.example.com']])(
@@ -134,13 +164,29 @@ describe('붙기', () => {
 
     it('Origin 이 없거나 허락한 출처가 아닌 폰은 거절한다', async () => {
         await expect(dial({}).refused).resolves.toBe(403);
-        await expect(dialPhone(mockOrigin.replace('http:', 'https:')).refused).resolves.toBe(403);
+        for (const scheme of ['https', 'ws', 'HTTPS']) {
+            await expect(dialPhone(mockOrigin.replace('http', scheme)).refused).resolves.toBe(403);
+        }
+    });
+
+    it('밖의 주소에서는 허락한 출처여도 https 여야 한다', async () => {
+        const at = (host: string, origin: string) => dial({ host, origin });
+        await at('app.example.com', 'https://app.example.com').open;
+        await expect(at('evil.example.com', 'https://evil.example.com').refused).resolves.toBe(403);
+        for (const [host, origin] of [
+            ['app.example.com', 'http://app.example.com'],
+            ['app.example.com:443', 'https://app.example.com'],
+            ['localhost.example.com', 'http://localhost.example.com'],
+            ['127.0.0.1.example.com', 'http://127.0.0.1.example.com'],
+        ]) await expect(at(host, origin).refused).resolves.toBe(403);
     });
 
     it('PC 는 bridge 스코프의 API 키만', async () => {
         await expect(dialPc('unknown').refused).resolves.toBe(401);
-        await expect(dialPc('login').refused).resolves.toBe(401);
+        for (const key of ['gone', 'off', 'old']) await expect(dialPc(key).refused).resolves.toBe(401);
         await expect(dialPc('chat').refused).resolves.toBe(403);
+        // 전체 권한 키도 이 길의 것이 아니다
+        await expect(dialPc('all').refused).resolves.toBe(403);
         expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u3', resourceId: 'ws remote_relay' }));
         // 로그인 토큰은 PC 의 길이 아니다
         await expect(dial({ authorization: 'Bearer a.b.c' }).refused).resolves.toBe(403);
@@ -149,11 +195,11 @@ describe('붙기', () => {
 
     it('키를 확인하는 사이에 끝난 키와 계정은 받지 않는다', async () => {
         const byKey = dialPc();
-        await until(() => mockAuth.mock.calls.length === 1);
+        await until(() => mockKey.mock.calls.length === 1);
         emitApiKeyChanged({ apiKeyId: 'k1', connections: 'end', expiresAtMs: null });
         await expect(byKey.refused).resolves.toBe(401);
         const byUser = dialPc();
-        await until(() => mockAuth.mock.calls.length === 2);
+        await until(() => mockKey.mock.calls.length === 2);
         emitUserAuthRevoked({ userId: 'u1', reason: 'account_disabled' });
         await expect(byUser.refused).resolves.toBe(401);
         await seatPc();
@@ -179,10 +225,87 @@ describe('붙기', () => {
         expect(pc.got).toEqual([HERE, AWAY, HERE]);
     });
 
-    it('한 주소에서 30번을 넘으면 4429', async () => {
+    it('한 주소에서 30번을 넘으면 소켓으로 바꾸지 않고 거절한다', async () => {
         for (let i = 0; i < 30; i++) expect(relay!.rooms.admitPhone('127.0.0.1')).toBe(true);
-        await expect(dialPhone().closed).resolves.toBe(RELAY_CLOSE.TOO_MANY);
+        await expect(dialPhone().refused).resolves.toBe(429);
+        expect(relay!.rooms.size().links).toBe(0);
         await seatPc(); // PC 는 세지 않는다
+    });
+
+    it('주소는 믿는 앞단이 적은 것이다. 보낸 쪽이 적어 넣은 것으로 바뀌지 않는다', async () => {
+        for (let i = 0; i < 30; i++) expect(relay!.rooms.admitPhone('203.0.113.7')).toBe(true);
+        const from = (forwarded: string) => dial({ origin: mockOrigin, 'x-forwarded-for': forwarded });
+        await expect(from('203.0.113.7').refused).resolves.toBe(429);
+        await expect(from('198.51.100.1, 203.0.113.7').refused).resolves.toBe(429);
+        await expect(from('198.51.100.1,203.0.113.7, 127.0.0.1').refused).resolves.toBe(429);
+        await from('203.0.113.7, 198.51.100.1').open;
+        await dialPhone().open;
+    });
+
+    it('키의 확인을 기다리는 수는 주소마다, 모두 합쳐 한도가 있다', async () => {
+        mockKey.mockImplementation(() => new Promise(() => undefined));
+        const from = (address: string) => dial({ authorization: 'Bearer omk_live_one', 'x-forwarded-for': address });
+        const waiting = Array.from({ length: LIMITS.CHECKING_PER_ADDRESS }, () => from('203.0.113.1'));
+        await until(() => mockKey.mock.calls.length === LIMITS.CHECKING_PER_ADDRESS);
+        await expect(from('203.0.113.1').refused).resolves.toBe(429);
+        // 확인이 끝나지 않으면 늦은 것으로 거절하고 자리를 비운다
+        await expect(Promise.all(waiting.map((c) => c.refused))).resolves.toEqual(waiting.map(() => 503));
+        mockKey.mockClear();
+        const many = Array.from({ length: LIMITS.CHECKING }, (_, i) => from(`203.0.113.${Math.floor(i / LIMITS.CHECKING_PER_ADDRESS)}`));
+        await until(() => mockKey.mock.calls.length === LIMITS.CHECKING);
+        await expect(from('198.51.100.9').refused).resolves.toBe(429);
+        expect(mockKey.mock.calls.length).toBe(LIMITS.CHECKING);
+        // 붙으려던 쪽이 떠나도 자리가 빈다
+        for (const c of many) c.ws.terminate();
+        mockKey.mockImplementation(async (hash: string) => KEYS[hash]);
+        await new Promise((r) => setTimeout(r, 50));
+        await seatPc();
+    });
+
+    it.each<[string, (s: Socket) => void]>([
+        ['끊고 떠남', (s) => s.resetAndDestroy()],
+        ['말을 마치고 떠남', (s) => s.end()],
+        ['답을 받기 전에 먼저 보냄', (s) => s.write(pack(0x80, ROOM))],
+    ])('확인을 기다리다 %s — 바로 자리를 비우고, 끝난 확인은 쓰이지 않는다', async (_name, leave) => {
+        let finish = (_k: object): void => undefined;
+        mockKey.mockImplementation(() => new Promise((r) => { finish = r; }));
+        const fill = Array.from({ length: LIMITS.CHECKING_PER_ADDRESS - 1 }, () => dialPc());
+        const s = connect(port, '127.0.0.1');
+        s.on('error', () => undefined);
+        s.write(`GET ${LIMITS.PATH} HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n`
+            + 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nAuthorization: Bearer omk_live_one\r\n\r\n');
+        await until(() => mockKey.mock.calls.length === LIMITS.CHECKING_PER_ADDRESS);
+        const from = Date.now();
+        leave(s);
+        await new Promise((r) => setTimeout(r, 40));
+        const last = finish;
+        const next = dialPc();
+        await until(() => mockKey.mock.calls.length === LIMITS.CHECKING_PER_ADDRESS + 1);
+        expect(Date.now() - from).toBeLessThan(LIMITS.CHECK_MS - 100);
+        last(KEYS.one);
+        await new Promise((r) => setTimeout(r, 30));
+        expect(relay!.rooms.size().links).toBe(0);
+        for (const c of [...fill, next]) c.ws.terminate();
+        s.destroy();
+    });
+
+    it('늦게 끝난 확인은 쓰이지 않는다', async () => {
+        let finish = (_k: object): void => undefined;
+        mockKey.mockImplementation(() => new Promise((r) => { finish = r; }));
+        await expect(dialPc().refused).resolves.toBe(503);
+        finish(KEYS.one);
+        await new Promise((r) => setTimeout(r, 30));
+        expect(relay!.rooms.size().links).toBe(0);
+    });
+
+    it('한 사용자의 PC 가 JOIN 없이 쌓이지 않는다', async () => {
+        await seatPc();
+        const idle = Array.from({ length: LIMITS.UNJOINED_PER_USER }, () => dialPc());
+        await Promise.all(idle.map((c) => c.open));
+        await expect(dialPc().refused).resolves.toBe(429);
+        await dialPc('two').open;
+        await Promise.all(idle.map((c) => c.closed));
+        await dialPc().open;
     });
 });
 
@@ -256,11 +379,22 @@ describe('끊기', () => {
     it('서버가 내려가면 모두 닫고, 붙는 중이던 것은 받지 않는다', async () => {
         const { pc, phone } = await pair();
         const late = dialPc('two');
-        await until(() => mockAuth.mock.calls.length === 2);
+        await until(() => mockKey.mock.calls.length === 2);
         relay!.stop();
         const down = closeServerConnections(server, chat, 5_000);
         await expect(Promise.all([pc.closed, phone.closed, late.refused])).resolves.toEqual([1001, 1001, 503]);
         await down;
+    });
+
+    it('확인이 끝나지 않아도 서버는 바로 내려간다', async () => {
+        mockKey.mockImplementation(() => new Promise(() => undefined));
+        const waiting = [dialPc(), dialPc('two')];
+        await until(() => mockKey.mock.calls.length === 2);
+        const from = Date.now();
+        relay!.stop();
+        await closeServerConnections(server, chat, 10_000);
+        await expect(Promise.all(waiting.map((c) => c.refused))).resolves.toEqual([503, 503]);
+        expect(Date.now() - from).toBeLessThan(LIMITS.CHECK_MS - 100);
     });
 });
 
@@ -277,17 +411,24 @@ describe('같은 서버의 채팅 소켓', () => {
         expect(chat.clients.size).toBe(7);
     });
 
-    it('꺼져 있으면 중계의 경로는 없는 것이고, 방도 타이머도 듣는 것도 없다', async () => {
+    it('꺼져 있으면 채팅 소켓에 손대지 않고, 방도 타이머도 듣는 것도 없다', async () => {
         relay?.stop();
         await closeServerConnections(server, chat, 200);
+        const untouched = new WebSocketServer({ noServer: true });
+        expect(attachRemoteRelay(untouched, false)).toBeNull();
+        expect(Object.hasOwn(untouched, 'handleUpgrade')).toBe(false);
+        untouched.close();
+
         await start(false);
         expect(relay).toBeNull();
         for (const headers of [{ authorization: 'Bearer omk_live_one' }, { origin: mockOrigin }, {}]) {
-            await expect(dial(headers as Record<string, string>).refused).resolves.toBe(404);
-            await expect(dial(headers as Record<string, string>, `${LIMITS.PATH}?a=1`).refused).resolves.toBe(404);
+            for (const path of [LIMITS.PATH, `${LIMITS.PATH}?a=1`]) {
+                const client = dial(headers as Record<string, string>, path);
+                await until(() => client.got.length === 1);
+                expect(client.got).toEqual([`chat ${path}`]);
+            }
         }
-        expect(mockAuth).not.toHaveBeenCalled();
-        expect(chat.clients.size).toBe(0);
+        expect(mockKey).not.toHaveBeenCalled();
         expect(getEventBus().listenerCount(API_KEY_CHANGED)).toBe(0);
     });
 });

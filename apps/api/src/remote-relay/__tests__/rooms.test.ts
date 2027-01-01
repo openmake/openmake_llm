@@ -268,6 +268,42 @@ describe('상한', () => {
         expect(pc.wire.ended).toEqual([]);
     });
 
+    it('PEER 도 밀린 것에 든다', () => {
+        // 폰이 없는 방에 보낸 PC 에 돌려주는 것
+        const alone = enter(desk());
+        alone.wire.waiting = LIMITS.MAX_PENDING_BYTES - 7;
+        alone.say(pack(0x01));
+        expect([alone.wire.sent, alone.wire.ended]).toEqual([[AWAY], []]);
+        alone.wire.waiting += 1;
+        alone.say(pack(0x01));
+        expect([alone.wire.sent.length, alone.wire.ended]).toEqual([1, ['cut']]);
+        expect(rooms.size()).toMatchObject({ links: 0, rooms: 0 });
+
+        // 폰이 앉을 때 PC 가 밀려 있으면 방이 끝나고 그 폰은 없는 방에 온 것이다
+        const full = enter(desk());
+        full.wire.waiting = LIMITS.MAX_PENDING_BYTES;
+        const late = enter(null);
+        expect([full.wire.ended, late.wire.ended]).toEqual([['cut'], [RELAY_CLOSE.NO_ROOM]]);
+        expect(rooms.size()).toMatchObject({ links: 0, rooms: 0 });
+
+        // 앞 폰이 떠났다고 알리다 PC 가 끊겨도 같다
+        const { pc, phone } = pair();
+        pc.wire.waiting = LIMITS.MAX_PENDING_BYTES;
+        const next = enter(null);
+        expect(phone.wire.ended).toEqual([RELAY_CLOSE.SEAT_LOST]);
+        expect([pc.wire.sent, pc.wire.ended]).toEqual([[], ['cut']]);
+        expect([next.wire.sent, next.wire.ended]).toEqual([[], [RELAY_CLOSE.NO_ROOM]]);
+        expect(rooms.size()).toMatchObject({ links: 0, rooms: 0 });
+    });
+
+    it('PC 가 떠났다는 것을 밀린 폰에 알리지 못하면 끊는다. 한 번만 끝난다', () => {
+        const { pc, phone } = pair();
+        phone.wire.waiting = LIMITS.MAX_PENDING_BYTES;
+        rooms.left(pc.link);
+        expect([phone.wire.sent, phone.wire.ended]).toEqual([[], ['cut']]);
+        expect(rooms.size()).toMatchObject({ links: 0, rooms: 0 });
+    });
+
     it('밀린 것이 PC 쪽이면 방이 끝난다', () => {
         const { pc, phone } = pair();
         pc.wire.waiting = LIMITS.MAX_PENDING_BYTES;

@@ -110,6 +110,13 @@ export class Rooms {
         return ok;
     }
 
+    /** 이 사용자의 PC 가운데 아직 방이 없는 것의 수 */
+    unjoined(userId: string): number {
+        let n = 0;
+        for (const { desk, room } of this.links) if (desk?.userId === userId && !room) n++;
+        return n;
+    }
+
     /** 새로 붙은 연결. 첫 묶음으로 JOIN 을 보내야 한다 */
     add(wire: Wire, desk: Desk | null): Link {
         const link: Link = { wire, desk, room: null, gone: false, alive: true, deadline: null };
@@ -140,8 +147,13 @@ export class Rooms {
         if (!CARRIED.has(kind)) return this.end(link, RELAY_CLOSE.BAD_FRAME);
         if (!link.desk) this.clearDeadline(link);
         const to = link.desk ? room.phone : room.desk;
-        if (!to) return link.wire.send(PEER_AWAY);
-        // 밀린 것은 쌓아 두지 않는다. 닫는 글도 밀린 것 뒤에 서므로 바로 끊는다.
+        if (!to) return this.send(link, PEER_AWAY);
+        this.send(to, data);
+    }
+
+    /** 보내는 길은 이것 하나다. 밀린 것은 쌓아 두지 않는다 — 닫는 글도 밀린 것 뒤에 서므로 바로 끊는다 */
+    private send(to: Link, data: Buffer): void {
+        if (to.gone) return;
         if (to.wire.pending() + data.length > LIMITS.MAX_PENDING_BYTES) return this.end(to, null);
         to.wire.send(data);
     }
@@ -193,11 +205,13 @@ export class Rooms {
         if (!link.desk) {
             if (!room) return this.end(link, RELAY_CLOSE.NO_ROOM);
             if (room.phone) this.end(room.phone, RELAY_CLOSE.SEAT_LOST);
+            // 앞 폰이 떠난 것을 알리다 PC 가 끊겼으면 방도 없다
+            if (room.desk.gone) return this.end(link, RELAY_CLOSE.NO_ROOM);
             link.room = room;
             room.phone = link;
             this.expect(link, LIMITS.FIRST_FRAME_MS);
-            room.desk.wire.send(PEER_HERE);
-            link.wire.send(PEER_HERE);
+            this.send(room.desk, PEER_HERE);
+            this.send(link, PEER_HERE);
             return;
         }
         const { userId } = link.desk;
@@ -235,12 +249,12 @@ export class Rooms {
             room.phone = null;
             if (phone) {
                 phone.room = null;
-                phone.wire.send(PEER_AWAY);
-                this.end(phone, phoneCode);
+                this.send(phone, PEER_AWAY);
+                if (!phone.gone) this.end(phone, phoneCode);
             }
         } else if (room) {
             room.phone = null;
-            room.desk.wire.send(PEER_AWAY);
+            this.send(room.desk, PEER_AWAY);
         }
         if (code === null) link.wire.cut();
         else link.wire.close(code);
