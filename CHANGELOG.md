@@ -1,5 +1,178 @@
 # Changelog
 
+## [1.239.0](https://github.com/openmake/openmake_llm/compare/v1.238.2...v1.239.0) (2027-01-01)
+
+
+### ✨ 기능
+
+* **api:** 원격 중계의 붙기를 좁히고 기다리는 연결에 한도를 둔다 ([56e9ce0](https://github.com/openmake/openmake_llm/commit/56e9ce069ccae8a6cb3878c32c0680674d4c0225))
+* **api:** 원격 중계의 키 확인에 상한을 두고 기록할 것을 정한다 ([a5c26e7](https://github.com/openmake/openmake_llm/commit/a5c26e7b575bc94a91d67445a5be25bb2c5e4c12))
+* **remote:** PC 와 폰 사이의 잠긴 묶음을 나르는 중계를 둔다 ([8f2b27b](https://github.com/openmake/openmake_llm/commit/8f2b27bc9534ad3220952be5571c3da15f1d345c))
+
+## [1.238.2](https://github.com/openmake/openmake_llm/compare/v1.238.1...v1.238.2) (2026-12-31)
+
+
+### 🐛 버그 수정
+
+* **skills:** 내보내기와 게시가 스킬의 실제 판과 도구 사용 규칙을 쓴다 ([aafccff](https://github.com/openmake/openmake_llm/commit/aafccff92c034efb724a73d24a5ba7e703db9d99))
+* **skills:** 내보내기와 게시가 스킬의 실제 판과 도구 사용 규칙을 쓴다 ([011f7a6](https://github.com/openmake/openmake_llm/commit/011f7a6cacc3a8a3146e130318e69036ccb4b7e1))
+
+## [1.238.1](https://github.com/openmake/openmake_llm/compare/v1.238.0...v1.238.1) (2026-12-31)
+
+
+### 🐛 버그 수정
+
+* **agent:** keep recent handoff evidence and avoid redundant context scans ([410fb94](https://github.com/openmake/openmake_llm/commit/410fb94f348d7e67512976a46f8f1b560ea90ca8))
+* **skills:** 가로줄로 시작하는 본문을 지키고 목록을 실행 때의 읽기에 맞춰 쓴다 ([52a644d](https://github.com/openmake/openmake_llm/commit/52a644d47b01588f23dbc838904f45a6a4686cee))
+* **skills:** 내보내기와 게시가 다시 읽을 수 있는 머리말을 쓴다 ([2ba4793](https://github.com/openmake/openmake_llm/commit/2ba4793fb0785cd0c9397f0303d1623ba2a25f68))
+* **skills:** 옛 머리말을 떼는 판단을 설치의 읽기와 같게 한다 ([b542cb4](https://github.com/openmake/openmake_llm/commit/b542cb4883910cbea8366727b75d7cf2d0665e34))
+* **skills:** 줄 끝이 바뀐 본문에서도 맨 앞의 설치 안내를 뗀다 ([50a16d0](https://github.com/openmake/openmake_llm/commit/50a16d04209587307980a220790bd83aaede00f7))
+
+## [1.238.0](https://github.com/openmake/openmake_llm/compare/v1.237.0...v1.238.0) (2026-12-31)
+
+
+### ✨ 기능
+
+* **approval:** 작업 승인 기록에 대상 서버를 남기고, 이어받기는 서버까지 같을 때만 한다 ([9ee61c5](https://github.com/openmake/openmake_llm/commit/9ee61c5d87eeb927d95ec0a4fb550af257de4c90))
+* **egress:** 내부 전용 작업·채팅에서는 시작 훅이 사용자 MCP 서버를 띄우지 않는다 ([69b6438](https://github.com/openmake/openmake_llm/commit/69b64387271e93e94bf8fe7d665769eb439ddfcf))
+* **mcp:** 승인 때 서버를 정하지 못한 외부 호출은 실행할 때 서버 하나를 정해 그리로만 보낸다 ([eeaf7b8](https://github.com/openmake/openmake_llm/commit/eeaf7b808a015018e0ac8ecf7e85a2c45145c5a5))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 실행 소유권을 넘긴 작업도 이 프로세스가 잡은 사용자 MCP 풀 참조를 놓는다 ([373f8bf](https://github.com/openmake/openmake_llm/commit/373f8bf93875f600ce151d7a3e7137bcd1019668))
+* **approval:** 다른 서버의 결정은 새로 물을 때에만 닫고, 되돌리기는 대기 중인 요청도 닫는다 ([1d252c1](https://github.com/openmake/openmake_llm/commit/1d252c1e41b759d1af715247a900eb8cb820533b))
+* **approval:** 다른 서버의 승인 닫기와 새 요청 넣기를 한 트랜잭션으로 한다 ([2207343](https://github.com/openmake/openmake_llm/commit/220734357beacdcd9a608a4acafcee19083e4349))
+* **approval:** 대상 서버가 달라 다시 묻는 호출은 앞 결정을 닫고 묻는다 ([bc16f65](https://github.com/openmake/openmake_llm/commit/bc16f651df6cfa2f932e9b912702f35c39e800e7))
+* **approval:** 대상 서버가 바뀌어 닫힌 승인 대기를 무응답으로 세지 않는다 ([585adfb](https://github.com/openmake/openmake_llm/commit/585adfb93d3b6e9dc96c87ecc6614e47e65163bb))
+* **approval:** 리소스·프롬프트 메타 도구도 정한 서버로만 보내고, 묻지 못한 까닭을 따로 둔다 ([1251131](https://github.com/openmake/openmake_llm/commit/12511319c045fe1125730eecd79db4f9b3d57445))
+* **approval:** 서버가 없는 승인 요청은 한 문장으로 넣는다 ([2d3e0e4](https://github.com/openmake/openmake_llm/commit/2d3e0e4545ecd39b3515163ad6d50b549f219d2a))
+* **approval:** 이름이 여러 서버에 맞으면 묻지 않고, 정하지 못한 호출은 내 서버로만 보낸다 ([97a2efd](https://github.com/openmake/openmake_llm/commit/97a2efd943a2727bd0e0cc9270c8ff1f04ffca33))
+* **approval:** 한 호출의 살아 있는 승인은 서버 하나의 것만 둔다 ([dd069ef](https://github.com/openmake/openmake_llm/commit/dd069ef395958abd56a31f06b95f5d7d32410169))
+* **mcp:** 서버를 이름으로 찾을 때 글자 그대로 같은 이름을 먼저 본다 ([873ece5](https://github.com/openmake/openmake_llm/commit/873ece5ea04cafa4b32696cbaec7cedc86a68e46))
+* **mcp:** 승인을 거친 `mcp_call` 도 내 서버가 있으면 그 서버의 도구만 부른다 ([0393819](https://github.com/openmake/openmake_llm/commit/039381995f50742f0efedba3d36205a221735de9))
+* **mcp:** 승인을 거친 `mcp_call` 은 댄 이름의 서버 안에서만 도구를 찾는다 ([5e6325b](https://github.com/openmake/openmake_llm/commit/5e6325be2f44889e8d45d5e94c606640cfe7cf65))
+* **mcp:** 승인을 묻기 전에 저장된 서버 목록까지 보고 서버를 정한다 ([9111313](https://github.com/openmake/openmake_llm/commit/91113130e82450afed9abd4ce468ab7193f3784b))
+
+## [1.237.0](https://github.com/openmake/openmake_llm/compare/v1.236.1...v1.237.0) (2026-12-31)
+
+
+### ✨ 기능
+
+* **llm:** report pressure transitions without logging requests ([775ee9d](https://github.com/openmake/openmake_llm/commit/775ee9d8fc7b68fddd2c7983711c97c79eafa310))
+* **llm:** reserve chat capacity under shared vLLM pressure ([82e7859](https://github.com/openmake/openmake_llm/commit/82e785970102b0ebe34999186ae2cb381e2ace2a))
+
+## [1.236.1](https://github.com/openmake/openmake_llm/compare/v1.236.0...v1.236.1) (2026-12-31)
+
+
+### ♻️ 리팩터링
+
+* **skill-runtime:** `skill-manager.ts` 에서 배정 스킬 조회를 `skill-manifest-prompt.ts` 로 나눈다 ([4b8a5ce](https://github.com/openmake/openmake_llm/commit/4b8a5cec466ea614fcded9f72cac942b91118b76))
+
+## [1.236.0](https://github.com/openmake/openmake_llm/compare/v1.235.1...v1.236.0) (2026-12-30)
+
+
+### ✨ 기능
+
+* **skills:** `disable-model-invocation` 표시가 있는 스킬은 사용자가 `/이름` 으로 부를 때만 쓴다 ([b7e8de8](https://github.com/openmake/openmake_llm/commit/b7e8de8eed88da7b212ac0be26b3c3cce9c17a1e))
+
+## [1.235.1](https://github.com/openmake/openmake_llm/compare/v1.235.0...v1.235.1) (2026-12-30)
+
+
+### 🐛 버그 수정
+
+* **mcp:** 도구 이름은 한 번만 풀고 그 이름으로 끝까지 부른다 ([f8b505a](https://github.com/openmake/openmake_llm/commit/f8b505a09948ea2ced8c7bbd760613aa5de45229))
+* **mcp:** 도구 호출의 이름과 서버를 한 번 정해 승인과 실행이 함께 쓴다 ([cb9cdba](https://github.com/openmake/openmake_llm/commit/cb9cdba81a39770466611b7646b8869c99d691e3))
+* **mcp:** 여러 주소로 풀리는 원격 서버와 인자 검사 순서를 다듬는다 ([b360695](https://github.com/openmake/openmake_llm/commit/b360695a7246f35abb9cd3208af997ab48cd77fe))
+* **mcp:** 외부 MCP 도구에 경로 인자를 그대로 넘긴다 ([28bb4d5](https://github.com/openmake/openmake_llm/commit/28bb4d551baffeef973568ea744463c5d9de51c6))
+* **mcp:** 원격 서버의 요청 주소와 도구 이름 확인을 한 번 더 맞춘다 ([b3daf49](https://github.com/openmake/openmake_llm/commit/b3daf495e3a96e0158979518ba6dcd636db3c6f2))
+
+
+### ♻️ 리팩터링
+
+* **mcp:** 도구 라우터와 외부 클라이언트를 파일 크기 상한 아래로 나눈다 ([83b95bd](https://github.com/openmake/openmake_llm/commit/83b95bd333a4c8503a2cc5d11a57b162b5cf7fb8))
+
+## [1.235.0](https://github.com/openmake/openmake_llm/compare/v1.234.0...v1.235.0) (2026-12-30)
+
+
+### ✨ 기능
+
+* **llm:** prioritize interactive requests and bound background concurrency on shared local engines ([2538dfa](https://github.com/openmake/openmake_llm/commit/2538dfabb6ce72577e5a61ecd97a18638d1621f7))
+* **llm:** 로컬 대화 우선 대기열과 백그라운드 동시성 제어 ([eab4f9c](https://github.com/openmake/openmake_llm/commit/eab4f9cbfa51e567d112e42738fc1aafcdfbe88e))
+
+## [1.234.0](https://github.com/openmake/openmake_llm/compare/v1.233.1...v1.234.0) (2026-12-29)
+
+
+### ✨ 기능
+
+* **agent:** fold older tool results at configurable local input pressure ([4ff1570](https://github.com/openmake/openmake_llm/commit/4ff157001492f874ea039d3524a852a2f76e67bc))
+* **agent:** 로컬 입력 예산에 따른 도구 결과 접기 ([6b3db5e](https://github.com/openmake/openmake_llm/commit/6b3db5e765b71106ebaf7e4a71db52a162579e0e))
+
+## [1.233.1](https://github.com/openmake/openmake_llm/compare/v1.233.0...v1.233.1) (2026-12-29)
+
+
+### 🐛 버그 수정
+
+* **api:** 그대로 보이는 것은 셸의 글 안으로만 좁힌다 ([2963165](https://github.com/openmake/openmake_llm/commit/296316585d2a4b721045a348a9f36a9fb807f532))
+* **api:** 긴 글에서도 바로 끝나고, 셸이 돌릴 명령은 승인하는 사람에게 그대로 보인다 ([2ce166f](https://github.com/openmake/openmake_llm/commit/2ce166f7c2a112be2b551249d9d174d1b7baf207))
+* **api:** 이름과 셸의 글도 다른 글과 같은 길로 보인다 ([2ca849d](https://github.com/openmake/openmake_llm/commit/2ca849de2f0d3e822fee05c6b36a4d74145d0c13))
+
+## [1.233.0](https://github.com/openmake/openmake_llm/compare/v1.232.14...v1.233.0) (2026-12-29)
+
+
+### ✨ 기능
+
+* **api:** 로컬 추론에 메타데이터 전용 한도 조회와 도구 정렬 옵션 추가 ([0f1159d](https://github.com/openmake/openmake_llm/commit/0f1159dc3de180a9ceef041e5dde27c276ae8809))
+* **monitoring:** 노드 지표에 프리픽스 캐시와 추측 디코딩 토큰 집계 추가 ([1132743](https://github.com/openmake/openmake_llm/commit/1132743012dd53eb9634db8d9c039976d7074fd2))
+
+## [1.232.14](https://github.com/openmake/openmake_llm/compare/v1.232.13...v1.232.14) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **web:** 데스크톱 앱 화면에 서버 없이 대화할 수 있음을 적는다 ([5b22a31](https://github.com/openmake/openmake_llm/commit/5b22a315083e4dc176fac5c927832be7ecaff64a))
+
+## [1.232.13](https://github.com/openmake/openmake_llm/compare/v1.232.12...v1.232.13) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **bridge:** Windows 에서 도구 폴더의 링크가 작업 폴더의 위를 가리키면 연결이 거절되던 것을 고친다 ([ca51432](https://github.com/openmake/openmake_llm/commit/ca514320ca08074adb863611f9f0aaf65ec121c6))
+* **bridge:** 앱의 지원 폴더도 샌드박스에서 닫는다 ([604de1f](https://github.com/openmake/openmake_llm/commit/604de1f94666331dccb1b299c77784d6a5c510c7))
+
+## [1.232.12](https://github.com/openmake/openmake_llm/compare/v1.232.11...v1.232.12) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **bridge:** Linux 샌드박스 기록을 openmake_code 와 같은 글로 적고 같은 것을 남긴다 ([1d5fe8c](https://github.com/openmake/openmake_llm/commit/1d5fe8c46537140722dbb107069c4d67c9712a65))
+* **bridge:** 도구 프로파일도 연결 때 정한 전용 캐시 자리를 쓴다 ([5484734](https://github.com/openmake/openmake_llm/commit/548473467e247679311672f500349ecaca691666))
+* **bridge:** 링크로 이어 둔 자격증명을 openmake_code 0.14.3 과 같은 규칙으로 지킨다 ([bd087c7](https://github.com/openmake/openmake_llm/commit/bd087c789e0b1c8cb05d3cbb875a5b00695d609a))
+* **bridge:** 링크로 이어 둔 자격증명을 지키는 규칙을 openmake_code 0.14.3 의 마지막 판과 맞춘다 ([cb735ed](https://github.com/openmake/openmake_llm/commit/cb735ed2756481d7b112cbb12eac908b816f7e34))
+
+## [1.232.11](https://github.com/openmake/openmake_llm/compare/v1.232.10...v1.232.11) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **deps:** bump nodemailer from 10.6.8 to 11.1.0 ([51c286f](https://github.com/openmake/openmake_llm/commit/51c286f204fb466719f062b978c1385d5608111e))
+* **deps:** bump the minor-and-patch group with 11 updates ([0668ba5](https://github.com/openmake/openmake_llm/commit/0668ba566c590e30d6ada55035a10f6d459c52db))
+* **deps:** 디자인 시스템 0.7.35 에 맞춰 컴포넌트 참조를 다시 만든다 ([66a31bc](https://github.com/openmake/openmake_llm/commit/66a31bce216e8c6a321794c2ad54dca9c5b5b7c9))
+
+## [1.232.10](https://github.com/openmake/openmake_llm/compare/v1.232.9...v1.232.10) (2026-12-28)
+
+
+### 🐛 버그 수정
+
+* **deps:** litellm 1.114.2 → 1.115.1 ([89ef104](https://github.com/openmake/openmake_llm/commit/89ef1041a40aa35223a22c8ce15597a7f2148379))
+
+## [1.232.9](https://github.com/openmake/openmake_llm/compare/v1.232.8...v1.232.9) (2026-12-27)
+
+
+### 📝 문서
+
+* **changelog:** 1.232.9 에 실리는 시험 안정화([#3075](https://github.com/openmake/openmake_llm/issues/3075))를 적는다 ([11d6a21](https://github.com/openmake/openmake_llm/commit/11d6a219b6dbb160336ed68a59b31dfc7d629c87))
+
 ## [1.232.8](https://github.com/openmake/openmake_llm/compare/v1.232.7...v1.232.8) (2026-12-27)
 
 
