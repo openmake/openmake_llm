@@ -140,6 +140,30 @@ export function readTalk(value: unknown): FromDesk | null {
   return { ...said, chat: { ...said.chat, blocks } };
 }
 
+/** 쥐고 있는 대화의 상한. 넘으면 오래된 조각부터 놓는다 */
+export const KEEP = { BLOCKS: 2_000, CHARS: 4_000_000 } as const;
+/** 조각은 바뀌지 않으므로 글자 수는 한 번만 센다 */
+const sizes = new WeakMap<Block, number>();
+function sizeOf(block: Block): number {
+  const size = sizes.get(block) ?? JSON.stringify(block).length;
+  sizes.set(block, size);
+  return size;
+}
+
+/** 쥐고 있는 대화. `cut` 은 놓은 조각 가운데 마지막 것의 번호 */
+export type Kept = Talk & { readonly cut: number | null };
+
 /** 가진 대화에 받은 것을 잇는다. 번호가 `from` 이상인 것은 새것으로 바뀐다 */
-export const join = (have: Talk | null, got: Talk): Talk =>
-  ({ ...got, blocks: [...(have?.blocks ?? []).filter((b) => b.id < got.from), ...got.blocks] });
+export function join(have: Kept | null, got: Talk): Kept {
+  const all = [...(have?.blocks ?? []).filter((b) => b.id < got.from), ...got.blocks];
+  let first = all.length;
+  let chars = 0;
+  while (first > 0 && all.length - first < KEEP.BLOCKS) {
+    chars += sizeOf(all[first - 1]);
+    if (chars > KEEP.CHARS) break;
+    first--;
+  }
+  const before = have?.cut ?? null;
+  const cut = first > 0 ? all[first - 1].id : before !== null && before < got.from ? before : null;
+  return { ...got, blocks: all.slice(first), cut };
+}

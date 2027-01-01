@@ -54,6 +54,7 @@
 .omk-remote .btn.pri { background: var(--acc); color: var(--acc-tx); }
 .omk-remote .btn.danger { color: var(--bad); }
 .omk-remote .btn.older { width: 100%; margin-top: 18px; }
+.omk-remote p.trust { margin: 0 auto 20px; max-width: 34em; text-align: center; }
 .omk-remote p.hint, .omk-remote span.hint { margin-top: 9px; color: var(--tx3); font-size: 12.5px; }
 
 .omk-remote .diff { margin-top: 10px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--code); font-family: var(--mono); font-size: 12.5px; }

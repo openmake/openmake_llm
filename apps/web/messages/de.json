@@ -5788,7 +5788,7 @@
     "failedT": "Kopplung fehlgeschlagen",
     "failed": {
       "qr": "Das ist nicht der QR-Code des PCs oder ein Teil fehlt. Scannen Sie den Code am PC erneut.",
-      "late": "Zwei Minuten sind abgelaufen. Lassen Sie am PC einen neuen QR-Code anzeigen und scannen Sie ihn.",
+      "late": "Die Zeit ist abgelaufen. Lassen Sie am PC einen neuen QR-Code anzeigen und scannen Sie ihn.",
       "other": "Das ist nicht der PC aus dem QR-Code. Lassen Sie am PC einen neuen QR-Code anzeigen und scannen Sie ihn.",
       "broken": "Die Verbindung wurde unterbrochen oder der PC hat sie nicht angenommen. Lassen Sie am PC einen neuen QR-Code anzeigen und scannen Sie ihn."
     },
@@ -5863,6 +5863,8 @@
       "cut": "Die Antwort wurde abgeschnitten. Sie können sie am PC lesen.",
       "unknown": "Sie können diese Antwort am PC lesen."
     },
+    "cut": "Frühere Nachrichten können Sie am PC ansehen.",
+    "trust": "Der Server kann die Inhalte während der Übertragung nicht lesen. Diese Seite selbst kommt vom Server. Koppeln Sie daher nur, wenn Sie dem Server vertrauen.",
     "long": "Diesen Teil können Sie am PC ansehen.",
     "op": {
       "read": "gelesen",

@@ -18,6 +18,28 @@ import { RemoteViewer } from '../../apps/web/app/remote/viewer';
 import { commandAsk, FakeDesk, FakePasskey, FakeStore, fill, hex } from './remote-desk';
 
 const ROOM = fill(16, 7);
+/** 화면의 칸. 카드의 자리와 높이를 시험이 정하고, `move` 가 구른 것을 알린다 */
+class Port {
+    static height = 600;
+    static card = { top: 0, height: 300 };
+    private static all = new Set<Port>();
+    private readonly seen = new Set<Element>();
+    constructor(private readonly on: (e: unknown[]) => void) { Port.all.add(this); }
+    observe(el: Element): void {
+        this.seen.add(el);
+        setImmediate(() => {
+            if (!this.seen.has(el)) return;
+            const { top, height } = Port.card;
+            const [from, to] = [Math.max(0, top), Math.min(Port.height, top + height)];
+            const isIntersecting = to > from;
+            this.on([{ isIntersecting, boundingClientRect: { top, height }, intersectionRect: isIntersecting ? { top: from, bottom: to, height: to - from } : { top: 0, bottom: 0, height: 0 } }]);
+        });
+    }
+    unobserve(el: Element): void { this.seen.delete(el); }
+    disconnect(): void { this.seen.clear(); Port.all.delete(this); }
+    static get watching(): number { return Port.all.size; }
+    static reset(): void { Port.card = { top: 0, height: 300 }; Port.all.clear(); }
+}
 const LINES = readFileSync('tests/web/remote-talk/from-desk.jsonl', 'utf8').trimEnd().split('\n');
 
 async function show(t: TestContext, { hash, isPaired = true, text = ko, isStrict = false, onWindow }: {
@@ -30,6 +52,8 @@ async function show(t: TestContext, { hash, isPaired = true, text = ko, isStrict
     desk.first = desk.ready;
     const said = hash ? `#${await hash(desk)}` : '';
     const g = globalThis as unknown as Record<string, unknown>;
+    Port.reset();
+    g.IntersectionObserver = Port;
     const ui = <RemoteViewer deps={{ dial: desk.dial, store: kept, passkey: key, missing: () => null, host: () => 'omk.example.com' }} />;
     const v = await mount(isStrict ? <div id="strict" /> : ui, {}, {
         messages: { remote: text.remote }, locale: text === ko ? 'ko' : 'en', url: `https://omk.example.com/remote${said}`,
@@ -47,8 +71,21 @@ async function show(t: TestContext, { hash, isPaired = true, text = ko, isStrict
         assert.deepEqual(v.intlErrors, []);
         delete g.location;
         delete g.history;
+        assert.equal(Port.watching, 0);
+        delete g.IntersectionObserver;
     });
-    return { desk, kept, key, v };
+    const doc = v.window.document;
+    const scroll = async (top: number) => {
+        Port.card = { ...Port.card, top };
+        doc.querySelector('.body')!.dispatchEvent(new v.window.Event('scroll'));
+        await v.settle(60);
+    };
+    const look = async (visibilityState: 'visible' | 'hidden') => {
+        Object.defineProperty(doc, 'visibilityState', { value: visibilityState, configurable: true });
+        doc.dispatchEvent(new v.window.Event('visibilitychange'));
+        await v.settle(60);
+    };
+    return { desk, kept, key, v, scroll, look };
 }
 
 test('화면: 주소의 # 뒤를 바로 지우고, 두 번 도는 효과에서도 QR 을 한 번만 쓴다', async (t) => {
@@ -126,6 +163,100 @@ test('화면: 그렸다는 말은 그린 것이 나간 뒤, 두 번째 그리기
         frames[n - 1]();
     }
     await v.until(() => desk.of('drawn').length === 1, '그림');
+});
+
+test('화면: 카드가 화면 밖에 있으면 그렸다고 하지 않고, 들어오면 그때부터 센다', async (t) => {
+    const { v, desk, scroll } = await show(t);
+    await v.until(() => v.text().includes(ko.remote.linked), '이어짐');
+    Port.card = { top: 700, height: 300 };
+    await desk.ask(commandAsk(1, 'ls'));
+    await v.until(() => v.text().includes(ko.remote.askCap), '물음');
+    await v.settle(900);
+    await scroll(400); // 아래가 잘린다
+    assert.equal(desk.of('drawn').length, 0);
+    assert.equal(v.button(ko.remote.allow).disabled, true);
+    await scroll(300);
+    await v.until(() => desk.of('drawn').length === 1, '그림');
+    assert.equal(v.button(ko.remote.allow).disabled, true);
+    await v.until(() => !v.button(ko.remote.allow).disabled, '단추');
+});
+
+test('화면: 화면보다 긴 카드는 위에서 아래까지 이어서 보아야 그렸다고 한다', async (t) => {
+    const { v, desk, scroll } = await show(t);
+    await v.until(() => v.text().includes(ko.remote.linked), '이어짐');
+    Port.card = { top: 0, height: 2_000 };
+    await desk.ask(commandAsk(1, 'ls'));
+    await v.until(() => v.text().includes(ko.remote.askCap), '물음');
+    await scroll(-1_400); // 가운데를 건너뛰고 맨 아래로
+    assert.equal(desk.of('drawn').length, 0);
+    for (const top of [-500, -1_000]) await scroll(top);
+    assert.equal(desk.of('drawn').length, 0);
+    await scroll(-1_400);
+    await v.until(() => desk.of('drawn').length === 1, '그림');
+});
+
+test('화면: 문서가 가려져 있으면 그렸다고 하지 않고, 다시 보이면 처음부터 본다', async (t) => {
+    const frames: (() => void)[] = [];
+    const { v, desk, look, scroll } = await show(t, { onWindow: () => Object.assign(globalThis, { requestAnimationFrame: (f: () => void) => frames.push(f) }) });
+    await v.until(() => v.text().includes(ko.remote.linked), '이어짐');
+    await look('hidden');
+    await desk.ask(commandAsk(1, 'ls'));
+    await v.until(() => v.text().includes(ko.remote.askCap), '물음');
+    await v.settle(60);
+    assert.equal(frames.length, 0);
+    await look('visible');
+    assert.equal(frames.length, 1);
+    frames[0]();
+    // 그림이 나가기 전에 가려졌다. 남은 차례가 돌아도 보내지 않는다
+    Object.defineProperty(v.window.document, 'visibilityState', { value: 'hidden', configurable: true });
+    frames[1]();
+    await v.settle(60);
+    assert.equal(desk.of('drawn').length, 0);
+    // 다 보였지만 그림이 나가기 전에 화면 밖으로 밀렸다
+    await look('visible');
+    const pushed = frames.length;
+    await scroll(700);
+    for (let i = pushed - 1; i < frames.length; i++) frames[i]();
+    await v.settle(60);
+    assert.equal(desk.of('drawn').length, 0);
+    // 긴 카드의 위쪽만 보고 가렸다가 아래쪽에서 다시 열면, 위쪽부터 다시 본다
+    Port.card = { top: 0, height: 1_000 };
+    await look('visible');
+    const before = frames.length;
+    await look('hidden');
+    Port.card = { top: -400, height: 1_000 };
+    await look('visible');
+    assert.equal(frames.length, before);
+    await scroll(0);
+    await scroll(-400);
+    assert.equal(frames.length, before + 1);
+    frames[before]();
+    frames[before + 1]();
+    await v.until(() => desk.of('drawn').length === 1, '그림');
+});
+
+test('화면: 짝짓는 동안 이 화면을 서버가 내준다는 것을 알린다', async (t) => {
+    const pairing = await show(t, { isPaired: false, hash: (d) => { d.first = null; return d.qr(ROOM, fill(32, 3)); } });
+    await pairing.v.until(() => /\d{6}/.test(pairing.v.text()), '여섯 자리');
+    assert.ok(pairing.v.text().includes(ko.remote.trust));
+    await pairing.desk.enroll();
+    await pairing.v.until(() => pairing.v.text().includes(ko.remote.enrollT), '등록');
+    assert.ok(pairing.v.text().includes(ko.remote.trust));
+});
+
+test('화면: 결과를 들은 물음도 잠기면 사라진다', async (t) => {
+    const { v, desk } = await show(t);
+    await v.until(() => v.text().includes(ko.remote.linked), '이어짐');
+    const ask = await desk.ask(commandAsk(1, 'ls', { title: '이 물음의 제목' }));
+    await v.until(() => v.text().includes(ko.remote.askCap) && !v.button(ko.remote.allow).disabled, '단추');
+    await v.click(v.button(ko.remote.allow));
+    await v.until(() => desk.of('approve').length === 1, '보냄');
+    await desk.result(ask, true);
+    await v.until(() => v.text().includes(ko.remote.note.allowedCommand), '허락됨');
+    assert.ok(v.text().includes('이 물음의 제목'));
+    await desk.locked();
+    await v.until(() => v.text().includes(ko.remote.relockT), '잠김');
+    for (const s of ['이 물음의 제목', ko.remote.note.allowedCommand]) assert.ok(!v.text().includes(s), s);
 });
 
 test('화면: PC 에서만 답하는 물음에는 단추가 없고, 대화의 조각을 모두 글자로 그린다', async (t) => {

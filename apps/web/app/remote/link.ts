@@ -3,7 +3,7 @@
  *
  * 지키는 것(규격 2, 3.6, 5절):
  * - 새 방에서 PC 가 이 폰을 받아들일 때까지 "짝지었다"고 하지 않는다.
- * - `DRAWN` 은 화면이 물음을 정말 그렸다고 알린 뒤에만 보내고, 단추는 그 뒤에 연다.
+ * - `DRAWN` 은 물음이 정말 보였을 때만, 보내는 순간에도 보일 때만 보내고, 단추는 그 뒤에 연다.
  * - `RESULT` 를 듣기 전에는 허락되었다고 하지 않는다. 오지 않으면 PC 에서 확인하라고 한다.
  * - 잠기거나 끊기면 대화와 물음을 모두 놓는다.
  */
@@ -15,11 +15,13 @@ import { Connection, NO_DESK, type Over } from "./connection";
 import type { Passkey } from "./passkey";
 import type { Dial } from "./relay";
 import type { Pair, Store } from "./store";
-import { type FromDesk, join, readTalk, type Talk, type ToDeskTalk } from "./talk";
+import { type FromDesk, join, type Kept, readTalk, type ToDeskTalk } from "./talk";
 
 export const TIMES = {
-  /** 짝짓기 전체(규격 2.2) */
+  /** 맺은 때부터 기기 잠금을 등록해 새 방을 받을 때까지(규격 2.2) */
   PAIR: 120_000,
+  /** 새 방을 받은 때부터 적었다고 말할 때까지(규격 2.2). 넘으면 PC 는 이 짝을 버린다 */
+  SAVE: 30_000,
   /** 새 방이 없다는 답을 믿기까지(규격 2.2) */
   NEW_ROOM: 30_000,
   /** 그동안 다시 붙는 사이(규격 11.5). 잇달아 두 번 짝지어도 중계가 받는 한 주소 1분 30번 안이다 */
@@ -36,6 +38,9 @@ export const TIMES = {
   RETRY_MOST: 30_000,
 } as const;
 
+/** 함께 쥐는 물음의 수. 넘게 내는 PC 와는 잇지 않는다 */
+export const ASKS_MOST = 64;
+
 /** 저절로 다시 붙지 않는 번호: 자리를 잃음, 다른 계정의 방, 키나 계정이 끝남 */
 const STAY_OFF: Record<number, "elsewhere" | "refused"> = { 4409: "elsewhere", 4403: "refused", 1008: "refused" };
 
@@ -51,7 +56,8 @@ export interface Card {
 /** 끝난 물음 하나의 결과 */
 export interface Note {
   readonly how: "allowed" | "denied" | "unsure";
-  readonly title: string;
+  /** 잠기면 제목은 놓으므로, 그 앞의 물음에는 없다 */
+  readonly title: string | null;
   readonly isCommand: boolean;
 }
 
@@ -63,13 +69,13 @@ export type State =
   /** 짝을 다시 지어야 한다: 열쇠가 없다, 그 PC 가 아니다, PC 에 새 방이 없다 */
   | { at: "repair"; why: "nokey" | "other" | "gone" }
   | { at: "off"; why: "lost" | "elsewhere" | "refused"; note: Note | null }
-  | { at: "locked"; step: "ask" | "checking" | "sent"; isMissed: boolean; note: Note | null }
+  | { at: "locked"; step: "ask" | "checking" | "sent"; isMissed: boolean }
   | {
       at: "open";
       /** 방금 짝지었다 */
       isNew: boolean;
       now: Extract<FromDesk, { type: "now" }> | null;
-      talk: Talk | null;
+      talk: Kept | null;
       /** 열린 대화를 한 번은 읽었나 */
       isRead: boolean;
       isStopping: boolean;
@@ -127,6 +133,11 @@ export class Link {
   /** 짝지은 뒤 새 방에서 아직 받아들여지지 않았다. 그때까지 해 볼 때 */
   private newUntil = 0;
   private tries = 0;
+  /** 결과를 듣지 못한 답이 잠기기 앞에 있었다. 제목은 놓고 이것만 쥐었다가 풀린 뒤에 알린다 */
+  private isOwed = false;
+  private isHidden = false;
+  /** `DRAWN` 을 보내는 중인 물음 */
+  private telling: Ask | null = null;
   private check: Check | null = null;
   /** 등록, 풀기, 허락에 넣을 값. 누른 그 자리에서 부를 수 있게 미리 만든다 */
   private enrolling: { n: Uint8Array; options: PublicKeyCredentialCreationOptions; identity: Identity } | null = null;
@@ -174,6 +185,7 @@ export class Link {
     this.paired = null;
     this.newUntil = 0;
     this.tries = 0;
+    this.isOwed = false;
   }
 
   /** 끊긴 것을 지금 다시 붙인다 */
@@ -183,8 +195,17 @@ export class Link {
     this.join();
   }
 
+  /** 화면이 가려졌다. 단추가 열릴 때까지는 보이는 동안만 센다 */
+  hide(): void {
+    this.isHidden = true;
+    this.stop("arm");
+  }
+
   /** 화면이 다시 보인다. 저절로 다시 붙던 중이면 기다리지 않는다 */
   wake(): void {
+    this.isHidden = false;
+    const card = this.top();
+    if (card?.step === "armed") this.arm(card.ask);
     if (this.state.at === "off" && this.state.why === "lost") this.retry();
   }
 
@@ -217,17 +238,19 @@ export class Link {
       this.hangUp();
       this.set({ at: "failed", why });
     };
-    this.after("pair", TIMES.PAIR, () => fail("late"));
     this.connection = new Connection(this.deps.dial, qr.room, () => pair(qr, identity), {
       linked: (session) => {
         this.session = session;
+        this.after("pair", TIMES.PAIR, () => fail("late"));
         this.set({ at: "pairing", step: "digits", digits: session.digits, isMissed: false });
       },
       said: async (m) => {
         if (m.kind === "enroll") return this.asked(m, identity);
-        if (m.kind === "paired") return this.save(m.room, identity, () => fail("broken"));
+        if (m.kind !== "paired") return;
+        this.after("pair", TIMES.SAVE, () => fail("late"));
+        return this.save(m.room, identity, () => fail("broken"));
       },
-      over: (o) => fail(o.why === "closed" ? "broken" : o.why),
+      over: (o) => fail(o.why === "closed" || o.why === "left" ? "broken" : o.why),
     });
   }
 
@@ -265,6 +288,8 @@ export class Link {
       if (turn === this.turn) fail();
       return;
     }
+    // 그 사이에 끝났으면 PC 는 이 짝을 적지 않는다. 없는 방을 가리키는 것은 남기지 않는다
+    if (connection !== this.connection) return void this.deps.store.clear().catch(() => undefined);
     await connection.say({ kind: "paired_ok" });
     if (turn !== this.turn || connection !== this.connection) return;
     this.hangUp();
@@ -295,6 +320,8 @@ export class Link {
     const note = this.unsure();
     this.hangUp();
     if (over.why === "other") return this.set({ at: "repair", why: "other" });
+    const stay = over.why === "closed" ? STAY_OFF[over.code] : undefined;
+    if (stay) this.newUntil = 0;
     if (this.newUntil) {
       if (Date.now() < this.newUntil) return this.after("retry", TIMES.NEW_ROOM_EVERY, () => this.join());
       this.newUntil = 0;
@@ -305,7 +332,7 @@ export class Link {
         return void this.deps.store.clear().catch(() => undefined);
       }
     }
-    const why = (over.why === "closed" && STAY_OFF[over.code]) || "lost";
+    const why = stay ?? "lost";
     this.set({ at: "off", why, note });
     if (why === "lost") this.after("retry", Math.min(TIMES.RETRY_MOST, TIMES.RETRY_FIRST * 2 ** this.tries++), () => this.join());
   }
@@ -334,7 +361,8 @@ export class Link {
     this.accepted();
     const isNew = this.newUntil > 0;
     this.newUntil = 0;
-    const note = this.state.at === "off" || this.state.at === "locked" ? this.state.note : null;
+    const note: Note | null = this.isOwed ? { how: "unsure", title: null, isCommand: false } : this.state.at === "off" ? this.state.note : null;
+    this.isOwed = false;
     this.set({
       at: "open", isNew, now: null, talk: null, isRead: false, isStopping: false, card: null, more: 0, unreadable: 0, note,
     });
@@ -347,12 +375,13 @@ export class Link {
     this.accepted();
     this.newUntil = 0;
     const note = this.unsure() ?? (this.state.at === "off" || this.state.at === "open" ? this.state.note : null);
+    this.isOwed ||= note?.how === "unsure";
     this.forget();
-    this.set({ at: "locked", step: "sent", isMissed: false, note });
+    this.set({ at: "locked", step: "sent", isMissed: false });
     const options = await unlockOptions(this.deps.host(), paired.credential, session.conn, n);
     if (session !== this.session) return;
     this.unlocking = { n, options };
-    this.set({ at: "locked", step: "ask", isMissed: false, note });
+    this.set({ at: "locked", step: "ask", isMissed: false });
   }
 
   async unlock(): Promise<void> {
@@ -374,6 +403,7 @@ export class Link {
   private async put(ask: Ask, paired: Pair): Promise<void> {
     const { session } = this;
     if (!session) return;
+    if (!this.asks.has(ask.id) && this.asks.size >= ASKS_MOST) return this.lost({ why: "broken" });
     const options = await approveOptions(this.deps.host(), paired.credential, session.conn, ask);
     if (session !== this.session) return;
     this.dropCheck(ask.id);
@@ -382,12 +412,27 @@ export class Link {
     this.lay({ note: null });
   }
 
-  /** 화면이 이 물음을 다 그렸다 */
-  async drawn(ask: Ask): Promise<void> {
+  /** 이 물음이 다 보였다. 먼저 온 것을 다룬 뒤, 보내는 순간에 `isSeen` 을 다시 본다. 알렸으면 참이다 */
+  async drawn(ask: Ask, isSeen: () => boolean): Promise<boolean> {
     const card = this.top();
-    if (!card || card.ask !== ask || card.step !== "drawing") return;
-    this.step(card, "armed");
-    await this.connection?.tell({ kind: "drawn", id: ask.id, n: ask.n, shown: ask.shown }, () => this.top()?.ask === ask);
+    if (!card || card.ask !== ask || this.telling === ask) return false;
+    if (card.step !== "drawing") return true;
+    this.telling = ask;
+    let isSent = false;
+    await this.connection?.tell({ kind: "drawn", id: ask.id, n: ask.n, shown: ask.shown }, () => {
+      isSent = this.top()?.ask === ask && isSeen();
+      return isSent;
+    });
+    if (this.telling === ask) this.telling = null;
+    const now = this.top();
+    if (!isSent || now?.ask !== ask) return isSent;
+    this.step(now, "armed");
+    this.arm(ask);
+    return true;
+  }
+
+  private arm(ask: Ask): void {
+    if (this.isHidden) return;
     this.after("arm", TIMES.ARM, () => {
       const now = this.top();
       if (now?.ask === ask && now.step === "armed") this.step(now, "open");
@@ -542,6 +587,7 @@ export class Link {
     this.check = null;
     this.asks.clear();
     this.answered = null;
+    this.telling = null;
     this.unlocking = null;
     this.reading = { at: 0, isWaiting: false, isStale: false };
   }

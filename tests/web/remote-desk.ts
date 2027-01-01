@@ -144,6 +144,7 @@ export class FakeDesk {
     now = (over: object = {}) => this.json({ type: 'now', session: 's-1', asks: [], deskOnly: [], untold: 0, ...over });
     /** 중계가 닫는다 */
     drop = (code: number) => this.on!.closed(code);
+    sit = () => this.on!.peer(true);
     leave = () => this.on!.peer(false);
 
     of = (kind: string) => this.heard.filter((h) => h.kind === kind);
@@ -195,7 +196,9 @@ export class FakeStore implements Store {
     isBroken = false;
     saves = 0;
     load = async () => { if (this.isBroken) throw new Error('막힘'); return this.pair; };
-    save = async (pair: Pair) => { if (this.isBroken) throw new Error('막힘'); this.saves++; this.pair = pair; };
+    /** 적는 데 걸리는 동안 */
+    slow: Promise<void> | null = null;
+    save = async (pair: Pair) => { await this.slow; if (this.isBroken) throw new Error('막힘'); this.saves++; this.pair = pair; };
     clear = async () => { this.pair = null; };
     /** 이미 짝지은 폰 */
     keep(identity: Identity, desk: FakeDesk, room: Uint8Array): void {

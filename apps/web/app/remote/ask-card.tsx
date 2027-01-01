@@ -2,25 +2,22 @@
 
 /** 물음 — 폰에서 답하는 것 하나, PC 에서만 답하는 것, 끝난 것의 결과 */
 import { useTranslations } from "next-intl";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { Card, Link, Note, State } from "./link";
+import { watchSeen } from "./seen";
 
 /** 글 앞의 `+`·`-` 는 PC 가 이미 적었다. 색만 입힌다 */
 const MARKS = new Set(["add", "remove", "skip"]);
 
 /**
  * 허락할 것. 칸을 하나도 접거나 자르지 않고 모두 그리고, 단추는 맨 아래에 둔다.
- * 그린 것이 화면에 나간 뒤(두 번째 그리기 차례)에야 그렸다고 알린다. 보이지 않는 창에서는 그 차례가 오지 않는다.
+ * 위에서 아래까지 정말 화면에 보인 뒤에야 그렸다고 알린다(seen.ts).
  */
 export function AskCard({ card, more, link }: { card: Card; more: number; link: Link }) {
   const t = useTranslations("remote");
   const { ask, shown, step } = card;
-  useEffect(() => {
-    let at = requestAnimationFrame(() => {
-      at = requestAnimationFrame(() => void link.drawn(ask));
-    });
-    return () => cancelAnimationFrame(at);
-  }, [ask, link]);
+  const at = useRef<HTMLElement>(null);
+  useEffect(() => (at.current ? watchSeen(at.current, (isSeen) => link.drawn(ask, isSeen)) : undefined), [ask, link]);
 
   const { command, detail } = shown;
   const hint = {
@@ -28,7 +25,7 @@ export function AskCard({ card, more, link }: { card: Card; more: number; link: 
     sent: t("sent"), refused: t("refusedAsk"), unsure: t("unsureAsk"),
   }[step];
   return (
-    <section className="ask" aria-label={t("askCap")}>
+    <section ref={at} className="ask" aria-label={t("askCap")}>
       <div className="cap">{t("askCap")}</div>
       <h2>{shown.title}</h2>
       {shown.body && <p>{shown.body}</p>}
@@ -71,7 +68,7 @@ export function NoteCard({ note }: { note: Note }) {
   return (
     <section className="ask" role="status">
       <h2>{t(note.how === "allowed" && note.isCommand ? "note.allowedCommand" : `note.${note.how}`)}</h2>
-      <p>{note.title}</p>
+      {note.title !== null && <p>{note.title}</p>}
     </section>
   );
 }

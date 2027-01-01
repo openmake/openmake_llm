@@ -7,12 +7,22 @@ import { CSP_DIRECTIVE, CSP_SOURCE } from "./csp-policy";
  */
 export const REMOTE_ROUTE = {
   PATH: "/remote",
-  /** proxy 가 붙이는 요청 헤더. 클라이언트가 보낸 것은 proxy 가 지운다 */
+  /** proxy 만 붙이는 요청 헤더. 이것을 실어 온 요청은 모두 proxy 를 거치고, proxy 가 지운다 */
   HEADER: "x-omk-remote",
+  MARK: "1",
+  /** 주소에서 떼어 낸 QR 의 글을 화면이 집어 갈 때까지 두는 `window` 의 칸 */
+  TAKEN: "__omkRemoteQr",
 } as const;
+
+/** 문서의 맨 앞에서 도는 것 — QR 의 글(`#` 뒤)을 메모리로 옮기고 주소와 방문 기록에서 지운다. 화면의 코드를 기다리지 않는다 */
+export const TAKE_QR = `(()=>{const h=location.hash;if(!h)return;`
+  + `history.replaceState(null,"",location.pathname+location.search);window.${REMOTE_ROUTE.TAKEN}=h.slice(1)})()`;
 
 export const isRemotePath = (pathname: string): boolean =>
   pathname === REMOTE_ROUTE.PATH || pathname.startsWith(`${REMOTE_ROUTE.PATH}/`);
+
+/** 레이아웃이 앱의 틀을 뺄 요청인가. 값까지 본다 — Next 의 matcher 는 값이 빈 머리말을 없는 것으로 친다 */
+export const isRemoteRequest = (headers: Pick<Headers, "get">): boolean => headers.get(REMOTE_ROUTE.HEADER) === REMOTE_ROUTE.MARK;
 
 const HOST = /^[a-z0-9.-]+(:\d+)?$/i;
 
