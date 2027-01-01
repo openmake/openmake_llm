@@ -264,7 +264,8 @@ export class LLMClient {
             }),
         );
 
-        return withSpan(
+        // 기다려야 finally 의 정산과 catch 의 기록이 호출이 끝난 뒤에 돈다
+        return await withSpan(
             'llm-client',
             'llm.chat',
             async (span) => {
