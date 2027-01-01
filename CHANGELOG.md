@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.241.0](https://github.com/openmake/openmake_llm/compare/v1.240.1...v1.241.0) (2027-01-01)
+
+
+### ✨ 기능
+
+* **api:** 원격 중계의 폰 연결과 주소 기록에 전체 상한을 둔다 ([c2fc40e](https://github.com/openmake/openmake_llm/commit/c2fc40e9b24a6b9375509b0469de4acdcc543dba))
+* **remote-relay:** 가득 찼을 때 새 연결을 거절하고, 도는 기록도 상한에 넣는다 ([8e69f33](https://github.com/openmake/openmake_llm/commit/8e69f3304cd63526e06d7928560e39f9763ddf3f))
+* **remote-relay:** 폰이 붙는 수를 IPv6 의 /48 로도 센다 ([50833cf](https://github.com/openmake/openmake_llm/commit/50833cf5e8a61c809b1c8f9ae13b3bbf71689131))
+
+
+### 🐛 버그 수정
+
+* **remote-relay:** 중계가 REST 와 같은 규칙으로 접속 주소를 정한다 ([970e1d8](https://github.com/openmake/openmake_llm/commit/970e1d8bf64a1088d6fee7ceb8b59efa756b906f))
+* **remote-relay:** 키의 만료를 묶음마다 보고, 닫히는 중인 PC 소켓에 상한을 둔다 ([4294780](https://github.com/openmake/openmake_llm/commit/429478083333b3918dc66dc7bca7ccda301d8581))
+
 ## [1.240.1](https://github.com/openmake/openmake_llm/compare/v1.240.0...v1.240.1) (2027-01-01)
 
 
