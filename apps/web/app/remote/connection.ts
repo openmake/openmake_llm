@@ -11,14 +11,20 @@ const SEAT_MS = 15_000;
 /** 맺기(규격 3.8) */
 const SHAKE_MS = 10_000;
 
+/** 아직 다루지 못한 묶음의 바이트. 묶음마다 `COST` 를 더해 센다. 중계가 10초에 나르는 만큼이다 */
+const QUEUE_MAX = 8 * 1024 * 1024;
+const COST = 1_024;
+
 export type Over =
   /** 짝지은 PC 가 아니다. 저절로 다시 잇지 않는다 */
   | { why: "other" }
   | { why: "broken" | "late" }
-  /** 중계가 닫았거나, 붙지 못했거나, PC 가 떠났다 */
+  /** PC 가 자리를 떴거나 바뀌었다. 방이 없다는 말은 아니다 */
+  | { why: "left" }
+  /** 중계가 닫았거나 붙지 못했다 */
   | { why: "closed"; code: number };
 
-/** PC 가 방에 없다(중계의 번호) */
+/** 그런 방이 없다(중계의 번호) */
 export const NO_DESK = 4404;
 
 export class Connection {
@@ -28,6 +34,7 @@ export class Connection {
   private session: PhoneSession | null = null;
   private turn: Promise<void> = Promise.resolve();
   private isOver = false;
+  private queued = 0;
   private clock: ReturnType<typeof setTimeout>;
 
   constructor(
@@ -43,8 +50,8 @@ export class Connection {
   ) {
     this.clock = setTimeout(() => this.end({ why: "late" }), SEAT_MS);
     this.line = dial(room, {
-      peer: (isHere) => void this.inTurn(() => this.peer(isHere)),
-      frame: (data) => void this.inTurn(() => this.frame(data)),
+      peer: (isHere) => this.arrived(0, () => this.peer(isHere)),
+      frame: (data) => this.arrived(data.length, () => this.frame(data)),
       closed: (code) => void this.inTurn(async () => this.end({ why: "closed", code })),
     });
   }
@@ -71,6 +78,13 @@ export class Connection {
     this.line.close();
   }
 
+  /** 온 것을 줄에 세운다. 다루는 것보다 빨리 쌓여 상한을 넘으면 끝낸다 */
+  private arrived(size: number, work: () => Promise<void>): void {
+    this.queued += size + COST;
+    if (this.queued > QUEUE_MAX) return this.end({ why: "broken" });
+    void this.inTurn(work).finally(() => { this.queued -= size + COST; });
+  }
+
   private inTurn(work: () => Promise<void>): Promise<void> {
     this.turn = this.turn.then(async () => {
       if (!this.isOver) await work();
@@ -80,7 +94,7 @@ export class Connection {
 
   /** PC 가 떠나면 이 연결의 비밀은 쓸모가 없다. PC 가 바뀌어 앉았어도 새로 맺는다 */
   private async peer(isHere: boolean): Promise<void> {
-    if (!isHere || this.waiting || this.session) return this.end({ why: "closed", code: NO_DESK });
+    if (!isHere || this.waiting || this.session) return this.end({ why: "left" });
     this.limit(SHAKE_MS);
     const waiting = await this.start();
     if (this.isOver) return waiting.close();

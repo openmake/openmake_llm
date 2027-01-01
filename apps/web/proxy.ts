@@ -68,16 +68,17 @@ function artifactShellResponse(request: NextRequest) {
 
 /** 폰 화면 — 강제 CSP. Next 가 요청의 이 정책에서 nonce 를 읽어 자기 스크립트에 붙인다. 위반 보고는 보내지 않는다 */
 function remoteResponse(request: NextRequest) {
+  const nonce = createCspNonce();
   const policy = buildRemoteCsp({
-    nonce: createCspNonce(),
+    nonce,
     isDev: process.env.NODE_ENV === "development",
     host: request.headers.get("host"),
   });
   const headers = new Headers(request.headers);
   headers.delete(CSP_HEADER.REPORT_ONLY);
-  headers.delete(CSP_HEADER.NONCE);
+  headers.set(CSP_HEADER.NONCE, nonce);
   headers.set(CSP_HEADER.ENFORCE, policy);
-  headers.set(REMOTE_ROUTE.HEADER, "1");
+  headers.set(REMOTE_ROUTE.HEADER, REMOTE_ROUTE.MARK);
   const response = NextResponse.next({ request: { headers } });
   response.headers.set(CSP_HEADER.ENFORCE, policy);
   return response;
@@ -107,5 +108,7 @@ export const config = {
     { source: "/artifact-frame.html" },
     // 폰 화면 — 미리 받기(prefetch)로 온 것도 잡는다. 첫째 항목은 그것을 빼서, 그대로 두면 앱의 틀이 실린 채 나간다.
     { source: "/remote/:path*" },
+    // 폰 화면의 표(lib/remote-route HEADER)를 실어 온 요청은 어느 경로든 잡는다. 표는 여기서만 적으므로 온 것은 지운다.
+    { source: "/:path*", has: [{ type: "header", key: "x-omk-remote" }] },
   ],
 };

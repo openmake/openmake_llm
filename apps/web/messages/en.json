@@ -5788,7 +5788,7 @@
     "failedT": "Pairing didn't finish",
     "failed": {
       "qr": "That isn't the PC's QR code, or part of it is missing. Scan the code on the PC again.",
-      "late": "Two minutes passed. Show a new QR code on the PC and scan it.",
+      "late": "Time ran out. Show a new QR code on the PC and scan it.",
       "other": "That isn't the PC from the QR code. Show a new QR code on the PC and scan it.",
       "broken": "The connection dropped or the PC didn't accept it. Show a new QR code on the PC and scan it."
     },
@@ -5863,6 +5863,8 @@
       "cut": "The answer was cut off. You can read it on the PC.",
       "unknown": "You can read this answer on the PC."
     },
+    "cut": "You can view earlier messages on the PC.",
+    "trust": "The server can’t read what is sent while it carries it. This page itself comes from the server, so pair only if you trust the server.",
     "long": "You can view this part on the PC.",
     "op": {
       "read": "read",

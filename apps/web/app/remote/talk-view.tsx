@@ -4,7 +4,7 @@
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import type { State } from "./link";
-import type { Block, Part, Run } from "./talk";
+import type { Block, Kept, Part, Run } from "./talk";
 
 const TURNS_MORE = 5;
 
@@ -57,7 +57,7 @@ export function NowCard({ state, onStop }: { state: Extract<State, { at: "open" 
   );
 }
 
-export function Turns({ blocks }: { blocks: readonly Block[] }) {
+export function Turns({ talk: { blocks, cut } }: { talk: Kept }) {
   const t = useTranslations("remote");
   const [shown, setShown] = useState(1);
   const turns = turnsOf(blocks);
@@ -67,6 +67,7 @@ export function Turns({ blocks }: { blocks: readonly Block[] }) {
       {turns.length > shown && (
         <button type="button" className="btn older" onClick={() => setShown(shown + TURNS_MORE)}>{t("older")}</button>
       )}
+      {turns.length <= shown && cut !== null && <p className="hint">{t("cut")}</p>}
     </>
   );
 }

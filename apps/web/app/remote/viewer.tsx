@@ -6,6 +6,7 @@
  */
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { REMOTE_ROUTE } from "@/lib/remote-route";
 import { AskCard, DeskOnly, NoteCard } from "./ask-card";
 import { type Deps, Link, type State } from "./link";
 import { missing, passkey } from "./passkey";
@@ -15,10 +16,15 @@ import { NowCard, Turns } from "./talk-view";
 
 const DEPS: Deps = { dial, store, passkey, missing, host: () => location.hostname };
 
-/** 주소의 `#` 뒤를 읽고 그 자리에서 지운다. 주소는 기록에도 남지 않게 바꿔치기한다 */
+/**
+ * QR 의 글을 집는다. 문서의 맨 앞에서 이미 주소에서 떼어 두었고(lib/remote-route TAKE_QR), 그 뒤에 바뀐 주소면 여기서 읽고 지운다.
+ * 주소는 기록에도 남지 않게 바꿔치기한다.
+ */
 function takeFragment(): string {
-  const said = location.hash.slice(1);
-  if (said) history.replaceState(null, "", location.pathname + location.search);
+  const held = window as unknown as Record<string, string | undefined>;
+  const said = location.hash.slice(1) || held[REMOTE_ROUTE.TAKEN] || "";
+  delete held[REMOTE_ROUTE.TAKEN];
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   return said;
 }
 
@@ -42,6 +48,7 @@ export function RemoteViewer({ deps = DEPS }: { deps?: Deps }) {
     };
     const onShow = () => {
       if (document.visibilityState === "visible") link.wake();
+      else link.hide();
     };
     window.addEventListener("hashchange", onHash);
     document.addEventListener("visibilitychange", onShow);
@@ -114,7 +121,6 @@ function Screen({ state, link }: { state: State; link: Link }) {
               {state.step === "checking" ? t("checking") : state.step === "sent" ? t("relockWait") : state.isMissed ? t("missed") : ""}
             </p>
           </Big>
-          {state.note && <NoteCard note={state.note} />}
         </>
       );
     case "open":
@@ -131,13 +137,23 @@ function Screen({ state, link }: { state: State; link: Link }) {
           {state.card && <AskCard card={state.card} more={state.more} link={link} />}
           {state.note && <NoteCard note={state.note} />}
           <DeskOnly state={state} />
-          {state.talk && <Turns blocks={state.talk.blocks} />}
+          {state.talk && <Turns talk={state.talk} />}
         </>
       );
   }
 }
 
 function Pairing({ state, link }: { state: Extract<State, { at: "pairing" }>; link: Link }) {
+  const t = useTranslations("remote");
+  return (
+    <>
+      <PairingStep state={state} link={link} />
+      <p className="hint trust">{t("trust")}</p>
+    </>
+  );
+}
+
+function PairingStep({ state, link }: { state: Extract<State, { at: "pairing" }>; link: Link }) {
   const t = useTranslations("remote");
   switch (state.step) {
     case "joining":
