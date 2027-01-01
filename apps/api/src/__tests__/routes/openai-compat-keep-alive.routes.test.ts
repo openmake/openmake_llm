@@ -9,6 +9,9 @@ import type { ClusterManager } from '../../cluster/manager';
 
 const mockChat = jest.fn();
 const mockLog = jest.fn();
+const mockQuota = jest.fn(async (): Promise<void> => undefined);
+const mockPublish = jest.fn(async (): Promise<string | null> => null);
+jest.mock('../../services/artifact-viewer-service', () => ({ publishArtifactAsLink: () => mockPublish() }));
 jest.mock('../../utils/logger', () => {
     const logger = { info: (...a: unknown[]) => mockLog(...a), warn: (...a: unknown[]) => mockLog(...a), error: jest.fn(), debug: jest.fn() };
     return { ...jest.requireActual('../../utils/logger'), createLogger: () => logger };
@@ -16,7 +19,7 @@ jest.mock('../../utils/logger', () => {
 // 세션 조회의 저장소는 아래 대역이다 — DB 를 쓸 수 있는 환경에서도 연결하지 않는다.
 jest.mock('../../data/models/unified-database', () => ({ ...jest.requireActual('../../data/models/unified-database'), getPool: () => ({}) }));
 jest.mock('../../llm/client', () => ({ createClient: () => ({ model: 'test-model', chat: mockChat }) }));
-jest.mock('../../llm/user-quota', () => ({ ...jest.requireActual('../../llm/user-quota'), assertUserQuotaAvailable: async () => undefined }));
+jest.mock('../../llm/user-quota', () => ({ ...jest.requireActual('../../llm/user-quota'), assertUserQuotaAvailable: () => mockQuota() }));
 jest.mock('../../chat/profile-resolver', () => ({
     ...jest.requireActual('../../chat/profile-resolver'),
     listAvailableModels: () => [{ id: 'test-model' }],
@@ -63,11 +66,20 @@ describe.each([['raw', true], ['보통 경로', false]])('조용한 동안의 �
     let server: http.Server;
     let model: Model | undefined;
     let spy: jest.SpyInstance;
+    /** 지금 요청의 응답과, 그것이 닫힌 뒤에 쓴 것 */
+    let response: Response | undefined;
+    const lateWrites: unknown[] = [];
 
     beforeAll((done) => {
         setClusterManager({} as unknown as ClusterManager);
         const app = express();
         app.use(express.json());
+        app.use((_req: Request, res: Response, next: NextFunction) => {
+            response = res;
+            const write = res.write.bind(res) as (...a: unknown[]) => boolean;
+            res.write = ((...a: unknown[]) => { if (res.destroyed || res.writableEnded) lateWrites.push(a[0]); return write(...a); }) as never;
+            next();
+        });
         app.use((req: Request, _res: Response, next: NextFunction) => {
             (req as unknown as { apiKeyRecord: { user_id: number } }).apiKeyRecord = { user_id: 11 };
             next();
@@ -79,6 +91,10 @@ describe.each([['raw', true], ['보통 경로', false]])('조용한 동안의 �
 
     beforeEach(() => {
         model = undefined;
+        response = undefined;
+        lateWrites.length = 0;
+        mockQuota.mockReset().mockResolvedValue(undefined);
+        mockPublish.mockReset().mockResolvedValue(null);
         mockLog.mockClear();
         const run = (say: (token: string) => void, signal: AbortSignal, full: unknown) => new Promise((resolve, reject) => {
             model = { say, signal, answer: () => resolve(full), fail: () => reject(new Error('상류 오류')) };
@@ -87,13 +103,13 @@ describe.each([['raw', true], ['보통 경로', false]])('조용한 동안의 �
         mockChat.mockImplementation((_m: unknown, _o: unknown, say: (t: string) => void, o: { signal: AbortSignal }) =>
             run(say, o.signal, { content: '쓴다', tool_calls: [CALL], metrics: { finish_reason: 'tool_calls', prompt_tokens: 3, completion_tokens: 2 } }));
         spy = jest.spyOn(ChatRequestHandler, 'processChat').mockImplementation(((p: { onToken: (t: string) => void; abortSignal: AbortSignal }) =>
-            run(p.onToken, p.abortSignal, { response: '쓴다', tool_calls: [CALL], finish_reason: 'tool_calls', model: 'test-model' })) as never);
+            run(p.onToken, p.abortSignal, { response: '쓴다', artifacts: [{ id: 'a', kind: 'html', title: 't', lang: null, version: 1, content: '<p>a</p>' }], tool_calls: [CALL], finish_reason: 'tool_calls', model: 'test-model' })) as never);
         jest.useFakeTimers({ doNotFake: ['Date', 'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval'] });
         watchKeepAliveTimers();
     });
     afterEach(() => { jest.useRealTimers(); spy.mockRestore(); });
 
-    const ask = async (stream: boolean) => {
+    const open = (stream: boolean, extra: Record<string, unknown> = {}) => {
         const got = { text: '', ended: false };
         const req = http.request({
             host: '127.0.0.1', port: (server.address() as AddressInfo).port, path: '/api/v1/chat/completions', method: 'POST',
@@ -105,7 +121,11 @@ describe.each([['raw', true], ['보통 경로', false]])('조용한 동안의 �
             res.on('error', () => undefined);
         });
         req.on('error', () => undefined);
-        req.end(JSON.stringify({ model: 'test-model', stream, messages: [{ role: 'user', content: '파일을 써 줘' }] }));
+        req.end(JSON.stringify({ model: 'test-model', stream, messages: [{ role: 'user', content: '파일을 써 줘' }], ...extra }));
+        return { req, got };
+    };
+    const ask = async (stream: boolean, extra: Record<string, unknown> = {}) => {
+        const { req, got } = open(stream, extra);
         await settle(() => model !== undefined && (!stream || got.text.includes('"role":"assistant"')));
         return { req, got };
     };
@@ -157,6 +177,38 @@ describe.each([['raw', true], ['보통 경로', false]])('조용한 동안의 �
             await settle(() => mockLog.mock.calls.length > 0);
             expect(mockLog.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringMatching(/^raw local test-model \d+ms finish=client_closed$/)]);
         }
+    });
+
+    it('답을 시작하기 전에 끊긴 연결에는 쓰지 않고 타이머도 걸지 않는다', async () => {
+        let allow: () => void = () => undefined;
+        mockQuota.mockImplementation(() => new Promise<void>((resolve) => { allow = resolve; }));
+        const { req } = open(true);
+        await settle(() => mockQuota.mock.calls.length === 1);
+        req.destroy();
+        await settle(() => response!.destroyed);
+        allow();
+        await settle(() => model !== undefined);
+        expect(model!.signal.aborted).toBe(true);
+        expect(keepAliveTimers.size).toBe(0);
+        model!.answer();
+        await settle(() => response!.writableEnded);
+        expect(lateWrites).toEqual([]);
+        expect(keepAliveTimers.size).toBe(0);
+    });
+
+    (raw ? it.skip : it)('artifact 를 게시하는 동안 끊기면 그 뒤에 쓰지 않는다', async () => {
+        let published: () => void = () => undefined;
+        mockPublish.mockImplementation(() => new Promise((resolve) => { published = () => resolve('https://example.com/a'); }));
+        const { req } = await ask(true, { publish_artifacts: true });
+        model!.answer();
+        await settle(() => mockPublish.mock.calls.length === 1);
+        expect(keepAliveTimers.size).toBe(1);
+        req.destroy();
+        await settle(() => response!.destroyed);
+        published();
+        await settle(() => response!.writableEnded);
+        expect(lateWrites).toEqual([]);
+        expect(keepAliveTimers.size).toBe(0);
     });
 
     it('스트림이 아닌 응답은 조용했든 아니든 같다', async () => {
