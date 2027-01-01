@@ -272,10 +272,18 @@ export class LLMClient {
             'llm-client',
             'llm.chat',
             async (span) => {
-                const result = onToken
-                    ? await streamChat(this.openai, request, (token, thinking) => { markFirstChunk(); onToken(token, thinking); }, extraBody, advancedOptions?.signal,
+                const result = await (onToken
+                    ? streamChat(this.openai, request, (token, thinking) => { markFirstChunk(); onToken(token, thinking); }, extraBody, advancedOptions?.signal,
                         undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, advancedOptions?.onChunk, advancedOptions?.onToolCallStart)
-                    : await nonStreamChat(this.openai, request, extraBody, advancedOptions?.signal);
+                    : nonStreamChat(this.openai, request, extraBody, advancedOptions?.signal)).catch((err: unknown) => {
+                    // 답을 받기 전에 끊은 호출도 답 도중에 끊긴 호출과 같게 적는다. 상류가 번호로 거절한 것은 끊은 것이 아니다.
+                    if (advancedOptions?.signal?.aborted && typeof (err as { status?: unknown } | null)?.status !== 'number') {
+                        recordLlmRequestMetric({
+                            ...metricBase(), ttftMs: onToken && firstChunkAt !== null ? firstChunkAt - startedAt : null, totalMs: Date.now() - startedAt, finishReason: 'aborted',
+                        });
+                    }
+                    throw err;
+                });
                 recordLlmRequestMetric({
                     ...metricBase(),
                     ttftMs: onToken && firstChunkAt !== null ? firstChunkAt - startedAt : null,

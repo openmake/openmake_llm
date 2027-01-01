@@ -4,6 +4,7 @@
  *
  * 이벤트는 모두 `write` 로 보낸다. 마지막으로 보낸 때부터 시간을 재고, 이벤트 한가운데에 주석이 끼지 않는다.
  * 보낼 것을 다 만들었으면 `stop` 을 부른다(그 뒤의 `write` 는 타이머를 다시 켜지 않는다). 연결이 닫히면 저절로 멈춘다.
+ * 끝났거나 끊긴 응답에는 아무것도 쓰지 않는다 — 시작할 때 이미 끊겼으면 타이머도 걸지 않는다(close 는 다시 오지 않는다).
  *
  * @module utils/sse-keep-alive
  */
@@ -18,6 +19,7 @@ export interface SseKeepAlive {
 export function startSseKeepAlive(res: Response, idleMs: number = SSE_KEEP_ALIVE.IDLE_MS): SseKeepAlive {
     let timer: NodeJS.Timeout | undefined;
     let stopped = false;
+    const closed = (): boolean => res.destroyed || res.writableEnded;
 
     const stop = (): void => {
         stopped = true;
@@ -27,19 +29,23 @@ export function startSseKeepAlive(res: Response, idleMs: number = SSE_KEEP_ALIVE
     };
     const arm = (): void => {
         clearTimeout(timer);
-        if (!stopped) timer = setTimeout(beat, idleMs);
+        if (!stopped && !closed()) timer = setTimeout(beat, idleMs);
     };
     const beat = (): void => {
-        if (res.destroyed || res.writableEnded) { stop(); return; }
+        if (closed()) { stop(); return; }
         // 받는 쪽이 밀려 있으면 보낼 것이 이미 쌓여 있다 — 더 쌓지 않는다
         if (!res.writableNeedDrain) res.write(': keep-alive\n\n');
         arm();
     };
 
-    res.once('close', stop);
-    arm();
+    if (closed()) stopped = true;
+    else { res.once('close', stop); arm(); }
     return {
-        write(event) { res.write(event); arm(); },
+        write(event) {
+            if (closed()) return;
+            res.write(event);
+            arm();
+        },
         stop,
     };
 }

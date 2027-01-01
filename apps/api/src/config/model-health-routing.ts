@@ -2,7 +2,7 @@
  * 모델 상태 기반 라우팅 (하네스 P2-7) — 최근 실측(llm_request_metrics, 158)으로 사용자가 고른 모델이 비정상이면
  * 대체 후보 중 건강한 모델을 **단가 → 지연** 순으로 고른다. 판정은 집계값과 임계값뿐이다(앞단 LLM 판단 없음 — A형 금지).
  *
- * 비정상: 창(WINDOW_MIN) 안 표본이 MIN_SAMPLES 이상이고, 오류율(취소 제외) ≥ ERROR_RATE 이거나 첫 토큰 p90 ≥ TTFT_P90_MS.
+ * 비정상: 창(WINDOW_MIN) 안 표본(중단된 호출 제외)이 MIN_SAMPLES 이상이고, 오류율 ≥ ERROR_RATE 이거나 첫 토큰 p90 ≥ TTFT_P90_MS.
  * 대체 후보: ALTERNATES(fullId 목록, 선언 순) + 채팅 기본 모델(항상 마지막 후보). 후보 자신이 비정상이면 건너뛴다.
  * 표본이 부족한 후보는 "모름" 이라 막지 않는다 — 대신 같은 단가에선 실측이 있는 쪽이 앞선다.
  *
@@ -22,7 +22,7 @@ export const MODEL_HEALTH_ROUTING = {
     WINDOW_MIN: num(process.env.MODEL_HEALTH_ROUTING_WINDOW_MIN, 15),
     /** 판정에 필요한 최소 표본 수 */
     MIN_SAMPLES: num(process.env.MODEL_HEALTH_ROUTING_MIN_SAMPLES, 5),
-    /** 오류율 임계(0~1, 취소 제외) */
+    /** 오류율 임계(0~1) */
     ERROR_RATE: num(process.env.MODEL_HEALTH_ROUTING_ERROR_RATE, 0.5),
     /** 첫 토큰 p90 임계(ms) — 0 이면 지연으로는 판정하지 않는다 */
     TTFT_P90_MS: num(process.env.MODEL_HEALTH_ROUTING_TTFT_P90_MS, 90_000),
