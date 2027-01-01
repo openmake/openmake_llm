@@ -28,6 +28,7 @@ import {
 export function proxy(request: NextRequest) {
   if (request.nextUrl.pathname === ARTIFACT_FRAME_SHELL.PATH) return artifactShellResponse(request);
   if (isRemotePath(request.nextUrl.pathname)) return remoteResponse(request);
+  if (!isAppRequest(request)) return unmarkedResponse(request);
 
   const nonce = createCspNonce();
   const policy = buildCspPolicy({
@@ -64,6 +65,20 @@ function artifactShellResponse(request: NextRequest) {
     }),
   );
   return response;
+}
+
+/** 앱 정책을 받는 요청인가 — 아래 matcher 의 첫 항목 그대로 */
+function isAppRequest({ nextUrl, headers }: NextRequest): boolean {
+  const [{ source, missing }] = config.matcher;
+  const isThere = ({ key, value }: { key: string; value?: string }) => (value ? headers.get(key) === value : Boolean(headers.get(key)));
+  return new RegExp(`^${source}$`).test(nextUrl.pathname) && !missing?.some(isThere);
+}
+
+/** 표를 실어 와서 여기 온 것뿐인 요청 — 표만 지우고 응답에는 아무것도 더하지 않는다 */
+function unmarkedResponse(request: NextRequest) {
+  const headers = new Headers(request.headers);
+  headers.delete(REMOTE_ROUTE.HEADER);
+  return NextResponse.next({ request: { headers } });
 }
 
 /** 폰 화면 — 강제 CSP. Next 가 요청의 이 정책에서 nonce 를 읽어 자기 스크립트에 붙인다. 위반 보고는 보내지 않는다 */

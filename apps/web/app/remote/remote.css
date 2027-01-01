@@ -21,6 +21,7 @@
 .omk-remote .mono { font-family: var(--mono); font-size: 13px; }
 .omk-remote button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .omk-remote p { overflow-wrap: anywhere; white-space: pre-wrap; }
+.omk-remote .hint, .omk-remote blockquote { overflow-wrap: anywhere; }
 .omk-remote pre {
   margin-top: 7px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--code);
   font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; word-break: break-all;

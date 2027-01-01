@@ -19,7 +19,7 @@ export type Over =
   /** 짝지은 PC 가 아니다. 저절로 다시 잇지 않는다 */
   | { why: "other" }
   | { why: "broken" | "late" }
-  /** PC 가 자리를 떴거나 바뀌었다. 방이 없다는 말은 아니다 */
+  /** PC 가 자리를 떴거나 바뀌었다. 감싼 것을 보내지 않기로 해도 이것이다. 방이 없다는 말은 아니다 */
   | { why: "left" }
   /** 중계가 닫았거나 붙지 못했다 */
   | { why: "closed"; code: number };
@@ -56,17 +56,22 @@ export class Connection {
     });
   }
 
-  /** 온 것을 다 다룬 뒤에 보낸다. 그때도 보낼 것인지 `isStill` 로 다시 본다 — 그 사이에 잠겼을 수 있다 */
+  /**
+   * 온 것을 다 다룬 뒤에 보낸다. 그때도 보낼 것인지 `isStill` 로 다시 본다 — 그 사이에 잠겼을 수 있다.
+   * 감싼 뒤 내보내기 바로 앞에서도 본다. 감싸며 번호를 이미 썼으므로, 그때 보내지 않으면 이 연결은 더 쓸 수 없다.
+   */
   tell(message: ToDesk, isStill: () => boolean): Promise<void> {
     return this.inTurn(async () => {
-      if (isStill()) await this.say(message);
+      if (isStill()) await this.say(message, isStill);
     });
   }
 
   /** 바로 보낸다. `said` 안에서만 부른다 */
-  async say(message: ToDesk): Promise<void> {
+  async say(message: ToDesk, isStill = () => true): Promise<void> {
     const sealed = await this.session?.tell(message);
-    if (sealed && !this.isOver) this.line.send(sealed);
+    if (!sealed || this.isOver) return;
+    if (!isStill()) return this.end({ why: "left" });
+    this.line.send(sealed);
   }
 
   /** 이쪽에서 그만둔다. `over` 를 부르지 않는다 */

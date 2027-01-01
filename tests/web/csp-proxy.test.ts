@@ -9,8 +9,11 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { NextRequest } from 'next/server';
 import { getMiddlewareRouteMatcher } from 'next/dist/shared/lib/router/utils/middleware-route-matcher';
 import { getMiddlewareMatchers } from 'next/dist/build/analysis/get-page-static-info';
@@ -19,7 +22,7 @@ import { CSP_REPORT } from '@openmake/config';
 import { proxy, config } from '../../apps/web/proxy';
 import { ARTIFACT_FRAME_SHELL } from '../../apps/web/lib/artifact-frame-shell';
 import { CSP_HEADER, reportingEndpointsHeader } from '../../apps/web/lib/csp-policy';
-import { isRemoteRequest, REMOTE_ROUTE, TAKE_QR } from '../../apps/web/lib/remote-route';
+import { isRemoteRequest, REMOTE_HEAD, REMOTE_ROUTE, TAKE_QR } from '../../apps/web/lib/remote-route';
 import {
   ARTIFACT_FRAME_PERMISSIONS_POLICY,
   artifactFrameAppOrigins,
@@ -183,13 +186,15 @@ test('matcher: next/link prefetch 요청은 뺀다(Next CSP 가이드의 missing
   assert.deepEqual(matchers[0].missing, entry.missing);
 });
 
+const sha256 = (text: string) => createHash('sha256').update(text).digest('base64');
+
 test('폰 화면: 자기 강제 CSP 와 표만 받고, 보고 전용 정책과 보고 주소는 없다. 클라이언트가 보낸 것은 덮는다', () => {
   const sent = { [CSP_HEADER.ENFORCE]: "script-src 'nonce-evil'", [CSP_HEADER.NONCE]: 'evil', [CSP_HEADER.REPORT_ONLY]: 'x' };
   const res = call('https://chat.example.test/remote', sent);
   const policy = res.headers.get(CSP_HEADER.ENFORCE) ?? '';
   const nonce = /'nonce-([^']+)'/.exec(policy)?.[1];
   assert.equal(policy, [
-    "default-src 'none'", `script-src 'nonce-${nonce}' 'strict-dynamic'`, "style-src 'self'", "img-src 'self'", "font-src 'self'",
+    "default-src 'none'", `script-src 'nonce-${nonce}' 'sha256-${sha256(TAKE_QR)}' 'strict-dynamic'`, "style-src 'self'", "img-src 'self'", "font-src 'self'",
     "manifest-src 'self'", "connect-src 'self' wss://chat.example.test", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
   ].join('; '));
   assert.equal(res.headers.get(CSP_HEADER.REPORT_ONLY), null);
@@ -238,6 +243,36 @@ test('폰 화면: 앱의 틀이 빠지는 것은 경로가 정한다. 요청이 
     assert.equal(reaches('/settings', prefetch as Record<string, string>).isProxied, Object.keys(prefetch).length === 0);
     assert.equal(isRemoteRequest(reaches(REMOTE_ROUTE.PATH, prefetch as Record<string, string>).headers), true);
   }
+});
+
+test('폰 화면: 표를 실어 온 요청의 응답 머리말은 표가 없을 때와 같다. 앱 정책을 받지 않던 길에는 아무것도 더하지 않는다', () => {
+  const plain = ['/', '/settings', '/remotes', '/a.png/', '/icons', '/sw.jsx'];
+  const skipped = ['/sw.js', '/a.png', '/manifest.webmanifest', '/favicon.ico', '/_next/static/chunks/main.js', '/generated/a.png', '/artifact-runtime/x.js', '/api/x'];
+  /** 부를 때마다 다른 nonce 만 지운다 */
+  const answer = (p: string, sent: Record<string, string>) => {
+    if (!reaches(p, sent).isProxied) return {};
+    const own = [...call(`https://chat.example.test${p}`, sent).headers].filter(([name]) => !name.startsWith('x-middleware-'));
+    return Object.fromEntries(own.map(([name, value]) => [name, value.replace(/'nonce-[^']+'/g, 'nonce')]));
+  };
+  for (const prefetch of [{}, { 'next-router-prefetch': '1' }, { purpose: 'prefetch' }, { purpose: 'other' }, { 'next-router-prefetch': '' }] as Record<string, string>[]) {
+    for (const p of [...plain, ...skipped, ARTIFACT_FRAME_SHELL.PATH]) {
+      const marked = { ...prefetch, [REMOTE_ROUTE.HEADER]: '1' };
+      assert.deepEqual(answer(p, marked), answer(p, prefetch), `${p} ${JSON.stringify(prefetch)}`);
+      assert.equal(reaches(p, marked).headers.get(REMOTE_ROUTE.HEADER), null, p);
+    }
+  }
+  for (const p of skipped) assert.deepEqual(answer(p, { [REMOTE_ROUTE.HEADER]: '1' }), {}, p);
+  assert.ok(CSP_HEADER.REPORT_ONLY.toLowerCase() in answer('/', {}));
+});
+
+test('폰 화면: `<head>` 의 글은 스타일보다 앞에 적힌다', () => {
+  const html = renderToStaticMarkup(createElement('html', null,
+    createElement('head', { dangerouslySetInnerHTML: { __html: REMOTE_HEAD } }),
+    createElement('body', null, createElement('link', { rel: 'stylesheet', href: '/a.css', precedence: 'next' }), '몸')));
+  assert.ok(html.startsWith(`<html><head><script>${TAKE_QR}</script>`), html);
+  assert.ok(html.indexOf('/a.css') > html.indexOf('</script>'), html);
+  // 레이아웃이 그렇게 넣는다. 자식으로 두면 스타일 뒤로 간다
+  assert.match(readFileSync(join(WEB, 'app/layout.tsx'), 'utf8'), /<head suppressHydrationWarning dangerouslySetInnerHTML=\{\{ __html: REMOTE_HEAD \}\} \/>/);
 });
 
 test('폰 화면: `<head>` 에서 QR 의 글을 메모리로 옮기고 주소에서 지운다', () => {

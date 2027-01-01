@@ -520,6 +520,25 @@ test('물음: 보내는 순간에 보이지 않으면 그렸다고 하지 않고
     assert.equal(b.open().card!.step, 'open');
 });
 
+test('물음: 그렸다는 글을 감싸는 사이에 가려지면 보내지 않고 이 연결을 끝낸다. 다시 이어지면 다시 묻는다', async (t) => {
+    const b = await linked(t);
+    await b.desk.ask(commandAsk(1, 'ls'));
+    await b.step('drawing');
+    // 감싸기에 들어가기 바로 앞에서는 보였고, 내보내기 바로 앞에서는 가려졌다
+    const looks = [true, false];
+    assert.equal(await b.link.drawn(b.open().card!.ask, () => looks.shift() ?? false), false);
+    await b.at('off');
+    const off = b.link.get();
+    assert.deepEqual([b.desk.heard, looks, off.at === 'off' && off.why, off.at === 'off' && off.note], [[], [], 'lost', null]);
+    b.pass(TIMES.RETRY_FIRST);
+    await b.at('open');
+    assert.equal(b.open().card, null);
+    await b.desk.ask(commandAsk(1, 'ls'));
+    await b.step('drawing');
+    assert.equal(await b.link.drawn(b.open().card!.ask, () => true), true);
+    await b.heard('drawn');
+});
+
 test('물음: 함께 쥐는 수를 넘게 내는 PC 와는 끊는다. 같은 물음을 다시 내는 것은 세지 않는다', async (t) => {
     const b = await linked(t);
     for (let id = 1; id <= ASKS_MOST; id++) await b.desk.ask(commandAsk(id, 'ls'));
