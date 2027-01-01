@@ -75,8 +75,8 @@ SX="$TMP/sx"; mkdir -p "$SX"; searxng_write_settings "$SX/settings.yml"
 ok "settings: json 포맷 허용"   'grep -qE "^    - json$" "$SX/settings.yml"'
 ok "settings: limiter 끔"       'grep -qE "^  limiter: false$" "$SX/settings.yml"'
 ok "settings: secret 64 hex"    'grep -qE "secret_key: \"[0-9a-f]{64}\"" "$SX/settings.yml"'
-ok "settings: yahoo 켬"         'grep -A1 -E "^  - name: yahoo$" "$SX/settings.yml" | grep -qE "^    disabled: false$"'
-ok "settings: brave 끔"         'grep -A1 -E "^  - name: brave$" "$SX/settings.yml" | grep -qE "^    disabled: true$"'
+ok "settings: yahoo 켬"         'grep -qE "^    disabled: false$" <<<"$(grep -A1 -E "^  - name: yahoo$" "$SX/settings.yml")"'
+ok "settings: brave 끔"         'grep -qE "^    disabled: true$" <<<"$(grep -A1 -E "^  - name: brave$" "$SX/settings.yml")"'
 printf 'A=1\nB=2\nA2=3\n' > "$SX/.env"; dotenv_unset "$SX/.env" A
 eq "unset: 그 키만 지운다"       "$(tr '\n' ' ' < "$SX/.env")" "B=2 A2=3 "
 dotenv_unset "$SX/.env" NOPE; eq "unset: 없는 키는 무해" "$(tr '\n' ' ' < "$SX/.env")" "B=2 A2=3 "
@@ -444,7 +444,7 @@ ok "setup questions: 외부 provider 목록을 읽는다" '[[ -n "$QP" ]]'
 for p in $QP; do
     [[ "$p" == custom ]] && continue
     ok "setup questions: $p 는 게이트웨이 wildcard 가 있다" '[[ ",$(litellm_gateway_providers "$RC")," == *",$p,"* ]]'
-    ok "setup questions: $p 는 업스트림 주소가 있다" '( . "$QS"; provider_base_url "$p" ) | grep -q "^https://"'
+    ok "setup questions: $p 는 업스트림 주소가 있다" 'grep -q "^https://" <<<"$( . "$QS"; provider_base_url "$p" )"'
 done
 printf 'OMK_LITELLM_PORT=19999\n' > "$RT/.env"
 ( litellm_pm2_start() { return 0; }; curl() { printf 200; }; litellm_ensure "$RT" rt >/dev/null 2>&1; echo "$LITELLM_CHANGED" > "$RT/changed" ); rc=$?
@@ -694,6 +694,75 @@ dotenv_set "$F" A 2;            eq "set replace" "$(dotenv_get "$F" A)" "2"
 dotenv_set "$F" E "http://h:1/p"; eq "set append" "$(dotenv_get "$F" E)" "http://h:1/p"
 dotenv_ensure "$F" A 9;         eq "ensure keeps" "$(dotenv_get "$F" A)" "2"
 dotenv_ensure "$F" G 7;         eq "ensure adds"  "$(dotenv_get "$F" G)" "7"
+ok "gen_secret: openssl 이 있으면 48자리 16진수" '! has openssl || [[ "$(gen_secret)" =~ ^[0-9a-f]{48}$ ]]'
+ok "gen_secret: openssl 이 없어도 48자리 16진수로, 성공으로 끝난다" '( set -o pipefail; has() { return 1; }; s="$(gen_secret)" && [[ "$s" =~ ^[0-9a-f]{48}$ && "$s" != "$(gen_secret)" ]] )'
+# 키 만들기 — 읽기가 모자라거나 실패하면 아무것도 적지 않는다
+secret_case() { # $1=openssl 이 있는가 $2=나온 글 $3=끝 코드 → "끝 코드|낸 글|적힌 값"
+    ( HAVE="$1" OUT="$2" RC="$3" W="$TMP/secret.env"; : > "$W"
+      has() { [[ "$HAVE" == yes ]]; }
+      openssl() { printf '%s\n' "$OUT"; return "$RC"; }
+      tr() { cat >/dev/null; printf '%s' "$OUT"; return "$RC"; }   # od 쪽은 마지막 단계에서 바꾼다
+      rc=0; s="$(gen_secret)" || rc=$?
+      dotenv_ensure_secret "$W" K sk- || rc="$rc,$?"
+      printf '%s|%s|%s' "$rc" "$s" "$(cat "$W")" )
+}
+HEX48="0123456789abcdef0123456789abcdef0123456789abcdef"
+for have in yes no; do
+    eq "secret($have): 온전하면 적는다" "$(secret_case $have "$HEX48" 0)" "0|$HEX48|K=sk-$HEX48"
+    eq "secret($have): 모자라면 적지 않는다" "$(secret_case $have "${HEX48:0:46}" 0)" "1,1||"
+    eq "secret($have): 비었으면 적지 않는다" "$(secret_case $have "" 0)" "1,1||"
+    eq "secret($have): 다른 글이면 적지 않는다" "$(secret_case $have "${HEX48:0:47}x" 0)" "1,1||"
+    eq "secret($have): 넘치면 적지 않는다" "$(secret_case $have "${HEX48}0" 0)" "1,1||"
+    eq "secret($have): 온전해 보여도 실패로 끝나면 적지 않는다" "$(secret_case $have "$HEX48" 3)" "1,1||"
+done
+eq "searxng: 키를 만들지 못하면 설정 파일을 쓰지 않는다" "$( ( gen_secret() { return 1; }; searxng_write_settings "$TMP/none.yml" ) && echo ok || echo no)|$([[ -e "$TMP/none.yml" ]] && echo file)" "no|"
+printf 'K=mine\n' > "$TMP/secret.env"; ( gen_secret() { return 1; }; dotenv_ensure_secret "$TMP/secret.env" K )
+eq "secret: 있는 값은 그대로 두고 만들지 않는다" "$?|$(cat "$TMP/secret.env")" "0|K=mine"
+# od 가 도중에 실패하면 앞부분이 온전해 보이고 tr 이 성공해도 실패다
+eq "secret: od 의 실패는 tr 이 성공해도 실패다" "$( ( set -o pipefail; has() { return 1; }; function /usr/bin/od { printf ' %s\n' "$HEX48"; return 1; }; gen_secret ); echo "|$?")" "|1"
+# 값은 어느 명령의 인자에도, 환경에도, 화면에도 나오지 않는다(바꾸기·새로 붙이기·키 만들기)
+printf 'Z0=0\nK=old\nK=twice\nZ=1' > "$TMP/secret.env"; : > "$TMP/secret.seen"
+SAID="$( ( for c in awk sed grep mv mktemp touch tr cat cp env; do eval "$c() { { printf '%s\n' \"$c \$*\"; command env; } >> '$TMP/secret.seen'; command $c \"\$@\"; }"; done
+    gen_secret() { printf 's3cret-made'; }
+    dotenv_set "$TMP/secret.env" K 's3cret\n&"x y"=1 $HOME `id` *'; dotenv_set "$TMP/secret.env" NEW s3cret-new; dotenv_ensure_secret "$TMP/secret.env" MADE sk- ) 2>&1 )"
+eq "dotenv_set: 바꾼 값은 글자 그대로고 나머지 줄도 그대로다" "$(cat "$TMP/secret.env")" 'Z0=0
+K=s3cret\n&"x y"=1 $HOME `id` *
+Z=1
+NEW=s3cret-new
+MADE=sk-s3cret-made'
+eq "dotenv_set: 값이 명령의 인자·환경과 화면에 없다" "$SAID|$(grep -c '^mv ' "$TMP/secret.seen")|$(grep -c s3cret "$TMP/secret.seen")" "|1|0"
+# 같은 키가 여럿이면 하나로 만든다 — 마지막이 비었어도 적은 값이 읽힌다. 끝에 줄바꿈이 없어도 앞 줄에 붙지 않는다
+DS="$TMP/ds"; mkdir -p "$DS"; printf 'K=a\nB=1\nK=' > "$DS/.env"; dotenv_ensure "$DS/.env" K made; dotenv_ensure "$DS/.env" K again
+eq "dotenv_set: 마지막 중복이 비었으면 만든 값이 읽히고 다시 만들지 않는다" "$(dotenv_get "$DS/.env" K)|$(tr '\n' ' ' < "$DS/.env")" "made|K=made B=1 "
+printf 'B=1' > "$DS/.env"; dotenv_set "$DS/.env" K v; eq "dotenv_set: 끝에 줄바꿈이 없는 파일에 붙이기" "$(dotenv_get "$DS/.env" B)|$(dotenv_get "$DS/.env" K)" "1|v"
+: > "$DS/.env"; dotenv_set "$DS/.env" K v; eq "dotenv_set: 빈 파일에 붙이기" "$(cat "$DS/.env")" "K=v"
+# 쓰기·옮기기가 실패하거나 도중에 끊겨도 쓰던 파일은 그대로고 비밀이 든 임시 파일은 남지 않는다
+dotenv_broken() { # $1=어디서 $2…=부를 것 → "실패했나|파일 그대로|남은 파일"
+    printf 'A=1\nK=old\nB=2\nK=x\n' > "$DS/.env"; local was how="$1" rc; was="$(cksum < "$DS/.env")"; shift
+    ( case "$how" in
+        write) printf() { [[ "$2" != B=* ]] || return 1; builtin printf "$@"; } ;;
+        move) mv() { return 1; } ;;
+        make) mktemp() { return 1; } ;;
+        *) printf() { [[ "$2" != B=* ]] || sh -c "kill -$how \$PPID"; builtin printf "$@"; } ;;
+      esac
+      "$@" ) >/dev/null 2>&1; rc=$?
+    printf '%s|%s|%s' "$([[ "$rc" != 0 ]] && echo 실패)" "$([[ "$(cksum < "$DS/.env")" == "$was" ]] && echo 그대로)" "$(ls -A "$DS" | tr '\n' ' ')"
+}
+for how in write move make TERM INT HUP; do
+    eq "dotenv_set: $how 에서 멈추면 원본 그대로, 임시 파일 없음" "$(dotenv_broken "$how" dotenv_set "$DS/.env" K s3cret)" "실패|그대로|.env "
+    eq "dotenv_unset: $how 에서 멈추면 원본 그대로, 임시 파일 없음" "$(dotenv_broken "$how" dotenv_unset "$DS/.env" K)" "실패|그대로|.env "
+done
+# 키를 만들지 못하면 부르는 쪽은 띄우지 않고 설치를 이어 간다
+GS="$TMP/gs"; mkdir -p "$GS/scripts/vllm" "$(litellm_dir gs)/venv/bin"; printf 'model_list: []\n' > "$GS/scripts/vllm/litellm.config.yaml"
+printf '#!/bin/sh\n' > "$(litellm_dir gs)/venv/bin/litellm"; chmod 755 "$(litellm_dir gs)/venv/bin/litellm"; printf 'OMK_ARTIFACT_VIEWER=1\nPORT=%s\n' "$VIEWER_API_PORT" > "$GS/.env"
+secret_callers() { # $1=키를 만드는가 → "끝 코드|띄운 것"
+    ( R="$GS/runs"; : > "$R"; [[ "$1" == yes ]] || gen_secret() { return 1; }
+      litellm_venv_sync() { :; }; litellm_pm2_start() { echo litellm >> "$R"; }; curl() { printf 200; }; docker() { :; }
+      viewer_data_dir() { printf '%s' "$GS/data"; }; viewer_vendor_sync() { :; }; viewer_compose() { echo viewer >> "$R"; }
+      litellm_ensure "$GS" gs >/dev/null 2>&1; a=$?; viewer_ensure "$GS" >/dev/null 2>&1; printf '%s%s|%s' "$a" "$?" "$(tr '\n' ' ' < "$R")" )
+}
+eq "secret: 만들지 못하면 LiteLLM 과 뷰어를 띄우지 않고 이어 간다" "$(secret_callers no)|$(grep -cE 'SIGNING_KEY|VIEWER_ENABLED|LLM_API_KEY' "$GS/.env")|$(grep -c MASTER_KEY "$(litellm_dir gs)/litellm.env")" "00||0|0"
+eq "secret: 만들면 둘 다 띄운다" "$(secret_callers yes)" "00|litellm viewer "
 eq "no duplicate keys" "$(grep -c '^A=' "$F")" "1"
 eq "others untouched"  "$(dotenv_get "$F" D)" "x=y"
 
@@ -832,8 +901,8 @@ eq "vllm 감지: config 의 다른 이름은 후보 아님"  "$(vm 'qwen3.8-flas
 eq "vllm 감지: 고정된 기억값 유지"             "$(vm 'qwen3.8-flash-next chat-new' dgx_resolve_model http://v k '' qwen3.8-flash-next 1)" "qwen3.8-flash-next pinned|0"
 eq "vllm 감지: auto 는 고정을 풀고 감지"        "$(vm 'qwen3.8-flash-next chat-new' dgx_resolve_model http://v k auto qwen3.8-flash-next 1)" "chat-new served|0"
 eq "vllm 감지: 고정값이 서빙 안 됨 → 중단"      "$(vm 'chat-new' dgx_resolve_model http://v k '' old-pin 1)" "|2"
-ok "vllm 감지: 미도달 경고에 HTTP 코드"         '( vm_fake code:401; dgx_resolve_model http://v k "" "" 2>&1 >/dev/null ) | grep -q "HTTP 401"'
-ok "vllm 감지: 경고·로그에 키가 없다"           '! ( vm_fake code:401; dgx_resolve_model http://v sekret-k "" "" 2>&1 ) | grep -q sekret-k'
+ok "vllm 감지: 미도달 경고에 HTTP 코드"         'grep -q "HTTP 401" <<<"$( vm_fake code:401; dgx_resolve_model http://v k "" "" 2>&1 >/dev/null )"'
+ok "vllm 감지: 경고·로그에 키가 없다"           '! grep -q sekret-k <<<"$( vm_fake code:401; dgx_resolve_model http://v sekret-k "" "" 2>&1 )"'
 # 설치: --dgx-host 실행의 사전 검사가 OMK_DGX_MODEL 을 감지값으로 확정하고 dgx_apply 가 두 파일에 쓴다.
 VD="$TMP/vd"; mkdir -p "$VD/scripts/vllm"; cp "$RC" "$VD/scripts/vllm/"; printf 'LLM_DEFAULT_MODEL=qwen3.8-flash-next\n' > "$VD/.env"
 ( vm_fake 'qwen3.8-flash-next chat-new'; OMK_DGX_MODEL=""; dgx_preflight "$VD" vd 1 "" "" http://v k >/dev/null 2>&1 && dgx_apply "$VD" vd 192.0.2.1 k >/dev/null 2>&1 ); rc=$?

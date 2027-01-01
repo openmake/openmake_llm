@@ -92,22 +92,46 @@ function admit(flow: Flow, bytes: number): boolean {
     return true;
 }
 
+/** PC 의 키가 만료됐는가 */
+const hasExpired = ({ desk }: Link): boolean => desk?.expiresAtMs != null && desk.expiresAtMs <= Date.now();
+
 export class Rooms {
     private readonly links = new Set<Link>();
     private readonly rooms = new Map<string, Room>();
     private readonly byUser = new Map<string, Room>();
+    /** 주소마다 폰이 붙은 때. 마지막으로 붙은 지 오래된 주소가 앞에 있다 */
     private readonly phonesFrom = new Map<string, number[]>();
+    /** 그 주소들을 더 크게 묶은 것마다 폰이 붙은 때. 차례와 지우는 때가 위와 같아 수도 위를 넘지 않는다 */
+    private readonly phonesFromNetwork = new Map<string, number[]>();
     private tick: ReturnType<typeof setInterval> | null = null;
 
-    /** 이 주소에서 폰이 더 붙어도 되는가. 되면 센다 */
-    admitPhone(address: string): boolean {
+    /** 이 주소와, 그것을 더 크게 묶은 것에서 폰이 더 붙어도 되는가. 되면 센다 */
+    admitPhone(address: string, network: string = address): boolean {
+        this.forgetAddresses();
         const now = Date.now();
-        const recent = (this.phonesFrom.get(address) ?? []).filter((at) => at > now - LIMITS.ADDRESS_WINDOW_MS);
-        const ok = recent.length < LIMITS.ADDRESS_JOINS;
-        if (ok) recent.push(now);
-        this.phonesFrom.set(address, recent);
+        const recentOf = (times: number[] = []) => times.filter((at) => at > now - LIMITS.ADDRESS_WINDOW_MS);
+        const recent = recentOf(this.phonesFrom.get(address));
+        const nearby = recentOf(this.phonesFromNetwork.get(network));
+        if (recent.length >= LIMITS.ADDRESS_JOINS || nearby.length >= LIMITS.NETWORK_JOINS) return false;
+        // 아직 세고 있는 주소를 밀어내지 않는다. 밀려나면 그 주소는 처음부터 다시 센다.
+        if (recent.length === 0 && this.phonesFrom.size >= LIMITS.ADDRESSES) return false;
+        for (const [map, key, times] of [[this.phonesFrom, address, recent], [this.phonesFromNetwork, network, nearby]] as const) {
+            map.delete(key);
+            map.set(key, [...times, now]);
+        }
         this.keepTicking();
-        return ok;
+        return true;
+    }
+
+    /** 마지막으로 붙은 지 ADDRESS_WINDOW_MS 가 지난 주소를 지운다 */
+    private forgetAddresses(): void {
+        const from = Date.now() - LIMITS.ADDRESS_WINDOW_MS;
+        for (const map of [this.phonesFrom, this.phonesFromNetwork]) {
+            for (const [key, times] of map) {
+                if (times[times.length - 1] > from) break;
+                map.delete(key);
+            }
+        }
     }
 
     /** 이 사용자의 PC 가운데 아직 방이 없는 것의 수 */
@@ -128,6 +152,9 @@ export class Rooms {
 
     receive(link: Link, data: Buffer, isBinary: boolean): void {
         if (link.gone) return;
+        // 만료는 sweep 도 보지만 그사이에 온 것은 여기서 막는다. 폰이 보낸 것이면 받을 PC 의 키를 본다
+        const desk = link.desk ? link : link.room?.desk;
+        if (desk && hasExpired(desk)) return this.end(desk, RELAY_CLOSE.REVOKED);
         if (data.length > LIMITS.MAX_FRAME_BYTES) return this.end(link, RELAY_CLOSE.FRAME_TOO_BIG);
         if (!isBinary || data.length < HEADER_BYTES || data[0] !== VERSION
             || data.readUInt32BE(2) !== data.length - HEADER_BYTES) {
@@ -186,16 +213,18 @@ export class Rooms {
     endAll(): void {
         for (const link of [...this.links]) if (!link.gone) this.end(link, RELAY_CLOSE.SHUTDOWN, RELAY_CLOSE.SHUTDOWN);
         this.phonesFrom.clear();
+        this.phonesFromNetwork.clear();
         this.stopTickingIfIdle();
     }
 
     /** 남아 있는 것의 수(시험과 점검용) */
-    size(): { links: number; rooms: number; users: number; addresses: number; ticking: boolean } {
+    size(): { links: number; rooms: number; users: number; addresses: number; networks: number; ticking: boolean } {
         return {
             links: this.links.size,
             rooms: this.rooms.size,
             users: this.byUser.size,
             addresses: this.phonesFrom.size,
+            networks: this.phonesFromNetwork.size,
             ticking: this.tick !== null,
         };
     }
@@ -288,10 +317,9 @@ export class Rooms {
     }
 
     private sweep(): void {
-        const now = Date.now();
         for (const link of [...this.links]) {
             if (link.gone) continue;
-            if (link.desk?.expiresAtMs != null && link.desk.expiresAtMs <= now) {
+            if (hasExpired(link)) {
                 this.end(link, RELAY_CLOSE.REVOKED);
             } else if (!link.alive) {
                 this.end(link, null);
@@ -300,9 +328,7 @@ export class Rooms {
                 link.wire.ping();
             }
         }
-        for (const [address, times] of this.phonesFrom) {
-            if (times.every((at) => at <= now - LIMITS.ADDRESS_WINDOW_MS)) this.phonesFrom.delete(address);
-        }
+        this.forgetAddresses();
         this.stopTickingIfIdle();
     }
 }
