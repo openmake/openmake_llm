@@ -1,9 +1,9 @@
 /**
  * 맺은 연결 — 두 방향의 잠그기와 차례(규격 4절).
  */
-import { type Bytes, KIND, RemoteError } from './bytes';
+import { type Bytes, KIND, RemoteError, type Secrets } from './bytes';
 import type { Lane } from './keys';
-import { readToPhone, type ToDesk, type ToPhone, writeToDesk } from './messages';
+import { plainOf, readToPhone, type ToDesk, type ToPhone, writeToDesk } from './messages';
 import { Turn } from './turn';
 
 /**
@@ -18,6 +18,8 @@ export class PhoneSession {
 
     constructor(
         private lanes: { sends: Lane; opens: Lane } | null,
+        /** 두 열쇠까지, 이 연결의 비밀 모두 */
+        private readonly secrets: Secrets,
         /** 이 연결의 이름표. 비밀이 아니고, 열쇠로 쓰지 않는다 */
         readonly conn: Bytes,
         /** PC 의 신원 공개 키. 짝짓기가 끝나면 저장한다 */
@@ -28,9 +30,14 @@ export class PhoneSession {
         this.turn = new Turn(digits !== null);
     }
 
-    /** PC 에 보낼 묶음. 끝난 차례대로 소켓에 넣는다 */
+    /** PC 에 보낼 묶음. 끝난 차례대로 소켓에 넣는다. 부른 그 자리에서 적은 바이트를 보고, 그것을 잠근다 */
     tell(message: ToDesk): Promise<Bytes> {
-        return this.inLine('sends', () => this.turn.telling(message), async (lane) => lane.seal(KIND.sealed, await writeToDesk(message)));
+        const write = (): Bytes => {
+            const said = writeToDesk(message);
+            this.turn.telling(said);
+            return said;
+        };
+        return this.inLine('sends', write, async (lane, said) => lane.seal(KIND.sealed, await plainOf(said)));
     }
 
     /** PC 의 묶음을 풀어 읽는다. 풀렸어도 읽을 수 없는 글이거나 올 차례가 아니면 끝이다 */
@@ -43,9 +50,8 @@ export class PhoneSession {
     }
 
     close(): void {
-        this.lanes?.sends.close();
-        this.lanes?.opens.close();
         this.lanes = null;
+        this.secrets.close();
     }
 
     get closed(): boolean {

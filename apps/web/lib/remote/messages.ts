@@ -45,10 +45,15 @@ export type ToDesk =
     | { kind: 'unlock'; n: Uint8Array; answer: Answer }
     | { kind: 'paired_ok' };
 
+/** 폰이 보내는 것의 첫 바이트 */
+export const SAYS = { json: 0x01, approve: 0x03, deny: 0x04, drawn: 0x05, enrolled: 0x30, unlock: 0x31, paired_ok: 0x32 } as const;
+
 const ANSWER: readonly (readonly [keyof Answer, number])[] =
     [['credential', 1023], ['auth', 37], ['client', 4096], ['signature', 72], ['user', 64]];
 const MADE_AUTH = 1155;
 const MADE_CLIENT = 4096;
+/** DRAWN 의 해시 앞 — 갈래, 물음 번호, `n` */
+const DRAWN_HEAD = 1 + 8 + 32;
 
 export function readToPhone(plain: Uint8Array): ToPhone {
     const r = new Reader(plain);
@@ -94,14 +99,22 @@ function upTo(most: number, x: Uint8Array, where: string): Bytes {
 
 const answerBytes = (answer: Answer): Bytes => cat(...ANSWER.map(([name, most]) => upTo(most, answer[name], name)));
 
-export async function writeToDesk(m: ToDesk): Promise<Bytes> {
+/**
+ * 보낼 것을 한 번에 적는다. 차례를 보는 것도 잠그는 것도 이 바이트만 쓰므로, 부른 쪽이 그 뒤에 무엇을 바꾸든 검사한 것이 나간다.
+ * DRAWN 은 해시가 들 자리에 `shown` 을 그대로 적고, `plainOf` 가 바꾼다 — 해시는 기다려야 나온다.
+ */
+export function writeToDesk(m: ToDesk): Bytes {
     switch (m.kind) {
-        case 'json': return cat([0x01], utf8(writeJson(m.value)));
-        case 'approve': return cat([0x03], idAndN(m.id, m.n), answerBytes(m.answer));
-        case 'deny': return cat([0x04], idAndN(m.id, m.n));
-        case 'drawn': return cat([0x05], idAndN(m.id, m.n), await sha256(m.shown));
-        case 'enrolled': return cat([0x30], once(m.n), upTo(MADE_AUTH, m.auth, 'auth'), upTo(MADE_CLIENT, m.client, 'client'));
-        case 'unlock': return cat([0x31], once(m.n), answerBytes(m.answer));
-        case 'paired_ok': return cat([0x32]);
+        case 'json': return cat([SAYS.json], utf8(writeJson(m.value)));
+        case 'approve': return cat([SAYS.approve], idAndN(m.id, m.n), answerBytes(m.answer));
+        case 'deny': return cat([SAYS.deny], idAndN(m.id, m.n));
+        case 'drawn': return cat([SAYS.drawn], idAndN(m.id, m.n), m.shown);
+        case 'enrolled': return cat([SAYS.enrolled], once(m.n), upTo(MADE_AUTH, m.auth, 'auth'), upTo(MADE_CLIENT, m.client, 'client'));
+        case 'unlock': return cat([SAYS.unlock], once(m.n), answerBytes(m.answer));
+        case 'paired_ok': return cat([SAYS.paired_ok]);
     }
 }
+
+/** 적은 것에서 잠글 속글을 낸다 */
+export const plainOf = async (said: Bytes): Promise<Bytes> =>
+    (said[0] === SAYS.drawn ? cat(said.subarray(0, DRAWN_HEAD), await sha256(said.subarray(DRAWN_HEAD))) : said);

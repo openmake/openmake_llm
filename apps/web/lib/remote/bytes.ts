@@ -64,6 +64,35 @@ export async function spend<T>(secret: Uint8Array, work: (secret: Uint8Array) =>
     }
 }
 
+/**
+ * 연결 하나에서 생긴 비밀을 모두 적어 두는 곳. 비밀은 생긴 자리에서 `keep` 에 넣고, 마지막으로 쓴 자리에서 `spend` 로 지운다.
+ * 도중에 어긋나거나 그만두면 `close` 하나가 남은 것을 모두 지운다. 그 뒤에 늦게 생긴 것은 넣는 자리에서 지운다.
+ */
+export class Secrets {
+    private kept: (Uint8Array | { close(): void })[] = [];
+    private over = false;
+
+    keep<T extends Uint8Array | { close(): void }>(made: T): T {
+        this.kept.push(made);
+        if (this.over) this.close();
+        need(!this.over, 'spent');
+        return made;
+    }
+
+    close(): void {
+        this.over = true;
+        for (const x of this.kept) {
+            if (x instanceof Uint8Array) x.fill(0);
+            else x.close();
+        }
+        this.kept = [];
+    }
+
+    get closed(): boolean {
+        return this.over;
+    }
+}
+
 export const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /** 홀로 남은 대리 글자는 UTF-8 로 적을 수 없다. 그대로 적으면 말없이 다른 글이 된다 */

@@ -2,7 +2,7 @@
  * 맺은 뒤의 차례 — 지금 올 수 있는 것과 보낼 수 있는 것(규격 3.6). 표에 없는 것은 거절한다.
  */
 import { need, same } from './bytes';
-import type { ToDesk, ToPhone } from './messages';
+import { SAYS, type ToPhone } from './messages';
 
 type State =
     /** 짝짓기: 숫자를 보이고 있다 → 등록하라고 했다 → 등록한 것을 보냈다 → 새 방을 받았다 → 저장했다고 했다 */
@@ -13,7 +13,7 @@ type State =
     /** `n` 은 아직 답하지 않은 것. 답했으면 null 이고, 그때만 열릴 수 있다 */
     | { at: 'locked'; n: Uint8Array | null };
 
-const WHEN_OPEN: readonly ToDesk['kind'][] = ['json', 'drawn', 'approve', 'deny'];
+const WHEN_OPEN: readonly number[] = [SAYS.json, SAYS.drawn, SAYS.approve, SAYS.deny];
 
 export class Turn {
     private now: State;
@@ -29,24 +29,27 @@ export class Turn {
         this.now = next;
     }
 
-    /** 지금 보낼 차례인가. 그러면 다음으로 간다 */
-    telling(m: ToDesk): void {
+    /** 적은 것(`writeToDesk`)이 지금 보낼 차례인가. 그러면 다음으로 간다 */
+    telling(said: Uint8Array): void {
         const { now } = this;
+        const kind = said[0];
+        /** ENROLLED 와 UNLOCK 의 `n` */
+        const n = said.subarray(1, 33);
         switch (now.at) {
             case 'enroll':
-                need(m.kind === 'enrolled' && same(m.n, now.n), 'turn');
+                need(kind === SAYS.enrolled && same(n, now.n), 'turn');
                 this.now = { at: 'made' };
                 return;
             case 'paired':
-                need(m.kind === 'paired_ok', 'turn');
+                need(kind === SAYS.paired_ok, 'turn');
                 this.now = { at: 'over' };
                 return;
             case 'locked':
-                need(m.kind === 'unlock' && now.n !== null && same(m.n, now.n), 'turn');
+                need(kind === SAYS.unlock && now.n !== null && same(n, now.n), 'turn');
                 this.now = { at: 'locked', n: null };
                 return;
             default:
-                need(now.at === 'open' && WHEN_OPEN.includes(m.kind), 'turn');
+                need(now.at === 'open' && WHEN_OPEN.includes(kind), 'turn');
         }
     }
 

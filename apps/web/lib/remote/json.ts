@@ -2,7 +2,10 @@
  * JSON 글 읽기 — PC 쪽(openmake_code 의 crates/omk-remote/src/json.rs)이 받는 것만 받는다.
  *
  * `JSON.parse` 가 더 너그러운 곳을 글에서 직접 본다: 묻힌 깊이, 홀로 남은 대리 글자, 같은 칸이 두 번 나온 객체(앞의 값은 읽은 값에
- * 남지 않는다), 정수의 범위와 적은 꼴.
+ * 남지 않는다), 수의 범위와 적은 꼴.
+ *
+ * 이 규격의 메시지에는 소수도 음수도 쓰이지 않는다. 수는 숫자로만 적은 0 이상의 정수뿐이고, 나머지(`1.5`, `1e3`, `1.0`, `-0`, `-1`)는
+ * 거절한다. 언어마다 소수를 읽는 법이 조금씩 달라, 받아들이면 같은 글이 두 쪽에서 다르게 읽힐 수 있다.
  */
 import { ID_MAX, isText, need, RemoteError } from './bytes';
 
@@ -11,9 +14,7 @@ const DEPTH_MAX = 127;
 const NUMBER = /-?[\d.eE+-]+/y;
 
 /**
- * 글 하나를 값 하나로 읽는다. 수는 정수라면 0 이상 `ID_MAX` 이하여야 한다.
- *
- * `exact` 면 칸이 정해진 틀을 읽는 것이다. 같은 칸이 두 번 나온 객체와, 숫자로만 적지 않은 수(`1.0`, `-0`, `1e0`)도 거절한다.
+ * 글 하나를 값 하나로 읽는다. `exact` 면 칸이 정해진 틀을 읽는 것이고, 같은 칸이 두 번 나온 객체도 거절한다.
  */
 export function readJson(said: string, exact = false): unknown {
     let value: unknown;
@@ -55,9 +56,7 @@ function look(said: string, exact: boolean): void {
         } else if (c === '-' || (c >= '0' && c <= '9')) {
             NUMBER.lastIndex = at;
             const digits = NUMBER.exec(said)?.[0] ?? '';
-            const n = Number(digits);
-            need(Number.isInteger(n) ? n >= 0 && n <= ID_MAX : Number.isFinite(n), 'json');
-            need(!exact || /^\d+$/.test(digits), 'json');
+            need(/^\d+$/.test(digits) && Number(digits) <= ID_MAX, 'json');
             at += digits.length - 1;
         }
     }

@@ -29,13 +29,18 @@ export function readQr(fragment: string): PairingQr {
     const said = /^omk1\.([A-Za-z0-9_-]{108})$/.exec(fragment)?.[1];
     need(said !== undefined, 'qr');
     const b = Uint8Array.from(atob(said.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
-    need(b[0] === 1, 'qr');
-    return { room: b.slice(1, 17), desk: b.slice(17, 49), secret: b.slice(49) };
+    try {
+        need(b[0] === 1, 'qr');
+        return { room: b.slice(1, 17), desk: b.slice(17, 49), secret: b.slice(49) };
+    } finally {
+        b.fill(0);
+    }
 }
 
 /** 짝짓기를 시작한다. PC 는 QR 에 든 해시로 확인한다 */
 export async function pair(qr: PairingQr, who: Identity): Promise<PhoneWaiting> {
-    const isDesk = async (key: Uint8Array) => same(await sha256(key), qr.desk);
+    const known = qr.desk.slice();
+    const isDesk = async (key: Uint8Array) => same(await sha256(key), known);
     return PhoneWaiting.start({ mode: PAIR, room: qr.room, secret: qr.secret, isDesk }, who);
 }
 
