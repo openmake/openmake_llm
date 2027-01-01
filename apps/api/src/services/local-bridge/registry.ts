@@ -22,6 +22,7 @@ import type { WebSocket } from 'ws';
 import type { ExtendedWebSocket } from '../../sockets/ws-types';
 import { LOCAL_BRIDGE, BRIDGE_CONFLICT_LOG_INTERVAL_MS, BRIDGE_SILENT_REPLACE_WINDOW_MS } from '../../config/local-bridge';
 import { createLogger } from '../../utils/logger';
+import { emitApiKeyChanged } from '../../utils/event-bus';
 import { probeAlive } from './reregister-probe';
 import type { BridgeNoticePayload } from './bridge-notice-types';
 
@@ -432,6 +433,7 @@ class LocalBridgeRegistry {
 
     /** 이 API key 로 인증한 브리지 연결을 모두 닫는다(키 삭제·비활성화·순환). 닫은 수를 돌려준다. */
     disconnectByApiKey(apiKeyId: string): number {
+        emitApiKeyChanged({ apiKeyId, connections: 'end', expiresAtMs: null });
         const targets = this.listAllDevices().filter((s) => s.apiKeyId === apiKeyId);
         for (const s of targets) this.disconnectDevice(s.userId, s.deviceId, 'api_key_revoked');
         const total = targets.length + this.closeWaiting((s) => s.apiKeyId === apiKeyId, 'api_key_revoked');
@@ -465,6 +467,7 @@ class LocalBridgeRegistry {
      * 하트비트(sockets/handler.ts)가 그 값이 지난 연결을 닫으므로, 바뀐 값을 넣어 두면 새 만료 시각에 닫힌다. 바꾼 수를 돌려준다.
      */
     updateApiKeyExpiry(apiKeyId: string, expiresAtMs: number | null): number {
+        emitApiKeyChanged({ apiKeyId, connections: 'keep', expiresAtMs });
         const targets = [...this.listAllDevices(), ...this.waiting.values()].filter((s) => s.apiKeyId === apiKeyId);
         for (const s of targets) (s.ws as ExtendedWebSocket)._authTokenExpiresAtMs = expiresAtMs;
         return targets.length;
