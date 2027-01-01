@@ -170,22 +170,23 @@ export class RemoteRelay {
     }
 
     /**
-     * 이 주소에서 온 폰을 받지 못하는 까닭. 받을 수 있으면 null 이고, 붙은 것으로 센다.
+     * 이 주소에서 온 폰을 받지 못하는 까닭. 받을 수 있으면 null 이고, 그때만 붙은 것으로 센다.
      * JOIN 을 기다리는 폰은 새 폰이 와도 내보내지 않는다. 자리가 모자라면 이미 닫히는 중인 소켓만 끊는다.
      */
     private turnsAway(address: string): Refusal | null {
         const block = addressBlock(address);
-        if (!this.rooms.admitPhone(block, addressBlock(address, 48))) return 429;
-        const unseated = [...this.phones].filter(([link]) => !link.room);
-        const waiting = unseated.filter(([link]) => !link.gone);
+        const waiting = [...this.phones].filter(([link]) => !link.room && !link.gone);
         if (waiting.filter(([, from]) => from === block).length >= REMOTE_RELAY.PHONES_UNSEATED_PER_ADDRESS) return 429;
-        if (unseated.length < REMOTE_RELAY.PHONES_UNSEATED) return null;
-        for (const [link] of unseated) {
-            if (!link.gone) continue;
-            this.phones.delete(link); // 'close' 를 기다리지 않고 자리에서 뺀다
-            link.wire.cut();
-        }
-        return waiting.length < REMOTE_RELAY.PHONES_UNSEATED ? null : 503;
+        if (waiting.length >= REMOTE_RELAY.PHONES_UNSEATED) return 503;
+        if (!this.rooms.admitPhone(block, addressBlock(address, 48))) return 429;
+        this.cutClosingPhones(REMOTE_RELAY.PHONES_UNSEATED - 1);
+        return null;
+    }
+
+    /** 앉지 않은 폰의 소켓이 `most` 를 넘으면, 그 가운데 닫히는 중인 것을 오래된 것부터 끊는다 */
+    private cutClosingPhones(most: number): void {
+        const unseated = [...this.phones.keys()].filter((link) => !link.room);
+        this.cut(unseated.filter((link) => link.gone).slice(0, Math.max(0, unseated.length - most)));
     }
 
     /** 도는 확인들에 바뀐 키나 계정을 적는다. 다 적어 둘 수 없으면 그 확인은 믿을 수 없다 */
@@ -257,10 +258,24 @@ export class RemoteRelay {
         return this.rooms.unjoined(userId) >= REMOTE_RELAY.UNJOINED_PER_USER ? 429 : null;
     }
 
-    /** 붙었다 끊기를 되풀이해도 닫히는 중인 소켓이 쌓이지 않게, 이 사용자의 것이 한도를 넘으면 오래된 것부터 끊는다 */
-    private cutClosing(userId: string): void {
-        const closing = [...this.pcs].filter((link) => link.gone && link.desk?.userId === userId);
-        for (const link of closing.slice(0, Math.max(0, closing.length - REMOTE_RELAY.CLOSING_PER_USER))) link.wire.cut();
+    /**
+     * 연결 하나가 닫히기 시작했다. 닫히는 중인 소켓이 한도를 넘지 않게 오래된 것부터 끊는다.
+     * 서버가 내려갈 때는 새로 오는 것이 없으므로, 닫는 번호가 가도록 그대로 둔다.
+     */
+    private trimClosing({ desk }: Link): void {
+        if (this.stopped) return;
+        if (!desk) return this.cutClosingPhones(REMOTE_RELAY.PHONES_UNSEATED);
+        const closing = [...this.pcs].filter((link) => link.gone && link.desk?.userId === desk.userId);
+        this.cut(closing.slice(0, Math.max(0, closing.length - REMOTE_RELAY.CLOSING_PER_USER)));
+    }
+
+    /** 'close' 를 기다리지 않고 세던 것에서 빼고 끊는다 */
+    private cut(links: readonly Link[]): void {
+        for (const link of links) {
+            this.phones.delete(link);
+            this.pcs.delete(link);
+            link.wire.cut();
+        }
     }
 
     /** @param onRecording 답한 뒤에도 도는 기록. 거절되지 않는다 */
@@ -280,11 +295,15 @@ export class RemoteRelay {
         (desk ? this.desks : this.phoneDoor).handleUpgrade(req, socket, head, (ws) => {
             ws.on('error', () => undefined); // ws 가 스스로 닫는다
             const wire = wireOf(ws);
-            const link = this.rooms.add(wire, desk);
-            if (desk) {
-                this.pcs.add(link);
-                this.cutClosing(desk.userId);
-            } else this.phones.set(link, addressBlock(this.addressOf(req)));
+            const link: Link = this.rooms.add({
+                ...wire,
+                close: (code) => {
+                    wire.close(code);
+                    this.trimClosing(link);
+                },
+            }, desk);
+            if (desk) this.pcs.add(link);
+            else this.phones.set(link, addressBlock(this.addressOf(req)));
             // ws 가 스스로 닫는 때(너무 큰 글, 웹소켓의 틀을 어긴 글, 상대가 닫자고 한 때) 소켓이 다 닫히기를
             // 기다리지 않고 자리를 비운다. 너무 큰 글의 번호는 중계의 것으로 바꾼다.
             const close = ws.close.bind(ws);
