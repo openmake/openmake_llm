@@ -137,7 +137,7 @@ test('물음: 그리고 DRAWN, 답, RESULT 가 중계를 거쳐 오간다. 허�
     const b = await bed(t);
     const { p } = await b.linked();
     const ls = await draw(b, p, 1, 'ls');
-    await p.link.approve();
+    await p.link.approve(p.open().card!.ask);
     await b.heard('approve');
     await b.desk.approved(b.desk.of('approve')[0], ls);
     assert.equal(p.open().card!.step, 'sent');
@@ -145,7 +145,7 @@ test('물음: 그리고 DRAWN, 답, RESULT 가 중계를 거쳐 오간다. 허�
     await p.is('결과', (s) => s.at === 'open' && s.note?.how === 'allowed' && s.card === null);
 
     const rm = await draw(b, p, 2, 'rm x');
-    await p.link.deny();
+    await p.link.deny(p.open().card!.ask);
     await b.heard('deny');
     assert.equal(b.desk.of('deny')[0].n, hex(rm.n));
     await b.desk.result(rm, true);
@@ -188,7 +188,7 @@ test('PC 가 떠나면 대화를 놓고, 방이 없는 동안 물러나다가, �
     const { seat, p } = await b.linked();
     const was = hex(b.desk.conn);
     await draw(b, p, 1, 'ls');
-    await p.link.approve(); // 결과를 듣지 못한다
+    await p.link.approve(p.open().card!.ask); // 결과를 듣지 못한다
     await b.heard('approve');
     seat.leave();
     await p.is('끊김', (s) => s.at === 'off' && s.why === 'lost' && s.note?.how === 'unsure');

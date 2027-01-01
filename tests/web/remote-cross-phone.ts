@@ -63,7 +63,7 @@ async function main(): Promise<void> {
         if (s.at !== 'open') return;
         if (s.isNew) { seen.paired = true; link.seen(); return; }
         if (s.card?.step === 'drawing') void link.drawn(s.card.ask, () => true);
-        if (s.card?.step === 'open') void (seen.allowed === 0 ? link.approve() : link.deny());
+        if (s.card?.step === 'open') void (seen.allowed === 0 ? link.approve(s.card.ask) : link.deny(s.card.ask));
     };
     let before: State = link.get();
     let note: Note | null = null;
