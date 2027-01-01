@@ -325,6 +325,7 @@ export class ResponsesStreamCollector {
                     ? 'tool_calls'
                     : this.finishReason,
             ...this.upstreamEnd(aborted, toolCalls.length > 0),
+            ...(!this.ended && { endedEarly: true }),
         };
     }
 }

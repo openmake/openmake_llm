@@ -3,12 +3,12 @@ import { createHash } from 'crypto';
 import { ClusterManager } from '../cluster/manager';
 import { asyncHandler } from '../utils/error-handler';
 import { ChatRequestError, ChatRequestHandler, ChatUserContext } from '../chat/request-handler';
-import { ToolDefinition } from '../llm';
 import {
     OpenAIChatCompletionRequest,
     OpenAICompatArtifact,
     OpenAICompatService,
 } from '../services/OpenAICompatService';
+import { estimateTokens as estimateTextTokens } from '../llm/model-pool';
 import { listAvailableModels } from '../chat/profile-resolver';
 import { resolveLocalModelId } from '../config/local-model-alias';
 import { parseFullModelId } from '../providers/i-provider';
@@ -30,6 +30,10 @@ import { buildTurnAttachments } from '../services/chat-service/turn-attachments'
 
 const openaiCompatRouter = Router();
 const log = createLogger('OpenAICompatRoute');
+
+/** 도구 정의·호출의 어림 — 빈칸이 드문 JSON 이라 낱말이 아니라 글자로 센다(사용량 예약과 같은 셈) */
+const estimateJsonTokens = (...lists: ReadonlyArray<readonly unknown[]>): number =>
+    lists.reduce((n, list) => n + (list.length > 0 ? estimateTextTokens(JSON.stringify(list)) : 0), 0);
 let clusterManager: ClusterManager;
 
 export function setClusterManager(cluster: ClusterManager): void {
@@ -38,55 +42,6 @@ export function setClusterManager(cluster: ClusterManager): void {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return value !== null && typeof value === 'object';
-}
-
-function normalizeToolParameters(parameters: Record<string, unknown>): ToolDefinition['function']['parameters'] {
-    const rawProperties = isRecord(parameters.properties) ? parameters.properties : {};
-    const normalizedProperties: ToolDefinition['function']['parameters']['properties'] = {};
-
-    for (const [key, value] of Object.entries(rawProperties)) {
-        if (!isRecord(value)) {
-            normalizedProperties[key] = { type: 'string' };
-            continue;
-        }
-
-        const type = typeof value.type === 'string' ? value.type : 'string';
-        const description = typeof value.description === 'string' ? value.description : undefined;
-        const enumValues = Array.isArray(value.enum)
-            ? value.enum.filter((item): item is string => typeof item === 'string')
-            : undefined;
-
-        normalizedProperties[key] = {
-            type,
-            ...(description ? { description } : {}),
-            ...(enumValues && enumValues.length > 0 ? { enum: enumValues } : {}),
-        };
-    }
-
-    const required = Array.isArray(parameters.required)
-        ? parameters.required.filter((item): item is string => typeof item === 'string')
-        : undefined;
-
-    return {
-        type: 'object',
-        properties: normalizedProperties,
-        ...(required && required.length > 0 ? { required } : {}),
-    };
-}
-
-function convertTools(request: OpenAIChatCompletionRequest): ToolDefinition[] | undefined {
-    if (!request.tools || request.tools.length === 0) {
-        return undefined;
-    }
-
-    return request.tools.map((tool) => ({
-        type: 'function',
-        function: {
-            name: tool.function.name,
-            description: tool.function.description,
-            parameters: normalizeToolParameters(tool.function.parameters),
-        },
-    }));
 }
 
 function buildUserContext(req: Request): ChatUserContext {
@@ -233,6 +188,14 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
         return;
     }
 
+    if (isRawRequest(req, body) || OpenAICompatService.isToolConversation(body)) {
+        const invalid = OpenAICompatService.generationOptionsError(body);
+        if (invalid) {
+            openaiError(res, 400, invalid);
+            return;
+        }
+    }
+
     // OpenMake 확장 files[] 형식 검증 — 항목은 { name: string, data: string(base64) }, 개수는 채팅 첨부 상한과 동일
     if (body.files !== undefined) {
         if (!Array.isArray(body.files)
@@ -307,9 +270,11 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
     }
 
     const completionId = OpenAICompatService.generateCompletionId();
-    const converted = OpenAICompatService.convertMessages(body.messages);
+    // 도구를 스스로 실행하는 클라이언트의 대화는 도구 차례까지 그대로 넘긴다
+    const toolTurn = OpenAICompatService.isToolConversation(body) ? OpenAICompatService.convertToolConversation(body) : undefined;
+    const converted = toolTurn ?? OpenAICompatService.convertMessages(body.messages);
     const userContext = buildUserContext(req);
-    const tools = convertTools(body);
+    const tools = toRawTools(body.tools);
 
     // OpenMake 확장 files[]: 문서 텍스트만 추출해 fileContext 로 주입 (이미지는 image_url → converted.images 경로)
     // 위임 작업(delegate_agent_task)에는 추출 전 base64 원본을 보관해 넘긴다 — 작업 공간 uploads/ 에 원본이 쓰인다
@@ -354,6 +319,7 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
                 message: converted.message,
                 model: body.model,
                 history: converted.history,
+                ...(toolTurn ? { toolConversation: toolTurn.toolConversation } : {}),
                 sessionId: reuseSessionId,
                 ...(converted.images && converted.images.length > 0 ? { images: converted.images } : {}),
                 ...(fileContext ? { fileContext } : {}),
@@ -438,6 +404,7 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
             taskSuggestionDeliverable: true, // 비스트리밍 응답은 message.task_suggestion 으로 싣는다 (스트리밍 경로는 싣지 않는다)
             model: body.model,
             history: converted.history,
+            ...(toolTurn ? { toolConversation: toolTurn.toolConversation } : {}),
             sessionId: reuseSessionId,
             ...(converted.images && converted.images.length > 0 ? { images: converted.images } : {}),
             ...(fileContext ? { fileContext } : {}),
@@ -467,8 +434,12 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
             }
         }
         // 사용량은 추정치지만, 실제로 채팅에 넘긴 첨부 추출 내용까지 포함해야 한다.
-        const promptTokens = OpenAICompatService.estimateTokens([...promptTextParts, fileContext].join(' '));
-        const completionTokens = OpenAICompatService.estimateTokens(result.response);
+        // 도구 대화는 모델이 알려 준 수를 쓴다. 알려 주지 않으면 도구 정의와 호출까지 넣어 어림한다.
+        const sentTools = OpenAICompatService.isToolConversation(body) ? [body.tools ?? [], body.messages.flatMap((m) => m.tool_calls ?? [])] : [];
+        const promptTokens = result.usage?.prompt_tokens
+            ?? OpenAICompatService.estimateTokens([...promptTextParts, fileContext].join(' ')) + estimateJsonTokens(...sentTools);
+        const completionTokens = result.usage?.completion_tokens
+            ?? OpenAICompatService.estimateTokens(result.response) + estimateJsonTokens(result.tool_calls ?? []);
 
         const artifactsOut = await buildArtifactsOut(result, body, userContext);
 

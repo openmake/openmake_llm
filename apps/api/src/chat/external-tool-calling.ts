@@ -3,7 +3,7 @@
  * 외부 Tool Calling (OpenAI 호환) 단일 턴 처리
  * ============================================================
  * request-handler.ts 에서 분리 (파일 크기 가드 — 로직 책임 분리).
- * `/api/v1/chat/completions` 의 tools 요청 경로에서 호출되며, ChatRequestHandler
+ * `/api/v1/chat/completions` 의 도구 대화 경로에서 호출되며, ChatRequestHandler
  * 상태에 의존하지 않는 순수 함수다 (leaf deps 만 import → 순환 없음).
  *
  * @module chat/external-tool-calling
@@ -11,6 +11,7 @@
 
 import { randomBytes } from 'crypto';
 import type { LLMClient, ChatMessage, ToolDefinition } from '../llm';
+import type { UsageMetrics } from '../llm/types';
 import type { IProvider } from '../providers/i-provider';
 import { getPromptConfig } from './prompt';
 import { determineLanguagePolicy } from './language-policy';
@@ -18,6 +19,7 @@ import { getConfig } from '../config/env';
 import { LANGUAGE_THRESHOLDS } from '../config/runtime-limits';
 import { createLogger } from '../utils/logger';
 import type { OpenAIToolCall } from './request-handler-types';
+import { dropIncompleteCalls, isCutTurn, toHistoryToolCalls, type ChatHistoryEntry, type ToolConversation } from './tool-conversation';
 
 const log = createLogger('ExternalToolCalling');
 
@@ -26,9 +28,11 @@ const log = createLogger('ExternalToolCalling');
  */
 export async function processExternalToolCalling(params: {
     message: string;
-    history?: Array<{ role: string; content: string; images?: string[]; tool_calls?: Array<{ id: string; type: string; function: { name: string; arguments: string } }>; tool_call_id?: string }>;
+    history?: ChatHistoryEntry[];
+    /** 도구 차례까지 든 대화 — 마지막 사용자 글의 자리와 클라이언트의 생성 설정. 없으면 사용자 글이 맨 뒤다 */
+    toolConversation?: ToolConversation;
     images?: string[];
-    tools: ToolDefinition[];
+    tools?: ToolDefinition[];
     tool_choice?: 'auto' | 'none' | 'required' | { type: 'function'; function: { name: string } };
     client: LLMClient;
     /**
@@ -41,9 +45,10 @@ export async function processExternalToolCalling(params: {
 }): Promise<{
     response: string;
     tool_calls?: OpenAIToolCall[];
-    finish_reason: 'stop' | 'tool_calls';
+    finish_reason: 'stop' | 'tool_calls' | 'length';
+    usage?: UsageMetrics;
 }> {
-    const { message, history, images, tools, tool_choice, client, externalProvider, onToken, abortSignal: _abortSignal } = params;
+    const { message, history, toolConversation, images, tools, tool_choice, client, externalProvider, onToken, abortSignal: _abortSignal } = params;
 
     // 언어 정책 결정 (메시지 기반 감지 — 외부 Tool Calling 경로는 userLanguagePreference 없음)
     const config = getConfig();
@@ -65,7 +70,7 @@ export async function processExternalToolCalling(params: {
     }
 
     // tool_choice가 "none"이면 도구 없이 호출
-    const effectiveTools = tool_choice === 'none' ? undefined : tools;
+    const effectiveTools = tool_choice === 'none' || !tools?.length ? undefined : tools;
 
     // 시스템 프롬프트 구성
     const promptConfig = getPromptConfig(message, detectedLanguage);
@@ -90,46 +95,32 @@ export async function processExternalToolCalling(params: {
     // tools 없는 일반 채팅 경로의 동일 대응: services/chat-service/external-provider.ts
     const clientSystemParts: string[] = [];
 
-    if (history && history.length > 0) {
-        for (const h of history) {
-            if (h.role === 'system') {
-                if (h.content) clientSystemParts.push(h.content);
-                continue;
-            }
+    // 현재 사용자 메시지는 원래 있던 자리에 둔다 — 도구 차례를 잇는 요청은 그 뒤로 assistant·tool 이 온다
+    const entries: ChatHistoryEntry[] = [...(history ?? [])];
+    const userAt = toolConversation ? toolConversation.userAt : entries.length;
+    if (userAt !== null) {
+        entries.splice(userAt, 0, { role: 'user', content: message, ...(images && images.length > 0 && { images }) });
+    }
 
-            const msg: ChatMessage = {
-                role: h.role as ChatMessage['role'],
-                content: h.content || '',
-                ...(h.images && { images: h.images }),
-            };
-
-            // assistant의 tool_calls를 내부 ChatMessage 형식으로 변환
-            if (h.role === 'assistant' && h.tool_calls && h.tool_calls.length > 0) {
-                msg.tool_calls = h.tool_calls.map(tc => ({
-                    type: 'function' as const,
-                    function: {
-                        name: tc.function.name,
-                        arguments: typeof tc.function.arguments === 'string'
-                            ? JSON.parse(tc.function.arguments) as Record<string, unknown>
-                            : tc.function.arguments as Record<string, unknown>,
-                    },
-                }));
-            }
-
-            messages.push(msg);
+    for (const h of entries) {
+        if (h.role === 'system') {
+            if (h.content) clientSystemParts.push(h.content);
+            continue;
         }
+        messages.push({
+            role: h.role as ChatMessage['role'],
+            content: h.content || '',
+            ...(h.images && { images: h.images }),
+            ...(h.role === 'assistant' && h.tool_calls?.length && { tool_calls: toHistoryToolCalls(h.tool_calls) }),
+            ...(h.tool_call_id && { tool_call_id: h.tool_call_id }),
+        });
     }
 
     if (clientSystemParts.length > 0) {
         messages[0].content = [promptConfig.systemPrompt, ...clientSystemParts].join('\n\n');
     }
 
-    // 현재 사용자 메시지 추가
-    messages.push({
-        role: 'user',
-        content: message,
-        ...(images && images.length > 0 && { images }),
-    });
+    const options = toolConversation?.options;
 
     // 외부 provider 경로 — provider.streamChat 로 단일 턴 호출 후 동일 형태로 반환
     if (externalProvider) {
@@ -139,9 +130,9 @@ export async function processExternalToolCalling(params: {
                 messages,
                 modelId: externalProvider.modelId,
                 ...(effectiveTools ? { tools: effectiveTools } : {}),
-                ...(tool_choice !== undefined && tool_choice !== 'none'
-                    ? { tool_choice }
-                    : {}),
+                ...(effectiveTools && tool_choice !== undefined ? { tool_choice } : {}),
+                ...(options?.temperature !== undefined ? { temperature: options.temperature } : {}),
+                ...(options?.num_predict !== undefined ? { maxTokens: options.num_predict } : {}),
                 ...(_abortSignal ? { abortSignal: _abortSignal } : {}),
             },
             {
@@ -151,35 +142,26 @@ export async function processExternalToolCalling(params: {
                 },
             },
         );
-        if (streamResult.toolCalls && streamResult.toolCalls.length > 0) {
-            return {
-                response: streamResult.content || '',
-                tool_calls: streamResult.toolCalls.map((tc) => ({
-                    id: tc.id || `call_${randomBytes(12).toString('hex')}`,
-                    type: 'function' as const,
-                    function: {
-                        name: tc.name,
-                        arguments: typeof tc.args === 'string'
-                            ? tc.args
-                            : JSON.stringify(tc.args ?? {}),
-                    },
-                })),
-                finish_reason: 'tool_calls',
-            };
-        }
-        return {
-            response: streamResult.content || externalContent,
-            finish_reason: 'stop',
-        };
+        // 어댑터의 finishReason 은 계산값이라 상한 도달이 stop·tool_calls 로 보인다 — 상류 원문도 함께 본다
+        return finishTurn(
+            streamResult.content,
+            externalContent,
+            (streamResult.toolCalls ?? []).map((tc) => ({
+                call: toOpenAIToolCall(tc.id, tc.name, tc.args),
+                invalid: tc.argumentsInvalid === true,
+            })),
+            streamResult.finishReason === 'length' || streamResult.upstreamFinishReason === 'length' || streamResult.endedEarly === true,
+            streamResult.usage,
+        );
     }
 
     // LLM 호출 (단일 턴)
     let fullContent = '';
     const llmResponse = await client.chat(
         messages,
-        // 샘플링은 지정하지 않는다 — 구 promptConfig.options(Gemini/GPT-OSS 시절 프리셋: top_k·repeat_penalty)
-        // 가 로컬 Qwen 에 그대로 실리던 것을 제거. LLMClient 가 thinking 상태별 로컬 프리셋을 채운다.
-        undefined,
+        // 샘플링은 클라이언트가 준 값만 싣는다 — 구 promptConfig.options(Gemini/GPT-OSS 시절 프리셋: top_k·repeat_penalty)
+        // 가 로컬 Qwen 에 그대로 실리던 것을 제거. 주지 않으면 LLMClient 가 thinking 상태별 로컬 프리셋을 채운다.
+        options,
         (token: string) => {
             // tool_calls JSON 토큰은 스트리밍에서 필터링
             if (!token.includes('tool_calls')) {
@@ -188,37 +170,44 @@ export async function processExternalToolCalling(params: {
             }
         },
         {
-            ...(effectiveTools && { tools: effectiveTools }),
+            ...(effectiveTools && { tools: effectiveTools, clientTools: true }),
             ...(tool_choice !== undefined && { tool_choice }),
             // 클라이언트 중단 시 upstream 요청도 끊는다 — 외부 provider 분기(위)와 같은 처리.
             ...(_abortSignal && { signal: _abortSignal }),
         }
     );
 
-    // LLM 응답의 tool_calls 를 OpenAI 호환 형식으로 정규화 (id 합성)
-    const llmToolCalls = llmResponse.tool_calls;
-    if (llmToolCalls && llmToolCalls.length > 0) {
-        const openaiToolCalls: OpenAIToolCall[] = llmToolCalls.map(tc => ({
-            id: `call_${randomBytes(12).toString('hex')}`,
-            type: 'function' as const,
-            function: {
-                name: tc.function.name,
-                arguments: typeof tc.function.arguments === 'string'
-                    ? tc.function.arguments
-                    : JSON.stringify(tc.function.arguments),
-            },
-        }));
+    return finishTurn(
+        llmResponse.content,
+        fullContent,
+        // id 는 늘 새로 붙인다 — 상류가 주지 않는 모델이 있고, 클라이언트는 이 값으로 결과를 돌려준다
+        (llmResponse.tool_calls ?? []).map((tc) => ({
+            call: toOpenAIToolCall(undefined, tc.function.name, tc.function.arguments),
+            invalid: tc.argumentsInvalid === true,
+        })),
+        isCutTurn(llmResponse.metrics),
+        llmResponse.metrics,
+    );
+}
 
-        return {
-            response: llmResponse.content || '',
-            tool_calls: openaiToolCalls,
-            finish_reason: 'tool_calls',
-        };
-    }
-
-    // 도구 호출 없음 — 일반 텍스트 응답
+function toOpenAIToolCall(id: string | undefined, name: string, args: unknown): OpenAIToolCall {
     return {
-        response: llmResponse.content || fullContent,
-        finish_reason: 'stop',
+        id: id || `call_${randomBytes(12).toString('hex')}`,
+        type: 'function',
+        function: { name, arguments: typeof args === 'string' ? args : JSON.stringify(args ?? {}) },
     };
+}
+
+/** 온전한 호출만 돌려준다. 호출이 없으면 본문이 비었을 때 스트리밍으로 모은 글을 쓴다 */
+function finishTurn(
+    content: string | undefined,
+    streamed: string,
+    calls: Array<{ call: OpenAIToolCall; invalid: boolean }>,
+    isCut: boolean,
+    usage: UsageMetrics | undefined,
+): { response: string; tool_calls?: OpenAIToolCall[]; finish_reason: 'stop' | 'tool_calls' | 'length'; usage?: UsageMetrics } {
+    const { toolCalls, finishReason } = dropIncompleteCalls(calls, isCut);
+    return toolCalls.length > 0
+        ? { response: content || '', tool_calls: toolCalls, finish_reason: finishReason, ...(usage && { usage }) }
+        : { response: content || streamed, finish_reason: finishReason, ...(usage && { usage }) };
 }

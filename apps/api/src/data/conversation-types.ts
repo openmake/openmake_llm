@@ -102,6 +102,8 @@ export interface MessageOptions {
     agentId?: string;
     /** WS/REST 가 클라이언트에 발급한 message id — 피드백 신호를 이 행에 되짚기 위한 조인 키. */
     clientMessageId?: string;
+    /** 같은 clientMessageId 를 가진 앞 행에서 열쇠를 떼고 이 행을 새로 남긴다. 없으면 앞 행을 두고 저장하지 않는다(멱등) */
+    replacesMessageKey?: boolean;
     /** 웹검색 출처(F19.4, 156) */
     sources?: import('../tools/web-search/types').SearchSourceRef[];
     /** 이 답이 한 웹 검색 횟수(D12, 228) — 없거나 0 이면 NULL 로 저장 */

@@ -558,7 +558,7 @@ export class OpenAICompatProvider implements IProvider {
                 content,
                 ...(toolCalls.length > 0 ? { toolCalls } : {}),
                 ...(reasoningDetails.length > 0 ? { reasoningDetails } : {}),
-                ...(upstreamFinishReason ? { upstreamFinishReason } : {}),
+                ...(upstreamFinishReason ? { upstreamFinishReason } : { endedEarly: true }),
                 ...(droppedToolFragment ? { droppedToolFragment } : {}),
                 usage,
                 finishReason: aborted
