@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.240.0](https://github.com/openmake/openmake_llm/compare/v1.239.0...v1.240.0) (2027-01-01)
+
+
+### ✨ 기능
+
+* **remote:** 폰의 브라우저가 PC 와 맺는 길을 라이브러리로 둔다 ([cf89caf](https://github.com/openmake/openmake_llm/commit/cf89caf11ba2d9b082c930484228b29397aa1593))
+* **web:** 원격 핵심이 메시지의 차례를 지키고 PC 와 같은 JSON 만 읽는다 ([d774061](https://github.com/openmake/openmake_llm/commit/d7740614e79aecb314e006fd911e22a12b3688f9))
+* **web:** 폰의 원격 핵심이 먼저 줄에 서고, 보낼 JSON 은 글로만 받는다 ([434ad1c](https://github.com/openmake/openmake_llm/commit/434ad1c87ce394b4a836f23a926a85ea14e8dd90))
+* **web:** 폰의 원격 핵심이 밖에서 받은 값의 길이와 범위를 스스로 본다 ([5a061c9](https://github.com/openmake/openmake_llm/commit/5a061c930196c29366bace6f1e0e6f92f98154a9))
+* **web:** 폰의 원격 핵심이 받고 보내는 것을 한 줄로 세우고 신원의 꼴을 본다 ([00d768f](https://github.com/openmake/openmake_llm/commit/00d768f32a235d8e00d39051800a445832b4b126))
+* **web:** 폰의 원격 핵심이 부를 때의 값만 쓰고 비밀을 한 곳에서 거둔다 ([1b05e32](https://github.com/openmake/openmake_llm/commit/1b05e327870d8623c6591d71c63d9eed27507187))
+
 ## [1.239.0](https://github.com/openmake/openmake_llm/compare/v1.238.2...v1.239.0) (2027-01-01)
 
 
