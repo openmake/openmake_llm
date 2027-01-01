@@ -52,8 +52,9 @@ export class FakeDesk {
 
     private constructor(private who: Keys, public publicKey: Uint8Array) {}
 
-    static async make(): Promise<FakeDesk> {
-        const who = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+    /** `own` 은 정해 둔 신원(벡터의 열쇠). 없으면 새로 만든다 */
+    static async make(own?: Keys): Promise<FakeDesk> {
+        const who = own ?? await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
         return new FakeDesk(who, new Uint8Array(await subtle.exportKey('raw', who.publicKey)));
     }
 
