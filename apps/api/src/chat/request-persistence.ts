@@ -177,9 +177,8 @@ export async function saveToolConversationAnswer(a: {
     questionKey: string | null; calls?: ReadonlyArray<OpenAIToolCall>;
 }): Promise<void> {
     const key = a.persistContent && a.questionKey !== null && a.calls?.length ? issuedCallsKey(a.questionKey, a.calls) : undefined;
-    // id 를 차례마다 처음부터 매기는 상류는 같은 열쇠를 다시 낸다. 쓰지 않은 옛것을 지워야 이 답도 새 행이 된다
-    if (key) await takeIssuedCalls(a.sessionId, key);
-    await saveAssistantMessage(a.sessionId, a.userId, a.response, a.model, a.responseTime, a.persistContent, undefined, key ? { clientMessageId: key } : undefined);
+    // id 를 차례마다 처음부터 매기는 상류는 같은 열쇠를 다시 낸다. 쓰지 않은 옛것에서 열쇠를 떼는 것과 저장이 한 묶음이라 이 답도 늘 새 행이 된다
+    await saveAssistantMessage(a.sessionId, a.userId, a.response, a.model, a.responseTime, a.persistContent, undefined, key ? { clientMessageId: key, replacesMessageKey: true } : undefined);
 }
 
 /**
@@ -205,9 +204,10 @@ export async function saveAssistantMessage(
      * 자가개선(F2) 귀속용 메타.
      * - agentId: 이 응답을 담당한 에이전트 (없으면 미기록)
      * - clientMessageId: 클라이언트에 발급한 message id — 피드백 신호를 이 행에 되짚는 조인 키
+     * - replacesMessageKey: 같은 clientMessageId 의 앞 행이 있으면 그 행에서 떼고 이 행을 새로 남긴다(기본은 앞 행을 두고 저장하지 않는다)
      * - interruptedAt: 중단된 답이면 중단된 때(chat/interrupted-answer) — "중단됨" 상태로 저장한다
      */
-    attribution?: { agentId?: string; clientMessageId?: string; interruptedAt?: Date },
+    attribution?: { agentId?: string; clientMessageId?: string; interruptedAt?: Date; replacesMessageKey?: boolean },
 ): Promise<string | null> {
     // 1. 감사 로그 — 항상
     await recordAuditLog({
@@ -234,6 +234,7 @@ export async function saveAssistantMessage(
             ...(thinking ? { thinking } : {}),
             ...(attribution?.agentId ? { agentId: attribution.agentId } : {}),
             ...(attribution?.clientMessageId ? { clientMessageId: attribution.clientMessageId } : {}),
+            ...(attribution?.replacesMessageKey ? { replacesMessageKey: true } : {}),
             ...(sources ? { sources } : {}),
             ...(searchCount ? { searchCount } : {}),
             ...(attribution?.interruptedAt ? { interruptedAt: attribution.interruptedAt } : {}),

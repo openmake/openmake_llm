@@ -43,7 +43,7 @@ describeOrSkip('도구 대화의 질문 저장 — 일회용 스키마', () => {
             role TEXT NOT NULL, content TEXT NOT NULL, model TEXT, agent_id TEXT, thinking TEXT, tokens INTEGER, response_time_ms INTEGER,
             created_at TIMESTAMPTZ DEFAULT NOW(), client_message_id TEXT, sources JSONB, images JSONB, search_count INTEGER, interrupted BOOLEAN NOT NULL DEFAULT FALSE)`);
         await pool.query(`CREATE UNIQUE INDEX ON conversation_messages (session_id, client_message_id, role) WHERE client_message_id IS NOT NULL`);
-        await pool.query(`INSERT INTO conversation_sessions (id) VALUES ('a'), ('b'), ('c'), ('d'), ('e')`);
+        await pool.query(`INSERT INTO conversation_sessions (id) VALUES ('a'), ('b'), ('c'), ('d'), ('e'), ('f')`);
     });
     afterAll(async () => {
         await pool?.end();
@@ -81,6 +81,19 @@ describeOrSkip('도구 대화의 질문 저장 — 일회용 스키마', () => {
         await answer('e', 'k4');
         await answer('e', 'k4');
         expect(await rows('e', 'assistant')).toEqual([null, issuedCallsKey('k4', CALLS)]);
+    });
+
+    it('호출이 같은 답이 한꺼번에 와도 저장한 답과 감사 기록의 수가 같고, 그 호출은 한 요청만 쓴다', async () => {
+        const answered = () => mockAudit.mock.calls.filter(([a]) => (a as { messageRole: string }).messageRole === 'assistant').length;
+        for (let round = 1; round <= 5; round += 1) {
+            await Promise.all([1, 2, 3, 4].map(() => answer('f', 'k5')));
+            const kept = await rows('f', 'assistant');
+            expect([kept.length, answered()]).toEqual([4 * round, 4 * round]);
+            expect(kept.filter((key) => key !== null)).toEqual([issuedCallsKey('k5', CALLS)]);
+        }
+        await Promise.all([1, 2, 3].map(() => ask('f', 'k5', issuedCallsKey('k5', CALLS))));
+        expect([(await rows('f')).length, asked()]).toEqual([2, 2]);
+        expect((await rows('f', 'assistant')).every((key) => key === null)).toBe(true);
     });
 
     it('질문이 없거나 본문을 남기지 않는 대화는 감사 기록만 남긴다', async () => {
