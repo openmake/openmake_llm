@@ -341,6 +341,21 @@ describe('상한', () => {
         jest.advanceTimersByTime(60_000);
         expect(rooms.admitPhone('192.0.2.1')).toBe(true);
     });
+
+    it('기록하는 주소는 1,000개까지. 새 주소를 막지 않고, 붙으려 한 지 가장 오래된 주소부터 잊는다', () => {
+        const fill = (address: string) => { for (let i = 0; i < 30; i++) expect(rooms.admitPhone(address)).toBe(true); };
+        fill('192.0.2.1');
+        fill('192.0.2.2');
+        for (let i = 0; i < 998; i++) expect(rooms.admitPhone(`addr-${i}`)).toBe(true);
+        expect(rooms.size().addresses).toBe(1_000);
+        // 거절된 것도 붙으려 한 것이다. 이제 가장 오래된 것은 192.0.2.2
+        expect(rooms.admitPhone('192.0.2.1')).toBe(false);
+        expect(rooms.admitPhone('new-1')).toBe(true);
+        expect(rooms.size().addresses).toBe(1_000);
+        expect(rooms.admitPhone('192.0.2.1')).toBe(false);
+        expect(rooms.admitPhone('192.0.2.2')).toBe(true);
+        expect(rooms.size().addresses).toBe(1_000);
+    });
 });
 
 describe('끝나는 때', () => {

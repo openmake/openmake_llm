@@ -18,15 +18,15 @@ import { API_KEY_PREFIX } from '../auth/api-key-utils';
 import { getConfig } from '../config';
 import { API_KEY_ACCESS } from '../config/api-key-scopes';
 import { REMOTE_RELAY, RELAY_CLOSE } from '../config/remote-relay';
+import { getUnifiedDatabase } from '../data/models/unified-database';
 import { isOriginAllowed } from '../security/cors-policy';
-import { auditSecurityEvent } from '../security/security-audit';
 import { resolveAuthFromApiKey } from '../sockets/ws-auth';
 import { WsConnectionGuard } from '../sockets/ws-connection-guard';
 import {
     getEventBus, API_KEY_CHANGED, USER_AUTH_REVOKED, type ApiKeyChangedEvent, type UserAuthRevokedEvent,
 } from '../utils/event-bus';
 import { createLogger } from '../utils/logger';
-import { Rooms, type Desk, type Wire } from './rooms';
+import { Rooms, type Desk, type Link, type Wire } from './rooms';
 
 const log = createLogger('RemoteRelay');
 
@@ -87,6 +87,25 @@ const AUTH_LOG = {
     warn: (text: string, e?: unknown) => log.warn(e === undefined ? text : `${text} ${kindOf(e)}`),
 };
 
+/**
+ * 키의 스코프가 모자란 것을 감사 기록에 남긴다. 행은 다른 경로(auditSecurityEvent)와 같고, 저장은 여기서 바로 한다 —
+ * 저장하지 못한 때에도 이 경로의 로그에는 오류의 종류만 남아야 한다.
+ */
+async function recordDenied(userId: string, apiKeyId: string, scope: string, ipAddress: string): Promise<void> {
+    try {
+        await getUnifiedDatabase().logAudit({
+            action: 'security.authz_denied',
+            userId,
+            resourceType: 'websocket',
+            resourceId: 'ws remote_relay',
+            details: { reason: 'api_key_scope', scope, apiKeyId, actorId: userId },
+            ipAddress,
+        });
+    } catch (e) {
+        log.warn(`감사 기록 실패: ${kindOf(e)}`);
+    }
+}
+
 /** 키를 확인하는 동안의 연결 */
 interface Checking {
     /** 그 사이에 바뀐 키와 계정 */
@@ -106,6 +125,8 @@ export class RemoteRelay {
     private readonly checking = new Map<Duplex, Checking>();
     /** 도는 키 확인마다 물은 쪽의 주소 */
     private readonly checks: string[] = [];
+    /** 소켓이 아직 다 닫히지 않은 폰. 먼저 붙은 것이 앞에 있다 */
+    readonly phones = new Set<Link>();
 
     private readonly onKeyChanged = ({ apiKeyId, connections, expiresAtMs }: ApiKeyChangedEvent): void => {
         for (const c of this.checking.values()) c.changed.add(`key:${apiKeyId}`);
@@ -130,7 +151,20 @@ export class RemoteRelay {
         }
         if (!isOwnOrigin(req)) return refuse(socket, 403);
         if (!this.rooms.admitPhone(this.addressOf(req))) return refuse(socket, 429);
+        this.makeWay();
         this.open(req, socket, head, null);
+    }
+
+    /**
+     * 방에 앉지 않은 폰이 한도에 닿아 있으면 가장 오래된 것을 끊는다. 새 폰을 거절하지 않는다 — 폰은 붙자마자 JOIN 을 보내므로
+     * 오래된 것은 보내지 않는 쪽이고, 거절하면 그런 연결로 자리를 채워 다른 폰을 막을 수 있다.
+     */
+    private makeWay(): void {
+        const unseated = [...this.phones].filter((link) => !link.room);
+        if (unseated.length < REMOTE_RELAY.PHONES_UNSEATED) return;
+        const [oldest] = unseated;
+        this.rooms.left(oldest); // 소켓에 받아 둔 글이 있어도 더 보지 않는다
+        oldest.wire.cut(); // 이미 닫는 중이던 것도
     }
 
     /**
@@ -186,14 +220,7 @@ export class RemoteRelay {
         const scope = API_KEY_ACCESS.remoteRelay;
         // 전체 권한 키는 받지 않는다. 이 길에는 그것을 위해 만든 키만 붙는다.
         if (!apiKeyScopes?.includes(scope)) {
-            void auditSecurityEvent({
-                action: 'security.authz_denied',
-                userId,
-                resourceType: 'websocket',
-                resourceId: 'ws remote_relay',
-                details: { reason: 'api_key_scope', scope, apiKeyId },
-                ipAddress: address,
-            }).catch(() => undefined);
+            void recordDenied(userId, apiKeyId, scope, address);
             return 403;
         }
         // 확인하는 사이에 키나 계정이 바뀌었으면 방금 읽은 것을 믿지 않는다
@@ -207,6 +234,7 @@ export class RemoteRelay {
             ws.on('error', () => undefined); // ws 가 스스로 닫는다
             const wire = wireOf(ws);
             const link = this.rooms.add(wire, desk);
+            if (!desk) this.phones.add(link);
             // ws 가 스스로 닫는 때(너무 큰 글, 웹소켓의 틀을 어긴 글, 상대가 닫자고 한 때) 소켓이 다 닫히기를
             // 기다리지 않고 자리를 비운다. 너무 큰 글의 번호는 중계의 것으로 바꾼다.
             const close = ws.close.bind(ws);
@@ -216,7 +244,10 @@ export class RemoteRelay {
             };
             ws.on('message', (data, isBinary) => this.rooms.receive(link, data as Buffer, isBinary));
             ws.on('pong', () => { link.alive = true; });
-            ws.on('close', () => this.rooms.left(link));
+            ws.on('close', () => {
+                this.phones.delete(link);
+                this.rooms.left(link);
+            });
         });
     }
 }

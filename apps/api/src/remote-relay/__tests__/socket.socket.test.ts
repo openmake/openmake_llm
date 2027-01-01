@@ -4,20 +4,20 @@
  */
 jest.mock('../../config/remote-relay', () => {
     const real = jest.requireActual('../../config/remote-relay');
-    return { ...real, REMOTE_RELAY: { ...real.REMOTE_RELAY, JOIN_MS: 500, FIRST_FRAME_MS: 900, CHECK_MS: 400, CLOSE_GRACE_MS: 300 } };
+    return { ...real, REMOTE_RELAY: { ...real.REMOTE_RELAY, JOIN_MS: 500, FIRST_FRAME_MS: 900, CHECK_MS: 400, CLOSE_GRACE_MS: 300, PHONES_UNSEATED: 6 } };
 });
 let mockOrigin = '';
 jest.mock('../../security/cors-policy', () => ({
     isOriginAllowed: (origin?: string) => origin === mockOrigin || (!!origin && !origin.includes('evil')),
 }));
 const mockAudit = jest.fn(async (_e: unknown) => undefined);
-jest.mock('../../security/security-audit', () => ({ auditSecurityEvent: (e: unknown) => mockAudit(e) }));
 const mockKey = jest.fn();
 jest.mock('../../data/models/unified-database', () => ({
     getUnifiedDatabase: () => ({
         getApiKeyByHash: (hash: string) => mockKey(hash),
         getUserById: async (id: string) => ({ id, role: 'user', is_active: id !== 'u5' }),
         recordApiKeyUsage: async () => undefined,
+        logAudit: (e: unknown) => mockAudit(e),
     }),
 }));
 jest.mock('../../auth/api-key-utils', () => ({
@@ -82,6 +82,7 @@ afterEach(async () => {
     clients.length = 0;
     await closeServerConnections(server, chat, 200);
     if (relay) expect(relay.rooms.size()).toEqual({ links: 0, rooms: 0, users: 0, addresses: 0, ticking: false });
+    await until(() => !relay || relay.phones.size === 0);
     expect(getEventBus().listenerCount(API_KEY_CHANGED)).toBe(0);
     expect(getEventBus().listenerCount(USER_AUTH_REVOKED)).toBe(0);
 });
@@ -232,6 +233,59 @@ describe('붙기', () => {
         await expect(dialPhone().refused).resolves.toBe(429);
         expect(relay!.rooms.size().links).toBe(0);
         await seatPc(); // PC 는 세지 않는다
+    });
+
+    it('앉지 않은 폰이 한도에 닿으면 주소가 달라도 가장 오래된 것을 끊고 새 폰을 받는다', async () => {
+        const { pc, phone } = await pair();
+        const from = async (i: number) => {
+            const c = dial({ origin: mockOrigin, 'x-forwarded-for': `203.0.113.${i}` });
+            await c.open;
+            return c;
+        };
+        const idle: Client[] = [];
+        for (let i = 0; i < LIMITS.PHONES_UNSEATED; i++) idle.push(await from(i));
+        expect(relay!.phones.size).toBe(1 + LIMITS.PHONES_UNSEATED);
+        // 받은 바로 그때에도 방이 보는 연결은 한도를 넘지 않는다
+        let links = 0;
+        const upgrade = relay!.upgrade.bind(relay);
+        relay!.upgrade = (...args) => { upgrade(...args); links = relay!.rooms.size().links; };
+        const next = await from(100);
+        expect(links).toBe(2 + LIMITS.PHONES_UNSEATED);
+        await expect(idle[0].closed).resolves.toBe(1006);
+        expect(relay!.phones.size).toBe(1 + LIMITS.PHONES_UNSEATED);
+        expect(relay!.rooms.size().links).toBe(2 + LIMITS.PHONES_UNSEATED);
+        expect(idle.slice(1).map((c) => c.ws.readyState)).toEqual(idle.slice(1).map(() => WebSocket.OPEN));
+        // 앉은 폰은 더 오래됐어도 세지도 끊지도 않는다
+        phone.ws.send(pack(0x01));
+        await until(() => pc.got.length === 2);
+        // 꽉 차 있어도 JOIN 을 보내는 폰은 앉는다
+        await seat(next);
+        await until(() => next.got.length === 1);
+        await expect(phone.closed).resolves.toBe(RELAY_CLOSE.SEAT_LOST);
+    });
+
+    it('닫자고 했지만 아직 닫히지 않은 폰도 센다', async () => {
+        const mute: Socket[] = [];
+        for (let i = 0; i < LIMITS.PHONES_UNSEATED; i++) {
+            const raw = connect(port, '127.0.0.1');
+            raw.on('error', () => undefined);
+            raw.write(`GET ${LIMITS.PATH} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nOrigin: ${mockOrigin}\r\nConnection: Upgrade\r\n`
+                + 'Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n');
+            mute.push(raw);
+            await until(() => relay!.phones.size === i + 1);
+        }
+        const cut = new Promise((r) => mute[0].on('close', r));
+        mute[0].resume();
+        // 틀이 어긋난 글(가린 글 'x')을 보내 닫게 하고, 닫자는 말에는 답하지 않는다
+        for (const raw of mute) raw.write(Buffer.from([0x81, 0x81, 0, 0, 0, 0, 0x78]));
+        await until(() => relay!.rooms.size().links === 0);
+        expect(relay!.phones.size).toBe(LIMITS.PHONES_UNSEATED);
+        const next = dialPhone();
+        await next.open;
+        expect(relay!.phones.size).toBe(LIMITS.PHONES_UNSEATED);
+        await cut;
+        for (const raw of mute) raw.destroy();
+        await until(() => relay!.phones.size === 1);
     });
 
     it('주소는 믿는 앞단이 적은 것이다. 보낸 쪽이 적어 넣은 것으로 바뀌지 않는다', async () => {

@@ -96,6 +96,7 @@ export class Rooms {
     private readonly links = new Set<Link>();
     private readonly rooms = new Map<string, Room>();
     private readonly byUser = new Map<string, Room>();
+    /** 주소마다 폰이 붙은 때. 붙으려 한 지 오래된 주소가 앞에 있다 */
     private readonly phonesFrom = new Map<string, number[]>();
     private tick: ReturnType<typeof setInterval> | null = null;
 
@@ -105,7 +106,11 @@ export class Rooms {
         const recent = (this.phonesFrom.get(address) ?? []).filter((at) => at > now - LIMITS.ADDRESS_WINDOW_MS);
         const ok = recent.length < LIMITS.ADDRESS_JOINS;
         if (ok) recent.push(now);
+        this.phonesFrom.delete(address);
         this.phonesFrom.set(address, recent);
+        // 새 주소를 거절하지 않는다. 그러면 주소를 많이 가진 쪽이 표를 채워 다른 폰을 모두 막을 수 있다.
+        const [oldest] = this.phonesFrom.keys();
+        if (this.phonesFrom.size > LIMITS.ADDRESSES) this.phonesFrom.delete(oldest);
         this.keepTicking();
         return ok;
     }
