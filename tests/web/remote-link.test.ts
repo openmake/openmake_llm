@@ -95,7 +95,8 @@ test('예시: PC 의 글을 모두 그대로 읽고, 폰의 글은 적어 둔 �
 test('모르는 꼴: 바깥이 다르면 읽지 않고, 조각 하나가 다르면 그 조각만 PC 에서 보게 한다', () => {
     const now = { type: 'now', session: null, asks: [], deskOnly: [], untold: 0 };
     for (const bad of [null, 3, [], {}, { type: 'later' }, { type: 'constructor' }, { ...now, asks: ['1'] }, { ...now, untold: undefined },
-        { ...now, deskOnly: [{ id: 1 }] }, { ...now, asks: [1, 2], deskOnly: [{ id: 2, title: 'x' }] }, { type: 'changed' }, { type: 'chat', session: 's' }]) assert.equal(readTalk(bad), null, JSON.stringify(bad));
+        { ...now, deskOnly: [{ id: 1 }] }, { ...now, asks: [1, 2], deskOnly: [{ id: 2, title: 'x' }] }, { ...now, asks: [1, 1] },
+        { ...now, deskOnly: [{ id: 1, title: 'x' }, { id: 1, title: 'y' }] }, { type: 'changed' }, { type: 'chat', session: 's' }]) assert.equal(readTalk(bad), null, JSON.stringify(bad));
     const chat = (block: object) => {
         const got = readTalk({ type: 'chat', session: 's', chat: { seq: 1, from: 1, state: 'idle', title: null, changedFiles: 0, canStop: false, blocks: [block] } });
         return got?.type === 'chat' ? got.chat!.blocks[0] : got;
@@ -571,6 +572,28 @@ test('물음: 한 물음을 폰에서도 답하고 PC 에서만 답한다는 목
     await draw(b, 1);
     await b.desk.now({ asks: [1], deskOnly: [{ id: 1, title: '고르세요' }] });
     await until(() => b.link.get().at !== 'open', '끊김');
+    await b.link.approve();
+    await quiet();
+    assert.equal(b.desk.of('approve').length, 0);
+});
+
+test('물음: 샌드박스가 꺼졌다는 명령은 카드가 되지 않는다. 그렸다는 말도 허락도 나가지 않고, 켜진 것이 오면 그것은 된다', async (t) => {
+    const b = await linked(t);
+    const command = { text: 'ls', notes: [], skill: null, folder: '/w', sandboxNote: '' };
+    const off = await b.desk.ask(commandAsk(1, 'ls', { command: { ...command, sandbox: false } } as never));
+    await until(() => b.open().unreadable === 1, 'PC 에서 볼 것');
+    assert.equal(b.open().card, null);
+    await b.link.drawn(off, () => true);
+    b.pass(TIMES.ARM);
+    await b.link.approve();
+    await quiet();
+    assert.deepEqual([b.desk.of('drawn').length, b.desk.of('approve').length], [0, 0]);
+    // 열려 있던 카드도 꺼졌다는 것으로 다시 오면 닫힌다
+    await b.desk.ask(commandAsk(1, 'ls'));
+    await b.step('drawing');
+    await draw(b, 1);
+    await b.desk.ask(commandAsk(1, 'ls', { command: { ...command, sandbox: false } } as never));
+    await until(() => b.open().card === null, '닫힘');
     await b.link.approve();
     await quiet();
     assert.equal(b.desk.of('approve').length, 0);

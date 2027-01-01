@@ -1069,7 +1069,7 @@ test('물음: 틀과 한 칸이라도 다르면 그리지 않는다', () => {
         { ...base, more: 1 }, { ...base, command: { ...command, reach: 1 } }, { ...base, command: null, detail: { ...detail, more: 1 } },
         { ...base, v: 2 }, { ...base, v: '1' }, { ...base, id: 8 }, { ...base, title: 1 }, { ...base, body: null },
         { ...base, detail }, { ...base, command: null }, { ...base, command: [] }, { ...base, command: 'ls' },
-        { ...base, command: { ...command, sandbox: 1 } }, { ...base, command: { ...command, notes: 'n' } }, { ...base, command: { ...command, notes: [1] } },
+        { ...base, command: { ...command, sandbox: 1 } }, { ...base, command: { ...command, sandbox: false } }, { ...base, command: { ...command, notes: 'n' } }, { ...base, command: { ...command, notes: [1] } },
         { ...base, command: { ...command, skill: 1 } }, { ...base, command: null, detail: { ...detail, blocks: [{ mark: '+' }] } },
         { ...base, command: null, detail: { ...detail, blocks: [{ mark: '+', text: 't', more: 1 }] } },
         // PC 쪽 시험의 것: 두 번 나온 칸, 다른 형, 칸의 차례가 맞는 배열, 숫자로만 적지 않은 수

@@ -22,7 +22,7 @@ import { CSP_REPORT } from '@openmake/config';
 import { proxy, config } from '../../apps/web/proxy';
 import { ARTIFACT_FRAME_SHELL } from '../../apps/web/lib/artifact-frame-shell';
 import { CSP_HEADER, reportingEndpointsHeader } from '../../apps/web/lib/csp-policy';
-import { isRemoteRequest, REMOTE_HEAD, REMOTE_ROUTE, remoteMark, TAKE_QR } from '../../apps/web/lib/remote-route';
+import { isRemoteRequest, REMOTE_HEAD, REMOTE_HEADERS, REMOTE_ROUTE, remoteMark, TAKE_QR } from '../../apps/web/lib/remote-route';
 import {
   ARTIFACT_FRAME_PERMISSIONS_POLICY,
   artifactFrameAppOrigins,
@@ -246,9 +246,9 @@ test('폰 화면: 앱의 틀이 빠지는 것은 경로가 정한다. 요청이 
   }
 });
 
-test('폰 화면: next.config 가 붙이는 머리말도 이 화면 하나에만 간다', () => {
-  const sources = [...readFileSync(join(process.cwd(), 'apps/web/next.config.ts'), 'utf8').matchAll(/source: "(\/remote[^"]*)"/g)].map((m) => m[1]);
-  assert.deepEqual(sources, [REMOTE_ROUTE.PATH]);
+test('폰 화면: 캐시·레퍼러·색인·프레임 머리말도 proxy 가 이 화면에만 붙인다', () => {
+  const res = call('https://chat.example.test/remote');
+  for (const [name, value] of Object.entries(REMOTE_HEADERS)) assert.equal(res.headers.get(name), value, name);
 });
 
 test('폰 화면: 표를 실어 와도 proxy 를 거치는 길이 늘지 않고, 거친 응답의 머리말도 표가 없을 때와 같다', () => {

@@ -135,8 +135,11 @@ export function readTalk(value: unknown): FromDesk | null {
   if (!shape({ type: str })(value)) return null;
   const said = value as FromDesk;
   if (!own(MESSAGES, said.type)?.(said)) return null;
-  // 폰에서 답할 물음이면서 PC 에서만 답할 물음일 수는 없다
-  if (said.type === "now" && said.deskOnly.some((d) => said.asks.includes(d.id))) return null;
+  // 물음의 번호는 두 목록을 통틀어 하나뿐이다 — 겹치면 폰에서 답할 것인지 PC 에서만 답할 것인지 알 수 없다
+  if (said.type === "now") {
+    const ids = [...said.asks, ...said.deskOnly.map((d) => d.id)];
+    if (new Set(ids).size < ids.length) return null;
+  }
   if (said.type !== "chat" || !said.chat) return said;
   const blocks = said.chat.blocks.map((b): Block => (own(BLOCKS, b.kind)?.(b) ? b : { kind: "long", id: b.id }));
   return { ...said, chat: { ...said.chat, blocks } };

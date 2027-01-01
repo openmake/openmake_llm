@@ -5841,7 +5841,6 @@
     "folder": "Folder",
     "skill": "Skill",
     "sandboxOn": "Sandbox on",
-    "sandboxOff": "Sandbox off",
     "note": {
       "allowedCommand": "Allowed — the command is running.",
       "allowed": "Allowed.",
