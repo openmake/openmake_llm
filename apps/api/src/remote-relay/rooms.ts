@@ -92,6 +92,9 @@ function admit(flow: Flow, bytes: number): boolean {
     return true;
 }
 
+/** PC 의 키가 만료됐는가 */
+const hasExpired = ({ desk }: Link): boolean => desk?.expiresAtMs != null && desk.expiresAtMs <= Date.now();
+
 export class Rooms {
     private readonly links = new Set<Link>();
     private readonly rooms = new Map<string, Room>();
@@ -149,6 +152,9 @@ export class Rooms {
 
     receive(link: Link, data: Buffer, isBinary: boolean): void {
         if (link.gone) return;
+        // 만료는 sweep 도 보지만 그사이에 온 것은 여기서 막는다. 폰이 보낸 것이면 받을 PC 의 키를 본다
+        const desk = link.desk ? link : link.room?.desk;
+        if (desk && hasExpired(desk)) return this.end(desk, RELAY_CLOSE.REVOKED);
         if (data.length > LIMITS.MAX_FRAME_BYTES) return this.end(link, RELAY_CLOSE.FRAME_TOO_BIG);
         if (!isBinary || data.length < HEADER_BYTES || data[0] !== VERSION
             || data.readUInt32BE(2) !== data.length - HEADER_BYTES) {
@@ -311,10 +317,9 @@ export class Rooms {
     }
 
     private sweep(): void {
-        const now = Date.now();
         for (const link of [...this.links]) {
             if (link.gone) continue;
-            if (link.desk?.expiresAtMs != null && link.desk.expiresAtMs <= now) {
+            if (hasExpired(link)) {
                 this.end(link, RELAY_CLOSE.REVOKED);
             } else if (!link.alive) {
                 this.end(link, null);

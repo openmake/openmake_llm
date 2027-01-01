@@ -141,6 +141,8 @@ export class RemoteRelay {
     private readonly checks: string[] = [];
     /** 소켓이 아직 다 닫히지 않은 폰과 그 주소의 칸 */
     readonly phones = new Map<Link, string>();
+    /** 소켓이 아직 다 닫히지 않은 PC */
+    readonly pcs = new Set<Link>();
 
     private readonly onKeyChanged = ({ apiKeyId, connections, expiresAtMs }: ApiKeyChangedEvent): void => {
         this.noteChange(`key:${apiKeyId}`);
@@ -255,6 +257,12 @@ export class RemoteRelay {
         return this.rooms.unjoined(userId) >= REMOTE_RELAY.UNJOINED_PER_USER ? 429 : null;
     }
 
+    /** 붙었다 끊기를 되풀이해도 닫히는 중인 소켓이 쌓이지 않게, 이 사용자의 것이 한도를 넘으면 오래된 것부터 끊는다 */
+    private cutClosing(userId: string): void {
+        const closing = [...this.pcs].filter((link) => link.gone && link.desk?.userId === userId);
+        for (const link of closing.slice(0, Math.max(0, closing.length - REMOTE_RELAY.CLOSING_PER_USER))) link.wire.cut();
+    }
+
     /** @param onRecording 답한 뒤에도 도는 기록. 거절되지 않는다 */
     private async checkDesk(apiKey: string, address: string, onRecording: (r: Promise<void>) => void): Promise<Desk | 401 | 403> {
         const { userId, apiKeyId, apiKeyScopes, tokenExpiresAtMs } = await resolveAuthFromApiKey(apiKey, AUTH_LOG, onRecording);
@@ -273,7 +281,10 @@ export class RemoteRelay {
             ws.on('error', () => undefined); // ws 가 스스로 닫는다
             const wire = wireOf(ws);
             const link = this.rooms.add(wire, desk);
-            if (!desk) this.phones.set(link, addressBlock(this.addressOf(req)));
+            if (desk) {
+                this.pcs.add(link);
+                this.cutClosing(desk.userId);
+            } else this.phones.set(link, addressBlock(this.addressOf(req)));
             // ws 가 스스로 닫는 때(너무 큰 글, 웹소켓의 틀을 어긴 글, 상대가 닫자고 한 때) 소켓이 다 닫히기를
             // 기다리지 않고 자리를 비운다. 너무 큰 글의 번호는 중계의 것으로 바꾼다.
             const close = ws.close.bind(ws);
@@ -285,6 +296,7 @@ export class RemoteRelay {
             ws.on('pong', () => { link.alive = true; });
             ws.on('close', () => {
                 this.phones.delete(link);
+                this.pcs.delete(link);
                 this.rooms.left(link);
             });
         });

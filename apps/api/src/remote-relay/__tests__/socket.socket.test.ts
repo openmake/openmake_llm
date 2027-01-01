@@ -59,6 +59,7 @@ let chat: WebSocketServer;
 let relay: RemoteRelay | null;
 let port: number;
 const clients: WebSocket[] = [];
+const clientSockets: Socket[] = [];
 
 async function start(enabled: boolean): Promise<void> {
     server = createServer();
@@ -81,9 +82,10 @@ afterEach(async () => {
     relay?.stop();
     for (const c of clients) c.terminate();
     clients.length = 0;
+    for (const raw of clientSockets.splice(0)) raw.destroy();
     await closeServerConnections(server, chat, 200);
     if (relay) expect(relay.rooms.size()).toEqual({ links: 0, rooms: 0, users: 0, addresses: 0, networks: 0, ticking: false });
-    await until(() => !relay || relay.phones.size === 0);
+    await until(() => !relay || (relay.phones.size === 0 && relay.pcs.size === 0));
     expect(getEventBus().listenerCount(API_KEY_CHANGED)).toBe(0);
     expect(getEventBus().listenerCount(USER_AUTH_REVOKED)).toBe(0);
 });
@@ -403,6 +405,32 @@ describe('붙기', () => {
         await dialPc('two').open;
         await Promise.all(idle.map((c) => c.closed));
         await dialPc().open;
+    });
+
+    it('붙었다 끊기를 되풀이해도 한 사용자의 닫히는 중인 PC 소켓은 4까지. 오래된 것부터 끊고 다른 사용자의 것은 그대로 둔다', async () => {
+        /** 닫자는 말에 답하지 않는 PC. 붙인 뒤 어긋난 글을 보내 중계가 닫게 한다 */
+        const mutePc = async (key: string): Promise<{ raw: Socket; isCut: () => boolean }> => {
+            const raw = connect(port, '127.0.0.1');
+            clientSockets.push(raw);
+            let isCut = false;
+            raw.on('error', () => undefined).on('close', () => { isCut = true; }).resume();
+            const links = relay!.rooms.size().links;
+            raw.write(`GET ${LIMITS.PATH} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nAuthorization: Bearer omk_live_${key}\r\nConnection: Upgrade\r\n`
+                + 'Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n');
+            await until(() => relay!.rooms.size().links === links + 1);
+            raw.write(Buffer.from([0x81, 0x81, 0, 0, 0, 0, 0x78]));
+            await until(() => relay!.rooms.size().links === links);
+            return { raw, isCut: () => isCut };
+        };
+        const other = await mutePc('two');
+        const mine: Awaited<ReturnType<typeof mutePc>>[] = [];
+        for (let i = 0; i < LIMITS.CLOSING_PER_USER + 2; i++) mine.push(await mutePc('one'));
+        await until(() => mine[0].isCut());
+        expect([other, ...mine].map((m) => m.isCut())).toEqual([false, true, ...mine.slice(1).map(() => false)]);
+        const seated = await seatPc();
+        await until(() => mine[1].isCut());
+        expect(relay!.pcs.size).toBe(1 + LIMITS.CLOSING_PER_USER + 1);
+        expect(seated.ws.readyState).toBe(WebSocket.OPEN);
     });
 
     it('한 사용자의 확인이 한꺼번에 끝나도 JOIN 없는 PC 는 4까지', async () => {

@@ -421,6 +421,23 @@ describe('끝나는 때', () => {
         expect(kept.wire.ended).toEqual([]);
     });
 
+    it.each(['pc', 'phone'] as const)('만료된 뒤에 온 것은 다음 살핌을 기다리지 않고 막는다: %s 가 보낸 것', (from) => {
+        const sides = { pc: enter(desk('u1', 'k1', Date.now() + 1_000)), phone: enter(null) };
+        sides.phone.say(pack(0x01));
+        sides.pc.say(pack(0x02));
+        const sent = [sides.pc.wire.sent.length, sides.phone.wire.sent.length];
+        jest.advanceTimersByTime(1_000);
+        expect([sides.pc.wire.ended, sides.phone.wire.ended]).toEqual([[], []]);
+        sides[from].say(pack(0x10));
+        expect([sides.pc.wire.ended, sides.phone.wire.ended]).toEqual([[RELAY_CLOSE.REVOKED], [RELAY_CLOSE.NO_ROOM]]);
+        expect(sides.pc.wire.sent).toHaveLength(sent[0]);
+        expect(sides.phone.wire.sent.slice(sent[1])).toEqual([AWAY]);
+        // JOIN 도 마찬가지다
+        const late = enter(desk('u1', 'k1', Date.now()));
+        expect(late.wire.ended).toEqual([RELAY_CLOSE.REVOKED]);
+        expect(rooms.size()).toMatchObject({ links: 0, rooms: 0 });
+    });
+
     it('살아 있는지 물은 것에 답하지 않으면 끊는다', () => {
         const { pc, phone } = pair();
         phone.say(pack(0x01));

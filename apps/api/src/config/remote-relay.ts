@@ -30,6 +30,8 @@ export const REMOTE_RELAY = {
     CHANGED_IDS: 1_000,
     /** 한 사용자의 PC 가 JOIN 없이 붙어 있을 수 있는 수 */
     UNJOINED_PER_USER: 4,
+    /** 한 사용자의 PC 가운데 소켓이 닫히는 중인 것. 넘으면 기다리지 않고 끊는다 */
+    CLOSING_PER_USER: 4,
     /** 한 주소에서 폰이 붙는 수 */
     ADDRESS_WINDOW_MS: 60_000,
     ADDRESS_JOINS: 30,
