@@ -696,6 +696,34 @@ dotenv_ensure "$F" A 9;         eq "ensure keeps" "$(dotenv_get "$F" A)" "2"
 dotenv_ensure "$F" G 7;         eq "ensure adds"  "$(dotenv_get "$F" G)" "7"
 ok "gen_secret: openssl 이 있으면 48자리 16진수" '! has openssl || [[ "$(gen_secret)" =~ ^[0-9a-f]{48}$ ]]'
 ok "gen_secret: openssl 이 없어도 48자리 16진수로, 성공으로 끝난다" '( set -o pipefail; has() { return 1; }; s="$(gen_secret)" && [[ "$s" =~ ^[0-9a-f]{48}$ && "$s" != "$(gen_secret)" ]] )'
+# 키 만들기 — 읽기가 모자라거나 실패하면 아무것도 적지 않는다
+secret_case() { # $1=openssl 이 있는가 $2=나온 글 $3=끝 코드 → "끝 코드|낸 글|적힌 값"
+    ( HAVE="$1" OUT="$2" RC="$3" W="$TMP/secret.env"; : > "$W"
+      has() { [[ "$HAVE" == yes ]]; }
+      openssl() { printf '%s\n' "$OUT"; return "$RC"; }
+      tr() { cat >/dev/null; printf '%s' "$OUT"; return "$RC"; }   # od 쪽은 마지막 단계에서 바꾼다
+      rc=0; s="$(gen_secret)" || rc=$?
+      dotenv_ensure_secret "$W" K sk- || rc="$rc,$?"
+      printf '%s|%s|%s' "$rc" "$s" "$(cat "$W")" )
+}
+HEX48="0123456789abcdef0123456789abcdef0123456789abcdef"
+for have in yes no; do
+    eq "secret($have): 온전하면 적는다" "$(secret_case $have "$HEX48" 0)" "0|$HEX48|K=sk-$HEX48"
+    eq "secret($have): 모자라면 적지 않는다" "$(secret_case $have "${HEX48:0:46}" 0)" "1,1||"
+    eq "secret($have): 비었으면 적지 않는다" "$(secret_case $have "" 0)" "1,1||"
+    eq "secret($have): 다른 글이면 적지 않는다" "$(secret_case $have "${HEX48:0:47}x" 0)" "1,1||"
+    eq "secret($have): 넘치면 적지 않는다" "$(secret_case $have "${HEX48}0" 0)" "1,1||"
+    eq "secret($have): 온전해 보여도 실패로 끝나면 적지 않는다" "$(secret_case $have "$HEX48" 3)" "1,1||"
+done
+eq "searxng: 키를 만들지 못하면 설정 파일을 쓰지 않는다" "$( ( gen_secret() { return 1; }; searxng_write_settings "$TMP/none.yml" ) && echo ok || echo no)|$([[ -e "$TMP/none.yml" ]] && echo file)" "no|"
+printf 'K=mine\n' > "$TMP/secret.env"; ( gen_secret() { return 1; }; dotenv_ensure_secret "$TMP/secret.env" K )
+eq "secret: 있는 값은 그대로 두고 만들지 않는다" "$?|$(cat "$TMP/secret.env")" "0|K=mine"
+# 값은 어느 명령의 인자에도, 화면에도 나오지 않는다
+printf 'K=old\nZ=1\n' > "$TMP/secret.env"
+SAID="$( ( for c in awk grep mv mktemp touch tr cat; do eval "$c() { printf '%s\n' \"$c \$*\" >> '$TMP/secret.args'; command $c \"\$@\"; }"; done
+    dotenv_set "$TMP/secret.env" K 's3cret\n&"x y"=1' ) 2>&1 )"
+eq "dotenv_set: 바꾼 값은 글자 그대로다" "$(head -1 "$TMP/secret.env")" 'K=s3cret\n&"x y"=1'
+eq "dotenv_set: 값이 명령 인자와 화면에 없다" "$SAID|$(grep -c '^awk ' "$TMP/secret.args")|$(grep -c s3cret "$TMP/secret.args")" "|1|0"
 eq "no duplicate keys" "$(grep -c '^A=' "$F")" "1"
 eq "others untouched"  "$(dotenv_get "$F" D)" "x=y"
 
