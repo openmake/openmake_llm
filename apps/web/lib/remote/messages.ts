@@ -1,7 +1,7 @@
 /**
  * 묶음의 속글(규격 4.1). 첫 바이트가 갈래다. 길이가 정해진 것은 딱 맞아야 하고, 남는 바이트가 있으면 거절한다.
  */
-import { type Bytes, cat, int, lp, need, Reader, RemoteError, text, utf8 } from './bytes';
+import { type Bytes, cat, exact, idBytes, lp, need, PLAIN_MAX, Reader, RemoteError, text, utf8 } from './bytes';
 import { readJson } from './json';
 import { sha256 } from './keys';
 
@@ -49,8 +49,14 @@ export type ToDesk =
 /** 폰이 보내는 것의 첫 바이트 */
 export const SAYS = { json: 0x01, approve: 0x03, deny: 0x04, drawn: 0x05, enrolled: 0x30, unlock: 0x31, paired_ok: 0x32 } as const;
 
+/** 패스키의 자격 ID 의 상한(규격 2.4) */
+export const CREDENTIAL_MAX = 1023;
 const ANSWER: readonly (readonly [keyof Answer, number])[] =
-    [['credential', 1023], ['auth', 37], ['client', 4096], ['signature', 72], ['user', 64]];
+    [['credential', CREDENTIAL_MAX], ['auth', 37], ['client', 4096], ['signature', 72], ['user', 64]];
+/** ASK 의 세션 이름과 보인 것을 뺀 나머지 — 갈래, 물음 번호, `n`, 세션 이름의 길이 */
+const ASK_REST = 1 + 8 + 32 + 4;
+/** 세션 이름과 보인 것을 더한 상한. 물음은 묶음 하나로 온다 */
+export const ASK_MAX = PLAIN_MAX - ASK_REST;
 const MADE_AUTH = 1155;
 const MADE_CLIENT = 4096;
 /** DRAWN 의 해시 앞 — 갈래, 물음 번호, `n` */
@@ -84,14 +90,10 @@ export function readToPhone(plain: Uint8Array): ToPhone {
 }
 
 function idAndN(id: number, n: Uint8Array): Bytes {
-    need(Number.isSafeInteger(id) && id >= 0, 'id');
-    return cat(int(id, 8), once(n));
+    return cat(idBytes(id), once(n));
 }
 
-function once(n: Uint8Array): Uint8Array {
-    need(n.length === 32, 'n');
-    return n;
-}
+const once = (n: Uint8Array): Bytes => exact(n, 32, 'n');
 
 function upTo(most: number, x: Uint8Array, where: string): Bytes {
     need(x.length <= most, where);

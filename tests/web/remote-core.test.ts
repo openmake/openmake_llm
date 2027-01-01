@@ -155,7 +155,7 @@ test('벡터 141줄 — 폰의 것 113줄이 맞다(limit.rest 만 같은 규칙
         const known = async (key: Uint8Array) => hex(key) === hex(v('d_id_pub'));
         const { who, signed, restore } = await fixed(t, hand, phoneSig);
         const waiting = await PhoneWaiting.start(
-            isPair ? { mode: PAIR, room, secret: v('psk'), isDesk: known } : { mode: RESUME, room, isDesk: known }, who);
+            isPair ? { mode: PAIR, room, secret: v('psk'), desk: await sha256(v('d_id_pub')) } : { mode: RESUME, room, desk: v('d_id_pub') }, who);
         assert.equal(hex(waiting.hello), hex(hello));
         const { auth, session } = await waiting.finish(deskHello, deskAuth);
         restore();
@@ -666,6 +666,20 @@ function watch(t: TestContext, who: remote.Identity, fail = 0) {
     const count = (all: Uint8Array[]) => all.filter((b) => b.some((x) => x !== 0)).length;
     const left = () => [count(given), count(made.map((m) => m.bytes))];
     let calls = 0;
+    let going = 0;
+    const busy = <A extends unknown[], T>(work: (...a: A) => Promise<T>) => async (...a: A): Promise<T> => {
+        going += 1;
+        try {
+            return await work(...a);
+        } finally {
+            going -= 1;
+        }
+    };
+    /** 부른 브라우저의 함수가 모두 끝나고, 그것을 기다리던 코드까지 멈출 때까지. 시계를 보지 않는다 */
+    const rest = async () => {
+        do await new Promise((r) => setImmediate(r));
+        while (going > 0);
+    };
     const turn = async () => {
         if (++calls === fail) throw new Error('브라우저');
         if (fail) await new Promise((r) => setImmediate(r));
@@ -674,9 +688,9 @@ function watch(t: TestContext, who: remote.Identity, fail = 0) {
         (['importKey', 'sign', 'deriveBits', 'generateKey', 'encrypt', 'decrypt', 'verify', 'digest'] as const).map((n) => [n, subtle[n].bind(subtle)]),
     ) as unknown as SubtleCrypto;
     for (const n of ['generateKey', 'encrypt', 'decrypt', 'verify', 'digest'] as const) {
-        t.mock.method(subtle, n, async (...a: unknown[]) => { await turn(); return (real[n] as (...a: unknown[]) => unknown)(...a); });
+        t.mock.method(subtle, n, busy(async (...a: unknown[]) => { await turn(); return (real[n] as (...a: unknown[]) => unknown)(...a); }));
     }
-    t.mock.method(subtle, 'importKey', async (...a: Parameters<typeof real.importKey>) => {
+    t.mock.method(subtle, 'importKey', busy(async (...a: Parameters<typeof real.importKey>) => {
         const [, data, how] = a as unknown as [string, Uint8Array, { name?: string } | string];
         const isSecret = how === 'AES-GCM' || (how as { name?: string }).name === 'HMAC';
         if (isSecret) given.push(data);
@@ -684,14 +698,14 @@ function watch(t: TestContext, who: remote.Identity, fail = 0) {
         const key = await turn().then(() => real.importKey(...a));
         if (isSecret) named.set(key, name);
         return key;
-    });
-    t.mock.method(subtle, 'deriveBits', async (...a: Parameters<typeof real.deriveBits>) => {
+    }));
+    t.mock.method(subtle, 'deriveBits', busy(async (...a: Parameters<typeof real.deriveBits>) => {
         await turn();
         const b = await real.deriveBits(...a);
         made.push({ bytes: new Uint8Array(b), name: 'ecdhe' });
         return b;
-    });
-    t.mock.method(subtle, 'sign', async (how: AlgorithmIdentifier, key: CryptoKey, data: Uint8Array<ArrayBuffer>) => {
+    }));
+    t.mock.method(subtle, 'sign', busy(async (how: AlgorithmIdentifier, key: CryptoKey, data: Uint8Array<ArrayBuffer>) => {
         if (key === who.secret) atSign.push(left());
         else given.push(data);
         const name = /omk-remote v1 ([a-z ]+)/.exec(text(data))?.[1] ?? 'extract';
@@ -699,7 +713,7 @@ function watch(t: TestContext, who: remote.Identity, fail = 0) {
         const b = await real.sign(how, key, data);
         if (key !== who.secret && named.get(key) !== 'finished') made.push({ bytes: new Uint8Array(b), name });
         return b;
-    });
+    }));
     const of = Lane.of.bind(Lane);
     t.mock.method(Lane, 'of', async (traffic: Uint8Array) => {
         const lane = await of(traffic);
@@ -708,7 +722,7 @@ function watch(t: TestContext, who: remote.Identity, fail = 0) {
     });
     /** 아직 iv 를 쥔 방향의 수 */
     const open = () => count(lanes.map((l) => l.nonce(0)));
-    return { left, atSign, given, made, open, calls: () => calls };
+    return { left, atSign, given, made, open, rest, calls: () => calls };
 }
 
 test('비밀은 마지막으로 쓴 그 자리에서 지워진다', async (t) => {
@@ -765,7 +779,6 @@ test('어디서 실패하거나 그만두어도 그때까지 만든 비밀이 �
     const pc = await desk((await resume(ROOM, v('d_id_pub'), who)).hello, secret);
     const known = await sha256(pc.publicKey);
     const begin = () => pair({ room: ROOM, secret: secret.slice(), desk: known }, who);
-    const rest = () => new Promise((r) => setTimeout(r, 5));
 
     // 처음부터 끝까지 브라우저의 함수를 부르는 자리마다 거기서 실패하게 한다
     for (const part of ['start', 'finish'] as const) {
@@ -776,7 +789,7 @@ test('어디서 실패하거나 그만두어도 그때까지 만든 비밀이 �
             const e = await where(waiting && said ? waiting.finish(said.deskHello, said.deskAuth) : begin().catch((x: unknown) => {
                 throw x instanceof RemoteError ? x : new RemoteError('crypto');
             }));
-            await rest();
+            await seen.rest();
             t.mock.restoreAll();
             if (e === 'ok') {
                 assert.ok(at > (part === 'start' ? 10 : 50), `${part} ${at}`);
@@ -802,7 +815,7 @@ test('어디서 실패하거나 그만두어도 그때까지 만든 비밀이 �
         while (seen.calls() < at) await new Promise((r) => setImmediate(r));
         waiting.close();
         assert.notEqual(await made, 'ok', `${at} 번째에 그만둠`);
-        await rest();
+        await seen.rest();
         t.mock.restoreAll();
         assert.deepEqual([...seen.left(), seen.open()], [0, 0, 0], `${at} 번째에 그만둠`);
     }
@@ -1102,6 +1115,55 @@ test('패스키에 넣을 값', async () => {
     assert.deepEqual(await remote.unlockOptions(host, credential, conn, n), { challenge: await sha256(unlockText(conn, n)), ...get });
     const ask: Ask = { kind: 'ask', id: 7, n, session: 's', shown: utf8('{}') };
     assert.deepEqual(await remote.approveOptions(host, credential, conn, ask), { challenge: await sha256(await approveText(conn, ask)), ...get });
+});
+
+test('밖의 길은 직접 만든 값의 길이와 범위도 본다', async () => {
+    const who = await makeIdentity();
+    const [n, user, credential] = [N(2), new Uint8Array(16), new Uint8Array(20)];
+    const [room, desk] = [ROOM, N(1)];
+    const size = (k: number) => new Uint8Array(k).fill(1);
+
+    // 짝짓기. 시작하지 않아도 부른 쪽의 비밀은 지운다
+    const qr = (change: object) => ({ room, desk, secret: N(3), ...change });
+    for (const [change, at] of [
+        [{ room: size(15) }, 'room'], [{ room: size(17) }, 'room'], [{ desk: size(31) }, 'key'], [{ desk: size(33) }, 'key'],
+        [{ desk: size(0) }, 'key'], [{ secret: size(31) }, 'secret'], [{ secret: size(33) }, 'secret'], [{ secret: size(0) }, 'secret'],
+    ] as const) {
+        const made = qr(change);
+        assert.equal(await where(pair(made, who)), at, JSON.stringify(change));
+        assert.ok(made.secret.every((x) => x === 0), at);
+    }
+    assert.equal(await where(pair(qr({}), who)), 'ok');
+    for (const key of [size(65), cat(v('d_id_pub'), [0]), size(32)]) assert.equal(await where(resume(room, key, who)), 'key');
+    assert.equal(await where(resume(size(17), v('d_id_pub'), who)), 'room');
+
+    // 패스키에 넣을 값. 어긋난 것은 그 자리에서 던지지 않고 약속이 어긋난다
+    const ask = (change: object): Ask => ({ kind: 'ask', id: 7, n, session: 's', shown: utf8('{}'), ...change });
+    const enroll = (conn: Uint8Array, m = n, u = user) => where(remote.enrollOptions('h', conn, { n: m, user: u }));
+    const unlock = (conn: Uint8Array, m = n, c = credential) => where(remote.unlockOptions('h', c, conn, m));
+    const approve = (conn: Uint8Array, change: object = {}, c = credential) => where(remote.approveOptions('h', c, conn, ask(change)));
+    for (const k of [0, 31, 33]) {
+        assert.deepEqual([await enroll(size(k)), await unlock(size(k)), await approve(size(k))], ['conn', 'conn', 'conn'], `${k}`);
+        assert.deepEqual([await enroll(n, size(k)), await unlock(n, size(k)), await approve(n, { n: size(k) })], ['n', 'n', 'n'], `${k}`);
+    }
+    assert.equal(await enroll(n, n, size(17)), 'user');
+    for (const [k, at] of [[0, 'credential'], [1, 'ok'], [1023, 'ok'], [1024, 'credential']] as const) {
+        assert.deepEqual([await unlock(n, n, size(k)), await approve(n, {}, size(k))], [at, at], `${k}`);
+    }
+    for (const id of [-1, 1.5, 2 ** 53, NaN, Infinity]) assert.equal(await approve(n, { id }), 'id', `${id}`);
+    for (const id of [0, 2 ** 53 - 1]) assert.equal(await approve(n, { id }), 'ok', `${id}`);
+    assert.equal(await approve(n, { session: '' }), 'session');
+    assert.equal(await approve(n, { session: '\ud800' }), 'text');
+
+    // 물음은 묶음 하나로 온다. 세션 이름과 보인 것이 거기 딱 들어가는 데까지다
+    const c = await joined();
+    await c.ready();
+    const most = 'a'.repeat(262_144 - 6 - 16 - 45 - 2);
+    const plain = cat([0x02], new Uint8Array(7), [7], n, lp(utf8(most)), utf8('{}'));
+    assert.equal((await c.session.hear(await c.say(plain)) as Ask).session, most);
+    assert.equal(await approve(n, { session: most }), 'ok');
+    assert.equal(await approve(n, { session: `${most}a` }), 'session');
+    assert.equal(await approve(n, { session: most, shown: utf8('{} ') }), 'session');
 });
 
 test('밖에 내놓은 것에 난수나 열쇠를 넣는 자리가 없다', () => {

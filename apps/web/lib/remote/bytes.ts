@@ -10,6 +10,11 @@ export const ID_MAX = Number.MAX_SAFE_INTEGER;
 const VERSION = 1;
 export const HEAD = 6;
 
+/** 잠근 것에 붙는 꼬리 */
+export const TAG = 16;
+/** 묶음 하나에 들어가는 속글의 상한 */
+export const PLAIN_MAX = FRAME_MAX - HEAD - TAG;
+
 export const KIND = { phoneHello: 0x01, deskHello: 0x02, deskAuth: 0x03, phoneAuth: 0x04, sealed: 0x10 } as const;
 export type Kind = (typeof KIND)[keyof typeof KIND];
 
@@ -54,6 +59,19 @@ export function int(n: number, size: 2 | 4 | 8): Bytes {
 
 /** 길이(u32)를 앞에 붙인다 */
 export const lp = (x: Uint8Array): Bytes => cat(int(x.length, 4), x);
+
+/** 길이가 딱 `size` 인 것의 사본. 비밀에는 쓰지 않는다 — 사본이 남는다 */
+export function exact(x: Uint8Array, size: number, where: string): Bytes {
+    const own = cat(x);
+    need(own.length === size, where);
+    return own;
+}
+
+/** 물음 번호(u64). 0 이상 `ID_MAX` 이하의 정수 */
+export function idBytes(id: number): Bytes {
+    need(Number.isSafeInteger(id) && id >= 0, 'id');
+    return int(id, 8);
+}
 
 /** 비밀을 `work` 에만 쓰고, 어떻게 끝나든 0 으로 덮는다 */
 export async function spend<T>(secret: Uint8Array, work: (secret: Uint8Array) => Promise<T>): Promise<T> {
