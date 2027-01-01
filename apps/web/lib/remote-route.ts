@@ -26,8 +26,8 @@ const TAKE_QR_HASH = "'sha256-TtpK/KBvNqknx0bsZfkYnYrOongQBQh779fczI95s4Y='";
  */
 export const REMOTE_HEAD = `<script>${TAKE_QR}</script>`;
 
-export const isRemotePath = (pathname: string): boolean =>
-  pathname === REMOTE_ROUTE.PATH || pathname.startsWith(`${REMOTE_ROUTE.PATH}/`);
+/** 이 화면 하나뿐이다. 아래 경로에는 화면이 없어 다른 없는 주소와 같이 다룬다 */
+export const isRemotePath = (pathname: string): boolean => pathname === REMOTE_ROUTE.PATH;
 
 const MARK = Symbol.for("openmake.remote-mark");
 const shared = globalThis as { [MARK]?: string };

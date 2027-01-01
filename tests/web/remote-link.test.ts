@@ -95,7 +95,7 @@ test('예시: PC 의 글을 모두 그대로 읽고, 폰의 글은 적어 둔 �
 test('모르는 꼴: 바깥이 다르면 읽지 않고, 조각 하나가 다르면 그 조각만 PC 에서 보게 한다', () => {
     const now = { type: 'now', session: null, asks: [], deskOnly: [], untold: 0 };
     for (const bad of [null, 3, [], {}, { type: 'later' }, { type: 'constructor' }, { ...now, asks: ['1'] }, { ...now, untold: undefined },
-        { ...now, deskOnly: [{ id: 1 }] }, { type: 'changed' }, { type: 'chat', session: 's' }]) assert.equal(readTalk(bad), null, JSON.stringify(bad));
+        { ...now, deskOnly: [{ id: 1 }] }, { ...now, asks: [1, 2], deskOnly: [{ id: 2, title: 'x' }] }, { type: 'changed' }, { type: 'chat', session: 's' }]) assert.equal(readTalk(bad), null, JSON.stringify(bad));
     const chat = (block: object) => {
         const got = readTalk({ type: 'chat', session: 's', chat: { seq: 1, from: 1, state: 'idle', title: null, changedFiles: 0, canStop: false, blocks: [block] } });
         return got?.type === 'chat' ? got.chat!.blocks[0] : got;
@@ -562,6 +562,18 @@ test('물음(같은 대본): 사라진 물음은 바로 닫고, 가리지 못한
     await b.desk.now({ asks: [] });
     await until(() => b.open().card === null, '닫힘');
     assert.equal(b.open().note, null);
+});
+
+test('물음: 한 물음을 폰에서도 답하고 PC 에서만 답한다는 목록이 오면 카드를 닫고 잇지 않는다', async (t) => {
+    const b = await linked(t);
+    await b.desk.ask(commandAsk(1, 'ls'));
+    await b.step('drawing');
+    await draw(b, 1);
+    await b.desk.now({ asks: [1], deskOnly: [{ id: 1, title: '고르세요' }] });
+    await until(() => b.link.get().at !== 'open', '끊김');
+    await b.link.approve();
+    await quiet();
+    assert.equal(b.desk.of('approve').length, 0);
 });
 
 test('물음: 확인을 그만두면 다시 누를 수 있고, 확인하는 사이 물음이 바뀌거나 잠기면 답을 버린다', async (t) => {
