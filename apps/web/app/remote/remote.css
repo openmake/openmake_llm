@@ -109,6 +109,7 @@
   .omk-remote dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .omk-remote dd { margin-bottom: 6px; }
   .omk-remote .big { padding: 28px 0; }
+  .omk-remote .big .btn { padding: 13px 10px; }
   .omk-remote .row > button .t, .omk-remote .row > button[aria-expanded="true"] .t { flex-basis: 100%; order: 1; }
   .omk-remote .row .st { margin-left: auto; }
   .omk-remote .row .detail { padding-left: 2px; }
