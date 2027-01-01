@@ -2667,7 +2667,7 @@
   },
   "adminSystemSettings": {
     "title": "System Settings",
-    "description": "Manage operational settings (OAuth, search, alerts, push, LLM gateway). Values saved here (DB) take precedence over .env.",
+    "description": "Manage operational settings (OAuth, search, alerts, push, LLM gateway). Values saved here (DB) take precedence over .env. When the server runs as several processes, the others pick up a saved value within 5 seconds.",
     "loadError": "Failed to load.",
     "saveFailed": "Failed to save.",
     "save": "Save",

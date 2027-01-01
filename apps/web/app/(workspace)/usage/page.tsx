@@ -257,8 +257,8 @@ function CostEstimateSection() {
    LLMClient 가 실제 검사하는 llm/user-quota 버킷을 그대로 읽는다.
    quota=null(비인증·KVStore 장애)이면 섹션 미표시. 한도가 없는 창(limit 0)은 쓴 양만 보인다. */
 interface QuotaStatus {
-  hourly: QuotaWindow & { resetAt: number };
-  weekly: QuotaWindow & { resetAt: number };
+  hourly: QuotaWindow & { resetAt: number; granted: number };
+  weekly: QuotaWindow & { resetAt: number; granted: number };
 }
 
 interface OverageRequest {
@@ -314,7 +314,8 @@ function MyQuotaSection() {
     setSubmitting(true);
     setRequestError(false);
     try {
-      const amount = Math.max(1, Math.ceil(quota.weekly.limit * 0.5));
+      // 이미 승인된 추가분을 뺀 기본 한도의 절반 — 승인이 쌓여도 한 번에 청하는 양은 같다
+      const amount = Math.max(1, Math.ceil((quota.weekly.limit - quota.weekly.granted) * 0.5));
       const r = await ApiClient.post<ApiSuccess<{ request: OverageRequest | null }>>("/api/usage/overage-requests", { window: "weekly", requestedAmount: amount });
       const request = r.data?.request;
       if (request) setRequests((previous) => [request, ...previous.filter((row) => row.id !== request.id)]);

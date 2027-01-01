@@ -57,6 +57,36 @@ export class MemoryStore implements KeyValueStore {
      * "동시 N요청 중 1건만 통과" 판정이 메모리 백엔드에서 깨졌다.
      */
     async incrBy(key: string, amount: number): Promise<number> {
+        return this.addNow(key, amount);
+    }
+
+    /** ⚠️ incrBy 와 같이 중간에 await 를 두지 않는다 */
+    async incrByMany(entries: ReadonlyArray<{ key: string; amount: number; ttlMs: number }>): Promise<number[]> {
+        return entries.map(({ key, amount, ttlMs }) => {
+            const next = this.addNow(key, amount);
+            this.expireNow(key, ttlMs);
+            return next;
+        });
+    }
+
+    async getNumbers(keys: readonly string[]): Promise<number[]> {
+        return keys.map((key) => this.numberNow(key));
+    }
+
+    /** ⚠️ incrBy 와 같이 중간에 await 를 두지 않는다 */
+    async compareAndSet(key: string, expected: number, next: number, ttlMs: number): Promise<boolean> {
+        const current = this.numberNow(key);
+        if (current !== expected) return false;
+        this.addNow(key, next - current);
+        this.expireNow(key, ttlMs);
+        return true;
+    }
+
+    private numberNow(key: string): number {
+        return Number(this.liveEntry(key)?.value) || 0;
+    }
+
+    private addNow(key: string, amount: number): number {
         const existing = this.liveEntry(key);
         let current = 0;
         if (existing) {
@@ -79,6 +109,10 @@ export class MemoryStore implements KeyValueStore {
     }
 
     async expire(key: string, ttlMs: number): Promise<boolean> {
+        return this.expireNow(key, ttlMs);
+    }
+
+    private expireNow(key: string, ttlMs: number): boolean {
         const entry = this.liveEntry(key);
         if (!entry) return false;
         this.clearTimer(key);

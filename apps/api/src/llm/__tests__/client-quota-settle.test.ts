@@ -27,13 +27,13 @@ describe('LLMClient 사용량 정산', () => {
         expect(settle).not.toHaveBeenCalled();
         answer(ANSWER);
         await expect(done).resolves.toMatchObject({ content: 'ok' });
-        expect(settle.mock.calls).toEqual([[RESERVATION, 34]]);
+        expect(settle.mock.calls).toEqual([[RESERVATION, 34, expect.any(Promise)]]);
     });
 
     it.each([['실패', new Error('상류 오류')], ['중단', Object.assign(new Error('aborted'), { name: 'AbortError' })]])('%s하면 예약을 돌려주고 호출의 기록을 남긴다', async (_name, error) => {
         nonStreamChat.mockRejectedValue(error);
         await expect(ask()).rejects.toThrow();
-        expect(settle.mock.calls).toEqual([[RESERVATION, 0]]);
+        expect(settle.mock.calls).toEqual([[RESERVATION, 0, undefined]]);
         expect(metric).toHaveBeenCalledTimes(1);
     });
 });

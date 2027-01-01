@@ -68,12 +68,12 @@ afterEach(() => { process.env = { ...ORIGINAL_ENV }; resetConfig(); resetKeyValu
 
 describe('POST /api/chat/structured × 사용자 쿼터', () => {
     it('저장소 장애: 503 SERVICE_UNAVAILABLE + Retry-After·본문 retryAfter — 본문은 공개 문구, 설정 이름은 로그에만', async () => {
-        const incrBy = jest.spyOn(getKeyValueStore(), 'incrBy').mockRejectedValue(new Error('kv down'));
+        const increase = jest.spyOn(getKeyValueStore(), 'incrByMany').mockRejectedValue(new Error('kv down'));
 
         const res = await request(mkApp()).post('/api/chat/structured').send({ message: '안녕', userLanguage: 'ko' });
 
         // 실제로 쿼터 예약 단계에서 막혔는지(모델 호출 전)
-        expect(incrBy).toHaveBeenCalled();
+        expect(increase).toHaveBeenCalled();
         expect(res.status).toBe(503);
         expect(res.headers['retry-after']).toBe('30');
         expect(res.body.success).toBe(false);
@@ -92,11 +92,11 @@ describe('POST /api/chat/structured × 사용자 쿼터', () => {
         process.env.LLM_HOURLY_TOKEN_LIMIT = '1';
         resetConfig();
         jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 5, 10, 45, 0)); // 11:00 UTC 까지 15분
-        const incrBy = jest.spyOn(getKeyValueStore(), 'incrBy');
+        const increase = jest.spyOn(getKeyValueStore(), 'incrByMany');
 
         const res = await request(mkApp()).post('/api/chat/structured').send({ message: '안녕', userLanguage: 'ko' });
 
-        expect(incrBy).toHaveBeenCalled();
+        expect(increase).toHaveBeenCalled();
         expect(res.status).toBe(429);
         expect(res.headers['retry-after']).toBe('900');
         expect(res.body.success).toBe(false);

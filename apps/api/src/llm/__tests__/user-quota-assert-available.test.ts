@@ -65,7 +65,7 @@ describe('assertUserQuotaAvailable', () => {
         await expect(assertUserQuotaAvailable('u1', NOW)).resolves.toBeUndefined();
         await expect(checkUserQuota('u1', NOW)).resolves.toBeUndefined();
         // 주간은 한도가 없다 — 추가분이 있어도 한도가 생기지 않는다
-        expect(await getUserQuotaStatus('u1', NOW)).toMatchObject({ hourly: { used: 1200, limit: 1500, remaining: 300 }, weekly: { limit: 0, remaining: null } });
+        expect(await getUserQuotaStatus('u1', NOW)).toMatchObject({ hourly: { used: 1200, limit: 1500, granted: 500, remaining: 300 }, weekly: { limit: 0, remaining: null } });
         await getKeyValueStore().set(hourKey('u1'), 1500, 60_000);
         await expect(checkUserQuota('u1', NOW)).rejects.toMatchObject({ quotaType: 'hourly', used: 1500, limit: 1500 });
     });

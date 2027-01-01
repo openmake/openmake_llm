@@ -14,6 +14,12 @@
 import Redis, { RedisOptions } from 'ioredis';
 import { KeyValueStore, StorageValue } from './types';
 
+/** 값이 그대로일 때만 바꾼다 — 읽기와 쓰기 사이에 다른 명령이 끼지 않게 스크립트 하나로 한다 */
+const COMPARE_AND_SET = `
+if (redis.call('GET', KEYS[1]) or '0') ~= ARGV[1] then return 0 end
+redis.call('SET', KEYS[1], ARGV[2], 'PX', ARGV[3])
+return 1`;
+
 export class RedisStore implements KeyValueStore {
     readonly backend = 'redis' as const;
     private client: Redis;
@@ -52,6 +58,26 @@ export class RedisStore implements KeyValueStore {
 
     async incrBy(key: string, amount: number): Promise<number> {
         return this.client.incrby(key, amount);
+    }
+
+    async incrByMany(entries: ReadonlyArray<{ key: string; amount: number; ttlMs: number }>): Promise<number[]> {
+        if (entries.length === 0) return [];
+        const tx = this.client.multi();
+        for (const { key, amount, ttlMs } of entries) tx.incrby(key, amount).pexpire(key, ttlMs);
+        const replies = await tx.exec();
+        if (!replies) throw new Error('Redis 트랜잭션이 실행되지 않았습니다');
+        const failed = replies.find(([err]) => err)?.[0];
+        if (failed) throw failed;
+        return replies.filter((_, i) => i % 2 === 0).map(([, value]) => Number(value));
+    }
+
+    async getNumbers(keys: readonly string[]): Promise<number[]> {
+        if (keys.length === 0) return [];
+        return (await this.client.mget(...keys)).map((raw) => Number(raw) || 0);
+    }
+
+    async compareAndSet(key: string, expected: number, next: number, ttlMs: number): Promise<boolean> {
+        return (await this.client.eval(COMPARE_AND_SET, 1, key, String(expected), String(next), String(ttlMs))) === 1;
     }
 
     async del(key: string): Promise<void> {

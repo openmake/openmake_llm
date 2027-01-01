@@ -2667,7 +2667,7 @@
   },
   "adminSystemSettings": {
     "title": "Systemeinstellungen",
-    "description": "Betriebseinstellungen verwalten (OAuth, Suche, Warnungen, Push, LLM-Gateway). Hier gespeicherte Werte (DB) haben Vorrang vor .env.",
+    "description": "Betriebseinstellungen verwalten (OAuth, Suche, Warnungen, Push, LLM-Gateway). Hier gespeicherte Werte (DB) haben Vorrang vor .env. Läuft der Server mit mehreren Prozessen, übernehmen die anderen einen gespeicherten Wert innerhalb von 5 Sekunden.",
     "loadError": "Laden fehlgeschlagen.",
     "saveFailed": "Speichern fehlgeschlagen.",
     "save": "Speichern",

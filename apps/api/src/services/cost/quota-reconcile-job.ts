@@ -1,8 +1,8 @@
 /**
  * 쿼터 정산 잡 (F25 PR-2) — 주/월 KV 버킷을 원장(cost_ledger, kind llm.local) 합계에 맞춰 예약 잔존·누수를 교정한다.
  * 크래시로 settle 이 빠지면 예약분이 버킷에 남는데, 시간 버킷은 TTL 로 소멸하지만 주/월은 오래 남는다.
- * 맞출 값은 "원장 합계 + 진행 중인 예약"이고, 덮어쓰지 않고 차이만 더한다 — 답을 기다리는 호출과 그 사이 끝난 호출의 몫이 남는다.
- * 재는 동안 버킷이 움직인 사용자는 건너뛰고 다시 잰다.
+ * 맞출 값은 "원장 합계 + 아직 원장에 없는 몫"이다 — 답을 기다리는 호출의 예약과, 끝났지만 원장에 적히는 중인 호출의 몫이 남는다.
+ * 재는 동안 버킷이 움직인 사용자는 다시 재고, 버킷이 잰 값 그대로일 때만 바꾼다 — 여러 프로세스가 함께 돌아도 한 번만 고쳐진다.
  * 원장 합계가 0 인 사용자는 건드리지 않는다(면제·미기록 경로 보호). QUOTA_RECONCILE_ENABLED=false 로 끔.
  * @module services/cost/quota-reconcile-job
  */
@@ -10,7 +10,7 @@ import { createLogger } from '../../utils/logger';
 import { getPool } from '../../data/models/unified-database';
 import { getKeyValueStore } from '../../storage';
 import { QUOTA_RESERVE } from '../../config/runtime-limits';
-import { heldTokens, weekBucketKey, monthBucketKey, WEEK_TTL_MS, MONTH_TTL_MS, weekWindow, monthWindow, orgMonthKey } from '../../llm/user-quota';
+import { readBucket, weekBucketKey, monthBucketKey, WEEK_TTL_MS, MONTH_TTL_MS, weekWindow, monthWindow, orgMonthKey } from '../../llm/user-quota';
 import { materializeMonth, currentMonth } from './statement-service';
 
 const logger = createLogger('QuotaReconcile');
@@ -41,26 +41,20 @@ async function sumLocalTokensByOrg(from: Date, to: Date): Promise<Array<{ org_id
     return r.rows;
 }
 
-/** 원장과 버킷을 견주는 앞뒤로 두는 틈(ms) — 막 끝난 호출의 원장 기록과 버킷 정산이 모두 닿을 시간 */
+/** 원장과 버킷을 견주는 앞뒤로 두는 틈(ms) — 원장에 막 적힌 호출이 제 몫을 내릴 시간 */
 const SETTLE_GAP_MS = 2_000;
 /** 재는 동안 움직인 사용자를 다시 재는 횟수(처음 포함) */
 const ATTEMPTS = 3;
-/** 여러 프로세스가 한꺼번에 돌면 같은 차이를 두 번 더한다 — 하나만 돌게 하는 자물쇠와, 쥔 채 죽었을 때 풀리는 시간 */
-const LOCK_KEY = 'llmq:reconcile:lock';
-const LOCK_TTL_MS = 10 * 60 * 1000;
 
 interface Window { sums: () => Promise<Map<string, number>>; key: (id: string) => string; ttl: number }
 
 const toSums = (rows: Array<{ id: string; tokens: string }>): Map<string, number> =>
     new Map(rows.map((r) => [r.id, Math.round(Number(r.tokens))] as const).filter(([, tokens]) => tokens > 0));
 
-async function reconcileWindow(w: Window, now: number, gapMs: number): Promise<number> {
+async function reconcileWindow(w: Window, clock: () => number, gapMs: number): Promise<number> {
     const store = getKeyValueStore();
-    const measure = async (id: string) => {
-        const key = w.key(id);
-        const [bucket, held] = await Promise.all([store.get<number>(key), heldTokens(key, now)]);
-        return { bucket: Number(bucket) || 0, held };
-    };
+    // 잴 때마다 시각을 다시 본다 — 도는 사이 새 시간 칸에 올린 예약도 센다
+    const measure = (id: string) => readBucket(w.key(id), clock());
     const gap = () => new Promise<void>((resolve) => { setTimeout(resolve, gapMs).unref(); });
     let updated = 0;
     let only: Set<string> | null = null;
@@ -79,11 +73,10 @@ async function reconcileWindow(w: Window, now: number, gapMs: number): Promise<n
         for (const [id, was] of before) {
             const m = await measure(id);
             if (m.bucket !== was.bucket || m.held !== was.held) { only.add(id); continue; }
-            const drift = (sums.get(id) ?? 0) + m.held - m.bucket;
-            if (drift === 0) continue;
-            await store.incrBy(w.key(id), drift);
-            await store.expire(w.key(id), w.ttl);
-            updated++;
+            const expected = (sums.get(id) ?? 0) + m.held;
+            if (expected === m.bucket) continue;
+            if (await store.compareAndSet(w.key(id), m.bucket, expected, w.ttl)) updated++;
+            else only.add(id);
         }
         if (only.size === 0) return updated;
     }
@@ -92,29 +85,22 @@ async function reconcileWindow(w: Window, now: number, gapMs: number): Promise<n
 }
 
 /** 1회 정산 — 반환은 고친 버킷 수. 조직 자체 월 버킷도 원장(org_id = 청구 대상 조직)으로 교정한다. */
-export async function reconcileQuotaBuckets(now: number = Date.now(), gapMs: number = SETTLE_GAP_MS): Promise<number> {
-    const store = getKeyValueStore();
-    const holders = await store.incr(LOCK_KEY);
-    await store.expire(LOCK_KEY, LOCK_TTL_MS);
-    if (holders !== 1) return 0;
-    try {
-        const users = (range: { from: Date; to: Date }) => async () =>
-            toSums((await sumLocalTokens(range.from, range.to)).map((r) => ({ id: r.user_id, tokens: r.tokens })));
-        const month = monthWindow(now);
-        const windows: Window[] = [
-            { sums: users(weekWindow(now)), key: (u) => weekBucketKey(u, now), ttl: WEEK_TTL_MS },
-            { sums: users(month), key: (u) => monthBucketKey(u, now), ttl: MONTH_TTL_MS },
-            {
-                sums: async () => toSums((await sumLocalTokensByOrg(month.from, month.to)).map((r) => ({ id: r.org_id, tokens: r.tokens }))),
-                key: (o) => orgMonthKey(o, now), ttl: MONTH_TTL_MS,
-            },
-        ];
-        let updated = 0;
-        for (const w of windows) updated += await reconcileWindow(w, now, gapMs);
-        return updated;
-    } finally {
-        await store.del(LOCK_KEY);
-    }
+export async function reconcileQuotaBuckets(clock: () => number = Date.now, gapMs: number = SETTLE_GAP_MS): Promise<number> {
+    const now = clock();
+    const users = (range: { from: Date; to: Date }) => async () =>
+        toSums((await sumLocalTokens(range.from, range.to)).map((r) => ({ id: r.user_id, tokens: r.tokens })));
+    const month = monthWindow(now);
+    const windows: Window[] = [
+        { sums: users(weekWindow(now)), key: (u) => weekBucketKey(u, now), ttl: WEEK_TTL_MS },
+        { sums: users(month), key: (u) => monthBucketKey(u, now), ttl: MONTH_TTL_MS },
+        {
+            sums: async () => toSums((await sumLocalTokensByOrg(month.from, month.to)).map((r) => ({ id: r.org_id, tokens: r.tokens }))),
+            key: (o) => orgMonthKey(o, now), ttl: MONTH_TTL_MS,
+        },
+    ];
+    let updated = 0;
+    for (const w of windows) updated += await reconcileWindow(w, clock, gapMs);
+    return updated;
 }
 
 export function startQuotaReconcileJob(): void {

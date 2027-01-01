@@ -336,6 +336,7 @@ export function recordUsage(userId: string | undefined, results: TaskResult[], t
     if (!userId) return;
     const now = Date.now();
     let localTokens = 0;
+    const stored: Array<Promise<void>> = [];
     // 예약(P04) 정산 — 서버 키: usage 를 준 작업만 실측으로 보정(없으면 예약분 유지 = unknown 을 무료로 정산하지 않는다)
     for (const r of results) {
         const res = reservations?.serverKeys.get(r.taskId);
@@ -373,11 +374,13 @@ export function recordUsage(userId: string | undefined, results: TaskResult[], t
             }
         } else {
             localTokens += inTok + outTok;
-            recordLlmCost({ userId, model: r.model, external: false, costOwner: 'user', promptTokens: inTok, completionTokens: outTok, ctx: { feature: `orchestrator:${r.capability}` } });
+            const { model, capability } = r;
+            stored.push(new Promise((onStored) => void recordLlmCost({ userId, model, external: false, costOwner: 'user', promptTokens: inTok, completionTokens: outTok, ctx: { feature: `orchestrator:${capability}` }, onStored })));
         }
     }
-    if (reservations?.user) void settleUserQuota(reservations.user, localTokens).catch(() => undefined);
-    else if (localTokens > 0) void recordUserUsage(userId, localTokens, now).catch(() => undefined);
+    const allStored = Promise.all(stored).then(() => undefined);
+    if (reservations?.user) void settleUserQuota(reservations.user, localTokens, allStored).catch(() => undefined);
+    else if (localTokens > 0) void recordUserUsage(userId, localTokens, now, allStored).catch(() => undefined);
 }
 
 interface RunOrchestratorInput extends ConnectedSourcesInput {

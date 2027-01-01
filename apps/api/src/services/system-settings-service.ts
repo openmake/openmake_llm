@@ -80,7 +80,7 @@ export class SystemSettingsService {
     }
 
     /**
-     * 다른 프로세스가 바꾼 설정을 따라간다 — 판이 달라졌을 때만 다시 적용하고 true. 주기 작업(schedulers)이 부른다.
+     * 다른 프로세스가 바꾼 설정을 따라간다 — 판이 달라졌을 때만 다시 적용하고 true. 주기 작업(schedulers)이 불러 5초 안에 반영된다.
      * 판을 먼저 읽는다 — 읽는 사이에 바뀐 것은 다음 회차에 한 번 더 적용된다.
      */
     async followOthers(): Promise<boolean> {

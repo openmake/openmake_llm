@@ -2667,7 +2667,7 @@
   },
   "adminSystemSettings": {
     "title": "시스템 설정",
-    "description": "운영 설정(OAuth·검색·알림·푸시·LLM 게이트웨이)을 관리해요. UI 저장값(DB)이 .env 보다 우선해요.",
+    "description": "운영 설정(OAuth·검색·알림·푸시·LLM 게이트웨이)을 관리해요. UI 저장값(DB)이 .env 보다 우선해요. 저장한 값은 서버가 여러 프로세스로 돌 때 다른 프로세스에는 5초 안에 반영돼요.",
     "loadError": "불러오기에 실패했어요.",
     "saveFailed": "저장에 실패했어요.",
     "save": "저장",

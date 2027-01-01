@@ -194,6 +194,8 @@ export function recordLlmCost(input: {
     ctx?: CostContext;
     /** 같은 계측 이벤트를 재전달하는 호출자는 같은 ID를 넘긴다. */
     usageEventId?: string;
+    /** 이 이벤트의 행이 원장에 모두 적힌 뒤 한 번 부른다. 하나라도 적지 못하면 부르지 않는다. */
+    onStored?: () => void;
 }): Promise<number> {
     const kind: CostKind = input.external ? 'llm.external' : 'llm.local';
     const eventId = input.usageEventId ?? randomUUID();
@@ -211,19 +213,20 @@ export function recordLlmCost(input: {
             ...(input.thinkingTokens ? [row('token_think', input.thinkingTokens)] : [])];
     // 토큰 0 의 확정 비용은 원장에 실을 행이 없다(수량 0 행 금지) — 사용량 표도 같은 0 을 적고 흔적은 로그로 남긴다
     if (direct !== undefined && direct > 0 && !(totalTokens > 0)) logger.warn(`토큰 없이 받은 확정 비용은 원장에 싣지 못함: ${input.model} ${direct} micros`);
-    return priceAndRecordRows(rows, occurredAt.getTime());
+    return priceAndRecordRows(rows, occurredAt.getTime(), input.onStored);
 }
 
 /** 한 이벤트의 행들을 같은 단가표로 값 매기고 적재(fire-and-forget)한 뒤 금액 합계를 돌려준다. 거절되지 않는다. */
-async function priceAndRecordRows(rows: CostEntry[], now: number): Promise<number> {
+async function priceAndRecordRows(rows: CostEntry[], now: number, onStored?: () => void): Promise<number> {
     try {
         const recordable = rows.filter(isRecordable);
         const table = recordable.some((r) => r.directCostUsdMicros === undefined) ? await loadRates(now) : new Map<string, number>();
         let total = 0;
-        for (const r of recordable) {
+        const stored = recordable.map((r) => {
             total += priceEntry(table, r).cost;
-            void recordCostAsync(r, now, table).catch((e) => logger.warn(`원장 적재 실패 (무시): ${r.kind}/${r.rateKey}`, e));
-        }
+            return recordCostAsync(r, now, table).then(() => true, (e) => { logger.warn(`원장 적재 실패 (무시): ${r.kind}/${r.rateKey}`, e); return false; });
+        });
+        void Promise.all(stored).then((all) => { if (all.every(Boolean)) onStored?.(); });
         return total;
     } catch (e) {
         logger.warn('LLM 비용 계산 실패 (0 으로 적음):', e);

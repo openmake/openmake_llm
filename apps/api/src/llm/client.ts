@@ -169,6 +169,7 @@ export class LLMClient {
     ): Promise<ChatMessage & { metrics?: UsageMetrics; aborted?: true; /** 끊긴 답에서 버린 도구 호출 조각 */ droppedToolText?: string }> {
         const reservation = await this.reserveQuota(messages, options?.num_predict);
         let settledTokens = 0;
+        let stored: Promise<void> | undefined;
         // 셰도우 계측(158) — 첫 청크(본문·추론·도구 호출)까지와 전체 시간
         const startedAt = Date.now();
         let firstChunkAt: number | null = null;
@@ -292,11 +293,11 @@ export class LLMClient {
                         getApiUsageTracker().record(totalTokens);  // 전역 aggregate (dashboard 관측용)
                         settledTokens = totalTokens;  // per-user 버킷은 finally 의 settle 이 예약분과 정산
                         // 비용 원장(F25) — 로컬 토큰. 단가는 cost_rates/env, 기본 0
-                        recordLlmCost({
+                        stored = new Promise((onStored) => void recordLlmCost({
                             userId: this.config.userId, model: poolDecision.model, external: false,
                             promptTokens: result.metrics?.prompt_tokens ?? 0, completionTokens: result.metrics?.completion_tokens ?? 0,
-                            costOwner: 'user', ctx: this.config.costContext,
-                        });
+                            costOwner: 'user', ctx: this.config.costContext, onStored,
+                        }));
                     }
                     try {
                         this.config.onUsage?.({
@@ -334,7 +335,7 @@ export class LLMClient {
             throw err;
         } finally {
             // 예약 정산 — 성공은 실측 토큰, 오류·중단은 0(전액 환불). fail-open.
-            await settleUserQuota(reservation, settledTokens);
+            await settleUserQuota(reservation, settledTokens, stored);
         }
     }
 
