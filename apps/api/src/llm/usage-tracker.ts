@@ -6,8 +6,8 @@
  * 시간/주간 LLM 토큰 사용량 한도를 추적합니다 (구 호출 횟수 limit 의 토큰 기반 재정의).
  *
  * 환경변수:
- *   LLM_HOURLY_TOKEN_LIMIT — 1시간 토큰 합산 한도 (기본 300_000)
- *   LLM_WEEKLY_TOKEN_LIMIT — 1주일 토큰 합산 한도 (기본 5_000_000)
+ *   LLM_HOURLY_TOKEN_LIMIT — 1시간 토큰 합산 한도 (기본 0 = 한도 없음)
+ *   LLM_WEEKLY_TOKEN_LIMIT — 1주일 토큰 합산 한도 (기본 0 = 한도 없음)
  *
  * 호환: 기존 getQuotaStatus() 시그니처 유지 —
  * routes/usage.routes.ts, services/chat-service-metrics.ts 등 호출자 변경 불필요.
@@ -25,8 +25,13 @@ interface UsageWindow {
 }
 
 interface QuotaStatus {
-    hourly: { used: number; limit: number; remaining: number };
-    weekly: { used: number; limit: number; remaining: number };
+    hourly: { used: number; limit: number; remaining: number | null };
+    weekly: { used: number; limit: number; remaining: number | null };
+}
+
+/** 남은 양 — 한도가 없으면(0) null. 0 은 다 썼다는 뜻으로만 쓴다 */
+export function quotaRemaining(limit: number, used: number): number | null {
+    return limit > 0 ? Math.max(0, limit - used) : null;
 }
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -57,12 +62,12 @@ class LLMUsageTracker {
             hourly: {
                 used: this.hourly.tokens,
                 limit: hourlyLimit,
-                remaining: Math.max(0, hourlyLimit - this.hourly.tokens),
+                remaining: quotaRemaining(hourlyLimit, this.hourly.tokens),
             },
             weekly: {
                 used: this.weekly.tokens,
                 limit: weeklyLimit,
-                remaining: Math.max(0, weeklyLimit - this.weekly.tokens),
+                remaining: quotaRemaining(weeklyLimit, this.weekly.tokens),
             },
         };
     }
@@ -83,11 +88,11 @@ class LLMUsageTracker {
      * 토큰 기반 트래커이므로 hourly/weekly tokens 와 최소 통계만 반환.
      */
     getSummary(): Record<string, unknown> & {
-        hourly: { used: number; limit: number; remaining: number; totalTokens: number; avgResponseTime: number };
-        weekly: { used: number; limit: number; remaining: number; totalTokens: number; avgResponseTime: number };
+        hourly: { used: number; limit: number; remaining: number | null; totalTokens: number; avgResponseTime: number };
+        weekly: { used: number; limit: number; remaining: number | null; totalTokens: number; avgResponseTime: number };
         today: { totalTokens: number; totalRequests: number; avgResponseTime: number; totalErrors: number; modelUsage: Record<string, number> };
         allTime: { totalTokens: number; totalRequests: number; avgResponseTime: number; totalErrors: number };
-        quota: { hourly: { used: number; limit: number; remaining: number }; weekly: { used: number; limit: number; remaining: number } };
+        quota: { hourly: { used: number; limit: number; remaining: number | null }; weekly: { used: number; limit: number; remaining: number | null } };
         totalRequests: number;
         successCount: number;
         errorCount: number;
