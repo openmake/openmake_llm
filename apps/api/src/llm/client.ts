@@ -29,6 +29,7 @@ import { recordLlmCost } from '../services/cost/cost-ledger-service';
 import { classifyLlmError, recordLlmRequestMetric, type LlmRequestClass } from './request-metrics';
 import { reserveUserQuota, settleUserQuota, type QuotaReservation } from './user-quota';
 import { streamChat, nonStreamChat } from './stream-parser';
+import { isCutAnswer } from './stream-abort';
 import { buildExtraBody } from './reasoning-adapter';
 import { buildSchedulingFields, mergeExtraBody } from './scheduling-fields';
 import { applyLocalSamplingPreset } from './sampling-preset';
@@ -279,7 +280,8 @@ export class LLMClient {
                     totalMs: Date.now() - startedAt,
                     promptTokens: result.metrics?.prompt_tokens ?? null,
                     completionTokens: result.metrics?.completion_tokens ?? null,
-                    finishReason: result.metrics?.finish_reason ?? null,
+                    // 다 오기 전에 끊긴 답은 모델이 끝낸 것과 구별한다
+                    finishReason: isCutAnswer(result) ? 'aborted' : result.metrics?.finish_reason ?? null,
                 });
                 const totalTokens =
                     (result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0);
