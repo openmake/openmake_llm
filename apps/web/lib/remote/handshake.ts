@@ -5,9 +5,9 @@
  * 비밀은 마지막으로 쓴 그 자리에서 0 으로 덮고 놓는다(규격 3.7). 쓰기 전에 어긋난 것은 `Secrets` 가 지운다.
  * 브라우저가 옮겨 둔 사본까지 지운다는 보증은 없다.
  */
-import { type Bytes, body, cat, frame, KIND, need, RemoteError, Secrets, spend } from './bytes';
+import { type Bytes, body, cat, exact, frame, KIND, need, RemoteError, same, Secrets, spend } from './bytes';
 import {
-    agree, derive, finished, type Hand, type Identity, isFinished, isSigned, label, Lane, mac, newHand, sha256, signAs, signedText, takeIdentity,
+    agree, derive, finished, type Hand, type Identity, isFinished, isPoint, isSigned, label, Lane, mac, newHand, sha256, signAs, signedText, takeIdentity,
 } from './keys';
 import { PhoneSession } from './session';
 
@@ -17,8 +17,12 @@ const BINDER = 32;
 
 /** 무엇으로 맺나. 짝짓기는 QR 의 비밀, 다시 잇기는 저장한 PC 의 공개 키 */
 export type Purpose =
-    | { mode: typeof PAIR; room: Uint8Array; secret: Uint8Array; isDesk: (key: Uint8Array) => Promise<boolean> }
-    | { mode: typeof RESUME; room: Uint8Array; isDesk: (key: Uint8Array) => Promise<boolean> };
+    /** `desk` 는 PC 공개 키의 SHA-256 */
+    | { mode: typeof PAIR; room: Uint8Array; secret: Uint8Array; desk: Uint8Array }
+    /** `desk` 는 PC 의 공개 키 */
+    | { mode: typeof RESUME; room: Uint8Array; desk: Uint8Array };
+
+type IsDesk = (key: Uint8Array) => Promise<boolean>;
 
 /** 첫 열쇠. 비밀이 없으면 0 으로 채운 32바이트를 넣는다 */
 export const earlySecret = (secret: Uint8Array = new Uint8Array(32)): Promise<Bytes> => mac(new Uint8Array(32), secret);
@@ -55,7 +59,7 @@ export async function sixDigits(master: Uint8Array, t8: Uint8Array): Promise<str
 }
 
 /** DESK_AUTH 를 확인하고 PC 의 공개 키와 `T5` 를 준다. 차례는 풀기, 공개 키, 서명, 마침 확인 */
-export async function readDesk(desk: Uint8Array, t2: Uint8Array, auth: Uint8Array, isDesk: Purpose['isDesk']) {
+export async function readDesk(desk: Uint8Array, t2: Uint8Array, auth: Uint8Array, isDesk: IsDesk) {
     const lane = await Lane.of(desk);
     const plain = await lane.open(KIND.deskAuth, auth).finally(() => lane.close());
     need(plain.length === 161, 'auth');
@@ -87,20 +91,23 @@ export class PhoneWaiting {
     private constructor(
         /** 이 맺기의 비밀 모두. 맺으면 연결이 이어받는다 */
         private secrets: Secrets,
-        private left: { hello: Bytes; early: Bytes; isDesk: Purpose['isDesk']; isPair: boolean; who: Identity; once: CryptoKey | null } | null,
+        private left: { hello: Bytes; early: Bytes; isDesk: IsDesk; isPair: boolean; who: Identity; once: CryptoKey | null } | null,
         hello: Bytes,
     ) {
         this.hello = hello.slice();
     }
 
-    /** 부른 쪽이 준 것은 첫 `await` 앞에서 모두 베낀다. 그 뒤에 바꿔도 맺기는 달라지지 않는다 */
+    /** 부른 쪽이 준 것은 첫 `await` 앞에서 모두 베끼고 길이를 본다. 그 뒤에 바꿔도 맺기는 달라지지 않는다 */
     static async start(purpose: Purpose, identity: Identity): Promise<PhoneWaiting> {
         const secrets = new Secrets();
         try {
-            const { mode, isDesk } = purpose;
+            const { mode } = purpose;
             const secret = purpose.mode === PAIR ? secrets.keep(taken(purpose.secret)) : new Uint8Array(32);
-            const room = purpose.room.slice();
-            need(room.length === 16, 'room');
+            need(secret.length === 32, 'secret');
+            const room = exact(purpose.room, 16, 'room');
+            const known = exact(purpose.desk, mode === PAIR ? 32 : 65, 'key');
+            need(mode === PAIR || isPoint(known), 'key');
+            const isDesk: IsDesk = async (key) => same(mode === PAIR ? await sha256(key) : key, known);
             const who = await takeIdentity(identity);
             const early = secrets.keep(await spend(secret, earlySecret));
             const hand = await newHand();
