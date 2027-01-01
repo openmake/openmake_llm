@@ -1384,7 +1384,7 @@ LLAMA_START
 # 빼려면 --no-litellm. 실패는 설치를 멈추지 않는다.
 litellm_dir()      { printf '%s/%s/litellm' "$OMK_ROOT" "$1"; }
 litellm_pm2_name() { printf 'openmake-litellm%s' "$(env_suffix "$1")"; }
-gen_secret()       { if has openssl; then openssl rand -hex 24; else LC_ALL=C tr -dc 'a-f0-9' < /dev/urandom | head -c 48; fi; }
+gen_secret()       { if has openssl; then openssl rand -hex 24; else /usr/bin/od -An -tx1 -N24 /dev/urandom | tr -d ' \n'; fi; }   # 48자리
 litellm_pm2_start() { # $1=env
     local d n; d="$(litellm_dir "$1")"; n="$(litellm_pm2_name "$1")"
     [[ -x "$d/start_litellm.sh" ]] || return 0

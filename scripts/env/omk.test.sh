@@ -694,6 +694,8 @@ dotenv_set "$F" A 2;            eq "set replace" "$(dotenv_get "$F" A)" "2"
 dotenv_set "$F" E "http://h:1/p"; eq "set append" "$(dotenv_get "$F" E)" "http://h:1/p"
 dotenv_ensure "$F" A 9;         eq "ensure keeps" "$(dotenv_get "$F" A)" "2"
 dotenv_ensure "$F" G 7;         eq "ensure adds"  "$(dotenv_get "$F" G)" "7"
+ok "gen_secret: openssl 이 있으면 48자리 16진수" '! has openssl || [[ "$(gen_secret)" =~ ^[0-9a-f]{48}$ ]]'
+ok "gen_secret: openssl 이 없어도 48자리 16진수로, 성공으로 끝난다" '( set -o pipefail; has() { return 1; }; s="$(gen_secret)" && [[ "$s" =~ ^[0-9a-f]{48}$ && "$s" != "$(gen_secret)" ]] )'
 eq "no duplicate keys" "$(grep -c '^A=' "$F")" "1"
 eq "others untouched"  "$(dotenv_get "$F" D)" "x=y"
 
