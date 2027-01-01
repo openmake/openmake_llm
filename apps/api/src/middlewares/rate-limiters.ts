@@ -5,6 +5,7 @@
 
 import { Request, Response, NextFunction } from 'express';
 import { because, rateLimited } from '../utils/api-response';
+import { clientIpFrom } from '../utils/client-ip';
 import {
     RL_GENERAL, RL_AUTH, RL_CHAT, RL_RESEARCH, RL_UPLOAD, RL_CHUNK_UPLOAD,
     RL_WEB_SEARCH, RL_MEMORY, RL_MCP, RL_API_KEY_MGMT, RL_PUSH, RL_ADMIN, RL_AGENT_TASK, BROWSER_SESSION_PATH,
@@ -73,33 +74,9 @@ function makeStorageKey(counterKey: string): string {
     return STORAGE_POLICY.KEY_PREFIX + STORAGE_POLICY.RATE_LIMIT_PREFIX + counterKey;
 }
 
-/** 키로 쓸 수 있는 IP 형태인지 — 헤더 원문을 그대로 키에 넣지 않기 위한 최소 검증. */
-function isPlausibleIP(v: string): boolean {
-    return v.length > 0 && v.length <= 45 && /^[0-9a-fA-F:.]+$/.test(v);
-}
-
-function isLoopbackPeer(ip: string): boolean {
-    return ip === '::1' || ip === '127.0.0.1' || ip.startsWith('::ffff:127.');
-}
-
-/**
- * 레이트리밋 키로 쓸 클라이언트 IP.
- *
- * ⚠️ 운영 실측(2026-08-26): Cloudflare Tunnel → cloudflared → Caddy → Express 경로에서
- * `req.ip` 가 항상 루프백(`::1`)이라 **외부 사용자 전원이 IP 버킷 하나를 공유**했다
- * (X-Forwarded-For 를 넣어도 무시됨 — Caddy 가 신뢰하지 않는 peer 의 XFF 를 덮어쓴다).
- * Cloudflare 가 붙이는 `CF-Connecting-IP` 는 그 경로에서 살아남으므로, **peer 가 루프백일
- * 때만** 이 헤더를 채택한다. 외부 클라이언트는 Cloudflare 가 값을 덮어쓰므로 위조할 수 없고,
- * LAN 직결(:33000)만 위조 여지가 있는데 그 경로는 내부 전용이다.
- */
+/** 레이트리밋 키로 쓸 클라이언트 IP. 규칙은 utils/client-ip */
 export function getRequestIP(req: Request): string {
-    const peer = req.ip || 'unknown';
-    if (isLoopbackPeer(peer)) {
-        const raw = req.headers['cf-connecting-ip'] ?? req.headers['true-client-ip'];
-        const cf = (Array.isArray(raw) ? raw[0] : raw)?.trim();
-        if (cf && isPlausibleIP(cf)) return cf;
-    }
-    return peer;
+    return clientIpFrom(req.ip || 'unknown', req.headers);
 }
 
 /**

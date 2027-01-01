@@ -14,6 +14,7 @@ import "./globals.css";
 import { AnalyticsConsent } from "@/components/analytics-consent";
 import { GoogleAnalytics } from "@/components/google-analytics";
 import { CSP_HEADER } from "@/lib/csp-policy";
+import { isRemoteRequest, REMOTE_HEAD } from "@/lib/remote-route";
 import { Providers } from "./providers";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -39,6 +40,15 @@ export default async function RootLayout({
 }>) {
   // NEXT_LOCALE 쿠키 → Accept-Language → ko (i18n/request.ts 에서 결정)
   const [locale, requestHeaders] = await Promise.all([getLocale(), headers()]);
+  // 폰 화면에는 분석도 로그인 확인도 싣지 않는다. 글은 그 화면이 제 것만 내준다
+  if (isRemoteRequest(requestHeaders)) {
+    return (
+      <html lang={locale} suppressHydrationWarning>
+        <head suppressHydrationWarning dangerouslySetInnerHTML={{ __html: REMOTE_HEAD }} />
+        <body>{children}</body>
+      </html>
+    );
+  }
   const nonce = requestHeaders.get(CSP_HEADER.NONCE) ?? undefined;
   return (
     <html lang={locale} data-astryx-theme="neutral" suppressHydrationWarning>

@@ -10,7 +10,7 @@ export interface Shown {
     id: number;
     title: string;
     body: string;
-    command: { text: string; notes: string[]; skill: string | null; folder: string; sandbox: boolean; sandboxNote: string } | null;
+    command: { text: string; notes: string[]; skill: string | null; folder: string; sandbox: true; sandboxNote: string } | null;
     detail: { notes: string[]; lines: string[]; blocks: { mark: string; text: string }[] } | null;
 }
 
@@ -26,7 +26,8 @@ const only = (fields: Record<string, Is>): Is => (x) =>
 
 const isCommand = only({
     text: isString, notes: listOf(isString), skill: orNull(isString), folder: isString,
-    sandbox: (x) => typeof x === 'boolean', sandboxNote: isString,
+    // 명령의 원격 허락은 샌드박스가 켜진 PC 에서만 된다(규격 5.4) — 꺼졌다는 명령은 폰에서 답할 물음이 아니다
+    sandbox: (x) => x === true, sandboxNote: isString,
 });
 const isDetail = only({
     notes: listOf(isString), lines: listOf(isString), blocks: listOf(only({ mark: isString, text: isString })),
