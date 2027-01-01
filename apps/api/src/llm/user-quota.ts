@@ -8,7 +8,7 @@
  *
  * - calendar-bucketed fixed window (hour/week) — 멀티프로세스 정합 (공유 KVStore).
  *   bucket 키가 윈도우마다 고정이므로 incrBy + expire 가 race-free.
- * - 한도는 기존 LLM_HOURLY/WEEKLY_TOKEN_LIMIT 를 per-user 로 재해석.
+ * - 한도는 기존 LLM_HOURLY/WEEKLY_TOKEN_LIMIT 를 per-user 로 재해석. 0(기본)이면 한도 없이 사용량만 센다.
  * - fail-open: KVStore 장애 시 통과 (가용성 우선, 기존 tracker 패턴 일치).
  * - 비인증(guest/anon) 요청은 enforcement skip (guest-blocks-guest 방지).
  *
@@ -18,6 +18,7 @@ import { getKeyValueStore } from '../storage';
 import { getConfig } from '../config';
 import { budgetedOrgsFor, clearOrgMembershipCache, activeOrgFor, membershipsFor, type BudgetedOrg } from '../services/org/membership-cache';
 import { createLogger } from '../utils/logger';
+import { quotaRemaining } from './usage-tracker';
 import { QuotaExceededError, QUOTA_TYPE_WINDOW, type QuotaType, type QuotaWindow } from '../errors/quota-exceeded.error';
 import { QuotaUnavailableError } from '../errors/quota-unavailable.error';
 import { grantsFor, maybeCreateRollover, ensureOverageRequest, subjectGrantsFor } from '../services/cost/quota-grants';
@@ -176,7 +177,8 @@ export async function checkUserCostBudget(userId: string, now: number): Promise<
 interface UserQuotaWindow {
     used: number;
     limit: number;
-    remaining: number;
+    /** 한도가 없으면 null */
+    remaining: number | null;
     resetAt: number;
 }
 
@@ -189,8 +191,7 @@ function toWindow(used: number, limit: number, resetAt: number): UserQuotaWindow
     return {
         used,
         limit,
-        // limit<=0 은 무제한 — remaining 을 0 으로 만들면 소진처럼 보이므로 used 와 무관하게 0 유지
-        remaining: limit > 0 ? Math.max(0, limit - used) : 0,
+        remaining: quotaRemaining(limit, used),
         resetAt,
     };
 }

@@ -48,7 +48,7 @@ export const DEFAULT_CONFIG: EnvConfig = {
     llmDefaultModel: 'qwen3.8-flash-next',
     llmTimeout: 120000,
     llmWarmupTimeoutMs: 10000,
-    llmHourlyTokenLimit: 300000,
+    llmHourlyTokenLimit: 0, // 0 = 한도 없음
     quotaFailMode: 'open',
     quotaExceededAction: 'reject',
     userMonthlyCostBudgetMicros: 0,
@@ -59,7 +59,7 @@ export const DEFAULT_CONFIG: EnvConfig = {
     llmPrefixCacheSaltMode: 'off',
     llmPriorityEnabled: false,
     sloChatTtftP95Ms: 15_000,
-    llmWeeklyTokenLimit: 5000000,
+    llmWeeklyTokenLimit: 0, // 0 = 한도 없음
     externalModelPolicy: '',
     browserSitePolicy: '',
     extensionSourcePolicyEnforced: true,
