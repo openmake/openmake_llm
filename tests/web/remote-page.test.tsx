@@ -11,6 +11,7 @@ import { createRoot } from 'react-dom/client';
 import { FRAME_MAX, makeIdentity } from '@/lib/remote';
 import en from '../../apps/web/messages/en.json';
 import ko from '../../apps/web/messages/ko.json';
+import { TIMES } from '../../apps/web/app/remote/link';
 import { missing, passkey } from '../../apps/web/app/remote/passkey';
 import { dial } from '../../apps/web/app/remote/relay';
 import { store } from '../../apps/web/app/remote/store';
@@ -195,6 +196,42 @@ test('화면: 화면보다 긴 카드는 위에서 아래까지 이어서 보아
     await scroll(-1_400);
     await v.until(() => desk.of('drawn').length === 1, '그림');
 });
+
+for (const [how, hint] of [['거부', ko.remote.refusedAsk], ['시간이 지남', ko.remote.unsureAsk]] as const) {
+    test(`화면: 앞 물음이 끝난 채(${how}) 둘이 남았다가 그것만 사라지면, 다음 물음을 처음부터 그리고 본다`, async (t) => {
+        const times = TIMES as { RESULT: number };
+        const { RESULT } = times;
+        t.after(() => { times.RESULT = RESULT; });
+        if (how === '시간이 지남') times.RESULT = 50;
+        const { v, desk, scroll } = await show(t);
+        await v.until(() => v.text().includes(ko.remote.linked), '이어짐');
+        const first = await desk.ask(commandAsk(1, 'first', { title: '앞 물음' }));
+        const second = await desk.ask(commandAsk(2, 'second', { title: '다음 물음' }));
+        await v.until(() => v.text().includes('앞 물음') && !v.button(ko.remote.allow).disabled, '단추');
+        await v.click(v.button(ko.remote.reject));
+        await v.until(() => desk.of('deny').length === 1, '보냄');
+        if (how === '거부') await desk.result(first, false);
+        await v.until(() => v.text().includes(hint), how);
+        assert.ok(!v.text().includes('다음 물음'));
+        assert.equal(v.window.document.querySelectorAll('.ask .btn').length, 0);
+        Port.card = { top: 0, height: 2_000 }; // 다음 물음은 화면보다 길다
+        await desk.now({ asks: [2] });
+        await v.until(() => v.text().includes('다음 물음'), '다음 물음');
+        // 결과를 모르는 앞 물음은 알림으로 남지만, 답할 카드에는 다음 물음만 있다
+        const card = v.window.document.querySelector(`.ask[aria-label="${ko.remote.askCap}"]`)!.textContent!;
+        for (const s of ['앞 물음', hint]) assert.ok(!card.includes(s), s);
+        await v.settle(900);
+        // 앞 물음을 다 본 것은 세지 않는다
+        assert.deepEqual(desk.of('drawn').map((h) => h.id), [1]);
+        assert.equal(v.button(ko.remote.allow).disabled, true);
+        for (const top of [-500, -1_000, -1_400]) await scroll(top);
+        await v.until(() => desk.of('drawn').length === 2, '그림');
+        desk.drew(desk.of('drawn')[1], second);
+        assert.equal(v.button(ko.remote.allow).disabled, true);
+        await v.until(() => !v.button(ko.remote.allow).disabled, '단추');
+        assert.equal(desk.of('deny').length, 1);
+    });
+}
 
 test('화면: 문서가 가려져 있으면 그렸다고 하지 않고, 다시 보이면 처음부터 본다', async (t) => {
     const frames: (() => void)[] = [];
