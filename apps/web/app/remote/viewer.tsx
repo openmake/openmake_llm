@@ -17,7 +17,7 @@ import { NowCard, Turns } from "./talk-view";
 const DEPS: Deps = { dial, store, passkey, missing, host: () => location.hostname };
 
 /**
- * QR 의 글을 집는다. 문서의 맨 앞에서 이미 주소에서 떼어 두었고(lib/remote-route TAKE_QR), 그 뒤에 바뀐 주소면 여기서 읽고 지운다.
+ * QR 의 글을 집는다. `<head>` 에서 이미 주소에서 떼어 두었고(lib/remote-route TAKE_QR), 그 뒤에 바뀐 주소면 여기서 읽고 지운다.
  * 주소는 기록에도 남지 않게 바꿔치기한다.
  */
 function takeFragment(): string {

@@ -14,7 +14,10 @@ export const REMOTE_ROUTE = {
   TAKEN: "__omkRemoteQr",
 } as const;
 
-/** 문서의 맨 앞에서 도는 것 — QR 의 글(`#` 뒤)을 메모리로 옮기고 주소와 방문 기록에서 지운다. 화면의 코드를 기다리지 않는다 */
+/**
+ * `<head>` 에서 도는 것 — QR 의 글(`#` 뒤)을 메모리로 옮기고 주소와 방문 기록에서 지운다. 화면의 코드도 본문도 기다리지 않는다.
+ * 스타일은 기다린다: React 가 스타일을 앞에 적고, 브라우저는 그것을 받은 뒤에 이 글을 돌린다.
+ */
 export const TAKE_QR = `(()=>{const h=location.hash;if(!h)return;`
   + `history.replaceState(null,"",location.pathname+location.search);window.${REMOTE_ROUTE.TAKEN}=h.slice(1)})()`;
 
