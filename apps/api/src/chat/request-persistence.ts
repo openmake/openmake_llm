@@ -16,6 +16,7 @@ import { takeMessageSources } from './message-sources';
 import { takeMessageSearchCount } from './message-search-count';
 import { logGroundingShadow } from '../services/decision/grounding-gate';
 import { getConversationDB } from '../data/conversation-db';
+import { hasMessageWithClientId } from '../data/conversation-messages';
 import { adoptFirstMessageTitle, DEFAULT_SESSION_TITLE } from '../data/conversation-sessions';
 import { SESSION_TITLE_FROM_MESSAGE_CHARS } from '../config/service-limits';
 import { recordAuditLog } from '../data/conversation-audit';
@@ -142,6 +143,24 @@ export async function saveUserMessage(
                 .catch((e) => log.warn(`첨부 이미지 저장 실패(대화는 계속, 다시 연 대화에 이미지 없음): ${e instanceof Error ? e.message : String(e)}`));
         }
     }
+}
+
+/**
+ * 도구 대화의 질문 저장 — 한 질문은 도구 차례가 몇 번이든 본문과 감사 기록을 한 번만 남긴다.
+ *
+ * 이어 가는 요청이라는 것은 클라이언트의 말이라 그대로 믿지 않는다. 그 질문의 행이 이 세션에 실제로 있을 때만 건너뛰고,
+ * 없거나 확인하지 못하면 보통 질문처럼 남긴다. 사용자 글이 없는 대화는 본문 없이 감사 기록만 남긴다.
+ */
+export async function saveToolConversationQuestion(q: {
+    sessionId: string; userId: string; message: string; model?: string; persistContent: boolean;
+    questionKey: string | null; continuing: boolean; images?: readonly string[];
+}): Promise<void> {
+    if (q.questionKey === null) return saveUserMessage(q.sessionId, q.userId, '', q.model, false);
+    const stored = q.persistContent && await hasMessageWithClientId(q.sessionId, 'user', q.questionKey)
+        .catch((e) => { log.warn(`질문 저장 여부 확인 실패 — 저장을 시도함: ${e instanceof Error ? e.message : String(e)}`); return false; });
+    if (stored && q.continuing) return;
+    // 같은 질문을 새로 한 것이면 열쇠 없이 새 행으로 남긴다
+    await saveUserMessage(q.sessionId, q.userId, q.message, q.model, q.persistContent, stored ? undefined : q.questionKey, { images: q.images });
 }
 
 /**

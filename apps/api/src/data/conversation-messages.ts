@@ -95,6 +95,15 @@ export async function getMessages(sessionId: string, limit: number = CONVERSATIO
     return (result.rows as MessageRow[]).map(r => rowToMessage(r));
 }
 
+/** 이 세션에 같은 열쇠(client_message_id)로 저장한 글이 있는가 */
+export async function hasMessageWithClientId(sessionId: string, role: 'user' | 'assistant', clientMessageId: string): Promise<boolean> {
+    const { rows } = await getPool().query(
+        'SELECT 1 FROM conversation_messages WHERE session_id = $1 AND client_message_id = $2 AND role = $3 LIMIT 1',
+        [sessionId, clientMessageId, role],
+    );
+    return rows.length > 0;
+}
+
 /**
  * 세션에 메시지 추가
  */

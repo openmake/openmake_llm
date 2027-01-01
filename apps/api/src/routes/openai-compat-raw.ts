@@ -243,7 +243,7 @@ async function callTarget(
         messages,
         { temperature: body.temperature, num_predict: body.max_tokens, top_p: body.top_p, stop: body.stop },
         (token) => { if (token) onToken(token); },
-        { tools: opts.tools, tool_choice: body.tool_choice, signal },
+        { tools: opts.tools, clientTools: true, tool_choice: body.tool_choice, signal },
     );
     const calls = (r.tool_calls ?? []).map((t, i): { call: OpenAIToolCall; invalid: boolean } => {
         const tc = t as unknown as { id?: string; function?: { name?: string; arguments?: unknown } };

@@ -254,6 +254,8 @@ export interface ChatResult {
     tool_calls?: OpenAIToolCall[];
     /** 응답 종료 사유 ("stop": 정상 완료, "tool_calls": 도구 호출 대기, "length": 출력 상한에서 잘림) */
     finish_reason?: 'stop' | 'tool_calls' | 'length';
+    /** 모델이 알려 준 토큰 수 — 도구 대화에서만 채운다 */
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
     /** 경로 분기 측정 메타 (TTFB 분석용, 일반 채팅 응답에만 포함) */
     routingMeta?: RoutingMeta;
     /**

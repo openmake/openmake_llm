@@ -12,7 +12,7 @@ function run(result: Record<string, unknown>, extra: Record<string, unknown> = {
     const done = processExternalToolCalling({
         message: '폴더를 봐', history: HISTORY, tools: TOOLS, client: {} as never, onToken: () => {},
         externalProvider: { provider: { streamChat } as never, modelId: 'vendor/model' },
-        toolConversation: { userAt: 0, continuing: true, options: { temperature: 0.3, num_predict: 50 } },
+        toolConversation: { userAt: 0, continuing: true, questionKey: 'q', options: { temperature: 0.3, num_predict: 50 } },
         ...extra,
     });
     return { done, sent: () => streamChat.mock.calls[0][0] as Record<string, unknown> & { messages: Array<Record<string, unknown>> } };

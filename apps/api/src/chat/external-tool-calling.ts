@@ -11,6 +11,7 @@
 
 import { randomBytes } from 'crypto';
 import type { LLMClient, ChatMessage, ToolDefinition } from '../llm';
+import type { UsageMetrics } from '../llm/types';
 import type { IProvider } from '../providers/i-provider';
 import { getPromptConfig } from './prompt';
 import { determineLanguagePolicy } from './language-policy';
@@ -45,6 +46,7 @@ export async function processExternalToolCalling(params: {
     response: string;
     tool_calls?: OpenAIToolCall[];
     finish_reason: 'stop' | 'tool_calls' | 'length';
+    usage?: UsageMetrics;
 }> {
     const { message, history, toolConversation, images, tools, tool_choice, client, externalProvider, onToken, abortSignal: _abortSignal } = params;
 
@@ -149,6 +151,7 @@ export async function processExternalToolCalling(params: {
                 invalid: tc.argumentsInvalid === true,
             })),
             streamResult.finishReason === 'length' || streamResult.upstreamFinishReason === 'length',
+            streamResult.usage,
         );
     }
 
@@ -167,7 +170,7 @@ export async function processExternalToolCalling(params: {
             }
         },
         {
-            ...(effectiveTools && { tools: effectiveTools }),
+            ...(effectiveTools && { tools: effectiveTools, clientTools: true }),
             ...(tool_choice !== undefined && { tool_choice }),
             // 클라이언트 중단 시 upstream 요청도 끊는다 — 외부 provider 분기(위)와 같은 처리.
             ...(_abortSignal && { signal: _abortSignal }),
@@ -183,6 +186,7 @@ export async function processExternalToolCalling(params: {
             invalid: tc.argumentsInvalid === true,
         })),
         llmResponse.metrics?.finish_reason === 'length',
+        llmResponse.metrics,
     );
 }
 
@@ -200,9 +204,10 @@ function finishTurn(
     streamed: string,
     calls: Array<{ call: OpenAIToolCall; invalid: boolean }>,
     hitLimit: boolean,
-): { response: string; tool_calls?: OpenAIToolCall[]; finish_reason: 'stop' | 'tool_calls' | 'length' } {
+    usage: UsageMetrics | undefined,
+): { response: string; tool_calls?: OpenAIToolCall[]; finish_reason: 'stop' | 'tool_calls' | 'length'; usage?: UsageMetrics } {
     const { toolCalls, finishReason } = dropIncompleteCalls(calls, hitLimit);
     return toolCalls.length > 0
-        ? { response: content || '', tool_calls: toolCalls, finish_reason: finishReason }
-        : { response: content || streamed, finish_reason: finishReason };
+        ? { response: content || '', tool_calls: toolCalls, finish_reason: finishReason, ...(usage && { usage }) }
+        : { response: content || streamed, finish_reason: finishReason, ...(usage && { usage }) };
 }

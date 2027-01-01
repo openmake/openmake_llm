@@ -36,7 +36,7 @@ import { LocalLLMProvider } from '../providers/local-llm-provider';
 import { ProviderRouter } from '../providers/provider-router';
 import { ExternalKeysRepository } from '../data/repositories/external-keys-repo';
 import { getPool } from '../data/models/unified-database';
-import { ensureSession, saveUserMessage, saveAssistantMessage } from './request-persistence';
+import { ensureSession, saveUserMessage, saveAssistantMessage, saveToolConversationQuestion } from './request-persistence';
 import { trackInterruptibleTurn } from './interrupted-answer';
 import { persistResponseArtifacts } from './request-artifacts';
 import { validateBranchMeta } from './request-branch-meta';
@@ -292,8 +292,12 @@ export class ChatRequestHandler {
         // 저장도 사용자 발화 기준 — 확장문(스킬 본문 수천 자)을 저장하면 히스토리에 그대로 보이고
         // 다음 턴 history 로 재전송돼 토큰까지 낭비된다.
         // 붙인 이미지는 로그인 사용자가 소유한 대화에만 파일로 남긴다(225 — 다시 연 대화의 말풍선용, 모델 입력과 무관)
-        // 도구 차례를 잇는 요청은 이미 저장한 질문을 다시 들고 온 것이라 저장하지 않는다.
-        if (!params.toolConversation?.continuing) await saveUserMessage(currentSessionId, auditUserId, userFacingMessage, maskedModel, persistContent, params.clientRequestId, { images });
+        if (params.toolConversation) {
+            const { questionKey, continuing } = params.toolConversation;
+            await saveToolConversationQuestion({ sessionId: currentSessionId, userId: auditUserId, message: userFacingMessage, model: maskedModel, persistContent, questionKey, continuing, images });
+        } else {
+            await saveUserMessage(currentSessionId, auditUserId, userFacingMessage, maskedModel, persistContent, params.clientRequestId, { images });
+        }
 
         const startTime = Date.now();
         // 사용자 메시지를 저장한 뒤 중단된 턴은 답 행도 남긴다("중단됨") — 답 없는 질문만 남지 않게

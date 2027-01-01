@@ -124,5 +124,6 @@ export async function handleToolCallingPath(p: ToolCallingPathParams): Promise<C
         responseTime,
         tool_calls: result.tool_calls,
         finish_reason: result.finish_reason,
+        ...(result.usage && { usage: result.usage }),
     };
 }

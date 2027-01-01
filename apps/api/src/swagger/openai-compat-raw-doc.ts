@@ -20,8 +20,9 @@ export const RAW_MODE_DESCRIPTION = [
         + '- The server system prompt comes first and the `system` messages are appended to it. All other `messages` keep their order, count and `role`, including those after the last `user` message.\n'
         + '- `tool_call_id` and the `id`, name and arguments of assistant `tool_calls` are forwarded. `tools` are forwarded with the complete `parameters` JSON Schema. Images in `user` messages are kept.\n'
         + '- `temperature` and `max_tokens` are forwarded (`top_p` and `stop` to local models only).\n'
-        + '- The `user` message is stored once, when it is the newest turn; requests that continue it with tool results do not store it again.\n'
-        + '- `finish_reason` is `length` when the output was cut off, and a tool call whose arguments were cut off is left out.\n'
+        + '- The `user` message is stored once per question; requests that continue a stored question with tool results do not store it again.\n'
+        + '- `finish_reason` is `length` when the output was cut off. Tool calls whose arguments were cut off or are empty are then left out.\n'
+        + '- `usage` in a non-streaming response is the token count reported by the model.\n'
         + '- Agents, built-in tools, memory and `files` are not used.',
     '**Raw mode** (`X-OpenMake-Raw: 1`) calls the requested model only. Guarantees:',
     '- No system prompt, persona, memory, built-in tool or session is added, and no fallback model is used.\n'
@@ -33,9 +34,10 @@ export const RAW_MODE_DESCRIPTION = [
         + '- Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one '
         + '`delta.tool_calls` chunk (`index`, `id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` '
         + '(`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.\n'
-        + '- Truncated output: `finish_reason` is `length`. A tool call whose arguments were cut off is left out; calls completed before the cut are kept. '
+        + '- Truncated output: `finish_reason` is `length`. Tool calls whose arguments were cut off or are empty are left out; other calls completed before the cut are kept. '
         + '`tool_calls` therefore means every call is complete.\n'
         + '- A failure after streaming started is sent as `data: {"error": {...}}` followed by `data: [DONE]`, without a `finish_reason`.',
+    'In raw mode and for tool conversations `max_tokens` must be a positive integer, `temperature` and `top_p` numbers, and `stop` a string or an array of strings; other values are rejected with 400.',
     'Current limits of raw mode (may be lifted; do not rely on them):',
     '- `tool_choice`, `top_p` and `stop` are not forwarded to external provider models.\n'
         + '- With a local model that returns no separate reasoning, text written before the tool calls may be missing from the response.\n'

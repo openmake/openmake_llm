@@ -125,10 +125,13 @@ export class LLMClient {
      * 외부 BYOK provider 는 로컬 vLLM 용량을 쓰지 않으므로 면제(LLMConfig.quotaExempt).
      * per-user enforcement 는 KVStore 기반(멀티프로세스 정합). fail-open/closed 는 QUOTA_FAIL_MODE.
      */
-    private async reserveQuota(messages: ChatMessage[], numPredict?: number): Promise<QuotaReservation | null> {
+    private async reserveQuota(messages: ChatMessage[], numPredict?: number, clientTools?: ToolDefinition[]): Promise<QuotaReservation | null> {
         if (this.config.quotaExempt) return null;
-        const promptEstimate = messages.reduce((n, m) => n + estimateTokens(typeof m.content === 'string' ? m.content : ''), 0);
-        const outputReserve = numPredict && numPredict > 0 ? numPredict : QUOTA_RESERVE.OUTPUT_TOKENS;
+        const promptEstimate = messages.reduce((n, m) => n + estimateTokens(typeof m.content === 'string' ? m.content : '')
+            + (m.tool_calls?.length ? estimateTokens(JSON.stringify(m.tool_calls.map((c) => c.function))) : 0), 0)
+            + (clientTools?.length ? estimateTokens(JSON.stringify(clientTools)) : 0);
+        // 수가 아닌 값이 섞이면 덧셈이 문자열이 되어 예약이 사라진다
+        const outputReserve = typeof numPredict === 'number' && numPredict > 0 ? numPredict : QUOTA_RESERVE.OUTPUT_TOKENS;
         return reserveUserQuota(this.config.userId, promptEstimate + outputReserve, Date.now());
     }
 
@@ -140,6 +143,8 @@ export class LLMClient {
             think?: ThinkOption;
             format?: FormatOption;
             tools?: ToolDefinition[];
+            /** API 클라이언트가 보낸 도구 정의다 — 크기를 클라이언트가 정하므로 사용량 예약의 입력에 넣는다 */
+            clientTools?: boolean;
             tool_choice?: 'auto' | 'none' | 'required' | { type: 'function'; function: { name: string } };
             keep_alive?: string | number;
             /** OpenAI SDK request cancel — abort 시 upstream HTTP 요청 즉시 종료 (orphan 방지) */
@@ -166,7 +171,7 @@ export class LLMClient {
             maxPaceWaitMs?: number;
         },
     ): Promise<ChatMessage & { metrics?: UsageMetrics; aborted?: true; /** 끊긴 답에서 버린 도구 호출 조각 */ droppedToolText?: string }> {
-        const reservation = await this.reserveQuota(messages, options?.num_predict);
+        const reservation = await this.reserveQuota(messages, options?.num_predict, advancedOptions?.clientTools ? advancedOptions.tools : undefined);
         let settledTokens = 0;
         // 셰도우 계측(158) — 첫 청크(본문·추론·도구 호출)까지와 전체 시간
         const startedAt = Date.now();

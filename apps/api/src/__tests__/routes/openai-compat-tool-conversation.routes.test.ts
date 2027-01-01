@@ -23,13 +23,36 @@ jest.mock('../../data/repositories/oaicompat-session-repo', () => ({
         findByKeyForUser: async () => 'session-1', findByKeyForAnon: async () => 'session-1', tagKey: jest.fn(),
     })),
 }));
-const mockEnsureSession = jest.fn(async (..._a: unknown[]) => 'session-1');
-const mockSaveUser = jest.fn(async (..._a: unknown[]) => undefined);
-const mockSaveAssistant = jest.fn(async (..._a: unknown[]) => 'm1');
-jest.mock('../../chat/request-persistence', () => ({
-    ensureSession: (...a: unknown[]) => mockEnsureSession(...a),
-    saveUserMessage: (...a: unknown[]) => mockSaveUser(...a),
-    saveAssistantMessage: (...a: unknown[]) => mockSaveAssistant(...a),
+/** 대화 저장의 DB 호출만 대역이다 — 세션 소유 확인과 저장 판단은 실제 코드(chat/request-persistence)가 한다 */
+interface Row { sessionId: string; role: string; content: string; clientId?: string }
+let mockRows: Row[] = [];
+let mockOwner = '11';
+const mockAudit = jest.fn(async (..._a: unknown[]) => undefined);
+const mockImages = jest.fn(async (..._a: unknown[]) => 1);
+const mockStoredCheck = jest.fn(async (sessionId: string, role: string, id: string) =>
+    mockRows.some((r) => r.sessionId === sessionId && r.role === role && r.clientId === id));
+jest.mock('../../data/conversation-db', () => ({
+    ...jest.requireActual('../../data/conversation-db'),
+    getConversationDB: () => ({
+        getSession: async (id: string) => ({ id, userId: mockOwner, title: '대화' }),
+        createSession: async () => ({ id: 'session-new' }),
+        addMessage: async (sessionId: string, role: string, content: string, o?: { clientMessageId?: string }) => {
+            const clientId = o?.clientMessageId;
+            if (clientId && mockRows.some((r) => r.sessionId === sessionId && r.role === role && r.clientId === clientId)) return { id: 'old', deduplicated: true };
+            mockRows.push({ sessionId, role, content, ...(clientId && { clientId }) });
+            return { id: String(mockRows.length) };
+        },
+    }),
+}));
+jest.mock('../../data/conversation-messages', () => ({
+    ...jest.requireActual('../../data/conversation-messages'),
+    hasMessageWithClientId: (...a: [string, string, string]) => mockStoredCheck(...a),
+}));
+jest.mock('../../data/conversation-audit', () => ({
+    ...jest.requireActual('../../data/conversation-audit'), recordAuditLog: (...a: unknown[]) => mockAudit(...a),
+}));
+jest.mock('../../data/message-images', () => ({
+    ...jest.requireActual('../../data/message-images'), persistUserMessageImages: (...a: unknown[]) => mockImages(...a),
 }));
 jest.mock('../../llm/user-quota', () => ({
     ...jest.requireActual('../../llm/user-quota'),
@@ -102,7 +125,9 @@ afterAll(async () => {
 beforeEach(() => {
     reply = textReply;
     fixture.requests.length = 0;
-    [mockEnsureSession, mockSaveUser, mockSaveAssistant].forEach((m) => m.mockClear());
+    mockRows = [];
+    mockOwner = '11';
+    [mockAudit, mockImages, mockStoredCheck].forEach((m) => m.mockClear());
 });
 
 function app() {
@@ -116,6 +141,8 @@ function app() {
     return a;
 }
 const send = (body: Message) => request(app()).post('/api/v1/chat/completions').send({ model: MODEL, tools: TOOLS, ...body });
+const questions = () => mockRows.filter((r) => r.role === 'user').map((r) => r.content);
+const userAudits = () => mockAudit.mock.calls.filter(([a]) => (a as { messageRole: string }).messageRole === 'user');
 const upstream = () => {
     expect(fixture.requests).toHaveLength(1);
     return fixture.requests[0] as { messages: Message[]; tools?: Array<{ function: Message }> } & Message;
@@ -151,7 +178,9 @@ describe('도구 대화 — 모델이 받는 대화', () => {
     it('사용자 글이 없는 대화에 사용자 글을 만들어 넣지 않는다', async () => {
         await send({ messages: [START[0], ...steps(1)], stream: true });
         expect(upstream().messages.map((m) => m.role)).toEqual(['system', 'assistant', 'tool']);
-        expect(mockSaveUser).not.toHaveBeenCalled();
+        // 저장할 질문은 없지만 요청이 있었다는 기록은 남긴다
+        expect(questions()).toEqual([]);
+        expect(userAudits()).toHaveLength(1);
     });
 
     it('인자가 깨진 지난 호출이 있어도 대화는 간다', async () => {
@@ -186,6 +215,23 @@ describe('도구 대화 — 도구 정의와 생성 설정', () => {
     });
 });
 
+describe.each([['기본', undefined], ['raw', '1']])('생성 설정의 형식 — %s', (_mode, raw) => {
+    it.each([{ max_tokens: '100' }, { max_tokens: 0 }, { max_tokens: -1 }, { max_tokens: 1.5 }, { max_tokens: [5] }, { temperature: '0.2' }, { top_p: {} }, { stop: [1] }])('%j 는 400 이다', async (bad) => {
+        const r = request(app()).post('/api/v1/chat/completions');
+        if (raw) r.set('X-OpenMake-Raw', raw);
+        const res = await r.send({ model: MODEL, tools: TOOLS, messages: START, ...bad });
+        expect(res.status).toBe(400);
+        expect(fixture.requests).toHaveLength(0);
+    });
+});
+
+describe('도구 대화 — 사용량', () => {
+    it('비스트리밍 응답은 모델이 알려 준 토큰 수를 싣는다', async () => {
+        const { body } = await send({ messages: [...START, ...steps(1)] });
+        expect(body.usage).toEqual({ prompt_tokens: 7, completion_tokens: 2, total_tokens: 9 });
+    });
+});
+
 describe('도구 대화 — 잘린 출력', () => {
     const cut = (args: string): FixtureReply => ({ kind: 'stream', chunks: [
         sseChunk({ tool_calls: [{ index: 0, id: 'x', type: 'function', function: { name: 'list', arguments: '{"path":"a"}' } }] }),
@@ -208,6 +254,14 @@ describe('도구 대화 — 잘린 출력', () => {
         expect(body.choices[0].message.tool_calls).toHaveLength(1);
     });
 
+    it('앞선 호출의 인자가 오지 않은 채 잘렸으면 그 호출도 뺀다', async () => {
+        const open = (index: number, args: string) => sseChunk({ tool_calls: [{ index, id: `p${index}`, type: 'function', function: { name: 'list', arguments: args } }] });
+        reply = () => ({ kind: 'stream', chunks: [open(0, ''), open(1, '{"path":"b"}'), sseChunk({}, { finish_reason: 'length', usage: { prompt_tokens: 1, completion_tokens: 1 } })] });
+        const { body } = await send({ messages: START });
+        expect(body.choices[0].finish_reason).toBe('length');
+        expect(body.choices[0].message.tool_calls.map((c: { function: { arguments: string } }) => c.function.arguments)).toEqual(['{"path":"b"}']);
+    });
+
     it('도구를 부르지 않고 글만 잘려도 length 다', async () => {
         reply = () => ({ kind: 'stream', chunks: [sseChunk({ reasoning_content: '생각' }), sseChunk({ content: '여기까' }, { finish_reason: 'length', usage: { prompt_tokens: 1, completion_tokens: 1 } })] });
         const { body } = await send({ messages: START });
@@ -215,23 +269,86 @@ describe('도구 대화 — 잘린 출력', () => {
     });
 });
 
-describe('도구 대화 — 저장', () => {
-    it('새 질문은 한 번만 저장하고, 그 질문을 잇는 도구 차례에서는 저장하지 않는다', async () => {
+describe('도구 대화 — 저장과 감사 기록', () => {
+    it('한 질문은 도구 차례가 몇 번이든 한 번만 남는다', async () => {
         for (const n of [0, 1, 2, 3]) await send({ messages: [...START, ...steps(n)], stream: true });
-        expect(mockSaveUser).toHaveBeenCalledTimes(1);
-        expect(mockSaveUser.mock.calls[0][2]).toBe('게임을 만들어');
+        expect(questions()).toEqual(['게임을 만들어']);
+        expect(userAudits()).toHaveLength(1);
         // 답은 차례마다 저장한다
-        expect(mockSaveAssistant).toHaveBeenCalledTimes(4);
+        expect(mockRows.filter((r) => r.role === 'assistant')).toHaveLength(4);
 
         await send({ messages: [...START, ...steps(1), { role: 'assistant', content: '됐습니다' }, { role: 'user', content: '다음 질문' }], stream: true });
-        expect(mockSaveUser).toHaveBeenCalledTimes(2);
-        expect(mockSaveUser.mock.calls[1][2]).toBe('다음 질문');
+        expect(questions()).toEqual(['게임을 만들어', '다음 질문']);
+        expect(userAudits()).toHaveLength(2);
+    });
+
+    it.each([
+        ['답 한 줄을 붙인 요청', [{ role: 'user', content: '처음 보는 질문' }, { role: 'assistant', content: '네' }]],
+        ['도구 차례를 붙인 요청', [{ role: 'user', content: '처음 보는 질문' }, ...steps(2)]],
+    ])('저장한 적 없는 질문은 이어 가는 모양이어도 남긴다 — %s', async (_name, messages) => {
+        await send({ messages, stream: true });
+        expect(questions()).toEqual(['처음 보는 질문']);
+        expect(userAudits()).toHaveLength(1);
+        await send({ messages: [...messages, ...steps(1)], stream: true });
+        expect(questions()).toHaveLength(1);
+    });
+
+    it('글이 같아도 그림이 다르면 다른 질문이고, 그림도 저장한다', async () => {
+        const ask = (data: string) => ({ role: 'user', content: [{ type: 'text', text: '이 그림은?' }, { type: 'image_url', image_url: { url: `data:image/png;base64,${data}` } }] });
+        await send({ messages: [ask(PNG)], stream: true });
+        await send({ messages: [ask(PNG), ...steps(1)], stream: true });
+        expect(mockImages).toHaveBeenCalledTimes(1);
+        await send({ messages: [ask(`${PNG.slice(0, -4)}AAAA`), ...steps(1)], stream: true });
+        expect(questions()).toEqual(['이 그림은?', '이 그림은?']);
+        expect(mockImages).toHaveBeenCalledTimes(2);
+    });
+
+    it('앞의 질문이 다르면 같은 글도 다른 질문이고, 같은 질문을 새로 하면 다시 남긴다', async () => {
+        const again = { role: 'user', content: '계속해' };
+        await send({ messages: [again], stream: true });
+        await send({ messages: [START[1], { role: 'assistant', content: '네' }, again, ...steps(1)], stream: true });
+        expect(questions()).toHaveLength(2);
+        await send({ messages: [again], stream: true });
+        expect(questions()).toHaveLength(3);
+        await send({ messages: [again, ...steps(1)], stream: true });
+        expect(questions()).toHaveLength(3);
+    });
+
+    it('저장했는지 확인하지 못하면 저장을 시도하고, 행은 둘이 되지 않는다', async () => {
+        await send({ messages: START, stream: true });
+        mockStoredCheck.mockRejectedValueOnce(new Error('db'));
+        await send({ messages: [...START, ...steps(1)], stream: true });
+        expect(questions()).toHaveLength(1);
+        expect(userAudits()).toHaveLength(2);
     });
 
     it('질문 뒤에 시스템 글만 붙은 요청은 새 질문이다', async () => {
         await send({ messages: [...START, { role: 'system', content: '덧붙인 지시' }], stream: true });
-        expect(mockSaveUser).toHaveBeenCalledTimes(1);
+        expect(questions()).toHaveLength(1);
         expect(upstream().messages[0].content).toContain('덧붙인 지시');
+    });
+});
+
+describe('도구 대화 — 세션과 그림의 검사', () => {
+    it('남의 세션이면 모델을 부르지 않는다', async () => {
+        mockOwner = '12';
+        await send({ messages: [...START, ...steps(1)] });
+        expect(fixture.requests).toHaveLength(0);
+        expect(mockRows).toEqual([]);
+    });
+
+    it.each([['마지막 질문 앞', 1], ['마지막 질문 뒤', 7]])('내부 주소의 그림은 거절한다 — %s', async (_name, at) => {
+        const messages = [...START, ...steps(1)];
+        messages.splice(at, 0, { role: at === 1 ? 'user' : 'assistant', content: [{ type: 'image_url', image_url: { url: 'http://127.0.0.1:9/a.png' } }] });
+        const res = await send({ messages });
+        expect(res.status).toBe(400);
+        expect(fixture.requests).toHaveLength(0);
+    });
+
+    it('다른 세션에 저장된 그림은 읽지 않고 뺀다', async () => {
+        const url = '/api/chat/sessions/other-session/messages/1/images/0';
+        await send({ messages: [{ role: 'user', content: [{ type: 'text', text: '앞 그림' }, { type: 'image_url', image_url: { url } }] }, ...steps(1), START[5]], stream: true });
+        expect(upstream().messages[1]).toEqual({ role: 'user', content: '앞 그림' });
     });
 });
 

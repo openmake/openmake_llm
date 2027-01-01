@@ -182,6 +182,14 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
         return;
     }
 
+    if (isRawRequest(req, body) || OpenAICompatService.isToolConversation(body)) {
+        const invalid = OpenAICompatService.generationOptionsError(body);
+        if (invalid) {
+            openaiError(res, 400, invalid);
+            return;
+        }
+    }
+
     // OpenMake 확장 files[] 형식 검증 — 항목은 { name: string, data: string(base64) }, 개수는 채팅 첨부 상한과 동일
     if (body.files !== undefined) {
         if (!Array.isArray(body.files)
@@ -418,8 +426,9 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
             }
         }
         // 사용량은 추정치지만, 실제로 채팅에 넘긴 첨부 추출 내용까지 포함해야 한다.
-        const promptTokens = OpenAICompatService.estimateTokens([...promptTextParts, fileContext].join(' '));
-        const completionTokens = OpenAICompatService.estimateTokens(result.response);
+        // 도구 대화는 모델이 알려 준 수를 쓴다 — 본문만 세면 도구 정의와 호출 인자가 빠진다.
+        const promptTokens = result.usage?.prompt_tokens ?? OpenAICompatService.estimateTokens([...promptTextParts, fileContext].join(' '));
+        const completionTokens = result.usage?.completion_tokens ?? OpenAICompatService.estimateTokens(result.response);
 
         const artifactsOut = await buildArtifactsOut(result, body, userContext);
 
