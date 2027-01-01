@@ -178,6 +178,8 @@ export interface ChatStreamResult {
     finishReason: 'stop' | 'length' | 'tool_calls' | 'aborted' | 'error';
     /** 상류가 마지막으로 준 finish_reason 원문(있을 때만) — finishReason 은 어댑터가 계산한 값이라 length·거절도 stop 으로 보일 수 있다(외부 하네스 P1) */
     upstreamFinishReason?: string;
+    /** 상류가 끝났다고 하지 않은 채 스트림이 끝났다 — 온 것까지만 믿을 수 있다 */
+    endedEarly?: boolean;
     /** 어댑터가 버린 도구 조각(파싱 실패한 텍스트 도구 호출·깨진 인자)이 있었다 — 빈 응답 전환 대상에서 뺀다 */
     droppedToolFragment?: boolean;
     /** 도중에 끊긴 답의 도구 호출 조각 원문 — 부르는 쪽이 그 호출을 버리며 쓴 토큰을 어림할 때만 쓴다 */

@@ -62,7 +62,7 @@ jest.mock('../../providers/provider-router', () => ({
 
 import openaiCompatRouter, { setClusterManager } from '../../routes/openai-compat.routes';
 
-/** 도구 결과로 끝나는 대화 — 기본 모드라면 마지막 user 까지만 남고 id 가 사라진다 */
+/** 도구 결과로 끝나는 대화 — 기본 모드의 같은 보장은 openai-compat-tool-conversation.routes.test 가 고정한다 */
 const TOOL_LOOP_MESSAGES = [
     { role: 'system', content: '클라이언트의 시스템 프롬프트' },
     { role: 'user', content: 'a.txt 와 b.txt 를 읽어' },
@@ -315,10 +315,32 @@ describe('raw 모드 계약 — tool_choice·문서', () => {
         expect(fixture.requests[0].tools).toMatchObject([{ function: { name: 'now', parameters: { type: 'object', properties: {} } } }]);
     });
 
-    it('기본 모드의 도구 변환은 그대로다 — 최상위 type·description·enum 만', async () => {
+    it('도구가 없는 원본 호출은 대화와 설정을 그대로 보내고, 도구에 관한 것을 더하지 않는다', async () => {
+        const messages = [{ role: 'system', content: 's' }, { role: 'user', content: '질문' }, { role: 'assistant', content: '답' }, { role: 'user', content: '다시' }];
+        const res = await send({ model: LOCAL_MODEL, messages, max_tokens: 50, temperature: 0.5, top_p: 0.9, stop: 'END' });
+        expect(res.status).toBe(200);
+        expect(fixture.requests[0]).toMatchObject({ messages, max_tokens: 50, temperature: 0.5, top_p: 0.9, stop: 'END' });
+        expect(Object.keys(fixture.requests[0])).not.toEqual(expect.arrayContaining(['tools']));
+        for (const none of [{}, { max_tokens: null, temperature: null, top_p: null, stop: null }]) {
+            expect((await send({ model: LOCAL_MODEL, messages, ...none })).status).toBe(200);
+        }
+        expect((await send({ model: LOCAL_MODEL, messages, max_tokens: '50' })).status).toBe(400);
+    });
+
+    it.each<[string, unknown, string]>([
+        ['JSON 글', '{"path":"a"}', '{"path":"a"}'], ['객체', { path: 'a' }, '{"path":"a"}'], ['깨진 글', '{"path":', '{}'], ['없음', undefined, '{}'],
+    ])('지난 호출의 인자 — %s', async (_name, args, sent) => {
+        const calls = [{ id: 'c1', type: 'function', function: { name: 'read', arguments: args } }];
+        const messages = [{ role: 'user', content: '봐' }, { role: 'assistant', content: '', tool_calls: calls }, { role: 'tool', tool_call_id: 'c1', content: 'r' }];
+        expect((await send({ model: LOCAL_MODEL, messages })).status).toBe(200);
+        const past = (fixture.requests[0].messages as Array<{ tool_calls?: Array<{ id: string; function: { arguments: string } }> }>)[1].tool_calls![0];
+        expect([past.id, past.function.arguments]).toEqual(['c1', sent]);
+    });
+
+    it('기본 모드도 도구의 인자 정의를 같은 것으로 넘긴다', async () => {
         processChat.mockResolvedValue({ response: 'ok', sessionId: 's' });
         await request(app()).post('/api/v1/chat/completions').send({ model: LOCAL_MODEL, messages: [{ role: 'user', content: 'x' }], tools: TOOLS });
-        expect(processChat.mock.calls[0][0].tools[0].function.parameters.properties.edits).toEqual({ type: 'array' });
+        expect(processChat.mock.calls[0][0].tools[0].function.parameters).toEqual(READ_FUNCTION.parameters);
     });
 
     it('swagger 에 헤더·보장이 있고, 문서의 스트리밍 예시는 실제 조각과 같은 키를 쓴다', async () => {

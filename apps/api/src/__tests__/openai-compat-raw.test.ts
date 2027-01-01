@@ -155,7 +155,7 @@ describe('handleRawCompletion', () => {
     });
 
     test('로컬 모델: LLMClient.chat 직접 호출, 도구 호출은 OpenAI 형식', async () => {
-        localChat.mockResolvedValue({ role: 'assistant', content: '', tool_calls: [{ id: 'c1', function: { name: 'get_weather', arguments: { city: '서울' } } }], metrics: { prompt_tokens: 5, completion_tokens: 9 } });
+        localChat.mockResolvedValue({ role: 'assistant', content: '', tool_calls: [{ id: 'c1', function: { name: 'get_weather', arguments: { city: '서울' } } }], metrics: { finish_reason: 'tool_calls', prompt_tokens: 5, completion_tokens: 9 } });
         const r = await request(appWith('11')).post('/v1/chat/completions')
             .send({ model: 'retired-chat-model', messages: [{ role: 'user', content: '날씨' }], tools: [{ type: 'function', function: { name: 'get_weather', description: 'd', parameters: {} } }] });
         expect(r.status).toBe(200);

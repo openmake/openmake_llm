@@ -226,6 +226,15 @@ describe('ResponsesStreamCollector', () => {
         expect(collector.finalize(callbacks, false).finishReason).toBe('length');
     });
 
+    it('끝 이벤트 없이 스트림이 끝나면 endedEarly 로 알린다', () => {
+        const { callbacks } = makeCallbacks();
+        const collector = new ResponsesStreamCollector();
+        collector.handleEvent({ type: 'response.output_item.added', item: { type: 'function_call', id: 'i1', call_id: 'c1', name: 'f' } }, callbacks);
+        expect(collector.finalize(callbacks, false).endedEarly).toBe(true);
+        collector.handleEvent({ type: 'response.completed', response: { status: 'completed' } }, callbacks);
+        expect(collector.finalize(callbacks, false).endedEarly).toBeUndefined();
+    });
+
     it.each([['인자 JSON 이 중간에서 잘림', '{"q":"seo'], ['인자가 오기 전에 잘림', '']])('출력 상한에서 %s → 그 호출만 argumentsInvalid', (_label, partial) => {
         const { callbacks } = makeCallbacks();
         const collector = new ResponsesStreamCollector();
