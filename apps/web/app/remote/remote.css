@@ -89,7 +89,8 @@
 .omk-remote .answer code { padding: 1px 5px; border-radius: 5px; background: var(--panel3); font-family: var(--mono); font-size: 12.5px; }
 .omk-remote blockquote { padding-left: 11px; border-left: 3px solid var(--line2); color: var(--tx2); white-space: pre-wrap; }
 .omk-remote hr { border: 0; border-top: 1px solid var(--line); }
-.omk-remote .table { overflow-x: auto; }
+/* 이름을 table 로 두면 Tailwind 의 display: table 을 받아 안에서 밀리지 않는다 */
+.omk-remote .wide { overflow-x: auto; }
 .omk-remote table { border-collapse: collapse; font-size: 13.5px; }
 .omk-remote th, .omk-remote td { padding: 5px 9px; border: 1px solid var(--line); text-align: left; }
 .omk-remote .center { text-align: center; }

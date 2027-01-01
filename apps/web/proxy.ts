@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { buildCspPolicy, createCspNonce, cspWsSources, CSP_HEADER, reportingEndpointsHeader } from "@/lib/csp-policy";
 import { ARTIFACT_FRAME_SHELL } from "@/lib/artifact-frame-shell";
-import { buildRemoteCsp, isRemotePath, REMOTE_ROUTE } from "@/lib/remote-route";
+import { buildRemoteCsp, isRemotePath, REMOTE_ROUTE, remoteMark } from "@/lib/remote-route";
 import {
   ARTIFACT_FRAME_PERMISSIONS_POLICY,
   artifactFrameAppOrigins,
@@ -28,7 +28,6 @@ import {
 export function proxy(request: NextRequest) {
   if (request.nextUrl.pathname === ARTIFACT_FRAME_SHELL.PATH) return artifactShellResponse(request);
   if (isRemotePath(request.nextUrl.pathname)) return remoteResponse(request);
-  if (!isAppRequest(request)) return unmarkedResponse(request);
 
   const nonce = createCspNonce();
   const policy = buildCspPolicy({
@@ -67,20 +66,6 @@ function artifactShellResponse(request: NextRequest) {
   return response;
 }
 
-/** 앱 정책을 받는 요청인가 — 아래 matcher 의 첫 항목 그대로 */
-function isAppRequest({ nextUrl, headers }: NextRequest): boolean {
-  const [{ source, missing }] = config.matcher;
-  const isThere = ({ key, value }: { key: string; value?: string }) => (value ? headers.get(key) === value : Boolean(headers.get(key)));
-  return new RegExp(`^${source}$`).test(nextUrl.pathname) && !missing?.some(isThere);
-}
-
-/** 표를 실어 와서 여기 온 것뿐인 요청 — 표만 지우고 응답에는 아무것도 더하지 않는다 */
-function unmarkedResponse(request: NextRequest) {
-  const headers = new Headers(request.headers);
-  headers.delete(REMOTE_ROUTE.HEADER);
-  return NextResponse.next({ request: { headers } });
-}
-
 /** 폰 화면 — 강제 CSP. Next 가 요청의 이 정책에서 nonce 를 읽어 자기 스크립트에 붙인다. 위반 보고는 보내지 않는다 */
 function remoteResponse(request: NextRequest) {
   const nonce = createCspNonce();
@@ -93,7 +78,7 @@ function remoteResponse(request: NextRequest) {
   headers.delete(CSP_HEADER.REPORT_ONLY);
   headers.set(CSP_HEADER.NONCE, nonce);
   headers.set(CSP_HEADER.ENFORCE, policy);
-  headers.set(REMOTE_ROUTE.HEADER, REMOTE_ROUTE.MARK);
+  headers.set(REMOTE_ROUTE.HEADER, remoteMark());
   const response = NextResponse.next({ request: { headers } });
   response.headers.set(CSP_HEADER.ENFORCE, policy);
   return response;
@@ -123,7 +108,5 @@ export const config = {
     { source: "/artifact-frame.html" },
     // 폰 화면 — 미리 받기(prefetch)로 온 것도 잡는다. 첫째 항목은 그것을 빼서, 그대로 두면 앱의 틀이 실린 채 나간다.
     { source: "/remote/:path*" },
-    // 폰 화면의 표(lib/remote-route HEADER)를 실어 온 요청은 어느 경로든 잡는다. 표는 여기서만 적으므로 온 것은 지운다.
-    { source: "/:path*", has: [{ type: "header", key: "x-omk-remote" }] },
   ],
 };

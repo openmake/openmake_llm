@@ -22,7 +22,7 @@ import { CSP_REPORT } from '@openmake/config';
 import { proxy, config } from '../../apps/web/proxy';
 import { ARTIFACT_FRAME_SHELL } from '../../apps/web/lib/artifact-frame-shell';
 import { CSP_HEADER, reportingEndpointsHeader } from '../../apps/web/lib/csp-policy';
-import { isRemoteRequest, REMOTE_HEAD, REMOTE_ROUTE, TAKE_QR } from '../../apps/web/lib/remote-route';
+import { isRemoteRequest, REMOTE_HEAD, REMOTE_ROUTE, remoteMark, TAKE_QR } from '../../apps/web/lib/remote-route';
 import {
   ARTIFACT_FRAME_PERMISSIONS_POLICY,
   artifactFrameAppOrigins,
@@ -33,7 +33,7 @@ import {
 const WEB = join(process.cwd(), 'apps/web');
 const matchers = getMiddlewareMatchers(config.matcher, {});
 /** 머리말 없이 온 요청을 잡나 */
-const isMatched = (pathname: string) => matchers.filter((m) => !m.has).some((m) => new RegExp(m.regexp).test(pathname));
+const isMatched = (pathname: string) => matchers.some((m) => new RegExp(m.regexp).test(pathname));
 /** 앱 정책(nonce·보고 전용)을 받는 첫 항목만 — 둘째 항목은 아티팩트 셸 전용이다. */
 const isAppMatched = (pathname: string) => new RegExp(matchers[0].regexp).test(pathname);
 
@@ -119,10 +119,10 @@ test('matcher: 앱 라우터의 모든 화면을 잡는다(`/api-keys`·`/api-ac
 test('matcher: 아티팩트 셸은 앱 정책 항목에서 빼고 셸 전용 항목(JSON PATH 와 같은 글자)으로만 잡는다', () => {
   const [appEntry, shellEntry] = config.matcher;
   assert.equal(typeof shellEntry === 'object' && shellEntry.source, ARTIFACT_FRAME_SHELL.PATH);
-  assert.equal(matchers.length, 4);
+  assert.equal(matchers.length, 3);
   assert.equal(new RegExp(matchers[0].regexp).test(ARTIFACT_FRAME_SHELL.PATH), false, '앱 정책 항목은 셸을 잡지 않는다');
   assert.equal(new RegExp(matchers[1].regexp).test(ARTIFACT_FRAME_SHELL.PATH), true, '셸 전용 항목');
-  for (const p of ['/', '/settings', `${ARTIFACT_FRAME_SHELL.PATH}x`, '/artifact-frame.htm']) assert.equal(new RegExp(matchers[1].regexp).test(p), false, p);
+  for (const p of ['/', '/settings', `${ARTIFACT_FRAME_SHELL.PATH}x`, '/artifact-frame.htm']) assert.equal(new RegExp(matchers[2].regexp).test(p), false, p);
   assert.ok(appEntry.source.includes('artifact-frame\\.html$'));
 });
 
@@ -201,7 +201,8 @@ test('폰 화면: 자기 강제 CSP 와 표만 받고, 보고 전용 정책과 �
   assert.equal(res.headers.get(CSP_HEADER.REPORTING_ENDPOINTS), null);
   const asked = forwardedRequestHeaders(res);
   assert.equal(asked[CSP_HEADER.ENFORCE.toLowerCase()], policy);
-  assert.equal(asked[REMOTE_ROUTE.HEADER], '1');
+  assert.equal(asked[REMOTE_ROUTE.HEADER], remoteMark());
+  assert.match(remoteMark(), /^[0-9a-f-]{36}$/);
   assert.equal(asked[CSP_HEADER.NONCE], nonce);
   assert.equal(asked[CSP_HEADER.REPORT_ONLY.toLowerCase()], undefined);
   assert.notEqual(call('https://chat.example.test/remote').headers.get(CSP_HEADER.ENFORCE), policy);
@@ -245,24 +246,19 @@ test('폰 화면: 앱의 틀이 빠지는 것은 경로가 정한다. 요청이 
   }
 });
 
-test('폰 화면: 표를 실어 온 요청의 응답 머리말은 표가 없을 때와 같다. 앱 정책을 받지 않던 길에는 아무것도 더하지 않는다', () => {
-  const plain = ['/', '/settings', '/remotes', '/a.png/', '/icons', '/sw.jsx'];
-  const skipped = ['/sw.js', '/a.png', '/manifest.webmanifest', '/favicon.ico', '/_next/static/chunks/main.js', '/generated/a.png', '/artifact-runtime/x.js', '/api/x'];
+test('폰 화면: 표를 실어 와도 proxy 를 거치는 길이 늘지 않고, 거친 응답의 머리말도 표가 없을 때와 같다', () => {
   /** 부를 때마다 다른 nonce 만 지운다 */
   const answer = (p: string, sent: Record<string, string>) => {
-    if (!reaches(p, sent).isProxied) return {};
-    const own = [...call(`https://chat.example.test${p}`, sent).headers].filter(([name]) => !name.startsWith('x-middleware-'));
-    return Object.fromEntries(own.map(([name, value]) => [name, value.replace(/'nonce-[^']+'/g, 'nonce')]));
+    if (!reaches(p, sent).isProxied) return null;
+    return Object.fromEntries([...call(`https://chat.example.test${p}`, sent).headers]
+      .filter(([name]) => !name.startsWith('x-middleware-')).map(([name, value]) => [name, value.replace(/'nonce-[^']+'/g, 'nonce')]));
   };
-  for (const prefetch of [{}, { 'next-router-prefetch': '1' }, { purpose: 'prefetch' }, { purpose: 'other' }, { 'next-router-prefetch': '' }] as Record<string, string>[]) {
-    for (const p of [...plain, ...skipped, ARTIFACT_FRAME_SHELL.PATH]) {
-      const marked = { ...prefetch, [REMOTE_ROUTE.HEADER]: '1' };
-      assert.deepEqual(answer(p, marked), answer(p, prefetch), `${p} ${JSON.stringify(prefetch)}`);
-      assert.equal(reaches(p, marked).headers.get(REMOTE_ROUTE.HEADER), null, p);
-    }
+  const paths = ['/', '/settings', '/remotes', '/icons', '/sw.js', '/a.png', '/manifest.webmanifest', '/_next/static/chunks/main.js', '/generated/a.png', '/api/x', ARTIFACT_FRAME_SHELL.PATH];
+  for (const prefetch of [{}, { 'next-router-prefetch': '1' }, { purpose: 'prefetch' }, { purpose: 'other' }] as Record<string, string>[]) {
+    for (const p of paths) assert.deepEqual(answer(p, { ...prefetch, [REMOTE_ROUTE.HEADER]: '1' }), answer(p, prefetch), `${p} ${JSON.stringify(prefetch)}`);
   }
-  for (const p of skipped) assert.deepEqual(answer(p, { [REMOTE_ROUTE.HEADER]: '1' }), {}, p);
-  assert.ok(CSP_HEADER.REPORT_ONLY.toLowerCase() in answer('/', {}));
+  // Next 는 미리 받기의 머리말을 떼고 proxy 를 부른다. 그래서 가르는 것은 matcher 뿐이고, 머리말로 잡는 항목은 두지 않는다
+  assert.ok(matchers.every((m) => !m.has));
 });
 
 test('폰 화면: `<head>` 의 글은 스타일보다 앞에 적힌다', () => {

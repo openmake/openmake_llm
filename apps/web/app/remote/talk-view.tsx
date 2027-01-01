@@ -196,7 +196,7 @@ function PartView({ part: p }: { part: Part }) {
     case "code": return <pre>{p.text}</pre>;
     case "rule": return <hr />;
     case "table": return (
-      <div className="table">
+      <div className="wide">
         <table>
           <thead><tr>{p.head.map((c, i) => <th key={i} className={p.align[i]}><Runs runs={c} /></th>)}</tr></thead>
           <tbody>
