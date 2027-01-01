@@ -445,6 +445,7 @@ test('짝짓기: 읽지 못하는 QR, 잠금 없는 폰, 늦음, 다른 PC, 적�
 
     await b.link.open(qr);
     await pairing(b, 'digits');
+    await until(() => b.desk.digits !== '', 'PC 가 맺음'); // 늦게 끝나 뒤의 시도와 섞이지 않게
     b.pass(TIMES.PAIR);
     assert.deepEqual(b.link.get(), { at: 'failed', why: 'late' });
     assert.equal(b.desk.closes.length, 1);
@@ -790,6 +791,7 @@ test('끊김: 간격을 늘려 다시 붙고, PC 의 첫 말을 들어야 이어
     }
     b.desk.seats.set(hex(ROOM), undefined);
     b.desk.first = null;
+    b.desk.digits = '';
     b.link.wake();
     await until(() => b.desk.digits !== '', '맺음');
     await quiet();

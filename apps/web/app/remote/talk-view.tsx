@@ -50,7 +50,7 @@ export function NowCard({ state, onStop }: { state: Extract<State, { at: "open" 
       )}
       {talk?.canStop && (
         <div className="next">
-          <button type="button" className="btn danger disabled:opacity-45" disabled={state.isStopping} onClick={onStop}>{t("stop")}</button>
+          <button type="button" className="btn danger disabled:bg-(--panel3)! disabled:text-(--tx3)!" disabled={state.isStopping} onClick={onStop}>{t("stop")}</button>
         </div>
       )}
     </section>

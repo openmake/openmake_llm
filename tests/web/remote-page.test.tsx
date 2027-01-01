@@ -145,7 +145,7 @@ test('화면: 물음을 모두 그린 뒤에 그렸다고 하고, 단추는 그 
     await v.until(() => desk.of('approve').length === 1, '보냄');
     await desk.approved(desk.of('approve')[0], ask);
     assert.ok(v.text().includes(ko.remote.sent));
-    assert.ok(!v.text().includes('허락했습니다'));
+    assert.ok(!v.text().includes('허용했습니다') && !v.text().includes(ko.remote.note.allowedCommand));
     await desk.result(ask, true);
     await v.until(() => v.text().includes(ko.remote.note.allowedCommand), '허락됨');
     assert.equal(doc.querySelectorAll('.ask .btn').length, 0);
@@ -240,6 +240,7 @@ test('화면: 짝짓는 동안 이 화면을 서버가 내준다는 것을 알�
     const pairing = await show(t, { isPaired: false, hash: (d) => { d.first = null; return d.qr(ROOM, fill(32, 3)); } });
     await pairing.v.until(() => /\d{6}/.test(pairing.v.text()), '여섯 자리');
     assert.ok(pairing.v.text().includes(ko.remote.trust));
+    await pairing.v.until(() => pairing.desk.digits !== '', 'PC 가 맺음'); // 폰의 숫자가 PC 보다 먼저 보인다
     await pairing.desk.enroll();
     await pairing.v.until(() => pairing.v.text().includes(ko.remote.enrollT), '등록');
     assert.ok(pairing.v.text().includes(ko.remote.trust));

@@ -55,8 +55,8 @@ export function AskCard({ card, more, link }: { card: Card; more: number; link: 
       )}
       {step !== "refused" && step !== "unsure" && (
         <div className="btns">
-          <button type="button" className="btn danger disabled:opacity-45" disabled={step !== "open"} onClick={() => void link.deny()}>{t("reject")}</button>
-          <button type="button" className="btn pri disabled:opacity-45" disabled={step !== "open"} onClick={() => void link.approve()}>{t("allow")}</button>
+          <button type="button" className="btn danger disabled:bg-(--panel3)! disabled:text-(--tx3)!" disabled={step !== "open"} onClick={() => void link.deny()}>{t("reject")}</button>
+          <button type="button" className="btn pri disabled:bg-(--panel3)! disabled:text-(--tx3)!" disabled={step !== "open"} onClick={() => void link.approve()}>{t("allow")}</button>
         </div>
       )}
       <p className="hint" role="status">{hint}</p>
