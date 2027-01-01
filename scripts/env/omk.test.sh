@@ -75,8 +75,8 @@ SX="$TMP/sx"; mkdir -p "$SX"; searxng_write_settings "$SX/settings.yml"
 ok "settings: json 포맷 허용"   'grep -qE "^    - json$" "$SX/settings.yml"'
 ok "settings: limiter 끔"       'grep -qE "^  limiter: false$" "$SX/settings.yml"'
 ok "settings: secret 64 hex"    'grep -qE "secret_key: \"[0-9a-f]{64}\"" "$SX/settings.yml"'
-ok "settings: yahoo 켬"         'grep -A1 -E "^  - name: yahoo$" "$SX/settings.yml" | grep -qE "^    disabled: false$"'
-ok "settings: brave 끔"         'grep -A1 -E "^  - name: brave$" "$SX/settings.yml" | grep -qE "^    disabled: true$"'
+ok "settings: yahoo 켬"         'grep -qE "^    disabled: false$" <<<"$(grep -A1 -E "^  - name: yahoo$" "$SX/settings.yml")"'
+ok "settings: brave 끔"         'grep -qE "^    disabled: true$" <<<"$(grep -A1 -E "^  - name: brave$" "$SX/settings.yml")"'
 printf 'A=1\nB=2\nA2=3\n' > "$SX/.env"; dotenv_unset "$SX/.env" A
 eq "unset: 그 키만 지운다"       "$(tr '\n' ' ' < "$SX/.env")" "B=2 A2=3 "
 dotenv_unset "$SX/.env" NOPE; eq "unset: 없는 키는 무해" "$(tr '\n' ' ' < "$SX/.env")" "B=2 A2=3 "
@@ -444,7 +444,7 @@ ok "setup questions: 외부 provider 목록을 읽는다" '[[ -n "$QP" ]]'
 for p in $QP; do
     [[ "$p" == custom ]] && continue
     ok "setup questions: $p 는 게이트웨이 wildcard 가 있다" '[[ ",$(litellm_gateway_providers "$RC")," == *",$p,"* ]]'
-    ok "setup questions: $p 는 업스트림 주소가 있다" '( . "$QS"; provider_base_url "$p" ) | grep -q "^https://"'
+    ok "setup questions: $p 는 업스트림 주소가 있다" 'grep -q "^https://" <<<"$( . "$QS"; provider_base_url "$p" )"'
 done
 printf 'OMK_LITELLM_PORT=19999\n' > "$RT/.env"
 ( litellm_pm2_start() { return 0; }; curl() { printf 200; }; litellm_ensure "$RT" rt >/dev/null 2>&1; echo "$LITELLM_CHANGED" > "$RT/changed" ); rc=$?
@@ -832,8 +832,8 @@ eq "vllm 감지: config 의 다른 이름은 후보 아님"  "$(vm 'qwen3.8-flas
 eq "vllm 감지: 고정된 기억값 유지"             "$(vm 'qwen3.8-flash-next chat-new' dgx_resolve_model http://v k '' qwen3.8-flash-next 1)" "qwen3.8-flash-next pinned|0"
 eq "vllm 감지: auto 는 고정을 풀고 감지"        "$(vm 'qwen3.8-flash-next chat-new' dgx_resolve_model http://v k auto qwen3.8-flash-next 1)" "chat-new served|0"
 eq "vllm 감지: 고정값이 서빙 안 됨 → 중단"      "$(vm 'chat-new' dgx_resolve_model http://v k '' old-pin 1)" "|2"
-ok "vllm 감지: 미도달 경고에 HTTP 코드"         '( vm_fake code:401; dgx_resolve_model http://v k "" "" 2>&1 >/dev/null ) | grep -q "HTTP 401"'
-ok "vllm 감지: 경고·로그에 키가 없다"           '! ( vm_fake code:401; dgx_resolve_model http://v sekret-k "" "" 2>&1 ) | grep -q sekret-k'
+ok "vllm 감지: 미도달 경고에 HTTP 코드"         'grep -q "HTTP 401" <<<"$( vm_fake code:401; dgx_resolve_model http://v k "" "" 2>&1 >/dev/null )"'
+ok "vllm 감지: 경고·로그에 키가 없다"           '! grep -q sekret-k <<<"$( vm_fake code:401; dgx_resolve_model http://v sekret-k "" "" 2>&1 )"'
 # 설치: --dgx-host 실행의 사전 검사가 OMK_DGX_MODEL 을 감지값으로 확정하고 dgx_apply 가 두 파일에 쓴다.
 VD="$TMP/vd"; mkdir -p "$VD/scripts/vllm"; cp "$RC" "$VD/scripts/vllm/"; printf 'LLM_DEFAULT_MODEL=qwen3.8-flash-next\n' > "$VD/.env"
 ( vm_fake 'qwen3.8-flash-next chat-new'; OMK_DGX_MODEL=""; dgx_preflight "$VD" vd 1 "" "" http://v k >/dev/null 2>&1 && dgx_apply "$VD" vd 192.0.2.1 k >/dev/null 2>&1 ); rc=$?

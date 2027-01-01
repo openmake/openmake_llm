@@ -218,7 +218,7 @@ scan_pm2_registrations() {
     for d in "$(colima_gui_domain)" system; do
         while IFS= read -r label; do
             [[ -n "$label" && "$label" != "$PM2_BOOT_AGENT" ]] || continue
-            printf '%s\n' "$seen" | grep -qxF "$label" && continue
+            grep -qxF "$label" <<<"$seen" && continue
             printf 'conflict loaded job %s/%s\n' "$d" "$label"
         done < <(launchctl print "$d" 2>/dev/null | awk '/^[[:space:]]*services = \{/ { s = 1; next } s && /^[[:space:]]*\}/ { s = 0 } s { print $NF }' \
             | grep -iE '(^|\.)pm2(\.|$)')

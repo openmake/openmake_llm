@@ -142,7 +142,7 @@ ok "check: 등록할 것을 알림" 'grep -q "^fix: .*com.openmake.pm2" "$OUT"'
 eq "check: 파일 변경 없음" "$(snapshot)" "$BEFORE"
 eq "check: launchctl 변경 없음" "$(fake_lctl_log)" ""
 eq "check: pm2 호출 없음" "$(cat "$ST/pm2-calls")" ""
-ok "check: Docker 는 전용 소켓으로만 (DOCKER_CONTEXT 없이)" '! grep -v "DOCKER_HOST=unix://$COLIMA_HOME/openmake/docker.sock DOCKER_CONTEXT=unset" "$ST/docker-calls" | grep -q .'
+ok "check: Docker 는 전용 소켓으로만 (DOCKER_CONTEXT 없이)" '! grep -q . <<<"$(grep -v "DOCKER_HOST=unix://$COLIMA_HOME/openmake/docker.sock DOCKER_CONTEXT=unset" "$ST/docker-calls")"'
 
 # ── 다른 PM2 등록이 있으면 손대지 않는다 ──
 # (1) root 소유/시스템 데몬 — 알 수 없는 등록: 거부

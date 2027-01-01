@@ -61,8 +61,8 @@ echo "[2] PM2 프로세스"
 APPS="$LITELLM_APP openmake-llm$SUFFIX openmake-next$SUFFIX"
 pm2 describe "openmake-discord$SUFFIX" >/dev/null 2>&1 && APPS="$APPS openmake-discord$SUFFIX"
 for app in $APPS; do
-  if pm2 jlist 2>/dev/null | grep -q "\"name\":\"$app\",\"pm2_env\":{[^}]*\"status\":\"online\"" \
-     || pm2 describe "$app" 2>/dev/null | grep -q "online"; then
+  if grep -q "\"name\":\"$app\",\"pm2_env\":{[^}]*\"status\":\"online\"" <<<"$(pm2 jlist 2>/dev/null)" \
+     || grep -q "online" <<<"$(pm2 describe "$app" 2>/dev/null)"; then
     ok "$app online"
   else
     bad "$app 미가동"

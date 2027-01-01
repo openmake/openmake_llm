@@ -77,7 +77,7 @@ dgx_followup() {
 }
 
 setup_logrotate() {
-    if ! pm2 ls -m 2>/dev/null | grep -q "pm2-logrotate"; then
+    if ! grep -q "pm2-logrotate" <<<"$(pm2 ls -m 2>/dev/null)"; then
         pm2 install pm2-logrotate >/dev/null 2>&1 || { log_warn "pm2-logrotate 설치 실패 — 'pm2 install pm2-logrotate'"; return 0; }
     fi
     pm2 set pm2-logrotate:max_size 10M >/dev/null 2>&1 || true

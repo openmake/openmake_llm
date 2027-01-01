@@ -58,8 +58,8 @@ console.log(u.toString());
 ")"
 
     # 1) DB 생성 (있으면 그대로 둔다 — 재실행 안전)
-    if docker exec "$PG_CONTAINER" psql -U "$PG_USER" -d postgres -tAc \
-        "SELECT 1 FROM pg_database WHERE datname='$TEST_DB_NAME'" | grep -q 1; then
+    if grep -q 1 <<<"$(docker exec "$PG_CONTAINER" psql -U "$PG_USER" -d postgres -tAc \
+        "SELECT 1 FROM pg_database WHERE datname='$TEST_DB_NAME'")"; then
         echo "  DB 이미 존재 — 재사용"
     else
         docker exec "$PG_CONTAINER" psql -U "$PG_USER" -d postgres -q -c "CREATE DATABASE $TEST_DB_NAME"

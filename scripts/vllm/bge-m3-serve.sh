@@ -15,7 +15,7 @@ set -a; [ -f "$VLLM_HOME/vllm.env" ] && . "$VLLM_HOME/vllm.env"; set +a
 VLLM_BIND_HOST="${VLLM_BIND_HOST:-127.0.0.1}"
 if [ "$VLLM_BIND_HOST" != "127.0.0.1" ] && [ "$VLLM_BIND_HOST" != "0.0.0.0" ]; then
   for i in $(seq 1 60); do
-    ip -4 addr show 2>/dev/null | grep -q "inet ${VLLM_BIND_HOST}/" && break
+    grep -q "inet ${VLLM_BIND_HOST}/" <<<"$(ip -4 addr show 2>/dev/null)" && break
     echo "[bind-wait] waiting for ${VLLM_BIND_HOST} ($i/60)"; sleep 2
   done
 fi

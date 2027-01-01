@@ -98,7 +98,7 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
 fi
 
 command -v docker >/dev/null 2>&1 || { log_err "docker 미설치"; exit 1; }
-if ! docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$PG_CONTAINER"; then
+if ! grep -qx "$PG_CONTAINER" <<<"$(docker ps --format '{{.Names}}' 2>/dev/null)"; then
     log_err "PostgreSQL 컨테이너($PG_CONTAINER)가 떠 있지 않습니다"
     exit 2
 fi
