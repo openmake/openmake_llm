@@ -145,7 +145,7 @@ test('화면: 물음을 모두 그린 뒤에 그렸다고 하고, 단추는 그 
     await v.until(() => desk.of('approve').length === 1, '보냄');
     await desk.approved(desk.of('approve')[0], ask);
     assert.ok(v.text().includes(ko.remote.sent));
-    assert.ok(!v.text().includes('허락했습니다'));
+    assert.ok(!v.text().includes('허용했습니다') && !v.text().includes(ko.remote.note.allowedCommand));
     await desk.result(ask, true);
     await v.until(() => v.text().includes(ko.remote.note.allowedCommand), '허락됨');
     assert.equal(doc.querySelectorAll('.ask .btn').length, 0);
