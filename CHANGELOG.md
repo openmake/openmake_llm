@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.239.0](https://github.com/openmake/openmake_llm/compare/v1.238.2...v1.239.0) (2027-01-01)
+
+
+### ✨ 기능
+
+* **api:** 원격 중계의 붙기를 좁히고 기다리는 연결에 한도를 둔다 ([56e9ce0](https://github.com/openmake/openmake_llm/commit/56e9ce069ccae8a6cb3878c32c0680674d4c0225))
+* **api:** 원격 중계의 키 확인에 상한을 두고 기록할 것을 정한다 ([a5c26e7](https://github.com/openmake/openmake_llm/commit/a5c26e7b575bc94a91d67445a5be25bb2c5e4c12))
+* **remote:** PC 와 폰 사이의 잠긴 묶음을 나르는 중계를 둔다 ([8f2b27b](https://github.com/openmake/openmake_llm/commit/8f2b27bc9534ad3220952be5571c3da15f1d345c))
+
 ## [1.238.2](https://github.com/openmake/openmake_llm/compare/v1.238.1...v1.238.2) (2026-12-31)
 
 
