@@ -7,9 +7,8 @@ import { CSP_DIRECTIVE, CSP_SOURCE } from "./csp-policy";
  */
 export const REMOTE_ROUTE = {
   PATH: "/remote",
-  /** proxy 만 붙이는 요청 헤더. 이것을 실어 온 요청은 모두 proxy 를 거치고, proxy 가 지운다(다른 것은 바꾸지 않는다) */
+  /** proxy 가 붙이는 요청 헤더. 값은 `remoteMark()` */
   HEADER: "x-omk-remote",
-  MARK: "1",
   /** 주소에서 떼어 낸 QR 의 글을 화면이 집어 갈 때까지 두는 `window` 의 칸 */
   TAKEN: "__omkRemoteQr",
 } as const;
@@ -30,8 +29,17 @@ export const REMOTE_HEAD = `<script>${TAKE_QR}</script>`;
 export const isRemotePath = (pathname: string): boolean =>
   pathname === REMOTE_ROUTE.PATH || pathname.startsWith(`${REMOTE_ROUTE.PATH}/`);
 
-/** 레이아웃이 앱의 틀을 뺄 요청인가. 값까지 본다 — Next 의 matcher 는 값이 빈 머리말을 없는 것으로 친다 */
-export const isRemoteRequest = (headers: Pick<Headers, "get">): boolean => headers.get(REMOTE_ROUTE.HEADER) === REMOTE_ROUTE.MARK;
+const MARK = Symbol.for("openmake.remote-mark");
+const shared = globalThis as { [MARK]?: string };
+
+/**
+ * 표의 값 — 서버가 뜬 뒤 처음 쓸 때 정하는 무작위 글. 밖에서 온 머리말은 이것과 맞을 수 없다.
+ * proxy 와 레이아웃은 다른 묶음이지만 같은 프로세스에서 돌아서 `globalThis` 를 함께 본다.
+ */
+export const remoteMark = (): string => (shared[MARK] ??= crypto.randomUUID());
+
+/** 레이아웃이 앱의 틀을 뺄 요청인가. proxy 를 거치지 않은 요청은 온 머리말을 그대로 싣고 오므로 값까지 본다 */
+export const isRemoteRequest = (headers: Pick<Headers, "get">): boolean => headers.get(REMOTE_ROUTE.HEADER) === remoteMark();
 
 const HOST = /^[a-z0-9.-]+(:\d+)?$/i;
 
