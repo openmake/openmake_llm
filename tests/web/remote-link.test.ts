@@ -647,6 +647,87 @@ test('물음: PC 에서만 답한다고 들은 번호로 온 물음은 답하지
     assert.ok(isHeld());
 });
 
+for (const how of ['쥐고 있던 물음이 답할 것이 되어도', '읽지 못하던 물음이 읽히는 것으로 다시 와도'] as const) {
+    test(`물음: ${how} 보이던 물음이 자리를 지켜, 하던 확인과 보낸 답이 끝까지 간다`, async (t) => {
+        const b = await linked(t);
+        const isHeld = how.startsWith('쥐고');
+        const list = (asks: number[], desk: number[]) => b.desk.json(JSON.stringify(
+            { type: 'now', session: null, asks, deskOnly: desk.map((id) => ({ id, title: `물음 ${id}` })), untold: 0 }));
+        const off = { text: 'ls', notes: [], skill: null, folder: '/w', sandboxNote: '', sandbox: false };
+        // 앞선 물음(a)은 아직 답할 수 없고, 뒤에 온 물음(b)을 그 단계까지 다룬 다음 a 가 답할 것이 된다
+        for (const [round, stage] of (['drawing', 'armed', 'open', 'checking', 'sent'] as const).entries()) {
+            const [first, second] = [round * 2 + 1, round * 2 + 2];
+            if (isHeld) await list([], [first]);
+            await b.desk.ask(commandAsk(first, 'ls', isHeld ? {} : { command: off } as never));
+            await quiet();
+            assert.equal(b.open().card, null, stage);
+            const told = await b.desk.ask(commandAsk(second, 'ls'));
+            await b.step('drawing');
+            const { ask } = b.open().card!;
+            const [drawn, approved] = [b.desk.of('drawn').length, b.desk.of('approve').length];
+            const isShown = (step: string, more = 1) => assert.deepEqual([b.open().card?.ask.id, b.open().card?.step, b.open().more], [second, step, more], stage);
+            const release = async () => {
+                const was = b.open().card!.step;
+                if (isHeld) await list([first, second], []);
+                else await b.desk.ask(commandAsk(first, 'ls'));
+                await until(() => b.open().more === 1, `${stage}: 둘 다 답할 것`);
+                await quiet();
+                isShown(was);
+            };
+            if (stage === 'drawing') await release();
+            await b.link.drawn(ask, () => true);
+            await b.heard('drawn', drawn + 1);
+            if (stage === 'armed') await release();
+            b.pass(TIMES.ARM);
+            await b.step('open');
+            if (stage === 'open') await release();
+            b.passkey.mode = 'wait';
+            const pressed = b.link.approve(ask);
+            await b.step('checking');
+            if (stage === 'checking') await release();
+            assert.equal(b.passkey.signals.at(-1)!.aborted, false);
+            b.passkey.release();
+            await pressed;
+            await b.heard('approve', approved + 1);
+            if (stage === 'sent') await release();
+            isShown('sent');
+            await b.desk.approved(b.desk.of('approve').at(-1)!, told);
+            await b.desk.result(told, true);
+            // 답이 끝난 뒤에야 앞선 물음이 올라오고, 처음부터 그린다
+            await until(() => b.open().card?.ask.id === first, `${stage}: 앞선 물음`);
+            assert.deepEqual([b.open().card!.step, b.open().more, b.open().note?.how], ['drawing', 0, 'allowed'], stage);
+            await list([], []);
+            await until(() => b.open().card === null, `${stage}: 비움`);
+        }
+    });
+}
+
+test('물음: 확인하는 사이 앞선 물음이 답할 것이 되었다가 사라져도, 그만둔 단추를 다시 누를 수 있다', async (t) => {
+    const b = await linked(t);
+    const list = (asks: number[], desk: number[]) => b.desk.json(JSON.stringify(
+        { type: 'now', session: null, asks, deskOnly: desk.map((id) => ({ id, title: `물음 ${id}` })), untold: 0 }));
+    await list([], [1]);
+    await b.desk.ask(commandAsk(1, 'ls'));
+    await b.desk.ask(commandAsk(2, 'ls'));
+    await b.step('drawing');
+    const { ask } = b.open().card!;
+    await draw(b, 1);
+    b.passkey.mode = 'wait';
+    const pressed = b.link.approve(ask);
+    await b.step('checking');
+    await list([1, 2], []);
+    await until(() => b.open().more === 1, '둘 다 답할 것');
+    b.passkey.mode = 'no';
+    b.passkey.release();
+    await pressed;
+    await list([2], []);
+    await until(() => b.open().more === 0, '앞선 것이 사라짐');
+    assert.deepEqual([b.open().card!.ask.id, b.open().card!.step], [2, 'open']);
+    b.passkey.mode = 'ok';
+    await b.link.approve(ask);
+    await b.heard('approve');
+});
+
 test('물음: 단추를 누르는 사이 같은 번호의 물음이 바뀌었으면 아무것도 보내지 않는다', async (t) => {
     const b = await linked(t);
     await b.desk.ask(commandAsk(1, 'ls'));

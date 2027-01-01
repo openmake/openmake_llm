@@ -102,6 +102,8 @@ test('폰 화면을 더하기 전과 다른 경로의 응답 머리말이 글자
   const { [EXCEPT]: wasExcept, ...was } = byRequest(JSON.parse(readFileSync(SAVED, 'utf8')));
   assert.equal(Object.keys(was).length, PATHS.length * Object.keys(REQUESTS).length - 1);
   assert.deepEqual(got, was);
-  const added = gotExcept.filter((line) => !wasExcept.includes(line)).map((line) => line.split(':')[0]);
-  assert.ok(added.every((name) => ['proxy content-security-policy-report-only', 'proxy reporting-endpoints'].includes(name)), added.join());
+  // 더해진 것은 둘뿐이고 나머지는 글자까지 같다
+  const isAllowed = (line: string) => ['proxy content-security-policy-report-only', 'proxy reporting-endpoints'].includes(line.split(':')[0]);
+  assert.ok(!wasExcept.some(isAllowed));
+  assert.deepEqual(gotExcept.filter((line) => !isAllowed(line)), wasExcept);
 });

@@ -492,9 +492,17 @@ export class Link {
     return card ? { how: "unsure", title: card.shown.title, isCommand: card.shown.command !== null } : null;
   }
 
-  /** 답할 수 있는 첫 물음. 그리기·단추·보내기가 모두 이것을 본다 */
-  private top(): Card | null {
-    return this.answerable().find((a) => a.card)?.card ?? null;
+  /**
+   * 지금 답할 물음. 그리기·단추·보내기가 모두 이것을 본다. 보이던 물음은 답할 수 있는 동안 자리를 지키고, 없어지면 답할 수 있는 첫 물음이다.
+   * 그래서 앞에 쥐고 있던 물음이 답할 것이 되어도 하던 확인과 보낸 답이 끊기지 않는다
+   */
+  private top(cards = this.cards()): Card | null {
+    const shown = this.state.at === "open" ? this.state.card?.ask.id : undefined;
+    return cards.find(({ ask }) => ask.id === shown) ?? cards[0] ?? null;
+  }
+
+  private cards(asks = this.answerable()): Card[] {
+    return asks.flatMap(({ card }) => card ?? []);
   }
 
   /**
@@ -517,8 +525,8 @@ export class Link {
   private lay(more: Partial<Open>): void {
     if (this.state.at !== "open") return;
     const asks = this.answerable(more.now ?? this.state.now);
-    const cards = asks.flatMap(({ card }) => card ?? []);
-    this.set({ ...this.state, ...more, card: cards[0] ?? null, more: Math.max(0, cards.length - 1), unreadable: asks.length - cards.length });
+    const cards = this.cards(asks);
+    this.set({ ...this.state, ...more, card: this.top(cards), more: Math.max(0, cards.length - 1), unreadable: asks.length - cards.length });
   }
 
   private dropCheck(id: number): void {
