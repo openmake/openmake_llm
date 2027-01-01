@@ -29,7 +29,6 @@ import { recordLlmCost } from '../services/cost/cost-ledger-service';
 import { classifyLlmError, recordLlmRequestMetric, type LlmRequestClass } from './request-metrics';
 import { reserveUserQuota, settleUserQuota, type QuotaReservation } from './user-quota';
 import { streamChat, nonStreamChat } from './stream-parser';
-import { isCustomBaseUrl } from '../providers/base-url';
 import { isCutAnswer } from './stream-abort';
 import { buildExtraBody } from './reasoning-adapter';
 import { buildSchedulingFields, mergeExtraBody } from './scheduling-fields';
@@ -59,10 +58,6 @@ import type {
 } from './types';
 
 const logger = createLogger('LLMClient');
-
-/** 수치를 묶을 공급자. 사용자가 정한 주소는 그 공급자의 서버가 아니므로 'external' 로 따로 둔다 — 그 주소의 장애가 공급자의 것으로 보이지 않게 */
-const sharedProviderId = ({ providerId, baseUrl }: Pick<LLMConfig, 'providerId' | 'baseUrl'>): string =>
-    (providerId && !isCustomBaseUrl(providerId, baseUrl) ? providerId : 'external');
 
 export class LLMClient {
     private openai: OpenAI;
@@ -181,25 +176,11 @@ export class LLMClient {
         let routedModel = this.config.model;
         const metricBase = () => ({
             model: routedModel,
-            providerId: this.config.quotaExempt ? sharedProviderId(this.config) : 'local-llm',
+            providerId: this.config.quotaExempt ? 'external' : 'local-llm',
             requestClass: advancedOptions?.requestClass ?? 'unspecified' as const,
             userId: this.config.userId ?? null,
             costOwner: (this.config.quotaExempt ? 'user' : 'local') as 'user' | 'local',
         });
-        // 한 호출은 한 줄 — 답을 받았든 던졌든 먼저 적은 쪽만 남는다
-        let measured = false;
-        const measureFailure = (err: unknown): void => {
-            if (measured) return;
-            measured = true;
-            const code = classifyLlmError(err);
-            recordLlmRequestMetric({
-                ...metricBase(),
-                ttftMs: firstChunkAt !== null ? firstChunkAt - startedAt : null,
-                totalMs: Date.now() - startedAt,
-                // 중단은 오류가 아니다 — 답 도중에 끊긴 호출(isCutAnswer)과 같게 적는다
-                ...(code === 'aborted' ? { finishReason: 'aborted' } : { errorCode: code }),
-            });
-        };
         try {
 
         // Model Pool routing — this.config.model 이 pool default 와 같을 때만 자동 선택.
@@ -291,8 +272,15 @@ export class LLMClient {
                 const result = await (onToken
                     ? streamChat(this.openai, request, (token, thinking) => { markFirstChunk(); onToken(token, thinking); }, extraBody, advancedOptions?.signal,
                         undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, advancedOptions?.onChunk, advancedOptions?.onToolCallStart)
-                    : nonStreamChat(this.openai, request, extraBody, advancedOptions?.signal)).catch((err: unknown) => { measureFailure(err); throw err; });
-                measured = true;
+                    : nonStreamChat(this.openai, request, extraBody, advancedOptions?.signal)).catch((err: unknown) => {
+                    // 답을 받기 전에 끊은 호출도 답 도중에 끊긴 호출과 같게 적는다. 상류가 번호로 거절한 것은 끊은 것이 아니다.
+                    if (advancedOptions?.signal?.aborted && typeof (err as { status?: unknown } | null)?.status !== 'number') {
+                        recordLlmRequestMetric({
+                            ...metricBase(), ttftMs: onToken && firstChunkAt !== null ? firstChunkAt - startedAt : null, totalMs: Date.now() - startedAt, finishReason: 'aborted',
+                        });
+                    }
+                    throw err;
+                });
                 recordLlmRequestMetric({
                     ...metricBase(),
                     ttftMs: onToken && firstChunkAt !== null ? firstChunkAt - startedAt : null,
@@ -344,7 +332,12 @@ export class LLMClient {
             },
         );
         } catch (err) {
-            measureFailure(err);
+            recordLlmRequestMetric({
+                ...metricBase(),
+                ttftMs: firstChunkAt !== null ? firstChunkAt - startedAt : null,
+                totalMs: Date.now() - startedAt,
+                errorCode: classifyLlmError(err),
+            });
             throw err;
         } finally {
             // 예약 정산 — 성공은 실측 토큰, 오류·중단은 0(전액 환불). fail-open.

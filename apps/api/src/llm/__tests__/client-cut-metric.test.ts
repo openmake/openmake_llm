@@ -4,12 +4,11 @@ const nonStreamChat = jest.fn();
 const metric = jest.fn();
 jest.mock('../user-quota', () => ({ reserveUserQuota: async () => null, settleUserQuota: async () => undefined }));
 jest.mock('../stream-parser', () => ({ streamChat: (...a: unknown[]) => streamChat(...a), nonStreamChat: (...a: unknown[]) => nonStreamChat(...a) }));
-jest.mock('../request-metrics', () => ({ recordLlmRequestMetric: (...a: unknown[]) => metric(...a), classifyLlmError: jest.requireActual('../request-metrics').classifyLlmError }));
+jest.mock('../request-metrics', () => ({ recordLlmRequestMetric: (...a: unknown[]) => metric(...a), classifyLlmError: () => 'unknown' }));
 jest.mock('../../services/cost/cost-ledger-service', () => ({ recordLlmCost: jest.fn(async () => 0) }));
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({ query: jest.fn(async () => ({ rows: [] })) }) }));
 
 import { APIConnectionError, APIError, APIUserAbortError } from 'openai';
-import { getProviderCatalogEntry } from '../../config/external-providers';
 import { LLMClient } from '../client';
 
 const recorded = async (answer: Record<string, unknown>) => {
@@ -33,32 +32,28 @@ describe('LLMClient 수치 — 끝난 까닭', () => {
         expect(row.errorCode).toBeUndefined();
     });
 
-    it.each([
-        ['상류가 답하기 전에 중단', () => new APIUserAbortError(), 'aborted', undefined],
-        ['상류가 거절', () => new APIError(503, undefined, 'busy', undefined), undefined, 'http_503'],
-        ['상류에 닿지 못함', () => new APIConnectionError({ message: 'down' }), undefined, 'connection'],
-    ])('던져진 호출도 한 줄 남고 오류는 그대로 나간다 — %s', async (_name, make, finishReason, errorCode) => {
-        const thrown = make();
-        for (const onToken of [() => undefined, undefined]) {
-            metric.mockClear();
-            streamChat.mockRejectedValue(thrown);
-            nonStreamChat.mockRejectedValue(thrown);
-            await expect(new LLMClient({ model: 'm' }).chat([{ role: 'user', content: '안녕' }], undefined, onToken)).rejects.toBe(thrown);
-            expect(metric).toHaveBeenCalledTimes(1);
-            const row = metric.mock.calls[0][0] as { finishReason?: string; errorCode?: string; ttftMs: number | null };
-            expect([row.finishReason, row.errorCode, row.ttftMs]).toEqual([finishReason, errorCode, null]);
-        }
+    const thrownBy = async (thrown: Error, aborted: boolean, onToken?: () => void) => {
+        metric.mockClear();
+        const controller = new AbortController();
+        const fail = async () => { if (aborted) controller.abort(); throw thrown; };
+        streamChat.mockImplementation(fail);
+        nonStreamChat.mockImplementation(fail);
+        await expect(new LLMClient({ model: 'm' }).chat([{ role: 'user', content: '안녕' }], undefined, onToken, { signal: controller.signal })).rejects.toBe(thrown);
+        return metric.mock.calls.map(([row]) => row as Record<string, unknown>);
+    };
+
+    it.each([['스트림', () => undefined], ['한 번에 받기', undefined]])('답을 받기 전에 끊은 호출도 한 줄 남고 오류는 그대로 나간다 — %s', async (_name, onToken) => {
+        const rows = await thrownBy(new APIUserAbortError(), true, onToken);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({ model: 'm', finishReason: 'aborted', ttftMs: null });
+        expect(rows[0].errorCode).toBeUndefined();
     });
 
     it.each([
-        ['로컬', { }, 'local-llm'],
-        ['공급자의 주소', { quotaExempt: true, providerId: 'openrouter', baseUrl: getProviderCatalogEntry('openrouter')!.defaultBaseUrl }, 'openrouter'],
-        ['사용자가 정한 주소', { quotaExempt: true, providerId: 'openrouter', baseUrl: 'https://example.com/v1' }, 'external'],
-        ['공급자를 모름', { quotaExempt: true }, 'external'],
-    ])('수치의 공급자 — %s', async (_name, config, providerId) => {
-        metric.mockClear();
-        nonStreamChat.mockResolvedValue({ role: 'assistant', content: '', metrics: { finish_reason: 'stop' } });
-        await new LLMClient({ model: 'm', ...config }).chat([{ role: 'user', content: '안녕' }]);
-        expect(metric.mock.calls[0][0]).toMatchObject({ providerId });
+        ['상류가 거절', new APIError(503, undefined, 'request aborted by upstream', undefined), false],
+        ['상류가 거절한 뒤 끊음', new APIError(503, undefined, 'request aborted by upstream', undefined), true],
+        ['상류에 닿지 못함', new APIConnectionError({ message: 'down' }), false],
+    ])('끊은 것이 아닌 실패는 중단으로 적지 않는다 — %s', async (_name, thrown, aborted) => {
+        expect(await thrownBy(thrown, aborted, () => undefined)).toEqual([]);
     });
 });

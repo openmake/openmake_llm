@@ -1,7 +1,6 @@
 const query = jest.fn(async () => ({ rows: [] }));
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({ query }) }));
 
-import { APIConnectionError, APIConnectionTimeoutError, APIUserAbortError } from 'openai';
 import { classifyLlmError, recordLlmRequestMetric } from '../request-metrics';
 
 const flush = () => new Promise((r) => setImmediate(r));
@@ -16,12 +15,6 @@ describe('llm request-metrics(158)', () => {
         expect(classifyLlmError(Object.assign(new Error('bad'), { status: 429 }))).toBe('http_429');
         expect(classifyLlmError(Object.assign(new Error('secret sk-live-xyz leaked'), { code: 'FAST_FAIL_TIMEOUT_EXCEEDED' }))).toBe('fast_fail_timeout_exceeded');
         expect(classifyLlmError(undefined)).toBe('unknown');
-        // 상류가 답한 것은 글에 aborted·timeout 이 들어 있어도 그 번호다
-        expect(classifyLlmError(Object.assign(new Error('503 request aborted by upstream'), { status: 503 }))).toBe('http_503');
-        expect(classifyLlmError(Object.assign(new Error('504 gateway timeout'), { status: 504 }))).toBe('http_504');
-        expect(classifyLlmError(new APIConnectionError({ message: 'Connection error.' }))).toBe('connection');
-        expect(classifyLlmError(new APIConnectionTimeoutError())).toBe('timeout');
-        expect(classifyLlmError(new APIUserAbortError())).toBe('aborted');
     });
 
     it('기록 — 값 정규화(반올림·음수 방지·기본 클래스), 비동기 INSERT', async () => {

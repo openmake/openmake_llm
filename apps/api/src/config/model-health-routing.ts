@@ -2,9 +2,7 @@
  * 모델 상태 기반 라우팅 (하네스 P2-7) — 최근 실측(llm_request_metrics, 158)으로 사용자가 고른 모델이 비정상이면
  * 대체 후보 중 건강한 모델을 **단가 → 지연** 순으로 고른다. 판정은 집계값과 임계값뿐이다(앞단 LLM 판단 없음 — A형 금지).
  *
- * 비정상: 창(WINDOW_MIN) 안 표본이 MIN_SAMPLES 이상이고, 오류율 ≥ ERROR_RATE 이거나 첫 토큰 p90 ≥ TTFT_P90_MS.
- * 표본은 답을 받은 호출과 모델 서버의 탓인 오류(SERVER_FAULT)뿐이다. 중단과, 키·권한·요청 꼴 때문에 거절된 호출은 모델의 상태를 말해 주지 않아 세지 않는다.
- * 공급자와 모델이 모두 같은 것만 함께 센다.
+ * 비정상: 창(WINDOW_MIN) 안 표본(중단된 호출 제외)이 MIN_SAMPLES 이상이고, 오류율 ≥ ERROR_RATE 이거나 첫 토큰 p90 ≥ TTFT_P90_MS.
  * 대체 후보: ALTERNATES(fullId 목록, 선언 순) + 채팅 기본 모델(항상 마지막 후보). 후보 자신이 비정상이면 건너뛴다.
  * 표본이 부족한 후보는 "모름" 이라 막지 않는다 — 대신 같은 단가에선 실측이 있는 쪽이 앞선다.
  *
@@ -24,8 +22,6 @@ export const MODEL_HEALTH_ROUTING = {
     WINDOW_MIN: num(process.env.MODEL_HEALTH_ROUTING_WINDOW_MIN, 15),
     /** 판정에 필요한 최소 표본 수 */
     MIN_SAMPLES: num(process.env.MODEL_HEALTH_ROUTING_MIN_SAMPLES, 5),
-    /** 모델 서버의 탓으로 보는 오류 코드(llm/request-metrics classifyLlmError) — 5xx, 시간 초과, 닿지 못함. Postgres 와 JS 가 같은 글을 쓴다 */
-    SERVER_FAULT: '^(http_5[0-9][0-9]|timeout|fast_fail_timeout_exceeded|connection|econn[a-z]+|epipe|etimedout|ehostunreach|enetunreach|enotfound|eai_again)$',
     /** 오류율 임계(0~1) */
     ERROR_RATE: num(process.env.MODEL_HEALTH_ROUTING_ERROR_RATE, 0.5),
     /** 첫 토큰 p90 임계(ms) — 0 이면 지연으로는 판정하지 않는다 */
