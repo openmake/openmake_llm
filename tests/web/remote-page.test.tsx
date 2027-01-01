@@ -43,7 +43,7 @@ class Port {
 const LINES = readFileSync('tests/web/remote-talk/from-desk.jsonl', 'utf8').trimEnd().split('\n');
 
 async function show(t: TestContext, { hash, isPaired = true, text = ko, isStrict = false, onWindow }: {
-    hash?: (desk: FakeDesk) => Promise<string>; isPaired?: boolean; text?: typeof ko; isStrict?: boolean; onWindow?: () => void;
+    hash?: (desk: FakeDesk) => Promise<string>; isPaired?: boolean; text?: typeof ko; isStrict?: boolean; onWindow?: (w: Window & typeof globalThis) => void;
 } = {}) {
     const desk = await FakeDesk.make();
     const kept = new FakeStore();
@@ -57,7 +57,7 @@ async function show(t: TestContext, { hash, isPaired = true, text = ko, isStrict
     const ui = <RemoteViewer deps={{ dial: desk.dial, store: kept, passkey: key, missing: () => null, host: () => 'omk.example.com' }} />;
     const v = await mount(isStrict ? <div id="strict" /> : ui, {}, {
         messages: { remote: text.remote }, locale: text === ko ? 'ko' : 'en', url: `https://omk.example.com/remote${said}`,
-        beforeRender: (w) => { Object.assign(g, { location: w.location, history: w.history }); onWindow?.(); },
+        beforeRender: (w) => { Object.assign(g, { location: w.location, history: w.history }); onWindow?.(w as unknown as Window & typeof globalThis); },
     });
     // 효과를 두 번 도는 것은 뿌리에 둔 StrictMode 뿐이다. Next 의 개발 서버가 그렇다
     const root = isStrict ? createRoot(v.window.document.getElementById('strict')!) : null;
@@ -354,6 +354,27 @@ test('소켓: 방의 값은 주소가 아니라 첫 묶음으로 가고, 틀린 
     assert.deepEqual([c.heard, c.ws.closed, c.ws.sent.length], [[], [[4000, '']], 1]);
 });
 
+test('화면: 열기 바로 앞에 주소가 QR 로 바뀌면 그것으로 한 번만 연다', async (t) => {
+    let qr = '';
+    const { v } = await show(t, {
+        isPaired: false,
+        hash: async (d) => { d.first = null; qr = await d.qr(ROOM, fill(32, 3)); return ''; },
+        onWindow: (w) => {
+            const real = w.addEventListener.bind(w);
+            w.addEventListener = ((name: string, ...rest: [EventListener]) => {
+                real(name, ...rest);
+                if (name !== 'hashchange') return;
+                // 듣기 시작한 바로 그 박자다. 여는 것은 아직이다
+                queueMicrotask(() => { w.location.hash = qr; w.dispatchEvent(new w.Event('hashchange')); });
+            }) as typeof w.addEventListener;
+        },
+    });
+    await v.until(() => v.window.document.querySelector('.digits') !== null, '숫자');
+    await new Promise((r) => setTimeout(r, 30));
+    assert.ok(v.window.document.querySelector('.digits'));
+    assert.equal(v.window.location.hash, '');
+});
+
 test('적기: 다 적힌 뒤에 끝나고, 온전하지 않은 것은 없는 것과 같다', async (t) => {
     const kept = new Map<string, unknown>();
     let isFull = false;
@@ -385,8 +406,12 @@ test('적기: 다 적힌 뒤에 끝나고, 온전하지 않은 것은 없는 것
         kept.set('now', bad);
         assert.equal(await store.load(), null);
     }
-    await store.clear();
+    await store.save(pair);
+    await store.clear(fill(16, 1));
+    assert.deepEqual(await store.load(), pair); // 그 뒤에 적은 다른 짝은 지우지 않는다
+    await store.clear(ROOM);
     assert.equal(kept.size, 0);
+    await store.clear(ROOM);
     isFull = true;
     await assert.rejects(store.save(pair));
 });

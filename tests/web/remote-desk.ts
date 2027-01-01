@@ -199,7 +199,7 @@ export class FakeStore implements Store {
     /** 적는 데 걸리는 동안 */
     slow: Promise<void> | null = null;
     save = async (pair: Pair) => { await this.slow; if (this.isBroken) throw new Error('막힘'); this.saves++; this.pair = pair; };
-    clear = async () => { this.pair = null; };
+    clear = async (room: Uint8Array) => { if (this.pair && hex(this.pair.room) === hex(room)) this.pair = null; };
     /** 이미 짝지은 폰 */
     keep(identity: Identity, desk: FakeDesk, room: Uint8Array): void {
         this.pair = { identity, desk: desk.publicKey, credential: CREDENTIAL, room };

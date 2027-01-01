@@ -254,6 +254,15 @@ test('짝짓기: 2분은 맺은 때부터 새 방을 받을 때까지, 30초는 
             // 늦게 적힌 것은 PC 에 없는 짝이다. 말하지도 남기지도 않는다
             assert.deepEqual(b.link.get(), { at: 'failed', why: 'late' });
             assert.deepEqual([b.desk.of('paired_ok').length, b.store.pair], [before, null]);
+            // 늦은 뒤에 적지 못했다는 답이 와도 까닭은 그대로다
+            b.store.slow = new Promise((go) => { done = go; });
+            await newRoom(b);
+            await quiet();
+            b.pass(TIMES.SAVE);
+            b.store.isBroken = true;
+            done();
+            await quiet();
+            assert.deepEqual(b.link.get(), { at: 'failed', why: 'late' });
         } else {
             assert.equal(b.desk.of('paired_ok').length, before + 1);
             assert.equal(hex(b.store.pair!.room), hex(NEW_ROOM));
@@ -279,6 +288,124 @@ test('대화: 쥐는 수와 글자를 넘으면 오래된 조각부터 놓고, �
     const wide = 'x'.repeat(KEEP.CHARS / 4);
     const long = join(join(null, talk(1, many(1, 3, wide))), talk(4, many(4, 2, wide)));
     assert.deepEqual([ids(long), long.cut], [[3, 3, 5], 2]);
+});
+
+/** 답이 온 뒤 이만큼 지나 끊는다. 앞의 것은 한 박자씩, 뒤의 것은 암호 일이 도는 동안이다 */
+const GAPS = [...Array.from({ length: 12 }, (_, i) => async () => { for (let k = 0; k < i; k++) await null; }),
+    ...Array.from({ length: 6 }, (_, i) => async () => { for (let k = 0; k <= i; k++) await turn(); })];
+
+test('틈: 기기 잠금의 답이 돌아오는 사이 어느 때에 떠나도, 떠난 뒤에는 아무것도 바꾸지 않는다', async (t) => {
+    const b = await linked(t);
+    for (const gap of GAPS) {
+        await b.link.open('');
+        await b.at('open');
+        await b.desk.locked();
+        await until(() => { const s = b.link.get(); return s.at === 'locked' && s.step === 'ask'; }, '잠김');
+        b.passkey.mode = 'wait';
+        const going = b.link.unlock();
+        b.passkey.release();
+        await gap();
+        b.link.close();
+        const { length } = b.seen;
+        await going;
+        await quiet();
+        assert.equal(b.seen.length, length);
+    }
+    b.desk.first = null;
+    for (const gap of GAPS) {
+        b.passkey.mode = 'ok';
+        b.desk.digits = '';
+        await b.link.open(await b.desk.qr(ROOM, fill(32, 3)));
+        await pairing(b, 'digits');
+        await until(() => b.desk.digits !== '', 'PC 가 맺음');
+        await b.desk.enroll();
+        await pairing(b, 'enroll');
+        b.passkey.mode = 'wait';
+        const going = b.link.enroll();
+        b.passkey.release();
+        await gap();
+        b.link.close();
+        const { length } = b.seen;
+        await going;
+        await quiet();
+        assert.equal(b.seen.length, length);
+    }
+});
+
+test('틈: 확인의 답이 돌아오는 사이 어느 때에 그 물음이 사라져도, 다음 물음을 답한 것으로 하지 않는다', async (t) => {
+    const b = await linked(t);
+    let gone = 0;
+    for (const gap of GAPS.slice(0, 12)) {
+        b.desk.heard.length = 0;
+        await b.link.open('');
+        await b.at('open');
+        await b.desk.ask(commandAsk(1, 'ls'));
+        await b.desk.ask(commandAsk(2, 'rm x'));
+        await until(() => b.open().more === 1, '둘');
+        await draw(b, 1);
+        b.passkey.mode = 'wait';
+        const going = b.link.approve();
+        b.passkey.release();
+        await gap();
+        // 보내기로 한 뒤에는 PC 의 말이 그 보냄 뒤에 줄을 선다
+        if (b.open().card!.step !== 'checking') {
+            await going;
+            continue;
+        }
+        gone += 1;
+        (b.link as unknown as { heardNow(now: object): void }).heardNow({ type: 'now', session: null, asks: [2], deskOnly: [], untold: 0 });
+        await going;
+        await quiet();
+        assert.deepEqual([b.open().card!.ask.id, b.open().card!.step], [2, 'drawing']);
+        assert.deepEqual([b.open().note, b.desk.of('approve')], [null, []]);
+    }
+    assert.ok(gone > 1);
+});
+
+test('틈: 푸는 사이에 끝낸 연결의 말은 전하지 않는다', async () => {
+    for (let n = 0; n < 8; n++) {
+        let on!: RelayEvents;
+        let open!: (m: object) => void;
+        const said: unknown[] = [];
+        const session = { hear: () => new Promise((go) => { open = go; }), close: () => undefined };
+        const waiting = { hello: new Uint8Array(1), finish: async () => ({ auth: new Uint8Array(1), session }), close: () => undefined };
+        let isLinked = false;
+        const c = new Connection((_, events) => { on = events; return { send: () => undefined, close: () => undefined }; }, ROOM,
+            async () => waiting as never, { linked: () => { isLinked = true; }, said: (m) => void said.push(m), over: () => undefined });
+        on.peer(true);
+        on.frame(new Uint8Array(1));
+        on.frame(new Uint8Array(1));
+        await until(() => isLinked, '맺음');
+        on.frame(new Uint8Array(1));
+        await turn();
+        open({ kind: 'ready' });
+        for (let k = 0; k < n; k++) await null;
+        const before = said.length;
+        c.close();
+        await turn();
+        assert.equal(said.length, before);
+    }
+});
+
+test('틈: 적은 뒤 적었다고 말하기 전 어느 때에 떠나도, PC 가 듣지 못한 짝은 남기지 않는다', async (t) => {
+    const b = await bed(t);
+    const seen = new Set<boolean>();
+    for (const gap of GAPS) {
+        let done = () => undefined as void;
+        b.store.pair = null;
+        b.store.slow = new Promise((go) => { done = go; });
+        await newRoom(b);
+        await quiet();
+        const before = b.desk.of('paired_ok').length;
+        done();
+        await gap();
+        b.link.close();
+        await quiet();
+        const isHeard = b.desk.of('paired_ok').length > before;
+        assert.equal(b.store.pair !== null, isHeard);
+        seen.add(isHeard);
+    }
+    assert.ok(seen.has(false));
 });
 
 test('맺기: 다루는 것보다 빨리 쌓인 묶음이 상한을 넘으면 끝낸다. 다룬 것은 세지 않는다', async () => {
@@ -488,6 +615,18 @@ test('물음: 답을 보낸 뒤 결과가 오지 않거나 끊기거나 물음�
     b.pass(TIMES.RETRY_FIRST);
     await b.at('open');
     assert.deepEqual([b.open().note?.how, b.open().card], ['unsure', null]);
+});
+
+test('물음: 답을 보내지 못한 채 결과를 모른다고 했으면, 뒤늦게 보내지 않는다', async (t) => {
+    const b = await linked(t);
+    await b.desk.ask(commandAsk(1, 'ls'));
+    await b.step('drawing');
+    await draw(b, 1);
+    const going = b.link.deny();
+    b.pass(TIMES.RESULT);
+    await going;
+    await quiet();
+    assert.deepEqual([b.desk.of('deny'), b.open().card!.step], [[], 'unsure']);
 });
 
 test('물음: 보내는 순간에 보이지 않으면 그렸다고 하지 않고, 단추가 열릴 때까지도 보이는 동안만 센다', async (t) => {

@@ -66,12 +66,16 @@ export class Connection {
     });
   }
 
-  /** 바로 보낸다. `said` 안에서만 부른다 */
-  async say(message: ToDesk, isStill = () => true): Promise<void> {
+  /** 바로 보낸다. `said` 안에서만 부른다. 내보냈으면 참이다 */
+  async say(message: ToDesk, isStill = () => true): Promise<boolean> {
     const sealed = await this.session?.tell(message);
-    if (!sealed || this.isOver) return;
-    if (!isStill()) return this.end({ why: "left" });
+    if (!sealed || this.isOver) return false;
+    if (!isStill()) {
+      this.end({ why: "left" });
+      return false;
+    }
     this.line.send(sealed);
+    return true;
   }
 
   /** 이쪽에서 그만둔다. `over` 를 부르지 않는다 */
@@ -108,7 +112,10 @@ export class Connection {
   }
 
   private async frame(data: Uint8Array): Promise<void> {
-    if (this.session) return this.on.said(await this.session.hear(data));
+    if (this.session) {
+      const said = await this.session.hear(data);
+      return this.isOver ? undefined : this.on.said(said);
+    }
     if (!this.waiting) return this.end({ why: "broken" });
     if (!this.deskHello) {
       this.deskHello = data;
