@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.242.1](https://github.com/openmake/openmake_llm/compare/v1.242.0...v1.242.1) (2027-01-01)
+
+
+### 🐛 버그 수정
+
+* **openai-compat:** 스트림이 조용한 동안 SSE 주석 줄을 보낸다 ([f98e6e9](https://github.com/openmake/openmake_llm/commit/f98e6e9bba27699defdafb8a080b1f4906963d37))
+
 ## [1.242.0](https://github.com/openmake/openmake_llm/compare/v1.241.2...v1.242.0) (2027-01-01)
 
 
