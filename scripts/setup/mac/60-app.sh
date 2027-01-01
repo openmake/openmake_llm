@@ -37,7 +37,7 @@ compose_up() {
     local rd_pw; rd_pw="$(env_value REDIS_PASSWORD)"
     local -a rd_auth=()
     if [[ -n "$rd_pw" ]]; then rd_auth=(-e REDISCLI_AUTH); fi
-    REDISCLI_AUTH="$rd_pw" docker exec ${rd_auth[@]+"${rd_auth[@]}"} "$RD_CONTAINER" redis-cli ping 2>/dev/null | grep -q PONG \
+    grep -q PONG <<<"$(REDISCLI_AUTH="$rd_pw" docker exec ${rd_auth[@]+"${rd_auth[@]}"} "$RD_CONTAINER" redis-cli ping 2>/dev/null)" \
         && log_ok "Redis 준비 완료" || log_warn "Redis ping 실패 — docker logs $RD_CONTAINER 확인"
 }
 

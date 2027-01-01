@@ -112,7 +112,7 @@ run() { # $1=node $2=pm2 $3=docker|- $4=DOCKER_HOST|- [컨테이너…]
         let l = []; try { l = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch {}
         for (const p of l) console.log(`${p.name}\t${(p.pm2_env && p.pm2_env.status) || "?"}`);')"
     absent="$(printf '%s\n' "$report" | sed -n 's/^app=//p' | while IFS= read -r a; do
-        printf '%s\n' "$running" | cut -f1 | grep -qxF "$a" || printf '%s\n' "$a"
+        grep -qxF "$a" <<<"$(cut -f1 <<<"$running")" || printf '%s\n' "$a"
     done)"
     [ -z "$absent" ] || fail 1 "not in PM2 after resurrect: $(printf '%s' "$absent" | paste -sd ' ' -)"
     log "ok: $(printf '%s' "$running" | tr '\t' '=' | paste -sd ' ' -)"

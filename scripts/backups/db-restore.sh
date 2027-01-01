@@ -62,7 +62,7 @@ done
 
 if [[ "$TARGET" == "--latest" ]]; then
     [[ -d "$BACKUP_DIR" ]] || { log_err "백업 디렉터리 없음: $BACKUP_DIR"; exit 1; }
-    FILE="$(find "$BACKUP_DIR" -maxdepth 1 -name "$(backup_name_glob "$PG_DB" "$INSTANCE")" -type f -exec ls -1t {} + 2>/dev/null | head -n 1)"
+    FILE="$(find "$BACKUP_DIR" -maxdepth 1 -name "$(backup_name_glob "$PG_DB" "$INSTANCE")" -type f -exec ls -1t {} + 2>/dev/null | sed -n 1p)"
     [[ -n "$FILE" ]] || { log_err "이 인스턴스(${PG_DB}${INSTANCE:+-$INSTANCE})의 .dump 파일이 없습니다: $BACKUP_DIR"; exit 1; }
 else
     if [[ -f "$TARGET" ]]; then
