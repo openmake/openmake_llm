@@ -443,11 +443,11 @@ export class Link {
     });
   }
 
-  async approve(): Promise<void> {
+  /** `ask` 는 누른 단추가 달린 물음이다. 그사이 다른 것으로 바뀌었으면 아무것도 하지 않는다 */
+  async approve(ask: Ask): Promise<void> {
     const card = this.top();
-    const options = card && this.asks.get(card.ask.id)?.options;
-    if (card?.step !== "open" || !options) return;
-    const { ask } = card;
+    const options = this.asks.get(ask.id)?.options;
+    if (card?.ask !== ask || card.step !== "open" || !options) return;
     this.step(card, "checking");
     const answer = await this.ask((signal) => this.deps.passkey.get(options, signal));
     const now = this.top();
@@ -456,9 +456,9 @@ export class Link {
     await this.answer(now, { kind: "approve", id: ask.id, n: ask.n, answer: answer.got });
   }
 
-  async deny(): Promise<void> {
+  async deny(ask: Ask): Promise<void> {
     const card = this.top();
-    if (card?.step === "open") await this.answer(card, { kind: "deny", id: card.ask.id, n: card.ask.n });
+    if (card?.ask === ask && card.step === "open") await this.answer(card, { kind: "deny", id: card.ask.id, n: card.ask.n });
   }
 
   private async answer(card: Card, m: Extract<ToDesk, { kind: "approve" | "deny" }>): Promise<void> {
@@ -492,10 +492,18 @@ export class Link {
     return card ? { how: "unsure", title: card.shown.title, isCommand: card.shown.command !== null } : null;
   }
 
+  /** 답할 수 있는 첫 물음. 그리기·단추·보내기가 모두 이것을 본다 */
   private top(): Card | null {
-    if (this.state.at !== "open") return null;
-    for (const { card } of this.asks.values()) if (card) return card;
-    return null;
+    return this.answerable().find((a) => a.card)?.card ?? null;
+  }
+
+  /**
+   * PC 에서만 답한다고 들은 물음을 뺀 것. 그런 번호로 물음이 와도 어느 쪽이 맞는지 알 수 없으니, 다음 목록이 맞게 올 때까지 쥐고만 있는다.
+   * 그때 폰에서 답할 것이라고 하면 처음부터 그리고, 아니면 버린다
+   */
+  private answerable(now = this.state.at === "open" ? this.state.now : null): { card: Card | null }[] {
+    if (this.state.at !== "open") return [];
+    return [...this.asks].filter(([id]) => !now?.deskOnly.some((d) => d.id === id)).map(([, ask]) => ask);
   }
 
   private step(card: Card, step: Card["step"], isMissed = false): void {
@@ -508,9 +516,9 @@ export class Link {
   /** 가진 물음으로 화면을 다시 낸다. 한 번에 하나만 보인다 — 사라진 것의 자리로 다음 단추가 올라오지 않게 */
   private lay(more: Partial<Open>): void {
     if (this.state.at !== "open") return;
-    const cards = [...this.asks.values()];
-    const readable = cards.filter((a) => a.card).length;
-    this.set({ ...this.state, ...more, card: this.top(), more: Math.max(0, readable - 1), unreadable: cards.length - readable });
+    const asks = this.answerable(more.now ?? this.state.now);
+    const cards = asks.flatMap(({ card }) => card ?? []);
+    this.set({ ...this.state, ...more, card: cards[0] ?? null, more: Math.max(0, cards.length - 1), unreadable: asks.length - cards.length });
   }
 
   private dropCheck(id: number): void {

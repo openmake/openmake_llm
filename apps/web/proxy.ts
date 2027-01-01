@@ -29,7 +29,7 @@ export function proxy(request: NextRequest) {
   if (request.nextUrl.pathname === ARTIFACT_FRAME_SHELL.PATH) return artifactShellResponse(request);
   if (isRemotePath(request.nextUrl.pathname)) return remoteResponse(request);
   // 셋째 항목은 `/%72emote` 처럼 풀면 같은 주소가 되는 미리 받기도 잡는다. 첫째 항목이 빼는 것이니 아무것도 붙이지 않는다.
-  // `next-router-prefetch` 는 Next 가 여기 오기 전에 지워서 가르지 못한다 — 그 요청에는 보고 전용 정책이 붙는다
+  // `next-router-prefetch` 는 Next 가 여기 오기 전에 지워서 가르지 못한다 — 그 요청에는 보고 전용 정책이 붙는다(승인된 예외, tests/web/remote-other-routes)
   if (request.headers.get("purpose") === "prefetch") return NextResponse.next();
 
   const nonce = createCspNonce();
