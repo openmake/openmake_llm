@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.240.1](https://github.com/openmake/openmake_llm/compare/v1.240.0...v1.240.1) (2027-01-01)
+
+
+### 🐛 버그 수정
+
+* **installer:** 명령의 결과를 다 받은 뒤에 찾는다 ([2d7c518](https://github.com/openmake/openmake_llm/commit/2d7c51805bdcd3836ac7ac111829e6b0eae61c3c))
+
 ## [1.240.0](https://github.com/openmake/openmake_llm/compare/v1.239.0...v1.240.0) (2027-01-01)
 
 
