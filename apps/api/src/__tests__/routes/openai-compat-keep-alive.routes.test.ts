@@ -1,0 +1,157 @@
+/**
+ * /api/v1/chat/completions — 모델이 조용한 동안의 스트림. raw 와 보통 경로에서 같은 것을 본다.
+ * 실제 소켓에 가짜 시계(setTimeout·clearTimeout 만)를 쓴다.
+ */
+import express, { type NextFunction, type Request, type Response } from 'express';
+import http from 'http';
+import type { AddressInfo } from 'net';
+import type { ClusterManager } from '../../cluster/manager';
+
+const mockChat = jest.fn();
+const mockLog = jest.fn();
+jest.mock('../../utils/logger', () => {
+    const logger = { info: (...a: unknown[]) => mockLog(...a), warn: (...a: unknown[]) => mockLog(...a), error: jest.fn(), debug: jest.fn() };
+    return { ...jest.requireActual('../../utils/logger'), createLogger: () => logger };
+});
+jest.mock('../../llm/client', () => ({ createClient: () => ({ model: 'test-model', chat: mockChat }) }));
+jest.mock('../../llm/user-quota', () => ({ ...jest.requireActual('../../llm/user-quota'), assertUserQuotaAvailable: async () => undefined }));
+jest.mock('../../chat/profile-resolver', () => ({
+    ...jest.requireActual('../../chat/profile-resolver'),
+    listAvailableModels: () => [{ id: 'test-model' }],
+}));
+jest.mock('../../data/repositories/oaicompat-session-repo', () => ({
+    OpenAICompatSessionRepository: jest.fn().mockImplementation(() => ({
+        findByKeyForUser: async () => undefined, findByKeyForAnon: async () => undefined, tagKey: async () => undefined,
+    })),
+}));
+
+import openaiCompatRouter, { setClusterManager } from '../../routes/openai-compat.routes';
+import { ChatRequestHandler } from '../../chat/request-handler';
+
+const COMMENT = ': keep-alive\n\n';
+const CALL = { id: 'call_1', type: 'function', function: { name: 'write', arguments: '{"path":"a.txt"}' } };
+type Model = { say: (token: string) => void; answer: () => void; fail: () => void; signal: AbortSignal };
+
+/** 진짜 시계로 소켓이 오가게 둔다 */
+const settle = async (until: () => boolean) => {
+    const end = Date.now() + 8000;
+    while (!until()) {
+        if (Date.now() > end) throw new Error('조건 대기 시간 초과');
+        await new Promise((r) => setImmediate(r));
+    }
+};
+
+describe.each([['raw', true], ['보통 경로', false]])('조용한 동안의 스트림 — %s', (_name, raw) => {
+    let server: http.Server;
+    let model: Model | undefined;
+    let spy: jest.SpyInstance;
+
+    beforeAll((done) => {
+        setClusterManager({} as unknown as ClusterManager);
+        const app = express();
+        app.use(express.json());
+        app.use((req: Request, _res: Response, next: NextFunction) => {
+            (req as unknown as { apiKeyRecord: { user_id: number } }).apiKeyRecord = { user_id: 11 };
+            next();
+        });
+        app.use('/api/v1', openaiCompatRouter);
+        server = app.listen(0, '127.0.0.1', done);
+    });
+    afterAll((done) => { server.closeAllConnections(); server.close(() => done()); });
+
+    beforeEach(() => {
+        model = undefined;
+        mockLog.mockClear();
+        const run = (say: (token: string) => void, signal: AbortSignal, full: unknown) => new Promise((resolve, reject) => {
+            model = { say, signal, answer: () => resolve(full), fail: () => reject(new Error('상류 오류')) };
+            signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+        });
+        mockChat.mockImplementation((_m: unknown, _o: unknown, say: (t: string) => void, o: { signal: AbortSignal }) =>
+            run(say, o.signal, { content: '쓴다', tool_calls: [CALL], metrics: { finish_reason: 'tool_calls', prompt_tokens: 3, completion_tokens: 2 } }));
+        spy = jest.spyOn(ChatRequestHandler, 'processChat').mockImplementation(((p: { onToken: (t: string) => void; abortSignal: AbortSignal }) =>
+            run(p.onToken, p.abortSignal, { response: '쓴다', tool_calls: [CALL], finish_reason: 'tool_calls', model: 'test-model' })) as never);
+        jest.useFakeTimers({ doNotFake: ['Date', 'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval'] });
+    });
+    afterEach(() => { jest.useRealTimers(); spy.mockRestore(); });
+
+    const ask = async (stream: boolean) => {
+        const got = { text: '', ended: false };
+        const req = http.request({
+            host: '127.0.0.1', port: (server.address() as AddressInfo).port, path: '/api/v1/chat/completions', method: 'POST',
+            headers: { 'content-type': 'application/json', ...(raw ? { 'x-openmake-raw': '1' } : {}) },
+        }, (res) => {
+            res.setEncoding('utf8');
+            res.on('data', (d: string) => { got.text += d; });
+            res.on('end', () => { got.ended = true; });
+            res.on('error', () => undefined);
+        });
+        req.on('error', () => undefined);
+        req.end(JSON.stringify({ model: 'test-model', stream, messages: [{ role: 'user', content: '파일을 써 줘' }] }));
+        await settle(() => model !== undefined && (!stream || got.text.includes('"role":"assistant"')));
+        return { req, got };
+    };
+    const comments = (text: string) => text.split(COMMENT).length - 1;
+    const events = (text: string) => text.split('\n\n').filter((e) => e.startsWith('data: ')).map((e) => e.slice(6));
+
+    it('40초 조용해도 15초마다 주석이 가고 답이 온전히 끝난다', async () => {
+        const { got } = await ask(true);
+        model!.say('쓴다');
+        await settle(() => got.text.includes('쓴다'));
+        jest.advanceTimersByTime(15_000);
+        await settle(() => comments(got.text) === 1);
+        jest.advanceTimersByTime(25_000);
+        await settle(() => comments(got.text) === 2);
+        model!.answer();
+        await settle(() => got.ended);
+
+        const sent = events(got.text);
+        expect(sent.at(-1)).toBe('[DONE]');
+        const deltas = sent.slice(0, -1).map((e) => JSON.parse(e).choices[0]);
+        expect(deltas.map((c) => c.delta.content ?? '').join('')).toBe('쓴다');
+        expect(deltas.flatMap((c) => c.delta.tool_calls ?? [])).toEqual([{ index: 0, ...CALL }]);
+        expect(deltas.at(-1).finish_reason).toBe('tool_calls');
+
+        expect(jest.getTimerCount()).toBe(0);
+        const before = got.text;
+        jest.advanceTimersByTime(60_000);
+        expect(got.text).toBe(before);
+    });
+
+    it('오류로 끝나면 오류와 [DONE] 뒤에 아무것도 쓰지 않는다', async () => {
+        const { got } = await ask(true);
+        jest.advanceTimersByTime(15_000);
+        await settle(() => comments(got.text) === 1);
+        model!.fail();
+        await settle(() => got.ended);
+        expect(events(got.text).slice(-2).map((e) => e.includes('상류 오류') || e)).toEqual([true, '[DONE]']);
+        expect(got.text.endsWith('data: [DONE]\n\n')).toBe(true);
+        expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('클라이언트가 끊으면 모델 호출을 그만두고 타이머가 남지 않는다', async () => {
+        const { req } = await ask(true);
+        expect(jest.getTimerCount()).toBe(1);
+        req.destroy();
+        await settle(() => model!.signal.aborted);
+        await settle(() => jest.getTimerCount() === 0);
+        if (raw) {
+            await settle(() => mockLog.mock.calls.length > 0);
+            expect(mockLog.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringMatching(/^raw local test-model \d+ms finish=client_closed$/)]);
+        }
+    });
+
+    it('스트림이 아닌 응답은 조용했든 아니든 같다', async () => {
+        const body = async (quietMs: number) => {
+            model = undefined;
+            const { got } = await ask(false);
+            expect(jest.getTimerCount()).toBe(0);
+            jest.advanceTimersByTime(quietMs);
+            model!.answer();
+            await settle(() => got.ended);
+            return got.text.replace(/"id":"chatcmpl-[^"]+"/, '"id":"x"').replace(/"created":\d+/, '"created":0');
+        };
+        const quick = await body(0);
+        expect(JSON.parse(quick).choices[0].finish_reason).toBe('tool_calls');
+        expect(await body(40_000)).toBe(quick);
+    });
+});
