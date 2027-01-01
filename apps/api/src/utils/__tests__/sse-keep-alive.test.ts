@@ -4,11 +4,12 @@ import { startSseKeepAlive } from '../sse-keep-alive';
 
 const COMMENT = ': keep-alive\n\n';
 
-function fakeRes() {
+function fakeRes(state: { destroyed?: boolean; writableEnded?: boolean } = {}) {
     const sent: string[] = [];
     const res = Object.assign(new EventEmitter(), {
         destroyed: false, writableEnded: false, writableNeedDrain: false,
         write: (text: string) => { sent.push(text); return true; },
+        ...state,
     });
     return { res, sent, sse: startSseKeepAlive(res as unknown as Response, 15_000) };
 }
@@ -59,6 +60,25 @@ describe('startSseKeepAlive', () => {
         jest.advanceTimersByTime(15_000);
         expect(sent).toEqual([]);
         expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it.each(['destroyed', 'writableEnded'] as const)('시작할 때 이미 끝난 응답(%s)에는 타이머도 리스너도 걸지 않고 쓰지 않는다', (state) => {
+        const { res, sent, sse } = fakeRes({ [state]: true });
+        expect(jest.getTimerCount()).toBe(0);
+        expect(res.listenerCount('close')).toBe(0);
+        sse.write('data: 1\n\n');
+        sse.stop();
+        jest.advanceTimersByTime(60_000);
+        expect(sent).toEqual([]);
+        expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it.each(['destroyed', 'writableEnded'] as const)('도중에 끝난 응답(%s)에는 이벤트도 쓰지 않는다', (state) => {
+        const { res, sent, sse } = fakeRes();
+        sse.write('data: 1\n\n');
+        res[state] = true;
+        sse.write('data: 2\n\n');
+        expect(sent).toEqual(['data: 1\n\n']);
     });
 
     it('받는 쪽이 밀려 있으면 더 쌓지 않고, 풀리면 다시 보낸다', () => {
