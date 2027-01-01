@@ -21,7 +21,11 @@ export type Bytes = Uint8Array<ArrayBuffer>;
  * 이것이 나오면 그 연결은 끝이다.
  */
 export class RemoteError extends Error {
-    constructor(readonly where: string) {
+    constructor(
+        readonly where: string,
+        /** 맺은 상대가 짝지은 PC 가 아니다. 그냥 끊긴 것과 달리 저절로 다시 잇지 않고, 짝을 다시 짓게 한다(규격 3.8) */
+        readonly isOtherDesk = false,
+    ) {
         super('맺지 못함');
         this.name = 'RemoteError';
     }
@@ -50,6 +54,15 @@ export function int(n: number, size: 2 | 4 | 8): Bytes {
 
 /** 길이(u32)를 앞에 붙인다 */
 export const lp = (x: Uint8Array): Bytes => cat(int(x.length, 4), x);
+
+/** 비밀을 `work` 에만 쓰고, 어떻게 끝나든 0 으로 덮는다 */
+export async function spend<T>(secret: Uint8Array, work: (secret: Uint8Array) => Promise<T>): Promise<T> {
+    try {
+        return await work(secret);
+    } finally {
+        secret.fill(0);
+    }
+}
 
 export const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 

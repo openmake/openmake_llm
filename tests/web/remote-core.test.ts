@@ -7,13 +7,13 @@
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import * as remote from '@/lib/remote';
-import { cat, frame, type Kind, KIND, lp, utf8 } from '@/lib/remote/bytes';
+import { cat, frame, int, type Kind, KIND, lp, utf8 } from '@/lib/remote/bytes';
 import {
     appKeys, earlySecret, helloKeys, PAIR, PhoneWaiting, phoneHello, readDesk, RESUME, sixDigits,
 } from '@/lib/remote/handshake';
-import { agree, COUNT_MAX, finished, type Hand, isSigned, label, Lane, sha256, signedText } from '@/lib/remote/keys';
+import { agree, COUNT_MAX, finished, isSigned, label, Lane, sha256, signedText } from '@/lib/remote/keys';
 import { type Answer, type Ask, readToPhone, type ToDesk, writeToDesk } from '@/lib/remote/messages';
 import { approveText, enrollText, unlockText } from '@/lib/remote/passkey';
 import { PhoneSession } from '@/lib/remote/session';
@@ -68,11 +68,29 @@ const open = async (traffic: Uint8Array, n: number, kind: Kind, data: Uint8Array
     return lane.open(kind, data);
 };
 
+/** 맺기 한 번 동안 브라우저의 난수·한 번 쓰는 열쇠·서명을 정해진 것으로 바꾼다. 제품에는 이것을 넘겨받는 자리가 없다 */
+async function fixed(t: TestContext, hand: { random: Uint8Array; once: CryptoKey; oncePublic: Uint8Array }, signature: Uint8Array) {
+    const signed: Uint8Array[] = [];
+    const who = { secret: (await makeIdentity()).secret, publicKey: v('p_id_pub') };
+    const oncePublic = await subtle.importKey('raw', cat(hand.oncePublic), { name: 'ECDH', namedCurve: 'P-256' }, true, []);
+    const sign = subtle.sign.bind(subtle);
+    const mocks = [
+        t.mock.method(globalThis.crypto, 'getRandomValues', (into: Uint8Array) => { into.set(hand.random); return into; }),
+        t.mock.method(subtle, 'generateKey', async () => ({ privateKey: hand.once, publicKey: oncePublic })),
+        t.mock.method(subtle, 'sign', async (how: AlgorithmIdentifier, key: CryptoKey, data: Uint8Array<ArrayBuffer>) => {
+            if (key !== who.secret) return sign(how, key, data);
+            signed.push(data.slice());
+            return signature.slice().buffer;
+        }),
+    ];
+    return { who, signed, restore: () => mocks.forEach((m) => m.mock.restore()) };
+}
+
 const RP = v('rp_id');
 const clientData = async (type: string, said: Uint8Array) => utf8(
     `{"type":"webauthn.${type}","challenge":"${Buffer.from(await sha256(said)).toString('base64url')}","origin":"${text(v('origin'))}","crossOrigin":false}`);
 
-test('벡터 141줄 — 폰의 것은 모두 글자까지 같다', async () => {
+test('벡터 141줄 — 폰의 것 113줄이 맞다(limit.rest 만 같은 규칙을 다른 메시지로 본다)', async (t) => {
     const left = new Map(WANTED);
     const take = (name: string) => {
         const x = left.get(name);
@@ -89,14 +107,7 @@ test('벡터 141줄 — 폰의 것은 모두 글자까지 같다', async () => {
         const room = v(isPair ? 'room' : 'next_room');
         const own = isPair ? 'p_eph' : 'resume_p_eph';
         const phoneSig = v(`${name}_phone_sig`);
-        const signed: Uint8Array[] = [];
-        const hand: Hand = {
-            random: v(isPair ? 'p_random' : 'resume_p_random'),
-            once: await onceOf(own),
-            oncePublic: v(`${own}_pub`),
-            publicKey: v('p_id_pub'),
-            sign: async (data) => { signed.push(data); return phoneSig; },
-        };
+        const hand = { random: v(isPair ? 'p_random' : 'resume_p_random'), once: await onceOf(own), oncePublic: v(`${own}_pub`) };
         const mode = isPair ? PAIR : RESUME;
         const early = await earlySecret(isPair ? v('psk') : undefined);
         const hello = await phoneHello(mode, room, hand, early);
@@ -112,6 +123,7 @@ test('벡터 141줄 — 폰의 것은 모두 글자까지 같다', async () => {
         const shared = await agree(hand.once, deskOnce);
         is(`${name}.ecdhe`, shared);
         const keys = await helloKeys(early, shared, t2);
+        assert.ok([...early, ...shared].every((x) => x === 0)); // 마지막으로 쓴 그 자리에서 지운다
         is(`${name}.p_hs`, keys.phone);
         is(`${name}.d_hs`, keys.desk);
 
@@ -136,12 +148,14 @@ test('벡터 141줄 — 폰의 것은 모두 글자까지 같다', async () => {
         is(`${name}.phone_finished`, phoneFinished);
         const t8 = cat(t6, phoneSig, phoneFinished);
 
-        // 제품의 길
+        // 제품의 길. 난수와 서명은 브라우저의 것을 벡터의 것으로 바꿔 놓는다
         const known = async (key: Uint8Array) => hex(key) === hex(v('d_id_pub'));
+        const { who, signed, restore } = await fixed(t, hand, phoneSig);
         const waiting = await PhoneWaiting.start(
-            isPair ? { mode: PAIR, room, secret: v('psk'), isDesk: known } : { mode: RESUME, room, isDesk: known }, hand);
+            isPair ? { mode: PAIR, room, secret: v('psk'), isDesk: known } : { mode: RESUME, room, isDesk: known }, who);
         assert.equal(hex(waiting.hello), hex(hello));
         const { auth, session } = await waiting.finish(deskHello, deskAuth);
+        restore();
         assert.equal(signed.length, 1);
         assert.equal(hex(signed[0]), hex(phoneSigned));
         is(`${name}.phone_signed`, signed[0]);
@@ -250,6 +264,7 @@ test('벡터 141줄 — 폰의 것은 모두 글자까지 같다', async () => {
         const headWanted = take(`limit.${name}.head`);
         const plain = new Uint8Array(size);
         says(`limit.${name}`, await where(seal(back.app.phone, 0, KIND.sealed, plain)));
+        assert.equal(hex(headWanted), hex(cat([1, KIND.sealed], int(size + 16, 4))), `${name} 의 앞머리`);
         // 받는 쪽도 같은 곳에서 가른다. 넘지 않은 것은 풀리지 않는 데서 멈춘다
         const received = cat(headWanted, new Uint8Array(size + 16));
         assert.equal(await where(open(back.app.desk, 0, KIND.sealed, received)), name === 'frame_max' ? 'open' : 'size');
@@ -333,7 +348,9 @@ async function joined() {
     const said = await pc.answer(waiting.hello);
     const { auth, session } = await waiting.finish(said.deskHello, said.deskAuth);
     const from = await Lane.of(said.app.desk);
-    return { session, auth, said, who, say: (plain: Uint8Array) => from.seal(KIND.sealed, plain), reads: await Lane.of(said.app.phone) };
+    /** PC 의 첫 말 — 열렸다 */
+    const ready = async () => session.hear(await from.seal(KIND.sealed, unhex('20')));
+    return { ready, session, auth, said, who, say: (plain: Uint8Array) => from.seal(KIND.sealed, plain), reads: await Lane.of(said.app.phone) };
 }
 
 test('밖의 길: 짝짓기는 QR 에 든 PC 와만 맺고, 숫자와 폰의 서명이 맞다', async () => {
@@ -371,7 +388,7 @@ test('맺기: 어긋나면 폰의 신원이 나가지 않고, 한 번 쓰면 끝
         ['긺', (b) => frame(KIND.deskHello, cat(b.slice(6), [0])), 'hello'],
         ['다른 종류', (b) => frame(KIND.deskAuth, b.slice(6)), 'kind'],
         ['누른 점', (b) => frame(KIND.deskHello, cat(b.slice(6, 38), [2], b.slice(39))), 'once'],
-        ['곡선 밖의 점', (b) => frame(KIND.deskHello, cat(b.slice(6, 38), [4], new Uint8Array(64).fill(1))), 'crypto'],
+        ['곡선 밖의 점', (b) => frame(KIND.deskHello, cat(b.slice(6, 38), [4], new Uint8Array(64).fill(1))), 'once'],
         ['길이가 다름', (b) => cat(b, [0]), 'frame'],
         ['다른 판', (b) => cat([2], b.slice(1)), 'frame'],
         ['빈 것', () => new Uint8Array(0), 'frame'],
@@ -407,23 +424,26 @@ test('연결: 하나라도 어긋나면 두 방향이 모두 끝난다', async (
     const breaks: [string, (c: Awaited<ReturnType<typeof joined>>) => Promise<unknown>, string][] = [
         ['풀리지 않는 묶음', (c) => c.session.hear(frame(KIND.sealed, new Uint8Array(40))), 'open'],
         ['되풀이한 묶음', async (c) => { const f = await c.say(unhex('20')); await c.session.hear(f); return c.session.hear(f); }, 'open'],
+        ['베낄 수 없는 묶음', async (c) => { const f = await c.say(unhex('20')); structuredClone(f.buffer, { transfer: [f.buffer] }); return c.session.hear(f); }, 'crypto'],
+        ['묶음이 아닌 것', (c) => c.session.hear(undefined as unknown as Uint8Array), 'crypto'],
         ['건너뛴 묶음', async (c) => { await c.say(unhex('20')); return c.session.hear(await c.say(unhex('20'))); }, 'open'],
         ['다른 종류의 묶음', (c) => c.session.hear(frame(KIND.deskAuth, new Uint8Array(40))), 'kind'],
         ['짧은 묶음', (c) => c.session.hear(new Uint8Array(3)), 'frame'],
         ['읽을 수 없는 속글', async (c) => c.session.hear(await c.say(unhex('7f'))), 'kind'],
-        ['보낼 수 없는 메시지', (c) => c.session.tell({ kind: 'deny', id: -1, n: new Uint8Array(32) }), 'id'],
+        ['보낼 수 없는 메시지', async (c) => { await c.ready(); return c.session.tell({ kind: 'deny', id: -1, n: new Uint8Array(32) }); }, 'id'],
     ];
     for (const [name, act, want] of breaks) {
         const c = await joined();
         assert.equal(await where(act(c)), want, name);
         assert.ok(c.session.closed, name);
-        assert.equal(await where(c.session.tell({ kind: 'paired_ok' })), 'spent', name);
+        assert.equal(await where(c.session.tell({ kind: 'json', value: 1 })), 'spent', name);
         assert.equal(await where(c.session.hear(await c.say(unhex('20')))), 'spent', name);
     }
 });
 
 test('연결: 함께 불러도 부른 차례대로 번호를 잡고 그 차례대로 끝난다', async () => {
     const c = await joined();
+    await c.ready();
     const done: number[] = [];
     const sizes = [90_000, 10, 60_000, 0, 30_000];
     const sent = await Promise.all(sizes.map((size, i) =>
@@ -438,9 +458,11 @@ test('연결: 함께 불러도 부른 차례대로 번호를 잡고 그 차례�
 
     // 한 방향이 어긋나는 사이에 잠그던 것도 내보내지 않는다
     const real = await Lane.of(new Uint8Array(32));
-    const sends = { seal: async (kind: Kind, plain: Uint8Array) => { session.close(); return real.seal(kind, plain); } } as unknown as Lane;
+    const sends = { seal: async (kind: Kind, plain: Uint8Array) => { const f = await real.seal(kind, plain); session.close(); return f; }, close() {} } as unknown as Lane;
+    const pc = await Lane.of(new Uint8Array(32));
     const session: PhoneSession = new PhoneSession({ sends, opens: real }, new Uint8Array(32), new Uint8Array(65), null);
-    assert.equal(await where(session.tell({ kind: 'paired_ok' })), 'spent');
+    await session.hear(await pc.seal(KIND.sealed, unhex('20')));
+    assert.equal(await where(session.tell({ kind: 'json', value: 1 })), 'spent');
 });
 
 test('연결: 번호가 2^20 에 닿으면 끝난다', async () => {
@@ -448,9 +470,163 @@ test('연결: 번호가 2^20 에 닿으면 끝난다', async () => {
     const [sends, opens] = [await Lane.of(traffic), await Lane.of(traffic)];
     sends.next = COUNT_MAX - 1;
     const session = new PhoneSession({ sends, opens }, new Uint8Array(32), new Uint8Array(65), null);
-    await session.tell({ kind: 'paired_ok' });
-    assert.equal(await where(session.tell({ kind: 'paired_ok' })), 'count');
+    await session.hear(await (await Lane.of(traffic)).seal(KIND.sealed, unhex('20')));
+    await session.tell({ kind: 'json', value: 1 });
+    assert.equal(await where(session.tell({ kind: 'json', value: 1 })), 'count');
     assert.ok(session.closed);
+});
+
+/** PC 의 말과 폰의 말. 차례를 보는 데에는 갈래와 `n` 만 쓰인다 */
+const N = (x: number) => new Uint8Array(32).fill(x);
+const ANSWER: Answer = { credential: N(0), auth: N(0), client: N(0), signature: N(0), user: N(0) };
+const FROM_DESK: Record<string, Uint8Array> = {
+    json: unhex('0131'), ask: cat([0x02], new Uint8Array(8), N(1), lp(utf8('s')), [1]), ready: unhex('20'), locked: cat([0x21], N(1)),
+    enroll: cat([0x22], N(1), new Uint8Array(16)), paired: cat([0x23], ROOM), result: cat([0x24], new Uint8Array(8), N(1), [1]),
+};
+const FROM_PHONE: Record<string, ToDesk> = {
+    json: { kind: 'json', value: 1 }, drawn: { kind: 'drawn', id: 0, n: N(1), shown: N(0) }, deny: { kind: 'deny', id: 0, n: N(1) },
+    approve: { kind: 'approve', id: 0, n: N(1), answer: ANSWER }, enrolled: { kind: 'enrolled', n: N(1), auth: N(0), client: N(0) },
+    unlock: { kind: 'unlock', n: N(1), answer: ANSWER }, paired_ok: { kind: 'paired_ok' },
+    'enrolled 다른 n': { kind: 'enrolled', n: N(2), auth: N(0), client: N(0) }, 'unlock 다른 n': { kind: 'unlock', n: N(2), answer: ANSWER },
+};
+
+test('차례: 규격의 표에 있는 것만 오가고, 나머지는 연결을 끝낸다', async () => {
+    const open = { hears: ['json', 'ask', 'result', 'locked'], tells: ['json', 'drawn', 'approve', 'deny'] };
+    // 거기까지 온 길(`<` 는 PC 의 말, `>` 는 폰의 말)과, 거기서 되는 것 모두
+    const places: [string, string, { hears: string[]; tells: string[] }][] = [
+        ['pair', '', { hears: ['enroll'], tells: [] }],
+        ['pair', '<enroll', { hears: [], tells: ['enrolled'] }],
+        ['pair', '<enroll >enrolled', { hears: ['paired'], tells: [] }],
+        ['pair', '<enroll >enrolled <paired', { hears: [], tells: ['paired_ok'] }],
+        ['pair', '<enroll >enrolled <paired >paired_ok', { hears: [], tells: [] }],
+        ['resume', '', { hears: ['ready', 'locked'], tells: [] }],
+        ['resume', '<ready', open],
+        ['resume', '<ready <ask >drawn >approve <result', open],
+        ['resume', '<locked', { hears: [], tells: ['unlock'] }],
+        ['resume', '<ready <locked', { hears: [], tells: ['unlock'] }],
+        ['resume', '<locked >unlock', { hears: ['ready', 'locked'], tells: [] }],
+        ['resume', '<locked >unlock <locked', { hears: [], tells: ['unlock'] }],
+        ['resume', '<locked >unlock <ready', open],
+    ];
+    const traffic = N(5);
+    for (const [how, path, can] of places) {
+        const at = async () => {
+            const pc = await Lane.of(traffic);
+            const session = new PhoneSession({ sends: await Lane.of(traffic), opens: await Lane.of(traffic) }, N(0), new Uint8Array(65), how === 'pair' ? '012345' : null);
+            const go = async (step: string) => (step[0] === '<' ? session.hear(await pc.seal(KIND.sealed, FROM_DESK[step.slice(1)])) : session.tell(FROM_PHONE[step.slice(1)]));
+            for (const step of path.split(' ').filter(Boolean)) await go(step);
+            return { session, go };
+        };
+        const all = [...Object.keys(FROM_DESK).map((k) => `<${k}`), ...Object.keys(FROM_PHONE).map((k) => `>${k}`)];
+        for (const step of all) {
+            const ok = (step[0] === '<' ? can.hears : can.tells).includes(step.slice(1));
+            const c = await at();
+            assert.equal(await where(c.go(step)), ok ? 'ok' : 'turn', `${how}: ${path} 뒤의 ${step}`);
+            assert.equal(c.session.closed, !ok);
+        }
+    }
+});
+
+test('비밀은 마지막으로 쓴 그 자리에서 지워진다', async (t) => {
+    const who = await makeIdentity();
+    const secret = N(3);
+    const pc = await desk((await resume(ROOM, v('d_id_pub'), who)).hello, secret);
+    /** 브라우저에 넘긴 비밀(`given`)과 브라우저가 돌려준 것(`made`)을 모두 적는다. 남은 것은 0 이 아닌 것의 수다 */
+    const watch = () => {
+        const given: Uint8Array[] = [];
+        const made: Uint8Array[] = [];
+        const count = (all: Uint8Array[]) => all.filter((b) => b.some((x) => x !== 0)).length;
+        const left = () => [count(given), count(made)];
+        const atSign: number[][] = [];
+        const real = { importKey: subtle.importKey.bind(subtle), sign: subtle.sign.bind(subtle), deriveBits: subtle.deriveBits.bind(subtle) };
+        t.mock.method(subtle, 'importKey', async (...a: Parameters<typeof real.importKey>) => {
+            const [, data, how] = a as unknown as [string, Uint8Array, { name?: string } | string];
+            if (how === 'AES-GCM' || (how as { name?: string }).name === 'HMAC') given.push(data);
+            return real.importKey(...a);
+        });
+        t.mock.method(subtle, 'deriveBits', async (...a: Parameters<typeof real.deriveBits>) => {
+            const b = await real.deriveBits(...a);
+            made.push(new Uint8Array(b));
+            return b;
+        });
+        t.mock.method(subtle, 'sign', async (how: AlgorithmIdentifier, key: CryptoKey, data: Uint8Array<ArrayBuffer>) => {
+            if (key === who.secret) atSign.push(left());
+            const b = await real.sign(how, key, data);
+            if (key !== who.secret) { given.push(data); made.push(new Uint8Array(b)); }
+            return b;
+        });
+        return { left, atSign, given, made };
+    };
+    const begin = async () => {
+        const qr = { room: ROOM, secret: secret.slice(), desk: await sha256(pc.publicKey) };
+        const seen = watch();
+        const waiting = await pair(qr, who);
+        assert.deepEqual(qr.secret, N(0));
+        // 남은 것은 첫 열쇠와, 비밀이 아닌 바인더
+        assert.deepEqual(seen.left(), [0, 2]);
+        t.mock.restoreAll();
+        return { waiting, seen };
+    };
+
+    const { waiting } = await begin();
+    const said = await pc.answer(waiting.hello);
+    const seen = watch();
+    const { session } = await waiting.finish(said.deskHello, said.deskAuth);
+    t.mock.restoreAll();
+    assert.ok(seen.given.length > 10 && seen.made.length > 10);
+    // 폰이 서명할 때는 폰 쪽 맺기 열쇠와 `master` 만, 다 맺은 뒤에는 비밀이 아닌 폰의 마침 확인만 남는다
+    assert.deepEqual(seen.atSign, [[0, 2]]);
+    assert.deepEqual(seen.left(), [0, 1]);
+    assert.ok(!session.closed);
+
+    // 어긋나거나 그만두어도 남지 않는다
+    const broken = (await begin()).waiting;
+    const bad = await pc.answer(broken.hello);
+    bad.deskAuth[bad.deskAuth.length - 1] ^= 1;
+    const failed = watch();
+    assert.equal(await where(broken.finish(bad.deskHello, bad.deskAuth)), 'open');
+    t.mock.restoreAll();
+    assert.deepEqual(failed.left(), [0, 0]);
+    const given = await begin();
+    given.waiting.close();
+    assert.deepEqual(given.seen.left(), [0, 1]);
+
+    // 끝난 연결은 열쇠를 놓는다
+    const lanes = { sends: await Lane.of(N(1)), opens: await Lane.of(N(1)) };
+    new PhoneSession(lanes, N(0), new Uint8Array(65), null).close();
+    for (const lane of [lanes.sends, lanes.opens]) {
+        assert.equal(hex(lane.nonce(0)), '00'.repeat(12));
+        assert.equal(await where(lane.seal(KIND.sealed, N(0))), 'spent');
+    }
+});
+
+test('맺기: 짝지은 PC 가 아닌 것은 그냥 끊긴 것과 갈린다', async () => {
+    const who = await makeIdentity();
+    const kindOf = async (p: Promise<unknown>) => {
+        const e = await p.then(() => null, (x: unknown) => x);
+        assert.ok(e instanceof RemoteError);
+        return [e.where, e.isOtherDesk];
+    };
+    const pc = await desk((await resume(ROOM, v('d_id_pub'), who)).hello);
+    const other = await resume(ROOM, v('d_id_pub'), who);
+    const said = await pc.answer(other.hello);
+    assert.deepEqual(await kindOf(other.finish(said.deskHello, said.deskAuth)), ['key', true]);
+
+    // 안쪽을 하나 고쳐 다시 잠근 것
+    const changed = async (key: Uint8Array, change: (plain: Uint8Array) => void) => {
+        const waiting = await resume(ROOM, key, who);
+        const good = await pc.answer(waiting.hello);
+        const plain = good.t5.slice(waiting.hello.length + good.deskHello.length);
+        change(plain);
+        return kindOf(waiting.finish(good.deskHello, await seal(good.keys.desk, 0, KIND.deskAuth, plain)));
+    };
+    assert.deepEqual(await changed(pc.publicKey, (p) => { p[70] ^= 1; }), ['signature', true]);
+    assert.deepEqual(await changed(pc.publicKey, (p) => { p[160] ^= 1; }), ['finished', false]);
+    // 저장한 것과 글자까지 같아도 곡선 위의 점이 아니면 공개 키의 잘못이다
+    const offCurve = cat([4], new Uint8Array(64).fill(1));
+    assert.deepEqual(await changed(offCurve, (p) => { p.set(offCurve); }), ['key', true]);
+    // 메시지의 칸 이름이 같아도 다른 PC 라는 뜻이 아니다
+    assert.deepEqual(await kindOf(writeToDesk({ kind: 'unlock', n: N(0), answer: { ...ANSWER, signature: new Uint8Array(73) } })), ['signature', false]);
 });
 
 const readWhere = (plain: Uint8Array) => where((async () => readToPhone(plain))());
@@ -493,13 +669,33 @@ test('메시지: JSON 은 값 하나이고 정수는 0 이상 2^53-1 이하다',
     for (const s of ['null', '0', '-0', '1.5', '-1.5', '9007199254740991', ' {"a":[1,"99999999999999999999"]} ', '"\\ud83d\\ude00"']) {
         assert.equal(await json(s), 'ok', s);
     }
+    // PC 쪽 시험(refusals.rs)의 글 그대로
+    const pc: [string, boolean][] = [
+        ['{}', true], [' [null, true, "a", {"b": [0, 1.5, -0.5, 1e3]}] ', true], ['9007199254740991', true], ['-0', true], ['9007199254740991.0', true],
+        ['"9007199254740992"', true], ['', false], [' ', false], ['가', false], ['{} {}', false], ['{},', false], ['{', false], ['\u{feff}{}', false],
+        ['NaN', false], ["{'a': 1}", false], ['"\\ud800"', false], ['9007199254740992', false], ['-1', false], ['-1.0', false], ['1e20', false],
+        ['9007199254740992.0', false], ['18446744073709551616', false], ['1e999', false], ['{"a": [{"id": 9007199254740992}]}', false], ['{"a": [0, -1]}', false],
+    ];
+    for (const [s, ok] of pc) assert.equal(await json(s), ok ? 'ok' : 'json', s);
+    // 묻힌 깊이는 127 까지. 읽은 값에 남지 않는, 덮인 칸의 값도 본다
+    const deep = (n: number) => '['.repeat(n) + ']'.repeat(n);
+    for (const [s, ok] of [
+        [deep(127), true], [deep(128), false], ['{"a":'.repeat(127) + '1' + '}'.repeat(127), true], ['{"a":'.repeat(128) + '1' + '}'.repeat(128), false],
+        ['[[],[[]]]'.repeat(1), true], [`[${Array(200).fill('[]').join()}]`, true], ['{"a":-1,"a":1}', false], ['{"a":"\\ud800","a":1}', false],
+        ['{"a":1,"a":2}', true], ['"[[\\"{-1"', true], ['{"-1":"1e20"}', true], ['"\\\\"', true],
+    ] as const) assert.equal(await json(s), ok ? 'ok' : 'json', s.slice(0, 40));
     for (const s of ['', '{} {}', '[1,]', '-1', '9007199254740992', '9007199254740993', '1e20', '1e400', '{"a":[{"b":-3}]}', '"\\ud83d"', '{"\\ud83d":1}', '\ufeff1']) {
         assert.equal(await json(s), 'json', s);
     }
     assert.equal(await readWhere(unhex('01ff')), 'json');
 
     const say = (value: unknown) => where(writeToDesk({ kind: 'json', value }));
-    for (const value of [NaN, Infinity, -1, 2 ** 53, '\ud83d', { '\ud83d': 1 }, [[-1]], undefined, () => 1]) assert.equal(await say(value), 'json', String(value));
+    for (const value of [NaN, Infinity, -1, 2 ** 53, '\ud83d', { '\ud83d': 1 }, [[-1]], undefined, () => 1, 1n, { toJSON: () => -1 }, { toJSON: () => NaN }, { toJSON: () => '\ud83d' }, [new Date(NaN), { toJSON: () => 2 ** 53 }],
+        JSON.parse(deep(128))]) assert.equal(await say(value), 'json', typeof value);
+    assert.equal(text(await writeToDesk({ kind: 'json', value: { toJSON: () => ({ a: 1 }) } })), '\u0001{"a":1}');
+    const round: unknown[] = [];
+    round.push(round);
+    assert.equal(await say(round), 'json');
     assert.equal(text(await writeToDesk({ kind: 'json', value: { 질문: '안녕', id: 3 } })), '\u0001{"질문":"안녕","id":3}');
 });
 
@@ -532,6 +728,12 @@ test('물음: 틀과 한 칸이라도 다르면 그리지 않는다', () => {
         { ...base, command: { ...command, sandbox: 1 } }, { ...base, command: { ...command, notes: 'n' } }, { ...base, command: { ...command, notes: [1] } },
         { ...base, command: { ...command, skill: 1 } }, { ...base, command: null, detail: { ...detail, blocks: [{ mark: '+' }] } },
         { ...base, command: null, detail: { ...detail, blocks: [{ mark: '+', text: 't', more: 1 }] } },
+        // PC 쪽 시험의 것: 두 번 나온 칸, 다른 형, 칸의 차례가 맞는 배열, 숫자로만 적지 않은 수
+        JSON.stringify(base).replace('"v":1', '"v":1,"v":1'), JSON.stringify(base).replace('"v":1', '"v":1,"\\u0076":1'),
+        JSON.stringify(base).replace('"text":"ls"', '"text":"rm","text":"ls"'),
+        ...['1.0', '1e0', '-1', '-0', '0.1e1'].map((n) => JSON.stringify(base).replace('"v":1', `"v":${n}`)), JSON.stringify(base).replace('"id":7', '"id":7.0'),
+        { ...base, id: '7' }, [1, 7, 't', 'b', command, null], { ...base, command: ['ls', ['a'], null, '/w', true, ''] },
+        { ...base, command: null, detail: [[], ['a'], []] }, { ...base, command: null, detail: { ...detail, blocks: [['+', 'b']] } },
         null, [], 1, '', '{', `${JSON.stringify(base)} 1`, `\ufeff${JSON.stringify(base)}`,
         JSON.stringify(without(base, 'title')).replace('{', '{"__proto__":{"title":"t"},'),
     ];

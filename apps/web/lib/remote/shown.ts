@@ -2,6 +2,7 @@
  * 물음에서 보일 것의 틀(규격 5.1). 이것이 전부다.
  */
 import { text } from './bytes';
+import { readJson } from './json';
 import type { Ask } from './messages';
 
 export interface Shown {
@@ -35,7 +36,7 @@ const isDetail = only({
 export function readShown(ask: Ask): Shown | null {
     let x: unknown;
     try {
-        x = JSON.parse(text(ask.shown, 'shown'));
+        x = readJson(text(ask.shown, 'shown'), true);
     } catch {
         return null;
     }
