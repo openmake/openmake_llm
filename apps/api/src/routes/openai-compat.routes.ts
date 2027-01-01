@@ -22,6 +22,7 @@ import { handleRawCompletion, isRawRequest, resolveRawTarget, toRawTools } from 
 import { OPENAI_COMPAT_SESSION } from '../config/openai-compat';
 import { createLogger } from '../utils/logger';
 import { abortOnClientDisconnect } from '../utils/abort-on-client-disconnect';
+import { startSseKeepAlive } from '../utils/sse-keep-alive';
 import { FILE_ATTACH_LIMITS } from '../config/runtime-limits';
 import { extractAttachedDocuments } from '../services/chat-service/doc-extractor';
 import { buildFileContext, type AttachedFileInput } from '../services/chat-service/attach-context';
@@ -340,8 +341,9 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
         res.setHeader('Cache-Control', 'no-cache');
         res.setHeader('Connection', 'keep-alive');
         res.setHeader('X-Accel-Buffering', 'no');
+        const sse = startSseKeepAlive(res);
 
-        res.write(`data: ${JSON.stringify(OpenAICompatService.buildStreamChunk({
+        sse.write(`data: ${JSON.stringify(OpenAICompatService.buildStreamChunk({
             id: completionId,
             model: body.model,
             delta: { role: 'assistant' },
@@ -367,7 +369,7 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
                     if (abortSignal.aborted) {
                         return;
                     }
-                    res.write(`data: ${JSON.stringify(OpenAICompatService.buildStreamChunk({
+                    sse.write(`data: ${JSON.stringify(OpenAICompatService.buildStreamChunk({
                         id: completionId,
                         model: body.model,
                         delta: { content: token },
@@ -384,7 +386,7 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
             }
 
             if (!abortSignal.aborted && result.tool_calls && result.tool_calls.length > 0) {
-                res.write(`data: ${JSON.stringify(OpenAICompatService.buildStreamChunk({
+                sse.write(`data: ${JSON.stringify(OpenAICompatService.buildStreamChunk({
                     id: completionId,
                     model: resultModel,
                     delta: { tool_calls: OpenAICompatService.toStreamToolCalls(result.tool_calls) },
@@ -397,7 +399,7 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
             if (!abortSignal.aborted) {
                 const artifactsOut = await buildArtifactsOut(result, body, userContext);
                 if (artifactsOut) {
-                    res.write(`data: ${JSON.stringify(OpenAICompatService.buildStreamChunk({
+                    sse.write(`data: ${JSON.stringify(OpenAICompatService.buildStreamChunk({
                         id: completionId,
                         model: resultModel,
                         delta: { artifacts: artifactsOut },
@@ -407,13 +409,13 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
             }
 
             if (!abortSignal.aborted) {
-                res.write(`data: ${JSON.stringify(OpenAICompatService.buildStreamChunk({
+                sse.write(`data: ${JSON.stringify(OpenAICompatService.buildStreamChunk({
                     id: completionId,
                     model: resultModel,
                     delta: {},
                     finishReason: result.finish_reason || 'stop',
                 }))}\n\n`);
-                res.write(OpenAICompatService.buildDoneEvent());
+                sse.write(OpenAICompatService.buildDoneEvent());
             }
             res.end();
             return;
@@ -421,11 +423,13 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
             if (!abortSignal.aborted) {
                 const message = error instanceof Error ? error.message : 'streaming error';
                 // 사용자 쿼터 오류는 200 헤더가 이미 나가 상태를 못 바꾸므로 OpenAI 형식 type·code 로 구분한다
-                res.write(`data: ${JSON.stringify(openAICompatQuotaEvent(error) ?? { error: { message } })}\n\n`);
-                res.write(OpenAICompatService.buildDoneEvent());
+                sse.write(`data: ${JSON.stringify(openAICompatQuotaEvent(error) ?? { error: { message } })}\n\n`);
+                sse.write(OpenAICompatService.buildDoneEvent());
             }
             res.end();
             return;
+        } finally {
+            sse.stop();
         }
     }
 
