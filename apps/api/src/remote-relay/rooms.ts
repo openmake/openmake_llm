@@ -96,23 +96,32 @@ export class Rooms {
     private readonly links = new Set<Link>();
     private readonly rooms = new Map<string, Room>();
     private readonly byUser = new Map<string, Room>();
-    /** 주소마다 폰이 붙은 때. 붙으려 한 지 오래된 주소가 앞에 있다 */
+    /** 주소마다 폰이 붙은 때. 마지막으로 붙은 지 오래된 주소가 앞에 있다 */
     private readonly phonesFrom = new Map<string, number[]>();
     private tick: ReturnType<typeof setInterval> | null = null;
 
     /** 이 주소에서 폰이 더 붙어도 되는가. 되면 센다 */
     admitPhone(address: string): boolean {
+        this.forgetAddresses();
         const now = Date.now();
         const recent = (this.phonesFrom.get(address) ?? []).filter((at) => at > now - LIMITS.ADDRESS_WINDOW_MS);
-        const ok = recent.length < LIMITS.ADDRESS_JOINS;
-        if (ok) recent.push(now);
+        if (recent.length >= LIMITS.ADDRESS_JOINS) return false;
+        // 아직 세고 있는 주소를 밀어내지 않는다. 밀려나면 그 주소는 처음부터 다시 센다.
+        if (recent.length === 0 && this.phonesFrom.size >= LIMITS.ADDRESSES) return false;
+        recent.push(now);
         this.phonesFrom.delete(address);
         this.phonesFrom.set(address, recent);
-        // 새 주소를 거절하지 않는다. 그러면 주소를 많이 가진 쪽이 표를 채워 다른 폰을 모두 막을 수 있다.
-        const [oldest] = this.phonesFrom.keys();
-        if (this.phonesFrom.size > LIMITS.ADDRESSES) this.phonesFrom.delete(oldest);
         this.keepTicking();
-        return ok;
+        return true;
+    }
+
+    /** 마지막으로 붙은 지 ADDRESS_WINDOW_MS 가 지난 주소를 지운다 */
+    private forgetAddresses(): void {
+        const from = Date.now() - LIMITS.ADDRESS_WINDOW_MS;
+        for (const [address, times] of this.phonesFrom) {
+            if (times[times.length - 1] > from) return;
+            this.phonesFrom.delete(address);
+        }
     }
 
     /** 이 사용자의 PC 가운데 아직 방이 없는 것의 수 */
@@ -305,9 +314,7 @@ export class Rooms {
                 link.wire.ping();
             }
         }
-        for (const [address, times] of this.phonesFrom) {
-            if (times.every((at) => at <= now - LIMITS.ADDRESS_WINDOW_MS)) this.phonesFrom.delete(address);
-        }
+        this.forgetAddresses();
         this.stopTickingIfIdle();
     }
 }
