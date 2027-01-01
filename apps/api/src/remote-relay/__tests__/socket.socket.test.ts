@@ -303,6 +303,52 @@ describe('붙기', () => {
         expect(relay!.phones.size).toBe(LIMITS.PHONES_UNSEATED);
     });
 
+    it('기다리는 폰이 가득 찬 사이 앉은 폰이 여럿 끝나도 한도를 넘지 않는다. 기다리는 폰은 그대로다', async () => {
+        const other = Buffer.alloc(ROOM.length, 9);
+        const seated: Client[] = [];
+        for (const [key, room] of [['one', ROOM], ['two', other]] as const) {
+            await seat(dialPc(key), room);
+            await until(() => relay!.rooms.size().rooms === seated.length + 1);
+            const phone = await seat(phoneFrom(200 + seated.length), room);
+            await until(() => phone.got.length === 1);
+            seated.push(phone);
+        }
+        const waiting = Array.from({ length: LIMITS.PHONES_UNSEATED }, (_, i) => phoneFrom(i));
+        await Promise.all(waiting.map((c) => c.open));
+        expect(relay!.phones.size).toBe(LIMITS.PHONES_UNSEATED + 2);
+        for (const phone of seated) phone.ws.pause(); // 닫자는 말에 답하지 않는다
+        relay!.rooms.endUser('u1');
+        relay!.rooms.endUser('u2');
+        expect(relay!.phones.size).toBe(LIMITS.PHONES_UNSEATED);
+        expect(waiting.map((c) => c.ws.readyState)).toEqual(waiting.map(() => WebSocket.OPEN));
+        for (const phone of seated) phone.ws.resume();
+        await Promise.all(seated.map((phone) => phone.closed));
+    });
+
+    it('서버가 내려갈 때는 한도를 넘어도 끊지 않고 모두에게 번호를 보낸다', async () => {
+        const { pc, phone } = await pair();
+        const waiting = Array.from({ length: LIMITS.PHONES_UNSEATED }, (_, i) => phoneFrom(i));
+        await Promise.all(waiting.map((c) => c.open));
+        const cuts = [...relay!.phones.keys(), ...relay!.pcs].map((link) => jest.spyOn(link.wire, 'cut'));
+        relay!.stop();
+        expect(cuts.map((c) => c.mock.calls.length)).toEqual(cuts.map(() => 0));
+        const codes = await Promise.all([pc, phone, ...waiting].map((c) => c.closed));
+        expect(new Set(codes)).toEqual(new Set([RELAY_CLOSE.SHUTDOWN]));
+    });
+
+    it('거절한 것은 주소의 횟수로 세지 않는다', async () => {
+        const counted = () => (relay!.rooms as unknown as { phonesFrom: Map<string, number[]>; phonesFromNetwork: Map<string, number[]> });
+        const sums = () => [counted().phonesFrom, counted().phonesFromNetwork].map((m) => [...m.values()].reduce((n, times) => n + times.length, 0));
+        const mine = Array.from({ length: LIMITS.PHONES_UNSEATED_PER_ADDRESS }, () => phoneFrom(1));
+        await Promise.all(mine.map((c) => c.open));
+        await expect(phoneFrom(1).refused).resolves.toBe(429);
+        expect(sums()).toEqual([mine.length, mine.length]);
+        const rest = Array.from({ length: LIMITS.PHONES_UNSEATED - mine.length }, (_, i) => phoneFrom(i + 2));
+        await Promise.all(rest.map((c) => c.open));
+        await expect(phoneFrom(200).refused).resolves.toBe(503);
+        expect(sums()).toEqual([LIMITS.PHONES_UNSEATED, LIMITS.PHONES_UNSEATED]);
+    });
+
     it('닫히는 중인 소켓은 주소의 몫으로 세지 않는다', async () => {
         const mute = await mutePhones(LIMITS.PHONES_UNSEATED_PER_ADDRESS, () => '203.0.113.1');
         await phoneFrom(1).open;
@@ -425,10 +471,11 @@ describe('붙기', () => {
         const other = await mutePc('two');
         const mine: Awaited<ReturnType<typeof mutePc>>[] = [];
         for (let i = 0; i < LIMITS.CLOSING_PER_USER + 2; i++) mine.push(await mutePc('one'));
-        await until(() => mine[0].isCut());
-        expect([other, ...mine].map((m) => m.isCut())).toEqual([false, true, ...mine.slice(1).map(() => false)]);
-        const seated = await seatPc();
+        // 다음 PC 가 오기를 기다리지 않는다
+        expect(relay!.pcs.size).toBe(1 + LIMITS.CLOSING_PER_USER);
         await until(() => mine[1].isCut());
+        expect([other, ...mine].map((m) => m.isCut())).toEqual([false, true, true, ...mine.slice(2).map(() => false)]);
+        const seated = await seatPc();
         expect(relay!.pcs.size).toBe(1 + LIMITS.CLOSING_PER_USER + 1);
         expect(seated.ws.readyState).toBe(WebSocket.OPEN);
     });
