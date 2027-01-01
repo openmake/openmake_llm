@@ -172,6 +172,7 @@ test('짝짓기: 새 방이 30초까지 없으면 적은 것을 지우고 짝을
     }
     assert.deepEqual(b.link.get(), { at: 'repair', why: 'gone' });
     await until(() => b.store.pair === null, '지움');
+    assert.ok(b.desk.dialed.length * 2 <= 30, `${b.desk.dialed.length}번 붙음`); // 짝짓기를 잇달아 두 번 해도 중계가 받는다
 });
 
 test('짝짓기: 읽지 못하는 QR, 잠금 없는 폰, 늦음, 다른 PC, 적지 못함은 짝짓지 않는다', async (t) => {
