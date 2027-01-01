@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
-import { QuotaBar } from "@/components/usage/quota-bar";
+import { QuotaBar, UnlimitedQuotaLine } from "@/components/usage/quota-bar";
 import { toBcp47 } from "@/i18n/config";
 import { ApiClient } from "@/lib/api-client";
 
@@ -74,30 +74,23 @@ export function SystemTokenMonitor() {
         <CardTitle>{t("systemMonitorTitle")}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
-        {quota && quota.hourly.limit <= 0 && quota.weekly.limit <= 0 && (
-          <p className="text-sm text-muted">{t("globalWindowTokens", {
-            hourly: fmtNum(quota.hourly.used, locale), weekly: fmtNum(quota.weekly.used, locale),
-          })}</p>
-        )}
-        {/* 전역 쿼터 소진율 (서버 전체 기준 — 개인 쿼터와 별개) */}
-        {quota && (quota.hourly.limit > 0 || quota.weekly.limit > 0) && (
+        {/* 전역 사용량 (서버 전체 기준 — 개인 쿼터와 별개). 한도가 없는 창은 쓴 양과 "제한 없음" */}
+        {quota && (
           <div className="space-y-4">
             <p className="text-xs font-medium text-fg-2">{t("globalQuotaTitle")}</p>
-            {quota.hourly.limit > 0 && (
-              <QuotaBar
-                label={t("quotaHourly")}
-                win={quota.hourly}
-                locale={locale}
-                resetLabel={t("globalQuotaNote")}
-              />
-            )}
-            {quota.weekly.limit > 0 && (
-              <QuotaBar
-                label={t("quotaWeekly")}
-                win={quota.weekly}
-                locale={locale}
-                resetLabel={t("globalQuotaNote")}
-              />
+            {([["quotaHourly", quota.hourly], ["quotaWeekly", quota.weekly]] as const).map(([label, win]) =>
+              win.limit > 0 ? (
+                <QuotaBar key={label} label={t(label)} win={win} locale={locale} resetLabel={t("globalQuotaNote")} />
+              ) : (
+                <UnlimitedQuotaLine
+                  key={label}
+                  label={t(label)}
+                  used={win.used}
+                  locale={locale}
+                  unlimitedLabel={t("quotaUnlimited")}
+                  resetLabel={t("globalQuotaNote")}
+                />
+              ),
             )}
           </div>
         )}

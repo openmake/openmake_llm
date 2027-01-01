@@ -2877,7 +2877,6 @@
     "statementUnpriced": "{qty} ohne Satz",
     "statementUnpricedHint": "Mengen ohne Satz werden mit 0 gezählt, weil kein Satz hinterlegt ist. Das bedeutet nicht kostenlos, und ein später hinterlegter Satz berechnet frühere Einträge nicht neu.",
     "monthlyCoverage": "Erfasste Tokens · vom {from} bis zum Beginn des {to} (UTC). Anfragen, Fehler und Antwortzeiten beziehen sich auf gemessene Modellaufrufe.",
-    "globalWindowTokens": "Server-Tokens · Stunde {hourly} · Woche {weekly}",
     "quotaRequestHistory": "Kontingentanträge",
     "quotaGrants": "Zusätzlich gewährtes Kontingent",
     "quotaRequestFailed": "Zusätzliches Kontingent konnte nicht angefordert werden.",

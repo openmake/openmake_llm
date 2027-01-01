@@ -334,7 +334,7 @@ export class LLMClient {
             throw err;
         } finally {
             // 예약 정산 — 성공은 실측 토큰, 오류·중단은 0(전액 환불). fail-open.
-            void settleUserQuota(reservation, settledTokens);
+            await settleUserQuota(reservation, settledTokens);
         }
     }
 

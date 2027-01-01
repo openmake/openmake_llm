@@ -9,6 +9,7 @@ import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks
 import ko from '../../apps/web/messages/ko.json';
 import { useAppStore } from '../../apps/web/lib/store';
 import UsagePage from '../../apps/web/app/(workspace)/usage/page';
+import { SystemTokenMonitor } from '../../apps/web/components/admin/system-token-monitor';
 import SystemSettingsPage from '../../apps/web/app/(workspace)/admin/system-settings/page';
 
 const u = ko.usage;
@@ -74,5 +75,26 @@ test('관리자 시스템 설정 — 두 토큰 한도에만 "0 = 제한 없음"
     assert.deepEqual(noted, ['LLM_HOURLY_TOKEN_LIMIT', 'LLM_WEEKLY_TOKEN_LIMIT']);
   } finally {
     await v.cleanup();
+  }
+});
+
+test('관리자 서버 사용량 — 한도가 있는 창은 막대, 없는 창은 쓴 양과 "제한 없음"', async () => {
+  signIn('admin');
+  for (const [hourly, weekly, shown, unlimited] of [
+    [win(50, 0), win(250, 1000), '250 / 1,000 (25%)', 1],
+    [win(50, 0), win(250, 0), `250 · ${u.quotaUnlimited}`, 2],
+  ] as const) {
+    const v = await mount(<Providers><SystemTokenMonitor /></Providers>, {
+      'GET /api/monitoring/quota': () => ok({ hourly, weekly }),
+      'GET /api/monitoring/usage/daily': () => fail(500, 'INTERNAL', 'x'),
+      'GET /api/monitoring/usage/hourly': () => fail(500, 'INTERNAL', 'x'),
+    });
+    try {
+      await v.until(() => v.text().includes(shown), '주간');
+      assert.ok(v.text().includes(`50 · ${u.quotaUnlimited}`));
+      assert.equal(v.text().split(u.quotaUnlimited).length - 1, unlimited);
+    } finally {
+      await v.cleanup();
+    }
   }
 });
