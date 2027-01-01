@@ -2,7 +2,7 @@
  * 묶음의 속글(규격 4.1). 첫 바이트가 갈래다. 길이가 정해진 것은 딱 맞아야 하고, 남는 바이트가 있으면 거절한다.
  */
 import { type Bytes, cat, int, lp, need, Reader, RemoteError, text, utf8 } from './bytes';
-import { readJson, writeJson } from './json';
+import { readJson } from './json';
 import { sha256 } from './keys';
 
 /** PC 가 낸 물음 하나. `shown` 은 받은 바이트 그대로이고, 허락의 서명은 이 바이트를 덮는다 */
@@ -36,7 +36,8 @@ export interface Answer {
 
 /** 폰이 보내는 것 */
 export type ToDesk =
-    | { kind: 'json'; value: unknown }
+    /** `text` 는 이미 JSON 인 글이다. 값을 받아 글로 바꾸지 않는다 — 부른 쪽의 `toJSON` 이 여기서 돌게 된다 */
+    | { kind: 'json'; text: string }
     | { kind: 'approve'; id: number; n: Uint8Array; answer: Answer }
     | { kind: 'deny'; id: number; n: Uint8Array }
     /** 그렸다. `shown` 은 받은 바이트 그대로 */
@@ -105,7 +106,12 @@ const answerBytes = (answer: Answer): Bytes => cat(...ANSWER.map(([name, most]) 
  */
 export function writeToDesk(m: ToDesk): Bytes {
     switch (m.kind) {
-        case 'json': return cat([SAYS.json], utf8(writeJson(m.value)));
+        case 'json': {
+            const { text: said } = m;
+            need(typeof said === 'string', 'json');
+            readJson(said);
+            return cat([SAYS.json], utf8(said));
+        }
         case 'approve': return cat([SAYS.approve], idAndN(m.id, m.n), answerBytes(m.answer));
         case 'deny': return cat([SAYS.deny], idAndN(m.id, m.n));
         case 'drawn': return cat([SAYS.drawn], idAndN(m.id, m.n), m.shown);

@@ -58,13 +58,24 @@ export interface Identity {
     readonly publicKey: Uint8Array;
 }
 
-/** 밖에서 받은 것이 `makeIdentity` 가 낸 꼴인가 — 누르지 않은 P-256 점과, 꺼낼 수 없는 P-256 서명 열쇠 */
-export function isIdentity(who: Identity): boolean {
-    const { secret, publicKey } = who;
-    if (!(publicKey instanceof Uint8Array) || !isPoint(publicKey) || !(secret instanceof CryptoKey)) return false;
-    // 이 곡선으로 서명할 수 있는 열쇠는 ECDSA 의 개인 열쇠뿐이다
-    return secret.usages.includes('sign') && !secret.extractable && (secret.algorithm as EcKeyAlgorithm).namedCurve === ECDSA.namedCurve;
+/** 바로 확인할 수 있는 꼴인가 — 누르지 않은 점 65바이트와, 꺼낼 수 없는 P-256 서명 열쇠 */
+function looksRight({ secret, publicKey }: Identity): boolean {
+    return publicKey instanceof Uint8Array && isPoint(publicKey) && secret instanceof CryptoKey
+        // 이 곡선으로 서명할 수 있는 열쇠는 ECDSA 의 개인 열쇠뿐이다
+        && secret.usages.includes('sign') && !secret.extractable && (secret.algorithm as EcKeyAlgorithm).namedCurve === ECDSA.namedCurve;
 }
+
+/** 밖에서 받은 신원을 베껴 쓴다. `makeIdentity` 가 낸 꼴이 아니거나 공개 키가 곡선 위의 점이 아니면 쓰지 않는다 */
+export async function takeIdentity({ secret, publicKey }: Identity): Promise<Identity> {
+    need(looksRight({ secret, publicKey }), 'identity');
+    const who = { secret, publicKey: publicKey.slice() };
+    await pointKey(who.publicKey, 'identity');
+    return who;
+}
+
+/** 확인용 공개 키. 들일 때 WebCrypto 가 곡선 위의 점인지 본다 */
+const pointKey = (point: Uint8Array, where: string): Promise<CryptoKey> =>
+    subtle.importKey('raw', cat(point), ECDSA, false, ['verify']).catch(() => { throw new RemoteError(where); });
 
 export async function makeIdentity(): Promise<Identity> {
     const pair = await subtle.generateKey(ECDSA, false, ['sign', 'verify']);
@@ -73,9 +84,7 @@ export async function makeIdentity(): Promise<Identity> {
 
 export async function isSigned(publicKey: Uint8Array, signature: Uint8Array, data: Uint8Array): Promise<boolean> {
     need(isPoint(publicKey), 'key');
-    const key = await subtle.importKey('raw', cat(publicKey), ECDSA, false, ['verify'])
-        .catch(() => { throw new RemoteError('key'); });
-    return subtle.verify(ECDSA_SHA256, key, cat(signature), cat(data));
+    return subtle.verify(ECDSA_SHA256, await pointKey(publicKey, 'key'), cat(signature), cat(data));
 }
 
 /** 맺기마다 새로 만드는 것. 만드는 곳은 `newHand` 하나이고, 넘겨받는 곳은 없다 */

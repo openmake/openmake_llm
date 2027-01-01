@@ -57,19 +57,23 @@ export class PhoneSession {
         return this.lanes === null;
     }
 
-    /** `first` 는 부른 그 자리에서, `work` 는 앞의 것이 끝난 뒤에 한다 */
+    /**
+     * 먼저 줄에 자리를 잡는다. `first` 는 그다음 부른 그 자리에서 값을 적어 두는 것이고, `work` 는 앞의 것이 끝난 뒤에 한다.
+     * `first` 가 어긋난 것도 제 차례가 와야 어긋난다 — 앞에 선 것을 끊지 않는다.
+     */
     private inLine<A, T>(first: () => A, work: (lanes: { sends: Lane; opens: Lane }, got: A) => Promise<T>): Promise<T> {
-        const turn = this.orClose(async () => {
-            this.needOpen();
-            const got = first();
-            await this.line;
-            const made = await work(this.needOpen(), got);
+        const before = this.line;
+        let leave = () => undefined as void;
+        this.line = new Promise<void>((done) => { leave = done; });
+        const got = (async () => first())();
+        got.catch(() => undefined);
+        return this.orClose(async () => {
+            await before;
+            const made = await work(this.needOpen(), await got);
             // 그 사이에 닫았으면 쓰지 않는다
             this.needOpen();
             return made;
-        });
-        this.line = turn.catch(() => undefined);
-        return turn;
+        }).finally(leave);
     }
 
     private needOpen(): { sends: Lane; opens: Lane } {

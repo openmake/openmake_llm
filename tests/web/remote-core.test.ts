@@ -439,7 +439,7 @@ test('연결: 하나라도 어긋나면 두 방향이 모두 끝난다', async (
         const c = await joined();
         assert.equal(await where(act(c)), want, name);
         assert.ok(c.session.closed, name);
-        assert.equal(await where(c.session.tell({ kind: 'json', value: 1 })), 'spent', name);
+        assert.equal(await where(c.session.tell({ kind: 'json', text: '1' })), 'spent', name);
         assert.equal(await where(c.session.hear(await c.say(unhex('20')))), 'spent', name);
     }
 });
@@ -450,7 +450,7 @@ test('연결: 함께 불러도 부른 차례대로 번호를 잡고 그 차례�
     const done: number[] = [];
     const sizes = [90_000, 10, 60_000, 0, 30_000];
     const sent = await Promise.all(sizes.map((size, i) =>
-        c.session.tell({ kind: 'json', value: 'x'.repeat(size) }).then((f) => { done.push(i); return f; })));
+        c.session.tell({ kind: 'json', text: `"${'x'.repeat(size)}"` }).then((f) => { done.push(i); return f; })));
     assert.deepEqual(done, [0, 1, 2, 3, 4]);
     for (const [i, f] of sent.entries()) assert.equal((await c.reads.open(KIND.sealed, f)).length, sizes[i] + 3);
 
@@ -465,7 +465,7 @@ test('연결: 함께 불러도 부른 차례대로 번호를 잡고 그 차례�
     const pc = await Lane.of(new Uint8Array(32));
     const session: PhoneSession = new PhoneSession({ sends, opens: real }, new Secrets(), new Uint8Array(32), new Uint8Array(65), null);
     await session.hear(await pc.seal(KIND.sealed, unhex('20')));
-    assert.equal(await where(session.tell({ kind: 'json', value: 1 })), 'spent');
+    assert.equal(await where(session.tell({ kind: 'json', text: '1' })), 'spent');
 });
 
 test('연결: 번호가 2^20 에 닿으면 끝난다', async () => {
@@ -474,8 +474,8 @@ test('연결: 번호가 2^20 에 닿으면 끝난다', async () => {
     sends.next = COUNT_MAX - 1;
     const session = new PhoneSession({ sends, opens }, new Secrets(), new Uint8Array(32), new Uint8Array(65), null);
     await session.hear(await (await Lane.of(traffic)).seal(KIND.sealed, unhex('20')));
-    await session.tell({ kind: 'json', value: 1 });
-    assert.equal(await where(session.tell({ kind: 'json', value: 1 })), 'count');
+    await session.tell({ kind: 'json', text: '1' });
+    assert.equal(await where(session.tell({ kind: 'json', text: '1' })), 'count');
     assert.ok(session.closed);
 });
 
@@ -487,7 +487,7 @@ const FROM_DESK: Record<string, Uint8Array> = {
     enroll: cat([0x22], N(1), new Uint8Array(16)), paired: cat([0x23], ROOM), result: cat([0x24], new Uint8Array(8), N(1), [1]),
 };
 const FROM_PHONE: Record<string, ToDesk> = {
-    json: { kind: 'json', value: 1 }, drawn: { kind: 'drawn', id: 0, n: N(1), shown: N(0) }, deny: { kind: 'deny', id: 0, n: N(1) },
+    json: { kind: 'json', text: '1' }, drawn: { kind: 'drawn', id: 0, n: N(1), shown: N(0) }, deny: { kind: 'deny', id: 0, n: N(1) },
     approve: { kind: 'approve', id: 0, n: N(1), answer: ANSWER }, enrolled: { kind: 'enrolled', n: N(1), auth: N(0), client: N(0) },
     unlock: { kind: 'unlock', n: N(1), answer: ANSWER }, paired_ok: { kind: 'paired_ok' },
     'enrolled 다른 n': { kind: 'enrolled', n: N(2), auth: N(0), client: N(0) }, 'unlock 다른 n': { kind: 'unlock', n: N(2), answer: ANSWER },
@@ -557,6 +557,26 @@ test('차례: 먼저 온 것을 푸는 동안 보낸 것은 그것을 읽은 뒤
     }
 });
 
+test('차례: 메시지를 읽는 동안 부른 쪽의 코드가 돌아도 먼저 부른 것이 먼저다', async () => {
+    const session = new PhoneSession({ sends: await Lane.of(N(1)), opens: await Lane.of(N(2)) }, new Secrets(), N(9), N(8), null);
+    const from = await Lane.of(N(2));
+    await session.hear(await from.seal(KIND.sealed, FROM_DESK.ready));
+    const locked = await from.seal(KIND.sealed, FROM_DESK.locked);
+    const done: string[] = [];
+    let hearing: Promise<unknown> = Promise.resolve();
+    // 칸을 읽는 자리에서 `hear` 를 부른다. 나중에 부른 것이므로, 보내기는 아직 열린 때의 차례다
+    const telling = session.tell({ kind: 'json', get text() { hearing = session.hear(locked).then(() => done.push('hear')); return '1'; } }).then(() => done.push('tell'));
+    await telling;
+    await hearing;
+    assert.deepEqual(done, ['tell', 'hear']);
+
+    // 적을 수 없는 메시지도 제 차례에 어긋난다. 먼저 온 것은 읽힌다
+    const unlocked = session.tell(FROM_PHONE.unlock);
+    const hears = session.hear(await from.seal(KIND.sealed, FROM_DESK.ready));
+    const bad = where(session.tell({ kind: 'json', text: '1.5' }));
+    assert.deepEqual([await where(unlocked), await where(hears), await bad, session.closed], ['ok', 'ok', 'json', true]);
+});
+
 test('신원: 밖에서 받은 것이 꺼낼 수 없는 P-256 서명 열쇠와 그 점의 꼴이 아니면 맺기를 시작하지 않는다', async () => {
     const good = await makeIdentity();
     const made = async (name: string, namedCurve: string, extractable: boolean, uses: KeyUsage[]) =>
@@ -564,6 +584,8 @@ test('신원: 밖에서 받은 것이 꺼낼 수 없는 P-256 서명 열쇠와 �
     const key = await made('ECDSA', 'P-256', false, ['sign', 'verify']);
     const bad: [string, unknown][] = [
         ['짧은 점', { ...good, publicKey: good.publicKey.slice(1) }], ['긴 점', { ...good, publicKey: cat(good.publicKey, [0]) }],
+        ['곡선 밖의 점', { ...good, publicKey: cat([4], new Uint8Array(64)) }], ['곡선 밖의 점 2', { ...good, publicKey: cat([4], N(1), N(1)) }],
+        ['33바이트로 누른 점', { ...good, publicKey: cat([2 + (good.publicKey[64] & 1)], good.publicKey.slice(1, 33)) }],
         ['누른 점', { ...good, publicKey: cat([2], good.publicKey.slice(1)) }], ['바이트가 아님', { ...good, publicKey: [...good.publicKey] }],
         ['점이 없음', { secret: good.secret }], ['열쇠가 없음', { publicKey: good.publicKey }], ['열쇠가 아님', { ...good, secret: {
             type: 'private', extractable: false, usages: ['sign'], algorithm: { name: 'ECDSA', namedCurve: 'P-256' } } }],
@@ -855,14 +877,14 @@ test('부른 뒤에 부른 쪽이 값을 바꿔도 부를 때의 것으로 한�
     const sent = async (make: () => ToDesk, change: (m: never) => void) => {
         const wanted = await write(make());
         const m = make();
-        const going = [c.session.tell({ kind: 'json', value: 0 }), c.session.tell(m)];
+        const going = [c.session.tell({ kind: 'json', text: '0' }), c.session.tell(m)];
         change(m as never);
         const [, got] = await Promise.all(going);
         c.reads.next++;
         assert.equal(hex(await c.reads.open(KIND.sealed, got)), hex(wanted));
     };
     const answer = (): Answer => ({ credential: N(1), auth: N(2), client: N(3), signature: N(4), user: N(5) });
-    await sent(() => ({ kind: 'json', value: { a: [1] } }), (m: { value: { a: number[] } }) => m.value.a.push(2));
+    await sent(() => ({ kind: 'json', text: '{"a":[1]}' }), (m: { text: string }) => { m.text = '{"a":[2]}'; });
     await sent(() => ({ kind: 'drawn', id: 3, n: N(1), shown: N(2) }), (m: { shown: Uint8Array; id: number }) => { wipe(m.shown); m.id = 9; });
     await sent(() => ({ kind: 'approve', id: 3, n: N(1), answer: answer() }), (m: { n: Uint8Array; answer: Answer }) => wipe(m.n, m.answer.auth, m.answer.signature));
     await sent(() => ({ kind: 'deny', id: 3, n: N(1) }), (m: { kind: string; n: Uint8Array }) => { m.kind = 'json'; wipe(m.n); });
@@ -965,12 +987,12 @@ test('메시지: 세션 이름은 받은 바이트 그대로 서명하는 글에
 
 /** 두 쪽의 시험이 함께 쓰는 수의 글(규격 11.1). openmake_code 의 refusals.rs 와 같은 목록이다 */
 const REFUSED_NUMBERS = [
-    '1.0', '1.5', '-0.5', '1e3', '-0', '9007199254740992', '-9007199254740992',
+    '1.0', '1.5', '-0.5', '1e3', '-0', '-1', '9007199254740992', '-10', '-9007199254740991',
     '-1.5', '-1.0', '1E3', '0e0', '1e-3', '1e999', '0.0', '-0.0', '9007199254740991.0', '18446744073709551616',
 ];
-const TAKEN_NUMBERS = ['0', '1', '-1', '10', '-10', '9007199254740991', '-9007199254740991'];
+const TAKEN_NUMBERS = ['0', '1', '10', '9007199254740991'];
 
-test('메시지: JSON 은 값 하나이고 수는 정수로 적은 ±(2^53-1) 안이다', async () => {
+test('메시지: JSON 은 값 하나이고 수는 숫자로만 적은 0 이상 2^53-1 이하다', async () => {
     const json = (s: string) => readWhere(cat([0x01], new TextEncoder().encode(s)));
     for (const s of ['null', '0', '9007199254740991', ' {"a":[1,"99999999999999999999"]} ', '"\\ud83d\\ude00"']) {
         assert.equal(await json(s), 'ok', s);
@@ -983,31 +1005,29 @@ test('메시지: JSON 은 값 하나이고 수는 정수로 적은 ±(2^53-1) �
     const pc: [string, boolean][] = [
         ['{}', true], [' [null, true, "a", {"b": [0]}] ', true], ['9007199254740991', true],
         ['"9007199254740992"', true], ['', false], [' ', false], ['가', false], ['{} {}', false], ['{},', false], ['{', false], ['\u{feff}{}', false],
-        ['NaN', false], ["{'a': 1}", false], ['"\\ud800"', false], ['9007199254740992', false], ['-1', true], ['-1.0', false], ['1e20', false],
-        ['9007199254740992.0', false], ['18446744073709551616', false], ['1e999', false], ['{"a": [{"id": 9007199254740992}]}', false], ['{"a": [0, -1]}', true],
+        ['NaN', false], ["{'a': 1}", false], ['"\\ud800"', false], ['9007199254740992', false], ['-1', false], ['-1.0', false], ['1e20', false],
+        ['9007199254740992.0', false], ['18446744073709551616', false], ['1e999', false], ['{"a": [{"id": 9007199254740992}]}', false], ['{"a": [0, -1]}', false],
     ];
     for (const [s, ok] of pc) assert.equal(await json(s), ok ? 'ok' : 'json', s);
     // 묻힌 깊이는 127 까지. 읽은 값에 남지 않는, 덮인 칸의 값도 본다
     const deep = (n: number) => '['.repeat(n) + ']'.repeat(n);
     for (const [s, ok] of [
         [deep(127), true], [deep(128), false], ['{"a":'.repeat(127) + '1' + '}'.repeat(127), true], ['{"a":'.repeat(128) + '1' + '}'.repeat(128), false],
-        ['[[],[[]]]'.repeat(1), true], [`[${Array(200).fill('[]').join()}]`, true], ['{"a":-0,"a":1}', false], ['{"a":"\\ud800","a":1}', false],
+        ['[[],[[]]]'.repeat(1), true], [`[${Array(200).fill('[]').join()}]`, true], ['{"a":-1,"a":1}', false], ['{"a":"\\ud800","a":1}', false],
         ['{"a":1,"a":2}', true], ['"[[\\"{-1"', true], ['{"-1":"1e20"}', true], ['"\\\\"', true],
     ] as const) assert.equal(await json(s), ok ? 'ok' : 'json', s.slice(0, 40));
-    for (const s of ['', '{} {}', '[1,]', '9007199254740992', '9007199254740993', '1e20', '1e400', '{"a":[{"b":-3.0}]}', '"\\ud83d"', '{"\\ud83d":1}', '\ufeff1']) {
+    for (const s of ['', '{} {}', '[1,]', '9007199254740992', '9007199254740993', '1e20', '1e400', '{"a":[{"b":-3}]}', '"\\ud83d"', '{"\\ud83d":1}', '\ufeff1']) {
         assert.equal(await json(s), 'json', s);
     }
     assert.equal(await readWhere(unhex('01ff')), 'json');
 
-    const say = (value: unknown) => where(write({ kind: 'json', value }));
-    for (const value of [NaN, Infinity, -1.5, -(2 ** 53), 1.5, 1e21, 2 ** 53, '\ud83d', { '\ud83d': 1 }, [[-0.5]], undefined, () => 1, 1n, { toJSON: () => 0.5 }, { toJSON: () => NaN }, { toJSON: () => '\ud83d' }, [new Date(NaN), { toJSON: () => 2 ** 53 }],
-        JSON.parse(deep(128))]) assert.equal(await say(value), 'json', typeof value);
-    assert.equal(text(await write({ kind: 'json', value: { toJSON: () => ({ a: 1 }) } })), '\u0001{"a":1}');
-    assert.equal(text(await write({ kind: 'json', value: [-1, -(2 ** 53 - 1)] })), '\u0001[-1,-9007199254740991]');
-    const round: unknown[] = [];
-    round.push(round);
-    assert.equal(await say(round), 'json');
-    assert.equal(text(await write({ kind: 'json', value: { 질문: '안녕', id: 3 } })), '\u0001{"질문":"안녕","id":3}');
+    // 보내는 글도 같은 규칙으로 보고, 받은 글자 그대로 나간다. 글이 아닌 것은 글로 바꾸지 않는다
+    const say = (text: unknown) => where(write({ kind: 'json', text } as ToDesk));
+    for (const s of [...REFUSED_NUMBERS, '', 'NaN', 'undefined', '{} {}', '"\\ud83d"', '"\ud83d"', '\ud83d', '{"\ud83d":1}', deep(128)]) assert.equal(await say(s), 'json', s);
+    for (const s of [...TAKEN_NUMBERS, ' {"질문": "안녕", "id": 3} ', deep(127)]) {
+        assert.equal(hex(await write({ kind: 'json', text: s })), hex(cat([1], utf8(s))));
+    }
+    for (const x of [1, null, undefined, { toJSON: () => 1 }, { toString: () => '1' }, Object('1')]) assert.equal(await say(x), 'json');
 });
 
 test('메시지: 보내는 칸의 길이를 지킨다', async () => {
