@@ -56,7 +56,13 @@ async function bed(t: TestContext) {
     const pass = (ms: number) => t.mock.timers.tick(ms);
     const step = (name: string) => until(() => { const s = link.get(); return s.at === 'open' && s.card?.step === name; }, `물음 ${name}`);
     const heard = (kind: string, n = 1) => until(() => desk.of(kind).length >= n, `${kind} ${n}`);
-    return { desk, passkey, store, env, link, seen, at, open, pass, step, heard };
+    /** 화면에 있는(사라졌으면 마지막에 있던) 카드의 단추를 누른다 */
+    const press = (how: 'approve' | 'deny') => {
+        const ask = [...seen, link.get()].flatMap((s) => (s.at === 'open' && s.card ? s.card.ask : [])).at(-1);
+        assert.ok(ask, '단추가 있던 적이 없다');
+        return link[how](ask);
+    };
+    return { desk, passkey, store, env, link, seen, at, open, pass, step, heard, press };
 }
 type Bed = Awaited<ReturnType<typeof bed>>;
 
@@ -345,7 +351,7 @@ test('틈: 확인의 답이 돌아오는 사이 어느 때에 그 물음이 사�
         await until(() => b.open().more === 1, '둘');
         await draw(b, 1);
         b.passkey.mode = 'wait';
-        const going = b.link.approve();
+        const going = b.press('approve');
         b.passkey.release();
         await gap();
         // 보내기로 한 뒤에는 PC 의 말이 그 보냄 뒤에 줄을 선다
@@ -493,20 +499,20 @@ test('물음(같은 대본): ls 를 허락하고 rm x 를 거절한다. 그리�
     await b.step('drawing');
     await quiet();
     assert.deepEqual(b.desk.of('drawn'), []); // 화면이 그렸다고 할 때까지
-    await b.link.approve();
-    await b.link.deny();
+    await b.press('approve');
+    await b.press('deny');
     assert.deepEqual(b.desk.heard, []);
 
     await b.link.drawn(b.open().card!.ask, () => true);
     await b.heard('drawn');
     b.desk.drew(b.desk.of('drawn')[0], ls);
     b.pass(TIMES.ARM - 1);
-    await b.link.approve();
+    await b.press('approve');
     assert.equal(b.open().card!.step, 'armed');
     assert.equal(b.passkey.signals.length, 0);
     b.pass(1);
     assert.equal(b.open().card!.step, 'open');
-    await b.link.approve();
+    await b.press('approve');
     await b.heard('approve');
     await b.desk.approved(b.desk.of('approve')[0], ls);
     await quiet();
@@ -520,7 +526,7 @@ test('물음(같은 대본): ls 를 허락하고 rm x 를 거절한다. 그리�
     await b.step('drawing');
     assert.equal(b.open().note, null);
     await draw(b, 2);
-    await b.link.deny();
+    await b.press('deny');
     await b.heard('deny');
     assert.deepEqual([b.desk.of('deny')[0].id, b.desk.of('deny')[0].n], [2, hex(rm.n)]);
     await b.desk.result(rm, true);
@@ -533,7 +539,7 @@ test('물음(같은 대본): 받지 않은 답 뒤에 다시 낸 물음은 처�
     const first = await b.desk.ask(commandAsk(1, 'ls'));
     await b.step('drawing');
     await draw(b, 1);
-    await b.link.approve();
+    await b.press('approve');
     await b.heard('approve');
     await b.desk.result(first, false);
     await b.step('refused');
@@ -543,7 +549,7 @@ test('물음(같은 대본): 받지 않은 답 뒤에 다시 낸 물음은 처�
     await draw(b, 2);
     b.desk.drew(b.desk.of('drawn')[1], again);
     // 앞 물음의 늦은 결과는 이 물음의 것이 아니다
-    await b.link.approve();
+    await b.press('approve');
     await b.heard('approve', 2);
     await b.desk.result(first, true);
     await quiet();
@@ -572,7 +578,7 @@ test('물음: 한 물음을 폰에서도 답하고 PC 에서만 답한다는 목
     await draw(b, 1);
     await b.desk.now({ asks: [1], deskOnly: [{ id: 1, title: '고르세요' }] });
     await until(() => b.link.get().at !== 'open', '끊김');
-    await b.link.approve();
+    await b.press('approve');
     await quiet();
     assert.equal(b.desk.of('approve').length, 0);
 });
@@ -585,7 +591,7 @@ test('물음: 샌드박스가 꺼졌다는 명령은 카드가 되지 않는다.
     assert.equal(b.open().card, null);
     await b.link.drawn(off, () => true);
     b.pass(TIMES.ARM);
-    await b.link.approve();
+    await b.link.approve(off);
     await quiet();
     assert.deepEqual([b.desk.of('drawn').length, b.desk.of('approve').length], [0, 0]);
     // 열려 있던 카드도 꺼졌다는 것으로 다시 오면 닫힌다
@@ -594,9 +600,67 @@ test('물음: 샌드박스가 꺼졌다는 명령은 카드가 되지 않는다.
     await draw(b, 1);
     await b.desk.ask(commandAsk(1, 'ls', { command: { ...command, sandbox: false } } as never));
     await until(() => b.open().card === null, '닫힘');
-    await b.link.approve();
+    await b.press('approve');
     await quiet();
     assert.equal(b.desk.of('approve').length, 0);
+});
+
+test('물음: PC 에서만 답한다고 들은 번호로 온 물음은 답하지 못하고, 다음 목록이 맞게 오면 처음부터 그린다', async (t) => {
+    const b = await linked(t);
+    const list = (asks: number[], desk: number[]) => b.desk.json(JSON.stringify(
+        { type: 'now', session: null, asks, deskOnly: desk.map((id) => ({ id, title: `물음 ${id}` })), untold: 0 }));
+    const isHeld = () => { const s = b.open(); return !s.card && s.more === 0 && s.unreadable === 0; };
+    await list([], [1]);
+    await until(() => b.open().now?.deskOnly.length === 1, 'PC 에서만');
+    const ask = await b.desk.ask(commandAsk(1, 'ls'));
+    await quiet();
+    assert.ok(isHeld()); // PC 에서만 답하는 것으로만 보인다
+    assert.equal(await b.link.drawn(ask, () => true), false);
+    await b.link.approve(ask);
+    await b.link.deny(ask);
+    await quiet();
+    assert.deepEqual([b.desk.heard, b.passkey.signals.length], [[], 0]);
+
+    // 다른 물음은 그대로 답한다. 쥔 것은 세지 않는다
+    await b.desk.ask(commandAsk(2, 'ls'));
+    await b.step('drawing');
+    assert.deepEqual([b.open().card!.ask.id, b.open().more], [2, 0]);
+
+    // 폰에서 답할 것이라고 다시 들으면 그린 뒤에야 단추가 열린다
+    await list([1], []);
+    await until(() => b.open().card?.ask.id === 1, '다시 물음');
+    assert.equal(b.open().card!.step, 'drawing');
+    await b.press('approve');
+    assert.deepEqual(b.desk.heard, []);
+    await draw(b, 1);
+    await b.press('approve');
+    await b.heard('approve');
+
+    // PC 에서만 답한다는 목록이 이어지면 쥔 것도 버린다
+    await list([], [3]);
+    await until(() => b.open().now?.deskOnly[0]?.id === 3, '또 PC 에서만');
+    await b.desk.ask(commandAsk(3, 'ls'));
+    await quiet();
+    await list([], [3]);
+    await list([], []);
+    await until(() => b.open().now?.deskOnly.length === 0, '빈 목록');
+    assert.ok(isHeld());
+});
+
+test('물음: 단추를 누르는 사이 같은 번호의 물음이 바뀌었으면 아무것도 보내지 않는다', async (t) => {
+    const b = await linked(t);
+    await b.desk.ask(commandAsk(1, 'ls'));
+    await b.step('drawing');
+    const was = b.open().card!.ask;
+    await draw(b, 1);
+    await b.desk.ask(commandAsk(1, 'rm x'));
+    await b.step('drawing');
+    await draw(b, 2);
+    assert.equal(b.open().card!.step, 'open');
+    await b.link.approve(was);
+    await b.link.deny(was);
+    await quiet();
+    assert.deepEqual([b.desk.of('approve').length, b.desk.of('deny').length, b.passkey.signals.length], [0, 0, 0]);
 });
 
 test('물음: 확인을 그만두면 다시 누를 수 있고, 확인하는 사이 물음이 바뀌거나 잠기면 답을 버린다', async (t) => {
@@ -605,10 +669,10 @@ test('물음: 확인을 그만두면 다시 누를 수 있고, 확인하는 사�
     await b.step('drawing');
     await draw(b, 1);
     b.passkey.mode = 'no';
-    await b.link.approve();
+    await b.press('approve');
     assert.deepEqual([b.open().card!.step, b.open().card!.isMissed], ['open', true]);
     b.passkey.mode = 'wait';
-    const waiting = b.link.approve();
+    const waiting = b.press('approve');
     await b.step('checking');
     await b.desk.ask(commandAsk(1, 'ls -a'));
     await b.step('drawing');
@@ -619,7 +683,7 @@ test('물음: 확인을 그만두면 다시 누를 수 있고, 확인하는 사�
     assert.equal(b.open().card!.step, 'drawing');
 
     await draw(b, 2);
-    const locked = b.link.approve();
+    const locked = b.press('approve');
     await b.step('checking');
     await b.desk.locked();
     await b.at('locked');
@@ -635,7 +699,7 @@ test('물음: 답을 보낸 뒤 결과가 오지 않거나 끊기거나 물음�
         await b.desk.ask(commandAsk(n, 'ls'));
         await b.step('drawing');
         await draw(b, n);
-        await b.link.approve();
+        await b.press('approve');
         await b.heard('approve', n);
     };
     await send(1);
@@ -658,7 +722,7 @@ test('물음: 답을 보내지 못한 채 결과를 모른다고 했으면, 뒤�
     await b.desk.ask(commandAsk(1, 'ls'));
     await b.step('drawing');
     await draw(b, 1);
-    const going = b.link.deny();
+    const going = b.press('deny');
     b.pass(TIMES.RESULT);
     await going;
     await quiet();
@@ -778,7 +842,7 @@ test('잠김: 앞 물음의 제목과 결과는 잠긴 동안 어디에도 없�
         const ask = await b.desk.ask(commandAsk(n, 'ls'));
         await b.step('drawing');
         await draw(b, n);
-        await b.link.approve();
+        await b.press('approve');
         await b.heard('approve', n);
         return ask;
     };
@@ -1004,7 +1068,7 @@ test('보내기: 먼저 온 것을 다 다룬 뒤에 보내므로, 그 사이에
     await b.step('drawing');
     await draw(b, 1);
     await b.desk.ask(commandAsk(1, 'ls -a'));
-    const denying = b.link.deny();
+    const denying = b.press('deny');
     assert.equal(b.open().card!.step, 'sent');
     await denying;
     await b.step('drawing');

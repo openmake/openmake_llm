@@ -88,7 +88,7 @@ async function collect(): Promise<{ headers: string[]; requests: string[] }[]> {
 }
 
 /**
- * 하나뿐인 예외. 풀면 `/remote` 가 되는 다른 글자의 주소를 앱의 라우터가 미리 받을 때, 머리말 없는 404 에 보고 전용 정책이 붙는다
+ * 승인된 예외(이 화면의 범위로 정함). 하나뿐이다. 풀면 `/remote` 가 되는 다른 글자의 주소를 앱의 라우터가 미리 받을 때, 머리말 없는 404 에 보고 전용 정책이 붙는다
  * (그 주소를 보통으로 부를 때와 같아진다). Next 가 푼 경로로 고르고 그 머리말을 지워, matcher 로도 proxy 로도 가를 수 없다.
  */
 const EXCEPT = '/%72emote prefetch';
