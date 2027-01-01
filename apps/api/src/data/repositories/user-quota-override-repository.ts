@@ -28,9 +28,14 @@ export class UserQuotaOverrideRepository extends BaseRepository {
         return (r.rowCount ?? 0) > 0;
     }
 
-    async get(userId: string): Promise<UserQuotaOverrideRow | null> {
-        const r = await this.query<UserQuotaOverrideRow>('SELECT * FROM user_quota_overrides WHERE user_id = $1', [userId]);
-        return r.rows[0] ?? null;
+    /** 한도 판정에 쓰는 것 — 사용자의 덮어쓰기 행과 저장된 전역 설정값(없는 키는 빠진다)을 한 번에 읽는다 */
+    async getWithSettings(userId: string, settingKeys: string[]): Promise<{ row: UserQuotaOverrideRow | null; settings: Record<string, string> }> {
+        const r = await this.query<UserQuotaOverrideRow & { settings: Record<string, string> | null }>(
+            `SELECT o.*, s.settings
+             FROM (SELECT jsonb_object_agg(key, value) AS settings FROM system_settings WHERE key = ANY($2)) s
+             LEFT JOIN user_quota_overrides o ON o.user_id = $1`, [userId, settingKeys]);
+        const { settings, ...row } = r.rows[0];
+        return { row: row.user_id === null ? null : row, settings: settings ?? {} };
     }
 
     /** 관리자 목록 — 사용자 이름을 함께(삭제된 관리자는 updated_by NULL). */

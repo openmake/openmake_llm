@@ -2667,7 +2667,7 @@
   },
   "adminSystemSettings": {
     "title": "系统设置",
-    "description": "管理运营设置（OAuth、搜索、通知、推送、LLM 网关）。此处保存的值（DB）优先于 .env。服务器以多个进程运行时，保存的值会在 10 秒内应用到其他进程。",
+    "description": "管理运营设置（OAuth、搜索、通知、推送、LLM 网关）。此处保存的值（DB）优先于 .env。服务器以多个进程运行时，保存的值会在 5 秒内应用到其他进程。",
     "loadError": "加载失败。",
     "saveFailed": "保存失败。",
     "save": "保存",
@@ -3904,7 +3904,7 @@
     "orgIdPlaceholder": "组织 id",
     "overrides": {
       "title": "按用户限额",
-      "help": "为该用户单独设置限额。留空使用全局值,0 表示不限。月费用单位为 USD micros(1 USD = 1,000,000)。服务器以多个进程运行时,保存的值会在 60 秒内应用到其他进程。",
+      "help": "为该用户单独设置限额。留空使用全局值,0 表示不限。月费用单位为 USD micros(1 USD = 1,000,000)。",
       "userId": "用户 id",
       "user": "用户",
       "hourly": "每小时令牌",

@@ -41,7 +41,6 @@ const UNIT_COST_KIND: Partial<Record<'images' | 'chars' | 'audio_bytes' | 'video
 };
 import type { CapabilityTarget } from './capability-resolver';
 import { recordUserUsage, settleUserQuota } from '../../llm/user-quota';
-import { StoredTokens } from '../../llm/stored-tokens';
 import { isExternalFullId } from '../../config/model-roles';
 import { kindFromMime, mimeFromName } from './media-io';
 import type { PlannerAttachmentMeta } from '../../prompts/orchestrator-planner';
@@ -337,7 +336,7 @@ export function recordUsage(userId: string | undefined, results: TaskResult[], t
     if (!userId) return;
     const now = Date.now();
     let localTokens = 0;
-    const stored = new StoredTokens();
+    const local: Array<Pick<Parameters<typeof recordLlmCost>[0], 'model' | 'promptTokens' | 'completionTokens' | 'ctx'>> = [];
     // 예약(P04) 정산 — 서버 키: usage 를 준 작업만 실측으로 보정(없으면 예약분 유지 = unknown 을 무료로 정산하지 않는다)
     for (const r of results) {
         const res = reservations?.serverKeys.get(r.taskId);
@@ -375,11 +374,13 @@ export function recordUsage(userId: string | undefined, results: TaskResult[], t
             }
         } else {
             localTokens += inTok + outTok;
-            void recordLlmCost({ userId, model: r.model, external: false, costOwner: 'user', promptTokens: inTok, completionTokens: outTok, ctx: { feature: `orchestrator:${r.capability}` }, onStored: (tokens) => stored.add(tokens) });
+            local.push({ model: r.model, promptTokens: inTok, completionTokens: outTok, ctx: { feature: `orchestrator:${r.capability}` } });
         }
     }
-    if (reservations?.user) void settleUserQuota(reservations.user, localTokens, stored).catch(() => undefined);
-    else if (localTokens > 0) void recordUserUsage(userId, localTokens, now, stored).catch(() => undefined);
+    // 원장은 버킷을 정산한 뒤에 적는다(settleUserQuota)
+    void (reservations?.user ? settleUserQuota(reservations.user, localTokens) : recordUserUsage(userId, localTokens, now)).then((onStored) => {
+        for (const row of local) void recordLlmCost({ userId, external: false, costOwner: 'user', onStored, ...row });
+    });
 }
 
 interface RunOrchestratorInput extends ConnectedSourcesInput {

@@ -14,7 +14,6 @@
  *
  * @module llm/user-quota
  */
-import type { StoredTokens } from './stored-tokens';
 import { getKeyValueStore } from '../storage';
 import { getConfig } from '../config';
 import { budgetedOrgsFor, clearOrgMembershipCache, activeOrgFor, membershipsFor, type BudgetedOrg } from '../services/org/membership-cache';
@@ -52,7 +51,7 @@ function monthKey(userId: string, now: number): string {
 const MONTH_TTL_MS = 62 * 24 * 60 * 60 * 1000;
 
 /**
- * 아직 원장에 없는 몫 — 주/월 버킷마다 시간 칸으로 나눠 센다. 정산 잡이 "원장 + 이 몫"과 버킷을 견준다.
+ * 아직 원장에 없는 몫 — 주/월 버킷마다 시간 칸으로 나눠 센다. 정산 잡은 버킷이 "원장 + 이 몫"보다 클 때만 내린다.
  * 답을 기다리는 호출은 예약한 만큼, 끝난 호출은 쓴 만큼이고, 원장에 적힌 뒤에 내린다. 버킷과 이 몫은 늘 한 번에 같이 움직인다.
  * 끝내지 못하고 죽은 호출과 원장에 적지 못한 호출의 몫은 칸이 지나면 세지 않으므로 정산 잡이 원장에 맞춘다.
  * 한 호출이 걸릴 수 있는 시간(config/timeouts LLM_TIMEOUT_MAX_MS 20분)보다 넉넉한 칸이고, 지금 칸과 앞 칸, 시계가 앞선 프로세스가 쓰는 다음 칸을 센다.
@@ -156,7 +155,7 @@ export async function chargeOrgFor(userId: string, now: number): Promise<ChargeO
 /** 조직 예산 + 조직 grants(월 버킷). */
 async function orgEffectiveBudget(orgId: string, base: number, dimension: 'tokens' | 'cost_micros', now: number): Promise<number> {
     if (!(base > 0)) return base;
-    return base + await subjectGrantsFor('org', orgId, dimension, 'monthly', monthBucket(now), now);
+    return base + await subjectGrantsFor('org', orgId, dimension, 'monthly', monthBucket(now));
 }
 
 /**
@@ -185,18 +184,18 @@ export async function checkOrgBudget(userId: string, now: number): Promise<void>
  * 예산은 사용자별 덮어쓰기를 따르고, 사용자 비용 grants 를 더한다.
  */
 export async function checkUserCostBudget(userId: string, now: number): Promise<void> {
-    const base = (await effectiveUserLimits(userId, now)).monthlyCostBudgetMicros;
+    const base = (await effectiveUserLimits(userId)).monthlyCostBudgetMicros;
     if (!(base > 0)) return;
-    const budget = base + await subjectGrantsFor('user', userId, 'cost_micros', 'monthly', monthBucket(now), now);
+    const budget = base + await subjectGrantsFor('user', userId, 'cost_micros', 'monthly', monthBucket(now));
     const used = (await getKeyValueStore().get<number>(costMonthKey(userId, now))) ?? 0;
     if (typeof used === 'number' && used >= budget) throw quotaExceeded('cost_monthly', used, budget, now);
 }
 
 /** 시간·주 유효 한도(승인된 추가분 포함)와 그 안의 추가분. 한도가 없으면(0) 둘 다 0 */
 async function grantedLimits(userId: string, now: number): Promise<Record<'hourly' | 'weekly', { limit: number; granted: number }>> {
-    const limits = await effectiveUserLimits(userId, now);
+    const limits = await effectiveUserLimits(userId);
     const of = async (base: number, window: 'hourly' | 'weekly') => {
-        const granted = base > 0 ? await grantsFor(userId, window, currentBucket(window, now), now) : 0;
+        const granted = base > 0 ? await grantsFor(userId, window, currentBucket(window, now)) : 0;
         return { limit: base + granted, granted };
     };
     const [hourly, weekly] = await Promise.all([of(limits.hourlyTokenLimit, 'hourly'), of(limits.weeklyTokenLimit, 'weekly')]);
@@ -318,12 +317,17 @@ async function move(applied: AppliedKey[], amount: number): Promise<number> {
     return after;
 }
 
-/** 원장에 한 행이 적힐 때마다 그만큼을 내린다 — 정산은 행 단위로 합산하므로 모두 적힐 때까지 기다리면 먼저 적힌 행이 두 번 세인다. 적지 못한 몫은 그대로 둔다 */
-function releaseAsStored(applied: AppliedKey[], stored: StoredTokens | undefined): void {
+/** 원장에 적힌 만큼 아직 원장에 없는 몫을 내린다. 원장에 적힌 행마다 부르고, 적지 못한 몫은 그대로 둔다 */
+export type ReleaseStored = (tokens: number) => void;
+
+/** 늦거나 실패해도 정산 잡이 두 번 세지 않는다 — 남은 몫은 내리는 것을 미룰 뿐이고, 칸이 지나면 세지 않는다 */
+function releaser(applied: AppliedKey[]): ReleaseStored {
     const held = applied.flatMap((a) => a.held ?? []);
-    if (held.length === 0) return;
-    stored?.onAdd((tokens) => void getKeyValueStore().incrByMany(held.map((key) => ({ key, amount: -tokens, ttlMs: HELD_TTL_MS })))
-        .catch((e) => logger.warn('원장에 적힌 몫 내리기 실패 (정산 잡이 맞춤):', e)));
+    return (tokens) => {
+        if (held.length === 0 || !(tokens > 0)) return;
+        void getKeyValueStore().incrByMany(held.map((key) => ({ key, amount: -tokens, ttlMs: HELD_TTL_MS })))
+            .catch((e) => logger.warn('원장에 적힌 몫 내리기 실패 (칸이 지나면 세지 않음):', e));
+    };
 }
 
 /**
@@ -338,7 +342,7 @@ export async function reserveUserQuota(userId: string | undefined, estimate: num
     const cfg = getConfig();
     const est = Number.isFinite(estimate) && estimate > 0 ? Math.ceil(estimate) : 0;
     const weekBucket = String(Math.floor(now / WEEK_MS));
-    const limits = await effectiveUserLimits(userId, now);
+    const limits = await effectiveUserLimits(userId);
     const plan: Array<{ key: string; ttlMs: number; limit: number; type: 'hourly' | 'weekly' | null; bucket: string }> = [
         { key: hourKey(userId, now), ttlMs: HOUR_TTL_MS, limit: limits.hourlyTokenLimit, type: 'hourly', bucket: String(Math.floor(now / HOUR_MS)) },
         { key: weekKey(userId, now), ttlMs: WEEK_TTL_MS, limit: limits.weeklyTokenLimit, type: 'weekly', bucket: weekBucket },
@@ -358,7 +362,7 @@ export async function reserveUserQuota(userId: string | undefined, estimate: num
                 const prevUsed = (await store.get<number>(weekKey(userId, now - WEEK_MS))) ?? 0;
                 await maybeCreateRollover(userId, 'weekly', step.bucket, step.limit, typeof prevUsed === 'number' ? prevUsed : 0);
             }
-            const effectiveLimit = step.limit + (await grantsFor(userId, step.type, step.bucket, now));
+            const effectiveLimit = step.limit + (await grantsFor(userId, step.type, step.bucket));
             // 한도 판정은 "이 요청 포함" — est 가 0 이면 종전 checkUserQuota 와 같은 누적치 비교
             if (est > 0 ? usedNum > effectiveLimit : usedNum >= effectiveLimit) {
                 await refund(applied, est);
@@ -410,21 +414,20 @@ async function refund(applied: AppliedKey[], amount: number): Promise<void> {
 
 /**
  * 정산 — 예약분과 실측의 차이(actual - estimate)를 버킷에 반영한다(음수 가능). 실패·중단은 actual=0 으로
- * 호출해 전액 환불한다. stored 는 이 호출의 행이 원장에 적힐 때마다 그 토큰을 받는 곳 — 기다리지 않는다. fail-open.
+ * 호출해 전액 환불한다. fail-open. **원장에는 이것이 끝난 뒤에 적는다** — 그래야 버킷이 원장보다 작아지는 때가 없다(정산 잡의 전제).
+ * 돌려주는 함수를 원장에 적힌 행마다 그 토큰으로 부른다.
  */
-export async function settleUserQuota(reservation: QuotaReservation | null, actual: number, stored?: StoredTokens): Promise<void> {
-    if (!reservation || reservation.keys.length === 0) {
-        // 예약 없이 통과한 경우(비인증·fail-open) — 실측이 있으면 종전 기록 경로
-        if (reservation && actual > 0) await recordUserUsage(reservation.userId, actual, Date.now(), stored);
-        return;
-    }
+export async function settleUserQuota(reservation: QuotaReservation | null, actual: number): Promise<ReleaseStored> {
+    if (!reservation) return releaser([]);
+    // 예약 없이 통과한 경우(비인증·fail-open) — 실측이 있으면 종전 기록 경로
+    if (reservation.keys.length === 0) return recordUserUsage(reservation.userId, actual, Date.now());
     const used = Math.max(0, Math.round(actual));
     try {
         if (used !== reservation.estimate) await move(reservation.keys, used - reservation.estimate);
-        releaseAsStored(reservation.keys, stored);
     } catch (e) {
         logger.warn('per-user quota 정산 실패 (무시):', e);
     }
+    return releaser(reservation.keys);
 }
 
 /**
@@ -438,25 +441,21 @@ export async function assertUserQuotaAvailable(userId: string | undefined, now: 
 }
 
 /**
- * 사용량 기록 — hour/week/month 버킷에 토큰 누적 + TTL 설정. fire-and-forget 용 (fail-open).
- * stored(settleUserQuota 와 같음)를 주면 원장에 적힐 때까지 아직 원장에 없는 몫으로도 센다.
+ * 사용량 기록 — hour/week/month 버킷과 청구 대상 조직의 월 버킷에 토큰 누적 + TTL 설정(fail-open).
+ * 아직 원장에 없는 몫으로도 센다. 차례와 돌려주는 함수는 settleUserQuota 와 같다.
  */
-export async function recordUserUsage(userId: string | undefined, tokens: number, now: number, stored?: StoredTokens): Promise<void> {
-    if (!isPersistableUserId(userId)) return;
-    if (!Number.isFinite(tokens) || tokens <= 0) return;
+export async function recordUserUsage(userId: string | undefined, tokens: number, now: number): Promise<ReleaseStored> {
+    const applied: AppliedKey[] = [];
+    if (!isPersistableUserId(userId) || !Number.isFinite(tokens) || tokens <= 0) return releaser(applied);
+    const add = async (...keys: AppliedKey[]) => { await move(keys, tokens); applied.push(...keys); };
+    const entry = (key: string, ttlMs: number): AppliedKey => ({ key, ttlMs, held: heldKey(key, now) });
 
     try {
-        const entry = (key: string, ttlMs: number): AppliedKey => ({ key, ttlMs, ...(stored && { held: heldKey(key, now) }) });
-        const own = [{ key: hourKey(userId, now), ttlMs: HOUR_TTL_MS }, entry(weekKey(userId, now), WEEK_TTL_MS), entry(monthKey(userId, now), MONTH_TTL_MS)];
-        await move(own, tokens);
-        releaseAsStored(own, stored);
+        await add({ key: hourKey(userId, now), ttlMs: HOUR_TTL_MS }, entry(weekKey(userId, now), WEEK_TTL_MS), entry(monthKey(userId, now), MONTH_TTL_MS));
         const org = await chargeOrgFor(userId, now);
-        if (org) {
-            const orgs = [entry(orgMonthKey(org.orgId, now), MONTH_TTL_MS)];
-            await move(orgs, tokens);
-            releaseAsStored(orgs, stored);
-        }
+        if (org) await add(entry(orgMonthKey(org.orgId, now), MONTH_TTL_MS));
     } catch (e) {
         logger.warn('per-user quota record 실패 (무시):', e);
     }
+    return releaser(applied);
 }

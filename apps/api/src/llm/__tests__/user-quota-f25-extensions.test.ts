@@ -5,9 +5,11 @@
 const cfg = { llmHourlyTokenLimit: 1000, llmWeeklyTokenLimit: 0, userMonthlyCostBudgetMicros: 0, quotaFailMode: 'open' };
 jest.mock('../../config', () => ({ getConfig: () => cfg }));
 
+/** 저장된 전역 설정(system_settings) */
+let stored: Record<string, string> = {};
 const overrideGet = jest.fn(async (_u: string): Promise<unknown> => null);
 jest.mock('../../data/repositories/user-quota-override-repository', () => ({
-    UserQuotaOverrideRepository: jest.fn().mockImplementation(() => ({ get: overrideGet })),
+    UserQuotaOverrideRepository: jest.fn().mockImplementation(() => ({ getWithSettings: async (u: string) => ({ row: await overrideGet(u), settings: stored }) })),
 }));
 const sumGrants = jest.fn(async (..._a: unknown[]) => 0);
 const sumUserGrants = jest.fn(async (..._a: unknown[]) => 0);
@@ -29,8 +31,8 @@ jest.mock('../../storage', () => { const { MemoryStore } = jest.requireActual('.
 
 import { reserveUserQuota, settleUserQuota, checkOrgBudget, checkUserCostBudget, recordUserUsage, getUserQuotaStatus,
     orgMonthKey, costMonthKey, weekBucketKey, readBucket, chargeOrgFor, clearOrgBudgetCache } from '../user-quota';
-import { clearQuotaOverrideCache, resolveEffectiveLimits, pickLimit } from '../../services/cost/quota-overrides';
-import { clearQuotaGrantCache } from '../../services/cost/quota-grants';
+import { applySettingsOverlay } from '../../config/env';
+import { resolveEffectiveLimits, pickLimit } from '../../services/cost/quota-overrides';
 import { getKeyValueStore } from '../../storage';
 
 let t = Date.UTC(2026, 10, 2, 0, 0, 0);
@@ -44,7 +46,8 @@ beforeEach(() => {
     listBudgetedOrgsForUser.mockReset().mockResolvedValue([]);
     listMembershipsForUser.mockReset().mockResolvedValue([]);
     getPreferences.mockReset().mockResolvedValue({});
-    clearQuotaOverrideCache(); clearQuotaGrantCache(); clearOrgBudgetCache();
+    stored = {};
+    clearOrgBudgetCache();
 });
 
 describe('사용자별 한도 덮어쓰기', () => {
@@ -67,10 +70,49 @@ describe('사용자별 한도 덮어쓰기', () => {
 
     it('0 은 무제한, NULL 칸은 전역 값', async () => {
         const now = nextHour();
-        overrideGet.mockResolvedValueOnce({ hourly_token_limit: 0, weekly_token_limit: null, monthly_cost_budget_micros: null });
+        overrideGet.mockResolvedValue({ hourly_token_limit: 0, weekly_token_limit: null, monthly_cost_budget_micros: null });
         await expect(reserveUserQuota('u-unl', 999_999, now)).resolves.toBeTruthy();
-        overrideGet.mockResolvedValueOnce({ hourly_token_limit: null, weekly_token_limit: null, monthly_cost_budget_micros: null });
+        overrideGet.mockResolvedValue({ hourly_token_limit: null, weekly_token_limit: null, monthly_cost_budget_micros: null });
         await expect(reserveUserQuota('u-null', 1200, now)).rejects.toMatchObject({ limit: 1000 });
+    });
+
+    it('저장한 한도는 이 프로세스의 설정이 옛 값이어도 다음 호출부터 적용된다 — 사용자별·전역, 늘림·줄임·지움', async () => {
+        const now = nextHour();
+        const limit = async () => (await getUserQuotaStatus('u-next', now))?.hourly.limit;
+        const own = (hourly: number | null) => overrideGet.mockResolvedValue({ hourly_token_limit: hourly, weekly_token_limit: null, monthly_cost_budget_micros: null });
+        expect(await limit()).toBe(1000);
+        stored = { LLM_HOURLY_TOKEN_LIMIT: '300' };
+        expect(await limit()).toBe(300);
+        own(50);
+        expect(await limit()).toBe(50);
+        own(null);
+        expect(await limit()).toBe(300);
+        stored = { LLM_HOURLY_TOKEN_LIMIT: '0' };
+        expect(await limit()).toBe(0);
+    });
+
+    it('다른 프로세스가 지운 전역 설정은 이 프로세스에 입혀 둔 값이 아니라 env 값을 쓴다', async () => {
+        const before = process.env.LLM_HOURLY_TOKEN_LIMIT;
+        process.env.LLM_HOURLY_TOKEN_LIMIT = '70';
+        applySettingsOverlay({ LLM_HOURLY_TOKEN_LIMIT: '1000' });
+        try {
+            expect((await getUserQuotaStatus('u-gone', nextHour()))?.hourly.limit).toBe(70);
+        } finally {
+            applySettingsOverlay({});
+            if (before === undefined) delete process.env.LLM_HOURLY_TOKEN_LIMIT; else process.env.LLM_HOURLY_TOKEN_LIMIT = before;
+        }
+    });
+
+    it('늦게 끝난 앞 조회가 다음 호출의 한도를 되돌리지 않는다', async () => {
+        const now = nextHour();
+        let late: (row: null) => void = () => undefined;
+        overrideGet.mockImplementationOnce(() => new Promise((resolve) => { late = resolve; }));
+        const first = getUserQuotaStatus('u-race', now);
+        await new Promise(setImmediate);
+        overrideGet.mockResolvedValue({ hourly_token_limit: 50, weekly_token_limit: null, monthly_cost_budget_micros: null });
+        late(null);
+        expect((await first)?.hourly.limit).toBe(1000);
+        expect((await getUserQuotaStatus('u-race', now))?.hourly.limit).toBe(50);
     });
 
     it('조회 실패는 전역 한도(덜 막는 쪽으로 새지 않는다)', async () => {
@@ -92,7 +134,6 @@ describe('조직·비용 grant', () => {
         listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'og1', budget: 1000, costBudgetMicros: 0 }]);
         await recordUserUsage('g-a', 1000, now);
         await expect(checkOrgBudget('g-a', now)).rejects.toMatchObject({ quotaType: 'org_monthly', limit: 1000 });
-        clearQuotaGrantCache();
         sumGrants.mockResolvedValue(500);
         await expect(checkOrgBudget('g-a', now)).resolves.toBeUndefined();
         expect(sumGrants).toHaveBeenCalledWith('org', 'og1', 'tokens', 'monthly', expect.any(String));
@@ -103,7 +144,6 @@ describe('조직·비용 grant', () => {
         cfg.userMonthlyCostBudgetMicros = 100;
         await getKeyValueStore().set(costMonthKey('g-c', now), 120, 60_000);
         await expect(checkUserCostBudget('g-c', now)).rejects.toMatchObject({ limit: 100 });
-        clearQuotaGrantCache();
         sumGrants.mockResolvedValue(50);
         await expect(checkUserCostBudget('g-c', now)).resolves.toBeUndefined();
         expect(sumGrants).toHaveBeenCalledWith('user', 'g-c', 'cost_micros', 'monthly', expect.any(String));

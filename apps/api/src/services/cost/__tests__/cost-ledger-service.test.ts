@@ -105,6 +105,21 @@ describe('recordCostAsync', () => {
         await settled();
         expect(onStored.mock.calls).toEqual([[2], [3], [2]]);
     });
+    test('onStored 는 월 비용 버킷을 기다리지 않고, 원장에 들어가지 않은 중복에는 부르지 않는다', async () => {
+        const onStored = jest.fn();
+        const rates = new Map([['llm.local|m|token_in', 1]]);
+        const incrBy = jest.spyOn(getKeyValueStore(), 'incrBy').mockImplementation(() => new Promise(() => undefined));
+        try {
+            const entry = { userId: 'u1', kind: 'llm.local', rateKey: 'm', unit: 'token_in', quantity: 200, costOwner: 'user' } as const;
+            void recordCostAsync(entry, Date.now(), rates, onStored);
+            await new Promise((resolve) => { setImmediate(resolve); });
+            expect(incrBy).toHaveBeenCalledTimes(1);
+            expect(onStored.mock.calls).toEqual([[entry]]);
+            insert.mockResolvedValueOnce(false as never);
+            await recordCostAsync(entry, Date.now(), rates, onStored);
+            expect(onStored).toHaveBeenCalledTimes(1);
+        } finally { incrBy.mockRestore(); }
+    });
     test('외부 모델은 서버 키여도 근거를 남긴다(종전과 같다)', async () => {
         await recordCostAsync({ userId: 'u1', kind: 'llm.external', rateKey: 'nowhere:model', unit: 'token_in', quantity: 1, costOwner: 'server' });
         expect(insert).toHaveBeenCalledWith(expect.objectContaining({ meta: { rateSource: 'unpriced' } }));

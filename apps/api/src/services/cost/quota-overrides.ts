@@ -2,16 +2,16 @@
  * 사용자별 쿼터 한도 해석 (213, F25 잔여).
  *
  * 유효 한도 = 덮어쓰기 칸이 있으면 그 값(0 = 무제한), 없으면(NULL·행 없음) 전역 설정.
- * 60초 캐시(조직 컨텍스트와 같은 TTL), 변경 시 clearQuotaOverrideCache — 바꾼 프로세스에는 바로, 다른 프로세스에는
- * 60초 안에 반영된다. 조회 실패는 전역 값으로 fail-open — 한도 표가
- * 깨졌다고 채팅이 막히면 안 되고, 전역 값은 종전에도 강제되던 값이라 "덜 막는" 쪽으로 새지 않는다.
+ * 호출마다 DB 에서 한 번 읽는다(기본 키 조회 하나). 캐시가 없으므로 저장한 값은 어느 프로세스에서나 다음 호출부터 적용된다.
+ * 조회 실패는 이 프로세스가 마지막으로 읽은 전역 값으로 판정한다 — 한도 표가 깨졌다고 채팅이 막히면 안 되고,
+ * 전역 값은 종전에도 강제되던 값이라 "덜 막는" 쪽으로 새지 않는다.
  *
  * @module services/cost/quota-overrides
  */
 import { createLogger } from '../../utils/logger';
 import { getConfig } from '../../config';
 import { getPool } from '../../data/models/unified-database';
-import { ORG_CONTEXT } from '../../config/runtime-limits';
+import { isSettingOverlaid, readRawEnvValue } from '../../config/env';
 import type { UserQuotaOverrideRow } from '../../data/repositories/user-quota-override-repository';
 
 const logger = createLogger('QuotaOverrides');
@@ -22,13 +22,6 @@ export interface EffectiveUserLimits {
     monthlyCostBudgetMicros: number;
     /** 덮어쓰기 행이 적용됐는지(표시용) */
     overridden: boolean;
-}
-
-interface Entry { at: number; value: UserQuotaOverrideRow | null }
-const cache = new Map<string, Entry>();
-
-export function clearQuotaOverrideCache(userId?: string): void {
-    if (userId === undefined) cache.clear(); else cache.delete(userId);
 }
 
 /** PURE: 덮어쓰기 칸(NULL = 전역) → 숫자. */
@@ -52,27 +45,38 @@ export function resolveEffectiveLimits(
     };
 }
 
-async function loadRow(userId: string, now: number): Promise<UserQuotaOverrideRow | null> {
-    const hit = cache.get(userId);
-    if (hit && now - hit.at < ORG_CONTEXT.CACHE_TTL_MS) return hit.value;
-    const { UserQuotaOverrideRepository } = await import('../../data/repositories/user-quota-override-repository');
-    const value = await new UserQuotaOverrideRepository(getPool()).get(userId);
-    cache.set(userId, { at: now, value });
-    return value;
+/** 전역 한도의 설정 키 */
+const SETTING = {
+    hourlyTokenLimit: 'LLM_HOURLY_TOKEN_LIMIT',
+    weeklyTokenLimit: 'LLM_WEEKLY_TOKEN_LIMIT',
+    monthlyCostBudgetMicros: 'USER_MONTHLY_COST_BUDGET_MICROS',
+} as const;
+
+/** 저장된 값, 없으면 env 값(기본은 0 = 무제한). current 는 이 프로세스가 지금 들고 있는 값이다 */
+function globalLimit(stored: string | undefined, key: string, current: number): number {
+    if (stored !== undefined) return pickLimit(stored, current);
+    return isSettingOverlaid(key) ? pickLimit(readRawEnvValue(key), 0) : current;
 }
 
-/** 사용자의 유효 한도 — 조회 실패는 전역 값. */
-export async function effectiveUserLimits(userId: string, now: number = Date.now()): Promise<EffectiveUserLimits> {
+/** 사용자의 유효 한도 */
+export async function effectiveUserLimits(userId: string): Promise<EffectiveUserLimits> {
     const cfg = getConfig();
-    const global = {
+    const current = {
         hourlyTokenLimit: cfg.llmHourlyTokenLimit,
         weeklyTokenLimit: cfg.llmWeeklyTokenLimit,
         monthlyCostBudgetMicros: cfg.userMonthlyCostBudgetMicros,
     };
     try {
-        return resolveEffectiveLimits(global, await loadRow(userId, now));
+        const { UserQuotaOverrideRepository } = await import('../../data/repositories/user-quota-override-repository');
+        const { row, settings } = await new UserQuotaOverrideRepository(getPool()).getWithSettings(userId, Object.values(SETTING));
+        const of = (name: keyof typeof SETTING) => globalLimit(settings[SETTING[name]], SETTING[name], current[name]);
+        return resolveEffectiveLimits({
+            hourlyTokenLimit: of('hourlyTokenLimit'),
+            weeklyTokenLimit: of('weeklyTokenLimit'),
+            monthlyCostBudgetMicros: of('monthlyCostBudgetMicros'),
+        }, row);
     } catch (e) {
-        logger.warn('사용자 한도 덮어쓰기 조회 실패 (전역 한도로 처리):', e);
-        return { ...global, overridden: false };
+        logger.warn('사용자 한도 조회 실패 (마지막으로 읽은 전역 한도로 처리):', e);
+        return { ...current, overridden: false };
     }
 }

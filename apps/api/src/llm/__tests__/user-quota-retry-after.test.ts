@@ -9,7 +9,7 @@ jest.mock('../../services/org/membership-cache', () => ({ budgetedOrgsFor: async
 // 사용자별 한도 덮어쓰기 행 없음 = 전역 한도(LLM_*_TOKEN_LIMIT). DB 를 열지 않는다(grants 조회는 fail-open 0).
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({}) }));
 jest.mock('../../data/repositories/user-quota-override-repository', () => ({
-    UserQuotaOverrideRepository: jest.fn().mockImplementation(() => ({ get: async () => null })),
+    UserQuotaOverrideRepository: jest.fn().mockImplementation(() => ({ getWithSettings: async () => ({ row: null, settings: {} }) })),
 }));
 
 import {

@@ -19,8 +19,7 @@ import { validate } from '../middlewares/validation';
 import { getPool } from '../data/models/unified-database';
 import { QuotaGrantRepository } from '../data/repositories/quota-grant-repository';
 import { currentBucket } from '../llm/user-quota';
-import { clearQuotaGrantCache, clearSubjectGrantCache, ensureOverageRequest } from '../services/cost/quota-grants';
-import { clearQuotaOverrideCache } from '../services/cost/quota-overrides';
+import { ensureOverageRequest } from '../services/cost/quota-grants';
 import { UserQuotaOverrideRepository } from '../data/repositories/user-quota-override-repository';
 import { getAuditService } from '../services/AuditService';
 
@@ -66,7 +65,6 @@ adminQuotaOverageRouter.post('/quota-overage/:id/approve', validate(approveSchem
     const decided = await r.decideOverage(existing.id, 'approved', userId(req), amount);
     if (!decided) return res.status(409).json(badRequest('이미 처리된 요청입니다.'));
     await r.insertIfAbsent({ userId: existing.user_id, window: existing.window, bucket: existing.bucket, amount, kind: 'approval', sourceId: existing.id, createdBy: userId(req) });
-    clearQuotaGrantCache(existing.user_id);
     await getAuditService().logAudit({ action: 'quota.overage_decided', userId: userId(req), resourceType: 'quota_overage', resourceId: existing.id, details: { decision: 'approved', amount, targetUserId: existing.user_id } });
     res.json(success({ request: decided }));
 }));
@@ -102,7 +100,6 @@ adminQuotaOverageRouter.post('/quota-grants', validate(manualSchema), asyncHandl
     const inserted = extended
         ? await r.insertGrantIfAbsent({ subjectType, subjectId, dimension, window: b.window, bucket, amount: b.amount, kind: 'manual', sourceId: `${Date.now()}`, createdBy: userId(req) })
         : await r.insertIfAbsent({ userId: subjectId, window: b.window, bucket, amount: b.amount, kind: 'manual', sourceId: `${Date.now()}`, createdBy: userId(req) });
-    if (extended) clearSubjectGrantCache(subjectType, subjectId); else clearQuotaGrantCache(subjectId);
     await getAuditService().logAudit({ action: 'quota.grant_manual', userId: userId(req), resourceType: 'quota_grant', resourceId: subjectId,
         details: { window: b.window, bucket, amount: b.amount, ...(extended ? { subjectType, dimension } : {}) } });
     res.status(201).json(success({ inserted, bucket }));
@@ -143,7 +140,6 @@ adminQuotaOverageRouter.put('/quota-overrides/:userId', validate(overrideSchema)
         hourlyTokenLimit: b.hourlyTokenLimit, weeklyTokenLimit: b.weeklyTokenLimit,
         monthlyCostBudgetMicros: b.monthlyCostBudgetMicros, reason: b.reason ?? null,
     }, userId(req));
-    clearQuotaOverrideCache(target);
     await getAuditService().logAudit({ action: 'quota.override_changed', userId: userId(req), resourceType: 'user_quota_override', resourceId: target,
         details: { hourlyTokenLimit: b.hourlyTokenLimit, weeklyTokenLimit: b.weeklyTokenLimit, monthlyCostBudgetMicros: b.monthlyCostBudgetMicros } });
     res.json(success({ override: row }));
@@ -153,7 +149,6 @@ adminQuotaOverageRouter.delete('/quota-overrides/:userId', asyncHandler(async (r
     const target = req.params.userId;
     const removed = await overrideRepo().remove(target);
     if (!removed) return res.status(404).json(notFound('덮어쓰기가 없습니다.'));
-    clearQuotaOverrideCache(target);
     await getAuditService().logAudit({ action: 'quota.override_changed', userId: userId(req), resourceType: 'user_quota_override', resourceId: target, details: { removed: true } });
     res.json(success({ removed }));
 }));

@@ -2667,7 +2667,7 @@
   },
   "adminSystemSettings": {
     "title": "Systemeinstellungen",
-    "description": "Betriebseinstellungen verwalten (OAuth, Suche, Warnungen, Push, LLM-Gateway). Hier gespeicherte Werte (DB) haben Vorrang vor .env. Läuft der Server mit mehreren Prozessen, übernehmen die anderen einen gespeicherten Wert innerhalb von 10 Sekunden.",
+    "description": "Betriebseinstellungen verwalten (OAuth, Suche, Warnungen, Push, LLM-Gateway). Hier gespeicherte Werte (DB) haben Vorrang vor .env. Läuft der Server mit mehreren Prozessen, übernehmen die anderen einen gespeicherten Wert innerhalb von 5 Sekunden.",
     "loadError": "Laden fehlgeschlagen.",
     "saveFailed": "Speichern fehlgeschlagen.",
     "save": "Speichern",
@@ -3904,7 +3904,7 @@
     "orgIdPlaceholder": "Organisations-ID",
     "overrides": {
       "title": "Limits pro Nutzer",
-      "help": "Eigene Limits für diesen Nutzer. Leeres Feld = globaler Wert, 0 = unbegrenzt. Monatskosten in USD-Micros (1 USD = 1.000.000). Läuft der Server mit mehreren Prozessen, übernehmen die anderen einen gespeicherten Wert innerhalb von 60 Sekunden.",
+      "help": "Eigene Limits für diesen Nutzer. Leeres Feld = globaler Wert, 0 = unbegrenzt. Monatskosten in USD-Micros (1 USD = 1.000.000).",
       "userId": "Nutzer-ID",
       "user": "Nutzer",
       "hourly": "Tokens pro Stunde",

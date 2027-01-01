@@ -5,7 +5,7 @@ const createOverageIfNoPending = jest.fn(async (p: { id: string }) => ({ id: p.i
 jest.mock('../../../data/repositories/quota-grant-repository', () => ({ QuotaGrantRepository: jest.fn().mockImplementation(() => ({ sumUserGrants, insertIfAbsent, findPendingOverage, createOverageIfNoPending })) }));
 jest.mock('../../../data/models/unified-database', () => ({ getPool: () => ({}) }));
 
-import { rolloverAmount, grantsFor, clearQuotaGrantCache, ensureOverageRequest, maybeCreateRollover } from '../quota-grants';
+import { rolloverAmount, grantsFor, ensureOverageRequest, maybeCreateRollover } from '../quota-grants';
 
 describe('rolloverAmount (PURE)', () => {
     test('미사용분 × 비율, cap 적용, 비율 0 이면 0', () => {
@@ -17,15 +17,12 @@ describe('rolloverAmount (PURE)', () => {
     });
 });
 
-describe('grantsFor / 캐시', () => {
-    beforeEach(() => { clearQuotaGrantCache(); sumUserGrants.mockReset(); sumUserGrants.mockResolvedValue(500); });
-    test('TTL 안에서는 1회만 조회, 사용자별 무효화', async () => {
-        expect(await grantsFor('u1', 'weekly', 'b', 1000)).toBe(500);
-        expect(await grantsFor('u1', 'weekly', 'b', 2000)).toBe(500);
-        expect(sumUserGrants).toHaveBeenCalledTimes(1);
-        clearQuotaGrantCache('u1');
-        await grantsFor('u1', 'weekly', 'b', 3000);
-        expect(sumUserGrants).toHaveBeenCalledTimes(2);
+describe('grantsFor', () => {
+    beforeEach(() => { sumUserGrants.mockReset(); });
+    test('승인한 추가분은 다음 호출부터 들어간다', async () => {
+        sumUserGrants.mockResolvedValueOnce(0).mockResolvedValueOnce(500);
+        expect(await grantsFor('u1', 'weekly', 'b')).toBe(0);
+        expect(await grantsFor('u1', 'weekly', 'b')).toBe(500);
     });
     test('조회 실패는 0', async () => {
         sumUserGrants.mockRejectedValue(new Error('db'));

@@ -148,8 +148,11 @@ function priceEntry(table: RateTable, entry: Pick<CostEntry, 'kind' | 'rateKey' 
     return { rate, source, cost: Math.round(rate * entry.quantity) };
 }
 
-/** table: 호출부가 이미 읽은 단가표 — 한 사용 이벤트의 여러 행이 같은 표로 값을 매기게 한다(없으면 캐시에서 읽는다). */
-export async function recordCostAsync(entry: CostEntry, now: number = Date.now(), table?: RateTable): Promise<void> {
+/**
+ * table: 호출부가 이미 읽은 단가표 — 한 사용 이벤트의 여러 행이 같은 표로 값을 매기게 한다(없으면 캐시에서 읽는다).
+ * onStored: 원장에 행이 들어가면 곧바로 부른다(월 비용 버킷을 기다리지 않는다).
+ */
+export async function recordCostAsync(entry: CostEntry, now: number = Date.now(), table?: RateTable, onStored?: (entry: CostEntry) => void): Promise<void> {
     if (!isRecordable(entry)) return;
     const userId = entry.userId && entry.userId !== 'guest' ? String(entry.userId) : null;
     const { rate, source, cost } = priceEntry(entry.directCostUsdMicros !== undefined ? new Map() : table ?? await loadRates(now), entry);
@@ -164,6 +167,7 @@ export async function recordCostAsync(entry: CostEntry, now: number = Date.now()
         idempotencyKey: entry.idempotencyKey ?? null, occurredAt: entry.occurredAt,
     };
     const inserted = await new CostLedgerRepository(getPool()).insert(row);
+    if (inserted !== false) onStored?.(entry);
     // 월 비용 버킷(136) — 사용자·조직 비용 예산 검사 재료. cost_owner 가 byok(사용자 본인 과금)여도 예산 관점에선 지출이다.
     // 멱등 키 충돌로 원장에 안 들어간 중복은 버킷에도 더하지 않는다(키 없는 행은 항상 들어가므로 종전과 같다).
     if (inserted !== false && userId && cost > 0) {
@@ -224,8 +228,7 @@ async function priceAndRecordRows(rows: CostEntry[], now: number, onStored?: (to
         let total = 0;
         for (const r of recordable) {
             total += priceEntry(table, r).cost;
-            void recordCostAsync(r, now, table)
-                .then(() => { if (r.unit === 'token_in' || r.unit === 'token_out') onStored?.(r.quantity); })
+            void recordCostAsync(r, now, table, ({ unit, quantity }) => { if (unit === 'token_in' || unit === 'token_out') onStored?.(quantity); })
                 .catch((e) => logger.warn(`원장 적재 실패 (무시): ${r.kind}/${r.rateKey}`, e));
         }
         return total;

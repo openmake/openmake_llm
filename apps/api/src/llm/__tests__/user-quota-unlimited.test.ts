@@ -1,8 +1,10 @@
 /** 사용자 토큰 한도는 기본으로 없다 — 0 이면 세기만 하고, 관리자가 값을 주면 다음 호출부터 그 값에서 거절한다. */
 jest.mock('../../services/org/membership-cache', () => ({ budgetedOrgsFor: async () => [], clearOrgMembershipCache: () => undefined, activeOrgFor: async () => null, membershipsFor: async () => [] }));
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({}) }));
+/** 저장된 전역 설정(system_settings) */
+let stored: Record<string, string> = {};
 jest.mock('../../data/repositories/user-quota-override-repository', () => ({
-    UserQuotaOverrideRepository: jest.fn().mockImplementation(() => ({ get: async () => null })),
+    UserQuotaOverrideRepository: jest.fn().mockImplementation(() => ({ getWithSettings: async () => ({ row: null, settings: stored }) })),
 }));
 jest.mock('../../services/cost/quota-grants', () => ({
     grantsFor: async () => 0, maybeCreateRollover: async () => undefined, ensureOverageRequest: async () => undefined, subjectGrantsFor: async () => 0,
@@ -27,6 +29,7 @@ beforeEach(() => {
     // 빈 값은 적지 않은 것과 같다(기본값)
     process.env.LLM_HOURLY_TOKEN_LIMIT = '';
     process.env.LLM_WEEKLY_TOKEN_LIMIT = '';
+    stored = {};
     applySettingsOverlay({});
     resetKeyValueStoreForTests();
     getApiUsageTracker().reset();
@@ -64,14 +67,14 @@ describe('사용자 토큰 한도 — 기본은 한도 없음', () => {
         expect(def!.validate.safeParse('0').success).toBe(true);
 
         await spend(900);
-        applySettingsOverlay({ [key]: '1000' });
+        stored = { [key]: '1000' };
         await spend(100); // 한도까지는 받는다
         expect((await getUserQuotaStatus('11', NOW))?.[type]).toMatchObject({ used: 1000, limit: 1000, remaining: 0 });
         const refused = await reserveUserQuota('11', 1, NOW).catch((e: unknown) => e);
         expect(refused).toBeInstanceOf(QuotaExceededError);
         expect(refused).toMatchObject({ quotaType: type });
 
-        applySettingsOverlay({ [key]: '0' });
+        stored = { [key]: '0' };
         await expect(spend(HUGE)).resolves.toBeUndefined();
     });
 });
