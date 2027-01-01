@@ -28,6 +28,7 @@ import { getApiUsageTracker } from './usage-tracker';
 import { recordLlmCost } from '../services/cost/cost-ledger-service';
 import { classifyLlmError, recordLlmRequestMetric, type LlmRequestClass } from './request-metrics';
 import { reserveUserQuota, settleUserQuota, type QuotaReservation } from './user-quota';
+import { StoredTokens } from './stored-tokens';
 import { streamChat, nonStreamChat } from './stream-parser';
 import { isCutAnswer } from './stream-abort';
 import { buildExtraBody } from './reasoning-adapter';
@@ -169,7 +170,8 @@ export class LLMClient {
     ): Promise<ChatMessage & { metrics?: UsageMetrics; aborted?: true; /** 끊긴 답에서 버린 도구 호출 조각 */ droppedToolText?: string }> {
         const reservation = await this.reserveQuota(messages, options?.num_predict);
         let settledTokens = 0;
-        let stored: Promise<void> | undefined;
+        const stored = new StoredTokens();
+        let sent = false;
         // 셰도우 계측(158) — 첫 청크(본문·추론·도구 호출)까지와 전체 시간
         const startedAt = Date.now();
         let firstChunkAt: number | null = null;
@@ -266,7 +268,8 @@ export class LLMClient {
             }),
         );
 
-        // 기다려야 finally 의 정산과 catch 의 기록이 호출이 끝난 뒤에 돈다
+        sent = true;
+        // 기다려야 finally 의 정산이 호출이 끝난 뒤에 돈다
         return await withSpan(
             'llm-client',
             'llm.chat',
@@ -293,11 +296,11 @@ export class LLMClient {
                         getApiUsageTracker().record(totalTokens);  // 전역 aggregate (dashboard 관측용)
                         settledTokens = totalTokens;  // per-user 버킷은 finally 의 settle 이 예약분과 정산
                         // 비용 원장(F25) — 로컬 토큰. 단가는 cost_rates/env, 기본 0
-                        stored = new Promise((onStored) => void recordLlmCost({
+                        void recordLlmCost({
                             userId: this.config.userId, model: poolDecision.model, external: false,
                             promptTokens: result.metrics?.prompt_tokens ?? 0, completionTokens: result.metrics?.completion_tokens ?? 0,
-                            costOwner: 'user', ctx: this.config.costContext, onStored,
-                        }));
+                            costOwner: 'user', ctx: this.config.costContext, onStored: (tokens) => stored.add(tokens),
+                        });
                     }
                     try {
                         this.config.onUsage?.({
@@ -326,7 +329,8 @@ export class LLMClient {
             },
         );
         } catch (err) {
-            recordLlmRequestMetric({
+            // 여기서는 보내기 전의 실패만 적는다
+            if (!sent) recordLlmRequestMetric({
                 ...metricBase(),
                 ttftMs: firstChunkAt !== null ? firstChunkAt - startedAt : null,
                 totalMs: Date.now() - startedAt,

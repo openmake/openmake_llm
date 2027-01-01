@@ -2,7 +2,8 @@
  * 사용자별 쿼터 한도 해석 (213, F25 잔여).
  *
  * 유효 한도 = 덮어쓰기 칸이 있으면 그 값(0 = 무제한), 없으면(NULL·행 없음) 전역 설정.
- * 60초 캐시(조직 컨텍스트와 같은 TTL), 변경 시 clearQuotaOverrideCache. 조회 실패는 전역 값으로 fail-open — 한도 표가
+ * 60초 캐시(조직 컨텍스트와 같은 TTL), 변경 시 clearQuotaOverrideCache — 바꾼 프로세스에는 바로, 다른 프로세스에는
+ * 60초 안에 반영된다. 조회 실패는 전역 값으로 fail-open — 한도 표가
  * 깨졌다고 채팅이 막히면 안 되고, 전역 값은 종전에도 강제되던 값이라 "덜 막는" 쪽으로 새지 않는다.
  *
  * @module services/cost/quota-overrides

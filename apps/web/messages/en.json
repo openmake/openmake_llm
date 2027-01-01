@@ -2667,7 +2667,7 @@
   },
   "adminSystemSettings": {
     "title": "System Settings",
-    "description": "Manage operational settings (OAuth, search, alerts, push, LLM gateway). Values saved here (DB) take precedence over .env. When the server runs as several processes, the others pick up a saved value within 5 seconds.",
+    "description": "Manage operational settings (OAuth, search, alerts, push, LLM gateway). Values saved here (DB) take precedence over .env. When the server runs as several processes, the others pick up a saved value within 10 seconds.",
     "loadError": "Failed to load.",
     "saveFailed": "Failed to save.",
     "save": "Save",
@@ -3904,7 +3904,7 @@
     "orgIdPlaceholder": "org id",
     "overrides": {
       "title": "Per-user limits",
-      "help": "Give this user different limits. Leave a field empty to use the global value; 0 means unlimited. Monthly cost is in USD micros (1 USD = 1,000,000).",
+      "help": "Give this user different limits. Leave a field empty to use the global value; 0 means unlimited. Monthly cost is in USD micros (1 USD = 1,000,000). When the server runs as several processes, the others pick up a saved value within 60 seconds.",
       "userId": "user id",
       "user": "User",
       "hourly": "Hourly tokens",

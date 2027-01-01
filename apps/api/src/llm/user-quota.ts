@@ -14,6 +14,7 @@
  *
  * @module llm/user-quota
  */
+import type { StoredTokens } from './stored-tokens';
 import { getKeyValueStore } from '../storage';
 import { getConfig } from '../config';
 import { budgetedOrgsFor, clearOrgMembershipCache, activeOrgFor, membershipsFor, type BudgetedOrg } from '../services/org/membership-cache';
@@ -317,11 +318,12 @@ async function move(applied: AppliedKey[], amount: number): Promise<number> {
     return after;
 }
 
-/** 쓴 만큼이 원장에 적히면 그 몫을 내린다. 적지 못하면 그대로 두고, 칸이 지난 뒤 정산 잡이 원장에 맞춘다 */
-function releaseWhenStored(applied: AppliedKey[], tokens: number, stored: Promise<void> | undefined): void {
-    const held = applied.flatMap((a) => (a.held ? [{ key: a.held, amount: -tokens, ttlMs: HELD_TTL_MS }] : []));
-    if (tokens <= 0 || held.length === 0) return;
-    void stored?.then(() => getKeyValueStore().incrByMany(held)).catch((e) => logger.warn('원장에 적힌 몫 내리기 실패 (정산 잡이 맞춤):', e));
+/** 원장에 한 행이 적힐 때마다 그만큼을 내린다 — 정산은 행 단위로 합산하므로 모두 적힐 때까지 기다리면 먼저 적힌 행이 두 번 세인다. 적지 못한 몫은 그대로 둔다 */
+function releaseAsStored(applied: AppliedKey[], stored: StoredTokens | undefined): void {
+    const held = applied.flatMap((a) => a.held ?? []);
+    if (held.length === 0) return;
+    stored?.onAdd((tokens) => void getKeyValueStore().incrByMany(held.map((key) => ({ key, amount: -tokens, ttlMs: HELD_TTL_MS })))
+        .catch((e) => logger.warn('원장에 적힌 몫 내리기 실패 (정산 잡이 맞춤):', e)));
 }
 
 /**
@@ -408,9 +410,9 @@ async function refund(applied: AppliedKey[], amount: number): Promise<void> {
 
 /**
  * 정산 — 예약분과 실측의 차이(actual - estimate)를 버킷에 반영한다(음수 가능). 실패·중단은 actual=0 으로
- * 호출해 전액 환불한다. stored 는 이 호출의 원장 행이 모두 적혔을 때 풀리는 약속 — 기다리지 않는다. fail-open.
+ * 호출해 전액 환불한다. stored 는 이 호출의 행이 원장에 적힐 때마다 그 토큰을 받는 곳 — 기다리지 않는다. fail-open.
  */
-export async function settleUserQuota(reservation: QuotaReservation | null, actual: number, stored?: Promise<void>): Promise<void> {
+export async function settleUserQuota(reservation: QuotaReservation | null, actual: number, stored?: StoredTokens): Promise<void> {
     if (!reservation || reservation.keys.length === 0) {
         // 예약 없이 통과한 경우(비인증·fail-open) — 실측이 있으면 종전 기록 경로
         if (reservation && actual > 0) await recordUserUsage(reservation.userId, actual, Date.now(), stored);
@@ -419,7 +421,7 @@ export async function settleUserQuota(reservation: QuotaReservation | null, actu
     const used = Math.max(0, Math.round(actual));
     try {
         if (used !== reservation.estimate) await move(reservation.keys, used - reservation.estimate);
-        releaseWhenStored(reservation.keys, used, stored);
+        releaseAsStored(reservation.keys, stored);
     } catch (e) {
         logger.warn('per-user quota 정산 실패 (무시):', e);
     }
@@ -439,7 +441,7 @@ export async function assertUserQuotaAvailable(userId: string | undefined, now: 
  * 사용량 기록 — hour/week/month 버킷에 토큰 누적 + TTL 설정. fire-and-forget 용 (fail-open).
  * stored(settleUserQuota 와 같음)를 주면 원장에 적힐 때까지 아직 원장에 없는 몫으로도 센다.
  */
-export async function recordUserUsage(userId: string | undefined, tokens: number, now: number, stored?: Promise<void>): Promise<void> {
+export async function recordUserUsage(userId: string | undefined, tokens: number, now: number, stored?: StoredTokens): Promise<void> {
     if (!isPersistableUserId(userId)) return;
     if (!Number.isFinite(tokens) || tokens <= 0) return;
 
@@ -447,12 +449,12 @@ export async function recordUserUsage(userId: string | undefined, tokens: number
         const entry = (key: string, ttlMs: number): AppliedKey => ({ key, ttlMs, ...(stored && { held: heldKey(key, now) }) });
         const own = [{ key: hourKey(userId, now), ttlMs: HOUR_TTL_MS }, entry(weekKey(userId, now), WEEK_TTL_MS), entry(monthKey(userId, now), MONTH_TTL_MS)];
         await move(own, tokens);
-        releaseWhenStored(own, tokens, stored);
+        releaseAsStored(own, stored);
         const org = await chargeOrgFor(userId, now);
         if (org) {
             const orgs = [entry(orgMonthKey(org.orgId, now), MONTH_TTL_MS)];
             await move(orgs, tokens);
-            releaseWhenStored(orgs, tokens, stored);
+            releaseAsStored(orgs, stored);
         }
     } catch (e) {
         logger.warn('per-user quota record 실패 (무시):', e);

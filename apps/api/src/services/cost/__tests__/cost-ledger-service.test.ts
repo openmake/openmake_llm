@@ -86,7 +86,7 @@ describe('recordCostAsync', () => {
         await recordCostAsync({ userId: 'u1', kind, rateKey, unit, quantity: 1, costOwner: 'byok', meta: { promptTokens: 9 } });
         expect(insert).toHaveBeenCalledWith(expect.objectContaining({ costUsdMicros: 0, meta: { promptTokens: 9, rateSource } }));
     });
-    test('onStored 는 모든 행이 원장에 적힌 뒤 한 번 부르고, 하나라도 적지 못하면 부르지 않는다', async () => {
+    test('onStored 는 행이 원장에 적힐 때마다 그 토큰으로 부르고, 적지 못한 행은 부르지 않는다', async () => {
         const onStored = jest.fn();
         const call = { userId: 'u1', model: 'm', external: false, promptTokens: 2, completionTokens: 3, costOwner: 'user' as const, onStored };
         const settled = () => new Promise((resolve) => { setImmediate(resolve); });
@@ -95,15 +95,15 @@ describe('recordCostAsync', () => {
         await recordLlmCost(call);
         await settled();
         expect(insert).toHaveBeenCalledTimes(2);
-        expect(onStored).not.toHaveBeenCalled();
+        expect(onStored.mock.calls).toEqual([[2]]);
         finish(undefined);
         await settled();
-        expect(onStored).toHaveBeenCalledTimes(1);
+        expect(onStored.mock.calls).toEqual([[2], [3]]);
 
         insert.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('db down'));
         await recordLlmCost(call);
         await settled();
-        expect(onStored).toHaveBeenCalledTimes(1);
+        expect(onStored.mock.calls).toEqual([[2], [3], [2]]);
     });
     test('외부 모델은 서버 키여도 근거를 남긴다(종전과 같다)', async () => {
         await recordCostAsync({ userId: 'u1', kind: 'llm.external', rateKey: 'nowhere:model', unit: 'token_in', quantity: 1, costOwner: 'server' });

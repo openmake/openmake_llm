@@ -27,6 +27,7 @@ jest.mock('../../../data/models/unified-database', () => ({
 
 import { reconcileQuotaBuckets } from '../quota-reconcile-job';
 import { clearOrgBudgetCache, monthBucketKey, orgMonthKey, recordUserUsage, reserveUserQuota, settleUserQuota, weekBucketKey } from '../../../llm/user-quota';
+import { StoredTokens } from '../../../llm/stored-tokens';
 import { getKeyValueStore, resetKeyValueStoreForTests } from '../../../storage';
 import { resetConfig } from '../../../config/env';
 
@@ -105,28 +106,63 @@ test('도는 사이 새 시간 칸에 올린 예약을 지우지 않는다', asy
     expect(await buckets(now)).toEqual([1100, 1100]);
 });
 
-/** 원장에 적히는 것을 시험이 정한 때로 미룬다 */
-const ledgerWrite = () => {
-    let done!: () => void;
-    const stored = new Promise<void>((resolve) => { done = resolve; });
-    return { stored, finish: async (tokens: number) => { ledger.set('u1', (ledger.get('u1') ?? 0) + tokens); done(); await new Promise(setImmediate); } };
+/** 원장에 한 행이 적힌다 — 그 호출의 몫을 내리는 것까지 기다린다 */
+const writeRow = async (stored: StoredTokens, tokens: number) => {
+    ledger.set('u1', (ledger.get('u1') ?? 0) + tokens);
+    stored.add(tokens);
+    await new Promise(setImmediate);
 };
 
 test.each([['예약한 호출', true], ['예약 없이 통과한 호출', false]])('끝났지만 아직 원장에 없는 몫을 지우지 않는다 — %s', async (_name, reserved) => {
     await used(100);
-    const write = ledgerWrite();
-    if (reserved) await settleUserQuota(await reserveUserQuota('u1', 1000, NOW), 300, write.stored);
-    else await recordUserUsage('u1', 300, NOW, write.stored);
+    const stored = new StoredTokens();
+    if (reserved) await settleUserQuota(await reserveUserQuota('u1', 1000, NOW), 300, stored);
+    else await recordUserUsage('u1', 300, NOW, stored);
     expect(await reconcileQuotaBuckets(at(NOW), 0)).toBe(0);
     expect(await buckets()).toEqual([400, 400]);
-    await write.finish(300);
+    await writeRow(stored, 300);
     expect(await reconcileQuotaBuckets(at(NOW), 0)).toBe(0);
     expect(await buckets()).toEqual([400, 400]);
 });
 
+test.each([['예약한 호출', true], ['예약 없이 통과한 호출', false]])('입력과 출력 중 한 행만 적혔을 때 정산해도 쓴 만큼 그대로다 — %s', async (_name, reserved) => {
+    await used(100);
+    const stored = new StoredTokens();
+    if (reserved) await settleUserQuota(await reserveUserQuota('u1', 1000, NOW), 300, stored);
+    else await recordUserUsage('u1', 300, NOW, stored);
+    for (const row of [200, 100]) {
+        await writeRow(stored, row);
+        expect(await reconcileQuotaBuckets(at(NOW), 0)).toBe(0);
+        expect(await buckets()).toEqual([400, 400]);
+    }
+});
+
+test('정산보다 먼저 적힌 행도 빠뜨리지 않는다', async () => {
+    await used(100);
+    const stored = new StoredTokens();
+    const waiting = await reserveUserQuota('u1', 1000, NOW);
+    await writeRow(stored, 200);
+    await settleUserQuota(waiting, 300, stored);
+    await new Promise(setImmediate);
+    expect(await reconcileQuotaBuckets(at(NOW), 0)).toBe(0);
+    expect(await buckets()).toEqual([400, 400]);
+});
+
+test('한 행을 끝내 적지 못하면 그 몫은 남았다가, 시간이 지나면 원장에 맞춘다', async () => {
+    await used(100);
+    const stored = new StoredTokens();
+    await settleUserQuota(await reserveUserQuota('u1', 1000, NOW), 300, stored);
+    await writeRow(stored, 200);
+    expect(await reconcileQuotaBuckets(at(NOW), 0)).toBe(0);
+    expect(await buckets()).toEqual([400, 400]);
+    const later = NOW + 4 * HOUR;
+    expect(await reconcileQuotaBuckets(at(later), 0)).toBe(2);
+    expect(await buckets(later)).toEqual([300, 300]);
+});
+
 test('원장에 끝내 적지 못한 몫은 시간이 지나면 원장에 맞춘다', async () => {
     await used(100);
-    await settleUserQuota(await reserveUserQuota('u1', 1000, NOW), 300, new Promise(() => undefined));
+    await settleUserQuota(await reserveUserQuota('u1', 1000, NOW), 300, new StoredTokens());
     const later = NOW + 4 * HOUR;
     expect(await reconcileQuotaBuckets(at(later), 0)).toBe(2);
     expect(await buckets(later)).toEqual([100, 100]);
@@ -134,14 +170,18 @@ test('원장에 끝내 적지 못한 몫은 시간이 지나면 원장에 맞춘
 
 test('조직의 월 버킷도 원장과 아직 원장에 없는 몫에 맞춘다', async () => {
     org = 'o1'; clearOrgBudgetCache();
-    const write = ledgerWrite();
+    const stored = new StoredTokens();
     const waiting = await reserveUserQuota('u1', 1000, NOW);
     const key = orgMonthKey('o1', NOW);
     orgLedger.set('o1', 70);
     await getKeyValueStore().incrBy(key, 90); // 원장보다 20 많다
     expect(await reconcileQuotaBuckets(at(NOW), 0)).toBe(1);
     expect(await getKeyValueStore().get(key)).toBe(1070);
-    await settleUserQuota(waiting, 300, write.stored);
+    await settleUserQuota(waiting, 300, stored);
+    expect(await reconcileQuotaBuckets(at(NOW), 0)).toBe(0);
+    expect(await getKeyValueStore().get(key)).toBe(370);
+    orgLedger.set('o1', 270);
+    await writeRow(stored, 200);
     expect(await reconcileQuotaBuckets(at(NOW), 0)).toBe(0);
     expect(await getKeyValueStore().get(key)).toBe(370);
 });

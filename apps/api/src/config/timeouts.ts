@@ -111,7 +111,7 @@ export const CLEANUP_INTERVALS = {
     TOKEN_CLEANUP_INTERVAL_MS: 60 * 60 * 1000,
     /** 유지보수 스윕 공통 주기 (ms) — 6시간 (task-sandbox workspace·업로드 보존·아티팩트 실행 TTL) */
     MAINTENANCE_SWEEP_MS: 6 * 60 * 60 * 1000,
-    /** 다른 프로세스가 바꾼 관리자 설정을 확인하는 주기 (ms) — 저장한 프로세스에는 바로, 다른 프로세스에는 5초 안에 반영된다. 판만 견주는 조회 하나라 짧게 둔다 */
+    /** 다른 프로세스가 바꾼 관리자 설정을 확인하는 주기 (ms) — 5초. 저장한 프로세스에는 바로, 다른 프로세스에는 10초 안에 반영된다(주기 + 읽는 시간). 판만 견주는 조회 하나라 짧게 둔다 */
     SETTINGS_FOLLOW_MS: 5 * 1000,
 } as const;
 
