@@ -240,6 +240,7 @@ test('화면: 짝짓는 동안 이 화면을 서버가 내준다는 것을 알�
     const pairing = await show(t, { isPaired: false, hash: (d) => { d.first = null; return d.qr(ROOM, fill(32, 3)); } });
     await pairing.v.until(() => /\d{6}/.test(pairing.v.text()), '여섯 자리');
     assert.ok(pairing.v.text().includes(ko.remote.trust));
+    await pairing.v.until(() => pairing.desk.digits !== '', 'PC 가 맺음'); // 폰의 숫자가 PC 보다 먼저 보인다
     await pairing.desk.enroll();
     await pairing.v.until(() => pairing.v.text().includes(ko.remote.enrollT), '등록');
     assert.ok(pairing.v.text().includes(ko.remote.trust));
