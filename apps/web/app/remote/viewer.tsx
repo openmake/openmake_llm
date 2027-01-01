@@ -43,8 +43,10 @@ export function RemoteViewer({ deps = DEPS }: { deps?: Deps }) {
     fragment.current = takeFragment() || fragment.current;
     const later = setTimeout(open, 0);
     const onHash = () => {
-      fragment.current = takeFragment();
-      if (fragment.current) open();
+      fragment.current = takeFragment() || fragment.current;
+      if (!fragment.current) return;
+      clearTimeout(later); // 아직 열지 않았으면 이것이 여는 것이다. 뒤에 한 번 더 열면 이 짝짓기가 끊긴다
+      open();
     };
     const onShow = () => {
       if (document.visibilityState === "visible") link.wake();

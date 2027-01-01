@@ -3,6 +3,7 @@
  * 브라우저가 지울 수 있다(규격 9.2). 없으면 짝을 다시 지어야 한다.
  */
 import type { Identity } from "@/lib/remote";
+import { isSame } from "./same";
 
 export interface Pair {
   readonly identity: Identity;
@@ -18,7 +19,8 @@ export interface Store {
   load(): Promise<Pair | null>;
   /** 디스크에 다 적힌 뒤에 끝난다 */
   save(pair: Pair): Promise<void>;
-  clear(): Promise<void>;
+  /** 이 방의 짝이면 지운다. 그 뒤에 적은 다른 짝은 그대로 둔다 */
+  clear(room: Uint8Array): Promise<void>;
 }
 
 const DB = "omk-remote";
@@ -65,7 +67,13 @@ export const store: Store = {
   save: async (pair) => {
     await run("readwrite", (table) => table.put(pair, KEY));
   },
-  clear: async () => {
-    await run("readwrite", (table) => table.delete(KEY));
+  clear: async (room) => {
+    await run<Pair | undefined>("readwrite", (table) => {
+      const asked = table.get(KEY);
+      asked.onsuccess = () => {
+        if (isPair(asked.result) && isSame(asked.result.room, room)) table.delete(KEY);
+      };
+      return asked;
+    });
   },
 };

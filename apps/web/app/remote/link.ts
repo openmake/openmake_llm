@@ -14,6 +14,7 @@ import {
 import { Connection, NO_DESK, type Over } from "./connection";
 import type { Passkey } from "./passkey";
 import type { Dial } from "./relay";
+import { isSame } from "./same";
 import type { Pair, Store } from "./store";
 import { type FromDesk, join, type Kept, readTalk, type ToDeskTalk } from "./talk";
 
@@ -97,11 +98,12 @@ export interface Deps {
   readonly host: () => string;
 }
 
-const isSame = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
-
 type Checked<T> = { got: T } | "missed" | "stopped";
 
-/** 기기 잠금을 부르는 일 하나. 그만두면 늦게 온 답은 쓰지 않는다 */
+/**
+ * 기기 잠금을 부르는 일 하나. 그만두면 늦게 온 답은 쓰지 않는다.
+ * 답이 부른 쪽에 닿기까지도 한 박자가 있어서, 부른 쪽은 제가 쥔 것이 아직 그것인지 다시 본다.
+ */
 class Check {
   private readonly stopper = new AbortController();
 
@@ -269,7 +271,7 @@ export class Link {
     if (this.state.at !== "pairing" || this.state.step !== "enroll" || !enrolling || !connection) return;
     this.set({ ...this.state, step: "enrolling", isMissed: false });
     const made = await this.ask((signal) => this.deps.passkey.create(enrolling.options, signal));
-    if (made === "stopped") return;
+    if (made === "stopped" || this.enrolling !== enrolling) return;
     if (made === "missed") return this.set({ at: "pairing", step: "enroll", digits: null, isMissed: true });
     this.enrolling = null;
     this.credential = made.got.credential;
@@ -279,19 +281,20 @@ export class Link {
 
   /** 다 적은 뒤에야 적었다고 말한다. 그러고는 새 방에서 다시 맺는다 */
   private async save(room: Uint8Array, identity: Identity, fail: () => void): Promise<void> {
-    const { connection, credential, session, turn } = this;
+    const { connection, credential, session } = this;
     if (!connection || !credential || !session) return fail();
     const paired: Pair = { identity, desk: session.desk, credential, room };
     try {
       await this.deps.store.save(paired);
     } catch {
-      if (turn === this.turn) fail();
+      if (connection === this.connection) fail();
       return;
     }
-    // 그 사이에 끝났으면 PC 는 이 짝을 적지 않는다. 없는 방을 가리키는 것은 남기지 않는다
-    if (connection !== this.connection) return void this.deps.store.clear().catch(() => undefined);
-    await connection.say({ kind: "paired_ok" });
-    if (turn !== this.turn || connection !== this.connection) return;
+    // 그 사이에 끝나서 적었다고 말하지 못했으면 PC 는 이 짝을 적지 않는다. 없는 방을 가리키는 것은 남기지 않는다
+    const isSaid = connection === this.connection && await connection.say({ kind: "paired_ok" }).catch(() => false);
+    if (!isSaid) void this.deps.store.clear(room).catch(() => undefined);
+    if (connection !== this.connection) return;
+    if (!isSaid) return fail();
     this.hangUp();
     this.paired = paired;
     this.newUntil = Date.now() + TIMES.NEW_ROOM;
@@ -327,9 +330,10 @@ export class Link {
       this.newUntil = 0;
       // PC 가 짝을 적지 못했다. 없는 방을 가리키는 것은 남기지 않는다
       if (over.why === "closed" && over.code === NO_DESK) {
+        const room = this.paired?.room;
         this.paired = null;
         this.set({ at: "repair", why: "gone" });
-        return void this.deps.store.clear().catch(() => undefined);
+        return void (room && this.deps.store.clear(room).catch(() => undefined));
       }
     }
     const why = stay ?? "lost";
@@ -389,7 +393,7 @@ export class Link {
     if (state.at !== "locked" || state.step !== "ask" || !unlocking || !connection) return;
     this.set({ ...state, step: "checking", isMissed: false });
     const answer = await this.ask((signal) => this.deps.passkey.get(unlocking.options, signal));
-    if (answer === "stopped") return;
+    if (answer === "stopped" || this.unlocking !== unlocking) return;
     if (answer === "missed") return this.set({ ...state, step: "ask", isMissed: true });
     this.unlocking = null;
     this.set({ ...state, step: "sent", isMissed: false });
@@ -447,7 +451,7 @@ export class Link {
     this.step(card, "checking");
     const answer = await this.ask((signal) => this.deps.passkey.get(options, signal));
     const now = this.top();
-    if (answer === "stopped" || !now) return;
+    if (answer === "stopped" || now?.ask !== ask || now.step !== "checking") return;
     if (answer === "missed") return this.step(now, "open", true);
     await this.answer(now, { kind: "approve", id: ask.id, n: ask.n, answer: answer.got });
   }
@@ -464,7 +468,10 @@ export class Link {
       if (now?.ask === card.ask && now.step === "sent") this.step(now, "unsure");
     });
     this.answered = { ask: card.ask, isAllow: m.kind === "approve" };
-    await this.connection?.tell(m, () => this.top()?.ask === card.ask);
+    await this.connection?.tell(m, () => {
+      const now = this.top();
+      return now?.ask === card.ask && now.step === "sent";
+    });
   }
 
   private result(m: Extract<ToPhone, { kind: "result" }>): void {
