@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.242.0](https://github.com/openmake/openmake_llm/compare/v1.241.2...v1.242.0) (2027-01-01)
+
+
+### ✨ 기능
+
+* **web:** 폰 화면은 정말 보인 물음만 그렸다고 하고, 잠기면 앞 물음을 놓는다 ([69b2886](https://github.com/openmake/openmake_llm/commit/69b2886a1c0bc3dffb2fff2e59683c10ca8b5d18))
+* **web:** 폰 화면의 글을 일본어·중국어·독일어로도 둔다 ([a6f8e05](https://github.com/openmake/openmake_llm/commit/a6f8e05ce91a699f7862cf780b08d18325016092))
+* **web:** 폰에서 PC 의 OpenMake Code 를 보고 답하는 화면을 둔다 ([c0bc3bf](https://github.com/openmake/openmake_llm/commit/c0bc3bfa4608d2b5897312ebfa78c76f3ab29ead))
+* **web:** 폰이 PC 의 새 방을 3초마다 다시 찾는다 ([5cb4551](https://github.com/openmake/openmake_llm/commit/5cb45519cd0cf830ee2e1747188d9a0ced5c9b4f))
+
+
+### 🐛 버그 수정
+
+* **remote:** PC 에서만 답하는 번호로 온 물음은 다음 목록이 맞을 때까지 쥐고, 단추는 누른 물음에만 답한다 ([0cf0516](https://github.com/openmake/openmake_llm/commit/0cf05168d930d8436dff480f6213ed749e0de5de))
+* **remote:** 좁은 폭에서 큰 안내의 단추 옆 여백을 줄인다 ([2a869f3](https://github.com/openmake/openmake_llm/commit/2a869f3c93bfa25d6212b4f2d944e99bf9d22a19))
+* **remote:** 폰 화면을 크게 키우거나 눕혀도 넘치지 않고, 흐린 글의 대비를 4.5 이상으로 한다 ([edf4326](https://github.com/openmake/openmake_llm/commit/edf43267eab1fe5879799da7f709be5c5d59a204))
+* **remote:** 폰 화면의 글을 PC 앱의 말과 실제 동작에 맞춘다 ([50fd0c8](https://github.com/openmake/openmake_llm/commit/50fd0c836e92812378efe19707cde113cf25187f))
+* **remote:** 폰 화면의 머리말은 proxy 가 `/remote` 에만 붙이고, 샌드박스가 켜진 명령만 허락을 받는다 ([57e8ca9](https://github.com/openmake/openmake_llm/commit/57e8ca9429a617a5bb9a756ad22ea6dee4c21849))
+* **remote:** 폰 화면의 정책을 /remote 하나에만 붙이고 어긋난 물음 목록은 받지 않는다 ([75f7033](https://github.com/openmake/openmake_llm/commit/75f7033eb586ba1f0e4cddd17074d16bf901545d))
+* **remote:** 폰 화면의 폴더 이름을 줄을 바꿔 모두 보인다 ([bfbcb6d](https://github.com/openmake/openmake_llm/commit/bfbcb6d42fe7c4755669bf00ae59047fa6666f4b))
+* **remote:** 폰 화면의 표는 서버가 뜰 때 정한 값으로만 통한다 ([7bbb1da](https://github.com/openmake/openmake_llm/commit/7bbb1daed936de50b9b1e6ac6f06a828398fdf77))
+* **remote:** 폰 화면이 기다린 뒤에도 그 연결과 그 물음인지 다시 본다 ([d68fe73](https://github.com/openmake/openmake_llm/commit/d68fe73184b130474e6e97af0add94cf2adc479a))
+* **remote:** 폰 화면이 보내는 순간까지 보인 물음만 그렸다고 알린다 ([e56a89e](https://github.com/openmake/openmake_llm/commit/e56a89e38fbe6ba0e163f666f77a25f8acc8f4ae))
+* **remote:** 화면의 물음은 답할 수 있는 동안 자리를 지킨다 ([290774e](https://github.com/openmake/openmake_llm/commit/290774e95b4b6e76bbc4cc9d8aaf6b9e4f48ef93))
+
 ## [1.241.2](https://github.com/openmake/openmake_llm/compare/v1.241.1...v1.241.2) (2027-01-01)
 
 
