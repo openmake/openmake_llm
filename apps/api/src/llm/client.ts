@@ -181,6 +181,20 @@ export class LLMClient {
             userId: this.config.userId ?? null,
             costOwner: (this.config.quotaExempt ? 'user' : 'local') as 'user' | 'local',
         });
+        // 한 호출은 한 줄 — 답을 받았든 던졌든 먼저 적은 쪽만 남는다
+        let measured = false;
+        const measureFailure = (err: unknown): void => {
+            if (measured) return;
+            measured = true;
+            const code = classifyLlmError(err);
+            recordLlmRequestMetric({
+                ...metricBase(),
+                ttftMs: firstChunkAt !== null ? firstChunkAt - startedAt : null,
+                totalMs: Date.now() - startedAt,
+                // 중단은 오류가 아니다 — 답 도중에 끊긴 호출(isCutAnswer)과 같게 적는다
+                ...(code === 'aborted' ? { finishReason: 'aborted' } : { errorCode: code }),
+            });
+        };
         try {
 
         // Model Pool routing — this.config.model 이 pool default 와 같을 때만 자동 선택.
@@ -269,10 +283,11 @@ export class LLMClient {
             'llm-client',
             'llm.chat',
             async (span) => {
-                const result = onToken
-                    ? await streamChat(this.openai, request, (token, thinking) => { markFirstChunk(); onToken(token, thinking); }, extraBody, advancedOptions?.signal,
+                const result = await (onToken
+                    ? streamChat(this.openai, request, (token, thinking) => { markFirstChunk(); onToken(token, thinking); }, extraBody, advancedOptions?.signal,
                         undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, advancedOptions?.onChunk, advancedOptions?.onToolCallStart)
-                    : await nonStreamChat(this.openai, request, extraBody, advancedOptions?.signal);
+                    : nonStreamChat(this.openai, request, extraBody, advancedOptions?.signal)).catch((err: unknown) => { measureFailure(err); throw err; });
+                measured = true;
                 recordLlmRequestMetric({
                     ...metricBase(),
                     ttftMs: onToken && firstChunkAt !== null ? firstChunkAt - startedAt : null,
@@ -324,12 +339,7 @@ export class LLMClient {
             },
         );
         } catch (err) {
-            recordLlmRequestMetric({
-                ...metricBase(),
-                ttftMs: firstChunkAt !== null ? firstChunkAt - startedAt : null,
-                totalMs: Date.now() - startedAt,
-                errorCode: classifyLlmError(err),
-            });
+            measureFailure(err);
             throw err;
         } finally {
             // 예약 정산 — 성공은 실측 토큰, 오류·중단은 0(전액 환불). fail-open.
