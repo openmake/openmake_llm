@@ -4,7 +4,7 @@
  * `JSON.parse` 가 더 너그러운 곳을 글에서 직접 본다: 묻힌 깊이, 홀로 남은 대리 글자, 같은 칸이 두 번 나온 객체(앞의 값은 읽은 값에
  * 남지 않는다), 수의 범위와 적은 꼴.
  *
- * 이 규격의 메시지에는 소수도 음수도 쓰이지 않는다. 수는 숫자로만 적은 0 이상의 정수뿐이고, 나머지(`1.5`, `1e3`, `1.0`, `-0`, `-1`)는
+ * 수는 정수로 적은 것만 받는다(규격 11.1): ±(2^53-1) 안이고, 소수점도 지수도 없고, `-0` 도 아니다. 나머지(`1.5`, `1e3`, `1.0`)는
  * 거절한다. 언어마다 소수를 읽는 법이 조금씩 달라, 받아들이면 같은 글이 두 쪽에서 다르게 읽힐 수 있다.
  */
 import { ID_MAX, isText, need, RemoteError } from './bytes';
@@ -56,7 +56,7 @@ function look(said: string, exact: boolean): void {
         } else if (c === '-' || (c >= '0' && c <= '9')) {
             NUMBER.lastIndex = at;
             const digits = NUMBER.exec(said)?.[0] ?? '';
-            need(/^\d+$/.test(digits) && Number(digits) <= ID_MAX, 'json');
+            need(/^(0|-?[1-9]\d*)$/.test(digits) && Math.abs(Number(digits)) <= ID_MAX, 'json');
             at += digits.length - 1;
         }
     }

@@ -58,6 +58,14 @@ export interface Identity {
     readonly publicKey: Uint8Array;
 }
 
+/** 밖에서 받은 것이 `makeIdentity` 가 낸 꼴인가 — 누르지 않은 P-256 점과, 꺼낼 수 없는 P-256 서명 열쇠 */
+export function isIdentity(who: Identity): boolean {
+    const { secret, publicKey } = who;
+    if (!(publicKey instanceof Uint8Array) || !isPoint(publicKey) || !(secret instanceof CryptoKey)) return false;
+    // 이 곡선으로 서명할 수 있는 열쇠는 ECDSA 의 개인 열쇠뿐이다
+    return secret.usages.includes('sign') && !secret.extractable && (secret.algorithm as EcKeyAlgorithm).namedCurve === ECDSA.namedCurve;
+}
+
 export async function makeIdentity(): Promise<Identity> {
     const pair = await subtle.generateKey(ECDSA, false, ['sign', 'verify']);
     return { secret: pair.privateKey, publicKey: new Uint8Array(await subtle.exportKey('raw', pair.publicKey)) };

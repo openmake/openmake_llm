@@ -7,7 +7,7 @@
  */
 import { type Bytes, body, cat, frame, KIND, need, RemoteError, Secrets, spend } from './bytes';
 import {
-    agree, derive, finished, type Hand, type Identity, isFinished, isSigned, label, Lane, mac, newHand, sha256, signAs, signedText,
+    agree, derive, finished, type Hand, type Identity, isFinished, isIdentity, isSigned, label, Lane, mac, newHand, sha256, signAs, signedText,
 } from './keys';
 import { PhoneSession } from './session';
 
@@ -101,7 +101,9 @@ export class PhoneWaiting {
             const secret = purpose.mode === PAIR ? secrets.keep(taken(purpose.secret)) : new Uint8Array(32);
             const room = purpose.room.slice();
             need(room.length === 16, 'room');
-            const who = { secret: identity.secret, publicKey: identity.publicKey.slice() };
+            const who = { secret: identity.secret, publicKey: identity.publicKey };
+            need(isIdentity(who), 'identity');
+            who.publicKey = who.publicKey.slice();
             const early = secrets.keep(await spend(secret, earlySecret));
             const hand = await newHand();
             const hello = await phoneHello(mode, room, hand, early);

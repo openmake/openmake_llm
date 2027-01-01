@@ -10,10 +10,11 @@ import { Turn } from './turn';
  * 폰이 쥔, 맺은 연결. **어느 함수든 실패하면 이 연결은 끝이다** — 두 방향의 열쇠를 모두 버리고, 그 뒤로는 언제나 실패한다.
  * 부르는 쪽은 소켓을 닫는다. 지금 오거나 보낼 차례가 아닌 메시지(규격 3.6)도 실패다.
  *
- * 방향마다 한 번에 하나씩 한다. 여러 곳에서 불러도 부른 차례대로 번호를 잡고, 그 차례대로 끝난다.
+ * 두 방향이 한 줄에 선다. 부른 차례대로 하나씩 하고, 차례(`Turn`)는 앞의 것이 다 끝난 뒤에만 옮긴다 —
+ * 먼저 온 묶음을 푸는 동안 부른 `tell` 은 그것을 읽은 뒤의 차례로 본다.
  */
 export class PhoneSession {
-    private line: Record<'sends' | 'opens', Promise<unknown>> = { sends: Promise.resolve(), opens: Promise.resolve() };
+    private line: Promise<unknown> = Promise.resolve();
     private readonly turn: Turn;
 
     constructor(
@@ -32,18 +33,16 @@ export class PhoneSession {
 
     /** PC 에 보낼 묶음. 끝난 차례대로 소켓에 넣는다. 부른 그 자리에서 적은 바이트를 보고, 그것을 잠근다 */
     tell(message: ToDesk): Promise<Bytes> {
-        const write = (): Bytes => {
-            const said = writeToDesk(message);
+        return this.inLine(() => writeToDesk(message), async ({ sends }, said) => {
             this.turn.telling(said);
-            return said;
-        };
-        return this.inLine('sends', write, async (lane, said) => lane.seal(KIND.sealed, await plainOf(said)));
+            return sends.seal(KIND.sealed, await plainOf(said));
+        });
     }
 
     /** PC 의 묶음을 풀어 읽는다. 풀렸어도 읽을 수 없는 글이거나 올 차례가 아니면 끝이다 */
     hear(data: Uint8Array): Promise<ToPhone> {
-        return this.inLine('opens', () => data.slice(), async (lane, received) => {
-            const message = readToPhone(await lane.open(KIND.sealed, received));
+        return this.inLine(() => data.slice(), async ({ opens }, received) => {
+            const message = readToPhone(await opens.open(KIND.sealed, received));
             this.turn.heard(message);
             return message;
         });
@@ -59,17 +58,17 @@ export class PhoneSession {
     }
 
     /** `first` 는 부른 그 자리에서, `work` 는 앞의 것이 끝난 뒤에 한다 */
-    private inLine<A, T>(way: 'sends' | 'opens', first: () => A, work: (lane: Lane, got: A) => Promise<T>): Promise<T> {
+    private inLine<A, T>(first: () => A, work: (lanes: { sends: Lane; opens: Lane }, got: A) => Promise<T>): Promise<T> {
         const turn = this.orClose(async () => {
             this.needOpen();
             const got = first();
-            await this.line[way];
-            const made = await work(this.needOpen()[way], got);
-            // 그 사이에 다른 방향이 어긋났으면 이것도 쓰지 않는다
+            await this.line;
+            const made = await work(this.needOpen(), got);
+            // 그 사이에 닫았으면 쓰지 않는다
             this.needOpen();
             return made;
         });
-        this.line[way] = turn.catch(() => undefined);
+        this.line = turn.catch(() => undefined);
         return turn;
     }
 

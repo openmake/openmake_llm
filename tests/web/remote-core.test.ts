@@ -6,7 +6,8 @@
  * 서명은 할 때마다 달라 벡터가 입력으로 준다. 서명할 글을 글자까지 견주고, 그 서명을 확인한다.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import * as remote from '@/lib/remote';
 import { cat, frame, int, type Kind, KIND, lp, Secrets, utf8 } from '@/lib/remote/bytes';
@@ -492,6 +493,107 @@ const FROM_PHONE: Record<string, ToDesk> = {
     'enrolled 다른 n': { kind: 'enrolled', n: N(2), auth: N(0), client: N(0) }, 'unlock 다른 n': { kind: 'unlock', n: N(2), answer: ANSWER },
 };
 
+/** 브라우저의 풀기를 붙잡아 둔다. 돌려준 것을 부르면 놓는다 */
+function slowOpen(t: TestContext): () => void {
+    let go = () => undefined as void;
+    const held = new Promise<void>((done) => { go = done; });
+    const real = subtle.decrypt.bind(subtle);
+    t.mock.method(subtle, 'decrypt', async (...a: Parameters<SubtleCrypto['decrypt']>) => { await held; return real(...a); });
+    return go;
+}
+const settled = async (p: Promise<unknown>) => {
+    let is = false;
+    void p.then(() => { is = true; }, () => { is = true; });
+    for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
+    return is;
+};
+
+test('차례: 먼저 온 것을 푸는 동안 보낸 것은 그것을 읽은 뒤의 차례로 본다', async (t) => {
+    const lanes = async () => ({ sends: await Lane.of(N(1)), opens: await Lane.of(N(2)) });
+    const start = async (isPair: boolean) => {
+        const session = new PhoneSession(await lanes(), new Secrets(), N(9), N(8), isPair ? '123456' : null);
+        const from = await Lane.of(N(2));
+        return { session, say: (plain: Uint8Array) => from.seal(KIND.sealed, plain) };
+    };
+    /** 온 것을 푸는 동안 보내면, 온 것이 제 차례가 아니라 끝나고 보낼 것도 나가지 않는다 */
+    const early = async (c: Awaited<ReturnType<typeof start>>, came: Uint8Array, said: ToDesk) => {
+        const go = slowOpen(t);
+        const hearing = c.session.hear(await c.say(came));
+        const telling = c.session.tell(said);
+        const places = Promise.all([where(hearing), where(telling)]);
+        assert.equal(await settled(telling), false);
+        go();
+        assert.deepEqual(await places, ['turn', 'spent']);
+        assert.equal(c.session.closed, true);
+        t.mock.restoreAll();
+    };
+    const pairing = await start(true);
+    await pairing.session.hear(await pairing.say(FROM_DESK.enroll));
+    await early(pairing, FROM_DESK.paired, FROM_PHONE.enrolled);
+    const locked = await start(false);
+    await locked.session.hear(await locked.say(FROM_DESK.locked));
+    await early(locked, FROM_DESK.ready, FROM_PHONE.unlock);
+    // 열린 동안 온 잠김을 아직 읽지 않았어도 마찬가지다
+    const open = await start(false);
+    await open.session.hear(await open.say(FROM_DESK.ready));
+    const go = slowOpen(t);
+    const both = [open.session.hear(await open.say(FROM_DESK.locked)), open.session.tell(FROM_PHONE.json)].map((p) => where(p));
+    go();
+    assert.deepEqual(await Promise.all(both), ['ok', 'turn']);
+    t.mock.restoreAll();
+
+    // 제 차례대로면 기다리지 않고 함께 불러도 모두 된다
+    for (const [isPair, steps] of [
+        [true, ['enroll', '>enrolled', 'paired', '>paired_ok']], [false, ['locked', '>unlock', 'ready', '>json', 'locked', '>unlock', 'ready']],
+    ] as const) {
+        const c = await start(isPair);
+        const came = new Map<number, Uint8Array>();
+        for (const [i, s] of steps.entries()) if (s[0] !== '>') came.set(i, await c.say(FROM_DESK[s]));
+        const free = slowOpen(t);
+        const all = steps.map((s, i) => where(s[0] === '>' ? c.session.tell(FROM_PHONE[s.slice(1)]) : c.session.hear(came.get(i)!)));
+        free();
+        assert.deepEqual(await Promise.all(all), steps.map(() => 'ok'));
+        t.mock.restoreAll();
+    }
+});
+
+test('신원: 밖에서 받은 것이 꺼낼 수 없는 P-256 서명 열쇠와 그 점의 꼴이 아니면 맺기를 시작하지 않는다', async () => {
+    const good = await makeIdentity();
+    const made = async (name: string, namedCurve: string, extractable: boolean, uses: KeyUsage[]) =>
+        await subtle.generateKey({ name, namedCurve }, extractable, uses) as CryptoKeyPair;
+    const key = await made('ECDSA', 'P-256', false, ['sign', 'verify']);
+    const bad: [string, unknown][] = [
+        ['짧은 점', { ...good, publicKey: good.publicKey.slice(1) }], ['긴 점', { ...good, publicKey: cat(good.publicKey, [0]) }],
+        ['누른 점', { ...good, publicKey: cat([2], good.publicKey.slice(1)) }], ['바이트가 아님', { ...good, publicKey: [...good.publicKey] }],
+        ['점이 없음', { secret: good.secret }], ['열쇠가 없음', { publicKey: good.publicKey }], ['열쇠가 아님', { ...good, secret: {
+            type: 'private', extractable: false, usages: ['sign'], algorithm: { name: 'ECDSA', namedCurve: 'P-256' } } }],
+        ['꺼낼 수 있음', { ...good, secret: (await made('ECDSA', 'P-256', true, ['sign', 'verify'])).privateKey }],
+        ['다른 곡선', { ...good, secret: (await made('ECDSA', 'P-384', false, ['sign', 'verify'])).privateKey }],
+        ['다른 쓰임', { ...good, secret: (await made('ECDH', 'P-256', false, ['deriveBits'])).privateKey }],
+        ['공개 열쇠', { ...good, secret: key.publicKey }],
+    ];
+    const desk = new Uint8Array(32);
+    for (const [name, who] of bad) {
+        const secret = N(3);
+        assert.equal(await where(resume(ROOM, v('d_id_pub'), who as remote.Identity)), 'identity', name);
+        assert.equal(await where(pair({ room: ROOM, secret, desk }, who as remote.Identity)), 'identity', name);
+        assert.deepEqual(secret, new Uint8Array(32), name); // 시작하지 못해도 QR 의 비밀은 지운다
+    }
+    assert.equal(await where(resume(ROOM, v('d_id_pub'), good)), 'ok');
+});
+
+test('벡터: 제품 코드는 시험의 값을 들이지 않는다', () => {
+    const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? (['node_modules', '.next'].includes(e.name) ? [] : files(join(dir, e.name))) : /\.[cm]?[jt]sx?$/.test(e.name) ? [join(dir, e.name)] : []);
+    const all = files('apps/web');
+    assert.ok(all.some((f) => f.endsWith('lib/remote/index.ts')));
+    const secrets = [...INPUTS.values()].filter((x) => x.length >= 32);
+    for (const f of all) {
+        const said = readFileSync(f, 'utf8');
+        assert.ok(!/remote-vectors|test vector/.test(said) && !secrets.some((x) => said.includes(x)), f);
+    }
+});
+
 test('차례: 규격의 표에 있는 것만 오가고, 나머지는 연결을 끝낸다', async () => {
     const open = { hears: ['json', 'ask', 'result', 'locked'], tells: ['json', 'drawn', 'approve', 'deny'] };
     // 거기까지 온 길(`<` 는 PC 의 말, `>` 는 폰의 말)과, 거기서 되는 것 모두
@@ -861,39 +963,47 @@ test('메시지: 세션 이름은 받은 바이트 그대로 서명하는 글에
     assert.ok(hex(said).includes(hex(lp(session))));
 });
 
-test('메시지: JSON 은 값 하나이고 수는 숫자로만 적은 0 이상 2^53-1 이하다', async () => {
+/** 두 쪽의 시험이 함께 쓰는 수의 글(규격 11.1). openmake_code 의 refusals.rs 와 같은 목록이다 */
+const REFUSED_NUMBERS = [
+    '1.0', '1.5', '-0.5', '1e3', '-0', '9007199254740992', '-9007199254740992',
+    '-1.5', '-1.0', '1E3', '0e0', '1e-3', '1e999', '0.0', '-0.0', '9007199254740991.0', '18446744073709551616',
+];
+const TAKEN_NUMBERS = ['0', '1', '-1', '10', '-10', '9007199254740991', '-9007199254740991'];
+
+test('메시지: JSON 은 값 하나이고 수는 정수로 적은 ±(2^53-1) 안이다', async () => {
     const json = (s: string) => readWhere(cat([0x01], new TextEncoder().encode(s)));
     for (const s of ['null', '0', '9007199254740991', ' {"a":[1,"99999999999999999999"]} ', '"\\ud83d\\ude00"']) {
         assert.equal(await json(s), 'ok', s);
     }
-    // 소수와 음수는 이 규격에 없다. 정수라도 숫자로만 적은 것이 아니면 받지 않는다
-    for (const s of ['-0', '1.5', '-1.5', '-0.5', '1.0', '1e3', '1E3', '0e0', '5e-324', '-10.000000000000001', '9007199254740991.0', '{"a":[0,1.0]}', '{"a":1.5,"a":1}']) {
-        assert.equal(await json(s), 'json', s);
+    for (const [all, want] of [[REFUSED_NUMBERS, 'json'], [TAKEN_NUMBERS, 'ok']] as const) {
+        for (const s of all) for (const at of [s, `[0,${s}]`, `{"a":[{"b":${s}}]}`]) assert.equal(await json(at), want, at);
     }
+    for (const s of ['5e-324', '-10.000000000000001', '{"a":1.5,"a":1}', '01', '-01', '+1', '-', '.5', '1.']) assert.equal(await json(s), 'json', s);
     // PC 쪽 시험(refusals.rs)의 글. 소수와 `-0` 은 위에서 본다
     const pc: [string, boolean][] = [
         ['{}', true], [' [null, true, "a", {"b": [0]}] ', true], ['9007199254740991', true],
         ['"9007199254740992"', true], ['', false], [' ', false], ['가', false], ['{} {}', false], ['{},', false], ['{', false], ['\u{feff}{}', false],
-        ['NaN', false], ["{'a': 1}", false], ['"\\ud800"', false], ['9007199254740992', false], ['-1', false], ['-1.0', false], ['1e20', false],
-        ['9007199254740992.0', false], ['18446744073709551616', false], ['1e999', false], ['{"a": [{"id": 9007199254740992}]}', false], ['{"a": [0, -1]}', false],
+        ['NaN', false], ["{'a': 1}", false], ['"\\ud800"', false], ['9007199254740992', false], ['-1', true], ['-1.0', false], ['1e20', false],
+        ['9007199254740992.0', false], ['18446744073709551616', false], ['1e999', false], ['{"a": [{"id": 9007199254740992}]}', false], ['{"a": [0, -1]}', true],
     ];
     for (const [s, ok] of pc) assert.equal(await json(s), ok ? 'ok' : 'json', s);
     // 묻힌 깊이는 127 까지. 읽은 값에 남지 않는, 덮인 칸의 값도 본다
     const deep = (n: number) => '['.repeat(n) + ']'.repeat(n);
     for (const [s, ok] of [
         [deep(127), true], [deep(128), false], ['{"a":'.repeat(127) + '1' + '}'.repeat(127), true], ['{"a":'.repeat(128) + '1' + '}'.repeat(128), false],
-        ['[[],[[]]]'.repeat(1), true], [`[${Array(200).fill('[]').join()}]`, true], ['{"a":-1,"a":1}', false], ['{"a":"\\ud800","a":1}', false],
+        ['[[],[[]]]'.repeat(1), true], [`[${Array(200).fill('[]').join()}]`, true], ['{"a":-0,"a":1}', false], ['{"a":"\\ud800","a":1}', false],
         ['{"a":1,"a":2}', true], ['"[[\\"{-1"', true], ['{"-1":"1e20"}', true], ['"\\\\"', true],
     ] as const) assert.equal(await json(s), ok ? 'ok' : 'json', s.slice(0, 40));
-    for (const s of ['', '{} {}', '[1,]', '-1', '9007199254740992', '9007199254740993', '1e20', '1e400', '{"a":[{"b":-3}]}', '"\\ud83d"', '{"\\ud83d":1}', '\ufeff1']) {
+    for (const s of ['', '{} {}', '[1,]', '9007199254740992', '9007199254740993', '1e20', '1e400', '{"a":[{"b":-3.0}]}', '"\\ud83d"', '{"\\ud83d":1}', '\ufeff1']) {
         assert.equal(await json(s), 'json', s);
     }
     assert.equal(await readWhere(unhex('01ff')), 'json');
 
     const say = (value: unknown) => where(write({ kind: 'json', value }));
-    for (const value of [NaN, Infinity, -1, 1.5, 1e21, 2 ** 53, '\ud83d', { '\ud83d': 1 }, [[-1]], undefined, () => 1, 1n, { toJSON: () => -1 }, { toJSON: () => NaN }, { toJSON: () => '\ud83d' }, [new Date(NaN), { toJSON: () => 2 ** 53 }],
+    for (const value of [NaN, Infinity, -1.5, -(2 ** 53), 1.5, 1e21, 2 ** 53, '\ud83d', { '\ud83d': 1 }, [[-0.5]], undefined, () => 1, 1n, { toJSON: () => 0.5 }, { toJSON: () => NaN }, { toJSON: () => '\ud83d' }, [new Date(NaN), { toJSON: () => 2 ** 53 }],
         JSON.parse(deep(128))]) assert.equal(await say(value), 'json', typeof value);
     assert.equal(text(await write({ kind: 'json', value: { toJSON: () => ({ a: 1 }) } })), '\u0001{"a":1}');
+    assert.equal(text(await write({ kind: 'json', value: [-1, -(2 ** 53 - 1)] })), '\u0001[-1,-9007199254740991]');
     const round: unknown[] = [];
     round.push(round);
     assert.equal(await say(round), 'json');
