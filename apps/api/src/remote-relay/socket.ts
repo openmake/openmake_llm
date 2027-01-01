@@ -22,6 +22,7 @@ import { getUnifiedDatabase } from '../data/models/unified-database';
 import { isOriginAllowed } from '../security/cors-policy';
 import { resolveAuthFromApiKey } from '../sockets/ws-auth';
 import { WsConnectionGuard } from '../sockets/ws-connection-guard';
+import { addressBlock, clientIpFrom } from '../utils/client-ip';
 import {
     getEventBus, API_KEY_CHANGED, USER_AUTH_REVOKED, type ApiKeyChangedEvent, type UserAuthRevokedEvent,
 } from '../utils/event-bus';
@@ -123,7 +124,7 @@ export class RemoteRelay {
     private stopped = false;
     /** 키를 확인하는 중인 연결. 서버가 내려가면 여기서 찾아 닫는다 */
     private readonly checking = new Map<Duplex, Checking>();
-    /** 도는 키 확인마다 물은 쪽의 주소 */
+    /** 도는 키 확인마다 물은 쪽의 주소의 칸 */
     private readonly checks: string[] = [];
     /** 소켓이 아직 다 닫히지 않은 폰. 먼저 붙은 것이 앞에 있다 */
     readonly phones = new Set<Link>();
@@ -150,7 +151,7 @@ export class RemoteRelay {
             return this.upgradeDesk(req, socket, head, authorization.slice(BEARER.length));
         }
         if (!isOwnOrigin(req)) return refuse(socket, 403);
-        if (!this.rooms.admitPhone(this.addressOf(req))) return refuse(socket, 429);
+        if (!this.rooms.admitPhone(addressBlock(this.addressOf(req)))) return refuse(socket, 429);
         this.makeWay();
         this.open(req, socket, head, null);
     }
@@ -168,14 +169,15 @@ export class RemoteRelay {
     }
 
     /**
-     * 수를 셀 주소. 믿는 앞단이 덧붙인 것만 본다 — 오른쪽부터 읽어 믿는 앞단이 아닌 첫 주소다. 그 왼쪽은 보낸 쪽이 적어 넣을 수 있다.
+     * 접속한 쪽의 주소. 믿는 앞단이 덧붙인 것만 본다 — 오른쪽부터 읽어 믿는 앞단이 아닌 첫 주소다(그 왼쪽은 보낸 쪽이 적어 넣을 수 있다).
+     * 거기서부터는 REST 와 같은 규칙이다.
      */
     private addressOf(req: IncomingMessage): string {
         const trusted = getConfig().trustedProxies;
         const hops = [req.headers['x-forwarded-for'] ?? []].flat().join(',').split(',').map((h) => h.trim()).filter(Boolean);
         let address = req.socket.remoteAddress ?? 'unknown';
         while (hops.length > 0 && this.guard.isTrustedProxy(address, trusted)) address = hops.pop() ?? address;
-        return address;
+        return clientIpFrom(address, req.headers);
     }
 
     /** 새로 받지 않고, 붙어 있는 것을 모두 닫는다 */
@@ -190,8 +192,9 @@ export class RemoteRelay {
     /** 키를 확인한 뒤에만 소켓으로 바꾼다. 확인이 늦거나 그사이 서버가 내려가면 기다리지 않고 거절한다 */
     private upgradeDesk(req: IncomingMessage, socket: Duplex, head: Buffer, apiKey: string): void {
         const address = this.addressOf(req);
+        const block = addressBlock(address);
         if (this.checks.length >= REMOTE_RELAY.CHECKS) return refuse(socket, 503);
-        if (this.checks.filter((a) => a === address).length >= REMOTE_RELAY.CHECKS_PER_ADDRESS) return refuse(socket, 429);
+        if (this.checks.filter((b) => b === block).length >= REMOTE_RELAY.CHECKS_PER_ADDRESS) return refuse(socket, 429);
 
         const changed = new Set<string>();
         const settle = (to: Desk | keyof typeof REFUSALS): void => {
@@ -205,9 +208,9 @@ export class RemoteRelay {
         const late = setTimeout(gone, REMOTE_RELAY.CHECK_MS);
         for (const event of LEFT) socket.on(event, gone);
         this.checking.set(socket, { changed, settle });
-        this.checks.push(address);
+        this.checks.push(block);
         this.checkDesk(apiKey, address, changed)
-            .finally(() => this.checks.splice(this.checks.indexOf(address), 1))
+            .finally(() => this.checks.splice(this.checks.indexOf(block), 1))
             .then(settle, (e: unknown) => {
                 log.warn(`PC 를 붙이지 못함: ${kindOf(e)}`);
                 settle(503);
