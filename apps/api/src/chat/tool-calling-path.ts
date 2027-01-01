@@ -1,6 +1,6 @@
 /**
  * ============================================================
- * §10 외부 Tool Calling 경로 — `tools` 파라미터가 제공된 요청
+ * §10 외부 Tool Calling 경로 — `tools` 가 있거나 도구 결과가 든 대화
  * ============================================================
  *
  * OpenAI 호환 클라이언트(CLI 등)가 도구 목록을 직접 넘기는 경로. ChatService 파이프라인
@@ -32,8 +32,9 @@ type ToolCallingCallParams = Parameters<typeof processExternalToolCalling>[0];
 interface ToolCallingPathParams {
     message: string;
     history?: ToolCallingCallParams['history'];
+    toolConversation?: ToolCallingCallParams['toolConversation'];
     images?: string[];
-    tools: ToolCallingCallParams['tools'];
+    tools?: ToolCallingCallParams['tools'];
     tool_choice?: ToolCallingCallParams['tool_choice'];
     /** 요청 모델 ID — 'chatgpt:gpt-5.5' 처럼 provider prefix 가 붙을 수 있다. */
     model?: string;
@@ -90,6 +91,7 @@ export async function handleToolCallingPath(p: ToolCallingPathParams): Promise<C
     const result = await processExternalToolCalling({
         message: p.message,
         history: p.history,
+        ...(p.toolConversation && { toolConversation: p.toolConversation }),
         images: p.images,
         tools: p.tools,
         tool_choice: p.tool_choice,

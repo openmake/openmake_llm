@@ -44,6 +44,7 @@ import { handleToolCallingPath } from './tool-calling-path';
 import { withLiveChat } from './live-chats';
 import { createThinkingSummarySession } from '../services/chat-service/thinking-summarizer';
 import { getConversationDB } from '../data/conversation-db';
+import { DEFAULT_SESSION_TITLE } from '../data/conversation-sessions';
 import { resolveInboundImages, resolveHistoryImages, InboundImageError, type InboundImageErrorCode } from './inbound-images';
 import { attachStoredHistoryImages } from './history-stored-images';
 import { buildTurnAttachments } from '../services/chat-service/turn-attachments';
@@ -263,7 +264,7 @@ export class ChatRequestHandler {
                 // 세션 제목·저장은 **사용자 발화**로 — 슬래시 확장문은 모델용 지시다.
                 // 종전엔 확장문을 넘겨 히스토리 제목이 '[슬래시 명령: 스킬 "x" 적용]' 으로 남았다
                 // (운영 13건, 2026-09-13 라이브 점검). #619·#620 과 같은 뿌리.
-                userFacingMessage,
+                params.toolConversation?.userAt === null ? DEFAULT_SESSION_TITLE : userFacingMessage,
                 userContext.anonSessionId,
                 userContext.userRole,
                 validatedBranchMeta,
@@ -291,7 +292,8 @@ export class ChatRequestHandler {
         // 저장도 사용자 발화 기준 — 확장문(스킬 본문 수천 자)을 저장하면 히스토리에 그대로 보이고
         // 다음 턴 history 로 재전송돼 토큰까지 낭비된다.
         // 붙인 이미지는 로그인 사용자가 소유한 대화에만 파일로 남긴다(225 — 다시 연 대화의 말풍선용, 모델 입력과 무관)
-        await saveUserMessage(currentSessionId, auditUserId, userFacingMessage, maskedModel, persistContent, params.clientRequestId, { images });
+        // 도구 차례를 잇는 요청은 이미 저장한 질문을 다시 들고 온 것이라 저장하지 않는다.
+        if (!params.toolConversation?.continuing) await saveUserMessage(currentSessionId, auditUserId, userFacingMessage, maskedModel, persistContent, params.clientRequestId, { images });
 
         const startTime = Date.now();
         // 사용자 메시지를 저장한 뒤 중단된 턴은 답 행도 남긴다("중단됨") — 답 없는 질문만 남지 않게
@@ -305,12 +307,12 @@ export class ChatRequestHandler {
         params.onSessionReady?.(currentSessionId);
 
         // ═══════════════════════════════════════════════════════
-        // §10 외부 Tool Calling 경로 — tools 파라미터가 제공된 경우
+        // §10 외부 Tool Calling 경로 — tools 가 있거나 도구 결과가 든 대화
         // ChatService를 우회하여 단일 턴 LLM 호출 후 tool_calls 반환
         // ═══════════════════════════════════════════════════════
-        if (tools && tools.length > 0) {
+        if (params.toolConversation || (tools && tools.length > 0)) {
             return handleToolCallingPath({
-                message, history, images, tools, tool_choice, model, client, userContext,
+                message, history, toolConversation: params.toolConversation, images, tools, tool_choice, model, client, userContext,
                 sessionId: currentSessionId, auditUserId, persistContent, plan, startTime,
                 onToken, abortSignal,
             });

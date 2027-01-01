@@ -62,7 +62,7 @@ jest.mock('../../providers/provider-router', () => ({
 
 import openaiCompatRouter, { setClusterManager } from '../../routes/openai-compat.routes';
 
-/** 도구 결과로 끝나는 대화 — 기본 모드라면 마지막 user 까지만 남고 id 가 사라진다 */
+/** 도구 결과로 끝나는 대화 — 기본 모드의 같은 보장은 openai-compat-tool-conversation.routes.test 가 고정한다 */
 const TOOL_LOOP_MESSAGES = [
     { role: 'system', content: '클라이언트의 시스템 프롬프트' },
     { role: 'user', content: 'a.txt 와 b.txt 를 읽어' },
@@ -315,10 +315,10 @@ describe('raw 모드 계약 — tool_choice·문서', () => {
         expect(fixture.requests[0].tools).toMatchObject([{ function: { name: 'now', parameters: { type: 'object', properties: {} } } }]);
     });
 
-    it('기본 모드의 도구 변환은 그대로다 — 최상위 type·description·enum 만', async () => {
+    it('기본 모드도 도구의 인자 정의를 같은 것으로 넘긴다', async () => {
         processChat.mockResolvedValue({ response: 'ok', sessionId: 's' });
         await request(app()).post('/api/v1/chat/completions').send({ model: LOCAL_MODEL, messages: [{ role: 'user', content: 'x' }], tools: TOOLS });
-        expect(processChat.mock.calls[0][0].tools[0].function.parameters.properties.edits).toEqual({ type: 'array' });
+        expect(processChat.mock.calls[0][0].tools[0].function.parameters).toEqual(READ_FUNCTION.parameters);
     });
 
     it('swagger 에 헤더·보장이 있고, 문서의 스트리밍 예시는 실제 조각과 같은 키를 쓴다', async () => {

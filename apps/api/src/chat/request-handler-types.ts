@@ -9,6 +9,7 @@
  */
 
 import type { ExecutionPlan } from './profile-resolver';
+import type { ChatHistoryEntry, ToolConversation } from './tool-conversation';
 import type { ClusterManager } from '../cluster/manager';
 import type { SystemEventCallback } from '../services/chat-service-types';
 import type { ToolDefinition } from '../llm';
@@ -54,7 +55,9 @@ export interface ChatRequestParams {
     /** 특정 노드 지정 */
     nodeId?: string;
     /** 대화 이력 */
-    history?: Array<{ role: string; content: string; images?: string[] }>;
+    history?: ChatHistoryEntry[];
+    /** 도구를 스스로 실행하는 클라이언트의 대화 — 있으면 단일 턴 도구 경로로 답한다(tools 가 비어 있어도) */
+    toolConversation?: ToolConversation;
     /** 이미지 데이터 */
     images?: string[];
     /** 기존 세션 ID */
@@ -249,8 +252,8 @@ export interface ChatResult {
     responseTime: number;
     /** OpenAI 호환 도구 호출 목록 (tools 요청 시에만 포함) */
     tool_calls?: OpenAIToolCall[];
-    /** 응답 종료 사유 ("stop": 정상 완료, "tool_calls": 도구 호출 대기) */
-    finish_reason?: 'stop' | 'tool_calls';
+    /** 응답 종료 사유 ("stop": 정상 완료, "tool_calls": 도구 호출 대기, "length": 출력 상한에서 잘림) */
+    finish_reason?: 'stop' | 'tool_calls' | 'length';
     /** 경로 분기 측정 메타 (TTFB 분석용, 일반 채팅 응답에만 포함) */
     routingMeta?: RoutingMeta;
     /**

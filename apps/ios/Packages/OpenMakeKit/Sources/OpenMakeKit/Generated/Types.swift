@@ -36,7 +36,15 @@ public protocol APIProtocol: Sendable {
     ///
     /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses. Project conversations are not supported: project documents, instructions and memory are not used here. Use `POST /api/chat` or `/api/chat/stream` with the `sessionId` of a project conversation instead.
     ///
-    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.
+    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session and answers the last `user` message.
+    ///
+    /// A request with `tools`, or with tool calls or `tool` results in `messages`, is a **tool conversation**. In default mode it is a single model call:
+    /// - The server system prompt comes first and the `system` messages are appended to it. All other `messages` keep their order, count and `role`, including those after the last `user` message.
+    /// - `tool_call_id` and the `id`, name and arguments of assistant `tool_calls` are forwarded. `tools` are forwarded with the complete `parameters` JSON Schema. Images in `user` messages are kept.
+    /// - `temperature` and `max_tokens` are forwarded (`top_p` and `stop` to local models only).
+    /// - The `user` message is stored once, when it is the newest turn; requests that continue it with tool results do not store it again.
+    /// - `finish_reason` is `length` when the output was cut off, and a tool call whose arguments were cut off is left out.
+    /// - Agents, built-in tools, memory and `files` are not used.
     ///
     /// **Raw mode** (`X-OpenMake-Raw: 1`) calls the requested model only. Guarantees:
     ///
@@ -270,7 +278,15 @@ extension APIProtocol {
     ///
     /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses. Project conversations are not supported: project documents, instructions and memory are not used here. Use `POST /api/chat` or `/api/chat/stream` with the `sessionId` of a project conversation instead.
     ///
-    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.
+    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session and answers the last `user` message.
+    ///
+    /// A request with `tools`, or with tool calls or `tool` results in `messages`, is a **tool conversation**. In default mode it is a single model call:
+    /// - The server system prompt comes first and the `system` messages are appended to it. All other `messages` keep their order, count and `role`, including those after the last `user` message.
+    /// - `tool_call_id` and the `id`, name and arguments of assistant `tool_calls` are forwarded. `tools` are forwarded with the complete `parameters` JSON Schema. Images in `user` messages are kept.
+    /// - `temperature` and `max_tokens` are forwarded (`top_p` and `stop` to local models only).
+    /// - The `user` message is stored once, when it is the newest turn; requests that continue it with tool results do not store it again.
+    /// - `finish_reason` is `length` when the output was cut off, and a tool call whose arguments were cut off is left out.
+    /// - Agents, built-in tools, memory and `files` are not used.
     ///
     /// **Raw mode** (`X-OpenMake-Raw: 1`) calls the requested model only. Guarantees:
     ///
@@ -2195,7 +2211,15 @@ public enum Operations {
     ///
     /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses. Project conversations are not supported: project documents, instructions and memory are not used here. Use `POST /api/chat` or `/api/chat/stream` with the `sessionId` of a project conversation instead.
     ///
-    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.
+    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session and answers the last `user` message.
+    ///
+    /// A request with `tools`, or with tool calls or `tool` results in `messages`, is a **tool conversation**. In default mode it is a single model call:
+    /// - The server system prompt comes first and the `system` messages are appended to it. All other `messages` keep their order, count and `role`, including those after the last `user` message.
+    /// - `tool_call_id` and the `id`, name and arguments of assistant `tool_calls` are forwarded. `tools` are forwarded with the complete `parameters` JSON Schema. Images in `user` messages are kept.
+    /// - `temperature` and `max_tokens` are forwarded (`top_p` and `stop` to local models only).
+    /// - The `user` message is stored once, when it is the newest turn; requests that continue it with tool results do not store it again.
+    /// - `finish_reason` is `length` when the output was cut off, and a tool call whose arguments were cut off is left out.
+    /// - Agents, built-in tools, memory and `files` are not used.
     ///
     /// **Raw mode** (`X-OpenMake-Raw: 1`) calls the requested model only. Guarantees:
     ///
