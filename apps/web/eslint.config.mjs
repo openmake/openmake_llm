@@ -38,11 +38,6 @@ const eslintConfig = defineConfig([
               message:
                 "Base 는 add-on 디렉터리를 직접 import 하지 않는다 — @/addons/registry(클라이언트 확장)·@/addons/pages(화면)·@/addons/types 를 경유할 것.",
             },
-            {
-              regex: "(^@/|/|^)lib/remote/.",
-              message:
-                "원격의 안쪽은 밖에서 쓰지 않는다 — @/lib/remote 만 쓸 것.",
-            },
           ],
         },
       ],
@@ -59,11 +54,6 @@ const eslintConfig = defineConfig([
               group: ["**/apps/api/**", "**/api/src/**"],
               message:
                 "apps/web 은 apps/api 소스를 직접 import 하지 않는다 — 공유 계약은 @openmake/shared-types / @openmake/config 를 경유할 것.",
-            },
-            {
-              regex: "(^@/|/|^)lib/remote/.",
-              message:
-                "원격의 안쪽은 밖에서 쓰지 않는다 — @/lib/remote 만 쓸 것.",
             },
           ],
         },

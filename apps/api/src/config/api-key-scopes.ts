@@ -44,8 +44,6 @@ export const API_KEY_ACCESS = {
     sharedTasks: API_KEY_SCOPES.BRIDGE,
     /** 자기개선 증거 올리기·지침 받기 — /api/rsi/* (관리자 라우트 /api/admin/rsi 는 키를 받지 않는다) */
     rsi: API_KEY_SCOPES.BRIDGE,
-    /** 원격 화면 중계에 PC 로 붙기 — WS /api/remote/ws */
-    remoteRelay: API_KEY_SCOPES.BRIDGE,
     /** 키 발급·수정 — 좁힌 키가 전체 권한 키를 만들지 못하게 한다. 키 값 확인(reveal)은 이 표에 없다 — 전체 권한 키도 거절한다(routes/api-keys.routes) */
     apiKeys: FULL_ACCESS_SCOPE,
 } as const satisfies Readonly<Record<string, ApiKeyScope>>;
