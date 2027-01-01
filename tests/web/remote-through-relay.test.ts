@@ -95,7 +95,7 @@ async function draw(b: Bed, p: Phone, id: number, text: string) {
     const before = b.desk.of('drawn').length;
     const said = await b.desk.ask(commandAsk(id, text));
     await p.step('drawing');
-    await p.link.drawn(p.open().card!.ask);
+    await p.link.drawn(p.open().card!.ask, () => true);
     await b.heard('drawn', before + 1);
     b.desk.drew(b.desk.of('drawn')[before], said);
     await p.step('open');
