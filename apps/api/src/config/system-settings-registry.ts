@@ -48,6 +48,8 @@ const nonNegativeIntString = z
     .string()
     .trim()
     .regex(/^\d+$/, '0 이상의 정수여야 합니다');
+/** 한도 — 0 이 "제한 없음"이고, 비우면 0 으로 저장한다(환경 변수의 빈 값과 같은 뜻) */
+const limitString = z.string().trim().transform((v) => v || '0').pipe(nonNegativeIntString);
 const positiveIntString = z
     .string()
     .trim()
@@ -140,8 +142,8 @@ const BASE_SYSTEM_SETTINGS: SystemSettingDef[] = [
     { key: 'LLM_API_KEY', group: 'llm', secret: true, requiresRestart: true, validate: apiKeyLike },
     { key: 'LLM_DEFAULT_MODEL', group: 'llm', secret: false, requiresRestart: false, validate: nonEmpty },
     // ── Control Plane 기초(2026-09-16): 토큰 예산·외부 모델 정책을 관리자 UI 에서 실시간 조정 ──
-    { key: 'LLM_HOURLY_TOKEN_LIMIT', group: 'llm', secret: false, requiresRestart: false, validate: nonNegativeIntString },
-    { key: 'LLM_WEEKLY_TOKEN_LIMIT', group: 'llm', secret: false, requiresRestart: false, validate: nonNegativeIntString },
+    { key: 'LLM_HOURLY_TOKEN_LIMIT', group: 'llm', secret: false, requiresRestart: false, validate: limitString },
+    { key: 'LLM_WEEKLY_TOKEN_LIMIT', group: 'llm', secret: false, requiresRestart: false, validate: limitString },
     { key: 'EXTERNAL_MODEL_POLICY', group: 'llm', secret: false, requiresRestart: false, validate: jsonObject },
     { key: 'QUOTA_FAIL_MODE', group: 'llm', secret: false, requiresRestart: false, validate: z.enum(['open', 'closed']) },
     { key: 'QUOTA_EXCEEDED_ACTION', group: 'llm', secret: false, requiresRestart: false, validate: z.enum(['reject', 'degrade']) },
