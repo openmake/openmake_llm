@@ -38,8 +38,8 @@ echo api > "$REPO/apps/api/dist/cli.js"; echo cfg > "$REPO/packages/config/dist/
 ( PATH="$BIN:$PATH" AIRGAP_BUNDLE_DIR="$TMP/out" bash "$REPO/scripts/airgap/build-offline-bundle.sh" </dev/null >/dev/null 2>&1 )
 BUNDLE="$(find "$TMP/out" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
 ok "bundle: 만들어진다" '[[ -f "$BUNDLE/build-artifacts.tar.gz" && -f "$BUNDLE/MANIFEST.txt" ]]'
-ok "bundle: 패키지 산출물을 싣는다" 'tar -tzf "$BUNDLE/build-artifacts.tar.gz" | grep -qx "packages/config/dist/index.js"'
-ok "bundle: API 산출물도 그대로" 'tar -tzf "$BUNDLE/build-artifacts.tar.gz" | grep -qx "apps/api/dist/cli.js"'
+ok "bundle: 패키지 산출물을 싣는다" 'grep -qx "packages/config/dist/index.js" <<<"$(tar -tzf "$BUNDLE/build-artifacts.tar.gz")"'
+ok "bundle: API 산출물도 그대로" 'grep -qx "apps/api/dist/cli.js" <<<"$(tar -tzf "$BUNDLE/build-artifacts.tar.gz")"'
 
 # shellcheck disable=SC2034  # ok 의 eval 문자열이 읽는다
 install_out="$(PATH="$BIN:$PATH" bash "$REPO/scripts/airgap/install-offline-bundle.sh" "$BUNDLE" --dest "$TMP/dest" </dev/null 2>&1)"
@@ -75,7 +75,7 @@ state() { printf '%s/%s/%s' "$(cat "$SD/apps/api/dist/cli.js")" "$(cat "$SD/apps
 put old
 canary canary_backup_dist >/dev/null 2>&1
 SNAP="$(find "$TMP/releases" -name 'pre-canary-*.tar.gz' -type f | head -n 1)"
-ok "canary: 스냅샷에 패키지 산출물" 'tar -tzf "$SNAP" | grep -qx "packages/config/dist/index.js"'
+ok "canary: 스냅샷에 패키지 산출물" 'grep -qx "packages/config/dist/index.js" <<<"$(tar -tzf "$SNAP")"'
 put new; echo stray > "$SD/packages/config/dist/added-in-new.js"
 canary eval 'CANARY_BACKUP_FILE="'"$SNAP"'"; canary_restore_dist' >/dev/null 2>&1
 eq "canary: 셋 다 이전 빌드로" "$(state)" "old/old/old"

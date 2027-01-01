@@ -147,7 +147,7 @@ export_dotenv_for_pm2() {
         # 이 스크립트가 readonly 로 선언한 이름(COMPOSE_FILE·APP_NAME 등)은 export 가 실패하고
         # set -e 가 deploy 를 재시작 직전에 조용히 끝낸다(2026-09-04 실사고: 빌드·마이그레이션만 되고
         # pm2 미재시작). 그런 키는 건너뛴다 — 스크립트 내부 상수라 pm2 에 넘길 대상도 아니다.
-        if readonly -p 2>/dev/null | grep -q " $key="; then
+        if grep -q " $key=" <<<"$(readonly -p 2>/dev/null)"; then
             continue
         fi
         export "$key=$val"
@@ -248,10 +248,10 @@ port_listening() {
         lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1 && return 0
     fi
     if command -v ss >/dev/null 2>&1; then
-        ss -ltn "sport = :$port" 2>/dev/null | grep -q LISTEN && return 0
+        grep -q LISTEN <<<"$(ss -ltn "sport = :$port" 2>/dev/null)" && return 0
     fi
     if command -v netstat >/dev/null 2>&1; then
-        netstat -an 2>/dev/null | grep -qE "[.:]${port}[[:space:]].*LISTEN" && return 0
+        grep -qE "[.:]${port}[[:space:]].*LISTEN" <<<"$(netstat -an 2>/dev/null)" && return 0
     fi
     # 최종 판정 — 실제 연결을 시도한다 (localhost 바인딩만 감지 가능).
     (exec 3<>/dev/tcp/127.0.0.1/"$port") >/dev/null 2>&1 && return 0
@@ -414,7 +414,7 @@ pm2_restart_app() {
 # API 가 먼저 떠서 add-on 마이그레이션을 적용한 뒤 부른다(worker 는 마이그레이션이 없으면 기다리다 78 로 멈춘다).
 # 실패해도 배포를 멈추지 않는다(API 는 이미 새 버전) — 경고만 남긴다.
 restart_knowledge_worker_if_registered() {
-    if pm2 jlist 2>/dev/null | grep -q "\"name\":\"$WORKER_APP_NAME\""; then
+    if grep -q "\"name\":\"$WORKER_APP_NAME\"" <<<"$(pm2 jlist 2>/dev/null)"; then
         pm2_restart_app "$WORKER_APP_NAME" \
             && log_ok "$WORKER_APP_NAME 재시작" \
             || log_warn "$WORKER_APP_NAME restart 실패 — 'pm2 logs $WORKER_APP_NAME' 확인 필요"
@@ -425,7 +425,7 @@ restart_knowledge_worker_if_registered() {
 # 프론트(next)가 PM2 에 등록돼 있으면 지금 .env 로 다시 띄운다 (호출 전에 export_dotenv_for_pm2).
 # 미등록이면 건너뛴다. 실패하면 1 — pm2_restart_app 은 지우고 새로 등록하므로 실패한 프론트는 내려가 있을 수 있다.
 restart_front_if_registered() {
-    if ! pm2 jlist 2>/dev/null | grep -q "\"name\":\"$FRONT_APP_NAME\""; then
+    if ! grep -q "\"name\":\"$FRONT_APP_NAME\"" <<<"$(pm2 jlist 2>/dev/null)"; then
         log_info "$FRONT_APP_NAME PM2 미등록 — 프론트 재시작 생략"
         return 0
     fi
@@ -454,7 +454,7 @@ start_app() {
     fi
 
     # PM2 프로세스 존재 여부 확인
-    if pm2 jlist 2>/dev/null | grep -q "\"name\":\"$APP_NAME\""; then
+    if grep -q "\"name\":\"$APP_NAME\"" <<<"$(pm2 jlist 2>/dev/null)"; then
         log_info "$APP_NAME 이미 등록됨 — restart 시도"
         export_dotenv_for_pm2
         pm2_restart_app "$APP_NAME" || {
@@ -478,7 +478,7 @@ start_app() {
 
 stop_app() {
     log_step "정지 1/3: OpenMake LLM (PM2)"
-    if pm2 jlist 2>/dev/null | grep -q "\"name\":\"$APP_NAME\""; then
+    if grep -q "\"name\":\"$APP_NAME\"" <<<"$(pm2 jlist 2>/dev/null)"; then
         pm2 stop "$APP_NAME" >/dev/null 2>&1 || log_warn "$APP_NAME stop 명령 실패"
         log_ok "$APP_NAME 정지"
     else
@@ -626,7 +626,7 @@ restart_built_apps() {
     local restarted=0 app
     export_dotenv_for_pm2
     for app in "$APP_NAME" "$FRONT_APP_NAME"; do
-        if pm2 jlist 2>/dev/null | grep -q "\"name\":\"$app\""; then
+        if grep -q "\"name\":\"$app\"" <<<"$(pm2 jlist 2>/dev/null)"; then
             if pm2_restart_app "$app"; then
                 log_ok "$app 재시작"
                 restarted=1
@@ -919,7 +919,7 @@ dgx_ops_sync() {
     declare -F dgx_resolve_model >/dev/null 2>&1 \
         || { log_warn "DGX 감지 라이브러리(scripts/lib/dgx-model.sh)가 없어 DGX 모델 이름을 맞추지 않습니다"; return 0; }
     gw="$(env_val OMK_LITELLM_PM2_APP)"
-    if [[ -z "$gw" ]] || ! pm2 jlist 2>/dev/null | grep -qF "\"name\":\"$gw\""; then
+    if [[ -z "$gw" ]] || ! grep -qF "\"name\":\"$gw\"" <<<"$(pm2 jlist 2>/dev/null)"; then
         log_warn "게이트웨이 PM2 앱(${gw:-.env 의 OMK_LITELLM_PM2_APP 없음})이 등록돼 있지 않아 DGX 모델 이름을 맞추지 않습니다"; return 0
     fi
     [[ -f "$cfg" ]] || { log_warn "게이트웨이 config 가 없어 DGX 모델 이름을 맞추지 않습니다: $cfg"; return 0; }
@@ -963,7 +963,7 @@ dgx_ops_sync() {
     [[ "$v" != "$OMK_DGX_LEGACY_MODEL" || "$model" != "$OMK_DGX_LEGACY_MODEL" || -n "$dgx" || "$newpin" == 1 ]] || return 0
     served=""; [[ $svrc -ne 0 ]] || served="$vsv"
     [[ "$v" == "$OMK_DGX_LEGACY_MODEL" || "$v" == "$dgx" ]] && is_dgx=1
-    printf '%s\n' "$served" | grep -qxF -e "$v" && is_dgx=1
+    grep -qxF -e "$v" <<<"$served" && is_dgx=1
     list="$(printf '%s' "$served" | tr '\n' ',' | sed -e 's/,$//' -e 's/,/, /g')"
     if [[ $is_dgx -eq 0 && -z "$exp" ]]; then
         log_warn "앱 기본 모델(LLM_DEFAULT_MODEL=$v)이 vLLM 서빙 이름(${list:-확인 불가})이 아니라 자동으로 바꾸지 않습니다 — DGX 모델로 쓰려면 OMK_DGX_MODEL=$model ./openmake_llm.sh deploy"
@@ -1082,7 +1082,7 @@ cmd_deploy() {
 
     # 3) 재시작 (앱만)
     log_step "PM2 앱 재시작 (의존성은 그대로 유지)"
-    if pm2 jlist 2>/dev/null | grep -q "\"name\":\"$APP_NAME\""; then
+    if grep -q "\"name\":\"$APP_NAME\"" <<<"$(pm2 jlist 2>/dev/null)"; then
         export_dotenv_for_pm2
         pm2_restart_app "$APP_NAME" || {
             log_err "$APP_NAME restart 실패"
@@ -1090,7 +1090,7 @@ cmd_deploy() {
         }
         # 프론트(next start)는 .next 빌드본을 기동 시점에 읽으므로 함께 재시작해야
         # 새 빌드가 반영된다 (누락 시 옛 프론트가 계속 서빙되는 함정).
-        if pm2 jlist 2>/dev/null | grep -q "\"name\":\"$FRONT_APP_NAME\""; then
+        if grep -q "\"name\":\"$FRONT_APP_NAME\"" <<<"$(pm2 jlist 2>/dev/null)"; then
             pm2_restart_app "$FRONT_APP_NAME" \
                 && log_ok "$FRONT_APP_NAME 재시작" \
                 || log_warn "$FRONT_APP_NAME restart 실패 — 'pm2 restart $FRONT_APP_NAME' 수동 확인 필요"
@@ -1434,14 +1434,14 @@ EOF
     }
 
     log_step "전환: PM2 앱 재시작"
-    if pm2 jlist 2>/dev/null | grep -q "\"name\":\"$APP_NAME\""; then
+    if grep -q "\"name\":\"$APP_NAME\"" <<<"$(pm2 jlist 2>/dev/null)"; then
         export_dotenv_for_pm2
         pm2_restart_app "$APP_NAME" || {
             log_err "$APP_NAME restart 실패 — 롤백 시도"
             canary_restore_dist && restart_built_apps
             return 2
         }
-        if pm2 jlist 2>/dev/null | grep -q "\"name\":\"$FRONT_APP_NAME\""; then
+        if grep -q "\"name\":\"$FRONT_APP_NAME\"" <<<"$(pm2 jlist 2>/dev/null)"; then
             pm2_restart_app "$FRONT_APP_NAME" \
                 && log_ok "$FRONT_APP_NAME 재시작" \
                 || log_warn "$FRONT_APP_NAME restart 실패 — 'pm2 restart $FRONT_APP_NAME' 수동 확인 필요"
@@ -1454,10 +1454,10 @@ EOF
     if ! wait_for_app_with_logs "$APP_PORT" "OpenMake LLM"; then
         log_err "전환 후 헬스체크 실패 — 자동 롤백 시작"
         canary_restore_dist || { log_err "롤백 실패 — 즉시 수동 개입 필요"; return 2; }
-        if pm2 jlist 2>/dev/null | grep -q "\"name\":\"$APP_NAME\""; then
+        if grep -q "\"name\":\"$APP_NAME\"" <<<"$(pm2 jlist 2>/dev/null)"; then
             export_dotenv_for_pm2
             pm2_restart_app "$APP_NAME" || log_err "롤백 후 재시작 실패 — 수동 개입 필요"
-            pm2 jlist 2>/dev/null | grep -q "\"name\":\"$FRONT_APP_NAME\"" \
+            grep -q "\"name\":\"$FRONT_APP_NAME\"" <<<"$(pm2 jlist 2>/dev/null)" \
                 && { pm2_restart_app "$FRONT_APP_NAME" || true; }
         fi
         wait_for_app_with_logs "$APP_PORT" "OpenMake LLM" \
@@ -1486,7 +1486,7 @@ EOF
 #   JWT_SECRET (기존 세션 유지, 선택). ADMIN_* 는 DB 의 관리자 계정이 그대로 오므로 원본 값으로.
 #   업로드/생성 파일(apps/api 의 uploads·generated 디렉터리)은 DB 밖이라 rsync 로 따로 옮긴다.
 db_container_ready() {
-    docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$PG_CONTAINER" \
+    grep -qx "$PG_CONTAINER" <<<"$(docker ps --format '{{.Names}}' 2>/dev/null)" \
         || { log_err "PostgreSQL 컨테이너($PG_CONTAINER)가 떠 있지 않습니다 — './openmake_llm.sh start' 또는 docker 확인"; return 2; }
 }
 
@@ -1523,7 +1523,7 @@ cmd_db_restore() {
     confirm_or_exit "계속하시겠습니까?"
 
     # 앱이 붙어 있으면 DROP 이 막힌다 — 복원 동안 API 만 내린다 (프론트는 무관).
-    if pm2 jlist 2>/dev/null | grep -q "\"name\":\"$APP_NAME\""; then
+    if grep -q "\"name\":\"$APP_NAME\"" <<<"$(pm2 jlist 2>/dev/null)"; then
         pm2 stop "$APP_NAME" >/dev/null 2>&1 && log_info "$APP_NAME 정지 (복원 동안)"
     fi
 
@@ -1549,7 +1549,7 @@ cmd_db_restore() {
     # 원본이 구버전이면 스키마를 이 코드에 맞춘다.
     cmd_migrate || return 2
 
-    if pm2 jlist 2>/dev/null | grep -q "\"name\":\"$APP_NAME\""; then
+    if grep -q "\"name\":\"$APP_NAME\"" <<<"$(pm2 jlist 2>/dev/null)"; then
         export_dotenv_for_pm2
         pm2_restart_app "$APP_NAME" && log_ok "$APP_NAME 재시작" \
             || log_warn "$APP_NAME 재시작 실패 — 'pm2 restart $APP_NAME' 수동 확인"

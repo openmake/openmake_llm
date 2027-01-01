@@ -9,7 +9,7 @@
 # 서버로 쓰기 위한 macOS 설정 점검 — 스크립트로 바꿀 수 없는 것만 안내한다.
 preflight_checks() {
     log_step "사전 점검"
-    if fdesetup status 2>/dev/null | grep -q "On"; then
+    if grep -q "On" <<<"$(fdesetup status 2>/dev/null)"; then
         log_warn "FileVault 가 켜져 있습니다 — 재부팅 후 로그인 화면에서 멈춰, 로그인하기 전까지"
         log_warn "PM2·Docker 가 올라오지 않습니다(서비스 중단). 서버로 쓰려면"
         log_warn "시스템 설정 → 개인정보 보호 및 보안 → FileVault 끄기, 사용자 및 그룹 → 자동 로그인 켜기."

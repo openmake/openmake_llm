@@ -394,7 +394,7 @@ ensure_docker() {
 
 # ── 포트 충돌 회피 ───────────────────────────────────────────────────────────
 port_in_use() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
-port_owned_by() { has docker && docker port "$1" 2>/dev/null | grep -q ":$2\$"; }
+port_owned_by() { has docker && grep -q ":$2\$" <<<"$(docker port "$1" 2>/dev/null)"; }
 # 이 클론의 프로세스(작업 폴더가 클론 안)가 LISTEN 중인가 — 'omk dev up' 의 개발 서버는 PM2 가 아니다
 port_owned_by_clone() { # $1=포트 $2=클론 경로(실제 경로)
     has lsof || return 1

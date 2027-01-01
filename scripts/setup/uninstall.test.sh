@@ -22,7 +22,7 @@ cat > "$BIN/docker" <<'EOF'
 #!/usr/bin/env bash
 case "$1" in
     info) exit 0 ;;
-    ps) printf 'openmake-postgres\nopenmake-redis\n' ;;
+    ps) echo openmake-postgres; sleep 0.05; echo openmake-redis ;;   # 첫 이름을 찾은 뒤에도 더 쓴다
     rm|volume) echo "docker $*" >> "$CALLS" ;;
 esac
 EOF

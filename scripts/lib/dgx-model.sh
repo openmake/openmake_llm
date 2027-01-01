@@ -53,7 +53,7 @@ dgx_resolve_model() { # $1=base $2=key $3=명시값(auto 가능) $4=기억값 [$
     fi
     list="$(printf '%s' "$served" | tr '\n' ',' | sed -e 's/,$//' -e 's/,/, /g')"
     if [[ -n "$want" ]]; then
-        printf '%s\n' "$served" | grep -qxF -e "$want" \
+        grep -qxF -e "$want" <<<"$served" \
             || die "OMK_DGX_MODEL=$want$([[ "$src" != pinned ]] || printf '(고정된 값)') 을 vLLM 이 서빙하지 않습니다(served: $list) — vLLM 의 served-model-name 을 먼저 맞추거나 목록의 이름을 주십시오, 감지로 돌아가려면 OMK_DGX_MODEL=auto (아무것도 바꾸지 않았습니다)"
         printf '%s %s\n' "$want" "$src"; return 0
     fi
