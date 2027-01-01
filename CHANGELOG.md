@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.242.2](https://github.com/openmake/openmake_llm/compare/v1.242.1...v1.242.2) (2027-01-01)
+
+
+### 🐛 버그 수정
+
+* **llm:** 끊은 호출은 중단으로 적고 모델 상태 판정에서 모두 뺀다 ([43453ce](https://github.com/openmake/openmake_llm/commit/43453ce4adb157ec690efcbe1f9ab89d28cd7ddc))
+* **llm:** 답을 받지 못한 호출도 수치 표에 한 줄 남긴다 ([ff81f07](https://github.com/openmake/openmake_llm/commit/ff81f07d3924a20088efa7638aa7cc88696a0c00))
+* **openai-compat:** 끝났거나 끊긴 스트림 응답에는 아무것도 쓰지 않는다 ([a6d4dfe](https://github.com/openmake/openmake_llm/commit/a6d4dfe9f77e17862965e766557433b552db80c7))
+* **routing:** 모델의 상태는 답을 받은 호출과 모델 서버의 탓인 오류로만 판정한다 ([8e04590](https://github.com/openmake/openmake_llm/commit/8e04590194f893629937127fbac85b826a8c1952))
+
 ## [1.242.1](https://github.com/openmake/openmake_llm/compare/v1.242.0...v1.242.1) (2027-01-01)
 
 
