@@ -47,7 +47,7 @@ setup_autostart() {
     [[ $NO_START -eq 1 ]] && return 0
     [[ -d /run/systemd/system ]] || return 0   # preflight_checks 가 할 일로 남겼다
     sudo systemctl enable docker >/dev/null 2>&1 || true
-    if ! systemctl list-unit-files 2>/dev/null | grep -q "^pm2-$USER\.service"; then
+    if ! grep -q "^pm2-$USER\.service" <<<"$(systemctl list-unit-files 2>/dev/null)"; then
         # pm2 startup 은 sudo 로 실행할 명령을 출력만 한다 — 같은 명령을 직접 실행한다.
         sudo env PATH="$PATH" "$(command -v pm2)" startup systemd -u "$USER" --hp "$HOME" >/dev/null \
             || log_warn "pm2 startup 등록 실패 — 'pm2 startup' 이 안내하는 명령을 직접 실행하세요."
