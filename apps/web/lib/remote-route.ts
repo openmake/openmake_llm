@@ -7,19 +7,25 @@ import { CSP_DIRECTIVE, CSP_SOURCE } from "./csp-policy";
  */
 export const REMOTE_ROUTE = {
   PATH: "/remote",
-  /** proxy 만 붙이는 요청 헤더. 이것을 실어 온 요청은 모두 proxy 를 거치고, proxy 가 지운다 */
+  /** proxy 만 붙이는 요청 헤더. 이것을 실어 온 요청은 모두 proxy 를 거치고, proxy 가 지운다(다른 것은 바꾸지 않는다) */
   HEADER: "x-omk-remote",
   MARK: "1",
   /** 주소에서 떼어 낸 QR 의 글을 화면이 집어 갈 때까지 두는 `window` 의 칸 */
   TAKEN: "__omkRemoteQr",
 } as const;
 
-/**
- * `<head>` 에서 도는 것 — QR 의 글(`#` 뒤)을 메모리로 옮기고 주소와 방문 기록에서 지운다. 화면의 코드도 본문도 기다리지 않는다.
- * 스타일은 기다린다: React 가 스타일을 앞에 적고, 브라우저는 그것을 받은 뒤에 이 글을 돌린다.
- */
+/** `<head>` 에서 도는 것 — QR 의 글(`#` 뒤)을 메모리로 옮기고 주소와 방문 기록에서 지운다 */
 export const TAKE_QR = `(()=>{const h=location.hash;if(!h)return;`
   + `history.replaceState(null,"",location.pathname+location.search);window.${REMOTE_ROUTE.TAKEN}=h.slice(1)})()`;
+
+/** `TAKE_QR` 의 해시. 글을 바꾸면 함께 바꾼다(tests/web/csp-proxy 가 맞춰 본다) */
+const TAKE_QR_HASH = "'sha256-TtpK/KBvNqknx0bsZfkYnYrOongQBQh779fczI95s4Y='";
+
+/**
+ * 폰 화면의 `<head>` 에 통째로 넣는 글. React 는 이것을 스타일보다 앞에 적는다 — 자식으로 두면 스타일 뒤로 가서, 브라우저가 그것을 받을 때까지 돌지 않는다.
+ * nonce 대신 해시로 허락한다: 그래야 글이 늘 같아서, React 가 `<head>` 를 다시 쓰며 스타일을 지우는 일이 없다.
+ */
+export const REMOTE_HEAD = `<script>${TAKE_QR}</script>`;
 
 export const isRemotePath = (pathname: string): boolean =>
   pathname === REMOTE_ROUTE.PATH || pathname.startsWith(`${REMOTE_ROUTE.PATH}/`);
@@ -37,7 +43,7 @@ export function buildRemoteCsp({ nonce, isDev, host }: { nonce: string; isDev: b
   const sockets = host && HOST.test(host) ? [`wss://${host}`, ...(/^localhost(:|$)/i.test(host) ? [`ws://${host}`] : [])] : [];
   const all: Record<string, readonly string[]> = {
     [CSP_DIRECTIVE.DEFAULT_SRC]: [CSP_SOURCE.NONE],
-    [CSP_DIRECTIVE.SCRIPT_SRC]: [`'nonce-${nonce}'`, CSP_SOURCE.STRICT_DYNAMIC, ...(isDev ? [CSP_SOURCE.UNSAFE_EVAL] : [])],
+    [CSP_DIRECTIVE.SCRIPT_SRC]: [`'nonce-${nonce}'`, TAKE_QR_HASH, CSP_SOURCE.STRICT_DYNAMIC, ...(isDev ? [CSP_SOURCE.UNSAFE_EVAL] : [])],
     // 개발 서버는 스타일을 <style> 로 넣는다
     [CSP_DIRECTIVE.STYLE_SRC]: [CSP_SOURCE.SELF, ...(isDev ? [CSP_SOURCE.UNSAFE_INLINE] : [])],
     [CSP_DIRECTIVE.IMG_SRC]: [CSP_SOURCE.SELF],

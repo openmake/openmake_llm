@@ -130,9 +130,10 @@ test('화면: 물음을 모두 그린 뒤에 그렸다고 하고, 단추는 그 
     };
     const edit = await desk.ask(commandAsk(1, '', {
         title: '파일을 고치려고 합니다', command: null,
-        detail: { notes: ['먼저 읽을 것'], lines: ['파일: a.ts'], blocks: [{ mark: 'add', text: `+ ${evil}` }, { mark: 'odd', text: '모르는 꼴' }] },
+        detail: { notes: ['먼저 읽을 것'], lines: ['파일: a.ts'], blocks: [{ mark: 'add', text: `+ ${evil}` }, { mark: 'odd', text: '모르는 꼴' }, { mark: 'same', text: '· 그대로' }] },
     }));
-    await drawn(1, edit, ['파일을 고치려고 합니다', '먼저 읽을 것', '파일: a.ts', `+ ${evil}`, '모르는 꼴']);
+    await drawn(1, edit, ['파일을 고치려고 합니다', '먼저 읽을 것', '파일: a.ts', `+ ${evil}`, '[odd] 모르는 꼴', '· 그대로']);
+    assert.ok(!doc.querySelector('.ask')?.textContent?.includes('[same]'));
     const ask = await desk.ask(commandAsk(1, `ls ${evil}`, {
         title: '명령', body: '몸글',
         command: { text: `ls ${evil}`, notes: ['여러 줄'], skill: 'skill: run.sh', folder: '/work/omk', sandbox: false, sandboxNote: '막지 않음' },

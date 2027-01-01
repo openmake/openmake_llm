@@ -6,8 +6,8 @@ import { useEffect, useRef } from "react";
 import type { Card, Link, Note, State } from "./link";
 import { watchSeen } from "./seen";
 
-/** 글 앞의 `+`·`-` 는 PC 가 이미 적었다. 색만 입힌다 */
-const MARKS = new Set(["add", "remove", "skip"]);
+/** 글 앞의 `+`·`-` 는 PC 가 이미 적었다. 색만 입힌다. 모르는 표는 그 이름을 글 앞에 적는다 */
+const MARKS = new Set(["add", "remove", "skip", "same"]);
 
 /**
  * 허락할 것. 칸을 하나도 접거나 자르지 않고 모두 그리고, 단추는 맨 아래에 둔다.
@@ -46,7 +46,9 @@ export function AskCard({ card, more, link }: { card: Card; more: number; link: 
           {detail.lines.map((l, i) => <p key={i} className="mono">{l}</p>)}
           {detail.blocks.length > 0 && (
             <div className="diff">
-              {detail.blocks.map((b, i) => <div key={i} className={MARKS.has(b.mark) ? b.mark : undefined}>{b.text}</div>)}
+              {detail.blocks.map((b, i) => (
+                MARKS.has(b.mark) ? <div key={i} className={b.mark}>{b.text}</div> : <div key={i}>[{b.mark}] {b.text}</div>
+              ))}
             </div>
           )}
         </>
