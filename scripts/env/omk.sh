@@ -191,23 +191,65 @@ dotenv_get() { # $1=file $2=key
     if [[ "$v" =~ ^\"(.*)\"$ ]] || [[ "$v" =~ ^\'(.*)\'$ ]]; then v="${BASH_REMATCH[1]}"; fi
     printf '%s' "$v"
 }
+# 표준 입력으로 파일을 바꿔 쓴다. 비밀이 든 파일이라 쓰다 실패하거나 끊겨도 쓰던 파일은 그대로고 임시 파일은 남지 않는다.
+# 같은 폴더에 만들어야 mv 가 한 번에 바꾼다. 이름의 .bak 은 .gitignore 가 거르는 꼴이다(강제 종료로 남아도 커밋되지 않는다).
+dotenv_replace() { # $1=file $2…=새 내용을 내는 함수와 인자
+    ( file="$1"; shift; tmp=""
+      trap '[[ -z "$tmp" ]] || rm -f "$tmp"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
+      tmp="$(mktemp "$file.bak.XXXXXX")" || exit 1
+      "$@" < "$file" > "$tmp" || exit 1
+      mv "$tmp" "$file" || exit 1
+      tmp="" )
+}
+# 값은 이 셸 안에서만 다룬다 — 다른 명령에 인자나 환경으로 넘기면 프로세스 목록에서 읽힌다
+dotenv_lines_set() { # $1=key $2=value — 첫 줄의 값을 바꾸고 같은 키의 나머지 줄은 뺀다(dotenv_get 은 마지막 줄을 읽는다)
+    local line done=""
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" == "$1="* ]]; then
+            [[ -z "$done" ]] || continue
+            line="$1=$2"; done=1
+        fi
+        printf '%s\n' "$line" || return 1
+    done
+}
+dotenv_lines_unset() { # $1=key
+    local line
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" == "$1="* ]] || printf '%s\n' "$line" || return 1
+    done
+}
 # 키가 없으면 붙이고, 있으면 값을 바꾼다. sed -i 는 macOS/Linux 인자가 달라 쓰지 않는다.
 dotenv_set() { # $1=file $2=key $3=value
-    local file="$1" key="$2" val="$3" tmp
-    touch "$file"
-    if grep -qE "^${key}=" "$file" 2>/dev/null; then
-        tmp="$(mktemp)"
-        awk -v k="$key" -v v="$val" 'BEGIN{FS=OFS="="} $1==k && !done {print k"="v; done=1; next} {print}' "$file" > "$tmp" && mv "$tmp" "$file"
+    local nl=""
+    touch "$1" || return 1
+    if grep -qE "^${2}=" "$1" 2>/dev/null; then
+        dotenv_replace "$1" dotenv_lines_set "$2" "$3"
     else
-        printf '%s=%s\n' "$key" "$val" >> "$file"
+        # 마지막 줄이 줄바꿈으로 끝나지 않으면 그 줄에 이어 붙지 않게
+        [[ ! -s "$1" || -z "$(tail -c 1 "$1")" ]] || nl=$'\n'
+        printf '%s%s=%s\n' "$nl" "$2" "$3" >> "$1"
     fi
 }
 dotenv_unset() { # $1=file $2=key
     [[ -f "$1" ]] && grep -qE "^${2}=" "$1" || return 0
-    local tmp; tmp="$(mktemp)"; grep -vE "^${2}=" "$1" > "$tmp" || true; mv "$tmp" "$1"
+    dotenv_replace "$1" dotenv_lines_unset "$2"
 }
 dotenv_ensure() { # $1=file $2=key $3=default — 없을 때만 붙인다 (기존 값 존중)
     [[ -n "$(dotenv_get "$1" "$2")" ]] || dotenv_set "$1" "$2" "$3"
+}
+gen_secret() { # [$1=바이트 수, 기본 24] → 그 두 배 길이의 16진수. 모자라거나 다른 글이 나오면 아무것도 내지 않고 실패한다
+    local s n="${1:-24}"
+    # openssl 우선 — PATH 에 다른 od 가 앞서면 -An 을 모른다
+    if has openssl; then s="$(openssl rand -hex "$n")" || return 1
+    else s="$(/usr/bin/od -An -tx1 -N"$n" /dev/urandom | tr -d ' \n')" || return 1; fi
+    [[ "$s" =~ ^[0-9a-f]+$ && ${#s} -eq $((n * 2)) ]] || return 1
+    printf '%s' "$s"
+}
+dotenv_ensure_secret() { # $1=file $2=key [$3=앞에 붙일 글] — 없을 때만 만들어 적는다. 만들지 못하면 적지 않고 실패한다
+    local s
+    [[ -z "$(dotenv_get "$1" "$2")" ]] || return 0
+    s="$(gen_secret)" || return 1
+    dotenv_set "$1" "$2" "${3:-}$s"
 }
 
 # ── 환경 이름 → 경로/이름 파생 ──────────────────────────────────────────────
@@ -1183,8 +1225,7 @@ searxng_count() { # $1=url → 실제 검색 결과 건수 (실패 0)
 }
 searxng_write_settings() { # $1=settings.yml — 기본 설정 위에 필요한 것만 덮는다
     local key
-    # openssl 우선 — PATH 에 다른 od 가 앞서면 -An 을 모른다(실측: ~/.local/bin/od).
-    if has openssl; then key="$(openssl rand -hex 32)"; else key="$(/usr/bin/od -An -tx1 -N32 /dev/urandom | tr -d ' \n')"; fi
+    key="$(gen_secret 32)" || return 1
     # formats 에 json 이 없으면 Base 의 호출(/search?format=json)이 403 이다. limiter 는 loopback 전용이라 끈다.
     cat > "$1" <<EOF
 use_default_settings: true
@@ -1384,7 +1425,6 @@ LLAMA_START
 # 빼려면 --no-litellm. 실패는 설치를 멈추지 않는다.
 litellm_dir()      { printf '%s/%s/litellm' "$OMK_ROOT" "$1"; }
 litellm_pm2_name() { printf 'openmake-litellm%s' "$(env_suffix "$1")"; }
-gen_secret()       { if has openssl; then openssl rand -hex 24; else LC_ALL=C tr -dc 'a-f0-9' < /dev/urandom | head -c 48; fi; }
 litellm_pm2_start() { # $1=env
     local d n; d="$(litellm_dir "$1")"; n="$(litellm_pm2_name "$1")"
     [[ -x "$d/start_litellm.sh" ]] || return 0
@@ -1555,7 +1595,8 @@ litellm_ensure() { # $1=llm dir $2=env [$3=QWEN base $4=BGE base $5=vLLM key $6=
     fi
     [[ -f "$lenv" ]] || { : > "$lenv"; }
     chmod 600 "$lenv"
-    dotenv_ensure "$lenv" LITELLM_MASTER_KEY "sk-$(gen_secret)"
+    dotenv_ensure_secret "$lenv" LITELLM_MASTER_KEY sk- \
+        || { log_warn "LiteLLM 키를 만들지 못했습니다 — 건너뜁니다 (나중에 'omk env update $env')"; return 0; }
     dotenv_ensure "$lenv" DUMMY_UPSTREAM_KEY "sk-byok-forwarded-per-request"
     # 게이트웨이 안 OpenAI SDK 재시도 끄기 — 임베딩은 요청의 max_retries 0 을 기본값(2)으로 되돌려 이 환경 변수만 통한다
     # (LiteLLM 1.100.1~1.110.2 소스 `max_retries or DEFAULT_MAX_RETRIES`). Router 재시도는 앱의 x-litellm-num-retries: 0 이 끈다.
@@ -2041,6 +2082,7 @@ viewer_ensure() { # $1=llm dir
     log_step "artifact-viewer"
     data="$(viewer_data_dir "$ldir")" || return 1
     viewer_vendor_sync "$ldir" "$data" || { log_warn "artifact-viewer 라이브러리 준비 실패 — 건너뜁니다"; return 0; }
+    dotenv_ensure_secret "$envf" ARTIFACT_VIEWER_SIGNING_KEY || { log_warn "artifact-viewer 서명 키를 만들지 못했습니다 — 건너뜁니다"; return 0; }
     viewer_compose "$ldir" "$data" up -d >/dev/null || { log_warn "artifact-viewer 기동 실패 — 건너뜁니다"; return 0; }
     host="$(dotenv_get "$envf" OMK_HTTPS_HOST)"
     if [[ -n "$host" ]]; then
@@ -2051,7 +2093,6 @@ viewer_ensure() { # $1=llm dir
     fi
     dotenv_set "$envf" ARTIFACT_VIEWER_ENABLED true
     dotenv_set "$envf" ARTIFACT_VIEWER_ORIGIN "$origin"
-    dotenv_ensure "$envf" ARTIFACT_VIEWER_SIGNING_KEY "$(gen_secret)"
     log_ok "artifact-viewer → $origin"
 }
 # 'omk env update' — 뷰어 환경은 배포마다 vendor 를 새 소스에 맞춘다. 라이브러리는 fetch-vendor.sh 의 고정 판이고
