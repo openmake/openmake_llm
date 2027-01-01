@@ -334,6 +334,14 @@
     }
   },
   "apiAccess": {
+    "remoteView": {
+      "title": "在手机上查看电脑",
+      "about": "在手机上查看电脑应用中的对话，并回答等待中的提问。只能从电脑开始配对。",
+      "key": "在电脑应用中填入此服务器的桥接密钥。“完全访问”密钥无法使用。",
+      "qr": "在电脑应用的“View on phone”中开始配对，显示二维码。",
+      "scan": "用手机相机扫描该二维码。",
+      "open": "此手机已配对？在这里打开"
+    },
     "title": "OpenMake API 密钥",
     "subtitle": "发行并管理用于从外部应用调用 OpenMake API 的开发者 API 密钥。",
     "createTitle": "创建新的 API 密钥",

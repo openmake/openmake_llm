@@ -41,6 +41,7 @@ import { createAdvancedRateLimiter, getRequestIP } from '../middlewares/rate-lim
 import { ALLOWED_API_KEY_SCOPES } from '../config/api-key-scopes';
 import { PAGINATION } from '../config/http-data-limits';
 import { RL_API_KEY_REVEAL } from '../config/rate-limits';
+import { REMOTE_RELAY } from '../config/remote-relay';
 
 /**
  * 발급/수정 시 허용 스코프 화이트리스트 검증 — 미지 스코프(오타·권한 오해)를 거부.
@@ -181,7 +182,9 @@ router.get('/',
 
         const keys = await service.listKeys(userId, { includeInactive, limit, offset });
 
-        res.json(success({ api_keys: keys, count: keys.length }));
+        // 화면이 폰에서 보기 안내를 낼지 정한다 — 중계가 켜진 서버에서 로그인한 화면에만. 그 밖에는 응답이 그대로다
+        const remoteView = REMOTE_RELAY.ENABLED && req.authMethod !== 'api-key';
+        res.json(success({ api_keys: keys, count: keys.length, ...(remoteView && { remote_view: true }) }));
     })
 );
 

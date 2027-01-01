@@ -334,6 +334,14 @@
     }
   },
   "apiAccess": {
+    "remoteView": {
+      "title": "폰에서 PC 보기",
+      "about": "PC 앱에서 하던 대화를 폰으로 보고, 기다리는 물음에 답해요. 짝짓기는 PC 에서만 시작할 수 있어요.",
+      "key": "PC 앱에 이 서버의 브리지 키를 넣으세요. 전체 권한 키로는 쓸 수 없어요.",
+      "qr": "PC 앱의 “폰에서 보기”에서 짝짓기를 시작해 QR 을 띄우세요.",
+      "scan": "폰 카메라로 그 QR 을 찍으세요.",
+      "open": "이미 짝지은 폰이면 여기서 열기"
+    },
     "title": "OpenMake API 키",
     "subtitle": "외부 애플리케이션에서 OpenMake API를 호출할 개발자 API 키를 발급·관리해요.",
     "createTitle": "새 API 키 발급",

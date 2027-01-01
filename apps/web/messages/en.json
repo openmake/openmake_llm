@@ -334,6 +334,14 @@
     }
   },
   "apiAccess": {
+    "remoteView": {
+      "title": "View your PC on your phone",
+      "about": "Follow the conversation in the PC app from your phone and answer questions that are waiting. Pairing can only start on the PC.",
+      "key": "Put a bridge key for this server into the PC app. A “Full access” key does not work.",
+      "qr": "In the PC app, start pairing under “View on phone” to show a QR code.",
+      "scan": "Scan that QR code with your phone's camera.",
+      "open": "Already paired this phone? Open it here"
+    },
     "title": "OpenMake API keys",
     "subtitle": "Issue and manage developer API keys for calling the OpenMake API from external apps.",
     "createTitle": "Create a new API key",

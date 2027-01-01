@@ -30,7 +30,7 @@ const ROWS = [
   row('expired-key', { expires_at: '2020-01-01T00:00:00.000Z' }),
 ];
 
-async function mount() {
+async function mount(remoteView?: boolean) {
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/api-access', pretendToBeVisual: true });
   Object.assign(globalThis, {
     window: dom.window, self: dom.window, document: dom.window.document, location: dom.window.location,
@@ -44,7 +44,7 @@ async function mount() {
       posted.push(pathname);
       return Response.json({ success: true, data: { key: 'omk_live_rotated', api_key: { revealable: true } } });
     }
-    if (pathname === '/api/api-keys') return Response.json({ success: true, data: { api_keys: ROWS } });
+    if (pathname === '/api/api-keys') return Response.json({ success: true, data: { api_keys: ROWS, ...(remoteView && { remote_view: true }) } });
     return Response.json({ success: true, data: { addons: [] } });
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -128,4 +128,17 @@ test('연결 전용 키를 받으면 앱과 CLI 를 받는 화면을 새 탭으�
     assert.equal(link.target, '_blank');
     assert.ok(link.closest('p')!.textContent!.includes('openmake-code login'));
   } finally { await h.cleanup(); }
+});
+
+test('폰에서 PC 보기 안내는 서버가 알릴 때만 보이고, 폰 화면으로 통째로 연다', async () => {
+  for (const on of [false, true]) {
+    const view = await mount(on);
+    try {
+      const link = document.querySelector<HTMLAnchorElement>('a[href="/remote"]');
+      assert.equal(document.body.textContent?.includes(t.remoteView.title), on);
+      assert.equal(link?.textContent ?? null, on ? t.remoteView.open : null);
+    } finally {
+      await view.cleanup();
+    }
+  }
 });

@@ -334,6 +334,14 @@
     }
   },
   "apiAccess": {
+    "remoteView": {
+      "title": "PC auf dem Handy ansehen",
+      "about": "Verfolgen Sie das Gespräch der PC-App auf dem Handy und beantworten Sie wartende Fragen. Die Kopplung lässt sich nur am PC starten.",
+      "key": "Tragen Sie in der PC-App einen Bridge-Schlüssel für diesen Server ein. Ein Schlüssel mit „Vollzugriff“ funktioniert nicht.",
+      "qr": "Starten Sie in der PC-App unter „View on phone“ die Kopplung, um einen QR-Code anzuzeigen.",
+      "scan": "Scannen Sie den QR-Code mit der Handykamera.",
+      "open": "Handy schon gekoppelt? Hier öffnen"
+    },
     "title": "OpenMake-API-Schlüssel",
     "subtitle": "Entwickler-API-Schlüssel zum Aufruf der OpenMake-API aus externen Apps erstellen und verwalten.",
     "createTitle": "Neuen API-Schlüssel erstellen",

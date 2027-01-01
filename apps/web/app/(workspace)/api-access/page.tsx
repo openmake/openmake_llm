@@ -37,6 +37,7 @@ import { useEnabledWebAddons } from "@/addons/registry";
 import { DeveloperTabs } from "@/components/hub-tabs";
 import { confirmDialog } from "@/lib/confirm-dialog";
 import { useRequestErrorText } from "@/lib/error-text";
+import { RemoteViewCard } from "@/components/api-access/remote-view-card";
 import { ViewKeyDialog } from "@/components/api-access/view-key-dialog";
 
 /* ── 타입 (백엔드 /api/api-keys 응답) ──────────────── */
@@ -93,6 +94,8 @@ export default function ApiAccessPage() {
   const locale = useLocale();
 
   const [keys, setKeys] = useState<ApiKeyRow[]>([]);
+  // 이 서버에서 폰으로 PC 를 볼 수 있는가 — 켜진 서버만 알린다
+  const [remoteView, setRemoteView] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
@@ -114,8 +117,9 @@ export default function ApiAccessPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await ApiClient.get<ApiSuccess<{ api_keys: ApiKeyRow[] }>>("/api/api-keys?include_inactive=true");
+      const res = await ApiClient.get<ApiSuccess<{ api_keys: ApiKeyRow[]; remote_view?: boolean }>>("/api/api-keys?include_inactive=true");
       setKeys(res?.data?.api_keys ?? []);
+      setRemoteView(res?.data?.remote_view === true);
     } catch (e) {
       setError(errorText(e, t("loadFailed")));
     } finally {
@@ -409,6 +413,7 @@ export default function ApiAccessPage() {
             )}
           </CardContent>
         </Card>
+        {remoteView && <RemoteViewCard />}
         {viewing && (
           <ViewKeyDialog
             key={viewing.id}
