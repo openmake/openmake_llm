@@ -16,7 +16,9 @@ import { takeMessageSources } from './message-sources';
 import { takeMessageSearchCount } from './message-search-count';
 import { logGroundingShadow } from '../services/decision/grounding-gate';
 import { getConversationDB } from '../data/conversation-db';
-import { hasMessageWithClientId } from '../data/conversation-messages';
+import { takeMessageKey } from '../data/conversation-messages';
+import { issuedCallsKey, type ToolConversation } from './tool-conversation';
+import type { OpenAIToolCall } from './request-handler-types';
 import { adoptFirstMessageTitle, DEFAULT_SESSION_TITLE } from '../data/conversation-sessions';
 import { SESSION_TITLE_FROM_MESSAGE_CHARS } from '../config/service-limits';
 import { recordAuditLog } from '../data/conversation-audit';
@@ -145,22 +147,39 @@ export async function saveUserMessage(
     }
 }
 
+/** 이 세션에서 서버가 내준 도구 호출의 열쇠를 쓴다. 한 번 쓰면 없어진다. 확인하지 못하면 없는 것으로 본다 */
+async function takeIssuedCalls(sessionId: string, key: string): Promise<boolean> {
+    return takeMessageKey(sessionId, 'assistant', key).catch((e) => {
+        log.warn(`내준 도구 호출의 확인 실패: ${e instanceof Error ? e.message : String(e)}`);
+        return false;
+    });
+}
+
 /**
- * 도구 대화의 질문 저장 — 한 질문은 도구 차례가 몇 번이든 본문과 감사 기록을 한 번만 남긴다.
+ * 도구 대화의 질문 저장.
  *
- * 이어 가는 요청이라는 것은 클라이언트의 말이라 그대로 믿지 않는다. 그 질문의 행이 이 세션에 실제로 있을 때만 건너뛰고,
- * 없거나 확인하지 못하면 보통 질문처럼 남긴다. 사용자 글이 없는 대화는 본문 없이 감사 기록만 남긴다.
+ * 저장과 감사 기록을 건너뛰는 것은 이 질문에 답하며 서버가 내준 도구 호출의 결과를 가져온 요청뿐이다(내준 호출 하나에 한 번).
+ * 나머지는 모두 새 질문이다 — 요청마다 본문 한 줄과 감사 기록 한 줄이 짝으로 남는다. 사용자 글이 없는 대화는 감사 기록만 남긴다.
  */
 export async function saveToolConversationQuestion(q: {
     sessionId: string; userId: string; message: string; model?: string; persistContent: boolean;
-    questionKey: string | null; continuing: boolean; images?: readonly string[];
+    toolConversation: Pick<ToolConversation, 'questionKey' | 'answeredCallsKey'>; images?: readonly string[];
 }): Promise<void> {
-    if (q.questionKey === null) return saveUserMessage(q.sessionId, q.userId, '', q.model, false);
-    const stored = q.persistContent && await hasMessageWithClientId(q.sessionId, 'user', q.questionKey)
-        .catch((e) => { log.warn(`질문 저장 여부 확인 실패 — 저장을 시도함: ${e instanceof Error ? e.message : String(e)}`); return false; });
-    if (stored && q.continuing) return;
-    // 같은 질문을 새로 한 것이면 열쇠 없이 새 행으로 남긴다
-    await saveUserMessage(q.sessionId, q.userId, q.message, q.model, q.persistContent, stored ? undefined : q.questionKey, { images: q.images });
+    const { questionKey, answeredCallsKey } = q.toolConversation;
+    if (questionKey === null) return saveUserMessage(q.sessionId, q.userId, '', q.model, false);
+    if (q.persistContent && answeredCallsKey && await takeIssuedCalls(q.sessionId, answeredCallsKey)) return;
+    await saveUserMessage(q.sessionId, q.userId, q.message, q.model, q.persistContent, undefined, { images: q.images });
+}
+
+/** 도구 대화의 답 저장. 도구를 불렀으면 그 호출의 열쇠를 행에 적어, 결과를 가져온 요청을 알아본다 */
+export async function saveToolConversationAnswer(a: {
+    sessionId: string; userId: string; response: string; model?: string; responseTime: number; persistContent: boolean;
+    questionKey: string | null; calls?: ReadonlyArray<OpenAIToolCall>;
+}): Promise<void> {
+    const key = a.persistContent && a.questionKey !== null && a.calls?.length ? issuedCallsKey(a.questionKey, a.calls) : undefined;
+    // id 를 차례마다 처음부터 매기는 상류는 같은 열쇠를 다시 낸다. 쓰지 않은 옛것을 지워야 이 답도 새 행이 된다
+    if (key) await takeIssuedCalls(a.sessionId, key);
+    await saveAssistantMessage(a.sessionId, a.userId, a.response, a.model, a.responseTime, a.persistContent, undefined, key ? { clientMessageId: key } : undefined);
 }
 
 /**

@@ -95,13 +95,13 @@ export async function getMessages(sessionId: string, limit: number = CONVERSATIO
     return (result.rows as MessageRow[]).map(r => rowToMessage(r));
 }
 
-/** 이 세션에 같은 열쇠(client_message_id)로 저장한 글이 있는가 */
-export async function hasMessageWithClientId(sessionId: string, role: 'user' | 'assistant', clientMessageId: string): Promise<boolean> {
-    const { rows } = await getPool().query(
-        'SELECT 1 FROM conversation_messages WHERE session_id = $1 AND client_message_id = $2 AND role = $3 LIMIT 1',
+/** 이 세션의 글에 적어 둔 열쇠(client_message_id)를 지운다. 있었으면 참 — 한꺼번에 불러도 한 번만 참이다 */
+export async function takeMessageKey(sessionId: string, role: 'user' | 'assistant', clientMessageId: string): Promise<boolean> {
+    const { rowCount } = await getPool().query(
+        'UPDATE conversation_messages SET client_message_id = NULL WHERE session_id = $1 AND client_message_id = $2 AND role = $3',
         [sessionId, clientMessageId, role],
     );
-    return rows.length > 0;
+    return (rowCount ?? 0) > 0;
 }
 
 /**

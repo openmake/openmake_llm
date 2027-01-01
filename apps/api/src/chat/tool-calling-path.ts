@@ -20,7 +20,7 @@ import { getPool } from '../data/models/unified-database';
 import { getProviderCatalogEntry } from '../config/external-providers';
 import { servedModelLabel } from '../services/chat-service/provider-gate';
 import { processExternalToolCalling } from './external-tool-calling';
-import { saveAssistantMessage } from './request-persistence';
+import { saveToolConversationAnswer } from './request-persistence';
 import type { IProvider } from '../providers/i-provider';
 import type { ChatUserContext, ChatResult } from './request-handler-types';
 import type { ExecutionPlan } from './profile-resolver';
@@ -107,14 +107,10 @@ export async function handleToolCallingPath(p: ToolCallingPathParams): Promise<C
     const responseTime = Date.now() - p.startTime;
 
     // AI 응답 저장 (tool_calls 인 경우에도 히스토리에 기록)
-    await saveAssistantMessage(
-        p.sessionId,
-        p.auditUserId,
-        result.response,
-        servedModel,
-        responseTime,
-        p.persistContent,
-    );
+    await saveToolConversationAnswer({
+        sessionId: p.sessionId, userId: p.auditUserId, response: result.response, model: servedModel, responseTime, persistContent: p.persistContent,
+        questionKey: p.toolConversation?.questionKey ?? null, calls: result.tool_calls,
+    });
 
     return {
         response: result.response,

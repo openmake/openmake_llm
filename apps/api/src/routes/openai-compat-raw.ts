@@ -22,7 +22,7 @@ import { parseFullModelId } from '../providers/i-provider';
 import { getProviderCatalogEntry } from '../config/external-providers';
 import { createClient } from '../llm/client';
 import type { ChatMessage, ToolDefinition, UsageMetrics } from '../llm/types';
-import { dropIncompleteCalls, toHistoryToolCalls } from '../chat/tool-conversation';
+import { dropIncompleteCalls, isCutTurn, toHistoryToolCalls } from '../chat/tool-conversation';
 import type { OpenAIToolCall } from '../chat/request-handler-types';
 import { OpenAICompatService, type OpenAIChatCompletionRequest, type OpenAIMessage } from '../services/OpenAICompatService';
 import { createLogger } from '../utils/logger';
@@ -233,7 +233,7 @@ async function callTarget(
             ...dropIncompleteCalls((r.toolCalls ?? []).map((t) => ({
                 call: { id: t.id, type: 'function', function: { name: t.name, arguments: JSON.stringify(t.args ?? {}) } },
                 invalid: t.argumentsInvalid === true,
-            })), r.finishReason === 'length' || r.upstreamFinishReason === 'length'),
+            })), r.finishReason === 'length' || r.upstreamFinishReason === 'length' || r.endedEarly === true),
         };
     }
 
@@ -261,6 +261,6 @@ async function callTarget(
         content: r.content ?? '',
         thinking: r.thinking,
         usage: r.metrics ?? {},
-        ...dropIncompleteCalls(calls, r.metrics?.finish_reason === 'length'),
+        ...dropIncompleteCalls(calls, isCutTurn(r.metrics)),
     };
 }

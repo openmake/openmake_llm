@@ -19,7 +19,7 @@ import { getConfig } from '../config/env';
 import { LANGUAGE_THRESHOLDS } from '../config/runtime-limits';
 import { createLogger } from '../utils/logger';
 import type { OpenAIToolCall } from './request-handler-types';
-import { dropIncompleteCalls, toHistoryToolCalls, type ChatHistoryEntry, type ToolConversation } from './tool-conversation';
+import { dropIncompleteCalls, isCutTurn, toHistoryToolCalls, type ChatHistoryEntry, type ToolConversation } from './tool-conversation';
 
 const log = createLogger('ExternalToolCalling');
 
@@ -150,7 +150,7 @@ export async function processExternalToolCalling(params: {
                 call: toOpenAIToolCall(tc.id, tc.name, tc.args),
                 invalid: tc.argumentsInvalid === true,
             })),
-            streamResult.finishReason === 'length' || streamResult.upstreamFinishReason === 'length',
+            streamResult.finishReason === 'length' || streamResult.upstreamFinishReason === 'length' || streamResult.endedEarly === true,
             streamResult.usage,
         );
     }
@@ -185,7 +185,7 @@ export async function processExternalToolCalling(params: {
             call: toOpenAIToolCall(undefined, tc.function.name, tc.function.arguments),
             invalid: tc.argumentsInvalid === true,
         })),
-        llmResponse.metrics?.finish_reason === 'length',
+        isCutTurn(llmResponse.metrics),
         llmResponse.metrics,
     );
 }
@@ -203,10 +203,10 @@ function finishTurn(
     content: string | undefined,
     streamed: string,
     calls: Array<{ call: OpenAIToolCall; invalid: boolean }>,
-    hitLimit: boolean,
+    isCut: boolean,
     usage: UsageMetrics | undefined,
 ): { response: string; tool_calls?: OpenAIToolCall[]; finish_reason: 'stop' | 'tool_calls' | 'length'; usage?: UsageMetrics } {
-    const { toolCalls, finishReason } = dropIncompleteCalls(calls, hitLimit);
+    const { toolCalls, finishReason } = dropIncompleteCalls(calls, isCut);
     return toolCalls.length > 0
         ? { response: content || '', tool_calls: toolCalls, finish_reason: finishReason, ...(usage && { usage }) }
         : { response: content || streamed, finish_reason: finishReason, ...(usage && { usage }) };

@@ -8,6 +8,7 @@ import {
     OpenAICompatArtifact,
     OpenAICompatService,
 } from '../services/OpenAICompatService';
+import { estimateTokens as estimateTextTokens } from '../llm/model-pool';
 import { listAvailableModels } from '../chat/profile-resolver';
 import { resolveLocalModelId } from '../config/local-model-alias';
 import { parseFullModelId } from '../providers/i-provider';
@@ -28,6 +29,10 @@ import { buildTurnAttachments } from '../services/chat-service/turn-attachments'
 
 const openaiCompatRouter = Router();
 const log = createLogger('OpenAICompatRoute');
+
+/** 도구 정의·호출의 어림 — 빈칸이 드문 JSON 이라 낱말이 아니라 글자로 센다(사용량 예약과 같은 셈) */
+const estimateJsonTokens = (...lists: ReadonlyArray<readonly unknown[]>): number =>
+    lists.reduce((n, list) => n + (list.length > 0 ? estimateTextTokens(JSON.stringify(list)) : 0), 0);
 let clusterManager: ClusterManager;
 
 export function setClusterManager(cluster: ClusterManager): void {
@@ -426,9 +431,12 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
             }
         }
         // 사용량은 추정치지만, 실제로 채팅에 넘긴 첨부 추출 내용까지 포함해야 한다.
-        // 도구 대화는 모델이 알려 준 수를 쓴다 — 본문만 세면 도구 정의와 호출 인자가 빠진다.
-        const promptTokens = result.usage?.prompt_tokens ?? OpenAICompatService.estimateTokens([...promptTextParts, fileContext].join(' '));
-        const completionTokens = result.usage?.completion_tokens ?? OpenAICompatService.estimateTokens(result.response);
+        // 도구 대화는 모델이 알려 준 수를 쓴다. 알려 주지 않으면 도구 정의와 호출까지 넣어 어림한다.
+        const sentTools = OpenAICompatService.isToolConversation(body) ? [body.tools ?? [], body.messages.flatMap((m) => m.tool_calls ?? [])] : [];
+        const promptTokens = result.usage?.prompt_tokens
+            ?? OpenAICompatService.estimateTokens([...promptTextParts, fileContext].join(' ')) + estimateJsonTokens(...sentTools);
+        const completionTokens = result.usage?.completion_tokens
+            ?? OpenAICompatService.estimateTokens(result.response) + estimateJsonTokens(result.tool_calls ?? []);
 
         const artifactsOut = await buildArtifactsOut(result, body, userContext);
 

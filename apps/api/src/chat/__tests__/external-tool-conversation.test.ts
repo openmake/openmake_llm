@@ -12,7 +12,7 @@ function run(result: Record<string, unknown>, extra: Record<string, unknown> = {
     const done = processExternalToolCalling({
         message: '폴더를 봐', history: HISTORY, tools: TOOLS, client: {} as never, onToken: () => {},
         externalProvider: { provider: { streamChat } as never, modelId: 'vendor/model' },
-        toolConversation: { userAt: 0, continuing: true, questionKey: 'q', options: { temperature: 0.3, num_predict: 50 } },
+        toolConversation: { userAt: 0, questionKey: 'q', answeredCallsKey: null, options: { temperature: 0.3, num_predict: 50 } },
         ...extra,
     });
     return { done, sent: () => streamChat.mock.calls[0][0] as Record<string, unknown> & { messages: Array<Record<string, unknown>> } };
@@ -36,6 +36,11 @@ describe('외부 provider 도구 대화', () => {
             toolCalls: [{ id: 'a', name: 'list', args: { path: 'x' } }, { id: 'b', name: 'list', args: {}, argumentsInvalid: true }],
         });
         await expect(done).resolves.toMatchObject({ finish_reason: 'length', tool_calls: [{ id: 'a', function: { arguments: '{"path":"x"}' } }] });
+    });
+
+    it('상류가 끝났다고 하지 않고 끊겼으면 인자가 오지 않은 호출을 빼고 length 로 끝낸다', async () => {
+        const { done } = run({ finishReason: 'tool_calls', endedEarly: true, toolCalls: [{ id: 'a', name: 'list', args: {} }, { id: 'b', name: 'list', args: { path: 'x' } }] });
+        await expect(done).resolves.toMatchObject({ finish_reason: 'length', tool_calls: [{ id: 'b' }] });
     });
 
     it.each([{ finishReason: 'length' }, { finishReason: 'stop', upstreamFinishReason: 'length' }])('글만 잘려도 length 다: %j', async (reason) => {

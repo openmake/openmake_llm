@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import { listAvailableModels } from '../chat/profile-resolver';
 import { createLogger } from '../utils/logger';
-import { toolQuestionKey, type ChatHistoryEntry, type ToolConversation } from '../chat/tool-conversation';
+import { answeredCallsKey, toolQuestionKey, type ChatHistoryEntry, type ToolConversation } from '../chat/tool-conversation';
 
 const logger = createLogger('OpenAICompatService');
 
@@ -192,6 +192,10 @@ export class OpenAICompatService {
         const { messages } = request;
         const userAt = messages.map((m) => m.role).lastIndexOf('user');
         const user = this.normalizeContent(userAt >= 0 ? messages[userAt].content : null);
+        const questionKey = userAt < 0 ? null : toolQuestionKey(
+            messages.slice(0, userAt).filter((m) => m.role === 'user').map((m) => this.normalizeContent(m.content).text),
+            messages[userAt].content,
+        );
         const options: NonNullable<ToolConversation['options']> = {
             ...(request.temperature != null && { temperature: request.temperature }),
             ...(request.max_tokens != null && { num_predict: request.max_tokens }),
@@ -213,10 +217,8 @@ export class OpenAICompatService {
             }),
             toolConversation: {
                 userAt: userAt >= 0 ? userAt : null,
-                questionKey: userAt >= 0
-                    ? toolQuestionKey(messages.slice(0, userAt).filter((m) => m.role === 'user').map((m) => this.normalizeContent(m.content).text), messages[userAt].content)
-                    : null,
-                continuing: userAt < 0 || messages.slice(userAt + 1).some((m) => m.role === 'assistant' || m.role === 'tool'),
+                questionKey,
+                answeredCallsKey: questionKey === null ? null : answeredCallsKey(questionKey, messages.slice(userAt + 1)),
                 ...(Object.keys(options).length > 0 && { options }),
             },
         };

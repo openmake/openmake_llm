@@ -53,6 +53,15 @@ describe('streamChat 결과의 상류 종료 사유·버린 조각', () => {
         expect(r.droppedToolFragment).toBeUndefined();
     });
 
+    it('끝 이유 없이 스트림이 끝나면 endedEarly 로 알린다', async () => {
+        const ask = () => provider().streamChat({ modelId: 'm', messages: [{ role: 'user', content: 'hi' }], tools: [tool] }, {});
+        const opened = sseChunk({ role: 'assistant', tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'echo_probe', arguments: '' } }] });
+        reply = { kind: 'stream', chunks: [opened] };
+        expect((await ask()).endedEarly).toBe(true);
+        reply = { kind: 'stream', chunks: [opened, sseChunk({}, { finish_reason: 'tool_calls' })] };
+        expect((await ask()).endedEarly).toBeUndefined();
+    });
+
     it('깨진 도구 인자는 droppedToolFragment 로 알린다', async () => {
         reply = { kind: 'stream', chunks: [
             sseChunk({ role: 'assistant', tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'echo_probe', arguments: '{"text": ' } }] }),

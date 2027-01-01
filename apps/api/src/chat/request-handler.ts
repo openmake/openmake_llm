@@ -293,8 +293,7 @@ export class ChatRequestHandler {
         // 다음 턴 history 로 재전송돼 토큰까지 낭비된다.
         // 붙인 이미지는 로그인 사용자가 소유한 대화에만 파일로 남긴다(225 — 다시 연 대화의 말풍선용, 모델 입력과 무관)
         if (params.toolConversation) {
-            const { questionKey, continuing } = params.toolConversation;
-            await saveToolConversationQuestion({ sessionId: currentSessionId, userId: auditUserId, message: userFacingMessage, model: maskedModel, persistContent, questionKey, continuing, images });
+            await saveToolConversationQuestion({ sessionId: currentSessionId, userId: auditUserId, message: userFacingMessage, model: maskedModel, persistContent, toolConversation: params.toolConversation, images });
         } else {
             await saveUserMessage(currentSessionId, auditUserId, userFacingMessage, maskedModel, persistContent, params.clientRequestId, { images });
         }
