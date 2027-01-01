@@ -196,6 +196,8 @@ export function recordLlmCost(input: {
     /** provider 가 준 확정 비용(micros, 합계) — 출력 토큰 행에 실린다 */
     directCostUsdMicros?: number;
     ctx?: CostContext;
+    /** 이 사용이 속하는 시각(기본은 지금) — 예약한 호출은 예약한 시각이라 한도 버킷과 같은 기간에 든다 */
+    occurredAt?: Date;
     /** 같은 계측 이벤트를 재전달하는 호출자는 같은 ID를 넘긴다. */
     usageEventId?: string;
     /** 입력·출력 토큰 행이 원장에 적힐 때마다 그 행의 토큰으로 부른다. 적지 못한 행은 부르지 않는다. */
@@ -203,7 +205,7 @@ export function recordLlmCost(input: {
 }): Promise<number> {
     const kind: CostKind = input.external ? 'llm.external' : 'llm.local';
     const eventId = input.usageEventId ?? randomUUID();
-    const occurredAt = new Date();
+    const occurredAt = input.occurredAt ?? new Date();
     const direct = usableDirectCost(input.directCostUsdMicros);
     const row = (unit: CostUnit, quantity: number, directCostUsdMicros?: number, meta?: Record<string, unknown>): CostEntry => ({
         userId: input.userId, kind, rateKey: input.model, costOwner: input.costOwner, ctx: input.ctx,

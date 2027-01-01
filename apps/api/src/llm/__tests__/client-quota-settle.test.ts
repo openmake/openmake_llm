@@ -4,7 +4,7 @@ const settle = jest.fn(async (..._a: unknown[]) => released);
 const ledger = jest.fn();
 const nonStreamChat = jest.fn();
 const metric = jest.fn();
-const RESERVATION = { id: 'r' };
+const RESERVATION = { id: 'r', at: Date.UTC(2026, 11, 9, 23, 59, 59) };
 jest.mock('../user-quota', () => ({ reserveUserQuota: async () => RESERVATION, settleUserQuota: (...a: unknown[]) => settle(...a) }));
 jest.mock('../stream-parser', () => ({ nonStreamChat: (...a: unknown[]) => nonStreamChat(...a), streamChat: (...a: unknown[]) => nonStreamChat(...a) }));
 jest.mock('../request-metrics', () => ({ recordLlmRequestMetric: (...a: unknown[]) => metric(...a), classifyLlmError: () => 'unknown' }));
@@ -30,19 +30,19 @@ describe('LLMClient 사용량 정산', () => {
         answer(ANSWER);
         await expect(done).resolves.toMatchObject({ content: 'ok' });
         expect(settle.mock.calls).toEqual([[RESERVATION, 34]]);
-        expect(ledger.mock.calls).toEqual([[expect.objectContaining({ model: 'm', promptTokens: 30, completionTokens: 4, onStored: released })]]);
+        expect(ledger.mock.calls).toEqual([[expect.objectContaining({ model: 'm', promptTokens: 30, completionTokens: 4, occurredAt: new Date(RESERVATION.at), onStored: released })]]);
         expect(ledger.mock.invocationCallOrder[0]).toBeGreaterThan(settle.mock.invocationCallOrder[0]);
     });
 
-    it('버킷을 정산하기 전에는 원장에 적지 않는다', async () => {
+    it('버킷을 정산하기 전에는 원장에 적지 않고, 답은 그것을 기다리지 않는다', async () => {
         let settled: (value: typeof released) => void = () => undefined;
         settle.mockImplementationOnce(() => new Promise((resolve) => { settled = resolve; }));
         nonStreamChat.mockResolvedValue(ANSWER);
-        const done = ask();
-        while (settle.mock.calls.length === 0) await new Promise((resolve) => setImmediate(resolve));
+        await expect(ask()).resolves.toMatchObject({ content: 'ok' });
+        expect(settle).toHaveBeenCalledTimes(1);
         expect(ledger).not.toHaveBeenCalled();
         settled(released);
-        await done;
+        await new Promise((resolve) => setImmediate(resolve));
         expect(ledger).toHaveBeenCalledTimes(1);
     });
 

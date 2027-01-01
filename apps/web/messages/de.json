@@ -2667,7 +2667,7 @@
   },
   "adminSystemSettings": {
     "title": "Systemeinstellungen",
-    "description": "Betriebseinstellungen verwalten (OAuth, Suche, Warnungen, Push, LLM-Gateway). Hier gespeicherte Werte (DB) haben Vorrang vor .env. Läuft der Server mit mehreren Prozessen, übernehmen die anderen einen gespeicherten Wert innerhalb von 5 Sekunden.",
+    "description": "Betriebseinstellungen verwalten (OAuth, Suche, Warnungen, Push, LLM-Gateway). Hier gespeicherte Werte (DB) haben Vorrang vor .env.",
     "loadError": "Laden fehlgeschlagen.",
     "saveFailed": "Speichern fehlgeschlagen.",
     "save": "Speichern",
@@ -2856,7 +2856,7 @@
     "quotaTitle": "Mein Token-Kontingent",
     "quotaSubtitle": "Dies blockiert tatsächlich Anfragen. Neue Antworten werden abgelehnt, sobald es aufgebraucht ist.",
     "quotaUnlimited": "Kein Limit",
-    "quotaUnlimitedNote": "Derzeit gibt es kein Nutzungslimit. Nur der Verbrauch wird angezeigt.",
+    "quotaUnlimitedNote": "Derzeit gibt es kein Nutzungslimit.",
     "quotaHourly": "Stündlich",
     "quotaWeekly": "Wöchentlich",
     "quotaResetAt": "Wird um {time} zurückgesetzt",

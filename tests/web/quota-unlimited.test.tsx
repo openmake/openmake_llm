@@ -31,7 +31,7 @@ function Providers({ children }: { children?: ReactNode }) {
 const signIn = (role: string) =>
   useAppStore.setState({ authResolved: true, auth: { currentUser: { id: '7', email: 'name@example.com', name: 'a', role } } } as never);
 
-const win = (used: number, limit: number, granted = 0) => ({ used, limit, granted, remaining: limit > 0 ? Math.max(0, limit - used) : null, resetAt: Date.now() + 3_600_000 });
+const win = (used: number, limit: number) => ({ used, limit, remaining: limit > 0 ? Math.max(0, limit - used) : null, resetAt: Date.now() + 3_600_000 });
 const usageRoutes = (hourly: object, weekly: object): Routes => ({
   'GET /api/usage/quota': () => ok({ quota: { hourly, weekly }, weeklyBucket: '1' }),
   'GET /api/usage/cost': () => fail(500, 'INTERNAL', 'x'),
@@ -58,19 +58,6 @@ test('한쪽에만 한도가 있으면 그쪽은 막대, 다른 쪽은 "제한 �
     assert.ok(v.text().includes(`50 · ${u.quotaUnlimited}`));
     assert.ok(v.text().includes(u.quotaSubtitle));
     assert.ok(!v.text().includes(u.quotaExceeded));
-  } finally {
-    await v.cleanup();
-  }
-});
-
-test('증액은 승인된 추가분을 뺀 기본 한도의 절반을 청한다', async () => {
-  signIn('user');
-  const v = await mount(<Providers><UsagePage /></Providers>, { ...usageRoutes(win(0, 0), win(1400, 1500, 500)), 'POST /api/usage/overage-requests': () => ok({ request: null }) });
-  try {
-    await v.until(() => v.text().includes('1,400 / 1,500'), '주간 막대');
-    v.byText('button', u.quotaRequestMore)?.click();
-    await v.until(() => v.calls.some((c) => c.method === 'POST'), '증액 요청');
-    assert.deepEqual(v.calls.find((c) => c.method === 'POST')?.body, { window: 'weekly', requestedAmount: 500 });
   } finally {
     await v.cleanup();
   }

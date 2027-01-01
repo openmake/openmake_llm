@@ -2667,7 +2667,7 @@
   },
   "adminSystemSettings": {
     "title": "システム設定",
-    "description": "運用設定（OAuth・検索・通知・プッシュ・LLM ゲートウェイ）を管理します。ここで保存した値（DB）が .env より優先されます。 サーバーが複数のプロセスで動いている場合、保存した値は他のプロセスに 5 秒以内に反映されます。",
+    "description": "運用設定（OAuth・検索・通知・プッシュ・LLM ゲートウェイ）を管理します。ここで保存した値（DB）が .env より優先されます。",
     "loadError": "読み込みに失敗しました。",
     "saveFailed": "保存に失敗しました。",
     "save": "保存",
@@ -2856,7 +2856,7 @@
     "quotaTitle": "自分のトークンクォータ",
     "quotaSubtitle": "リクエストが実際に遮断される基準です。使い切ると新しい応答が拒否されます。",
     "quotaUnlimited": "制限なし",
-    "quotaUnlimitedNote": "現在、使用量の上限はありません。使った量だけを表示します。",
+    "quotaUnlimitedNote": "現在、使用量の上限はありません。",
     "quotaHourly": "1時間あたり",
     "quotaWeekly": "週間",
     "quotaResetAt": "{time} にリセット",

@@ -2667,7 +2667,7 @@
   },
   "adminSystemSettings": {
     "title": "系统设置",
-    "description": "管理运营设置（OAuth、搜索、通知、推送、LLM 网关）。此处保存的值（DB）优先于 .env。服务器以多个进程运行时，保存的值会在 5 秒内应用到其他进程。",
+    "description": "管理运营设置（OAuth、搜索、通知、推送、LLM 网关）。此处保存的值（DB）优先于 .env。",
     "loadError": "加载失败。",
     "saveFailed": "保存失败。",
     "save": "保存",
@@ -2856,7 +2856,7 @@
     "quotaTitle": "我的令牌配额",
     "quotaSubtitle": "这是请求实际被拦截的依据。用尽后将拒绝新的响应。",
     "quotaUnlimited": "不限",
-    "quotaUnlimitedNote": "目前没有用量上限，仅显示已使用的量。",
+    "quotaUnlimitedNote": "目前没有用量上限。",
     "quotaHourly": "每小时",
     "quotaWeekly": "每周",
     "quotaResetAt": "{time} 重置",

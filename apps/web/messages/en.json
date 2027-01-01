@@ -2667,7 +2667,7 @@
   },
   "adminSystemSettings": {
     "title": "System Settings",
-    "description": "Manage operational settings (OAuth, search, alerts, push, LLM gateway). Values saved here (DB) take precedence over .env. When the server runs as several processes, the others pick up a saved value within 5 seconds.",
+    "description": "Manage operational settings (OAuth, search, alerts, push, LLM gateway). Values saved here (DB) take precedence over .env.",
     "loadError": "Failed to load.",
     "saveFailed": "Failed to save.",
     "save": "Save",
@@ -2856,7 +2856,7 @@
     "quotaTitle": "My token quota",
     "quotaSubtitle": "This is what actually blocks requests. New responses are refused once it runs out.",
     "quotaUnlimited": "No limit",
-    "quotaUnlimitedNote": "There is no usage limit right now. Only the amount used is shown.",
+    "quotaUnlimitedNote": "There is no usage limit right now.",
     "quotaHourly": "Hourly",
     "quotaWeekly": "Weekly",
     "quotaResetAt": "Resets at {time}",

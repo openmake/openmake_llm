@@ -35,18 +35,6 @@ describeOrSkip('F25 잔여 저장소 (트랜잭션 + ROLLBACK)', () => {
         expect((await overrides.list(10)).find((r) => r.user_id === 'f25-u1')?.username).toBe('f25-u1');
     });
 
-    it('한도 조회: 덮어쓰기 행과 저장된 전역 설정을 한 번에 읽고, 없는 것은 비운다', async () => {
-        await client.query(`DELETE FROM system_settings WHERE key = ANY($1)`, [['LLM_HOURLY_TOKEN_LIMIT', 'LLM_WEEKLY_TOKEN_LIMIT']]);
-        const read = (id: string) => overrides.getWithSettings(id, ['LLM_HOURLY_TOKEN_LIMIT', 'LLM_WEEKLY_TOKEN_LIMIT']);
-        expect(await read('f25-nobody')).toEqual({ row: null, settings: {} });
-        await client.query(`INSERT INTO system_settings (key, value, is_secret) VALUES ('LLM_WEEKLY_TOKEN_LIMIT', '900', false)`);
-        expect(await read('f25-nobody')).toEqual({ row: null, settings: { LLM_WEEKLY_TOKEN_LIMIT: '900' } });
-        const mine = await read('f25-u1');
-        expect(mine.settings).toEqual({ LLM_WEEKLY_TOKEN_LIMIT: '900' });
-        expect(Number(mine.row?.hourly_token_limit)).toBe(7000);
-        expect(mine.row?.weekly_token_limit).toBeNull();
-    });
-
     it('사용자별 한도: 음수는 CHECK 로 거절', async () => {
         await client.query('SAVEPOINT neg');
         await expect(overrides.upsert('f25-u1', { hourlyTokenLimit: -1, weeklyTokenLimit: null, monthlyCostBudgetMicros: null, reason: null }, 'f25-adm')).rejects.toThrow();
@@ -55,7 +43,7 @@ describeOrSkip('F25 잔여 저장소 (트랜잭션 + ROLLBACK)', () => {
 
     it('사용자 삭제 시 덮어쓰기 행도 사라진다(CASCADE), remove 는 없으면 false', async () => {
         await client.query(`DELETE FROM users WHERE id = 'f25-u1'`);
-        expect((await overrides.getWithSettings('f25-u1', [])).row).toBeNull();
+        expect(await overrides.get('f25-u1')).toBeNull();
         expect(await overrides.remove('f25-u1')).toBe(false);
     });
 

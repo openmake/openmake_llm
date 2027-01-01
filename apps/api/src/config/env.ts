@@ -227,11 +227,6 @@ export function readSettingValue(key: string): string | undefined {
     return settingsOverlay[key] ?? readRawEnvValue(key);
 }
 
-/** 이 프로세스가 저장된 설정을 이 키에 입혀 두었나 — 아니면 getConfig() 의 값이 곧 env 값이다 */
-export function isSettingOverlaid(key: string): boolean {
-    return settingsOverlay[key] !== undefined;
-}
-
 /** overlay 를 제외한 env 원값 (process.env > .env 파일) — 설정 출처(env/기본값) 판별용 */
 export function readRawEnvValue(key: string): string | undefined {
     const fileEnv = parseEnvFile(envFilePath());

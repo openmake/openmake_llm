@@ -105,6 +105,16 @@ describe('recordCostAsync', () => {
         await settled();
         expect(onStored.mock.calls).toEqual([[2], [3], [2]]);
     });
+    test('사용이 속한 시각을 주면 원장 행과 월 비용 버킷이 모두 그 시각의 기간에 든다', async () => {
+        const occurredAt = new Date(Date.UTC(2026, 10, 30, 23, 59, 59));
+        listAll.mockResolvedValue([{ kind: 'llm.local', rate_key: 'm', unit: 'token_in', usd_micros_per_unit: '7' }]);
+        clearCostRateCache();
+        await recordLlmCost({ userId: 'u1', model: 'm', external: false, promptTokens: 2, completionTokens: 3, costOwner: 'user', occurredAt });
+        for (let i = 0; i < 5; i++) await new Promise((resolve) => { setImmediate(resolve); });
+        expect(insert.mock.calls.map(([row]) => (row as { occurredAt: Date }).occurredAt)).toEqual([occurredAt, occurredAt]);
+        expect(await getKeyValueStore().get(costMonthKey('u1', occurredAt.getTime()))).toBeGreaterThanOrEqual(14);
+        expect(await getKeyValueStore().get(costMonthKey('u1', Date.now()))).toBeNull();
+    });
     test('onStored 는 월 비용 버킷을 기다리지 않고, 원장에 들어가지 않은 중복에는 부르지 않는다', async () => {
         const onStored = jest.fn();
         const rates = new Map([['llm.local|m|token_in', 1]]);

@@ -143,6 +143,33 @@ test.each(CALLS)('원장에 적혔는데 그 몫을 내리지 못해도 두 번 
     }
 });
 
+test.each([
+    ['더 씀, 안 닿음', 500, false], ['더 씀, 닿고 응답만 잃음', 500, true], ['덜 씀, 안 닿음', 50, false], ['덜 씀, 닿고 응답만 잃음', 50, true],
+])('정산이 실패해도(%s) 다른 호출의 예약을 지우지 않고, 시간이 지나면 원장과 같아진다', async (_name, actual, applied) => {
+    await used(100);
+    const failing = await reserveUserQuota('u1', 200, NOW);
+    const store = getKeyValueStore();
+    const real = store.incrByMany.bind(store);
+    const incrByMany = jest.spyOn(store, 'incrByMany').mockImplementationOnce(async (items) => {
+        if (applied) await real(items);
+        throw new Error('연결 끊김');
+    });
+    const release = await settleUserQuota(failing, actual);
+    incrByMany.mockRestore();
+    // 원장에는 입력·출력 두 행으로 적힌다
+    await writeRow(release, actual - 20);
+    await writeRow(release, 20);
+    const stored = 100 + actual;
+    await reconcileQuotaBuckets(at(NOW));
+    const waiting = await reserveUserQuota('u1', 400, NOW);
+    await reconcileQuotaBuckets(at(NOW));
+    for (const bucket of await buckets()) expect(bucket).toBeGreaterThanOrEqual(stored + 400);
+    await settleUserQuota(waiting, 0);
+    for (const bucket of await buckets()) expect(bucket).toBeGreaterThanOrEqual(stored);
+    await reconcileQuotaBuckets(at(NOW + 6 * HOUR));
+    expect(await buckets()).toEqual([stored, stored]);
+});
+
 test('끝내 적지 못한 몫은 시간이 지나면 원장에 맞춘다', async () => {
     await used(100);
     const release = await settled(true);

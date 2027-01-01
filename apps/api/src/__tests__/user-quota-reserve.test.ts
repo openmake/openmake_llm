@@ -62,7 +62,7 @@ describe('reserveUserQuota', () => {
         await expect(reserveUserQuota('u1', 10, NOW)).rejects.toThrow(QuotaUnavailableError);
         process.env.QUOTA_FAIL_MODE = 'open'; resetConfig();
         const r = await reserveUserQuota('u1', 10, NOW);
-        expect(r).toEqual({ userId: 'u1', estimate: 0, keys: [] });
+        expect(r).toEqual({ userId: 'u1', estimate: 0, at: expect.any(Number), keys: [] });
         spy.mockRestore();
     });
 });

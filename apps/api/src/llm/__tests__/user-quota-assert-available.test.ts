@@ -8,7 +8,7 @@ jest.mock('../../services/org/membership-cache', () => ({ budgetedOrgsFor: async
 // 사용자별 한도 덮어쓰기 행 없음 = 전역 한도(LLM_*_TOKEN_LIMIT). DB 를 열지 않는다.
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({}) }));
 jest.mock('../../data/repositories/user-quota-override-repository', () => ({
-    UserQuotaOverrideRepository: jest.fn().mockImplementation(() => ({ getWithSettings: async () => ({ row: null, settings: {} }) })),
+    UserQuotaOverrideRepository: jest.fn().mockImplementation(() => ({ get: async () => null })),
 }));
 const mockGrantsFor = jest.fn(async (..._a: unknown[]) => 0);
 jest.mock('../../services/cost/quota-grants', () => ({
@@ -18,7 +18,7 @@ jest.mock('../../services/cost/quota-grants', () => ({
     subjectGrantsFor: async () => 0,
 }));
 
-import { assertUserQuotaAvailable, checkUserQuota, getUserQuotaStatus, reserveUserQuota } from '../user-quota';
+import { assertUserQuotaAvailable, checkUserQuota, reserveUserQuota } from '../user-quota';
 import { QuotaExceededError } from '../../errors/quota-exceeded.error';
 import { QuotaUnavailableError } from '../../errors/quota-unavailable.error';
 import { getKeyValueStore, resetKeyValueStoreForTests } from '../../storage';
@@ -59,15 +59,11 @@ describe('assertUserQuotaAvailable', () => {
         await expect(reserveUserQuota('u1', 200, NOW)).rejects.toBeInstanceOf(QuotaExceededError);
     });
 
-    it('승인된 추가분까지를 한도로 본다 — 사전 검사(checkUserQuota)와 잔여 조회도 같다', async () => {
+    it('승인 grants 를 반영한다 — checkUserQuota(grants 미반영)와 달리 승인 받은 사용자를 거절하지 않는다', async () => {
         await getKeyValueStore().set(hourKey('u1'), 1200, 60_000);
         mockGrantsFor.mockResolvedValue(500); // 유효 한도 1500
         await expect(assertUserQuotaAvailable('u1', NOW)).resolves.toBeUndefined();
-        await expect(checkUserQuota('u1', NOW)).resolves.toBeUndefined();
-        // 주간은 한도가 없다 — 추가분이 있어도 한도가 생기지 않는다
-        expect(await getUserQuotaStatus('u1', NOW)).toMatchObject({ hourly: { used: 1200, limit: 1500, granted: 500, remaining: 300 }, weekly: { limit: 0, remaining: null } });
-        await getKeyValueStore().set(hourKey('u1'), 1500, 60_000);
-        await expect(checkUserQuota('u1', NOW)).rejects.toMatchObject({ quotaType: 'hourly', used: 1500, limit: 1500 });
+        await expect(checkUserQuota('u1', NOW)).rejects.toBeInstanceOf(QuotaExceededError);
     });
 
     it('저장소 장애: closed 면 QuotaUnavailableError, open 이면 통과', async () => {

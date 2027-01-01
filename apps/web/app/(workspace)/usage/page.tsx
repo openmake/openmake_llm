@@ -255,10 +255,10 @@ function CostEstimateSection() {
 
 /* ── 내 토큰 쿼터 섹션 (per-user, GET /api/usage/quota) ───────
    LLMClient 가 실제 검사하는 llm/user-quota 버킷을 그대로 읽는다.
-   quota=null(비인증·KVStore 장애)이면 섹션 미표시. 한도가 없는 창(limit 0)은 쓴 양만 보인다. */
+   quota=null(비인증·KVStore 장애)이면 섹션 미표시. 한도가 없는 창(limit 0)은 쓴 양과 "제한 없음"을 적는다. */
 interface QuotaStatus {
-  hourly: QuotaWindow & { resetAt: number; granted: number };
-  weekly: QuotaWindow & { resetAt: number; granted: number };
+  hourly: QuotaWindow & { resetAt: number };
+  weekly: QuotaWindow & { resetAt: number };
 }
 
 interface OverageRequest {
@@ -314,8 +314,7 @@ function MyQuotaSection() {
     setSubmitting(true);
     setRequestError(false);
     try {
-      // 이미 승인된 추가분을 뺀 기본 한도의 절반 — 승인이 쌓여도 한 번에 청하는 양은 같다
-      const amount = Math.max(1, Math.ceil((quota.weekly.limit - quota.weekly.granted) * 0.5));
+      const amount = Math.max(1, Math.ceil(quota.weekly.limit * 0.5));
       const r = await ApiClient.post<ApiSuccess<{ request: OverageRequest | null }>>("/api/usage/overage-requests", { window: "weekly", requestedAmount: amount });
       const request = r.data?.request;
       if (request) setRequests((previous) => [request, ...previous.filter((row) => row.id !== request.id)]);
@@ -350,13 +349,7 @@ function MyQuotaSection() {
           />
         )}
         {quota && quota.hourly.limit <= 0 && (
-          <UnlimitedQuotaLine
-            label={t("quotaHourly")}
-            used={quota.hourly.used}
-            locale={locale}
-            unlimitedLabel={t("quotaUnlimited")}
-            resetLabel={fmtReset(quota.hourly.resetAt)}
-          />
+          <UnlimitedQuotaLine label={t("quotaHourly")} used={quota.hourly.used} locale={locale} unlimitedLabel={t("quotaUnlimited")} />
         )}
         {quota && quota.weekly.limit > 0 && (
           <QuotaBar
@@ -367,13 +360,7 @@ function MyQuotaSection() {
           />
         )}
         {quota && quota.weekly.limit <= 0 && (
-          <UnlimitedQuotaLine
-            label={t("quotaWeekly")}
-            used={quota.weekly.used}
-            locale={locale}
-            unlimitedLabel={t("quotaUnlimited")}
-            resetLabel={fmtReset(quota.weekly.resetAt)}
-          />
+          <UnlimitedQuotaLine label={t("quotaWeekly")} used={quota.weekly.used} locale={locale} unlimitedLabel={t("quotaUnlimited")} />
         )}
         {exceeded && (
           <p className="rounded-md border border-danger/40 bg-danger-soft px-3 py-2 text-xs text-danger" role="alert">

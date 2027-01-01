@@ -379,7 +379,7 @@ export function recordUsage(userId: string | undefined, results: TaskResult[], t
     }
     // 원장은 버킷을 정산한 뒤에 적는다(settleUserQuota)
     void (reservations?.user ? settleUserQuota(reservations.user, localTokens) : recordUserUsage(userId, localTokens, now)).then((onStored) => {
-        for (const row of local) void recordLlmCost({ userId, external: false, costOwner: 'user', onStored, ...row });
+        for (const row of local) void recordLlmCost({ userId, external: false, costOwner: 'user', onStored, occurredAt: new Date(reservations?.user?.at ?? now), ...row });
     });
 }
 

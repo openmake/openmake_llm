@@ -341,9 +341,13 @@ export class LLMClient {
         } finally {
             // 예약 정산 — 성공은 실측 토큰, 오류·중단은 0(전액 환불). fail-open.
             const localTokens = localUsage.promptTokens + localUsage.completionTokens;
-            const onStored = await settleUserQuota(reservation, localTokens);
-            // 비용 원장(F25) — 로컬 토큰. 단가는 cost_rates/env, 기본 0. 버킷을 정산한 뒤에 적는다(settleUserQuota)
-            if (localTokens > 0) void recordLlmCost({ userId: this.config.userId, external: false, costOwner: 'user', ctx: this.config.costContext, onStored, ...localUsage });
+            // 비용 원장(F25) — 로컬 토큰. 단가는 cost_rates/env, 기본 0. 버킷을 정산한 뒤에 적는다(settleUserQuota). 답은 이것을 기다리지 않는다.
+            void settleUserQuota(reservation, localTokens).then((onStored) => {
+                if (localTokens > 0) void recordLlmCost({
+                    userId: this.config.userId, external: false, costOwner: 'user', ctx: this.config.costContext, onStored,
+                    ...(reservation && { occurredAt: new Date(reservation.at) }), ...localUsage,
+                });
+            });
         }
     }
 
