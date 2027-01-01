@@ -22,7 +22,8 @@ export function RemoteViewCard() {
           <li>{t("qr")}</li>
           <li>{t("scan")}</li>
         </ol>
-        {/* 폰 화면은 이 화면과 레이아웃이 달라 통째로 연다 */}
+        {/* 폰 화면은 머리와 CSP 가 이 화면과 달라 문서를 새로 받아야 한다 — Link 는 이 화면의 것을 그대로 둔 채 옮긴다 */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
         <a href="/remote" className="inline-block font-medium text-accent underline underline-offset-2">
           {t("open")}
         </a>
