@@ -130,7 +130,7 @@ export const envSchema = z
         LLM_WARMUP_TIMEOUT_MS: positiveIntWithDefault(10000).refine((value) => value <= 60000, {
             message: 'LLM_WARMUP_TIMEOUT_MS must be between 1 and 60000 milliseconds',
         }),
-        LLM_HOURLY_TOKEN_LIMIT: nonNegativeIntWithDefault(300000),
+        LLM_HOURLY_TOKEN_LIMIT: nonNegativeIntWithDefault(0),
         /** 로컬 브리지 — 같은 deviceId 재등록 때 기존 연결의 생존 확인 대기(ms) (config/local-bridge.ts) */
         LOCAL_BRIDGE_REREGISTER_PROBE_MS: positiveIntWithDefault(5000),
         QUOTA_FAIL_MODE: z.enum(['open', 'closed']).optional(),
@@ -149,7 +149,7 @@ export const envSchema = z
         SLO_CHAT_TTFT_P95_MS: nonNegativeIntWithDefault(15_000),
         SLO_AGENT_TASK_SUCCESS_TARGET: percentTargetOptional,
         SLO_EVAL_PASS_TARGET: percentTargetOptional,
-        LLM_WEEKLY_TOKEN_LIMIT: nonNegativeIntWithDefault(5000000),
+        LLM_WEEKLY_TOKEN_LIMIT: nonNegativeIntWithDefault(0),
         /** 외부 모델 정책 JSON(Control Plane 기초) — 파싱은 config/external-model-policy, 형식 검증은 registry */
         EXTERNAL_MODEL_POLICY: z.string().optional(),
         /** 로컬 브라우저 사이트 허용 목록 JSON(Companion P2) — 승인 없이 입력을 허용할 사이트. 형식 검증은 registry */
