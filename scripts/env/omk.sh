@@ -469,7 +469,7 @@ pm2_daemon_pm2_version() { # 돌고 있는 데몬의 pm2 판(꺼져 있으면 �
         /^--- /         { d = 0 }
         d && /^pm2d version/ { sub(/^[^:]*:[[:space:]]*/, ""); gsub(/[[:space:]]/, ""); print; exit }' || true
 }
-pm2_daemon_outdated() { pm2 ping 2>&1 | grep -q 'In-memory PM2 is out-of-date'; }
+pm2_daemon_outdated() { grep -q 'In-memory PM2 is out-of-date' <<<"$(pm2 ping 2>&1)"; }
 pm2_daemon_switch_now() { # $1=node bin — 이 셸이 PM2 자식이 아닐 때
     PATH="$1:$PATH" "$1/pm2" update >/dev/null 2>&1
 }
@@ -1865,7 +1865,7 @@ dgx_update_sync() { # $1=llm dir $2=env → DGX_SYNC_TARGET(바꿀 값, 비면 �
     [[ "$app" != "$OMK_DGX_LEGACY_MODEL" || "$model" != "$OMK_DGX_LEGACY_MODEL" || -n "$dgx" || "$newpin" == 1 ]] || return 0
     served="$(dgx_served_models "$base" "$key")" || served=""
     [[ "$app" == "$OMK_DGX_LEGACY_MODEL" || "$app" == "$dgx" ]] && is_dgx=1
-    printf '%s\n' "$served" | grep -qxF -e "$app" && is_dgx=1
+    grep -qxF -e "$app" <<<"$served" && is_dgx=1
     list="$(printf '%s' "$served" | tr '\n' ',' | sed -e 's/,$//' -e 's/,/, /g')"
     [[ $is_dgx -eq 1 || -n "$exp" ]] \
         || die "앱 기본 모델(LLM_DEFAULT_MODEL=$app)이 vLLM 서빙 이름(${list:-확인 불가})이 아니라 자동으로 바꾸지 않습니다 — 아무것도 바꾸지 않았습니다. DGX 모델로 쓰려면 'OMK_DGX_MODEL=$model omk env update $2', 아니면 ${envf} 를 확인한 뒤 다시 실행하십시오"
@@ -2107,7 +2107,7 @@ viewer_container_refresh() { # $1=llm dir
     src="$(viewer_src_hash "$ldir")"
     [[ "$cur" != "$src" ]] || return 0
     data="$(viewer_data_dir "$ldir")" || { log_warn "artifact-viewer 데이터 경로를 읽지 못해 컨테이너 설정을 반영하지 않았습니다 ($envf)"; return 0; }
-    image="$(viewer_compose "$ldir" "$data" config --images 2>/dev/null | head -1)" || image=""
+    image="$(viewer_compose "$ldir" "$data" config --images 2>/dev/null | sed -n 1p)" || image=""
     [[ -n "$image" ]] || { log_warn "artifact-viewer compose 의 이미지를 읽지 못해 컨테이너 설정을 반영하지 않았습니다"; return 0; }
     if ! out="$(viewer_nginx_check "$ldir" "$image")"; then
         log_warn "artifact-viewer 의 새 설정이 $image 에서 nginx -t 를 통과하지 못해 떠 있는 컨테이너를 그대로 둡니다: $(printf '%s' "$out" | tail -2 | tr '\n' ' ')"

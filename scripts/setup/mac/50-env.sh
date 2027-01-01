@@ -13,7 +13,7 @@ append_csv_env() {
     cur="$(env_value "$key")"
     if [[ -z "$cur" ]]; then
         set_env "$key" "$val"
-    elif ! printf '%s' "$cur" | tr ',' '\n' | grep -qxF "$val"; then
+    elif ! grep -qxF "$val" <<<"$(tr ',' '\n' <<<"$cur")"; then
         set_env "$key" "$cur,$val"
     fi
 }

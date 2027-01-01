@@ -379,7 +379,7 @@ set_env_public_url() {
         || die "--public-url 은 스킴+호스트[:포트] 형식이어야 합니다 (예: https://chat.example.com): $url"
     tmp="$(mktemp)"
     sed -E "s|^OMK_APP_URL=.*|OMK_APP_URL=${url}|" "$envf" > "$tmp" && mv "$tmp" "$envf"
-    if ! env_value CORS_ORIGINS | tr ',' '\n' | grep -qxF "$url"; then
+    if ! grep -qxF "$url" <<<"$(env_value CORS_ORIGINS | tr ',' '\n')"; then
         tmp="$(mktemp)"
         sed -E "s|^CORS_ORIGINS=(.*)|CORS_ORIGINS=\1,${url}|" "$envf" > "$tmp" && mv "$tmp" "$envf"
     fi
@@ -788,7 +788,7 @@ port_in_use() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
 # 그 포트를 점유한 것이 우리 컨테이너($1)인가 — 재실행 케이스라 충돌이 아니다.
 port_owned_by() {
-    has docker && docker port "$1" 2>/dev/null | grep -q ":$2\$"
+    has docker && grep -q ":$2\$" <<<"$(docker port "$1" 2>/dev/null)"
 }
 
 find_free_port() {
@@ -1014,7 +1014,7 @@ compose_up() {
     local rd_pw; rd_pw="$(env_value REDIS_PASSWORD)"
     local -a rd_auth=()
     if [[ -n "$rd_pw" ]]; then rd_auth=(-e REDISCLI_AUTH); fi
-    REDISCLI_AUTH="$rd_pw" docker exec ${rd_auth[@]+"${rd_auth[@]}"} "$RD_CONTAINER" redis-cli ping 2>/dev/null | grep -q PONG \
+    grep -q PONG <<<"$(REDISCLI_AUTH="$rd_pw" docker exec ${rd_auth[@]+"${rd_auth[@]}"} "$RD_CONTAINER" redis-cli ping 2>/dev/null)" \
         && log_ok "Redis 준비 완료" \
         || log_warn "Redis ping 실패 — docker logs $RD_CONTAINER 확인"
 }
@@ -1108,7 +1108,7 @@ prompt_external_access() {
     local web_origin="http://${host}:${WEB_PORT}" api_origin="http://${host}:${APP_PORT}"
     local envf="$SCRIPT_DIR/.env" tmp
     set_env_public_url "$web_origin"
-    if ! env_value CORS_ORIGINS | tr ',' '\n' | grep -qxF "$api_origin"; then
+    if ! grep -qxF "$api_origin" <<<"$(env_value CORS_ORIGINS | tr ',' '\n')"; then
         tmp="$(mktemp)"
         sed -E "s|^CORS_ORIGINS=(.*)|CORS_ORIGINS=\1,${api_origin}|" "$envf" > "$tmp" && mv "$tmp" "$envf"
     fi
@@ -1184,8 +1184,8 @@ load_steps() {
 reexec_with_docker_group() {
     [[ $SKIP_DOCKER -eq 1 ]] && return 0
     docker info >/dev/null 2>&1 && return 0
-    id -nG 2>/dev/null | tr ' ' '\n' | grep -qx docker && return 0   # 이미 그룹인데 실패 — 데몬 문제(아래에서 처리)
-    getent group docker 2>/dev/null | grep -qE "[:,]$USER(,|$)" || return 0
+    grep -qx docker <<<"$(id -nG 2>/dev/null | tr ' ' '\n')" && return 0   # 이미 그룹인데 실패 — 데몬 문제(아래에서 처리)
+    grep -qE "[:,]$USER(,|$)" <<<"$(getent group docker 2>/dev/null)" || return 0
     [[ -z "${OMK_DOCKER_REEXEC:-}" ]] || return 0
     has sg || return 0
     log_info "docker 그룹 반영을 위해 설치를 새 그룹으로 이어서 실행합니다 (재로그인 불필요)"
