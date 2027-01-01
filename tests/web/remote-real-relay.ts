@@ -1,6 +1,6 @@
 /**
  * 시험이 쓰는 진짜 중계 — `apps/api/src/remote-relay` 를 그 자리의 코드 그대로 묶어 이 프로세스에서 연다.
- * 서버의 나머지(DB, .env, 로그 파일)가 딸려 오지 않게, 중계가 기대는 바깥 다섯만 시험용으로 갈아 끼운다.
+ * 서버의 나머지(DB, .env, 로그 파일)가 딸려 오지 않게, 중계가 기대는 바깥 것만 시험용으로 갈아 끼운다.
  */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -17,10 +17,12 @@ const REAL = [
     'apps/api/src/config/remote-relay.ts',
     'apps/api/src/config/secure-defaults.ts',
     'apps/api/src/config/timeouts.ts',
+    'apps/api/src/data/retry-wrapper.ts',
     'apps/api/src/remote-relay/rooms.ts',
     'apps/api/src/remote-relay/socket.ts',
     'apps/api/src/security/cors-policy.ts',
     'apps/api/src/sockets/ws-connection-guard.ts',
+    'apps/api/src/utils/client-ip.ts',
     'apps/api/src/utils/event-bus.ts',
 ];
 
@@ -29,6 +31,8 @@ const STAND_IN: Record<string, string> = {
     'apps/api/src/config/index.ts': CONFIG,
     'apps/api/src/config/env.ts': CONFIG,
     'apps/api/src/config/api-key-scopes.ts': 'export const API_KEY_ACCESS = { remoteRelay: "bridge" };',
+    // DB 를 다시 묻는 횟수와 사이 — 이 시험은 DB 를 쓰지 않는다
+    'apps/api/src/config/runtime-limits.ts': 'export const RETRY_DEFAULTS = {};',
     'apps/api/src/utils/logger.ts': 'const f = () => undefined; export const createLogger = () => ({ debug: f, info: f, warn: f, error: f });',
     // 키마다 사용자 하나. 정해 둔 키가 있으면 그것만 받는다. 스코프가 모자란 키는 쓰지 않으므로 감사 기록은 불리지 않는다
     'apps/api/src/sockets/ws-auth.ts': `export const resolveAuthFromApiKey = async (key) =>
