@@ -61,7 +61,7 @@ const GUEST_RESULT: WebSocketAuthResult = {
  */
 export async function resolveAuthFromApiKey(
     plainKey: string,
-    logger: ReturnType<typeof createLogger>,
+    logger: { info(msg: string): void; warn(msg: string, meta?: unknown): void },
 ): Promise<WebSocketAuthResult> {
     if (!isValidApiKeyFormat(plainKey)) return { ...GUEST_RESULT, authFailure: 'api_key_invalid' };
     try {

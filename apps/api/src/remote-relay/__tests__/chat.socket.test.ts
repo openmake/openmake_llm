@@ -11,7 +11,7 @@ jest.mock('../../data/user-manager', () => ({
 }));
 jest.mock('../../data/models/unified-database', () => ({
     getUnifiedDatabase: () => ({
-        getApiKeyByHash: async (hash: string) => (hash === 'chat' ? { id: 'k1', user_id: 'u2', scopes: ['chat'], is_active: true } : undefined),
+        getApiKeyByHash: async (hash: string) => (['chat', 'bridge'].includes(hash) ? { id: hash, user_id: 'u2', scopes: [hash], is_active: true } : undefined),
         getUserById: async (id: string) => ({ id, role: 'user', is_active: true }),
         recordApiKeyUsage: async () => undefined,
     }),
@@ -111,6 +111,33 @@ it('켜도 채팅의 인증, 받는 것, 내려갈 때의 닫힘이 꺼졌을 �
     expect(off).toMatchObject({ 쿠키: [expect.anything(), 'u1', 'user'], 토큰: [expect.anything(), 'u1', 'user'], 키: [expect.anything(), 'u2', 'user'], 손님: [expect.anything(), null, 'guest'] });
     expect(off['내려감']).toEqual(Array.from({ length: 7 }, () => [1001, 'server_shutdown']));
     await expect(run(true)).resolves.toEqual(off);
+});
+
+it('채팅과 중계가 함께 붙은 채 내려가면 모두 바로 닫힌다', async () => {
+    const { wss, dial, stop } = await serve(true);
+    const chats = [dial({ ...ORIGIN, cookie: 'auth_token=good' }), dial({ authorization: 'Bearer omk_live_bridge' })];
+    await until(() => chats.every((c) => c.types.includes('build_id')));
+    const join = Buffer.concat([Buffer.from([1, 0x80, 0, 0, 0, 16]), Buffer.alloc(16, 7)]);
+    const seat = async (headers: Record<string, string>) => {
+        const c = dial(headers, REMOTE_RELAY.PATH);
+        c.ws.removeAllListeners('message');
+        const got: string[] = [];
+        c.ws.on('message', (d: Buffer) => got.push(d.toString('hex')));
+        await new Promise<void>((r) => c.ws.on('open', () => r()));
+        c.ws.send(join);
+        return { ...c, got };
+    };
+    const pc = await seat({ authorization: 'Bearer omk_live_bridge' });
+    await new Promise((r) => setTimeout(r, 30));
+    const phone = await seat({ ...ORIGIN, host: 'app.example.com' });
+    await until(() => pc.got.length === 1 && phone.got.length === 1);
+    expect(wss.clients.size).toBe(2); // 중계의 것은 채팅의 것으로 세지 않는다
+
+    const from = Date.now();
+    const closed = Promise.all([...chats, pc, phone].map(async (c) => (await c.closed)[0]));
+    await stop();
+    await expect(closed).resolves.toEqual([1001, 1001, 1001, 1001]);
+    expect(Date.now() - from).toBeLessThan(2_000);
 });
 
 it('켜져 있을 때만 중계의 경로가 채팅 처리기에 닿지 않는다', async () => {

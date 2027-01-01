@@ -21,10 +21,11 @@ export const REMOTE_RELAY = {
     /** 붙은 뒤 JOIN 까지, 폰의 JOIN 뒤 첫 묶음까지 */
     JOIN_MS: 5_000,
     FIRST_FRAME_MS: 10_000,
-    /** PC 의 키를 확인하는 때와, 확인을 기다리는 연결의 수(모두, 한 주소) */
+    /** PC 가 키의 확인을 기다리는 때 */
     CHECK_MS: 5_000,
-    CHECKING: 64,
-    CHECKING_PER_ADDRESS: 8,
+    /** 함께 도는 키 확인의 수(모두, 한 주소). 기다리던 연결이 떠나도 DB 조회가 끝날 때까지 센다 */
+    CHECKS: 16,
+    CHECKS_PER_ADDRESS: 4,
     /** 한 사용자의 PC 가 JOIN 없이 붙어 있을 수 있는 수 */
     UNJOINED_PER_USER: 4,
     /** 한 주소에서 폰이 붙는 수 */

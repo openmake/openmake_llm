@@ -80,9 +80,15 @@ function wireOf(ws: WebSocket): Wire {
 /** 확인을 기다리는 쪽이 떠났다는 표. 읽고 있어야 떠난 것을 안다. 답을 받기 전에 먼저 보내는 것도 떠난 것으로 본다 */
 const LEFT = ['data', 'end', 'close'] as const;
 
+/** 로그에는 오류의 종류만 남긴다. 오류의 글과 딸린 값에는 이 경로에서 남기지 않기로 한 것이 섞일 수 있다 */
+const kindOf = (e: unknown): string => (e instanceof Error ? e.name : typeof e);
+const AUTH_LOG = {
+    info: (text: string) => log.info(text),
+    warn: (text: string, e?: unknown) => log.warn(e === undefined ? text : `${text} ${kindOf(e)}`),
+};
+
 /** 키를 확인하는 동안의 연결 */
 interface Checking {
-    readonly address: string;
     /** 그 사이에 바뀐 키와 계정 */
     readonly changed: Set<string>;
     /** 확인을 끝낸다. 먼저 부른 것만 듣는다 */
@@ -98,6 +104,8 @@ export class RemoteRelay {
     private stopped = false;
     /** 키를 확인하는 중인 연결. 서버가 내려가면 여기서 찾아 닫는다 */
     private readonly checking = new Map<Duplex, Checking>();
+    /** 도는 키 확인마다 물은 쪽의 주소 */
+    private readonly checks: string[] = [];
 
     private readonly onKeyChanged = ({ apiKeyId, connections, expiresAtMs }: ApiKeyChangedEvent): void => {
         for (const c of this.checking.values()) c.changed.add(`key:${apiKeyId}`);
@@ -148,8 +156,8 @@ export class RemoteRelay {
     /** 키를 확인한 뒤에만 소켓으로 바꾼다. 확인이 늦거나 그사이 서버가 내려가면 기다리지 않고 거절한다 */
     private upgradeDesk(req: IncomingMessage, socket: Duplex, head: Buffer, apiKey: string): void {
         const address = this.addressOf(req);
-        const here = [...this.checking.values()].filter((c) => c.address === address).length;
-        if (this.checking.size >= REMOTE_RELAY.CHECKING || here >= REMOTE_RELAY.CHECKING_PER_ADDRESS) return refuse(socket, 429);
+        if (this.checks.length >= REMOTE_RELAY.CHECKS) return refuse(socket, 503);
+        if (this.checks.filter((a) => a === address).length >= REMOTE_RELAY.CHECKS_PER_ADDRESS) return refuse(socket, 429);
 
         const changed = new Set<string>();
         const settle = (to: Desk | keyof typeof REFUSALS): void => {
@@ -162,15 +170,18 @@ export class RemoteRelay {
         const gone = (): void => settle(503);
         const late = setTimeout(gone, REMOTE_RELAY.CHECK_MS);
         for (const event of LEFT) socket.on(event, gone);
-        this.checking.set(socket, { address, changed, settle });
-        this.checkDesk(apiKey, address, changed).then(settle, (e: unknown) => {
-            log.warn('PC 를 붙이지 못함:', e);
-            settle(503);
-        });
+        this.checking.set(socket, { changed, settle });
+        this.checks.push(address);
+        this.checkDesk(apiKey, address, changed)
+            .finally(() => this.checks.splice(this.checks.indexOf(address), 1))
+            .then(settle, (e: unknown) => {
+                log.warn(`PC 를 붙이지 못함: ${kindOf(e)}`);
+                settle(503);
+            });
     }
 
     private async checkDesk(apiKey: string, address: string, changed: ReadonlySet<string>): Promise<Desk | 401 | 403 | 429> {
-        const { userId, apiKeyId, apiKeyScopes, tokenExpiresAtMs } = await resolveAuthFromApiKey(apiKey, log);
+        const { userId, apiKeyId, apiKeyScopes, tokenExpiresAtMs } = await resolveAuthFromApiKey(apiKey, AUTH_LOG);
         if (!userId || !apiKeyId) return 401;
         const scope = API_KEY_ACCESS.remoteRelay;
         // 전체 권한 키는 받지 않는다. 이 길에는 그것을 위해 만든 키만 붙는다.

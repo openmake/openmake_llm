@@ -100,6 +100,8 @@ function dial(headers: Record<string, string>, path: string = LIMITS.PATH): Clie
         open: new Promise((r) => ws.on('open', () => r())),
     };
 }
+/** 키의 확인을 기다리는 소켓의 수 */
+const waitingOf = (r: RemoteRelay) => (r as unknown as { checking: Map<unknown, unknown> }).checking.size;
 const dialPc = (key = 'one') => dial({ authorization: `Bearer omk_live_${key}` });
 const dialPhone = (origin = mockOrigin) => dial({ origin });
 async function until(cond: () => boolean): Promise<void> {
@@ -242,23 +244,35 @@ describe('붙기', () => {
         await dialPhone().open;
     });
 
-    it('키의 확인을 기다리는 수는 주소마다, 모두 합쳐 한도가 있다', async () => {
-        mockKey.mockImplementation(() => new Promise(() => undefined));
+    it('함께 도는 키 확인은 주소마다, 모두 합쳐 한도가 있고, 기다리던 쪽이 떠나도 조회가 끝나야 자리가 빈다', async () => {
+        const ends: (() => void)[] = [];
+        mockKey.mockImplementation(() => new Promise((r) => { ends.push(() => r(undefined)); }));
         const from = (address: string) => dial({ authorization: 'Bearer omk_live_one', 'x-forwarded-for': address });
-        const waiting = Array.from({ length: LIMITS.CHECKING_PER_ADDRESS }, () => from('203.0.113.1'));
-        await until(() => mockKey.mock.calls.length === LIMITS.CHECKING_PER_ADDRESS);
+        const first = Array.from({ length: LIMITS.CHECKS_PER_ADDRESS }, () => from('203.0.113.1'));
+        await until(() => ends.length === LIMITS.CHECKS_PER_ADDRESS);
         await expect(from('203.0.113.1').refused).resolves.toBe(429);
-        // 확인이 끝나지 않으면 늦은 것으로 거절하고 자리를 비운다
-        await expect(Promise.all(waiting.map((c) => c.refused))).resolves.toEqual(waiting.map(() => 503));
-        mockKey.mockClear();
-        const many = Array.from({ length: LIMITS.CHECKING }, (_, i) => from(`203.0.113.${Math.floor(i / LIMITS.CHECKING_PER_ADDRESS)}`));
-        await until(() => mockKey.mock.calls.length === LIMITS.CHECKING);
-        await expect(from('198.51.100.9').refused).resolves.toBe(429);
-        expect(mockKey.mock.calls.length).toBe(LIMITS.CHECKING);
-        // 붙으려던 쪽이 떠나도 자리가 빈다
-        for (const c of many) c.ws.terminate();
+        // 떠난 것과 늦은 것 둘 다 조회가 도는 동안에는 센다
+        first[0].ws.terminate();
+        await expect(Promise.all(first.slice(1).map((c) => c.refused))).resolves.toEqual([503, 503, 503]);
+        await expect(from('203.0.113.1').refused).resolves.toBe(429);
+
+        for (let i = LIMITS.CHECKS_PER_ADDRESS; i < LIMITS.CHECKS; i++) from(`203.0.113.${1 + Math.floor(i / LIMITS.CHECKS_PER_ADDRESS)}`);
+        await until(() => ends.length === LIMITS.CHECKS);
+        await expect(from('198.51.100.9').refused).resolves.toBe(503);
+        expect(mockKey.mock.calls.length).toBe(LIMITS.CHECKS);
+        // 끝난 만큼만 빈다
+        ends[0]();
+        await new Promise((r) => setTimeout(r, 20));
+        from('203.0.113.1');
+        await until(() => ends.length === LIMITS.CHECKS + 1);
+        await expect(from('198.51.100.9').refused).resolves.toBe(503);
+        expect(ends).toHaveLength(LIMITS.CHECKS + 1); // 늦어서 거절된 것이 아니라 묻지 않고 거절했다
+        // 조회가 실패해도 자리가 빈다
+        for (const end of ends) end();
+        mockKey.mockImplementation(async () => { throw new Error('DB'); });
+        await new Promise((r) => setTimeout(r, 20));
+        for (let i = 0; i < LIMITS.CHECKS + 1; i++) await expect(dialPc().refused).resolves.toBe(401);
         mockKey.mockImplementation(async (hash: string) => KEYS[hash]);
-        await new Promise((r) => setTimeout(r, 50));
         await seatPc();
     });
 
@@ -266,27 +280,24 @@ describe('붙기', () => {
         ['끊고 떠남', (s) => s.resetAndDestroy()],
         ['말을 마치고 떠남', (s) => s.end()],
         ['답을 받기 전에 먼저 보냄', (s) => s.write(pack(0x80, ROOM))],
-    ])('확인을 기다리다 %s — 바로 자리를 비우고, 끝난 확인은 쓰이지 않는다', async (_name, leave) => {
+    ])('확인을 기다리다 %s — 바로 잊고, 끝난 확인은 쓰이지 않는다', async (_name, leave) => {
         let finish = (_k: object): void => undefined;
         mockKey.mockImplementation(() => new Promise((r) => { finish = r; }));
-        const fill = Array.from({ length: LIMITS.CHECKING_PER_ADDRESS - 1 }, () => dialPc());
         const s = connect(port, '127.0.0.1');
         s.on('error', () => undefined);
+        const gone = new Promise<void>((r) => s.on('close', () => r()));
+        s.on('data', () => undefined);
         s.write(`GET ${LIMITS.PATH} HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n`
             + 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nAuthorization: Bearer omk_live_one\r\n\r\n');
-        await until(() => mockKey.mock.calls.length === LIMITS.CHECKING_PER_ADDRESS);
+        await until(() => mockKey.mock.calls.length === 1);
         const from = Date.now();
         leave(s);
-        await new Promise((r) => setTimeout(r, 40));
-        const last = finish;
-        const next = dialPc();
-        await until(() => mockKey.mock.calls.length === LIMITS.CHECKING_PER_ADDRESS + 1);
+        await until(() => waitingOf(relay!) === 0);
+        await gone;
         expect(Date.now() - from).toBeLessThan(LIMITS.CHECK_MS - 100);
-        last(KEYS.one);
+        finish(KEYS.one);
         await new Promise((r) => setTimeout(r, 30));
         expect(relay!.rooms.size().links).toBe(0);
-        for (const c of [...fill, next]) c.ws.terminate();
-        s.destroy();
     });
 
     it('늦게 끝난 확인은 쓰이지 않는다', async () => {
