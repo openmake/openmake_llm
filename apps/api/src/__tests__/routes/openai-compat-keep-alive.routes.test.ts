@@ -13,6 +13,8 @@ jest.mock('../../utils/logger', () => {
     const logger = { info: (...a: unknown[]) => mockLog(...a), warn: (...a: unknown[]) => mockLog(...a), error: jest.fn(), debug: jest.fn() };
     return { ...jest.requireActual('../../utils/logger'), createLogger: () => logger };
 });
+// 세션 조회의 저장소는 아래 대역이다 — DB 를 쓸 수 있는 환경에서도 연결하지 않는다.
+jest.mock('../../data/models/unified-database', () => ({ ...jest.requireActual('../../data/models/unified-database'), getPool: () => ({}) }));
 jest.mock('../../llm/client', () => ({ createClient: () => ({ model: 'test-model', chat: mockChat }) }));
 jest.mock('../../llm/user-quota', () => ({ ...jest.requireActual('../../llm/user-quota'), assertUserQuotaAvailable: async () => undefined }));
 jest.mock('../../chat/profile-resolver', () => ({
@@ -27,6 +29,7 @@ jest.mock('../../data/repositories/oaicompat-session-repo', () => ({
 
 import openaiCompatRouter, { setClusterManager } from '../../routes/openai-compat.routes';
 import { ChatRequestHandler } from '../../chat/request-handler';
+import { SSE_KEEP_ALIVE } from '../../config/timeouts';
 
 const COMMENT = ': keep-alive\n\n';
 const CALL = { id: 'call_1', type: 'function', function: { name: 'write', arguments: '{"path":"a.txt"}' } };
@@ -34,6 +37,21 @@ const QUESTION = [{ role: 'user', content: '파일을 써 줘' }];
 /** 도구 결과로 끝나는 대화 */
 const TOOL_CONVERSATION = [...QUESTION, { role: 'assistant', content: null, tool_calls: [{ ...CALL, id: 'call_0' }] }, { role: 'tool', tool_call_id: 'call_0', content: '썼다' }];
 type Model = { say: (token: string) => void; answer: () => void; fail: () => void; signal: AbortSignal };
+
+/** 아직 걸려 있는 주석 줄 타이머 — 같은 프로세스의 다른 모듈이 건 타이머는 세지 않는다 */
+const keepAliveTimers = new Set<unknown>();
+/** 가짜 시계를 켠 뒤 부른다. 되돌리는 것은 useRealTimers 가 한다 */
+const watchKeepAliveTimers = () => {
+    keepAliveTimers.clear();
+    const { setTimeout: set, clearTimeout: clear } = global;
+    global.setTimeout = ((run: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+        if (ms !== SSE_KEEP_ALIVE.IDLE_MS) return set(run, ms, ...args);
+        const timer: unknown = set(() => { keepAliveTimers.delete(timer); run(...args); }, ms);
+        keepAliveTimers.add(timer);
+        return timer;
+    }) as typeof setTimeout;
+    global.clearTimeout = ((timer: Parameters<typeof clearTimeout>[0]) => { keepAliveTimers.delete(timer); clear(timer); }) as typeof clearTimeout;
+};
 
 /** 진짜 시계로 소켓이 오가게 둔다 */
 const settle = async (until: () => boolean) => {
@@ -74,6 +92,7 @@ describe.each([['raw', true, QUESTION], ['보통 경로', false, QUESTION], ['�
         spy = jest.spyOn(ChatRequestHandler, 'processChat').mockImplementation(((p: { onToken: (t: string) => void; abortSignal: AbortSignal }) =>
             run(p.onToken, p.abortSignal, { response: '쓴다', tool_calls: [CALL], finish_reason: 'tool_calls', model: 'test-model' })) as never);
         jest.useFakeTimers({ doNotFake: ['Date', 'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval'] });
+        watchKeepAliveTimers();
     });
     afterEach(() => { jest.useRealTimers(); spy.mockRestore(); });
 
@@ -115,7 +134,7 @@ describe.each([['raw', true, QUESTION], ['보통 경로', false, QUESTION], ['�
         expect(deltas.flatMap((c) => c.delta.tool_calls ?? [])).toEqual([{ index: 0, ...CALL }]);
         expect(deltas.at(-1).finish_reason).toBe('tool_calls');
 
-        expect(jest.getTimerCount()).toBe(0);
+        expect(keepAliveTimers.size).toBe(0);
         const before = got.text;
         jest.advanceTimersByTime(60_000);
         expect(got.text).toBe(before);
@@ -129,15 +148,15 @@ describe.each([['raw', true, QUESTION], ['보통 경로', false, QUESTION], ['�
         await settle(() => got.ended);
         expect(events(got.text).slice(-2).map((e) => e.includes('상류 오류') || e)).toEqual([true, '[DONE]']);
         expect(got.text.endsWith('data: [DONE]\n\n')).toBe(true);
-        expect(jest.getTimerCount()).toBe(0);
+        expect(keepAliveTimers.size).toBe(0);
     });
 
     it('클라이언트가 끊으면 모델 호출을 그만두고 타이머가 남지 않는다', async () => {
         const { req } = await ask(true);
-        expect(jest.getTimerCount()).toBe(1);
+        expect(keepAliveTimers.size).toBe(1);
         req.destroy();
         await settle(() => model!.signal.aborted);
-        await settle(() => jest.getTimerCount() === 0);
+        await settle(() => keepAliveTimers.size === 0);
         if (raw) {
             await settle(() => mockLog.mock.calls.length > 0);
             expect(mockLog.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringMatching(/^raw local test-model \d+ms finish=client_closed$/)]);
@@ -148,7 +167,7 @@ describe.each([['raw', true, QUESTION], ['보통 경로', false, QUESTION], ['�
         const body = async (quietMs: number) => {
             model = undefined;
             const { got } = await ask(false);
-            expect(jest.getTimerCount()).toBe(0);
+            expect(keepAliveTimers.size).toBe(0);
             jest.advanceTimersByTime(quietMs);
             model!.answer();
             await settle(() => got.ended);
