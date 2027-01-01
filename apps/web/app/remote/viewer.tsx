@@ -118,7 +118,7 @@ function Screen({ state, link }: { state: State; link: Link }) {
       return (
         <>
           <Big glyph="◉" title={t("relockT")} text={t("relockP")}>
-            <button type="button" className="btn pri disabled:opacity-45" disabled={state.step !== "ask"} onClick={() => void link.unlock()}>{t("relockOk")}</button>
+            <button type="button" className="btn pri disabled:bg-(--panel3)! disabled:text-(--tx3)!" disabled={state.step !== "ask"} onClick={() => void link.unlock()}>{t("relockOk")}</button>
             <p className="hint" role="status">
               {state.step === "checking" ? t("checking") : state.step === "sent" ? t("relockWait") : state.isMissed ? t("missed") : ""}
             </p>
@@ -170,7 +170,7 @@ function PairingStep({ state, link }: { state: Extract<State, { at: "pairing" }>
     case "enrolling":
       return (
         <Big glyph="◉" title={t("enrollT")} text={t("enrollP")}>
-          <button type="button" className="btn pri disabled:opacity-45" disabled={state.step === "enrolling"} onClick={() => void link.enroll()}>{t("enrollOk")}</button>
+          <button type="button" className="btn pri disabled:bg-(--panel3)! disabled:text-(--tx3)!" disabled={state.step === "enrolling"} onClick={() => void link.enroll()}>{t("enrollOk")}</button>
           <p className="hint" role="status">{state.step === "enrolling" ? t("checking") : state.isMissed ? t("missed") : ""}</p>
         </Big>
       );
