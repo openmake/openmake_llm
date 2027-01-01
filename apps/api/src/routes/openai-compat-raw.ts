@@ -166,12 +166,14 @@ export async function handleRawCompletion(
         res.setHeader('Connection', 'keep-alive');
         res.setHeader('X-Accel-Buffering', 'no');
         res.flushHeaders();
-        sse = startSseKeepAlive(res);
-        writeChunk({ role: 'assistant' }, null);
     }
 
     let result: RawResult;
     try {
+        if (body.stream === true) {
+            sse = startSseKeepAlive(res);
+            writeChunk({ role: 'assistant' }, null);
+        }
         result = await callTarget(target, messages, body, opts, abortSignal, (token) => {
             if (body.stream === true && !abortSignal.aborted) writeChunk({ content: token }, null);
         });
@@ -182,8 +184,8 @@ export async function handleRawCompletion(
         // 사용자 쿼터 초과·쿼터 저장소 장애는 upstream 실패(502)가 아니다 — 일반 경로와 같은 429·503 / 오류 이벤트
         if (body.stream === true) {
             if (!abortSignal.aborted) {
-                res.write(`data: ${JSON.stringify(openAICompatQuotaEvent(err) ?? { error: { message, type: 'upstream_error' } })}\n\n`);
-                res.write(OpenAICompatService.buildDoneEvent());
+                sse?.write(`data: ${JSON.stringify(openAICompatQuotaEvent(err) ?? { error: { message, type: 'upstream_error' } })}\n\n`);
+                sse?.write(OpenAICompatService.buildDoneEvent());
             }
             res.end();
         } else if (!sendOpenAICompatQuotaError(res, err)) {
@@ -206,7 +208,7 @@ export async function handleRawCompletion(
         if (result.toolCalls.length > 0) writeChunk({ tool_calls: OpenAICompatService.toStreamToolCalls(result.toolCalls) }, null);
         // 마지막 청크에 usage 동봉 (stream_options.include_usage 와 같은 위치) — 벤치가 정확 토큰 수를 읽는다
         writeChunk({}, finish, { usage });
-        res.write(OpenAICompatService.buildDoneEvent());
+        sse?.write(OpenAICompatService.buildDoneEvent());
         res.end();
         return;
     }
