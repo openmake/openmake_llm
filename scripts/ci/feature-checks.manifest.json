@@ -366,6 +366,9 @@
       },
       "tests/e2e/extension-permissions.spec.ts": {
         "target": "web"
+      },
+      "tests/e2e/remote-screen.spec.ts": {
+        "target": "web"
       }
     },
     "sourcePrefixes": {}
