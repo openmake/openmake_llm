@@ -680,6 +680,20 @@ test('끊김: 짝지은 PC 가 아니면 저절로 다시 잇지 않고, 열지 
     assert.equal(b.desk.dialed.length, before);
 });
 
+test('대화: 종료 번호가 음수인 글은 읽지 않고 끊는다. 번호를 빼고 보낸 것은 읽는다', async (t) => {
+    const b = await linked(t);
+    await b.desk.now();
+    await b.heard('json');
+    const tool = { kind: 'tool', id: 1, depth: 0, name: 'bash', shown: 'x', result: null, state: 'failed', op: 'cmd' };
+    const say = (block: object) => b.desk.json({ type: 'chat', session: 's-1',
+        chat: { seq: 1, from: 1, state: 'running', title: null, changedFiles: 0, canStop: true, blocks: [block] } });
+    await say(tool);
+    await until(() => b.open().talk !== null, '대화');
+    assert.equal(b.open().talk!.blocks[0].kind, 'tool');
+    await say({ ...tool, code: -1 });
+    await b.at('off');
+});
+
 test('맺기: PC 가 답하지 않으면 그만두고, 떠난 화면은 늦은 것을 받지 않는다', async (t) => {
     const b = await bed(t);
     b.store.keep(await makeIdentity(), b.desk, ROOM);

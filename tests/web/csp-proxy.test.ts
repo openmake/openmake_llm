@@ -240,7 +240,7 @@ test('폰 화면: 앱의 틀이 빠지는 것은 경로가 정한다. 요청이 
   }
 });
 
-test('폰 화면: 문서의 맨 앞에서 QR 의 글을 메모리로 옮기고 주소에서 지운다', () => {
+test('폰 화면: `<head>` 에서 QR 의 글을 메모리로 옮기고 주소에서 지운다', () => {
   const run = (hash: string) => {
     const went: unknown[][] = [];
     const window: Record<string, unknown> = {};
