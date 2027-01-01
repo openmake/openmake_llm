@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.241.1](https://github.com/openmake/openmake_llm/compare/v1.241.0...v1.241.1) (2027-01-01)
+
+
+### 🐛 버그 수정
+
+* **remote-relay:** 받은 폰만 횟수로 세고 닫히는 소켓의 한도를 닫을 때 맞춘다 ([797135c](https://github.com/openmake/openmake_llm/commit/797135c43bdc68b8ff51c969ac48a98ba9768744))
+
 ## [1.241.0](https://github.com/openmake/openmake_llm/compare/v1.240.1...v1.241.0) (2027-01-01)
 
 
