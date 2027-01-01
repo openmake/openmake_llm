@@ -6,23 +6,17 @@
  * 그리고 브라우저가 붙이는 `Origin` 머리말(node 의 웹소켓은 붙이지 않는다).
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as rest } from 'node:timers/promises';
-import { WebSocket as PcSocket, WebSocketServer } from 'ws';
 import { FRAME_MAX, makeIdentity, type PhoneSession, resume, type ToPhone } from '@/lib/remote';
 import { Connection, type Over } from '../../apps/web/app/remote/connection';
 import { Link, type State, TIMES } from '../../apps/web/app/remote/link';
-import { dial, type RelayLine } from '../../apps/web/app/remote/relay';
-import { commandAsk, FakeDesk, FakePasskey, FakeStore, hex } from './remote-desk';
-import { realRelay } from './remote-real-relay';
+import { dial } from '../../apps/web/app/remote/relay';
+import { commandAsk, FakePasskey, FakeStore, hex } from './remote-desk';
+import { Seat, v, vectorDesk } from './remote-desk-seat';
+import { browserSocket, openRelay } from './remote-real-relay';
 
-const INPUTS = new Map(readFileSync('tests/web/remote-vectors/inputs.txt', 'utf8').trim().split('\n').map((l) => l.split('=') as [string, string]));
-const v = (name: string) => new Uint8Array(Buffer.from(INPUTS.get(name)!, 'hex'));
 const [ROOM, NEW_ROOM] = [v('room'), v('next_room')];
-const PATH = '/api/remote/ws';
 
 async function until(cond: () => boolean, what: string): Promise<void> {
     const late = performance.now() + 10_000;
@@ -32,70 +26,19 @@ async function until(cond: () => boolean, what: string): Promise<void> {
     }
 }
 
-async function vectorDesk(): Promise<FakeDesk> {
-    const b64 = (b: Uint8Array) => Buffer.from(b).toString('base64url');
-    const pub = v('d_id_pub');
-    const [x, y] = [b64(pub.slice(1, 33)), b64(pub.slice(33))];
-    const key = (more: object, use: KeyUsage) =>
-        crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x, y, ...more }, { name: 'ECDSA', namedCurve: 'P-256' }, true, [use]);
-    const desk = await FakeDesk.make({ privateKey: await key({ d: b64(v('d_id')) }, 'sign'), publicKey: await key({}, 'verify') });
-    desk.publicKey = pub;
-    return desk;
-}
-
-/** 진짜 소켓으로 중계에 앉는 PC. 맺고 말하는 것은 가짜 PC 가 하고, 여기서는 묶음만 나른다 */
-class Seat {
-    /** 폰이 떠난 수와, 이 자리가 닫힌 번호 */
-    away = 0;
-    code = 0;
-    private phone: RelayLine | null = null;
-    private constructor(private readonly ws: PcSocket) {}
-
-    static async take(base: string, desk: FakeDesk, room: Uint8Array): Promise<Seat> {
-        if (!desk.seats.has(hex(room))) desk.seats.set(hex(room), undefined);
-        const ws = new PcSocket(`ws://${base}${PATH}`, { headers: { authorization: 'Bearer omk_live_test' } });
-        const seat = new Seat(ws);
-        ws.on('close', (code) => { seat.code = code; });
-        ws.on('message', (data: Buffer) => {
-            if (data[1] !== 0x81) return seat.phone!.send(new Uint8Array(data));
-            seat.phone?.close();
-            seat.phone = null;
-            if (data[6] === 0) { seat.away += 1; return; }
-            seat.phone = desk.dial(room, { peer: () => undefined, frame: (x) => ws.send(x), closed: (c) => assert.fail(`PC 가 닫음 ${c}`) });
-        });
-        await new Promise((go, no) => { ws.on('open', go); ws.on('error', no); });
-        ws.send(Buffer.from([1, 0x80, 0, 0, 0, 16, ...room]));
-        return seat;
-    }
-
-    /** 폰의 자리를 비운다 */
-    drop = () => this.ws.send(Buffer.from([1, 0x82, 0, 0, 0, 0]));
-    leave = () => this.ws.close();
-    end = () => this.ws.terminate();
-}
-
-let relayCode: ReturnType<typeof realRelay> | null = null;
-
 async function bed(t: TestContext) {
-    relayCode ??= realRelay();
-    const { attach, setOrigin } = await relayCode;
-    const server = createServer();
+    const { relay, server, base, close } = await openRelay();
     /** 폰이 붙으려 한 때. 중계가 거절한 것도 든다 */
     const dials: number[] = [];
-    const relay = attach(new WebSocketServer({ server }), true)!;
     server.on('upgrade', (req) => { if (!req.headers.authorization) dials.push(performance.now()); });
-    await new Promise<void>((go) => server.listen(0, '127.0.0.1', go));
-    const base = `127.0.0.1:${(server.address() as AddressInfo).port}`;
-    setOrigin(`http://${base}`);
 
     /** 폰의 소켓이 닫힌 번호, 닫힌 차례대로 */
     const codes: number[] = [];
     /** 폰이 들은 "상대가 있다(1)·없다(0)" */
     const peers: number[] = [];
-    const Real = globalThis.WebSocket;
-    t.mock.property(globalThis, 'WebSocket', class extends Real {
+    t.mock.property(globalThis, 'WebSocket', class extends browserSocket(base) {
         constructor(url: string) {
-            super(url, { headers: { origin: `http://${base}` } } as unknown as string[]);
+            super(url);
             this.addEventListener('close', (e) => codes.push(e.code));
             this.addEventListener('message', (e) => {
                 const data = new Uint8Array(e.data as ArrayBuffer);
@@ -103,7 +46,6 @@ async function bed(t: TestContext) {
             });
         }
     } as unknown as typeof WebSocket);
-    Object.defineProperty(globalThis, 'location', { configurable: true, value: { protocol: 'http:', host: base } });
 
     const desk = await vectorDesk();
     const store = new FakeStore();
@@ -113,13 +55,11 @@ async function bed(t: TestContext) {
         for (const link of links) link.close();
         for (const seat of seats) seat.end();
         await until(() => relay.rooms.size().links === 0, '모두 떠남');
-        relay.stop();
-        server.closeAllConnections();
-        await new Promise((go) => server.close(go));
+        await close();
     });
 
     const sit = async (room = ROOM) => {
-        const seat = await Seat.take(base, desk, room);
+        const seat = await Seat.take(`ws://${base}/api/remote/ws`, 'omk_live_test', desk, room);
         seats.push(seat);
         await until(() => relay.rooms.size().rooms === 1, 'PC 가 앉음');
         return seat;
