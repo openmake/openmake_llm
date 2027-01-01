@@ -18,7 +18,7 @@ import { guardedProviderFetch } from './execution-policy';
  *
  * @module llm/client
  */
-import OpenAI from 'openai';
+import OpenAI, { APIConnectionError } from 'openai';
 import { llmFetch } from './llm-fetch';
 import { GATEWAY_NO_RETRY_HEADERS } from './gateway-headers';
 import { getConfig } from '../config';
@@ -273,8 +273,8 @@ export class LLMClient {
                     ? streamChat(this.openai, request, (token, thinking) => { markFirstChunk(); onToken(token, thinking); }, extraBody, advancedOptions?.signal,
                         undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, advancedOptions?.onChunk, advancedOptions?.onToolCallStart)
                     : nonStreamChat(this.openai, request, extraBody, advancedOptions?.signal)).catch((err: unknown) => {
-                    // 답을 받기 전에 끊은 호출도 답 도중에 끊긴 호출과 같게 적는다. 상류가 번호로 거절한 것은 끊은 것이 아니다.
-                    if (advancedOptions?.signal?.aborted && typeof (err as { status?: unknown } | null)?.status !== 'number') {
+                    // 답을 받기 전에 끊은 호출도 답 도중에 끊긴 호출과 같게 적는다. 상류가 번호로 거절했거나 상류에 닿지 못한 것은 끊은 것이 아니다.
+                    if (advancedOptions?.signal?.aborted && typeof (err as { status?: unknown } | null)?.status !== 'number' && !(err instanceof APIConnectionError)) {
                         recordLlmRequestMetric({
                             ...metricBase(), ttftMs: onToken && firstChunkAt !== null ? firstChunkAt - startedAt : null, totalMs: Date.now() - startedAt, finishReason: 'aborted',
                         });
