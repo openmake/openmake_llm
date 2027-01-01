@@ -1,6 +1,7 @@
 /**
  * 모델 상태 스냅샷 (하네스 P2-7) — llm_request_metrics 를 창(WINDOW_MIN) 단위로 모델별 집계해 메모리에 둔다.
  * 요청 경로는 DB 를 기다리지 않는다: 직전 스냅샷을 즉시 읽고, 낡았으면 뒤에서 갱신한다(fail-open — 조회 실패는 빈 스냅샷 유지).
+ * 중단된 호출은 모델의 상태를 말해 주지 않으므로 표본·오류율·지연 어디에도 넣지 않는다.
  * 키는 계측의 model 열(로컬은 서빙 모델 id, 외부는 provider 안 모델 id)이다.
  *
  * @module services/routing/model-health
@@ -15,11 +16,12 @@ let refreshing: Promise<void> | null = null;
 
 const SQL = `SELECT model,
         count(*)::int AS samples,
-        (count(*) FILTER (WHERE error_code IS NOT NULL AND error_code <> 'aborted'))::int AS errors,
+        (count(*) FILTER (WHERE error_code IS NOT NULL))::int AS errors,
         percentile_cont(0.9) WITHIN GROUP (ORDER BY ttft_ms) FILTER (WHERE ttft_ms IS NOT NULL) AS ttft_p90,
         percentile_cont(0.5) WITHIN GROUP (ORDER BY total_ms) AS total_p50
    FROM llm_request_metrics
   WHERE created_at > NOW() - make_interval(mins => $1)
+    AND finish_reason IS DISTINCT FROM 'aborted' AND error_code IS DISTINCT FROM 'aborted'
   GROUP BY model`;
 
 export async function refreshModelHealth(now: number = Date.now()): Promise<void> {
