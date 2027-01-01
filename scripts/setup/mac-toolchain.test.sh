@@ -50,7 +50,7 @@ ok "agent: 라벨"     'grep -q "<string>com.openmake.colima</string>" "$P"'
 ok "agent: 실행 파일" 'grep -q "<string>/opt/homebrew/bin/colima</string>" "$P"'
 ok "agent: 프로필"    'grep -q "<string>openmake</string>" "$P"'
 ok "agent: 컨텍스트 유지 (가드가 --activate=false 로 시작)" 'grep -qF -- "['"'"'start'"'"', '"'"'--profile'"'"', PROFILE, ...flags, '"'"'--activate=false'"'"']" "$COLIMA_BOOT_GUARD_SRC"'
-ok "agent: 로그인 시 실행" 'grep -A1 "<key>RunAtLoad</key>" "$P" | grep -q "<true/>"'
+ok "agent: 로그인 시 실행" 'grep -q "<true/>" <<<"$(grep -A1 "<key>RunAtLoad</key>" "$P")"'
 ok "agent: 로그 경로" 'grep -q "<string>$TMP/colima.log</string>" "$P"'
 # colima 는 기동할 때 호스트의 docker CLI 를 찾는다 — Docker Desktop 의 CLI(/usr/local/bin)를 쓰는 Mac 에서도 보여야 한다
 ok "agent: PATH 에 docker 위치" 'grep -q "<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>" "$P"'

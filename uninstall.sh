@@ -102,7 +102,7 @@ fi
 log_step "2/3 Docker 컨테이너·볼륨"
 if has docker && docker info >/dev/null 2>&1; then
     for c in "$PG_CONTAINER" "$RD_CONTAINER"; do
-        if docker ps -a --format '{{.Names}}' | grep -qx "$c"; then
+        if grep -qx "$c" <<<"$(docker ps -a --format '{{.Names}}')"; then
             docker rm -f "$c" >/dev/null && log_ok "$c 컨테이너 제거"
         else
             log_info "$c — 없음"

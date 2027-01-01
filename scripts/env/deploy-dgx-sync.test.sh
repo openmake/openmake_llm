@@ -268,7 +268,7 @@ eq "os.environ 주소 없음: 무변경·curl 없음" "$(sum "$CFG")|$(sum "$APP
   FAKE_VKEY="$VKEY" FAKE_GKEY="$GKEY" FAKE_GWURL="$GWURL" FAKE_VLLM='qwen3.8-flash-next chat-next' QWEN_VLLM_API_BASE_X="http://envbase.test:8002/v1" \
   "$BASH" "$APP/openmake_llm.sh" deploy --yes </dev/null >"$OUT" 2>&1 ); cat "$OUT" >> "$ALL"
 eq "os.environ 주소 있음: 그 주소로 감지·전환" "$(grep -c '^curl http://envbase.test:8002/v1/models auth=vllm' "$LOG" | tr -d ' ')|$(envv LLM_DEFAULT_MODEL)" "1|chat-next"
-ok "os.environ 주소 있음: 새 항목의 api_base 도 같은 os.environ 줄" 'grep -A4 "^  - model_name: \"chat-next\"" "$CFG" | grep -q "api_base: os.environ/QWEN_VLLM_API_BASE_X"'
+ok "os.environ 주소 있음: 새 항목의 api_base 도 같은 os.environ 줄" 'grep -q "api_base: os.environ/QWEN_VLLM_API_BASE_X" <<<"$(grep -A4 "^  - model_name: \"chat-next\"" "$CFG")"'
 
 # ── 15. PM2 env 와 .env 의 LLM_DEFAULT_MODEL 비교(진단만) ──
 setup "$OPS_CFG" 'LLM_DEFAULT_MODEL=qwen3.8-flash-next\n'
