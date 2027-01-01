@@ -4,9 +4,9 @@
  * 화면도 소켓도 시계도 저장도 없다. 언제까지 기다릴지, 무엇을 저장할지는 부르는 쪽의 일이다.
  * 밖에서는 이 파일만 쓴다(eslint 가 본다). 한 번 쓰는 열쇠와 난수는 라이브러리가 만들고, 넘겨받는 함수는 안쪽에도 없다.
  */
-import { type Bytes, need, same } from './bytes';
+import { type Bytes, need } from './bytes';
 import { PAIR, PhoneWaiting, RESUME } from './handshake';
-import { type Identity, isPoint, sha256 } from './keys';
+import type { Identity } from './keys';
 
 export { FRAME_MAX, RemoteError } from './bytes';
 export type { PhoneWaiting } from './handshake';
@@ -39,14 +39,10 @@ export function readQr(fragment: string): PairingQr {
 
 /** 짝짓기를 시작한다. PC 는 QR 에 든 해시로 확인한다 */
 export async function pair(qr: PairingQr, who: Identity): Promise<PhoneWaiting> {
-    const known = qr.desk.slice();
-    const isDesk = async (key: Uint8Array) => same(await sha256(key), known);
-    return PhoneWaiting.start({ mode: PAIR, room: qr.room, secret: qr.secret, isDesk }, who);
+    return PhoneWaiting.start({ mode: PAIR, room: qr.room, secret: qr.secret, desk: qr.desk }, who);
 }
 
 /** 다시 잇는다. PC 는 저장한 공개 키로 확인한다 */
 export async function resume(room: Uint8Array, desk: Uint8Array, who: Identity): Promise<PhoneWaiting> {
-    need(isPoint(desk), 'key');
-    const known = desk.slice();
-    return PhoneWaiting.start({ mode: RESUME, room, isDesk: async (key) => same(key, known) }, who);
+    return PhoneWaiting.start({ mode: RESUME, room, desk }, who);
 }

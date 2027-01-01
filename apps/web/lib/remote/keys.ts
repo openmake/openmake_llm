@@ -2,7 +2,7 @@
  * 열쇠 — 갈라내기(규격 1.4), 신원과 서명(3.4), 한 번 쓰는 열쇠, 방향마다의 잠그기(4절).
  * 암호는 모두 WebCrypto 가 한다. HKDF 는 Extract 와 Expand 를 따로 쓰므로 HMAC 으로 둘을 만든다.
  */
-import { type Bytes, type Kind, body, cat, frame, head, HEAD, int, need, RemoteError, spend, utf8 } from './bytes';
+import { type Bytes, type Kind, body, cat, frame, head, HEAD, int, need, RemoteError, spend, TAG, utf8 } from './bytes';
 
 const subtle = globalThis.crypto.subtle;
 const POINT = 65;
@@ -13,7 +13,6 @@ const NONE = new Uint8Array(0);
 
 /** 연결마다, 방향마다 나르는 묶음의 수. 번호는 0 부터 이것에서 하나 뺀 것까지다 */
 export const COUNT_MAX = 2 ** 20;
-const TAG = 16;
 
 export const sha256 = async (data: Uint8Array): Promise<Bytes> => new Uint8Array(await subtle.digest('SHA-256', cat(data)));
 
