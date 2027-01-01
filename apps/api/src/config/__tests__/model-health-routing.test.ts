@@ -1,4 +1,4 @@
-import { judgeHealth, rankAlternates, type RouteCandidate } from '../model-health-routing';
+import { judgeHealth, MODEL_HEALTH_ROUTING, rankAlternates, type RouteCandidate } from '../model-health-routing';
 
 const T = { minSamples: 5, errorRate: 0.5, ttftP90Ms: 60_000 };
 const stats = (samples: number, errors: number, ttftP90Ms: number | null = 1000, totalP50Ms: number | null = 2000) => ({ samples, errors, ttftP90Ms, totalP50Ms });
@@ -27,5 +27,13 @@ describe('rankAlternates', () => {
             c('unknown', 0), c('slow', 0, stats(10, 0, 1000, 9000)), c('fast', 0, stats(10, 0, 1000, 1000)), c('unknown2', 0),
         ], T);
         expect(r.map((x) => x.fullId)).toEqual(['fast', 'slow', 'unknown', 'unknown2']);
+    });
+});
+
+describe('모델 서버의 탓인 오류', () => {
+    const isFault = (code: string) => new RegExp(MODEL_HEALTH_ROUTING.SERVER_FAULT).test(code);
+    it('5xx·시간 초과·닿지 못함만', () => {
+        for (const code of ['http_500', 'http_503', 'http_529', 'timeout', 'fast_fail_timeout_exceeded', 'connection', 'econnrefused', 'econnreset']) expect([code, isFault(code)]).toEqual([code, true]);
+        for (const code of ['http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'aborted', 'unknown', 'Error', 'size']) expect([code, isFault(code)]).toEqual([code, false]);
     });
 });

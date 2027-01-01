@@ -9,6 +9,7 @@ jest.mock('../../services/cost/cost-ledger-service', () => ({ recordLlmCost: jes
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({ query: jest.fn(async () => ({ rows: [] })) }) }));
 
 import { APIConnectionError, APIError, APIUserAbortError } from 'openai';
+import { getProviderCatalogEntry } from '../../config/external-providers';
 import { LLMClient } from '../client';
 
 const recorded = async (answer: Record<string, unknown>) => {
@@ -35,7 +36,7 @@ describe('LLMClient 수치 — 끝난 까닭', () => {
     it.each([
         ['상류가 답하기 전에 중단', () => new APIUserAbortError(), 'aborted', undefined],
         ['상류가 거절', () => new APIError(503, undefined, 'busy', undefined), undefined, 'http_503'],
-        ['상류에 닿지 못함', () => new APIConnectionError({ message: 'down' }), undefined, 'Error'],
+        ['상류에 닿지 못함', () => new APIConnectionError({ message: 'down' }), undefined, 'connection'],
     ])('던져진 호출도 한 줄 남고 오류는 그대로 나간다 — %s', async (_name, make, finishReason, errorCode) => {
         const thrown = make();
         for (const onToken of [() => undefined, undefined]) {
@@ -47,5 +48,17 @@ describe('LLMClient 수치 — 끝난 까닭', () => {
             const row = metric.mock.calls[0][0] as { finishReason?: string; errorCode?: string; ttftMs: number | null };
             expect([row.finishReason, row.errorCode, row.ttftMs]).toEqual([finishReason, errorCode, null]);
         }
+    });
+
+    it.each([
+        ['로컬', { }, 'local-llm'],
+        ['공급자의 주소', { quotaExempt: true, providerId: 'openrouter', baseUrl: getProviderCatalogEntry('openrouter')!.defaultBaseUrl }, 'openrouter'],
+        ['사용자가 정한 주소', { quotaExempt: true, providerId: 'openrouter', baseUrl: 'https://example.com/v1' }, 'external'],
+        ['공급자를 모름', { quotaExempt: true }, 'external'],
+    ])('수치의 공급자 — %s', async (_name, config, providerId) => {
+        metric.mockClear();
+        nonStreamChat.mockResolvedValue({ role: 'assistant', content: '', metrics: { finish_reason: 'stop' } });
+        await new LLMClient({ model: 'm', ...config }).chat([{ role: 'user', content: '안녕' }]);
+        expect(metric.mock.calls[0][0]).toMatchObject({ providerId });
     });
 });

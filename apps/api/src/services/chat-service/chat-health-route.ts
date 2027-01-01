@@ -38,14 +38,15 @@ export async function routeAroundUnhealthyModel(
     p: { fallbackModel: string; userId?: string; userRole?: ProviderRouterContext['userRole']; lang?: string; onSystemEvent?: SystemEventCallback; alternates?: readonly string[] },
 ): Promise<ResolvedProvider> {
     if (!MODEL_HEALTH_ROUTING.ENABLED) return resolved;
-    const health = judgeHealth(getModelHealth(resolved.modelId));
+    const health = judgeHealth(getModelHealth(resolved.providerId, resolved.modelId));
     if (health.verdict !== 'unhealthy') return resolved;
     try {
         const ids = [...(p.alternates ?? MODEL_HEALTH_ROUTING.ALTERNATES), p.fallbackModel]
             .filter((id, i, all) => all.indexOf(id) === i && id !== resolved.fullId && id !== resolved.modelId);
-        const cands: RouteCandidate[] = await Promise.all(ids.map(async (fullId) => ({
-            fullId, unitCost: await unitCost(fullId).catch(() => Number.MAX_SAFE_INTEGER), stats: getModelHealth(parse(fullId).model),
-        })));
+        const cands: RouteCandidate[] = await Promise.all(ids.map(async (fullId) => {
+            const { providerId, model } = parse(fullId);
+            return { fullId, unitCost: await unitCost(fullId).catch(() => Number.MAX_SAFE_INTEGER), stats: getModelHealth(providerId, model) };
+        }));
         for (const c of rankAlternates(cands)) {
             let next: ResolvedProvider;
             try {

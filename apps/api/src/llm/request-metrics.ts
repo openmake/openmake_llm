@@ -32,9 +32,12 @@ export interface LlmRequestMetric {
 export function classifyLlmError(err: unknown): string {
     if (!err) return 'unknown';
     const e = err as { name?: string; code?: string; status?: number; message?: string };
+    // 상류가 답한 것은 글이 무엇이든 그 번호다 — 503 의 글에 aborted·timeout 이 들어 있을 수 있다
+    if (typeof e.status === 'number') return `http_${e.status}`;
     if (e.name === 'AbortError' || e.message === 'ABORTED' || /aborted/i.test(e.message ?? '')) return 'aborted';
     if (/timed? ?out|timeout/i.test(e.message ?? '') || e.code === 'ETIMEDOUT') return 'timeout';
-    if (typeof e.status === 'number') return `http_${e.status}`;
+    // openai SDK 의 연결 오류는 name 이 'Error' 라 까닭을 알 수 없다
+    if ((err as object).constructor?.name === 'APIConnectionError') return 'connection';
     if (typeof e.code === 'string' && /^[A-Z0-9_]{2,40}$/.test(e.code)) return e.code.toLowerCase();
     if (e.name && /^[A-Za-z]{2,40}$/.test(e.name)) return e.name.slice(0, LLM_REQUEST_METRICS.ERROR_CODE_MAX_CHARS);
     return 'unknown';

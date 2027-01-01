@@ -27,7 +27,7 @@ beforeEach(() => {
 
 describe('routeAroundUnhealthyModel — 상태 기반 라우팅(하네스 P2-7)', () => {
     it('건강하거나 표본이 부족하면 그대로', async () => {
-        __setModelHealthSnapshot(new Map([['gemini-2.5-flash', good]]));
+        __setModelHealthSnapshot(new Map([['gemini:gemini-2.5-flash', good]]));
         const r = R('gemini:gemini-2.5-flash');
         expect(await routeAroundUnhealthyModel(router, r, { fallbackModel: 'local-llm:qwen' })).toBe(r);
         __setModelHealthSnapshot(new Map());
@@ -36,7 +36,7 @@ describe('routeAroundUnhealthyModel — 상태 기반 라우팅(하네스 P2-7)'
     });
 
     it('비정상이면 건강한 대체 후보 중 단가가 싼 쪽으로 바꾸고 고지한다', async () => {
-        __setModelHealthSnapshot(new Map([['flaky', bad], ['cheap', good], ['pricey', good], ['qwen', good]]));
+        __setModelHealthSnapshot(new Map([['openrouter:flaky', bad], ['openrouter:cheap', good], ['gemini:pricey', good], ['local-llm:qwen', good]]));
         const events: Array<{ metadata?: Record<string, unknown> }> = [];
         const out = await routeAroundUnhealthyModel(router, R('openrouter:flaky'), {
             fallbackModel: 'local-llm:qwen', alternates: ['gemini:pricey', 'openrouter:cheap'], onSystemEvent: (e) => { events.push(e as never); },
@@ -47,7 +47,7 @@ describe('routeAroundUnhealthyModel — 상태 기반 라우팅(하네스 P2-7)'
     });
 
     it('정책에 막힌 후보는 건너뛴다, 비정상 후보는 고르지 않는다', async () => {
-        __setModelHealthSnapshot(new Map([['flaky', bad], ['cheap', good], ['qwen', bad]]));
+        __setModelHealthSnapshot(new Map([['openrouter:flaky', bad], ['openrouter:cheap', good], ['local-llm:qwen', bad]]));
         gate.mockImplementation(async (_r: unknown, o: { requestedModel?: string }) => {
             if (o.requestedModel === 'gemini:pricey') throw new Error('EXTERNAL_MODEL_POLICY');
             return R(o.requestedModel as string);
@@ -57,13 +57,19 @@ describe('routeAroundUnhealthyModel — 상태 기반 라우팅(하네스 P2-7)'
     });
 
     it('쓸 후보가 없으면 원래 모델 그대로(fail-open), 꺼져 있으면 판정 자체를 안 한다', async () => {
-        __setModelHealthSnapshot(new Map([['flaky', bad], ['qwen', bad]]));
+        __setModelHealthSnapshot(new Map([['openrouter:flaky', bad], ['local-llm:qwen', bad]]));
         const r = R('openrouter:flaky');
         expect(await routeAroundUnhealthyModel(router, r, { fallbackModel: 'local-llm:qwen' })).toBe(r);
         const flag = jest.replaceProperty(MODEL_HEALTH_ROUTING, 'ENABLED', false);
         try {
-            __setModelHealthSnapshot(new Map([['flaky', bad], ['qwen', good]]));
+            __setModelHealthSnapshot(new Map([['openrouter:flaky', bad], ['local-llm:qwen', good]]));
             expect(await routeAroundUnhealthyModel(router, r, { fallbackModel: 'local-llm:qwen' })).toBe(r);
         } finally { flag.restore(); }
+    });
+
+    it('같은 이름의 모델이라도 다른 공급자의 상태로 판정하지 않는다', async () => {
+        __setModelHealthSnapshot(new Map([['gemini:flaky', bad], ['local-llm:flaky', bad], ['external:flaky', bad], ['local-llm:qwen', good]]));
+        const r = R('openrouter:flaky');
+        expect(await routeAroundUnhealthyModel(router, r, { fallbackModel: 'local-llm:qwen' })).toBe(r);
     });
 });

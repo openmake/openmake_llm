@@ -29,6 +29,7 @@ import { recordLlmCost } from '../services/cost/cost-ledger-service';
 import { classifyLlmError, recordLlmRequestMetric, type LlmRequestClass } from './request-metrics';
 import { reserveUserQuota, settleUserQuota, type QuotaReservation } from './user-quota';
 import { streamChat, nonStreamChat } from './stream-parser';
+import { isCustomBaseUrl } from '../providers/base-url';
 import { isCutAnswer } from './stream-abort';
 import { buildExtraBody } from './reasoning-adapter';
 import { buildSchedulingFields, mergeExtraBody } from './scheduling-fields';
@@ -58,6 +59,10 @@ import type {
 } from './types';
 
 const logger = createLogger('LLMClient');
+
+/** 수치를 묶을 공급자. 사용자가 정한 주소는 그 공급자의 서버가 아니므로 'external' 로 따로 둔다 — 그 주소의 장애가 공급자의 것으로 보이지 않게 */
+const sharedProviderId = ({ providerId, baseUrl }: Pick<LLMConfig, 'providerId' | 'baseUrl'>): string =>
+    (providerId && !isCustomBaseUrl(providerId, baseUrl) ? providerId : 'external');
 
 export class LLMClient {
     private openai: OpenAI;
@@ -176,7 +181,7 @@ export class LLMClient {
         let routedModel = this.config.model;
         const metricBase = () => ({
             model: routedModel,
-            providerId: this.config.quotaExempt ? 'external' : 'local-llm',
+            providerId: this.config.quotaExempt ? sharedProviderId(this.config) : 'local-llm',
             requestClass: advancedOptions?.requestClass ?? 'unspecified' as const,
             userId: this.config.userId ?? null,
             costOwner: (this.config.quotaExempt ? 'user' : 'local') as 'user' | 'local',
