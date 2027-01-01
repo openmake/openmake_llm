@@ -25,6 +25,7 @@ import type { ChatMessage, ToolDefinition, UsageMetrics } from '../llm/types';
 import { OpenAICompatService, type OpenAIChatCompletionRequest, type OpenAIMessage } from '../services/OpenAICompatService';
 import { createLogger } from '../utils/logger';
 import { abortOnClientDisconnect } from '../utils/abort-on-client-disconnect';
+import { startSseKeepAlive, type SseKeepAlive } from '../utils/sse-keep-alive';
 import { openAICompatQuotaEvent, rejectExhaustedQuotaBeforeStream, sendOpenAICompatQuotaError } from './openai-compat-quota-error';
 
 const log = createLogger('OpenAICompatRaw');
@@ -146,10 +147,15 @@ export async function handleRawCompletion(
     // 클라이언트가 응답을 다 받기 전에 끊으면 upstream 도 중단. (req 'close' 는 본문 소비 직후에도 나므로 res 기준)
     const abortSignal = abortOnClientDisconnect(res);
     const startedAt = Date.now();
+    let sse: SseKeepAlive | undefined;
 
     const writeChunk = (delta: { role?: string; content?: string; tool_calls?: unknown[] }, finishReason: string | null, extra?: Record<string, unknown>) => {
         const chunk = OpenAICompatService.buildStreamChunk({ id: completionId, model: body.model, delta, finishReason });
-        res.write(`data: ${JSON.stringify(extra ? { ...chunk, ...extra } : chunk)}\n\n`);
+        sse?.write(`data: ${JSON.stringify(extra ? { ...chunk, ...extra } : chunk)}\n\n`);
+    };
+
+    const logClientClosed = (): void => {
+        log.info(`raw ${target.kind} ${body.model} ${Date.now() - startedAt}ms finish=client_closed`);
     };
 
     if (body.stream === true) {
@@ -160,6 +166,7 @@ export async function handleRawCompletion(
         res.setHeader('Connection', 'keep-alive');
         res.setHeader('X-Accel-Buffering', 'no');
         res.flushHeaders();
+        sse = startSseKeepAlive(res);
         writeChunk({ role: 'assistant' }, null);
     }
 
@@ -170,7 +177,8 @@ export async function handleRawCompletion(
         });
     } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        log.warn(`raw 호출 실패 (${body.model}): ${message}`);
+        if (abortSignal.aborted) logClientClosed();
+        else log.warn(`raw 호출 실패 (${body.model}): ${message}`);
         // 사용자 쿼터 초과·쿼터 저장소 장애는 upstream 실패(502)가 아니다 — 일반 경로와 같은 429·503 / 오류 이벤트
         if (body.stream === true) {
             if (!abortSignal.aborted) {
@@ -182,7 +190,11 @@ export async function handleRawCompletion(
             res.status(502).json({ error: { message, type: 'upstream_error', code: 'raw_upstream_failed' } });
         }
         return;
+    } finally {
+        sse?.stop(); // 아래는 기다림 없이 한 번에 쓴다
     }
+    // 답을 다 보내기 전에 클라이언트가 떠났다 — 끝난 까닭과 토큰 수를 지어내지 않는다
+    if (abortSignal.aborted) { logClientClosed(); res.end(); return; }
 
     const promptTokens = result.usage.prompt_tokens ?? OpenAICompatService.estimateTokens(messages.map((m) => m.content).join('\n'));
     const completionTokens = result.usage.completion_tokens ?? OpenAICompatService.estimateTokens(result.content);
@@ -191,7 +203,6 @@ export async function handleRawCompletion(
     log.info(`raw ${target.kind} ${body.model} ${Date.now() - startedAt}ms in=${promptTokens} out=${completionTokens} finish=${finish}`);
 
     if (body.stream === true) {
-        if (abortSignal.aborted) { res.end(); return; }
         if (result.toolCalls.length > 0) writeChunk({ tool_calls: OpenAICompatService.toStreamToolCalls(result.toolCalls) }, null);
         // 마지막 청크에 usage 동봉 (stream_options.include_usage 와 같은 위치) — 벤치가 정확 토큰 수를 읽는다
         writeChunk({}, finish, { usage });
