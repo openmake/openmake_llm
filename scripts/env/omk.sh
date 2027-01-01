@@ -191,24 +191,48 @@ dotenv_get() { # $1=file $2=key
     if [[ "$v" =~ ^\"(.*)\"$ ]] || [[ "$v" =~ ^\'(.*)\'$ ]]; then v="${BASH_REMATCH[1]}"; fi
     printf '%s' "$v"
 }
+# 표준 입력으로 파일을 바꿔 쓴다. 비밀이 든 파일이라 쓰다 실패하거나 끊겨도 쓰던 파일은 그대로고 임시 파일은 남지 않는다.
+# 같은 폴더에 만들어야 mv 가 한 번에 바꾼다. 이름의 .bak 은 .gitignore 가 거르는 꼴이다(강제 종료로 남아도 커밋되지 않는다).
+dotenv_replace() { # $1=file $2…=새 내용을 내는 함수와 인자
+    ( file="$1"; shift; tmp=""
+      trap '[[ -z "$tmp" ]] || rm -f "$tmp"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
+      tmp="$(mktemp "$file.bak.XXXXXX")" || exit 1
+      "$@" < "$file" > "$tmp" || exit 1
+      mv "$tmp" "$file" || exit 1
+      tmp="" )
+}
+# 값은 이 셸 안에서만 다룬다 — 다른 명령에 인자나 환경으로 넘기면 프로세스 목록에서 읽힌다
+dotenv_lines_set() { # $1=key $2=value — 첫 줄의 값을 바꾸고 같은 키의 나머지 줄은 뺀다(dotenv_get 은 마지막 줄을 읽는다)
+    local line done=""
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" == "$1="* ]]; then
+            [[ -z "$done" ]] || continue
+            line="$1=$2"; done=1
+        fi
+        printf '%s\n' "$line" || return 1
+    done
+}
+dotenv_lines_unset() { # $1=key
+    local line
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" == "$1="* ]] || printf '%s\n' "$line" || return 1
+    done
+}
 # 키가 없으면 붙이고, 있으면 값을 바꾼다. sed -i 는 macOS/Linux 인자가 달라 쓰지 않는다.
 dotenv_set() { # $1=file $2=key $3=value
-    local file="$1" key="$2" val="$3" tmp line done=""
-    touch "$file"
-    if grep -qE "^${key}=" "$file" 2>/dev/null; then
-        tmp="$(mktemp)"
-        # 값은 이 셸 안에서만 다룬다 — 다른 명령에 인자나 환경으로 넘기면 프로세스 목록에서 읽힌다
-        while IFS= read -r line || [[ -n "$line" ]]; do
-            if [[ -z "$done" && "$line" == "$key="* ]]; then line="$key=$val"; done=1; fi
-            printf '%s\n' "$line"
-        done < "$file" > "$tmp" && mv "$tmp" "$file"
+    local nl=""
+    touch "$1" || return 1
+    if grep -qE "^${2}=" "$1" 2>/dev/null; then
+        dotenv_replace "$1" dotenv_lines_set "$2" "$3"
     else
-        printf '%s=%s\n' "$key" "$val" >> "$file"
+        # 마지막 줄이 줄바꿈으로 끝나지 않으면 그 줄에 이어 붙지 않게
+        [[ ! -s "$1" || -z "$(tail -c 1 "$1")" ]] || nl=$'\n'
+        printf '%s%s=%s\n' "$nl" "$2" "$3" >> "$1"
     fi
 }
 dotenv_unset() { # $1=file $2=key
     [[ -f "$1" ]] && grep -qE "^${2}=" "$1" || return 0
-    local tmp; tmp="$(mktemp)"; grep -vE "^${2}=" "$1" > "$tmp" || true; mv "$tmp" "$1"
+    dotenv_replace "$1" dotenv_lines_unset "$2"
 }
 dotenv_ensure() { # $1=file $2=key $3=default — 없을 때만 붙인다 (기존 값 존중)
     [[ -n "$(dotenv_get "$1" "$2")" ]] || dotenv_set "$1" "$2" "$3"

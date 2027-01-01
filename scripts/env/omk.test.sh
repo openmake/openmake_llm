@@ -727,11 +727,31 @@ SAID="$( ( for c in awk sed grep mv mktemp touch tr cat cp env; do eval "$c() { 
     dotenv_set "$TMP/secret.env" K 's3cret\n&"x y"=1 $HOME `id` *'; dotenv_set "$TMP/secret.env" NEW s3cret-new; dotenv_ensure_secret "$TMP/secret.env" MADE sk- ) 2>&1 )"
 eq "dotenv_set: 바꾼 값은 글자 그대로고 나머지 줄도 그대로다" "$(cat "$TMP/secret.env")" 'Z0=0
 K=s3cret\n&"x y"=1 $HOME `id` *
-K=twice
 Z=1
 NEW=s3cret-new
 MADE=sk-s3cret-made'
 eq "dotenv_set: 값이 명령의 인자·환경과 화면에 없다" "$SAID|$(grep -c '^mv ' "$TMP/secret.seen")|$(grep -c s3cret "$TMP/secret.seen")" "|1|0"
+# 같은 키가 여럿이면 하나로 만든다 — 마지막이 비었어도 적은 값이 읽힌다. 끝에 줄바꿈이 없어도 앞 줄에 붙지 않는다
+DS="$TMP/ds"; mkdir -p "$DS"; printf 'K=a\nB=1\nK=' > "$DS/.env"; dotenv_ensure "$DS/.env" K made; dotenv_ensure "$DS/.env" K again
+eq "dotenv_set: 마지막 중복이 비었으면 만든 값이 읽히고 다시 만들지 않는다" "$(dotenv_get "$DS/.env" K)|$(tr '\n' ' ' < "$DS/.env")" "made|K=made B=1 "
+printf 'B=1' > "$DS/.env"; dotenv_set "$DS/.env" K v; eq "dotenv_set: 끝에 줄바꿈이 없는 파일에 붙이기" "$(dotenv_get "$DS/.env" B)|$(dotenv_get "$DS/.env" K)" "1|v"
+: > "$DS/.env"; dotenv_set "$DS/.env" K v; eq "dotenv_set: 빈 파일에 붙이기" "$(cat "$DS/.env")" "K=v"
+# 쓰기·옮기기가 실패하거나 도중에 끊겨도 쓰던 파일은 그대로고 비밀이 든 임시 파일은 남지 않는다
+dotenv_broken() { # $1=어디서 $2…=부를 것 → "실패했나|파일 그대로|남은 파일"
+    printf 'A=1\nK=old\nB=2\nK=x\n' > "$DS/.env"; local was how="$1" rc; was="$(cksum < "$DS/.env")"; shift
+    ( case "$how" in
+        write) printf() { [[ "$2" != B=* ]] || return 1; builtin printf "$@"; } ;;
+        move) mv() { return 1; } ;;
+        make) mktemp() { return 1; } ;;
+        *) printf() { [[ "$2" != B=* ]] || sh -c "kill -$how \$PPID"; builtin printf "$@"; } ;;
+      esac
+      "$@" ) >/dev/null 2>&1; rc=$?
+    printf '%s|%s|%s' "$([[ "$rc" != 0 ]] && echo 실패)" "$([[ "$(cksum < "$DS/.env")" == "$was" ]] && echo 그대로)" "$(ls -A "$DS" | tr '\n' ' ')"
+}
+for how in write move make TERM INT HUP; do
+    eq "dotenv_set: $how 에서 멈추면 원본 그대로, 임시 파일 없음" "$(dotenv_broken "$how" dotenv_set "$DS/.env" K s3cret)" "실패|그대로|.env "
+    eq "dotenv_unset: $how 에서 멈추면 원본 그대로, 임시 파일 없음" "$(dotenv_broken "$how" dotenv_unset "$DS/.env" K)" "실패|그대로|.env "
+done
 # 키를 만들지 못하면 부르는 쪽은 띄우지 않고 설치를 이어 간다
 GS="$TMP/gs"; mkdir -p "$GS/scripts/vllm" "$(litellm_dir gs)/venv/bin"; printf 'model_list: []\n' > "$GS/scripts/vllm/litellm.config.yaml"
 printf '#!/bin/sh\n' > "$(litellm_dir gs)/venv/bin/litellm"; chmod 755 "$(litellm_dir gs)/venv/bin/litellm"; printf 'OMK_ARTIFACT_VIEWER=1\nPORT=%s\n' "$VIEWER_API_PORT" > "$GS/.env"
