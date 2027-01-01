@@ -115,10 +115,9 @@ export class FakeDesk {
         const phone = await Lane.of(keys.phone);
         this.finish = async (data) => {
             const t8 = cat(t5, await phone.open(KIND.phoneAuth, data));
-            this.conn = await sha256(t8);
-            const digits = await sixDigits(keys.master, t8);
-            [this.mine, this.theirs] = [await Lane.of(app.desk), await Lane.of(app.phone)];
-            this.digits = digits;
+            const made = [await sha256(t8), await sixDigits(keys.master, t8), await Lane.of(app.desk), await Lane.of(app.phone)] as const;
+            // 한 번에 얹는다 — `conn` 이나 숫자가 보이면 이미 말하고 들을 수 있다
+            [this.conn, this.digits, this.mine, this.theirs] = made;
             await this.first?.();
         };
         this.on!.frame(deskHello);
