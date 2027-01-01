@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.241.2](https://github.com/openmake/openmake_llm/compare/v1.241.1...v1.241.2) (2027-01-01)
+
+
+### 🐛 버그 수정
+
+* **installer:** .env 를 바꿔 쓰다 멈춰도 원본을 두고 임시 파일을 지운다 ([4c728d5](https://github.com/openmake/openmake_llm/commit/4c728d552b9a3cfd9c39e62d017db00a804112f1))
+* **installer:** .env 의 값을 다른 명령에 넘기지 않고 셸 안에서 바꾼다 ([eca5bfe](https://github.com/openmake/openmake_llm/commit/eca5bfe2b4bc1cd50d3ec96fc0192255c9379317))
+* **installer:** 만든 키의 길이와 글자를 확인한 뒤에만 적는다 ([4c9edfb](https://github.com/openmake/openmake_llm/commit/4c9edfb05aefea5142ca23cf1df3e326a532a209))
+* **omk:** openssl 이 없을 때 비밀을 정한 만큼만 읽어 만든다 ([ab2ed9f](https://github.com/openmake/openmake_llm/commit/ab2ed9fa228779c5254ef02d3fbf8f8470dfdfbb))
+
 ## [1.241.1](https://github.com/openmake/openmake_llm/compare/v1.241.0...v1.241.1) (2027-01-01)
 
 
