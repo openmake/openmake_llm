@@ -343,14 +343,13 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
         res.setHeader('X-Accel-Buffering', 'no');
         const sse = startSseKeepAlive(res);
 
-        sse.write(`data: ${JSON.stringify(OpenAICompatService.buildStreamChunk({
-            id: completionId,
-            model: body.model,
-            delta: { role: 'assistant' },
-            finishReason: null,
-        }))}\n\n`);
-
         try {
+            sse.write(`data: ${JSON.stringify(OpenAICompatService.buildStreamChunk({
+                id: completionId,
+                model: body.model,
+                delta: { role: 'assistant' },
+                finishReason: null,
+            }))}\n\n`);
             const result = await ChatRequestHandler.processChat({
                 message: converted.message,
                 model: body.model,
