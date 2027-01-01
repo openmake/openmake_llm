@@ -16,17 +16,30 @@ const ROOM = fill(16, 7);
 const NEW_ROOM = fill(16, 8);
 type Open = Extract<State, { at: 'open' }>;
 
+/** 도는 암호 일의 수. 얼마나 걸릴지는 기계마다 다르므로 횟수나 시간으로 어림하지 않는다 */
+let working = 0;
+const { subtle } = globalThis.crypto;
+for (const name of ['digest', 'encrypt', 'decrypt', 'sign', 'verify', 'importKey', 'exportKey', 'generateKey', 'deriveBits', 'deriveKey'] as const) {
+    const real = (subtle[name] as (...args: unknown[]) => Promise<unknown>).bind(subtle);
+    Object.defineProperty(subtle, name, {
+        value: (...args: unknown[]) => {
+            working += 1;
+            return real(...args).finally(() => { working -= 1; });
+        },
+    });
+}
+
 const turn = () => new Promise<void>((go) => setImmediate(go));
-/** 시계는 멈춘 채 암호 일만 돈다 */
+/** 시계는 멈춘 채 암호 일만 돈다. 10초는 진짜 시간이다 */
 async function until(cond: () => boolean, what: string): Promise<void> {
-    for (let i = 0; i < 3000; i++) {
-        if (cond()) return;
+    const late = performance.now() + 10_000;
+    while (!cond()) {
+        if (performance.now() > late) assert.fail(`되지 않음: ${what}`);
         await turn();
     }
-    assert.fail(`되지 않음: ${what}`);
 }
-/** 아무 일도 없을 것을 볼 때 */
-const quiet = async () => { for (let i = 0; i < 60; i++) await turn(); };
+/** 아무 일도 없을 것을 볼 때. 도는 암호 일이 모두 끝나고 그 뒤의 일까지 돈 다음이다 */
+const quiet = async () => { for (let i = 0; i < 60; i++) { await turn(); if (working > 0) i = 0; } };
 
 async function bed(t: TestContext) {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
