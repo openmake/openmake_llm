@@ -58,6 +58,10 @@ export function stopsLiveWork(reason: UserAuthRevokedEvent['reason']): boolean {
     return reason === 'account_disabled' || reason === 'account_deleted' || reason === 'credentials_revoked';
 }
 
+/** API 키의 변경 — 그 키로 붙어 있는 연결을 끝내거나(삭제·비활성화·순환·스코프 제거) 만료 시각을 바꾼다(null = 무기한) */
+export const API_KEY_CHANGED = 'api_key_changed';
+export type ApiKeyChangedEvent = { apiKeyId: string; connections: 'end' | 'keep'; expiresAtMs: number | null };
+
 const bus = new EventEmitter();
 bus.setMaxListeners(50);
 
@@ -73,4 +77,9 @@ export function emitAgentTaskProgress(ev: AgentTaskProgressEvent): void {
 /** 인증 철회 발행 (fire-and-forget). 리스너 없으면 무해. */
 export function emitUserAuthRevoked(ev: UserAuthRevokedEvent): void {
     bus.emit(USER_AUTH_REVOKED, ev);
+}
+
+/** API 키 변경 발행 (fire-and-forget). 리스너 없으면 무해. */
+export function emitApiKeyChanged(ev: ApiKeyChangedEvent): void {
+    bus.emit(API_KEY_CHANGED, ev);
 }

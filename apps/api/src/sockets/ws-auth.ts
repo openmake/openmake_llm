@@ -59,9 +59,9 @@ const GUEST_RESULT: WebSocketAuthResult = {
  * (tokenExpiresAtMs = 키의 expires_at 또는 null). 검증 축은 REST requireApiKey 와 동일
  * (해시 조회 + is_active + expires_at).
  */
-async function resolveAuthFromApiKey(
+export async function resolveAuthFromApiKey(
     plainKey: string,
-    logger: ReturnType<typeof createLogger>,
+    logger: { info(msg: string): void; warn(msg: string, meta?: unknown): void },
 ): Promise<WebSocketAuthResult> {
     if (!isValidApiKeyFormat(plainKey)) return { ...GUEST_RESULT, authFailure: 'api_key_invalid' };
     try {
