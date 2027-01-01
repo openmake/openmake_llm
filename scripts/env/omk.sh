@@ -193,12 +193,15 @@ dotenv_get() { # $1=file $2=key
 }
 # 키가 없으면 붙이고, 있으면 값을 바꾼다. sed -i 는 macOS/Linux 인자가 달라 쓰지 않는다.
 dotenv_set() { # $1=file $2=key $3=value
-    local file="$1" key="$2" val="$3" tmp
+    local file="$1" key="$2" val="$3" tmp line done=""
     touch "$file"
     if grep -qE "^${key}=" "$file" 2>/dev/null; then
         tmp="$(mktemp)"
-        # 값은 환경으로 넘긴다 — 인자는 같은 기기의 다른 계정에도 보인다
-        OMK_DOTENV_VALUE="$val" awk -v k="$key" 'BEGIN{FS=OFS="="} $1==k && !done {print k"="ENVIRON["OMK_DOTENV_VALUE"]; done=1; next} {print}' "$file" > "$tmp" && mv "$tmp" "$file"
+        # 값은 이 셸 안에서만 다룬다 — 다른 명령에 인자나 환경으로 넘기면 프로세스 목록에서 읽힌다
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            if [[ -z "$done" && "$line" == "$key="* ]]; then line="$key=$val"; done=1; fi
+            printf '%s\n' "$line"
+        done < "$file" > "$tmp" && mv "$tmp" "$file"
     else
         printf '%s=%s\n' "$key" "$val" >> "$file"
     fi

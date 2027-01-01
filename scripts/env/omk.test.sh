@@ -718,12 +718,31 @@ done
 eq "searxng: 키를 만들지 못하면 설정 파일을 쓰지 않는다" "$( ( gen_secret() { return 1; }; searxng_write_settings "$TMP/none.yml" ) && echo ok || echo no)|$([[ -e "$TMP/none.yml" ]] && echo file)" "no|"
 printf 'K=mine\n' > "$TMP/secret.env"; ( gen_secret() { return 1; }; dotenv_ensure_secret "$TMP/secret.env" K )
 eq "secret: 있는 값은 그대로 두고 만들지 않는다" "$?|$(cat "$TMP/secret.env")" "0|K=mine"
-# 값은 어느 명령의 인자에도, 화면에도 나오지 않는다
-printf 'K=old\nZ=1\n' > "$TMP/secret.env"
-SAID="$( ( for c in awk grep mv mktemp touch tr cat; do eval "$c() { printf '%s\n' \"$c \$*\" >> '$TMP/secret.args'; command $c \"\$@\"; }"; done
-    dotenv_set "$TMP/secret.env" K 's3cret\n&"x y"=1' ) 2>&1 )"
-eq "dotenv_set: 바꾼 값은 글자 그대로다" "$(head -1 "$TMP/secret.env")" 'K=s3cret\n&"x y"=1'
-eq "dotenv_set: 값이 명령 인자와 화면에 없다" "$SAID|$(grep -c '^awk ' "$TMP/secret.args")|$(grep -c s3cret "$TMP/secret.args")" "|1|0"
+# od 가 도중에 실패하면 앞부분이 온전해 보이고 tr 이 성공해도 실패다
+eq "secret: od 의 실패는 tr 이 성공해도 실패다" "$( ( set -o pipefail; has() { return 1; }; function /usr/bin/od { printf ' %s\n' "$HEX48"; return 1; }; gen_secret ); echo "|$?")" "|1"
+# 값은 어느 명령의 인자에도, 환경에도, 화면에도 나오지 않는다(바꾸기·새로 붙이기·키 만들기)
+printf 'Z0=0\nK=old\nK=twice\nZ=1' > "$TMP/secret.env"; : > "$TMP/secret.seen"
+SAID="$( ( for c in awk sed grep mv mktemp touch tr cat cp env; do eval "$c() { { printf '%s\n' \"$c \$*\"; command env; } >> '$TMP/secret.seen'; command $c \"\$@\"; }"; done
+    gen_secret() { printf 's3cret-made'; }
+    dotenv_set "$TMP/secret.env" K 's3cret\n&"x y"=1 $HOME `id` *'; dotenv_set "$TMP/secret.env" NEW s3cret-new; dotenv_ensure_secret "$TMP/secret.env" MADE sk- ) 2>&1 )"
+eq "dotenv_set: 바꾼 값은 글자 그대로고 나머지 줄도 그대로다" "$(cat "$TMP/secret.env")" 'Z0=0
+K=s3cret\n&"x y"=1 $HOME `id` *
+K=twice
+Z=1
+NEW=s3cret-new
+MADE=sk-s3cret-made'
+eq "dotenv_set: 값이 명령의 인자·환경과 화면에 없다" "$SAID|$(grep -c '^mv ' "$TMP/secret.seen")|$(grep -c s3cret "$TMP/secret.seen")" "|1|0"
+# 키를 만들지 못하면 부르는 쪽은 띄우지 않고 설치를 이어 간다
+GS="$TMP/gs"; mkdir -p "$GS/scripts/vllm" "$(litellm_dir gs)/venv/bin"; printf 'model_list: []\n' > "$GS/scripts/vllm/litellm.config.yaml"
+printf '#!/bin/sh\n' > "$(litellm_dir gs)/venv/bin/litellm"; chmod 755 "$(litellm_dir gs)/venv/bin/litellm"; printf 'OMK_ARTIFACT_VIEWER=1\nPORT=%s\n' "$VIEWER_API_PORT" > "$GS/.env"
+secret_callers() { # $1=키를 만드는가 → "끝 코드|띄운 것"
+    ( R="$GS/runs"; : > "$R"; [[ "$1" == yes ]] || gen_secret() { return 1; }
+      litellm_venv_sync() { :; }; litellm_pm2_start() { echo litellm >> "$R"; }; curl() { printf 200; }; docker() { :; }
+      viewer_data_dir() { printf '%s' "$GS/data"; }; viewer_vendor_sync() { :; }; viewer_compose() { echo viewer >> "$R"; }
+      litellm_ensure "$GS" gs >/dev/null 2>&1; a=$?; viewer_ensure "$GS" >/dev/null 2>&1; printf '%s%s|%s' "$a" "$?" "$(tr '\n' ' ' < "$R")" )
+}
+eq "secret: 만들지 못하면 LiteLLM 과 뷰어를 띄우지 않고 이어 간다" "$(secret_callers no)|$(grep -cE 'SIGNING_KEY|VIEWER_ENABLED|LLM_API_KEY' "$GS/.env")|$(grep -c MASTER_KEY "$(litellm_dir gs)/litellm.env")" "00||0|0"
+eq "secret: 만들면 둘 다 띄운다" "$(secret_callers yes)" "00|litellm viewer "
 eq "no duplicate keys" "$(grep -c '^A=' "$F")" "1"
 eq "others untouched"  "$(dotenv_get "$F" D)" "x=y"
 
